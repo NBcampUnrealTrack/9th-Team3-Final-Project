@@ -481,6 +481,14 @@ bool UknightGameplayAbility_MeleeAttack::SetForwardLungeWarpTarget(FVector& OutL
 		const float StopGap = Hit.GetActor() && Hit.GetActor()->IsA<APawn>() ? WarpStopDistance - Radius : 0.f;
 		Travel = FMath::Clamp(Hit.Distance - StopGap, 0.f, ForwardLungeDistance);
 	}
+	// 큰 몬스터의 메시 바디(머리·꼬리·뒷다리)는 Pawn을 막지 않아 위 스윕에 안 걸린다. 몸 표면에 먼저 닿으면 적(폰)과 같이
+	// 그 표면에서 WarpStopDistance 앞에서 멈춘다. 안 그러면 대쉬공격이 몸을 뚫고 지나간다.
+	const float SweepLength = ForwardLungeDistance + WarpStopDistance;
+	const float BodyContact = UknightCombatLibrary::ClampTravelToNearbyBodies(Character, Forward, SweepLength);
+	if (BodyContact < SweepLength)
+	{
+		Travel = FMath::Clamp(FMath::Min(Travel, BodyContact - (WarpStopDistance - Radius)), 0.f, ForwardLungeDistance);
+	}
 	OutTravel = Travel;
 	OutLocation = Start + Forward * Travel;
 	OutRotation = Forward.Rotation();

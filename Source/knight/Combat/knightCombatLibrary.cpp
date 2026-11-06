@@ -5,6 +5,9 @@
 #include "Abilities/GameplayAbility.h"
 #include "Animation/AnimMontage.h"
 #include "AnimNotifyState_MotionWarping.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "EngineUtils.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -109,6 +112,7 @@ namespace
 	/**
 	 * 공격 워프 계산(ComputeAttackWarp·ComputeAttackWarpToActor 공용). TargetLocation 쪽으로 수평 이동하되,
 	 * bSubtractRadius면 대상 반지름(ITargetableInterface)만큼 표면까지만, 거기서 StopDistance 앞에서 멈춘다. 이동량은 MaxDistance까지.
+	 * 가는 길에 대상 메시 바디가 있으면 처음 닿는 곳에서 멈춘다(ClampTravelToBodySurface).
 	 */
 	bool ComputeWarpToPoint(const AActor* Attacker, AActor* TargetActor, const FVector& TargetLocation, bool bSubtractRadius,
 		float MaxDistance, float StopDistance, FVector& OutLocation, FRotator& OutRotation, float& OutTravel)
@@ -125,6 +129,7 @@ namespace
 		const float Radius = bSubtractRadius && TargetActor && TargetActor->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass())
 			? ITargetableInterface::Execute_QueryTargetRadius(TargetActor) : 0.f;
 		OutTravel = FMath::Clamp(Distance - Radius - StopDistance, 0.f, MaxDistance);
+		OutTravel = UknightCombatLibrary::ClampTravelToBodySurface(Attacker, TargetActor, Direction, OutTravel);
 		OutLocation = AttackerLocation + Direction * OutTravel;
 		OutRotation = Direction.Rotation();
 		// Verbose: 락온 중 매 프레임 불려서(락온 컴포넌트의 '멀다' 판정) 로그가 한 판에 10만 줄 넘게 쌓이고 랙을 만들었다.
@@ -395,6 +400,62 @@ void UknightCombatLibrary::SelectBestHitPerActor(TArrayView<const FHitResult> Hi
 			HasPart[Existing] = true;
 		}
 	}
+}
+
+float UknightCombatLibrary::ClampTravelToBodySurface(const AActor* Attacker, const AActor* Target, const FVector& Direction, float Travel)
+{
+	const ACharacter* const AttackerCharacter = Cast<ACharacter>(Attacker);
+	const ACharacter* const TargetCharacter = Cast<ACharacter>(Target);
+	const UCapsuleComponent* const Capsule = AttackerCharacter ? AttackerCharacter->GetCapsuleComponent() : nullptr;
+	USkeletalMeshComponent* const Mesh = TargetCharacter ? TargetCharacter->GetMesh() : nullptr;
+	if (Travel <= 0.f || !Capsule || !Mesh || !Mesh->IsQueryCollisionEnabled())
+	{
+		return Travel;
+	}
+	// 밀어내기(UknightMonsterPushOutComponent)와 같이 캡슐을 조금 줄여, 스치기만 한 바디에 막히지 않게 한다.
+	constexpr float Skin = 2.f;
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(FMath::Max(Capsule->GetScaledCapsuleRadius() - Skin, 1.f),
+		FMath::Max(Capsule->GetScaledCapsuleHalfHeight() - Skin, 1.f));
+	const FVector Start = Attacker->GetActorLocation();
+	FHitResult Hit;
+	if (!Mesh->SweepComponent(Hit, Start, Start + Direction * Travel, Capsule->GetComponentQuat(), Shape, false))
+	{
+		return Travel;
+	}
+	const float Clamped = Hit.bStartPenetrating ? 0.f : FMath::Clamp(Hit.Time * Travel, 0.f, Travel);
+	UE_LOG(LogknightCombat, VeryVerbose, TEXT("Attack warp -> %s: body %s in the way, travel %.0f -> %.0f"),
+		*GetNameSafe(Target), *Hit.BoneName.ToString(), Travel, Clamped);
+	return Clamped;
+}
+
+float UknightCombatLibrary::ClampTravelToNearbyBodies(const AActor* Attacker, const FVector& Direction, float Travel)
+{
+	UWorld* const World = Attacker ? Attacker->GetWorld() : nullptr;
+	if (!World || Travel <= 0.f)
+	{
+		return Travel;
+	}
+	// 메시 경계 구가 가는 길(선분)에 닿는 캐릭터만 쓸어 본다. 레이드에는 캐릭터가 몇 없어 전부 훑어도 가볍다.
+	const FVector Start = Attacker->GetActorLocation();
+	const FVector End = Start + Direction * Travel;
+	const ACharacter* const AttackerCharacter = Cast<ACharacter>(Attacker);
+	const float AttackerRadius = AttackerCharacter && AttackerCharacter->GetCapsuleComponent()
+		? AttackerCharacter->GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.f;
+	for (TActorIterator<ACharacter> It(World); It; ++It)
+	{
+		const ACharacter* const Other = *It;
+		const USkeletalMeshComponent* const Mesh = Other != Attacker ? Other->GetMesh() : nullptr;
+		if (!Mesh || !Mesh->IsQueryCollisionEnabled())
+		{
+			continue;
+		}
+		const FBoxSphereBounds& Bounds = Mesh->Bounds;
+		if (FMath::PointDistToSegment(Bounds.Origin, Start, End) <= Bounds.SphereRadius + AttackerRadius)
+		{
+			Travel = ClampTravelToBodySurface(Attacker, Other, Direction, Travel);
+		}
+	}
+	return Travel;
 }
 
 bool UknightCombatLibrary::ComputeAttackWarp(AActor* Attacker, float MaxDistance, float StopDistance, bool bUseSoftTarget,

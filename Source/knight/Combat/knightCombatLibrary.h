@@ -80,6 +80,16 @@ public:
 		float StopDistance, FVector& OutLocation, FRotator& OutRotation, float& OutTravel);
 
 	/**
+	 * 공격자 캡슐로 Direction 쪽 Travel만큼 Target의 메시 바디(피직스 에셋)를 쓸어, 처음 닿는 곳까지로 줄인 이동량.
+	 * 큰 몬스터의 메시 바디는 Pawn을 막지 않아서(바닥 뚫림 방지) 채널 스윕·캐릭터 이동으로는 머리·꼬리·뒷다리를 뚫고 지나간다.
+	 * 이미 몸에 닿아 있으면 0, 메시가 없거나 닿지 않으면 Travel 그대로.
+	 */
+	static float ClampTravelToBodySurface(const AActor* Attacker, const AActor* Target, const FVector& Direction, float Travel);
+
+	/** ClampTravelToBodySurface를 가는 길 근처의 모든 캐릭터(공격자 제외)에 한다. 대상을 정하지 않은 앞으로 돌진(대쉬공격)용. */
+	static float ClampTravelToNearbyBodies(const AActor* Attacker, const FVector& Direction, float Travel);
+
+	/**
 	 * 대검 공격 애니메이션은 거의 제자리(루트 모션 수 cm)라 Skew Warp가 거리를 만들지 못한다. 그래서 몽타주의
 	 * Motion Warping 구간이 끝날 때 Location에 도착하도록, 구간 끝 MaxLungeTime 동안 루트 모션 힘으로 이동시킨다.
 	 * 회전은 몽타주의 워프 구간이 맡는다. Travel이 MinTravel보다 짧으면 아무것도 하지 않는다.
