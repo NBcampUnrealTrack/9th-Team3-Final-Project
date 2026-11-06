@@ -721,14 +721,13 @@ void UknightGameplayAbility_HeavyAttack::SpawnReleaseGroundCrack()
 	const FVector Forward = Avatar->GetActorForwardVector();
 	const FVector StrikeOrigin = Avatar->GetActorLocation() + Forward * 180.f;
 
-	FHitResult GroundHit;
+	// 수면(물 바디)은 건너뛰고 물속 땅을 찾는다. 수면에 균열이 생기던 문제.
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(knightHeavyGroundCrack), false, Avatar);
 	FVector ImpactLocation = StrikeOrigin - FVector(0.f, 0.f, HalfHeight);
-	if (World->LineTraceSingleByObjectType(GroundHit, StrikeOrigin + FVector(0.f, 0.f, 120.f),
-		StrikeOrigin - FVector(0.f, 0.f, 400.f), FCollisionObjectQueryParams(ECC_WorldStatic), QueryParams))
-	{
-		ImpactLocation = GroundHit.ImpactPoint;
-	}
+	bool bUnderWater = false;
+	float WaterSurfaceZ = 0.f;
+	UknightCombatLibrary::TraceGroundBelowWater(World, StrikeOrigin + FVector(0.f, 0.f, 120.f), StrikeOrigin - FVector(0.f, 0.f, 400.f),
+		QueryParams, ImpactLocation, bUnderWater, WaterSurfaceZ);
 
 	const FRotator ImpactRotation = Avatar->GetActorRotation();
 	const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
@@ -761,6 +760,13 @@ void UknightGameplayAbility_HeavyAttack::SpawnReleaseGroundCrack()
 		}
 	}
 
+	// 물속이면 흙먼지 대신 수면에 큰 물보라와 물결.
+	if (bUnderWater)
+	{
+		UknightCombatLibrary::SpawnWaterImpact(World, FVector(ImpactLocation.X, ImpactLocation.Y, WaterSurfaceZ),
+			bHeavyImpact ? 1.f : LastReleaseChargeAlpha * 0.6f);
+		return;
+	}
 	UNiagaraSystem* DustAsset = ReleaseGroundDustEffect;
 	if (!DustAsset)
 	{

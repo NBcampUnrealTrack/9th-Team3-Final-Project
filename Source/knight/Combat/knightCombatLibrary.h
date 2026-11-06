@@ -90,6 +90,20 @@ public:
 	static float ClampTravelToNearbyBodies(const AActor* Attacker, const FVector& Direction, float Travel);
 
 	/**
+	 * Start에서 End로 WorldStatic을 쏴 땅을 찾되, 물 바디(AWaterBody, 수면 충돌)에 맞은 것은 건너뛰고 그 아래 땅을 찾는다.
+	 * 내려찍기·차지 해방의 균열 이펙트가 얕은 물 바닥이 아니라 수면 위에 생기던 문제 때문에 만들었다.
+	 * 땅을 찾으면 true와 OutGround. 그 땅 위에 물이 있으면 bOutUnderWater = true, OutSurfaceZ = 수면 높이.
+	 */
+	static bool TraceGroundBelowWater(const UWorld* World, const FVector& Start, const FVector& End, const FCollisionQueryParams& Params,
+		FVector& OutGround, bool& bOutUnderWater, float& OutSurfaceZ);
+
+	/**
+	 * 물속 땅을 세게 찍었을 때 수면 연출: Location(수면 높이) 둘레에 큰 물보라를 고리로 내고 물결을 퍼뜨린다.
+	 * Strength 0~1(약하게 ~ 세게)로 크기를 바꾼다. 흙먼지 대신 쓴다. 이펙트는 물결 설정의 무거운·가벼운 물보라.
+	 */
+	static void SpawnWaterImpact(UWorld* World, const FVector& Location, float Strength);
+
+	/**
 	 * 대검 공격 애니메이션은 거의 제자리(루트 모션 수 cm)라 Skew Warp가 거리를 만들지 못한다. 그래서 몽타주의
 	 * Motion Warping 구간이 끝날 때 Location에 도착하도록, 구간 끝 MaxLungeTime 동안 루트 모션 힘으로 이동시킨다.
 	 * 회전은 몽타주의 워프 구간이 맡는다. Travel이 MinTravel보다 짧으면 아무것도 하지 않는다.

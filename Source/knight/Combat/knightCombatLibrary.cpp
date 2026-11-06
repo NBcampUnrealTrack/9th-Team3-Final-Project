@@ -32,6 +32,11 @@
 #include "knightCharacter.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "HAL/IConsoleManager.h"
+#include "Environment/knightWaterRippleSettings.h"
+#include "Environment/knightWaterRippleSubsystem.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "WaterBodyActor.h"
 
 namespace knightCombat
 {
@@ -443,6 +448,72 @@ float UknightCombatLibrary::ClampTravelToBodySurface(const AActor* Attacker, con
 	UE_LOG(LogknightCombat, VeryVerbose, TEXT("Attack warp -> %s: body %s in the way, travel %.0f -> %.0f"),
 		*GetNameSafe(Target), *Hit.BoneName.ToString(), Travel, Clamped);
 	return Clamped;
+}
+
+bool UknightCombatLibrary::TraceGroundBelowWater(const UWorld* World, const FVector& Start, const FVector& End, const FCollisionQueryParams& Params,
+	FVector& OutGround, bool& bOutUnderWater, float& OutSurfaceZ)
+{
+	bOutUnderWater = false;
+	OutSurfaceZ = 0.f;
+	if (!World)
+	{
+		return false;
+	}
+	TArray<FHitResult> Hits;
+	World->LineTraceMultiByObjectType(Hits, Start, End, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+	for (const FHitResult& Hit : Hits)
+	{
+		const AActor* const HitActor = Hit.GetActor();
+		if (HitActor && HitActor->IsA<AWaterBody>())
+		{
+			continue;
+		}
+		OutGround = Hit.ImpactPoint;
+		float SurfaceZ = 0.f;
+		if (UknightWaterRippleSubsystem::FindWaterSurface(World, OutGround, SurfaceZ) && SurfaceZ > OutGround.Z + 1.f)
+		{
+			bOutUnderWater = true;
+			OutSurfaceZ = SurfaceZ;
+		}
+		return true;
+	}
+	return false;
+}
+
+void UknightCombatLibrary::SpawnWaterImpact(UWorld* World, const FVector& Location, float Strength)
+{
+	if (!World)
+	{
+		return;
+	}
+	const float Alpha = FMath::Clamp(Strength, 0.f, 1.f);
+	const UknightWaterRippleSettings* const Settings = GetDefault<UknightWaterRippleSettings>();
+	// 가운데 무거운 물보라 하나 + 둘레 가벼운 물보라 고리(바깥으로 기울여 튀게). 숫자는 플레이 테스트로 맞춘 값(바뀔 수 있음).
+	if (UNiagaraSystem* const Heavy = Settings->SplashHeavySystem.LoadSynchronous())
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Heavy, Location, FRotator::ZeroRotator, FVector(FMath::Lerp(1.f, 1.8f, Alpha)),
+			true, true, ENCPoolMethod::AutoRelease);
+	}
+	if (UNiagaraSystem* const Light = Settings->SplashSystem.LoadSynchronous())
+	{
+		constexpr int32 Count = 10;
+		const float Radius = FMath::Lerp(120.f, 220.f, Alpha);
+		const float Scale = FMath::Lerp(1.f, 1.5f, Alpha);
+		const float Tilt = FMath::DegreesToRadians(40.f);
+		const float StartAngle = FMath::FRand() * UE_TWO_PI;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const float Angle = StartAngle + UE_TWO_PI * Index / Count;
+			const FVector Direction(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
+			const FVector Up = FVector::UpVector * FMath::Cos(Tilt) + Direction * FMath::Sin(Tilt);
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Light, Location + Direction * Radius, FRotationMatrix::MakeFromZX(Up, Direction).Rotator(),
+				FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
+		}
+	}
+	if (UknightWaterRippleSubsystem* const Ripples = World->GetSubsystem<UknightWaterRippleSubsystem>())
+	{
+		Ripples->AddImpulse(Location, FMath::Lerp(400.f, 650.f, Alpha), FMath::Lerp(30.f, 45.f, Alpha));
+	}
 }
 
 float UknightCombatLibrary::ClampTravelToNearbyBodies(const AActor* Attacker, const FVector& Direction, float Travel)
