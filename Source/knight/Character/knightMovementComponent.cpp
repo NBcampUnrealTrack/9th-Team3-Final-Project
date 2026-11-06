@@ -6,6 +6,7 @@
 #include "Camera/CameraShakeBase.h"
 #include "Combat/knightTargetLockComponent.h"
 #include "Curves/CurveFloat.h"
+#include "Environment/knightWaterRippleSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
@@ -237,7 +238,32 @@ void UknightMovementComponent::HandleLandingImpact(float ImpactSpeed)
 	}
 
 	UWorld* const World = GetWorld();
-	if (bSpawnLandingDust && World)
+	// 물 위 착지: 발밑이 수면 아래면 흙먼지 대신 발밑 수면에서 물용 흙먼지를 내고 물결을 퍼뜨린다.
+	float WaterSurfaceZ = 0.f;
+	const bool bOnWater = World && UknightWaterRippleSubsystem::FindWaterSurface(World, Feet, WaterSurfaceZ) && WaterSurfaceZ >= Feet.Z;
+	if (bSpawnLandingDust && bOnWater)
+	{
+		const FVector Center(Feet.X, Feet.Y, WaterSurfaceZ);
+		UNiagaraSystem* SplashAsset = LandingWaterSplashEffect;
+		if (!SplashAsset)
+		{
+			SplashAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Knight/Character/Knights/Effects/NS_Knight_WaterDust.NS_Knight_WaterDust"));
+		}
+		if (SplashAsset)
+		{
+			// 매번 조금 돌려 같은 모양이 되풀이되지 않게 한다.
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, SplashAsset, Center, FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f),
+				FVector(FMath::Lerp(LandingWaterSplashMinScale, LandingWaterSplashMaxScale, Alpha)), true, true, ENCPoolMethod::AutoRelease);
+		}
+		if (LandingWaterRippleRadius > 0.f && LandingWaterRippleDepth > 0.f)
+		{
+			if (UknightWaterRippleSubsystem* const Ripples = World->GetSubsystem<UknightWaterRippleSubsystem>())
+			{
+				Ripples->AddImpulse(Center, LandingWaterRippleRadius, LandingWaterRippleDepth * FMath::Lerp(0.5f, 1.f, Alpha));
+			}
+		}
+	}
+	else if (bSpawnLandingDust && World)
 	{
 		UNiagaraSystem* DustAsset = LandingDustEffect;
 		if (!DustAsset)
@@ -246,7 +272,7 @@ void UknightMovementComponent::HandleLandingImpact(float ImpactSpeed)
 		}
 		if (DustAsset)
 		{
-			const float DustScale = FMath::Lerp(0.55f, 1.25f, Alpha);
+			const float DustScale = FMath::Lerp(LandingDustMinScale, LandingDustMaxScale, Alpha);
 			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, DustAsset, Feet, CharacterOwner->GetActorRotation(),
 				FVector(DustScale), true, true, ENCPoolMethod::AutoRelease);
 		}

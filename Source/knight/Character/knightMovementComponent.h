@@ -165,6 +165,38 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust"))
 	TObjectPtr<UNiagaraSystem> LandingDustEffect;
 
+	/**
+	 * 착지 흙먼지 배율: 살짝 떨어지면(LandingShakeMinSpeed) Min, 세게 떨어지면(LandingShakeMaxSpeed) Max.
+	 * 바뀔 수 있는 값: 먼지가 화면을 가린다는 피드백으로 0.55~1.25에서 줄였다. 플레이 테스트로 맞춘다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust", ClampMin=0))
+	float LandingDustMinScale = 0.2f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust", ClampMin=0))
+	float LandingDustMaxScale = 0.5f;
+
+	/**
+	 * 물 위(발밑이 수면 아래)에 착지하면 흙먼지 대신 발밑 수면에서 낼 물보라. 비우면 NS_Knight_WaterDust
+	 * (땅 흙먼지를 물 위용으로 낮고 물색으로 고친 것: 무릎~허리 높이로 둘레 2~3m에 퍼진다).
+	 * 땅 흙먼지를 그대로 쓰면 물 위에서 하늘까지 솟아 화면을 가렸다. 몸이 물에 닿는 첨벙(물결 시스템)은 이와 따로 난다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust"))
+	TObjectPtr<UNiagaraSystem> LandingWaterSplashEffect;
+
+	/** 물 위 착지 물보라 배율(살짝 ~ 세게). 바뀔 수 있는 값: 플레이 테스트로 맞춘다. 구르기(등 닿음)는 몽타주 노티파이에서 0.6. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust", ClampMin=0))
+	float LandingWaterSplashMinScale = 0.7f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust", ClampMin=0))
+	float LandingWaterSplashMaxScale = 1.1f;
+
+	/** 물 위 착지 때 수면에 낼 물결(반지름·세기). 세기는 살짝 떨어지면 절반, 세게 떨어지면 그대로. 0이면 물결 없음. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust", ClampMin=0, Units="Centimeters"))
+	float LandingWaterRippleRadius = 300.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust", ClampMin=0))
+	float LandingWaterRippleDepth = 25.f;
+
 	virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
 
