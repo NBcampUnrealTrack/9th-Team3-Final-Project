@@ -5,13 +5,17 @@
 #include "GameplayTagContainer.h"
 #include "UObject/PrimaryAssetId.h"
 #include "Types/SlateEnums.h"
+#include "Menu/UI/KnightMaintenanceTransition.h"
 #include "KnightMaintenanceWidget.generated.h"
 
 class UCommonButtonBase;
 class UCommonButtonStyle;
 class UTexture2D;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
 class UCommonTextBlock;
 class UImage;
+class UScaleBox;
 class UBorder;
 class UScrollBox;
 class UTextBlock;
@@ -29,6 +33,7 @@ class UEditableTextBox;
 class UKnightInventoryEntryWidget;
 class UknightItemDefinition;
 class UknightMaterialItemDefinition;
+enum class EKnightWeaponUpgradeOutcome : uint8;
 
 enum class EKnightMaintenanceDestination : uint8
 {
@@ -47,12 +52,23 @@ UCLASS()
 class KNIGHT_API UKnightMaintenanceWidget : public UUserWidget
 {
 	GENERATED_BODY()
+	friend class UKnightMaintenanceTransition;
+	friend class UknightMaintenanceEntranceCheckCommandlet;
 public:
 	static TSubclassOf<UKnightMaintenanceWidget> GetSharedWidgetClass();
 	void Open(EKnightMaintenanceDestination InDestination, bool bStartInMaterials = false);
+	bool OpenEnhancementWeapon(FPrimaryAssetId WeaponId);
+	void RestoreWeaponEquipmentSelection();
+	bool IsEnhancementNavigationBlocked() const;
 	bool IsMaterialsViewOpen() const { return Destination == EKnightMaintenanceDestination::Crafting && Category == 4; }
 	bool IsMaterialQuantityInputFocused() const;
 	void Close();
+	void BeginEntrance(UWidget* Footer, FSimpleDelegate Finished);
+	void BeginExit(UWidget* Footer, UCanvasPanel* Home, FSimpleDelegate Finished);
+	void TickExit(float DeltaTime);
+	void CancelTransition();
+	bool IsTransitionActive() const { return EntranceTransition && EntranceTransition->IsActive(); }
+	bool IsTransitionExiting() const { return EntranceTransition && EntranceTransition->IsExiting(); }
 	EKnightMaintenanceDestination GetDestination() const { return Destination; }
 	/** Q/E, LB/RB. 제작이 아니면 재료 탭 건너뜀. */
 	void CycleInfoTab(int32 Direction);
@@ -60,14 +76,29 @@ public:
 	bool HandleConfirmKey();
 	/** Esc: 제작 확인 창 먼저 닫기. 닫을 게 없으면 false. */
 	bool HandleBack();
+	bool IsCraftResultOpen() const { return CraftedPart != nullptr; }
+	FReply HandleCraftResultKey(const FKeyEvent& KeyEvent);
 	UWidget* GetFocusButton() const;
+	bool UsesNavigationFeedback() const { return bNavigationFeedback; }
+	void NotifyNavigationInput() { bNavigationFeedback = true; }
 
 	/** 탭·부위 선택 시 카메라 이동용. Open에서는 안 보냄(전신 시작). */
 	FKnightMaintenanceSlotFocused OnSlotFocused;
+	DECLARE_DELEGATE_OneParam(FEnhancementShortcutRequested, FPrimaryAssetId);
+	FEnhancementShortcutRequested OnEnhancementShortcutRequested;
 
 protected:
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Entrance") FKnightMaintenanceEntranceSettings EntranceSettings;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Entrance") TObjectPtr<UMaterialInterface> EntranceRevealMaterial;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Entrance") TObjectPtr<UMaterialInterface> EntranceScanMaterial;
+	UPROPERTY(Transient) TObjectPtr<UKnightMaintenanceTransition> EntranceTransition;
 	virtual void NativeOnInitialized() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& KeyEvent) override;
+	virtual FReply NativeOnMouseMove(const FGeometry& Geometry, const FPointerEvent& MouseEvent) override;
+	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& MouseEvent) override;
+	bool bNavigationFeedback = true;
 
 	/** Cooked artwork references, used only by the Enhancement destination. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Enhancement Presentation")
@@ -80,6 +111,19 @@ protected:
 	TSubclassOf<UCommonButtonStyle> EnhancementActionStyle;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Enhancement Presentation")
 	TSubclassOf<UCommonButtonStyle> EnhancementRowStyle;
+	/** Dedicated UI light masks. Hard references in the maintenance WBP keep them available when cooked. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Enhancement VFX")
+	TObjectPtr<UMaterialInterface> EnhancementFragmentMaterial;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Enhancement VFX")
+	TObjectPtr<UMaterialInterface> EnhancementEchoMaterial;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Enhancement VFX")
+	TObjectPtr<UMaterialInterface> EnhancementFieldGlowMaterial;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Enhancement VFX", meta=(ClampMin="0.05"))
+	float EnhancementGatherDuration = .46f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Enhancement VFX", meta=(ClampMin="0.05"))
+	float EnhancementHoldDuration = .28f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Enhancement VFX", meta=(ClampMin="0.05"))
+	float EnhancementReleaseDuration = .86f;
 
 	/** Full-height raster surfaces shared by Enhancement and Sockets only. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Industrial Presentation")
@@ -136,6 +180,24 @@ protected:
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UCommonButtonBase> Btn_ConfirmCancel;
 
 private:
+	friend class UknightEnhancementPreviewCheckCommandlet;
+	friend class UknightCraftResultCheckCommandlet;
+	friend class UknightEquipmentActionCheckCommandlet;
+	void BuildCraftResultDialog();
+	void OpenCraftResult(const UknightPartItemDefinition* Part);
+	void CloseCraftResult(bool bRestoreFocus);
+	void EquipCraftResult();
+	void RefreshCraftingAfterTransaction();
+	bool TryEquipOwnedPart(const UknightPartItemDefinition* Part, FText& FailureReason);
+	UPROPERTY(Transient) TObjectPtr<UWidget> CraftResultPanel;
+	UPROPERTY(Transient) TObjectPtr<UImage> CraftResultIcon;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> CraftResultName;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> CraftResultError;
+	UPROPERTY(Transient) TObjectPtr<UCommonButtonBase> CraftResultEquip;
+	UPROPERTY(Transient) TObjectPtr<UCommonButtonBase> CraftResultBack;
+	UPROPERTY(Transient) TObjectPtr<const UknightPartItemDefinition> CraftedPart;
+	FString CraftedProfileId;
+	TMap<TWeakObjectPtr<UWidget>, bool> CraftResultBlockedWidgets;
 	void ApplyCraftingPresentation();
 	void StyleCraftingEntry(UKnightMaintenanceEntryWidget* Entry);
 	void ApplyDestinationLayout();
@@ -155,6 +217,14 @@ private:
 	void RefreshWeaponUpgradePanel();
 	void RebuildEnhancementTarget(bool bRestoreFocus = true);
 	void BuildEnhancementPresentation();
+	UWidget* BuildEnhancementPreview();
+	void SyncEnhancementVisualLayout();
+	void CaptureEnhancementIdleTransform();
+	void RestoreEnhancementIdleTransform();
+	void ResetEnhancementBars();
+	void StartEnhancementBars(EKnightWeaponUpgradeOutcome Outcome);
+	void TickEnhancementBars(float DeltaTime);
+	void ApplyEnhancementBars();
 	void BuildIndustrialSideSurfaces();
 	void SelectEnhancementWeapon(FPrimaryAssetId WeaponId);
 	void RefreshEnhancementDetails();
@@ -171,6 +241,11 @@ private:
 	void RequestWeaponUpgrade();
 	void RefreshTabButtons();
 	void RebuildEquipmentSlots(bool bRestoreFocus);
+	void RefreshNearbyEquipmentAction(bool bOccupied);
+	void ResetNearbyEquipmentAction();
+	void UpdateNearbyEquipmentActionLayout();
+	void RequestNearbyEquipmentReplacement();
+	void RequestNearbyWeaponEnhancement();
 	void SelectEquipmentSlot(FGameplayTag SlotTag);
 	void RefreshEquipmentDetails();
 	void OpenEquipmentPicker();
@@ -226,6 +301,32 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> EnhancementIncrease;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> EnhancementSuccessSummary;
 	UPROPERTY(Transient) TObjectPtr<UImage> EnhancementWeaponImage;
+	UPROPERTY(Transient) TObjectPtr<UScaleBox> EnhancementIconScale;
+	FWidgetTransform EnhancementIdleIconTransform;
+	FWidgetTransform EnhancementIdleScaleTransform;
+	FVector2D EnhancementIdleIconPivot;
+	FVector2D EnhancementIdleScalePivot;
+	bool bEnhancementIdleCaptured = false;
+	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> EnhancementBarCanvas;
+	UPROPERTY(Transient) TObjectPtr<UWidget> EnhancementPreviewHost;
+	UPROPERTY(Transient) TObjectPtr<UWidget> EnhancementPreviewAnchor;
+	UPROPERTY(Transient) TObjectPtr<UWidget> EnhancementReadoutAnchor;
+	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> EnhancementReadoutBackdropLayer;
+	UPROPERTY(Transient) TObjectPtr<UImage> EnhancementReadoutBackdrop;
+	UPROPERTY(Transient) TArray<TObjectPtr<UImage>> EnhancementBars;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> EnhancementFragmentPalettes;
+	TArray<float> EnhancementTrailLengths;
+	TArray<float> EnhancementTrailOpacities;
+	UPROPERTY(Transient) TObjectPtr<UImage> EnhancementFieldGlow;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> EnhancementGlowMID;
+	enum class EEnhancementBarPhase : uint8 { Idle, Rising, Trembling, Success, Failure, Transparent };
+	EEnhancementBarPhase EnhancementBarPhase = EEnhancementBarPhase::Idle;
+	float EnhancementBarElapsed = 0.f;
+	TArray<FVector2D> EnhancementBarPositions;
+	TArray<float> EnhancementBarOpacities;
+	TArray<FVector2D> EnhancementBarResultPositions;
+	TArray<float> EnhancementBarResultOpacities;
+	bool bEnhancementBarsSucceeded = false;
 	UPROPERTY(Transient) TObjectPtr<UImage> EnhancementMaterialImage;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> UpgradePanel;
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> EnhancementDetailPage;
@@ -259,6 +360,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> PreviewStatusText;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SelectedSetFooterText;
 	UPROPERTY(Transient) TArray<TObjectPtr<UCommonButtonBase>> EquipmentSlotButtons;
+	UPROPERTY(Transient) TObjectPtr<UCommonButtonBase> EquipmentReplaceButton;
+	UPROPERTY(Transient) TObjectPtr<UCommonButtonBase> EquipmentEnhanceButton;
+	FGameplayTag EquipmentReplaceTarget;
+	FString EquipmentReplaceProfile;
+	FPrimaryAssetId EquipmentEnhanceWeaponId;
 	UPROPERTY(Transient) TArray<TObjectPtr<UCommonButtonBase>> EquipmentPickerButtons;
 	UPROPERTY(Transient) TArray<TObjectPtr<const UknightPartItemDefinition>> EquipmentPickerParts;
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> EquipmentPickerList;

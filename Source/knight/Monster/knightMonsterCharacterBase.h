@@ -24,6 +24,7 @@ class UknightMonsterHoverComponent;
 class UknightMonsterAirTurnComponent;
 class UknightMonsterMovementComponent;
 class UknightMonsterPartComponent;
+class UknightMonsterPartShellComponent;
 class UknightMonsterPushOutComponent;
 class UknightMonsterTargetingComponent;
 class UMotionWarpingComponent;
@@ -70,6 +71,18 @@ public:
 	virtual float GetPartDamageMultiplier(const FGameplayTag& PartTag) const override;
 	virtual bool IsDead() const override;
 
+	/** Actor가 죽은 몬스터면 true. 몬스터가 남긴 투사체·장판이 처치 뒤에 더 맞히지 않게 확인한다. */
+	/** 공중에서 죽어 캡슐이 떨어지는 중(땅에 닿으면 false). */
+	bool IsFallingToDeath() const { return bFallingToDeath; }
+
+	UknightMonsterHoverComponent* GetHoverComponent() const { return Hover; }
+
+	static bool IsDefeatedMonster(const AActor* Actor)
+	{
+		const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Actor);
+		return Monster && Monster->IsDead();
+	}
+
 	//~ ITargetableInterface
 	virtual bool IsTargetable() const override;
 	virtual void GetTargetPoints(TArray<FknightTargetPoint>& OutPoints) const override;
@@ -80,9 +93,18 @@ public:
 
 	UknightAbilitySystemComponent* GetKnightAbilitySystemComponent() const { return AbilitySystemComponent; }
 	UknightMonsterPartComponent* GetPartComponent() const { return PartComponent; }
+	UknightMonsterPartShellComponent* GetPartShell() const { return PartShell; }
 	UknightMonsterTargetingComponent* GetTargetingComponent() const { return TargetingComponent; }
 	UknightMonsterMovementComponent* GetMonsterMovementComponent() const;
 	const UknightMonsterDefinition* GetMonsterDefinition() const { return MonsterDefinition; }
+
+	/**
+	 * 공격이 머리 방향을 직접 정할 때(브레스로 타깃을 쓸며 따라가기) 몸 정면 기준 yaw(도)를 넣는다. 켜져 있으면
+	 * Look At 노드가 공격 중에도 이 각도로 머리를 돌린다. 공격이 끝나면 ClearHeadAimYaw로 끈다.
+	 */
+	void SetHeadAimYaw(float Yaw) { bHeadAimActive = true; HeadAimYaw = Yaw; }
+	void ClearHeadAimYaw() { bHeadAimActive = false; HeadAimYaw = 0.f; }
+	bool GetHeadAimYaw(float& OutYaw) const { OutYaw = HeadAimYaw; return bHeadAimActive; }
 
 	/** 지금 얹을 덧셈 피격. Knight Hit Flinch 애님 노드가 게임 스레드(PreUpdate)에서 읽는다. */
 	const FknightHitFlinchState& GetHitFlinch() const { return HitFlinchState; }
@@ -147,6 +169,10 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UknightMonsterPartComponent> PartComponent;
 
+	/** 부위 와이어프레임 셸. 락온한 부위와 첫 조우 스캔 때 부위를 몸 위에 그린다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UknightMonsterPartShellComponent> PartShell;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UknightMonsterTargetingComponent> TargetingComponent;
 
@@ -155,6 +181,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UknightHitStopComponent> HitStop;
+
+	float HeadAimYaw = 0.f;
+	bool bHeadAimActive = false;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UknightHitReactionComponent> HitReaction;
@@ -202,6 +231,14 @@ private:
 	/** MonsterDefinition의 LoopSounds 중 bWaitForEngage가 bEngaged와 같은 것을 튼다. */
 	void StartLoopSounds(bool bEngaged);
 	void StopLoopSounds();
+
+	/** 죽을 때: 이 몬스터가 다른 대상(플레이어)에 걸어 둔 화상 같은 지속 효과를 지운다. */
+	void RemoveLingeringEffectsOnOthers();
+
+	virtual void Landed(const FHitResult& Hit) override;
+
+	/** 공중에서 죽어 떨어지는 중. 땅에 닿으면 이동을 끈다. */
+	bool bFallingToDeath = false;
 	void HandleLoopSoundMuteChanged(const FGameplayTag Tag, int32 NewCount);
 	/** 태그로 줄여 두거나 BurstTime 사이에 쉬는 중이면 줄인 볼륨, 아니면 원래 볼륨. */
 	float GetLoopVolume(int32 Index) const;
