@@ -1,11 +1,16 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterMeleeAttack.h"
 
+#include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
+#include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/knightAnimNotifyState_MeleeTrace.h"
 #include "Animation/knightAnimNotifyState_PlayRate.h"
 #include "Combat/knightCombatLibrary.h"
+#include "GameFramework/RootMotionSource.h"
+#include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterTargetingComponent.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
 
@@ -37,6 +42,20 @@ void UknightGameplayAbility_MonsterMeleeAttack::ActivateAbility(const FGameplayA
 	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::HandleMontageFinished);
 	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::HandleMontageFinished);
 	MontageTask->ReadyForActivation();
+
+	if (LungeMaxDistance > 0.f && LungeEndTime > LungeStartTime)
+	{
+		if (LungeStartTime <= 0.f)
+		{
+			StartLunge();
+		}
+		else
+		{
+			UAbilityTask_WaitDelay* const LungeDelay = UAbilityTask_WaitDelay::WaitDelay(this, LungeStartTime);
+			LungeDelay->OnFinish.AddDynamic(this, &ThisClass::StartLunge);
+			LungeDelay->ReadyForActivation();
+		}
+	}
 
 	// 첫 판정 구간(Knight Melee Trace)이 열리는 위치까지.
 	float FirstHit = -1.f;
@@ -71,4 +90,27 @@ void UknightGameplayAbility_MonsterMeleeAttack::HandleMeleeHit(FGameplayEventDat
 			HandleGuardPush(*Target, Outcome);
 		}
 	}
+}
+
+void UknightGameplayAbility_MonsterMeleeAttack::StartLunge()
+{
+	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
+	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	if (!Target)
+	{
+		return;
+	}
+	const FVector ToTarget = Target->GetActorLocation() - Monster->GetActorLocation();
+	const float Distance = FMath::Clamp(static_cast<float>(ToTarget.Size2D()) - LungeReach, 0.f, LungeMaxDistance);
+	if (Distance < 1.f)
+	{
+		return;
+	}
+	const float Duration = LungeEndTime - LungeStartTime;
+	UAbilityTask_ApplyRootMotionConstantForce* const LungeTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
+		this, TEXT("MeleeLunge"), ToTarget.GetSafeNormal2D(), Distance / Duration, Duration, false, nullptr,
+		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.f, false);
+	LungeTask->ReadyForActivation();
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s lunges %.0f cm over %.2f s."), *GetNameSafe(Monster), *GetName(), Distance, Duration);
 }
