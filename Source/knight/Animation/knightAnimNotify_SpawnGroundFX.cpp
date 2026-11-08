@@ -1,5 +1,6 @@
 #include "Animation/knightAnimNotify_SpawnGroundFX.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -27,10 +28,37 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 	const FVector Source = Owner->GetActorLocation() + Facing.RotateVector(FVector(Offset.X, Offset.Y, 0.0));
 
 	// 앞쪽 지형이 높거나 낮을 수 있어 위아래로 넉넉히 찾는다.
-	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightSpawnGroundFX), false, Owner);
-	if (!World->LineTraceSingleByObjectType(Hit, Source + FVector(0.f, 0.f, MaxGroundDistance), Source - FVector(0.f, 0.f, MaxGroundDistance),
-		FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+	const FVector TraceStart = Source + FVector(0.f, 0.f, MaxGroundDistance);
+	const FVector TraceEnd = Source - FVector(0.f, 0.f, MaxGroundDistance);
+
+	// 물 인식: 수면을 건너뛰고 물속 땅을 찾는다. 물 위면 수면에 물보라를 내고, 원하면 Template을 건너뛴다.
+	if (bWaterAware)
+	{
+		FVector Ground;
+		bool bUnderWater = false;
+		float WaterSurfaceZ = 0.f;
+		if (!UknightCombatLibrary::TraceGroundBelowWater(World, TraceStart, TraceEnd, Params, Ground, bUnderWater, WaterSurfaceZ))
+		{
+			return;
+		}
+		if (bUnderWater)
+		{
+			if (WaterImpactStrength > 0.f)
+			{
+				UknightCombatLibrary::SpawnWaterImpact(World, FVector(Ground.X, Ground.Y, WaterSurfaceZ), WaterImpactStrength);
+			}
+			if (bSkipTemplateOnWater)
+			{
+				return;
+			}
+		}
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Template, Ground, Facing, FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
+		return;
+	}
+
+	FHitResult Hit;
+	if (!World->LineTraceSingleByObjectType(Hit, TraceStart, TraceEnd, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
 	{
 		return;
 	}
