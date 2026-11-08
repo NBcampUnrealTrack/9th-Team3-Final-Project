@@ -42,6 +42,8 @@ UknightGameplayAbility_Guard::UknightGameplayAbility_Guard(const FObjectInitiali
 	ActivationGroup = EknightAbilityActivationGroup::Exclusive_Replaceable;
 	SetAssetTags(FGameplayTagContainer(knightGameplayTags::Ability_Guard));
 	ActivationOwnedTags.AddTag(knightGameplayTags::State_Guarding);
+	// 착지하고 잠깐(착지 후딜레이)은 나가지 않는다.
+	bBlockedDuringLandingDelay = true;
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_HitReact);
 	// 공중(점프·낙하·호버링)에서는 가드를 올리지 않는다. 가드 중에 공중에 뜨면 내린다(OnLeftGround).

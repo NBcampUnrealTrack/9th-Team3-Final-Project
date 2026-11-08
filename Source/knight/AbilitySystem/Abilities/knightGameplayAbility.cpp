@@ -4,6 +4,7 @@
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_StaminaCost.h"
 #include "AbilitySystemGlobals.h"
+#include "Character/knightMovementComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Combat/knightMechAttackTiming.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -217,6 +218,16 @@ bool UknightGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle
 	if (!bAbilityEnabled || !ActorInfo || !ActorInfo->AbilitySystemComponent.IsValid())
 	{
 		return false;
+	}
+	// 착지 후딜레이 중에는 점프·구르기·공격(bBlockedDuringLandingDelay)이 나가지 않는다.
+	if (bBlockedDuringLandingDelay)
+	{
+		const ACharacter* const Character = Cast<ACharacter>(ActorInfo->AvatarActor.Get());
+		const UknightMovementComponent* const Movement = Character ? Cast<UknightMovementComponent>(Character->GetCharacterMovement()) : nullptr;
+		if (Movement && Movement->IsInLandingActionDelay())
+		{
+			return false;
+		}
 	}
 	if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
 	{

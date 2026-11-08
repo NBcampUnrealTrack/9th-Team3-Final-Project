@@ -63,6 +63,8 @@ UknightGameplayAbility_MeleeAttack::UknightGameplayAbility_MeleeAttack(const FOb
 	ActivationPolicy = EknightAbilityActivationPolicy::OnInputTriggered;
 	ActivationGroup = EknightAbilityActivationGroup::Exclusive_Replaceable;
 	SetAssetTags(FGameplayTagContainer(knightGameplayTags::Ability_Attack));
+	// 착지하고 잠깐(착지 후딜레이)은 나가지 않는다.
+	bBlockedDuringLandingDelay = true;
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_HitReact);
 	// 한 번 휘두를 때 쓰는 행동 에너지. 임시값(최대 100, 회복 초당 25 기준), 공격 BP마다 조절.

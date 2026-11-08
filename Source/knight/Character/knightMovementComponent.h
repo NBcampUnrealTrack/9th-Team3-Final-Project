@@ -112,6 +112,12 @@ public:
 	virtual float GetMaxSpeed() const override;
 	virtual float GetMaxAcceleration() const override;
 
+	/** 착지 후딜레이(LandingActionDelay) 중인지. 점프·구르기·공격 어빌리티가 발동 조건에서 본다. */
+	bool IsInLandingActionDelay() const;
+
+	/** 착지 때문에 이동이 막혔는지: 착지 경직(세게 떨어짐) 또는 착지 후딜레이(bLandingActionDelayLocksMovement). */
+	bool IsLandingMovementLocked() const;
+
 protected:
 	/** 착지 충격 (2026-10-12): 떨어지던 속도로 카메라를 흔들고, 세게 떨어지면 잠깐 발이 묶인다. */
 	virtual void ProcessLanded(const FHitResult& Hit, float remainingTime, int32 Iterations) override;
@@ -156,6 +162,23 @@ protected:
 	/** 착지 경직 시간. LandingRecoveryMinSpeed에서 0, LandingShakeMaxSpeed에서 이 값이 된다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(ClampMin=0, Units="s"))
 	float LandingRecoveryMaxTime = 0.3f;
+
+	/**
+	 * 착지 후딜레이: 착지하고 이 시간 동안은 점프·구르기·공격·가드가 나가지 않고, 이동도 막힌다(다른 동작의 후딜레이처럼). 0이면 없음. 바뀔 수 있는 값.
+	 * 착지 애니메이션(ABP JumpEnd의 Jump_Landing 시퀀스 8개)은 RateScale을 길이/0.6으로 맞춰 이 시간에 끝나게 했다
+	 * (서서 착지 Landing_01은 앞 0.8초만 남기고 잘라 1.33배, 움직이며 착지 Landing_Jog는 0.72배). 이 값을 바꾸면 RateScale도 같이 바꿀 것.
+	 * 막을 어빌리티는 어빌리티의 bBlockedDuringLandingDelay로 고른다. 이 동안 누른 입력은 입력 버퍼(0.5초)가 들고 있다가 끝나면 나간다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(ClampMin=0, Units="s"))
+	float LandingActionDelay = 0.6f;
+
+	/** 켜면 착지 후딜레이 동안 이동 입력으로 가속하지 못한다(착지 경직처럼 미끄러지며 멈추고, 이동 방향으로 몸도 돌지 않음). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing")
+	bool bLandingActionDelayLocksMovement = true;
+
+	/** 이 속도(아래로) 이상으로 떨어져야 착지 후딜레이가 생긴다. 제자리 점프 착지는 약 600, 턱에서 살짝 떨어지는 건 더 느리다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(ClampMin=0, Units="CentimetersPerSecond"))
+	float LandingActionDelayMinSpeed = 300.f;
 
 	/** 강하게 착지할 때 발밑에서 메카 중량감이 느껴지는 흙먼지 이펙트를 피어오르게 할지 여부. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing")
@@ -309,4 +332,6 @@ private:
 	double LastSprintStartSoundTime = -1000.0;
 	bool bLandingRecovery = false;
 	FTimerHandle LandingRecoveryTimer;
+	/** 착지 후딜레이가 끝나는 월드 시각. */
+	double LandingActionDelayEndTime = -1000.0;
 };

@@ -53,6 +53,8 @@ UknightGameplayAbility_HeavyAttack::UknightGameplayAbility_HeavyAttack(const FOb
 	// Independent while deciding, so the heavy step it starts is not blocked by this ability itself.
 	ActivationGroup = EknightAbilityActivationGroup::Independent;
 	SetAssetTags(FGameplayTagContainer(knightGameplayTags::Ability_Attack_Charge));
+	// 착지하고 잠깐(착지 후딜레이)은 나가지 않는다.
+	bBlockedDuringLandingDelay = true;
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_HitReact);
 	LoopHitParams.MotionValue = 15.f;

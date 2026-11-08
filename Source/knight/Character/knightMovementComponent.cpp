@@ -164,8 +164,8 @@ bool UknightMovementComponent::IsRunning() const
 float UknightMovementComponent::GetMaxAcceleration() const
 {
 	// 잠금 중에는 입력이 있어도 가속이 0 → 엔진이 제동을 걸어 미끄러지며 멈춘다. 이동 방향으로 몸도 돌지 않는다.
-	// 착지 경직(bLandingRecovery, 2026-10-12)도 이동 잠금처럼 가속을 막는다.
-	if (MoveInputLockCount > 0 || bLandingRecovery)
+	// 착지 경직(bLandingRecovery, 2026-10-12)과 착지 후딜레이(LandingActionDelay)도 이동 잠금처럼 가속을 막는다.
+	if (MoveInputLockCount > 0 || IsLandingMovementLocked())
 	{
 		return 0.f;
 	}
@@ -193,7 +193,7 @@ void UknightMovementComponent::ApplyVelocityBraking(float DeltaTime, float Frict
 	{
 		// 정지 Easing: 방향키를 뗐을 때(달리기 → 걷기처럼 최고 속도를 넘었을 때 포함) 부드러운 정지 값을 쓴다.
 		// 이동 잠금(가드·퀵스텝 경직) 중에는 엔진이 넘겨준 값(GroundFriction·BrakingDecelerationWalking)으로 빨리 멈춘다.
-		if (MoveInputLockCount == 0 && !bLandingRecovery)
+		if (MoveInputLockCount == 0 && !IsLandingMovementLocked())
 		{
 			Friction = StopBrakingFriction;
 			BrakingDeceleration = StopBrakingDeceleration;
@@ -210,7 +210,23 @@ void UknightMovementComponent::ProcessLanded(const FHitResult& Hit, float remain
 	// Super가 착지 처리를 하면서 수직 속도를 없애므로, 미리 떨어지던 속도를 읽어 둔다.
 	const float ImpactSpeed = FMath::Max(0.f, -Velocity.Z);
 	Super::ProcessLanded(Hit, remainingTime, Iterations);
+	// 착지 후딜레이: 흔들림 기준보다 낮은 착지(제자리 점프 포함)에도 걸리게 HandleLandingImpact 앞에서 정한다.
+	if (const UWorld* const World = GetWorld(); World && LandingActionDelay > 0.f && ImpactSpeed >= LandingActionDelayMinSpeed)
+	{
+		LandingActionDelayEndTime = World->GetTimeSeconds() + LandingActionDelay;
+	}
 	HandleLandingImpact(ImpactSpeed);
+}
+
+bool UknightMovementComponent::IsInLandingActionDelay() const
+{
+	const UWorld* const World = GetWorld();
+	return World && IsMovingOnGround() && World->GetTimeSeconds() < LandingActionDelayEndTime;
+}
+
+bool UknightMovementComponent::IsLandingMovementLocked() const
+{
+	return bLandingRecovery || (bLandingActionDelayLocksMovement && IsInLandingActionDelay());
 }
 
 void UknightMovementComponent::HandleLandingImpact(float ImpactSpeed)
@@ -334,7 +350,7 @@ void UknightMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVect
 	const bool bChargingUnlocked = !bLockedOn && ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Charging);
 	const bool bGuardingUnlocked = !bLockedOn && ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Guarding);
 	bOrientRotationToMovement = !bLockedOn && !bChargingUnlocked && !bGuardingUnlocked;
-	if ((bLockedOn || bChargingUnlocked) && UpdatedComponent && MoveInputLockCount == 0 && !bLandingRecovery && !HasAnimRootMotion())
+	if ((bLockedOn || bChargingUnlocked) && UpdatedComponent && MoveInputLockCount == 0 && !IsLandingMovementLocked() && !HasAnimRootMotion())
 	{
 		const bool bBlocked = ASC && (ASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead)
 			|| ASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact));

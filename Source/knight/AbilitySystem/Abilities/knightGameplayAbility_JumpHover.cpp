@@ -36,6 +36,8 @@ UknightGameplayAbility_JumpHover::UknightGameplayAbility_JumpHover(const FObject
 	ActivationPolicy = EknightAbilityActivationPolicy::OnInputTriggered;
 	ActivationGroup = EknightAbilityActivationGroup::Independent;
 	SetAssetTags(FGameplayTagContainer(knightGameplayTags::Ability_Boost_Flight));
+	// 착지하고 잠깐(착지 후딜레이)은 나가지 않는다.
+	bBlockedDuringLandingDelay = true;
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_HitReact);
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_InputBlocked);

@@ -93,6 +93,13 @@ protected:
 	bool bAbilityEnabled = true;
 
 	/**
+	 * 켜면 착지 후딜레이(knightMovementComponent LandingActionDelay) 동안 발동하지 않는다.
+	 * 켠 것: 점프(JumpHover), 구르기(BoostDash), 공격(MeleeAttack), 차지 공격(HeavyAttack), 가드(Guard). 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Ability")
+	bool bBlockedDuringLandingDelay = false;
+
+	/**
 	 * 발동할 때(CommitAbility) 쓰는 행동 에너지(BoostGauge, 화면 이름 행동 에너지/스테미너). 0이면 소모 없음.
 	 * 어빌리티 BP에서 행동마다 조절한다. 행동 에너지가 없는 액터(몬스터)는 무시한다.
 	 */
