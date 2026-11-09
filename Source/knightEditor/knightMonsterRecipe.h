@@ -406,6 +406,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation", meta=(EditCondition="!FootBones.IsEmpty()"))
 	bool bBakeFootLockCurves = true;
 
+	/**
+	 * 0보다 크면 Locomotion 샘플의 접지 커브를 구울 때 발의 땅 기준 수평 속도도 본다(초당 다리 길이의 배수, 뗄 때 1.5배).
+	 * 루트 모션이 없는 샘플은 제자리 이동으로 보고 몸 속도를 빼서 판정한다. 0이면 높이만 본다(이전 방식).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation", meta=(EditCondition="bBakeFootLockCurves", ClampMin=0))
+	float FootLockSpeedRatio = 0.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats", meta=(ClampMin=1))
 	float MaxHealth = 1000.f;
 

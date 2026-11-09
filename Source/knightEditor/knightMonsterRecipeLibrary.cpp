@@ -1033,7 +1033,7 @@ namespace knightRecipe
 		}
 		for (UAnimSequence* const Sequence : Sequences)
 		{
-			if (UknightFootLockLibrary::BakeFootLockCurves(Sequence, Recipe.FootBones) > 0)
+			if (UknightFootLockLibrary::BakeFootLockCurves(Sequence, Recipe.FootBones, 0.1f, 0.1f, Recipe.FootLockSpeedRatio, !Sequence->bEnableRootMotion) > 0)
 			{
 				Context.Touch(Sequence);
 			}

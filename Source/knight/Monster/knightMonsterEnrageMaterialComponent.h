@@ -1,0 +1,57 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "GameplayTagContainer.h"
+#include "Monster/knightMonsterDefinition.h"
+#include "knightMonsterEnrageMaterialComponent.generated.h"
+
+class UMaterialInstanceDynamic;
+
+/**
+ * 분노(State.Monster.Enraged)에 맞춰 몸 머티리얼을 번지듯 바꾼다. 설정은 몬스터 정의의 EnrageMaterial.
+ * 진입: 분노 포효가 TriggerTime에 닿으면 시작점에서 반경을 키워 분노 색을 번지게 한다.
+ * 해제: 원래 색을 같은 방식으로 번지게 한다(SpreadInvert = 1). 진입 중에 풀리면 반경을 되감는다.
+ */
+UCLASS(ClassGroup=(Knight), meta=(BlueprintSpawnableComponent))
+class KNIGHT_API UknightMonsterEnrageMaterialComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UknightMonsterEnrageMaterialComponent();
+
+	/** 몬스터 BeginPlay에서 정의와 능력 시스템이 준비된 뒤 부른다. 설정이 없으면 아무것도 하지 않는다. */
+	void Initialize();
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+protected:
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	enum class EPhase : uint8
+	{
+		Normal,
+		Pending,
+		Entering,
+		Enraged,
+		Reverting,
+		Exiting
+	};
+
+	void HandleEnragedChanged(const FGameplayTag Tag, int32 NewCount);
+	void SetPhase(EPhase NewPhase);
+	void Apply();
+
+	FknightMonsterEnrageMaterial Settings;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> Material;
+
+	FDelegateHandle EnragedHandle;
+	EPhase Phase = EPhase::Normal;
+	/** 0 ~ 1. 진입은 0 → 1(분노 색이 번짐), 해제는 반전한 채 0 → 1(원래 색이 번짐). */
+	float Progress = 0.f;
+	float PendingElapsed = 0.f;
+};
