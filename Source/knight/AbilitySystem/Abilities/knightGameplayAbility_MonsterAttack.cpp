@@ -121,8 +121,9 @@ float UknightGameplayAbility_MonsterAttack::GetSelectionWeightInternal(const Fkn
 	}
 	if (Context.MonsterASC)
 	{
-		// 분노 마무리 공격은 몬스터가 직접 쓴다. 그동안 AI는 다른 공격을 고르지 않는다.
-		if (Context.MonsterASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_EnrageFinale))
+		// 분노 마무리·시작 공격은 몬스터가 직접 쓴다. 그동안 AI는 다른 공격을 고르지 않는다.
+		if (Context.MonsterASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_EnrageFinale)
+			|| Context.MonsterASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_EnrageOpener))
 		{
 			return 0.f;
 		}

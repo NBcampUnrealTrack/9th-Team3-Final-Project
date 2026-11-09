@@ -14,6 +14,7 @@ class UAudioComponent;
 enum class EknightHitSide : uint8;
 class UknightAbilitySystemComponent;
 class UknightCoreAttributeSet;
+class UknightGameplayAbility_MonsterAttack;
 class UknightHitReactionComponent;
 class UknightHitStopComponent;
 class UknightMeleeTraceComponent;
@@ -28,6 +29,7 @@ class UknightMonsterPartShellComponent;
 class UknightMonsterPushOutComponent;
 class UknightMonsterTargetingComponent;
 class UMotionWarpingComponent;
+struct FGameplayAbilitySpec;
 struct FGameplayEventData;
 struct FGameplayEffectSpec;
 
@@ -258,6 +260,25 @@ private:
 	FTimerHandle EnrageFinaleTimer;
 	void UpdateEnrageFinale();
 	void EndEnrageFinale();
+
+	/** 분노 시작 공격(MonsterDefinition::EnrageOpenerAttack). 진입 포효가 끝나면 쓰고, EnrageOpenerGiveUpTime이 지나면 포기한다. */
+	double EnrageOpenerGiveUpTime = 0.0;
+	FTimerHandle EnrageOpenerTimer;
+	void UpdateEnrageOpener();
+	void EndEnrageOpener();
+
+	/**
+	 * 지금 공격·반응이 끝났으면 Spec을 발동한다. 공중/지상 공격이면 먼저 뜨거나 내린다. 발동했으면 true, 아직 기다려야 하면 false.
+	 * 분노 마무리·시작 공격이 같이 쓴다.
+	 */
+	bool TryActivateWhenFree(const FGameplayAbilitySpec& Spec, TSubclassOf<UknightGameplayAbility_MonsterAttack> AttackClass);
+
+	/** 경직도가 깨졌을 때: 분노 중이면 분노를 끝내고(bPoiseBreakEndsEnrage), 아니면 다운 뒤 분노를 예약한다(bEnrageAfterPoiseBreak). */
+	void HandlePoiseBroken(AActor* EffectInstigator, AActor* EffectCauser, const FGameplayEffectSpec* EffectSpec,
+		float Magnitude, float OldValue, float NewValue);
+
+	/** 분노 효과를 지우고 Rage를 0으로 만든다. 탈진은 걸지 않는다. */
+	void EndEnrage();
 
 	/** LoopSounds와 같은 순서. 아직 틀지 않은 소리는 비어 있다. */
 	UPROPERTY(Transient)

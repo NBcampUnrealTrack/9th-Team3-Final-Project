@@ -184,6 +184,33 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	bool bEnrageTakeOffFirst = false;
 
+	/**
+	 * 분노가 시작되고 진입 포효가 끝나면 다른 공격보다 먼저 쓰는 공격(흑관: 광역 궁극기). 기다리는 동안 AI는 다른 공격을 고르지 않는다.
+	 * 사거리·각도는 보지 않으므로 Selection에서 bOnlyAsFollowUp을 켜 평소에는 고르지 않게 둔다. 비우면 쓰지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	TSubclassOf<UknightGameplayAbility_MonsterAttack> EnrageOpenerAttack;
+
+	/** 진입 포효가 끝난 뒤 이 시간 안에 EnrageOpenerAttack을 쓰지 못하면 포기한다. 반응(포효·다운) 중에는 시간을 재지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageOpenerAttack != nullptr", ClampMin=0, Units="s"))
+	float EnrageOpenerGiveUpTime = 10.f;
+
+	/**
+	 * 분노 밖에서 경직도가 깨지면(그로기) 다운이 끝난 뒤 분노한다(흑관). Rage(체력 보험)가 차서 분노하는 것과 같은 흐름을 탄다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	bool bEnrageAfterPoiseBreak = false;
+
+	/**
+	 * 분노 중에 경직도가 깨지면 분노를 끝낸다(탈진 없이 다운). 분노가 시작될 때 경직도를 가득 채워 분노 그로기 게이지를 처음부터 쌓게 한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	bool bPoiseBreakEndsEnrage = false;
+
+	/** 분노 중 퍼펙트 가드에 깎이는 경직도(최대 경직도 비율). 0이면 ParriedPoiseDamageRatio를 쓴다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, ClampMax=1))
+	float EnragedParriedPoiseDamageRatio = 0.f;
+
 	/** Applied when Stamina runs out: grants State.Monster.Exhausted for a duration and restores Stamina. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	TSubclassOf<UGameplayEffect> ExhaustEffect;
