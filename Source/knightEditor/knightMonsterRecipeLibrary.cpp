@@ -811,6 +811,10 @@ namespace knightRecipe
 		Definition->RageFullDamageRatio = Recipe.RageFullDamageRatio;
 		Definition->ParriedPoiseDamageRatio = Recipe.ParriedPoiseDamageRatio;
 		Definition->ParriedPoiseBlockedTags = Recipe.ParriedPoiseBlockedTags;
+		Definition->bEnrageAfterPoiseBreak = Recipe.bEnrageAfterPoiseBreak;
+		Definition->bPoiseBreakEndsEnrage = Recipe.bPoiseBreakEndsEnrage;
+		Definition->EnragedParriedPoiseDamageRatio = Recipe.EnragedParriedPoiseDamageRatio;
+		Definition->EnrageOpenerGiveUpTime = Recipe.EnrageOpenerGiveUpTime;
 		Definition->TargetRadius = Recipe.TargetRadius;
 		Definition->FallbackLockOnSocket = Recipe.FallbackLockOnSocket;
 		Definition->ChaseStopDistance = Recipe.ChaseStopDistance;
@@ -1356,6 +1360,10 @@ TArray<FString> UknightMonsterRecipeLibrary::ValidateMonsterRecipe(const Uknight
 	{
 		Error(TEXT("원거리 공격이 있는데 RangedMaxDistance가 RangedMinDistance보다 작습니다."));
 	}
+	if (!Recipe->EnrageOpenerAttack.IsNone() && !AttackNames.Contains(Recipe->EnrageOpenerAttack))
+	{
+		Error(FString::Printf(TEXT("EnrageOpenerAttack %s가 공격 목록에 없습니다."), *Recipe->EnrageOpenerAttack.ToString()));
+	}
 
 	const FknightRecipeReactions& Reactions = Recipe->Reactions;
 	CheckSequence(Reactions.Hit, TEXT("반응 Hit"), false);
@@ -1424,6 +1432,15 @@ bool UknightMonsterRecipeLibrary::BuildMonsterRecipe(UknightMonsterRecipe* Recip
 	UknightMonsterPartData* const PartData = BuildPartData(Context);
 	UknightAbilitySet* const AbilitySet = BuildAbilitySet(Context, Abilities, InitEffect);
 	UknightMonsterDefinition* const Definition = BuildDefinition(Context, AbilitySet, PartData, Enrage, Exhaust);
+	// 분노 시작 공격: Attacks와 같은 순서로 만든 GA 중 이름이 같은 것.
+	Definition->EnrageOpenerAttack = nullptr;
+	for (int32 Index = 0; Index < Recipe->Attacks.Num(); ++Index)
+	{
+		if (!Recipe->EnrageOpenerAttack.IsNone() && Recipe->Attacks[Index].Name == Recipe->EnrageOpenerAttack && Abilities.IsValidIndex(Index))
+		{
+			Definition->EnrageOpenerAttack = TSubclassOf<UknightGameplayAbility_MonsterAttack>(Abilities[Index].Get());
+		}
+	}
 	UAnimBlueprint* const AnimBlueprint = BuildAnimBlueprint(Context);
 	BuildFootLockCurves(Context);
 	BuildMonsterBlueprint(Context, Definition, AnimBlueprint);
@@ -2291,6 +2308,17 @@ UknightMonsterRecipe* UknightMonsterRecipeLibrary::CreateRecipeFromMonster(TSubc
 	Recipe->RageFullDamageRatio = Definition->RageFullDamageRatio;
 	Recipe->ParriedPoiseDamageRatio = Definition->ParriedPoiseDamageRatio;
 	Recipe->ParriedPoiseBlockedTags = Definition->ParriedPoiseBlockedTags;
+	Recipe->bEnrageAfterPoiseBreak = Definition->bEnrageAfterPoiseBreak;
+	Recipe->bPoiseBreakEndsEnrage = Definition->bPoiseBreakEndsEnrage;
+	Recipe->EnragedParriedPoiseDamageRatio = Definition->EnragedParriedPoiseDamageRatio;
+	Recipe->EnrageOpenerGiveUpTime = Definition->EnrageOpenerGiveUpTime;
+	if (Definition->EnrageOpenerAttack)
+	{
+		FString OpenerName = Definition->EnrageOpenerAttack->GetName();
+		OpenerName.RemoveFromEnd(TEXT("_C"));
+		OpenerName.RemoveFromStart(TEXT("GA_") + MonsterName.ToString() + TEXT("_"));
+		Recipe->EnrageOpenerAttack = *OpenerName;
+	}
 	Recipe->TargetRadius = Definition->TargetRadius;
 	Recipe->FallbackLockOnSocket = Definition->FallbackLockOnSocket;
 	Recipe->ChaseStopDistance = Definition->ChaseStopDistance;

@@ -431,6 +431,25 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats", meta=(Categories="State"))
 	FGameplayTagContainer ParriedPoiseBlockedTags;
 
+	/** 분노 밖에서 그로기(경직도 깨짐)가 나면 다운이 끝난 뒤 분노한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Enrage")
+	bool bEnrageAfterPoiseBreak = false;
+
+	/** 분노 중에 그로기가 나면 분노가 끝난다(탈진 없음). 분노가 시작될 때 경직도를 가득 채운다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Enrage")
+	bool bPoiseBreakEndsEnrage = false;
+
+	/** 분노 중 퍼펙트 가드에 깎이는 경직도(최대 경직도 비율). 0이면 ParriedPoiseDamageRatio. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Enrage", meta=(ClampMin=0, ClampMax=1))
+	float EnragedParriedPoiseDamageRatio = 0.f;
+
+	/** 분노 진입 포효 뒤 가장 먼저 쓰는 공격의 이름(Attacks의 Name). 비우면 없다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Enrage")
+	FName EnrageOpenerAttack;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Enrage", meta=(ClampMin=0, Units="s"))
+	float EnrageOpenerGiveUpTime = 10.f;
+
 	/** 락온 카메라가 몬스터를 담는 반지름. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Targeting", meta=(ClampMin=0, Units="cm"))
 	float TargetRadius = 600.f;
