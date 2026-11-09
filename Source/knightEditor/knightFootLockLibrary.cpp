@@ -55,7 +55,7 @@ FName UknightFootLockLibrary::GetFootLockCurveName(FName FootBone)
 	return FAnimNode_knightLegPlacement::MakeFootLockCurveName(FootBone);
 }
 
-int32 UknightFootLockLibrary::BakeFootLockCurves(UAnimSequence* Sequence, const TArray<FName>& FootBones, float HeightToleranceRatio, float MinPhaseTime)
+int32 UknightFootLockLibrary::BakeFootLockCurves(UAnimSequence* Sequence, const TArray<FName>& FootBones, float HeightToleranceRatio, float MinPhaseTime, float MaxPlantedSpeedRatio)
 {
 	const USkeleton* const Skeleton = Sequence ? Sequence->GetSkeleton() : nullptr;
 	if (!Skeleton)
@@ -93,22 +93,35 @@ int32 UknightFootLockLibrary::BakeFootLockCurves(UAnimSequence* Sequence, const 
 		const double Tolerance = LegLength * HeightToleranceRatio;
 
 		TArray<double> Heights;
+		TArray<FVector2D> Horizontal;
 		Heights.Reserve(NumKeys);
+		Horizontal.Reserve(NumKeys);
 		double Ground = TNumericLimits<double>::Max();
 		for (int32 Key = 0; Key < NumKeys; ++Key)
 		{
-			Heights.Add(knightFootLock::ComponentLocation(RefSkeleton, Model, Foot, Key).Z);
+			const FVector Location = knightFootLock::ComponentLocation(RefSkeleton, Model, Foot, Key);
+			Heights.Add(Location.Z);
+			Horizontal.Add(FVector2D(Location));
 			Ground = FMath::Min(Ground, Heights.Last());
 		}
+		// 앞뒤 키로 잰 수평 속도. 0이면 속도는 보지 않는다.
+		const double MaxSpeed = LegLength * MaxPlantedSpeedRatio;
+		auto SpeedAt = [&](int32 Key)
+		{
+			const int32 Prev = FMath::Max(Key - 1, 0);
+			const int32 Next = FMath::Min(Key + 1, NumKeys - 1);
+			return Next > Prev ? FVector2D::Distance(Horizontal[Next], Horizontal[Prev]) * FrameRate.AsDecimal() / (Next - Prev) : 0.0;
+		};
 
 		// 디딜 때는 Tolerance, 뗄 때는 1.5배. 경계에서 값이 떨리지 않게 한다.
 		TArray<bool> Planted;
 		Planted.SetNum(NumKeys);
-		bool bState = Heights[0] <= Ground + Tolerance;
+		bool bState = Heights[0] <= Ground + Tolerance && (MaxSpeed <= 0.0 || SpeedAt(0) <= MaxSpeed);
 		for (int32 Key = 0; Key < NumKeys; ++Key)
 		{
 			const double Above = Heights[Key] - Ground;
-			bState = bState ? Above <= Tolerance * 1.5 : Above <= Tolerance;
+			const double Speed = MaxSpeed > 0.0 ? SpeedAt(Key) : 0.0;
+			bState = bState ? Above <= Tolerance * 1.5 && Speed <= MaxSpeed * 1.5 : Above <= Tolerance && Speed <= FMath::Max(MaxSpeed, 0.0);
 			Planted[Key] = bState;
 		}
 		// 짧게 뜬 틈은 디딤으로, 그다음 짧은 디딤은 들기로 합친다.
