@@ -26,6 +26,7 @@ class UknightMonsterAirTurnComponent;
 class UknightMonsterMovementComponent;
 class UknightMonsterPartComponent;
 class UknightMonsterPartShellComponent;
+class UknightMonsterEnrageMaterialComponent;
 class UknightMonsterPushOutComponent;
 class UknightMonsterTargetingComponent;
 class UMotionWarpingComponent;
@@ -196,6 +197,10 @@ private:
 	/** 몸(몸 아래 차단 상자, 설정하면 메시 바디)과 겹친 플레이어를 밀어낸다. 검사할 몸이 없는 몬스터에서는 쉰다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UknightMonsterPushOutComponent> PushOut;
+
+	/** 분노 동안 몸 머티리얼을 번지듯 바꾼다(몬스터 정의의 EnrageMaterial). 설정이 없으면 쉰다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UknightMonsterEnrageMaterialComponent> EnrageMaterial;
 
 	/** 공격을 가드로 막은 대상을 공격 무게만큼 밀어내고 밀림·가드 브레이크 이벤트를 보낸다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))

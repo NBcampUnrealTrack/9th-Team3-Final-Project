@@ -7,6 +7,7 @@
 #include "knightMonsterDefinition.generated.h"
 
 class UAnimMontage;
+class UMaterialInterface;
 class UAnimSequence;
 class UGameplayEffect;
 class UknightAbilitySet;
@@ -133,6 +134,48 @@ struct KNIGHT_API FknightMonsterLoopSound
 	/** BurstTime을 쓸 때 다시 들릴 때까지 쉬는 시간. 매번 이 범위에서 무작위로 고른다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sound", meta=(EditCondition="BurstTime > 0"))
 	FFloatInterval RestTime = FFloatInterval(6.f, 10.f);
+};
+
+/**
+ * 분노 동안 몸 색을 바꾸는 머티리얼 전환(흑관 흰색 ↔ 검은색). Material은 두 상태의 텍스처를 함께 가진 전환용 머티리얼로,
+ * SpreadOrigin(번지기 시작점, 월드), SpreadRadius(번진 반경), SpreadInvert(1이면 원래 색이 번짐: 분노 해제) 파라미터를 받는다.
+ * 분노 진입은 TriggerMontage가 TriggerTime에 닿을 때(포효 절정), 해제는 분노가 풀리는 즉시 시작한다. Material이 비어 있으면 쓰지 않는다.
+ */
+USTRUCT(BlueprintType)
+struct KNIGHT_API FknightMonsterEnrageMaterial
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material")
+	TObjectPtr<UMaterialInterface> Material;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material", meta=(ClampMin=0))
+	int32 MaterialIndex = 0;
+
+	/** 번지기 시작하는 뼈나 소켓. 매 프레임 그 위치를 따라간다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material")
+	FName OriginSocket;
+
+	/** 분노 진입 전환을 시작할 몽타주(분노 포효)와 그 위치(초). 비어 있으면 분노가 시작될 때 바로 번진다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material")
+	TObjectPtr<UAnimMontage> TriggerMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material", meta=(ClampMin=0, Units="s"))
+	float TriggerTime = 0.f;
+
+	/** 포효가 이 시간 안에 나오지 않으면(다운 등으로 밀림) 그냥 번진다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material", meta=(ClampMin=0, Units="s"))
+	float FallbackDelay = 20.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material", meta=(ClampMin=0.05, Units="s"))
+	float EnterTime = 1.8f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material", meta=(ClampMin=0.05, Units="s"))
+	float ExitTime = 1.5f;
+
+	/** 다 번졌을 때의 반경. 시작점에서 몸 끝까지 덮을 만큼 크게 잡는다(경계 노이즈 포함). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material", meta=(ClampMin=1, Units="cm"))
+	float MaxRadius = 3500.f;
 };
 
 /**
@@ -355,6 +398,10 @@ public:
 	/** 맞을 때마다 맞은 쪽에서 움찔하는 덧셈 피격. 애님 그래프에 Knight Hit Flinch 노드가 있어야 보인다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	FknightMonsterHitFlinch HitFlinch;
+
+	/** 분노 동안 몸 색을 바꾸는 머티리얼 전환. 비어 있으면 쓰지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
+	FknightMonsterEnrageMaterial EnrageMaterial;
 
 	/** 살아 있는 동안 몸에 붙여 계속 트는 소리(몸 열기, 그르렁). 죽으면 잦아든다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
