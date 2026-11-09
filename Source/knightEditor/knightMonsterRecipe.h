@@ -186,6 +186,19 @@ struct FknightRecipeReactions
 	UPROPERTY(EditAnywhere, Category="Down", meta=(ClampMin=0, ClampMax=2))
 	float MaxPoiseGrowth = 0.25f;
 
+	/**
+	 * 탈진(State.Monster.Exhausted). 비우면 탈진해도 반응 없이 그대로 움직인다(잔열처럼 느려지기만 함).
+	 * 넣으면 탈진 동안 행동을 멈추고 Start → Loop(반복)로 버티다가 탈진 시간이 끝날 때 End로 일어선다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Exhaust")
+	TObjectPtr<UAnimSequence> ExhaustStart;
+
+	UPROPERTY(EditAnywhere, Category="Exhaust")
+	TObjectPtr<UAnimSequence> ExhaustLoop;
+
+	UPROPERTY(EditAnywhere, Category="Exhaust")
+	TObjectPtr<UAnimSequence> ExhaustEnd;
+
 	/** 처음 플레이어를 발견했을 때(Event.Monster.Engaged). */
 	UPROPERTY(EditAnywhere, Category="Roar")
 	TObjectPtr<UAnimSequence> EngageRoar;
