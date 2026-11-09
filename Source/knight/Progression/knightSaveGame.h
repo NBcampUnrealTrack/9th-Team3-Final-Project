@@ -39,8 +39,9 @@ public:
 	 * 6: money and first-boss shared socket awards (older saves default to zero/empty).
 	 * 7: per-weapon current-step failure counts (older saves default to zero).
 	 * 8: shared socket loadout (older saves default to empty slots).
+	 * 9: accumulated random weapon upgrade bonus in percentage points (older saves default to zero).
 	 */
-	static constexpr int32 CurrentVersion = 8;
+	static constexpr int32 CurrentVersion = 9;
 
 	UPROPERTY(SaveGame)
 	int32 SaveVersion = CurrentVersion;
@@ -86,6 +87,10 @@ public:
 	/** Failures against the next weapon level only; cleared after success. */
 	UPROPERTY(SaveGame)
 	TMap<FPrimaryAssetId, int32> WeaponUpgradeFailures;
+
+	/** Current-step bonus, in whole percentage points. Equipment is unique by item ID in this inventory. */
+	UPROPERTY(SaveGame)
+	TMap<FPrimaryAssetId, int32> WeaponUpgradeBonusPoints;
 
 	/** Equipped part per Equipment.Slot tag. */
 	UPROPERTY(SaveGame)

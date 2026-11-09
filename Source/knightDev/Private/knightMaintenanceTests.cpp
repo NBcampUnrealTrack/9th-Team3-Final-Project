@@ -544,6 +544,8 @@ namespace
 			const int32 Level = Mode == TEXT("SuccessUnequipped") ? 0 : Mode == TEXT("SuccessFinal") ? 14 : 9;
 			Save->ItemUpgradeLevels.Add(WeaponId, Level);
 			Save->WeaponUpgradeFailures.Add(WeaponId, 2);
+			Save->WeaponUpgradeBonusPoints.Reset();
+			Save->WeaponUpgradeBonusPoints.Add(WeaponId, 10);
 			Save->EquippedItems.Add(knightGameplayTags::Equipment_Slot_Weapon,
 				Mode == TEXT("SuccessUnequipped") ? OtherId : WeaponId);
 			const FknightUpgradeStep& Step = Weapon->UpgradeSteps[Level];
@@ -553,7 +555,7 @@ namespace
 			FKnightWeaponUpgradeQuote Quote;
 			Progression->GetWeaponUpgradeQuote(Weapon, Quote);
 			const double ExpectedChance = FMath::Clamp(static_cast<double>(Step.BaseSuccessChance)
-				+ 2.0 * Step.FailureBonusPerAttempt, 0.0, 1.0);
+				+ 0.10, 0.0, 1.0);
 			Check(Quote.Availability == EKnightWeaponUpgradeAvailability::Ready
 				&& Quote.CurrentLevel == Level && Quote.TargetLevel == Level + 1
 				&& Quote.MoneyCost == Step.MoneyCost, TEXT("owned weapon quote matches step and cost"));
@@ -701,7 +703,8 @@ namespace
 				FKnightWeaponUpgradeQuote Next;
 					Progression->GetWeaponUpgradeQuote(Weapon, Next);
 					Check(FMath::IsNearlyEqual(Next.EffectiveSuccessChance, FMath::Clamp(
-						static_cast<double>(Step.BaseSuccessChance) + 3.0 * Step.FailureBonusPerAttempt, 0.0, 1.0)),
+						static_cast<double>(Step.BaseSuccessChance) + Save->WeaponUpgradeBonusPoints.FindRef(WeaponId) / 100.0, 0.0, 1.0))
+						&& Save->WeaponUpgradeBonusPoints.FindRef(WeaponId) >= 12 && Save->WeaponUpgradeBonusPoints.FindRef(WeaponId) <= 18,
 						TEXT("failed roll increases next effective chance"));
 				}
 				if (Mode == TEXT("SuccessFinal"))

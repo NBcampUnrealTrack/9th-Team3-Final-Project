@@ -750,15 +750,16 @@ void UknightProgressionSubsystem::GetWeaponUpgradeQuote(const UknightWeaponItemD
 	const FknightUpgradeStep& Step = Weapon->UpgradeSteps[Level];
 	if (Step.TargetLevel != Level + 1 || Step.MoneyCost <= 0
 		|| !FMath::IsFinite(Step.BaseSuccessChance) || Step.BaseSuccessChance < 0.f || Step.BaseSuccessChance > 1.f
-		|| !FMath::IsFinite(Step.FailureBonusPerAttempt) || Step.FailureBonusPerAttempt < 0.f || Step.FailureBonusPerAttempt > 1.f
 		|| !FMath::IsFinite(Step.AttackIncrease) || Step.AttackIncrease < 0.f
 		|| ((Level == 9 || Level == 14) ? Step.Costs.Num() != 1 : !Step.Costs.IsEmpty())) return;
 	OutQuote.TargetLevel = Level + 1;
 	OutQuote.MoneyCost = Step.MoneyCost;
 	OutQuote.BaseSuccessChance = Step.BaseSuccessChance;
-	const int32 Failures = FMath::Max(0, Save->WeaponUpgradeFailures.FindRef(OutQuote.WeaponId));
+	const int32 BonusPoints = FMath::Clamp(Save->WeaponUpgradeBonusPoints.FindRef(OutQuote.WeaponId), 0, 100);
 	OutQuote.EffectiveSuccessChance = FMath::Clamp(
-		static_cast<double>(Step.BaseSuccessChance) + static_cast<double>(Failures) * Step.FailureBonusPerAttempt, 0.0, 1.0);
+		static_cast<double>(Step.BaseSuccessChance) + static_cast<double>(BonusPoints) / 100.0, 0.0, 1.0);
+	// Authored float chances (e.g. 70%) can be a few ULPs below their decimal value.
+	if (FMath::IsNearlyEqual(OutQuote.EffectiveSuccessChance, 1.0, 1.e-6)) OutQuote.EffectiveSuccessChance = 1.0;
 	OutQuote.NextWeaponAttack = Weapon->GetWeaponAttackAtLevel(Level + 1);
 	OutQuote.NextWeaponAttackIncrease = OutQuote.NextWeaponAttack - OutQuote.CurrentWeaponAttack;
 	if (!Step.Costs.IsEmpty())
@@ -787,11 +788,12 @@ EKnightWeaponUpgradeOutcome UknightProgressionSubsystem::TryUpgradeWeapon(
 	if (Quote.Availability != EKnightWeaponUpgradeAvailability::Ready) return OutReceipt.Outcome;
 	UknightSaveGame* const Save = GetSave();
 	const int32 Failures = Save->WeaponUpgradeFailures.FindRef(Quote.WeaponId);
-	bool bSuccess = FMath::FRand() < Quote.EffectiveSuccessChance;
+	// FRand may reach its upper endpoint; a displayed 100% must always succeed.
+	bool bSuccess = Quote.EffectiveSuccessChance >= 1.0 || FMath::FRand() < Quote.EffectiveSuccessChance;
 #if WITH_EDITOR
 	if (DebugNextWeaponUpgradeOutcome >= 0)
 	{
-		bSuccess = DebugNextWeaponUpgradeOutcome == 1;
+		bSuccess = Quote.EffectiveSuccessChance >= 1.0 || DebugNextWeaponUpgradeOutcome == 1;
 		DebugNextWeaponUpgradeOutcome = -1;
 	}
 #endif
@@ -804,6 +806,7 @@ EKnightWeaponUpgradeOutcome UknightProgressionSubsystem::TryUpgradeWeapon(
 	{
 		Save->ItemUpgradeLevels.Add(Quote.WeaponId, Quote.TargetLevel);
 		Save->WeaponUpgradeFailures.Remove(Quote.WeaponId);
+		Save->WeaponUpgradeBonusPoints.Remove(Quote.WeaponId);
 		OutReceipt.NewLevel = Quote.TargetLevel;
 		OutReceipt.Outcome = EKnightWeaponUpgradeOutcome::Success;
 		if (Quote.GateMaterial)
@@ -822,6 +825,9 @@ EKnightWeaponUpgradeOutcome UknightProgressionSubsystem::TryUpgradeWeapon(
 	else
 	{
 		Save->WeaponUpgradeFailures.Add(Quote.WeaponId, Failures < MAX_int32 ? Failures + 1 : Failures);
+		// Draw once, only after this attempt failed. The already-read quote belongs to this roll.
+		int32& BonusPoints = Save->WeaponUpgradeBonusPoints.FindOrAdd(Quote.WeaponId);
+		BonusPoints = FMath::Min(100, FMath::Clamp(BonusPoints, 0, 100) + FMath::RandRange(2, 8));
 		OutReceipt.Outcome = EKnightWeaponUpgradeOutcome::ChanceFailed;
 	}
 	CommitChange();

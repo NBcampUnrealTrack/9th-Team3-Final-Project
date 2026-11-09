@@ -710,6 +710,13 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 	MaintenanceSocketsButton = AddChoice(TEXT("MaintenanceChoiceSockets"), LOCTEXT("MaintenanceChoiceSockets", "소켓"), EKnightMaintenanceDestination::Sockets);
 	MaintenanceWidget = CreateWidget<UKnightMaintenanceWidget>(GetOwningPlayer(), UKnightMaintenanceWidget::GetSharedWidgetClass());
 	if (!MaintenanceWidget) return;
+	MaintenanceWidget->OnDialogVisibilityChanged.BindWeakLambda(this, [this]()
+	{
+		// This footer is outside the maintenance widget, above its full-screen shield.
+		// Keep only the dialog visible/interactive while it owns input, including on reuse.
+		if (CurrentPage == EKnightMainMenuPage::Maintenance)
+			UpdateBackVisibility(MaintenanceWidget->HasOpenDialog());
+	});
 	MaintenanceSwitcher->AddChild(MaintenanceWidget);
 	Panel_Maintenance->ClearChildren();
 	UPanelSlot* AddedSlot = Panel_Maintenance->AddChild(MaintenanceSwitcher);
