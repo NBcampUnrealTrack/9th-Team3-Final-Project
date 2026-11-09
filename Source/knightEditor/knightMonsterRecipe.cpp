@@ -54,6 +54,7 @@ void UknightMonsterRecipe::Resize()
 		Attack.AreaOffset *= Factor;
 		Attack.AreaRadius *= Factor;
 		Attack.LungeMaxDistance *= Factor;
+		Attack.LungeReach *= Factor;
 		for (FknightRecipeHitWindow& Hit : Attack.HitWindows)
 		{
 			Hit.Trace.Radius *= Factor;

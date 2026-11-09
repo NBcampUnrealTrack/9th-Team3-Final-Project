@@ -47,6 +47,13 @@ void UknightGameplayAbility_MonsterProjectileAttack::ActivateAbility(const FGame
 	Elapsed = 0.f;
 	NextShotTime = FireTime;
 	EndTime = FireTime + (ShotsLeft - 1) * ShotInterval + RecoveryTime;
+	ShotIndex = 0;
+	if (!ShotTimes.IsEmpty())
+	{
+		ShotsLeft = ShotTimes.Num();
+		NextShotTime = ShotTimes[0];
+		EndTime = ShotTimes.Last() + RecoveryTime;
+	}
 
 	if (Montage)
 	{
@@ -76,7 +83,8 @@ void UknightGameplayAbility_MonsterProjectileAttack::HandleTick(int32 ActionNumb
 	{
 		Fire();
 		--ShotsLeft;
-		NextShotTime += ShotInterval;
+		++ShotIndex;
+		NextShotTime = ShotTimes.IsValidIndex(ShotIndex) ? ShotTimes[ShotIndex] : NextShotTime + ShotInterval;
 	}
 	if (Elapsed >= EndTime)
 	{
