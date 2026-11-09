@@ -58,6 +58,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=0, Units="s"))
 	float ShotInterval = 0.6f;
 
+	/**
+	 * 비우지 않으면 발동부터 이 시각(초)마다 한 발씩 쏜다. FireTime·ShotInterval·ShotCount 대신 쓴다(분노 중에도 같은 수).
+	 * 시작·루프·끝을 이어 붙인 몽타주처럼 발사 간격이 일정하지 않을 때 쓴다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile")
+	TArray<float> ShotTimes;
+
 	/** 투사체가 나가는 뼈(가슴). */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile")
 	FName MuzzleSocket = TEXT("spine_02");
@@ -111,6 +118,7 @@ private:
 	float Elapsed = 0.f;
 	float NextShotTime = 0.f;
 	int32 ShotsLeft = 0;
+	int32 ShotIndex = 0;
 	int32 ProjectilesPerShot = 1;
 	/** 발동할 때 분노 여부로 고른 외형. 연발 도중 분노가 바뀌어도 한 번의 공격은 같은 외형으로 쏜다. */
 	UPROPERTY()

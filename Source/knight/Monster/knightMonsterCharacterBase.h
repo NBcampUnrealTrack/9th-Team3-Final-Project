@@ -14,6 +14,7 @@ class UAudioComponent;
 enum class EknightHitSide : uint8;
 class UknightAbilitySystemComponent;
 class UknightCoreAttributeSet;
+class UknightGameplayAbility_MonsterAttack;
 class UknightHitReactionComponent;
 class UknightHitStopComponent;
 class UknightMeleeTraceComponent;
@@ -25,9 +26,11 @@ class UknightMonsterAirTurnComponent;
 class UknightMonsterMovementComponent;
 class UknightMonsterPartComponent;
 class UknightMonsterPartShellComponent;
+class UknightMonsterEnrageMaterialComponent;
 class UknightMonsterPushOutComponent;
 class UknightMonsterTargetingComponent;
 class UMotionWarpingComponent;
+struct FGameplayAbilitySpec;
 struct FGameplayEventData;
 struct FGameplayEffectSpec;
 
@@ -112,6 +115,12 @@ public:
 	/** Victim 기준으로 From(맞은 자리나 공격한 쪽)이 어느 쪽인가. 앞뒤 ±45° 안이면 앞·뒤, 아니면 좌·우. */
 	static EknightHitSide GetHitSide(const AActor& Victim, const FVector& From);
 
+	/** 환경(결정 폭발 등)이 분노를 끊는다. 분노 중이면 분노를 끝내고 탈진을 건 뒤 true, 아니면 아무것도 안 하고 false. */
+	bool BreakEnrage();
+
+	/** WorldLocation에서 가장 가까운, 아직 부서지지 않은 파괴 가능 부위에 피해를 더한다. 그런 부위가 없으면 아무것도 안 한다. */
+	void ApplyNearestPartDamage(const FVector& WorldLocation, float Damage, AActor* DamageInstigator);
+
 	/** Fires once when the monster dies. The raid flow listens to this to clear the hunt. */
 	UPROPERTY(BlueprintAssignable, Category="Knight|Monster")
 	FknightMonsterDefeated OnMonsterDefeated;
@@ -195,6 +204,10 @@ private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UknightMonsterPushOutComponent> PushOut;
 
+	/** 분노 동안 몸 머티리얼을 번지듯 바꾼다(몬스터 정의의 EnrageMaterial). 설정이 없으면 쉰다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UknightMonsterEnrageMaterialComponent> EnrageMaterial;
+
 	/** 공격을 가드로 막은 대상을 공격 무게만큼 밀어내고 밀림·가드 브레이크 이벤트를 보낸다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UknightMonsterGuardPushComponent> GuardPush;
@@ -258,6 +271,25 @@ private:
 	FTimerHandle EnrageFinaleTimer;
 	void UpdateEnrageFinale();
 	void EndEnrageFinale();
+
+	/** 분노 시작 공격(MonsterDefinition::EnrageOpenerAttack). 진입 포효가 끝나면 쓰고, EnrageOpenerGiveUpTime이 지나면 포기한다. */
+	double EnrageOpenerGiveUpTime = 0.0;
+	FTimerHandle EnrageOpenerTimer;
+	void UpdateEnrageOpener();
+	void EndEnrageOpener();
+
+	/**
+	 * 지금 공격·반응이 끝났으면 Spec을 발동한다. 공중/지상 공격이면 먼저 뜨거나 내린다. 발동했으면 true, 아직 기다려야 하면 false.
+	 * 분노 마무리·시작 공격이 같이 쓴다.
+	 */
+	bool TryActivateWhenFree(const FGameplayAbilitySpec& Spec, TSubclassOf<UknightGameplayAbility_MonsterAttack> AttackClass);
+
+	/** 경직도가 깨졌을 때: 분노 중이면 분노를 끝내고(bPoiseBreakEndsEnrage), 아니면 다운 뒤 분노를 예약한다(bEnrageAfterPoiseBreak). */
+	void HandlePoiseBroken(AActor* EffectInstigator, AActor* EffectCauser, const FGameplayEffectSpec* EffectSpec,
+		float Magnitude, float OldValue, float NewValue);
+
+	/** 분노 효과를 지우고 Rage를 0으로 만든다. 탈진은 걸지 않는다. */
+	void EndEnrage();
 
 	/** LoopSounds와 같은 순서. 아직 틀지 않은 소리는 비어 있다. */
 	UPROPERTY(Transient)

@@ -23,9 +23,11 @@ public:
 	 * 결과는 루트 모션을 켠다(Root Lock = 애니메이션 첫 프레임).
 	 * @param HoldAfterTime  이 시각 뒤로는 루트가 따라가지 않고 머문다. 다음 애니메이션과 맞추려고 끝에서 몸을 원점으로 되돌리는
 	 *                       구간을 버릴 때 쓴다(그 구간의 수평 이동은 사라지고 그 자리에 머문다). 0보다 작으면 끝까지 따라간다.
+	 * @param bForwardOnly   앞(+X) 이동만 루트로 옮기고 좌우 흔들림은 몸에 남긴다. 제자리 공격처럼 몸이 좌우로 크게 실리는 애니에서
+	 *                       공격이 끝난 뒤 옆으로 비켜 서지 않게 할 때 쓴다.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|Root Motion")
-	static UAnimSequence* BakeRootMotionFromBone(UAnimSequence* Source, FName Bone, float HoldAfterTime, const FString& PackagePath);
+	static UAnimSequence* BakeRootMotionFromBone(UAnimSequence* Source, FName Bone, float HoldAfterTime, const FString& PackagePath, bool bForwardOnly = false);
 
 	/**
 	 * 제자리 걷기 애니메이션(옆걸음, 뒷걸음)에 디딘 발이 땅에서 미끄러지지 않는 만큼의 수평 이동을 루트로 넣어 PackagePath에 굽는다.

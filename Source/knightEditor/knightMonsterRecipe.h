@@ -98,14 +98,21 @@ struct FknightRecipeAttack
 	UPROPERTY(EditAnywhere, Category="Area", meta=(EditCondition="Type == EknightRecipeAttackType::Area", EditConditionHides, Categories="GameplayCue"))
 	FGameplayTag TelegraphCue;
 
-	/** 0보다 크면 LungeStartTime ~ LungeEndTime(발동부터 실제 초) 동안 타깃 쪽으로 돌진한다. 구체 중심이 타깃에 오는 거리까지, 최대 이만큼. */
-	UPROPERTY(EditAnywhere, Category="Area", meta=(EditCondition="Type == EknightRecipeAttackType::Area", EditConditionHides, ClampMin=0, Units="cm"))
+	/**
+	 * 0보다 크면 LungeStartTime ~ LungeEndTime(발동부터 실제 초) 동안 타깃 쪽으로 돌진한다. 최대 이만큼.
+	 * Area는 구체 중심이 타깃에 오는 거리까지, Melee는 타깃과 LungeReach만큼 떨어질 때까지 간다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Lunge", meta=(ClampMin=0, Units="cm"))
 	float LungeMaxDistance = 0.f;
 
-	UPROPERTY(EditAnywhere, Category="Area", meta=(EditCondition="Type == EknightRecipeAttackType::Area && LungeMaxDistance > 0", EditConditionHides, ClampMin=0, Units="s"))
+	/** Melee 돌진을 멈출 타깃과의 거리(몬스터 중심 기준). 판정이 닿는 거리보다 조금 짧게 둔다. */
+	UPROPERTY(EditAnywhere, Category="Lunge", meta=(EditCondition="Type == EknightRecipeAttackType::Melee && LungeMaxDistance > 0", EditConditionHides, ClampMin=0, Units="cm"))
+	float LungeReach = 600.f;
+
+	UPROPERTY(EditAnywhere, Category="Lunge", meta=(EditCondition="LungeMaxDistance > 0", EditConditionHides, ClampMin=0, Units="s"))
 	float LungeStartTime = 0.4f;
 
-	UPROPERTY(EditAnywhere, Category="Area", meta=(EditCondition="Type == EknightRecipeAttackType::Area && LungeMaxDistance > 0", EditConditionHides, ClampMin=0, Units="s"))
+	UPROPERTY(EditAnywhere, Category="Lunge", meta=(EditCondition="LungeMaxDistance > 0", EditConditionHides, ClampMin=0, Units="s"))
 	float LungeEndTime = 0.8f;
 
 	/** 고를 수 있는 조건과 확률. BlockedOwnerTags는 발동 차단 태그에도 들어간다(부위 파괴 후 봉인). */
@@ -178,6 +185,19 @@ struct FknightRecipeReactions
 	/** 다운할 때마다 최대 경직도가 이 비율만큼 늘어난다. */
 	UPROPERTY(EditAnywhere, Category="Down", meta=(ClampMin=0, ClampMax=2))
 	float MaxPoiseGrowth = 0.25f;
+
+	/**
+	 * 탈진(State.Monster.Exhausted). 비우면 탈진해도 반응 없이 그대로 움직인다(잔열처럼 느려지기만 함).
+	 * 넣으면 탈진 동안 행동을 멈추고 Start → Loop(반복)로 버티다가 탈진 시간이 끝날 때 End로 일어선다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Exhaust")
+	TObjectPtr<UAnimSequence> ExhaustStart;
+
+	UPROPERTY(EditAnywhere, Category="Exhaust")
+	TObjectPtr<UAnimSequence> ExhaustLoop;
+
+	UPROPERTY(EditAnywhere, Category="Exhaust")
+	TObjectPtr<UAnimSequence> ExhaustEnd;
 
 	/** 처음 플레이어를 발견했을 때(Event.Monster.Engaged). */
 	UPROPERTY(EditAnywhere, Category="Roar")
@@ -386,6 +406,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation", meta=(EditCondition="!FootBones.IsEmpty()"))
 	bool bBakeFootLockCurves = true;
 
+	/**
+	 * 0보다 크면 Locomotion 샘플의 접지 커브를 구울 때 발의 땅 기준 수평 속도도 본다(초당 다리 길이의 배수, 뗄 때 1.5배).
+	 * 루트 모션이 없는 샘플은 제자리 이동으로 보고 몸 속도를 빼서 판정한다. 0이면 높이만 본다(이전 방식).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation", meta=(EditCondition="bBakeFootLockCurves", ClampMin=0))
+	float FootLockSpeedRatio = 0.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats", meta=(ClampMin=1))
 	float MaxHealth = 1000.f;
 
@@ -423,6 +450,25 @@ public:
 	/** 이 태그 중 하나라도 있으면 퍼펙트 가드로도 경직도가 깎이지 않고, 붙는 순간 게이지가 비워진다(공명해방). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stats", meta=(Categories="State"))
 	FGameplayTagContainer ParriedPoiseBlockedTags;
+
+	/** 분노 밖에서 그로기(경직도 깨짐)가 나면 다운이 끝난 뒤 분노한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Enrage")
+	bool bEnrageAfterPoiseBreak = false;
+
+	/** 분노 중에 그로기가 나면 분노가 끝난다(탈진 없음). 분노가 시작될 때 경직도를 가득 채운다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Enrage")
+	bool bPoiseBreakEndsEnrage = false;
+
+	/** 분노 중 퍼펙트 가드에 깎이는 경직도(최대 경직도 비율). 0이면 ParriedPoiseDamageRatio. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Enrage", meta=(ClampMin=0, ClampMax=1))
+	float EnragedParriedPoiseDamageRatio = 0.f;
+
+	/** 분노 진입 포효 뒤 가장 먼저 쓰는 공격의 이름(Attacks의 Name). 비우면 없다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Enrage")
+	FName EnrageOpenerAttack;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Enrage", meta=(ClampMin=0, Units="s"))
+	float EnrageOpenerGiveUpTime = 10.f;
 
 	/** 락온 카메라가 몬스터를 담는 반지름. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Targeting", meta=(ClampMin=0, Units="cm"))

@@ -7,6 +7,7 @@
 #include "knightMonsterDefinition.generated.h"
 
 class UAnimMontage;
+class UMaterialInterface;
 class UAnimSequence;
 class UGameplayEffect;
 class UknightAbilitySet;
@@ -136,6 +137,48 @@ struct KNIGHT_API FknightMonsterLoopSound
 };
 
 /**
+ * 분노 동안 몸 색을 바꾸는 머티리얼 전환(흑관 흰색 ↔ 검은색). Material은 두 상태의 텍스처를 함께 가진 전환용 머티리얼로,
+ * SpreadOrigin(번지기 시작점, 월드), SpreadRadius(번진 반경), SpreadInvert(1이면 원래 색이 번짐: 분노 해제) 파라미터를 받는다.
+ * 분노 진입은 TriggerMontage가 TriggerTime에 닿을 때(포효 절정), 해제는 분노가 풀리는 즉시 시작한다. Material이 비어 있으면 쓰지 않는다.
+ */
+USTRUCT(BlueprintType)
+struct KNIGHT_API FknightMonsterEnrageMaterial
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material")
+	TObjectPtr<UMaterialInterface> Material;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material", meta=(ClampMin=0))
+	int32 MaterialIndex = 0;
+
+	/** 번지기 시작하는 뼈나 소켓. 매 프레임 그 위치를 따라간다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material")
+	FName OriginSocket;
+
+	/** 분노 진입 전환을 시작할 몽타주(분노 포효)와 그 위치(초). 비어 있으면 분노가 시작될 때 바로 번진다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material")
+	TObjectPtr<UAnimMontage> TriggerMontage;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material", meta=(ClampMin=0, Units="s"))
+	float TriggerTime = 0.f;
+
+	/** 포효가 이 시간 안에 나오지 않으면(다운 등으로 밀림) 그냥 번진다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material", meta=(ClampMin=0, Units="s"))
+	float FallbackDelay = 20.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material", meta=(ClampMin=0.05, Units="s"))
+	float EnterTime = 1.8f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material", meta=(ClampMin=0.05, Units="s"))
+	float ExitTime = 1.5f;
+
+	/** 다 번졌을 때의 반경. 시작점에서 몸 끝까지 덮을 만큼 크게 잡는다(경계 노이즈 포함). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material", meta=(ClampMin=1, Units="cm"))
+	float MaxRadius = 3500.f;
+};
+
+/**
  * Everything that defines a monster species, separate from its Blueprint (mesh, anim BP, StateTree).
  * Starting attributes (Health, AttackPower, Poise, Rage limits) come from an init effect in an ability set.
  */
@@ -183,6 +226,33 @@ public:
 	/** 분노에 들어가기 전에 날아오른다(잔향: 공명해방 포효를 공중에서). 공중 턴(AirTurn)이 있는 몬스터만. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	bool bEnrageTakeOffFirst = false;
+
+	/**
+	 * 분노가 시작되고 진입 포효가 끝나면 다른 공격보다 먼저 쓰는 공격(흑관: 광역 궁극기). 기다리는 동안 AI는 다른 공격을 고르지 않는다.
+	 * 사거리·각도는 보지 않으므로 Selection에서 bOnlyAsFollowUp을 켜 평소에는 고르지 않게 둔다. 비우면 쓰지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	TSubclassOf<UknightGameplayAbility_MonsterAttack> EnrageOpenerAttack;
+
+	/** 진입 포효가 끝난 뒤 이 시간 안에 EnrageOpenerAttack을 쓰지 못하면 포기한다. 반응(포효·다운) 중에는 시간을 재지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageOpenerAttack != nullptr", ClampMin=0, Units="s"))
+	float EnrageOpenerGiveUpTime = 10.f;
+
+	/**
+	 * 분노 밖에서 경직도가 깨지면(그로기) 다운이 끝난 뒤 분노한다(흑관). Rage(체력 보험)가 차서 분노하는 것과 같은 흐름을 탄다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	bool bEnrageAfterPoiseBreak = false;
+
+	/**
+	 * 분노 중에 경직도가 깨지면 분노를 끝낸다(탈진 없이 다운). 분노가 시작될 때 경직도를 가득 채워 분노 그로기 게이지를 처음부터 쌓게 한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	bool bPoiseBreakEndsEnrage = false;
+
+	/** 분노 중 퍼펙트 가드에 깎이는 경직도(최대 경직도 비율). 0이면 ParriedPoiseDamageRatio를 쓴다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, ClampMax=1))
+	float EnragedParriedPoiseDamageRatio = 0.f;
 
 	/** Applied when Stamina runs out: grants State.Monster.Exhausted for a duration and restores Stamina. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
@@ -328,6 +398,10 @@ public:
 	/** 맞을 때마다 맞은 쪽에서 움찔하는 덧셈 피격. 애님 그래프에 Knight Hit Flinch 노드가 있어야 보인다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	FknightMonsterHitFlinch HitFlinch;
+
+	/** 분노 동안 몸 색을 바꾸는 머티리얼 전환. 비어 있으면 쓰지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
+	FknightMonsterEnrageMaterial EnrageMaterial;
 
 	/** 살아 있는 동안 몸에 붙여 계속 트는 소리(몸 열기, 그르렁). 죽으면 잦아든다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")

@@ -2261,8 +2261,12 @@ bool UKnightMaintenanceWidget::HandleBack()
 void UKnightMaintenanceWidget::ShowConfirm(bool bShow)
 {
 	if (!Panel_Confirm) return;
+	// The full-screen input shield is separate from the centered orange dialog frame.
+	if (UImage* Dim = WidgetTree ? Cast<UImage>(WidgetTree->FindWidget(TEXT("Img_ConfirmDim"))) : nullptr)
+		Dim->SetColorAndOpacity(KnightMaintenancePresentation::ModalBackdrop);
 	const bool bWasShown = Panel_Confirm->IsVisible();
 	Panel_Confirm->SetVisibility(bShow ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	OnDialogVisibilityChanged.ExecuteIfBound();
 	if (bShow)
 	{
 		if (Btn_ConfirmOk) Btn_ConfirmOk->SetFocus();
@@ -2466,7 +2470,7 @@ void UKnightMaintenanceWidget::RefreshWeaponUpgradePanel()
 	FText Reason;
 	switch (Quote.Availability)
 	{
-	case EKnightWeaponUpgradeAvailability::Ready: Reason = LOCTEXT("EnhancementReady", "강화 가능"); break;
+	case EKnightWeaponUpgradeAvailability::Ready: break;
 	case EKnightWeaponUpgradeAvailability::NoSlot: Reason = LOCTEXT("UpgradeNoSlot", "저장 슬롯을 선택하세요."); break;
 	case EKnightWeaponUpgradeAvailability::NotOwned: Reason = LOCTEXT("UpgradeNotOwned", "보유하지 않은 무기입니다."); break;
 	case EKnightWeaponUpgradeAvailability::MaxLevel: Reason = LOCTEXT("UpgradeMax", "최대 강화"); break;
@@ -2479,7 +2483,7 @@ void UKnightMaintenanceWidget::RefreshWeaponUpgradePanel()
 	}
 	if (UpgradeResult)
 	{
-		const FText Message = UpgradeResultMessage.IsEmpty() ? Reason
+		const FText Message = UpgradeResultMessage.IsEmpty() ? (UpgradeSaveStatusMessage.IsEmpty() ? Reason : UpgradeSaveStatusMessage)
 			: UpgradeSaveStatusMessage.IsEmpty() ? UpgradeResultMessage
 			: FText::Format(LOCTEXT("UpgradeOutcomeAndSave", "{0}\n{1}"), UpgradeResultMessage, UpgradeSaveStatusMessage);
 		UpgradeResult->SetText(Message);
@@ -2526,7 +2530,7 @@ void UKnightMaintenanceWidget::RequestWeaponUpgrade()
 	UpgradeResultMessage = Outcome == EKnightWeaponUpgradeOutcome::Success
 		? FText::Format(LOCTEXT("UpgradeSucceeded", "강화 성공: +{0}"), Receipt.NewLevel)
 		: Outcome == EKnightWeaponUpgradeOutcome::ChanceFailed
-			? LOCTEXT("UpgradeChanceFailed", "확률 실패: 돈만 소모되고 단계와 관문 소재는 유지됩니다.")
+			? FText::GetEmpty()
 			: LOCTEXT("UpgradeRejected", "강화 요청이 거절됐습니다. 조건을 확인하세요.");
 	RebuildEnhancementTarget();
 }

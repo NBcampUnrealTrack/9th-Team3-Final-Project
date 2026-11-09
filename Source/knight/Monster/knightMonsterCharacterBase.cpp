@@ -28,6 +28,7 @@
 #include "Monster/knightMonsterGuardPushComponent.h"
 #include "Monster/knightMonsterHitStopComponent.h"
 #include "Monster/knightMonsterHoverComponent.h"
+#include "Monster/knightMonsterEnrageMaterialComponent.h"
 #include "Monster/knightMonsterPushOutComponent.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "MotionWarpingComponent.h"
@@ -68,6 +69,7 @@ AknightMonsterCharacterBase::AknightMonsterCharacterBase(const FObjectInitialize
 	HitReaction = CreateDefaultSubobject<UknightHitReactionComponent>(TEXT("HitReaction"));
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	PushOut = CreateDefaultSubobject<UknightMonsterPushOutComponent>(TEXT("PushOut"));
+	EnrageMaterial = CreateDefaultSubobject<UknightMonsterEnrageMaterialComponent>(TEXT("EnrageMaterial"));
 	GuardPush = CreateDefaultSubobject<UknightMonsterGuardPushComponent>(TEXT("GuardPush"));
 	Hover = CreateDefaultSubobject<UknightMonsterHoverComponent>(TEXT("Hover"));
 	AirTurn = CreateDefaultSubobject<UknightMonsterAirTurnComponent>(TEXT("AirTurn"));
@@ -96,12 +98,14 @@ void AknightMonsterCharacterBase::BeginPlay()
 
 	CoreAttributeSet->OnOutOfHealth.AddUObject(this, &ThisClass::HandleOutOfHealth);
 	CoreAttributeSet->OnDamaged.AddUObject(this, &ThisClass::HandleDamaged);
+	CoreAttributeSet->OnPoiseBroken.AddUObject(this, &ThisClass::HandlePoiseBroken);
 	MonsterAttributeSet->OnRageMaxed.AddUObject(this, &ThisClass::HandleRageMaxed);
 	MonsterAttributeSet->OnStaminaDepleted.AddUObject(this, &ThisClass::HandleStaminaDepleted);
 	TargetingComponent->OnTargetChanged.AddUniqueDynamic(this, &ThisClass::HandleTargetChanged);
 	AbilitySystemComponent->GenericGameplayEventCallbacks.FindOrAdd(knightGameplayTags::Event_Parried).AddUObject(this, &ThisClass::HandleParried);
 	AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandleEnragedChanged);
+	EnrageMaterial->Initialize();
 	if (MonsterDefinition)
 	{
 		for (const FGameplayTag& BlockedTag : MonsterDefinition->ParriedPoiseBlockedTags)
@@ -684,7 +688,12 @@ void AknightMonsterCharacterBase::HandleTargetChanged(AActor* OldTarget, AActor*
 
 void AknightMonsterCharacterBase::HandleParried(const FGameplayEventData* Payload)
 {
-	const float Ratio = MonsterDefinition ? MonsterDefinition->ParriedPoiseDamageRatio : 0.f;
+	float Ratio = MonsterDefinition ? MonsterDefinition->ParriedPoiseDamageRatio : 0.f;
+	if (MonsterDefinition && MonsterDefinition->EnragedParriedPoiseDamageRatio > 0.f
+		&& AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	{
+		Ratio = MonsterDefinition->EnragedParriedPoiseDamageRatio;
+	}
 	if (IsDead() || Ratio <= 0.f)
 	{
 		return;
@@ -741,7 +750,172 @@ void AknightMonsterCharacterBase::HandleEnragedChanged(const FGameplayTag Tag, i
 	{
 		EndEnrageFinale();
 	}
+
+	if (NewCount > 0 && MonsterDefinition && MonsterDefinition->bPoiseBreakEndsEnrage)
+	{
+		// 분노 그로기 게이지를 처음부터 쌓는다. 분노 전에 깎아 둔 경직도로 바로 그로기가 나지 않게 한다.
+		const float MaxPoise = AbilitySystemComponent->GetNumericAttributeBase(UknightCoreAttributeSet::GetMaxPoiseAttribute());
+		AbilitySystemComponent->SetNumericAttributeBase(UknightCoreAttributeSet::GetPoiseAttribute(), MaxPoise);
+	}
+	if (NewCount > 0 && MonsterDefinition && MonsterDefinition->EnrageOpenerAttack
+		&& !GetWorldTimerManager().IsTimerActive(EnrageOpenerTimer))
+	{
+		EnrageOpenerGiveUpTime = GetWorld()->GetTimeSeconds() + MonsterDefinition->EnrageOpenerGiveUpTime;
+		AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Monster_EnrageOpener);
+		GetWorldTimerManager().SetTimer(EnrageOpenerTimer, this, &ThisClass::UpdateEnrageOpener, 0.1f, true);
+	}
+	else if (NewCount <= 0)
+	{
+		EndEnrageOpener();
+	}
 	OnEnragedChanged(NewCount > 0);
+}
+
+void AknightMonsterCharacterBase::UpdateEnrageOpener()
+{
+	const TSubclassOf<UknightGameplayAbility_MonsterAttack> OpenerClass = MonsterDefinition ? MonsterDefinition->EnrageOpenerAttack : nullptr;
+	const FGameplayAbilitySpec* const Spec = OpenerClass ? AbilitySystemComponent->FindAbilitySpecFromClass(OpenerClass) : nullptr;
+	if (IsDead() || !Spec)
+	{
+		EndEnrageOpener();
+		return;
+	}
+	// 진입 포효·다운 같은 반응 중에는 시간을 재지 않는다. 포기 시간은 반응이 끝난 뒤부터 센다.
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting))
+	{
+		EnrageOpenerGiveUpTime = FMath::Max(EnrageOpenerGiveUpTime, Now + MonsterDefinition->EnrageOpenerGiveUpTime);
+		return;
+	}
+	if (Now > EnrageOpenerGiveUpTime)
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: gave up the enrage opener %s."), *GetName(), *GetNameSafe(OpenerClass));
+		EndEnrageOpener();
+		return;
+	}
+	if (TryActivateWhenFree(*Spec, OpenerClass))
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: enrage opener %s started."), *GetName(), *GetNameSafe(OpenerClass));
+		EndEnrageOpener();
+	}
+}
+
+void AknightMonsterCharacterBase::EndEnrageOpener()
+{
+	if (!GetWorldTimerManager().IsTimerActive(EnrageOpenerTimer))
+	{
+		return;
+	}
+	GetWorldTimerManager().ClearTimer(EnrageOpenerTimer);
+	AbilitySystemComponent->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_EnrageOpener);
+}
+
+bool AknightMonsterCharacterBase::TryActivateWhenFree(const FGameplayAbilitySpec& Spec, TSubclassOf<UknightGameplayAbility_MonsterAttack> AttackClass)
+{
+	// 지금 공격이나 반응(다운·포효)이 끝난 뒤에 쓴다.
+	for (const FGameplayAbilitySpec& Other : AbilitySystemComponent->GetActivatableAbilities())
+	{
+		if (Other.IsActive() && Cast<UknightGameplayAbility_MonsterAttack>(Other.GetPrimaryInstance()))
+		{
+			return false;
+		}
+	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting))
+	{
+		return false;
+	}
+	// 공중 공격이면 먼저 뜨고, 지상 공격이면 먼저 내린다.
+	const FknightMonsterAttackSelection& Selection = GetDefault<UknightGameplayAbility_MonsterAttack>(AttackClass)->GetSelection();
+	const bool bAirAttack = Selection.RequiredOwnerTags.HasTagExact(knightGameplayTags::State_Monster_Airborne);
+	const bool bGroundAttack = Selection.BlockedOwnerTags.HasTagExact(knightGameplayTags::State_Monster_Airborne);
+	if (AirTurn && (bAirAttack || bGroundAttack) && AirTurn->IsAirborne() != bAirAttack)
+	{
+		bAirAttack ? AirTurn->TakeOff() : AirTurn->Land();
+		return false;
+	}
+	return AbilitySystemComponent->TryActivateAbility(Spec.Handle);
+}
+
+void AknightMonsterCharacterBase::HandlePoiseBroken(AActor* EffectInstigator, AActor* EffectCauser, const FGameplayEffectSpec* EffectSpec,
+	float Magnitude, float OldValue, float NewValue)
+{
+	if (IsDead() || !MonsterDefinition)
+	{
+		return;
+	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	{
+		if (MonsterDefinition->bPoiseBreakEndsEnrage)
+		{
+			UE_LOG(LogknightAI, Log, TEXT("%s: poise broken during enrage, enrage ends."), *GetName());
+			EndEnrage();
+		}
+		return;
+	}
+	if (MonsterDefinition->bEnrageAfterPoiseBreak && EnrageStart == EEnrageStart::None)
+	{
+		// 다운 반응은 이 알림 뒤에 발동하므로 바로 확인하지 않고 다음 확인(0.1초)부터 다운이 끝나기를 기다린다.
+		UE_LOG(LogknightAI, Log, TEXT("%s: poise broken, enrage after the down."), *GetName());
+		EnrageStart = EEnrageStart::Waiting;
+		GetWorldTimerManager().SetTimer(EnrageStartTimer, this, &ThisClass::UpdateEnrageStart, 0.1f, true);
+	}
+}
+
+void AknightMonsterCharacterBase::EndEnrage()
+{
+	EndEnrageOpener();
+	EndEnrageFinale();
+	if (MonsterDefinition && MonsterDefinition->EnrageEffect)
+	{
+		AbilitySystemComponent->RemoveActiveGameplayEffectBySourceEffect(MonsterDefinition->EnrageEffect, nullptr);
+	}
+	// 체력 보험(RageFullDamageRatio)은 분노가 끝난 때부터 다시 잰다.
+	AbilitySystemComponent->SetNumericAttributeBase(UknightMonsterAttributeSet::GetRageAttribute(), 0.f);
+}
+
+bool AknightMonsterCharacterBase::BreakEnrage()
+{
+	if (IsDead() || !AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	{
+		return false;
+	}
+	EndEnrage();
+	if (MonsterDefinition && MonsterDefinition->ExhaustEffect)
+	{
+		AbilitySystemComponent->ApplyGameplayEffectToSelf(MonsterDefinition->ExhaustEffect->GetDefaultObject<UGameplayEffect>(), 1.f,
+			AbilitySystemComponent->MakeEffectContext());
+	}
+	return true;
+}
+
+void AknightMonsterCharacterBase::ApplyNearestPartDamage(const FVector& WorldLocation, float Damage, AActor* DamageInstigator)
+{
+	if (IsDead() || Damage <= 0.f)
+	{
+		return;
+	}
+	FGameplayTag Nearest;
+	double NearestDistance = TNumericLimits<double>::Max();
+	for (const FknightMonsterPartState& Part : PartComponent->GetPartStates())
+	{
+		FVector Location;
+		if (Part.bBroken || PartComponent->GetPartCondition(Part.PartTag) == EknightPartCondition::Unbreakable
+			|| !PartComponent->GetPartLocation(Part.PartTag, Location))
+		{
+			continue;
+		}
+		const double Distance = FVector::DistSquared(Location, WorldLocation);
+		if (Distance < NearestDistance)
+		{
+			NearestDistance = Distance;
+			Nearest = Part.PartTag;
+		}
+	}
+	if (Nearest.IsValid())
+	{
+		PartComponent->ApplyPartDamage(Nearest, Damage, DamageInstigator);
+		UE_LOG(LogknightAI, Log, TEXT("%s: %.0f part damage to %s from %s."), *GetName(), Damage, *Nearest.ToString(), *GetNameSafe(DamageInstigator));
+	}
 }
 
 void AknightMonsterCharacterBase::UpdateEnrageFinale()
@@ -785,28 +959,7 @@ void AknightMonsterCharacterBase::UpdateEnrageFinale()
 			EndEnrageFinale();
 			return;
 		}
-		// 지금 공격이나 반응(다운·포효)이 끝난 뒤에 쓴다.
-		for (const FGameplayAbilitySpec& Other : AbilitySystemComponent->GetActivatableAbilities())
-		{
-			if (Other.IsActive() && Cast<UknightGameplayAbility_MonsterAttack>(Other.GetPrimaryInstance()))
-			{
-				return;
-			}
-		}
-		if (AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting))
-		{
-			return;
-		}
-		// 공중 공격이면 먼저 뜨고, 지상 공격이면 먼저 내린다.
-		const FknightMonsterAttackSelection& Selection = GetDefault<UknightGameplayAbility_MonsterAttack>(FinaleClass)->GetSelection();
-		const bool bAirAttack = Selection.RequiredOwnerTags.HasTagExact(knightGameplayTags::State_Monster_Airborne);
-		const bool bGroundAttack = Selection.BlockedOwnerTags.HasTagExact(knightGameplayTags::State_Monster_Airborne);
-		if (AirTurn && (bAirAttack || bGroundAttack) && AirTurn->IsAirborne() != bAirAttack)
-		{
-			bAirAttack ? AirTurn->TakeOff() : AirTurn->Land();
-			return;
-		}
-		if (AbilitySystemComponent->TryActivateAbility(Spec->Handle))
+		if (TryActivateWhenFree(*Spec, FinaleClass))
 		{
 			EnrageFinale = EEnrageFinale::Running;
 			UE_LOG(LogknightAI, Log, TEXT("%s: enrage finale %s started."), *GetName(), *GetNameSafe(FinaleClass));

@@ -26,14 +26,23 @@ void UknightGameplayAbility_MonsterStrafe::ActivateAbility(const FGameplayAbilit
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
 	bLeft = ChooseLeft();
-	ActiveMontage = bLeft ? LeftMontage : RightMontage;
-	if (!ActiveMontage || !CommitAbility(Handle, ActorInfo, ActivationInfo))
+	ActiveMontage = bWalkAround ? nullptr : (bLeft ? LeftMontage : RightMontage);
+	if ((!ActiveMontage && !bWalkAround) || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
 	bStepStarted = false;
 	Elapsed = 0.f;
+	WalkDirection = ActorInfo->AvatarActor.IsValid() ? ActorInfo->AvatarActor->GetActorForwardVector().GetSafeNormal2D() : FVector::ZeroVector;
+
+	if (bWalkAround)
+	{
+		UAbilityTask_Repeat* const WalkTask = UAbilityTask_Repeat::RepeatAction(this, knightMonsterStrafe::TickInterval, knightMonsterStrafe::MaxTicks);
+		WalkTask->OnPerformAction.AddDynamic(this, &ThisClass::HandleWalkAroundTick);
+		WalkTask->ReadyForActivation();
+		return;
+	}
 
 	UAbilityTask_PlayMontageAndWait* const MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, ActiveMontage);
 	MontageTask->OnCompleted.AddDynamic(this, &ThisClass::HandleMontageEnded);
@@ -139,6 +148,55 @@ void UknightGameplayAbility_MonsterStrafe::HandleTick(int32 ActionNumber)
 			HandleMontageEnded();
 		}
 	}
+}
+
+void UknightGameplayAbility_MonsterStrafe::HandleWalkAroundTick(int32 ActionNumber)
+{
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	UknightMonsterMovementComponent* const Movement = Monster ? Monster->GetMonsterMovementComponent() : nullptr;
+	if (!Monster || !Movement)
+	{
+		HandleMontageEnded();
+		return;
+	}
+	const float TimeStep = GetMonsterTimeStep(knightMonsterStrafe::TickInterval);
+	Elapsed += TimeStep;
+	if (Elapsed >= StrafeTime)
+	{
+		// 입력을 끊으면 이동 컴포넌트가 감속하고, 블렌드스페이스가 걸음에서 대기로 섞여 내려간다.
+		HandleMontageEnded();
+		return;
+	}
+	const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
+	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	if (!Target || Movement->IsMovementLocked() || Elapsed < StrafeStartTime)
+	{
+		return;
+	}
+	// 접선이 아니라 남은 걸음의 호를 잇는 현 방향으로 걸어 타깃과의 거리를 유지한다.
+	const FVector ToTarget = Target->GetActorLocation() - Monster->GetActorLocation();
+	const FVector ToTargetDir = ToTarget.GetSafeNormal2D();
+	if (ToTargetDir.IsNearlyZero())
+	{
+		return;
+	}
+	const float Radius = FMath::Max(100.f, static_cast<float>(ToTarget.Size2D()));
+	const float HalfArc = FMath::Min(0.5f * StrafeSpeed * FMath::Max(0.f, StrafeTime - Elapsed) / Radius, UE_HALF_PI * 0.5f);
+	const FVector Tangent = FVector::CrossProduct(FVector::UpVector, ToTargetDir) * (bLeft ? -1.f : 1.f);
+	const FVector Direction = (Tangent * FMath::Cos(HalfArc) + ToTargetDir * FMath::Sin(HalfArc)).GetSafeNormal2D();
+	if (WalkAroundTurnRate <= 0.f || WalkDirection.IsNearlyZero())
+	{
+		WalkDirection = Direction;
+	}
+	else
+	{
+		// 지금 걷는 방향에서 목표 방향까지 남은 각을 이번 틱에 돌 수 있는 만큼만 돈다.
+		const float Remaining = FMath::RadiansToDegrees(FMath::Atan2(FVector::CrossProduct(WalkDirection, Direction).Z, FVector::DotProduct(WalkDirection, Direction)));
+		const float Step = FMath::Clamp(Remaining, -WalkAroundTurnRate * TimeStep, WalkAroundTurnRate * TimeStep);
+		WalkDirection = WalkDirection.RotateAngleAxis(Step, FVector::UpVector).GetSafeNormal2D();
+	}
+	const float MaxSpeed = FMath::Max(1.f, Movement->GetMaxSpeed());
+	Monster->AddMovementInput(WalkDirection, FMath::Clamp(StrafeSpeed / MaxSpeed, 0.f, 1.f));
 }
 
 void UknightGameplayAbility_MonsterStrafe::HandleMontageEnded()

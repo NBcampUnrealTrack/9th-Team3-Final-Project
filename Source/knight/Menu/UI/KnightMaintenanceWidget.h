@@ -53,6 +53,7 @@ class KNIGHT_API UKnightMaintenanceWidget : public UUserWidget
 {
 	GENERATED_BODY()
 	friend class UKnightMaintenanceTransition;
+	friend struct FKnightMaintenanceCorrectionsCapture;
 	friend class UknightMaintenanceEntranceCheckCommandlet;
 public:
 	static TSubclassOf<UKnightMaintenanceWidget> GetSharedWidgetClass();
@@ -77,6 +78,9 @@ public:
 	/** Esc: 제작 확인 창 먼저 닫기. 닫을 게 없으면 false. */
 	bool HandleBack();
 	bool IsCraftResultOpen() const { return CraftedPart != nullptr; }
+	bool HasOpenDialog() const { return IsCraftResultOpen() || (Panel_Confirm && Panel_Confirm->IsVisible()); }
+	/** The main-menu footer is a sibling above this screen's modal layer. */
+	FSimpleDelegate OnDialogVisibilityChanged;
 	FReply HandleCraftResultKey(const FKeyEvent& KeyEvent);
 	UWidget* GetFocusButton() const;
 	bool UsesNavigationFeedback() const { return bNavigationFeedback; }

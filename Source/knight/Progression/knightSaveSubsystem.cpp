@@ -190,6 +190,12 @@ bool UknightSaveSubsystem::MigrateSave(UknightSaveGame& Save) const
 		if (!Entry.Key.IsValid() || Entry.Value < 0) return false;
 	}
 	Save.CompletedQuestIds.Remove(NAME_None);
+	// Old saves have no random bonus. Do not invent past rolls from their legacy failure count.
+	if (Save.SaveVersion < 9) Save.WeaponUpgradeBonusPoints.Reset();
+	for (const TPair<FPrimaryAssetId, int32>& Entry : Save.WeaponUpgradeBonusPoints)
+	{
+		if (!Entry.Key.IsValid() || Entry.Value < 0 || Entry.Value > 100) return false;
+	}
 	// ID-only compatibility, not new progress: normalize in the loaded snapshot and let
 	// the existing save commit persist it. Never award rewards or infer quest success from stage clears.
 	TSet<FName> Completed;

@@ -37,9 +37,15 @@ void UKnightMaintenanceWidget::BuildCraftResultDialog()
 	OverlaySlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
 	OverlaySlot->SetOffsets(FMargin(0.f));
 	OverlaySlot->SetZOrder(1000);
-	UBorder* Dim = WidgetTree->ConstructWidget<UBorder>();
-	Dim->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, .68f));
-	Overlay->AddChildToOverlay(Dim);
+	UBorder* Dim = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("CraftResultBackdrop"));
+	FSlateBrush DimBrush;
+	DimBrush.DrawAs = ESlateBrushDrawType::Image;
+	DimBrush.TintColor = FSlateColor(FLinearColor::White);
+	Dim->SetBrush(DimBrush);
+	Dim->SetBrushColor(KnightMaintenancePresentation::ModalBackdrop);
+	UOverlaySlot* DimSlot = Overlay->AddChildToOverlay(Dim);
+	DimSlot->SetHorizontalAlignment(HAlign_Fill);
+	DimSlot->SetVerticalAlignment(VAlign_Fill);
 	USizeBox* Frame = WidgetTree->ConstructWidget<USizeBox>();
 	Frame->SetWidthOverride(460.f);
 	UOverlaySlot* FrameSlot = Overlay->AddChildToOverlay(Frame);
@@ -129,6 +135,7 @@ void UKnightMaintenanceWidget::OpenCraftResult(const UknightPartItemDefinition* 
 				CraftResultBlockedWidgets.Add(Child, Child->GetIsEnabled()); Child->SetIsEnabled(false);
 			}
 	CraftResultPanel->SetVisibility(ESlateVisibility::Visible);
+	OnDialogVisibilityChanged.ExecuteIfBound();
 	// Repeated confirmation input must not accidentally equip the newly crafted item.
 	CraftResultBack->SetFocus();
 }
@@ -138,6 +145,7 @@ void UKnightMaintenanceWidget::CloseCraftResult(bool bRestoreFocus)
 	const bool bWasOpen = IsCraftResultOpen();
 	CraftedPart = nullptr; CraftedProfileId.Reset();
 	if (CraftResultPanel) CraftResultPanel->SetVisibility(ESlateVisibility::Collapsed);
+	OnDialogVisibilityChanged.ExecuteIfBound();
 	for (const auto& Entry : CraftResultBlockedWidgets)
 		if (UWidget* Widget = Entry.Key.Get()) Widget->SetIsEnabled(Entry.Value);
 	CraftResultBlockedWidgets.Reset();

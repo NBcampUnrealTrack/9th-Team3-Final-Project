@@ -486,6 +486,13 @@ namespace knightRecipe
 			SetValue<float>(CDO, TEXT("LungeStartTime"), Attack.LungeStartTime, Log);
 			SetValue<float>(CDO, TEXT("LungeEndTime"), Attack.LungeEndTime, Log);
 		}
+		else
+		{
+			SetValue<float>(CDO, TEXT("LungeMaxDistance"), Attack.LungeMaxDistance, Log);
+			SetValue<float>(CDO, TEXT("LungeReach"), Attack.LungeReach, Log);
+			SetValue<float>(CDO, TEXT("LungeStartTime"), Attack.LungeStartTime, Log);
+			SetValue<float>(CDO, TEXT("LungeEndTime"), Attack.LungeEndTime, Log);
+		}
 
 		FGameplayTagContainer AbilityTags(Tag(TEXT("Ability.Attack")));
 		if (Attack.bRanged)
@@ -607,6 +614,27 @@ namespace knightRecipe
 			Down.bCancelOtherReactions = true;
 			Down.TriggerTag = Tag(TEXT("Event.PoiseBroken"));
 			OutAbilities.Add(BuildReactionAbility(Context, Down));
+		}
+
+		if (Reactions.ExhaustStart)
+		{
+			TArray<UAnimSequence*> ExhaustSequences{ Reactions.ExhaustStart.Get() };
+			if (Reactions.ExhaustLoop)
+			{
+				ExhaustSequences.Add(Reactions.ExhaustLoop.Get());
+			}
+			FReactionSettings Exhaust;
+			Exhaust.Name = TEXT("Exhaust");
+			// 탈진 태그는 GE가 붙이므로 따로 상태 태그를 걸지 않는다. Reacting만으로 행동을 멈춘다.
+			Exhaust.StateTag = FGameplayTag();
+			Exhaust.HoldMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_Exhaust"), *Prefix), ExhaustSequences, true, true);
+			Exhaust.RecoverMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_ExhaustEnd"), *Prefix), Reactions.ExhaustEnd);
+			Exhaust.RecoverTime = Exhaust.RecoverMontage ? Exhaust.RecoverMontage->GetPlayLength() : 0.5f;
+			// 일어서기가 탈진 시간 안에 끝나게 유지 시간을 그만큼 줄인다.
+			Exhaust.HoldTime = FMath::Max(Context.Recipe->ExhaustDuration - Exhaust.RecoverTime, Reactions.ExhaustStart->GetPlayLength());
+			Exhaust.TriggerTag = Tag(TEXT("State.Monster.Exhausted"));
+			Exhaust.TriggerSource = EGameplayAbilityTriggerSource::OwnedTagAdded;
+			OutAbilities.Add(BuildReactionAbility(Context, Exhaust));
 		}
 
 		if (UAnimMontage* const Roar = BuildMontage(Context, FString::Printf(TEXT("AM_%s_Roar"), *Prefix), Reactions.EngageRoar))
@@ -804,6 +832,10 @@ namespace knightRecipe
 		Definition->RageFullDamageRatio = Recipe.RageFullDamageRatio;
 		Definition->ParriedPoiseDamageRatio = Recipe.ParriedPoiseDamageRatio;
 		Definition->ParriedPoiseBlockedTags = Recipe.ParriedPoiseBlockedTags;
+		Definition->bEnrageAfterPoiseBreak = Recipe.bEnrageAfterPoiseBreak;
+		Definition->bPoiseBreakEndsEnrage = Recipe.bPoiseBreakEndsEnrage;
+		Definition->EnragedParriedPoiseDamageRatio = Recipe.EnragedParriedPoiseDamageRatio;
+		Definition->EnrageOpenerGiveUpTime = Recipe.EnrageOpenerGiveUpTime;
 		Definition->TargetRadius = Recipe.TargetRadius;
 		Definition->FallbackLockOnSocket = Recipe.FallbackLockOnSocket;
 		Definition->ChaseStopDistance = Recipe.ChaseStopDistance;
@@ -1001,7 +1033,7 @@ namespace knightRecipe
 		}
 		for (UAnimSequence* const Sequence : Sequences)
 		{
-			if (UknightFootLockLibrary::BakeFootLockCurves(Sequence, Recipe.FootBones) > 0)
+			if (UknightFootLockLibrary::BakeFootLockCurves(Sequence, Recipe.FootBones, 0.1f, 0.1f, Recipe.FootLockSpeedRatio, !Sequence->bEnableRootMotion) > 0)
 			{
 				Context.Touch(Sequence);
 			}
@@ -1280,7 +1312,7 @@ TArray<FString> UknightMonsterRecipeLibrary::ValidateMonsterRecipe(const Uknight
 		{
 			Error(Label + TEXT(": 같은 이름이 두 번 있습니다."));
 		}
-		for (const TCHAR* Reserved : { TEXT("Parried"), TEXT("BreakFlinch"), TEXT("Down"), TEXT("EngageRoar"), TEXT("EnrageRoar"), TEXT("Death") })
+		for (const TCHAR* Reserved : { TEXT("Parried"), TEXT("BreakFlinch"), TEXT("Down"), TEXT("Exhaust"), TEXT("EngageRoar"), TEXT("EnrageRoar"), TEXT("Death") })
 		{
 			if (Attack.Name == Reserved)
 			{
@@ -1349,12 +1381,19 @@ TArray<FString> UknightMonsterRecipeLibrary::ValidateMonsterRecipe(const Uknight
 	{
 		Error(TEXT("원거리 공격이 있는데 RangedMaxDistance가 RangedMinDistance보다 작습니다."));
 	}
+	if (!Recipe->EnrageOpenerAttack.IsNone() && !AttackNames.Contains(Recipe->EnrageOpenerAttack))
+	{
+		Error(FString::Printf(TEXT("EnrageOpenerAttack %s가 공격 목록에 없습니다."), *Recipe->EnrageOpenerAttack.ToString()));
+	}
 
 	const FknightRecipeReactions& Reactions = Recipe->Reactions;
 	CheckSequence(Reactions.Hit, TEXT("반응 Hit"), false);
 	CheckSequence(Reactions.DownStart, TEXT("반응 DownStart"), false);
 	CheckSequence(Reactions.DownLoop, TEXT("반응 DownLoop"), false);
 	CheckSequence(Reactions.GetUp, TEXT("반응 GetUp"), false);
+	CheckSequence(Reactions.ExhaustStart, TEXT("반응 ExhaustStart"), false);
+	CheckSequence(Reactions.ExhaustLoop, TEXT("반응 ExhaustLoop"), false);
+	CheckSequence(Reactions.ExhaustEnd, TEXT("반응 ExhaustEnd"), false);
 	CheckSequence(Reactions.EngageRoar, TEXT("반응 EngageRoar"), false);
 	CheckSequence(Reactions.EnrageRoar, TEXT("반응 EnrageRoar"), false);
 	CheckSequence(Reactions.Death, TEXT("반응 Death"), false);
@@ -1417,6 +1456,15 @@ bool UknightMonsterRecipeLibrary::BuildMonsterRecipe(UknightMonsterRecipe* Recip
 	UknightMonsterPartData* const PartData = BuildPartData(Context);
 	UknightAbilitySet* const AbilitySet = BuildAbilitySet(Context, Abilities, InitEffect);
 	UknightMonsterDefinition* const Definition = BuildDefinition(Context, AbilitySet, PartData, Enrage, Exhaust);
+	// 분노 시작 공격: Attacks와 같은 순서로 만든 GA 중 이름이 같은 것.
+	Definition->EnrageOpenerAttack = nullptr;
+	for (int32 Index = 0; Index < Recipe->Attacks.Num(); ++Index)
+	{
+		if (!Recipe->EnrageOpenerAttack.IsNone() && Recipe->Attacks[Index].Name == Recipe->EnrageOpenerAttack && Abilities.IsValidIndex(Index))
+		{
+			Definition->EnrageOpenerAttack = TSubclassOf<UknightGameplayAbility_MonsterAttack>(Abilities[Index].Get());
+		}
+	}
 	UAnimBlueprint* const AnimBlueprint = BuildAnimBlueprint(Context);
 	BuildFootLockCurves(Context);
 	BuildMonsterBlueprint(Context, Definition, AnimBlueprint);
@@ -2284,6 +2332,17 @@ UknightMonsterRecipe* UknightMonsterRecipeLibrary::CreateRecipeFromMonster(TSubc
 	Recipe->RageFullDamageRatio = Definition->RageFullDamageRatio;
 	Recipe->ParriedPoiseDamageRatio = Definition->ParriedPoiseDamageRatio;
 	Recipe->ParriedPoiseBlockedTags = Definition->ParriedPoiseBlockedTags;
+	Recipe->bEnrageAfterPoiseBreak = Definition->bEnrageAfterPoiseBreak;
+	Recipe->bPoiseBreakEndsEnrage = Definition->bPoiseBreakEndsEnrage;
+	Recipe->EnragedParriedPoiseDamageRatio = Definition->EnragedParriedPoiseDamageRatio;
+	Recipe->EnrageOpenerGiveUpTime = Definition->EnrageOpenerGiveUpTime;
+	if (Definition->EnrageOpenerAttack)
+	{
+		FString OpenerName = Definition->EnrageOpenerAttack->GetName();
+		OpenerName.RemoveFromEnd(TEXT("_C"));
+		OpenerName.RemoveFromStart(TEXT("GA_") + MonsterName.ToString() + TEXT("_"));
+		Recipe->EnrageOpenerAttack = *OpenerName;
+	}
 	Recipe->TargetRadius = Definition->TargetRadius;
 	Recipe->FallbackLockOnSocket = Definition->FallbackLockOnSocket;
 	Recipe->ChaseStopDistance = Definition->ChaseStopDistance;
@@ -2382,6 +2441,13 @@ UknightMonsterRecipe* UknightMonsterRecipeLibrary::CreateRecipeFromMonster(TSubc
 					GetValue(CDO, TEXT("LungeStartTime"), Attack.LungeStartTime);
 					GetValue(CDO, TEXT("LungeEndTime"), Attack.LungeEndTime);
 				}
+				else
+				{
+					GetValue(CDO, TEXT("LungeMaxDistance"), Attack.LungeMaxDistance);
+					GetValue(CDO, TEXT("LungeReach"), Attack.LungeReach);
+					GetValue(CDO, TEXT("LungeStartTime"), Attack.LungeStartTime);
+					GetValue(CDO, TEXT("LungeEndTime"), Attack.LungeEndTime);
+				}
 			}
 			else if (CDO->IsA<UknightGameplayAbility_MonsterDeath>())
 			{
@@ -2408,6 +2474,12 @@ UknightMonsterRecipe* UknightMonsterRecipeLibrary::CreateRecipeFromMonster(TSubc
 					Reactions.GetUp = SegmentSequence(GetObject<UAnimMontage>(CDO, TEXT("RecoverMontage")), 0);
 					Reactions.DownTime = HoldTime;
 					GetValue(CDO, TEXT("MaxPoiseGrowth"), Reactions.MaxPoiseGrowth);
+				}
+				else if (Trigger == Tag(TEXT("State.Monster.Exhausted")))
+				{
+					Reactions.ExhaustStart = SegmentSequence(Hold, 0);
+					Reactions.ExhaustLoop = SegmentSequence(Hold, 1);
+					Reactions.ExhaustEnd = SegmentSequence(GetObject<UAnimMontage>(CDO, TEXT("RecoverMontage")), 0);
 				}
 				else if (Trigger == Tag(TEXT("Event.Monster.Engaged")))
 				{

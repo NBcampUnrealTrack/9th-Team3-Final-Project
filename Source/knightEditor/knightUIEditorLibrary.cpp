@@ -1,4 +1,5 @@
 #include "knightUIEditorLibrary.h"
+#include "Menu/UI/KnightMaintenancePresentation.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "CommonButtonBase.h"
@@ -1926,7 +1927,7 @@ bool UknightUIEditorLibrary::BuildMaintenanceScreen(UWidgetBlueprint* WidgetBlue
 	AddFill(Root, Confirm);
 	UImage* const Dim = NewWidget<UImage>(WidgetBlueprint, TEXT("Img_ConfirmDim"));
 	Dim->SetBrush(SolidBrush(FLinearColor::White));
-	Dim->SetColorAndOpacity(FLinearColor(Navy900.R * 0.5f, Navy900.G * 0.5f, Navy900.B * 0.5f, 0.7f));
+	Dim->SetColorAndOpacity(KnightMaintenancePresentation::ModalBackdrop);
 	AddToOverlay(Confirm, Dim, HAlign_Fill, VAlign_Fill);
 	USizeBox* const ConfirmWidth = NewSizeBox(WidgetBlueprint, TEXT("SizeBox_Confirm"), 560.f, 0.f);
 	AddToOverlay(Confirm, ConfirmWidth, HAlign_Center, VAlign_Center);

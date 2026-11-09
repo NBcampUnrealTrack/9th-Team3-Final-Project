@@ -12,7 +12,7 @@
 
 #define LOCTEXT_NAMESPACE "knightRootMotionLibrary"
 
-UAnimSequence* UknightRootMotionLibrary::BakeRootMotionFromBone(UAnimSequence* Source, FName Bone, float HoldAfterTime, const FString& PackagePath)
+UAnimSequence* UknightRootMotionLibrary::BakeRootMotionFromBone(UAnimSequence* Source, FName Bone, float HoldAfterTime, const FString& PackagePath, const bool bForwardOnly)
 {
 	const USkeleton* const Skeleton = Source ? Source->GetSkeleton() : nullptr;
 	if (!Skeleton)
@@ -68,13 +68,18 @@ UAnimSequence* UknightRootMotionLibrary::BakeRootMotionFromBone(UAnimSequence* S
 			// 몸이 움직인 수평 거리만 루트로 옮긴다. 높이는 몸에 남겨 루트가 땅을 벗어나지 않게 한다.
 			RootOffset = BoneComponent.GetLocation() - BoneStart;
 			RootOffset.Z = 0.0;
+			if (bForwardOnly)
+			{
+				RootOffset.Y = 0.0;
+			}
 		}
 		FTransform NewRoot = RootLocal;
 		NewRoot.AddToTranslation(RootOffset);
 
 		// 뼈의 컴포넌트 공간 위치: 수평은 "새 루트 + 첫 프레임 위치"(HoldKey 뒤의 되돌아오기는 버림), 높이·회전은 원본.
 		FTransform NewBoneComponent = BoneComponent;
-		NewBoneComponent.SetLocation(FVector(BoneStart.X + RootOffset.X, BoneStart.Y + RootOffset.Y, BoneComponent.GetLocation().Z));
+		const double BoneY = bForwardOnly ? BoneComponent.GetLocation().Y : BoneStart.Y + RootOffset.Y;
+		NewBoneComponent.SetLocation(FVector(BoneStart.X + RootOffset.X, BoneY, BoneComponent.GetLocation().Z));
 		const FTransform NewBoneLocal = NewBoneComponent.GetRelativeTransform(NewRoot);
 
 		RootPositions.Add(NewRoot.GetLocation());
