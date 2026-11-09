@@ -34,6 +34,7 @@ void UknightGameplayAbility_MonsterStrafe::ActivateAbility(const FGameplayAbilit
 	}
 	bStepStarted = false;
 	Elapsed = 0.f;
+	WalkDirection = ActorInfo->AvatarActor.IsValid() ? ActorInfo->AvatarActor->GetActorForwardVector().GetSafeNormal2D() : FVector::ZeroVector;
 
 	if (bWalkAround)
 	{
@@ -158,7 +159,8 @@ void UknightGameplayAbility_MonsterStrafe::HandleWalkAroundTick(int32 ActionNumb
 		HandleMontageEnded();
 		return;
 	}
-	Elapsed += GetMonsterTimeStep(knightMonsterStrafe::TickInterval);
+	const float TimeStep = GetMonsterTimeStep(knightMonsterStrafe::TickInterval);
+	Elapsed += TimeStep;
 	if (Elapsed >= StrafeTime)
 	{
 		// 입력을 끊으면 이동 컴포넌트가 감속하고, 블렌드스페이스가 걸음에서 대기로 섞여 내려간다.
@@ -182,8 +184,19 @@ void UknightGameplayAbility_MonsterStrafe::HandleWalkAroundTick(int32 ActionNumb
 	const float HalfArc = FMath::Min(0.5f * StrafeSpeed * FMath::Max(0.f, StrafeTime - Elapsed) / Radius, UE_HALF_PI * 0.5f);
 	const FVector Tangent = FVector::CrossProduct(FVector::UpVector, ToTargetDir) * (bLeft ? -1.f : 1.f);
 	const FVector Direction = (Tangent * FMath::Cos(HalfArc) + ToTargetDir * FMath::Sin(HalfArc)).GetSafeNormal2D();
+	if (WalkAroundTurnRate <= 0.f || WalkDirection.IsNearlyZero())
+	{
+		WalkDirection = Direction;
+	}
+	else
+	{
+		// 지금 걷는 방향에서 목표 방향까지 남은 각을 이번 틱에 돌 수 있는 만큼만 돈다.
+		const float Remaining = FMath::RadiansToDegrees(FMath::Atan2(FVector::CrossProduct(WalkDirection, Direction).Z, FVector::DotProduct(WalkDirection, Direction)));
+		const float Step = FMath::Clamp(Remaining, -WalkAroundTurnRate * TimeStep, WalkAroundTurnRate * TimeStep);
+		WalkDirection = WalkDirection.RotateAngleAxis(Step, FVector::UpVector).GetSafeNormal2D();
+	}
 	const float MaxSpeed = FMath::Max(1.f, Movement->GetMaxSpeed());
-	Monster->AddMovementInput(Direction, FMath::Clamp(StrafeSpeed / MaxSpeed, 0.f, 1.f));
+	Monster->AddMovementInput(WalkDirection, FMath::Clamp(StrafeSpeed / MaxSpeed, 0.f, 1.f));
 }
 
 void UknightGameplayAbility_MonsterStrafe::HandleMontageEnded()
