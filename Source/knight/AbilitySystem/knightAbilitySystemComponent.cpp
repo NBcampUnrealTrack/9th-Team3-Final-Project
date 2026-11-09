@@ -1,5 +1,6 @@
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "AbilitySystem/knightAbilityTagRelationshipMapping.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
@@ -496,8 +497,8 @@ void UknightAbilitySystemComponent::PlayAttackImpactEffects(const FHitResult& Hi
 		{
 			if (UNiagaraSystem* const Niagara = Cast<UNiagaraSystem>(Effect))
 			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Niagara, Location, Facing, FVector(EffectScale),
-					true, true, ENCPoolMethod::AutoRelease);
+				UknightCombatLibrary::MuteShowcaseEffectAudio(GetAvatarActor(), UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Niagara, Location, Facing, FVector(EffectScale),
+					true, true, ENCPoolMethod::AutoRelease));
 			}
 			else if (UParticleSystem* const Cascade = Cast<UParticleSystem>(Effect))
 			{
@@ -534,7 +535,8 @@ void UknightAbilitySystemComponent::PlayAttackImpactEffects(const FHitResult& Hi
 			SoundPool = &AttackImpactHeavySounds;
 		}
 	}
-	if (!SoundPool->IsEmpty() && AttackImpactSoundVolume > 0.f && Now - LastAttackImpactSoundTime >= AttackImpactSoundCooldown)
+	if (!SoundPool->IsEmpty() && AttackImpactSoundVolume > 0.f && Now - LastAttackImpactSoundTime >= AttackImpactSoundCooldown
+		&& !UknightCombatLibrary::IsShowcaseMuted(GetAvatarActor()))
 	{
 		int32 Index = FMath::RandRange(0, SoundPool->Num() - 1);
 		if (SoundPool->Num() > 1 && Index == LastAttackImpactSoundIndex)

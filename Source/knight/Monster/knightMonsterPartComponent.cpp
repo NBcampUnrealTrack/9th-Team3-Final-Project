@@ -1,5 +1,6 @@
 #include "Monster/knightMonsterPartComponent.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AnimationRuntime.h"
@@ -289,7 +290,7 @@ void UknightMonsterPartComponent::BreakPart(int32 PartIndex, AActor* BreakInstig
 			Mesh->HideBoneByName(Definition->HideBoneOnBreak, PBO_Term);
 		}
 	}
-	if (Definition->BreakSound)
+	if (Definition->BreakSound && !UknightCombatLibrary::IsShowcaseMuted(this))
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, Definition->BreakSound, BreakLocation);
 	}

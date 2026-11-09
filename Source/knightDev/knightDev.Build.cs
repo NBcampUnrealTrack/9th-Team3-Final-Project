@@ -30,7 +30,18 @@ public class knightDev : ModuleRules
 			"knightPerfTracker",
 			"UMG",
 			"Slate",
-			"SlateCore"
+			"SlateCore",
+			// 모션 전시 맵 설명판: 입력 태그 → 지금 할당된 키
+			"EnhancedInput"
 		});
+
+		// 모션 전시 맵 감독의 에디터 미리보기 버튼(시뮬레이트 시작, 카메라 옮기기)
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.AddRange(new string[] {
+				"UnrealEd",
+				"LevelEditor"
+			});
+		}
 	}
 }

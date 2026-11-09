@@ -53,7 +53,7 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 				return;
 			}
 		}
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Template, Ground, Facing, FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
+		UknightCombatLibrary::MuteShowcaseEffectAudio(Owner, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Template, Ground, Facing, FVector(Scale), true, true, ENCPoolMethod::AutoRelease));
 		return;
 	}
 
@@ -62,7 +62,7 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 	{
 		return;
 	}
-	UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Template, Hit.ImpactPoint, Facing, FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
+	UknightCombatLibrary::MuteShowcaseEffectAudio(Owner, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Template, Hit.ImpactPoint, Facing, FVector(Scale), true, true, ENCPoolMethod::AutoRelease));
 }
 
 FString UknightAnimNotify_SpawnGroundFX::GetNotifyName_Implementation() const

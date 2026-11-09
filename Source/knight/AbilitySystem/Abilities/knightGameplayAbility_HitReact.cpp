@@ -1,5 +1,6 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_HitReact.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
@@ -257,7 +258,7 @@ void UknightGameplayAbility_HitReact::StartGuardBreak(AActor& Avatar)
 		Movement->SetMoveInputLocked(true);
 		bGroggyMoveLockApplied = true;
 	}
-	if (GuardBreakSound)
+	if (GuardBreakSound && !UknightCombatLibrary::IsShowcaseMuted(&Avatar))
 	{
 		UGameplayStatics::PlaySoundAtLocation(&Avatar, GuardBreakSound, Avatar.GetActorLocation(), GuardBreakSoundVolume);
 	}

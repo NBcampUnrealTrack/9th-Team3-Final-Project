@@ -1,8 +1,11 @@
 #include "Animation/knightAnimInstance.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimNotifies/AnimNotify_PlaySound.h"
+#include "Animation/knightAnimNotifyState_LoopSound.h"
 #include "Character/knightMovementComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -108,6 +111,31 @@ USoundBase* UknightAnimInstance::PickVariation(const TArray<TObjectPtr<USoundBas
 	return Sounds[Index];
 }
 
+bool UknightAnimInstance::IsSoundMuted() const
+{
+	return UknightCombatLibrary::IsShowcaseMuted(GetOwningActor());
+}
+
+bool UknightAnimInstance::HandleNotify(const FAnimNotifyEvent& AnimNotifyEvent)
+{
+	// 소리 끄기: 소리 노티파이는 여기서 먹고(처리한 것으로) 엔진이 재생하지 않게 한다.
+	if (AnimNotifyEvent.Notify && AnimNotifyEvent.Notify->IsA<UAnimNotify_PlaySound>() && IsSoundMuted())
+	{
+		return true;
+	}
+	return Super::HandleNotify(AnimNotifyEvent);
+}
+
+bool UknightAnimInstance::ShouldTriggerAnimNotifyState(const UAnimNotifyState* AnimNotifyState) const
+{
+	// 소리 끄기: 반복 소리 노티파이 구간은 시작하지 않는다.
+	if (AnimNotifyState && AnimNotifyState->IsA<UknightAnimNotifyState_LoopSound>() && IsSoundMuted())
+	{
+		return false;
+	}
+	return Super::ShouldTriggerAnimNotifyState(AnimNotifyState);
+}
+
 void UknightAnimInstance::UpdateServoLoop(const float DeltaSeconds)
 {
 	const UWorld* const World = GetWorld();
@@ -117,7 +145,7 @@ void UknightAnimInstance::UpdateServoLoop(const float DeltaSeconds)
 		return;
 	}
 	const float SpeedAlpha = FMath::Clamp(static_cast<float>(CachedVelocity.Size2D()) / FMath::Max(ServoLoopFullSpeed, 1.f), 0.f, 1.f);
-	const float TargetVolume = bCachedIsFalling ? 0.f : ServoLoopMaxVolume * SpeedAlpha;
+	const float TargetVolume = (bCachedIsFalling || IsSoundMuted()) ? 0.f : ServoLoopMaxVolume * SpeedAlpha;
 	ServoLoopCurrentVolume = FMath::FInterpConstantTo(ServoLoopCurrentVolume, TargetVolume, DeltaSeconds,
 		FMath::Max(ServoLoopMaxVolume, 0.01f) * ServoLoopFadeRate);
 
@@ -235,11 +263,11 @@ void UknightAnimInstance::UpdateFootsteps(const float DeltaSeconds, const AChara
 					StepSound = PickVariation(FootstepDeepWaterSounds, LastDeepWaterIndex);
 				}
 				const float StepPitch = 1.f + FMath::FRandRange(-FootstepPitchVariance, FootstepPitchVariance);
-				if (StepSound)
+				if (StepSound && !IsSoundMuted())
 				{
 					UGameplayStatics::PlaySoundAtLocation(&Character, StepSound, FootLocation, FootstepVolume, StepPitch);
 				}
-				if (bInWater && !bDeepWater)
+				if (bInWater && !bDeepWater && !IsSoundMuted())
 				{
 					if (USoundBase* const WaterSound = PickVariation(FootstepWaterSounds, LastWaterIndex))
 					{

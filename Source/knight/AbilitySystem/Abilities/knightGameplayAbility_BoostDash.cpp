@@ -1,5 +1,6 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_BoostDash.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
@@ -236,7 +237,7 @@ void UknightGameplayAbility_BoostDash::StartDash(ACharacter& Character)
 		CueParams.Instigator = &Character;
 		ASC->ExecuteGameplayCue(DashCueTag, CueParams);
 	}
-	if (DashSound)
+	if (DashSound && !UknightCombatLibrary::IsShowcaseMuted(&Character))
 	{
 		UGameplayStatics::PlaySoundAtLocation(&Character, DashSound, Character.GetActorLocation(), DashSoundVolume);
 	}

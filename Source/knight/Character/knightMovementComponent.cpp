@@ -1,5 +1,6 @@
 #include "Character/knightMovementComponent.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
@@ -248,7 +249,7 @@ void UknightMovementComponent::HandleLandingImpact(float ImpactSpeed)
 
 	// (2026-10-22) 착지 소리: 발 밑(캡슐 바닥)에서, 세게 떨어질수록 크게.
 	const FVector Feet = CharacterOwner->GetActorLocation() - FVector(0.f, 0.f, CharacterOwner->GetSimpleCollisionHalfHeight());
-	if (LandingSound)
+	if (LandingSound && !UknightCombatLibrary::IsShowcaseMuted(CharacterOwner))
 	{
 		UGameplayStatics::PlaySoundAtLocation(CharacterOwner, LandingSound, Feet, FMath::Lerp(LandingSoundMinVolume, LandingSoundMaxVolume, Alpha));
 	}
@@ -398,7 +399,7 @@ void UknightMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVect
 		if (ASC)
 		{
 			// (2026-10-28) 달리기 시동 소리. 달리기를 꺼다 켜다 해도 SprintStartCooldown마다 한 번만.
-			if (bSprint && SprintStartSound && CharacterOwner && GetWorld())
+			if (bSprint && SprintStartSound && CharacterOwner && GetWorld() && !UknightCombatLibrary::IsShowcaseMuted(CharacterOwner))
 			{
 				const double Now = GetWorld()->GetTimeSeconds();
 				if (Now - LastSprintStartSoundTime >= SprintStartCooldown)

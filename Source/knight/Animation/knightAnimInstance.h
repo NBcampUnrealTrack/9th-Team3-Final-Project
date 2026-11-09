@@ -29,6 +29,8 @@ public:
 	virtual void InitializeWithAbilitySystem(UAbilitySystemComponent* ASC);
 
 protected:
+	virtual bool HandleNotify(const FAnimNotifyEvent& AnimNotifyEvent) override;
+	virtual bool ShouldTriggerAnimNotifyState(const UAnimNotifyState* AnimNotifyState) const override;
 	virtual void NativeInitializeAnimation() override;
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 	virtual void NativeThreadSafeUpdateAnimation(float DeltaSeconds) override;
@@ -189,6 +191,13 @@ protected:
 	float FootstepRunDustScale = 0.65f;
 
 private:
+	/**
+	 * 소리 끄기(개발용). 모션 전시 맵이 전시 나이트에 소리 끔 표시(UknightCombatLibrary::IsShowcaseMuted)를 붙이면
+	 * 이 애님 인스턴스가 내는 소리를 모두 끈다: 소리 노티파이(AnimNotify_PlaySound), 반복 소리 노티파이
+	 * (knightAnimNotifyState_LoopSound), 발소리, 서보 소리. 게임 맵에서는 표시가 없어 항상 false다.
+	 */
+	bool IsSoundMuted() const;
+
 	/** (2026-10-22) 발소리 검사. 게임 스레드(NativeUpdateAnimation)에서 부른다. */
 	void UpdateFootsteps(float DeltaSeconds, const ACharacter& Character);
 

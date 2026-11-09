@@ -644,6 +644,25 @@ UAnimMontage* UknightGameplayAbility_MeleeAttack::GetStanceAttackMontage() const
 		bRandomMontageChosen = true;
 		const TArray<TObjectPtr<UAnimMontage>>& Pool = bOneHanded && !OneHandedRandomAttackMontages.IsEmpty()
 			? OneHandedRandomAttackMontages : RandomAttackMontages;
+		// 개발용(모션 전시 맵): 아바타 액터 태그 'ShowcaseRandomIndex=N'이 있으면 무작위 대신 목록의 N번째를 쓴다.
+		// 무작위 몽타주를 하나씩 따로 보여 주려고 쓴다. 게임 캐릭터에는 이 태그가 없다.
+		if (const AActor* const Avatar = GetAvatarActorFromActorInfo())
+		{
+			for (const FName& ActorTag : Avatar->Tags)
+			{
+				FString TagText = ActorTag.ToString();
+				if (TagText.RemoveFromStart(TEXT("ShowcaseRandomIndex=")))
+				{
+					const int32 ForcedIndex = FCString::Atoi(*TagText);
+					if (Pool.IsValidIndex(ForcedIndex) && Pool[ForcedIndex])
+					{
+						ChosenRandomMontage = Pool[ForcedIndex].Get();
+						LastRandomMontage = ChosenRandomMontage;
+						return ChosenRandomMontage.Get();
+					}
+				}
+			}
+		}
 		TArray<UAnimMontage*> Choices;
 		for (const TObjectPtr<UAnimMontage>& Candidate : Pool)
 		{

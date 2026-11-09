@@ -637,7 +637,7 @@ void UknightGameplayAbility_HeavyAttack::StartChargeLoopSound()
 	}
 	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
-	if (!Mesh)
+	if (!Mesh || UknightCombatLibrary::IsShowcaseMuted(Mesh))
 	{
 		return;
 	}
@@ -691,7 +691,7 @@ void UknightGameplayAbility_HeavyAttack::OnFullChargeReached()
 	{
 		return;
 	}
-	if (ChargeFullSound)
+	if (ChargeFullSound && !UknightCombatLibrary::IsShowcaseMuted(this))
 	{
 		if (const AActor* const Avatar = GetAvatarActorFromActorInfo())
 		{
@@ -809,8 +809,8 @@ void UknightGameplayAbility_HeavyAttack::SpawnReleaseGroundCrack()
 		}
 		if (DistortionAsset)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, DistortionAsset, ImpactLocation + FVector(0.f, 0.f, 40.f), ImpactRotation,
-				FVector(1.5f), true, true, ENCPoolMethod::AutoRelease);
+			UknightCombatLibrary::MuteShowcaseEffectAudio(this, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, DistortionAsset, ImpactLocation + FVector(0.f, 0.f, 40.f), ImpactRotation,
+				FVector(1.5f), true, true, ENCPoolMethod::AutoRelease));
 		}
 	}
 
@@ -822,8 +822,8 @@ void UknightGameplayAbility_HeavyAttack::SpawnReleaseGroundCrack()
 	if (CrackAsset)
 	{
 		const float CrackScale = FMath::Lerp(0.85f, bTwoHanded ? 1.45f : 1.2f, LastReleaseChargeAlpha) * ImpactScale;
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, CrackAsset, ImpactLocation, ImpactRotation,
-			FVector(CrackScale), true, true, ENCPoolMethod::AutoRelease);
+		UknightCombatLibrary::MuteShowcaseEffectAudio(this, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, CrackAsset, ImpactLocation, ImpactRotation,
+			FVector(CrackScale), true, true, ENCPoolMethod::AutoRelease));
 	}
 
 	if (bHeavyImpact)
@@ -835,8 +835,8 @@ void UknightGameplayAbility_HeavyAttack::SpawnReleaseGroundCrack()
 		}
 		if (RiftAsset)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RiftAsset, ImpactLocation, ImpactRotation,
-				FVector((bTwoHanded ? 1.15f : 0.95f) * ImpactScale), true, true, ENCPoolMethod::AutoRelease);
+			UknightCombatLibrary::MuteShowcaseEffectAudio(this, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RiftAsset, ImpactLocation, ImpactRotation,
+				FVector((bTwoHanded ? 1.15f : 0.95f) * ImpactScale), true, true, ENCPoolMethod::AutoRelease));
 		}
 	}
 

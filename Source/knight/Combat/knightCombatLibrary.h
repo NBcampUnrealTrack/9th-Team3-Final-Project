@@ -5,6 +5,7 @@
 #include "Combat/knightCombatTypes.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 class UAnimMontage;
+class UFXSystemComponent;
 class UGameplayAbility;
 
 #include "knightCombatLibrary.generated.h"
@@ -122,6 +123,24 @@ public:
 	 * (패링 순간 그로기가 터지면 반격 슬로가 가끔 끝부분만 짧게 나왔다.) 예전 규칙으로 시험: PIE 콘솔 knight.Combat.ParryBuildsPoise 1
 	 */
 	static bool DoesParryBuildPoise();
+
+	/**
+	 * 모션 전시 맵(개발용) 표시. 전시 감독(AknightMotionGalleryDirector)이 전시 나이트와 그 나이트가 때리는 허수아비에
+	 * 액터 태그로 붙인다. 게임 맵에서는 아무도 붙이지 않아 항상 false다.
+	 *   IsShowcaseActor: 'Showcase' 태그. 화면 흔들림·충격파·히트 스톱·그로기 연출을 내지 않는다(이펙트는 그대로).
+	 *   IsShowcaseMuted: 'ShowcaseMuted' 태그. 소리도 내지 않는다. 감독의 '고른 동작만 재생' 때만 떼어 소리를 들려준다.
+	 * Source는 액터, 컴포넌트(주인 액터), 어빌리티(아바타 액터) 중 무엇이든 된다. 없으면 false.
+	 */
+	static const FName ShowcaseTag;
+	static const FName ShowcaseMutedTag;
+	static bool IsShowcaseActor(const UObject* Source);
+	static bool IsShowcaseMuted(const UObject* Source);
+	/**
+	 * Source에 소리 끔 표시가 있으면 Effect(나이아가라)의 자체 소리를 끈다(사용자 변수 AudioOn = false).
+	 * 타격·균열 이펙트 팩(SlashHitVFX 등)은 이펙트 안에서 소리를 내고 AudioOn으로 켜고 끈다. 변수가 없는 이펙트는 그대로다.
+	 * 표시가 없거나 Effect가 없으면 아무것도 하지 않는다. 스폰 직후(첫 갱신 전)에 불러야 첫 소리부터 막는다.
+	 */
+	static void MuteShowcaseEffectAudio(const UObject* Source, UFXSystemComponent* Effect);
 
 private:
 	static void ApplyHitStopPair(AActor* Attacker, AActor* Target, float Duration);

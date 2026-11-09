@@ -1,5 +1,6 @@
 #include "Combat/knightCombatLibrary.h"
 
+#include "NiagaraComponent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Abilities/GameplayAbility.h"
@@ -759,6 +760,51 @@ void UknightCombatLibrary::StartAttackLunge(UGameplayAbility* Ability, const UAn
 bool UknightCombatLibrary::SetWarpTargetToLockedTarget(AActor* Attacker, FName WarpTargetName, float MaxDistance)
 {
 	return SetAttackWarpTarget(Attacker, WarpTargetName, MaxDistance, 0.f, false, 0.f, 0.f);
+}
+
+const FName UknightCombatLibrary::ShowcaseTag(TEXT("Showcase"));
+const FName UknightCombatLibrary::ShowcaseMutedTag(TEXT("ShowcaseMuted"));
+
+namespace
+{
+	/** 표시를 볼 액터: 액터는 그대로, 컴포넌트는 주인, 어빌리티는 아바타, 그 밖에는 바깥 액터. */
+	const AActor* ResolveShowcaseActor(const UObject* Source)
+	{
+		if (const AActor* const Actor = Cast<AActor>(Source))
+		{
+			return Actor;
+		}
+		if (const UActorComponent* const Component = Cast<UActorComponent>(Source))
+		{
+			return Component->GetOwner();
+		}
+		if (const UGameplayAbility* const Ability = Cast<UGameplayAbility>(Source))
+		{
+			return Ability->GetAvatarActorFromActorInfo();
+		}
+		return Source ? Source->GetTypedOuter<AActor>() : nullptr;
+	}
+}
+
+bool UknightCombatLibrary::IsShowcaseActor(const UObject* Source)
+{
+	const AActor* const Actor = ResolveShowcaseActor(Source);
+	return Actor && Actor->ActorHasTag(ShowcaseTag);
+}
+
+bool UknightCombatLibrary::IsShowcaseMuted(const UObject* Source)
+{
+	const AActor* const Actor = ResolveShowcaseActor(Source);
+	return Actor && Actor->ActorHasTag(ShowcaseMutedTag);
+}
+
+void UknightCombatLibrary::MuteShowcaseEffectAudio(const UObject* Source, UFXSystemComponent* Effect)
+{
+	if (UNiagaraComponent* const Niagara = Cast<UNiagaraComponent>(Effect); Niagara && IsShowcaseMuted(Source))
+	{
+		static const FName AudioOnName(TEXT("AudioOn"));
+		Niagara->SetVariableBool(AudioOnName, false);
+	}
 }
 
 void UknightCombatLibrary::ApplyHitStopPair(AActor* Attacker, AActor* Target, float Duration)
