@@ -28,6 +28,7 @@ namespace KnightMaintenancePresentation
 	inline const FLinearColor Focus(1.f, 0.48f, 0.13f, 0.75f);
 	inline const FLinearColor PanelTint(0.55f, 0.55f, 0.55f, 0.94f);
 	inline const FLinearColor ReadoutTint(0.30f, 0.30f, 0.30f, 0.85f);
+	inline const FLinearColor ModalBackdrop(0.f, 0.f, 0.f, .30f);
 	inline const FMargin ControlSlice(.055f, .12f, .055f, .12f);
 	inline void SetControlUV(FSlateBrush& Brush)
 	{

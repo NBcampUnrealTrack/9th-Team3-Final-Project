@@ -5,6 +5,8 @@
 #include "KnightSaveSlotCard.generated.h"
 
 class UTextBlock;
+class UImage;
+class UButton;
 
 UENUM(BlueprintType)
 enum class EKnightSaveSlotState : uint8
@@ -46,7 +48,7 @@ struct KNIGHT_API FKnightSaveSlotView
 
 /**
  * One card on the save-select page. Layout lives in WBP_KnightSaveSlotCard; widgets are found by name and all optional.
- * The card takes focus when hovered, so mouse and keyboard always highlight the same card.
+ * Selection, input feedback and the last-played badge are independent.
  */
 UCLASS(Abstract, Blueprintable)
 class KNIGHT_API UKnightSaveSlotCard : public UCommonButtonBase
@@ -56,6 +58,8 @@ class KNIGHT_API UKnightSaveSlotCard : public UCommonButtonBase
 public:
 	void SetSlotView(const FKnightSaveSlotView& InView);
 	const FKnightSaveSlotView& GetSlotView() const { return View; }
+	void SetCardSelected(bool bInSelected);
+	void ResetInputVisual();
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -64,6 +68,15 @@ protected:
 	virtual void NativeOnUnhovered() override;
 	virtual void HandleFocusReceived() override;
 	virtual void HandleFocusLost() override;
+	virtual void NativeOnPressed() override;
+	virtual void NativeOnReleased() override;
+	virtual void NativeDestruct() override;
+
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UImage> Img_Background;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> Img_SelectedTop;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> Img_SelectedMark;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> Txt_EmptyPlus;
+	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> Button_Continue;
 
 	UPROPERTY(BlueprintReadOnly, Category="Knight|Save", meta=(BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_SlotName;
@@ -101,14 +114,17 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category="Knight|Save", meta=(BindWidgetOptional))
 	TObjectPtr<UWidget> Panel_Active;
 
-	/** Orange frame while hovered or focused. */
+	/** Restrained neutral outline while hovered or focused. */
 	UPROPERTY(BlueprintReadOnly, Category="Knight|Save", meta=(BindWidgetOptional))
 	TObjectPtr<UWidget> Img_FocusFrame;
 
 private:
 	void Refresh();
 	void RefreshFocusVisual();
+	UFUNCTION() void HandleContinueClicked();
 
 	FKnightSaveSlotView View;
 	bool bFocused = false;
+	bool bCardSelected = false;
+	bool bPressedVisual = false;
 };

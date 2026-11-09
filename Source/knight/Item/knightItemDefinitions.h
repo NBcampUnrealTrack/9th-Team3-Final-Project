@@ -43,6 +43,7 @@ struct KNIGHT_API FknightUpgradeStep
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Upgrade", meta=(ClampMin=0, ClampMax=1))
 	float BaseSuccessChance = 1.f;
 
+	/** Legacy asset field retained for serialization. Runtime compensation uses saved random 2..8 percentage points. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Upgrade", meta=(ClampMin=0, ClampMax=1))
 	float FailureBonusPerAttempt = 0.05f;
 

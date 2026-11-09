@@ -43,6 +43,9 @@ void UKnightTitleMenuWidget::NativeOnInitialized()
 	if (Button_Slot1) Button_Slot1->OnClicked().AddUObject(this, &ThisClass::HandleSlot1Clicked);
 	if (Button_Slot2) Button_Slot2->OnClicked().AddUObject(this, &ThisClass::HandleSlot2Clicked);
 	if (Button_Slot3) Button_Slot3->OnClicked().AddUObject(this, &ThisClass::HandleSlot3Clicked);
+	if (Button_Slot1) Button_Slot1->OnFocusReceived().AddUObject(this, &ThisClass::HandleSlotFocused, 1);
+	if (Button_Slot2) Button_Slot2->OnFocusReceived().AddUObject(this, &ThisClass::HandleSlotFocused, 2);
+	if (Button_Slot3) Button_Slot3->OnFocusReceived().AddUObject(this, &ThisClass::HandleSlotFocused, 3);
 	if (Button_Settings) Button_Settings->OnClicked().AddUObject(this, &ThisClass::HandleSettingsClicked);
 	if (Button_Quit) Button_Quit->OnClicked().AddUObject(this, &ThisClass::HandleQuitClicked);
 }
@@ -105,6 +108,21 @@ FReply UKnightTitleMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometr
 	{
 		if (!InKeyEvent.IsRepeat()) AdvanceIntro();
 		return FReply::Handled();
+	}
+	if (CurrentPage == EKnightTitlePage::SaveSelect)
+	{
+		const FKey Key = InKeyEvent.GetKey();
+		const int32 Direction = (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) ? -1
+			: ((Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) ? 1 : 0);
+		if (Direction)
+		{
+			if (!InKeyEvent.IsRepeat() && !IsTravelPending() && !bAwaitingInitialSave)
+			{
+				HandleSlotFocused((SelectedSlotNumber - 1 + Direction + 3) % 3 + 1);
+				FocusCurrentPage();
+			}
+			return FReply::Handled();
+		}
 	}
 	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 }
@@ -289,9 +307,15 @@ bool UKnightTitleMenuWidget::ApplyPage(EKnightTitlePage NewPage, bool bAllowDuri
 	{
 		ClearStatus();
 	}
+	for (UKnightSaveSlotCard* Card : { Button_Slot1.Get(), Button_Slot2.Get(), Button_Slot3.Get() })
+		if (Card) Card->ResetInputVisual();
+	if (NewPage == EKnightTitlePage::SaveSelect)
+	{
+		RefreshSlots();
+		HandleSlotFocused(FMath::Max(1, FindLatestSlot()));
+	}
 	FocusCurrentPage();
 	if (NewPage == EKnightTitlePage::Settings && SettingsWidget) SettingsWidget->FocusSettings();
-	if (NewPage == EKnightTitlePage::SaveSelect) RefreshSlots();
 	return true;
 }
 
@@ -372,7 +396,7 @@ UWidget* UKnightTitleMenuWidget::GetPreferredFocusTarget() const
 			// Start on the slot being played, otherwise the first one.
 			for (UKnightSaveSlotCard* Card : { Button_Slot1.Get(), Button_Slot2.Get(), Button_Slot3.Get() })
 			{
-				if (Card && Card->GetSlotView().bActive && CanFocusButton(Card)) return Card;
+				if (Card && Card->GetSlotView().SlotNumber == SelectedSlotNumber && CanFocusButton(Card)) return Card;
 			}
 			if (CanFocusButton(Button_Slot1)) return Button_Slot1;
 		}
@@ -424,6 +448,17 @@ void UKnightTitleMenuWidget::HandleSaveSelectClicked()
 void UKnightTitleMenuWidget::HandleSlot1Clicked() { SelectFixedSlot(1); }
 void UKnightTitleMenuWidget::HandleSlot2Clicked() { SelectFixedSlot(2); }
 void UKnightTitleMenuWidget::HandleSlot3Clicked() { SelectFixedSlot(3); }
+
+void UKnightTitleMenuWidget::HandleSlotFocused(int32 SlotNumber)
+{
+	SelectedSlotNumber = FMath::Clamp(SlotNumber, 1, 3);
+	int32 Number = 0;
+	for (UKnightSaveSlotCard* Card : { Button_Slot1.Get(), Button_Slot2.Get(), Button_Slot3.Get() })
+	{
+		++Number;
+		if (Card) Card->SetCardSelected(Number == SelectedSlotNumber);
+	}
+}
 
 namespace
 {
