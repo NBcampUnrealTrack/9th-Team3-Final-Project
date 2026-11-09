@@ -72,6 +72,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Strafe")
 	bool bWalkAround = false;
 
+	/**
+	 * bWalkAround: 걷는 방향을 바꾸는 최대 속도(도/초). 처음엔 지금 바라보는 방향으로 걷기 시작해 이 속도로 둘레 방향까지 틀어 간다.
+	 * 몸이 긴 몬스터가 제자리에서 홱 돌면 몸 중심에서 먼 앞발이 크게 쓸리므로, 걸으면서 원을 그리듯 돌게 한다. 0이면 바로 돈다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Strafe", meta=(ClampMin=0, Units="deg", EditCondition="bWalkAround"))
+	float WalkAroundTurnRate = 0.f;
+
 	/** 걸어갈 쪽으로 이 거리 안에 벽이 있으면 반대쪽으로 걷는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Strafe", meta=(ClampMin=0, Units="cm"))
 	float WallCheckDistance = 800.f;
@@ -95,5 +102,7 @@ private:
 
 	bool bLeft = false;
 	bool bStepStarted = false;
+	/** bWalkAround: 지금 걷는 방향(수평 단위 벡터). WalkAroundTurnRate로 목표 방향을 따라간다. */
+	FVector WalkDirection = FVector::ZeroVector;
 	float Elapsed = 0.f;
 };

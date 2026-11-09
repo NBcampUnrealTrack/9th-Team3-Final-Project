@@ -55,7 +55,8 @@ FName UknightFootLockLibrary::GetFootLockCurveName(FName FootBone)
 	return FAnimNode_knightLegPlacement::MakeFootLockCurveName(FootBone);
 }
 
-int32 UknightFootLockLibrary::BakeFootLockCurves(UAnimSequence* Sequence, const TArray<FName>& FootBones, float HeightToleranceRatio, float MinPhaseTime, float MaxPlantedSpeedRatio)
+int32 UknightFootLockLibrary::BakeFootLockCurves(UAnimSequence* Sequence, const TArray<FName>& FootBones, float HeightToleranceRatio, float MinPhaseTime, float MaxPlantedSpeedRatio,
+	const bool bInPlace)
 {
 	const USkeleton* const Skeleton = Sequence ? Sequence->GetSkeleton() : nullptr;
 	if (!Skeleton)
@@ -73,6 +74,48 @@ int32 UknightFootLockLibrary::BakeFootLockCurves(UAnimSequence* Sequence, const 
 		return 0;
 	}
 	const int32 MinKeys = FMath::Max(1, FMath::RoundToInt(MinPhaseTime * FrameRate.AsDecimal()));
+
+	// 제자리 이동 애니: 높이로 디딘 프레임들의 발 속도(뒤로 밀려나는 속도)의 중앙값을 몸 속도로 본다.
+	FVector2D BodyVelocity = FVector2D::ZeroVector;
+	if (bInPlace && MaxPlantedSpeedRatio > 0.f)
+	{
+		TArray<double> VelocityX, VelocityY;
+		for (const FName FootBone : FootBones)
+		{
+			const int32 Foot = RefSkeleton.FindBoneIndex(FootBone);
+			const int32 Joint = Foot != INDEX_NONE ? RefSkeleton.GetParentIndex(Foot) : INDEX_NONE;
+			const int32 Hip = Joint != INDEX_NONE ? RefSkeleton.GetParentIndex(Joint) : INDEX_NONE;
+			if (Hip == INDEX_NONE)
+			{
+				continue;
+			}
+			const double Tolerance = (knightFootLock::ComponentLocation(RefSkeleton, nullptr, Foot, 0)
+				- knightFootLock::ComponentLocation(RefSkeleton, nullptr, Hip, 0)).Size() * HeightToleranceRatio;
+			TArray<FVector> Locations;
+			double Ground = TNumericLimits<double>::Max();
+			for (int32 Key = 0; Key < NumKeys; ++Key)
+			{
+				Locations.Add(knightFootLock::ComponentLocation(RefSkeleton, Model, Foot, Key));
+				Ground = FMath::Min(Ground, Locations.Last().Z);
+			}
+			for (int32 Key = 1; Key + 1 < NumKeys; ++Key)
+			{
+				if (Locations[Key].Z <= Ground + Tolerance)
+				{
+					const FVector Velocity = (Locations[Key + 1] - Locations[Key - 1]) * FrameRate.AsDecimal() * 0.5;
+					VelocityX.Add(Velocity.X);
+					VelocityY.Add(Velocity.Y);
+				}
+			}
+		}
+		if (!VelocityX.IsEmpty())
+		{
+			VelocityX.Sort();
+			VelocityY.Sort();
+			BodyVelocity = -FVector2D(VelocityX[VelocityX.Num() / 2], VelocityY[VelocityY.Num() / 2]);
+		}
+		UE_LOG(LogTemp, Display, TEXT("BakeFootLockCurves %s: 제자리 몸 속도 (%.1f, %.1f)"), *Sequence->GetName(), BodyVelocity.X, BodyVelocity.Y);
+	}
 
 	IAnimationDataController& Controller = Sequence->GetController();
 	Controller.OpenBracket(LOCTEXT("BakeFootLock", "접지 커브 굽기"), false);
@@ -110,7 +153,8 @@ int32 UknightFootLockLibrary::BakeFootLockCurves(UAnimSequence* Sequence, const 
 		{
 			const int32 Prev = FMath::Max(Key - 1, 0);
 			const int32 Next = FMath::Min(Key + 1, NumKeys - 1);
-			return Next > Prev ? FVector2D::Distance(Horizontal[Next], Horizontal[Prev]) * FrameRate.AsDecimal() / (Next - Prev) : 0.0;
+			// 제자리 애니면 몸 속도를 더해 땅 기준 속도로 본다.
+			return Next > Prev ? ((Horizontal[Next] - Horizontal[Prev]) * FrameRate.AsDecimal() / (Next - Prev) + BodyVelocity).Size() : 0.0;
 		};
 
 		// 디딜 때는 Tolerance, 뗄 때는 1.5배. 경계에서 값이 떨리지 않게 한다.
