@@ -616,6 +616,27 @@ namespace knightRecipe
 			OutAbilities.Add(BuildReactionAbility(Context, Down));
 		}
 
+		if (Reactions.ExhaustStart)
+		{
+			TArray<UAnimSequence*> ExhaustSequences{ Reactions.ExhaustStart.Get() };
+			if (Reactions.ExhaustLoop)
+			{
+				ExhaustSequences.Add(Reactions.ExhaustLoop.Get());
+			}
+			FReactionSettings Exhaust;
+			Exhaust.Name = TEXT("Exhaust");
+			// 탈진 태그는 GE가 붙이므로 따로 상태 태그를 걸지 않는다. Reacting만으로 행동을 멈춘다.
+			Exhaust.StateTag = FGameplayTag();
+			Exhaust.HoldMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_Exhaust"), *Prefix), ExhaustSequences, true, true);
+			Exhaust.RecoverMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_ExhaustEnd"), *Prefix), Reactions.ExhaustEnd);
+			Exhaust.RecoverTime = Exhaust.RecoverMontage ? Exhaust.RecoverMontage->GetPlayLength() : 0.5f;
+			// 일어서기가 탈진 시간 안에 끝나게 유지 시간을 그만큼 줄인다.
+			Exhaust.HoldTime = FMath::Max(Context.Recipe->ExhaustDuration - Exhaust.RecoverTime, Reactions.ExhaustStart->GetPlayLength());
+			Exhaust.TriggerTag = Tag(TEXT("State.Monster.Exhausted"));
+			Exhaust.TriggerSource = EGameplayAbilityTriggerSource::OwnedTagAdded;
+			OutAbilities.Add(BuildReactionAbility(Context, Exhaust));
+		}
+
 		if (UAnimMontage* const Roar = BuildMontage(Context, FString::Printf(TEXT("AM_%s_Roar"), *Prefix), Reactions.EngageRoar))
 		{
 			FReactionSettings Engage;
@@ -1291,7 +1312,7 @@ TArray<FString> UknightMonsterRecipeLibrary::ValidateMonsterRecipe(const Uknight
 		{
 			Error(Label + TEXT(": 같은 이름이 두 번 있습니다."));
 		}
-		for (const TCHAR* Reserved : { TEXT("Parried"), TEXT("BreakFlinch"), TEXT("Down"), TEXT("EngageRoar"), TEXT("EnrageRoar"), TEXT("Death") })
+		for (const TCHAR* Reserved : { TEXT("Parried"), TEXT("BreakFlinch"), TEXT("Down"), TEXT("Exhaust"), TEXT("EngageRoar"), TEXT("EnrageRoar"), TEXT("Death") })
 		{
 			if (Attack.Name == Reserved)
 			{
@@ -1370,6 +1391,9 @@ TArray<FString> UknightMonsterRecipeLibrary::ValidateMonsterRecipe(const Uknight
 	CheckSequence(Reactions.DownStart, TEXT("반응 DownStart"), false);
 	CheckSequence(Reactions.DownLoop, TEXT("반응 DownLoop"), false);
 	CheckSequence(Reactions.GetUp, TEXT("반응 GetUp"), false);
+	CheckSequence(Reactions.ExhaustStart, TEXT("반응 ExhaustStart"), false);
+	CheckSequence(Reactions.ExhaustLoop, TEXT("반응 ExhaustLoop"), false);
+	CheckSequence(Reactions.ExhaustEnd, TEXT("반응 ExhaustEnd"), false);
 	CheckSequence(Reactions.EngageRoar, TEXT("반응 EngageRoar"), false);
 	CheckSequence(Reactions.EnrageRoar, TEXT("반응 EnrageRoar"), false);
 	CheckSequence(Reactions.Death, TEXT("반응 Death"), false);
@@ -2450,6 +2474,12 @@ UknightMonsterRecipe* UknightMonsterRecipeLibrary::CreateRecipeFromMonster(TSubc
 					Reactions.GetUp = SegmentSequence(GetObject<UAnimMontage>(CDO, TEXT("RecoverMontage")), 0);
 					Reactions.DownTime = HoldTime;
 					GetValue(CDO, TEXT("MaxPoiseGrowth"), Reactions.MaxPoiseGrowth);
+				}
+				else if (Trigger == Tag(TEXT("State.Monster.Exhausted")))
+				{
+					Reactions.ExhaustStart = SegmentSequence(Hold, 0);
+					Reactions.ExhaustLoop = SegmentSequence(Hold, 1);
+					Reactions.ExhaustEnd = SegmentSequence(GetObject<UAnimMontage>(CDO, TEXT("RecoverMontage")), 0);
 				}
 				else if (Trigger == Tag(TEXT("Event.Monster.Engaged")))
 				{
