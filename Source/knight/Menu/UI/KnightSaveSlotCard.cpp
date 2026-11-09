@@ -1,6 +1,8 @@
 #include "KnightSaveSlotCard.h"
 
 #include "Components/TextBlock.h"
+#include "Components/Image.h"
+#include "Components/Button.h"
 
 #define LOCTEXT_NAMESPACE "KnightSaveSlotCard"
 
@@ -32,6 +34,7 @@ namespace
 void UKnightSaveSlotCard::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	if (Button_Continue) Button_Continue->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleContinueClicked);
 	Refresh();
 	RefreshFocusVisual();
 }
@@ -59,6 +62,10 @@ void UKnightSaveSlotCard::Refresh()
 	ShowIf(Panel_Filled, bReady);
 	ShowIf(Panel_Empty, !bReady);
 	ShowIf(Panel_Active, bReady && View.bActive);
+	ShowIf(Txt_SlotName, bReady);
+	ShowIf(Txt_EmptyPlus, View.State == EKnightSaveSlotState::Empty);
+	// The footer is a real button; it shares the card's one existing activation path.
+	if (Button_Continue) Button_Continue->SetVisibility(bReady ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 
 	if (bReady)
 	{
@@ -77,25 +84,20 @@ void UKnightSaveSlotCard::Refresh()
 	else
 	{
 		SetTextIf(Txt_EmptyTitle, LOCTEXT("EmptyTitle", "빈 슬롯"));
-		SetTextIf(Txt_EmptyBody, LOCTEXT("EmptyBody", "선택하면 새 게임을 시작합니다."));
+		SetTextIf(Txt_EmptyBody, LOCTEXT("NewGame", "새 게임 시작"));
 	}
 }
 
 void UKnightSaveSlotCard::NativeOnHovered()
 {
 	Super::NativeOnHovered();
-	// Mouse and keyboard share one highlight: hovering moves focus here.
-	// Focus sits on the inner Slate button, so check descendants too.
-	if (!HasAnyUserFocus() && !HasFocusedDescendants() && GetIsEnabled())
-	{
-		SetFocus();
-	}
 	RefreshFocusVisual();
 }
 
 void UKnightSaveSlotCard::NativeOnUnhovered()
 {
 	Super::NativeOnUnhovered();
+	bPressedVisual = false;
 	RefreshFocusVisual();
 }
 
@@ -116,6 +118,47 @@ void UKnightSaveSlotCard::HandleFocusLost()
 void UKnightSaveSlotCard::RefreshFocusVisual()
 {
 	ShowIf(Img_FocusFrame, bFocused || IsHovered());
+	ShowIf(Img_SelectedTop, bCardSelected);
+	ShowIf(Img_SelectedMark, bCardSelected);
+	if (Img_Background)
+	{
+		// Tint multiplies the authored charcoal brush; opacity stays translucent.
+		const float Brightness = bPressedVisual ? .68f : (IsHovered() || bFocused ? 1.22f : 1.f);
+		Img_Background->SetColorAndOpacity(FLinearColor(Brightness, Brightness, Brightness, 1.f));
+	}
+}
+
+void UKnightSaveSlotCard::SetCardSelected(bool bInSelected)
+{
+	bCardSelected = bInSelected;
+	RefreshFocusVisual();
+}
+
+void UKnightSaveSlotCard::ResetInputVisual()
+{
+	bFocused = false;
+	bPressedVisual = false;
+	RefreshFocusVisual();
+}
+
+void UKnightSaveSlotCard::NativeOnPressed()
+{
+	Super::NativeOnPressed(); bPressedVisual = true; RefreshFocusVisual();
+}
+
+void UKnightSaveSlotCard::NativeOnReleased()
+{
+	Super::NativeOnReleased(); bPressedVisual = false; RefreshFocusVisual();
+}
+
+void UKnightSaveSlotCard::NativeDestruct()
+{
+	ResetInputVisual(); Super::NativeDestruct();
+}
+
+void UKnightSaveSlotCard::HandleContinueClicked()
+{
+	if (GetIsEnabled() && View.State == EKnightSaveSlotState::Ready) HandleButtonClicked();
 }
 
 #undef LOCTEXT_NAMESPACE

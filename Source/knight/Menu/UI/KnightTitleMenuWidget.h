@@ -38,6 +38,7 @@ UCLASS()
 class KNIGHT_API UKnightTitleMenuWidget : public UKnightMenuWidgetBase
 {
 	GENERATED_BODY()
+	friend class UknightSaveSelectCheckCommandlet;
 
 public:
 	UFUNCTION(BlueprintPure, Category="Knight|Menu")
@@ -48,6 +49,7 @@ public:
 
 	/** Same path as a fixed slot button; useful for UI automation. */
 	void SelectFixedSlot(int32 SlotNumber);
+	int32 GetSelectedSlotNumber() const { return SelectedSlotNumber; }
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -197,6 +199,7 @@ private:
 
 	bool ApplyPage(EKnightTitlePage NewPage, bool bAllowDuringTravel);
 	void RefreshSlots();
+	void HandleSlotFocused(int32 SlotNumber);
 	/** The slot whose file was written last, or 0 when no slot has been saved yet. */
 	int32 FindLatestSlot() const;
 	void OpenLobby();
@@ -221,4 +224,5 @@ private:
 	float IntroPhaseTime = 0.f;
 	EKnightTitlePage CurrentPage = EKnightTitlePage::Home;
 	bool bAwaitingInitialSave = false;
+	int32 SelectedSlotNumber = 1;
 };
