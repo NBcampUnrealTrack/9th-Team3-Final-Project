@@ -873,6 +873,51 @@ void AknightMonsterCharacterBase::EndEnrage()
 	AbilitySystemComponent->SetNumericAttributeBase(UknightMonsterAttributeSet::GetRageAttribute(), 0.f);
 }
 
+bool AknightMonsterCharacterBase::BreakEnrage()
+{
+	if (IsDead() || !AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	{
+		return false;
+	}
+	EndEnrage();
+	if (MonsterDefinition && MonsterDefinition->ExhaustEffect)
+	{
+		AbilitySystemComponent->ApplyGameplayEffectToSelf(MonsterDefinition->ExhaustEffect->GetDefaultObject<UGameplayEffect>(), 1.f,
+			AbilitySystemComponent->MakeEffectContext());
+	}
+	return true;
+}
+
+void AknightMonsterCharacterBase::ApplyNearestPartDamage(const FVector& WorldLocation, float Damage, AActor* DamageInstigator)
+{
+	if (IsDead() || Damage <= 0.f)
+	{
+		return;
+	}
+	FGameplayTag Nearest;
+	double NearestDistance = TNumericLimits<double>::Max();
+	for (const FknightMonsterPartState& Part : PartComponent->GetPartStates())
+	{
+		FVector Location;
+		if (Part.bBroken || PartComponent->GetPartCondition(Part.PartTag) == EknightPartCondition::Unbreakable
+			|| !PartComponent->GetPartLocation(Part.PartTag, Location))
+		{
+			continue;
+		}
+		const double Distance = FVector::DistSquared(Location, WorldLocation);
+		if (Distance < NearestDistance)
+		{
+			NearestDistance = Distance;
+			Nearest = Part.PartTag;
+		}
+	}
+	if (Nearest.IsValid())
+	{
+		PartComponent->ApplyPartDamage(Nearest, Damage, DamageInstigator);
+		UE_LOG(LogknightAI, Log, TEXT("%s: %.0f part damage to %s from %s."), *GetName(), Damage, *Nearest.ToString(), *GetNameSafe(DamageInstigator));
+	}
+}
+
 void AknightMonsterCharacterBase::UpdateEnrageFinale()
 {
 	const TSubclassOf<UknightGameplayAbility_MonsterAttack> FinaleClass = MonsterDefinition ? MonsterDefinition->EnrageFinaleAttack : nullptr;

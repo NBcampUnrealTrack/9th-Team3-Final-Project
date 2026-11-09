@@ -9,6 +9,10 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterCrystal.h"
+#include "Monster/knightMonsterCrystalSubsystem.h"
+#include "TimerManager.h"
+#include "knight.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Monster/knightMonsterNearMissSubsystem.h"
 #include "Monster/knightMonsterMovementComponent.h"
@@ -252,6 +256,87 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 		StartTurnTask = TurnTask;
 		TurnTask->ReadyForActivation();
 	}
+
+	const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+	UWorld* const World = GetWorld();
+	bSeedSpotValid = false;
+	if (CrystalSeed.CrystalClass && World && ASC
+		&& (!CrystalSeed.bEnragedOnly || ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged)))
+	{
+		const float SampleTime = CrystalSeed.PlantTime - CrystalSeed.SampleLead;
+		if (SampleTime > 0.f)
+		{
+			World->GetTimerManager().SetTimer(SeedSampleTimer, this, &ThisClass::SampleSeedSpot, SampleTime, false);
+		}
+		else
+		{
+			SampleSeedSpot();
+		}
+		World->GetTimerManager().SetTimer(SeedPlantTimer, this, &ThisClass::PlantSeed, FMath::Max(CrystalSeed.PlantTime, KINDA_SMALL_NUMBER), false);
+	}
+}
+
+void UknightGameplayAbility_MonsterAttack::SampleSeedSpot()
+{
+	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
+	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	bSeedSpotValid = Target != nullptr;
+	if (Target)
+	{
+		SeedSpot = Target->GetActorLocation();
+	}
+}
+
+void UknightGameplayAbility_MonsterAttack::PlantSeed()
+{
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	UWorld* const World = GetWorld();
+	if (!bSeedSpotValid || !Monster || !World || !CrystalSeed.CrystalClass)
+	{
+		return;
+	}
+	FVector Spot = SeedSpot;
+	// 플레이어가 아직 그 자리에 있으면 몸 앞(몬스터 쪽)에 심는다. 결정 안에 갇히지 않고, 바로 엄폐물이 된다.
+	const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
+	if (const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr)
+	{
+		const FVector TargetLocation = Target->GetActorLocation();
+		if (FVector::Dist2D(TargetLocation, Spot) < CrystalSeed.PlayerClearance)
+		{
+			const FVector ToMonster = (Monster->GetActorLocation() - TargetLocation).GetSafeNormal2D();
+			Spot = TargetLocation + ToMonster * CrystalSeed.PlayerClearance;
+		}
+	}
+	// 바닥에 붙인다(결정·폰은 무시하고 지형만).
+	FHitResult Ground;
+	if (World->LineTraceSingleByObjectType(Ground, Spot + FVector(0.f, 0.f, 1000.f), Spot - FVector(0.f, 0.f, 3000.f),
+		FCollisionObjectQueryParams(ECC_WorldStatic)))
+	{
+		Spot = Ground.ImpactPoint;
+	}
+	Spot.Z += CrystalSeed.HeightOffset;
+	// 이미 서 있는 결정과 겹치면 심지 않는다.
+	if (const UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>())
+	{
+		for (const TWeakObjectPtr<AknightMonsterCrystal>& Entry : Crystals->GetCrystals())
+		{
+			const AknightMonsterCrystal* const Other = Entry.Get();
+			if (Other && Other->IsCover() && FVector::Dist2D(Other->GetActorLocation(), Spot) < Other->GetCoverRadius() * 2.f)
+			{
+				UE_LOG(LogknightAI, Log, TEXT("%s: crystal seed skipped, %s is in the way."), *GetNameSafe(this), *Other->GetName());
+				return;
+			}
+		}
+	}
+	FActorSpawnParameters Params;
+	Params.Owner = Monster;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	if (AknightMonsterCrystal* const Seed = World->SpawnActor<AknightMonsterCrystal>(CrystalSeed.CrystalClass, Spot, FRotator::ZeroRotator, Params))
+	{
+		Seed->InitSeed(CrystalSeed.GrowTime, CrystalSeed.Lifetime);
+		UE_LOG(LogknightAI, Log, TEXT("%s: planted crystal seed %s at %s."), *GetNameSafe(this), *Seed->GetName(), *Spot.ToCompactString());
+	}
 }
 
 bool UknightGameplayAbility_MonsterAttack::ShouldAutoFaceTarget() const
@@ -299,6 +384,11 @@ void UknightGameplayAbility_MonsterAttack::HandleStartTurnTick(int32 ActionNumbe
 void UknightGameplayAbility_MonsterAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(SeedSampleTimer);
+		World->GetTimerManager().ClearTimer(SeedPlantTimer);
+	}
 	StopAttackWarning();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }

@@ -115,6 +115,12 @@ public:
 	/** Victim 기준으로 From(맞은 자리나 공격한 쪽)이 어느 쪽인가. 앞뒤 ±45° 안이면 앞·뒤, 아니면 좌·우. */
 	static EknightHitSide GetHitSide(const AActor& Victim, const FVector& From);
 
+	/** 환경(결정 폭발 등)이 분노를 끊는다. 분노 중이면 분노를 끝내고 탈진을 건 뒤 true, 아니면 아무것도 안 하고 false. */
+	bool BreakEnrage();
+
+	/** WorldLocation에서 가장 가까운, 아직 부서지지 않은 파괴 가능 부위에 피해를 더한다. 그런 부위가 없으면 아무것도 안 한다. */
+	void ApplyNearestPartDamage(const FVector& WorldLocation, float Damage, AActor* DamageInstigator);
+
 	/** Fires once when the monster dies. The raid flow listens to this to clear the hunt. */
 	UPROPERTY(BlueprintAssignable, Category="Knight|Monster")
 	FknightMonsterDefeated OnMonsterDefeated;

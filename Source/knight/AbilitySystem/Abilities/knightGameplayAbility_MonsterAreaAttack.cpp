@@ -19,6 +19,8 @@
 #include "GameFramework/RootMotionSource.h"
 #include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterCrystal.h"
+#include "Monster/knightMonsterCrystalSubsystem.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Monster/knightMonsterDebug.h"
 #include "Monster/knightMonsterTargetingComponent.h"
@@ -316,7 +318,7 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 	}
 
 	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(Radius), HitParams, HitActors,
-		[this, Avatar](const AActor& Target) { return IsInsideCone(*Avatar, Target.GetActorLocation()); },
+		[this, Avatar, &Center](const AActor& Target) { return IsInsideCone(*Avatar, Target.GetActorLocation()) && !IsCoveredByCrystal(Center, Target); },
 		[this, Avatar](AActor& Target, EknightHitOutcome Outcome)
 		{
 			// 가드로 막혔으면 가드 밀림(GuardReaction)과 이 공격의 가드 넉백 중 더 먼 쪽 하나만 쓴다.
@@ -416,6 +418,24 @@ FTransform UknightGameplayAbility_MonsterAreaAttack::GetAimTransform(const AActo
 		Transform.SetRotation(Transform.GetRotation() * FQuat(FVector::UpVector, FMath::DegreesToRadians(AimYaw)));
 	}
 	return Transform;
+}
+
+bool UknightGameplayAbility_MonsterAreaAttack::IsCoveredByCrystal(const FVector& Center, const AActor& Target) const
+{
+	const UWorld* const World = GetWorld();
+	const UknightMonsterCrystalSubsystem* const Crystals = bCrystalCover && World ? World->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr;
+	TArray<AknightMonsterCrystal*> Covering;
+	if (!Crystals || !Crystals->FindCoveringCrystals(Center, Target.GetActorLocation(), Covering))
+	{
+		return false;
+	}
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	for (AknightMonsterCrystal* const Crystal : Covering)
+	{
+		Crystal->Contaminate(Monster);
+	}
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s is behind %d crystal(s)."), *GetNameSafe(this), *Target.GetName(), Covering.Num());
+	return true;
 }
 
 void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweep(float DeltaTime)

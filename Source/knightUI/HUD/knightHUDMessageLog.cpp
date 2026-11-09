@@ -8,6 +8,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Foundation/knightUISubsystem.h"
 #include "knightAudioSubsystem.h"
+#include "Monster/knightMonsterCrystalSubsystem.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Settings/knightSettingsSubsystem.h"
 #include "Sound/SoundBase.h"
@@ -31,6 +32,10 @@ void UknightHUDMessageLog::NativeConstruct()
 		ViewModel = VM;
 		PartHandle = VM->OnPlayerPartBroken.AddUObject(this, &ThisClass::HandlePartBroken);
 	}
+	if (UknightMonsterCrystalSubsystem* const Crystals = GetWorld() ? GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr)
+	{
+		CrystalHintHandle = Crystals->OnHint.AddUObject(this, &ThisClass::HandleCrystalHint);
+	}
 }
 
 void UknightHUDMessageLog::NativeDestruct()
@@ -43,6 +48,11 @@ void UknightHUDMessageLog::NativeDestruct()
 	{
 		VM->OnPlayerPartBroken.Remove(PartHandle);
 	}
+	if (UknightMonsterCrystalSubsystem* const Crystals = GetWorld() ? GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr)
+	{
+		Crystals->OnHint.Remove(CrystalHintHandle);
+	}
+	CrystalHintHandle.Reset();
 	VoiceHandle.Reset();
 	PartHandle.Reset();
 	ViewModel.Reset();
@@ -53,6 +63,11 @@ void UknightHUDMessageLog::NativeDestruct()
 	}
 	Lines.Reset();
 	Super::NativeDestruct();
+}
+
+void UknightHUDMessageLog::HandleCrystalHint(const FText& Line)
+{
+	AddLine(Line, false);
 }
 
 void UknightHUDMessageLog::HandleVoiceStarted(USoundBase* Voice)
