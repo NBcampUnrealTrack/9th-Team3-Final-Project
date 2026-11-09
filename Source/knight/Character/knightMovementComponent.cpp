@@ -340,6 +340,7 @@ void UknightMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVect
 
 	// 락온 중에는 이동 방향(bOrientRotationToMovement)으로 몸을 돌리지 않고, 항상 락온(패링) 대상을 바라보게 고정·회전한다.
 	// 비락온 중 차지 공격(State.Charging) 중에도 이동 키 방향으로 몸이 돌지 않고 화면 중앙(카메라 방향)을 바라본다.
+	// └ 화면 중앙을 계속 따라 도는 건 bTurnWhileCharging을 켰을 때만. 기본은 차지 시작·해방 순간에 맞춘 방향으로 고정(락온 중 차지도 같음).
 	FVector TargetLocation = FVector::ZeroVector;
 	const UknightTargetLockComponent* const TargetLock = CharacterOwner ? CharacterOwner->FindComponentByClass<UknightTargetLockComponent>() : nullptr;
 	UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
@@ -347,10 +348,13 @@ void UknightMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVect
 	// (앞으로만 걷는 블렌드스페이스)이라, 몸을 대상에 고정하면 옆·뒤로 미끄러진다. 그때는 이동 방향을 본다(카메라 락온은 그대로).
 	const bool bLockedOn = TargetLock && TargetLock->GetLockedTargetLocation(TargetLocation)
 		&& ASC && ASC->HasMatchingGameplayTag(TAG_State_Combat_Movement);
-	const bool bChargingUnlocked = !bLockedOn && ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Charging);
+	const bool bCharging = ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Charging);
+	const bool bChargingUnlocked = !bLockedOn && bCharging;
 	const bool bGuardingUnlocked = !bLockedOn && ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Guarding);
 	bOrientRotationToMovement = !bLockedOn && !bChargingUnlocked && !bGuardingUnlocked;
-	if ((bLockedOn || bChargingUnlocked) && UpdatedComponent && MoveInputLockCount == 0 && !IsLandingMovementLocked() && !HasAnimRootMotion())
+	// 차지 중에는 bTurnWhileCharging을 켰을 때만 돈다(끄면 차지 시작·해방 순간에 어빌리티가 맞춘 방향 그대로).
+	const bool bTurnToFace = bCharging ? bTurnWhileCharging : bLockedOn;
+	if (bTurnToFace && UpdatedComponent && MoveInputLockCount == 0 && !IsLandingMovementLocked() && !HasAnimRootMotion())
 	{
 		const bool bBlocked = ASC && (ASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead)
 			|| ASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact));

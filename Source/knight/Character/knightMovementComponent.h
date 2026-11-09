@@ -180,6 +180,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(ClampMin=0, Units="CentimetersPerSecond"))
 	float LandingActionDelayMinSpeed = 300.f;
 
+	/**
+	 * 차지 공격 중(State.Charging: 모으는 동안 + 해방 모션) 몸을 계속 돌릴지. 켜면 비락온은 화면 중앙(카메라 방향),
+	 * 락온은 대상 쪽으로 계속 돈다. 끄면(기본) 차지 시작·해방 순간에만 강공격 어빌리티가 방향을 맞추고,
+	 * 그 사이에는 방향이 고정돼 모으는 동안·날아가는 동안 방향이 바뀌지 않는다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Rotation")
+	bool bTurnWhileCharging = false;
+
 	/** 강하게 착지할 때 발밑에서 메카 중량감이 느껴지는 흙먼지 이펙트를 피어오르게 할지 여부. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing")
 	bool bSpawnLandingDust = true;
