@@ -133,6 +133,8 @@ private:
 
 	void HandleVoiceStarted(USoundBase* Voice);
 	void HandlePartBroken(EknightBodyPart Part);
+	/** 결정 기믹 안내(UknightMonsterCrystalSubsystem::OnHint)를 [AI] 줄로. */
+	void HandleCrystalHint(const FText& Line);
 	bool Tick(float DeltaTime);
 	void StartFade(FLine& Line);
 
@@ -145,5 +147,6 @@ private:
 	FTSTicker::FDelegateHandle Ticker;
 	FDelegateHandle VoiceHandle;
 	FDelegateHandle PartHandle;
+	FDelegateHandle CrystalHintHandle;
 	TWeakObjectPtr<UknightVM_PlayerStatus> ViewModel;
 };

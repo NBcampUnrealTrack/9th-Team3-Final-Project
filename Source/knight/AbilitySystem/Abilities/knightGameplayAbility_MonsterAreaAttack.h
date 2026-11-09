@@ -129,6 +129,13 @@ protected:
 	FVector ConeOrigin = FVector::ZeroVector;
 
 	/**
+	 * 켜면 맵의 결정(AknightMonsterCrystal)이 엄폐물이 된다. 위에서 볼 때 판정 중심과 대상 사이를 결정이 가로막으면 맞지 않고,
+	 * 실제로 대상을 막아 준 결정은 오염된다(흑관 궁극기).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Area")
+	bool bCrystalCover = false;
+
+	/**
 	 * 켜면 판정이 유지되는 동안(WindupTime부터 ActiveTime 동안) 몸은 그대로 두고 고개만 타깃 쪽으로 천천히 돌려 쓴다(브레스).
 	 * 몸 정면에서 시작해 초당 AimSweepRate도로 따라가고 좌우 AimSweepMaxYaw를 넘지 않는다. 범위·원뿔·바닥 이펙트가 이 방향을
 	 * 따르고, 머리는 Look At 노드가 같은 각도로 돌린다(입에 붙은 이펙트가 함께 돈다). Impacts를 쓰는 공격에는 쓰지 않는다.
@@ -250,6 +257,9 @@ private:
 
 	FVector GetAreaCenter() const;
 	bool IsInsideCone(const AActor& Avatar, const FVector& Point) const;
+
+	/** bCrystalCover일 때 Center → Target 사이를 결정이 막는가. 막은 결정은 오염시킨다. */
+	bool IsCoveredByCrystal(const FVector& Center, const AActor& Target) const;
 	/** 공격 방향 기준 변환: 액터 변환에 고개 쓸기 각도(AimYaw)를 더한다. 쓸지 않으면 액터 변환 그대로다. */
 	FTransform GetAimTransform(const AActor& Avatar) const;
 	/** 고개 쓸기 각도를 몬스터 시간 DeltaTime만큼 타깃 쪽으로 돌리고, 머리와 바닥 이펙트에 반영한다. */
