@@ -1,5 +1,6 @@
 #include "Animation/knightAnimNotify_GroundImpact.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "Camera/knightCameraModifier_RoarShockwave.h"
 #include "Camera/knightPlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
@@ -83,6 +84,11 @@ void UknightAnimNotify_GroundImpact::Notify(USkeletalMeshComponent* MeshComp, UA
 		}
 	}
 
+	// 모션 전시 맵의 전시 나이트는 화면 효과(충격파·흔들림)를 내지 않는다. 흙먼지·물보라는 위에서 그대로 낸다.
+	if (UknightCombatLibrary::IsShowcaseActor(MeshComp))
+	{
+		return;
+	}
 	UknightCameraModifier_RoarShockwave::AddBurstForLocalPlayers(World, Epicenter, ScreenShockwave);
 
 	if (!Shake || ShakeScale <= 0.f || !World->IsGameWorld())

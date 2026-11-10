@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "ContentBrowserDelegates.h"
+#include "EditorUndoClient.h"
 #include "MechPartAttachment.h"
 #include "UObject/TopLevelAssetPath.h"
 #include "Widgets/SCompoundWidget.h"
@@ -39,8 +40,16 @@ struct FAssetData;
  *   '원본 전부 숨기기'로 파츠만 남겨 볼 수 있다.
  *   (10-13) 원본 부위 교체: 파츠 Attachment의 Replace Regions에 고른 부위는 그 파츠가 보이는 동안 원본에서 숨는다.
  *   먼저 우클릭 '원본을 부위별로 나누기'로 미리보기 메카 메시를 부위 메시로 나눠 둬야 한다(MechBodyRegionSplitter).
+ *
+ * 되돌리기:
+ *   - 오른쪽 위 '되돌리기'·'다시 하기' 버튼 또는 창 안에서 Ctrl+Z / Ctrl+Y(Ctrl+Shift+Z). 버튼에 마우스를 올리면 되돌릴 작업 이름이 보인다.
+ *     에디터 전체 되돌리기와 같은 기록을 쓰므로, 다른 창에서 한 작업이 더 나중이면 그것부터 되돌린다(이름으로 확인).
+ *   - 속성 칸에서 바꾼 값(소켓·위치·회전·크기·메시 등), 뼈대에 입히기, 스태틱 메시로 되돌리기, 배치 붙여넣기가 하나씩 되돌려진다.
+ *     되돌리거나 다시 하면 미리보기·착용 미리보기·속성 칸이 바로 그 값으로 바뀐다.
+ *   - '저장 상태로'(오른쪽 버튼·우클릭 메뉴): 저장 안 한 변경을 버리고 마지막으로 저장한 파일 상태로 되돌린다(확인 창).
+ *     우클릭의 '바뀐 파츠 모두 저장 상태로'는 저장 안 된 파츠 전부. 이건 Ctrl+Z로 다시 살릴 수 없다.
  */
-class SMechPartsWorkbench : public SCompoundWidget
+class SMechPartsWorkbench : public SCompoundWidget, public FSelfRegisteringEditorUndoClient
 {
 public:
 	SLATE_BEGIN_ARGS(SMechPartsWorkbench) {}
@@ -51,7 +60,32 @@ public:
 
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
+	/** 창 안에서 Ctrl+Z / Ctrl+Y(Ctrl+Shift+Z). 글자 칸에 입력 중이면 그 칸이 먼저 받는다. */
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
+	/** 되돌리기·다시 하기 뒤에 미리보기·속성 칸을 새 값으로 다시 그린다(FEditorUndoClient). */
+	virtual void PostUndo(bool bSuccess) override;
+	virtual void PostRedo(bool bSuccess) override;
+
 private:
+	/** 되돌리기 버튼·단축키. 에디터 되돌리기 기록을 그대로 쓴다. */
+	FReply HandleUndoClicked();
+	FReply HandleRedoClicked();
+	bool CanUndo() const;
+	bool CanRedo() const;
+	/** 버튼 설명: 다음에 되돌릴(다시 할) 작업 이름. */
+	FText GetUndoTooltip() const;
+	FText GetRedoTooltip() const;
+	/** 되돌린 뒤 미리보기·착용 미리보기·속성 칸·분류를 다시 그린다. */
+	void RefreshAfterUndo();
+
+	/**
+	 * 저장 안 한 변경을 버리고 마지막으로 저장한 파일로 다시 불러온다(확인 창). bAllDirty면 저장 안 된 파츠 전부, 아니면 고른 파츠만.
+	 * 다시 불러오면 에셋 객체가 바뀌므로 고른 파츠·속성 칸·미리보기를 새 객체로 다시 연결한다.
+	 */
+	void RevertToSaved(bool bAllDirty);
+	bool CanRevertToSaved() const;
+
 	/** 목록 위 분류 줄 하나 (10-11). Property가 null이면 폴더(세트) 줄. Selected가 비어 있으면 '전체'. */
 	struct FFilterRow
 	{

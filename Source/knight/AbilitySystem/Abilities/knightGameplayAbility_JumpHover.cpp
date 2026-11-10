@@ -1,5 +1,6 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_JumpHover.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "Abilities/Tasks/AbilityTask_WaitInputRelease.h"
@@ -36,6 +37,8 @@ UknightGameplayAbility_JumpHover::UknightGameplayAbility_JumpHover(const FObject
 	ActivationPolicy = EknightAbilityActivationPolicy::OnInputTriggered;
 	ActivationGroup = EknightAbilityActivationGroup::Independent;
 	SetAssetTags(FGameplayTagContainer(knightGameplayTags::Ability_Boost_Flight));
+	// 착지하고 잠깐(착지 후딜레이)은 나가지 않는다.
+	bBlockedDuringLandingDelay = true;
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_HitReact);
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_InputBlocked);
@@ -278,7 +281,7 @@ void UknightGameplayAbility_JumpHover::TickHover()
 				if (GaugeValue <= 0.f)
 				{
 					UE_LOG(LogknightAbility, Log, TEXT("JumpHover: boost gauge empty, falling"));
-					if (HoverGaugeEmptySound)
+					if (HoverGaugeEmptySound && !UknightCombatLibrary::IsShowcaseMuted(Character))
 					{
 						UGameplayStatics::PlaySoundAtLocation(Character, HoverGaugeEmptySound, Character->GetActorLocation());
 					}
@@ -399,11 +402,11 @@ void UknightGameplayAbility_JumpHover::StartEffects()
 		}
 		UpdateThrusterRotation();
 	}
-	if (HoverStartSound)
+	if (HoverStartSound && !UknightCombatLibrary::IsShowcaseMuted(Character))
 	{
 		UGameplayStatics::PlaySoundAtLocation(Character, HoverStartSound, Character->GetActorLocation());
 	}
-	if (HoverLoopSound)
+	if (HoverLoopSound && !UknightCombatLibrary::IsShowcaseMuted(Character))
 	{
 		LoopAudio = UGameplayStatics::SpawnSoundAttached(HoverLoopSound, Mesh);
 		if (LoopAudio)
@@ -428,7 +431,7 @@ void UknightGameplayAbility_JumpHover::StartEffects()
 void UknightGameplayAbility_JumpHover::StopEffects()
 {
 	// (2026-10-28) 체공 연출이 켜져 있었을 때만(점프만 하고 끝난 경우는 제외) 추진기 꺼지는 소리를 낸다.
-	if (HoverEndSound && (LoopAudio || ThrusterComponents.Num() > 0))
+	if (HoverEndSound && (LoopAudio || ThrusterComponents.Num() > 0) && !UknightCombatLibrary::IsShowcaseMuted(this))
 	{
 		if (const AActor* const Avatar = GetAvatarActorFromActorInfo())
 		{

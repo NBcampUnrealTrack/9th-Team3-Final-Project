@@ -112,6 +112,12 @@ public:
 	virtual float GetMaxSpeed() const override;
 	virtual float GetMaxAcceleration() const override;
 
+	/** 착지 후딜레이(LandingActionDelay) 중인지. 점프·구르기·공격 어빌리티가 발동 조건에서 본다. */
+	bool IsInLandingActionDelay() const;
+
+	/** 착지 때문에 이동이 막혔는지: 착지 경직(세게 떨어짐) 또는 착지 후딜레이(bLandingActionDelayLocksMovement). */
+	bool IsLandingMovementLocked() const;
+
 protected:
 	/** 착지 충격 (2026-10-12): 떨어지던 속도로 카메라를 흔들고, 세게 떨어지면 잠깐 발이 묶인다. */
 	virtual void ProcessLanded(const FHitResult& Hit, float remainingTime, int32 Iterations) override;
@@ -157,6 +163,31 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(ClampMin=0, Units="s"))
 	float LandingRecoveryMaxTime = 0.3f;
 
+	/**
+	 * 착지 후딜레이: 착지하고 이 시간 동안은 점프·구르기·공격·가드가 나가지 않고, 이동도 막힌다(다른 동작의 후딜레이처럼). 0이면 없음. 바뀔 수 있는 값.
+	 * 착지 애니메이션(ABP JumpEnd의 Jump_Landing 시퀀스 8개)은 RateScale을 길이/0.6으로 맞춰 이 시간에 끝나게 했다
+	 * (서서 착지 Landing_01은 앞 0.8초만 남기고 잘라 1.33배, 움직이며 착지 Landing_Jog는 0.72배). 이 값을 바꾸면 RateScale도 같이 바꿀 것.
+	 * 막을 어빌리티는 어빌리티의 bBlockedDuringLandingDelay로 고른다. 이 동안 누른 입력은 입력 버퍼(0.5초)가 들고 있다가 끝나면 나간다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(ClampMin=0, Units="s"))
+	float LandingActionDelay = 0.6f;
+
+	/** 켜면 착지 후딜레이 동안 이동 입력으로 가속하지 못한다(착지 경직처럼 미끄러지며 멈추고, 이동 방향으로 몸도 돌지 않음). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing")
+	bool bLandingActionDelayLocksMovement = true;
+
+	/** 이 속도(아래로) 이상으로 떨어져야 착지 후딜레이가 생긴다. 제자리 점프 착지는 약 600, 턱에서 살짝 떨어지는 건 더 느리다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(ClampMin=0, Units="CentimetersPerSecond"))
+	float LandingActionDelayMinSpeed = 300.f;
+
+	/**
+	 * 차지 공격 중(State.Charging: 모으는 동안 + 해방 모션) 몸을 계속 돌릴지. 켜면 비락온은 화면 중앙(카메라 방향),
+	 * 락온은 대상 쪽으로 계속 돈다. 끄면(기본) 차지 시작·해방 순간에만 강공격 어빌리티가 방향을 맞추고,
+	 * 그 사이에는 방향이 고정돼 모으는 동안·날아가는 동안 방향이 바뀌지 않는다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Rotation")
+	bool bTurnWhileCharging = false;
+
 	/** 강하게 착지할 때 발밑에서 메카 중량감이 느껴지는 흙먼지 이펙트를 피어오르게 할지 여부. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing")
 	bool bSpawnLandingDust = true;
@@ -164,6 +195,38 @@ protected:
 	/** 착지 흙먼지 이펙트 (비우면 NS_Monster_GroundDust). */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust"))
 	TObjectPtr<UNiagaraSystem> LandingDustEffect;
+
+	/**
+	 * 착지 흙먼지 배율: 살짝 떨어지면(LandingShakeMinSpeed) Min, 세게 떨어지면(LandingShakeMaxSpeed) Max.
+	 * 바뀔 수 있는 값: 먼지가 화면을 가린다는 피드백으로 0.55~1.25에서 줄였다. 플레이 테스트로 맞춘다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust", ClampMin=0))
+	float LandingDustMinScale = 0.2f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust", ClampMin=0))
+	float LandingDustMaxScale = 0.5f;
+
+	/**
+	 * 물 위(발밑이 수면 아래)에 착지하면 흙먼지 대신 발밑 수면에서 낼 물보라. 비우면 NS_Knight_WaterDust
+	 * (땅 흙먼지를 물 위용으로 낮고 물색으로 고친 것: 무릎~허리 높이로 둘레 2~3m에 퍼진다).
+	 * 땅 흙먼지를 그대로 쓰면 물 위에서 하늘까지 솟아 화면을 가렸다. 몸이 물에 닿는 첨벙(물결 시스템)은 이와 따로 난다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust"))
+	TObjectPtr<UNiagaraSystem> LandingWaterSplashEffect;
+
+	/** 물 위 착지 물보라 배율(살짝 ~ 세게). 바뀔 수 있는 값: 플레이 테스트로 맞춘다. 구르기(등 닿음)는 몽타주 노티파이에서 0.6. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust", ClampMin=0))
+	float LandingWaterSplashMinScale = 0.7f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust", ClampMin=0))
+	float LandingWaterSplashMaxScale = 1.1f;
+
+	/** 물 위 착지 때 수면에 낼 물결(반지름·세기). 세기는 살짝 떨어지면 절반, 세게 떨어지면 그대로. 0이면 물결 없음. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust", ClampMin=0, Units="Centimeters"))
+	float LandingWaterRippleRadius = 300.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(EditCondition="bSpawnLandingDust", ClampMin=0))
+	float LandingWaterRippleDepth = 25.f;
 
 	virtual void OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode) override;
 	virtual void OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity) override;
@@ -277,4 +340,6 @@ private:
 	double LastSprintStartSoundTime = -1000.0;
 	bool bLandingRecovery = false;
 	FTimerHandle LandingRecoveryTimer;
+	/** 착지 후딜레이가 끝나는 월드 시각. */
+	double LandingActionDelayEndTime = -1000.0;
 };

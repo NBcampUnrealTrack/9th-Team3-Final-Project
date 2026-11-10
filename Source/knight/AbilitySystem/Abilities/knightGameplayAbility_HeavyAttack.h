@@ -9,6 +9,8 @@
 
 class UAnimMontage;
 class UAudioComponent;
+class UMaterialInterface;
+class UMeshComponent;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class USoundBase;
@@ -31,9 +33,10 @@ class USoundBase;
  *   캔슬 창(Window.Cancel) 전에는 가드·퀵스텝·점프가 안 되고, 캔슬 창 처음 AttackRecoveryDashOnlyTime(0.25초)은 퀵스텝과 다음 공격만,
  *   그 뒤에는 가드·이동·점프도 된다. 모으는 동안은 지금처럼 독립 그룹이라 가드·퀵스텝으로 그만둘 수 있다.
  *   행동 에너지: 모으는 동안 ChargeStaminaCost를 조금씩, 해방할 때 ReleaseStaminaCost. 계수·그로기는 FullCharge* 값까지 오른다.
- * 차지해서 치는 느낌: 차지량에 따라 해방 모션 배속 1 → FullChargeReleaseRate(1.2), 락온 중 돌진 거리
- *   MaxWarpDistance(4m) → LockOnFullChargeWarpDistance(7m → 10m). 돌진하는 동안 대상을 따라가고(bTrackTargetDuringLunge) 잔상을 남긴다(bReleaseGhostTrail).
+ * 차지해서 치는 느낌: 차지량에 따라 해방 모션 배속 1 → FullChargeReleaseRate(1.4), 락온 중 돌진 거리
+ *   MaxWarpDistance(4m) → LockOnFullChargeWarpDistance(7m → 10m). 돌진 중 대상 따라가기(bTrackTargetDuringLunge)는 기본 끔, 잔상을 남긴다(bReleaseGhostTrail).
  *   잔상은 해방 시작부터 휘두르기 끝까지 남긴다(bReleaseGhostTrailWholeSwing).
+ *   중간 이상 모으면(ReleaseSuperArmorMinCharge 0.5) 돌진~내려찍기(판정 끝) 동안 슈퍼아머(State.SuperArmor).
  *
  * Bind to InputTag.Attack.Secondary. The heavy combo steps are ordinary knightGameplayAbility_MeleeAttack Blueprints
  * with no input tag; chain them with Combo tags exactly like the light combo.
@@ -50,6 +53,14 @@ class KNIGHT_API UknightGameplayAbility_HeavyAttack : public UknightGameplayAbil
 public:
 	UknightGameplayAbility_HeavyAttack(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	/**
+	 * 해방 모션 중 다시 차지: 실행 중에 다시 발동되면(bRetriggerInstancedAbility) 지금 해방을 끝내고 새로 시작한다.
+	 * 실행 중에는 해방 모션의 캔슬 창(Window.Cancel)이 열렸을 때만 허용한다. 모으는 중·해방 휘두르기 중에는 막는다.
+	 * 해방 중에 차지 키를 누르고 있으면(bRetryPressWhileHeld) 캔슬 창이 열리는 순간 다음 차지가 시작된다.
+	 */
+	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -202,16 +213,42 @@ protected:
 	/**
 	 * 약간의 유도: 해방 돌진 중 대상의 지금 위치를 따라간다(휘두르기 직전까지, 돌진 최대 거리 안).
 	 * 패링 반격 돌진(MeleeAttack bWarpToParriedAttacker)과 같은 방식.
+	 * 기본은 끔: 해방 순간에 정한 방향·지점으로만 날아가고, 날아가는 동안 방향이 바뀌지 않는다. 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Motion Warping")
-	bool bTrackTargetDuringLunge = true;
+	bool bTrackTargetDuringLunge = false;
 
 	/**
 	 * 풀차지 해방 모션 배속. 차지량에 따라 1에서 이 값까지 오른다(행동 속도에 곱함).
 	 * 해방 모션·돌진·캔슬 창이 모두 그만큼 빨라진다. 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Release", meta=(ClampMin=0.5, ClampMax=2))
-	float FullChargeReleaseRate = 1.2f;
+	float FullChargeReleaseRate = 1.4f;
+
+	/**
+	 * 해방 슈퍼아머: 해방 순간 차지량(0~1)이 이 값 이상이면 돌진하는 동안 State.SuperArmor를 붙인다(작은 피격 경직이 안 나옴,
+	 * 피해·그로기 피해는 그대로). 1이면 풀차지일 때만, 1보다 크면 끔. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Release", meta=(ClampMin=0))
+	float ReleaseSuperArmorMinCharge = 0.5f;
+
+	/**
+	 * 락온이 아닐 때 해방 돌진 거리(cm, 해방 모션 전체 루트 이동). 차지량에 따라 Min(바로 해방)에서 FullCharge(풀차지)까지.
+	 * 해방 애니메이션 원래 이동(약 5.6m)에 대한 비율로 루트 모션 이동 배율(AnimRootMotionTranslationScale)을 정한다.
+	 * 락온 중에는 MaxWarpDistance ~ LockOnFullChargeWarpDistance 규칙(대상 앞까지)을 그대로 쓴다. FullCharge를 0으로 하면 끔(원래 거리). 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Release", meta=(ClampMin=0, Units="cm"))
+	float UnlockedReleaseMinTravel = 350.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Release", meta=(ClampMin=0, Units="cm"))
+	float UnlockedReleaseFullChargeTravel = 700.f;
+
+	/**
+	 * 해방 슈퍼아머를 떼는 해방 몽타주 위치(초, 몽타주 기준). 0이면 휘두르기 판정(MeleeTrace)이 끝나는 위치
+	 * = 칼을 내려찍고 멈춘 자세가 시작되는 때(지금 몽타주 0.65초). 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Release", meta=(ClampMin=0, Units="s"))
+	float ReleaseSuperArmorEndTime = 0.f;
 
 	/** 해방 돌진하는 동안 락온 돌진과 같은 잔상을 남긴다. 대상 1m(InRangeDistance) 안이면 남기지 않는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Ghost Trail")
@@ -265,6 +302,42 @@ protected:
 	/** 차지 해방 타격 시 지면에서 피어오르는 흙먼지 이펙트 (비우면 NS_Monster_GroundDust). */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
 	TObjectPtr<UNiagaraSystem> ReleaseGroundDustEffect;
+
+	/**
+	 * 해방 내려찍기 흙먼지 크기 배율. 차지량에 따른 크기(0.85 → 1.35)에 곱한다. 흙먼지는 GA에서 NS_Knight_SlamDust(플레이어 내려찍기용).
+	 * 슈퍼아머 해방이면 SuperArmorImpactScale을 더 곱한다. 물 위에서는 흙먼지 대신 물보라. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects", ClampMin=0))
+	float ReleaseGroundDustScale = 1.f;
+
+	/** 물 위 해방 내려찍기 물보라(비우면 착지 물보라 NS_Knight_WaterDust). 흙먼지 대신 나온다. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
+	TObjectPtr<UNiagaraSystem> ReleaseWaterSplashEffect;
+
+	/** 물보라 크기: X = 바로 해방, Y = 풀차지. 슈퍼아머 해방이면 SuperArmorImpactScale을 더 곱한다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
+	FVector2D ReleaseWaterSplashScale = FVector2D(1.6f, 2.4f);
+
+	/** 물보라와 같이 퍼지는 물결 반지름(cm)·깊이. 착지 물결(300·25)보다 크게. 0이면 끔. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects", ClampMin=0, Units="cm"))
+	float ReleaseWaterRippleRadius = 450.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects", ClampMin=0))
+	float ReleaseWaterRippleDepth = 35.f;
+
+	/**
+	 * 해방 슈퍼아머 동안 몸(캐릭터 메시·장착 파츠·무기)에 겹쳐 그리는 빛남 머티리얼(비우면 M_Knight_SuperArmorOverlay, 금색 외곽광).
+	 * 이미 다른 겹치기 머티리얼이 있는 메시(파괴된 부위의 그을림)는 건드리지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects")
+	TObjectPtr<UMaterialInterface> SuperArmorOverlayMaterial;
+
+	/**
+	 * 슈퍼아머가 붙은 해방의 내려찍기 이펙트 크기 배율(균열·갈라짐·흙먼지). 슈퍼아머 해방은 갈라짐이 늘 나오고
+	 * 바닥에 충격 왜곡(FullChargeDistortionEffect)이 더해진다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(ClampMin=1))
+	float SuperArmorImpactScale = 1.3f;
 
 	/**
 	 * 차지 해방 몽타주의 MeleeTrace 판정 구간(시작~끝) 중 지면 균열 이펙트가 터질 진행 비율(0 = 휘두르기 시작, 0.8 = 베기 끝 무렵 지면 타격 순간, 1 = 판정 종료).
@@ -333,6 +406,10 @@ private:
 	void StopChargeLoopSound();
 	void OnFullChargeReached();
 	void CheckReleaseGroundCrackTiming();
+	/** 해방 슈퍼아머: 붙이기(끝 위치 계산·감시 시작), 끝 위치를 지나면 떼기, 떼기(끊기거나 끝날 때도). */
+	void StartReleaseSuperArmor();
+	void CheckReleaseSuperArmorEnd();
+	void StopReleaseSuperArmor();
 	void SpawnReleaseGroundCrack();
 	void PlayLoop();
 	void PlayMontage(UAnimMontage* Montage, FName TaskName, bool bLoopOnEnd);
@@ -366,6 +443,17 @@ private:
 	FTimerHandle ReleaseMoveCancelTimer;
 	/** 해방 돌진 잔상을 돌진이 시작될 때 켜는 타이머. */
 	FTimerHandle ReleaseGhostTimer;
+	FTimerHandle ReleaseSuperArmorTimer;
+	/** 이번 해방에서 슈퍼아머를 붙였는지, 뗄 몽타주 위치(초). */
+	bool bReleaseSuperArmorApplied = false;
+	/** 이번 해방이 슈퍼아머 해방인지(내려찍기 이펙트를 키울지). 슈퍼아머는 균열보다 먼저 떨어질 수 있어서 따로 둔다. */
+	bool bReleaseWasArmored = false;
+	/** 슈퍼아머 빛남을 입힌 메시들(뗄 때 우리 머티리얼일 때만 지운다). */
+	TArray<TWeakObjectPtr<UMeshComponent>> SuperArmorOverlayMeshes;
+	TWeakObjectPtr<UMaterialInterface> AppliedSuperArmorOverlay;
+	/** 비락온 해방 돌진 거리 때문에 루트 모션 이동 배율을 바꿨는지(끝날 때 1로 되돌림). */
+	bool bReleaseRootMotionScaled = false;
+	float ReleaseSuperArmorEndPosition = 0.f;
 	double LastChargeStaminaTime = 0.0;
 	float ChargeStaminaSpent = 0.f;
 	/** 모으는 동안 다른 공격을 막아 둔 상태(해방하면 풀고 일반 공격 규칙에 맡긴다). */

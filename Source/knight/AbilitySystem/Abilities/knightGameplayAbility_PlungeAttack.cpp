@@ -245,7 +245,7 @@ void UknightGameplayAbility_PlungeAttack::PlayThrusterSound(USoundBase* Sound)
 	StopThrusterSound(0.08f);
 	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	USceneComponent* const AttachComp = Character ? Character->GetRootComponent() : nullptr;
-	if (!Sound || !AttachComp)
+	if (!Sound || !AttachComp || UknightCombatLibrary::IsShowcaseMuted(AttachComp))
 	{
 		return;
 	}
@@ -632,19 +632,18 @@ void UknightGameplayAbility_PlungeAttack::OnImpact()
 	const FVector Feet = Avatar->GetActorLocation() - FVector(0.f, 0.f, HalfHeight) + Avatar->GetActorForwardVector() * 100.f;
 	if (ImpactEffect)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ImpactEffect, Feet, Avatar->GetActorRotation(), FVector(ImpactEffectScale),
-			true, true, ENCPoolMethod::AutoRelease);
+		UknightCombatLibrary::MuteShowcaseEffectAudio(Avatar, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ImpactEffect, Feet, Avatar->GetActorRotation(), FVector(ImpactEffectScale),
+			true, true, ENCPoolMethod::AutoRelease));
 	}
 
+	// 수면(물 바디)은 건너뛰고 물속 땅을 찾는다. 수면에 균열이 생기던 문제.
 	FVector GroundImpactLoc = Feet;
-	FHitResult GroundHit;
+	bool bUnderWater = false;
+	float WaterSurfaceZ = 0.f;
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(knightPlungeImpactCrack), false, Avatar);
-	if (World->LineTraceSingleByObjectType(GroundHit, Feet + FVector(0.f, 0.f, 150.f),
-		Feet - FVector(0.f, 0.f, 350.f), FCollisionObjectQueryParams(ECC_WorldStatic), QueryParams))
-	{
-		GroundImpactLoc = GroundHit.ImpactPoint;
-	}
-	if (ImpactSound)
+	UknightCombatLibrary::TraceGroundBelowWater(World, Feet + FVector(0.f, 0.f, 150.f), Feet - FVector(0.f, 0.f, 350.f), QueryParams,
+		GroundImpactLoc, bUnderWater, WaterSurfaceZ);
+	if (ImpactSound && !UknightCombatLibrary::IsShowcaseMuted(Avatar))
 	{
 		UGameplayStatics::PlaySoundAtLocation(World, ImpactSound, GroundImpactLoc);
 	}
@@ -657,8 +656,8 @@ void UknightGameplayAbility_PlungeAttack::OnImpact()
 	}
 	if (CrackAsset)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, CrackAsset, GroundImpactLoc, Avatar->GetActorRotation(),
-			FVector(bTwoHanded ? 1.35f : 1.05f), true, true, ENCPoolMethod::AutoRelease);
+		UknightCombatLibrary::MuteShowcaseEffectAudio(Avatar, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, CrackAsset, GroundImpactLoc, Avatar->GetActorRotation(),
+			FVector(bTwoHanded ? 1.35f : 1.05f), true, true, ENCPoolMethod::AutoRelease));
 	}
 
 	if (!bLeapToTarget || bTwoHanded)
@@ -670,11 +669,17 @@ void UknightGameplayAbility_PlungeAttack::OnImpact()
 		}
 		if (RiftAsset)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RiftAsset, GroundImpactLoc, Avatar->GetActorRotation(),
-				FVector(bTwoHanded ? 1.15f : 0.9f), true, true, ENCPoolMethod::AutoRelease);
+			UknightCombatLibrary::MuteShowcaseEffectAudio(Avatar, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RiftAsset, GroundImpactLoc, Avatar->GetActorRotation(),
+				FVector(bTwoHanded ? 1.15f : 0.9f), true, true, ENCPoolMethod::AutoRelease));
 		}
 	}
 
+	// 물속이면 흙먼지 대신 수면에 큰 물보라와 물결.
+	if (bUnderWater)
+	{
+		UknightCombatLibrary::SpawnWaterImpact(World, FVector(GroundImpactLoc.X, GroundImpactLoc.Y, WaterSurfaceZ), bTwoHanded ? 1.f : 0.6f);
+		return;
+	}
 	UNiagaraSystem* DustAsset = GroundDustEffect;
 	if (!DustAsset)
 	{

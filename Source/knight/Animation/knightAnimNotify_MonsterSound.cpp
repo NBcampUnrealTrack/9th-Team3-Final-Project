@@ -1,5 +1,6 @@
 #include "Animation/knightAnimNotify_MonsterSound.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -8,6 +9,11 @@
 
 void UknightAnimNotify_MonsterSound::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
+	// 모션 전시 맵에서 소리 끔 표시가 붙은 액터는 소리를 내지 않는다.
+	if (UknightCombatLibrary::IsShowcaseMuted(MeshComp))
+	{
+		return;
+	}
 	const UAbilitySystemComponent* const ASC = MeshComp ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(MeshComp->GetOwner()) : nullptr;
 	if (ASC)
 	{

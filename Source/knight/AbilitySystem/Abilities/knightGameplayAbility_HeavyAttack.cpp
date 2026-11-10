@@ -13,6 +13,7 @@
 #include "Components/AudioComponent.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Combat/knightGroggyFeedbackComponent.h"
+#include "Combat/knightTargetLockComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -20,6 +21,8 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/Controller.h"
 #include "Kismet/GameplayStatics.h"
+#include "Environment/knightWaterRippleSubsystem.h"
+#include "Materials/MaterialInterface.h"
 #include "Input/knightInputBufferComponent.h"
 #include "MotionWarpingComponent.h"
 #include "NiagaraComponent.h"
@@ -33,10 +36,26 @@
 namespace
 {
 	// 락온 상태가 아닐 때 공격하면 화면 중앙(카메라/컨트롤러 수평 방향)을 바라보게 한다.
+	// 락온 중이면 락온 대상 쪽을 바로 본다. 차지 중에는 몸이 계속 돌지 않으므로(UknightMovementComponent::bTurnWhileCharging)
+	// 차지 시작·해방 두 순간에 여기서 방향을 맞추고, 그 사이에는 이 방향이 유지된다.
 	void FaceScreenCenterForHeavyAttack(ACharacter* Character, const UAbilitySystemComponent* ASC)
 	{
-		if (!Character || (ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_LockedOn)))
+		if (!Character)
 		{
+			return;
+		}
+		if (ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_LockedOn))
+		{
+			FVector TargetLocation;
+			const UknightTargetLockComponent* const TargetLock = Character->FindComponentByClass<UknightTargetLockComponent>();
+			if (TargetLock && TargetLock->GetLockedTargetLocation(TargetLocation))
+			{
+				const FVector ToTarget = (TargetLocation - Character->GetActorLocation()).GetSafeNormal2D();
+				if (!ToTarget.IsNearlyZero())
+				{
+					Character->SetActorRotation(FRotator(0.f, ToTarget.Rotation().Yaw, 0.f));
+				}
+			}
 			return;
 		}
 		if (const AController* const Controller = Character->GetController())
@@ -53,6 +72,8 @@ UknightGameplayAbility_HeavyAttack::UknightGameplayAbility_HeavyAttack(const FOb
 	// Independent while deciding, so the heavy step it starts is not blocked by this ability itself.
 	ActivationGroup = EknightAbilityActivationGroup::Independent;
 	SetAssetTags(FGameplayTagContainer(knightGameplayTags::Ability_Attack_Charge));
+	// 착지하고 잠깐(착지 후딜레이)은 나가지 않는다.
+	bBlockedDuringLandingDelay = true;
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_HitReact);
 	LoopHitParams.MotionValue = 15.f;
@@ -63,6 +84,25 @@ UknightGameplayAbility_HeavyAttack::UknightGameplayAbility_HeavyAttack(const FOb
 	// 차지를 시작할 때 쓰는 행동 에너지. 탭 강공격 콤보는 각 강공격 단계(일반 공격 BP)의 값을 쓴다. 임시값.
 	// 시작 비용 20 → 0. 대신 모으는 동안 ChargeStaminaCost, 해방할 때 ReleaseStaminaCost를 쓴다.
 	StaminaCost = 0.f;
+	// 해방 모션 중 다시 차지(CanActivateAbility 설명 참고). 해방 중 누르고 있으면 캔슬 창이 열릴 때까지 다시 시도한다.
+	bRetriggerInstancedAbility = true;
+	bRetryPressWhileHeld = true;
+}
+
+bool UknightGameplayAbility_HeavyAttack::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
+{
+	// 실행 중(다시 발동 시도): 해방 모션의 캔슬 창에서만. 캔슬 창 처음 후딜(퀵스텝만 되는 시간)에 공격을 막는 설정이면 그동안도 막는다.
+	if (IsActive())
+	{
+		const UknightAbilitySystemComponent* const KnightASC = GetKnightAbilitySystemComponentFromActorInfo();
+		if (Phase != EPhase::Releasing || !KnightASC || !KnightASC->HasMatchingGameplayTag(knightGameplayTags::Window_Cancel)
+			|| KnightASC->IsAttackRecoveryBlockingAttacks())
+		{
+			return false;
+		}
+	}
+	return Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags);
 }
 
 void UknightGameplayAbility_HeavyAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -188,6 +228,29 @@ void UknightGameplayAbility_HeavyAttack::OnReleased(float TimeHeld)
 				&& UknightCombatLibrary::ComputeAttackWarp(Avatar, WarpDistance, WarpStopDistance,
 					bUseSoftTarget, SoftTargetRange, SoftTargetAngle, WarpLocation, WarpRotation, WarpTravel);
 			PlayMontage(ChargeReleaseMontage, TEXT("ChargeRelease"), false);
+			// 락온이 아니면 차지량에 따라 돌진 거리를 바꾼다: 해방 모션의 루트 이동을 원하는 거리만큼 늘이거나 줄인다.
+			if (!bLockedOn && UnlockedReleaseFullChargeTravel > 0.f)
+			{
+				if (ACharacter* const Character = Cast<ACharacter>(Avatar))
+				{
+					const float NaturalTravel = ChargeReleaseMontage->ExtractRootMotionFromTrackRange(
+						0.f, ChargeReleaseMontage->GetPlayLength(), FAnimExtractContext()).GetTranslation().Size2D();
+					if (NaturalTravel > 1.f)
+					{
+						const float Travel = FMath::Lerp(UnlockedReleaseMinTravel, UnlockedReleaseFullChargeTravel, Alpha);
+						Character->SetAnimRootMotionTranslationScale(Travel / NaturalTravel);
+						bReleaseRootMotionScaled = true;
+						UE_LOG(LogknightAbility, Log, TEXT("%s: unlocked release travel %.0f (animation %.0f, scale %.2f)"),
+							*GetName(), Travel, NaturalTravel, Travel / NaturalTravel);
+					}
+				}
+			}
+			// 중간 이상 모았으면(ReleaseSuperArmorMinCharge) 돌진~내려찍기 동안 작은 피격 경직 없이 밀고 들어간다.
+			bReleaseWasArmored = false;
+			if (Alpha >= ReleaseSuperArmorMinCharge)
+			{
+				StartReleaseSuperArmor();
+			}
 			// 공격 전체에 잔상: 해방 시작부터 휘두르기 판정이 끝날 때까지 남긴다(락온·돌진과 상관없이).
 			// 기계식 타이밍으로 실제 휘두르는 시각이 늦어지므로 시간이 아니라 몽타주 재생 위치(판정 끝)로 멈춘다(지면 균열과 같은 방식).
 			if (bReleaseGhostTrail && bReleaseGhostTrailWholeSwing && Avatar)
@@ -574,7 +637,7 @@ void UknightGameplayAbility_HeavyAttack::StartChargeLoopSound()
 	}
 	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
-	if (!Mesh)
+	if (!Mesh || UknightCombatLibrary::IsShowcaseMuted(Mesh))
 	{
 		return;
 	}
@@ -628,7 +691,7 @@ void UknightGameplayAbility_HeavyAttack::OnFullChargeReached()
 	{
 		return;
 	}
-	if (ChargeFullSound)
+	if (ChargeFullSound && !UknightCombatLibrary::IsShowcaseMuted(this))
 	{
 		if (const AActor* const Avatar = GetAvatarActorFromActorInfo())
 		{
@@ -721,19 +784,35 @@ void UknightGameplayAbility_HeavyAttack::SpawnReleaseGroundCrack()
 	const FVector Forward = Avatar->GetActorForwardVector();
 	const FVector StrikeOrigin = Avatar->GetActorLocation() + Forward * 180.f;
 
-	FHitResult GroundHit;
+	// 수면(물 바디)은 건너뛰고 물속 땅을 찾는다. 수면에 균열이 생기던 문제.
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(knightHeavyGroundCrack), false, Avatar);
 	FVector ImpactLocation = StrikeOrigin - FVector(0.f, 0.f, HalfHeight);
-	if (World->LineTraceSingleByObjectType(GroundHit, StrikeOrigin + FVector(0.f, 0.f, 120.f),
-		StrikeOrigin - FVector(0.f, 0.f, 400.f), FCollisionObjectQueryParams(ECC_WorldStatic), QueryParams))
-	{
-		ImpactLocation = GroundHit.ImpactPoint;
-	}
+	bool bUnderWater = false;
+	float WaterSurfaceZ = 0.f;
+	UknightCombatLibrary::TraceGroundBelowWater(World, StrikeOrigin + FVector(0.f, 0.f, 120.f), StrikeOrigin - FVector(0.f, 0.f, 400.f),
+		QueryParams, ImpactLocation, bUnderWater, WaterSurfaceZ);
 
 	const FRotator ImpactRotation = Avatar->GetActorRotation();
 	const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
 	const bool bTwoHanded = ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded);
-	const bool bHeavyImpact = bTwoHanded || LastReleaseChargeAlpha >= 0.85f;
+	// 슈퍼아머 해방은 내려찍기를 더 크게: 균열·갈라짐·흙먼지 SuperArmorImpactScale배, 갈라짐은 늘, 바닥 충격 왜곡을 더한다.
+	const bool bArmored = bReleaseWasArmored;
+	const float ImpactScale = bArmored ? SuperArmorImpactScale : 1.f;
+	const bool bHeavyImpact = bTwoHanded || LastReleaseChargeAlpha >= 0.85f || bArmored;
+	if (bArmored)
+	{
+		UNiagaraSystem* DistortionAsset = FullChargeDistortionEffect;
+		if (!DistortionAsset)
+		{
+			DistortionAsset = LoadObject<UNiagaraSystem>(nullptr,
+				TEXT("/Game/SlashTrail_SoftTofu/Niagara/Distortion_Only/NS_Hit_Distortion_Once.NS_Hit_Distortion_Once"));
+		}
+		if (DistortionAsset)
+		{
+			UknightCombatLibrary::MuteShowcaseEffectAudio(this, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, DistortionAsset, ImpactLocation + FVector(0.f, 0.f, 40.f), ImpactRotation,
+				FVector(1.5f), true, true, ENCPoolMethod::AutoRelease));
+		}
+	}
 
 	UNiagaraSystem* CrackAsset = ReleaseGroundCrackEffect;
 	if (!CrackAsset)
@@ -742,9 +821,9 @@ void UknightGameplayAbility_HeavyAttack::SpawnReleaseGroundCrack()
 	}
 	if (CrackAsset)
 	{
-		const float CrackScale = FMath::Lerp(0.85f, bTwoHanded ? 1.45f : 1.2f, LastReleaseChargeAlpha);
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, CrackAsset, ImpactLocation, ImpactRotation,
-			FVector(CrackScale), true, true, ENCPoolMethod::AutoRelease);
+		const float CrackScale = FMath::Lerp(0.85f, bTwoHanded ? 1.45f : 1.2f, LastReleaseChargeAlpha) * ImpactScale;
+		UknightCombatLibrary::MuteShowcaseEffectAudio(this, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, CrackAsset, ImpactLocation, ImpactRotation,
+			FVector(CrackScale), true, true, ENCPoolMethod::AutoRelease));
 	}
 
 	if (bHeavyImpact)
@@ -756,11 +835,35 @@ void UknightGameplayAbility_HeavyAttack::SpawnReleaseGroundCrack()
 		}
 		if (RiftAsset)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RiftAsset, ImpactLocation, ImpactRotation,
-				FVector(bTwoHanded ? 1.15f : 0.95f), true, true, ENCPoolMethod::AutoRelease);
+			UknightCombatLibrary::MuteShowcaseEffectAudio(this, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RiftAsset, ImpactLocation, ImpactRotation,
+				FVector((bTwoHanded ? 1.15f : 0.95f) * ImpactScale), true, true, ENCPoolMethod::AutoRelease));
 		}
 	}
 
+	// 물속이면 흙먼지 대신 수면에 물보라와 물결. 점프 공격의 큰 물보라(SpawnWaterImpact) 대신 착지 물보라를 키워 쓴다.
+	if (bUnderWater)
+	{
+		const FVector Surface(ImpactLocation.X, ImpactLocation.Y, WaterSurfaceZ);
+		UNiagaraSystem* SplashAsset = ReleaseWaterSplashEffect;
+		if (!SplashAsset)
+		{
+			SplashAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Knight/Character/Knights/Effects/NS_Knight_WaterDust.NS_Knight_WaterDust"));
+		}
+		if (SplashAsset)
+		{
+			const float SplashScale = FMath::Lerp(ReleaseWaterSplashScale.X, ReleaseWaterSplashScale.Y, LastReleaseChargeAlpha) * ImpactScale;
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, SplashAsset, Surface, FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f),
+				FVector(SplashScale), true, true, ENCPoolMethod::AutoRelease);
+		}
+		if (ReleaseWaterRippleRadius > 0.f && ReleaseWaterRippleDepth > 0.f)
+		{
+			if (UknightWaterRippleSubsystem* const Ripples = World->GetSubsystem<UknightWaterRippleSubsystem>())
+			{
+				Ripples->AddImpulse(Surface, ReleaseWaterRippleRadius * ImpactScale, ReleaseWaterRippleDepth * FMath::Lerp(0.6f, 1.f, LastReleaseChargeAlpha));
+			}
+		}
+		return;
+	}
 	UNiagaraSystem* DustAsset = ReleaseGroundDustEffect;
 	if (!DustAsset)
 	{
@@ -769,7 +872,7 @@ void UknightGameplayAbility_HeavyAttack::SpawnReleaseGroundCrack()
 	if (DustAsset)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, DustAsset, ImpactLocation, ImpactRotation,
-			FVector(FMath::Lerp(0.85f, 1.35f, LastReleaseChargeAlpha)), true, true, ENCPoolMethod::AutoRelease);
+			FVector(FMath::Lerp(0.85f, 1.35f, LastReleaseChargeAlpha) * ReleaseGroundDustScale * ImpactScale), true, true, ENCPoolMethod::AutoRelease);
 	}
 }
 
@@ -904,6 +1007,99 @@ void UknightGameplayAbility_HeavyAttack::CheckReleaseMoveCancel()
 	Finish(false);
 }
 
+void UknightGameplayAbility_HeavyAttack::StartReleaseSuperArmor()
+{
+	UWorld* const World = GetWorld();
+	UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+	if (!World || !ASC || !ChargeReleaseMontage || bReleaseSuperArmorApplied)
+	{
+		return;
+	}
+	// 뗄 위치: 정한 값이 없으면 휘두르기 판정이 끝나는 위치(칼을 내려찍고 멈추는 자세 직전).
+	float EndPosition = ReleaseSuperArmorEndTime;
+	if (EndPosition <= 0.f)
+	{
+		for (const FAnimNotifyEvent& Event : ChargeReleaseMontage->Notifies)
+		{
+			if (Event.NotifyStateClass && Event.NotifyStateClass->IsA<UknightAnimNotifyState_MeleeTrace>())
+			{
+				EndPosition = FMath::Max(EndPosition, Event.GetEndTriggerTime());
+			}
+		}
+	}
+	if (EndPosition <= 0.f)
+	{
+		return;
+	}
+	ReleaseSuperArmorEndPosition = EndPosition;
+	ASC->AddLooseGameplayTag(knightGameplayTags::State_SuperArmor);
+	bReleaseSuperArmorApplied = true;
+	bReleaseWasArmored = true;
+
+	// 몸 빛남: 캐릭터에 붙은 메시(본체·장착 파츠·무기)에 겹치기 머티리얼. 다른 겹치기(파괴 부위 그을림)가 있으면 그대로 둔다.
+	UMaterialInterface* Overlay = SuperArmorOverlayMaterial;
+	if (!Overlay)
+	{
+		Overlay = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Knight/Abilities/Cues/M_Knight_SuperArmorOverlay.M_Knight_SuperArmorOverlay"));
+	}
+	AActor* const Avatar = GetAvatarActorFromActorInfo();
+	if (Overlay && Avatar)
+	{
+		TArray<UMeshComponent*> Meshes;
+		Avatar->GetComponents<UMeshComponent>(Meshes, true);
+		SuperArmorOverlayMeshes.Reset();
+		for (UMeshComponent* const Mesh : Meshes)
+		{
+			if (Mesh && Mesh->IsVisible() && !Mesh->GetOverlayMaterial())
+			{
+				Mesh->SetOverlayMaterial(Overlay);
+				SuperArmorOverlayMeshes.Add(Mesh);
+			}
+		}
+		AppliedSuperArmorOverlay = Overlay;
+	}
+	// 배속·히트 스톱으로 실제 시간이 달라지므로 시간이 아니라 몽타주 재생 위치로 뗀다(균열·잔상과 같은 방식).
+	World->GetTimerManager().SetTimer(ReleaseSuperArmorTimer, this, &ThisClass::CheckReleaseSuperArmorEnd, 0.02f, true);
+}
+
+void UknightGameplayAbility_HeavyAttack::CheckReleaseSuperArmorEnd()
+{
+	const FGameplayAbilityActorInfo* const ActorInfo = GetCurrentActorInfo();
+	const UAnimInstance* const Anim = ActorInfo ? ActorInfo->GetAnimInstance() : nullptr;
+	if (!IsActive() || Phase != EPhase::Releasing || !Anim || !Anim->Montage_IsPlaying(ChargeReleaseMontage)
+		|| Anim->Montage_GetPosition(ChargeReleaseMontage) >= ReleaseSuperArmorEndPosition)
+	{
+		StopReleaseSuperArmor();
+	}
+}
+
+void UknightGameplayAbility_HeavyAttack::StopReleaseSuperArmor()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ReleaseSuperArmorTimer);
+	}
+	// 몸 빛남 지우기: 그 사이 다른 겹치기로 바뀐 메시는 건드리지 않는다.
+	for (const TWeakObjectPtr<UMeshComponent>& Mesh : SuperArmorOverlayMeshes)
+	{
+		if (Mesh.IsValid() && Mesh->GetOverlayMaterial() == AppliedSuperArmorOverlay.Get())
+		{
+			Mesh->SetOverlayMaterial(nullptr);
+		}
+	}
+	SuperArmorOverlayMeshes.Reset();
+	AppliedSuperArmorOverlay.Reset();
+	if (!bReleaseSuperArmorApplied)
+	{
+		return;
+	}
+	bReleaseSuperArmorApplied = false;
+	if (UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->RemoveLooseGameplayTag(knightGameplayTags::State_SuperArmor);
+	}
+}
+
 void UknightGameplayAbility_HeavyAttack::Finish(bool bWasCancelled)
 {
 	if (IsActive())
@@ -923,6 +1119,17 @@ void UknightGameplayAbility_HeavyAttack::EndAbility(const FGameplayAbilitySpecHa
 		}
 	}
 	StopChargeEffects();
+	// 해방이 끊기거나(맞음·다른 행동·다시 차지) 끝나도 해방 슈퍼아머는 반드시 뗀다.
+	StopReleaseSuperArmor();
+	// 비락온 돌진 거리로 바꾼 루트 모션 이동 배율도 되돌린다.
+	if (bReleaseRootMotionScaled)
+	{
+		bReleaseRootMotionScaled = false;
+		if (ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
+		{
+			Character->SetAnimRootMotionTranslationScale(1.f);
+		}
+	}
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(TapTimer);

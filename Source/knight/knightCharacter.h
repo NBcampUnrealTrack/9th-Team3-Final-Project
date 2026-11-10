@@ -33,6 +33,7 @@ class UknightDamageVisualComponent;
 class UknightPartsComponent;
 class UknightPartHealthComponent;
 class UknightThrusterComponent;
+class UknightWeaponWaterComponent;
 class UGameplayEffect;
 struct FGameplayEffectSpec;
 struct FGameplayEventData;
@@ -104,6 +105,10 @@ class KNIGHT_API AknightCharacter : public ACharacter, public IAbilitySystemInte
 	/** 부스터 노즐(등·팔꿈치·발) 목록과 분사. 행동(구르기 등)이 노즐 이름으로 뿜는다. 노즐 위치는 여기서 조절. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UknightThrusterComponent> Thrusters;
+
+	/** 무기가 물에 닿으면 물보라와 물결을 낸다(연출 전용). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UknightWeaponWaterComponent> WeaponWater;
 
 	UPROPERTY()
 	TObjectPtr<UknightCoreAttributeSet> CoreAttributeSet;

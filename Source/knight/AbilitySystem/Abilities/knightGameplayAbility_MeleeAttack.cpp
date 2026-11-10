@@ -63,6 +63,8 @@ UknightGameplayAbility_MeleeAttack::UknightGameplayAbility_MeleeAttack(const FOb
 	ActivationPolicy = EknightAbilityActivationPolicy::OnInputTriggered;
 	ActivationGroup = EknightAbilityActivationGroup::Exclusive_Replaceable;
 	SetAssetTags(FGameplayTagContainer(knightGameplayTags::Ability_Attack));
+	// 착지하고 잠깐(착지 후딜레이)은 나가지 않는다.
+	bBlockedDuringLandingDelay = true;
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_HitReact);
 	// 한 번 휘두를 때 쓰는 행동 에너지. 임시값(최대 100, 회복 초당 25 기준), 공격 BP마다 조절.
@@ -481,6 +483,14 @@ bool UknightGameplayAbility_MeleeAttack::SetForwardLungeWarpTarget(FVector& OutL
 		const float StopGap = Hit.GetActor() && Hit.GetActor()->IsA<APawn>() ? WarpStopDistance - Radius : 0.f;
 		Travel = FMath::Clamp(Hit.Distance - StopGap, 0.f, ForwardLungeDistance);
 	}
+	// 큰 몬스터의 메시 바디(머리·꼬리·뒷다리)는 Pawn을 막지 않아 위 스윕에 안 걸린다. 몸 표면에 먼저 닿으면 적(폰)과 같이
+	// 그 표면에서 WarpStopDistance 앞에서 멈춘다. 안 그러면 대쉬공격이 몸을 뚫고 지나간다.
+	const float SweepLength = ForwardLungeDistance + WarpStopDistance;
+	const float BodyContact = UknightCombatLibrary::ClampTravelToNearbyBodies(Character, Forward, SweepLength);
+	if (BodyContact < SweepLength)
+	{
+		Travel = FMath::Clamp(FMath::Min(Travel, BodyContact - (WarpStopDistance - Radius)), 0.f, ForwardLungeDistance);
+	}
 	OutTravel = Travel;
 	OutLocation = Start + Forward * Travel;
 	OutRotation = Forward.Rotation();
@@ -634,6 +644,25 @@ UAnimMontage* UknightGameplayAbility_MeleeAttack::GetStanceAttackMontage() const
 		bRandomMontageChosen = true;
 		const TArray<TObjectPtr<UAnimMontage>>& Pool = bOneHanded && !OneHandedRandomAttackMontages.IsEmpty()
 			? OneHandedRandomAttackMontages : RandomAttackMontages;
+		// 개발용(모션 전시 맵): 아바타 액터 태그 'ShowcaseRandomIndex=N'이 있으면 무작위 대신 목록의 N번째를 쓴다.
+		// 무작위 몽타주를 하나씩 따로 보여 주려고 쓴다. 게임 캐릭터에는 이 태그가 없다.
+		if (const AActor* const Avatar = GetAvatarActorFromActorInfo())
+		{
+			for (const FName& ActorTag : Avatar->Tags)
+			{
+				FString TagText = ActorTag.ToString();
+				if (TagText.RemoveFromStart(TEXT("ShowcaseRandomIndex=")))
+				{
+					const int32 ForcedIndex = FCString::Atoi(*TagText);
+					if (Pool.IsValidIndex(ForcedIndex) && Pool[ForcedIndex])
+					{
+						ChosenRandomMontage = Pool[ForcedIndex].Get();
+						LastRandomMontage = ChosenRandomMontage;
+						return ChosenRandomMontage.Get();
+					}
+				}
+			}
+		}
 		TArray<UAnimMontage*> Choices;
 		for (const TObjectPtr<UAnimMontage>& Candidate : Pool)
 		{

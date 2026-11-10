@@ -1,5 +1,6 @@
 #include "Combat/knightGroggyFeedbackComponent.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Abilities/GameplayAbility.h"
@@ -675,7 +676,8 @@ void UknightGroggyFeedbackComponent::HandleAnyPoiseBroken(AActor* InVictim, AAct
 {
 	AActor* const Owner = GetOwner();
 	UWorld* const World = GetWorld();
-	if (!Owner || !World || !InVictim || Instigator != Owner || InVictim == Owner)
+	// 모션 전시 맵의 전시 나이트는 그로기 연출(멈춤·슬로·줌)을 내지 않는다.
+	if (!Owner || !World || !InVictim || Instigator != Owner || InVictim == Owner || UknightCombatLibrary::IsShowcaseActor(Owner))
 	{
 		return;
 	}

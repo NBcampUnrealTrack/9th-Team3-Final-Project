@@ -1,5 +1,6 @@
 #include "Combat/knightHitStopComponent.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "TimerManager.h"
@@ -13,7 +14,8 @@ void UknightHitStopComponent::ApplyHitStop(float Duration)
 {
 	AActor* const Owner = GetOwner();
 	UWorld* const World = GetWorld();
-	if (!Owner || !World || Duration <= 0.f)
+	// 모션 전시 맵의 전시 나이트·허수아비는 멈추지 않는다(동작을 끊김 없이 보여 주려고).
+	if (!Owner || !World || Duration <= 0.f || UknightCombatLibrary::IsShowcaseActor(Owner))
 	{
 		return;
 	}

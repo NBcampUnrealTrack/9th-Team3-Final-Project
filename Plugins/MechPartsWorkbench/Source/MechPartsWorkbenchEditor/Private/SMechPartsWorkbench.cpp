@@ -3,6 +3,8 @@
 #include "Animation/AnimationAsset.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "ContentBrowserModule.h"
+#include "Editor.h"
+#include "Editor/Transactor.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "FileHelpers.h"
@@ -21,6 +23,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
+#include "PackageTools.h"
 #include "PropertyEditorModule.h"
 #include "SMechPartsWorkbenchViewport.h"
 #include "Styling/AppStyle.h"
@@ -209,6 +212,52 @@ void SMechPartsWorkbench::Construct(const FArguments& InArgs)
 						"위치를 다시 맞추려면 Mesh 칸을 비워 스태틱 메시로 돌린 뒤 맞추고 다시 누르세요."))
 					.IsEnabled(this, &SMechPartsWorkbench::CanBakeSkin)
 					.OnClicked(this, &SMechPartsWorkbench::HandleBakeSkinClicked)
+				]
+			]
+
+			// 되돌리기 줄: 되돌리기 · 다시 하기 · 저장 상태로
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(4.f, 0.f, 4.f, 4.f)
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.Padding(0.f, 0.f, 2.f, 0.f)
+				[
+					SNew(SButton)
+					.HAlign(HAlign_Center)
+					.Text(LOCTEXT("Undo", "되돌리기"))
+					.ToolTipText(this, &SMechPartsWorkbench::GetUndoTooltip)
+					.IsEnabled(this, &SMechPartsWorkbench::CanUndo)
+					.OnClicked(this, &SMechPartsWorkbench::HandleUndoClicked)
+				]
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.Padding(2.f, 0.f, 2.f, 0.f)
+				[
+					SNew(SButton)
+					.HAlign(HAlign_Center)
+					.Text(LOCTEXT("Redo", "다시 하기"))
+					.ToolTipText(this, &SMechPartsWorkbench::GetRedoTooltip)
+					.IsEnabled(this, &SMechPartsWorkbench::CanRedo)
+					.OnClicked(this, &SMechPartsWorkbench::HandleRedoClicked)
+				]
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.f)
+				.Padding(2.f, 0.f, 0.f, 0.f)
+				[
+					SNew(SButton)
+					.HAlign(HAlign_Center)
+					.Text(LOCTEXT("RevertToSaved", "저장 상태로"))
+					.ToolTipText(LOCTEXT("RevertToSavedTooltip",
+						"선택한 파츠의 저장 안 한 변경을 모두 버리고 마지막으로 저장한 상태로 되돌립니다(확인 창).\n"
+						"이렇게 되돌린 것은 Ctrl+Z로 다시 살릴 수 없습니다."))
+					.IsEnabled(this, &SMechPartsWorkbench::CanRevertToSaved)
+					.OnClicked_Lambda([this]() { RevertToSaved(/*bAllDirty=*/false); return FReply::Handled(); })
 				]
 			]
 
@@ -444,6 +493,11 @@ void SMechPartsWorkbench::MarkFiltersDirty(const FAssetData& AssetData)
 void SMechPartsWorkbench::HandlePartSelected(const FAssetData& AssetData)
 {
 	UObject* const Asset = AssetData.IsValid() ? AssetData.GetAsset() : nullptr;
+	// 속성 칸에서 바꾼 값이 되돌리기 기록에 남도록(기록은 RF_Transactional 객체만 남는다).
+	if (Asset && !Asset->HasAnyFlags(RF_Transactional))
+	{
+		Asset->SetFlags(RF_Transactional);
+	}
 	PartAsset = Asset;
 	PartDetails->SetObject(Asset);
 	Viewport->SetPartAsset(Asset);
@@ -624,6 +678,14 @@ TSharedPtr<SWidget> SMechPartsWorkbench::MakePartContextMenu(const TArray<FAsset
 		LOCTEXT("MenuSaveAllTooltip", "저장 안 된 파츠 에셋을 모두 저장합니다."),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateSP(this, &SMechPartsWorkbench::SaveAllDirtyParts), FCanExecuteAction::CreateLambda([DirtyCount]() { return DirtyCount > 0; })));
+	Menu.AddMenuEntry(LOCTEXT("MenuRevertToSaved", "저장 상태로 되돌리기"),
+		LOCTEXT("MenuRevertToSavedTooltip", "이 파츠의 저장 안 한 변경을 버리고 마지막으로 저장한 상태로 되돌립니다. Ctrl+Z로 다시 살릴 수 없습니다."),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateLambda([this]() { RevertToSaved(/*bAllDirty=*/false); }), FCanExecuteAction::CreateSP(this, &SMechPartsWorkbench::CanRevertToSaved)));
+	Menu.AddMenuEntry(FText::Format(LOCTEXT("MenuRevertAllToSaved", "바뀐 파츠 모두 저장 상태로 ({0}개)"), DirtyCount),
+		LOCTEXT("MenuRevertAllToSavedTooltip", "저장 안 된 파츠 전부의 변경을 버리고 마지막으로 저장한 상태로 되돌립니다. Ctrl+Z로 다시 살릴 수 없습니다."),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateLambda([this]() { RevertToSaved(/*bAllDirty=*/true); }), FCanExecuteAction::CreateLambda([DirtyCount]() { return DirtyCount > 0; })));
 	Menu.EndSection();
 
 	Menu.BeginSection(NAME_None, LOCTEXT("MenuSkinSection", "뼈대에 입히기"));
@@ -761,6 +823,162 @@ void SMechPartsWorkbench::SaveAllDirtyParts()
 	{
 		FEditorFileUtils::PromptForCheckoutAndSave(Packages, /*bCheckDirty=*/true, /*bPromptToSave=*/false);
 	}
+}
+
+FReply SMechPartsWorkbench::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	// 미리보기 창에 초점이 있으면 키가 에디터 전체로 가지 않을 수 있어서, 창 안에서 직접 받는다.
+	if (InKeyEvent.IsControlDown() && !InKeyEvent.IsAltDown())
+	{
+		const FKey Key = InKeyEvent.GetKey();
+		if (Key == EKeys::Z && !InKeyEvent.IsShiftDown())
+		{
+			return HandleUndoClicked();
+		}
+		if (Key == EKeys::Y || (Key == EKeys::Z && InKeyEvent.IsShiftDown()))
+		{
+			return HandleRedoClicked();
+		}
+	}
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
+FReply SMechPartsWorkbench::HandleUndoClicked()
+{
+	if (CanUndo())
+	{
+		GEditor->UndoTransaction();
+	}
+	return FReply::Handled();
+}
+
+FReply SMechPartsWorkbench::HandleRedoClicked()
+{
+	if (CanRedo())
+	{
+		GEditor->RedoTransaction();
+	}
+	return FReply::Handled();
+}
+
+bool SMechPartsWorkbench::CanUndo() const
+{
+	return GEditor && GEditor->Trans && GEditor->Trans->CanUndo();
+}
+
+bool SMechPartsWorkbench::CanRedo() const
+{
+	return GEditor && GEditor->Trans && GEditor->Trans->CanRedo();
+}
+
+FText SMechPartsWorkbench::GetUndoTooltip() const
+{
+	if (!CanUndo())
+	{
+		return LOCTEXT("UndoNothing", "되돌릴 작업이 없습니다.");
+	}
+	return FText::Format(LOCTEXT("UndoTooltip", "되돌리기: {0} (Ctrl+Z)\n에디터 전체 기록을 쓰므로 다른 창에서 한 작업이 더 나중이면 그것부터 되돌립니다."),
+		GEditor->Trans->GetUndoContext(/*bCheckWhetherUndoPossible=*/false).Title);
+}
+
+FText SMechPartsWorkbench::GetRedoTooltip() const
+{
+	if (!CanRedo())
+	{
+		return LOCTEXT("RedoNothing", "다시 할 작업이 없습니다.");
+	}
+	return FText::Format(LOCTEXT("RedoTooltip", "다시 하기: {0} (Ctrl+Y)"), GEditor->Trans->GetRedoContext().Title);
+}
+
+void SMechPartsWorkbench::PostUndo(bool bSuccess)
+{
+	RefreshAfterUndo();
+}
+
+void SMechPartsWorkbench::PostRedo(bool bSuccess)
+{
+	RefreshAfterUndo();
+}
+
+void SMechPartsWorkbench::RefreshAfterUndo()
+{
+	// 되돌리기는 속성 변경 알림 없이 값을 바꾸는 경우(뼈대에 입히기의 메시 교체 등)가 있어서 직접 다시 그린다.
+	if (Viewport.IsValid())
+	{
+		Viewport->RefreshPart();
+		Viewport->RefreshLoadout();
+	}
+	if (PartDetails.IsValid())
+	{
+		PartDetails->ForceRefresh();
+	}
+	bFiltersDirty = true;
+}
+
+bool SMechPartsWorkbench::CanRevertToSaved() const
+{
+	const UObject* const Asset = PartAsset.Get();
+	const UPackage* const Package = Asset ? Asset->GetPackage() : nullptr;
+	// 한 번도 저장 안 된 새 에셋은 되돌릴 파일이 없다.
+	return Package && Package->IsDirty() && FPackageName::DoesPackageExist(Package->GetName());
+}
+
+void SMechPartsWorkbench::RevertToSaved(bool bAllDirty)
+{
+	TArray<UPackage*> Packages;
+	if (bAllDirty)
+	{
+		Packages = GetDirtyPartPackages();
+	}
+	else if (CanRevertToSaved())
+	{
+		Packages.Add(PartAsset->GetPackage());
+	}
+	Packages.RemoveAll([](const UPackage* Package) { return !FPackageName::DoesPackageExist(Package->GetName()); });
+	if (Packages.IsEmpty())
+	{
+		return;
+	}
+
+	FString Names;
+	for (const UPackage* const Package : Packages)
+	{
+		Names += TEXT("\n  ") + FPackageName::GetShortName(Package->GetName());
+	}
+	const FText Message = FText::Format(LOCTEXT("RevertToSavedConfirm",
+		"파츠 {0}개의 저장 안 한 변경을 버리고 마지막으로 저장한 상태로 되돌립니다.{1}\n\n이렇게 되돌린 것은 Ctrl+Z로 다시 살릴 수 없습니다. 계속할까요?"),
+		Packages.Num(), FText::FromString(Names));
+	if (FMessageDialog::Open(EAppMsgType::YesNo, Message) != EAppReturnType::Yes)
+	{
+		return;
+	}
+
+	// 다시 불러오면 에셋 객체가 새로 만들어지므로, 옛 객체를 붙잡고 있는 속성 칸·미리보기를 먼저 놓는다.
+	const FSoftObjectPath SelectedPath(PartAsset.Get());
+	PartDetails->SetObject(nullptr);
+	Viewport->SetPartAsset(nullptr);
+	Viewport->SetLoadout({});
+	PartAsset.Reset();
+
+	FText Error;
+	UPackageTools::ReloadPackages(Packages, Error, UPackageTools::EReloadPackagesInteractionMode::AssumePositive);
+	if (!Error.IsEmpty())
+	{
+		FNotificationInfo Info(Error);
+		Info.ExpireDuration = 6.f;
+		FSlateNotificationManager::Get().AddNotification(Info);
+	}
+
+	// 새 객체로 다시 고르고 착용 미리보기도 다시 붙인다.
+	if (UObject* const Reloaded = SelectedPath.TryLoad())
+	{
+		HandlePartSelected(FAssetData(Reloaded));
+	}
+	else
+	{
+		PushLoadoutToViewport();
+	}
+	bFiltersDirty = true;
 }
 
 bool SMechPartsWorkbench::CanRevertToStaticMesh() const

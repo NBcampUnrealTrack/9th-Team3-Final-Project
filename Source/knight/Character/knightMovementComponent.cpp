@@ -1,11 +1,13 @@
 #include "Character/knightMovementComponent.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "Camera/CameraShakeBase.h"
 #include "Combat/knightTargetLockComponent.h"
 #include "Curves/CurveFloat.h"
+#include "Environment/knightWaterRippleSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
@@ -163,8 +165,8 @@ bool UknightMovementComponent::IsRunning() const
 float UknightMovementComponent::GetMaxAcceleration() const
 {
 	// 잠금 중에는 입력이 있어도 가속이 0 → 엔진이 제동을 걸어 미끄러지며 멈춘다. 이동 방향으로 몸도 돌지 않는다.
-	// 착지 경직(bLandingRecovery, 2026-10-12)도 이동 잠금처럼 가속을 막는다.
-	if (MoveInputLockCount > 0 || bLandingRecovery)
+	// 착지 경직(bLandingRecovery, 2026-10-12)과 착지 후딜레이(LandingActionDelay)도 이동 잠금처럼 가속을 막는다.
+	if (MoveInputLockCount > 0 || IsLandingMovementLocked())
 	{
 		return 0.f;
 	}
@@ -192,7 +194,7 @@ void UknightMovementComponent::ApplyVelocityBraking(float DeltaTime, float Frict
 	{
 		// 정지 Easing: 방향키를 뗐을 때(달리기 → 걷기처럼 최고 속도를 넘었을 때 포함) 부드러운 정지 값을 쓴다.
 		// 이동 잠금(가드·퀵스텝 경직) 중에는 엔진이 넘겨준 값(GroundFriction·BrakingDecelerationWalking)으로 빨리 멈춘다.
-		if (MoveInputLockCount == 0 && !bLandingRecovery)
+		if (MoveInputLockCount == 0 && !IsLandingMovementLocked())
 		{
 			Friction = StopBrakingFriction;
 			BrakingDeceleration = StopBrakingDeceleration;
@@ -209,7 +211,23 @@ void UknightMovementComponent::ProcessLanded(const FHitResult& Hit, float remain
 	// Super가 착지 처리를 하면서 수직 속도를 없애므로, 미리 떨어지던 속도를 읽어 둔다.
 	const float ImpactSpeed = FMath::Max(0.f, -Velocity.Z);
 	Super::ProcessLanded(Hit, remainingTime, Iterations);
+	// 착지 후딜레이: 흔들림 기준보다 낮은 착지(제자리 점프 포함)에도 걸리게 HandleLandingImpact 앞에서 정한다.
+	if (const UWorld* const World = GetWorld(); World && LandingActionDelay > 0.f && ImpactSpeed >= LandingActionDelayMinSpeed)
+	{
+		LandingActionDelayEndTime = World->GetTimeSeconds() + LandingActionDelay;
+	}
 	HandleLandingImpact(ImpactSpeed);
+}
+
+bool UknightMovementComponent::IsInLandingActionDelay() const
+{
+	const UWorld* const World = GetWorld();
+	return World && IsMovingOnGround() && World->GetTimeSeconds() < LandingActionDelayEndTime;
+}
+
+bool UknightMovementComponent::IsLandingMovementLocked() const
+{
+	return bLandingRecovery || (bLandingActionDelayLocksMovement && IsInLandingActionDelay());
 }
 
 void UknightMovementComponent::HandleLandingImpact(float ImpactSpeed)
@@ -231,13 +249,38 @@ void UknightMovementComponent::HandleLandingImpact(float ImpactSpeed)
 
 	// (2026-10-22) 착지 소리: 발 밑(캡슐 바닥)에서, 세게 떨어질수록 크게.
 	const FVector Feet = CharacterOwner->GetActorLocation() - FVector(0.f, 0.f, CharacterOwner->GetSimpleCollisionHalfHeight());
-	if (LandingSound)
+	if (LandingSound && !UknightCombatLibrary::IsShowcaseMuted(CharacterOwner))
 	{
 		UGameplayStatics::PlaySoundAtLocation(CharacterOwner, LandingSound, Feet, FMath::Lerp(LandingSoundMinVolume, LandingSoundMaxVolume, Alpha));
 	}
 
 	UWorld* const World = GetWorld();
-	if (bSpawnLandingDust && World)
+	// 물 위 착지: 발밑이 수면 아래면 흙먼지 대신 발밑 수면에서 물용 흙먼지를 내고 물결을 퍼뜨린다.
+	float WaterSurfaceZ = 0.f;
+	const bool bOnWater = World && UknightWaterRippleSubsystem::FindWaterSurface(World, Feet, WaterSurfaceZ) && WaterSurfaceZ >= Feet.Z;
+	if (bSpawnLandingDust && bOnWater)
+	{
+		const FVector Center(Feet.X, Feet.Y, WaterSurfaceZ);
+		UNiagaraSystem* SplashAsset = LandingWaterSplashEffect;
+		if (!SplashAsset)
+		{
+			SplashAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Knight/Character/Knights/Effects/NS_Knight_WaterDust.NS_Knight_WaterDust"));
+		}
+		if (SplashAsset)
+		{
+			// 매번 조금 돌려 같은 모양이 되풀이되지 않게 한다.
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, SplashAsset, Center, FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f),
+				FVector(FMath::Lerp(LandingWaterSplashMinScale, LandingWaterSplashMaxScale, Alpha)), true, true, ENCPoolMethod::AutoRelease);
+		}
+		if (LandingWaterRippleRadius > 0.f && LandingWaterRippleDepth > 0.f)
+		{
+			if (UknightWaterRippleSubsystem* const Ripples = World->GetSubsystem<UknightWaterRippleSubsystem>())
+			{
+				Ripples->AddImpulse(Center, LandingWaterRippleRadius, LandingWaterRippleDepth * FMath::Lerp(0.5f, 1.f, Alpha));
+			}
+		}
+	}
+	else if (bSpawnLandingDust && World)
 	{
 		UNiagaraSystem* DustAsset = LandingDustEffect;
 		if (!DustAsset)
@@ -246,7 +289,7 @@ void UknightMovementComponent::HandleLandingImpact(float ImpactSpeed)
 		}
 		if (DustAsset)
 		{
-			const float DustScale = FMath::Lerp(0.55f, 1.25f, Alpha);
+			const float DustScale = FMath::Lerp(LandingDustMinScale, LandingDustMaxScale, Alpha);
 			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, DustAsset, Feet, CharacterOwner->GetActorRotation(),
 				FVector(DustScale), true, true, ENCPoolMethod::AutoRelease);
 		}
@@ -298,6 +341,7 @@ void UknightMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVect
 
 	// 락온 중에는 이동 방향(bOrientRotationToMovement)으로 몸을 돌리지 않고, 항상 락온(패링) 대상을 바라보게 고정·회전한다.
 	// 비락온 중 차지 공격(State.Charging) 중에도 이동 키 방향으로 몸이 돌지 않고 화면 중앙(카메라 방향)을 바라본다.
+	// └ 화면 중앙을 계속 따라 도는 건 bTurnWhileCharging을 켰을 때만. 기본은 차지 시작·해방 순간에 맞춘 방향으로 고정(락온 중 차지도 같음).
 	FVector TargetLocation = FVector::ZeroVector;
 	const UknightTargetLockComponent* const TargetLock = CharacterOwner ? CharacterOwner->FindComponentByClass<UknightTargetLockComponent>() : nullptr;
 	UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
@@ -305,10 +349,13 @@ void UknightMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVect
 	// (앞으로만 걷는 블렌드스페이스)이라, 몸을 대상에 고정하면 옆·뒤로 미끄러진다. 그때는 이동 방향을 본다(카메라 락온은 그대로).
 	const bool bLockedOn = TargetLock && TargetLock->GetLockedTargetLocation(TargetLocation)
 		&& ASC && ASC->HasMatchingGameplayTag(TAG_State_Combat_Movement);
-	const bool bChargingUnlocked = !bLockedOn && ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Charging);
+	const bool bCharging = ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Charging);
+	const bool bChargingUnlocked = !bLockedOn && bCharging;
 	const bool bGuardingUnlocked = !bLockedOn && ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Guarding);
 	bOrientRotationToMovement = !bLockedOn && !bChargingUnlocked && !bGuardingUnlocked;
-	if ((bLockedOn || bChargingUnlocked) && UpdatedComponent && MoveInputLockCount == 0 && !bLandingRecovery && !HasAnimRootMotion())
+	// 차지 중에는 bTurnWhileCharging을 켰을 때만 돈다(끄면 차지 시작·해방 순간에 어빌리티가 맞춘 방향 그대로).
+	const bool bTurnToFace = bCharging ? bTurnWhileCharging : bLockedOn;
+	if (bTurnToFace && UpdatedComponent && MoveInputLockCount == 0 && !IsLandingMovementLocked() && !HasAnimRootMotion())
 	{
 		const bool bBlocked = ASC && (ASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead)
 			|| ASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact));
@@ -352,7 +399,7 @@ void UknightMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVect
 		if (ASC)
 		{
 			// (2026-10-28) 달리기 시동 소리. 달리기를 꺼다 켜다 해도 SprintStartCooldown마다 한 번만.
-			if (bSprint && SprintStartSound && CharacterOwner && GetWorld())
+			if (bSprint && SprintStartSound && CharacterOwner && GetWorld() && !UknightCombatLibrary::IsShowcaseMuted(CharacterOwner))
 			{
 				const double Now = GetWorld()->GetTimeSeconds();
 				if (Now - LastSprintStartSoundTime >= SprintStartCooldown)

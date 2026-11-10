@@ -1,5 +1,6 @@
 #include "Character/knightPartHealthComponent.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
@@ -491,7 +492,7 @@ void UknightPartHealthComponent::PlayBreakFeedback(EknightBodyPart Part) const
 			}
 		}
 	}
-	if (BreakSound && BreakSoundVolume > 0.f)
+	if (BreakSound && BreakSoundVolume > 0.f && !UknightCombatLibrary::IsShowcaseMuted(Character))
 	{
 		UGameplayStatics::PlaySoundAtLocation(World, BreakSound, SoundLocation, BreakSoundVolume);
 	}
@@ -605,7 +606,7 @@ void UknightPartHealthComponent::SpawnBrokenSpark(EknightBodyPart Part)
 		{
 			UNiagaraFunctionLibrary::SpawnSystemAttached(BrokenSparkEffect, Mesh, Bone, FVector::ZeroVector, FRotator::ZeroRotator,
 				FVector(BrokenSparkScale), EAttachLocation::SnapToTarget, true, ENCPoolMethod::AutoRelease, true, true);
-			if (BrokenSparkSound && BrokenSparkSoundVolume > 0.f)
+			if (BrokenSparkSound && BrokenSparkSoundVolume > 0.f && !UknightCombatLibrary::IsShowcaseMuted(Mesh))
 			{
 				UGameplayStatics::PlaySoundAtLocation(World, BrokenSparkSound, Mesh->GetSocketLocation(Bone), BrokenSparkSoundVolume);
 			}

@@ -1,5 +1,6 @@
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "AbilitySystem/knightAbilityTagRelationshipMapping.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
@@ -214,8 +215,9 @@ void UknightAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& I
 			InputPressedSpecHandles.AddUnique(Spec.Handle);
 			InputHeldSpecHandles.AddUnique(Spec.Handle);
 			// 누른 순간 막혀 있으면 누르고 있는 동안 다시 시도한다(가드). 발동하면 NotifyAbilityActivated에서 빠진다.
+			// 실행 중이어도 재발동을 허용하는 어빌리티(해방 모션 중 다시 차지)는 다시 시도한다. 받아들일지는 그 어빌리티의 CanActivateAbility.
 			const UknightGameplayAbility* const AbilityCDO = Cast<UknightGameplayAbility>(Spec.Ability);
-			if (AbilityCDO && AbilityCDO->ShouldRetryPressWhileHeld() && !Spec.IsActive())
+			if (AbilityCDO && AbilityCDO->ShouldRetryPressWhileHeld() && (!Spec.IsActive() || AbilityCDO->CanRetriggerWhileActive()))
 			{
 				PendingHeldPressHandles.AddUnique(Spec.Handle);
 			}
@@ -495,8 +497,8 @@ void UknightAbilitySystemComponent::PlayAttackImpactEffects(const FHitResult& Hi
 		{
 			if (UNiagaraSystem* const Niagara = Cast<UNiagaraSystem>(Effect))
 			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Niagara, Location, Facing, FVector(EffectScale),
-					true, true, ENCPoolMethod::AutoRelease);
+				UknightCombatLibrary::MuteShowcaseEffectAudio(GetAvatarActor(), UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Niagara, Location, Facing, FVector(EffectScale),
+					true, true, ENCPoolMethod::AutoRelease));
 			}
 			else if (UParticleSystem* const Cascade = Cast<UParticleSystem>(Effect))
 			{
@@ -533,7 +535,8 @@ void UknightAbilitySystemComponent::PlayAttackImpactEffects(const FHitResult& Hi
 			SoundPool = &AttackImpactHeavySounds;
 		}
 	}
-	if (!SoundPool->IsEmpty() && AttackImpactSoundVolume > 0.f && Now - LastAttackImpactSoundTime >= AttackImpactSoundCooldown)
+	if (!SoundPool->IsEmpty() && AttackImpactSoundVolume > 0.f && Now - LastAttackImpactSoundTime >= AttackImpactSoundCooldown
+		&& !UknightCombatLibrary::IsShowcaseMuted(GetAvatarActor()))
 	{
 		int32 Index = FMath::RandRange(0, SoundPool->Num() - 1);
 		if (SoundPool->Num() > 1 && Index == LastAttackImpactSoundIndex)

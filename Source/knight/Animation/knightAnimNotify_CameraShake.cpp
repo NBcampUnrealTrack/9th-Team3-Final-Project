@@ -1,5 +1,6 @@
 #include "Animation/knightAnimNotify_CameraShake.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "Camera/CameraShakeBase.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -9,7 +10,8 @@ void UknightAnimNotify_CameraShake::Notify(USkeletalMeshComponent* MeshComp, UAn
 {
 	Super::Notify(MeshComp, Animation, EventReference);
 	UWorld* const World = MeshComp ? MeshComp->GetWorld() : nullptr;
-	if (!Shake || !World || !World->IsGameWorld())
+	// 모션 전시 맵의 전시 나이트는 화면을 흔들지 않는다.
+	if (!Shake || !World || !World->IsGameWorld() || UknightCombatLibrary::IsShowcaseActor(MeshComp))
 	{
 		return;
 	}

@@ -1,10 +1,14 @@
 #include "Combat/knightCombatLibrary.h"
 
+#include "NiagaraComponent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Abilities/GameplayAbility.h"
 #include "Animation/AnimMontage.h"
 #include "AnimNotifyState_MotionWarping.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "EngineUtils.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -29,6 +33,11 @@
 #include "knightCharacter.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "HAL/IConsoleManager.h"
+#include "Environment/knightWaterRippleSettings.h"
+#include "Environment/knightWaterRippleSubsystem.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "WaterBodyActor.h"
 
 namespace knightCombat
 {
@@ -114,6 +123,7 @@ namespace
 	/**
 	 * 공격 워프 계산(ComputeAttackWarp·ComputeAttackWarpToActor 공용). TargetLocation 쪽으로 수평 이동하되,
 	 * bSubtractRadius면 대상 반지름(ITargetableInterface)만큼 표면까지만, 거기서 StopDistance 앞에서 멈춘다. 이동량은 MaxDistance까지.
+	 * 가는 길에 대상 메시 바디가 있으면 처음 닿는 곳에서 멈춘다(ClampTravelToBodySurface).
 	 */
 	bool ComputeWarpToPoint(const AActor* Attacker, AActor* TargetActor, const FVector& TargetLocation, bool bSubtractRadius,
 		float MaxDistance, float StopDistance, FVector& OutLocation, FRotator& OutRotation, float& OutTravel)
@@ -130,6 +140,7 @@ namespace
 		const float Radius = bSubtractRadius && TargetActor && TargetActor->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass())
 			? ITargetableInterface::Execute_QueryTargetRadius(TargetActor) : 0.f;
 		OutTravel = FMath::Clamp(Distance - Radius - StopDistance, 0.f, MaxDistance);
+		OutTravel = UknightCombatLibrary::ClampTravelToBodySurface(Attacker, TargetActor, Direction, OutTravel);
 		OutLocation = AttackerLocation + Direction * OutTravel;
 		OutRotation = Direction.Rotation();
 		// Verbose: 락온 중 매 프레임 불려서(락온 컴포넌트의 '멀다' 판정) 로그가 한 판에 10만 줄 넘게 쌓이고 랙을 만들었다.
@@ -414,6 +425,128 @@ void UknightCombatLibrary::SelectBestHitPerActor(TArrayView<const FHitResult> Hi
 	}
 }
 
+float UknightCombatLibrary::ClampTravelToBodySurface(const AActor* Attacker, const AActor* Target, const FVector& Direction, float Travel)
+{
+	const ACharacter* const AttackerCharacter = Cast<ACharacter>(Attacker);
+	const ACharacter* const TargetCharacter = Cast<ACharacter>(Target);
+	const UCapsuleComponent* const Capsule = AttackerCharacter ? AttackerCharacter->GetCapsuleComponent() : nullptr;
+	USkeletalMeshComponent* const Mesh = TargetCharacter ? TargetCharacter->GetMesh() : nullptr;
+	if (Travel <= 0.f || !Capsule || !Mesh || !Mesh->IsQueryCollisionEnabled())
+	{
+		return Travel;
+	}
+	// 밀어내기(UknightMonsterPushOutComponent)와 같이 캡슐을 조금 줄여, 스치기만 한 바디에 막히지 않게 한다.
+	constexpr float Skin = 2.f;
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(FMath::Max(Capsule->GetScaledCapsuleRadius() - Skin, 1.f),
+		FMath::Max(Capsule->GetScaledCapsuleHalfHeight() - Skin, 1.f));
+	const FVector Start = Attacker->GetActorLocation();
+	FHitResult Hit;
+	if (!Mesh->SweepComponent(Hit, Start, Start + Direction * Travel, Capsule->GetComponentQuat(), Shape, false))
+	{
+		return Travel;
+	}
+	const float Clamped = Hit.bStartPenetrating ? 0.f : FMath::Clamp(Hit.Time * Travel, 0.f, Travel);
+	UE_LOG(LogknightCombat, VeryVerbose, TEXT("Attack warp -> %s: body %s in the way, travel %.0f -> %.0f"),
+		*GetNameSafe(Target), *Hit.BoneName.ToString(), Travel, Clamped);
+	return Clamped;
+}
+
+bool UknightCombatLibrary::TraceGroundBelowWater(const UWorld* World, const FVector& Start, const FVector& End, const FCollisionQueryParams& Params,
+	FVector& OutGround, bool& bOutUnderWater, float& OutSurfaceZ)
+{
+	bOutUnderWater = false;
+	OutSurfaceZ = 0.f;
+	if (!World)
+	{
+		return false;
+	}
+	TArray<FHitResult> Hits;
+	World->LineTraceMultiByObjectType(Hits, Start, End, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+	for (const FHitResult& Hit : Hits)
+	{
+		const AActor* const HitActor = Hit.GetActor();
+		if (HitActor && HitActor->IsA<AWaterBody>())
+		{
+			continue;
+		}
+		OutGround = Hit.ImpactPoint;
+		float SurfaceZ = 0.f;
+		if (UknightWaterRippleSubsystem::FindWaterSurface(World, OutGround, SurfaceZ) && SurfaceZ > OutGround.Z + 1.f)
+		{
+			bOutUnderWater = true;
+			OutSurfaceZ = SurfaceZ;
+		}
+		return true;
+	}
+	return false;
+}
+
+void UknightCombatLibrary::SpawnWaterImpact(UWorld* World, const FVector& Location, float Strength)
+{
+	if (!World)
+	{
+		return;
+	}
+	const float Alpha = FMath::Clamp(Strength, 0.f, 1.f);
+	const UknightWaterRippleSettings* const Settings = GetDefault<UknightWaterRippleSettings>();
+	// 가운데 무거운 물보라 하나 + 둘레 가벼운 물보라 고리(바깥으로 기울여 튀게). 숫자는 플레이 테스트로 맞춘 값(바뀔 수 있음).
+	if (UNiagaraSystem* const Heavy = Settings->SplashHeavySystem.LoadSynchronous())
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Heavy, Location, FRotator::ZeroRotator, FVector(FMath::Lerp(1.f, 1.8f, Alpha)),
+			true, true, ENCPoolMethod::AutoRelease);
+	}
+	if (UNiagaraSystem* const Light = Settings->SplashSystem.LoadSynchronous())
+	{
+		constexpr int32 Count = 10;
+		const float Radius = FMath::Lerp(120.f, 220.f, Alpha);
+		const float Scale = FMath::Lerp(1.f, 1.5f, Alpha);
+		const float Tilt = FMath::DegreesToRadians(40.f);
+		const float StartAngle = FMath::FRand() * UE_TWO_PI;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const float Angle = StartAngle + UE_TWO_PI * Index / Count;
+			const FVector Direction(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
+			const FVector Up = FVector::UpVector * FMath::Cos(Tilt) + Direction * FMath::Sin(Tilt);
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Light, Location + Direction * Radius, FRotationMatrix::MakeFromZX(Up, Direction).Rotator(),
+				FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
+		}
+	}
+	if (UknightWaterRippleSubsystem* const Ripples = World->GetSubsystem<UknightWaterRippleSubsystem>())
+	{
+		Ripples->AddImpulse(Location, FMath::Lerp(400.f, 650.f, Alpha), FMath::Lerp(30.f, 45.f, Alpha));
+	}
+}
+
+float UknightCombatLibrary::ClampTravelToNearbyBodies(const AActor* Attacker, const FVector& Direction, float Travel)
+{
+	UWorld* const World = Attacker ? Attacker->GetWorld() : nullptr;
+	if (!World || Travel <= 0.f)
+	{
+		return Travel;
+	}
+	// 메시 경계 구가 가는 길(선분)에 닿는 캐릭터만 쓸어 본다. 레이드에는 캐릭터가 몇 없어 전부 훑어도 가볍다.
+	const FVector Start = Attacker->GetActorLocation();
+	const FVector End = Start + Direction * Travel;
+	const ACharacter* const AttackerCharacter = Cast<ACharacter>(Attacker);
+	const float AttackerRadius = AttackerCharacter && AttackerCharacter->GetCapsuleComponent()
+		? AttackerCharacter->GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.f;
+	for (TActorIterator<ACharacter> It(World); It; ++It)
+	{
+		const ACharacter* const Other = *It;
+		const USkeletalMeshComponent* const Mesh = Other != Attacker ? Other->GetMesh() : nullptr;
+		if (!Mesh || !Mesh->IsQueryCollisionEnabled())
+		{
+			continue;
+		}
+		const FBoxSphereBounds& Bounds = Mesh->Bounds;
+		if (FMath::PointDistToSegment(Bounds.Origin, Start, End) <= Bounds.SphereRadius + AttackerRadius)
+		{
+			Travel = ClampTravelToBodySurface(Attacker, Other, Direction, Travel);
+		}
+	}
+	return Travel;
+}
+
 bool UknightCombatLibrary::ComputeAttackWarp(AActor* Attacker, float MaxDistance, float StopDistance, bool bUseSoftTarget,
 	float SoftTargetRange, float SoftTargetAngle, FVector& OutLocation, FRotator& OutRotation, float& OutTravel)
 {
@@ -627,6 +760,51 @@ void UknightCombatLibrary::StartAttackLunge(UGameplayAbility* Ability, const UAn
 bool UknightCombatLibrary::SetWarpTargetToLockedTarget(AActor* Attacker, FName WarpTargetName, float MaxDistance)
 {
 	return SetAttackWarpTarget(Attacker, WarpTargetName, MaxDistance, 0.f, false, 0.f, 0.f);
+}
+
+const FName UknightCombatLibrary::ShowcaseTag(TEXT("Showcase"));
+const FName UknightCombatLibrary::ShowcaseMutedTag(TEXT("ShowcaseMuted"));
+
+namespace
+{
+	/** 표시를 볼 액터: 액터는 그대로, 컴포넌트는 주인, 어빌리티는 아바타, 그 밖에는 바깥 액터. */
+	const AActor* ResolveShowcaseActor(const UObject* Source)
+	{
+		if (const AActor* const Actor = Cast<AActor>(Source))
+		{
+			return Actor;
+		}
+		if (const UActorComponent* const Component = Cast<UActorComponent>(Source))
+		{
+			return Component->GetOwner();
+		}
+		if (const UGameplayAbility* const Ability = Cast<UGameplayAbility>(Source))
+		{
+			return Ability->GetAvatarActorFromActorInfo();
+		}
+		return Source ? Source->GetTypedOuter<AActor>() : nullptr;
+	}
+}
+
+bool UknightCombatLibrary::IsShowcaseActor(const UObject* Source)
+{
+	const AActor* const Actor = ResolveShowcaseActor(Source);
+	return Actor && Actor->ActorHasTag(ShowcaseTag);
+}
+
+bool UknightCombatLibrary::IsShowcaseMuted(const UObject* Source)
+{
+	const AActor* const Actor = ResolveShowcaseActor(Source);
+	return Actor && Actor->ActorHasTag(ShowcaseMutedTag);
+}
+
+void UknightCombatLibrary::MuteShowcaseEffectAudio(const UObject* Source, UFXSystemComponent* Effect)
+{
+	if (UNiagaraComponent* const Niagara = Cast<UNiagaraComponent>(Effect); Niagara && IsShowcaseMuted(Source))
+	{
+		static const FName AudioOnName(TEXT("AudioOn"));
+		Niagara->SetVariableBool(AudioOnName, false);
+	}
 }
 
 void UknightCombatLibrary::ApplyHitStopPair(AActor* Attacker, AActor* Target, float Duration)

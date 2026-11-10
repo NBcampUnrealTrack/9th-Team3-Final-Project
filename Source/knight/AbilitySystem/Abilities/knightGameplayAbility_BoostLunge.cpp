@@ -243,7 +243,7 @@ void UknightGameplayAbility_BoostLunge::StartLunge()
 			World->GetTimerManager().SetTimer(GhostTrailTimer, this, &ThisClass::SpawnGhostStep, GhostSpawnInterval, true);
 		}
 	}
-	if (LungeSound)
+	if (LungeSound && !UknightCombatLibrary::IsShowcaseMuted(Character))
 	{
 		UGameplayStatics::PlaySoundAtLocation(Character, LungeSound, Character->GetActorLocation());
 	}

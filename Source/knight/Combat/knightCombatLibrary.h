@@ -5,6 +5,7 @@
 #include "Combat/knightCombatTypes.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 class UAnimMontage;
+class UFXSystemComponent;
 class UGameplayAbility;
 
 #include "knightCombatLibrary.generated.h"
@@ -80,6 +81,30 @@ public:
 		float StopDistance, FVector& OutLocation, FRotator& OutRotation, float& OutTravel);
 
 	/**
+	 * 공격자 캡슐로 Direction 쪽 Travel만큼 Target의 메시 바디(피직스 에셋)를 쓸어, 처음 닿는 곳까지로 줄인 이동량.
+	 * 큰 몬스터의 메시 바디는 Pawn을 막지 않아서(바닥 뚫림 방지) 채널 스윕·캐릭터 이동으로는 머리·꼬리·뒷다리를 뚫고 지나간다.
+	 * 이미 몸에 닿아 있으면 0, 메시가 없거나 닿지 않으면 Travel 그대로.
+	 */
+	static float ClampTravelToBodySurface(const AActor* Attacker, const AActor* Target, const FVector& Direction, float Travel);
+
+	/** ClampTravelToBodySurface를 가는 길 근처의 모든 캐릭터(공격자 제외)에 한다. 대상을 정하지 않은 앞으로 돌진(대쉬공격)용. */
+	static float ClampTravelToNearbyBodies(const AActor* Attacker, const FVector& Direction, float Travel);
+
+	/**
+	 * Start에서 End로 WorldStatic을 쏴 땅을 찾되, 물 바디(AWaterBody, 수면 충돌)에 맞은 것은 건너뛰고 그 아래 땅을 찾는다.
+	 * 내려찍기·차지 해방의 균열 이펙트가 얕은 물 바닥이 아니라 수면 위에 생기던 문제 때문에 만들었다.
+	 * 땅을 찾으면 true와 OutGround. 그 땅 위에 물이 있으면 bOutUnderWater = true, OutSurfaceZ = 수면 높이.
+	 */
+	static bool TraceGroundBelowWater(const UWorld* World, const FVector& Start, const FVector& End, const FCollisionQueryParams& Params,
+		FVector& OutGround, bool& bOutUnderWater, float& OutSurfaceZ);
+
+	/**
+	 * 물속 땅을 세게 찍었을 때 수면 연출: Location(수면 높이) 둘레에 큰 물보라를 고리로 내고 물결을 퍼뜨린다.
+	 * Strength 0~1(약하게 ~ 세게)로 크기를 바꾼다. 흙먼지 대신 쓴다. 이펙트는 물결 설정의 무거운·가벼운 물보라.
+	 */
+	static void SpawnWaterImpact(UWorld* World, const FVector& Location, float Strength);
+
+	/**
 	 * 대검 공격 애니메이션은 거의 제자리(루트 모션 수 cm)라 Skew Warp가 거리를 만들지 못한다. 그래서 몽타주의
 	 * Motion Warping 구간이 끝날 때 Location에 도착하도록, 구간 끝 MaxLungeTime 동안 루트 모션 힘으로 이동시킨다.
 	 * 회전은 몽타주의 워프 구간이 맡는다. Travel이 MinTravel보다 짧으면 아무것도 하지 않는다.
@@ -98,6 +123,24 @@ public:
 	 * (패링 순간 그로기가 터지면 반격 슬로가 가끔 끝부분만 짧게 나왔다.) 예전 규칙으로 시험: PIE 콘솔 knight.Combat.ParryBuildsPoise 1
 	 */
 	static bool DoesParryBuildPoise();
+
+	/**
+	 * 모션 전시 맵(개발용) 표시. 전시 감독(AknightMotionGalleryDirector)이 전시 나이트와 그 나이트가 때리는 허수아비에
+	 * 액터 태그로 붙인다. 게임 맵에서는 아무도 붙이지 않아 항상 false다.
+	 *   IsShowcaseActor: 'Showcase' 태그. 화면 흔들림·충격파·히트 스톱·그로기 연출을 내지 않는다(이펙트는 그대로).
+	 *   IsShowcaseMuted: 'ShowcaseMuted' 태그. 소리도 내지 않는다. 감독의 '고른 동작만 재생' 때만 떼어 소리를 들려준다.
+	 * Source는 액터, 컴포넌트(주인 액터), 어빌리티(아바타 액터) 중 무엇이든 된다. 없으면 false.
+	 */
+	static const FName ShowcaseTag;
+	static const FName ShowcaseMutedTag;
+	static bool IsShowcaseActor(const UObject* Source);
+	static bool IsShowcaseMuted(const UObject* Source);
+	/**
+	 * Source에 소리 끔 표시가 있으면 Effect(나이아가라)의 자체 소리를 끈다(사용자 변수 AudioOn = false).
+	 * 타격·균열 이펙트 팩(SlashHitVFX 등)은 이펙트 안에서 소리를 내고 AudioOn으로 켜고 끈다. 변수가 없는 이펙트는 그대로다.
+	 * 표시가 없거나 Effect가 없으면 아무것도 하지 않는다. 스폰 직후(첫 갱신 전)에 불러야 첫 소리부터 막는다.
+	 */
+	static void MuteShowcaseEffectAudio(const UObject* Source, UFXSystemComponent* Effect);
 
 private:
 	static void ApplyHitStopPair(AActor* Attacker, AActor* Target, float Duration);

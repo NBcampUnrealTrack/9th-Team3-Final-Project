@@ -152,6 +152,18 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 		else if (bInsideCapsule || IsOverlappingBody(Character, MeshPenetration) || IsStandingOnBody(Character))
 		{
 			Direction = GetPushDirection(Character->GetActorLocation());
+			// 서 있는 몸의 메시 바디에만 파고들었으면 파고든 깊이만큼만 민다(방향은 중심선 기준 그대로, 한 프레임 최대 PushSpeed).
+			// 깊이와 상관없이 PushSpeed만큼 밀면, 공격 돌진처럼 몇 cm씩 파고드는 플레이어가 프레임마다 20cm 넘게 뒤로 튄다(#507).
+			// 몸이 빠르게 덮쳐 깊이 파고들면 거리가 커서 지금처럼 PushSpeed로 밀린다.
+			if (!bInsideCapsule && !IsOverlappingBlockers(Character) && !IsStandingOnBody(Character))
+			{
+				FVector MeshDirection;
+				float MeshDistance;
+				if (FindMeshPushOut(Character, MeshPenetration, MeshDirection, MeshDistance))
+				{
+					Distance = MeshDistance;
+				}
+			}
 		}
 		else
 		{
