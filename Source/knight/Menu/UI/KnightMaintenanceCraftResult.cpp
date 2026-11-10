@@ -194,7 +194,8 @@ void UKnightMaintenanceWidget::RefreshCraftingAfterTransaction()
 		{
 			const auto* Part = Entry->GetPart(); const auto* Recipe = Entry->GetRecipe();
 			const int32 Owned = Progression->GetItemCount(Part);
-			const auto State = Loadout.FindRef(Part->SlotTag) == Part ? EKnightMaintenanceEntryState::Equipped
+			const auto State = Recipe && !Progression->IsCraftRecipeUnlocked(Recipe) ? EKnightMaintenanceEntryState::Locked
+				: Loadout.FindRef(Part->SlotTag) == Part ? EKnightMaintenanceEntryState::Equipped
 				: Owned > 0 ? EKnightMaintenanceEntryState::Owned
 				: Progression->CanCraftPart(Recipe) ? EKnightMaintenanceEntryState::Craftable : EKnightMaintenanceEntryState::MissingMaterials;
 			Entry->SetEntry(Part, Recipe, State, Owned);

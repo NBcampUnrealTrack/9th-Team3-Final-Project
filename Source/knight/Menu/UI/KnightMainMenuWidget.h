@@ -44,6 +44,7 @@ class KNIGHT_API UKnightMainMenuWidget : public UKnightMenuWidgetBase
 {
 	GENERATED_BODY()
 	friend struct FKnightMaintenanceCorrectionsCapture;
+	friend struct FKnightCraftUnlockCapture;
 	friend class UknightEquipmentActionCheckCommandlet;
 	friend class UknightMaintenanceEntranceCheckCommandlet;
 	friend class UknightOperationMapCheckCommandlet;

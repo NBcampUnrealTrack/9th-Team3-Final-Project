@@ -54,6 +54,7 @@ class KNIGHT_API UKnightMaintenanceWidget : public UUserWidget
 	GENERATED_BODY()
 	friend class UKnightMaintenanceTransition;
 	friend struct FKnightMaintenanceCorrectionsCapture;
+	friend struct FKnightCraftUnlockCapture;
 	friend class UknightMaintenanceEntranceCheckCommandlet;
 public:
 	static TSubclassOf<UKnightMaintenanceWidget> GetSharedWidgetClass();

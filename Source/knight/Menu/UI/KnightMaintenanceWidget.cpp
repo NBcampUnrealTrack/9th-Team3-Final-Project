@@ -1291,7 +1291,8 @@ void UKnightMaintenanceWidget::RebuildList(bool bRestoreFocus)
 		if (!Entry) return;
 		const int32 Owned = Progression ? Progression->GetItemCount(Part) : 0;
 		EKnightMaintenanceEntryState State = EKnightMaintenanceEntryState::Owned;
-		if (Recipe) State = Owned > 0 ? EKnightMaintenanceEntryState::Owned
+		if (Recipe) State = !(Progression && Progression->IsCraftRecipeUnlocked(Recipe)) ? EKnightMaintenanceEntryState::Locked
+			: Owned > 0 ? EKnightMaintenanceEntryState::Owned
 			: Progression && Progression->CanCraftPart(Recipe) ? EKnightMaintenanceEntryState::Craftable : EKnightMaintenanceEntryState::MissingMaterials;
 		else if (EffectiveLoadout.FindRef(Part->SlotTag) == Part) State = EKnightMaintenanceEntryState::Equipped;
 		Entry->SetEntry(Part, Recipe, State, Owned);
@@ -2628,7 +2629,9 @@ void UKnightMaintenanceWidget::RefreshDetails()
 	{
 		FText State;
 		FLinearColor Color = Mist;
-		if (bShownEquipped) { State = LOCTEXT("StateEquipped", "장착 중"); Color = Ember; }
+		if (Category == 0 && SelectedRecipe && !(Progression && Progression->IsCraftRecipeUnlocked(SelectedRecipe)))
+			State = LOCTEXT("StateLocked", "미해금");
+		else if (bShownEquipped) { State = LOCTEXT("StateEquipped", "장착 중"); Color = Ember; }
 		else if (Shown && SelectedRecipe)
 		{
 			const bool bCan = Progression && Progression->CanCraftPart(SelectedRecipe);
@@ -2727,16 +2730,18 @@ void UKnightMaintenanceWidget::RefreshDetails()
 	{
 		ExecuteLockReason = FText::GetEmpty();
 		if (!SelectedPart) ExecuteLockReason = LOCTEXT("LockPick", "목록에서 장비를 선택하세요.");
+		else if (Category == 0 && !(Progression && Progression->IsCraftRecipeUnlocked(SelectedRecipe)))
+			ExecuteLockReason = LOCTEXT("LockQuest", "미해금");
 		else if (Category == 0 && Progression && Progression->GetItemCount(SelectedPart) > 0)
 			ExecuteLockReason = LOCTEXT("LockAlreadyOwned", "이미 보유한 장비입니다.");
-		else if (Category == 0 && SelectedRecipe && !SelectedRecipe->RequiredClearedStageId.IsNone()
-			&& !(Progression && Progression->IsStageCleared(SelectedRecipe->RequiredClearedStageId)))
-			ExecuteLockReason = LOCTEXT("LockStage", "필요 스테이지를 먼저 클리어해야 합니다.");
 		else if (Category == 0 && !(SelectedRecipe && Progression && Progression->CanCraftPart(SelectedRecipe)))
 			ExecuteLockReason = LOCTEXT("LockMaterials", "재료가 부족합니다.");
 		else if (Category != 0 && bShownEquipped) ExecuteLockReason = LOCTEXT("LockEquipped", "이미 장착 중입니다.");
 		else if (Category != 0 && !(Progression && Progression->GetItemCount(SelectedPart) > 0)) ExecuteLockReason = LOCTEXT("LockNotOwned", "보유하지 않은 장비입니다.");
 		SetButtonLabel(Btn_Execute, Category == 0 ? LOCTEXT("ActionCraft", "제작") : LOCTEXT("ActionEquip", "장착"));
+		// A prior rejected click must not leave a stale lock notice after a clear or selection change.
+		if (Category == 0 && Txt_Status && Txt_Status->GetText().EqualTo(LOCTEXT("LockQuest", "미해금"))
+			&& !ExecuteLockReason.EqualTo(LOCTEXT("LockQuest", "미해금"))) Txt_Status->SetText(FText::GetEmpty());
 		Btn_Execute->SetVisibility(Category == 0 && !SelectedPart ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 		SetButtonLocked(Btn_Execute, bBusy || !ExecuteLockReason.IsEmpty(), ExecuteLockReason);
 	}

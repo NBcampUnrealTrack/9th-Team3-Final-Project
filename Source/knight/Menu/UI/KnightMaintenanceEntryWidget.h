@@ -18,6 +18,7 @@ enum class EKnightMaintenanceEntryState : uint8
 	Owned,
 	Craftable,
 	MissingMaterials,
+	Locked,
 };
 
 DECLARE_DELEGATE_OneParam(FKnightMaintenanceEntryFocused, UKnightMaintenanceEntryWidget*);

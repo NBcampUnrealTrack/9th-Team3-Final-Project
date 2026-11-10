@@ -239,6 +239,7 @@ namespace
 					Save->EquippedItems.Reset();
 					Save->ExplicitlyEmptySlots.Reset();
 					Save->Money = 913;
+					if (!Recipe->RequiredCompletedQuestId.IsNone()) Save->CompletedQuestIds.Add(Recipe->RequiredCompletedQuestId);
 					for (const FknightItemCost& Cost : Recipe->Costs)
 						Save->ItemCounts.Add(Cost.Item->GetPrimaryAssetId(), Cost.Count + 2);
 					const UknightPartItemDefinition* const EquippedBefore = Progression->GetEquippedPart(Recipe->Result->SlotTag);
@@ -1107,6 +1108,7 @@ namespace
 					if (Missing > 0) Progression->AddItem(Cost.Item, Missing);
 				}
 				const int32 MaterialA = Progression->GetItemCount(Recipe->Costs[0].Item);
+				if (!Recipe->RequiredCompletedQuestId.IsNone()) Progression->RecordQuestCompleted(Recipe->RequiredCompletedQuestId);
 				const int32 MaterialB = Progression->GetItemCount(Recipe->Costs[1].Item);
 				Check(Progression->CanCraftPart(Recipe) && Progression->CraftPart(Recipe)
 					&& Progression->GetItemCount(Recipe->Result) == Before + 1

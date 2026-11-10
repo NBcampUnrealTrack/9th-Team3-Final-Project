@@ -905,11 +905,18 @@ bool UknightProgressionSubsystem::IsSlotExplicitlyEmpty(FGameplayTag SlotTag) co
 	return Save && Save->ExplicitlyEmptySlots.Contains(SlotTag);
 }
 
+bool UknightProgressionSubsystem::IsCraftRecipeUnlocked(const UknightCraftRecipeDefinition* Recipe) const
+{
+	return Recipe && Recipe->Result
+		&& (Recipe->RequiredCompletedQuestId.IsNone() || IsQuestCompleted(Recipe->RequiredCompletedQuestId))
+		&& (Recipe->RequiredClearedStageId.IsNone() || IsStageCleared(Recipe->RequiredClearedStageId));
+}
+
 bool UknightProgressionSubsystem::CanCraftPart(const UknightCraftRecipeDefinition* Recipe) const
 {
 	const UknightSaveGame* const Save = GetSave();
 	if (!Save || !Recipe || !Recipe->Result || !Recipe->Result->GetPrimaryAssetId().IsValid()
-		|| (!Recipe->RequiredClearedStageId.IsNone() && !IsStageCleared(Recipe->RequiredClearedStageId)))
+		|| !IsCraftRecipeUnlocked(Recipe))
 	{
 		return false;
 	}

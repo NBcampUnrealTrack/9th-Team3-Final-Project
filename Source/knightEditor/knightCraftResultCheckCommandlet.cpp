@@ -10,6 +10,7 @@
 #include "Engine/GameInstance.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/UserInterfaceSettings.h"
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "GameFramework/PlayerController.h"
@@ -53,6 +54,10 @@ int32 UknightCraftResultCheckCommandlet::Main(const FString& Params)
 	UWorld* World = GI->GetWorld();
 	// Match this fixture's actual viewport; do not alter the project's engine configuration.
 	TGuardValue<TSubclassOf<UGameViewportClient>> ViewportClass(GEngine->GameViewportClientClass, UCommonGameViewportClient::StaticClass());
+	// This render-target fixture has no native window or hardware pointer. Keep project cursor
+	// configuration intact and skip native cursor loading only for the lifetime of this check.
+	auto* UISettings = GetMutableDefault<UUserInterfaceSettings>();
+	TGuardValue<decltype(UISettings->HardwareCursors)> OffscreenCursors(UISettings->HardwareCursors, decltype(UISettings->HardwareCursors){});
 	UGameViewportClient* Viewport = NewObject<UCommonGameViewportClient>(GEngine);
 	GI->GetWorldContext()->GameViewport = Viewport;
 	Viewport->Init(*GI->GetWorldContext(), GI, false); // No OS window or interactive viewport.
@@ -103,6 +108,7 @@ int32 UknightCraftResultCheckCommandlet::Main(const FString& Params)
 		UknightSaveGame* Save = Saves->GetSaveGame();
 		// Fixture prerequisite only, never a production save or asset edit.
 		if (!Recipe->RequiredClearedStageId.IsNone()) Save->StageRecords.FindOrAdd(Recipe->RequiredClearedStageId).ClearCount = 1;
+		if (!Recipe->RequiredCompletedQuestId.IsNone()) Save->CompletedQuestIds.Add(Recipe->RequiredCompletedQuestId);
 		Progression->AddMoney(1234);
 		if (bFund) for (const auto& Cost : Recipe->Costs) Progression->AddItem(Cost.Item, Cost.Count + 10);
 		DrainSave(); Widget->Open(EKnightMaintenanceDestination::Crafting); Widget->SetSlot(Recipe->Result->SlotTag, false);
