@@ -943,6 +943,14 @@ void AknightMonsterCharacterBase::UpdateEnrageFinale()
 		{
 			return;
 		}
+		if (MonsterDefinition->EnrageFinaleMaxHealthRatio < 1.f)
+		{
+			const UknightCoreAttributeSet* const CoreSet = AbilitySystemComponent->GetSet<UknightCoreAttributeSet>();
+			if (CoreSet && CoreSet->GetMaxHealth() > 0.f && CoreSet->GetHealth() > CoreSet->GetMaxHealth() * MonsterDefinition->EnrageFinaleMaxHealthRatio)
+			{
+				return;
+			}
+		}
 		// 효과가 끝나도 분노 태그가 떨어지지 않게 직접 붙여 두고, 마무리 공격이 끝나면 뗀다.
 		AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Monster_Enraged);
 		AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Monster_EnrageFinale);

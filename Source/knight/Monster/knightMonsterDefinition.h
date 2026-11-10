@@ -223,6 +223,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageFinaleAttack != nullptr", ClampMin=0, Units="s"))
 	float EnrageFinaleLeadTime = 8.f;
 
+	/**
+	 * 체력이 최대 체력의 이 비율 이하일 때만 EnrageFinaleAttack을 쓴다(흑관 결정 거두기: 0.4). 1이면 항상 쓴다.
+	 * 분노 중 체력이 이 아래로 떨어지면 그 분노부터 쓴다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageFinaleAttack != nullptr", ClampMin=0, ClampMax=1))
+	float EnrageFinaleMaxHealthRatio = 1.f;
+
 	/** 분노에 들어가기 전에 날아오른다(잔향: 공명해방 포효를 공중에서). 공중 턴(AirTurn)이 있는 몬스터만. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	bool bEnrageTakeOffFirst = false;

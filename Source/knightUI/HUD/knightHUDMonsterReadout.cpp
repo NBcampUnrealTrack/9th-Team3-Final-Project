@@ -415,10 +415,12 @@ void UknightHUDMonsterReadout::PaintWeakPoints(const FGeometry& Geometry, FSlate
 	const UknightMonsterPartComponent* const Parts = Monster ? Monster->GetPartComponent() : nullptr;
 	const UknightMonsterDefinition* const Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
 	APlayerController* const PC = GetOwningPlayer();
-	if (!ASC || !Parts || !Definition || !Definition->PartData || !PC || !PC->PlayerCameraManager || Monster->IsDead() || !IsDown(*ASC))
+	if (!ASC || !Parts || !Definition || !Definition->PartData || !PC || !PC->PlayerCameraManager || Monster->IsDead())
 	{
 		return;
 	}
+	// 다운 중에는 모든 약점을, 그 밖에는 태그로 드러난 약점(흑관 결정 거두기의 목 아래)만 표시한다.
+	const bool bDown = IsDown(*ASC);
 	const USkeletalMeshComponent* const Mesh = Monster->GetMesh();
 	const float Scale = FMath::Max(UWidgetLayoutLibrary::GetViewportScale(this), KINDA_SMALL_NUMBER);
 	const FVector CameraLocation = PC->PlayerCameraManager->GetCameraLocation();
@@ -428,7 +430,7 @@ void UknightHUDMonsterReadout::PaintWeakPoints(const FGeometry& Geometry, FSlate
 	const knightHUDDraw::FScreenLook Look = GetScreenLook();
 	for (const FknightMonsterPartDefinition& Part : Definition->PartData->Parts)
 	{
-		if (Parts->GetDamageMultiplier(Part.PartTag) < WeakPointMultiplier
+		if (Parts->GetDamageMultiplier(Part.PartTag) < WeakPointMultiplier || (!bDown && Part.ExposedTags.IsEmpty())
 			|| (!Part.ExposedTags.IsEmpty() && !ASC->HasAnyMatchingGameplayTags(Part.ExposedTags)))
 		{
 			continue;

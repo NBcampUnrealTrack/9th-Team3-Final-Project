@@ -114,10 +114,12 @@ void AknightMonsterCrystal::IgnoreMonsterCapsule(AActor* Actor)
 
 void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
 {
-	if (State != EknightCrystalState::Normal)
+	// 이미 오염된 결정은 오염 시간만 처음부터 다시 센다(결정 거두기가 남은 결정을 모두 오염시킬 때).
+	if (State != EknightCrystalState::Normal && State != EknightCrystalState::Contaminated)
 	{
 		return;
 	}
+	const bool bNewlyContaminated = State == EknightCrystalState::Normal;
 	if (InSource && Source.Get() != InSource)
 	{
 		if (AknightMonsterCharacterBase* const Old = Source.Get())
@@ -131,7 +133,7 @@ void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
 			.AddUObject(this, &ThisClass::HandleSourceEnragedChanged);
 	}
 	SetState(EknightCrystalState::Contaminated);
-	if (ContaminateSound)
+	if (bNewlyContaminated && ContaminateSound)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, ContaminateSound, GetActorLocation());
 	}
@@ -142,7 +144,10 @@ void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
 			SetState(EknightCrystalState::Normal);
 		}
 	}), ContaminatedTime, false);
-	UE_LOG(LogknightAI, Log, TEXT("%s: contaminated by %s."), *GetName(), *GetNameSafe(InSource));
+	if (bNewlyContaminated)
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: contaminated by %s."), *GetName(), *GetNameSafe(InSource));
+	}
 }
 
 void AknightMonsterCrystal::StartPrime()
@@ -183,6 +188,29 @@ void AknightMonsterCrystal::ExpireSeed()
 	{
 		Destroy();
 	}
+}
+
+bool AknightMonsterCrystal::Absorb()
+{
+	if (State != EknightCrystalState::Normal && State != EknightCrystalState::Contaminated)
+	{
+		return false;
+	}
+	GetWorldTimerManager().ClearTimer(StateTimer);
+	SetState(EknightCrystalState::Broken);
+	Prime = 0.f;
+	Contamination = 0.f;
+	UpdateMaterial();
+	Mesh->SetVisibility(false, true);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	UE_LOG(LogknightAI, Log, TEXT("%s: absorbed."), *GetName());
+	if (bSeed)
+	{
+		SetLifeSpan(0.1f);
+		return true;
+	}
+	TryScheduleRestore();
+	return true;
 }
 
 void AknightMonsterCrystal::Restore()
