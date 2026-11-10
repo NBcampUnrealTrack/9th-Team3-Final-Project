@@ -396,6 +396,14 @@ public:
 	float TurnMontageMaxSpeed = 0.f;
 
 	/**
+	 * 걸어서 출발할 때(추적 시작 등) 가려는 방향이 TurnMontageMinAngle 이상 벗어나 있으면 먼저 회전 몽타주로 돌고 걷는다.
+	 * 꺼져 있으면 걸으면서 이동 방향 회전(Rotation Rate)으로 돈다. 앞발이 몸 중심에서 먼 큰 몬스터에서 제자리 코드 회전으로
+	 * 앞발이 끌리거나 튀는 것을 막는다. 회전 몽타주가 있어야 한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn")
+	bool bTurnMontageBeforeMove = false;
+
+	/**
 	 * 등장할 때 셰이더 파이프라인(PSO)을 미리 준비해 둘 이펙트(브레스, 땅울림 먼지). 처음 쓰일 때 셰이더를 즉석에서 만드느라
 	 * 한 프레임이 튀는 것을 막는다. 몽타주 노티파이로 처음 등장하는 Niagara를 넣는다.
 	 */

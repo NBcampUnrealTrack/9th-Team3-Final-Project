@@ -12,7 +12,8 @@
 
 #define LOCTEXT_NAMESPACE "knightRootMotionLibrary"
 
-UAnimSequence* UknightRootMotionLibrary::BakeRootMotionFromBone(UAnimSequence* Source, FName Bone, float HoldAfterTime, const FString& PackagePath, const bool bForwardOnly)
+UAnimSequence* UknightRootMotionLibrary::BakeRootMotionFromBone(UAnimSequence* Source, FName Bone, float HoldAfterTime, const FString& PackagePath, const bool bForwardOnly,
+	const bool bKeepBoneOffset)
 {
 	const USkeleton* const Skeleton = Source ? Source->GetSkeleton() : nullptr;
 	if (!Skeleton)
@@ -55,6 +56,9 @@ UAnimSequence* UknightRootMotionLibrary::BakeRootMotionFromBone(UAnimSequence* S
 	const int32 HoldKey = HoldAfterTime < 0.f ? NumKeys - 1
 		: FMath::Clamp(FrameRate.AsFrameTime(HoldAfterTime).RoundToFrame().Value, 0, NumKeys - 1);
 	const FVector BoneStart = (ReadLocal(Bone, BoneIndex, 0) * ReadLocal(RootName, 0, 0)).GetLocation();
+	// 첫 프레임에 루트에서 본 Bone의 수평 위치. bKeepBoneOffset이면 매 프레임 루트 회전을 따라 이 자리에 둔다.
+	FVector BoneOffsetFromRoot = ReadLocal(Bone, BoneIndex, 0).GetLocation();
+	BoneOffsetFromRoot.Z = 0.0;
 	FVector RootOffset = FVector::ZeroVector;
 
 	TArray<FVector> RootPositions, BonePositions, RootScales, BoneScales;
@@ -66,9 +70,11 @@ UAnimSequence* UknightRootMotionLibrary::BakeRootMotionFromBone(UAnimSequence* S
 		if (Key <= HoldKey)
 		{
 			// 몸이 움직인 수평 거리만 루트로 옮긴다. 높이는 몸에 남겨 루트가 땅을 벗어나지 않게 한다.
-			RootOffset = BoneComponent.GetLocation() - BoneStart;
+			RootOffset = bKeepBoneOffset
+				? BoneComponent.GetLocation() - RootLocal.GetRotation().RotateVector(BoneOffsetFromRoot) - RootLocal.GetLocation()
+				: BoneComponent.GetLocation() - BoneStart;
 			RootOffset.Z = 0.0;
-			if (bForwardOnly)
+			if (bForwardOnly && !bKeepBoneOffset)
 			{
 				RootOffset.Y = 0.0;
 			}
@@ -78,8 +84,17 @@ UAnimSequence* UknightRootMotionLibrary::BakeRootMotionFromBone(UAnimSequence* S
 
 		// 뼈의 컴포넌트 공간 위치: 수평은 "새 루트 + 첫 프레임 위치"(HoldKey 뒤의 되돌아오기는 버림), 높이·회전은 원본.
 		FTransform NewBoneComponent = BoneComponent;
-		const double BoneY = bForwardOnly ? BoneComponent.GetLocation().Y : BoneStart.Y + RootOffset.Y;
-		NewBoneComponent.SetLocation(FVector(BoneStart.X + RootOffset.X, BoneY, BoneComponent.GetLocation().Z));
+		if (bKeepBoneOffset)
+		{
+			// 머문 뒤(HoldKey 이후)에도 지금 루트 회전 기준 첫 프레임 자리에 둔다. 높이·회전은 원본.
+			const FVector Kept = NewRoot.GetLocation() + RootLocal.GetRotation().RotateVector(BoneOffsetFromRoot);
+			NewBoneComponent.SetLocation(FVector(Kept.X, Kept.Y, BoneComponent.GetLocation().Z));
+		}
+		else
+		{
+			const double BoneY = bForwardOnly ? BoneComponent.GetLocation().Y : BoneStart.Y + RootOffset.Y;
+			NewBoneComponent.SetLocation(FVector(BoneStart.X + RootOffset.X, BoneY, BoneComponent.GetLocation().Z));
+		}
 		const FTransform NewBoneLocal = NewBoneComponent.GetRelativeTransform(NewRoot);
 
 		RootPositions.Add(NewRoot.GetLocation());

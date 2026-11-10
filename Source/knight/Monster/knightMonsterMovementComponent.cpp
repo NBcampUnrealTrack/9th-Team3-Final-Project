@@ -2,9 +2,13 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Animation/AnimInstance.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterDefinition.h"
 #include "Monster/knightMonsterTargetingComponent.h"
+#include "Monster/knightMonsterTurn.h"
 #include "System/knightGameplayTags.h"
 
 UknightMonsterMovementComponent::UknightMonsterMovementComponent(const FObjectInitializer& ObjectInitializer)
@@ -92,6 +96,64 @@ bool UknightMonsterMovementComponent::ApplyRequestedMove(float DeltaTime, float 
 		Velocity = Velocity.GetSafeNormal() * OldVelocity.Size();
 	}
 	return bApplied;
+}
+
+void UknightMonsterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
+{
+	if (TryStartMoveTurn())
+	{
+		// 회전 몽타주가 다음 프레임부터 루트 모션으로 옮긴다. 이번 프레임은 출발하지 않는다.
+		Velocity.X = 0.0;
+		Velocity.Y = 0.0;
+		return;
+	}
+	Super::CalcVelocity(DeltaTime, Friction, bFluid, BrakingDeceleration);
+
+	// 걸으려 할 때만(입력 가속이나 AI 요청 속도가 있을 때) 제한한다. 밀려나며 미끄러지는 감속은 건드리지 않는다.
+	const AActor* const Owner = GetOwner();
+	if (FacingMoveAngle <= 0.f || !Owner || !IsMovingOnGround() || HasAnimRootMotion() || (Acceleration.IsNearlyZero() && !bHasRequestedVelocity))
+	{
+		return;
+	}
+	// 몸이 다 돌기 전에는 정면 쪽으로만 걷는다. 회전(Orient to Movement)은 가속·요청 속도 방향을 보고 돌아서 그대로 타깃 쪽으로 돈다.
+	const FVector Forward = Owner->GetActorForwardVector().GetSafeNormal2D();
+	const FVector MoveDir = Velocity.GetSafeNormal2D();
+	if (Forward.IsNearlyZero() || MoveDir.IsNearlyZero())
+	{
+		return;
+	}
+	const float Angle = FMath::RadiansToDegrees(FMath::Atan2(FVector::CrossProduct(Forward, MoveDir).Z, FVector::DotProduct(Forward, MoveDir)));
+	const float Excess = FMath::Abs(Angle) - FacingMoveAngle;
+	if (Excess > 0.f)
+	{
+		const FVector Clamped = Forward.RotateAngleAxis(FMath::Sign(Angle) * FacingMoveAngle, FVector::UpVector);
+		const float Speed2D = Velocity.Size2D() * FMath::Max(FacingMoveMinSpeedRatio, FMath::Cos(FMath::DegreesToRadians(Excess)));
+		Velocity = FVector(Clamped.X * Speed2D, Clamped.Y * Speed2D, Velocity.Z);
+	}
+}
+
+bool UknightMonsterMovementComponent::TryStartMoveTurn()
+{
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(CharacterOwner);
+	const UknightMonsterDefinition* const Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
+	if (!Definition || !Definition->bTurnMontageBeforeMove || !IsMovingOnGround() || HasAnimRootMotion() || IsMovementLocked())
+	{
+		return false;
+	}
+	// 출발할 때만 본다. 이미 걷고 있으면 이동 방향 회전과 FacingMoveAngle로 호를 그리며 돈다.
+	if (Velocity.SizeSquared2D() > FMath::Square(0.25f * MaxWalkSpeed))
+	{
+		return false;
+	}
+	const FVector Desired = bHasRequestedVelocity ? RequestedVelocity : Acceleration;
+	const FVector Direction = Desired.GetSafeNormal2D();
+	const UAnimInstance* const AnimInstance = Monster->GetMesh() ? Monster->GetMesh()->GetAnimInstance() : nullptr;
+	if (Direction.IsNearlyZero() || !AnimInstance || AnimInstance->IsAnyMontagePlaying())
+	{
+		return false;
+	}
+	const float Delta = FRotator::NormalizeAxis(Direction.Rotation().Yaw - Monster->GetActorRotation().Yaw);
+	return knightMonsterTurn::StartTurnMontage(*Monster, Delta) != nullptr;
 }
 
 void UknightMonsterMovementComponent::ApplyVelocityBraking(float DeltaTime, float Friction, float BrakingDeceleration)

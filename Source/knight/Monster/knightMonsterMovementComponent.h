@@ -60,6 +60,7 @@ public:
 	virtual void PhysicsRotation(float DeltaTime) override;
 	virtual bool ApplyRequestedMove(float DeltaTime, float MaxAccel, float MaxSpeed, float Friction, float BrakingDeceleration,
 		FVector& OutAcceleration, float& OutRequestedSpeed) override;
+	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
 	virtual void ApplyVelocityBraking(float DeltaTime, float Friction, float BrakingDeceleration) override;
 	virtual void StopMovementImmediately() override;
 
@@ -105,12 +106,29 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster", meta=(ClampMin=0, ClampMax=180, Units="deg"))
 	float SlowTurnStartAngle = 40.f;
 
+	/**
+	 * 0보다 크면 걸어서 이동할 때(추적, 둘레 걷기) 이동 방향을 몸 정면에서 이 각도 안으로 제한한다. 타깃이 옆·뒤에 있을 때 몸은 돌면서도
+	 * 이동은 처음부터 타깃 쪽으로 해서 옆으로 미끄러지는 대신, 정면 쪽으로 걸으며 호를 그려 돈다. 0이면 끈다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster|Facing Move", meta=(ClampMin=0, ClampMax=180, Units="deg"))
+	float FacingMoveAngle = 0.f;
+
+	/**
+	 * 가려는 방향이 FacingMoveAngle보다 더 벗어나 있으면 속도를 cos(벗어난 각 - FacingMoveAngle)배로 줄이되 이 비율보다는 줄이지 않는다.
+	 * 뒤로 가려 할 때 정면으로 멀리 걸어가 버리지 않고 거의 제자리에서 돌게 한다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster|Facing Move", meta=(ClampMin=0, ClampMax=1, EditCondition="FacingMoveAngle > 0"))
+	float FacingMoveMinSpeedRatio = 0.25f;
+
 	/** TurnTowards의 회전 가속·감속(도/초²). 0이면 처음부터 TurnRate로 돌고 바로 멈춘다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster", meta=(ClampMin=0))
 	float TurnAcceleration = 480.f;
 
 private:
 	UAbilitySystemComponent* GetOwnerASC() const;
+
+	/** 몬스터 정의의 bTurnMontageBeforeMove: 걸어서 출발하려는 방향이 많이 벗어나 있으면 회전 몽타주를 재생한다. 재생했으면 true. */
+	bool TryStartMoveTurn();
 
 	mutable TWeakObjectPtr<UAbilitySystemComponent> CachedASC;
 
