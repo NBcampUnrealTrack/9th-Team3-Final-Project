@@ -304,7 +304,10 @@ void UknightAnimInstance::NativeThreadSafeUpdateAnimation(float DeltaSeconds)
 {
 	Super::NativeThreadSafeUpdateAnimation(DeltaSeconds);
 	Velocity = CachedVelocity;
-	GroundSpeed = bCachedPlayingRootMotion ? 0.f : CachedVelocity.Size2D();
+	const float TargetGroundSpeed = bCachedPlayingRootMotion ? 0.f : CachedVelocity.Size2D();
+	GroundSpeed = GroundSpeedFallRate > 0.f && TargetGroundSpeed < GroundSpeed
+		? FMath::Max(TargetGroundSpeed, GroundSpeed - GroundSpeedFallRate * DeltaSeconds)
+		: TargetGroundSpeed;
 	bIsFalling = bCachedIsFalling;
 	bHasAcceleration = bCachedHasAcceleration;
 }
