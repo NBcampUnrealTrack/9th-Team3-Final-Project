@@ -194,7 +194,7 @@ void StartQuestProgressionCheck(const TArray<FString>& Args, UWorld* World)
 	Run->Deadline = FPlatformTime::Seconds() + 120;
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Run](float Delta) { return Run->Tick(Delta); }), .1f);
 }
-FAutoConsoleCommandWithWorldAndArgs Command(TEXT("knight.QuestProgressionCheck"), TEXT("Isolated quest prerequisite/save compatibility checks: Seed or Restore."),
+FAutoConsoleCommandWithWorldAndArgs QuestProgressionCheckCommand(TEXT("knight.QuestProgressionCheck"), TEXT("Isolated quest prerequisite/save compatibility checks: Seed or Restore."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&StartQuestProgressionCheck), ECVF_Cheat);
 }
 #endif

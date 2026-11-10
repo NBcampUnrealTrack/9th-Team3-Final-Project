@@ -64,7 +64,7 @@ struct FRun : TSharedFromThis<FRun>
         FPlatformMisc::RequestExit(false);return false;
     }
 };
-static FAutoConsoleCommandWithWorldAndArgs Command(TEXT("knight.UI.CaptureSettings"),TEXT("Isolated SettingsStatic capture; output folder required."),
+static FAutoConsoleCommandWithWorldAndArgs SettingsCaptureCommand(TEXT("knight.UI.CaptureSettings"),TEXT("Isolated SettingsStatic capture; output folder required."),
     FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args,UWorld* World)
     {
         FString UserDir,Namespace;
