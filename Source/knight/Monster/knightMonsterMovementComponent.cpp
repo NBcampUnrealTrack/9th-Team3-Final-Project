@@ -28,6 +28,7 @@ UknightMonsterMovementComponent::UknightMonsterMovementComponent(const FObjectIn
 
 	LockTags.AddTag(knightGameplayTags::State_Monster_Reacting);
 	LockTags.AddTag(knightGameplayTags::State_Dead);
+	LockTags.AddTag(knightGameplayTags::State_Monster_HoldPosition);
 	SlowTags.AddTag(knightGameplayTags::State_Monster_Exhausted);
 }
 

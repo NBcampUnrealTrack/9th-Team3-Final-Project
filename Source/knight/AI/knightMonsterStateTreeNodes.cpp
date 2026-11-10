@@ -84,7 +84,9 @@ void FknightStateTreeMonsterTargetEvaluator::Update(FInstanceDataType& InstanceD
 		InstanceData.HealthPercent = MaxHealth > 0.f ? Health / MaxHealth : 0.f;
 		InstanceData.bEnraged = ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged);
 		InstanceData.bExhausted = ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Exhausted);
-		InstanceData.bIsReacting = ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting);
+		// 제자리를 지키는 기술(State.Monster.HoldPosition)도 반응처럼 기다린다. StateTree 밖에서 발동해 공격 상태가 붙잡아 두지 않기 때문이다.
+		InstanceData.bIsReacting = ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting)
+			|| ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_HoldPosition);
 	}
 
 	if (const UknightMonsterDefinition* const Definition = Monster ? Monster->GetMonsterDefinition() : nullptr)

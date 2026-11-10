@@ -256,6 +256,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Progression")
 	bool CanCraftPart(const UknightCraftRecipeDefinition* Recipe) const;
 
+	/** Read-only progression gate, independent of ownership and available materials. */
+	UFUNCTION(BlueprintPure, Category="Knight|Crafting")
+	bool IsCraftRecipeUnlocked(const UknightCraftRecipeDefinition* Recipe) const;
+
 	/** Atomic single-save transaction. Never equips the result. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Progression")
 	bool CraftPart(const UknightCraftRecipeDefinition* Recipe);

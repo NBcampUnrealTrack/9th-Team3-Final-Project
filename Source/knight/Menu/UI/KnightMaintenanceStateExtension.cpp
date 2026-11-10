@@ -39,6 +39,14 @@ void UKnightMaintenanceStateExtension::NavigationFocus(UCommonButtonBase* Button
 		}
 }
 
+void UKnightMaintenanceStateExtension::SetCraftLocked(UCommonButtonBase* Button, bool bLocked)
+{
+	Enable(Button);
+	if (Button)
+		if (UImage* Shade = Button->GetOrAddExtension<UKnightMaintenanceStateExtension>().CraftLockShade)
+			Shade->SetVisibility(bLocked ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+}
+
 void UKnightMaintenanceStateExtension::SetFocusOutlineEnabled(UCommonButtonBase* Button, bool bEnabled)
 {
 	Enable(Button);
@@ -81,6 +89,14 @@ void UKnightMaintenanceStateExtension::EnsureLayers()
 	AdornerSlot->SetHorizontalAlignment(HAlign_Fill); AdornerSlot->SetVerticalAlignment(VAlign_Fill);
 	UCanvasPanel* Adorners = Tree->ConstructWidget<UCanvasPanel>();
 	AdornerFrame->SetContent(Adorners);
+	// Row-local visual only: the row remains selectable and its selection edge stays above the shade.
+	CraftLockShade = Tree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("CraftLockShade"));
+	CraftLockShade->SetBrush(*FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")));
+	CraftLockShade->SetColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, .45f));
+	CraftLockShade->SetVisibility(ESlateVisibility::Collapsed);
+	UCanvasPanelSlot* ShadeSlot = Adorners->AddChildToCanvas(CraftLockShade);
+	ShadeSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+	ShadeSlot->SetOffsets(FMargin(0.f));
 	SelectionEdge = Tree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("MaintenanceSelectionEdge"));
 	FSlateBrush Edge = *FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
 	Edge.ImageSize = FVector2D(3.f, 1.f);
