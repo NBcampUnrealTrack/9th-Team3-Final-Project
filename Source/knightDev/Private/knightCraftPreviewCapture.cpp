@@ -29,6 +29,9 @@
 #include "System/knightGameplayTags.h"
 #include "UnrealClient.h"
 #include "UObject/StrongObjectPtr.h"
+#include "StaticMeshResources.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
 
 struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 {
@@ -44,6 +47,97 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 	float StoppedYaw = 0.f;
 	TMap<FGameplayTag, FPrimaryAssetId> OriginalEquipment;
 	TMap<FPrimaryAssetId, int32> OriginalItems;
+	bool bDirectionsOnly = false;
+	int32 DirectionCase = 0, DirectionPhase = 0;
+	FVector SurfaceLocal;
+	FVector2D SurfaceBefore, CursorDelta;
+	FTransform CameraBefore;
+	FTransform HangarCameraBefore;
+	FVector2D ProjectSurface(UKnightEquipmentPreviewWidget* Preview) const
+	{
+		const FVector P = Preview->Capture->GetComponentTransform().InverseTransformPosition(
+			Preview->Model->GetComponentTransform().TransformPosition(SurfaceLocal));
+		const FVector2D Size = Preview->GetCachedGeometry().GetLocalSize();
+		const double TanH = FMath::Tan(FMath::DegreesToRadians(Preview->Capture->FOVAngle * .5));
+		return Preview->GetCachedGeometry().LocalToAbsolute(FVector2D(
+			.5 + P.Y / (P.X * TanH) * .5, .5 - P.Z / (P.X * TanH / (Size.X / Size.Y)) * .5) * Size);
+	}
+	bool PickSurface(UKnightEquipmentPreviewWidget* Preview)
+	{
+		// Ray-test actual rendered triangles, without enabling collision in the preview world.
+		const auto& LOD = Preview->Model->GetStaticMesh()->GetRenderData()->LODResources[0];
+		const auto Indices = LOD.IndexBuffer.GetArrayView();
+		const FTransform Transform = Preview->Model->GetComponentTransform();
+		const FVector Start = Preview->Capture->GetComponentLocation();
+		const FVector End = Start + Preview->Capture->GetForwardVector() * Start.Size() * 2.;
+		double Best = TNumericLimits<double>::Max();
+		for (int32 I = 0; I + 2 < Indices.Num(); I += 3)
+		{
+			FVector Hit, Normal;
+			if (FMath::SegmentTriangleIntersection(Start, End,
+				Transform.TransformPosition(FVector(LOD.VertexBuffers.PositionVertexBuffer.VertexPosition(Indices[I]))),
+				Transform.TransformPosition(FVector(LOD.VertexBuffers.PositionVertexBuffer.VertexPosition(Indices[I + 1]))),
+				Transform.TransformPosition(FVector(LOD.VertexBuffers.PositionVertexBuffer.VertexPosition(Indices[I + 2]))), Hit, Normal))
+			{
+				const double Distance = FVector::DistSquared(Start, Hit);
+				if (Distance < Best) { Best = Distance; SurfaceLocal = Transform.InverseTransformPosition(Hit); }
+			}
+		}
+		return Best < TNumericLimits<double>::Max();
+	}
+	bool TickDirections(UKnightMaintenanceWidget* UI)
+	{
+		auto* Preview = UI->CraftingPreview.Get();
+		if (!Preview || !Preview->Model) { Check(false, TEXT("direction check has real model")); return Finish(); }
+		const FVector2D Deltas[] = { { 30, 0 }, { -30, 0 }, { 0, -30 }, { 0, 30 } };
+		const TCHAR* Names[] = { TEXT("Right"), TEXT("Left"), TEXT("Up"), TEXT("Down") };
+		const float Yaws[] = { 0.f, 90.f, 180.f, 270.f };
+		const int32 Direction = DirectionCase % 4, Pose = DirectionCase / 4;
+		const FString Name = FString::Printf(TEXT("Pose%d_%s"), Pose, Names[Direction]);
+		if (DirectionPhase == 0)
+		{
+			Preview->Yaw = Yaws[Pose]; Preview->Pitch = 0.f; Preview->PendingFrames = 1;
+		}
+		else if (DirectionPhase == 1)
+		{
+			if (!Check(PickSurface(Preview), TEXT("picked visible center surface on actual mesh triangles"))) return Finish();
+			SurfaceBefore = ProjectSurface(Preview); CameraBefore = Preview->Capture->GetComponentTransform();
+			const APlayerCameraManager* Camera = UI->GetOwningPlayer()->PlayerCameraManager;
+			HangarCameraBefore = FTransform(Camera->GetCameraRotation(), Camera->GetCameraLocation());
+			Move(SurfaceBefore, false); Press();
+			Check(Preview->bDragging && Preview->HasMouseCapture(), TEXT("real Slate press captures preview"));
+			Capture(Name + TEXT("_Before.png"));
+		}
+		else if (DirectionPhase == 2)
+		{
+			CursorDelta = Deltas[Direction];
+			const auto& Geometry = Preview->GetCachedGeometry();
+			Move(Geometry.LocalToAbsolute(Geometry.AbsoluteToLocal(Pointer) + CursorDelta), true);
+			Release();
+		}
+		else
+		{
+			const FVector2D Motion = ProjectSurface(Preview) - SurfaceBefore;
+			Report += FString::Printf(TEXT("%s cursor=(%.2f,%.2f) surface=(%.2f,%.2f) yaw=%.2f pitch=%.2f\n"),
+				*Name, CursorDelta.X, CursorDelta.Y, Motion.X, Motion.Y, Preview->Yaw, Preview->Pitch);
+			Check(FVector2D::DotProduct(Motion, CursorDelta) > 1., *FString::Printf(TEXT("%s grabbed surface follows cursor"), *Name));
+			Check(Preview->Capture->GetComponentTransform().Equals(CameraBefore) && Preview->Model->Bounds.Origin.Size() < .01,
+				TEXT("camera and model center stay fixed"));
+			const APlayerCameraManager* Camera = UI->GetOwningPlayer()->PlayerCameraManager;
+			Check(FTransform(Camera->GetCameraRotation(), Camera->GetCameraLocation()).Equals(HangarCameraBefore), TEXT("hangar camera unaffected"));
+			Check(!Preview->bDragging && !Preview->HasMouseCapture(), TEXT("release ends drag"));
+			Check(FMath::IsNearlyEqual(FMath::Abs(Preview->Pitch), Direction >= 2 ? 10.5f : 0.f, .01f), TEXT("vertical sensitivity unchanged"));
+			Check(FMath::IsNearlyEqual(FMath::Abs(FMath::UnwindDegrees(Preview->Yaw - Yaws[Pose])), Direction < 2 ? 13.5f : 0.f, .01f), TEXT("horizontal sensitivity unchanged"));
+			Capture(Name + TEXT("_After.png"));
+			if (++DirectionCase >= 16)
+			{
+				// Allow the final requested rendered frame to complete before exiting.
+				Step = 17; Next = FPlatformTime::Seconds() + 2.; return true;
+			}
+			DirectionPhase = -1;
+		}
+		++DirectionPhase; Next = FPlatformTime::Seconds() + .6; return true;
+	}
 	bool Check(bool Pass, const TCHAR* What)
 	{
 		Report += FString::Printf(TEXT("%s %s\n"), Pass ? TEXT("PASS") : TEXT("FAIL"), What);
@@ -94,6 +188,7 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 		if (Step > 1 && !Menu) return true;
 		if (Step > 2 && (!UI || UI->IsTransitionActive())) return true;
 		auto* Preview = UI ? UI->CraftingPreview.Get() : nullptr;
+		if (bDirectionsOnly && Step == 4) return TickDirections(UI);
 		switch (Step)
 		{
 		case 0:
@@ -109,6 +204,11 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 		case 2: Menu->ShowPage(EKnightMainMenuPage::Maintenance); Menu->OpenMaintenanceDestination(EKnightMaintenanceDestination::Crafting); break;
 		case 3:
 			if (!Check(Preview && !Parts.IsEmpty(), TEXT("real crafting screen creates runtime preview"))) return Finish();
+			if (bDirectionsOnly)
+			{
+				for (const auto* Part : Parts) if (Part->GetName() == TEXT("DA_Equipment_Janyeol_HeadA")) { Select(UI, Part); break; }
+				break;
+			}
 			Select(UI, Parts[PartIndex]); break;
 		case 4:
 		{
@@ -202,9 +302,10 @@ static FAutoConsoleCommandWithWorldAndArgs CraftPreviewCaptureCommand(
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		FString UserDir;
-		if (!World || Args.Num() != 1 || !FParse::Value(FCommandLine::Get(), TEXT("UserDir="), UserDir)
+		if (!World || Args.IsEmpty() || Args.Num() > 2 || !FParse::Value(FCommandLine::Get(), TEXT("UserDir="), UserDir)
 			|| !UserDir.Contains(TEXT("CraftPreviewTest")) || !FPaths::ProjectSavedDir().Contains(TEXT("CraftPreviewTest"))) return;
 		auto Run = MakeShared<FKnightCraftPreviewCapture>(); Run->Instance = World->GetGameInstance(); Run->Out = Args[0];
+		Run->bDirectionsOnly = Args.Num() == 2 && Args[1] == TEXT("Directions");
 		Run->Deadline = FPlatformTime::Seconds() + 300; Run->Next = FPlatformTime::Seconds() + 5;
 		IFileManager::Get().MakeDirectory(*Run->Out, true);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Run](float DT) { return Run->Tick(DT); }));

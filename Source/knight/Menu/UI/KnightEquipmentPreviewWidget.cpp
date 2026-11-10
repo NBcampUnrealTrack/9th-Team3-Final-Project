@@ -150,7 +150,10 @@ void UKnightEquipmentPreviewWidget::ClearPreview()
 
 void UKnightEquipmentPreviewWidget::UpdateModelAndCamera(float Aspect)
 {
-	const FQuat Rotation = FRotator(Pitch, Yaw + 115.f, 0.f).Quaternion() * AuthoredOrientation;
+	// Capture looks along +X: screen right is +Y. Apply the screen-up tilt after
+	// yaw so its axis cannot turn with the model and reverse on the back side.
+	const FQuat ScreenTilt(FVector::YAxisVector, FMath::DegreesToRadians(Pitch));
+	const FQuat Rotation = ScreenTilt * FRotator(0.f, Yaw + 115.f, 0.f).Quaternion() * AuthoredOrientation;
 	const FBoxSphereBounds Bounds = Model->GetStaticMesh()->GetBounds();
 	const FVector Scale = Model->GetComponentScale();
 	Model->SetWorldRotation(Rotation);
@@ -211,7 +214,8 @@ FReply UKnightEquipmentPreviewWidget::NativeOnMouseMove(const FGeometry& Geometr
 	}
 	const FVector2D Position = Geometry.AbsoluteToLocal(Event.GetScreenSpacePosition());
 	const FVector2D Delta = Position - LastPointer; LastPointer = Position;
-	Yaw = FMath::UnwindDegrees(Yaw + Delta.X * .45f);
+	// A negative yaw carries the camera-facing surface toward screen right (+Y).
+	Yaw = FMath::UnwindDegrees(Yaw - Delta.X * .45f);
 	Pitch = FMath::Clamp(Pitch - Delta.Y * .35f, -65.f, 65.f);
 	PendingFrames = 1;
 	return FReply::Handled();
