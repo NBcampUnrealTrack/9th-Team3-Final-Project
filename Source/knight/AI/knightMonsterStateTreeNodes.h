@@ -64,7 +64,7 @@ struct FknightMonsterTargetEvaluatorInstanceData
 	UPROPERTY(EditAnywhere, Category="Output")
 	bool bExhausted = false;
 
-	/** 반응(다운, 경직, 포효)이 진행 중이다: State.Monster.Reacting. 행동하지 말고 기다린다. */
+	/** 반응(다운, 경직, 포효)이나 제자리를 지키는 기술이 진행 중이다: State.Monster.Reacting / HoldPosition. 행동하지 말고 기다린다. */
 	UPROPERTY(EditAnywhere, Category="Output")
 	bool bIsReacting = false;
 

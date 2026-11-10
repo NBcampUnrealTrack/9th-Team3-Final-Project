@@ -37,6 +37,8 @@ UknightGameplayAbility_MonsterCrystalAbsorb::UknightGameplayAbility_MonsterCryst
 	BlastDamageEffect = UknightGameplayEffect_TrueDamage::StaticClass();
 	// 분노 마무리로만 나온다. AI가 직접 고르지 않는다.
 	Selection.bOnlyAsFollowUp = true;
+	// 결정을 거두는 동안 플레이어를 쫓거나 돌지 않는다.
+	bHoldPosition = true;
 	Selection.MaxRange = 99999.f;
 	Selection.MaxAngle = 180.f;
 	// 제자리에서 시전한다.

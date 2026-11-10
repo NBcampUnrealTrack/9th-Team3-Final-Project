@@ -4,6 +4,8 @@
 #include "AbilitySystemGlobals.h"
 #include "Abilities/Tasks/AbilityTask_Repeat.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "AIController.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/World.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
@@ -248,6 +250,24 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 	}
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
+	if (bHoldPosition)
+	{
+		if (UAbilitySystemComponent* const HoldASC = GetAbilitySystemComponentFromActorInfo())
+		{
+			HoldASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_HoldPosition);
+			bHoldTagApplied = true;
+		}
+		// 태그는 새 이동만 막는다. 걷던 경로와 남은 속도는 여기서 끊는다.
+		if (ACharacter* const HoldCharacter = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
+		{
+			if (AAIController* const Controller = Cast<AAIController>(HoldCharacter->GetController()))
+			{
+				Controller->StopMovement();
+			}
+			HoldCharacter->GetCharacterMovement()->StopMovementImmediately();
+		}
+	}
+
 	if ((bStartTurnToTarget || !FMath::IsNearlyZero(StartTurnYaw) || ShouldAutoFaceTarget()) && StartTurnMaxTime > 0.f)
 	{
 		const int32 Steps = FMath::Max(1, FMath::CeilToInt(StartTurnMaxTime / knightMonsterAttack::StartTurnInterval));
@@ -390,6 +410,14 @@ void UknightGameplayAbility_MonsterAttack::EndAbility(const FGameplayAbilitySpec
 		World->GetTimerManager().ClearTimer(SeedPlantTimer);
 	}
 	StopAttackWarning();
+	if (bHoldTagApplied)
+	{
+		bHoldTagApplied = false;
+		if (UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo())
+		{
+			ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_HoldPosition);
+		}
+	}
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 

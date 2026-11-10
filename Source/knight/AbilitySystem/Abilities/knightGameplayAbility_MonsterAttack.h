@@ -238,6 +238,14 @@ protected:
 	bool bStartTurnToTarget = false;
 
 	/**
+	 * 켜면 실행 중에 State.Monster.HoldPosition을 붙여 제자리를 지킨다: StateTree는 반응 때처럼 기다리고(추격·회전·다른 공격 없음),
+	 * 이동 컴포넌트는 걷기와 회전을 막는다. 몽타주의 루트 모션은 그대로 재생된다. 분노 마무리처럼 StateTree 밖에서
+	 * 발동해 StateTree가 붙잡아 두지 않는 긴 기술에 쓴다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack")
+	bool bHoldPosition = false;
+
+	/**
 	 * 정면 공격(옆·뒤 전용이 아니고 둘레 전체를 덮지 않는 공격)이 발동할 때 타깃이 AutoFaceMinAngle 이상 벗어나 있으면
 	 * bStartTurnToTarget처럼 타깃 쪽으로 돈다. 목이 타깃을 따라보는(Look At) 이동 행동 뒤에 몸이 덜 돈 채 바로 공격이 나오면
 	 * 머리만 타깃을 보고 공격은 몸 정면으로 나가 빗나가기 때문이다. 이동 행동, 공중 상태에서는 돌지 않는다.
@@ -326,6 +334,7 @@ private:
 	bool bSeedSpotValid = false;
 
 	TWeakObjectPtr<UAbilityTask_Repeat> StartTurnTask;
+	bool bHoldTagApplied = false;
 	double LastActivationTime = -1.e9;
 	int32 ActiveWarningId = 0;
 };
