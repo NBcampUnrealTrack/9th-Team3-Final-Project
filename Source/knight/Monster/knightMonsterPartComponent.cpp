@@ -138,6 +138,11 @@ void UknightMonsterPartComponent::GetTargetPoints(TArray<FknightTargetPoint>& Ou
 		{
 			continue;
 		}
+		// 드러나지 않은 약점(흑관 결정 거두기의 목 아래)은 드러난 동안에만 락온 대상이다.
+		if (!Definition->ExposedTags.IsEmpty() && !(BoundASC.IsValid() && BoundASC->HasAnyMatchingGameplayTags(Definition->ExposedTags)))
+		{
+			continue;
+		}
 		// 잘려 나간 부위(숨겨진 본이나 컴포넌트)는 더 이상 락온 대상이 아니다.
 		if (PartStates[Index].bBroken && (!Definition->HideBoneOnBreak.IsNone() || Definition->bHideComponentsOnBreak))
 		{
@@ -204,6 +209,7 @@ void UknightMonsterPartComponent::ApplyPartDamage(FGameplayTag PartTag, float Da
 	FknightMonsterPartState& State = PartStates[Index];
 	const EknightPartCondition OldCondition = GetCondition(Index);
 	State.DamageTaken += Damage;
+	OnPartHitNative.Broadcast(State.PartTag, Damage, DamageInstigator);
 	if (!Definition->bBreakable || State.bBroken)
 	{
 		return;

@@ -59,7 +59,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Crystal")
 	EknightCrystalState GetState() const { return State; }
 
-	/** 공격을 막았을 때 부른다. Normal이면 오염된다. Source는 막은 공격의 몬스터(분노가 끝나는 때를 보고 복구한다). */
+	/** 공격을 막았을 때 부른다. Normal이면 오염되고, 이미 오염돼 있으면 오염 시간을 다시 센다. Source는 막은 공격의 몬스터(분노가 끝나는 때를 보고 복구한다). */
 	void Contaminate(AknightMonsterCharacterBase* Source);
 
 	/** 폭발 예고를 시작한다(디버그·테스트용으로도 쓴다). Contaminated일 때만. */
@@ -69,6 +69,12 @@ public:
 	void InitSeed(float GrowTime, float Lifetime);
 
 	bool IsSeed() const { return bSeed; }
+
+	/**
+	 * 몬스터가 거둬 간다(흑관 결정 거두기). 터지지 않은 결정(Normal, Contaminated)만 폭발 없이 사라지고, 터진 결정처럼 오염시킨 몬스터가
+	 * 일반 상태로 돌아오면 복구된다. 씨앗은 사라진다. 거뒀으면 true.
+	 */
+	bool Absorb();
 
 	/** 바로 Normal로 되돌린다(디버그용). 씨앗은 사라진다. */
 	void Restore();

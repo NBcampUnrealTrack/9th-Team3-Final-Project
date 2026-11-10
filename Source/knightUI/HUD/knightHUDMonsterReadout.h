@@ -56,6 +56,7 @@ struct FknightReadoutEntry
  *   노랑 ▽ 체력 저하: 체력이 VitalsLowRatio, VitalsCriticalRatio 아래로 처음 내려갈 때
  * 판독이 뜰 때 같은 HUD의 메시지 로그에 [AI] 대사를 한 줄 넣는다(UknightHUDMessageLog::AddMonsterReadoutLine).
  * 다운·쓰러짐 동안에는 약점 부위(배율 WeakPointMultiplier 이상, 드러나는 조건이 있으면 드러났을 때)에 마름모 표시가 맥박처럼 깜빡인다.
+ * 드러나는 조건(ExposedTags)이 있는 약점은 다운이 아니어도 드러난 동안 표시한다(흑관 결정 거두기의 목 아래).
  *
  * 대상은 BossStatus 뷰모델이 묶은 몬스터다. 락온 중이면 이름판 아래에, 아니면 몬스터 몸 옆에 뜬다. 문구는 몬스터 정의의
  * ReadoutTexts로 몬스터마다 바꾼다. 경고 마커(UknightHUDAttackWarning)와 같은 조종석 화면 질감으로 NativePaint에서 직접 그린다.
