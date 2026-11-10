@@ -205,7 +205,7 @@ void StartJanhyangRewardCheck(const TArray<FString>& Args, UWorld* World)
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Run](float Delta) { return Run->Tick(Delta); }), .1f);
 }
 
-FAutoConsoleCommandWithWorldAndArgs Command(TEXT("knight.JanhyangRewardCheck"),
+FAutoConsoleCommandWithWorldAndArgs JanhyangRewardCheckCommand(TEXT("knight.JanhyangRewardCheck"),
 	TEXT("Isolated Janhyang quest reward regression check: Seed or Restore."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&StartJanhyangRewardCheck), ECVF_Cheat);
 }

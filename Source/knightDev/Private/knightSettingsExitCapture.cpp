@@ -110,7 +110,7 @@ struct FRun : TSharedFromThis<FRun>
 		UE_LOG(LogTemp,Display,TEXT("SettingsExitCapture COMPLETE"));RestoreClock();FPlatformMisc::RequestExit(false);return false;
 	}
 };
-static FAutoConsoleCommandWithWorldAndArgs Command(TEXT("knight.UI.CaptureSettingsExit"),TEXT("Isolated SettingsStatic exit sequence: output-folder WIDTHxHEIGHT."),
+static FAutoConsoleCommandWithWorldAndArgs SettingsExitCaptureCommand(TEXT("knight.UI.CaptureSettingsExit"),TEXT("Isolated SettingsStatic exit sequence: output-folder WIDTHxHEIGHT."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args,UWorld* World)
 	{
 		FString UserDir,Namespace;

@@ -109,6 +109,6 @@ void StartSandstormCheck(const TArray<FString>& Args,UWorld* World)
 	IFileManager::Get().MakeDirectory(*Run->Directory,true);
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Run](float Delta){return Run->Tick(Delta);}));
 }
-FAutoConsoleCommandWithWorldAndArgs Command(TEXT("knight.SandstormCheck"),TEXT("Isolated OFF/ON render comparison; no desktop input."),FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&StartSandstormCheck),ECVF_Cheat);
+FAutoConsoleCommandWithWorldAndArgs SandstormCheckCommand(TEXT("knight.SandstormCheck"),TEXT("Isolated OFF/ON render comparison; no desktop input."),FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&StartSandstormCheck),ECVF_Cheat);
 }
 #endif

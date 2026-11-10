@@ -207,6 +207,6 @@ void StartCalibrationCheck(const TArray<FString>& Args,UWorld* World)
     auto Run=MakeShared<FCalibrationCheck>(); Run->World=World; Run->Instance=World->GetGameInstance(); Run->Directory=Args[0]; Run->Deadline=FPlatformTime::Seconds()+600.;
     FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Run](float Delta){return Run->Tick(Delta);}));
 }
-FAutoConsoleCommandWithWorldAndArgs Command(TEXT("knight.CalibrationCheck"),TEXT("Isolated rendered calibration regression."),FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&StartCalibrationCheck),ECVF_Cheat);
+FAutoConsoleCommandWithWorldAndArgs DisplayCalibrationCheckCommand(TEXT("knight.CalibrationCheck"),TEXT("Isolated rendered calibration regression."),FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&StartCalibrationCheck),ECVF_Cheat);
 }
 #endif
