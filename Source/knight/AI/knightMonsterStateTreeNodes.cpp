@@ -8,12 +8,12 @@
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "MotionWarpingComponent.h"
-#include "RootMotionModifier_SkewWarp.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Monster/knightMonsterMovementComponent.h"
 #include "Monster/knightMonsterTargetingComponent.h"
+#include "Monster/knightMonsterTurn.h"
 #include "StateTreeAsyncExecutionContext.h"
 #include "StateTreeExecutionContext.h"
 #include "System/knightGameplayTags.h"
@@ -379,22 +379,6 @@ void FknightStateTreeActivateAbilityTask::ExitState(FStateTreeExecutionContext& 
 
 namespace knightMonsterStateTree
 {
-	const FName TurnWarpTargetName(TEXT("MonsterTurn"));
-	/** 타깃이 반대편으로 넘어가도 회전 몽타주가 이 각도보다 덜 돌지는 않는다(발 디딤과 회전이 크게 어긋나지 않게). */
-	constexpr float TurnWarpMinAngle = 30.f;
-
-	/** 회전 몽타주 재생 속도. 회전 구간 동안 Turn(도)을 돌 때 TurnMontageMaxSpeed를 넘지 않게 늦추고, TurnScale(탈진)을 곱한다. */
-	static float GetTurnPlayRate(const UknightMonsterDefinition& Definition, float Turn, float TurnScale)
-	{
-		const float WarpDuration = Definition.TurnWarpEndTime - Definition.TurnWarpStartTime;
-		float Rate = 1.f;
-		if (Definition.TurnMontageMaxSpeed > 0.f && WarpDuration > 0.f && !FMath::IsNearlyZero(Turn))
-		{
-			Rate = FMath::Min(1.f, Definition.TurnMontageMaxSpeed * WarpDuration / FMath::Abs(Turn));
-		}
-		return Rate * TurnScale;
-	}
-
 	/**
 	 * 지금 각도에서 고를 수 있는 옆·뒤 공격이 있는가. 옆·뒤 전용(MinAngle > 0)과 둘레 전체를 덮는 공격(MaxAngle 180, 예: 주변 범위)을
 	 * 센다. 둘레 전체 공격은 타깃이 회전 몽타주가 필요할 만큼(TurnMontageMinAngle) 벗어났을 때만 센다. 조금 벗어났을 때는 짧게
@@ -503,25 +487,18 @@ void FknightStateTreeFaceTargetTask::ExitState(FStateTreeExecutionContext& Conte
 bool FknightStateTreeFaceTargetTask::TryStartTurnMontage(FInstanceDataType& InstanceData)
 {
 	AknightMonsterCharacterBase* const Monster = InstanceData.Monster;
-	const UknightMonsterDefinition* const Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
-	UknightMonsterMovementComponent* const Movement = Monster ? Monster->GetMonsterMovementComponent() : nullptr;
-	UMotionWarpingComponent* const MotionWarping = Monster ? Monster->FindComponentByClass<UMotionWarpingComponent>() : nullptr;
-	UAnimInstance* const AnimInstance = Monster && Monster->GetMesh() ? Monster->GetMesh()->GetAnimInstance() : nullptr;
-	if (!Definition || !Movement || !MotionWarping || !AnimInstance || !InstanceData.Target || Movement->IsMovementLocked())
+	if (!Monster || !InstanceData.Target)
 	{
 		return false;
 	}
 	const FVector ToTarget = (InstanceData.Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
-	const float Delta = FRotator::NormalizeAxis(ToTarget.Rotation().Yaw - Monster->GetActorRotation().Yaw);
-	UAnimMontage* const Montage = Delta < 0.f ? Definition->TurnLeftMontage : Definition->TurnRightMontage;
-	if (!Montage || ToTarget.IsNearlyZero() || FMath::Abs(Delta) < Definition->TurnMontageMinAngle)
+	if (ToTarget.IsNearlyZero())
 	{
 		return false;
 	}
-	// 큰 각도는 최대 회전 속도에 맞춰 천천히, 탈진처럼 느려진 상태면 보간 회전과 같은 비율로 더 천천히 돈다.
-	const float FirstTurn = FMath::Clamp(FMath::Abs(Delta), knightMonsterStateTree::TurnWarpMinAngle, Definition->TurnMontageMaxAngle);
-	const float PlayRate = knightMonsterStateTree::GetTurnPlayRate(*Definition, FirstTurn, Movement->GetTurnScale());
-	if (PlayRate <= UE_KINDA_SMALL_NUMBER || AnimInstance->Montage_Play(Montage, PlayRate) <= 0.f)
+	const float Delta = FRotator::NormalizeAxis(ToTarget.Rotation().Yaw - Monster->GetActorRotation().Yaw);
+	UAnimMontage* const Montage = knightMonsterTurn::StartTurnMontage(*Monster, Delta);
+	if (!Montage)
 	{
 		return false;
 	}
@@ -529,12 +506,7 @@ bool FknightStateTreeFaceTargetTask::TryStartTurnMontage(FInstanceDataType& Inst
 	InstanceData.TurnStartYaw = Monster->GetActorRotation().Yaw;
 	// 바로 뒤(±180°)라도 여기서 고른 방향으로 끝까지 돈다.
 	InstanceData.TurnAmount = Delta;
-	// 몽타주의 회전(90°)을 회전 구간 동안 실제로 돌 각도에 맞춘다. 이동은 애니메이션 그대로 둔다.
-	URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(MotionWarping, Montage, Definition->TurnWarpStartTime, Definition->TurnWarpEndTime,
-		knightMonsterStateTree::TurnWarpTargetName, EWarpPointAnimProvider::None, FTransform::Identity, NAME_None,
-		/*bInWarpTranslation*/ false, /*bInIgnoreZAxis*/ true, /*bInWarpRotation*/ true);
 	UpdateTurnWarpTarget(InstanceData);
-	UE_LOG(LogknightAI, Verbose, TEXT("%s: turn montage %s for %.0f deg at %.2fx."), *GetNameSafe(Monster), *GetNameSafe(Montage), Delta, PlayRate);
 	return true;
 }
 
@@ -562,10 +534,10 @@ void FknightStateTreeFaceTargetTask::UpdateTurnWarpTarget(FInstanceDataType& Ins
 	float Turn = InstanceData.TurnAmount + FRotator::NormalizeAxis(RawTurn - InstanceData.TurnAmount);
 	const float MaxAngle = Definition->TurnMontageMaxAngle;
 	Turn = InstanceData.TurnMontage.Get() == Definition->TurnLeftMontage
-		? FMath::Clamp(Turn, -MaxAngle, -knightMonsterStateTree::TurnWarpMinAngle)
-		: FMath::Clamp(Turn, knightMonsterStateTree::TurnWarpMinAngle, MaxAngle);
+		? FMath::Clamp(Turn, -MaxAngle, -knightMonsterTurn::WarpMinAngle)
+		: FMath::Clamp(Turn, knightMonsterTurn::WarpMinAngle, MaxAngle);
 	InstanceData.TurnAmount = Turn;
-	MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(knightMonsterStateTree::TurnWarpTargetName, Monster->GetActorLocation(),
+	MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(knightMonsterTurn::WarpTargetName, Monster->GetActorLocation(),
 		FRotator(0.f, InstanceData.TurnStartYaw + Turn, 0.f));
 
 	// 타깃이 움직여 돌 각도가 바뀌면 재생 속도도 다시 맞춘다.
@@ -573,7 +545,7 @@ void FknightStateTreeFaceTargetTask::UpdateTurnWarpTarget(FInstanceDataType& Ins
 	const UknightMonsterMovementComponent* const Movement = Monster->GetMonsterMovementComponent();
 	if (AnimInstance && Movement && InstanceData.TurnMontage.IsValid())
 	{
-		AnimInstance->Montage_SetPlayRate(InstanceData.TurnMontage.Get(), knightMonsterStateTree::GetTurnPlayRate(*Definition, Turn, Movement->GetTurnScale()));
+		AnimInstance->Montage_SetPlayRate(InstanceData.TurnMontage.Get(), knightMonsterTurn::GetPlayRate(*Definition, Turn, Movement->GetTurnScale()));
 	}
 }
 
