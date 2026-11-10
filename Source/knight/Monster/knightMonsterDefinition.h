@@ -121,6 +121,10 @@ struct KNIGHT_API FknightMonsterLoopSound
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sound")
 	FGameplayTagContainer MuteTags;
 
+	/** 비어 있지 않으면 이 태그 중 하나가 붙어 있을 때만 들린다(그로기 중 숨소리, 결정 거두기 충전음). MuteTags가 우선한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sound")
+	FGameplayTagContainer RequiredTags;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sound", meta=(ClampMin=0, Units="s"))
 	float FadeTime = 0.5f;
 

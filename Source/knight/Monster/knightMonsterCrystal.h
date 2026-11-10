@@ -14,6 +14,7 @@ class AknightMonsterCharacterBase;
 class UAbilitySystemComponent;
 class UMaterialInstanceDynamic;
 class UNiagaraSystem;
+class UAudioComponent;
 class USoundBase;
 class UStaticMeshComponent;
 struct FGameplayEffectSpec;
@@ -144,6 +145,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Presentation")
 	TObjectPtr<USoundBase> ContaminateSound;
 
+	/** 일반 공격을 튕겨 낼 때 맞은 자리에서 재생한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Presentation")
+	TObjectPtr<USoundBase> DeflectSound;
+
+	/** 결정이 서 있는 동안(터지거나 거둬지지 않은 동안) 계속 트는 반복음. Looping 사운드여야 한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Presentation")
+	TObjectPtr<USoundBase> HumLoopSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Presentation", meta=(ClampMin=0))
+	float HumLoopVolume = 0.5f;
+
 	/** 머티리얼 스칼라 파라미터: 오염 정도(0~1, 보랏빛 맥동)와 폭발 예고(0~1). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Presentation")
 	FName ContaminationParameter = TEXT("Contamination");
@@ -157,6 +169,11 @@ protected:
 
 private:
 	void SetState(EknightCrystalState NewState);
+	/** 서 있으면 반복음을 틀고, 터졌거나 거둬졌으면 끈다. */
+	void UpdateHumLoop();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> HumAudio;
 	void HandleEffectApplied(UAbilitySystemComponent* Target, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle);
 	bool IsDetonatingHit(const FGameplayEffectSpec& Spec) const;
 	void Explode();

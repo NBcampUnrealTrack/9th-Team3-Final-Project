@@ -3,6 +3,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
 #include "Combat/knightCombatLibrary.h"
+#include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
@@ -68,6 +69,7 @@ void AknightMonsterCrystal::BeginPlay()
 	EffectAppliedHandle = AbilitySystem->OnGameplayEffectAppliedDelegateToSelf.AddUObject(this, &ThisClass::HandleEffectApplied);
 	Material = Mesh->CreateDynamicMaterialInstance(0);
 	UpdateMaterial();
+	UpdateHumLoop();
 
 	UWorld* const World = GetWorld();
 	if (UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>())
@@ -232,7 +234,26 @@ void AknightMonsterCrystal::SetState(EknightCrystalState NewState)
 	State = NewState;
 	// 오염 색이 차오르고 빠지는 동안, 예고가 차는 동안만 틱한다.
 	SetActorTickEnabled(true);
+	UpdateHumLoop();
 	OnCrystalStateChanged(NewState);
+}
+
+void AknightMonsterCrystal::UpdateHumLoop()
+{
+	if (State == EknightCrystalState::Broken)
+	{
+		if (HumAudio)
+		{
+			HumAudio->bAutoDestroy = true;
+			HumAudio->FadeOut(0.3f, 0.f);
+			HumAudio = nullptr;
+		}
+	}
+	else if (!HumAudio && HumLoopSound)
+	{
+		HumAudio = UGameplayStatics::SpawnSoundAttached(HumLoopSound, Mesh, NAME_None, FVector::ZeroVector,
+			EAttachLocation::KeepRelativeOffset, true, HumLoopVolume, 1.f, FMath::FRand() * 4.f);
+	}
 }
 
 void AknightMonsterCrystal::Tick(float DeltaSeconds)
@@ -297,6 +318,10 @@ void AknightMonsterCrystal::HandleEffectApplied(UAbilitySystemComponent* Target,
 	CueParams.Normal = Hit->ImpactNormal;
 	CueParams.Instigator = Spec.GetContext().GetInstigator();
 	AbilitySystem->ExecuteGameplayCue(knightGameplayTags::GameplayCue_Guard, CueParams);
+	if (DeflectSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, DeflectSound, Hit->ImpactPoint);
+	}
 	if (State == EknightCrystalState::Contaminated)
 	{
 		if (UknightMonsterCrystalSubsystem* const Crystals = GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>())
