@@ -49,6 +49,10 @@ struct KNIGHT_API FknightLegPlacementLeg
 	/** 이번 풀기에 걸리는 시간(멀리 떨어진 발일수록 길다)과, 걷던 중에 풀렸을 때 남은 드는 높이(컴포넌트 공간). */
 	float ReleaseTime = 0.f;
 	double ReleaseLift = 0.0;
+	/** 지난 평가에서 다리 펴짐 제한 때문에 IK 목표에 닿지 못했는지. 고정된 발이면 다음 프레임에 걸음을 뗀다. */
+	bool bOverReach = false;
+	/** 마지막으로 무릎(팔꿈치)이 분명히 굽어 있던 방향(컴포넌트 공간, 단위 벡터). 다리가 거의 펴진 애니메이션에서 굽는 쪽이 뒤집히지 않게 쓴다. */
+	FVector LastBendDirCS = FVector::ZeroVector;
 };
 
 /**
@@ -108,6 +112,14 @@ struct KNIGHT_API FAnimNode_knightLegPlacement : public FAnimNode_SkeletalContro
 	/** 높이 차가 목표를 따라가는 속도. 클수록 빨리 붙고, 작을수록 부드럽다. */
 	UPROPERTY(EditAnywhere, Category="Trace", meta=(ClampMin=0))
 	float InterpSpeed = 10.f;
+
+	/**
+	 * IK로 다리를 펼 수 있는 최대 길이(허벅지~발목 두 마디 길이 합의 비율). 애니메이션이 이미 더 펴 둔 만큼은 그대로 둔다.
+	 * 목표가 이보다 멀면 끝까지 펴지 않고 부드럽게 덜 뻗는다. 다 펴진 다리는 무릎이 굽을 방향이 정해지지 않아 프레임마다 뒤집히고
+	 * 발·발가락이 같이 휘둘린다(흑관 앞다리: 애니메이션 최대 98.5%). 1이면 제한하지 않는다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Legs", meta=(ClampMin=0.5, ClampMax=1))
+	float MaxLegExtension = 0.97f;
 
 	/**
 	 * 애니메이션에서 발이 땅 근처(다리 길이의 이 비율 안)에 있으면 접지점을 땅에 딱 붙인다. 2배 높이까지 서서히 줄어 원래 높이로 돌아간다.
