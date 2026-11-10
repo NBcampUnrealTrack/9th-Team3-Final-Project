@@ -1,4 +1,5 @@
 #include "Menu/UI/KnightMaintenanceWidget.h"
+#include "Menu/UI/KnightEquipmentPreviewWidget.h"
 #include "Menu/UI/KnightMaintenanceStateExtension.h"
 #include "Menu/UI/KnightMaintenancePresentation.h"
 
@@ -591,6 +592,7 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 
 void UKnightMaintenanceWidget::NativeDestruct()
 {
+	if (CraftingPreview) CraftingPreview->ClearPreview();
 	CancelTransition();
 	ResetNearbyEquipmentAction();
 	CloseCraftResult(false);
@@ -609,6 +611,7 @@ void UKnightMaintenanceWidget::NativeDestruct()
 void UKnightMaintenanceWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (CraftingPreview) CraftingPreview->SetInteractionAllowed(Category == 0 && SelectedPart && !HasOpenDialog() && !IsTransitionActive());
 	TickEnhancementBars(InDeltaTime);
 	if (!EntranceTransition || EntranceTransition->GetRetainerCount() == 0) UpdateNearbyEquipmentActionLayout();
 	if (IsTransitionActive() && !IsTransitionExiting()) EntranceTransition->Tick(InDeltaTime);
@@ -813,6 +816,7 @@ bool UKnightMaintenanceWidget::IsMaterialQuantityInputFocused() const
 
 void UKnightMaintenanceWidget::Close()
 {
+	if (CraftingPreview) CraftingPreview->ClearPreview();
 	CancelTransition();
 	ResetNearbyEquipmentAction();
 	CloseCraftResult(false);
@@ -887,6 +891,7 @@ void UKnightMaintenanceWidget::SetCategory(int32 NewCategory, bool bFromPlayer)
 	}
 	ResetNearbyEquipmentAction();
 	Category = NewCategory;
+	if (CraftingPreview) CraftingPreview->ClearPreview();
 	SelectedEquipmentSlot = FGameplayTag();
 	EquipmentSlotButtons.Reset();
 	// Enhancement is weapon-only. Equipment includes all five slots.
@@ -895,6 +900,7 @@ void UKnightMaintenanceWidget::SetCategory(int32 NewCategory, bool bFromPlayer)
 	SelectedPart = nullptr;
 	SelectedRecipe = nullptr;
 	if (Txt_Status) Txt_Status->SetText(FText::GetEmpty());
+	SyncCraftingPreview();
 	if (Category != 3)
 	{
 		SelectedSocketItem = nullptr;
@@ -2599,6 +2605,7 @@ void UKnightMaintenanceWidget::RefreshMaterials(const UknightCraftRecipeDefiniti
 
 void UKnightMaintenanceWidget::RefreshDetails()
 {
+	SyncCraftingPreview();
 	if (Category == 3) { RefreshSocketDetails(); return; }
 	if (Category == 2) { RefreshEquipmentDetails(); return; }
 	if (Category == 1) { RefreshEnhancementDetails(); return; }
@@ -2641,6 +2648,12 @@ void UKnightMaintenanceWidget::RefreshDetails()
 			Color = bCan ? Frost : DimColor;
 		}
 		else if (Shown) State = FText::Format(LOCTEXT("StateOwned", "보유 {0}"), Progression ? Progression->GetItemCount(Shown) : 0);
+		if (Category == 0 && Shown)
+		{
+			State = FText::Format(LOCTEXT("StateOwned", "보유 {0}"), Progression ? Progression->GetItemCount(Shown) : 0);
+			if (SelectedRecipe && !(Progression && Progression->IsCraftRecipeUnlocked(SelectedRecipe)))
+				State = FText::Format(LOCTEXT("CraftPreviewLockedOwned", "{0} · 미해금"), State);
+		}
 		Txt_PartState->SetText(State);
 		Txt_PartState->SetColorAndOpacity(FSlateColor(Color));
 		Txt_PartState->SetVisibility(State.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
@@ -2662,7 +2675,7 @@ void UKnightMaintenanceWidget::RefreshDetails()
 		if (Icon) Img_Selected->SetBrushFromTexture(Icon, true);
 		Img_Selected->SetVisibility(Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		if (UWidget* Thumbnail = WidgetTree ? WidgetTree->FindWidget(TEXT("SelectedImageFrame")) : nullptr)
-			Thumbnail->SetVisibility(Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+			Thumbnail->SetVisibility(Category != 0 && Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
 	// 스펙: 현재값, 다른 장비 선택 시 변경 후 값.
