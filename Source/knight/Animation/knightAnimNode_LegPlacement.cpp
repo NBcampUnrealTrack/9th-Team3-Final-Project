@@ -29,6 +29,7 @@ namespace knightLegPlacement
 		Leg.bStepping = false;
 		Leg.LockAlpha = 0.f;
 		Leg.ReleaseLift = 0.0;
+		Leg.bOverReach = false;
 	}
 }
 
@@ -481,7 +482,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 			{
 				Stepping.Add(Index);
 			}
-			else if (Leg.bLocked && Drift(Index) > StepTriggerRatio)
+			else if (Leg.bLocked && (Drift(Index) > StepTriggerRatio || Leg.bOverReach))
 			{
 				Candidates.Add(Index);
 			}
@@ -528,9 +529,39 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 				Pose.Leg->bStepping ? FColor::Cyan : Pose.Leg->bLocked ? FColor::Yellow : FColor::Orange, false, -1.f, 2.f);
 		}
 #endif
-		// 무릎이 원래 굽은 쪽을 유지하도록, 엉덩이-발 중점에서 무릎 방향으로 밀어 낸 점을 무릎 목표로 쓴다.
-		const FVector Mid = (RootCS.GetLocation() + FootCS.GetLocation()) * 0.5;
-		const FVector JointTarget = JointCS.GetLocation() + (JointCS.GetLocation() - Mid);
+		// 다리를 끝까지 펴지 않는다. 애니메이션의 뻗은 길이를 넘는 만큼만, 최대 길이(MaxLegExtension)에 가까워질수록 덜 늘린다.
+		// 닿지 못한 만큼은 발이 덜 내려가거나(접지) 몸 쪽으로 끌려온다(고정). 고정된 발은 다음 프레임에 걸음을 뗀다.
+		const FVector RootLocation = RootCS.GetLocation();
+		const double ChainLength = (JointCS.GetLocation() - RootLocation).Size() + (FootCS.GetLocation() - JointCS.GetLocation()).Size();
+		Pose.Leg->bOverReach = false;
+		if (MaxLegExtension < 1.f && ChainLength > UE_KINDA_SMALL_NUMBER)
+		{
+			const double AnimReach = (FootCS.GetLocation() - RootLocation).Size();
+			const double MaxReach = FMath::Max(AnimReach, ChainLength * MaxLegExtension);
+			const FVector ToEffector = Effector - RootLocation;
+			const double Desired = ToEffector.Size();
+			if (Desired > AnimReach && Desired > UE_KINDA_SMALL_NUMBER)
+			{
+				const double Span = MaxReach - AnimReach;
+				const double Reach = Span > UE_KINDA_SMALL_NUMBER
+					? AnimReach + Span * (1.0 - FMath::Exp(-(Desired - AnimReach) / Span))
+					: FMath::Min(Desired, MaxReach);
+				Effector = RootLocation + ToEffector * (Reach / Desired);
+				Pose.Leg->bOverReach = Pose.Leg->bLocked && Desired - Reach > ChainLength * 0.02;
+			}
+		}
+
+		// 무릎이 원래 굽은 쪽을 유지하도록, 엉덩이-발 선에서 무릎 쪽으로 밀어 낸 점을 무릎 목표로 쓴다.
+		// 애니메이션 다리가 거의 펴져 굽은 쪽이 흐리면 마지막으로 분명했던 방향을 쓴다.
+		const FVector Axis = (FootCS.GetLocation() - RootLocation).GetSafeNormal();
+		const FVector JointOffset = JointCS.GetLocation() - RootLocation;
+		const FVector Bend = JointOffset - Axis * FVector::DotProduct(JointOffset, Axis);
+		if (Bend.Size() > ChainLength * 0.02)
+		{
+			Pose.Leg->LastBendDirCS = Bend.GetUnsafeNormal();
+		}
+		const FVector BendDir = !Pose.Leg->LastBendDirCS.IsNearlyZero() ? Pose.Leg->LastBendDirCS : Bend.GetSafeNormal();
+		const FVector JointTarget = JointCS.GetLocation() + BendDir * ChainLength;
 		AnimationCore::SolveTwoBoneIK(RootCS, JointCS, FootCS, JointTarget, Effector, false, 1.0, 1.0);
 
 		OutBoneTransforms.Add(FBoneTransform(Pose.Root, RootCS));
