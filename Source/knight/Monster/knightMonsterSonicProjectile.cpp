@@ -8,6 +8,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "Environment/knightWaterRippleSettings.h"
 #include "Environment/knightWaterRippleSubsystem.h"
 #include "NiagaraComponent.h"
@@ -189,6 +190,10 @@ void AknightMonsterSonicProjectile::SpawnImpact(EknightHitOutcome Outcome, const
 	if (System)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Location, Direction.Rotation(), FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+	}
+	if (ImpactEffects.ImpactSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, ImpactEffects.ImpactSound, Location);
 	}
 }
 

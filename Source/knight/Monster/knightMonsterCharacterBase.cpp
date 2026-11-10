@@ -199,7 +199,9 @@ void AknightMonsterCharacterBase::StartLoopSounds(bool bEngaged)
 				FMath::RandRange(Loop.RestTime.Min, Loop.RestTime.Max), false);
 		}
 		Audio->FadeIn(Loop.FadeTime, GetLoopVolume(Index));
-		for (const FGameplayTag& Tag : Loop.MuteTags)
+		FGameplayTagContainer WatchedTags = Loop.MuteTags;
+		WatchedTags.AppendTags(Loop.RequiredTags);
+		for (const FGameplayTag& Tag : WatchedTags)
 		{
 			AbilitySystemComponent->RegisterGameplayTagEvent(Tag, EGameplayTagEventType::NewOrRemoved)
 				.AddUObject(this, &ThisClass::HandleLoopSoundMuteChanged);
@@ -239,7 +241,7 @@ void AknightMonsterCharacterBase::HandleLoopSoundMuteChanged(const FGameplayTag 
 	for (int32 Index = 0; Index < LoopAudios.Num(); ++Index)
 	{
 		const FknightMonsterLoopSound& Loop = MonsterDefinition->LoopSounds[Index];
-		if (UAudioComponent* const Audio = LoopAudios[Index]; Audio && Loop.MuteTags.HasTagExact(Tag))
+		if (UAudioComponent* const Audio = LoopAudios[Index]; Audio && (Loop.MuteTags.HasTagExact(Tag) || Loop.RequiredTags.HasTagExact(Tag)))
 		{
 			// 같은 소리에 걸린 다른 태그가 남아 있으면 계속 줄여 둔다.
 			Audio->AdjustVolume(Loop.FadeTime, GetLoopVolume(Index));
@@ -251,7 +253,8 @@ float AknightMonsterCharacterBase::GetLoopVolume(int32 Index) const
 {
 	const FknightMonsterLoopSound& Loop = MonsterDefinition->LoopSounds[Index];
 	const bool bResting = LoopResting.IsValidIndex(Index) && LoopResting[Index];
-	return bResting || AbilitySystemComponent->HasAnyMatchingGameplayTags(Loop.MuteTags) ? MutedLoopVolume : 1.f;
+	const bool bMissingRequired = !Loop.RequiredTags.IsEmpty() && !AbilitySystemComponent->HasAnyMatchingGameplayTags(Loop.RequiredTags);
+	return bResting || bMissingRequired || AbilitySystemComponent->HasAnyMatchingGameplayTags(Loop.MuteTags) ? MutedLoopVolume : 1.f;
 }
 
 void AknightMonsterCharacterBase::ToggleLoopBurst(int32 Index)
