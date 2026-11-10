@@ -26,6 +26,8 @@ class UknightPartItemDefinition;
 class UknightWeaponItemDefinition;
 class UknightSocketItemDefinition;
 class UKnightMaintenanceEntryWidget;
+class UKnightEquipmentPreviewWidget;
+class USizeBox;
 class UknightProgressionSubsystem;
 class UCanvasPanel;
 class UHorizontalBox;
@@ -54,6 +56,8 @@ class KNIGHT_API UKnightMaintenanceWidget : public UUserWidget
 	GENERATED_BODY()
 	friend class UKnightMaintenanceTransition;
 	friend struct FKnightMaintenanceCorrectionsCapture;
+	friend struct FKnightCraftUnlockCapture;
+	friend struct FKnightCraftPreviewCapture;
 	friend class UknightMaintenanceEntranceCheckCommandlet;
 public:
 	static TSubclassOf<UKnightMaintenanceWidget> GetSharedWidgetClass();
@@ -203,6 +207,9 @@ private:
 	FString CraftedProfileId;
 	TMap<TWeakObjectPtr<UWidget>, bool> CraftResultBlockedWidgets;
 	void ApplyCraftingPresentation();
+	void SyncCraftingPreview();
+	UPROPERTY(Transient) TObjectPtr<UKnightEquipmentPreviewWidget> CraftingPreview;
+	UPROPERTY(Transient) TObjectPtr<USizeBox> CraftingPreviewFrame;
 	void StyleCraftingEntry(UKnightMaintenanceEntryWidget* Entry);
 	void ApplyDestinationLayout();
 	UPROPERTY(Transient) TObjectPtr<UBorder> MaintenanceBackdrop;

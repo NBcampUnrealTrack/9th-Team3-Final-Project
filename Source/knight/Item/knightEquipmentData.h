@@ -56,6 +56,10 @@ public:
 	/** Existing stage clear record gates the recipe. None means available immediately. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Craft")
 	FName RequiredClearedStageId;
+
+	/** Normal boss quest completion in the active profile. None leaves non-boss recipes unchanged. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Craft")
+	FName RequiredCompletedQuestId;
 };
 
 /** Registry for the maintenance menu. Owned equipment still comes from the active save. */

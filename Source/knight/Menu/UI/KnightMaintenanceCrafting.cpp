@@ -2,6 +2,7 @@
 #include "Menu/UI/KnightMaintenancePresentation.h"
 #include "CommonTextBlock.h"
 #include "Menu/UI/KnightMaintenanceEntryWidget.h"
+#include "Menu/UI/KnightEquipmentPreviewWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "CommonButtonBase.h"
 #include "Components/Border.h"
@@ -11,6 +12,8 @@
 #include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
 #include "Item/knightItemDefinitions.h"
 
@@ -95,6 +98,48 @@ void UKnightMaintenanceWidget::ApplyCraftingPresentation()
 			PaintedSurface(CraftingButtonTexture, FLinearColor(.70f, .70f, .70f, 1.f));
 		MaterialQuantityInput->SetWidgetStyle(Style);
 	}
+	if (UVerticalBox* Right = Cast<UVerticalBox>(WidgetTree->FindWidget(TEXT("Panel_Right"))))
+	{
+		// Rebuild only the child order before Slate construction, preserving each authored slot.
+		struct FChild { UWidget* Widget; FMargin Padding; FSlateChildSize Size; EHorizontalAlignment H; EVerticalAlignment V; };
+		TArray<FChild> Children;
+		for (UWidget* Child : Right->GetAllChildren())
+		{
+			auto* ChildSlot = CastChecked<UVerticalBoxSlot>(Child->Slot);
+			Children.Add({Child, ChildSlot->GetPadding(), ChildSlot->GetSize(), ChildSlot->GetHorizontalAlignment(), ChildSlot->GetVerticalAlignment()});
+		}
+		Right->ClearChildren();
+		for (const FChild& Child : Children)
+		{
+			auto* ChildSlot = Right->AddChildToVerticalBox(Child.Widget);
+			ChildSlot->SetPadding(Child.Padding); ChildSlot->SetSize(Child.Size);
+			ChildSlot->SetHorizontalAlignment(Child.H); ChildSlot->SetVerticalAlignment(Child.V);
+			if (Child.Widget->GetFName() == TEXT("Row_Detail"))
+			{
+				CraftingPreview = CreateWidget<UKnightEquipmentPreviewWidget>(GetOwningPlayer());
+				CraftingPreviewFrame = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("CraftingMeshPreviewFrame"));
+				CraftingPreviewFrame->SetHeightOverride(320.f);
+				CraftingPreviewFrame->SetContent(CraftingPreview);
+				CraftingPreviewFrame->SetVisibility(ESlateVisibility::Collapsed);
+				Right->AddChildToVerticalBox(CraftingPreviewFrame)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+			}
+		}
+	}
+}
+
+void UKnightMaintenanceWidget::SyncCraftingPreview()
+{
+	if (!CraftingPreview) return;
+	const bool bShow = Category == 0 && Destination == EKnightMaintenanceDestination::Crafting && SelectedPart;
+	CraftingPreviewFrame->SetVisibility(bShow ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	CraftingPreview->SetPreviewActive(bShow);
+	CraftingPreview->SetInteractionAllowed(bShow && !HasOpenDialog() && !IsTransitionActive());
+	CraftingPreview->SetPart(bShow ? SelectedPart.Get() : nullptr);
+	if (Category == 0)
+		if (UWidget* Thumbnail = WidgetTree->FindWidget(TEXT("SelectedImageFrame"))) Thumbnail->SetVisibility(ESlateVisibility::Collapsed);
+	if (UWidget* Details = WidgetTree->FindWidget(TEXT("VerticalBox_DetailText")))
+		if (UHorizontalBoxSlot* TextSlot = Cast<UHorizontalBoxSlot>(Details->Slot))
+			TextSlot->SetPadding(Category == 0 ? FMargin(0.f) : FMargin(16.f, 0.f, 0.f, 0.f));
 }
 
 void UKnightMaintenanceWidget::StyleCraftingEntry(UKnightMaintenanceEntryWidget* Entry)

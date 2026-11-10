@@ -40,6 +40,7 @@ void UKnightMaintenanceEntryWidget::SetEntry(const UknightPartItemDefinition* In
 {
 	Part = InPart;
 	Recipe = InRecipe;
+	UKnightMaintenanceStateExtension::SetCraftLocked(this, State == EKnightMaintenanceEntryState::Locked);
 	if (!Part) return;
 	if (Txt_Name) Txt_Name->SetText(Part->DisplayName.IsEmpty() ? FText::FromString(Part->GetName()) : Part->DisplayName);
 
@@ -48,6 +49,10 @@ void UKnightMaintenanceEntryWidget::SetEntry(const UknightPartItemDefinition* In
 	FLinearColor Color;
 	switch (State)
 	{
+	case EKnightMaintenanceEntryState::Locked:
+		Label = LOCTEXT("Locked", "미해금");
+		Color = KnightMaintenancePresentation::Secondary;
+		break;
 	case EKnightMaintenanceEntryState::Equipped:
 		Label = LOCTEXT("Equipped", "장착 중");
 		Color = KnightMaintenancePresentation::Accent;
