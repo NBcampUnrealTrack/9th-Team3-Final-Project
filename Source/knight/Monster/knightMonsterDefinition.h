@@ -265,6 +265,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, ClampMax=1))
 	float EnragedParriedPoiseDamageRatio = 0.f;
 
+	/**
+	 * 분노(State.Monster.Enraged) 동안의 몬스터 시간 배율(CustomTimeDilation). 이동·회전, 애니메이션, 공격 판정 시각(몬스터 시간)이
+	 * 함께 빨라져 판정이 동작과 어긋나지 않는다. 반응(포효·다운·경직, State.Monster.Reacting) 중에는 1로 둔다(반응 유지 시간이
+	 * 실제 시간이라 몽타주와 맞춘다). 1이면 끈다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0.5, ClampMax=2))
+	float EnragedTimeScale = 1.f;
+
 	/** Applied when Stamina runs out: grants State.Monster.Exhausted for a duration and restores Stamina. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	TSubclassOf<UGameplayEffect> ExhaustEffect;
