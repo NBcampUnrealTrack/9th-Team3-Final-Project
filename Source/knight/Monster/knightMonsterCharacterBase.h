@@ -157,6 +157,12 @@ protected:
 
 	void HandleEnragedChanged(const FGameplayTag Tag, int32 NewCount);
 
+	/** 분노·반응 상태에 맞춰 MonsterDefinition의 EnragedTimeScale을 걸거나 푼다. 히트스톱 중이면 끝난 뒤 돌아갈 값을 바꾼다. */
+	void UpdateEnragedTimeScale();
+	void HandleReactingChangedForTimeScale(const FGameplayTag Tag, int32 NewCount);
+	/** 지금 걸어 둔 분노 시간 배율. 다른 기능(그로기 연출 등)이 바꾼 시간 배율은 덮지 않으려고 기억한다. */
+	float AppliedEnragedTimeScale = 1.f;
+
 	/**
 	 * State.Monster.Enraged가 붙거나 떨어질 때 부른다(분노 시작·끝). 분노 외형(잔향 공명 날개 색 등)을 Blueprint에서 바꾼다.
 	 * 분노 중에 죽어도 끝(false)은 부르지 않는다.

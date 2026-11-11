@@ -4,7 +4,12 @@
 #include "AbilitySystemComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
+#include "Abilities/Tasks/AbilityTask_Repeat.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "Combat/knightCombatLibrary.h"
+#include "Components/CapsuleComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "NiagaraFunctionLibrary.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -210,6 +215,73 @@ void UknightGameplayAbility_MonsterReaction::StartHold()
 	UAbilityTask_WaitDelay* const HoldDelay = UAbilityTask_WaitDelay::WaitDelay(this, HoldTime);
 	HoldDelay->OnFinish.AddDynamic(this, &ThisClass::HandleHoldFinished);
 	HoldDelay->ReadyForActivation();
+	if (ShockwaveRadius > 0.f)
+	{
+		UAbilityTask_WaitDelay* const ShockwaveDelay = UAbilityTask_WaitDelay::WaitDelay(this, ShockwaveTime);
+		ShockwaveDelay->OnFinish.AddDynamic(this, &ThisClass::HandleShockwave);
+		ShockwaveDelay->ReadyForActivation();
+	}
+}
+
+namespace knightMonsterReaction
+{
+	/** 충격파 밀쳐내기를 진행하는 간격(실제 초). */
+	constexpr float KnockbackTickInterval = 1.f / 30.f;
+}
+
+void UknightGameplayAbility_MonsterReaction::HandleShockwave()
+{
+	ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	UWorld* const World = GetWorld();
+	if (!Character || !World)
+	{
+		return;
+	}
+	const FVector Center = Character->GetActorLocation();
+	TSet<TWeakObjectPtr<AActor>> HitActors;
+	UknightCombatLibrary::ApplyAreaMeleeHits(Character, Center, FCollisionShape::MakeSphere(ShockwaveRadius), ShockwaveHitParams, HitActors,
+		[](const AActor&) { return true; },
+		[this, Character](AActor& Target, EknightHitOutcome Outcome)
+		{
+			// 구르기 무적(Evaded)이면 밀리지 않는다.
+			if (Outcome != EknightHitOutcome::Hit && Outcome != EknightHitOutcome::Guarded)
+			{
+				return;
+			}
+			const float Speed = ShockwaveKnockbackSpeed * (Outcome == EknightHitOutcome::Guarded ? ShockwaveGuardKnockbackScale : 1.f);
+			if (Speed <= 0.f || ShockwaveKnockbackTime <= 0.f)
+			{
+				return;
+			}
+			ShockwaveKnockback.StartAway(*Character, Target, Speed, ShockwaveKnockbackTime);
+			const int32 Ticks = FMath::CeilToInt(ShockwaveKnockbackTime / knightMonsterReaction::KnockbackTickInterval);
+			UAbilityTask_Repeat* const KnockbackTask = UAbilityTask_Repeat::RepeatAction(this, knightMonsterReaction::KnockbackTickInterval, Ticks);
+			KnockbackTask->OnPerformAction.AddDynamic(this, &ThisClass::HandleShockwaveKnockbackTick);
+			KnockbackTask->ReadyForActivation();
+			UE_LOG(LogknightAI, Log, TEXT("%s: shockwave pushes %s away (%s)."), *GetNameSafe(Character), *GetNameSafe(&Target),
+				Outcome == EknightHitOutcome::Guarded ? TEXT("guarded") : TEXT("hit"));
+		});
+
+	// 발밑(이동 캡슐 바닥)에서 퍼지게 놓는다.
+	const UCapsuleComponent* const Capsule = Character->GetCapsuleComponent();
+	const FVector Ground(Center.X, Center.Y, Capsule ? Capsule->GetComponentLocation().Z - Capsule->GetScaledCapsuleHalfHeight() : Center.Z);
+	for (UNiagaraSystem* const Effect : ShockwaveEffects)
+	{
+		if (Effect)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, Ground, Character->GetActorRotation(), FVector(ShockwaveEffectScale),
+				true, true, ENCPoolMethod::AutoRelease);
+		}
+	}
+	if (ShockwaveSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(World, ShockwaveSound, Ground);
+	}
+}
+
+void UknightGameplayAbility_MonsterReaction::HandleShockwaveKnockbackTick(int32 ActionNumber)
+{
+	ShockwaveKnockback.Tick(knightMonsterReaction::KnockbackTickInterval);
 }
 
 void UknightGameplayAbility_MonsterReaction::HandleHoldFinished()
