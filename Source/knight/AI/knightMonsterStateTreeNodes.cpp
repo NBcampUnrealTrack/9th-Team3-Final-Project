@@ -122,6 +122,8 @@ EStateTreeRunStatus FknightStateTreeActivateAbilityTask::EnterState(FStateTreeEx
 	InstanceData.SucceedAtTime = -1.0;
 	InstanceData.bMayFollowUp = false;
 	InstanceData.StopWaitUntil = -1.0;
+	InstanceData.PendingHandle = FGameplayAbilitySpecHandle();
+	InstanceData.PreTurnMontage.Reset();
 	const bool bStopWaitDone = InstanceData.bStopWaitDone;
 	InstanceData.bStopWaitDone = false;
 
@@ -213,29 +215,15 @@ EStateTreeRunStatus FknightStateTreeActivateAbilityTask::EnterState(FStateTreeEx
 		const FGameplayAbilitySpecHandle Handle = Candidates[Picked].Key;
 		TotalWeight -= Candidates[Picked].Value;
 		Candidates.RemoveAtSwap(Picked);
+		if (TryStartPreAttackTurn(InstanceData, Handle, false))
+		{
+			return EStateTreeRunStatus::Running;
+		}
 		if (!ASC->TryActivateAbility(Handle))
 		{
 			continue;
 		}
-		KNIGHT_PERF_COUNT("Monster.AbilitiesActivated", 1);
-		const FGameplayAbilitySpec* const Spec = ASC->FindAbilitySpecFromHandle(Handle);
-		UE_LOG(LogknightAI, Verbose, TEXT("%s: [%s] activates %s."), *GetNameSafe(InstanceData.Actor), *InstanceData.AbilityTags.ToStringSimple(),
-			Spec ? *GetNameSafe(Spec->Ability) : TEXT("none"));
-		if (!Spec || !Spec->IsActive())
-		{
-			// 발동 도중에 이미 끝났다(즉발 기술).
-			return EStateTreeRunStatus::Succeeded;
-		}
-		if (const UknightGameplayAbility_MonsterAttack* const Attack = Cast<UknightGameplayAbility_MonsterAttack>(Spec->GetPrimaryInstance()))
-		{
-			if (Definition && InstanceData.bRestAfterAttack)
-			{
-				InstanceData.RestTime = ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Phase2) ? Definition->Phase2AttackRestTime : Definition->AttackRestTime;
-			}
-			InstanceData.bMayFollowUp = Attack->HasFollowUps();
-		}
-		BindAbilityEnded(Context, InstanceData, Handle);
-		return EStateTreeRunStatus::Running;
+		return HandleAttackActivated(Context, InstanceData, Handle);
 	}
 
 	KNIGHT_PERF_COUNT("Monster.AbilitySelectFailed", 1);
@@ -247,6 +235,97 @@ EStateTreeRunStatus FknightStateTreeActivateAbilityTask::EnterState(FStateTreeEx
 		return EStateTreeRunStatus::Running;
 	}
 	return EStateTreeRunStatus::Failed;
+}
+
+EStateTreeRunStatus FknightStateTreeActivateAbilityTask::HandleAttackActivated(FStateTreeExecutionContext& Context, FInstanceDataType& InstanceData,
+	const FGameplayAbilitySpecHandle Handle)
+{
+	KNIGHT_PERF_COUNT("Monster.AbilitiesActivated", 1);
+	const UAbilitySystemComponent* const ASC = InstanceData.AbilitySystem.Get();
+	const FGameplayAbilitySpec* const Spec = ASC ? ASC->FindAbilitySpecFromHandle(Handle) : nullptr;
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: [%s] activates %s."), *GetNameSafe(InstanceData.Actor), *InstanceData.AbilityTags.ToStringSimple(),
+		Spec ? *GetNameSafe(Spec->Ability) : TEXT("none"));
+	if (!Spec || !Spec->IsActive())
+	{
+		// 발동 도중에 이미 끝났다(즉발 기술).
+		return EStateTreeRunStatus::Succeeded;
+	}
+	if (const UknightGameplayAbility_MonsterAttack* const Attack = Cast<UknightGameplayAbility_MonsterAttack>(Spec->GetPrimaryInstance()))
+	{
+		const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(InstanceData.Actor);
+		const UknightMonsterDefinition* const Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
+		if (Definition && InstanceData.bRestAfterAttack)
+		{
+			InstanceData.RestTime = ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Phase2) ? Definition->Phase2AttackRestTime : Definition->AttackRestTime;
+		}
+		InstanceData.bMayFollowUp = Attack->HasFollowUps();
+	}
+	BindAbilityEnded(Context, InstanceData, Handle);
+	return EStateTreeRunStatus::Running;
+}
+
+bool FknightStateTreeActivateAbilityTask::TryStartPreAttackTurn(FInstanceDataType& InstanceData, const FGameplayAbilitySpecHandle Handle, const bool bFollowUp)
+{
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(InstanceData.Actor);
+	const UknightMonsterDefinition* const Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
+	UAbilitySystemComponent* const ASC = InstanceData.AbilitySystem.Get();
+	if (!Definition || Definition->AttackTurnMontageMinAngle <= 0.f || !ASC || !InstanceData.Target)
+	{
+		return false;
+	}
+	const FGameplayAbilitySpec* const Spec = ASC->FindAbilitySpecFromHandle(Handle);
+	const UknightGameplayAbility_MonsterAttack* const Attack = Spec ? Cast<UknightGameplayAbility_MonsterAttack>(Spec->GetPrimaryInstance()) : nullptr;
+	float YawOffset = 0.f;
+	// 돌고 나서 발동이 막히면 헛돈 셈이니, 지금 발동할 수 있는 공격만 먼저 돈다.
+	if (!Attack || !Attack->WillTurnAtStart(YawOffset) || !Attack->CanActivateAbility(Handle, ASC->AbilityActorInfo.Get()))
+	{
+		return false;
+	}
+	const FVector ToTarget = (InstanceData.Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
+	if (ToTarget.IsNearlyZero())
+	{
+		return false;
+	}
+	const float FacingYaw = ToTarget.Rotation().Yaw + YawOffset;
+	const float Delta = FRotator::NormalizeAxis(FacingYaw - Monster->GetActorRotation().Yaw);
+	UAnimMontage* const Montage = knightMonsterTurn::StartTurnMontage(*Monster, Delta, Definition->AttackTurnMontageMinAngle);
+	if (!Montage)
+	{
+		return false;
+	}
+	InstanceData.PreTurnMontage = Montage;
+	InstanceData.PendingHandle = Handle;
+	InstanceData.bPendingFollowUp = bFollowUp;
+	InstanceData.PreTurnStartYaw = Monster->GetActorRotation().Yaw;
+	InstanceData.PreTurnYawOffset = YawOffset;
+	InstanceData.PreTurnAmount = knightMonsterTurn::UpdateTurnWarp(*Monster, *Montage, FacingYaw, InstanceData.PreTurnStartYaw, Delta);
+	UE_LOG(LogknightAI, Log, TEXT("%s: turns %.0f deg with %s before %s."), *GetNameSafe(Monster), Delta, *GetNameSafe(Montage), *GetNameSafe(Attack));
+	return true;
+}
+
+EStateTreeRunStatus FknightStateTreeActivateAbilityTask::FinishPreAttackTurn(FStateTreeExecutionContext& Context, FInstanceDataType& InstanceData) const
+{
+	const FGameplayAbilitySpecHandle Handle = InstanceData.PendingHandle;
+	const bool bFollowUp = InstanceData.bPendingFollowUp;
+	InstanceData.PendingHandle = FGameplayAbilitySpecHandle();
+	InstanceData.PreTurnMontage.Reset();
+	UAbilitySystemComponent* const ASC = InstanceData.AbilitySystem.Get();
+	if (ASC && ASC->TryActivateAbility(Handle))
+	{
+		if (!bFollowUp)
+		{
+			return HandleAttackActivated(Context, InstanceData, Handle);
+		}
+		const FGameplayAbilitySpec* const Spec = ASC->FindAbilitySpecFromHandle(Handle);
+		if (Spec && Spec->IsActive())
+		{
+			BindAbilityEnded(Context, InstanceData, Handle);
+		}
+		return EStateTreeRunStatus::Running;
+	}
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: the attack after the turn montage was blocked."), *GetNameSafe(InstanceData.Actor));
+	// 연계는 끝난 공격(ActiveHandle)을 보고 Tick이 쉬는 시간으로 넘긴다. 처음 고른 공격이면 지금 각도로 다시 고른다.
+	return bFollowUp ? EStateTreeRunStatus::Running : EnterState(Context, FStateTreeTransitionResult());
 }
 
 void FknightStateTreeActivateAbilityTask::BindAbilityEnded(FStateTreeExecutionContext& Context, FInstanceDataType& InstanceData,
@@ -290,6 +369,10 @@ bool FknightStateTreeActivateAbilityTask::TryFollowUp(FStateTreeExecutionContext
 	}
 	const FknightMonsterAttackContext AttackContext = FknightMonsterAttackContext::Make(InstanceData.Actor, InstanceData.Target);
 	const FGameplayAbilitySpecHandle Next = Attack->PickFollowUp(*ASC, AttackContext);
+	if (Next.IsValid() && TryStartPreAttackTurn(InstanceData, Next, true))
+	{
+		return true;
+	}
 	if (!Next.IsValid() || !ASC->TryActivateAbility(Next))
 	{
 		UE_LOG(LogknightAI, Verbose, TEXT("%s: %s has no usable follow-up (%s, %.0f cm, %.0f deg)."), *GetNameSafe(InstanceData.Actor), *GetNameSafe(Attack),
@@ -326,6 +409,23 @@ EStateTreeRunStatus FknightStateTreeActivateAbilityTask::Tick(FStateTreeExecutio
 	if (InstanceData.FailAtTime >= 0.0 && Now >= InstanceData.FailAtTime)
 	{
 		return EStateTreeRunStatus::Failed;
+	}
+	if (InstanceData.PendingHandle.IsValid())
+	{
+		// 공격 전 회전 몽타주. 도는 동안 움직인 타깃을 따라가고, 다 돌면 공격을 발동한다.
+		AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(InstanceData.Actor);
+		const UAnimMontage* const Montage = InstanceData.PreTurnMontage.Get();
+		if (Monster && Montage && knightMonsterTurn::IsTurnMontagePlaying(*Monster, Montage))
+		{
+			if (InstanceData.Target)
+			{
+				const FVector ToTarget = (InstanceData.Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
+				InstanceData.PreTurnAmount = knightMonsterTurn::UpdateTurnWarp(*Monster, *Montage, ToTarget.Rotation().Yaw + InstanceData.PreTurnYawOffset,
+					InstanceData.PreTurnStartYaw, InstanceData.PreTurnAmount);
+			}
+			return EStateTreeRunStatus::Running;
+		}
+		return FinishPreAttackTurn(Context, InstanceData);
 	}
 	if ((InstanceData.RestTime > 0.f || InstanceData.bMayFollowUp) && InstanceData.ActiveHandle.IsValid())
 	{
@@ -375,6 +475,17 @@ void FknightStateTreeActivateAbilityTask::ExitState(FStateTreeExecutionContext& 
 	}
 	InstanceData.EndedDelegateHandle.Reset();
 	InstanceData.ActiveHandle = FGameplayAbilitySpecHandle();
+
+	// 공격 전 회전 중에 상태를 벗어났다. 반응 몽타주가 끊었으면 이미 멈춰 있다.
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(InstanceData.Actor);
+	UAnimMontage* const PreTurn = InstanceData.PreTurnMontage.Get();
+	UAnimInstance* const AnimInstance = Monster && Monster->GetMesh() ? Monster->GetMesh()->GetAnimInstance() : nullptr;
+	if (PreTurn && AnimInstance && knightMonsterTurn::IsTurnMontagePlaying(*Monster, PreTurn))
+	{
+		AnimInstance->Montage_Stop(0.25f, PreTurn);
+	}
+	InstanceData.PreTurnMontage.Reset();
+	InstanceData.PendingHandle = FGameplayAbilitySpecHandle();
 }
 
 // Knight Face Target
@@ -514,41 +625,20 @@ bool FknightStateTreeFaceTargetTask::TryStartTurnMontage(FInstanceDataType& Inst
 
 bool FknightStateTreeFaceTargetTask::IsTurnMontagePlaying(const FInstanceDataType& InstanceData)
 {
-	const UAnimInstance* const AnimInstance = InstanceData.Monster && InstanceData.Monster->GetMesh() ? InstanceData.Monster->GetMesh()->GetAnimInstance() : nullptr;
-	const FAnimMontageInstance* const MontageInstance = AnimInstance ? AnimInstance->GetActiveInstanceForMontage(InstanceData.TurnMontage.Get()) : nullptr;
-	// 블렌드 아웃(몽타주의 BlendOutTriggerTime)에 들어가면 끝난 것으로 본다. 정지 동작의 꼬리를 기다리지 않는다.
-	return MontageInstance && !MontageInstance->IsStopped();
+	return InstanceData.Monster && knightMonsterTurn::IsTurnMontagePlaying(*InstanceData.Monster, InstanceData.TurnMontage.Get());
 }
 
 void FknightStateTreeFaceTargetTask::UpdateTurnWarpTarget(FInstanceDataType& InstanceData)
 {
 	AknightMonsterCharacterBase* const Monster = InstanceData.Monster;
-	const UknightMonsterDefinition* const Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
-	UMotionWarpingComponent* const MotionWarping = Monster ? Monster->FindComponentByClass<UMotionWarpingComponent>() : nullptr;
-	if (!Definition || !MotionWarping || !InstanceData.Target)
+	const UAnimMontage* const Montage = InstanceData.TurnMontage.Get();
+	if (!Monster || !Montage || !InstanceData.Target)
 	{
 		return;
 	}
-	// 도는 동안 움직인 타깃을 따라가되, 몽타주 방향과 최대 각도는 넘지 않는다. 각도는 직전 값에서 이어서 재야
-	// 타깃이 바로 뒤를 지날 때 +179°가 -179°로 바뀌어 반대 방향 최솟값으로 잘리는 일이 없다.
+	// 도는 동안 움직인 타깃을 따라간다.
 	const FVector ToTarget = (InstanceData.Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
-	const float RawTurn = FRotator::NormalizeAxis(ToTarget.Rotation().Yaw - InstanceData.TurnStartYaw);
-	float Turn = InstanceData.TurnAmount + FRotator::NormalizeAxis(RawTurn - InstanceData.TurnAmount);
-	const float MaxAngle = Definition->TurnMontageMaxAngle;
-	Turn = InstanceData.TurnMontage.Get() == Definition->TurnLeftMontage
-		? FMath::Clamp(Turn, -MaxAngle, -knightMonsterTurn::WarpMinAngle)
-		: FMath::Clamp(Turn, knightMonsterTurn::WarpMinAngle, MaxAngle);
-	InstanceData.TurnAmount = Turn;
-	MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(knightMonsterTurn::WarpTargetName, Monster->GetActorLocation(),
-		FRotator(0.f, InstanceData.TurnStartYaw + Turn, 0.f));
-
-	// 타깃이 움직여 돌 각도가 바뀌면 재생 속도도 다시 맞춘다.
-	UAnimInstance* const AnimInstance = Monster->GetMesh() ? Monster->GetMesh()->GetAnimInstance() : nullptr;
-	const UknightMonsterMovementComponent* const Movement = Monster->GetMonsterMovementComponent();
-	if (AnimInstance && Movement && InstanceData.TurnMontage.IsValid())
-	{
-		AnimInstance->Montage_SetPlayRate(InstanceData.TurnMontage.Get(), knightMonsterTurn::GetPlayRate(*Definition, Turn, Movement->GetTurnScale()));
-	}
+	InstanceData.TurnAmount = knightMonsterTurn::UpdateTurnWarp(*Monster, *Montage, ToTarget.Rotation().Yaw, InstanceData.TurnStartYaw, InstanceData.TurnAmount);
 }
 
 // Knight Rest

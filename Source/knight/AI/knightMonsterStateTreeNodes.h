@@ -174,6 +174,16 @@ struct FknightActivateAbilityTaskInstanceData
 	bool bStopWaitDone = false;
 	/** 발동한 공격이 연계(FollowUpAttacks)를 가질 수 있어 끝난 뒤 Tick에서 이어 쓸지 본다. 이어 쓴 공격은 다시 잇지 않는다. */
 	bool bMayFollowUp = false;
+	/** 공격 전에 도는 회전 몽타주(몬스터 정의의 AttackTurnMontageMinAngle). 끝나면 PendingHandle을 발동한다. */
+	TWeakObjectPtr<UAnimMontage> PreTurnMontage;
+	FGameplayAbilitySpecHandle PendingHandle;
+	/** PendingHandle이 연계인가. 연계면 발동하지 못해도 다시 고르지 않고 쉬는 시간으로 넘어간다. */
+	bool bPendingFollowUp = false;
+	float PreTurnStartYaw = 0.f;
+	/** 지금까지 워프 목표로 잡은 회전량(PreTurnStartYaw 기준). */
+	float PreTurnAmount = 0.f;
+	/** 바라볼 방향을 타깃 방향에서 튼 각도(공격의 StartTurnYaw). */
+	float PreTurnYawOffset = 0.f;
 };
 
 /**
@@ -205,8 +215,16 @@ struct KNIGHT_API FknightStateTreeActivateAbilityTask : public FStateTreeTaskCom
 private:
 	/** Handle이 끝나는 것을 지켜본다(취소되면 실패, 쉬는 시간·연계가 없으면 바로 성공). 이전 바인딩은 푼다. */
 	static void BindAbilityEnded(FStateTreeExecutionContext& Context, FInstanceDataType& InstanceData, FGameplayAbilitySpecHandle Handle);
-	/** 방금 끝난 공격의 연계를 하나 발동한다. 발동했으면 true. */
+	/** 방금 끝난 공격의 연계를 하나 발동한다(회전 몽타주를 먼저 시작했어도). 발동했으면 true. */
 	static bool TryFollowUp(FStateTreeExecutionContext& Context, FInstanceDataType& InstanceData);
+	/** 고른 공격을 발동한 뒤의 공통 처리(쉬는 시간, 연계 여부, 종료 바인딩). 즉발 기술처럼 이미 끝났으면 Succeeded. */
+	static EStateTreeRunStatus HandleAttackActivated(FStateTreeExecutionContext& Context, FInstanceDataType& InstanceData, FGameplayAbilitySpecHandle Handle);
+	/**
+	 * Handle 공격이 시작하며 몬스터 정의의 AttackTurnMontageMinAngle 이상 돌아야 하면 회전 몽타주를 먼저 재생하고 true.
+	 * 몽타주가 끝나면 Tick이 FinishPreAttackTurn으로 발동한다.
+	 */
+	static bool TryStartPreAttackTurn(FInstanceDataType& InstanceData, FGameplayAbilitySpecHandle Handle, bool bFollowUp);
+	EStateTreeRunStatus FinishPreAttackTurn(FStateTreeExecutionContext& Context, FInstanceDataType& InstanceData) const;
 };
 
 ////////////////////////////////////////////////////////////////////

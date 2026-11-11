@@ -23,8 +23,18 @@ namespace knightMonsterTurn
 
 	/**
 	 * 지금 바라보는 방향에서 Delta(도, 음수 = 왼쪽)만큼 도는 회전 몽타주를 재생하고, 회전 구간의 회전량을 Delta에 맞추는 워프를 건다.
-	 * 몬스터 정의에 그쪽 몽타주가 없거나, Delta가 TurnMontageMinAngle보다 작거나, 이동이 잠겨 있으면 재생하지 않고 nullptr.
-	 * 도는 동안 목표가 바뀌면 WarpTargetName 목표를 다시 넣고 재생 속도를 GetPlayRate로 맞춘다.
+	 * 몬스터 정의에 그쪽 몽타주가 없거나, Delta가 MinAngle(음수면 TurnMontageMinAngle)보다 작거나, 이동이 잠겨 있으면 재생하지 않고 nullptr.
+	 * 도는 동안 목표가 바뀌면 UpdateTurnWarp로 맞춘다.
 	 */
-	KNIGHT_API UAnimMontage* StartTurnMontage(AknightMonsterCharacterBase& Monster, float Delta);
+	KNIGHT_API UAnimMontage* StartTurnMontage(AknightMonsterCharacterBase& Monster, float Delta, float MinAngle = -1.f);
+
+	/** StartTurnMontage로 시작한 Montage가 아직 도는 중인가. 블렌드 아웃에 들어가면 끝난 것으로 본다(정지 동작의 꼬리는 기다리지 않는다). */
+	KNIGHT_API bool IsTurnMontagePlaying(const AknightMonsterCharacterBase& Monster, const UAnimMontage* Montage);
+
+	/**
+	 * 도는 동안 바라볼 방향(FacingYaw, 월드)이 바뀌면 워프 목표와 재생 속도를 다시 맞추고, 새 회전량(TurnStartYaw 기준)을 돌려준다.
+	 * 몽타주 방향과 최대 각도는 넘지 않는다. 각도는 직전 회전량(TurnAmount)에서 이어서 재야 바로 뒤를 지날 때
+	 * +179°가 -179°로 바뀌어 반대 방향 최솟값으로 잘리는 일이 없다.
+	 */
+	KNIGHT_API float UpdateTurnWarp(AknightMonsterCharacterBase& Monster, const UAnimMontage& Montage, float FacingYaw, float TurnStartYaw, float TurnAmount);
 }
