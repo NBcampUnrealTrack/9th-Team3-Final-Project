@@ -214,6 +214,8 @@ private:
 
 	/** 접지 붙이기 강도. 땅 위면 1, 공중이면 0으로 InterpSpeed로 따라간다. 게임 스레드(PreUpdate)에서 갱신. */
 	float GroundSnapAlpha = 0.f;
+	/** 이번 프레임에 쓸 접지 붙이기 비율. 보통 GroundSnapRatio, 죽은 몬스터면 MonsterDefinition.DeadGroundSnapRatio(더 크면). */
+	float ActiveGroundSnapRatio = 0.1f;
 
 	/** 이번 프레임 DeltaTime(UpdateInternal)과, 평가를 건너뛴 업데이트 수(LOD 등으로 끊기면 고정을 버린다). */
 	float FootLockDeltaTime = 0.f;

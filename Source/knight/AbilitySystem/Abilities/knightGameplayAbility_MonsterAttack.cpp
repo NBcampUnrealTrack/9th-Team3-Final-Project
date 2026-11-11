@@ -248,6 +248,7 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 	{
 		LastActivationTime = World->GetTimeSeconds();
 	}
+	UpdateEnragedParry();
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
 	if (bHoldPosition)
@@ -433,10 +434,32 @@ void UknightGameplayAbility_MonsterAttack::StartAttackWarning(float TimeToHit)
 	StopAttackWarning();
 	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	UknightAttackWarningSubsystem* const Warnings = GetWorld() ? GetWorld()->GetSubsystem<UknightAttackWarningSubsystem>() : nullptr;
-	if (Warning.bEnabled && Character && Warnings)
+	if ((Warning.bEnabled || bEnragedUnparryableActive) && Character && Warnings)
 	{
-		ActiveWarningId = Warnings->Start(Character->GetMesh(), Warning, TimeToHit);
+		// 분노 중 패링 불가로 켜진 예고는 Warning이 꺼져 있어도 그 소켓·크기 설정으로 띄운다.
+		FknightAttackWarningSettings Settings = Warning;
+		Settings.bEnabled = true;
+		ActiveWarningId = Warnings->Start(Character->GetMesh(), Settings, TimeToHit);
 	}
+}
+
+void UknightGameplayAbility_MonsterAttack::UpdateEnragedParry()
+{
+	bEnragedUnparryableActive = false;
+	FknightMeleeHitParams* const Params = bUnparryableWhenEnraged ? GetEditableHitParams() : nullptr;
+	if (!Params)
+	{
+		return;
+	}
+	// 어빌리티는 몬스터마다 인스턴스라 자기 사본을 바꾼다. 처음 값(에셋 설정)을 기억해 두고 매번 그 값에서 정한다.
+	if (!bHasBaseCanBeParried)
+	{
+		bHasBaseCanBeParried = true;
+		bBaseCanBeParried = Params->bCanBeParried;
+	}
+	const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+	bEnragedUnparryableActive = ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged);
+	Params->bCanBeParried = bBaseCanBeParried && !bEnragedUnparryableActive;
 }
 
 void UknightGameplayAbility_MonsterAttack::StopAttackWarning()

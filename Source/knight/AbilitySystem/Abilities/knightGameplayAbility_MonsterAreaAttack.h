@@ -178,6 +178,7 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
 	FknightMeleeHitParams HitParams;
+	virtual FknightMeleeHitParams* GetEditableHitParams() override { return &HitParams; }
 
 	/** 맞은 대상을 날려 보내는 수평 속도(몬스터 정면에서 대상 쪽 옆으로 약 63도). 0이면 날리지 않는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Knockback", meta=(ClampMin=0, Units="cm/s"))

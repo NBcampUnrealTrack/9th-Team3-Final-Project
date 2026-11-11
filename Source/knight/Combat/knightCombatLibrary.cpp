@@ -203,8 +203,9 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		Payload.EventTag = knightGameplayTags::Event_Parried;
 		Payload.Instigator = Target;
 		Payload.Target = Attacker;
-		// (2026-10-27) 팀 결정으로 패링은 그로기를 깎지 않는다(DoesParryBuildPoise) → 몬스터의 자기 감소도 막는다.
-		if (!Params.bParryBuildsPoise || !DoesParryBuildPoise())
+		// 공격 설정으로 그로기를 깎지 않는 패링만 표시한다. 팀 규칙(DoesParryBuildPoise, 2026-10-27 패링은 그로기 없음)은
+		// 몬스터가 직접 확인한다(분노 그로기처럼 규칙의 예외를 몬스터 정의로 둘 수 있게).
+		if (!Params.bParryBuildsPoise)
 		{
 			Payload.InstigatorTags.AddTag(knightGameplayTags::Event_Parried_NoPoise);
 		}

@@ -10,6 +10,7 @@
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "Abilities/GameplayAbilityTypes.h"
 #include "Combat/knightHitReactionComponent.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Combat/knightHitStopComponent.h"
 #include "Combat/knightMeleeTraceComponent.h"
 #include "Components/AudioComponent.h"
@@ -546,6 +547,10 @@ void AknightMonsterCharacterBase::HandleDamaged(AActor* DamageInstigator, AActor
 		AddRageFromDamage(Magnitude, DamageInstigator);
 	}
 	TriggerHitFlinch(DamageInstigator, EffectSpec, Magnitude);
+	if (!bLethal && CounterPoiseDefender.IsValid())
+	{
+		TryApplyCounterPoise(DamageInstigator);
+	}
 
 	const float Ratio = MonsterDefinition ? MonsterDefinition->Phase2HealthRatio : 0.f;
 	if (bLethal || bInPhase2 || bPhase2Pending || IsDead() || Ratio <= 0.f
@@ -721,8 +726,58 @@ void AknightMonsterCharacterBase::HandleParried(const FGameplayEventData* Payloa
 		UE_LOG(LogknightAI, Log, TEXT("%s: parried, the attack does not build poise."), *GetNameSafe(this));
 		return;
 	}
-	const float PoiseDamage = CoreAttributeSet->GetMaxPoise() * Ratio;
+	// 팀 규칙(2026-10-27): 패링은 그로기를 깎지 않는다. 분노 그로기(EnragedParriedPoiseDamageRatio)만 예외.
+	const bool bEnragedRule = MonsterDefinition->EnragedParriedPoiseDamageRatio > 0.f
+		&& AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged);
+	if (!bEnragedRule && !UknightCombatLibrary::DoesParryBuildPoise())
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: parried, parries do not build poise (knight.Combat.ParryBuildsPoise 0)."), *GetNameSafe(this));
+		return;
+	}
 	AActor* const Defender = Payload ? const_cast<AActor*>(Payload->Instigator.Get()) : nullptr;
+	ApplyParriedPoiseDamage(Defender, CoreAttributeSet->GetMaxPoise() * Ratio);
+	if (bEnragedRule && MonsterDefinition->EnragedCounterPoiseDamageRatio > 0.f && Defender)
+	{
+		CounterPoiseDefender = Defender;
+		CounterPoiseExpireTime = FPlatformTime::Seconds() + MonsterDefinition->EnragedCounterWindow;
+	}
+}
+
+void AknightMonsterCharacterBase::TryApplyCounterPoise(AActor* DamageInstigator)
+{
+	if (!DamageInstigator || CounterPoiseDefender.Get() != DamageInstigator || !MonsterDefinition
+		|| !MonsterDefinition->EnragedCounterTag.IsValid())
+	{
+		return;
+	}
+	if (FPlatformTime::Seconds() > CounterPoiseExpireTime
+		|| !AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	{
+		CounterPoiseDefender.Reset();
+		return;
+	}
+	const UAbilitySystemComponent* const InstigatorASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(DamageInstigator);
+	if (!InstigatorASC || !InstigatorASC->HasMatchingGameplayTag(MonsterDefinition->EnragedCounterTag))
+	{
+		return;
+	}
+	// 패링 한 번에 반격 보너스 한 번(반격의 여러 타격이 모두 깎지 않게).
+	CounterPoiseDefender.Reset();
+	const float PoiseDamage = CoreAttributeSet->GetMaxPoise() * MonsterDefinition->EnragedCounterPoiseDamageRatio;
+	const TWeakObjectPtr<AActor> WeakDefender = DamageInstigator;
+	// 피해 속성 처리 중에 다른 효과를 걸지 않고 다음 틱에 건다(경직도가 깨지면 반응 어빌리티가 바로 시작된다).
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WeakDefender, PoiseDamage]()
+	{
+		if (!IsDead() && AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+		{
+			UE_LOG(LogknightAI, Log, TEXT("%s: parry counter landed in rage."), *GetName());
+			ApplyParriedPoiseDamage(WeakDefender.Get(), PoiseDamage);
+		}
+	}));
+}
+
+void AknightMonsterCharacterBase::ApplyParriedPoiseDamage(AActor* Defender, const float PoiseDamage)
+{
 	FGameplayEffectContextHandle Context = AbilitySystemComponent->MakeEffectContext();
 	if (Defender)
 	{

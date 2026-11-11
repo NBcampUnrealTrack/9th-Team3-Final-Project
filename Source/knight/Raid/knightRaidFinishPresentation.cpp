@@ -25,6 +25,28 @@ namespace knightRaidFinish
 
 	/** 몸이 땅에 닿을 것으로 본 시간보다 이만큼(게임 초) 지나도 착지를 못 보면 그냥 쿵을 낸다. */
 	constexpr float ImpactTimeout = 3.f;
+
+	/**
+	 * 카메라가 비출 몸의 범위. 보통은 메시 Bounds를 쓰고, Bounds가 뼈로 잰 범위보다 훨씬 크면(피직스 에셋 바디 때문에
+	 * 흑관은 반경 175m, 뼈는 10m 안) 뼈 범위를 쓴다. 정상인 몬스터(잔열·잔향)의 카메라 거리는 그대로 둔다.
+	 */
+	FBoxSphereBounds GetBoneBounds(const USkeletalMeshComponent& Mesh)
+	{
+		const TArray<FTransform>& Transforms = Mesh.GetComponentSpaceTransforms();
+		if (Transforms.IsEmpty())
+		{
+			return Mesh.Bounds;
+		}
+		const FTransform& ToWorld = Mesh.GetComponentTransform();
+		FBox Box(ForceInit);
+		for (const FTransform& Bone : Transforms)
+		{
+			Box += ToWorld.TransformPosition(Bone.GetLocation());
+		}
+		const FBoxSphereBounds BoneBounds(Box);
+		// 뼈는 몸 표면 안쪽에 있어 Bounds가 조금 큰 것은 정상이다. 두 배 넘게 크면 몸이 아닌 것까지 잡힌 것으로 본다.
+		return Mesh.Bounds.SphereRadius <= BoneBounds.SphereRadius * 2.f ? Mesh.Bounds : BoneBounds;
+	}
 }
 
 bool UknightRaidFinishPresentation::Start(AknightMonsterCharacterBase& InMonster, APlayerController& InPlayerController, AknightRaidGameState& InRaidState,
@@ -42,7 +64,7 @@ bool UknightRaidFinishPresentation::Start(AknightMonsterCharacterBase& InMonster
 	DeathGameTime = World->GetTimeSeconds();
 
 	const USkeletalMeshComponent* const Mesh = InMonster.GetMesh();
-	const FBoxSphereBounds Bounds = Mesh ? Mesh->Bounds : FBoxSphereBounds(InMonster.GetActorLocation(), FVector(300.f), 300.f);
+	const FBoxSphereBounds Bounds = Mesh ? knightRaidFinish::GetBoneBounds(*Mesh) : FBoxSphereBounds(InMonster.GetActorLocation(), FVector(300.f), 300.f);
 	BodyRadius = FMath::Clamp(static_cast<float>(FMath::Max3(Bounds.BoxExtent.X, Bounds.BoxExtent.Y, Bounds.BoxExtent.Z)), 300.f, 4000.f);
 	BodyHalfHeight = FMath::Max(static_cast<float>(Bounds.BoxExtent.Z), 100.f);
 	MonsterYaw = InMonster.GetActorRotation().Yaw;
@@ -341,7 +363,7 @@ FVector UknightRaidFinishPresentation::GetBodyCenter() const
 {
 	const AknightMonsterCharacterBase* const Target = Monster.Get();
 	const USkeletalMeshComponent* const Mesh = Target ? Target->GetMesh() : nullptr;
-	return Mesh ? FVector(Mesh->Bounds.Origin) : (Target ? Target->GetActorLocation() : Focus);
+	return Mesh ? FVector(knightRaidFinish::GetBoneBounds(*Mesh).Origin) : (Target ? Target->GetActorLocation() : Focus);
 }
 
 bool UknightRaidFinishPresentation::HasLanded() const

@@ -20,6 +20,16 @@
 #include "System/knightGameplayTags.h"
 #include "knight.h"
 #include "knightPerfCounters.h"
+#include "Monster/knightMonsterTargetingComponent.h"
+#include "MotionWarpingComponent.h"
+#include "RootMotionModifier_SkewWarp.h"
+
+namespace knightMonsterReaction
+{
+	const FName FaceTargetWarpName(TEXT("MonsterReactionFace"));
+	/** 포효 중 바라볼 방향을 다시 맞추는 간격(실제 초). */
+	constexpr float FaceTargetInterval = 0.1f;
+}
 
 UknightGameplayAbility_MonsterReaction::UknightGameplayAbility_MonsterReaction(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -200,6 +210,59 @@ void UknightGameplayAbility_MonsterReaction::HandleRewindFinished()
 	}
 }
 
+void UknightGameplayAbility_MonsterReaction::StartFaceTargetWarp(UAnimMontage& Montage)
+{
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	UMotionWarpingComponent* const MotionWarping = Monster ? Monster->FindComponentByClass<UMotionWarpingComponent>() : nullptr;
+	if (!MotionWarping || FaceTargetWarpWindows.IsEmpty())
+	{
+		return;
+	}
+	const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
+	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	const FVector ToTarget = Target ? (Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+	const float FacingYaw = ToTarget.IsNearlyZero() ? Monster->GetActorRotation().Yaw : ToTarget.Rotation().Yaw;
+	float LastEnd = 0.f;
+	for (const FFloatInterval& Window : FaceTargetWarpWindows)
+	{
+		const float End = FMath::Min(Window.Max, Montage.GetPlayLength());
+		if (End <= Window.Min)
+		{
+			continue;
+		}
+		// 회전만 맞추고 이동은 애니메이션 그대로 둔다. 구간마다 같은 목표(지금 타깃 방향)를 쓴다.
+		URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(MotionWarping, &Montage, Window.Min, End, knightMonsterReaction::FaceTargetWarpName,
+			EWarpPointAnimProvider::None, FTransform::Identity, NAME_None, /*bInWarpTranslation*/ false, /*bInIgnoreZAxis*/ true, /*bInWarpRotation*/ true);
+		LastEnd = FMath::Max(LastEnd, End);
+	}
+	MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(knightMonsterReaction::FaceTargetWarpName, Monster->GetActorLocation(),
+		FRotator(0.f, FacingYaw, 0.f));
+	FaceTarget = Target;
+	// 포효하며 몸이 앞으로 나가거나 플레이어가 움직이면 방향이 바뀐다. 마지막 구간이 끝날 때까지 바라볼 방향을 다시 맞춘다.
+	if (Target && LastEnd > 0.f)
+	{
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt(LastEnd / knightMonsterReaction::FaceTargetInterval) + 1);
+		UAbilityTask_Repeat* const FaceTask = UAbilityTask_Repeat::RepeatAction(this, knightMonsterReaction::FaceTargetInterval, Steps);
+		FaceTask->OnPerformAction.AddDynamic(this, &ThisClass::HandleFaceTargetTick);
+		FaceTask->ReadyForActivation();
+	}
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s faces %s (%.0f deg) in %d window(s) until %.2fs."), *GetNameSafe(Monster), *GetName(), *GetNameSafe(Target),
+		FRotator::NormalizeAxis(FacingYaw - Monster->GetActorRotation().Yaw), FaceTargetWarpWindows.Num(), LastEnd);
+}
+
+void UknightGameplayAbility_MonsterReaction::HandleFaceTargetTick(int32 ActionNumber)
+{
+	const AActor* const Monster = GetAvatarActorFromActorInfo();
+	const AActor* const Target = FaceTarget.Get();
+	UMotionWarpingComponent* const MotionWarping = Monster ? Monster->FindComponentByClass<UMotionWarpingComponent>() : nullptr;
+	const FVector ToTarget = Target && Monster ? (Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+	if (MotionWarping && !ToTarget.IsNearlyZero())
+	{
+		MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(knightMonsterReaction::FaceTargetWarpName, Monster->GetActorLocation(),
+			FRotator(0.f, ToTarget.Rotation().Yaw, 0.f));
+	}
+}
+
 void UknightGameplayAbility_MonsterReaction::StartHold()
 {
 	if (bHoldStarted)
@@ -211,6 +274,7 @@ void UknightGameplayAbility_MonsterReaction::StartHold()
 	{
 		UAbilityTask_PlayMontageAndWait* const HoldTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, TEXT("Hold"), ActiveHoldMontage);
 		HoldTask->ReadyForActivation();
+		StartFaceTargetWarp(*ActiveHoldMontage);
 	}
 	UAbilityTask_WaitDelay* const HoldDelay = UAbilityTask_WaitDelay::WaitDelay(this, HoldTime);
 	HoldDelay->OnFinish.AddDynamic(this, &ThisClass::HandleHoldFinished);
