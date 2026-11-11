@@ -69,6 +69,8 @@ namespace knightGameplayTags
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_SuperArmor);
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Guarding);
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Parrying);
+	/** 공격자에게 붙는다. 이 공격자의 공격은 일반 가드로 막을 수 없다(퍼펙트 가드는 그대로 된다). */
+	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Unguardable);
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Charging);
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Sprinting);
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Boosting);

@@ -163,6 +163,12 @@ protected:
 	/** 지금 걸어 둔 분노 시간 배율. 다른 기능(그로기 연출 등)이 바꾼 시간 배율은 덮지 않으려고 기억한다. */
 	float AppliedEnragedTimeScale = 1.f;
 
+	/** 분노 중에만 가드 불가 태그와 가루 오라(MonsterDefinition의 bEnragedUnguardable, EnragedAura*)를 켠다. */
+	void UpdateEnragedAura();
+	/** 가루 오라 반경 안의 플레이어에게 EnragedAuraEffect를 건다. */
+	void ApplyEnragedAura();
+	FTimerHandle EnragedAuraTimer;
+
 	/**
 	 * State.Monster.Enraged가 붙거나 떨어질 때 부른다(분노 시작·끝). 분노 외형(잔향 공명 날개 색 등)을 Blueprint에서 바꾼다.
 	 * 분노 중에 죽어도 끝(false)은 부르지 않는다.

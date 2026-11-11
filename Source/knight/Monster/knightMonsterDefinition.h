@@ -273,6 +273,26 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0.5, ClampMax=2))
 	float EnragedTimeScale = 1.f;
 
+	/** 분노 동안 공격을 일반 가드로 막을 수 없다(State.Unguardable). 퍼펙트 가드는 그대로 되어 분노 그로기를 쌓을 수 있다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	bool bEnragedUnguardable = false;
+
+	/**
+	 * 분노 동안 EnragedAuraRadius 안의 플레이어에게 EnragedAuraInterval마다 거는 효과(흑관 가루 오라).
+	 * 피격 반응이 나가지 않게 지속 효과(knightGameplayEffect_Burn 하위 등)를 쓰고, 효과 지속 시간을 주기보다 조금 길게 잡아
+	 * 범위 안에 있는 동안 끊기지 않게 한다. 비워 두면 끈다. 몬스터가 죽으면 Burn 계열 효과는 지워진다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	TSubclassOf<UGameplayEffect> EnragedAuraEffect;
+
+	/** 가루 오라 반경. 몬스터 중심에서 수평 거리로 재고, 높이 차이도 이 안이어야 한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, Units="Centimeters", EditCondition="EnragedAuraEffect != nullptr"))
+	float EnragedAuraRadius = 1100.f;
+
+	/** 가루 오라 범위를 확인하는 간격(실제 시간). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0.1, Units="s", EditCondition="EnragedAuraEffect != nullptr"))
+	float EnragedAuraInterval = 0.5f;
+
 	/** Applied when Stamina runs out: grants State.Monster.Exhausted for a duration and restores Stamina. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	TSubclassOf<UGameplayEffect> ExhaustEffect;
