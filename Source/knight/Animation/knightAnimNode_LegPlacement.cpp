@@ -9,6 +9,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Volume.h"
 #include "HAL/IConsoleManager.h"
+#include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterDefinition.h"
 #include "TwoBoneIK.h"
 #include "WaterBodyActor.h"
 
@@ -119,10 +121,21 @@ void FAnimNode_knightLegPlacement::PreUpdate(const UAnimInstance* InAnimInstance
 	// 떨어지는 중이거나 꺼져 있으면 높이 차를 0으로 되돌린다.
 	const ACharacter* const Character = Cast<ACharacter>(Mesh->GetOwner());
 	const UCharacterMovementComponent* const Movement = Character ? Character->GetCharacterMovement() : nullptr;
-	const bool bActive = knightLegPlacement::CVarEnabled.GetValueOnGameThread() != 0 && (!Movement || Movement->IsMovingOnGround());
+	// 죽은 몬스터는 착지한 뒤 이동을 끈다(MOVE_None). 그때도 땅 위로 보고 발을 붙여 둔다(꺼지면 애니메이션대로 앞발이 뜬다).
+	const bool bOnGround = !Movement || Movement->IsMovingOnGround() || Movement->MovementMode == MOVE_None;
+	const bool bActive = knightLegPlacement::CVarEnabled.GetValueOnGameThread() != 0 && bOnGround;
 	const bool bDraw = knightLegPlacement::CVarDraw.GetValueOnGameThread() != 0;
 	bFootLockActive = bActive && bEnableFootLock && knightLegPlacement::CVarFootLock.GetValueOnGameThread() != 0;
 	GroundSnapAlpha = FMath::FInterpTo(GroundSnapAlpha, bActive ? 1.f : 0.f, DeltaTime, InterpSpeed);
+	// 죽은 몬스터: 사망 애니메이션의 마지막 자세가 발을 땅에서 들고 있으면(흑관 앞발 약 1m) 더 넓은 범위에서 땅에 붙인다.
+	ActiveGroundSnapRatio = GroundSnapRatio;
+	if (const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Character); Monster && Monster->IsDead())
+	{
+		if (const UknightMonsterDefinition* const Definition = Monster->GetMonsterDefinition())
+		{
+			ActiveGroundSnapRatio = FMath::Max(GroundSnapRatio, Definition->DeadGroundSnapRatio);
+		}
+	}
 
 	// 메시 원점 = 캡슐 바닥 = 애니메이션이 가정한 평지 높이.
 	const float BaseZ = Mesh->GetComponentLocation().Z;
@@ -339,7 +352,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 
 		// 접지 붙이기: 애니메이션이 가정한 땅은 컴포넌트 Z = 0. 접지점이 그 근처면 땅에 붙이고, 높을수록 덜 붙여 든 발은 그대로 둔다.
 		double GroundSnap = 0.0;
-		const double SnapRange = Leg.LengthCS * GroundSnapRatio;
+		const double SnapRange = Leg.LengthCS * ActiveGroundSnapRatio;
 		if (SnapRange > UE_KINDA_SMALL_NUMBER && GroundSnapAlpha > 0.f)
 		{
 			double ContactZ = FootCS.GetLocation().Z;

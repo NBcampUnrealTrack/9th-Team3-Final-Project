@@ -35,6 +35,7 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
 	FknightMeleeHitParams HitParams;
+	virtual FknightMeleeHitParams* GetEditableHitParams() override { return &HitParams; }
 
 	/** 발동부터 첫 발까지. 예고 동작 시간이다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=0, Units="s"))

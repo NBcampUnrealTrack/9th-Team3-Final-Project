@@ -47,6 +47,7 @@ namespace knightGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_SuperArmor, "State.SuperArmor", "Damage applies but no hit reaction plays.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Guarding, "State.Guarding", "Guard is raised.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Parrying, "State.Parrying", "Parry window is active.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Unguardable, "State.Unguardable", "On an attacker: its hits ignore a normal guard (a perfect guard still works).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Charging, "State.Charging", "Holding a charged attack.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Sprinting, "State.Sprinting", "Run key held, or run toggled on (AknightCharacter). The attack key does the run attack instead of light step 1.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Boosting, "State.Boosting", "Boost dash in progress.");
@@ -99,7 +100,7 @@ namespace knightGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_PartBroken, "Event.PartBroken", "A monster part was broken.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Death, "Event.Death", "Health reached zero.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Monster_Engaged, "Event.Monster.Engaged", "A monster found its first target (once per life; plays the encounter roar).");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Parried_NoPoise, "Event.Parried.NoPoise", "Carried in an Event.Parried payload (InstigatorTags) when the parried attack must not reduce the attacker's poise.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Parried_NoPoise, "Event.Parried.NoPoise", "Carried in an Event.Parried payload (InstigatorTags) when the parried attack itself must not reduce the attacker's poise (bParryBuildsPoise off; the team rule is checked by the monster).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Monster_TakeOff, "Event.Monster.TakeOff", "Flying monster starts its air turn (plays the take-off reaction).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Monster_Land, "Event.Monster.Land", "Flying monster ends its air turn (plays the landing reaction).");
 

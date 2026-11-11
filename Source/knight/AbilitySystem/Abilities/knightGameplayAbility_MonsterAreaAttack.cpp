@@ -26,6 +26,9 @@
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "knight.h"
 #include "knightPerfCounters.h"
+#include "Animation/AnimInstance.h"
+#include "MotionWarpingComponent.h"
+#include "RootMotionModifier_SkewWarp.h"
 
 #if WITH_EDITOR
 #include "Misc/DataValidation.h"
@@ -35,6 +38,8 @@
 
 namespace knightMonsterAreaAttack
 {
+	/** 루트 모션 몽타주의 돌진 이동 워프 목표 이름. */
+	const FName LungeWarpName(TEXT("MonsterAreaLunge"));
 	/** 판정이 유지되는 동안 오버랩을 다시 하는 간격(몬스터 시간). */
 	constexpr float ActiveCheckInterval = 1.f / 20.f;
 	/** 판정 시계를 진행하는 간격(실제 시간). 판정 시각은 최대 이만큼 늦을 수 있다. */
@@ -221,6 +226,22 @@ void UknightGameplayAbility_MonsterAreaAttack::StartLunge()
 	// 정면이 아니라 타깃 쪽으로 던진다. 예고 동안 타깃이 옆으로 조금 움직여도 몸이 따라간다.
 	const FVector Direction = ToTarget.GetSafeNormal2D();
 	const float Duration = LungeEndTime - LungeStartTime;
+
+	// 루트 모션 몽타주(흑관 _RM 애니)는 애니메이션 이동이 일정한 힘을 덮어써서 거의 나가지 않는다.
+	// 그때는 돌진 구간의 애니메이션 이동을 목표 지점까지 늘린다(MotionWarping 이동 워프).
+	UMotionWarpingComponent* const MotionWarping = Monster->FindComponentByClass<UMotionWarpingComponent>();
+	const UAnimInstance* const AnimInstance = Monster->GetMesh() ? Monster->GetMesh()->GetAnimInstance() : nullptr;
+	if (Montage && Montage->HasRootMotion() && MotionWarping && AnimInstance && AnimInstance->Montage_IsPlaying(Montage))
+	{
+		const float Position = AnimInstance->Montage_GetPosition(Montage);
+		const float WarpEnd = FMath::Min(Position + Duration, Montage->GetPlayLength());
+		URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(MotionWarping, Montage, Position, WarpEnd, knightMonsterAreaAttack::LungeWarpName,
+			EWarpPointAnimProvider::None, FTransform::Identity, NAME_None, /*bInWarpTranslation*/ true, /*bInIgnoreZAxis*/ true, /*bInWarpRotation*/ false);
+		MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(knightMonsterAreaAttack::LungeWarpName,
+			Monster->GetActorLocation() + Direction * Distance, Monster->GetActorRotation());
+		UE_LOG(LogknightAI, Verbose, TEXT("%s: %s lunges %.0f cm by warp (montage %.2f-%.2fs)."), *GetNameSafe(Monster), *GetName(), Distance, Position, WarpEnd);
+		return;
+	}
 	UAbilityTask_ApplyRootMotionConstantForce* const LungeTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
 		this, TEXT("AreaLunge"), Direction, Distance / Duration, Duration, false, nullptr,
 		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.f, false);

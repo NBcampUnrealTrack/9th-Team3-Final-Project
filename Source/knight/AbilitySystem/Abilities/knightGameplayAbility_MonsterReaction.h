@@ -68,6 +68,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Reaction")
 	bool bReplayIfInterrupted = false;
 
+	/**
+	 * HoldMontage의 이 구간들(몽타주 시간, Min~Max)에서 애니메이션의 회전을 타깃을 바라보는 방향으로 맞춘다(MotionWarping 회전 워프).
+	 * 루트 회전이 들어 있는 포효 애니메이션(흑관 AN_Heukgwan_Equip_RM은 1.5~4.5초에 -80도 돈다)이 플레이어를 등지지 않게 한다.
+	 * 큰 회전이 있는 구간을 따로 두어야 그 구간 안에서 바로 상쇄된다(한 구간으로 길게 잡으면 도중에 크게 어긋났다가 끝에 맞는다).
+	 * 비우면 끈다. 도는 동안 타깃 방향을 계속 다시 잰다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Face Target")
+	TArray<FFloatInterval> FaceTargetWarpWindows;
+
 	/** RecoverMontage가 설정되지 않았을 때 쓴다. */
 	UPROPERTY(EditDefaultsOnly, Category="Reaction", meta=(ClampMin=0, Units="s"))
 	float RecoverTime = 1.f;
@@ -169,6 +178,11 @@ private:
 
 	/** 유지 몽타주와 유지 시간을 시작한다. 되감기 끝 알림이 여러 번 와도 한 번만 시작한다. */
 	void StartHold();
+	/** FaceTargetWarp* 구간에 타깃을 바라보는 회전 워프를 건다. */
+	void StartFaceTargetWarp(UAnimMontage& Montage);
+	UFUNCTION()
+	void HandleFaceTargetTick(int32 ActionNumber);
+	TWeakObjectPtr<const AActor> FaceTarget;
 
 	UFUNCTION()
 	void HandleHoldFinished();

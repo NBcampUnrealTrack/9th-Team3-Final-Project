@@ -163,6 +163,20 @@ protected:
 	/** 지금 걸어 둔 분노 시간 배율. 다른 기능(그로기 연출 등)이 바꾼 시간 배율은 덮지 않으려고 기억한다. */
 	float AppliedEnragedTimeScale = 1.f;
 
+	/** 분노 중에만 가드 불가 태그와 가루 오라(MonsterDefinition의 bEnragedUnguardable, EnragedAura*)를 켠다. */
+	void UpdateEnragedAura();
+	/** 가루 오라 반경 안의 플레이어에게 EnragedAuraEffect를 건다. */
+	void ApplyEnragedAura();
+	FTimerHandle EnragedAuraTimer;
+
+	/** 분노 중 패링한 플레이어와 반격 보너스(EnragedCounterPoiseDamageRatio)를 기다리는 끝 시각(실제 시간). */
+	TWeakObjectPtr<AActor> CounterPoiseDefender;
+	double CounterPoiseExpireTime = 0.0;
+	/** 패링 반격이 맞았으면 반격 보너스 경직도를 깎는다. 피해 처리 중이라 다음 틱에 건다. */
+	void TryApplyCounterPoise(AActor* DamageInstigator);
+	/** 경직도를 깎는다(UknightGameplayEffect_ParriedPoiseDamage). Defender는 깎은 쪽으로 기록한다. */
+	void ApplyParriedPoiseDamage(AActor* Defender, float PoiseDamage);
+
 	/**
 	 * State.Monster.Enraged가 붙거나 떨어질 때 부른다(분노 시작·끝). 분노 외형(잔향 공명 날개 색 등)을 Blueprint에서 바꾼다.
 	 * 분노 중에 죽어도 끝(false)은 부르지 않는다.

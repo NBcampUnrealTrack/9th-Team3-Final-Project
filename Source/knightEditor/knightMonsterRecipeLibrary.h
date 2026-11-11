@@ -160,6 +160,21 @@ public:
 	static int32 CopyMontageNotifies(const UAnimMontage* Source, float SourceStart, float SourceEnd, UAnimMontage* Target, float TargetStart,
 		TSubclassOf<UObject> OnlyClass = nullptr);
 
+	/**
+	 * 몽타주에서 OnlyClass 노티파이 상태 중 시작 시간이 OldStart(몽타주 시간, 0.01초 안)인 것을 NewStart~NewEnd로 옮긴다.
+	 * 판정 구간(Knight Melee Trace)을 실제 동작에 맞춰 당기거나 미룰 때 쓴다. 옮겼으면 true. 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static bool MoveMontageNotifyState(UAnimMontage* Montage, TSubclassOf<UAnimNotifyState> OnlyClass, float OldStart, float NewStart, float NewEnd);
+
+	/**
+	 * Animation의 Start~End(초) 구간 모든 뼈 트랙을 앞뒤 WindowFrames 이동 평균으로 다듬는다(위치·회전·크기). 구간 양 끝 BlendFrames 동안은
+	 * 원본과 섞어 이음매가 튀지 않게 한다. 원본 애니메이션의 프레임 단위 잔떨림이 큰 몬스터 크기(흑관 x12)에서 몸 떨림으로 보일 때 쓴다.
+	 * 팀원 에셋은 복제한 뒤 복제본에 쓴다. 바꾼 트랙 수를 돌려준다. 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static int32 SmoothAnimationTracks(UAnimSequence* Animation, float Start, float End, int32 WindowFrames = 3, int32 BlendFrames = 6);
+
 	/** 몽타주의 노티파이를 모두 지운다(트랙은 남긴다). 애니를 통째로 바꾼 뒤 CopyMontageNotifies로 다시 채우기 전에 쓴다. 저장은 호출한 쪽. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
 	static int32 ClearMontageNotifies(UAnimMontage* Montage);

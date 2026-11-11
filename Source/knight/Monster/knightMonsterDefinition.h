@@ -261,9 +261,27 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	bool bPoiseBreakEndsEnrage = false;
 
-	/** 분노 중 퍼펙트 가드에 깎이는 경직도(최대 경직도 비율). 0이면 ParriedPoiseDamageRatio를 쓴다. */
+	/**
+	 * 분노 중 퍼펙트 가드에 깎이는 경직도(최대 경직도 비율). 0이면 ParriedPoiseDamageRatio를 쓴다.
+	 * 0보다 크면 '패링은 그로기 없음' 팀 규칙(knight.Combat.ParryBuildsPoise 0)과 상관없이 분노 중에는 깎인다(분노 그로기 게이지).
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, ClampMax=1))
 	float EnragedParriedPoiseDamageRatio = 0.f;
+
+	/**
+	 * 분노 중 패링 뒤 EnragedCounterWindow 안에 그 플레이어의 패링 반격(EnragedCounterTag가 붙은 공격)이 처음 맞으면
+	 * 더 깎는 경직도(최대 경직도 비율). 흑관: 패링 0.1 + 반격 0.2 = 0.3, 반격 세 번 정도면 분노 그로기.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, ClampMax=1))
+	float EnragedCounterPoiseDamageRatio = 0.f;
+
+	/** 패링 반격 중인 공격자에게 붙는 태그(나이트: Combo.Greatsword.Counter, GA_Knight_ParryCounter가 갖는다). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnragedCounterPoiseDamageRatio > 0"))
+	FGameplayTag EnragedCounterTag;
+
+	/** 패링한 뒤 반격 보너스를 기다리는 시간(실제 시간). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, Units="s", EditCondition="EnragedCounterPoiseDamageRatio > 0"))
+	float EnragedCounterWindow = 3.f;
 
 	/**
 	 * 분노(State.Monster.Enraged) 동안의 몬스터 시간 배율(CustomTimeDilation). 이동·회전, 애니메이션, 공격 판정 시각(몬스터 시간)이
@@ -272,6 +290,33 @@ public:
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0.5, ClampMax=2))
 	float EnragedTimeScale = 1.f;
+
+	/** 분노 동안 공격을 일반 가드로 막을 수 없다(State.Unguardable). 퍼펙트 가드는 그대로 되어 분노 그로기를 쌓을 수 있다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	bool bEnragedUnguardable = false;
+
+	/**
+	 * 분노 동안 EnragedAuraRadius 안의 플레이어에게 EnragedAuraInterval마다 거는 효과(흑관 가루 오라).
+	 * 피격 반응이 나가지 않게 지속 효과(knightGameplayEffect_Burn 하위 등)를 쓰고, 효과 지속 시간을 주기보다 조금 길게 잡아
+	 * 범위 안에 있는 동안 끊기지 않게 한다. 비워 두면 끈다. 몬스터가 죽으면 Burn 계열 효과는 지워진다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	TSubclassOf<UGameplayEffect> EnragedAuraEffect;
+
+	/** 가루 오라 반경. 몬스터 중심에서 수평 거리로 재고, 높이 차이도 이 안이어야 한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, Units="Centimeters", EditCondition="EnragedAuraEffect != nullptr"))
+	float EnragedAuraRadius = 1100.f;
+
+	/** 가루 오라 범위를 확인하는 간격(실제 시간). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0.1, Units="s", EditCondition="EnragedAuraEffect != nullptr"))
+	float EnragedAuraInterval = 0.5f;
+
+	/**
+	 * 죽은 뒤 다리 IK(knightLegPlacement)가 발을 땅에 붙이는 범위(다리 길이 비율). 노드의 GroundSnapRatio보다 클 때만 쓴다.
+	 * 사망 애니메이션의 마지막 자세가 발을 들고 있어 쓰러진 몸에서 발이 떠 보일 때 켠다(흑관 앞발 약 1m). 0이면 평소와 같다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, ClampMax=0.5))
+	float DeadGroundSnapRatio = 0.f;
 
 	/** Applied when Stamina runs out: grants State.Monster.Exhausted for a duration and restores Stamina. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")

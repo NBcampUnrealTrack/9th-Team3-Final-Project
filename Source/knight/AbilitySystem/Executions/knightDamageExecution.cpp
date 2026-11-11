@@ -156,7 +156,10 @@ void UknightDamageExecution::Execute_Implementation(const FGameplayEffectCustomE
 	}
 
 	In.bCritical = CriticalChance > 0.f && FMath::FRand() < CriticalChance;
-	In.bGuarded = TargetTags && TargetTags->HasTag(knightGameplayTags::State_Guarding) && IsAttackerInGuardArc(TargetActor, AttackerActor, Hit);
+	// 가드 불가 상태의 공격자(흑관 분노 등)는 가드로 줄지 않는다. ApplyMeleeHit도 같은 태그로 가드 이펙트를 건너뛴다.
+	const FGameplayTagContainer* const SourceTags = EvaluateParams.SourceTags;
+	const bool bUnguardable = SourceTags && SourceTags->HasTag(knightGameplayTags::State_Unguardable);
+	In.bGuarded = !bUnguardable && TargetTags && TargetTags->HasTag(knightGameplayTags::State_Guarding) && IsAttackerInGuardArc(TargetActor, AttackerActor, Hit);
 	In.GuardDamageMultiplier = GuardDamageMultiplier;
 	In.GuardPoiseDamageMultiplier = GuardPoiseDamageMultiplier;
 	In.GuardBlockedDamageToPoise = GuardBlockedDamageToPoise;

@@ -38,6 +38,7 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
 	FknightMeleeHitParams HitParams;
+	virtual FknightMeleeHitParams* GetEditableHitParams() override { return &HitParams; }
 
 	/** 0보다 크면 타깃 쪽으로 최대 이만큼 돌진한다. 거리는 타깃까지 남은 거리에서 LungeReach를 뺀 만큼(돌진 시작 때 정한다). */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Lunge", meta=(ClampMin=0, Units="cm"))
