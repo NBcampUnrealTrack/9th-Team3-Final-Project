@@ -25,14 +25,14 @@ namespace knightMonsterTurn
 		return Rate * TurnScale;
 	}
 
-	UAnimMontage* StartTurnMontage(AknightMonsterCharacterBase& Monster, const float Delta)
+	UAnimMontage* StartTurnMontage(AknightMonsterCharacterBase& Monster, const float Delta, const float MinAngle)
 	{
 		const UknightMonsterDefinition* const Definition = Monster.GetMonsterDefinition();
 		const UknightMonsterMovementComponent* const Movement = Monster.GetMonsterMovementComponent();
 		UMotionWarpingComponent* const MotionWarping = Monster.FindComponentByClass<UMotionWarpingComponent>();
 		UAnimInstance* const AnimInstance = Monster.GetMesh() ? Monster.GetMesh()->GetAnimInstance() : nullptr;
 		if (!Definition || !Movement || !MotionWarping || !AnimInstance || Movement->IsMovementLocked()
-			|| FMath::Abs(Delta) < Definition->TurnMontageMinAngle)
+			|| FMath::Abs(Delta) < (MinAngle < 0.f ? Definition->TurnMontageMinAngle : MinAngle))
 		{
 			return nullptr;
 		}
@@ -56,5 +56,38 @@ namespace knightMonsterTurn
 			FRotator(0.f, Monster.GetActorRotation().Yaw + Turn, 0.f));
 		UE_LOG(LogknightAI, Verbose, TEXT("%s: turn montage %s for %.0f deg at %.2fx."), *GetNameSafe(&Monster), *GetNameSafe(Montage), Delta, PlayRate);
 		return Montage;
+	}
+
+	bool IsTurnMontagePlaying(const AknightMonsterCharacterBase& Monster, const UAnimMontage* Montage)
+	{
+		const UAnimInstance* const AnimInstance = Monster.GetMesh() ? Monster.GetMesh()->GetAnimInstance() : nullptr;
+		const FAnimMontageInstance* const MontageInstance = AnimInstance && Montage ? AnimInstance->GetActiveInstanceForMontage(Montage) : nullptr;
+		return MontageInstance && !MontageInstance->IsStopped();
+	}
+
+	float UpdateTurnWarp(AknightMonsterCharacterBase& Monster, const UAnimMontage& Montage, const float FacingYaw, const float TurnStartYaw, const float TurnAmount)
+	{
+		const UknightMonsterDefinition* const Definition = Monster.GetMonsterDefinition();
+		UMotionWarpingComponent* const MotionWarping = Monster.FindComponentByClass<UMotionWarpingComponent>();
+		if (!Definition || !MotionWarping)
+		{
+			return TurnAmount;
+		}
+		const float RawTurn = FRotator::NormalizeAxis(FacingYaw - TurnStartYaw);
+		float Turn = TurnAmount + FRotator::NormalizeAxis(RawTurn - TurnAmount);
+		const float MaxAngle = Definition->TurnMontageMaxAngle;
+		Turn = &Montage == Definition->TurnLeftMontage
+			? FMath::Clamp(Turn, -MaxAngle, -WarpMinAngle)
+			: FMath::Clamp(Turn, WarpMinAngle, MaxAngle);
+		MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(WarpTargetName, Monster.GetActorLocation(), FRotator(0.f, TurnStartYaw + Turn, 0.f));
+
+		// 돌 각도가 바뀌면 재생 속도도 다시 맞춘다.
+		UAnimInstance* const AnimInstance = Monster.GetMesh() ? Monster.GetMesh()->GetAnimInstance() : nullptr;
+		const UknightMonsterMovementComponent* const Movement = Monster.GetMonsterMovementComponent();
+		if (AnimInstance && Movement)
+		{
+			AnimInstance->Montage_SetPlayRate(&Montage, GetPlayRate(*Definition, Turn, Movement->GetTurnScale()));
+		}
+		return Turn;
 	}
 }

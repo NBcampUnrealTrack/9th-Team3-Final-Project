@@ -408,6 +408,14 @@ public:
 	bool bTurnMontageBeforeMove = false;
 
 	/**
+	 * StateTree(Knight Activate Ability)가 공격이나 연계를 쓸 때, 그 공격이 시작하며 이 각도(도) 이상 몸을 돌려야 하면 먼저 회전 몽타주로
+	 * 돌고 나서 공격을 발동한다. 공격 시작의 코드 회전은 발을 딛지 않아서, 앞발이 몸 중심에서 먼 큰 몬스터는 디딘 앞발이 크게 끌린다.
+	 * TurnMontageMinAngle보다 작아도 되지만 회전 몽타주는 최소 WarpMinAngle(30°)은 돈다. 0이면 끈다(공격이 스스로 돈다).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0, ClampMax=180, Units="deg"))
+	float AttackTurnMontageMinAngle = 0.f;
+
+	/**
 	 * 등장할 때 셰이더 파이프라인(PSO)을 미리 준비해 둘 이펙트(브레스, 땅울림 먼지). 처음 쓰일 때 셰이더를 즉석에서 만드느라
 	 * 한 프레임이 튀는 것을 막는다. 몽타주 노티파이로 처음 등장하는 Niagara를 넣는다.
 	 */
