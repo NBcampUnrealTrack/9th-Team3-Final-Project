@@ -10,6 +10,7 @@
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "Abilities/GameplayAbilityTypes.h"
 #include "Combat/knightHitReactionComponent.h"
+#include "Combat/knightHitStopComponent.h"
 #include "Combat/knightMeleeTraceComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -105,6 +106,11 @@ void AknightMonsterCharacterBase::BeginPlay()
 	AbilitySystemComponent->GenericGameplayEventCallbacks.FindOrAdd(knightGameplayTags::Event_Parried).AddUObject(this, &ThisClass::HandleParried);
 	AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandleEnragedChanged);
+	if (MonsterDefinition && !FMath::IsNearlyEqual(MonsterDefinition->EnragedTimeScale, 1.f))
+	{
+		AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Reacting, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &ThisClass::HandleReactingChangedForTimeScale);
+	}
 	EnrageMaterial->Initialize();
 	if (MonsterDefinition)
 	{
@@ -737,8 +743,37 @@ void AknightMonsterCharacterBase::HandleParriedPoiseBlockedChanged(const FGamepl
 	UE_LOG(LogknightAI, Log, TEXT("%s: %s added, poise reset to %.0f."), *GetNameSafe(this), *Tag.ToString(), MaxPoise);
 }
 
+void AknightMonsterCharacterBase::UpdateEnragedTimeScale()
+{
+	const float Target = MonsterDefinition && !IsDead()
+		&& AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged)
+		&& !AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting)
+		? MonsterDefinition->EnragedTimeScale : 1.f;
+	if (FMath::IsNearlyEqual(Target, AppliedEnragedTimeScale))
+	{
+		return;
+	}
+	if (HitStop && HitStop->IsInHitStop())
+	{
+		// 히트스톱이 끝나며 돌아갈 값만 바꾼다.
+		HitStop->ReplaceRestoreTimeDilation(AppliedEnragedTimeScale, Target);
+	}
+	else if (FMath::IsNearlyEqual(CustomTimeDilation, AppliedEnragedTimeScale))
+	{
+		CustomTimeDilation = Target;
+	}
+	UE_LOG(LogknightAI, Log, TEXT("%s: enraged time scale %.2f -> %.2f."), *GetName(), AppliedEnragedTimeScale, Target);
+	AppliedEnragedTimeScale = Target;
+}
+
+void AknightMonsterCharacterBase::HandleReactingChangedForTimeScale(const FGameplayTag Tag, int32 NewCount)
+{
+	UpdateEnragedTimeScale();
+}
+
 void AknightMonsterCharacterBase::HandleEnragedChanged(const FGameplayTag Tag, int32 NewCount)
 {
+	UpdateEnragedTimeScale();
 	// 죽으면서 효과가 지워져 떨어질 때는 시체의 외형을 바꾸지 않는다.
 	if (NewCount <= 0 && IsDead())
 	{

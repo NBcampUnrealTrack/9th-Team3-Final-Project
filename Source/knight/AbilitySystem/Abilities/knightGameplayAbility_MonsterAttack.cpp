@@ -268,7 +268,8 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 		}
 	}
 
-	if ((bStartTurnToTarget || !FMath::IsNearlyZero(StartTurnYaw) || ShouldAutoFaceTarget()) && StartTurnMaxTime > 0.f)
+	float UnusedYawOffset = 0.f;
+	if (WillTurnAtStart(UnusedYawOffset))
 	{
 		const int32 Steps = FMath::Max(1, FMath::CeilToInt(StartTurnMaxTime / knightMonsterAttack::StartTurnInterval));
 		UAbilityTask_Repeat* const TurnTask = UAbilityTask_Repeat::RepeatAction(this, knightMonsterAttack::StartTurnInterval, Steps);
@@ -357,6 +358,12 @@ void UknightGameplayAbility_MonsterAttack::PlantSeed()
 		Seed->InitSeed(CrystalSeed.GrowTime, CrystalSeed.Lifetime);
 		UE_LOG(LogknightAI, Log, TEXT("%s: planted crystal seed %s at %s."), *GetNameSafe(this), *Seed->GetName(), *Spot.ToCompactString());
 	}
+}
+
+bool UknightGameplayAbility_MonsterAttack::WillTurnAtStart(float& OutYawOffset) const
+{
+	OutYawOffset = StartTurnYaw;
+	return (bStartTurnToTarget || !FMath::IsNearlyZero(StartTurnYaw) || ShouldAutoFaceTarget()) && StartTurnMaxTime > 0.f;
 }
 
 bool UknightGameplayAbility_MonsterAttack::ShouldAutoFaceTarget() const

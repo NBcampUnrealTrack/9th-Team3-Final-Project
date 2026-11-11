@@ -144,7 +144,7 @@ struct FRun : TSharedFromThis<FRun>
 		return (Instance.IsValid()&&Now<Deadline)||Check(false,*FString::Printf(TEXT("timeout/lost instance step=%d"),Step));
 	}
 };
-static FAutoConsoleCommandWithWorldAndArgs Command(TEXT("knight.UI.CaptureSaveCards"),TEXT("Fresh isolated SaveCardsTest UserDir and output required."),
+static FAutoConsoleCommandWithWorldAndArgs SaveSelectCaptureCommand(TEXT("knight.UI.CaptureSaveCards"),TEXT("Fresh isolated SaveCardsTest UserDir and output required."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args,UWorld* W)
 	{
 		FString Dir;

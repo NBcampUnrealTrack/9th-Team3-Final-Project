@@ -84,6 +84,15 @@ protected:
 	bool bIgnoreRootMotionVelocity = false;
 
 	/**
+	 * GroundSpeed가 줄어드는 최대 속도(cm/s²). 0이면 바로 따라간다. 몬스터용: 추격 경로가 끝나면 엔진이 속도를 바로 0으로 만들고,
+	 * 공격 몽타주가 시작되면 bIgnoreRootMotionVelocity로 0이 된다. 몽타주가 아직 거의 섞이지 않은 첫 프레임에 이동 블렌드스페이스가
+	 * 걷기 자세에서 선 자세로 한 번에 바뀌어 골반이 튀고 발이 미끄러졌다. 몽타주 블렌드 시간 안에 0이 되도록 잡는다
+	 * (걷기 450 cm/s, 블렌드 0.25초면 1800). 늘어날 때는 바로 따라간다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Locomotion", meta=(ClampMin=0))
+	float GroundSpeedFallRate = 0.f;
+
+	/**
 	 * (2026-10-22) 발소리. 걷기·달리기 애니에 노티파이를 넣지 않고, 발 뼈(FootstepBones)가 들렸다가 땅에 닿는 순간을 찾아 낸다.
 	 * 발 높이 = 뼈 높이 - 메시 원점 높이. 발마다 최근 최저·최고 높이를 기억해 그 폭(발을 드는 높이)에 맞춘다:
 	 * 폭의 FootstepLiftRatio 위로 올랐다가 FootstepPlantRatio 아래로 내려오면 한 걸음. 메카 크기·걸음에 상관없이 맞는다.
