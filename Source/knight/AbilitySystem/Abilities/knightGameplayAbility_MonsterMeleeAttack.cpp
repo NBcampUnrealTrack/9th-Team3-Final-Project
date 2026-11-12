@@ -2,9 +2,13 @@
 
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
+#include "Abilities/Tasks/AbilityTask_Repeat.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 #include "Animation/knightAnimNotifyState_MeleeTrace.h"
 #include "Animation/knightAnimNotifyState_PlayRate.h"
 #include "Combat/knightCombatLibrary.h"
@@ -57,6 +61,17 @@ void UknightGameplayAbility_MonsterMeleeAttack::ActivateAbility(const FGameplayA
 		}
 	}
 
+	AimYaw = 0.f;
+	AimPitch = 0.f;
+	bHeadAiming = false;
+	if (bAimHeadAtTarget && HeadAimEndTime > HeadAimStartTime)
+	{
+		// 몽타주 위치를 보며 구간 안에서만 고친다. 30 Hz면 목이 따라가는 데 충분하다.
+		UAbilityTask_Repeat* const AimTask = UAbilityTask_Repeat::RepeatAction(this, 1.f / 30.f, 1000);
+		AimTask->OnPerformAction.AddDynamic(this, &ThisClass::UpdateHeadAim);
+		AimTask->ReadyForActivation();
+	}
+
 	// 첫 판정 구간(Knight Melee Trace)이 열리는 위치까지.
 	float FirstHit = -1.f;
 	for (const FAnimNotifyEvent& Event : Montage->Notifies)
@@ -69,6 +84,76 @@ void UknightGameplayAbility_MonsterMeleeAttack::ActivateAbility(const FGameplayA
 	if (FirstHit > 0.f)
 	{
 		StartAttackWarning(UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, 0.f, FirstHit, PlayRate));
+	}
+}
+
+void UknightGameplayAbility_MonsterMeleeAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
+{
+	StopHeadAim();
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UknightGameplayAbility_MonsterMeleeAttack::UpdateHeadAim(int32 ActionNumber)
+{
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	const USkeletalMeshComponent* const Mesh = Monster ? Monster->GetMesh() : nullptr;
+	const UAnimInstance* const AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr;
+	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
+	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	if (!AnimInstance || !AnimInstance->Montage_IsPlaying(Montage))
+	{
+		return;
+	}
+	const float Position = AnimInstance->Montage_GetPosition(Montage);
+	if (!Target || Position < HeadAimStartTime || Position > HeadAimEndTime
+		|| Mesh->GetBoneIndex(HeadAimBone) == INDEX_NONE || Mesh->GetBoneIndex(HeadAimPivotBone) == INDEX_NONE)
+	{
+		StopHeadAim();
+		return;
+	}
+	// 지금 포즈(지난 프레임에 얹은 보정 포함)에서 입과 타깃을 목 뿌리에서 본 방향 차이만큼 더 돌린다.
+	// 노드가 정해진 속도로 따라오므로 한 번에 다 고치지 않고 차이의 일부씩 쌓는다.
+	const FVector Pivot = Mesh->GetSocketLocation(HeadAimPivotBone);
+	const FQuat ActorQuat = Monster->GetActorQuat();
+	const FRotator ToBite = ActorQuat.UnrotateVector(Mesh->GetSocketLocation(HeadAimBone) - Pivot).Rotation();
+	const FRotator ToTarget = ActorQuat.UnrotateVector(Target->GetActorLocation() + FVector(0.f, 0.f, HeadAimTargetHeight) - Pivot).Rotation();
+	constexpr float Gain = 8.f / 30.f;
+	AimYaw = FMath::Clamp(AimYaw + FMath::FindDeltaAngleDegrees(ToBite.Yaw, ToTarget.Yaw) * Gain, -HeadAimMaxYaw, HeadAimMaxYaw);
+	AimPitch = FMath::Clamp(AimPitch + FMath::FindDeltaAngleDegrees(ToBite.Pitch, ToTarget.Pitch) * Gain, -HeadAimMaxPitch, HeadAimMaxPitch);
+	if (HeadAimGroundClearance > 0.f)
+	{
+		// 입 끝이 바닥에 너무 가까우면 타깃보다 바닥을 먼저 피한다. 모자란 높이만큼 목을 든다(쌓이며 몇 프레임에 걸쳐 올라온다).
+		const FVector Tip = Mesh->GetSocketTransform(HeadAimBone).TransformPosition(HeadAimTipOffset);
+		FHitResult Ground;
+		const FCollisionQueryParams Params(SCENE_QUERY_STAT(knightMonsterHeadAimGround), false, Monster);
+		if (GetWorld()->LineTraceSingleByObjectType(Ground, Tip + FVector(0.f, 0.f, 1000.f), Tip - FVector(0.f, 0.f, 2000.f),
+			FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		{
+			const float Missing = HeadAimGroundClearance - static_cast<float>(Tip.Z - Ground.ImpactPoint.Z);
+			const float Reach = FMath::Max(static_cast<float>(FVector::Dist(Tip, Pivot)), 1.f);
+			if (Missing > 0.f)
+			{
+				AimPitch = FMath::Min(AimPitch + FMath::RadiansToDegrees(FMath::Asin(FMath::Min(Missing / Reach, 1.f))), HeadAimMaxPitch);
+			}
+		}
+	}
+	Monster->SetHeadAimYaw(AimYaw, AimPitch);
+	UE_LOG(LogknightAI, VeryVerbose, TEXT("%s: %s head aim at %.2fs: bite yaw %.1f pitch %.1f, target yaw %.1f pitch %.1f -> aim yaw %.1f pitch %.1f."),
+		*GetNameSafe(Monster), *GetName(), Position, ToBite.Yaw, ToBite.Pitch, ToTarget.Yaw, ToTarget.Pitch, AimYaw, AimPitch);
+	bHeadAiming = true;
+}
+
+void UknightGameplayAbility_MonsterMeleeAttack::StopHeadAim()
+{
+	if (!bHeadAiming)
+	{
+		return;
+	}
+	bHeadAiming = false;
+	if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo()))
+	{
+		Monster->ClearHeadAimYaw();
 	}
 }
 
