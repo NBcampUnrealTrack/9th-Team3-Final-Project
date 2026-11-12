@@ -16,12 +16,18 @@
 #include "System/knightAssetManager.h"
 #include "UObject/UObjectGlobals.h"
 #include "knight.h"
+#include "Tutorial/KnightTutorialGameMode.h"
+#include "Cheats/KnightCheatSubsystem.h"
+#include "HAL/IConsoleManager.h"
+#include "GameFramework/PlayerController.h"
 
 #define LOCTEXT_NAMESPACE "KnightGameFlow"
 
 void UKnightGameFlowSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
+	Collection.InitializeDependency<UknightSaveSubsystem>();
 	Super::Initialize(Collection);
+	TutorialSaveHandle = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>()->OnTutorialOutcomeSaved.AddUObject(this, &ThisClass::HandleTutorialOutcomeSaved);
 	PostLoadMapHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::HandlePostLoadMap);
 	if (GEngine)
 	{
@@ -31,6 +37,7 @@ void UKnightGameFlowSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UKnightGameFlowSubsystem::Deinitialize()
 {
+	if (auto* Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>()) Saves->OnTutorialOutcomeSaved.Remove(TutorialSaveHandle);
 	FCoreUObjectDelegates::PostLoadMapWithWorld.Remove(PostLoadMapHandle);
 	if (GEngine && TravelFailureHandle.IsValid())
 	{
@@ -46,8 +53,62 @@ bool UKnightGameFlowSubsystem::RequestOpenMainMenu()
 	return RequestOpenMenu(EKnightFlowState::MainMenu);
 }
 
+bool UKnightGameFlowSubsystem::IsInTutorial() const
+{
+	const UWorld* World = GetGameInstance()->GetWorld();
+	const auto* Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
+	return !bTravelPending && CurrentFlowState == EKnightFlowState::Gameplay
+		&& ActiveStageId == KnightProgressionIds::TutorialStage && World && World->IsGameWorld()
+		&& World->GetAuthGameMode<AKnightTutorialGameMode>()
+		&& UWorld::RemovePIEPrefix(World->GetOutermost()->GetName()) == KnightProgressionIds::TutorialMap
+		&& Saves && Saves->HasSelectedSlot() && !TutorialSlotId.IsEmpty() && TutorialSlotId == Saves->GetActiveSlotId();
+}
+
+bool UKnightGameFlowSubsystem::CompleteTutorial() { return FinishTutorial(EKnightTutorialProgress::Completed); }
+bool UKnightGameFlowSubsystem::SkipTutorial() { return FinishTutorial(EKnightTutorialProgress::Skipped); }
+
+bool UKnightGameFlowSubsystem::FinishTutorial(EKnightTutorialProgress Outcome)
+{
+	auto* Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
+	const auto* Progress = GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>();
+	if (bTutorialOutcomePending || !IsInTutorial() || !Progress || !Progress->RequiresTutorial()
+		|| !Saves || !Saves->CanStartAtomicTransaction()) return false;
+	bTutorialOutcomePending = true;
+	if (!Saves->SaveTutorialOutcome(Outcome, KnightProgressionIds::TutorialQuest))
+	{
+		bTutorialOutcomePending = false;
+		return false;
+	}
+	return true;
+}
+
+void UKnightGameFlowSubsystem::HandleTutorialOutcomeSaved(const FString& SlotId, bool bSuccess)
+{
+	if (!bTutorialOutcomePending || SlotId != TutorialSlotId) return;
+	bTutorialOutcomePending = false;
+	if (!bSuccess)
+	{
+		UE_LOG(Logknight, Warning, TEXT("Tutorial outcome save failed; progress remains incomplete. Retry is available."));
+		return;
+	}
+	GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>()->OnProgressionChanged.Broadcast();
+	if (auto* Cheats = GetGameInstance()->GetSubsystem<UKnightCheatSubsystem>()) Cheats->CloseOverlay();
+	if (auto* PC = GetGameInstance()->GetFirstLocalPlayerController()) PC->SetPause(false);
+	RequestOpenMainMenu();
+}
+
+static FAutoConsoleCommandWithWorld KnightSkipTutorialCommand(
+	TEXT("Knight.SkipTutorial"), TEXT("Save the active incomplete tutorial as skipped, then return to the hangar."),
+	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
+	{
+		auto* Flow = World && World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr;
+		const bool bAccepted = Flow && Flow->SkipTutorial();
+		UE_LOG(Logknight, Log, TEXT("Knight.SkipTutorial %s"), bAccepted ? TEXT("save requested") : TEXT("rejected (not an active incomplete tutorial or busy)"));
+	}));
+
 bool UKnightGameFlowSubsystem::RequestOpenTitle()
 {
+	if (bTutorialOutcomePending) return false;
 	if ((CurrentFlowState == EKnightFlowState::MainMenu || CurrentFlowState == EKnightFlowState::Gameplay)
 		&& !bTravelPending)
 	{
@@ -109,6 +170,9 @@ bool UKnightGameFlowSubsystem::GetStageDefinitions(TArray<FKnightStageDefinition
 		}
 		else
 		{
+			const auto* Progress = GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>();
+			const bool bRequiresTutorial = Progress && Progress->RequiresTutorial();
+			if ((Stage.StageId == KnightProgressionIds::TutorialStage) != bRequiresTutorial) continue;
 			if (!Stage.bShowOnMap) continue;
 			if (Stage.bDevelopmentOnly)
 			{
@@ -175,6 +239,24 @@ bool UKnightGameFlowSubsystem::CanLaunchStage(FName StageId, FText& OutReason) c
 	{
 		OutReason = LOCTEXT("StageContentDisabled", "이 스테이지의 출격 연결이 아직 준비되지 않았습니다.");
 		return false;
+	}
+	const auto* TutorialProgress = GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>();
+	const auto* TutorialSaves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
+	const bool bTutorial = StageId == KnightProgressionIds::TutorialStage;
+	if (!TutorialSaves || !TutorialSaves->HasSelectedSlot() || !TutorialProgress
+		|| bTutorial != TutorialProgress->RequiresTutorial())
+	{
+		OutReason = LOCTEXT("TutorialStageGate", "현재 저장 슬롯에서 출격할 수 없는 스테이지입니다.");
+		return false;
+	}
+	if (bTutorial)
+	{
+		const auto* Catalog = UKnightQuestSettings::LoadCatalog();
+		const auto* Tutorial = Catalog ? Catalog->FindQuest(KnightProgressionIds::TutorialQuest) : nullptr;
+		if (!Tutorial || !Tutorial->bContentEnabled || Tutorial->Objective != EKnightQuestObjective::Tutorial
+			|| Tutorial->StageId != StageId || !Tutorial->HasValidConfiguration(OutReason)
+			|| !Stage.RaidDefinition.IsNull() || Stage.GameplayMap.ToSoftObjectPath().GetLongPackageName() != KnightProgressionIds::TutorialMap)
+			return false;
 	}
 	if (Stage.GameplayMap.IsNull())
 	{
@@ -368,6 +450,7 @@ void UKnightGameFlowSubsystem::HandleRaidDefinitionLoaded()
 
 bool UKnightGameFlowSubsystem::RequestOpenMenu(EKnightFlowState Destination)
 {
+	if (bTutorialOutcomePending) return RejectRequest(Destination, LOCTEXT("TutorialSaving", "튜토리얼 진행 상태를 저장하고 있습니다."));
 	if (bTravelPending)
 	{
 		return RejectRequest(Destination, LOCTEXT("MenuTravelAlreadyPending", "A menu level transition is already in progress."));
@@ -412,7 +495,13 @@ bool UKnightGameFlowSubsystem::BeginTravel(EKnightFlowState Destination, const F
 	{
 		if (UknightRaidSubsystem* const Session = GetGameInstance()->GetSubsystem<UknightRaidSubsystem>())
 		{
-			PendingRunId = PendingQuestContext.QuestId.IsNone()
+			if (StageId == KnightProgressionIds::TutorialStage)
+			{
+				Session->EndRun();
+				PendingRunId.Invalidate();
+				TutorialSlotId = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>()->GetActiveSlotId();
+			}
+			else PendingRunId = PendingQuestContext.QuestId.IsNone()
 				? Session->BeginRun(StageId)
 				: Session->BeginRun(StageId, PendingQuestContext.QuestId, PendingQuestContext.BossId,
 					PendingQuestContext.Difficulty, PendingQuestContext.SlotId);
@@ -510,6 +599,12 @@ void UKnightGameFlowSubsystem::RegisterEnteredGameplay(UWorld* EnteredWorld)
 			}
 		}
 	}
+	if (ActiveStageId == KnightProgressionIds::TutorialStage)
+	{
+		const auto* Saves = GameInstance->GetSubsystem<UknightSaveSubsystem>();
+		TutorialSlotId = Saves && Saves->HasSelectedSlot() ? Saves->GetActiveSlotId() : FString();
+	}
+	else TutorialSlotId.Reset();
 	ConfirmEnteredWorld(EKnightFlowState::Gameplay);
 	if (bWasPending)
 	{
@@ -604,6 +699,7 @@ void UKnightGameFlowSubsystem::ConfirmEnteredWorld(EKnightFlowState NewState)
 	const EKnightFlowState PreviousState = CurrentFlowState;
 	if (NewState != EKnightFlowState::Gameplay)
 	{
+		TutorialSlotId.Reset();
 		if (UknightRaidSubsystem* const Session = GetGameInstance()->GetSubsystem<UknightRaidSubsystem>())
 		{
 			Session->EndRun();
@@ -632,6 +728,7 @@ void UKnightGameFlowSubsystem::ConfirmEnteredWorld(EKnightFlowState NewState)
 
 void UKnightGameFlowSubsystem::ResetPendingTravel()
 {
+	if (PendingStageId == KnightProgressionIds::TutorialStage) TutorialSlotId.Reset();
 	if (PendingLoadHandle) PendingLoadHandle->CancelHandle();
 	PendingLoadHandle.Reset();
 	PendingRaidDefinitionPath.Reset();

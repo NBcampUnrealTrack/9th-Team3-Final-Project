@@ -43,6 +43,7 @@ UCLASS()
 class KNIGHT_API UKnightMainMenuWidget : public UKnightMenuWidgetBase
 {
 	GENERATED_BODY()
+	friend struct FKnightTutorialFlowCheck;
 	friend struct FKnightMaintenanceCorrectionsCapture;
 	friend struct FKnightCraftUnlockCapture;
 	friend struct FKnightCraftPreviewCapture;

@@ -182,6 +182,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Quest")
 	UKnightQuestDefinition* FindQuest(FName QuestId) const;
 
+	/** Per-profile presentation gate, shared with authoritative launch validation. Never edits this catalog. */
+	UFUNCTION(BlueprintPure, Category="Knight|Quest")
+	bool IsQuestVisibleForProfile(FName QuestId, UGameInstance* GameInstance) const;
+
 	/** Data, stage, boss, save-slot and prerequisite gate for phase-four selection. Does not start a raid. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Quest")
 	bool CanSelectQuest(FName QuestId, UGameInstance* GameInstance, FText& OutReason) const;

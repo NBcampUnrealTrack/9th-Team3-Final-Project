@@ -4,6 +4,7 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "TimerManager.h"
 #include "Containers/Ticker.h"
+#include "Progression/KnightTutorialProgress.h"
 #include "knightSaveSubsystem.generated.h"
 
 class USaveGame;
@@ -11,6 +12,7 @@ class UknightSaveGame;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FknightSaveFinished, bool, bSuccess);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FknightActiveSlotChanged, const FString&, SlotId);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FknightTutorialOutcomeSaved, const FString&, bool);
 
 /**
  * Loads the progress slot at startup and saves it asynchronously. Saves requested while one is in flight are
@@ -82,6 +84,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Knight|Save")
 	FknightActiveSlotChanged OnActiveSlotChanged;
 
+	/** Fires only for the staged tutorial transaction, after success is committed or failure discarded. */
+	FknightTutorialOutcomeSaved OnTutorialOutcomeSaved;
+
 	static const FString SlotName;
 	static constexpr int32 UserIndex = 0;
 
@@ -91,6 +96,10 @@ public:
 #endif
 
 private:
+	friend class UKnightGameFlowSubsystem;
+	bool SaveTutorialOutcome(EKnightTutorialProgress Outcome, FName QuestId);
+	EKnightTutorialProgress PendingTutorialOutcome = EKnightTutorialProgress::Incomplete;
+	FName PendingTutorialQuestId;
 	bool LoadSlot(const FString& Slot);
 	UknightSaveGame* ReadExistingSlot(const FString& Slot) const;
 	bool MigrateSave(UknightSaveGame& Save) const;

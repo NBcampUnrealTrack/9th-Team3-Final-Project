@@ -290,6 +290,8 @@ bool UknightSaveSubsystem::SelectSlot(const FString& SlotId)
 	// A quest result must be credited to the same profile that accepted the launch.
 	if (NewSlot != ActiveSlotName)
 	{
+		const auto* Flow = GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>();
+		if (Flow && (Flow->IsTravelPending() || Flow->IsInTutorial())) return false;
 		const UknightRaidSubsystem* const Raid = GetGameInstance()
 			? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr;
 		if (Raid && Raid->GetCurrentRunId().IsValid()) return false;
@@ -328,6 +330,27 @@ void UknightSaveSubsystem::RequestSave()
 		return;
 	}
 	StartAsyncSave();
+}
+
+bool UknightSaveSubsystem::SaveTutorialOutcome(EKnightTutorialProgress Outcome, FName QuestId)
+{
+	if (!CanStartAtomicTransaction() || PendingTutorialOutcome != EKnightTutorialProgress::Incomplete
+		|| !SaveGame->bHasTutorialProgressData || SaveGame->TutorialProgress != EKnightTutorialProgress::Incomplete
+		|| (Outcome != EKnightTutorialProgress::Completed && Outcome != EKnightTutorialProgress::Skipped)
+		|| QuestId != KnightProgressionIds::TutorialQuest) return false;
+	AccumulatePlayTime();
+	SaveSnapshot = DuplicateObject<UknightSaveGame>(SaveGame, this);
+	if (!SaveSnapshot) return false;
+	SaveSnapshot->TutorialProgress = Outcome;
+	SaveSnapshot->CompletedQuestIds.Add(QuestId); // Passed quest; the enum retains completed versus skipped.
+	PendingTutorialOutcome = Outcome;
+	PendingTutorialQuestId = QuestId;
+	bSaveInFlight = true;
+	bSavePending = false;
+	SaveRetryCount = 0;
+	InFlightSlotName = ActiveSlotName;
+	LaunchSaveAttempt();
+	return true;
 }
 
 void UknightSaveSubsystem::StartAsyncSave()
@@ -386,6 +409,26 @@ void UknightSaveSubsystem::HandleAsyncSaveFinished(const FString& Slot, int32 Us
 	if (!bSaveInFlight || CompletedSlot != InFlightSlotName || User != UserIndex)
 	{
 		UE_LOG(Logknight, Error, TEXT("Ignoring stale save completion for slot %s."), *CompletedSlot);
+		return;
+	}
+	if (PendingTutorialOutcome != EKnightTutorialProgress::Incomplete && (bSuccess || !SaveSnapshot || SaveRetryCount >= 2))
+	{
+		// Publish only fields from this successful transaction, preserving unrelated live state/play time.
+		if (bSuccess)
+		{
+			SaveGame->TutorialProgress = PendingTutorialOutcome;
+			SaveGame->CompletedQuestIds.Add(PendingTutorialQuestId);
+		}
+		else UE_LOG(Logknight, Warning, TEXT("Tutorial save failed after retries; uncommitted outcome discarded for %s."), *CompletedSlot);
+		PendingTutorialOutcome = EKnightTutorialProgress::Incomplete;
+		PendingTutorialQuestId = NAME_None;
+		bSaveInFlight = false;
+		bSaveRecoveryPending = false;
+		SaveSnapshot = nullptr;
+		InFlightSlotName.Reset();
+		if (bSavePending) StartAsyncSave();
+		OnTutorialOutcomeSaved.Broadcast(ActiveSlotId, bSuccess);
+		if (!bSaveInFlight) OnSaveFinished.Broadcast(bSuccess);
 		return;
 	}
 	if (!bSuccess)

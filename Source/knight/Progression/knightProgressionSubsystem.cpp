@@ -168,6 +168,13 @@ bool UknightProgressionSubsystem::NeedsTutorialProgressMigration() const
 	return Save && !Save->bHasTutorialProgressData;
 }
 
+bool UknightProgressionSubsystem::RequiresTutorial() const
+{
+	const auto* Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
+	return Saves && Saves->HasSelectedSlot() && !NeedsTutorialProgressMigration()
+		&& GetTutorialProgress() == EKnightTutorialProgress::Incomplete;
+}
+
 int64 UknightProgressionSubsystem::GetMoney() const
 {
 	const UknightSaveGame* const Save = GetSave();
@@ -357,6 +364,8 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 	UknightSaveSubsystem* const Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
 	UknightSaveGame* const Save = Saves && Saves->HasSelectedSlot() ? Saves->GetSaveGame() : nullptr;
 	if (!Save || !Result.RunId.IsValid() || Save->AppliedRaidRuns.Contains(Result.RunId)) return;
+	// Tutorial is never a boss settlement, even after its stage is enabled for travel.
+	if (Result.StageId == KnightProgressionIds::TutorialStage) return;
 	const auto* Flow = GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>();
 	FKnightStageDefinition ResultStage;
 	if (Flow && Flow->FindStageDefinition(Result.StageId, ResultStage) && !ResultStage.bContentEnabled) return;

@@ -101,8 +101,8 @@ int32 UknightTutorialFoundationCheckCommandlet::Main(const FString& Params)
 	const auto* Quest = Catalog->FindQuest(QuestId);
 	FText Reason;
 	Check(Quest && Quest->Objective == EKnightQuestObjective::Tutorial && Quest->HasValidConfiguration(Reason), TEXT("tutorial validates with no boss, objective tasks or rewards"));
-	Check(Quest && Quest->DisplayName.ToString() == TEXT("튜토리얼") && Quest->StageId == StageId && !Quest->bContentEnabled, TEXT("tutorial name, stage and deferred launch gate"));
-	Check(!Catalog->MapPlacements.ContainsByPredicate([&](const auto& P) { return P.QuestId == QuestId; }), TEXT("no operation-map quest placement added"));
+	Check(Quest && Quest->DisplayName.ToString() == TEXT("튜토리얼") && Quest->StageId == StageId && Quest->bContentEnabled, TEXT("tutorial name, stage and Phase 2 launch configuration"));
+	Check(Catalog->MapPlacements.ContainsByPredicate([&](const auto& P) { return P.QuestId == QuestId && P.RegionId == StageId; }), TEXT("Phase 2 tutorial map placement"));
 	for (const TCHAR* NormalId : {TEXT("Quest_0001"), TEXT("Quest_0002"), TEXT("Quest_0003")})
 	{
 		const auto* Normal = Catalog->FindQuest(NormalId);
@@ -136,12 +136,12 @@ int32 UknightTutorialFoundationCheckCommandlet::Main(const FString& Params)
 	Check(!Saves->HasSelectedSlot() && !Progress->HasPassedTutorial(), TEXT("no selected slot cannot inherit tutorial progress"));
 	FKnightStageDefinition Stage;
 	Check(Flow->FindStageDefinition(StageId, Stage) && Stage.GameplayMap.ToSoftObjectPath() == MapPath
-		&& !Stage.bContentEnabled && !Stage.bShowOnMap && Stage.RaidDefinition.IsNull() && !Stage.bAllowMapExploration,
-		TEXT("runtime stage lookup resolves tutorial map, hidden and disabled without raid fallback data"));
+		&& Stage.bContentEnabled && Stage.bShowOnMap && Stage.RaidDefinition.IsNull() && !Stage.bAllowMapExploration,
+		TEXT("runtime stage resolves enabled tutorial without raid fallback data; visibility is per-profile"));
 	TArray<FKnightStageDefinition> Visible;
 	Flow->GetStageDefinitions(Visible);
 	Check(!Visible.ContainsByPredicate([&](const auto& S) { return S.StageId == StageId; }), TEXT("existing map enumeration omits tutorial"));
-	Check(!Flow->CanLaunchStage(StageId, Reason) && !Catalog->CanSelectQuest(QuestId, GI, Reason), TEXT("generic stage and quest launch are both deferred"));
+	Check(!Flow->CanLaunchStage(StageId, Reason) && !Catalog->CanSelectQuest(QuestId, GI, Reason), TEXT("no active profile cannot launch tutorial"));
 	for (int32 I = 1; I <= 3; ++I)
 	{
 		FKnightStageDefinition Existing;
@@ -209,7 +209,7 @@ int32 UknightTutorialFoundationCheckCommandlet::Main(const FString& Params)
 		if (!bRead) { Saves->RequestSave(); Drain(); }
 	}
 	Check(Saves->SelectFixedSlot(1) && !Progress->HasPassedTutorial() && !Progress->NeedsTutorialProgressMigration(), TEXT("switch back to fresh slot clears legacy/completed/skipped view"));
-	Check(Catalog->CanSelectQuest(TEXT("Quest_0001"), GI, Reason), TEXT("first normal boss quest keeps its existing selection rules"));
+	Check(!Catalog->CanSelectQuest(TEXT("Quest_0001"), GI, Reason), TEXT("Phase 2 new incomplete slot cannot bypass tutorial"));
 	TArray<uint8> Before, After;
 	UGameplayStatics::SaveGameToMemory(Saves->GetSaveGame(), Before);
 	Check(!Progress->RecordQuestCompleted(QuestId), TEXT("legacy boss completion API cannot complete tutorial"));

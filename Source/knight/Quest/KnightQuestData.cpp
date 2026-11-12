@@ -107,6 +107,15 @@ UKnightQuestDefinition* UKnightQuestCatalog::FindQuest(FName QuestId) const
 	return Found;
 }
 
+bool UKnightQuestCatalog::IsQuestVisibleForProfile(FName QuestId, UGameInstance* GameInstance) const
+{
+	const auto* Quest = FindQuest(QuestId);
+	const auto* Progress = GameInstance ? GameInstance->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
+	if (!Quest || !Progress) return false;
+	const bool bTutorial = Quest->Objective == EKnightQuestObjective::Tutorial;
+	return bTutorial ? Quest->QuestId == KnightProgressionIds::TutorialQuest && Progress->RequiresTutorial() : !Progress->RequiresTutorial();
+}
+
 bool UKnightQuestCatalog::CanSelectQuest(FName QuestId, UGameInstance* GameInstance, FText& OutReason) const
 {
 	UKnightQuestDefinition* const Quest = FindQuest(QuestId);
@@ -115,10 +124,21 @@ bool UKnightQuestCatalog::CanSelectQuest(FName QuestId, UGameInstance* GameInsta
 		OutReason = LOCTEXT("UnknownQuest", "퀘스트가 없거나 ID가 중복됐습니다.");
 		return false;
 	}
-	if (!Quest->bContentEnabled || Quest->Objective == EKnightQuestObjective::Tutorial)
+	if (!IsQuestVisibleForProfile(QuestId, GameInstance))
+	{
+		OutReason = LOCTEXT("TutorialProgressGate", "현재 저장 슬롯에서 선택할 수 없는 퀘스트입니다.");
+		return false;
+	}
+	if (!Quest->bContentEnabled)
 	{
 		OutReason = LOCTEXT("DisabledQuest", "이 퀘스트의 전투 연결이 아직 준비되지 않았습니다.");
 		return false;
+	}
+	if (Quest->Objective == EKnightQuestObjective::Tutorial)
+	{
+		const auto* Flow = GameInstance ? GameInstance->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr;
+		return Quest->HasValidConfiguration(OutReason) && Flow && Quest->StageId == KnightProgressionIds::TutorialStage
+			&& Flow->CanLaunchStage(Quest->StageId, OutReason);
 	}
 	if (Quest->bMapExplorationOnly)
 	{

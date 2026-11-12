@@ -981,6 +981,7 @@ bool UKnightMainMenuWidget::RebuildMapMarkers()
 	{
 		for (const FKnightQuestMapRegion& Region : MapQuestCatalog->AdditionalMapRegions)
 		{
+			if (const auto* Progress = GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>(); Progress && Progress->RequiresTutorial()) continue;
 			if (Region.RegionId.IsNone() || StageOrder.Contains(Region.RegionId) || Markers.Num() >= 8)
 			{
 				UE_LOG(Logknight, Error, TEXT("Invalid or excess quest map region %s."), *Region.RegionId.ToString());
@@ -1001,6 +1002,7 @@ bool UKnightMainMenuWidget::RebuildMapMarkers()
 	{
 		for (const FKnightQuestMapPlacement& Placement : MapQuestCatalog->MapPlacements)
 		{
+			if (!MapQuestCatalog->IsQuestVisibleForProfile(Placement.QuestId, GetGameInstance())) continue;
 			const UKnightQuestDefinition* const Quest = MapQuestCatalog->FindQuest(Placement.QuestId);
 			const FKnightMapMarker* const Region = Markers.FindByPredicate(
 				[&Placement](const FKnightMapMarker& Entry) { return Entry.StageId == Placement.RegionId; });
@@ -1015,7 +1017,7 @@ bool UKnightMainMenuWidget::RebuildMapMarkers()
 			FKnightMapQuestMarker& Pin = QuestMarkers.AddDefaulted_GetRef();
 			Pin.QuestId = Quest->QuestId;
 			Pin.RegionId = Placement.RegionId;
-			Pin.Label = Quest->bMapExplorationOnly ? LOCTEXT("MapExplore", "일반 · 탐색")
+			Pin.Label = Quest->Objective == EKnightQuestObjective::Tutorial ? LOCTEXT("MapTutorial", "튜토리얼") : Quest->bMapExplorationOnly ? LOCTEXT("MapExplore", "일반 · 탐색")
 				: (Quest->Difficulty == EKnightQuestDifficulty::Hard ? LOCTEXT("MapHard", "어려움") : LOCTEXT("MapNormal", "일반"));
 			Pin.Location = Region->Location + Placement.MarkerOffset;
 			Pin.bLocked = !bCanLaunch;

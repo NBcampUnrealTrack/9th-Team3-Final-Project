@@ -136,6 +136,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Progression|Tutorial")
 	bool NeedsTutorialProgressMigration() const;
 
+	/** Only a new, readable slot with explicit incomplete tutorial data requires the tutorial. */
+	UFUNCTION(BlueprintPure, Category="Knight|Progression|Tutorial")
+	bool RequiresTutorial() const;
+
 	UFUNCTION(BlueprintPure, Category="Knight|Progression|Rewards")
 	int64 GetMoney() const;
 
