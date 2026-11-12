@@ -38,6 +38,7 @@ void UknightAnimNotifyState_RoarShockwave::NotifyBegin(USkeletalMeshComponent* M
 			Cast<UknightCameraModifier_RoarShockwave>(Camera.FindCameraModifierByClass(UknightCameraModifier_RoarShockwave::StaticClass())))
 		{
 			Modifier->SetRoarStyle(MeshComp, bPulses, Wiggle, Tint, TintColor);
+			Modifier->SetRoarPull(MeshComp, Pull, PullRadius, PullRiseTime);
 		}
 	});
 }

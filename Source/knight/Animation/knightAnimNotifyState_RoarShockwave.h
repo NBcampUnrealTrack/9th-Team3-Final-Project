@@ -39,4 +39,16 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category="Roar", meta=(EditCondition="Tint > 0"))
 	FLinearColor TintColor = FLinearColor(1.f, 0.22f, 0.15f);
+
+	/** 구간 동안 화면이 몬스터 쪽으로 빨려 드는 세기(1 = 기본, 흑관 궁극기 모으기). 0이면 없음. 구간이 끝나면 바로 풀린다. */
+	UPROPERTY(EditAnywhere, Category="Roar|Pull", meta=(ClampMin=0, ClampMax=3))
+	float Pull = 0.f;
+
+	/** 빨려 드는 효과가 닿는 거리(cm, 수평). 이 밖에서는 10 m에 걸쳐 사라진다. 기술의 피해 범위에 맞춘다. */
+	UPROPERTY(EditAnywhere, Category="Roar|Pull", meta=(ClampMin=0, Units="cm", EditCondition="Pull > 0"))
+	float PullRadius = 4500.f;
+
+	/** 빨려 드는 효과가 최대가 되기까지의 시간(초). 모으는 동안 점점 세지게 구간 길이에 가깝게 둔다. */
+	UPROPERTY(EditAnywhere, Category="Roar|Pull", meta=(ClampMin=0.01, Units="s", EditCondition="Pull > 0"))
+	float PullRiseTime = 5.f;
 };

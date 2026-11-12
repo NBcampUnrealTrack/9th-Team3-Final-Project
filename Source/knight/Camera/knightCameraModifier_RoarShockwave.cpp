@@ -22,6 +22,7 @@ void UknightCameraModifier_RoarShockwave::StartRoar(USceneComponent* Source, FNa
 	bPulsing = true;
 	RoarWiggle = 0.f;
 	RoarTint = 0.f;
+	RoarPull = 0.f;
 	// The first ring goes out on the next camera update, so SetRoarStyle can still turn the rings off.
 	SinceLastPulse = PulseInterval;
 	PulsesSent = 0;
@@ -48,6 +49,16 @@ void UknightCameraModifier_RoarShockwave::SetRoarStyle(const USceneComponent* So
 			RoarTint = FMath::Min(Tint, 1.f);
 			RoarTintColor = TintColor;
 		}
+	}
+}
+
+void UknightCameraModifier_RoarShockwave::SetRoarPull(const USceneComponent* Source, float Strength, float Radius, float RiseTime)
+{
+	if (bRoaring && RoarSource.Get() == Source)
+	{
+		RoarPull = FMath::Max(0.f, Strength);
+		PullRadius = FMath::Max(0.f, Radius);
+		PullRiseTime = FMath::Max(0.01f, RiseTime);
 	}
 }
 
@@ -107,7 +118,7 @@ void UknightCameraModifier_RoarShockwave::SendPulse()
 
 bool UknightCameraModifier_RoarShockwave::IsVisible() const
 {
-	return !Pulses.IsEmpty() || Envelope > 0.f || WiggleLevel > 0.f || TintLevel > 0.f || BurstAge >= 0.f;
+	return !Pulses.IsEmpty() || Envelope > 0.f || WiggleLevel > 0.f || TintLevel > 0.f || PullLevel > 0.f || BurstAge >= 0.f;
 }
 
 float UknightCameraModifier_RoarShockwave::GetStrengthScale(const FMinimalViewInfo& POV, const FVector& WorldLocation) const
@@ -190,6 +201,8 @@ bool UknightCameraModifier_RoarShockwave::ModifyCamera(float DeltaTime, FMinimal
 	WiggleLevel = bWiggling ? FMath::Min(1.f, WiggleLevel + DeltaTime / WiggleRiseTime) : FMath::Max(0.f, WiggleLevel - DeltaTime / WiggleFadeTime);
 	const bool bTinting = bRoaring && RoarTint > 0.f;
 	TintLevel = bTinting ? FMath::Min(1.f, TintLevel + DeltaTime / TintRiseTime) : FMath::Max(0.f, TintLevel - DeltaTime / TintFadeTime);
+	const bool bPulling = bRoaring && RoarPull > 0.f;
+	PullLevel = bPulling ? FMath::Min(1.f, PullLevel + DeltaTime / PullRiseTime) : FMath::Max(0.f, PullLevel - DeltaTime / PullFadeTime);
 	if (BurstAge >= 0.f)
 	{
 		BurstAge += DeltaTime;
@@ -266,6 +279,19 @@ bool UknightCameraModifier_RoarShockwave::ModifyCamera(float DeltaTime, FMinimal
 			const float WiggleEase = WiggleLevel * WiggleLevel * (3.f - 2.f * WiggleLevel);
 			const float WiggleStrength = WiggleAmount * RoarWiggle * WiggleEase * (1.f + 0.5f * Strongest) * Scale;
 			MaterialInstance->SetVectorParameterValue(TEXT("Look2"), FLinearColor(WiggleStrength, WiggleFrequency, WiggleSpeed, WiggleTime));
+
+			// Pull: builds up slowly (squared), only near the monster. Distance is horizontal so a flying monster still counts as close.
+			float PullPower = 0.f;
+			if (PullLevel > 0.f)
+			{
+				PullTime += DeltaTime;
+				const AknightPlayerCameraManager* const KnightCamera = Cast<AknightPlayerCameraManager>(CameraOwner);
+				const float SettingScale = KnightCamera ? KnightCamera->GetShakeScale() : 1.f;
+				const float Outside = FVector::Dist2D(InOutPOV.Location, LastSourceLocation) - PullRadius;
+				const float Reach = 1.f - FMath::Clamp(Outside / (PullOutsideFade * 100.f), 0.f, 1.f);
+				PullPower = RoarPull * PullLevel * PullLevel * Reach * SettingScale;
+			}
+			MaterialInstance->SetVectorParameterValue(TEXT("Pull"), FLinearColor(PullAmount * PullPower, PullTime, PullSwirl, PullBlur * PullPower));
 		}
 		CurrentScale = Scale;
 	}
