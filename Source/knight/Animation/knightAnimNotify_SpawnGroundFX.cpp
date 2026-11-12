@@ -1,5 +1,6 @@
 #include "Animation/knightAnimNotify_SpawnGroundFX.h"
 
+#include "Animation/knightAnimNotifyState_MonsterNiagara.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -14,7 +15,8 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 
 	AActor* const Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
 	UWorld* const World = Owner ? Owner->GetWorld() : nullptr;
-	if (!Template || !World)
+	UNiagaraSystem* const System = EnragedTemplate && UknightAnimNotifyState_MonsterNiagara::IsOwnerEnraged(Owner) ? EnragedTemplate.Get() : Template.Get();
+	if (!System || !World)
 	{
 		return;
 	}
@@ -24,8 +26,19 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 	{
 		Monster->GetHeadAimYaw(AimYaw);
 	}
-	const FRotator Facing(0.f, Owner->GetActorRotation().Yaw + AimYaw, 0.f);
-	const FVector Source = Owner->GetActorLocation() + Facing.RotateVector(FVector(Offset.X, Offset.Y, 0.0));
+	FRotator Facing(0.f, Owner->GetActorRotation().Yaw + AimYaw, 0.f);
+	FVector Origin = Owner->GetActorLocation();
+	if (!DirectionSocket.IsNone() && MeshComp->DoesSocketExist(DirectionSocket))
+	{
+		const FTransform Socket = MeshComp->GetSocketTransform(DirectionSocket);
+		const FVector Axis = Socket.GetUnitAxis(DirectionAxis).GetSafeNormal2D();
+		if (!Axis.IsNearlyZero())
+		{
+			Facing = FRotator(0.f, Axis.Rotation().Yaw, 0.f);
+			Origin = FVector(Socket.GetLocation().X, Socket.GetLocation().Y, Origin.Z);
+		}
+	}
+	const FVector Source = Origin + Facing.RotateVector(FVector(Offset.X, Offset.Y, 0.0));
 
 	// 앞쪽 지형이 높거나 낮을 수 있어 위아래로 넉넉히 찾는다.
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightSpawnGroundFX), false, Owner);
@@ -53,7 +66,7 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 				return;
 			}
 		}
-		UknightCombatLibrary::MuteShowcaseEffectAudio(Owner, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Template, Ground, Facing, FVector(Scale), true, true, ENCPoolMethod::AutoRelease));
+		UknightCombatLibrary::MuteShowcaseEffectAudio(Owner, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Ground, Facing, FVector(Scale), true, true, ENCPoolMethod::AutoRelease));
 		return;
 	}
 
@@ -62,7 +75,11 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 	{
 		return;
 	}
-	UknightCombatLibrary::MuteShowcaseEffectAudio(Owner, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Template, Hit.ImpactPoint, Facing, FVector(Scale), true, true, ENCPoolMethod::AutoRelease));
+	if (DamageZone.bEnabled && Owner->HasAuthority())
+	{
+		AknightMonsterGroundFire::SpawnZone(World, Owner, Hit.ImpactPoint, Facing, DamageZone, UknightAnimNotifyState_MonsterNiagara::IsOwnerEnraged(Owner));
+	}
+	UknightCombatLibrary::MuteShowcaseEffectAudio(Owner, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Hit.ImpactPoint, Facing, FVector(Scale), true, true, ENCPoolMethod::AutoRelease));
 }
 
 FString UknightAnimNotify_SpawnGroundFX::GetNotifyName_Implementation() const

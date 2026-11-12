@@ -1,5 +1,6 @@
 #include "Animation/knightAnimNotifyState_FireLight.h"
 
+#include "Animation/knightAnimNotifyState_MonsterNiagara.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 
@@ -24,7 +25,7 @@ void UknightAnimNotifyState_FireLight::NotifyBegin(USkeletalMeshComponent* MeshC
 	Light->SetMobility(EComponentMobility::Movable);
 	Light->bUseInverseSquaredFalloff = true;
 	Light->IntensityUnits = ELightUnits::Candelas;
-	Light->SetLightColor(Color);
+	Light->SetLightColor(bUseEnragedColor && UknightAnimNotifyState_MonsterNiagara::IsOwnerEnraged(MeshComp->GetOwner()) ? EnragedColor : Color);
 	Light->SetAttenuationRadius(AttenuationRadius);
 	Light->SetCastShadows(bCastShadows);
 	Light->SetIntensity(0.f);

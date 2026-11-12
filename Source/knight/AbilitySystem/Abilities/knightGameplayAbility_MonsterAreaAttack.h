@@ -6,6 +6,7 @@
 #include "Monster/knightMonsterKnockback.h"
 #include "knightGameplayAbility_MonsterAreaAttack.generated.h"
 
+class AknightMonsterCharacterBase;
 class UAnimMontage;
 class UGameplayEffect;
 class UAudioComponent;
@@ -129,6 +130,18 @@ protected:
 	FVector ConeOrigin = FVector::ZeroVector;
 
 	/**
+	 * 켜면 판정 방향을 몸 정면 대신 AreaSocket의 AimSocketAxis 방향(위에서 본 좌우 방향)으로 잡고, 원뿔 꼭짓점(ConeOrigin)과 구체
+	 * 위치(AreaOffset)도 그 소켓 기준으로 둔다. 애니에서 고개를 크게 돌리거나 몸이 루트 모션으로 도는 브레스에서 보이는 불길과 판정이
+	 * 같은 쪽을 보게 한다. 판정할 때마다 그 순간의 소켓을 쓴다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Area")
+	bool bAimFromAreaSocket = false;
+
+	/** bAimFromAreaSocket일 때 소켓의 어느 축을 정면으로 볼지. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Area", meta=(EditCondition="bAimFromAreaSocket"))
+	TEnumAsByte<EAxis::Type> AimSocketAxis = EAxis::X;
+
+	/**
 	 * 켜면 맵의 결정(AknightMonsterCrystal)이 엄폐물이 된다. 위에서 볼 때 판정 중심과 대상 사이를 결정이 가로막으면 맞지 않고,
 	 * 실제로 대상을 막아 준 결정은 오염된다(흑관 궁극기).
 	 */
@@ -150,6 +163,20 @@ protected:
 	/** 몸 정면 기준 최대 각도. Look At 노드의 MaxYaw(잔열 45도)보다 크면 머리는 거기서 멈춘다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=0, ClampMax=90, Units="deg", EditCondition="bAimSweep"))
 	float AimSweepMaxYaw = 45.f;
+
+	/**
+	 * 켜면 타깃을 따라가는 대신 정해진 호를 쓴다(전방위 브레스). 쓸기를 시작할 때 타깃 쪽(없으면 몸 정면)을 0으로 두고, ActiveTime 동안
+	 * 월드 방향을 AimSweepArcFrom에서 AimSweepArcTo도까지 고르게 옮긴다(+가 오른쪽). bAimFromAreaSocket이면 소켓이 실제로 보는 방향을
+	 * 재어 애니의 몸 회전(루트 모션)이나 고개 움직임이 있어도 소켓이 그 방향을 보도록 고개 각도를 맞춘다. AimSweepMaxYaw를 넘지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(EditCondition="bAimSweep"))
+	bool bAimSweepArc = false;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(Units="deg", EditCondition="bAimSweep && bAimSweepArc"))
+	float AimSweepArcFrom = -60.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(Units="deg", EditCondition="bAimSweep && bAimSweepArc"))
+	float AimSweepArcTo = 60.f;
 
 	/** 선택 사항. 고개가 AimSweepGroundFXStep도 돌 때마다 그 방향 바닥에 남기는 이펙트(브레스 그을림). 처음 방향은 몽타주 노티파이가 남긴다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(EditCondition="bAimSweep"))
@@ -263,6 +290,9 @@ private:
 	bool IsCoveredByCrystal(const FVector& Center, const AActor& Target) const;
 	/** 공격 방향 기준 변환: 액터 변환에 고개 쓸기 각도(AimYaw)를 더한다. 쓸지 않으면 액터 변환 그대로다. */
 	FTransform GetAimTransform(const AActor& Avatar) const;
+
+	/** bAimSweepArc: 정해진 호를 따라 고개 각도(AimYaw)를 맞춘다. */
+	void UpdateAimSweepArc(AknightMonsterCharacterBase& Monster, const AActor* Target, float DeltaTime);
 	/** 고개 쓸기 각도를 몬스터 시간 DeltaTime만큼 타깃 쪽으로 돌리고, 머리와 바닥 이펙트에 반영한다. */
 	void UpdateAimSweep(float DeltaTime);
 	void StopAimSweep();
@@ -285,6 +315,8 @@ private:
 	bool bWindupEffectStarted = false;
 	/** 고개 쓸기 각도(몸 정면 기준, 오른쪽 +). */
 	float AimYaw = 0.f;
+	/** 호 쓸기의 0도(월드 yaw). 쓸기를 시작할 때 정한다. */
+	float AimSweepArcCenter = 0.f;
 	/** 마지막으로 바닥 이펙트를 남긴 고개 각도. */
 	float LastGroundFXYaw = 0.f;
 	bool bAimSweeping = false;
