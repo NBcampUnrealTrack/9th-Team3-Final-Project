@@ -97,6 +97,39 @@ public:
 		float Radius = 400.f);
 
 	/**
+	 * 걸을 때 발이 땅을 딛는 순간의 작은 흙먼지(일회성). 발바닥 둘레에서 바닥을 따라 옆으로 밀려 나갔다가 멈추고 살짝 피어오르는
+	 * 먼지와 잔 흙 알갱이. Radius(cm)는 발 크기에 맞춘 먼지 반지름, Tint는 흙 색. 바닥에 스케일 1로 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildFootDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial, float Radius = 250.f,
+		FLinearColor Tint = FLinearColor(0.55f, 0.5f, 0.42f));
+
+	/**
+	 * 흑관 궁극기 모으기: 가슴에서 맥박처럼 달아오르는 불씨 빛, 몸을 감싸고 오르는 검은 불, 둘레 Radius(cm)에서 가슴으로 빨려 드는
+	 * 검은 연기와 불씨 줄기(계속 생성). 가슴 소켓에 붙이고 OwnerScale은 메시의 월드 스케일이다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial, UMaterialInterface* BodyMaterial,
+		UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius = 2500.f, float OwnerScale = 1.f);
+
+	/**
+	 * 흑관 궁극기 피해 범위 예고: 반지름 Radius(cm) 경계에 낮게 타오르는 검은 불 띠와 불티, 바닥을 쓸며 가운데로 빨려 드는 검은 연기.
+	 * Duration(초) 동안 생성하고 스스로 끝난다. 몬스터 발밑 바닥에 스케일 1로 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkUltFieldSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius = 4500.f, float Duration = 5.f);
+
+	/**
+	 * 흑관 궁극기 폭발: 섬광, 반지름 Radius(cm)까지 0.45초 안에 바닥을 내달리는 검은 불 충격파와 불티, 굴러가며 피어오르는 그을음,
+	 * 가운데서 솟는 불기둥, 범위 안에 흩날리는 불티, 큰 그을음 자국. 착지 자리 바닥에 스케일 1로 스폰하는 일회성이다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkUltBlastSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, UMaterialInterface* ScorchMaterial,
+		float Radius = 4500.f);
+
+	/**
 	 * 불기둥이 솟기 직전 그 자리 바닥에서 새어 나오는 예고:바닥에 낮게 깔려 깜빡이는 열빛, 가늘게 오르는 연기, 위로 튀는 불씨(계속 생성).
 	 * 바닥에 스케일 1로 스폰하고 타격 순간 끈다. Radius(cm)는 새어 나오는 바닥 범위의 반지름.
 	 */

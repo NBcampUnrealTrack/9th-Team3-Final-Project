@@ -32,12 +32,11 @@ UknightPartsComponent::UknightPartsComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 
-	// 필수 4부위 → 내장 3종 → 무기 순서로 입힌다.
+	// 머리·몸통·팔·다리 → 무기 순서로 입힌다. 특수 능력치는 파츠 슬롯 대신 소켓으로 채운다.
 	LoadoutSlots = {
 		knightGameplayTags::Equipment_Slot_Head, knightGameplayTags::Equipment_Slot_Torso,
 		knightGameplayTags::Equipment_Slot_Arms, knightGameplayTags::Equipment_Slot_Legs,
-		knightGameplayTags::Equipment_Slot_Booster, knightGameplayTags::Equipment_Slot_Generator,
-		knightGameplayTags::Equipment_Slot_Exterior, knightGameplayTags::Equipment_Slot_Weapon
+		knightGameplayTags::Equipment_Slot_Weapon
 	};
 }
 

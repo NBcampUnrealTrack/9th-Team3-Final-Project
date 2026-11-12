@@ -27,6 +27,7 @@ class UknightMonsterMovementComponent;
 class UknightMonsterPartComponent;
 class UknightMonsterPartShellComponent;
 class UknightMonsterEnrageMaterialComponent;
+class UknightMonsterFootDustComponent;
 class UknightMonsterPushOutComponent;
 class UknightMonsterTargetingComponent;
 class UMotionWarpingComponent;
@@ -102,12 +103,13 @@ public:
 	const UknightMonsterDefinition* GetMonsterDefinition() const { return MonsterDefinition; }
 
 	/**
-	 * 공격이 머리 방향을 직접 정할 때(브레스로 타깃을 쓸며 따라가기) 몸 정면 기준 yaw(도)를 넣는다. 켜져 있으면
-	 * Look At 노드가 공격 중에도 이 각도로 머리를 돌린다. 공격이 끝나면 ClearHeadAimYaw로 끈다.
+	 * 공격이 머리 방향을 직접 정할 때(브레스로 타깃을 쓸며 따라가기, 물기 조준) 몸 정면 기준 yaw(도)와 pitch(도, +가 위)를 넣는다.
+	 * 켜져 있으면 Look At 노드가 공격 중에도 공격 모션 위에 이만큼 목을 더 돌린다. 공격이 끝나면 ClearHeadAimYaw로 끈다.
 	 */
-	void SetHeadAimYaw(float Yaw) { bHeadAimActive = true; HeadAimYaw = Yaw; }
-	void ClearHeadAimYaw() { bHeadAimActive = false; HeadAimYaw = 0.f; }
+	void SetHeadAimYaw(float Yaw, float Pitch = 0.f) { bHeadAimActive = true; HeadAimYaw = Yaw; HeadAimPitch = Pitch; }
+	void ClearHeadAimYaw() { bHeadAimActive = false; HeadAimYaw = 0.f; HeadAimPitch = 0.f; }
 	bool GetHeadAimYaw(float& OutYaw) const { OutYaw = HeadAimYaw; return bHeadAimActive; }
+	float GetHeadAimPitch() const { return HeadAimPitch; }
 
 	/** 지금 얹을 덧셈 피격. Knight Hit Flinch 애님 노드가 게임 스레드(PreUpdate)에서 읽는다. */
 	const FknightHitFlinchState& GetHitFlinch() const { return HitFlinchState; }
@@ -212,6 +214,7 @@ private:
 	TObjectPtr<UknightHitStopComponent> HitStop;
 
 	float HeadAimYaw = 0.f;
+	float HeadAimPitch = 0.f;
 	bool bHeadAimActive = false;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
@@ -227,6 +230,10 @@ private:
 	/** 분노 동안 몸 머티리얼을 번지듯 바꾼다(몬스터 정의의 EnrageMaterial). 설정이 없으면 쉰다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UknightMonsterEnrageMaterialComponent> EnrageMaterial;
+
+	/** 걸을 때 발을 딛는 순간 발밑에 흙먼지를 낸다(몬스터 정의의 FootDust). 설정이 없으면 쉰다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UknightMonsterFootDustComponent> FootDust;
 
 	/** 공격을 가드로 막은 대상을 공격 무게만큼 밀어내고 밀림·가드 브레이크 이벤트를 보낸다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))

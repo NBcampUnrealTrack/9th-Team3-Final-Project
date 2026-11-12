@@ -83,12 +83,13 @@ void FAnimNode_knightLookAt::PreUpdate(const UAnimInstance* InAnimInstance)
 		return;
 	}
 	ActorToComponent = Mesh->GetComponentQuat().Inverse() * Monster->GetActorQuat();
-	// 공격이 머리 방향을 직접 정하면(브레스 쓸기) 공격 중이어도 그 각도로 돌린다. 위아래는 공격 모션 그대로 둔다.
+	// 공격이 머리 방향을 직접 정하면(브레스 쓸기, 물기 조준) 공격 중이어도 그 각도로 돌린다. 위아래는 공격이 정한 만큼만(브레스는 0).
+	// 위아래 한계는 공격 쪽이 정한다(물기는 아래로 크게 숙여야 닿는다). MaxPitch는 평소 고개 추적에만 쓴다.
 	float AimYaw = 0.f;
 	if (!Monster->IsDead() && Monster->GetHeadAimYaw(AimYaw))
 	{
 		DesiredYaw = FMath::Clamp(AimYaw, -MaxYaw, MaxYaw);
-		DesiredPitch = 0.f;
+		DesiredPitch = FMath::Clamp(Monster->GetHeadAimPitch(), -89.f, 89.f);
 		bWantLook = true;
 		return;
 	}
