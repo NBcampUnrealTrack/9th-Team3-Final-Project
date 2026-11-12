@@ -171,6 +171,13 @@ struct KNIGHT_API FAnimNode_knightLegPlacement : public FAnimNode_SkeletalContro
 	UPROPERTY(EditAnywhere, Category="Foot Lock|Auto Step", meta=(ClampMin=0))
 	float StepLead = 1.0f;
 
+	/**
+	 * 착지점 예측에 쓰는 몸 이동·회전 속도를 이 시간(초)으로 평활한다. 몽타주가 바뀌는 프레임에 한 프레임만 튀는 회전 속도에
+	 * 몸 중심에서 먼 발의 착지점이 끌려가지 않게 한다. 0이면 평활하지 않는다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Foot Lock|Auto Step", meta=(ClampMin=0, Units="s"))
+	float MotionSmoothTime = 0.1f;
+
 	/** 동시에 들 수 있는 발 수. 같이 드는 발은 대각선(좌우·앞뒤가 모두 반대)이어야 한다. */
 	UPROPERTY(EditAnywhere, Category="Foot Lock|Auto Step", meta=(ClampMin=1))
 	int32 MaxSimultaneousSteps = 2;

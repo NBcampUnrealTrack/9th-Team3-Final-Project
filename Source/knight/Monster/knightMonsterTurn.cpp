@@ -25,10 +25,21 @@ namespace knightMonsterTurn
 		return Rate * TurnScale;
 	}
 
+	float GetEaseScale(const UknightMonsterDefinition& Definition, const UAnimMontage& Montage, const float Position)
+	{
+		const float MinRate = FMath::Clamp(Definition.TurnEaseMinRate, 0.05f, 1.f);
+		auto Ease = [MinRate](const float Time, const float Window)
+		{
+			return Window > 0.f ? FMath::Lerp(MinRate, 1.f, FMath::SmoothStep(0.f, 1.f, Time / Window)) : 1.f;
+		};
+		const float Remaining = FMath::Max(0.f, Montage.GetPlayLength() - Position);
+		return FMath::Min(Ease(FMath::Max(0.f, Position), Definition.TurnEaseInTime), Ease(Remaining, Definition.TurnEaseOutTime));
+	}
+
 	UAnimMontage* StartTurnMontage(AknightMonsterCharacterBase& Monster, const float Delta, const float MinAngle)
 	{
 		const UknightMonsterDefinition* const Definition = Monster.GetMonsterDefinition();
-		const UknightMonsterMovementComponent* const Movement = Monster.GetMonsterMovementComponent();
+		UknightMonsterMovementComponent* const Movement = Monster.GetMonsterMovementComponent();
 		UMotionWarpingComponent* const MotionWarping = Monster.FindComponentByClass<UMotionWarpingComponent>();
 		UAnimInstance* const AnimInstance = Monster.GetMesh() ? Monster.GetMesh()->GetAnimInstance() : nullptr;
 		if (!Definition || !Movement || !MotionWarping || !AnimInstance || Movement->IsMovementLocked()
@@ -44,10 +55,12 @@ namespace knightMonsterTurn
 		// 큰 각도는 최대 회전 속도에 맞춰 천천히, 탈진처럼 느려진 상태면 보간 회전과 같은 비율로 더 천천히 돈다.
 		const float Turn = FMath::Sign(Delta) * FMath::Clamp(FMath::Abs(Delta), WarpMinAngle, Definition->TurnMontageMaxAngle);
 		const float PlayRate = GetPlayRate(*Definition, Turn, Movement->GetTurnScale());
-		if (PlayRate <= UE_KINDA_SMALL_NUMBER || AnimInstance->Montage_Play(Montage, PlayRate) <= 0.f)
+		if (PlayRate <= UE_KINDA_SMALL_NUMBER || AnimInstance->Montage_Play(Montage, PlayRate * GetEaseScale(*Definition, *Montage, 0.f)) <= 0.f)
 		{
 			return nullptr;
 		}
+		// 처음·끝 감속은 이동 컴포넌트가 매 틱 몽타주 위치를 보고 적용한다.
+		Movement->SetTurnMontage(Montage, PlayRate);
 		// 몽타주의 회전(90°)을 회전 구간 동안 실제로 돌 각도에 맞춘다. 이동은 애니메이션 그대로 둔다.
 		URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(MotionWarping, Montage, Definition->TurnWarpStartTime, Definition->TurnWarpEndTime,
 			WarpTargetName, EWarpPointAnimProvider::None, FTransform::Identity, NAME_None,
@@ -81,12 +94,10 @@ namespace knightMonsterTurn
 			: FMath::Clamp(Turn, WarpMinAngle, MaxAngle);
 		MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(WarpTargetName, Monster.GetActorLocation(), FRotator(0.f, TurnStartYaw + Turn, 0.f));
 
-		// 돌 각도가 바뀌면 재생 속도도 다시 맞춘다.
-		UAnimInstance* const AnimInstance = Monster.GetMesh() ? Monster.GetMesh()->GetAnimInstance() : nullptr;
-		const UknightMonsterMovementComponent* const Movement = Monster.GetMonsterMovementComponent();
-		if (AnimInstance && Movement)
+		// 돌 각도가 바뀌면 재생 속도도 다시 맞춘다(처음·끝 감속은 이동 컴포넌트가 곱한다).
+		if (UknightMonsterMovementComponent* const Movement = Monster.GetMonsterMovementComponent())
 		{
-			AnimInstance->Montage_SetPlayRate(&Montage, GetPlayRate(*Definition, Turn, Movement->GetTurnScale()));
+			Movement->SetTurnMontage(&Montage, GetPlayRate(*Definition, Turn, Movement->GetTurnScale()));
 		}
 		return Turn;
 	}

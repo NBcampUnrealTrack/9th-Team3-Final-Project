@@ -6,6 +6,7 @@
 #include "knightMonsterMovementComponent.generated.h"
 
 class UAbilitySystemComponent;
+class UAnimMontage;
 
 /**
  * 거대 몬스터용 이동 컴포넌트. 움직임 대부분은 공격·이동 몽타주의 루트 모션에서 나오고,
@@ -53,6 +54,12 @@ public:
 
 	/** 지금 회전 속도에 곱할 값. SlowTags가 있으면 SlowTurnScale, 없으면 1. */
 	float GetTurnScale() const { return IsMovementSlowed() ? SlowTurnScale : 1.f; }
+
+	/**
+	 * knightMonsterTurn이 재생한 회전 몽타주와 기본 재생 속도. 도는 동안 매 틱 몬스터 정의의 TurnEaseInTime·TurnEaseOutTime 감속을
+	 * 곱해 재생 속도를 정한다. 같은 몽타주로 다시 부르면 기본 속도만 바꾼다.
+	 */
+	void SetTurnMontage(const UAnimMontage* Montage, float BaseRate);
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual float GetMaxSpeed() const override;
@@ -130,7 +137,13 @@ private:
 	/** 몬스터 정의의 bTurnMontageBeforeMove: 걸어서 출발하려는 방향이 많이 벗어나 있으면 회전 몽타주를 재생한다. 재생했으면 true. */
 	bool TryStartMoveTurn();
 
+	/** SetTurnMontage로 받은 회전 몽타주의 재생 속도에 처음·끝 감속을 곱한다. 몽타주가 끝났으면 잊는다. */
+	void UpdateTurnMontageRate();
+
 	mutable TWeakObjectPtr<UAbilitySystemComponent> CachedASC;
+
+	TWeakObjectPtr<const UAnimMontage> TurnMontage;
+	float TurnMontageBaseRate = 1.f;
 
 	/** 지금 회전 속도(도/초, 부호 = 방향). TurnTowards가 회전을 끝냈거나 더 불리지 않으면 TickComponent가 0까지 줄인다. */
 	float TurnSpeed = 0.f;

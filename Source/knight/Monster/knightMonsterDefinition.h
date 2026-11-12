@@ -453,6 +453,21 @@ public:
 	float TurnMontageMaxSpeed = 0.f;
 
 	/**
+	 * 회전 몽타주의 처음과 끝 이 시간(애니메이션 초) 동안 재생 속도를 TurnEaseMinRate까지 부드럽게 줄인다. 회전 애니메이션이 일정한
+	 * 속도로 돌다가 그대로 끝나면, 끝나는 순간 몸의 이동·회전 속도가 걷기나 대기로 한 번에 바뀌어 몸과 걷던 발이 튄다. 0이면 끈다.
+	 * 끝 쪽을 쓸 때는 몽타주의 Blend Out Trigger Time을 0으로 두어 애니메이션 끝까지 재생한 뒤 섞이게 한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0, Units="s"))
+	float TurnEaseInTime = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0, Units="s"))
+	float TurnEaseOutTime = 0.f;
+
+	/** TurnEaseInTime·TurnEaseOutTime 구간의 가장 느린 재생 속도 비율(몽타주 맨 처음과 맨 끝). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0.05, ClampMax=1))
+	float TurnEaseMinRate = 0.3f;
+
+	/**
 	 * 걸어서 출발할 때(추적 시작 등) 가려는 방향이 TurnMontageMinAngle 이상 벗어나 있으면 먼저 회전 몽타주로 돌고 걷는다.
 	 * 꺼져 있으면 걸으면서 이동 방향 회전(Rotation Rate)으로 돈다. 앞발이 몸 중심에서 먼 큰 몬스터에서 제자리 코드 회전으로
 	 * 앞발이 끌리거나 튀는 것을 막는다. 회전 몽타주가 있어야 한다.

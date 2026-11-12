@@ -22,6 +22,12 @@ namespace knightMonsterTurn
 	KNIGHT_API float GetPlayRate(const UknightMonsterDefinition& Definition, float Turn, float TurnScale);
 
 	/**
+	 * 몽타주 위치(Position, 초)에서 재생 속도에 곱할 값. 처음 TurnEaseInTime과 끝 TurnEaseOutTime 동안 TurnEaseMinRate에서 1까지
+	 * 부드럽게 바뀌고, 그 사이는 1이다.
+	 */
+	KNIGHT_API float GetEaseScale(const UknightMonsterDefinition& Definition, const UAnimMontage& Montage, float Position);
+
+	/**
 	 * 지금 바라보는 방향에서 Delta(도, 음수 = 왼쪽)만큼 도는 회전 몽타주를 재생하고, 회전 구간의 회전량을 Delta에 맞추는 워프를 건다.
 	 * 몬스터 정의에 그쪽 몽타주가 없거나, Delta가 MinAngle(음수면 TurnMontageMinAngle)보다 작거나, 이동이 잠겨 있으면 재생하지 않고 nullptr.
 	 * 도는 동안 목표가 바뀌면 UpdateTurnWarp로 맞춘다.

@@ -196,7 +196,9 @@ void UknightGameplayAbility_MonsterStrafe::HandleWalkAroundTick(int32 ActionNumb
 		WalkDirection = WalkDirection.RotateAngleAxis(Step, FVector::UpVector).GetSafeNormal2D();
 	}
 	const float MaxSpeed = FMath::Max(1.f, Movement->GetMaxSpeed());
-	Monster->AddMovementInput(WalkDirection, FMath::Clamp(StrafeSpeed / MaxSpeed, 0.f, 1.f));
+	// 아날로그 입력 크기만큼 최대 속도가 줄어서, 입력을 줄이면 그 속도까지 감속한다.
+	const float StopScale = WalkAroundStopTime > 0.f ? FMath::SmoothStep(0.f, 1.f, (StrafeTime - Elapsed) / WalkAroundStopTime) : 1.f;
+	Monster->AddMovementInput(WalkDirection, FMath::Clamp(StrafeSpeed / MaxSpeed, 0.f, 1.f) * StopScale);
 }
 
 void UknightGameplayAbility_MonsterStrafe::HandleMontageEnded()

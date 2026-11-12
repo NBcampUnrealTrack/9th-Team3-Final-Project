@@ -446,9 +446,14 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 	const double ComponentYaw = ComponentToWorld.Rotator().Yaw;
 	if (bHasPrevComponent && !bResetFootLock && FootLockDeltaTime > UE_KINDA_SMALL_NUMBER)
 	{
-		ComponentVelocity = (ComponentToWorld.GetLocation() - PrevComponentLocation) / FootLockDeltaTime;
-		ComponentVelocity.Z = 0.0;
-		ComponentYawRate = FRotator::NormalizeAxis(ComponentYaw - PrevComponentYaw) / FootLockDeltaTime;
+		// 걸음 착지점 예측에만 쓰니 짧게 평활한다. 몽타주가 시작·끝나는 프레임에는 몸 회전 속도가 한 프레임만 튀는데(0 -> 90°/s),
+		// 몸 중심에서 먼 앞발은 그 한 프레임에 착지점이 수 m 옮겨졌다가 돌아와 발이 깜빡인다.
+		FVector RawVelocity = (ComponentToWorld.GetLocation() - PrevComponentLocation) / FootLockDeltaTime;
+		RawVelocity.Z = 0.0;
+		const double RawYawRate = FRotator::NormalizeAxis(ComponentYaw - PrevComponentYaw) / FootLockDeltaTime;
+		const double Blend = MotionSmoothTime > 0.f ? 1.0 - FMath::Exp(-FootLockDeltaTime / MotionSmoothTime) : 1.0;
+		ComponentVelocity = FMath::Lerp(ComponentVelocity, RawVelocity, Blend);
+		ComponentYawRate = FMath::Lerp(ComponentYawRate, RawYawRate, Blend);
 	}
 	else
 	{
