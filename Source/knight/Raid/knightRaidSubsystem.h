@@ -46,6 +46,8 @@ private:
 	FGuid CurrentRunId;
 	FName SelectedStageId;
 	FKnightQuestRunContext ActiveQuestContext;
+	// 보상 아이템 정의를 가리키는 포인터가 들어 있어서 UPROPERTY로 잡아 둔다(안 잡으면 패키징 빌드에서 정리된 뒤 결과 화면이 튕긴다).
+	UPROPERTY()
 	FknightRaidResult LastResult;
 	bool bHasResult = false;
 };
