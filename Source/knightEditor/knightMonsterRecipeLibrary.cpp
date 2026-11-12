@@ -840,6 +840,10 @@ namespace knightRecipe
 		Definition->EnrageOpenerGiveUpTime = Recipe.EnrageOpenerGiveUpTime;
 		Definition->TargetRadius = Recipe.TargetRadius;
 		Definition->FallbackLockOnSocket = Recipe.FallbackLockOnSocket;
+		Definition->LockOnCameraOffset = Recipe.LockOnCameraOffset;
+		Definition->LockOnCameraRiseThreshold = Recipe.LockOnCameraRiseThreshold;
+		Definition->LockOnRangeScale = Recipe.LockOnRangeScale;
+		Definition->LockOnLoseSightGraceTime = Recipe.LockOnLoseSightGraceTime;
 		Definition->ChaseStopDistance = Recipe.ChaseStopDistance;
 		Definition->AirChaseStopDistance = Recipe.AirChaseStopDistance;
 		Definition->bAvoidRepeatingLastAttack = Recipe.bAvoidRepeatingLastAttack;
@@ -2347,6 +2351,10 @@ UknightMonsterRecipe* UknightMonsterRecipeLibrary::CreateRecipeFromMonster(TSubc
 	}
 	Recipe->TargetRadius = Definition->TargetRadius;
 	Recipe->FallbackLockOnSocket = Definition->FallbackLockOnSocket;
+	Recipe->LockOnCameraOffset = Definition->LockOnCameraOffset;
+	Recipe->LockOnCameraRiseThreshold = Definition->LockOnCameraRiseThreshold;
+	Recipe->LockOnRangeScale = Definition->LockOnRangeScale;
+	Recipe->LockOnLoseSightGraceTime = Definition->LockOnLoseSightGraceTime;
 	Recipe->ChaseStopDistance = Definition->ChaseStopDistance;
 	Recipe->AirChaseStopDistance = Definition->AirChaseStopDistance;
 	Recipe->bAvoidRepeatingLastAttack = Definition->bAvoidRepeatingLastAttack;

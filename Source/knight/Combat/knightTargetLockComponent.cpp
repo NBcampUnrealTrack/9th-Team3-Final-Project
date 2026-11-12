@@ -25,6 +25,12 @@ namespace
 	UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_State_LockOn_Far, "State.LockOn.Far");
 }
 
+namespace knightTargetLock
+{
+	// 몬스터 정의의 LockOnRangeScale 상한(ClampMax와 같은 값). 후보를 모을 때 이 배율까지 넓게 훑고 대상마다 자기 배율로 거른다.
+	constexpr float MaxRangeScale = 3.f;
+}
+
 namespace knightTargetLockCVars
 {
 	static int32 DrawLockOn = 0;
@@ -446,13 +452,29 @@ bool UknightTargetLockComponent::GetLockedCameraLocation(FVector& OutLocation) c
 	return true;
 }
 
+const UknightMonsterDefinition* UknightTargetLockComponent::GetTargetDefinition(const AActor* Target) const
+{
+	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Target);
+	return Monster ? Monster->GetMonsterDefinition() : nullptr;
+}
+
+float UknightTargetLockComponent::GetTargetRangeScale(const AActor* Target) const
+{
+	const UknightMonsterDefinition* const Definition = GetTargetDefinition(Target);
+	return Definition ? FMath::Clamp(Definition->LockOnRangeScale, 1.f, knightTargetLock::MaxRangeScale) : 1.f;
+}
+
 FVector UknightTargetLockComponent::ComputeTargetCenterLocation(const AActor* Target) const
 {
 	if (!Target)
 	{
 		return FVector::ZeroVector;
 	}
-	const FVector RootLocation = Target->GetActorLocation();
+	const UknightMonsterDefinition* const Definition = GetTargetDefinition(Target);
+	// 몸통이 캡슐 중심에서 벗어난 몬스터(흑관: 캡슐은 뒷다리 쪽, 몸통은 4.7 m 앞)는 정의가 정한 만큼 옮긴 곳을 몸 중심으로 본다.
+	const FVector RootLocation = Definition
+		? Target->GetActorLocation() + Target->GetActorQuat().RotateVector(Definition->LockOnCameraOffset)
+		: Target->GetActorLocation();
 	const ACharacter* const Character = Cast<ACharacter>(Target);
 	const USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
 	if (!Mesh)
@@ -460,15 +482,13 @@ FVector UknightTargetLockComponent::ComputeTargetCenterLocation(const AActor* Ta
 		return RootLocation;
 	}
 
-	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Target);
-	const UknightMonsterDefinition* const Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
 	FName CoreSocket = Definition && !Definition->FallbackLockOnSocket.IsNone()
 		? Definition->FallbackLockOnSocket : FName(TEXT("spine_03"));
 	if (!Mesh->DoesSocketExist(CoreSocket))
 	{
 		CoreSocket = Mesh->DoesSocketExist(TEXT("pelvis")) ? FName(TEXT("pelvis")) : NAME_None;
 	}
-	// 캡슐 중심을 기본 앵커로 두고 몸통 코어(spine_03/pelvis) 변위를 제한적으로 반영해,
+	// 몸 중심(캡슐 중심 + LockOnCameraOffset)을 기본 앵커로 두고 몸통 코어(spine_03/pelvis) 변위를 제한적으로 반영해,
 	// 보스가 머리·꼬리를 크게 휘두르거나 부위가 바뀔 때 카메라가 흔들리지 않으면서도 다운·비행 높이는 자연스럽게 따라간다.
 	FVector CenterLocation = RootLocation;
 	if (!CoreSocket.IsNone())
@@ -477,7 +497,11 @@ FVector UknightTargetLockComponent::ComputeTargetCenterLocation(const AActor* Ta
 		const FVector Offset = CoreLocation - RootLocation;
 		const FVector HorizontalOffset = FVector(Offset.X, Offset.Y, 0.f).GetClampedToMaxSize(120.f);
 		const float VerticalOffset = FMath::Clamp(Offset.Z, -100.f, 140.f);
-		CenterLocation = RootLocation + HorizontalOffset * 0.3f + FVector(0.f, 0.f, VerticalOffset * 0.35f);
+		// 캡슐은 땅에 둔 채 애니메이션으로만 날아오르는 공격(흑관 궁극기·공중 브레스)은 위 제한에 걸려 카메라가 못 따라간다.
+		// 정의가 정한 높이를 넘은 만큼은 그대로 따라 올라간다.
+		const float RiseThreshold = Definition ? Definition->LockOnCameraRiseThreshold : 0.f;
+		const float Rise = RiseThreshold > 0.f ? FMath::Max(Offset.Z - RiseThreshold, 0.f) : 0.f;
+		CenterLocation = RootLocation + HorizontalOffset * 0.3f + FVector(0.f, 0.f, VerticalOffset * 0.35f + Rise);
 	}
 
 	// (75:25 하이브리드 안정화 카메라) 보스 중심(75%)을 축으로 삼고 내가 고른 부위(25%) 쪽으로 시선을 부드럽게 기울인다.
@@ -689,8 +713,9 @@ void UknightTargetLockComponent::TickComponent(float DeltaTime, ELevelTick TickT
 	bHasSmoothedCameraFocus = true;
 
 	const FVector CameraFocusLocation = bLockCameraToTargetCenter ? SmoothedCameraFocusLocation : TargetLocation;
-	if (FVector::DistSquared(GetOwner()->GetActorLocation(), CameraFocusLocation) > FMath::Square(BreakRange)
-		&& FVector::DistSquared(GetOwner()->GetActorLocation(), TargetLocation) > FMath::Square(BreakRange))
+	const float TargetBreakRange = BreakRange * GetTargetRangeScale(Target);
+	if (FVector::DistSquared(GetOwner()->GetActorLocation(), CameraFocusLocation) > FMath::Square(TargetBreakRange)
+		&& FVector::DistSquared(GetOwner()->GetActorLocation(), TargetLocation) > FMath::Square(TargetBreakRange))
 	{
 		ClearLockOn();
 		return;
@@ -703,8 +728,11 @@ void UknightTargetLockComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		|| HasLineOfSight(ViewLocation, TargetLocation, LockedActor.Get());
 	if (!bHasLOS)
 	{
+		// 엄폐물 뒤에 숨어야 하는 패턴이 있는 몬스터는 정의에서 더 긴 시간을 준다(흑관 전역 궁극기).
+		const UknightMonsterDefinition* const Definition = GetTargetDefinition(Target);
+		const float GraceTime = Definition && Definition->LockOnLoseSightGraceTime > 0.f ? Definition->LockOnLoseSightGraceTime : LoseSightGraceTime;
 		TimeOutOfSight += DeltaTime;
-		if (TimeOutOfSight > LoseSightGraceTime)
+		if (TimeOutOfSight > GraceTime)
 		{
 			ClearLockOn();
 			return;
@@ -726,7 +754,7 @@ void UknightTargetLockComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		FVector WarpLocation;
 		FRotator WarpRotation;
 		float Travel = 0.f;
-		const bool bHasWarp = UknightCombatLibrary::ComputeAttackWarp(GetOwner(), BreakRange, FarStopDistance, false, 0.f, 0.f,
+		const bool bHasWarp = UknightCombatLibrary::ComputeAttackWarp(GetOwner(), TargetBreakRange, FarStopDistance, false, 0.f, 0.f,
 			WarpLocation, WarpRotation, Travel);
 		SetFarTag(bHasWarp && Travel > FarTagDistance);
 	}
@@ -754,27 +782,54 @@ void UknightTargetLockComponent::GatherCandidates(TArray<FCandidate>& OutCandida
 	}
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(knightLockOnGather), false, Owner);
 
+	// 대상마다 락온 거리가 다를 수 있어(LockOnRangeScale) 가장 넓은 거리로 훑고, 대상별로 자기 거리 안에 닿은 컴포넌트가 있는지 본다.
+	const FVector OwnerLocation = Owner->GetActorLocation();
 	TArray<FOverlapResult> Overlaps;
-	World->OverlapMultiByObjectType(Overlaps, Owner->GetActorLocation(), FQuat::Identity, ObjectParams,
-		FCollisionShape::MakeSphere(LockOnRange), QueryParams);
+	World->OverlapMultiByObjectType(Overlaps, OwnerLocation, FQuat::Identity, ObjectParams,
+		FCollisionShape::MakeSphere(LockOnRange * knightTargetLock::MaxRangeScale), QueryParams);
 
-	TSet<AActor*> SeenActors;
+	// 액터별 락온 거리. 대상이 될 수 없는 액터는 0.
+	TMap<AActor*, float> ActorRanges;
+	TSet<AActor*> AddedActors;
 	TArray<FknightTargetPoint> Points;
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		AActor* const Actor = Overlap.GetActor();
-		if (!Actor || SeenActors.Contains(Actor))
+		if (!Actor || AddedActors.Contains(Actor))
 		{
 			continue;
 		}
-		SeenActors.Add(Actor);
+		const float* FoundRange = ActorRanges.Find(Actor);
+		if (!FoundRange)
+		{
+			const bool bTargetable = Actor->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass())
+				&& ITargetableInterface::Execute_CanBeTargeted(Actor)
+				&& FGenericTeamId::GetAttitude(Owner, Actor) == ETeamAttitude::Hostile;
+			FoundRange = &ActorRanges.Add(Actor, bTargetable ? LockOnRange * GetTargetRangeScale(Actor) : 0.f);
+		}
+		const float ActorRange = *FoundRange;
+		if (ActorRange <= 0.f)
+		{
+			continue;
+		}
+		// 이 컴포넌트가 대상의 락온 거리 안에 있는지. 가장 가까운 지점을 구할 수 없는 충돌체는 경계 상자로 잰다.
+		const UPrimitiveComponent* const Component = Overlap.GetComponent();
+		if (!Component)
+		{
+			continue;
+		}
+		FVector ClosestPoint;
+		float Distance = Component->GetClosestPointOnCollision(OwnerLocation, ClosestPoint);
+		if (Distance < 0.f)
+		{
+			Distance = FMath::Sqrt(Component->Bounds.GetBox().ComputeSquaredDistanceToPoint(OwnerLocation));
+		}
+		if (Distance > ActorRange)
+		{
+			continue;
+		}
+		AddedActors.Add(Actor);
 
-		if (!Actor->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass())
-			|| !ITargetableInterface::Execute_CanBeTargeted(Actor)
-			|| FGenericTeamId::GetAttitude(Owner, Actor) != ETeamAttitude::Hostile)
-		{
-			continue;
-		}
 		Points = ITargetableInterface::Execute_QueryTargetPoints(Actor);
 		for (const FknightTargetPoint& Point : Points)
 		{
