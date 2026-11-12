@@ -418,6 +418,27 @@ void UknightGameplayAbility_MonsterAttack::EndAbility(const FGameplayAbilitySpec
 		World->GetTimerManager().ClearTimer(SeedPlantTimer);
 	}
 	StopAttackWarning();
+	if (bWasCancelled && IsEndAbilityValid(Handle, ActorInfo))
+	{
+		// 공격이 왜 끊겼는지 추적할 수 있게, 얼마나 진행됐고 그 순간 무엇이 켜져 있었는지 남긴다.
+		const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+		const UWorld* const World = GetWorld();
+		FString ActiveNames;
+		if (ASC)
+		{
+			for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+			{
+				if (Spec.IsActive() && Spec.Handle != Handle)
+				{
+					ActiveNames += (ActiveNames.IsEmpty() ? TEXT("") : TEXT(", ")) + GetNameSafe(Spec.Ability);
+				}
+			}
+		}
+		UE_LOG(LogknightAI, Log, TEXT("%s: %s cancelled %.2f s after it started (reacting %d, other active: %s)."),
+			*GetNameSafe(GetAvatarActorFromActorInfo()), *GetName(), World ? World->GetTimeSeconds() - LastActivationTime : 0.0,
+			ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting) ? 1 : 0,
+			ActiveNames.IsEmpty() ? TEXT("none") : *ActiveNames);
+	}
 	if (bHoldTagApplied)
 	{
 		bHoldTagApplied = false;
