@@ -1,6 +1,7 @@
 #include "KnightTitleMenuWidget.h"
 #include "KnightMenuConfirmation.h"
 #include "Components/Button.h"
+#include "Components/TextBlock.h"
 
 #include "GameFlow/KnightGameFlowSubsystem.h"
 #include "CommonButtonBase.h"
@@ -28,6 +29,7 @@
 void UKnightTitleMenuWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	if (Text_Status) AuthoredStatusTranslation = Text_Status->GetRenderTransform().Translation;
 	ValidateRequiredWidget(Panel_Home, TEXT("Panel_Home"));
 	ValidateRequiredWidget(Panel_SaveSelect, TEXT("Panel_SaveSelect"));
 	ValidateRequiredWidget(Panel_Settings, TEXT("Panel_Settings"));
@@ -338,6 +340,10 @@ bool UKnightTitleMenuWidget::ApplyPage(EKnightTitlePage NewPage, bool bAllowDuri
 	for (UCommonButtonBase* Button : { Button_StartGame.Get(), Button_SaveSelect.Get(), Button_Settings.Get(), Button_Quit.Get() })
 		UKnightButtonFillExtension::Reset(Button);
 	CurrentPage = NewPage;
+	// The card page has its own bottom keyboard hints. Keep save/delete feedback
+	// above that footer, in DPI-scaled Slate units, without moving the cards or hints.
+	if (Text_Status) Text_Status->SetRenderTranslation(AuthoredStatusTranslation
+		+ (NewPage == EKnightTitlePage::SaveSelect ? FVector2D(0.f, -56.f) : FVector2D::ZeroVector));
 	if (NewPage == EKnightTitlePage::Settings)
 	{
 		EnsureSettingsWidget();

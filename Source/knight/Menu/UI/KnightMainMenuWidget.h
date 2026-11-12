@@ -46,6 +46,7 @@ class KNIGHT_API UKnightMainMenuWidget : public UKnightMenuWidgetBase
 	friend struct FKnightTutorialFlowCheck;
 	friend struct FKnightTutorialMaintenanceCheck;
 	friend struct FKnightTutorialSocketCheck;
+	friend struct FKnightTutorialIntegrationCheck;
 	friend struct FKnightMaintenanceCorrectionsCapture;
 	friend struct FKnightCraftUnlockCapture;
 	friend struct FKnightCraftPreviewCapture;
@@ -173,6 +174,7 @@ protected:
 	virtual void NativeDestruct() override;
 
 private:
+	void RefreshActiveProfileLabel();
 	UFUNCTION() void HandleQuestProgressChanged();
 	UFUNCTION() void HandleQuestProfileChanged(const FString& SlotId);
 

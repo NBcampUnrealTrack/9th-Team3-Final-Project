@@ -109,14 +109,7 @@ void UKnightMainMenuWidget::NativeConstruct()
 		}
 	}
 	ApplyPage(EKnightMainMenuPage::Home, true);
-	const UknightSaveSubsystem* const Save = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
-	if (Text_ActiveProfile)
-	{
-		const int32 SlotNumber = Save ? Save->GetActiveFixedSlotNumber() : 0;
-		Text_ActiveProfile->SetText(SlotNumber > 0
-			? FText::Format(LOCTEXT("ActiveSlot", "저장 {0}"), FText::AsNumber(SlotNumber))
-			: LOCTEXT("NoActiveSlot", "저장 파일 없음"));
-	}
+	RefreshActiveProfileLabel();
 	UknightRaidSubsystem* const Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr;
 	FknightRaidResult Result;
 	if (Session && Session->GetLastResult(Result))
@@ -172,6 +165,18 @@ void UKnightMainMenuWidget::NativeDestruct()
 	Super::NativeDestruct();
 }
 
+void UKnightMainMenuWidget::RefreshActiveProfileLabel()
+{
+	const UknightSaveSubsystem* Save = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
+	if (Text_ActiveProfile)
+	{
+		const int32 SlotNumber = Save ? Save->GetActiveFixedSlotNumber() : 0;
+		Text_ActiveProfile->SetText(SlotNumber > 0
+			? FText::Format(LOCTEXT("ActiveSlot", "저장 {0}"), FText::AsNumber(SlotNumber))
+			: LOCTEXT("NoActiveSlot", "저장 파일 없음"));
+	}
+}
+
 void UKnightMainMenuWidget::HandleQuestProgressChanged()
 {
 	RefreshMaintenanceAccess();
@@ -201,6 +206,7 @@ void UKnightMainMenuWidget::HandleQuestProfileChanged(const FString& SlotId)
 		if (!bQuestMode) RefreshStageDetails();
 		FocusCurrentPage();
 	}
+	RefreshActiveProfileLabel();
 }
 
 bool UKnightMainMenuWidget::ShowPage(EKnightMainMenuPage NewPage)
@@ -358,6 +364,9 @@ bool UKnightMainMenuWidget::ApplyPage(EKnightMainMenuPage NewPage, bool bAllowDu
 		bRestoreMaintenanceFocus = NewPage == EKnightMainMenuPage::Home;
 	}
 	CurrentPage = NewPage;
+	// Maintenance return reparents the home widgets. Update the active profile
+	// after that restoration, including when this page was already selected.
+	if (NewPage == EKnightMainMenuPage::Home) RefreshActiveProfileLabel();
 	if (NewPage != EKnightMainMenuPage::Home) bRestoreCodexFocus = false;
 	if (NewPage != EKnightMainMenuPage::Home) bRestoreMaintenanceFocus = false;
 	if (NewPage != EKnightMainMenuPage::Home) bRestoreMaterialsShortcutFocus = false;

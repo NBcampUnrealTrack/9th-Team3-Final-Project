@@ -57,6 +57,7 @@ class KNIGHT_API UKnightMaintenanceWidget : public UUserWidget
 	friend class UKnightMaintenanceTransition;
 	friend struct FKnightTutorialMaintenanceCheck;
 	friend struct FKnightTutorialSocketCheck;
+	friend struct FKnightTutorialIntegrationCheck;
 	friend struct FKnightMaintenanceCorrectionsCapture;
 	friend struct FKnightCraftUnlockCapture;
 	friend struct FKnightCraftPreviewCapture;

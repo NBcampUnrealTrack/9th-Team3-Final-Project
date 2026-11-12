@@ -233,6 +233,7 @@ private:
 	EKnightTitleIntroPhase IntroPhase = EKnightTitleIntroPhase::Menu;
 	float IntroPhaseTime = 0.f;
 	EKnightTitlePage CurrentPage = EKnightTitlePage::Home;
+	FVector2D AuthoredStatusTranslation = FVector2D::ZeroVector;
 	bool bAwaitingInitialSave = false;
 	int32 SelectedSlotNumber = 1;
 };
