@@ -399,6 +399,32 @@ public:
 	FName FallbackLockOnSocket = TEXT("spine_03");
 
 	/**
+	 * 락온 카메라가 바라보는 몸 중심을 캡슐 중심에서 이만큼 옮긴다(액터 기준, X = 앞).
+	 * 몸통이 캡슐 중심에서 벗어난 몬스터용(흑관은 캡슐이 뒷다리 쪽에 있고 몸통은 4.7 m 앞). 0이면 캡슐 중심.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Targeting", meta=(Units="cm"))
+	FVector LockOnCameraOffset = FVector::ZeroVector;
+
+	/**
+	 * 몸통(FallbackLockOnSocket)이 몸 중심보다 이 높이 넘게 올라가면, 넘은 만큼 락온 카메라가 따라 올라간다. 0이면 따라가지 않는다.
+	 * 캡슐은 땅에 둔 채 애니메이션으로만 날아오르는 공격용(흑관 궁극기·공중 브레스는 몸이 10 m 올라간다).
+	 * 일어서는 동작에는 반응하지 않게 그 동작보다 높게 둔다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Targeting", meta=(ClampMin=0, Units="cm"))
+	float LockOnCameraRiseThreshold = 0.f;
+
+	/** 플레이어의 락온 거리·해제 거리에 곱한다. 멀리 떨어져 싸우는 큰 몬스터는 키운다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Targeting", meta=(ClampMin=1, ClampMax=3))
+	float LockOnRangeScale = 1.f;
+
+	/**
+	 * 시야가 가려져도 이 시간(초) 동안은 락온이 풀리지 않는다. 0이면 플레이어 기본값(락온 컴포넌트의 LoseSightGraceTime).
+	 * 엄폐물 뒤에 숨어야 하는 패턴이 있는 몬스터는 그 패턴보다 길게 둔다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Targeting", meta=(ClampMin=0, Units="s"))
+	float LockOnLoseSightGraceTime = 0.f;
+
+	/**
 	 * 공격을 고를 때 바로 전에 쓴 공격은 후보에서 뺀다. 그 공격밖에 쓸 수 없을 때(거리·각도·쿨다운)만 다시 쓴다.
 	 * Knight Activate Ability 태스크가 본다.
 	 */

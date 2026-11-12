@@ -7,6 +7,8 @@
 #include "Interfaces/TargetableInterface.h"
 #include "knightTargetLockComponent.generated.h"
 
+class UknightMonsterDefinition;
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightLockOnTargetChanged, AActor*, NewTarget, FGameplayTag, PartTag);
 
 /**
@@ -124,7 +126,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn", meta=(Units="cm"))
 	float LockOnRange = 4000.f;
 
-	/** The lock breaks beyond this distance. Larger than LockOnRange so it does not flicker at the edge. */
+	/**
+	 * The lock breaks beyond this distance. Larger than LockOnRange so it does not flicker at the edge.
+	 * 두 거리 모두 대상 몬스터 정의의 LockOnRangeScale을 곱해서 쓴다(멀리서 싸우는 큰 몬스터).
+	 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn", meta=(Units="cm"))
 	float BreakRange = 5500.f;
 
@@ -153,7 +158,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn")
 	bool bRequireLineOfSight = true;
 
-	/** Seconds the target may stay out of sight before the lock breaks. */
+	/** Seconds the target may stay out of sight before the lock breaks. 대상 몬스터 정의의 LockOnLoseSightGraceTime이 0보다 크면 그 값을 쓴다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn", meta=(ClampMin=0, Units="s"))
 	float LoseSightGraceTime = 1.5f;
 
@@ -280,6 +285,10 @@ private:
 	/** 카메라 앞쪽(MaxLockAngle 안)·시야가 트인 지점 중 플레이어와 가장 가까운 지점. 없으면 false. */
 	bool FindNearestPointInView(FCandidate& OutCandidate) const;
 	void SetLock(const FCandidate& Candidate);
+	/** 대상이 몬스터면 그 정의(락온 카메라 중심·거리 배율·시야 유지 시간을 읽는다). 아니면 nullptr. */
+	const UknightMonsterDefinition* GetTargetDefinition(const AActor* Target) const;
+	/** 대상이 정한 락온 거리 배율(UknightMonsterDefinition::LockOnRangeScale). 정의가 없으면 1. */
+	float GetTargetRangeScale(const AActor* Target) const;
 	FVector ComputeTargetCenterLocation(const AActor* Target) const;
 	bool SelectBestPartOnActor(AActor* Target, bool bUseHysteresis, FCandidate& OutCandidate) const;
 	/**
