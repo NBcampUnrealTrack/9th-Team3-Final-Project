@@ -20,6 +20,7 @@ public class knightDev : ModuleRules
 			"AIModule",
 			"AssetRegistry",
 			"CommonUI",
+			"CommonLoadingScreen",
 			"GameplayAbilities",
 			"GameplayTags",
 			"GameplayTasks",

@@ -324,14 +324,19 @@ void UKnightQuestMenuWidget::RefreshDetails()
     DetailBorder->SetVisibility(Quest ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     if (!Quest)
     {
-        auto* Empty = NewQuestText(WidgetTree,TEXT("TS_Knight_Body")); Empty->SetText(LOCTEXT("SelectQuest","지도에서 난이도 또는 탐색을 선택하세요.")); RewardRows->AddChildToVerticalBox(Empty);
+        auto* Empty = NewQuestText(WidgetTree,TEXT("TS_Knight_Body")); Empty->SetText(LOCTEXT("SelectQuest","지도에서 퀘스트를 선택하세요.")); RewardRows->AddChildToVerticalBox(Empty);
         DetailAvailability->SetVisibility(ESlateVisibility::Collapsed); LaunchButton->SetIsEnabled(false); return;
     }
     FString MissionName = Quest->DisplayName.ToString();
     MissionName.RemoveFromEnd(Quest->Difficulty == EKnightQuestDifficulty::Hard ? TEXT(" (어려움)") : TEXT(" (일반)"));
     DetailTitle->SetText(FText::FromString(MissionName));
-    DifficultyBadge->SetText(Quest->bMapExplorationOnly ? LOCTEXT("ExploreBadge","맵 탐색") : Quest->Difficulty == EKnightQuestDifficulty::Hard ? LOCTEXT("Hard","어려움") : LOCTEXT("Normal","일반"));
-    if (Quest->bMapExplorationOnly)
+    DifficultyBadge->SetText(Quest->Objective == EKnightQuestObjective::Tutorial ? LOCTEXT("TutorialBadge","튜토리얼") : Quest->bMapExplorationOnly ? LOCTEXT("ExploreBadge","맵 탐색") : Quest->Difficulty == EKnightQuestDifficulty::Hard ? LOCTEXT("Hard","어려움") : LOCTEXT("Normal","일반"));
+    if (Quest->Objective == EKnightQuestObjective::Tutorial)
+    {
+        auto* Empty = NewQuestText(WidgetTree,TEXT("TS_Knight_Body")); QuestFontSize(Empty,18);
+        Empty->SetText(LOCTEXT("TutorialRewards","보상 없음")); RewardRows->AddChildToVerticalBox(Empty);
+    }
+    else if (Quest->bMapExplorationOnly)
     {
         auto* Empty = NewQuestText(WidgetTree,TEXT("TS_Knight_Body")); QuestFontSize(Empty,18);
         Empty->SetText(LOCTEXT("ExplorationRewards","탐색 출격에는 보상이 없습니다.")); RewardRows->AddChildToVerticalBox(Empty);

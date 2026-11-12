@@ -13,6 +13,21 @@
 
 bool UKnightQuestDefinition::HasValidConfiguration(FText& OutReason) const
 {
+	if (Objective == EKnightQuestObjective::Tutorial)
+	{
+		// A tutorial is not a bossless raid or map exploration reward run.
+		if (QuestId.IsNone() || StageId.IsNone() || DisplayName.IsEmpty()
+			|| !BossId.IsNone() || BossDefinition || !HardBossClass.IsNull()
+			|| Difficulty != EKnightQuestDifficulty::Normal || bMapExplorationOnly
+			|| MoneyReward != 0 || FirstBossSocketSlots != 0
+			|| !ClearRewards.IsEmpty() || !PartBreakRewards.IsEmpty() || !PrerequisiteQuestIds.IsEmpty())
+		{
+			OutReason = LOCTEXT("InvalidTutorialFoundation", "튜토리얼 데이터 또는 빈 목표·보상 설정을 확인하세요.");
+			return false;
+		}
+		OutReason = FText::GetEmpty();
+		return true;
+	}
 	if (QuestId.IsNone() || BossId.IsNone() || StageId.IsNone() || DisplayName.IsEmpty()
 		|| !BossDefinition || Objective != EKnightQuestObjective::DefeatBoss)
 	{
@@ -92,6 +107,15 @@ UKnightQuestDefinition* UKnightQuestCatalog::FindQuest(FName QuestId) const
 	return Found;
 }
 
+bool UKnightQuestCatalog::IsQuestVisibleForProfile(FName QuestId, UGameInstance* GameInstance) const
+{
+	const auto* Quest = FindQuest(QuestId);
+	const auto* Progress = GameInstance ? GameInstance->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
+	if (!Quest || !Progress) return false;
+	const bool bTutorial = Quest->Objective == EKnightQuestObjective::Tutorial;
+	return bTutorial ? Quest->QuestId == KnightProgressionIds::TutorialQuest && Progress->RequiresTutorial() : !Progress->RequiresTutorial();
+}
+
 bool UKnightQuestCatalog::CanSelectQuest(FName QuestId, UGameInstance* GameInstance, FText& OutReason) const
 {
 	UKnightQuestDefinition* const Quest = FindQuest(QuestId);
@@ -100,10 +124,21 @@ bool UKnightQuestCatalog::CanSelectQuest(FName QuestId, UGameInstance* GameInsta
 		OutReason = LOCTEXT("UnknownQuest", "퀘스트가 없거나 ID가 중복됐습니다.");
 		return false;
 	}
+	if (!IsQuestVisibleForProfile(QuestId, GameInstance))
+	{
+		OutReason = LOCTEXT("TutorialProgressGate", "현재 저장 슬롯에서 선택할 수 없는 퀘스트입니다.");
+		return false;
+	}
 	if (!Quest->bContentEnabled)
 	{
 		OutReason = LOCTEXT("DisabledQuest", "이 퀘스트의 전투 연결이 아직 준비되지 않았습니다.");
 		return false;
+	}
+	if (Quest->Objective == EKnightQuestObjective::Tutorial)
+	{
+		const auto* Flow = GameInstance ? GameInstance->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr;
+		return Quest->HasValidConfiguration(OutReason) && Flow && Quest->StageId == KnightProgressionIds::TutorialStage
+			&& Flow->CanLaunchStage(Quest->StageId, OutReason);
 	}
 	if (Quest->bMapExplorationOnly)
 	{

@@ -64,6 +64,20 @@ void UknightConfirmModal::Setup(const FknightConfirmRequest& Request)
 	Btn_Cancel->SetButtonText(Request.CancelText.IsEmpty() ? DefaultCancelText : Request.CancelText);
 }
 
+UknightConfirmModal* UknightConfirmModal::ShowAboveMenu(APlayerController* PlayerController, const FknightConfirmRequest& Request, FknightConfirmResultDelegate OnResult)
+{
+	UClass* const ModalClass = GetDefault<UknightUISettings>()->ConfirmModalClass.LoadSynchronous();
+	if (!PlayerController || !ModalClass) return nullptr;
+	auto* Modal = CreateWidget<UknightConfirmModal>(PlayerController, ModalClass);
+	if (!Modal) return nullptr;
+	Modal->bViewportModal = true;
+	Modal->AddToViewport(1000);
+	Modal->ActivateWidget();
+	Modal->Setup(Request);
+	Modal->NativeOnResult = MoveTemp(OnResult);
+	return Modal;
+}
+
 void UknightConfirmModal::Confirm()
 {
 	Finish(EknightConfirmResult::Confirmed);
@@ -111,6 +125,7 @@ void UknightConfirmModal::NativeOnDeactivated()
 	StopIntro();
 	ApplyIntro(1.f);
 	Super::NativeOnDeactivated();
+	if (bViewportModal) RemoveFromParent();
 }
 
 void UknightConfirmModal::NativeDestruct()
@@ -138,12 +153,12 @@ FReply UknightConfirmModal::NativeOnKeyDown(const FGeometry& InGeometry, const F
 {
 	// The project has no CommonUI back action yet, so Esc is caught here. Handling it also keeps it away from the
 	// player controller, whose own Esc binding would open the settings window underneath.
-	if (InKeyEvent.GetKey() == EKeys::Escape)
+	if (InKeyEvent.GetKey() == EKeys::Escape || InKeyEvent.GetKey() == EKeys::Gamepad_FaceButton_Right)
 	{
 		NativeOnHandleBackAction();
 		return FReply::Handled();
 	}
-	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
+	return Super::NativeOnKeyDown(InGeometry, InKeyEvent); // Preserve Slate direction/Tab navigation between actions.
 }
 
 void UknightConfirmModal::Finish(EknightConfirmResult Result)

@@ -25,6 +25,9 @@ class KNIGHTUI_API UknightButtonBase : public UCommonButtonBase
 	GENERATED_BODY()
 
 public:
+	/** Opt-in readable disabled ink for a text-only action; enabled styles remain authored. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Button")
+	void ConfigureDisabledLabelColor(FLinearColor Color);
 	/** Opt-in Settings-only static presentation: 0 row, 1 tab, 2 outlined action, 3 text Back. */
 	void ConfigureSettingsButton(uint8 Kind);
 	/** Rounded-box outlines ignore inherited tint in Slate; Settings exit supplies its group fade. */
@@ -119,6 +122,7 @@ protected:
 	TObjectPtr<UWidget> Bracket_R;
 
 private:
+	TOptional<FLinearColor> DisabledLabelColor;
 	void RefreshSettingsVisual();
 	bool bSettingsPresentation = false;
 	bool bSettingsSelected = false;

@@ -15,7 +15,9 @@ class UKnightCodexData;
 UENUM(BlueprintType)
 enum class EKnightQuestObjective : uint8
 {
-	DefeatBoss
+	DefeatBoss,
+	/** Foundation only. Learning objectives and explicit completion/skip routing are not implemented. */
+	Tutorial
 };
 
 UENUM(BlueprintType)
@@ -179,6 +181,10 @@ public:
 	/** Returns null for an empty, missing or duplicated ID. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Quest")
 	UKnightQuestDefinition* FindQuest(FName QuestId) const;
+
+	/** Per-profile presentation gate, shared with authoritative launch validation. Never edits this catalog. */
+	UFUNCTION(BlueprintPure, Category="Knight|Quest")
+	bool IsQuestVisibleForProfile(FName QuestId, UGameInstance* GameInstance) const;
 
 	/** Data, stage, boss, save-slot and prerequisite gate for phase-four selection. Does not start a raid. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Quest")

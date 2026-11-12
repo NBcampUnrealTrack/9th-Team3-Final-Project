@@ -3,6 +3,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Engine/World.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
+#include "Menu/UI/KnightOperationMapStateSubsystem.h"
 #include "HAL/PlatformTime.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -44,6 +45,69 @@ FString UknightSaveSubsystem::FixedSlotId(int32 SlotNumber)
 bool UknightSaveSubsystem::SelectFixedSlot(int32 SlotNumber)
 {
 	return SelectSlot(FixedSlotId(SlotNumber));
+}
+
+FString UknightSaveSubsystem::GetFixedSlotFileName(int32 SlotNumber) const
+{
+	FString Name;
+	MakeSlotName(FixedSlotId(SlotNumber), Name);
+	return Name;
+}
+
+bool UknightSaveSubsystem::DeleteFixedSlot(int32 SlotNumber)
+{
+	const auto* Flow = GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>();
+	const auto* Raid = GetGameInstance()->GetSubsystem<UknightRaidSubsystem>();
+	const FString Name = GetFixedSlotFileName(SlotNumber);
+	if (Name.IsEmpty() || IsSlotDeletionPending() || !Flow || Flow->IsTravelPending()
+		|| Flow->GetCurrentFlowState() != EKnightFlowState::Title
+		|| (Raid && Raid->GetCurrentRunId().IsValid())
+		|| PendingTutorialOutcome != EKnightTutorialProgress::Incomplete
+		|| !UGameplayStatics::DoesSaveGameExist(Name, UserIndex)) return false;
+	PendingDeleteSlotNumber = SlotNumber;
+	PendingDeleteSlotName = Name;
+	// AsyncSaveGameToSlot cannot be cancelled once dispatched. Keep its callback alive;
+	// that callback deletes AFTER the write completes, without starting a queued save.
+	if (!bSaveInFlight || InFlightSlotName != Name) FinishSlotDeletion();
+	return true;
+}
+
+void UknightSaveSubsystem::FinishSlotDeletion()
+{
+	const int32 Number = PendingDeleteSlotNumber;
+	const FString Name = PendingDeleteSlotName;
+	bool bSuccess = false;
+#if WITH_EDITOR
+	if (bDebugFailDelete) bDebugFailDelete = false;
+	else
+#endif
+	bSuccess = UGameplayStatics::DeleteGameInSlot(Name, UserIndex);
+	if (bSuccess)
+	{
+		if (auto* Context = GetGameInstance()->GetSubsystem<UKnightOperationMapStateSubsystem>())
+			Context->Profiles.Remove(FixedSlotId(Number));
+	}
+	if (bSuccess && Name == ActiveSlotName)
+	{
+		// No fresh SaveGame here: only an explicit subsequent slot selection creates one.
+		bSlotSelected = false;
+		bLoadFailed = false;
+		bSavePending = false;
+		bSaveRecoveryPending = false;
+		bWasCountingPlayTime = false;
+		SecondsSincePeriodicSave = 0.0;
+		SaveGame = nullptr;
+		SaveSnapshot = nullptr;
+		PersistedCompletedQuestIds.Reset();
+		ActiveSlotId.Reset();
+		ActiveSlotName.Reset();
+		if (SaveRetryTickerHandle.IsValid()) FTSTicker::GetCoreTicker().RemoveTicker(SaveRetryTickerHandle);
+		SaveRetryTickerHandle.Reset();
+	}
+	PendingDeleteSlotNumber = 0;
+	PendingDeleteSlotName.Reset();
+	if (bSuccess && ActiveSlotName.IsEmpty()) OnActiveSlotChanged.Broadcast(ActiveSlotId);
+	OnSlotDeleted.Broadcast(Number, bSuccess);
 }
 
 int32 UknightSaveSubsystem::GetActiveFixedSlotNumber() const
@@ -127,6 +191,7 @@ UknightSaveGame* UknightSaveSubsystem::ReadExistingSlot(const FString& Slot) con
 
 bool UknightSaveSubsystem::LoadSlot(const FString& Slot)
 {
+	PersistedCompletedQuestIds.Reset();
 	UknightSaveGame* Loaded = nullptr;
 	if (UGameplayStatics::DoesSaveGameExist(Slot, UserIndex))
 	{
@@ -142,10 +207,17 @@ bool UknightSaveSubsystem::LoadSlot(const FString& Slot)
 	if (!Loaded)
 	{
 		Loaded = Cast<UknightSaveGame>(UGameplayStatics::CreateSaveGameObject(UknightSaveGame::StaticClass()));
+		if (Loaded) Loaded->bHasTutorialProgressData = true;
 	}
 	SaveGame = Loaded;
+	if (Loaded) PersistedCompletedQuestIds = Loaded->CompletedQuestIds;
 	bLoadFailed = false;
 	return SaveGame != nullptr;
+}
+
+bool UknightSaveSubsystem::HasPersistedQuestCompletion(FName QuestId) const
+{
+	return HasSelectedSlot() && PersistedCompletedQuestIds.Contains(KnightProgressionIds::Quest(QuestId));
 }
 
 bool UknightSaveSubsystem::MigrateSave(UknightSaveGame& Save) const
@@ -156,6 +228,19 @@ bool UknightSaveSubsystem::MigrateSave(UknightSaveGame& Save) const
 		return false;
 	}
 	// One block per version bump, oldest first.
+	if (Save.SaveVersion < 10)
+	{
+		// Keep absence distinguishable from a newly created incomplete slot, even after resaving.
+		// This is provenance only: no completion, skip, maintenance or socket access is inferred.
+		Save.TutorialProgress = EKnightTutorialProgress::Incomplete;
+		Save.bHasTutorialProgressData = false;
+	}
+	// SaveVersion may itself be omitted in old default-valued tagged saves. This explicit
+	// non-default new-slot marker distinguishes them without parsing bytes or inferring progress.
+	if (!Save.bHasTutorialProgressData) Save.TutorialProgress = EKnightTutorialProgress::Incomplete;
+	if (Save.TutorialProgress != EKnightTutorialProgress::Incomplete
+		&& Save.TutorialProgress != EKnightTutorialProgress::Completed
+		&& Save.TutorialProgress != EKnightTutorialProgress::Skipped) return false;
 	if (Save.SaveVersion < 2)
 	{
 		// Version 1 keyed items by bare FName. Accept "Item:Name" strings and plain asset names.
@@ -267,7 +352,7 @@ bool UknightSaveSubsystem::DoesSlotExist(const FString& SlotId) const
 bool UknightSaveSubsystem::SelectSlot(const FString& SlotId)
 {
 	FString NewSlot;
-	if (bSaveInFlight || !MakeSlotName(SlotId, NewSlot)) return false;
+	if (bSaveInFlight || IsSlotDeletionPending() || !MakeSlotName(SlotId, NewSlot)) return false;
 	if (bSaveRecoveryPending && NewSlot != ActiveSlotName)
 	{
 		UE_LOG(Logknight, Error, TEXT("Cannot leave slot %s while its latest state is unsaved; retry RequestSave."), *ActiveSlotName);
@@ -276,6 +361,8 @@ bool UknightSaveSubsystem::SelectSlot(const FString& SlotId)
 	// A quest result must be credited to the same profile that accepted the launch.
 	if (NewSlot != ActiveSlotName)
 	{
+		const auto* Flow = GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>();
+		if (Flow && (Flow->IsTravelPending() || Flow->IsInTutorial())) return false;
 		const UknightRaidSubsystem* const Raid = GetGameInstance()
 			? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr;
 		if (Raid && Raid->GetCurrentRunId().IsValid()) return false;
@@ -302,6 +389,7 @@ bool UknightSaveSubsystem::SelectSlot(const FString& SlotId)
 
 void UknightSaveSubsystem::RequestSave()
 {
+	if (IsSlotDeletionPending() || ActiveSlotName.IsEmpty()) return;
 	AccumulatePlayTime();
 	if (!SaveGame || bLoadFailed)
 	{
@@ -314,6 +402,27 @@ void UknightSaveSubsystem::RequestSave()
 		return;
 	}
 	StartAsyncSave();
+}
+
+bool UknightSaveSubsystem::SaveTutorialOutcome(EKnightTutorialProgress Outcome, FName QuestId)
+{
+	if (!CanStartAtomicTransaction() || PendingTutorialOutcome != EKnightTutorialProgress::Incomplete
+		|| !SaveGame->bHasTutorialProgressData || SaveGame->TutorialProgress != EKnightTutorialProgress::Incomplete
+		|| (Outcome != EKnightTutorialProgress::Completed && Outcome != EKnightTutorialProgress::Skipped)
+		|| QuestId != KnightProgressionIds::TutorialQuest) return false;
+	AccumulatePlayTime();
+	SaveSnapshot = DuplicateObject<UknightSaveGame>(SaveGame, this);
+	if (!SaveSnapshot) return false;
+	SaveSnapshot->TutorialProgress = Outcome;
+	SaveSnapshot->CompletedQuestIds.Add(QuestId); // Passed quest; the enum retains completed versus skipped.
+	PendingTutorialOutcome = Outcome;
+	PendingTutorialQuestId = QuestId;
+	bSaveInFlight = true;
+	bSavePending = false;
+	SaveRetryCount = 0;
+	InFlightSlotName = ActiveSlotName;
+	LaunchSaveAttempt();
+	return true;
 }
 
 void UknightSaveSubsystem::StartAsyncSave()
@@ -374,6 +483,39 @@ void UknightSaveSubsystem::HandleAsyncSaveFinished(const FString& Slot, int32 Us
 		UE_LOG(Logknight, Error, TEXT("Ignoring stale save completion for slot %s."), *CompletedSlot);
 		return;
 	}
+	if (IsSlotDeletionPending() && CompletedSlot == PendingDeleteSlotName)
+	{
+		if (bSuccess && SaveSnapshot) PersistedCompletedQuestIds = SaveSnapshot->CompletedQuestIds;
+		bSaveInFlight = false;
+		SaveSnapshot = nullptr;
+		InFlightSlotName.Reset();
+		bSaveRecoveryPending = !bSuccess;
+		FinishSlotDeletion();
+		// If deletion failed, keep the live profile and its queued save/recovery policy.
+		if (bSavePending && SaveGame) StartAsyncSave();
+		return;
+	}
+	if (bSuccess && SaveSnapshot) PersistedCompletedQuestIds = SaveSnapshot->CompletedQuestIds;
+	if (PendingTutorialOutcome != EKnightTutorialProgress::Incomplete && (bSuccess || !SaveSnapshot || SaveRetryCount >= 2))
+	{
+		// Publish only fields from this successful transaction, preserving unrelated live state/play time.
+		if (bSuccess)
+		{
+			SaveGame->TutorialProgress = PendingTutorialOutcome;
+			SaveGame->CompletedQuestIds.Add(PendingTutorialQuestId);
+		}
+		else UE_LOG(Logknight, Warning, TEXT("Tutorial save failed after retries; uncommitted outcome discarded for %s."), *CompletedSlot);
+		PendingTutorialOutcome = EKnightTutorialProgress::Incomplete;
+		PendingTutorialQuestId = NAME_None;
+		bSaveInFlight = false;
+		bSaveRecoveryPending = false;
+		SaveSnapshot = nullptr;
+		InFlightSlotName.Reset();
+		if (bSavePending) StartAsyncSave();
+		OnTutorialOutcomeSaved.Broadcast(ActiveSlotId, bSuccess);
+		if (!bSaveInFlight) OnSaveFinished.Broadcast(bSuccess);
+		return;
+	}
 	if (!bSuccess)
 	{
 		if (SaveSnapshot && SaveRetryCount < 2)
@@ -404,7 +546,7 @@ void UknightSaveSubsystem::HandleAsyncSaveFinished(const FString& Slot, int32 Us
 
 void UknightSaveSubsystem::ResetSave()
 {
-	if (bSaveInFlight || bSaveRecoveryPending || (UGameplayStatics::DoesSaveGameExist(ActiveSlotName, UserIndex)
+	if (IsSlotDeletionPending() || ActiveSlotName.IsEmpty() || bSaveInFlight || bSaveRecoveryPending || (UGameplayStatics::DoesSaveGameExist(ActiveSlotName, UserIndex)
 		&& !UGameplayStatics::DeleteGameInSlot(ActiveSlotName, UserIndex)))
 	{
 		OnSaveFinished.Broadcast(false);
@@ -412,6 +554,8 @@ void UknightSaveSubsystem::ResetSave()
 	}
 	bLoadFailed = false;
 	SaveGame = Cast<UknightSaveGame>(UGameplayStatics::CreateSaveGameObject(UknightSaveGame::StaticClass()));
+	PersistedCompletedQuestIds.Reset();
+	if (SaveGame) SaveGame->bHasTutorialProgressData = true;
 	OnActiveSlotChanged.Broadcast(ActiveSlotId);
 	RequestSave();
 }

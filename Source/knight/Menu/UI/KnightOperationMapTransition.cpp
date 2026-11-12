@@ -31,7 +31,8 @@ void UKnightOperationMapTransition::PrepareHome()
 		auto* Slot = Cast<UCanvasPanelSlot>(Child->Slot); if (!Slot) continue;
 		FKnightMapHomeChild Entry; Entry.Widget = Child; Entry.Layout = Slot->GetLayout();
 		Entry.ZOrder = Slot->GetZOrder(); Entry.bAutoSize = Slot->GetAutoSize(); HomeChildren.Add(Entry);
-		const TSharedRef<SWidget> KeepSlateAlive = Child->TakeWidget();
+		// Do not retain the old Slate tree across removal: UMG releases its child
+		// bindings, so reattachment must rebuild them for later profile refreshes.
 		Child->RemoveFromParent(); Slot = HomeOverlay->AddChildToCanvas(Child);
 		Slot->SetLayout(Entry.Layout); Slot->SetZOrder(Entry.ZOrder); Slot->SetAutoSize(Entry.bAutoSize);
 	}
@@ -194,7 +195,6 @@ void UKnightOperationMapTransition::Restore()
 	auto* Home = Cast<UCanvasPanel>(Owner->Panel_Home);
 	for (const auto& Child : HomeChildren)
 	{
-		const TSharedRef<SWidget> KeepSlateAlive = Child.Widget->TakeWidget();
 		Child.Widget->RemoveFromParent(); auto* Slot = Home->AddChildToCanvas(Child.Widget);
 		Slot->SetLayout(Child.Layout); Slot->SetZOrder(Child.ZOrder); Slot->SetAutoSize(Child.bAutoSize);
 	}

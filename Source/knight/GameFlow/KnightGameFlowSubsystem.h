@@ -6,6 +6,7 @@
 #include "KnightFlowTypes.h"
 #include "KnightStageCatalog.h"
 #include "Quest/KnightQuestTypes.h"
+#include "Progression/KnightTutorialProgress.h"
 #include "KnightGameFlowSubsystem.generated.h"
 
 class UWorld;
@@ -64,6 +65,26 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Quest")
 	bool RequestStartQuest(FName QuestId, FText& OutReason);
 
+	UFUNCTION(BlueprintPure, Category="Knight|Tutorial")
+	bool IsInTutorial() const;
+
+	UFUNCTION(BlueprintPure, Category="Knight|Tutorial")
+	bool IsTutorialOutcomePending() const { return bTutorialOutcomePending; }
+
+	/** Called by future authored objectives/events. Does not create objectives or award raid rewards. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Tutorial")
+	bool CompleteTutorial();
+
+	/** Shared transaction used by Knight.SkipTutorial. Valid only inside this slot's incomplete tutorial. */
+	bool SkipTutorial();
+
+	/** All maintenance entry points must pass both the current flow and profile policy. */
+	UFUNCTION(BlueprintPure, Category="Knight|Flow")
+	bool CanOpenMaintenance() const;
+
+	UFUNCTION(BlueprintPure, Category="Knight|Flow")
+	bool CanOpenSockets() const;
+
 #if WITH_EDITOR
 	/** Test hook consumed by the next asynchronous raid-definition completion. */
 	void DebugFailNextRaidLoad() { bDebugFailNextRaidLoad = true; }
@@ -88,6 +109,11 @@ public:
 	FKnightFlowTravelPendingChanged OnTravelPendingChanged;
 
 private:
+	bool FinishTutorial(EKnightTutorialProgress Outcome);
+	void HandleTutorialOutcomeSaved(const FString& SlotId, bool bSuccess);
+	FString TutorialSlotId;
+	bool bTutorialOutcomePending = false;
+	FDelegateHandle TutorialSaveHandle;
 	friend class AKnightMenuGameMode;
 
 	/** Called only by the active menu GameMode during InitGame, before controllers initialize. */

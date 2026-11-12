@@ -189,6 +189,16 @@ private:
 
 	UFUNCTION()
 	void HandleSaveFinished(bool bSuccess);
+	UFUNCTION() void HandleSlotDeleted(int32 SlotNumber, bool bSuccess);
+	void RequestSlotDeletion(int32 SlotNumber);
+	void HandleDeleteAnswer(bool bConfirmed);
+	bool IsDeleteInputBlocked() const;
+	TWeakObjectPtr<UUserWidget> DeleteModal;
+	int32 DeleteSlotNumber = 0;
+	bool bDeletingSlot = false;
+	bool bRestoreDeleteFocus = false;
+	bool bClosingTitle = false;
+	double DeleteInputReadyTime = 0.0;
 
 	UFUNCTION()
 	void HandleSettingsClicked();
@@ -223,6 +233,7 @@ private:
 	EKnightTitleIntroPhase IntroPhase = EKnightTitleIntroPhase::Menu;
 	float IntroPhaseTime = 0.f;
 	EKnightTitlePage CurrentPage = EKnightTitlePage::Home;
+	FVector2D AuthoredStatusTranslation = FVector2D::ZeroVector;
 	bool bAwaitingInitialSave = false;
 	int32 SelectedSlotNumber = 1;
 };

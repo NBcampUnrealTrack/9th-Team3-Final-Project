@@ -8,6 +8,8 @@
 #include "Screens/knightConfirmModal.h"
 #include "Widgets/knightButtonBase.h"
 #include "knightPlayerController.h"
+#include "GameFlow/KnightGameFlowSubsystem.h"
+#include "Engine/GameInstance.h"
 
 UknightPauseMenu::UknightPauseMenu(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -139,6 +141,11 @@ void UknightPauseMenu::HandleAbandonClicked()
 	FknightConfirmRequest Request;
 	Request.Title = NSLOCTEXT("knightUI", "AbandonTitle", "레이드 포기");
 	Request.Message = NSLOCTEXT("knightUI", "AbandonMessage", "지금 포기하면 이번 레이드는 실패로 처리됩니다.\n기지로 돌아가시겠습니까?");
+	if (const auto* Flow = GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>(); Flow && Flow->IsInTutorial())
+	{
+		Request.Title = NSLOCTEXT("knightUI", "LeaveTutorialTitle", "튜토리얼 나가기");
+		Request.Message = NSLOCTEXT("knightUI", "LeaveTutorialMessage", "튜토리얼은 미완료 상태로 유지됩니다.\n기지로 돌아가시겠습니까?");
+	}
 	Request.ConfirmText = NSLOCTEXT("knightUI", "AbandonConfirm", "포기");
 	UknightConfirmModal::Show(GetOwningPlayer(), Request, FknightConfirmResultDelegate::CreateUObject(this, &ThisClass::HandleAbandonAnswered));
 }
@@ -158,13 +165,19 @@ void UknightPauseMenu::HandleAbandonAnswered(EknightConfirmResult Result)
 	{
 		RaidMode->AbandonRaid();
 	}
+	else if (auto* Flow = GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>(); Flow && Flow->IsInTutorial())
+	{
+		Flow->RequestOpenMainMenu();
+	}
 }
 
 void UknightPauseMenu::RefreshAbandonLock()
 {
 	const UWorld* const World = GetWorld();
 	const bool bInRaid = World && World->GetAuthGameMode<AknightRaidGameMode>() && CanOpen(World);
-	Btn_Abandon->SetLockedWithReason(!bInRaid, NSLOCTEXT("knightUI", "AbandonLocked", "레이드 중에만 포기할 수 있습니다."));
+	const auto* Flow = GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>();
+	const bool bTutorial = Flow && Flow->IsInTutorial() && !Flow->IsTutorialOutcomePending();
+	Btn_Abandon->SetLockedWithReason(!bInRaid && !bTutorial, NSLOCTEXT("knightUI", "AbandonLocked", "레이드 중에만 포기할 수 있습니다."));
 }
 
 bool UknightPauseMenu::TickIntro(float DeltaTime)

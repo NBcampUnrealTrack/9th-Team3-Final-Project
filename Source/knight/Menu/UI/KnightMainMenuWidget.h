@@ -43,6 +43,10 @@ UCLASS()
 class KNIGHT_API UKnightMainMenuWidget : public UKnightMenuWidgetBase
 {
 	GENERATED_BODY()
+	friend struct FKnightTutorialFlowCheck;
+	friend struct FKnightTutorialMaintenanceCheck;
+	friend struct FKnightTutorialSocketCheck;
+	friend struct FKnightTutorialIntegrationCheck;
 	friend struct FKnightMaintenanceCorrectionsCapture;
 	friend struct FKnightCraftUnlockCapture;
 	friend struct FKnightCraftPreviewCapture;
@@ -170,6 +174,7 @@ protected:
 	virtual void NativeDestruct() override;
 
 private:
+	void RefreshActiveProfileLabel();
 	UFUNCTION() void HandleQuestProgressChanged();
 	UFUNCTION() void HandleQuestProfileChanged(const FString& SlotId);
 
@@ -215,6 +220,13 @@ private:
 	void EnsureSettingsWidget();
 	void EnsureCodexWidget();
 	void EnsureMaintenanceWidget();
+	bool CanOpenMaintenance() const;
+	void RefreshMaintenanceAccess();
+	void RefreshSocketAccess();
+	UFUNCTION() void HandleMaintenanceSaveFinished(bool bSuccess);
+	UPROPERTY(Transient) TObjectPtr<UBorder> SocketAccessLock;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> SocketAccessLockLabel;
+	bool bMaintenanceTravelControlsEnabled = true;
 	void BuildMaintenanceFooterBack();
 	void ApplyMaintenanceBackPresentation(bool bMaintenance);
 	void ShowMaintenanceSelection();
