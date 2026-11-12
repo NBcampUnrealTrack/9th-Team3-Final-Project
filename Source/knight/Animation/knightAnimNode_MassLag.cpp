@@ -48,6 +48,8 @@ void FAnimNode_knightMassLag::EvaluateSkeletalControl_AnyThread(FComponentSpaceP
 	// 멈춤(일시정지·히트스톱으로 0) 또는 순간이동·끊김(너무 큼)이면 스프링을 진행하지 않거나 원래 자세로 맞춘다.
 	const bool bReset = DeltaTime > 0.2f;
 	const float MaxAngleRad = FMath::DegreesToRadians(MaxLagAngle);
+	// 애니 커브로 이번 프레임 늦게 따라가기를 얼마나 줄일지(0 = 그대로, 1 = 원래 애니).
+	const float Suppress = SuppressCurveName.IsNone() ? 0.f : FMath::Clamp(Output.Curve.Get(SuppressCurveName), 0.f, 1.f);
 
 	// 이번에 바꾼 뼈의 새 컴포넌트 공간 변환. 자식 뼈는 부모가 바뀐 경우 이것을 기준으로 다시 만든다.
 	TMap<int32, FTransform> NewComponentTransforms;
@@ -95,6 +97,12 @@ void FAnimNode_knightMassLag::EvaluateSkeletalControl_AnyThread(FComponentSpaceP
 				State.Current = (FQuat::MakeFromRotationVector(OffsetVector.GetSafeNormal() * MaxAngleRad) * Target).GetNormalized();
 				State.AngularVelocity *= 0.5f;
 			}
+		}
+		// 커브만큼 원래 애니 쪽으로 당긴다(스프링 상태도 같이 당겨서 커브가 끝날 때 갑자기 튀지 않게).
+		if (Suppress > 0.f)
+		{
+			State.Current = FQuat::Slerp(State.Current, Target, Suppress).GetNormalized();
+			State.AngularVelocity *= 1.f - Suppress;
 		}
 
 		Local.SetRotation(State.Current);

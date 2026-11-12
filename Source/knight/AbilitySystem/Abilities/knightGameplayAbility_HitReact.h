@@ -184,6 +184,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Hit React|Groggy", meta=(ClampMin=0, Units="s"))
 	float GroggyDuration = 2.5f;
 
+	/**
+	 * 양손 스탠스의 그로기 반복 시간(초, 시작·끝 동작 제외). 양손은 끝에 칼을 다시 쥐는 동작(약 0.45초)이 붙어서
+	 * 한손(GroggyDuration)보다 짧게 둔다 → 기절은 조금 일찍 풀리고, 칼을 쥐는 것까지 합쳐 한손과 비슷하게 끝난다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Hit React|Groggy", meta=(ClampMin=0, Units="s"))
+	float GroggyDurationTwoHanded = 1.8f;
+
 	/** (2026-11-02) 가드 브레이크 때 비틀거리는 동작(방향별). 비어 있으면 StaggerMontages를 쓴다. */
 	UPROPERTY(EditDefaultsOnly, Category="Hit React|Guard Break")
 	FknightDirectionalMontages GuardBreakMontages;
@@ -209,6 +216,8 @@ private:
 
 	void StartGroggy();
 	void EnterGroggyLoop();
+	/** 지금 스탠스의 그로기 반복 시간(양손이면 GroggyDurationTwoHanded). */
+	float GetGroggyDuration() const;
 	/** 지금 그로기 몽타주 태스크를 끝내고(콜백 끊기) 새 몽타주를 재생한다. */
 	void PlayGroggyMontage(UAnimMontage* Montage);
 

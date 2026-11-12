@@ -37,6 +37,14 @@ struct KNIGHT_API FAnimNode_knightMassLag : public FAnimNode_SkeletalControlBase
 	UPROPERTY(EditAnywhere, Category="Mass Lag", meta=(PinHiddenByDefault, ClampMin=0, ClampMax=60, Units="deg"))
 	float MaxLagAngle = 12.f;
 
+	/**
+	 * 이 애니 커브 값(0~1)만큼 늦게 따라가기를 줄인다. 1이면 원래 애니 그대로, 커브가 없으면 0(그대로 출렁임).
+	 * 빠르게 웅크리는 공격에서 상체가 늦게 따라가 칼이 솟았다 내려가 보일 때, 그 애니의 그 구간에만 커브를 넣는다.
+	 * 예: 양손 대쉬 찌르기(AN_KN5_2H_Attack_05_GlideSettle_Hold) 0.80~1.25초. 비우면 쓰지 않는다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Mass Lag")
+	FName SuppressCurveName = TEXT("MassLagOff");
+
 	//~ FAnimNode_SkeletalControlBase
 	virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
 	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;

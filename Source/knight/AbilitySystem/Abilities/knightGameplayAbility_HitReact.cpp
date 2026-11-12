@@ -353,7 +353,7 @@ void UknightGameplayAbility_HitReact::StartGroggy()
 		Movement->SetMoveInputLocked(true);
 		bGroggyMoveLockApplied = true;
 	}
-	UE_LOG(LogknightAbility, Log, TEXT("%s: groggy (stun %.1fs)."), *GetNameSafe(GetAvatarActorFromActorInfo()), GroggyDuration);
+	UE_LOG(LogknightAbility, Log, TEXT("%s: groggy (stun %.1fs)."), *GetNameSafe(GetAvatarActorFromActorInfo()), GetGroggyDuration());
 	if (GroggyStartMontage)
 	{
 		GroggyPhase = EGroggyPhase::Start;
@@ -365,13 +365,18 @@ void UknightGameplayAbility_HitReact::StartGroggy()
 	}
 }
 
+float UknightGameplayAbility_HitReact::GetGroggyDuration() const
+{
+	return UknightGameplayAbility_StanceSwitch::IsTwoHanded(GetAbilitySystemComponentFromActorInfo()) ? GroggyDurationTwoHanded : GroggyDuration;
+}
+
 void UknightGameplayAbility_HitReact::EnterGroggyLoop()
 {
 	GroggyPhase = EGroggyPhase::Loop;
 	GroggyLoopStartTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	PlayGroggyMontage(GroggyLoopMontage);
 	// 반복 시간은 시작 동작이 끝난 뒤부터 센다.
-	UAbilityTask_WaitDelay* const Delay = UAbilityTask_WaitDelay::WaitDelay(this, GroggyDuration);
+	UAbilityTask_WaitDelay* const Delay = UAbilityTask_WaitDelay::WaitDelay(this, GetGroggyDuration());
 	Delay->OnFinish.AddDynamic(this, &ThisClass::OnGroggyTimeUp);
 	Delay->ReadyForActivation();
 }
@@ -404,9 +409,9 @@ void UknightGameplayAbility_HitReact::OnGroggyMontageDone()
 	{
 		// 반복 몽타주가 시간보다 짧으면 다시 재생한다. 남은 시간이 블렌드 아웃보다 짧으면 다시 틀지 않고 바로 끝 동작으로 넘어간다
 		// (반복 애니 길이가 GroggyDuration과 같을 때 끝나기 직전에 처음부터 다시 시작하지 않게).
-		const float Elapsed = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds() - GroggyLoopStartTime) : GroggyDuration;
+		const float Elapsed = GetWorld() ? static_cast<float>(GetWorld()->GetTimeSeconds() - GroggyLoopStartTime) : GetGroggyDuration();
 		const float BlendOut = GroggyLoopMontage ? GroggyLoopMontage->BlendOut.GetBlendTime() : 0.f;
-		if (GroggyDuration - Elapsed <= BlendOut + KINDA_SMALL_NUMBER)
+		if (GetGroggyDuration() - Elapsed <= BlendOut + KINDA_SMALL_NUMBER)
 		{
 			OnGroggyTimeUp();
 		}
