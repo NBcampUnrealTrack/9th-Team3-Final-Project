@@ -71,6 +71,12 @@ bool UKnightGameFlowSubsystem::CanOpenMaintenance() const
 		&& Progress && Progress->IsMaintenanceUnlocked();
 }
 
+bool UKnightGameFlowSubsystem::CanOpenSockets() const
+{
+	const auto* Progress = GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>();
+	return CanOpenMaintenance() && Progress && Progress->IsSocketUnlocked();
+}
+
 bool UKnightGameFlowSubsystem::CompleteTutorial() { return FinishTutorial(EKnightTutorialProgress::Completed); }
 bool UKnightGameFlowSubsystem::SkipTutorial() { return FinishTutorial(EKnightTutorialProgress::Skipped); }
 

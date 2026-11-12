@@ -182,6 +182,15 @@ bool UknightProgressionSubsystem::IsMaintenanceUnlocked() const
 		&& (NeedsTutorialProgressMigration() || HasPassedTutorial());
 }
 
+bool UknightProgressionSubsystem::IsSocketUnlocked() const
+{
+	if (!IsMaintenanceUnlocked()) return false;
+	if (NeedsTutorialProgressMigration()) return true;
+	const auto* Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
+	return Saves && Saves->HasPersistedQuestCompletion(KnightProgressionIds::JanyeolNormalQuest)
+		&& IsQuestCompleted(KnightProgressionIds::JanyeolNormalQuest);
+}
+
 int64 UknightProgressionSubsystem::GetMoney() const
 {
 	const UknightSaveGame* const Save = GetSave();
@@ -281,6 +290,7 @@ int32 UknightProgressionSubsystem::GetAvailableSocketItemCount(const UknightSock
 
 bool UknightProgressionSubsystem::EquipSocketItem(int32 SlotIndex, const UknightSocketItemDefinition* Item)
 {
+	if (!IsSocketUnlocked()) return false; // User mutation only; loaded assignments/effect queries remain intact.
 	UknightSaveSubsystem* const Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
 	UknightSaveGame* const Save = Saves && Saves->CanStartAtomicTransaction() ? GetSave() : nullptr;
 	const FPrimaryAssetId Id = Item ? Item->GetPrimaryAssetId() : FPrimaryAssetId();
@@ -302,6 +312,7 @@ bool UknightProgressionSubsystem::EquipSocketItem(int32 SlotIndex, const Uknight
 
 bool UknightProgressionSubsystem::UnequipSocketItem(int32 SlotIndex)
 {
+	if (!IsSocketUnlocked()) return false;
 	UknightSaveSubsystem* const Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
 	UknightSaveGame* const Save = Saves && Saves->CanStartAtomicTransaction() ? GetSave() : nullptr;
 	if (!Save || SlotIndex < 0 || SlotIndex >= Save->UnlockedSharedSocketSlots

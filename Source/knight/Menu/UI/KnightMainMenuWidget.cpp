@@ -103,7 +103,10 @@ void UKnightMainMenuWidget::NativeConstruct()
 		if (UknightProgressionSubsystem* Progress = GI->GetSubsystem<UknightProgressionSubsystem>())
 			Progress->OnProgressionChanged.AddUniqueDynamic(this, &ThisClass::HandleQuestProgressChanged);
 		if (UknightSaveSubsystem* Saves = GI->GetSubsystem<UknightSaveSubsystem>())
+		{
 			Saves->OnActiveSlotChanged.AddUniqueDynamic(this, &ThisClass::HandleQuestProfileChanged);
+			Saves->OnSaveFinished.AddUniqueDynamic(this, &ThisClass::HandleMaintenanceSaveFinished);
+		}
 	}
 	ApplyPage(EKnightMainMenuPage::Home, true);
 	const UknightSaveSubsystem* const Save = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
@@ -143,7 +146,10 @@ void UKnightMainMenuWidget::NativeDestruct()
 		if (UknightProgressionSubsystem* Progress = GI->GetSubsystem<UknightProgressionSubsystem>())
 			Progress->OnProgressionChanged.RemoveDynamic(this, &ThisClass::HandleQuestProgressChanged);
 		if (UknightSaveSubsystem* Saves = GI->GetSubsystem<UknightSaveSubsystem>())
+		{
 			Saves->OnActiveSlotChanged.RemoveDynamic(this, &ThisClass::HandleQuestProfileChanged);
+			Saves->OnSaveFinished.RemoveDynamic(this, &ThisClass::HandleMaintenanceSaveFinished);
+		}
 	}
 	if (MaintenanceWidget) MaintenanceWidget->Close();
 	if (MaintenanceCameraRig.IsValid()) MaintenanceCameraRig->SetMaintenanceView(false);
@@ -307,6 +313,9 @@ bool UKnightMainMenuWidget::ToggleMaterialsShortcut()
 bool UKnightMainMenuWidget::ApplyPage(EKnightMainMenuPage NewPage, bool bAllowDuringTravel)
 {
 	if (NewPage == EKnightMainMenuPage::Maintenance && !CanOpenMaintenance()) return false;
+	if (NewPage == EKnightMainMenuPage::Maintenance && MaintenanceWidget
+		&& MaintenanceWidget->GetDestination() == EKnightMaintenanceDestination::Sockets
+		&& (!GetFlow() || !GetFlow()->CanOpenSockets())) return false;
 	if (!bAllowDuringTravel && IsTravelPending())
 	{
 		return false;
@@ -709,7 +718,25 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 		UKnightMaintenanceStateExtension::SetFocusOutlineEnabled(Button, false);
 		USizeBox* const Height = WidgetTree->ConstructWidget<USizeBox>();
 		Height->SetHeightOverride(60.f);
-		Height->AddChild(Button);
+		if (Destination == EKnightMaintenanceDestination::Sockets)
+		{
+			auto* Layers = WidgetTree->ConstructWidget<UOverlay>();
+			Height->AddChild(Layers);
+			auto* ButtonCell = Layers->AddChildToOverlay(Button);
+			ButtonCell->SetHorizontalAlignment(HAlign_Fill); ButtonCell->SetVerticalAlignment(VAlign_Fill);
+			SocketAccessLock = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("SocketAccessLock"));
+			SocketAccessLock->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, .3f));
+			auto* ShadeCell = Layers->AddChildToOverlay(SocketAccessLock);
+			ShadeCell->SetHorizontalAlignment(HAlign_Fill); ShadeCell->SetVerticalAlignment(VAlign_Fill);
+			SocketAccessLockLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("SocketAccessLockLabel"));
+			SocketAccessLockLabel->SetText(LOCTEXT("SocketLocked", "잠김"));
+			FSlateFontInfo Font = SocketAccessLockLabel->GetFont(); Font.Size = 13; SocketAccessLockLabel->SetFont(Font);
+			SocketAccessLockLabel->SetColorAndOpacity(FLinearColor(.65f, .65f, .65f));
+			auto* BadgeCell = Layers->AddChildToOverlay(SocketAccessLockLabel);
+			BadgeCell->SetHorizontalAlignment(HAlign_Right); BadgeCell->SetVerticalAlignment(VAlign_Center);
+			BadgeCell->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+		}
+		else Height->AddChild(Button);
 		Options->AddChildToVerticalBox(Height)->SetPadding(FMargin(0.f, 2.f));
 		Button->SetNavigationRuleExplicit(EUINavigation::Left, Button_Maintenance);
 		Button->OnClicked().AddWeakLambda(this, [this, Destination]() { OpenMaintenanceDestination(Destination); });
@@ -718,6 +745,7 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 	MaintenanceCraftingButton = AddChoice(TEXT("MaintenanceChoiceCrafting"), LOCTEXT("MaintenanceChoiceCrafting", "제작"), EKnightMaintenanceDestination::Crafting);
 	MaintenanceEnhancementButton = AddChoice(TEXT("MaintenanceChoiceEnhancement"), LOCTEXT("MaintenanceChoiceEnhancement", "강화"), EKnightMaintenanceDestination::Enhancement);
 	MaintenanceSocketsButton = AddChoice(TEXT("MaintenanceChoiceSockets"), LOCTEXT("MaintenanceChoiceSockets", "소켓"), EKnightMaintenanceDestination::Sockets);
+	RefreshSocketAccess();
 	MaintenanceWidget = CreateWidget<UKnightMaintenanceWidget>(GetOwningPlayer(), UKnightMaintenanceWidget::GetSharedWidgetClass());
 	if (!MaintenanceWidget) return;
 	MaintenanceWidget->OnDialogVisibilityChanged.BindWeakLambda(this, [this]()
@@ -764,6 +792,7 @@ bool UKnightMainMenuWidget::CanOpenMaintenance() const
 
 void UKnightMainMenuWidget::RefreshMaintenanceAccess()
 {
+	RefreshSocketAccess();
 	const auto* Progress = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
 	const bool bUnlocked = Progress && Progress->IsMaintenanceUnlocked();
 	if (!MaintenanceLock && WidgetTree && Cast<UCanvasPanel>(Panel_Home))
@@ -791,6 +820,25 @@ void UKnightMainMenuWidget::RefreshMaintenanceAccess()
 		if (CurrentPage == EKnightMainMenuPage::Maintenance) ApplyPage(EKnightMainMenuPage::Home, true);
 	}
 	PlaceMaintenanceLock();
+}
+
+void UKnightMainMenuWidget::HandleMaintenanceSaveFinished(bool bSuccess)
+{
+	// Completion is not eligible until the corresponding immutable save snapshot succeeds.
+	if (bSuccess) RefreshMaintenanceAccess();
+}
+
+void UKnightMainMenuWidget::RefreshSocketAccess()
+{
+	const auto* Progress = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
+	const bool bUnlocked = Progress && Progress->IsSocketUnlocked();
+	if (SocketAccessLock) SocketAccessLock->SetVisibility(bUnlocked ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	if (SocketAccessLockLabel) SocketAccessLockLabel->SetVisibility(bUnlocked ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	if (MaintenanceSocketsButton)
+	{
+		MaintenanceSocketsButton->SetIsEnabled(bMaintenanceTravelControlsEnabled && GetFlow() && GetFlow()->CanOpenSockets());
+		MaintenanceSocketsButton->SetToolTipText(bUnlocked ? FText::GetEmpty() : LOCTEXT("SocketUnlockHint", "잔열 토벌 후 해금"));
+	}
 }
 
 void UKnightMainMenuWidget::PlaceMaintenanceLock()
@@ -821,6 +869,7 @@ void UKnightMainMenuWidget::ShowMaintenanceSelection()
 
 void UKnightMainMenuWidget::SetMaintenanceSubmenuOpen(bool bOpen)
 {
+	RefreshSocketAccess();
 	bOpen = bOpen && CanOpenMaintenance();
 	if (!MaintenanceSubmenu) return;
 	MaintenanceSubmenu->SetVisibility(bOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -861,14 +910,15 @@ void UKnightMainMenuWidget::PlaceMaintenanceSubmenu()
 void UKnightMainMenuWidget::OpenMaintenanceDestination(EKnightMaintenanceDestination Destination, bool bStartInMaterials)
 {
 	if (!CanOpenMaintenance()) return;
+	if (Destination == EKnightMaintenanceDestination::Sockets && (!GetFlow() || !GetFlow()->CanOpenSockets())) return;
 	if (IsTravelPending() || !MaintenanceSwitcher || !MaintenanceWidget) return;
 	if (MaintenanceWidget->IsTransitionActive()) return;
 	const bool bEntranceFromHome = CurrentPage == EKnightMainMenuPage::Home;
 	if (CurrentPage != EKnightMainMenuPage::Home && CurrentPage != EKnightMainMenuPage::Maintenance) return;
+	if (!MaintenanceWidget->Open(Destination, bStartInMaterials)) return;
 	if (!ApplyPage(EKnightMainMenuPage::Maintenance, false)) return;
 	bReturnToWeaponEquipment = false;
 	bMaterialsShortcutEntry = bStartInMaterials;
-	MaintenanceWidget->Open(Destination, bStartInMaterials);
 	ApplyMaintenanceBackPresentation(true);
 	MaintenanceSwitcher->SetActiveWidget(MaintenanceWidget);
 	if (MaintenanceCameraRig.IsValid()) MaintenanceCameraRig->FocusSlot(

@@ -177,7 +177,7 @@ struct FKnightTutorialMaintenanceCheck
    Check(M->MaintenanceSubmenu&&M->MaintenanceSubmenu->IsVisible(),TEXT("synthetic gamepad confirm activates unlocked maintenance"));
    M->MaintenanceSocketsButton->SetFocus();Key(EKeys::Gamepad_FaceButton_Bottom);break;
   case 19:
-   Check(M->IsMaintenanceDestinationOpen()&&M->MaintenanceWidget->GetDestination()==EKnightMaintenanceDestination::Sockets,TEXT("Sockets uses tutorial-only gate, no new boss gate"));
+   Check(M->GetCurrentPage()==EKnightMainMenuPage::Home&&!M->MaintenanceSocketsButton->GetIsEnabled(),TEXT("Phase4 socket gate preserves maintenance access but requires first normal clear"));
    Check(Saves->SelectSlot(TEXT("Legacy")),TEXT("load persisted legacy fixture"));break;
   case 20:
    HomeState(M,true);Check(P->NeedsTutorialProgressMigration()&&!P->HasPassedTutorial()&&P->IsMaintenanceUnlocked(),TEXT("legacy access retained without marking tutorial passed"));

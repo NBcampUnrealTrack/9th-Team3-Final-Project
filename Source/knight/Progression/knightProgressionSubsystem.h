@@ -144,6 +144,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Tutorial")
 	bool IsMaintenanceUnlocked() const;
 
+	/** Tutorial access plus the saved first normal Janyeol clear; legacy profiles retain access. */
+	UFUNCTION(BlueprintPure, Category="Knight|Progression|Socket")
+	bool IsSocketUnlocked() const;
+
 	UFUNCTION(BlueprintPure, Category="Knight|Progression|Rewards")
 	int64 GetMoney() const;
 

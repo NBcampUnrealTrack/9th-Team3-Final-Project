@@ -127,6 +127,7 @@ UknightSaveGame* UknightSaveSubsystem::ReadExistingSlot(const FString& Slot) con
 
 bool UknightSaveSubsystem::LoadSlot(const FString& Slot)
 {
+	PersistedCompletedQuestIds.Reset();
 	UknightSaveGame* Loaded = nullptr;
 	if (UGameplayStatics::DoesSaveGameExist(Slot, UserIndex))
 	{
@@ -145,8 +146,14 @@ bool UknightSaveSubsystem::LoadSlot(const FString& Slot)
 		if (Loaded) Loaded->bHasTutorialProgressData = true;
 	}
 	SaveGame = Loaded;
+	if (Loaded) PersistedCompletedQuestIds = Loaded->CompletedQuestIds;
 	bLoadFailed = false;
 	return SaveGame != nullptr;
+}
+
+bool UknightSaveSubsystem::HasPersistedQuestCompletion(FName QuestId) const
+{
+	return HasSelectedSlot() && PersistedCompletedQuestIds.Contains(KnightProgressionIds::Quest(QuestId));
 }
 
 bool UknightSaveSubsystem::MigrateSave(UknightSaveGame& Save) const
@@ -411,6 +418,7 @@ void UknightSaveSubsystem::HandleAsyncSaveFinished(const FString& Slot, int32 Us
 		UE_LOG(Logknight, Error, TEXT("Ignoring stale save completion for slot %s."), *CompletedSlot);
 		return;
 	}
+	if (bSuccess && SaveSnapshot) PersistedCompletedQuestIds = SaveSnapshot->CompletedQuestIds;
 	if (PendingTutorialOutcome != EKnightTutorialProgress::Incomplete && (bSuccess || !SaveSnapshot || SaveRetryCount >= 2))
 	{
 		// Publish only fields from this successful transaction, preserving unrelated live state/play time.
@@ -469,6 +477,7 @@ void UknightSaveSubsystem::ResetSave()
 	}
 	bLoadFailed = false;
 	SaveGame = Cast<UknightSaveGame>(UGameplayStatics::CreateSaveGameObject(UknightSaveGame::StaticClass()));
+	PersistedCompletedQuestIds.Reset();
 	if (SaveGame) SaveGame->bHasTutorialProgressData = true;
 	OnActiveSlotChanged.Broadcast(ActiveSlotId);
 	RequestSave();

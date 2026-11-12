@@ -82,6 +82,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Flow")
 	bool CanOpenMaintenance() const;
 
+	UFUNCTION(BlueprintPure, Category="Knight|Flow")
+	bool CanOpenSockets() const;
+
 #if WITH_EDITOR
 	/** Test hook consumed by the next asynchronous raid-definition completion. */
 	void DebugFailNextRaidLoad() { bDebugFailNextRaidLoad = true; }

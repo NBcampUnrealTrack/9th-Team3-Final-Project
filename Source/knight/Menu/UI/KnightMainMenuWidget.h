@@ -45,6 +45,7 @@ class KNIGHT_API UKnightMainMenuWidget : public UKnightMenuWidgetBase
 	GENERATED_BODY()
 	friend struct FKnightTutorialFlowCheck;
 	friend struct FKnightTutorialMaintenanceCheck;
+	friend struct FKnightTutorialSocketCheck;
 	friend struct FKnightMaintenanceCorrectionsCapture;
 	friend struct FKnightCraftUnlockCapture;
 	friend struct FKnightCraftPreviewCapture;
@@ -219,6 +220,10 @@ private:
 	void EnsureMaintenanceWidget();
 	bool CanOpenMaintenance() const;
 	void RefreshMaintenanceAccess();
+	void RefreshSocketAccess();
+	UFUNCTION() void HandleMaintenanceSaveFinished(bool bSuccess);
+	UPROPERTY(Transient) TObjectPtr<UBorder> SocketAccessLock;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> SocketAccessLockLabel;
 	void PlaceMaintenanceLock();
 	UPROPERTY(Transient) TObjectPtr<UBorder> MaintenanceLock;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> MaintenanceLockLabel;

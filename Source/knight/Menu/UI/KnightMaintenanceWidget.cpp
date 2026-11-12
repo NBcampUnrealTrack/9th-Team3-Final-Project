@@ -749,6 +749,7 @@ bool UKnightMaintenanceWidget::CanUseMaintenance() const
 	const auto* Flow = GI ? GI->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr;
 	const auto* Saves = GI ? GI->GetSubsystem<UknightSaveSubsystem>() : nullptr;
 	return bMaintenanceOpen && Flow && Flow->CanOpenMaintenance() && Saves
+		&& (Destination != EKnightMaintenanceDestination::Sockets || Flow->CanOpenSockets())
 		&& MaintenanceProfileId == Saves->GetActiveSlotId();
 }
 
@@ -757,6 +758,8 @@ bool UKnightMaintenanceWidget::Open(EKnightMaintenanceDestination InDestination,
 	const auto* GI = GetGameInstance();
 	const auto* Flow = GI ? GI->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr;
 	if (!Flow || !Flow->CanOpenMaintenance()) { Close(); return false; }
+	// Reject before cancelling/rebuilding the currently displayed maintenance screen.
+	if (InDestination == EKnightMaintenanceDestination::Sockets && !Flow->CanOpenSockets()) return false;
 	bMaintenanceOpen = true;
 	MaintenanceProfileId = GI->GetSubsystem<UknightSaveSubsystem>()->GetActiveSlotId();
 	CancelTransition();
@@ -893,6 +896,7 @@ UWidget* UKnightMaintenanceWidget::GetFocusButton() const
 void UKnightMaintenanceWidget::SetCategory(int32 NewCategory, bool bFromPlayer)
 {
 	if (!CanUseMaintenance()) return;
+	if (NewCategory == 3 && (!GetProgression() || !GetProgression()->IsSocketUnlocked())) return;
 	if (IsCraftResultOpen()) return;
 	if ((bEquipmentPickerOpen || bMaterialSaleConfirmOpen) && bFromPlayer) return;
 	if (Destination == EKnightMaintenanceDestination::Crafting && NewCategory != 0 && NewCategory != 2 && NewCategory != 4) return;
@@ -1967,7 +1971,7 @@ void UKnightMaintenanceWidget::ConfirmEquipmentReplacement()
 bool UKnightMaintenanceWidget::CanEditSocketProfile() const
 {
 	const UknightProgressionSubsystem* const Progression = GetProgression();
-	if (!Progression || Progression->GetUnlockedSharedSocketSlots() > 3) return false;
+	if (!CanUseMaintenance() || !Progression || !Progression->IsSocketUnlocked() || Progression->GetUnlockedSharedSocketSlots() > 3) return false;
 	TArray<FKnightSocketAssignment> Assignments;
 	return Progression->GetSocketAssignments(Assignments);
 }

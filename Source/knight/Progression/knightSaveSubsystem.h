@@ -67,6 +67,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Save")
 	bool HasSelectedSlot() const { return bSlotSelected && !bLoadFailed && SaveGame != nullptr; }
 
+	/** Completion in the loaded file or last successful immutable snapshot, never an unsaved live grant. */
+	bool HasPersistedQuestCompletion(FName QuestId) const;
+
 	UFUNCTION(BlueprintPure, Category="Knight|Save")
 	bool DidLoadFail() const { return bLoadFailed; }
 
@@ -119,6 +122,9 @@ private:
 	/** Holds the immutable serialized version until completion. */
 	UPROPERTY(Transient)
 	TObjectPtr<UknightSaveGame> SaveSnapshot;
+
+	// Runtime view of existing completion records. Not another persisted unlock flag.
+	TSet<FName> PersistedCompletedQuestIds;
 
 	FString ActiveSlotId = TEXT("Default");
 	FString ActiveSlotName = SlotName;
