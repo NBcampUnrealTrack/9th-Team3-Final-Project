@@ -7,7 +7,7 @@
 //   knight.Player.EquipPart <이름|경로> [강화]     파츠를 장착한다 (예: knight.Player.EquipPart DA_Part_Test_Torso)
 //                                                이름은 에셋 이름(대소문자 무시, 일부만 써도 하나로 정해지면 됨) 또는 /Game/... 경로
 //   knight.Player.UnequipPart <슬롯>              슬롯을 비운다 (예: knight.Player.UnequipPart Torso)
-//                                                슬롯: Head Torso Arms Legs Booster Generator Exterior Weapon
+//                                                슬롯: Head Torso Arms Legs Weapon
 //   knight.Player.PartsWatch [1|0]                장착 이벤트(OnEquipmentChanged)를 순서대로 로그로 남긴다.
 //                                                켤 때 슬롯별 현재 장착을 한 번 조회한다. 인자가 없으면 켜기/끄기를 바꾼다.
 //   knight.Player.Weapon [이름]                    (2026-10-27) 무기만 바로 바꾼다 (예: knight.Player.Weapon Janhyang).
@@ -233,7 +233,7 @@ namespace knightPartsCheats
 		const TCHAR* const CommandName = TEXT("knight.Player.UnequipPart");
 		if (Args.IsEmpty())
 		{
-			UE_LOG(LogknightDev, Warning, TEXT("%s <Slot>: Head Torso Arms Legs Booster Generator Exterior Weapon"), CommandName);
+			UE_LOG(LogknightDev, Warning, TEXT("%s <Slot>: Head Torso Arms Legs Weapon"), CommandName);
 			return;
 		}
 		UknightPartsComponent* const Parts = GetPlayerParts(World, CommandName);
@@ -479,7 +479,7 @@ namespace knightPartsCheats
 
 	static FAutoConsoleCommandWithWorldAndArgs UnequipPartCmd(
 		TEXT("knight.Player.UnequipPart"),
-		TEXT("knight.Player.UnequipPart <Slot>. Empties a slot: Head Torso Arms Legs Booster Generator Exterior Weapon. Does not change the save."),
+		TEXT("knight.Player.UnequipPart <Slot>. Empties a slot: Head Torso Arms Legs Weapon. Does not change the save."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&UnequipPartCommand),
 		ECVF_Cheat);
 

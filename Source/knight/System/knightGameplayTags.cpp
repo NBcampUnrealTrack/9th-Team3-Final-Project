@@ -142,10 +142,5 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Hit_Groggy_Release, "GameplayCue.Hit.
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Equipment_Slot_Torso, "Equipment.Slot.Torso", "Torso part slot.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Equipment_Slot_Arms, "Equipment.Slot.Arms", "Arms part slot.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Equipment_Slot_Legs, "Equipment.Slot.Legs", "Legs part slot.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Equipment_Slot_Backpack, "Equipment.Slot.Backpack", "Backpack / booster part slot.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Equipment_Slot_Weapon, "Equipment.Slot.Weapon", "Weapon slot.");
-	// 내장 파츠 슬롯. 외장은 역할이 아직 정해지지 않아 슬롯만 있다.
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Equipment_Slot_Booster, "Equipment.Slot.Booster", "Internal booster part slot (movement and dodge speed).");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Equipment_Slot_Generator, "Equipment.Slot.Generator", "Internal energy generator slot (max boost gauge and recovery).");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Equipment_Slot_Exterior, "Equipment.Slot.Exterior", "Internal exterior part slot (role not decided yet).");
 }

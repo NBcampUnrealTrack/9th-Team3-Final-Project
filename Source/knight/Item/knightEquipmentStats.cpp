@@ -70,8 +70,7 @@ knightEquipmentStats::FLoadout knightEquipmentStats::ReadLoadout(
 	{
 		const FGameplayTag Slots[] = { knightGameplayTags::Equipment_Slot_Head, knightGameplayTags::Equipment_Slot_Torso,
 			knightGameplayTags::Equipment_Slot_Arms, knightGameplayTags::Equipment_Slot_Legs,
-			knightGameplayTags::Equipment_Slot_Weapon, knightGameplayTags::Equipment_Slot_Booster,
-			knightGameplayTags::Equipment_Slot_Generator, knightGameplayTags::Equipment_Slot_Exterior };
+			knightGameplayTags::Equipment_Slot_Weapon };
 		for (FGameplayTag Slot : Slots)
 		{
 			if (const UknightPartItemDefinition* Part = Progression->GetEquippedPart(Slot)) Result.Add(Slot, Part);

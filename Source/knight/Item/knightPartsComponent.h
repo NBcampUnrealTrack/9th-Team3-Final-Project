@@ -170,7 +170,7 @@ protected:
 
 	/**
 	 * 로드아웃을 입힐 때 도는 슬롯 목록 (전에는 코드에 6개로 고정).
-	 * 기본: 머리·몸통·팔·다리 + 부스터·발전기·외장 + 무기. 기존 Equipment.Slot.Backpack은 부스터 슬롯으로 대체되어 빠졌다.
+	 * 기본: 머리·몸통·팔·다리·무기 5부위. 특수 능력치는 파츠 슬롯 대신 소켓으로 채운다.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Parts", meta=(Categories="Equipment.Slot"))
 	TArray<FGameplayTag> LoadoutSlots;
