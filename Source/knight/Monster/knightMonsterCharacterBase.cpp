@@ -32,6 +32,7 @@
 #include "Monster/knightMonsterHitStopComponent.h"
 #include "Monster/knightMonsterHoverComponent.h"
 #include "Monster/knightMonsterEnrageMaterialComponent.h"
+#include "Monster/knightMonsterFootDustComponent.h"
 #include "Monster/knightMonsterPushOutComponent.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "MotionWarpingComponent.h"
@@ -73,6 +74,7 @@ AknightMonsterCharacterBase::AknightMonsterCharacterBase(const FObjectInitialize
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	PushOut = CreateDefaultSubobject<UknightMonsterPushOutComponent>(TEXT("PushOut"));
 	EnrageMaterial = CreateDefaultSubobject<UknightMonsterEnrageMaterialComponent>(TEXT("EnrageMaterial"));
+	FootDust = CreateDefaultSubobject<UknightMonsterFootDustComponent>(TEXT("FootDust"));
 	GuardPush = CreateDefaultSubobject<UknightMonsterGuardPushComponent>(TEXT("GuardPush"));
 	Hover = CreateDefaultSubobject<UknightMonsterHoverComponent>(TEXT("Hover"));
 	AirTurn = CreateDefaultSubobject<UknightMonsterAirTurnComponent>(TEXT("AirTurn"));
@@ -114,6 +116,7 @@ void AknightMonsterCharacterBase::BeginPlay()
 			.AddUObject(this, &ThisClass::HandleReactingChangedForTimeScale);
 	}
 	EnrageMaterial->Initialize();
+	FootDust->Initialize();
 	if (MonsterDefinition)
 	{
 		for (const FGameplayTag& BlockedTag : MonsterDefinition->ParriedPoiseBlockedTags)
