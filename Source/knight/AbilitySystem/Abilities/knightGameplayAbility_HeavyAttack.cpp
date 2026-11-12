@@ -76,6 +76,27 @@ UknightGameplayAbility_HeavyAttack::UknightGameplayAbility_HeavyAttack(const FOb
 	bBlockedDuringLandingDelay = true;
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_HitReact);
+	// 다른 테마(⑤) 기본 배율: 양손 어둠 검신 입자는 칼에 맞게 조금 키우되 수는 줄인다(많으면 눈이 아프다).
+	// 한손(검신·덧붙는 번개 에셋은 BP에서 고른다): 검신 연기는 조금 줄이고, 덧붙는 번개는 수·크기를 줄여 손잡이에 붙인다.
+	// 발밑 오라는 작게 시작해 풀차지에 제 크기가 된다.
+	OneHandedAltChargeTheme.SwordParamScale = { { TEXT("Spawn Count_Smoke"), 0.6f }, { TEXT("Size_Smoke"), 0.8f } };
+	OneHandedAltChargeTheme.FullChargeExtraParamScale = {
+		{ TEXT("SpawnRate_Lightning"), 0.6f }, { TEXT("Size_Lightning"), 0.8f }, { TEXT("Spawn Count_Scifi"), 0.5f } };
+	OneHandedAltChargeTheme.AuraParamScale = { { TEXT("Radius"), 0.7f }, { TEXT("Size_Ember"), 1.05f }, { TEXT("Size_Ember2"), 1.05f } };
+	OneHandedAltChargeTheme.AuraGrowScale = FVector2D(0.4f, 1.f);
+	TwoHandedAltChargeTheme.SwordParamScale = {
+		{ TEXT("Sprite Size"), 1.6f }, { TEXT("Size_Spark"), 1.4f }, { TEXT("Spawn Count"), 0.5f }, { TEXT("Spawn Count_Spark"), 0.6f } };
+	// 양손: 검신에서 불꽃이 튀는 것은 풀차지부터, 풀차지 뒤에는 입자가 계속 많다.
+	TwoHandedAltChargeTheme.FullChargeOnlySwordParams = { TEXT("Spawn Count_Spark") };
+	TwoHandedAltChargeTheme.FullChargeSpawnBoost = 1.f;
+	// 한손: 푸른 검신은 처음부터, 덧붙는 번개(FullChargeExtra)는 차지 60%부터.
+	OneHandedAltChargeTheme.FullChargeExtraStartCharge = 0.5f;
+	// 양손: 어둠 검신에 신비(칼끝 번개)가 차지 50%부터 덧붙는다.
+	TwoHandedAltChargeTheme.FullChargeExtraStartCharge = 0.5f;
+	TwoHandedAltChargeTheme.bFullChargeExtraOnBlade = true;
+	TwoHandedAltChargeTheme.FullChargeExtraBladeOffset = -30.f;
+	// 풀차지 순간 터지는 노란 불꽃은 수·크기를 줄여서 낸다(많으면 눈이 아프다).
+	FullChargeBurstParamScale = { { TEXT("Spawn Count_Spark"), 0.4f }, { TEXT("Size_Spark"), 0.7f }, { TEXT("Size_Flare"), 0.7f } };
 	LoopHitParams.MotionValue = 15.f;
 	LoopHitParams.PoiseDamage = 5.f;
 	// 80/40 → 55/25(짧게 누르면 강공격 1~2타 수준). 풀차지는 FullChargeMotionValue·FullChargePoiseDamage(120/60).
@@ -228,6 +249,11 @@ void UknightGameplayAbility_HeavyAttack::OnReleased(float TimeHeld)
 				&& UknightCombatLibrary::ComputeAttackWarp(Avatar, WarpDistance, WarpStopDistance,
 					bUseSoftTarget, SoftTargetRange, SoftTargetAngle, WarpLocation, WarpRotation, WarpTravel);
 			PlayMontage(ChargeReleaseMontage, TEXT("ChargeRelease"), false);
+			// ③ 해방 휘두르기 동안 칼날에 스탠스 테마 궤적(판정이 끝나면 꺼짐). 첫 타격 이펙트는 OnMeleeHitEvent.
+			if (bPlayChargeEffects)
+			{
+				StartReleaseThemeFx();
+			}
 			// 락온이 아니면 차지량에 따라 돌진 거리를 바꾼다: 해방 모션의 루트 이동을 원하는 거리만큼 늘이거나 줄인다.
 			if (!bLockedOn && UnlockedReleaseFullChargeTravel > 0.f)
 			{
@@ -576,34 +602,71 @@ void UknightGameplayAbility_HeavyAttack::StartChargeEffects()
 	{
 		return;
 	}
-
-	UNiagaraSystem* AuraAsset = ChargeAuraEffect;
-	if (!AuraAsset)
+	const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+	const bool bTwoHanded = ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded);
+	// 이번 차지의 꾸밈(①~⑤)과 테마. 해방(③)도 이 값을 쓴다.
+	ActiveChargeFx = ResolveChargeFxFlags();
+	ActiveChargeTheme = GetChargeTheme(bTwoHanded, ActiveChargeFx.bAlt);
+	// 개발용(모션 전시 맵): 아바타 태그 ShowcaseChargeSword=Fire 면 검신을 그 묶음(NS_Sword_Fire)으로,
+	// ShowcaseChargeExtra=Mystic 이면 덧붙는 이펙트를 그 묶음으로 바꾼다(None이면 뺀다). 후보를 나란히 볼 때 쓴다.
+	for (const FName& ActorTag : Character->Tags)
 	{
-		AuraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Knight/Creatures/Shared/Effects/NS_Monster_WindStreak.NS_Monster_WindStreak"));
-	}
-	if (AuraAsset)
-	{
-		ActiveChargeAuraFX = UNiagaraFunctionLibrary::SpawnSystemAttached(
-			AuraAsset, CharacterMesh, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
-			EAttachLocation::SnapToTarget, true, true);
-	}
-
-	UMeshComponent* WeaponMesh = nullptr;
-	TArray<UMeshComponent*> Meshes;
-	Character->GetComponents<UMeshComponent>(Meshes);
-	for (UMeshComponent* const Mesh : Meshes)
-	{
-		if (Mesh != CharacterMesh && Mesh->ComponentHasTag(TEXT("Weapon")))
+		FString TagText = ActorTag.ToString();
+		const bool bSwordTag = TagText.RemoveFromStart(TEXT("ShowcaseChargeSword="));
+		if (bSwordTag || TagText.RemoveFromStart(TEXT("ShowcaseChargeExtra=")))
 		{
-			WeaponMesh = Mesh;
-			break;
+			UNiagaraSystem* const Picked = TagText == TEXT("None") ? nullptr : LoadObject<UNiagaraSystem>(nullptr,
+				*FString::Printf(TEXT("/Game/SlashTrail_SoftTofu/Niagara/%s/NS_Sword_%s.NS_Sword_%s"), *TagText, *TagText, *TagText));
+			if (bSwordTag)
+			{
+				ActiveChargeTheme.Sword = Picked;
+			}
+			else
+			{
+				ActiveChargeTheme.FullChargeExtra = Picked;
+			}
 		}
 	}
 
-	const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
-	const bool bTwoHanded = ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded);
-	UNiagaraSystem* SwordAsset = bTwoHanded ? TwoHandedChargeSwordEffect.Get() : OneHandedChargeSwordEffect.Get();
+	// 몸 오라: ②면 스탠스 테마 오라(거대 기계 크기로 키움), 아니면 발밑 기류.
+	if (ActiveChargeFx.bAura && ActiveChargeTheme.Aura)
+	{
+		// 테마 배율(AuraParamScale)을 넣은 뒤 켠다.
+		ActiveChargeAuraFX = UNiagaraFunctionLibrary::SpawnSystemAttached(
+			ActiveChargeTheme.Aura, CharacterMesh, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
+			FVector(ChargeThemeAuraScale), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None, false);
+		if (ActiveChargeAuraFX)
+		{
+			ApplyParamBoosts(ActiveChargeAuraFX, ActiveChargeTheme.Aura, ActiveChargeTheme.AuraParamScale);
+			if (ActiveChargeFx.bGrow)
+			{
+				CacheGrowParams(ActiveChargeTheme.Aura, ActiveChargeTheme.AuraParamScale, AuraGrowParams);
+				const float AuraStart = ActiveChargeTheme.AuraGrowScale.IsNearlyZero() ? ChargeFxAuraScale.X : ActiveChargeTheme.AuraGrowScale.X;
+				ApplyGrowParams(ActiveChargeAuraFX, AuraGrowParams, AuraStart, AuraStart, 0.f);
+			}
+			ActiveChargeAuraFX->Activate(true);
+		}
+	}
+	else
+	{
+		UNiagaraSystem* AuraAsset = ChargeAuraEffect;
+		if (!AuraAsset)
+		{
+			AuraAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Knight/Creatures/Shared/Effects/NS_Monster_WindStreak.NS_Monster_WindStreak"));
+		}
+		if (AuraAsset)
+		{
+			ActiveChargeAuraFX = UNiagaraFunctionLibrary::SpawnSystemAttached(
+				AuraAsset, CharacterMesh, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
+				EAttachLocation::SnapToTarget, true, true);
+		}
+	}
+
+	UMeshComponent* const WeaponMesh = FindWeaponMesh();
+	// 검신: ⑤면 다른 테마 검신, 아니면 스탠스 기본 검신.
+	const bool bThemeSword = ActiveChargeFx.bAlt && ActiveChargeTheme.Sword;
+	UNiagaraSystem* SwordAsset = bThemeSword ? ActiveChargeTheme.Sword.Get()
+		: (bTwoHanded ? TwoHandedChargeSwordEffect.Get() : OneHandedChargeSwordEffect.Get());
 	if (!SwordAsset)
 	{
 		SwordAsset = LoadObject<UNiagaraSystem>(nullptr, bTwoHanded
@@ -614,9 +677,63 @@ void UknightGameplayAbility_HeavyAttack::StartChargeEffects()
 	{
 		UMeshComponent* const AttachTarget = WeaponMesh ? WeaponMesh : CharacterMesh;
 		const FName AttachSocket = WeaponMesh ? NAME_None : FName(TEXT("weapon_r"));
+		// 칼날 가운데에 칼날 방향(이펙트 +Z)으로 붙이고 길이를 칼날 길이로 맞춘다(그 스탠스·테마에서 꺼져 있거나 소켓이 없으면 예전처럼 무기 원점).
+		FVector BladeCenter = FVector::ZeroVector;
+		FRotator BladeRotation = FRotator::ZeroRotator;
+		float BladeLength = 0.f;
+		const bool bOnBlade = bThemeSword ? ActiveChargeTheme.bSwordOnBlade
+			: (bTwoHanded ? bTwoHandedChargeSwordOnBlade : bOneHandedChargeSwordOnBlade);
+		if (!bOnBlade || !GetBladeAttach(WeaponMesh, BladeCenter, BladeRotation, BladeLength))
+		{
+			BladeCenter = FVector::ZeroVector;
+			BladeRotation = FRotator::ZeroRotator;
+			BladeLength = 0.f;
+		}
 		ActiveChargeSwordFX = UNiagaraFunctionLibrary::SpawnSystemAttached(
-			SwordAsset, AttachTarget, AttachSocket, FVector::ZeroVector, FRotator::ZeroRotator,
-			EAttachLocation::SnapToTarget, true, true);
+			SwordAsset, AttachTarget, AttachSocket, BladeCenter, BladeRotation,
+			EAttachLocation::KeepRelativeOffset, true, false);
+		if (ActiveChargeSwordFX)
+		{
+			// 첫 프레임부터 칼날 길이로 나오게 길이를 넣은 뒤 켠다.
+			if (BladeLength > KINDA_SMALL_NUMBER)
+			{
+				ActiveChargeSwordFX->SetVariableFloat(TEXT("User.SwordLength"), BladeLength * ChargeSwordLengthScale);
+			}
+			ApplyParamBoosts(ActiveChargeSwordFX, SwordAsset, ActiveChargeTheme.SwordParamScale);
+			if (ActiveChargeFx.bGrow)
+			{
+				CacheGrowParams(SwordAsset, ActiveChargeTheme.SwordParamScale, SwordGrowParams);
+				ApplyGrowParams(ActiveChargeSwordFX, SwordGrowParams, ChargeFxSpawnScale.X, ChargeFxSizeScale.X, 0.f);
+			}
+			// 테마가 정한 차지량(SwordStartCharge)부터 켠다(TickChargeFx). 0이면 바로.
+			bChargeSwordPending = ActiveChargeTheme.SwordStartCharge > 0.f;
+			ApplySwordFullOnly(false);
+			if (!bChargeSwordPending)
+			{
+				ActiveChargeSwordFX->Activate(true);
+			}
+		}
+	}
+
+	// ④ 팔꿈치·등 열기(모을수록 커짐, TickChargeFx).
+	if (ActiveChargeFx.bVents)
+	{
+		UNiagaraSystem* VentAsset = ChargeVentEffect;
+		if (!VentAsset)
+		{
+			VentAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Knight/Abilities/Cues/NS_Knight_Thruster.NS_Knight_Thruster"));
+		}
+		for (const FName Socket : ChargeVentSockets)
+		{
+			if (VentAsset && !Socket.IsNone() && CharacterMesh->DoesSocketExist(Socket))
+			{
+				if (UNiagaraComponent* const Vent = UNiagaraFunctionLibrary::SpawnSystemAttached(VentAsset, CharacterMesh, Socket,
+					FVector::ZeroVector, FRotator::ZeroRotator, FVector(ChargeVentScale.X), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None))
+				{
+					ActiveChargeVentFX.Add(Vent);
+				}
+			}
+		}
 	}
 
 	if (UWorld* const World = GetWorld())
@@ -626,6 +743,468 @@ void UknightGameplayAbility_HeavyAttack::StartChargeEffects()
 		{
 			World->GetTimerManager().SetTimer(FullChargeTimer, this, &ThisClass::OnFullChargeReached, FullChargeTime, false);
 		}
+		FullChargeFlareStart = -1.0;
+		const bool bExtraBeforeFull = ActiveChargeTheme.FullChargeExtra && ActiveChargeTheme.FullChargeExtraStartCharge < 1.f;
+		if (ActiveChargeFx.bGrow || ActiveChargeFx.bVents || bChargeSwordPending || bExtraBeforeFull)
+		{
+			World->GetTimerManager().SetTimer(ChargeFxTimer, this, &ThisClass::TickChargeFx, 0.05f, true);
+		}
+	}
+}
+
+UknightGameplayAbility_HeavyAttack::FChargeFxFlags UknightGameplayAbility_HeavyAttack::ResolveChargeFxFlags() const
+{
+	FChargeFxFlags Flags;
+	Flags.bGrow = bChargeFxGrow;
+	Flags.bAura = bChargeFxThemeAura;
+	Flags.bRelease = bChargeFxThemeRelease;
+	Flags.bVents = bChargeFxMechVents;
+	Flags.bAlt = bChargeFxAltTheme;
+	// 개발용(모션 전시 맵): 아바타 태그 ShowcaseChargeFx=135 이면 그 번호만 켠다(0이면 모두 끔).
+	if (const AActor* const Avatar = GetAvatarActorFromActorInfo())
+	{
+		for (const FName& ActorTag : Avatar->Tags)
+		{
+			FString TagText = ActorTag.ToString();
+			if (TagText.RemoveFromStart(TEXT("ShowcaseChargeFx=")))
+			{
+				Flags.bGrow = TagText.Contains(TEXT("1"));
+				Flags.bAura = TagText.Contains(TEXT("2"));
+				Flags.bRelease = TagText.Contains(TEXT("3"));
+				Flags.bVents = TagText.Contains(TEXT("4"));
+				Flags.bAlt = TagText.Contains(TEXT("5"));
+				break;
+			}
+		}
+	}
+	return Flags;
+}
+
+FknightChargeFxTheme UknightGameplayAbility_HeavyAttack::GetChargeTheme(const bool bTwoHanded, const bool bAlt) const
+{
+	FknightChargeFxTheme Theme = bAlt ? (bTwoHanded ? TwoHandedAltChargeTheme : OneHandedAltChargeTheme)
+		: (bTwoHanded ? TwoHandedChargeTheme : OneHandedChargeTheme);
+	// 비운 칸은 SlashTrail 팩의 같은 테마 묶음으로 채운다(한손 Scifi·양손 Fire, ⑤ 양손 Dark·한손은 그대로 Scifi 번개).
+	const FString ThemeName = bAlt ? (bTwoHanded ? TEXT("Dark") : TEXT("Scifi")) : (bTwoHanded ? TEXT("Fire") : TEXT("Scifi"));
+	const auto Fill = [&ThemeName](TObjectPtr<UNiagaraSystem>& Slot, const TCHAR* Prefix, const TCHAR* Suffix)
+	{
+		if (!Slot)
+		{
+			const FString AssetName = FString::Printf(TEXT("%s%s%s"), Prefix, *ThemeName, Suffix);
+			Slot = LoadObject<UNiagaraSystem>(nullptr, *FString::Printf(TEXT("/Game/SlashTrail_SoftTofu/Niagara/%s/%s.%s"), *ThemeName, *AssetName, *AssetName));
+		}
+	};
+	if (bAlt)
+	{
+		Fill(Theme.Sword, TEXT("NS_Sword_"), TEXT(""));
+	}
+	Fill(Theme.Aura, TEXT("NS_AuraFX_"), TEXT(""));
+	Fill(Theme.ReleaseTrail, TEXT("NS_SlashTrail_"), TEXT("_Loop"));
+	Fill(Theme.ReleaseHit, TEXT("NS_Hit_"), TEXT("_Once"));
+	return Theme;
+}
+
+UMeshComponent* UknightGameplayAbility_HeavyAttack::FindWeaponMesh() const
+{
+	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	if (!Character)
+	{
+		return nullptr;
+	}
+	TArray<UMeshComponent*> Meshes;
+	Character->GetComponents<UMeshComponent>(Meshes);
+	for (UMeshComponent* const Mesh : Meshes)
+	{
+		if (Mesh != Character->GetMesh() && Mesh->ComponentHasTag(TEXT("Weapon")))
+		{
+			return Mesh;
+		}
+	}
+	return nullptr;
+}
+
+bool UknightGameplayAbility_HeavyAttack::GetBladeAttach(const UMeshComponent* WeaponMesh, FVector& OutCenter, FRotator& OutRotation, float& OutLength) const
+{
+	if (!WeaponMesh || !WeaponMesh->DoesSocketExist(ChargeSwordStartSocket) || !WeaponMesh->DoesSocketExist(ChargeSwordEndSocket))
+	{
+		return false;
+	}
+	const FTransform WeaponTransform = WeaponMesh->GetComponentTransform();
+	const FVector BladeStart = WeaponTransform.InverseTransformPosition(WeaponMesh->GetSocketLocation(ChargeSwordStartSocket));
+	const FVector BladeEnd = WeaponTransform.InverseTransformPosition(WeaponMesh->GetSocketLocation(ChargeSwordEndSocket));
+	OutCenter = (BladeStart + BladeEnd) * 0.5f;
+	OutLength = FVector::Distance(BladeStart, BladeEnd);
+	OutRotation = FRotationMatrix::MakeFromZ((BladeEnd - BladeStart).GetSafeNormal()).Rotator();
+	return OutLength > KINDA_SMALL_NUMBER;
+}
+
+void UknightGameplayAbility_HeavyAttack::ApplyParamBoosts(UNiagaraComponent* Fx, const UNiagaraSystem* System, const TMap<FName, float>& Boosts)
+{
+	if (!Fx || !System || Boosts.IsEmpty())
+	{
+		return;
+	}
+	const FNiagaraUserRedirectionParameterStore& Store = System->GetExposedParameters();
+	TArray<FNiagaraVariable> Variables;
+	Store.GetUserParameters(Variables);
+	for (const FNiagaraVariable& Variable : Variables)
+	{
+		FString Name = Variable.GetName().ToString();
+		Name.RemoveFromStart(TEXT("User."));
+		const float* const Boost = Boosts.Find(FName(*Name));
+		if (!Boost)
+		{
+			continue;
+		}
+		const FName SetName(*(TEXT("User.") + Name));
+		const FNiagaraTypeDefinition& Type = Variable.GetType();
+		if (Type == FNiagaraTypeDefinition::GetFloatDef())
+		{
+			Fx->SetVariableFloat(SetName, Store.GetParameterValue<float>(Variable) * *Boost);
+		}
+		else if (Type == FNiagaraTypeDefinition::GetIntDef())
+		{
+			Fx->SetVariableInt(SetName, FMath::Max(1, FMath::RoundToInt(Store.GetParameterValue<int32>(Variable) * *Boost)));
+		}
+		else if (Type == FNiagaraTypeDefinition::GetVec2Def())
+		{
+			const FVector2f Value = Store.GetParameterValue<FVector2f>(Variable) * *Boost;
+			Fx->SetVariableVec2(SetName, FVector2D(Value.X, Value.Y));
+		}
+		else if (Type == FNiagaraTypeDefinition::GetVec3Def())
+		{
+			const FVector3f Value = Store.GetParameterValue<FVector3f>(Variable) * *Boost;
+			Fx->SetVariableVec3(SetName, FVector(Value));
+		}
+	}
+}
+
+void UknightGameplayAbility_HeavyAttack::CacheGrowParams(const UNiagaraSystem* System, const TMap<FName, float>& Boosts, TArray<FGrowParam>& OutParams)
+{
+	OutParams.Reset();
+	if (!System)
+	{
+		return;
+	}
+	// 팩 이펙트는 사용자 값 이름이 일정하다(SpawnRate_*, Spawn Count*, Size*, Color, Brightness). 이름으로 역할을 정한다.
+	const FNiagaraUserRedirectionParameterStore& Store = System->GetExposedParameters();
+	TArray<FNiagaraVariable> Variables;
+	Store.GetUserParameters(Variables);
+	for (const FNiagaraVariable& Variable : Variables)
+	{
+		FString Name = Variable.GetName().ToString();
+		Name.RemoveFromStart(TEXT("User."));
+		FGrowParam Param;
+		if (Name.StartsWith(TEXT("SpawnRate")) || Name.StartsWith(TEXT("Spawn Count")) || Name.StartsWith(TEXT("Spawn_Count")))
+		{
+			Param.Role = 0;
+		}
+		else if (Name.StartsWith(TEXT("Size")) || Name.StartsWith(TEXT("Sprite Size")) || Name.StartsWith(TEXT("Mesh Scale")))
+		{
+			Param.Role = 1;
+		}
+		else if (Name.StartsWith(TEXT("Color")))
+		{
+			Param.Role = 2;
+		}
+		else if (Name.Equals(TEXT("Brightness")))
+		{
+			Param.Role = 3;
+		}
+		else
+		{
+			continue;
+		}
+		Param.Name = FName(*(TEXT("User.") + Name));
+		const FNiagaraTypeDefinition& Type = Variable.GetType();
+		if (Type == FNiagaraTypeDefinition::GetFloatDef())
+		{
+			Param.Kind = 0;
+			Param.Value.X = Store.GetParameterValue<float>(Variable);
+		}
+		else if (Type == FNiagaraTypeDefinition::GetIntDef())
+		{
+			Param.Kind = 1;
+			Param.Value.X = static_cast<float>(Store.GetParameterValue<int32>(Variable));
+		}
+		else if (Type == FNiagaraTypeDefinition::GetVec2Def())
+		{
+			const FVector2f Value = Store.GetParameterValue<FVector2f>(Variable);
+			Param.Kind = 2;
+			Param.Value = FVector4f(Value.X, Value.Y, 0.f, 0.f);
+		}
+		else if (Type == FNiagaraTypeDefinition::GetVec3Def())
+		{
+			const FVector3f Value = Store.GetParameterValue<FVector3f>(Variable);
+			Param.Kind = 3;
+			Param.Value = FVector4f(Value.X, Value.Y, Value.Z, 0.f);
+		}
+		else if (Type == FNiagaraTypeDefinition::GetColorDef())
+		{
+			const FLinearColor Value = Store.GetParameterValue<FLinearColor>(Variable);
+			Param.Kind = 4;
+			Param.Value = FVector4f(Value.R, Value.G, Value.B, Value.A);
+		}
+		else
+		{
+			continue;
+		}
+		// 색은 벡터·색만, 밝기는 실수만, 크기는 색이 아닌 것만 쓴다.
+		if ((Param.Role == 2 && Param.Kind < 3) || (Param.Role == 3 && Param.Kind != 0) || (Param.Role == 1 && Param.Kind == 4))
+		{
+			continue;
+		}
+		// 테마 배율을 곱한 값을 기준으로 커진다(색은 그대로).
+		if (const float* const Boost = Boosts.Find(FName(*Name)); Boost && Param.Role != 2)
+		{
+			Param.Value = FVector4f(Param.Value.X * *Boost, Param.Value.Y * *Boost, Param.Value.Z * *Boost, Param.Value.W);
+		}
+		OutParams.Add(Param);
+	}
+}
+
+void UknightGameplayAbility_HeavyAttack::ApplyGrowParams(UNiagaraComponent* Fx, const TArray<FGrowParam>& Params,
+	const float SpawnScale, const float SizeScale, const float Whiten)
+{
+	if (!Fx)
+	{
+		return;
+	}
+	for (const FGrowParam& Param : Params)
+	{
+		const float Scale = Param.Role == 0 ? SpawnScale : (Param.Role == 1 ? SizeScale : 1.f);
+		switch (Param.Kind)
+		{
+		case 0:
+			Fx->SetVariableFloat(Param.Name, Param.Role == 3 ? Param.Value.X * (1.f + Whiten * 2.f) : Param.Value.X * Scale);
+			break;
+		case 1:
+			Fx->SetVariableInt(Param.Name, FMath::Max(1, FMath::RoundToInt(Param.Value.X * Scale)));
+			break;
+		case 2:
+			Fx->SetVariableVec2(Param.Name, FVector2D(Param.Value.X * Scale, Param.Value.Y * Scale));
+			break;
+		case 3:
+			if (Param.Role == 1)
+			{
+				// 크기(예: Mesh Scale) 벡터
+				Fx->SetVariableVec3(Param.Name, FVector(Param.Value.X * Scale, Param.Value.Y * Scale, Param.Value.Z * Scale));
+				break;
+			}
+			[[fallthrough]];
+		default:
+		{
+			// 색: 가장 밝은 채널 값의 흰색 쪽으로 Whiten만큼 섞는다(달아오름).
+			const float Brightest = FMath::Max3(Param.Value.X, Param.Value.Y, Param.Value.Z);
+			const FVector Color(FMath::Lerp(Param.Value.X, Brightest, Whiten), FMath::Lerp(Param.Value.Y, Brightest, Whiten),
+				FMath::Lerp(Param.Value.Z, Brightest, Whiten));
+			if (Param.Kind == 3)
+			{
+				Fx->SetVariableVec3(Param.Name, Color);
+			}
+			else
+			{
+				Fx->SetVariableLinearColor(Param.Name, FLinearColor(Color.X, Color.Y, Color.Z, Param.Value.W));
+			}
+			break;
+		}
+		}
+	}
+}
+
+void UknightGameplayAbility_HeavyAttack::ApplySwordFullOnly(const bool bFull)
+{
+	// 풀차지 전에는 테마가 고른 값(FullChargeOnlySwordParams, 예: 불꽃 튀는 수)을 0으로 둔다. 풀차지 뒤에는 ApplyGrowParams 값 그대로.
+	if (!ActiveChargeSwordFX || bFull)
+	{
+		return;
+	}
+	for (const FName Name : ActiveChargeTheme.FullChargeOnlySwordParams)
+	{
+		const FName UserName(*(TEXT("User.") + Name.ToString()));
+		const FGrowParam* const Param = SwordGrowParams.FindByPredicate([UserName](const FGrowParam& P) { return P.Name == UserName; });
+		if (Param && Param->Kind == 1)
+		{
+			ActiveChargeSwordFX->SetVariableInt(UserName, 0);
+		}
+		else if (Param && Param->Kind == 0)
+		{
+			ActiveChargeSwordFX->SetVariableFloat(UserName, 0.f);
+		}
+	}
+}
+
+void UknightGameplayAbility_HeavyAttack::StartChargeExtraFx()
+{
+	// 테마의 덧붙는 이펙트(FullChargeExtra)를 해방까지 칼에 붙인다. 이미 켜져 있으면 그대로 둔다.
+	UMeshComponent* const WeaponMesh = FindWeaponMesh();
+	if (ActiveFullChargeExtraFX || !WeaponMesh || !ActiveChargeTheme.FullChargeExtra)
+	{
+		return;
+	}
+	FVector BladeCenter;
+	FRotator BladeRotation;
+	float BladeLength = 0.f;
+	const bool bOnBlade = ActiveChargeTheme.bFullChargeExtraOnBlade && GetBladeAttach(WeaponMesh, BladeCenter, BladeRotation, BladeLength);
+	if (bOnBlade)
+	{
+		// 칼날 방향(이펙트 +Z)으로 밀기: 음수면 손잡이 쪽으로 내려온다.
+		BladeCenter += BladeRotation.RotateVector(FVector(0.f, 0.f, ActiveChargeTheme.FullChargeExtraBladeOffset));
+	}
+	ActiveFullChargeExtraFX = UNiagaraFunctionLibrary::SpawnSystemAttached(ActiveChargeTheme.FullChargeExtra, WeaponMesh, NAME_None,
+		bOnBlade ? BladeCenter : FVector::ZeroVector, bOnBlade ? BladeRotation : FRotator::ZeroRotator,
+		EAttachLocation::KeepRelativeOffset, true, false);
+	if (ActiveFullChargeExtraFX)
+	{
+		if (bOnBlade)
+		{
+			ActiveFullChargeExtraFX->SetVariableFloat(TEXT("User.SwordLength"), BladeLength * ChargeSwordLengthScale);
+		}
+		ApplyParamBoosts(ActiveFullChargeExtraFX, ActiveChargeTheme.FullChargeExtra, ActiveChargeTheme.FullChargeExtraParamScale);
+		// 풀차지 전에 켜지면 적게 시작해 풀차지까지 늘어난다(TickChargeFx).
+		ExtraGrowParams.Reset();
+		if (ActiveChargeFx.bGrow && ActiveChargeTheme.FullChargeExtraStartCharge < 1.f)
+		{
+			CacheGrowParams(ActiveChargeTheme.FullChargeExtra, ActiveChargeTheme.FullChargeExtraParamScale, ExtraGrowParams);
+			ApplyGrowParams(ActiveFullChargeExtraFX, ExtraGrowParams, ActiveChargeTheme.FullChargeExtraGrowScale.X, ChargeFxSizeScale.X, 0.f);
+		}
+		ActiveFullChargeExtraFX->Activate(true);
+	}
+}
+
+void UknightGameplayAbility_HeavyAttack::TickChargeFx()
+{
+	const UWorld* const World = GetWorld();
+	if (!World || Phase != EPhase::Charging)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+	const float FullChargeTime = GetStanceMaxChargeTime();
+	const float Ratio = FullChargeTime > 0.f ? FMath::Clamp(static_cast<float>(Now - ChargeStartTime) / FullChargeTime, 0.f, 1.f) : 1.f;
+	// 검신은 켜지는 차지량(SwordStartCharge)부터 풀차지까지를 0~1로 본다.
+	const float SwordStart = FMath::Clamp(ActiveChargeTheme.SwordStartCharge, 0.f, 0.95f);
+	const float SwordRatio = FMath::Clamp((Ratio - SwordStart) / (1.f - SwordStart), 0.f, 1.f);
+	if (bChargeSwordPending && Ratio >= SwordStart)
+	{
+		bChargeSwordPending = false;
+		if (ActiveChargeSwordFX)
+		{
+			ActiveChargeSwordFX->Activate(true);
+		}
+	}
+	// 테마의 덧붙는 이펙트(예: 한손 번개)는 정한 차지량부터 켠다. 1이면 풀차지 때(OnFullChargeReached).
+	if (ActiveChargeTheme.FullChargeExtraStartCharge < 1.f && Ratio >= ActiveChargeTheme.FullChargeExtraStartCharge)
+	{
+		StartChargeExtraFx();
+	}
+	const bool bFull = FullChargeFlareStart >= 0.0;
+	// 지수가 1보다 작으면 초반에 빨리 늘고 후반에 천천히 는다.
+	const float GrowExponent = FMath::Max(ChargeFxGrowExponent, 0.05f);
+	const float SwordAlpha = FMath::Pow(SwordRatio, GrowExponent);
+	float SpawnScale = FMath::Lerp(ChargeFxSpawnScale.X, ChargeFxSpawnScale.Y, SwordAlpha);
+	float SizeScale = FMath::Lerp(ChargeFxSizeScale.X, ChargeFxSizeScale.Y, SwordAlpha);
+	float Whiten = 0.f;
+	float VentScale = FMath::Lerp(ChargeVentScale.X, ChargeVentScale.Y, Ratio);
+	if (FullChargeFlareStart >= 0.0)
+	{
+		// 풀차지 순간 한 번 확 커졌다가 ChargeFxFullFlareTime 동안 풀차지 크기로 돌아온다.
+		const float FlareAlpha = FMath::Clamp(static_cast<float>(Now - FullChargeFlareStart) / FMath::Max(ChargeFxFullFlareTime, 0.01f), 0.f, 1.f);
+		const float Flare = FMath::Lerp(ChargeFxFullFlareScale, 1.f, FlareAlpha);
+		SpawnScale *= Flare;
+		SizeScale *= 1.f + (Flare - 1.f) * 0.5f;
+		VentScale *= 1.f + (Flare - 1.f) * 0.5f;
+		Whiten = ChargeFxFullWhiten;
+	}
+	if (ActiveChargeFx.bGrow)
+	{
+		// 풀차지 뒤에는 테마 배율(FullChargeSpawnBoost)만큼 입자가 계속 많다(다 모은 느낌).
+		ApplyGrowParams(ActiveChargeSwordFX, SwordGrowParams, SpawnScale * (bFull ? ActiveChargeTheme.FullChargeSpawnBoost : 1.f), SizeScale, Whiten);
+		ApplySwordFullOnly(bFull);
+		// 덧붙는 이펙트는 켜진 차지량부터 풀차지까지 고르게 늘어난다(확 나타나지 않게).
+		if (ActiveFullChargeExtraFX && ExtraGrowParams.Num() > 0)
+		{
+			const float ExtraStart = FMath::Clamp(ActiveChargeTheme.FullChargeExtraStartCharge, 0.f, 0.95f);
+			const float ExtraRatio = FMath::Clamp((Ratio - ExtraStart) / (1.f - ExtraStart), 0.f, 1.f);
+			ApplyGrowParams(ActiveFullChargeExtraFX, ExtraGrowParams,
+				FMath::Lerp(ActiveChargeTheme.FullChargeExtraGrowScale.X, ActiveChargeTheme.FullChargeExtraGrowScale.Y, ExtraRatio),
+				FMath::Lerp(ChargeFxSizeScale.X, ChargeFxSizeScale.Y, ExtraRatio), Whiten);
+		}
+		// 몸 오라는 시작부터 보이게 따로 정한 범위(ChargeFxAuraScale)로, 풀차지 확 커짐은 같이 받는다.
+		const FVector2D AuraRange = ActiveChargeTheme.AuraGrowScale.IsNearlyZero() ? ChargeFxAuraScale : ActiveChargeTheme.AuraGrowScale;
+		const float AuraScale = FMath::Lerp(AuraRange.X, AuraRange.Y, FMath::Pow(Ratio, GrowExponent))
+			* (FullChargeFlareStart >= 0.0 ? SpawnScale / FMath::Max(ChargeFxSpawnScale.Y, 0.01f) : 1.f);
+		ApplyGrowParams(ActiveChargeAuraFX, AuraGrowParams, AuraScale, AuraScale, Whiten);
+	}
+	if (ActiveChargeFx.bVents)
+	{
+		for (UNiagaraComponent* const Vent : ActiveChargeVentFX)
+		{
+			if (Vent)
+			{
+				Vent->SetRelativeScale3D(FVector(VentScale));
+			}
+		}
+	}
+}
+
+void UknightGameplayAbility_HeavyAttack::StartReleaseThemeFx()
+{
+	StopReleaseThemeFx();
+	bReleaseHitFxSpawned = false;
+	UWorld* const World = GetWorld();
+	UMeshComponent* const WeaponMesh = FindWeaponMesh();
+	if (!World || !ActiveChargeFx.bRelease || !ActiveChargeTheme.ReleaseTrail || !WeaponMesh || !ChargeReleaseMontage)
+	{
+		return;
+	}
+	FVector BladeCenter;
+	FRotator BladeRotation;
+	float BladeLength = 0.f;
+	if (!GetBladeAttach(WeaponMesh, BladeCenter, BladeRotation, BladeLength))
+	{
+		return;
+	}
+	ActiveReleaseTrailFX = UNiagaraFunctionLibrary::SpawnSystemAttached(ActiveChargeTheme.ReleaseTrail, WeaponMesh, NAME_None,
+		BladeCenter, BladeRotation, EAttachLocation::KeepRelativeOffset, true, false);
+	if (!ActiveReleaseTrailFX)
+	{
+		return;
+	}
+	ActiveReleaseTrailFX->SetVariableFloat(TEXT("User.SwordLength"), BladeLength * ChargeSwordLengthScale);
+	ActiveReleaseTrailFX->Activate(true);
+	// 휘두르기 판정이 끝나고 조금 뒤(몽타주 위치)에 끈다. 기계식 타이밍·히트 스톱으로 시간이 늘어나니 위치로 본다.
+	ReleaseTrailEndPosition = 0.f;
+	for (const FAnimNotifyEvent& Event : ChargeReleaseMontage->Notifies)
+	{
+		if (Event.NotifyStateClass && Event.NotifyStateClass->IsA<UknightAnimNotifyState_MeleeTrace>())
+		{
+			ReleaseTrailEndPosition = FMath::Max(ReleaseTrailEndPosition, Event.GetEndTriggerTime() + 0.1f);
+		}
+	}
+	World->GetTimerManager().SetTimer(ReleaseTrailTimer, this, &ThisClass::CheckReleaseTrailEnd, 0.02f, true);
+}
+
+void UknightGameplayAbility_HeavyAttack::CheckReleaseTrailEnd()
+{
+	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	const UAnimInstance* const Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	if (!Anim || !Anim->Montage_IsPlaying(ChargeReleaseMontage) || Anim->Montage_GetPosition(ChargeReleaseMontage) >= ReleaseTrailEndPosition)
+	{
+		StopReleaseThemeFx();
+	}
+}
+
+void UknightGameplayAbility_HeavyAttack::StopReleaseThemeFx()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ReleaseTrailTimer);
+	}
+	if (ActiveReleaseTrailFX)
+	{
+		ActiveReleaseTrailFX->Deactivate();
+		ActiveReleaseTrailFX = nullptr;
 	}
 }
 
@@ -683,6 +1262,24 @@ void UknightGameplayAbility_HeavyAttack::StopChargeEffects()
 		ActiveChargeSwordFX->Deactivate();
 		ActiveChargeSwordFX = nullptr;
 	}
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ChargeFxTimer);
+	}
+	for (UNiagaraComponent* const Vent : ActiveChargeVentFX)
+	{
+		if (Vent)
+		{
+			Vent->Deactivate();
+		}
+	}
+	ActiveChargeVentFX.Reset();
+	if (ActiveFullChargeExtraFX)
+	{
+		ActiveFullChargeExtraFX->Deactivate();
+		ActiveFullChargeExtraFX = nullptr;
+	}
+	FullChargeFlareStart = -1.0;
 }
 
 void UknightGameplayAbility_HeavyAttack::OnFullChargeReached()
@@ -726,9 +1323,51 @@ void UknightGameplayAbility_HeavyAttack::OnFullChargeReached()
 	}
 	if (BurstAsset)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAttached(
+		// 값 배율(FullChargeBurstParamScale)을 넣은 뒤 켠다.
+		if (UNiagaraComponent* const Burst = UNiagaraFunctionLibrary::SpawnSystemAttached(
 			BurstAsset, AttachTarget, AttachSocket, FVector::ZeroVector, FRotator::ZeroRotator,
-			EAttachLocation::SnapToTarget, true, true);
+			EAttachLocation::SnapToTarget, true, false))
+		{
+			ApplyParamBoosts(Burst, BurstAsset, FullChargeBurstParamScale);
+			Burst->Activate(true);
+		}
+	}
+
+	// 테마 풀차지 연출: 해방까지 칼에 붙는 이펙트(더 일찍 켜졌으면 그대로)와 칼날에서 한 번 터지는 이펙트(예: 양손 어둠).
+	StartChargeExtraFx();
+	if (WeaponMesh && ActiveChargeTheme.FullChargeBurst)
+	{
+		FVector BladeCenter;
+		FRotator BladeRotation;
+		float BladeLength = 0.f;
+		if (GetBladeAttach(WeaponMesh, BladeCenter, BladeRotation, BladeLength))
+		{
+			UknightCombatLibrary::MuteShowcaseEffectAudio(Character, UNiagaraFunctionLibrary::SpawnSystemAttached(ActiveChargeTheme.FullChargeBurst,
+				WeaponMesh, NAME_None, BladeCenter, BladeRotation, FVector(ActiveChargeTheme.FullChargeBurstScale),
+				EAttachLocation::KeepRelativeOffset, true, ENCPoolMethod::None));
+		}
+	}
+
+	// ① 풀차지 순간 한 번 확 커졌다가 돌아온다(TickChargeFx). ④ 열기 소켓마다 증기가 한 번 뿜어진다.
+	if (ActiveChargeFx.bGrow || ActiveChargeFx.bVents)
+	{
+		FullChargeFlareStart = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	}
+	if (ActiveChargeFx.bVents)
+	{
+		UNiagaraSystem* SteamAsset = FullChargeSteamEffect;
+		if (!SteamAsset)
+		{
+			SteamAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Knight/Abilities/Cues/NS_Knight_SlamDust.NS_Knight_SlamDust"));
+		}
+		for (const FName Socket : ChargeVentSockets)
+		{
+			if (SteamAsset && !Socket.IsNone() && CharacterMesh->DoesSocketExist(Socket))
+			{
+				UknightCombatLibrary::MuteShowcaseEffectAudio(Character, UNiagaraFunctionLibrary::SpawnSystemAttached(SteamAsset, CharacterMesh, Socket,
+					FVector::ZeroVector, FRotator::ZeroRotator, FVector(FullChargeSteamScale), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None));
+			}
+		}
 	}
 
 	UNiagaraSystem* DistortionAsset = FullChargeDistortionEffect;
@@ -793,6 +1432,13 @@ void UknightGameplayAbility_HeavyAttack::SpawnReleaseGroundCrack()
 		QueryParams, ImpactLocation, bUnderWater, WaterSurfaceZ);
 
 	const FRotator ImpactRotation = Avatar->GetActorRotation();
+	// ③ 아직 아무것도 맞히지 못했으면 칼이 땅을 친 자리에 스탠스 테마 타격 이펙트(맞혔으면 OnMeleeHitEvent가 이미 냈다).
+	if (ActiveChargeFx.bRelease && !bReleaseHitFxSpawned && ActiveChargeTheme.ReleaseHit)
+	{
+		bReleaseHitFxSpawned = true;
+		UknightCombatLibrary::MuteShowcaseEffectAudio(this, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ActiveChargeTheme.ReleaseHit,
+			ImpactLocation + FVector(0.f, 0.f, 30.f), ImpactRotation, FVector(ChargeReleaseHitScale), true, true, ENCPoolMethod::None));
+	}
 	const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
 	const bool bTwoHanded = ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded);
 	// 슈퍼아머 해방은 내려찍기를 더 크게: 균열·갈라짐·흙먼지 SuperArmorImpactScale배, 갈라짐은 늘, 바닥 충격 왜곡을 더한다.
@@ -943,6 +1589,14 @@ void UknightGameplayAbility_HeavyAttack::OnMeleeHitEvent(FGameplayEventData Payl
 	if (Hit && (Phase == EPhase::Charging || Phase == EPhase::Releasing))
 	{
 		UknightCombatLibrary::ApplyMeleeHit(GetAvatarActorFromActorInfo(), *Hit, ActiveHitParams, this);
+	}
+	// ③ 해방이 처음 맞힌 자리에 스탠스 테마 타격 이펙트.
+	if (Hit && Phase == EPhase::Releasing && ActiveChargeFx.bRelease && !bReleaseHitFxSpawned && ActiveChargeTheme.ReleaseHit && GetWorld())
+	{
+		bReleaseHitFxSpawned = true;
+		const FVector Location = Hit->ImpactPoint.IsNearlyZero() ? FVector(Hit->Location) : FVector(Hit->ImpactPoint);
+		UknightCombatLibrary::MuteShowcaseEffectAudio(GetAvatarActorFromActorInfo(), UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(),
+			ActiveChargeTheme.ReleaseHit, Location, FRotator::ZeroRotator, FVector(ChargeReleaseHitScale), true, true, ENCPoolMethod::None));
 	}
 }
 
@@ -1119,6 +1773,7 @@ void UknightGameplayAbility_HeavyAttack::EndAbility(const FGameplayAbilitySpecHa
 		}
 	}
 	StopChargeEffects();
+	StopReleaseThemeFx();
 	// 해방이 끊기거나(맞음·다른 행동·다시 차지) 끝나도 해방 슈퍼아머는 반드시 뗀다.
 	StopReleaseSuperArmor();
 	// 비락온 돌진 거리로 바꾼 루트 모션 이동 배율도 되돌린다.
