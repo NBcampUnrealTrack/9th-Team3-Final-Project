@@ -1126,69 +1126,50 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltChargeSystem(const FString&
 }
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltFieldSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial,
-	UMaterialInterface* RimMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius, float Duration)
+	UMaterialInterface* RimMaterial, UMaterialInterface* EmberMaterial, float SegmentLength, int32 PointCount)
 {
 	using namespace knightMonsterFX;
 	if (!BodyMaterial)
 	{
 		return nullptr;
 	}
-	// 둘레 길이에 맞춰 생성량을 정한다(반지름 4500 기준).
-	const float Density = Radius / 4500.f;
-	const FVector2f Edge(Radius * 0.985f, Radius * 1.015f);
+	// 반지름 4500 둘레 전체(36곳) 기준 생성량을 한 곳 몫으로 나눈다.
+	const float Share = 36.f / FMath::Max(PointCount, 1);
+	// 둘레 방향(로컬 X)으로 길고 바깥쪽으로는 얇은 띠에서 생긴다. 높이는 노티파이가 찾은 바닥 그대로다.
+	const FVector3f Segment(SegmentLength, 140.f, 0.f);
 
-	// 피해 범위 경계에 낮게 타오르는 불씨 빛 띠.
-	FSpriteLayer EdgeRim{ TEXT("EdgeRim"), RimMaterial, 320.f * Density, {0.7f, 1.f}, {500.f, 500.f}, {800.f, 800.f}, {0.f, 0.f}, 0.f, 150.f, 0.8f, 120.f, 0.004f,
+	// 경계에 낮게 타오르는 불씨 빛.
+	FSpriteLayer EdgeRim{ TEXT("EdgeRim"), RimMaterial, 320.f / 36.f * Share, {0.7f, 1.f}, {500.f, 500.f}, {800.f, 800.f}, {0.f, 0.f}, 0.f, 150.f, 0.8f, 120.f, 0.004f,
 		{ {0.f, 1.f}, {1.f, 0.5f} }, { {0.f, 0.f}, {0.15f, 1.f}, {0.6f, 0.6f}, {1.f, 0.f} }, { {0.f, 0.6f}, {0.3f, 1.f}, {1.f, 1.6f} },
 		ENiagaraSpriteAlignment::Unaligned, 1 };
-	EdgeRim.RingRadius = Edge;
+	EdgeRim.BoxSize = Segment;
 	EdgeRim.bUseVelocity = true;
 	EdgeRim.VelocityMin = FVector3f(-40.f, -40.f, 80.f);
 	EdgeRim.VelocityMax = FVector3f(40.f, 40.f, 420.f);
-	EdgeRim.OnceDuration = Duration;
 
 	// 띠 위의 검은 불.
 	FSpriteLayer EdgeBody = EdgeRim;
 	EdgeBody.Name = TEXT("EdgeBody");
 	EdgeBody.Material = BodyMaterial;
-	EdgeBody.Rate = 200.f * Density;
+	EdgeBody.Rate = 200.f / 36.f * Share;
 	EdgeBody.SizeMin = FVector2f(550.f, 550.f);
 	EdgeBody.SizeMax = FVector2f(850.f, 850.f);
 	EdgeBody.ColorKeys = { {0.f, 1.f}, {1.f, 1.f} };
 	EdgeBody.AlphaKeys = { {0.f, 0.f}, {0.4f, 0.4f}, {0.8f, 0.85f}, {1.f, 0.f} };
 	EdgeBody.SortOrder = 2;
 
-	// 경계선을 바닥에 그리는 불씨 빛(위에서 봐도, 멀리서 봐도 선으로 읽힌다).
-	FSpriteLayer EdgeGlow{ TEXT("EdgeGlow"), RimMaterial, 260.f * Density, {0.8f, 1.2f}, {700.f, 700.f}, {1000.f, 1000.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
-		{ {0.f, 0.9f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.2f, 0.8f}, {0.7f, 0.6f}, {1.f, 0.f} }, { {0.f, 0.8f}, {1.f, 1.1f} },
-		ENiagaraSpriteAlignment::Unaligned, 0 };
-	EdgeGlow.RingRadius = Edge;
-	EdgeGlow.bUseVelocity = true;
-	EdgeGlow.bFaceUp = true;
-	EdgeGlow.OnceDuration = Duration;
-
-	// 바닥을 쓸며 가운데로 빨려 드는 검은 연기(기운을 거둬들임).
-	FSpriteLayer Inflow{ TEXT("Inflow"), SmokeMaterial, 70.f * Density, {1.8f, 2.6f}, {600.f, 600.f}, {1000.f, 1000.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
-		{ {0.f, 0.08f}, {1.f, 0.05f} }, { {0.f, 0.f}, {0.25f, 0.35f}, {0.8f, 0.3f}, {1.f, 0.f} }, { {0.f, 1.2f}, {1.f, 0.6f} },
-		ENiagaraSpriteAlignment::Unaligned, 0 };
-	Inflow.RingRadius = FVector2f(Radius * 0.35f, Radius);
-	Inflow.PointSpeed = FVector2f(-Radius * 0.32f, -Radius * 0.22f);
-	Inflow.PointOrigin = FVector3f(0.f, 0.f, 0.f);
-	Inflow.OnceDuration = Duration;
-
 	// 경계에서 튀어 오르는 불티.
-	FSpriteLayer Embers{ TEXT("Embers"), EmberMaterial, 200.f * Density, {0.6f, 1.1f}, {14.f, 40.f}, {24.f, 80.f}, {0.f, 0.f}, 0.f, 0.f, 0.4f, 250.f, 0.004f,
+	FSpriteLayer Embers{ TEXT("Embers"), EmberMaterial, 200.f / 36.f * Share, {0.6f, 1.1f}, {14.f, 40.f}, {24.f, 80.f}, {0.f, 0.f}, 0.f, 0.f, 0.4f, 250.f, 0.004f,
 		{ {0.f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.7f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
 		ENiagaraSpriteAlignment::VelocityAligned, 3 };
-	Embers.RingRadius = Edge;
+	Embers.BoxSize = Segment;
 	Embers.bUseVelocity = true;
 	Embers.VelocityMin = FVector3f(-150.f, -150.f, 300.f);
 	Embers.VelocityMax = FVector3f(150.f, 150.f, 800.f);
-	Embers.OnceDuration = Duration;
 
-	const FSpriteLayer Layers[] = { EdgeGlow, Inflow, EdgeRim, EdgeBody, Embers };
-	const float Margin = Radius * 1.1f;
-	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -300.f), FVector(Margin, Margin, 1500.f), Duration);
+	const FSpriteLayer Layers[] = { EdgeRim, EdgeBody, Embers };
+	const float Margin = SegmentLength + 600.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -300.f), FVector(Margin, Margin, 1500.f), 0.f);
 }
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltBlastSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial,
