@@ -65,10 +65,22 @@ namespace MechPartSkinBaker
 		float ClothShapeKeepHem = 0.3f;
 		/** (10-13) 천에 거는 중력 배율 (Chaos Gravity Scale). 1보다 낮추면 덜 처지고 가볍게 날린다. */
 		float ClothGravityScale = 1.f;
+
+		/**
+		 * 좌우 대칭으로 굽기. 켜면 자리에 놓은 파츠를 복사해 몸의 좌우 대칭 면에 비춰 반대편에 놓고, 원본과 합쳐 한 메시로 굽는다.
+		 * 대칭 면 = 기본 자세에서 MirrorLeftBone과 MirrorRightBone의 가운데. 뒤집는 축 = 두 뼈가 가장 많이 벌어진 축.
+		 * 스킨 가중치는 합친 뒤에 옮기므로, 반대편 복사본은 반대편 뼈(_r 등)를 따라간다.
+		 */
+		bool bMirror = false;
+		FName MirrorLeftBone;
+		FName MirrorRightBone;
 	};
 
-	/** 만들 스켈레탈 메시의 패키지 경로. 원본 옆, 이름 SM_X → SK_X (SM_로 시작하지 않으면 SK_ + 이름). */
-	FString GetSkinnedMeshPackagePath(const UStaticMesh* StaticMesh);
+	/**
+	 * 만들 스켈레탈 메시의 패키지 경로. 원본 옆, 이름 SM_X → SK_X (SM_로 시작하지 않으면 SK_ + 이름).
+	 * bMirror면 끝에 _LR을 붙인다(SK_X_LR). 평소 굽기 결과를 덮어쓰지 않게 따로 둔다.
+	 */
+	FString GetSkinnedMeshPackagePath(const UStaticMesh* StaticMesh, bool bMirror = false);
 
 	/** 위 순서대로 스켈레탈 메시를 만들고 저장한다. 실패하면 null이고 OutError에 이유가 담긴다. */
 	USkeletalMesh* Bake(UStaticMesh* PartMesh, const FMechPartAttachment& Attachment, USkeletalMesh* MechMesh,
