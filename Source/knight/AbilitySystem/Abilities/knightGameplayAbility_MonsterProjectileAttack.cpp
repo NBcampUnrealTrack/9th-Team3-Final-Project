@@ -54,6 +54,8 @@ void UknightGameplayAbility_MonsterProjectileAttack::ActivateAbility(const FGame
 		NextShotTime = ShotTimes[0];
 		EndTime = ShotTimes.Last() + RecoveryTime;
 	}
+	// 예고(Warning 또는 분노 중 패링 불가)는 첫 발까지.
+	StartAttackWarning(NextShotTime);
 
 	if (Montage)
 	{

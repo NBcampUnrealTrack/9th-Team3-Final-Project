@@ -8,6 +8,7 @@
 
 class AknightMonsterCrystal;
 class UAbilityTask_Repeat;
+struct FknightMeleeHitParams;
 
 /**
  * 결정 씨앗(흑관 🌱 공격). 공격이 PlantTime에 닿으면, 그보다 SampleLead 앞서 플레이어가 있던 자리에 임시 결정이 자라난다.
@@ -190,6 +191,12 @@ public:
 	bool HasFollowUps() const { return !FollowUpAttacks.IsEmpty() || !AfterAttackMoves.IsEmpty(); }
 
 	/**
+	 * 지금 발동하면 시작할 때 몸을 돌리는가(StartTurnYaw, bStartTurnToTarget, bAutoFaceTarget). 돌면 true이고, OutYawOffset은
+	 * 바라볼 방향을 타깃 방향에서 튼 각도(StartTurnYaw)다. StateTree가 큰 회전을 회전 몽타주로 먼저 돌 때 쓴다.
+	 */
+	bool WillTurnAtStart(float& OutYawOffset) const;
+
+	/**
 	 * 탈진(State.Monster.Exhausted) 중에는 어떤 공격도 시작하지 않는다. 이미 시작한 공격은 끝까지 한다.
 	 * ActivationBlockedTags는 BP와 몬스터 생성기가 부위 파괴 태그로 통째로 덮어쓰므로 여기서 검사한다.
 	 */
@@ -212,6 +219,17 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Warning")
 	FknightAttackWarningSettings Warning;
+
+	/**
+	 * 켜면 분노(State.Monster.Enraged) 중에는 이 공격을 패링할 수 없고, Warning이 꺼져 있어도 Warning의 소켓·불씨 크기로 예고를 띄운다.
+	 * 평소에는 HitParams 설정 그대로다(흑관: 평소 패링되는 앞발 내려찍기가 분노 중에는 패링 불가).
+	 * 근접·범위·투사체 공격(HitParams를 가진 하위 클래스)에서 동작한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Warning")
+	bool bUnparryableWhenEnraged = false;
+
+	/** 하위 클래스의 피격 설정(HitParams). bUnparryableWhenEnraged가 발동마다 패링 가능 여부를 바꾼다. 없으면 nullptr. */
+	virtual FknightMeleeHitParams* GetEditableHitParams() { return nullptr; }
 
 	/** 결정 씨앗(🌱). CrystalClass가 비어 있으면 쓰지 않는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Crystal Seed")
@@ -236,6 +254,14 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Turn")
 	bool bStartTurnToTarget = false;
+
+	/**
+	 * 켜면 실행 중에 State.Monster.HoldPosition을 붙여 제자리를 지킨다: StateTree는 반응 때처럼 기다리고(추격·회전·다른 공격 없음),
+	 * 이동 컴포넌트는 걷기와 회전을 막는다. 몽타주의 루트 모션은 그대로 재생된다. 분노 마무리처럼 StateTree 밖에서
+	 * 발동해 StateTree가 붙잡아 두지 않는 긴 기술에 쓴다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack")
+	bool bHoldPosition = false;
 
 	/**
 	 * 정면 공격(옆·뒤 전용이 아니고 둘레 전체를 덮지 않는 공격)이 발동할 때 타깃이 AutoFaceMinAngle 이상 벗어나 있으면
@@ -326,6 +352,13 @@ private:
 	bool bSeedSpotValid = false;
 
 	TWeakObjectPtr<UAbilityTask_Repeat> StartTurnTask;
+	bool bHoldTagApplied = false;
 	double LastActivationTime = -1.e9;
 	int32 ActiveWarningId = 0;
+
+	/** 발동할 때 분노 여부에 맞춰 HitParams의 패링 가능 여부를 정한다(bUnparryableWhenEnraged). */
+	void UpdateEnragedParry();
+	bool bHasBaseCanBeParried = false;
+	bool bBaseCanBeParried = true;
+	bool bEnragedUnparryableActive = false;
 };

@@ -13,6 +13,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
+#include "GameFlow/KnightGameFlowSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "KnightCheats"
 
@@ -179,6 +180,14 @@ bool UKnightCheatSubsystem::ExecuteCommand(const FString& Command, FText& OutFee
 	TArray<FString> Words;
 	Lower.ParseIntoArrayWS(Words);
 	const FString Normalized = FString::Join(Words, TEXT(" "));
+	if (Normalized == TEXT("knight.skiptutorial"))
+	{
+		auto* Flow = GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>();
+		const bool bAccepted = Flow && Flow->SkipTutorial();
+		OutFeedback = bAccepted ? LOCTEXT("TutorialSaving", "튜토리얼 진행 상태 저장 중")
+			: LOCTEXT("TutorialSkipRejected", "진행 중인 미완료 튜토리얼에서만 사용할 수 있습니다. 저장 중에는 잠시 기다려 주세요.");
+		return bAccepted;
+	}
 	if (Normalized != TEXT("show me the money") && Normalized != TEXT("power overwhelming"))
 	{
 		OutFeedback = LOCTEXT("UnknownCommand", "알 수 없는 명령입니다.");

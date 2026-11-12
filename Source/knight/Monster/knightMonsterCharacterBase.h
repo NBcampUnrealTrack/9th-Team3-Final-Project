@@ -27,6 +27,7 @@ class UknightMonsterMovementComponent;
 class UknightMonsterPartComponent;
 class UknightMonsterPartShellComponent;
 class UknightMonsterEnrageMaterialComponent;
+class UknightMonsterFootDustComponent;
 class UknightMonsterPushOutComponent;
 class UknightMonsterTargetingComponent;
 class UMotionWarpingComponent;
@@ -102,12 +103,13 @@ public:
 	const UknightMonsterDefinition* GetMonsterDefinition() const { return MonsterDefinition; }
 
 	/**
-	 * 공격이 머리 방향을 직접 정할 때(브레스로 타깃을 쓸며 따라가기) 몸 정면 기준 yaw(도)를 넣는다. 켜져 있으면
-	 * Look At 노드가 공격 중에도 이 각도로 머리를 돌린다. 공격이 끝나면 ClearHeadAimYaw로 끈다.
+	 * 공격이 머리 방향을 직접 정할 때(브레스로 타깃을 쓸며 따라가기, 물기 조준) 몸 정면 기준 yaw(도)와 pitch(도, +가 위)를 넣는다.
+	 * 켜져 있으면 Look At 노드가 공격 중에도 공격 모션 위에 이만큼 목을 더 돌린다. 공격이 끝나면 ClearHeadAimYaw로 끈다.
 	 */
-	void SetHeadAimYaw(float Yaw) { bHeadAimActive = true; HeadAimYaw = Yaw; }
-	void ClearHeadAimYaw() { bHeadAimActive = false; HeadAimYaw = 0.f; }
+	void SetHeadAimYaw(float Yaw, float Pitch = 0.f) { bHeadAimActive = true; HeadAimYaw = Yaw; HeadAimPitch = Pitch; }
+	void ClearHeadAimYaw() { bHeadAimActive = false; HeadAimYaw = 0.f; HeadAimPitch = 0.f; }
 	bool GetHeadAimYaw(float& OutYaw) const { OutYaw = HeadAimYaw; return bHeadAimActive; }
+	float GetHeadAimPitch() const { return HeadAimPitch; }
 
 	/** 지금 얹을 덧셈 피격. Knight Hit Flinch 애님 노드가 게임 스레드(PreUpdate)에서 읽는다. */
 	const FknightHitFlinchState& GetHitFlinch() const { return HitFlinchState; }
@@ -157,6 +159,26 @@ protected:
 
 	void HandleEnragedChanged(const FGameplayTag Tag, int32 NewCount);
 
+	/** 분노·반응 상태에 맞춰 MonsterDefinition의 EnragedTimeScale을 걸거나 푼다. 히트스톱 중이면 끝난 뒤 돌아갈 값을 바꾼다. */
+	void UpdateEnragedTimeScale();
+	void HandleReactingChangedForTimeScale(const FGameplayTag Tag, int32 NewCount);
+	/** 지금 걸어 둔 분노 시간 배율. 다른 기능(그로기 연출 등)이 바꾼 시간 배율은 덮지 않으려고 기억한다. */
+	float AppliedEnragedTimeScale = 1.f;
+
+	/** 분노 중에만 가드 불가 태그와 가루 오라(MonsterDefinition의 bEnragedUnguardable, EnragedAura*)를 켠다. */
+	void UpdateEnragedAura();
+	/** 가루 오라 반경 안의 플레이어에게 EnragedAuraEffect를 건다. */
+	void ApplyEnragedAura();
+	FTimerHandle EnragedAuraTimer;
+
+	/** 분노 중 패링한 플레이어와 반격 보너스(EnragedCounterPoiseDamageRatio)를 기다리는 끝 시각(실제 시간). */
+	TWeakObjectPtr<AActor> CounterPoiseDefender;
+	double CounterPoiseExpireTime = 0.0;
+	/** 패링 반격이 맞았으면 반격 보너스 경직도를 깎는다. 피해 처리 중이라 다음 틱에 건다. */
+	void TryApplyCounterPoise(AActor* DamageInstigator);
+	/** 경직도를 깎는다(UknightGameplayEffect_ParriedPoiseDamage). Defender는 깎은 쪽으로 기록한다. */
+	void ApplyParriedPoiseDamage(AActor* Defender, float PoiseDamage);
+
 	/**
 	 * State.Monster.Enraged가 붙거나 떨어질 때 부른다(분노 시작·끝). 분노 외형(잔향 공명 날개 색 등)을 Blueprint에서 바꾼다.
 	 * 분노 중에 죽어도 끝(false)은 부르지 않는다.
@@ -192,6 +214,7 @@ private:
 	TObjectPtr<UknightHitStopComponent> HitStop;
 
 	float HeadAimYaw = 0.f;
+	float HeadAimPitch = 0.f;
 	bool bHeadAimActive = false;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
@@ -207,6 +230,10 @@ private:
 	/** 분노 동안 몸 머티리얼을 번지듯 바꾼다(몬스터 정의의 EnrageMaterial). 설정이 없으면 쉰다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UknightMonsterEnrageMaterialComponent> EnrageMaterial;
+
+	/** 걸을 때 발을 딛는 순간 발밑에 흙먼지를 낸다(몬스터 정의의 FootDust). 설정이 없으면 쉰다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UknightMonsterFootDustComponent> FootDust;
 
 	/** 공격을 가드로 막은 대상을 공격 무게만큼 밀어내고 밀림·가드 브레이크 이벤트를 보낸다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))

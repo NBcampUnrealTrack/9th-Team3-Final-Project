@@ -26,6 +26,8 @@ class UknightPartItemDefinition;
 class UknightWeaponItemDefinition;
 class UknightSocketItemDefinition;
 class UKnightMaintenanceEntryWidget;
+class UKnightEquipmentPreviewWidget;
+class USizeBox;
 class UknightProgressionSubsystem;
 class UCanvasPanel;
 class UHorizontalBox;
@@ -53,11 +55,17 @@ class KNIGHT_API UKnightMaintenanceWidget : public UUserWidget
 {
 	GENERATED_BODY()
 	friend class UKnightMaintenanceTransition;
+	friend struct FKnightTutorialMaintenanceCheck;
+	friend struct FKnightTutorialSocketCheck;
+	friend struct FKnightTutorialIntegrationCheck;
 	friend struct FKnightMaintenanceCorrectionsCapture;
+	friend struct FKnightCraftUnlockCapture;
+	friend struct FKnightCraftPreviewCapture;
 	friend class UknightMaintenanceEntranceCheckCommandlet;
 public:
 	static TSubclassOf<UKnightMaintenanceWidget> GetSharedWidgetClass();
-	void Open(EKnightMaintenanceDestination InDestination, bool bStartInMaterials = false);
+	bool Open(EKnightMaintenanceDestination InDestination, bool bStartInMaterials = false);
+	bool CanUseMaintenance() const;
 	bool OpenEnhancementWeapon(FPrimaryAssetId WeaponId);
 	void RestoreWeaponEquipmentSelection();
 	bool IsEnhancementNavigationBlocked() const;
@@ -92,6 +100,8 @@ public:
 	FEnhancementShortcutRequested OnEnhancementShortcutRequested;
 
 protected:
+	bool bMaintenanceOpen = false;
+	FString MaintenanceProfileId;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Entrance") FKnightMaintenanceEntranceSettings EntranceSettings;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Entrance") TObjectPtr<UMaterialInterface> EntranceRevealMaterial;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Entrance") TObjectPtr<UMaterialInterface> EntranceScanMaterial;
@@ -203,6 +213,9 @@ private:
 	FString CraftedProfileId;
 	TMap<TWeakObjectPtr<UWidget>, bool> CraftResultBlockedWidgets;
 	void ApplyCraftingPresentation();
+	void SyncCraftingPreview();
+	UPROPERTY(Transient) TObjectPtr<UKnightEquipmentPreviewWidget> CraftingPreview;
+	UPROPERTY(Transient) TObjectPtr<USizeBox> CraftingPreviewFrame;
 	void StyleCraftingEntry(UKnightMaintenanceEntryWidget* Entry);
 	void ApplyDestinationLayout();
 	UPROPERTY(Transient) TObjectPtr<UBorder> MaintenanceBackdrop;

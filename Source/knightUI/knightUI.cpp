@@ -1,5 +1,7 @@
 #include "knightUI.h"
 #include "Modules/ModuleManager.h"
+#include "Menu/UI/KnightMenuConfirmation.h"
+#include "Screens/knightConfirmModal.h"
 
 #if !UE_BUILD_SHIPPING
 #include "Framework/Application/SlateApplication.h"
@@ -7,7 +9,32 @@
 #include "InputCoreTypes.h"
 #endif
 
-IMPLEMENT_MODULE(FDefaultModuleImpl, knightUI);
+class FKnightUIModule : public FDefaultModuleImpl
+{
+public:
+	virtual void StartupModule() override
+	{
+		FKnightMenuConfirmation::Show.BindLambda([](APlayerController* PC, const FText& Title, const FText& Message,
+			const FText& Action, FKnightMenuConfirmationResult Result) -> UUserWidget*
+		{
+			FknightConfirmRequest Request;
+			Request.Title = Title; Request.Message = Message; Request.ConfirmText = Action;
+			Request.CancelText = NSLOCTEXT("KnightMenu", "Cancel", "취소");
+			return UknightConfirmModal::ShowAboveMenu(PC, Request, FknightConfirmResultDelegate::CreateLambda(
+				[Result](EknightConfirmResult Answer) { Result.ExecuteIfBound(Answer == EknightConfirmResult::Confirmed); }));
+		});
+		FKnightMenuConfirmation::Cancel.BindLambda([](UUserWidget* Widget)
+		{
+			if (auto* Modal = Cast<UknightConfirmModal>(Widget)) Modal->Cancel();
+		});
+	}
+	virtual void ShutdownModule() override
+	{
+		FKnightMenuConfirmation::Show.Unbind();
+		FKnightMenuConfirmation::Cancel.Unbind();
+	}
+};
+IMPLEMENT_MODULE(FKnightUIModule, knightUI);
 
 DEFINE_LOG_CATEGORY(LogknightUI)
 

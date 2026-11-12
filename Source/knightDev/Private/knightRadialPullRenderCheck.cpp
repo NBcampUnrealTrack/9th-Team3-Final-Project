@@ -241,6 +241,6 @@ void StartPullCheck(const TArray<FString>& Args,UWorld* World)
 	Run->bCheckGroggyHUD=Args.Num()==2;
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Run](float Delta){return Run->Tick(Delta);}));
 }
-FAutoConsoleCommandWithWorldAndArgs Command(TEXT("knight.RadialPullCheck"),TEXT("Isolated real-render presentation check."),FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&StartPullCheck),ECVF_Cheat);
+FAutoConsoleCommandWithWorldAndArgs RadialPullRenderCheckCommand(TEXT("knight.RadialPullCheck"),TEXT("Isolated real-render presentation check."),FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&StartPullCheck),ECVF_Cheat);
 }
 #endif

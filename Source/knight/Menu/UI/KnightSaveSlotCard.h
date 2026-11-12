@@ -60,6 +60,8 @@ public:
 	const FKnightSaveSlotView& GetSlotView() const { return View; }
 	void SetCardSelected(bool bInSelected);
 	void ResetInputVisual();
+	FSimpleDelegate OnDeleteRequested;
+	UButton* GetDeleteButton() const { return Button_Delete; }
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -77,6 +79,8 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> Img_SelectedMark;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UWidget> Txt_EmptyPlus;
 	UPROPERTY(meta=(BindWidgetOptional)) TObjectPtr<UButton> Button_Continue;
+	UPROPERTY(Transient) TObjectPtr<UButton> Button_Delete;
+	UFUNCTION() void HandleDeleteClicked();
 
 	UPROPERTY(BlueprintReadOnly, Category="Knight|Save", meta=(BindWidgetOptional))
 	TObjectPtr<UTextBlock> Txt_SlotName;

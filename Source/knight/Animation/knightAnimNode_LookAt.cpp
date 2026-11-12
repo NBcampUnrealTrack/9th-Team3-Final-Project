@@ -83,12 +83,13 @@ void FAnimNode_knightLookAt::PreUpdate(const UAnimInstance* InAnimInstance)
 		return;
 	}
 	ActorToComponent = Mesh->GetComponentQuat().Inverse() * Monster->GetActorQuat();
-	// 공격이 머리 방향을 직접 정하면(브레스 쓸기) 공격 중이어도 그 각도로 돌린다. 위아래는 공격 모션 그대로 둔다.
+	// 공격이 머리 방향을 직접 정하면(브레스 쓸기, 물기 조준) 공격 중이어도 그 각도로 돌린다. 위아래는 공격이 정한 만큼만(브레스는 0).
+	// 위아래 한계는 공격 쪽이 정한다(물기는 아래로 크게 숙여야 닿는다). MaxPitch는 평소 고개 추적에만 쓴다.
 	float AimYaw = 0.f;
 	if (!Monster->IsDead() && Monster->GetHeadAimYaw(AimYaw))
 	{
 		DesiredYaw = FMath::Clamp(AimYaw, -MaxYaw, MaxYaw);
-		DesiredPitch = 0.f;
+		DesiredPitch = FMath::Clamp(Monster->GetHeadAimPitch(), -89.f, 89.f);
 		bWantLook = true;
 		return;
 	}
@@ -97,9 +98,26 @@ void FAnimNode_knightLookAt::PreUpdate(const UAnimInstance* InAnimInstance)
 		return;
 	}
 	const AActor* const Target = Monster->GetTargetingComponent()->GetCurrentTarget();
-	// 마지막 뼈(머리)에서 본다. 지난 프레임 포즈지만 방향을 정하는 데는 충분하다.
+	// 좌우는 체인 뿌리(목 시작)에서, 위아래는 마지막 뼈(머리) 높이에서 본다. 지난 프레임 포즈지만 방향을 정하는 데는 충분하다.
+	// 머리 위치에서 좌우를 재면 고개를 돌린 만큼 머리가 옆으로 움직여, 머리 가까이 선 타깃을 지나쳤다 돌아오며 목이 좌우로 떨린다
+	// (흑관은 머리가 목 뿌리에서 약 3 m 앞이라 머리 옆 2.5 m에서 초당 27번 방향이 뒤집혔다). 뿌리는 고개 돌리기로 움직이지 않는다.
 	const FName HeadName = Bones.Last().Bone.BoneName;
-	const FVector Eye = Mesh->GetBoneIndex(HeadName) != INDEX_NONE ? Mesh->GetSocketLocation(HeadName) : Monster->GetActorLocation();
+	FVector Eye = Mesh->GetBoneIndex(HeadName) != INDEX_NONE ? Mesh->GetSocketLocation(HeadName) : Monster->GetActorLocation();
+	int32 RootIndex = INDEX_NONE;
+	for (const FknightLookAtBone& Entry : Bones)
+	{
+		const int32 Index = Mesh->GetBoneIndex(Entry.Bone.BoneName);
+		if (Index != INDEX_NONE && (RootIndex == INDEX_NONE || Index < RootIndex))
+		{
+			RootIndex = Index;
+		}
+	}
+	if (RootIndex != INDEX_NONE)
+	{
+		const FVector Root = Mesh->GetBoneTransform(RootIndex).GetLocation();
+		Eye.X = Root.X;
+		Eye.Y = Root.Y;
+	}
 	const FVector ToTargetLocal = Monster->GetActorQuat().UnrotateVector(Target->GetActorLocation() - Eye);
 	if (ToTargetLocal.IsNearlyZero())
 	{

@@ -223,8 +223,8 @@ public:
 	float GetWeaponAttackAtLevel(int32 Level) const;
 
 	/**
-	 * (2026-10-27) 무기에 항상 붙는 이펙트(불티·연기 등). 장착하면 무기 메시에 붙여 띄우고, 뽑기·넣기로 메시가 옮겨져도 따라간다.
-	 * 해제하면 같이 지워진다. 비우면 없음. 이펙트는 메시 로컬 좌표(칼날 방향 = 메시 축) 기준으로 만든다.
+	 * 무기 오라 이펙트(불꽃·연기 등). 장착하면 무기 메시에 꺼진 채 붙고, 무기 스킬을 쓰는 동안만 켜진다.
+	 * 뽑기·넣기로 메시가 옮겨져도 따라가고, 해제하면 같이 지워진다. 비우면 없음. 이펙트는 메시 로컬 좌표(칼날 방향 = 메시 축) 기준으로 만든다.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Weapon|Effects")
 	TSoftObjectPtr<UNiagaraSystem> WeaponAuraEffect;

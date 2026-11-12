@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
 #include "Item/knightItemDefinitions.h"
+#include "Progression/KnightTutorialProgress.h"
 #include "Raid/knightRaidTypes.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "UObject/PrimaryAssetId.h"
@@ -122,6 +123,30 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Knight|Progression|Quest")
 	bool IsQuestCompleted(FName QuestId) const;
+
+	/** Read-only snapshot of the active slot; Incomplete when no readable slot is selected. */
+	UFUNCTION(BlueprintPure, Category="Knight|Progression|Tutorial")
+	EKnightTutorialProgress GetTutorialProgress() const;
+
+	/** True only for explicit Completed/Skipped data. Does not grant access or migrate legacy slots. */
+	UFUNCTION(BlueprintPure, Category="Knight|Progression|Tutorial")
+	bool HasPassedTutorial() const;
+
+	/** Pre-v10 slot has no tutorial history; later access policy must handle this separately. */
+	UFUNCTION(BlueprintPure, Category="Knight|Progression|Tutorial")
+	bool NeedsTutorialProgressMigration() const;
+
+	/** Only a new, readable slot with explicit incomplete tutorial data requires the tutorial. */
+	UFUNCTION(BlueprintPure, Category="Knight|Progression|Tutorial")
+	bool RequiresTutorial() const;
+
+	/** Tutorial-only access policy. Legacy profiles retain their existing access; never mutates a save. */
+	UFUNCTION(BlueprintPure, Category="Knight|Tutorial")
+	bool IsMaintenanceUnlocked() const;
+
+	/** Tutorial access plus the saved first normal Janyeol clear; legacy profiles retain access. */
+	UFUNCTION(BlueprintPure, Category="Knight|Progression|Socket")
+	bool IsSocketUnlocked() const;
 
 	UFUNCTION(BlueprintPure, Category="Knight|Progression|Rewards")
 	int64 GetMoney() const;
@@ -255,6 +280,10 @@ public:
 	/** Validates ownership, ingredients and stage unlocks without changing the save. */
 	UFUNCTION(BlueprintPure, Category="Knight|Progression")
 	bool CanCraftPart(const UknightCraftRecipeDefinition* Recipe) const;
+
+	/** Read-only progression gate, independent of ownership and available materials. */
+	UFUNCTION(BlueprintPure, Category="Knight|Crafting")
+	bool IsCraftRecipeUnlocked(const UknightCraftRecipeDefinition* Recipe) const;
 
 	/** Atomic single-save transaction. Never equips the result. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Progression")

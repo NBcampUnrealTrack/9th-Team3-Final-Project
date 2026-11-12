@@ -2,10 +2,14 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility.h"
+#include "Combat/knightCombatTypes.h"
+#include "Monster/knightMonsterKnockback.h"
 #include "knightGameplayAbility_MonsterReaction.generated.h"
 
 class ACharacter;
 class UAnimMontage;
+class UNiagaraSystem;
+class USoundBase;
 
 /**
  * 공격을 끊는 시간제 몬스터 반응. 유지 구간(다운, 포효, 경직)을 거친 뒤 회복한다.
@@ -64,6 +68,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Reaction")
 	bool bReplayIfInterrupted = false;
 
+	/**
+	 * HoldMontage의 이 구간들(몽타주 시간, Min~Max)에서 애니메이션의 회전을 타깃을 바라보는 방향으로 맞춘다(MotionWarping 회전 워프).
+	 * 루트 회전이 들어 있는 포효 애니메이션(흑관 AN_Heukgwan_Equip_RM은 1.5~4.5초에 -80도 돈다)이 플레이어를 등지지 않게 한다.
+	 * 큰 회전이 있는 구간을 따로 두어야 그 구간 안에서 바로 상쇄된다(한 구간으로 길게 잡으면 도중에 크게 어긋났다가 끝에 맞는다).
+	 * 비우면 끈다. 도는 동안 타깃 방향을 계속 다시 잰다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Face Target")
+	TArray<FFloatInterval> FaceTargetWarpWindows;
+
 	/** RecoverMontage가 설정되지 않았을 때 쓴다. */
 	UPROPERTY(EditDefaultsOnly, Category="Reaction", meta=(ClampMin=0, Units="s"))
 	float RecoverTime = 1.f;
@@ -117,6 +130,42 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Reaction|Poise", meta=(EditCondition="bRestorePoise", ClampMin=0))
 	float MaxPoiseGrowthLimit = 3.f;
 
+	/**
+	 * 0보다 크면 유지 구간이 시작되고 ShockwaveTime(초)에 몬스터를 중심으로 이 반경의 충격파를 퍼뜨려, 안에 있는 플레이어를
+	 * 몬스터 바깥으로 밀쳐낸다(흑관 분노 포효: 포효하는 동안 바로 옆에서 공짜로 때리지 못하게). 피해·가드·패링·회피는
+	 * ShockwaveHitParams로 판정하므로, 피해 없이 밀기만 하려면 BaseDamage·MotionValue를 0으로 둔다. 구르기 무적이면 맞지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Shockwave", meta=(ClampMin=0, Units="cm"))
+	float ShockwaveRadius = 0.f;
+
+	/** 유지 구간 시작부터 충격파까지의 시간(실제 초). 포효 몽타주의 입을 크게 벌리는 순간에 맞춘다. */
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Shockwave", meta=(ClampMin=0, Units="s", EditCondition="ShockwaveRadius > 0"))
+	float ShockwaveTime = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Shockwave", meta=(EditCondition="ShockwaveRadius > 0"))
+	FknightMeleeHitParams ShockwaveHitParams;
+
+	/** 밀쳐내는 속도. 밀리는 거리는 ShockwaveKnockbackSpeed x ShockwaveKnockbackTime이다. */
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Shockwave", meta=(ClampMin=0, Units="cm/s", EditCondition="ShockwaveRadius > 0"))
+	float ShockwaveKnockbackSpeed = 3000.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Shockwave", meta=(ClampMin=0, Units="s", EditCondition="ShockwaveRadius > 0"))
+	float ShockwaveKnockbackTime = 0.5f;
+
+	/** 가드로 막았을 때 밀리는 속도 배율. */
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Shockwave", meta=(ClampMin=0, ClampMax=1, EditCondition="ShockwaveRadius > 0"))
+	float ShockwaveGuardKnockbackScale = 0.6f;
+
+	/** 충격파 순간 몬스터 발밑에 재생하는 이펙트. */
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Shockwave", meta=(EditCondition="ShockwaveRadius > 0"))
+	TArray<TObjectPtr<UNiagaraSystem>> ShockwaveEffects;
+
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Shockwave", meta=(ClampMin=0.01, EditCondition="ShockwaveRadius > 0"))
+	float ShockwaveEffectScale = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Shockwave", meta=(EditCondition="ShockwaveRadius > 0"))
+	TObjectPtr<USoundBase> ShockwaveSound;
+
 private:
 	/** 끊긴 공격 몽타주를 찾아 되감기를 시작한다. 되감을 것이 없으면 false. */
 	bool TryStartRewind(ACharacter& Character);
@@ -129,6 +178,11 @@ private:
 
 	/** 유지 몽타주와 유지 시간을 시작한다. 되감기 끝 알림이 여러 번 와도 한 번만 시작한다. */
 	void StartHold();
+	/** FaceTargetWarp* 구간에 타깃을 바라보는 회전 워프를 건다. */
+	void StartFaceTargetWarp(UAnimMontage& Montage);
+	UFUNCTION()
+	void HandleFaceTargetTick(int32 ActionNumber);
+	TWeakObjectPtr<const AActor> FaceTarget;
 
 	UFUNCTION()
 	void HandleHoldFinished();
@@ -137,6 +191,12 @@ private:
 	void HandleRecoverFinished();
 
 	void RestorePoise() const;
+
+	UFUNCTION()
+	void HandleShockwave();
+	UFUNCTION()
+	void HandleShockwaveKnockbackTick(int32 ActionNumber);
+	FknightMonsterKnockback ShockwaveKnockback;
 
 	/** bReplayIfInterrupted: 끼어든 반응이 모두 끝나면 다시 실행한다. */
 	void HandleReactingChangedForReplay(const FGameplayTag Tag, int32 NewCount);

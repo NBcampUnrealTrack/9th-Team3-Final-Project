@@ -43,6 +43,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Fire Light")
 	FLinearColor Color = FLinearColor(1.f, 0.42f, 0.12f);
 
+	/** bUseEnragedColor면 몬스터가 분노(State.Monster.Enraged) 중일 때 Color 대신 쓴다(흑관 보라 불). */
+	UPROPERTY(EditAnywhere, Category="Fire Light")
+	bool bUseEnragedColor = false;
+
+	UPROPERTY(EditAnywhere, Category="Fire Light", meta=(EditCondition="bUseEnragedColor"))
+	FLinearColor EnragedColor = FLinearColor(0.55f, 0.2f, 1.f);
+
 	UPROPERTY(EditAnywhere, Category="Fire Light", meta=(ClampMin=0, Units="cd"))
 	float Intensity = 50000.f;
 

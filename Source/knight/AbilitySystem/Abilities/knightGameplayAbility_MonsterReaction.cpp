@@ -4,7 +4,12 @@
 #include "AbilitySystemComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
+#include "Abilities/Tasks/AbilityTask_Repeat.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "Combat/knightCombatLibrary.h"
+#include "Components/CapsuleComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "NiagaraFunctionLibrary.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -15,6 +20,16 @@
 #include "System/knightGameplayTags.h"
 #include "knight.h"
 #include "knightPerfCounters.h"
+#include "Monster/knightMonsterTargetingComponent.h"
+#include "MotionWarpingComponent.h"
+#include "RootMotionModifier_SkewWarp.h"
+
+namespace knightMonsterReaction
+{
+	const FName FaceTargetWarpName(TEXT("MonsterReactionFace"));
+	/** 포효 중 바라볼 방향을 다시 맞추는 간격(실제 초). */
+	constexpr float FaceTargetInterval = 0.1f;
+}
 
 UknightGameplayAbility_MonsterReaction::UknightGameplayAbility_MonsterReaction(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -195,6 +210,59 @@ void UknightGameplayAbility_MonsterReaction::HandleRewindFinished()
 	}
 }
 
+void UknightGameplayAbility_MonsterReaction::StartFaceTargetWarp(UAnimMontage& Montage)
+{
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	UMotionWarpingComponent* const MotionWarping = Monster ? Monster->FindComponentByClass<UMotionWarpingComponent>() : nullptr;
+	if (!MotionWarping || FaceTargetWarpWindows.IsEmpty())
+	{
+		return;
+	}
+	const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
+	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	const FVector ToTarget = Target ? (Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+	const float FacingYaw = ToTarget.IsNearlyZero() ? Monster->GetActorRotation().Yaw : ToTarget.Rotation().Yaw;
+	float LastEnd = 0.f;
+	for (const FFloatInterval& Window : FaceTargetWarpWindows)
+	{
+		const float End = FMath::Min(Window.Max, Montage.GetPlayLength());
+		if (End <= Window.Min)
+		{
+			continue;
+		}
+		// 회전만 맞추고 이동은 애니메이션 그대로 둔다. 구간마다 같은 목표(지금 타깃 방향)를 쓴다.
+		URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(MotionWarping, &Montage, Window.Min, End, knightMonsterReaction::FaceTargetWarpName,
+			EWarpPointAnimProvider::None, FTransform::Identity, NAME_None, /*bInWarpTranslation*/ false, /*bInIgnoreZAxis*/ true, /*bInWarpRotation*/ true);
+		LastEnd = FMath::Max(LastEnd, End);
+	}
+	MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(knightMonsterReaction::FaceTargetWarpName, Monster->GetActorLocation(),
+		FRotator(0.f, FacingYaw, 0.f));
+	FaceTarget = Target;
+	// 포효하며 몸이 앞으로 나가거나 플레이어가 움직이면 방향이 바뀐다. 마지막 구간이 끝날 때까지 바라볼 방향을 다시 맞춘다.
+	if (Target && LastEnd > 0.f)
+	{
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt(LastEnd / knightMonsterReaction::FaceTargetInterval) + 1);
+		UAbilityTask_Repeat* const FaceTask = UAbilityTask_Repeat::RepeatAction(this, knightMonsterReaction::FaceTargetInterval, Steps);
+		FaceTask->OnPerformAction.AddDynamic(this, &ThisClass::HandleFaceTargetTick);
+		FaceTask->ReadyForActivation();
+	}
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s faces %s (%.0f deg) in %d window(s) until %.2fs."), *GetNameSafe(Monster), *GetName(), *GetNameSafe(Target),
+		FRotator::NormalizeAxis(FacingYaw - Monster->GetActorRotation().Yaw), FaceTargetWarpWindows.Num(), LastEnd);
+}
+
+void UknightGameplayAbility_MonsterReaction::HandleFaceTargetTick(int32 ActionNumber)
+{
+	const AActor* const Monster = GetAvatarActorFromActorInfo();
+	const AActor* const Target = FaceTarget.Get();
+	UMotionWarpingComponent* const MotionWarping = Monster ? Monster->FindComponentByClass<UMotionWarpingComponent>() : nullptr;
+	const FVector ToTarget = Target && Monster ? (Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+	if (MotionWarping && !ToTarget.IsNearlyZero())
+	{
+		MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(knightMonsterReaction::FaceTargetWarpName, Monster->GetActorLocation(),
+			FRotator(0.f, ToTarget.Rotation().Yaw, 0.f));
+	}
+}
+
 void UknightGameplayAbility_MonsterReaction::StartHold()
 {
 	if (bHoldStarted)
@@ -206,10 +274,78 @@ void UknightGameplayAbility_MonsterReaction::StartHold()
 	{
 		UAbilityTask_PlayMontageAndWait* const HoldTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, TEXT("Hold"), ActiveHoldMontage);
 		HoldTask->ReadyForActivation();
+		StartFaceTargetWarp(*ActiveHoldMontage);
 	}
 	UAbilityTask_WaitDelay* const HoldDelay = UAbilityTask_WaitDelay::WaitDelay(this, HoldTime);
 	HoldDelay->OnFinish.AddDynamic(this, &ThisClass::HandleHoldFinished);
 	HoldDelay->ReadyForActivation();
+	if (ShockwaveRadius > 0.f)
+	{
+		UAbilityTask_WaitDelay* const ShockwaveDelay = UAbilityTask_WaitDelay::WaitDelay(this, ShockwaveTime);
+		ShockwaveDelay->OnFinish.AddDynamic(this, &ThisClass::HandleShockwave);
+		ShockwaveDelay->ReadyForActivation();
+	}
+}
+
+namespace knightMonsterReaction
+{
+	/** 충격파 밀쳐내기를 진행하는 간격(실제 초). */
+	constexpr float KnockbackTickInterval = 1.f / 30.f;
+}
+
+void UknightGameplayAbility_MonsterReaction::HandleShockwave()
+{
+	ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	UWorld* const World = GetWorld();
+	if (!Character || !World)
+	{
+		return;
+	}
+	const FVector Center = Character->GetActorLocation();
+	TSet<TWeakObjectPtr<AActor>> HitActors;
+	UknightCombatLibrary::ApplyAreaMeleeHits(Character, Center, FCollisionShape::MakeSphere(ShockwaveRadius), ShockwaveHitParams, HitActors,
+		[](const AActor&) { return true; },
+		[this, Character](AActor& Target, EknightHitOutcome Outcome)
+		{
+			// 구르기 무적(Evaded)이면 밀리지 않는다.
+			if (Outcome != EknightHitOutcome::Hit && Outcome != EknightHitOutcome::Guarded)
+			{
+				return;
+			}
+			const float Speed = ShockwaveKnockbackSpeed * (Outcome == EknightHitOutcome::Guarded ? ShockwaveGuardKnockbackScale : 1.f);
+			if (Speed <= 0.f || ShockwaveKnockbackTime <= 0.f)
+			{
+				return;
+			}
+			ShockwaveKnockback.StartAway(*Character, Target, Speed, ShockwaveKnockbackTime);
+			const int32 Ticks = FMath::CeilToInt(ShockwaveKnockbackTime / knightMonsterReaction::KnockbackTickInterval);
+			UAbilityTask_Repeat* const KnockbackTask = UAbilityTask_Repeat::RepeatAction(this, knightMonsterReaction::KnockbackTickInterval, Ticks);
+			KnockbackTask->OnPerformAction.AddDynamic(this, &ThisClass::HandleShockwaveKnockbackTick);
+			KnockbackTask->ReadyForActivation();
+			UE_LOG(LogknightAI, Log, TEXT("%s: shockwave pushes %s away (%s)."), *GetNameSafe(Character), *GetNameSafe(&Target),
+				Outcome == EknightHitOutcome::Guarded ? TEXT("guarded") : TEXT("hit"));
+		});
+
+	// 발밑(이동 캡슐 바닥)에서 퍼지게 놓는다.
+	const UCapsuleComponent* const Capsule = Character->GetCapsuleComponent();
+	const FVector Ground(Center.X, Center.Y, Capsule ? Capsule->GetComponentLocation().Z - Capsule->GetScaledCapsuleHalfHeight() : Center.Z);
+	for (UNiagaraSystem* const Effect : ShockwaveEffects)
+	{
+		if (Effect)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, Ground, Character->GetActorRotation(), FVector(ShockwaveEffectScale),
+				true, true, ENCPoolMethod::AutoRelease);
+		}
+	}
+	if (ShockwaveSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(World, ShockwaveSound, Ground);
+	}
+}
+
+void UknightGameplayAbility_MonsterReaction::HandleShockwaveKnockbackTick(int32 ActionNumber)
+{
+	ShockwaveKnockback.Tick(knightMonsterReaction::KnockbackTickInterval);
 }
 
 void UknightGameplayAbility_MonsterReaction::HandleHoldFinished()

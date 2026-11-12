@@ -6,12 +6,13 @@
 #include "knightMonsterMovementComponent.generated.h"
 
 class UAbilitySystemComponent;
+class UAnimMontage;
 
 /**
  * 거대 몬스터용 이동 컴포넌트. 움직임 대부분은 공격·이동 몽타주의 루트 모션에서 나오고,
  * 이 컴포넌트는 나머지에 쓸 느리고 묵직한 기본값과 AI용 회전 헬퍼를 제공한다.
  *
- * 몬스터에게 LockTags 중 하나라도 있으면(다운, 경직, 포효, 사망) StateTree가 무엇을 요청하든 걷지도
+ * 몬스터에게 LockTags 중 하나라도 있으면(다운, 경직, 포효, 사망, 제자리 기술) StateTree가 무엇을 요청하든 걷지도
  * 돌지도 않는다. 비틀거리는 몬스터는 플레이어를 따라 돌지 않고 제자리에서 휘청인다. 반응 몽타주의
  * 루트 모션은 그대로 재생된다. SlowTags(탈진)가 있으면 느리게 걷고 느리게 돌며, 타깃이 조금 벗어난 정도로는
  * 돌지 않는다(SlowSpeedScale, SlowTurnScale, SlowTurnStartAngle).
@@ -54,12 +55,19 @@ public:
 	/** 지금 회전 속도에 곱할 값. SlowTags가 있으면 SlowTurnScale, 없으면 1. */
 	float GetTurnScale() const { return IsMovementSlowed() ? SlowTurnScale : 1.f; }
 
+	/**
+	 * knightMonsterTurn이 재생한 회전 몽타주와 기본 재생 속도. 도는 동안 매 틱 몬스터 정의의 TurnEaseInTime·TurnEaseOutTime 감속을
+	 * 곱해 재생 속도를 정한다. 같은 몽타주로 다시 부르면 기본 속도만 바꾼다.
+	 */
+	void SetTurnMontage(const UAnimMontage* Montage, float BaseRate);
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual float GetMaxSpeed() const override;
 	virtual FRotator GetDeltaRotation(float DeltaTime) const override;
 	virtual void PhysicsRotation(float DeltaTime) override;
 	virtual bool ApplyRequestedMove(float DeltaTime, float MaxAccel, float MaxSpeed, float Friction, float BrakingDeceleration,
 		FVector& OutAcceleration, float& OutRequestedSpeed) override;
+	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
 	virtual void ApplyVelocityBraking(float DeltaTime, float Friction, float BrakingDeceleration) override;
 	virtual void StopMovementImmediately() override;
 
@@ -105,6 +113,20 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster", meta=(ClampMin=0, ClampMax=180, Units="deg"))
 	float SlowTurnStartAngle = 40.f;
 
+	/**
+	 * 0보다 크면 걸어서 이동할 때(추적, 둘레 걷기) 이동 방향을 몸 정면에서 이 각도 안으로 제한한다. 타깃이 옆·뒤에 있을 때 몸은 돌면서도
+	 * 이동은 처음부터 타깃 쪽으로 해서 옆으로 미끄러지는 대신, 정면 쪽으로 걸으며 호를 그려 돈다. 0이면 끈다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster|Facing Move", meta=(ClampMin=0, ClampMax=180, Units="deg"))
+	float FacingMoveAngle = 0.f;
+
+	/**
+	 * 가려는 방향이 FacingMoveAngle보다 더 벗어나 있으면 속도를 cos(벗어난 각 - FacingMoveAngle)배로 줄이되 이 비율보다는 줄이지 않는다.
+	 * 뒤로 가려 할 때 정면으로 멀리 걸어가 버리지 않고 거의 제자리에서 돌게 한다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster|Facing Move", meta=(ClampMin=0, ClampMax=1, EditCondition="FacingMoveAngle > 0"))
+	float FacingMoveMinSpeedRatio = 0.25f;
+
 	/** TurnTowards의 회전 가속·감속(도/초²). 0이면 처음부터 TurnRate로 돌고 바로 멈춘다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster", meta=(ClampMin=0))
 	float TurnAcceleration = 480.f;
@@ -112,7 +134,16 @@ protected:
 private:
 	UAbilitySystemComponent* GetOwnerASC() const;
 
+	/** 몬스터 정의의 bTurnMontageBeforeMove: 걸어서 출발하려는 방향이 많이 벗어나 있으면 회전 몽타주를 재생한다. 재생했으면 true. */
+	bool TryStartMoveTurn();
+
+	/** SetTurnMontage로 받은 회전 몽타주의 재생 속도에 처음·끝 감속을 곱한다. 몽타주가 끝났으면 잊는다. */
+	void UpdateTurnMontageRate();
+
 	mutable TWeakObjectPtr<UAbilitySystemComponent> CachedASC;
+
+	TWeakObjectPtr<const UAnimMontage> TurnMontage;
+	float TurnMontageBaseRate = 1.f;
 
 	/** 지금 회전 속도(도/초, 부호 = 방향). TurnTowards가 회전을 끝냈거나 더 불리지 않으면 TickComponent가 0까지 줄인다. */
 	float TurnSpeed = 0.f;

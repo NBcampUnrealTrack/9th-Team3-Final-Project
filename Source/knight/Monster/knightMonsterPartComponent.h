@@ -28,6 +28,7 @@ enum class EknightPartCondition : uint8
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightMonsterPartBroken, FGameplayTag, PartTag, AActor*, BreakInstigator);
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FknightMonsterPartBrokenNative, FGameplayTag /*PartTag*/,
 	AActor* /*BreakInstigator*/, AActor* /*BrokenMonster*/);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FknightMonsterPartHitNative, FGameplayTag /*PartTag*/, float /*Damage*/, AActor* /*DamageInstigator*/);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightMonsterPartDamaged, FGameplayTag, PartTag, float, RemainingRatio);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightMonsterPartConditionChanged, FGameplayTag, PartTag, EknightPartCondition, NewCondition);
 
@@ -101,6 +102,9 @@ public:
 
 	/** Native companion with the owning monster; preserves the existing Blueprint event signature. */
 	FknightMonsterPartBrokenNative OnPartBrokenNative;
+
+	/** 모든 부위(파괴할 수 없거나 이미 파괴된 부위 포함)가 피해를 받을 때마다. 드러난 약점에 쌓인 피해를 세는 어빌리티가 쓴다(흑관 결정 거두기). */
+	FknightMonsterPartHitNative OnPartHitNative;
 
 	/** 파괴 가능한 부위가 피해를 받을 때마다. 파괴하는 타격도 포함한다(RemainingRatio 0). 파괴된 뒤와 파괴할 수 없는 부위는 보내지 않는다. */
 	UPROPERTY(BlueprintAssignable, Category="Knight|Monster")

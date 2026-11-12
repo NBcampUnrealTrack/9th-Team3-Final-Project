@@ -45,6 +45,10 @@ struct KNIGHT_API FKnightStageDefinition
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stage")
 	TSoftObjectPtr<UknightRaidDefinition> RaidDefinition;
 
+	/** Authoring gate, separate from visibility/unlocks. False for foundation-only content. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stage")
+	bool bContentEnabled = true;
+
 	/** Listed only in editor PIE for isolated developer validation. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stage")
 	bool bDevelopmentOnly = false;

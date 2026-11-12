@@ -73,7 +73,8 @@ void UKnightMaintenanceTransition::PrepareHome(UCanvasPanel* InHome)
 		FKnightMovingPanelLayer Layer;
 		Layer.Widget = Child; Layer.Parent = Home; Layer.Layout = Slot->GetLayout();
 		Layer.Z = Slot->GetZOrder(); Layer.bAutoSize = Slot->GetAutoSize(); HomeChildren.Add(Layer);
-		const TSharedRef<SWidget> KeepSlateAlive = Child->TakeWidget();
+		// Removal releases non-user-widget Slate bindings. Let the old tree expire
+		// so reattachment rebuilds live bindings instead of painting stale text.
 		Child->RemoveFromParent(); Slot = HomeOverlay->AddChildToCanvas(Child);
 		Slot->SetLayout(Layer.Layout); Slot->SetZOrder(Layer.Z); Slot->SetAutoSize(Layer.bAutoSize);
 	}
@@ -345,7 +346,6 @@ void UKnightMaintenanceTransition::Restore(bool bKeepOutgoingHidden)
 	if (Footer) { Footer->SetRenderOpacity(FooterOpacity); if (!bKeepOutgoingHidden) Footer->SetVisibility(FooterVisibility); Footer->SetRenderTransform(FooterTransform); }
 	for (const FKnightMovingPanelLayer& Layer : HomeChildren)
 	{
-		const TSharedRef<SWidget> KeepSlateAlive = Layer.Widget->TakeWidget();
 		Layer.Widget->RemoveFromParent();
 		UCanvasPanelSlot* Slot = Layer.Parent->AddChildToCanvas(Layer.Widget);
 		Slot->SetLayout(Layer.Layout); Slot->SetZOrder(Layer.Z); Slot->SetAutoSize(Layer.bAutoSize);

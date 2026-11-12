@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
+#include "Monster/knightMonsterGroundFire.h"
 #include "knightAnimNotify_SpawnGroundFX.generated.h"
 
 class UNiagaraSystem;
@@ -30,6 +31,24 @@ public:
 protected:
 	UPROPERTY(EditAnywhere, Category="Ground FX")
 	TObjectPtr<UNiagaraSystem> Template;
+
+	/** 있으면 몬스터가 분노(State.Monster.Enraged) 중일 때 Template 대신 쓴다. */
+	UPROPERTY(EditAnywhere, Category="Ground FX")
+	TObjectPtr<UNiagaraSystem> EnragedTemplate;
+
+	/** 이펙트와 같은 자리·방향에 잔불 피해 지대를 놓는다(브레스가 지나간 자리). 서버에서만 만든다. */
+	UPROPERTY(EditAnywhere, Category="Ground FX")
+	FknightGroundFireZone DamageZone;
+
+	/**
+	 * 있으면 몸 대신 이 소켓을 기준으로 놓는다: 소켓 위치에서 소켓 DirectionAxis 방향(위에서 본 좌우)으로 Offset만큼 앞. 고개를 돌리며 뿜는
+	 * 브레스처럼 불길이 몸 정면과 다른 쪽으로 나갈 때 쓴다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Ground FX", meta=(AnimNotifyBoneName="true"))
+	FName DirectionSocket;
+
+	UPROPERTY(EditAnywhere, Category="Ground FX")
+	TEnumAsByte<EAxis::Type> DirectionAxis = EAxis::X;
 
 	/** 액터 기준 위치(앞 X, 오른쪽 Y, cm). 높이는 바닥을 찾아 정한다. */
 	UPROPERTY(EditAnywhere, Category="Ground FX")

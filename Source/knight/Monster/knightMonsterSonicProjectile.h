@@ -8,6 +8,7 @@
 
 class UNiagaraComponent;
 class UNiagaraSystem;
+class USoundBase;
 class UStaticMeshComponent;
 
 /** 음파가 끝나는 모습. 비어 있는 칸은 아무것도 남기지 않고 사라진다. 로컬 +X가 음파가 날아온 방향이다. */
@@ -33,6 +34,10 @@ struct FknightSonicImpactEffects
 	TObjectPtr<UNiagaraSystem> World;
 
 	/** 물에 닿으면 World 대신 수면에서 이 물보라를 터뜨리고 물결을 낸다. 비어 있으면 Knight Water Ripple 설정의 SplashHeavySystem을 쓴다. */
+	/** 무엇에 맞든(플레이어·가드·패링·지형·물) 맞은 자리에서 한 번 재생한다. 비우면 소리 없음. */
+	UPROPERTY(EditDefaultsOnly, Category="Sonic")
+	TObjectPtr<USoundBase> ImpactSound;
+
 	UPROPERTY(EditDefaultsOnly, Category="Sonic")
 	TObjectPtr<UNiagaraSystem> WaterSplash;
 

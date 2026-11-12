@@ -14,6 +14,7 @@ class AknightMonsterCharacterBase;
 class UAbilitySystemComponent;
 class UMaterialInstanceDynamic;
 class UNiagaraSystem;
+class UAudioComponent;
 class USoundBase;
 class UStaticMeshComponent;
 struct FGameplayEffectSpec;
@@ -59,7 +60,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Crystal")
 	EknightCrystalState GetState() const { return State; }
 
-	/** 공격을 막았을 때 부른다. Normal이면 오염된다. Source는 막은 공격의 몬스터(분노가 끝나는 때를 보고 복구한다). */
+	/** 공격을 막았을 때 부른다. Normal이면 오염되고, 이미 오염돼 있으면 오염 시간을 다시 센다. Source는 막은 공격의 몬스터(분노가 끝나는 때를 보고 복구한다). */
 	void Contaminate(AknightMonsterCharacterBase* Source);
 
 	/** 폭발 예고를 시작한다(디버그·테스트용으로도 쓴다). Contaminated일 때만. */
@@ -69,6 +70,12 @@ public:
 	void InitSeed(float GrowTime, float Lifetime);
 
 	bool IsSeed() const { return bSeed; }
+
+	/**
+	 * 몬스터가 거둬 간다(흑관 결정 거두기). 터지지 않은 결정(Normal, Contaminated)만 폭발 없이 사라지고, 터진 결정처럼 오염시킨 몬스터가
+	 * 일반 상태로 돌아오면 복구된다. 씨앗은 사라진다. 거뒀으면 true.
+	 */
+	bool Absorb();
 
 	/** 바로 Normal로 되돌린다(디버그용). 씨앗은 사라진다. */
 	void Restore();
@@ -138,6 +145,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Presentation")
 	TObjectPtr<USoundBase> ContaminateSound;
 
+	/** 일반 공격을 튕겨 낼 때 맞은 자리에서 재생한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Presentation")
+	TObjectPtr<USoundBase> DeflectSound;
+
+	/** 결정이 서 있는 동안(터지거나 거둬지지 않은 동안) 계속 트는 반복음. Looping 사운드여야 한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Presentation")
+	TObjectPtr<USoundBase> HumLoopSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Presentation", meta=(ClampMin=0))
+	float HumLoopVolume = 0.5f;
+
 	/** 머티리얼 스칼라 파라미터: 오염 정도(0~1, 보랏빛 맥동)와 폭발 예고(0~1). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Presentation")
 	FName ContaminationParameter = TEXT("Contamination");
@@ -151,6 +169,11 @@ protected:
 
 private:
 	void SetState(EknightCrystalState NewState);
+	/** 서 있으면 반복음을 틀고, 터졌거나 거둬졌으면 끈다. */
+	void UpdateHumLoop();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> HumAudio;
 	void HandleEffectApplied(UAbilitySystemComponent* Target, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle);
 	bool IsDetonatingHit(const FGameplayEffectSpec& Spec) const;
 	void Explode();

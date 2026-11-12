@@ -3,6 +3,9 @@
 #include "Components/TextBlock.h"
 #include "Components/Image.h"
 #include "Components/Button.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
 
 #define LOCTEXT_NAMESPACE "KnightSaveSlotCard"
 
@@ -35,6 +38,24 @@ void UKnightSaveSlotCard::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	if (Button_Continue) Button_Continue->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleContinueClicked);
+	if (auto* Canvas = Cast<UCanvasPanel>(WidgetTree->FindWidget(TEXT("Canvas_Card"))))
+	{
+		Button_Delete = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("Button_Delete"));
+		FButtonStyle DeleteStyle = Button_Continue ? Button_Continue->GetStyle() : FButtonStyle();
+		DeleteStyle.SetNormalPadding(FMargin(6.f, 2.f)); DeleteStyle.SetPressedPadding(FMargin(6.f, 2.f));
+		Button_Delete->SetStyle(DeleteStyle);
+		auto* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Txt_Delete"));
+		Label->SetText(LOCTEXT("Delete", "삭제"));
+		FSlateFontInfo Font = Txt_SlotCaption ? Txt_SlotCaption->GetFont() : Label->GetFont(); Font.Size = 16;
+		Label->SetFont(Font); Label->SetColorAndOpacity(FLinearColor(.76f, .70f, .65f)); Label->SetJustification(ETextJustify::Center);
+		Button_Delete->AddChild(Label);
+		auto* Cell = Canvas->AddChildToCanvas(Button_Delete);
+		Cell->SetAnchors(FAnchors(1.f, 0.f)); Cell->SetAlignment(FVector2D(1.f, 0.f));
+		Cell->SetPosition(FVector2D(-32.f, 86.f)); Cell->SetSize(FVector2D(76.f, 30.f)); Cell->SetZOrder(20);
+		Button_Delete->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleDeleteClicked);
+		SetNavigationRuleExplicit(EUINavigation::Down, Button_Delete);
+		Button_Delete->SetNavigationRuleExplicit(EUINavigation::Up, this);
+	}
 	Refresh();
 	RefreshFocusVisual();
 }
@@ -66,6 +87,7 @@ void UKnightSaveSlotCard::Refresh()
 	ShowIf(Txt_EmptyPlus, View.State == EKnightSaveSlotState::Empty);
 	// The footer is a real button; it shares the card's one existing activation path.
 	if (Button_Continue) Button_Continue->SetVisibility(bReady ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	if (Button_Delete) Button_Delete->SetVisibility(View.State != EKnightSaveSlotState::Empty ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 
 	if (bReady)
 	{
@@ -159,6 +181,11 @@ void UKnightSaveSlotCard::NativeDestruct()
 void UKnightSaveSlotCard::HandleContinueClicked()
 {
 	if (GetIsEnabled() && View.State == EKnightSaveSlotState::Ready) HandleButtonClicked();
+}
+
+void UKnightSaveSlotCard::HandleDeleteClicked()
+{
+	if (GetIsEnabled() && View.State != EKnightSaveSlotState::Empty) OnDeleteRequested.ExecuteIfBound();
 }
 
 #undef LOCTEXT_NAMESPACE

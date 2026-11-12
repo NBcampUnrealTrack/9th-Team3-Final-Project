@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
 #include "GameplayTagContainer.h"
+#include "Progression/KnightTutorialProgress.h"
 #include "UObject/PrimaryAssetId.h"
 #include "knightSaveGame.generated.h"
 
@@ -40,11 +41,22 @@ public:
 	 * 7: per-weapon current-step failure counts (older saves default to zero).
 	 * 8: shared socket loadout (older saves default to empty slots).
 	 * 9: accumulated random weapon upgrade bonus in percentage points (older saves default to zero).
+	 * 10: per-slot tutorial outcome and an unresolved legacy-data marker. No access policy migration.
 	 */
-	static constexpr int32 CurrentVersion = 9;
+	static constexpr int32 CurrentVersion = 10;
 
 	UPROPERTY(SaveGame)
 	int32 SaveVersion = CurrentVersion;
+
+	/** Only future explicit tutorial completion/skip transactions may change this outcome. */
+	UPROPERTY(SaveGame)
+	EKnightTutorialProgress TutorialProgress = EKnightTutorialProgress::Incomplete;
+
+	/** Default MUST stay false: old tagged saves can omit even SaveVersion when it equals the CDO.
+	 * Set true only when creating a new slot (or a future explicit tutorial outcome transaction).
+	 * False preserves missing tutorial history across resaves without deciding access or completion. */
+	UPROPERTY(SaveGame)
+	bool bHasTutorialProgressData = false;
 
 	UPROPERTY(SaveGame)
 	TMap<FName, FknightStageRecord> StageRecords;

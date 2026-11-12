@@ -85,6 +85,7 @@ struct FKnightMaintenanceCorrectionsCapture : TSharedFromThis<FKnightMaintenance
 		case 0:
 			if (Saves->DoesSlotExist(TEXT("Visual"))) { Check(false, TEXT("requires fresh isolated Visual profile")); return Finish(); }
 			Saves->SelectSlot(TEXT("Visual")); Data = Saves->GetSaveGame(); Data->Money = 999999;
+			if (!Recipe->RequiredCompletedQuestId.IsNone()) Data->CompletedQuestIds.Add(Recipe->RequiredCompletedQuestId);
 			for (const auto& Cost : Recipe->Costs) Data->ItemCounts.Add(Cost.Item->GetPrimaryAssetId(), 99);
 			Saves->RequestSave(); break;
 		case 1: if (!Flow->RequestOpenMainMenu()) return true; break;

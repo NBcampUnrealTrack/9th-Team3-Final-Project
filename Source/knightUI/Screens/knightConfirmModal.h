@@ -61,6 +61,8 @@ public:
 	 * Returns null, without calling OnResult, when the modal cannot be shown.
 	 */
 	static UknightConfirmModal* Show(APlayerController* PlayerController, const FknightConfirmRequest& Request, FknightConfirmResultDelegate OnResult = FknightConfirmResultDelegate());
+	/** Fullscreen menus use AddToViewport, above local-player stacks. Reuse this modal at the same viewport level. */
+	static UknightConfirmModal* ShowAboveMenu(APlayerController* PlayerController, const FknightConfirmRequest& Request, FknightConfirmResultDelegate OnResult);
 
 	UFUNCTION(BlueprintCallable, Category="Knight|Confirm")
 	void Setup(const FknightConfirmRequest& Request);
@@ -111,6 +113,7 @@ protected:
 
 private:
 	void Finish(EknightConfirmResult Result);
+	bool bViewportModal = false;
 	bool TickIntro(float DeltaTime);
 	void ApplyIntro(float Alpha);
 	void StopIntro();

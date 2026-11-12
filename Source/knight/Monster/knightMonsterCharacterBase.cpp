@@ -10,11 +10,14 @@
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "Abilities/GameplayAbilityTypes.h"
 #include "Combat/knightHitReactionComponent.h"
+#include "Combat/knightCombatLibrary.h"
+#include "Combat/knightHitStopComponent.h"
 #include "Combat/knightMeleeTraceComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "EngineUtils.h"
+#include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "Kismet/GameplayStatics.h"
 #include "Monster/knightGameplayEffect_ParriedPoiseDamage.h"
@@ -29,6 +32,7 @@
 #include "Monster/knightMonsterHitStopComponent.h"
 #include "Monster/knightMonsterHoverComponent.h"
 #include "Monster/knightMonsterEnrageMaterialComponent.h"
+#include "Monster/knightMonsterFootDustComponent.h"
 #include "Monster/knightMonsterPushOutComponent.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "MotionWarpingComponent.h"
@@ -70,6 +74,7 @@ AknightMonsterCharacterBase::AknightMonsterCharacterBase(const FObjectInitialize
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	PushOut = CreateDefaultSubobject<UknightMonsterPushOutComponent>(TEXT("PushOut"));
 	EnrageMaterial = CreateDefaultSubobject<UknightMonsterEnrageMaterialComponent>(TEXT("EnrageMaterial"));
+	FootDust = CreateDefaultSubobject<UknightMonsterFootDustComponent>(TEXT("FootDust"));
 	GuardPush = CreateDefaultSubobject<UknightMonsterGuardPushComponent>(TEXT("GuardPush"));
 	Hover = CreateDefaultSubobject<UknightMonsterHoverComponent>(TEXT("Hover"));
 	AirTurn = CreateDefaultSubobject<UknightMonsterAirTurnComponent>(TEXT("AirTurn"));
@@ -105,7 +110,13 @@ void AknightMonsterCharacterBase::BeginPlay()
 	AbilitySystemComponent->GenericGameplayEventCallbacks.FindOrAdd(knightGameplayTags::Event_Parried).AddUObject(this, &ThisClass::HandleParried);
 	AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandleEnragedChanged);
+	if (MonsterDefinition && !FMath::IsNearlyEqual(MonsterDefinition->EnragedTimeScale, 1.f))
+	{
+		AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Reacting, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &ThisClass::HandleReactingChangedForTimeScale);
+	}
 	EnrageMaterial->Initialize();
+	FootDust->Initialize();
 	if (MonsterDefinition)
 	{
 		for (const FGameplayTag& BlockedTag : MonsterDefinition->ParriedPoiseBlockedTags)
@@ -199,7 +210,9 @@ void AknightMonsterCharacterBase::StartLoopSounds(bool bEngaged)
 				FMath::RandRange(Loop.RestTime.Min, Loop.RestTime.Max), false);
 		}
 		Audio->FadeIn(Loop.FadeTime, GetLoopVolume(Index));
-		for (const FGameplayTag& Tag : Loop.MuteTags)
+		FGameplayTagContainer WatchedTags = Loop.MuteTags;
+		WatchedTags.AppendTags(Loop.RequiredTags);
+		for (const FGameplayTag& Tag : WatchedTags)
 		{
 			AbilitySystemComponent->RegisterGameplayTagEvent(Tag, EGameplayTagEventType::NewOrRemoved)
 				.AddUObject(this, &ThisClass::HandleLoopSoundMuteChanged);
@@ -239,7 +252,7 @@ void AknightMonsterCharacterBase::HandleLoopSoundMuteChanged(const FGameplayTag 
 	for (int32 Index = 0; Index < LoopAudios.Num(); ++Index)
 	{
 		const FknightMonsterLoopSound& Loop = MonsterDefinition->LoopSounds[Index];
-		if (UAudioComponent* const Audio = LoopAudios[Index]; Audio && Loop.MuteTags.HasTagExact(Tag))
+		if (UAudioComponent* const Audio = LoopAudios[Index]; Audio && (Loop.MuteTags.HasTagExact(Tag) || Loop.RequiredTags.HasTagExact(Tag)))
 		{
 			// 같은 소리에 걸린 다른 태그가 남아 있으면 계속 줄여 둔다.
 			Audio->AdjustVolume(Loop.FadeTime, GetLoopVolume(Index));
@@ -251,7 +264,8 @@ float AknightMonsterCharacterBase::GetLoopVolume(int32 Index) const
 {
 	const FknightMonsterLoopSound& Loop = MonsterDefinition->LoopSounds[Index];
 	const bool bResting = LoopResting.IsValidIndex(Index) && LoopResting[Index];
-	return bResting || AbilitySystemComponent->HasAnyMatchingGameplayTags(Loop.MuteTags) ? MutedLoopVolume : 1.f;
+	const bool bMissingRequired = !Loop.RequiredTags.IsEmpty() && !AbilitySystemComponent->HasAnyMatchingGameplayTags(Loop.RequiredTags);
+	return bResting || bMissingRequired || AbilitySystemComponent->HasAnyMatchingGameplayTags(Loop.MuteTags) ? MutedLoopVolume : 1.f;
 }
 
 void AknightMonsterCharacterBase::ToggleLoopBurst(int32 Index)
@@ -271,6 +285,7 @@ void AknightMonsterCharacterBase::ToggleLoopBurst(int32 Index)
 
 void AknightMonsterCharacterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(EnragedAuraTimer);
 	StopLoopSounds();
 	SetCountedAlive(false);
 	Super::EndPlay(EndPlayReason);
@@ -394,6 +409,7 @@ void AknightMonsterCharacterBase::HandleOutOfHealth(AActor* DamageInstigator, AA
 
 	const FGameplayTagContainer KeepAbilities(knightGameplayTags::Ability_Death);
 	AbilitySystemComponent->CancelAbilities(nullptr, &KeepAbilities);
+	UpdateEnragedAura();
 	RemoveLingeringEffectsOnOthers();
 	// 날던 몬스터는 나는 자세에서 바닥 사망 자세로 섞이며 순식간에 내려온다. 중력으로 떨어지듯 받친다(바닥이면 그대로).
 	if (Hover)
@@ -534,6 +550,10 @@ void AknightMonsterCharacterBase::HandleDamaged(AActor* DamageInstigator, AActor
 		AddRageFromDamage(Magnitude, DamageInstigator);
 	}
 	TriggerHitFlinch(DamageInstigator, EffectSpec, Magnitude);
+	if (!bLethal && CounterPoiseDefender.IsValid())
+	{
+		TryApplyCounterPoise(DamageInstigator);
+	}
 
 	const float Ratio = MonsterDefinition ? MonsterDefinition->Phase2HealthRatio : 0.f;
 	if (bLethal || bInPhase2 || bPhase2Pending || IsDead() || Ratio <= 0.f
@@ -709,8 +729,58 @@ void AknightMonsterCharacterBase::HandleParried(const FGameplayEventData* Payloa
 		UE_LOG(LogknightAI, Log, TEXT("%s: parried, the attack does not build poise."), *GetNameSafe(this));
 		return;
 	}
-	const float PoiseDamage = CoreAttributeSet->GetMaxPoise() * Ratio;
+	// 팀 규칙(2026-10-27): 패링은 그로기를 깎지 않는다. 분노 그로기(EnragedParriedPoiseDamageRatio)만 예외.
+	const bool bEnragedRule = MonsterDefinition->EnragedParriedPoiseDamageRatio > 0.f
+		&& AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged);
+	if (!bEnragedRule && !UknightCombatLibrary::DoesParryBuildPoise())
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: parried, parries do not build poise (knight.Combat.ParryBuildsPoise 0)."), *GetNameSafe(this));
+		return;
+	}
 	AActor* const Defender = Payload ? const_cast<AActor*>(Payload->Instigator.Get()) : nullptr;
+	ApplyParriedPoiseDamage(Defender, CoreAttributeSet->GetMaxPoise() * Ratio);
+	if (bEnragedRule && MonsterDefinition->EnragedCounterPoiseDamageRatio > 0.f && Defender)
+	{
+		CounterPoiseDefender = Defender;
+		CounterPoiseExpireTime = FPlatformTime::Seconds() + MonsterDefinition->EnragedCounterWindow;
+	}
+}
+
+void AknightMonsterCharacterBase::TryApplyCounterPoise(AActor* DamageInstigator)
+{
+	if (!DamageInstigator || CounterPoiseDefender.Get() != DamageInstigator || !MonsterDefinition
+		|| !MonsterDefinition->EnragedCounterTag.IsValid())
+	{
+		return;
+	}
+	if (FPlatformTime::Seconds() > CounterPoiseExpireTime
+		|| !AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	{
+		CounterPoiseDefender.Reset();
+		return;
+	}
+	const UAbilitySystemComponent* const InstigatorASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(DamageInstigator);
+	if (!InstigatorASC || !InstigatorASC->HasMatchingGameplayTag(MonsterDefinition->EnragedCounterTag))
+	{
+		return;
+	}
+	// 패링 한 번에 반격 보너스 한 번(반격의 여러 타격이 모두 깎지 않게).
+	CounterPoiseDefender.Reset();
+	const float PoiseDamage = CoreAttributeSet->GetMaxPoise() * MonsterDefinition->EnragedCounterPoiseDamageRatio;
+	const TWeakObjectPtr<AActor> WeakDefender = DamageInstigator;
+	// 피해 속성 처리 중에 다른 효과를 걸지 않고 다음 틱에 건다(경직도가 깨지면 반응 어빌리티가 바로 시작된다).
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WeakDefender, PoiseDamage]()
+	{
+		if (!IsDead() && AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+		{
+			UE_LOG(LogknightAI, Log, TEXT("%s: parry counter landed in rage."), *GetName());
+			ApplyParriedPoiseDamage(WeakDefender.Get(), PoiseDamage);
+		}
+	}));
+}
+
+void AknightMonsterCharacterBase::ApplyParriedPoiseDamage(AActor* Defender, const float PoiseDamage)
+{
 	FGameplayEffectContextHandle Context = AbilitySystemComponent->MakeEffectContext();
 	if (Defender)
 	{
@@ -734,8 +804,99 @@ void AknightMonsterCharacterBase::HandleParriedPoiseBlockedChanged(const FGamepl
 	UE_LOG(LogknightAI, Log, TEXT("%s: %s added, poise reset to %.0f."), *GetNameSafe(this), *Tag.ToString(), MaxPoise);
 }
 
+void AknightMonsterCharacterBase::UpdateEnragedTimeScale()
+{
+	const float Target = MonsterDefinition && !IsDead()
+		&& AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged)
+		&& !AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting)
+		? MonsterDefinition->EnragedTimeScale : 1.f;
+	if (FMath::IsNearlyEqual(Target, AppliedEnragedTimeScale))
+	{
+		return;
+	}
+	if (HitStop && HitStop->IsInHitStop())
+	{
+		// 히트스톱이 끝나며 돌아갈 값만 바꾼다.
+		HitStop->ReplaceRestoreTimeDilation(AppliedEnragedTimeScale, Target);
+	}
+	else if (FMath::IsNearlyEqual(CustomTimeDilation, AppliedEnragedTimeScale))
+	{
+		CustomTimeDilation = Target;
+	}
+	UE_LOG(LogknightAI, Log, TEXT("%s: enraged time scale %.2f -> %.2f."), *GetName(), AppliedEnragedTimeScale, Target);
+	AppliedEnragedTimeScale = Target;
+}
+
+void AknightMonsterCharacterBase::HandleReactingChangedForTimeScale(const FGameplayTag Tag, int32 NewCount)
+{
+	UpdateEnragedTimeScale();
+}
+
+void AknightMonsterCharacterBase::UpdateEnragedAura()
+{
+	const bool bEnraged = MonsterDefinition && !IsDead()
+		&& AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged);
+	if (MonsterDefinition && MonsterDefinition->bEnragedUnguardable)
+	{
+		AbilitySystemComponent->SetLooseGameplayTagCount(knightGameplayTags::State_Unguardable, bEnraged ? 1 : 0);
+	}
+
+	FTimerManager& TimerManager = GetWorldTimerManager();
+	const bool bAura = bEnraged && MonsterDefinition->EnragedAuraEffect && MonsterDefinition->EnragedAuraRadius > 0.f;
+	if (bAura == TimerManager.IsTimerActive(EnragedAuraTimer))
+	{
+		return;
+	}
+	if (bAura)
+	{
+		// 분노 시간 배율(CustomTimeDilation)과 상관없이 실제 시간 간격으로 확인한다. 타이머는 월드 시간이라 배율을 타지 않는다.
+		TimerManager.SetTimer(EnragedAuraTimer, this, &ThisClass::ApplyEnragedAura, MonsterDefinition->EnragedAuraInterval, true);
+	}
+	else
+	{
+		TimerManager.ClearTimer(EnragedAuraTimer);
+	}
+	UE_LOG(LogknightAI, Log, TEXT("%s: enraged aura %s."), *GetName(), bAura ? TEXT("on") : TEXT("off"));
+}
+
+void AknightMonsterCharacterBase::ApplyEnragedAura()
+{
+	const TSubclassOf<UGameplayEffect> Effect = MonsterDefinition ? MonsterDefinition->EnragedAuraEffect : nullptr;
+	if (!Effect || IsDead())
+	{
+		return;
+	}
+	const float Radius = MonsterDefinition->EnragedAuraRadius;
+	const FVector Center = GetActorLocation();
+	// 몬스터끼리는 다치지 않게 플레이어 폰만 본다.
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APawn* const Pawn = It->Get() ? It->Get()->GetPawn() : nullptr;
+		UAbilitySystemComponent* const TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn);
+		if (!TargetASC || TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead))
+		{
+			continue;
+		}
+		const FVector Location = Pawn->GetActorLocation();
+		if (FVector::DistSquared2D(Center, Location) > FMath::Square(Radius) || FMath::Abs(Location.Z - Center.Z) > Radius)
+		{
+			continue;
+		}
+		FGameplayEffectContextHandle Context = AbilitySystemComponent->MakeEffectContext();
+		Context.AddInstigator(this, this);
+		const FGameplayEffectSpecHandle Spec = AbilitySystemComponent->MakeOutgoingSpec(Effect, 1.f, Context);
+		if (Spec.IsValid())
+		{
+			AbilitySystemComponent->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetASC);
+			UE_LOG(LogknightAI, Verbose, TEXT("%s: enraged aura on %s (%.0f cm)."), *GetName(), *Pawn->GetName(), FVector::Dist2D(Center, Location));
+		}
+	}
+}
+
 void AknightMonsterCharacterBase::HandleEnragedChanged(const FGameplayTag Tag, int32 NewCount)
 {
+	UpdateEnragedTimeScale();
+	UpdateEnragedAura();
 	// 죽으면서 효과가 지워져 떨어질 때는 시체의 외형을 바꾸지 않는다.
 	if (NewCount <= 0 && IsDead())
 	{
@@ -942,6 +1103,14 @@ void AknightMonsterCharacterBase::UpdateEnrageFinale()
 		if (Remaining > MonsterDefinition->EnrageFinaleLeadTime)
 		{
 			return;
+		}
+		if (MonsterDefinition->EnrageFinaleMaxHealthRatio < 1.f)
+		{
+			const UknightCoreAttributeSet* const CoreSet = AbilitySystemComponent->GetSet<UknightCoreAttributeSet>();
+			if (CoreSet && CoreSet->GetMaxHealth() > 0.f && CoreSet->GetHealth() > CoreSet->GetMaxHealth() * MonsterDefinition->EnrageFinaleMaxHealthRatio)
+			{
+				return;
+			}
 		}
 		// 효과가 끝나도 분노 태그가 떨어지지 않게 직접 붙여 두고, 마무리 공격이 끝나면 뗀다.
 		AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Monster_Enraged);

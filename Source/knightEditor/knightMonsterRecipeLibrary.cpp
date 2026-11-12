@@ -16,6 +16,8 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimNotifies/AnimNotify_PlaySound.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/AnimData/IAnimationDataController.h"
+#include "Animation/AnimData/IAnimationDataModel.h"
 #include "Animation/BlendSpace.h"
 #include "Animation/knightAnimNode_LegPlacement.h"
 #include "Animation/knightAnimNode_LookAt.h"
@@ -604,7 +606,7 @@ namespace knightRecipe
 			Down.StateTag = Tag(TEXT("State.HitReact.Knockdown"));
 			Down.HoldTime = Reactions.DownTime;
 			Down.HoldMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_Down"), *Prefix), DownSequences, true, true);
-			Down.RecoverMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_GetUp"), *Prefix), Reactions.GetUp);
+			Down.RecoverMontage = BuildRangeMontage(Context, FString::Printf(TEXT("AM_%s_GetUp"), *Prefix), Reactions.GetUp, Reactions.GetUpStartTime, 0.f);
 			Down.RecoverTime = Down.RecoverMontage ? Down.RecoverMontage->GetPlayLength() : 1.f;
 			// 일어나는 동안에만 노출되는 약점(잔향 가슴)의 ExposedTags가 읽는다.
 			Down.RecoverTags.AddTag(Tag(TEXT("State.Monster.GettingUp")));
@@ -838,6 +840,10 @@ namespace knightRecipe
 		Definition->EnrageOpenerGiveUpTime = Recipe.EnrageOpenerGiveUpTime;
 		Definition->TargetRadius = Recipe.TargetRadius;
 		Definition->FallbackLockOnSocket = Recipe.FallbackLockOnSocket;
+		Definition->LockOnCameraOffset = Recipe.LockOnCameraOffset;
+		Definition->LockOnCameraRiseThreshold = Recipe.LockOnCameraRiseThreshold;
+		Definition->LockOnRangeScale = Recipe.LockOnRangeScale;
+		Definition->LockOnLoseSightGraceTime = Recipe.LockOnLoseSightGraceTime;
 		Definition->ChaseStopDistance = Recipe.ChaseStopDistance;
 		Definition->AirChaseStopDistance = Recipe.AirChaseStopDistance;
 		Definition->bAvoidRepeatingLastAttack = Recipe.bAvoidRepeatingLastAttack;
@@ -2345,6 +2351,10 @@ UknightMonsterRecipe* UknightMonsterRecipeLibrary::CreateRecipeFromMonster(TSubc
 	}
 	Recipe->TargetRadius = Definition->TargetRadius;
 	Recipe->FallbackLockOnSocket = Definition->FallbackLockOnSocket;
+	Recipe->LockOnCameraOffset = Definition->LockOnCameraOffset;
+	Recipe->LockOnCameraRiseThreshold = Definition->LockOnCameraRiseThreshold;
+	Recipe->LockOnRangeScale = Definition->LockOnRangeScale;
+	Recipe->LockOnLoseSightGraceTime = Definition->LockOnLoseSightGraceTime;
 	Recipe->ChaseStopDistance = Definition->ChaseStopDistance;
 	Recipe->AirChaseStopDistance = Definition->AirChaseStopDistance;
 	Recipe->bAvoidRepeatingLastAttack = Definition->bAvoidRepeatingLastAttack;
@@ -2471,7 +2481,10 @@ UknightMonsterRecipe* UknightMonsterRecipeLibrary::CreateRecipeFromMonster(TSubc
 				{
 					Reactions.DownStart = SegmentSequence(Hold, 0);
 					Reactions.DownLoop = SegmentSequence(Hold, 1);
-					Reactions.GetUp = SegmentSequence(GetObject<UAnimMontage>(CDO, TEXT("RecoverMontage")), 0);
+					const UAnimMontage* const Recover = GetObject<UAnimMontage>(CDO, TEXT("RecoverMontage"));
+					Reactions.GetUp = SegmentSequence(Recover, 0);
+					Reactions.GetUpStartTime = Recover && !Recover->SlotAnimTracks.IsEmpty() && !Recover->SlotAnimTracks[0].AnimTrack.AnimSegments.IsEmpty()
+						? Recover->SlotAnimTracks[0].AnimTrack.AnimSegments[0].AnimStartTime : 0.f;
 					Reactions.DownTime = HoldTime;
 					GetValue(CDO, TEXT("MaxPoiseGrowth"), Reactions.MaxPoiseGrowth);
 				}
@@ -2785,6 +2798,115 @@ bool UknightMonsterRecipeLibrary::SetMontagePlayRateWindow(UAnimMontage* Montage
 	Montage->PostEditChange();
 	Montage->MarkPackageDirty();
 	return true;
+}
+
+int32 UknightMonsterRecipeLibrary::SmoothAnimationTracks(UAnimSequence* Animation, const float Start, const float End, const int32 WindowFrames, const int32 BlendFrames)
+{
+	if (!Animation || End <= Start || WindowFrames < 1)
+	{
+		UE_LOG(LogTemp, Error, TEXT("SmoothAnimationTracks %s: 구간 %.3f~%.3f이나 창 %d가 잘못됐습니다."), *GetNameSafe(Animation), Start, End, WindowFrames);
+		return 0;
+	}
+	const IAnimationDataModel* const Model = Animation->GetDataModel();
+	if (!Model)
+	{
+		return 0;
+	}
+	const int32 NumKeys = Model->GetNumberOfKeys();
+	const FFrameRate Rate = Model->GetFrameRate();
+	const int32 First = FMath::Clamp(Rate.AsFrameTime(Start).RoundToFrame().Value, 0, NumKeys - 1);
+	const int32 Last = FMath::Clamp(Rate.AsFrameTime(End).RoundToFrame().Value, 0, NumKeys - 1);
+	if (Last <= First)
+	{
+		return 0;
+	}
+	TArray<FName> TrackNames;
+	Model->GetBoneTrackNames(TrackNames);
+	IAnimationDataController& Controller = Animation->GetController();
+	IAnimationDataController::FScopedBracket Bracket(Controller, NSLOCTEXT("knightRecipe", "SmoothAnimationTracks", "Smooth animation tracks"));
+	int32 Changed = 0;
+	for (const FName& TrackName : TrackNames)
+	{
+		TArray<FTransform> Keys;
+		Model->GetBoneTrackTransforms(TrackName, Keys);
+		if (Keys.Num() != NumKeys)
+		{
+			continue;
+		}
+		TArray<FVector> Positions; TArray<FQuat> Rotations; TArray<FVector> Scales;
+		Positions.Reserve(NumKeys); Rotations.Reserve(NumKeys); Scales.Reserve(NumKeys);
+		for (const FTransform& Key : Keys)
+		{
+			Positions.Add(Key.GetLocation()); Rotations.Add(Key.GetRotation()); Scales.Add(Key.GetScale3D());
+		}
+		const TArray<FVector> OriginalPositions = Positions;
+		const TArray<FQuat> OriginalRotations = Rotations;
+		const TArray<FVector> OriginalScales = Scales;
+		for (int32 Frame = First; Frame <= Last; ++Frame)
+		{
+			FVector Position = FVector::ZeroVector, Scale = FVector::ZeroVector;
+			FVector4 RotationSum(0.f, 0.f, 0.f, 0.f);
+			const FQuat Center = OriginalRotations[Frame];
+			int32 Count = 0;
+			for (int32 Offset = -WindowFrames; Offset <= WindowFrames; ++Offset)
+			{
+				const int32 Index = FMath::Clamp(Frame + Offset, 0, NumKeys - 1);
+				Position += OriginalPositions[Index];
+				Scale += OriginalScales[Index];
+				// 같은 회전이 q와 -q 두 가지로 있을 수 있어 가운데 프레임 쪽으로 부호를 맞춘 뒤 더한다.
+				FQuat Q = OriginalRotations[Index];
+				if ((Q | Center) < 0.f)
+				{
+					Q = -Q;
+				}
+				RotationSum += FVector4(Q.X, Q.Y, Q.Z, Q.W);
+				++Count;
+			}
+			FQuat Smoothed(RotationSum.X, RotationSum.Y, RotationSum.Z, RotationSum.W);
+			Smoothed.Normalize();
+			const float Blend = BlendFrames > 0
+				? FMath::Clamp(static_cast<float>(FMath::Min(Frame - First, Last - Frame)) / BlendFrames, 0.f, 1.f) : 1.f;
+			Positions[Frame] = FMath::Lerp(OriginalPositions[Frame], Position / Count, Blend);
+			Scales[Frame] = FMath::Lerp(OriginalScales[Frame], Scale / Count, Blend);
+			Rotations[Frame] = FQuat::Slerp(Center, Smoothed, Blend).GetNormalized();
+		}
+		if (Controller.SetBoneTrackKeys(TrackName, Positions, Rotations, Scales))
+		{
+			++Changed;
+		}
+	}
+	UE_LOG(LogTemp, Display, TEXT("SmoothAnimationTracks %s: %d tracks, frames %d-%d, window +-%d."), *GetNameSafe(Animation), Changed, First, Last, WindowFrames);
+	return Changed;
+}
+
+bool UknightMonsterRecipeLibrary::MoveMontageNotifyState(UAnimMontage* Montage, TSubclassOf<UAnimNotifyState> OnlyClass, float OldStart, float NewStart, float NewEnd)
+{
+	if (!Montage || NewStart < 0.f || NewEnd <= NewStart || NewEnd > Montage->GetPlayLength())
+	{
+		UE_LOG(LogTemp, Error, TEXT("MoveMontageNotifyState %s: 구간 %.3f~%.3f가 잘못됐습니다."), *GetNameSafe(Montage), NewStart, NewEnd);
+		return false;
+	}
+	for (FAnimNotifyEvent& Event : Montage->Notifies)
+	{
+		if (!Event.NotifyStateClass || (OnlyClass && !Event.NotifyStateClass->IsA(OnlyClass))
+			|| !FMath::IsNearlyEqual(Event.GetTime(), OldStart, 0.01f))
+		{
+			continue;
+		}
+		Montage->Modify();
+		Event.Link(Montage, NewStart);
+		Event.TriggerTimeOffset = GetTriggerTimeOffsetForType(Montage->CalculateOffsetForNotify(NewStart));
+		Event.SetDuration(NewEnd - NewStart);
+		Event.EndLink.Link(Montage, NewEnd);
+		Event.EndTriggerTimeOffset = GetTriggerTimeOffsetForType(Montage->CalculateOffsetForNotify(NewEnd));
+		Montage->SortNotifies();
+		Montage->RefreshCacheData();
+		Montage->PostEditChange();
+		Montage->MarkPackageDirty();
+		return true;
+	}
+	UE_LOG(LogTemp, Error, TEXT("MoveMontageNotifyState %s: %.3f초에 시작하는 노티파이 상태가 없습니다."), *GetNameSafe(Montage), OldStart);
+	return false;
 }
 
 int32 UknightMonsterRecipeLibrary::CopyMontageNotifies(const UAnimMontage* Source, float SourceStart, float SourceEnd, UAnimMontage* Target,

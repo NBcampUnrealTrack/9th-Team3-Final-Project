@@ -178,6 +178,13 @@ struct FknightRecipeReactions
 	UPROPERTY(EditAnywhere, Category="Down")
 	TObjectPtr<UAnimSequence> GetUp;
 
+	/**
+	 * GetUp을 이 시간(초)부터 재생한다. 애니 앞부분이 쓰러진 자세와 어울리지 않을 때(흑관: 더 웅크렸다가 일어남) 잘라 낸다.
+	 * 잘린 지점은 쓰러진 자세와 조금 다르므로 몽타주 블렌드 인으로 이어진다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Down", meta=(ClampMin=0, Units="s", EditCondition="GetUp != nullptr"))
+	float GetUpStartTime = 0.f;
+
 	/** 쓰러져 있는 시간(일어나기 전까지). */
 	UPROPERTY(EditAnywhere, Category="Down", meta=(ClampMin=0, Units="s"))
 	float DownTime = 4.f;
@@ -476,6 +483,22 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Targeting")
 	FName FallbackLockOnSocket = TEXT("spine_03");
+
+	/** 락온 카메라가 바라보는 몸 중심을 캡슐 중심에서 이만큼 옮긴다(액터 기준, X = 앞). 0이면 캡슐 중심. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Targeting", meta=(Units="cm"))
+	FVector LockOnCameraOffset = FVector::ZeroVector;
+
+	/** 몸통이 몸 중심보다 이 높이 넘게 올라가면(애니메이션으로만 날아오르는 공격) 넘은 만큼 락온 카메라가 따라 올라간다. 0이면 따라가지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Targeting", meta=(ClampMin=0, Units="cm"))
+	float LockOnCameraRiseThreshold = 0.f;
+
+	/** 플레이어의 락온 거리·해제 거리에 곱한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Targeting", meta=(ClampMin=1, ClampMax=3))
+	float LockOnRangeScale = 1.f;
+
+	/** 시야가 가려져도 이 시간(초) 동안은 락온이 풀리지 않는다. 0이면 플레이어 기본값. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Targeting", meta=(ClampMin=0, Units="s"))
+	float LockOnLoseSightGraceTime = 0.f;
 
 	/** 바로 전에 쓴 공격은 다음 선택에서 뺀다(그것밖에 쓸 수 없을 때만 다시 쓴다). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="AI")

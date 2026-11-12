@@ -203,8 +203,9 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		Payload.EventTag = knightGameplayTags::Event_Parried;
 		Payload.Instigator = Target;
 		Payload.Target = Attacker;
-		// (2026-10-27) 팀 결정으로 패링은 그로기를 깎지 않는다(DoesParryBuildPoise) → 몬스터의 자기 감소도 막는다.
-		if (!Params.bParryBuildsPoise || !DoesParryBuildPoise())
+		// 공격 설정으로 그로기를 깎지 않는 패링만 표시한다. 팀 규칙(DoesParryBuildPoise, 2026-10-27 패링은 그로기 없음)은
+		// 몬스터가 직접 확인한다(분노 그로기처럼 규칙의 예외를 몬스터 정의로 둘 수 있게).
+		if (!Params.bParryBuildsPoise)
 		{
 			Payload.InstigatorTags.AddTag(knightGameplayTags::Event_Parried_NoPoise);
 		}
@@ -253,8 +254,15 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	// 적용 전에 읽어 둔다. 타격으로 타깃이 죽으면서 태그가 바뀔 수 있다.
 	// 가드 중이어도 가드 범위 밖(등 뒤 등)에서 들어온 공격은 아래 일반 피격으로 처리한다.
 	// 피해 실행도 같은 범위로 가드 감소를 정하므로, 가드 이펙트·히트 스톱과 실제 피해가 어긋나지 않는다.
-	const bool bGuarding = TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Guarding)
+	// 가드 불가 상태의 공격자(State.Unguardable)는 가드를 무시하고 그냥 맞힌다. 패링은 위에서 이미 판정했다.
+	const bool bRaisedGuard = TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Guarding)
 		&& IsAttackerInGuardArc(Params.DamageEffect, Target, Attacker, Hit);
+	const bool bUnguardable = SourceASC->HasMatchingGameplayTag(knightGameplayTags::State_Unguardable);
+	const bool bGuarding = bRaisedGuard && !bUnguardable;
+	if (bRaisedGuard && bUnguardable)
+	{
+		UE_LOG(LogknightCombat, Log, TEXT("%s: guard ignored by unguardable %s."), *GetNameSafe(Target), *GetNameSafe(Attacker));
+	}
 	const UknightCoreAttributeSet* const TargetCore = TargetASC->GetSet<UknightCoreAttributeSet>();
 	const float PoiseBeforeHit = TargetCore ? TargetCore->GetPoise() : 0.f;
 	const bool bWasKnockedDown = TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown);

@@ -4,6 +4,7 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "TimerManager.h"
 #include "Containers/Ticker.h"
+#include "Progression/KnightTutorialProgress.h"
 #include "knightSaveSubsystem.generated.h"
 
 class USaveGame;
@@ -11,6 +12,8 @@ class UknightSaveGame;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FknightSaveFinished, bool, bSuccess);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FknightActiveSlotChanged, const FString&, SlotId);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FknightTutorialOutcomeSaved, const FString&, bool);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightSlotDeleted, int32, SlotNumber, bool, bSuccess);
 
 /**
  * Loads the progress slot at startup and saves it asynchronously. Saves requested while one is in flight are
@@ -42,6 +45,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Save")
 	bool SelectFixedSlot(int32 SlotNumber);
 
+	/** Title-only. Drains an outstanding write before deleting exactly this fixed slot. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Save")
+	bool DeleteFixedSlot(int32 SlotNumber);
+	bool IsSlotDeletionPending() const { return PendingDeleteSlotNumber != 0; }
+	/** Shared read-only filename resolution, including isolated editor test namespaces. */
+	FString GetFixedSlotFileName(int32 SlotNumber) const;
+	UPROPERTY(BlueprintAssignable, Category="Knight|Save")
+	FknightSlotDeleted OnSlotDeleted;
+
 	/** Reads a disk snapshot without changing the active profile. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Save")
 	bool GetFixedSlotInfo(int32 SlotNumber, bool& bExists, bool& bReadable, float& PlayTimeSeconds) const;
@@ -54,7 +66,7 @@ public:
 
 	/** Atomic inventory transactions wait for the previous snapshot and any failed-save recovery. */
 	UFUNCTION(BlueprintPure, Category="Knight|Save")
-	bool CanStartAtomicTransaction() const { return HasSelectedSlot() && !bSaveInFlight && !bSaveRecoveryPending; }
+	bool CanStartAtomicTransaction() const { return HasSelectedSlot() && !bSaveInFlight && !bSaveRecoveryPending && !IsSlotDeletionPending(); }
 
 	UFUNCTION(BlueprintPure, Category="Knight|Save")
 	bool IsSaveRecoveryPending() const { return bSaveRecoveryPending; }
@@ -64,6 +76,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Knight|Save")
 	bool HasSelectedSlot() const { return bSlotSelected && !bLoadFailed && SaveGame != nullptr; }
+
+	/** Completion in the loaded file or last successful immutable snapshot, never an unsaved live grant. */
+	bool HasPersistedQuestCompletion(FName QuestId) const;
 
 	UFUNCTION(BlueprintPure, Category="Knight|Save")
 	bool DidLoadFail() const { return bLoadFailed; }
@@ -82,15 +97,23 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Knight|Save")
 	FknightActiveSlotChanged OnActiveSlotChanged;
 
+	/** Fires only for the staged tutorial transaction, after success is committed or failure discarded. */
+	FknightTutorialOutcomeSaved OnTutorialOutcomeSaved;
+
 	static const FString SlotName;
 	static constexpr int32 UserIndex = 0;
 
 #if WITH_EDITOR
 	/** Test hook: the next N saves complete as failures without writing a file. */
 	void DebugFailNextSaves(int32 Count) { DebugFailuresRemaining = FMath::Max(0, Count); }
+	void DebugFailNextDelete() { bDebugFailDelete = true; }
 #endif
 
 private:
+	friend class UKnightGameFlowSubsystem;
+	bool SaveTutorialOutcome(EKnightTutorialProgress Outcome, FName QuestId);
+	EKnightTutorialProgress PendingTutorialOutcome = EKnightTutorialProgress::Incomplete;
+	FName PendingTutorialQuestId;
 	bool LoadSlot(const FString& Slot);
 	UknightSaveGame* ReadExistingSlot(const FString& Slot) const;
 	bool MigrateSave(UknightSaveGame& Save) const;
@@ -103,6 +126,9 @@ private:
 	void LaunchSaveAttempt();
 	bool RetryFailedSave(float DeltaTime);
 	void HandleAsyncSaveFinished(const FString& Slot, int32 User, bool bSuccess);
+	void FinishSlotDeletion();
+	int32 PendingDeleteSlotNumber = 0;
+	FString PendingDeleteSlotName;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UknightSaveGame> SaveGame;
@@ -110,6 +136,9 @@ private:
 	/** Holds the immutable serialized version until completion. */
 	UPROPERTY(Transient)
 	TObjectPtr<UknightSaveGame> SaveSnapshot;
+
+	// Runtime view of existing completion records. Not another persisted unlock flag.
+	TSet<FName> PersistedCompletedQuestIds;
 
 	FString ActiveSlotId = TEXT("Default");
 	FString ActiveSlotName = SlotName;
@@ -129,6 +158,7 @@ private:
 	FTSTicker::FDelegateHandle SaveRetryTickerHandle;
 #if WITH_EDITOR
 	int32 DebugFailuresRemaining = 0;
+	bool bDebugFailDelete = false;
 	FTimerHandle DebugFailureTimer;
 	void HandleDebugSaveFailure();
 #endif

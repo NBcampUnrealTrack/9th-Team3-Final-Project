@@ -27,6 +27,8 @@ class KNIGHT_API UknightGameplayAbility_MonsterMeleeAttack : public UknightGamep
 public:
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
 	/** 판정 구간(Knight Melee Trace 노티파이)이 들어 있는 공격 몽타주. */
@@ -38,6 +40,7 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
 	FknightMeleeHitParams HitParams;
+	virtual FknightMeleeHitParams* GetEditableHitParams() override { return &HitParams; }
 
 	/** 0보다 크면 타깃 쪽으로 최대 이만큼 돌진한다. 거리는 타깃까지 남은 거리에서 LungeReach를 뺀 만큼(돌진 시작 때 정한다). */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Lunge", meta=(ClampMin=0, Units="cm"))
@@ -54,6 +57,50 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Lunge", meta=(ClampMin=0, Units="s", EditCondition="LungeMaxDistance > 0"))
 	float LungeEndTime = 0.5f;
 
+	/**
+	 * 켜면 HeadAimStartTime ~ HeadAimEndTime(몽타주 시간) 동안 목을 꺾어 HeadAimBone(입)이 타깃 쪽을 향하게 한다(흑관 물기).
+	 * 애니의 머리 움직임은 그대로 두고 Look At 노드가 그 위에 yaw·pitch를 더한다. 매 프레임 입과 타깃의 방향 차이만큼 조금씩 고친다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim")
+	bool bAimHeadAtTarget = false;
+
+	/** 타깃에 닿아야 하는 뼈(입). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(EditCondition="bAimHeadAtTarget"))
+	FName HeadAimBone = TEXT("jaw");
+
+	/** 방향을 재는 기준 뼈(목 뿌리). 이 뼈에서 입과 타깃을 본 방향 차이를 없앤다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(EditCondition="bAimHeadAtTarget"))
+	FName HeadAimPivotBone = TEXT("neck_01");
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(ClampMin=0, Units="s", EditCondition="bAimHeadAtTarget"))
+	float HeadAimStartTime = 0.f;
+
+	/** 이 시각에 끈다. Look At 노드가 마지막 방향을 유지한 채 BlendTime 동안 풀린다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(ClampMin=0, Units="s", EditCondition="bAimHeadAtTarget"))
+	float HeadAimEndTime = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(ClampMin=0, ClampMax=90, Units="deg", EditCondition="bAimHeadAtTarget"))
+	float HeadAimMaxYaw = 45.f;
+
+	/** 위아래 한계. 평소 고개 추적 한계(Look At 노드의 MaxPitch)와 따로 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(ClampMin=0, ClampMax=90, Units="deg", EditCondition="bAimHeadAtTarget"))
+	float HeadAimMaxPitch = 40.f;
+
+	/** 타깃 중심에서 위아래로 옮긴 곳을 문다(cm). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(Units="cm", EditCondition="bAimHeadAtTarget"))
+	float HeadAimTargetHeight = 0.f;
+
+	/**
+	 * 0보다 크면 입 끝(HeadAimBone + HeadAimTipOffset)이 바닥에서 이 높이(cm)보다 내려가지 않게 목을 다시 든다.
+	 * 목을 아래로 꺾다가 주둥이가 땅에 박히지 않게 한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(ClampMin=0, Units="cm", EditCondition="bAimHeadAtTarget"))
+	float HeadAimGroundClearance = 0.f;
+
+	/** 입 끝 위치. HeadAimBone의 로컬 공간(메시 스케일 전 단위)이다. 흑관은 jaw에서 (0, 0, 22)가 주둥이 끝. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(EditCondition="bAimHeadAtTarget"))
+	FVector HeadAimTipOffset = FVector::ZeroVector;
+
 private:
 	UFUNCTION()
 	void HandleMontageFinished();
@@ -63,4 +110,13 @@ private:
 
 	UFUNCTION()
 	void StartLunge();
+
+	UFUNCTION()
+	void UpdateHeadAim(int32 ActionNumber);
+
+	void StopHeadAim();
+
+	float AimYaw = 0.f;
+	float AimPitch = 0.f;
+	bool bHeadAiming = false;
 };

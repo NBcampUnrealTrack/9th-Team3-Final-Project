@@ -4,6 +4,8 @@
 #include "AbilitySystemGlobals.h"
 #include "Abilities/Tasks/AbilityTask_Repeat.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "AIController.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/World.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
@@ -246,9 +248,29 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 	{
 		LastActivationTime = World->GetTimeSeconds();
 	}
+	UpdateEnragedParry();
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
-	if ((bStartTurnToTarget || !FMath::IsNearlyZero(StartTurnYaw) || ShouldAutoFaceTarget()) && StartTurnMaxTime > 0.f)
+	if (bHoldPosition)
+	{
+		if (UAbilitySystemComponent* const HoldASC = GetAbilitySystemComponentFromActorInfo())
+		{
+			HoldASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_HoldPosition);
+			bHoldTagApplied = true;
+		}
+		// 태그는 새 이동만 막는다. 걷던 경로와 남은 속도는 여기서 끊는다.
+		if (ACharacter* const HoldCharacter = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
+		{
+			if (AAIController* const Controller = Cast<AAIController>(HoldCharacter->GetController()))
+			{
+				Controller->StopMovement();
+			}
+			HoldCharacter->GetCharacterMovement()->StopMovementImmediately();
+		}
+	}
+
+	float UnusedYawOffset = 0.f;
+	if (WillTurnAtStart(UnusedYawOffset))
 	{
 		const int32 Steps = FMath::Max(1, FMath::CeilToInt(StartTurnMaxTime / knightMonsterAttack::StartTurnInterval));
 		UAbilityTask_Repeat* const TurnTask = UAbilityTask_Repeat::RepeatAction(this, knightMonsterAttack::StartTurnInterval, Steps);
@@ -339,6 +361,12 @@ void UknightGameplayAbility_MonsterAttack::PlantSeed()
 	}
 }
 
+bool UknightGameplayAbility_MonsterAttack::WillTurnAtStart(float& OutYawOffset) const
+{
+	OutYawOffset = StartTurnYaw;
+	return (bStartTurnToTarget || !FMath::IsNearlyZero(StartTurnYaw) || ShouldAutoFaceTarget()) && StartTurnMaxTime > 0.f;
+}
+
 bool UknightGameplayAbility_MonsterAttack::ShouldAutoFaceTarget() const
 {
 	// 옆·뒤 전용 공격, 둘레 전체를 덮는 공격, 이동 행동(옆걸음, 물러나기)은 몸을 돌리면 안 된다.
@@ -390,6 +418,35 @@ void UknightGameplayAbility_MonsterAttack::EndAbility(const FGameplayAbilitySpec
 		World->GetTimerManager().ClearTimer(SeedPlantTimer);
 	}
 	StopAttackWarning();
+	if (bWasCancelled && IsEndAbilityValid(Handle, ActorInfo))
+	{
+		// 공격이 왜 끊겼는지 추적할 수 있게, 얼마나 진행됐고 그 순간 무엇이 켜져 있었는지 남긴다.
+		const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+		const UWorld* const World = GetWorld();
+		FString ActiveNames;
+		if (ASC)
+		{
+			for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+			{
+				if (Spec.IsActive() && Spec.Handle != Handle)
+				{
+					ActiveNames += (ActiveNames.IsEmpty() ? TEXT("") : TEXT(", ")) + GetNameSafe(Spec.Ability);
+				}
+			}
+		}
+		UE_LOG(LogknightAI, Log, TEXT("%s: %s cancelled %.2f s after it started (reacting %d, other active: %s)."),
+			*GetNameSafe(GetAvatarActorFromActorInfo()), *GetName(), World ? World->GetTimeSeconds() - LastActivationTime : 0.0,
+			ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting) ? 1 : 0,
+			ActiveNames.IsEmpty() ? TEXT("none") : *ActiveNames);
+	}
+	if (bHoldTagApplied)
+	{
+		bHoldTagApplied = false;
+		if (UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo())
+		{
+			ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_HoldPosition);
+		}
+	}
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
@@ -398,10 +455,32 @@ void UknightGameplayAbility_MonsterAttack::StartAttackWarning(float TimeToHit)
 	StopAttackWarning();
 	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	UknightAttackWarningSubsystem* const Warnings = GetWorld() ? GetWorld()->GetSubsystem<UknightAttackWarningSubsystem>() : nullptr;
-	if (Warning.bEnabled && Character && Warnings)
+	if ((Warning.bEnabled || bEnragedUnparryableActive) && Character && Warnings)
 	{
-		ActiveWarningId = Warnings->Start(Character->GetMesh(), Warning, TimeToHit);
+		// 분노 중 패링 불가로 켜진 예고는 Warning이 꺼져 있어도 그 소켓·크기 설정으로 띄운다.
+		FknightAttackWarningSettings Settings = Warning;
+		Settings.bEnabled = true;
+		ActiveWarningId = Warnings->Start(Character->GetMesh(), Settings, TimeToHit);
 	}
+}
+
+void UknightGameplayAbility_MonsterAttack::UpdateEnragedParry()
+{
+	bEnragedUnparryableActive = false;
+	FknightMeleeHitParams* const Params = bUnparryableWhenEnraged ? GetEditableHitParams() : nullptr;
+	if (!Params)
+	{
+		return;
+	}
+	// 어빌리티는 몬스터마다 인스턴스라 자기 사본을 바꾼다. 처음 값(에셋 설정)을 기억해 두고 매번 그 값에서 정한다.
+	if (!bHasBaseCanBeParried)
+	{
+		bHasBaseCanBeParried = true;
+		bBaseCanBeParried = Params->bCanBeParried;
+	}
+	const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+	bEnragedUnparryableActive = ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged);
+	Params->bCanBeParried = bBaseCanBeParried && !bEnragedUnparryableActive;
 }
 
 void UknightGameplayAbility_MonsterAttack::StopAttackWarning()

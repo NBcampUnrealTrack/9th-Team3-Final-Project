@@ -58,7 +58,80 @@ public:
 		UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, UMaterialInterface* ScorchMaterial, float Height = 1000.f, float Radius = 150.f);
 
 	/**
-	 * 불기둥이 솟기 직전 그 자리 바닥에서 새어 나오는 예고: 바닥에 낮게 깔려 깜빡이는 열빛, 가늘게 오르는 연기, 위로 튀는 불씨(계속 생성).
+	 * 검은 불길 브레스(흑관 흑염). 입에서 로컬 +X로 불덩이가 쏟아져 커지고 느려지며 말려 오른다. 몸통은 검은 반투명 불, 그 뒤에
+	 * 조금 더 큰 불씨 빛(Rim)을 먼저 그리고, 몸통 위에는 불씨 색 불꽃(Inner)을, 입 가까이는 뜨거운 속(Core)을 얹는다. 불길 앞쪽은
+	 * 불꽃 색이 주를 이루고 검은 몸통은 수명 뒤쪽(불길 끝)에서 짙어져 연기 꼬리가 된다. 그리는 순서는 뒤에서 앞으로 Smoke, Rim, Body, Inner, Core, Embers.
+	 * OnceDuration(초)이 0보다 크면 그 시간만 생성하고 스스로 끝나는 짧은 묶음이 된다(Knight Breath Spray가 떼어 뿜을 때). Reach(cm)는 불덩이가 나가는 거리, OwnerScale은 붙을 메시의 월드 스케일.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkBreathSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Reach = 2000.f, float OwnerScale = 1.f,
+		float OnceDuration = 0.f);
+
+	/** 검은 불길 브레스 예고: 입 안에서 달아오르는 불씨 빛, 입가로 새어 오르는 검은 연기, 작은 불티. 로컬 +X가 입 앞이다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkBreathChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial, UMaterialInterface* SmokeMaterial,
+		UMaterialInterface* EmberMaterial, float OwnerScale = 1.f);
+
+	/**
+	 * 검은 불길이 땅에 닿은 자리(로컬 +X가 앞, Length x Width cm). RollTime(초) 동안 불덩이가 바닥을 따라 앞으로 쓸려 번지고, 그 띠에
+	 * 낮은 검은 잔불(밑동만 불씨 빛)과 연기가 LingerTime(초) 동안 남는다. 그을음 데칼도 남긴다. 월드에 스케일 1로 스폰하는 일회성이다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkBreathGroundSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* LingerMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, UMaterialInterface* ScorchMaterial,
+		float Length = 1500.f, float Width = 700.f, float RollTime = 0.7f, float LingerTime = 4.f);
+
+	/**
+	 * 검은 불덩이 투사체(흑관 3연발). 투사체 루트(스케일 1, 로컬 +X가 나는 방향)에 붙여 계속 재생한다. 경량 이미터는 투사체와 함께 움직이므로
+	 * 입자를 뒤(-X)로 흘려 꼬리를 만든다. Radius(cm)는 판정 반지름에 맞춘 불덩이 크기.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkFireballSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius = 180.f);
+
+	/** 검은 불덩이가 터지는 순간: 사방으로 터지는 검은 불, 불씨 빛, 불티, 피어오르는 그을음, 그을음 자국. 월드에 스케일 1로 스폰한다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkFireballImpactSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, UMaterialInterface* ScorchMaterial,
+		float Radius = 400.f);
+
+	/**
+	 * 걸을 때 발이 땅을 딛는 순간의 작은 흙먼지(일회성). 발바닥 둘레에서 바닥을 따라 옆으로 밀려 나갔다가 멈추고 살짝 피어오르는
+	 * 먼지와 잔 흙 알갱이. Radius(cm)는 발 크기에 맞춘 먼지 반지름, Tint는 흙 색. 바닥에 스케일 1로 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildFootDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial, float Radius = 250.f,
+		FLinearColor Tint = FLinearColor(0.55f, 0.5f, 0.42f));
+
+	/**
+	 * 흑관 궁극기 모으기: 가슴에서 맥박처럼 달아오르는 불씨 빛, 몸을 감싸고 오르는 검은 불, 둘레 Radius(cm)에서 가슴으로 빨려 드는
+	 * 검은 연기와 불씨 줄기(계속 생성). 가슴 소켓에 붙이고 OwnerScale은 메시의 월드 스케일이다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial, UMaterialInterface* BodyMaterial,
+		UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius = 2500.f, float OwnerScale = 1.f);
+
+	/**
+	 * 흑관 궁극기 피해 범위 경계의 불길 한 토막: 낮게 타오르는 검은 불과 불씨 빛, 튀어 오르는 불티.
+	 * 경계 둘레를 PointCount곳으로 나눈 한 곳 분량이다(로컬 X = 둘레 방향, 길이 SegmentLength cm). Knight Ground Ring 노티파이가
+	 * 둘레 지점마다 그 자리 바닥에 스케일 1로 놓고, 구간이 끝나면 멈춘다(멈출 때까지 계속 생성하는 루프).
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkUltFieldSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* EmberMaterial, float SegmentLength = 785.f, int32 PointCount = 36);
+
+	/**
+	 * 흑관 궁극기 폭발: 섬광, 반지름 Radius(cm)까지 0.45초 안에 바닥을 내달리는 검은 불 충격파와 불티, 굴러가며 피어오르는 그을음,
+	 * 가운데서 솟는 불기둥, 범위 안에 흩날리는 불티, 큰 그을음 자국. 착지 자리 바닥에 스케일 1로 스폰하는 일회성이다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkUltBlastSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, UMaterialInterface* ScorchMaterial,
+		float Radius = 4500.f);
+
+	/**
+	 * 불기둥이 솟기 직전 그 자리 바닥에서 새어 나오는 예고:바닥에 낮게 깔려 깜빡이는 열빛, 가늘게 오르는 연기, 위로 튀는 불씨(계속 생성).
 	 * 바닥에 스케일 1로 스폰하고 타격 순간 끈다. Radius(cm)는 새어 나오는 바닥 범위의 반지름.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")

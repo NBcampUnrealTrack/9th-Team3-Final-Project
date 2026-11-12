@@ -121,6 +121,10 @@ struct KNIGHT_API FknightMonsterLoopSound
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sound")
 	FGameplayTagContainer MuteTags;
 
+	/** 비어 있지 않으면 이 태그 중 하나가 붙어 있을 때만 들린다(그로기 중 숨소리, 결정 거두기 충전음). MuteTags가 우선한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sound")
+	FGameplayTagContainer RequiredTags;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Sound", meta=(ClampMin=0, Units="s"))
 	float FadeTime = 0.5f;
 
@@ -179,6 +183,47 @@ struct KNIGHT_API FknightMonsterEnrageMaterial
 };
 
 /**
+ * 걸을 때 발이 땅을 딛는 순간 발밑에 이는 작은 흙먼지. 발마다 발 고정 커브(FootLock_<발 뼈>)가 Threshold를 넘어서는 순간을
+ * 딛는 순간으로 본다(걷기 블렌드스페이스, 회전 애니에 구운 커브). 노티파이를 넣지 않아도 걸음과 맞는다. Effect가 비어 있으면 쓰지 않는다.
+ * 몽타주가 없을 때(걷기·둘레 걷기)는 수평 속도가 MinSpeed 이상일 때만, 몽타주 중에는 AllowedMontages(회전)일 때만 낸다.
+ */
+USTRUCT(BlueprintType)
+struct KNIGHT_API FknightMonsterFootDust
+{
+	GENERATED_BODY()
+
+	/** 발밑에 스폰하는 일회성 먼지. 바닥 위치에 회전 없이, Scale 배율로 스폰한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust")
+	TObjectPtr<UNiagaraSystem> Effect;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust", meta=(ClampMin=0.01))
+	float Scale = 1.f;
+
+	/** 먼지를 내는 발 뼈. 커브 이름은 FootLock_ + 뼈 이름이다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust")
+	TArray<FName> Feet;
+
+	/** 발 고정 커브가 이 값을 아래에서 위로 넘는 순간이 딛는 순간이다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust", meta=(ClampMin=0.01, ClampMax=1))
+	float Threshold = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust", meta=(ClampMin=0, Units="CentimetersPerSecond"))
+	float MinSpeed = 50.f;
+
+	/** 이 몽타주 중에는 속도와 상관없이 낸다(제자리 회전). 다른 몽타주(공격 등) 중에는 내지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust")
+	TArray<TObjectPtr<UAnimMontage>> AllowedMontages;
+
+	/** 같은 발이 다시 먼지를 내기까지의 최소 간격. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust", meta=(ClampMin=0, Units="s"))
+	float MinInterval = 0.3f;
+
+	/** 발에서 이 거리 안에 바닥이 없으면(공중) 내지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust", meta=(ClampMin=1, Units="cm"))
+	float MaxGroundDistance = 400.f;
+};
+
+/**
  * Everything that defines a monster species, separate from its Blueprint (mesh, anim BP, StateTree).
  * Starting attributes (Health, AttackPower, Poise, Rage limits) come from an init effect in an ability set.
  */
@@ -223,6 +268,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageFinaleAttack != nullptr", ClampMin=0, Units="s"))
 	float EnrageFinaleLeadTime = 8.f;
 
+	/**
+	 * 체력이 최대 체력의 이 비율 이하일 때만 EnrageFinaleAttack을 쓴다(흑관 결정 거두기: 0.4). 1이면 항상 쓴다.
+	 * 분노 중 체력이 이 아래로 떨어지면 그 분노부터 쓴다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageFinaleAttack != nullptr", ClampMin=0, ClampMax=1))
+	float EnrageFinaleMaxHealthRatio = 1.f;
+
 	/** 분노에 들어가기 전에 날아오른다(잔향: 공명해방 포효를 공중에서). 공중 턴(AirTurn)이 있는 몬스터만. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	bool bEnrageTakeOffFirst = false;
@@ -230,6 +282,8 @@ public:
 	/**
 	 * 분노가 시작되고 진입 포효가 끝나면 다른 공격보다 먼저 쓰는 공격(흑관: 광역 궁극기). 기다리는 동안 AI는 다른 공격을 고르지 않는다.
 	 * 사거리·각도는 보지 않으므로 Selection에서 bOnlyAsFollowUp을 켜 평소에는 고르지 않게 둔다. 비우면 쓰지 않는다.
+	 * StateTree 밖에서 발동하므로 공격의 bHoldPosition을 켜 둔다. 꺼져 있으면 StateTree가 공격 도중 타깃을 쫓거나 회전 몽타주로
+	 * 몸을 돌려 공격 몽타주를 덮어쓴다.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	TSubclassOf<UknightGameplayAbility_MonsterAttack> EnrageOpenerAttack;
@@ -250,9 +304,62 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	bool bPoiseBreakEndsEnrage = false;
 
-	/** 분노 중 퍼펙트 가드에 깎이는 경직도(최대 경직도 비율). 0이면 ParriedPoiseDamageRatio를 쓴다. */
+	/**
+	 * 분노 중 퍼펙트 가드에 깎이는 경직도(최대 경직도 비율). 0이면 ParriedPoiseDamageRatio를 쓴다.
+	 * 0보다 크면 '패링은 그로기 없음' 팀 규칙(knight.Combat.ParryBuildsPoise 0)과 상관없이 분노 중에는 깎인다(분노 그로기 게이지).
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, ClampMax=1))
 	float EnragedParriedPoiseDamageRatio = 0.f;
+
+	/**
+	 * 분노 중 패링 뒤 EnragedCounterWindow 안에 그 플레이어의 패링 반격(EnragedCounterTag가 붙은 공격)이 처음 맞으면
+	 * 더 깎는 경직도(최대 경직도 비율). 흑관: 패링 0.1 + 반격 0.2 = 0.3, 반격 세 번 정도면 분노 그로기.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, ClampMax=1))
+	float EnragedCounterPoiseDamageRatio = 0.f;
+
+	/** 패링 반격 중인 공격자에게 붙는 태그(나이트: Combo.Greatsword.Counter, GA_Knight_ParryCounter가 갖는다). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnragedCounterPoiseDamageRatio > 0"))
+	FGameplayTag EnragedCounterTag;
+
+	/** 패링한 뒤 반격 보너스를 기다리는 시간(실제 시간). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, Units="s", EditCondition="EnragedCounterPoiseDamageRatio > 0"))
+	float EnragedCounterWindow = 3.f;
+
+	/**
+	 * 분노(State.Monster.Enraged) 동안의 몬스터 시간 배율(CustomTimeDilation). 이동·회전, 애니메이션, 공격 판정 시각(몬스터 시간)이
+	 * 함께 빨라져 판정이 동작과 어긋나지 않는다. 반응(포효·다운·경직, State.Monster.Reacting) 중에는 1로 둔다(반응 유지 시간이
+	 * 실제 시간이라 몽타주와 맞춘다). 1이면 끈다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0.5, ClampMax=2))
+	float EnragedTimeScale = 1.f;
+
+	/** 분노 동안 공격을 일반 가드로 막을 수 없다(State.Unguardable). 퍼펙트 가드는 그대로 되어 분노 그로기를 쌓을 수 있다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	bool bEnragedUnguardable = false;
+
+	/**
+	 * 분노 동안 EnragedAuraRadius 안의 플레이어에게 EnragedAuraInterval마다 거는 효과(흑관 가루 오라).
+	 * 피격 반응이 나가지 않게 지속 효과(knightGameplayEffect_Burn 하위 등)를 쓰고, 효과 지속 시간을 주기보다 조금 길게 잡아
+	 * 범위 안에 있는 동안 끊기지 않게 한다. 비워 두면 끈다. 몬스터가 죽으면 Burn 계열 효과는 지워진다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	TSubclassOf<UGameplayEffect> EnragedAuraEffect;
+
+	/** 가루 오라 반경. 몬스터 중심에서 수평 거리로 재고, 높이 차이도 이 안이어야 한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, Units="Centimeters", EditCondition="EnragedAuraEffect != nullptr"))
+	float EnragedAuraRadius = 1100.f;
+
+	/** 가루 오라 범위를 확인하는 간격(실제 시간). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0.1, Units="s", EditCondition="EnragedAuraEffect != nullptr"))
+	float EnragedAuraInterval = 0.5f;
+
+	/**
+	 * 죽은 뒤 다리 IK(knightLegPlacement)가 발을 땅에 붙이는 범위(다리 길이 비율). 노드의 GroundSnapRatio보다 클 때만 쓴다.
+	 * 사망 애니메이션의 마지막 자세가 발을 들고 있어 쓰러진 몸에서 발이 떠 보일 때 켠다(흑관 앞발 약 1m). 0이면 평소와 같다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, ClampMax=0.5))
+	float DeadGroundSnapRatio = 0.f;
 
 	/** Applied when Stamina runs out: grants State.Monster.Exhausted for a duration and restores Stamina. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
@@ -292,6 +399,32 @@ public:
 	/** Lock-on point when PartData defines none. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Targeting")
 	FName FallbackLockOnSocket = TEXT("spine_03");
+
+	/**
+	 * 락온 카메라가 바라보는 몸 중심을 캡슐 중심에서 이만큼 옮긴다(액터 기준, X = 앞).
+	 * 몸통이 캡슐 중심에서 벗어난 몬스터용(흑관은 캡슐이 뒷다리 쪽에 있고 몸통은 4.7 m 앞). 0이면 캡슐 중심.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Targeting", meta=(Units="cm"))
+	FVector LockOnCameraOffset = FVector::ZeroVector;
+
+	/**
+	 * 몸통(FallbackLockOnSocket)이 몸 중심보다 이 높이 넘게 올라가면, 넘은 만큼 락온 카메라가 따라 올라간다. 0이면 따라가지 않는다.
+	 * 캡슐은 땅에 둔 채 애니메이션으로만 날아오르는 공격용(흑관 궁극기·공중 브레스는 몸이 10 m 올라간다).
+	 * 일어서는 동작에는 반응하지 않게 그 동작보다 높게 둔다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Targeting", meta=(ClampMin=0, Units="cm"))
+	float LockOnCameraRiseThreshold = 0.f;
+
+	/** 플레이어의 락온 거리·해제 거리에 곱한다. 멀리 떨어져 싸우는 큰 몬스터는 키운다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Targeting", meta=(ClampMin=1, ClampMax=3))
+	float LockOnRangeScale = 1.f;
+
+	/**
+	 * 시야가 가려져도 이 시간(초) 동안은 락온이 풀리지 않는다. 0이면 플레이어 기본값(락온 컴포넌트의 LoseSightGraceTime).
+	 * 엄폐물 뒤에 숨어야 하는 패턴이 있는 몬스터는 그 패턴보다 길게 둔다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Targeting", meta=(ClampMin=0, Units="s"))
+	float LockOnLoseSightGraceTime = 0.f;
 
 	/**
 	 * 공격을 고를 때 바로 전에 쓴 공격은 후보에서 뺀다. 그 공격밖에 쓸 수 없을 때(거리·각도·쿨다운)만 다시 쓴다.
@@ -366,9 +499,20 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn")
 	TObjectPtr<UAnimMontage> TurnRightMontage;
 
-	/** 이 각도보다 작게 벗어나면 몽타주 없이 코드로 돈다. */
+	/**
+	 * 이 각도보다 작게 벗어나면 몽타주 없이 코드로 돈다(bTurnInPlaceWithMontageOnly면 돌지 않는다). 회전 몽타주는 보통 최소 30°를 돌지만,
+	 * 이 값이 30°보다 작으면 이 각도까지 워프로 줄여 돈다.
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0, ClampMax=180, Units="deg"))
 	float TurnMontageMinAngle = 45.f;
+
+	/**
+	 * 제자리에서 몸을 돌릴 때(Knight Face Target, 휴식 중 노려보기) 코드 회전을 쓰지 않는다. TurnMontageMinAngle 이상이면 회전 몽타주로
+	 * 돌고, 그보다 작으면 몸은 그대로 두고 고개 추적(Look At)만 따라간다. 앞발이 몸 중심에서 먼 큰 몬스터는 작은 코드 회전에도 발이
+	 * 크게 끌려, 자동 발 딛기가 들었다 놓기를 반복하며 든 발이 떨린다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn")
+	bool bTurnInPlaceWithMontageOnly = false;
 
 	/** 몽타주 한 번에 도는 최대 각도. 더 남으면 몽타주를 한 번 더 재생한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0, ClampMax=180, Units="deg"))
@@ -389,6 +533,44 @@ public:
 	float TurnMontageMaxSpeed = 0.f;
 
 	/**
+	 * 작은 각도를 돌 때 회전 몽타주를 빠르게 재생하는 최대 배율. 몽타주 원래 회전(90°)보다 적게 돌수록 빨라지고(90° / 돌 각도),
+	 * 이 배율을 넘지 않는다. 1이면 각도와 상관없이 같은 속도로 재생한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=1, ClampMax=3))
+	float TurnMontageMaxRate = 1.f;
+
+	/**
+	 * 회전 몽타주의 처음과 끝 이 시간(애니메이션 초) 동안 재생 속도를 TurnEaseMinRate까지 부드럽게 줄인다. 회전 애니메이션이 일정한
+	 * 속도로 돌다가 그대로 끝나면, 끝나는 순간 몸의 이동·회전 속도가 걷기나 대기로 한 번에 바뀌어 몸과 걷던 발이 튄다. 0이면 끈다.
+	 * 끝 쪽을 쓸 때는 몽타주의 Blend Out Trigger Time을 0으로 두어 애니메이션 끝까지 재생한 뒤 섞이게 한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0, Units="s"))
+	float TurnEaseInTime = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0, Units="s"))
+	float TurnEaseOutTime = 0.f;
+
+	/** TurnEaseInTime·TurnEaseOutTime 구간의 가장 느린 재생 속도 비율(몽타주 맨 처음과 맨 끝). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0.05, ClampMax=1))
+	float TurnEaseMinRate = 0.3f;
+
+	/**
+	 * 걸어서 출발할 때(추적 시작 등) 가려는 방향이 TurnMontageMinAngle 이상 벗어나 있으면 먼저 회전 몽타주로 돌고 걷는다.
+	 * 꺼져 있으면 걸으면서 이동 방향 회전(Rotation Rate)으로 돈다. 앞발이 몸 중심에서 먼 큰 몬스터에서 제자리 코드 회전으로
+	 * 앞발이 끌리거나 튀는 것을 막는다. 회전 몽타주가 있어야 한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn")
+	bool bTurnMontageBeforeMove = false;
+
+	/**
+	 * StateTree(Knight Activate Ability)가 공격이나 연계를 쓸 때, 그 공격이 시작하며 이 각도(도) 이상 몸을 돌려야 하면 먼저 회전 몽타주로
+	 * 돌고 나서 공격을 발동한다. 공격 시작의 코드 회전은 발을 딛지 않아서, 앞발이 몸 중심에서 먼 큰 몬스터는 디딘 앞발이 크게 끌린다.
+	 * TurnMontageMinAngle보다 작아도 되지만 회전 몽타주는 최소 WarpMinAngle(30°)은 돈다. 0이면 끈다(공격이 스스로 돈다).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0, ClampMax=180, Units="deg"))
+	float AttackTurnMontageMinAngle = 0.f;
+
+	/**
 	 * 등장할 때 셰이더 파이프라인(PSO)을 미리 준비해 둘 이펙트(브레스, 땅울림 먼지). 처음 쓰일 때 셰이더를 즉석에서 만드느라
 	 * 한 프레임이 튀는 것을 막는다. 몽타주 노티파이로 처음 등장하는 Niagara를 넣는다.
 	 */
@@ -402,6 +584,10 @@ public:
 	/** 분노 동안 몸 색을 바꾸는 머티리얼 전환. 비어 있으면 쓰지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	FknightMonsterEnrageMaterial EnrageMaterial;
+
+	/** 걸을 때 발을 딛는 순간 발밑에 이는 흙먼지. Effect가 비어 있으면 쓰지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
+	FknightMonsterFootDust FootDust;
 
 	/** 살아 있는 동안 몸에 붙여 계속 트는 소리(몸 열기, 그르렁). 죽으면 잦아든다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")

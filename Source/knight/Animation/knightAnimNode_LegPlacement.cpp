@@ -9,6 +9,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Volume.h"
 #include "HAL/IConsoleManager.h"
+#include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterDefinition.h"
 #include "TwoBoneIK.h"
 #include "WaterBodyActor.h"
 
@@ -29,6 +31,7 @@ namespace knightLegPlacement
 		Leg.bStepping = false;
 		Leg.LockAlpha = 0.f;
 		Leg.ReleaseLift = 0.0;
+		Leg.bOverReach = false;
 	}
 }
 
@@ -118,10 +121,21 @@ void FAnimNode_knightLegPlacement::PreUpdate(const UAnimInstance* InAnimInstance
 	// 떨어지는 중이거나 꺼져 있으면 높이 차를 0으로 되돌린다.
 	const ACharacter* const Character = Cast<ACharacter>(Mesh->GetOwner());
 	const UCharacterMovementComponent* const Movement = Character ? Character->GetCharacterMovement() : nullptr;
-	const bool bActive = knightLegPlacement::CVarEnabled.GetValueOnGameThread() != 0 && (!Movement || Movement->IsMovingOnGround());
+	// 죽은 몬스터는 착지한 뒤 이동을 끈다(MOVE_None). 그때도 땅 위로 보고 발을 붙여 둔다(꺼지면 애니메이션대로 앞발이 뜬다).
+	const bool bOnGround = !Movement || Movement->IsMovingOnGround() || Movement->MovementMode == MOVE_None;
+	const bool bActive = knightLegPlacement::CVarEnabled.GetValueOnGameThread() != 0 && bOnGround;
 	const bool bDraw = knightLegPlacement::CVarDraw.GetValueOnGameThread() != 0;
 	bFootLockActive = bActive && bEnableFootLock && knightLegPlacement::CVarFootLock.GetValueOnGameThread() != 0;
 	GroundSnapAlpha = FMath::FInterpTo(GroundSnapAlpha, bActive ? 1.f : 0.f, DeltaTime, InterpSpeed);
+	// 죽은 몬스터: 사망 애니메이션의 마지막 자세가 발을 땅에서 들고 있으면(흑관 앞발 약 1m) 더 넓은 범위에서 땅에 붙인다.
+	ActiveGroundSnapRatio = GroundSnapRatio;
+	if (const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Character); Monster && Monster->IsDead())
+	{
+		if (const UknightMonsterDefinition* const Definition = Monster->GetMonsterDefinition())
+		{
+			ActiveGroundSnapRatio = FMath::Max(GroundSnapRatio, Definition->DeadGroundSnapRatio);
+		}
+	}
 
 	// 메시 원점 = 캡슐 바닥 = 애니메이션이 가정한 평지 높이.
 	const float BaseZ = Mesh->GetComponentLocation().Z;
@@ -338,7 +352,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 
 		// 접지 붙이기: 애니메이션이 가정한 땅은 컴포넌트 Z = 0. 접지점이 그 근처면 땅에 붙이고, 높을수록 덜 붙여 든 발은 그대로 둔다.
 		double GroundSnap = 0.0;
-		const double SnapRange = Leg.LengthCS * GroundSnapRatio;
+		const double SnapRange = Leg.LengthCS * ActiveGroundSnapRatio;
 		if (SnapRange > UE_KINDA_SMALL_NUMBER && GroundSnapAlpha > 0.f)
 		{
 			double ContactZ = FootCS.GetLocation().Z;
@@ -432,9 +446,14 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 	const double ComponentYaw = ComponentToWorld.Rotator().Yaw;
 	if (bHasPrevComponent && !bResetFootLock && FootLockDeltaTime > UE_KINDA_SMALL_NUMBER)
 	{
-		ComponentVelocity = (ComponentToWorld.GetLocation() - PrevComponentLocation) / FootLockDeltaTime;
-		ComponentVelocity.Z = 0.0;
-		ComponentYawRate = FRotator::NormalizeAxis(ComponentYaw - PrevComponentYaw) / FootLockDeltaTime;
+		// 걸음 착지점 예측에만 쓰니 짧게 평활한다. 몽타주가 시작·끝나는 프레임에는 몸 회전 속도가 한 프레임만 튀는데(0 -> 90°/s),
+		// 몸 중심에서 먼 앞발은 그 한 프레임에 착지점이 수 m 옮겨졌다가 돌아와 발이 깜빡인다.
+		FVector RawVelocity = (ComponentToWorld.GetLocation() - PrevComponentLocation) / FootLockDeltaTime;
+		RawVelocity.Z = 0.0;
+		const double RawYawRate = FRotator::NormalizeAxis(ComponentYaw - PrevComponentYaw) / FootLockDeltaTime;
+		const double Blend = MotionSmoothTime > 0.f ? 1.0 - FMath::Exp(-FootLockDeltaTime / MotionSmoothTime) : 1.0;
+		ComponentVelocity = FMath::Lerp(ComponentVelocity, RawVelocity, Blend);
+		ComponentYawRate = FMath::Lerp(ComponentYawRate, RawYawRate, Blend);
 	}
 	else
 	{
@@ -481,7 +500,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 			{
 				Stepping.Add(Index);
 			}
-			else if (Leg.bLocked && Drift(Index) > StepTriggerRatio)
+			else if (Leg.bLocked && (Drift(Index) > StepTriggerRatio || Leg.bOverReach))
 			{
 				Candidates.Add(Index);
 			}
@@ -515,6 +534,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		FVector Effector = FootCS.GetLocation();
 		Effector.Z = DesiredFootZ;
 
+		const FVector UnlockedEffector = Effector;
 		double YawCorrection = 0.0;
 		ApplyFootLock(*Pose.Leg, AnimFeetWorld[PoseIndex], ComponentToWorld, Effector, YawCorrection);
 		if (YawCorrection != 0.0)
@@ -528,9 +548,43 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 				Pose.Leg->bStepping ? FColor::Cyan : Pose.Leg->bLocked ? FColor::Yellow : FColor::Orange, false, -1.f, 2.f);
 		}
 #endif
-		// 무릎이 원래 굽은 쪽을 유지하도록, 엉덩이-발 중점에서 무릎 방향으로 밀어 낸 점을 무릎 목표로 쓴다.
-		const FVector Mid = (RootCS.GetLocation() + FootCS.GetLocation()) * 0.5;
-		const FVector JointTarget = JointCS.GetLocation() + (JointCS.GetLocation() - Mid);
+		// 다리를 끝까지 펴지 않는다. 애니메이션의 뻗은 길이를 넘는 만큼만, 최대 길이(MaxLegExtension)에 가까워질수록 덜 늘린다.
+		// 닿지 못한 만큼은 발이 덜 내려가거나(접지) 몸 쪽으로 끌려온다(고정). 고정된 발은 다음 프레임에 걸음을 뗀다.
+		const FVector RootLocation = RootCS.GetLocation();
+		const double ChainLength = (JointCS.GetLocation() - RootLocation).Size() + (FootCS.GetLocation() - JointCS.GetLocation()).Size();
+		Pose.Leg->bOverReach = false;
+		if (MaxLegExtension < 1.f && ChainLength > UE_KINDA_SMALL_NUMBER)
+		{
+			const double AnimReach = (FootCS.GetLocation() - RootLocation).Size();
+			const double MaxReach = FMath::Max(AnimReach, ChainLength * MaxLegExtension);
+			const FVector ToEffector = Effector - RootLocation;
+			const double Desired = ToEffector.Size();
+			if (Desired > AnimReach && Desired > UE_KINDA_SMALL_NUMBER)
+			{
+				const double Span = MaxReach - AnimReach;
+				const double Reach = Span > UE_KINDA_SMALL_NUMBER
+					? AnimReach + Span * (1.0 - FMath::Exp(-(Desired - AnimReach) / Span))
+					: FMath::Min(Desired, MaxReach);
+				Effector = RootLocation + ToEffector * (Reach / Desired);
+				// 걸음은 발 고정이 늘린 거리만 줄일 수 있다. 다리가 이미 펴진 자세에서 바닥이 낮아 생긴 모자람(높이 차)까지 세면,
+				// 제자리에 서 있어도 딛고 나서 또 모자라 발을 계속 들었다 놓는다(흑관 대기 자세).
+				const double UnlockedDesired = (UnlockedEffector - RootLocation).Size();
+				Pose.Leg->bOverReach = Pose.Leg->bLocked && Desired - Reach > ChainLength * 0.02
+					&& Desired - UnlockedDesired > ChainLength * 0.02;
+			}
+		}
+
+		// 무릎이 원래 굽은 쪽을 유지하도록, 엉덩이-발 선에서 무릎 쪽으로 밀어 낸 점을 무릎 목표로 쓴다.
+		// 애니메이션 다리가 거의 펴져 굽은 쪽이 흐리면 마지막으로 분명했던 방향을 쓴다.
+		const FVector Axis = (FootCS.GetLocation() - RootLocation).GetSafeNormal();
+		const FVector JointOffset = JointCS.GetLocation() - RootLocation;
+		const FVector Bend = JointOffset - Axis * FVector::DotProduct(JointOffset, Axis);
+		if (Bend.Size() > ChainLength * 0.02)
+		{
+			Pose.Leg->LastBendDirCS = Bend.GetUnsafeNormal();
+		}
+		const FVector BendDir = !Pose.Leg->LastBendDirCS.IsNearlyZero() ? Pose.Leg->LastBendDirCS : Bend.GetSafeNormal();
+		const FVector JointTarget = JointCS.GetLocation() + BendDir * ChainLength;
 		AnimationCore::SolveTwoBoneIK(RootCS, JointCS, FootCS, JointTarget, Effector, false, 1.0, 1.0);
 
 		OutBoneTransforms.Add(FBoneTransform(Pose.Root, RootCS));
