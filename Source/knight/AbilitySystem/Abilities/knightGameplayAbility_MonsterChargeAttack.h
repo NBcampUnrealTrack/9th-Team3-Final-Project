@@ -87,6 +87,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Charge", meta=(ClampMin=0, Units="s"))
 	float MaxLoopTime = 3.f;
 
+	/**
+	 * 0보다 크면 Loop 중 타깃이 앞쪽으로 이 거리 안에 들어왔을 때, 지금 이어 쓸 연계(FollowUpAttacks)가 있으면 Stop 섹션과
+	 * RecoveryTime 없이 바로 끝내 연계로 넘긴다(흑관: 달려오다 덮치기). 연계를 쓸 수 없으면 평소처럼 지나쳐 멈춘다.
+	 * 연계 공격의 Selection 사거리 안쪽 값이어야 한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Charge", meta=(ClampMin=0, Units="cm"))
+	float FollowUpDistance = 0.f;
 	/** Loop 중 수평 속도가 이 값보다 느린 상태가 BlockedTime 동안 이어지면 막힌 것으로 보고 바로 멈춘다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Charge", meta=(ClampMin=0, Units="cm/s"))
 	float BlockedSpeed = 200.f;
@@ -129,6 +136,7 @@ private:
 
 	void ApplyHits();
 	void BeginStop(bool bImmediate, const TCHAR* Reason);
+	bool CanFollowUpNow(const AActor& Monster, const AActor& Target) const;
 
 	TWeakObjectPtr<UAbilityTask_Repeat> TickTask;
 	FknightMonsterKnockback Knockback;

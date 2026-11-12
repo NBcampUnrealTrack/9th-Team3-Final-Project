@@ -174,6 +174,13 @@ void UknightGameplayAbility_MonsterChargeAttack::HandleTick(int32 ActionNumber)
 	{
 		BeginStop(false, TEXT("passed target"));
 	}
+	else if (FollowUpDistance > 0.f && TargetAhead > 0.f && ToTarget.Size2D() <= FollowUpDistance && CanFollowUpNow(*Monster, *Target))
+	{
+		// 정상 종료라야 AI가 연계를 잇는다. 몽타주는 어빌리티가 끝날 때 블렌드 아웃되고, 연계 몽타주가 그 위에 섞여 들어온다.
+		UE_LOG(LogknightAI, Verbose, TEXT("%s: %s hands over to follow-up at %.0f cm after %.2fs of loop."), *GetNameSafe(Monster), *GetName(), ToTarget.Size2D(), LoopTime);
+		EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, false);
+		return;
+	}
 	else if (LoopTime >= MaxLoopTime)
 	{
 		BeginStop(false, TEXT("max time"));
@@ -198,6 +205,12 @@ void UknightGameplayAbility_MonsterChargeAttack::BeginStop(bool bImmediate, cons
 		AnimInstance->Montage_SetNextSection(LoopSection, StopSection, Montage);
 	}
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s stopping (%s) after %.2fs of loop."), *GetNameSafe(GetAvatarActorFromActorInfo()), *GetName(), Reason, LoopTime);
+}
+
+bool UknightGameplayAbility_MonsterChargeAttack::CanFollowUpNow(const AActor& Monster, const AActor& Target) const
+{
+	UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+	return ASC && !FollowUpAttacks.IsEmpty() && PickFollowUp(*ASC, FknightMonsterAttackContext::Make(&Monster, &Target)).IsValid();
 }
 
 void UknightGameplayAbility_MonsterChargeAttack::ApplyHits()
