@@ -13,6 +13,7 @@ class UknightSaveGame;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FknightSaveFinished, bool, bSuccess);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FknightActiveSlotChanged, const FString&, SlotId);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FknightTutorialOutcomeSaved, const FString&, bool);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightSlotDeleted, int32, SlotNumber, bool, bSuccess);
 
 /**
  * Loads the progress slot at startup and saves it asynchronously. Saves requested while one is in flight are
@@ -44,6 +45,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Save")
 	bool SelectFixedSlot(int32 SlotNumber);
 
+	/** Title-only. Drains an outstanding write before deleting exactly this fixed slot. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Save")
+	bool DeleteFixedSlot(int32 SlotNumber);
+	bool IsSlotDeletionPending() const { return PendingDeleteSlotNumber != 0; }
+	/** Shared read-only filename resolution, including isolated editor test namespaces. */
+	FString GetFixedSlotFileName(int32 SlotNumber) const;
+	UPROPERTY(BlueprintAssignable, Category="Knight|Save")
+	FknightSlotDeleted OnSlotDeleted;
+
 	/** Reads a disk snapshot without changing the active profile. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Save")
 	bool GetFixedSlotInfo(int32 SlotNumber, bool& bExists, bool& bReadable, float& PlayTimeSeconds) const;
@@ -56,7 +66,7 @@ public:
 
 	/** Atomic inventory transactions wait for the previous snapshot and any failed-save recovery. */
 	UFUNCTION(BlueprintPure, Category="Knight|Save")
-	bool CanStartAtomicTransaction() const { return HasSelectedSlot() && !bSaveInFlight && !bSaveRecoveryPending; }
+	bool CanStartAtomicTransaction() const { return HasSelectedSlot() && !bSaveInFlight && !bSaveRecoveryPending && !IsSlotDeletionPending(); }
 
 	UFUNCTION(BlueprintPure, Category="Knight|Save")
 	bool IsSaveRecoveryPending() const { return bSaveRecoveryPending; }
@@ -96,6 +106,7 @@ public:
 #if WITH_EDITOR
 	/** Test hook: the next N saves complete as failures without writing a file. */
 	void DebugFailNextSaves(int32 Count) { DebugFailuresRemaining = FMath::Max(0, Count); }
+	void DebugFailNextDelete() { bDebugFailDelete = true; }
 #endif
 
 private:
@@ -115,6 +126,9 @@ private:
 	void LaunchSaveAttempt();
 	bool RetryFailedSave(float DeltaTime);
 	void HandleAsyncSaveFinished(const FString& Slot, int32 User, bool bSuccess);
+	void FinishSlotDeletion();
+	int32 PendingDeleteSlotNumber = 0;
+	FString PendingDeleteSlotName;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UknightSaveGame> SaveGame;
@@ -144,6 +158,7 @@ private:
 	FTSTicker::FDelegateHandle SaveRetryTickerHandle;
 #if WITH_EDITOR
 	int32 DebugFailuresRemaining = 0;
+	bool bDebugFailDelete = false;
 	FTimerHandle DebugFailureTimer;
 	void HandleDebugSaveFailure();
 #endif

@@ -324,7 +324,7 @@ void UKnightQuestMenuWidget::RefreshDetails()
     DetailBorder->SetVisibility(Quest ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     if (!Quest)
     {
-        auto* Empty = NewQuestText(WidgetTree,TEXT("TS_Knight_Body")); Empty->SetText(LOCTEXT("SelectQuest","지도에서 난이도 또는 탐색을 선택하세요.")); RewardRows->AddChildToVerticalBox(Empty);
+        auto* Empty = NewQuestText(WidgetTree,TEXT("TS_Knight_Body")); Empty->SetText(LOCTEXT("SelectQuest","지도에서 퀘스트를 선택하세요.")); RewardRows->AddChildToVerticalBox(Empty);
         DetailAvailability->SetVisibility(ESlateVisibility::Collapsed); LaunchButton->SetIsEnabled(false); return;
     }
     FString MissionName = Quest->DisplayName.ToString();

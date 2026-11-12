@@ -1,4 +1,6 @@
 #include "KnightTitleMenuWidget.h"
+#include "KnightMenuConfirmation.h"
+#include "Components/Button.h"
 
 #include "GameFlow/KnightGameFlowSubsystem.h"
 #include "CommonButtonBase.h"
@@ -46,12 +48,19 @@ void UKnightTitleMenuWidget::NativeOnInitialized()
 	if (Button_Slot1) Button_Slot1->OnFocusReceived().AddUObject(this, &ThisClass::HandleSlotFocused, 1);
 	if (Button_Slot2) Button_Slot2->OnFocusReceived().AddUObject(this, &ThisClass::HandleSlotFocused, 2);
 	if (Button_Slot3) Button_Slot3->OnFocusReceived().AddUObject(this, &ThisClass::HandleSlotFocused, 3);
+	int32 DeleteNumber = 0;
+	for (auto* Card : { Button_Slot1.Get(), Button_Slot2.Get(), Button_Slot3.Get() })
+	{
+		++DeleteNumber;
+		if (Card) Card->OnDeleteRequested.BindUObject(this, &ThisClass::RequestSlotDeletion, DeleteNumber);
+	}
 	if (Button_Settings) Button_Settings->OnClicked().AddUObject(this, &ThisClass::HandleSettingsClicked);
 	if (Button_Quit) Button_Quit->OnClicked().AddUObject(this, &ThisClass::HandleQuitClicked);
 }
 
 void UKnightTitleMenuWidget::NativeConstruct()
 {
+	bClosingTitle = false;
 	Super::NativeConstruct();
 	// Decided before the first page focus, so focus stays on the widget itself until the menu is shown.
 	const bool bCanWaitForKey = Txt_PressKey && VerticalBox_Menu;
@@ -69,6 +78,7 @@ void UKnightTitleMenuWidget::NativeConstruct()
 	if (UknightSaveSubsystem* const Save = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr)
 	{
 		Save->OnSaveFinished.AddUniqueDynamic(this, &ThisClass::HandleSaveFinished);
+		Save->OnSlotDeleted.AddUniqueDynamic(this, &ThisClass::HandleSlotDeleted);
 		if (Save->IsSaveInFlight()) SetStatusText(LOCTEXT("SaveBusy", "저장 작업이 끝날 때까지 기다려 주세요."));
 	}
 	RefreshSlots();
@@ -79,6 +89,9 @@ void UKnightTitleMenuWidget::NativeConstruct()
 
 void UKnightTitleMenuWidget::NativeDestruct()
 {
+	bClosingTitle = true;
+	if (DeleteModal.IsValid()) FKnightMenuConfirmation::Cancel.ExecuteIfBound(DeleteModal.Get());
+	DeleteModal.Reset(); DeleteSlotNumber = 0; bRestoreDeleteFocus = false;
 	if (VideoBackgroundWidget) VideoBackgroundWidget->Stop();
 	if (SettingsWidget)
 	{
@@ -88,6 +101,7 @@ void UKnightTitleMenuWidget::NativeDestruct()
 	if (UknightSaveSubsystem* const Save = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr)
 	{
 		Save->OnSaveFinished.RemoveDynamic(this, &ThisClass::HandleSaveFinished);
+		Save->OnSlotDeleted.RemoveDynamic(this, &ThisClass::HandleSlotDeleted);
 	}
 	Super::NativeDestruct();
 }
@@ -95,6 +109,16 @@ void UKnightTitleMenuWidget::NativeDestruct()
 void UKnightTitleMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (bRestoreDeleteFocus && !IsDeleteInputBlocked())
+	{
+		bRestoreDeleteFocus = false;
+		RefreshTravelControls();
+		UKnightSaveSlotCard* Cards[] = { Button_Slot1, Button_Slot2, Button_Slot3 };
+		auto* Card = Cards[FMath::Clamp(DeleteSlotNumber, 1, 3) - 1];
+		if (Card && Card->GetSlotView().State != EKnightSaveSlotState::Empty && Card->GetDeleteButton()) Card->GetDeleteButton()->SetFocus();
+		else FocusCurrentPage();
+		DeleteSlotNumber = 0;
+	}
 	if (!IsMenuShown())
 	{
 		TickIntro(InDeltaTime);
@@ -103,6 +127,8 @@ void UKnightTitleMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 
 FReply UKnightTitleMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (IsDeleteInputBlocked()) return FReply::Handled();
+	if (InKeyEvent.IsRepeat() && (InKeyEvent.GetKey() == EKeys::Enter || InKeyEvent.GetKey() == EKeys::Gamepad_FaceButton_Bottom)) return FReply::Handled();
 	// Before the menu every key only moves the intro on, Escape included (it would open settings otherwise).
 	if (!IsMenuShown())
 	{
@@ -112,6 +138,26 @@ FReply UKnightTitleMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometr
 	if (CurrentPage == EKnightTitlePage::SaveSelect)
 	{
 		const FKey Key = InKeyEvent.GetKey();
+		for (auto* Card : { Button_Slot1.Get(), Button_Slot2.Get(), Button_Slot3.Get() })
+		{
+			auto* Delete = Card ? Card->GetDeleteButton() : nullptr;
+			if (!Delete || !Delete->IsVisible() || !Card->GetIsEnabled()) continue;
+			const bool bDeleteFocused = Delete->HasUserFocus(GetOwningPlayer()) || Delete->HasUserFocusedDescendants(GetOwningPlayer());
+			if (bDeleteFocused && (Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom))
+			{
+				if (!InKeyEvent.IsRepeat()) Card->OnDeleteRequested.ExecuteIfBound();
+				return FReply::Handled();
+			}
+			if (bDeleteFocused && (Key == EKeys::Up || Key == EKeys::Gamepad_DPad_Up))
+			{
+				Card->SetUserFocus(GetOwningPlayer()); return FReply::Handled();
+			}
+			if (!bDeleteFocused && (Card->HasUserFocus(GetOwningPlayer()) || Card->HasUserFocusedDescendants(GetOwningPlayer()))
+				&& (Key == EKeys::Down || Key == EKeys::Gamepad_DPad_Down))
+			{
+				Delete->SetUserFocus(GetOwningPlayer()); return FReply::Handled();
+			}
+		}
 		const int32 Direction = (Key == EKeys::Left || Key == EKeys::Gamepad_DPad_Left) ? -1
 			: ((Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Right) ? 1 : 0);
 		if (Direction)
@@ -129,6 +175,7 @@ FReply UKnightTitleMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometr
 
 FReply UKnightTitleMenuWidget::NativeOnPreviewMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
+	if (IsDeleteInputBlocked()) return FReply::Handled();
 	if (!IsMenuShown())
 	{
 		AdvanceIntro();
@@ -269,6 +316,7 @@ bool UKnightTitleMenuWidget::ShowPage(EKnightTitlePage NewPage)
 
 bool UKnightTitleMenuWidget::ApplyPage(EKnightTitlePage NewPage, bool bAllowDuringTravel)
 {
+	if (IsDeleteInputBlocked() && !bAllowDuringTravel) return false;
 	if (!bAllowDuringTravel && (IsTravelPending() || bAwaitingInitialSave))
 	{
 		return false;
@@ -321,6 +369,7 @@ bool UKnightTitleMenuWidget::ApplyPage(EKnightTitlePage NewPage, bool bAllowDuri
 
 bool UKnightTitleMenuWidget::HandleBackRequested()
 {
+	if (IsDeleteInputBlocked()) return true;
 	if (CurrentPage == EKnightTitlePage::Settings && SettingsWidget) { SettingsWidget->RequestClose(); return true; }
 	return CurrentPage == EKnightTitlePage::Home ? ShowPage(EKnightTitlePage::Settings) : ShowPage(EKnightTitlePage::Home);
 }
@@ -417,7 +466,7 @@ void UKnightTitleMenuWidget::SetTravelControlsEnabled(bool bEnabled)
 	Super::SetTravelControlsEnabled(bEnabled);
 	UpdateVideoBackground();
 	const UknightSaveSubsystem* const Save = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
-	const bool bReady = bEnabled && !bAwaitingInitialSave && !(Save && Save->IsSaveInFlight());
+	const bool bReady = bEnabled && !bAwaitingInitialSave && !IsDeleteInputBlocked() && !(Save && (Save->IsSaveInFlight() || Save->IsSlotDeletionPending()));
 	if (Button_StartGame) Button_StartGame->SetIsEnabled(bReady && GetFlow() != nullptr);
 	if (Button_SaveSelect) Button_SaveSelect->SetIsEnabled(bReady);
 	if (Button_Settings) Button_Settings->SetIsEnabled(bReady);
@@ -449,8 +498,64 @@ void UKnightTitleMenuWidget::HandleSlot1Clicked() { SelectFixedSlot(1); }
 void UKnightTitleMenuWidget::HandleSlot2Clicked() { SelectFixedSlot(2); }
 void UKnightTitleMenuWidget::HandleSlot3Clicked() { SelectFixedSlot(3); }
 
+bool UKnightTitleMenuWidget::IsDeleteInputBlocked() const
+{
+	return DeleteModal.IsValid() || bDeletingSlot || FPlatformTime::Seconds() < DeleteInputReadyTime;
+}
+
+void UKnightTitleMenuWidget::RequestSlotDeletion(int32 SlotNumber)
+{
+	auto* Save = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
+	bool Exists = false, Readable = false; float Seconds = 0.f;
+	if (!Save || CurrentPage != EKnightTitlePage::SaveSelect || IsDeleteInputBlocked() || IsTravelPending()
+		|| bAwaitingInitialSave || !Save->GetFixedSlotInfo(SlotNumber, Exists, Readable, Seconds) || !Exists) return;
+	if (!FKnightMenuConfirmation::Show.IsBound())
+	{
+		SetStatusText(LOCTEXT("DeleteDialogUnavailable", "삭제 확인창을 열지 못했습니다.")); return;
+	}
+	DeleteSlotNumber = SlotNumber;
+	DeleteModal = FKnightMenuConfirmation::Show.Execute(GetOwningPlayer(), LOCTEXT("DeleteTitle", "저장 데이터 삭제"),
+		FText::Format(LOCTEXT("DeleteQuestion", "저장 {0} 데이터를 삭제하시겠습니까?\n삭제한 데이터는 복구할 수 없습니다."), FText::AsNumber(SlotNumber)),
+		LOCTEXT("DeleteAction", "삭제"), FKnightMenuConfirmationResult::CreateUObject(this, &ThisClass::HandleDeleteAnswer));
+	if (!DeleteModal.IsValid()) SetStatusText(LOCTEXT("DeleteDialogUnavailable", "삭제 확인창을 열지 못했습니다."));
+	RefreshTravelControls();
+}
+
+void UKnightTitleMenuWidget::HandleDeleteAnswer(bool bConfirmed)
+{
+	DeleteModal.Reset();
+	if (bClosingTitle) return;
+	DeleteInputReadyTime = FPlatformTime::Seconds() + .25;
+	bRestoreDeleteFocus = true;
+	if (bConfirmed)
+	{
+		bDeletingSlot = true;
+		SetStatusText(LOCTEXT("DeletingSlot", "저장 데이터를 삭제하는 중입니다."));
+		auto* Save = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
+		if (!Save || !Save->DeleteFixedSlot(DeleteSlotNumber)) HandleSlotDeleted(DeleteSlotNumber, false);
+	}
+	RefreshTravelControls();
+}
+
+void UKnightTitleMenuWidget::HandleSlotDeleted(int32 SlotNumber, bool bSuccess)
+{
+	if (bClosingTitle) return;
+	bDeletingSlot = false;
+	DeleteSlotNumber = SlotNumber;
+	DeleteInputReadyTime = FPlatformTime::Seconds() + .25;
+	bRestoreDeleteFocus = true;
+	if (bSuccess)
+	{
+		RefreshSlots(); // Never display an empty card before the platform delete succeeds.
+		SetStatusText(LOCTEXT("DeleteSuccess", "저장 데이터를 삭제했습니다."));
+	}
+	else SetStatusText(LOCTEXT("DeleteFailure", "저장 데이터를 삭제하지 못했습니다. 다시 시도해 주세요."));
+	RefreshTravelControls();
+}
+
 void UKnightTitleMenuWidget::HandleSlotFocused(int32 SlotNumber)
 {
+	if (IsDeleteInputBlocked()) return;
 	SelectedSlotNumber = FMath::Clamp(SlotNumber, 1, 3);
 	int32 Number = 0;
 	for (UKnightSaveSlotCard* Card : { Button_Slot1.Get(), Button_Slot2.Get(), Button_Slot3.Get() })
@@ -463,18 +568,17 @@ void UKnightTitleMenuWidget::HandleSlotFocused(int32 SlotNumber)
 namespace
 {
 	/**
-	 * Read-only access to a fixed slot's file. Mirrors the slot names in UknightSaveSubsystem (1 = KnightProgress,
-	 * 2/3 = KnightProgress_Slot2/3). Editor save tests use their own namespace and simply show as empty here.
+	 * Use the save system's exact fixed-slot name for both metadata and deletion, including isolated test names.
 	 */
-	FString FixedSlotFileName(int32 SlotNumber)
+	FString FixedSlotFileName(const UknightSaveSubsystem* Save, int32 SlotNumber)
 	{
-		return SlotNumber == 1 ? FString(TEXT("KnightProgress")) : FString::Printf(TEXT("KnightProgress_Slot%d"), SlotNumber);
+		return Save ? Save->GetFixedSlotFileName(SlotNumber) : FString();
 	}
 
 	/** Local time the slot was last written; the save has no timestamp of its own. */
-	FDateTime GetSlotFileTime(int32 SlotNumber)
+	FDateTime GetSlotFileTime(const UknightSaveSubsystem* Save, int32 SlotNumber)
 	{
-		const FString Path = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SaveGames"), FixedSlotFileName(SlotNumber) + TEXT(".sav"));
+		const FString Path = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SaveGames"), FixedSlotFileName(Save, SlotNumber) + TEXT(".sav"));
 		const FDateTime Utc = IFileManager::Get().GetTimeStamp(*Path);
 		return Utc == FDateTime::MinValue() ? Utc : Utc + (FDateTime::Now() - FDateTime::UtcNow());
 	}
@@ -500,8 +604,8 @@ void UKnightTitleMenuWidget::RefreshSlots()
 		if (View.State == EKnightSaveSlotState::Ready)
 		{
 			View.PlayTimeSeconds = Seconds;
-			View.LastPlayed = GetSlotFileTime(Number);
-			const UknightSaveGame* const Data = Cast<UknightSaveGame>(UGameplayStatics::LoadGameFromSlot(FixedSlotFileName(Number), UknightSaveSubsystem::UserIndex));
+			View.LastPlayed = GetSlotFileTime(Save, Number);
+			const UknightSaveGame* const Data = Cast<UknightSaveGame>(UGameplayStatics::LoadGameFromSlot(FixedSlotFileName(Save, Number), UknightSaveSubsystem::UserIndex));
 			if (Data)
 			{
 				for (const TPair<FName, FknightStageRecord>& Record : Data->StageRecords)
@@ -530,7 +634,7 @@ int32 UKnightTitleMenuWidget::FindLatestSlot() const
 		bool bReadable = false;
 		float Seconds = 0.f;
 		if (!Save->GetFixedSlotInfo(Number, bExists, bReadable, Seconds) || !bExists || !bReadable) continue;
-		const FDateTime FileTime = GetSlotFileTime(Number);
+		const FDateTime FileTime = GetSlotFileTime(Save, Number);
 		if (Latest == 0 || FileTime > LatestTime)
 		{
 			Latest = Number;
@@ -543,7 +647,8 @@ int32 UKnightTitleMenuWidget::FindLatestSlot() const
 void UKnightTitleMenuWidget::SelectFixedSlot(int32 SlotNumber)
 {
 	UknightSaveSubsystem* const Save = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
-	if (!Save || IsTravelPending() || bAwaitingInitialSave || Save->IsSaveInFlight())
+	if (IsDeleteInputBlocked()) return;
+	if (!Save || IsTravelPending() || bAwaitingInitialSave || Save->IsSaveInFlight() || Save->IsSlotDeletionPending())
 	{
 		SetStatusText(LOCTEXT("ProfileBusy", "저장 작업이 끝날 때까지 기다려 주세요."));
 		return;
@@ -578,6 +683,7 @@ void UKnightTitleMenuWidget::SelectFixedSlot(int32 SlotNumber)
 
 void UKnightTitleMenuWidget::HandleSaveFinished(bool bSuccess)
 {
+	if (IsDeleteInputBlocked()) return;
 	const bool bWasCreating = bAwaitingInitialSave;
 	bAwaitingInitialSave = false;
 	RefreshTravelControls();
