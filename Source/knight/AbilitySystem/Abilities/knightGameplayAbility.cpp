@@ -159,7 +159,11 @@ void UknightGameplayAbility::StartMechTiming(UAnimMontage* Montage, float BaseRa
 	{
 		return;
 	}
-	ActiveMechTiming = FknightMechAttackTiming::Start(Anim, Montage, BaseRate, ASC->GetMechTimingSettings(),
+	// 공격마다 락 길이·시작 시점을 조정한다(MechLockTimeScale, MechLockLeadTimeOffset).
+	FknightMechTimingSettings Settings = ASC->GetMechTimingSettings();
+	Settings.LockTime *= FMath::Max(MechLockTimeScale, 0.f);
+	Settings.LockLeadTime = FMath::Max(0.f, Settings.LockLeadTime + MechLockLeadTimeOffset);
+	ActiveMechTiming = FknightMechAttackTiming::Start(Anim, Montage, BaseRate, Settings,
 		ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded), GetCameraKickScale());
 }
 

@@ -112,6 +112,7 @@ namespace knightGameplayTags
 	// 애니메이션 구간
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combo);
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Cancel);
+	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_AttackCancel);
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_MeleeTrace);
 
 	// 게임플레이 이벤트

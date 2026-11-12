@@ -87,6 +87,23 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
 	TArray<TObjectPtr<UAnimMontage>> OneHandedRandomAttackMontages;
 
+	/**
+	 * 개발용(모션 전시 맵 콤보 비교). 켜면 무작위 목록(RandomAttackMontages·OneHandedRandomAttackMontages)은
+	 * 전시 나이트(액터 태그 ShowcaseRandomIndex=N)만 그 N번째를 쓰고, 다른 캐릭터(플레이어)는 무작위로 고르지 않는다.
+	 * 플레이어는 콘솔 knight.Player.ComboVariant가 0 이상이면 목록의 그 번째, -1(기본)이면 AttackMontage·OneHandedAttackMontage.
+	 * 전시 감독의 디테일 '플레이어 콤보'로도 바꾼다. 양손 콤보 후보를 비교하는 동안 GA_Knight_Attack_1~4가 켠다.
+	 * 패링 반격처럼 게임에서 무작위를 쓰는 GA는 끈 채로 둔다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack")
+	bool bRandomMontagesShowcaseOnly = false;
+
+	/**
+	 * 양손 스탠스에서만 쓰는 역경직(히트 스톱, 초). 0이면 HitParams.HitStopDuration 그대로(한손·양손 같음).
+	 * 한손·양손이 같은 GA를 쓰는 공격(GA_Knight_Attack_1~4)에서 양손만 더 무겁게 할 때 쓴다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack", meta=(ClampMin=0, Units="s"))
+	float TwoHandedHitStopDuration = 0.f;
+
 	UPROPERTY(EditDefaultsOnly, Category="Attack", meta=(ClampMin=0.01))
 	float PlayRate = 1.f;
 
@@ -333,6 +350,9 @@ protected:
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 
 private:
+	/** 스탠스 보정(GetStanceScaledHitParams)에 양손 역경직(TwoHandedHitStopDuration)까지 넣은 이번 공격의 판정 값. */
+	FknightMeleeHitParams GetAttackHitParams() const;
+
 	/** ComboGraceTime 동안 콤보 단계 태그를 루즈 태그로 남긴다. */
 	void KeepComboStepTags();
 

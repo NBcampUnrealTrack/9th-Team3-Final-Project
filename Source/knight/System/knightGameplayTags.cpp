@@ -86,6 +86,7 @@ namespace knightGameplayTags
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Window_Combo, "Window.Combo", "Buffered attack input may chain into the next attack.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Window_Cancel, "Window.Cancel", "Buffered evasive input may cancel the current action.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Window_AttackCancel, "Window.AttackCancel", "A buffered light attack ends the current attack so the combo restarts (opens a little before Window.Cancel).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Window_MeleeTrace, "Window.MeleeTrace", "Weapon traces are active.");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Melee_Hit, "Event.Melee.Hit", "A melee trace hit a valid target.");

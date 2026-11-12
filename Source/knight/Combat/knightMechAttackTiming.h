@@ -5,7 +5,7 @@
 //   준비(Windup)  : 몽타주 시작 ~ 판정 LockLeadTime 전      → 배속 x WindupRate (조금 느리게, 무게감)
 //   락(Lock)      : 위 지점에서 LockTime(실제 초) 동안       → 배속 x LockRate (거의 정지, 모터가 힘을 모음). LockTime 0이면 없음(기본)
 //   버스트(Burst) : 락이 끝난 뒤 ~ 판정 끝                    → 배속 x BurstRate (빠르게) + 추진기 분사·작은 흔들림
-//   스톱(Stop)    : 판정 끝에서 StopTime(실제 초) 동안        → 배속 x StopRate (뚝 멈춤) + 증기 배출
+//   스톱(Stop)    : 판정 끝에서 StopTime(실제 초) 동안        → 배속 x StopRate (뚝 멈춤) + 증기 배출 (양손은 StopTime x TwoHandedStopScale)
 //   후딜(Recovery): 그 뒤                                     → 원래 배속
 // 원래 배속(어빌리티가 정한 PlayRate x 공격 배속 x 스탠스)을 기준으로 곱하므로 스탠스·공격 배속 설정과 같이 쓴다.
 // 판정·콤보·캔슬 창은 몽타주 노티파이라 배속을 따라 함께 움직인다.
@@ -74,6 +74,13 @@ struct KNIGHT_API FknightMechTimingSettings
 
 	UPROPERTY(EditAnywhere, Category="Mech Timing", meta=(ClampMin=0.1, ClampMax=2))
 	float TwoHandedBurstScale = 0.92f;
+
+	/**
+	 * 양손 스탠스: 판정 끝 '뚝 멈춤'(StopTime)을 몇 배로 길게 할지. 양손 공격이 맞은 뒤 더 묵직하게 멈춘다. 1이면 한손과 같다.
+	 * 바뀔 수 있는 값(무게감 조절). 몽타주 Knight Play Rate 구간을 넣을 때는 늘어난 멈춤이 끝나는 지점에서 떼어 둔다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Mech Timing", meta=(ClampMin=0.1, ClampMax=4))
+	float TwoHandedStopScale = 1.5f;
 
 	/** 버스트 순간 추진기 분사. 비우면 없음. 예: NS_Knight_BackBoost. */
 	UPROPERTY(EditAnywhere, Category="Mech Timing|Effects")

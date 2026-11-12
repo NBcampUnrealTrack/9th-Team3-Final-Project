@@ -198,6 +198,20 @@ protected:
 	float CameraKickScale = 1.f;
 
 	/**
+	 * 이 공격의 기계식 타이밍 락(휘두르기 직전 멈칫) 길이 배율. ASC MechTiming.LockTime에 곱한다.
+	 * 1 = 공용 값 그대로, 0 = 이 공격은 락 없음(예: 양손 4타 점프 내려찍기는 공중에서 멈추지 않게). 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Attack Feel", meta=(ClampMin=0, ClampMax=3))
+	float MechLockTimeScale = 1.f;
+
+	/**
+	 * 이 공격의 락을 공용 시점(판정 시작 LockLeadTime 전)보다 이만큼 더 일찍 건다(몽타주 초, 음수면 늦게).
+	 * 칼을 다 들어 올린 순간이 판정보다 이른 동작(예: 1타)에서 락이 늦게 걸려 내려치기 시작한 뒤 멈추는 것을 맞춘다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Attack Feel", meta=(Units="s"))
+	float MechLockLeadTimeOffset = 0.f;
+
+	/**
 	 * 끄면 이 공격은 스탠스 피해·그로기 보정(GetStanceScaledHitParams)을 받지 않는다. 속도·행동 에너지 보정은 그대로.
 	 * 패링 반격처럼 나가는 횟수가 보스 공격에 달린 공격용: 한손이 빨라도 더 나가지 않아서 양손 배율이 그냥 이득이 됐다.
 	 * GA_Knight_ParryCounter가 끈다.
