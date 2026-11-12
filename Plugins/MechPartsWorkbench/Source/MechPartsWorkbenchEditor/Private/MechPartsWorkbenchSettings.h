@@ -131,6 +131,14 @@ public:
 	float RegionHeadCaptureOffset = 0.f;
 
 	/**
+	 * 머리 높이 위에 남은 몸통 조각 가운데 머리에만 붙어 있는 것(아래 몸통과 이어지지 않음)을 머리로 옮긴다.
+	 * 끄면 머리 파츠를 껴서 머리를 숨겼을 때 그 조각들이 머리 둘레 공중에 남는다. 아래에서 이어져 올라온 목 가드는 켜도 몸통에 남는다.
+	 * 바꾸면 다시 나눠야 반영된다.
+	 */
+	UPROPERTY(config, EditAnywhere, Category="Body Regions")
+	bool bRegionHeadTakesFloatingPieces = true;
+
+	/**
 	 * (2026-10-12) '뼈대에 입히기'를 할 때 천 시뮬레이션도 만든다 (망토·치마 자락이 흔들림).
 	 * 파츠를 감싼 매끈한 천 계산용 메시(LOD1)로 천을 계산하고 원래 메시가 그걸 따라간다. 다시 구우면 천도 새로 만든다. 갑옷처럼 딱딱한 파츠는 끈다.
 	 */

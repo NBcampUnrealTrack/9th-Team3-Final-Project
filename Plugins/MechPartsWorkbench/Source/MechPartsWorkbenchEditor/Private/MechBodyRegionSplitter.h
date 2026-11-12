@@ -42,7 +42,16 @@ namespace MechBodyRegionSplitter
 		 */
 		float HeadCaptureRadius = 20.f;
 		float HeadCaptureOffset = 0.f;
+
+		/**
+		 * 머리 높이 위에 남은 몸통 삼각형 가운데 머리에만 붙어 있는 조각(아래 몸통과 이어지지 않음)을 머리로 옮긴다.
+		 * 끄면 머리 파츠를 껴서 머리를 숨겼을 때 그 조각들이 머리 둘레 공중에 남는다. 아래에서 이어져 올라온 목 가드는 켜도 몸통에 남는다.
+		 */
+		bool bHeadTakesFloatingPieces = true;
 	};
+
+	/** 미리보기 설정(Body Regions)의 값으로 채운 시작 뼈·비율. */
+	FRootBones MakeRootsFromSettings();
 
 	/** 결과를 저장할 폴더 = 원본 메시 폴더/BodyRegions. */
 	FString GetOutputFolder(const USkeletalMesh* SourceMesh);

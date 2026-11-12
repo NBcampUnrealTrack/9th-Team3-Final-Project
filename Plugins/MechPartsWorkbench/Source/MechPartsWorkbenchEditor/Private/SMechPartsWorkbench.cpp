@@ -1292,16 +1292,7 @@ void SMechPartsWorkbench::SplitBodyRegions()
 		return;
 	}
 
-	MechBodyRegionSplitter::FRootBones Roots;
-	Roots.Head = Settings->RegionHeadRootBones;
-	Roots.ArmLeft = Settings->RegionArmLeftRootBones;
-	Roots.ArmRight = Settings->RegionArmRightRootBones;
-	Roots.LegLeft = Settings->RegionLegLeftRootBones;
-	Roots.LegRight = Settings->RegionLegRightRootBones;
-	Roots.ArmSplitRatio = Settings->RegionArmSplitRatio;
-	Roots.LegSplitRatio = Settings->RegionLegSplitRatio;
-	Roots.HeadCaptureRadius = Settings->RegionHeadCaptureRadius;
-	Roots.HeadCaptureOffset = Settings->RegionHeadCaptureOffset;
+	const MechBodyRegionSplitter::FRootBones Roots = MechBodyRegionSplitter::MakeRootsFromSettings();
 	FText Error;
 	const UMechBodyRegionSet* const RegionSet = MechBodyRegionSplitter::Split(MechMesh, Roots, Error);
 	if (!RegionSet)
