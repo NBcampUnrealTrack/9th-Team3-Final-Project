@@ -232,6 +232,12 @@ namespace knightMonsterFX
 		bool bRandomColorSeed = false;
 		/** 0 이상이면 시스템의 OnceDuration 대신 이 레이어만 이 시간(초) 동안 생성한다(한 번에 끝나는 시스템에서 잔불처럼 오래 남는 레이어용). */
 		float OnceDuration = -1.f;
+		/** X가 0보다 크면 로컬 XY 평면의 링(반지름 X~Y cm)에서 생긴다. bShell이면 같은 반지름의 구 껍질에서 생긴다. BoxSize보다 먼저 본다. */
+		FVector2f RingRadius = FVector2f::ZeroVector;
+		bool bShell = false;
+		/** 0이 아니면 PointOrigin에서 멀어지는 방향으로 이 속력(cm/s)을 준다. 음수면 그 점으로 빨려 든다. bUseVelocity보다 먼저 본다. */
+		FVector2f PointSpeed = FVector2f::ZeroVector;
+		FVector3f PointOrigin = FVector3f::ZeroVector;
 	};
 
 	void SetCurve(FRichCurve& Curve, const TArray<TPair<float, float>>& Keys)
@@ -308,7 +314,19 @@ namespace knightMonsterFX
 		}
 		if (UNiagaraStatelessModule_ShapeLocation* const Shape = Get<UNiagaraStatelessModule_ShapeLocation>(Emitter))
 		{
-			if (Layer.BoxSize.IsNearlyZero())
+			if (Layer.RingRadius.X > 0.f && Layer.bShell)
+			{
+				Shape->ShapePrimitive = ENSM_ShapePrimitive::Sphere;
+				Shape->SphereRadius.InitRange(Layer.RingRadius.X * ToLocal, Layer.RingRadius.Y * ToLocal);
+			}
+			else if (Layer.RingRadius.X > 0.f)
+			{
+				Shape->ShapePrimitive = ENSM_ShapePrimitive::Ring;
+				Shape->RingRadius.InitRange(Layer.RingRadius.X * ToLocal, Layer.RingRadius.Y * ToLocal);
+				Shape->DiscCoverage.InitConstant(0.f);
+				Shape->ShapeRotation.InitConstant(FRotator3f::ZeroRotator);
+			}
+			else if (Layer.BoxSize.IsNearlyZero())
 			{
 				Shape->ShapePrimitive = ENSM_ShapePrimitive::Sphere;
 				Shape->SphereRadius.InitConstant(Layer.SpawnRadius * ToLocal);
@@ -319,7 +337,16 @@ namespace knightMonsterFX
 				Shape->BoxSize.InitConstant(Layer.BoxSize * ToLocal);
 			}
 		}
-		if (UNiagaraStatelessModule_AddVelocity* const Velocity = Get<UNiagaraStatelessModule_AddVelocity>(Emitter))
+		UNiagaraStatelessModule_AddVelocity* const PointVelocity = Layer.PointSpeed.IsNearlyZero() ? nullptr : Get<UNiagaraStatelessModule_AddVelocity>(Emitter);
+		if (PointVelocity)
+		{
+			PointVelocity->VelocityType = ENSM_VelocityType::FromPoint;
+			PointVelocity->CoordinateSpace = ENiagaraCoordinateSpace::Local;
+			PointVelocity->PointOrigin = Layer.PointOrigin * ToLocal;
+			PointVelocity->PointVelocityDistribution.InitRange(Layer.PointSpeed.X * ToLocal, Layer.PointSpeed.Y * ToLocal);
+			PointVelocity->PointVelocityScale.InitConstant(1.f);
+		}
+		else if (UNiagaraStatelessModule_AddVelocity* const Velocity = Get<UNiagaraStatelessModule_AddVelocity>(Emitter))
 		{
 			FVector3f Min, Max;
 			if (Layer.bUseVelocity)
@@ -1006,6 +1033,238 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkFireballImpactSystem(const FSt
 	const FSpriteLayer Layers[] = { Scorch, Smoke, Rim, Body, Core, Embers };
 	const float Margin = Radius * 4.f;
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -Margin), FVector(Margin, Margin, Margin * 2.f), Burst);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial,
+	UMaterialInterface* BodyMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius, float OwnerScale)
+{
+	using namespace knightMonsterFX;
+	if (!GlowMaterial)
+	{
+		return nullptr;
+	}
+	// 빨려 드는 입자는 가운데에 닿을 즈음 수명이 끝나게 한다(속력 x 수명 = 반지름).
+	const float InflowTime = 0.9f;
+	const FVector2f InflowSpeed(-Radius / InflowTime * 1.05f, -Radius / InflowTime * 0.9f);
+
+	// 가슴에서 맥박처럼 달아오르는 불씨 빛.
+	FSpriteLayer Glow{ TEXT("Glow"), GlowMaterial, 24.f, {0.35f, 0.55f}, {500.f, 500.f}, {800.f, 800.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 0.7f}, {0.5f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.25f, 0.9f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 1.2f} },
+		ENiagaraSpriteAlignment::Unaligned, 2 };
+	Glow.bUseVelocity = true;
+	Glow.SpawnRadius = 60.f;
+
+	// 몸을 감싸고 천천히 오르는 검은 불(기운).
+	FSpriteLayer Aura{ TEXT("Aura"), BodyMaterial, 30.f, {0.8f, 1.2f}, {350.f, 350.f}, {600.f, 600.f}, {0.f, 0.f}, 0.f, 250.f, 0.6f, 150.f, 0.004f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.2f, 0.7f}, {1.f, 0.f} }, { {0.f, 0.5f}, {0.4f, 1.f}, {1.f, 1.6f} },
+		ENiagaraSpriteAlignment::Unaligned, 1 };
+	Aura.bUseVelocity = true;
+	Aura.VelocityMin = FVector3f(-60.f, -60.f, 0.f);
+	Aura.VelocityMax = FVector3f(60.f, 60.f, 120.f);
+	Aura.SpawnRadius = 400.f;
+
+	// 둘레에서 가슴으로 빨려 드는 검은 연기 결.
+	FSpriteLayer Inflow{ TEXT("Inflow"), SmokeMaterial, 60.f, {InflowTime * 0.8f, InflowTime * 0.95f}, {450.f, 450.f}, {750.f, 750.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 0.08f}, {1.f, 0.05f} }, { {0.f, 0.f}, {0.3f, 0.6f}, {0.8f, 0.5f}, {1.f, 0.f} }, { {0.f, 1.4f}, {1.f, 0.4f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Inflow.RingRadius = FVector2f(Radius * 0.75f, Radius);
+	Inflow.bShell = true;
+	Inflow.PointSpeed = InflowSpeed;
+
+	// 같은 길로 빨려 드는 불씨 줄기(속도 방향으로 늘인다).
+	FSpriteLayer Streaks{ TEXT("Streaks"), EmberMaterial, 140.f, {InflowTime * 0.8f, InflowTime * 0.95f}, {30.f, 350.f}, {55.f, 650.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.2f, 1.f}, {0.85f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 3 };
+	Streaks.RingRadius = FVector2f(Radius * 0.6f, Radius);
+	Streaks.bShell = true;
+	Streaks.PointSpeed = InflowSpeed;
+
+	const FSpriteLayer Layers[] = { Inflow, Aura, Glow, Streaks };
+	const float Margin = Radius * 1.3f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, OwnerScale, FVector(-Margin), FVector(Margin));
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltFieldSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial,
+	UMaterialInterface* RimMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius, float Duration)
+{
+	using namespace knightMonsterFX;
+	if (!BodyMaterial)
+	{
+		return nullptr;
+	}
+	// 둘레 길이에 맞춰 생성량을 정한다(반지름 4500 기준).
+	const float Density = Radius / 4500.f;
+	const FVector2f Edge(Radius * 0.985f, Radius * 1.015f);
+
+	// 피해 범위 경계에 낮게 타오르는 불씨 빛 띠.
+	FSpriteLayer EdgeRim{ TEXT("EdgeRim"), RimMaterial, 320.f * Density, {0.7f, 1.f}, {500.f, 500.f}, {800.f, 800.f}, {0.f, 0.f}, 0.f, 150.f, 0.8f, 120.f, 0.004f,
+		{ {0.f, 1.f}, {1.f, 0.5f} }, { {0.f, 0.f}, {0.15f, 1.f}, {0.6f, 0.6f}, {1.f, 0.f} }, { {0.f, 0.6f}, {0.3f, 1.f}, {1.f, 1.6f} },
+		ENiagaraSpriteAlignment::Unaligned, 1 };
+	EdgeRim.RingRadius = Edge;
+	EdgeRim.bUseVelocity = true;
+	EdgeRim.VelocityMin = FVector3f(-40.f, -40.f, 80.f);
+	EdgeRim.VelocityMax = FVector3f(40.f, 40.f, 420.f);
+	EdgeRim.OnceDuration = Duration;
+
+	// 띠 위의 검은 불.
+	FSpriteLayer EdgeBody = EdgeRim;
+	EdgeBody.Name = TEXT("EdgeBody");
+	EdgeBody.Material = BodyMaterial;
+	EdgeBody.Rate = 200.f * Density;
+	EdgeBody.SizeMin = FVector2f(550.f, 550.f);
+	EdgeBody.SizeMax = FVector2f(850.f, 850.f);
+	EdgeBody.ColorKeys = { {0.f, 1.f}, {1.f, 1.f} };
+	EdgeBody.AlphaKeys = { {0.f, 0.f}, {0.4f, 0.4f}, {0.8f, 0.85f}, {1.f, 0.f} };
+	EdgeBody.SortOrder = 2;
+
+	// 경계선을 바닥에 그리는 불씨 빛(위에서 봐도, 멀리서 봐도 선으로 읽힌다).
+	FSpriteLayer EdgeGlow{ TEXT("EdgeGlow"), RimMaterial, 260.f * Density, {0.8f, 1.2f}, {700.f, 700.f}, {1000.f, 1000.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 0.9f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.2f, 0.8f}, {0.7f, 0.6f}, {1.f, 0.f} }, { {0.f, 0.8f}, {1.f, 1.1f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	EdgeGlow.RingRadius = Edge;
+	EdgeGlow.bUseVelocity = true;
+	EdgeGlow.bFaceUp = true;
+	EdgeGlow.OnceDuration = Duration;
+
+	// 바닥을 쓸며 가운데로 빨려 드는 검은 연기(기운을 거둬들임).
+	FSpriteLayer Inflow{ TEXT("Inflow"), SmokeMaterial, 70.f * Density, {1.8f, 2.6f}, {600.f, 600.f}, {1000.f, 1000.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 0.08f}, {1.f, 0.05f} }, { {0.f, 0.f}, {0.25f, 0.35f}, {0.8f, 0.3f}, {1.f, 0.f} }, { {0.f, 1.2f}, {1.f, 0.6f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Inflow.RingRadius = FVector2f(Radius * 0.35f, Radius);
+	Inflow.PointSpeed = FVector2f(-Radius * 0.32f, -Radius * 0.22f);
+	Inflow.PointOrigin = FVector3f(0.f, 0.f, 0.f);
+	Inflow.OnceDuration = Duration;
+
+	// 경계에서 튀어 오르는 불티.
+	FSpriteLayer Embers{ TEXT("Embers"), EmberMaterial, 200.f * Density, {0.6f, 1.1f}, {14.f, 40.f}, {24.f, 80.f}, {0.f, 0.f}, 0.f, 0.f, 0.4f, 250.f, 0.004f,
+		{ {0.f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.7f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 3 };
+	Embers.RingRadius = Edge;
+	Embers.bUseVelocity = true;
+	Embers.VelocityMin = FVector3f(-150.f, -150.f, 300.f);
+	Embers.VelocityMax = FVector3f(150.f, 150.f, 800.f);
+	Embers.OnceDuration = Duration;
+
+	const FSpriteLayer Layers[] = { EdgeGlow, Inflow, EdgeRim, EdgeBody, Embers };
+	const float Margin = Radius * 1.1f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -300.f), FVector(Margin, Margin, 1500.f), Duration);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltBlastSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial,
+	UMaterialInterface* RimMaterial, UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial,
+	UMaterialInterface* ScorchMaterial, float Radius)
+{
+	using namespace knightMonsterFX;
+	if (!BodyMaterial)
+	{
+		return nullptr;
+	}
+	// 판정은 한 순간에 반경 전체에 난다. 충격파가 Radius까지 WaveTime 안에 닿아야 멀리 있는 플레이어에게도 맞는 순간과 어긋나지 않는다.
+	const float Burst = 0.1f;
+	const float WaveTime = 0.45f;
+	const float WaveSpeed = Radius / WaveTime;
+
+	// 가운데서 한 번 번쩍이는 빛.
+	FSpriteLayer Flash{ TEXT("Flash"), CoreMaterial, 120.f, {0.25f, 0.35f}, {Radius * 0.45f, Radius * 0.45f}, {Radius * 0.55f, Radius * 0.55f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 1.6f}, {1.f, 0.6f} }, { {0.f, 1.f}, {0.3f, 0.7f}, {1.f, 0.f} }, { {0.f, 0.4f}, {1.f, 1.2f} },
+		ENiagaraSpriteAlignment::Unaligned, 5 };
+	Flash.bUseVelocity = true;
+	Flash.SpawnRadius = 50.f;
+	Flash.OnceDuration = 0.05f;
+
+	// 바닥을 따라 반경 끝까지 내달리는 불씨 빛 충격파.
+	FSpriteLayer WaveRim{ TEXT("WaveRim"), RimMaterial, 2600.f, {WaveTime * 1.05f, WaveTime * 1.25f}, {900.f, 900.f}, {1400.f, 1400.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 1.3f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.04f, 1.f}, {0.85f, 0.8f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 1.8f} },
+		ENiagaraSpriteAlignment::Unaligned, 2 };
+	WaveRim.RingRadius = FVector2f(200.f, 400.f);
+	WaveRim.PointSpeed = FVector2f(WaveSpeed * 0.95f, WaveSpeed * 1.05f);
+	WaveRim.PointOrigin = FVector3f(0.f, 0.f, 0.f);
+	WaveRim.OnceDuration = Burst;
+
+	// 충격파를 뒤따르는 검은 불.
+	FSpriteLayer WaveBody = WaveRim;
+	WaveBody.Name = TEXT("WaveBody");
+	WaveBody.Material = BodyMaterial;
+	WaveBody.Rate = 1800.f;
+	WaveBody.SizeMin = FVector2f(1000.f, 1000.f);
+	WaveBody.SizeMax = FVector2f(1500.f, 1500.f);
+	WaveBody.PointSpeed = FVector2f(WaveSpeed * 0.8f, WaveSpeed * 0.92f);
+	WaveBody.ColorKeys = { {0.f, 1.f}, {1.f, 1.f} };
+	WaveBody.AlphaKeys = { {0.f, 0.f}, {0.08f, 0.85f}, {0.8f, 0.7f}, {1.f, 0.f} };
+	WaveBody.SortOrder = 3;
+
+	// 바닥에 눕힌 빛 고리: 위에서 봐도 충격파 테두리가 선으로 보인다.
+	FSpriteLayer WaveFlat = WaveRim;
+	WaveFlat.Name = TEXT("WaveFlat");
+	WaveFlat.Rate = 2200.f;
+	WaveFlat.SizeMin = FVector2f(1100.f, 1100.f);
+	WaveFlat.SizeMax = FVector2f(1600.f, 1600.f);
+	WaveFlat.bFaceUp = true;
+	WaveFlat.SortOrder = 1;
+
+	// 충격파 앞에서 튀는 불티 줄기.
+	FSpriteLayer WaveEmbers{ TEXT("WaveEmbers"), EmberMaterial, 1600.f, {WaveTime * 0.9f, WaveTime * 1.2f}, {50.f, 500.f}, {90.f, 1000.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 0.7f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.8f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.7f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 4 };
+	WaveEmbers.RingRadius = FVector2f(200.f, 400.f);
+	WaveEmbers.PointSpeed = FVector2f(WaveSpeed * 1.f, WaveSpeed * 1.2f);
+	WaveEmbers.PointOrigin = FVector3f(0.f, 0.f, -80.f);
+	WaveEmbers.OnceDuration = Burst;
+
+	// 지나간 자리에 남아 굴러가다 피어오르는 그을음.
+	FSpriteLayer Roll{ TEXT("Roll"), SmokeMaterial, 300.f, {2.f, 3.f}, {800.f, 800.f}, {1400.f, 1400.f}, {0.f, 0.f}, 0.f, 150.f, 1.2f, 150.f, 0.002f,
+		{ {0.f, 0.08f}, {1.f, 0.05f} }, { {0.f, 0.f}, {0.1f, 0.6f}, {1.f, 0.f} }, { {0.f, 0.5f}, {1.f, 2.f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Roll.RingRadius = FVector2f(300.f, 600.f);
+	Roll.PointSpeed = FVector2f(Radius * 0.5f, Radius * 1.f);
+	Roll.PointOrigin = FVector3f(0.f, 0.f, 0.f);
+	Roll.OnceDuration = 0.2f;
+
+	// 가운데서 솟구치는 검은 불기둥과 그 속의 불씨 빛.
+	FSpriteLayer Column{ TEXT("Column"), BodyMaterial, 45.f, {0.6f, 0.9f}, {700.f, 700.f}, {1100.f, 1100.f}, {0.f, 0.f}, 0.f, 0.f, 1.2f, 200.f, 0.002f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.3f, 0.3f}, {0.6f, 0.65f}, {1.f, 0.f} }, { {0.f, 0.5f}, {0.3f, 1.f}, {1.f, 1.8f} },
+		ENiagaraSpriteAlignment::Unaligned, 3 };
+	Column.bUseVelocity = true;
+	Column.VelocityMin = FVector3f(-900.f, -900.f, 2500.f);
+	Column.VelocityMax = FVector3f(900.f, 900.f, 5000.f);
+	Column.SpawnRadius = 400.f;
+	Column.OnceDuration = 0.3f;
+
+	FSpriteLayer ColumnRim = Column;
+	ColumnRim.Name = TEXT("ColumnRim");
+	ColumnRim.Material = RimMaterial;
+	ColumnRim.Rate = 260.f;
+	ColumnRim.SizeMin = FVector2f(800.f, 800.f);
+	ColumnRim.SizeMax = FVector2f(1250.f, 1250.f);
+	ColumnRim.ColorKeys = { {0.f, 1.4f}, {1.f, 0.5f} };
+	ColumnRim.AlphaKeys = { {0.f, 0.f}, {0.05f, 1.f}, {0.55f, 0.6f}, {1.f, 0.f} };
+	ColumnRim.SortOrder = 2;
+
+	// 범위 안에 잠깐 흩날리는 불티.
+	FSpriteLayer Embers{ TEXT("Embers"), EmberMaterial, 260.f, {1.f, 2.f}, {10.f, 28.f}, {18.f, 56.f}, {0.f, 0.f}, 0.f, 0.f, 0.5f, 250.f, 0.003f,
+		{ {0.f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.7f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 4 };
+	Embers.RingRadius = FVector2f(300.f, Radius * 0.9f);
+	Embers.bUseVelocity = true;
+	Embers.VelocityMin = FVector3f(-200.f, -200.f, 200.f);
+	Embers.VelocityMax = FVector3f(200.f, 200.f, 900.f);
+	Embers.OnceDuration = 1.f;
+
+	// 내려앉은 자리의 큰 그을음 자국.
+	FSpriteLayer Scorch{ TEXT("Scorch"), ScorchMaterial, 20.f, {7.f, 8.f}, {350.f, 350.f}, {600.f, 600.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.02f, 1.f}, {0.7f, 0.8f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 1.f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Scorch.bUseVelocity = true;
+	Scorch.bDecal = true;
+	Scorch.bRandomColorSeed = true;
+	Scorch.SpawnRadius = 1.f;
+	Scorch.DecalSizeMin = FVector3f(600.f, Radius * 0.4f, Radius * 0.4f);
+	Scorch.DecalSizeMax = FVector3f(600.f, Radius * 0.5f, Radius * 0.5f);
+	Scorch.OnceDuration = 0.1f;
+
+	const FSpriteLayer Layers[] = { Scorch, WaveFlat, Roll, WaveRim, WaveBody, ColumnRim, Column, Flash, WaveEmbers, Embers };
+	const float Margin = Radius * 1.3f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -500.f), FVector(Margin, Margin, Radius), Burst);
 }
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildFireWarningSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial,

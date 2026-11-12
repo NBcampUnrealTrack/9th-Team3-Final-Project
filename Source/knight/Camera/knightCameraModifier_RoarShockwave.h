@@ -45,6 +45,14 @@ public:
 	 */
 	void SetRoarStyle(const USceneComponent* Source, bool bPulses, float Wiggle, float Tint = 0.f, const FLinearColor& TintColor = FLinearColor::Red);
 
+	/**
+	 * Makes the window Source just opened pull the screen toward the monster: the image flows and swirls in toward it,
+	 * blurs toward it and the edges sink darker. Strength multiplies the Pull defaults (0 = off). The pull builds up over
+	 * RiseTime seconds, lets go quickly when the window closes, and only reaches players within Radius (cm, horizontal)
+	 * of the source (fading out over PullOutsideFade beyond it). StartRoar resets it to off.
+	 */
+	void SetRoarPull(const USceneComponent* Source, float Strength, float Radius, float RiseTime);
+
 	/** Sends one shockwave from WorldLocation. Strength 1 = the Burst defaults; a stronger burst replaces a weaker one still running. */
 	void AddBurst(const FVector& WorldLocation, float Strength);
 
@@ -142,6 +150,26 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Roar|Tint", meta=(ClampMin=0.01))
 	float TintFadeTime = 1.2f;
 
+	/** How far the pull moves the image toward the monster at full strength, in screen heights. */
+	UPROPERTY(EditDefaultsOnly, Category="Pull", meta=(ClampMin=0))
+	float PullAmount = 0.03f;
+
+	/** Sideways (swirl) part of the pull relative to the inward part. */
+	UPROPERTY(EditDefaultsOnly, Category="Pull", meta=(ClampMin=0))
+	float PullSwirl = 0.35f;
+
+	/** Radial blur toward the monster at full pull (0 = off). */
+	UPROPERTY(EditDefaultsOnly, Category="Pull", meta=(ClampMin=0))
+	float PullBlur = 0.36f;
+
+	/** Seconds the pull takes to let go after the window closes. */
+	UPROPERTY(EditDefaultsOnly, Category="Pull", meta=(ClampMin=0.01))
+	float PullFadeTime = 0.15f;
+
+	/** Distance (m) beyond the pull radius over which the pull fades out. */
+	UPROPERTY(EditDefaultsOnly, Category="Pull", meta=(ClampMin=0.1))
+	float PullOutsideFade = 10.f;
+
 	/** Burst ring speed in screen heights per second. */
 	UPROPERTY(EditDefaultsOnly, Category="Burst", meta=(ClampMin=0))
 	float BurstSpeed = 2.4f;
@@ -196,6 +224,12 @@ private:
 	float RoarTint = 0.f;
 	FLinearColor RoarTintColor = FLinearColor::Red;
 	float TintLevel = 0.f;
+	/** Pull of the current window (strength, reach in cm, build-up seconds) and its 0..1 level. */
+	float RoarPull = 0.f;
+	float PullRadius = 0.f;
+	float PullRiseTime = 1.f;
+	float PullLevel = 0.f;
+	float PullTime = 0.f;
 	/** The one running burst. Age < 0 means none. */
 	FVector BurstLocation = FVector::ZeroVector;
 	float BurstAge = -1.f;
