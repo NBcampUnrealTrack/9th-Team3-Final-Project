@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MeleeAttack.h"
 #include "NativeGameplayTags.h"
+#include "UObject/ObjectKey.h"
 #include "knightGameplayAbility_WeaponSkill.generated.h"
 
 class UAbilitySystemComponent;
@@ -34,7 +35,8 @@ enum class EknightSkillStance : uint8
  *
  * 사용 조건 = 쿨다운 + 행동 에너지(부스트 게이지)
  *   - 쿨다운: 발동(CommitAbility)할 때부터 GetCooldownDuration초. 강화 단계마다 CooldownReductionPerLevel초씩 줄고 MinCooldown 아래로는 안 내려간다.
- *     스킬마다 따로 센다. 무기를 바꿔 다시 받으면 처음부터다.
+ *     같은 무기의 한손·양손 스킬은 쿨다운을 공유한다(한쪽을 쓰면 스탠스를 바꿔도 다른 쪽도 기다려야 한다).
+ *     무기를 바꿨다가 같은 무기를 다시 끼워도 남은 쿨다운은 이어진다(무기를 바꿔 끼워 쿨다운을 없애지 못하게).
  *   - 행동 에너지: StaminaCost(기본 30)만큼 남아 있어야 발동한다(bRequireFullStaminaCost 기본 켜짐). 과열(State.Overheated) 중에는 못 쓴다.
  *
  * 모션·판정·돌진·히트스톱·카메라 킥은 근접 공격(UknightGameplayAbility_MeleeAttack)과 같다. AttackMontage에 스킬 몽타주를 넣는다
@@ -55,6 +57,8 @@ public:
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 	virtual bool CheckCooldown(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
@@ -109,6 +113,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill|UI")
 	TObjectPtr<UTexture2D> SkillIcon;
 
+	/** 스킬을 쓰는 동안 무기 오라(무기 데이터의 WeaponAuraEffect)를 켠다. 오라는 평소에는 꺼져 있다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill|Effects")
+	bool bShowWeaponAura = true;
+
 	/** 강화 0단계(어빌리티 레벨 1)의 쿨다운(초). 0이면 쿨다운 없음. 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill|Cooldown", meta=(ClampMin=0, Units="s"))
 	float Cooldown = 15.f;
@@ -123,11 +131,18 @@ protected:
 
 private:
 	bool IsStanceMatching(const UAbilitySystemComponent* ASC) const;
+	void SetWeaponAuraActive(const FGameplayAbilityActorInfo* ActorInfo, bool bActive) const;
 	static double GetWorldTime(const FGameplayAbilityActorInfo* ActorInfo);
 
 	/**
-	 * 스킬별 쿨다운 끝 시각(월드 시간). 어빌리티 스펙 핸들로 찾는다: 엔진이 CDO와 인스턴스 어느 쪽에서 쿨다운을 물어도 같은 값을 본다.
-	 * 핸들은 실행 중 계속 새로 발급되어 겹치지 않는다.
+	 * 쿨다운을 찾는 키: (ASC, 스킬을 준 무기 = 스펙의 SourceObject). 같은 무기의 한손·양손 스킬이 같은 키를 쓴다.
+	 * SourceObject가 없으면(무기 없이 직접 준 스킬) 스펙 핸들로 따로 센다.
 	 */
-	static TMap<FGameplayAbilitySpecHandle, TPair<double, float>> CooldownEnds;
+	using FCooldownKey = TPair<FObjectKey, FString>;
+	static FCooldownKey MakeCooldownKey(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo);
+
+	/**
+	 * 쿨다운 끝 시각(월드 시간)과 길이. 엔진이 CDO와 인스턴스 어느 쪽에서 쿨다운을 물어도 같은 값을 보도록 정적 맵에 둔다.
+	 */
+	static TMap<FCooldownKey, TPair<double, float>> CooldownEnds;
 };

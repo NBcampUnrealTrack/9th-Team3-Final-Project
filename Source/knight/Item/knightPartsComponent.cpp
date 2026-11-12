@@ -227,12 +227,13 @@ bool UknightPartsComponent::EquipPartUnchecked(const UknightPartItemDefinition* 
 	{
 		ApplyWeaponUpgradeAttack(Equipped, Weapon);
 
-		// (2026-10-27) 무기 상시 이펙트: 무기 메시에 붙여서 뽑기·넣기(소켓 이동)를 따라가게 한다. 전용 서버는 그리지 않는다.
+		// 무기 오라: 무기 메시에 붙여서 뽑기·넣기(소켓 이동)를 따라가게 한다. 평소에는 꺼 두고 무기 스킬 중에만 켠다(SetWeaponAuraActive).
+		// 전용 서버는 그리지 않는다.
 		UNiagaraSystem* const Aura = UknightAssetManager::GetAsset(Weapon->WeaponAuraEffect);
 		if (Aura && PartMesh && Character->GetNetMode() != NM_DedicatedServer)
 		{
 			Equipped.AuraComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(Aura, static_cast<USceneComponent*>(PartMesh), NAME_None,
-				FVector::ZeroVector, FRotator::ZeroRotator, FVector::OneVector, EAttachLocation::KeepRelativeOffset, false, ENCPoolMethod::None, true, true);
+				FVector::ZeroVector, FRotator::ZeroRotator, FVector::OneVector, EAttachLocation::KeepRelativeOffset, false, ENCPoolMethod::None, false, true);
 		}
 	}
 
@@ -410,6 +411,26 @@ void UknightPartsComponent::RemovePart(FknightEquippedPart& Part)
 		Mesh->DestroyComponent();
 	}
 	Part.MeshComponent = nullptr;
+}
+
+void UknightPartsComponent::SetWeaponAuraActive(const bool bActive)
+{
+	const FknightEquippedPart* const Weapon = EquippedParts.Find(knightGameplayTags::Equipment_Slot_Weapon);
+	UNiagaraComponent* const Aura = Weapon ? Weapon->AuraComponent.Get() : nullptr;
+	if (!Aura)
+	{
+		return;
+	}
+	if (bActive)
+	{
+		// 꺼지는 중(남은 입자가 사라지는 중)이어도 처음부터 다시 켠다.
+		Aura->Activate(true);
+	}
+	else
+	{
+		// 새 입자만 멈추고 이미 나온 불꽃·연기는 수명대로 사라지게 둔다.
+		Aura->Deactivate();
+	}
 }
 
 const UknightPartItemDefinition* UknightPartsComponent::GetEquippedPart(FGameplayTag SlotTag) const
