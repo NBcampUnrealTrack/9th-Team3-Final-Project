@@ -434,6 +434,23 @@ FVector UknightGameplayAbility_MonsterAreaAttack::GetAreaCenter() const
 FTransform UknightGameplayAbility_MonsterAreaAttack::GetAimTransform(const AActor& Avatar) const
 {
 	FTransform Transform = Avatar.GetActorTransform();
+	if (bAimFromAreaSocket && !AreaSocket.IsNone())
+	{
+		const ACharacter* const Character = Cast<ACharacter>(&Avatar);
+		const USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
+		if (Mesh && Mesh->DoesSocketExist(AreaSocket))
+		{
+			// 높이는 보지 않으므로 소켓 축을 바닥에 눕혀 좌우 방향만 쓴다. 위·아래를 곧게 보면 몸 정면을 그대로 둔다.
+			const FTransform Socket = Mesh->GetSocketTransform(AreaSocket);
+			const FVector Forward = Socket.GetUnitAxis(AimSocketAxis).GetSafeNormal2D();
+			if (!Forward.IsNearlyZero())
+			{
+				Transform.SetRotation(Forward.ToOrientationQuat());
+			}
+			Transform.SetLocation(Socket.GetLocation());
+			return Transform;
+		}
+	}
 	if (!FMath::IsNearlyZero(AimYaw))
 	{
 		Transform.SetRotation(Transform.GetRotation() * FQuat(FVector::UpVector, FMath::DegreesToRadians(AimYaw)));
@@ -468,8 +485,11 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweep(float DeltaTime)
 	{
 		return;
 	}
-	bAimSweeping = true;
-	if (Target)
+	if (bAimSweepArc)
+	{
+		UpdateAimSweepArc(*Monster, Target, DeltaTime);
+	}
+	else if (Target)
 	{
 		// 입(원뿔 꼭짓점)에서 본 타깃 방향. 몸 정면 기준 좌우 각도로 바꿔 한계 안에서 천천히 따라간다.
 		const FVector Mouth = Monster->GetActorTransform().TransformPosition(ConeOrigin);
@@ -480,12 +500,33 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweep(float DeltaTime)
 			AimYaw = FMath::FixedTurn(AimYaw, Desired, AimSweepRate * DeltaTime);
 		}
 	}
+	bAimSweeping = true;
 	Monster->SetHeadAimYaw(AimYaw);
 	if (AimSweepGroundFX && FMath::Abs(AimYaw - LastGroundFXYaw) >= AimSweepGroundFXStep)
 	{
 		LastGroundFXYaw = AimYaw;
 		SpawnAimGroundFX();
 	}
+}
+
+void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweepArc(AknightMonsterCharacterBase& Monster, const AActor* Target, float DeltaTime)
+{
+	if (!bAimSweeping)
+	{
+		// 시작할 때 타깃 쪽을 호의 가운데로 잡는다.
+		const FVector ToTarget = Target ? (Target->GetActorLocation() - Monster.GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
+		AimSweepArcCenter = ToTarget.IsNearlyZero() ? Monster.GetActorRotation().Yaw : ToTarget.Rotation().Yaw;
+	}
+	const float Alpha = ActiveTime > 0.f ? FMath::Clamp((Elapsed - WindupTime) / ActiveTime, 0.f, 1.f) : 1.f;
+	const float WantYaw = AimSweepArcCenter + FMath::Lerp(AimSweepArcFrom, AimSweepArcTo, Alpha);
+	// 지금 실제로 보는 방향(소켓, 없으면 몸 정면 + 고개 각도)과의 차이만큼 고개를 더 돌린다. 애니가 몸을 돌려도 따라잡는다.
+	float CurrentYaw = Monster.GetActorRotation().Yaw + AimYaw;
+	if (bAimFromAreaSocket)
+	{
+		CurrentYaw = GetAimTransform(Monster).Rotator().Yaw;
+	}
+	const float Error = FMath::FindDeltaAngleDegrees(CurrentYaw, WantYaw);
+	AimYaw = FMath::Clamp(AimYaw + Error * FMath::Min(1.f, 8.f * DeltaTime), -AimSweepMaxYaw, AimSweepMaxYaw);
 }
 
 void UknightGameplayAbility_MonsterAreaAttack::StopAimSweep()
