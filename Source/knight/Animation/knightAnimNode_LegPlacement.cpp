@@ -534,6 +534,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		FVector Effector = FootCS.GetLocation();
 		Effector.Z = DesiredFootZ;
 
+		const FVector UnlockedEffector = Effector;
 		double YawCorrection = 0.0;
 		ApplyFootLock(*Pose.Leg, AnimFeetWorld[PoseIndex], ComponentToWorld, Effector, YawCorrection);
 		if (YawCorrection != 0.0)
@@ -565,7 +566,11 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 					? AnimReach + Span * (1.0 - FMath::Exp(-(Desired - AnimReach) / Span))
 					: FMath::Min(Desired, MaxReach);
 				Effector = RootLocation + ToEffector * (Reach / Desired);
-				Pose.Leg->bOverReach = Pose.Leg->bLocked && Desired - Reach > ChainLength * 0.02;
+				// 걸음은 발 고정이 늘린 거리만 줄일 수 있다. 다리가 이미 펴진 자세에서 바닥이 낮아 생긴 모자람(높이 차)까지 세면,
+				// 제자리에 서 있어도 딛고 나서 또 모자라 발을 계속 들었다 놓는다(흑관 대기 자세).
+				const double UnlockedDesired = (UnlockedEffector - RootLocation).Size();
+				Pose.Leg->bOverReach = Pose.Leg->bLocked && Desired - Reach > ChainLength * 0.02
+					&& Desired - UnlockedDesired > ChainLength * 0.02;
 			}
 		}
 
