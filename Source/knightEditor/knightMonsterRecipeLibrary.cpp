@@ -606,7 +606,7 @@ namespace knightRecipe
 			Down.StateTag = Tag(TEXT("State.HitReact.Knockdown"));
 			Down.HoldTime = Reactions.DownTime;
 			Down.HoldMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_Down"), *Prefix), DownSequences, true, true);
-			Down.RecoverMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_GetUp"), *Prefix), Reactions.GetUp);
+			Down.RecoverMontage = BuildRangeMontage(Context, FString::Printf(TEXT("AM_%s_GetUp"), *Prefix), Reactions.GetUp, Reactions.GetUpStartTime, 0.f);
 			Down.RecoverTime = Down.RecoverMontage ? Down.RecoverMontage->GetPlayLength() : 1.f;
 			// 일어나는 동안에만 노출되는 약점(잔향 가슴)의 ExposedTags가 읽는다.
 			Down.RecoverTags.AddTag(Tag(TEXT("State.Monster.GettingUp")));
@@ -2473,7 +2473,10 @@ UknightMonsterRecipe* UknightMonsterRecipeLibrary::CreateRecipeFromMonster(TSubc
 				{
 					Reactions.DownStart = SegmentSequence(Hold, 0);
 					Reactions.DownLoop = SegmentSequence(Hold, 1);
-					Reactions.GetUp = SegmentSequence(GetObject<UAnimMontage>(CDO, TEXT("RecoverMontage")), 0);
+					const UAnimMontage* const Recover = GetObject<UAnimMontage>(CDO, TEXT("RecoverMontage"));
+					Reactions.GetUp = SegmentSequence(Recover, 0);
+					Reactions.GetUpStartTime = Recover && !Recover->SlotAnimTracks.IsEmpty() && !Recover->SlotAnimTracks[0].AnimTrack.AnimSegments.IsEmpty()
+						? Recover->SlotAnimTracks[0].AnimTrack.AnimSegments[0].AnimStartTime : 0.f;
 					Reactions.DownTime = HoldTime;
 					GetValue(CDO, TEXT("MaxPoiseGrowth"), Reactions.MaxPoiseGrowth);
 				}

@@ -178,6 +178,13 @@ struct FknightRecipeReactions
 	UPROPERTY(EditAnywhere, Category="Down")
 	TObjectPtr<UAnimSequence> GetUp;
 
+	/**
+	 * GetUp을 이 시간(초)부터 재생한다. 애니 앞부분이 쓰러진 자세와 어울리지 않을 때(흑관: 더 웅크렸다가 일어남) 잘라 낸다.
+	 * 잘린 지점은 쓰러진 자세와 조금 다르므로 몽타주 블렌드 인으로 이어진다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Down", meta=(ClampMin=0, Units="s", EditCondition="GetUp != nullptr"))
+	float GetUpStartTime = 0.f;
+
 	/** 쓰러져 있는 시간(일어나기 전까지). */
 	UPROPERTY(EditAnywhere, Category="Down", meta=(ClampMin=0, Units="s"))
 	float DownTime = 4.f;
