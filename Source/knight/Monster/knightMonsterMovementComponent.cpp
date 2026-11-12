@@ -155,7 +155,8 @@ bool UknightMonsterMovementComponent::TryStartMoveTurn()
 		return false;
 	}
 	const float Delta = FRotator::NormalizeAxis(Direction.Rotation().Yaw - Monster->GetActorRotation().Yaw);
-	return knightMonsterTurn::StartTurnMontage(*Monster, Delta) != nullptr;
+	// 걸으면서 FacingMoveAngle 안쪽으로 걸을 수 있는 각도는 몽타주 없이 걸으며 돈다.
+	return knightMonsterTurn::StartTurnMontage(*Monster, Delta, FMath::Max(Definition->TurnMontageMinAngle, FacingMoveAngle)) != nullptr;
 }
 
 void UknightMonsterMovementComponent::SetTurnMontage(const UAnimMontage* const Montage, const float BaseRate)

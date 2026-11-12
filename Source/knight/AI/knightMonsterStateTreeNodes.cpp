@@ -568,6 +568,12 @@ EStateTreeRunStatus FknightStateTreeFaceTargetTask::Tick(FStateTreeExecutionCont
 			return EStateTreeRunStatus::Running;
 		}
 	}
+	// 몽타주로만 도는 몬스터는 몽타주가 필요 없는 작은 각도면 몸을 돌리지 않는다(고개 추적이 따라간다).
+	const UknightMonsterDefinition* const Definition = InstanceData.Monster->GetMonsterDefinition();
+	if (Definition && Definition->bTurnInPlaceWithMontageOnly && !Movement->IsTurning())
+	{
+		return EStateTreeRunStatus::Succeeded;
+	}
 	// 허용 각도에 들어와도 관성 회전이 다 멈춘 뒤에 끝낸다. 남은 회전이 다음 공격 첫머리까지 이어지면 공격 중에 몸이 돌며 발이 미끄러진다.
 	if (Movement->TurnTowards(InstanceData.Target->GetActorLocation(), DeltaTime, InstanceData.TurnRate, InstanceData.Tolerance)
 		&& !Movement->IsTurning())
@@ -670,7 +676,9 @@ EStateTreeRunStatus FknightStateTreeRestTask::Tick(FStateTreeExecutionContext& C
 		return EStateTreeRunStatus::Succeeded;
 	}
 	UknightMonsterMovementComponent* const Movement = InstanceData.Monster ? InstanceData.Monster->GetMonsterMovementComponent() : nullptr;
-	if (Movement && InstanceData.Target && InstanceData.TurnRate > 0.f)
+	const UknightMonsterDefinition* const Definition = InstanceData.Monster ? InstanceData.Monster->GetMonsterDefinition() : nullptr;
+	// 몽타주로만 도는 몬스터는 쉬는 동안 몸을 돌리지 않는다(고개 추적이 따라가고, 다음 Face Target이 몽타주로 돈다).
+	if (Movement && InstanceData.Target && InstanceData.TurnRate > 0.f && !(Definition && Definition->bTurnInPlaceWithMontageOnly))
 	{
 		const FVector ToTarget = InstanceData.Target->GetActorLocation() - InstanceData.Monster->GetActorLocation();
 		const float Angle = FMath::Abs(FRotator::NormalizeAxis(ToTarget.GetSafeNormal2D().Rotation().Yaw - InstanceData.Monster->GetActorRotation().Yaw));
