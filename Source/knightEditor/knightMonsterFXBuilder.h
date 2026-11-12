@@ -113,12 +113,13 @@ public:
 		UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius = 2500.f, float OwnerScale = 1.f);
 
 	/**
-	 * 흑관 궁극기 피해 범위 예고: 반지름 Radius(cm) 경계에 낮게 타오르는 검은 불 띠와 불티, 바닥을 쓸며 가운데로 빨려 드는 검은 연기.
-	 * Duration(초) 동안 생성하고 스스로 끝난다. 몬스터 발밑 바닥에 스케일 1로 스폰한다.
+	 * 흑관 궁극기 피해 범위 경계의 불길 한 토막: 낮게 타오르는 검은 불과 불씨 빛, 튀어 오르는 불티.
+	 * 경계 둘레를 PointCount곳으로 나눈 한 곳 분량이다(로컬 X = 둘레 방향, 길이 SegmentLength cm). Knight Ground Ring 노티파이가
+	 * 둘레 지점마다 그 자리 바닥에 스케일 1로 놓고, 구간이 끝나면 멈춘다(멈출 때까지 계속 생성하는 루프).
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildDarkUltFieldSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
-		UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius = 4500.f, float Duration = 5.f);
+		UMaterialInterface* EmberMaterial, float SegmentLength = 785.f, int32 PointCount = 36);
 
 	/**
 	 * 흑관 궁극기 폭발: 섬광, 반지름 Radius(cm)까지 0.45초 안에 바닥을 내달리는 검은 불 충격파와 불티, 굴러가며 피어오르는 그을음,
