@@ -97,6 +97,14 @@ public:
 		float Radius = 400.f);
 
 	/**
+	 * 걸을 때 발이 땅을 딛는 순간의 작은 흙먼지(일회성). 발바닥 둘레에서 바닥을 따라 옆으로 밀려 나갔다가 멈추고 살짝 피어오르는
+	 * 먼지와 잔 흙 알갱이. Radius(cm)는 발 크기에 맞춘 먼지 반지름, Tint는 흙 색. 바닥에 스케일 1로 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildFootDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial, float Radius = 250.f,
+		FLinearColor Tint = FLinearColor(0.55f, 0.5f, 0.42f));
+
+	/**
 	 * 흑관 궁극기 모으기: 가슴에서 맥박처럼 달아오르는 불씨 빛, 몸을 감싸고 오르는 검은 불, 둘레 Radius(cm)에서 가슴으로 빨려 드는
 	 * 검은 연기와 불씨 줄기(계속 생성). 가슴 소켓에 붙이고 OwnerScale은 메시의 월드 스케일이다.
 	 */

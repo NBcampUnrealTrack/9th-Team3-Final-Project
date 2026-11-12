@@ -238,6 +238,10 @@ namespace knightMonsterFX
 		/** 0이 아니면 PointOrigin에서 멀어지는 방향으로 이 속력(cm/s)을 준다. 음수면 그 점으로 빨려 든다. bUseVelocity보다 먼저 본다. */
 		FVector2f PointSpeed = FVector2f::ZeroVector;
 		FVector3f PointOrigin = FVector3f::ZeroVector;
+		/** 입자 처음 색. ColorKeys(밝기 곡선)와 곱해진다. */
+		FLinearColor Tint = FLinearColor::White;
+		/** 생성 모양을 이만큼(cm) 옮긴다. 바닥에 닿으면 흐려지는(소프트 파티클) 재질을 바닥에서 띄울 때 쓴다. */
+		FVector3f SpawnOffset = FVector3f::ZeroVector;
 	};
 
 	void SetCurve(FRichCurve& Curve, const TArray<TPair<float, float>>& Keys)
@@ -304,7 +308,7 @@ namespace knightMonsterFX
 			Size.ChannelConstantsAndRanges = bSquare ? TArray<float>{ Layer.SizeMin.X, Layer.SizeMax.X }
 				: TArray<float>{ Layer.SizeMin.X, Layer.SizeMin.Y, Layer.SizeMax.X, Layer.SizeMax.Y };
 			Init->SpriteRotationDistribution.InitRange(-180.f, 180.f);
-			Init->ColorDistribution = FNiagaraDistributionColor(FLinearColor::White);
+			Init->ColorDistribution = FNiagaraDistributionColor(Layer.Tint);
 			if (Layer.bRandomColorSeed)
 			{
 				Init->ColorDistribution.Mode = ENiagaraDistributionMode::NonUniformRange;
@@ -314,6 +318,7 @@ namespace knightMonsterFX
 		}
 		if (UNiagaraStatelessModule_ShapeLocation* const Shape = Get<UNiagaraStatelessModule_ShapeLocation>(Emitter))
 		{
+			Shape->TransformOffset = FNiagaraDistributionPosition(Layer.SpawnOffset * ToLocal);
 			if (Layer.RingRadius.X > 0.f && Layer.bShell)
 			{
 				Shape->ShapePrimitive = ENSM_ShapePrimitive::Sphere;
@@ -1033,6 +1038,42 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkFireballImpactSystem(const FSt
 	const FSpriteLayer Layers[] = { Scorch, Smoke, Rim, Body, Core, Embers };
 	const float Margin = Radius * 4.f;
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -Margin), FVector(Margin, Margin, Margin * 2.f), Burst);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildFootDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial, float Radius,
+	FLinearColor Tint)
+{
+	using namespace knightMonsterFX;
+	if (!SmokeMaterial)
+	{
+		return nullptr;
+	}
+	// 발바닥 둘레에서 바닥을 따라 옆으로 밀려 나갔다가 금방 멈추고 살짝 피어오른다. 공격 땅울림보다 훨씬 작고 옅게.
+	FSpriteLayer Puff{ TEXT("Puff"), SmokeMaterial, 360.f, {0.9f, 1.5f}, {Radius * 0.45f, Radius * 0.45f}, {Radius * 0.8f, Radius * 0.8f}, {0.f, 0.f}, 0.f, 45.f, 3.5f, 30.f, 0.004f,
+		{ {0.f, 1.f}, {1.f, 0.9f} }, { {0.f, 0.f}, {0.08f, 0.9f}, {0.4f, 0.6f}, {1.f, 0.f} }, { {0.f, 0.5f}, {0.3f, 1.2f}, {1.f, 2.f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	// 연기 재질은 바닥에 닿은 부분이 흐려지므로 스프라이트 반지름만큼 띄워서 생긴다.
+	Puff.SpawnOffset = FVector3f(0.f, 0.f, Radius * 0.35f);
+	Puff.RingRadius = FVector2f(Radius * 0.15f, Radius * 0.35f);
+	Puff.PointSpeed = FVector2f(Radius * 2.f, Radius * 3.5f);
+	Puff.PointOrigin = FVector3f(0.f, 0.f, Radius * 0.2f);
+	Puff.Tint = Tint;
+	Puff.OnceDuration = 0.06f;
+
+	// 발밑에서 튀는 잔 흙 알갱이.
+	FSpriteLayer Grit{ TEXT("Grit"), SmokeMaterial, 400.f, {0.35f, 0.6f}, {Radius * 0.05f, Radius * 0.05f}, {Radius * 0.1f, Radius * 0.1f}, {0.f, 0.f}, 0.f, -900.f, 1.f, 0.f, 0.f,
+		{ {0.f, 0.7f}, {1.f, 0.7f} }, { {0.f, 0.f}, {0.1f, 0.8f}, {0.7f, 0.6f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.8f} },
+		ENiagaraSpriteAlignment::Unaligned, 1 };
+	Grit.RingRadius = FVector2f(Radius * 0.1f, Radius * 0.3f);
+	Grit.PointSpeed = FVector2f(Radius * 1.5f, Radius * 3.f);
+	Grit.SpawnOffset = FVector3f(0.f, 0.f, Radius * 0.1f);
+	Grit.PointOrigin = FVector3f(0.f, 0.f, -Radius * 0.3f);
+	Grit.Tint = Tint;
+	Grit.OnceDuration = 0.04f;
+
+	const FSpriteLayer Layers[] = { Puff, Grit };
+	const float Margin = Radius * 4.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -100.f), FVector(Margin, Margin, Margin), 0.06f);
 }
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial,

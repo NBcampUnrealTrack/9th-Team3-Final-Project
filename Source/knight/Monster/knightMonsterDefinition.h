@@ -183,6 +183,47 @@ struct KNIGHT_API FknightMonsterEnrageMaterial
 };
 
 /**
+ * 걸을 때 발이 땅을 딛는 순간 발밑에 이는 작은 흙먼지. 발마다 발 고정 커브(FootLock_<발 뼈>)가 Threshold를 넘어서는 순간을
+ * 딛는 순간으로 본다(걷기 블렌드스페이스, 회전 애니에 구운 커브). 노티파이를 넣지 않아도 걸음과 맞는다. Effect가 비어 있으면 쓰지 않는다.
+ * 몽타주가 없을 때(걷기·둘레 걷기)는 수평 속도가 MinSpeed 이상일 때만, 몽타주 중에는 AllowedMontages(회전)일 때만 낸다.
+ */
+USTRUCT(BlueprintType)
+struct KNIGHT_API FknightMonsterFootDust
+{
+	GENERATED_BODY()
+
+	/** 발밑에 스폰하는 일회성 먼지. 바닥 위치에 회전 없이, Scale 배율로 스폰한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust")
+	TObjectPtr<UNiagaraSystem> Effect;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust", meta=(ClampMin=0.01))
+	float Scale = 1.f;
+
+	/** 먼지를 내는 발 뼈. 커브 이름은 FootLock_ + 뼈 이름이다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust")
+	TArray<FName> Feet;
+
+	/** 발 고정 커브가 이 값을 아래에서 위로 넘는 순간이 딛는 순간이다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust", meta=(ClampMin=0.01, ClampMax=1))
+	float Threshold = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust", meta=(ClampMin=0, Units="CentimetersPerSecond"))
+	float MinSpeed = 50.f;
+
+	/** 이 몽타주 중에는 속도와 상관없이 낸다(제자리 회전). 다른 몽타주(공격 등) 중에는 내지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust")
+	TArray<TObjectPtr<UAnimMontage>> AllowedMontages;
+
+	/** 같은 발이 다시 먼지를 내기까지의 최소 간격. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust", meta=(ClampMin=0, Units="s"))
+	float MinInterval = 0.3f;
+
+	/** 발에서 이 거리 안에 바닥이 없으면(공중) 내지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust", meta=(ClampMin=1, Units="cm"))
+	float MaxGroundDistance = 400.f;
+};
+
+/**
  * Everything that defines a monster species, separate from its Blueprint (mesh, anim BP, StateTree).
  * Starting attributes (Health, AttackPower, Poise, Rage limits) come from an init effect in an ability set.
  */
@@ -515,6 +556,10 @@ public:
 	/** 분노 동안 몸 색을 바꾸는 머티리얼 전환. 비어 있으면 쓰지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	FknightMonsterEnrageMaterial EnrageMaterial;
+
+	/** 걸을 때 발을 딛는 순간 발밑에 이는 흙먼지. Effect가 비어 있으면 쓰지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
+	FknightMonsterFootDust FootDust;
 
 	/** 살아 있는 동안 몸에 붙여 계속 트는 소리(몸 열기, 그르렁). 죽으면 잦아든다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")

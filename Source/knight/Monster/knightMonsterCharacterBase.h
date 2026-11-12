@@ -27,6 +27,7 @@ class UknightMonsterMovementComponent;
 class UknightMonsterPartComponent;
 class UknightMonsterPartShellComponent;
 class UknightMonsterEnrageMaterialComponent;
+class UknightMonsterFootDustComponent;
 class UknightMonsterPushOutComponent;
 class UknightMonsterTargetingComponent;
 class UMotionWarpingComponent;
@@ -227,6 +228,10 @@ private:
 	/** 분노 동안 몸 머티리얼을 번지듯 바꾼다(몬스터 정의의 EnrageMaterial). 설정이 없으면 쉰다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UknightMonsterEnrageMaterialComponent> EnrageMaterial;
+
+	/** 걸을 때 발을 딛는 순간 발밑에 흙먼지를 낸다(몬스터 정의의 FootDust). 설정이 없으면 쉰다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UknightMonsterFootDustComponent> FootDust;
 
 	/** 공격을 가드로 막은 대상을 공격 무게만큼 밀어내고 밀림·가드 브레이크 이벤트를 보낸다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
