@@ -226,9 +226,6 @@ private:
 	UFUNCTION() void HandleMaintenanceSaveFinished(bool bSuccess);
 	UPROPERTY(Transient) TObjectPtr<UBorder> SocketAccessLock;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> SocketAccessLockLabel;
-	void PlaceMaintenanceLock();
-	UPROPERTY(Transient) TObjectPtr<UBorder> MaintenanceLock;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> MaintenanceLockLabel;
 	bool bMaintenanceTravelControlsEnabled = true;
 	void BuildMaintenanceFooterBack();
 	void ApplyMaintenanceBackPresentation(bool bMaintenance);

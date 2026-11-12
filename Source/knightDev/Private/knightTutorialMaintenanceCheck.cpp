@@ -83,9 +83,10 @@ struct FKnightTutorialMaintenanceCheck
  {
   Check(M && M->GetCurrentPage()==EKnightMainMenuPage::Home,TEXT("hangar home remains selected"));if(!M)return;
   Check(M->Button_Maintenance->IsVisible() && M->Button_Maintenance->GetIsEnabled()==Allowed,TEXT("maintenance stays visible and enabled only for allowed profile"));
-  Check(M->MaintenanceLock && M->MaintenanceLock->IsVisible()==!Allowed && M->MaintenanceLockLabel && M->MaintenanceLockLabel->IsVisible()==!Allowed,TEXT("local black lock overlay and badge follow profile"));
-  if(!Allowed && M->MaintenanceLockLabel->GetCachedGeometry().GetLocalSize().X>0)
-   Check(M->MaintenanceLockLabel->GetCachedGeometry().GetAbsolutePosition().X >= M->Button_Maintenance->GetCachedGeometry().LocalToAbsolute(M->Button_Maintenance->GetCachedGeometry().GetLocalSize()).X,TEXT("lock badge does not overlap maintenance label"));
+  Check(!M->GetWidgetFromName(TEXT("MaintenanceTutorialLock"))&&!M->GetWidgetFromName(TEXT("MaintenanceLockLabel")),TEXT("maintenance lock has no overlay or extra label"));
+  if(!Allowed)
+   if(auto* Label=Cast<UTextBlock>(M->Button_Maintenance->GetWidgetFromName(TEXT("Txt_Label"))))
+    Check(Label->GetColorAndOpacity().GetSpecifiedColor().Equals(FLinearColor(FColor(176,176,176))),TEXT("locked maintenance uses readable gray text only"));
  }
  void Blocked(UKnightMainMenuWidget* M)
  {

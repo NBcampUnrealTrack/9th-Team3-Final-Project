@@ -10,6 +10,14 @@
 #include "Widgets/knightSettingsPresentation.h"
 #include "Framework/Application/SlateApplication.h"
 
+void UknightButtonBase::ConfigureDisabledLabelColor(FLinearColor Color)
+{
+	DisabledLabelColor = Color;
+	// The explicit ink already communicates disability; avoid double-dimming it.
+	bApplyAlphaOnDisable = false;
+	ApplyLabelStyle();
+}
+
 void UknightButtonBase::ConfigureSettingsButton(uint8 Kind)
 {
 	bSettingsPresentation=true; SettingsKind=Kind; bApplyAlphaOnDisable=false;
@@ -313,7 +321,12 @@ void UknightButtonBase::ApplyLabelStyle()
 	{
 		return;
 	}
-	if (bMaintenancePresentation && GetLocked())
+	if (!GetIsEnabled() && DisabledLabelColor.IsSet())
+	{
+		Txt_Label->SetStyle(nullptr);
+		Txt_Label->SetColorAndOpacity(FSlateColor(DisabledLabelColor.GetValue()));
+	}
+	else if (bMaintenancePresentation && GetLocked())
 	{
 		if (const TSubclassOf<UCommonTextStyle> StyleClass = GetCurrentTextStyleClass()) Txt_Label->SetStyle(StyleClass);
 		Txt_Label->SetStyle(nullptr); // Keep this font, not a legacy blue locked-text style.

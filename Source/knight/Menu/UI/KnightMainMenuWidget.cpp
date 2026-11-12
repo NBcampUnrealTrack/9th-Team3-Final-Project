@@ -80,6 +80,14 @@ void UKnightMainMenuWidget::NativeOnInitialized()
 	for (UCommonButtonBase* Button : { Button_Stage.Get(), Button_ReturnToTitle.Get(), Button_Maintenance.Get(), Button_Settings.Get(),
 		Button_Codex.Get() })
 		UKnightButtonFillExtension::SetLabelFitted(Button, FLinearColor(FColor(36, 60, 88)));
+	// The runtime menu depends on CommonUI, not the concrete knightUI button module.
+	if (Button_Maintenance)
+		if (UFunction* ConfigureInk = Button_Maintenance->FindFunction(TEXT("ConfigureDisabledLabelColor")))
+		{
+			// Slate also applies its disabled tint; this yields readable dark gray in the hangar.
+			struct FParams { FLinearColor Color; } Params { FLinearColor(FColor(176, 176, 176)) };
+			Button_Maintenance->ProcessEvent(ConfigureInk, &Params);
+		}
 	BuildMaintenanceFooterBack();
 	if (Button_Stage) Button_Stage->OnClicked().AddUObject(this, &ThisClass::HandleStageClicked);
 	if (Button_ReturnToTitle) Button_ReturnToTitle->OnClicked().AddUObject(this, &ThisClass::HandleReturnToTitleClicked);
@@ -804,20 +812,6 @@ void UKnightMainMenuWidget::RefreshMaintenanceAccess()
 	RefreshSocketAccess();
 	const auto* Progress = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
 	const bool bUnlocked = Progress && Progress->IsMaintenanceUnlocked();
-	if (!MaintenanceLock && WidgetTree && Cast<UCanvasPanel>(Panel_Home))
-	{
-		MaintenanceLock = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("MaintenanceTutorialLock"));
-		MaintenanceLock->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, .3f));
-		MaintenanceLockLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("MaintenanceLockLabel"));
-		MaintenanceLockLabel->SetText(LOCTEXT("MaintenanceLocked", "잠김"));
-		FSlateFontInfo Font = MaintenanceLockLabel->GetFont(); Font.Size = 16; MaintenanceLockLabel->SetFont(Font);
-		MaintenanceLockLabel->SetColorAndOpacity(FLinearColor(FColor(177, 180, 183)));
-		Cast<UCanvasPanel>(Panel_Home)->AddChildToCanvas(MaintenanceLock)->SetZOrder(20);
-		auto* LabelSlot = Cast<UCanvasPanel>(Panel_Home)->AddChildToCanvas(MaintenanceLockLabel);
-		LabelSlot->SetZOrder(20); LabelSlot->SetAutoSize(true); LabelSlot->SetAlignment(FVector2D(0.f, .5f));
-	}
-	if (MaintenanceLock) MaintenanceLock->SetVisibility(bUnlocked ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-	if (MaintenanceLockLabel) MaintenanceLockLabel->SetVisibility(bUnlocked ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	if (Button_Maintenance)
 	{
 		Button_Maintenance->SetIsEnabled(bMaintenanceTravelControlsEnabled && CanOpenMaintenance());
@@ -828,7 +822,6 @@ void UKnightMainMenuWidget::RefreshMaintenanceAccess()
 		SetMaintenanceSubmenuOpen(false);
 		if (CurrentPage == EKnightMainMenuPage::Maintenance) ApplyPage(EKnightMainMenuPage::Home, true);
 	}
-	PlaceMaintenanceLock();
 }
 
 void UKnightMainMenuWidget::HandleMaintenanceSaveFinished(bool bSuccess)
@@ -847,23 +840,6 @@ void UKnightMainMenuWidget::RefreshSocketAccess()
 	{
 		MaintenanceSocketsButton->SetIsEnabled(bMaintenanceTravelControlsEnabled && GetFlow() && GetFlow()->CanOpenSockets());
 		MaintenanceSocketsButton->SetToolTipText(bUnlocked ? FText::GetEmpty() : LOCTEXT("SocketUnlockHint", "잔열 토벌 후 해금"));
-	}
-}
-
-void UKnightMainMenuWidget::PlaceMaintenanceLock()
-{
-	if (!MaintenanceLock || !MaintenanceLock->IsVisible() || !Button_Maintenance || !Panel_Home) return;
-	const FGeometry& Home = Panel_Home->GetCachedGeometry();
-	const FGeometry& Button = Button_Maintenance->GetCachedGeometry();
-	if (Home.GetLocalSize().IsNearlyZero() || Button.GetLocalSize().IsNearlyZero()) return;
-	if (auto* LockSlot = Cast<UCanvasPanelSlot>(MaintenanceLock->Slot))
-	{
-		const FVector2D Start = Home.AbsoluteToLocal(Button.LocalToAbsolute(FVector2D::ZeroVector));
-		const FVector2D End = Home.AbsoluteToLocal(Button.LocalToAbsolute(Button.GetLocalSize()));
-		LockSlot->SetPosition(Start); LockSlot->SetSize(End - Start);
-		if (MaintenanceLockLabel)
-			if (auto* LabelSlot = Cast<UCanvasPanelSlot>(MaintenanceLockLabel->Slot))
-				LabelSlot->SetPosition(FVector2D(End.X + 12.f, (Start.Y + End.Y) * .5f));
 	}
 }
 
@@ -896,7 +872,6 @@ void UKnightMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 	if (OperationMapTransition) OperationMapTransition->Tick(InDeltaTime);
 	if (CodexTransition) CodexTransition->Tick(InDeltaTime);
 	if (MaintenanceWidget) MaintenanceWidget->TickExit(InDeltaTime);
-	PlaceMaintenanceLock();
 	if (CurrentPage == EKnightMainMenuPage::Home && MaintenanceSubmenu && (MaintenanceSubmenu->GetVisibility() == ESlateVisibility::Visible))
 		PlaceMaintenanceSubmenu();
 }

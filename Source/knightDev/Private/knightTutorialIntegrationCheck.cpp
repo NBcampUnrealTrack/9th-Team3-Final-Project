@@ -21,6 +21,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "LoadingScreenManager.h"
 #include "Menu/UI/KnightMainMenuWidget.h"
+#include "Menu/UI/KnightButtonFillExtension.h"
 #include "Menu/UI/KnightMaintenanceWidget.h"
 #include "Menu/UI/KnightOperationMapStateSubsystem.h"
 #include "Menu/UI/KnightQuestMenuWidget.h"
@@ -202,7 +203,7 @@ struct FKnightTutorialIntegrationCheck
    FText Why;Check(!F()->RequestStartQuest(TEXT("Quest_0001"),Why)&&!F()->RequestStartStage(TEXT("Stage_0001")),TEXT("incomplete direct normal deployment rejected"));
    CameraBefore=GI->GetFirstLocalPlayerController()->PlayerCameraManager->GetCameraLocation();Click(M()->Button_Maintenance);M()->SetFocus();Key(EKeys::I);M()->Button_Maintenance->SetFocus();Key(EKeys::Enter);Key(EKeys::Gamepad_FaceButton_Bottom);
   });
-  Do(TEXT("blocked maintenance routes"),[this](){auto* Menu=M();Check(Menu->GetCurrentPage()==EKnightMainMenuPage::Home&&!Menu->Button_Maintenance->GetIsEnabled()&&Menu->MaintenanceLockLabel->IsVisible(),TEXT("new slot maintenance visibly locked after injected inputs"));
+  Do(TEXT("blocked maintenance routes"),[this](){auto* Menu=M();Check(Menu->GetCurrentPage()==EKnightMainMenuPage::Home&&!Menu->Button_Maintenance->GetIsEnabled()&&!Menu->GetWidgetFromName(TEXT("MaintenanceLockLabel")),TEXT("new slot maintenance disabled without extra lock label"));
    Check(!Menu->ToggleMaterialsShortcut()&&!Menu->ShowPage(EKnightMainMenuPage::Maintenance)&&!Menu->ShowPage(EKnightMainMenuPage::Inventory)&&!Menu->ApplyPage(EKnightMainMenuPage::Maintenance,true),TEXT("I/direct/restore maintenance routes blocked"));
    Menu->EnsureMaintenanceWidget();for(auto D:{EKnightMaintenanceDestination::Crafting,EKnightMaintenanceDestination::Enhancement,EKnightMaintenanceDestination::Sockets}){Menu->OpenMaintenanceDestination(D);Check(!Menu->MaintenanceWidget->Open(D),TEXT("shared maintenance Open blocked"));}
    Check(CameraBefore.Equals(GI->GetFirstLocalPlayerController()->PlayerCameraManager->GetCameraLocation(),.1),TEXT("blocked routes do not start camera transition"));RejectSocketChanges();
@@ -383,6 +384,42 @@ struct FKnightTutorialIntegrationCheck
   Map(false,TEXT("07_Slot2_Map"));Do(TEXT("map back again"),[this](){Key(EKeys::Escape);});
   SelectSlot(1);Do(TEXT("profile after repeated map return"),[this](){State(EKnightTutorialProgress::Incomplete,false);Labels();});Shot(TEXT("08_Slot1_AfterMap"));
  }
+ void MaintenanceInk(bool Allowed)
+ {
+  auto* Menu=M();auto* Button=Menu->Button_Maintenance.Get();
+  auto* Label=Cast<UTextBlock>(Button->GetWidgetFromName(TEXT("Txt_Label")));
+  Check(Button->GetIsEnabled()==Allowed&&F()->CanOpenMaintenance()==Allowed,TEXT("text presentation preserves authoritative access"));
+  Check(!Menu->GetWidgetFromName(TEXT("MaintenanceTutorialLock"))&&!Menu->GetWidgetFromName(TEXT("MaintenanceLockLabel")),TEXT("removed shade and badge consume no widgets or space"));
+  if(!Allowed)
+  {
+   Check(Label&&Label->GetColorAndOpacity().GetSpecifiedColor().Equals(FLinearColor(FColor(176,176,176))),TEXT("disabled ink stays gray after hover/focus/input"));
+   Check(Button->GetExtension<UKnightButtonFillExtension>()->GetProgress()==0.f,TEXT("disabled button has no animated fill"));
+   if(auto* Edge=Button->GetWidgetFromName(TEXT("Bracket_L")))Check(Edge->GetRenderOpacity()<.01f,TEXT("disabled button has no bright focus edge"));
+  }
+ }
+ void HoverMaintenance(bool On)
+ {
+  const auto& G=M()->Button_Maintenance->GetCachedGeometry();const auto Pos=G.LocalToAbsolute(On?G.GetLocalSize()*.5:FVector2D(650,-200));
+  FSlateApplication::Get().ProcessMouseMoveEvent(FPointerEvent(0,Pos,Pos,TSet<FKey>(),FKey(),0,FModifierKeysState()));
+ }
+ void QueueMaintenanceInk()
+ {
+  StartSlot(1);Do(TEXT("locked idle"),[this](){State(EKnightTutorialProgress::Incomplete,false);M()->SetFocus();HoverMaintenance(false);CameraBefore=GI->GetFirstLocalPlayerController()->PlayerCameraManager->GetCameraLocation();});
+  Do(TEXT("locked ink"),[this](){MaintenanceInk(false);});Shot(TEXT("01_Locked_Idle"));
+  Do(TEXT("locked hover"),[this](){HoverMaintenance(true);});Do(TEXT("locked hover check"),[this](){MaintenanceInk(false);});Shot(TEXT("02_Locked_Hover"));
+  Do(TEXT("blocked input"),[this](){Click(M()->Button_Maintenance);M()->SetFocus();Key(EKeys::I);M()->Button_Maintenance->SetFocus();Key(EKeys::Enter);Key(EKeys::Gamepad_FaceButton_Bottom);
+   Check(!M()->ToggleMaterialsShortcut()&&!M()->ShowPage(EKnightMainMenuPage::Maintenance)&&!M()->ApplyPage(EKnightMainMenuPage::Maintenance,true),TEXT("I and direct/restore maintenance requests stay blocked"));
+   M()->EnsureMaintenanceWidget();for(auto D:{EKnightMaintenanceDestination::Crafting,EKnightMaintenanceDestination::Enhancement,EKnightMaintenanceDestination::Sockets}){M()->OpenMaintenanceDestination(D);Check(!M()->MaintenanceWidget->Open(D),TEXT("direct shared maintenance Open stays blocked"));}
+  });
+  Do(TEXT("blocked focus check"),[this](){MaintenanceInk(false);Check(M()->GetCurrentPage()==EKnightMainMenuPage::Home&&!M()->MaintenanceSubmenu->IsVisible()&&CameraBefore.Equals(GI->GetFirstLocalPlayerController()->PlayerCameraManager->GetCameraLocation(),.1),TEXT("blocked inputs keep menu and camera unchanged"));});Shot(TEXT("03_Locked_AfterInput"));
+  SelectSlot(2);Do(TEXT("unlocked idle setup"),[this](){State(EKnightTutorialProgress::Skipped,false);M()->SetFocus();HoverMaintenance(false);});
+  Do(TEXT("unlocked normal ink"),[this](){MaintenanceInk(true);auto* Label=Cast<UTextBlock>(M()->Button_Maintenance->GetWidgetFromName(TEXT("Txt_Label")));auto* Other=Cast<UTextBlock>(M()->Button_Settings->GetWidgetFromName(TEXT("Txt_Label")));Check(Label&&Other&&Label->GetColorAndOpacity()==Other->GetColorAndOpacity(),TEXT("unlock restores authored normal ink"));});Shot(TEXT("04_Unlocked_Idle"));
+  Do(TEXT("unlocked hover"),[this](){HoverMaintenance(true);});Do(TEXT("unlocked hover check"),[this](){Check(M()->Button_Maintenance->GetExtension<UKnightButtonFillExtension>()->GetProgress()>.99f,TEXT("unlock restores full hover animation"));});Shot(TEXT("05_Unlocked_Hover"));
+  Do(TEXT("unlocked confirm"),[this](){Click(M()->Button_Maintenance);});Do(TEXT("unlocked submenu"),[this](){Check(M()->MaintenanceSubmenu->IsVisible(),TEXT("unlocked mouse click opens existing submenu"));Click(M()->MaintenanceCraftingButton);});
+  Do(TEXT("actual unlocked crafting"),[this](){Check(M()->IsMaintenanceDestinationOpen()&&M()->MaintenanceWidget->CanUseMaintenance(),TEXT("unlocked action enters actual maintenance"));Key(EKeys::Escape);});
+  Do(TEXT("keyboard focus"),[this](){HoverMaintenance(false);M()->Button_Maintenance->SetFocus();});Do(TEXT("keyboard confirm"),[this](){Check(M()->Button_Maintenance->GetExtension<UKnightButtonFillExtension>()->GetProgress()>.99f,TEXT("unlocked keyboard focus restores existing fill"));Key(EKeys::Enter);Check(M()->MaintenanceSubmenu->IsVisible(),TEXT("unlocked Enter opens submenu"));M()->SetMaintenanceSubmenuOpen(false);M()->Button_Maintenance->SetFocus();Key(EKeys::Gamepad_FaceButton_Bottom);Check(M()->MaintenanceSubmenu->IsVisible(),TEXT("unlocked injected gamepad confirm opens submenu"));M()->SetMaintenanceSubmenuOpen(false);});
+  SelectSlot(1);Do(TEXT("relocked focus"),[this](){HoverMaintenance(true);M()->Button_Maintenance->SetFocus();});Do(TEXT("relocked ink"),[this](){MaintenanceInk(false);});Shot(TEXT("06_Relocked_AfterReturn"));
+ }
  bool Finish()
  {
   Report+=FString::Printf(TEXT("mode=%s checks=%d failures=%d step=%d/%d\n"),*Mode,Checks,Failures,Step,Steps.Num());
@@ -409,7 +446,7 @@ struct FKnightTutorialIntegrationCheck
    const auto* C=UKnightQuestSettings::LoadCatalog();const auto* Q=C?C->FindQuest(TEXT("Quest_0001")):nullptr;FKnightStageDefinition D;
    Check(Q&&Q->GetPathName()==TEXT("/Game/Knight/Data/Quests/DA_Quest_Janyeol_Normal.DA_Quest_Janyeol_Normal")&&Q->StageId==TEXT("Stage_0001")&&Q->BossId==TEXT("Janyeol")&&Q->Difficulty==EKnightQuestDifficulty::Normal&&F()->FindStageDefinition(Q->StageId,D)&&D.GameplayMap.ToSoftObjectPath().GetLongPackageName()==TEXT("/Game/Knight/Maps/L_Raid01"),TEXT("authoritative first normal quest and map identity"));
   });
-  if(Mode==TEXT("New"))QueueNew();else if(Mode==TEXT("Raid"))QueueRaid();else if(Mode==TEXT("Cleanup"))QueueCleanup();else if(Mode==TEXT("Profiles"))QueueProfiles();else if(Mode==TEXT("Recreate"))QueueRecreate();else if(Mode==TEXT("Final"))QueueFinal();else if(Mode==TEXT("DeleteVisual"))QueueDeleteVisual();else if(Mode==TEXT("Labels"))QueueLabels();else Check(false,TEXT("unknown test mode"));
+  if(Mode==TEXT("New"))QueueNew();else if(Mode==TEXT("Raid"))QueueRaid();else if(Mode==TEXT("Cleanup"))QueueCleanup();else if(Mode==TEXT("Profiles"))QueueProfiles();else if(Mode==TEXT("Recreate"))QueueRecreate();else if(Mode==TEXT("Final"))QueueFinal();else if(Mode==TEXT("DeleteVisual"))QueueDeleteVisual();else if(Mode==TEXT("Labels"))QueueLabels();else if(Mode==TEXT("MaintenanceInk"))QueueMaintenanceInk();else Check(false,TEXT("unknown test mode"));
  }
 };
 static FAutoConsoleCommandWithWorldAndArgs TutorialIntegrationCheckCommand(TEXT("knight.TutorialIntegrationCheck"),TEXT("Isolated Phase5 real flow. Args: output, New/Raid/Profiles/Cleanup/Recreate/Final/DeleteVisual/Labels."),
