@@ -55,7 +55,7 @@ struct FknightEquippedPart
 	UPROPERTY(Transient)
 	TObjectPtr<UGameplayEffect> UpgradeAttackEffect;
 
-	/** (2026-10-27) 무기 상시 이펙트(UknightWeaponItemDefinition::WeaponAuraEffect). 무기 메시에 붙어 있고 해제할 때 지운다. */
+	/** 무기 오라 이펙트(UknightWeaponItemDefinition::WeaponAuraEffect). 무기 메시에 꺼진 채 붙어 있다가 SetWeaponAuraActive로 켠다. 해제할 때 지운다. */
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> AuraComponent;
 };
@@ -107,6 +107,13 @@ public:
 	void RefreshWeaponUpgrade(const UknightWeaponItemDefinition* Weapon, int32 NewLevel);
 
 	const UknightPartItemDefinition* GetEquippedPart(FGameplayTag SlotTag) const;
+
+	/**
+	 * 장착한 무기의 오라 이펙트(WeaponAuraEffect)를 켜고 끈다. 오라는 장착할 때 꺼진 채 만들어진다.
+	 * 무기 스킬(UknightGameplayAbility_WeaponSkill)이 쓰는 동안 켜고 끝나면 끈다. 끌 때는 남은 불꽃·연기가 자연스럽게 사라진다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Parts")
+	void SetWeaponAuraActive(bool bActive);
 
 	/** 같은 슬롯의 파츠를 이것으로 바꿔도 적재 한도 안인지. 적재 한도 스탯이 없는 소유자는 제한 없음. */
 	UFUNCTION(BlueprintPure, Category="Knight|Parts")

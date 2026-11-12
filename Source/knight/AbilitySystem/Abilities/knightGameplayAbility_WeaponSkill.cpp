@@ -6,6 +6,7 @@
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Item/knightPartsComponent.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
 
@@ -15,7 +16,17 @@ namespace knightWeaponSkill
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Attack_Skill, "Ability.Attack.Skill", "Weapon skill. Granted by the weapon's ability set, one per stance.");
 }
 
-TMap<FGameplayAbilitySpecHandle, TPair<double, float>> UknightGameplayAbility_WeaponSkill::CooldownEnds;
+TMap<UknightGameplayAbility_WeaponSkill::FCooldownKey, TPair<double, float>> UknightGameplayAbility_WeaponSkill::CooldownEnds;
+
+UknightGameplayAbility_WeaponSkill::FCooldownKey UknightGameplayAbility_WeaponSkill::MakeCooldownKey(const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo)
+{
+	UAbilitySystemComponent* const ASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
+	const FGameplayAbilitySpec* const Spec = ASC ? ASC->FindAbilitySpecFromHandle(Handle) : nullptr;
+	const UObject* const Source = Spec ? Spec->SourceObject.Get() : nullptr;
+	// 같은 무기(SourceObject)에서 받은 한손·양손 스킬은 같은 키를 쓴다. 무기가 없으면 스킬마다 따로.
+	return FCooldownKey(FObjectKey(ASC), Source ? Source->GetPathName() : Handle.ToString());
+}
 
 UknightGameplayAbility_WeaponSkill::UknightGameplayAbility_WeaponSkill(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -72,6 +83,31 @@ void UknightGameplayAbility_WeaponSkill::ActivateAbility(const FGameplayAbilityS
 		SkillStance == EknightSkillStance::TwoHanded ? TEXT("two-handed") : TEXT("one-handed"), GetAbilityLevel(Handle, ActorInfo),
 		GetCooldownDurationForLevel(GetAbilityLevel(Handle, ActorInfo)), GetEffectiveStaminaCost(ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr));
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
+	if (IsActive())
+	{
+		SetWeaponAuraActive(ActorInfo, true);
+	}
+}
+
+void UknightGameplayAbility_WeaponSkill::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
+{
+	// 끝났거나 회피·피격으로 끊겨도 오라는 끈다.
+	SetWeaponAuraActive(ActorInfo, false);
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UknightGameplayAbility_WeaponSkill::SetWeaponAuraActive(const FGameplayAbilityActorInfo* ActorInfo, const bool bActive) const
+{
+	if (!bShowWeaponAura)
+	{
+		return;
+	}
+	const AActor* const Avatar = ActorInfo ? ActorInfo->AvatarActor.Get() : nullptr;
+	if (UknightPartsComponent* const Parts = Avatar ? Avatar->FindComponentByClass<UknightPartsComponent>() : nullptr)
+	{
+		Parts->SetWeaponAuraActive(bActive);
+	}
 }
 
 float UknightGameplayAbility_WeaponSkill::GetCooldownDurationForLevel(const int32 AbilityLevel) const
@@ -91,7 +127,7 @@ bool UknightGameplayAbility_WeaponSkill::CheckCooldown(const FGameplayAbilitySpe
 	{
 		return false;
 	}
-	const TPair<double, float>* const Entry = CooldownEnds.Find(Handle);
+	const TPair<double, float>* const Entry = CooldownEnds.Find(MakeCooldownKey(Handle, ActorInfo));
 	if (Entry && GetWorldTime(ActorInfo) < Entry->Key)
 	{
 		if (OptionalRelevantTags)
@@ -108,12 +144,13 @@ void UknightGameplayAbility_WeaponSkill::ApplyCooldown(const FGameplayAbilitySpe
 {
 	Super::ApplyCooldown(Handle, ActorInfo, ActivationInfo);
 	const float Duration = GetCooldownDurationForLevel(GetAbilityLevel(Handle, ActorInfo));
+	const FCooldownKey Key = MakeCooldownKey(Handle, ActorInfo);
 	if (Duration <= 0.f)
 	{
-		CooldownEnds.Remove(Handle);
+		CooldownEnds.Remove(Key);
 		return;
 	}
-	CooldownEnds.Add(Handle, TPair<double, float>(GetWorldTime(ActorInfo) + Duration, Duration));
+	CooldownEnds.Add(Key, TPair<double, float>(GetWorldTime(ActorInfo) + Duration, Duration));
 }
 
 void UknightGameplayAbility_WeaponSkill::GetCooldownTimeRemainingAndDuration(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -121,7 +158,7 @@ void UknightGameplayAbility_WeaponSkill::GetCooldownTimeRemainingAndDuration(FGa
 {
 	TimeRemaining = 0.f;
 	CooldownDuration = 0.f;
-	if (const TPair<double, float>* const Entry = CooldownEnds.Find(Handle))
+	if (const TPair<double, float>* const Entry = CooldownEnds.Find(MakeCooldownKey(Handle, ActorInfo)))
 	{
 		TimeRemaining = FMath::Max(static_cast<float>(Entry->Key - GetWorldTime(ActorInfo)), 0.f);
 		CooldownDuration = Entry->Value;
