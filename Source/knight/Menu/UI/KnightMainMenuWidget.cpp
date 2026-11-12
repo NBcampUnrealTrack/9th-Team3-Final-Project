@@ -168,6 +168,7 @@ void UKnightMainMenuWidget::NativeDestruct()
 
 void UKnightMainMenuWidget::HandleQuestProgressChanged()
 {
+	RefreshMaintenanceAccess();
 	if (CurrentPage != EKnightMainMenuPage::Stage) return;
 	RebuildMapMarkers();
 	if (QuestWidget) QuestWidget->RefreshQuests();
@@ -175,6 +176,13 @@ void UKnightMainMenuWidget::HandleQuestProgressChanged()
 
 void UKnightMainMenuWidget::HandleQuestProfileChanged(const FString& SlotId)
 {
+	// Never restore a screen/selection or delayed entrance callback belonging to another profile.
+	if (MaintenanceWidget) MaintenanceWidget->Close();
+	SetMaintenanceSubmenuOpen(false);
+	bReturnToWeaponEquipment = bMaterialsShortcutEntry = bRestoreMaterialsShortcutFocus = false;
+	FocusBeforeMaterialsShortcut.Reset();
+	if (CurrentPage == EKnightMainMenuPage::Maintenance) ApplyPage(EKnightMainMenuPage::Home, true);
+	RefreshMaintenanceAccess();
 	SaveOperationMapContext();
 	OperationMapProfile.Reset();
 	SelectedStageId = NAME_None;
@@ -265,6 +273,7 @@ void UKnightMainMenuWidget::CompleteOperationMapTransition(bool bExited)
 
 bool UKnightMainMenuWidget::OpenMaterialsShortcut()
 {
+	if (!CanOpenMaintenance()) return false;
 	if (CurrentPage != EKnightMainMenuPage::Home || IsTravelPending()) return false;
 	FocusBeforeMaterialsShortcut.Reset();
 	for (UCommonButtonBase* Button : { Button_Stage.Get(), Button_Maintenance.Get(), Button_Settings.Get(),
@@ -297,6 +306,7 @@ bool UKnightMainMenuWidget::ToggleMaterialsShortcut()
 
 bool UKnightMainMenuWidget::ApplyPage(EKnightMainMenuPage NewPage, bool bAllowDuringTravel)
 {
+	if (NewPage == EKnightMainMenuPage::Maintenance && !CanOpenMaintenance()) return false;
 	if (!bAllowDuringTravel && IsTravelPending())
 	{
 		return false;
@@ -729,7 +739,7 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 	}
 	MaintenanceWidget->OnSlotFocused.BindWeakLambda(this, [this](FGameplayTag FocusedSlot)
 	{
-		if (MaintenanceCameraRig.IsValid()) MaintenanceCameraRig->FocusSlot(FocusedSlot);
+		if (CanOpenMaintenance() && IsMaintenanceDestinationOpen() && MaintenanceCameraRig.IsValid()) MaintenanceCameraRig->FocusSlot(FocusedSlot);
 	});
 	MaintenanceWidget->OnEnhancementShortcutRequested.BindWeakLambda(this, [this](FPrimaryAssetId WeaponId)
 	{
@@ -746,8 +756,63 @@ bool UKnightMainMenuWidget::IsMaintenanceDestinationOpen() const
 		&& MaintenanceSwitcher->GetActiveWidget() == MaintenanceWidget;
 }
 
+bool UKnightMainMenuWidget::CanOpenMaintenance() const
+{
+	const auto* Flow = GetFlow();
+	return Flow && Flow->CanOpenMaintenance();
+}
+
+void UKnightMainMenuWidget::RefreshMaintenanceAccess()
+{
+	const auto* Progress = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
+	const bool bUnlocked = Progress && Progress->IsMaintenanceUnlocked();
+	if (!MaintenanceLock && WidgetTree && Cast<UCanvasPanel>(Panel_Home))
+	{
+		MaintenanceLock = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("MaintenanceTutorialLock"));
+		MaintenanceLock->SetBrushColor(FLinearColor(0.f, 0.f, 0.f, .3f));
+		MaintenanceLockLabel = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("MaintenanceLockLabel"));
+		MaintenanceLockLabel->SetText(LOCTEXT("MaintenanceLocked", "잠김"));
+		FSlateFontInfo Font = MaintenanceLockLabel->GetFont(); Font.Size = 16; MaintenanceLockLabel->SetFont(Font);
+		MaintenanceLockLabel->SetColorAndOpacity(FLinearColor(FColor(177, 180, 183)));
+		Cast<UCanvasPanel>(Panel_Home)->AddChildToCanvas(MaintenanceLock)->SetZOrder(20);
+		auto* LabelSlot = Cast<UCanvasPanel>(Panel_Home)->AddChildToCanvas(MaintenanceLockLabel);
+		LabelSlot->SetZOrder(20); LabelSlot->SetAutoSize(true); LabelSlot->SetAlignment(FVector2D(0.f, .5f));
+	}
+	if (MaintenanceLock) MaintenanceLock->SetVisibility(bUnlocked ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	if (MaintenanceLockLabel) MaintenanceLockLabel->SetVisibility(bUnlocked ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	if (Button_Maintenance)
+	{
+		Button_Maintenance->SetIsEnabled(bMaintenanceTravelControlsEnabled && CanOpenMaintenance());
+		if (!bUnlocked) UKnightButtonFillExtension::Reset(Button_Maintenance);
+	}
+	if (!bUnlocked)
+	{
+		SetMaintenanceSubmenuOpen(false);
+		if (CurrentPage == EKnightMainMenuPage::Maintenance) ApplyPage(EKnightMainMenuPage::Home, true);
+	}
+	PlaceMaintenanceLock();
+}
+
+void UKnightMainMenuWidget::PlaceMaintenanceLock()
+{
+	if (!MaintenanceLock || !MaintenanceLock->IsVisible() || !Button_Maintenance || !Panel_Home) return;
+	const FGeometry& Home = Panel_Home->GetCachedGeometry();
+	const FGeometry& Button = Button_Maintenance->GetCachedGeometry();
+	if (Home.GetLocalSize().IsNearlyZero() || Button.GetLocalSize().IsNearlyZero()) return;
+	if (auto* LockSlot = Cast<UCanvasPanelSlot>(MaintenanceLock->Slot))
+	{
+		const FVector2D Start = Home.AbsoluteToLocal(Button.LocalToAbsolute(FVector2D::ZeroVector));
+		const FVector2D End = Home.AbsoluteToLocal(Button.LocalToAbsolute(Button.GetLocalSize()));
+		LockSlot->SetPosition(Start); LockSlot->SetSize(End - Start);
+		if (MaintenanceLockLabel)
+			if (auto* LabelSlot = Cast<UCanvasPanelSlot>(MaintenanceLockLabel->Slot))
+				LabelSlot->SetPosition(FVector2D(End.X + 12.f, (Start.Y + End.Y) * .5f));
+	}
+}
+
 void UKnightMainMenuWidget::ShowMaintenanceSelection()
 {
+	if (!CanOpenMaintenance()) return;
 	EnsureMaintenanceWidget();
 	if (!ApplyPage(EKnightMainMenuPage::Home, false)) return;
 	SetMaintenanceSubmenuOpen(true);
@@ -756,6 +821,7 @@ void UKnightMainMenuWidget::ShowMaintenanceSelection()
 
 void UKnightMainMenuWidget::SetMaintenanceSubmenuOpen(bool bOpen)
 {
+	bOpen = bOpen && CanOpenMaintenance();
 	if (!MaintenanceSubmenu) return;
 	MaintenanceSubmenu->SetVisibility(bOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	if (Button_Maintenance)
@@ -772,6 +838,7 @@ void UKnightMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 	if (OperationMapTransition) OperationMapTransition->Tick(InDeltaTime);
 	if (CodexTransition) CodexTransition->Tick(InDeltaTime);
 	if (MaintenanceWidget) MaintenanceWidget->TickExit(InDeltaTime);
+	PlaceMaintenanceLock();
 	if (CurrentPage == EKnightMainMenuPage::Home && MaintenanceSubmenu && (MaintenanceSubmenu->GetVisibility() == ESlateVisibility::Visible))
 		PlaceMaintenanceSubmenu();
 }
@@ -793,6 +860,7 @@ void UKnightMainMenuWidget::PlaceMaintenanceSubmenu()
 
 void UKnightMainMenuWidget::OpenMaintenanceDestination(EKnightMaintenanceDestination Destination, bool bStartInMaterials)
 {
+	if (!CanOpenMaintenance()) return;
 	if (IsTravelPending() || !MaintenanceSwitcher || !MaintenanceWidget) return;
 	if (MaintenanceWidget->IsTransitionActive()) return;
 	const bool bEntranceFromHome = CurrentPage == EKnightMainMenuPage::Home;
@@ -811,7 +879,7 @@ void UKnightMainMenuWidget::OpenMaintenanceDestination(EKnightMaintenanceDestina
 		SetFocus();
 		MaintenanceWidget->BeginEntrance(Button_Back, FSimpleDelegate::CreateWeakLambda(this, [this]()
 		{
-			if (IsMaintenanceDestinationOpen() && MaintenanceWidget && !MaintenanceWidget->IsTransitionActive())
+			if (CanOpenMaintenance() && IsMaintenanceDestinationOpen() && MaintenanceWidget && !MaintenanceWidget->IsTransitionActive())
 				if (UWidget* Focus = MaintenanceWidget->GetFocusButton()) Focus->SetFocus();
 		}));
 	}
@@ -870,7 +938,7 @@ UWidget* UKnightMainMenuWidget::GetPreferredFocusTarget() const
 		return MaintenanceCraftingButton;
 	if (CurrentPage == EKnightMainMenuPage::Home && bRestoreMaterialsShortcutFocus && FocusBeforeMaterialsShortcut.IsValid())
 		return FocusBeforeMaterialsShortcut.Get();
-	if (CurrentPage == EKnightMainMenuPage::Home && bRestoreMaintenanceFocus && Button_Maintenance) return Button_Maintenance;
+	if (CurrentPage == EKnightMainMenuPage::Home && bRestoreMaintenanceFocus && CanFocusButton(Button_Maintenance)) return Button_Maintenance;
 	if (CurrentPage == EKnightMainMenuPage::Maintenance)
 		return IsMaintenanceDestinationOpen() && MaintenanceWidget ? MaintenanceWidget->GetFocusButton() : MaintenanceCraftingButton.Get();
 	if (CurrentPage == EKnightMainMenuPage::Home && bRestoreCodexFocus && Button_Codex)
@@ -904,16 +972,18 @@ UWidget* UKnightMainMenuWidget::GetPreferredFocusTarget() const
 
 void UKnightMainMenuWidget::SetTravelControlsEnabled(bool bEnabled)
 {
+	bMaintenanceTravelControlsEnabled = bEnabled;
 	Super::SetTravelControlsEnabled(bEnabled);
 	if (Button_Stage) Button_Stage->SetIsEnabled(bEnabled);
 	if (Button_ReturnToTitle) Button_ReturnToTitle->SetIsEnabled(bEnabled);
-	if (Button_Maintenance) Button_Maintenance->SetIsEnabled(bEnabled);
+	if (Button_Maintenance) Button_Maintenance->SetIsEnabled(bEnabled && CanOpenMaintenance());
 	if (Button_Settings) Button_Settings->SetIsEnabled(bEnabled);
 	if (Button_Codex) Button_Codex->SetIsEnabled(bEnabled);
 	if (Button_LaunchStage) Button_LaunchStage->SetIsEnabled(bEnabled && bStageLaunchAvailable && !SelectedStageId.IsNone());
 	if (Map_Stages) Map_Stages->SetIsEnabled(bEnabled);
 	if (QuestWidget) QuestWidget->SetIsEnabled(bEnabled);
 	if (MaintenanceSubmenu) MaintenanceSubmenu->SetIsEnabled(bEnabled);
+	RefreshMaintenanceAccess();
 }
 
 void UKnightMainMenuWidget::HandleStageClicked()
@@ -930,6 +1000,7 @@ void UKnightMainMenuWidget::HandleReturnToTitleClicked()
 
 void UKnightMainMenuWidget::HandleMaintenanceClicked()
 {
+	if (!CanOpenMaintenance()) return;
 	if (IsOperationMapTransitionActive()) return;
 	if (IsTravelPending()) return;
 	if (CurrentPage == EKnightMainMenuPage::Home && MaintenanceSubmenu && (MaintenanceSubmenu->GetVisibility() == ESlateVisibility::Visible))

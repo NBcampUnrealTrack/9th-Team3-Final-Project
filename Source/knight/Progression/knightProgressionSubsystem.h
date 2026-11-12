@@ -140,6 +140,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Progression|Tutorial")
 	bool RequiresTutorial() const;
 
+	/** Tutorial-only access policy. Legacy profiles retain their existing access; never mutates a save. */
+	UFUNCTION(BlueprintPure, Category="Knight|Tutorial")
+	bool IsMaintenanceUnlocked() const;
+
 	UFUNCTION(BlueprintPure, Category="Knight|Progression|Rewards")
 	int64 GetMoney() const;
 

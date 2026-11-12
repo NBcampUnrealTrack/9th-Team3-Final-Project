@@ -64,6 +64,13 @@ bool UKnightGameFlowSubsystem::IsInTutorial() const
 		&& Saves && Saves->HasSelectedSlot() && !TutorialSlotId.IsEmpty() && TutorialSlotId == Saves->GetActiveSlotId();
 }
 
+bool UKnightGameFlowSubsystem::CanOpenMaintenance() const
+{
+	const auto* Progress = GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>();
+	return CurrentFlowState == EKnightFlowState::MainMenu && !bTravelPending && !bTutorialOutcomePending
+		&& Progress && Progress->IsMaintenanceUnlocked();
+}
+
 bool UKnightGameFlowSubsystem::CompleteTutorial() { return FinishTutorial(EKnightTutorialProgress::Completed); }
 bool UKnightGameFlowSubsystem::SkipTutorial() { return FinishTutorial(EKnightTutorialProgress::Skipped); }
 

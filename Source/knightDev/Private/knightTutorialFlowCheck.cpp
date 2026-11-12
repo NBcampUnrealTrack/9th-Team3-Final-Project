@@ -73,6 +73,7 @@ struct FKnightTutorialFlowCheck
 	}
 	void Gates(UKnightGameFlowSubsystem* Flow, bool Tutorial)
 	{
+		Check(GI->GetSubsystem<UknightProgressionSubsystem>()->IsMaintenanceUnlocked()==!Tutorial, TEXT("tutorial maintenance policy agrees with saved profile state"));
 		FText Reason; const auto* Catalog = UKnightQuestSettings::LoadCatalog();
 		TArray<FKnightStageDefinition> Stages; Flow->GetStageDefinitions(Stages);
 		Check(Tutorial ? Stages.Num()==1 && Stages[0].StageId==KnightProgressionIds::TutorialStage
@@ -176,9 +177,9 @@ struct FKnightTutorialFlowCheck
 			Saves->DebugFailNextSaves(3);
 			Check(Flow->CompleteTutorial(),TEXT("explicit completion endpoint starts staged save"));
 			Check(!Flow->CompleteTutorial() && !Flow->SkipTutorial() && !Flow->RequestOpenMainMenu() && !Saves->SelectSlot(TEXT("Other")),TEXT("pending transaction rejects duplicate finish/travel/profile switch"));
-			Check(!Progress->HasPassedTutorial() && !Progress->IsQuestCompleted(KnightProgressionIds::TutorialQuest),TEXT("live progress stays incomplete before save success")); break;
+			Check(!Progress->IsMaintenanceUnlocked() && !Progress->HasPassedTutorial() && !Progress->IsQuestCompleted(KnightProgressionIds::TutorialQuest),TEXT("live progress stays incomplete before save success")); break;
 		case 9:
-			Check(Flow->IsInTutorial() && Progress->RequiresTutorial() && !Flow->IsTutorialOutcomePending()
+			Check(Flow->IsInTutorial() && Progress->RequiresTutorial() && !Progress->IsMaintenanceUnlocked() && !Flow->IsTutorialOutcomePending()
 				&& !Progress->IsQuestCompleted(KnightProgressionIds::TutorialQuest) && Saves->CanStartAtomicTransaction(),TEXT("exhausted save retries discard outcome, stay in map and permit retry"));
 			Check(Flow->CompleteTutorial(),TEXT("retry normal completion endpoint accepted")); break;
 		case 10:
@@ -254,7 +255,7 @@ static FAutoConsoleCommandWithWorldAndArgs TutorialFlowCheckCommand(TEXT("knight
 		FString UserDir, Namespace;
 		if (!World || Args.IsEmpty() || !FParse::Value(FCommandLine::Get(),TEXT("UserDir="),UserDir) || !UserDir.Contains(TEXT("TutorialFlowTest"))
 			|| !FPaths::ProjectSavedDir().Contains(TEXT("TutorialFlowTest")) || !FParse::Value(FCommandLine::Get(),TEXT("KnightSaveTestNamespace="),Namespace)
-			|| !Namespace.StartsWith(TEXT("TutorialPhase2"))) return;
+			|| !(Namespace.StartsWith(TEXT("TutorialPhase2")) || Namespace.StartsWith(TEXT("TutorialPhase3")))) return;
 		auto Test=MakeShared<FKnightTutorialFlowCheck>(); Test->GI=World->GetGameInstance(); Test->Out=Args[0]; Test->bRead=Args.Num()>1 && Args[1]==TEXT("Read");
 		Test->Deadline=FPlatformTime::Seconds()+900; Test->Next=FPlatformTime::Seconds()+5;
 		IFileManager::Get().MakeDirectory(*Test->Out,true);

@@ -78,6 +78,10 @@ public:
 	/** Shared transaction used by Knight.SkipTutorial. Valid only inside this slot's incomplete tutorial. */
 	bool SkipTutorial();
 
+	/** All maintenance entry points must pass both the current flow and profile policy. */
+	UFUNCTION(BlueprintPure, Category="Knight|Flow")
+	bool CanOpenMaintenance() const;
+
 #if WITH_EDITOR
 	/** Test hook consumed by the next asynchronous raid-definition completion. */
 	void DebugFailNextRaidLoad() { bDebugFailNextRaidLoad = true; }

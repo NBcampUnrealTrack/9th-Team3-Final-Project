@@ -55,13 +55,15 @@ class KNIGHT_API UKnightMaintenanceWidget : public UUserWidget
 {
 	GENERATED_BODY()
 	friend class UKnightMaintenanceTransition;
+	friend struct FKnightTutorialMaintenanceCheck;
 	friend struct FKnightMaintenanceCorrectionsCapture;
 	friend struct FKnightCraftUnlockCapture;
 	friend struct FKnightCraftPreviewCapture;
 	friend class UknightMaintenanceEntranceCheckCommandlet;
 public:
 	static TSubclassOf<UKnightMaintenanceWidget> GetSharedWidgetClass();
-	void Open(EKnightMaintenanceDestination InDestination, bool bStartInMaterials = false);
+	bool Open(EKnightMaintenanceDestination InDestination, bool bStartInMaterials = false);
+	bool CanUseMaintenance() const;
 	bool OpenEnhancementWeapon(FPrimaryAssetId WeaponId);
 	void RestoreWeaponEquipmentSelection();
 	bool IsEnhancementNavigationBlocked() const;
@@ -96,6 +98,8 @@ public:
 	FEnhancementShortcutRequested OnEnhancementShortcutRequested;
 
 protected:
+	bool bMaintenanceOpen = false;
+	FString MaintenanceProfileId;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Entrance") FKnightMaintenanceEntranceSettings EntranceSettings;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Entrance") TObjectPtr<UMaterialInterface> EntranceRevealMaterial;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Entrance") TObjectPtr<UMaterialInterface> EntranceScanMaterial;

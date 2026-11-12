@@ -251,6 +251,7 @@ bool UKnightMaintenanceWidget::TryEquipOwnedPart(const UknightPartItemDefinition
 
 void UKnightMaintenanceWidget::EquipCraftResult()
 {
+	if (!CanUseMaintenance()) return;
 	if (!IsCraftResultOpen() || bBusy || Category != 0) return;
 	const auto* Saves = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
 	FText Error;

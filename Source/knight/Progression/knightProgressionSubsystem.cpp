@@ -175,6 +175,13 @@ bool UknightProgressionSubsystem::RequiresTutorial() const
 		&& GetTutorialProgress() == EKnightTutorialProgress::Incomplete;
 }
 
+bool UknightProgressionSubsystem::IsMaintenanceUnlocked() const
+{
+	const auto* Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
+	return Saves && Saves->HasSelectedSlot()
+		&& (NeedsTutorialProgressMigration() || HasPassedTutorial());
+}
+
 int64 UknightProgressionSubsystem::GetMoney() const
 {
 	const UknightSaveGame* const Save = GetSave();
