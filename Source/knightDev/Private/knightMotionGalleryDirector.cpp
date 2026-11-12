@@ -3,6 +3,7 @@
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemGlobals.h"
 #include "AIController.h"
+#include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
@@ -20,6 +21,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Input/knightInputConfig.h"
 #include "InputMappingContext.h"
 #include "Monster/knightMonsterCharacterBase.h"
@@ -44,6 +46,8 @@ namespace
 {
 	/** 스탠스 바꾸기 입력을 넣은 뒤 다시 확인할 때까지 기다리는 시간(스탠스 전환 모션). */
 	constexpr double StanceSwitchWait = 1.5;
+	/** LoopGap이 지나도 동작(몽타주)이 재생 중이면 더 기다리는 최대 시간. 줄 끝 wait를 짧게 둬도 동작이 중간에 끊기지 않는다. */
+	constexpr double MaxMontageWait = 2.0;
 	/** 에디터 미리보기 버튼이 다음 플레이에 넘기는 요청(시뮬레이트 월드는 새로 복제되므로 정적 값으로 넘긴다). */
 	bool GPreviewRequested = false;
 	int32 GPreviewSoloEntry = INDEX_NONE;
@@ -108,6 +112,8 @@ void AknightMotionGalleryDirector::BeginPlay()
 	{
 		return;
 	}
+	// 디테일에서 고른 플레이어 콤보 후보를 넣는다(끝나면 EndPlay에서 -1).
+	ApplyPlayerComboVariant(GetPlayerComboVariantIndex());
 	// 에디터 '고른 동작만 재생'이면 그 동작만, 소리도 들리게(전시 나이트 소리 끄기를 하지 않는다).
 	SoloEntryIndex = GPreviewRequested ? GPreviewSoloEntry : INDEX_NONE;
 	GPreviewRequested = false;
@@ -126,8 +132,51 @@ void AknightMotionGalleryDirector::EndPlay(const EEndPlayReason::Type EndPlayRea
 	}
 	Runners.Reset();
 	Boards.Reset();
+	ApplyPlayerComboVariant(INDEX_NONE);
 	Super::EndPlay(EndPlayReason);
 }
+
+namespace
+{
+	const TCHAR* const FixedComboOption = TEXT("정해진 콤보 (-1)");
+}
+
+TArray<FString> AknightMotionGalleryDirector::GetPlayerComboOptions() const
+{
+	TArray<FString> Options = { FixedComboOption };
+	for (int32 Index = 0; Index < PlayerComboVariantNames.Num(); ++Index)
+	{
+		Options.Add(FString::Printf(TEXT("%d: %s"), Index, *PlayerComboVariantNames[Index]));
+	}
+	return Options;
+}
+
+int32 AknightMotionGalleryDirector::GetPlayerComboVariantIndex() const
+{
+	const TArray<FString> Options = GetPlayerComboOptions();
+	const int32 Found = Options.IndexOfByKey(PlayerComboVariant);
+	return Found > 0 ? Found - 1 : INDEX_NONE;
+}
+
+void AknightMotionGalleryDirector::ApplyPlayerComboVariant(const int32 Index)
+{
+	if (IConsoleVariable* const Variable = IConsoleManager::Get().FindConsoleVariable(TEXT("knight.Player.ComboVariant")))
+	{
+		Variable->Set(Index, ECVF_SetByConsole);
+		UE_LOG(LogknightDev, Log, TEXT("Motion gallery: knight.Player.ComboVariant = %d"), Index);
+	}
+}
+
+#if WITH_EDITOR
+void AknightMotionGalleryDirector::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(AknightMotionGalleryDirector, PlayerComboVariant))
+	{
+		ApplyPlayerComboVariant(GetPlayerComboVariantIndex());
+	}
+}
+#endif
 
 UknightGalleryLabelWidget* AknightMotionGalleryDirector::MakeBoard(const FVector& WorldLocation, float WorldYaw, int32 LineCount, int32 TitleSize, int32 LineSize)
 {
@@ -375,6 +424,7 @@ void AknightMotionGalleryDirector::TickRunner(FRunner& Runner, float DeltaSecond
 		{
 			ReleaseAll(Runner);
 			Runner.Phase = EPhase::Gap;
+			Runner.GapStartTime = Now;
 			Runner.PhaseEndTime = Now + Entry.LoopGap;
 		}
 		break;
@@ -386,6 +436,17 @@ void AknightMotionGalleryDirector::TickRunner(FRunner& Runner, float DeltaSecond
 			Runner.PhaseEndTime = Now + 0.2;
 			break;
 		}
+		// LoopGap이 지나도 동작(몽타주)이 아직 재생 중이면 끝날 때까지 기다린다(동작 중간에 끊지 않음). 끝나지 않는 몽타주가 있어도
+		// LoopGap + MaxMontageWait 뒤에는 넘어간다.
+		{
+			const ACharacter* const Character = Cast<ACharacter>(Pawn);
+			const UAnimInstance* const Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+			if (Anim && Anim->GetCurrentActiveMontage() && Now < Runner.GapStartTime + Entry.LoopGap + MaxMontageWait)
+			{
+				Runner.PhaseEndTime = Now + 0.05;
+				break;
+			}
+		}
 		if (!Runner.LoopMontages.IsEmpty())
 		{
 			Runner.ShownMontages = Runner.LoopMontages;
@@ -396,6 +457,11 @@ void AknightMotionGalleryDirector::TickRunner(FRunner& Runner, float DeltaSecond
 		{
 			ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), ASC->GetNumericAttribute(UknightCoreAttributeSet::GetMaxHealthAttribute()));
 			ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetPoiseAttribute(), ASC->GetNumericAttribute(UknightCoreAttributeSet::GetMaxPoiseAttribute()));
+		}
+		// 행동 에너지도 채운다. 반복 간격을 줄이자 회복이 못 따라가 몇 바퀴 뒤부터 콤보·낙하 공격이 비용 부족으로 안 나갔다(전시 맵 실측).
+		if (ASC->HasAttributeSetForAttribute(UknightAttributeSet::GetMaxBoostGaugeAttribute()))
+		{
+			ASC->SetNumericAttributeBase(UknightAttributeSet::GetBoostGaugeAttribute(), ASC->GetNumericAttribute(UknightAttributeSet::GetMaxBoostGaugeAttribute()));
 		}
 		Runner.Phase = EPhase::Stance;
 		Runner.PhaseEndTime = Now + 0.3;

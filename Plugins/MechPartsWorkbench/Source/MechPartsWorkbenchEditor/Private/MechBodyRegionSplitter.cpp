@@ -12,6 +12,7 @@
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "GeometryScript/MeshAssetFunctions.h"
 #include "MechBodyRegionSet.h"
+#include "MechPartsWorkbenchSettings.h"
 #include "Misc/PackageName.h"
 #include "SkeletalMeshAttributes.h"
 #include "UDynamicMesh.h"
@@ -123,6 +124,37 @@ namespace MechBodyRegionSplitter
 		}
 		return Set;
 	}
+
+	FRootBones MakeRootsFromSettings()
+	{
+		const UMechPartsWorkbenchSettings* const Settings = GetDefault<UMechPartsWorkbenchSettings>();
+		FRootBones Roots;
+		Roots.Head = Settings->RegionHeadRootBones;
+		Roots.ArmLeft = Settings->RegionArmLeftRootBones;
+		Roots.ArmRight = Settings->RegionArmRightRootBones;
+		Roots.LegLeft = Settings->RegionLegLeftRootBones;
+		Roots.LegRight = Settings->RegionLegRightRootBones;
+		Roots.ArmSplitRatio = Settings->RegionArmSplitRatio;
+		Roots.LegSplitRatio = Settings->RegionLegSplitRatio;
+		Roots.HeadCaptureRadius = Settings->RegionHeadCaptureRadius;
+		Roots.HeadCaptureOffset = Settings->RegionHeadCaptureOffset;
+		Roots.bHeadTakesFloatingPieces = Settings->bRegionHeadTakesFloatingPieces;
+		return Roots;
+	}
+
+	// 콘솔: MechPartsWorkbench.SplitBodyRegions [메시 경로] — 물어보지 않고 지금 설정으로 다시 나눈다(경로를 비우면 미리보기 메카 메시).
+	static FAutoConsoleCommand SplitBodyRegionsCommand(
+		TEXT("MechPartsWorkbench.SplitBodyRegions"),
+		TEXT("원본 메카 메시를 부위별 메시로 다시 나눈다. 인자: 스켈레탈 메시 경로(비우면 미리보기 메카 메시)."),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			USkeletalMesh* const MechMesh = Args.Num() > 0 ? LoadObject<USkeletalMesh>(nullptr, *Args[0])
+				: GetDefault<UMechPartsWorkbenchSettings>()->PreviewMechMesh.LoadSynchronous();
+			FText Error;
+			const UMechBodyRegionSet* const RegionSet = Split(MechMesh, MakeRootsFromSettings(), Error);
+			UE_LOG(LogMechBodyRegionSplitter, Display, TEXT("SplitBodyRegions %s: %s"), *GetNameSafe(MechMesh),
+				RegionSet ? *RegionSet->GetPathName() : *Error.ToString());
+		}));
 
 	UMechBodyRegionSet* Split(USkeletalMesh* SourceMesh, const FRootBones& Roots, FText& OutError)
 	{
@@ -311,6 +343,64 @@ namespace MechBodyRegionSplitter
 						++MovedToHead;
 					}
 				}
+			}
+
+			// 떠 있는 조각 정리: 머리 높이 위에 남은 몸통 삼각형 가운데, 몸통 삼각형만 따라가서는 머리 높이 아래 몸통에 닿지 못하는 것은
+			// 머리에만 붙어 있던 조각이다(머리를 숨기면 공중에 뜬다) → 머리로 옮긴다. 아래 몸통에서 이어져 올라온 목 가드는 몸통에 남는다.
+			// 같은 위치의 꼭짓점은 하나로 본다(UV 이음매에서 꼭짓점이 갈라져 있어도 이어진 것으로).
+			int32 MovedFloating = 0;
+			if (Roots.bHeadTakesFloatingPieces && HeadJointCount > 0)
+			{
+				TMap<FIntVector, TArray<int32, TInlineAllocator<8>>> TorsoTrianglesAt;
+				const auto KeyOf = [&Mesh](const int32 VertexId)
+				{
+					const FVector Position = Mesh.GetVertex(VertexId);
+					return FIntVector(FMath::RoundToInt(Position.X * 100.0), FMath::RoundToInt(Position.Y * 100.0), FMath::RoundToInt(Position.Z * 100.0));
+				};
+				TArray<int32> Queue;
+				TBitArray<> Reached(false, Mesh.MaxTriangleID());
+				for (const int32 TriangleId : Mesh.TriangleIndicesItr())
+				{
+					if (TriangleRegion[TriangleId] != 0)
+					{
+						continue;
+					}
+					const UE::Geometry::FIndex3i Triangle = Mesh.GetTriangle(TriangleId);
+					for (int32 Corner = 0; Corner < 3; ++Corner)
+					{
+						TorsoTrianglesAt.FindOrAdd(KeyOf(Triangle[Corner])).Add(TriangleId);
+					}
+					if (TriangleCentroid[TriangleId].Z < HeadCaptureZ)
+					{
+						Reached[TriangleId] = true;
+						Queue.Add(TriangleId);
+					}
+				}
+				while (!Queue.IsEmpty())
+				{
+					const UE::Geometry::FIndex3i Triangle = Mesh.GetTriangle(Queue.Pop(EAllowShrinking::No));
+					for (int32 Corner = 0; Corner < 3; ++Corner)
+					{
+						for (const int32 Neighbor : TorsoTrianglesAt[KeyOf(Triangle[Corner])])
+						{
+							if (!Reached[Neighbor])
+							{
+								Reached[Neighbor] = true;
+								Queue.Add(Neighbor);
+							}
+						}
+					}
+				}
+				for (const int32 TriangleId : Mesh.TriangleIndicesItr())
+				{
+					if (TriangleRegion[TriangleId] == 0 && !Reached[TriangleId])
+					{
+						TriangleRegion[TriangleId] = HeadRegion;
+						++MovedFloating;
+					}
+				}
+				UE_LOG(LogMechBodyRegionSplitter, Display, TEXT("%s: %d torso triangles above z %.0f that only hang on the head moved to the head."),
+					*SourceMesh->GetName(), MovedFloating, HeadCaptureZ);
 			}
 
 			// 진단: 뼈마다 가장 많이 따라가는 삼각형 수와 그 삼각형들의 높이(Z, cm) 범위. 많은 순 상위 20개.

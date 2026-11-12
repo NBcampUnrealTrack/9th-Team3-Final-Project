@@ -16,6 +16,94 @@ class UNiagaraSystem;
 class USoundBase;
 
 /**
+ * 차지 이펙트 한 벌: 같은 테마의 검신·몸 오라·해방 궤적·해방 타격(SlashTrail 팩의 NS_Sword_/NS_AuraFX_/NS_SlashTrail_/NS_Hit_ 묶음).
+ * 비운 칸은 쓰지 않는다. 검신을 비우면 스탠스 기본(OneHanded/TwoHandedChargeSwordEffect)을 쓴다.
+ */
+USTRUCT(BlueprintType)
+struct FknightChargeFxTheme
+{
+	GENERATED_BODY()
+
+	/** 차지 중 검신 이펙트. 비우면 스탠스 기본 검신 이펙트. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	TObjectPtr<UNiagaraSystem> Sword;
+
+	/** 검신 이펙트를 칼날 가운데에 붙일지(끄면 손잡이). 입자가 칼끝으로 날아오르는 이펙트는 끈다. Sword를 채웠을 때만 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	bool bSwordOnBlade = true;
+
+	/** 차지 중 몸 오라(캐릭터 발밑에 붙음). */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	TObjectPtr<UNiagaraSystem> Aura;
+
+	/** 해방 휘두르기 동안 칼날에 붙는 궤적(판정이 끝나면 꺼진다). */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	TObjectPtr<UNiagaraSystem> ReleaseTrail;
+
+	/** 해방이 처음 맞힌 자리에 터지는 타격. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	TObjectPtr<UNiagaraSystem> ReleaseHit;
+
+	/**
+	 * 검신 이펙트 사용자 값 배율(이름 → 배율, 이름 앞 User. 없이). 팩 이펙트 입자가 거대 기계 칼에 비해 작을 때 키운다.
+	 * 차지할수록 커짐(①)을 켜면 이 배율을 곱한 값을 기준으로 커진다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	TMap<FName, float> SwordParamScale;
+
+	/** 몸 오라 사용자 값 배율(이름 → 배율). 예: 얼음 오라 Cylinder Radius_Smoke·Size_Smoke를 키워 발밑에서 잘 보이게. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	TMap<FName, float> AuraParamScale;
+
+	/** 풀차지 순간부터 해방까지 칼에 더 붙는 이펙트(예: 한손 얼음 테마에 예전 번개 NS_Sword_Scifi). */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	TObjectPtr<UNiagaraSystem> FullChargeExtra;
+
+	/** FullChargeExtra를 칼날 가운데에 붙일지(끄면 손잡이). 입자가 칼끝 쪽으로 날아오르는 번개는 끈다. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	bool bFullChargeExtraOnBlade = false;
+
+	/** FullChargeExtra를 칼날 방향으로 미는 거리(cm). 음수면 손잡이 쪽으로 내려온다. 칼날에 붙일 때만. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	float FullChargeExtraBladeOffset = 0.f;
+
+	/** FullChargeExtra가 켜지는 차지량(0~1). 1이면 풀차지 순간. 예: 0.6 = 60%부터 번개. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX", meta=(ClampMin=0, ClampMax=1))
+	float FullChargeExtraStartCharge = 1.f;
+
+	/** FullChargeExtra의 값 배율(이름 → 배율, User. 없이). 크기·빈도를 줄일 때. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	TMap<FName, float> FullChargeExtraParamScale;
+
+	/** FullChargeExtra가 풀차지 전에 켜질 때 생성 수 배율: 켜지는 순간 → 풀차지. 시작을 낮추면 천천히 생겨서 많아진다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	FVector2D FullChargeExtraGrowScale = FVector2D(0.15f, 1.f);
+
+	/** 이 테마 발밑 오라가 차지에 따라 커지는 범위(시작, 풀차지). 0,0이면 공통 값(ChargeFxAuraScale). */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	FVector2D AuraGrowScale = FVector2D::ZeroVector;
+
+	/** 풀차지 순간 칼날 가운데서 한 번 터지는 이펙트(예: 양손 어둠 테마 NS_Hit_Dark_Once)와 크기. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	TObjectPtr<UNiagaraSystem> FullChargeBurst;
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX", meta=(ClampMin=0.1))
+	float FullChargeBurstScale = 1.5f;
+
+	/** 검신 이펙트가 켜지는 차지량(0~1). 0이면 차지 시작부터. 예: 0.6 = 60%부터 번개. 차지할수록 커짐은 이때부터 풀차지까지로 센다. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX", meta=(ClampMin=0, ClampMax=0.95))
+	float SwordStartCharge = 0.f;
+
+	/** 풀차지가 된 뒤에만 나오는 검신 값(이름, User. 없이). 그 전에는 0. 예: Spawn Count_Spark = 불꽃이 풀차지부터 튄다. ①(차지할수록 커짐)이 켜져 있을 때만. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX")
+	TArray<FName> FullChargeOnlySwordParams;
+
+	/** 풀차지 뒤 검신 입자 수 배율(계속 유지). 1보다 크면 다 모은 뒤 확실히 많아진다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge FX", meta=(ClampMin=0.1))
+	float FullChargeSpawnBoost = 1.f;
+};
+
+/**
  * Secondary attack key (mouse thumb button): tap for the heavy combo, hold to charge.
  *   released before HoldThreshold  -> activates the heavy combo step whose tags fit (HeavyAbilityTag, e.g.
  *                                     Ability.Attack.Heavy on GA_Knight_Heavy_1..4). If no step can start yet (an
@@ -280,9 +368,127 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
 	TObjectPtr<UNiagaraSystem> TwoHandedChargeSwordEffect;
 
+	/**
+	 * 검신 이펙트를 붙일 칼날의 시작·끝 소켓(무기 메시). 팩 검신 이펙트는 붙인 점을 가운데로 User.SwordLength 길이의 원기둥에서 나와서,
+	 * 무기 원점(손잡이)에 붙이면 손잡이 아래로 반이 내려가고 칼끝까지 닿지 않는다. 두 소켓이 있으면 그 가운데에 칼날 방향으로 붙이고 길이를 칼날 길이로 맞춘다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
+	FName ChargeSwordStartSocket = TEXT("weapon_start");
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
+	FName ChargeSwordEndSocket = TEXT("weapon_end");
+
+	/** 검신 이펙트 길이 = 칼날 길이 x 이 값(User.SwordLength). 1보다 크면 칼끝·손잡이 밖으로 조금 넘친다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects", ClampMin=0.1))
+	float ChargeSwordLengthScale = 1.f;
+
+	/**
+	 * 스탠스별로 검신 이펙트를 칼날 가운데에 붙일지(끄면 예전처럼 무기 원점=손잡이에, 길이는 이펙트 기본값).
+	 * 양손 불꽃(NS_Sword_Fire)은 생긴 자리에 머물러서 칼날 가운데에 붙여야 맞고(켬),
+	 * 한손 번개(NS_Sword_Scifi)는 입자가 칼끝 쪽으로 날아올라서 손잡이에 붙여야 칼에 맞는다(끔).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
+	bool bOneHandedChargeSwordOnBlade = false;
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
+	bool bTwoHandedChargeSwordOnBlade = true;
+
+	// ---- 차지 이펙트 꾸밈 ①~⑤. 전시 나이트는 액터 태그 'ShowcaseChargeFx=1234'(켤 번호)로 아래 켬/끔을 덮어쓴다. ----
+
+	/** ① 모을수록 검신·몸 오라 이펙트가 굵고 많아지고, 풀차지 순간 한 번 확 커지며 하얗게 달아오른다. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bPlayChargeEffects"))
+	bool bChargeFxGrow = true;
+
+	/** ① 이펙트의 생성 수(SpawnRate·Spawn Count 이름의 값) 배율: 차지 시작 → 풀차지. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxGrow"))
+	FVector2D ChargeFxSpawnScale = FVector2D(0.3f, 1.f);
+
+	/** ① 이펙트 크기(Size 이름의 값) 배율: 차지 시작 → 풀차지. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxGrow"))
+	FVector2D ChargeFxSizeScale = FVector2D(0.7f, 1.f);
+
+	/** ① 몸 오라의 생성 수·크기 배율: 차지 시작 → 풀차지. 오라는 차지 시작부터 보이게 검신보다 덜 줄인다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxGrow"))
+	FVector2D ChargeFxAuraScale = FVector2D(0.8f, 1.f);
+
+	/** ① 커지는 빠르기. 1이면 고르게, 1보다 작으면 초반에 빨리 늘고 후반에 천천히 는다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxGrow", ClampMin=0.05))
+	float ChargeFxGrowExponent = 0.7f;
+
+	/** ① 풀차지 순간 한 번 더 커지는 배율과 그 뒤 풀차지 크기로 돌아오는 시간(초). */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxGrow", ClampMin=1))
+	float ChargeFxFullFlareScale = 1.25f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxGrow", ClampMin=0.01, Units="s"))
+	float ChargeFxFullFlareTime = 0.35f;
+
+	/** ① 풀차지 때 이펙트 색(Color)을 흰색 쪽으로 섞는 정도(0~1). 달아오른 느낌. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxGrow", ClampMin=0, ClampMax=1))
+	float ChargeFxFullWhiten = 0.15f;
+
+	/** ② 차지 중 몸 오라를 스탠스 테마의 Aura로(끄면 ChargeAuraEffect 기류). */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bPlayChargeEffects"))
+	bool bChargeFxThemeAura = true;
+
+	/** ② 테마 몸 오라 크기 배율(팩 오라는 사람 크기 기준이라 거대 기계에 맞춘다). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxThemeAura", ClampMin=0.1))
+	float ChargeThemeAuraScale = 1.5f;
+
+	/** ③ 해방 휘두르기 궤적과 첫 타격 이펙트를 스탠스 테마로. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bPlayChargeEffects"))
+	bool bChargeFxThemeRelease = true;
+
+	/** ③ 해방 타격 이펙트 크기 배율. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxThemeRelease", ClampMin=0.1))
+	float ChargeReleaseHitScale = 1.5f;
+
+	/** ④ 기계 열기: 차지 중 팔꿈치·등에서 열기가 새어 나오고(모을수록 커짐), 풀차지 때 증기가 한 번 뿜어진다. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bPlayChargeEffects"))
+	bool bChargeFxMechVents = false;
+
+	/** ④ 열기 이펙트(비우면 NS_Knight_Thruster)와 붙일 캐릭터 소켓. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxMechVents"))
+	TObjectPtr<UNiagaraSystem> ChargeVentEffect;
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxMechVents"))
+	TArray<FName> ChargeVentSockets = { TEXT("lowerarm_l"), TEXT("lowerarm_r"), TEXT("spine_05") };
+
+	/** ④ 열기 크기: 차지 시작 → 풀차지. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxMechVents"))
+	FVector2D ChargeVentScale = FVector2D(0.1f, 0.3f);
+
+	/** ④ 풀차지 증기(비우면 NS_Knight_SlamDust)와 크기. 열기 소켓마다 한 번. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxMechVents"))
+	TObjectPtr<UNiagaraSystem> FullChargeSteamEffect;
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxMechVents", ClampMin=0))
+	float FullChargeSteamScale = 0.35f;
+
+	/** ⑤ 다른 테마 쓰기(아래 Alt 테마: 양손 어둠, 한손은 번개 그대로). */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bPlayChargeEffects"))
+	bool bChargeFxAltTheme = true;
+
+	/** 스탠스 기본 테마(②③에서 씀. 검신은 비워 두면 위 스탠스 기본 검신). 비운 칸은 C++ 기본 경로를 쓴다(한손 Scifi·양손 Fire). */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style")
+	FknightChargeFxTheme OneHandedChargeTheme;
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style")
+	FknightChargeFxTheme TwoHandedChargeTheme;
+
+	/** ⑤ 다른 테마. 비운 칸은 C++ 기본 경로를 쓴다(한손 Scifi·양손 Dark). */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style")
+	FknightChargeFxTheme OneHandedAltChargeTheme;
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style")
+	FknightChargeFxTheme TwoHandedAltChargeTheme;
+
 	/** 최대 차지(MaxChargeTime) 도달 순간 검에서 터지는 풀차지 완료 스파크 (비우면 NS_Knight_ParrySpark). */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
 	TObjectPtr<UNiagaraSystem> FullChargeBurstEffect;
+
+	/** 풀차지 완료 스파크의 값 배율(이름 → 배율, User. 없이). 예: Spawn Count_Spark 0.4 = 불꽃 수를 0.4배로. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
+	TMap<FName, float> FullChargeBurstParamScale;
 
 	/**
 	 * 최대 차지 순간 검 주변이 일렁이는 굴절 이펙트 (비우면 NS_Hit_Distortion_Once).
@@ -465,6 +671,71 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> ActiveChargeSwordFX;
+
+	// ---- 차지 이펙트 꾸밈 ①~⑤ ----
+	/** 이번 차지에서 켤 꾸밈. BP 켬/끔을 쓰고, 전시 나이트는 태그 ShowcaseChargeFx=1234로 덮어쓴다. */
+	struct FChargeFxFlags
+	{
+		bool bGrow = false;
+		bool bAura = false;
+		bool bRelease = false;
+		bool bVents = false;
+		bool bAlt = false;
+	};
+	FChargeFxFlags ResolveChargeFxFlags() const;
+	/** 스탠스·⑤에 맞는 테마. 비운 칸은 SlashTrail 팩 기본 경로로 채운 사본. */
+	FknightChargeFxTheme GetChargeTheme(bool bTwoHanded, bool bAlt) const;
+	UMeshComponent* FindWeaponMesh() const;
+	/** 무기 메시 칼날(시작~끝 소켓)의 가운데·방향(+Z가 칼날)·길이, 무기 메시 기준. 소켓이 없으면 false. */
+	bool GetBladeAttach(const UMeshComponent* WeaponMesh, FVector& OutCenter, FRotator& OutRotation, float& OutLength) const;
+
+	/** ① 이펙트 사용자 값 하나(이름이 SpawnRate·Spawn Count / Size / Color / Brightness인 것)의 기본값. */
+	struct FGrowParam
+	{
+		FName Name;
+		uint8 Kind = 0;	// 0 float, 1 int, 2 vec2, 3 vec3, 4 color
+		uint8 Role = 0;	// 0 생성 수, 1 크기, 2 색, 3 밝기
+		FVector4f Value = FVector4f(0.f, 0.f, 0.f, 0.f);
+	};
+	/** Boosts(이름 → 배율, 테마의 Sword/AuraParamScale)를 곱한 기본값으로 담는다. */
+	static void CacheGrowParams(const UNiagaraSystem* System, const TMap<FName, float>& Boosts, TArray<FGrowParam>& OutParams);
+	/** 테마 배율(Boosts)을 이펙트에 한 번 넣는다(①이 꺼져 있어도 커지게). */
+	static void ApplyParamBoosts(UNiagaraComponent* Fx, const UNiagaraSystem* System, const TMap<FName, float>& Boosts);
+	static void ApplyGrowParams(UNiagaraComponent* Fx, const TArray<FGrowParam>& Params, float SpawnScale, float SizeScale, float Whiten);
+	/** ①④ 모으는 동안 차지량에 맞춰 이펙트 크기·수를 바꾼다(0.05초마다). */
+	void TickChargeFx();
+	/** 테마의 덧붙는 이펙트(FullChargeExtra)를 칼에 붙인다. 이미 있으면 그대로. */
+	void StartChargeExtraFx();
+	/** 테마의 FullChargeOnlySwordParams를 풀차지 전에는 0으로. */
+	void ApplySwordFullOnly(bool bFull);
+	/** ③ 해방 궤적을 칼날에 붙이고, 판정이 끝나면 끈다. */
+	void StartReleaseThemeFx();
+	void CheckReleaseTrailEnd();
+	void StopReleaseThemeFx();
+
+	FChargeFxFlags ActiveChargeFx;
+	TArray<FGrowParam> SwordGrowParams;
+	TArray<FGrowParam> AuraGrowParams;
+	TArray<FGrowParam> ExtraGrowParams;
+	FTimerHandle ChargeFxTimer;
+	FTimerHandle ReleaseTrailTimer;
+	double FullChargeFlareStart = -1.0;
+	float ReleaseTrailEndPosition = 0.f;
+	bool bReleaseHitFxSpawned = false;
+	/** 검신 이펙트가 테마의 SwordStartCharge를 기다리는 중인지. */
+	bool bChargeSwordPending = false;
+
+	UPROPERTY(Transient)
+	FknightChargeFxTheme ActiveChargeTheme;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UNiagaraComponent>> ActiveChargeVentFX;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> ActiveReleaseTrailFX;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> ActiveFullChargeExtraFX;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAudioComponent> ActiveChargeLoopAudio;

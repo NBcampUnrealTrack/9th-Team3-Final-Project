@@ -16,6 +16,7 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
+#include "HAL/IConsoleManager.h"
 #include "Input/knightInputBufferComponent.h"
 #include "MotionWarpingComponent.h"
 #include "NiagaraComponent.h"
@@ -27,6 +28,12 @@
 
 namespace
 {
+	// 개발용: bRandomMontagesShowcaseOnly가 켜진 공격에서 플레이어가 쓸 무작위 목록 번째(모션 전시 맵 콤보 후보를 직접 쳐 볼 때).
+	TAutoConsoleVariable<int32> CVarPlayerComboVariant(
+		TEXT("knight.Player.ComboVariant"), -1,
+		TEXT("Attacks with bRandomMontagesShowcaseOnly: -1 = fixed AttackMontage, N >= 0 = the Nth montage of the random list (motion gallery combo candidates)."),
+		ECVF_Cheat);
+
 	// 이동 캔슬 검사 간격. 짧게 뗐다 누르는 입력도 놓치지 않게 짧게 둔다. (0.05 → 0.02)
 	constexpr float MoveCancelCheckInterval = 0.02f;
 
@@ -413,7 +420,7 @@ void UknightGameplayAbility_MeleeAttack::StartAttack()
 	{
 		if (UknightGroggyFeedbackComponent* const Feedback = Avatar->FindComponentByClass<UknightGroggyFeedbackComponent>())
 		{
-			Feedback->WatchAttack(this, Montage, GetStanceScaledHitParams(HitParams));
+			Feedback->WatchAttack(this, Montage, GetAttackHitParams());
 		}
 	}
 
@@ -663,10 +670,21 @@ UAnimMontage* UknightGameplayAbility_MeleeAttack::GetStanceAttackMontage() const
 				}
 			}
 		}
+		// 전시 나이트만 목록을 쓰는 공격(bRandomMontagesShowcaseOnly): 플레이어는 knight.Player.ComboVariant 번째, 없으면 정해진 몽타주(아래).
+		if (bRandomMontagesShowcaseOnly)
+		{
+			const int32 Variant = CVarPlayerComboVariant.GetValueOnGameThread();
+			if (Pool.IsValidIndex(Variant) && Pool[Variant])
+			{
+				ChosenRandomMontage = Pool[Variant].Get();
+				LastRandomMontage = ChosenRandomMontage;
+				return ChosenRandomMontage.Get();
+			}
+		}
 		TArray<UAnimMontage*> Choices;
 		for (const TObjectPtr<UAnimMontage>& Candidate : Pool)
 		{
-			if (Candidate)
+			if (Candidate && !bRandomMontagesShowcaseOnly)
 			{
 				Choices.AddUnique(Candidate.Get());
 			}
@@ -705,6 +723,26 @@ void UknightGameplayAbility_MeleeAttack::CheckMoveCancel()
 	}
 	// 캔슬 창 밖에서도 새 누름은 계속 추적한다 → 창이 열리기 전에 다시 눌러 둔 것도 창이 열리면 캔슬한다.
 	MovePress.Update(*Character);
+	// 공격 입력으로 먼저 끊는 창(Window.AttackCancel, 몽타주 노티파이): 버퍼에 약공격 입력이 있으면 이 공격을 끝내
+	// 다음 공격(1타)이 바로 나가게 한다. 구르기·이동(캔슬 창)보다 조금 먼저 열어, 마무리 뒤 콤보를 다시 시작하는 것만 살짝 빠르게 한다.
+	// 끝낼 때 '캔슬됨'으로 끝내서 콤보 유예 태그(ComboGraceTime)를 남기지 않는다(남기면 1타가 그동안 막힌다).
+	if (ASC->HasMatchingGameplayTag(knightGameplayTags::Window_AttackCancel))
+	{
+		const UknightInputBufferComponent* const AttackBuffer = Character->FindComponentByClass<UknightInputBufferComponent>();
+		if (AttackBuffer && AttackBuffer->HasBufferedInput(knightGameplayTags::InputTag_Attack_Primary))
+		{
+			if (UWorld* const World = GetWorld())
+			{
+				World->GetTimerManager().ClearTimer(MoveCancelTimer);
+			}
+			MontageStop(RecoveryCancelBlendOut);
+			if (IsActive())
+			{
+				EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, true);
+			}
+			return;
+		}
+	}
 	if (!ASC->HasMatchingGameplayTag(knightGameplayTags::Window_Cancel))
 	{
 		return;
@@ -794,6 +832,16 @@ void UknightGameplayAbility_MeleeAttack::EndAbility(const FGameplayAbilitySpecHa
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
+FknightMeleeHitParams UknightGameplayAbility_MeleeAttack::GetAttackHitParams() const
+{
+	FknightMeleeHitParams Params = GetStanceScaledHitParams(HitParams);
+	if (TwoHandedHitStopDuration > 0.f && UknightGameplayAbility_StanceSwitch::IsTwoHanded(GetAbilitySystemComponentFromActorInfo()))
+	{
+		Params.HitStopDuration = TwoHandedHitStopDuration;
+	}
+	return Params;
+}
+
 void UknightGameplayAbility_MeleeAttack::KeepComboStepTags()
 {
 	UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
@@ -825,7 +873,7 @@ void UknightGameplayAbility_MeleeAttack::OnMeleeHitEvent(FGameplayEventData Payl
 	{
 		return;
 	}
-	const EknightHitOutcome Outcome = UknightCombatLibrary::ApplyMeleeHit(GetAvatarActorFromActorInfo(), *Hit, GetStanceScaledHitParams(HitParams), this);
+	const EknightHitOutcome Outcome = UknightCombatLibrary::ApplyMeleeHit(GetAvatarActorFromActorInfo(), *Hit, GetAttackHitParams(), this);
 	// 실제로 맞혔을 때만 추가 타격 큐(HitCueTag)를 맞은 곳에서 한 번 실행한다.
 	if (Outcome == EknightHitOutcome::Hit && HitCueTag.IsValid() && !bHitCuePlayed)
 	{

@@ -35,6 +35,10 @@ PAIR = 380.0     # 같은 동작의 한손·양손 사이
 GROUP = 1000.0   # 동작 묶음 사이(기본, 줄마다 바꿀 수 있다)
 ROW = 1250.0     # 줄 사이(앞으로 7m 돌진해도 앞줄에 닿지 않게)
 DUMMY_GAP = 1000.0  # 플레이어용 잔열 중심 ~ '짧은 차지' 나이트 사이. 9m면 한손 짧은 차지가 닿고 9.5m부터 안 닿아서(PIE 실측) 조금 더 멀게
+# 더 자주 반복: 감독이 한 바퀴 끝에 동작(몽타주)이 끝날 때까지 기다리므로(최대 2.5초), 동작마다 마지막 기다림을 줄여도 끊기지 않는다.
+TAIL_SCALE = 0.5     # 동작 마지막 단계의 기다림 배율
+LOOP_GAP = 0.7       # 동작이 끝난 뒤 처음 자리로 돌려 다시 시작할 때까지(초)
+DEFENSE_LOOP_GAP = 1.2  # 방어 줄(맞는 동작이 있어 조금 더 쉼)
 P, S, G, B, J = ("InputTag.Attack.Primary", "InputTag.Attack.Secondary", "InputTag.Guard", "InputTag.Boost", "InputTag.Jump")
 
 
@@ -91,8 +95,16 @@ def roll(fwd, right):
     return [move(fwd, right, 0.12, keep=True), tap(B), stop(), wait(1.3)]
 
 
+def short_tail(steps):
+    """마지막 단계의 기다림(Duration)만 TAIL_SCALE배로."""
+    steps = [dict(s) for s in steps]
+    if steps:
+        steps[-1]["Duration"] = steps[-1].get("Duration", 0.0) * TAIL_SCALE
+    return steps
+
+
 def motion(name, steps, key="", both=True, tags=()):
-    return dict(name=name, steps=steps, key=key, both=both, tags=list(tags))
+    return dict(name=name, steps=short_tail(steps), key=key, both=both, tags=list(tags))
 
 
 GUARD_KEY = "{InputTag.Guard} 누른 채로 맞으면"
@@ -163,7 +175,7 @@ def step_text(s):
     return "(" + ",".join(parts) + ")"
 
 
-def entry_text(title, key, x, y, yaw, one_handed, steps, gap=1.5, tags=()):
+def entry_text(title, key, x, y, yaw, one_handed, steps, gap=LOOP_GAP, tags=()):
     tag_list = ",".join('"%s"' % t for t in tags)
     return ('(Title="%s",KeyText="%s",Offset=(X=%f,Y=%f,Z=0.000000),Yaw=%f,bOneHanded=%s,SpawnTags=(%s),LoopGap=%f,Steps=(%s))'
             % (title, key, x, y, yaw, "True" if one_handed else "False", tag_list, gap, ",".join(step_text(s) for s in steps)))
@@ -180,7 +192,7 @@ for r, (row_name, motions, group) in enumerate(ROWS):
     for m, w in zip(motions, widths):
         for k, one_handed in enumerate([True, False] if m["both"] else [False]):
             stance = "한손" if one_handed else "양손"
-            gap = 2.0 if row_name == "방어" else 1.5
+            gap = DEFENSE_LOOP_GAP if row_name == "방어" else LOOP_GAP
             entries.append(entry_text("%s %s" % (stance, m["name"]), m["key"], x, y + k * PAIR, 180.0, one_handed, m["steps"],
                                       gap, m["tags"]))
             if r == 0 and m["name"] == "짧은 차지":
@@ -189,6 +201,30 @@ for r, (row_name, motions, group) in enumerate(ROWS):
 # 플레이어용 잔열: '짧은 차지' 한손·양손 가운데 앞(나이트가 보는 -X 쪽)으로 DUMMY_GAP. 플레이어 시작 자리를 본다.
 DUMMY = unreal.Vector(400.0 - DUMMY_GAP, sum(dummy_y) / max(len(dummy_y), 1), 0.0)
 DUMMY_YAW = math.degrees(math.atan2(0.0 - DUMMY.y, -900.0 - DUMMY.x))
+
+# 양손 콤보 비교(팀 확인용): 변경 전 01·02·03·04, 1차 변경 01·06·08·09, 조합 01·06·07·09, 현재 01·06·11·Charge03을 플레이어용 잔열 옆(-Y 쪽)에 나란히.
+# GA_Knight_Attack_1~4의 양손 무작위 목록이 [변경 전(ComboTest/AM_CT_Old_N), 1차 변경, 조합(AM_Knight_Heavy_N), 현재(정식)]라 ShowcaseRandomIndex=0~3으로 고정한다.
+# 팀 확인이 끝나면 무작위 목록을 비우고 이 줄을 뺀다(목록이 있으면 일반 플레이의 양손 약공격이 네 가지 중에서 섞여 나온다).
+COMPARE_COMBOS = [("변경 전 양손 01·02·03·04", 0), ("1차 변경 양손 01·06·08·09", 1), ("조합 01·06·07·09", 2),
+                  ("현재 양손 01·06·11·Charge03 (베기·올려치기·내려찍기·점프 내려찍기)", 3)]
+COMPARE_GAP = 450.0
+for i, (name, index) in enumerate(COMPARE_COMBOS):
+    entries.append(entry_text("비교 " + name, "{InputTag.Attack.Primary} ×4 (콤보 창마다)", DUMMY.x, DUMMY.y - 900.0 - i * COMPARE_GAP,
+                              180.0, False, short_tail(combo(4)), LOOP_GAP, ["ShowcaseRandomIndex=%d" % index]))
+signs.append('(Text="양손 콤보 비교",Offset=(X=%f,Y=%f,Z=420.000000))' % (DUMMY.x, DUMMY.y - 900.0 - len(COMPARE_COMBOS) * COMPARE_GAP))
+
+# 차지 이펙트 시험(양손 검신 후보): 콤보 비교 줄 옆(-Y 쪽)에 후보마다 양손 풀차지(풀차지 뒤 조금 더 쥐고 해방).
+# 나이트 태그 ShowcaseChargeSword=묶음 이름 → 검신을 NS_Sword_<이름>으로, ShowcaseChargeExtra=이름/None → 덧붙는 이펙트를 바꾸거나 뺀다.
+CHARGE_TESTS = [("어둠", "Dark", "None"), ("불", "Fire", "None"), ("번개", "Lightning", "None"), ("신비", "Mystic", "None"),
+                ("바람", "Wind", "None"), ("모래", "Sand", "None"), ("어둠 + 신비(50%부터)", "Dark", "Mystic")]
+CHARGE_Y0 = DUMMY.y - 900.0 - (len(COMPARE_COMBOS) + 1) * COMPARE_GAP
+CHARGE_GAP = 450.0
+for i, (name, sword, extra) in enumerate(CHARGE_TESTS):
+    entries.append(entry_text("양손 차지 검신: " + name, "{InputTag.Attack.Secondary} 3.2초 누르고 떼기",
+                              DUMMY.x, CHARGE_Y0 - i * CHARGE_GAP, 180.0, False,
+                              short_tail([press(S, 3.2), release(S, 2.6)]), LOOP_GAP,
+                              ["ShowcaseChargeSword=" + sword, "ShowcaseChargeExtra=" + extra]))
+signs.append('(Text="양손 차지 검신 후보",Offset=(X=%f,Y=%f,Z=420.000000))' % (DUMMY.x, CHARGE_Y0 - len(CHARGE_TESTS) * CHARGE_GAP))
 
 # --- 예전 소리 구역 방식이 켰던 사운드 클래스 설정을 되돌린다(이제 감독이 애니메이션 소리를 직접 끈다) ---
 sc = unreal.load_asset(SOUND_CLASS)
@@ -217,6 +253,8 @@ for a in EAS.get_all_level_actors():
     if isinstance(a, unreal.StaticMeshActor) and "Floor" in a.get_actor_label():
         a.set_actor_scale3d(unreal.Vector(40.0, 40.0, 1.0))
         a.set_actor_location(unreal.Vector(2500.0, 0.0, 0.0), False, False)
+        # 바닥 이펙트·데칼(SpawnGroundFX·SpawnGroundDecal)은 고정 물체(WorldStatic) 바닥을 찾는다. 템플릿 바닥은 WorldDynamic이라 안 보였다.
+        a.get_component_by_class(unreal.StaticMeshComponent).set_collision_profile_name("BlockAll")
         floor_done = True
 
 lib = unreal.knightMontageEditLibrary
@@ -241,7 +279,9 @@ ok = [lib.import_object_property(director, "KnightClass", '"%s"' % KNIGHT),
       lib.import_object_property(director, "MappingContexts", '("%s")' % IMC),
       lib.import_object_property(director, "LabelFont", '"%s"' % FONT),
       lib.import_object_property(director, "Entries", "(" + ",".join(entries) + ")"),
-      lib.import_object_property(director, "Signs", "(" + ",".join(signs) + ")")]
+      lib.import_object_property(director, "Signs", "(" + ",".join(signs) + ")"),
+      # 플레이어 콤보 후보(디테일 '플레이어 콤보' → 콘솔 knight.Player.ComboVariant): 비교 줄과 같은 순서
+      lib.import_object_property(director, "PlayerComboVariantNames", "(" + ",".join('"%s"' % n for n, _ in COMPARE_COMBOS) + ")")]
 saved = unreal.EditorLoadingAndSavingUtils.save_current_level()
 unreal.log_warning("MOTION_GALLERY entries=%d signs=%d director_ok=%s floor=%s sound_class_restored=%s saved=%s dummy=%s" % (
     len(entries), len(signs), ok, floor_done, sc_restored, saved, DUMMY))

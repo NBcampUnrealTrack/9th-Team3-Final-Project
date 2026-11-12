@@ -177,7 +177,7 @@ bool FknightMechAttackTiming::Tick(float DeltaRealTime)
 		break;
 	case EPhase::StopHold:
 		PhaseElapsed += Delta;
-		if (PhaseElapsed >= Settings.StopTime)
+		if (PhaseElapsed >= Settings.StopTime * (bTwoHandedStance ? Settings.TwoHandedStopScale : 1.f))
 		{
 			EnterPhase(EPhase::Done);
 		}

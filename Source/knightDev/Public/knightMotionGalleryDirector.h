@@ -20,7 +20,7 @@ class UWidgetComponent;
  *   2. 플레이(PIE)하면 동작마다 전시용 나이트(KnightClass, 보통 BP_Knight)를 생성해 AI 컨트롤러로 빙의시키고,
  *      Steps의 입력을 실제 키 입력과 같은 경로(ASC의 입력 태그 누름·뗌)로 넣어 반복한다.
  *      그래서 차지 이펙트·균열·슈퍼아머 빛남·히트 스톱·캔슬 창까지 게임과 똑같이 나온다.
- *      한 바퀴가 끝나면 LoopGap 뒤에 처음 자리·방향으로 되돌려 다시 시작한다.
+ *      한 바퀴가 끝나면 LoopGap 뒤에(동작 몽타주가 그때도 재생 중이면 끝날 때까지, 최대 2초 더) 처음 자리·방향으로 되돌려 다시 시작한다.
  *   3. 나이트가 처음 선 자리 위에 설명판(한글 3줄)이 고정된다(자리는 고정, 방향은 카메라를 따라 돈다 — bBillboardLabels): 동작 이름 / 실제로 재생된 애니메이션(몽타주) 이름 / 눌러야 하는 키.
  *      키는 입력 설정(InputConfig)과 키 매핑(MappingContexts)에서 지금 할당된 키를 찾는다(플레이 중이면 플레이어가 바꾼 키).
  *      첫 줄 색: 초록 = 캔슬 창(다른 행동으로 넘어갈 수 있음), 빨강 = 슈퍼아머, 노랑 = 패링 판정, 하늘 = 공중.
@@ -32,6 +32,9 @@ class UWidgetComponent;
  *      '모든 동작 재생 (소리 끔)' = 시뮬레이트로 전부. '고른 동작만 재생 (소리 켬)' = PreviewEntry 하나만, 카메라를 그 앞으로.
  *      재생 중에 눌러도 된다: 지금 재생을 멈추고 끝나는 대로 누른 버튼 것으로 다시 시작한다('재생 멈춤'을 먼저 누를 필요 없음).
  *   6. 맵의 몬스터(허수아비 잔열)는 AI를 멈추고(bFreezeMonsters) 체력을 계속 채운다(bRefillMonsterHealth).
+ *   7. 플레이어 콤보 후보: 디테일 'Gallery|Player Combo'의 '플레이어 콤보'를 고르면 콘솔 knight.Player.ComboVariant가 바뀌어
+ *      플레이어가 그 콤보로 친다(공격 GA의 bRandomMontagesShowcaseOnly가 켜진 공격만). 플레이 중에도 이 액터를 골라 바꾸면 된다.
+ *      목록 이름(PlayerComboVariantNames)은 build_motion_gallery.py가 비교 줄과 같은 순서로 채운다. 플레이를 끝내면 -1(정해진 콤보)로 되돌린다.
  *
  * 이벤트 단계는 나이트 자신에게 게임플레이 이벤트를 보낸다(예: Event.PoiseBroken = 기절, Event.KnockedDown = 다운,
  * Event.ParrySucceeded = 패링 성공 → 반격 창). bFromTarget이면 가장 가까운 몬스터를 보낸 쪽(Instigator)으로 넣는다.
@@ -135,7 +138,7 @@ struct FknightShowcaseEntry
 	UPROPERTY(EditAnywhere, Category="Showcase")
 	TArray<FName> SpawnTags;
 
-	/** 한 바퀴 끝난 뒤 제자리로 돌리기 전 기다리는 시간. 바뀔 수 있는 값. */
+	/** 한 바퀴 끝난 뒤 제자리로 돌리기 전 기다리는 시간(동작 몽타주가 더 길면 끝날 때까지). 바뀔 수 있는 값. */
 	UPROPERTY(EditAnywhere, Category="Showcase", meta=(ClampMin=0, Units="s"))
 	float LoopGap = 1.5f;
 
@@ -167,6 +170,13 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void Tick(float DeltaSeconds) override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
+	/** '플레이어 콤보' 고르기 목록: 맨 앞 '정해진 콤보', 그 뒤 PlayerComboVariantNames를 '번호: 이름'으로. */
+	UFUNCTION()
+	TArray<FString> GetPlayerComboOptions() const;
 
 #if WITH_EDITOR
 	/** 시뮬레이트로 모든 동작을 돌린다(전시 나이트 소리는 끔). 재생 중이면 멈추고 다시 시작한다. */
@@ -257,7 +267,26 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Gallery|Dummy")
 	bool bRefillMonsterHealth = true;
 
+	/**
+	 * 플레이어 콤보 후보 이름. 0번째부터 공격 GA 무작위 목록(전시 나이트의 ShowcaseRandomIndex)의 같은 번째와 맞는다.
+	 * build_motion_gallery.py가 비교 줄과 같은 순서로 채운다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Gallery|Player Combo")
+	TArray<FString> PlayerComboVariantNames;
+
+	/**
+	 * 플레이어가 칠 콤보. 고르면 바로 콘솔 knight.Player.ComboVariant를 그 번호로 바꾼다('정해진 콤보' = -1).
+	 * 플레이 시작 때도 이 값을 넣고, 플레이가 끝나면 -1로 되돌린다(다른 맵에 남지 않게).
+	 */
+	UPROPERTY(EditAnywhere, Category="Gallery|Player Combo", meta=(DisplayName="플레이어 콤보", GetOptions="GetPlayerComboOptions"))
+	FString PlayerComboVariant;
+
 private:
+	/** PlayerComboVariant → 무작위 목록 번호(정해진 콤보·못 찾음 = -1). */
+	int32 GetPlayerComboVariantIndex() const;
+	/** 콘솔 knight.Player.ComboVariant를 Index로(콘솔에서 넣은 것과 같은 우선순위). */
+	static void ApplyPlayerComboVariant(int32 Index);
+
 	enum class EPhase : uint8 { Starting, Stance, Steps, Gap };
 
 	/** 생성한 전시 나이트 하나의 진행 상태. */
@@ -282,6 +311,8 @@ private:
 		TArray<FString> LoopMontages;
 		TArray<FString> ShownMontages;
 		FString KeyLine;
+		/** 한 바퀴(단계)가 끝난 시각. 동작(몽타주)이 길면 LoopGap 뒤에도 끝날 때까지 기다리는 기준. */
+		double GapStartTime = 0.0;
 	};
 
 	void SpawnRunners();
