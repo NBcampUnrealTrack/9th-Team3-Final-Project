@@ -18,8 +18,14 @@ namespace knightMonsterTurn
 	/** 타깃이 반대편으로 넘어가도 회전 몽타주가 이 각도보다 덜 돌지는 않는다(발 디딤과 회전이 크게 어긋나지 않게). */
 	constexpr float WarpMinAngle = 30.f;
 
+	/** 회전 몽타주 애니메이션이 원래 도는 각도. */
+	constexpr float MontageTurnAngle = 90.f;
+
 	/** 회전 몽타주 재생 속도. 회전 구간 동안 Turn(도)을 돌 때 TurnMontageMaxSpeed를 넘지 않게 늦추고, TurnScale(탈진)을 곱한다. */
 	KNIGHT_API float GetPlayRate(const UknightMonsterDefinition& Definition, float Turn, float TurnScale);
+
+	/** 회전 몽타주가 워프로 줄여 도는 최소 각도. 보통 WarpMinAngle, 몬스터 정의의 TurnMontageMinAngle이 더 작으면 그 값. */
+	KNIGHT_API float GetWarpMinAngle(const UknightMonsterDefinition& Definition);
 
 	/**
 	 * 몽타주 위치(Position, 초)에서 재생 속도에 곱할 값. 처음 TurnEaseInTime과 끝 TurnEaseOutTime 동안 TurnEaseMinRate에서 1까지

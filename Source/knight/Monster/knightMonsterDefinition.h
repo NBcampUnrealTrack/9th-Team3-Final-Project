@@ -430,9 +430,20 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn")
 	TObjectPtr<UAnimMontage> TurnRightMontage;
 
-	/** 이 각도보다 작게 벗어나면 몽타주 없이 코드로 돈다. */
+	/**
+	 * 이 각도보다 작게 벗어나면 몽타주 없이 코드로 돈다(bTurnInPlaceWithMontageOnly면 돌지 않는다). 회전 몽타주는 보통 최소 30°를 돌지만,
+	 * 이 값이 30°보다 작으면 이 각도까지 워프로 줄여 돈다.
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0, ClampMax=180, Units="deg"))
 	float TurnMontageMinAngle = 45.f;
+
+	/**
+	 * 제자리에서 몸을 돌릴 때(Knight Face Target, 휴식 중 노려보기) 코드 회전을 쓰지 않는다. TurnMontageMinAngle 이상이면 회전 몽타주로
+	 * 돌고, 그보다 작으면 몸은 그대로 두고 고개 추적(Look At)만 따라간다. 앞발이 몸 중심에서 먼 큰 몬스터는 작은 코드 회전에도 발이
+	 * 크게 끌려, 자동 발 딛기가 들었다 놓기를 반복하며 든 발이 떨린다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn")
+	bool bTurnInPlaceWithMontageOnly = false;
 
 	/** 몽타주 한 번에 도는 최대 각도. 더 남으면 몽타주를 한 번 더 재생한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0, ClampMax=180, Units="deg"))
@@ -451,6 +462,13 @@ public:
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0, Units="DegreesPerSecond"))
 	float TurnMontageMaxSpeed = 0.f;
+
+	/**
+	 * 작은 각도를 돌 때 회전 몽타주를 빠르게 재생하는 최대 배율. 몽타주 원래 회전(90°)보다 적게 돌수록 빨라지고(90° / 돌 각도),
+	 * 이 배율을 넘지 않는다. 1이면 각도와 상관없이 같은 속도로 재생한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=1, ClampMax=3))
+	float TurnMontageMaxRate = 1.f;
 
 	/**
 	 * 회전 몽타주의 처음과 끝 이 시간(애니메이션 초) 동안 재생 속도를 TurnEaseMinRate까지 부드럽게 줄인다. 회전 애니메이션이 일정한

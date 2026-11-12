@@ -18,11 +18,21 @@ namespace knightMonsterTurn
 	{
 		const float WarpDuration = Definition.TurnWarpEndTime - Definition.TurnWarpStartTime;
 		float Rate = 1.f;
-		if (Definition.TurnMontageMaxSpeed > 0.f && WarpDuration > 0.f && !FMath::IsNearlyZero(Turn))
+		if (!FMath::IsNearlyZero(Turn))
 		{
-			Rate = FMath::Min(1.f, Definition.TurnMontageMaxSpeed * WarpDuration / FMath::Abs(Turn));
+			// 몽타주 원래 회전(90°)보다 적게 돌면 그만큼 빨리 재생한다. 15°를 돌려고 90° 회전과 같은 시간 동안 발을 디디면 굼떠 보인다.
+			Rate = FMath::Clamp(MontageTurnAngle / FMath::Abs(Turn), 1.f, FMath::Max(1.f, Definition.TurnMontageMaxRate));
+			if (Definition.TurnMontageMaxSpeed > 0.f && WarpDuration > 0.f)
+			{
+				Rate = FMath::Min(Rate, Definition.TurnMontageMaxSpeed * WarpDuration / FMath::Abs(Turn));
+			}
 		}
 		return Rate * TurnScale;
+	}
+
+	float GetWarpMinAngle(const UknightMonsterDefinition& Definition)
+	{
+		return FMath::Clamp(Definition.TurnMontageMinAngle, 1.f, WarpMinAngle);
 	}
 
 	float GetEaseScale(const UknightMonsterDefinition& Definition, const UAnimMontage& Montage, const float Position)
@@ -53,7 +63,7 @@ namespace knightMonsterTurn
 			return nullptr;
 		}
 		// 큰 각도는 최대 회전 속도에 맞춰 천천히, 탈진처럼 느려진 상태면 보간 회전과 같은 비율로 더 천천히 돈다.
-		const float Turn = FMath::Sign(Delta) * FMath::Clamp(FMath::Abs(Delta), WarpMinAngle, Definition->TurnMontageMaxAngle);
+		const float Turn = FMath::Sign(Delta) * FMath::Clamp(FMath::Abs(Delta), GetWarpMinAngle(*Definition), Definition->TurnMontageMaxAngle);
 		const float PlayRate = GetPlayRate(*Definition, Turn, Movement->GetTurnScale());
 		if (PlayRate <= UE_KINDA_SMALL_NUMBER || AnimInstance->Montage_Play(Montage, PlayRate * GetEaseScale(*Definition, *Montage, 0.f)) <= 0.f)
 		{
@@ -90,8 +100,8 @@ namespace knightMonsterTurn
 		float Turn = TurnAmount + FRotator::NormalizeAxis(RawTurn - TurnAmount);
 		const float MaxAngle = Definition->TurnMontageMaxAngle;
 		Turn = &Montage == Definition->TurnLeftMontage
-			? FMath::Clamp(Turn, -MaxAngle, -WarpMinAngle)
-			: FMath::Clamp(Turn, WarpMinAngle, MaxAngle);
+			? FMath::Clamp(Turn, -MaxAngle, -GetWarpMinAngle(*Definition))
+			: FMath::Clamp(Turn, GetWarpMinAngle(*Definition), MaxAngle);
 		MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(WarpTargetName, Monster.GetActorLocation(), FRotator(0.f, TurnStartYaw + Turn, 0.f));
 
 		// 돌 각도가 바뀌면 재생 속도도 다시 맞춘다(처음·끝 감속은 이동 컴포넌트가 곱한다).
