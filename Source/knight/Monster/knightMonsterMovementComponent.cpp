@@ -3,6 +3,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "Monster/knightMonsterCharacterBase.h"
@@ -157,6 +158,32 @@ bool UknightMonsterMovementComponent::TryStartMoveTurn()
 	return knightMonsterTurn::StartTurnMontage(*Monster, Delta) != nullptr;
 }
 
+void UknightMonsterMovementComponent::SetTurnMontage(const UAnimMontage* const Montage, const float BaseRate)
+{
+	TurnMontage = Montage;
+	TurnMontageBaseRate = BaseRate;
+	UpdateTurnMontageRate();
+}
+
+void UknightMonsterMovementComponent::UpdateTurnMontageRate()
+{
+	const UAnimMontage* const Montage = TurnMontage.Get();
+	if (!Montage)
+	{
+		return;
+	}
+	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(CharacterOwner);
+	const UknightMonsterDefinition* const Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
+	UAnimInstance* const AnimInstance = Monster && Monster->GetMesh() ? Monster->GetMesh()->GetAnimInstance() : nullptr;
+	const FAnimMontageInstance* const Instance = AnimInstance ? AnimInstance->GetActiveInstanceForMontage(Montage) : nullptr;
+	if (!Definition || !Instance || Instance->IsStopped())
+	{
+		TurnMontage.Reset();
+		return;
+	}
+	AnimInstance->Montage_SetPlayRate(Montage, TurnMontageBaseRate * knightMonsterTurn::GetEaseScale(*Definition, *Montage, Instance->GetPosition()));
+}
+
 void UknightMonsterMovementComponent::ApplyVelocityBraking(float DeltaTime, float Friction, float BrakingDeceleration)
 {
 	if (IsSlowingFromRun())
@@ -198,6 +225,8 @@ void UknightMonsterMovementComponent::PhysicsRotation(float DeltaTime)
 void UknightMonsterMovementComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	UpdateTurnMontageRate();
 
 	if (FMath::IsNearlyZero(TurnSpeed))
 	{

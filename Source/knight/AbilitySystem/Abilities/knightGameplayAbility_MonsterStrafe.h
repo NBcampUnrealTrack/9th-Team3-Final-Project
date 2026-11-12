@@ -79,6 +79,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Strafe", meta=(ClampMin=0, Units="deg", EditCondition="bWalkAround"))
 	float WalkAroundTurnRate = 0.f;
 
+	/**
+	 * bWalkAround: 끝나기 전 이 시간(초) 동안 걷는 입력을 0까지 부드럽게 줄여 천천히 멈춘다. 0이면 마지막 틱에 입력을 끊어
+	 * 이동 컴포넌트의 제동으로 바로 선다(큰 몬스터는 급정지가 미끄러짐처럼 보인다).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Strafe", meta=(ClampMin=0, Units="s", EditCondition="bWalkAround"))
+	float WalkAroundStopTime = 0.f;
+
 	/** 걸어갈 쪽으로 이 거리 안에 벽이 있으면 반대쪽으로 걷는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Strafe", meta=(ClampMin=0, Units="cm"))
 	float WallCheckDistance = 800.f;
