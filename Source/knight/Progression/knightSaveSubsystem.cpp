@@ -142,6 +142,7 @@ bool UknightSaveSubsystem::LoadSlot(const FString& Slot)
 	if (!Loaded)
 	{
 		Loaded = Cast<UknightSaveGame>(UGameplayStatics::CreateSaveGameObject(UknightSaveGame::StaticClass()));
+		if (Loaded) Loaded->bHasTutorialProgressData = true;
 	}
 	SaveGame = Loaded;
 	bLoadFailed = false;
@@ -156,6 +157,19 @@ bool UknightSaveSubsystem::MigrateSave(UknightSaveGame& Save) const
 		return false;
 	}
 	// One block per version bump, oldest first.
+	if (Save.SaveVersion < 10)
+	{
+		// Keep absence distinguishable from a newly created incomplete slot, even after resaving.
+		// This is provenance only: no completion, skip, maintenance or socket access is inferred.
+		Save.TutorialProgress = EKnightTutorialProgress::Incomplete;
+		Save.bHasTutorialProgressData = false;
+	}
+	// SaveVersion may itself be omitted in old default-valued tagged saves. This explicit
+	// non-default new-slot marker distinguishes them without parsing bytes or inferring progress.
+	if (!Save.bHasTutorialProgressData) Save.TutorialProgress = EKnightTutorialProgress::Incomplete;
+	if (Save.TutorialProgress != EKnightTutorialProgress::Incomplete
+		&& Save.TutorialProgress != EKnightTutorialProgress::Completed
+		&& Save.TutorialProgress != EKnightTutorialProgress::Skipped) return false;
 	if (Save.SaveVersion < 2)
 	{
 		// Version 1 keyed items by bare FName. Accept "Item:Name" strings and plain asset names.
@@ -412,6 +426,7 @@ void UknightSaveSubsystem::ResetSave()
 	}
 	bLoadFailed = false;
 	SaveGame = Cast<UknightSaveGame>(UGameplayStatics::CreateSaveGameObject(UknightSaveGame::StaticClass()));
+	if (SaveGame) SaveGame->bHasTutorialProgressData = true;
 	OnActiveSlotChanged.Broadcast(ActiveSlotId);
 	RequestSave();
 }

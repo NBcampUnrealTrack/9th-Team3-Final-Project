@@ -13,6 +13,21 @@
 
 bool UKnightQuestDefinition::HasValidConfiguration(FText& OutReason) const
 {
+	if (Objective == EKnightQuestObjective::Tutorial)
+	{
+		// A tutorial is not a bossless raid or map exploration reward run.
+		if (QuestId.IsNone() || StageId.IsNone() || DisplayName.IsEmpty()
+			|| !BossId.IsNone() || BossDefinition || !HardBossClass.IsNull()
+			|| Difficulty != EKnightQuestDifficulty::Normal || bMapExplorationOnly
+			|| MoneyReward != 0 || FirstBossSocketSlots != 0
+			|| !ClearRewards.IsEmpty() || !PartBreakRewards.IsEmpty() || !PrerequisiteQuestIds.IsEmpty())
+		{
+			OutReason = LOCTEXT("InvalidTutorialFoundation", "튜토리얼 데이터 또는 빈 목표·보상 설정을 확인하세요.");
+			return false;
+		}
+		OutReason = FText::GetEmpty();
+		return true;
+	}
 	if (QuestId.IsNone() || BossId.IsNone() || StageId.IsNone() || DisplayName.IsEmpty()
 		|| !BossDefinition || Objective != EKnightQuestObjective::DefeatBoss)
 	{
@@ -100,7 +115,7 @@ bool UKnightQuestCatalog::CanSelectQuest(FName QuestId, UGameInstance* GameInsta
 		OutReason = LOCTEXT("UnknownQuest", "퀘스트가 없거나 ID가 중복됐습니다.");
 		return false;
 	}
-	if (!Quest->bContentEnabled)
+	if (!Quest->bContentEnabled || Quest->Objective == EKnightQuestObjective::Tutorial)
 	{
 		OutReason = LOCTEXT("DisabledQuest", "이 퀘스트의 전투 연결이 아직 준비되지 않았습니다.");
 		return false;

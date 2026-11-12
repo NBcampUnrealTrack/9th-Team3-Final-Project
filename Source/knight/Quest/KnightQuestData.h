@@ -15,7 +15,9 @@ class UKnightCodexData;
 UENUM(BlueprintType)
 enum class EKnightQuestObjective : uint8
 {
-	DefeatBoss
+	DefeatBoss,
+	/** Foundation only. Learning objectives and explicit completion/skip routing are not implemented. */
+	Tutorial
 };
 
 UENUM(BlueprintType)

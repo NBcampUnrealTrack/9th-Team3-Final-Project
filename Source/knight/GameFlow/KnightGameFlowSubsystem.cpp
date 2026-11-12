@@ -171,6 +171,11 @@ bool UKnightGameFlowSubsystem::CanLaunchStage(FName StageId, FText& OutReason) c
 		OutReason = LOCTEXT("InvalidStage", "스테이지 정보를 확인할 수 없습니다.");
 		return false;
 	}
+	if (!Stage.bContentEnabled)
+	{
+		OutReason = LOCTEXT("StageContentDisabled", "이 스테이지의 출격 연결이 아직 준비되지 않았습니다.");
+		return false;
+	}
 	if (Stage.GameplayMap.IsNull())
 	{
 		OutReason = LOCTEXT("StageMapNotConfigured", "이 스테이지의 맵이 아직 지정되지 않았습니다.");

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameplayTagContainer.h"
 #include "Item/knightItemDefinitions.h"
+#include "Progression/KnightTutorialProgress.h"
 #include "Raid/knightRaidTypes.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "UObject/PrimaryAssetId.h"
@@ -122,6 +123,18 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Knight|Progression|Quest")
 	bool IsQuestCompleted(FName QuestId) const;
+
+	/** Read-only snapshot of the active slot; Incomplete when no readable slot is selected. */
+	UFUNCTION(BlueprintPure, Category="Knight|Progression|Tutorial")
+	EKnightTutorialProgress GetTutorialProgress() const;
+
+	/** True only for explicit Completed/Skipped data. Does not grant access or migrate legacy slots. */
+	UFUNCTION(BlueprintPure, Category="Knight|Progression|Tutorial")
+	bool HasPassedTutorial() const;
+
+	/** Pre-v10 slot has no tutorial history; later access policy must handle this separately. */
+	UFUNCTION(BlueprintPure, Category="Knight|Progression|Tutorial")
+	bool NeedsTutorialProgressMigration() const;
 
 	UFUNCTION(BlueprintPure, Category="Knight|Progression|Rewards")
 	int64 GetMoney() const;

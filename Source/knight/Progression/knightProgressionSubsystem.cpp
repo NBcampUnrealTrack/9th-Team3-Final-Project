@@ -128,6 +128,10 @@ void UknightProgressionSubsystem::CommitChange()
 
 bool UknightProgressionSubsystem::RecordQuestCompleted(FName QuestId)
 {
+	const UKnightQuestCatalog* Catalog = UKnightQuestSettings::LoadCatalog();
+	const UKnightQuestDefinition* Quest = Catalog ? Catalog->FindQuest(QuestId) : nullptr;
+	// Tutorial outcome belongs to its explicit per-slot state, never the legacy boss completion API.
+	if (Quest && Quest->Objective == EKnightQuestObjective::Tutorial) return false;
 	const UknightSaveSubsystem* const SaveSubsystem = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
 	UknightSaveGame* const Save = SaveSubsystem && SaveSubsystem->HasSelectedSlot() ? GetSave() : nullptr;
 	if (!Save || !RecordQuestCompletionInSave(*Save, QuestId)) return false;
@@ -141,6 +145,27 @@ bool UknightProgressionSubsystem::IsQuestCompleted(FName QuestId) const
 	const UknightSaveSubsystem* const SaveSubsystem = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
 	const UknightSaveGame* const Save = SaveSubsystem && SaveSubsystem->HasSelectedSlot() ? GetSave() : nullptr;
 	return Save && !QuestId.IsNone() && Save->CompletedQuestIds.Contains(QuestId);
+}
+
+EKnightTutorialProgress UknightProgressionSubsystem::GetTutorialProgress() const
+{
+	const auto* Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
+	const auto* Save = Saves && Saves->HasSelectedSlot() ? Saves->GetSaveGame() : nullptr;
+	return Save ? Save->TutorialProgress : EKnightTutorialProgress::Incomplete;
+}
+
+bool UknightProgressionSubsystem::HasPassedTutorial() const
+{
+	if (NeedsTutorialProgressMigration()) return false;
+	const EKnightTutorialProgress Progress = GetTutorialProgress();
+	return Progress == EKnightTutorialProgress::Completed || Progress == EKnightTutorialProgress::Skipped;
+}
+
+bool UknightProgressionSubsystem::NeedsTutorialProgressMigration() const
+{
+	const auto* Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
+	const auto* Save = Saves && Saves->HasSelectedSlot() ? Saves->GetSaveGame() : nullptr;
+	return Save && !Save->bHasTutorialProgressData;
 }
 
 int64 UknightProgressionSubsystem::GetMoney() const
@@ -332,6 +357,9 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 	UknightSaveSubsystem* const Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
 	UknightSaveGame* const Save = Saves && Saves->HasSelectedSlot() ? Saves->GetSaveGame() : nullptr;
 	if (!Save || !Result.RunId.IsValid() || Save->AppliedRaidRuns.Contains(Result.RunId)) return;
+	const auto* Flow = GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>();
+	FKnightStageDefinition ResultStage;
+	if (Flow && Flow->FindStageDefinition(Result.StageId, ResultStage) && !ResultStage.bContentEnabled) return;
 
 	const bool bQuestRun = !Result.QuestContext.QuestId.IsNone();
 	const UKnightQuestDefinition* Quest = nullptr;
@@ -343,6 +371,7 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 		FText DataReason;
 		if (!Context.IsValid() || Context.RunId != Result.RunId || Context.StageId != Result.StageId
 			|| Context.SlotId != Saves->GetActiveSlotId() || !Quest || !Quest->bContentEnabled
+			|| Quest->Objective != EKnightQuestObjective::DefeatBoss
 			|| !Quest->HasValidConfiguration(DataReason) || KnightProgressionIds::Stage(Quest->StageId) != Context.StageId
 			|| Quest->BossId != Context.BossId || Quest->Difficulty != Context.Difficulty)
 		{
