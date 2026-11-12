@@ -124,6 +124,16 @@ private:
 	FReply HandleBakeSkinClicked();
 	bool CanBakeSkin() const;
 
+	/**
+	 * '좌우 대칭으로 굽기': 한쪽 팔·다리에 맞춘 스태틱 메시 파츠를 몸의 좌우 대칭 면에 비춰 반대편에도 놓고,
+	 * 둘을 합친 스켈레탈 메시 하나(SK_<이름>_LR)로 굽는다. Replace Regions에는 반대 부위도 더한다.
+	 * 팔·다리 따라가기는 항상 켜고 천 시뮬레이션은 항상 끈다.
+	 */
+	void HandleBakeMirrorClicked();
+
+	/** 두 굽기의 공통 본체. bMirror면 좌우 대칭으로 굽는다. */
+	FReply BakeSkin(bool bMirror);
+
 	/** (10-13) 목록 우클릭 메뉴. 고른 파츠에 대한 기능은 오른쪽 버튼과 같은 함수를 쓴다. */
 	TSharedPtr<SWidget> MakePartContextMenu(const TArray<FAssetData>& SelectedAssets);
 

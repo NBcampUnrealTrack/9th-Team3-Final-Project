@@ -31,6 +31,7 @@
 #include "GeometryScript/CreateNewAssetUtilityFunctions.h"
 #include "GeometryScript/GeometryScriptTypes.h"
 #include "GeometryScript/MeshAssetFunctions.h"
+#include "GeometryScript/MeshBasicEditFunctions.h"
 #include "GeometryScript/MeshBoneWeightFunctions.h"
 #include "GeometryScript/MeshTransformFunctions.h"
 #include "MechPartAttachment.h"
@@ -70,11 +71,57 @@ namespace MechPartSkinBaker
 		return Fallback;
 	}
 
-	FString GetSkinnedMeshPackagePath(const UStaticMesh* StaticMesh)
+	FString GetSkinnedMeshPackagePath(const UStaticMesh* StaticMesh, bool bMirror)
 	{
 		FString Name = StaticMesh->GetName();
 		Name = Name.StartsWith(TEXT("SM_")) ? TEXT("SK_") + Name.RightChop(3) : TEXT("SK_") + Name;
+		if (bMirror)
+		{
+			Name += TEXT("_LR");
+		}
 		return FPackageName::GetLongPackagePath(StaticMesh->GetPackage()->GetName()) / Name;
+	}
+
+	/**
+	 * 좌우 대칭 굽기: 자리에 놓은 파츠(메카 컴포넌트 공간)를 복사해 몸의 좌우 대칭 면에 비추고 원본에 합친다.
+	 * 대칭 면은 기본 자세에서 왼쪽·오른쪽 뼈의 가운데, 뒤집는 축은 두 뼈가 가장 많이 벌어진 축이다.
+	 * 뒤집으면 면이 안쪽을 보게 되므로 면 방향도 같이 고친다(TransformMesh의 음수 크기 보정).
+	 */
+	static bool AppendMirroredCopy(UDynamicMesh* PartDynamicMesh, const USkeletalMesh* MechMesh, FName LeftBone, FName RightBone,
+		UGeometryScriptDebug* Debug, FText& OutError)
+	{
+		const FReferenceSkeleton& RefSkeleton = MechMesh->GetRefSkeleton();
+		const int32 LeftIndex = RefSkeleton.FindBoneIndex(LeftBone);
+		const int32 RightIndex = RefSkeleton.FindBoneIndex(RightBone);
+		if (LeftIndex == INDEX_NONE || RightIndex == INDEX_NONE)
+		{
+			OutError = FText::Format(LOCTEXT("MirrorNoBones", "좌우 대칭 면을 정할 뼈를 메카에서 찾지 못했습니다: {0} / {1}\n(미리보기 설정의 Region Arm Left / Right Root Bones)"),
+				FText::FromName(LeftBone), FText::FromName(RightBone));
+			return false;
+		}
+		const FVector LeftPos = FAnimationRuntime::GetComponentSpaceTransformRefPose(RefSkeleton, LeftIndex).GetLocation();
+		const FVector RightPos = FAnimationRuntime::GetComponentSpaceTransformRefPose(RefSkeleton, RightIndex).GetLocation();
+		const FVector Gap = (LeftPos - RightPos).GetAbs();
+		const int32 Axis = Gap.X >= Gap.Y && Gap.X >= Gap.Z ? 0 : (Gap.Y >= Gap.Z ? 1 : 2);
+		if (Gap[Axis] < 1.0)
+		{
+			OutError = LOCTEXT("MirrorBonesOverlap", "좌우 뼈가 같은 자리에 있어 대칭 면을 정할 수 없습니다.");
+			return false;
+		}
+		const double Center = (LeftPos[Axis] + RightPos[Axis]) * 0.5;
+
+		// 그 축만 -1배 하고 2 x 가운데만큼 밀면 가운데 면에 비친 자리가 된다.
+		FVector Scale = FVector::OneVector;
+		Scale[Axis] = -1.0;
+		FVector Offset = FVector::ZeroVector;
+		Offset[Axis] = 2.0 * Center;
+		UE_LOG(LogMechPartSkinBaker, Display, TEXT("Mirror: %s / %s, axis %d, center %.2f"), *LeftBone.ToString(), *RightBone.ToString(), Axis, Center);
+
+		UDynamicMesh* const Mirrored = NewObject<UDynamicMesh>();
+		Mirrored->SetMesh(PartDynamicMesh->GetMeshRef());
+		UGeometryScriptLibrary_MeshTransformFunctions::TransformMesh(Mirrored, FTransform(FQuat::Identity, Offset, Scale), /*bFixOrientationForNegativeScale=*/true, Debug);
+		UGeometryScriptLibrary_MeshBasicEditFunctions::AppendMesh(PartDynamicMesh, Mirrored, FTransform::Identity, false, FGeometryScriptAppendMeshOptions(), Debug);
+		return true;
 	}
 
 	/**
@@ -972,6 +1019,12 @@ namespace MechPartSkinBaker
 		const FTransform PartToMech = Attachment.GetRelativeTransform() * GetRefPoseAttachTransform(MechMesh, Attachment.AttachSocket);
 		UGeometryScriptLibrary_MeshTransformFunctions::TransformMesh(PartDynamicMesh, PartToMech, true, Debug);
 
+		// 좌우 대칭: 반대편 복사본을 합친다. 가중치를 옮기기 전이라 복사본은 반대편 뼈를 따라가게 된다.
+		if (Options.bMirror && !AppendMirroredCopy(PartDynamicMesh, MechMesh, Options.MirrorLeftBone, Options.MirrorRightBone, Debug, OutError))
+		{
+			return nullptr;
+		}
+
 		// 몸의 스킨 가중치를 옮긴다 (겹쳐 입는 옷용). 뼈 목록도 몸에서 같이 복사된다.
 		FGeometryScriptTransferBoneWeightsOptions TransferOptions;
 		TransferOptions.TransferMethod = ETransferBoneWeightsMethod::InpaintWeights;
@@ -1003,7 +1056,7 @@ namespace MechPartSkinBaker
 		// 뼈 기준 자세는 반드시 메카 '메시'의 기본 자세(파츠를 놓은 자세)를 쓴다. 뼈대 에셋(USkeleton)의 기준 자세는
 		// 메시와 다를 수 있어서, 그걸 쓰면 기본 자세에서도 망토가 팔 쪽으로 끌려 찢어진다 (10-12 첫 시도에서 생긴 문제).
 		// 새로 만들 때 = bUseMeshBoneProportions, 덮어쓸 때 = CreateNewReferenceSkeleton (뼈 정보는 몸에서 복사된 것).
-		const FString PackagePath = GetSkinnedMeshPackagePath(PartMesh);
+		const FString PackagePath = GetSkinnedMeshPackagePath(PartMesh, Options.bMirror);
 		const FString ObjectPath = PackagePath + TEXT(".") + FPackageName::GetShortName(PackagePath);
 		USkeletalMesh* Result = FindObject<USkeletalMesh>(nullptr, *ObjectPath);
 		if (!Result && FPackageName::DoesPackageExist(PackagePath))

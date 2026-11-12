@@ -556,6 +556,16 @@ bool SMechPartsWorkbench::CanBakeSkin() const
 
 FReply SMechPartsWorkbench::HandleBakeSkinClicked()
 {
+	return BakeSkin(/*bMirror=*/false);
+}
+
+void SMechPartsWorkbench::HandleBakeMirrorClicked()
+{
+	BakeSkin(/*bMirror=*/true);
+}
+
+FReply SMechPartsWorkbench::BakeSkin(bool bMirror)
+{
 	UObject* const Asset = PartAsset.Get();
 	UStaticMesh* const StaticMesh = Asset ? MechPartReflection::LoadPartStaticMesh(Asset) : nullptr;
 	FStructProperty* const AttachmentProperty = Asset ? MechPartReflection::FindAttachmentProperty(Asset) : nullptr;
@@ -593,6 +603,24 @@ FReply SMechPartsWorkbench::HandleBakeSkinClicked()
 	BakeOptions.ClothShapeKeepTop = Settings->ClothShapeKeepTop;
 	BakeOptions.ClothShapeKeepHem = Settings->ClothShapeKeepHem;
 	BakeOptions.ClothGravityScale = Settings->ClothGravityScale;
+
+	// 좌우 대칭: 팔·다리 파츠라 팔·다리를 따라가야 하고, 천은 쓰지 않는다. 대칭 면은 팔 L/R 시작 뼈로 정한다.
+	if (bMirror)
+	{
+		if (Settings->RegionArmLeftRootBones.IsEmpty() || Settings->RegionArmRightRootBones.IsEmpty())
+		{
+			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("BakeMirrorNoBones",
+				"좌우 대칭 면을 정할 뼈가 없습니다. 미리보기 설정의 Region Arm Left / Right Root Bones를 채워 주세요."));
+			return FReply::Handled();
+		}
+		BakeOptions.ExcludedRootBones.Reset();
+		BakeOptions.ClothNoCollisionRootBones.Reset();
+		BakeOptions.bMakeCloth = false;
+		BakeOptions.bMirror = true;
+		BakeOptions.MirrorLeftBone = Settings->RegionArmLeftRootBones[0];
+		BakeOptions.MirrorRightBone = Settings->RegionArmRightRootBones[0];
+	}
+
 	FNumberFormattingOptions TwoDigits;
 	TwoDigits.SetMaximumFractionalDigits(2);
 	const FText ClothText = Settings->bMakeCloth
@@ -611,8 +639,21 @@ FReply SMechPartsWorkbench::HandleBakeSkinClicked()
 		"\n※ 미리보기 애니메이션이 지정돼 있습니다. 위치는 애니메이션이 없는 기본 자세 기준으로 굽습니다.\n"
 		"   Preview Animation을 비운 기본 자세에서 위치가 맞는지 먼저 확인하세요.\n");
 
-	const FString TargetPath = MechPartSkinBaker::GetSkinnedMeshPackagePath(StaticMesh);
-	const FText Confirm = FText::Format(LOCTEXT("BakeSkinConfirm",
+	const FString TargetPath = MechPartSkinBaker::GetSkinnedMeshPackagePath(StaticMesh, bMirror);
+	const FText Confirm = bMirror
+		? FText::Format(LOCTEXT("BakeMirrorConfirm",
+		"'{0}'을(를) 좌우 대칭으로 굽습니다.\n\n"
+		"- 지금 맞춘 자리(한쪽 팔·다리)에 놓고, 몸의 좌우 대칭 면({3} / {4} 가운데)에 비춘 복사본을 반대편에 합칩니다.\n"
+		"- {1} 뼈대를 따라 휘는 스켈레탈 메시 하나가 되고, 기본 자세 기준으로 굽습니다.\n"
+		"- 팔·다리 따라가기는 항상 켜고, 천 시뮬레이션은 항상 끕니다(미리보기 설정 값은 쓰지 않음).\n"
+		"- 저장 위치: {2} (이미 있으면 덮어씁니다)\n"
+		"- 파츠의 Mesh 칸이 새 메시로, 붙이는 방식이 LeaderPose로 바뀌고, Replace Regions에 반대 부위가 더해집니다.\n"
+		"  원래 스태틱 메시와 위치 값은 남고, Ctrl+Z로 되돌릴 수 있습니다.\n"
+		"{5}\n"
+		"계속할까요?"),
+		FText::FromString(StaticMesh->GetName()), FText::FromString(MechMesh->GetName()), FText::FromString(TargetPath),
+		FText::FromName(BakeOptions.MirrorLeftBone), FText::FromName(BakeOptions.MirrorRightBone), PoseWarning)
+		: FText::Format(LOCTEXT("BakeSkinConfirm",
 		"'{0}'을(를) {1} 뼈대를 따라 휘는 스켈레탈 메시로 만듭니다.\n\n"
 		"- 지금 맞춘 위치·회전·크기 그대로, 기본 자세 기준으로 굽습니다.\n"
 		"- 따라갈 부위: {3} (미리보기 설정의 Skin Follow Arms / Legs)\n"
@@ -645,7 +686,22 @@ FReply SMechPartsWorkbench::HandleBakeSkinClicked()
 		FPropertyChangedEvent MeshChanged(SkeletalMeshProperty);
 		Asset->PostEditChangeProperty(MeshChanged);
 
-		AttachmentProperty->ContainerPtrToValuePtr<FMechPartAttachment>(Asset)->AttachMode = EMechPartAttachMode::LeaderPose;
+		FMechPartAttachment* const Attachment = AttachmentProperty->ContainerPtrToValuePtr<FMechPartAttachment>(Asset);
+		Attachment->AttachMode = EMechPartAttachMode::LeaderPose;
+		// 좌우 대칭: 한쪽 부위를 대신하던 파츠면 반대 부위도 대신한다.
+		if (bMirror)
+		{
+			const int32 Regions = Attachment->ReplaceRegions;
+			auto AddOpposite = [&Attachment, Regions](EMechBodyRegion A, EMechBodyRegion B)
+			{
+				if (Regions & (static_cast<int32>(A) | static_cast<int32>(B)))
+				{
+					Attachment->ReplaceRegions |= static_cast<int32>(A) | static_cast<int32>(B);
+				}
+			};
+			AddOpposite(EMechBodyRegion::ArmLeft, EMechBodyRegion::ArmRight);
+			AddOpposite(EMechBodyRegion::LegLeft, EMechBodyRegion::LegRight);
+		}
 		FPropertyChangedEvent AttachmentChanged(AttachmentProperty);
 		Asset->PostEditChangeProperty(AttachmentChanged);
 	}
@@ -693,6 +749,12 @@ TSharedPtr<SWidget> SMechPartsWorkbench::MakePartContextMenu(const TArray<FAsset
 		LOCTEXT("MenuBakeSkinTooltip", "오른쪽 '뼈대에 입히기' 버튼과 같습니다. 확인 창에서 설정을 보고 굽습니다."),
 		FSlateIcon(),
 		FUIAction(FExecuteAction::CreateLambda([this]() { HandleBakeSkinClicked(); }), FCanExecuteAction::CreateSP(this, &SMechPartsWorkbench::CanBakeSkin)));
+	Menu.AddMenuEntry(LOCTEXT("MenuBakeMirror", "좌우 대칭으로 굽기"),
+		LOCTEXT("MenuBakeMirrorTooltip",
+			"한쪽 팔·다리에 맞춘 파츠를 반대편에도 똑같이 놓아, 양쪽을 합친 스켈레탈 메시(SK_<이름>_LR) 하나로 굽습니다.\n"
+			"Replace Regions에 반대 부위도 더합니다. 확인 창에서 내용을 보고 굽습니다."),
+		FSlateIcon(),
+		FUIAction(FExecuteAction::CreateSP(this, &SMechPartsWorkbench::HandleBakeMirrorClicked), FCanExecuteAction::CreateSP(this, &SMechPartsWorkbench::CanBakeSkin)));
 	Menu.AddMenuEntry(LOCTEXT("MenuRevertToStatic", "스태틱 메시로 되돌리기"),
 		LOCTEXT("MenuRevertToStaticTooltip",
 			"스켈레탈 메시 칸(Mesh)을 비우고 붙이는 방식을 Socket으로 돌립니다. 위치를 다시 맞춘 뒤 다시 구울 때 씁니다.\n"
