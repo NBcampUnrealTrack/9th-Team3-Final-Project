@@ -282,6 +282,8 @@ public:
 	/**
 	 * 분노가 시작되고 진입 포효가 끝나면 다른 공격보다 먼저 쓰는 공격(흑관: 광역 궁극기). 기다리는 동안 AI는 다른 공격을 고르지 않는다.
 	 * 사거리·각도는 보지 않으므로 Selection에서 bOnlyAsFollowUp을 켜 평소에는 고르지 않게 둔다. 비우면 쓰지 않는다.
+	 * StateTree 밖에서 발동하므로 공격의 bHoldPosition을 켜 둔다. 꺼져 있으면 StateTree가 공격 도중 타깃을 쫓거나 회전 몽타주로
+	 * 몸을 돌려 공격 몽타주를 덮어쓴다.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	TSubclassOf<UknightGameplayAbility_MonsterAttack> EnrageOpenerAttack;
