@@ -104,8 +104,9 @@ void UknightMonsterEnrageMaterialComponent::HandleEnragedChanged(const FGameplay
 void UknightMonsterEnrageMaterialComponent::SetPhase(EPhase NewPhase)
 {
 	Phase = NewPhase;
-	const bool bTick = Phase == EPhase::Pending || Phase == EPhase::Entering || Phase == EPhase::Reverting || Phase == EPhase::Exiting;
-	SetComponentTickEnabled(bTick);
+	// 분노 중에도 돈다. 번짐은 월드에 놓인 구(SpreadOrigin, SpreadRadius)라, 시작점을 몸에 계속 맞추지 않으면
+	// 다 번진 자리에 구가 남아 몬스터가 MaxRadius 밖으로 나갈 때 몸에 경계선이 지나가고 그 너머는 원래 색으로 보인다.
+	SetComponentTickEnabled(Phase != EPhase::Normal);
 }
 
 void UknightMonsterEnrageMaterialComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
