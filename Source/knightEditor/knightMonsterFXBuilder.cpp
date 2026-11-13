@@ -326,9 +326,11 @@ namespace knightMonsterFX
 			}
 			else if (Layer.RingRadius.X > 0.f)
 			{
+				// 링 모양은 반지름을 값 하나(바깥 반지름)만 받고, 안쪽 반지름은 채움 비율로 정한다: 안쪽 = 바깥 x sqrt(1 - 채움).
+				const float Outer = FMath::Max(Layer.RingRadius.X, Layer.RingRadius.Y);
 				Shape->ShapePrimitive = ENSM_ShapePrimitive::Ring;
-				Shape->RingRadius.InitRange(Layer.RingRadius.X * ToLocal, Layer.RingRadius.Y * ToLocal);
-				Shape->DiscCoverage.InitConstant(0.f);
+				Shape->RingRadius.InitConstant(Outer * ToLocal);
+				Shape->DiscCoverage.InitConstant(1.f - FMath::Square(Layer.RingRadius.X / Outer));
 				Shape->ShapeRotation.InitConstant(FRotator3f::ZeroRotator);
 			}
 			else if (Layer.BoxSize.IsNearlyZero())
@@ -1462,6 +1464,106 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildBurnSystem(const FString& PackageP
 	const FSpriteLayer Layers[] = { Smoke, Flames, Embers };
 	const FVector Margin(200.f, 200.f, 400.f);
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, -BodyExtent - Margin, BodyExtent + Margin);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildDustAuraSystem(const FString& PackagePath, UMaterialInterface* DustMaterial,
+	UMaterialInterface* GrainMaterial, UMaterialInterface* DecalMaterial, float Radius, float Interval, int32 DecalCount, float DecalLifeTime,
+	FVector BodyExtent, FLinearColor DustTint, FLinearColor GrainTint)
+{
+	using namespace knightMonsterFX;
+	if (!DustMaterial)
+	{
+		return nullptr;
+	}
+	// 바닥에 내려앉는 가루 자국: 0.1초 동안 한꺼번에 놓는다. 범위 안에 고르게 흩어 놓아 얼룩이 겹치고 끊기며 경계가 선으로 보이지 않는다.
+	const float SettleBurst = 0.1f;
+	FSpriteLayer Settle{ TEXT("Settle"), DecalMaterial, DecalCount / SettleBurst, {DecalLifeTime * 0.85f, DecalLifeTime * 1.15f}, {400.f, 400.f}, {600.f, 600.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.3f, 1.f}, {0.6f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 1.f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Settle.RingRadius = FVector2f(Radius * 0.08f, Radius * 0.9f);
+	Settle.bUseVelocity = true;
+	Settle.bDecal = true;
+	Settle.bRandomColorSeed = true;
+	Settle.DecalSizeMin = FVector3f(300.f, 450.f, 450.f);
+	Settle.DecalSizeMax = FVector3f(300.f, 760.f, 760.f);
+	Settle.OnceDuration = SettleBurst;
+
+	// 바닥에 낮게 깔리는 가루. 반지름의 절반부터 가장자리 바로 안쪽까지 뿌린다.
+	// 발과 공격 예고를 가리지 않게 작은 조각을 낮게 깐다. 연기 재질은 바닥에 닿은 부분이 흐려지므로 스프라이트 반지름의 절반쯤 띄운다.
+	FSpriteLayer Haze{ TEXT("Haze"), DustMaterial, 44.f, {3.5f, 5.f}, {120.f, 120.f}, {190.f, 190.f}, {0.f, 0.f}, 0.f, 0.f, 0.4f, 35.f, 0.002f,
+		{ {0.f, 1.f}, {1.f, 0.9f} }, { {0.f, 0.f}, {0.25f, 0.5f}, {0.7f, 0.35f}, {1.f, 0.f} }, { {0.f, 0.7f}, {1.f, 1.4f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Haze.RingRadius = FVector2f(Radius * 0.5f, Radius * 0.95f);
+	Haze.SpawnOffset = FVector3f(0.f, 0.f, 80.f);
+	Haze.PointSpeed = FVector2f(15.f, 50.f);
+	Haze.Tint = DustTint;
+
+	// 몸 가까이는 한 겹 더 깔아 짙게 한다. 바깥으로 갈수록 듬성듬성해져 경계가 선으로 보이지 않는다.
+	FSpriteLayer HazeNear = Haze;
+	HazeNear.Name = TEXT("HazeNear");
+	HazeNear.Rate = 22.f;
+	HazeNear.RingRadius = FVector2f(Radius * 0.1f, Radius * 0.6f);
+	HazeNear.PointSpeed = FVector2f(30.f, 80.f);
+
+	// 몸에서 흘러내리는 가루. 가루가 어디서 나오는지 보이게 몸 둘레에서 생겨 아래로 떨어진다.
+	FSpriteLayer Shed{ TEXT("Shed"), DustMaterial, 20.f, {1.6f, 2.4f}, {120.f, 120.f}, {220.f, 220.f}, {0.f, 0.f}, 0.f, 0.f, 0.3f, 40.f, 0.004f,
+		{ {0.f, 1.f}, {1.f, 0.9f} }, { {0.f, 0.f}, {0.2f, 0.8f}, {0.7f, 0.5f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 1.6f} },
+		ENiagaraSpriteAlignment::Unaligned, 1 };
+	Shed.BoxSize = FVector3f(BodyExtent.X * 2.f, BodyExtent.Y * 2.f, BodyExtent.Z);
+	Shed.SpawnOffset = FVector3f(0.f, 0.f, BodyExtent.Z * 1.5f);
+	Shed.bUseVelocity = true;
+	Shed.VelocityMin = FVector3f(-60.f, -60.f, -220.f);
+	Shed.VelocityMax = FVector3f(60.f, 60.f, -90.f);
+	Shed.Tint = DustTint;
+
+	// 가루 알갱이: 낮게 떠다니며 반짝이는 잔 입자. 연기가 아니라 가루로 읽히게 한다.
+	FSpriteLayer Grains{ TEXT("Grains"), GrainMaterial, 90.f, {1.8f, 3.2f}, {5.f, 5.f}, {11.f, 11.f}, {0.f, 0.f}, 0.f, 0.f, 0.5f, 120.f, 0.004f,
+		{ {0.f, 1.f}, {0.5f, 0.6f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.2f, 1.f}, {0.8f, 0.8f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
+		ENiagaraSpriteAlignment::Unaligned, 2 };
+	Grains.RingRadius = FVector2f(Radius * 0.1f, Radius * 0.95f);
+	Grains.SpawnOffset = FVector3f(0.f, 0.f, 40.f);
+	Grains.bUseVelocity = true;
+	Grains.VelocityMin = FVector3f(-40.f, -40.f, 10.f);
+	Grains.VelocityMax = FVector3f(40.f, 40.f, 90.f);
+	Grains.Tint = GrainTint;
+
+	// 나머지 레이어는 Interval 동안만 생성한다. Interval마다 이어 놓으면 끊기지 않고, 놓인 가루는 그 자리에서 수명대로 진다.
+	const FSpriteLayer Layers[] = { Settle, Haze, HazeNear, Shed, Grains };
+	const float Spread = Radius + 800.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Spread, -Spread, -400.f), FVector(Spread, Spread, BodyExtent.Z * 2.f + 500.f), Interval);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildDustClingSystem(const FString& PackagePath, UMaterialInterface* DustMaterial,
+	UMaterialInterface* GrainMaterial, FVector BodyExtent, FLinearColor DustTint, FLinearColor GrainTint, float OnceDuration, float RateScale)
+{
+	using namespace knightMonsterFX;
+	if (!DustMaterial)
+	{
+		return nullptr;
+	}
+	const FVector3f Box = FVector3f(BodyExtent) * 2.f;
+	// 몸 둘레에 달라붙어 천천히 감기는 가루.
+	FSpriteLayer Wisps{ TEXT("Wisps"), DustMaterial, 28.f * RateScale, {0.7f, 1.1f}, {45.f, 45.f}, {80.f, 80.f}, {0.f, 0.f}, 0.f, 0.f, 0.5f, 60.f, 0.02f,
+		{ {0.f, 1.f}, {1.f, 0.9f} }, { {0.f, 0.f}, {0.25f, 0.9f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 1.4f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Wisps.BoxSize = Box;
+	Wisps.bUseVelocity = true;
+	Wisps.VelocityMin = FVector3f(-25.f, -25.f, -10.f);
+	Wisps.VelocityMax = FVector3f(25.f, 25.f, 50.f);
+	Wisps.Tint = DustTint;
+
+	FSpriteLayer Grains{ TEXT("Grains"), GrainMaterial, 40.f * RateScale, {0.5f, 0.9f}, {2.5f, 2.5f}, {5.f, 5.f}, {0.f, 0.f}, 0.f, 0.f, 0.5f, 200.f, 0.02f,
+		{ {0.f, 1.f}, {1.f, 0.7f} }, { {0.f, 0.f}, {0.15f, 1.f}, {0.7f, 0.8f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
+		ENiagaraSpriteAlignment::Unaligned, 1 };
+	Grains.BoxSize = Box;
+	Grains.bUseVelocity = true;
+	Grains.VelocityMin = FVector3f(-60.f, -60.f, -30.f);
+	Grains.VelocityMax = FVector3f(60.f, 60.f, 80.f);
+	Grains.Tint = GrainTint;
+
+	const FSpriteLayer Layers[] = { Wisps, Grains };
+	const FVector Margin(200.f, 200.f, 300.f);
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, -BodyExtent - Margin, BodyExtent + Margin, OnceDuration);
 }
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildGroundDustSystem(const FString& PackagePath, UMaterialInterface* Material, float Radius)

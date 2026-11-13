@@ -170,6 +170,8 @@ protected:
 	/** 가루 오라 반경 안의 플레이어에게 EnragedAuraEffect를 건다. */
 	void ApplyEnragedAura();
 	FTimerHandle EnragedAuraTimer;
+	/** 가루 오라 중심(월드). 액터 위치에 MonsterDefinition의 EnragedAuraOffset을 더한다. */
+	FVector GetEnragedAuraCenter() const;
 
 	/** 분노 중 패링한 플레이어와 반격 보너스(EnragedCounterPoiseDamageRatio)를 기다리는 끝 시각(실제 시간). */
 	TWeakObjectPtr<AActor> CounterPoiseDefender;
