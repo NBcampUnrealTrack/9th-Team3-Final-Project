@@ -76,6 +76,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Combat|Swing Trail", meta=(ClampMin=0, Units="s", EditCondition="SwingTrail"))
 	float SwingTrailLife = 0.f;
 
+	/**
+	 * 0보다 크면 이펙트의 User.FollowRate(리본 점을 찍는 빈도, 초당 개수)를 덮어쓴다.
+	 * 칼끝은 초당 20~50m를 움직여서, 원본 60이면 점 사이가 30~80cm로 벌어져 궤적이 각지고 끊겨 보인다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Combat|Swing Trail", meta=(ClampMin=0, EditCondition="SwingTrail"))
+	float SwingTrailFollowRate = 240.f;
+
 	/** 켜면 아래 색으로 이펙트 색(User.ColorHead/ColorTail/ColorDark)을 덮어쓴다. 원본은 파란 판타지 색이라 기본으로 켠다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Combat|Swing Trail", meta=(EditCondition="SwingTrail"))
 	bool bOverrideSwingTrailColor = true;

@@ -153,6 +153,11 @@ void UknightMeleeTraceComponent::StartSwingTrail(FActiveTrace& Trace) const
 	{
 		FX->SetVariableFloat(TEXT("User.Life"), TrailLife);
 	}
+	// 리본 점을 촘촘히 찍어 빠른 휘두르기에서도 궤적이 각지거나 끊기지 않게 한다.
+	if (SwingTrailFollowRate > 0.f)
+	{
+		FX->SetVariableFloat(TEXT("User.FollowRate"), SwingTrailFollowRate);
+	}
 	if (bOverrideSwingTrailColor || bUseStanceTrailVariation)
 	{
 		FX->SetVariableLinearColor(TEXT("User.ColorHead"), ColorHead);
