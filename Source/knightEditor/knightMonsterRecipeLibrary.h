@@ -131,18 +131,24 @@ public:
 	static int32 SetMontageSoundTime(UAnimMontage* Montage, const USoundBase* Sound, float Time);
 
 	/**
-	 * Waves를 번갈아(이미 나온 것은 빼고 무작위로) 재생하는 SoundCue를 PackagePath(/Game/...)에 만든다. 같은 소리가 연달아 나지 않는다.
-	 * 이미 있으면 노드를 새로 짠다. 저장은 호출한 쪽.
-	 */
-	/**
 	 * 애님 Blueprint의 Slot 노드 바로 뒤에 Knight Hit Flinch 노드(맞을 때 덧셈 움찔)를 끼우고 컴파일한다. 이미 있으면 아무것도 하지 않는다.
 	 * 공용 ABP_Monster_Base에 넣어 두면 레시피로 새로 만드는 몬스터는 따라온다. 저장은 호출한 쪽.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
 	static bool AddHitFlinchNode(UAnimBlueprint* AnimBlueprint);
 
+	/**
+	 * Waves를 번갈아(이미 나온 것은 빼고 무작위로) 재생하는 SoundCue를 PackagePath(/Game/...)에 만든다. 같은 소리가 연달아 나지 않는다.
+	 * bModulate면 Random 뒤에 Modulator를 붙여 재생마다 음높이·음량을 조금씩 흔든다(전투 효과음용, UI·음성·BGM에는 쓰지 않는다).
+	 * 이미 있으면 노드를 새로 짠다(Cue 자체 볼륨·피치 배율은 그대로 둔다). 저장은 호출한 쪽.
+	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
-	static USoundCue* CreateRandomSoundCue(const FString& PackagePath, const TArray<USoundWave*>& Waves, USoundClass* SoundClass, USoundAttenuation* Attenuation);
+	static USoundCue* CreateRandomSoundCue(const FString& PackagePath, const TArray<USoundWave*>& Waves, USoundClass* SoundClass, USoundAttenuation* Attenuation,
+		bool bModulate = false, float PitchMin = 0.95f, float PitchMax = 1.05f, float VolumeMin = 0.92f, float VolumeMax = 1.f);
+
+	/** SoundCue 노드 트리를 한 줄 문자열로 돌려준다(노드 종류와 웨이브 이름). 기존 Cue를 다시 짜기 전에 무엇이 들어 있는지 확인할 때 쓴다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static FString DescribeSoundCue(const USoundCue* Cue);
 
 	/**
 	 * 몽타주의 Start~End(몽타주 시간)에 재생 속도(Knight Play Rate) 노티파이를 넣는다. 같은 구간에 이미 있으면 속도만 바꾼다.

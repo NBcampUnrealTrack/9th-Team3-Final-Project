@@ -4,6 +4,7 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
+#include "Kismet/GameplayStatics.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -93,6 +94,12 @@ int32 UknightThrusterComponent::StartThrust(const FknightThrustSettings& Setting
 	if (Thrust.Jets.IsEmpty())
 	{
 		return 0;
+	}
+	if (Settings.Sound)
+	{
+		const FknightThrusterNozzle* const First = FindNozzle(Settings.Nozzles[0]);
+		UGameplayStatics::SpawnSoundAttached(Settings.Sound, Mesh, First ? First->Bone : NAME_None, FVector::ZeroVector,
+			EAttachLocation::SnapToTarget, true, Settings.SoundVolume);
 	}
 
 	if (Settings.Duration > 0.f)

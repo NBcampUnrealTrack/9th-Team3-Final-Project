@@ -6,7 +6,9 @@
 #include "FieldNotificationId.h"
 #include "knightHUDLowHealth.generated.h"
 
+class UAudioComponent;
 class UImage;
+class USoundBase;
 class UknightVM_PlayerStatus;
 
 /**
@@ -62,7 +64,31 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD", meta=(ClampMin=0, Units="s"))
 	float FadeOutTime = 0.5f;
 
+	/** Alarm played once when health drops below the threshold. Empty = silent. */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Sound")
+	TObjectPtr<USoundBase> EnterSound;
+
+	/** The alarm does not repeat if health dips below the threshold again within this time. */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Sound", meta=(ClampMin=0, Units="s"))
+	float EnterSoundCooldown = 8.f;
+
+	/** Looping sound kept on while health is low, faded out with the edges. Must be a looping wave. Empty = silent. */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Sound")
+	TObjectPtr<USoundBase> LoopSound;
+
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Sound", meta=(ClampMin=0))
+	float LoopVolume = 1.f;
+
 private:
+	void StartLoopSound();
+	void StopLoopSound(float FadeTime);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> LoopAudio;
+
+	double LastEnterSoundTime = -1.0e9;
+	bool bSoundOn = false;
+
 	void HandleViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId);
 	void Refresh();
 	bool Tick(float DeltaTime);

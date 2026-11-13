@@ -309,6 +309,12 @@ void UknightGameplayAbility_RepairKit::StartWeld(ACharacter* Character, float Us
 		}
 	}
 
+	if (StartSound)
+	{
+		UGameplayStatics::SpawnSoundAttached(StartSound, Character->GetRootComponent(), NAME_None,
+			FVector::ZeroVector, EAttachLocation::KeepRelativeOffset, true, StartSoundVolume);
+	}
+
 	// 치지지직: 수리 내내 하나로 이어지는 소리. 몸에 붙여 걸어도 따라온다.
 	if (WeldLoopSound)
 	{

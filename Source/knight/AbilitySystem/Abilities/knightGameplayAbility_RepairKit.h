@@ -126,8 +126,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Repair Kit|Weld", meta=(ClampMin=0))
 	float WeldSparkScale = 0.5f;
 
+	/** 선택 사항. 수리를 시작하는 순간 한 번 나는 소리(공구 전개). 몸에 붙여 튼다. */
+	UPROPERTY(EditDefaultsOnly, Category="Repair Kit|Weld")
+	TObjectPtr<USoundBase> StartSound;
+
+	UPROPERTY(EditDefaultsOnly, Category="Repair Kit|Weld", meta=(ClampMin=0))
+	float StartSoundVolume = 1.f;
+
 	/** 용접하는 동안 하나로 이어지는 소리(치지지직). 수리 시작에 틀고 회복 순간 WeldLoopFadeOut초에 걸쳐 끈다.
-	 *  반복(Looping) 웨이브면 사용 시간이 길어도 이어진다. 기본 SFX_Knight_RepairWeld_Loop(합성). */
+	 *  반복(Looping) 웨이브면 사용 시간이 길어도 이어진다. */
 	UPROPERTY(EditDefaultsOnly, Category="Repair Kit|Weld")
 	TObjectPtr<USoundBase> WeldLoopSound;
 

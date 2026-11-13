@@ -17,6 +17,11 @@ void UknightAnimNotifyState_GroundDrag::NotifyBegin(USkeletalMeshComponent* Mesh
 	{
 		return;
 	}
+	if (DragSound)
+	{
+		const FName Socket = FootSockets.IsEmpty() ? NAME_None : FootSockets[0];
+		UGameplayStatics::SpawnSoundAttached(DragSound, MeshComp, Socket, FVector::ZeroVector, EAttachLocation::SnapToTarget, true, DragSoundVolume);
+	}
 	// 앞 구간이 끊긴 채 다시 시작하면 이전 발 자취와 잇지 않는다.
 	RemoveTracks(MeshComp);
 	TArray<FFootTrack>& Feet = Tracks.Add(MeshComp);

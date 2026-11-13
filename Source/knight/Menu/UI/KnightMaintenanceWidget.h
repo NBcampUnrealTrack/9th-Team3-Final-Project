@@ -8,8 +8,10 @@
 #include "Menu/UI/KnightMaintenanceTransition.h"
 #include "KnightMaintenanceWidget.generated.h"
 
+class UAudioComponent;
 class UCommonButtonBase;
 class UCommonButtonStyle;
+class USoundBase;
 class UTexture2D;
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
@@ -123,6 +125,23 @@ protected:
 	TObjectPtr<UTexture2D> EnhancementButtonTexture;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Enhancement Presentation")
 	TSubclassOf<UCommonButtonStyle> EnhancementActionStyle;
+
+	/** 정비 피드백 소리(2D). 비우면 나지 않는다. 기본값은 /Game/Knight/UI/Sounds/Workshop(항상 쿠킹되는 폴더). */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Sound")
+	TSoftObjectPtr<USoundBase> EquipSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/Workshop/SC_UI_Equip_HeavyLatch.SC_UI_Equip_HeavyLatch")));
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Sound")
+	TSoftObjectPtr<USoundBase> SocketEquipSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/Workshop/SC_UI_Socket_Module_Core.SC_UI_Socket_Module_Core")));
+	/** 제작 성공과 강화 성공에 함께 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Sound")
+	TSoftObjectPtr<USoundBase> SuccessSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/Workshop/SC_UI_Upgrade_Success.SC_UI_Upgrade_Success")));
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Sound")
+	TSoftObjectPtr<USoundBase> UpgradeFailSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/Workshop/SC_UI_Upgrade_Fail.SC_UI_Upgrade_Fail")));
+	/** 강화 게이지가 모이고 떨리는 동안 반복(반복 웨이브여야 한다). 결과가 나오면 끈다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Sound")
+	TSoftObjectPtr<USoundBase> UpgradeProgressLoopSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/Workshop/UI_Craft_Upgrade_Progress_Loop.UI_Craft_Upgrade_Progress_Loop")));
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> UpgradeProgressAudio;
+	void PlayMaintenanceSound(const TSoftObjectPtr<USoundBase>& Sound);
+	void StopUpgradeProgressSound();
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Enhancement Presentation")
 	TSubclassOf<UCommonButtonStyle> EnhancementRowStyle;
 	/** Dedicated UI light masks. Hard references in the maintenance WBP keep them available when cooked. */

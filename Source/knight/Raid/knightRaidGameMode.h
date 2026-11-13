@@ -10,6 +10,7 @@
 
 class AknightMonsterCharacterBase;
 class AknightRaidGameState;
+class UAudioComponent;
 class UknightRaidDefinition;
 class UknightAudioSubsystem;
 class UknightRaidFinishPresentation;
@@ -151,6 +152,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UknightRaidFinishPresentation> FinishPresentation;
+
+	/** RaidDefinition->Ambience를 틀고(맵 테스트 모드 포함) 레이드가 끝날 때까지 둔다. */
+	void StartAmbience();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UAudioComponent> AmbienceAudio;
 
 	/** 처치 연출이 끝나면 걸 귀환 타이머(초). */
 	float PendingReturnDelay = 0.f;
