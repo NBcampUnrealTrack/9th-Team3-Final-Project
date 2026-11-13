@@ -122,6 +122,22 @@ public:
 		UMaterialInterface* EmberMaterial, float SegmentLength = 785.f, int32 PointCount = 36);
 
 	/**
+	 * 흑관 순간이동(날갯짓 돌풍 뒤 물러나기)의 출발·도착 자리 연기: 솟구치는 검은 불 연기와 불씨 빛, 바닥을 따라 퍼지는 돌풍 고리와
+	 * 흙먼지, 흩날리는 불티. 반지름 Radius(cm) 안에서 짧게 터지는 일회성이며 바닥에 스케일 1로 스폰한다. 몸(약 20 m)을 덮을 만큼 크게 둔다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkBlinkSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius = 1500.f, float GroundHazeTime = 0.f);
+
+	/**
+	 * 흑관 순간이동 궤적 한 토막: 진행 방향(로컬 X)으로 늘어진 가는 보랏빛 줄기, 옅은 검은 불 자락, 작은 불티.
+	 * 길이 SegmentLength(cm) 관 안에서 짧게 터지는 일회성이며, 출발점에서 도착점까지 토막마다 진행 방향으로 돌려 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkBlinkTrailSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* EmberMaterial, float SegmentLength = 500.f);
+
+	/**
 	 * 흑관 궁극기 폭발: 섬광, 반지름 Radius(cm)까지 0.45초 안에 바닥을 내달리는 검은 불 충격파와 불티, 굴러가며 피어오르는 그을음,
 	 * 가운데서 솟는 불기둥, 범위 안에 흩날리는 불티, 큰 그을음 자국. 착지 자리 바닥에 스케일 1로 스폰하는 일회성이다.
 	 */

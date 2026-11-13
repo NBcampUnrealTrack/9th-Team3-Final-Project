@@ -118,6 +118,14 @@ void FAnimNode_knightLegPlacement::PreUpdate(const UAnimInstance* InAnimInstance
 	const float DeltaTime = World->GetDeltaSeconds();
 	WorldToComponent = 1.f / FMath::Max(FMath::Abs(Mesh->GetComponentScale().Z), UE_KINDA_SMALL_NUMBER);
 
+	// 순간이동: 옛 자리 기준의 지면 높이를 천천히 따라가거나 옛 자리에 붙잡힌 발이 늘어나면 새 자리에서 다리가 땅에 닿지 않는다.
+	constexpr double TeleportDistance = 800.0;
+	const FVector MeshLocation = Mesh->GetComponentLocation();
+	const bool bJumped = bHasLastMeshLocation && FVector::DistSquared2D(MeshLocation, LastMeshLocation) > FMath::Square(TeleportDistance);
+	bTeleported = bTeleported || bJumped;
+	LastMeshLocation = MeshLocation;
+	bHasLastMeshLocation = true;
+
 	// 떨어지는 중이거나 꺼져 있으면 높이 차를 0으로 되돌린다.
 	const ACharacter* const Character = Cast<ACharacter>(Mesh->GetOwner());
 	const UCharacterMovementComponent* const Movement = Character ? Character->GetCharacterMovement() : nullptr;
@@ -190,7 +198,7 @@ void FAnimNode_knightLegPlacement::PreUpdate(const UAnimInstance* InAnimInstance
 			}
 #endif
 		}
-		Leg.Offset = FMath::FInterpTo(Leg.Offset, Target, DeltaTime, InterpSpeed);
+		Leg.Offset = bJumped ? Target : FMath::FInterpTo(Leg.Offset, Target, DeltaTime, InterpSpeed);
 	}
 }
 
@@ -331,8 +339,9 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 	};
 
 	// LOD 등으로 평가를 건너뛰었으면 그동안 몸이 움직였으니 이전 고정 위치를 버린다.
-	const bool bResetFootLock = UpdatesSinceEvaluate > 1;
+	const bool bResetFootLock = UpdatesSinceEvaluate > 1 || bTeleported;
 	UpdatesSinceEvaluate = 0;
+	bTeleported = false;
 
 	TArray<FLegPose, TInlineAllocator<4>> Poses;
 	for (FknightLegPlacementLeg& Leg : Legs)

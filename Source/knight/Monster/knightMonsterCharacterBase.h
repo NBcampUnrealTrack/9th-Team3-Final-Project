@@ -111,6 +111,9 @@ public:
 	bool GetHeadAimYaw(float& OutYaw) const { OutYaw = HeadAimYaw; return bHeadAimActive; }
 	float GetHeadAimPitch() const { return HeadAimPitch; }
 
+	/** 처음 나타난 자리(BeginPlay 위치). 보스는 경기장 가운데에 놓이므로 순간이동처럼 자리를 고르는 행동이 경기장 중심 대신 쓴다. */
+	const FVector& GetHomeLocation() const { return HomeLocation; }
+
 	/** 지금 얹을 덧셈 피격. Knight Hit Flinch 애님 노드가 게임 스레드(PreUpdate)에서 읽는다. */
 	const FknightHitFlinchState& GetHitFlinch() const { return HitFlinchState; }
 
@@ -217,6 +220,8 @@ private:
 
 	float HeadAimYaw = 0.f;
 	float HeadAimPitch = 0.f;
+
+	FVector HomeLocation = FVector::ZeroVector;
 	bool bHeadAimActive = false;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
