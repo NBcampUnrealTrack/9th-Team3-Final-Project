@@ -12,6 +12,7 @@ class UMaterialInstanceDynamic;
  * 분노(State.Monster.Enraged)에 맞춰 몸 머티리얼을 번지듯 바꾼다. 설정은 몬스터 정의의 EnrageMaterial.
  * 진입: 분노 포효가 TriggerTime에 닿으면 시작점에서 반경을 키워 분노 색을 번지게 한다.
  * 해제: 원래 색을 같은 방식으로 번지게 한다(SpreadInvert = 1). 진입 중에 풀리면 반경을 되감는다.
+ * 번짐의 시작점은 분노가 이어지는 동안 몸(OriginSocket)을 따라간다.
  */
 UCLASS(ClassGroup=(Knight), meta=(BlueprintSpawnableComponent))
 class KNIGHT_API UknightMonsterEnrageMaterialComponent : public UActorComponent

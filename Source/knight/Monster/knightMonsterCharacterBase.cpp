@@ -2,6 +2,7 @@
 
 #include "AIController.h"
 #include "BrainComponent.h"
+#include "Camera/knightPlayerCameraManager.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_Burn.h"
@@ -93,6 +94,7 @@ UknightMonsterMovementComponent* AknightMonsterCharacterBase::GetMonsterMovement
 void AknightMonsterCharacterBase::BeginPlay()
 {
 	Super::BeginPlay();
+	HomeLocation = GetActorLocation();
 
 	// 바닥 데칼(잔열 자국 등)이 위에 선 몸과 무기에 덧씌워지지 않게 한다.
 	TInlineComponentArray<UPrimitiveComponent*> Primitives(this);
@@ -859,6 +861,11 @@ void AknightMonsterCharacterBase::UpdateEnragedAura()
 	UE_LOG(LogknightAI, Log, TEXT("%s: enraged aura %s."), *GetName(), bAura ? TEXT("on") : TEXT("off"));
 }
 
+FVector AknightMonsterCharacterBase::GetEnragedAuraCenter() const
+{
+	return MonsterDefinition ? GetActorLocation() + GetActorQuat().RotateVector(MonsterDefinition->EnragedAuraOffset) : GetActorLocation();
+}
+
 void AknightMonsterCharacterBase::ApplyEnragedAura()
 {
 	const TSubclassOf<UGameplayEffect> Effect = MonsterDefinition ? MonsterDefinition->EnragedAuraEffect : nullptr;
@@ -867,7 +874,20 @@ void AknightMonsterCharacterBase::ApplyEnragedAura()
 		return;
 	}
 	const float Radius = MonsterDefinition->EnragedAuraRadius;
-	const FVector Center = GetActorLocation();
+	const FVector Center = GetEnragedAuraCenter();
+	if (MonsterDefinition->EnragedAuraVisual && GetNetMode() != NM_DedicatedServer)
+	{
+		// 가루는 그 자리 바닥에 남긴다. 몬스터에 붙이면 걷거나 돌 때 가루 전체가 한 덩어리로 끌려다닌다.
+		const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		FHitResult Ground;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(EnragedAuraGround), false, this);
+		if (GetWorld()->LineTraceSingleByChannel(Ground, Center, Center - FVector(0.f, 0.f, HalfHeight + 1500.f), ECC_WorldStatic, Params))
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, MonsterDefinition->EnragedAuraVisual, Ground.ImpactPoint,
+				FRotator(0.f, GetActorRotation().Yaw, 0.f), FVector(Radius / MonsterDefinition->EnragedAuraVisualRadius), true, true,
+				ENCPoolMethod::AutoRelease);
+		}
+	}
 	// 몬스터끼리는 다치지 않게 플레이어 폰만 본다.
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -889,6 +909,13 @@ void AknightMonsterCharacterBase::ApplyEnragedAura()
 		{
 			AbilitySystemComponent->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetASC);
 			UE_LOG(LogknightAI, Verbose, TEXT("%s: enraged aura on %s (%.0f cm)."), *GetName(), *Pawn->GetName(), FVector::Dist2D(Center, Location));
+		}
+		if (MonsterDefinition->EnragedAuraVeilStrength > 0.f && It->Get()->IsLocalController())
+		{
+			if (AknightPlayerCameraManager* const Camera = Cast<AknightPlayerCameraManager>(It->Get()->PlayerCameraManager))
+			{
+				Camera->HoldVeil(MonsterDefinition->EnragedAuraVeilTint, MonsterDefinition->EnragedAuraVeilStrength);
+			}
 		}
 	}
 }

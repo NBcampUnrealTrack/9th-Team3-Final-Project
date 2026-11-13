@@ -15,6 +15,7 @@ struct FGameplayEventData;
 struct FknightCameraImpactReaction;
 class UknightCameraModifier_Darkness;
 class UknightCameraModifier_Deafen;
+class UknightCameraModifier_Veil;
 class UknightCameraModifier_RoarShockwave;
 class UPrimitiveComponent;
 class UknightGroggyFeedbackComponent;
@@ -74,6 +75,9 @@ public:
 	/** 초음파 브레스 기둥 아래에 있다. 부르는 동안 화면이 빠르게 자글거린다. See UknightCameraModifier_Deafen. */
 	void HoldSonicJitter();
 
+	/** 지속 피해 범위 안에 있다. 부르는 동안 화면 가장자리에 Tint 색 얼룩이 낀다. See UknightCameraModifier_Veil. */
+	void HoldVeil(const FLinearColor& Tint, float Strength);
+
 	/** World의 로컬 플레이어 카메라마다 Function을 부른다. */
 	static void ForEachLocalCamera(const UObject* WorldContext, TFunctionRef<void(AknightPlayerCameraManager&)> Function);
 
@@ -112,6 +116,9 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera")
 	TSubclassOf<UknightCameraModifier_Deafen> DeafenClass;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera")
+	TSubclassOf<UknightCameraModifier_Veil> VeilClass;
 
 	/**
 	 * 전투 순간별 카메라 반응 표. 보고 있는 플레이어의 전투 이벤트(때림, 맞음, 가드, 패링 …)와 몬스터 착지 셰이크를 듣고 재생한다.

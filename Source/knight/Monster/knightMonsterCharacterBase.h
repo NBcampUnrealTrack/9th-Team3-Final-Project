@@ -111,6 +111,9 @@ public:
 	bool GetHeadAimYaw(float& OutYaw) const { OutYaw = HeadAimYaw; return bHeadAimActive; }
 	float GetHeadAimPitch() const { return HeadAimPitch; }
 
+	/** 처음 나타난 자리(BeginPlay 위치). 보스는 경기장 가운데에 놓이므로 순간이동처럼 자리를 고르는 행동이 경기장 중심 대신 쓴다. */
+	const FVector& GetHomeLocation() const { return HomeLocation; }
+
 	/** 지금 얹을 덧셈 피격. Knight Hit Flinch 애님 노드가 게임 스레드(PreUpdate)에서 읽는다. */
 	const FknightHitFlinchState& GetHitFlinch() const { return HitFlinchState; }
 
@@ -170,6 +173,8 @@ protected:
 	/** 가루 오라 반경 안의 플레이어에게 EnragedAuraEffect를 건다. */
 	void ApplyEnragedAura();
 	FTimerHandle EnragedAuraTimer;
+	/** 가루 오라 중심(월드). 액터 위치에 MonsterDefinition의 EnragedAuraOffset을 더한다. */
+	FVector GetEnragedAuraCenter() const;
 
 	/** 분노 중 패링한 플레이어와 반격 보너스(EnragedCounterPoiseDamageRatio)를 기다리는 끝 시각(실제 시간). */
 	TWeakObjectPtr<AActor> CounterPoiseDefender;
@@ -215,6 +220,8 @@ private:
 
 	float HeadAimYaw = 0.f;
 	float HeadAimPitch = 0.f;
+
+	FVector HomeLocation = FVector::ZeroVector;
 	bool bHeadAimActive = false;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))

@@ -99,8 +99,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile")
 	FknightSonicImpactEffects ImpactEffects;
 
+	/** 마지막 발을 쏠 때까지 타깃 쪽으로 몸을 돌리는 속도(도/초). 낮추면 옆으로 달리는 타깃을 몸이 다 따라가지 못한다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=0, Units="deg"))
 	float AimTurnRate = 180.f;
+
+	/**
+	 * 몸 정면에서 좌우로 이 각도까지만 꺾어 쏜다. 타깃이 그보다 옆에 있으면 이 각도로 쏴서 빗나간다. 180이면 제한 없이 타깃을 겨눈다.
+	 * AimTurnRate를 낮춘 공격에서 투사체가 입 옆으로 꺾여 나가지 않게 한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=0, ClampMax=180, Units="deg"))
+	float AimMaxYaw = 180.f;
 
 	/** 맞은 플레이어의 소리가 줄었다가 이 시간 동안 돌아온다(잔향 초음파). 가드·패링·회피하면 없다. 0이면 끈다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=0, Units="s"))

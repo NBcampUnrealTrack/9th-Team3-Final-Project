@@ -122,6 +122,22 @@ public:
 		UMaterialInterface* EmberMaterial, float SegmentLength = 785.f, int32 PointCount = 36);
 
 	/**
+	 * 흑관 순간이동(날갯짓 돌풍 뒤 물러나기)의 출발·도착 자리 연기: 솟구치는 검은 불 연기와 불씨 빛, 바닥을 따라 퍼지는 돌풍 고리와
+	 * 흙먼지, 흩날리는 불티. 반지름 Radius(cm) 안에서 짧게 터지는 일회성이며 바닥에 스케일 1로 스폰한다. 몸(약 20 m)을 덮을 만큼 크게 둔다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkBlinkSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius = 1500.f, float GroundHazeTime = 0.f);
+
+	/**
+	 * 흑관 순간이동 궤적 한 토막: 진행 방향(로컬 X)으로 늘어진 가는 보랏빛 줄기, 옅은 검은 불 자락, 작은 불티.
+	 * 길이 SegmentLength(cm) 관 안에서 짧게 터지는 일회성이며, 출발점에서 도착점까지 토막마다 진행 방향으로 돌려 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkBlinkTrailSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* EmberMaterial, float SegmentLength = 500.f);
+
+	/**
 	 * 흑관 궁극기 폭발: 섬광, 반지름 Radius(cm)까지 0.45초 안에 바닥을 내달리는 검은 불 충격파와 불티, 굴러가며 피어오르는 그을음,
 	 * 가운데서 솟는 불기둥, 범위 안에 흩날리는 불티, 큰 그을음 자국. 착지 자리 바닥에 스케일 1로 스폰하는 일회성이다.
 	 */
@@ -162,6 +178,28 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildBurnSystem(const FString& PackagePath, UMaterialInterface* FireMaterial, UMaterialInterface* SmokeMaterial,
 		UMaterialInterface* EmberMaterial, FVector BodyExtent = FVector(60.f, 60.f, 120.f), float FlameScale = 1.f);
+
+	/**
+	 * 흑관 분노 가루 오라 한 토막: 반지름 Radius(cm) 안 바닥에 낮게 깔리는 가루(몸 가까이는 짙고 바깥은 듬성듬성), 몸 둘레(BodyExtent, 반 크기)에서
+	 * 흘러내리는 가루, 떠다니며 반짝이는 가루 알갱이를 Interval(초) 동안 생성하고, 바닥에 내려앉았다가 DecalLifeTime(초)쯤 뒤 사라지는
+	 * 얼룩(데칼) DecalCount개를 놓는다. 오라 중심 바닥에 Interval마다 스케일 1로 스폰해 이어 놓는 일회성이다(붙이지 않는다).
+	 * 반경을 바꾸면 스폰할 때 스케일로 맞춘다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDustAuraSystem(const FString& PackagePath, UMaterialInterface* DustMaterial, UMaterialInterface* GrainMaterial,
+		UMaterialInterface* DecalMaterial, float Radius = 1100.f, float Interval = 0.5f, int32 DecalCount = 10, float DecalLifeTime = 3.f,
+		FVector BodyExtent = FVector(450.f, 300.f, 300.f), FLinearColor DustTint = FLinearColor(0.3f, 0.22f, 0.42f),
+		FLinearColor GrainTint = FLinearColor(0.75f, 0.45f, 1.f));
+
+	/**
+	 * 가루 오라 안에 있는 캐릭터 몸에 달라붙는 가루와 알갱이. 캡슐처럼 스케일 1이고 위가 +Z인 컴포넌트 중심에 붙이며 BodyExtent(cm, 반 크기)
+	 * 상자 안에서 생긴다. OnceDuration이 0이면 계속 생성하고, 0보다 크면 그 시간만 생성하는 일회성이다(피해가 들어가는 순간의 반짝임).
+	 * RateScale은 생성량 배율.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDustClingSystem(const FString& PackagePath, UMaterialInterface* DustMaterial, UMaterialInterface* GrainMaterial,
+		FVector BodyExtent = FVector(45.f, 45.f, 95.f), FLinearColor DustTint = FLinearColor(0.3f, 0.22f, 0.42f),
+		FLinearColor GrainTint = FLinearColor(0.75f, 0.45f, 1.f), float OnceDuration = 0.f, float RateScale = 1.f);
 
 	/** 바닥에서 옆으로 퍼지며 피어오르는 먼지 한 번(땅울림). 붙이지 않고 월드에 스폰하는 용도라 cm 그대로다. */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")

@@ -114,6 +114,13 @@ void UknightGameplayAbility_MonsterProjectileAttack::Fire()
 	const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
 	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
 	const FVector Aim = Target ? Target->GetActorLocation() : Muzzle + Monster->GetActorForwardVector() * 1000.f - FVector(0.f, 0.f, 500.f);
+	FVector ToAim = Aim - Muzzle;
+	if (Target && AimMaxYaw < 180.f)
+	{
+		// 몸이 타깃을 다 따라가지 못했으면 몸 정면에서 AimMaxYaw까지만 꺾는다. 높낮이는 그대로 겨눈다.
+		const float AimYaw = FMath::FindDeltaAngleDegrees(Monster->GetActorRotation().Yaw, ToAim.Rotation().Yaw);
+		ToAim = ToAim.RotateAngleAxis(FMath::Clamp(AimYaw, -AimMaxYaw, AimMaxYaw) - AimYaw, FVector::UpVector);
+	}
 
 	FActorSpawnParameters Params;
 	Params.Owner = Monster;
@@ -123,7 +130,7 @@ void UknightGameplayAbility_MonsterProjectileAttack::Fire()
 	{
 		// 가운데가 타깃을 겨누고 나머지는 수평으로 EnragedSpreadAngle 안에 고르게 벌린다.
 		const float Yaw = ProjectilesPerShot > 1 ? EnragedSpreadAngle * (static_cast<float>(Index) / (ProjectilesPerShot - 1) - 0.5f) : 0.f;
-		const FVector Direction = (Aim - Muzzle).RotateAngleAxis(Yaw, FVector::UpVector);
+		const FVector Direction = ToAim.RotateAngleAxis(Yaw, FVector::UpVector);
 		AknightMonsterSonicProjectile* const Projectile = World->SpawnActor<AknightMonsterSonicProjectile>(Muzzle, Direction.Rotation(), Params);
 		if (Projectile)
 		{
@@ -137,5 +144,6 @@ void UknightGameplayAbility_MonsterProjectileAttack::Fire()
 	{
 		UGameplayStatics::SpawnSoundAttached(FireSound, Mesh, MuzzleSocket);
 	}
-	UE_LOG(LogknightAI, Log, TEXT("%s: %s fires (%.0f cm to target)."), *GetNameSafe(Monster), *GetName(), FVector::Dist(Muzzle, Aim));
+	UE_LOG(LogknightAI, Log, TEXT("%s: %s fires (%.0f cm to target, %.0f deg off it)."), *GetNameSafe(Monster), *GetName(), FVector::Dist(Muzzle, Aim),
+		FMath::Abs(FMath::FindDeltaAngleDegrees((Aim - Muzzle).Rotation().Yaw, ToAim.Rotation().Yaw)));
 }

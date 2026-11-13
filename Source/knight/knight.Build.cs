@@ -39,6 +39,9 @@ public class knight : ModuleRules
 		// knightPerfTracker: KNIGHT_PERF_* counters for test captures; compiled out in Shipping.
 		PrivateDependencyModuleNames.AddRange(new string[] { "knightPerfTracker", "Niagara", "NiagaraAnimNotifies", "DLSSBlueprint", "RHI", "RenderCore", "MediaAssets" });
 
+		// 몬스터 순간이동이 경기장 가운데를 찾을 때 내비 메시 범위를 읽는다(ANavMeshBoundsVolume).
+		PrivateDependencyModuleNames.Add("NavigationSystem");
+
 		// 2본 IK 풀이(AnimationCore::SolveTwoBoneIK).
 		PrivateDependencyModuleNames.Add("AnimationCore");
 

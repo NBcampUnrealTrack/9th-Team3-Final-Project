@@ -346,13 +346,40 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	TSubclassOf<UGameplayEffect> EnragedAuraEffect;
 
-	/** 가루 오라 반경. 몬스터 중심에서 수평 거리로 재고, 높이 차이도 이 안이어야 한다. */
+	/** 가루 오라 반경. 오라 중심(EnragedAuraOffset)에서 수평 거리로 재고, 높이 차이도 이 안이어야 한다. 판정과 이펙트가 함께 읽는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, Units="Centimeters", EditCondition="EnragedAuraEffect != nullptr"))
 	float EnragedAuraRadius = 1100.f;
 
 	/** 가루 오라 범위를 확인하는 간격(실제 시간). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0.1, Units="s", EditCondition="EnragedAuraEffect != nullptr"))
 	float EnragedAuraInterval = 0.5f;
+
+	/**
+	 * 가루 오라 중심(액터 로컬, cm). 캡슐이 몸 뒤쪽에 있는 몬스터는 몸 가운데로 옮긴다(흑관 X 470).
+	 * 0이면 캡슐 중심이라 머리 쪽은 좁게, 꼬리 쪽은 넓게 덮인다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(Units="cm", EditCondition="EnragedAuraEffect != nullptr"))
+	FVector EnragedAuraOffset = FVector::ZeroVector;
+
+	/**
+	 * 오라를 확인할 때마다(EnragedAuraInterval) 오라 중심 바닥에 놓는 일회성 이펙트(몸에서 흘러내려 주변에 깔리는 가루).
+	 * 한 번이 간격만큼만 생성하면 이어 놓았을 때 끊기지 않는다. 몬스터에 붙이지 않고 그 자리에 남긴다: 붙이면 몬스터가 걷거나 돌 때
+	 * 가루 전체가 한 덩어리로 끌려다닌다. 방향은 놓는 순간의 몬스터 방향이다.
+	 * EnragedAuraVisualRadius 기준으로 만든 것을 EnragedAuraRadius / EnragedAuraVisualRadius배로 키워 놓으므로 반경을 바꾸면 따라 바뀐다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnragedAuraEffect != nullptr"))
+	TObjectPtr<UNiagaraSystem> EnragedAuraVisual;
+
+	/** 위 이펙트를 만들 때 잡은 반경. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=1, Units="cm", EditCondition="EnragedAuraEffect != nullptr"))
+	float EnragedAuraVisualRadius = 1100.f;
+
+	/** 오라 안에 있는 플레이어 화면 가장자리에 끼는 얼룩의 세기(UknightCameraModifier_Veil). 0이면 끈다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, ClampMax=1, EditCondition="EnragedAuraEffect != nullptr"))
+	float EnragedAuraVeilStrength = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnragedAuraVeilStrength > 0"))
+	FLinearColor EnragedAuraVeilTint = FLinearColor(0.09f, 0.04f, 0.16f);
 
 	/**
 	 * 죽은 뒤 다리 IK(knightLegPlacement)가 발을 땅에 붙이는 범위(다리 길이 비율). 노드의 GroundSnapRatio보다 클 때만 쓴다.
