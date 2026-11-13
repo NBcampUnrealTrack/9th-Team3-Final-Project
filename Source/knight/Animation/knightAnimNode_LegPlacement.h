@@ -232,6 +232,11 @@ private:
 	FVector PrevComponentLocation = FVector::ZeroVector;
 	double PrevComponentYaw = 0.0;
 	bool bHasPrevComponent = false;
+
+	/** 지난 PreUpdate의 메시 위치. 한 프레임에 TeleportDistance 넘게 옮겨졌으면(순간이동) 지면 높이와 발 고정을 새 자리에서 바로 다시 잡는다. */
+	FVector LastMeshLocation = FVector::ZeroVector;
+	bool bHasLastMeshLocation = false;
+	bool bTeleported = false;
 	FVector ComponentVelocity = FVector::ZeroVector;
 	double ComponentYawRate = 0.0;
 };
