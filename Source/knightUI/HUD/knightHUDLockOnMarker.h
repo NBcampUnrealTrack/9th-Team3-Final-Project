@@ -76,6 +76,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD")
 	TObjectPtr<USoundBase> LockOnSound;
 
+	/** Played when the lock is released. Empty = silent. */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD")
+	TObjectPtr<USoundBase> LockOffSound;
+
+	/** Played when the lock moves to another target. Empty = LockOnSound. */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD")
+	TObjectPtr<USoundBase> SwitchSound;
+
 	/** Played when the locked part turns critical or breaks. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD")
 	TObjectPtr<USoundBase> PartConditionSound;

@@ -90,6 +90,10 @@ void UknightHUDLockOnMarker::RefreshLockState()
 
 	if (!Target)
 	{
+		if (ShownTarget.IsValid() && LockOffSound)
+		{
+			UGameplayStatics::PlaySound2D(this, LockOffSound);
+		}
 		ShownTarget.Reset();
 		ShownSocket = NAME_None;
 		bHasLastWorldLocation = false;
@@ -107,6 +111,7 @@ void UknightHUDLockOnMarker::RefreshLockState()
 	if (ShownTarget.Get() != Target)
 	{
 		// A new lock (or a switch to another target) replays the whole open motion.
+		USoundBase* const Sound = ShownTarget.IsValid() && SwitchSound ? SwitchSound.Get() : LockOnSound.Get();
 		ShownTarget = Target;
 		ShownSocket = TargetLock->GetLockedSocket();
 		bHasLastWorldLocation = false;
@@ -114,9 +119,9 @@ void UknightHUDLockOnMarker::RefreshLockState()
 		AnimTime = 0.f;
 		FlashElapsed = TNumericLimits<float>::Max();
 		ShownDistance = -1;
-		if (LockOnSound)
+		if (Sound)
 		{
-			UGameplayStatics::PlaySound2D(this, LockOnSound);
+			UGameplayStatics::PlaySound2D(this, Sound);
 		}
 	}
 	if (!Ticker.IsValid() && !IsDesignTime())

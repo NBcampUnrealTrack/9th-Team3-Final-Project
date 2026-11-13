@@ -24,6 +24,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
+#include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 #include "Monster/knightMonsterGuardPushComponent.h"
 #include "System/knightGameplayTags.h"
@@ -194,6 +195,11 @@ void UknightGameplayAbility_Guard::OnGuardPushed(FGameplayEventData Payload)
 	if (!bHeavy)
 	{
 		return;
+	}
+	if (GuardPushHeavySound && Character)
+	{
+		UGameplayStatics::SpawnSoundAttached(GuardPushHeavySound, Character->GetRootComponent(), NAME_None, FVector::ZeroVector,
+			EAttachLocation::KeepRelativeOffset, true, GuardPushHeavySoundVolume);
 	}
 
 	// 크게: 잠시 캔슬 창을 닫아 공격·구르기로 바로 끊지 못하게 한다. 가드 키를 떼면 그대로 내려간다.

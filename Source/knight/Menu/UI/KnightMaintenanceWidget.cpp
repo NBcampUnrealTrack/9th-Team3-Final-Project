@@ -2051,6 +2051,7 @@ void UKnightMaintenanceWidget::RequestSocketEquip()
 	bBusy = false;
 	if (bSuccess)
 	{
+		PlayMaintenanceSound(SocketEquipSound);
 		SelectedSocketItem = nullptr;
 		SelectedSocketCandidateId = FPrimaryAssetId();
 		bAwaitingSocketSave = true;
@@ -2960,7 +2961,11 @@ void UKnightMaintenanceWidget::ExecuteSelection()
 	if (Category == 0)
 	{
 		RefreshCraftingAfterTransaction();
-		if (bSuccess) OpenCraftResult(ActionPart);
+		if (bSuccess)
+		{
+			PlayMaintenanceSound(SuccessSound);
+			OpenCraftResult(ActionPart);
+		}
 	}
 	else RebuildList();
 	if (Txt_Status)

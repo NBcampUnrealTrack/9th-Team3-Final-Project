@@ -20,6 +20,7 @@
 class UNiagaraComponent;
 class UNiagaraSystem;
 class USkeletalMeshComponent;
+class USoundBase;
 
 /** 노즐 하나. */
 USTRUCT(BlueprintType)
@@ -86,6 +87,13 @@ struct FknightThrustSettings
 	/** 0보다 크면 이 시간 뒤 스스로 끈다. 0이면 StopThrust를 부를 때까지 뿜는다. 끈 뒤에도 이미 나온 불꽃은 끝까지 보인다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Thruster", meta=(ClampMin=0, Units="s"))
 	float Duration = 0.f;
+
+	/** 분사를 켤 때 한 번 나는 소리(첫 노즐 뼈에 붙인다). 행동이 따로 부스터 소리를 내면 비워 둔다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Thruster|Sound")
+	TObjectPtr<USoundBase> Sound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Thruster|Sound", meta=(ClampMin=0))
+	float SoundVolume = 1.f;
 };
 
 UCLASS(ClassGroup=(Knight), meta=(BlueprintSpawnableComponent))

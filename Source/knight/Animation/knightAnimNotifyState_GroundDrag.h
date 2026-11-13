@@ -6,6 +6,7 @@
 
 class UMaterialInterface;
 class UNiagaraSystem;
+class USoundBase;
 
 /**
  * 구간 동안 발이 땅에 끌린 자국과 흙먼지를 남긴다. 대쉬공격처럼 부스터에 밀려 발이 미끄러지는 동작용 연출이다.
@@ -82,6 +83,13 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category="Ground Drag|Dust", meta=(ClampMin=0))
 	float DustScale = 0.6f;
+
+	/** 구간이 시작될 때 한 번 나는 끌림 소리(발에 붙여 튼다). 비우면 소리 없음. */
+	UPROPERTY(EditAnywhere, Category="Ground Drag|Sound")
+	TObjectPtr<USoundBase> DragSound;
+
+	UPROPERTY(EditAnywhere, Category="Ground Drag|Sound", meta=(ClampMin=0))
+	float DragSoundVolume = 1.f;
 
 private:
 	struct FFootTrack
