@@ -1301,7 +1301,7 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkBlinkTrailSystem(const FString
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltBlastSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial,
 	UMaterialInterface* RimMaterial, UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial,
-	UMaterialInterface* ScorchMaterial, float Radius)
+	UMaterialInterface* ScorchMaterial, float Radius, float SpriteScale)
 {
 	using namespace knightMonsterFX;
 	if (!BodyMaterial)
@@ -1411,7 +1411,17 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltBlastSystem(const FString& 
 	Scorch.DecalSizeMax = FVector3f(600.f, Radius * 0.5f, Radius * 0.5f);
 	Scorch.OnceDuration = 0.1f;
 
-	const FSpriteLayer Layers[] = { Scorch, WaveFlat, Roll, WaveRim, WaveBody, ColumnRim, Column, Flash, WaveEmbers, Embers };
+	// 그을음 재질이 없으면 바닥 자국 없이 만든다(기믹 바위 폭발: 다시 솟아나는 바위에 자국이 비치지 않게).
+	TArray<FSpriteLayer> Layers = { WaveFlat, Roll, WaveRim, WaveBody, ColumnRim, Column, Flash, WaveEmbers, Embers };
+	if (ScorchMaterial)
+	{
+		Layers.Insert(Scorch, 0);
+	}
+	for (FSpriteLayer& Layer : Layers)
+	{
+		Layer.SizeMin *= SpriteScale;
+		Layer.SizeMax *= SpriteScale;
+	}
 	const float Margin = Radius * 1.3f;
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -500.f), FVector(Margin, Margin, Radius), Burst);
 }
