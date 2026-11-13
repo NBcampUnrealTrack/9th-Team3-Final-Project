@@ -10,6 +10,8 @@
  *
  * 플레이어 피격 몽타주의 루트 모션이 캐릭터 무브먼트의 속도(LaunchCharacter, 루트 모션 소스)보다 우선하므로
  * 위치를 직접 옮긴다. 쓰는 쪽이 Start 뒤 매 틱 Tick을 부른다.
+ *
+ * 속도는 런치처럼 처음에 세게 튀어 나갔다가 마찰로 점점 느려진다(DecayExponent). 밀리는 총 거리는 Speed x Time으로 같다.
  */
 struct FknightMonsterKnockback
 {
@@ -20,6 +22,12 @@ struct FknightMonsterKnockback
 	void Reset() { Remaining = 0.f; }
 
 private:
+	/** 감속 곡선 v(t) = v0 x (1 - t / T)^n의 n. 0이면 일정한 속도, 클수록 초반에 더 세게 튀고 끝이 길게 미끄러진다. */
+	static constexpr float DecayExponent = 2.f;
+
+	/** 지금 감속 곡선에서 지난 시간 비율만큼 이미 간 거리 비율(0~1). */
+	float GetTravelFraction(float Time) const;
+
 	TWeakObjectPtr<const AActor> SourceMonster;
 	TWeakObjectPtr<AActor> Actor;
 	FVector Velocity = FVector::ZeroVector;
@@ -27,5 +35,8 @@ private:
 	/** 몬스터 중심선에서 대상이 벗어나야 하는 옆 거리. */
 	float Clearance = 0.f;
 	float Remaining = 0.f;
+	/** 지금 감속 곡선의 길이와 지난 시간. Velocity는 이 구간의 평균 속도다. */
+	float Duration = 0.f;
+	float Elapsed = 0.f;
 	bool bFlipped = false;
 };
