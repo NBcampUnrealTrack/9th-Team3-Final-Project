@@ -12,6 +12,7 @@
 #include "Camera/knightCameraModifier_Darkness.h"
 #include "Camera/knightCameraModifier_Impact.h"
 #include "Camera/knightCameraModifier_Deafen.h"
+#include "Camera/knightCameraModifier_Veil.h"
 #include "Camera/knightCameraModifier_RoarShockwave.h"
 #include "Engine/World.h"
 #include "Engine/LocalPlayer.h"
@@ -45,6 +46,7 @@ AknightPlayerCameraManager::AknightPlayerCameraManager()
 	RoarShockwaveClass = UknightCameraModifier_RoarShockwave::StaticClass();
 	DarknessClass = UknightCameraModifier_Darkness::StaticClass();
 	DeafenClass = UknightCameraModifier_Deafen::StaticClass();
+	VeilClass = UknightCameraModifier_Veil::StaticClass();
 	ImpactSettings = TSoftObjectPtr<UknightCameraImpactSettings>(FSoftObjectPath(TEXT("/Game/Knight/Camera/DA_CameraImpact.DA_CameraImpact")));
 	ImpactModifierClass = UknightCameraModifier_Impact::StaticClass();
 }
@@ -66,6 +68,10 @@ void AknightPlayerCameraManager::BeginPlay()
 	if (DeafenClass)
 	{
 		DeafenClass.GetDefaultObject()->GatherPreloadAssets(Paths);
+	}
+	if (VeilClass)
+	{
+		VeilClass.GetDefaultObject()->GatherPreloadAssets(Paths);
 	}
 	if (!Paths.IsEmpty())
 	{
@@ -579,6 +585,14 @@ void AknightPlayerCameraManager::HoldSonicJitter()
 	if (UknightCameraModifier_Deafen* const Modifier = knightCamera::FindOrAddModifier(*this, DeafenClass))
 	{
 		Modifier->HoldJitter();
+	}
+}
+
+void AknightPlayerCameraManager::HoldVeil(const FLinearColor& Tint, float Strength)
+{
+	if (UknightCameraModifier_Veil* const Modifier = knightCamera::FindOrAddModifier(*this, VeilClass))
+	{
+		Modifier->Hold(Tint, Strength);
 	}
 }
 
