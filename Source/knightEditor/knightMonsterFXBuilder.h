@@ -139,12 +139,13 @@ public:
 
 	/**
 	 * 흑관 궁극기 폭발: 섬광, 반지름 Radius(cm)까지 0.45초 안에 바닥을 내달리는 검은 불 충격파와 불티, 굴러가며 피어오르는 그을음,
-	 * 가운데서 솟는 불기둥, 범위 안에 흩날리는 불티, 큰 그을음 자국. 착지 자리 바닥에 스케일 1로 스폰하는 일회성이다.
+	 * 가운데서 솟는 불기둥, 범위 안에 흩날리는 불티, 큰 그을음 자국(ScorchMaterial이 없으면 생략). 착지 자리 바닥에 스케일 1로 스폰하는 일회성이다.
+	 * SpriteScale: 연기·불기둥·충격파 입자 크기 배율(작은 폭발에 쓸 때 줄인다).
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildDarkUltBlastSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
 		UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, UMaterialInterface* ScorchMaterial,
-		float Radius = 4500.f);
+		float Radius = 4500.f, float SpriteScale = 1.f);
 
 	/**
 	 * 불기둥이 솟기 직전 그 자리 바닥에서 새어 나오는 예고:바닥에 낮게 깔려 깜빡이는 열빛, 가늘게 오르는 연기, 위로 튀는 불씨(계속 생성).
