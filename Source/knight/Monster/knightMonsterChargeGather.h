@@ -311,6 +311,13 @@ public:
 	/** 모으기가 끝났다(방출). 더 생기지 않고 남은 것이 빨려 든 뒤 정리된다. */
 	void Release();
 
+	/**
+	 * 이 연출이 기록한 조명 원래 세기를 넘기고 더는 조명·몸 재질을 건드리지 않는다. 새 차지 연출이 시작될 때 앞 연출에 부른다.
+	 * 앞 연출이 조명을 되돌리는 중에 새 연출이 지금 세기(어두워진 값)를 원래 세기로 기록하면 조명이 어두운 채로 남기 때문이다.
+	 * 같은 라이트가 이미 들어 있으면 더 밝은 쪽을 남긴다(어둡게 하기만 하므로 가장 밝은 기록이 원래 값이다).
+	 */
+	void HandOverWorld(TMap<TWeakObjectPtr<ULightComponent>, float>& OutLights, TMap<TWeakObjectPtr<USkyLightComponent>, float>& OutSkies);
+
 	virtual void Tick(float DeltaSeconds) override;
 
 protected:
