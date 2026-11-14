@@ -1897,7 +1897,7 @@ void AknightMonsterCrystal::Crumble()
 	}
 	FadeCrater();
 	UE_LOG(LogknightAI, Log, TEXT("%s: crumbled."), *GetName());
-	SetLifeSpan(Chunks.IsEmpty() ? 0.1f : ChunkLifetime + ChunkShrinkTime + 0.1f);
+	SetLifeSpan(Chunks.IsEmpty() ? 0.1f : 1.5f + ChunkLifetime + ChunkShrinkTime + 0.2f);
 }
 
 bool AknightMonsterCrystal::Absorb()
@@ -2122,27 +2122,46 @@ void AknightMonsterCrystal::Tick(float DeltaSeconds)
 	}
 }
 
+void AknightMonsterCrystal::ClearChunks()
+{
+	for (UStaticMeshComponent* const Chunk : Chunks)
+	{
+		if (Chunk)
+		{
+			Chunk->DestroyComponent();
+		}
+	}
+	Chunks.Reset();
+	ChunkPieces.Reset();
+	ChunkMaterial = nullptr;
+}
+
 void AknightMonsterCrystal::SpawnChunks(const FVector& Center)
 {
+	ClearChunks();
 	if (FractureChunks.IsEmpty())
 	{
 		return;
 	}
 	// 조각은 터지는 순간의 바위 재질(오염 균열, 폭발 예고 빛)을 이어받는다. 결정 조각 슬롯은 결정 재질을 그대로 쓴다.
+	ChunkInitialContamination = State == EknightCrystalState::Priming ? 1.f : Contamination;
+	ChunkInitialPrime = State == EknightCrystalState::Priming ? 1.f : Prime;
 	UMaterialInstanceDynamic* const RockMaterial = Materials.IsValidIndex(0) ? Materials[0].Get() : nullptr;
 	UMaterialInstanceDynamic* const ShardMaterial = Materials.IsValidIndex(1) ? Materials[1].Get() : nullptr;
 	if (RockMaterial)
 	{
 		ChunkMaterial = UMaterialInstanceDynamic::Create(RockMaterial->Parent, this);
 		ChunkMaterial->CopyParameterOverrides(RockMaterial);
-		ChunkMaterial->SetScalarParameterValue(ContaminationParameter, 1.f);
-		ChunkMaterial->SetScalarParameterValue(PrimeParameter, 1.f);
+		ChunkMaterial->SetScalarParameterValue(ContaminationParameter, ChunkInitialContamination);
+		ChunkMaterial->SetScalarParameterValue(PrimeParameter, ChunkInitialPrime);
 		// 예고 맥박은 Prime이 차오를 때의 연출이다. 조각은 Prime을 줄여 빛을 끄므로 맥박 없이 곧게 꺼지게 한다.
 		ChunkMaterial->SetScalarParameterValue(TEXT("PrimeBeats"), 0.f);
+		ChunkMaterial->SetScalarParameterValue(TEXT("Fade"), 1.f);
 	}
 	const FTransform RockTransform = Mesh->GetComponentTransform();
-	ChunkScale = RockTransform.GetScale3D();
-	const FVector Burst = Center + FVector::UpVector * ChunkCenterHeight * ChunkScale.Z;
+	const FVector RockScale = RockTransform.GetScale3D();
+	const FVector Burst = Center + FVector::UpVector * ChunkCenterHeight * RockScale.Z;
+	ChunkPieces.Reserve(FractureChunks.Num());
 	for (UStaticMesh* const ChunkMesh : FractureChunks)
 	{
 		if (!ChunkMesh)
@@ -2175,6 +2194,8 @@ void AknightMonsterCrystal::SpawnChunks(const FVector& Center)
 		Chunk->SetPhysicsLinearVelocity(Direction * FMath::FRandRange(ChunkSpeedMin, ChunkSpeedMax));
 		Chunk->SetPhysicsAngularVelocityInDegrees(FMath::VRand() * FMath::FRandRange(90.f, 400.f));
 		Chunks.Add(Chunk);
+		FChunkPiece& Piece = ChunkPieces.AddDefaulted_GetRef();
+		Piece.Component = Chunk;
 	}
 	ChunkAge = 0.f;
 	SetActorTickEnabled(true);
@@ -2182,38 +2203,92 @@ void AknightMonsterCrystal::SpawnChunks(const FVector& Center)
 
 bool AknightMonsterCrystal::UpdateChunks(float DeltaSeconds)
 {
-	if (Chunks.IsEmpty())
+	if (ChunkPieces.IsEmpty())
 	{
+		ClearChunks();
 		return false;
 	}
 	ChunkAge += DeltaSeconds;
 	if (ChunkMaterial)
 	{
-		ChunkMaterial->SetScalarParameterValue(PrimeParameter, ChunkGlowTime > 0.f ? FMath::Max(0.f, 1.f - ChunkAge / ChunkGlowTime) : 0.f);
+		const float PrimeAlpha = ChunkGlowTime > 0.f ? FMath::Max(0.f, 1.f - ChunkAge / ChunkGlowTime) : 0.f;
+		const float ContaminationCoolTime = FMath::Max(ChunkGlowTime * 1.5f, 1.2f);
+		const float ContaminationAlpha = ContaminationCoolTime > 0.f ? FMath::Max(0.f, 1.f - ChunkAge / ContaminationCoolTime) : 0.f;
+		ChunkMaterial->SetScalarParameterValue(PrimeParameter, ChunkInitialPrime * PrimeAlpha);
+		ChunkMaterial->SetScalarParameterValue(ContaminationParameter, ChunkInitialContamination * ContaminationAlpha);
 	}
-	const float Shrink = FMath::Clamp((ChunkAge - ChunkLifetime) / ChunkShrinkTime, 0.f, 1.f);
-	if (Shrink >= 1.f)
+	constexpr float MinFlightTime = 0.35f;
+	constexpr float MaxFlightTime = 1.2f;
+	constexpr float SettleSpeedSq = 100.f * 100.f;
+	const float FadeDuration = FMath::Max(ChunkShrinkTime, 0.01f);
+	bool bAnyFading = false;
+	float MaxRemainingFade = 0.f;
+	for (int32 Index = ChunkPieces.Num() - 1; Index >= 0; --Index)
 	{
-		for (UStaticMeshComponent* const Chunk : Chunks)
+		FChunkPiece& Piece = ChunkPieces[Index];
+		UStaticMeshComponent* const Chunk = Piece.Component.Get();
+		if (!IsValid(Chunk))
 		{
-			if (Chunk)
-			{
-				Chunk->DestroyComponent();
-			}
+			Chunks.RemoveSingleSwap(Piece.Component);
+			ChunkPieces.RemoveAtSwap(Index);
+			continue;
 		}
-		Chunks.Reset();
-		ChunkMaterial = nullptr;
+		if (!Piece.bLanded)
+		{
+			const bool bSettled = ChunkAge >= MaxFlightTime
+				|| (ChunkAge >= MinFlightTime && (!Chunk->IsAnyRigidBodyAwake() || Chunk->GetPhysicsLinearVelocity().SizeSquared() <= SettleSpeedSq));
+			if (bSettled)
+			{
+				Piece.bLanded = true;
+				Piece.LandedAge = 0.f;
+			}
+			MaxRemainingFade = 1.f;
+			continue;
+		}
+		Piece.LandedAge += DeltaSeconds;
+		if (Piece.LandedAge < ChunkLifetime)
+		{
+			MaxRemainingFade = 1.f;
+			continue;
+		}
+		if (!Piece.bFading)
+		{
+			Piece.bFading = true;
+			Chunk->SetSimulatePhysics(false);
+			Chunk->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Piece.RestLocation = Chunk->GetComponentLocation();
+			Piece.SinkDepth = Chunk->Bounds.BoxExtent.Z * 2.f + 10.f;
+		}
+		const float FadeAlpha = FMath::Clamp((Piece.LandedAge - ChunkLifetime) / FadeDuration, 0.f, 1.f);
+		if (FadeAlpha >= 1.f)
+		{
+			Chunks.RemoveSingleSwap(Chunk);
+			Chunk->DestroyComponent();
+			ChunkPieces.RemoveAtSwap(Index);
+			continue;
+		}
+		const float Ease = FMath::SmoothStep(0.f, 1.f, FadeAlpha);
+		// 조각 피벗이 바위 전체 원점에 있어 스케일을 줄이면 원점으로 끌려간다. 크기는 유지한 채 땅 아래로 스르르 가라앉힌다.
+		Chunk->SetWorldLocation(Piece.RestLocation - FVector::UpVector * (Piece.SinkDepth * Ease));
+		if (FadeAlpha >= 0.6f)
+		{
+			Chunk->SetCastShadow(false);
+		}
+		bAnyFading = true;
+		MaxRemainingFade = FMath::Max(MaxRemainingFade, 1.f - Ease);
+	}
+	if (ChunkMaterial && bAnyFading)
+	{
+		ChunkMaterial->SetScalarParameterValue(TEXT("Fade"), MaxRemainingFade);
+	}
+	if (ChunkPieces.IsEmpty())
+	{
+		ClearChunks();
+		if (bThrown && State == EknightCrystalState::Broken)
+		{
+			SetLifeSpan(0.05f);
+		}
 		return false;
-	}
-	if (Shrink > 0.f)
-	{
-		for (UStaticMeshComponent* const Chunk : Chunks)
-		{
-			if (Chunk)
-			{
-				Chunk->SetWorldScale3D(ChunkScale * FMath::Max(0.01f, 1.f - Shrink));
-			}
-		}
 	}
 	return true;
 }
@@ -2309,7 +2384,7 @@ void AknightMonsterCrystal::Explode()
 	{
 		FadeCrater();
 		// 던진 바위는 복구하지 않는다. 이펙트·피해 처리가 끝난 다음 프레임에 지운다(조각이 있으면 조각이 사라진 뒤).
-		SetLifeSpan(Chunks.IsEmpty() ? 0.1f : ChunkLifetime + ChunkShrinkTime + 0.1f);
+		SetLifeSpan(Chunks.IsEmpty() ? 0.1f : 1.5f + ChunkLifetime + ChunkShrinkTime + 0.2f);
 		return;
 	}
 	TryScheduleRestore();
