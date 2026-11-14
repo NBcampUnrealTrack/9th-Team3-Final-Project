@@ -631,7 +631,7 @@ protected:
 
 	/**
 	 * 터질 때 바위 대신 꺼내 튕겨 내는 조각 메시. 조각의 피벗은 바위 메시 원점과 같아서, 바위 자리에 그대로 두면 원래 바위 모양이 된다.
-	 * 조각은 터지는 순간의 바위 재질(빛나는 균열)을 이어받아 ChunkGlowTime 동안 빛이 꺼지고, ChunkLifetime 뒤 작아지며 사라진다.
+	 * 조각은 터지는 순간의 바위 재질(빛나는 균열)을 이어받아 ChunkGlowTime 동안 빛이 꺼지고, 바닥에 떨어진 뒤 ChunkLifetime 동안 머문 후 ChunkShrinkTime에 걸쳐 스르르 가라앉으며 사라진다.
 	 * 플레이어·카메라와는 부딪히지 않는다. 비어 있으면 조각 없이 사라진다.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion")
@@ -653,11 +653,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0, Units="s"))
 	float ChunkGlowTime = 0.8f;
 
+	/** 파편이 땅에 떨어진 뒤 머무르는 시간(s). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0, Units="s"))
-	float ChunkLifetime = 2.5f;
+	float ChunkLifetime = 3.0f;
 
+	/** 바닥에 머문 뒤 파편이 가라앉으며 스르르 사라지는 데 걸리는 시간(s). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0.01, Units="s"))
-	float ChunkShrinkTime = 0.6f;
+	float ChunkShrinkTime = 0.8f;
 
 	/**
 	 * 복구 예고: 바위가 솟기 전에 자리에서 RegrowEffect가 일고, 바위 꼭대기가 RegrowPeek만큼 땅을 뚫고 나와 떨린다.
@@ -1012,17 +1014,32 @@ private:
 	float FormLine = 0.f;
 
 	void SpawnChunks(const FVector& Center);
-	/** 조각의 빛을 끄고, 수명이 다하면 작아지게 한 뒤 지운다. 조각이 남아 있으면 true. */
+	/** 조각의 빛을 식히고, 바닥 착지 3초 뒤 크기를 줄이지 않은 채 스르르 가라앉힌 후 정리한다. 조각이 남아 있으면 true. */
 	bool UpdateChunks(float DeltaSeconds);
+	void ClearChunks();
+
+	/** 비산되는 파편 하나별 착지 및 소멸 상태. */
+	struct FChunkPiece
+	{
+		TObjectPtr<UStaticMeshComponent> Component;
+		FVector RestLocation = FVector::ZeroVector;
+		float LandedAge = 0.f;
+		float SinkDepth = 0.f;
+		bool bLanded = false;
+		bool bFading = false;
+	};
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> Chunks;
 
+	TArray<FChunkPiece> ChunkPieces;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> ChunkMaterial;
 
-	FVector ChunkScale = FVector::OneVector;
 	float ChunkAge = 0.f;
+	float ChunkInitialContamination = 0.f;
+	float ChunkInitialPrime = 0.f;
 
 	/** 메시의 모든 머티리얼 슬롯(바위·결정 조각)의 동적 인스턴스. 같은 파라미터를 함께 받는다. */
 	UPROPERTY(Transient)
