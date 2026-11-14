@@ -1,4 +1,5 @@
 #include "Monster/knightMonsterPushOutComponent.h"
+#include "Monster/knightMonsterPushOutMath.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -7,6 +8,7 @@
 #include "Engine/SkinnedAsset.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -63,6 +65,17 @@ void UknightMonsterPushOutComponent::BeginPlay()
 		if (bPushOutOfMesh && Character && Character->GetMesh())
 		{
 			MeshPrimitive = Character->GetMesh();
+			AddTickPrerequisiteComponent(Character->GetMesh());
+			MeshTransformHandle = Character->GetMesh()->TransformUpdated.AddWeakLambda(this,
+				[this](USceneComponent*, EUpdateTransformFlags, ETeleportType Teleport)
+				{
+					if (Teleport != ETeleportType::None)
+					{
+						ResetBodyPoseHistory();
+					}
+				});
+			PhysicsCreatedHandle = Character->GetMesh()->RegisterOnPhysicsCreatedDelegate(
+				FOnSkelMeshPhysicsCreated::CreateUObject(this, &ThisClass::ResetBodyPoseHistory));
 			BodyPrimitives.Add(MeshPrimitive);
 			const USkinnedAsset* const Asset = Character->GetMesh()->GetSkinnedAsset();
 			const FReferenceSkeleton* const RefSkeleton = Asset ? &Asset->GetRefSkeleton() : nullptr;
@@ -95,6 +108,25 @@ void UknightMonsterPushOutComponent::BeginPlay()
 	SetComponentTickEnabled(BodyPrimitives.Num() > 0);
 }
 
+void UknightMonsterPushOutComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (USkeletalMeshComponent* const Mesh = Cast<USkeletalMeshComponent>(MeshPrimitive))
+	{
+		Mesh->TransformUpdated.Remove(MeshTransformHandle);
+		Mesh->UnregisterOnPhysicsCreatedDelegate(PhysicsCreatedHandle);
+		RemoveTickPrerequisiteComponent(Mesh);
+	}
+	ResetBodyPoseHistory();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UknightMonsterPushOutComponent::ResetBodyPoseHistory()
+{
+	PreviousBodyPoses.Reset();
+	SampledMesh.Reset();
+	SampledPhysicsAsset.Reset();
+}
+
 void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
@@ -103,11 +135,36 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 	UWorld* const World = GetWorld();
 	if (!Owner || !World || PushSpeed <= 0.f)
 	{
+		PreviousBodyPoses.Reset();
 		return;
 	}
 	if (Owner->GetClass()->ImplementsInterface(UCombatInterface::StaticClass()) && ICombatInterface::Execute_IsDeadBP(Owner))
 	{
+		PreviousBodyPoses.Reset();
 		return;
+	}
+
+	USkeletalMeshComponent* const Mesh = Cast<USkeletalMeshComponent>(MeshPrimitive);
+	TArray<FBodyPoseSample> CurrentBodyPoses;
+	if (Mesh && Mesh->IsQueryCollisionEnabled() && SurfaceRecoveryTime > 0.f)
+	{
+		if (SampledMesh.Get() != Mesh->GetSkinnedAsset() || SampledPhysicsAsset.Get() != Mesh->GetPhysicsAsset()
+			|| PreviousBodyPoses.Num() != Mesh->Bodies.Num())
+		{
+			PreviousBodyPoses.Reset();
+		}
+		SampledMesh = Mesh->GetSkinnedAsset();
+		SampledPhysicsAsset = Mesh->GetPhysicsAsset();
+		CurrentBodyPoses.SetNum(Mesh->Bodies.Num());
+		for (int32 Index = 0; Index < Mesh->Bodies.Num(); ++Index)
+		{
+			const FBodyInstance* const Body = Mesh->Bodies[Index];
+			if (Body && Body->IsValidBodyInstance())
+			{
+				CurrentBodyPoses[Index].Body = Body;
+				CurrentBodyPoses[Index].Transform = Body->GetUnrealWorldTransform();
+			}
+		}
 	}
 
 	const float MeshPenetration = IsShallowMeshPushOut() ? ShallowMeshPenetration : 0.f;
@@ -138,39 +195,44 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 		const bool bInsideCapsule = bCapsulePassingThrough && IsOverlappingPrimitive(Character, MovementCapsule, 0.f);
 		bAnyInsideCapsule |= bInsideCapsule;
 		// 일어난 뒤 내려 둔 상자 자리에 남은 플레이어는 아래에서 몸 밖으로 밀어 내고, 모두 빠지면 다시 막는다.
-		bAnyInsideBlockers |= bBlockersLowered && !bIgnoreBlockers && IsOverlappingBlockers(Character);
+		const bool bInsideBlockers = IsOverlappingBlockers(Character);
+		bAnyInsideBlockers |= bBlockersLowered && !bIgnoreBlockers && bInsideBlockers;
 		FVector Direction;
 		float Distance = UE_BIG_NUMBER;
-		if (MeshPenetration > 0.f && !bInsideCapsule && !IsOverlappingBlockers(Character) && !IsStandingOnBody(Character))
+		float ApproachSpeed = 0.f;
+		if (!bInsideCapsule && !bInsideBlockers && !IsStandingOnBody(Character))
 		{
-			// 엎드린 몸에는 파고든 만큼만 밀어 낸다. 계속 몸 쪽으로 걸어도 그 자리에 붙어 선다.
-			if (!FindMeshPushOut(Character, MeshPenetration, Direction, Distance))
+			// 평상시에도 탈출 방향과 거리를 함께 사용한다. 다운 중 허용 깊이는 그대로 적용한다.
+			// 유효한 겹침이 없으면 중심선 방향으로 대체해 밀지 않고 바로 멈춘다.
+			int32 BodyIndex = INDEX_NONE;
+			if (!FindMeshPushOut(Character, MeshPenetration, Direction, Distance, BodyIndex))
 			{
 				continue;
 			}
-		}
-		else if (bInsideCapsule || IsOverlappingBody(Character, MeshPenetration) || IsStandingOnBody(Character))
-		{
-			Direction = GetPushDirection(Character->GetActorLocation());
-			// 서 있는 몸의 메시 바디에만 파고들었으면 파고든 깊이만큼만 민다(방향은 중심선 기준 그대로, 한 프레임 최대 PushSpeed).
-			// 깊이와 상관없이 PushSpeed만큼 밀면, 공격 돌진처럼 몇 cm씩 파고드는 플레이어가 프레임마다 20cm 넘게 뒤로 튄다(#507).
-			// 몸이 빠르게 덮쳐 깊이 파고들면 거리가 커서 지금처럼 PushSpeed로 밀린다.
-			if (!bInsideCapsule && !IsOverlappingBlockers(Character) && !IsStandingOnBody(Character))
+			// 다운·기상 복원 및 수평 탈출 방향을 구하지 못한 접촉은 1차 처리를 유지한다.
+			if (!bLying && !bBlockersLowered && Distance < MaxSurfacePenetration
+				&& PreviousBodyPoses.IsValidIndex(BodyIndex) && CurrentBodyPoses.IsValidIndex(BodyIndex))
 			{
-				FVector MeshDirection;
-				float MeshDistance;
-				if (FindMeshPushOut(Character, MeshPenetration, MeshDirection, MeshDistance))
+				const FBodyPoseSample& Current = CurrentBodyPoses[BodyIndex];
+				const FBodyPoseSample& Previous = PreviousBodyPoses[BodyIndex];
+				FVector Point, Velocity;
+				if (Current.Body && Current.Body == Previous.Body
+					&& Current.Body->GetDistanceToBody(Capsule->GetComponentLocation(), Point) > UE_KINDA_SMALL_NUMBER
+					&& knightMonsterPushOut::TrySurfaceVelocity(Previous.Transform, Current.Transform, Point, DeltaTime, Velocity))
 				{
-					Distance = MeshDistance;
+					ApproachSpeed = FMath::Max(0.f, FVector::DotProduct(Velocity, Direction));
 				}
 			}
 		}
 		else
 		{
-			continue;
+			// 차단 영역 내부와 윗면에서 밀어 내리는 동작은 기존 방향과 속도를 유지한다.
+			Direction = GetPushDirection(Character->GetActorLocation());
 		}
 
-		const FVector Delta = Direction * FMath::Min(PushSpeed * DeltaTime, Distance);
+		const float MoveDistance = knightMonsterPushOut::ContactMoveDistance(Distance, ApproachSpeed, DeltaTime,
+			PushSpeed, SurfaceRecoveryTime, MaxSurfacePenetration);
+		const FVector Delta = Direction * MoveDistance;
 		// 이미 몸과 겹친 상태라 몬스터를 무시하고 옮긴다. 벽·지형에는 그대로 막히고, 막히면 벽을 따라 미끄러진다.
 		const bool bWasIgnoring = Capsule->GetMoveIgnoreActors().Contains(Owner);
 		Capsule->IgnoreActorWhenMoving(Owner, true);
@@ -187,6 +249,9 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 		}
 		UE_LOG(LogknightAI, VeryVerbose, TEXT("%s pushed %s out of its body (%.0f cm)."), *GetNameSafe(Owner), *GetNameSafe(Character), Delta.Size());
 	}
+
+	// 모든 플레이어가 같은 프레임 쌍을 사용한다. 접촉이 없어도 기록을 갱신한다.
+	PreviousBodyPoses = MoveTemp(CurrentBodyPoses);
 
 	// 태그가 빠져도 플레이어가 캡슐 밖으로 나갈 때까지 기다렸다가 다시 막는다.
 	if (!bWantPassThrough && bCapsulePassingThrough && !bAnyInsideCapsule)
@@ -263,27 +328,6 @@ bool UknightMonsterPushOutComponent::IsBonePassThrough() const
 		|| ASC->HasAnyMatchingGameplayTags(PassThroughBoneTags));
 }
 
-bool UknightMonsterPushOutComponent::IsOverlappingBody(const ACharacter* Character, float MeshPenetration) const
-{
-	const bool bSkipBones = IsBonePassThrough();
-	for (const UPrimitiveComponent* const Primitive : BodyPrimitives)
-	{
-		if (bSkipBones && Primitive == MeshPrimitive)
-		{
-			if (IsOverlappingMeshBodies(Character, MeshPenetration))
-			{
-				return true;
-			}
-			continue;
-		}
-		if (!ShouldSkip(Primitive) && IsOverlappingPrimitive(Character, Primitive, Primitive == MeshPrimitive ? MeshPenetration : 0.f))
-		{
-			return true;
-		}
-	}
-	return false;
-}
-
 bool UknightMonsterPushOutComponent::IsOverlappingBlockers(const ACharacter* Character) const
 {
 	for (const UPrimitiveComponent* const Primitive : BodyPrimitives)
@@ -296,14 +340,15 @@ bool UknightMonsterPushOutComponent::IsOverlappingBlockers(const ACharacter* Cha
 	return false;
 }
 
-bool UknightMonsterPushOutComponent::FindMeshPushOut(const ACharacter* Character, float Penetration, FVector& OutDirection, float& OutDistance) const
+bool UknightMonsterPushOutComponent::FindMeshPushOut(const ACharacter* Character, float Penetration, FVector& OutDirection, float& OutDistance, int32& OutBodyIndex) const
 {
+	OutBodyIndex = INDEX_NONE;
 	const USkeletalMeshComponent* const Mesh = Cast<USkeletalMeshComponent>(MeshPrimitive);
 	if (!Mesh || !Mesh->IsQueryCollisionEnabled())
 	{
 		return false;
 	}
-	// IsOverlappingMeshBodies와 같은 크기로 줄인 캡슐이라, 빠져나오는 거리가 곧 허용 깊이를 넘은 만큼이다.
+	// 접촉 여유와 다운 중 허용 깊이만큼 줄인 캡슐로 검사한다.
 	const UCapsuleComponent* const Capsule = Character->GetCapsuleComponent();
 	const float Radius = Capsule->GetScaledCapsuleRadius() - knightMonsterPushOut::Skin;
 	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight() - knightMonsterPushOut::Skin;
@@ -323,9 +368,10 @@ bool UknightMonsterPushOutComponent::FindMeshPushOut(const ACharacter* Character
 		const FBodyInstance* const Body = Mesh->Bodies[BodyIndex];
 		FMTDResult MTD;
 		if (Body && !(bSkipBones && PassThroughBodies.Contains(BodyIndex)) && Body->OverlapTest(Location, Capsule->GetComponentQuat(), Shape, &MTD)
-			&& (!bFound || MTD.Distance > Deepest.Distance))
+			&& MTD.Distance > UE_KINDA_SMALL_NUMBER && (!bFound || MTD.Distance > Deepest.Distance))
 		{
 			Deepest = MTD;
+			OutBodyIndex = BodyIndex;
 			bFound = true;
 		}
 	}
@@ -368,35 +414,6 @@ bool UknightMonsterPushOutComponent::IsOverlappingPrimitive(const ACharacter* Ch
 		return false;
 	}
 	return Primitive->OverlapComponent(Location, Capsule->GetComponentQuat(), FCollisionShape::MakeCapsule(Radius - Shrink, HalfHeight - Shrink));
-}
-
-bool UknightMonsterPushOutComponent::IsOverlappingMeshBodies(const ACharacter* Character, float Penetration) const
-{
-	const USkeletalMeshComponent* const Mesh = Cast<USkeletalMeshComponent>(MeshPrimitive);
-	if (!Mesh || !Mesh->IsQueryCollisionEnabled())
-	{
-		return false;
-	}
-	// IsOverlappingPrimitive와 같은 크기로 줄인 캡슐을 바디마다 따로 본다. 컴포넌트 전체 겹침에서는 바디를 뺄 수 없다.
-	const UCapsuleComponent* const Capsule = Character->GetCapsuleComponent();
-	const float Radius = Capsule->GetScaledCapsuleRadius() - knightMonsterPushOut::Skin;
-	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight() - knightMonsterPushOut::Skin;
-	const float Shrink = FMath::Clamp(Penetration, 0.f, Radius - knightMonsterPushOut::Skin);
-	if (Radius - Shrink <= 0.f)
-	{
-		return false;
-	}
-	const FVector Location = Capsule->GetComponentLocation();
-	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius - Shrink, HalfHeight - Shrink);
-	for (int32 BodyIndex = 0; BodyIndex < Mesh->Bodies.Num(); ++BodyIndex)
-	{
-		const FBodyInstance* const Body = Mesh->Bodies[BodyIndex];
-		if (Body && !PassThroughBodies.Contains(BodyIndex) && Body->OverlapTest(Location, Capsule->GetComponentQuat(), Shape))
-		{
-			return true;
-		}
-	}
-	return false;
 }
 
 bool UknightMonsterPushOutComponent::IsStandingOnBody(const ACharacter* Character) const
