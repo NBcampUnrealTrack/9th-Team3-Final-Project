@@ -9,6 +9,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "DrawDebugHelpers.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
@@ -22,6 +23,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterCrystalSubsystem.h"
+#include "Monster/knightMonsterDebug.h"
 #include "Monster/knightRockApproachCameraModifier.h"
 #include "Monster/knightFxQuads.h"
 #include "NiagaraComponent.h"
@@ -31,6 +33,19 @@
 #include "System/knightTeams.h"
 #include "TimerManager.h"
 #include "knight.h"
+
+namespace
+{
+	void DrawCrystalAreaDebug(const UWorld* World, const FVector& Center, float Radius, int32 HitCount, float Duration)
+	{
+#if !UE_BUILD_SHIPPING
+		if (World && knightMonsterDebug::ShouldDrawAttacks())
+		{
+			DrawDebugSphere(World, Center, Radius, 16, HitCount > 0 ? FColor::Red : FColor::Green, false, Duration);
+		}
+#endif
+	}
+}
 
 AknightMonsterCrystal::AknightMonsterCrystal()
 {
@@ -734,7 +749,7 @@ void AknightMonsterCrystal::HitBodies(const FVector& Center)
 	AActor* const Attacker = Thrower.IsValid() ? Thrower.Get() : this;
 	const FknightThrownRockImpact& Settings = Impact;
 	const FVector Push = ThrowDirection.GetSafeNormal2D();
-	UknightCombatLibrary::ApplyAreaMeleeHits(Attacker, Center, FCollisionShape::MakeSphere(Impact.BodyRadius), Impact.HitParams, ThrowHitActors,
+	const int32 HitCount = UknightCombatLibrary::ApplyAreaMeleeHits(Attacker, Center, FCollisionShape::MakeSphere(Impact.BodyRadius), Impact.HitParams, ThrowHitActors,
 		[](const AActor&) { return true; },
 		[this, &Settings, Push](AActor& Victim, EknightHitOutcome Outcome)
 		{
@@ -759,6 +774,7 @@ void AknightMonsterCrystal::HitBodies(const FVector& Center)
 			}
 			UE_LOG(LogknightAI, Log, TEXT("%s: thrown rock rammed %s."), *GetName(), *Character->GetName());
 		});
+	DrawCrystalAreaDebug(GetWorld(), Center, Impact.BodyRadius, HitCount, 0.1f);
 }
 
 void AknightMonsterCrystal::Land()
@@ -784,7 +800,8 @@ void AknightMonsterCrystal::Land()
 	{
 		const float KnockbackSpeed = Impact.KnockbackSpeed;
 		const FVector Center = ThrowTarget;
-		UknightCombatLibrary::ApplyAreaMeleeHits(Attacker, Center + FVector::UpVector * 100.f, FCollisionShape::MakeSphere(Impact.Radius),
+		const FVector HitCenter = Center + FVector::UpVector * 100.f;
+		const int32 HitCount = UknightCombatLibrary::ApplyAreaMeleeHits(Attacker, HitCenter, FCollisionShape::MakeSphere(Impact.Radius),
 			Impact.HitParams, ThrowHitActors, [](const AActor&) { return true; },
 			[KnockbackSpeed, Center](AActor& Victim, EknightHitOutcome Outcome)
 			{
@@ -796,6 +813,7 @@ void AknightMonsterCrystal::Land()
 						+ FVector::UpVector * KnockbackSpeed * 0.35f, true, true);
 				}
 			});
+		DrawCrystalAreaDebug(GetWorld(), HitCenter, Impact.Radius, HitCount, 1.5f);
 	}
 	const FRotator Facing(0.f, ThrowDirection.Rotation().Yaw, 0.f);
 	for (UNiagaraSystem* const Effect : Impact.ImpactEffects)
@@ -2376,7 +2394,8 @@ void AknightMonsterCrystal::Explode()
 	if (ExplosionHitParams.DamageEffect)
 	{
 		TSet<TWeakObjectPtr<AActor>> HitActors;
-		UknightCombatLibrary::ApplyAreaMeleeHits(this, Center, FCollisionShape::MakeSphere(ExplosionRadius), ExplosionHitParams, HitActors);
+		const int32 HitCount = UknightCombatLibrary::ApplyAreaMeleeHits(this, Center, FCollisionShape::MakeSphere(ExplosionRadius), ExplosionHitParams, HitActors);
+		DrawCrystalAreaDebug(GetWorld(), Center, ExplosionRadius, HitCount, 1.5f);
 	}
 	HitMonsters();
 	UE_LOG(LogknightAI, Log, TEXT("%s: exploded (radius %.0f)."), *GetName(), ExplosionRadius);

@@ -157,6 +157,10 @@ public:
 	void SetAIFrozen(bool bFrozen);
 	bool IsAIFrozen() const { return bAIFrozen; }
 
+	/** 실시간 타격·공격 판정(knight.Monster.DrawAttacks, knight.Combat.DrawMeleeTraces) 표시를 켜거나 끈다. */
+	static void SetDrawHitDebug(bool bEnabled, const UObject* WorldContextObject = nullptr);
+	static bool IsDrawingHitDebug();
+
 	/** 일시정지 중이면 재개할 때의 배속으로 저장한다. */
 	void SetTimeScale(float Scale);
 	/** 일시정지 중에도 재개했을 때의 배속을 돌려준다. */

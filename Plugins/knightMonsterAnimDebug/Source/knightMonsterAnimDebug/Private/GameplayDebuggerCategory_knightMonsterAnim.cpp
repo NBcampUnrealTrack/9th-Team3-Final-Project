@@ -117,6 +117,7 @@ FGameplayDebuggerCategory_knightMonsterAnim::FGameplayDebuggerCategory_knightMon
 	BindKeyPress(FConfig(TEXT("Step"), TEXT("Eight"), Alt), this, &FGameplayDebuggerCategory_knightMonsterAnim::OnStep);
 	BindKeyPress(FConfig(TEXT("Record"), TEXT("Nine"), Alt), this, &FGameplayDebuggerCategory_knightMonsterAnim::OnRecord);
 	BindKeyPress(FConfig(TEXT("OverheadAll"), TEXT("Zero"), Alt), this, &FGameplayDebuggerCategory_knightMonsterAnim::OnToggleOverheadAll);
+	BindKeyPress(FConfig(TEXT("DrawHits"), TEXT("H"), Alt), this, &FGameplayDebuggerCategory_knightMonsterAnim::OnToggleDrawHits);
 }
 
 TSharedRef<FGameplayDebuggerCategory> FGameplayDebuggerCategory_knightMonsterAnim::MakeInstance()
@@ -464,8 +465,8 @@ void FGameplayDebuggerCategory_knightMonsterAnim::DrawControls(FGameplayDebugger
 	const FString Recording = Subsystem.IsRecording() ? FString::Printf(TEXT("{red}녹화 중 %.1fs"), Subsystem.GetRecordingSeconds()) : FString(TEXT("{grey}꺼짐"));
 	CanvasContext.Printf(TEXT("{white}[Alt+1/2] {grey}선택  {white}[Alt+3] {grey}실행  {white}[Alt+4] {grey}반복 %s  {white}[Alt+5] {grey}AI 정지 %s"),
 		OnOff(Subsystem.IsRepeating()), OnOff(Subsystem.IsAIFrozen()));
-	CanvasContext.Printf(TEXT("{white}[Alt+6] {grey}배속 {white}x%.2f  {white}[Alt+7] {grey}일시정지 %s  {white}[Alt+8] {grey}한 프레임  {white}[Alt+9] {grey}녹화 %s  {white}[Alt+0] {grey}머리 위: %s"),
-		Subsystem.GetTimeScale(), OnOff(Subsystem.IsPaused()), *Recording, bOverheadForAll ? TEXT("{white}전체") : TEXT("{white}대상만"));
+	CanvasContext.Printf(TEXT("{white}[Alt+6] {grey}배속 {white}x%.2f  {white}[Alt+7] {grey}일시정지 %s  {white}[Alt+8] {grey}한 프레임  {white}[Alt+9] {grey}녹화 %s  {white}[Alt+0] {grey}머리 위: %s  {white}[Alt+H] {grey}판정 표시 %s"),
+		Subsystem.GetTimeScale(), OnOff(Subsystem.IsPaused()), *Recording, bOverheadForAll ? TEXT("{white}전체") : TEXT("{white}대상만"), OnOff(UknightAnimDebugSubsystem::IsDrawingHitDebug()));
 }
 
 void FGameplayDebuggerCategory_knightMonsterAnim::OnSelectPrevious()
@@ -571,6 +572,11 @@ void FGameplayDebuggerCategory_knightMonsterAnim::OnRecord()
 void FGameplayDebuggerCategory_knightMonsterAnim::OnToggleOverheadAll()
 {
 	bOverheadForAll = !bOverheadForAll;
+}
+
+void FGameplayDebuggerCategory_knightMonsterAnim::OnToggleDrawHits()
+{
+	UknightAnimDebugSubsystem::SetDrawHitDebug(!UknightAnimDebugSubsystem::IsDrawingHitDebug(), GetSubsystem());
 }
 
 #endif // WITH_GAMEPLAY_DEBUGGER

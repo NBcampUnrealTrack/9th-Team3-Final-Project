@@ -22,7 +22,7 @@ struct FknightAnimDebugTrack;
  *   Alt+R  반복 실행 켜기/끄기                 Alt+F  AI 정지/재개
  *   Alt+T  배속 순환(1 → 0.5 → 0.25 → 0.1)    Alt+G  일시정지/재개
  *   Alt+N  한 프레임 진행                      Alt+C  녹화 시작/저장
- *   Alt+V  머리 위 요약: 전체 몬스터/대상만
+ *   Alt+V  머리 위 요약: 전체 몬스터/대상만    Alt+H  타격 판정 표시 켜기/끄기
  */
 class FGameplayDebuggerCategory_knightMonsterAnim : public FGameplayDebuggerCategory
 {
@@ -55,6 +55,7 @@ private:
 	void OnStep();
 	void OnRecord();
 	void OnToggleOverheadAll();
+	void OnToggleDrawHits();
 
 	TWeakObjectPtr<UWorld> CachedWorld;
 	TArray<FString> AbilityNames;
