@@ -119,6 +119,7 @@ void UknightCoreAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMod
 			const float NewHealth = GetHealth();
 			if (NewHealth < OldHealth)
 			{
+				LastHitDamage = LocalDamage;
 				OnDamaged.Broadcast(Instigator, Causer, &Data.EffectSpec, OldHealth - NewHealth, OldHealth, NewHealth);
 			}
 			if (NewHealth <= 0.f && !bOutOfHealth)
