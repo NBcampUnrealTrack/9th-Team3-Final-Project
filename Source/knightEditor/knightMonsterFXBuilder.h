@@ -113,6 +113,60 @@ public:
 		UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius = 2500.f, float OwnerScale = 1.f);
 
 	/**
+	 * 흑관 바위 던지기의 바위가 뭉치는 동안(계속 생성): 가운데를 감아 도는 검은 불꽃과 보랏빛 불 자락, 맥박처럼 달아오르는 가운데 빛.
+	 * 휘몰아쳐 드는 돌멩이·바람결은 바위 액터가 직접 그린다. 월드에 스케일 1로 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockFormSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* GlowMaterial, float CoreRadius = 350.f);
+
+	/** 흑관 바위 던지기의 바위가 조준하며 흔들리는 동안 겉에서 우수수 떨어지는 흙가루와 가끔 튀는 돌조각(계속 생성). 월드에 스케일 1로 스폰한다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockShakeDebrisSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial, FLinearColor DirtColor, float Radius = 220.f);
+
+	/**
+	 * 흑관 바위 던지기의 비행 궤적 한 토막: 바위 굵기의 관(로컬 X가 진행 방향) 안에서 흙가루·잔돌이 뒤로 흩날려 떨어지고 옅은 흙 안개가 남는다.
+	 * 색 있는 선은 쓰지 않는다. 일회성이며 진행 방향으로 돌려 SegmentLength마다 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockTrailSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial, UMaterialInterface* HazeMaterial,
+		FLinearColor DirtColor, float SegmentLength = 450.f);
+
+	/** 흑관 바위 던지기의 발사 순간: 진행 방향(로컬 +Z)과 수직인 평면으로 터져 나가는 가는 바람결 고리와 옅은 먼지 고리(일회성). */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockLaunchBurstSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial, UMaterialInterface* HazeMaterial,
+		FLinearColor AirColor, float Radius = 260.f);
+
+	/**
+	 * 흑관 바위 던지기의 바위가 박힌 뒤 기운이 빠져나가는 모습(일회성): 바위 겉(반지름 Radius cm)에서 가늘고 긴 검은 연기 가닥이
+	 * 감기며 피어오르고, 더 가는 보랏빛 가닥과 작은 불티가 섞인다. 가닥은 속도 방향으로 늘인 얇은 스프라이트다. 월드에 스케일 1로 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockReleaseSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* EmberMaterial, float Radius = 200.f);
+
+	/**
+	 * 흑관 바위 던지기의 바위가 땅에 박힐 때 흙: 날아온 방향(로컬 +X) 앞으로 부채꼴로 튀는 가는 흙 줄기와 포물선으로 떨어지는 자갈,
+	 * 바닥에 눕혀 낮고 얇게 퍼지는 옅은 먼지 막(일회성). StrandMaterial은 파티클 색을 쓰는 선 머티리얼이다. 진행 방향으로 돌려 바닥에 스케일 1로 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockDustSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial, UMaterialInterface* HazeMaterial,
+		FLinearColor DustColor, float Scale = 1.f);
+
+	/**
+	 * 흑관 바위 던지기의 회오리가 동굴 벽을 뜯어낼 때: 벽면에서 흙 줄기가 흘러내리고 잔돌이 떨어지며 옅은 흙먼지가 피어난다(일회성).
+	 * 로컬 +X = 벽에서 바깥(벽면 법선)으로 스폰한다. Radius는 부스러지는 자리 크기(cm).
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockWallCrumbleSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial, UMaterialInterface* HazeMaterial,
+		FLinearColor DirtColor, float Radius = 120.f);
+
+	/** 흑관 바위 던지기의 바위가 다 맞물리는 순간: 가운데에서 공처럼 터지는 흙 줄기·자갈·옅은 흙먼지와 검보라 불티(일회성, 스케일 1). */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockFormBurstSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial, UMaterialInterface* HazeMaterial,
+		UMaterialInterface* GlowMaterial, FLinearColor DirtColor, float Radius = 250.f);
+
+	/**
 	 * 흑관 궁극기 피해 범위 경계의 불길 한 토막: 낮게 타오르는 검은 불과 불씨 빛, 튀어 오르는 불티.
 	 * 경계 둘레를 PointCount곳으로 나눈 한 곳 분량이다(로컬 X = 둘레 방향, 길이 SegmentLength cm). Knight Ground Ring 노티파이가
 	 * 둘레 지점마다 그 자리 바닥에 스케일 1로 놓고, 구간이 끝나면 멈춘다(멈출 때까지 계속 생성하는 루프).

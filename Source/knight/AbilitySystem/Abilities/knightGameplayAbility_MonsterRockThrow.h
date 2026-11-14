@@ -1,0 +1,124 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
+#include "Monster/knightMonsterCrystal.h"
+#include "knightGameplayAbility_MonsterRockThrow.generated.h"
+
+class UAnimMontage;
+class USoundBase;
+
+/**
+ * 바위 던지기(흑관). 몬스터 앞 공중에서 바위 조각이 동굴 벽 쪽에서 날아와 뭉쳐 기믹 바위(AknightMonsterCrystal)가 되고,
+ * 타깃 쪽으로 돌며 공중에서 격렬하게 흔들리다가, 균열이 번쩍이는 섬광(팀 공통 공격 예고)과 함께 조준이 고정되고,
+ * LaunchTime(앞발 휘두르기)에 조준점을 향해 곧게 쏘아진다. 날아오며 플레이어를 들이받고, 땅에 박힌 바위는 그대로
+ * 엄폐·오염·폭발 기믹이 된다. 맵에 새 바위가 생기는 공격은 이것뿐이다.
+ *
+ * - 시간 순서: LiftTime 뭉치기 시작 → (Form.FormTime) 조준·흔들림 → LaunchTime - FlashTime 섬광·조준 고정 → LaunchTime 발사.
+ * - 착지 예상 지점은 그리지 않는다. 흔들림과 섬광, 예고음으로 읽는다.
+ * - 발사 전에 공격이 끊기면 바위는 부서져 사라진다.
+ * - 던진 바위는 MaxThrownRocks개까지 남는다. 넘으면 가장 오래된 바위가 부서진다.
+ * - 시각은 몬스터 시간(히트스톱 반영)으로 잰다.
+ */
+UCLASS()
+class KNIGHT_API UknightGameplayAbility_MonsterRockThrow : public UknightGameplayAbility_MonsterAttack
+{
+	GENERATED_BODY()
+
+public:
+	UknightGameplayAbility_MonsterRockThrow(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
+
+protected:
+	virtual FknightMeleeHitParams* GetEditableHitParams() override { return &Impact.HitParams; }
+
+	/** 연출용. 어빌리티가 끝나면 멈춘다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation")
+	TObjectPtr<UAnimMontage> Montage;
+
+	/** 발동부터 몽타주를 틀기까지. 바위가 뭉치고 흔들리는 동안 버티고 서 있다가 발사에 맞춰 휘두르게 한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation", meta=(ClampMin=0, Units="s"))
+	float MontageDelay = 0.f;
+
+	/** 던질 바위. 발동마다 하나를 고른다. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock")
+	TArray<TSubclassOf<AknightMonsterCrystal>> RockClasses;
+
+	/** 바위가 뭉칠 자리 아래 바닥(몬스터 로컬, X가 정면). Y는 크기만 쓰고 타깃이 있는 쪽으로 치우친다. 발동할 때 정하고 몸이 돌아도 그 자리에 있다. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock")
+	FVector LiftOffset = FVector(300.f, 800.f, 0.f);
+
+	/** 뭉친 바위 바닥이 땅에서 떨어진 높이. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock", meta=(ClampMin=0, Units="cm"))
+	float HoverHeight = 1100.f;
+
+	/** 발동부터 조각이 날아오기 시작하기까지. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock|Timing", meta=(ClampMin=0, Units="s"))
+	float LiftTime = 0.f;
+
+	/** 발동부터 발사까지(앞발을 휘두르는 순간). 뭉치기(Form.FormTime)와 섬광(FlashTime)이 그 안에 들어가야 한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock|Timing", meta=(ClampMin=0, Units="s"))
+	float LaunchTime = 3.4f;
+
+	/** 발사 직전 균열이 번쩍이는 시간. 섬광이 시작될 때 타깃 몸통으로 조준을 고정하고 팀 공통 공격 예고를 띄운다. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock|Timing", meta=(ClampMin=0.05, Units="s"))
+	float FlashTime = 0.5f;
+
+	/** 섬광 동안 바위에 띄우는 공통 공격 예고(반짝임·불씨·예고음). 소켓은 비우고 Offset은 바위 메시 로컬로 둔다. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock|Timing")
+	FknightAttackWarningSettings FlashWarning;
+
+	/** 발사 뒤 어빌리티가 끝나기까지. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock|Timing", meta=(ClampMin=0, Units="s"))
+	float RecoveryTime = 1.f;
+
+	/** 발사 전까지 몸을 타깃 쪽으로 돌리는 속도. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock|Timing", meta=(ClampMin=0, Units="deg"))
+	float AimTurnRate = 90.f;
+
+	/** 뭉치기와 조준 흔들림. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock")
+	FknightThrownRockForm Form;
+
+	/** 날아가 부딪힐 때의 판정과 연출. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock")
+	FknightThrownRockImpact Impact;
+
+	/** 던진 바위가 동시에 남는 수. 넘으면 가장 오래된 던진 바위가 부서진다. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock", meta=(ClampMin=1))
+	int32 MaxThrownRocks = 3;
+
+	/** 던진 바위가 남아 있는 시간. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock", meta=(ClampMin=0.1, Units="s"))
+	float RockLifetime = 30.f;
+
+	/** 발사 순간 바위에서 재생한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock|Presentation")
+	TObjectPtr<USoundBase> LaunchSound;
+
+private:
+	UFUNCTION()
+	void HandleTick(int32 ActionNumber);
+	void PlayMontage();
+	void Lift();
+	void Flash();
+	void Throw();
+	/** 던진 바위가 상한을 넘지 않게 오래된 것부터 부순다(새로 던질 바위 하나 몫을 비운다). */
+	void TrimThrownRocks() const;
+	FVector FindGround(const FVector& Location) const;
+
+	TWeakObjectPtr<AknightMonsterCrystal> Rock;
+	TWeakObjectPtr<UAbilityTask_Repeat> TickTask;
+	FVector LiftLocation = FVector::ZeroVector;
+	FVector AimPoint = FVector::ZeroVector;
+	int32 FlashWarningId = 0;
+	float Elapsed = 0.f;
+	bool bMontageStarted = false;
+	bool bLifted = false;
+	bool bFlashed = false;
+	bool bThrown = false;
+};
