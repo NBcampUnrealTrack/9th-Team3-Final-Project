@@ -35,6 +35,7 @@
 #include "Monster/knightMonsterEnrageMaterialComponent.h"
 #include "Monster/knightMonsterFootDustComponent.h"
 #include "Monster/knightMonsterPushOutComponent.h"
+#include "Monster/knightMonsterSkeletalMeshComponent.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "MotionWarpingComponent.h"
 #include "NiagaraComponent.h"
@@ -47,7 +48,9 @@
 #include "knightPerfCounters.h"
 
 AknightMonsterCharacterBase::AknightMonsterCharacterBase(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer.SetDefaultSubobjectClass<UknightMonsterMovementComponent>(ACharacter::CharacterMovementComponentName))
+	: Super(ObjectInitializer
+		.SetDefaultSubobjectClass<UknightMonsterMovementComponent>(ACharacter::CharacterMovementComponentName)
+		.SetDefaultSubobjectClass<UknightMonsterSkeletalMeshComponent>(ACharacter::MeshComponentName))
 {
 	// 이동 전용 캡슐. Blueprint에서 몸 전체가 아니라 몬스터가 발 딛는 면적에 맞춰 크기를 정한다.
 	GetCapsuleComponent()->InitCapsuleSize(120.f, 200.f);
