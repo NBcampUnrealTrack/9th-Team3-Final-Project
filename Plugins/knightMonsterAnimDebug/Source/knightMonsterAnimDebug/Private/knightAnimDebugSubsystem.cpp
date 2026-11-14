@@ -16,6 +16,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/App.h"
@@ -35,6 +36,11 @@ namespace knightAnimDebug
 	constexpr double ViewedKeepAliveSeconds = 1.0;
 	constexpr double RefreshIntervalSeconds = 0.5;
 	static const TCHAR* FreezeReason = TEXT("knight.AnimDebug.FreezeAI");
+	static const TCHAR* const DrawHitDebugCVars[] =
+	{
+		TEXT("knight.Monster.DrawAttacks"),
+		TEXT("knight.Combat.DrawMeleeTraces"),
+	};
 
 	/** "GA_Monster_Bite_C" → "GA_Monster_Bite". */
 	static FString CleanClassName(const UClass* Class)
@@ -671,6 +677,40 @@ void UknightAnimDebugSubsystem::SetAIFrozen(bool bFrozen)
 		}
 	}
 	AddEvent(nullptr, EknightAnimDebugEventType::Control, bFrozen ? TEXT("AI 정지") : TEXT("AI 재개"), false);
+}
+
+void UknightAnimDebugSubsystem::SetDrawHitDebug(bool bEnabled, const UObject* WorldContextObject)
+{
+	IConsoleManager& Console = IConsoleManager::Get();
+	const int32 Value = bEnabled ? 1 : 0;
+	for (const TCHAR* const Name : knightAnimDebug::DrawHitDebugCVars)
+	{
+		if (IConsoleVariable* const CVar = Console.FindConsoleVariable(Name))
+		{
+			CVar->Set(Value, ECVF_SetByConsole);
+		}
+	}
+	if (UknightAnimDebugSubsystem* const Subsystem = Get(WorldContextObject))
+	{
+		Subsystem->AddEvent(nullptr, EknightAnimDebugEventType::Control,
+			bEnabled ? TEXT("타격 판정 표시 켜기") : TEXT("타격 판정 표시 끄기"), false);
+	}
+}
+
+bool UknightAnimDebugSubsystem::IsDrawingHitDebug()
+{
+	IConsoleManager& Console = IConsoleManager::Get();
+	for (const TCHAR* const Name : knightAnimDebug::DrawHitDebugCVars)
+	{
+		if (const IConsoleVariable* const CVar = Console.FindConsoleVariable(Name))
+		{
+			if (CVar->GetInt() != 0)
+			{
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 void UknightAnimDebugSubsystem::ApplyTimeDilation(float Dilation)

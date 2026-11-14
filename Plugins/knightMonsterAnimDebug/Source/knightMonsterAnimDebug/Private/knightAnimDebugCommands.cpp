@@ -10,6 +10,7 @@
 //   knight.AnimDebug.Pause [0|1]                  일시정지(배속을 최저로 내린다). 인자가 없으면 토글
 //   knight.AnimDebug.Step [Frames=1]              일시정지 상태에서 몇 프레임만 진행
 //   knight.AnimDebug.Record [Label]               녹화 시작. 녹화 중이면 멈추고 저장한다
+//   knight.AnimDebug.DrawHits [0|1]               실시간 타격·공격 판정 표시 켜기·끄기. 인자가 없으면 토글
 
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -138,6 +139,11 @@ namespace knightAnimDebugCommands
 		}
 	}
 
+	static void DrawHits(const TArray<FString>& Args, UWorld* World)
+	{
+		UknightAnimDebugSubsystem::SetDrawHitDebug(ParseToggle(Args, UknightAnimDebugSubsystem::IsDrawingHitDebug()), World);
+	}
+
 	static FAutoConsoleCommandWithWorldAndArgs ListCmd(TEXT("knight.AnimDebug.List"),
 		TEXT("knight.AnimDebug.List. Lists the target monster's playable abilities."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&List));
@@ -162,4 +168,7 @@ namespace knightAnimDebugCommands
 	static FAutoConsoleCommandWithWorldAndArgs RecordCmd(TEXT("knight.AnimDebug.Record"),
 		TEXT("knight.AnimDebug.Record [Label]. Starts recording; while recording, stops and writes Markdown and CSV to Saved/Profiling/knightAnimDebug."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Record));
+	static FAutoConsoleCommandWithWorldAndArgs DrawHitsCmd(TEXT("knight.AnimDebug.DrawHits"),
+		TEXT("knight.AnimDebug.DrawHits [0|1]. Toggles real-time hit and attack DrawDebug (knight.Monster.DrawAttacks and knight.Combat.DrawMeleeTraces)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&DrawHits), ECVF_Cheat);
 }
