@@ -338,6 +338,22 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 		return;
 	}
 
+	// 파동이 범위 전체를 휩쓰는 공격: 막아 준 결정뿐 아니라 범위 안의 결정이 모두 오염된다.
+	if (bCrystalCover && bContaminateCrystalsInRadius)
+	{
+		if (const UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>())
+		{
+			AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Avatar);
+			for (const TWeakObjectPtr<AknightMonsterCrystal>& Entry : Crystals->GetCrystals())
+			{
+				AknightMonsterCrystal* const Crystal = Entry.Get();
+				if (Crystal && Crystal->IsCover() && FVector::Dist2D(Crystal->GetActorLocation(), Center) <= Radius + Crystal->GetCoverRadius())
+				{
+					Crystal->Contaminate(Monster);
+				}
+			}
+		}
+	}
 	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(Radius), HitParams, HitActors,
 		[this, Avatar, &Center](const AActor& Target) { return IsInsideCone(*Avatar, Target.GetActorLocation()) && !IsCoveredByCrystal(Center, Target); },
 		[this, Avatar](AActor& Target, EknightHitOutcome Outcome)

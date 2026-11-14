@@ -5,18 +5,27 @@
 #include "Combat/knightCombatLibrary.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/DecalComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Camera/PlayerCameraManager.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterCrystalSubsystem.h"
+#include "Monster/knightRockApproachCameraModifier.h"
+#include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
+#include "ProceduralMeshComponent.h"
 #include "System/knightGameplayTags.h"
 #include "System/knightTeams.h"
 #include "TimerManager.h"
@@ -67,6 +76,58 @@ bool AknightMonsterCrystal::CanReceiveHit(const AActor* Attacker) const
 	return State != EknightCrystalState::Broken;
 }
 
+namespace knightCrystalCrater
+{
+	/**
+	 * 크레이터 메시를 Duration 동안 움직인다. bRise면 땅에서 솟구치고(높이 0.15 → 1), 아니면 머티리얼 Fade 1 → 0으로 흩어지며 조금 가라앉은 뒤 없앤다.
+	 * 바위 액터가 먼저 사라져도 끝까지 돌도록 타이머를 크레이터 쪽에 묶는다.
+	 */
+	static void Animate(AActor* Crater, float Scale, float HeightScale, float Duration, bool bRise)
+	{
+		UWorld* const World = Crater ? Crater->GetWorld() : nullptr;
+		if (!World)
+		{
+			return;
+		}
+		const TSharedRef<FTimerHandle> Handle = MakeShared<FTimerHandle>();
+		const double Start = World->GetTimeSeconds();
+		const TWeakObjectPtr<AActor> Weak(Crater);
+		World->GetTimerManager().SetTimer(*Handle, FTimerDelegate::CreateWeakLambda(Crater, [Weak, Handle, Start, Scale, HeightScale, Duration, bRise]()
+		{
+			AActor* const Actor = Weak.Get();
+			if (!Actor)
+			{
+				return;
+			}
+			const float Alpha = Duration > 0.f ? FMath::Clamp(static_cast<float>(Actor->GetWorld()->GetTimeSeconds() - Start) / Duration, 0.f, 1.f) : 1.f;
+			if (bRise)
+			{
+				const float Ease = 1.f - FMath::Pow(1.f - Alpha, 3.f);
+				Actor->SetActorScale3D(FVector(Scale, Scale, Scale * HeightScale * FMath::Lerp(0.15f, 1.f, Ease)));
+			}
+			else
+			{
+				if (const UStaticMeshComponent* const Mesh = Actor->FindComponentByClass<UStaticMeshComponent>())
+				{
+					if (UMaterialInstanceDynamic* const Material = Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(0)))
+					{
+						Material->SetScalarParameterValue(TEXT("Fade"), 1.f - Alpha);
+					}
+				}
+				Actor->SetActorScale3D(FVector(Scale, Scale, Scale * HeightScale * (1.f - 0.4f * Alpha)));
+			}
+			if (Alpha >= 1.f)
+			{
+				Actor->GetWorldTimerManager().ClearTimer(*Handle);
+				if (!bRise)
+				{
+					Actor->Destroy();
+				}
+			}
+		}), 1.f / 60.f, true);
+	}
+}
+
 void AknightMonsterCrystal::BeginPlay()
 {
 	Super::BeginPlay();
@@ -100,7 +161,9 @@ void AknightMonsterCrystal::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	{
 		World->RemoveOnActorSpawnedHandler(ActorSpawnedHandle);
 		World->GetTimerManager().ClearTimer(StateTimer);
-		World->GetTimerManager().ClearTimer(SeedLifeTimer);
+		World->GetTimerManager().ClearTimer(ThrownLifeTimer);
+		StopFormEffects();
+		FadeCrater();
 		if (UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>())
 		{
 			Crystals->Unregister(this);
@@ -195,24 +258,1690 @@ void AknightMonsterCrystal::StartPrime()
 	GetWorldTimerManager().SetTimer(StateTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { Explode(); }), PrimeTime, false);
 }
 
-void AknightMonsterCrystal::InitSeed(float GrowTime, float Lifetime)
+FVector AknightMonsterCrystal::GetCenter() const
 {
-	bSeed = true;
-	SeedGrowTime = FMath::Max(GrowTime, 0.05f);
-	SeedGrowth = 0.f;
-	FullScale = GetActorScale3D();
-	SetActorScale3D(FullScale * 0.05f);
-	SetActorTickEnabled(true);
-	GetWorldTimerManager().SetTimer(SeedLifeTimer, this, &ThisClass::ExpireSeed, FMath::Max(Lifetime, 0.1f), false);
+	return GetActorLocation() + GetActorUpVector() * ChunkCenterHeight * GetActorScale3D().Z;
 }
 
-void AknightMonsterCrystal::ExpireSeed()
+void AknightMonsterCrystal::SetPrimeBeats(float Beats)
 {
-	// 폭발 예고 중이면 그대로 터지고 사라진다(Explode).
-	if (State != EknightCrystalState::Priming)
+	for (UMaterialInstanceDynamic* const Instance : Materials)
 	{
-		Destroy();
+		Instance->SetScalarParameterValue(TEXT("PrimeBeats"), Beats);
 	}
+}
+
+void AknightMonsterCrystal::BeginForm(const FVector& Center, AActor* InAimTarget, float Lifetime, const FknightThrownRockForm& InForm)
+{
+	UWorld* const World = GetWorld();
+	if (!Mesh->GetStaticMesh() || !World)
+	{
+		return;
+	}
+	bThrown = true;
+	FormSettings = InForm;
+	AimTarget = InAimTarget;
+	GetWorldTimerManager().ClearTimer(StateTimer);
+	FinishRegrow();
+	// 뭉치는 동안·조준하는 동안·날아가는 동안은 엄폐물도, 타격 대상도 아니다(터진 바위처럼 Broken). 박히면 Normal이 된다.
+	SetState(EknightCrystalState::Broken);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SetActorLocation(Center, false, nullptr, ETeleportType::TeleportPhysics);
+	RegrowDepth = Mesh->GetStaticMesh()->GetBoundingBox().Max.Z * GetActorScale3D().Z + 20.f;
+	ThrowStart = Center;
+	ThrowPhase = EThrowPhase::Forming;
+	ThrowAge = 0.f;
+	ThrowDuration = FMath::Max(FormSettings.FormTime, 0.2f);
+	FlashTime = 0.f;
+	GlowFadeAge = -1.f;
+	Prime = 0.f;
+	if (Materials.IsValidIndex(0))
+	{
+		Materials[0]->GetScalarParameterValue(FName(TEXT("PrimeBeats")), BasePrimeBeats);
+	}
+	// 던지는 동안 균열 빛은 맥박 없이 곧게 차고 빠진다(섬광만 박자를 준다).
+	SetPrimeBeats(0.f);
+	UpdateMaterial();
+
+	const FVector Core = GetCenter();
+	const FTransform RockTransform = Mesh->GetComponentTransform();
+	UMaterialInstanceDynamic* const RockMaterial = Materials.IsValidIndex(0) ? Materials[0].Get() : nullptr;
+	UMaterialInstanceDynamic* const ShardMaterial = Materials.IsValidIndex(1) ? Materials[1].Get() : nullptr;
+	BeginSwirl(Core);
+	if (FractureChunks.IsEmpty())
+	{
+		Mesh->SetVisibility(true, true);
+	}
+	else
+	{
+		// 조각이 날아와 맞물리는 동안은 바위 대신 조각만 보인다. 조각은 은은하게 빛나는 균열(마법으로 붙드는 중)을 띤다.
+		Mesh->SetVisibility(false, true);
+		if (RockMaterial)
+		{
+			FormMaterial = UMaterialInstanceDynamic::Create(RockMaterial->Parent, this);
+			FormMaterial->CopyParameterOverrides(RockMaterial);
+			FormMaterial->SetScalarParameterValue(PrimeParameter, 0.6f);
+			FormMaterial->SetScalarParameterValue(TEXT("PrimeBeats"), 0.f);
+		}
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockFormWall), false, this);
+		for (UStaticMesh* const ChunkMesh : FractureChunks)
+		{
+			if (!ChunkMesh)
+			{
+				continue;
+			}
+			UStaticMeshComponent* const Chunk = NewObject<UStaticMeshComponent>(this);
+			Chunk->SetMobility(EComponentMobility::Movable);
+			Chunk->SetStaticMesh(ChunkMesh);
+			Chunk->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Chunk->SetCanEverAffectNavigation(false);
+			Chunk->SetGenerateOverlapEvents(false);
+			Chunk->SetReceivesDecals(false);
+			Chunk->SetWorldScale3D(RockTransform.GetScale3D());
+			Chunk->RegisterComponent();
+			const TArray<FStaticMaterial>& Slots = ChunkMesh->GetStaticMaterials();
+			for (int32 Index = 0; Index < Slots.Num(); ++Index)
+			{
+				UMaterialInterface* const SlotMaterial = Slots[Index].MaterialSlotName == TEXT("Shard")
+					? static_cast<UMaterialInterface*>(ShardMaterial) : static_cast<UMaterialInterface*>(FormMaterial.Get());
+				if (SlotMaterial)
+				{
+					Chunk->SetMaterial(Index, SlotMaterial);
+				}
+			}
+			// 동굴 벽 쪽(수평 아무 방향, 조금 위)에서 뜯겨 나온다. 벽을 못 찾으면 FallbackDistance에서.
+			const FVector Direction = FRotator(FMath::FRandRange(8.f, 35.f), FMath::FRandRange(0.f, 360.f), 0.f).Vector();
+			FFormPiece Piece;
+			Piece.Component = Chunk;
+			Piece.Start = Core + Direction * FormSettings.FallbackDistance;
+			FHitResult Wall;
+			if (World->LineTraceSingleByObjectType(Wall, Core + Direction * 300.f, Core + Direction * FormSettings.WallSearchDistance,
+				FCollisionObjectQueryParams(ECC_WorldStatic), Query))
+			{
+				Piece.Start = Wall.ImpactPoint - Direction * 150.f;
+			}
+			const FVector Final = RockTransform.GetLocation();
+			const float Distance = FVector::Dist(Piece.Start, Final);
+			const FVector Side = FVector::CrossProduct(FVector::UpVector, (Final - Piece.Start).GetSafeNormal()).GetSafeNormal();
+			// 곧게 오지 않고 위·옆으로 휘어 들어온다.
+			Piece.Control = FMath::Lerp(Piece.Start, Final, 0.45f) + FVector::UpVector * Distance * 0.22f + Side * Distance * FMath::FRandRange(-0.3f, 0.3f);
+			Piece.StartRotation = FRotator(FMath::FRandRange(-180.f, 180.f), FMath::FRandRange(-180.f, 180.f), FMath::FRandRange(-180.f, 180.f)).Quaternion();
+			const float Arrival = ThrowDuration * FMath::FRandRange(0.7f, 1.f);
+			Piece.Travel = ThrowDuration * FMath::FRandRange(0.42f, 0.58f);
+			Piece.Delay = FMath::Max(0.f, Arrival - Piece.Travel);
+			const FVector SwirlLocal = SwirlFrame.UnrotateVector(Piece.Start - Core);
+			Piece.SwirlAngle = FMath::Atan2(SwirlLocal.Y, SwirlLocal.X);
+			Piece.SwirlHeight = FMath::Clamp(SwirlLocal.Z * 0.15f, -400.f, 400.f);
+			Chunk->SetWorldLocationAndRotation(Piece.Start, Piece.StartRotation);
+			FormPieces.Add(Piece);
+			FormPieceComponents.Add(Chunk);
+		}
+	}
+	if (FormSettings.FormEffect)
+	{
+		FormEffectComponent = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, FormSettings.FormEffect, Core, FRotator::ZeroRotator,
+			FVector(FormSettings.FormEffectScale), true, true, ENCPoolMethod::None);
+	}
+	if (FormSettings.CoreDistortion)
+	{
+		CoreDistortionComponent = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, FormSettings.CoreDistortion, Core, FRotator::ZeroRotator,
+			FVector(FormSettings.CoreDistortionScale), true, true, ENCPoolMethod::None);
+	}
+	if (FormSettings.FormSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, FormSettings.FormSound, Core);
+	}
+	SetActorTickEnabled(true);
+	GetWorldTimerManager().SetTimer(ThrownLifeTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		// 폭발 예고 중이면 그대로 터지고 사라진다(Explode).
+		if (State != EknightCrystalState::Priming)
+		{
+			Crumble();
+		}
+	}), FMath::Max(Lifetime, 0.1f), false);
+}
+
+void AknightMonsterCrystal::UpdateForming(float DeltaSeconds)
+{
+	const FTransform RockTransform = Mesh->GetComponentTransform();
+	const FVector Final = RockTransform.GetLocation();
+	const FQuat FinalRotation = RockTransform.GetRotation();
+	for (FFormPiece& Piece : FormPieces)
+	{
+		if (!Piece.Component)
+		{
+			continue;
+		}
+		const float Local = ThrowAge - Piece.Delay;
+		if (Local < 0.f)
+		{
+			// 벽에 박힌 채 떨다가 뜯겨 나온다.
+			const float Shake = 12.f * FMath::Clamp(ThrowAge / FMath::Max(Piece.Delay, KINDA_SMALL_NUMBER), 0.f, 1.f);
+			Piece.Component->SetWorldLocation(Piece.Start + FVector(FMath::Sin(ThrowAge * 97.f), FMath::Cos(ThrowAge * 83.f), FMath::Sin(ThrowAge * 71.f)) * Shake);
+			continue;
+		}
+		if (!Piece.bDeparted)
+		{
+			Piece.bDeparted = true;
+			if (FormSettings.WallDustEffect)
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, FormSettings.WallDustEffect, Piece.Start, FRotator::ZeroRotator, FVector(FormSettings.WallDustScale));
+			}
+		}
+		// 점점 빨라지며 빨려 들어와 제자리에 쾅 맞물린다.
+		const float Alpha = FMath::Clamp(Local / Piece.Travel, 0.f, 1.f);
+		const float Ease = Alpha * Alpha;
+		const float Inv = 1.f - Ease;
+		FVector Location = Inv * Inv * Piece.Start + 2.f * Inv * Ease * Piece.Control + Ease * Ease * Final;
+		// 후반에는 회오리에 잡혀 가운데를 감아 돌며 들어온다(조각 자리 = 회오리 가운데 + 바위 원점까지의 차이).
+		if (FormSettings.ChunkSwirlRadius > 0.f)
+		{
+			FSwirlMote Path;
+			Path.Radius = FormSettings.ChunkSwirlRadius;
+			Path.Angle = Piece.SwirlAngle;
+			Path.Height = Piece.SwirlHeight;
+			Path.Turns = FormSettings.ChunkSwirlTurns;
+			const FVector Swirl = GetSwirlPoint(Path, Alpha) + (Final - SwirlCenter) * Alpha;
+			Location = FMath::Lerp(Location, Swirl, FMath::SmoothStep(0.3f, 0.85f, Alpha));
+		}
+		const FQuat Rotation = FQuat::Slerp(Piece.StartRotation, FinalRotation, FMath::Pow(Alpha, 0.7f));
+		Piece.Component->SetWorldLocationAndRotation(Location, Rotation);
+	}
+	if (ThrowAge >= ThrowDuration)
+	{
+		FinishForming();
+	}
+}
+
+void AknightMonsterCrystal::FinishForming()
+{
+	for (UStaticMeshComponent* const Piece : FormPieceComponents)
+	{
+		if (Piece)
+		{
+			Piece->DestroyComponent();
+		}
+	}
+	FormPieces.Reset();
+	FormPieceComponents.Reset();
+	Mesh->SetVisibility(true, true);
+	// 다 뭉친 바위는 균열이 은은하게 빛난 채 조준한다.
+	Prime = 0.35f;
+	const FVector Core = GetCenter();
+	for (UNiagaraSystem* const Burst : FormSettings.FormBurstEffects)
+	{
+		if (Burst)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Burst, Core, FRotator::ZeroRotator, FVector(FormSettings.FormBurstScale));
+		}
+	}
+	if (FormSettings.FormCameraShake)
+	{
+		UGameplayStatics::PlayWorldCameraShake(this, FormSettings.FormCameraShake, Core, 0.f, FormSettings.FormCameraShakeRadius);
+	}
+	if (FormEffectComponent)
+	{
+		FormEffectComponent->Deactivate();
+		FormEffectComponent = nullptr;
+	}
+	if (FormSettings.AimDebrisEffect)
+	{
+		AimDebrisComponent = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, FormSettings.AimDebrisEffect, Core, FRotator::ZeroRotator,
+			FVector(FormSettings.AimDebrisScale), true, true, ENCPoolMethod::None);
+	}
+	if (FormSettings.AimCameraShake)
+	{
+		UGameplayStatics::PlayWorldCameraShake(this, FormSettings.AimCameraShake, Core, 0.f, FormSettings.AimCameraShakeRadius);
+	}
+	if (CoreDistortionComponent)
+	{
+		CoreDistortionScale = CoreDistortionComponent->GetComponentScale();
+	}
+	// 조준은 가운데를 축으로 돈다(바닥면이 타깃을 향하게).
+	ThrowStart = Core;
+	AimRotation = GetActorQuat();
+	ThrowPhase = EThrowPhase::Aiming;
+	ThrowAge = 0.f;
+}
+
+void AknightMonsterCrystal::StartFlash(float Duration)
+{
+	if (ThrowPhase != EThrowPhase::Aiming)
+	{
+		return;
+	}
+	FlashTime = FMath::Max(Duration, 0.05f);
+	FlashAge = 0.f;
+	SetPrimeBeats(2.f);
+	// 회오리는 더 생기지 않고, 돌던 것이 마저 빨려 든다.
+	SwirlStopAge = SwirlAge;
+	if (FormSettings.AimCameraShake)
+	{
+		UGameplayStatics::PlayWorldCameraShake(this, FormSettings.AimCameraShake, GetCenter(), 0.f, FormSettings.AimCameraShakeRadius);
+	}
+}
+
+void AknightMonsterCrystal::Launch(AActor* InThrower, const FVector& Aim, const FknightThrownRockImpact& InImpact)
+{
+	UWorld* const World = GetWorld();
+	if (ThrowPhase != EThrowPhase::Aiming || !World)
+	{
+		return;
+	}
+	Thrower = InThrower;
+	Impact = InImpact;
+	ThrowHitActors.Reset();
+	const FVector Center = GetCenter();
+	// 조준점을 지나 땅에 닿을 때까지 곧게 간다(회전 없이). 위로는 쏘지 않는다.
+	FVector Direction = (Aim - Center).GetSafeNormal();
+	if (Direction.IsNearlyZero())
+	{
+		Direction = -GetActorUpVector();
+	}
+	Direction.Z = FMath::Min(Direction.Z, -0.08f);
+	Direction.Normalize();
+	ThrowDirection = Direction;
+	// 바닥면이 정확히 진행 방향을 보게 맞추고 그 자세 그대로 날아간다.
+	AimRotation = FRotationMatrix::MakeFromZX(-Direction, AimRotation.GetForwardVector()).ToQuat();
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockLaunch), false, this);
+	FHitResult Ground;
+	ThrowTarget = World->LineTraceSingleByObjectType(Ground, Center, Center + Direction * 30000.f, FCollisionObjectQueryParams(ECC_WorldStatic), Query)
+		? Ground.ImpactPoint : Aim;
+	ThrowStart = Center;
+	const float CenterHeight = ChunkCenterHeight * GetActorScale3D().Z;
+	FlightDistance = FVector::Dist(ThrowStart, ThrowTarget - Direction * CenterHeight);
+	ThrowDuration = FMath::Max(FlightDistance / FMath::Max(Impact.Speed, 1.f), 0.08f);
+	ThrowAge = 0.f;
+	TrailDistance = 0.f;
+	FlashTime = 0.f;
+	Prime = 1.f;
+	ThrowPhase = EThrowPhase::Flying;
+	for (UNiagaraComponent* const Component : { CoreDistortionComponent.Get(), AimDebrisComponent.Get() })
+	{
+		if (Component)
+		{
+			Component->Deactivate();
+		}
+	}
+	CoreDistortionComponent = nullptr;
+	AimDebrisComponent = nullptr;
+	StopSwirl();
+	// 바위 뒤로 진행 방향과 수직인 고리 충격파가 터진다(로컬 +Z = 진행 방향).
+	const FRotator BurstRotation = FRotationMatrix::MakeFromZ(Direction).Rotator();
+	for (UNiagaraSystem* const Burst : Impact.LaunchBurstEffects)
+	{
+		if (Burst)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Burst, Center, BurstRotation, FVector(Impact.LaunchBurstScale));
+		}
+	}
+	if (Impact.FlightAttachedEffect)
+	{
+		FlightAttachedComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(Impact.FlightAttachedEffect, Mesh, NAME_None,
+			FVector(0.f, 0.f, ChunkCenterHeight), FRotator::ZeroRotator, FVector(Impact.FlightAttachedScale), EAttachLocation::KeepRelativeOffset,
+			false, ENCPoolMethod::None);
+	}
+	if (Impact.FlySound)
+	{
+		FlyAudio = UGameplayStatics::SpawnSoundAttached(Impact.FlySound, Mesh, NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset, true);
+	}
+	BeginFlightFx();
+}
+
+bool AknightMonsterCrystal::UpdateThrow(float DeltaSeconds)
+{
+	bool bGlowing = false;
+	if (GlowFadeAge >= 0.f)
+	{
+		// 박힌 뒤 균열 빛이 빠져나간다.
+		GlowFadeAge += DeltaSeconds;
+		Prime = FMath::Max(0.f, 1.f - GlowFadeAge / FMath::Max(Impact.GlowFadeTime, 0.01f));
+		bGlowing = Prime > 0.f;
+		if (!bGlowing)
+		{
+			GlowFadeAge = -1.f;
+			SetPrimeBeats(BasePrimeBeats);
+		}
+	}
+	if (ThrowPhase == EThrowPhase::None)
+	{
+		return bGlowing;
+	}
+	ThrowAge += DeltaSeconds;
+	switch (ThrowPhase)
+	{
+	case EThrowPhase::Forming:
+		UpdateSwirl(DeltaSeconds);
+		UpdateForming(DeltaSeconds);
+		break;
+	case EThrowPhase::Aiming:
+	{
+		UpdateSwirl(DeltaSeconds);
+		// 바닥면이 타깃을 향하게 돌며(그 축으로 천천히 회전) 공중에서 점점 격렬하게 흔들린다. 섬광 중에는 가장 세게.
+		const float CenterHeight = ChunkCenterHeight * GetActorScale3D().Z;
+		FQuat Desired = AimRotation;
+		if (const AActor* const Target = AimTarget.Get())
+		{
+			const FVector ToTarget = (Target->GetActorLocation() - ThrowStart).GetSafeNormal();
+			if (!ToTarget.IsNearlyZero())
+			{
+				Desired = FRotationMatrix::MakeFromZX(-ToTarget, AimRotation.GetForwardVector()).ToQuat();
+			}
+		}
+		const FQuat Spin(Desired.GetUpVector(), FMath::DegreesToRadians(FormSettings.AimSpinRate * DeltaSeconds));
+		AimRotation = FQuat::Slerp(AimRotation, Spin * Desired, FMath::Clamp(FormSettings.AimTurnSpeed * DeltaSeconds, 0.f, 1.f)).GetNormalized();
+		const float Ramp = FMath::Clamp(ThrowAge / FormSettings.AimShakeRampTime, 0.f, 1.f);
+		float Shake = FMath::Lerp(FormSettings.AimShakeMin, FormSettings.AimShakeMax, Ramp);
+		if (FlashTime > 0.f)
+		{
+			FlashAge += DeltaSeconds;
+			Prime = FMath::Lerp(0.35f, 1.f, FMath::Min(1.f, FlashAge / FlashTime));
+			Shake = FormSettings.AimShakeMax * 1.2f;
+		}
+		const FVector Offset(FMath::Sin(ThrowAge * 91.f), FMath::Cos(ThrowAge * 77.f), FMath::Sin(ThrowAge * 63.f) * 0.6f);
+		const FQuat Jitter(FRotator(FMath::Sin(ThrowAge * 53.f) * Shake * 0.12f, FMath::Cos(ThrowAge * 41.f) * Shake * 0.08f, FMath::Cos(ThrowAge * 47.f) * Shake * 0.12f));
+		const FQuat Rotation = AimRotation * Jitter;
+		const FVector Center = ThrowStart + Offset * Shake;
+		SetActorLocationAndRotation(Center - Rotation.GetUpVector() * CenterHeight, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+		// 가운데 왜곡은 흔들림 박자에 맞춰 맥동하고, 부스러기는 바위를 따라간다.
+		if (CoreDistortionComponent)
+		{
+			const float Pulse = 1.f + FormSettings.DistortionPulse * (0.4f + 0.6f * Ramp) * FMath::Abs(FMath::Sin(ThrowAge * 17.f));
+			CoreDistortionComponent->SetWorldLocationAndRotation(Center, FRotator::ZeroRotator);
+			CoreDistortionComponent->SetWorldScale3D(CoreDistortionScale * Pulse);
+		}
+		if (AimDebrisComponent)
+		{
+			AimDebrisComponent->SetWorldLocation(Center);
+		}
+		break;
+	}
+	case EThrowPhase::Flying:
+		UpdateFlight(DeltaSeconds);
+		break;
+	case EThrowPhase::Settling:
+	{
+		const float Alpha = FMath::Min(1.f, ThrowAge / FMath::Max(Impact.SettleTime, 0.01f));
+		const float Ease = 1.f - FMath::Pow(1.f - Alpha, 3.f);
+		SetActorLocationAndRotation(FMath::Lerp(SettleFromLocation, RestLocation, Ease), FQuat::Slerp(SettleFrom, SettleTo, Ease),
+			false, nullptr, ETeleportType::TeleportPhysics);
+		if (Alpha >= 1.f)
+		{
+			ThrowPhase = EThrowPhase::None;
+		}
+		break;
+	}
+	default:
+		break;
+	}
+	return true;
+}
+
+void AknightMonsterCrystal::UpdateFlight(float DeltaSeconds)
+{
+	// 출발 가속: 처음엔 (1 + LaunchBoost)배로 튀어 나갔다가 제 속도로 가라앉는다(지나온 거리 = 속도를 적분한 값).
+	const float Tau = FMath::Max(Impact.LaunchBoostTime, 0.01f);
+	const float Traveled = Impact.Speed * (ThrowAge + Impact.LaunchBoost * Tau * (1.f - FMath::Exp(-ThrowAge / Tau)));
+	const float Alpha = FMath::Min(1.f, Traveled / FMath::Max(FlightDistance, 1.f));
+	const float CenterHeight = ChunkCenterHeight * GetActorScale3D().Z;
+	// 바닥면(진행 방향 끝)이 땅에 닿을 때 가운데가 있을 자리까지 곧게 간다. 자세는 조준 그대로다.
+	const FVector CenterEnd = ThrowTarget - ThrowDirection * CenterHeight;
+	const FVector PreviousCenter = GetCenter();
+	const FVector Center = FMath::Lerp(ThrowStart, CenterEnd, Alpha);
+	SetActorLocationAndRotation(Center - AimRotation.GetUpVector() * CenterHeight, AimRotation, false, nullptr, ETeleportType::TeleportPhysics);
+
+	// 지나온 길에 궤적 토막을 진행 방향으로 이어 붙인다.
+	if (Impact.TrailEffect)
+	{
+		const FVector Step = Center - PreviousCenter;
+		TrailDistance += Step.Size();
+		const FRotator Facing = ThrowDirection.Rotation();
+		while (TrailDistance >= Impact.TrailSpacing)
+		{
+			TrailDistance -= Impact.TrailSpacing;
+			const FVector At = Center - ThrowDirection * TrailDistance;
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Impact.TrailEffect, At, Facing, FVector(Impact.TrailScale));
+		}
+	}
+	EmitFlightFx(PreviousCenter, Center);
+	// 바람 가르는 소리: 다가올수록 음이 오르고 커지며, 지나가면 내려간다.
+	if (FlyAudio)
+	{
+		if (const APlayerCameraManager* const CameraManager = UGameplayStatics::GetPlayerCameraManager(this, 0))
+		{
+			const FVector ToCamera = CameraManager->GetCameraLocation() - Center;
+			const float Closing = FVector::DotProduct(ThrowDirection, ToCamera.GetSafeNormal());
+			const float Near = 1.f - FMath::SmoothStep(Impact.ApproachRadius * 0.15f, Impact.ApproachRadius, static_cast<float>(ToCamera.Size()));
+			FlyAudio->SetPitchMultiplier(FMath::Max(0.3f, 1.f + Impact.DopplerStrength * Closing));
+			FlyAudio->SetVolumeMultiplier(FMath::Lerp(1.f, Impact.FlyVolumeNear, Near));
+		}
+	}
+	HitBodies(Center);
+	if (Alpha >= 1.f)
+	{
+		Land();
+	}
+}
+
+void AknightMonsterCrystal::HitBodies(const FVector& Center)
+{
+	if (!Impact.HitParams.DamageEffect || Impact.BodyRadius <= 0.f)
+	{
+		return;
+	}
+	AActor* const Attacker = Thrower.IsValid() ? Thrower.Get() : this;
+	const FknightThrownRockImpact& Settings = Impact;
+	const FVector Push = ThrowDirection.GetSafeNormal2D();
+	UknightCombatLibrary::ApplyAreaMeleeHits(Attacker, Center, FCollisionShape::MakeSphere(Impact.BodyRadius), Impact.HitParams, ThrowHitActors,
+		[](const AActor&) { return true; },
+		[this, &Settings, Push](AActor& Victim, EknightHitOutcome Outcome)
+		{
+			ACharacter* const Character = Cast<ACharacter>(&Victim);
+			if (Outcome != EknightHitOutcome::Hit || !Character)
+			{
+				return;
+			}
+			// 들이받힌 플레이어는 바위가 가던 방향으로 날아간다.
+			if (Settings.KnockbackSpeed > 0.f)
+			{
+				Character->LaunchCharacter(Push * Settings.KnockbackSpeed + FVector::UpVector * Settings.KnockbackSpeed * 0.4f, true, true);
+			}
+			const FVector At = Character->GetActorLocation();
+			if (Settings.BodyHitEffect)
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Settings.BodyHitEffect, At, Push.Rotation(), FVector(Settings.BodyHitEffectScale));
+			}
+			if (Settings.BodyHitCameraShake)
+			{
+				UGameplayStatics::PlayWorldCameraShake(this, Settings.BodyHitCameraShake, At, 800.f, 3000.f);
+			}
+			UE_LOG(LogknightAI, Log, TEXT("%s: thrown rock rammed %s."), *GetName(), *Character->GetName());
+		});
+}
+
+void AknightMonsterCrystal::Land()
+{
+	ThrowPhase = EThrowPhase::None;
+	StopThrowAudio();
+	if (FlightAttachedComponent)
+	{
+		FlightAttachedComponent->Deactivate();
+		FlightAttachedComponent = nullptr;
+	}
+	RestLocation = ThrowTarget - FVector::UpVector * Impact.EmbedDepth;
+	// 바닥면부터 꽂힌 바위가 쿵 하고 일어선다. 다 서도 날아온 쪽으로 조금 기운 채다.
+	const FVector Travel = ThrowDirection.GetSafeNormal2D();
+	const FVector TiltAxis = FVector::CrossProduct(FVector::UpVector, Travel).GetSafeNormal();
+	const FQuat Yaw(FRotator(0.f, AimRotation.Rotator().Yaw, 0.f));
+	SettleFrom = GetActorQuat();
+	SettleFromLocation = GetActorLocation();
+	SettleTo = TiltAxis.IsNearlyZero() ? Yaw : FQuat(TiltAxis, FMath::DegreesToRadians(-Impact.SettleTilt)) * Yaw;
+
+	AActor* const Attacker = Thrower.IsValid() ? Thrower.Get() : this;
+	if (Impact.HitParams.DamageEffect && Impact.Radius > 0.f)
+	{
+		const float KnockbackSpeed = Impact.KnockbackSpeed;
+		const FVector Center = ThrowTarget;
+		UknightCombatLibrary::ApplyAreaMeleeHits(Attacker, Center + FVector::UpVector * 100.f, FCollisionShape::MakeSphere(Impact.Radius),
+			Impact.HitParams, ThrowHitActors, [](const AActor&) { return true; },
+			[KnockbackSpeed, Center](AActor& Victim, EknightHitOutcome Outcome)
+			{
+				ACharacter* const Character = Cast<ACharacter>(&Victim);
+				if (Outcome == EknightHitOutcome::Hit && Character && KnockbackSpeed > 0.f)
+				{
+					const FVector Away = (Character->GetActorLocation() - Center).GetSafeNormal2D();
+					Character->LaunchCharacter((Away.IsNearlyZero() ? -Character->GetActorForwardVector() : Away) * KnockbackSpeed
+						+ FVector::UpVector * KnockbackSpeed * 0.35f, true, true);
+				}
+			});
+	}
+	const FRotator Facing(0.f, ThrowDirection.Rotation().Yaw, 0.f);
+	for (UNiagaraSystem* const Effect : Impact.ImpactEffects)
+	{
+		if (Effect)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Effect, ThrowTarget, Facing, FVector(Impact.ImpactEffectScale));
+		}
+	}
+	if (Impact.CrackDecal && Impact.CrackRadius > 0.f)
+	{
+		if (UDecalComponent* const Crack = UGameplayStatics::SpawnDecalAtLocation(this, Impact.CrackDecal, FVector(400.f, Impact.CrackRadius, Impact.CrackRadius),
+			ThrowTarget, FRotator(-90.f, FMath::FRandRange(0.f, 360.f), 0.f), Impact.CrackTime))
+		{
+			// 머티리얼이 DecalLifetimeOpacity(1 → 0)를 진행 시계로 쓴다: 빛이 가운데에서 바깥으로 흘러 빠지고, 자국만 남았다가 사라진다.
+			Crack->SetFadeOut(0.f, Impact.CrackTime, false);
+		}
+	}
+	if (Impact.ReleaseEffect)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Impact.ReleaseEffect, RestLocation + FVector::UpVector * ChunkCenterHeight * GetActorScale3D().Z,
+			Facing, FVector(Impact.ReleaseEffectScale));
+	}
+	if (Impact.EmbedSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Impact.EmbedSound, ThrowTarget);
+	}
+	if (Impact.ImpactCameraShake)
+	{
+		PlayScaledCameraShake(Impact.ImpactCameraShake, ThrowTarget, 0.f, Impact.ImpactCameraShakeRadius, Impact.ImpactCameraShakeScale);
+	}
+	UE_LOG(LogknightAI, Log, TEXT("%s: thrown rock landed at %s."), *GetName(), *ThrowTarget.ToCompactString());
+	// 균열에 남은 빛은 박힌 뒤 빠져나간다.
+	GlowFadeAge = 0.f;
+
+	// 이미 서 있는 바위 위로 떨어지면 박히지 않고 부서진다. 바위가 겹쳐 서는 일을 막는다.
+	if (Impact.bShatterOnRock)
+	{
+		if (const UknightMonsterCrystalSubsystem* const Crystals = GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>())
+		{
+			for (const TWeakObjectPtr<AknightMonsterCrystal>& Entry : Crystals->GetCrystals())
+			{
+				const AknightMonsterCrystal* const Other = Entry.Get();
+				if (Other && Other != this && Other->IsCover()
+					&& FVector::Dist2D(Other->GetActorLocation(), RestLocation) < (Other->GetCoverRadius() + CoverRadius) * 0.8f)
+				{
+					UE_LOG(LogknightAI, Log, TEXT("%s: shattered on %s."), *GetName(), *Other->GetName());
+					Crumble();
+					return;
+				}
+			}
+		}
+	}
+	// 박힌 자리 바닥이 파인 자국. 날아온 방향으로 조금 길쭉하다.
+	if (Impact.CraterDecal && Impact.CraterRadius > 0.f)
+	{
+		Crater = UGameplayStatics::SpawnDecalAtLocation(this, Impact.CraterDecal,
+			FVector(300.f, Impact.CraterRadius, Impact.CraterRadius * Impact.CraterStretch), ThrowTarget,
+			FRotator(-90.f, ThrowDirection.Rotation().Yaw, 0.f), 0.f);
+	}
+	if (Impact.CraterMesh)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		// 바닥 기울기에 맞춰 눕힌다: 둘레 네 점의 높이로 평면을 잡고, 가장자리가 바닥 밑으로 들어가게 조금 묻는다.
+		const FVector Forward = ThrowDirection.GetSafeNormal2D().IsNearlyZero() ? FVector::ForwardVector : ThrowDirection.GetSafeNormal2D();
+		const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+		const float Reach = 300.f * Impact.CraterMeshScale;
+		FCollisionQueryParams GroundQuery(SCENE_QUERY_STAT(knightRockCraterGround), false, this);
+		FVector Probe[4];
+		bool bFlat = true;
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			const FVector Offset = (Index < 2 ? Forward : Right) * (Index % 2 == 0 ? Reach : -Reach);
+			const FVector From = ThrowTarget + Offset + FVector::UpVector * 400.f;
+			FHitResult GroundHit;
+			bFlat &= GetWorld()->LineTraceSingleByObjectType(GroundHit, From, From - FVector::UpVector * 800.f, FCollisionObjectQueryParams(ECC_WorldStatic), GroundQuery);
+			Probe[Index] = GroundHit.ImpactPoint;
+		}
+		FVector GroundUp = FVector::UpVector;
+		FVector CraterLocation = ThrowTarget;
+		if (bFlat)
+		{
+			GroundUp = FVector::CrossProduct(Probe[0] - Probe[1], Probe[2] - Probe[3]).GetSafeNormal();
+			GroundUp = GroundUp.Z < 0.f ? -GroundUp : GroundUp;
+			if (GroundUp.Z < 0.8f)
+			{
+				GroundUp = FVector::UpVector;
+			}
+			CraterLocation.Z = FMath::Min(ThrowTarget.Z, (Probe[0].Z + Probe[1].Z + Probe[2].Z + Probe[3].Z) * 0.25f);
+		}
+		CraterLocation -= GroundUp * Impact.CraterSink;
+		if (AStaticMeshActor* const Actor = GetWorld()->SpawnActor<AStaticMeshActor>(CraterLocation, FRotationMatrix::MakeFromZX(GroundUp, Forward).Rotator(), Params))
+		{
+			UStaticMeshComponent* const CraterComponent = Actor->GetStaticMeshComponent();
+			Actor->SetMobility(EComponentMobility::Movable);
+			CraterComponent->SetStaticMesh(Impact.CraterMesh);
+			CraterComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			CraterComponent->SetCanEverAffectNavigation(false);
+			CraterComponent->SetGenerateOverlapEvents(false);
+			CraterComponent->CreateAndSetMaterialInstanceDynamic(0);
+			Actor->SetActorScale3D(FVector(Impact.CraterMeshScale, Impact.CraterMeshScale, Impact.CraterMeshScale * Impact.CraterHeightScale * 0.15f));
+			knightCrystalCrater::Animate(Actor, Impact.CraterMeshScale, Impact.CraterHeightScale, Impact.CraterRiseTime, true);
+			CraterActor = Actor;
+		}
+	}
+	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	PushPlayersAway();
+	SetState(EknightCrystalState::Normal);
+	ThrowPhase = EThrowPhase::Settling;
+	ThrowAge = 0.f;
+}
+
+void AknightMonsterCrystal::StopThrowAudio()
+{
+	if (FlyAudio)
+	{
+		FlyAudio->bAutoDestroy = true;
+		FlyAudio->FadeOut(0.15f, 0.f);
+		FlyAudio = nullptr;
+	}
+}
+
+void AknightMonsterCrystal::StopFormEffects()
+{
+	for (UStaticMeshComponent* const Piece : FormPieceComponents)
+	{
+		if (Piece)
+		{
+			Piece->DestroyComponent();
+		}
+	}
+	FormPieces.Reset();
+	FormPieceComponents.Reset();
+	if (FormEffectComponent)
+	{
+		FormEffectComponent->Deactivate();
+		FormEffectComponent = nullptr;
+	}
+	for (UNiagaraComponent* const Component : { CoreDistortionComponent.Get(), AimDebrisComponent.Get(), FlightAttachedComponent.Get() })
+	{
+		if (Component)
+		{
+			Component->Deactivate();
+		}
+	}
+	CoreDistortionComponent = nullptr;
+	AimDebrisComponent = nullptr;
+	FlightAttachedComponent = nullptr;
+	StopSwirl();
+}
+
+void AknightMonsterCrystal::FadeCrater()
+{
+	if (UDecalComponent* const Decal = Crater.Get())
+	{
+		Decal->SetFadeOut(0.f, Impact.CraterFadeTime, false);
+		Decal->SetLifeSpan(Impact.CraterFadeTime + 0.1f);
+	}
+	Crater.Reset();
+	if (AActor* const Actor = CraterActor.Get())
+	{
+		knightCrystalCrater::Animate(Actor, Impact.CraterMeshScale, Impact.CraterHeightScale, Impact.CraterFadeTime, false);
+	}
+	CraterActor.Reset();
+}
+
+FVector AknightMonsterCrystal::GetSwirlPoint(const FSwirlMote& Mote, float S) const
+{
+	const float T = FMath::Clamp(S, 0.f, 1.f);
+	const float Left = 1.f - T;
+	// 반지름이 줄수록 빨리 돈다(각운동량을 지키듯). 각도 진행 Progress는 0 → 1이고 끝으로 갈수록 가파르다.
+	constexpr float Eps = 0.1f;
+	constexpr float Power = 0.7f;
+	const float From = FMath::Pow(1.f + Eps, -Power);
+	const float To = FMath::Pow(Eps, -Power);
+	const float Progress = (FMath::Pow(Left + Eps, -Power) - From) / (To - From);
+	const float R = Mote.Radius * FMath::Pow(Left, 1.25f);
+	const float A = Mote.Angle + SwirlDirection * UE_TWO_PI * Mote.Turns * Progress;
+	FVector Local(R * FMath::Cos(A), R * FMath::Sin(A), Mote.Height * FMath::Pow(Left, 1.6f));
+	// 난류: 출발 반지름에 비례해 흔들리고 가운데로 갈수록 잦아든다(돌마다 위상이 달라 서로 엇갈린다).
+	if (Mote.Wobble > 0.f)
+	{
+		const float Amount = Mote.Radius * Mote.Wobble * FMath::Sqrt(Left);
+		const float P = Mote.Phase;
+		Local += FVector(FMath::Sin(T * 11.f + P) + 0.35f * FMath::Sin(T * 31.f + P * 3.1f),
+			FMath::Sin(T * 8.3f + P * 1.7f) + 0.35f * FMath::Sin(T * 27.f + P * 2.3f),
+			0.6f * FMath::Sin(T * 13.7f + P * 2.9f)) * Amount;
+	}
+	return SwirlCenter + SwirlFrame.RotateVector(Mote.Plane.RotateVector(Local));
+}
+
+FVector AknightMonsterCrystal::GetMotePoint(const FSwirlMote& Mote, float S) const
+{
+	// 궤도에서 튕겨 나간 돌: 떨어져 나간 순간의 속도로 날아가며 떨어진다.
+	if (Mote.FlingAt > 0.f && S > Mote.FlingAt)
+	{
+		const FVector Release = GetSwirlPoint(Mote, Mote.FlingAt);
+		const FVector Velocity = (Release - GetSwirlPoint(Mote, Mote.FlingAt - 0.02f)) / (0.02f * FMath::Max(Mote.Duration, 0.01f)) * 0.6f;
+		const float Time = (S - Mote.FlingAt) * Mote.Duration;
+		return Release + Velocity * Time + FVector(0.f, 0.f, -700.f) * Time * Time;
+	}
+	return GetSwirlPoint(Mote, S);
+}
+
+float AknightMonsterCrystal::GetSwirlTempo() const
+{
+	// 박자: 천천히 모이다가(TempoStart) 뭉치기 끝으로 갈수록 가속(TempoPeak), 조준하는 동안 잦아들고(TempoAim), 섬광에서 다시 확 빨려 든다.
+	if (FlashTime > 0.f || SwirlAge > SwirlStopAge)
+	{
+		return FormSettings.SwirlTempoPeak;
+	}
+	if (ThrowPhase == EThrowPhase::Forming)
+	{
+		const float Alpha = FMath::Clamp(SwirlRealAge / FMath::Max(FormSettings.FormTime, 0.1f), 0.f, 1.f);
+		return FMath::Lerp(FormSettings.SwirlTempoStart, FormSettings.SwirlTempoPeak, FMath::Pow(FMath::SmoothStep(0.f, 1.f, Alpha), 1.5f));
+	}
+	return FormSettings.SwirlTempoAim;
+}
+
+namespace knightRockSwirl
+{
+	/** 굴절 띠 하나의 점 수(머리 → 꼬리). */
+	constexpr int32 TrailPoints = 14;
+
+	/** 카메라를 보는 사각형 하나(Along = 긴 쪽 반 길이 벡터, Across = 짧은 쪽 반 길이 벡터). */
+	void WriteQuad(TArray<FVector>& Vertices, TArray<FVector>& Normals, TArray<FProcMeshTangent>& Tangents, TArray<FLinearColor>& Colors, int32 Quad,
+		const FVector& Center, const FVector& Along, const FVector& Across, const FVector& Normal, const FLinearColor& Color)
+	{
+		const int32 V = Quad * 4;
+		Vertices[V] = Center - Along - Across;
+		Vertices[V + 1] = Center + Along - Across;
+		Vertices[V + 2] = Center + Along + Across;
+		Vertices[V + 3] = Center - Along + Across;
+		const FProcMeshTangent Tangent(Along.GetSafeNormal(), false);
+		for (int32 Corner = 0; Corner < 4; ++Corner)
+		{
+			Normals[V + Corner] = Normal;
+			Tangents[V + Corner] = Tangent;
+			Colors[V + Corner] = Color;
+		}
+	}
+
+	/** 사각형 묶음 섹션을 만든다(UV는 고정, 위치·색은 매 프레임). UVRects는 사각형마다 (u0, v0, u1, v1). */
+	void CreateQuadSection(UProceduralMeshComponent& Mesh, int32 Section, const FVector& At, const TArray<FVector4f>& UVRects, UMaterialInterface* Material)
+	{
+		const int32 Count = UVRects.Num();
+		TArray<FVector> Vertices;
+		Vertices.Init(At, Count * 4);
+		TArray<FVector2D> UV0;
+		UV0.SetNumUninitialized(Count * 4);
+		TArray<int32> Triangles;
+		Triangles.Reserve(Count * 6);
+		for (int32 Quad = 0; Quad < Count; ++Quad)
+		{
+			const FVector4f& R = UVRects[Quad];
+			const int32 V = Quad * 4;
+			UV0[V] = FVector2D(R.X, R.W);
+			UV0[V + 1] = FVector2D(R.Z, R.W);
+			UV0[V + 2] = FVector2D(R.Z, R.Y);
+			UV0[V + 3] = FVector2D(R.X, R.Y);
+			Triangles.Append({ V, V + 1, V + 2, V, V + 2, V + 3 });
+		}
+		TArray<FVector> Normals;
+		Normals.Init(FVector::UpVector, Count * 4);
+		TArray<FProcMeshTangent> Tangents;
+		Tangents.Init(FProcMeshTangent(FVector::ForwardVector, false), Count * 4);
+		TArray<FLinearColor> Colors;
+		Colors.Init(FLinearColor::Transparent, Count * 4);
+		Mesh.CreateMeshSection_LinearColor(Section, Vertices, Triangles, Normals, UV0, Colors, Tangents, false);
+		Mesh.SetMaterial(Section, Material);
+	}
+}
+
+void AknightMonsterCrystal::BeginSwirl(const FVector& Core)
+{
+	using namespace knightRockSwirl;
+	StopSwirl();
+	UWorld* const World = GetWorld();
+	SwirlCenter = Core;
+	SwirlAge = 0.f;
+	SwirlRealAge = 0.f;
+	SwirlStopAge = TNumericLimits<float>::Max();
+	// 도는 방향과 축이 기우는 방향은 던질 때마다 다르다.
+	SwirlDirection = FMath::RandBool() ? 1.f : -1.f;
+	const float TiltYaw = FMath::FRandRange(0.f, UE_TWO_PI);
+	SwirlFrame = FQuat(FVector(FMath::Cos(TiltYaw), FMath::Sin(TiltYaw), 0.f), FMath::DegreesToRadians(FormSettings.SwirlTilt));
+	const int32 NumPebbles = FMath::Max(FormSettings.SwirlPebbles, 0);
+	const int32 NumPuffs = FormSettings.SwirlDustMaterial ? FMath::Max(FormSettings.SwirlDustPuffs, 0) : 0;
+	const int32 NumStreaks = FormSettings.SwirlStreakMaterial ? FMath::Max(FormSettings.SwirlDustStreaks, 0) : 0;
+	if (NumPebbles + NumPuffs + NumStreaks <= 0 || !World)
+	{
+		return;
+	}
+	// 바닥에서 뜯겨 오르는 돌멩이의 출발 높이(벽 찾기도 같은 질의를 쓴다).
+	float FloorZ = 0.f;
+	bool bHasFloor = false;
+	FHitResult Floor;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockSwirlOrigin), false, this);
+	if (World->LineTraceSingleByObjectType(Floor, Core, Core - FVector::UpVector * 5000.f, FCollisionObjectQueryParams(ECC_WorldStatic), Query))
+	{
+		FloorZ = Floor.ImpactPoint.Z;
+		bHasFloor = true;
+	}
+	const float SpawnTime = FMath::Max(FormSettings.SwirlTime, 0.1f);
+	const float FormTime = FMath::Min(FormSettings.FormTime, SpawnTime);
+	// 대부분 뭉치는 동안 휘몰아치고, 조준하는 동안에는 띄엄띄엄 계속 빨려 든다.
+	auto PickStart = [FormTime, SpawnTime]()
+	{
+		return FMath::FRand() < 0.7f ? FMath::FRandRange(0.f, FormTime * 0.8f) : FMath::FRandRange(FormTime * 0.8f, SpawnTime);
+	};
+	auto RandomPlane = [](float MaxTilt)
+	{
+		const float Yaw = FMath::FRandRange(0.f, UE_TWO_PI);
+		return FQuat(FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f), FMath::DegreesToRadians(FMath::FRandRange(-MaxTilt, MaxTilt)));
+	};
+	SwirlMotes.Reserve(NumPebbles + NumPuffs + NumStreaks);
+
+	// 돌멩이: 큰 돌(느리고 무겁게) / 보통 돌. 일부는 끝까지 못 들어가고 튕겨 나간다.
+	const int32 MeshCount = NumPebbles > 0 ? FMath::Min(FractureChunks.Num(), 4) : 0;
+	TArray<int32> MeshInstances;
+	MeshInstances.Init(0, MeshCount);
+	for (int32 Index = 0; Index < NumPebbles && MeshCount > 0; ++Index)
+	{
+		FSwirlMote Mote;
+		Mote.Kind = ESwirlKind::Pebble;
+		Mote.Start = PickStart();
+		Mote.Duration = FMath::FRandRange(FormSettings.SwirlTravelTime.X, FormSettings.SwirlTravelTime.Y);
+		Mote.Turns = FMath::FRandRange(FormSettings.SwirlTurns.X, FormSettings.SwirlTurns.Y);
+		Mote.Wobble = FormSettings.SwirlTurbulence * FMath::FRandRange(0.6f, 1.4f);
+		Mote.Phase = FMath::FRandRange(0.f, UE_TWO_PI);
+		const float Origin = FMath::FRand();
+		const bool bWall = Origin < FormSettings.SwirlWallShare;
+		Mote.bFloor = !bWall && bHasFloor && Origin < FormSettings.SwirlWallShare + FormSettings.SwirlFloorShare;
+		if (bWall)
+		{
+			// 동굴 벽(아무 수평 방향, 조금 위아래)에서 뜯겨 나온다. 벽을 못 찾으면 FallbackDistance에서.
+			const FVector Direction = FRotator(FMath::FRandRange(-15.f, 35.f), FMath::FRandRange(0.f, 360.f), 0.f).Vector();
+			FVector From = Core + Direction * FormSettings.FallbackDistance;
+			FHitResult Wall;
+			if (World->LineTraceSingleByObjectType(Wall, Core + Direction * 300.f, Core + Direction * FormSettings.WallSearchDistance,
+				FCollisionObjectQueryParams(ECC_WorldStatic), Query))
+			{
+				From = Wall.ImpactPoint + Wall.ImpactNormal * 40.f;
+				Mote.SurfaceNormal = Wall.ImpactNormal;
+			}
+			else
+			{
+				Mote.SurfaceNormal = -Direction;
+			}
+			const FVector Local = SwirlFrame.UnrotateVector(From - Core);
+			Mote.Radius = FVector2D(Local.X, Local.Y).Size();
+			Mote.Angle = FMath::Atan2(Local.Y, Local.X);
+			Mote.Height = Local.Z;
+			Mote.Turns = FMath::FRandRange(FormSettings.SwirlWallTurns.X, FormSettings.SwirlWallTurns.Y);
+			Mote.Duration = FMath::FRandRange(FormSettings.SwirlWallTravelTime.X, FormSettings.SwirlWallTravelTime.Y);
+			Mote.Wobble *= 0.5f;
+			Mote.bFloor = true;
+		}
+		else if (Mote.bFloor)
+		{
+			const float Yaw = FMath::FRandRange(0.f, UE_TWO_PI);
+			const float Distance = FMath::FRandRange(FormSettings.SwirlRadius.X, FormSettings.SwirlRadius.Y) * 0.8f;
+			const FVector Ground(Core.X + FMath::Cos(Yaw) * Distance, Core.Y + FMath::Sin(Yaw) * Distance, FloorZ + 15.f);
+			const FVector Local = SwirlFrame.UnrotateVector(Ground - Core);
+			Mote.Radius = FVector2D(Local.X, Local.Y).Size();
+			Mote.Angle = FMath::Atan2(Local.Y, Local.X);
+			Mote.Height = Local.Z;
+			// 바닥에서 오르는 길은 기니 조금 더 오래 걸린다.
+			Mote.Duration *= 1.25f;
+		}
+		else
+		{
+			Mote.Radius = FMath::FRandRange(FormSettings.SwirlRadius.X, FormSettings.SwirlRadius.Y);
+			Mote.Angle = FMath::FRandRange(0.f, UE_TWO_PI);
+			Mote.Height = FMath::FRandRange(-300.f, 300.f);
+			Mote.Plane = RandomPlane(25.f);
+		}
+		const bool bBig = FMath::FRand() < FormSettings.SwirlBigShare;
+		Mote.bBig = bBig;
+		Mote.Scale = bBig ? FMath::FRandRange(FormSettings.SwirlBigScale.X, FormSettings.SwirlBigScale.Y)
+			: FMath::FRandRange(FormSettings.SwirlPebbleScale.X, FormSettings.SwirlPebbleScale.Y);
+		Mote.SpinRate = bBig ? FMath::FRandRange(120.f, 320.f) : FMath::FRandRange(400.f, 1100.f);
+		if (bBig)
+		{
+			// 큰 돌은 덜 돌고 더 오래, 더 크게 흔들리며 들어온다.
+			Mote.Turns *= 0.7f;
+			Mote.Duration *= 1.3f;
+			Mote.Wobble *= 1.6f;
+		}
+		else if (FMath::FRand() < FormSettings.SwirlFlingShare)
+		{
+			Mote.FlingAt = FMath::FRandRange(0.55f, 0.8f);
+		}
+		Mote.SpinAxis = FMath::VRand();
+		Mote.MeshIndex = Index % MeshCount;
+		Mote.Instance = MeshInstances[Mote.MeshIndex]++;
+		SwirlMotes.Add(Mote);
+	}
+	// 먼지 몸통: 큰 흙먼지 덩이가 깔때기 모양으로 감아 돌며 조여 든다.
+	TArray<FVector4f> PuffUVs;
+	for (int32 Index = 0; Index < NumPuffs; ++Index)
+	{
+		FSwirlMote Mote;
+		Mote.Kind = ESwirlKind::Puff;
+		Mote.Start = PickStart() - 0.3f;
+		Mote.Duration = FMath::FRandRange(1.3f, 2.f);
+		Mote.Radius = FMath::FRandRange(FormSettings.SwirlDustRadius.X, FormSettings.SwirlDustRadius.Y);
+		Mote.Angle = FMath::FRandRange(0.f, UE_TWO_PI);
+		Mote.Height = Mote.Radius * FMath::FRandRange(-0.4f, 0.25f);
+		if (bHasFloor && FMath::FRand() < FormSettings.SwirlFloorDustShare)
+		{
+			// 바닥 흙먼지가 바닥을 쓸며 모여들다가 회오리를 타고 빨려 올라간다.
+			const float Yaw = FMath::FRandRange(0.f, UE_TWO_PI);
+			const float Distance = FMath::FRandRange(FormSettings.SwirlDustRadius.X, FormSettings.SwirlDustRadius.Y) * 1.2f;
+			const FVector Ground(Core.X + FMath::Cos(Yaw) * Distance, Core.Y + FMath::Sin(Yaw) * Distance, FloorZ + 120.f);
+			const FVector Local = SwirlFrame.UnrotateVector(Ground - Core);
+			Mote.Radius = FVector2D(Local.X, Local.Y).Size();
+			Mote.Angle = FMath::Atan2(Local.Y, Local.X);
+			Mote.Height = Local.Z;
+			Mote.Duration *= 1.2f;
+		}
+		Mote.Turns = FMath::FRandRange(0.9f, 1.6f);
+		Mote.Wobble = 0.12f;
+		Mote.Phase = FMath::FRandRange(0.f, UE_TWO_PI);
+		Mote.Plane = RandomPlane(15.f);
+		Mote.Scale = FMath::FRandRange(FormSettings.SwirlDustSize.X, FormSettings.SwirlDustSize.Y);
+		const float Shade = FMath::FRandRange(0.75f, 1.15f);
+		Mote.Tint = FLinearColor(FormSettings.SwirlDustColor.R * Shade, FormSettings.SwirlDustColor.G * Shade, FormSettings.SwirlDustColor.B * Shade, 1.f);
+		Mote.Instance = Index;
+		// 같은 덩이가 반복돼 보이지 않게 뒤집어 쓴다.
+		const bool bFlipU = FMath::RandBool();
+		const bool bFlipV = FMath::RandBool();
+		PuffUVs.Add(FVector4f(bFlipU ? 1.f : 0.f, bFlipV ? 1.f : 0.f, bFlipU ? 0.f : 1.f, bFlipV ? 0.f : 1.f));
+		SwirlMotes.Add(Mote);
+	}
+	// 바람결: 바람에 쓸린 가는 먼지 줄기(2x2 묶음 텍스처의 위쪽 곧은 두 칸)가 빠르게 감아 돈다.
+	TArray<FVector4f> StreakUVs;
+	for (int32 Index = 0; Index < NumStreaks; ++Index)
+	{
+		FSwirlMote Mote;
+		Mote.Kind = ESwirlKind::Streak;
+		Mote.Start = PickStart();
+		Mote.Duration = FMath::FRandRange(0.6f, 1.f);
+		Mote.Radius = FMath::FRandRange(FormSettings.SwirlDustRadius.X * 0.75f, FormSettings.SwirlDustRadius.Y * 0.9f);
+		Mote.Angle = FMath::FRandRange(0.f, UE_TWO_PI);
+		Mote.Height = Mote.Radius * FMath::FRandRange(-0.25f, 0.2f);
+		Mote.Turns = FMath::FRandRange(1.2f, 2.f);
+		Mote.Wobble = 0.06f;
+		Mote.Phase = FMath::FRandRange(0.f, UE_TWO_PI);
+		Mote.Plane = RandomPlane(12.f);
+		Mote.Scale = FMath::FRandRange(FormSettings.SwirlDustSize.X, FormSettings.SwirlDustSize.Y) * 1.6f;
+		const float Shade = FMath::FRandRange(0.85f, 1.2f);
+		Mote.Tint = FLinearColor(FormSettings.SwirlDustColor.R * Shade, FormSettings.SwirlDustColor.G * Shade, FormSettings.SwirlDustColor.B * Shade, 1.f);
+		Mote.Instance = Index;
+		const float U0 = FMath::RandBool() ? 0.f : 0.5f;
+		StreakUVs.Add(FVector4f(U0, 0.f, U0 + 0.5f, 0.5f));
+		SwirlMotes.Add(Mote);
+	}
+
+	// 동굴 진동: 벽 위쪽 여러 곳에서 흙이 흘러내린다(뭉치는 동안 띄엄띄엄).
+	if (FormSettings.WallTrickleEffect)
+	{
+		for (int32 Index = 0; Index < FormSettings.WallTrickleCount; ++Index)
+		{
+			const FVector Direction = FRotator(FMath::FRandRange(10.f, 40.f), FMath::FRandRange(0.f, 360.f), 0.f).Vector();
+			FHitResult Wall;
+			if (World->LineTraceSingleByObjectType(Wall, Core + Direction * 300.f, Core + Direction * FormSettings.WallSearchDistance,
+				FCollisionObjectQueryParams(ECC_WorldStatic), Query) && Wall.ImpactNormal.Z < 0.7f)
+			{
+				PendingTrickles.Emplace(FMath::FRandRange(0.f, FormTime), FTransform(FRotationMatrix::MakeFromX(Wall.ImpactNormal).ToQuat(), Wall.ImpactPoint + Wall.ImpactNormal * 30.f));
+			}
+		}
+	}
+	// 가운데 빛: 그림자를 드리운다(세기는 박자에 맞춰 UpdateSwirl에서).
+	if (FormSettings.CoreLightIntensity > 0.f)
+	{
+		CoreLight = NewObject<UPointLightComponent>(this);
+		CoreLight->SetMobility(EComponentMobility::Movable);
+		CoreLight->SetIntensityUnits(ELightUnits::Lumens);
+		CoreLight->SetIntensity(0.f);
+		CoreLight->SetLightColor(FormSettings.CoreLightColor);
+		CoreLight->SetAttenuationRadius(FormSettings.CoreLightRadius);
+		CoreLight->SetCastShadows(true);
+		CoreLight->RegisterComponent();
+		CoreLight->SetWorldLocation(Core);
+	}
+	// 돌멩이: 조각 메시마다 인스턴스 묶음(출발 전에는 크기 0). 균열 빛 없는 바위 재질. 이전 프레임 변환을 넘겨 모션 블러를 받는다.
+	if (MeshCount > 0)
+	{
+		if (UMaterialInstanceDynamic* const RockMaterial = Materials.IsValidIndex(0) ? Materials[0].Get() : nullptr)
+		{
+			SwirlMaterial = UMaterialInstanceDynamic::Create(RockMaterial->Parent, this);
+			SwirlMaterial->CopyParameterOverrides(RockMaterial);
+			SwirlMaterial->SetScalarParameterValue(PrimeParameter, 0.f);
+		}
+		const FTransform Hidden(FQuat::Identity, Core, FVector::ZeroVector);
+		for (int32 MeshIndex = 0; MeshIndex < MeshCount; ++MeshIndex)
+		{
+			UInstancedStaticMeshComponent* const Pebbles = NewObject<UInstancedStaticMeshComponent>(this);
+			Pebbles->SetMobility(EComponentMobility::Movable);
+			Pebbles->SetStaticMesh(FractureChunks[MeshIndex]);
+			Pebbles->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Pebbles->SetCanEverAffectNavigation(false);
+			Pebbles->SetGenerateOverlapEvents(false);
+			Pebbles->SetCastShadow(true);
+			Pebbles->SetReceivesDecals(false);
+			Pebbles->SetHasPerInstancePrevTransforms(true);
+			Pebbles->RegisterComponent();
+			Pebbles->SetWorldTransform(FTransform::Identity);
+			if (SwirlMaterial)
+			{
+				for (int32 Slot = 0; Slot < Pebbles->GetNumMaterials(); ++Slot)
+				{
+					Pebbles->SetMaterial(Slot, SwirlMaterial);
+				}
+			}
+			TArray<FTransform> Instances;
+			Instances.Init(Hidden, MeshInstances[MeshIndex]);
+			Pebbles->AddInstances(Instances, false, true);
+			SwirlPebbleMeshes.Add(Pebbles);
+			SwirlPrevTransforms.Add(Instances);
+		}
+	}
+	// 그리는 것들: 굴절 띠(돌멩이마다, 큰 돌일수록 넓게) / 먼지 덩이 / 바람결.
+	if (FormSettings.SwirlWarpMaterial || NumPuffs > 0 || NumStreaks > 0)
+	{
+		SwirlTrails = NewObject<UProceduralMeshComponent>(this);
+		SwirlTrails->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		SwirlTrails->SetCanEverAffectNavigation(false);
+		SwirlTrails->SetCastShadow(false);
+		SwirlTrails->RegisterComponent();
+		SwirlTrails->SetWorldTransform(FTransform::Identity);
+		int32 Section = 0;
+		SwirlWarpSection = SwirlPuffSection = SwirlStreakSection = INDEX_NONE;
+		if (FormSettings.SwirlWarpMaterial && NumPebbles > 0)
+		{
+			const int32 NumVerts = NumPebbles * TrailPoints * 2;
+			TArray<FVector> Vertices;
+			Vertices.Init(Core, NumVerts);
+			TArray<FVector2D> UV0;
+			UV0.SetNumUninitialized(NumVerts);
+			TArray<int32> Triangles;
+			Triangles.Reserve(NumPebbles * (TrailPoints - 1) * 6);
+			for (int32 Mote = 0; Mote < NumPebbles; ++Mote)
+			{
+				for (int32 Point = 0; Point < TrailPoints; ++Point)
+				{
+					const int32 V = (Mote * TrailPoints + Point) * 2;
+					const float U = static_cast<float>(Point) / (TrailPoints - 1);
+					UV0[V] = FVector2D(U, 0.f);
+					UV0[V + 1] = FVector2D(U, 1.f);
+					if (Point + 1 < TrailPoints)
+					{
+						Triangles.Append({ V, V + 2, V + 1, V + 1, V + 2, V + 3 });
+					}
+				}
+			}
+			TArray<FVector> Normals;
+			Normals.Init(FVector::UpVector, NumVerts);
+			TArray<FProcMeshTangent> Tangents;
+			Tangents.Init(FProcMeshTangent(FVector::ForwardVector, false), NumVerts);
+			TArray<FLinearColor> Colors;
+			Colors.Init(FLinearColor::Transparent, NumVerts);
+			SwirlTrails->CreateMeshSection_LinearColor(Section, Vertices, Triangles, Normals, UV0, Colors, Tangents, false);
+			SwirlTrails->SetMaterial(Section, FormSettings.SwirlWarpMaterial);
+			SwirlWarpSection = Section++;
+		}
+		if (NumPuffs > 0)
+		{
+			CreateQuadSection(*SwirlTrails, Section, Core, PuffUVs, FormSettings.SwirlDustMaterial);
+			SwirlPuffSection = Section++;
+		}
+		if (NumStreaks > 0)
+		{
+			CreateQuadSection(*SwirlTrails, Section, Core, StreakUVs, FormSettings.SwirlStreakMaterial);
+			SwirlStreakSection = Section++;
+		}
+	}
+}
+
+void AknightMonsterCrystal::UpdateSwirl(float DeltaSeconds)
+{
+	using namespace knightRockSwirl;
+	if (SwirlMotes.IsEmpty())
+	{
+		return;
+	}
+	SwirlRealAge += DeltaSeconds;
+	const float Tempo = GetSwirlTempo();
+	SwirlAge += DeltaSeconds * Tempo;
+	for (int32 Index = PendingTrickles.Num() - 1; Index >= 0; --Index)
+	{
+		if (PendingTrickles[Index].Key <= SwirlRealAge)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, FormSettings.WallTrickleEffect, PendingTrickles[Index].Value.GetLocation(),
+				PendingTrickles[Index].Value.Rotator(), FVector(FormSettings.WallTrickleScale));
+			PendingTrickles.RemoveAtSwap(Index);
+		}
+	}
+	if (CoreLight)
+	{
+		// 박자를 따라 세지고(뭉치기 끝·섬광이 가장 밝다), 낮게 일렁인다.
+		const float Peak = FMath::Max(FormSettings.SwirlTempoPeak, 0.05f);
+		const float Flicker = 0.85f + 0.1f * FMath::Sin(SwirlRealAge * 23.f) + 0.05f * FMath::Sin(SwirlRealAge * 61.f);
+		CoreLight->SetIntensity(FormSettings.CoreLightIntensity * FMath::Clamp(Tempo / Peak, 0.f, 1.f) * Flicker);
+	}
+	FVector Camera = SwirlCenter + FVector(0.f, 0.f, 1000.f);
+	if (const APlayerCameraManager* const CameraManager = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		Camera = CameraManager->GetCameraLocation();
+	}
+	const FVector RockScale = GetActorScale3D();
+	TArray<TArray<FTransform>> PebbleTransforms;
+	PebbleTransforms.SetNum(SwirlPebbleMeshes.Num());
+	for (int32 MeshIndex = 0; MeshIndex < SwirlPebbleMeshes.Num(); ++MeshIndex)
+	{
+		const int32 Count = SwirlPebbleMeshes[MeshIndex] ? SwirlPebbleMeshes[MeshIndex]->GetInstanceCount() : 0;
+		PebbleTransforms[MeshIndex].Init(FTransform(FQuat::Identity, SwirlCenter, FVector::ZeroVector), Count);
+	}
+	// 섹션별 꼭짓점(안 보이는 것은 가운데에 접어 둔다).
+	auto MakeArrays = [this](int32 Section, TArray<FVector>& Vertices, TArray<FVector>& Normals, TArray<FProcMeshTangent>& Tangents, TArray<FLinearColor>& Colors)
+	{
+		if (Section == INDEX_NONE || !SwirlTrails)
+		{
+			return false;
+		}
+		const int32 Num = SwirlTrails->GetProcMeshSection(Section)->ProcVertexBuffer.Num();
+		Vertices.Init(SwirlCenter, Num);
+		Normals.Init(FVector::UpVector, Num);
+		Tangents.Init(FProcMeshTangent(FVector::ForwardVector, false), Num);
+		Colors.Init(FLinearColor::Transparent, Num);
+		return true;
+	};
+	TArray<FVector> WarpVertices, PuffVertices, StreakVertices;
+	TArray<FVector> WarpNormals, PuffNormals, StreakNormals;
+	TArray<FProcMeshTangent> WarpTangents, PuffTangents, StreakTangents;
+	TArray<FLinearColor> WarpColors, PuffColors, StreakColors;
+	const bool bWarp = MakeArrays(SwirlWarpSection, WarpVertices, WarpNormals, WarpTangents, WarpColors);
+	const bool bPuffs = MakeArrays(SwirlPuffSection, PuffVertices, PuffNormals, PuffTangents, PuffColors);
+	const bool bStreaks = MakeArrays(SwirlStreakSection, StreakVertices, StreakNormals, StreakTangents, StreakColors);
+
+	bool bAnyLeft = false;
+	int32 PebbleIndex = 0;
+	FVector Points[TrailPoints];
+	for (FSwirlMote& Mote : SwirlMotes)
+	{
+		const bool bPebble = Mote.Kind == ESwirlKind::Pebble;
+		const int32 MyPebble = bPebble ? PebbleIndex++ : INDEX_NONE;
+		if (Mote.Start > SwirlStopAge)
+		{
+			Mote.bShown = false;
+			continue;
+		}
+		const float Age = SwirlAge - Mote.Start;
+		const float Duration = FMath::Max(Mote.Duration, 0.01f);
+		const float S = Age / Duration;
+		const float End = Mote.FlingAt > 0.f ? Mote.FlingAt + 1.3f / Duration : 1.f;
+		bAnyLeft |= S < End;
+		if (S < 0.f || S >= End)
+		{
+			Mote.bShown = false;
+			continue;
+		}
+		const FVector Head = GetMotePoint(Mote, S);
+		const FVector ToCamera = (Camera - Head).GetSafeNormal();
+		if (bPebble)
+		{
+			if (Mote.bFloor && !Mote.bLifted)
+			{
+				Mote.bLifted = true;
+				// 벽에서 뜯길 때만 흙이 부스러진다(바닥에서는 풀 무더기처럼 보여서 뺀다).
+				if (FormSettings.SwirlLiftEffect && Mote.SurfaceNormal.Z < 0.7f)
+				{
+					UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, FormSettings.SwirlLiftEffect, GetSwirlPoint(Mote, 0.f),
+						FRotationMatrix::MakeFromX(Mote.SurfaceNormal).Rotator(), FVector(FormSettings.SwirlLiftScale * (Mote.bBig ? 1.6f : 1.f)));
+				}
+			}
+			// 나타날 때 커지고, 바위에 닿기 직전 빨려 들어 줄어든다(튕겨 나간 것은 떨어지며 사라진다).
+			const float Fade = Mote.FlingAt > 0.f && S > Mote.FlingAt ? 1.f - FMath::SmoothStep(End - 0.25f / Duration, End, S) : 1.f - FMath::SmoothStep(0.9f, 1.f, S);
+			const float Size = Mote.Scale * FMath::SmoothStep(0.f, 0.06f, S) * Fade;
+			if (PebbleTransforms.IsValidIndex(Mote.MeshIndex) && PebbleTransforms[Mote.MeshIndex].IsValidIndex(Mote.Instance))
+			{
+				PebbleTransforms[Mote.MeshIndex][Mote.Instance] = FTransform(FQuat(Mote.SpinAxis, FMath::DegreesToRadians(Mote.SpinRate * Age)), Head, RockScale * Size);
+				// 막 나타난 것은 이전 변환을 지금과 같게 둬서 가운데에서 늘어나는 블러가 생기지 않게 한다.
+				if (!Mote.bShown && SwirlPrevTransforms.IsValidIndex(Mote.MeshIndex) && SwirlPrevTransforms[Mote.MeshIndex].IsValidIndex(Mote.Instance))
+				{
+					SwirlPrevTransforms[Mote.MeshIndex][Mote.Instance] = PebbleTransforms[Mote.MeshIndex][Mote.Instance];
+				}
+			}
+			Mote.bShown = true;
+			// 굴절 띠: 큰 돌 뒤로 짧게(보통 돌은 가늘게), 지나온 자리를 궤도식으로 다시 짚어 매끈하다.
+			if (bWarp && !(Mote.FlingAt > 0.f && S > Mote.FlingAt))
+			{
+				const float Width = FormSettings.SwirlWarpWidth * (Mote.bBig ? 1.f : 0.35f);
+				const float Alpha = FMath::SmoothStep(0.f, 0.1f, S) * (1.f - FMath::SmoothStep(0.85f, 1.f, S));
+				const float Step = FormSettings.SwirlTrailTime * (Mote.bBig ? 1.f : 0.6f) / Duration / (TrailPoints - 1);
+				for (int32 Point = 0; Point < TrailPoints; ++Point)
+				{
+					Points[Point] = Point == 0 ? Head : GetSwirlPoint(Mote, FMath::Max(S - Step * Point, 0.f));
+				}
+				for (int32 Point = 0; Point < TrailPoints; ++Point)
+				{
+					const float T = static_cast<float>(Point) / (TrailPoints - 1);
+					const FVector Along = Points[FMath::Max(Point - 1, 0)] - Points[FMath::Min(Point + 1, TrailPoints - 1)];
+					const FVector Facing = (Camera - Points[Point]).GetSafeNormal();
+					const FVector Side = FVector::CrossProduct(Along, Facing).GetSafeNormal() * Width * (1.f - 0.5f * T) * 0.5f;
+					const int32 V = (MyPebble * TrailPoints + Point) * 2;
+					WarpVertices[V] = Points[Point] - Side;
+					WarpVertices[V + 1] = Points[Point] + Side;
+					WarpNormals[V] = WarpNormals[V + 1] = Facing;
+					WarpTangents[V] = WarpTangents[V + 1] = FProcMeshTangent(-Along.GetSafeNormal(), false);
+					WarpColors[V] = WarpColors[V + 1] = FLinearColor(1.f, 1.f, 1.f, S - Step * Point >= 0.f ? Alpha * FMath::Pow(1.f - T, 1.5f) : 0.f);
+				}
+			}
+			continue;
+		}
+		// 먼지 덩이·바람결: 화면에서 움직이는 방향으로 늘인 사각형.
+		const FVector Velocity = Head - GetSwirlPoint(Mote, FMath::Max(S - 0.02f, 0.f));
+		FVector Along = Velocity - ToCamera * FVector::DotProduct(Velocity, ToCamera);
+		Along = Along.IsNearlyZero() ? FVector::CrossProduct(ToCamera, FVector::UpVector).GetSafeNormal() : Along.GetSafeNormal();
+		const FVector Across = FVector::CrossProduct(ToCamera, Along).GetSafeNormal();
+		const float Speed = Velocity.Size() / (0.02f * Duration);
+		if (Mote.Kind == ESwirlKind::Puff && bPuffs)
+		{
+			// 커지며 짙어졌다가 가운데에 닿기 전 옅어진다. 빠를수록 길게 끌린다.
+			const float Size = Mote.Scale * FMath::Lerp(1.f, 0.6f, S);
+			const float Stretch = 1.f + FMath::Min(Speed / 2500.f, 1.5f);
+			const float Alpha = FormSettings.SwirlDustOpacity * FMath::SmoothStep(0.f, 0.08f, S) * (1.f - FMath::SmoothStep(0.65f, 1.f, S));
+			WriteQuad(PuffVertices, PuffNormals, PuffTangents, PuffColors, Mote.Instance, Head, Along * Size * Stretch * 0.5f, Across * Size * 0.5f, ToCamera,
+				FLinearColor(Mote.Tint.R, Mote.Tint.G, Mote.Tint.B, Alpha));
+		}
+		else if (Mote.Kind == ESwirlKind::Streak && bStreaks)
+		{
+			const float Alpha = FormSettings.SwirlStreakOpacity * FMath::SmoothStep(0.f, 0.15f, S) * (1.f - FMath::SmoothStep(0.75f, 1.f, S));
+			WriteQuad(StreakVertices, StreakNormals, StreakTangents, StreakColors, Mote.Instance, Head, Along * Mote.Scale * 0.5f, Across * Mote.Scale * 0.12f, ToCamera,
+				FLinearColor(Mote.Tint.R, Mote.Tint.G, Mote.Tint.B, Alpha));
+		}
+	}
+	for (int32 MeshIndex = 0; MeshIndex < SwirlPebbleMeshes.Num(); ++MeshIndex)
+	{
+		if (SwirlPebbleMeshes[MeshIndex] && !PebbleTransforms[MeshIndex].IsEmpty() && SwirlPrevTransforms.IsValidIndex(MeshIndex))
+		{
+			SwirlPebbleMeshes[MeshIndex]->BatchUpdateInstancesTransforms(0, PebbleTransforms[MeshIndex], SwirlPrevTransforms[MeshIndex], true, true, false);
+			SwirlPrevTransforms[MeshIndex] = PebbleTransforms[MeshIndex];
+		}
+	}
+	if (bWarp)
+	{
+		SwirlTrails->UpdateMeshSection_LinearColor(SwirlWarpSection, WarpVertices, WarpNormals, TArray<FVector2D>(), WarpColors, WarpTangents);
+	}
+	if (bPuffs)
+	{
+		SwirlTrails->UpdateMeshSection_LinearColor(SwirlPuffSection, PuffVertices, PuffNormals, TArray<FVector2D>(), PuffColors, PuffTangents);
+	}
+	if (bStreaks)
+	{
+		SwirlTrails->UpdateMeshSection_LinearColor(SwirlStreakSection, StreakVertices, StreakNormals, TArray<FVector2D>(), StreakColors, StreakTangents);
+	}
+	// 섬광 뒤 남은 것이 다 빨려 들면 정리한다.
+	if (!bAnyLeft && SwirlAge > SwirlStopAge)
+	{
+		StopSwirl();
+	}
+}
+
+void AknightMonsterCrystal::StopSwirl()
+{
+	for (UInstancedStaticMeshComponent* const Pebbles : SwirlPebbleMeshes)
+	{
+		if (Pebbles)
+		{
+			Pebbles->DestroyComponent();
+		}
+	}
+	SwirlPebbleMeshes.Reset();
+	SwirlPrevTransforms.Reset();
+	if (SwirlTrails)
+	{
+		SwirlTrails->DestroyComponent();
+		SwirlTrails = nullptr;
+	}
+	SwirlWarpSection = SwirlPuffSection = SwirlStreakSection = INDEX_NONE;
+	PendingTrickles.Reset();
+	if (CoreLight)
+	{
+		CoreLight->DestroyComponent();
+		CoreLight = nullptr;
+	}
+	SwirlMotes.Reset();
+	SwirlMaterial = nullptr;
+}
+
+void AknightMonsterCrystal::BeginFlightFx()
+{
+	using namespace knightRockSwirl;
+	WakeDistance = TailDistance = ShedDistance = 0.f;
+	ApproachLinger = -1.f;
+	// 먼지 덩이(지면 후류·흙 꼬리)와 털려 떨어지는 부스러기. 칸은 돌려 쓰고(가장 오래된 것을 덮는다), 바위가 남아 있는 동안 다시 쓴다.
+	if (Impact.FlightDustMaterial && !FlightDust)
+	{
+		FlightDust = NewObject<UProceduralMeshComponent>(this);
+		FlightDust->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		FlightDust->SetCanEverAffectNavigation(false);
+		FlightDust->SetCastShadow(false);
+		FlightDust->RegisterComponent();
+		FlightDust->SetWorldTransform(FTransform::Identity);
+		TArray<FVector4f> UVs;
+		for (int32 Index = 0; Index < FlightPuffCapacity; ++Index)
+		{
+			const bool bFlipU = FMath::RandBool();
+			const bool bFlipV = FMath::RandBool();
+			UVs.Add(FVector4f(bFlipU ? 1.f : 0.f, bFlipV ? 1.f : 0.f, bFlipU ? 0.f : 1.f, bFlipV ? 0.f : 1.f));
+		}
+		CreateQuadSection(*FlightDust, 0, GetActorLocation(), UVs, Impact.FlightDustMaterial);
+		FlightPuffs.SetNum(FlightPuffCapacity);
+	}
+	if (!FlightChips && FractureChunks.Num() > 0 && FractureChunks[0])
+	{
+		FlightChips = NewObject<UInstancedStaticMeshComponent>(this);
+		FlightChips->SetMobility(EComponentMobility::Movable);
+		FlightChips->SetStaticMesh(FractureChunks[0]);
+		FlightChips->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		FlightChips->SetCanEverAffectNavigation(false);
+		FlightChips->SetGenerateOverlapEvents(false);
+		FlightChips->SetCastShadow(true);
+		FlightChips->SetReceivesDecals(false);
+		FlightChips->SetHasPerInstancePrevTransforms(true);
+		FlightChips->RegisterComponent();
+		FlightChips->SetWorldTransform(FTransform::Identity);
+		if (UMaterialInstanceDynamic* const RockMaterial = Materials.IsValidIndex(0) ? Materials[0].Get() : nullptr)
+		{
+			UMaterialInstanceDynamic* const ChipMaterial = UMaterialInstanceDynamic::Create(RockMaterial->Parent, this);
+			ChipMaterial->CopyParameterOverrides(RockMaterial);
+			ChipMaterial->SetScalarParameterValue(PrimeParameter, 0.f);
+			for (int32 Slot = 0; Slot < FlightChips->GetNumMaterials(); ++Slot)
+			{
+				FlightChips->SetMaterial(Slot, ChipMaterial);
+			}
+		}
+		TArray<FTransform> Hidden;
+		Hidden.Init(FTransform(FQuat::Identity, GetActorLocation(), FVector::ZeroVector), FlightChipCapacity);
+		FlightChips->AddInstances(Hidden, false, true);
+		FlightChipPrev = Hidden;
+		FlightChipMotes.SetNum(FlightChipCapacity);
+	}
+	// 접근 압박: 내 카메라에 시야각·떨림 모디파이어를 건다(세기는 거리로 매 프레임).
+	if (APlayerCameraManager* const CameraManager = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		if (!ApproachModifier.IsValid() && Impact.ApproachFOV + Impact.ApproachShake > 0.f)
+		{
+			if (UknightRockApproachCameraModifier* const Modifier = Cast<UknightRockApproachCameraModifier>(
+				CameraManager->AddNewCameraModifier(UknightRockApproachCameraModifier::StaticClass())))
+			{
+				Modifier->FOVAmount = Impact.ApproachFOV;
+				Modifier->ShakeAngle = Impact.ApproachShake;
+				Modifier->Strength = 0.f;
+				ApproachModifier = Modifier;
+			}
+		}
+	}
+}
+
+void AknightMonsterCrystal::SpawnFlightPuff(const FVector& Location, const FVector& Velocity, float Size, float Grow, float Life, float Opacity)
+{
+	if (FlightPuffs.IsEmpty())
+	{
+		return;
+	}
+	FFlightMote& Mote = FlightPuffs[NextFlightPuff];
+	NextFlightPuff = (NextFlightPuff + 1) % FlightPuffs.Num();
+	Mote.Location = Location;
+	Mote.Velocity = Velocity;
+	Mote.Age = 0.f;
+	Mote.Life = Life;
+	Mote.Size = Size;
+	Mote.Grow = Grow;
+	Mote.Opacity = Opacity;
+	const float Shade = FMath::FRandRange(0.8f, 1.15f);
+	Mote.Tint = FLinearColor(Impact.FlightDustColor.R * Shade, Impact.FlightDustColor.G * Shade, Impact.FlightDustColor.B * Shade, 1.f);
+}
+
+void AknightMonsterCrystal::SpawnFlightChip(const FVector& Location, const FVector& Velocity)
+{
+	if (FlightChipMotes.IsEmpty())
+	{
+		return;
+	}
+	FFlightMote& Mote = FlightChipMotes[NextFlightChip];
+	NextFlightChip = (NextFlightChip + 1) % FlightChipMotes.Num();
+	Mote.Location = Location;
+	Mote.Velocity = Velocity;
+	Mote.Age = 0.f;
+	Mote.Life = FMath::FRandRange(0.9f, 1.4f);
+	Mote.Size = FMath::FRandRange(Impact.ShedScale.X, Impact.ShedScale.Y);
+	Mote.Spin = FMath::FRandRange(500.f, 1400.f);
+	Mote.SpinAxis = FMath::VRand();
+	Mote.bShown = false;
+}
+
+void AknightMonsterCrystal::EmitFlightFx(const FVector& PreviousCenter, const FVector& Center)
+{
+	UWorld* const World = GetWorld();
+	const FVector Step = Center - PreviousCenter;
+	const float Moved = Step.Size();
+	if (!World || Moved <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+	const FVector Forward = Step / Moved;
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal();
+	const float Radius = Impact.BodyRadius;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockFlightWake), false, this);
+	// 지면 후류: 바위 아래 바닥에서 흙먼지가 양옆·뒤로 밀려 일어난다. 낮게 날수록 진하다.
+	if (Impact.WakeSpacing > 0.f)
+	{
+		WakeDistance += Moved;
+		while (WakeDistance >= Impact.WakeSpacing)
+		{
+			WakeDistance -= Impact.WakeSpacing;
+			const FVector At = Center - Forward * WakeDistance;
+			FHitResult Floor;
+			if (World->LineTraceSingleByObjectType(Floor, At, At - FVector::UpVector * Impact.WakeHeight, FCollisionObjectQueryParams(ECC_WorldStatic), Query))
+			{
+				const float Low = 1.f - Floor.Distance / FMath::Max(Impact.WakeHeight, 1.f);
+				for (const float Sign : { -1.f, 1.f })
+				{
+					const FVector Out = Side * Sign;
+					const FVector Spot = Floor.ImpactPoint + Out * FMath::FRandRange(0.f, Radius * 0.6f) + FVector::UpVector * 60.f;
+					const FVector Velocity = Out * FMath::FRandRange(700.f, 1300.f) * Low + Forward * FMath::FRandRange(500.f, 1100.f) + FVector::UpVector * FMath::FRandRange(80.f, 260.f);
+					SpawnFlightPuff(Spot, Velocity, FMath::FRandRange(Impact.WakeSize.X, Impact.WakeSize.Y), 1.8f, FMath::FRandRange(1.1f, 1.7f), Impact.WakeOpacity * Low);
+				}
+			}
+		}
+	}
+	// 흙 꼬리: 바위 뒤로 굵게 끌리며 퍼진다(바위를 조금 늦게 따라온다).
+	if (Impact.TailSpacing > 0.f)
+	{
+		TailDistance += Moved;
+		while (TailDistance >= Impact.TailSpacing)
+		{
+			TailDistance -= Impact.TailSpacing;
+			const FVector At = Center - Forward * (TailDistance + Radius * 0.6f) + FMath::VRand() * Radius * 0.35f;
+			SpawnFlightPuff(At, Forward * FMath::FRandRange(600.f, 1400.f) + FMath::VRand() * 200.f, FMath::FRandRange(Impact.TailSize.X, Impact.TailSize.Y), 1.4f,
+				FMath::FRandRange(0.6f, 1.f), Impact.TailOpacity);
+		}
+	}
+	// 부스러기: 바위 겉에서 흙덩이·잔돌이 털려 뒤로 처지며 떨어진다.
+	if (Impact.ShedSpacing > 0.f)
+	{
+		ShedDistance += Moved;
+		while (ShedDistance >= Impact.ShedSpacing)
+		{
+			ShedDistance -= Impact.ShedSpacing;
+			const FVector Offset = (FMath::VRand() - Forward * 0.5f).GetSafeNormal() * Radius * FMath::FRandRange(0.5f, 0.85f);
+			SpawnFlightChip(Center - Forward * ShedDistance + Offset, Forward * Impact.Speed * FMath::FRandRange(0.55f, 0.8f) + Offset.GetSafeNormal() * FMath::FRandRange(200.f, 500.f));
+		}
+	}
+}
+
+bool AknightMonsterCrystal::UpdateFlightFx(float DeltaSeconds)
+{
+	using namespace knightRockSwirl;
+	bool bAlive = false;
+	FVector Camera = GetActorLocation() + FVector(0.f, 0.f, 1000.f);
+	if (const APlayerCameraManager* const CameraManager = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		Camera = CameraManager->GetCameraLocation();
+	}
+	// 접근 압박·도플러: 날아오는 동안 바위와 카메라 거리로 세기를 정하고, 박힌 뒤 잠깐 남았다가 걷어 낸다.
+	if (UknightRockApproachCameraModifier* const Modifier = ApproachModifier.Get())
+	{
+		if (ThrowPhase == EThrowPhase::Flying)
+		{
+			const float Distance = FVector::Dist(GetCenter(), Camera);
+			Modifier->Strength = 1.f - FMath::SmoothStep(Impact.ApproachRadius * 0.15f, Impact.ApproachRadius, static_cast<float>(Distance));
+			bAlive = true;
+		}
+		else
+		{
+			if (ApproachLinger < 0.f)
+			{
+				ApproachLinger = 0.f;
+			}
+			ApproachLinger += DeltaSeconds;
+			Modifier->Strength = 0.f;
+			if (ApproachLinger > 0.6f)
+			{
+				if (APlayerCameraManager* const CameraManager = UGameplayStatics::GetPlayerCameraManager(this, 0))
+				{
+					CameraManager->RemoveCameraModifier(Modifier);
+				}
+				ApproachModifier.Reset();
+			}
+			else
+			{
+				bAlive = true;
+			}
+		}
+	}
+	if (FlightDust)
+	{
+		const int32 NumVerts = FlightPuffs.Num() * 4;
+		TArray<FVector> Vertices;
+		Vertices.Init(GetActorLocation(), NumVerts);
+		TArray<FVector> Normals;
+		Normals.Init(FVector::UpVector, NumVerts);
+		TArray<FProcMeshTangent> Tangents;
+		Tangents.Init(FProcMeshTangent(FVector::ForwardVector, false), NumVerts);
+		TArray<FLinearColor> Colors;
+		Colors.Init(FLinearColor::Transparent, NumVerts);
+		bool bAnyPuff = false;
+		for (int32 Index = 0; Index < FlightPuffs.Num(); ++Index)
+		{
+			FFlightMote& Mote = FlightPuffs[Index];
+			if (Mote.Age >= Mote.Life)
+			{
+				continue;
+			}
+			Mote.Age += DeltaSeconds;
+			// 공기 저항으로 빠르게 느려지며 퍼진다.
+			Mote.Location += Mote.Velocity * DeltaSeconds;
+			Mote.Velocity *= FMath::Exp(-2.6f * DeltaSeconds);
+			const float T = FMath::Clamp(Mote.Age / FMath::Max(Mote.Life, 0.01f), 0.f, 1.f);
+			if (T >= 1.f)
+			{
+				continue;
+			}
+			bAnyPuff = true;
+			const float Size = Mote.Size * (1.f + Mote.Grow * (1.f - FMath::Square(1.f - T)));
+			const float Alpha = Mote.Opacity * FMath::SmoothStep(0.f, 0.1f, T) * (1.f - FMath::SmoothStep(0.35f, 1.f, T));
+			const FVector ToCamera = (Camera - Mote.Location).GetSafeNormal();
+			FVector Along = Mote.Velocity - ToCamera * FVector::DotProduct(Mote.Velocity, ToCamera);
+			const float Stretch = 1.f + FMath::Min(Along.Size() / 2500.f, 0.8f);
+			Along = Along.IsNearlyZero() ? FVector::CrossProduct(ToCamera, FVector::UpVector).GetSafeNormal() : Along.GetSafeNormal();
+			const FVector Across = FVector::CrossProduct(ToCamera, Along).GetSafeNormal();
+			WriteQuad(Vertices, Normals, Tangents, Colors, Index, Mote.Location, Along * Size * Stretch * 0.5f, Across * Size * 0.5f, ToCamera,
+				FLinearColor(Mote.Tint.R, Mote.Tint.G, Mote.Tint.B, Alpha));
+		}
+		if (bAnyPuff || bFlightDustDirty)
+		{
+			FlightDust->UpdateMeshSection_LinearColor(0, Vertices, Normals, TArray<FVector2D>(), Colors, Tangents);
+			bFlightDustDirty = bAnyPuff;
+		}
+		bAlive |= bAnyPuff;
+	}
+	if (FlightChips)
+	{
+		TArray<FTransform> Transforms;
+		Transforms.Init(FTransform(FQuat::Identity, GetActorLocation(), FVector::ZeroVector), FlightChipMotes.Num());
+		bool bAnyChip = false;
+		const FVector RockScale = GetActorScale3D();
+		for (int32 Index = 0; Index < FlightChipMotes.Num(); ++Index)
+		{
+			FFlightMote& Mote = FlightChipMotes[Index];
+			if (Mote.Age >= Mote.Life)
+			{
+				Mote.bShown = false;
+				continue;
+			}
+			Mote.Age += DeltaSeconds;
+			Mote.Velocity.Z -= 1500.f * DeltaSeconds;
+			Mote.Velocity *= FMath::Exp(-0.8f * DeltaSeconds);
+			Mote.Location += Mote.Velocity * DeltaSeconds;
+			const float T = Mote.Age / FMath::Max(Mote.Life, 0.01f);
+			if (T >= 1.f)
+			{
+				Mote.bShown = false;
+				continue;
+			}
+			bAnyChip = true;
+			const float Size = Mote.Size * (1.f - FMath::SmoothStep(0.75f, 1.f, T));
+			Transforms[Index] = FTransform(FQuat(Mote.SpinAxis, FMath::DegreesToRadians(Mote.Spin * Mote.Age)), Mote.Location, RockScale * Size);
+			if (!Mote.bShown && FlightChipPrev.IsValidIndex(Index))
+			{
+				FlightChipPrev[Index] = Transforms[Index];
+			}
+			Mote.bShown = true;
+		}
+		if (bAnyChip || bFlightChipsDirty)
+		{
+			FlightChips->BatchUpdateInstancesTransforms(0, Transforms, FlightChipPrev, true, true, false);
+			FlightChipPrev = Transforms;
+			bFlightChipsDirty = bAnyChip;
+		}
+		bAlive |= bAnyChip;
+	}
+	return bAlive;
+}
+
+void AknightMonsterCrystal::PlayScaledCameraShake(TSubclassOf<UCameraShakeBase> Shake, const FVector& Epicenter, float InnerRadius, float OuterRadius, float Scale) const
+{
+	UWorld* const World = GetWorld();
+	if (!Shake || !World || Scale <= 0.f)
+	{
+		return;
+	}
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		APlayerController* const Controller = It->Get();
+		APlayerCameraManager* const Camera = Controller ? Controller->PlayerCameraManager.Get() : nullptr;
+		if (!Camera || !Controller->IsLocalController())
+		{
+			continue;
+		}
+		const float Distance = FVector::Dist(Camera->GetCameraLocation(), Epicenter);
+		const float Falloff = Distance <= InnerRadius ? 1.f : 1.f - FMath::Clamp((Distance - InnerRadius) / FMath::Max(OuterRadius - InnerRadius, 1.f), 0.f, 1.f);
+		if (Falloff > 0.f)
+		{
+			Camera->StartCameraShake(Shake, Scale * Falloff);
+		}
+	}
+}
+
+void AknightMonsterCrystal::Crumble()
+{
+	// 이미 터졌거나 부서진 바위는 건너뛴다(떠 있는 바위는 Broken이어도 부순다).
+	if (IsActorBeingDestroyed() || (State == EknightCrystalState::Broken && !IsAirborne()))
+	{
+		return;
+	}
+	GetWorldTimerManager().ClearTimer(StateTimer);
+	GetWorldTimerManager().ClearTimer(ThrownLifeTimer);
+	FinishRegrow();
+	const bool bWasForming = ThrowPhase == EThrowPhase::Forming;
+	ThrowPhase = EThrowPhase::None;
+	GlowFadeAge = -1.f;
+	StopThrowAudio();
+	StopFormEffects();
+	// 뭉치는 중이었으면 아직 바위 모양이 없으니 조각을 튕기지 않는다.
+	if (!bWasForming)
+	{
+		SpawnChunks(GetActorLocation());
+	}
+	SetState(EknightCrystalState::Broken);
+	Prime = 0.f;
+	Contamination = 0.f;
+	UpdateMaterial();
+	Mesh->SetVisibility(false, true);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	if (RegrowLandEffect)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, RegrowLandEffect, GetActorLocation(), GetActorRotation(), FVector(RegrowLandEffectScale));
+	}
+	FadeCrater();
+	UE_LOG(LogknightAI, Log, TEXT("%s: crumbled."), *GetName());
+	SetLifeSpan(Chunks.IsEmpty() ? 0.1f : ChunkLifetime + ChunkShrinkTime + 0.1f);
 }
 
 bool AknightMonsterCrystal::Absorb()
@@ -230,8 +1959,9 @@ bool AknightMonsterCrystal::Absorb()
 	Mesh->SetVisibility(false, true);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	UE_LOG(LogknightAI, Log, TEXT("%s: absorbed."), *GetName());
-	if (bSeed)
+	if (bThrown)
 	{
+		FadeCrater();
 		SetLifeSpan(0.1f);
 		return true;
 	}
@@ -241,9 +1971,9 @@ bool AknightMonsterCrystal::Absorb()
 
 void AknightMonsterCrystal::Restore()
 {
-	if (bSeed)
+	if (bThrown)
 	{
-		Destroy();
+		Crumble();
 		return;
 	}
 	GetWorldTimerManager().ClearTimer(StateTimer);
@@ -426,15 +2156,11 @@ void AknightMonsterCrystal::Tick(float DeltaSeconds)
 	{
 		Prime = PrimeTime > 0.f ? FMath::Min(1.f, Prime + DeltaSeconds / PrimeTime) : 1.f;
 	}
-	if (SeedGrowth < 1.f)
-	{
-		SeedGrowth = FMath::Min(1.f, SeedGrowth + DeltaSeconds / SeedGrowTime);
-		SetActorScale3D(FullScale * FMath::Lerp(0.05f, 1.f, FMath::InterpEaseOut(0.f, 1.f, SeedGrowth, 2.f)));
-	}
+	const bool bThrowing = UpdateThrow(DeltaSeconds) | UpdateFlightFx(DeltaSeconds);
 	const bool bRegrowing = UpdateRegrow(DeltaSeconds);
 	UpdateMaterial();
 	const bool bChunksAlive = UpdateChunks(DeltaSeconds);
-	if (Contamination == TargetContamination && State != EknightCrystalState::Priming && SeedGrowth >= 1.f && !bChunksAlive && !bRegrowing)
+	if (Contamination == TargetContamination && State != EknightCrystalState::Priming && !bThrowing && !bChunksAlive && !bRegrowing)
 	{
 		SetActorTickEnabled(false);
 	}
@@ -623,9 +2349,10 @@ void AknightMonsterCrystal::Explode()
 	}
 	HitMonsters();
 	UE_LOG(LogknightAI, Log, TEXT("%s: exploded (radius %.0f)."), *GetName(), ExplosionRadius);
-	if (bSeed)
+	if (bThrown)
 	{
-		// 씨앗은 복구하지 않는다. 이펙트·피해 처리가 끝난 다음 프레임에 지운다(조각이 있으면 조각이 사라진 뒤).
+		FadeCrater();
+		// 던진 바위는 복구하지 않는다. 이펙트·피해 처리가 끝난 다음 프레임에 지운다(조각이 있으면 조각이 사라진 뒤).
 		SetLifeSpan(Chunks.IsEmpty() ? 0.1f : ChunkLifetime + ChunkShrinkTime + 0.1f);
 		return;
 	}
