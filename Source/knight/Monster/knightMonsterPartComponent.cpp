@@ -11,6 +11,7 @@
 #include "Engine/SkinnedAsset.h"
 #include "Engine/World.h"
 #include "GameplayEffect.h"
+#include "Interfaces/CombatInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterBreakPiece.h"
 #include "Monster/knightMonsterPartData.h"
@@ -201,6 +202,10 @@ bool UknightMonsterPartComponent::GetPartLocation(const FGameplayTag& PartTag, F
 
 void UknightMonsterPartComponent::ApplyPartDamage(FGameplayTag PartTag, float Damage, AActor* DamageInstigator)
 {
+	if (const ICombatInterface* const CombatOwner = Cast<ICombatInterface>(GetOwner()); CombatOwner && CombatOwner->IsDead())
+	{
+		return;
+	}
 	const int32 Index = FindPartIndex(PartTag);
 	const FknightMonsterPartDefinition* const Definition = GetDefinition(Index);
 	if (!Definition || Damage <= 0.f)
@@ -240,7 +245,9 @@ void UknightMonsterPartComponent::HandleDamaged(AActor* DamageInstigator, AActor
 	if (PartTag.IsValid())
 	{
 		KNIGHT_PERF_COUNT("Combat.PartHits", 1);
-		ApplyPartDamage(PartTag, Magnitude, DamageInstigator);
+		const UknightCoreAttributeSet* const CoreSet = BoundASC.IsValid() ? BoundASC->GetSet<UknightCoreAttributeSet>() : nullptr;
+		const float PartDamage = CoreSet && CoreSet->GetLastHitDamage() > 0.f ? CoreSet->GetLastHitDamage() : Magnitude;
+		ApplyPartDamage(PartTag, PartDamage, DamageInstigator);
 	}
 	else
 	{
@@ -259,6 +266,7 @@ void UknightMonsterPartComponent::BreakPart(int32 PartIndex, AActor* BreakInstig
 	PartStates[PartIndex].bBroken = true;
 	// 남은 체력을 함께 남겨, 한 판 플레이 로그로 부위가 전투의 어느 시점에 부서지는지(BreakDamage 조정) 본다.
 	const UknightCoreAttributeSet* const CoreSet = BoundASC.IsValid() ? BoundASC->GetSet<UknightCoreAttributeSet>() : nullptr;
+	const bool bLethalHit = CoreSet && CoreSet->GetHealth() <= 0.f;
 	const float HealthRatio = CoreSet && CoreSet->GetMaxHealth() > 0.f ? CoreSet->GetHealth() / CoreSet->GetMaxHealth() : -1.f;
 	UE_LOG(LogknightCombat, Log, TEXT("%s: part %s broken by %s (damage %.0f, monster health %.0f%%)."), *GetNameSafe(GetOwner()),
 		*Definition->PartTag.ToString(), *GetNameSafe(BreakInstigator), PartStates[PartIndex].DamageTaken, HealthRatio * 100.f);
@@ -296,15 +304,18 @@ void UknightMonsterPartComponent::BreakPart(int32 PartIndex, AActor* BreakInstig
 			Mesh->HideBoneByName(Definition->HideBoneOnBreak, PBO_Term);
 		}
 	}
-	if (Definition->BreakSound && !UknightCombatLibrary::IsShowcaseMuted(this))
+	if (!bLethalHit)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, Definition->BreakSound, BreakLocation);
+		if (Definition->BreakSound && !UknightCombatLibrary::IsShowcaseMuted(this))
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, Definition->BreakSound, BreakLocation);
+		}
+		UknightCameraModifier_RoarShockwave::AddBurstForLocalPlayers(GetWorld(), BreakLocation, Definition->BreakScreenShockwave);
 	}
-	UknightCameraModifier_RoarShockwave::AddBurstForLocalPlayers(GetWorld(), BreakLocation, Definition->BreakScreenShockwave);
 
 	if (UAbilitySystemComponent* const ASC = BoundASC.Get())
 	{
-		if (Definition->BreakEffect)
+		if (!bLethalHit && Definition->BreakEffect)
 		{
 			ASC->ApplyGameplayEffectToSelf(Definition->BreakEffect->GetDefaultObject<UGameplayEffect>(), 1.f, ASC->MakeEffectContext());
 		}
@@ -323,18 +334,21 @@ void UknightMonsterPartComponent::BreakPart(int32 PartIndex, AActor* BreakInstig
 			}
 		}
 
-		FGameplayCueParameters CueParams;
-		CueParams.Location = BreakLocation;
-		CueParams.Instigator = BreakInstigator;
-		CueParams.AggregatedSourceTags.AddTag(Definition->PartTag);
-		ASC->ExecuteGameplayCue(knightGameplayTags::GameplayCue_PartBreak, CueParams);
+		if (!bLethalHit)
+		{
+			FGameplayCueParameters CueParams;
+			CueParams.Location = BreakLocation;
+			CueParams.Instigator = BreakInstigator;
+			CueParams.AggregatedSourceTags.AddTag(Definition->PartTag);
+			ASC->ExecuteGameplayCue(knightGameplayTags::GameplayCue_PartBreak, CueParams);
 
-		FGameplayEventData Payload;
-		Payload.EventTag = knightGameplayTags::Event_PartBroken;
-		Payload.Instigator = BreakInstigator;
-		Payload.Target = GetOwner();
-		Payload.TargetTags.AddTag(Definition->PartTag);
-		ASC->HandleGameplayEvent(Payload.EventTag, &Payload);
+			FGameplayEventData Payload;
+			Payload.EventTag = knightGameplayTags::Event_PartBroken;
+			Payload.Instigator = BreakInstigator;
+			Payload.Target = GetOwner();
+			Payload.TargetTags.AddTag(Definition->PartTag);
+			ASC->HandleGameplayEvent(Payload.EventTag, &Payload);
+		}
 	}
 
 	OnPartConditionChanged.Broadcast(Definition->PartTag, EknightPartCondition::Broken);

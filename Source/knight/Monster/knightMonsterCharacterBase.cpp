@@ -553,8 +553,8 @@ void AknightMonsterCharacterBase::HandleDamaged(AActor* DamageInstigator, AActor
 	if (!bLethal)
 	{
 		AddRageFromDamage(Magnitude, DamageInstigator);
+		TriggerHitFlinch(DamageInstigator, EffectSpec, Magnitude);
 	}
-	TriggerHitFlinch(DamageInstigator, EffectSpec, Magnitude);
 	if (!bLethal && CounterPoiseDefender.IsValid())
 	{
 		TryApplyCounterPoise(DamageInstigator);
