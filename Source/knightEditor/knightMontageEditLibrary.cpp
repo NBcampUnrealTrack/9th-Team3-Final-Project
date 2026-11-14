@@ -2,6 +2,11 @@
 
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Animation/AnimNotifies/AnimNotify.h"
+#include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialExpressionScalarParameter.h"
+#include "Materials/MaterialExpressionVectorParameter.h"
 
 bool UknightMontageEditLibrary::SetMontageAnimation(UAnimMontage* Montage, UAnimSequenceBase* Animation)
 {
@@ -110,4 +115,75 @@ bool UknightMontageEditLibrary::ImportObjectProperty(UObject* Object, const FStr
 	Object->PostEditChangeProperty(Event);
 	Object->MarkPackageDirty();
 	return true;
+}
+
+int32 UknightMontageEditLibrary::RemoveNotifiesAt(UAnimMontage* Montage, UClass* NotifyClass, float Time, float Tolerance)
+{
+	if (!Montage || !NotifyClass)
+	{
+		return 0;
+	}
+	const int32 Removed = Montage->Notifies.RemoveAll([NotifyClass, Time, Tolerance](const FAnimNotifyEvent& Event)
+	{
+		const bool bClass = (Event.Notify && Event.Notify->IsA(NotifyClass)) || (Event.NotifyStateClass && Event.NotifyStateClass->IsA(NotifyClass));
+		return bClass && FMath::Abs(Event.GetTriggerTime() - Time) <= Tolerance;
+	});
+	if (Removed > 0)
+	{
+		Montage->RefreshCacheData();
+		Montage->MarkPackageDirty();
+	}
+	return Removed;
+}
+
+bool UknightMontageEditLibrary::SetMaterialVectorDefault(UMaterial* Material, FName ParameterName, FLinearColor Value)
+{
+	if (!Material)
+	{
+		return false;
+	}
+	bool bChanged = false;
+	for (UMaterialExpression* const Expression : Material->GetExpressions())
+	{
+		UMaterialExpressionVectorParameter* const Parameter = Cast<UMaterialExpressionVectorParameter>(Expression);
+		if (Parameter && Parameter->ParameterName == ParameterName)
+		{
+			Parameter->Modify();
+			Parameter->DefaultValue = Value;
+			bChanged = true;
+		}
+	}
+	if (bChanged)
+	{
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		Material->MarkPackageDirty();
+	}
+	return bChanged;
+}
+
+bool UknightMontageEditLibrary::SetMaterialScalarDefault(UMaterial* Material, FName ParameterName, float Value)
+{
+	if (!Material)
+	{
+		return false;
+	}
+	bool bChanged = false;
+	for (UMaterialExpression* const Expression : Material->GetExpressions())
+	{
+		UMaterialExpressionScalarParameter* const Parameter = Cast<UMaterialExpressionScalarParameter>(Expression);
+		if (Parameter && Parameter->ParameterName == ParameterName)
+		{
+			Parameter->Modify();
+			Parameter->DefaultValue = Value;
+			bChanged = true;
+		}
+	}
+	if (bChanged)
+	{
+		Material->PreEditChange(nullptr);
+		Material->PostEditChange();
+		Material->MarkPackageDirty();
+	}
+	return bChanged;
 }

@@ -48,7 +48,7 @@ protected:
 	bool bUseEnragedColor = false;
 
 	UPROPERTY(EditAnywhere, Category="Fire Light", meta=(EditCondition="bUseEnragedColor"))
-	FLinearColor EnragedColor = FLinearColor(0.55f, 0.2f, 1.f);
+	FLinearColor EnragedColor = FLinearColor(0.4f, 0.12f, 1.f);
 
 	UPROPERTY(EditAnywhere, Category="Fire Light", meta=(ClampMin=0, Units="cd"))
 	float Intensity = 50000.f;

@@ -1079,17 +1079,14 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildFootDustSystem(const FString& Pack
 }
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial,
-	UMaterialInterface* BodyMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius, float OwnerScale)
+	UMaterialInterface* BodyMaterial, float OwnerScale)
 {
 	using namespace knightMonsterFX;
 	if (!GlowMaterial)
 	{
 		return nullptr;
 	}
-	// 빨려 드는 입자는 가운데에 닿을 즈음 수명이 끝나게 한다(속력 x 수명 = 반지름).
-	const float InflowTime = 0.9f;
-	const FVector2f InflowSpeed(-Radius / InflowTime * 1.05f, -Radius / InflowTime * 0.9f);
-
+	// 사방에서 빨려 드는 연기·불씨는 쓰지 않는다(바닥·천장·벽·바위에서 실제로 끌려오는 연출이 대신한다).
 	// 가슴에서 맥박처럼 달아오르는 불씨 빛.
 	FSpriteLayer Glow{ TEXT("Glow"), GlowMaterial, 24.f, {0.35f, 0.55f}, {500.f, 500.f}, {800.f, 800.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
 		{ {0.f, 0.7f}, {0.5f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.25f, 0.9f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 1.2f} },
@@ -1106,24 +1103,8 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltChargeSystem(const FString&
 	Aura.VelocityMax = FVector3f(60.f, 60.f, 120.f);
 	Aura.SpawnRadius = 400.f;
 
-	// 둘레에서 가슴으로 빨려 드는 검은 연기 결.
-	FSpriteLayer Inflow{ TEXT("Inflow"), SmokeMaterial, 60.f, {InflowTime * 0.8f, InflowTime * 0.95f}, {450.f, 450.f}, {750.f, 750.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
-		{ {0.f, 0.08f}, {1.f, 0.05f} }, { {0.f, 0.f}, {0.3f, 0.6f}, {0.8f, 0.5f}, {1.f, 0.f} }, { {0.f, 1.4f}, {1.f, 0.4f} },
-		ENiagaraSpriteAlignment::Unaligned, 0 };
-	Inflow.RingRadius = FVector2f(Radius * 0.75f, Radius);
-	Inflow.bShell = true;
-	Inflow.PointSpeed = InflowSpeed;
-
-	// 같은 길로 빨려 드는 불씨 줄기(속도 방향으로 늘인다).
-	FSpriteLayer Streaks{ TEXT("Streaks"), EmberMaterial, 140.f, {InflowTime * 0.8f, InflowTime * 0.95f}, {30.f, 350.f}, {55.f, 650.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
-		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.2f, 1.f}, {0.85f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
-		ENiagaraSpriteAlignment::VelocityAligned, 3 };
-	Streaks.RingRadius = FVector2f(Radius * 0.6f, Radius);
-	Streaks.bShell = true;
-	Streaks.PointSpeed = InflowSpeed;
-
-	const FSpriteLayer Layers[] = { Inflow, Aura, Glow, Streaks };
-	const float Margin = Radius * 1.3f;
+	const FSpriteLayer Layers[] = { Aura, Glow };
+	const float Margin = 3250.f;
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, OwnerScale, FVector(-Margin), FVector(Margin));
 }
 

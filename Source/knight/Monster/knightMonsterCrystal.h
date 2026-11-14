@@ -266,7 +266,7 @@ struct KNIGHT_API FknightThrownRockForm
 	float CoreLightIntensity = 20000.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Swirl|Environment")
-	FLinearColor CoreLightColor = FLinearColor(0.5f, 0.28f, 1.f, 1.f);
+	FLinearColor CoreLightColor = FLinearColor(0.4f, 0.12f, 1.f, 1.f);
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Swirl|Environment", meta=(ClampMin=0, Units="cm"))
 	float CoreLightRadius = 4500.f;

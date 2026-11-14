@@ -105,12 +105,11 @@ public:
 		FLinearColor Tint = FLinearColor(0.55f, 0.5f, 0.42f));
 
 	/**
-	 * 흑관 궁극기 모으기: 가슴에서 맥박처럼 달아오르는 불씨 빛, 몸을 감싸고 오르는 검은 불, 둘레 Radius(cm)에서 가슴으로 빨려 드는
-	 * 검은 연기와 불씨 줄기(계속 생성). 가슴 소켓에 붙이고 OwnerScale은 메시의 월드 스케일이다.
+	 * 흑관 궁극기 모으기: 가슴에서 맥박처럼 달아오르는 불씨 빛, 몸을 감싸고 오르는 검은 불(계속 생성).
+	 * 사방에서 끌려오는 잔돌·흙먼지·불씨는 차지 연출 액터(AknightMonsterChargeGather)가 그린다. 가슴 소켓에 붙이고 OwnerScale은 메시의 월드 스케일이다.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
-	static UNiagaraSystem* BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial, UMaterialInterface* BodyMaterial,
-		UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius = 2500.f, float OwnerScale = 1.f);
+	static UNiagaraSystem* BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial, UMaterialInterface* BodyMaterial, float OwnerScale = 1.f);
 
 	/**
 	 * 흑관 바위 던지기의 바위가 뭉치는 동안(계속 생성): 가운데를 감아 도는 검은 불꽃과 보랏빛 불 자락, 맥박처럼 달아오르는 가운데 빛.
@@ -244,7 +243,7 @@ public:
 	static UNiagaraSystem* BuildDustAuraSystem(const FString& PackagePath, UMaterialInterface* DustMaterial, UMaterialInterface* GrainMaterial,
 		UMaterialInterface* DecalMaterial, float Radius = 1100.f, float Interval = 0.5f, int32 DecalCount = 10, float DecalLifeTime = 3.f,
 		FVector BodyExtent = FVector(450.f, 300.f, 300.f), FLinearColor DustTint = FLinearColor(0.3f, 0.22f, 0.42f),
-		FLinearColor GrainTint = FLinearColor(0.75f, 0.45f, 1.f));
+		FLinearColor GrainTint = FLinearColor(0.5f, 0.32f, 0.85f));
 
 	/**
 	 * 가루 오라 안에 있는 캐릭터 몸에 달라붙는 가루와 알갱이. 캡슐처럼 스케일 1이고 위가 +Z인 컴포넌트 중심에 붙이며 BodyExtent(cm, 반 크기)
@@ -254,7 +253,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildDustClingSystem(const FString& PackagePath, UMaterialInterface* DustMaterial, UMaterialInterface* GrainMaterial,
 		FVector BodyExtent = FVector(45.f, 45.f, 95.f), FLinearColor DustTint = FLinearColor(0.3f, 0.22f, 0.42f),
-		FLinearColor GrainTint = FLinearColor(0.75f, 0.45f, 1.f), float OnceDuration = 0.f, float RateScale = 1.f);
+		FLinearColor GrainTint = FLinearColor(0.5f, 0.32f, 0.85f), float OnceDuration = 0.f, float RateScale = 1.f);
 
 	/** 바닥에서 옆으로 퍼지며 피어오르는 먼지 한 번(땅울림). 붙이지 않고 월드에 스폰하는 용도라 cm 그대로다. */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
