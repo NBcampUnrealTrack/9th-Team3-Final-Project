@@ -319,6 +319,17 @@ void AknightMonsterChargeGather::BeginPlay()
 		}
 	}
 
+	// 앞 차지 연출이 아직 남아 조명을 되돌리는 중이면 그 기록(원래 세기)을 넘겨받는다. 지금 세기는 이미 어두워진 값일 수 있다.
+	TMap<TWeakObjectPtr<ULightComponent>, float> InheritedLights;
+	TMap<TWeakObjectPtr<USkyLightComponent>, float> InheritedSkies;
+	for (TActorIterator<AknightMonsterChargeGather> It(World); It; ++It)
+	{
+		if (*It != this)
+		{
+			It->HandOverWorld(InheritedLights, InheritedSkies);
+		}
+	}
+
 	// 빛 흡수: 주변의 움직이는 라이트·스카이 라이트(몬스터·플레이어가 들고 있는 것은 뺀다).
 	const AActor* const Monster = Body->GetOwner();
 	for (TObjectIterator<ULightComponent> It; It; ++It)
@@ -334,7 +345,9 @@ void AknightMonsterChargeGather::BeginPlay()
 		{
 			continue;
 		}
-		AbsorbedLights.Add({ Light, Light->Intensity });
+		float Original = Light->Intensity;
+		InheritedLights.RemoveAndCopyValue(Light, Original);
+		AbsorbedLights.Add({ Light, Original });
 	}
 	if (Settings.SkyAbsorbAmount > 0.f)
 	{
@@ -343,10 +356,51 @@ void AknightMonsterChargeGather::BeginPlay()
 			USkyLightComponent* const Sky = *It;
 			if (Sky && Sky->GetWorld() == World && Sky->IsRegistered() && Sky->Mobility != EComponentMobility::Static)
 			{
-				AbsorbedSkies.Emplace(Sky, Sky->Intensity);
+				float Original = Sky->Intensity;
+				InheritedSkies.RemoveAndCopyValue(Sky, Original);
+				AbsorbedSkies.Emplace(Sky, Original);
 			}
 		}
 	}
+	// 넘겨받았지만 이번에는 흡수 범위 밖인 것은 바로 원래대로 돌린다.
+	for (const TPair<TWeakObjectPtr<ULightComponent>, float>& Left : InheritedLights)
+	{
+		if (ULightComponent* const Light = Left.Key.Get())
+		{
+			Light->SetIntensity(Left.Value);
+		}
+	}
+	for (const TPair<TWeakObjectPtr<USkyLightComponent>, float>& Left : InheritedSkies)
+	{
+		if (USkyLightComponent* const Sky = Left.Key.Get())
+		{
+			Sky->SetIntensity(Left.Value);
+		}
+	}
+}
+
+void AknightMonsterChargeGather::HandOverWorld(TMap<TWeakObjectPtr<ULightComponent>, float>& OutLights, TMap<TWeakObjectPtr<USkyLightComponent>, float>& OutSkies)
+{
+	for (const FAbsorbedLight& Absorbed : AbsorbedLights)
+	{
+		if (Absorbed.Light.IsValid())
+		{
+			float& Original = OutLights.FindOrAdd(Absorbed.Light, Absorbed.Intensity);
+			Original = FMath::Max(Original, Absorbed.Intensity);
+		}
+	}
+	for (const TPair<TWeakObjectPtr<USkyLightComponent>, float>& Sky : AbsorbedSkies)
+	{
+		if (Sky.Key.IsValid())
+		{
+			float& Original = OutSkies.FindOrAdd(Sky.Key, Sky.Value);
+			Original = FMath::Max(Original, Sky.Value);
+		}
+	}
+	AbsorbedLights.Reset();
+	AbsorbedSkies.Reset();
+	// 몸 재질도 새 연출이 맡는다(둘이 매 틱 번갈아 쓰면 혈관이 깜빡인다).
+	BodyMaterials.Reset();
 }
 
 void AknightMonsterChargeGather::EndPlay(const EEndPlayReason::Type EndPlayReason)
