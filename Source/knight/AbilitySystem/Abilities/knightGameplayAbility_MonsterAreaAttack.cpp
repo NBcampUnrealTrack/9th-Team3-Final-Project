@@ -356,8 +356,14 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 			}
 		}
 	}
-	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(Radius), HitParams, HitActors,
-		[this, Avatar, &Center](const AActor& Target) { return IsInsideCone(*Avatar, Target.GetActorLocation()) && !IsCoveredByCrystal(Center, Target); },
+	FknightMeleeHitParams Params = HitParams;
+	if (ConeHalfAngle > 0.f)
+	{
+		Params.bParryBuildsPoise = false;
+	}
+	const FVector CoverOrigin = ConeHalfAngle > 0.f ? GetAimTransform(*Avatar).TransformPosition(ConeOrigin) : Center;
+	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(Radius), Params, HitActors,
+		[this, Avatar, &CoverOrigin](const AActor& Target) { return IsInsideCone(*Avatar, Target.GetActorLocation()) && !IsCoveredByCrystal(CoverOrigin, Target); },
 		[this, Avatar](AActor& Target, EknightHitOutcome Outcome)
 		{
 			// 가드로 막혔으면 가드 밀림(GuardReaction)과 이 공격의 가드 넉백 중 더 먼 쪽 하나만 쓴다.
@@ -486,7 +492,7 @@ FTransform UknightGameplayAbility_MonsterAreaAttack::GetAimTransform(const AActo
 bool UknightGameplayAbility_MonsterAreaAttack::IsCoveredByCrystal(const FVector& Center, const AActor& Target) const
 {
 	const UWorld* const World = GetWorld();
-	const UknightMonsterCrystalSubsystem* const Crystals = bCrystalCover && World ? World->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr;
+	const UknightMonsterCrystalSubsystem* const Crystals = (bCrystalCover || ConeHalfAngle > 0.f) && World ? World->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr;
 	TArray<AknightMonsterCrystal*> Covering;
 	if (!Crystals || !Crystals->FindCoveringCrystals(Center, Target.GetActorLocation(), Covering))
 	{

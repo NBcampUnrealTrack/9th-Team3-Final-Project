@@ -27,6 +27,7 @@ UknightGameplayAbility_MonsterProjectileAttack::UknightGameplayAbility_MonsterPr
 	Selection.MinRange = 800.f;
 	Selection.MaxRange = 3000.f;
 	Selection.MaxAngle = 180.f;
+	HitParams.bParryBuildsPoise = false;
 }
 
 void UknightGameplayAbility_MonsterProjectileAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

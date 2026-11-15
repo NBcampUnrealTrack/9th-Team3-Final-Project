@@ -65,6 +65,11 @@ void AknightMonsterGroundFire::ApplyEffect()
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightMonsterGroundFire), false, Source);
 	World->OverlapMultiByObjectType(Overlaps, Center, Rotation, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeBox(Settings.Extent), Params);
 
+	const UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>();
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Source);
+	const FVector ZoneStart = GetActorLocation() - GetActorForwardVector() * Settings.Extent.X;
+	TArray<AknightMonsterCrystal*> Covering;
+
 	TSet<AActor*> Done;
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
@@ -80,6 +85,14 @@ void AknightMonsterGroundFire::ApplyEffect()
 		{
 			continue;
 		}
+		if (Crystals && Crystals->FindCoveringCrystals(ZoneStart, Target->GetActorLocation(), Covering))
+		{
+			for (AknightMonsterCrystal* const Crystal : Covering)
+			{
+				Crystal->Contaminate(Monster);
+			}
+			continue;
+		}
 		FGameplayEffectContextHandle Context = SourceASC->MakeEffectContext();
 		Context.AddSourceObject(this);
 		const FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(Settings.Effect, 1.f, Context);
@@ -88,9 +101,8 @@ void AknightMonsterGroundFire::ApplyEffect()
 			SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), TargetASC);
 		}
 	}
-	if (const UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>())
+	if (Crystals)
 	{
-		AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Source);
 		for (const TWeakObjectPtr<AknightMonsterCrystal>& Entry : Crystals->GetCrystals())
 		{
 			AknightMonsterCrystal* const Crystal = Entry.Get();
