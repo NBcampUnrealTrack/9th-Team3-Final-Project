@@ -55,9 +55,10 @@ struct FknightMonsterPartState
  * 타격은 맞은 본(스켈레탈 몬스터) 또는 맞은 컴포넌트의 컴포넌트 태그(테스트 맵의 큐브 대역 같은
  * 별도 프리미티브)로 부위를 판정한다.
  *
- * 부위 피해는 타격으로 몬스터가 실제로 잃은 Health이며, 피해 이펙트 컨텍스트의 타격 결과로 찾은 부위에
- * 누적된다. 파괴 시 부위의 BreakEffect를 몬스터에 적용하고, HideBoneOnBreak(또는 부위 컴포넌트)를 숨기고,
- * 부위 위치에서 GameplayCue.PartBreak를 실행하고(부위 태그는 큐의 AggregatedSourceTags에 담긴다), 몬스터의 ASC에 Event.PartBroken을 보내고 OnPartBroken을 브로드캐스트한다.
+ * 부위 피해는 남은 체력에 잘리지 않은 타격 피해량(UknightCoreAttributeSet::GetLastHitDamage) 기준으로
+ * 피해 이펙트 컨텍스트의 타격 결과로 찾은 부위에 누적된다. 파괴 시 HideBoneOnBreak(또는 부위 컴포넌트)를 숨기고,
+ * 몬스터가 아직 살아 있는 상태라면 BreakEffect 적용, 부위 위치 GameplayCue.PartBreak 실행(부위 태그는 큐의 AggregatedSourceTags에 담김),
+ * ASC로의 Event.PartBroken 전송을 함께 처리한다. OnPartBroken 계열 델리게이트는 처치 순간에도 브로드캐스트한다.
  */
 UCLASS(ClassGroup=(Knight), meta=(BlueprintSpawnableComponent))
 class KNIGHT_API UknightMonsterPartComponent : public UActorComponent

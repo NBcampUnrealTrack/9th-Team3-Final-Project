@@ -6,50 +6,8 @@
 #include "Monster/knightMonsterGuardPushComponent.h"
 #include "knightGameplayAbility_MonsterAttack.generated.h"
 
-class AknightMonsterCrystal;
 class UAbilityTask_Repeat;
 struct FknightMeleeHitParams;
-
-/**
- * 결정 씨앗(흑관 🌱 공격). 공격이 PlantTime에 닿으면, 그보다 SampleLead 앞서 플레이어가 있던 자리에 임시 결정이 자라난다.
- * 자란 결정은 고정 결정과 똑같이 엄폐·오염·폭발하고, Lifetime이 지나거나 터지면 사라진다.
- */
-USTRUCT(BlueprintType)
-struct KNIGHT_API FknightMonsterCrystalSeed
-{
-	GENERATED_BODY()
-
-	/** 비어 있으면 씨앗을 쓰지 않는다. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Seed")
-	TSubclassOf<AknightMonsterCrystal> CrystalClass;
-
-	/** 분노 중에만 심는다. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Seed")
-	bool bEnragedOnly = true;
-
-	/** 공격 발동부터 결정이 솟기 시작하기까지(월드 시간, 보통 판정 시각). 그 전에 공격이 끊기면 심지 않는다. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Seed", meta=(ClampMin=0, Units="s"))
-	float PlantTime = 1.f;
-
-	/** 심을 자리를 PlantTime보다 이만큼 앞서 플레이어 위치로 정한다. 피한 플레이어는 이미 그 자리를 벗어나 있다. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Seed", meta=(ClampMin=0, Units="s"))
-	float SampleLead = 0.5f;
-
-	/** 결정이 다 자라기까지. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Seed", meta=(ClampMin=0.05, Units="s"))
-	float GrowTime = 0.8f;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Seed", meta=(ClampMin=0.1, Units="s"))
-	float Lifetime = 20.f;
-
-	/** 결정 중심을 바닥에서 이만큼 올린다(메시 기준점이 가운데인 결정). */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Seed", meta=(Units="cm"))
-	float HeightOffset = 350.f;
-
-	/** 심는 순간 플레이어가 이 거리 안에 있으면 몸에 겹치지 않게 플레이어에서 몬스터 쪽으로 이만큼 떨어진 자리에 심는다. */
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Seed", meta=(ClampMin=0, Units="cm"))
-	float PlayerClearance = 350.f;
-};
 
 class UAbilitySystemComponent;
 
@@ -231,10 +189,6 @@ protected:
 	/** 하위 클래스의 피격 설정(HitParams). bUnparryableWhenEnraged가 발동마다 패링 가능 여부를 바꾼다. 없으면 nullptr. */
 	virtual FknightMeleeHitParams* GetEditableHitParams() { return nullptr; }
 
-	/** 결정 씨앗(🌱). CrystalClass가 비어 있으면 쓰지 않는다. */
-	UPROPERTY(EditDefaultsOnly, Category="Attack|Crystal Seed")
-	FknightMonsterCrystalSeed CrystalSeed;
-
 	/** Warning이 켜져 있으면 예고를 시작한다. TimeToHit은 지금부터 첫 판정까지의 몬스터 시간(초)이고, 다 차면 예고가 저절로 끝난다. */
 	void StartAttackWarning(float TimeToHit);
 	/** 판정 전에 공격이 바뀌거나 끊길 때 예고를 끈다. EndAbility에서도 부른다. */
@@ -344,12 +298,6 @@ private:
 	/** 정면 공격이라 발동할 때 타깃 쪽으로 몸을 돌려야 하는지(bAutoFaceTarget). */
 	bool ShouldAutoFaceTarget() const;
 
-	void SampleSeedSpot();
-	void PlantSeed();
-	FTimerHandle SeedSampleTimer;
-	FTimerHandle SeedPlantTimer;
-	FVector SeedSpot = FVector::ZeroVector;
-	bool bSeedSpotValid = false;
 
 	TWeakObjectPtr<UAbilityTask_Repeat> StartTurnTask;
 	bool bHoldTagApplied = false;

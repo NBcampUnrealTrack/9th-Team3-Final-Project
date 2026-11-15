@@ -5,6 +5,7 @@
 #include "knightMontageEditLibrary.generated.h"
 
 class UAnimMontage;
+class UMaterial;
 class UAnimSequenceBase;
 
 /**
@@ -41,4 +42,22 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|Editor")
 	static bool ImportObjectProperty(UObject* Object, const FString& PropertyName, const FString& ValueText);
+
+	/**
+	 * 몽타주에서 NotifyClass(노티파이 또는 노티파이 상태) 중 시작 시각이 Time(±Tolerance초)인 것을 지운다. 지운 개수를 돌려준다.
+	 * 같은 종류가 여러 개인 몽타주에서 하나만 바꿀 때 쓴다(Python에서는 노티파이 배열을 직접 고칠 수 없다). 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Montage")
+	static int32 RemoveNotifiesAt(UAnimMontage* Montage, UClass* NotifyClass, float Time, float Tolerance = 0.01f);
+
+	/**
+	 * 머티리얼의 벡터 파라미터 노드 기본값을 바꾼다(Python에서는 노드에 닿을 수 없다). 바꾼 노드가 있으면 true. 저장은 호출한 쪽.
+	 * 색 톤을 한꺼번에 바꿀 때 쓴다. 재컴파일까지 한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Editor")
+	static bool SetMaterialVectorDefault(UMaterial* Material, FName ParameterName, FLinearColor Value);
+
+	/** 위와 같고 스칼라 파라미터용. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Editor")
+	static bool SetMaterialScalarDefault(UMaterial* Material, FName ParameterName, float Value);
 };

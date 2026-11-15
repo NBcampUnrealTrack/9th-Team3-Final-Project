@@ -4,6 +4,8 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility.h"
 #include "knightGameplayAbility_Interact.generated.h"
 
+class USoundBase;
+
 /**
  * 상호작용 (F, InputTag.Interact). 누른 순간 주변 InteractRadius 안에서 IInteractableInterface를 구현하고
  * CanInteract가 참인 액터 중, 정면에 가깝고 가까운 것을 고른다.
@@ -33,6 +35,13 @@ protected:
 	/** 정면 기준 이 각도 밖의 대상은 고르지 않는다 (뒤쪽 제외). */
 	UPROPERTY(EditDefaultsOnly, Category="Interaction", meta=(ClampMin=1, ClampMax=180, Units="deg"))
 	float MaxInteractAngle = 100.f;
+
+	/** 대상을 찾아 상호작용을 시작할 때 한 번 나는 소리. 비우면 나지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Interaction")
+	TObjectPtr<USoundBase> InteractSound;
+
+	UPROPERTY(EditDefaultsOnly, Category="Interaction", meta=(ClampMin=0))
+	float InteractSoundVolume = 1.f;
 
 private:
 	UFUNCTION()

@@ -5,6 +5,7 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "Interfaces/InteractableInterface.h"
+#include "Kismet/GameplayStatics.h"
 #include "NativeGameplayTags.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
@@ -84,6 +85,10 @@ void UknightGameplayAbility_Interact::ActivateAbility(const FGameplayAbilitySpec
 		return;
 	}
 	Target = Found;
+	if (InteractSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, InteractSound, Avatar->GetActorLocation(), InteractSoundVolume);
+	}
 
 	const float Duration = IInteractableInterface::Execute_GetInteractionDuration(Found);
 	if (Duration <= 0.f)

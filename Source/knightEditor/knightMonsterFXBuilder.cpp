@@ -1079,17 +1079,14 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildFootDustSystem(const FString& Pack
 }
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial,
-	UMaterialInterface* BodyMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius, float OwnerScale)
+	UMaterialInterface* BodyMaterial, float OwnerScale)
 {
 	using namespace knightMonsterFX;
 	if (!GlowMaterial)
 	{
 		return nullptr;
 	}
-	// 빨려 드는 입자는 가운데에 닿을 즈음 수명이 끝나게 한다(속력 x 수명 = 반지름).
-	const float InflowTime = 0.9f;
-	const FVector2f InflowSpeed(-Radius / InflowTime * 1.05f, -Radius / InflowTime * 0.9f);
-
+	// 사방에서 빨려 드는 연기·불씨는 쓰지 않는다(바닥·천장·벽·바위에서 실제로 끌려오는 연출이 대신한다).
 	// 가슴에서 맥박처럼 달아오르는 불씨 빛.
 	FSpriteLayer Glow{ TEXT("Glow"), GlowMaterial, 24.f, {0.35f, 0.55f}, {500.f, 500.f}, {800.f, 800.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
 		{ {0.f, 0.7f}, {0.5f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.25f, 0.9f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 1.2f} },
@@ -1106,25 +1103,360 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltChargeSystem(const FString&
 	Aura.VelocityMax = FVector3f(60.f, 60.f, 120.f);
 	Aura.SpawnRadius = 400.f;
 
-	// 둘레에서 가슴으로 빨려 드는 검은 연기 결.
-	FSpriteLayer Inflow{ TEXT("Inflow"), SmokeMaterial, 60.f, {InflowTime * 0.8f, InflowTime * 0.95f}, {450.f, 450.f}, {750.f, 750.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
-		{ {0.f, 0.08f}, {1.f, 0.05f} }, { {0.f, 0.f}, {0.3f, 0.6f}, {0.8f, 0.5f}, {1.f, 0.f} }, { {0.f, 1.4f}, {1.f, 0.4f} },
-		ENiagaraSpriteAlignment::Unaligned, 0 };
-	Inflow.RingRadius = FVector2f(Radius * 0.75f, Radius);
-	Inflow.bShell = true;
-	Inflow.PointSpeed = InflowSpeed;
-
-	// 같은 길로 빨려 드는 불씨 줄기(속도 방향으로 늘인다).
-	FSpriteLayer Streaks{ TEXT("Streaks"), EmberMaterial, 140.f, {InflowTime * 0.8f, InflowTime * 0.95f}, {30.f, 350.f}, {55.f, 650.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
-		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.2f, 1.f}, {0.85f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
-		ENiagaraSpriteAlignment::VelocityAligned, 3 };
-	Streaks.RingRadius = FVector2f(Radius * 0.6f, Radius);
-	Streaks.bShell = true;
-	Streaks.PointSpeed = InflowSpeed;
-
-	const FSpriteLayer Layers[] = { Inflow, Aura, Glow, Streaks };
-	const float Margin = Radius * 1.3f;
+	const FSpriteLayer Layers[] = { Aura, Glow };
+	const float Margin = 3250.f;
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, OwnerScale, FVector(-Margin), FVector(Margin));
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildRockFormSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial,
+	UMaterialInterface* RimMaterial, UMaterialInterface* GlowMaterial, float CoreRadius)
+{
+	using namespace knightMonsterFX;
+	if (!BodyMaterial || !GlowMaterial)
+	{
+		return nullptr;
+	}
+	// 가운데를 감아 도는 검은 불꽃(몸통)과 그 가장자리의 보랏빛 불 자락.
+	FSpriteLayer Flames{ TEXT("CoreFlames"), BodyMaterial, 90.f, {0.45f, 0.7f}, {CoreRadius * 0.8f, CoreRadius * 0.8f}, {CoreRadius * 1.4f, CoreRadius * 1.4f},
+		{0.f, 0.f}, 0.f, 180.f, 0.6f, 900.f, 0.006f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.2f, 0.9f}, {0.7f, 0.6f}, {1.f, 0.f} }, { {0.f, 0.5f}, {0.4f, 1.f}, {1.f, 1.3f} },
+		ENiagaraSpriteAlignment::Unaligned, 1 };
+	Flames.RingRadius = FVector2f(CoreRadius * 0.4f, CoreRadius);
+	Flames.bShell = true;
+	Flames.PointSpeed = FVector2f(-120.f, -60.f);
+	FSpriteLayer Rim = Flames;
+	Rim.Name = TEXT("CoreRim");
+	Rim.Material = RimMaterial;
+	Rim.Rate = 30.f;
+	Rim.SizeMin = FVector2f(CoreRadius * 0.35f);
+	Rim.SizeMax = FVector2f(CoreRadius * 0.7f);
+	Rim.AlphaKeys = { {0.f, 0.f}, {0.15f, 0.5f}, {0.6f, 0.3f}, {1.f, 0.f} };
+	Rim.SortOrder = 2;
+
+	// 가운데 빛: 맥박처럼 달아올랐다 가라앉는다.
+	FSpriteLayer Glow{ TEXT("CoreGlow"), GlowMaterial, 8.f, {0.3f, 0.45f}, {CoreRadius * 1.f, CoreRadius * 1.f}, {CoreRadius * 1.5f, CoreRadius * 1.5f},
+		{0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 0.6f}, {0.5f, 1.f}, {1.f, 0.5f} }, { {0.f, 0.f}, {0.3f, 0.45f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 1.2f} },
+		ENiagaraSpriteAlignment::Unaligned, 4 };
+	Glow.bUseVelocity = true;
+	Glow.SpawnRadius = 40.f;
+
+	const FSpriteLayer Layers[] = { Flames, Rim, Glow };
+	const float Margin = CoreRadius * 3.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin), FVector(Margin));
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildRockReleaseSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial,
+	UMaterialInterface* RimMaterial, UMaterialInterface* EmberMaterial, float Radius)
+{
+	using namespace knightMonsterFX;
+	if (!BodyMaterial)
+	{
+		return nullptr;
+	}
+	// 검은 연기 가닥: 바위 겉에서 실처럼 가늘게 뽑혀 감기며 오른다. 두꺼운 연기 덩어리는 쓰지 않는다.
+	FSpriteLayer Strands{ TEXT("Strands"), BodyMaterial, 160.f, {1.2f, 1.8f}, {5.f, 150.f}, {10.f, 300.f}, {0.f, 0.f}, 0.f, 170.f, 0.8f, 320.f, 0.004f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.15f, 0.8f}, {0.6f, 0.45f}, {1.f, 0.f} }, { {0.f, 0.4f}, {0.3f, 1.f}, {1.f, 1.3f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 0 };
+	Strands.RingRadius = FVector2f(Radius * 0.6f, Radius);
+	Strands.bShell = true;
+	Strands.PointSpeed = FVector2f(60.f, 140.f);
+	// 선 머티리얼(M_Heukgwan_Strand)은 파티클 색을 그대로 쓴다. 검게 칠한다.
+	Strands.Tint = FLinearColor(0.02f, 0.015f, 0.03f);
+
+	// 보랏빛 가닥: 검은 가닥 사이로 더 가늘게 빛나며 오른다.
+	FSpriteLayer Rim = Strands;
+	Rim.Name = TEXT("RimStrands");
+	Rim.Material = RimMaterial;
+	Rim.Rate = 100.f;
+	Rim.Life = FVector2f(0.8f, 1.3f);
+	Rim.SizeMin = FVector2f(3.f, 110.f);
+	Rim.SizeMax = FVector2f(6.f, 230.f);
+	Rim.AlphaKeys = { {0.f, 0.f}, {0.1f, 1.f}, {0.5f, 0.5f}, {1.f, 0.f} };
+	Rim.SortOrder = 1;
+	Rim.Tint = FLinearColor::White;
+
+	// 작은 불티: 가닥을 따라 흩어지며 오른다.
+	FSpriteLayer Embers{ TEXT("Embers"), EmberMaterial, 90.f, {0.8f, 1.4f}, {6.f, 6.f}, {14.f, 14.f}, {0.f, 0.f}, 0.f, 220.f, 0.6f, 260.f, 0.005f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.15f, 1.f}, {0.8f, 0.8f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.5f} },
+		ENiagaraSpriteAlignment::Unaligned, 2 };
+	Embers.RingRadius = FVector2f(Radius * 0.5f, Radius);
+	Embers.bShell = true;
+	Embers.PointSpeed = FVector2f(40.f, 120.f);
+
+	const FSpriteLayer Layers[] = { Strands, Rim, Embers };
+	const float Margin = Radius + 900.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -Radius), FVector(Margin, Margin, Margin * 1.5f), 0.35f);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildRockDustSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial,
+	UMaterialInterface* HazeMaterial, FLinearColor DustColor, float Scale)
+{
+	using namespace knightMonsterFX;
+	if (!StrandMaterial)
+	{
+		return nullptr;
+	}
+	const float Burst = 0.06f;
+	// 흙 줄기: 바위가 날아온 방향(로컬 +X) 앞으로 부채꼴로 튀는 가늘고 짧은 흙 알갱이 줄기. 떨어지며 사라진다.
+	FSpriteLayer Grit{ TEXT("Grit"), StrandMaterial, 2600.f, {0.35f, 0.65f}, {4.f, 40.f}, {9.f, 130.f}, {0.f, 0.f}, 0.f, -1800.f, 1.f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.05f, 0.9f}, {0.6f, 0.6f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 2 };
+	Grit.SpawnRadius = 120.f;
+	Grit.bUseVelocity = true;
+	Grit.VelocityMin = FVector3f(900.f, -900.f, 300.f);
+	Grit.VelocityMax = FVector3f(3200.f, 900.f, 1300.f);
+	Grit.Tint = DustColor;
+	Grit.OnceDuration = Burst;
+
+	// 자갈: 더 무겁게 포물선을 그리며 튀어 떨어지는 작은 돌. 둘레로도 조금 튄다.
+	FSpriteLayer Pebbles{ TEXT("Pebbles"), StrandMaterial, 500.f, {0.6f, 1.f}, {9.f, 9.f}, {24.f, 24.f}, {0.f, 0.f}, 0.f, -2600.f, 0.2f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.85f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 1.f} },
+		ENiagaraSpriteAlignment::Unaligned, 3 };
+	Pebbles.SpawnRadius = 100.f;
+	Pebbles.bUseVelocity = true;
+	Pebbles.VelocityMin = FVector3f(-500.f, -700.f, 500.f);
+	Pebbles.VelocityMax = FVector3f(1800.f, 700.f, 1400.f);
+	Pebbles.Tint = FLinearColor(DustColor.R * 0.35f, DustColor.G * 0.35f, DustColor.B * 0.35f, 1.f);
+	Pebbles.OnceDuration = Burst;
+
+	// 먼지 막: 바닥에 눕혀 낮고 얇게 퍼지는 옅은 흙먼지(세운 덩어리 연기는 쓰지 않는다). 날아온 쪽 앞으로 조금 치우친다.
+	FSpriteLayer Haze{ TEXT("Haze"), HazeMaterial, 260.f, {0.8f, 1.2f}, {300.f, 300.f}, {520.f, 520.f}, {0.f, 0.f}, 0.f, 0.f, 2.2f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.1f, 0.16f}, {0.6f, 0.08f}, {1.f, 0.f} }, { {0.f, 0.5f}, {1.f, 1.5f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Haze.RingRadius = FVector2f(60.f, 260.f);
+	Haze.PointSpeed = FVector2f(400.f, 900.f);
+	Haze.bFaceUp = true;
+	Haze.SpawnOffset = FVector3f(150.f, 0.f, 25.f);
+	Haze.Tint = DustColor;
+	Haze.OnceDuration = Burst * 2.f;
+
+		// 크기 배율: 입자 크기·속도·퍼지는 범위를 함께 키운다(컴포넌트 스케일은 입자 크기를 키우지 못한다).
+	for (FSpriteLayer* const Layer : { &Grit, &Pebbles, &Haze })
+	{
+		Layer->SizeMin *= Scale;
+		Layer->SizeMax *= Scale;
+		Layer->VelocityMin *= Scale;
+		Layer->VelocityMax *= Scale;
+		Layer->PointSpeed *= Scale;
+		Layer->RingRadius *= Scale;
+		Layer->SpawnRadius *= Scale;
+		Layer->SpawnOffset *= Scale;
+		Layer->Rise *= FMath::Sqrt(Scale);
+	}
+const FSpriteLayer Layers[] = { Haze, Grit, Pebbles };
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-2000.f, -2000.f, -300.f) * Scale, FVector(4000.f, 2000.f, 1500.f) * Scale, Burst);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildRockShakeDebrisSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial,
+	FLinearColor DirtColor, float Radius)
+{
+	using namespace knightMonsterFX;
+	if (!StrandMaterial)
+	{
+		return nullptr;
+	}
+	// 흙가루: 흔들리는 바위 겉에서 가늘게 우수수 떨어진다(속도 방향으로 늘인 짧은 줄기).
+	FSpriteLayer Grit{ TEXT("Grit"), StrandMaterial, 140.f, {0.5f, 0.8f}, {3.f, 25.f}, {6.f, 60.f}, {0.f, 0.f}, 0.f, -1400.f, 0.3f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.1f, 0.85f}, {0.7f, 0.6f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.8f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 0 };
+	Grit.RingRadius = FVector2f(Radius * 0.5f, Radius);
+	Grit.bShell = true;
+	Grit.PointSpeed = FVector2f(30.f, 120.f);
+	Grit.Tint = DirtColor;
+
+	// 부스러기: 가끔 튕겨 나가 떨어지는 작은 돌조각.
+	FSpriteLayer Chips{ TEXT("Chips"), StrandMaterial, 14.f, {0.7f, 1.1f}, {8.f, 8.f}, {18.f, 18.f}, {0.f, 0.f}, 0.f, -2200.f, 0.1f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.85f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 1.f} },
+		ENiagaraSpriteAlignment::Unaligned, 1 };
+	Chips.RingRadius = FVector2f(Radius * 0.6f, Radius);
+	Chips.bShell = true;
+	Chips.PointSpeed = FVector2f(250.f, 600.f);
+	Chips.Tint = FLinearColor(DirtColor.R * 0.35f, DirtColor.G * 0.35f, DirtColor.B * 0.35f, 1.f);
+
+	const FSpriteLayer Layers[] = { Grit, Chips };
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Radius - 800.f, -Radius - 800.f, -2500.f), FVector(Radius + 800.f, Radius + 800.f, Radius + 300.f));
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildRockTrailSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial,
+	UMaterialInterface* HazeMaterial, FLinearColor DirtColor, float SegmentLength)
+{
+	using namespace knightMonsterFX;
+	if (!StrandMaterial)
+	{
+		return nullptr;
+	}
+	const float Burst = 0.05f;
+	// 바위 굵기의 관 안에서(로컬 X가 진행 방향) 흙가루가 뒤로 흩날리며 떨어진다. 색 있는 선은 쓰지 않는다.
+	const FVector3f Tube(SegmentLength, 220.f, 220.f);
+	FSpriteLayer Grit{ TEXT("Grit"), StrandMaterial, 1100.f, {0.4f, 0.7f}, {3.f, 50.f}, {7.f, 150.f}, {0.f, 0.f}, 0.f, -1300.f, 1.5f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.05f, 0.8f}, {0.6f, 0.5f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 1 };
+	Grit.BoxSize = Tube;
+	Grit.bUseVelocity = true;
+	Grit.VelocityMin = FVector3f(-700.f, -160.f, -250.f);
+	Grit.VelocityMax = FVector3f(-150.f, 160.f, 120.f);
+	Grit.Tint = DirtColor;
+	Grit.OnceDuration = Burst;
+
+	// 잔돌: 꼬리에서 몇 개씩 떨어져 나간다.
+	FSpriteLayer Pebbles{ TEXT("Pebbles"), StrandMaterial, 140.f, {0.5f, 0.8f}, {7.f, 7.f}, {16.f, 16.f}, {0.f, 0.f}, 0.f, -2200.f, 0.3f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.85f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 1.f} },
+		ENiagaraSpriteAlignment::Unaligned, 2 };
+	Pebbles.BoxSize = Tube;
+	Pebbles.bUseVelocity = true;
+	Pebbles.VelocityMin = FVector3f(-500.f, -250.f, -100.f);
+	Pebbles.VelocityMax = FVector3f(0.f, 250.f, 250.f);
+	Pebbles.Tint = FLinearColor(DirtColor.R * 0.35f, DirtColor.G * 0.35f, DirtColor.B * 0.35f, 1.f);
+	Pebbles.OnceDuration = Burst;
+
+	// 아주 옅은 흙 안개: 지나간 길이 공기에 흐리게 남는다.
+	FSpriteLayer Haze{ TEXT("Haze"), HazeMaterial, 200.f, {0.5f, 0.8f}, {140.f, 140.f}, {240.f, 240.f}, {0.f, 0.f}, 0.f, 0.f, 2.f, 80.f, 0.004f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.1f, 0.12f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 1.4f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Haze.BoxSize = Tube;
+	Haze.bUseVelocity = true;
+	Haze.VelocityMin = FVector3f(-200.f, -60.f, -40.f);
+	Haze.VelocityMax = FVector3f(-40.f, 60.f, 60.f);
+	Haze.Tint = DirtColor;
+	Haze.OnceDuration = Burst;
+
+	const FSpriteLayer Layers[] = { Haze, Grit, Pebbles };
+	const float Margin = SegmentLength + 1500.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -2500.f), FVector(Margin, Margin, Margin), Burst);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildRockLaunchBurstSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial,
+	UMaterialInterface* HazeMaterial, FLinearColor AirColor, float Radius)
+{
+	using namespace knightMonsterFX;
+	if (!StrandMaterial)
+	{
+		return nullptr;
+	}
+	const float Burst = 0.05f;
+	// 공기 고리: 진행 방향(로컬 +Z)과 수직인 평면에서 바깥으로 터져 나가는 가는 바람결.
+	FSpriteLayer Ring{ TEXT("AirRing"), StrandMaterial, 3600.f, {0.22f, 0.35f}, {4.f, 140.f}, {8.f, 320.f}, {0.f, 0.f}, 0.f, 0.f, 3.f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.05f, 0.75f}, {0.5f, 0.4f}, {1.f, 0.f} }, { {0.f, 0.6f}, {0.3f, 1.f}, {1.f, 0.7f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 2 };
+	Ring.RingRadius = FVector2f(Radius * 0.6f, Radius);
+	Ring.PointSpeed = FVector2f(2000.f, 3200.f);
+	Ring.Tint = AirColor;
+	Ring.OnceDuration = Burst;
+
+	// 먼지 고리: 같은 평면으로 밀려나는 옅은 먼지.
+	FSpriteLayer Dust{ TEXT("DustRing"), HazeMaterial, 900.f, {0.5f, 0.8f}, {180.f, 180.f}, {320.f, 320.f}, {0.f, 0.f}, 0.f, 0.f, 2.6f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.08f, 0.2f}, {0.6f, 0.1f}, {1.f, 0.f} }, { {0.f, 0.5f}, {1.f, 1.5f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Dust.RingRadius = FVector2f(Radius * 0.4f, Radius * 0.8f);
+	Dust.PointSpeed = FVector2f(700.f, 1300.f);
+	Dust.Tint = AirColor;
+	Dust.OnceDuration = Burst;
+
+	const FSpriteLayer Layers[] = { Dust, Ring };
+	const float Margin = Radius + 1800.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin), FVector(Margin), Burst);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildRockWallCrumbleSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial,
+	UMaterialInterface* HazeMaterial, FLinearColor DirtColor, float Radius)
+{
+	using namespace knightMonsterFX;
+	if (!StrandMaterial || !HazeMaterial)
+	{
+		return nullptr;
+	}
+	const float Pour = 0.7f;
+	const FVector3f Patch(Radius * 0.3f, Radius, Radius * 0.7f);
+	// 흙 줄기: 벽면에서 살짝 떨어져 나와 아래로 흘러내린다(속도 방향으로 늘인 가는 줄기).
+	FSpriteLayer Grit{ TEXT("Grit"), StrandMaterial, 260.f, {1.f, 1.6f}, {3.f, 30.f}, {7.f, 90.f}, {0.f, 0.f}, 0.f, -1300.f, 0.4f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.08f, 0.9f}, {0.7f, 0.6f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.7f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 1 };
+	Grit.BoxSize = Patch;
+	Grit.bUseVelocity = true;
+	Grit.VelocityMin = FVector3f(60.f, -60.f, -80.f);
+	Grit.VelocityMax = FVector3f(260.f, 60.f, 60.f);
+	Grit.Tint = DirtColor;
+	Grit.OnceDuration = Pour;
+
+	// 잔돌: 몇 개가 튕겨 나와 떨어진다.
+	FSpriteLayer Chips{ TEXT("Chips"), StrandMaterial, 40.f, {1.2f, 1.8f}, {8.f, 8.f}, {22.f, 22.f}, {0.f, 0.f}, 0.f, -2400.f, 0.1f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.85f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 1.f} },
+		ENiagaraSpriteAlignment::Unaligned, 2 };
+	Chips.BoxSize = Patch;
+	Chips.bUseVelocity = true;
+	Chips.VelocityMin = FVector3f(150.f, -150.f, 0.f);
+	Chips.VelocityMax = FVector3f(500.f, 150.f, 250.f);
+	Chips.Tint = FLinearColor(DirtColor.R * 0.35f, DirtColor.G * 0.35f, DirtColor.B * 0.35f, 1.f);
+	Chips.OnceDuration = Pour * 0.6f;
+
+	// 흙먼지: 뜯긴 자리에서 옅게 피어올라 벽을 타고 퍼진다.
+	FSpriteLayer Haze{ TEXT("Haze"), HazeMaterial, 18.f, {1.6f, 2.4f}, {Radius * 1.2f, Radius * 1.2f}, {Radius * 2.2f, Radius * 2.2f}, {0.f, 0.f}, 0.f, -60.f, 1.2f, 80.f, 0.004f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.15f, 0.22f}, {0.6f, 0.12f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 1.6f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Haze.BoxSize = Patch;
+	Haze.bUseVelocity = true;
+	Haze.VelocityMin = FVector3f(40.f, -40.f, -60.f);
+	Haze.VelocityMax = FVector3f(140.f, 40.f, 20.f);
+	Haze.Tint = DirtColor;
+	Haze.OnceDuration = Pour;
+
+	const FSpriteLayer Layers[] = { Haze, Grit, Chips };
+	const float Margin = Radius * 3.f + 600.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -3500.f), FVector(Margin, Margin, Margin), Pour);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildRockFormBurstSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial,
+	UMaterialInterface* HazeMaterial, UMaterialInterface* GlowMaterial, FLinearColor DirtColor, float Radius)
+{
+	using namespace knightMonsterFX;
+	if (!StrandMaterial)
+	{
+		return nullptr;
+	}
+	const float Burst = 0.05f;
+	// 흙 줄기: 맞물리는 순간 가운데에서 사방으로 터져 나가는 가는 흙 알갱이.
+	FSpriteLayer Grit{ TEXT("Grit"), StrandMaterial, 3000.f, {0.3f, 0.5f}, {5.f, 80.f}, {10.f, 220.f}, {0.f, 0.f}, 0.f, -600.f, 3.f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.05f, 0.9f}, {0.6f, 0.5f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 2 };
+	Grit.RingRadius = FVector2f(Radius * 0.3f, Radius * 0.6f);
+	Grit.bShell = true;
+	Grit.PointSpeed = FVector2f(1500.f, 2800.f);
+	Grit.Tint = DirtColor;
+	Grit.OnceDuration = Burst;
+
+	// 자갈: 무겁게 튀어 나가 떨어진다.
+	FSpriteLayer Pebbles{ TEXT("Pebbles"), StrandMaterial, 500.f, {0.6f, 0.9f}, {9.f, 9.f}, {22.f, 22.f}, {0.f, 0.f}, 0.f, -2400.f, 0.3f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.85f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 1.f} },
+		ENiagaraSpriteAlignment::Unaligned, 3 };
+	Pebbles.RingRadius = FVector2f(Radius * 0.3f, Radius * 0.6f);
+	Pebbles.bShell = true;
+	Pebbles.PointSpeed = FVector2f(600.f, 1300.f);
+	Pebbles.Tint = FLinearColor(DirtColor.R * 0.35f, DirtColor.G * 0.35f, DirtColor.B * 0.35f, 1.f);
+	Pebbles.OnceDuration = Burst;
+
+	// 먼지 껍질: 옅은 흙먼지가 공처럼 퍼졌다 사라진다.
+	FSpriteLayer Haze{ TEXT("Haze"), HazeMaterial, 700.f, {0.6f, 0.9f}, {180.f, 180.f}, {340.f, 340.f}, {0.f, 0.f}, 0.f, 0.f, 2.6f, 120.f, 0.004f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.08f, 0.2f}, {0.6f, 0.08f}, {1.f, 0.f} }, { {0.f, 0.5f}, {1.f, 1.5f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Haze.RingRadius = FVector2f(Radius * 0.2f, Radius * 0.5f);
+	Haze.bShell = true;
+	Haze.PointSpeed = FVector2f(500.f, 900.f);
+	Haze.Tint = DirtColor;
+	Haze.OnceDuration = Burst;
+
+	// 검보라 불티: 가늘고 짧게 튀는 빛.
+	FSpriteLayer Sparks{ TEXT("Sparks"), GlowMaterial, 1600.f, {0.2f, 0.35f}, {3.f, 40.f}, {6.f, 120.f}, {0.f, 0.f}, 0.f, 0.f, 2.f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.6f, 0.6f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.5f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 4 };
+	Sparks.RingRadius = FVector2f(Radius * 0.3f, Radius * 0.5f);
+	Sparks.bShell = true;
+	Sparks.PointSpeed = FVector2f(1800.f, 3200.f);
+	Sparks.OnceDuration = Burst;
+
+	const FSpriteLayer Layers[] = { Haze, Grit, Pebbles, Sparks };
+	const float Margin = Radius + 2500.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -Margin), FVector(Margin), Burst);
 }
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltFieldSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial,
@@ -1301,7 +1633,7 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkBlinkTrailSystem(const FString
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltBlastSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial,
 	UMaterialInterface* RimMaterial, UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial,
-	UMaterialInterface* ScorchMaterial, float Radius)
+	UMaterialInterface* ScorchMaterial, float Radius, float SpriteScale)
 {
 	using namespace knightMonsterFX;
 	if (!BodyMaterial)
@@ -1411,7 +1743,17 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltBlastSystem(const FString& 
 	Scorch.DecalSizeMax = FVector3f(600.f, Radius * 0.5f, Radius * 0.5f);
 	Scorch.OnceDuration = 0.1f;
 
-	const FSpriteLayer Layers[] = { Scorch, WaveFlat, Roll, WaveRim, WaveBody, ColumnRim, Column, Flash, WaveEmbers, Embers };
+	// 그을음 재질이 없으면 바닥 자국 없이 만든다(기믹 바위 폭발: 다시 솟아나는 바위에 자국이 비치지 않게).
+	TArray<FSpriteLayer> Layers = { WaveFlat, Roll, WaveRim, WaveBody, ColumnRim, Column, Flash, WaveEmbers, Embers };
+	if (ScorchMaterial)
+	{
+		Layers.Insert(Scorch, 0);
+	}
+	for (FSpriteLayer& Layer : Layers)
+	{
+		Layer.SizeMin *= SpriteScale;
+		Layer.SizeMax *= SpriteScale;
+	}
 	const float Margin = Radius * 1.3f;
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -500.f), FVector(Margin, Margin, Radius), Burst);
 }

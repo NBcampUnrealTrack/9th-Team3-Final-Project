@@ -284,6 +284,19 @@ public:
 	FknightRaidMusicStates MusicStates;
 
 	/**
+	 * 레이드 내내 까는 2D 환경음(반복 웨이브). 맵에 직접 놓는 3D 스팟 환경음(AmbientSound)과 함께 쓴다.
+	 * 전투 신호를 덮지 않게 BGM보다 14 dB 이상 작게 둔다. 비우면 없음.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation|Ambience")
+	TSoftObjectPtr<USoundBase> Ambience;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation|Ambience", meta=(ClampMin=0))
+	float AmbienceVolume = 0.3f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation|Ambience", meta=(ClampMin=0, Units="s"))
+	float AmbienceFadeIn = 2.f;
+
+	/**
 	 * Track started by the first fight with a target monster (the raid is silent while exploring before that).
 	 * A non-looping track, repeated after CombatMusicLoopGap. Keeps playing until the raid ends.
 	 */

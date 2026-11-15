@@ -13,10 +13,9 @@ class UPrimitiveComponent;
  *
  * 캐릭터 이동은 캡슐만 쓸어서 검사하므로, 몬스터의 메시나 차단 상자가 움직이며 플레이어를 덮치면(앞발 내려찍기, 꼬리, 회전)
  * 플레이어가 몸 안에 끼고, 플레이어가 움직이기 전까지 빠져나오지 못한다. 이 컴포넌트가 매 프레임 겹침을 찾아
- * 몸 중심선(액터 앞뒤 축)에서 멀어지는 쪽으로 PushSpeed만큼 옮긴다. 벽에 막히면 벽을 따라 미끄러진다.
- * 엎드린 동안(ShallowMeshPushOutTags)에는 메시 바디에서 가장 짧게 빠져나오는 쪽으로, 허용 깊이를 넘은 만큼만 옮긴다.
- * 엎드린 몸은 중심선과 어긋나 놓이므로 중심선 기준으로 밀면 몸을 따라 옆으로 흘러가 붙어 서지 못한다.
- * 차단 상자·이동 캡슐 윗면에 서 있거나 모서리에 걸친 플레이어(몸 위로 떨어진 경우)도 같은 방향으로 밀어 내려보낸다.
+ * 메시 바디에서 빠져나오는 수평 방향으로 필요한 거리만 옮긴다(속도 상한 PushSpeed). 겹침이 해소되면 멈춘다.
+ * 엎드린 동안(ShallowMeshPushOutTags)에는 허용 깊이를 넘은 만큼만 옮긴다. 벽에 막히면 벽을 따라 미끄러진다.
+ * 차단 영역 내부·윗면과 수평 탈출 방향을 구하기 어려운 접촉은 기존 몸 중심선(액터 앞뒤 축) 기준으로 밀어낸다.
  *
  * 대상: 플레이어가 조종하는 캐릭터만. 검사 대상 몸: 몸 아래 차단 상자(UknightMonsterBodyBlockerComponent), bPushOutOfMesh면 메시 바디도.
  * 검사할 몸이 없는 몬스터(작은 몬스터)에서는 틱을 끈다. 몬스터가 죽으면 멈춘다.
@@ -33,12 +32,21 @@ public:
 	UknightMonsterPushOutComponent();
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
 	/** 밀어내는 속도(cm/s). 플레이어 달리기보다 빨라야 몸 안으로 계속 파고들지 못한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(ClampMin=0, Units="CentimetersPerSecond"))
 	float PushSpeed = 1500.f;
+
+	/** 움직이는 메시 표면의 잔여 겹침 보정 시간. 0이면 1차 밀어내기만 사용한다. 다운·차단 영역·윗면에는 적용하지 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(ClampMin=0, Units="s"))
+	float SurfaceRecoveryTime = 0.1f;
+
+	/** 이 깊이 이상 겹치면 속도를 완화하지 않고 기존 빠른 탈출 처리를 사용한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(ClampMin=0, Units="Centimeters"))
+	float MaxSurfacePenetration = 20.f;
 
 	/**
 	 * 몸 중심선의 앞뒤 반 길이(cm). 액터 위치에서 앞뒤로 이만큼이 중심선이고, 플레이어는 중심선의 가장 가까운 점에서 멀어지는 쪽으로 밀린다.
@@ -99,29 +107,26 @@ protected:
 	bool bPassThroughBonesOnGround = true;
 
 private:
-	/** MeshPenetration: 메시 바디에 이만큼 파고든 것까지는 겹침으로 보지 않는다. */
-	bool IsOverlappingBody(const class ACharacter* Character, float MeshPenetration) const;
 	/** 메시가 아닌 몸(차단 상자)과 겹치는지. */
 	bool IsOverlappingBlockers(const class ACharacter* Character) const;
 	/**
 	 * 메시 바디에 Penetration보다 깊이 파고든 바디 중 가장 깊은 것에서 빠져나오는 수평 방향과 거리. 겹친 바디가 없으면 false.
 	 * 위에서 눌러 수평으로 빠져나올 길이 거의 없으면(몸 위에 올라선 경우) 중심선 기준 방향을 쓴다.
 	 */
-	bool FindMeshPushOut(const class ACharacter* Character, float Penetration, FVector& OutDirection, float& OutDistance) const;
+	bool FindMeshPushOut(const class ACharacter* Character, float Penetration, FVector& OutDirection, float& OutDistance, int32& OutBodyIndex) const;
 	/** 플레이어 캡슐을 Penetration만큼 줄였을 때도 Primitive와 겹치는지. */
 	bool IsOverlappingPrimitive(const class ACharacter* Character, const UPrimitiveComponent* Primitive, float Penetration) const;
 	/** 차단 상자나 이동 캡슐 윗면에 서 있거나 모서리에 걸쳐 있는지. 위에서 떨어지면 몸 위에 올라타거나 공중에 걸린다. */
 	bool IsStandingOnBody(const class ACharacter* Character) const;
 	bool IsShallowMeshPushOut() const;
 	bool IsBonePassThrough() const;
-	/** 메시에서 PassThroughBodies를 뺀 바디 중 하나라도 겹치는지. */
-	bool IsOverlappingMeshBodies(const class ACharacter* Character, float Penetration) const;
 	bool WantsPassThroughPawns() const;
 	void SetCapsulePassThrough(bool bPassThrough);
 	void SetBlockersLowered(bool bLowered);
 	/** 엎드려 차단 상자를 내려 둔 동안에는 상자를 몸으로 보지 않는다. */
 	bool ShouldSkip(const UPrimitiveComponent* Primitive) const;
 	FVector GetPushDirection(const FVector& Location) const;
+	void ResetBodyPoseHistory();
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UPrimitiveComponent>> BodyPrimitives;
@@ -152,4 +157,16 @@ private:
 	bool bBlockersLowered = false;
 	/** 이번 틱에 차단 상자를 몸으로 보지 않는다(엎드려 내려 둔 동안). */
 	bool bIgnoreBlockers = false;
+
+	struct FBodyPoseSample
+	{
+		FTransform Transform;
+		// 정체성 비교만 한다. 이전 프레임의 Body 포인터는 역참조하지 않는다.
+		const struct FBodyInstance* Body = nullptr;
+	};
+	TArray<FBodyPoseSample> PreviousBodyPoses;
+	TWeakObjectPtr<class USkinnedAsset> SampledMesh;
+	TWeakObjectPtr<class UPhysicsAsset> SampledPhysicsAsset;
+	FDelegateHandle MeshTransformHandle;
+	FDelegateHandle PhysicsCreatedHandle;
 };

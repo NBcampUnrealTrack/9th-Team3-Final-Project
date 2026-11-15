@@ -61,6 +61,7 @@
 #include "Monster/knightMonsterPushOutComponent.h"
 #include "PhysicsAssetUtils.h"
 #include "Sound/SoundCue.h"
+#include "Sound/SoundNodeModulator.h"
 #include "Sound/SoundNodeRandom.h"
 #include "Sound/SoundNodeWavePlayer.h"
 #include "Sound/SoundWave.h"
@@ -2729,7 +2730,7 @@ bool UknightMonsterRecipeLibrary::AddHitFlinchNode(UAnimBlueprint* AnimBlueprint
 }
 
 USoundCue* UknightMonsterRecipeLibrary::CreateRandomSoundCue(const FString& PackagePath, const TArray<USoundWave*>& Waves, USoundClass* SoundClass,
-	USoundAttenuation* Attenuation)
+	USoundAttenuation* Attenuation, bool bModulate, float PitchMin, float PitchMax, float VolumeMin, float VolumeMax)
 {
 	if (Waves.Num() == 0 || Waves.Contains(nullptr) || !FPackageName::IsValidLongPackageName(PackagePath))
 	{
@@ -2756,12 +2757,69 @@ USoundCue* UknightMonsterRecipeLibrary::CreateRandomSoundCue(const FString& Pack
 		Random->ChildNodes[Index] = Player;
 	}
 	Cue->FirstNode = Random;
+	if (bModulate)
+	{
+		USoundNodeModulator* const Modulator = Cue->ConstructSoundNode<USoundNodeModulator>();
+		Modulator->PitchMin = PitchMin;
+		Modulator->PitchMax = PitchMax;
+		Modulator->VolumeMin = VolumeMin;
+		Modulator->VolumeMax = VolumeMax;
+		Modulator->InsertChildNode(0);
+		Modulator->ChildNodes[0] = Random;
+		Cue->FirstNode = Modulator;
+	}
 	Cue->LinkGraphNodesFromSoundNodes();
 	Cue->SoundClassObject = SoundClass;
 	Cue->AttenuationSettings = Attenuation;
 	Cue->PostEditChange();
 	Cue->MarkPackageDirty();
 	return Cue;
+}
+
+namespace
+{
+	void DescribeSoundNode(const USoundNode* Node, FString& Out)
+	{
+		if (!Node)
+		{
+			Out += TEXT("null");
+			return;
+		}
+		if (const USoundNodeWavePlayer* const Player = Cast<USoundNodeWavePlayer>(Node))
+		{
+			Out += FString::Printf(TEXT("Wave(%s)"), *GetNameSafe(Player->GetSoundWave()));
+			return;
+		}
+		Out += Node->GetClass()->GetName().Replace(TEXT("SoundNode"), TEXT(""));
+		if (const USoundNodeModulator* const Modulator = Cast<USoundNodeModulator>(Node))
+		{
+			Out += FString::Printf(TEXT("[p%.2f-%.2f v%.2f-%.2f]"), Modulator->PitchMin, Modulator->PitchMax, Modulator->VolumeMin, Modulator->VolumeMax);
+		}
+		else if (const USoundNodeRandom* const Random = Cast<USoundNodeRandom>(Node))
+		{
+			Out += Random->bRandomizeWithoutReplacement ? TEXT("[noRepeat]") : TEXT("[repeat]");
+		}
+		Out += TEXT("(");
+		for (int32 Index = 0; Index < Node->ChildNodes.Num(); ++Index)
+		{
+			if (Index > 0)
+			{
+				Out += TEXT(", ");
+			}
+			DescribeSoundNode(Node->ChildNodes[Index], Out);
+		}
+		Out += TEXT(")");
+	}
+}
+
+FString UknightMonsterRecipeLibrary::DescribeSoundCue(const USoundCue* Cue)
+{
+	FString Out;
+	if (Cue)
+	{
+		DescribeSoundNode(Cue->FirstNode, Out);
+	}
+	return Out;
 }
 
 bool UknightMonsterRecipeLibrary::SetMontagePlayRateWindow(UAnimMontage* Montage, float Start, float End, float PlayRate)

@@ -149,6 +149,13 @@ protected:
 	bool bCrystalCover = false;
 
 	/**
+	 * bCrystalCover일 때 켜면 판정마다 범위 안(위에서 본 반지름)의 서 있는 결정을 모두 오염시킨다. 꺼져 있으면 대상을 실제로 막아 준 결정만
+	 * 오염된다. 흑관 궁극기처럼 파동이 범위 전체를 휩쓰는 공격에 쓴다(맞은 바위는 모두 오염).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Area", meta=(EditCondition="bCrystalCover"))
+	bool bContaminateCrystalsInRadius = false;
+
+	/**
 	 * 켜면 판정이 유지되는 동안(WindupTime부터 ActiveTime 동안) 몸은 그대로 두고 고개만 타깃 쪽으로 천천히 돌려 쓴다(브레스).
 	 * 몸 정면에서 시작해 초당 AimSweepRate도로 따라가고 좌우 AimSweepMaxYaw를 넘지 않는다. 범위·원뿔·바닥 이펙트가 이 방향을
 	 * 따르고, 머리는 Look At 노드가 같은 각도로 돌린다(입에 붙은 이펙트가 함께 돈다). Impacts를 쓰는 공격에는 쓰지 않는다.
@@ -284,7 +291,7 @@ private:
 	void StopWindupEffect();
 
 	FVector GetAreaCenter() const;
-	bool IsInsideCone(const AActor& Avatar, const FVector& Point) const;
+	bool IsInsideCone(const AActor& Avatar, const FVector& Point, float TargetRadius = 0.f) const;
 
 	/** bCrystalCover일 때 Center → Target 사이를 결정이 막는가. 막은 결정은 오염시킨다. */
 	bool IsCoveredByCrystal(const FVector& Center, const AActor& Target) const;

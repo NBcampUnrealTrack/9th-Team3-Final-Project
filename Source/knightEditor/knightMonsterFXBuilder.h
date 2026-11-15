@@ -105,12 +105,65 @@ public:
 		FLinearColor Tint = FLinearColor(0.55f, 0.5f, 0.42f));
 
 	/**
-	 * 흑관 궁극기 모으기: 가슴에서 맥박처럼 달아오르는 불씨 빛, 몸을 감싸고 오르는 검은 불, 둘레 Radius(cm)에서 가슴으로 빨려 드는
-	 * 검은 연기와 불씨 줄기(계속 생성). 가슴 소켓에 붙이고 OwnerScale은 메시의 월드 스케일이다.
+	 * 흑관 궁극기 모으기: 가슴에서 맥박처럼 달아오르는 불씨 빛, 몸을 감싸고 오르는 검은 불(계속 생성).
+	 * 사방에서 끌려오는 잔돌·흙먼지·불씨는 차지 연출 액터(AknightMonsterChargeGather)가 그린다. 가슴 소켓에 붙이고 OwnerScale은 메시의 월드 스케일이다.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
-	static UNiagaraSystem* BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial, UMaterialInterface* BodyMaterial,
-		UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius = 2500.f, float OwnerScale = 1.f);
+	static UNiagaraSystem* BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial, UMaterialInterface* BodyMaterial, float OwnerScale = 1.f);
+
+	/**
+	 * 흑관 바위 던지기의 바위가 뭉치는 동안(계속 생성): 가운데를 감아 도는 검은 불꽃과 보랏빛 불 자락, 맥박처럼 달아오르는 가운데 빛.
+	 * 휘몰아쳐 드는 돌멩이·바람결은 바위 액터가 직접 그린다. 월드에 스케일 1로 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockFormSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* GlowMaterial, float CoreRadius = 350.f);
+
+	/** 흑관 바위 던지기의 바위가 조준하며 흔들리는 동안 겉에서 우수수 떨어지는 흙가루와 가끔 튀는 돌조각(계속 생성). 월드에 스케일 1로 스폰한다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockShakeDebrisSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial, FLinearColor DirtColor, float Radius = 220.f);
+
+	/**
+	 * 흑관 바위 던지기의 비행 궤적 한 토막: 바위 굵기의 관(로컬 X가 진행 방향) 안에서 흙가루·잔돌이 뒤로 흩날려 떨어지고 옅은 흙 안개가 남는다.
+	 * 색 있는 선은 쓰지 않는다. 일회성이며 진행 방향으로 돌려 SegmentLength마다 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockTrailSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial, UMaterialInterface* HazeMaterial,
+		FLinearColor DirtColor, float SegmentLength = 450.f);
+
+	/** 흑관 바위 던지기의 발사 순간: 진행 방향(로컬 +Z)과 수직인 평면으로 터져 나가는 가는 바람결 고리와 옅은 먼지 고리(일회성). */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockLaunchBurstSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial, UMaterialInterface* HazeMaterial,
+		FLinearColor AirColor, float Radius = 260.f);
+
+	/**
+	 * 흑관 바위 던지기의 바위가 박힌 뒤 기운이 빠져나가는 모습(일회성): 바위 겉(반지름 Radius cm)에서 가늘고 긴 검은 연기 가닥이
+	 * 감기며 피어오르고, 더 가는 보랏빛 가닥과 작은 불티가 섞인다. 가닥은 속도 방향으로 늘인 얇은 스프라이트다. 월드에 스케일 1로 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockReleaseSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
+		UMaterialInterface* EmberMaterial, float Radius = 200.f);
+
+	/**
+	 * 흑관 바위 던지기의 바위가 땅에 박힐 때 흙: 날아온 방향(로컬 +X) 앞으로 부채꼴로 튀는 가는 흙 줄기와 포물선으로 떨어지는 자갈,
+	 * 바닥에 눕혀 낮고 얇게 퍼지는 옅은 먼지 막(일회성). StrandMaterial은 파티클 색을 쓰는 선 머티리얼이다. 진행 방향으로 돌려 바닥에 스케일 1로 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockDustSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial, UMaterialInterface* HazeMaterial,
+		FLinearColor DustColor, float Scale = 1.f);
+
+	/**
+	 * 흑관 바위 던지기의 회오리가 동굴 벽을 뜯어낼 때: 벽면에서 흙 줄기가 흘러내리고 잔돌이 떨어지며 옅은 흙먼지가 피어난다(일회성).
+	 * 로컬 +X = 벽에서 바깥(벽면 법선)으로 스폰한다. Radius는 부스러지는 자리 크기(cm).
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockWallCrumbleSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial, UMaterialInterface* HazeMaterial,
+		FLinearColor DirtColor, float Radius = 120.f);
+
+	/** 흑관 바위 던지기의 바위가 다 맞물리는 순간: 가운데에서 공처럼 터지는 흙 줄기·자갈·옅은 흙먼지와 검보라 불티(일회성, 스케일 1). */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRockFormBurstSystem(const FString& PackagePath, UMaterialInterface* StrandMaterial, UMaterialInterface* HazeMaterial,
+		UMaterialInterface* GlowMaterial, FLinearColor DirtColor, float Radius = 250.f);
 
 	/**
 	 * 흑관 궁극기 피해 범위 경계의 불길 한 토막: 낮게 타오르는 검은 불과 불씨 빛, 튀어 오르는 불티.
@@ -139,12 +192,13 @@ public:
 
 	/**
 	 * 흑관 궁극기 폭발: 섬광, 반지름 Radius(cm)까지 0.45초 안에 바닥을 내달리는 검은 불 충격파와 불티, 굴러가며 피어오르는 그을음,
-	 * 가운데서 솟는 불기둥, 범위 안에 흩날리는 불티, 큰 그을음 자국. 착지 자리 바닥에 스케일 1로 스폰하는 일회성이다.
+	 * 가운데서 솟는 불기둥, 범위 안에 흩날리는 불티, 큰 그을음 자국(ScorchMaterial이 없으면 생략). 착지 자리 바닥에 스케일 1로 스폰하는 일회성이다.
+	 * SpriteScale: 연기·불기둥·충격파 입자 크기 배율(작은 폭발에 쓸 때 줄인다).
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildDarkUltBlastSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
 		UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, UMaterialInterface* ScorchMaterial,
-		float Radius = 4500.f);
+		float Radius = 4500.f, float SpriteScale = 1.f);
 
 	/**
 	 * 불기둥이 솟기 직전 그 자리 바닥에서 새어 나오는 예고:바닥에 낮게 깔려 깜빡이는 열빛, 가늘게 오르는 연기, 위로 튀는 불씨(계속 생성).
@@ -189,7 +243,7 @@ public:
 	static UNiagaraSystem* BuildDustAuraSystem(const FString& PackagePath, UMaterialInterface* DustMaterial, UMaterialInterface* GrainMaterial,
 		UMaterialInterface* DecalMaterial, float Radius = 1100.f, float Interval = 0.5f, int32 DecalCount = 10, float DecalLifeTime = 3.f,
 		FVector BodyExtent = FVector(450.f, 300.f, 300.f), FLinearColor DustTint = FLinearColor(0.3f, 0.22f, 0.42f),
-		FLinearColor GrainTint = FLinearColor(0.75f, 0.45f, 1.f));
+		FLinearColor GrainTint = FLinearColor(0.5f, 0.32f, 0.85f));
 
 	/**
 	 * 가루 오라 안에 있는 캐릭터 몸에 달라붙는 가루와 알갱이. 캡슐처럼 스케일 1이고 위가 +Z인 컴포넌트 중심에 붙이며 BodyExtent(cm, 반 크기)
@@ -199,7 +253,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildDustClingSystem(const FString& PackagePath, UMaterialInterface* DustMaterial, UMaterialInterface* GrainMaterial,
 		FVector BodyExtent = FVector(45.f, 45.f, 95.f), FLinearColor DustTint = FLinearColor(0.3f, 0.22f, 0.42f),
-		FLinearColor GrainTint = FLinearColor(0.75f, 0.45f, 1.f), float OnceDuration = 0.f, float RateScale = 1.f);
+		FLinearColor GrainTint = FLinearColor(0.5f, 0.32f, 0.85f), float OnceDuration = 0.f, float RateScale = 1.f);
 
 	/** 바닥에서 옆으로 퍼지며 피어오르는 먼지 한 번(땅울림). 붙이지 않고 월드에 스폰하는 용도라 cm 그대로다. */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")

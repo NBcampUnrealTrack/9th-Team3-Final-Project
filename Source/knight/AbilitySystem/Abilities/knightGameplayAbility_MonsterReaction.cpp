@@ -53,6 +53,17 @@ UknightGameplayAbility_MonsterReaction::UknightGameplayAbility_MonsterReaction(c
 	AbilityTriggers.Add(Trigger);
 }
 
+bool UknightGameplayAbility_MonsterReaction::ShouldAbilityRespondToEvent(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayEventData* Payload) const
+{
+	// 그로기를 쌓지 않는 원거리 공격(브레스 등) 패링에는 경직 반응이 끼어들어 진행 중인 연사 공격을 끊지 않는다.
+	if (Payload && Payload->EventTag == knightGameplayTags::Event_Parried
+		&& Payload->InstigatorTags.HasTagExact(knightGameplayTags::Event_Parried_NoPoise))
+	{
+		return false;
+	}
+	return Super::ShouldAbilityRespondToEvent(ActorInfo, Payload);
+}
+
 void UknightGameplayAbility_MonsterReaction::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {

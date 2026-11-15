@@ -14,6 +14,8 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterCrystal.h"
+#include "Monster/knightMonsterCrystalSubsystem.h"
 #include "Monster/knightMonsterDebug.h"
 #include "UObject/ConstructorHelpers.h"
 #include "knight.h"
@@ -97,17 +99,74 @@ void AknightMonsterSonicProjectile::Tick(float DeltaSeconds)
 		return;
 	}
 
+	const UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>();
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Source);
+
+	FHitResult WorldHit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightSonicProjectile), false, Source);
+	Params.AddIgnoredActor(this);
+	const bool bWorldBlocked = World->LineTraceSingleByChannel(WorldHit, Start, End, ECC_WorldStatic, Params);
+
+	FVector EffectiveEnd = End;
+	double BestDistSq = FVector::DistSquared(Start, End);
+	bool bBlockedByCrystal = false;
+	TArray<AknightMonsterCrystal*> TouchedCrystals;
+	if (bWorldBlocked)
+	{
+		if (AknightMonsterCrystal* const HitCrystal = Cast<AknightMonsterCrystal>(WorldHit.GetActor()))
+		{
+			if (HitCrystal->IsCover())
+			{
+				TouchedCrystals.AddUnique(HitCrystal);
+				bBlockedByCrystal = true;
+			}
+		}
+		EffectiveEnd = WorldHit.ImpactPoint;
+		BestDistSq = FVector::DistSquared(Start, EffectiveEnd);
+	}
+	if (Crystals)
+	{
+		const FVector CrystalTraceEnd = EffectiveEnd;
+		for (const TWeakObjectPtr<AknightMonsterCrystal>& Entry : Crystals->GetCrystals())
+		{
+			AknightMonsterCrystal* const Crystal = Entry.Get();
+			if (!Crystal || !Crystal->IsCover())
+			{
+				continue;
+			}
+			const FVector CrystalCenter = Crystal->GetActorLocation() + FVector::UpVector * 150.f;
+			const FVector Closest = FMath::ClosestPointOnSegment(CrystalCenter, Start, CrystalTraceEnd);
+			if (FVector::Dist2D(CrystalCenter, Closest) <= Radius + Crystal->GetCoverRadius()
+				&& FMath::Abs(Closest.Z - CrystalCenter.Z) <= Radius + 250.f)
+			{
+				TouchedCrystals.AddUnique(Crystal);
+				bBlockedByCrystal = true;
+				const double CrystalDistSq = FVector::DistSquared(Start, Closest);
+				if (CrystalDistSq <= BestDistSq)
+				{
+					BestDistSq = CrystalDistSq;
+					EffectiveEnd = Closest;
+				}
+			}
+		}
+	}
+	const bool bBlocked = bWorldBlocked || bBlockedByCrystal;
+
 	// 이번 틱에 지나간 구간의 중간과 끝을 구체로 본다. 빠른 투사체가 얇은 대상을 건너뛰지 않게 한다.
 	// 회피(무적)로 피하면 그 대상은 다시 맞지 않고 투사체는 그대로 지나간다.
 	bool bHit = false;
 	EknightHitOutcome Impact = EknightHitOutcome::Ignored;
-	FVector ImpactAt = End;
+	FVector ImpactAt = EffectiveEnd;
 	FVector ImpactDirection = Velocity.GetSafeNormal();
 	const AActor* ImpactTarget = nullptr;
-	for (const FVector& Center : { FMath::Lerp(Start, End, 0.5f), End })
+	for (const FVector& Center : { FMath::Lerp(Start, EffectiveEnd, 0.5f), EffectiveEnd })
 	{
 		UknightCombatLibrary::ApplyAreaMeleeHits(Source, Center, FCollisionShape::MakeSphere(Radius), HitParams, HitActors,
-			[](const AActor&) { return true; },
+			[Crystals, &Start](const AActor& Target)
+			{
+				TArray<AknightMonsterCrystal*> Covering;
+				return !Crystals || !Crystals->FindCoveringCrystals(Start, Target.GetActorLocation(), Covering);
+			},
 			[this, Source, &bHit, &Impact, &ImpactAt, &ImpactDirection, &ImpactTarget](AActor& Target, EknightHitOutcome Outcome)
 			{
 				UknightMonsterGuardPushComponent::HandleHit(Source, Target, Outcome, GuardReaction);
@@ -139,35 +198,35 @@ void AknightMonsterSonicProjectile::Tick(float DeltaSeconds)
 #if ENABLE_DRAW_DEBUG
 	if (knightMonsterDebug::ShouldDrawAttacks())
 	{
-		DrawDebugSphere(World, End, Radius, 12, bHit ? FColor::Magenta : FColor::Red, false, DeltaSeconds * 2.f);
+		DrawDebugSphere(World, EffectiveEnd, Radius, 12, bHit ? FColor::Magenta : FColor::Red, false, DeltaSeconds * 2.f);
 	}
 #endif
-	FHitResult WorldHit;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightSonicProjectile), false, Source);
-	Params.AddIgnoredActor(this);
-	const bool bBlocked = World->LineTraceSingleByChannel(WorldHit, Start, End, ECC_WorldStatic, Params);
 	if (bHit)
 	{
-		CheckNearMiss(Start, End, ImpactTarget, true);
+		CheckNearMiss(Start, EffectiveEnd, ImpactTarget, true);
 		SpawnImpact(Impact, ImpactAt, ImpactDirection);
 		Destroy();
 		return;
 	}
+	for (AknightMonsterCrystal* const Crystal : TouchedCrystals)
+	{
+		Crystal->Contaminate(Monster);
+	}
 	// 수면을 지나쳤으면 물에 닿은 것으로 본다(물이 WorldStatic이 아닌 레벨도 있다).
 	float SurfaceZ = 0.f;
-	const bool bWater = UknightWaterRippleSubsystem::FindWaterSurface(World, End, SurfaceZ) && End.Z <= SurfaceZ && Start.Z > SurfaceZ - 1.f;
+	const bool bWater = UknightWaterRippleSubsystem::FindWaterSurface(World, EffectiveEnd, SurfaceZ) && EffectiveEnd.Z <= SurfaceZ && Start.Z > SurfaceZ - 1.f;
 	const bool bEnding = bWater || bBlocked || RemainingDistance <= 0.f;
-	CheckNearMiss(Start, End, nullptr, bEnding);
+	CheckNearMiss(Start, EffectiveEnd, nullptr, bEnding);
 	if (bEnding)
 	{
-		const FVector Location = bWater ? FMath::Lerp(Start, End, FMath::Clamp((Start.Z - SurfaceZ) / FMath::Max(Start.Z - End.Z, 1.f), 0.f, 1.f))
-			: bBlocked ? WorldHit.ImpactPoint : End;
+		const FVector Location = bWater ? FMath::Lerp(Start, EffectiveEnd, FMath::Clamp((Start.Z - SurfaceZ) / FMath::Max(Start.Z - EffectiveEnd.Z, 1.f), 0.f, 1.f))
+			: EffectiveEnd;
 		SpawnWaterImpact(Location);
 		SpawnImpact(EknightHitOutcome::Ignored, Location, Velocity.GetSafeNormal());
 		Destroy();
 		return;
 	}
-	SetActorLocation(End);
+	SetActorLocation(EffectiveEnd);
 }
 
 void AknightMonsterSonicProjectile::DeafenTarget(AActor& Target) const

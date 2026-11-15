@@ -32,6 +32,8 @@
 #include "knight.h"
 #include "knightCharacter.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterDebug.h"
+#include "DrawDebugHelpers.h"
 #include "HAL/IConsoleManager.h"
 #include "Environment/knightWaterRippleSettings.h"
 #include "Environment/knightWaterRippleSubsystem.h"
@@ -149,6 +151,113 @@ namespace
 			*GetNameSafe(TargetActor), Distance, Radius, OutTravel);
 		return true;
 	}
+
+#if !UE_BUILD_SHIPPING
+	bool ShouldDrawHitDebug()
+	{
+		if (knightMonsterDebug::ShouldDrawAttacks())
+		{
+			return true;
+		}
+		const IConsoleVariable* const CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("knight.Combat.DrawMeleeTraces"));
+		return CVar && CVar->GetInt() != 0;
+	}
+
+	FString ShortPartTagName(const FGameplayTag& Tag)
+	{
+		if (!Tag.IsValid())
+		{
+			return TEXT("None");
+		}
+		const FString Full = Tag.ToString();
+		int32 DotIndex = INDEX_NONE;
+		return Full.FindLastChar(TEXT('.'), DotIndex) ? Full.Mid(DotIndex + 1) : Full;
+	}
+
+	void DrawMeleeHitDebug(const AActor* Attacker, const FHitResult& OriginalHit, const FHitResult& FinalHit,
+		EknightHitOutcome Outcome, bool bWeakpointHit, float PartMultiplier)
+	{
+		if (!ShouldDrawHitDebug() || !Attacker)
+		{
+			return;
+		}
+		UWorld* const World = Attacker->GetWorld();
+		AActor* const Target = FinalHit.GetActor();
+		if (!World || !Target)
+		{
+			return;
+		}
+
+		FColor Color = FColor::White;
+		const TCHAR* OutcomeLabel = TEXT("HIT");
+		switch (Outcome)
+		{
+		case EknightHitOutcome::Evaded:
+			Color = FColor(180, 180, 180);
+			OutcomeLabel = TEXT("EVADE");
+			break;
+		case EknightHitOutcome::Parried:
+			Color = FColor::Green;
+			OutcomeLabel = TEXT("PARRY");
+			break;
+		case EknightHitOutcome::Guarded:
+			Color = FColor::Cyan;
+			OutcomeLabel = TEXT("GUARD");
+			break;
+		case EknightHitOutcome::Hit:
+			if (bWeakpointHit)
+			{
+				Color = FColor::Yellow;
+				OutcomeLabel = TEXT("WEAK");
+			}
+			else
+			{
+				Color = FColor::Red;
+				OutcomeLabel = TEXT("HIT");
+			}
+			break;
+		default:
+			return;
+		}
+
+		constexpr float DebugDuration = 2.0f;
+		const FVector ImpactPoint = FinalHit.ImpactPoint.IsZero() ? Target->GetActorLocation() : FVector(FinalHit.ImpactPoint);
+		DrawDebugSphere(World, ImpactPoint, 12.f, 10, Color, false, DebugDuration, 0, 1.5f);
+
+		FGameplayTag OriginalPart;
+		FGameplayTag FinalPart;
+		if (Target->GetClass()->ImplementsInterface(UCombatInterface::StaticClass()))
+		{
+			OriginalPart = ICombatInterface::Execute_ResolveHitPartBP(Target, OriginalHit);
+			FinalPart = ICombatInterface::Execute_ResolveHitPartBP(Target, FinalHit);
+		}
+
+		FString AssistNote;
+		if (OriginalPart != FinalPart)
+		{
+			if (const UPrimitiveComponent* const FinalComp = FinalHit.Component.Get())
+			{
+				const FVector AssistedPoint = FinalHit.BoneName != NAME_None
+					? FinalComp->GetSocketLocation(FinalHit.BoneName)
+					: FinalComp->GetComponentLocation();
+				const FVector OriginalPoint = OriginalHit.ImpactPoint.IsZero() ? ImpactPoint : FVector(OriginalHit.ImpactPoint);
+				DrawDebugLine(World, OriginalPoint, AssistedPoint, FColor::Magenta, false, DebugDuration, 0, 2.f);
+			}
+			AssistNote = FString::Printf(TEXT(" [Assist:%s->%s]"), *ShortPartTagName(OriginalPart), *ShortPartTagName(FinalPart));
+		}
+
+		const FString PartName = FinalPart.IsValid() ? ShortPartTagName(FinalPart) : TEXT("-");
+		const FString BoneText = FinalHit.BoneName != NAME_None ? FinalHit.BoneName.ToString() : TEXT("-");
+		const FString MultText = Outcome == EknightHitOutcome::Hit
+			? FString::Printf(TEXT(" x%.2f"), PartMultiplier)
+			: FString();
+		const FString Label = FString::Printf(TEXT("%s %s%s [%s]%s"),
+			OutcomeLabel, *PartName, *MultText, *BoneText, *AssistNote);
+		DrawDebugString(World, ImpactPoint + FVector(0.f, 0.f, 24.f), Label, nullptr, Color, DebugDuration, true, 1.0f);
+	}
+#else
+	inline void DrawMeleeHitDebug(const AActor*, const FHitResult&, const FHitResult&, EknightHitOutcome, bool, float) {}
+#endif
 }
 
 EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FHitResult& Hit, const FknightMeleeHitParams& Params)
@@ -184,6 +293,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	if (TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable))
 	{
 		if (Feedback) Feedback->ResolvePredictedMeleeContact(Target, false, SourceAbility);
+		DrawMeleeHitDebug(Attacker, InHit, Hit, EknightHitOutcome::Evaded, false, 0.f);
 		return EknightHitOutcome::Evaded;
 	}
 
@@ -218,11 +328,16 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 			DefenderPayload.EventTag = ParrySucceededTag;
 			DefenderPayload.Instigator = Attacker;
 			DefenderPayload.Target = Target;
+			if (!Params.bParryBuildsPoise)
+			{
+				DefenderPayload.InstigatorTags.AddTag(knightGameplayTags::Event_Parried_NoPoise);
+			}
 			TargetASC->HandleGameplayEvent(DefenderPayload.EventTag, &DefenderPayload);
 		}
 		TargetASC->ExecuteGameplayCue(knightGameplayTags::GameplayCue_Parry, CueParams);
 		if (Feedback) Feedback->ResolvePredictedMeleeContact(Target, false, SourceAbility);
 		ApplyHitStopPair(Attacker, Target, Params.ParryHitStopDuration);
+		DrawMeleeHitDebug(Attacker, InHit, Hit, EknightHitOutcome::Parried, false, 0.f);
 		UE_LOG(LogknightCombat, Log, TEXT("%s parried %s."), *GetNameSafe(Target), *GetNameSafe(Attacker));
 		return EknightHitOutcome::Parried;
 	}
@@ -288,6 +403,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 			KnightSourceASC->PlayAttackImpactShake(Params.PoiseDamage, true);
 			KnightSourceASC->PlayAttackImpactEffects(Hit, true);
 		}
+		DrawMeleeHitDebug(Attacker, InHit, Hit, EknightHitOutcome::Guarded, false, 0.f);
 		return EknightHitOutcome::Guarded;
 	}
 
@@ -336,6 +452,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	}
 	// 전투는 소리가 난다. 아직 전투를 알아채지 못한 몬스터도 이 소리를 들을 수 있다.
 	UAISense_Hearing::ReportNoiseEvent(Attacker, Hit.ImpactPoint, 1.f, Attacker, 0.f, TEXT("Hit"));
+	DrawMeleeHitDebug(Attacker, InHit, Hit, EknightHitOutcome::Hit, bWeakpointHit, PartMultiplier);
 	return EknightHitOutcome::Hit;
 }
 

@@ -38,6 +38,8 @@ void FknightMonsterKnockback::Start(const AActor& Monster, AActor& Target, float
 	const float SideSpeed = FMath::Max(Speed, (Clearance - FMath::Abs(Lateral)) / Time);
 	Velocity = Side * SideSpeed + Forward * Speed * knightMonsterKnockback::ForwardRatio;
 	Remaining = Time;
+	Duration = Time;
+	Elapsed = 0.f;
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: knockback %s at %.0f cm/s for %.2fs."), *Monster.GetName(), *Target.GetName(), Speed, Time);
 }
 
@@ -54,7 +56,20 @@ void FknightMonsterKnockback::StartAway(const AActor& Monster, AActor& Target, f
 	Clearance = 0.f;
 	bFlipped = true;
 	Remaining = Time;
+	Duration = Time;
+	Elapsed = 0.f;
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: knockback %s away at %.0f cm/s for %.2fs."), *Monster.GetName(), *Target.GetName(), Speed, Time);
+}
+
+float FknightMonsterKnockback::GetTravelFraction(const float Time) const
+{
+	if (Duration <= KINDA_SMALL_NUMBER)
+	{
+		return 1.f;
+	}
+	// v(t) = v0 x (1 - t/T)^n 를 적분한 간 거리 비율. 끝(t = T)에서 1이라 총 거리는 평균 속도 x T와 같다.
+	const float Alpha = FMath::Clamp(Time / Duration, 0.f, 1.f);
+	return 1.f - FMath::Pow(1.f - Alpha, DecayExponent + 1.f);
 }
 
 void FknightMonsterKnockback::Tick(float DeltaTime)
@@ -66,7 +81,9 @@ void FknightMonsterKnockback::Tick(float DeltaTime)
 		return;
 	}
 	const float Step = FMath::Min(DeltaTime, Remaining);
-	const FVector Delta = Velocity * Step;
+	// 처음에 세게 튀고 점점 느려지는 감속 곡선으로 이번 틱에 갈 거리를 정한다(Velocity는 구간 평균 속도).
+	const FVector Delta = Velocity * Duration * (GetTravelFraction(Elapsed + Step) - GetTravelFraction(Elapsed));
+	Elapsed += Step;
 	FHitResult Blocked;
 	// 캐릭터는 무브먼트로 옮겨 경사진 지형은 타고 넘고, 벽에서만 막히게 한다.
 	ACharacter* const Character = Cast<ACharacter>(Target);
@@ -100,6 +117,9 @@ void FknightMonsterKnockback::Tick(float DeltaTime)
 		{
 			Remaining = FMath::Max(Remaining, (Lateral + Clearance) / SideSpeed);
 		}
+		// 반대쪽으로 다시 튀어 나가므로 감속 곡선도 처음부터 다시 시작한다.
+		Duration = Remaining;
+		Elapsed = 0.f;
 		UE_LOG(LogknightAI, Verbose, TEXT("%s: knockback blocked by %s, flipped side for %.2fs."), *Target->GetName(), *GetNameSafe(Blocked.GetActor()), Remaining);
 	}
 }

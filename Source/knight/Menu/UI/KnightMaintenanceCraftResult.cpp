@@ -246,6 +246,7 @@ bool UKnightMaintenanceWidget::TryEquipOwnedPart(const UknightPartItemDefinition
 		}
 		FailureReason = LOCTEXT("EquipRejected", "장착 변경을 적용하지 못했습니다. 아이템은 보관함에 유지됩니다."); return false;
 	}
+	PlayMaintenanceSound(EquipSound);
 	return true;
 }
 

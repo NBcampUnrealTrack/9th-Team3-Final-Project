@@ -338,8 +338,32 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 		return;
 	}
 
-	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(Radius), HitParams, HitActors,
-		[this, Avatar, &Center](const AActor& Target) { return IsInsideCone(*Avatar, Target.GetActorLocation()) && !IsCoveredByCrystal(Center, Target); },
+	// 파동이 범위 전체를 휩쓰는 공격과 부채꼴 브레스: 막아 준 결정뿐 아니라 판정 범위 안의 결정이 모두 오염된다.
+	if ((bCrystalCover && bContaminateCrystalsInRadius) || ConeHalfAngle > 0.f)
+	{
+		if (const UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>())
+		{
+			AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Avatar);
+			for (const TWeakObjectPtr<AknightMonsterCrystal>& Entry : Crystals->GetCrystals())
+			{
+				AknightMonsterCrystal* const Crystal = Entry.Get();
+				if (Crystal && Crystal->IsCover()
+					&& FVector::Dist2D(Crystal->GetActorLocation(), Center) <= Radius + Crystal->GetCoverRadius()
+					&& IsInsideCone(*Avatar, Crystal->GetActorLocation(), Crystal->GetCoverRadius()))
+				{
+					Crystal->Contaminate(Monster);
+				}
+			}
+		}
+	}
+	FknightMeleeHitParams Params = HitParams;
+	if (ConeHalfAngle > 0.f)
+	{
+		Params.bParryBuildsPoise = false;
+	}
+	const FVector CoverOrigin = ConeHalfAngle > 0.f ? GetAimTransform(*Avatar).TransformPosition(ConeOrigin) : Center;
+	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(Radius), Params, HitActors,
+		[this, Avatar, &CoverOrigin](const AActor& Target) { return IsInsideCone(*Avatar, Target.GetActorLocation()) && !IsCoveredByCrystal(CoverOrigin, Target); },
 		[this, Avatar](AActor& Target, EknightHitOutcome Outcome)
 		{
 			// 가드로 막혔으면 가드 밀림(GuardReaction)과 이 공격의 가드 넉백 중 더 먼 쪽 하나만 쓴다.
@@ -401,7 +425,7 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s hit %d target(s)."), *GetNameSafe(Avatar), *GetName(), NewHits);
 }
 
-bool UknightGameplayAbility_MonsterAreaAttack::IsInsideCone(const AActor& Avatar, const FVector& Point) const
+bool UknightGameplayAbility_MonsterAreaAttack::IsInsideCone(const AActor& Avatar, const FVector& Point, float TargetRadius) const
 {
 	if (ConeHalfAngle <= 0.f)
 	{
@@ -410,9 +434,16 @@ bool UknightGameplayAbility_MonsterAreaAttack::IsInsideCone(const AActor& Avatar
 	// 높이는 보지 않는다. 브레스가 아래로 기울어도 같은 좌우 폭으로 판정한다.
 	const FTransform Aim = GetAimTransform(Avatar);
 	const FVector Origin = Aim.TransformPosition(ConeOrigin);
-	const FVector ToPoint = (Point - Origin).GetSafeNormal2D();
+	const FVector Delta = Point - Origin;
+	const float Dist2D = Delta.Size2D();
+	if (Dist2D <= TargetRadius + UE_KINDA_SMALL_NUMBER)
+	{
+		return true;
+	}
+	const FVector ToPoint = Delta.GetSafeNormal2D();
 	const FVector Forward = Aim.GetUnitAxis(EAxis::X).GetSafeNormal2D();
-	return !ToPoint.IsNearlyZero() && FVector::DotProduct(ToPoint, Forward) >= FMath::Cos(FMath::DegreesToRadians(ConeHalfAngle));
+	const float ExtraAngle = TargetRadius > 0.f ? FMath::RadiansToDegrees(FMath::Asin(FMath::Min(1.f, TargetRadius / Dist2D))) : 0.f;
+	return !ToPoint.IsNearlyZero() && FVector::DotProduct(ToPoint, Forward) >= FMath::Cos(FMath::DegreesToRadians(FMath::Min(180.f, ConeHalfAngle + ExtraAngle)));
 }
 
 FVector UknightGameplayAbility_MonsterAreaAttack::GetAreaCenter() const
@@ -461,7 +492,7 @@ FTransform UknightGameplayAbility_MonsterAreaAttack::GetAimTransform(const AActo
 bool UknightGameplayAbility_MonsterAreaAttack::IsCoveredByCrystal(const FVector& Center, const AActor& Target) const
 {
 	const UWorld* const World = GetWorld();
-	const UknightMonsterCrystalSubsystem* const Crystals = bCrystalCover && World ? World->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr;
+	const UknightMonsterCrystalSubsystem* const Crystals = (bCrystalCover || ConeHalfAngle > 0.f) && World ? World->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr;
 	TArray<AknightMonsterCrystal*> Covering;
 	if (!Crystals || !Crystals->FindCoveringCrystals(Center, Target.GetActorLocation(), Covering))
 	{

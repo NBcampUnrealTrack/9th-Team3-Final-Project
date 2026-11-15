@@ -9,6 +9,7 @@ class ACharacter;
 class UAnimMontage;
 class UCameraShakeBase;
 class UGameplayEffect;
+class USoundBase;
 
 /**
  * Hold to guard. The first ParryWindow seconds after pressing also count as a parry.
@@ -217,6 +218,13 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Guard|Guard Push", meta=(ClampMin=0.1))
 	float GuardPushHeavyPlayRate = 1.f;
+
+	/** 크게 밀려날 때 나는 소리(방패가 밀리며 발이 끌리는 금속음). 비우면 나지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Guard|Guard Push")
+	TObjectPtr<USoundBase> GuardPushHeavySound;
+
+	UPROPERTY(EditDefaultsOnly, Category="Guard|Guard Push", meta=(ClampMin=0))
+	float GuardPushHeavySoundVolume = 1.f;
 
 	/** 크게 밀려난 뒤 공격·구르기로 가드를 끊을 수 없는 시간(초). 0이면 바로 끊을 수 있다. 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Guard|Guard Push", meta=(ClampMin=0, Units="s"))

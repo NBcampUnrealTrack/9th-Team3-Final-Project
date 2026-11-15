@@ -267,6 +267,22 @@ void SknightFeedbackTuning::Construct(const FArguments& InArgs)
 			]
 			+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(0.f, 0.f, 12.f, 0.f)
 			[
+				SNew(SCheckBox)
+				.ToolTipText(FText::FromString(TEXT("실시간 타격·공격 판정(부위, 락온 보정, 히트/가드/패리/회피, 무기 궤적·범위)을 월드에 표시한다. (Alt+H)")))
+				.IsChecked_Lambda([]()
+				{
+					return UknightAnimDebugSubsystem::IsDrawingHitDebug() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+				{
+					UknightAnimDebugSubsystem::SetDrawHitDebug(State == ECheckBoxState::Checked, GetPlayWorld());
+				})
+				[
+					SNew(STextBlock).Text(FText::FromString(TEXT("타격 판정 표시")))
+				]
+			]
+			+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(0.f, 0.f, 12.f, 0.f)
+			[
 				Check(TEXT("플레이어 체력 고정"), TEXT("맞아도 체력을 바로 채운다. 피격 반응은 그대로 나온다(무적과 다름)."), &bLockPlayerHealth)
 			]
 			+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(0.f, 0.f, 12.f, 0.f)

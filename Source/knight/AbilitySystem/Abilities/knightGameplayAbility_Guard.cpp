@@ -24,6 +24,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
+#include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 #include "Monster/knightMonsterGuardPushComponent.h"
 #include "System/knightGameplayTags.h"
@@ -195,6 +196,11 @@ void UknightGameplayAbility_Guard::OnGuardPushed(FGameplayEventData Payload)
 	{
 		return;
 	}
+	if (GuardPushHeavySound && Character)
+	{
+		UGameplayStatics::SpawnSoundAttached(GuardPushHeavySound, Character->GetRootComponent(), NAME_None, FVector::ZeroVector,
+			EAttachLocation::KeepRelativeOffset, true, GuardPushHeavySoundVolume);
+	}
 
 	// 크게: 잠시 캔슬 창을 닫아 공격·구르기로 바로 끊지 못하게 한다. 가드 키를 떼면 그대로 내려간다.
 	UWorld* const World = GetWorld();
@@ -284,7 +290,7 @@ void UknightGameplayAbility_Guard::OnParrySucceeded(FGameplayEventData Payload)
 {
 	// 퍼펙트 가드: 공격한 적에게 그로기 피해. ApplyMeleeHit이 Instigator에 공격자를 담아 보낸다.
 	// (2026-10-27 팀 결정) 패링은 그로기를 깎지 않는다. 예전 규칙은 knight.Combat.ParryBuildsPoise 1.
-	if (UknightCombatLibrary::DoesParryBuildPoise())
+	if (UknightCombatLibrary::DoesParryBuildPoise() && !Payload.InstigatorTags.HasTagExact(knightGameplayTags::Event_Parried_NoPoise))
 	{
 		ApplyPerfectGuardPoiseDamage(Payload.Instigator.Get());
 	}

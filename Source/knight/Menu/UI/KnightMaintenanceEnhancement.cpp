@@ -3,6 +3,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "CommonButtonBase.h"
 #include "CommonTextBlock.h"
+#include "Components/AudioComponent.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -18,7 +19,9 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/Texture2D.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Sound/SoundBase.h"
 #include "Progression/knightProgressionSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "KnightEnhancementPresentation"
@@ -400,8 +403,26 @@ void UKnightMaintenanceWidget::RestoreEnhancementIdleTransform()
 	EnhancementIconScale->SetRenderTransformPivot(EnhancementIdleScalePivot);
 }
 
+void UKnightMaintenanceWidget::PlayMaintenanceSound(const TSoftObjectPtr<USoundBase>& Sound)
+{
+	if (USoundBase* const Loaded = Sound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(this, Loaded);
+	}
+}
+
+void UKnightMaintenanceWidget::StopUpgradeProgressSound()
+{
+	if (UpgradeProgressAudio)
+	{
+		UpgradeProgressAudio->FadeOut(0.1f, 0.f);
+		UpgradeProgressAudio = nullptr;
+	}
+}
+
 void UKnightMaintenanceWidget::ResetEnhancementBars()
 {
+	StopUpgradeProgressSound();
 	EnhancementBarPhase = EEnhancementBarPhase::Idle;
 	EnhancementBarElapsed = 0.f;
 	EnhancementBarPositions.Reset(); EnhancementBarOpacities.Reset();
@@ -422,6 +443,11 @@ void UKnightMaintenanceWidget::StartEnhancementBars(EKnightWeaponUpgradeOutcome 
 	ResetEnhancementBars();
 	bEnhancementBarsSucceeded = Outcome == EKnightWeaponUpgradeOutcome::Success;
 	EnhancementBarPhase = EEnhancementBarPhase::Rising;
+	if (USoundBase* const Loop = UpgradeProgressLoopSound.LoadSynchronous())
+	{
+		UpgradeProgressAudio = UGameplayStatics::CreateSound2D(this, Loop, 1.f, 1.f, 0.f, nullptr, false, false);
+		if (UpgradeProgressAudio) UpgradeProgressAudio->FadeIn(0.1f);
+	}
 	if (EnhancementBarCanvas) EnhancementBarCanvas->SetVisibility(ESlateVisibility::HitTestInvisible);
 	ApplyEnhancementBars();
 }
@@ -449,6 +475,8 @@ void UKnightMaintenanceWidget::TickEnhancementBars(float DeltaTime)
 			EnhancementBarResultOpacities = EnhancementBarOpacities;
 			EnhancementBarElapsed = 0.f;
 			EnhancementBarPhase = bEnhancementBarsSucceeded ? EEnhancementBarPhase::Success : EEnhancementBarPhase::Failure;
+			StopUpgradeProgressSound();
+			PlayMaintenanceSound(bEnhancementBarsSucceeded ? SuccessSound : UpgradeFailSound);
 		}
 		break;
 	case EEnhancementBarPhase::Success:

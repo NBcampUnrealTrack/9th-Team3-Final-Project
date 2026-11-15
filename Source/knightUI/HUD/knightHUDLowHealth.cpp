@@ -1,6 +1,8 @@
 #include "HUD/knightHUDLowHealth.h"
 
+#include "Components/AudioComponent.h"
 #include "Components/Image.h"
+#include "Kismet/GameplayStatics.h"
 #include "Engine/LocalPlayer.h"
 #include "Foundation/knightUISettings.h"
 #include "Foundation/knightUISubsystem.h"
@@ -32,6 +34,8 @@ void UknightHUDLowHealth::NativeDestruct()
 		VM->RemoveAllFieldValueChangedDelegates(this);
 	}
 	ViewModel.Reset();
+	StopLoopSound(0.f);
+	bSoundOn = false;
 	if (Ticker.IsValid())
 	{
 		FTSTicker::RemoveTicker(Ticker);
@@ -52,6 +56,24 @@ void UknightHUDLowHealth::Refresh()
 	const float Threshold = GetDefault<UknightUISettings>()->HealthWarningRatio;
 	const float Percent = VM ? VM->GetHealthPercent() : 1.f;
 	bLow = VM && VM->GetMaxHealth() > 0.f && Threshold > 0.f && Percent <= Threshold;
+	// Health reads 0 for a moment while the Knight spawns (and stays 0 when dead): no alarm then.
+	const bool bWantSound = bLow && Percent > 0.f && !IsDesignTime();
+	if (bWantSound && !bSoundOn)
+	{
+		bSoundOn = true;
+		const double Now = FPlatformTime::Seconds();
+		if (EnterSound && Now - LastEnterSoundTime >= EnterSoundCooldown)
+		{
+			LastEnterSoundTime = Now;
+			UGameplayStatics::PlaySound2D(this, EnterSound);
+		}
+		StartLoopSound();
+	}
+	else if (!bWantSound && bSoundOn)
+	{
+		bSoundOn = false;
+		StopLoopSound(FadeOutTime);
+	}
 	if (bLow)
 	{
 		Severity = FMath::Clamp(1.f - Percent / Threshold, 0.f, 1.f);
@@ -67,6 +89,36 @@ void UknightHUDLowHealth::Refresh()
 		Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime) { return Tick(DeltaTime); }));
 		Tick(0.f);
 	}
+}
+
+void UknightHUDLowHealth::StartLoopSound()
+{
+	if (!LoopSound || LoopAudio)
+	{
+		return;
+	}
+	LoopAudio = UGameplayStatics::CreateSound2D(this, LoopSound, 1.f, 1.f, 0.f, nullptr, false, false);
+	if (LoopAudio)
+	{
+		LoopAudio->FadeIn(0.3f, LoopVolume);
+	}
+}
+
+void UknightHUDLowHealth::StopLoopSound(float FadeTime)
+{
+	if (!LoopAudio)
+	{
+		return;
+	}
+	if (FadeTime > 0.f)
+	{
+		LoopAudio->FadeOut(FadeTime, 0.f);
+	}
+	else
+	{
+		LoopAudio->Stop();
+	}
+	LoopAudio = nullptr;
 }
 
 bool UknightHUDLowHealth::Tick(float DeltaTime)

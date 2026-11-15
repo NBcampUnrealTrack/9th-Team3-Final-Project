@@ -26,6 +26,8 @@ public class knightEditor : ModuleRules
 			"UMGEditor",
 			"CommonUI",
 			"InputCore", // Isolated crafting dialog key-routing checks.
+			// 높이맵으로 랜드스케이프 만들기(knightLevelEditLibrary).
+			"Landscape",
 			"knightUI",
 			"Slate",
 			"SlateCore",

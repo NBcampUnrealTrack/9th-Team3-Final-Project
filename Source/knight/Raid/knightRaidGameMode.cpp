@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Components/AudioComponent.h"
 #include "ContentStreaming.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
@@ -67,6 +68,7 @@ void AknightRaidGameMode::ResolveRaidDefinition()
 void AknightRaidGameMode::StartPlay()
 {
 	Super::StartPlay();
+	StartAmbience();
 	if (IsMapTestMode())
 	{
 		if (UknightRaidSubsystem* const Session = GetGameInstance()->GetSubsystem<UknightRaidSubsystem>())
@@ -413,8 +415,32 @@ void AknightRaidGameMode::UpdateCombatMusicIntensity(UknightAudioSubsystem& Audi
 	UE_LOG(Logknight, Log, TEXT("Combat music intensity -> %.0f"), Wanted);
 }
 
+void AknightRaidGameMode::StartAmbience()
+{
+	if (!RaidDefinition || RaidDefinition->Ambience.IsNull() || AmbienceAudio)
+	{
+		return;
+	}
+	USoundBase* const Sound = UknightAssetManager::GetAsset(RaidDefinition->Ambience);
+	if (!Sound)
+	{
+		return;
+	}
+	// 2D 루프. 로딩 중 일시정지에는 같이 멈췄다가 출격하면 이어진다.
+	AmbienceAudio = UGameplayStatics::CreateSound2D(this, Sound, 1.f, 1.f, 0.f, nullptr, false, false);
+	if (AmbienceAudio)
+	{
+		AmbienceAudio->FadeIn(RaidDefinition->AmbienceFadeIn, RaidDefinition->AmbienceVolume);
+	}
+}
+
 void AknightRaidGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (AmbienceAudio)
+	{
+		AmbienceAudio->Stop();
+		AmbienceAudio = nullptr;
+	}
 	if (FinishPresentation)
 	{
 		FinishPresentation->Stop();

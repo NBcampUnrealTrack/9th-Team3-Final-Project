@@ -55,6 +55,9 @@ public:
 	 */
 	float GetLastHitTime() const { return LastHitTime; }
 
+	/** 마지막으로 들어온 타격의 체력 클램프 전 피해량. 몬스터 부위 누적 피해 계산에 쓴다. */
+	float GetLastHitDamage() const { return LastHitDamage; }
+
 protected:
 	virtual void PreAttributeBaseChange(const FGameplayAttribute& Attribute, float& NewValue) const override;
 	virtual void PreAttributeChange(const FGameplayAttribute& Attribute, float& NewValue) override;
@@ -149,6 +152,7 @@ private:
 
 	/** 아직 맞은 적이 없으면 아주 먼 과거로 두어, 처음부터 회복 대기 시간이 지난 것으로 본다. */
 	float LastHitTime = -UE_BIG_NUMBER;
+	float LastHitDamage = 0.f;
 
 	/** 지금 월드 시각을 LastHitTime에 기록한다. */
 	void RecordHit();
