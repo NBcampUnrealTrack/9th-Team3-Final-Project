@@ -248,6 +248,17 @@ void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
 			SetState(EknightCrystalState::Normal);
 		}
 	}), ContaminatedTime, false);
+	if (bThrown && GetWorldTimerManager().GetTimerRemaining(ThrownLifeTimer) < ContaminatedTime)
+	{
+		GetWorldTimerManager().SetTimer(ThrownLifeTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			// 폭발 예고 중이면 그대로 터지고 사라진다(Explode).
+			if (State != EknightCrystalState::Priming)
+			{
+				Crumble();
+			}
+		}), ContaminatedTime, false);
+	}
 	if (bNewlyContaminated)
 	{
 		UE_LOG(LogknightAI, Log, TEXT("%s: contaminated by %s."), *GetName(), *GetNameSafe(InSource));

@@ -600,7 +600,7 @@ protected:
 
 	/** 오염이 유지되는 시간. 이 안에 터뜨리지 않으면 평상으로 돌아간다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(ClampMin=0.1, Units="s"))
-	float ContaminatedTime = 25.f;
+	float ContaminatedTime = 50.f;
 
 	/** 강공격을 맞고 터지기까지(예고). 친 플레이어가 폭발 범위를 벗어나거나 구르기를 준비할 시간이다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(ClampMin=0, Units="s"))

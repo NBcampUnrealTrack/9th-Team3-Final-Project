@@ -291,7 +291,7 @@ private:
 	void StopWindupEffect();
 
 	FVector GetAreaCenter() const;
-	bool IsInsideCone(const AActor& Avatar, const FVector& Point) const;
+	bool IsInsideCone(const AActor& Avatar, const FVector& Point, float TargetRadius = 0.f) const;
 
 	/** bCrystalCover일 때 Center → Target 사이를 결정이 막는가. 막은 결정은 오염시킨다. */
 	bool IsCoveredByCrystal(const FVector& Center, const AActor& Target) const;
