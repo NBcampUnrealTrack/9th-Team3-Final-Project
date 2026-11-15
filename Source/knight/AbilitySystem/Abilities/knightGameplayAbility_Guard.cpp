@@ -290,7 +290,7 @@ void UknightGameplayAbility_Guard::OnParrySucceeded(FGameplayEventData Payload)
 {
 	// 퍼펙트 가드: 공격한 적에게 그로기 피해. ApplyMeleeHit이 Instigator에 공격자를 담아 보낸다.
 	// (2026-10-27 팀 결정) 패링은 그로기를 깎지 않는다. 예전 규칙은 knight.Combat.ParryBuildsPoise 1.
-	if (UknightCombatLibrary::DoesParryBuildPoise())
+	if (UknightCombatLibrary::DoesParryBuildPoise() && !Payload.InstigatorTags.HasTagExact(knightGameplayTags::Event_Parried_NoPoise))
 	{
 		ApplyPerfectGuardPoiseDamage(Payload.Instigator.Get());
 	}

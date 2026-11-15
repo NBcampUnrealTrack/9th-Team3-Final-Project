@@ -328,6 +328,10 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 			DefenderPayload.EventTag = ParrySucceededTag;
 			DefenderPayload.Instigator = Attacker;
 			DefenderPayload.Target = Target;
+			if (!Params.bParryBuildsPoise)
+			{
+				DefenderPayload.InstigatorTags.AddTag(knightGameplayTags::Event_Parried_NoPoise);
+			}
 			TargetASC->HandleGameplayEvent(DefenderPayload.EventTag, &DefenderPayload);
 		}
 		TargetASC->ExecuteGameplayCue(knightGameplayTags::GameplayCue_Parry, CueParams);
