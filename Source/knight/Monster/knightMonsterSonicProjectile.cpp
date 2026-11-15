@@ -14,6 +14,8 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterCrystal.h"
+#include "Monster/knightMonsterCrystalSubsystem.h"
 #include "Monster/knightMonsterDebug.h"
 #include "UObject/ConstructorHelpers.h"
 #include "knight.h"
@@ -146,6 +148,32 @@ void AknightMonsterSonicProjectile::Tick(float DeltaSeconds)
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightSonicProjectile), false, Source);
 	Params.AddIgnoredActor(this);
 	const bool bBlocked = World->LineTraceSingleByChannel(WorldHit, Start, End, ECC_WorldStatic, Params);
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Source);
+	if (bBlocked)
+	{
+		if (AknightMonsterCrystal* const HitCrystal = Cast<AknightMonsterCrystal>(WorldHit.GetActor()))
+		{
+			HitCrystal->Contaminate(Monster);
+		}
+	}
+	if (const UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>())
+	{
+		for (const TWeakObjectPtr<AknightMonsterCrystal>& Entry : Crystals->GetCrystals())
+		{
+			AknightMonsterCrystal* const Crystal = Entry.Get();
+			if (!Crystal || !Crystal->IsCover())
+			{
+				continue;
+			}
+			const FVector CrystalCenter = Crystal->GetActorLocation() + FVector::UpVector * 150.f;
+			const FVector Closest = FMath::ClosestPointOnSegment(CrystalCenter, Start, End);
+			if (FVector::Dist2D(CrystalCenter, Closest) <= Radius + Crystal->GetCoverRadius()
+				&& FMath::Abs(Closest.Z - CrystalCenter.Z) <= Radius + 250.f)
+			{
+				Crystal->Contaminate(Monster);
+			}
+		}
+	}
 	if (bHit)
 	{
 		CheckNearMiss(Start, End, ImpactTarget, true);

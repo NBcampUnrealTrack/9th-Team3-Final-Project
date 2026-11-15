@@ -8,6 +8,8 @@
 #include "Engine/World.h"
 #include "GameplayEffect.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterCrystal.h"
+#include "Monster/knightMonsterCrystalSubsystem.h"
 #include "Monster/knightMonsterDebug.h"
 #include "System/knightGameplayTags.h"
 #include "TimerManager.h"
@@ -84,6 +86,25 @@ void AknightMonsterGroundFire::ApplyEffect()
 		if (Spec.IsValid())
 		{
 			SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), TargetASC);
+		}
+	}
+	if (const UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>())
+	{
+		AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Source);
+		for (const TWeakObjectPtr<AknightMonsterCrystal>& Entry : Crystals->GetCrystals())
+		{
+			AknightMonsterCrystal* const Crystal = Entry.Get();
+			if (!Crystal || !Crystal->IsCover())
+			{
+				continue;
+			}
+			const FVector Local = Rotation.UnrotateVector(Crystal->GetActorLocation() - Center);
+			if (FMath::Abs(Local.X) <= Settings.Extent.X + Crystal->GetCoverRadius()
+				&& FMath::Abs(Local.Y) <= Settings.Extent.Y + Crystal->GetCoverRadius()
+				&& FMath::Abs(Local.Z) <= Settings.Extent.Z + 250.f)
+			{
+				Crystal->Contaminate(Monster);
+			}
 		}
 	}
 #if ENABLE_DRAW_DEBUG
