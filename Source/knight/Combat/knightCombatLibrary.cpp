@@ -23,6 +23,7 @@
 #include "GenericTeamAgentInterface.h"
 #include "Interfaces/CombatInterface.h"
 #include "Interfaces/TargetableInterface.h"
+#include "Monster/knightMonsterHoverComponent.h"
 #include "MotionWarpingComponent.h"
 #include "Perception/AISense_Hearing.h"
 #include "System/knightGameplayTags.h"
@@ -456,6 +457,32 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	return EknightHitOutcome::Hit;
 }
 
+namespace knightCombatLibraryPrivate
+{
+	/**
+	 * 날아오른 몬스터는 캡슐을 땅에 두고 메시만 띄운다(Hover). 오브젝트 타입 쿼리는 채널 응답을 보지 않아서
+	 * 공중 턴에 캡슐의 Pawn 응답을 꺼도 땅에 남은 캡슐이 맞는다. 떠오르기 시작한 순간(공중 비율 > 0)부터, 또는
+	 * 메시가 캡슐 반높이의 절반 넘게 떠 있으면 캡슐에는 몸이 없다고 보고 그 타격을 버린다.
+	 * 이륙 애니메이션이 몸을 먼저 들어 올려서, 메시가 50 cm만 떠도 캡슐 높이에는 이미 몸이 없다(L_Raid02 측정).
+	 * 몸에 맞은 타격은 메시 바디로 따로 잡힌다.
+	 */
+	bool IsVacatedCapsule(const AActor* Actor, const UPrimitiveComponent* Component)
+	{
+		const ACharacter* const Character = Cast<ACharacter>(Actor);
+		const UCapsuleComponent* const Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
+		const USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
+		if (!Capsule || !Mesh || Component != Capsule)
+		{
+			return false;
+		}
+		const UknightMonsterHoverComponent* const Hover = Character->FindComponentByClass<UknightMonsterHoverComponent>();
+		const float Lift = Mesh->GetRelativeLocation().Z - Character->GetBaseTranslationOffset().Z;
+		const bool bVacated = (Hover && Hover->GetAirAlpha() > 0.f) || Lift > 0.5f * Capsule->GetUnscaledCapsuleHalfHeight();
+		UE_CLOG(bVacated, LogknightCombat, Verbose, TEXT("%s: ignored a hit on the grounded capsule (mesh lifted %.0f cm)."), *GetNameSafe(Actor), Lift);
+		return bVacated;
+	}
+}
+
 int32 UknightCombatLibrary::ApplyAreaMeleeHits(AActor* Attacker, const FVector& Center, const FCollisionShape& Shape, const FknightMeleeHitParams& Params,
 	TSet<TWeakObjectPtr<AActor>>& HitActors, TFunctionRef<bool(const AActor&)> Filter, TFunctionRef<void(AActor&, EknightHitOutcome)> OnHit,
 	const FVector& FixedNormal)
@@ -479,6 +506,7 @@ int32 UknightCombatLibrary::ApplyAreaMeleeHits(AActor* Attacker, const FVector& 
 		AActor* const Target = Overlap.GetActor();
 		UPrimitiveComponent* const Component = Overlap.GetComponent();
 		if (!Target || !Component || HitActors.Contains(Target)
+			|| knightCombatLibraryPrivate::IsVacatedCapsule(Target, Component)
 			|| !Target->GetClass()->ImplementsInterface(UCombatInterface::StaticClass())
 			|| !ICombatInterface::Execute_CanReceiveHitBP(Target, Attacker)
 			|| FGenericTeamId::GetAttitude(Attacker, Target) != ETeamAttitude::Hostile
@@ -526,7 +554,7 @@ void UknightCombatLibrary::SelectBestHitPerActor(TArrayView<const FHitResult> Hi
 	for (const FHitResult& Hit : Hits)
 	{
 		AActor* const Actor = Hit.GetActor();
-		if (!Actor)
+		if (!Actor || knightCombatLibraryPrivate::IsVacatedCapsule(Actor, Hit.GetComponent()))
 		{
 			continue;
 		}

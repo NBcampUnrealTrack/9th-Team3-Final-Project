@@ -48,6 +48,7 @@ public:
 	 * 스윕 타격을 액터당 하나로 줄인다. 순서는 액터가 처음 나온 순서를 따른다. 액터마다 부위로
 	 * 판정되는(ICombatInterface) 첫 타격을 남기고, 없으면 첫 타격을 남긴다. 이 처리가 없으면 부위 바디와
 	 * 겹쳐 있는 몬스터의 이동 캡슐이 먼저 걸리는 경우가 많아 타격이 부위 정보를 잃는다.
+	 * 메시가 떠올라 비어 있는 캡슐(날아오른 몬스터)에 맞은 타격은 버린다.
 	 */
 	static void SelectBestHitPerActor(TArrayView<const FHitResult> Hits, TArray<FHitResult>& OutHits);
 
