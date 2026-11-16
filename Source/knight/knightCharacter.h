@@ -34,6 +34,7 @@ class UknightPartsComponent;
 class UknightPartHealthComponent;
 class UknightThrusterComponent;
 class UknightWeaponWaterComponent;
+class UknightStatusFeedbackComponent;
 class UGameplayEffect;
 struct FGameplayEffectSpec;
 struct FGameplayEventData;
@@ -109,6 +110,10 @@ class KNIGHT_API AknightCharacter : public ACharacter, public IAbilitySystemInte
 	/** 무기가 물에 닿으면 물보라와 물결을 낸다(연출 전용). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UknightWeaponWaterComponent> WeaponWater;
+
+	/** 상태이상(화상 등)에 걸리면 몸 색·테두리와 화면 가장자리 색으로 알린다(연출 전용). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UknightStatusFeedbackComponent> StatusFeedback;
 
 	UPROPERTY()
 	TObjectPtr<UknightCoreAttributeSet> CoreAttributeSet;
