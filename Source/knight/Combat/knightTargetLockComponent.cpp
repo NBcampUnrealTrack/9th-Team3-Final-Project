@@ -165,6 +165,7 @@ void UknightTargetLockComponent::ClearLockOn()
 	{
 		return;
 	}
+	WatchLockedMonster(nullptr);
 	LockedActor.Reset();
 	LockedComponent.Reset();
 	LockedSocket = NAME_None;
@@ -946,11 +947,44 @@ bool UknightTargetLockComponent::FindNearestPointInView(FCandidate& OutCandidate
 	return true;
 }
 
+void UknightTargetLockComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	WatchLockedMonster(nullptr);
+	Super::EndPlay(EndPlayReason);
+}
+
+void UknightTargetLockComponent::WatchLockedMonster(AActor* NewTarget)
+{
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(NewTarget);
+	if (AknightMonsterCharacterBase* const Old = WatchedMonster.Get(); Old && Old != Monster)
+	{
+		Old->OnMonsterDefeated.RemoveDynamic(this, &ThisClass::HandleLockedMonsterDefeated);
+	}
+	WatchedMonster = Monster;
+	if (Monster)
+	{
+		Monster->OnMonsterDefeated.AddUniqueDynamic(this, &ThisClass::HandleLockedMonsterDefeated);
+	}
+}
+
+void UknightTargetLockComponent::HandleLockedMonsterDefeated(AknightMonsterCharacterBase* Monster, AActor* Killer)
+{
+	if (Monster && Monster == LockedActor.Get())
+	{
+		UE_LOG(LogknightCombat, Log, TEXT("%s: locked target %s defeated, lock-on released."), *GetNameSafe(GetOwner()), *GetNameSafe(Monster));
+		ClearLockOn();
+	}
+}
+
 void UknightTargetLockComponent::SetLock(const FCandidate& Candidate)
 {
 	const bool bActorChanged = LockedActor.Get() != Candidate.Actor.Get();
 	const bool bChanged = bActorChanged || LockedComponent.Get() != Candidate.Point.Component
 		|| LockedSocket != Candidate.Point.SocketName;
+	if (bActorChanged)
+	{
+		WatchLockedMonster(Candidate.Actor.Get());
+	}
 	LockedActor = Candidate.Actor;
 	LockedComponent = Candidate.Point.Component.Get();
 	LockedSocket = Candidate.Point.SocketName;

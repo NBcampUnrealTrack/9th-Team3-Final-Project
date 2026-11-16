@@ -1,6 +1,7 @@
 #include "HUD/knightHUDFinishBanner.h"
 
 #include "Fonts/FontMeasure.h"
+#include "Raid/knightRaidTypes.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateRenderer.h"
@@ -219,10 +220,8 @@ int32 UknightHUDFinishBanner::NativePaint(const FPaintArgs& Args, const FGeometr
 	// 4. 소요 시간. 라벨은 작게, 숫자는 크게 한 줄로 가운데에 놓는다.
 	if (E >= StatsTime)
 	{
-		const int32 Minutes = FMath::FloorToInt32(ClearTime / 60.f);
-		const float Seconds = ClearTime - Minutes * 60.f;
 		const FText Label = bFailure ? LOCTEXT("ElapsedLabel", "ELAPSED") : LOCTEXT("ClearTimeLabel", "CLEAR TIME");
-		const FText Value = FText::FromString(FString::Printf(TEXT("%02d:%05.2f"), Minutes, Seconds));
+		const FText Value = knightRaidTime::FormatClearTime(ClearTime);
 		const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 		const FVector2D LabelSize = Measure->Measure(Label, LabelFont);
 		const FVector2D ValueSize = Measure->Measure(Value, TimeFont);

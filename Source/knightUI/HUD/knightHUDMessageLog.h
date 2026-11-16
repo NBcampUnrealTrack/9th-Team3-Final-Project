@@ -90,6 +90,15 @@ public:
 	/** 몬스터 상태 판독에 맞는 [AI] 대사를 한 줄 넣는다. 그 판독의 쿨타임 안이면 넣지 않는다. */
 	void AddMonsterReadoutLine(EknightMonsterReadout Type, const UknightMonsterDefinition* Definition);
 
+	/**
+	 * 전투가 끝났다(보스 처치 또는 실패). 떠 있던 줄(경직·그로기·기믹 대사)을 바로 지우고, 이후로는 종료 대사(AddFinishLine)와
+	 * 토벌 성공 음성(UknightUISettings::RaidSuccessVoice)의 자막만 받는다. 여러 번 불려도 처음 한 번만 지운다.
+	 */
+	void BeginFinish();
+	/** 종료 연출 대사. BeginFinish 뒤에도 들어간다. */
+	void AddFinishLine(const FText& Text, bool bSystem);
+	void ClearLines();
+
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
@@ -131,6 +140,7 @@ private:
 		float FadeLeft = -1.f;
 	};
 
+	void AddLineInternal(const FText& Text, bool bSystem);
 	void HandleVoiceStarted(USoundBase* Voice);
 	void HandlePartBroken(EknightBodyPart Part);
 	/** 결정 기믹 안내(UknightMonsterCrystalSubsystem::OnHint)를 [AI] 줄로. */
@@ -139,6 +149,8 @@ private:
 	void StartFade(FLine& Line);
 
 	TArray<FLine> Lines;
+	/** BeginFinish 뒤. 종료 대사 말고는 받지 않는다. */
+	bool bFinishOnly = false;
 	/** 판독마다 마지막으로 대사를 한 시각(실제 시간). */
 	TMap<EknightMonsterReadout, double> ReadoutLineTimes;
 	/** Pixels the lines still sit below their layout slot after a new line pushed them up. */

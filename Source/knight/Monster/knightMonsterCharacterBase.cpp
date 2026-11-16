@@ -420,6 +420,19 @@ void AknightMonsterCharacterBase::HandleOutOfHealth(AActor* DamageInstigator, AA
 
 	const FGameplayTagContainer KeepAbilities(knightGameplayTags::Ability_Death);
 	AbilitySystemComponent->CancelAbilities(nullptr, &KeepAbilities);
+	// 사망이 먼저다. 기다리던 분노 시작·분노 개막 확인, 2페이즈 대기, 반격 그로기 대상을 지금 끊는다.
+	// 피날레 확인은 다음 확인에서 IsDead를 보고 스스로 분노 태그까지 정리하므로 그대로 둔다.
+	GetWorldTimerManager().ClearTimer(EnrageStartTimer);
+	EnrageStart = EEnrageStart::None;
+	EndEnrageOpener();
+	if (ReactingChangedHandle.IsValid())
+	{
+		AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Reacting, EGameplayTagEventType::NewOrRemoved)
+			.Remove(ReactingChangedHandle);
+		ReactingChangedHandle.Reset();
+	}
+	bPhase2Pending = false;
+	CounterPoiseDefender.Reset();
 	UpdateEnragedAura();
 	RemoveLingeringEffectsOnOthers();
 	// 날던 몬스터는 나는 자세에서 바닥 사망 자세로 섞이며 순식간에 내려온다. 중력으로 떨어지듯 받친다(바닥이면 그대로).

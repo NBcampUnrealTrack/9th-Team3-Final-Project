@@ -8,6 +8,7 @@
 #include "knightTargetLockComponent.generated.h"
 
 class UknightMonsterDefinition;
+class AknightMonsterCharacterBase;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightLockOnTargetChanged, AActor*, NewTarget, FGameplayTag, PartTag);
 
@@ -42,6 +43,7 @@ class KNIGHT_API UknightTargetLockComponent : public UActorComponent
 
 public:
 	UknightTargetLockComponent();
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** Locks the best target in view, or releases the current lock. Returns true if now locked. */
 	UFUNCTION(BlueprintCallable, Category="Knight|LockOn")
@@ -325,6 +327,11 @@ private:
 	/** 카메라 앞쪽(MaxLockAngle 안)·시야가 트인 지점 중 플레이어와 가장 가까운 지점. 없으면 false. */
 	bool FindNearestPointInView(FCandidate& OutCandidate) const;
 	void SetLock(const FCandidate& Candidate);
+	/** 잠근 대상이 몬스터면 그 처치 알림을 받는다(앞 대상의 알림은 끊는다). nullptr이면 끊기만 한다. */
+	void WatchLockedMonster(AActor* NewTarget);
+	/** 잠근 몬스터가 죽은 그 순간 락온을 푼다. 다음 틱(CanBeTargeted)까지 기다리면 사망 프레임에 락온 UI와 State.LockedOn이 남는다. */
+	UFUNCTION()
+	void HandleLockedMonsterDefeated(AknightMonsterCharacterBase* Monster, AActor* Killer);
 	/** 대상이 몬스터면 그 정의(락온 카메라 중심·거리 배율·시야 유지 시간을 읽는다). 아니면 nullptr. */
 	const UknightMonsterDefinition* GetTargetDefinition(const AActor* Target) const;
 	/** 대상이 정한 락온 거리 배율(UknightMonsterDefinition::LockOnRangeScale). 정의가 없으면 1. */
@@ -346,6 +353,7 @@ private:
 	bool bFarTagged = false;
 
 	TWeakObjectPtr<AActor> LockedActor;
+	TWeakObjectPtr<AknightMonsterCharacterBase> WatchedMonster;
 	TWeakObjectPtr<USceneComponent> LockedComponent;
 	FName LockedSocket;
 	FGameplayTag LockedPartTag;

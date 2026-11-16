@@ -124,7 +124,7 @@ void UknightPilotVoice::Refresh()
 void UknightPilotVoice::HandleCombatStateChanged(const FGameplayTag Tag, int32 NewCount)
 {
 	const double Now = FPlatformTime::Seconds();
-	if (NewCount <= 0 || Now - LastCombatModeTime < GetDefault<UknightUISettings>()->CombatModeVoiceCooldown)
+	if (NewCount <= 0 || IsRaidOver() || Now - LastCombatModeTime < GetDefault<UknightUISettings>()->CombatModeVoiceCooldown)
 	{
 		return;
 	}
@@ -135,7 +135,7 @@ void UknightPilotVoice::HandleCombatStateChanged(const FGameplayTag Tag, int32 N
 void UknightPilotVoice::HandleHealthChanged(const FOnAttributeChangeData& Data)
 {
 	const UAbilitySystemComponent* const ASC = BoundASC.Get();
-	if (bHealthWarningPlayed || !ASC)
+	if (bHealthWarningPlayed || !ASC || IsRaidOver())
 	{
 		return;
 	}
@@ -148,6 +148,19 @@ void UknightPilotVoice::HandleHealthChanged(const FOnAttributeChangeData& Data)
 		bHealthWarningPlayed = true;
 		Play(GetDefault<UknightUISettings>()->HealthWarningVoice, true);
 	}
+}
+
+bool UknightPilotVoice::IsRaidOver() const
+{
+	// 전투가 끝난 뒤(처치 연출, 결과, 귀환)에는 전투 음성을 내지 않는다. 토벌 성공 음성만 남긴다.
+	const AknightRaidGameState* const RaidState = BoundRaidState.Get();
+	if (!RaidState)
+	{
+		return false;
+	}
+	const EknightRaidPhase Phase = RaidState->GetRaidPhase();
+	return Phase == EknightRaidPhase::Success || Phase == EknightRaidPhase::Failed || Phase == EknightRaidPhase::Returning
+		|| RaidState->IsFinishPresentationPlaying();
 }
 
 void UknightPilotVoice::HandleRaidPhaseChanged(EknightRaidPhase OldPhase, EknightRaidPhase NewPhase)

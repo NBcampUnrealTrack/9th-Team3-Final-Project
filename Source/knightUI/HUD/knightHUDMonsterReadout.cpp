@@ -183,6 +183,13 @@ bool UknightHUDMonsterReadout::MakeShown(EknightMonsterReadout Type, FShown& Out
 
 void UknightHUDMonsterReadout::HandleReadout(EknightMonsterReadout Type)
 {
+	// 죽은 보스의 판독(경직·그로기 등)은 띄우지 않는다. 사망 알림보다 늦게 온 태그 변화도 여기서 막힌다.
+	const UknightVM_BossStatus* const VM = ViewModel.Get();
+	const AknightMonsterCharacterBase* const Monster = GetMonster();
+	if (!VM || VM->IsDefeated() || (Monster && Monster->IsDead()))
+	{
+		return;
+	}
 	FShown Shown;
 	if (!MakeShown(Type, Shown))
 	{

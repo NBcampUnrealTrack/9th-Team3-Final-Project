@@ -50,6 +50,7 @@ private:
 	void HandleEffectExecuted(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle);
 
 	void RecordPending(AActor* DamageInstigator, const FGameplayEffectSpec* EffectSpec);
+	bool IsOwnerDead() const;
 	void FlushPendingReaction();
 
 	TWeakObjectPtr<UAbilitySystemComponent> BoundASC;

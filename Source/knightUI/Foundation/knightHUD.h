@@ -9,6 +9,7 @@
 
 class UCommonActivatableWidget;
 class UknightHUDFinishBanner;
+class UknightHUDMessageLog;
 class UknightVM_Raid;
 class UWidget;
 
@@ -61,6 +62,8 @@ private:
 	/** 판독 창을 결과 화면보다 위에 띄우고 [AI] 대사를 대화창에 넣는다. */
 	void ShowFinishBanner(bool bFailure, EknightRaidFailReason FailReason = EknightRaidFailReason::None);
 	void RemoveFinishBanner();
+	/** HUD 레이아웃의 아래 대화창(MessageLog). */
+	UknightHUDMessageLog* FindMessageLog() const;
 	/** 처치 연출 동안 HUD 레이아웃에서 아래 대화창(MessageLog)만 남기고 숨긴다 / 되돌린다. */
 	void HideHUDForFinish();
 	void RestoreHUDAfterFinish();

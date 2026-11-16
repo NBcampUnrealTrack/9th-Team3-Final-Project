@@ -122,7 +122,11 @@ private:
 	bool IsTargetMonster(const AknightMonsterCharacterBase* Monster) const;
 	void BeginExploration();
 	void HandleTimeUp();
-	void FinishRaid(bool bSuccess, EknightRaidFailReason FailReason);
+	/**
+	 * 레이드 결과를 확정하는 단 한 곳. 시계 정지, 결과(시간·부위·보상) 기록, 전투 음성 정리를 먼저 끝내고, 마지막 대상 몬스터를
+	 * 처치했으면(FinishedMonster) 그다음에 처치 연출을 시작한 뒤 단계를 바꾼다. 연출·HUD가 무엇을 읽어도 확정된 값이다.
+	 */
+	void FinishRaid(bool bSuccess, EknightRaidFailReason FailReason, AknightMonsterCharacterBase* FinishedMonster = nullptr);
 	void SetPhase(EknightRaidPhase NewPhase);
 	AknightRaidGameState* GetRaidGameState() const;
 
