@@ -602,6 +602,74 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildBreathSystem(const FString& Packag
 		FVector(Reach * 1.2f + Margin, Reach * 0.4f + Margin, Reach * 0.8f + Margin));
 }
 
+UNiagaraSystem* UknightMonsterFXBuilder::BuildBreathHeatSystem(const FString& PackagePath, UMaterialInterface* HazeMaterial, float Reach, float OwnerScale)
+{
+	using namespace knightMonsterFX;
+	if (!HazeMaterial)
+	{
+		return nullptr;
+	}
+	// 불줄기(BuildBreathSystem의 Fire)와 같은 속도·퍼짐으로 나가되 조금 느리고 크게, 끝에서 위로 오르며 사라진다.
+	// 굴절 입자는 겹칠수록 비싸서 개수는 불의 1/5쯤으로 줄이고 크기로 덮는다.
+	FSpriteLayer Heat{ TEXT("Heat"), HazeMaterial, 32.f, {0.9f, 1.2f}, {320.f, 320.f}, {520.f, 520.f}, {0.65f, 0.9f}, 0.16f, 300.f, 0.f, 150.f, 0.003f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.12f, 1.f}, {0.6f, 0.75f}, {1.f, 0.f} },
+		{ {0.f, 0.5f}, {0.3f, 1.f}, {1.f, 2.2f} }, ENiagaraSpriteAlignment::Unaligned, 0 };
+	const FSpriteLayer Layers[] = { Heat };
+	const float Margin = 900.f;
+	return BuildLayeredSystem(PackagePath, Layers, Reach, OwnerScale, FVector(-Margin, -Reach * 0.4f - Margin, -Reach * 0.4f - Margin),
+		FVector(Reach * 1.2f + Margin, Reach * 0.4f + Margin, Reach * 0.8f + Margin));
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildHeatRiseSystem(const FString& PackagePath, UMaterialInterface* HazeMaterial, float Radius, float Height,
+	float ActiveTime)
+{
+	using namespace knightMonsterFX;
+	if (!HazeMaterial)
+	{
+		return nullptr;
+	}
+	// 바닥 원판 안에서 생겨 천천히 오르며 커지고 흩어진다. 수명 동안 Height쯤 오른다.
+	FSpriteLayer Heat{ TEXT("Heat"), HazeMaterial, 12.f, {1.f, 1.6f}, {220.f, 220.f}, {380.f, 380.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 120.f, 0.004f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.2f, 1.f}, {0.7f, 0.6f}, {1.f, 0.f} },
+		{ {0.f, 0.6f}, {1.f, 1.8f} }, ENiagaraSpriteAlignment::Unaligned, 0 };
+	Heat.BoxSize = FVector3f(Radius * 2.f, Radius * 2.f, 40.f);
+	Heat.bUseVelocity = true;
+	Heat.VelocityMin = FVector3f(-30.f, -30.f, Height / 1.6f);
+	Heat.VelocityMax = FVector3f(30.f, 30.f, Height / 1.1f);
+	Heat.SpawnOffset = FVector3f(0.f, 0.f, 60.f);
+	const FSpriteLayer Layers[] = { Heat };
+	const float Spread = Radius + 400.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Spread, -Spread, -100.f), FVector(Spread, Spread, Height + 600.f), ActiveTime);
+}
+UNiagaraSystem* UknightMonsterFXBuilder::BuildExhaustBreathSystem(const FString& PackagePath, UMaterialInterface* WispMaterial, FLinearColor Tint,
+	float OwnerScale, float BreathRate)
+{
+	using namespace knightMonsterFX;
+	if (!WispMaterial)
+	{
+		return nullptr;
+	}
+	// 숨결: 입 앞으로 짧게 뿜어져 아래로 처지며 퍼진다. 한 번 숨에 여러 입자가 겹쳐 나오도록 수명보다 촘촘히 낸다.
+	FSpriteLayer Breath{ TEXT("Breath"), WispMaterial, BreathRate * 6.f, {1.f, 1.6f}, {90.f, 90.f}, {160.f, 160.f}, {0.f, 0.f}, 0.f, -40.f, 1.2f, 60.f, 0.006f,
+		{ {0.f, 1.f}, {1.f, 0.7f} }, { {0.f, 0.f}, {0.1f, 0.55f}, {0.5f, 0.3f}, {1.f, 0.f} }, { {0.f, 0.4f}, {0.3f, 1.f}, {1.f, 2.6f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Breath.bUseVelocity = true;
+	Breath.VelocityMin = FVector3f(150.f, -60.f, -80.f);
+	Breath.VelocityMax = FVector3f(320.f, 60.f, 10.f);
+	Breath.SpawnRadius = 25.f;
+	Breath.Tint = Tint;
+	// 숨 사이사이 흩날리는 작은 물방울·먼지 알갱이.
+	FSpriteLayer Motes{ TEXT("Motes"), WispMaterial, BreathRate * 4.f, {0.8f, 1.3f}, {8.f, 8.f}, {18.f, 18.f}, {0.f, 0.f}, 0.f, -120.f, 0.8f, 0.f, 0.f,
+		{ {0.f, 1.2f}, {1.f, 0.8f} }, { {0.f, 0.f}, {0.1f, 0.8f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
+		ENiagaraSpriteAlignment::Unaligned, 1 };
+	Motes.bUseVelocity = true;
+	Motes.VelocityMin = FVector3f(100.f, -80.f, -60.f);
+	Motes.VelocityMax = FVector3f(260.f, 80.f, 40.f);
+	Motes.SpawnRadius = 30.f;
+	Motes.Tint = Tint;
+	const FSpriteLayer Layers[] = { Breath, Motes };
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, OwnerScale, FVector(-400.f, -500.f, -600.f), FVector(900.f, 500.f, 400.f));
+}
 UNiagaraSystem* UknightMonsterFXBuilder::BuildBreathChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial,
 	UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float OwnerScale)
 {

@@ -32,6 +32,7 @@ class UknightMonsterDownRagdollComponent;
 class UknightMonsterPushOutComponent;
 class UknightMonsterTargetingComponent;
 class UMotionWarpingComponent;
+class UNiagaraComponent;
 struct FGameplayAbilitySpec;
 struct FGameplayEventData;
 struct FGameplayEffectSpec;
@@ -168,6 +169,11 @@ protected:
 	void HandleParriedPoiseBlockedChanged(const FGameplayTag Tag, int32 NewCount);
 
 	void HandleEnragedChanged(const FGameplayTag Tag, int32 NewCount);
+
+	/** MonsterDefinition::ExhaustFeedback: 탈진에 들어가면 진입 연출을 한 번 내고 유지 효과를 붙이며, 끝나면 유지 효과를 끈다. */
+	void HandleExhaustedChanged(const FGameplayTag Tag, int32 NewCount);
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> ExhaustLoopComponent;
 
 	/** 분노·반응 상태에 맞춰 MonsterDefinition의 EnragedTimeScale을 걸거나 푼다. 히트스톱 중이면 끝난 뒤 돌아갈 값을 바꾼다. */
 	void UpdateEnragedTimeScale();
