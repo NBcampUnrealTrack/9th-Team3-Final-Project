@@ -70,6 +70,11 @@ public:
 	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
 	virtual void ApplyVelocityBraking(float DeltaTime, float Friction, float BrakingDeceleration) override;
 	virtual void StopMovementImmediately() override;
+	/**
+	 * 기믹 바위(AknightMonsterCrystal)에 걸으며 부딪히면 바위 둘레(접선) 방향으로 같은 거리만큼 미끄러지고, 닿은 바위를 기억한다(SteerAroundRock).
+	 * 바위는 내비메시에 없어서 바위 바로 뒤의 목표로 가면 둥근 바위에 정면으로 밀기만 하고 멈췄다(표면 방향 성분이 거의 0).
+	 */
+	virtual FVector ComputeSlideVector(const FVector& Delta, const float Time, const FVector& Normal, const FHitResult& Hit) const override;
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Monster")
@@ -131,6 +136,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster", meta=(ClampMin=0))
 	float TurnAcceleration = 480.f;
 
+	/** 기믹 바위를 돌아갈 때 (엄폐 반경 + 캡슐 반경)에 더 벌리는 거리. 바위 표면이 울퉁불퉁해 닿지 않게 둔다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster|Rock", meta=(ClampMin=0, Units="cm"))
+	float RockSteerMargin = 60.f;
+
+	/** 바위 테두리에서 이 거리 안에 들어와야 돌아가기 시작한다. 멀리서부터 돌면 바위를 지나치게 크게 돈다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster|Rock", meta=(ClampMin=0, Units="cm"))
+	float RockSteerRange = 600.f;
+
 private:
 	UAbilitySystemComponent* GetOwnerASC() const;
 
@@ -141,6 +154,18 @@ private:
 	void UpdateTurnMontageRate();
 
 	mutable TWeakObjectPtr<UAbilitySystemComponent> CachedASC;
+
+	/**
+	 * 가려는 방향(입력 가속·AI 요청 속도)이 가까운 기믹 바위를 지나면 바위 테두리를 스치는 접선 방향으로 돌린다.
+	 * 바위는 내비메시에 없어서, 이렇게 안 하면 바위 뒤의 목표로 가며 정면으로 밀기만 했다(미끄러짐은 마찰·정면 이동 제한·회전 몽타주에 막혀 거의 0).
+	 * 출발 회전 몽타주보다 먼저 돌려서 몸도 한 번만 돌아 바위를 돌아 걷는다. 목표가 바위에 가리지 않으면 원래 방향으로 돌아간다.
+	 */
+	void SteerAroundRock();
+	FVector SteerAroundRock(const FVector& Desired) const;
+
+	/** 지금 돌아가는 바위와 도는 방향(+1/-1). 같은 바위를 도는 동안 유지해 좌우로 떨지 않는다. */
+	mutable TWeakObjectPtr<const AActor> SteerRock;
+	mutable float RockSteerSide = 0.f;
 
 	TWeakObjectPtr<const UAnimMontage> TurnMontage;
 	float TurnMontageBaseRate = 1.f;

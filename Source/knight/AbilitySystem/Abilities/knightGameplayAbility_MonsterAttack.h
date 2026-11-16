@@ -152,6 +152,13 @@ public:
 	bool IsRangedHarass() const;
 
 	/**
+	 * 몬스터 몸에서 Target으로 가는 선(위에서 본)을 땅에 선 기믹 바위가 가로막는가. 막혔으면 그 바위를 오염시킨다
+	 * (범위 공격 엄폐 UknightGameplayAbility_MonsterAreaAttack::IsCoveredByCrystal과 같은 규칙). 근접·돌진·도약 판정이 바위를 뚫지 않게 쓴다.
+	 * 공중에 뜬 몬스터(State.Monster.Airborne)는 바위 위에서 치므로 막지 않는다.
+	 */
+	bool IsBlockedByRock(const AActor& Target) const;
+
+	/**
 	 * 이 공격이 끝난 뒤 쉬지 않고 바로 이어 쓸 공격을 FollowUpAttacks에서 고른다. Selection 조건(사거리·각도·태그)은 보되
 	 * 쿨다운은 보지 않는다. 연계가 없으면 AfterAttackMoves에서 고른다. 이어 쓸 게 없으면 무효 핸들.
 	 */
