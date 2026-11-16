@@ -37,8 +37,10 @@ public:
 	 */
 	FSimpleDelegate PauseMenuRequestHandler;
 
-	/** Opens the settings window over a menu. Closing it leaves input and pause to that menu. */
-	void OpenSettingsFromMenu();
+	/** Returns whether settings opened. Closing it leaves input and pause to the caller menu. */
+	bool OpenSettingsFromMenu();
+	/** Focus target for the suspended CommonUI pause owner. Null when settings is closed. */
+	UKnightSettingsWidget* GetOpenSettingsWidget() const;
 
 	/** Fires after the settings window closes, however it was opened. */
 	FSimpleMulticastDelegate OnSettingsClosed;
@@ -118,7 +120,7 @@ protected:
 	bool ShouldUseTouchControls() const;
 	void ToggleRaidReturnMenu();
 	void ToggleSettings();
-	void OpenSettings(bool bFromMenu);
+	bool OpenSettings(bool bFromMenu);
 	UFUNCTION() void CloseSettings();
 
 };

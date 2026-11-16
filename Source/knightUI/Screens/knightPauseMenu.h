@@ -13,8 +13,8 @@ enum class EknightConfirmResult : uint8;
  * In-raid pause menu on UI.Layer.Menu. Opened and closed with Esc through AknightHUD. Replaces the editor-only
  * WBP_FlowTestReturn overlay for players.
  *
- * Pauses the game while open (unless something else already paused it). Settings opens the existing settings window
- * on top; Abandon asks through the confirm modal, then gives up the raid.
+ * Owns the pause until Resume, including while hidden for the shared settings screen.
+ * Abandon asks through the confirm modal, then gives up the raid.
  *
  * Layout lives in the Widget Blueprint designer (WBP_KnightPauseMenu). Required names: Btn_Resume, Btn_Settings,
  * Btn_Abandon (UknightButtonBase).
@@ -40,6 +40,7 @@ protected:
 	virtual void NativeDestruct() override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual bool NativeOnHandleBackAction() override;
 
 	/** Played when Esc resumes. The buttons play their own sounds from their style. */
 	UPROPERTY(EditAnywhere, Category="Knight|Pause")
@@ -67,6 +68,9 @@ private:
 	void StopIntro();
 
 	bool bPausedGame = false;
+	bool bSettingsOpen = false;
+	bool bFocusSettingsOnReturn = false;
+	ESlateVisibility ContentVisibilityBeforeSettings = ESlateVisibility::Visible;
 	float IntroTime = 0.f;
 	FDelegateHandle SettingsClosedHandle;
 	FTSTicker::FDelegateHandle IntroTicker;
