@@ -340,6 +340,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageFinaleAttack != nullptr", ClampMin=0, ClampMax=1))
 	float EnrageFinaleMaxHealthRatio = 1.f;
 
+	/**
+	 * 앞 마무리 공격이 시작된 뒤 이 시간이 지나야 다시 쓴다. 그 전에 끝나는 분노는 마무리 공격 없이 평소처럼 끝난다.
+	 * 분노가 자주 오면 마무리 공격(흑관 결정 거두기)도 그만큼 잦아져 피로해지는 것을 막는다. 0이면 제한 없음.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageFinaleAttack != nullptr", ClampMin=0, Units="s"))
+	float EnrageFinaleCooldown = 0.f;
+
+	/** 한 몬스터가 마무리 공격을 쓰는 최대 횟수(한 전투). 0이면 제한 없음. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageFinaleAttack != nullptr", ClampMin=0))
+	int32 EnrageFinaleMaxCount = 0;
+
 	/** 분노에 들어가기 전에 날아오른다(잔향: 공명해방 포효를 공중에서). 공중 턴(AirTurn)이 있는 몬스터만. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	bool bEnrageTakeOffFirst = false;

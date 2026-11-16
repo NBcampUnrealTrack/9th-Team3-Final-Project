@@ -314,6 +314,12 @@ private:
 	enum class EEnrageFinale : uint8 { None, Waiting, Pending, Running };
 	EEnrageFinale EnrageFinale = EEnrageFinale::None;
 	double EnrageFinaleGiveUpTime = 0.0;
+	/** 마무리 공격을 쓴 횟수와 마지막으로 시작한 시각(EnrageFinaleCooldown·EnrageFinaleMaxCount). */
+	int32 EnrageFinaleCount = 0;
+	double LastEnrageFinaleTime = -1.0;
+	/** 횟수·간격 제한에 걸려 이번 분노에 마무리 공격을 쓰지 않는지. 걸리면 이유를 남기고 대기를 끝낸다. */
+	bool IsEnrageFinaleLimited(double Now) const;
+	void MarkEnrageFinaleStarted(double Now);
 	FTimerHandle EnrageFinaleTimer;
 	void UpdateEnrageFinale();
 	void EndEnrageFinale();

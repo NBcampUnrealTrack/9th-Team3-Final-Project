@@ -1150,10 +1150,19 @@ void AknightMonsterCharacterBase::UpdateEnrageFinale()
 				return;
 			}
 		}
+		if (IsEnrageFinaleLimited(Now))
+		{
+			EndEnrageFinale();
+			return;
+		}
 		// 효과가 끝나도 분노 태그가 떨어지지 않게 직접 붙여 두고, 마무리 공격이 끝나면 뗀다.
 		AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Monster_Enraged);
 		AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Monster_EnrageFinale);
 		EnrageFinale = Spec->IsActive() ? EEnrageFinale::Running : EEnrageFinale::Pending;
+		if (EnrageFinale == EEnrageFinale::Running)
+		{
+			MarkEnrageFinaleStarted(Now);
+		}
 		EnrageFinaleGiveUpTime = Now + 20.0;
 		UE_LOG(LogknightAI, Log, TEXT("%s: enrage ends in %.1f s, finale %s next."), *GetName(), Remaining, *GetNameSafe(FinaleClass));
 		return;
@@ -1169,7 +1178,8 @@ void AknightMonsterCharacterBase::UpdateEnrageFinale()
 		if (TryActivateWhenFree(*Spec, FinaleClass))
 		{
 			EnrageFinale = EEnrageFinale::Running;
-			UE_LOG(LogknightAI, Log, TEXT("%s: enrage finale %s started."), *GetName(), *GetNameSafe(FinaleClass));
+			MarkEnrageFinaleStarted(Now);
+			UE_LOG(LogknightAI, Log, TEXT("%s: enrage finale %s started (#%d)."), *GetName(), *GetNameSafe(FinaleClass), EnrageFinaleCount);
 		}
 		return;
 	}
@@ -1184,6 +1194,35 @@ void AknightMonsterCharacterBase::UpdateEnrageFinale()
 	default:
 		EndEnrageFinale();
 	}
+}
+
+bool AknightMonsterCharacterBase::IsEnrageFinaleLimited(const double Now) const
+{
+	if (!MonsterDefinition)
+	{
+		return false;
+	}
+	if (MonsterDefinition->EnrageFinaleMaxCount > 0 && EnrageFinaleCount >= MonsterDefinition->EnrageFinaleMaxCount)
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: skips the enrage finale (already used %d times)."), *GetName(), EnrageFinaleCount);
+		return true;
+	}
+	if (MonsterDefinition->EnrageFinaleCooldown > 0.f && LastEnrageFinaleTime >= 0.0)
+	{
+		const double Wait = LastEnrageFinaleTime + MonsterDefinition->EnrageFinaleCooldown - Now;
+		if (Wait > 0.0)
+		{
+			UE_LOG(LogknightAI, Log, TEXT("%s: skips the enrage finale (cooldown, %.0f s left)."), *GetName(), Wait);
+			return true;
+		}
+	}
+	return false;
+}
+
+void AknightMonsterCharacterBase::MarkEnrageFinaleStarted(const double Now)
+{
+	++EnrageFinaleCount;
+	LastEnrageFinaleTime = Now;
 }
 
 void AknightMonsterCharacterBase::EndEnrageFinale()
