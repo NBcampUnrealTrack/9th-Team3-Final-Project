@@ -7,6 +7,12 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
 #include "Materials/MaterialExpressionVectorParameter.h"
+#include "NiagaraEmitter.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraRibbonRendererProperties.h"
+#include "NiagaraSpriteRendererProperties.h"
+#include "NiagaraSystem.h"
+#include "Stateless/NiagaraStatelessEmitter.h"
 
 bool UknightMontageEditLibrary::SetMontageAnimation(UAnimMontage* Montage, UAnimSequenceBase* Animation)
 {
@@ -186,4 +192,54 @@ bool UknightMontageEditLibrary::SetMaterialScalarDefault(UMaterial* Material, FN
 		Material->MarkPackageDirty();
 	}
 	return bChanged;
+}
+
+int32 UknightMontageEditLibrary::ReplaceNiagaraRendererMaterial(UNiagaraSystem* System, UMaterialInterface* From, UMaterialInterface* To)
+{
+	if (!System || !From || !To)
+	{
+		return 0;
+	}
+	int32 Count = 0;
+	const auto ReplaceIn = [&Count, From, To](const TArray<UNiagaraRendererProperties*>& Renderers)
+	{
+		for (UNiagaraRendererProperties* const Renderer : Renderers)
+		{
+			if (UNiagaraSpriteRendererProperties* const Sprite = Cast<UNiagaraSpriteRendererProperties>(Renderer))
+			{
+				if (Sprite->Material == From)
+				{
+					Sprite->Modify();
+					Sprite->Material = To;
+					++Count;
+				}
+			}
+			else if (UNiagaraRibbonRendererProperties* const Ribbon = Cast<UNiagaraRibbonRendererProperties>(Renderer))
+			{
+				if (Ribbon->Material == From)
+				{
+					Ribbon->Modify();
+					Ribbon->Material = To;
+					++Count;
+				}
+			}
+		}
+	};
+	for (const FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+	{
+		// 경량(Stateless) 이미터는 렌더러를 따로 가진다.
+		if (UNiagaraStatelessEmitter* const Stateless = Handle.GetStatelessEmitter())
+		{
+			ReplaceIn(Stateless->GetRenderers());
+		}
+		if (const FVersionedNiagaraEmitterData* const Data = Handle.GetEmitterData())
+		{
+			ReplaceIn(Data->GetRenderers());
+		}
+	}
+	if (Count > 0)
+	{
+		System->MarkPackageDirty();
+	}
+	return Count;
 }
