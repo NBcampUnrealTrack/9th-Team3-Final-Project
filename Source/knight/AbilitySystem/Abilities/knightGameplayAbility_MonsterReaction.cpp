@@ -6,7 +6,10 @@
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Abilities/Tasks/AbilityTask_Repeat.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "Camera/knightCameraModifier_RoarShockwave.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Combat/knightCombatLibrary.h"
+#include "GameFramework/PlayerController.h"
 #include "Components/CapsuleComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
@@ -322,6 +325,19 @@ void UknightGameplayAbility_MonsterReaction::HandleShockwave()
 			if (Outcome != EknightHitOutcome::Hit && Outcome != EknightHitOutcome::Guarded)
 			{
 				return;
+			}
+			if (ShockwaveScreenBurst > 0.f)
+			{
+				// 맞은 플레이어 화면에만: 몬스터에서 바깥으로 퍼지는 고리와 순간 블러로 "강하게 밀려났다"를 전한다.
+				const APawn* const Pawn = Cast<APawn>(&Target);
+				const APlayerController* const PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+				if (APlayerCameraManager* const Camera = PC && PC->IsLocalController() ? PC->PlayerCameraManager.Get() : nullptr)
+				{
+					if (UknightCameraModifier_RoarShockwave* const Modifier = UknightCameraModifier_RoarShockwave::FindOrAdd(*Camera))
+					{
+						Modifier->AddBurst(Character->GetActorLocation(), ShockwaveScreenBurst);
+					}
+				}
 			}
 			const float Speed = ShockwaveKnockbackSpeed * (Outcome == EknightHitOutcome::Guarded ? ShockwaveGuardKnockbackScale : 1.f);
 			if (Speed <= 0.f || ShockwaveKnockbackTime <= 0.f)

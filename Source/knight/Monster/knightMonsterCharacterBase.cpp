@@ -3,6 +3,7 @@
 #include "AIController.h"
 #include "BrainComponent.h"
 #include "Camera/knightPlayerCameraManager.h"
+#include "Camera/knightCameraModifier_RoarShockwave.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_Burn.h"
@@ -117,6 +118,8 @@ void AknightMonsterCharacterBase::BeginPlay()
 	AbilitySystemComponent->GenericGameplayEventCallbacks.FindOrAdd(knightGameplayTags::Event_Parried).AddUObject(this, &ThisClass::HandleParried);
 	AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandleEnragedChanged);
+	AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Exhausted, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &ThisClass::HandleExhaustedChanged);
 	if (MonsterDefinition && !FMath::IsNearlyEqual(MonsterDefinition->EnragedTimeScale, 1.f))
 	{
 		AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Reacting, EGameplayTagEventType::NewOrRemoved)
@@ -924,6 +927,67 @@ void AknightMonsterCharacterBase::ApplyEnragedAura()
 			}
 		}
 	}
+}
+
+void AknightMonsterCharacterBase::HandleExhaustedChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (!MonsterDefinition)
+	{
+		return;
+	}
+	const FknightMonsterExhaustFeedback& Feedback = MonsterDefinition->ExhaustFeedback;
+	USkeletalMeshComponent* const Body = GetMesh();
+	if (NewCount <= 0 || IsDead())
+	{
+		if (ExhaustLoopComponent)
+		{
+			ExhaustLoopComponent->Deactivate();
+			ExhaustLoopComponent = nullptr;
+		}
+		return;
+	}
+	if (ExhaustLoopComponent)
+	{
+		// 탈진이 이어서 다시 걸린 경우(시간 갱신): 진입 연출을 반복하지 않는다.
+		return;
+	}
+	const bool bEnterSocket = Body && !Feedback.EnterSocket.IsNone() && Body->DoesSocketExist(Feedback.EnterSocket);
+	for (UNiagaraSystem* const Effect : Feedback.EnterEffects)
+	{
+		if (!Effect)
+		{
+			continue;
+		}
+		if (bEnterSocket)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, Body, Feedback.EnterSocket, FVector::ZeroVector, FRotator::ZeroRotator,
+				FVector(Feedback.EnterEffectScale), EAttachLocation::SnapToTarget, true, ENCPoolMethod::AutoRelease);
+		}
+		else
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Effect, GetActorLocation(), GetActorRotation(), FVector(Feedback.EnterEffectScale),
+				true, true, ENCPoolMethod::AutoRelease);
+		}
+	}
+	if (Feedback.EnterSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Feedback.EnterSound, GetActorLocation());
+	}
+	if (Feedback.ScreenShockwave > 0.f)
+	{
+		UknightCameraModifier_RoarShockwave::AddBurstForLocalPlayers(GetWorld(), GetActorLocation(), Feedback.ScreenShockwave);
+	}
+	if (Feedback.CameraShake)
+	{
+		UGameplayStatics::PlayWorldCameraShake(this, Feedback.CameraShake, GetActorLocation(), Feedback.CameraShakeInnerRadius, Feedback.CameraShakeOuterRadius);
+	}
+	if (Feedback.LoopEffect && Body)
+	{
+		const FName Socket = !Feedback.LoopSocket.IsNone() && Body->DoesSocketExist(Feedback.LoopSocket) ? Feedback.LoopSocket : NAME_None;
+		ExhaustLoopComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(Feedback.LoopEffect, Body, Socket, Feedback.LoopOffset, Feedback.LoopRotation,
+			FVector(Feedback.LoopEffectScale), EAttachLocation::SnapToTarget, false, ENCPoolMethod::None);
+	}
+	UE_LOG(LogknightAI, Log, TEXT("%s: exhausted, feedback played."), *GetName());
 }
 
 void AknightMonsterCharacterBase::HandleEnragedChanged(const FGameplayTag Tag, int32 NewCount)

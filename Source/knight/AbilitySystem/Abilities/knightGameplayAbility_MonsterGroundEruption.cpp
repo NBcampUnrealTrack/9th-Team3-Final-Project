@@ -250,4 +250,11 @@ void UknightGameplayAbility_MonsterGroundEruption::OnImpact()
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ScatterEffect, Point, FRotator::ZeroRotator, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
 	}
+	// 열기는 굴절이라 겹칠수록 비싸다. 고른 자리 중 HeatEffectCount곳에만 고르게 나눠 띄운다.
+	const int32 HeatCount = HeatEffect ? FMath::Min(HeatEffectCount, ScatterPoints.Num()) : 0;
+	for (int32 Index = 0; Index < HeatCount; ++Index)
+	{
+		const FVector& Point = ScatterPoints[Index * ScatterPoints.Num() / HeatCount];
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, HeatEffect, Point, FRotator::ZeroRotator, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+	}
 }
