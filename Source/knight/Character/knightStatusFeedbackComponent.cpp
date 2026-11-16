@@ -215,7 +215,7 @@ void UknightStatusFeedbackComponent::TickComponent(float DeltaTime, ELevelTick T
 			{
 				if (AknightPlayerCameraManager* const Camera = Cast<AknightPlayerCameraManager>(Controller->PlayerCameraManager))
 				{
-					Camera->HoldVeil(Status->ScreenTint, Status->ScreenStrength);
+					Camera->HoldStatusEdge(Status->ScreenTint, Status->ScreenStrength);
 				}
 			}
 		}
