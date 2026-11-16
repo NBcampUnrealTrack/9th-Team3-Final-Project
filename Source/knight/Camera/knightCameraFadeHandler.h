@@ -71,9 +71,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Fade|Dither", meta=(ClampMin=0, ClampMax=1))
 	float FadedOpacity = 0.25f;
 
-	/** Custom primitive data parameter name the materials read. */
+	/**
+	 * 머티리얼이 읽는 커스텀 프리미티브 데이터 파라미터. 값은 불투명도가 아니라 페이드 정도(0 = 그대로, 1 = 다 지움, 1 - 불투명도)다.
+	 * 한 번도 쓰지 않은 프리미티브는 커스텀 프리미티브 데이터가 0으로 읽혀서, 불투명도로 두면 페이드를 거치지 않은 몬스터가 통째로 사라진다.
+	 * 머티리얼 쪽: OpacityMask = ShadowPassSwitch(Default = DitherTemporalAA(1 - CameraFadeAmount), Shadow = 1), 블렌드 모드 Masked.
+	 */
 	UPROPERTY(EditAnywhere, Category="Fade|Dither")
-	FName FadeParameterName = TEXT("CameraFadeOpacity");
+	FName FadeParameterName = TEXT("CameraFadeAmount");
 
 	UPROPERTY(EditAnywhere, Category="Fade|Dither", meta=(ClampMin=0))
 	float FadeOutSpeed = 10.f;
