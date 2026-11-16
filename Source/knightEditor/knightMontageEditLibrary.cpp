@@ -2,6 +2,8 @@
 
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Animation/Skeleton.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "Materials/Material.h"
@@ -242,4 +244,27 @@ int32 UknightMontageEditLibrary::ReplaceNiagaraRendererMaterial(UNiagaraSystem* 
 		System->MarkPackageDirty();
 	}
 	return Count;
+}
+
+bool UknightMontageEditLibrary::AddSkeletonSocket(USkeleton* Skeleton, const FName SocketName, const FName BoneName, const FVector Location, const FRotator Rotation)
+{
+	if (!Skeleton || SocketName.IsNone() || Skeleton->GetReferenceSkeleton().FindBoneIndex(BoneName) == INDEX_NONE)
+	{
+		UE_LOG(LogTemp, Error, TEXT("AddSkeletonSocket: 스켈레톤과 그 안의 뼈 이름이 필요합니다(%s)."), *BoneName.ToString());
+		return false;
+	}
+	Skeleton->Modify();
+	USkeletalMeshSocket* Socket = Skeleton->FindSocket(SocketName);
+	if (!Socket)
+	{
+		Socket = NewObject<USkeletalMeshSocket>(Skeleton);
+		Socket->SocketName = SocketName;
+		Skeleton->Sockets.Add(Socket);
+	}
+	Socket->BoneName = BoneName;
+	Socket->RelativeLocation = Location;
+	Socket->RelativeRotation = Rotation;
+	Socket->RelativeScale = FVector::OneVector;
+	Skeleton->MarkPackageDirty();
+	return true;
 }
