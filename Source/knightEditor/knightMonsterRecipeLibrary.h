@@ -212,4 +212,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
 	static UPhysicsAsset* CreateMonsterPhysicsAsset(USkeletalMesh* Mesh, const FString& PackagePath, const TArray<FName>& CapsuleBones,
 		const TArray<FName>& BoxBones);
+
+	/**
+	 * 피직스 에셋 바디가 메시 외형에 얼마나 맞는지 기준 자세에서 잰다. 값은 게임 cm(메시 단위 × MeshScale).
+	 * - 빈틈: 바디 밖으로 Tolerance보다 나온 정점(맞아야 할 곳이 안 맞음). 바디별, 그리고 바디 없는 뼈별로 모은다.
+	 * - 돌출: 다른 바디 안에 묻히지 않은 바디 표면 표본 중 가장 가까운 정점의 법선 바깥으로 Tolerance보다 나온 것(허공 타격, 밀어내기 거리).
+	 * CsvPath가 있으면 바디별 표를 쓴다. 반환값은 요약 문자열.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static FString MeasurePhysicsAssetFit(USkeletalMesh* Mesh, UPhysicsAsset* PhysicsAsset, float MeshScale, float Tolerance, const FString& CsvPath);
+
+	/**
+	 * 피격용 피직스 에셋 바디를 메시 외형에 다시 맞춘다. AddCapsuleBones·AddBoxBones에 있고 바디가 없는 뼈는 바디를 새로 만든다.
+	 * 바디마다 그 뼈와 바디 없는 자식 뼈에 주로 붙은 정점을 모아 주축(PCA)으로 캡슐 또는 상자를 잡는다. 주축을 따라 MaxSegments 토막까지
+	 * 나눠 보고 부피가 15% 넘게 줄면 토막마다 모양을 하나씩 둔다(넓적한 발, 뿔 달린 머리, 삼각형 날개 막).
+	 * - 캡슐 반경: 축에서 정점까지 거리의 RadiusPercentile 백분위수(전체를 감싸는 상자 맞춤보다 가시·발톱 끝에 덜 부푼다).
+	 * - 길이·상자 크기: 축마다 양끝 LengthTrim 비율의 정점을 뺀 범위. 상자 두께는 MinBoxThickness 이상.
+	 * 상자였던 바디는 상자로, 나머지는 캡슐로 맞춘다. 정점이 8개 미만인 바디는 그대로 둔다. 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static FString RefitMonsterPhysicsAsset(USkeletalMesh* Mesh, UPhysicsAsset* PhysicsAsset, const TArray<FName>& AddCapsuleBones,
+		const TArray<FName>& AddBoxBones, float RadiusPercentile = 0.85f, float LengthTrim = 0.02f, float MinBoxThickness = 2.f, int32 MaxSegments = 3);
 };
