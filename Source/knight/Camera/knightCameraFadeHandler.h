@@ -63,9 +63,35 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Fade", meta=(ClampMin=1, Units="cm"))
 	float ProbeRadius = 40.f;
 
-	/** Anything this close to the camera fades too, which covers the camera ending up inside a mesh. */
+	/** Tagged props this close to the camera fade too, which covers the camera ending up inside a mesh. */
 	UPROPERTY(EditAnywhere, Category="Fade", meta=(ClampMin=0, Units="cm"))
 	float CameraProximityRadius = 150.f;
+
+	/**
+	 * 몬스터(타깃 가능한 액터)는 화면에서 기사를 실제로 가릴 때만 흐린다: 카메라에서 기사 몸의 표본 5곳(머리·가슴·발·좌우)으로 그은 선 중
+	 * 이 개수 이상을 몬스터 메시의 피격 바디(MonsterBlockObjectTypes)가 가려야 한다. 몬스터 근처로 가기만 해도 흐려지던 것을 막는다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Fade|Monster", meta=(ClampMin=1, ClampMax=5))
+	int32 MinBlockedSamples = 3;
+
+	/** 표본 선을 막는지 볼 몬스터 쪽 오브젝트 타입. 이동 캡슐(Pawn)은 몸보다 훨씬 커서 넣지 않는다. */
+	UPROPERTY(EditAnywhere, Category="Fade|Monster")
+	TArray<TEnumAsByte<EObjectTypeQuery>> MonsterBlockObjectTypes;
+
+	/**
+	 * 0보다 크면 카메라 둘레 이 반경이 몬스터 피격 바디에 겹칠 때 표본과 상관없이 가린 것으로 본다.
+	 * 피격 바디가 보이는 몸보다 통통해서 배 밑에 카메라가 들어가기만 해도 걸렸기 때문에 기본은 끈다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Fade|Monster", meta=(ClampMin=0, Units="cm"))
+	float MonsterCameraInsideRadius = 0.f;
+
+	/** 이 시간 동안 계속 가려야 흐려지기 시작한다(스치듯 지나가는 다리에 깜빡이지 않게). */
+	UPROPERTY(EditAnywhere, Category="Fade|Monster", meta=(ClampMin=0, Units="s"))
+	float MonsterFadeDelay = 0.15f;
+
+	/** 가림이 풀린 뒤 이 시간이 지나야 되돌린다. */
+	UPROPERTY(EditAnywhere, Category="Fade|Monster", meta=(ClampMin=0, Units="s"))
+	float MonsterClearDelay = 0.3f;
 
 	/** Opacity of a fully faded primitive (DitherFade). */
 	UPROPERTY(EditAnywhere, Category="Fade|Dither", meta=(ClampMin=0, ClampMax=1))
@@ -95,6 +121,10 @@ public:
 private:
 	void GatherOccluders(const AActor* ViewOwner, const FVector& PivotLocation, const FVector& CameraLocation,
 		TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutOccluders) const;
+	/** 지금 기사를 가리는 몬스터(MinBlockedSamples 이상, 또는 카메라가 몸 안). */
+	void GatherCoveringMonsters(const AActor* ViewOwner, const FVector& CameraLocation, TSet<AActor*>& OutMonsters) const;
+	/** 몬스터별 가림 지연(MonsterFadeDelay·MonsterClearDelay)을 거쳐 흐릴 몬스터의 보이는 프리미티브를 OutOccluders에 넣는다. */
+	void UpdateMonsterCover(const TSet<AActor*>& Covering, float DeltaTime, TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutOccluders);
 	bool ShouldFade(const AActor* Actor, const UPrimitiveComponent* Component, const AActor* ViewOwner) const;
 	void ApplyOpacity(UPrimitiveComponent* Component, float Opacity) const;
 	void SetHiddenFromView(UPrimitiveComponent* Component, bool bHidden);
@@ -103,6 +133,15 @@ private:
 	/** Current opacity per primitive this handler has touched. */
 	TMap<TWeakObjectPtr<UPrimitiveComponent>, float> FadedComponents;
 	TWeakObjectPtr<APlayerController> ViewController;
+
+	struct FMonsterCover
+	{
+		float CoveredTime = 0.f;
+		float ClearTime = 0.f;
+		bool bFading = false;
+	};
+	TMap<TWeakObjectPtr<AActor>, FMonsterCover> MonsterCover;
+
 	float OcclusionAmount = 0.f;
 	bool bAnyOccluder = false;
 };
