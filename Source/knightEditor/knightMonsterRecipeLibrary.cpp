@@ -3852,4 +3852,71 @@ FString UknightMonsterRecipeLibrary::RefitMonsterPhysicsAsset(USkeletalMesh* Mes
 	return Report;
 }
 
+FString UknightMonsterRecipeLibrary::SetupWingClearance(UAnimBlueprint* AnimBlueprint, const TArray<FString>& Wings, float Clearance)
+{
+	if (!AnimBlueprint)
+	{
+		return TEXT("애님 Blueprint가 없습니다.");
+	}
+	UEdGraphNode* LegGraphNode = nullptr;
+	UEdGraphNode* WingGraphNode = nullptr;
+	TArray<UEdGraph*> Graphs;
+	AnimBlueprint->GetAllGraphs(Graphs);
+	for (UEdGraph* const Graph : Graphs)
+	{
+		for (UEdGraphNode* const Node : Graph->Nodes)
+		{
+			if (Node && Node->GetClass()->GetFName() == TEXT("AnimGraphNode_knightLegPlacement") && !LegGraphNode)
+			{
+				LegGraphNode = Node;
+			}
+			else if (Node && Node->GetClass()->GetFName() == knightRecipe::WingClearanceNodeClass && !WingGraphNode)
+			{
+				WingGraphNode = Node;
+			}
+		}
+	}
+	FString Report;
+	if (!WingGraphNode)
+	{
+		WingGraphNode = knightRecipe::InsertWingClearanceNode(LegGraphNode);
+		if (!WingGraphNode)
+		{
+			return FString::Printf(TEXT("%s에 Knight Wing Clearance 노드를 넣지 못했습니다(Knight Leg Placement 노드 뒤에 넣습니다)."), *AnimBlueprint->GetName());
+		}
+		Report += TEXT("노드를 넣었습니다. ");
+	}
+	FAnimNode_knightWingClearance* const WingNode = knightRecipe::ValuePtr<FAnimNode_knightWingClearance>(WingGraphNode->GetClass(), WingGraphNode, TEXT("Node"), nullptr);
+	if (!WingNode)
+	{
+		return TEXT("Knight Wing Clearance 노드 값을 찾지 못했습니다.");
+	}
+	AnimBlueprint->Modify();
+	WingGraphNode->Modify();
+	WingNode->Wings.Reset();
+	for (const FString& Spec : Wings)
+	{
+		FString Root;
+		FString Tips;
+		if (!Spec.Split(TEXT(":"), &Root, &Tips))
+		{
+			Report += FString::Printf(TEXT("형식이 틀린 날개 \"%s\"를 건너뜁니다. "), *Spec);
+			continue;
+		}
+		FknightWingClearanceWing& Wing = WingNode->Wings.AddDefaulted_GetRef();
+		Wing.RootBone.BoneName = FName(*Root.TrimStartAndEnd());
+		TArray<FString> TipNames;
+		Tips.ParseIntoArray(TipNames, TEXT(","));
+		for (const FString& Tip : TipNames)
+		{
+			Wing.TipBones.AddDefaulted_GetRef().BoneName = FName(*Tip.TrimStartAndEnd());
+		}
+		Report += FString::Printf(TEXT("날개 %s(끝 %d개). "), *Root, Wing.TipBones.Num());
+	}
+	WingNode->Clearance = Clearance;
+	FKismetEditorUtilities::CompileBlueprint(AnimBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+	UE_LOG(LogTemp, Display, TEXT("%s: %s"), *AnimBlueprint->GetName(), *Report);
+	return Report;
+}
+
 #undef LOCTEXT_NAMESPACE

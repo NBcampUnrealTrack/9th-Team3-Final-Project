@@ -5,7 +5,11 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
+#include "Monster/knightMonsterCrystal.h"
 #include "Monster/knightMonsterHoverComponent.h"
+#include "CollisionQueryParams.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/World.h"
 #include "Algo/MinElement.h"
 #include "Algo/Reverse.h"
 
@@ -13,6 +17,8 @@ namespace knightWingClearance
 {
 	static TAutoConsoleVariable<int32> CVarEnabled(TEXT("knight.Anim.WingClearance"), 1,
 		TEXT("1 = flying monsters lift their wings to keep the tips above the ground (knight Wing Clearance anim node), 0 = off."));
+	static TAutoConsoleVariable<int32> CVarDraw(TEXT("knight.Anim.DrawWingClearance"), 0,
+		TEXT("1 = draw the wing obstacle probes (shoulder to tip) and the wall/rock planes found by the knight Wing Clearance anim node."));
 }
 
 void FAnimNode_knightWingClearance::InitializeBoneReferences(const FBoneContainer& RequiredBones)
@@ -25,6 +31,10 @@ void FAnimNode_knightWingClearance::InitializeBoneReferences(const FBoneContaine
 			Tip.Initialize(RequiredBones);
 		}
 		Wing.LiftRotation = FQuat::Identity;
+		Wing.AvoidRotation = FQuat::Identity;
+		Wing.RawTipsCS.Reset();
+		Wing.ObstaclesWorld.Reset();
+		Wing.ObstaclesCS.Reset();
 	}
 	TailRootBone.Initialize(RequiredBones);
 	TailTipBone.Initialize(RequiredBones);
@@ -63,6 +73,195 @@ void FAnimNode_knightWingClearance::PreUpdate(const UAnimInstance* InAnimInstanc
 	}
 	const double HoverDelta = Hover.IsValid() ? Hover->GetLastHeightDelta() : 0.0;
 	GroundCS = (GroundZ - Mesh->GetComponentLocation().Z - HoverDelta) * WorldToComponent;
+	ForwardCS = Mesh->GetComponentTransform().InverseTransformVectorNoScale(Character->GetActorForwardVector());
+	const UWorld* const World = Mesh->GetWorld();
+	FindObstacles(*Mesh, *Character, World ? World->GetDeltaSeconds() : 0.f);
+}
+
+void FAnimNode_knightWingClearance::FindObstacles(const USkeletalMeshComponent& Mesh, const ACharacter& Character, float WorldDeltaTime)
+{
+	UWorld* const World = Mesh.GetWorld();
+	const FTransform& ComponentTransform = Mesh.GetComponentTransform();
+	const bool bDraw = knightWingClearance::CVarDraw.GetValueOnGameThread() != 0;
+	const UPrimitiveComponent* const Capsule = Character.GetCapsuleComponent();
+	const ECollisionChannel PawnChannel = Capsule ? Capsule->GetCollisionObjectType() : ECC_Pawn;
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	// 기믹 바위(AknightMonsterCrystal)의 메시는 Destructible이다.
+	Objects.AddObjectTypesToQuery(ECC_Destructible);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightWingClearance), false, &Character);
+
+	for (FknightWingClearanceWing& Wing : Wings)
+	{
+		Wing.ObstaclesCS.Reset();
+		if (!bAvoidObstacles || !World || Wing.RawTipsCS.IsEmpty())
+		{
+			Wing.ObstaclesWorld.Reset();
+			continue;
+		}
+		// 보정 전(애니메이션 그대로) 날개로 찾는다. 접은 날개로 찾으면 벽을 못 찾아 다시 펴졌다가 또 접힌다.
+		const FVector Root = ComponentTransform.TransformPosition(Wing.RawRootCS);
+		TArray<FPlane, TInlineAllocator<4>> Found;
+		for (const FVector& TipCS : Wing.RawTipsCS)
+		{
+			const FVector Tip = ComponentTransform.TransformPosition(TipCS);
+			const FVector Reach = Tip - Root;
+			const double Length = Reach.Size();
+			if (Length <= UE_KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+			const FVector End = Tip + Reach / Length * ObstacleClearance;
+			TArray<FHitResult> Hits;
+			World->SweepMultiByObjectType(Hits, Root, End, FQuat::Identity, Objects, FCollisionShape::MakeSphere(ObstacleProbeRadius), Params);
+			const FHitResult* Blocking = nullptr;
+			for (const FHitResult& Hit : Hits)
+			{
+				// 어깨가 이미 겹친 것, 바닥·천장, 몬스터를 막지 않는 것(풀, 물, 부서진 바위)은 넘긴다.
+				const UPrimitiveComponent* const HitComponent = Hit.GetComponent();
+				if (Hit.bStartPenetrating || FMath::Abs(Hit.ImpactNormal.Z) > 0.7f || !HitComponent)
+				{
+					continue;
+				}
+				if (const AknightMonsterCrystal* const Rock = Cast<AknightMonsterCrystal>(Hit.GetActor()))
+				{
+					if (!Rock->BlocksMonster(Character))
+					{
+						continue;
+					}
+				}
+				else if (HitComponent->GetCollisionResponseToChannel(PawnChannel) != ECR_Block)
+				{
+					continue;
+				}
+				Blocking = &Hit;
+				break;
+			}
+			if (bDraw)
+			{
+				DrawDebugLine(World, Root, Blocking ? Blocking->ImpactPoint : End, Blocking ? FColor::Red : FColor::Green, false, -1.f, 0, 2.f);
+			}
+			if (!Blocking)
+			{
+				continue;
+			}
+			const FVector Normal = FVector(Blocking->ImpactNormal.X, Blocking->ImpactNormal.Y, 0.0).GetSafeNormal();
+			if (Normal.IsNearlyZero())
+			{
+				continue;
+			}
+			// 거의 같은 방향의 면은 하나로 합치고, 날개 쪽으로 더 나온 면을 남긴다.
+			const FPlane Plane(Blocking->ImpactPoint, Normal);
+			FPlane* const Same = Found.FindByPredicate([&Normal](const FPlane& Other) { return FVector::DotProduct(Other.GetNormal(), Normal) > 0.9; });
+			if (!Same)
+			{
+				if (Found.Num() < 4)
+				{
+					Found.Add(Plane);
+				}
+			}
+			else if (Same->PlaneDot(Blocking->ImpactPoint) > 0.0)
+			{
+				*Same = Plane;
+			}
+		}
+		if (!Found.IsEmpty())
+		{
+			Wing.ObstaclesWorld = Found;
+			Wing.ObstacleAge = 0.f;
+		}
+		else
+		{
+			Wing.ObstacleAge += WorldDeltaTime;
+			if (Wing.ObstacleAge > ObstacleHoldTime)
+			{
+				Wing.ObstaclesWorld.Reset();
+			}
+		}
+		for (const FPlane& Plane : Wing.ObstaclesWorld)
+		{
+			const FVector Origin = Plane.GetNormal() * Plane.W;
+			const FVector PointCS = ComponentTransform.InverseTransformPosition(Origin);
+			const FVector NormalCS = ComponentTransform.InverseTransformVectorNoScale(Plane.GetNormal()).GetSafeNormal();
+			Wing.ObstaclesCS.Add(FPlane(PointCS, NormalCS));
+			if (bDraw)
+			{
+				const FVector Center = FVector::PointPlaneProject(Root, Plane);
+				DrawDebugSolidPlane(World, Plane, Center, FVector2D(150.f, 150.f), FColor(255, 60, 60, 60), false, -1.f);
+			}
+		}
+	}
+}
+
+double FAnimNode_knightWingClearance::ObstacleMargin(const FknightWingClearanceWing& Wing, const FVector& Pivot, const FQuat& Rotation,
+	TConstArrayView<FVector> Offsets) const
+{
+	// 가장 벽에 가까운 끝이 벽 면 바깥으로 ObstacleClearance보다 얼마나 더 떨어져 있는지(음수면 모자람). 컴포넌트 공간 단위.
+	const double ClearanceCS = ObstacleClearance * WorldToComponent;
+	double Margin = TNumericLimits<double>::Max();
+	for (const FPlane& Plane : Wing.ObstaclesCS)
+	{
+		for (const FVector& Offset : Offsets)
+		{
+			Margin = FMath::Min(Margin, Plane.PlaneDot(Pivot + Rotation.RotateVector(Offset)) - ClearanceCS);
+		}
+	}
+	return Margin;
+}
+
+FQuat FAnimNode_knightWingClearance::FindAvoidRotation(const FknightWingClearanceWing& Wing, const FVector& Pivot, const FVector& LiftAxis,
+	TConstArrayView<FVector> Offsets) const
+{
+	if (Wing.ObstaclesCS.IsEmpty() || ObstacleMargin(Wing, Pivot, FQuat::Identity, Offsets) >= 0.0)
+	{
+		return FQuat::Identity;
+	}
+	// 접는 축 = 수직축. 날개 끝들이 몸 뒤쪽으로 가는 방향으로만 접는다(앞으로 접으면 목·머리를 뚫는다).
+	FVector Spread = FVector::ZeroVector;
+	for (const FVector& Offset : Offsets)
+	{
+		Spread += FVector(Offset.X, Offset.Y, 0.0);
+	}
+	const FVector Forward = FVector(ForwardCS.X, ForwardCS.Y, 0.0).GetSafeNormal();
+	const double FoldSign = FVector::DotProduct(FVector::CrossProduct(FVector::UpVector, Spread), Forward) > 0.0 ? -1.0 : 1.0;
+	const FVector FoldAxis = FVector::UpVector * FoldSign;
+
+	// 위로 들기와 뒤로 접기 중 먼저 비켜 가는(작은 각도) 쪽. 2도 단위. 둘 다 안 되면 다 접은 채로 든다.
+	const float MaxAngle = FMath::Max(MaxFoldAngle, MaxLiftAngle);
+	FQuat Best = FQuat::Identity;
+	double BestMargin = ObstacleMargin(Wing, Pivot, FQuat::Identity, Offsets);
+	auto Try = [&](const FQuat& Rotation)
+	{
+		const double Margin = ObstacleMargin(Wing, Pivot, Rotation, Offsets);
+		if (Margin > BestMargin)
+		{
+			Best = Rotation;
+			BestMargin = Margin;
+		}
+		return Margin >= 0.0;
+	};
+	for (float Angle = 2.f; Angle <= MaxAngle; Angle += 2.f)
+	{
+		const double Radians = FMath::DegreesToRadians(Angle);
+		if (Angle <= MaxLiftAngle && !LiftAxis.IsNearlyZero() && Try(FQuat(LiftAxis, Radians)))
+		{
+			return FQuat(LiftAxis, Radians);
+		}
+		if (Angle <= MaxFoldAngle && Try(FQuat(FoldAxis, Radians)))
+		{
+			return FQuat(FoldAxis, Radians);
+		}
+	}
+	const FQuat Folded(FoldAxis, FMath::DegreesToRadians(MaxFoldAngle));
+	for (float Angle = 2.f; Angle <= MaxLiftAngle && !LiftAxis.IsNearlyZero(); Angle += 2.f)
+	{
+		const FQuat Rotation = FQuat(LiftAxis, FMath::DegreesToRadians(Angle)) * Folded;
+		if (Try(Rotation))
+		{
+			return Rotation;
+		}
+	}
+	return Best;
 }
 
 void FAnimNode_knightWingClearance::UpdateInternal(const FAnimationUpdateContext& Context)
@@ -113,6 +312,13 @@ void FAnimNode_knightWingClearance::EvaluateSkeletalControl_AnyThread(FComponent
 		{
 			continue;
 		}
+		// 게임 스레드가 다음 프레임에 이 자세(애니메이션 그대로)로 벽을 찾는다.
+		Wing.RawRootCS = Pivot;
+		Wing.RawTipsCS.Reset();
+		for (const FVector& Offset : TipOffsets)
+		{
+			Wing.RawTipsCS.Add(Pivot + Offset);
+		}
 		auto LowestTipZ = [&](const FQuat& Rotation)
 		{
 			double Lowest = TNumericLimits<double>::Max();
@@ -157,12 +363,29 @@ void FAnimNode_knightWingClearance::EvaluateSkeletalControl_AnyThread(FComponent
 			? FQuat::Slerp(Wing.LiftRotation, Needed, FMath::Min(1.f, ReleaseSpeed * DeltaTime / Gap)) : Needed;
 		Wing.LiftRotation = LowestTipZ(Released) >= FMath::Min(MinTipZ, LowestTipZ(Needed)) ? Released : Needed;
 		Wing.LiftRotation.Normalize();
-		if (Wing.LiftRotation.GetAngle() <= KINDA_SMALL_NUMBER)
+
+		// 벽·바위: 바닥에서 든 날개 끝을 기준으로, 면에서 떨어지게 더 들거나 몸 뒤로 접는다. 바닥처럼 바로 피하고 천천히 돌아온다.
+		TArray<FVector, TInlineAllocator<16>> LiftedOffsets;
+		for (const FVector& Offset : TipOffsets)
+		{
+			LiftedOffsets.Add(Wing.LiftRotation.RotateVector(Offset));
+		}
+		const FQuat AvoidNeeded = FindAvoidRotation(Wing, Pivot, Axis, LiftedOffsets);
+		const float AvoidGap = FMath::RadiansToDegrees(static_cast<float>(Wing.AvoidRotation.AngularDistance(AvoidNeeded)));
+		const FQuat AvoidReleased = AvoidGap > KINDA_SMALL_NUMBER
+			? FQuat::Slerp(Wing.AvoidRotation, AvoidNeeded, FMath::Min(1.f, ReleaseSpeed * DeltaTime / AvoidGap)) : AvoidNeeded;
+		Wing.AvoidRotation = Wing.ObstaclesCS.IsEmpty()
+			|| ObstacleMargin(Wing, Pivot, AvoidReleased, LiftedOffsets) >= FMath::Min(0.0, ObstacleMargin(Wing, Pivot, AvoidNeeded, LiftedOffsets))
+			? AvoidReleased : AvoidNeeded;
+		Wing.AvoidRotation.Normalize();
+
+		const FQuat Total = Wing.AvoidRotation * Wing.LiftRotation;
+		if (Total.GetAngle() <= KINDA_SMALL_NUMBER)
 		{
 			continue;
 		}
 		FTransform Lifted = RootCS;
-		Lifted.SetRotation(Wing.LiftRotation * RootCS.GetRotation());
+		Lifted.SetRotation(Total * RootCS.GetRotation());
 		OutBoneTransforms.Add(FBoneTransform(RootIndex, Lifted));
 	}
 	LiftTail(Output, OutBoneTransforms);

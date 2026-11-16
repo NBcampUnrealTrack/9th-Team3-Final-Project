@@ -5,6 +5,8 @@
 #include "BoneControllers/AnimNode_SkeletalControlBase.h"
 #include "knightAnimNode_WingClearance.generated.h"
 
+class ACharacter;
+class USkeletalMeshComponent;
 class UknightMonsterHoverComponent;
 
 /** 날개 하나. 어깨 뼈를 돌려 날개 전체를 들어 올린다. */
@@ -23,6 +25,19 @@ struct KNIGHT_API FknightWingClearanceWing
 
 	/** 지금 어깨에 더한 회전(컴포넌트 공간). 런타임 상태. */
 	FQuat LiftRotation = FQuat::Identity;
+
+	/** 벽·바위를 피하려고 바닥 들기 위에 더한 회전(컴포넌트 공간). 런타임 상태. */
+	FQuat AvoidRotation = FQuat::Identity;
+
+	/** 지난 평가의 보정 전 어깨·날개 끝 위치(컴포넌트 공간). 게임 스레드가 이 자세로 벽을 찾는다. 런타임 상태. */
+	FVector RawRootCS = FVector::ZeroVector;
+	TArray<FVector, TInlineAllocator<8>> RawTipsCS;
+
+	/** 날개 앞에서 찾은 벽·바위 면(월드). 못 찾아도 ObstacleHoldTime 동안은 기억한다. 런타임 상태. */
+	TArray<FPlane, TInlineAllocator<4>> ObstaclesWorld;
+	float ObstacleAge = 0.f;
+	/** ObstaclesWorld를 이번 프레임 컴포넌트 공간으로 옮긴 것(평가 스레드가 쓴다). 런타임 상태. */
+	TArray<FPlane, TInlineAllocator<4>> ObstaclesCS;
 };
 
 /**
@@ -36,7 +51,12 @@ struct KNIGHT_API FknightWingClearanceWing
  * 꼬리(TailRootBone~TailTipBone 사슬)는 뿌리부터 뼈마다 다음 뼈가 바닥 + TailClearance 위에 오는 만큼만 들어 올린다.
  * 늘어뜨린 꼬리가 바닥을 뚫지 않고 바닥을 따라 깔린다. 바닥에 닿지 않는 프레임에는 애니메이션 그대로다.
  *
- * 콘솔: knight.Anim.WingClearance 0 으로 끈다.
+ * 벽·바위(bAvoidObstacles): 이동 충돌은 캡슐 하나뿐이라 몸 밖으로 뻗은 날개는 맵 외곽 암벽이나 바위를 그대로 뚫는다.
+ * 게임 스레드에서 지난 프레임의 보정 전 날개 자세로 어깨에서 날개 끝까지 쓸어 막는 면(WorldStatic, 몬스터를 막는 바위)을 찾고,
+ * 평가에서 모든 날개 끝이 그 면에서 ObstacleClearance만큼 떨어지는 가장 작은 각도로 날개를 몸 뒤쪽으로 접거나 위로 든다.
+ * 바닥과 같이 바로 피하고 ReleaseSpeed로 천천히 돌아온다. 날개에 물리 충돌을 주지 않으므로 몸의 이동·회전은 막지 않는다.
+ *
+ * 콘솔: knight.Anim.WingClearance 0 으로 끈다. knight.Anim.DrawWingClearance 1 로 벽 찾기 선과 찾은 면을 그린다.
  */
 USTRUCT(BlueprintInternalUseOnly)
 struct KNIGHT_API FAnimNode_knightWingClearance : public FAnimNode_SkeletalControlBase
@@ -70,6 +90,26 @@ struct KNIGHT_API FAnimNode_knightWingClearance : public FAnimNode_SkeletalContr
 	UPROPERTY(EditAnywhere, Category="Tail", meta=(ClampMin=0, Units="cm"))
 	float TailClearance = 20.f;
 
+	/** 날개 끝이 벽·바위를 뚫지 않게 날개를 접거나 든다. */
+	UPROPERTY(EditAnywhere, Category="Obstacles")
+	bool bAvoidObstacles = true;
+
+	/** 날개 끝 뼈를 벽·바위 면에서 이만큼 띄운다(월드 cm). 날개 막이 뼈보다 바깥으로 나오는 만큼. */
+	UPROPERTY(EditAnywhere, Category="Obstacles", meta=(ClampMin=0, Units="cm", EditCondition="bAvoidObstacles"))
+	float ObstacleClearance = 60.f;
+
+	/** 몸 뒤쪽으로 접는 최대 각도. 크면 날개가 몸통 속으로 들어간다. */
+	UPROPERTY(EditAnywhere, Category="Obstacles", meta=(ClampMin=0, ClampMax=120, Units="deg", EditCondition="bAvoidObstacles"))
+	float MaxFoldAngle = 70.f;
+
+	/** 벽을 찾는 구의 반경(월드 cm). 날개 막 두께 정도. */
+	UPROPERTY(EditAnywhere, Category="Obstacles", meta=(ClampMin=1, Units="cm", EditCondition="bAvoidObstacles"))
+	float ObstacleProbeRadius = 30.f;
+
+	/** 벽을 못 찾은 뒤에도 이만큼 그 면을 기억한다. 접혀 벽에서 떨어진 날개가 바로 펴졌다 다시 접히는 떨림을 막는다. */
+	UPROPERTY(EditAnywhere, Category="Obstacles", meta=(ClampMin=0, Units="s", EditCondition="bAvoidObstacles"))
+	float ObstacleHoldTime = 0.3f;
+
 	virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
 	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
 	virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
@@ -79,12 +119,19 @@ struct KNIGHT_API FAnimNode_knightWingClearance : public FAnimNode_SkeletalContr
 
 private:
 	void LiftTail(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) const;
+	/** 게임 스레드: 날개마다 지난 프레임 보정 전 자세로 벽·바위 면을 찾아 컴포넌트 공간으로 옮긴다. */
+	void FindObstacles(const USkeletalMeshComponent& Mesh, const ACharacter& Character, float WorldDeltaTime);
+	/** 평가: 들어 올린 날개 끝(Offsets, 어깨 기준)이 벽·바위 면에서 떨어지게 하는 회전. */
+	FQuat FindAvoidRotation(const FknightWingClearanceWing& Wing, const FVector& Pivot, const FVector& LiftAxis, TConstArrayView<FVector> Offsets) const;
+	double ObstacleMargin(const FknightWingClearanceWing& Wing, const FVector& Pivot, const FQuat& Rotation, TConstArrayView<FVector> Offsets) const;
 
 	/** 바닥 높이(컴포넌트 공간, 메시 원점 기준). 게임 스레드(PreUpdate)에서 잰다. */
 	double GroundCS = 0.0;
 	/** 월드 cm를 컴포넌트 공간 단위로 바꾸는 배율(1 / 메시 배율). */
 	double WorldToComponent = 1.0;
 	bool bGroundValid = false;
+	/** 몸 정면(컴포넌트 공간). 날개를 접는 방향(몸 뒤쪽)을 정한다. */
+	FVector ForwardCS = FVector::ForwardVector;
 	float DeltaTime = 0.f;
 	TWeakObjectPtr<const UknightMonsterHoverComponent> Hover;
 };

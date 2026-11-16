@@ -88,7 +88,8 @@ void FAnimNode_knightLookAt::PreUpdate(const UAnimInstance* InAnimInstance)
 	float AimYaw = 0.f;
 	if (!Monster->IsDead() && Monster->GetHeadAimYaw(AimYaw))
 	{
-		DesiredYaw = FMath::Clamp(AimYaw, -MaxYaw, MaxYaw);
+		// 공격이 0~360도로 넘겨도(-20도 = 340도) 오른쪽 한계로 잘리지 않게 -180~180도로 바꾼 뒤 자른다.
+		DesiredYaw = FMath::Clamp(FRotator::NormalizeAxis(AimYaw), -MaxYaw, MaxYaw);
 		DesiredPitch = FMath::Clamp(Monster->GetHeadAimPitch(), -89.f, 89.f);
 		bWantLook = true;
 		return;
@@ -137,8 +138,9 @@ void FAnimNode_knightLookAt::UpdateInternal(const FAnimationUpdateContext& Conte
 	if (bWantLook)
 	{
 		const float Step = TurnSpeed * DeltaTime;
-		CurrentYaw = FMath::FixedTurn(CurrentYaw, DesiredYaw, Step);
-		CurrentPitch = FMath::FixedTurn(CurrentPitch, DesiredPitch, Step);
+		// FixedTurn은 0~360도를 돌려준다. 디버그 표시와 다음 비교가 -180~180도로 맞게 다시 바꾼다.
+		CurrentYaw = FRotator::NormalizeAxis(FMath::FixedTurn(CurrentYaw, DesiredYaw, Step));
+		CurrentPitch = FRotator::NormalizeAxis(FMath::FixedTurn(CurrentPitch, DesiredPitch, Step));
 	}
 	else if (Strength <= UE_KINDA_SMALL_NUMBER)
 	{

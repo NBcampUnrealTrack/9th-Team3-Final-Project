@@ -233,4 +233,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
 	static FString RefitMonsterPhysicsAsset(USkeletalMesh* Mesh, UPhysicsAsset* PhysicsAsset, const TArray<FName>& AddCapsuleBones,
 		const TArray<FName>& AddBoxBones, float RadiusPercentile = 0.85f, float LengthTrim = 0.02f, float MinBoxThickness = 2.f, int32 MaxSegments = 3);
+
+	/**
+	 * 레시피 없이 만든 애님 Blueprint(흑관)에 Knight Wing Clearance 노드를 넣고 날개를 채운다. 노드가 없으면 Knight Leg Placement 노드
+	 * 바로 뒤에 끼운다. Wings는 날개마다 "어깨뼈:끝뼈1,끝뼈2,..." 형식이다. 컴파일까지 하고 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static FString SetupWingClearance(UAnimBlueprint* AnimBlueprint, const TArray<FString>& Wings, float Clearance = 30.f);
 };

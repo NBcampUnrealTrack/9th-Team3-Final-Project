@@ -122,7 +122,7 @@ void UknightGameplayAbility_MonsterAreaAttack::HandleClockTick(int32 ActionNumbe
 	Elapsed += Step;
 
 	// 판정보다 먼저 돌려서, 이번 판정이 지금 고개 방향으로 나가게 한다.
-	if (bAimSweep && Impacts.IsEmpty() && RecoveryStart < 0.f && Elapsed >= WindupTime)
+	if (bAimSweep && Impacts.IsEmpty() && RecoveryStart < 0.f && Elapsed >= WindupTime - AimSweepLeadTime)
 	{
 		UpdateAimSweep(Step);
 	}
@@ -533,12 +533,15 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweep(float DeltaTime)
 		if (!ToTarget.IsNearlyZero())
 		{
 			const float Desired = FMath::Clamp(FMath::RadiansToDegrees(FMath::Atan2(ToTarget.Y, ToTarget.X)), -AimSweepMaxYaw, AimSweepMaxYaw);
-			AimYaw = FMath::FixedTurn(AimYaw, Desired, AimSweepRate * DeltaTime);
+			// FixedTurn은 결과를 0~360도로 돌려준다. 왼쪽(-20도)이 340도가 되어 고개 노드의 좌우 한계(±MaxYaw)에서 오른쪽 끝으로 잘렸다.
+			// 좌우 각도는 늘 -AimSweepMaxYaw~+AimSweepMaxYaw 안이므로 부호를 지키는 일정 속도 보간을 쓴다.
+			AimYaw = FMath::FInterpConstantTo(AimYaw, Desired, DeltaTime, AimSweepRate);
 		}
 	}
 	bAimSweeping = true;
 	Monster->SetHeadAimYaw(AimYaw);
-	if (AimSweepGroundFX && FMath::Abs(AimYaw - LastGroundFXYaw) >= AimSweepGroundFXStep)
+	// 미리 돌리는 동안(AimSweepLeadTime)은 아직 불이 나가지 않으므로 바닥 이펙트를 남기지 않는다.
+	if (AimSweepGroundFX && Elapsed >= WindupTime && FMath::Abs(AimYaw - LastGroundFXYaw) >= AimSweepGroundFXStep)
 	{
 		LastGroundFXYaw = AimYaw;
 		SpawnAimGroundFX();
