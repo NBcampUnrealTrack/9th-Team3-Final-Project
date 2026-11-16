@@ -461,6 +461,14 @@ public:
 	bool bAvoidRepeatingLastAttack = false;
 
 	/**
+	 * 원거리 견제 공격(Ability.Attack.Ranged이면서 Ability.Attack.Approach가 아닌 공격: 브레스, 바위 던지기)을 이 횟수만큼 잇달아 쓰면,
+	 * 근접 공격이나 접근 공격(Ability.Attack.Approach)을 쓸 때까지 원거리 견제를 고르지 않는다. 그동안 StateTree는 쓸 수 있는
+	 * 접근 공격을 쓰거나, 없으면 쫓아가서 근접 공격을 한다. 멀리서 견제만 되풀이하지 않게 한다. 0이면 제한하지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI", meta=(ClampMin=0))
+	int32 MaxRangedAttackStreak = 0;
+
+	/**
 	 * 몬스터 공격이 끝난 뒤 다음 공격을 고르기 전까지의 틈(StateTree Recover 상태의 Knight Rest가 본다). 이 동안 타깃 쪽으로 천천히 몸을 돌린다.
 	 * 0이면 바로 다음 행동으로 넘어간다.
 	 */

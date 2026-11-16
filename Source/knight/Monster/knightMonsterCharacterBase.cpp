@@ -1064,6 +1064,11 @@ void AknightMonsterCharacterBase::EndEnrage()
 	AbilitySystemComponent->SetNumericAttributeBase(UknightMonsterAttributeSet::GetRageAttribute(), 0.f);
 }
 
+bool AknightMonsterCharacterBase::MustApproach() const
+{
+	return MonsterDefinition && MonsterDefinition->MaxRangedAttackStreak > 0 && RangedAttackStreak >= MonsterDefinition->MaxRangedAttackStreak;
+}
+
 bool AknightMonsterCharacterBase::BreakEnrage()
 {
 	if (IsDead() || !AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))

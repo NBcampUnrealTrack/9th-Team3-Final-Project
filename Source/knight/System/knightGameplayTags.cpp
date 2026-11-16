@@ -22,6 +22,7 @@ namespace knightGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Attack, "Ability.Attack", "Any attack ability.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Attack_Charge, "Ability.Attack.Charge", "Charged greatsword attack.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Attack_Ranged, "Ability.Attack.Ranged", "Monster attack used from range (StateTree ranged branch).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Attack_Approach, "Ability.Attack.Approach", "Monster attack or move that closes in on the target (charge, grab, cover flank). Not counted as a ranged harass attack (MonsterDefinition.MaxRangedAttackStreak).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Move, "Ability.Move", "Monster movement action (step back, strafe). Not drawn with attacks; the StateTree picks it by this tag.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Move_Retreat, "Ability.Move.Retreat", "Monster backs away after an attack (StateTree Recover state).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Move_Strafe, "Ability.Move.Strafe", "Monster circles the target while every attack is on cooldown (StateTree Spacing state).");

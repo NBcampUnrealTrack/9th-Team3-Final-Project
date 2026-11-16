@@ -533,6 +533,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Crystal")
 	bool IsCover() const { return State != EknightCrystalState::Broken; }
 	float GetCoverRadius() const { return CoverRadius; }
+	float GetExplosionRadius() const { return ExplosionRadius; }
 
 	UFUNCTION(BlueprintPure, Category="Knight|Crystal")
 	EknightCrystalState GetState() const { return State; }
