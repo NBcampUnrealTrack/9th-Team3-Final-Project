@@ -10,6 +10,8 @@
 #include "knightPlayerController.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
 #include "Engine/GameInstance.h"
+#include "Blueprint/WidgetTree.h"
+#include "Settings/KnightSettingsWidget.h"
 
 UknightPauseMenu::UknightPauseMenu(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -31,6 +33,9 @@ bool UknightPauseMenu::CanOpen(const UWorld* World)
 
 void UknightPauseMenu::Resume()
 {
+	// The active CommonUI menu still owns the pause while settings owns the visible UI.
+	// Reject stale button actions and HUD/controller shortcuts during that suspension.
+	if (bSettingsOpen) return;
 	DeactivateWidget();
 }
 
@@ -45,6 +50,10 @@ void UknightPauseMenu::NativeOnInitialized()
 void UknightPauseMenu::NativeOnActivated()
 {
 	Super::NativeOnActivated();
+	bSettingsOpen = false;
+	bFocusSettingsOnReturn = false;
+	SetIsEnabled(true);
+	SetVisibility(ESlateVisibility::Visible);
 
 	APlayerController* const PC = GetOwningPlayer();
 	if (AknightPlayerController* const KnightPC = Cast<AknightPlayerController>(PC))
@@ -68,12 +77,17 @@ void UknightPauseMenu::NativeOnActivated()
 void UknightPauseMenu::NativeOnDeactivated()
 {
 	StopIntro();
+	if (bSettingsOpen && WidgetTree && WidgetTree->RootWidget)
+	{
+		WidgetTree->RootWidget->SetVisibility(ContentVisibilityBeforeSettings);
+	}
 	SetRenderOpacity(1.f);
 	if (AknightPlayerController* const PC = Cast<AknightPlayerController>(GetOwningPlayer()))
 	{
 		PC->OnSettingsClosed.Remove(SettingsClosedHandle);
 	}
 	SettingsClosedHandle.Reset();
+	bSettingsOpen = false;
 	if (bPausedGame)
 	{
 		if (APlayerController* const PC = GetOwningPlayer())
@@ -88,19 +102,31 @@ void UknightPauseMenu::NativeOnDeactivated()
 void UknightPauseMenu::NativeDestruct()
 {
 	StopIntro();
+	if (AknightPlayerController* const PC = Cast<AknightPlayerController>(GetOwningPlayer()))
+	{
+		PC->OnSettingsClosed.Remove(SettingsClosedHandle);
+	}
+	SettingsClosedHandle.Reset();
 	Super::NativeDestruct();
 }
 
 UWidget* UknightPauseMenu::NativeGetDesiredFocusTarget() const
 {
-	return Btn_Resume;
+	if (bSettingsOpen)
+	{
+		const auto* PC = Cast<AknightPlayerController>(GetOwningPlayer());
+		return PC ? PC->GetOpenSettingsWidget() : nullptr;
+	}
+	return bFocusSettingsOnReturn ? Btn_Settings.Get() : Btn_Resume.Get();
 }
 
 FReply UknightPauseMenu::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (bSettingsOpen) return FReply::Handled();
 	// Caught here rather than by the controller's Esc binding, which only sees Esc when no widget handles it.
 	if (InKeyEvent.GetKey() == EKeys::Escape)
 	{
+		if (InKeyEvent.IsRepeat()) return FReply::Handled();
 		if (ResumeSound)
 		{
 			UGameplayStatics::PlaySound2D(this, ResumeSound);
@@ -111,18 +137,30 @@ FReply UknightPauseMenu::NativeOnKeyDown(const FGeometry& InGeometry, const FKey
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }
 
+bool UknightPauseMenu::NativeOnHandleBackAction()
+{
+	// CommonUI back actions must not deactivate the hidden pause owner either.
+	return bSettingsOpen || Super::NativeOnHandleBackAction();
+}
+
 void UknightPauseMenu::HandleSettingsClicked()
 {
 	AknightPlayerController* const PC = Cast<AknightPlayerController>(GetOwningPlayer());
-	if (!PC)
+	if (!PC || !IsActivated() || bSettingsOpen)
 	{
 		return;
 	}
 	SettingsClosedHandle = PC->OnSettingsClosed.AddUObject(this, &ThisClass::HandleSettingsClosed);
-	// The settings window sits in the viewport above this layout but leaves the rest of the screen exposed;
-	// the menu stays visible underneath without taking clicks.
-	SetVisibility(ESlateVisibility::HitTestInvisible);
-	PC->OpenSettingsFromMenu();
+	bSettingsOpen = true;
+	StopIntro();
+	// Hide the ENTIRE designer tree, including its dimmer, before attaching settings.
+	// Keep the empty activatable shell in CommonUI's input tree: collapsing/disabling the shell
+	// makes the router select the gameplay HUD next tick and steal settings' focus/cursor.
+	ContentVisibilityBeforeSettings = WidgetTree->RootWidget->GetVisibility();
+	WidgetTree->RootWidget->SetVisibility(ESlateVisibility::Collapsed);
+	SetRenderOpacity(0.f);
+	SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	if (!PC->OpenSettingsFromMenu()) HandleSettingsClosed();
 }
 
 void UknightPauseMenu::HandleSettingsClosed()
@@ -132,12 +170,28 @@ void UknightPauseMenu::HandleSettingsClosed()
 		PC->OnSettingsClosed.Remove(SettingsClosedHandle);
 	}
 	SettingsClosedHandle.Reset();
+	if (!bSettingsOpen || !IsActivated()) return;
+	bSettingsOpen = false;
+	bFocusSettingsOnReturn = true;
+	WidgetTree->RootWidget->SetVisibility(ContentVisibilityBeforeSettings);
+	SetRenderOpacity(1.f);
+	SetIsEnabled(true);
 	SetVisibility(ESlateVisibility::Visible);
+	if (APlayerController* const PC = GetOwningPlayer())
+	{
+		FInputModeGameAndUI Mode;
+		Mode.SetWidgetToFocus(Btn_Settings->TakeWidget());
+		Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+		Mode.SetHideCursorDuringCapture(false);
+		PC->SetInputMode(Mode);
+		PC->bShowMouseCursor = true;
+	}
 	Btn_Settings->SetFocus();
 }
 
 void UknightPauseMenu::HandleAbandonClicked()
 {
+	if (bSettingsOpen || !IsActivated()) return;
 	FknightConfirmRequest Request;
 	Request.Title = NSLOCTEXT("knightUI", "AbandonTitle", "레이드 포기");
 	Request.Message = NSLOCTEXT("knightUI", "AbandonMessage", "지금 포기하면 이번 레이드는 실패로 처리됩니다.\n기지로 돌아가시겠습니까?");

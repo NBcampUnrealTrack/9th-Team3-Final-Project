@@ -104,6 +104,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|LockOn")
 	bool GetLockedCameraLocation(FVector& OutLocation) const;
 
+	/** Presentation-only aim point. Does not change target points, attack assist, range or LOS checks. */
+	bool GetFramedCameraLocation(FVector& OutLocation) const;
+
 	/** 자동 부위 타겟팅이 켜져 있을 때(수동 핀 고정 중이 아니면) 현재 플레이어 위치에서 가장 알맞은 부위로 즉시 갱신한다. */
 	void RefreshAutoNearestPart(bool bIgnoreCooldown = false);
 
@@ -226,6 +229,39 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera", meta=(Units="deg"))
 	float MaxPitch = 35.f;
 
+	/** Distance from the target's approximate surface (radius), not from a giant's centre. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera|Close Framing", meta=(ClampMin=0, Units="cm"))
+	float CloseFramingDistance = 150.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera|Close Framing", meta=(ClampMin=1, Units="cm"))
+	float FullHeightDistance = 1800.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera|Close Framing", meta=(ClampMin=0, ClampMax=1))
+	float CloseHeightPerRadius = 0.35f;
+
+	/** Maximum downward correction; never lowers an above-player target below the player's chest. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera|Close Framing", meta=(ClampMin=0, Units="cm"))
+	float MaxCloseHeightCorrection = 240.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera|Close Framing", meta=(ClampMin=-89, ClampMax=89, Units="deg"))
+	float CloseMaxPitch = 12.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera|Close Framing", meta=(ClampMin=0))
+	float HeightCorrectionInterpSpeed = 6.f;
+
+	/** Pitch only: limits abrupt elevation/target changes, including a delayed frame. Zero disables the cap. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera|Close Framing", meta=(ClampMin=0, Units="deg/s"))
+	float MaxPitchSpeed = 90.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera", meta=(Units="cm"))
+	float LookOriginHeight = 65.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera", meta=(ClampMin=1, Units="cm"))
+	float MinimumPitchDistance = 480.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera", meta=(ClampMin=0, ClampMax=1))
+	float PitchHeightWeight = 0.65f;
+
 	/** 락온 중 시점 입력(마우스·패드 오른쪽 스틱)으로 대상을 바꾼다. 끄면 휠로만 바꾼다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Switch")
 	bool bSwitchByLookInput = true;
@@ -273,6 +309,10 @@ protected:
 	float SwitchMaxAngle = 50.f;
 
 private:
+	friend struct FknightLockOnCameraCheck;
+	void UpdateCameraHeightCorrection(float DeltaTime);
+	float CameraHeightCorrection = 0.f;
+	float CloseFramingAlpha = 0.f;
 	struct FCandidate
 	{
 		TWeakObjectPtr<AActor> Actor;
