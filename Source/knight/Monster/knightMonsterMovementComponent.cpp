@@ -7,6 +7,10 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Actor.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterCrystal.h"
+#include "Monster/knightMonsterCrystalSubsystem.h"
+#include "Components/CapsuleComponent.h"
+#include "GameFramework/Character.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "Monster/knightMonsterTurn.h"
@@ -102,6 +106,8 @@ bool UknightMonsterMovementComponent::ApplyRequestedMove(float DeltaTime, float 
 
 void UknightMonsterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
 {
+	// 회전 몽타주가 돌아갈 방향도 바위를 돌아가는 방향이어야 한 번만 돈다.
+	SteerAroundRock();
 	if (TryStartMoveTurn())
 	{
 		// 회전 몽타주가 다음 프레임부터 루트 모션으로 옮긴다. 이번 프레임은 출발하지 않는다.
@@ -324,4 +330,112 @@ bool UknightMonsterMovementComponent::TurnTowards(const FVector& WorldLocation, 
 		TurnSpeed = 0.f;
 	}
 	return bDone;
+}
+
+FVector UknightMonsterMovementComponent::ComputeSlideVector(const FVector& Delta, const float Time, const FVector& Normal, const FHitResult& Hit) const
+{
+	const FVector Slide = Super::ComputeSlideVector(Delta, Time, Normal, Hit);
+	const AActor* const Rock = Hit.GetActor();
+	if (!IsMovingOnGround() || !Rock || !Rock->IsA<AknightMonsterCrystal>() || !UpdatedComponent)
+	{
+		return Slide;
+	}
+	const FVector Move2D(Delta.X, Delta.Y, 0.f);
+	const FVector Away = (UpdatedComponent->GetComponentLocation() - Rock->GetActorLocation()).GetSafeNormal2D();
+	if (Move2D.IsNearlyZero() || Away.IsNearlyZero())
+	{
+		return Slide;
+	}
+	// 바위는 대체로 둥글어서 표면 법선 대신 바위 중심에서 나가는 방향으로 둘레를 잡는다(울퉁불퉁한 면에서 떨지 않게).
+	// 둥근 면에 정면으로 부딪히면 표면 방향 성분이 거의 0이라, 미는 거리 그대로 둘레를 따라 옮긴다.
+	// SteerAroundRock의 Perp는 몬스터→바위 기준이라 여기(바위→몬스터 기준)와 부호가 반대다.
+	const float Side = SteerRock.Get() == Rock && RockSteerSide != 0.f ? -RockSteerSide : (FVector::CrossProduct(Away, Move2D).Z >= 0.f ? 1.f : -1.f);
+	const FVector Tangent = FVector(-Away.Y, Away.X, 0.f) * Side;
+	return Tangent * (Move2D.Size() * Time) + FVector(0.f, 0.f, Slide.Z);
+}
+
+FVector UknightMonsterMovementComponent::SteerAroundRock(const FVector& Desired) const
+{
+	const FVector Desired2D(Desired.X, Desired.Y, 0.f);
+	const UWorld* const World = GetWorld();
+	const UknightMonsterCrystalSubsystem* const Crystals = World ? World->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr;
+	const AActor* const Owner = GetOwner();
+	if (!Crystals || !Owner || !UpdatedComponent || !CharacterOwner || Desired2D.IsNearlyZero() || !IsMovingOnGround())
+	{
+		SteerRock.Reset();
+		return Desired;
+	}
+	const FVector Location = UpdatedComponent->GetComponentLocation();
+	const FVector Dir = Desired2D.GetSafeNormal();
+	const float CapsuleRadius = CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleRadius();
+	// 가는 길을 가로막는 바위 중 가장 가까운 것: 몬스터에서 가는 방향으로 그은 선이 (엄폐 반경 + 캡슐 반경 + 여유) 원을 지난다.
+	const AknightMonsterCrystal* Blocking = nullptr;
+	float BlockingAlong = TNumericLimits<float>::Max();
+	float BlockingRadius = 0.f;
+	for (const TWeakObjectPtr<AknightMonsterCrystal>& Weak : Crystals->GetCrystals())
+	{
+		const AknightMonsterCrystal* const Crystal = Weak.Get();
+		if (!Crystal || !Crystal->BlocksMonster(*Owner))
+		{
+			continue;
+		}
+		const float Radius = Crystal->GetCoverRadius() + CapsuleRadius + RockSteerMargin;
+		const FVector ToRock = (Crystal->GetActorLocation() - Location) * FVector(1.f, 1.f, 0.f);
+		const float Along = FVector::DotProduct(ToRock, Dir);
+		const float Distance = ToRock.Size();
+		if (Along <= 0.f || Distance > Radius + RockSteerRange || (ToRock - Dir * Along).SizeSquared() >= FMath::Square(Radius))
+		{
+			continue;
+		}
+		if (Along < BlockingAlong)
+		{
+			BlockingAlong = Along;
+			Blocking = Crystal;
+			BlockingRadius = Radius;
+		}
+	}
+	if (!Blocking)
+	{
+		SteerRock.Reset();
+		return Desired;
+	}
+	const FVector ToRock = (Blocking->GetActorLocation() - Location) * FVector(1.f, 1.f, 0.f);
+	const float Distance = ToRock.Size();
+	const FVector ToRockDir = ToRock.GetSafeNormal();
+	const FVector Perp(-ToRockDir.Y, ToRockDir.X, 0.f);
+	if (SteerRock.Get() != Blocking || RockSteerSide == 0.f)
+	{
+		// 가려던 방향이 바위 중심에서 기운 쪽으로 돈다. 정면이면 오른쪽.
+		RockSteerSide = FVector::DotProduct(Dir, Perp) >= 0.f ? 1.f : -1.f;
+		SteerRock = Blocking;
+	}
+	FVector Steered;
+	if (Distance > BlockingRadius)
+	{
+		// 바위 테두리 원에 닿는 접선 방향.
+		const float Angle = FMath::Asin(FMath::Clamp(BlockingRadius / Distance, 0.f, 1.f));
+		Steered = ToRockDir * FMath::Cos(Angle) + Perp * (RockSteerSide * FMath::Sin(Angle));
+	}
+	else
+	{
+		// 이미 테두리 안: 둘레 방향으로 돌며 조금 바깥으로 벌린다.
+		Steered = (Perp * RockSteerSide - ToRockDir * 0.3f).GetSafeNormal();
+	}
+	return Steered * Desired2D.Size() + FVector(0.f, 0.f, Desired.Z);
+}
+
+void UknightMonsterMovementComponent::SteerAroundRock()
+{
+	if (bHasRequestedVelocity)
+	{
+		RequestedVelocity = SteerAroundRock(RequestedVelocity);
+	}
+	else if (!Acceleration.IsNearlyZero())
+	{
+		Acceleration = SteerAroundRock(Acceleration);
+	}
+	else
+	{
+		SteerRock.Reset();
+	}
 }

@@ -515,7 +515,7 @@ struct KNIGHT_API FknightThrownRockImpact
  *
  * - 플레이어 근접 판정에 맞도록 ASC + CombatInterface + 몬스터 팀을 갖는다(플레이어 코드는 그대로). 몬스터 팀이라
  *   몬스터 공격에는 맞지 않는다.
- * - 플레이어 캡슐과 투사체는 막고, 몬스터 캡슐은 통과시킨다(IgnoreActorWhenMoving). 내비게이션에는 영향이 없다.
+ * - 플레이어 캡슐·투사체와 몬스터 캡슐을 막는다(bBlockMonsters). 땅에 서는 순간 몸이 겹친 몬스터만 벗어날 때까지 통과시킨다. 내비게이션에는 영향이 없다.
  */
 UCLASS(Blueprintable)
 class KNIGHT_API AknightMonsterCrystal : public AActor, public IAbilitySystemInterface, public ICombatInterface, public IGenericTeamAgentInterface
@@ -533,6 +533,8 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Crystal")
 	bool IsCover() const { return State != EknightCrystalState::Broken; }
 	float GetCoverRadius() const { return CoverRadius; }
+	/** 이 몬스터의 캡슐을 지금 막는지(땅에 서 있고, bBlockMonsters이고, 겹쳐서 잠시 통과시키는 중이 아님). 몬스터 이동이 바위를 돌아갈 때 쓴다. */
+	bool BlocksMonster(const AActor& Monster) const;
 	float GetExplosionRadius() const { return ExplosionRadius; }
 
 	UFUNCTION(BlueprintPure, Category="Knight|Crystal")
@@ -598,6 +600,14 @@ protected:
 	/** 엄폐 반경(위에서 본 반지름). 메시 굵기에 맞춘다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(ClampMin=1, Units="cm"))
 	float CoverRadius = 200.f;
+
+	/**
+	 * 몬스터 캡슐도 바위에 막혀 미끄러진다. 끄면 몬스터가 바위를 통과한다(이전 동작).
+	 * 바위가 땅에 서는 순간(복구로 솟아오르기, 던진 바위 착지) 이미 몸이 겹친 몬스터는 벗어날 때까지만 통과시킨다(끼이거나 튕기지 않게).
+	 * 내비메시에는 그대로 영향이 없어서, 바위 쪽으로 가던 몬스터는 바위 둘레를 미끄러져 돌아간다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal")
+	bool bBlockMonsters = true;
 
 	/** 오염이 유지되는 시간. 이 안에 터뜨리지 않으면 평상으로 돌아간다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(ClampMin=0.1, Units="s"))
@@ -777,7 +787,15 @@ private:
 	void HitMonsters();
 	void HandleSourceEnragedChanged(const FGameplayTag Tag, int32 NewCount);
 	void TryScheduleRestore();
-	void IgnoreMonsterCapsule(AActor* Actor);
+	/** 새로 생긴 몬스터: bBlockMonsters면 겹칠 때만 잠시 통과시키고, 아니면 계속 통과시킨다. */
+	void HandleMonsterSpawned(AActor* Actor);
+	/** 바위가 땅에 설 때(충돌을 켤 때) 부른다. 몸이 겹친 몬스터는 벗어날 때까지 통과시키고, 나머지는 막는다. */
+	void RefreshMonsterBlocking();
+	/** 몬스터 캡슐이 바위 반경 안에 겹쳐 있는지(위에서 본 거리 + 높이). */
+	bool IsOverlappingMonster(const AknightMonsterCharacterBase& Monster) const;
+	void SetMonsterPassThrough(AknightMonsterCharacterBase& Monster, bool bPassThrough);
+	/** 잠시 통과시킨 몬스터가 바위에서 벗어났는지 확인해 다시 막는다. */
+	void CheckPassThroughMonsters();
 	void UpdateMaterial();
 
 	/** 던진 바위: 뭉치기(조각이 날아와 맞물림) → 조준(타깃 쪽으로 돌며 흔들림) → 날아가기 → 박히기. */
@@ -995,6 +1013,9 @@ private:
 	FDelegateHandle EffectAppliedHandle;
 	FDelegateHandle ActorSpawnedHandle;
 	FTimerHandle StateTimer;
+	/** 바위가 설 때 몸이 겹쳐 있어 잠시 통과시키는 몬스터. */
+	TArray<TWeakObjectPtr<AknightMonsterCharacterBase>> PassThroughMonsters;
+	FTimerHandle PassThroughTimer;
 
 	/** 복구 연출: 예고 → 땅속에서 솟기(떨림, 더 올라갔다 내려앉기) → 열기 식히기. 진행 중이면 true. */
 	bool UpdateRegrow(float DeltaSeconds);
