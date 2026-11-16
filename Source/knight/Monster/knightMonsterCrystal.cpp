@@ -62,7 +62,7 @@ AknightMonsterCrystal::AknightMonsterCrystal()
 	Mesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 	Mesh->SetCollisionResponseToChannel(ECC_Visibility, ECR_Ignore);
 	Mesh->SetGenerateOverlapEvents(false);
-	// 몬스터는 정적 내비메시로 쫓아온다. 결정 때문에 길이 끊기면 안 된다(몬스터 캡슐은 결정을 통과한다).
+	// 몬스터는 정적 내비메시로 쫓아온다. 결정 때문에 길이 끊기면 안 된다(몬스터 캡슐은 결정 둘레를 미끄러져 돌아간다).
 	Mesh->SetCanEverAffectNavigation(false);
 	// 궁극기 안개처럼 바닥에 까는 데칼이 바위 표면에 칠해지지 않게 한다.
 	Mesh->SetReceivesDecals(false);
@@ -166,9 +166,9 @@ void AknightMonsterCrystal::BeginPlay()
 	}
 	for (TActorIterator<AknightMonsterCharacterBase> It(World); It; ++It)
 	{
-		IgnoreMonsterCapsule(*It);
+		HandleMonsterSpawned(*It);
 	}
-	ActorSpawnedHandle = World->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateUObject(this, &ThisClass::IgnoreMonsterCapsule));
+	ActorSpawnedHandle = World->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateUObject(this, &ThisClass::HandleMonsterSpawned));
 }
 
 void AknightMonsterCrystal::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -178,6 +178,7 @@ void AknightMonsterCrystal::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		World->RemoveOnActorSpawnedHandler(ActorSpawnedHandle);
 		World->GetTimerManager().ClearTimer(StateTimer);
 		World->GetTimerManager().ClearTimer(ThrownLifeTimer);
+		World->GetTimerManager().ClearTimer(PassThroughTimer);
 		StopFormEffects();
 		FadeCrater();
 		if (UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>())
@@ -196,11 +197,92 @@ void AknightMonsterCrystal::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	Super::EndPlay(EndPlayReason);
 }
 
-void AknightMonsterCrystal::IgnoreMonsterCapsule(AActor* Actor)
+void AknightMonsterCrystal::HandleMonsterSpawned(AActor* Actor)
 {
-	if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Actor))
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Actor);
+	if (!Monster)
 	{
-		Monster->GetCapsuleComponent()->IgnoreActorWhenMoving(this, true);
+		return;
+	}
+	// 바위 위나 안에서 생긴 몬스터도 끼이지 않게 벗어날 때까지 통과시킨다.
+	SetMonsterPassThrough(*Monster, !bBlockMonsters || (Mesh->IsCollisionEnabled() && IsOverlappingMonster(*Monster)));
+}
+
+bool AknightMonsterCrystal::BlocksMonster(const AActor& Monster) const
+{
+	if (!bBlockMonsters || !Mesh->IsCollisionEnabled() || State == EknightCrystalState::Broken)
+	{
+		return false;
+	}
+	return !PassThroughMonsters.ContainsByPredicate([&Monster](const TWeakObjectPtr<AknightMonsterCharacterBase>& Entry) { return Entry.Get() == &Monster; });
+}
+
+void AknightMonsterCrystal::RefreshMonsterBlocking()
+{
+	if (!bBlockMonsters)
+	{
+		return;
+	}
+	for (TActorIterator<AknightMonsterCharacterBase> It(GetWorld()); It; ++It)
+	{
+		SetMonsterPassThrough(**It, IsOverlappingMonster(**It));
+	}
+}
+
+bool AknightMonsterCrystal::IsOverlappingMonster(const AknightMonsterCharacterBase& Monster) const
+{
+	// 바위 모양은 울퉁불퉁해서 엄폐 반경(위에서 본 굵기)으로 잰다. 높이는 보지 않는다(솟아오르는 중에는 아직 땅속이다).
+	const UCapsuleComponent* const Capsule = Monster.GetCapsuleComponent();
+	const float Reach = CoverRadius + (Capsule ? Capsule->GetScaledCapsuleRadius() : 0.f);
+	const FVector Base = RegrowAge >= 0.f ? RestLocation : GetActorLocation();
+	return FVector::DistSquared2D(Monster.GetActorLocation(), Base) < FMath::Square(Reach);
+}
+
+void AknightMonsterCrystal::SetMonsterPassThrough(AknightMonsterCharacterBase& Monster, const bool bPassThrough)
+{
+	if (UCapsuleComponent* const Capsule = Monster.GetCapsuleComponent())
+	{
+		Capsule->IgnoreActorWhenMoving(this, bPassThrough);
+	}
+	if (!bBlockMonsters)
+	{
+		return;
+	}
+	if (bPassThrough)
+	{
+		PassThroughMonsters.AddUnique(&Monster);
+		if (!GetWorldTimerManager().IsTimerActive(PassThroughTimer))
+		{
+			GetWorldTimerManager().SetTimer(PassThroughTimer, this, &ThisClass::CheckPassThroughMonsters, 0.2f, true);
+		}
+		UE_LOG(LogknightAI, Log, TEXT("%s: %s overlaps the rock, passes through until clear."), *GetName(), *Monster.GetName());
+	}
+	else
+	{
+		PassThroughMonsters.Remove(&Monster);
+	}
+}
+
+void AknightMonsterCrystal::CheckPassThroughMonsters()
+{
+	for (int32 Index = PassThroughMonsters.Num() - 1; Index >= 0; --Index)
+	{
+		AknightMonsterCharacterBase* const Monster = PassThroughMonsters[Index].Get();
+		if (!Monster)
+		{
+			PassThroughMonsters.RemoveAt(Index);
+			continue;
+		}
+		if (!IsOverlappingMonster(*Monster))
+		{
+			Monster->GetCapsuleComponent()->IgnoreActorWhenMoving(this, false);
+			PassThroughMonsters.RemoveAt(Index);
+			UE_LOG(LogknightAI, Log, TEXT("%s: %s cleared the rock, blocked again."), *GetName(), *Monster->GetName());
+		}
+	}
+	if (PassThroughMonsters.IsEmpty())
+	{
+		GetWorldTimerManager().ClearTimer(PassThroughTimer);
 	}
 }
 
@@ -933,6 +1015,7 @@ void AknightMonsterCrystal::Land()
 	}
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	PushPlayersAway();
+	RefreshMonsterBlocking();
 	SetState(EknightCrystalState::Normal);
 	ThrowPhase = EThrowPhase::Settling;
 	ThrowAge = 0.f;
@@ -1970,6 +2053,7 @@ void AknightMonsterCrystal::Restore()
 	{
 		Mesh->SetVisibility(true, true);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		RefreshMonsterBlocking();
 		SetState(EknightCrystalState::Normal);
 		return;
 	}
@@ -2001,12 +2085,13 @@ void AknightMonsterCrystal::StartRise()
 	bRisen = true;
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	PushPlayersAway();
+	RefreshMonsterBlocking();
 	SetState(EknightCrystalState::Normal);
 }
 
 void AknightMonsterCrystal::PushPlayersAway()
 {
-	// 몬스터 캡슐은 바위를 통과하므로 플레이어만 민다. 캡슐이 바위 반경에 걸치면 바깥으로 띄워 보낸다.
+	// 플레이어만 민다(몬스터는 RefreshMonsterBlocking이 벗어날 때까지 통과시킨다). 캡슐이 바위 반경에 걸치면 바깥으로 띄워 보낸다.
 	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
 	{
 		ACharacter* const Character = *It;

@@ -167,6 +167,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Reaction|Shockwave", meta=(EditCondition="ShockwaveRadius > 0"))
 	TObjectPtr<USoundBase> ShockwaveSound;
 
+	/**
+	 * 충격파에 맞은(가드 포함) 플레이어 화면에 몬스터 위치에서 바깥으로 퍼지는 화면 충격(UknightCameraModifier_RoarShockwave 버스트:
+	 * 굴절 고리 + 몬스터 쪽 방사 블러, BurstLifetime 동안)을 이 세기로 넣는다. 1 = 큰 착지 정도. 0이면 끈다. 구르기로 피하면 넣지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Shockwave", meta=(ClampMin=0, EditCondition="ShockwaveRadius > 0"))
+	float ShockwaveScreenBurst = 0.f;
+
 private:
 	/** 끊긴 공격 몽타주를 찾아 되감기를 시작한다. 되감을 것이 없으면 false. */
 	bool TryStartRewind(ACharacter& Character);

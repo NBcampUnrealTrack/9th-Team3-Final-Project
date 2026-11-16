@@ -9,6 +9,7 @@ class UMaterial;
 class UMaterialInterface;
 class UNiagaraSystem;
 class UAnimSequenceBase;
+class USkeleton;
 
 /**
  * 몽타주 편집 도구(에디터 전용). Python에서 부른다(unreal.knightMontageEditLibrary). 저장은 호출한 쪽.
@@ -69,4 +70,11 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|Editor")
 	static int32 ReplaceNiagaraRendererMaterial(UNiagaraSystem* System, UMaterialInterface* From, UMaterialInterface* To);
+
+	/**
+	 * Skeleton에 소켓을 추가한다(이미 있으면 위치·회전만 바꾼다). Location·Rotation은 Bone 공간(메시 스케일 적용 전 값).
+	 * Python에서는 USkeletalMeshSocket의 SocketName·BoneName이 읽기 전용이라 직접 만들 수 없다. 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Montage")
+	static bool AddSkeletonSocket(USkeleton* Skeleton, FName SocketName, FName BoneName, FVector Location, FRotator Rotation);
 };

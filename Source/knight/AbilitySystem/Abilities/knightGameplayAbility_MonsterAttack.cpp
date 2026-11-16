@@ -13,6 +13,8 @@
 #include "Monster/knightMonsterCharacterBase.h"
 #include "TimerManager.h"
 #include "knight.h"
+#include "Monster/knightMonsterCrystal.h"
+#include "Monster/knightMonsterCrystalSubsystem.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Monster/knightMonsterNearMissSubsystem.h"
 #include "Monster/knightMonsterMovementComponent.h"
@@ -385,6 +387,33 @@ void UknightGameplayAbility_MonsterAttack::StartAttackWarning(float TimeToHit)
 		Settings.bEnabled = true;
 		ActiveWarningId = Warnings->Start(Character->GetMesh(), Settings, TimeToHit);
 	}
+}
+
+bool UknightGameplayAbility_MonsterAttack::IsBlockedByRock(const AActor& Target) const
+{
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	const UWorld* const World = GetWorld();
+	const UknightMonsterCrystalSubsystem* const Crystals = World ? World->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr;
+	if (!Monster || !Crystals || Target.IsA<AknightMonsterCharacterBase>())
+	{
+		return false;
+	}
+	const UAbilitySystemComponent* const ASC = Monster->GetAbilitySystemComponent();
+	if (ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Airborne))
+	{
+		return false;
+	}
+	TArray<AknightMonsterCrystal*> Covering;
+	if (!Crystals->FindCoveringCrystals(Monster->GetActorLocation(), Target.GetActorLocation(), Covering))
+	{
+		return false;
+	}
+	for (AknightMonsterCrystal* const Crystal : Covering)
+	{
+		Crystal->Contaminate(Monster);
+	}
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s on %s blocked by %s."), *GetNameSafe(Monster), *GetName(), *Target.GetName(), *GetNameSafe(Covering[0]));
+	return true;
 }
 
 bool UknightGameplayAbility_MonsterAttack::IsRangedHarass() const

@@ -33,6 +33,29 @@ public:
 		UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Reach = 3000.f, float OwnerScale = 1.f);
 
 	/**
+	 * 브레스 열기 일렁임: BuildBreathSystem의 불줄기와 같은 궤적(로컬 +X, Reach)으로 흐르는 굴절 입자. 불 바로 둘레만 일렁이고,
+	 * 화면에서 가까울수록 크게 보여 가까이서 세진다. 같은 소켓·시간에 브레스와 함께 붙인다. HazeMaterial은 굴절만 하는 머티리얼(색 없음).
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildBreathHeatSystem(const FString& PackagePath, UMaterialInterface* HazeMaterial, float Reach = 3000.f, float OwnerScale = 1.f);
+
+	/**
+	 * 바닥(균열·잔불)에서 피어오르는 열기 일렁임. Radius(cm) 안에서 생겨 Height(cm)쯤까지 오르며 사라진다.
+	 * 월드에 스케일 1로 스폰하는 일회성으로, ActiveTime(초) 동안 생성하고 남은 입자가 사라지면 끝난다. HazeMaterial은 굴절만 하는 머티리얼.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildHeatRiseSystem(const FString& PackagePath, UMaterialInterface* HazeMaterial, float Radius = 250.f, float Height = 600.f,
+		float ActiveTime = 2.5f);
+
+	/**
+	 * 탈진한 몬스터의 가쁜 숨: 입(로컬 +X가 입 앞)에서 박자 있게 새어 나와 앞아래로 퍼지며 흩어지는 옅은 숨결. 탈진 동안 붙여 두는
+	 * 계속 생성하는 시스템이다. OwnerScale은 붙을 메시의 월드 스케일, BreathRate는 초당 숨 횟수.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildExhaustBreathSystem(const FString& PackagePath, UMaterialInterface* WispMaterial, FLinearColor Tint, float OwnerScale = 1.f,
+		float BreathRate = 1.4f);
+
+	/**
 	 * 브레스 예고: 입 안에서 달아오르는 빛, 콧김처럼 새어 나와 오르는 연기, 입가에서 튀는 작은 불씨. 브레스와 같은 머리 소켓
 	 * 위치·방향(로컬 +X가 입 앞)에 붙여 준비 동작 동안 재생한다. OwnerScale은 붙을 메시의 월드 스케일.
 	 */

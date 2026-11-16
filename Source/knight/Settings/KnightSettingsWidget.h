@@ -91,6 +91,8 @@ public:
 	bool IsClosing() const { return bClosing; }
 	/** The actual caller page; only its presentation changes during accepted closure. */
 	void SetReturnMenu(UWidget* Page) { ReturnMenu = Page; }
+	/** A suspended pause menu is one Back away, even while a settings row/footer has focus. */
+	void SetBackClosesScreen(bool bCloseDirectly) { bBackClosesScreen = bCloseDirectly; }
 	float GetExitElapsed() const;
 
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Settings|Exit", meta=(ClampMin="0.28", ClampMax="0.34"))
@@ -137,6 +139,7 @@ public:
 	static const FString OffText;
 
 protected:
+	bool bBackClosesScreen = false;
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	virtual void NativeDestruct() override;
 	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Cull,

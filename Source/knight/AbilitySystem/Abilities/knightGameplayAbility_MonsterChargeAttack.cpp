@@ -229,7 +229,7 @@ void UknightGameplayAbility_MonsterChargeAttack::ApplyHits()
 	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Avatar);
 	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
 	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(HitRadius), HitParams, HitActors,
-		[](const AActor&) { return true; },
+		[this](const AActor& Target) { return !IsBlockedByRock(Target); },
 		[this, Avatar, Targeting](AActor& Target, EknightHitOutcome Outcome)
 		{
 			bHitTarget |= Targeting && Targeting->GetCurrentTarget() == &Target;

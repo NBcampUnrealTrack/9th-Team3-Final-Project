@@ -117,9 +117,16 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|PartShell|Scan", meta=(ClampMin=1, Units="cm/s"))
 	float ScanSpeed = 9000.f;
 
-	/** 이 반경까지 퍼지면 링이 사라진다(맵 전역). */
+	/**
+	 * 링이 퍼지는 최대 반경. 실제로는 이 몬스터를 다 덮을 만큼(몬스터까지 거리 + 몸 크기 + ScanRangePastMonster)만 퍼지고,
+	 * 이 값은 그 상한이다. 맵 끝까지 퍼지면 몬스터와 상관없는 먼 지형까지 훑어 산만했다.
+	 */
 	UPROPERTY(EditAnywhere, Category="Knight|PartShell|Scan", meta=(ClampMin=1, Units="cm"))
-	float ScanMaxRadius = 60000.f;
+	float ScanMaxRadius = 15000.f;
+
+	/** 링이 몬스터 몸 끝을 지나 더 퍼지는 거리. 마지막 구간에서 옅어지며 사라진다. */
+	UPROPERTY(EditAnywhere, Category="Knight|PartShell|Scan", meta=(ClampMin=0, Units="cm"))
+	float ScanRangePastMonster = 2500.f;
 
 private:
 	/** 셸 메시의 부위 하나(PartShellParts 순서). */

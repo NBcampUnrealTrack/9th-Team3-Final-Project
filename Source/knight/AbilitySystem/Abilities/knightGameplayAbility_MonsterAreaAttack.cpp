@@ -363,7 +363,12 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 	}
 	const FVector CoverOrigin = ConeHalfAngle > 0.f ? GetAimTransform(*Avatar).TransformPosition(ConeOrigin) : Center;
 	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(Radius), Params, HitActors,
-		[this, Avatar, &CoverOrigin](const AActor& Target) { return IsInsideCone(*Avatar, Target.GetActorLocation()) && !IsCoveredByCrystal(CoverOrigin, Target); },
+		[this, Avatar, &CoverOrigin](const AActor& Target)
+		{
+			// 몸 앞에 판정 중심을 둔 근접 범위(덮치기, 붙잡기)는 중심이 바위 너머에 놓일 수 있어 몸 기준으로도 막는다.
+			return IsInsideCone(*Avatar, Target.GetActorLocation()) && !IsCoveredByCrystal(CoverOrigin, Target)
+				&& !(bCrystalCover && ConeHalfAngle <= 0.f && IsBlockedByRock(Target));
+		},
 		[this, Avatar](AActor& Target, EknightHitOutcome Outcome)
 		{
 			// 가드로 막혔으면 가드 밀림(GuardReaction)과 이 공격의 가드 넉백 중 더 먼 쪽 하나만 쓴다.
