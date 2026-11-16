@@ -3035,6 +3035,92 @@ int32 UknightMonsterRecipeLibrary::ClearMontageNotifies(UAnimMontage* Montage)
 	return Removed;
 }
 
+float UknightMonsterRecipeLibrary::TrimMontageStart(UAnimMontage* Montage, float CutTime)
+{
+	if (!Montage || Montage->SlotAnimTracks.IsEmpty() || Montage->SlotAnimTracks[0].AnimTrack.AnimSegments.Num() != 1)
+	{
+		UE_LOG(LogTemp, Error, TEXT("TrimMontageStart %s: 구간이 하나인 몽타주만 자를 수 있습니다."), *GetNameSafe(Montage));
+		return 0.f;
+	}
+	const FAnimSegment& Segment = Montage->SlotAnimTracks[0].AnimTrack.AnimSegments[0];
+	if (CutTime <= 0.f || CutTime >= Segment.GetLength() || !FMath::IsNearlyEqual(Segment.AnimPlayRate, 1.f))
+	{
+		UE_LOG(LogTemp, Error, TEXT("TrimMontageStart %s: 자를 길이 %.3f가 잘못됐거나 구간 재생 속도가 1이 아닙니다."), *GetNameSafe(Montage), CutTime);
+		return 0.f;
+	}
+	// 노티파이의 원래 시각을 먼저 읽어 둔다. 구간을 자르면 몽타주 길이가 줄어 Link 계산이 달라진다.
+	struct FNotifyTimes { float Start; float End; };
+	TArray<FNotifyTimes> Times;
+	for (const FAnimNotifyEvent& Event : Montage->Notifies)
+	{
+		Times.Add({ Event.GetTime(), Event.GetTime() + Event.GetDuration() });
+	}
+	if (!SetMontageSegmentRange(Montage, 0, Segment.AnimStartTime + CutTime, Segment.AnimEndTime))
+	{
+		return 0.f;
+	}
+	Montage->Modify();
+	for (int32 Index = Montage->Notifies.Num() - 1; Index >= 0; --Index)
+	{
+		FAnimNotifyEvent& Event = Montage->Notifies[Index];
+		const bool bState = Event.NotifyStateClass != nullptr;
+		const float Start = Times[Index].Start - CutTime;
+		const float End = Times[Index].End - CutTime;
+		// 잘린 구간 안의 노티파이는 지운다. 상태는 잘린 지점 뒤로 남는 부분이 있으면 0초부터 남긴다.
+		if ((!bState && Start < 0.f) || (bState && End <= 0.f))
+		{
+			Montage->Notifies.RemoveAt(Index);
+			continue;
+		}
+		const float NewStart = FMath::Max(Start, 0.f);
+		Event.Link(Montage, NewStart);
+		Event.TriggerTimeOffset = GetTriggerTimeOffsetForType(Montage->CalculateOffsetForNotify(NewStart));
+		if (bState)
+		{
+			const float NewEnd = FMath::Min(End, Montage->GetPlayLength());
+			Event.SetDuration(NewEnd - NewStart);
+			Event.EndLink.Link(Montage, NewEnd);
+			Event.EndTriggerTimeOffset = GetTriggerTimeOffsetForType(Montage->CalculateOffsetForNotify(NewEnd));
+		}
+	}
+	Montage->SortNotifies();
+	Montage->RefreshCacheData();
+	Montage->PostEditChange();
+	Montage->MarkPackageDirty();
+	return CutTime;
+}
+
+FString UknightMonsterRecipeLibrary::GetPropertyText(const UObject* Object, FName PropertyName)
+{
+	const FProperty* const Property = Object ? Object->GetClass()->FindPropertyByName(PropertyName) : nullptr;
+	FString Text;
+	if (Property)
+	{
+		Property->ExportTextItem_InContainer(Text, Object, nullptr, nullptr, PPF_None);
+	}
+	return Text;
+}
+
+bool UknightMonsterRecipeLibrary::SetPropertyText(UObject* Object, FName PropertyName, const FString& Text)
+{
+	const FProperty* const Property = Object ? Object->GetClass()->FindPropertyByName(PropertyName) : nullptr;
+	if (!Property)
+	{
+		UE_LOG(LogTemp, Error, TEXT("SetPropertyText %s: 속성 %s가 없습니다."), *GetNameSafe(Object), *PropertyName.ToString());
+		return false;
+	}
+	Object->Modify();
+	if (!Property->ImportText_InContainer(*Text, Object, Object, PPF_None))
+	{
+		UE_LOG(LogTemp, Error, TEXT("SetPropertyText %s: %s에 '%s'를 넣지 못했습니다."), *GetNameSafe(Object), *PropertyName.ToString(), *Text);
+		return false;
+	}
+	FPropertyChangedEvent Changed(const_cast<FProperty*>(Property));
+	Object->PostEditChangeProperty(Changed);
+	Object->MarkPackageDirty();
+	return true;
+}
+
 UPhysicsAsset* UknightMonsterRecipeLibrary::CreateMonsterPhysicsAsset(USkeletalMesh* Mesh, const FString& PackagePath,
 	const TArray<FName>& CapsuleBones, const TArray<FName>& BoxBones)
 {

@@ -15,6 +15,7 @@ class UknightAbilityTagRelationshipMapping;
 class UknightGameplayAbility_MonsterAttack;
 class UknightMonsterPartData;
 class UNiagaraSystem;
+class UPhysicsAsset;
 class USoundBase;
 
 /** 몬스터 기준으로 공격이 들어온 쪽. */
@@ -221,6 +222,70 @@ struct KNIGHT_API FknightMonsterFootDust
 	/** 발에서 이 거리 안에 바닥이 없으면(공중) 내지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust", meta=(ClampMin=1, Units="cm"))
 	float MaxGroundDistance = 400.f;
+};
+
+/**
+ * 다운 래그돌 관절 설정 하나. Bones의 뼈를 자식으로 하는(그 뼈 바디가 매달린) 관절과 그 뼈 바디에 적용한다.
+ * 당기는 힘은 애니메이션 자세 쪽으로 거는 가속도 드라이브라 몬스터 크기·질량과 상관없이 같은 세기다.
+ */
+USTRUCT(BlueprintType)
+struct KNIGHT_API FknightMonsterDownRagdollJoint
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll")
+	TArray<FName> Bones;
+
+	/** 꺾이는 각도 한계(도). 0이면 피직스 에셋 값 그대로. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll", meta=(ClampMin=0, ClampMax=179, Units="Degrees"))
+	float SwingLimitDegrees = 0.f;
+
+	/** 비틀리는 각도 한계(도). 0이면 피직스 에셋 값 그대로. 날개가 뒤집혀 위로 접히지 않게 작게 둔다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll", meta=(ClampMin=0, ClampMax=179, Units="Degrees"))
+	float TwistLimitDegrees = 0.f;
+
+	/** 애니메이션 자세로 당기는 세기(가속도 스프링, 1/s²). 클수록 뼈처럼 곧고, 작을수록 중력에 처진다. 0이면 당기지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll", meta=(ClampMin=0))
+	float DriveStrength = 0.f;
+
+	/** 당김의 감쇠(1/s). 대략 2 x sqrt(DriveStrength)면 출렁이지 않고 자리를 잡는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll", meta=(ClampMin=0))
+	float DriveDamping = 0.f;
+
+	/** 이 뼈 바디의 회전 감쇠. 음수면 피직스 에셋 값 그대로. 펄럭임을 줄일 때 올린다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll")
+	float AngularDamping = -1.f;
+};
+
+/**
+ * 다운 동안 날개·꼬리를 래그돌로 늘어뜨린다. 다운 애니메이션의 CurveName 커브(0~1)가 0보다 크면 켜고,
+ * RootBones 아래 바디만 물리로 시뮬레이션하며 커브 값을 물리 블렌드 가중치로 쓴다(쓰러지며 서서히 처지고 일어나며 애니로 돌아온다).
+ * 몸통·다리·머리는 애니메이션 그대로다. 켜는 동안 메시 피직스 에셋을 PhysicsAsset(관절이 있는 래그돌용)으로 바꾸고 끝나면 되돌린다.
+ * PhysicsAsset이 비어 있거나 RootBones가 없으면 쓰지 않는다.
+ */
+USTRUCT(BlueprintType)
+struct KNIGHT_API FknightMonsterDownRagdoll
+{
+	GENERATED_BODY()
+
+	/** 래그돌 동안 쓰는 피직스 에셋. 게임용과 같은 피격 바디에 RootBones 아래 관절이 있어야 한다. 몸통 바디는 Kinematic으로 둔다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll")
+	TObjectPtr<UPhysicsAsset> PhysicsAsset;
+
+	/** 이 뼈들 아래(자신 포함) 바디를 시뮬레이션한다. 날개 앞팔, 꼬리 둘째 마디 등. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll")
+	TArray<FName> RootBones;
+
+	/** 래그돌 세기(0~1)를 주는 애니메이션 커브. 다운 시퀀스에 구워 둔다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll")
+	FName CurveName = TEXT("CreatureDownPhysics");
+
+	/**
+	 * 뼈 묶음별 관절 설정. 관절의 자식 뼈가 처음으로 들어 있는 항목을 쓴다. 어느 항목에도 없으면 피직스 에셋 값 그대로다.
+	 * 날개는 손가락을 곧게(작은 한계, 강한 당김) 두고 팔꿈치만 처지게(넓은 한계, 약한 당김) 해야 막이 천처럼 펄럭이지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll")
+	TArray<FknightMonsterDownRagdollJoint> Joints;
 };
 
 /**
@@ -623,6 +688,10 @@ public:
 	/** 걸을 때 발을 딛는 순간 발밑에 이는 흙먼지. Effect가 비어 있으면 쓰지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	FknightMonsterFootDust FootDust;
+
+	/** 다운 동안 날개·꼬리를 래그돌로 늘어뜨린다. 비어 있으면 쓰지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
+	FknightMonsterDownRagdoll DownRagdoll;
 
 	/** 살아 있는 동안 몸에 붙여 계속 트는 소리(몸 열기, 그르렁). 죽으면 잦아든다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")

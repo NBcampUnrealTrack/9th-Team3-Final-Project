@@ -28,6 +28,7 @@ class UknightMonsterPartComponent;
 class UknightMonsterPartShellComponent;
 class UknightMonsterEnrageMaterialComponent;
 class UknightMonsterFootDustComponent;
+class UknightMonsterDownRagdollComponent;
 class UknightMonsterPushOutComponent;
 class UknightMonsterTargetingComponent;
 class UMotionWarpingComponent;
@@ -248,6 +249,10 @@ private:
 	/** 걸을 때 발을 딛는 순간 발밑에 흙먼지를 낸다(몬스터 정의의 FootDust). 설정이 없으면 쉰다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UknightMonsterFootDustComponent> FootDust;
+
+	/** 다운 동안 날개·꼬리를 래그돌로 늘어뜨린다(몬스터 정의의 DownRagdoll). 설정이 없으면 쉰다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UknightMonsterDownRagdollComponent> DownRagdoll;
 
 	/** 공격을 가드로 막은 대상을 공격 무게만큼 밀어내고 밀림·가드 브레이크 이벤트를 보낸다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
