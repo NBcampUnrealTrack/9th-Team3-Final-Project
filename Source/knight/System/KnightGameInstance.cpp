@@ -35,6 +35,12 @@ void UKnightGameInstance::Init()
 void UKnightGameInstance::OnStart()
 {
 	Super::OnStart();
+	// Restore the saved toggle even when startup does not reapply the display settings.
+	// This also covers a new PIE session. No display mode or other quality group changes.
+	if (UknightGameUserSettings* const Graphics = UknightGameUserSettings::Get())
+	{
+		Graphics->ApplyMotionBlurSettings();
+	}
 	// Init can restore a missing monitor before the game viewport exists. OnStart runs
 	// after the first world and viewport have been created, so the window can move now.
 	if (!GIsEditor)

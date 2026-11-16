@@ -493,8 +493,21 @@ void UknightGameUserSettings::ApplyNonResolutionSettings()
 		SetConsoleInt(TEXT("r.AntiAliasingMethod"), 0);
 		break;
 	}
-	SetConsoleInt(TEXT("r.MotionBlurQuality"), bMotionBlurEnabled ? 4 : 0);
 	ApplyDLSSRendering();
+	ApplyMotionBlurSettings();
+}
+
+void UknightGameUserSettings::ApplyMotionBlurSettings()
+{
+	// Quality alone only enables the pass: camera/volume amount and FPS can still make
+	// the toggle look different across maps. These renderer overrides are applied after
+	// their blends, and GameSetting priority survives later scalability changes.
+	// A modest 144-degree shutter at 60 FPS, capped to 3% of screen width. UI captures
+	// that explicitly disable the MotionBlur show flag remain unaffected.
+	SetConsoleInt(TEXT("r.MotionBlurQuality"), bMotionBlurEnabled ? 4 : 0);
+	SetConsoleFloat(TEXT("r.MotionBlur.Amount"), bMotionBlurEnabled ? 0.4f : 0.f);
+	SetConsoleFloat(TEXT("r.MotionBlur.Max"), 3.f);
+	SetConsoleInt(TEXT("r.MotionBlur.TargetFPS"), 60);
 }
 
 bool UknightGameUserSettings::IsDLSSModeSupported(EknightDLSSMode Mode, FIntPoint OutputResolution)
