@@ -127,6 +127,12 @@ public:
 	/** WorldLocation에서 가장 가까운, 아직 부서지지 않은 파괴 가능 부위에 피해를 더한다. 그런 부위가 없으면 아무것도 안 한다. */
 	void ApplyNearestPartDamage(const FVector& WorldLocation, float Damage, AActor* DamageInstigator);
 
+	/** 원거리 견제 공격을 잇달아 쓴 횟수. 몬스터 공격이 발동할 때 센다(UknightGameplayAbility_MonsterAttack). */
+	int32 GetRangedAttackStreak() const { return RangedAttackStreak; }
+	void SetRangedAttackStreak(int32 Streak) { RangedAttackStreak = Streak; }
+	/** 원거리 견제를 MonsterDefinition의 MaxRangedAttackStreak만큼 잇달아 써서, 다음에는 다가가야 하는가. */
+	bool MustApproach() const;
+
 	/** Fires once when the monster dies. The raid flow listens to this to clear the hunt. */
 	UPROPERTY(BlueprintAssignable, Category="Knight|Monster")
 	FknightMonsterDefeated OnMonsterDefeated;
@@ -221,6 +227,7 @@ private:
 
 	float HeadAimYaw = 0.f;
 	float HeadAimPitch = 0.f;
+	int32 RangedAttackStreak = 0;
 
 	FVector HomeLocation = FVector::ZeroVector;
 	bool bHeadAimActive = false;

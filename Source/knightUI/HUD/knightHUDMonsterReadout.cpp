@@ -69,7 +69,7 @@ UknightHUDMonsterReadout::UknightHUDMonsterReadout(const FObjectInitializer& Obj
 	DetailPrefix = LOCTEXT("Prefix", "SENSOR · ");
 
 	using EKind = EknightReadoutKind;
-	Entries.Add(EknightMonsterReadout::Exhausted, MakeEntry(EKind::Opening, LOCTEXT("Exhausted", "OUTPUT LOW"), LOCTEXT("ExhaustedDetail", "출력 저하"), 2.2f, 3));
+	Entries.Add(EknightMonsterReadout::Exhausted, MakeEntry(EKind::Opening, LOCTEXT("Exhausted", "ACTIVITY DROP"), LOCTEXT("ExhaustedDetail", "활동 둔화"), 2.2f, 3));
 	Entries.Add(EknightMonsterReadout::Stunned, MakeEntry(EKind::Opening, LOCTEXT("Stunned", "STUN · WEAK POINT"), LOCTEXT("StunnedDetail", "약점 노출"), 2.4f, 5));
 	Entries.Add(EknightMonsterReadout::Staggered, MakeEntry(EKind::Opening, LOCTEXT("Staggered", "STAGGER"), LOCTEXT("StaggeredDetail", "자세 붕괴"), 1.2f, 1));
 	Entries.Add(EknightMonsterReadout::Enraged, MakeEntry(EKind::Danger, LOCTEXT("Enraged", "THREAT RISING"), LOCTEXT("EnragedDetail", "위협 상승"), 2.4f, 4));

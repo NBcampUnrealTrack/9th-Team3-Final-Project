@@ -29,6 +29,12 @@ FknightMonsterAttackContext FknightMonsterAttackContext::Make(const AActor* Mons
 {
 	FknightMonsterAttackContext Context;
 	Context.MonsterASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Monster);
+	Context.Monster = Monster;
+	Context.Target = Target;
+	if (const AknightMonsterCharacterBase* const MonsterCharacter = Cast<AknightMonsterCharacterBase>(Monster))
+	{
+		Context.bMustApproach = MonsterCharacter->MustApproach();
+	}
 	Context.WorldTime = Monster && Monster->GetWorld() ? Monster->GetWorld()->GetTimeSeconds() : 0.0;
 	if (const UknightCoreAttributeSet* const CoreSet = Context.MonsterASC ? Context.MonsterASC->GetSet<UknightCoreAttributeSet>() : nullptr)
 	{
@@ -136,6 +142,10 @@ float UknightGameplayAbility_MonsterAttack::GetSelectionWeightInternal(const Fkn
 		{
 			return 0.f;
 		}
+	}
+	if (Context.bMustApproach && IsRangedHarass())
+	{
+		return 0.f;
 	}
 	// 타깃이 없으면 사거리와 각도를 판단할 수 없으므로 타깃이 필요 없는 기술(포효, 버프)만 통과시킨다.
 	if (!Context.bHasTarget)
@@ -246,6 +256,7 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 	{
 		LastActivationTime = World->GetTimeSeconds();
 	}
+	UpdateRangedAttackStreak();
 	UpdateEnragedParry();
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
@@ -373,6 +384,33 @@ void UknightGameplayAbility_MonsterAttack::StartAttackWarning(float TimeToHit)
 		FknightAttackWarningSettings Settings = Warning;
 		Settings.bEnabled = true;
 		ActiveWarningId = Warnings->Start(Character->GetMesh(), Settings, TimeToHit);
+	}
+}
+
+bool UknightGameplayAbility_MonsterAttack::IsRangedHarass() const
+{
+	const FGameplayTagContainer& Tags = GetAssetTags();
+	return CountsAsAttack() && Tags.HasTagExact(knightGameplayTags::Ability_Attack_Ranged) && !Tags.HasTagExact(knightGameplayTags::Ability_Attack_Approach);
+}
+
+void UknightGameplayAbility_MonsterAttack::UpdateRangedAttackStreak() const
+{
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	if (!Monster)
+	{
+		return;
+	}
+	if (IsRangedHarass())
+	{
+		Monster->SetRangedAttackStreak(Monster->GetRangedAttackStreak() + 1);
+		if (Monster->MustApproach())
+		{
+			UE_LOG(LogknightAI, Log, TEXT("%s: %d ranged attacks in a row (%s), closes in next."), *GetNameSafe(Monster), Monster->GetRangedAttackStreak(), *GetName());
+		}
+	}
+	else if (CountsAsAttack() || GetAssetTags().HasTagExact(knightGameplayTags::Ability_Attack_Approach))
+	{
+		Monster->SetRangedAttackStreak(0);
 	}
 }
 

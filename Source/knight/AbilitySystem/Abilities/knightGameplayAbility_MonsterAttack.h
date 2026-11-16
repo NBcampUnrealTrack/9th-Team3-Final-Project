@@ -97,7 +97,11 @@ struct KNIGHT_API FknightMonsterAttackSelection
 struct KNIGHT_API FknightMonsterAttackContext
 {
 	const UAbilitySystemComponent* MonsterASC = nullptr;
+	const AActor* Monster = nullptr;
+	const AActor* Target = nullptr;
 	bool bHasTarget = false;
+	/** 원거리 견제를 정해진 횟수만큼 잇달아 썼다(AknightMonsterCharacterBase::MustApproach). 원거리 견제 공격은 고를 수 없다. */
+	bool bMustApproach = false;
 	float Distance = 0.f;
 	/** 타깃까지의 부호 있는 yaw(도). */
 	float AngleToTarget = 0.f;
@@ -140,6 +144,12 @@ public:
 
 	/** 공격 판정이 없는 이동 행동(옆걸음, 물러나기)이면 false. 공중 턴의 공격 횟수에 세지 않는다. */
 	virtual bool CountsAsAttack() const { return true; }
+
+	/**
+	 * 원거리 견제 공격인가: Ability.Attack.Ranged이고 Ability.Attack.Approach가 아닌 공격(브레스, 바위 던지기).
+	 * 몬스터 정의의 MaxRangedAttackStreak만큼 잇달아 쓰면 다가갈 때까지 고르지 않는다.
+	 */
+	bool IsRangedHarass() const;
 
 	/**
 	 * 이 공격이 끝난 뒤 쉬지 않고 바로 이어 쓸 공격을 FollowUpAttacks에서 고른다. Selection 조건(사거리·각도·태그)은 보되
@@ -306,6 +316,9 @@ private:
 
 	/** 발동할 때 분노 여부에 맞춰 HitParams의 패링 가능 여부를 정한다(bUnparryableWhenEnraged). */
 	void UpdateEnragedParry();
+
+	/** 발동할 때 몬스터의 원거리 견제 연속 횟수를 센다. 견제면 하나 늘리고, 근접·접근 공격이면 0으로 되돌린다. 이동 행동은 그대로 둔다. */
+	void UpdateRangedAttackStreak() const;
 	bool bHasBaseCanBeParried = false;
 	bool bBaseCanBeParried = true;
 	bool bEnragedUnparryableActive = false;
