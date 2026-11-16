@@ -410,6 +410,8 @@ void UknightMeleeTraceComponent::HandleHit(const FHitResult& Hit)
 		return;
 	}
 	HitActors.Add(Target);
+	UE_LOG(LogknightCombat, Verbose, TEXT("%s melee hit %s via %s (bone %s) at %s."), *GetNameSafe(GetOwner()), *GetNameSafe(Target),
+		*GetNameSafe(Hit.GetComponent()), *Hit.BoneName.ToString(), *Hit.ImpactPoint.ToCompactString());
 	OnMeleeHit.Broadcast(Hit);
 
 	FGameplayEventData Payload;
