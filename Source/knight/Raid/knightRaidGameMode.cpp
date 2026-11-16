@@ -582,11 +582,7 @@ void AknightRaidGameMode::HandleMonsterDefeated(AknightMonsterCharacterBase* Mon
 			return;
 		}
 	}
-	if (Monster)
-	{
-		StartFinishPresentation(*Monster);
-	}
-	FinishRaid(true, EknightRaidFailReason::None);
+	FinishRaid(true, EknightRaidFailReason::None, Monster);
 }
 
 void AknightRaidGameMode::StartFinishPresentation(AknightMonsterCharacterBase& Monster)
@@ -658,7 +654,7 @@ bool AknightRaidGameMode::IsMapTestMode() const
 	return RaidDefinition && RaidDefinition->IsWaitingForTargetMonster();
 }
 
-void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailReason)
+void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailReason, AknightMonsterCharacterBase* FinishedMonster)
 {
 	if (IsMapTestMode()) return;
 	AknightRaidGameState* const RaidState = GetRaidGameState();
@@ -688,6 +684,30 @@ void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailRe
 	Result.bSuccess = bSuccess;
 	Result.FailReason = FailReason;
 	Result.ElapsedTime = RaidState ? RaidState->GetElapsedRaidTime() : 0.f;
+	// 제한 시간 타이머는 프레임 끝에 불려 시계가 제한 시간을 조금 넘는다(600.01초). 시간 초과는 제한 시간 그대로 남긴다.
+	if (FailReason == EknightRaidFailReason::TimeUp && RaidDefinition && RaidDefinition->TimeLimit > 0.f)
+	{
+		Result.ElapsedTime = FMath::Min(Result.ElapsedTime, RaidDefinition->TimeLimit);
+	}
+	if (bSuccess)
+	{
+		// 막타로 부서진 부위는 사망보다 먼저 알려져 기록된다. 알림 순서가 바뀌어도 빠지지 않게 부위 상태를 한 번 더 확인한다.
+		for (const TWeakObjectPtr<AknightMonsterCharacterBase>& Target : TargetMonsters)
+		{
+			const UknightMonsterPartComponent* const Parts = Target.IsValid() ? Target->GetPartComponent() : nullptr;
+			if (!Parts)
+			{
+				continue;
+			}
+			for (const FknightMonsterPartState& State : Parts->GetPartStates())
+			{
+				if (State.bBroken && !BrokenParts.HasTagExact(State.PartTag))
+				{
+					HandlePartBroken(State.PartTag, nullptr, Target.Get());
+				}
+			}
+		}
+	}
 	Result.BrokenParts = BrokenParts;
 	FKnightQuestRunContext QuestContext;
 	const UknightRaidSubsystem* const ActiveRun = GameInstance ? GameInstance->GetSubsystem<UknightRaidSubsystem>() : nullptr;
@@ -702,6 +722,15 @@ void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailRe
 		RaidSubsystem->RecordResult(Result);
 	}
 
+	// 전투 중에 요청돼 줄 서 있던 음성(경직·기믹 안내 등)은 종료 장면에 나오지 않게 지운다. 토벌 성공 음성은 이후에 요청된다.
+	if (UknightAudioSubsystem* const Audio = GameInstance ? GameInstance->GetSubsystem<UknightAudioSubsystem>() : nullptr)
+	{
+		Audio->StopVoices();
+	}
+	if (bSuccess && FinishedMonster)
+	{
+		StartFinishPresentation(*FinishedMonster);
+	}
 	SetPhase(bSuccess ? EknightRaidPhase::Success : EknightRaidPhase::Failed);
 
 	float Delay = bSuccess ? 20.f : 5.f;

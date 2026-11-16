@@ -85,6 +85,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation", meta=(ClampMin=0))
 	int32 ScatterCount = 12;
 
+	/** 분출 순간 불길 자리에서 피어오르는 열기 일렁임(굴절, 일회성). 식어 가는 균열 위에 남는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation")
+	TObjectPtr<UNiagaraSystem> HeatEffect;
+
+	/** HeatEffect를 띄울 자리 수(불길 자리 중 고르게). 굴절은 겹칠수록 비싸서 ScatterCount보다 적게 둔다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation", meta=(ClampMin=0))
+	int32 HeatEffectCount = 5;
+
 private:
 	/** 범위 중앙(또는 그 주변 XY) 아래의 지형. 못 찾으면 몬스터 발밑 높이. */
 	FVector FindGround(const FVector& Location) const;

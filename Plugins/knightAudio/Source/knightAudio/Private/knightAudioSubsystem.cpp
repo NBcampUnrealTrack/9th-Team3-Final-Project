@@ -324,6 +324,17 @@ void UknightAudioSubsystem::PlayNextVoice()
 	}
 }
 
+void UknightAudioSubsystem::StopVoices(float FadeTime)
+{
+	UAudioComponent* const Current = VoiceComponent.Get();
+	ClearVoices();
+	if (Current)
+	{
+		Current->OnAudioFinishedNative.RemoveAll(this);
+		Current->FadeOut(FMath::Max(FadeTime, 0.f), 0.f);
+	}
+}
+
 void UknightAudioSubsystem::ClearVoices()
 {
 	FTSTicker::RemoveTicker(VoiceGapTicker);

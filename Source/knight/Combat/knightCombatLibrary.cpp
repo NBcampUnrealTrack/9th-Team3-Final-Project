@@ -503,7 +503,11 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	{
 		TargetASC->ExecuteGameplayCue(CueTag, CueParams);
 	}
-	ApplyHitStopPair(Attacker, Target, Params.HitStopDuration);
+	// 막타에는 일반 히트스톱을 걸지 않는다. 사망 연출(처치 슬로모션)이 시간을 맡는다.
+	if (!TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead))
+	{
+		ApplyHitStopPair(Attacker, Target, Params.HitStopDuration);
+	}
 	// (2026-10-20) 공격 무게(그로기 피해)만큼 때린 쪽 화면을 더 흔든다. 양손·차지·내려찍기가 크게 흔들린다.
 	if (const UknightAbilitySystemComponent* const KnightSourceASC = Cast<UknightAbilitySystemComponent>(SourceASC))
 	{

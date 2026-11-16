@@ -1,5 +1,6 @@
 #include "Camera/knightCameraOcclusionHandler.h"
 
+#include "Camera/knightCameraFadeHandler.h"
 #include "CollisionQueryParams.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
@@ -8,7 +9,8 @@
 #include "Environment/knightWaterRippleSubsystem.h"
 #include "WaterBodyActor.h"
 
-FVector UknightCameraOcclusionHandler::ResolveCameraLocation(const AActor* ViewOwner, const FVector& Pivot, const FVector& DesiredLocation, float DeltaTime)
+FVector UknightCameraOcclusionHandler::ResolveCameraLocation(const AActor* ViewOwner, const FVector& Pivot, const FVector& DesiredLocation, float DeltaTime,
+	const UknightCameraFadeHandler* FadeHandler)
 {
 	UWorld* const World = ViewOwner ? ViewOwner->GetWorld() : nullptr;
 	if (!World)
@@ -21,11 +23,19 @@ FVector UknightCameraOcclusionHandler::ResolveCameraLocation(const AActor* ViewO
 	ViewOwner->GetAttachedActors(Attached);
 	Params.AddIgnoredActors(Attached);
 
-	// 카메라를 막지 않는 것: 몬스터(페이드 핸들러가 처리), 물(아래 수면 높이 제한), 보이지 않는 벽.
-	const auto IsIgnoredHit = [this](const FHitResult& Hit)
+	// 카메라를 막지 않는 것: 몬스터(페이드 핸들러가 처리), 반투명해지는 바위·지형(페이드 핸들러가 처리),
+	// 물(아래 수면 높이 제한), 보이지 않는 벽.
+	const auto IsIgnoredHit = [this, FadeHandler, ViewOwner, &DesiredLocation](const FHitResult& Hit)
 	{
 		const AActor* const Actor = Hit.GetActor();
 		if (bIgnoreTargetableActors && Cast<ITargetableInterface>(Actor))
+		{
+			return true;
+		}
+		// 반투명해지는 바위는 카메라를 당기지 않는다. 단, 카메라 자리가 그 바위 안(또는 표면에 바짝)이면 당긴다.
+		// 바위 안에 들어가면 안쪽 면이 그려지지 않아 바위가 통째로 사라져 보였다.
+		if (FadeHandler && FadeHandler->IsPassThroughOccluder(Hit.GetComponent(), ViewOwner)
+			&& !Hit.GetComponent()->OverlapComponent(DesiredLocation, FQuat::Identity, FCollisionShape::MakeSphere(ProbeRadius * PassThroughSurfaceMarginScale)))
 		{
 			return true;
 		}

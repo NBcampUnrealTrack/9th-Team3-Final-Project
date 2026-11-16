@@ -18,6 +18,9 @@ struct FknightMonsterKnockback
 	void Start(const AActor& Monster, AActor& Target, float Speed, float Time);
 	/** 몬스터 중심에서 대상 쪽 바깥으로 곧장 날린다(돌풍·충격파). 벽에 막혀도 방향을 바꾸지 않는다. */
 	void StartAway(const AActor& Monster, AActor& Target, float Speed, float Time);
+	/** 정한 수평 방향으로 곧장 날린다(던진 바위처럼 몬스터 몸이 아닌 것에서 밀려날 때). Source는 로그와 기준용이다. */
+	void StartDirection(const AActor& Source, AActor& Target, const FVector& Direction, float Speed, float Time);
+	bool IsActive() const { return Remaining > 0.f && Actor.IsValid(); }
 	void Tick(float DeltaTime);
 	void Reset() { Remaining = 0.f; }
 

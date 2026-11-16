@@ -160,16 +160,20 @@ bool UknightTargetLockComponent::TryLockOn()
 
 void UknightTargetLockComponent::ClearLockOn()
 {
-	if (!LockedActor.IsValid() && !LockedComponent.IsValid())
+	// Destroyed weak references still need tag/tick/camera cleanup; only an already-reset lock is a no-op.
+	if (LockedActor.IsExplicitlyNull() && LockedComponent.IsExplicitlyNull())
 	{
 		return;
 	}
+	WatchLockedMonster(nullptr);
 	LockedActor.Reset();
 	LockedComponent.Reset();
 	LockedSocket = NAME_None;
 	LockedPartTag = FGameplayTag();
 	TimeOutOfSight = 0.f;
 	bHasSmoothedCameraFocus = false;
+	CameraHeightCorrection = 0.f;
+	CloseFramingAlpha = 0.f;
 	LastAutoPartSwitchTime = -1.0;
 	ManualPartPinEndTime = -1.0;
 	SetComponentTickEnabled(false);
@@ -450,6 +454,30 @@ bool UknightTargetLockComponent::GetLockedCameraLocation(FVector& OutLocation) c
 	}
 	OutLocation = bHasSmoothedCameraFocus ? SmoothedCameraFocusLocation : ComputeTargetCenterLocation(Target);
 	return true;
+}
+
+bool UknightTargetLockComponent::GetFramedCameraLocation(FVector& OutLocation) const
+{
+	if (!GetLockedCameraLocation(OutLocation)) return false;
+	OutLocation.Z -= CameraHeightCorrection;
+	return true;
+}
+
+void UknightTargetLockComponent::UpdateCameraHeightCorrection(float DeltaTime)
+{
+	FVector Focus;
+	if (!GetOwner() || !GetLockedCameraLocation(Focus)) return;
+	const float Radius = FMath::Max(0.f, GetLockedTargetRadius());
+	const float SurfaceDistance = FMath::Max(0.f, FVector::Dist2D(GetOwner()->GetActorLocation(), Focus) - Radius);
+	const float FarDistance = FMath::Max(FullHeightDistance, CloseFramingDistance + 1.f);
+	const float T = FMath::Clamp((SurfaceDistance - CloseFramingDistance) / (FarDistance - CloseFramingDistance), 0.f, 1.f);
+	const float Alpha = 1.f - T * T * (3.f - 2.f * T);
+	// Retain real terrain/flying height. Lower only the excessive close-up height above the player's chest.
+	const float HeightAbovePlayer = FMath::Max(0.f, Focus.Z - GetOwner()->GetActorLocation().Z - LookOriginHeight);
+	const float Lowering = FMath::Min3(HeightAbovePlayer, Radius * CloseHeightPerRadius, MaxCloseHeightCorrection) * Alpha;
+	const float Blend = HeightCorrectionInterpSpeed > 0.f ? 1.f - FMath::Exp(-HeightCorrectionInterpSpeed * FMath::Max(DeltaTime, 0.f)) : 1.f;
+	CameraHeightCorrection = FMath::Lerp(CameraHeightCorrection, Lowering, Blend);
+	CloseFramingAlpha = FMath::Lerp(CloseFramingAlpha, Alpha, Blend);
 }
 
 const UknightMonsterDefinition* UknightTargetLockComponent::GetTargetDefinition(const AActor* Target) const
@@ -745,6 +773,7 @@ void UknightTargetLockComponent::TickComponent(float DeltaTime, ELevelTick TickT
 
 	if (bRotateControllerToTarget)
 	{
+		UpdateCameraHeightCorrection(DeltaTime);
 		UpdateControlRotation(DeltaTime);
 	}
 
@@ -918,11 +947,44 @@ bool UknightTargetLockComponent::FindNearestPointInView(FCandidate& OutCandidate
 	return true;
 }
 
+void UknightTargetLockComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	WatchLockedMonster(nullptr);
+	Super::EndPlay(EndPlayReason);
+}
+
+void UknightTargetLockComponent::WatchLockedMonster(AActor* NewTarget)
+{
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(NewTarget);
+	if (AknightMonsterCharacterBase* const Old = WatchedMonster.Get(); Old && Old != Monster)
+	{
+		Old->OnMonsterDefeated.RemoveDynamic(this, &ThisClass::HandleLockedMonsterDefeated);
+	}
+	WatchedMonster = Monster;
+	if (Monster)
+	{
+		Monster->OnMonsterDefeated.AddUniqueDynamic(this, &ThisClass::HandleLockedMonsterDefeated);
+	}
+}
+
+void UknightTargetLockComponent::HandleLockedMonsterDefeated(AknightMonsterCharacterBase* Monster, AActor* Killer)
+{
+	if (Monster && Monster == LockedActor.Get())
+	{
+		UE_LOG(LogknightCombat, Log, TEXT("%s: locked target %s defeated, lock-on released."), *GetNameSafe(GetOwner()), *GetNameSafe(Monster));
+		ClearLockOn();
+	}
+}
+
 void UknightTargetLockComponent::SetLock(const FCandidate& Candidate)
 {
 	const bool bActorChanged = LockedActor.Get() != Candidate.Actor.Get();
 	const bool bChanged = bActorChanged || LockedComponent.Get() != Candidate.Point.Component
 		|| LockedSocket != Candidate.Point.SocketName;
+	if (bActorChanged)
+	{
+		WatchLockedMonster(Candidate.Actor.Get());
+	}
 	LockedActor = Candidate.Actor;
 	LockedComponent = Candidate.Point.Component.Get();
 	LockedSocket = Candidate.Point.SocketName;
@@ -982,22 +1044,31 @@ void UknightTargetLockComponent::UpdateControlRotation(float DeltaTime) const
 	FVector TargetLocation;
 	FVector ViewLocation;
 	FRotator ViewRotation;
-	if (!Controller || !GetLockedCameraLocation(TargetLocation) || !GetViewPoint(ViewLocation, ViewRotation))
+	if (!Controller || !GetFramedCameraLocation(TargetLocation) || !GetViewPoint(ViewLocation, ViewRotation))
 	{
 		return;
 	}
 	// Measure pitch from the character's chest pivot rather than the orbiting camera location.
 	// Measuring from ViewLocation creates a positive feedback loop (looking down raises the boom, which looks
 	// further down into a top-view; looking up lowers the boom into the floor/water, which looks further up).
-	const FVector LookOrigin = Pawn->GetActorLocation() + FVector(0.f, 0.f, 65.f);
-	const float HorizontalDist = FMath::Max(FVector::Dist2D(TargetLocation, LookOrigin), 480.f);
-	const float RawPitch = FMath::RadiansToDegrees(FMath::Atan2((TargetLocation.Z - LookOrigin.Z) * 0.65f, HorizontalDist));
+	const FVector LookOrigin = Pawn->GetActorLocation() + FVector(0.f, 0.f, LookOriginHeight);
+	const float HorizontalDist = FMath::Max(FVector::Dist2D(TargetLocation, LookOrigin), FMath::Max(MinimumPitchDistance, 1.f));
+	const float RawPitch = FMath::RadiansToDegrees(FMath::Atan2((TargetLocation.Z - LookOrigin.Z) * PitchHeightWeight, HorizontalDist));
+	const float PitchCeiling = FMath::Lerp(MaxPitch, FMath::Clamp(CloseMaxPitch, MinPitch, MaxPitch), CloseFramingAlpha);
 
 	FRotator Desired = (TargetLocation - LookOrigin).Rotation();
-	Desired.Pitch = FMath::Clamp(FRotator::NormalizeAxis(RawPitch + PitchOffset), MinPitch, MaxPitch);
+	Desired.Pitch = FMath::Clamp(FRotator::NormalizeAxis(RawPitch + PitchOffset), MinPitch, PitchCeiling);
 	Desired.Roll = 0.f;
 	const FRotator Current = Controller->GetControlRotation();
-	Controller->SetControlRotation(FMath::RInterpTo(Current, Desired, DeltaTime, ControlRotationInterpSpeed));
+	FRotator Smoothed = FMath::RInterpTo(Current, Desired, DeltaTime, ControlRotationInterpSpeed);
+	// Keep yaw behaviour intact. RInterpTo's speed * dt reaches 1 during a hitch;
+	// use an exponential response and an angular speed cap for lock-on pitch only.
+	const float StepTime = FMath::Max(DeltaTime, 0.f);
+	const float PitchBlend = ControlRotationInterpSpeed > 0.f ? 1.f - FMath::Exp(-ControlRotationInterpSpeed * StepTime) : 1.f;
+	float PitchStep = FMath::FindDeltaAngleDegrees(Current.Pitch, Desired.Pitch) * PitchBlend;
+	if (MaxPitchSpeed > 0.f) PitchStep = FMath::Clamp(PitchStep, -MaxPitchSpeed * StepTime, MaxPitchSpeed * StepTime);
+	Smoothed.Pitch = FRotator::NormalizeAxis(Current.Pitch + PitchStep);
+	Controller->SetControlRotation(Smoothed);
 }
 
 void UknightTargetLockComponent::SetFarTag(bool bFar)

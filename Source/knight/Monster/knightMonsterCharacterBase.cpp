@@ -3,6 +3,7 @@
 #include "AIController.h"
 #include "BrainComponent.h"
 #include "Camera/knightPlayerCameraManager.h"
+#include "Camera/knightCameraModifier_RoarShockwave.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_Burn.h"
@@ -117,6 +118,8 @@ void AknightMonsterCharacterBase::BeginPlay()
 	AbilitySystemComponent->GenericGameplayEventCallbacks.FindOrAdd(knightGameplayTags::Event_Parried).AddUObject(this, &ThisClass::HandleParried);
 	AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandleEnragedChanged);
+	AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Exhausted, EGameplayTagEventType::NewOrRemoved)
+		.AddUObject(this, &ThisClass::HandleExhaustedChanged);
 	if (MonsterDefinition && !FMath::IsNearlyEqual(MonsterDefinition->EnragedTimeScale, 1.f))
 	{
 		AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Reacting, EGameplayTagEventType::NewOrRemoved)
@@ -417,6 +420,19 @@ void AknightMonsterCharacterBase::HandleOutOfHealth(AActor* DamageInstigator, AA
 
 	const FGameplayTagContainer KeepAbilities(knightGameplayTags::Ability_Death);
 	AbilitySystemComponent->CancelAbilities(nullptr, &KeepAbilities);
+	// 사망이 먼저다. 기다리던 분노 시작·분노 개막 확인, 2페이즈 대기, 반격 그로기 대상을 지금 끊는다.
+	// 피날레 확인은 다음 확인에서 IsDead를 보고 스스로 분노 태그까지 정리하므로 그대로 둔다.
+	GetWorldTimerManager().ClearTimer(EnrageStartTimer);
+	EnrageStart = EEnrageStart::None;
+	EndEnrageOpener();
+	if (ReactingChangedHandle.IsValid())
+	{
+		AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Reacting, EGameplayTagEventType::NewOrRemoved)
+			.Remove(ReactingChangedHandle);
+		ReactingChangedHandle.Reset();
+	}
+	bPhase2Pending = false;
+	CounterPoiseDefender.Reset();
 	UpdateEnragedAura();
 	RemoveLingeringEffectsOnOthers();
 	// 날던 몬스터는 나는 자세에서 바닥 사망 자세로 섞이며 순식간에 내려온다. 중력으로 떨어지듯 받친다(바닥이면 그대로).
@@ -926,6 +942,67 @@ void AknightMonsterCharacterBase::ApplyEnragedAura()
 	}
 }
 
+void AknightMonsterCharacterBase::HandleExhaustedChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (!MonsterDefinition)
+	{
+		return;
+	}
+	const FknightMonsterExhaustFeedback& Feedback = MonsterDefinition->ExhaustFeedback;
+	USkeletalMeshComponent* const Body = GetMesh();
+	if (NewCount <= 0 || IsDead())
+	{
+		if (ExhaustLoopComponent)
+		{
+			ExhaustLoopComponent->Deactivate();
+			ExhaustLoopComponent = nullptr;
+		}
+		return;
+	}
+	if (ExhaustLoopComponent)
+	{
+		// 탈진이 이어서 다시 걸린 경우(시간 갱신): 진입 연출을 반복하지 않는다.
+		return;
+	}
+	const bool bEnterSocket = Body && !Feedback.EnterSocket.IsNone() && Body->DoesSocketExist(Feedback.EnterSocket);
+	for (UNiagaraSystem* const Effect : Feedback.EnterEffects)
+	{
+		if (!Effect)
+		{
+			continue;
+		}
+		if (bEnterSocket)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, Body, Feedback.EnterSocket, FVector::ZeroVector, FRotator::ZeroRotator,
+				FVector(Feedback.EnterEffectScale), EAttachLocation::SnapToTarget, true, ENCPoolMethod::AutoRelease);
+		}
+		else
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Effect, GetActorLocation(), GetActorRotation(), FVector(Feedback.EnterEffectScale),
+				true, true, ENCPoolMethod::AutoRelease);
+		}
+	}
+	if (Feedback.EnterSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Feedback.EnterSound, GetActorLocation());
+	}
+	if (Feedback.ScreenShockwave > 0.f)
+	{
+		UknightCameraModifier_RoarShockwave::AddBurstForLocalPlayers(GetWorld(), GetActorLocation(), Feedback.ScreenShockwave);
+	}
+	if (Feedback.CameraShake)
+	{
+		UGameplayStatics::PlayWorldCameraShake(this, Feedback.CameraShake, GetActorLocation(), Feedback.CameraShakeInnerRadius, Feedback.CameraShakeOuterRadius);
+	}
+	if (Feedback.LoopEffect && Body)
+	{
+		const FName Socket = !Feedback.LoopSocket.IsNone() && Body->DoesSocketExist(Feedback.LoopSocket) ? Feedback.LoopSocket : NAME_None;
+		ExhaustLoopComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(Feedback.LoopEffect, Body, Socket, Feedback.LoopOffset, Feedback.LoopRotation,
+			FVector(Feedback.LoopEffectScale), EAttachLocation::SnapToTarget, false, ENCPoolMethod::None);
+	}
+	UE_LOG(LogknightAI, Log, TEXT("%s: exhausted, feedback played."), *GetName());
+}
+
 void AknightMonsterCharacterBase::HandleEnragedChanged(const FGameplayTag Tag, int32 NewCount)
 {
 	UpdateEnragedTimeScale();
@@ -1150,10 +1227,19 @@ void AknightMonsterCharacterBase::UpdateEnrageFinale()
 				return;
 			}
 		}
+		if (IsEnrageFinaleLimited(Now))
+		{
+			EndEnrageFinale();
+			return;
+		}
 		// 효과가 끝나도 분노 태그가 떨어지지 않게 직접 붙여 두고, 마무리 공격이 끝나면 뗀다.
 		AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Monster_Enraged);
 		AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Monster_EnrageFinale);
 		EnrageFinale = Spec->IsActive() ? EEnrageFinale::Running : EEnrageFinale::Pending;
+		if (EnrageFinale == EEnrageFinale::Running)
+		{
+			MarkEnrageFinaleStarted(Now);
+		}
 		EnrageFinaleGiveUpTime = Now + 20.0;
 		UE_LOG(LogknightAI, Log, TEXT("%s: enrage ends in %.1f s, finale %s next."), *GetName(), Remaining, *GetNameSafe(FinaleClass));
 		return;
@@ -1169,7 +1255,8 @@ void AknightMonsterCharacterBase::UpdateEnrageFinale()
 		if (TryActivateWhenFree(*Spec, FinaleClass))
 		{
 			EnrageFinale = EEnrageFinale::Running;
-			UE_LOG(LogknightAI, Log, TEXT("%s: enrage finale %s started."), *GetName(), *GetNameSafe(FinaleClass));
+			MarkEnrageFinaleStarted(Now);
+			UE_LOG(LogknightAI, Log, TEXT("%s: enrage finale %s started (#%d)."), *GetName(), *GetNameSafe(FinaleClass), EnrageFinaleCount);
 		}
 		return;
 	}
@@ -1184,6 +1271,35 @@ void AknightMonsterCharacterBase::UpdateEnrageFinale()
 	default:
 		EndEnrageFinale();
 	}
+}
+
+bool AknightMonsterCharacterBase::IsEnrageFinaleLimited(const double Now) const
+{
+	if (!MonsterDefinition)
+	{
+		return false;
+	}
+	if (MonsterDefinition->EnrageFinaleMaxCount > 0 && EnrageFinaleCount >= MonsterDefinition->EnrageFinaleMaxCount)
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: skips the enrage finale (already used %d times)."), *GetName(), EnrageFinaleCount);
+		return true;
+	}
+	if (MonsterDefinition->EnrageFinaleCooldown > 0.f && LastEnrageFinaleTime >= 0.0)
+	{
+		const double Wait = LastEnrageFinaleTime + MonsterDefinition->EnrageFinaleCooldown - Now;
+		if (Wait > 0.0)
+		{
+			UE_LOG(LogknightAI, Log, TEXT("%s: skips the enrage finale (cooldown, %.0f s left)."), *GetName(), Wait);
+			return true;
+		}
+	}
+	return false;
+}
+
+void AknightMonsterCharacterBase::MarkEnrageFinaleStarted(const double Now)
+{
+	++EnrageFinaleCount;
+	LastEnrageFinaleTime = Now;
 }
 
 void AknightMonsterCharacterBase::EndEnrageFinale()

@@ -56,6 +56,10 @@ void UknightHitReactionComponent::HandleDamaged(AActor* DamageInstigator, AActor
 	{
 		return;
 	}
+	if (IsOwnerDead())
+	{
+		return;
+	}
 	RecordPending(DamageInstigator, EffectSpec);
 	PendingDamage += Magnitude;
 }
@@ -63,9 +67,20 @@ void UknightHitReactionComponent::HandleDamaged(AActor* DamageInstigator, AActor
 void UknightHitReactionComponent::HandlePoiseBroken(AActor* DamageInstigator, AActor* DamageCauser, const FGameplayEffectSpec* EffectSpec,
 	float Magnitude, float OldValue, float NewValue)
 {
+	if (IsOwnerDead())
+	{
+		return;
+	}
 	RecordPending(DamageInstigator, EffectSpec);
 	PendingPoiseDamage += Magnitude;
 	bPendingPoiseBroken = true;
+}
+
+bool UknightHitReactionComponent::IsOwnerDead() const
+{
+	// 죽은 뒤의 피해(같은 타격의 남은 출력, 시체에 닿은 공격)는 반응을 쌓지 않는다. 사망 반응만 남긴다.
+	const UAbilitySystemComponent* const ASC = BoundASC.Get();
+	return ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead);
 }
 
 void UknightHitReactionComponent::RecordPending(AActor* DamageInstigator, const FGameplayEffectSpec* EffectSpec)

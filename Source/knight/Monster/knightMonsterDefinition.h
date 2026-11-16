@@ -17,6 +17,7 @@ class UknightMonsterPartData;
 class UNiagaraSystem;
 class UPhysicsAsset;
 class USoundBase;
+class UCameraShakeBase;
 
 /** 몬스터 기준으로 공격이 들어온 쪽. */
 UENUM(BlueprintType)
@@ -258,6 +259,61 @@ struct KNIGHT_API FknightMonsterDownRagdollJoint
 };
 
 /**
+ * 탈진(State.Monster.Exhausted) 진입·유지를 플레이어가 바로 알아보게 하는 연출. 탈진 몽타주가 없는 몬스터(잔향)에 쓴다.
+ * 진입 순간: EnterEffects(소켓에 붙여 한 번), EnterSound, 화면 충격(ScreenShockwave, 몬스터 위치에서 퍼지는 고리), 카메라 흔들림.
+ * 유지: 탈진 동안 LoopEffect를 붙여 두고 탈진이 끝나면 끈다. 비운 항목은 쓰지 않는다.
+ */
+USTRUCT(BlueprintType)
+struct KNIGHT_API FknightMonsterExhaustFeedback
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Exhaust Feedback")
+	TArray<TObjectPtr<UNiagaraSystem>> EnterEffects;
+
+	/** EnterEffects를 붙일 소켓. 없으면 액터 위치. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Exhaust Feedback")
+	FName EnterSocket;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Exhaust Feedback", meta=(ClampMin=0.01))
+	float EnterEffectScale = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Exhaust Feedback")
+	TObjectPtr<USoundBase> EnterSound;
+
+	/** 진입 순간 화면 충격 세기(UknightCameraModifier_RoarShockwave 버스트, 1 = 큰 착지 정도). 0이면 끈다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Exhaust Feedback", meta=(ClampMin=0))
+	float ScreenShockwave = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Exhaust Feedback")
+	TSubclassOf<UCameraShakeBase> CameraShake;
+
+	/** 카메라 흔들림이 다 들어가는 거리와 사라지는 거리(cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Exhaust Feedback", meta=(ClampMin=0, Units="cm"))
+	float CameraShakeInnerRadius = 1500.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Exhaust Feedback", meta=(ClampMin=0, Units="cm"))
+	float CameraShakeOuterRadius = 6000.f;
+
+	/** 탈진 동안 붙여 두는 효과(가쁜 숨, 흐트러진 기운). 계속 생성하는 시스템을 쓴다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Exhaust Feedback")
+	TObjectPtr<UNiagaraSystem> LoopEffect;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Exhaust Feedback")
+	FName LoopSocket;
+
+	/** LoopSocket 공간의 위치·회전. 효과의 로컬 +X가 입 앞을 보게 맞춘다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Exhaust Feedback")
+	FVector LoopOffset = FVector::ZeroVector;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Exhaust Feedback")
+	FRotator LoopRotation = FRotator::ZeroRotator;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Exhaust Feedback", meta=(ClampMin=0.01))
+	float LoopEffectScale = 1.f;
+};
+
+/**
  * 다운 동안 날개·꼬리를 래그돌로 늘어뜨린다. 다운 애니메이션의 CurveName 커브(0~1)가 0보다 크면 켜고,
  * RootBones 아래 바디만 물리로 시뮬레이션하며 커브 값을 물리 블렌드 가중치로 쓴다(쓰러지며 서서히 처지고 일어나며 애니로 돌아온다).
  * 몸통·다리·머리는 애니메이션 그대로다. 켜는 동안 메시 피직스 에셋을 PhysicsAsset(관절이 있는 래그돌용)으로 바꾸고 끝나면 되돌린다.
@@ -339,6 +395,17 @@ public:
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageFinaleAttack != nullptr", ClampMin=0, ClampMax=1))
 	float EnrageFinaleMaxHealthRatio = 1.f;
+
+	/**
+	 * 앞 마무리 공격이 시작된 뒤 이 시간이 지나야 다시 쓴다. 그 전에 끝나는 분노는 마무리 공격 없이 평소처럼 끝난다.
+	 * 분노가 자주 오면 마무리 공격(흑관 결정 거두기)도 그만큼 잦아져 피로해지는 것을 막는다. 0이면 제한 없음.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageFinaleAttack != nullptr", ClampMin=0, Units="s"))
+	float EnrageFinaleCooldown = 0.f;
+
+	/** 한 몬스터가 마무리 공격을 쓰는 최대 횟수(한 전투). 0이면 제한 없음. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageFinaleAttack != nullptr", ClampMin=0))
+	int32 EnrageFinaleMaxCount = 0;
 
 	/** 분노에 들어가기 전에 날아오른다(잔향: 공명해방 포효를 공중에서). 공중 턴(AirTurn)이 있는 몬스터만. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
@@ -456,6 +523,10 @@ public:
 	/** Applied when Stamina runs out: grants State.Monster.Exhausted for a duration and restores Stamina. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	TSubclassOf<UGameplayEffect> ExhaustEffect;
+
+	/** 탈진 진입·유지 연출(이펙트, 소리, 화면 충격, 카메라 흔들림). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	FknightMonsterExhaustFeedback ExhaustFeedback;
 
 	/**
 	 * 퍼펙트 가드를 당할 때마다 깎이는 경직도. 최대 경직도에 대한 비율(0.25 = 4번에 다운). 0이면 깎지 않는다.

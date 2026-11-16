@@ -60,6 +60,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Audio")
 	void StopMusic(float FadeTime = -1.f);
 
+	/**
+	 * Fades out the voice line that is playing and drops the queued ones. Used when a fight ends so lines asked for during the
+	 * fight do not play (and show their subtitles) over the ending; lines asked for afterwards play as usual.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Audio")
+	void StopVoices(float FadeTime = 0.2f);
+
 	/** Sets the music state parameter. Ignored while no music plays. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Audio")
 	void SetMusicState(int32 State);

@@ -8,9 +8,12 @@
 #include "Combat/knightCombatTypes.h"
 #include "GameFramework/Actor.h"
 #include "Interfaces/CombatInterface.h"
+#include "Monster/knightMonsterGuardPushComponent.h"
+#include "Monster/knightMonsterKnockback.h"
 #include "knightMonsterCrystal.generated.h"
 
 class AknightMonsterCharacterBase;
+class ACharacter;
 class UAbilitySystemComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -311,6 +314,20 @@ struct KNIGHT_API FknightThrownRockImpact
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact", meta=(ClampMin=0, Units="CentimetersPerSecond"))
 	float KnockbackSpeed = 1800.f;
 
+	/** 가드로 막은 플레이어의 가드 반응(밀림 애니메이션 크기). 바위는 막아도 무겁다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Guard")
+	EknightMonsterGuardReaction GuardReaction = EknightMonsterGuardReaction::Heavy;
+
+	/**
+	 * 가드로 막은 플레이어를 바위가 박힐 자리(조준선이 땅에 닿는 곳, 보통 막은 사람 바로 뒤)에서 먼 쪽으로 미는 거리.
+	 * 이 거리로 그 자리(엄폐 반경 + 캡슐) 밖에 못 나가면 그 밖까지 민다. 막은 플레이어가 박히는 바위 속에 끼이지 않게 한다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Guard", meta=(ClampMin=0, Units="cm"))
+	float GuardPushDistance = 300.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Guard", meta=(ClampMin=0.05, Units="s"))
+	float GuardPushTime = 0.35f;
+
 	/** 바닥보다 이만큼 아래에 박힌다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact", meta=(ClampMin=0, Units="cm"))
 	float EmbedDepth = 80.f;
@@ -515,7 +532,7 @@ struct KNIGHT_API FknightThrownRockImpact
  *
  * - 플레이어 근접 판정에 맞도록 ASC + CombatInterface + 몬스터 팀을 갖는다(플레이어 코드는 그대로). 몬스터 팀이라
  *   몬스터 공격에는 맞지 않는다.
- * - 플레이어 캡슐과 투사체는 막고, 몬스터 캡슐은 통과시킨다(IgnoreActorWhenMoving). 내비게이션에는 영향이 없다.
+ * - 플레이어 캡슐·투사체와 몬스터 캡슐을 막는다(bBlockMonsters). 땅에 서는 순간 몸이 겹친 몬스터만 벗어날 때까지 통과시킨다. 내비게이션에는 영향이 없다.
  */
 UCLASS(Blueprintable)
 class KNIGHT_API AknightMonsterCrystal : public AActor, public IAbilitySystemInterface, public ICombatInterface, public IGenericTeamAgentInterface
@@ -533,6 +550,8 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Crystal")
 	bool IsCover() const { return State != EknightCrystalState::Broken; }
 	float GetCoverRadius() const { return CoverRadius; }
+	/** 이 몬스터의 캡슐을 지금 막는지(땅에 서 있고, bBlockMonsters이고, 겹쳐서 잠시 통과시키는 중이 아님). 몬스터 이동이 바위를 돌아갈 때 쓴다. */
+	bool BlocksMonster(const AActor& Monster) const;
 	float GetExplosionRadius() const { return ExplosionRadius; }
 
 	UFUNCTION(BlueprintPure, Category="Knight|Crystal")
@@ -598,6 +617,14 @@ protected:
 	/** 엄폐 반경(위에서 본 반지름). 메시 굵기에 맞춘다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(ClampMin=1, Units="cm"))
 	float CoverRadius = 200.f;
+
+	/**
+	 * 몬스터 캡슐도 바위에 막혀 미끄러진다. 끄면 몬스터가 바위를 통과한다(이전 동작).
+	 * 바위가 땅에 서는 순간(복구로 솟아오르기, 던진 바위 착지) 이미 몸이 겹친 몬스터는 벗어날 때까지만 통과시킨다(끼이거나 튕기지 않게).
+	 * 내비메시에는 그대로 영향이 없어서, 바위 쪽으로 가던 몬스터는 바위 둘레를 미끄러져 돌아간다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal")
+	bool bBlockMonsters = true;
 
 	/** 오염이 유지되는 시간. 이 안에 터뜨리지 않으면 평상으로 돌아간다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(ClampMin=0.1, Units="s"))
@@ -777,7 +804,15 @@ private:
 	void HitMonsters();
 	void HandleSourceEnragedChanged(const FGameplayTag Tag, int32 NewCount);
 	void TryScheduleRestore();
-	void IgnoreMonsterCapsule(AActor* Actor);
+	/** 새로 생긴 몬스터: bBlockMonsters면 겹칠 때만 잠시 통과시키고, 아니면 계속 통과시킨다. */
+	void HandleMonsterSpawned(AActor* Actor);
+	/** 바위가 땅에 설 때(충돌을 켤 때) 부른다. 몸이 겹친 몬스터는 벗어날 때까지 통과시키고, 나머지는 막는다. */
+	void RefreshMonsterBlocking();
+	/** 몬스터 캡슐이 바위 반경 안에 겹쳐 있는지(위에서 본 거리 + 높이). */
+	bool IsOverlappingMonster(const AknightMonsterCharacterBase& Monster) const;
+	void SetMonsterPassThrough(AknightMonsterCharacterBase& Monster, bool bPassThrough);
+	/** 잠시 통과시킨 몬스터가 바위에서 벗어났는지 확인해 다시 막는다. */
+	void CheckPassThroughMonsters();
 	void UpdateMaterial();
 
 	/** 던진 바위: 뭉치기(조각이 날아와 맞물림) → 조준(타깃 쪽으로 돌며 흔들림) → 날아가기 → 박히기. */
@@ -814,6 +849,8 @@ private:
 	TWeakObjectPtr<AActor> Thrower;
 	TWeakObjectPtr<AActor> AimTarget;
 	TSet<TWeakObjectPtr<AActor>> ThrowHitActors;
+	/** 가드로 막은 플레이어 밀림(바위가 직접 민다. 던진 몬스터는 멀리 있어 그쪽 기준으로 밀면 방향이 틀린다). */
+	TArray<FknightMonsterKnockback> GuardPushes;
 	FTimerHandle ThrownLifeTimer;
 
 	/** 뭉치는 조각 하나: 벽 쪽 출발점에서 휘어 날아와 제자리(바위 변환)에 맞물린다. */
@@ -995,6 +1032,9 @@ private:
 	FDelegateHandle EffectAppliedHandle;
 	FDelegateHandle ActorSpawnedHandle;
 	FTimerHandle StateTimer;
+	/** 바위가 설 때 몸이 겹쳐 있어 잠시 통과시키는 몬스터. */
+	TArray<TWeakObjectPtr<AknightMonsterCharacterBase>> PassThroughMonsters;
+	FTimerHandle PassThroughTimer;
 
 	/** 복구 연출: 예고 → 땅속에서 솟기(떨림, 더 올라갔다 내려앉기) → 열기 식히기. 진행 중이면 true. */
 	bool UpdateRegrow(float DeltaSeconds);
@@ -1003,6 +1043,13 @@ private:
 	/** 진행 중인 복구 연출을 끝내고 바위를 제자리에 둔다(솟는 도중 터지거나 거둬질 때). */
 	void FinishRegrow();
 	void PushPlayersAway();
+	/**
+	 * 바위 메시(실제 콜리전)와 겹친 플레이어를 바위 가운데에서 먼 쪽 수평으로 겹치지 않는 자리까지 옮긴다. 그쪽이 벽이면 다른 쪽을 찾는다.
+	 * 박혀 서는 순간과 기울며 자리 잡는(Settling) 동안 부른다. 엄폐 반경으로 어림하는 PushPlayersAway는 속도만 줘 끼임을 못 푼다.
+	 */
+	void PushPlayersOutOfMesh();
+	/** 가드로 막은 플레이어를 From(바위가 박힐 자리)에서 먼 쪽(겹치면 Fallback)으로 밀어 그 자리 밖까지 보낸다. */
+	void StartGuardPush(ACharacter& Character, const FVector& From, const FVector& Fallback);
 
 	/** 0 이상이면 복구 연출 중(예고부터 잰 시간). */
 	float RegrowAge = -1.f;

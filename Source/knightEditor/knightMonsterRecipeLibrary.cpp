@@ -67,6 +67,10 @@
 #include "Sound/SoundWave.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
+#include "Rendering/SkeletalMeshLODModel.h"
+#include "Rendering/SkeletalMeshModel.h"
+#include "Misc/FileHelper.h"
+#include "Algo/Sort.h"
 #include "StateTree.h"
 #include "StateTreeCompilerLog.h"
 #include "StateTreeEditingSubsystem.h"
@@ -3191,6 +3195,728 @@ UPhysicsAsset* UknightMonsterRecipeLibrary::CreateMonsterPhysicsAsset(USkeletalM
 		Mesh->MarkPackageDirty();
 	}
 	return PhysicsAsset;
+}
+
+namespace knightPhysFit
+{
+	/** 기준 자세 컴포넌트 공간의 바디 모양 하나. */
+	struct FShape
+	{
+		int32 Body = INDEX_NONE;
+		FTransform Transform;
+		int32 Type = 0; // 0 sphere, 1 sphyl, 2 box
+		double Radius = 0.0;
+		double HalfLength = 0.0;
+		FVector HalfExtent = FVector::ZeroVector;
+
+		/** 음수면 안쪽. */
+		double Distance(const FVector& Point) const
+		{
+			const FVector Local = Transform.InverseTransformPositionNoScale(Point);
+			if (Type == 0)
+			{
+				return Local.Size() - Radius;
+			}
+			if (Type == 1)
+			{
+				const FVector Axis(0.0, 0.0, FMath::Clamp(Local.Z, -HalfLength, HalfLength));
+				return (Local - Axis).Size() - Radius;
+			}
+			const FVector Q = Local.GetAbs() - HalfExtent;
+			return FVector(FMath::Max(Q.X, 0.0), FMath::Max(Q.Y, 0.0), FMath::Max(Q.Z, 0.0)).Size() + FMath::Min(Q.GetMax(), 0.0);
+		}
+
+		void Samples(TArray<FVector>& Out) const
+		{
+			auto Add = [&](const FVector& Local) { Out.Add(Transform.TransformPositionNoScale(Local)); };
+			constexpr int32 Around = 16;
+			if (Type == 2)
+			{
+				constexpr int32 Grid = 5;
+				for (int32 Axis = 0; Axis < 3; ++Axis)
+				{
+					for (const double Sign : { -1.0, 1.0 })
+					{
+						for (int32 A = 0; A < Grid; ++A)
+						{
+							for (int32 B = 0; B < Grid; ++B)
+							{
+								FVector P;
+								const int32 U = (Axis + 1) % 3;
+								const int32 V = (Axis + 2) % 3;
+								P[Axis] = Sign * HalfExtent[Axis];
+								P[U] = (-1.0 + 2.0 * (A + 0.5) / Grid) * HalfExtent[U];
+								P[V] = (-1.0 + 2.0 * (B + 0.5) / Grid) * HalfExtent[V];
+								Add(P);
+							}
+						}
+					}
+				}
+				return;
+			}
+			// 구·캡슐: 원기둥 고리 + 양쪽 반구 위도.
+			const int32 Rings = Type == 1 ? 7 : 0;
+			for (int32 R = 0; R < Rings; ++R)
+			{
+				const double Z = -HalfLength + 2.0 * HalfLength * R / (Rings - 1);
+				for (int32 I = 0; I < Around; ++I)
+				{
+					const double Angle = 2.0 * UE_DOUBLE_PI * I / Around;
+					Add(FVector(Radius * FMath::Cos(Angle), Radius * FMath::Sin(Angle), Z));
+				}
+			}
+			for (const double Sign : { -1.0, 1.0 })
+			{
+				for (int32 Lat = 1; Lat <= 3; ++Lat)
+				{
+					const double Phi = 0.5 * UE_DOUBLE_PI * Lat / 4.0;
+					for (int32 I = 0; I < Around; ++I)
+					{
+						const double Angle = 2.0 * UE_DOUBLE_PI * I / Around;
+						Add(FVector(Radius * FMath::Cos(Phi) * FMath::Cos(Angle), Radius * FMath::Cos(Phi) * FMath::Sin(Angle),
+							Sign * (HalfLength + Radius * FMath::Sin(Phi))));
+					}
+				}
+				Add(FVector(0.0, 0.0, Sign * (HalfLength + Radius)));
+			}
+		}
+	};
+
+	struct FBodyStat
+	{
+		int32 Vertices = 0;
+		int32 GapVertices = 0;
+		double MaxGap = 0.0;
+		TArray<double> Gaps;
+		int32 Samples = 0;
+		int32 OutSamples = 0;
+		double MaxOut = 0.0;
+		TArray<double> Outs;
+	};
+
+	double Percentile(TArray<double>& Values, double P)
+	{
+		if (Values.IsEmpty())
+		{
+			return 0.0;
+		}
+		Values.Sort();
+		return Values[FMath::Clamp(FMath::FloorToInt32(P * (Values.Num() - 1)), 0, Values.Num() - 1)];
+	}
+}
+
+FString UknightMonsterRecipeLibrary::MeasurePhysicsAssetFit(USkeletalMesh* Mesh, UPhysicsAsset* PhysicsAsset, float MeshScale, float Tolerance, const FString& CsvPath)
+{
+	using namespace knightPhysFit;
+	if (!Mesh || !PhysicsAsset || !Mesh->GetImportedModel() || Mesh->GetImportedModel()->LODModels.IsEmpty() || MeshScale <= 0.f)
+	{
+		return TEXT("MeasurePhysicsAssetFit: 메시·피직스 에셋·스케일이 필요합니다.");
+	}
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const int32 NumBones = RefSkeleton.GetNum();
+	TArray<FTransform> ComponentPose;
+	ComponentPose.SetNum(NumBones);
+	for (int32 Bone = 0; Bone < NumBones; ++Bone)
+	{
+		const int32 Parent = RefSkeleton.GetParentIndex(Bone);
+		ComponentPose[Bone] = Parent == INDEX_NONE ? RefSkeleton.GetRefBonePose()[Bone] : RefSkeleton.GetRefBonePose()[Bone] * ComponentPose[Parent];
+	}
+
+	// 바디가 있는 뼈 → 바디 번호, 모양 목록.
+	TArray<int32> BodyOfBone;
+	BodyOfBone.Init(INDEX_NONE, NumBones);
+	TArray<FShape> Shapes;
+	TArray<FName> BodyNames;
+	for (int32 Body = 0; Body < PhysicsAsset->SkeletalBodySetups.Num(); ++Body)
+	{
+		const USkeletalBodySetup* const Setup = PhysicsAsset->SkeletalBodySetups[Body];
+		const int32 Bone = Setup ? RefSkeleton.FindBoneIndex(Setup->BoneName) : INDEX_NONE;
+		BodyNames.Add(Setup ? Setup->BoneName : NAME_None);
+		if (Bone == INDEX_NONE)
+		{
+			continue;
+		}
+		BodyOfBone[Bone] = Body;
+		FTransform BoneTransform = ComponentPose[Bone];
+		BoneTransform.SetScale3D(FVector::OneVector);
+		for (const FKSphereElem& Elem : Setup->AggGeom.SphereElems)
+		{
+			FShape& Shape = Shapes.AddDefaulted_GetRef();
+			Shape.Body = Body;
+			Shape.Type = 0;
+			Shape.Radius = Elem.Radius;
+			Shape.Transform = FTransform(Elem.Center) * BoneTransform;
+		}
+		for (const FKSphylElem& Elem : Setup->AggGeom.SphylElems)
+		{
+			FShape& Shape = Shapes.AddDefaulted_GetRef();
+			Shape.Body = Body;
+			Shape.Type = 1;
+			Shape.Radius = Elem.Radius;
+			Shape.HalfLength = Elem.Length * 0.5;
+			Shape.Transform = FTransform(Elem.Rotation, Elem.Center) * BoneTransform;
+		}
+		for (const FKBoxElem& Elem : Setup->AggGeom.BoxElems)
+		{
+			FShape& Shape = Shapes.AddDefaulted_GetRef();
+			Shape.Body = Body;
+			Shape.Type = 2;
+			Shape.HalfExtent = FVector(Elem.X, Elem.Y, Elem.Z) * 0.5;
+			Shape.Transform = FTransform(Elem.Rotation, Elem.Center) * BoneTransform;
+		}
+	}
+	auto OwnerBody = [&](int32 Bone)
+	{
+		while (Bone != INDEX_NONE && BodyOfBone[Bone] == INDEX_NONE)
+		{
+			Bone = RefSkeleton.GetParentIndex(Bone);
+		}
+		return Bone == INDEX_NONE ? INDEX_NONE : BodyOfBone[Bone];
+	};
+
+	// 정점(기준 자세 메시 공간)과 법선, 주 영향 뼈.
+	TArray<FVector> Positions;
+	TArray<FVector> Normals;
+	TArray<int32> DominantBones;
+	for (const FSkelMeshSection& Section : Mesh->GetImportedModel()->LODModels[0].Sections)
+	{
+		for (const FSoftSkinVertex& Vertex : Section.SoftVertices)
+		{
+			int32 Best = 0;
+			for (int32 Influence = 1; Influence < MAX_TOTAL_INFLUENCES; ++Influence)
+			{
+				if (Vertex.InfluenceWeights[Influence] > Vertex.InfluenceWeights[Best])
+				{
+					Best = Influence;
+				}
+			}
+			Positions.Add(FVector(Vertex.Position));
+			Normals.Add(FVector(FVector3f(Vertex.TangentZ.X, Vertex.TangentZ.Y, Vertex.TangentZ.Z)).GetSafeNormal());
+			DominantBones.Add(Section.BoneMap.IsValidIndex(Vertex.InfluenceBones[Best]) ? Section.BoneMap[Vertex.InfluenceBones[Best]] : 0);
+		}
+	}
+
+	const double Tol = Tolerance / MeshScale;
+	TArray<FBodyStat> Stats;
+	Stats.SetNum(BodyNames.Num());
+	TMap<int32, int32> GapByBone; // 주 영향 뼈 → 빈틈 정점 수
+	TMap<int32, int32> VertsByBone;
+	int32 TotalGap = 0;
+	for (int32 Index = 0; Index < Positions.Num(); ++Index)
+	{
+		double Best = TNumericLimits<double>::Max();
+		for (const FShape& Shape : Shapes)
+		{
+			Best = FMath::Min(Best, Shape.Distance(Positions[Index]));
+		}
+		const int32 Owner = OwnerBody(DominantBones[Index]);
+		++VertsByBone.FindOrAdd(DominantBones[Index]);
+		if (Owner != INDEX_NONE)
+		{
+			FBodyStat& Stat = Stats[Owner];
+			++Stat.Vertices;
+			Stat.Gaps.Add(FMath::Max(Best, 0.0) * MeshScale);
+			if (Best > Tol)
+			{
+				++Stat.GapVertices;
+				Stat.MaxGap = FMath::Max(Stat.MaxGap, Best * MeshScale);
+			}
+		}
+		if (Best > Tol)
+		{
+			++TotalGap;
+			++GapByBone.FindOrAdd(DominantBones[Index]);
+		}
+	}
+
+	// 돌출: 다른 모양 안에 묻힌 표본은 겉면이 아니라 뺀다.
+	int32 TotalSamples = 0;
+	int32 TotalOut = 0;
+	TArray<FVector> Samples;
+	for (int32 ShapeIndex = 0; ShapeIndex < Shapes.Num(); ++ShapeIndex)
+	{
+		const FShape& Shape = Shapes[ShapeIndex];
+		Samples.Reset();
+		Shape.Samples(Samples);
+		FBodyStat& Stat = Stats[Shape.Body];
+		for (const FVector& Sample : Samples)
+		{
+			bool bBuried = false;
+			for (int32 Other = 0; Other < Shapes.Num() && !bBuried; ++Other)
+			{
+				bBuried = Other != ShapeIndex && Shapes[Other].Distance(Sample) < -0.5 * Tol;
+			}
+			if (bBuried)
+			{
+				continue;
+			}
+			int32 Nearest = INDEX_NONE;
+			double NearestSq = TNumericLimits<double>::Max();
+			for (int32 Index = 0; Index < Positions.Num(); ++Index)
+			{
+				const double DistSq = FVector::DistSquared(Sample, Positions[Index]);
+				if (DistSq < NearestSq)
+				{
+					NearestSq = DistSq;
+					Nearest = Index;
+				}
+			}
+			if (Nearest == INDEX_NONE)
+			{
+				continue;
+			}
+			const double Out = FVector::DotProduct(Sample - Positions[Nearest], Normals[Nearest]);
+			++Stat.Samples;
+			++TotalSamples;
+			Stat.Outs.Add(FMath::Max(Out, 0.0) * MeshScale);
+			if (Out > Tol)
+			{
+				++Stat.OutSamples;
+				++TotalOut;
+				Stat.MaxOut = FMath::Max(Stat.MaxOut, Out * MeshScale);
+			}
+		}
+	}
+
+	FString Csv = TEXT("body,vertices,gap_pct,gap_p90_cm,gap_max_cm,samples,out_pct,out_p90_cm,out_max_cm\n");
+	for (int32 Body = 0; Body < Stats.Num(); ++Body)
+	{
+		FBodyStat& Stat = Stats[Body];
+		Csv += FString::Printf(TEXT("%s,%d,%.1f,%.1f,%.1f,%d,%.1f,%.1f,%.1f\n"), *BodyNames[Body].ToString(), Stat.Vertices,
+			Stat.Vertices ? 100.0 * Stat.GapVertices / Stat.Vertices : 0.0, Percentile(Stat.Gaps, 0.9), Stat.MaxGap,
+			Stat.Samples, Stat.Samples ? 100.0 * Stat.OutSamples / Stat.Samples : 0.0, Percentile(Stat.Outs, 0.9), Stat.MaxOut);
+	}
+	Csv += TEXT("\ngap_by_dominant_bone,vertices,gap_vertices\n");
+	GapByBone.ValueSort(TGreater<int32>());
+	for (const TPair<int32, int32>& Entry : GapByBone)
+	{
+		Csv += FString::Printf(TEXT("%s%s,%d,%d\n"), *RefSkeleton.GetBoneName(Entry.Key).ToString(),
+			BodyOfBone[Entry.Key] == INDEX_NONE ? TEXT("") : TEXT(" (body)"), VertsByBone.FindRef(Entry.Key), Entry.Value);
+	}
+	Csv += TEXT("\nbone,parent,vertices,owner_body,extent_cm\n");
+	for (int32 Bone = 0; Bone < NumBones; ++Bone)
+	{
+		FBox Box(ForceInit);
+		for (int32 Index = 0; Index < Positions.Num(); ++Index)
+		{
+			if (DominantBones[Index] == Bone)
+			{
+				Box += Positions[Index];
+			}
+		}
+		const int32 Owner = OwnerBody(Bone);
+		const int32 Parent = RefSkeleton.GetParentIndex(Bone);
+		Csv += FString::Printf(TEXT("%s,%s,%d,%s,%.0f\n"), *RefSkeleton.GetBoneName(Bone).ToString(),
+			Parent == INDEX_NONE ? TEXT("-") : *RefSkeleton.GetBoneName(Parent).ToString(), VertsByBone.FindRef(Bone),
+			Owner == INDEX_NONE ? TEXT("-") : *BodyNames[Owner].ToString(), Box.IsValid ? Box.GetSize().GetMax() * MeshScale : 0.0);
+	}
+	if (!CsvPath.IsEmpty())
+	{
+		FFileHelper::SaveStringToFile(Csv, *CsvPath, FFileHelper::EEncodingOptions::ForceUTF8);
+	}
+	const FString Summary = FString::Printf(TEXT("%s: bodies %d, shapes %d, vertices %d, gap %.1f%% (>%.0f cm), surface out %.1f%% of %d samples"),
+		*PhysicsAsset->GetName(), BodyNames.Num(), Shapes.Num(), Positions.Num(), Positions.Num() ? 100.0 * TotalGap / Positions.Num() : 0.0, Tolerance,
+		TotalSamples ? 100.0 * TotalOut / TotalSamples : 0.0, TotalSamples);
+	UE_LOG(LogTemp, Display, TEXT("%s"), *Summary);
+	return Summary;
+}
+
+namespace knightPhysFit
+{
+	/** 대칭 3x3 행렬의 고유벡터(야코비 회전). Axes[0]이 분산이 가장 큰 축. */
+	void PrincipalAxes(const TArray<FVector>& Points, const FVector& Mean, FVector OutAxes[3])
+	{
+		double A[3][3] = {};
+		for (const FVector& Point : Points)
+		{
+			const FVector D = Point - Mean;
+			for (int32 I = 0; I < 3; ++I)
+			{
+				for (int32 J = 0; J < 3; ++J)
+				{
+					A[I][J] += D[I] * D[J];
+				}
+			}
+		}
+		double V[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
+		for (int32 Sweep = 0; Sweep < 50; ++Sweep)
+		{
+			int32 P = 0, Q = 1;
+			for (const TPair<int32, int32> Pair : { TPair<int32, int32>(0, 2), TPair<int32, int32>(1, 2) })
+			{
+				if (FMath::Abs(A[Pair.Key][Pair.Value]) > FMath::Abs(A[P][Q]))
+				{
+					P = Pair.Key;
+					Q = Pair.Value;
+				}
+			}
+			if (FMath::Abs(A[P][Q]) < 1e-9)
+			{
+				break;
+			}
+			const double Theta = 0.5 * FMath::Atan2(2.0 * A[P][Q], A[Q][Q] - A[P][P]);
+			const double C = FMath::Cos(Theta), S = FMath::Sin(Theta);
+			for (int32 K = 0; K < 3; ++K)
+			{
+				const double AKP = A[K][P], AKQ = A[K][Q];
+				A[K][P] = C * AKP - S * AKQ;
+				A[K][Q] = S * AKP + C * AKQ;
+			}
+			for (int32 K = 0; K < 3; ++K)
+			{
+				const double APK = A[P][K], AQK = A[Q][K];
+				A[P][K] = C * APK - S * AQK;
+				A[Q][K] = S * APK + C * AQK;
+			}
+			for (int32 K = 0; K < 3; ++K)
+			{
+				const double VKP = V[K][P], VKQ = V[K][Q];
+				V[K][P] = C * VKP - S * VKQ;
+				V[K][Q] = S * VKP + C * VKQ;
+			}
+		}
+		int32 Order[3] = { 0, 1, 2 };
+		Algo::Sort(Order, [&A](int32 L, int32 R) { return A[L][L] > A[R][R]; });
+		for (int32 I = 0; I < 3; ++I)
+		{
+			OutAxes[I] = FVector(V[0][Order[I]], V[1][Order[I]], V[2][Order[I]]).GetSafeNormal();
+		}
+		OutAxes[2] = FVector::CrossProduct(OutAxes[0], OutAxes[1]).GetSafeNormal();
+	}
+
+	double PercentileOf(TArray<double> Values, double P)
+	{
+		return Percentile(Values, P);
+	}
+
+	struct FFit
+	{
+		TArray<FKSphylElem> Sphyls;
+		TArray<FKBoxElem> Boxes;
+		double Volume = 0.0;
+		double Coverage = 0.0;
+	};
+
+	void FitOne(const TArray<FVector>& Points, bool bBox, double RadiusPercentile, double LengthTrim, double MinBoxThickness, FFit& Out)
+	{
+		FVector Mean = FVector::ZeroVector;
+		for (const FVector& Point : Points)
+		{
+			Mean += Point;
+		}
+		Mean /= Points.Num();
+		FVector Axes[3];
+		PrincipalAxes(Points, Mean, Axes);
+		TArray<double> Along[3];
+		for (const FVector& Point : Points)
+		{
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				Along[Axis].Add(FVector::DotProduct(Point - Mean, Axes[Axis]));
+			}
+		}
+		if (bBox)
+		{
+			FVector Size, Offset;
+			for (int32 Axis = 0; Axis < 3; ++Axis)
+			{
+				const double Low = PercentileOf(Along[Axis], LengthTrim);
+				const double High = PercentileOf(Along[Axis], 1.0 - LengthTrim);
+				Size[Axis] = FMath::Max(High - Low, MinBoxThickness);
+				Offset[Axis] = 0.5 * (Low + High);
+			}
+			FKBoxElem Box(Size.X, Size.Y, Size.Z);
+			Box.Center = Mean + Axes[0] * Offset.X + Axes[1] * Offset.Y + Axes[2] * Offset.Z;
+			Box.Rotation = FMatrix(Axes[0], Axes[1], Axes[2], FVector::ZeroVector).Rotator();
+			Out.Boxes.Add(Box);
+			Out.Volume += Size.X * Size.Y * Size.Z;
+			return;
+		}
+		// 캡슐 축 = 가장 긴 축(엘리먼트 로컬 Z). 반경은 축에서 정점까지 거리의 백분위수라 튀어나온 가시·발톱 끝에 맞추지 않는다.
+		const double Low = PercentileOf(Along[0], LengthTrim);
+		const double High = PercentileOf(Along[0], 1.0 - LengthTrim);
+		const FVector Center = Mean + Axes[0] * (0.5 * (Low + High));
+		TArray<double> Radial;
+		for (const FVector& Point : Points)
+		{
+			const FVector D = Point - Center;
+			Radial.Add((D - Axes[0] * FVector::DotProduct(D, Axes[0])).Size());
+		}
+		const double Radius = FMath::Max(PercentileOf(Radial, RadiusPercentile), 1.0);
+		const double Length = FMath::Max(High - Low - 2.0 * Radius, 0.0);
+		FKSphylElem Sphyl(Radius, Length);
+		Sphyl.Center = Center;
+		Sphyl.Rotation = FQuat::FindBetweenNormals(FVector::UpVector, Axes[0]).Rotator();
+		Out.Sphyls.Add(Sphyl);
+		Out.Volume += UE_DOUBLE_PI * Radius * Radius * Length + 4.0 / 3.0 * UE_DOUBLE_PI * Radius * Radius * Radius;
+	}
+
+	/** Points를 주축 방향으로 같은 길이 Segments 토막으로 나눠 토막마다 모양 하나. 토막 정점이 너무 적으면 false. */
+	bool FitSegments(const TArray<FVector>& Points, bool bBox, int32 Segments, double RadiusPercentile, double LengthTrim, double MinBoxThickness, FFit& Out)
+	{
+		FVector Mean = FVector::ZeroVector;
+		for (const FVector& Point : Points)
+		{
+			Mean += Point;
+		}
+		Mean /= Points.Num();
+		FVector Axes[3];
+		PrincipalAxes(Points, Mean, Axes);
+		TArray<double> Along;
+		for (const FVector& Point : Points)
+		{
+			Along.Add(FVector::DotProduct(Point - Mean, Axes[0]));
+		}
+		const double Low = PercentileOf(Along, LengthTrim);
+		const double High = PercentileOf(Along, 1.0 - LengthTrim);
+		TArray<TArray<FVector>> Parts;
+		Parts.SetNum(Segments);
+		for (int32 Index = 0; Index < Points.Num(); ++Index)
+		{
+			const int32 Part = FMath::Clamp(FMath::FloorToInt32((Along[Index] - Low) / FMath::Max(High - Low, 1e-3) * Segments), 0, Segments - 1);
+			Parts[Part].Add(Points[Index]);
+		}
+		for (const TArray<FVector>& Part : Parts)
+		{
+			if (Part.Num() < 30)
+			{
+				return false;
+			}
+		}
+		for (const TArray<FVector>& Part : Parts)
+		{
+			FitOne(Part, bBox, RadiusPercentile, LengthTrim, MinBoxThickness, Out);
+		}
+		// 감싸는 정점 비율(몸 크기의 2% 여유).
+		TArray<FShape> Shapes;
+		for (const FKSphylElem& Elem : Out.Sphyls)
+		{
+			FShape& Shape = Shapes.AddDefaulted_GetRef();
+			Shape.Type = 1;
+			Shape.Radius = Elem.Radius;
+			Shape.HalfLength = Elem.Length * 0.5;
+			Shape.Transform = FTransform(Elem.Rotation, Elem.Center);
+		}
+		for (const FKBoxElem& Elem : Out.Boxes)
+		{
+			FShape& Shape = Shapes.AddDefaulted_GetRef();
+			Shape.Type = 2;
+			Shape.HalfExtent = FVector(Elem.X, Elem.Y, Elem.Z) * 0.5;
+			Shape.Transform = FTransform(Elem.Rotation, Elem.Center);
+		}
+		const double Slack = 0.02 * (High - Low);
+		int32 Inside = 0;
+		for (const FVector& Point : Points)
+		{
+			for (const FShape& Shape : Shapes)
+			{
+				if (Shape.Distance(Point) <= Slack)
+				{
+					++Inside;
+					break;
+				}
+			}
+		}
+		Out.Coverage = double(Inside) / Points.Num();
+		return true;
+	}
+}
+
+FString UknightMonsterRecipeLibrary::RefitMonsterPhysicsAsset(USkeletalMesh* Mesh, UPhysicsAsset* PhysicsAsset, const TArray<FName>& AddCapsuleBones,
+	const TArray<FName>& AddBoxBones, float RadiusPercentile, float LengthTrim, float MinBoxThickness, int32 MaxSegments)
+{
+	using namespace knightPhysFit;
+	if (!Mesh || !PhysicsAsset || !Mesh->GetImportedModel() || Mesh->GetImportedModel()->LODModels.IsEmpty())
+	{
+		return TEXT("RefitMonsterPhysicsAsset: 메시와 피직스 에셋이 필요합니다.");
+	}
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const int32 NumBones = RefSkeleton.GetNum();
+	PhysicsAsset->Modify();
+
+	// 새 바디: 모양은 아래에서 다시 잡는다.
+	TSet<FName> BoxBones(AddBoxBones);
+	int32 Added = 0;
+	for (const TArray<FName>* List : { &AddCapsuleBones, &AddBoxBones })
+	{
+		for (const FName Bone : *List)
+		{
+			if (RefSkeleton.FindBoneIndex(Bone) == INDEX_NONE)
+			{
+				return FString::Printf(TEXT("RefitMonsterPhysicsAsset: 뼈 %s가 메시에 없습니다."), *Bone.ToString());
+			}
+			if (PhysicsAsset->FindBodyIndex(Bone) != INDEX_NONE)
+			{
+				continue;
+			}
+			FPhysAssetCreateParams Params;
+			Params.GeomType = List == &AddBoxBones ? EFG_Box : EFG_Sphyl;
+			Params.bCreateConstraints = false;
+			const int32 BodyIndex = FPhysicsAssetUtils::CreateNewBody(PhysicsAsset, Bone, Params);
+			PhysicsAsset->SkeletalBodySetups[BodyIndex]->PhysicsType = PhysType_Kinematic;
+			++Added;
+		}
+	}
+	PhysicsAsset->UpdateBodySetupIndexMap();
+
+	TArray<FTransform> ComponentPose;
+	ComponentPose.SetNum(NumBones);
+	for (int32 Bone = 0; Bone < NumBones; ++Bone)
+	{
+		const int32 Parent = RefSkeleton.GetParentIndex(Bone);
+		ComponentPose[Bone] = Parent == INDEX_NONE ? RefSkeleton.GetRefBonePose()[Bone] : RefSkeleton.GetRefBonePose()[Bone] * ComponentPose[Parent];
+		ComponentPose[Bone].SetScale3D(FVector::OneVector);
+	}
+	TArray<int32> BodyOfBone;
+	BodyOfBone.Init(INDEX_NONE, NumBones);
+	for (int32 Body = 0; Body < PhysicsAsset->SkeletalBodySetups.Num(); ++Body)
+	{
+		const int32 Bone = RefSkeleton.FindBoneIndex(PhysicsAsset->SkeletalBodySetups[Body]->BoneName);
+		if (Bone != INDEX_NONE)
+		{
+			BodyOfBone[Bone] = Body;
+		}
+	}
+
+	// 바디마다 맡는 정점(주 영향 뼈의 가장 가까운 바디 조상)을 그 뼈 공간으로.
+	TArray<TArray<FVector>> BodyPoints;
+	BodyPoints.SetNum(PhysicsAsset->SkeletalBodySetups.Num());
+	for (const FSkelMeshSection& Section : Mesh->GetImportedModel()->LODModels[0].Sections)
+	{
+		for (const FSoftSkinVertex& Vertex : Section.SoftVertices)
+		{
+			int32 Best = 0;
+			for (int32 Influence = 1; Influence < MAX_TOTAL_INFLUENCES; ++Influence)
+			{
+				if (Vertex.InfluenceWeights[Influence] > Vertex.InfluenceWeights[Best])
+				{
+					Best = Influence;
+				}
+			}
+			int32 Bone = Section.BoneMap.IsValidIndex(Vertex.InfluenceBones[Best]) ? Section.BoneMap[Vertex.InfluenceBones[Best]] : 0;
+			while (Bone != INDEX_NONE && BodyOfBone[Bone] == INDEX_NONE)
+			{
+				Bone = RefSkeleton.GetParentIndex(Bone);
+			}
+			if (Bone != INDEX_NONE)
+			{
+				BodyPoints[BodyOfBone[Bone]].Add(ComponentPose[Bone].InverseTransformPosition(FVector(Vertex.Position)));
+			}
+		}
+	}
+
+	FString Report = FString::Printf(TEXT("%s: added %d bodies, refit"), *PhysicsAsset->GetName(), Added);
+	int32 Skipped = 0;
+	int32 TotalElements = 0;
+	for (int32 Body = 0; Body < PhysicsAsset->SkeletalBodySetups.Num(); ++Body)
+	{
+		USkeletalBodySetup* const Setup = PhysicsAsset->SkeletalBodySetups[Body];
+		const TArray<FVector>& Points = BodyPoints[Body];
+		if (Points.Num() < 8)
+		{
+			++Skipped;
+			UE_LOG(LogTemp, Warning, TEXT("RefitMonsterPhysicsAsset %s: %s에 정점이 %d개뿐이라 모양을 그대로 둡니다."), *PhysicsAsset->GetName(), *Setup->BoneName.ToString(), Points.Num());
+			continue;
+		}
+		const bool bBox = BoxBones.Contains(Setup->BoneName) || (Setup->AggGeom.BoxElems.Num() > 0 && Setup->AggGeom.SphylElems.IsEmpty());
+		// 주축을 따라 1~MaxSegments 토막으로 나눠 맞춰 보고, 토막을 늘려 부피가 15% 넘게 줄고 감싸는 정점 비율이 2% 넘게 떨어지지 않을 때만 늘린다.
+		// 넓적한 발, 뿔 달린 머리, 삼각형 날개 막처럼 모양 하나로는 허공까지 덮는 곳이 나뉜다.
+		FFit Best;
+		FitSegments(Points, bBox, 1, RadiusPercentile, LengthTrim, MinBoxThickness, Best);
+		for (int32 Segments = 2; Segments <= MaxSegments; ++Segments)
+		{
+			FFit Candidate;
+			if (!FitSegments(Points, bBox, Segments, RadiusPercentile, LengthTrim, MinBoxThickness, Candidate))
+			{
+				break;
+			}
+			if (Candidate.Volume < Best.Volume * 0.85 && Candidate.Coverage >= Best.Coverage - 0.02)
+			{
+				Best = MoveTemp(Candidate);
+			}
+		}
+		Setup->Modify();
+		Setup->AggGeom.EmptyElements();
+		Setup->AggGeom.SphylElems = Best.Sphyls;
+		Setup->AggGeom.BoxElems = Best.Boxes;
+		TotalElements += Best.Sphyls.Num() + Best.Boxes.Num();
+		Setup->InvalidatePhysicsData();
+		Setup->CreatePhysicsMeshes();
+	}
+	PhysicsAsset->UpdateBodySetupIndexMap();
+	PhysicsAsset->UpdateBoundsBodiesArray();
+	PhysicsAsset->PostEditChange();
+	PhysicsAsset->MarkPackageDirty();
+	Report += FString::Printf(TEXT(" %d bodies into %d shapes (%d kept: too few vertices)"), PhysicsAsset->SkeletalBodySetups.Num() - Skipped, TotalElements, Skipped);
+	UE_LOG(LogTemp, Display, TEXT("%s"), *Report);
+	return Report;
+}
+
+FString UknightMonsterRecipeLibrary::SetupWingClearance(UAnimBlueprint* AnimBlueprint, const TArray<FString>& Wings, float Clearance)
+{
+	if (!AnimBlueprint)
+	{
+		return TEXT("애님 Blueprint가 없습니다.");
+	}
+	UEdGraphNode* LegGraphNode = nullptr;
+	UEdGraphNode* WingGraphNode = nullptr;
+	TArray<UEdGraph*> Graphs;
+	AnimBlueprint->GetAllGraphs(Graphs);
+	for (UEdGraph* const Graph : Graphs)
+	{
+		for (UEdGraphNode* const Node : Graph->Nodes)
+		{
+			if (Node && Node->GetClass()->GetFName() == TEXT("AnimGraphNode_knightLegPlacement") && !LegGraphNode)
+			{
+				LegGraphNode = Node;
+			}
+			else if (Node && Node->GetClass()->GetFName() == knightRecipe::WingClearanceNodeClass && !WingGraphNode)
+			{
+				WingGraphNode = Node;
+			}
+		}
+	}
+	FString Report;
+	if (!WingGraphNode)
+	{
+		WingGraphNode = knightRecipe::InsertWingClearanceNode(LegGraphNode);
+		if (!WingGraphNode)
+		{
+			return FString::Printf(TEXT("%s에 Knight Wing Clearance 노드를 넣지 못했습니다(Knight Leg Placement 노드 뒤에 넣습니다)."), *AnimBlueprint->GetName());
+		}
+		Report += TEXT("노드를 넣었습니다. ");
+	}
+	FAnimNode_knightWingClearance* const WingNode = knightRecipe::ValuePtr<FAnimNode_knightWingClearance>(WingGraphNode->GetClass(), WingGraphNode, TEXT("Node"), nullptr);
+	if (!WingNode)
+	{
+		return TEXT("Knight Wing Clearance 노드 값을 찾지 못했습니다.");
+	}
+	AnimBlueprint->Modify();
+	WingGraphNode->Modify();
+	WingNode->Wings.Reset();
+	for (const FString& Spec : Wings)
+	{
+		FString Root;
+		FString Tips;
+		if (!Spec.Split(TEXT(":"), &Root, &Tips))
+		{
+			Report += FString::Printf(TEXT("형식이 틀린 날개 \"%s\"를 건너뜁니다. "), *Spec);
+			continue;
+		}
+		FknightWingClearanceWing& Wing = WingNode->Wings.AddDefaulted_GetRef();
+		Wing.RootBone.BoneName = FName(*Root.TrimStartAndEnd());
+		TArray<FString> TipNames;
+		Tips.ParseIntoArray(TipNames, TEXT(","));
+		for (const FString& Tip : TipNames)
+		{
+			Wing.TipBones.AddDefaulted_GetRef().BoneName = FName(*Tip.TrimStartAndEnd());
+		}
+		Report += FString::Printf(TEXT("날개 %s(끝 %d개). "), *Root, Wing.TipBones.Num());
+	}
+	WingNode->Clearance = Clearance;
+	FKismetEditorUtilities::CompileBlueprint(AnimBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+	UE_LOG(LogTemp, Display, TEXT("%s: %s"), *AnimBlueprint->GetName(), *Report);
+	return Report;
 }
 
 #undef LOCTEXT_NAMESPACE

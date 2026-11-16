@@ -169,13 +169,18 @@ void AknightPlayerController::ToggleSettings()
 	OpenSettings(false);
 }
 
-void AknightPlayerController::OpenSettingsFromMenu()
+bool AknightPlayerController::OpenSettingsFromMenu()
 {
-	if (!IsLocalController() || !GetWorld() || (SettingsWidget && SettingsWidget->IsInViewport())) return;
-	OpenSettings(true);
+	if (!IsLocalController() || !GetWorld() || (SettingsWidget && SettingsWidget->IsInViewport())) return false;
+	return OpenSettings(true);
 }
 
-void AknightPlayerController::OpenSettings(bool bFromMenu)
+UKnightSettingsWidget* AknightPlayerController::GetOpenSettingsWidget() const
+{
+	return SettingsWidget && SettingsWidget->IsInViewport() ? SettingsWidget.Get() : nullptr;
+}
+
+bool AknightPlayerController::OpenSettings(bool bFromMenu)
 {
 	CancelKnockdownPresentation();
 	if (!SettingsWidget)
@@ -183,11 +188,12 @@ void AknightPlayerController::OpenSettings(bool bFromMenu)
 		SettingsWidget = CreateWidget<UKnightSettingsWidget>(this, UKnightSettingsWidget::GetSharedWidgetClass());
 		if (SettingsWidget) SettingsWidget->OnClosed.AddUniqueDynamic(this, &ThisClass::CloseSettings);
 	}
-	if (!SettingsWidget) return;
+	if (!SettingsWidget) return false;
 	bSettingsOpenedFromMenu = bFromMenu;
 	bCursorBeforeSettings = bShowMouseCursor;
 	bSettingsPausedGame = !GetWorld()->IsPaused();
 	// Full screen: the settings screen lays out its own panels.
+	SettingsWidget->SetBackClosesScreen(bFromMenu);
 	SettingsWidget->AddToViewport(100);
 	SettingsWidget->Open();
 	if (bSettingsPausedGame && !SetPause(true)) bSettingsPausedGame = false;
@@ -212,6 +218,7 @@ void AknightPlayerController::OpenSettings(bool bFromMenu)
 	bShowMouseCursor = true;
 	SettingsWidget->FocusSettings();
 	UE_LOG(Logknight, Log, TEXT("Raid settings opened; paused=%d cursor=%d"), GetWorld()->IsPaused(), bShowMouseCursor);
+	return true;
 }
 
 void AknightPlayerController::CloseSettings()

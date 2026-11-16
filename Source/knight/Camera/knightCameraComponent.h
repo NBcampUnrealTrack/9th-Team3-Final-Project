@@ -117,7 +117,56 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Attack Kick", meta=(ClampMin=0.1, Units="s", EditCondition="bAttackCameraKick"))
 	float WindupTimeout = 0.6f;
 
+	/**
+	 * 몬스터에 가까이 붙으면 시야각을 넓히고 카메라를 뒤·위로 뺀다. 거대 몬스터 바로 앞에서 몬스터 다리만 화면을 채우고
+	 * 공격이 안 보이던 문제. 락온 중이면 락온 대상, 아니면 가장 가까운 몬스터를 기준으로 한다(모든 카메라 모드에 같이 적용).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target")
+	bool bCloseTargetFraming = true;
+
+	/** 몬스터 몸(캡슐) 표면까지 거리가 이 안으로 들어오면 보정이 시작된다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target", meta=(ClampMin=0, Units="cm", EditCondition="bCloseTargetFraming"))
+	float CloseTargetStartDistance = 900.f;
+
+	/** 몬스터 몸 표면까지 거리가 이 이하이면 보정이 최대가 된다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target", meta=(ClampMin=0, Units="cm", EditCondition="bCloseTargetFraming"))
+	float CloseTargetFullDistance = 150.f;
+
+	/** 최대로 붙었을 때 더할 시야각. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target", meta=(ClampMin=0, ClampMax=40, Units="deg", EditCondition="bCloseTargetFraming"))
+	float CloseTargetExtraFOV = 10.f;
+
+	/** 최대로 붙었을 때 카메라를 뒤로 빼는 거리. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target", meta=(ClampMin=0, Units="cm", EditCondition="bCloseTargetFraming"))
+	float CloseTargetPullBack = 150.f;
+
+	/** 최대로 붙었을 때 카메라를 올리는 높이. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target", meta=(ClampMin=0, Units="cm", EditCondition="bCloseTargetFraming"))
+	float CloseTargetRaise = 50.f;
+
+	/**
+	 * 몬스터 크기(락온 반지름)가 이 이상이면 보정을 다 주고, 작으면 그 비율만큼만 준다. 작은 몬스터에 붙을 때 화면이 멀어지지 않게.
+	 * 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target", meta=(ClampMin=1, Units="cm", EditCondition="bCloseTargetFraming"))
+	float CloseTargetReferenceRadius = 600.f;
+
+	/** 보정이 따라가는 속도. 작을수록 부드럽지만 늦다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target", meta=(ClampMin=0.1, EditCondition="bCloseTargetFraming"))
+	float CloseTargetBlendSpeed = 3.f;
+
+	/** 락온이 아닐 때 가까운 몬스터를 찾는 반경. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target", meta=(ClampMin=0, Units="cm", EditCondition="bCloseTargetFraming"))
+	float CloseTargetSearchRadius = 3000.f;
+
 private:
+	/** 지금 몬스터에 붙은 정도(0..1, 크기 비율 포함). 몬스터 찾기는 CloseTargetSearchInterval마다 한 번. */
+	float EvaluateCloseTargetAlpha(float DeltaTime);
+	/** 반경 안에서 락온할 수 있는 가장 가까운 몬스터. */
+	static AActor* FindClosestTargetable(const AActor* Owner, float Radius);
+	float SmoothedCloseTarget = 0.f;
+	TWeakObjectPtr<AActor> CachedCloseTarget;
+	double NextCloseTargetSearchTime = 0.0;
 	/** 지금 프레임의 공격 연출 시야각 변화와 앞으로 미는 거리. */
 	void EvaluateAttackKick(float& OutFOV, float& OutPush) const;
 

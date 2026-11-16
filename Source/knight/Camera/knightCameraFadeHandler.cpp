@@ -1,13 +1,19 @@
 #include "Camera/knightCameraFadeHandler.h"
 
+#include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "GameFramework/Character.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Interfaces/TargetableInterface.h"
 #include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "knight.h"
 
 UknightCameraFadeHandler::UknightCameraFadeHandler()
 {
@@ -15,6 +21,7 @@ UknightCameraFadeHandler::UknightCameraFadeHandler()
 	FadeObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_PhysicsBody));
 	FadeObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldDynamic));
 	FadeObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldStatic));
+	MonsterBlockObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_PhysicsBody));
 }
 
 void UknightCameraFadeHandler::UpdateFade(const AActor* ViewOwner, const FVector& PivotLocation, const FVector& CameraLocation, float DeltaTime)
@@ -30,6 +37,12 @@ void UknightCameraFadeHandler::UpdateFade(const AActor* ViewOwner, const FVector
 
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> Occluders;
 	GatherOccluders(ViewOwner, PivotLocation, CameraLocation, Occluders);
+	TSet<AActor*> CoveringMonsters;
+	if (bFadeTargetableActors)
+	{
+		GatherCoveringMonsters(ViewOwner, CameraLocation, CoveringMonsters);
+	}
+	UpdateMonsterCover(CoveringMonsters, DeltaTime, Occluders);
 	bAnyOccluder = !Occluders.IsEmpty();
 
 	for (const TWeakObjectPtr<UPrimitiveComponent>& Occluder : Occluders)
@@ -85,6 +98,12 @@ void UknightCameraFadeHandler::RestoreAll()
 		}
 	}
 	FadedComponents.Reset();
+	for (FknightCameraGhostedMesh& Entry : GhostedMeshes)
+	{
+		RestoreGhost(Entry);
+	}
+	GhostedMeshes.Reset();
+	MonsterCover.Reset();
 	bAnyOccluder = false;
 	OcclusionAmount = 0.f;
 }
@@ -105,50 +124,197 @@ void UknightCameraFadeHandler::GatherOccluders(const AActor* ViewOwner, const FV
 	}
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(knightCameraFade), false, ViewOwner);
 
-	TArray<UPrimitiveComponent*> Candidates;
-	TArray<FHitResult> Hits;
-	World->SweepMultiByObjectType(Hits, CameraLocation, PivotLocation, FQuat::Identity, ObjectParams, FCollisionShape::MakeSphere(ProbeRadius), QueryParams);
-	for (const FHitResult& Hit : Hits)
+	// 피벗(가슴 높이) 한 줄만 보면 머리·다리를 가리는 바위를 놓쳐 캐릭터가 바위에 가려 보였다.
+	// 피벗 + 머리 + 무릎, 세 점으로 스윕한다(캡슐 높이 기준).
+	TArray<FVector, TInlineAllocator<3>> TargetPoints;
+	TargetPoints.Add(PivotLocation);
+	float BodyRadius = 0.f;
+	if (const ACharacter* const Character = Cast<ACharacter>(ViewOwner))
 	{
-		Candidates.Add(Hit.GetComponent());
+		if (const UCapsuleComponent* const Capsule = Character->GetCapsuleComponent())
+		{
+			const FVector Center = Capsule->GetComponentLocation();
+			const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+			BodyRadius = Capsule->GetScaledCapsuleRadius();
+			TargetPoints.Add(Center + FVector::UpVector * HalfHeight * BodyProbeTopRatio);
+			TargetPoints.Add(Center - FVector::UpVector * HalfHeight * BodyProbeBottomRatio);
+		}
 	}
+
+	TArray<UPrimitiveComponent*> Candidates;
+	for (const FVector& Point : TargetPoints)
+	{
+		// 스윕을 캐릭터 몸 앞에서 멈춘다. 끝까지 가면 스윕 구가 캐릭터 바로 옆·뒤에 붙은 바위까지 닿아,
+		// 카메라와 캐릭터 사이가 아닌데도 반투명한 채로 남았다.
+		const FVector ToPoint = Point - CameraLocation;
+		const float Length = ToPoint.Size();
+		const float StopShort = BodyRadius + ProbeRadius;
+		if (Length <= StopShort + 1.f)
+		{
+			continue;
+		}
+		const FVector End = CameraLocation + ToPoint / Length * (Length - StopShort);
+		TArray<FHitResult> Hits;
+		World->SweepMultiByObjectType(Hits, CameraLocation, End, FQuat::Identity, ObjectParams, FCollisionShape::MakeSphere(ProbeRadius), QueryParams);
+		for (const FHitResult& Hit : Hits)
+		{
+			Candidates.Add(Hit.GetComponent());
+		}
+	}
+	// 카메라 근처 겹침은 몬스터·태그 소품만(카메라 옆에 있을 뿐 가리지 않는 바위까지 흐려지던 문제).
 	if (CameraProximityRadius > 0.f)
 	{
 		TArray<FOverlapResult> Overlaps;
 		World->OverlapMultiByObjectType(Overlaps, CameraLocation, FQuat::Identity, ObjectParams, FCollisionShape::MakeSphere(CameraProximityRadius), QueryParams);
 		for (const FOverlapResult& Overlap : Overlaps)
 		{
-			Candidates.Add(Overlap.GetComponent());
+			UPrimitiveComponent* const Component = Overlap.GetComponent();
+			const AActor* const Actor = Component ? Component->GetOwner() : nullptr;
+			if (Actor && ((bFadeTargetableActors && Cast<ITargetableInterface>(Actor))
+				|| (!FadeTag.IsNone() && (Actor->ActorHasTag(FadeTag) || Component->ComponentHasTag(FadeTag)))))
+			{
+				Candidates.Add(Component);
+			}
 		}
 	}
 
-	TSet<const AActor*> WholeActorsAdded;
 	for (UPrimitiveComponent* const Component : Candidates)
 	{
 		AActor* const Actor = Component ? Component->GetOwner() : nullptr;
-		if (!Actor || !ShouldFade(Actor, Component, ViewOwner))
+		// 몬스터는 GatherCoveringMonsters가 실제로 가리는지 따로 본다. 여기서는 태그 단 소품만.
+		if (!Actor || Cast<ITargetableInterface>(Actor) || !ShouldFade(Actor, Component, ViewOwner))
 		{
-			continue;
-		}
-		// Monsters fade as a whole (body, armor, weapons); tagged props fade per component.
-		if (bFadeTargetableActors && Cast<ITargetableInterface>(Actor))
-		{
-			if (!WholeActorsAdded.Contains(Actor))
-			{
-				WholeActorsAdded.Add(Actor);
-				TArray<UPrimitiveComponent*> ActorPrimitives;
-				Actor->GetComponents<UPrimitiveComponent>(ActorPrimitives);
-				for (UPrimitiveComponent* const Primitive : ActorPrimitives)
-				{
-					if (Primitive->IsVisible())
-					{
-						OutOccluders.Add(Primitive);
-					}
-				}
-			}
 			continue;
 		}
 		OutOccluders.Add(Component);
+	}
+}
+
+void UknightCameraFadeHandler::GatherCoveringMonsters(const AActor* ViewOwner, const FVector& CameraLocation, TSet<AActor*>& OutMonsters) const
+{
+	const ACharacter* const Knight = Cast<ACharacter>(ViewOwner);
+	UWorld* const World = ViewOwner ? ViewOwner->GetWorld() : nullptr;
+	const UCapsuleComponent* const Capsule = Knight ? Knight->GetCapsuleComponent() : nullptr;
+	if (!World || !Capsule || MonsterBlockObjectTypes.IsEmpty())
+	{
+		return;
+	}
+	FCollisionObjectQueryParams ObjectParams;
+	for (const TEnumAsByte<EObjectTypeQuery>& ObjectType : MonsterBlockObjectTypes)
+	{
+		ObjectParams.AddObjectTypesToQuery(UEngineTypes::ConvertToCollisionChannel(ObjectType));
+	}
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(knightCameraFadeMonster), false, ViewOwner);
+
+	auto IsMonster = [ViewOwner](const AActor* Actor)
+	{
+		return Actor && Actor != ViewOwner && Cast<ITargetableInterface>(Actor) != nullptr;
+	};
+
+	// 카메라가 몸 안에 들어갔으면 화면이 몸속으로 덮인다.
+	if (MonsterCameraInsideRadius > 0.f)
+	{
+		TArray<FOverlapResult> Overlaps;
+		World->OverlapMultiByObjectType(Overlaps, CameraLocation, FQuat::Identity, ObjectParams, FCollisionShape::MakeSphere(MonsterCameraInsideRadius), QueryParams);
+		for (const FOverlapResult& Overlap : Overlaps)
+		{
+			if (AActor* const Actor = Overlap.GetActor(); IsMonster(Actor))
+			{
+				OutMonsters.Add(Actor);
+			}
+		}
+	}
+
+	// 기사 몸의 표본 5곳: 가슴, 머리, 발, 화면에서 본 좌우.
+	const FVector Center = Capsule->GetComponentLocation();
+	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, (Center - CameraLocation).GetSafeNormal2D());
+	const FVector Samples[] = {
+		Center,
+		Center + FVector::UpVector * HalfHeight * 0.75f,
+		Center - FVector::UpVector * HalfHeight * 0.7f,
+		Center + Right * Radius * 0.9f,
+		Center - Right * Radius * 0.9f,
+	};
+	TMap<AActor*, int32> BlockedCount;
+	TArray<FHitResult> Hits;
+	for (const FVector& Sample : Samples)
+	{
+		Hits.Reset();
+		World->LineTraceMultiByObjectType(Hits, CameraLocation, Sample, ObjectParams, QueryParams);
+		TSet<AActor*> CountedThisRay;
+		for (const FHitResult& Hit : Hits)
+		{
+			AActor* const Actor = Hit.GetActor();
+			// 피격 바디는 보이는 몸보다 통통해서, 카메라가 배 밑이나 다리 사이에 있으면 바디 안에서 선이 시작한다. 그런 접촉은 가림이 아니다.
+			if (Hit.bStartPenetrating)
+			{
+				continue;
+			}
+			if (IsMonster(Actor) && !CountedThisRay.Contains(Actor))
+			{
+				CountedThisRay.Add(Actor);
+				++BlockedCount.FindOrAdd(Actor);
+			}
+		}
+	}
+	for (const TPair<AActor*, int32>& Entry : BlockedCount)
+	{
+		UE_LOG(LogknightCamera, VeryVerbose, TEXT("Camera fade: %s blocks %d/5 samples%s."), *GetNameSafe(Entry.Key), Entry.Value,
+			OutMonsters.Contains(Entry.Key) ? TEXT(" (camera inside)") : TEXT(""));
+		if (Entry.Value >= MinBlockedSamples)
+		{
+			OutMonsters.Add(Entry.Key);
+		}
+	}
+}
+
+void UknightCameraFadeHandler::UpdateMonsterCover(const TSet<AActor*>& Covering, float DeltaTime, TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutOccluders)
+{
+	for (AActor* const Actor : Covering)
+	{
+		MonsterCover.FindOrAdd(Actor);
+	}
+	for (auto It = MonsterCover.CreateIterator(); It; ++It)
+	{
+		AActor* const Actor = It.Key().Get();
+		if (!Actor)
+		{
+			It.RemoveCurrent();
+			continue;
+		}
+		FMonsterCover& Cover = It.Value();
+		if (Covering.Contains(Actor))
+		{
+			Cover.CoveredTime += DeltaTime;
+			Cover.ClearTime = 0.f;
+			Cover.bFading |= Cover.CoveredTime >= MonsterFadeDelay;
+		}
+		else
+		{
+			Cover.ClearTime += DeltaTime;
+			Cover.CoveredTime = 0.f;
+			if (Cover.ClearTime >= MonsterClearDelay)
+			{
+				It.RemoveCurrent();
+				continue;
+			}
+		}
+		if (!Cover.bFading)
+		{
+			continue;
+		}
+		// 몬스터는 몸 전체(갑옷, 무기, 부속 메시)를 함께 흐린다.
+		TArray<UPrimitiveComponent*> Primitives;
+		Actor->GetComponents<UPrimitiveComponent>(Primitives);
+		for (UPrimitiveComponent* const Primitive : Primitives)
+		{
+			if (Primitive->IsVisible())
+			{
+				OutOccluders.Add(Primitive);
+			}
+		}
 	}
 }
 
@@ -162,14 +328,138 @@ bool UknightCameraFadeHandler::ShouldFade(const AActor* Actor, const UPrimitiveC
 	{
 		return true;
 	}
-	return !FadeTag.IsNone() && (Actor->ActorHasTag(FadeTag) || Component->ComponentHasTag(FadeTag));
+	if (!FadeTag.IsNone() && (Actor->ActorHasTag(FadeTag) || Component->ComponentHasTag(FadeTag)))
+	{
+		return true;
+	}
+	return IsPassThroughOccluder(Component, ViewOwner);
 }
 
-void UknightCameraFadeHandler::ApplyOpacity(UPrimitiveComponent* Component, float Opacity) const
+bool UknightCameraFadeHandler::IsPassThroughOccluder(const UPrimitiveComponent* Component, const AActor* ViewOwner) const
 {
-	if (FadeMode == EknightCameraFadeMode::DitherFade && !FadeParameterName.IsNone())
+	// 숨기기 모드는 순간적으로 사라지므로, 바위·지형은 반투명(유령·디더) 모드에서만 뚫고 지나간다.
+	const bool bGhost = FadeMode == EknightCameraFadeMode::GhostMaterial && GhostMaterial;
+	const bool bDither = FadeMode == EknightCameraFadeMode::DitherFade && !FadeParameterName.IsNone();
+	if (!bFadeStaticMeshes || (!bGhost && !bDither))
 	{
-		Component->SetScalarParameterForCustomPrimitiveData(FadeParameterName, Opacity);
+		return false;
+	}
+	const UStaticMeshComponent* const Mesh = Cast<UStaticMeshComponent>(Component);
+	const AActor* const Owner = Mesh ? Mesh->GetOwner() : nullptr;
+	if (!Owner || !Mesh->IsVisible() || Owner == ViewOwner || (ViewOwner && Owner->IsAttachedTo(ViewOwner)) || Cast<ITargetableInterface>(Owner))
+	{
+		return false;
+	}
+	const FBoxSphereBounds& Bounds = Mesh->Bounds;
+	if (MaxStaticFadeRadius > 0.f && Bounds.SphereRadius > MaxStaticFadeRadius)
+	{
+		return false;
+	}
+	// 발밑 바닥은 흐리게 하지 않는다(카메라가 낮게 깔리면 카메라 근처 겹침에 바닥이 걸린다). 윗면이 몸 가운데보다 낮으면 바닥으로 본다.
+	if (ViewOwner && Bounds.Origin.Z + Bounds.BoxExtent.Z < ViewOwner->GetActorLocation().Z)
+	{
+		return false;
+	}
+	const int32 NumMaterials = Mesh->GetNumMaterials();
+	if (NumMaterials == 0)
+	{
+		return false;
+	}
+	if (bGhost)
+	{
+		// 유령 머티리얼은 원래 머티리얼과 상관없이 입힐 수 있다.
+		return true;
+	}
+	for (int32 Index = 0; Index < NumMaterials; ++Index)
+	{
+		if (!MaterialSupportsFade(Mesh->GetMaterial(Index)))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+bool UknightCameraFadeHandler::MaterialSupportsFade(UMaterialInterface* Material) const
+{
+	if (!Material)
+	{
+		return false;
+	}
+	if (const bool* const Cached = FadeSupportCache.Find(Material))
+	{
+		return *Cached;
+	}
+	float DefaultValue = 0.f;
+	const bool bSupports = Material->GetScalarParameterValue(FHashedMaterialParameterInfo(FadeParameterName), DefaultValue);
+	FadeSupportCache.Add(Material, bSupports);
+	return bSupports;
+}
+
+void UknightCameraFadeHandler::ApplyOpacity(UPrimitiveComponent* Component, float Opacity)
+{
+	if (FadeMode == EknightCameraFadeMode::GhostMaterial && ApplyGhost(Component, Opacity))
+	{
+		return;
+	}
+	if (FadeMode != EknightCameraFadeMode::HideFromView && !FadeParameterName.IsNone())
+	{
+		// 머티리얼은 '흐려진 정도'를 읽는다(기본 0 = 그대로 보임).
+		Component->SetScalarParameterForCustomPrimitiveData(FadeParameterName, 1.f - Opacity);
+	}
+}
+
+bool UknightCameraFadeHandler::ApplyGhost(UPrimitiveComponent* Component, float Opacity)
+{
+	UStaticMeshComponent* const Mesh = Cast<UStaticMeshComponent>(Component);
+	// 몬스터에 붙은 스태틱 메시는 몸(스켈레탈)과 같이 디더로 흐린다(한 몸에 유령·디더가 섞이지 않게).
+	if (!Mesh || !GhostMaterial || Cast<ITargetableInterface>(Mesh->GetOwner()))
+	{
+		return false;
+	}
+	const int32 Existing = GhostedMeshes.IndexOfByPredicate([Component](const FknightCameraGhostedMesh& Entry) { return Entry.Component.Get() == Component; });
+	if (Opacity >= 0.999f)
+	{
+		if (Existing != INDEX_NONE)
+		{
+			RestoreGhost(GhostedMeshes[Existing]);
+			GhostedMeshes.RemoveAtSwap(Existing);
+		}
+		return true;
+	}
+
+	FknightCameraGhostedMesh* Entry = Existing != INDEX_NONE ? &GhostedMeshes[Existing] : nullptr;
+	if (!Entry)
+	{
+		// 원래 덮어쓰기를 기억하고 모든 칸을 유령 머티리얼 하나로 바꾼다(메시 에셋의 머티리얼은 그대로).
+		Entry = &GhostedMeshes.AddDefaulted_GetRef();
+		Entry->Component = Component;
+		Entry->Ghost = UMaterialInstanceDynamic::Create(GhostMaterial, Mesh);
+		const int32 NumMaterials = Mesh->GetNumMaterials();
+		for (int32 Index = 0; Index < NumMaterials; ++Index)
+		{
+			// 지금 보이는 머티리얼(덮어쓰기·다이내믹 머티리얼 포함)을 그대로 기억했다가 되돌린다.
+			Entry->OriginalOverrides.Add(Mesh->GetMaterial(Index));
+			Mesh->SetMaterial(Index, Entry->Ghost);
+		}
+	}
+	if (Entry->Ghost && !GhostOpacityParameter.IsNone())
+	{
+		Entry->Ghost->SetScalarParameterValue(GhostOpacityParameter, Opacity);
+	}
+	return true;
+}
+
+void UknightCameraFadeHandler::RestoreGhost(FknightCameraGhostedMesh& Entry)
+{
+	UStaticMeshComponent* const Mesh = Cast<UStaticMeshComponent>(Entry.Component.Get());
+	if (!Mesh)
+	{
+		return;
+	}
+	for (int32 Index = 0; Index < Entry.OriginalOverrides.Num(); ++Index)
+	{
+		Mesh->SetMaterial(Index, Entry.OriginalOverrides[Index]);
 	}
 }
 

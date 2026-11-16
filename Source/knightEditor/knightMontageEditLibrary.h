@@ -6,7 +6,10 @@
 
 class UAnimMontage;
 class UMaterial;
+class UMaterialInterface;
+class UNiagaraSystem;
 class UAnimSequenceBase;
+class USkeleton;
 
 /**
  * 몽타주 편집 도구(에디터 전용). Python에서 부른다(unreal.knightMontageEditLibrary). 저장은 호출한 쪽.
@@ -60,4 +63,18 @@ public:
 	/** 위와 같고 스칼라 파라미터용. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Editor")
 	static bool SetMaterialScalarDefault(UMaterial* Material, FName ParameterName, float Value);
+
+	/**
+	 * 나이아가라 이펙트의 스프라이트·리본 렌더러 중 From 머티리얼을 쓰는 것을 To로 바꾼다. 바꾼 렌더러 개수를 돌려준다.
+	 * Python에서는 이미터 안의 렌더러에 닿을 수 없어서 만들었다. 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Editor")
+	static int32 ReplaceNiagaraRendererMaterial(UNiagaraSystem* System, UMaterialInterface* From, UMaterialInterface* To);
+
+	/**
+	 * Skeleton에 소켓을 추가한다(이미 있으면 위치·회전만 바꾼다). Location·Rotation은 Bone 공간(메시 스케일 적용 전 값).
+	 * Python에서는 USkeletalMeshSocket의 SocketName·BoneName이 읽기 전용이라 직접 만들 수 없다. 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Montage")
+	static bool AddSkeletonSocket(USkeleton* Skeleton, FName SocketName, FName BoneName, FVector Location, FRotator Rotation);
 };

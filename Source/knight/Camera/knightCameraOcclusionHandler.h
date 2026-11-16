@@ -5,6 +5,8 @@
 #include "UObject/Object.h"
 #include "knightCameraOcclusionHandler.generated.h"
 
+class UknightCameraFadeHandler;
+
 /**
  * Keeps the camera out of walls: sweeps from the pivot to the desired camera location and pulls the
  * camera in to the first blocking hit, easing back out once clear.
@@ -12,6 +14,7 @@
  * Lock-on targets (ITargetableInterface actors, i.e. monsters) are ignored. Pulling the camera in front
  * of a giant monster's leg every time it walks past would be worse than seeing through it;
  * UknightCameraFadeHandler fades or hides the monster instead.
+ * 바위·지형도 FadeHandler가 반투명하게 할 수 있는 것(IsPassThroughOccluder)이면 당기지 않고 뚫고 지나간다.
  */
 UCLASS(EditInlineNew, DefaultToInstanced)
 class KNIGHT_API UknightCameraOcclusionHandler : public UObject
@@ -19,8 +22,9 @@ class KNIGHT_API UknightCameraOcclusionHandler : public UObject
 	GENERATED_BODY()
 
 public:
-	/** Returns the camera location after occlusion. */
-	FVector ResolveCameraLocation(const AActor* ViewOwner, const FVector& Pivot, const FVector& DesiredLocation, float DeltaTime);
+	/** Returns the camera location after occlusion. FadeHandler가 있으면 그것이 반투명하게 할 메시는 카메라를 막지 않는다. */
+	FVector ResolveCameraLocation(const AActor* ViewOwner, const FVector& Pivot, const FVector& DesiredLocation, float DeltaTime,
+		const UknightCameraFadeHandler* FadeHandler = nullptr);
 
 	/** 벽에 막혀 카메라가 당겨진 만큼 넓힐 시야각(도). 카메라 컴포넌트가 모드의 시야각에 더한다. */
 	float GetCloseUpExtraFOV() const { return CloseUpExtraFOV * SmoothedCloseUp; }
@@ -38,6 +42,13 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category="Occlusion")
 	bool bIgnoreTargetableActors = true;
+
+	/**
+	 * 반투명해지는 바위라도 카메라 자리가 바위 안이거나 표면에서 (ProbeRadius x 이 값) 안이면 바위 앞으로 당긴다.
+	 * 카메라가 바위 안에 들어가면 바위가 통째로 안 보이고, 표면에 바짝 붙으면 화면이 바위 속으로 잘려 보인다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Occlusion", meta=(ClampMin=1))
+	float PassThroughSurfaceMarginScale = 2.f;
 
 	/**
 	 * 게임에서 보이지 않는 충돌(맵 경계 볼륨·투명벽)은 무시한다. 맵 끝에서 보이지도 않는 벽에 카메라가

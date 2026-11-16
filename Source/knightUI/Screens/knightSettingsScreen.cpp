@@ -320,6 +320,7 @@ void UknightSettingsScreen::HandleFocusRequested()
 
 bool UknightSettingsScreen::HandleBackRequested()
 {
+	if (bBackClosesScreen) return false;
 	if (!bRowsLevel && !IsFooterFocused())
 	{
 		return false;

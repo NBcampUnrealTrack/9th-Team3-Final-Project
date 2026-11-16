@@ -165,6 +165,11 @@ void UknightGameplayAbility_MonsterMeleeAttack::HandleMontageFinished()
 void UknightGameplayAbility_MonsterMeleeAttack::HandleMeleeHit(FGameplayEventData Payload)
 {
 	const FHitResult* const Hit = Payload.TargetData.Num() > 0 && Payload.TargetData.Get(0) ? Payload.TargetData.Get(0)->GetHitResult() : nullptr;
+	// 바위 뒤의 대상은 바위가 막는다(이동이 바위에 막히는 것과 같다).
+	if (Hit && Hit->GetActor() && IsBlockedByRock(*Hit->GetActor()))
+	{
+		return;
+	}
 	if (Hit)
 	{
 		const EknightHitOutcome Outcome = UknightCombatLibrary::ApplyMeleeHit(GetAvatarActorFromActorInfo(), *Hit, HitParams);

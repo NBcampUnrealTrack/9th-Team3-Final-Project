@@ -228,7 +228,7 @@ void UknightGameplayAbility_MonsterLeapAttack::ApplyHits()
 	const FVector Anchor = Mesh && !HitSocket.IsNone() && Mesh->DoesSocketExist(HitSocket) ? Mesh->GetSocketLocation(HitSocket) : Avatar->GetActorLocation();
 	const FVector Center = Anchor + Avatar->GetActorQuat().RotateVector(HitOffset);
 	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(HitRadius), HitParams, HitActors,
-		[](const AActor&) { return true; },
+		[this](const AActor& Target) { return !IsBlockedByRock(Target); },
 		[this](AActor& Target, EknightHitOutcome Outcome) { HandleGuardPush(Target, Outcome); });
 	CheckNearMiss(Center, HitRadius, HitActors);
 

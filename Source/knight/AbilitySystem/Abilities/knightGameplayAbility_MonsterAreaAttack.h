@@ -172,6 +172,14 @@ protected:
 	float AimSweepMaxYaw = 45.f;
 
 	/**
+	 * 예열(WindupTime)이 끝나기 이만큼 전부터 고개를 타깃 쪽으로 돌리기 시작한다. 공격 중에는 Look At 노드가 풀려 있어서,
+	 * 0이면 불을 뿜는 순간 고개가 정면에서 출발하고 BlendTime 동안 세기가 다시 오른다. 판정과 바닥 이펙트는 그대로 WindupTime부터다.
+	 * 정해진 호(bAimSweepArc)는 호의 시작 방향으로 미리 돌린다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=0, Units="s", EditCondition="bAimSweep"))
+	float AimSweepLeadTime = 0.f;
+
+	/**
 	 * 켜면 타깃을 따라가는 대신 정해진 호를 쓴다(전방위 브레스). 쓸기를 시작할 때 타깃 쪽(없으면 몸 정면)을 0으로 두고, ActiveTime 동안
 	 * 월드 방향을 AimSweepArcFrom에서 AimSweepArcTo도까지 고르게 옮긴다(+가 오른쪽). bAimFromAreaSocket이면 소켓이 실제로 보는 방향을
 	 * 재어 애니의 몸 회전(루트 모션)이나 고개 움직임이 있어도 소켓이 그 방향을 보도록 고개 각도를 맞춘다. AimSweepMaxYaw를 넘지 않는다.

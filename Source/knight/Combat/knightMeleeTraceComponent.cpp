@@ -181,6 +181,19 @@ void UknightMeleeTraceComponent::StartSwingTrail(FActiveTrace& Trace) const
 			{
 				RefFX->SetWorldLocationAndRotation(Center, TrailRot);
 				RefFX->SetVariableFloat(TEXT("User.Width"), Length * SwingTrailWidthScale * WidthMultiplier);
+				// 굴절 꼬리가 칼자국보다 오래 남으면 칼자국 뒤가 뿌옇게 번져 보여서 같은 시간·빈도로 맞춘다.
+				if (TrailLife > 0.f)
+				{
+					RefFX->SetVariableFloat(TEXT("User.Life"), TrailLife);
+				}
+				if (SwingTrailFollowRate > 0.f)
+				{
+					RefFX->SetVariableFloat(TEXT("User.FollowRate"), SwingTrailFollowRate);
+				}
+				if (!FMath::IsNearlyZero(RefractionTrailStrength))
+				{
+					RefFX->SetVariableFloat(TEXT("User.Refraction"), RefractionTrailStrength);
+				}
 				RefFX->Activate(true);
 				Trace.RefractionFX = RefFX;
 			}

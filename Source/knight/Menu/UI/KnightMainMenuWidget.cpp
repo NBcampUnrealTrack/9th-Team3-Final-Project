@@ -16,6 +16,7 @@
 #include "Progression/knightProgressionSubsystem.h"
 #include "Raid/knightRaidDefinition.h"
 #include "Raid/knightRaidSubsystem.h"
+#include "Raid/knightRaidTypes.h"
 #include "Progression/knightSaveSubsystem.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBoxSlot.h"
@@ -1292,11 +1293,6 @@ namespace
 		return FText::FromString(FString::Printf(TEXT("%02d:%02d"), Whole / 60, Whole % 60));
 	}
 
-	FText FormatRecord(float Seconds)
-	{
-		const int32 Hundredths = FMath::Max(0, FMath::RoundToInt(Seconds * 100.f));
-		return FText::FromString(FString::Printf(TEXT("%02d:%02d.%02d"), Hundredths / 6000, (Hundredths / 100) % 60, Hundredths % 100));
-	}
 }
 
 void UKnightMainMenuWidget::RefreshStageDetails()
@@ -1315,7 +1311,7 @@ void UKnightMainMenuWidget::RefreshStageDetails()
 
 	const UknightProgressionSubsystem* const Progression = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
 	const float Best = Progression ? Progression->GetBestClearTime(SelectedStageId) : 0.f;
-	if (Text_StageRecord) Text_StageRecord->SetText(Best > 0.f ? FormatRecord(Best) : LOCTEXT("NoRecord", "기록 없음"));
+	if (Text_StageRecord) Text_StageRecord->SetText(Best > 0.f ? knightRaidTime::FormatClearTime(Best) : LOCTEXT("NoRecord", "기록 없음"));
 
 	if (Img_StageThumbnail)
 	{
