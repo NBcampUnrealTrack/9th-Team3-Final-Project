@@ -6,6 +6,19 @@
 #include "knightInventoryTypes.h"
 #include "knightRaidTypes.generated.h"
 
+namespace knightRaidTime
+{
+	/**
+	 * 레이드 시간을 "분:초.백분초"(00:00.00)로. 토벌 판독 창, 결과 화면(소요·최고 기록), 로비 최고 기록이 모두 이 함수 하나를 쓴다.
+	 * 백분초 아래는 버린다(스톱워치처럼 아직 지나지 않은 시간을 보이지 않는다). 화면마다 반올림·버림이 달라 0.01초가 어긋났었다.
+	 */
+	inline FText FormatClearTime(float Seconds)
+	{
+		const int32 Centiseconds = FMath::Max(0, FMath::FloorToInt32(Seconds * 100.f));
+		return FText::FromString(FString::Printf(TEXT("%02d:%02d.%02d"), Centiseconds / 6000, (Centiseconds / 100) % 60, Centiseconds % 100));
+	}
+}
+
 /** Where a raid is. Explore and Combat alternate as the monster finds and loses the Knight. */
 UENUM(BlueprintType)
 enum class EknightRaidPhase : uint8

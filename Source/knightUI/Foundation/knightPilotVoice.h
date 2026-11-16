@@ -46,6 +46,7 @@ private:
 
 	UFUNCTION()
 	void HandleRaidPhaseChanged(EknightRaidPhase OldPhase, EknightRaidPhase NewPhase);
+	bool IsRaidOver() const;
 	void HandleFinishStageChanged(EknightRaidFinishStage Stage);
 
 	void Play(const TSoftObjectPtr<USoundBase>& Voice, bool bUrgent = false) const;

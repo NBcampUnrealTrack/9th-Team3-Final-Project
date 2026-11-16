@@ -38,8 +38,7 @@ UknightRaidResultScreen::UknightRaidResultScreen(const FObjectInitializer& Objec
 
 FText UknightRaidResultScreen::FormatRaidTime(float Seconds)
 {
-	const int32 Centiseconds = FMath::Max(0, FMath::FloorToInt(Seconds * 100.f));
-	return FText::FromString(FString::Printf(TEXT("%02d:%02d.%02d"), Centiseconds / 6000, (Centiseconds / 100) % 60, Centiseconds % 100));
+	return knightRaidTime::FormatClearTime(Seconds);
 }
 
 FText UknightRaidResultScreen::GetFailReasonText(EknightRaidFailReason Reason)

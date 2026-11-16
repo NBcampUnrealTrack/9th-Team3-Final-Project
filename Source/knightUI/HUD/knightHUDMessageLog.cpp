@@ -6,6 +6,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
+#include "Foundation/knightUISettings.h"
 #include "Foundation/knightUISubsystem.h"
 #include "knightAudioSubsystem.h"
 #include "Monster/knightMonsterCrystalSubsystem.h"
@@ -78,11 +79,17 @@ void UknightHUDMessageLog::HandleVoiceStarted(USoundBase* Voice)
 	{
 		return;
 	}
+	// 전투가 끝난 뒤에는 토벌 성공 음성의 자막만 띄운다(끝나기 전에 줄 서 있던 음성은 오디오 쪽에서도 비운다).
+	const bool bFinishVoice = GetDefault<UknightUISettings>()->RaidSuccessVoice.ToSoftObjectPath() == FSoftObjectPath(Voice);
+	if (bFinishOnly && !bFinishVoice)
+	{
+		return;
+	}
 	const FSoftObjectPath Path(Voice);
 	if (const FknightVoiceSubtitle* const Subtitle = Messages->VoiceSubtitles.FindByPredicate(
 		[&Path](const FknightVoiceSubtitle& Each) { return Each.Voice.ToSoftObjectPath() == Path; }))
 	{
-		AddLine(Subtitle->Line, false);
+		AddLineInternal(Subtitle->Line, false);
 	}
 }
 
@@ -117,7 +124,47 @@ void UknightHUDMessageLog::AddMonsterReadoutLine(EknightMonsterReadout Type, con
 	AddLine(Line, false);
 }
 
+void UknightHUDMessageLog::BeginFinish()
+{
+	if (bFinishOnly)
+	{
+		return;
+	}
+	bFinishOnly = true;
+	ClearLines();
+}
+
+void UknightHUDMessageLog::ClearLines()
+{
+	if (Box_Lines)
+	{
+		Box_Lines->ClearChildren();
+	}
+	Lines.Reset();
+	SlideOffset = 0.f;
+	SlideSpeed = 0.f;
+	if (Ticker.IsValid())
+	{
+		FTSTicker::RemoveTicker(Ticker);
+		Ticker.Reset();
+	}
+}
+
+void UknightHUDMessageLog::AddFinishLine(const FText& Text, bool bSystem)
+{
+	AddLineInternal(Text, bSystem);
+}
+
 void UknightHUDMessageLog::AddLine(const FText& Text, bool bSystem)
+{
+	// 판독·기믹·부위 알림 등 전투 중 대사는 전투가 끝나면 받지 않는다.
+	if (!bFinishOnly)
+	{
+		AddLineInternal(Text, bSystem);
+	}
+}
+
+void UknightHUDMessageLog::AddLineInternal(const FText& Text, bool bSystem)
 {
 	if (!Box_Lines || Text.IsEmpty())
 	{

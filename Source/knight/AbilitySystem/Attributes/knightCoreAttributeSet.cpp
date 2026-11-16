@@ -4,6 +4,8 @@
 #include "GameplayEffectExtension.h"
 #include "Engine/World.h"
 #include "Cheats/KnightCheatSubsystem.h"
+#include "GameFramework/Pawn.h"
+#include "Raid/knightRaidGameState.h"
 
 UknightCoreAttributeSet::UknightCoreAttributeSet()
 {
@@ -95,6 +97,19 @@ void UknightCoreAttributeSet::PostAttributeChange(const FGameplayAttribute& Attr
 	}
 }
 
+namespace
+{
+	/** 토벌이 확정된 뒤(처치 연출, 결과 화면, 귀환)에는 플레이어 기체가 피해를 받지 않는다. 남은 장판이나 결정 폭발이 끝난 승리를 실패로 뒤집지 않게 한다. */
+	bool IsRaidWonFor(const AActor* Owner)
+	{
+		const APawn* const Pawn = Cast<APawn>(Owner);
+		const UWorld* const World = Pawn && Pawn->IsPlayerControlled() ? Pawn->GetWorld() : nullptr;
+		const AknightRaidGameState* const Raid = World ? World->GetGameState<AknightRaidGameState>() : nullptr;
+		const EknightRaidPhase Phase = Raid ? Raid->GetRaidPhase() : EknightRaidPhase::None;
+		return Phase == EknightRaidPhase::Success || Phase == EknightRaidPhase::Returning;
+	}
+}
+
 void UknightCoreAttributeSet::PostGameplayEffectExecute(const FGameplayEffectModCallbackData& Data)
 {
 	Super::PostGameplayEffectExecute(Data);
@@ -107,7 +122,7 @@ void UknightCoreAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMod
 	{
 		const float LocalDamage = GetDamage();
 		SetDamage(0.f);
-		if (LocalDamage > 0.f)
+		if (LocalDamage > 0.f && !IsRaidWonFor(GetOwningActor()))
 		{
 			RecordHit();
 			const UWorld* const World = GetWorld();
@@ -133,7 +148,8 @@ void UknightCoreAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMod
 	{
 		const float LocalPoiseDamage = GetPoiseDamage();
 		SetPoiseDamage(0.f);
-		if (LocalPoiseDamage > 0.f)
+		// 같은 타격의 피해로 이미 죽었으면 자세 붕괴(경직·그로기)를 만들지 않는다. 사망이 먼저다.
+		if (LocalPoiseDamage > 0.f && !bOutOfHealth && GetHealth() > 0.f && !IsRaidWonFor(GetOwningActor()))
 		{
 			RecordHit();
 			const float OldPoise = GetPoise();

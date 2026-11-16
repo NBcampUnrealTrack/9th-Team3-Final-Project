@@ -86,7 +86,7 @@ void UknightHUDLockOnMarker::RefreshLockState()
 {
 	const UknightVM_PlayerStatus* const VM = ViewModel.Get();
 	const UknightTargetLockComponent* const TargetLock = FindTargetLock();
-	AActor* const Target = VM && VM->IsLockedOn() && TargetLock ? TargetLock->GetLockedTarget() : nullptr;
+	AActor* const Target = VM && VM->IsLockedOn() && TargetLock && IsShowableTarget(TargetLock->GetLockedTarget()) ? TargetLock->GetLockedTarget() : nullptr;
 
 	if (!Target)
 	{
@@ -133,6 +133,12 @@ void UknightHUDLockOnMarker::RefreshLockState()
 	ApplyAnimation();
 }
 
+bool UknightHUDLockOnMarker::IsShowableTarget(AActor* Target)
+{
+	return Target && (!Target->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass())
+		|| ITargetableInterface::Execute_CanBeTargeted(Target));
+}
+
 void UknightHUDLockOnMarker::RefreshPart()
 {
 	const UknightVM_PlayerStatus* const VM = ViewModel.Get();
@@ -166,7 +172,7 @@ void UknightHUDLockOnMarker::RefreshPart()
 void UknightHUDLockOnMarker::HandleLockedPartConditionChanged(EknightPartCondition NewCondition)
 {
 	FlashElapsed = 0.f;
-	if (PartConditionSound && ShownTarget.IsValid())
+	if (PartConditionSound && IsShowableTarget(ShownTarget.Get()))
 	{
 		UGameplayStatics::PlaySound2D(this, PartConditionSound);
 	}
@@ -187,7 +193,7 @@ void UknightHUDLockOnMarker::TickMarker(UWorld* World, ELevelTick TickType, floa
 	{
 		return;
 	}
-	if (!ShownTarget.IsValid())
+	if (!IsShowableTarget(ShownTarget.Get()))
 	{
 		StopTicking();
 		SetVisibility(ESlateVisibility::Collapsed);

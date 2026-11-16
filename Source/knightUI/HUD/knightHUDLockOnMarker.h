@@ -39,6 +39,9 @@ public:
 	 */
 	bool GetPlateAnchor(const AActor*& OutTarget, FVector2D& OutPlateCorner, bool& bOutFlipped) const;
 
+	/** 락온 상태를 다시 읽어 보이거나 숨긴다. HUD가 처치 연출 뒤 가시성을 되돌린 다음 부른다(그 사이 풀린 락온이 다시 보이지 않게). */
+	void RefreshLockState();
+
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
@@ -164,7 +167,8 @@ protected:
 
 private:
 	void HandleViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId);
-	void RefreshLockState();
+	/** 잡을 수 없게 된 대상(죽은 몬스터)은 락온 컴포넌트가 아직 풀지 않았어도 표시하지 않는다. */
+	static bool IsShowableTarget(AActor* Target);
 	void RefreshPart();
 	void HandleLockedPartConditionChanged(EknightPartCondition NewCondition);
 	void TickMarker(UWorld* World, ELevelTick TickType, float DeltaSeconds);

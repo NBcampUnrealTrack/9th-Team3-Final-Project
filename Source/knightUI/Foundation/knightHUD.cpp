@@ -10,6 +10,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/PanelWidget.h"
 #include "HUD/knightHUDFinishBanner.h"
+#include "HUD/knightHUDLockOnMarker.h"
 #include "HUD/knightHUDMessageLog.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Raid/knightRaidDefinition.h"
@@ -96,6 +97,11 @@ void AknightHUD::HandleRaidViewModelChanged(UObject* InViewModel, UE::FieldNotif
 	{
 		return;
 	}
+	// 전투가 끝났다. 대화창에 남은 전투 대사를 지우고 종료 대사만 받는다(처치 연출이 있으면 Slow에서 이미 했다).
+	if (UknightHUDMessageLog* const Log = FindMessageLog())
+	{
+		Log->BeginFinish();
+	}
 	// 처치 연출 중이면 결과 화면은 연출이 끝날 때(Done) 연다.
 	const AknightRaidGameState* const RaidState = GetWorld() ? GetWorld()->GetGameState<AknightRaidGameState>() : nullptr;
 	if (RaidState && RaidState->IsFinishPresentationPlaying())
@@ -175,7 +181,11 @@ void AknightHUD::HandleFinishStageChanged(EknightRaidFinishStage Stage)
 	switch (Stage)
 	{
 	case EknightRaidFinishStage::Slow:
-		// 슬로모션 컷과 쓰러지는 장면은 화면만 보이게 한다(대화창만 남긴다).
+		// 슬로모션 컷과 쓰러지는 장면은 화면만 보이게 한다(대화창만 남기고, 그 안의 전투 대사는 지운다).
+		if (UknightHUDMessageLog* const Log = FindMessageLog())
+		{
+			Log->BeginFinish();
+		}
 		HideHUDForFinish();
 		break;
 	case EknightRaidFinishStage::Banner:
@@ -202,21 +212,30 @@ void AknightHUD::ShowFinishBanner(bool bFailure, EknightRaidFailReason FailReaso
 	const UknightRaidDefinition* const Raid = RaidState ? RaidState->GetRaidDefinition() : nullptr;
 	const UknightMonsterDefinition* const Target = Raid ? Raid->TargetMonster.Get() : nullptr;
 	const FText FailStatus = FailReason == EknightRaidFailReason::TimeUp ? LOCTEXT("TimeUpStatus", "TIME OVER") : LOCTEXT("KnightDownStatus", "KNIGHT DOWN");
+	// 시간은 레이드가 끝날 때 확정해 기록한 값(결과 화면·저장과 같은 값)을 쓴다. 기록이 없을 때만 시계를 읽는다.
+	const UknightRaidSubsystem* const RaidSubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr;
+	FknightRaidResult Result;
+	const float ClearTime = RaidSubsystem && RaidSubsystem->GetLastResult(Result) ? Result.ElapsedTime
+		: RaidState ? RaidState->GetElapsedRaidTime() : 0.f;
 	FinishBanner = CreateWidget<UknightHUDFinishBanner>(PC, UknightHUDFinishBanner::StaticClass());
 	if (FinishBanner)
 	{
-		FinishBanner->Setup(Target ? Target->DisplayName : FText::GetEmpty(), RaidState ? RaidState->GetElapsedRaidTime() : 0.f,
+		FinishBanner->Setup(Target ? Target->DisplayName : FText::GetEmpty(), ClearTime,
 			bFailure ? FailBannerHoldTime : (Raid ? Raid->FinishPresentation.BannerTime : 3.5f), bFailure, FailStatus);
 		FinishBanner->AddToPlayerScreen(knightHUDResult::BannerZOrder);
 	}
 
 	const FText& Line = !bFailure ? RaidSuccessLine : FailReason == EknightRaidFailReason::TimeUp ? TimeUpLine : KnightDestroyedLine;
-	UUserWidget* const Layout = HUDLayout.Get();
-	if (UknightHUDMessageLog* const Log = Layout ? Cast<UknightHUDMessageLog>(Layout->GetWidgetFromName(knightHUDResult::MessageLogName)) : nullptr;
-		Log && !Line.IsEmpty())
+	if (UknightHUDMessageLog* const Log = FindMessageLog(); Log && !Line.IsEmpty())
 	{
-		Log->AddLine(Line, false);
+		Log->AddFinishLine(Line, false);
 	}
+}
+
+UknightHUDMessageLog* AknightHUD::FindMessageLog() const
+{
+	const UUserWidget* const Layout = HUDLayout.Get();
+	return Layout ? Cast<UknightHUDMessageLog>(Layout->GetWidgetFromName(knightHUDResult::MessageLogName)) : nullptr;
 }
 
 void AknightHUD::HideHUDForFinish()
@@ -249,6 +268,18 @@ void AknightHUD::RestoreHUDAfterFinish()
 	}
 	HiddenForFinish.Reset();
 	bHiddenForFinish = false;
+	// 숨길 때 저장한 가시성을 그대로 되돌리면, 그 사이 스스로 꺼진 위젯(보스가 죽어 풀린 락온 표시)이 다시 켜진다.
+	// 락온 표시는 지금 락온 상태로 다시 정하게 한다.
+	if (const UUserWidget* const Layout = HUDLayout.Get(); Layout && Layout->WidgetTree)
+	{
+		Layout->WidgetTree->ForEachWidget([](UWidget* Widget)
+		{
+			if (UknightHUDLockOnMarker* const Marker = Cast<UknightHUDLockOnMarker>(Widget))
+			{
+				Marker->RefreshLockState();
+			}
+		});
+	}
 }
 
 void AknightHUD::StopFailBannerTicker()
