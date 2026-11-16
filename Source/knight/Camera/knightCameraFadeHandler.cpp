@@ -169,7 +169,7 @@ void UknightCameraFadeHandler::ApplyOpacity(UPrimitiveComponent* Component, floa
 {
 	if (FadeMode == EknightCameraFadeMode::DitherFade && !FadeParameterName.IsNone())
 	{
-		Component->SetScalarParameterForCustomPrimitiveData(FadeParameterName, Opacity);
+		Component->SetScalarParameterForCustomPrimitiveData(FadeParameterName, 1.f - Opacity);
 	}
 }
 

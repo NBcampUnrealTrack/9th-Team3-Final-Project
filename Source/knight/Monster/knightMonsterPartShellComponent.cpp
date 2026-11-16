@@ -11,6 +11,7 @@
 #include "Monster/knightMonsterPartData.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "Monster/knightPartScanSubsystem.h"
+#include "knight.h"
 
 namespace
 {
@@ -100,7 +101,18 @@ void UknightMonsterPartShellComponent::StartScanFrom(const AActor* Origin)
 	UknightPartScanSubsystem* const Scan = GetWorld() ? GetWorld()->GetSubsystem<UknightPartScanSubsystem>() : nullptr;
 	if (Scan && Origin)
 	{
-		Scan->StartScan(Origin->GetActorLocation(), ScanMaterial.LoadSynchronous(), ScanSpeed, ScanMaxRadius);
+		const FVector OriginLocation = Origin->GetActorLocation();
+		float Radius = ScanMaxRadius;
+		if (const AActor* const Monster = GetOwner())
+		{
+			FVector BoundsCenter;
+			FVector BoundsExtent;
+			Monster->GetActorBounds(true, BoundsCenter, BoundsExtent);
+			const float CoverRadius = static_cast<float>(FVector::Dist(OriginLocation, BoundsCenter) + BoundsExtent.Size2D()) + ScanRangePastMonster;
+			Radius = FMath::Min(Radius, CoverRadius);
+		}
+		UE_LOG(LogknightAI, Log, TEXT("%s: part scan from %s reaches %.0f cm."), *GetNameSafe(GetOwner()), *GetNameSafe(Origin), Radius);
+		Scan->StartScan(OriginLocation, ScanMaterial.LoadSynchronous(), ScanSpeed, Radius);
 	}
 }
 
