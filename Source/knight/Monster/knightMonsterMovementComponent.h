@@ -76,7 +76,21 @@ public:
 	 */
 	virtual FVector ComputeSlideVector(const FVector& Delta, const float Time, const FVector& Normal, const FHitResult& Hit) const override;
 
+	/**
+	 * 몸이 Direction(수평) 쪽으로 액터 가운데에서 얼마나 튀어나와 있는지(cm). 지금 자세의 뼈 중 그 방향으로 가장 먼 뼈까지의 거리다
+	 * (뼈 끝에서 피부까지는 BodyStopMargin이 맡는다). 흑관처럼 캡슐이 뒤쪽에 있고 머리·가슴이 앞으로 길게 나온 몬스터는 앞쪽 값이 캡슐 반경보다 훨씬 크다.
+	 * 메시 에셋 바운드는 앞뒤로 대칭에 가깝게 크게 잡혀(흑관 앞 11.4 m) 쓰지 않는다.
+	 */
+	float GetBodyReach(const FVector& Direction) const;
+
 protected:
+	/**
+	 * 루트 모션(공격 몽타주, 돌진·덮치기·도약의 루트 모션 소스)으로 움직이는 이동을 몸 앞 끝 기준으로 줄인다.
+	 * 캐릭터 이동은 캡슐 하나만 막히므로 캡슐 앞으로 나온 머리·몸통이 맵 외곽 벽이나 기믹 바위 속으로 파고들었다.
+	 */
+	virtual bool MoveUpdatedComponentImpl(const FVector& Delta, const FQuat& NewRotation, bool bSweep, FHitResult* OutHit = nullptr,
+		ETeleportType Teleport = ETeleportType::None) override;
+
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Monster")
 	FGameplayTagContainer LockTags;
 
@@ -144,6 +158,17 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster|Rock", meta=(ClampMin=0, Units="cm"))
 	float RockSteerRange = 600.f;
 
+	/**
+	 * 루트 모션으로 움직일 때 몸 앞 끝(GetBodyReach)이 벽·지형(WorldStatic)이나 몬스터를 막는 기믹 바위에 닿으면 그 앞에서 멈추고,
+	 * 남은 이동은 벽면을 따라 미끄러지게 한다. 돌진은 멈춘 속도로 막힘을 알아채 Stop으로 넘어간다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster|Body Front")
+	bool bLimitRootMotionByBody = true;
+
+	/** 가장 앞 뼈와 벽 사이에 남기는 거리(뼈 끝에서 피부까지 두께 + 여유). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|Monster|Body Front", meta=(ClampMin=0, Units="cm", EditCondition="bLimitRootMotionByBody"))
+	float BodyStopMargin = 100.f;
+
 private:
 	UAbilitySystemComponent* GetOwnerASC() const;
 
@@ -154,6 +179,10 @@ private:
 	void UpdateTurnMontageRate();
 
 	mutable TWeakObjectPtr<UAbilitySystemComponent> CachedASC;
+
+	/** 루트 모션 이동 Delta를 몸 앞 끝이 벽·바위에 닿기 전까지로 줄이고 남은 만큼 벽을 따라 돌린다. 막히지 않으면 그대로. */
+	FVector LimitMoveByBody(const FVector& Delta) const;
+	mutable double LastBodyLimitLogTime = -1.0;
 
 	/**
 	 * 가려는 방향(입력 가속·AI 요청 속도)이 가까운 기믹 바위를 지나면 바위 테두리를 스치는 접선 방향으로 돌린다.

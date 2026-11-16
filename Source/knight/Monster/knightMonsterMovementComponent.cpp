@@ -5,6 +5,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/Actor.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterCrystal.h"
@@ -15,6 +16,7 @@
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "Monster/knightMonsterTurn.h"
 #include "System/knightGameplayTags.h"
+#include "knight.h"
 
 UknightMonsterMovementComponent::UknightMonsterMovementComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -438,4 +440,104 @@ void UknightMonsterMovementComponent::SteerAroundRock()
 	{
 		SteerRock.Reset();
 	}
+}
+
+float UknightMonsterMovementComponent::GetBodyReach(const FVector& Direction) const
+{
+	const USkeletalMeshComponent* const BodyMesh = CharacterOwner ? CharacterOwner->GetMesh() : nullptr;
+	const FVector Flat = Direction.GetSafeNormal2D();
+	if (!BodyMesh || Flat.IsNearlyZero())
+	{
+		return 0.f;
+	}
+	// 지금 자세의 뼈 위치(컴포넌트 공간)를 월드로 옮겨, 액터 가운데에서 그 방향으로 가장 먼 뼈까지의 투영 길이를 잰다.
+	const FTransform& ComponentTransform = BodyMesh->GetComponentTransform();
+	const FVector Origin = CharacterOwner->GetActorLocation();
+	float Reach = 0.f;
+	for (const FTransform& Bone : BodyMesh->GetComponentSpaceTransforms())
+	{
+		Reach = FMath::Max(Reach, static_cast<float>(FVector::DotProduct(ComponentTransform.TransformPosition(Bone.GetLocation()) - Origin, Flat)));
+	}
+	return Reach;
+}
+
+bool UknightMonsterMovementComponent::MoveUpdatedComponentImpl(const FVector& Delta, const FQuat& NewRotation, bool bSweep, FHitResult* OutHit,
+	ETeleportType Teleport)
+{
+	// 순간 이동과 끼임 풀기(쓸지 않는 이동)는 그대로 둔다.
+	return Super::MoveUpdatedComponentImpl(bSweep && Teleport == ETeleportType::None ? LimitMoveByBody(Delta) : Delta, NewRotation, bSweep, OutHit, Teleport);
+}
+
+FVector UknightMonsterMovementComponent::LimitMoveByBody(const FVector& Delta) const
+{
+	UWorld* const World = GetWorld();
+	const UCapsuleComponent* const Capsule = CharacterOwner ? CharacterOwner->GetCapsuleComponent() : nullptr;
+	if (!bLimitRootMotionByBody || !World || !Capsule || !UpdatedComponent || (!HasAnimRootMotion() && !CurrentRootMotion.HasActiveRootMotionSources()))
+	{
+		return Delta;
+	}
+	const FVector Flat(Delta.X, Delta.Y, 0.f);
+	const float Length = Flat.Size();
+	if (Length < 0.1f)
+	{
+		return Delta;
+	}
+	const FVector Direction = Flat / Length;
+	// 몸 앞 끝을 작은 구로 보고, 캡슐 가운데에서 그 구가 앞 끝에 오기까지의 거리(Lead)만큼 더 내다본다.
+	const float CapsuleRadius = Capsule->GetScaledCapsuleRadius();
+	const float Radius = CapsuleRadius * 0.5f;
+	const float Lead = GetBodyReach(Direction) - Radius;
+	if (Lead <= CapsuleRadius - Radius)
+	{
+		// 이쪽으로는 몸이 캡슐보다 나오지 않는다. 캡슐 충돌이 맡는다.
+		return Delta;
+	}
+	const FVector Start = UpdatedComponent->GetComponentLocation();
+	const FVector End = Start + Direction * (Lead + Length + BodyStopMargin);
+	FCollisionObjectQueryParams Objects;
+	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
+	// 기믹 바위(AknightMonsterCrystal)의 메시는 Destructible이다. WorldStatic만 보면 바위를 모두 놓친다.
+	Objects.AddObjectTypesToQuery(ECC_Destructible);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightMonsterBodyFront), false, CharacterOwner);
+	TArray<FHitResult> Hits;
+	World->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity, Objects, FCollisionShape::MakeSphere(Radius), Params);
+	const ECollisionChannel PawnChannel = UpdatedComponent->GetCollisionObjectType();
+	for (const FHitResult& Hit : Hits)
+	{
+		// 바닥·비탈(위를 보는 면)과 천장은 막는 면이 아니다. 시작부터 겹친 것은 이미 빠져나가는 중이다.
+		const UPrimitiveComponent* const HitComponent = Hit.GetComponent();
+		if (Hit.bStartPenetrating || FMath::Abs(Hit.ImpactNormal.Z) > 0.7f || !HitComponent)
+		{
+			continue;
+		}
+		if (const AknightMonsterCrystal* const Rock = Cast<AknightMonsterCrystal>(Hit.GetActor()))
+		{
+			// 몬스터를 막지 않는 바위(부서짐, 공중에서 뭉치는 중, 겹쳐 있어 빠져나가는 중)는 지나간다.
+			if (!Rock->BlocksMonster(*CharacterOwner))
+			{
+				continue;
+			}
+		}
+		else if (HitComponent->GetCollisionResponseToChannel(PawnChannel) != ECR_Block)
+		{
+			continue;
+		}
+		const float Allowed = FMath::Max(0.f, Hit.Distance - Lead - BodyStopMargin);
+		if (Allowed >= Length)
+		{
+			return Delta;
+		}
+		// 닿는 데까지만 가고, 나머지는 벽면을 따라 돌린다(비스듬히 부딪히면 빗겨 간다).
+		const FVector Normal2D = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
+		const FVector Slide = Normal2D.IsNearlyZero() ? FVector::ZeroVector : FVector::VectorPlaneProject(Direction * (Length - Allowed), Normal2D);
+		const double Now = World->GetTimeSeconds();
+		if (Now - LastBodyLimitLogTime > 1.0)
+		{
+			LastBodyLimitLogTime = Now;
+			UE_LOG(LogknightAI, Log, TEXT("%s: body front (%.0f cm ahead) reached %s, move %.0f -> %.0f cm."), *GetNameSafe(CharacterOwner), Lead + Radius,
+				*GetNameSafe(Hit.GetActor()), Length, Allowed);
+		}
+		return Direction * Allowed + Slide + FVector(0.f, 0.f, Delta.Z);
+	}
+	return Delta;
 }

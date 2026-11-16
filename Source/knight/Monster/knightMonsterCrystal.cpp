@@ -775,6 +775,8 @@ bool AknightMonsterCrystal::UpdateThrow(float DeltaSeconds)
 		const float Ease = 1.f - FMath::Pow(1.f - Alpha, 3.f);
 		SetActorLocationAndRotation(FMath::Lerp(SettleFromLocation, RestLocation, Ease), FQuat::Slerp(SettleFrom, SettleTo, Ease),
 			false, nullptr, ETeleportType::TeleportPhysics);
+		// 순간 이동으로 기울며 서므로 옆에 선 플레이어를 밀지 않고 덮는다. 덮인 플레이어는 바깥으로 옮긴다.
+		PushPlayersOutOfMesh();
 		if (Alpha >= 1.f)
 		{
 			ThrowPhase = EThrowPhase::None;
@@ -847,6 +849,14 @@ void AknightMonsterCrystal::HitBodies(const FVector& Center)
 		[this, &Settings, Push](AActor& Victim, EknightHitOutcome Outcome)
 		{
 			ACharacter* const Character = Cast<ACharacter>(&Victim);
+			if (Outcome == EknightHitOutcome::Guarded && Character)
+			{
+				// 막아도 바위는 그대로 날아가 막은 사람 바로 뒤 바닥(조준선이 땅에 닿는 곳)에 박힌다. 날아오는 바위에서 먼 쪽으로 밀면
+				// 박힐 자리로 밀려 들어가므로, 박힐 자리에서 먼 쪽으로 민다. 가드 반응만 알리고(던진 몬스터 기준 밀림은 거리를 최대로 줘 끈다).
+				UknightMonsterGuardPushComponent::HandleHit(Thrower.Get(), *Character, Outcome, Settings.GuardReaction, TNumericLimits<float>::Max());
+				StartGuardPush(*Character, ThrowTarget, Push);
+				return;
+			}
 			if (Outcome != EknightHitOutcome::Hit || !Character)
 			{
 				return;
@@ -894,11 +904,20 @@ void AknightMonsterCrystal::Land()
 		const float KnockbackSpeed = Impact.KnockbackSpeed;
 		const FVector Center = ThrowTarget;
 		const FVector HitCenter = Center + FVector::UpVector * 100.f;
+		const FVector Travel2D = ThrowDirection.GetSafeNormal2D();
+		const EknightMonsterGuardReaction GuardReaction = Impact.GuardReaction;
 		const int32 HitCount = UknightCombatLibrary::ApplyAreaMeleeHits(Attacker, HitCenter, FCollisionShape::MakeSphere(Impact.Radius),
 			Impact.HitParams, ThrowHitActors, [](const AActor&) { return true; },
-			[KnockbackSpeed, Center](AActor& Victim, EknightHitOutcome Outcome)
+			[this, KnockbackSpeed, Center, Travel2D, GuardReaction](AActor& Victim, EknightHitOutcome Outcome)
 			{
 				ACharacter* const Character = Cast<ACharacter>(&Victim);
+				if (Outcome == EknightHitOutcome::Guarded && Character)
+				{
+					// 박히는 자리에서 막았다: 박힌 자리 바깥으로 민다(한가운데면 바위가 가던 쪽, 곧 막은 사람 뒤쪽으로).
+					UknightMonsterGuardPushComponent::HandleHit(Thrower.Get(), *Character, Outcome, GuardReaction, TNumericLimits<float>::Max());
+					StartGuardPush(*Character, Center, Travel2D);
+					return;
+				}
 				if (Outcome == EknightHitOutcome::Hit && Character && KnockbackSpeed > 0.f)
 				{
 					const FVector Away = (Character->GetActorLocation() - Center).GetSafeNormal2D();
@@ -1015,6 +1034,7 @@ void AknightMonsterCrystal::Land()
 	}
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	PushPlayersAway();
+	PushPlayersOutOfMesh();
 	RefreshMonsterBlocking();
 	SetState(EknightCrystalState::Normal);
 	ThrowPhase = EThrowPhase::Settling;
@@ -2085,6 +2105,7 @@ void AknightMonsterCrystal::StartRise()
 	bRisen = true;
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	PushPlayersAway();
+	PushPlayersOutOfMesh();
 	RefreshMonsterBlocking();
 	SetState(EknightCrystalState::Normal);
 }
@@ -2108,6 +2129,96 @@ void AknightMonsterCrystal::PushPlayersAway()
 		const FVector Away = Offset.GetSafeNormal2D().IsNearlyZero() ? GetActorForwardVector() : Offset.GetSafeNormal2D();
 		Character->LaunchCharacter(Away * RegrowPushSpeed + FVector::UpVector * RegrowPushSpeed * 0.35f, true, true);
 	}
+}
+
+void AknightMonsterCrystal::PushPlayersOutOfMesh()
+{
+	if (!Mesh->IsCollisionEnabled())
+	{
+		return;
+	}
+	const FVector Base = GetActorLocation();
+	const float Step = 20.f;
+	const float MaxPush = CoverRadius * 2.5f + 200.f;
+	for (TActorIterator<ACharacter> It(GetWorld()); It; ++It)
+	{
+		ACharacter* const Character = *It;
+		UCapsuleComponent* const Capsule = Character->GetCapsuleComponent();
+		if (Character->IsA<AknightMonsterCharacterBase>() || !Capsule
+			|| FVector::DistSquared2D(Capsule->GetComponentLocation(), Base) > FMath::Square(MaxPush + Capsule->GetScaledCapsuleRadius()))
+		{
+			continue;
+		}
+		const FVector From = Capsule->GetComponentLocation();
+		const FQuat Rotation = Capsule->GetComponentQuat();
+		// 조금 부풀린 캡슐로 재서 딱 붙은 자리에서 다시 끼이지 않게 한다.
+		const FCollisionShape Shape = FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius() + 5.f, Capsule->GetScaledCapsuleHalfHeight());
+		FMTDResult MTD;
+		if (!Mesh->ComputePenetration(MTD, Shape, From, Rotation))
+		{
+			continue;
+		}
+		// 위로 빼면 바위 위에 올라탄다. 바위 가운데에서 먼 수평 쪽을 먼저 보고, 막혔으면(벽, 다른 바위) 옆으로 돌려 본다.
+		FVector Away = (From - Base).GetSafeNormal2D();
+		if (Away.IsNearlyZero())
+		{
+			Away = ThrowDirection.GetSafeNormal2D().IsNearlyZero() ? GetActorForwardVector().GetSafeNormal2D() : ThrowDirection.GetSafeNormal2D();
+		}
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(knightRockPushOut), false, Character);
+		bool bMoved = false;
+		for (const float Turn : { 0.f, 50.f, -50.f, 100.f, -100.f, 180.f })
+		{
+			const FVector Direction = Away.RotateAngleAxis(Turn, FVector::UpVector);
+			for (float Distance = Step; Distance <= MaxPush && !bMoved; Distance += Step)
+			{
+				const FVector To = From + Direction * Distance;
+				if (Mesh->ComputePenetration(MTD, Shape, To, Rotation))
+				{
+					continue;
+				}
+				if (GetWorld()->OverlapBlockingTestByChannel(To, Rotation, Capsule->GetCollisionObjectType(), Shape, Params))
+				{
+					break;
+				}
+				Character->SetActorLocation(To, false, nullptr, ETeleportType::TeleportPhysics);
+				UE_LOG(LogknightAI, Log, TEXT("%s: pushed %s out of the rock by %.0f cm."), *GetName(), *Character->GetName(), Distance);
+				bMoved = true;
+			}
+			if (bMoved)
+			{
+				break;
+			}
+		}
+		if (!bMoved)
+		{
+			UE_LOG(LogknightAI, Warning, TEXT("%s: %s overlaps the rock and no free spot was found nearby."), *GetName(), *Character->GetName());
+		}
+	}
+}
+
+void AknightMonsterCrystal::StartGuardPush(ACharacter& Character, const FVector& From, const FVector& Fallback)
+{
+	FVector Direction = (Character.GetActorLocation() - From).GetSafeNormal2D();
+	if (Direction.IsNearlyZero())
+	{
+		Direction = Fallback.GetSafeNormal2D();
+	}
+	if (Direction.IsNearlyZero() || Impact.GuardPushTime <= 0.f)
+	{
+		return;
+	}
+	// 바위가 박힐 자리(조준점)에서 엄폐 반경 + 캡슐 + 여유 밖까지는 민다.
+	const float Clear = CoverRadius + Character.GetCapsuleComponent()->GetScaledCapsuleRadius() + 60.f;
+	const float Along = FVector::DotProduct(Character.GetActorLocation() - ThrowTarget, Direction);
+	const float Distance = FMath::Max(Impact.GuardPushDistance, Clear - Along);
+	FknightMonsterKnockback* Push = GuardPushes.FindByPredicate([](const FknightMonsterKnockback& Entry) { return !Entry.IsActive(); });
+	if (!Push)
+	{
+		Push = &GuardPushes.AddDefaulted_GetRef();
+	}
+	Push->StartDirection(*this, Character, Direction, Distance / Impact.GuardPushTime, Impact.GuardPushTime);
+	SetActorTickEnabled(true);
+	UE_LOG(LogknightAI, Log, TEXT("%s: guarded by %s, pushed %.0f cm away from the rock."), *GetName(), *Character.GetName(), Distance);
 }
 
 bool AknightMonsterCrystal::UpdateRegrow(float DeltaSeconds)
@@ -2230,7 +2341,17 @@ void AknightMonsterCrystal::Tick(float DeltaSeconds)
 	const bool bRegrowing = UpdateRegrow(DeltaSeconds);
 	UpdateMaterial();
 	const bool bChunksAlive = UpdateChunks(DeltaSeconds);
-	if (Contamination == TargetContamination && State != EknightCrystalState::Priming && !bThrowing && !bChunksAlive && !bRegrowing)
+	bool bPushing = false;
+	for (FknightMonsterKnockback& Push : GuardPushes)
+	{
+		Push.Tick(DeltaSeconds);
+		bPushing |= Push.IsActive();
+	}
+	if (!bPushing)
+	{
+		GuardPushes.Reset();
+	}
+	if (Contamination == TargetContamination && State != EknightCrystalState::Priming && !bThrowing && !bChunksAlive && !bRegrowing && !bPushing)
 	{
 		SetActorTickEnabled(false);
 	}
