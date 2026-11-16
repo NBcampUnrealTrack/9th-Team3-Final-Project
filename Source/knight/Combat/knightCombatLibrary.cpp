@@ -54,6 +54,14 @@ namespace knightParryRules
 		TEXT("1 = a perfect guard (parry) damages the attacker's poise (knight guard + monster ParriedPoiseDamageRatio), 0 = no poise damage from parries (default, team decision 2026-10-27)."));
 }
 
+namespace knightAttackWarpRules
+{
+	// (#682) 1 = 공격 워프가 대상 표면(이동 캡슐·메시 바디)에서 StopDistance 앞에 멈춘다. 0 = 예전 규칙(단일 지점은 TargetRadius를 빼고,
+	// 메시 바디에 닿으면 표면에 붙어 멈춤). 전후 비교용.
+	static TAutoConsoleVariable<int32> CVarWarpToSurface(TEXT("knight.Combat.WarpToSurface"), 1,
+		TEXT("1 = attack warps stop StopDistance in front of the first target surface (movement capsule or mesh body) on the way (default). 0 = old rule (subtract TargetRadius for single points, stop touching a mesh body)."));
+}
+
 bool UknightCombatLibrary::DoesParryBuildPoise()
 {
 	return knightParryRules::CVarParryBuildsPoise.GetValueOnGameThread() != 0;
@@ -124,9 +132,50 @@ namespace
 	}
 
 	/**
-	 * 공격 워프 계산(ComputeAttackWarp·ComputeAttackWarpToActor 공용). TargetLocation 쪽으로 수평 이동하되,
-	 * bSubtractRadius면 대상 반지름(ITargetableInterface)만큼 표면까지만, 거기서 StopDistance 앞에서 멈춘다. 이동량은 MaxDistance까지.
-	 * 가는 길에 대상 메시 바디가 있으면 처음 닿는 곳에서 멈춘다(ClampTravelToBodySurface).
+	 * 공격자 캡슐로 Direction 쪽 Length만큼 Target을 쓸어, 처음 닿을 때까지의 이동량. 안 닿으면 Length.
+	 * 보는 것: 메시 바디(ClampTravelToBodySurface) + 공격자를 막는 다른 충돌체(이동 캡슐, 잔열 BodyBlocker 등).
+	 * 막지 않는 충돌체는 건너뛴다(잔향 공중 턴처럼 Pawn을 통과시키는 동안의 이동 캡슐은 빈 캡슐이다).
+	 */
+	float FindTargetContactTravel(const AActor* Attacker, const AActor* Target, const FVector& Direction, float Length)
+	{
+		const ACharacter* const AttackerCharacter = Cast<ACharacter>(Attacker);
+		const ACharacter* const TargetCharacter = Cast<ACharacter>(Target);
+		const UCapsuleComponent* const AttackerCapsule = AttackerCharacter ? AttackerCharacter->GetCapsuleComponent() : nullptr;
+		float Contact = UknightCombatLibrary::ClampTravelToBodySurface(Attacker, Target, Direction, Length);
+		if (!AttackerCapsule || !TargetCharacter || Contact <= 0.f)
+		{
+			return Contact;
+		}
+		// ClampTravelToBodySurface와 같은 크기(조금 줄인 캡슐)로 쓴다.
+		constexpr float Skin = 2.f;
+		const FCollisionShape Shape = FCollisionShape::MakeCapsule(FMath::Max(AttackerCapsule->GetScaledCapsuleRadius() - Skin, 1.f),
+			FMath::Max(AttackerCapsule->GetScaledCapsuleHalfHeight() - Skin, 1.f));
+		const ECollisionChannel AttackerType = AttackerCapsule->GetCollisionObjectType();
+		const FVector Start = Attacker->GetActorLocation();
+		TInlineComponentArray<UPrimitiveComponent*> Primitives(TargetCharacter);
+		for (UPrimitiveComponent* const Primitive : Primitives)
+		{
+			if (Primitive == TargetCharacter->GetMesh() || !Primitive->IsQueryCollisionEnabled()
+				|| Primitive->GetCollisionResponseToChannel(AttackerType) != ECR_Block)
+			{
+				continue;
+			}
+			FHitResult Hit;
+			if (Primitive->SweepComponent(Hit, Start, Start + Direction * Contact, AttackerCapsule->GetComponentQuat(), Shape, false))
+			{
+				Contact = Hit.bStartPenetrating ? 0.f : FMath::Clamp(Hit.Time * Contact, 0.f, Contact);
+			}
+		}
+		return Contact;
+	}
+
+	/**
+	 * 공격 워프 계산(ComputeAttackWarp·ComputeAttackWarpToActor 공용). TargetLocation 쪽으로 수평 이동해, 공격자 중심이 대상 표면에서
+	 * StopDistance 떨어진 곳에서 멈춘다. 이동량은 MaxDistance까지. 대쉬공격(SetForwardLungeWarpTarget)과 같은 규칙이다.
+	 * 표면 = 가는 길에 처음 닿는 대상의 이동 캡슐이나 메시 바디(FindTargetContactTravel). 닿는 곳이 없으면 지점 자체에서
+	 * StopDistance 앞이고, bSubtractRadius(단일 지점 = 대상 중심)면 대상 반지름(ITargetableInterface)도 뺀다.
+	 * 예전에는 단일 지점이면 항상 반지름을 뺐는데, 몬스터 TargetRadius(락온 카메라용, 잔열 800·잔향 933·흑관 1300)가 실제 몸보다
+	 * 훨씬 커서 몸에서 수 m 떨어져 있어도 이동량이 0이 됐다(#682). 부위 지점은 몸에 닿으면 표면에 붙어(간격 0) 멈춰 대쉬공격과 달랐다.
 	 */
 	bool ComputeWarpToPoint(const AActor* Attacker, AActor* TargetActor, const FVector& TargetLocation, bool bSubtractRadius,
 		float MaxDistance, float StopDistance, FVector& OutLocation, FRotator& OutRotation, float& OutTravel)
@@ -140,16 +189,40 @@ namespace
 			return false;
 		}
 		const FVector Direction = ToTarget / Distance;
-		const float Radius = bSubtractRadius && TargetActor && TargetActor->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass())
-			? ITargetableInterface::Execute_QueryTargetRadius(TargetActor) : 0.f;
-		OutTravel = FMath::Clamp(Distance - Radius - StopDistance, 0.f, MaxDistance);
-		OutTravel = UknightCombatLibrary::ClampTravelToBodySurface(Attacker, TargetActor, Direction, OutTravel);
+		if (knightAttackWarpRules::CVarWarpToSurface.GetValueOnGameThread() == 0)
+		{
+			const float OldRadius = bSubtractRadius && TargetActor && TargetActor->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass())
+				? ITargetableInterface::Execute_QueryTargetRadius(TargetActor) : 0.f;
+			OutTravel = FMath::Clamp(Distance - OldRadius - StopDistance, 0.f, MaxDistance);
+			OutTravel = UknightCombatLibrary::ClampTravelToBodySurface(Attacker, TargetActor, Direction, OutTravel);
+			OutLocation = AttackerLocation + Direction * OutTravel;
+			OutRotation = Direction.Rotation();
+			return true;
+		}
+		const ACharacter* const AttackerCharacter = Cast<ACharacter>(Attacker);
+		const float AttackerRadius = AttackerCharacter && AttackerCharacter->GetCapsuleComponent()
+			? AttackerCharacter->GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.f;
+		// 닿는 순간 공격자 중심은 표면에서 AttackerRadius 앞이다. 거기서 StopDistance가 되도록 더 물러난다.
+		const float Gap = FMath::Max(StopDistance - AttackerRadius, 0.f);
+		const float Contact = FindTargetContactTravel(Attacker, TargetActor, Direction, Distance);
+		float Travel = Distance - StopDistance;
+		float Radius = 0.f;
+		if (Contact < Distance)
+		{
+			Travel = FMath::Min(Travel, Contact - Gap);
+		}
+		else if (bSubtractRadius && TargetActor && TargetActor->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass()))
+		{
+			Radius = ITargetableInterface::Execute_QueryTargetRadius(TargetActor);
+			Travel -= Radius;
+		}
+		OutTravel = FMath::Clamp(Travel, 0.f, MaxDistance);
 		OutLocation = AttackerLocation + Direction * OutTravel;
 		OutRotation = Direction.Rotation();
 		// Verbose: 락온 중 매 프레임 불려서(락온 컴포넌트의 '멀다' 판정) 로그가 한 판에 10만 줄 넘게 쌓이고 랙을 만들었다.
 		// VeryVerbose: 밸런스 측정 때 LogknightCombat을 Verbose로 켜도 이 줄은 나오지 않게(타격 로그만 남게).
-		UE_LOG(LogknightCombat, VeryVerbose, TEXT("Attack warp -> %s: distance %.0f, radius %.0f, travel %.0f"),
-			*GetNameSafe(TargetActor), Distance, Radius, OutTravel);
+		UE_LOG(LogknightCombat, VeryVerbose, TEXT("Attack warp -> %s: distance %.0f, contact %.0f, radius %.0f, travel %.0f"),
+			*GetNameSafe(TargetActor), Distance, Contact < Distance ? Contact : -1.f, Radius, OutTravel);
 		return true;
 	}
 
@@ -550,7 +623,10 @@ int32 UknightCombatLibrary::ApplyAreaMeleeHits(AActor* Attacker, const FVector& 
 void UknightCombatLibrary::SelectBestHitPerActor(TArrayView<const FHitResult> Hits, TArray<FHitResult>& OutHits)
 {
 	OutHits.Reset();
-	TArray<bool, TInlineAllocator<8>> HasPart;
+	// 0 = 부위 없음, 1 = 본 없는 히트(이동 캡슐)를 가까운 바디로 판정한 부위, 2 = 맞은 바디(본)의 부위. 높은 쪽을 남긴다.
+	// 캡슐 히트도 부위가 나올 수 있어서, 같은 스윕에 실제 바디 히트가 있으면 그쪽이 이겨야 한다.
+	constexpr uint8 BonePartRank = 2;
+	TArray<uint8, TInlineAllocator<8>> PartRank;
 	for (const FHitResult& Hit : Hits)
 	{
 		AActor* const Actor = Hit.GetActor();
@@ -559,21 +635,22 @@ void UknightCombatLibrary::SelectBestHitPerActor(TArrayView<const FHitResult> Hi
 			continue;
 		}
 		const int32 Existing = OutHits.IndexOfByPredicate([Actor](const FHitResult& Kept) { return Kept.GetActor() == Actor; });
-		if (Existing != INDEX_NONE && HasPart[Existing])
+		if (Existing != INDEX_NONE && PartRank[Existing] == BonePartRank)
 		{
 			continue;
 		}
 		const bool bResolvesPart = Actor->GetClass()->ImplementsInterface(UCombatInterface::StaticClass())
 			&& ICombatInterface::Execute_ResolveHitPartBP(Actor, Hit).IsValid();
+		const uint8 Rank = !bResolvesPart ? 0 : Hit.BoneName.IsNone() ? 1 : BonePartRank;
 		if (Existing == INDEX_NONE)
 		{
 			OutHits.Add(Hit);
-			HasPart.Add(bResolvesPart);
+			PartRank.Add(Rank);
 		}
-		else if (bResolvesPart)
+		else if (Rank > PartRank[Existing])
 		{
 			OutHits[Existing] = Hit;
-			HasPart[Existing] = true;
+			PartRank[Existing] = Rank;
 		}
 	}
 }

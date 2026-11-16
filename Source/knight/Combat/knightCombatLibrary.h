@@ -49,6 +49,7 @@ public:
 	 * 판정되는(ICombatInterface) 첫 타격을 남기고, 없으면 첫 타격을 남긴다. 이 처리가 없으면 부위 바디와
 	 * 겹쳐 있는 몬스터의 이동 캡슐이 먼저 걸리는 경우가 많아 타격이 부위 정보를 잃는다.
 	 * 메시가 떠올라 비어 있는 캡슐(날아오른 몬스터)에 맞은 타격은 버린다.
+	 * 본 없는 히트(이동 캡슐)를 가까운 바디로 판정한 부위보다 실제로 맞은 바디(본)의 부위를 먼저 남긴다.
 	 */
 	static void SelectBestHitPerActor(TArrayView<const FHitResult> Hits, TArray<FHitResult>& OutHits);
 
