@@ -5,7 +5,10 @@
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AnimationRuntime.h"
 #include "Camera/knightCameraModifier_RoarShockwave.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "HAL/IConsoleManager.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "Engine/SkinnedAsset.h"
@@ -80,6 +83,35 @@ void UknightMonsterPartComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 	Super::EndPlay(EndPlayReason);
 }
 
+namespace knightMonsterPartCVars
+{
+	static float CapsuleHitPartDistance = 100.f;
+	static FAutoConsoleVariableRef CVarCapsuleHitPartDistance(TEXT("knight.Combat.CapsuleHitPartDistance"), CapsuleHitPartDistance,
+		TEXT("이동 캡슐에만 맞은 타격(본 없음)을, 맞은 지점에서 이 거리(cm) 안의 가장 가까운 몸 바디 부위로 판정한다. 0이면 끔(부위 없음)."));
+}
+
+const int32* UknightMonsterPartComponent::FindCapsuleHitPart(const FHitResult& Hit) const
+{
+	const ACharacter* const Character = Cast<ACharacter>(GetOwner());
+	const USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
+	if (knightMonsterPartCVars::CapsuleHitPartDistance <= 0.f || !Mesh || !Character->GetCapsuleComponent()
+		|| Hit.GetComponent() != Character->GetCapsuleComponent())
+	{
+		return nullptr;
+	}
+	// 캡슐은 몸 바디와 겹쳐 있지만 모양이 달라서, 칼이 캡슐에만 닿고 바디에는 안 닿는 곳이 있다(몸 옆·배 밑 등).
+	// 그 지점 가까이에 부위 바디가 있으면 그 부위로 맞힌다. 멀면(빈 공간) 예전처럼 부위 없이 맞는다.
+	FClosestPointOnPhysicsAsset Closest;
+	if (!Mesh->GetClosestPointOnPhysicsAsset(Hit.ImpactPoint, Closest, false))
+	{
+		return nullptr;
+	}
+	const int32* const Index = Closest.Distance <= knightMonsterPartCVars::CapsuleHitPartDistance ? BoneToPart.Find(Closest.BoneName) : nullptr;
+	UE_LOG(LogknightCombat, Verbose, TEXT("%s: capsule hit -> closest body %s %.0f cm away, part %s"), *GetNameSafe(GetOwner()),
+		*Closest.BoneName.ToString(), Closest.Distance, Index && PartStates.IsValidIndex(*Index) ? *PartStates[*Index].PartTag.ToString() : TEXT("none"));
+	return Index;
+}
+
 FGameplayTag UknightMonsterPartComponent::ResolvePart(const FHitResult& Hit) const
 {
 	const int32* Index = Hit.BoneName.IsNone() ? nullptr : BoneToPart.Find(Hit.BoneName);
@@ -96,6 +128,10 @@ FGameplayTag UknightMonsterPartComponent::ResolvePart(const FHitResult& Hit) con
 				}
 			}
 		}
+	}
+	if (!Index && Hit.BoneName.IsNone())
+	{
+		Index = FindCapsuleHitPart(Hit);
 	}
 	if (!Index || !PartStates.IsValidIndex(*Index))
 	{
