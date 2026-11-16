@@ -202,18 +202,17 @@ for r, (row_name, motions, group) in enumerate(ROWS):
 DUMMY = unreal.Vector(400.0 - DUMMY_GAP, sum(dummy_y) / max(len(dummy_y), 1), 0.0)
 DUMMY_YAW = math.degrees(math.atan2(0.0 - DUMMY.y, -900.0 - DUMMY.x))
 
-# 차지 이펙트 시험(양손 검신 후보): 플레이어용 잔열 옆(-Y 쪽)에 후보마다 양손 풀차지(풀차지 뒤 조금 더 쥐고 해방).
-# 나이트 태그 ShowcaseChargeSword=묶음 이름 → 검신을 NS_Sword_<이름>으로, ShowcaseChargeExtra=이름/None → 덧붙는 이펙트를 바꾸거나 뺀다.
-CHARGE_TESTS = [("어둠", "Dark", "None"), ("불", "Fire", "None"), ("번개", "Lightning", "None"), ("신비", "Mystic", "None"),
-                ("바람", "Wind", "None"), ("모래", "Sand", "None"), ("어둠 + 신비(50%부터)", "Dark", "Mystic")]
-CHARGE_Y0 = DUMMY.y - 900.0
-CHARGE_GAP = 450.0
-for i, (name, sword, extra) in enumerate(CHARGE_TESTS):
-    entries.append(entry_text("양손 차지 검신: " + name, "{InputTag.Attack.Secondary} 3.2초 누르고 떼기",
-                              DUMMY.x, CHARGE_Y0 - i * CHARGE_GAP, 180.0, False,
-                              short_tail([press(S, 3.2), release(S, 2.6)]), LOOP_GAP,
-                              ["ShowcaseChargeSword=" + sword, "ShowcaseChargeExtra=" + extra]))
-signs.append('(Text="양손 차지 검신 후보",Offset=(X=%f,Y=%f,Z=420.000000))' % (DUMMY.x, CHARGE_Y0 - len(CHARGE_TESTS) * CHARGE_GAP))
+# 양손 콤보 비교(팀 확인용, #708): 플레이어용 잔열 옆(-Y 쪽)에 나란히.
+# GA_Knight_Attack_1~4의 양손 무작위 목록이 [현재, F안, J안, K안, L안]이고 bRandomMontagesShowcaseOnly라 전시 나이트만 ShowcaseRandomIndex로 고른다
+# (플레이어는 정해진 몽타주, 감독 디테일 '플레이어 콤보'나 콘솔 knight.Player.ComboVariant N으로 바꿔 쳐 볼 수 있다).
+# 목록 몽타주는 모두 v2 폴더(쿠킹 대상)여야 한다. 팀 확인이 끝나면 목록을 비우고 이 줄을 뺀다.
+COMPARE_COMBOS = [("현재 01·06·11·점프 내려찍기", 0), ("F안 01·02·07·Charge_01", 1),
+                  ("J안 01·06·02·11", 2), ("K안 01·14·03·11", 3), ("L안 01·06·03·11", 4)]
+COMPARE_GAP = 450.0
+for i, (name, index) in enumerate(COMPARE_COMBOS):
+    entries.append(entry_text("비교 " + name, "{InputTag.Attack.Primary} ×4 (콤보 창마다)", DUMMY.x, DUMMY.y - 900.0 - i * COMPARE_GAP,
+                              180.0, False, short_tail(combo(4)), LOOP_GAP, ["ShowcaseRandomIndex=%d" % index]))
+signs.append('(Text="양손 콤보 비교",Offset=(X=%f,Y=%f,Z=420.000000))' % (DUMMY.x, DUMMY.y - 900.0 - len(COMPARE_COMBOS) * COMPARE_GAP))
 
 # --- 예전 소리 구역 방식이 켰던 사운드 클래스 설정을 되돌린다(이제 감독이 애니메이션 소리를 직접 끈다) ---
 sc = unreal.load_asset(SOUND_CLASS)
@@ -269,8 +268,8 @@ ok = [lib.import_object_property(director, "KnightClass", '"%s"' % KNIGHT),
       lib.import_object_property(director, "LabelFont", '"%s"' % FONT),
       lib.import_object_property(director, "Entries", "(" + ",".join(entries) + ")"),
       lib.import_object_property(director, "Signs", "(" + ",".join(signs) + ")"),
-      # 플레이어 콤보 후보(디테일 '플레이어 콤보' → 콘솔 knight.Player.ComboVariant): 비교할 콤보가 없어 비워 둔다
-      lib.import_object_property(director, "PlayerComboVariantNames", "()")]
+      # 플레이어 콤보 후보(디테일 '플레이어 콤보' → 콘솔 knight.Player.ComboVariant): 콤보 비교 줄과 같은 순서
+      lib.import_object_property(director, "PlayerComboVariantNames", "(" + ",".join('"%s"' % n for n, _ in COMPARE_COMBOS) + ")")]
 saved = unreal.EditorLoadingAndSavingUtils.save_current_level()
 unreal.log_warning("MOTION_GALLERY entries=%d signs=%d director_ok=%s floor=%s sound_class_restored=%s saved=%s dummy=%s" % (
     len(entries), len(signs), ok, floor_done, sc_restored, saved, DUMMY))
