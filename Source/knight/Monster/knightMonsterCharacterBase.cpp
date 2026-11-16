@@ -33,6 +33,7 @@
 #include "Monster/knightMonsterHitStopComponent.h"
 #include "Monster/knightMonsterHoverComponent.h"
 #include "Monster/knightMonsterEnrageMaterialComponent.h"
+#include "Monster/knightMonsterDownRagdollComponent.h"
 #include "Monster/knightMonsterFootDustComponent.h"
 #include "Monster/knightMonsterPushOutComponent.h"
 #include "Monster/knightMonsterSkeletalMeshComponent.h"
@@ -79,6 +80,7 @@ AknightMonsterCharacterBase::AknightMonsterCharacterBase(const FObjectInitialize
 	PushOut = CreateDefaultSubobject<UknightMonsterPushOutComponent>(TEXT("PushOut"));
 	EnrageMaterial = CreateDefaultSubobject<UknightMonsterEnrageMaterialComponent>(TEXT("EnrageMaterial"));
 	FootDust = CreateDefaultSubobject<UknightMonsterFootDustComponent>(TEXT("FootDust"));
+	DownRagdoll = CreateDefaultSubobject<UknightMonsterDownRagdollComponent>(TEXT("DownRagdoll"));
 	GuardPush = CreateDefaultSubobject<UknightMonsterGuardPushComponent>(TEXT("GuardPush"));
 	Hover = CreateDefaultSubobject<UknightMonsterHoverComponent>(TEXT("Hover"));
 	AirTurn = CreateDefaultSubobject<UknightMonsterAirTurnComponent>(TEXT("AirTurn"));
@@ -122,6 +124,7 @@ void AknightMonsterCharacterBase::BeginPlay()
 	}
 	EnrageMaterial->Initialize();
 	FootDust->Initialize();
+	DownRagdoll->Initialize();
 	if (MonsterDefinition)
 	{
 		for (const FGameplayTag& BlockedTag : MonsterDefinition->ParriedPoiseBlockedTags)
