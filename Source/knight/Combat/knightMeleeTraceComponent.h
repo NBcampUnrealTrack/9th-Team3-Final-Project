@@ -139,6 +139,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Combat|Swing Trail", meta=(EditCondition="SwingTrail && bEnableRefractionTrail"))
 	TObjectPtr<UNiagaraSystem> RefractionTrail;
 
+	/**
+	 * 0이 아니면 굴절 트레일의 굴절 세기(User.Refraction)를 덮어쓴다. 이펙트 기본값은 -0.57이고, 0에 가까울수록 뒤 배경이 덜 일그러진다.
+	 * 굴절 트레일의 꼬리 시간과 점 찍는 빈도는 칼자국과 같은 값(SwingTrailLife, SwingTrailFollowRate)을 따른다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Combat|Swing Trail", meta=(EditCondition="SwingTrail && bEnableRefractionTrail"))
+	float RefractionTrailStrength = 0.f;
+
 private:
 	struct FActiveTrace
 	{
