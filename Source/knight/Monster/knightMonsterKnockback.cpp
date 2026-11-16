@@ -61,6 +61,25 @@ void FknightMonsterKnockback::StartAway(const AActor& Monster, AActor& Target, f
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: knockback %s away at %.0f cm/s for %.2fs."), *Monster.GetName(), *Target.GetName(), Speed, Time);
 }
 
+void FknightMonsterKnockback::StartDirection(const AActor& Source, AActor& Target, const FVector& Direction, float Speed, float Time)
+{
+	const FVector Flat = Direction.GetSafeNormal2D();
+	if (Speed <= 0.f || Time <= 0.f || Flat.IsNearlyZero())
+	{
+		return;
+	}
+	SourceMonster = &Source;
+	Actor = &Target;
+	Velocity = Flat * Speed;
+	Side = FVector::ZeroVector;
+	Clearance = 0.f;
+	bFlipped = true;
+	Remaining = Time;
+	Duration = Time;
+	Elapsed = 0.f;
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: knockback %s along %s at %.0f cm/s for %.2fs."), *Source.GetName(), *Target.GetName(), *Flat.ToCompactString(), Speed, Time);
+}
+
 float FknightMonsterKnockback::GetTravelFraction(const float Time) const
 {
 	if (Duration <= KINDA_SMALL_NUMBER)
