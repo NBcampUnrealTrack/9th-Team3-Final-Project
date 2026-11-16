@@ -53,7 +53,7 @@ struct KNIGHT_API FknightStatusFeedback
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Body")
 	FName BodyIntensityParameter = TEXT("Intensity");
 
-	/** 화면 가장자리에 끼는 색. 세기 0이면 화면 효과가 없다. 카메라 매니저의 화면 얼룩(HoldVeil)을 쓴다. */
+	/** 화면 테두리 전체에 끼는 색(바깥으로 갈수록 진함). 세기 0이면 화면 효과가 없다. 카메라 매니저의 상태이상 테두리(HoldStatusEdge)를 쓴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Screen")
 	FLinearColor ScreenTint = FLinearColor(1.f, 0.25f, 0.05f, 1.f);
 
