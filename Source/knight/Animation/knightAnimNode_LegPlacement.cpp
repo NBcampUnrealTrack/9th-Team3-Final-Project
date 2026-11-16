@@ -11,6 +11,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterDefinition.h"
+#include "knight.h"
 #include "TwoBoneIK.h"
 #include "WaterBodyActor.h"
 
@@ -22,6 +23,13 @@ namespace knightLegPlacement
 		TEXT("1 = draw the leg placement ground traces (green hit, red miss) and locked feet (yellow)."));
 	static TAutoConsoleVariable<int32> CVarFootLock(TEXT("knight.Anim.FootLock"), 1,
 		TEXT("1 = planted feet stay in place while the FootLock_<foot bone> curve is on, 0 = off for A/B comparison."));
+	static TAutoConsoleVariable<int32> CVarLogFootLock(TEXT("knight.Anim.LogFootLock"), 0,
+		TEXT("1 = log foot lock changes (lock, release, auto step start/land) with the drift as a ratio of the leg length."));
+
+	static TAutoConsoleVariable<int32> CVarTurnStep(TEXT("knight.Anim.TurnStep"), 1,
+		TEXT("1 = feet step ahead while the body turns and over-stretched feet step instead of sliding, 0 = old behavior for A/B comparison."));
+
+	static bool ShouldLog() { return CVarLogFootLock.GetValueOnAnyThread() != 0; }
 
 	/** 고정·걸음 상태를 지운다. 발은 다음 디딤부터 다시 잡힌다. */
 	static void ResetFootLock(FknightLegPlacementLeg& Leg)
@@ -254,6 +262,7 @@ void FAnimNode_knightLegPlacement::UpdateFootLockState(FknightLegPlacementLeg& L
 			Leg.LockedLocation = PredictFootWorld(AnimFootWorld, ComponentToWorld, Lead);
 			Leg.LockedYaw = ComponentYaw + ComponentYawRate * Lead;
 			Leg.bStepping = false;
+			UE_CLOG(knightLegPlacement::ShouldLog(), Logknight, Log, TEXT("FootLock %s: step landed."), *Leg.FootBone.BoneName.ToString());
 		}
 	}
 	else if (Leg.bLocked)
@@ -262,9 +271,11 @@ void FAnimNode_knightLegPlacement::UpdateFootLockState(FknightLegPlacementLeg& L
 		{
 			BeginFootRelease(Leg, AnimFootWorld, 0.0);
 		}
-		else if (FVector::Dist2D(Leg.LockedLocation, AnimFootWorld) > LegLengthWorld(Leg) * MaxFootLockStretch)
+		else if (!bAutoStepActive && FVector::Dist2D(Leg.LockedLocation, AnimFootWorld) > LegLengthWorld(Leg) * MaxFootLockStretch)
 		{
 			// 다리가 닿지 않는 거리(걸음을 못 뗀 경우). 붙잡고 있으면 다리가 펴진 채 끌리니 풀고, 다음 디딤까지 기다린다.
+			UE_CLOG(knightLegPlacement::ShouldLog(), Logknight, Log, TEXT("FootLock %s: over-stretched, released (yaw rate %.0f deg/s)."),
+				*Leg.FootBone.BoneName.ToString(), ComponentYawRate);
 			BeginFootRelease(Leg, AnimFootWorld, 0.0);
 			Leg.bWaitForLift = true;
 		}
@@ -277,6 +288,7 @@ void FAnimNode_knightLegPlacement::UpdateFootLockState(FknightLegPlacementLeg& L
 		Leg.LockAlpha = 1.f;
 		Leg.ReleaseLift = 0.0;
 		Leg.bLocked = true;
+		UE_CLOG(knightLegPlacement::ShouldLog(), Logknight, Log, TEXT("FootLock %s: lock (yaw rate %.0f deg/s)."), *Leg.FootBone.BoneName.ToString(), ComponentYawRate);
 	}
 
 	if (!Leg.bLocked)
@@ -473,6 +485,11 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 	PrevComponentYaw = ComponentYaw;
 	bHasPrevComponent = true;
 
+	// 자동 발 딛기를 쓸 수 있는 프레임이면, 너무 끌린 발은 풀지 않고 아래에서 바로 옮겨 딛는다.
+	const bool bTurnStep = knightLegPlacement::CVarTurnStep.GetValueOnAnyThread() != 0;
+	const bool bCanAutoStep = bEnableAutoStep && bFootLockActive && ComponentVelocity.SizeSquared2D() <= FMath::Square(MaxAutoStepSpeed);
+	bAutoStepActive = bCanAutoStep && bTurnStep;
+
 	TArray<FVector, TInlineAllocator<4>> AnimFeetWorld;
 	for (FLegPose& Pose : Poses)
 	{
@@ -486,7 +503,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		UpdateFootLockState(*Pose.Leg, bPlanted, AnimFeetWorld.Last(), ComponentToWorld);
 	}
 
-	if (bEnableAutoStep && bFootLockActive && ComponentVelocity.SizeSquared2D() <= FMath::Square(MaxAutoStepSpeed))
+	if (bCanAutoStep)
 	{
 		// 다리 길이 대비 가장 많이 끌린 발부터 걸음을 뗀다. 같이 드는 발은 대각선이어야 몸이 버틴다.
 		auto Drift = [&](int32 Index)
@@ -494,6 +511,20 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 			const FknightLegPlacementLeg& Leg = *Poses[Index].Leg;
 			return FVector::Dist2D(Leg.LockedLocation, AnimFeetWorld[Index]) / FMath::Max(LegLengthWorld(Leg), 1.0);
 		};
+		// 몸이 돌고 있으면 TurnStepLookAhead초 뒤의 끌림을 본다. 몸 중심에서 먼 발(흑관 앞발 약 7.5 m)은 끌림이 빨리 커져서,
+		// 지금 끌림만 보면 대각선 차례를 기다리는 사이 MaxFootLockStretch를 넘는다. 회전만 내다보고 이동은 보지 않는다
+		// (걷기·달리기는 애니메이션이 발을 옮긴다).
+		const FQuat LookAheadTurn(FVector::UpVector, FMath::DegreesToRadians(ComponentYawRate * (bTurnStep ? TurnStepLookAhead : 0.f)));
+		const FVector Pivot = ComponentToWorld.GetLocation();
+		auto PredictedDrift = [&](int32 Index)
+		{
+			const FknightLegPlacementLeg& Leg = *Poses[Index].Leg;
+			const FVector Predicted = Pivot + LookAheadTurn.RotateVector(AnimFeetWorld[Index] - Pivot);
+			return FVector::Dist2D(Leg.LockedLocation, Predicted) / FMath::Max(LegLengthWorld(Leg), 1.0);
+		};
+		// 다리가 닿지 않을 만큼 끌린 발은 풀면 미끄러지니(대기 애니메이션은 발을 들지 않아 다시 잡히지 않는다) 순서를 무시하고 바로 옮긴다.
+		// 옮길 수 없는 프레임(다른 발이 모두 떠 있음)에는 고정한 채 다리가 닿는 데까지만 뻗는다.
+		auto MustStep = [&](int32 Index) { return bTurnStep && Drift(Index) > MaxFootLockStretch; };
 		auto IsDiagonal = [&](int32 A, int32 B)
 		{
 			const FVector PA = Poses[A].FootCS.GetLocation() - PelvisNew.GetLocation();
@@ -509,16 +540,19 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 			{
 				Stepping.Add(Index);
 			}
-			else if (Leg.bLocked && (Drift(Index) > StepTriggerRatio || Leg.bOverReach))
+			else if (Leg.bLocked && (PredictedDrift(Index) > StepTriggerRatio || Leg.bOverReach))
 			{
 				Candidates.Add(Index);
 			}
 		}
-		Candidates.Sort([&](int32 A, int32 B) { return Drift(A) > Drift(B); });
+		Candidates.Sort([&](int32 A, int32 B) { return PredictedDrift(A) > PredictedDrift(B); });
 		for (const int32 Index : Candidates)
 		{
-			if (Stepping.Num() >= MaxSimultaneousSteps
-				|| Stepping.ContainsByPredicate([&](int32 Other) { return !IsDiagonal(Index, Other); }))
+			// 강제로 옮겨도 한 발은 땅에 남긴다. 네 발이 다 뜨면 몸이 떠 보인다.
+			const bool bForce = MustStep(Index) && Stepping.Num() + 1 < Poses.Num();
+			if (!bForce
+				&& (Stepping.Num() >= MaxSimultaneousSteps
+					|| Stepping.ContainsByPredicate([&](int32 Other) { return !IsDiagonal(Index, Other); })))
 			{
 				continue;
 			}
@@ -528,6 +562,8 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 			Leg.StepFrom = Leg.LockedLocation;
 			Leg.StepFromYaw = Leg.LockedYaw;
 			Stepping.Add(Index);
+			UE_CLOG(knightLegPlacement::ShouldLog(), Logknight, Log, TEXT("FootLock %s: step (drift %.2f, predicted %.2f, yaw rate %.0f deg/s)."),
+				*Leg.FootBone.BoneName.ToString(), Drift(Index), PredictedDrift(Index), ComponentYawRate);
 		}
 	}
 
