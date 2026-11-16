@@ -140,7 +140,7 @@ struct KNIGHT_API FAnimNode_knightLegPlacement : public FAnimNode_SkeletalContro
 	UPROPERTY(EditAnywhere, Category="Foot Lock", meta=(ClampMin=0.1))
 	float FootLockReleaseSpeed = 1.f;
 
-	/** 고정 위치와 애니메이션 발 위치가 다리 길이의 이 비율만큼 벌어지면 다리가 닿지 않는 것으로 보고 푼다. */
+	/** 고정 위치와 애니메이션 발 위치가 다리 길이의 이 비율만큼 벌어지면 다리가 닿지 않는 것으로 보고 푼다. 자동 발 딛기 중이면 풀지 않고 바로 옮겨 딛는다. */
 	UPROPERTY(EditAnywhere, Category="Foot Lock", meta=(ClampMin=0))
 	float MaxFootLockStretch = 0.6f;
 
@@ -158,6 +158,13 @@ struct KNIGHT_API FAnimNode_knightLegPlacement : public FAnimNode_SkeletalContro
 	/** 고정 위치와 애니메이션 발 위치가 다리 길이의 이 비율만큼 벌어지면 딛기를 시작한다. */
 	UPROPERTY(EditAnywhere, Category="Foot Lock|Auto Step", meta=(ClampMin=0))
 	float StepTriggerRatio = 0.3f;
+
+	/**
+	 * 몸이 제자리에서 돌 때 이 시간(초)만큼 돈 뒤의 끌림으로 딛기를 정한다. 몸 중심에서 먼 발이 버티다 한 번에 옮겨지지 않고
+	 * 미리 번갈아 딛는다. 회전만 내다본다. 0이면 지금 끌림만 본다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Foot Lock|Auto Step", meta=(ClampMin=0, Units="s"))
+	float TurnStepLookAhead = 0.25f;
 
 	/** 한 걸음에 걸리는 시간. */
 	UPROPERTY(EditAnywhere, Category="Foot Lock|Auto Step", meta=(ClampMin=0.05, Units="s"))
@@ -218,6 +225,8 @@ private:
 
 	/** 땅 위에 있고 발 고정이 켜져 있는지. 게임 스레드(PreUpdate)에서 갱신. */
 	bool bFootLockActive = false;
+	/** 이번 평가에서 자동 발 딛기를 쓰는지. 쓰면 너무 끌린 발은 풀지 않고 바로 옮겨 딛는다. */
+	bool bAutoStepActive = false;
 
 	/** 접지 붙이기 강도. 땅 위면 1, 공중이면 0으로 InterpSpeed로 따라간다. 게임 스레드(PreUpdate)에서 갱신. */
 	float GroundSnapAlpha = 0.f;
