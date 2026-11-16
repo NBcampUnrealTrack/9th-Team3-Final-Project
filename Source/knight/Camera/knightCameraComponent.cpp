@@ -5,8 +5,13 @@
 #include "Camera/knightCameraFadeHandler.h"
 #include "Camera/knightCameraMode.h"
 #include "Camera/knightCameraOcclusionHandler.h"
+#include "Combat/knightTargetLockComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
+#include "Interfaces/TargetableInterface.h"
 
 namespace
 {
@@ -115,8 +120,12 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 		return;
 	}
 
+	// 몬스터에 붙으면 카메라를 뒤·위로 빼고 시야각을 넓힌다(벽 판정 전에 빼야 벽에 막힐 때 당겨진다).
+	const float CloseTarget = EvaluateCloseTargetAlpha(DeltaTime);
+	ModeView.Location += -ModeView.Rotation.Vector() * (CloseTargetPullBack * CloseTarget) + FVector::UpVector * (CloseTargetRaise * CloseTarget);
+
 	const FVector CameraLocation = OcclusionHandler
-		? OcclusionHandler->ResolveCameraLocation(GetOwner(), ModeView.PivotLocation, ModeView.Location, DeltaTime)
+		? OcclusionHandler->ResolveCameraLocation(GetOwner(), ModeView.PivotLocation, ModeView.Location, DeltaTime, FadeHandler)
 		: ModeView.Location;
 	if (FadeHandler)
 	{
@@ -127,7 +136,8 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 	float KickFOV = 0.f;
 	float KickPush = 0.f;
 	EvaluateAttackKick(KickFOV, KickPush);
-	const float ViewFOV = FMath::Clamp(ModeView.FieldOfView + (OcclusionHandler ? OcclusionHandler->GetCloseUpExtraFOV() : 0.f) + KickFOV, 5.f, 170.f);
+	const float ViewFOV = FMath::Clamp(ModeView.FieldOfView + (OcclusionHandler ? OcclusionHandler->GetCloseUpExtraFOV() : 0.f) + KickFOV
+		+ CloseTargetExtraFOV * CloseTarget, 5.f, 170.f);
 	const FVector ViewLocation = CameraLocation + ModeView.Rotation.Vector() * KickPush;
 
 	// Keep the component transform in sync so anything reading it (audio listener, debug) agrees with the view.
@@ -150,6 +160,77 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 	{
 		DesiredView.PostProcessSettings = PostProcessSettings;
 	}
+}
+
+float UknightCameraComponent::EvaluateCloseTargetAlpha(float DeltaTime)
+{
+	float Target = 0.f;
+	const AActor* const Owner = GetOwner();
+	const UWorld* const World = GetWorld();
+	if (bCloseTargetFraming && Owner && World)
+	{
+		// 기준 몬스터: 락온 대상, 아니면 주기적으로 찾은 가장 가까운 몬스터.
+		const UknightTargetLockComponent* const TargetLock = Owner->FindComponentByClass<UknightTargetLockComponent>();
+		AActor* Candidate = TargetLock ? TargetLock->GetLockedTarget() : nullptr;
+		if (!Candidate)
+		{
+			const double Now = World->GetTimeSeconds();
+			if (Now >= NextCloseTargetSearchTime)
+			{
+				NextCloseTargetSearchTime = Now + 0.25;
+				CachedCloseTarget = FindClosestTargetable(Owner, CloseTargetSearchRadius);
+			}
+			Candidate = CachedCloseTarget.Get();
+		}
+
+		const bool bTargetable = Candidate && Candidate->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass())
+			&& ITargetableInterface::Execute_CanBeTargeted(Candidate);
+		if (bTargetable && CloseTargetStartDistance > CloseTargetFullDistance)
+		{
+			// 몸 표면까지의 수평 거리(캡슐이 없으면 중심 거리).
+			const ACharacter* const TargetCharacter = Cast<ACharacter>(Candidate);
+			const float BodyRadius = TargetCharacter && TargetCharacter->GetCapsuleComponent()
+				? TargetCharacter->GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.f;
+			const float Gap = FVector::Dist2D(Owner->GetActorLocation(), Candidate->GetActorLocation()) - BodyRadius;
+			const float Closeness = 1.f - FMath::Clamp((Gap - CloseTargetFullDistance) / (CloseTargetStartDistance - CloseTargetFullDistance), 0.f, 1.f);
+			const float SizeScale = FMath::Clamp(ITargetableInterface::Execute_QueryTargetRadius(Candidate) / CloseTargetReferenceRadius, 0.f, 1.f);
+			Target = FMath::SmoothStep(0.f, 1.f, Closeness) * SizeScale;
+		}
+	}
+	SmoothedCloseTarget = FMath::FInterpTo(SmoothedCloseTarget, Target, DeltaTime, CloseTargetBlendSpeed);
+	return SmoothedCloseTarget;
+}
+
+AActor* UknightCameraComponent::FindClosestTargetable(const AActor* Owner, float Radius)
+{
+	UWorld* const World = Owner ? Owner->GetWorld() : nullptr;
+	if (!World || Radius <= 0.f)
+	{
+		return nullptr;
+	}
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightCameraCloseTarget), false, Owner);
+	World->OverlapMultiByObjectType(Overlaps, Owner->GetActorLocation(), FQuat::Identity,
+		FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(Radius), Params);
+
+	AActor* Closest = nullptr;
+	float ClosestDistSq = TNumericLimits<float>::Max();
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AActor* const Actor = Overlap.GetActor();
+		if (!Actor || Actor == Owner || !Actor->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass())
+			|| !ITargetableInterface::Execute_CanBeTargeted(Actor))
+		{
+			continue;
+		}
+		const float DistSq = FVector::DistSquared2D(Owner->GetActorLocation(), Actor->GetActorLocation());
+		if (DistSq < ClosestDistSq)
+		{
+			ClosestDistSq = DistSq;
+			Closest = Actor;
+		}
+	}
+	return Closest;
 }
 
 TSubclassOf<UknightCameraMode> UknightCameraComponent::DetermineCameraMode() const
