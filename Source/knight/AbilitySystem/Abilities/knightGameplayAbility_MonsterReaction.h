@@ -71,9 +71,9 @@ protected:
 
 	/**
 	 * HoldMontage의 이 구간들(몽타주 시간, Min~Max)에서 애니메이션의 회전을 타깃을 바라보는 방향으로 맞춘다(MotionWarping 회전 워프).
-	 * 루트 회전이 들어 있는 포효 애니메이션(흑관 AN_Heukgwan_Equip_RM은 1.5~4.5초에 -80도 돈다)이 플레이어를 등지지 않게 한다.
-	 * 큰 회전이 있는 구간을 따로 두어야 그 구간 안에서 바로 상쇄된다(한 구간으로 길게 잡으면 도중에 크게 어긋났다가 끝에 맞는다).
-	 * 비우면 끈다. 도는 동안 타깃 방향을 계속 다시 잰다.
+	 * 루트 회전이 조금 들어 있는 포효 애니메이션이 플레이어를 등지지 않게 한다. 비우면 끈다. 도는 동안 타깃 방향을 계속 다시 잰다.
+	 * 회전만 바꾸고 이동은 애니메이션 그대로라, 애니가 발을 옮겨 크게 도는 구간을 상쇄하면 몸은 돌지 않고 이동만 남아 발이 바닥을 끈다
+	 * (흑관 AN_Heukgwan_Equip_RM은 애니 1.35~4초에 -80도 돌며 옆으로 약 4.6m 간다). 그런 구간은 몽타주에서 빼고 작은 오차만 맞춘다.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Reaction|Face Target")
 	TArray<FFloatInterval> FaceTargetWarpWindows;

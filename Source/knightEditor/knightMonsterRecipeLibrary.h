@@ -186,6 +186,25 @@ public:
 	static int32 ClearMontageNotifies(UAnimMontage* Montage);
 
 	/**
+	 * 단일 구간 몽타주의 앞 CutTime초(몽타주 시간)를 잘라 내고 노티파이를 같은 만큼 앞으로 당긴다. 잘린 구간에서 시작하는 노티파이는 지우고,
+	 * 잘린 지점에 걸친 노티파이 상태(재생 속도 구간 등)는 남은 부분만 0초부터 남긴다. 구간 재생 속도는 1이라고 본다.
+	 * 애니 앞쪽 동작을 빼면서 이미 맞춰 둔 소리·속도 구간을 그대로 유지할 때 쓴다. 잘라 낸 길이를 돌려준다(실패하면 0). 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static float TrimMontageStart(UAnimMontage* Montage, float CutTime);
+
+	/**
+	 * Object의 UPROPERTY PropertyName 값을 언리얼 텍스트 형식으로 돌려준다(없으면 빈 문자열). 파이썬에 노출되지 않는 타입
+	 * (예: TArray<FFloatInterval>)을 읽을 때 쓴다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static FString GetPropertyText(const UObject* Object, FName PropertyName);
+
+	/** GetPropertyText의 반대. 텍스트 형식 값을 넣는다. 성공하면 true. 저장은 호출한 쪽. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static bool SetPropertyText(UObject* Object, FName PropertyName, const FString& Text);
+
+	/**
 	 * 피격용 피직스 에셋을 만들거나 다시 만들고 메시에 연결한다. CapsuleBones·BoxBones의 뼈마다 바디 하나를 만들고, 그 뼈와
 	 * 목록에 없는 자식 뼈(발가락, 귀 등)에 붙은 정점에 맞춰 크기를 잡는다. 날개 막처럼 넓적한 곳은 BoxBones에 넣는다.
 	 * 바디는 모두 Kinematic(애니메이션을 따라감)이고 제약은 만들지 않는다. 기존 바디는 지운다. 저장은 호출한 쪽.
