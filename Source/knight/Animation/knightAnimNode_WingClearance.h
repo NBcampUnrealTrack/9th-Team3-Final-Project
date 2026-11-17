@@ -54,7 +54,11 @@ struct KNIGHT_API FknightWingClearanceWing
  * 벽·바위(bAvoidObstacles): 이동 충돌은 캡슐 하나뿐이라 몸 밖으로 뻗은 날개는 맵 외곽 암벽이나 바위를 그대로 뚫는다.
  * 게임 스레드에서 지난 프레임의 보정 전 날개 자세로 어깨에서 날개 끝까지 쓸어 막는 면(WorldStatic, 몬스터를 막는 바위)을 찾고,
  * 평가에서 모든 날개 끝이 그 면에서 ObstacleClearance만큼 떨어지는 가장 작은 각도로 날개를 몸 뒤쪽으로 접거나 위로 든다.
- * 바닥과 같이 바로 피하고 ReleaseSpeed로 천천히 돌아온다. 날개에 물리 충돌을 주지 않으므로 몸의 이동·회전은 막지 않는다.
+ * 피할 때는 ObstacleAvoidSpeed로 옮기고(바위는 갑자기 잡혀 바로 쓰면 날개가 튄다) ReleaseSpeed로 천천히 돌아온다.
+ * 비켜 가는 방법(들기·접기)은 지금 자세에 가장 가까운 것을 써서, 날개가 움직이는 동안 방법이 번갈아 바뀌지 않게 한다. 날개에 물리 충돌을 주지 않으므로 몸의 이동·회전은 막지 않는다.
+ *
+ * 정중선: 들기·벽 피하기가 남긴 회전은 날개 끝이 몸 가운데를 넘어 반대쪽 날개로 가지 않을 만큼만 남긴다(MidlineClearance).
+ * 지금 필요한 최소 회전(바닥·벽)은 그대로 두고, 천천히 풀리는 나머지만 줄인다.
  *
  * 콘솔: knight.Anim.WingClearance 0 으로 끈다. knight.Anim.DrawWingClearance 1 로 벽 찾기 선과 찾은 면을 그린다.
  */
@@ -77,6 +81,14 @@ struct KNIGHT_API FAnimNode_knightWingClearance : public FAnimNode_SkeletalContr
 	/** 들어 올리는 최대 각도. 날갯짓 맨 아래에서 날개가 거의 수직으로 내려가는 몬스터(잔향)는 80도 넘게 든다. */
 	UPROPERTY(EditAnywhere, Category="Wings", meta=(ClampMin=0, ClampMax=90, Units="deg"))
 	float MaxLiftAngle = 90.f;
+
+	/**
+	 * 보정한 날개 끝(과 그 부모 뼈)을 몸 정중선에서 이만큼 바깥에 둔다(월드 cm). 바닥에서 든 각도가 천천히 풀리는 동안 날개가
+	 * 위로 퍼덕이면 두 회전이 더해져 날개가 등 너머로 넘어가 반대쪽 날개와 겹친다(잔향 지상 대기). 들기·벽 피하기가 남긴 회전은
+	 * 이 선을 넘지 않는 만큼만 남긴다. 애니메이션이 이미 이보다 안쪽이면 그보다 더 넘기지만 않는다. 음수면 검사하지 않는다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Wings", meta=(Units="cm"))
+	float MidlineClearance = 20.f;
 
 	/** 꼬리 뿌리 뼈. 비우면 꼬리는 보지 않는다. */
 	UPROPERTY(EditAnywhere, Category="Tail")
@@ -110,6 +122,13 @@ struct KNIGHT_API FAnimNode_knightWingClearance : public FAnimNode_SkeletalContr
 	UPROPERTY(EditAnywhere, Category="Obstacles", meta=(ClampMin=0, Units="s", EditCondition="bAvoidObstacles"))
 	float ObstacleHoldTime = 0.3f;
 
+	/**
+	 * 벽·바위를 피해 날개를 들거나 접는 최대 속도(도/초). 바닥과 달리 바위는 갑자기 잡히고(쓸기에 걸린 순간) 면 방향도 프레임마다 달라져서,
+	 * 필요한 각도를 바로 쓰면 날개가 한 프레임에 수십 도씩 튄다(흑관, 바위 옆 회전: 최대 84도/프레임). 잠깐 겹치더라도 이 속도로 옮긴다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Obstacles", meta=(ClampMin=1, Units="deg", EditCondition="bAvoidObstacles"))
+	float ObstacleAvoidSpeed = 240.f;
+
 	virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
 	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
 	virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
@@ -122,7 +141,9 @@ private:
 	/** 게임 스레드: 날개마다 지난 프레임 보정 전 자세로 벽·바위 면을 찾아 컴포넌트 공간으로 옮긴다. */
 	void FindObstacles(const USkeletalMeshComponent& Mesh, const ACharacter& Character, float WorldDeltaTime);
 	/** 평가: 들어 올린 날개 끝(Offsets, 어깨 기준)이 벽·바위 면에서 떨어지게 하는 회전. */
-	FQuat FindAvoidRotation(const FknightWingClearanceWing& Wing, const FVector& Pivot, const FVector& LiftAxis, TConstArrayView<FVector> Offsets) const;
+	/** 날개를 면에서 비켜 놓는 회전. 비켜 가는 방법(들기·접기·둘 다) 중 Current(지금 회전)에 가장 가까운 것을 고른다. */
+	FQuat FindAvoidRotation(const FknightWingClearanceWing& Wing, const FVector& Pivot, const FVector& LiftAxis, TConstArrayView<FVector> Offsets,
+		const FQuat& Current) const;
 	double ObstacleMargin(const FknightWingClearanceWing& Wing, const FVector& Pivot, const FQuat& Rotation, TConstArrayView<FVector> Offsets) const;
 
 	/** 바닥 높이(컴포넌트 공간, 메시 원점 기준). 게임 스레드(PreUpdate)에서 잰다. */

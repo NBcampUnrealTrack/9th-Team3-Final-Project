@@ -3919,4 +3919,59 @@ FString UknightMonsterRecipeLibrary::SetupWingClearance(UAnimBlueprint* AnimBlue
 	return Report;
 }
 
+FString UknightMonsterRecipeLibrary::SetupLegShoulderFollow(UAnimBlueprint* AnimBlueprint, float ShoulderFollow, float MaxShoulderAngle, float MinShoulderWidth)
+{
+	if (!AnimBlueprint)
+	{
+		return TEXT("애님 Blueprint가 없습니다.");
+	}
+	TArray<UEdGraph*> Graphs;
+	AnimBlueprint->GetAllGraphs(Graphs);
+	for (UEdGraph* const Graph : Graphs)
+	{
+		for (UEdGraphNode* const Node : Graph->Nodes)
+		{
+			if (!Node || Node->GetClass()->GetFName() != TEXT("AnimGraphNode_knightLegPlacement"))
+			{
+				continue;
+			}
+			FAnimNode_knightLegPlacement* const LegNode = knightRecipe::ValuePtr<FAnimNode_knightLegPlacement>(Node->GetClass(), Node, TEXT("Node"), nullptr);
+			if (!LegNode)
+			{
+				return TEXT("Knight Leg Placement 노드 값을 찾지 못했습니다.");
+			}
+			AnimBlueprint->Modify();
+			Node->Modify();
+			LegNode->ShoulderFollow = FMath::Clamp(ShoulderFollow, 0.f, 1.f);
+			LegNode->MaxShoulderAngle = FMath::Clamp(MaxShoulderAngle, 0.f, 60.f);
+			LegNode->MinShoulderWidth = FMath::Clamp(MinShoulderWidth, 0.f, 1.f);
+
+			// 어깨뼈를 쓸 수 있는 다리를 알려 준다(런타임과 같은 규칙: 뿌리의 부모가 다른 발의 조상이 아니어야 한다).
+			FString Report = FString::Printf(TEXT("ShoulderFollow %.2f, MaxShoulderAngle %.0f, MinShoulderWidth %.2f. 어깨뼈:"), LegNode->ShoulderFollow, LegNode->MaxShoulderAngle, LegNode->MinShoulderWidth);
+			if (const USkeleton* const Skeleton = AnimBlueprint->TargetSkeleton)
+			{
+				const FReferenceSkeleton& Ref = Skeleton->GetReferenceSkeleton();
+				for (const FknightLegPlacementLeg& Leg : LegNode->Legs)
+				{
+					const int32 Foot = Ref.FindBoneIndex(Leg.FootBone.BoneName);
+					const int32 Joint = Foot != INDEX_NONE ? Ref.GetParentIndex(Foot) : INDEX_NONE;
+					const int32 Root = Joint != INDEX_NONE ? Ref.GetParentIndex(Joint) : INDEX_NONE;
+					const int32 Shoulder = Root != INDEX_NONE ? Ref.GetParentIndex(Root) : INDEX_NONE;
+					bool bShared = Shoulder == INDEX_NONE || Shoulder == Ref.FindBoneIndex(LegNode->PelvisBone.BoneName);
+					for (const FknightLegPlacementLeg& Other : LegNode->Legs)
+					{
+						const int32 OtherFoot = Ref.FindBoneIndex(Other.FootBone.BoneName);
+						bShared |= &Other != &Leg && OtherFoot != INDEX_NONE && Shoulder != INDEX_NONE && Ref.BoneIsChildOf(OtherFoot, Shoulder);
+					}
+					Report += FString::Printf(TEXT(" %s=%s"), *Leg.FootBone.BoneName.ToString(), bShared ? TEXT("(없음)") : *Ref.GetBoneName(Shoulder).ToString());
+				}
+			}
+			FKismetEditorUtilities::CompileBlueprint(AnimBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+			UE_LOG(LogTemp, Display, TEXT("%s: %s"), *AnimBlueprint->GetName(), *Report);
+			return Report;
+		}
+	}
+	return FString::Printf(TEXT("%s에 Knight Leg Placement 노드가 없습니다."), *AnimBlueprint->GetName());
+}
+
 #undef LOCTEXT_NAMESPACE

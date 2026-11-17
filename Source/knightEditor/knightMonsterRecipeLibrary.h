@@ -240,4 +240,12 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
 	static FString SetupWingClearance(UAnimBlueprint* AnimBlueprint, const TArray<FString>& Wings, float Clearance = 30.f);
+
+	/**
+	 * 애님 Blueprint의 Knight Leg Placement 노드에서, 발 고정으로 끌린 발 쪽으로 어깨뼈가 나눠 도는 비율과 최대 각도,
+	 * 어깨 관절이 몸 안쪽으로 들어올 수 있는 최소 폭 비율(MinShoulderWidth)을 정한다.
+	 * 컴파일까지 하고 저장은 호출한 쪽. 어깨뼈를 쓸 수 있는 다리(어깨뼈가 이 다리만의 뼈) 이름을 돌려준다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static FString SetupLegShoulderFollow(UAnimBlueprint* AnimBlueprint, float ShoulderFollow, float MaxShoulderAngle = 25.f, float MinShoulderWidth = 0.f);
 };

@@ -22,6 +22,14 @@ struct KNIGHT_API FknightLegPlacementLeg
 	// 아래는 런타임 상태(직렬화하지 않음).
 	FBoneReference JointBone;
 	FBoneReference RootBone;
+	/** 다리 뿌리(RootBone)의 부모(앞다리면 견갑골). 이 다리만의 뼈일 때만 쓴다(다른 발의 조상이면 비운다). ShoulderFollow 참고. */
+	FBoneReference ShoulderBone;
+	/** 어깨뼈의 부모(가슴). 좌우 다리가 같은 부모를 가질 때만 채운다(MinShoulderWidth). */
+	FBoneReference ShoulderParentBone;
+	/** 기준 포즈에서 가슴 공간의 좌우 어깨 관절 가운데, 이 다리 쪽 바깥 방향(단위 벡터), 가운데에서 이 어깨 관절까지 거리. */
+	FVector ShoulderMid = FVector::ZeroVector;
+	FVector ShoulderOutward = FVector::ZeroVector;
+	double ShoulderHalfWidth = 0.0;
 	/** 발 뼈의 자손(발가락·발톱). 이 중 가장 낮은 뼈를 접지점으로 본다. 없으면 발 뼈 자신. */
 	TArray<FBoneReference> ContactBones;
 	/** 캡슐 바닥(애니메이션이 가정한 평지) 대비 발밑 지면 높이. 월드 cm, 보간된 값. */
@@ -143,6 +151,30 @@ struct KNIGHT_API FAnimNode_knightLegPlacement : public FAnimNode_SkeletalContro
 	/** 고정 위치와 애니메이션 발 위치가 다리 길이의 이 비율만큼 벌어지면 다리가 닿지 않는 것으로 보고 푼다. 자동 발 딛기 중이면 풀지 않고 바로 옮겨 딛는다. */
 	UPROPERTY(EditAnywhere, Category="Foot Lock", meta=(ClampMin=0))
 	float MaxFootLockStretch = 0.6f;
+
+	/**
+	 * 발 고정으로 발이 끌린 방향 변화(어깨에서 본 각도) 중 이 비율을 어깨뼈(다리 뿌리의 부모, 앞다리면 견갑골)가 먼저 돌아 나눠 진다.
+	 * 0이면 위팔 하나가 전부 떠안아, 몸이 도는 동안 위팔만 옆으로 크게 꺾인다(흑관 앞다리: 90°/s 회전에서 견갑골 대비 최대 59°).
+	 * 어깨뼈가 다른 발의 조상(골반·가슴)이면 그 다리는 건너뛴다. 발 고정이 끌지 않은 자세(애니메이션·지면 높이)는 바꾸지 않는다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Foot Lock", meta=(ClampMin=0, ClampMax=1))
+	float ShoulderFollow = 0.f;
+
+	/** 어깨뼈가 나눠 지는 최대 각도. */
+	UPROPERTY(EditAnywhere, Category="Foot Lock", meta=(ClampMin=0, ClampMax=60, Units="deg"))
+	float MaxShoulderAngle = 25.f;
+
+	/**
+	 * 좌우 어깨 관절(다리 뿌리) 사이 폭의 최소 비율(기준 포즈 대비, 가슴 기준). 애니메이션이 어깨를 이보다 몸 안쪽으로 말아 넣으면
+	 * 어깨뼈를 바깥으로 돌려 되돌리고, 발은 IK로 애니메이션 위치에 둔다(흑관 TurnR: 오른쪽 어깨가 기준 폭의 19%까지 들어옴).
+	 * 같은 가슴에 매달린 좌우 다리(앞다리)만 본다. 0이면 끈다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Legs", meta=(ClampMin=0, ClampMax=1))
+	float MinShoulderWidth = 0.f;
+
+	/** MinShoulderWidth로 어깨뼈를 돌리는 최대 각도. */
+	UPROPERTY(EditAnywhere, Category="Legs", meta=(ClampMin=0, ClampMax=90, Units="deg"))
+	float MaxShoulderWidthAngle = 45.f;
 
 	/** 고정된 발이 몸에서 멀어지면 들어서 옮겨 딛는다. 끄면 MaxFootLockStretch에서 풀리며 미끄러진다. */
 	UPROPERTY(EditAnywhere, Category="Foot Lock|Auto Step")
