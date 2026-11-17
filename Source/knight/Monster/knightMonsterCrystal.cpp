@@ -800,6 +800,16 @@ void AknightMonsterCrystal::UpdateFlight(float DeltaSeconds)
 	const FVector CenterEnd = ThrowTarget - ThrowDirection * CenterHeight;
 	const FVector PreviousCenter = GetCenter();
 	const FVector Center = FMath::Lerp(ThrowStart, CenterEnd, Alpha);
+	// 가는 길에 서 있는 바위가 있으면 거기서 막힌다. 그 뒤에 숨은 플레이어는 맞지 않는다.
+	FVector StopCenter;
+	if (AknightMonsterCrystal* const Rock = Impact.bCollideWithRocks ? FindRockInPath(PreviousCenter, Center, StopCenter) : nullptr)
+	{
+		SetActorLocationAndRotation(StopCenter - AimRotation.GetUpVector() * CenterHeight, AimRotation, false, nullptr, ETeleportType::TeleportPhysics);
+		EmitFlightFx(PreviousCenter, StopCenter);
+		HitBodies(StopCenter);
+		StrikeRock(*Rock, StopCenter);
+		return;
+	}
 	SetActorLocationAndRotation(Center - AimRotation.GetUpVector() * CenterHeight, AimRotation, false, nullptr, ETeleportType::TeleportPhysics);
 
 	// 지나온 길에 궤적 토막을 진행 방향으로 이어 붙인다.
@@ -878,6 +888,70 @@ void AknightMonsterCrystal::HitBodies(const FVector& Center)
 			UE_LOG(LogknightAI, Log, TEXT("%s: thrown rock rammed %s."), *GetName(), *Character->GetName());
 		});
 	DrawCrystalAreaDebug(GetWorld(), Center, Impact.BodyRadius, HitCount, 0.1f);
+}
+
+AknightMonsterCrystal* AknightMonsterCrystal::FindRockInPath(const FVector& PreviousCenter, const FVector& Center, FVector& OutCenter) const
+{
+	UWorld* const World = GetWorld();
+	if (!World)
+	{
+		return nullptr;
+	}
+	const float Radius = Impact.RockHitRadius > 0.f ? Impact.RockHitRadius : ChunkCenterHeight * GetActorScale3D().Z;
+	// 결정 메시는 Destructible 오브젝트다(지형 트레이스인 WorldStatic에는 안 잡힌다).
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockFlightRocks), false, this);
+	TArray<FHitResult> Hits;
+	World->SweepMultiByObjectType(Hits, PreviousCenter, Center, FQuat::Identity, FCollisionObjectQueryParams(ECC_Destructible),
+		FCollisionShape::MakeSphere(Radius), Query);
+	for (const FHitResult& Hit : Hits)
+	{
+		AknightMonsterCrystal* const Rock = Cast<AknightMonsterCrystal>(Hit.GetActor());
+		// 부서져 있거나(솟아오르는 중 포함) 떠 있는 바위(뭉치는 중, 날아가는 중)는 막지 않는다.
+		if (Rock && Rock != this && Rock->IsCover() && !Rock->IsAirborne())
+		{
+			OutCenter = Hit.bStartPenetrating ? PreviousCenter : Hit.Location;
+			return Rock;
+		}
+	}
+	return nullptr;
+}
+
+void AknightMonsterCrystal::StrikeRock(AknightMonsterCrystal& Rock, const FVector& Center)
+{
+	UE_LOG(LogknightAI, Log, TEXT("%s: thrown rock struck %s (%s) at %s."), *GetName(), *Rock.GetName(),
+		*UEnum::GetValueAsString(Rock.GetState()), *Center.ToCompactString());
+	if (Impact.EmbedSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Impact.EmbedSound, Center);
+	}
+	if (Impact.ImpactCameraShake)
+	{
+		PlayScaledCameraShake(Impact.ImpactCameraShake, Center, 0.f, Impact.ImpactCameraShakeRadius, Impact.ImpactCameraShakeScale);
+	}
+	Rock.ShatterByThrownRock();
+	Crumble();
+}
+
+void AknightMonsterCrystal::ShatterByThrownRock()
+{
+	switch (State)
+	{
+	case EknightCrystalState::Contaminated:
+		// 예고 없이 바로 터진다(무거운 공격으로 터뜨릴 때와 같은 폭발).
+		GetWorldTimerManager().ClearTimer(StateTimer);
+		SetState(EknightCrystalState::Priming);
+		Explode();
+		break;
+	case EknightCrystalState::Priming:
+		GetWorldTimerManager().ClearTimer(StateTimer);
+		Explode();
+		break;
+	case EknightCrystalState::Normal:
+		Crumble();
+		break;
+	default:
+		break;
+	}
 }
 
 void AknightMonsterCrystal::Land()
@@ -2029,6 +2103,12 @@ void AknightMonsterCrystal::Crumble()
 	}
 	FadeCrater();
 	UE_LOG(LogknightAI, Log, TEXT("%s: crumbled."), *GetName());
+	if (!bThrown)
+	{
+		// 맵에 놓인 바위는 지우지 않는다. 터진 바위처럼 오염시킨 몬스터가 분노 중이 아니면 잠시 뒤 다시 솟아오른다.
+		TryScheduleRestore();
+		return;
+	}
 	SetLifeSpan(Chunks.IsEmpty() ? 0.1f : 1.5f + ChunkLifetime + ChunkShrinkTime + 0.2f);
 }
 
