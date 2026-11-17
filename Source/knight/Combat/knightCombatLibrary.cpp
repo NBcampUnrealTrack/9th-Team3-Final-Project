@@ -15,6 +15,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "TimerManager.h"
 #include "Combat/knightHitStopComponent.h"
+#include "Components/MeshComponent.h"
 #include "Combat/knightGroggyFeedbackComponent.h"
 #include "Combat/knightTargetLockComponent.h"
 #include "GameplayEffect.h"
@@ -334,6 +335,30 @@ namespace
 #endif
 }
 
+/**
+ * 패링 연출이 나올 자리. 타격 지점(Hit.ImpactPoint)은 막는 쪽 몸(캡슐) 위라 이펙트가 몸에서 터지는 것처럼 보였다.
+ * 손에 든 무기(Weapon 태그 메시, weapon_r 소켓)의 가운데를 쓰고, 없으면 몸에서 공격자 쪽으로 내민 자리를 쓴다.
+ */
+static FVector FindParryContactLocation(const AActor* Defender, const AActor* Attacker, const FVector& ImpactPoint)
+{
+	if (!Defender)
+	{
+		return ImpactPoint;
+	}
+	static const FName WeaponTag(TEXT("Weapon"));
+	static const FName HandSocket(TEXT("weapon_r"));
+	TInlineComponentArray<UMeshComponent*> Meshes(Defender);
+	for (const UMeshComponent* const Mesh : Meshes)
+	{
+		if (Mesh && Mesh->ComponentHasTag(WeaponTag) && Mesh->IsVisible() && Mesh->GetAttachSocketName() == HandSocket)
+		{
+			return Mesh->Bounds.Origin;
+		}
+	}
+	const FVector Toward = Attacker ? (Attacker->GetActorLocation() - Defender->GetActorLocation()).GetSafeNormal2D() : Defender->GetActorForwardVector();
+	return Defender->GetActorLocation() + Toward * 90.f + FVector::UpVector * 30.f;
+}
+
 EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FHitResult& Hit, const FknightMeleeHitParams& Params)
 {
 	return ApplyMeleeHit(Attacker, Hit, Params, nullptr);
@@ -380,6 +405,13 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		// 판정 시간 중인데 퍼펙트 가드가 안 된 이유. 플레이 테스트에서 '판정이 이상하다'를 가려내려고 남긴다.
 		UE_LOG(LogknightCombat, Log, TEXT("%s: perfect guard missed against %s (%s)."), *GetNameSafe(Target), *GetNameSafe(Attacker),
 			!Params.bCanBeParried ? TEXT("unparryable attack") : TEXT("outside guard arc"));
+		// 패링할 수 없는 공격에 패링을 시도했다. 패링 성공과 다른 둔한 연출로 '안 통했다'를 알린다(이후 처리는 평소대로 가드·피격).
+		if (!Params.bCanBeParried)
+		{
+			FGameplayCueParameters FailParams = CueParams;
+			FailParams.Location = FindParryContactLocation(Target, Attacker, Hit.ImpactPoint);
+			TargetASC->ExecuteGameplayCue(knightGameplayTags::GameplayCue_ParryFail, FailParams);
+		}
 	}
 	if (Params.bCanBeParried && bInGuardArc)
 	{
@@ -408,7 +440,10 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 			}
 			TargetASC->HandleGameplayEvent(DefenderPayload.EventTag, &DefenderPayload);
 		}
-		TargetASC->ExecuteGameplayCue(knightGameplayTags::GameplayCue_Parry, CueParams);
+		// 패링 연출은 막은 무기 자리에서 낸다(타격 지점은 몸 위라 몸에서 터지는 것처럼 보였다).
+		FGameplayCueParameters ParryParams = CueParams;
+		ParryParams.Location = FindParryContactLocation(Target, Attacker, Hit.ImpactPoint);
+		TargetASC->ExecuteGameplayCue(knightGameplayTags::GameplayCue_Parry, ParryParams);
 		if (Feedback) Feedback->ResolvePredictedMeleeContact(Target, false, SourceAbility);
 		ApplyHitStopPair(Attacker, Target, Params.ParryHitStopDuration);
 		DrawMeleeHitDebug(Attacker, InHit, Hit, EknightHitOutcome::Parried, false, 0.f);

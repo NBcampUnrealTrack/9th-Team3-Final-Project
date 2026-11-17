@@ -120,6 +120,7 @@ UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Hit_Groggy_Release, "GameplayCue.Hit.
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Hit_ParryCounter, "GameplayCue.Hit.ParryCounter", "Extra heavy hit feedback when a parry counter lands (sparks, heavy sound, shake).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Guard, "GameplayCue.Guard", "Guard feedback.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Parry, "GameplayCue.Parry", "Parry feedback.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_ParryFail, "GameplayCue.ParryFail", "A parry was attempted against an attack that cannot be parried (dull feedback so the player knows it did not count).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_PartBreak, "GameplayCue.PartBreak", "Monster part break feedback.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Boost_Dash, "GameplayCue.Boost.Dash", "Boost dash thrusters.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Repair_Loop, "GameplayCue.Repair.Loop", "Repair kit in use (looping, removed when the repair ends).");
