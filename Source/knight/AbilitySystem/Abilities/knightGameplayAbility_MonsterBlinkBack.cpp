@@ -193,7 +193,7 @@ bool UknightGameplayAbility_MonsterBlinkBack::FindDestinations(const AActor& Tar
 					Nearest = FMath::Min(Nearest, static_cast<float>(Wall.Distance));
 				}
 			}
-			if (Nearest < Pass.Clearance)
+			if (Nearest < Pass.Clearance || !AcceptDestination(Direction, Away, Here, Center))
 			{
 				continue;
 			}
@@ -239,6 +239,10 @@ float UknightGameplayAbility_MonsterBlinkBack::GetSelectionWeight(const FknightM
 	if (Now - EngageTime < FirstUseDelay)
 	{
 		return 0.f;
+	}
+	if (!NeedsDestination())
+	{
+		return Weight;
 	}
 	if (Now - LastDestinationCheckTime > 0.5)
 	{

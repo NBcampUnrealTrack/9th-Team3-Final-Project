@@ -124,6 +124,13 @@ public:
 	static bool SetMontageSegmentSequence(UAnimMontage* Montage, int32 SegmentIndex, UAnimSequenceBase* Sequence);
 
 	/**
+	 * 몽타주 첫 슬롯 끝에 Sequence의 StartTime~EndTime 구간을 하나 더 붙인다(섹션은 그대로, 몽타주가 그만큼 길어진다).
+	 * 한 애니에서 떨어진 두 구간을 이어 붙일 때 쓴다. 노티파이는 몽타주 시간 그대로 남는다. 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static bool AddMontageSegment(UAnimMontage* Montage, UAnimSequenceBase* Sequence, float StartTime, float EndTime);
+
+	/**
 	 * 몽타주에서 Sound를 재생하는 PlaySound 노티파이를 모두 Time(몽타주 시간)으로 옮긴다. 애니를 바꿔 소리가 동작과 어긋났을 때 쓴다.
 	 * 옮긴 개수를 돌려준다. 저장은 호출한 쪽.
 	 */

@@ -49,6 +49,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Camera")
 	void PlayHeavyImpactShake(float Intensity = 1.f);
 
+	/** 몬스터 날갯짓 역풍 카메라 반응(ImpactSettings.MonsterWindBlast). Strength 0~1, Direction은 몬스터에서 플레이어 쪽. */
+	void PlayMonsterWindBlast(float Strength, const FVector& Direction);
+
 	/** Starts the roar screen ripple from Source (a monster mesh) at Socket. See UknightCameraModifier_RoarShockwave. */
 	void StartRoarShockwave(USceneComponent* Source, FName Socket);
 
