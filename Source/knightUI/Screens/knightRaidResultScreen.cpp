@@ -286,15 +286,29 @@ void UknightRaidResultScreen::FillRewards(const FknightRaidResult& Result)
 			}
 			++RowCount;
 		};
-		for (const FknightItemStack& Reward : Result.Rewards)
+		auto AddItems = [&AddRewardRow](const TArray<FknightItemStack>& Rewards)
 		{
-			if (!Reward.Item || Reward.Count <= 0)
+			for (const FknightItemStack& Reward : Rewards)
 			{
-				continue;
+				if (!Reward.Item || Reward.Count <= 0) continue;
+				AddRewardRow(FText::Format(LOCTEXT("RewardRow", "{0}  x{1}"), Reward.Item->DisplayName,
+					FText::AsNumber(Reward.Count)), Reward.Item->Icon.LoadSynchronous());
 			}
-			AddRewardRow(FText::Format(LOCTEXT("RewardRow", "{0}  x{1}"), Reward.Item->DisplayName,
-				FText::AsNumber(Reward.Count)), Reward.Item->Icon.LoadSynchronous());
+		};
+		if (!Result.ClearRewardsEarned.IsEmpty() || !Result.PartBreakRewardsEarned.IsEmpty())
+		{
+			if (!Result.ClearRewardsEarned.IsEmpty())
+			{
+				AddRewardRow(LOCTEXT("ClearRewardHeading", "클리어 보상"), nullptr);
+				AddItems(Result.ClearRewardsEarned);
+			}
+			if (!Result.PartBreakRewardsEarned.IsEmpty())
+			{
+				AddRewardRow(LOCTEXT("PartRewardHeading", "부위 파괴 보너스"), nullptr);
+				AddItems(Result.PartBreakRewardsEarned);
+			}
 		}
+		else AddItems(Result.Rewards); // Existing development/direct-stage reports.
 		if (Result.MoneyEarned > 0)
 		{
 			AddRewardRow(FText::Format(LOCTEXT("MoneyReward", "획득 돈  +{0}"),

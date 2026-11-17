@@ -19,6 +19,9 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "EngineUtils.h"
+#include "Engine/GameInstance.h"
+#include "Quest/KnightQuestData.h"
+#include "Raid/knightRaidSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "Kismet/GameplayStatics.h"
@@ -343,6 +346,29 @@ void AknightMonsterCharacterBase::InitializeAbilitySystem()
 		if (AbilitySet)
 		{
 			AbilitySet->GiveToAbilitySystem(AbilitySystemComponent, &GrantedHandles, this);
+		}
+	}
+	// Initial attributes have been granted. This guarded initialization runs once per actor,
+	// so possession/retries cannot multiply an already-scaled value or modify the normal asset.
+	const auto* Raid = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr;
+	FKnightQuestRunContext Context;
+	const auto* Catalog = Raid && Raid->GetActiveQuestRunContext(Context) ? UKnightQuestSettings::LoadCatalog() : nullptr;
+	const auto* Quest = Catalog ? Catalog->FindQuest(Context.QuestId) : nullptr;
+	if (HasAuthority() && Quest && Quest->BossDefinition == MonsterDefinition
+		&& Quest->Difficulty == Context.Difficulty && Quest->StageId == Context.StageId)
+	{
+		const float Scale = Quest->GetBossStatMultiplier();
+		QuestDifficultyMultiplier = Scale;
+		if (!FMath::IsNearlyEqual(Scale, 1.f))
+		{
+			const float Health = AbilitySystemComponent->GetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute());
+			const float MaxHealth = AbilitySystemComponent->GetNumericAttributeBase(UknightCoreAttributeSet::GetMaxHealthAttribute());
+			const float Attack = AbilitySystemComponent->GetNumericAttributeBase(UknightCoreAttributeSet::GetAttackPowerAttribute());
+			AbilitySystemComponent->SetNumericAttributeBase(UknightCoreAttributeSet::GetMaxHealthAttribute(), MaxHealth * Scale);
+			AbilitySystemComponent->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), Health * Scale);
+			AbilitySystemComponent->SetNumericAttributeBase(UknightCoreAttributeSet::GetAttackPowerAttribute(), Attack * Scale);
+			UE_LOG(LogknightAI, Log, TEXT("Hard boss %s quest=%s HP %.1f -> %.1f Attack %.1f -> %.1f"),
+				*GetName(), *Context.QuestId.ToString(), MaxHealth, MaxHealth * Scale, Attack, Attack * Scale);
 		}
 	}
 }

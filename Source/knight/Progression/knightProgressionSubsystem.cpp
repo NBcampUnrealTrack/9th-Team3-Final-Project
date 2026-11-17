@@ -207,9 +207,10 @@ bool UknightProgressionSubsystem::AddMoney(int64 Amount)
 	return true;
 }
 
-bool UknightProgressionSubsystem::GrantCheatResources(int32& OutMaterialKinds)
+bool UknightProgressionSubsystem::GrantCheatResources(int32& OutMaterialKinds, int32* OutSocketKinds)
 {
 	OutMaterialKinds = 0;
+	if (OutSocketKinds) *OutSocketKinds = 0;
 	UknightSaveSubsystem* const Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
 	UknightSaveGame* const Save = Saves && Saves->CanStartAtomicTransaction() ? Saves->GetSaveGame() : nullptr;
 	constexpr int64 MoneyGrant = 999999;
@@ -220,6 +221,7 @@ bool UknightProgressionSubsystem::GrantCheatResources(int32& OutMaterialKinds)
 	if (!UAssetManager::Get().GetPrimaryAssetIdList(UknightItemDefinition::ItemAssetType, ItemIds)) return false;
 	ItemIds.Sort([](const FPrimaryAssetId& A, const FPrimaryAssetId& B) { return A.ToString() < B.ToString(); });
 	TArray<FPrimaryAssetId> MaterialIds;
+	TArray<FPrimaryAssetId> SocketIds;
 	TSet<FPrimaryAssetId> Seen;
 	for (const FPrimaryAssetId& Id : ItemIds)
 	{
@@ -229,13 +231,16 @@ bool UknightProgressionSubsystem::GrantCheatResources(int32& OutMaterialKinds)
 		if (!Item || Item->GetPrimaryAssetId() != Id) return false;
 		const bool bMaterialClass = Item->IsA<UknightMaterialItemDefinition>();
 		const bool bMaterialType = Item->ItemType == knightGameplayTags::Item_Type_Material;
-		if (bMaterialClass != bMaterialType) return false;
-		if (!bMaterialClass) continue;
+		const bool bSocketClass = Item->IsA<UknightSocketItemDefinition>();
+		const bool bSocketType = Item->ItemType == knightGameplayTags::Item_Type_Socket;
+		if (bMaterialClass != bMaterialType || bSocketClass != bSocketType) return false;
+		if (!bMaterialClass && !bSocketClass) continue;
 		const int32 Owned = Save->ItemCounts.FindRef(Id);
-		if (Owned < 0 || Owned > MAX_int32 - MaterialGrant) return false;
-		MaterialIds.Add(Id);
+		if (Owned < 0 || Owned > MAX_int32 - (bSocketClass ? 1 : MaterialGrant)) return false;
+		if (bSocketClass) SocketIds.Add(Id);
+		else MaterialIds.Add(Id);
 	}
-	if (MaterialIds.IsEmpty()) return false;
+	if (MaterialIds.IsEmpty() || SocketIds.IsEmpty()) return false;
 
 	Save->Money += MoneyGrant;
 	for (const FPrimaryAssetId& Id : MaterialIds)
@@ -243,6 +248,8 @@ bool UknightProgressionSubsystem::GrantCheatResources(int32& OutMaterialKinds)
 		Save->ItemCounts.FindOrAdd(Id) += MaterialGrant;
 	}
 	OutMaterialKinds = MaterialIds.Num();
+	for (const FPrimaryAssetId& Id : SocketIds) Save->ItemCounts.FindOrAdd(Id) += 1;
+	if (OutSocketKinds) *OutSocketKinds = SocketIds.Num();
 	CommitChange();
 	return true;
 }
@@ -407,6 +414,11 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 				*Saves->GetActiveSlotId(), *DataReason.ToString());
 			return;
 		}
+		if (Quest->Difficulty == EKnightQuestDifficulty::Hard && !Catalog->HasValidHardSocketPools(DataReason))
+		{
+			UE_LOG(Logknight, Error, TEXT("Hard settlement rejected: %s"), *DataReason.ToString());
+			return;
+		}
 	}
 	if (Result.bSuccess && !Result.StageId.IsNone()
 		&& Save->StageRecords.FindRef(Result.StageId).ClearCount == MAX_int32)
@@ -419,6 +431,7 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 	// reward list; direct-stage runs keep that existing list. Every quest line rolls independently.
 	TMap<FPrimaryAssetId, int64> Counts;
 	TMap<FPrimaryAssetId, const UknightItemDefinition*> Definitions;
+	TArray<FknightItemStack> ClearEarned, PartsEarned;
 	auto AddPlannedItem = [&Counts, &Definitions](const UknightItemDefinition* Item, int32 Count)
 	{
 		const FPrimaryAssetId Id = Item ? Item->GetPrimaryAssetId() : FPrimaryAssetId();
@@ -429,10 +442,13 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 		Definitions.FindOrAdd(Id) = Item;
 		return true;
 	};
-	auto RollLine = [&AddPlannedItem](const FknightRaidReward& Line)
+	auto RollLine = [&AddPlannedItem](const FknightRaidReward& Line, TArray<FknightItemStack>& Breakdown)
 	{
-		if (Line.Chance <= 0.f || FMath::FRand() >= Line.Chance) return true;
-		return AddPlannedItem(Line.Item, FMath::RandRange(Line.MinCount, Line.MaxCount));
+		if (Line.Chance <= 0.f || (Line.Chance < 1.f && FMath::FRand() >= Line.Chance)) return true;
+		const int32 Count = FMath::RandRange(Line.MinCount, Line.MaxCount);
+		if (!AddPlannedItem(Line.Item, Count)) return false;
+		Breakdown.Emplace(Line.Item, Count);
+		return true;
 	};
 	if (Result.bSuccess)
 	{
@@ -440,11 +456,19 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 		{
 			for (const FknightRaidReward& Line : Quest->ClearRewards)
 			{
-				if (!RollLine(Line)) return;
+				if (!RollLine(Line, ClearEarned)) return;
 			}
 			for (const FKnightQuestPartBreakReward& Entry : Quest->PartBreakRewards)
 			{
-				if (Result.BrokenParts.HasTagExact(Entry.Reward.RequiredBrokenPart) && !RollLine(Entry.Reward)) return;
+				if (Result.BrokenParts.HasTagExact(Entry.Reward.RequiredBrokenPart) && !RollLine(Entry.Reward, PartsEarned)) return;
+			}
+			if (Quest->Difficulty == EKnightQuestDifficulty::Hard)
+			{
+				// The local two-item pool was validated above. One draw, every successful run;
+				// never independently roll both items and never fall back to all inventory sockets.
+				const UknightSocketItemDefinition* Socket = Quest->HardSocketRewardPool[FMath::RandHelper(2)];
+				if (!AddPlannedItem(Socket, 1)) return;
+				ClearEarned.Emplace(Socket, 1);
 			}
 		}
 		else
@@ -452,6 +476,7 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 			for (const FknightItemStack& Stack : Result.Rewards)
 			{
 				if (!AddPlannedItem(Stack.Item, Stack.Count)) return;
+				ClearEarned.Add(Stack);
 			}
 		}
 	}
@@ -476,6 +501,8 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 
 	FknightRaidResult Settled = Result;
 	Settled.Rewards.Reset();
+	Settled.ClearRewardsEarned = MoveTemp(ClearEarned);
+	Settled.PartBreakRewardsEarned = MoveTemp(PartsEarned);
 	for (const TPair<FPrimaryAssetId, int64>& Entry : Counts)
 	{
 		Settled.Rewards.Emplace(Definitions.FindChecked(Entry.Key), static_cast<int32>(Entry.Value));

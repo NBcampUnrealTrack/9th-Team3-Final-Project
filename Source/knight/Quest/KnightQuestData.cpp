@@ -8,6 +8,8 @@
 #include "Monster/knightMonsterDefinition.h"
 #include "Progression/knightProgressionSubsystem.h"
 #include "knightItemDefinition.h"
+#include "Item/knightItemDefinitions.h"
+#include "System/knightGameplayTags.h"
 
 #define LOCTEXT_NAMESPACE "KnightQuestData"
 
@@ -20,7 +22,7 @@ bool UKnightQuestDefinition::HasValidConfiguration(FText& OutReason) const
 			|| !BossId.IsNone() || BossDefinition || !HardBossClass.IsNull()
 			|| Difficulty != EKnightQuestDifficulty::Normal || bMapExplorationOnly
 			|| MoneyReward != 0 || FirstBossSocketSlots != 0
-			|| !ClearRewards.IsEmpty() || !PartBreakRewards.IsEmpty() || !PrerequisiteQuestIds.IsEmpty())
+			|| !ClearRewards.IsEmpty() || !PartBreakRewards.IsEmpty() || !HardSocketRewardPool.IsEmpty() || !PrerequisiteQuestIds.IsEmpty())
 		{
 			OutReason = LOCTEXT("InvalidTutorialFoundation", "튜토리얼 데이터 또는 빈 목표·보상 설정을 확인하세요.");
 			return false;
@@ -34,9 +36,28 @@ bool UKnightQuestDefinition::HasValidConfiguration(FText& OutReason) const
 		OutReason = LOCTEXT("MissingTarget", "퀘스트 ID, 스테이지 또는 보스 연결이 미완성입니다.");
 		return false;
 	}
-	if (Difficulty == EKnightQuestDifficulty::Hard && HardBossClass.IsNull())
+	if (Difficulty == EKnightQuestDifficulty::Hard)
 	{
-		OutReason = LOCTEXT("MissingHardBoss", "어려움 보스 개체가 지정되지 않았습니다.");
+		TSet<FPrimaryAssetId> SocketIds;
+		for (const UknightSocketItemDefinition* Socket : HardSocketRewardPool)
+		{
+			if (!Socket || Socket->ItemType != knightGameplayTags::Item_Type_Socket
+				|| !Socket->GetPrimaryAssetId().IsValid() || SocketIds.Contains(Socket->GetPrimaryAssetId()))
+			{
+				OutReason = LOCTEXT("InvalidHardSocket", "어려움 보상에는 서로 다른 소켓 2종이 필요합니다.");
+				return false;
+			}
+			SocketIds.Add(Socket->GetPrimaryAssetId());
+		}
+		if (SocketIds.Num() != 2)
+		{
+			OutReason = LOCTEXT("MissingHardSockets", "어려움 소켓 보상 2종을 지정하세요.");
+			return false;
+		}
+	}
+	else if (!HardSocketRewardPool.IsEmpty())
+	{
+		OutReason = LOCTEXT("NormalSocketPool", "일반 퀘스트에는 어려움 소켓 보상을 지정할 수 없습니다.");
 		return false;
 	}
 	if (MoneyReward < 0 || FirstBossSocketSlots < 0 || ClearRewards.IsEmpty())
@@ -52,9 +73,12 @@ bool UKnightQuestDefinition::HasValidConfiguration(FText& OutReason) const
 			return false;
 		}
 	}
-	auto ValidReward = [](const FknightRaidReward& Reward, bool bPartBreak)
+	auto ValidReward = [this](const FknightRaidReward& Reward, bool bPartBreak)
 	{
+		const auto* Material = Cast<UknightMaterialItemDefinition>(Reward.Item);
 		return Reward.Item && Reward.Item->GetPrimaryAssetId().IsValid()
+			&& !Reward.Item->IsA<UknightSocketItemDefinition>()
+			&& !(Difficulty == EKnightQuestDifficulty::Normal && Material && Material->bHardModeExclusive)
 			&& Reward.MinCount > 0 && Reward.MaxCount >= Reward.MinCount
 			&& FMath::IsFinite(Reward.Chance) && Reward.Chance >= 0.f && Reward.Chance <= 1.f
 			&& (Reward.RequiredBrokenPart.IsValid() == bPartBreak);
@@ -194,12 +218,7 @@ bool UKnightQuestCatalog::CanSelectQuest(FName QuestId, UGameInstance* GameInsta
 		OutReason = LOCTEXT("BossMismatch", "스테이지의 실제 레이드 대상이 퀘스트 보스와 다릅니다.");
 		return false;
 	}
-	// No hard-mode spawn override is wired into the current StageCatalog/GameFlow yet.
-	if (Quest->Difficulty == EKnightQuestDifficulty::Hard)
-	{
-		OutReason = LOCTEXT("HardNotRouted", "어려움 보스 출격 연결이 아직 준비되지 않았습니다.");
-		return false;
-	}
+	if (Quest->Difficulty == EKnightQuestDifficulty::Hard && !HasValidHardSocketPools(OutReason)) return false;
 	for (const FName Prerequisite : Quest->PrerequisiteQuestIds)
 	{
 		if (!FindQuest(Prerequisite) || !Progression->IsQuestCompleted(Prerequisite))
@@ -214,6 +233,27 @@ bool UKnightQuestCatalog::CanSelectQuest(FName QuestId, UGameInstance* GameInsta
 		return false;
 	}
 	return Flow->CanLaunchStage(Quest->StageId, OutReason);
+}
+
+bool UKnightQuestCatalog::HasValidHardSocketPools(FText& OutReason) const
+{
+	TSet<FPrimaryAssetId> Seen;
+	for (const UKnightQuestDefinition* Quest : Quests)
+	{
+		if (!Quest || !Quest->bContentEnabled || Quest->Difficulty != EKnightQuestDifficulty::Hard) continue;
+		if (!Quest->HasValidConfiguration(OutReason)) return false;
+		for (const UknightSocketItemDefinition* Socket : Quest->HardSocketRewardPool)
+		{
+			if (Seen.Contains(Socket->GetPrimaryAssetId()))
+			{
+				OutReason = LOCTEXT("RepeatedHardSocket", "어려움 퀘스트 사이에 소켓 보상 배정이 중복됐습니다.");
+				return false;
+			}
+			Seen.Add(Socket->GetPrimaryAssetId());
+		}
+	}
+	OutReason = FText::GetEmpty();
+	return true;
 }
 
 const UKnightQuestCatalog* UKnightQuestSettings::LoadCatalog()
