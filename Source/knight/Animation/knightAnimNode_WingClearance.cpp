@@ -275,6 +275,19 @@ void FAnimNode_knightWingClearance::EvaluateSkeletalControl_AnyThread(FComponent
 	const FBoneContainer& BoneContainer = Output.Pose.GetPose().GetBoneContainer();
 	const double MinTipZ = GroundCS + Clearance * WorldToComponent;
 
+	// 몸 정중선: 날개가 둘 이상이면 어깨들의 가운데(좌우 대칭), 하나면 그 날개의 부모 뼈를 지난다.
+	FVector MidlineOrigin = FVector::ZeroVector;
+	int32 RootCount = 0;
+	for (const FknightWingClearanceWing& Wing : Wings)
+	{
+		if (Wing.RootBone.IsValidToEvaluate(BoneContainer))
+		{
+			MidlineOrigin += Output.Pose.GetComponentSpaceTransform(Wing.RootBone.GetCompactPoseIndex(BoneContainer)).GetLocation();
+			++RootCount;
+		}
+	}
+	MidlineOrigin = RootCount > 0 ? MidlineOrigin / RootCount : MidlineOrigin;
+
 	for (FknightWingClearanceWing& Wing : Wings)
 	{
 		if (!Wing.RootBone.IsValidToEvaluate(BoneContainer))
@@ -312,6 +325,63 @@ void FAnimNode_knightWingClearance::EvaluateSkeletalControl_AnyThread(FComponent
 		{
 			continue;
 		}
+
+		// 정중선 검사에 쓰는 뼈: 날개 끝과 그 부모(날개 막 가운데). 막은 끝보다 안쪽에서 먼저 반대쪽에 닿기도 한다.
+		const FVector MidlinePivot = RootCount > 1 ? MidlineOrigin : Output.Pose.GetComponentSpaceTransform(ParentIndex).GetLocation();
+		const FVector Outward = FVector(Pivot.X - MidlinePivot.X, Pivot.Y - MidlinePivot.Y, 0.0).GetSafeNormal();
+		TArray<FVector, TInlineAllocator<16>> MidlineOffsets;
+		TArray<double, TInlineAllocator<16>> MidlineLimits;
+		if (MidlineClearance >= 0.f && !Outward.IsNearlyZero())
+		{
+			for (const FBoneReference& Tip : Wing.TipBones)
+			{
+				if (!Tip.IsValidToEvaluate(BoneContainer))
+				{
+					continue;
+				}
+				const FCompactPoseBoneIndex TipIndex = Tip.GetCompactPoseIndex(BoneContainer);
+				const FCompactPoseBoneIndex TipParent = BoneContainer.GetParentBoneIndex(TipIndex);
+				MidlineOffsets.Add(Output.Pose.GetComponentSpaceTransform(TipIndex).GetLocation() - Pivot);
+				if (TipParent != INDEX_NONE && TipParent != RootIndex)
+				{
+					MidlineOffsets.Add(Output.Pose.GetComponentSpaceTransform(TipParent).GetLocation() - Pivot);
+				}
+			}
+			// 애니메이션이 이미 선 안쪽이면 그 자리까지만 허용한다(보정이 더 넘기지만 않게).
+			for (const FVector& Offset : MidlineOffsets)
+			{
+				MidlineLimits.Add(FMath::Min(MidlineClearance * WorldToComponent, FVector::DotProduct(Pivot + Offset - MidlinePivot, Outward)) - UE_KINDA_SMALL_NUMBER);
+			}
+		}
+		auto StaysOnSide = [&](const FQuat& Rotation)
+		{
+			for (int32 Index = 0; Index < MidlineOffsets.Num(); ++Index)
+			{
+				if (FVector::DotProduct(Pivot + Rotation.RotateVector(MidlineOffsets[Index]) - MidlinePivot, Outward) < MidlineLimits[Index])
+				{
+					return false;
+				}
+			}
+			return true;
+		};
+		// 천천히 풀리는 회전(Released)이 정중선을 넘으면, 지금 꼭 필요한 회전(Needed) 쪽으로 넘지 않는 데까지 당긴다.
+		// IsAllowed는 바닥·벽 조건이다. Needed는 정중선을 넘어도 쓴다(바닥·벽을 뚫는 것보다 낫다).
+		auto KeepOnSide = [&](const FQuat& Needed, const FQuat& Released, TFunctionRef<FQuat(const FQuat&)> ToTotal, TFunctionRef<bool(const FQuat&)> IsAllowed)
+		{
+			if (MidlineOffsets.IsEmpty() || StaysOnSide(ToTotal(Released)))
+			{
+				return Released;
+			}
+			for (int32 Step = 9; Step > 0; --Step)
+			{
+				const FQuat Candidate = FQuat::Slerp(Needed, Released, Step * 0.1f);
+				if (IsAllowed(Candidate) && StaysOnSide(ToTotal(Candidate)))
+				{
+					return Candidate;
+				}
+			}
+			return Needed;
+		};
 		// 게임 스레드가 다음 프레임에 이 자세(애니메이션 그대로)로 벽을 찾는다.
 		Wing.RawRootCS = Pivot;
 		Wing.RawTipsCS.Reset();
@@ -361,7 +431,9 @@ void FAnimNode_knightWingClearance::EvaluateSkeletalControl_AnyThread(FComponent
 		const float Gap = FMath::RadiansToDegrees(static_cast<float>(Wing.LiftRotation.AngularDistance(Needed)));
 		const FQuat Released = Gap > KINDA_SMALL_NUMBER
 			? FQuat::Slerp(Wing.LiftRotation, Needed, FMath::Min(1.f, ReleaseSpeed * DeltaTime / Gap)) : Needed;
-		Wing.LiftRotation = LowestTipZ(Released) >= FMath::Min(MinTipZ, LowestTipZ(Needed)) ? Released : Needed;
+		auto AboveGround = [&](const FQuat& Rotation) { return LowestTipZ(Rotation) >= FMath::Min(MinTipZ, LowestTipZ(Needed)); };
+		Wing.LiftRotation = AboveGround(Released)
+			? KeepOnSide(Needed, Released, [](const FQuat& Lift) { return Lift; }, AboveGround) : Needed;
 		Wing.LiftRotation.Normalize();
 
 		// 벽·바위: 바닥에서 든 날개 끝을 기준으로, 면에서 떨어지게 더 들거나 몸 뒤로 접는다. 바닥처럼 바로 피하고 천천히 돌아온다.
@@ -374,9 +446,14 @@ void FAnimNode_knightWingClearance::EvaluateSkeletalControl_AnyThread(FComponent
 		const float AvoidGap = FMath::RadiansToDegrees(static_cast<float>(Wing.AvoidRotation.AngularDistance(AvoidNeeded)));
 		const FQuat AvoidReleased = AvoidGap > KINDA_SMALL_NUMBER
 			? FQuat::Slerp(Wing.AvoidRotation, AvoidNeeded, FMath::Min(1.f, ReleaseSpeed * DeltaTime / AvoidGap)) : AvoidNeeded;
-		Wing.AvoidRotation = Wing.ObstaclesCS.IsEmpty()
-			|| ObstacleMargin(Wing, Pivot, AvoidReleased, LiftedOffsets) >= FMath::Min(0.0, ObstacleMargin(Wing, Pivot, AvoidNeeded, LiftedOffsets))
-			? AvoidReleased : AvoidNeeded;
+		auto ClearOfObstacles = [&](const FQuat& Rotation)
+		{
+			return Wing.ObstaclesCS.IsEmpty()
+				|| ObstacleMargin(Wing, Pivot, Rotation, LiftedOffsets) >= FMath::Min(0.0, ObstacleMargin(Wing, Pivot, AvoidNeeded, LiftedOffsets));
+		};
+		const FQuat Lift = Wing.LiftRotation;
+		Wing.AvoidRotation = ClearOfObstacles(AvoidReleased)
+			? KeepOnSide(AvoidNeeded, AvoidReleased, [&Lift](const FQuat& Avoid) { return Avoid * Lift; }, ClearOfObstacles) : AvoidNeeded;
 		Wing.AvoidRotation.Normalize();
 
 		const FQuat Total = Wing.AvoidRotation * Wing.LiftRotation;

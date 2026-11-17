@@ -93,6 +93,24 @@ void FAnimNode_knightLegPlacement::InitializeBoneReferences(const FBoneContainer
 		};
 		Leg.LengthCS = (RefComponentLocation(Foot) - RefComponentLocation(Root)).Size();
 
+		// 어깨뼈: 다리 뿌리의 부모가 이 다리만의 뼈일 때만. 골반·가슴처럼 다른 발도 매달린 뼈를 돌리면 그 발까지 끌려간다.
+		Leg.ShoulderBone = FBoneReference();
+		const int32 Shoulder = RefSkeleton.GetParentIndex(Root);
+		if (Shoulder != INDEX_NONE && Shoulder != RefSkeleton.FindBoneIndex(PelvisBone.BoneName))
+		{
+			bool bShared = false;
+			for (const FknightLegPlacementLeg& Other : Legs)
+			{
+				const int32 OtherFoot = RefSkeleton.FindBoneIndex(Other.FootBone.BoneName);
+				bShared |= &Other != &Leg && OtherFoot != INDEX_NONE && RefSkeleton.BoneIsChildOf(OtherFoot, Shoulder);
+			}
+			if (!bShared)
+			{
+				Leg.ShoulderBone = FBoneReference(RefSkeleton.GetBoneName(Shoulder));
+				Leg.ShoulderBone.Initialize(RequiredBones);
+			}
+		}
+
 		// 발 뼈의 자손(발가락·발톱). 기준 스켈레톤은 부모가 자식보다 앞에 있으니 뒤쪽만 훑는다.
 		Leg.ContactBones.Reset();
 		for (int32 Bone = Foot + 1; Bone < RefSkeleton.GetNum(); ++Bone)
@@ -102,6 +120,44 @@ void FAnimNode_knightLegPlacement::InitializeBoneReferences(const FBoneContainer
 				FBoneReference& Contact = Leg.ContactBones.Add_GetRef(FBoneReference(RefSkeleton.GetBoneName(Bone)));
 				Contact.Initialize(RequiredBones);
 			}
+		}
+	}
+
+	// 어깨 폭: 같은 가슴(어깨뼈의 부모)에 매달린 좌우 다리끼리 짝짓고, 기준 포즈에서 가슴 공간의 어깨 관절 위치로 폭과 바깥 방향을 잡는다.
+	// 골반에 바로 매달린 다리(뒷다리)는 보지 않는다.
+	const TArray<FTransform>& RefPose = RefSkeleton.GetRefBonePose();
+	const int32 PelvisRef = RefSkeleton.FindBoneIndex(PelvisBone.BoneName);
+	auto RootInParent = [&](const FknightLegPlacementLeg& Leg)
+	{
+		const int32 Root = RefSkeleton.FindBoneIndex(Leg.RootBone.BoneName);
+		const int32 Shoulder = RefSkeleton.FindBoneIndex(Leg.ShoulderBone.BoneName);
+		return RefPose[Shoulder].TransformPosition(RefPose[Root].GetLocation());
+	};
+	for (FknightLegPlacementLeg& Leg : Legs)
+	{
+		Leg.ShoulderParentBone = FBoneReference();
+		Leg.ShoulderHalfWidth = 0.0;
+		const int32 Shoulder = Leg.ShoulderBone.BoneName.IsNone() ? INDEX_NONE : RefSkeleton.FindBoneIndex(Leg.ShoulderBone.BoneName);
+		const int32 Parent = Shoulder != INDEX_NONE ? RefSkeleton.GetParentIndex(Shoulder) : INDEX_NONE;
+		if (Parent == INDEX_NONE || Parent == PelvisRef)
+		{
+			continue;
+		}
+		for (const FknightLegPlacementLeg& Other : Legs)
+		{
+			const int32 OtherShoulder = Other.ShoulderBone.BoneName.IsNone() ? INDEX_NONE : RefSkeleton.FindBoneIndex(Other.ShoulderBone.BoneName);
+			if (&Other == &Leg || OtherShoulder == INDEX_NONE || RefSkeleton.GetParentIndex(OtherShoulder) != Parent)
+			{
+				continue;
+			}
+			const FVector Mine = RootInParent(Leg);
+			const FVector Theirs = RootInParent(Other);
+			Leg.ShoulderMid = (Mine + Theirs) * 0.5;
+			Leg.ShoulderOutward = (Mine - Theirs).GetSafeNormal();
+			Leg.ShoulderHalfWidth = (Mine - Theirs).Size() * 0.5;
+			Leg.ShoulderParentBone = FBoneReference(RefSkeleton.GetBoneName(Parent));
+			Leg.ShoulderParentBone.Initialize(RequiredBones);
+			break;
 		}
 	}
 }
@@ -593,6 +649,50 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 				Pose.Leg->bStepping ? FColor::Cyan : Pose.Leg->bLocked ? FColor::Yellow : FColor::Orange, false, -1.f, 2.f);
 		}
 #endif
+		// 발 고정이 끌어 간 발 쪽으로 어깨뼈를 먼저 일부 돌린다. 위팔 하나가 다 꺾지 않고 어깨와 나눠 진다.
+		// 다리 체인은 어깨뼈와 함께 옮기되, 발 회전은 고정한 방향을 그대로 쓴다(IK는 끝 뼈 회전을 바꾸지 않는다).
+		if ((ShoulderFollow > 0.f || MinShoulderWidth > 0.f) && Pose.Leg->ShoulderBone.IsValidToEvaluate(BoneContainer))
+		{
+			const FCompactPoseBoneIndex ShoulderIndex = Pose.Leg->ShoulderBone.GetCompactPoseIndex(BoneContainer);
+			const FTransform ShoulderOld = Output.Pose.GetComponentSpaceTransform(ShoulderIndex) * PelvisDelta;
+			const FVector Pivot = ShoulderOld.GetLocation();
+			auto Limited = [](const FQuat& Rotation, double Scale, float MaxDegrees)
+			{
+				FVector Axis;
+				double Angle = 0.0;
+				Rotation.ToAxisAndAngle(Axis, Angle);
+				Angle = FMath::Min(Angle * Scale, static_cast<double>(FMath::DegreesToRadians(MaxDegrees)));
+				return Angle > UE_KINDA_SMALL_NUMBER ? FQuat(Axis, Angle) : FQuat::Identity;
+			};
+			// 어깨 폭: 애니메이션이 어깨 관절을 가슴 안쪽으로 말아 넣었으면, 모자란 폭만큼 바깥으로 밀어 낼 방향으로 어깨뼈를 돌린다.
+			FQuat Widen = FQuat::Identity;
+			if (MinShoulderWidth > 0.f && Pose.Leg->ShoulderHalfWidth > UE_KINDA_SMALL_NUMBER && Pose.Leg->ShoulderParentBone.IsValidToEvaluate(BoneContainer))
+			{
+				const FTransform ParentCS = Output.Pose.GetComponentSpaceTransform(Pose.Leg->ShoulderParentBone.GetCompactPoseIndex(BoneContainer)) * PelvisDelta;
+				const FVector RootInParent = ParentCS.InverseTransformPosition(RootCS.GetLocation());
+				const double Width = FVector::DotProduct(RootInParent - Pose.Leg->ShoulderMid, Pose.Leg->ShoulderOutward);
+				const double Deficit = Pose.Leg->ShoulderHalfWidth * MinShoulderWidth - Width;
+				if (Deficit > 0.0)
+				{
+					const FVector Target = ParentCS.TransformPosition(RootInParent + Pose.Leg->ShoulderOutward * Deficit);
+					Widen = Limited(FQuat::FindBetweenVectors(RootCS.GetLocation() - Pivot, Target - Pivot), 1.0, MaxShoulderWidthAngle);
+				}
+			}
+			const FQuat Drag = ShoulderFollow > 0.f
+				? Limited(FQuat::FindBetweenVectors(UnlockedEffector - Pivot, Effector - Pivot), ShoulderFollow, MaxShoulderAngle) : FQuat::Identity;
+			const FQuat Turn = Drag * Widen;
+			if (Turn.GetAngle() > UE_KINDA_SMALL_NUMBER)
+			{
+				FTransform ShoulderNew = ShoulderOld;
+				ShoulderNew.SetRotation(Turn * ShoulderOld.GetRotation());
+				const FTransform ShoulderDelta = ShoulderOld.Inverse() * ShoulderNew;
+				RootCS = RootCS * ShoulderDelta;
+				JointCS = JointCS * ShoulderDelta;
+				// 위치만 옮긴다. IK가 아래 마디 길이를 발목-팔꿈치 거리로 재기 때문이다.
+				FootCS.SetLocation(ShoulderDelta.TransformPosition(FootCS.GetLocation()));
+				OutBoneTransforms.Add(FBoneTransform(ShoulderIndex, ShoulderNew));
+			}
+		}
 		// 다리를 끝까지 펴지 않는다. 애니메이션의 뻗은 길이를 넘는 만큼만, 최대 길이(MaxLegExtension)에 가까워질수록 덜 늘린다.
 		// 닿지 못한 만큼은 발이 덜 내려가거나(접지) 몸 쪽으로 끌려온다(고정). 고정된 발은 다음 프레임에 걸음을 뗀다.
 		const FVector RootLocation = RootCS.GetLocation();

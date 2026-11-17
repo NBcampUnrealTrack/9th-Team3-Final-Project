@@ -56,6 +56,9 @@ struct KNIGHT_API FknightWingClearanceWing
  * 평가에서 모든 날개 끝이 그 면에서 ObstacleClearance만큼 떨어지는 가장 작은 각도로 날개를 몸 뒤쪽으로 접거나 위로 든다.
  * 바닥과 같이 바로 피하고 ReleaseSpeed로 천천히 돌아온다. 날개에 물리 충돌을 주지 않으므로 몸의 이동·회전은 막지 않는다.
  *
+ * 정중선: 들기·벽 피하기가 남긴 회전은 날개 끝이 몸 가운데를 넘어 반대쪽 날개로 가지 않을 만큼만 남긴다(MidlineClearance).
+ * 지금 필요한 최소 회전(바닥·벽)은 그대로 두고, 천천히 풀리는 나머지만 줄인다.
+ *
  * 콘솔: knight.Anim.WingClearance 0 으로 끈다. knight.Anim.DrawWingClearance 1 로 벽 찾기 선과 찾은 면을 그린다.
  */
 USTRUCT(BlueprintInternalUseOnly)
@@ -77,6 +80,14 @@ struct KNIGHT_API FAnimNode_knightWingClearance : public FAnimNode_SkeletalContr
 	/** 들어 올리는 최대 각도. 날갯짓 맨 아래에서 날개가 거의 수직으로 내려가는 몬스터(잔향)는 80도 넘게 든다. */
 	UPROPERTY(EditAnywhere, Category="Wings", meta=(ClampMin=0, ClampMax=90, Units="deg"))
 	float MaxLiftAngle = 90.f;
+
+	/**
+	 * 보정한 날개 끝(과 그 부모 뼈)을 몸 정중선에서 이만큼 바깥에 둔다(월드 cm). 바닥에서 든 각도가 천천히 풀리는 동안 날개가
+	 * 위로 퍼덕이면 두 회전이 더해져 날개가 등 너머로 넘어가 반대쪽 날개와 겹친다(잔향 지상 대기). 들기·벽 피하기가 남긴 회전은
+	 * 이 선을 넘지 않는 만큼만 남긴다. 애니메이션이 이미 이보다 안쪽이면 그보다 더 넘기지만 않는다. 음수면 검사하지 않는다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Wings", meta=(Units="cm"))
+	float MidlineClearance = 20.f;
 
 	/** 꼬리 뿌리 뼈. 비우면 꼬리는 보지 않는다. */
 	UPROPERTY(EditAnywhere, Category="Tail")
