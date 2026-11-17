@@ -123,6 +123,30 @@ public:
 	 * 걸을 때 발이 땅을 딛는 순간의 작은 흙먼지(일회성). 발바닥 둘레에서 바닥을 따라 옆으로 밀려 나갔다가 멈추고 살짝 피어오르는
 	 * 먼지와 잔 흙 알갱이. Radius(cm)는 발 크기에 맞춘 먼지 반지름, Tint는 흙 색. 바닥에 스케일 1로 스폰한다.
 	 */
+	/**
+	 * 큰 날개가 아래로 내려친 바람이 땅에 부딪혀 바닥을 따라 사방으로 세게 쓸려 나가는 흙먼지(일회성): 낮게 깔려 밀려 나가는 먼지 막과
+	 * 튀는 잔 흙. Radius(cm)는 바람이 땅을 때리는 둘레, Tint는 흙 색. 바닥에 스케일 1로 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildWingGustDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial,
+		float Radius = 1200.f, FLinearColor Tint = FLinearColor(0.5f, 0.45f, 0.4f));
+
+	/**
+	 * 큰 날개가 내려치기 전 바람을 모으는 동안 둘레 바닥의 흙먼지가 가운데(몸 아래)로 빨려 드는 모습. Duration(초) 동안 계속 생기고 끝난다.
+	 * Radius(cm)는 빨려 드는 바깥 둘레. 바닥에 스케일 1로 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildWingInhaleDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial, float Radius = 1600.f,
+		float Duration = 0.55f, FLinearColor Tint = FLinearColor(0.5f, 0.45f, 0.4f));
+
+	/**
+	 * 센 바람이 사람 몸에 부딪히는 순간: 몸 둘레에서 로컬 +X(바람이 부는 쪽)로 확 쓸려 가는 흙먼지와 잔 흙(일회성).
+	 * Height(cm)는 몸 높이. 몸 가운데에 바람 방향으로 돌려 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildWindHitDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial, float Height = 180.f,
+		FLinearColor Tint = FLinearColor(0.5f, 0.45f, 0.4f));
+
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildFootDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial, float Radius = 250.f,
 		FLinearColor Tint = FLinearColor(0.55f, 0.5f, 0.42f));

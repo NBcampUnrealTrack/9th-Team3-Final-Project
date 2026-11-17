@@ -336,6 +336,17 @@ struct KNIGHT_API FknightThrownRockImpact
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact")
 	bool bShatterOnRock = true;
 
+	/**
+	 * 날아가다 서 있는 바위에 부딪히면 그 자리에서 막혀 부서진다. 부딪힌 바위도 부서지고(피해 없음), 오염된 바위였으면 바로 터진다.
+	 * 맵에 놓인 바위는 터진 바위처럼 잠시 뒤 다시 솟아오른다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact")
+	bool bCollideWithRocks = true;
+
+	/** 날아가는 바위가 서 있는 바위에 닿았다고 보는 반경(바위 가운데 기준). 0이면 가운데에서 앞쪽 끝(바닥면)까지 거리를 쓴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact", meta=(ClampMin=0, Units="cm", EditCondition="bCollideWithRocks"))
+	float RockHitRadius = 0.f;
+
 	/** 발사부터 바위에 붙여 트는 소리(바람 가르는 소리). 박힐 때 짧게 줄여 끊는다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact")
 	TObjectPtr<USoundBase> FlySound;
@@ -579,8 +590,14 @@ public:
 	/** 다 뭉쳐 조준 중인가(던질 수 있는가). */
 	bool IsReadyToLaunch() const { return ThrowPhase == EThrowPhase::Aiming; }
 
-	/** 피해 없이 부서져 사라진다(던지기 전에 공격이 끊길 때, 던진 바위 수가 상한을 넘을 때, 수명이 다할 때). */
+	/**
+	 * 피해 없이 부서진다(던지기 전에 공격이 끊길 때, 던진 바위 수가 상한을 넘을 때, 수명이 다할 때, 던진 바위에 맞았을 때).
+	 * 던진 바위는 사라지고, 맵에 놓인 바위는 터진 바위처럼 잠시 뒤 다시 솟아오른다.
+	 */
 	void Crumble();
+
+	/** 날아온 바위에 맞았다. 오염된(폭발 예고 중 포함) 바위는 바로 터지고, 일반 바위는 피해 없이 부서진다. */
+	void ShatterByThrownRock();
 
 	/** 던진 바위인가(떠 있거나 날아가는 중 포함). */
 	UFUNCTION(BlueprintPure, Category="Knight|Crystal")
@@ -827,6 +844,10 @@ private:
 	void StopFormEffects();
 	/** 날아오는 바위에 몸이 닿은 플레이어를 때린다. */
 	void HitBodies(const FVector& Center);
+	/** PreviousCenter → Center 사이에서 처음 닿는 서 있는 바위. 닿을 때 이 바위 가운데 자리를 OutCenter로 준다. */
+	AknightMonsterCrystal* FindRockInPath(const FVector& PreviousCenter, const FVector& Center, FVector& OutCenter) const;
+	/** 날아가다 서 있는 바위에 막혔다: 맞은 바위를 부수거나 터뜨리고 자기도 부서진다. */
+	void StrikeRock(AknightMonsterCrystal& Rock, const FVector& Center);
 	FVector GetCenter() const;
 	bool bThrown = false;
 	EThrowPhase ThrowPhase = EThrowPhase::None;

@@ -1146,6 +1146,117 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildFootDustSystem(const FString& Pack
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -100.f), FVector(Margin, Margin, Margin), 0.06f);
 }
 
+UNiagaraSystem* UknightMonsterFXBuilder::BuildWingGustDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial,
+	float Radius, FLinearColor Tint)
+{
+	using namespace knightMonsterFX;
+	if (!SmokeMaterial)
+	{
+		return nullptr;
+	}
+	const float Burst = 0.08f;
+	const float Low = Radius * 0.1f;
+	// 먼지 막: 바람이 땅을 때린 둘레에서 바닥을 따라 바깥으로 세게 밀려 나가다 멈추고, 천천히 퍼지며 사라진다.
+	FSpriteLayer Sheet{ TEXT("Sheet"), SmokeMaterial, 2600.f, {1.2f, 2.f}, {Radius * 0.3f, Radius * 0.3f}, {Radius * 0.6f, Radius * 0.6f}, {0.f, 0.f}, 0.f, 25.f, 2.2f, 40.f, 0.003f,
+		{ {0.f, 1.f}, {1.f, 0.85f} }, { {0.f, 0.f}, {0.05f, 0.85f}, {0.45f, 0.5f}, {1.f, 0.f} }, { {0.f, 0.5f}, {0.25f, 1.1f}, {1.f, 1.9f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	// 연기 재질은 바닥에 닿은 부분이 흐려지므로 띄워서 생기고, 같은 높이에서 바깥으로 민다(위아래로 흩어지지 않게).
+	Sheet.SpawnOffset = FVector3f(0.f, 0.f, Low);
+	Sheet.RingRadius = FVector2f(Radius * 0.15f, Radius * 0.45f);
+	Sheet.PointSpeed = FVector2f(Radius * 2.4f, Radius * 4.2f);
+	Sheet.PointOrigin = FVector3f(0.f, 0.f, Low);
+	Sheet.Tint = Tint;
+	Sheet.OnceDuration = Burst;
+
+	// 바람에 쓸려 튀는 잔 흙 알갱이.
+	FSpriteLayer Grit{ TEXT("Grit"), SmokeMaterial, 1400.f, {0.4f, 0.8f}, {Radius * 0.012f, Radius * 0.012f}, {Radius * 0.03f, Radius * 0.03f}, {0.f, 0.f}, 0.f, -900.f, 0.6f, 0.f, 0.f,
+		{ {0.f, 0.7f}, {1.f, 0.7f} }, { {0.f, 0.f}, {0.08f, 0.9f}, {0.7f, 0.6f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.8f} },
+		ENiagaraSpriteAlignment::Unaligned, 1 };
+	Grit.SpawnOffset = FVector3f(0.f, 0.f, Low * 0.3f);
+	Grit.RingRadius = FVector2f(Radius * 0.15f, Radius * 0.5f);
+	Grit.PointSpeed = FVector2f(Radius * 1.5f, Radius * 3.f);
+	Grit.PointOrigin = FVector3f(0.f, 0.f, -Low);
+	Grit.Tint = Tint;
+	Grit.OnceDuration = Burst;
+
+	const FSpriteLayer Layers[] = { Sheet, Grit };
+	const float Margin = Radius * 6.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -200.f), FVector(Margin, Margin, Radius * 2.f), Burst);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildWingInhaleDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial,
+	float Radius, float Duration, FLinearColor Tint)
+{
+	using namespace knightMonsterFX;
+	if (!SmokeMaterial)
+	{
+		return nullptr;
+	}
+	const float Low = Radius * 0.06f;
+	// 바깥 둘레 바닥에서 옅은 흙먼지가 일어 가운데로 끌려 들어간다(가운데 닿기 전에 사라진다).
+	FSpriteLayer Draw{ TEXT("Draw"), SmokeMaterial, 260.f, {0.5f, 0.75f}, {Radius * 0.12f, Radius * 0.12f}, {Radius * 0.22f, Radius * 0.22f}, {0.f, 0.f}, 0.f, 15.f, 0.f, 20.f, 0.003f,
+		{ {0.f, 1.f}, {1.f, 0.9f} }, { {0.f, 0.f}, {0.3f, 0.45f}, {0.8f, 0.35f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.55f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Draw.SpawnOffset = FVector3f(0.f, 0.f, Low);
+	Draw.RingRadius = FVector2f(Radius * 0.55f, Radius);
+	Draw.PointSpeed = FVector2f(-Radius * 1.1f, -Radius * 0.7f);
+	Draw.PointOrigin = FVector3f(0.f, 0.f, Low);
+	Draw.Tint = Tint;
+	Draw.OnceDuration = Duration;
+
+	// 끌려 드는 잔 흙(속도 방향으로 늘인 알갱이): 바람이 어디로 빨리는지 보이게.
+	FSpriteLayer Grit{ TEXT("Grit"), SmokeMaterial, 500.f, {0.35f, 0.55f}, {Radius * 0.008f, Radius * 0.02f}, {Radius * 0.015f, Radius * 0.05f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 0.8f}, {1.f, 0.8f} }, { {0.f, 0.f}, {0.15f, 0.8f}, {0.8f, 0.6f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.8f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 1 };
+	Grit.SpawnOffset = FVector3f(0.f, 0.f, Low * 0.4f);
+	Grit.RingRadius = FVector2f(Radius * 0.4f, Radius * 0.9f);
+	Grit.PointSpeed = FVector2f(-Radius * 1.6f, -Radius * 1.1f);
+	Grit.PointOrigin = FVector3f(0.f, 0.f, Low * 0.4f);
+	Grit.Tint = Tint;
+	Grit.OnceDuration = Duration;
+
+	const FSpriteLayer Layers[] = { Draw, Grit };
+	const float Margin = Radius * 1.5f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -200.f), FVector(Margin, Margin, Radius * 0.6f), Duration);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildWindHitDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial, float Height,
+	FLinearColor Tint)
+{
+	using namespace knightMonsterFX;
+	if (!SmokeMaterial)
+	{
+		return nullptr;
+	}
+	const float Burst = 0.06f;
+	const FVector3f Body(Height * 0.25f, Height * 0.35f, Height * 0.5f);
+	// 몸에 부딪힌 바람이 몸 둘레의 흙먼지를 바람 쪽(+X)으로 확 쓸어 간다.
+	FSpriteLayer Puff{ TEXT("Puff"), SmokeMaterial, 900.f, {0.5f, 0.9f}, {Height * 0.35f, Height * 0.35f}, {Height * 0.7f, Height * 0.7f}, {0.f, 0.f}, 0.f, 0.f, 2.4f, 40.f, 0.004f,
+		{ {0.f, 1.f}, {1.f, 0.85f} }, { {0.f, 0.f}, {0.06f, 0.8f}, {0.5f, 0.4f}, {1.f, 0.f} }, { {0.f, 0.5f}, {0.3f, 1.1f}, {1.f, 1.8f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Puff.BoxSize = Body;
+	Puff.bUseVelocity = true;
+	Puff.VelocityMin = FVector3f(Height * 6.f, -Height * 1.5f, -Height * 0.4f);
+	Puff.VelocityMax = FVector3f(Height * 12.f, Height * 1.5f, Height * 1.2f);
+	Puff.Tint = Tint;
+	Puff.OnceDuration = Burst;
+
+	// 바람에 실려 날아가는 잔 흙(속도 방향으로 늘인 알갱이).
+	FSpriteLayer Grit{ TEXT("Grit"), SmokeMaterial, 1200.f, {0.3f, 0.55f}, {Height * 0.02f, Height * 0.08f}, {Height * 0.04f, Height * 0.2f}, {0.f, 0.f}, 0.f, -300.f, 0.8f, 0.f, 0.f,
+		{ {0.f, 0.75f}, {1.f, 0.75f} }, { {0.f, 0.f}, {0.08f, 0.9f}, {0.7f, 0.6f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.8f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 1 };
+	Grit.BoxSize = Body;
+	Grit.bUseVelocity = true;
+	Grit.VelocityMin = FVector3f(Height * 10.f, -Height * 2.f, -Height * 0.5f);
+	Grit.VelocityMax = FVector3f(Height * 20.f, Height * 2.f, Height * 1.5f);
+	Grit.Tint = Tint;
+	Grit.OnceDuration = Burst;
+
+	const FSpriteLayer Layers[] = { Puff, Grit };
+	const float Margin = Height * 12.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin), FVector(Margin), Burst);
+}
+
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial,
 	UMaterialInterface* BodyMaterial, float OwnerScale)
 {

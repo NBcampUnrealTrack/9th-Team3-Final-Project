@@ -71,4 +71,18 @@ UknightCameraImpactSettings::UknightCameraImpactSettings()
 	MonsterImpact.HoldTime = 0.05f;
 	MonsterImpact.ReleaseTime = 0.4f;
 	// MonsterImpactShake(CS_Monster_GroundImpact)는 에셋에서 지정한다.
+
+	// 역풍: 시야가 확 넓어지며 카메라가 뒤로 밀리고, 히트스톱 동안 버틴 뒤 천천히 돌아온다.
+	MonsterWindBlast.bEnabled = true;
+	MonsterWindBlast.MinStrength = 0.f;
+	MonsterWindBlast.FullStrength = 1.f;
+	MonsterWindBlast.MinScale = 0.3f;
+	MonsterWindBlast.FOVPunch = -9.f;
+	MonsterWindBlast.Push = 120.f;
+	MonsterWindBlast.ChromaticAberration = 1.2f;
+	MonsterWindBlast.MotionBlur = 0.6f;
+	MonsterWindBlast.Vignette = 0.35f;
+	MonsterWindBlast.AttackTime = 0.03f;
+	MonsterWindBlast.HoldTime = 0.18f;
+	MonsterWindBlast.ReleaseTime = 0.6f;
 }

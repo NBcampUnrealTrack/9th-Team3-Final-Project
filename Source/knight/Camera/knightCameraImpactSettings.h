@@ -128,6 +128,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster")
 	TSubclassOf<UCameraShakeBase> MonsterImpactShake;
 
+	/** 몬스터 날갯짓 역풍이 플레이어를 덮쳤다(흑관 날갯짓 후퇴). 세기 = 역풍 중심에서 가까운 정도(0~1). 방향 = 몬스터에서 플레이어 쪽. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Monster")
+	FknightCameraImpactReaction MonsterWindBlast;
+
 	/** 가드·패링·가드 깨짐 뒤 이 시간 안에 오는 Event.Damaged(막고 남은 피해)는 Damaged 반응을 하지 않는다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Player Defense", meta=(ClampMin=0, Units="s"))
 	float DefenseDamageSuppressTime = 0.2f;

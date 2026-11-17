@@ -282,6 +282,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation", meta=(Categories="GameplayCue"))
 	FGameplayTag TelegraphCue;
 
+	/** 발동부터 지난 몬스터 시간(판정 시계). 자식 공격이 같은 시계로 연출을 맞출 때 쓴다. */
+	float GetElapsed() const { return Elapsed; }
+
 private:
 	/** 몬스터 시간을 한 칸 진행하고, 그 사이에 지난 돌진·판정·후딜 시각을 처리한다. */
 	UFUNCTION()
