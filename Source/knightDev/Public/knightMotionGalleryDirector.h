@@ -270,7 +270,7 @@ protected:
 	/**
 	 * 밀어내기 시험용 몬스터(액터 태그 GalleryPushTest)가 차례로 되풀이할 동작. 몽타주의 첫 애니메이션만 재생한다
 	 * (몽타주 노티파이의 판정·소리·이펙트 없이 몸만 움직인다). 동작마다 처음 자리로 되돌린 뒤 재생한다.
-	 * 플레이어가 몸 옆에 서 있으면 몸이 덮치면서 밀려난다. 콘솔 knight.PushOut.LaunchMode 0/1/2로 방식을 바꿔 본다.
+	 * 플레이어가 몸 옆에 서 있으면 몸이 덮치면서 밀려난다(밀어내기 설정은 몬스터의 PushOut 컴포넌트).
 	 */
 	UPROPERTY(EditAnywhere, Category="Gallery|Push Test")
 	TArray<TObjectPtr<class UAnimMontage>> PushTestMontages;

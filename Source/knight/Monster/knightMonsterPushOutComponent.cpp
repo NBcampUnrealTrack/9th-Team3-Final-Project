@@ -14,43 +14,10 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
-#include "HAL/IConsoleManager.h"
 #include "Monster/knightMonsterBodyBlockerComponent.h"
 #include "Interfaces/CombatInterface.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
-
-/**
- * 시험용 콘솔 값(방식을 정하면 컴포넌트 칸으로 옮긴다). 플레이어가 몬스터 몸에서 밀려날 때의 느낌을 바꿔 본다.
- * knight.PushOut.LaunchMode  0 = 지금 방식(위치만 옮김), 1 = 밀려난 뒤 관성, 2 = 깊이 겹치면 속도로 밀어냄
- */
-namespace knightMonsterPushOutCVars
-{
-	static TAutoConsoleVariable<int32> LaunchMode(TEXT("knight.PushOut.LaunchMode"), 0,
-		TEXT("0 = 위치만 옮김(지금 방식), 1 = 밀려난 뒤 관성으로 조금 미끄러짐, 2 = 깊이 겹치면 속도로 쭉 밀어냄"));
-	static TAutoConsoleVariable<float> CarryScale(TEXT("knight.PushOut.CarryScale"), 0.6f,
-		TEXT("방식 1: 밀어낸 속도 중 플레이어에게 넘기는 비율"));
-	static TAutoConsoleVariable<float> CarryMaxSpeed(TEXT("knight.PushOut.CarryMaxSpeed"), 700.f,
-		TEXT("방식 1: 넘기는 속도의 상한(cm/s)"));
-	static TAutoConsoleVariable<float> LaunchDepth(TEXT("knight.PushOut.LaunchDepth"), 20.f,
-		TEXT("방식 2: 이 깊이(cm) 이상 겹치면 위치를 옮기는 대신 속도로 밀어낸다"));
-	static TAutoConsoleVariable<float> LaunchSpeed(TEXT("knight.PushOut.LaunchSpeed"), 900.f,
-		TEXT("방식 2: 밀어내는 속도(cm/s)"));
-	static TAutoConsoleVariable<float> FollowScale(TEXT("knight.PushOut.FollowScale"), 1.2f,
-		TEXT("방식 3: 다가오는 몸 표면 속도에 곱해 플레이어 속도로 준다(1보다 크면 몸보다 조금 빨리 물러남)"));
-	static TAutoConsoleVariable<float> FollowExtra(TEXT("knight.PushOut.FollowExtra"), 150.f,
-		TEXT("방식 3: 표면 속도에 더해 주는 속도(cm/s). 몸이 멈춰 있어도 이만큼은 밀려난다"));
-	static TAutoConsoleVariable<float> FollowMaxSpeed(TEXT("knight.PushOut.FollowMaxSpeed"), 1500.f,
-		TEXT("방식 3: 주는 속도의 상한(cm/s)"));
-	static TAutoConsoleVariable<float> DirectionBlend(TEXT("knight.PushOut.DirectionBlend"), 0.2f,
-		TEXT("방식 4: 새 밀어내는 방향을 직전 방향에 섞는 비율(0 = 직전 방향 유지, 1 = 새 방향 그대로)"));
-	static TAutoConsoleVariable<float> InputHold(TEXT("knight.PushOut.InputHold"), 0.15f,
-		TEXT("방식 4: 밀려난 뒤 이동 입력을 막아 두는 시간(초). 0이면 입력을 막지 않는다"));
-	static TAutoConsoleVariable<float> InputScale(TEXT("knight.PushOut.InputScale"), 0.3f,
-		TEXT("방식 4: 밀려나는 동안 남기는 이동 입력 비율(0 = 못 움직임, 1 = 그대로). 몸 쪽으로 가는 입력은 항상 버린다"));
-	static TAutoConsoleVariable<int32> Debug(TEXT("knight.PushOut.Debug"), 0,
-		TEXT("1이면 밀어내는 프레임마다 로그(LogknightAI)를 남긴다"));
-}
 
 namespace knightMonsterPushOut
 {
@@ -241,19 +208,17 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 			int32 BodyIndex = INDEX_NONE;
 			if (!FindMeshPushOut(Character, MeshPenetration, Direction, Distance, BodyIndex))
 			{
-				// 시험용 방식 1: 겹침이 풀리는 순간 밀려나던 속도를 넘긴다.
-				ReleaseCarry(Character);
 				continue;
 			}
-			if (knightMonsterPushOutCVars::LaunchMode.GetValueOnGameThread() == 4)
+			if (bSmoothMeshPushOut)
 			{
-				// 방식 4: 울퉁불퉁한 몸(머리 등)에서는 빠져나가는 방향이 프레임마다 좌우로 바뀌어 플레이어가 옆으로 튄다.
+				// 울퉁불퉁한 몸(머리 등)에서는 빠져나가는 방향이 프레임마다 좌우로 바뀌어 플레이어가 옆으로 튄다.
 				// 직전 방향에 조금씩만 섞어 한 방향으로 밀려나게 한다.
 				const double Now = World->GetTimeSeconds();
 				TPair<FVector, double>& Last = LastPushDirections.FindOrAdd(Character, TPair<FVector, double>(FVector::ZeroVector, -1.0));
-				if (Now - Last.Value < 0.25 && !Last.Key.IsNearlyZero())
+				if (Now - Last.Value < PushDirectionMemory && !Last.Key.IsNearlyZero())
 				{
-					const FVector Blended = FMath::Lerp(Last.Key, Direction, knightMonsterPushOutCVars::DirectionBlend.GetValueOnGameThread()).GetSafeNormal2D();
+					const FVector Blended = FMath::Lerp(Last.Key, Direction, PushDirectionBlend).GetSafeNormal2D();
 					if (!Blended.IsNearlyZero())
 					{
 						Direction = Blended;
@@ -285,65 +250,27 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 		const float MoveDistance = knightMonsterPushOut::ContactMoveDistance(Distance, ApproachSpeed, DeltaTime,
 			PushSpeed, SurfaceRecoveryTime, MaxSurfacePenetration);
 		const FVector Delta = Direction * MoveDistance;
-		// --- 시험용(knight.PushOut.LaunchMode) ---
-		const int32 LaunchMode = knightMonsterPushOutCVars::LaunchMode.GetValueOnGameThread();
-		// 루트 모션 중에는 속도를 넣어도 애니메이션이 덮어써서 지금 방식(위치 옮김)을 그대로 쓴다.
-		const bool bCanUseVelocity = Movement->IsMovingOnGround() && !Movement->HasAnimRootMotion() && !Movement->CurrentRootMotion.HasActiveRootMotionSources();
-		const bool bMeshContact = !bInsideCapsule && !bInsideBlockers && Distance < UE_BIG_NUMBER;
-		if (knightMonsterPushOutCVars::Debug.GetValueOnGameThread() != 0)
+		if (bSmoothMeshPushOut && !bInsideCapsule && !bInsideBlockers && Distance < UE_BIG_NUMBER)
 		{
-			UE_LOG(LogknightAI, Log, TEXT("PUSHOUT mode=%d mesh=%d capsule=%d blockers=%d depth=%.1f approach=%.0f move=%.1f speed=%.0f canVel=%d"),
-				LaunchMode, bMeshContact, bInsideCapsule, bInsideBlockers, Distance < UE_BIG_NUMBER ? Distance : -1.f, ApproachSpeed, MoveDistance,
-				Movement->Velocity.Size2D(), bCanUseVelocity);
-		}
-		if (LaunchMode == 4 && bMeshContact && !Movement->HasAnimRootMotion() && !Movement->CurrentRootMotion.HasActiveRootMotionSources())
-		{
-			// 방식 4: 몸 쪽으로 파고드는 속도 성분을 없앤다(벽에 막힌 것처럼). 메시 바디는 플레이어를 막지 않아서, 그대로 두면 매 프레임 다시 파고든다.
 			const FVector Out = Direction.GetSafeNormal2D();
-			const float Along = FVector::DotProduct(Movement->Velocity, Out);
-			if (Along < 0.f)
+			// 몸 쪽으로 파고드는 속도 성분을 없앤다(벽에 막힌 것처럼). 메시 바디는 플레이어를 막지 않아서, 그대로 두면 매 프레임 다시 파고든다.
+			// 루트 모션 중에는 애니메이션이 속도를 덮어써서 건드리지 않는다.
+			if (!Movement->HasAnimRootMotion() && !Movement->CurrentRootMotion.HasActiveRootMotionSources())
 			{
-				Movement->Velocity -= Out * Along;
+				const float Along = FVector::DotProduct(Movement->Velocity, Out);
+				if (Along < 0.f)
+				{
+					Movement->Velocity -= Out * Along;
+				}
 			}
-		}
-		if (LaunchMode == 4 && bMeshContact && knightMonsterPushOutCVars::InputHold.GetValueOnGameThread() > 0.f)
-		{
-			// 밀리는 중에 계속 움직이면 다시 파고들어 떨린다. 밀려나는 동안과 그 직후에는 이동 입력을 막는다.
-			if (UknightMovementComponent* const KnightMovement = Cast<UknightMovementComponent>(Movement))
+			// 밀리는 중에 계속 움직이면 다시 파고들어 떨린다. 밀려나는 동안과 그 직후에는 이동 입력을 줄인다.
+			if (PushInputHoldTime > 0.f)
 			{
-				KnightMovement->BlockMoveInput(Direction, knightMonsterPushOutCVars::InputHold.GetValueOnGameThread(),
-					knightMonsterPushOutCVars::InputScale.GetValueOnGameThread());
+				if (UknightMovementComponent* const KnightMovement = Cast<UknightMovementComponent>(Movement))
+				{
+					KnightMovement->BlockMoveInput(Out, PushInputHoldTime, PushInputScale);
+				}
 			}
-		}
-		if (LaunchMode == 3 && bMeshContact && bCanUseVelocity)
-		{
-			// 방식 3: 다가오는 몸 표면과 같은 속도(조금 더 빠르게)를 플레이어에게 줘서, 매 프레임 위치를 고쳐 떨리는 대신 몸에 밀려 걷듯 물러나게 한다.
-			// 남은 겹침은 아래 위치 옮기기가 그대로 푼다.
-			const FVector Out = Direction.GetSafeNormal2D();
-			const float Target = FMath::Min(ApproachSpeed * knightMonsterPushOutCVars::FollowScale.GetValueOnGameThread()
-				+ knightMonsterPushOutCVars::FollowExtra.GetValueOnGameThread(), knightMonsterPushOutCVars::FollowMaxSpeed.GetValueOnGameThread());
-			const float Along = FVector::DotProduct(Movement->Velocity, Out);
-			if (Along < Target)
-			{
-				Movement->Velocity += Out * (Target - Along);
-			}
-		}
-		if (LaunchMode == 2 && bMeshContact && bCanUseVelocity && Distance >= knightMonsterPushOutCVars::LaunchDepth.GetValueOnGameThread())
-		{
-			// 방식 2: 깊이 겹쳤으면 위치를 한 번에 옮기지 않고, 빠져나가는 방향 속도를 줘서 쭉 밀려 나오게 한다.
-			const FVector Out = Direction.GetSafeNormal2D() * knightMonsterPushOutCVars::LaunchSpeed.GetValueOnGameThread();
-			Movement->Velocity = FVector(Out.X, Out.Y, Movement->Velocity.Z);
-			continue;
-		}
-		if (LaunchMode == 1 && bMeshContact && DeltaTime > UE_KINDA_SMALL_NUMBER && MoveDistance > 0.f)
-		{
-			// 방식 1: 이번 프레임에 밀어낸 속도를 기억해 둔다.
-			const float Speed = FMath::Min(MoveDistance / DeltaTime, knightMonsterPushOutCVars::CarryMaxSpeed.GetValueOnGameThread());
-			CarryVelocities.Add(Character, Direction.GetSafeNormal2D() * Speed * knightMonsterPushOutCVars::CarryScale.GetValueOnGameThread());
-		}
-		else
-		{
-			CarryVelocities.Remove(Character);
 		}
 		// 이미 몸과 겹친 상태라 몬스터를 무시하고 옮긴다. 벽·지형에는 그대로 막히고, 막히면 벽을 따라 미끄러진다.
 		const bool bWasIgnoring = Capsule->GetMoveIgnoreActors().Contains(Owner);
@@ -373,22 +300,6 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 	if (bBlockersLowered && !bLying && !bAnyInsideBlockers)
 	{
 		SetBlockersLowered(false);
-	}
-}
-
-void UknightMonsterPushOutComponent::ReleaseCarry(ACharacter* Character)
-{
-	FVector Carry;
-	if (!CarryVelocities.RemoveAndCopyValue(Character, Carry))
-	{
-		return;
-	}
-	UCharacterMovementComponent* const Movement = Character ? Character->GetCharacterMovement() : nullptr;
-	if (Movement && Movement->IsMovingOnGround() && !Movement->HasAnimRootMotion() && !Movement->CurrentRootMotion.HasActiveRootMotionSources())
-	{
-		const FVector Horizontal = (FVector(Movement->Velocity.X, Movement->Velocity.Y, 0.f) + Carry)
-			.GetClampedToMaxSize(FMath::Max(knightMonsterPushOutCVars::CarryMaxSpeed.GetValueOnGameThread(), Movement->Velocity.Size2D()));
-		Movement->Velocity = FVector(Horizontal.X, Horizontal.Y, Movement->Velocity.Z);
 	}
 }
 

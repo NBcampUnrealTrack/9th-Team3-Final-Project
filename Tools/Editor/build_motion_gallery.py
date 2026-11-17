@@ -12,7 +12,7 @@
 - 플레이어용 허수아비 잔열(태그 GalleryPlayerDummy)은 공격 줄 '짧은 차지' 앞, 그 나이트들이 닿지 않을 만큼 떨어진 곳.
   감독이 몬스터 AI를 멈추고 체력을 채운다.
 - 밀어내기 시험용 잔열(태그 GalleryPushTest)은 플레이어 시작 자리 뒤 빈 곳. 감독이 PUSH_TEST_MONTAGES의 동작을 차례로 되풀이시킨다
-  (판정·소리 없이 몸만 움직임). 몸 옆에 서서 밀려나는 느낌을 본다. 콘솔 knight.PushOut.LaunchMode 0/1/2로 방식을 바꾼다.
+  (판정·소리 없이 몸만 움직임). 몸 옆에 서서 밀려나는 느낌을 본다.
 다시 돌리면 이 스크립트가 놓은 액터(태그 MotionGallery)를 지우고 새로 놓은 뒤 맵을 저장한다. 결과: 로그 MOTION_GALLERY
 
 줄 구성은 ROWS를 고친다(줄마다 동작 묶음 사이 간격도 정한다). 단계 도우미: tap(태그, 누르는 시간), press/release(태그, 뒤 기다림), wait(초),
@@ -220,7 +220,7 @@ signs.append('(Text="양손 콤보 비교",Offset=(X=%f,Y=%f,Z=420.000000))' % (
 PUSH_TEST = unreal.Vector(-3600.0, 0.0, 0.0)
 PUSH_TEST_MONTAGES = ["/Game/Knight/Creatures/Janyeol/Montages/AM_Janyeol_TurnSwipe", "/Game/Knight/Creatures/Janyeol/Montages/AM_Janyeol_SlamBoth",
                       "/Game/Knight/Creatures/Janyeol/Montages/AM_Janyeol_BodyDrop", "/Game/Knight/Creatures/Janyeol/Montages/AM_Janyeol_Tackle"]
-signs.append('(Text="밀어내기 시험 (콘솔 knight.PushOut.LaunchMode 0·1·2)",Offset=(X=%f,Y=%f,Z=420.000000))' % (PUSH_TEST.x + 1500.0, PUSH_TEST.y - 900.0))
+signs.append('(Text="밀어내기 시험",Offset=(X=%f,Y=%f,Z=420.000000))' % (PUSH_TEST.x + 1500.0, PUSH_TEST.y - 900.0))
 
 # --- 예전 소리 구역 방식이 켰던 사운드 클래스 설정을 되돌린다(이제 감독이 애니메이션 소리를 직접 끈다) ---
 sc = unreal.load_asset(SOUND_CLASS)
