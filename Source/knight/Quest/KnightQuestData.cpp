@@ -7,6 +7,7 @@
 #include "GameFlow/KnightStageCatalog.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Progression/knightProgressionSubsystem.h"
+#include "Progression/knightSaveSubsystem.h"
 #include "knightItemDefinition.h"
 #include "Item/knightItemDefinitions.h"
 #include "System/knightGameplayTags.h"
@@ -181,7 +182,8 @@ bool UKnightQuestCatalog::CanSelectQuest(FName QuestId, UGameInstance* GameInsta
 			OutReason = LOCTEXT("ExplorationNotReady", "맵 탐색 설정을 확인할 수 없습니다.");
 			return false;
 		}
-		if (!Progress->IsQuestCompleted(Raid->RequiredCompletedQuestId))
+		const auto* Saves = GameInstance->GetSubsystem<UknightSaveSubsystem>();
+		if (!Saves || !Saves->HasPersistedQuestCompletion(Raid->RequiredCompletedQuestId))
 		{
 			OutReason = LOCTEXT("ExplorationLocked", "잔향 일반 퀘스트 클리어 후 맵 탐색 가능");
 			return false;
@@ -219,9 +221,12 @@ bool UKnightQuestCatalog::CanSelectQuest(FName QuestId, UGameInstance* GameInsta
 		return false;
 	}
 	if (Quest->Difficulty == EKnightQuestDifficulty::Hard && !HasValidHardSocketPools(OutReason)) return false;
+	// Both map availability and RequestStartQuest use this gate. Live settlement can
+	// precede (or fail) its async save; only a successfully persisted quest unlocks content.
+	const auto* Saves = GameInstance->GetSubsystem<UknightSaveSubsystem>();
 	for (const FName Prerequisite : Quest->PrerequisiteQuestIds)
 	{
-		if (!FindQuest(Prerequisite) || !Progression->IsQuestCompleted(Prerequisite))
+		if (!FindQuest(Prerequisite) || !Saves || !Saves->HasPersistedQuestCompletion(Prerequisite))
 		{
 			OutReason = LOCTEXT("QuestLocked", "선행 퀘스트를 완료해야 합니다.");
 			return false;

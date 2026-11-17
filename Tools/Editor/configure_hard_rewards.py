@@ -50,8 +50,9 @@ for normal_name, hard_name, socket_names in CONFIG:
 assert len(assigned) == 6
 
 for normal, hard, rewards, pool, parts in plans:
-    for field in ('stage_id', 'boss_definition', 'prerequisite_quest_ids'):
+    for field in ('stage_id', 'boss_definition'):
         hard.set_editor_property(field, get(normal, field))
+    hard.set_editor_property('prerequisite_quest_ids', [get(normal, 'quest_id')])
     hard.set_editor_property('clear_rewards', rewards)
     hard.set_editor_property('part_break_rewards', parts)
     hard.set_editor_property('hard_socket_reward_pool', pool)

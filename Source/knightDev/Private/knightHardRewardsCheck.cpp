@@ -142,7 +142,7 @@ struct FHardRewardsCheck
 				if(!N || !H || !N->HasValidConfiguration(Why) || !H->HasValidConfiguration(Why))
 				{ Check(false,TEXT("six valid quest assets: ")+Why.ToString()); return Finish(); }
 				Check(H->bContentEnabled && H->StageId==N->StageId && H->BossDefinition==N->BossDefinition
-					&& H->PrerequisiteQuestIds==N->PrerequisiteQuestIds,TEXT("hard reuses normal stage/boss and progression order"));
+					&& H->PrerequisiteQuestIds==TArray<FName>{N->QuestId},TEXT("hard reuses normal stage/boss and requires its own normal clear"));
 				Check(N->ClearRewards.Num()==4 && H->ClearRewards.Num()==6,TEXT("normal four and hard six material rows"));
 				for(const UknightSocketItemDefinition* S:H->HardSocketRewardPool) All.Add(S->GetPrimaryAssetId());
 			}
@@ -166,6 +166,7 @@ struct FHardRewardsCheck
 			auto* Save=Saves->GetSaveGame(); Save->bHasTutorialProgressData=true; Save->TutorialProgress=EKnightTutorialProgress::Completed;
 			// Fixture-only prerequisites; combat below still uses actual stage travel, part and death callbacks.
 			Save->CompletedQuestIds.Add(TEXT("Quest_0001")); Save->CompletedQuestIds.Add(TEXT("Quest_0002"));
+			Save->CompletedQuestIds.Add(TEXT("Quest_0003"));
 			Save->StageRecords.FindOrAdd(TEXT("Stage_0001")).ClearCount=1; Save->StageRecords.FindOrAdd(TEXT("Stage_0002")).ClearCount=1;
 			Saves->RequestSave(); Step=1; return true;
 		}

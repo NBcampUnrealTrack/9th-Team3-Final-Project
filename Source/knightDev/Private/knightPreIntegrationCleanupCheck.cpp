@@ -153,7 +153,7 @@ struct FRun : TSharedFromThis<FRun>
 				for(const UKnightQuestDefinition* Q:C->Quests) if(Q&&Q->BossId==TEXT("Heukgwan")){++Num;FKnightStageDefinition D; Check(!Q->bMapExplorationOnly&&F->FindStageDefinition(Q->StageId,D)&&D.GameplayMap.ToSoftObjectPath().GetLongPackageName()==TEXT("/Game/Knight/Maps/L_Raid03"),TEXT("retained Heukgwan quest resolves shared Raid03 map, not exploration"));}
 				Check(Num==2,TEXT("exactly normal and hard Heukgwan definitions"));
 				FText Why; const bool NormalAvailable=C->CanSelectQuest(TEXT("Quest_0003"),GI.Get(),Why);
-				Check(C->CanSelectQuest(TEXT("Quest_Heukgwan_Hard"),GI.Get(),Why)==NormalAvailable,TEXT("configured hard preserves normal progression access"));}
+				Check(C->CanSelectQuest(TEXT("Quest_Heukgwan_Hard"),GI.Get(),Why)==(NormalAvailable && S->HasPersistedQuestCompletion(TEXT("Quest_0003"))),TEXT("hard requires saved Heukgwan normal completion"));}
 				Capture(TEXT("Read_Heukgwan_NormalHard.png")); break;
 			case 14: return Finish();
 			}

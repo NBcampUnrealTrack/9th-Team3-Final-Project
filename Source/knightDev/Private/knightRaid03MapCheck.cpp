@@ -72,7 +72,7 @@ struct FRaid03MapCheck
 		{
 			Check(Progress->IsQuestCompleted(TEXT("Quest_0002")) && Flow->CanLaunchStage(TEXT("Stage_0003"), Reason)
 				&& Catalog->CanSelectQuest(TEXT("Quest_0003"), Instance, Reason), TEXT("same profile unlocks Raid03 map exploration"));
-			Check(Catalog->CanSelectQuest(TEXT("Quest_Heukgwan_Hard"), Instance, Reason), TEXT("configured hard shares normal quest prerequisites"));
+			Check(!Catalog->CanSelectQuest(TEXT("Quest_Heukgwan_Hard"), Instance, Reason), TEXT("hard requires Heukgwan normal, not Janhyang normal"));
 			Check(Flow->RequestStartQuest(TEXT("Quest_0003"), Reason), TEXT("normal menu quest flow accepts map exploration"));
 			Step = 2;
 			return true;

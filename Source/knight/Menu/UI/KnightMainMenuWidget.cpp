@@ -828,7 +828,7 @@ void UKnightMainMenuWidget::RefreshMaintenanceAccess()
 void UKnightMainMenuWidget::HandleMaintenanceSaveFinished(bool bSuccess)
 {
 	// Completion is not eligible until the corresponding immutable save snapshot succeeds.
-	if (bSuccess) RefreshMaintenanceAccess();
+	if (bSuccess) HandleQuestProgressChanged();
 }
 
 void UKnightMainMenuWidget::RefreshSocketAccess()

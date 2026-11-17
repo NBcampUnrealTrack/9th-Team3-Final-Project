@@ -554,8 +554,14 @@ bool UknightProgressionSubsystem::IsStageUnlocked(FName StageId) const
 	if (!Save || !Flow || !Flow->FindStageDefinition(StageId, Stage)) return false;
 	if (Stage.RaidDefinition.IsNull()) return true; // Existing flow-test entries remain available.
 	const UknightRaidDefinition* const Definition = Stage.RaidDefinition.LoadSynchronous();
-	if (!Definition || (!Definition->RequiredCompletedQuestId.IsNone()
-		&& !IsQuestCompleted(Definition->RequiredCompletedQuestId))) return false;
+	if (!Definition) return false;
+	if (!Definition->RequiredCompletedQuestId.IsNone())
+	{
+		// Quest-gated stages use the specific normal completion, never a shared
+		// stage clear count (normal and hard share maps) or an unsaved settlement.
+		const auto* Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
+		return Saves && Saves->HasPersistedQuestCompletion(Definition->RequiredCompletedQuestId);
+	}
 	if (Save->UnlockedStages.Contains(StageId)) return true;
 	return Definition->RequiredClearedStageId.IsNone()
 		|| IsStageCleared(Definition->RequiredClearedStageId);
