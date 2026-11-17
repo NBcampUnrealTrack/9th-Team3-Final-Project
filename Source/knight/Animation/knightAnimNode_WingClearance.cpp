@@ -210,7 +210,7 @@ double FAnimNode_knightWingClearance::ObstacleMargin(const FknightWingClearanceW
 }
 
 FQuat FAnimNode_knightWingClearance::FindAvoidRotation(const FknightWingClearanceWing& Wing, const FVector& Pivot, const FVector& LiftAxis,
-	TConstArrayView<FVector> Offsets) const
+	TConstArrayView<FVector> Offsets, const FQuat& Current) const
 {
 	if (Wing.ObstaclesCS.IsEmpty() || ObstacleMargin(Wing, Pivot, FQuat::Identity, Offsets) >= 0.0)
 	{
@@ -225,12 +225,16 @@ FQuat FAnimNode_knightWingClearance::FindAvoidRotation(const FknightWingClearanc
 	const FVector Forward = FVector(ForwardCS.X, ForwardCS.Y, 0.0).GetSafeNormal();
 	const double FoldSign = FVector::DotProduct(FVector::CrossProduct(FVector::UpVector, Spread), Forward) > 0.0 ? -1.0 : 1.0;
 	const FVector FoldAxis = FVector::UpVector * FoldSign;
+	const bool bCanLift = !LiftAxis.IsNearlyZero();
 
-	// 위로 들기와 뒤로 접기 중 먼저 비켜 가는(작은 각도) 쪽. 2도 단위. 둘 다 안 되면 다 접은 채로 든다.
-	const float MaxAngle = FMath::Max(MaxFoldAngle, MaxLiftAngle);
+	// 방법마다 비켜 가는 가장 작은 각도(2도 단위)를 찾는다: 위로 들기, 뒤로 접기, 다 접은 채로 들기.
+	// 그중 지금 회전에 가장 가까운 것을 쓴다. 가장 작은 각도만 고르면 날개가 움직이는 동안 들기와 접기가 번갈아 뽑혀 날개가 위아래로 튄다.
 	FQuat Best = FQuat::Identity;
 	double BestMargin = ObstacleMargin(Wing, Pivot, FQuat::Identity, Offsets);
-	auto Try = [&](const FQuat& Rotation)
+	FQuat Chosen = FQuat::Identity;
+	double ChosenDistance = TNumericLimits<double>::Max();
+	bool bFound = false;
+	auto Consider = [&](const FQuat& Rotation)
 	{
 		const double Margin = ObstacleMargin(Wing, Pivot, Rotation, Offsets);
 		if (Margin > BestMargin)
@@ -238,30 +242,40 @@ FQuat FAnimNode_knightWingClearance::FindAvoidRotation(const FknightWingClearanc
 			Best = Rotation;
 			BestMargin = Margin;
 		}
-		return Margin >= 0.0;
+		if (Margin < 0.0)
+		{
+			return false;
+		}
+		const double Distance = Current.AngularDistance(Rotation);
+		if (Distance < ChosenDistance)
+		{
+			Chosen = Rotation;
+			ChosenDistance = Distance;
+			bFound = true;
+		}
+		return true;
 	};
-	for (float Angle = 2.f; Angle <= MaxAngle; Angle += 2.f)
+	auto Search = [&](TFunctionRef<FQuat(double)> Make, float MaxAngle)
 	{
-		const double Radians = FMath::DegreesToRadians(Angle);
-		if (Angle <= MaxLiftAngle && !LiftAxis.IsNearlyZero() && Try(FQuat(LiftAxis, Radians)))
+		for (float Angle = 2.f; Angle <= MaxAngle; Angle += 2.f)
 		{
-			return FQuat(LiftAxis, Radians);
+			if (Consider(Make(FMath::DegreesToRadians(Angle))))
+			{
+				return;
+			}
 		}
-		if (Angle <= MaxFoldAngle && Try(FQuat(FoldAxis, Radians)))
-		{
-			return FQuat(FoldAxis, Radians);
-		}
-	}
-	const FQuat Folded(FoldAxis, FMath::DegreesToRadians(MaxFoldAngle));
-	for (float Angle = 2.f; Angle <= MaxLiftAngle && !LiftAxis.IsNearlyZero(); Angle += 2.f)
+	};
+	if (bCanLift)
 	{
-		const FQuat Rotation = FQuat(LiftAxis, FMath::DegreesToRadians(Angle)) * Folded;
-		if (Try(Rotation))
-		{
-			return Rotation;
-		}
+		Search([&](double Radians) { return FQuat(LiftAxis, Radians); }, MaxLiftAngle);
 	}
-	return Best;
+	Search([&](double Radians) { return FQuat(FoldAxis, Radians); }, MaxFoldAngle);
+	if (bCanLift)
+	{
+		const FQuat Folded(FoldAxis, FMath::DegreesToRadians(MaxFoldAngle));
+		Search([&](double Radians) { return FQuat(LiftAxis, Radians) * Folded; }, MaxLiftAngle);
+	}
+	return bFound ? Chosen : Best;
 }
 
 void FAnimNode_knightWingClearance::UpdateInternal(const FAnimationUpdateContext& Context)
@@ -436,24 +450,30 @@ void FAnimNode_knightWingClearance::EvaluateSkeletalControl_AnyThread(FComponent
 			? KeepOnSide(Needed, Released, [](const FQuat& Lift) { return Lift; }, AboveGround) : Needed;
 		Wing.LiftRotation.Normalize();
 
-		// 벽·바위: 바닥에서 든 날개 끝을 기준으로, 면에서 떨어지게 더 들거나 몸 뒤로 접는다. 바닥처럼 바로 피하고 천천히 돌아온다.
+		// 벽·바위: 바닥에서 든 날개 끝을 기준으로, 면에서 떨어지게 더 들거나 몸 뒤로 접는다. 피할 때도 속도를 제한한다.
 		TArray<FVector, TInlineAllocator<16>> LiftedOffsets;
 		for (const FVector& Offset : TipOffsets)
 		{
 			LiftedOffsets.Add(Wing.LiftRotation.RotateVector(Offset));
 		}
-		const FQuat AvoidNeeded = FindAvoidRotation(Wing, Pivot, Axis, LiftedOffsets);
+		const FQuat AvoidNeeded = FindAvoidRotation(Wing, Pivot, Axis, LiftedOffsets, Wing.AvoidRotation);
 		const float AvoidGap = FMath::RadiansToDegrees(static_cast<float>(Wing.AvoidRotation.AngularDistance(AvoidNeeded)));
-		const FQuat AvoidReleased = AvoidGap > KINDA_SMALL_NUMBER
-			? FQuat::Slerp(Wing.AvoidRotation, AvoidNeeded, FMath::Min(1.f, ReleaseSpeed * DeltaTime / AvoidGap)) : AvoidNeeded;
+		auto StepToward = [&](float Speed)
+		{
+			return AvoidGap > KINDA_SMALL_NUMBER
+				? FQuat::Slerp(Wing.AvoidRotation, AvoidNeeded, FMath::Min(1.f, Speed * DeltaTime / AvoidGap)) : AvoidNeeded;
+		};
+		const FQuat AvoidReleased = StepToward(ReleaseSpeed);
 		auto ClearOfObstacles = [&](const FQuat& Rotation)
 		{
 			return Wing.ObstaclesCS.IsEmpty()
 				|| ObstacleMargin(Wing, Pivot, Rotation, LiftedOffsets) >= FMath::Min(0.0, ObstacleMargin(Wing, Pivot, AvoidNeeded, LiftedOffsets));
 		};
 		const FQuat Lift = Wing.LiftRotation;
+		// 풀어도 안 닿으면 ReleaseSpeed로 풀고, 닿으면 피하는 쪽으로 ObstacleAvoidSpeed만큼 옮긴다(한 프레임에 필요한 각도로 뛰지 않는다).
 		Wing.AvoidRotation = ClearOfObstacles(AvoidReleased)
-			? KeepOnSide(AvoidNeeded, AvoidReleased, [&Lift](const FQuat& Avoid) { return Avoid * Lift; }, ClearOfObstacles) : AvoidNeeded;
+			? KeepOnSide(StepToward(FMath::Max(ObstacleAvoidSpeed, ReleaseSpeed)), AvoidReleased, [&Lift](const FQuat& Avoid) { return Avoid * Lift; }, ClearOfObstacles)
+			: StepToward(FMath::Max(ObstacleAvoidSpeed, ReleaseSpeed));
 		Wing.AvoidRotation.Normalize();
 
 		const FQuat Total = Wing.AvoidRotation * Wing.LiftRotation;
