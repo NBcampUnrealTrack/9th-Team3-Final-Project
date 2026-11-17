@@ -165,6 +165,16 @@ private:
 		const struct FBodyInstance* Body = nullptr;
 	};
 	TArray<FBodyPoseSample> PreviousBodyPoses;
+
+	/**
+	 * 시험용(콘솔 knight.PushOut.LaunchMode 1): 플레이어마다 마지막으로 밀어낸 속도. 겹침이 풀리는 순간 플레이어 속도에 얹어
+	 * 조금 더 미끄러지다 멈추게 한다.
+	 */
+	TMap<TWeakObjectPtr<class ACharacter>, FVector> CarryVelocities;
+	/** CarryVelocities에 남은 속도를 플레이어에게 넘기고 지운다. */
+	void ReleaseCarry(class ACharacter* Character);
+	/** 시험용(방식 4): 플레이어마다 직전에 밀어낸 방향과 그 시각. 방향이 프레임마다 좌우로 튀지 않게 섞는다. */
+	TMap<TWeakObjectPtr<class ACharacter>, TPair<FVector, double>> LastPushDirections;
 	TWeakObjectPtr<class USkinnedAsset> SampledMesh;
 	TWeakObjectPtr<class UPhysicsAsset> SampledPhysicsAsset;
 	FDelegateHandle MeshTransformHandle;

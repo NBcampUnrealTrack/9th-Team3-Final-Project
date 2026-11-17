@@ -268,6 +268,18 @@ protected:
 	bool bRefillMonsterHealth = true;
 
 	/**
+	 * 밀어내기 시험용 몬스터(액터 태그 GalleryPushTest)가 차례로 되풀이할 동작. 몽타주의 첫 애니메이션만 재생한다
+	 * (몽타주 노티파이의 판정·소리·이펙트 없이 몸만 움직인다). 동작마다 처음 자리로 되돌린 뒤 재생한다.
+	 * 플레이어가 몸 옆에 서 있으면 몸이 덮치면서 밀려난다. 콘솔 knight.PushOut.LaunchMode 0/1/2로 방식을 바꿔 본다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Gallery|Push Test")
+	TArray<TObjectPtr<class UAnimMontage>> PushTestMontages;
+
+	/** 한 동작이 끝난 뒤 다음 동작까지 쉬는 시간. */
+	UPROPERTY(EditAnywhere, Category="Gallery|Push Test", meta=(ClampMin=0, Units="s"))
+	float PushTestRest = 1.5f;
+
+	/**
 	 * 플레이어 콤보 후보 이름. 0번째부터 공격 GA 무작위 목록(전시 나이트의 ShowcaseRandomIndex)의 같은 번째와 맞는다.
 	 * build_motion_gallery.py가 비교 줄과 같은 순서로 채운다.
 	 */
@@ -338,6 +350,14 @@ private:
 	/** 가장 가까운 살아 있는 몬스터(플레이어용 허수아비는 뺀다). */
 	AActor* FindNearestMonster(const FVector& From) const;
 	void TickMonsters();
+	/** 밀어내기 시험용 몬스터에게 다음 동작을 시킨다. */
+	void TickPushTest();
+
+	/** 밀어내기 시험용 몬스터의 액터 태그(build_motion_gallery.py가 붙인다). 전시 나이트의 대상으로 고르지 않는다. */
+	inline static const FName PushTestTag = TEXT("GalleryPushTest");
+	TMap<TWeakObjectPtr<AActor>, FTransform> PushTestStarts;
+	double PushTestNextTime = 0.0;
+	int32 PushTestIndex = 0;
 
 	/** 플레이어가 치는 허수아비 잔열의 액터 태그(build_motion_gallery.py가 붙인다). 전시 표시를 붙이지 않고 대상으로 고르지도 않는다. */
 	inline static const FName PlayerDummyTag = TEXT("GalleryPlayerDummy");

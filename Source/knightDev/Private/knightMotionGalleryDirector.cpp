@@ -807,7 +807,7 @@ AActor* AknightMotionGalleryDirector::FindNearestMonster(const FVector& From) co
 	for (TActorIterator<AknightMonsterCharacterBase> It(GetWorld()); It; ++It)
 	{
 		const double Distance = FVector::DistSquared(It->GetActorLocation(), From);
-		if (!It->IsDead() && !It->ActorHasTag(PlayerDummyTag) && Distance < BestDistance)
+		if (!It->IsDead() && !It->ActorHasTag(PlayerDummyTag) && !It->ActorHasTag(PushTestTag) && Distance < BestDistance)
 		{
 			BestDistance = Distance;
 			Best = *It;
@@ -816,8 +816,45 @@ AActor* AknightMotionGalleryDirector::FindNearestMonster(const FVector& From) co
 	return Best;
 }
 
+void AknightMotionGalleryDirector::TickPushTest()
+{
+	UWorld* const World = GetWorld();
+	if (!World || PushTestMontages.IsEmpty() || World->GetTimeSeconds() < PushTestNextTime)
+	{
+		return;
+	}
+	const UAnimMontage* const Montage = PushTestMontages[PushTestIndex % PushTestMontages.Num()];
+	++PushTestIndex;
+	UAnimSequenceBase* Animation = nullptr;
+	FName SlotName = NAME_None;
+	if (Montage && !Montage->SlotAnimTracks.IsEmpty() && !Montage->SlotAnimTracks[0].AnimTrack.AnimSegments.IsEmpty())
+	{
+		Animation = Montage->SlotAnimTracks[0].AnimTrack.AnimSegments[0].GetAnimReference();
+		SlotName = Montage->SlotAnimTracks[0].SlotName;
+	}
+	float Length = 0.f;
+	for (TActorIterator<AknightMonsterCharacterBase> It(World); It; ++It)
+	{
+		if (It->IsDead() || !It->ActorHasTag(PushTestTag))
+		{
+			continue;
+		}
+		// 루트 모션으로 자리가 옮겨지므로 동작마다 처음 자리에서 다시 시작한다.
+		const FTransform Start = PushTestStarts.FindOrAdd(*It, It->GetActorTransform());
+		It->SetActorTransform(Start, false, nullptr, ETeleportType::TeleportPhysics);
+		UAnimInstance* const Anim = It->GetMesh() ? It->GetMesh()->GetAnimInstance() : nullptr;
+		if (Anim && Animation)
+		{
+			Anim->PlaySlotAnimationAsDynamicMontage(Animation, SlotName, 0.2f, 0.2f, 1.f, 1, -1.f, 0.f);
+			Length = Animation->GetPlayLength();
+		}
+	}
+	PushTestNextTime = World->GetTimeSeconds() + FMath::Max(Length, 0.5f) + PushTestRest;
+}
+
 void AknightMotionGalleryDirector::TickMonsters()
 {
+	TickPushTest();
 	for (TActorIterator<AknightMonsterCharacterBase> It(GetWorld()); It; ++It)
 	{
 		if (It->IsDead())
