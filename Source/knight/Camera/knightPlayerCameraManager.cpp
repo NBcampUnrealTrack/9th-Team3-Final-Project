@@ -237,6 +237,14 @@ void AknightPlayerCameraManager::PlayImpactReaction(FName Moment, const FknightC
 	}
 }
 
+void AknightPlayerCameraManager::PlayMonsterWindBlast(float Strength, const FVector& Direction)
+{
+	if (const UknightCameraImpactSettings* const Settings = LoadedImpactSettings.Get())
+	{
+		PlayImpactReaction(TEXT("MonsterWindBlast"), Settings->MonsterWindBlast, Strength, Direction);
+	}
+}
+
 void AknightPlayerCameraManager::PreviewImpactReaction(FName Moment, float Strength)
 {
 	const UknightCameraImpactSettings* const Settings = LoadedImpactSettings ? LoadedImpactSettings.Get() : ImpactSettings.LoadSynchronous();

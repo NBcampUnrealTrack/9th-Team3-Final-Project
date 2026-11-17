@@ -86,10 +86,18 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Blink|Effects", meta=(ClampMin=0, Units="cm"))
 	float ArrivalShakeRadius = 6000.f;
 
-private:
 	/** 갈 수 있는 자리를 좋은 순서로 MaxCount개까지 찾는다. 하나라도 있으면 true. */
 	bool FindDestinations(const AActor& Target, TArray<FVector>& OutLocations, int32 MaxCount = 6) const;
+	/**
+	 * 도착 후보를 더 거를 때 쓴다(기본은 모두 받음). Direction은 타깃에서 후보 쪽, Away는 타깃에서 지금 자리 쪽 수평 방향,
+	 * FromCenter·ToCenter는 지금 자리와 후보의 캡슐 가운데.
+	 */
+	virtual bool AcceptDestination(const FVector& Direction, const FVector& Away, const FVector& FromCenter, const FVector& ToCenter) const { return true; }
+	/** 갈 자리가 있어야 고를 수 있는가(기본 true). 제자리에서 쓰는 자식 공격은 false. */
+	virtual bool NeedsDestination() const { return true; }
 	void SpawnTrail(const FVector& FromFeet, const FVector& ToFeet) const;
+
+private:
 	void SetMeshHidden(bool bInHidden);
 
 	FTimerHandle ShowTimer;

@@ -2634,6 +2634,35 @@ bool UknightMonsterRecipeLibrary::SetMontageSegmentRange(UAnimMontage* Montage, 
 	return true;
 }
 
+bool UknightMonsterRecipeLibrary::AddMontageSegment(UAnimMontage* Montage, UAnimSequenceBase* Sequence, float StartTime, float EndTime)
+{
+	if (!Montage || !Sequence || Montage->SlotAnimTracks.IsEmpty() || StartTime < 0.f
+		|| EndTime > Sequence->GetPlayLength() + UE_KINDA_SMALL_NUMBER || StartTime >= EndTime)
+	{
+		UE_LOG(LogTemp, Error, TEXT("AddMontageSegment %s: 시퀀스가 없거나 범위 %.3f~%.3f가 잘못됐습니다."), *GetNameSafe(Montage), StartTime, EndTime);
+		return false;
+	}
+	Montage->Modify();
+	TArray<FAnimSegment>& Segments = Montage->SlotAnimTracks[0].AnimTrack.AnimSegments;
+	FAnimSegment& Segment = Segments.AddDefaulted_GetRef();
+	Segment.SetAnimReference(Sequence, true);
+	Segment.AnimStartTime = StartTime;
+	Segment.AnimEndTime = EndTime;
+	Segment.AnimPlayRate = 1.f;
+	Segment.LoopingCount = 1;
+	float Position = 0.f;
+	for (FAnimSegment& Each : Segments)
+	{
+		Each.StartPos = Position;
+		Position += Each.GetLength();
+	}
+	Montage->SetCompositeLength(Position);
+	Montage->RefreshCacheData();
+	Montage->PostEditChange();
+	Montage->MarkPackageDirty();
+	return true;
+}
+
 bool UknightMonsterRecipeLibrary::SetMontageSegmentSequence(UAnimMontage* Montage, int32 SegmentIndex, UAnimSequenceBase* Sequence)
 {
 	if (!Montage || !Sequence || Montage->SlotAnimTracks.IsEmpty() || !Montage->SlotAnimTracks[0].AnimTrack.AnimSegments.IsValidIndex(SegmentIndex))
