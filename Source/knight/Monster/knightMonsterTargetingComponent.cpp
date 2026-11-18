@@ -129,7 +129,7 @@ void UknightMonsterTargetingComponent::HandleDamaged(AActor* DamageInstigator, A
 void UknightMonsterTargetingComponent::EvaluateTarget()
 {
 	const AknightRaidGameMode* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
-	if (Raid && Raid->IsBossEntranceBlocking()) return;
+	if (Raid && (Raid->IsBossEntranceBlocking() || Raid->IsEntrancePendingFor(GetOwner()))) return;
 	if (bStopped)
 	{
 		return;

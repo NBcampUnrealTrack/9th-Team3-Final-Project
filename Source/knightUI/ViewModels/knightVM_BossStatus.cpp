@@ -63,6 +63,8 @@ void UknightVM_BossStatus::Unbind()
 	CollapsedHandle.Reset();
 	StaggerHandle.Reset();
 	Phase2Handle.Reset();
+	// Unbind is also used on map travel. Clear cached FieldNotify values, not just the weak actor.
+	RefreshAll();
 }
 
 void UknightVM_BossStatus::RefreshAll()

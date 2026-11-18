@@ -6,6 +6,7 @@
 #include "GameplayTagContainer.h"
 #include "knightGameMode.h"
 #include "Raid/knightRaidTypes.h"
+#include "Raid/knightRaidBossHold.h"
 #include "knightRaidGameMode.generated.h"
 
 class AknightMonsterCharacterBase;
@@ -15,6 +16,8 @@ class UknightRaidDefinition;
 class UknightAudioSubsystem;
 class UknightRaidFinishPresentation;
 class AknightRaidIntroDirector;
+class AknightRaidIntroTrigger;
+class AknightCharacter;
 class USoundBase;
 struct FStreamableHandle;
 
@@ -68,8 +71,11 @@ public:
 	bool RecordBrokenPart(FGuid RunId, FName BossId, AknightMonsterCharacterBase* Monster, FGameplayTag PartTag);
 
 	const UknightRaidDefinition* GetRaidDefinition() const { return RaidDefinition; }
-	/** Also true during loading: combat cannot race the first cinematic frame. */
+	/** Only the cinematic blocks player controls; approaching the hidden boss does not. */
 	bool IsBossEntranceBlocking() const;
+	bool IsBossEncounterPending() const;
+	bool IsEntrancePendingFor(const AActor* Actor) const;
+	bool TryStartBossEntrance(AknightRaidIntroTrigger* Trigger, AknightCharacter* Player);
 	bool SkipBossEntrance();
 	AknightRaidIntroDirector* GetBossEntrance() const { return EntranceDirector; }
 
@@ -110,6 +116,8 @@ protected:
 
 private:
 	UPROPERTY(Transient) TObjectPtr<AknightRaidIntroDirector> EntranceDirector;
+	UPROPERTY(Transient) TObjectPtr<AknightRaidIntroTrigger> EntranceTrigger;
+	TArray<FknightRaidBossHold> HeldBosses;
 	bool bEntranceConsumed = false;
 	void HandleEntranceDone();
 	void StopEntrance();

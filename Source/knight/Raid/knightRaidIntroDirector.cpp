@@ -13,6 +13,7 @@
 #include "Animation/AnimSequence.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -106,6 +107,8 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 	}
 	EffectiveWalkCycles = Definition->StrideDistance > 0.f ? FVector::Dist(WalkStart, FinalTransform.GetLocation()) / Definition->StrideDistance : 0.f;
 	InBoss.SetActorLocation(WalkStart, false, nullptr, ETeleportType::TeleportPhysics);
+	if (ACharacter* Player = Cast<ACharacter>(InPC.GetPawn())) Player->GetCharacterMovement()->StopMovementImmediately();
+	InPC.GetPawn()->ConsumeMovementInputVector();
 	InPC.SetIgnoreMoveInput(true); InPC.SetIgnoreLookInput(true);
 	bSavedCursor = InPC.bShowMouseCursor; InPC.bShowMouseCursor = false;
 	if (UknightAbilitySystemComponent* ASC = Cast<UknightAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InPC.GetPawn())))
@@ -117,6 +120,13 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 	InitialHead = Mesh->GetSocketLocation(Definition->HeadBone);
 	UpdateCamera(0.f, true);
 	InPC.SetViewTarget(Camera);
+	// Overlap may arrive after the player's camera tick. Publish the first shot before revealing the boss.
+	if (InPC.PlayerCameraManager)
+	{
+		InPC.PlayerCameraManager->UpdateCamera(0.f);
+		// Discard the approach view's temporal history on this hard cut, before the newly visible mesh is drawn.
+		InPC.PlayerCameraManager->SetGameCameraCutThisFrame();
+	}
 	Bars = CreateWidget<UknightRaidIntroLetterbox>(&InPC);
 	if (Bars) { Bars->SetVisibility(ESlateVisibility::HitTestInvisible); Bars->AddToPlayerScreen(1200); }
 	if (RaidState.IsValid()) RaidState->SetIntroPlaying(true);
