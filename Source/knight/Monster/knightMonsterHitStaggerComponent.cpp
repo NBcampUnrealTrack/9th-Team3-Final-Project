@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameplayEffect.h"
+#include "Kismet/GameplayStatics.h"
 #include "System/knightGameplayTags.h"
 #include "TimerManager.h"
 #include "knight.h"
@@ -123,6 +124,10 @@ void UknightMonsterHitStaggerComponent::HandleDamaged(AActor* Instigator, AActor
 	LastStaggerTime = Now;
 
 	AnimInstance->PlaySlotAnimationAsDynamicMontage(Sequence, TEXT("DefaultSlot"), 0.08f, 0.2f, PlayRate);
+	if (StaggerSound)
+	{
+		UGameplayStatics::SpawnSoundAttached(StaggerSound, AnimInstance->GetSkelMeshComponent(), SoundAttachName);
+	}
 	if (!bStaggering)
 	{
 		bStaggering = true;
