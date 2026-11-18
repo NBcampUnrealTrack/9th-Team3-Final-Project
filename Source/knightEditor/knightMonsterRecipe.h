@@ -53,6 +53,21 @@ struct FknightRecipePlayRateWindow
 };
 
 /** 공격 하나. GA_<몬스터>_<Name>과 AM_<몬스터>_<Name>이 만들어진다. */
+/** 튜토리얼 안내를 위해 멈추기 좋은 순간(몽타주의 Knight Tutorial Pause Point 노티파이). */
+USTRUCT()
+struct FknightRecipePausePoint
+{
+	GENERATED_BODY()
+
+	/** 몽타주 시간(원본 애니메이션 기준 초). */
+	UPROPERTY(EditAnywhere, Category="Tutorial", meta=(ClampMin=0, Units="s"))
+	float Time = 0.f;
+
+	/** 튜토리얼 진행이 구분할 이름(PerfectGuard, Dodge 등). */
+	UPROPERTY(EditAnywhere, Category="Tutorial")
+	FName Point = TEXT("PerfectGuard");
+};
+
 USTRUCT()
 struct FknightRecipeAttack
 {
@@ -72,8 +87,23 @@ struct FknightRecipeAttack
 	UPROPERTY(EditAnywhere, Category="Attack")
 	TObjectPtr<UAnimSequence> Animation;
 
+	/** Animation 뒤에 차례로 이어 붙일 애니메이션(점프 시작 → 체공 → 착지). 판정·재생 속도 구간은 이어 붙인 몽타주 시간으로 적는다. */
+	UPROPERTY(EditAnywhere, Category="Attack")
+	TArray<TObjectPtr<UAnimSequence>> FollowAnimations;
+
 	UPROPERTY(EditAnywhere, Category="Attack")
 	TArray<FknightRecipePlayRateWindow> PlayRateWindows;
+
+	/**
+	 * 0 이상이면 몽타주 블렌드 아웃 시간(초)을 이 값으로 바꾼다. 공격은 블렌드 아웃이 시작될 때 끝나므로,
+	 * 짧은 애니메이션(1초 미만)은 기본 0.25초 블렌드 아웃이 판정 구간을 잘라 먹는다. 음수면 몽타주 값을 그대로 둔다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Attack", meta=(Units="s"))
+	float BlendOutTime = -1.f;
+
+	/** 튜토리얼 일시정지 지점. Build가 몽타주에 Knight Tutorial Pause Point 노티파이로 넣는다(UknightTutorialMonsterComponent::OnPausePoint). */
+	UPROPERTY(EditAnywhere, Category="Attack")
+	TArray<FknightRecipePausePoint> PausePoints;
 
 	UPROPERTY(EditAnywhere, Category="Melee", meta=(EditCondition="Type == EknightRecipeAttackType::Melee", EditConditionHides))
 	TArray<FknightRecipeHitWindow> HitWindows;
@@ -114,6 +144,16 @@ struct FknightRecipeAttack
 
 	UPROPERTY(EditAnywhere, Category="Lunge", meta=(EditCondition="LungeMaxDistance > 0", EditConditionHides, ClampMin=0, Units="s"))
 	float LungeEndTime = 0.8f;
+
+	/** Melee만. 0보다 크면 RecoilStartTime ~ RecoilEndTime(발동부터 실제 초) 동안 타깃 반대쪽으로 물러나 힘을 모은다. */
+	UPROPERTY(EditAnywhere, Category="Lunge", meta=(EditCondition="Type == EknightRecipeAttackType::Melee", EditConditionHides, ClampMin=0, Units="cm"))
+	float RecoilDistance = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Lunge", meta=(EditCondition="Type == EknightRecipeAttackType::Melee && RecoilDistance > 0", EditConditionHides, ClampMin=0, Units="s"))
+	float RecoilStartTime = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Lunge", meta=(EditCondition="Type == EknightRecipeAttackType::Melee && RecoilDistance > 0", EditConditionHides, ClampMin=0, Units="s"))
+	float RecoilEndTime = 0.3f;
 
 	/** 고를 수 있는 조건과 확률. BlockedOwnerTags는 발동 차단 태그에도 들어간다(부위 파괴 후 봉인). */
 	UPROPERTY(EditAnywhere, Category="Selection")
@@ -164,9 +204,16 @@ struct FknightRecipeReactions
 	UPROPERTY(EditAnywhere, Category="Stagger")
 	TObjectPtr<UAnimSequence> Hit;
 
-	/** 경직 시간. 0이면 애니메이션 길이. */
+	/** 경직 시간. 0이면 애니메이션 길이(HitPlayRateWindows를 반영한 실제 재생 시간). */
 	UPROPERTY(EditAnywhere, Category="Stagger", meta=(ClampMin=0, Units="s"))
 	float StaggerTime = 0.f;
+
+	/**
+	 * Hit의 재생 속도 구간(Hit 시간 기준). 맞는 순간은 그대로 두고 휘청이며 버티는 뒷부분을 느리게 하면
+	 * 짧은 피격 애니로도 패링 뒤 반격할 틈이 생긴다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Stagger")
+	TArray<FknightRecipePlayRateWindow> HitPlayRateWindows;
 
 	/** 경직도가 깨질 때의 다운. DownLoop가 있으면 Down 몽타주의 루프 구간이 된다. */
 	UPROPERTY(EditAnywhere, Category="Down")
@@ -184,6 +231,13 @@ struct FknightRecipeReactions
 	 */
 	UPROPERTY(EditAnywhere, Category="Down", meta=(ClampMin=0, Units="s", EditCondition="GetUp != nullptr"))
 	float GetUpStartTime = 0.f;
+
+	/**
+	 * DownStart(·ExhaustStart)의 재생 속도 구간(DownStart 시간 기준). 중심을 잃는 순간은 느리게, 바닥에 내려앉는 순간은 빠르게 하면
+	 * 쿵 하고 쓰러지는 무게가 산다. Down과 Exhaust 몽타주에 같이 넣는다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Down")
+	TArray<FknightRecipePlayRateWindow> DownPlayRateWindows;
 
 	/** 쓰러져 있는 시간(일어나기 전까지). */
 	UPROPERTY(EditAnywhere, Category="Down", meta=(ClampMin=0, Units="s"))
@@ -209,6 +263,10 @@ struct FknightRecipeReactions
 	/** 처음 플레이어를 발견했을 때(Event.Monster.Engaged). */
 	UPROPERTY(EditAnywhere, Category="Roar")
 	TObjectPtr<UAnimSequence> EngageRoar;
+
+	/** 포효(EngageRoar, EnrageRoar) 재생 속도. 1보다 작으면 길게 포효한다. 반응 유지 시간도 그만큼 늘어난다. */
+	UPROPERTY(EditAnywhere, Category="Roar", meta=(ClampMin=0.1, ClampMax=2))
+	float RoarPlayRate = 1.f;
 
 	/** 분노가 시작될 때(State.Monster.Enraged). */
 	UPROPERTY(EditAnywhere, Category="Roar")

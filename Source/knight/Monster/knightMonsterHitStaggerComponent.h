@@ -1,0 +1,76 @@
+#pragma once
+
+#include "Components/ActorComponent.h"
+#include "knightMonsterHitStaggerComponent.generated.h"
+
+class UAbilitySystemComponent;
+class UAnimSequence;
+struct FGameplayEffectSpec;
+
+/**
+ * 공격하지 않을 때 맞으면 맞은 방향의 피격 애니메이션을 몸 전체로 재생하고, 그동안 다음 행동을 멈춘다(State.Monster.Reacting).
+ * 몸집이 작은 몬스터(튜토리얼 Minotaur)가 맞은 것이 보이게 한다. 공격 중에는 경직하지 않는다(덧셈 움찔 HitFlinch만 보인다).
+ * 짧은 시간에 여러 번 경직하면 잠시 경직하지 않아(경직 잠금) 계속 맞기만 하지 않는다.
+ */
+UCLASS(ClassGroup=(Knight), meta=(BlueprintSpawnableComponent, DisplayName="Knight Monster Hit Stagger"))
+class KNIGHT_API UknightMonsterHitStaggerComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UknightMonsterHitStaggerComponent();
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	/** 방향별 피격 애니메이션. 여러 개면 번갈아 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Stagger")
+	TArray<TObjectPtr<UAnimSequence>> Front;
+
+	UPROPERTY(EditDefaultsOnly, Category="Stagger")
+	TArray<TObjectPtr<UAnimSequence>> Back;
+
+	/** 왼쪽에서 맞았을 때. */
+	UPROPERTY(EditDefaultsOnly, Category="Stagger")
+	TArray<TObjectPtr<UAnimSequence>> Left;
+
+	UPROPERTY(EditDefaultsOnly, Category="Stagger")
+	TArray<TObjectPtr<UAnimSequence>> Right;
+
+	UPROPERTY(EditDefaultsOnly, Category="Stagger", meta=(ClampMin=0.1))
+	float PlayRate = 1.f;
+
+	/** 경직이 끝나기 전 이 시간(초)부터 다시 행동할 수 있다(블렌드 아웃과 겹쳐 자연스럽게 이어진다). */
+	UPROPERTY(EditDefaultsOnly, Category="Stagger", meta=(ClampMin=0, Units="s"))
+	float RecoverEarly = 0.15f;
+
+	/** 이 시간 안에 다시 맞으면 새로 경직하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Stagger", meta=(ClampMin=0, Units="s"))
+	float MinInterval = 0.5f;
+
+	/** ChainWindow 안에서 이만큼 경직하면 ArmorTime 동안 경직하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Stagger", meta=(ClampMin=1))
+	int32 MaxChain = 3;
+
+	UPROPERTY(EditDefaultsOnly, Category="Stagger", meta=(ClampMin=0, Units="s"))
+	float ChainWindow = 4.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Stagger", meta=(ClampMin=0, Units="s"))
+	float ArmorTime = 3.f;
+
+private:
+	void HandleDamaged(AActor* Instigator, AActor* Causer, const FGameplayEffectSpec* Spec, float Magnitude, float OldValue, float NewValue);
+	void EndStagger();
+	UAbilitySystemComponent* GetASC() const;
+
+	FDelegateHandle DamagedHandle;
+	TWeakObjectPtr<UAbilitySystemComponent> BoundASC;
+	double LastStaggerTime = -1.e9;
+	double ArmorUntil = -1.e9;
+	TArray<double> ChainTimes;
+	int32 VariantIndex = 0;
+	bool bStaggering = false;
+	FTimerHandle EndTimer;
+};

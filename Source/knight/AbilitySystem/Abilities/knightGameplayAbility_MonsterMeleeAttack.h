@@ -58,6 +58,19 @@ protected:
 	float LungeEndTime = 0.5f;
 
 	/**
+	 * 0보다 크면 RecoilStartTime ~ RecoilEndTime(발동부터 실제 초) 동안 타깃 반대쪽으로 이만큼 물러난다.
+	 * 돌진 전에 몸을 뒤로 끌어 모으는 예비 동작이라, 뒤이은 돌진(Lunge)이 더 크게 보이고 피할 타이밍이 읽힌다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Lunge", meta=(ClampMin=0, Units="cm"))
+	float RecoilDistance = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Lunge", meta=(ClampMin=0, Units="s", EditCondition="RecoilDistance > 0"))
+	float RecoilStartTime = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Lunge", meta=(ClampMin=0, Units="s", EditCondition="RecoilDistance > 0"))
+	float RecoilEndTime = 0.3f;
+
+	/**
 	 * 켜면 HeadAimStartTime ~ HeadAimEndTime(몽타주 시간) 동안 목을 꺾어 HeadAimBone(입)이 타깃 쪽을 향하게 한다(흑관 물기).
 	 * 애니의 머리 움직임은 그대로 두고 Look At 노드가 그 위에 yaw·pitch를 더한다. 매 프레임 입과 타깃의 방향 차이만큼 조금씩 고친다.
 	 */
@@ -110,6 +123,9 @@ private:
 
 	UFUNCTION()
 	void StartLunge();
+
+	UFUNCTION()
+	void StartRecoil();
 
 	UFUNCTION()
 	void UpdateHeadAim(int32 ActionNumber);

@@ -61,6 +61,20 @@ void UknightGameplayAbility_MonsterMeleeAttack::ActivateAbility(const FGameplayA
 		}
 	}
 
+	if (RecoilDistance > 0.f && RecoilEndTime > RecoilStartTime)
+	{
+		if (RecoilStartTime <= 0.f)
+		{
+			StartRecoil();
+		}
+		else
+		{
+			UAbilityTask_WaitDelay* const RecoilDelay = UAbilityTask_WaitDelay::WaitDelay(this, RecoilStartTime);
+			RecoilDelay->OnFinish.AddDynamic(this, &ThisClass::StartRecoil);
+			RecoilDelay->ReadyForActivation();
+		}
+	}
+
 	AimYaw = 0.f;
 	AimPitch = 0.f;
 	bHeadAiming = false;
@@ -203,4 +217,27 @@ void UknightGameplayAbility_MonsterMeleeAttack::StartLunge()
 		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.f, false);
 	LungeTask->ReadyForActivation();
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s lunges %.0f cm over %.2f s."), *GetNameSafe(Monster), *GetName(), Distance, Duration);
+}
+
+void UknightGameplayAbility_MonsterMeleeAttack::StartRecoil()
+{
+	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	if (!Monster)
+	{
+		return;
+	}
+	const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
+	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	// 타깃이 없으면 바라보는 방향의 반대로 물러난다.
+	FVector Away = Target ? (Monster->GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D() : -Monster->GetActorForwardVector().GetSafeNormal2D();
+	if (Away.IsNearlyZero())
+	{
+		Away = -Monster->GetActorForwardVector().GetSafeNormal2D();
+	}
+	const float Duration = RecoilEndTime - RecoilStartTime;
+	UAbilityTask_ApplyRootMotionConstantForce* const RecoilTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
+		this, TEXT("MeleeRecoil"), Away, RecoilDistance / Duration, Duration, false, nullptr,
+		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.f, false);
+	RecoilTask->ReadyForActivation();
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s recoils %.0f cm over %.2f s."), *GetNameSafe(Monster), *GetName(), RecoilDistance, Duration);
 }
