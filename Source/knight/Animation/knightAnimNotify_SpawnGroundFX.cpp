@@ -1,5 +1,8 @@
 #include "Animation/knightAnimNotify_SpawnGroundFX.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAreaAttack.h"
 #include "Animation/knightAnimNotifyState_MonsterNiagara.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -14,6 +17,16 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 	Super::Notify(MeshComp, Animation, EventReference);
 
 	AActor* const Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
+	if (DamageZone.bEnabled)
+	{
+		const UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner);
+		const UknightGameplayAbility_MonsterAreaAttack* const Attack = ASC
+			? Cast<UknightGameplayAbility_MonsterAreaAttack>(ASC->GetAnimatingAbility()) : nullptr;
+		if (Attack && Attack->SuppressesGroundFire())
+		{
+			return;
+		}
+	}
 	UWorld* const World = Owner ? Owner->GetWorld() : nullptr;
 	UNiagaraSystem* const System = EnragedTemplate && UknightAnimNotifyState_MonsterNiagara::IsOwnerEnraged(Owner) ? EnragedTemplate.Get() : Template.Get();
 	if (!System || !World)

@@ -108,6 +108,16 @@ public:
 	/** Per-run fixed damage scale. Attribute-based attack power is already scaled at initialization. */
 	float GetQuestDifficultyMultiplier() const { return QuestDifficultyMultiplier; }
 
+	/** 반격 기회 동안 이 몬스터가 건 오라만 지운다. 종료 직전에는 피해 없이 가루를 먼저 보여 준다. */
+	void SuspendEnragedAura(float Duration, float WarningLeadTime);
+	void ResumeEnragedAura();
+	void SetNextAttackMinimumPreparation(float Seconds);
+	bool BeginAttackPreparation();
+	void ExtendAttackPreparation(float MonsterSecondsToHit);
+	void FinishAttackPreparation();
+	void UpdateFollowupAuraWindow(float SecondsUntilDamageEnd);
+	void FinishFollowupAuraWindow();
+
 	/**
 	 * 공격이 머리 방향을 직접 정할 때(브레스로 타깃을 쓸며 따라가기, 물기 조준) 몸 정면 기준 yaw(도)와 pitch(도, +가 위)를 넣는다.
 	 * 켜져 있으면 Look At 노드가 공격 중에도 공격 모션 위에 이만큼 목을 더 돌린다. 공격이 끝나면 ClearHeadAimYaw로 끈다.
@@ -184,12 +194,21 @@ protected:
 	void HandleReactingChangedForTimeScale(const FGameplayTag Tag, int32 NewCount);
 	/** 지금 걸어 둔 분노 시간 배율. 다른 기능(그로기 연출 등)이 바꾼 시간 배율은 덮지 않으려고 기억한다. */
 	float AppliedEnragedTimeScale = 1.f;
+	float NextAttackMinimumPreparation = 0.f;
+	float AttackPreparationScale = 1.f;
+	double AttackPreparationDeadline = 0.0;
+	FTimerHandle AttackPreparationTimer;
 
 	/** 분노 중에만 가드 불가 태그와 가루 오라(MonsterDefinition의 bEnragedUnguardable, EnragedAura*)를 켠다. */
 	void UpdateEnragedAura();
 	/** 가루 오라 반경 안의 플레이어에게 EnragedAuraEffect를 건다. */
 	void ApplyEnragedAura();
 	FTimerHandle EnragedAuraTimer;
+	double AuraSuspendedUntil = 0.0;
+	double AuraResumeNotBefore = 0.0;
+	double AuraWarningStartsAt = 0.0;
+	bool bFollowupAuraProtected = false;
+	bool bFollowupAuraEndKnown = false;
 	/** 가루 오라 중심(월드). 액터 위치에 MonsterDefinition의 EnragedAuraOffset을 더한다. */
 	FVector GetEnragedAuraCenter() const;
 

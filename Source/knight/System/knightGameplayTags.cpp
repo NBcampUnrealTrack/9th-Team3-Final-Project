@@ -68,6 +68,7 @@ namespace knightGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_Exhausted, "State.Monster.Exhausted", "Monster fatigue state.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_Airborne, "State.Monster.Airborne", "Flying monster is in its air turn (ground attacks blocked, air attacks allowed).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_LastAirAttack, "State.Monster.LastAirAttack", "The next air attack is the last one of this air turn (attacks that end the air turn require it, e.g. the tornado).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_Aiming, "State.Monster.Aiming", "An attack owns aiming; AI turn montages must not replace its animation.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_EnrageFinale, "State.Monster.EnrageFinale", "Enrage is about to end and the monster is using its finale attack (AI picks no other attack, the air turn does not land).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_CrystalAbsorbing, "State.Monster.CrystalAbsorbing", "Monster is absorbing crystals for its global ultimate (exposes the weak point that cancels it).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_HoldPosition, "State.Monster.HoldPosition", "Monster stands its ground during an attack started outside the StateTree (StateTree waits, no walking or turning).");

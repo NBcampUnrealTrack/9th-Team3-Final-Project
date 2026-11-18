@@ -27,6 +27,8 @@ public:
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
 	/** 선택 사항. 연출용으로 재생하며 어빌리티가 끝나면 멈춘다. */
@@ -80,6 +82,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=1, Units="cm"))
 	float ProjectileRadius = 120.f;
 
+	/** 분노 다발의 양 끝 탄 판정 반경. 0이면 기본 반경을 사용한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=0, Units="cm"))
+	float EnragedOuterProjectileRadius = 0.f;
+
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=1, Units="cm"))
 	float MaxDistance = 4000.f;
 
@@ -117,11 +123,42 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing", meta=(ClampMin=0, Units="s"))
 	float RecoveryTime = 0.8f;
 
+	/** 마지막 발부터 실제 시간으로 회복한다. 플레이어의 반격 시간은 분노 배속으로 줄이지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing")
+	bool bWorldTimeRecovery = false;
+
+	/** 마지막 발 직후 이어지는 회복 동작. bWorldTimeRecovery에서는 몬스터 배속을 상쇄한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing")
+	TObjectPtr<UAnimMontage> RecoveryMontage;
+
+	/** 회복 중 자신의 분노 오라 피해를 멈추고, 마지막 0.9초에는 가루로 재개를 예고한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing")
+	bool bSuspendAuraDuringRecovery = false;
+
+	/** 반격 자세를 AI 이동·제자리 회전 몽타주가 덮지 못하게 한다. 발사 중 조준은 유지한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing")
+	bool bHoldPositionDuringRecovery = false;
+
+	/** 발사 전 조준 확정 시간(실제 초). 비어 있으면 기존 순간 조준을 유지한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing")
+	TArray<float> AimLockLeadTimes;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing")
+	TArray<float> EnragedAimLockLeadTimes;
+
+	/** 0보다 크면 준비부터 오라를 멈추고, 마지막 발 뒤 이 시간에 재개한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing", meta=(ClampMin=0))
+	float AuraResumeAfterLastShot = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing", meta=(ClampMin=0))
+	float NextAttackMinimumPreparation = 0.f;
+
 private:
 	UFUNCTION()
 	void HandleTick(int32 ActionNumber);
 
 	void Fire();
+	void ReleaseAimHold();
 
 	TWeakObjectPtr<UAbilityTask_Repeat> TickTask;
 	float Elapsed = 0.f;
@@ -133,4 +170,13 @@ private:
 	UPROPERTY()
 	TObjectPtr<UNiagaraSystem> ShotEffect;
 	float EndTime = 0.f;
+	double RecoveryEndsAt = 0.0;
+	bool bRecovering = false;
+	bool bAuraSuspended = false;
+	bool bRecoveryHoldApplied = false;
+	bool bAimLocked = false;
+	bool bAimHoldApplied = false;
+	bool bStartedEnraged = false;
+	bool bAimingTagApplied = false;
+	FVector LockedAim = FVector::ZeroVector;
 };

@@ -865,7 +865,7 @@ void AknightMonsterCharacterBase::UpdateEnragedTimeScale()
 	const float Target = MonsterDefinition && !IsDead()
 		&& AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged)
 		&& !AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting)
-		? MonsterDefinition->EnragedTimeScale : 1.f;
+		? MonsterDefinition->EnragedTimeScale * AttackPreparationScale : AttackPreparationScale;
 	if (FMath::IsNearlyEqual(Target, AppliedEnragedTimeScale))
 	{
 		return;
@@ -920,10 +920,119 @@ FVector AknightMonsterCharacterBase::GetEnragedAuraCenter() const
 	return MonsterDefinition ? GetActorLocation() + GetActorQuat().RotateVector(MonsterDefinition->EnragedAuraOffset) : GetActorLocation();
 }
 
+void AknightMonsterCharacterBase::SetNextAttackMinimumPreparation(float Seconds)
+{
+	NextAttackMinimumPreparation = FMath::Max(Seconds, 0.f);
+}
+
+bool AknightMonsterCharacterBase::BeginAttackPreparation()
+{
+	FinishAttackPreparation();
+	const bool bFollowup = NextAttackMinimumPreparation > 0.f;
+	bFollowupAuraProtected = bFollowup && AuraSuspendedUntil > GetWorld()->GetTimeSeconds();
+	bFollowupAuraEndKnown = false;
+	AttackPreparationDeadline = NextAttackMinimumPreparation > 0.f
+		? GetWorld()->GetTimeSeconds() + NextAttackMinimumPreparation : 0.0;
+	NextAttackMinimumPreparation = 0.f;
+	return bFollowup;
+}
+
+void AknightMonsterCharacterBase::UpdateFollowupAuraWindow(float SecondsUntilDamageEnd)
+{
+	if (!bFollowupAuraProtected)
+	{
+		return;
+	}
+	bFollowupAuraEndKnown = true;
+	AuraSuspendedUntil = FMath::Max(AuraResumeNotBefore, GetWorld()->GetTimeSeconds() + FMath::Max(SecondsUntilDamageEnd, 0.f) + 0.8);
+	AuraWarningStartsAt = AuraSuspendedUntil - 1.0;
+}
+
+void AknightMonsterCharacterBase::FinishFollowupAuraWindow()
+{
+	if (!bFollowupAuraProtected)
+	{
+		return;
+	}
+	// 판정 종료를 보고하지 않는 공격은 어빌리티 종료까지 보수적으로 보호하고 예고 1초를 확보한다.
+	const double ExitTime = bFollowupAuraEndKnown ? 0.8 : 1.0;
+	AuraSuspendedUntil = FMath::Max(AuraResumeNotBefore, GetWorld()->GetTimeSeconds() + ExitTime);
+	AuraWarningStartsAt = AuraSuspendedUntil - 1.0;
+	bFollowupAuraProtected = false;
+	bFollowupAuraEndKnown = false;
+	UE_LOG(LogknightAI, Log, TEXT("%s: follow-up damage finished, aura resumes at world %.3f."), *GetName(), AuraSuspendedUntil);
+}
+
+void AknightMonsterCharacterBase::ExtendAttackPreparation(float MonsterSecondsToHit)
+{
+	if (AttackPreparationDeadline <= 0.0)
+	{
+		return;
+	}
+	// RepeatAction의 첫 즉시 실행에서 판정 시계가 한 틱 진행하는 만큼 여유를 둔다.
+	const float Remaining = AttackPreparationDeadline - GetWorld()->GetTimeSeconds() + 1.f / 30.f;
+	if (Remaining <= 0.f || MonsterSecondsToHit <= 0.f || MonsterSecondsToHit >= Remaining * AppliedEnragedTimeScale)
+	{
+		return;
+	}
+	// 몽타주와 기존 몬스터 시간 기반 판정을 함께 늦춘다. 히트스톱 복원값도 같은 경로로 갱신한다.
+	AttackPreparationScale *= MonsterSecondsToHit / (Remaining * AppliedEnragedTimeScale);
+	UpdateEnragedTimeScale();
+	UE_LOG(LogknightAI, Log, TEXT("%s: first follow-up preparation %.3f s remaining, monster scale %.3f."),
+		*GetName(), Remaining, AppliedEnragedTimeScale);
+	GetWorldTimerManager().SetTimer(AttackPreparationTimer, this, &ThisClass::FinishAttackPreparation, Remaining, false);
+}
+
+void AknightMonsterCharacterBase::FinishAttackPreparation()
+{
+	GetWorldTimerManager().ClearTimer(AttackPreparationTimer);
+	AttackPreparationDeadline = 0.0;
+	AttackPreparationScale = 1.f;
+	UpdateEnragedTimeScale();
+}
+
+void AknightMonsterCharacterBase::SuspendEnragedAura(float Duration, float WarningLeadTime)
+{
+	AuraSuspendedUntil = GetWorld()->GetTimeSeconds() + FMath::Max(Duration, 0.f);
+	AuraResumeNotBefore = AuraSuspendedUntil;
+	AuraWarningStartsAt = AuraSuspendedUntil - FMath::Clamp(WarningLeadTime, 0.f, FMath::Max(Duration, 0.f));
+	if (!MonsterDefinition || !MonsterDefinition->EnragedAuraEffect)
+	{
+		return;
+	}
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(It->Get()->GetPawn());
+		if (!ASC)
+		{
+			continue;
+		}
+		for (const FActiveGameplayEffectHandle Handle : ASC->GetActiveEffects(FGameplayEffectQuery()))
+		{
+			const FActiveGameplayEffect* const Effect = ASC->GetActiveGameplayEffect(Handle);
+			if (Effect && Effect->Spec.Def && Effect->Spec.Def->GetClass() == MonsterDefinition->EnragedAuraEffect
+				&& Effect->Spec.GetContext().GetOriginalInstigator() == this)
+			{
+				ASC->RemoveActiveGameplayEffect(Handle);
+			}
+		}
+	}
+}
+
+void AknightMonsterCharacterBase::ResumeEnragedAura()
+{
+	AuraSuspendedUntil = 0.0;
+	AuraResumeNotBefore = 0.0;
+	AuraWarningStartsAt = 0.0;
+	bFollowupAuraProtected = false;
+	bFollowupAuraEndKnown = false;
+}
+
 void AknightMonsterCharacterBase::ApplyEnragedAura()
 {
 	const TSubclassOf<UGameplayEffect> Effect = MonsterDefinition ? MonsterDefinition->EnragedAuraEffect : nullptr;
-	if (!Effect || IsDead())
+	if (!Effect || IsDead() || (bFollowupAuraProtected && !bFollowupAuraEndKnown)
+		|| GetWorld()->GetTimeSeconds() < AuraWarningStartsAt)
 	{
 		return;
 	}
@@ -941,6 +1050,11 @@ void AknightMonsterCharacterBase::ApplyEnragedAura()
 				FRotator(0.f, GetActorRotation().Yaw, 0.f), FVector(Radius / MonsterDefinition->EnragedAuraVisualRadius), true, true,
 				ENCPoolMethod::AutoRelease);
 		}
+	}
+	// 회복이 끝나기 전에는 가루만 보여 주고 피해와 시야 방해는 재개하지 않는다.
+	if (GetWorld()->GetTimeSeconds() < AuraSuspendedUntil)
+	{
+		return;
 	}
 	// 몬스터끼리는 다치지 않게 플레이어 폰만 본다.
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
