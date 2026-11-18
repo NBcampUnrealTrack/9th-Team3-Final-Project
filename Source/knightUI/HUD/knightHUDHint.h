@@ -35,5 +35,8 @@ protected:
 	TObjectPtr<UCommonTextBlock> Txt_HintBody;
 
 private:
+	void RefreshTutorialHint();
+	FTimerHandle TutorialTimer;
+	FString LastBody, LastKeys;
 	FTSTicker::FDelegateHandle HideTicker;
 };

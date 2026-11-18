@@ -38,6 +38,16 @@ class KNIGHT_API UknightTutorialMonsterComponent : public UActorComponent
 public:
 	UknightTutorialMonsterComponent();
 
+	// Only the tutorial director enables guided practice on its placed monster.
+	void SetGuidedPractice(bool bEnabled);
+	bool IsGuidedPractice() const { return bGuidedPractice; }
+	bool HasConfirmedFinisher() const { return bFinishing; }
+	void HoldKnockdown(bool bHold) { bHoldKnockdown = bHold; }
+	bool ShouldHoldKnockdown() const { return bHoldKnockdown; }
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FPlayerDamage, const UGameplayAbility*, float);
+	FPlayerDamage OnResolvedPlayerHit;
+	void NotifyResolvedDamage(const FGameplayEffectSpec& Spec, float Damage);
+
 	// ---- 명령 ----
 
 	/** 끄면 추격·공격을 멈추고 제자리에서 피격·반응만 한다. ForceAttack은 꺼져 있어도 쓸 수 있다. */
@@ -123,6 +133,7 @@ public:
 
 	/** 몽타주 노티파이가 부른다. */
 	void NotifyPausePoint(FName Point);
+	inline static const FName BeforeAreaImpact = TEXT("BeforeAreaImpact");
 
 protected:
 	virtual void BeginPlay() override;
@@ -180,6 +191,9 @@ private:
 	FDelegateHandle KnockdownHandle;
 	FDelegateHandle EnragedHandle;
 
+	bool bGuidedPractice = false;
+	bool bHoldKnockdown = false;
+	bool bFinishing = false;
 	bool bAIEnabled = true;
 	bool bFrozen = false;
 	float FrozenRestoreDilation = 1.f;
