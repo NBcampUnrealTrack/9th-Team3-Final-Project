@@ -118,6 +118,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<AknightRaidIntroDirector> EntranceDirector;
 	UPROPERTY(Transient) TObjectPtr<AknightRaidIntroTrigger> EntranceTrigger;
 	TArray<FknightRaidBossHold> HeldBosses;
+	FTransform EntranceCombatTransform;
 	bool bEntranceConsumed = false;
 	void HandleEntranceDone();
 	void StopEntrance();

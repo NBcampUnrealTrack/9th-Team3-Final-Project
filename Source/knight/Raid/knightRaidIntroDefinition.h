@@ -13,6 +13,18 @@ class KNIGHT_API UknightRaidIntroDefinition : public UDataAsset
 {
 	GENERATED_BODY()
 public:
+	/** Waiting visibility affects presentation only. Combat stays gated until the director finishes. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach") bool bVisibleOnApproach = false;
+	/** Optional pose-only takeoff/flight/landing track, sampled once at native speed. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Flight") TObjectPtr<UAnimSequence> Flight;
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0")) float LiftOffTime = 0.f;
+	/** End of the vertical jump and first frame of arena travel, in the edited flight clip. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0")) float ApexTime = 0.f;
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="cm", ClampMin="0")) float JumpHeight = 0.f;
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0")) float TouchdownTime = 0.f;
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="cm", ClampMin="0")) float LandingShake = 0.f;
+	UPROPERTY(EditAnywhere, Category="Flight") TObjectPtr<USoundBase> LandingSound;
+	float TravelDuration() const;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Idle;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Walk;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Roar;

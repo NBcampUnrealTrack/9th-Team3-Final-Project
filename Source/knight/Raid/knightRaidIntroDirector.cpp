@@ -34,13 +34,33 @@ AknightRaidIntroDirector::AknightRaidIntroDirector()
 	SetActorEnableCollision(false);
 }
 
-bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlayerController& InPC, const UknightRaidIntroDefinition& InDefinition)
+FVector AknightRaidIntroDirector::FindWalkStart(AknightMonsterCharacterBase& InBoss, const UknightRaidIntroDefinition& Definition)
 {
-	if (bPlaying || !InPC.GetPawn() || !InBoss.GetMesh() || !InDefinition.Idle || !InDefinition.Walk || !InDefinition.Roar) return false;
+	// Leave the placed combat transform as the endpoint. Shorten both stride count and travel if terrain blocks the approach.
+	const FVector Forward = InBoss.GetActorTransform().GetRotation().GetForwardVector();
+	const float DesiredDistance = Definition.StrideDistance * Definition.WalkCycles;
+	FVector WalkStart = InBoss.GetActorTransform().GetLocation() - Forward * DesiredDistance;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(RaidIntroWalk), false, &InBoss);
+	Query.AddIgnoredActor(UGameplayStatics::GetPlayerPawn(&InBoss, 0));
+	FHitResult Hit;
+	const UCapsuleComponent* Capsule = InBoss.GetCapsuleComponent();
+	if (InBoss.GetWorld()->SweepSingleByChannel(Hit, InBoss.GetActorTransform().GetLocation(), WalkStart, FQuat::Identity, ECC_WorldStatic,
+		FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius() * .9f, Capsule->GetScaledCapsuleHalfHeight() * .9f), Query))
+	{
+		WalkStart = FMath::Lerp(InBoss.GetActorTransform().GetLocation(), WalkStart, FMath::Max(0.f, Hit.Time - .05f));
+	}
+	return WalkStart;
+}
+
+bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlayerController& InPC, const UknightRaidIntroDefinition& InDefinition, const FTransform& CombatTransform)
+{
+	if (InDefinition.Flight && !(InDefinition.LiftOffTime < InDefinition.ApexTime && InDefinition.ApexTime < InDefinition.TouchdownTime
+		&& InDefinition.TouchdownTime <= InDefinition.TravelDuration())) return false;
+	if (bPlaying || !InPC.GetPawn() || !InBoss.GetMesh() || !InDefinition.Idle || !InDefinition.Roar || (!InDefinition.Flight && !InDefinition.Walk)) return false;
 	if (InBoss.GetMesh()->GetBoneIndex(InDefinition.HeadBone) == INDEX_NONE) return false;
 	Boss = &InBoss; PC = &InPC; Definition = &InDefinition;
 	RaidState = GetWorld()->GetGameState<AknightRaidGameState>();
-	FinalTransform = InBoss.GetActorTransform();
+	FinalTransform = CombatTransform;
 	OriginalView = InPC.GetViewTarget();
 	FActorSpawnParameters Spawn; Spawn.ObjectFlags |= RF_Transient;
 	Camera = GetWorld()->SpawnActor<ACameraActor>(Spawn);
@@ -92,21 +112,8 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 	// The pose-only instance cannot execute combat notifies. Keep the component ticking:
 	// visibility/LOD and cloth must follow the cinematic camera, not freeze at the player's distant view.
 	Mesh->SetComponentTickEnabled(true);
-	// Leave the placed combat transform as the endpoint. Shorten both stride count and travel if terrain blocks the approach.
-	const FVector Forward = FinalTransform.GetRotation().GetForwardVector();
-	const float DesiredDistance = Definition->StrideDistance * Definition->WalkCycles;
-	WalkStart = FinalTransform.GetLocation() - Forward * DesiredDistance;
-	FCollisionQueryParams Query(SCENE_QUERY_STAT(RaidIntroWalk), false, &InBoss);
-	Query.AddIgnoredActor(InPC.GetPawn());
-	FHitResult Hit;
-	const UCapsuleComponent* Capsule = InBoss.GetCapsuleComponent();
-	if (GetWorld()->SweepSingleByChannel(Hit, FinalTransform.GetLocation(), WalkStart, FQuat::Identity, ECC_WorldStatic,
-		FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius() * .9f, Capsule->GetScaledCapsuleHalfHeight() * .9f), Query))
-	{
-		WalkStart = FMath::Lerp(FinalTransform.GetLocation(), WalkStart, FMath::Max(0.f, Hit.Time - .05f));
-	}
+	WalkStart = InBoss.GetActorLocation();
 	EffectiveWalkCycles = Definition->StrideDistance > 0.f ? FVector::Dist(WalkStart, FinalTransform.GetLocation()) / Definition->StrideDistance : 0.f;
-	InBoss.SetActorLocation(WalkStart, false, nullptr, ETeleportType::TeleportPhysics);
 	if (ACharacter* Player = Cast<ACharacter>(InPC.GetPawn())) Player->GetCharacterMovement()->StopMovementImmediately();
 	InPC.GetPawn()->ConsumeMovementInputVector();
 	InPC.SetIgnoreMoveInput(true); InPC.SetIgnoreLookInput(true);
@@ -131,7 +138,8 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 	if (Bars) { Bars->SetVisibility(ESlateVisibility::HitTestInvisible); Bars->AddToPlayerScreen(1200); }
 	if (RaidState.IsValid()) RaidState->SetIntroPlaying(true);
 	SetActorTickEnabled(true);
-	UE_LOG(Logknight, Log, TEXT("Boss intro started: %s, stride %.1f cm x %.2f, endpoint %s"), *InBoss.GetName(), Definition->StrideDistance, EffectiveWalkCycles, *FinalTransform.GetLocation().ToString());
+	UE_LOG(Logknight, Log, TEXT("Boss intro started: %s, travel animation %s, endpoint %s"), *InBoss.GetName(),
+		*GetNameSafe(Definition->Flight ? Definition->Flight.Get() : Definition->Walk.Get()), *FinalTransform.GetLocation().ToString());
 	return true;
 }
 
@@ -177,7 +185,7 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 		if (Loading->GetLoadingScreenDisplayStatus()) return;
 	bCameraAnchored = true;
 	Elapsed += DeltaSeconds;
-	const float WalkEnd = Definition->CloseDuration + Definition->WalkDuration;
+	const float WalkEnd = Definition->CloseDuration + Definition->TravelDuration();
 	if (bReturning)
 	{
 		ReturnTime += DeltaSeconds;
@@ -200,9 +208,27 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 	}
 	else if (Elapsed < WalkEnd)
 	{
-		const float Alpha = (Elapsed - Definition->CloseDuration) / Definition->WalkDuration;
-		Boss->SetActorLocation(FMath::Lerp(WalkStart, FinalTransform.GetLocation(), Alpha), false, nullptr, ETeleportType::TeleportPhysics);
-		Pose(Definition->Walk, FMath::Fmod(Alpha * EffectiveWalkCycles, 1.f) * Definition->Walk->GetPlayLength());
+		if (Definition->Flight)
+		{
+			const float Time = Elapsed - Definition->CloseDuration;
+			const float Rise = FMath::SmoothStep(Definition->LiftOffTime, Definition->ApexTime, Time);
+			const float Descent = FMath::SmoothStep(Definition->ApexTime, Definition->TouchdownTime, Time);
+			const FVector AbovePerch = WalkStart + FVector::UpVector * (Definition->JumpHeight * Rise);
+			const FVector Position = FMath::Lerp(AbovePerch, FinalTransform.GetLocation(), Descent);
+			Boss->SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+			Pose(Definition->Flight, Time);
+			if (!bLanded && Time >= Definition->TouchdownTime)
+			{
+				bLanded = true;
+				UGameplayStatics::SpawnSound2D(this, Definition->LandingSound);
+			}
+		}
+		else
+		{
+			const float Alpha = (Elapsed - Definition->CloseDuration) / Definition->TravelDuration();
+			Boss->SetActorLocation(FMath::Lerp(WalkStart, FinalTransform.GetLocation(), Alpha), false, nullptr, ETeleportType::TeleportPhysics);
+			Pose(Definition->Walk, FMath::Fmod(Alpha * EffectiveWalkCycles, 1.f) * Definition->Walk->GetPlayLength());
+		}
 	}
 	else
 	{
@@ -221,25 +247,51 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 
 void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 {
-	const FQuat Facing = FinalTransform.GetRotation();
+	const FQuat Facing = Boss->GetActorQuat();
 	const FVector Head = Boss->GetMesh()->GetSocketLocation(Definition->HeadBone);
-	const FVector DesiredFocus = Head + Facing.RotateVector(Definition->FocusOffset);
+	const FVector FaceFocus = Head + Facing.RotateVector(Definition->FocusOffset);
+	const float WalkEnd = Definition->CloseDuration + Definition->TravelDuration();
+	float BodyWeight = 0.f;
+	if (Definition->Flight)
+	{
+		BodyWeight = FMath::SmoothStep(Definition->CloseDuration, Definition->CloseDuration + Definition->LiftOffTime, Elapsed)
+			* (1.f - FMath::SmoothStep(WalkEnd, WalkEnd + 1.f, Elapsed));
+	}
+	const FVector DesiredFocus = FMath::Lerp(FaceFocus, Boss->GetMesh()->Bounds.Origin, BodyWeight);
+	// Let head/wing motion settle locally. World-space smoothing alone would leave the camera
+	// looking several metres behind the boss during the fast descent.
+	const FVector BossLocation = Boss->GetActorLocation();
+	if (Definition->Flight && !bInitial) Focus += BossLocation - PreviousCameraBossLocation;
+	PreviousCameraBossLocation = BossLocation;
 	Focus = bInitial ? DesiredFocus : FMath::VInterpTo(Focus, DesiredFocus, DeltaSeconds, Definition->FocusSpeed);
-	const float WalkAlpha = FMath::SmoothStep(Definition->CloseDuration, Definition->CloseDuration + Definition->WalkDuration, Elapsed);
-	const float RoarAlpha = FMath::SmoothStep(Definition->CloseDuration + Definition->WalkDuration, Definition->CloseDuration + Definition->WalkDuration + .7f, Elapsed);
+	const float PullbackEnd = Definition->Flight ? Definition->LiftOffTime : Definition->TravelDuration();
+	const float WalkAlpha = FMath::SmoothStep(Definition->CloseDuration, Definition->CloseDuration + PullbackEnd, Elapsed);
+	const float RoarAlpha = FMath::SmoothStep(Definition->CloseDuration + Definition->TravelDuration(), Definition->CloseDuration + Definition->TravelDuration() + .7f, Elapsed);
 	FVector Offset = FMath::Lerp(Definition->CloseOffset, Definition->WideOffset, WalkAlpha);
 	Offset = FMath::Lerp(Offset, Definition->RoarOffset, RoarAlpha);
 	// Dolly follows the root; the look-at follows a damped head. Roar head bob cannot snap the camera translation.
-	const FVector Anchor = InitialHead + Boss->GetActorLocation() - WalkStart;
+	const FVector Anchor = FMath::Lerp(InitialHead + Boss->GetActorLocation() - WalkStart, Focus, BodyWeight);
 	FVector Desired = Anchor + Facing.RotateVector(Offset);
+	if (Definition->Flight)
+	{
+		// Pan across the flight line as well as tracking it, so the stairs recede behind the jump.
+		const FVector Midpoint = (WalkStart + FinalTransform.GetLocation()) * .5f;
+		Desired += (Midpoint - BossLocation).GetSafeNormal2D() *
+			FMath::Min(1500., FVector::Dist2D(Midpoint, BossLocation) * .25) * BodyWeight;
+	}
+	const float ShakeStart = Definition->CloseDuration + (Definition->Flight ? Definition->TouchdownTime : Definition->TravelDuration() + Definition->SoundDelay);
+	const float ShakeTime = Elapsed - ShakeStart;
+	const float ShakeDuration = Definition->Flight ? .20f : .55f;
+	const float ShakeAmount = Definition->Flight ? Definition->LandingShake : Definition->RoarShake;
+	if (Definition->Flight && ShakeTime > 0.f && ShakeTime < ShakeDuration)
+		Desired.Z += FMath::Sin(ShakeTime * 65.f) * ShakeAmount * FMath::Square(1.f - ShakeTime / ShakeDuration);
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(RaidIntroCamera), false, Boss.Get());
 	Query.AddIgnoredActor(this); Query.AddIgnoredActor(Camera); Query.AddIgnoredActor(PC->GetPawn());
 	FHitResult Hit;
 	if (GetWorld()->SweepSingleByChannel(Hit, Focus, Desired, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(24.f), Query))
 		Desired = Hit.Location + Hit.Normal * 25.f;
-	const float ShakeTime = Elapsed - Definition->CloseDuration - Definition->WalkDuration - Definition->SoundDelay;
-	if (ShakeTime > 0.f && ShakeTime < .55f)
-		Desired += Facing.RotateVector(FVector(0, FMath::Sin(ShakeTime * 55.f), FMath::Sin(ShakeTime * 71.f))) * Definition->RoarShake * (1.f - ShakeTime / .55f);
+	if (!Definition->Flight && ShakeTime > 0.f && ShakeTime < ShakeDuration)
+		Desired += Facing.RotateVector(FVector(0, FMath::Sin(ShakeTime * 55.f), FMath::Sin(ShakeTime * 71.f))) * ShakeAmount * (1.f - ShakeTime / ShakeDuration);
 	Camera->SetActorLocationAndRotation(Desired, (Focus - Desired).Rotation());
 	Camera->GetCameraComponent()->PostProcessSettings.DepthOfFieldFocalDistance = FVector::Distance(Desired, Focus);
 	// Keep the face fill consistent as the camera dollies back; only this transient light changes.

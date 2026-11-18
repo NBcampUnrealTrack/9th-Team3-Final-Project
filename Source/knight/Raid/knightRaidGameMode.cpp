@@ -1,5 +1,6 @@
 #include "Raid/knightRaidGameMode.h"
 #include "Raid/knightRaidIntroDirector.h"
+#include "Raid/knightRaidIntroDefinition.h"
 #include "Raid/knightRaidIntroTrigger.h"
 #include "knightCharacter.h"
 #include "AI/knightBossAIController.h"
@@ -227,11 +228,37 @@ void AknightRaidGameMode::BeginDeploy()
 			EntranceTrigger = *It;
 			break;
 		}
-		if (!EntranceTrigger || TargetMonsters.IsEmpty())
+		if (!EntranceTrigger || TargetMonsters.IsEmpty() || !TargetMonsters[0].IsValid())
 		{
 			UE_LOG(Logknight, Error, TEXT("Boss entrance requires a placed approach trigger and boss; returning safely to lobby."));
 			ReturnToMainMenu();
 			return;
+		}
+		auto& Boss = *TargetMonsters[0].Get();
+		const auto& Intro = *RaidDefinition->Entrance;
+		EntranceCombatTransform = Boss.GetActorTransform();
+		if (Intro.Flight)
+		{
+			const FVector Landing = EntranceTrigger->GetActorTransform().TransformPosition(EntranceTrigger->FlightLandingPoint);
+			const FRotator Facing = (Landing - Boss.GetActorLocation()).GetSafeNormal2D().Rotation();
+			EntranceCombatTransform.SetLocation(Landing);
+			EntranceCombatTransform.SetRotation(Facing.Quaternion());
+			Boss.SetActorRotation(Facing, ETeleportType::TeleportPhysics);
+			// Frame the high perch on arrival. The player retains free camera control throughout approach.
+			if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0); PC && PC->GetPawn())
+			{
+				const FVector ViewOrigin = PC->GetPawn()->GetPawnViewLocation();
+				const FVector Perch = Boss.GetActorLocation();
+				PC->SetControlRotation((Perch - ViewOrigin).Rotation());
+			}
+		}
+		else
+		{
+			Boss.SetActorLocation(AknightRaidIntroDirector::FindWalkStart(Boss, Intro), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		if (Intro.bVisibleOnApproach)
+		{
+			for (auto& Hold : HeldBosses) Hold.ShowWaitingBoss();
 		}
 		SetPhase(EknightRaidPhase::Approach);
 		UE_LOG(Logknight, Log, TEXT("Boss waiting for approach: trigger=%s center=%s radius=%.1f"),
@@ -841,7 +868,7 @@ bool AknightRaidGameMode::TryStartBossEntrance(AknightRaidIntroTrigger* Trigger,
 	{
 		EntranceDirector->OnDone = [WeakThis = TWeakObjectPtr<AknightRaidGameMode>(this)]
 		{ if (WeakThis.IsValid()) WeakThis->HandleEntranceDone(); };
-		if (EntranceDirector->Start(*Boss, *PC, *RaidDefinition->Entrance))
+		if (EntranceDirector->Start(*Boss, *PC, *RaidDefinition->Entrance, EntranceCombatTransform))
 		{
 			// Start initializes pose/camera, input and HUD before revealing anything in this frame.
 			for (auto& Hold : HeldBosses) Hold.Reveal();

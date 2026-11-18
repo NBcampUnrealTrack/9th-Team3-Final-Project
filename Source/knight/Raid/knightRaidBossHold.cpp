@@ -61,6 +61,13 @@ void FknightRaidBossHold::Hide(AknightMonsterCharacterBase& InBoss)
 	}
 }
 
+void FknightRaidBossHold::ShowWaitingBoss()
+{
+	for (const auto& State : Actors) if (State.Actor.IsValid()) State.Actor->SetActorHiddenInGame(State.Hidden);
+	for (const auto& State : Scenes) if (State.Component.IsValid()) State.Component->SetHiddenInGame(State.Hidden);
+	if (Boss.IsValid()) Boss->GetMesh()->SetComponentTickEnabled(true);
+}
+
 void FknightRaidBossHold::RestoreSimulation()
 {
 	if (bSimulationRestored) return;

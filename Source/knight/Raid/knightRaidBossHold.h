@@ -12,6 +12,7 @@ class USceneComponent;
 struct FknightRaidBossHold
 {
 	void Hide(AknightMonsterCharacterBase& InBoss);
+	void ShowWaitingBoss();
 	void RestoreSimulation();
 	void Reveal();
 	void Restore();

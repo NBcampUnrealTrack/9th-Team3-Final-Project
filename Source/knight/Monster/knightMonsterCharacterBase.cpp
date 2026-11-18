@@ -760,6 +760,8 @@ void AknightMonsterCharacterBase::HandleTargetChanged(AActor* OldTarget, AActor*
 
 void AknightMonsterCharacterBase::MarkEntrancePresented()
 {
+	// Retreat and reposition abilities use the battle arena after a staged arrival.
+	HomeLocation = GetActorLocation();
 	bHasEngaged = true;
 	StartLoopSounds(true);
 }

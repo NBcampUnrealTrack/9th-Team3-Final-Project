@@ -1,6 +1,65 @@
 # 보스 등장 — 접근 감지 시작
 
-## 변경 범위
+## 현재 보스별 동작
+
+| 보스 | 접근 전 모습 | 시작 조건 | 등장 연출 |
+|---|---|---|---|
+| 잔열 | 보이는 상태로 대기 | 보스 주변 반경 2400cm | 얼굴 → 전진 → 포효 |
+| 잔향 | 부착물과 함께 숨김 | 보스 주변 반경 2400cm | 얼굴 → 전진 → 포효 |
+| 흑관 | 상부 돌계단에서 대기 | PlayerStart에서 플랫폼 방향으로 720cm 앞에 있는 반경 350cm 구체 | 얼굴 → 스킬 11 도약·비행·착지 → 포효 |
+
+흑관 맵의 에디터 좌표(cm)는 다음과 같다.
+
+| 항목 | X | Y | Z |
+|---|---:|---:|---:|
+| 배치된 보스의 대기 위치 | -1320.00 | -980.00 | 186.04 |
+| 접근 트리거 중심 | 13975.68 | -1442.02 | -6130.65 |
+| 전투장 착지 캡슐 중심 | 11760.00 | -3370.00 | -5921.75 |
+
+공개 여부는 각 `DA_Intro_*`의 `Visible On Approach`에서 설정한다. 트리거의 위치와 반경은 각 레벨의 `BossEntrance_Approach`에서 편집한다. 흑관의 대기 위치는 레벨에 배치된 보스 위치다. 트리거의 `Flight Landing Point` 위젯으로 전투장 착지점을 조절한다. 기본값은 기존 PlayerStart 정면 3500cm에서 측정한 지면에 캡슐 반높이와 2cm를 더한 위치다. 보스가 보이는 동안에도 전투 충돌·피해·락온·보스 HUD·AI는 기존 접근 대기 규칙을 따른다.
+
+### 흑관 제자리 도약과 착지
+
+총 7.70초다. `/Game/Knight/Cinematics/Intros/AN_Intro_Heukgwan_JumpLanding`은 전투 애니메이션 `/Game/Knight/Creatures/Heukgwan/Animations/Smoothed/AN_Heukgwan_Skill11_Fly`에서 필요한 구간만 96fps로 구운 3.75초짜리 등장 전용 시퀀스다.
+
+| 컷씬 시각 | 동작 | 사용한 원본 구간 |
+|---|---|---|
+| 0.00–0.50초 | 계단 위 대기 자세 | 기존 대기 |
+| 0.50–2.00초 | 몸을 낮춘 뒤 제자리에서 수직 도약 | 스킬 11의 0.85–2.875초, 1.35배속 |
+| 2.00–3.50초 | 정점에서 곧바로 전투장으로 하강, 뒷발 접지 | 스킬 11의 11.033–12.833초, 1.20배속 |
+| 3.50–4.25초 | 캡슐을 착지점에 고정하고 앞발과 몸통이 내려앉음 | 스킬 11의 12.833–13.733초, 1.20배속 |
+| 4.25–7.25초 | 포효하고 몸을 내림 | 기존 등장용 Equip_RM의 5.75–10.55초, 1.60배속 |
+| 7.25–7.70초 | 플레이어 카메라 복귀 및 전투 개시 | 기존 복귀 블렌드 |
+
+스킬 11의 두 구간은 정점에서 0.18초간 뼈별로 교차 보간한다. 이때 도약 원본은 약 3.12초까지 겹친다. 에디터 포즈 샘플에서 뒷발 발가락이 원본 12.83초에 접지 높이에 이르고 앞발은 13.20초에 자세를 잡는다. 이 순서에 맞춰 디렉터가 계단 위 캡슐을 수평 이동 없이 1,350cm 높였다가 기존 착지점으로 보낸다. 원본의 수직 포즈는 살리고 로컬 루트의 수평 이동은 제거했다. 새 시퀀스는 루트 모션 추출이 꺼져 있고 노티파이가 없다. 첫 접지 때 착지음과 0.20초 감쇠 흔들림을 재생한다.
+
+이번 편집에서 추가한 에셋은 `Content/Knight/Cinematics/Intros/AN_Intro_Heukgwan_JumpLanding.uasset`이며 `DA_Intro_Heukgwan.uasset`에 연결했다. 에셋 제작 경로는 `Tools/Editor/build_boss_intros.py`다. 재생 시간·수직 도약·하강·카메라 계산은 `Source/knight/Raid/knightRaidIntroDefinition.{h,cpp}`, `knightRaidIntroDirector.{h,cpp}`에, 제자리 상승·중간 이동·접지 검사는 `Source/knightDev/Private/knightBossIntroCheck.cpp`에 있다.
+
+최종 빌드 및 캡처는 `D:/Unproject/KnightValidation/HeukgwanJump_20261118_164018`에 있다. UE 5.8.4 Win64 Development Editor 빌드에 성공했다. 격리 슬롯의 실제 레이드에서 일반 1080p와 어려움 1440p가 각각 86개 검사를 통과했다(`Framed1080/Report.txt`, `Hard1440/Report.txt`). 실제 지면과 뒷발 관절 사이 높이는 접지 직후 각각 34.3cm, 33.0cm였다. 스킬 11의 원본 접지 관절 높이 약 2.74cm와 배율 12를 적용한 값과 일치한다. 시험 영상에서 전경 지형이 도약을 가린 구간을 발견해 카메라를 계단 정면 쪽으로 옮기고 화각을 56도로 넓혔다. 최종 일반 연속 캡처에서 제자리 도약, 하강, 발 접지, 포효를 확인했다.
+
+일반 2.75초, 어려움 2.77초에 Esc 입력을 주입한 재출격 검사에서 같은 착지점·AI 복귀 위치, 이동 모드·전투 애니메이션·충돌·카메라·HUD 복원 및 타이머 시작을 확인했다. 원본 스킬 파일은 Git LFS의 SHA-256과 일치했다. `Framed1080/HeukgwanJump.mp4`는 실제 렌더 프레임에 프로젝트의 착지·포효 음원을 재생 시각에 맞춰 합친 영상이다. 물리 입력 장치 수동 조작과 패키징 실행은 이번 검사에 포함하지 않았다.
+
+### 앞선 15초 비행 버전 검증 기록
+
+검증 산출물은 `D:/Unproject/KnightValidation/BossFlight_20261118/`에 있다. `audit.txt`에는 에디터에서 읽은 네 몽타주의 원본 구간·노티파이와 15초 포즈 샘플이 있다. `TriggerPlacement.json`은 실제 배치값, `build-final.log`는 Editor 빌드 결과다. `Verification/Quest_0003/`에서 흑관 일반을 녹화했고 `HeukgwanEntrance.mp4`는 실제 캡처 374장을 게임 시각에 맞춰 연결한 무음 영상이다.
+
+잔열 어려움의 1440p 캡처에서 컷 직전 0044와 첫 클로즈업 0045, 이후 0046~0048을 비교했다. 첫 클로즈업부터 흰 장갑과 붉은 무늬가 보였다. 이전 단색 갈색 표면은 이 실행에서 재현되지 않았고, 이전 현상의 원인은 확정되지 않았다.
+
+### 실행 검증
+
+UE 5.8.4의 실제 게임 실행에서 일반 3종은 1920×1080, 어려움 3종은 2560×1440으로 검사했다. 각 퀘스트를 두 번 출격해 정상 재생과 재도전 후 스킵을 확인했다. 격리 슬롯에 퀘스트 선행 조건을 준비한 다음 실제 캐릭터 이동 입력으로 트리거에 들어갔다. 투사체 및 다른 Pawn의 겹침, 전투 전 피해, 락온과 보스 HUD 차단, 같은 시도의 재진입 차단, 복귀 후 카메라·조작·애니메이션·AI·충돌·HUD·타이머를 검사했다. 튜토리얼 맵까지 포함해 `Verification/Report.txt`의 479개 검사가 통과했다. 흑관의 비행 중 Esc 입력 시점은 일반 9.27초, 어려움 9.28초였다. 두 난이도 모두 정상 종료와 동일한 착지점에서 전투를 시작했다.
+
+흑관 일반 단독 중단 검사는 `HeukgwanInterruption/Report.txt`에 있다. 206개 검사가 통과했다. 비행 중 패드 취소 키 이벤트, 컷씬 중 로비 이동, 접근 대기 중 로비 이동, 이후 재출격을 추가로 실행했다. 키보드·패드 입력은 게임 컨트롤러에 주입했다. 물리 장치 조작, 스피커 청취 및 패키징 환경은 검증 범위에서 제외했다.
+
+최종 Win64 Development Editor 빌드 후 흑관 어려움을 1440p로 다시 출격했다. 정상 종료와 비행 중 스킵 모두 착지 좌표 및 전투 복구 검사를 통과했다. `FinalFlight/Report.txt`에 82개 통과, 실패 0개로 기록되어 있다.
+
+### 변경 파일
+
+- 에디터 저장 에셋은 `Content/Knight/Maps/L_Raid03.umap`, `Content/Knight/Cinematics/Intros/DA_Intro_Heukgwan.uasset`, `Content/Knight/Cinematics/Intros/DA_Intro_Janyeol.uasset` 세 개다.
+- `Source/knight/Raid/`의 `knightRaidGameMode.{h,cpp}`, `knightRaidBossHold.{h,cpp}`, `knightRaidIntroDefinition.{h,cpp}`, `knightRaidIntroDirector.{h,cpp}`, `knightRaidIntroTrigger.h`에서 보스별 대기·재생·착지 설정을 처리한다. `Source/knight/Monster/knightMonsterCharacterBase.cpp`에서 전투 AI의 복귀 위치를 착지 위치에 맞춘다.
+- 에디터 배치 및 프로필 설정 도구는 `Tools/Editor/place_boss_approach.py`, `Tools/Editor/build_boss_intros.py`다. 실행 검증은 `Source/knightDev/Private/knightBossIntroCheck.cpp`에 반영했다.
+
+## 초기 구현 및 당시 검증 기록
 
 2026-11-18, `feat/start_scene1118`, UE 5.8.4. 로딩 완료 직후 자동 재생하던 시작 조건만 접근 감지로 변경한다. 기존 얼굴 2초 → 전진 3초 → 포효 2.5초 → 복귀 0.5초, 보스별 애니메이션/사운드/카메라 프로필은 보존한다. 튜토리얼, 난이도 능력치·보상·해금, 세이브 구조는 변경하지 않는다.
 

@@ -1,5 +1,58 @@
 """Author per-boss entrance tracks with the editor, preserving source animations/maps/combat rules."""
 import unreal, re, json
+
+def bake_heukgwan_jump(source, destination):
+    # Two excerpts from Skill11_Fly, in presentation seconds. Blend the wing poses across the aerial cut.
+    fps = 96  # Native frame rate of the smoothed Skill 11 track.
+    apex = 1.5
+    length = 3.75
+    poses = unreal.AnimPoseExtensions
+    options = unreal.AnimPoseEvaluationOptions()
+    def sample(time):
+        return poses.get_anim_pose_at_time(source, time, options)
+
+    bones = unreal.AnimationLibrary.get_animation_track_names(source)
+    tracks = {str(bone): ([], [], []) for bone in bones}
+    for frame in range(round(fps * length) + 1):
+        t = frame / fps
+        since_apex = t - apex
+        takeoff = sample(0.85 + 1.35 * t) if since_apex < 0.18 else None
+        landing = sample(11.0 + 1/30 + 1.20 * since_apex) if since_apex >= 0 else None
+        blend = max(0.0, min(1.0, since_apex / 0.18))
+        blend = blend * blend * (3.0 - 2.0 * blend)
+        for bone in bones:
+            pose = poses.get_bone_pose(landing if takeoff is None else takeoff, bone, unreal.AnimPoseSpaces.LOCAL)
+            if takeoff is not None and landing is not None:
+                target = poses.get_bone_pose(landing, bone, unreal.AnimPoseSpaces.LOCAL)
+                pose = unreal.MathLibrary.t_lerp(pose, target, blend)
+            pos, rot, scale = tracks[str(bone)]
+            translation = pose.translation
+            if str(bone) == 'root':
+                # The capsule owns horizontal travel. Retain the pose's vertical lift until the toes plant.
+                translation = unreal.Vector(0, 0, translation.z)
+            pos.append(translation)
+            rot.append(pose.rotation)
+            scale.append(pose.scale3d)
+
+    assets = unreal.EditorAssetLibrary
+    sequence = assets.load_asset(destination) if assets.does_asset_exist(destination) else assets.duplicate_asset(source.get_path_name(), destination)
+    controller = sequence.get_editor_property('controller')
+    if not controller:
+        controller = unreal.AnimDataController()
+        controller.set_model(sequence.get_editor_property('data_model'))
+    controller.open_bracket('Bake cinematic jump and landing', False)
+    try:
+        controller.set_frame_rate(unreal.FrameRate(fps, 1), False)
+        controller.set_number_of_frames(unreal.FrameNumber(round(fps * length)), False)
+        for bone in bones:
+            assert controller.set_bone_track_keys(bone, *tracks[str(bone)], False), str(bone)
+    finally:
+        controller.close_bracket(False)
+    unreal.AnimationLibrary.remove_all_animation_notify_tracks(sequence)
+    assert not unreal.AnimationLibrary.get_animation_notify_events(sequence)
+    assert assets.save_loaded_asset(sequence, False)
+    return sequence
+
 out = re.search(r'-BossIntroOut=([^ ]+)', unreal.SystemLibrary.get_command_line()).group(1)
 folder='/Game/Knight/Cinematics/Intros'
 unreal.EditorAssetLibrary.make_directory(folder)
@@ -11,10 +64,13 @@ profiles = [
          roar='Animations/Attacks/AN_Janhyang_V2_017_sonic_wave',sound='Sounds/S_Janhyang_Roar_Encounter',start=0,rate=1.5,delay=.6,stride=142.,cycles=2.,
          close=(900,500,80),wide=(1900,700,180),low=(1850,650,-60)),
     dict(boss='Heukgwan',idle='Animations/AN_Heukgwan_Stand',walk='Animations/Locomotion/AN_Heukgwan_Walk_Stride',
-         roar='Animations/RootMotion/AN_Heukgwan_Equip_RM',sound='Sounds/S_Heukgwan_Roar_Encounter',start=5.8,rate=1.,delay=.45,stride=770.,cycles=1.,
-         close=(1900,650,150),wide=(2400,700,240),low=(2300,650,-60))]
+         roar='Animations/RootMotion/AN_Heukgwan_Equip_RM',sound='Sounds/S_Heukgwan_Roar_Encounter',start=5.75,rate=1.60,delay=.24,stride=770.,cycles=1.,
+         close=(2700,1500,380),wide=(6400,2800,1500),low=(3100,1900,280))]
 report=[]
 for i,p in enumerate(profiles,1):
+    choice = re.search(r'-BossIntroProfile=([123,]+)', unreal.SystemLibrary.get_command_line())
+    if choice and str(i) not in choice.group(1).split(','):
+        continue
     root='/Game/Knight/Creatures/'+p['boss']+'/'
     path=folder+'/DA_Intro_'+p['boss']
     asset=unreal.load_asset(path)
@@ -41,11 +97,30 @@ for i,p in enumerate(profiles,1):
                            fill_color=unreal.LinearColor(.7,.82,1.,1.) if i==2 else unreal.LinearColor(1.,.88,.72,1.),
                            focus_offset=unreal.Vector(120,0,-60) if i==1 else unreal.Vector(220,0,-80) if i==3 else unreal.Vector(0,0,0),exposure_bias=-1. if i==1 else 0.).items():
         asset.set_editor_property(prop,value)
+    asset.set_editor_property('visible_on_approach', i != 2)
+    if i == 3:
+        flight = unreal.load_asset(root+'Animations/Smoothed/AN_Heukgwan_Skill11_Fly')
+        assert flight and not flight.get_editor_property('enable_root_motion')
+        jump = bake_heukgwan_jump(flight, folder+'/AN_Intro_Heukgwan_JumpLanding')
+        asset.set_editor_property('flight', jump)
+        asset.set_editor_property('lift_off_time', 0.65)
+        asset.set_editor_property('apex_time', 1.50)
+        asset.set_editor_property('jump_height', 1350.)
+        asset.set_editor_property('touchdown_time', 3.00)
+        asset.set_editor_property('close_duration', 0.50)
+        asset.set_editor_property('roar_duration', 3.00)
+        asset.set_editor_property('return_duration', 0.45)
+        # Give the spreading wings and settling feet clearance inside the existing 2.39:1 bars.
+        asset.set_editor_property('field_of_view', 56.)
+        asset.set_editor_property('focus_speed', 8.)
+        asset.set_editor_property('landing_shake', 8.)
+        asset.set_editor_property('landing_sound', unreal.load_asset(root+'Sounds/S_Heukgwan_Landing_Thud'))
     assert asset.get_editor_property('roar_sound'),p['sound']
-    unreal.EditorAssetLibrary.save_loaded_asset(asset)
+    assert unreal.EditorAssetLibrary.save_loaded_asset(asset)
     raid=unreal.load_asset('/Game/Knight/Raids/DA_RaidStage0'+str(i))
-    raid.set_editor_property('entrance',asset)
-    unreal.EditorAssetLibrary.save_loaded_asset(raid)
+    if raid.get_editor_property('entrance') != asset:
+        raid.set_editor_property('entrance',asset)
+        unreal.EditorAssetLibrary.save_loaded_asset(raid)
     report.append({'profile':path,'raid':raid.get_path_name(),'source':p,
                    'sound_duration':asset.get_editor_property('roar_sound').get_editor_property('duration'),
                    'animation_lengths':{key:asset.get_editor_property(key).get_play_length() for key in ('idle','walk','roar')}})

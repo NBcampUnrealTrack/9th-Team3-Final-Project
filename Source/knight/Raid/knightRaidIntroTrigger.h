@@ -21,6 +21,9 @@ public:
 	float GetDetectionRadius() const;
 	UPROPERTY(EditAnywhere, Category="Knight|Boss Entrance", meta=(ClampMin="100", Units="cm"))
 	float DetectionRadius = 2400.f;
+	/** Local-space combat capsule center. The placed raid boss defines the opening perch. */
+	UPROPERTY(EditInstanceOnly, Category="Knight|Boss Entrance", meta=(MakeEditWidget="true"))
+	FVector FlightLandingPoint = FVector::ZeroVector;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Knight|Boss Entrance")
 	TObjectPtr<USphereComponent> Detection;
 private:
