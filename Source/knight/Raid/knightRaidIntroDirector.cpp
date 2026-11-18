@@ -54,8 +54,8 @@ FVector AknightRaidIntroDirector::FindWalkStart(AknightMonsterCharacterBase& InB
 
 bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlayerController& InPC, const UknightRaidIntroDefinition& InDefinition, const FTransform& CombatTransform)
 {
-	if (InDefinition.Flight && !(InDefinition.LiftOffTime < InDefinition.ApexTime && InDefinition.ApexTime < InDefinition.TouchdownTime
-		&& InDefinition.TouchdownTime <= InDefinition.TravelDuration())) return false;
+	if (InDefinition.Flight && !(InDefinition.LiftOffTime >= 0.f && InDefinition.FlightDuration > 0.f &&
+		InDefinition.LiftOffTime < InDefinition.TouchdownTime && InDefinition.TouchdownTime <= InDefinition.Flight->GetPlayLength())) return false;
 	if (bPlaying || !InPC.GetPawn() || !InBoss.GetMesh() || !InDefinition.Idle || !InDefinition.Roar || (!InDefinition.Flight && !InDefinition.Walk)) return false;
 	if (InBoss.GetMesh()->GetBoneIndex(InDefinition.HeadBone) == INDEX_NONE) return false;
 	Boss = &InBoss; PC = &InPC; Definition = &InDefinition;
@@ -113,6 +113,14 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 	// visibility/LOD and cloth must follow the cinematic camera, not freeze at the player's distant view.
 	Mesh->SetComponentTickEnabled(true);
 	WalkStart = InBoss.GetActorLocation();
+	if (Definition->Flight)
+	{
+		const double EndZ = FinalTransform.GetLocation().Z;
+		const double ApexZ = FMath::Max(WalkStart.Z, EndZ) + Definition->JumpHeight;
+		ArcCoefficient = FMath::Square(FMath::Sqrt(ApexZ - WalkStart.Z) + FMath::Sqrt(ApexZ - EndZ));
+		bUseFlightCurve = Definition->HasValidFlightCurve();
+		if (!bUseFlightCurve) UE_LOG(Logknight, Warning, TEXT("%s: invalid FlightProgress, using linear path progress"), *Definition->GetName());
+	}
 	EffectiveWalkCycles = Definition->StrideDistance > 0.f ? FVector::Dist(WalkStart, FinalTransform.GetLocation()) / Definition->StrideDistance : 0.f;
 	if (ACharacter* Player = Cast<ACharacter>(InPC.GetPawn())) Player->GetCharacterMovement()->StopMovementImmediately();
 	InPC.GetPawn()->ConsumeMovementInputVector();
@@ -202,6 +210,12 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 		return;
 	}
 	if (Bars) Bars->Amount = FMath::SmoothStep(0.f, .3f, Elapsed);
+	const float TravelTime = Elapsed - Definition->CloseDuration;
+	if (Definition->Flight && !bLanded && TravelTime >= Definition->LandingTime())
+	{
+		bLanded = true;
+		UGameplayStatics::SpawnSound2D(this, Definition->LandingSound);
+	}
 	if (Elapsed < Definition->CloseDuration)
 	{
 		Pose(Definition->Idle, FMath::Fmod(Elapsed, Definition->Idle->GetPlayLength()));
@@ -210,18 +224,15 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 	{
 		if (Definition->Flight)
 		{
-			const float Time = Elapsed - Definition->CloseDuration;
-			const float Rise = FMath::SmoothStep(Definition->LiftOffTime, Definition->ApexTime, Time);
-			const float Descent = FMath::SmoothStep(Definition->ApexTime, Definition->TouchdownTime, Time);
-			const FVector AbovePerch = WalkStart + FVector::UpVector * (Definition->JumpHeight * Rise);
-			const FVector Position = FMath::Lerp(AbovePerch, FinalTransform.GetLocation(), Descent);
+			const float AirTime = FMath::Clamp((TravelTime - Definition->LiftOffTime) / Definition->FlightDuration, 0.f, 1.f);
+			const double U = bUseFlightCurve ? Definition->FlightProgress.GetRichCurveConst()->Eval(AirTime) : AirTime;
+			FVector Position = FMath::Lerp(WalkStart, FinalTransform.GetLocation(), U);
+			Position.Z += ArcCoefficient * U * (1. - U);
 			Boss->SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
-			Pose(Definition->Flight, Time);
-			if (!bLanded && Time >= Definition->TouchdownTime)
-			{
-				bLanded = true;
-				UGameplayStatics::SpawnSound2D(this, Definition->LandingSound);
-			}
+			const float ClipTime = FMath::Min(TravelTime, Definition->LiftOffTime)
+				+ AirTime * (Definition->TouchdownTime - Definition->LiftOffTime)
+				+ FMath::Max(0.f, TravelTime - Definition->LandingTime());
+			Pose(Definition->Flight, ClipTime);
 		}
 		else
 		{
@@ -276,10 +287,10 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 	{
 		// Pan across the flight line as well as tracking it, so the stairs recede behind the jump.
 		const FVector Midpoint = (WalkStart + FinalTransform.GetLocation()) * .5f;
-		Desired += (Midpoint - BossLocation).GetSafeNormal2D() *
-			FMath::Min(1500., FVector::Dist2D(Midpoint, BossLocation) * .25) * BodyWeight;
+		const FVector AlongRoute(Midpoint.X - BossLocation.X, Midpoint.Y - BossLocation.Y, 0.);
+		Desired += AlongRoute * (.22 * BodyWeight);
 	}
-	const float ShakeStart = Definition->CloseDuration + (Definition->Flight ? Definition->TouchdownTime : Definition->TravelDuration() + Definition->SoundDelay);
+	const float ShakeStart = Definition->CloseDuration + (Definition->Flight ? Definition->LandingTime() : Definition->TravelDuration() + Definition->SoundDelay);
 	const float ShakeTime = Elapsed - ShakeStart;
 	const float ShakeDuration = Definition->Flight ? .20f : .55f;
 	const float ShakeAmount = Definition->Flight ? Definition->LandingShake : Definition->RoarShake;

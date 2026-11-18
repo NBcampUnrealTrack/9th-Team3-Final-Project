@@ -1,27 +1,68 @@
 """Author per-boss entrance tracks with the editor, preserving source animations/maps/combat rules."""
 import unreal, re, json
 
+def planted_leg_keys(pose, t, plants):
+    """Bake planar sole locks into the landing pose. Keep paw rotation, vertical compression and original bone lengths."""
+    get_world = lambda bone: unreal.AnimPoseExtensions.get_bone_pose(pose, bone, unreal.AnimPoseSpaces.WORLD)
+    root = get_world('root').translation
+    local = {}
+    for (parent, upper, lower, end, toe), contact, anchor in plants:
+        # Move toward the plant while the foot is still airborne.
+        weight = max(0., min(1., (t - contact + .24) / .24))
+        if weight <= 0.:
+            continue
+        weight = weight * weight * (3. - 2. * weight)
+        delta = anchor - (get_world(toe).translation - root)
+        delta.z = 0.
+        a, b, c = (get_world(bone) for bone in (upper, lower, end))
+        ap, bp, cp = a.translation, b.translation, c.translation
+        knee, ankle = unreal.AnimGraphLibrary.two_bone_ik(ap, bp, cp, bp, cp + delta * weight)
+        a.rotation = unreal.MathLibrary.quat_find_between_vectors(bp - ap, knee - ap) * a.rotation
+        b.rotation = unreal.MathLibrary.quat_find_between_vectors(cp - bp, ankle - knee) * b.rotation
+        b.translation, c.translation = knee, ankle
+        for name, child, base in ((upper, a, get_world(parent)), (lower, b, a), (end, c, b)):
+            local[name.casefold()] = unreal.MathLibrary.make_relative_transform(child, base)
+    return local
+
 def bake_heukgwan_jump(source, destination):
     # Two excerpts from Skill11_Fly, in presentation seconds. Blend the wing poses across the aerial cut.
     fps = 96  # Native frame rate of the smoothed Skill 11 track.
-    apex = 1.5
-    length = 3.75
+    splice = 2.625
+    length = 6.25
     poses = unreal.AnimPoseExtensions
     options = unreal.AnimPoseEvaluationOptions()
     def sample(time):
         return poses.get_anim_pose_at_time(source, time, options)
 
+    # Each foot touches down separately. Anchor to its own grounded pose, in the in-place root frame.
+    plants = []
+    for side in ('L', 'R'):
+        for chain, contact in [(('pelvis', 'thigh', 'shin', 'hock', 'hind_toe_01_02'), 5.375 if side == 'L' else 5.4375),
+                               (('scapula', 'upperarm', 'forearm', 'front_paw', 'front_toe_01_02'), 5.75 if side == 'L' else 5.66)]:
+            names = [bone if bone == 'pelvis' else bone + '_' + side for bone in chain]
+            # The right foreleg reaches full extension on impact; retain its contact footprint there.
+            anchor_time = contact if names[-1] == 'front_toe_01_02_R' else length
+            anchor_pose = sample(10.0 + 1/12 + anchor_time - splice)
+            positions = [poses.get_bone_pose(anchor_pose, bone, unreal.AnimPoseSpaces.WORLD).translation
+                         for bone in (names[-1], 'root')]
+            plants.append((names, contact, positions[0] - positions[1]))
+
     bones = unreal.AnimationLibrary.get_animation_track_names(source)
     tracks = {str(bone): ([], [], []) for bone in bones}
     for frame in range(round(fps * length) + 1):
         t = frame / fps
-        since_apex = t - apex
-        takeoff = sample(0.85 + 1.35 * t) if since_apex < 0.18 else None
-        landing = sample(11.0 + 1/30 + 1.20 * since_apex) if since_apex >= 0 else None
-        blend = max(0.0, min(1.0, since_apex / 0.18))
+        since_splice = t - splice
+        takeoff = sample(0.85 + t) if since_splice < 0.30 else None
+        landing = sample(10.0 + 1/12 + since_splice) if since_splice >= 0 else None
+        blend = max(0.0, min(1.0, since_splice / 0.30))
         blend = blend * blend * (3.0 - 2.0 * blend)
+        leg_keys = planted_leg_keys(landing, t, plants) if t > plants[0][1] - .24 else {}
         for bone in bones:
-            pose = poses.get_bone_pose(landing if takeoff is None else takeoff, bone, unreal.AnimPoseSpaces.LOCAL)
+            key = str(bone).casefold()
+            if key in leg_keys:
+                pose = leg_keys.pop(key)
+            else:
+                pose = poses.get_bone_pose(landing if takeoff is None else takeoff, bone, unreal.AnimPoseSpaces.LOCAL)
             if takeoff is not None and landing is not None:
                 target = poses.get_bone_pose(landing, bone, unreal.AnimPoseSpaces.LOCAL)
                 pose = unreal.MathLibrary.t_lerp(pose, target, blend)
@@ -33,6 +74,7 @@ def bake_heukgwan_jump(source, destination):
             pos.append(translation)
             rot.append(pose.rotation)
             scale.append(pose.scale3d)
+        assert not leg_keys, f'Missing landing bone tracks: {list(leg_keys)}'
 
     assets = unreal.EditorAssetLibrary
     sequence = assets.load_asset(destination) if assets.does_asset_exist(destination) else assets.duplicate_asset(source.get_path_name(), destination)
@@ -103,10 +145,17 @@ for i,p in enumerate(profiles,1):
         assert flight and not flight.get_editor_property('enable_root_motion')
         jump = bake_heukgwan_jump(flight, folder+'/AN_Intro_Heukgwan_JumpLanding')
         asset.set_editor_property('flight', jump)
-        asset.set_editor_property('lift_off_time', 0.65)
-        asset.set_editor_property('apex_time', 1.50)
-        asset.set_editor_property('jump_height', 1350.)
-        asset.set_editor_property('touchdown_time', 3.00)
+        asset.set_editor_property('lift_off_time', 1.0)
+        asset.set_editor_property('flight_duration', 4.60)
+        asset.set_editor_property('jump_height', 1850.)
+        # Original 12.8333s hind-toe plant, after the aerial splice.
+        asset.set_editor_property('touchdown_time', 5.375)
+        progress = [(0, 0, 1.15), (.18, .205, .90), (.40, .35, .70),
+                    (.62, .565, 1.22), (.84, .84, 1.19), (1, 1, .52)]
+        keys = [f'(Time={t},Value={u},InterpMode=RCIM_Cubic,TangentMode=RCTM_User,ArriveTangent={s},LeaveTangent={s})'
+                for t, u, s in progress]
+        assert unreal.knightMontageEditLibrary.import_object_property(
+            asset, 'FlightProgress', '(EditorCurveData=(Keys=(' + ','.join(keys) + ')))')
         asset.set_editor_property('close_duration', 0.50)
         asset.set_editor_property('roar_duration', 3.00)
         asset.set_editor_property('return_duration', 0.45)

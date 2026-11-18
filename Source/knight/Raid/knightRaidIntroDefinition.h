@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Curves/CurveFloat.h"
 #include "Engine/DataAsset.h"
 #include "knightRaidIntroDefinition.generated.h"
 
@@ -15,16 +16,21 @@ class KNIGHT_API UknightRaidIntroDefinition : public UDataAsset
 public:
 	/** Waiting visibility affects presentation only. Combat stays gated until the director finishes. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach") bool bVisibleOnApproach = false;
-	/** Optional pose-only takeoff/flight/landing track, sampled once at native speed. */
+	/** Optional pose-only takeoff/flight/landing track. Both contact markers are clip times. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Flight") TObjectPtr<UAnimSequence> Flight;
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0")) float LiftOffTime = 0.f;
-	/** End of the vertical jump and first frame of arena travel, in the edited flight clip. */
-	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0")) float ApexTime = 0.f;
+	/** Seconds from first airborne frame to contact, independent of the clip length. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0.1")) float FlightDuration = 4.6f;
+	/** Normalized airborne time to horizontal path progress. Use increasing, unweighted keys from (0,0) to (1,1). */
+	UPROPERTY(EditAnywhere, Category="Flight") FRuntimeFloatCurve FlightProgress;
+	/** Apex height above the higher of the two endpoint capsules. */
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="cm", ClampMin="0")) float JumpHeight = 0.f;
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0")) float TouchdownTime = 0.f;
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="cm", ClampMin="0")) float LandingShake = 0.f;
 	UPROPERTY(EditAnywhere, Category="Flight") TObjectPtr<USoundBase> LandingSound;
 	float TravelDuration() const;
+	float LandingTime() const { return LiftOffTime + FlightDuration; }
+	bool HasValidFlightCurve() const;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Idle;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Walk;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Roar;

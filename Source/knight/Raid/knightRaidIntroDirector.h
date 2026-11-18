@@ -72,4 +72,6 @@ private:
 	float ReturnTime = 0.f;
 	float ReturnLightIntensity = 0.f;
 	float EffectiveWalkCycles = 0.f;
+	double ArcCoefficient = 0.;
+	bool bUseFlightCurve = false;
 };

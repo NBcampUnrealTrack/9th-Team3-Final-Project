@@ -15,6 +15,8 @@
 #include "knightCharacter.h"
 #include "Components/SphereComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "CineCameraActor.h"
+#include "CineCameraComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Foundation/knightUISubsystem.h"
 #include "ViewModels/knightVM_BossStatus.h"
@@ -66,8 +68,11 @@ struct FRun
 	FVector PlayerStart, WaitingBossLocation;
 	bool bCheckedFlight = false;
 	bool bCheckedRise = false, bCheckedLanding = false;
+	bool bSentSkip = false;
+	FString Trajectory;
+	TWeakObjectPtr<ACineCameraActor> SideCamera;
 	FTransform Final;
-	bool IsRecording() const { return Mode==TEXT("Video")||(Mode==TEXT("Matrix")&&(Quest==TEXT("Quest_0003") || Quest==TEXT("Quest_Janyeol_Hard"))); }
+	bool IsRecording() const { return Mode==TEXT("Video")||Mode==TEXT("SideVideo")||(Mode==TEXT("Matrix")&&(Quest==TEXT("Quest_0003") || Quest==TEXT("Quest_Janyeol_Hard"))); }
 	void Check(bool OK, const TCHAR* Label)
 	{
 		++Checks; Failures += !OK;
@@ -79,6 +84,7 @@ struct FRun
 		Report+=FString::Printf(TEXT("COMPLETE checks=%d failures=%d; real map/actor; seeded prerequisites; injected keys, no physical device\n"),Checks,Failures);
 		FFileHelper::SaveStringToFile(Report,*(BaseOut/TEXT("Report.txt")));
 		if(!FrameTimes.IsEmpty()) FFileHelper::SaveStringToFile(FrameTimes,*(Out/TEXT("FrameTimes.csv")));
+		if(!Trajectory.IsEmpty()) FFileHelper::SaveStringToFile(Trajectory,*(BaseOut/TEXT("Trajectory.csv")));
 		UE_LOG(LogTemp,Display,TEXT("BossIntroCheck COMPLETE checks=%d failures=%d"),Checks,Failures);
 		FPlatformMisc::RequestExit(false); return false;
 	}
@@ -94,7 +100,7 @@ struct FRun
 		auto* PC=Cast<AknightPlayerController>(W->GetFirstPlayerController());
 		if(!S||!F)return true;
 		if(IsRecording()&&Round==0&&(Step>=20||Step==3||Step==4)
-			&&W->GetTimeSeconds()-LastCapture>=1.f/15.f-.001f)
+			&&W->GetTimeSeconds()-LastCapture>=1.f/(Mode==TEXT("Matrix")?15.f:30.f)-.001f)
 		{
 			LastCapture=W->GetTimeSeconds();
 			FrameTimes+=FString::Printf(TEXT("Frame_%04d.png,%.6f\n"),Frame,LastCapture);
@@ -157,6 +163,7 @@ struct FRun
 			WaitingBossLocation = Boss->GetActorLocation();
 			bCheckedFlight = false;
 			bCheckedRise = bCheckedLanding = false;
+			bSentSkip = false;
 			if (GM->GetRaidDefinition()->Entrance->Flight)
 			{
 				FVector2D PerchScreen;
@@ -262,6 +269,26 @@ struct FRun
 			if(IsRecording()&&Round==0){FApp::SetFixedDeltaTime(1./30.);FApp::SetUseFixedTimeStep(true);}
 			UE_LOG(LogTemp,Display,TEXT("BossIntroCheck %s initial health %.1f root=%s head=%s"),*Quest,InitialHealth,*Boss->GetActorLocation().ToString(),*Boss->GetMesh()->GetSocketLocation(TEXT("head")).ToString());
 			UE_LOG(LogTemp,Display,TEXT("BossIntroCheck mesh=%s followers=%d cloth=%d"),*Boss->GetMesh()->GetName(),Boss->GetMesh()->GetFollowerPoseComponents().Num(),Boss->GetMesh()->GetClothingSimulationInstances().Num());
+			if (Mode==TEXT("SideVideo") && Round==0)
+			{
+				const FVector Path = (Final.GetLocation() - WaitingBossLocation).GetSafeNormal2D();
+				const FVector Aim = (Final.GetLocation() + WaitingBossLocation) * .5 + FVector(0, 0, 2050);
+				const FVector Eye = Aim + FVector(-Path.Y, Path.X, 0) * 21000. + FVector(0, 0, 4000);
+				FActorSpawnParameters Params;
+				Params.ObjectFlags |= RF_Transient;
+				SideCamera = W->SpawnActor<ACineCameraActor>(Eye, (Aim - Eye).Rotation(), Params);
+				if (!SideCamera.IsValid()) { Check(false,TEXT("side capture camera spawned")); return Finish(); }
+				auto* Lens = SideCamera->GetCineCameraComponent();
+				Lens->SetFieldOfView(64.f);
+				Lens->bConstrainAspectRatio=false;
+				// The arena is enclosed. Slice the foreground wall only for this side-view recording.
+				Lens->bOverride_CustomNearClippingPlane = true;
+				Lens->SetCustomNearClippingPlane(18200.f);
+				Lens->FocusSettings.FocusMethod = ECameraFocusMethod::Disable;
+				PC->SetViewTarget(SideCamera.Get());
+			}
+			if (GM->GetRaidDefinition()->Entrance->Flight)
+				Check(GM->GetRaidDefinition()->Entrance->HasValidFlightCurve(),TEXT("authored increasing flight progress curve loaded"));
 			Step=3;return true;
 		}
 		if(Step==3)
@@ -278,29 +305,37 @@ struct FRun
 					Check(Playing,TEXT("roar audio component playing during authored roar timing"));
 				}
 				const float Times[]={.5f,1.5f,2.6f,4.f,5.7f,6.7f,7.3f};
-				if(Round==0&&ShotIndex<UE_ARRAY_COUNT(Times)&&T>=Times[ShotIndex])
+				if(!IsRecording()&&Round==0&&ShotIndex<UE_ARRAY_COUNT(Times)&&T>=Times[ShotIndex])
 				{
 					FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Shot_%02d_%.1f.png"),ShotIndex,T),true,false);++ShotIndex;
 					UE_LOG(LogTemp,Display,TEXT("BossIntroCheck sample %.3f head=%s camera=%s"),T,*Boss->GetMesh()->GetSocketLocation(TEXT("head")).ToString(),*PC->GetViewTarget()->GetActorLocation().ToString());
 				}
 				const auto& Track = *GM->GetRaidDefinition()->Entrance;
 				const float FlightTime = T - Track.CloseDuration;
-				const float SkipTime = Track.Flight ? Track.CloseDuration + (Track.ApexTime + Track.TouchdownTime) * .5f : .8f;
-				if (Track.Flight && !bCheckedRise && FlightTime >= FMath::Lerp(Track.LiftOffTime, Track.ApexTime, .75f))
+				const float AirTime = (FlightTime - Track.LiftOffTime) / Track.FlightDuration;
+				const float SkipFraction = Mode==TEXT("ArcCheck") ? (Round==1 ? .12f : Round==2 ? .36f : .76f) : .65f;
+				const float SkipTime = Track.Flight ? Track.CloseDuration + Track.LiftOffTime + Track.FlightDuration * SkipFraction : .8f;
+				if (Track.Flight && Round==0)
+				{
+					const FVector P = Boss->GetActorLocation();
+					const FVector Toe = Boss->GetMesh()->GetSocketLocation(TEXT("hind_toe_01_02_L"));
+					Trajectory += FString::Printf(TEXT("%.6f,%.6f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n"),W->GetTimeSeconds(),T,P.X,P.Y,P.Z,Toe.X,Toe.Y,Toe.Z);
+				}
+				if (Track.Flight && !bSentSkip && !bCheckedRise && AirTime >= .1f)
 				{
 					bCheckedRise = true;
-					Check(FVector::Dist2D(WaitingBossLocation, Boss->GetActorLocation()) < 2.f &&
-						Boss->GetActorLocation().Z > WaitingBossLocation.Z + Track.JumpHeight * .65f,
-						TEXT("capsule rises vertically over the perch before travelling"));
+					Check(FVector::Dist2D(WaitingBossLocation, Boss->GetActorLocation()) > 500.f &&
+						Boss->GetActorLocation().Z > WaitingBossLocation.Z + 400.f,
+						TEXT("real capsule gains height and travels forward during takeoff"));
 				}
-				if (Track.Flight && !bCheckedFlight && T >= SkipTime)
+				if (Track.Flight && !bSentSkip && !bCheckedFlight && AirTime >= .55f)
 				{
 					bCheckedFlight = true;
 					Check(FVector::Dist2D(WaitingBossLocation, Boss->GetActorLocation()) > 1000.f &&
 						FVector::Dist2D(Final.GetLocation(), Boss->GetActorLocation()) > 1000.f &&
 						Boss->GetCharacterMovement()->MovementMode == MOVE_None, TEXT("real boss capsule between stair and landing during skill 11"));
 				}
-				if (Track.Flight && Round == 0 && !bCheckedLanding && FlightTime >= Track.TouchdownTime)
+				if (Track.Flight && Round == 0 && !bCheckedLanding && FlightTime >= Track.LandingTime())
 				{
 					bCheckedLanding = true;
 					Check(Boss->GetActorLocation().Equals(Final.GetLocation(), 2.f), TEXT("capsule arrives at planted hind-foot frame"));
@@ -313,19 +348,24 @@ struct FRun
 						T, Toe.Z - Floor.ImpactPoint.Z, *GetNameSafe(Floor.GetActor()));
 					Check(bHit && FMath::IsNearlyEqual(Toe.Z - Floor.ImpactPoint.Z, 32.f, 38.f), TEXT("hind toe at resting sole height over actual arena floor"));
 				}
-				if((Round==1||Round==3)&&T>=SkipTime)
+				if(!bSentSkip && (Round==1||Round==3||(Round==2&&Mode==TEXT("ArcCheck")))&&T>=SkipTime)
 				{
+					bSentSkip=true;
+					Report += FString::Printf(TEXT("SKIP round=%d actualTime=%.3f airFraction=%.4f root=%s\n"),Round,T,AirTime,*Boss->GetActorLocation().ToString());
 					const FKey Key=Round==3?EKeys::Gamepad_FaceButton_Right:EKeys::Escape;
 					// Controller key dispatch is intentionally identified separately from physical Slate/device operation.
 					PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
 					PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Repeat,1.f));
 					PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
 				}
-				if(Round==2&&T>=1.f){GM->RequestReturnToLobby();++Round;Step=5;}
+				if(Mode==TEXT("Regression")&&Round==2&&T>=1.f){GM->RequestReturnToLobby();++Round;Step=5;}
 				return true;
 			}
 			if(GS->GetRaidPhase()!=EknightRaidPhase::Explore&&GS->GetRaidPhase()!=EknightRaidPhase::Combat)return true;
 			if(IsRecording())FApp::SetUseFixedTimeStep(false);
+			if (SideCamera.IsValid()) { SideCamera->Destroy(); SideCamera.Reset(); }
+			if (Mode==TEXT("ArcCheck") && Round>0)
+				Check(bSentSkip,TEXT("airborne skip input dispatched"));
 			Check(!GS->IsIntroPlaying()&&!PC->IsMoveInputIgnored()&&!PC->IsLookInputIgnored()&&!W->IsPaused(),TEXT("end/skip restores input and unpaused combat"));
 			Check(PC->GetViewTarget()==PC->GetPawn(),TEXT("player camera restored"));
 			Check(!Boss->IsHidden()&&Boss->GetActorEnableCollision()&&Boss->IsTargetable(),TEXT("combat restores boss visibility/collision/targetability"));
@@ -351,7 +391,7 @@ struct FRun
 			PC->GetPawn()->SetActorLocation(Trigger->GetActorLocation()+Outward*(Trigger->GetDetectionRadius()+300.f));
 			PC->GetPawn()->SetActorLocation(Trigger->GetActorLocation()+Outward*(Trigger->GetDetectionRadius()-100.f));
 			Check(!GM->GetBossEntrance()&&!GS->IsIntroPlaying()&&Trigger->Detection->GetCollisionEnabled()==ECollisionEnabled::NoCollision,TEXT("test relocation outside/back inside consumed volume cannot replay"));
-			if(++Round>=(Mode==TEXT("Regression")?6:2))
+			if(++Round>=(Mode==TEXT("Regression")?6:Mode==TEXT("ArcCheck")?4:Mode==TEXT("SideVideo")?1:2))
 			{
 				if(Mode!=TEXT("Matrix"))return Finish();
 				if(!FrameTimes.IsEmpty()){FFileHelper::SaveStringToFile(FrameTimes,*(Out/TEXT("FrameTimes.csv")));FrameTimes.Reset();}

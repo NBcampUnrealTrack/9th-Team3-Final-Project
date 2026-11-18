@@ -2,7 +2,7 @@ param(
     [Parameter(Mandatory=$true)][string]$OutputRoot,
     [Parameter(Mandatory=$true)][string]$RunName,
     [Parameter(Mandatory=$true)][ValidateSet('Quest_0001','Quest_0002','Quest_0003','Quest_Janyeol_Hard','Quest_Janhyang_Hard','Quest_Heukgwan_Hard')][string]$Quest,
-    [ValidateSet('Check','Video','Regression','Matrix')][string]$Mode='Check',
+    [ValidateSet('Check','Video','SideVideo','ArcCheck','Regression','Matrix')][string]$Mode='Check',
     [int]$Width=1920, [int]$Height=1080, [switch]$EnableAudio
 )
 $report=Join-Path $OutputRoot $RunName
