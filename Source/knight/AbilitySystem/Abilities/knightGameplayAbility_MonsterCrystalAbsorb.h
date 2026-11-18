@@ -2,10 +2,15 @@
 
 #include "CoreMinimal.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
+#include "Monster/knightMonsterChargeGather.h"
 #include "knightGameplayAbility_MonsterCrystalAbsorb.generated.h"
 
 class AknightMonsterCrystal;
 class UAnimMontage;
+class UCameraShakeBase;
+class UDecalComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UGameplayEffect;
 class UNiagaraComponent;
 class UNiagaraSystem;
@@ -16,10 +21,17 @@ class USoundBase;
  *
  * 1. 시작(몽타주 첫 섹션): TetherTime에 맵의 터지지 않은 결정을 모두 오염시키고 줄기로 잇는다. 오염된 결정은 플레이어 강공격으로 터뜨릴 수 있다.
  * 2. 충전(LoopSection 반복, ChargeTime): State.Monster.CrystalAbsorbing이 붙어 WeakPointPart(목 아래)가 드러나고,
- *    이어진 결정을 하나씩 거둬 간다. 드러난 약점에 WeakPointBreakDamage만큼 피해가 쌓이면 취소되고 탈진한다.
+ *    이어진 결정을 한 번에 하나씩 거둔다. 남은 충전 시간을 남은 결정 수로 나눈 칸 동안 차례인 결정의 균열이 점점 밝아지고(Drain)
+ *    발밑 고리가 차오르며, 칸이 끝나면 거둔다. 차례인 결정을 부수면 고리가 깨지고 다음 결정으로 넘어간다(남은 시간은 다시 나눈다).
+ *    드러난 약점을 때려 파훼 게이지(WeakPointBreakGauge)를 채우면 취소되고 탈진한다.
  *    결정 폭발에 휘말려 분노가 풀려도(BreakEnrage) 취소된다.
  * 3. 방출(EndSection): BlastDelay 뒤 맵 전역의 플레이어에게 최대 체력 x BlastMaxHealthRatio 피해. 가드·회피로 막을 수 없다.
  *    거두지 못한 결정(시작 때 이미 터져 있었거나 거두기 전에 터진 결정) 하나당 PowerLossPerBrokenCrystal씩 약해진다.
+ *
+ * 시작할 때 플레이어 쪽으로 돌아(bStartTurnToTarget) 목 아래 약점이 플레이어를 보게 한다.
+ * 보이는 것: 차례인 결정의 균열 발광과 발밑 고리, 균열에서 피어올라 약점으로 감겨 드는 아지랑이(bChargeGather),
+ * 거둘 때마다 몸에서 울리는 충격과 커지는 약점 빛,
+ * 약점이 깨질 때 약점 자리의 파열·화면 충격, 방출 순간 화면 충격·카메라 흔들림.
  *
  * 시각은 월드 시간이다(히트스톱 동안 몽타주가 조금 밀려도 단계 전환은 몽타주 섹션 점프로 맞춘다).
  */
@@ -69,9 +81,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Weak Point", meta=(Categories="Monster.Part"))
 	FGameplayTag WeakPointPart;
 
-	/** 드러난 약점에 이만큼 피해가 쌓이면(부위 배율 적용 후) 취소되고 탈진한다. */
+	/**
+	 * 파훼 게이지. 드러난 약점을 때릴 때마다 그 타격의 기본 그로기 값(SetByCaller.PoiseDamage: 약공격 1타 12 ~ 강공격 4타 38)이
+	 * 쌓이고, 이 값에 닿으면 취소되고 탈진한다. 피해량과 따로 세서 약한 공격을 많이 넣는 것보다 무거운 공격이 유리하다.
+	 * 약점 피해(체력·부위 피해)는 이와 별개로 그대로 들어간다.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Weak Point", meta=(ClampMin=1))
-	float WeakPointBreakDamage = 600.f;
+	float WeakPointBreakGauge = 150.f;
 
 	/** 충전 동안 약점 자리에 붙여 재생한다(혼돈 색 빛). */
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Weak Point")
@@ -82,6 +98,24 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Weak Point", meta=(ClampMin=0.01))
 	float WeakPointEffectScale = 1.f;
+
+	/** 결정을 거둘수록 약점 빛이 커진다. 이어진 결정을 다 거두면 WeakPointEffectScale x (1 + 이 값). */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Weak Point", meta=(ClampMin=0))
+	float WeakPointGrowth = 0.f;
+
+	/** 약점이 깨져 시전이 끊길 때 약점 자리에서 재생한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Weak Point")
+	TObjectPtr<UNiagaraSystem> CancelEffect;
+
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Weak Point", meta=(ClampMin=0.01))
+	float CancelEffectScale = 1.f;
+
+	/** 약점이 깨질 때 약점 자리에서 퍼지는 화면 충격 세기(1 = 큰 착지 정도). 0이면 끈다. */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Weak Point", meta=(ClampMin=0))
+	float CancelScreenShockwave = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Weak Point")
+	TSubclassOf<UCameraShakeBase> CancelCameraShake;
 
 	/** 충전이 시작될 때 한 번 띄우는 [AI] 안내. */
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Weak Point", meta=(MultiLine=true))
@@ -130,6 +164,43 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Presentation")
 	TObjectPtr<USoundBase> AbsorbSound;
 
+	/** 이어졌지만 차례가 아닌 결정의 균열 밝기(결정 Drain, 0~1). 차례인 결정은 칸 동안 이 값에서 1까지 오른다. */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Presentation", meta=(ClampMin=0, ClampMax=1))
+	float BackgroundDrain = 0.15f;
+
+	/**
+	 * 차례인 결정 발밑에 까는 고리 데칼. 재질 스칼라 Progress(칸 진행 0 → 1, 고리가 그만큼 차오른다)와 Break(부서짐 0 → 1)를 받는다.
+	 * 비우면 고리를 그리지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Presentation")
+	TObjectPtr<UMaterialInterface> RingDecalMaterial;
+
+	/** 고리 반지름 = 결정 엄폐 반경 x 이 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Presentation", meta=(ClampMin=0.1))
+	float RingRadiusScale = 1.5f;
+
+	/** 차례인 결정이 부서졌을 때 고리가 깨져 사라지는 시간. */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Presentation", meta=(ClampMin=0.05, Units="s"))
+	float RingBreakTime = 0.4f;
+
+	/** 결정을 하나 거둘 때마다 몸(ChargeGatherSocket)에서 퍼지는 화면 충격 세기. 0이면 끈다. */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Presentation", meta=(ClampMin=0))
+	float AbsorbScreenShockwave = 0.f;
+
+	/**
+	 * 켜면 줄로 이어진 결정마다 흙먼지·잔돌·기운이 줄지어 몸으로 끌려오고, 가슴에 코어가 차오른다(AknightMonsterChargeGather).
+	 * 바위는 아직 거두지 않은 결정만 쓴다. 진행률은 충전 경과(0 → 1)이고 방출 순간 남은 것이 빨려 든다.
+	 * 궁극기와 구분되게 바닥·천장·벽·안개 비율과 빛 흡수는 0으로 두는 것을 권한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Presentation")
+	bool bChargeGather = false;
+
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Presentation", meta=(EditCondition="bChargeGather"))
+	FName ChargeGatherSocket = TEXT("chest");
+
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Presentation", meta=(EditCondition="bChargeGather"))
+	FknightChargeGatherSettings ChargeGatherSettings;
+
 	/** 방출 순간 몬스터 발밑에서 재생한다. */
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Presentation")
 	TObjectPtr<UNiagaraSystem> BlastEffect;
@@ -140,10 +211,36 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Presentation")
 	TObjectPtr<USoundBase> BlastSound;
 
+	/** 방출 순간 몸에서 퍼지는 화면 충격 세기. 0이면 끈다. */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Presentation", meta=(ClampMin=0))
+	float BlastScreenShockwave = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Presentation")
+	TSubclassOf<UCameraShakeBase> BlastCameraShake;
+
 private:
+	void SpawnChargeGather();
+	void ReleaseChargeGather();
+	/** 아직 거두지 않은 결정을 흐름 출처로 넘기고, 거둔 비율로 약점 빛 크기를 바꾼다. */
+	void RefreshAbsorbFeedback();
+	void PlayScreenFeedback(const FVector& Location, float Shockwave, TSubclassOf<UCameraShakeBase> Shake) const;
+
 	void Tether();
 	void StartCharge();
-	void AbsorbNext();
+	/** 충전 중 매 틱: 차례인 결정의 균열 밝기·고리·아지랑이를 칸 진행에 맞추고, 칸이 끝나면 거둔다. */
+	void UpdateAbsorbSlot();
+	/** 거둘 수 있는 다음 결정에 남은 충전 시간을 나눠 칸을 연다. 없으면 차례를 비운다. */
+	void StartNextSlot();
+	/** Tethered[Index]를 거둔다. bFeedback이면 몸에서 충격이 울린다. */
+	bool AbsorbCrystal(int32 Index, bool bFeedback);
+	/** 방출 직전 남은 결정을 하나 거둔다(울림 없이). 거뒀으면 true. */
+	bool AbsorbNext();
+	void SpawnSlotRing(const AknightMonsterCrystal& Crystal);
+	/** 지금 고리를 깨뜨린다(bBroken) 또는 바로 지운다. */
+	void ReleaseSlotRing(bool bBroken);
+	void UpdateBreakingRings(float DeltaSeconds);
+	/** 아직 거두지 않은 결정의 균열 밝기를 0으로 되돌린다. */
+	void ResetDrain();
 	void StartRelease();
 	void Blast();
 	void UpdateTethers();
@@ -151,7 +248,7 @@ private:
 	/** 거두지 못한 결정 수(시작 때 이미 터져 있던 결정 + 이어졌지만 거두기 전에 터지거나 사라진 결정). */
 	int32 CountBrokenCrystals() const;
 
-	void HandlePartHit(FGameplayTag PartTag, float Damage, AActor* DamageInstigator);
+	void HandlePartHit(FGameplayTag PartTag, float Damage, AActor* DamageInstigator, float PoiseDamage);
 	void CancelByWeakPoint();
 	void HandleEnragedChanged(const FGameplayTag Tag, int32 NewCount);
 
@@ -168,18 +265,35 @@ private:
 	/** 아직 거두지 않은 결정 중 터졌거나(예고 포함) 사라진 결정을 Lost에 넣는다. */
 	void MarkLostCrystals();
 	int32 BrokenAtStart = 0;
-	float WeakPointDamage = 0.f;
+	float WeakPointGauge = 0.f;
 	bool bCharging = false;
 	bool bReleased = false;
 	bool bBlasted = false;
 	bool bWeakPointBroken = false;
 
 	TWeakObjectPtr<UNiagaraComponent> WeakPointComponent;
+	/** 지금 차례인 결정(Tethered 안 위치)과 그 칸의 시작·끝 월드 시각. */
+	int32 SlotIndex = INDEX_NONE;
+	float SlotStart = 0.f;
+	float SlotEnd = 0.f;
+	TWeakObjectPtr<UDecalComponent> SlotRing;
+	TWeakObjectPtr<UMaterialInstanceDynamic> SlotRingMaterial;
+	struct FBreakingRing
+	{
+		TWeakObjectPtr<UDecalComponent> Decal;
+		TWeakObjectPtr<UMaterialInstanceDynamic> Material;
+		float Age = 0.f;
+	};
+	TArray<FBreakingRing> BreakingRings;
+	float LastTetherUpdate = -1.f;
+	TWeakObjectPtr<AknightMonsterChargeGather> ChargeGatherActor;
+	/** 충전을 시작한 월드 시각. 충전 전에는 음수. */
+	float ChargeStartTime = -1.f;
+	bool bTetherHoldApplied = false;
 	FDelegateHandle PartHitHandle;
 	FDelegateHandle EnragedHandle;
 	FTimerHandle TetherTimer;
 	FTimerHandle ChargeTimer;
-	FTimerHandle AbsorbTimer;
 	FTimerHandle ReleaseTimer;
 	FTimerHandle BlastTimer;
 	FTimerHandle TetherTickTimer;

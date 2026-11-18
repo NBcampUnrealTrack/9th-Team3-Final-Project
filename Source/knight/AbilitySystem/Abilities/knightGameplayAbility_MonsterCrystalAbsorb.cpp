@@ -2,18 +2,25 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "AIController.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_TrueDamage.h"
 #include "Combat/knightCombatTypes.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Camera/CameraShakeBase.h"
+#include "Camera/knightCameraModifier_RoarShockwave.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterCrystal.h"
 #include "Monster/knightMonsterCrystalSubsystem.h"
@@ -37,12 +44,15 @@ UknightGameplayAbility_MonsterCrystalAbsorb::UknightGameplayAbility_MonsterCryst
 	BlastDamageEffect = UknightGameplayEffect_TrueDamage::StaticClass();
 	// 분노 마무리로만 나온다. AI가 직접 고르지 않는다.
 	Selection.bOnlyAsFollowUp = true;
-	// 결정을 거두는 동안 플레이어를 쫓거나 돌지 않는다.
-	bHoldPosition = true;
 	Selection.MaxRange = 99999.f;
 	Selection.MaxAngle = 180.f;
-	// 제자리에서 시전한다.
+	// 제자리에서 시전하되, 결정을 잇기 전(TetherTime)에 플레이어 쪽으로 돌아 목 아래 약점이 플레이어를 보게 한다.
+	// 정면 공격 자동 회전(bAutoFaceTarget)은 MaxAngle 180이라 꺼지므로 직접 켠다.
 	bAutoFaceTarget = false;
+	bStartTurnToTarget = true;
+	StartTurnMaxTime = 1.2f;
+	// State.Monster.HoldPosition은 회전까지 잠그므로 발동 때 걸지 않는다. 결정을 이을 때(Tether) 걸어 그 뒤로는 쫓거나 돌지 않는다.
+	bHoldPosition = false;
 	WeakPointHint = LOCTEXT("WeakPointHint", "흑관이 결정을 거두고 있습니다. 목 아래 드러난 약점을 공격하거나, 오염된 결정을 먼저 부수십시오.");
 }
 
@@ -55,17 +65,30 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::ActivateAbility(const FGamepla
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
+	// 제자리 고정 태그는 Tether에서 건다. 걷던 경로와 남은 속도는 지금 끊는다.
+	if (ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
+	{
+		if (AAIController* const Controller = Cast<AAIController>(Character->GetController()))
+		{
+			Controller->StopMovement();
+		}
+		Character->GetCharacterMovement()->StopMovementImmediately();
+	}
 
 	Tethered.Reset();
 	TetherComponents.Reset();
 	Absorbed.Reset();
 	Lost.Reset();
 	BrokenAtStart = 0;
-	WeakPointDamage = 0.f;
+	WeakPointGauge = 0.f;
 	bCharging = false;
 	bReleased = false;
 	bBlasted = false;
 	bWeakPointBroken = false;
+	ChargeStartTime = -1.f;
+	SlotIndex = INDEX_NONE;
+	LastTetherUpdate = -1.f;
+	BreakingRings.Reset();
 
 	if (Montage)
 	{
@@ -114,6 +137,13 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::Tether()
 	{
 		return;
 	}
+	// 여기서부터는 돌지 않는다(시작 회전이 덜 끝났어도 멈춘다).
+	StopStartTurn();
+	if (UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo(); ASC && !bTetherHoldApplied)
+	{
+		ASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_HoldPosition);
+		bTetherHoldApplied = true;
+	}
 	for (const TWeakObjectPtr<AknightMonsterCrystal>& Weak : Crystals->GetCrystals())
 	{
 		AknightMonsterCrystal* const Crystal = Weak.Get();
@@ -128,6 +158,7 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::Tether()
 		}
 		// 남은 결정을 모두 오염시켜, 거둬 가기 전에 강공격으로 터뜨릴 수 있게 한다.
 		Crystal->Contaminate(Monster);
+		Crystal->SetDrain(BackgroundDrain);
 		Tethered.Add(Crystal);
 		UNiagaraComponent* const Beam = TetherEffect
 			? UNiagaraFunctionLibrary::SpawnSystemAttached(TetherEffect, Crystal->GetRootComponent(), NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
@@ -135,10 +166,15 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::Tether()
 			: nullptr;
 		TetherComponents.Add(Beam);
 	}
-	if (TetherEffect && !Tethered.IsEmpty())
+	if (bChargeGather)
+	{
+		SpawnChargeGather();
+	}
+	if (!Tethered.IsEmpty())
 	{
 		UpdateTethers();
-		GetWorld()->GetTimerManager().SetTimer(TetherTickTimer, FTimerDelegate::CreateUObject(this, &ThisClass::UpdateTethers), 0.05f, true);
+		// 줄기 끝이 몸을 따라 끊김 없이 붙어 있도록, 차례인 결정의 균열·고리가 매끄럽게 차오르도록 매 프레임 가깝게 갱신한다.
+		GetWorld()->GetTimerManager().SetTimer(TetherTickTimer, FTimerDelegate::CreateUObject(this, &ThisClass::UpdateTethers), 1.f / 60.f, true);
 	}
 	UE_LOG(LogknightAI, Log, TEXT("%s: crystal absorb tethered %d crystals (%d already broken)."), *Monster->GetName(), Tethered.Num(), BrokenAtStart);
 }
@@ -150,6 +186,20 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::UpdateTethers()
 	{
 		return;
 	}
+	if (AknightMonsterChargeGather* const Gather = ChargeGatherActor.Get())
+	{
+		const float Elapsed = ChargeStartTime >= 0.f ? GetWorld()->GetTimeSeconds() - ChargeStartTime : 0.f;
+		Gather->SetProgress(bReleased ? 1.f : Elapsed / FMath::Max(ChargeTime, KINDA_SMALL_NUMBER));
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	UpdateBreakingRings(LastTetherUpdate >= 0.f ? Now - LastTetherUpdate : 0.f);
+	LastTetherUpdate = Now;
+	if (bCharging && !bReleased)
+	{
+		UpdateAbsorbSlot();
+	}
+	// 플레이어가 결정을 부수면 그 결정에서 흐름이 바로 끊기게 한다.
+	RefreshAbsorbFeedback();
 	const USkeletalMeshComponent* const Mesh = Character->GetMesh();
 	const FVector End = Mesh && Mesh->DoesSocketExist(TetherSocket) ? Mesh->GetSocketLocation(TetherSocket) : Character->GetActorLocation();
 	for (int32 Index = 0; Index < Tethered.Num(); ++Index)
@@ -166,6 +216,79 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::UpdateTethers()
 			continue;
 		}
 		Beam->SetVariableVec3(TetherEndParameter, End);
+	}
+}
+
+void UknightGameplayAbility_MonsterCrystalAbsorb::SpawnChargeGather()
+{
+	ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
+	UWorld* const World = GetWorld();
+	if (!Mesh || !World || ChargeGatherActor.IsValid())
+	{
+		return;
+	}
+	const FTransform Core(Mesh->DoesSocketExist(ChargeGatherSocket) ? Mesh->GetSocketLocation(ChargeGatherSocket) : Mesh->GetComponentLocation());
+	AknightMonsterChargeGather* const Gather = World->SpawnActorDeferred<AknightMonsterChargeGather>(AknightMonsterChargeGather::StaticClass(), Core,
+		Character, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!Gather)
+	{
+		return;
+	}
+	Gather->Initialize(Mesh, ChargeGatherSocket, ChargeGatherSettings);
+	Gather->FinishSpawning(Core);
+	ChargeGatherActor = Gather;
+	RefreshAbsorbFeedback();
+}
+
+void UknightGameplayAbility_MonsterCrystalAbsorb::ReleaseChargeGather()
+{
+	if (AknightMonsterChargeGather* const Gather = ChargeGatherActor.Get())
+	{
+		Gather->Release();
+	}
+	ChargeGatherActor.Reset();
+}
+
+void UknightGameplayAbility_MonsterCrystalAbsorb::RefreshAbsorbFeedback()
+{
+	if (AknightMonsterChargeGather* const Gather = ChargeGatherActor.Get())
+	{
+		TArray<AActor*> Sources;
+		for (const TWeakObjectPtr<AknightMonsterCrystal>& Weak : Tethered)
+		{
+			AknightMonsterCrystal* const Crystal = Weak.Get();
+			if (Crystal && !Absorbed.Contains(Weak) && Crystal->GetState() != EknightCrystalState::Broken)
+			{
+				Sources.Add(Crystal);
+			}
+		}
+		Gather->SetRocks(Sources);
+		AknightMonsterCrystal* const Focus = Tethered.IsValidIndex(SlotIndex) ? Tethered[SlotIndex].Get() : nullptr;
+		const float Span = FMath::Max(SlotEnd - SlotStart, KINDA_SMALL_NUMBER);
+		Gather->SetFocusRock(Focus, Focus ? FMath::Clamp((GetWorld()->GetTimeSeconds() - SlotStart) / Span, 0.f, 1.f) : 0.f);
+	}
+	if (UNiagaraComponent* const WeakFX = WeakPointComponent.Get())
+	{
+		const float Share = Tethered.IsEmpty() ? 0.f : static_cast<float>(Absorbed.Num()) / Tethered.Num();
+		WeakFX->SetRelativeScale3D(FVector(WeakPointEffectScale * (1.f + WeakPointGrowth * Share)));
+	}
+}
+
+void UknightGameplayAbility_MonsterCrystalAbsorb::PlayScreenFeedback(const FVector& Location, float Shockwave, TSubclassOf<UCameraShakeBase> Shake) const
+{
+	UWorld* const World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	if (Shockwave > 0.f)
+	{
+		UknightCameraModifier_RoarShockwave::AddBurstForLocalPlayers(World, Location, Shockwave);
+	}
+	if (Shake)
+	{
+		UGameplayStatics::PlayWorldCameraShake(World, Shake, Location, 1500.f, 9000.f);
 	}
 }
 
@@ -191,6 +314,7 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::StartCharge()
 		return;
 	}
 	bCharging = true;
+	ChargeStartTime = GetWorld()->GetTimeSeconds();
 	ASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_CrystalAbsorbing);
 	if (UknightMonsterPartComponent* const Parts = Monster->GetPartComponent())
 	{
@@ -200,19 +324,16 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::StartCharge()
 	{
 		WeakPointComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(WeakPointEffect, Character->GetMesh(), WeakPointSocket, FVector::ZeroVector,
 			FRotator::ZeroRotator, FVector(WeakPointEffectScale), EAttachLocation::SnapToTarget, false, ENCPoolMethod::None);
+		RefreshAbsorbFeedback();
 	}
 	if (UknightMonsterCrystalSubsystem* const Crystals = GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>())
 	{
 		Crystals->ShowHintOnce(WeakPointHint);
 	}
 
-	// 이어진 결정을 충전 시간 동안 고르게 나눠 거둔다. 마지막 결정은 충전이 끝나기 조금 전에.
+	// 이어진 결정을 한 번에 하나씩, 남은 충전 시간을 나눠 거둔다(UpdateAbsorbSlot이 매 틱 진행).
+	StartNextSlot();
 	FTimerManager& Timers = GetWorld()->GetTimerManager();
-	if (!Tethered.IsEmpty())
-	{
-		const float Interval = ChargeTime / (Tethered.Num() + 1);
-		Timers.SetTimer(AbsorbTimer, FTimerDelegate::CreateUObject(this, &ThisClass::AbsorbNext), Interval, true);
-	}
 	Timers.SetTimer(ReleaseTimer, FTimerDelegate::CreateUObject(this, &ThisClass::StartRelease), ChargeTime, false);
 	UE_LOG(LogknightAI, Log, TEXT("%s: crystal absorb charging, weak point %s exposed."), *Monster->GetName(), *WeakPointPart.ToString());
 }
@@ -230,34 +351,194 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::MarkLostCrystals()
 	}
 }
 
-void UknightGameplayAbility_MonsterCrystalAbsorb::AbsorbNext()
+bool UknightGameplayAbility_MonsterCrystalAbsorb::AbsorbCrystal(int32 Index, bool bFeedback)
+{
+	AknightMonsterCrystal* const Crystal = Tethered.IsValidIndex(Index) ? Tethered[Index].Get() : nullptr;
+	if (!Crystal || Absorbed.Contains(Crystal) || Lost.Contains(Crystal))
+	{
+		return false;
+	}
+	const FVector Location = Crystal->GetActorLocation();
+	if (!Crystal->Absorb())
+	{
+		return false;
+	}
+	Absorbed.Add(Crystal);
+	ClearTether(Index);
+	if (AbsorbEffect)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), AbsorbEffect, Location, FRotator::ZeroRotator, FVector(AbsorbEffectScale));
+	}
+	if (AbsorbSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(GetWorld(), AbsorbSound, Location);
+	}
+	// 하나 거둘 때마다 몸에서 기운이 한 번 울리고 약점 빛이 커진다.
+	if (bFeedback)
+	{
+		const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+		if (const USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr)
+		{
+			const FVector Core = Mesh->DoesSocketExist(ChargeGatherSocket) ? Mesh->GetSocketLocation(ChargeGatherSocket) : Mesh->GetComponentLocation();
+			PlayScreenFeedback(Core, AbsorbScreenShockwave, nullptr);
+		}
+	}
+	RefreshAbsorbFeedback();
+	UE_LOG(LogknightAI, Log, TEXT("%s: crystal absorb took %s (%d / %d)."), *GetNameSafe(GetAvatarActorFromActorInfo()), *Crystal->GetName(),
+		Absorbed.Num(), Tethered.Num());
+	return true;
+}
+
+bool UknightGameplayAbility_MonsterCrystalAbsorb::AbsorbNext()
 {
 	MarkLostCrystals();
 	for (int32 Index = 0; Index < Tethered.Num(); ++Index)
 	{
-		AknightMonsterCrystal* const Crystal = Tethered[Index].Get();
-		if (!Crystal || Absorbed.Contains(Crystal) || Lost.Contains(Crystal))
+		if (AbsorbCrystal(Index, false))
 		{
-			continue;
+			return true;
 		}
-		const FVector Location = Crystal->GetActorLocation();
-		if (!Crystal->Absorb())
+	}
+	return false;
+}
+
+void UknightGameplayAbility_MonsterCrystalAbsorb::StartNextSlot()
+{
+	SlotIndex = INDEX_NONE;
+	MarkLostCrystals();
+	int32 Remaining = 0;
+	int32 Next = INDEX_NONE;
+	for (int32 Index = 0; Index < Tethered.Num(); ++Index)
+	{
+		const AknightMonsterCrystal* const Crystal = Tethered[Index].Get();
+		if (Crystal && !Absorbed.Contains(Crystal) && !Lost.Contains(Crystal)
+			&& (Crystal->GetState() == EknightCrystalState::Normal || Crystal->GetState() == EknightCrystalState::Contaminated))
 		{
-			continue;
+			++Remaining;
+			if (Next == INDEX_NONE)
+			{
+				Next = Index;
+			}
 		}
-		Absorbed.Add(Crystal);
-		ClearTether(Index);
-		if (AbsorbEffect)
-		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), AbsorbEffect, Location, FRotator::ZeroRotator, FVector(AbsorbEffectScale));
-		}
-		if (AbsorbSound)
-		{
-			UGameplayStatics::PlaySoundAtLocation(GetWorld(), AbsorbSound, Location);
-		}
+	}
+	if (Next == INDEX_NONE)
+	{
 		return;
 	}
-	GetWorld()->GetTimerManager().ClearTimer(AbsorbTimer);
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float ChargeEnd = ChargeStartTime + ChargeTime;
+	SlotIndex = Next;
+	SlotStart = Now;
+	// 마지막 결정은 충전이 끝나는 순간 거둔다(방출 섹션으로 넘어가며 남은 것을 거두는 것과 겹치지 않게 조금 앞서).
+	SlotEnd = Now + FMath::Max((ChargeEnd - Now) / Remaining - 0.05f, 0.2f);
+	AknightMonsterCrystal* const Crystal = Tethered[Next].Get();
+	SpawnSlotRing(*Crystal);
+	UE_LOG(LogknightAI, Log, TEXT("%s: crystal absorb slot %s for %.2f s (%d left)."), *GetNameSafe(GetAvatarActorFromActorInfo()), *Crystal->GetName(),
+		SlotEnd - SlotStart, Remaining);
+}
+
+void UknightGameplayAbility_MonsterCrystalAbsorb::UpdateAbsorbSlot()
+{
+	if (!Tethered.IsValidIndex(SlotIndex))
+	{
+		return;
+	}
+	AknightMonsterCrystal* const Crystal = Tethered[SlotIndex].Get();
+	if (!Crystal || (Crystal->GetState() != EknightCrystalState::Normal && Crystal->GetState() != EknightCrystalState::Contaminated))
+	{
+		// 차례인 결정을 막았다: 흐름이 끊기고 고리가 깨진다. 남은 시간을 남은 결정에 다시 나눈다.
+		UE_LOG(LogknightAI, Log, TEXT("%s: crystal absorb slot broken (%s)."), *GetNameSafe(GetAvatarActorFromActorInfo()), *GetNameSafe(Crystal));
+		ReleaseSlotRing(true);
+		StartNextSlot();
+		return;
+	}
+	const float Now = GetWorld()->GetTimeSeconds();
+	const float Alpha = FMath::Clamp((Now - SlotStart) / FMath::Max(SlotEnd - SlotStart, KINDA_SMALL_NUMBER), 0.f, 1.f);
+	// 처음엔 천천히, 거둘 때가 다가오면 빠르게 밝아진다.
+	Crystal->SetDrain(FMath::Lerp(BackgroundDrain, 1.f, FMath::InterpEaseIn(0.f, 1.f, Alpha, 1.6f)));
+	if (UMaterialInstanceDynamic* const Ring = SlotRingMaterial.Get())
+	{
+		Ring->SetScalarParameterValue(TEXT("Progress"), Alpha);
+	}
+	if (Now >= SlotEnd)
+	{
+		ReleaseSlotRing(false);
+		AbsorbCrystal(SlotIndex, true);
+		StartNextSlot();
+	}
+}
+
+void UknightGameplayAbility_MonsterCrystalAbsorb::SpawnSlotRing(const AknightMonsterCrystal& Crystal)
+{
+	ReleaseSlotRing(false);
+	if (!RingDecalMaterial)
+	{
+		return;
+	}
+	const float Radius = Crystal.GetCoverRadius() * RingRadiusScale;
+	UMaterialInstanceDynamic* const Material = UMaterialInstanceDynamic::Create(RingDecalMaterial, GetAvatarActorFromActorInfo());
+	Material->SetScalarParameterValue(TEXT("Progress"), 0.f);
+	Material->SetScalarParameterValue(TEXT("Break"), 0.f);
+	// 바닥을 위에서 내려 비춘다. 결정 액터 원점이 바닥이다.
+	UDecalComponent* const Decal = UGameplayStatics::SpawnDecalAtLocation(GetWorld(), Material, FVector(400.f, Radius, Radius), Crystal.GetActorLocation(),
+		FRotator(-90.f, 0.f, 0.f));
+	if (!Decal)
+	{
+		return;
+	}
+	Decal->SetFadeScreenSize(0.f);
+	SlotRing = Decal;
+	SlotRingMaterial = Material;
+}
+
+void UknightGameplayAbility_MonsterCrystalAbsorb::ReleaseSlotRing(bool bBroken)
+{
+	UDecalComponent* const Decal = SlotRing.Get();
+	if (Decal && bBroken)
+	{
+		FBreakingRing& Breaking = BreakingRings.AddDefaulted_GetRef();
+		Breaking.Decal = Decal;
+		Breaking.Material = SlotRingMaterial;
+	}
+	else if (Decal)
+	{
+		Decal->DestroyComponent();
+	}
+	SlotRing.Reset();
+	SlotRingMaterial.Reset();
+}
+
+void UknightGameplayAbility_MonsterCrystalAbsorb::UpdateBreakingRings(float DeltaSeconds)
+{
+	for (int32 Index = BreakingRings.Num() - 1; Index >= 0; --Index)
+	{
+		FBreakingRing& Ring = BreakingRings[Index];
+		Ring.Age += DeltaSeconds;
+		const float Alpha = Ring.Age / FMath::Max(RingBreakTime, 0.05f);
+		if (UMaterialInstanceDynamic* const Material = Ring.Material.Get())
+		{
+			Material->SetScalarParameterValue(TEXT("Break"), FMath::Min(Alpha, 1.f));
+		}
+		if (Alpha >= 1.f || !Ring.Decal.IsValid())
+		{
+			if (UDecalComponent* const Decal = Ring.Decal.Get())
+			{
+				Decal->DestroyComponent();
+			}
+			BreakingRings.RemoveAt(Index);
+		}
+	}
+}
+
+void UknightGameplayAbility_MonsterCrystalAbsorb::ResetDrain()
+{
+	for (const TWeakObjectPtr<AknightMonsterCrystal>& Weak : Tethered)
+	{
+		if (AknightMonsterCrystal* const Crystal = Weak.Get())
+		{
+			Crystal->SetDrain(0.f);
+		}
+	}
 }
 
 void UknightGameplayAbility_MonsterCrystalAbsorb::StartRelease()
@@ -269,15 +550,12 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::StartRelease()
 	bReleased = true;
 	bCharging = false;
 	FTimerManager& Timers = GetWorld()->GetTimerManager();
-	Timers.ClearTimer(AbsorbTimer);
-	// 충전이 끝날 때까지 서 있는 결정은 모두 거둔다.
-	int32 Remaining = 0;
-	do
+	// 충전이 끝날 때까지 서 있는 결정은 모두 거둔다(마지막 칸이 막 끝나는 결정 포함).
+	ReleaseSlotRing(false);
+	SlotIndex = INDEX_NONE;
+	while (AbsorbNext())
 	{
-		Remaining = Absorbed.Num();
-		AbsorbNext();
 	}
-	while (Absorbed.Num() > Remaining);
 
 	if (UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo())
 	{
@@ -326,6 +604,8 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::Blast()
 	{
 		UGameplayStatics::PlaySound2D(GetWorld(), BlastSound);
 	}
+	ReleaseChargeGather();
+	PlayScreenFeedback(Ground, BlastScreenShockwave, BlastCameraShake);
 
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -364,16 +644,17 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::Blast()
 	}
 }
 
-void UknightGameplayAbility_MonsterCrystalAbsorb::HandlePartHit(FGameplayTag PartTag, float Damage, AActor* DamageInstigator)
+void UknightGameplayAbility_MonsterCrystalAbsorb::HandlePartHit(FGameplayTag PartTag, float Damage, AActor* DamageInstigator, float PoiseDamage)
 {
 	if (!bCharging || bWeakPointBroken || PartTag != WeakPointPart)
 	{
 		return;
 	}
-	WeakPointDamage += Damage;
-	UE_LOG(LogknightAI, Log, TEXT("%s: crystal absorb weak point hit %.0f (%.0f / %.0f)."), *GetNameSafe(GetAvatarActorFromActorInfo()), Damage,
-		WeakPointDamage, WeakPointBreakDamage);
-	if (WeakPointDamage >= WeakPointBreakDamage)
+	// 피해량이 아니라 타격의 무게(기본 그로기 값)로 센다. 약한 공격 연타보다 무거운 공격이 빨리 깬다.
+	WeakPointGauge += PoiseDamage;
+	UE_LOG(LogknightAI, Log, TEXT("%s: crystal absorb weak point hit %.0f damage, gauge +%.0f (%.0f / %.0f)."), *GetNameSafe(GetAvatarActorFromActorInfo()),
+		Damage, PoiseDamage, WeakPointGauge, WeakPointBreakGauge);
+	if (WeakPointGauge >= WeakPointBreakGauge)
 	{
 		bWeakPointBroken = true;
 		// 피해 처리(어트리뷰트 콜백) 안에서 불린다. 효과를 거는 취소·탈진은 다음 틱에.
@@ -389,9 +670,20 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::CancelByWeakPoint()
 	}
 	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
 	UE_LOG(LogknightAI, Log, TEXT("%s: crystal absorb canceled by weak point."), *GetNameSafe(Monster));
-	if (Monster && CancelSound)
+	if (Monster)
 	{
-		UGameplayStatics::PlaySoundAtLocation(GetWorld(), CancelSound, Monster->GetActorLocation());
+		// 약점 자리에서 깨지는 빛과 충격으로, 맞혀서 끊었다는 것을 바로 알 수 있게 한다.
+		const USkeletalMeshComponent* const Mesh = Monster->GetMesh();
+		const FVector WeakPoint = Mesh && Mesh->DoesSocketExist(WeakPointSocket) ? Mesh->GetSocketLocation(WeakPointSocket) : Monster->GetActorLocation();
+		if (CancelEffect)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), CancelEffect, WeakPoint, Monster->GetActorRotation(), FVector(CancelEffectScale));
+		}
+		if (CancelSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(GetWorld(), CancelSound, WeakPoint);
+		}
+		PlayScreenFeedback(WeakPoint, CancelScreenShockwave, CancelCameraShake);
 	}
 	EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, true);
 	if (!Monster)
@@ -435,7 +727,6 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::EndAbility(const FGameplayAbil
 		FTimerManager& Timers = World->GetTimerManager();
 		Timers.ClearTimer(TetherTimer);
 		Timers.ClearTimer(ChargeTimer);
-		Timers.ClearTimer(AbsorbTimer);
 		Timers.ClearTimer(ReleaseTimer);
 		Timers.ClearTimer(BlastTimer);
 		Timers.ClearTimer(TetherTickTimer);
@@ -444,15 +735,25 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::EndAbility(const FGameplayAbil
 	{
 		ClearTether(Index);
 	}
+	ReleaseSlotRing(false);
+	UpdateBreakingRings(RingBreakTime + 1.f);
+	SlotIndex = INDEX_NONE;
+	ResetDrain();
 	if (UNiagaraComponent* const WeakFX = WeakPointComponent.Get())
 	{
 		WeakFX->DestroyComponent();
 	}
 	WeakPointComponent.Reset();
+	ReleaseChargeGather();
 	bCharging = false;
 	if (UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo())
 	{
 		ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_CrystalAbsorbing, ASC->GetTagCount(knightGameplayTags::State_Monster_CrystalAbsorbing));
+		if (bTetherHoldApplied)
+		{
+			ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_HoldPosition);
+			bTetherHoldApplied = false;
+		}
 		ASC->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved).Remove(EnragedHandle);
 	}
 	EnragedHandle.Reset();
