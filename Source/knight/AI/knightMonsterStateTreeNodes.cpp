@@ -386,6 +386,11 @@ bool FknightStateTreeActivateAbilityTask::TryFollowUp(FStateTreeExecutionContext
 	{
 		return false;
 	}
+	// 연계는 한 단계만 잇는다. 여러 단계를 잇도록 표시한 공격(광란 연타)만 다음 연계를 이어 간다.
+	if (const UknightGameplayAbility_MonsterAttack* const NextAttack = Cast<UknightGameplayAbility_MonsterAttack>(Spec->GetPrimaryInstance()))
+	{
+		InstanceData.bMayFollowUp = NextAttack->ChainsFollowUps();
+	}
 	BindAbilityEnded(Context, InstanceData, Next);
 	return true;
 }
