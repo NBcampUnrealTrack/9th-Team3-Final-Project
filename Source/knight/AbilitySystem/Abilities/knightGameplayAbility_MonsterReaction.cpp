@@ -1,4 +1,5 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
+#include "Tutorial/knightTutorialMonsterComponent.h"
 
 #include "AIController.h"
 #include "AbilitySystemComponent.h"
@@ -59,6 +60,11 @@ UknightGameplayAbility_MonsterReaction::UknightGameplayAbility_MonsterReaction(c
 bool UknightGameplayAbility_MonsterReaction::ShouldAbilityRespondToEvent(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayEventData* Payload) const
 {
 	// 그로기를 쌓지 않는 원거리 공격(브레스 등) 패링에는 경직 반응이 끼어들어 진행 중인 연사 공격을 끊지 않는다.
+	if (Payload && Payload->EventTag == knightGameplayTags::Event_PoiseBroken && ActorInfo && ActorInfo->AvatarActor.IsValid())
+	{
+		const auto* Tutorial = ActorInfo->AvatarActor->FindComponentByClass<UknightTutorialMonsterComponent>();
+		if (Tutorial && Tutorial->IsGuidedPractice() && !Tutorial->ShouldHoldKnockdown()) return false;
+	}
 	if (Payload && Payload->EventTag == knightGameplayTags::Event_Parried
 		&& Payload->InstigatorTags.HasTagExact(knightGameplayTags::Event_Parried_NoPoise))
 	{
@@ -377,6 +383,15 @@ void UknightGameplayAbility_MonsterReaction::HandleShockwaveKnockbackTick(int32 
 
 void UknightGameplayAbility_MonsterReaction::HandleHoldFinished()
 {
+	const auto* Avatar = GetAvatarActorFromActorInfo();
+	const auto* Tutorial = Avatar ? Avatar->FindComponentByClass<UknightTutorialMonsterComponent>() : nullptr;
+	if (StateTag == knightGameplayTags::State_HitReact_Knockdown && Tutorial && Tutorial->ShouldHoldKnockdown())
+	{
+		auto* Wait = UAbilityTask_WaitDelay::WaitDelay(this, 0.15f);
+		Wait->OnFinish.AddDynamic(this, &ThisClass::HandleHoldFinished);
+		Wait->ReadyForActivation();
+		return;
+	}
 	UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
 	if (ASC && !RecoverTags.IsEmpty() && !bRecoverTagsApplied)
 	{

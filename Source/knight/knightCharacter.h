@@ -207,6 +207,7 @@ protected:
 	UInputAction* MouseLookAction;
 
 public:
+	const UknightInputConfig* GetKnightInputConfig() const { return InputConfig; }
 
 	AknightCharacter(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 

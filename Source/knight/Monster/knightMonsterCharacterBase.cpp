@@ -1,4 +1,5 @@
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Tutorial/knightTutorialMonsterComponent.h"
 
 #include "AIController.h"
 #include "BrainComponent.h"
@@ -744,7 +745,8 @@ void AknightMonsterCharacterBase::AddRageFromDamage(float Damage, AActor* Damage
 void AknightMonsterCharacterBase::HandleTargetChanged(AActor* OldTarget, AActor* NewTarget)
 {
 	// 타깃을 잃었다 다시 찾는 것은 첫 조우가 아니다. 포효는 한 생에 한 번만.
-	if (bHasEngaged || !NewTarget || IsDead())
+	const auto* Tutorial = FindComponentByClass<UknightTutorialMonsterComponent>();
+	if (bHasEngaged || !NewTarget || IsDead() || (Tutorial && Tutorial->IsGuidedPractice()))
 	{
 		return;
 	}
@@ -1273,7 +1275,8 @@ void AknightMonsterCharacterBase::HandlePoiseBroken(AActor* EffectInstigator, AA
 		}
 		return;
 	}
-	if (MonsterDefinition->bEnrageAfterPoiseBreak && EnrageStart == EEnrageStart::None)
+	const auto* Tutorial = FindComponentByClass<UknightTutorialMonsterComponent>();
+	if (MonsterDefinition->bEnrageAfterPoiseBreak && EnrageStart == EEnrageStart::None && !(Tutorial && Tutorial->IsGuidedPractice()))
 	{
 		// 다운 반응은 이 알림 뒤에 발동하므로 바로 확인하지 않고 다음 확인(0.1초)부터 다운이 끝나기를 기다린다.
 		UE_LOG(LogknightAI, Log, TEXT("%s: poise broken, enrage after the down."), *GetName());

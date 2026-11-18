@@ -175,7 +175,7 @@ struct FKnightTutorialIntegrationCheck
   Wait(TEXT("tutorial real map"),[this](){return F()->IsInTutorial();});
   Do(TEXT("tutorial idle checks"),[this](){
    int32 Monsters=0;for(TActorIterator<AknightMonsterCharacterBase> It(World());It;++It)++Monsters;
-   Check(World()->GetAuthGameMode<AKnightTutorialGameMode>()&&Monsters==0&&!GI->GetSubsystem<UknightRaidSubsystem>()->GetCurrentRunId().IsValid(),TEXT("real tutorial has dedicated mode, no boss or raid run"));
+   Check(World()->GetAuthGameMode<AKnightTutorialGameMode>()&&Monsters==1&&!GI->GetSubsystem<UknightRaidSubsystem>()->GetCurrentRunId().IsValid(),TEXT("real tutorial has dedicated mode, one trainer and no raid run"));
    Check(P()->RequiresTutorial()&&!P()->HasPassedTutorial()&&S()->GetSaveGame()->StageRecords.IsEmpty(),TEXT("entry/idle does not auto-complete or fail"));
    auto* PC=GI->GetFirstLocalPlayerController();Check(PC&&Cast<ACharacter>(PC->GetPawn())&&!PC->IsMoveInputIgnored(),TEXT("tutorial player spawned, possessed and input enabled"));
   });

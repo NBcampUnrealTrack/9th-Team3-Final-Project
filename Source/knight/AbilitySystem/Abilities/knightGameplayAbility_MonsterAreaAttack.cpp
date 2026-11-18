@@ -28,6 +28,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "Monster/knightMonsterDebug.h"
 #include "Monster/knightMonsterTargetingComponent.h"
+#include "Tutorial/knightTutorialMonsterComponent.h"
 #include "knight.h"
 #include "knightPerfCounters.h"
 #include "Animation/AnimInstance.h"
@@ -144,6 +145,23 @@ void UknightGameplayAbility_MonsterAreaAttack::HandleClockTick(int32 ActionNumbe
 		return;
 	}
 	const float Step = knightMonsterAreaAttack::ClockInterval * FMath::Max(Avatar->CustomTimeDilation, 0.f);
+	// An area attack resolves on this clock, independently of montage frame notifies.
+	// Give the tutorial its prompt just before the first real hit, even on a slow frame.
+	const float FirstImpact = Impacts.IsEmpty() ? WindupTime : Impacts[0].Time;
+	const float CueTime = FMath::Max(FirstImpact - 0.05f, UE_SMALL_NUMBER);
+	if (Elapsed < CueTime && Elapsed + Step >= CueTime)
+	{
+		auto* Trainer = Avatar->FindComponentByClass<UknightTutorialMonsterComponent>();
+		if (Trainer && Trainer->IsGuidedPractice())
+		{
+			Trainer->NotifyPausePoint(UknightTutorialMonsterComponent::BeforeAreaImpact);
+			if (Trainer->IsFrozen())
+			{
+				Elapsed = CueTime;
+				return;
+			}
+		}
+	}
 	Elapsed += Step;
 	if (bCounterFollowup && RecoveryStart < 0.f)
 	{

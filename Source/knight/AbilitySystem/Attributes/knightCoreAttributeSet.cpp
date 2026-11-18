@@ -145,6 +145,13 @@ void UknightCoreAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMod
 				LastHitDamage = LocalDamage;
 				OnDamaged.Broadcast(Instigator, Causer, &Data.EffectSpec, OldHealth - NewHealth, OldHealth, NewHealth);
 			}
+			if (MinHealth > 0.f)
+			{
+				if (auto* Tutorial = GetOwningActor()->FindComponentByClass<UknightTutorialMonsterComponent>())
+				{
+					Tutorial->NotifyResolvedDamage(Data.EffectSpec, LocalDamage);
+				}
+			}
 			if (NewHealth <= 0.f && !bOutOfHealth)
 			{
 				bOutOfHealth = true;

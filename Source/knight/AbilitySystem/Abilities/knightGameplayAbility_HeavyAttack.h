@@ -139,6 +139,11 @@ class KNIGHT_API UknightGameplayAbility_HeavyAttack : public UknightGameplayAbil
 	GENERATED_BODY()
 
 public:
+	bool IsChargedReleaseHit() const
+	{
+		return Phase == EPhase::Releasing && LastReleaseChargeAlpha > 0.f
+			&& (!bChargeOnPress || LastReleaseChargeAlpha * GetStanceMaxChargeTime() >= HoldThreshold);
+	}
 	UknightGameplayAbility_HeavyAttack(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	/**

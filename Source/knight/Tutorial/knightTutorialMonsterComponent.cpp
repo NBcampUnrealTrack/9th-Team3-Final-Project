@@ -1,6 +1,7 @@
 #include "Tutorial/knightTutorialMonsterComponent.h"
 
 #include "AbilitySystemComponent.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
 #include "AbilitySystemGlobals.h"
 #include "knight.h"
 #include "TimerManager.h"
@@ -133,8 +134,9 @@ void UknightTutorialMonsterComponent::TickComponent(float DeltaTime, ELevelTick 
 			.AddUObject(this, &ThisClass::HandleKnockdownChanged);
 		EnragedHandle = ASC->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &ThisClass::HandleEnragedChanged);
-		ApplyAllowTags(AttackAllowTags);
-		SetLastStandEnabled(bLastStandOnStart);
+		ApplyAllowTags(bGuidedPractice ? FGameplayTagContainer() : AttackAllowTags);
+		SetAIEnabled(bAIEnabled);
+		SetLastStandEnabled(bGuidedPractice || bLastStandOnStart);
 	}
 	BindPlayer();
 
@@ -352,32 +354,38 @@ void UknightTutorialMonsterComponent::HandleEnragedChanged(const FGameplayTag Ta
 	}
 }
 
+void UknightTutorialMonsterComponent::SetGuidedPractice(bool bEnabled)
+{
+	bGuidedPractice = bEnabled;
+	if (bEnabled)
+	{
+		if (!FinishAbilityClass) FinishAbilityClass = UknightGameplayAbility_WeaponSkill::StaticClass();
+		SetAIEnabled(false);
+		SetAllowedAttacks({});
+		SetLastStandEnabled(true);
+	}
+}
+
+void UknightTutorialMonsterComponent::NotifyResolvedDamage(const FGameplayEffectSpec& Spec, float Damage)
+{
+	const APawn* Player = Cast<APawn>(Spec.GetEffectContext().GetOriginalInstigator());
+	if (!bLastStand || bFinishing || Damage <= 0.f || !Player || !Player->IsPlayerControlled()) return;
+	const UGameplayAbility* Ability = Spec.GetEffectContext().GetAbilityInstance_NotReplicated();
+	if (!Ability) Ability = Spec.GetEffectContext().GetAbility();
+	const bool bWasExhausted = bExhaustedForFinish;
+	OnResolvedPlayerHit.Broadcast(Ability, Damage);
+	if (bWasExhausted && (!FinishAbilityClass || (Ability && Ability->IsA(FinishAbilityClass))))
+	{
+		bFinishing = true;
+		TWeakObjectPtr<AActor> Killer = Spec.GetEffectContext().GetOriginalInstigator();
+		GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Killer]() { Finish(Killer.Get()); }));
+	}
+}
+
 void UknightTutorialMonsterComponent::HandleEffectApplied(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle)
 {
-	const UAbilitySystemComponent* const ASC = GetASC();
-	if (!bLastStand || !ASC)
-	{
-		return;
-	}
-	if (bExhaustedForFinish)
-	{
-		const UGameplayAbility* const SourceAbility = Spec.GetEffectContext().GetAbility();
-		const bool bFinisher = !FinishAbilityClass || (SourceAbility && SourceAbility->IsA(FinishAbilityClass));
-		const APawn* const Instigator = Cast<APawn>(Spec.GetEffectContext().GetOriginalInstigator());
-		if (bFinisher && Instigator && Instigator->IsPlayerControlled())
-		{
-			// 효과 적용 알림 안에서 다른 효과를 걸지 않고 다음 틱에 마무리한다.
-			bExhaustedForFinish = false;
-			TWeakObjectPtr<AActor> WeakKiller = Spec.GetEffectContext().GetOriginalInstigator();
-			GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WeakKiller]()
-			{
-				Finish(WeakKiller.Get());
-			}));
-		}
-		return;
-	}
-	bool bFound = false;
-	if (ASC->GetGameplayAttributeValue(UknightCoreAttributeSet::GetHealthAttribute(), bFound) <= 1.f && bFound)
+	const UAbilitySystemComponent* ASC = GetASC();
+	if (bLastStand && !bGuidedPractice && !bExhaustedForFinish && ASC && ASC->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()) <= 1.f)
 	{
 		EnterExhausted();
 	}
