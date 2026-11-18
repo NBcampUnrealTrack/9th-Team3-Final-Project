@@ -39,7 +39,8 @@ namespace knightClawGouge
 	constexpr int32 NumColumns = UE_ARRAY_COUNT(Columns);
 
 	TAutoConsoleVariable<int32> CVarFlipWinding(TEXT("knight.ClawGouge.FlipWinding"), 0,
-		TEXT("1이면 발톱 고랑 메시의 삼각형 방향을 뒤집는다(위에서 안 보일 때 확인용)."));
+		TEXT("1이면 발톱 고랑 메시의 삼각형 방향을 뒤집는다(위에서 안 보일 때 확인용)."),
+		ECVF_Cheat);
 }
 
 AknightClawGouge::AknightClawGouge()

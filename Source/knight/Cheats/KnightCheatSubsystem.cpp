@@ -6,6 +6,7 @@
 #include "Menu/KnightMenuPlayerController.h"
 #include "Menu/UI/KnightMenuWidgetBase.h"
 #include "Progression/knightProgressionSubsystem.h"
+#include "Progression/knightSaveGame.h"
 #include "Progression/knightSaveSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Engine/GameInstance.h"
@@ -31,8 +32,18 @@ private:
 	TWeakObjectPtr<UKnightCheatSubsystem> Owner;
 };
 
+bool UKnightCheatSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	return Super::ShouldCreateSubsystem(Outer);
+#endif
+}
+
 void UKnightCheatSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
+#if !UE_BUILD_SHIPPING
 	Collection.InitializeDependency<UknightSaveSubsystem>();
 	Super::Initialize(Collection);
 	if (UknightSaveSubsystem* const Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>())
@@ -40,6 +51,9 @@ void UKnightCheatSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	if (TryRegisterInputProcessor(0.f))
 		RegistrationTicker = FTSTicker::GetCoreTicker().AddTicker(
 			FTickerDelegate::CreateUObject(this, &ThisClass::TryRegisterInputProcessor));
+#else
+	Super::Initialize(Collection);
+#endif
 }
 
 void UKnightCheatSubsystem::Deinitialize()
@@ -57,11 +71,15 @@ void UKnightCheatSubsystem::Deinitialize()
 
 bool UKnightCheatSubsystem::TryRegisterInputProcessor(float)
 {
+#if UE_BUILD_SHIPPING
+	return false;
+#else
 	if (!FSlateApplication::IsInitialized()) return true;
 	InputProcessor = MakeShared<FKnightCheatInputProcessor>(this);
 	FSlateApplication::Get().RegisterInputPreProcessor(InputProcessor, 0);
 	RegistrationTicker.Reset();
 	return false;
+#endif
 }
 
 void UKnightCheatSubsystem::HandleActiveSlotChanged(const FString&)
@@ -77,16 +95,23 @@ bool UKnightCheatSubsystem::IsOverlayOpen() const
 
 bool UKnightCheatSubsystem::HandleGlobalKeyDown(const FKeyEvent& Event)
 {
+#if UE_BUILD_SHIPPING
+	return false;
+#else
 	if (Event.GetKey() == EKeys::Tilde)
 	{
 		if (!Event.IsRepeat() && !IsOverlayOpen()) OpenOverlay();
 		return true;
 	}
 	return HandleOverlayKey(Event);
+#endif
 }
 
 bool UKnightCheatSubsystem::HandleOverlayKey(const FKeyEvent& Event)
 {
+#if UE_BUILD_SHIPPING
+	return false;
+#else
 	if (!IsOverlayOpen()) return false;
 	if (Event.GetKey() == EKeys::Tilde) return true;
 	if (Event.GetKey() == EKeys::Escape)
@@ -100,10 +125,14 @@ bool UKnightCheatSubsystem::HandleOverlayKey(const FKeyEvent& Event)
 		return true;
 	}
 	return false;
+#endif
 }
 
 void UKnightCheatSubsystem::OpenOverlay()
 {
+#if UE_BUILD_SHIPPING
+	return;
+#else
 	if (IsOverlayOpen()) return;
 	APlayerController* const PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
 	if (!PC || !PC->IsLocalController() || !FSlateApplication::IsInitialized()) return;
@@ -121,6 +150,7 @@ void UKnightCheatSubsystem::OpenOverlay()
 	// The opening key's character event must land before the text field gets focus.
 	FocusTicker = FTSTicker::GetCoreTicker().AddTicker(
 		FTickerDelegate::CreateUObject(this, &ThisClass::FocusOverlayNextTick));
+#endif
 }
 
 bool UKnightCheatSubsystem::FocusOverlayNextTick(float)
@@ -176,6 +206,10 @@ void UKnightCheatSubsystem::CloseOverlay()
 
 bool UKnightCheatSubsystem::ExecuteCommand(const FString& Command, FText& OutFeedback)
 {
+#if UE_BUILD_SHIPPING
+	OutFeedback = LOCTEXT("UnknownCommand", "알 수 없는 명령입니다.");
+	return false;
+#else
 	FString Lower = Command.ToLower();
 	TArray<FString> Words;
 	Lower.ParseIntoArrayWS(Words);
@@ -193,7 +227,7 @@ bool UKnightCheatSubsystem::ExecuteCommand(const FString& Command, FText& OutFee
 		OutFeedback = LOCTEXT("UnknownCommand", "알 수 없는 명령입니다.");
 		return false;
 	}
-	const UknightSaveSubsystem* const Saves = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
+	UknightSaveSubsystem* const Saves = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
 	if (!Saves || !Saves->HasSelectedSlot())
 	{
 		OutFeedback = LOCTEXT("NoProfile", "먼저 프로필을 선택하세요.");
@@ -201,6 +235,11 @@ bool UKnightCheatSubsystem::ExecuteCommand(const FString& Command, FText& OutFee
 	}
 	if (Normalized == TEXT("power overwhelming"))
 	{
+		if (UknightSaveGame* const Save = Saves->GetSaveGame(); Save && !Save->bCheatsUsed)
+		{
+			Save->bCheatsUsed = true;
+			Saves->RequestSave();
+		}
 		bInvulnerable = true;
 		OutFeedback = LOCTEXT("Invulnerable", "무적이 활성화되었습니다.");
 		return true;
@@ -216,6 +255,7 @@ bool UKnightCheatSubsystem::ExecuteCommand(const FString& Command, FText& OutFee
 	OutFeedback = FText::Format(LOCTEXT("GrantedWithSockets", "돈 999,999 · 소재 {0}종 각 99개 · 소켓 {1}종 각 1개 지급"),
 		FText::AsNumber(MaterialKinds), FText::AsNumber(SocketKinds));
 	return true;
+#endif
 }
 
 void UKnightCheatSubsystem::SubmitCurrentText()
@@ -247,10 +287,14 @@ bool UKnightCheatSubsystem::ClearFeedbackAfterDelay(float)
 
 bool UKnightCheatSubsystem::IsPlayerInvulnerable(const AActor* Actor) const
 {
+#if UE_BUILD_SHIPPING
+	return false;
+#else
 	if (!bInvulnerable || !Cast<AknightCharacter>(Actor)) return false;
 	const UknightSaveSubsystem* const Saves = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
 	const APlayerController* const PC = GetGameInstance() ? GetGameInstance()->GetFirstLocalPlayerController() : nullptr;
 	return Saves && Saves->HasSelectedSlot() && PC && PC->GetPawn() == Actor;
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE

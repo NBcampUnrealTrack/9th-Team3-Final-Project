@@ -18,7 +18,7 @@ class UPrimitiveComponent;
  * 차단 영역 내부·윗면과 수평 탈출 방향을 구하기 어려운 접촉은 기존 몸 중심선(액터 앞뒤 축) 기준으로 밀어낸다.
  *
  * 대상: 플레이어가 조종하는 캐릭터만. 검사 대상 몸: 몸 아래 차단 상자(UknightMonsterBodyBlockerComponent), bPushOutOfMesh면 메시 바디도.
- * 검사할 몸이 없는 몬스터(작은 몬스터)에서는 틱을 끈다. 몬스터가 죽으면 멈춘다.
+ * 검사할 몸이 없는 몬스터(작은 몬스터)에서는 틱을 끈다. 몬스터가 죽은 뒤에도 쓰러지는 시체 속에 파묻히지 않게 바깥으로 밀어낸다.
  *
  * 메시 바디는 Pawn을 막게(Block) 두지 않는다: 내려찍는 앞발처럼 위에서 덮치면 캐릭터 이동의 겹침 해소가 플레이어를 아래로 밀어
  * 바닥을 뚫고 떨어진다(2026-10-09 테스트). 대신 이 컴포넌트가 수평으로만 밀어낸다.
@@ -143,6 +143,7 @@ private:
 	bool IsOverlappingPrimitive(const class ACharacter* Character, const UPrimitiveComponent* Primitive, float Penetration) const;
 	/** 차단 상자나 이동 캡슐 윗면에 서 있거나 모서리에 걸쳐 있는지. 위에서 떨어지면 몸 위에 올라타거나 공중에 걸린다. */
 	bool IsStandingOnBody(const class ACharacter* Character) const;
+	bool IsOwnerDead() const;
 	bool IsShallowMeshPushOut() const;
 	bool IsBonePassThrough() const;
 	bool WantsPassThroughPawns() const;

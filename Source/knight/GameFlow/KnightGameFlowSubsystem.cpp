@@ -110,6 +110,7 @@ void UKnightGameFlowSubsystem::HandleTutorialOutcomeSaved(const FString& SlotId,
 	RequestOpenMainMenu();
 }
 
+#if !UE_BUILD_SHIPPING
 static FAutoConsoleCommandWithWorld KnightSkipTutorialCommand(
 	TEXT("Knight.SkipTutorial"), TEXT("Save the active incomplete tutorial as skipped, then return to the hangar."),
 	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
@@ -117,7 +118,9 @@ static FAutoConsoleCommandWithWorld KnightSkipTutorialCommand(
 		auto* Flow = World && World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr;
 		const bool bAccepted = Flow && Flow->SkipTutorial();
 		UE_LOG(Logknight, Log, TEXT("Knight.SkipTutorial %s"), bAccepted ? TEXT("save requested") : TEXT("rejected (not an active incomplete tutorial or busy)"));
-	}));
+	}),
+	ECVF_Cheat);
+#endif
 
 bool UKnightGameFlowSubsystem::RequestOpenTitle()
 {

@@ -122,6 +122,8 @@ struct FCheatCheck
 			for (const FPrimaryAssetId& Id : SocketIds) bSocketsPersisted &= Save->ItemCounts.FindRef(Id) == 2;
 			Check(bSocketsPersisted, TEXT("two grants of all six sockets persisted"));
 			Check(!Cheats->IsInvulnerabilityEnabled(), TEXT("invulnerability did not persist across process restart"));
+			Check(Save && Save->bCheatsUsed && Progress->AreCheatsUsed() && !Progress->IsEligibleForAchievements(),
+				TEXT("cheat flag persisted across process restart"));
 			return Finish();
 		}
 		if (Mode == TEXT("Travel"))
@@ -131,6 +133,8 @@ struct FCheatCheck
 				Check(Saves->SelectSlot(Saves->GetActiveSlotId()), TEXT("isolated travel profile selected"));
 				FText Feedback;
 				Check(Cheats->ExecuteCommand(TEXT("power overwhelming"), Feedback), TEXT("invulnerability enabled before travel"));
+				Check(Progress->AreCheatsUsed() && !Progress->IsEligibleForAchievements(),
+					TEXT("invulnerability marks bCheatsUsed and revokes achievement eligibility"));
 				UGameplayStatics::OpenLevel(World.Get(), FName(TEXT("/Game/Knight/Maps/L_Raid01")));
 				Step = 1;
 				return true;
@@ -289,12 +293,16 @@ struct FCheatCheck
 				TEXT("fresh isolated profile selected"));
 			Check(ReadCatalog(), TEXT("runtime item catalog includes material and nonmaterial definitions"));
 			UknightSaveGame* const Save = Saves->GetSaveGame();
+			Check(Save && !Save->bCheatsUsed && !Progress->AreCheatsUsed() && Progress->IsEligibleForAchievements(),
+				TEXT("fresh slot starts clean and achievement-eligible"));
 			BaseMoney = Save ? Save->Money : 0;
 			if (Save) BaseItems = Save->ItemCounts;
 			FText Feedback;
 			Check(Cheats->ExecuteCommand(TEXT("  SHOW   ME   THE    MONEY  "), Feedback),
 				TEXT("case and whitespace insensitive money command succeeds"));
 			Check(VerifyCounts(Save, 1), TEXT("exact first grant from every catalog material"));
+			Check(Save && Save->bCheatsUsed && Progress->AreCheatsUsed() && !Progress->IsEligibleForAchievements(),
+				TEXT("cheat grant sets bCheatsUsed and revokes achievement eligibility"));
 			Step = 1;
 			return true;
 		}
@@ -313,6 +321,8 @@ struct FCheatCheck
 		{
 			Check(Saves->SelectSlot(TEXT("CheatB")) && !Cheats->IsInvulnerabilityEnabled(),
 				TEXT("profile switch clears invulnerability"));
+			Check(!Progress->AreCheatsUsed() && Progress->IsEligibleForAchievements(),
+				TEXT("clean profile remains achievement-eligible"));
 			Check(Saves->SelectSlot(TEXT("CheatA")) && VerifyCounts(Saves->GetSaveGame(), 2),
 				TEXT("switching back keeps resource grants"));
 			Step = 3;

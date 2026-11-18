@@ -18,16 +18,21 @@
 namespace knightLegPlacement
 {
 	static TAutoConsoleVariable<int32> CVarEnabled(TEXT("knight.Anim.LegPlacement"), 1,
-		TEXT("1 = monster feet follow the ground (knight Leg Placement anim node), 0 = off for A/B comparison."));
+		TEXT("1 = monster feet follow the ground (knight Leg Placement anim node), 0 = off for A/B comparison."),
+		ECVF_Cheat);
 	static TAutoConsoleVariable<int32> CVarDraw(TEXT("knight.Anim.DrawLegPlacement"), 0,
-		TEXT("1 = draw the leg placement ground traces (green hit, red miss) and locked feet (yellow)."));
+		TEXT("1 = draw the leg placement ground traces (green hit, red miss) and locked feet (yellow)."),
+		ECVF_Cheat);
 	static TAutoConsoleVariable<int32> CVarFootLock(TEXT("knight.Anim.FootLock"), 1,
-		TEXT("1 = planted feet stay in place while the FootLock_<foot bone> curve is on, 0 = off for A/B comparison."));
+		TEXT("1 = planted feet stay in place while the FootLock_<foot bone> curve is on, 0 = off for A/B comparison."),
+		ECVF_Cheat);
 	static TAutoConsoleVariable<int32> CVarLogFootLock(TEXT("knight.Anim.LogFootLock"), 0,
-		TEXT("1 = log foot lock changes (lock, release, auto step start/land) with the drift as a ratio of the leg length."));
+		TEXT("1 = log foot lock changes (lock, release, auto step start/land) with the drift as a ratio of the leg length."),
+		ECVF_Cheat);
 
 	static TAutoConsoleVariable<int32> CVarTurnStep(TEXT("knight.Anim.TurnStep"), 1,
-		TEXT("1 = feet step ahead while the body turns and over-stretched feet step instead of sliding, 0 = old behavior for A/B comparison."));
+		TEXT("1 = feet step ahead while the body turns and over-stretched feet step instead of sliding, 0 = old behavior for A/B comparison."),
+		ECVF_Cheat);
 
 	static bool ShouldLog() { return CVarLogFootLock.GetValueOnAnyThread() != 0; }
 

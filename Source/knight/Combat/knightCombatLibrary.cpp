@@ -53,7 +53,8 @@ namespace knightParryRules
 {
 	// (2026-10-27 팀 투표: 퍼펙트 패링의 그로기 피해 삭제) 0 = 패링은 그로기를 깎지 않는다, 1 = 예전 규칙.
 	static TAutoConsoleVariable<int32> CVarParryBuildsPoise(TEXT("knight.Combat.ParryBuildsPoise"), 0,
-		TEXT("1 = a perfect guard (parry) damages the attacker's poise (knight guard + monster ParriedPoiseDamageRatio), 0 = no poise damage from parries (default, team decision 2026-10-27)."));
+		TEXT("1 = a perfect guard (parry) damages the attacker's poise (knight guard + monster ParriedPoiseDamageRatio), 0 = no poise damage from parries (default, team decision 2026-10-27)."),
+		ECVF_Cheat);
 }
 
 namespace knightAttackWarpRules
@@ -61,7 +62,8 @@ namespace knightAttackWarpRules
 	// (#682) 1 = 공격 워프가 대상 표면(이동 캡슐·메시 바디)에서 StopDistance 앞에 멈춘다. 0 = 예전 규칙(단일 지점은 TargetRadius를 빼고,
 	// 메시 바디에 닿으면 표면에 붙어 멈춤). 전후 비교용.
 	static TAutoConsoleVariable<int32> CVarWarpToSurface(TEXT("knight.Combat.WarpToSurface"), 1,
-		TEXT("1 = attack warps stop StopDistance in front of the first target surface (movement capsule or mesh body) on the way (default). 0 = old rule (subtract TargetRadius for single points, stop touching a mesh body)."));
+		TEXT("1 = attack warps stop StopDistance in front of the first target surface (movement capsule or mesh body) on the way (default). 0 = old rule (subtract TargetRadius for single points, stop touching a mesh body)."),
+		ECVF_Cheat);
 }
 
 bool UknightCombatLibrary::DoesParryBuildPoise()

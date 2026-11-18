@@ -13,7 +13,8 @@
 namespace knightLookAt
 {
 	static TAutoConsoleVariable<int32> CVarEnabled(TEXT("knight.Anim.LookAt"), 1,
-		TEXT("1 = monsters turn their neck and head toward the target while idle or moving (knight Look At anim node), 0 = off."));
+		TEXT("1 = monsters turn their neck and head toward the target while idle or moving (knight Look At anim node), 0 = off."),
+		ECVF_Cheat);
 }
 
 void FAnimNode_knightLookAt::InitializeBoneReferences(const FBoneContainer& RequiredBones)

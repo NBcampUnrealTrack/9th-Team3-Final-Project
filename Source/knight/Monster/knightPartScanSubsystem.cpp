@@ -17,6 +17,7 @@ namespace
 	/** 마지막 이 비율 동안 링이 옅어진다. */
 	constexpr float ScanFadeFraction = 0.25f;
 
+#if !UE_BUILD_SHIPPING
 	FAutoConsoleCommandWithWorld PartScanCommand(
 		TEXT("knight.PartScan"),
 		TEXT("플레이어 위치에서 부위 탐지 스캔을 쏜다."),
@@ -29,7 +30,8 @@ namespace
 			{
 				Shell->StartScanFrom(PC->GetPawn());
 			}
-		}));
+		}),
+		ECVF_Cheat);
 
 	FAutoConsoleCommandWithWorldAndArgs PartShellLockCommand(
 		TEXT("knight.PartShellLock"),
@@ -42,7 +44,8 @@ namespace
 			{
 				Subsystem->ForEachShell([Index](UknightMonsterPartShellComponent& Shell) { Shell.DebugLockShellPart(Index); });
 			}
-		}));
+		}),
+		ECVF_Cheat);
 
 	FAutoConsoleCommandWithWorldAndArgs PartShellParamCommand(
 		TEXT("knight.PartShellParam"),
@@ -56,7 +59,9 @@ namespace
 				const float Value = FCString::Atof(*Args[1]);
 				Subsystem->ForEachShell([Name, Value](UknightMonsterPartShellComponent& Shell) { Shell.DebugSetMaterialScalar(Name, Value); });
 			}
-		}));
+		}),
+		ECVF_Cheat);
+#endif
 }
 
 void UknightPartScanSubsystem::RegisterShell(UknightMonsterPartShellComponent* Shell)
