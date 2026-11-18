@@ -1,7 +1,6 @@
 #include "Tutorial/knightTutorialMonsterComponent.h"
 
 #include "AbilitySystemComponent.h"
-#include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
 #include "AbilitySystemGlobals.h"
 #include "knight.h"
 #include "TimerManager.h"
@@ -16,6 +15,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterDefinition.h"
+#include "Monster/knightMonsterTargetingComponent.h"
 #include "System/knightGameplayTags.h"
 
 namespace knightTutorialMonsterTags
@@ -136,7 +136,8 @@ void UknightTutorialMonsterComponent::TickComponent(float DeltaTime, ELevelTick 
 			.AddUObject(this, &ThisClass::HandleEnragedChanged);
 		ApplyAllowTags(bGuidedPractice ? FGameplayTagContainer() : AttackAllowTags);
 		SetAIEnabled(bAIEnabled);
-		SetLastStandEnabled(bGuidedPractice || bLastStandOnStart);
+		// The map can configure the encounter before the ASC has finished initialization.
+		SetLastStandEnabled(bLastStandConfigured ? bLastStand : bLastStandOnStart);
 	}
 	BindPlayer();
 
@@ -279,6 +280,7 @@ void UknightTutorialMonsterComponent::Resume()
 
 void UknightTutorialMonsterComponent::SetLastStandEnabled(bool bEnabled)
 {
+	bLastStandConfigured = true;
 	bLastStand = bEnabled;
 	if (UAbilitySystemComponent* const ASC = GetASC())
 	{
@@ -354,15 +356,32 @@ void UknightTutorialMonsterComponent::HandleEnragedChanged(const FGameplayTag Ta
 	}
 }
 
-void UknightTutorialMonsterComponent::SetGuidedPractice(bool bEnabled)
+void UknightTutorialMonsterComponent::PrepareForBriefing()
 {
-	bGuidedPractice = bEnabled;
-	if (bEnabled)
+	if (bGuidedPractice) return;
+	bGuidedPractice = true;
+	SetAIEnabled(false);
+	SetAllowedAttacks({});
+	SetLastStandEnabled(false);
+	if (auto* ASC = GetASC()) ASC->AddLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+}
+
+void UknightTutorialMonsterComponent::BeginFreePractice()
+{
+	if (!bGuidedPractice) return;
+	bGuidedPractice = false;
+	if (auto* ASC = GetASC()) ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+	AllowAllAttacks();
+	// The tunnel cinematic has already played the first-encounter roar.
+	if (auto* Monster = GetMonster()) Monster->MarkEntrancePresented();
+}
+
+void UknightTutorialMonsterComponent::EngagePlayer(APawn& Player)
+{
+	if (auto* Monster = GetMonster(); Monster && !Monster->IsDead())
 	{
-		if (!FinishAbilityClass) FinishAbilityClass = UknightGameplayAbility_WeaponSkill::StaticClass();
-		SetAIEnabled(false);
-		SetAllowedAttacks({});
-		SetLastStandEnabled(true);
+		Monster->GetTargetingComponent()->NotifyPerceived(&Player, true);
+		SetAIEnabled(true);
 	}
 }
 

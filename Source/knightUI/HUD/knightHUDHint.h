@@ -6,11 +6,9 @@
 #include "knightHUDHint.generated.h"
 
 class UCommonTextBlock;
+class UknightTutorialBindings;
 
-/**
- * Hint box at the right of the HUD, above the repair kits: a key and what it does ("[F] 퍼펙트 가드"). Hidden until
- * ShowHint; meant for the tutorial. Widgets are found by name: Txt_HintKey and Txt_HintBody.
- */
+/** The tutorial uses the upper-right HUD for movement controls and a contextual repair reminder. */
 UCLASS(Abstract, Blueprintable, meta=(DisableNativeTick))
 class KNIGHTUI_API UknightHUDHint : public UUserWidget
 {
@@ -35,8 +33,14 @@ protected:
 	TObjectPtr<UCommonTextBlock> Txt_HintBody;
 
 private:
+	void PrepareTutorialHint();
 	void RefreshTutorialHint();
+	float GetRepairHintOpacity(double Now);
+	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> ObjectiveBindings;
+	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> RepairBindings;
 	FTimerHandle TutorialTimer;
-	FString LastBody, LastKeys;
+	double TunnelHintStart = -1.;
+	double RepairStartTime = -1.0;
+	double RepairEndTime = 0.0;
 	FTSTicker::FDelegateHandle HideTicker;
 };

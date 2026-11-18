@@ -50,7 +50,7 @@ namespace knightRaidFinish
 }
 
 bool UknightRaidFinishPresentation::Start(AknightMonsterCharacterBase& InMonster, APlayerController& InPlayerController, AknightRaidGameState& InRaidState,
-	const FknightRaidFinishSettings& InSettings)
+	const FknightRaidFinishSettings& InSettings, bool bFindClearShotAngles)
 {
 	UWorld* const World = InMonster.GetWorld();
 	if (!World || !InSettings.bEnabled || !InPlayerController.GetPawn() || InSettings.Shots.IsEmpty())
@@ -62,6 +62,8 @@ bool UknightRaidFinishPresentation::Start(AknightMonsterCharacterBase& InMonster
 	PlayerController = &InPlayerController;
 	RaidState = &InRaidState;
 	DeathGameTime = World->GetTimeSeconds();
+	bFindClearAngles = bFindClearShotAngles;
+	LastGameplayEye = InPlayerController.PlayerCameraManager ? InPlayerController.PlayerCameraManager->GetCameraLocation() : InPlayerController.GetPawn()->GetPawnViewLocation();
 
 	const USkeletalMeshComponent* const Mesh = InMonster.GetMesh();
 	const FBoxSphereBounds Bounds = Mesh ? knightRaidFinish::GetBoneBounds(*Mesh) : FBoxSphereBounds(InMonster.GetActorLocation(), FVector(300.f), 300.f);
@@ -237,25 +239,48 @@ void UknightRaidFinishPresentation::UpdateShot()
 	// 컷이 바뀌면 바라보는 점을 바로 옮기고, 컷 안에서는 떨어지는 몸을 부드럽게 따라간다.
 	const FVector Wanted = GetBodyCenter() + FVector::UpVector * Shot.FocusHeight * BodyHalfHeight;
 	const float RealDelta = FMath::Max(FApp::GetDeltaTime(), 0.f);
-	Focus = Index != ShotIndex ? Wanted : FMath::VInterpTo(Focus, Wanted, RealDelta, 6.f);
+	const bool bNewShot = Index != ShotIndex;
+	Focus = bNewShot ? Wanted : FMath::VInterpTo(Focus, Wanted, RealDelta, 6.f);
 	ShotIndex = Index;
 
-	const FVector Direction = FRotator(Shot.Pitch, MonsterYaw + Shot.Yaw + Shot.DriftYaw * Alpha, 0.f).Vector();
-	FVector Location = Focus + Direction * BodyRadius * Shot.Distance * (1.f - Shot.DriftIn * Alpha);
-	// 벽·지형에 가리면 그 앞으로 당긴다.
-	if (UWorld* const World = Target->GetWorld())
+	UWorld* const World = Target->GetWorld();
+	const APawn* const Player = PlayerController.IsValid() ? PlayerController->GetPawn() : nullptr;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightFinishCamera), bFindClearAngles, Target);
+	Params.AddIgnoredActor(Player);
+	const float Distance = BodyRadius * Shot.Distance * (1.f - Shot.DriftIn * Alpha);
+	auto ClearEye = [&](float Offset)
 	{
-		FCollisionQueryParams Params(SCENE_QUERY_STAT(knightFinishCamera), false, Target);
-		if (const APlayerController* const PC = PlayerController.Get())
-		{
-			Params.AddIgnoredActor(PC->GetPawn());
-		}
+		const FVector Direction = FRotator(Shot.Pitch, MonsterYaw + Shot.Yaw + Shot.DriftYaw * Alpha + Offset, 0.f).Vector();
+		const FVector Eye = Focus + Direction * Distance;
 		FHitResult Hit;
-		if (World->SweepSingleByChannel(Hit, Focus, Location, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(20.f), Params))
+		return World && World->SweepSingleByChannel(Hit, Focus, Eye, FQuat::Identity, ECC_Camera,
+			FCollisionShape::MakeSphere(20.f), Params) ? Hit.Location : Eye;
+	};
+	if (bFindClearAngles && bNewShot)
+	{
+		// Keep the cut wide enough to see the fall when the authored angle runs into a tunnel wall.
+		// Choose once per cut so moving bones and wall edges cannot flip the camera mid-shot.
+		float BestScore = -1.f;
+		for (int32 I = 0; I < 16; ++I)
 		{
-			Location = Hit.Location;
+			const float Offset = FRotator::NormalizeAxis(I * 22.5f);
+			const FVector Eye = ClearEye(Offset);
+			float Score = FVector::Distance(Focus, Eye) / FMath::Max(1.f, Distance) - FMath::Abs(Offset) / 1800.f;
+			if (Player && FMath::PointDistToSegment(Player->GetPawnViewLocation(), Focus, Eye) < Player->GetSimpleCollisionRadius() + 35.f)
+				Score -= 0.25f;
+			if (Score > BestScore)
+			{
+				BestScore = Score;
+				ClearYawOffset = Offset;
+			}
 		}
 	}
+	FVector Location = ClearEye(ClearYawOffset);
+	// If the corpse is wedged under level geometry, the player's last actual camera is a known playable viewpoint.
+	if (bFindClearAngles && FVector::DistSquared(Focus, Location) < FMath::Square(BodyRadius * .9f))
+		Location = LastGameplayEye;
+	if (bFindClearAngles && bNewShot)
+		UE_LOG(Logknight, Verbose, TEXT("Finish presentation: shot %d, yaw offset %.1f, camera %.0f cm from target."), Index + 1, ClearYawOffset, FVector::Distance(Focus, Location));
 	Camera->SetActorLocationAndRotation(Location, (Focus - Location).Rotation());
 	Camera->GetCameraComponent()->SetFieldOfView(Shot.FieldOfView);
 }

@@ -67,13 +67,14 @@ UknightHUDFinishBanner::UknightHUDFinishBanner(const FObjectInitializer& ObjectI
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
-void UknightHUDFinishBanner::Setup(const FText& InTargetName, float InClearTime, float InBannerTime, bool bInFailure, const FText& InFailStatus)
+void UknightHUDFinishBanner::Setup(const FText& InTargetName, float InClearTime, float InBannerTime, bool bInFailure, const FText& InFailStatus, const FText& InSuccessLabel)
 {
 	TargetName = InTargetName;
 	ClearTime = InClearTime;
 	BannerTime = InBannerTime;
 	bFailure = bInFailure;
 	FailStatus = InFailStatus;
+	if (!InSuccessLabel.IsEmpty()) ConfirmLabel = InSuccessLabel;
 }
 
 void UknightHUDFinishBanner::BeginRise()

@@ -112,7 +112,9 @@ namespace
 		const UWorld* const World = Pawn && Pawn->IsPlayerControlled() ? Pawn->GetWorld() : nullptr;
 		const AknightRaidGameState* const Raid = World ? World->GetGameState<AknightRaidGameState>() : nullptr;
 		const EknightRaidPhase Phase = Raid ? Raid->GetRaidPhase() : EknightRaidPhase::None;
-		return Phase == EknightRaidPhase::Success || Phase == EknightRaidPhase::Returning;
+		// A tutorial victory is presented while its reward snapshot is being saved.
+		return Phase == EknightRaidPhase::Success || Phase == EknightRaidPhase::Returning
+			|| (Raid && Raid->GetFinishStage() != EknightRaidFinishStage::None);
 	}
 }
 

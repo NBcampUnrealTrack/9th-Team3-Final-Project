@@ -21,6 +21,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Progression/knightProgressionSubsystem.h"
+#include "Quest/KnightProgressionIds.h"
 #include "Raid/knightRaidDefinition.h"
 #include "Raid/knightRaidGameMode.h"
 #include "Raid/knightRaidSubsystem.h"
@@ -224,6 +225,14 @@ void UknightRaidResultScreen::HandleReturnClicked()
 	{
 		RaidMode->RequestReturnToLobby();
 	}
+	else if (auto* Flow = GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>(); Flow && Flow->IsInTutorial())
+	{
+		if (!Flow->ConfirmTutorialResult())
+		{
+			bReturnRequested = false;
+			Btn_Return->SetIsEnabled(true);
+		}
+	}
 	else
 	{
 		// Shown outside a raid (console test): nothing to travel from.
@@ -309,9 +318,10 @@ void UknightRaidResultScreen::FillRewards(const FknightRaidResult& Result)
 			}
 		}
 		else AddItems(Result.Rewards); // Existing development/direct-stage reports.
-		if (Result.MoneyEarned > 0)
+		const bool bTutorial = Result.StageId == KnightProgressionIds::TutorialStage;
+		if (Result.MoneyEarned > 0 || bTutorial)
 		{
-			AddRewardRow(FText::Format(LOCTEXT("MoneyReward", "획득 돈  +{0}"),
+			AddRewardRow(FText::Format(bTutorial ? LOCTEXT("TutorialGoldReward", "획득 골드  +{0}") : LOCTEXT("MoneyReward", "획득 돈  +{0}"),
 				FText::AsNumber(Result.MoneyEarned)), nullptr);
 		}
 		if (Result.FirstBossSocketSlotsEarned > 0)

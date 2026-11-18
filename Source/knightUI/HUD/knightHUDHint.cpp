@@ -1,70 +1,127 @@
 #include "HUD/knightHUDHint.h"
 
 #include "CommonTextBlock.h"
-#include "CommonInputSubsystem.h"
-#include "EnhancedInputSubsystems.h"
-#include "Input/knightInputConfig.h"
+#include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Components/Border.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/SizeBox.h"
+#include "Components/VerticalBox.h"
+#include "Engine/Font.h"
+#include "GameFramework/Pawn.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "AbilitySystem/Attributes/knightAttributeSet.h"
+#include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "Character/knightPartHealthComponent.h"
+#include "System/knightGameplayTags.h"
+#include "Tutorial/KnightTutorialBindings.h"
+#include "Engine/World.h"
 #include "Tutorial/KnightTutorialGameMode.h"
-#include "knightCharacter.h"
 #include "TimerManager.h"
 
 void UknightHUDHint::NativeConstruct()
 {
 	Super::NativeConstruct();
 	SetVisibility(ESlateVisibility::Collapsed);
-	if (GetWorld() && GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
+	if (auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr)
 	{
+		PrepareTutorialHint();
+		Tutorial->OnLessonPopupChanged.AddUObject(this, &ThisClass::RefreshTutorialHint);
 		RefreshTutorialHint();
-		GetWorld()->GetTimerManager().SetTimer(TutorialTimer, this, &ThisClass::RefreshTutorialHint, 0.15f, true);
+		GetWorld()->GetTimerManager().SetTimer(TutorialTimer, this, &ThisClass::RefreshTutorialHint, 0.05f, true);
 	}
+}
+
+void UknightHUDHint::PrepareTutorialHint()
+{
+	if (UCanvasPanelSlot* Placement = Cast<UCanvasPanelSlot>(Slot))
+	{
+		Placement->SetAnchors(FAnchors(1.f, 0.f));
+		Placement->SetAlignment(FVector2D(1.f, 0.f));
+		Placement->SetPosition(FVector2D(-40.f, 36.f));
+		Placement->SetAutoSize(true);
+	}
+	if (ObjectiveBindings) return;
+	UBorder* Panel = Cast<UBorder>(GetRootWidget());
+	if (!ensure(Panel)) return;
+	if (Txt_HintBody)
+	{
+		Txt_HintBody->SetText(FText::GetEmpty());
+		Txt_HintBody->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (Txt_HintKey) Txt_HintKey->SetVisibility(ESlateVisibility::Collapsed);
+	auto* Font = LoadObject<UFont>(nullptr, TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR"));
+	const FSlateFontInfo BindingFont(Font, 16, TEXT("Medium"));
+	Panel->SetBrush(FSlateRoundedBoxBrush(FLinearColor(.014f,.016f,.019f,.87f), 3.f,
+		FLinearColor(.20f,.22f,.24f,.85f), 1.f));
+	Panel->SetPadding(FMargin(16.f, 12.f));
+	auto* Width = WidgetTree->ConstructWidget<USizeBox>();
+	Width->SetWidthOverride(212.f);
+	Panel->SetContent(Width);
+	auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
+	Width->SetContent(Column);
+	ObjectiveBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("ObjectiveBindings"));
+	Column->AddChildToVerticalBox(ObjectiveBindings);
+	const FGameplayTag Jump = FGameplayTag::RequestGameplayTag(TEXT("InputTag.Jump"));
+	ObjectiveBindings->SetControls({{knightGameplayTags::InputTag_Move, INVTEXT("이동")}, {Jump, INVTEXT("점프")}}, BindingFont);
+	RepairBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("RepairBindings"));
+	Column->AddChildToVerticalBox(RepairBindings);
+	RepairBindings->SetControls({{knightGameplayTags::InputTag_Item_Use, INVTEXT("수리 키트 사용")}}, BindingFont);
+	RepairBindings->SetVisibility(ESlateVisibility::Collapsed);
 }
 
 void UknightHUDHint::RefreshTutorialHint()
 {
 	auto* Mode = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>();
-	auto* Character = Cast<AknightCharacter>(GetOwningPlayerPawn());
-	auto* LP = GetOwningLocalPlayer();
-	if (!Mode || !Character || !LP) return;
-	auto* Input = LP->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
-	auto* Common = LP->GetSubsystem<UCommonInputSubsystem>();
-	const auto* Config = Character->GetKnightInputConfig();
-	const bool bPad = Common && Common->GetCurrentInputType() == ECommonInputType::Gamepad;
-	FString Body;
-	TArray<FGameplayTag> Actions;
-	Mode->GetHint(Body, Actions);
-	TArray<FString> Keys;
-	if (Config && Input)
+	if (!Mode || !Mode->HasPracticeFeedback() || !ObjectiveBindings || !GetOwningPlayerPawn())
 	{
-		for (auto Tag : Actions)
-		{
-			auto* Action = Config->FindNativeInputActionForTag(Tag, false);
-			if (!Action) Action = Config->FindAbilityInputActionForTag(Tag, false);
-			TArray<FString> Labels;
-			if (Action)
-			{
-				for (const FKey& Key : Input->QueryKeysMappedToAction(Action))
-				{
-					if (Key.IsGamepadKey() == bPad) Labels.AddUnique(Key.GetDisplayName().ToString());
-				}
-			}
-			Keys.Add(Labels.IsEmpty() ? TEXT("미지정") : FString::Join(Labels, TEXT("/")));
-		}
+		HideHint();
+		return;
 	}
-	FString KeyLine = FString::Join(Keys, TEXT(" · "));
-	if (Body != LastBody || KeyLine != LastKeys)
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bTunnel = Mode->GetLesson() == EKnightLesson::Tunnel;
+	const float RepairOpacity = Mode->GetLesson() == EKnightLesson::Battle ? GetRepairHintOpacity(Now) : 0.f;
+	ObjectiveBindings->SetVisibility(bTunnel ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	RepairBindings->SetVisibility(RepairOpacity > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	SetVisibility(bTunnel || RepairOpacity > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (bTunnel && TunnelHintStart < 0.) TunnelHintStart = Now;
+	SetRenderOpacity(bTunnel ? FMath::Clamp(float((Now - TunnelHintStart) / .18), 0.f, 1.f) : RepairOpacity);
+}
+
+float UknightHUDHint::GetRepairHintOpacity(double Now)
+{
+	// Show one optional repair reminder per visit, using the same damage and stock conditions as the kit.
+	if (RepairStartTime >= 0. && Now >= RepairEndTime) return 0.f;
+	APawn* Player = GetOwningPlayerPawn();
+	const auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
+	const auto* Core = ASC ? ASC->GetSet<UknightCoreAttributeSet>() : nullptr;
+	const auto* Mech = ASC ? ASC->GetSet<UknightAttributeSet>() : nullptr;
+	if (!Core || !Mech) return 0.f;
+	const auto* Parts = Player->FindComponentByClass<UknightPartHealthComponent>();
+	const bool NeedsRepair = Core->GetHealth() > 0.f && (Core->GetHealth() < Core->GetMaxHealth() || (Parts && Parts->HasDamagedPart()));
+	const bool CanRemind = NeedsRepair && Mech->GetRepairKitCount() >= 1.f && !ASC->HasMatchingGameplayTag(knightGameplayTags::State_Repairing);
+	if (RepairStartTime < 0.)
 	{
-		LastBody = Body; LastKeys = KeyLine;
-		ShowHint(FText::FromString(KeyLine), FText::FromString(Body));
+		if (!CanRemind) return 0.f;
+		RepairStartTime = Now;
+		RepairEndTime = Now + 8.;
 	}
+	if (!CanRemind) RepairEndTime = FMath::Min(RepairEndTime, Now + .2);
+	return FMath::Clamp(float(FMath::Min(Now - RepairStartTime, RepairEndTime - Now) / .2), 0.f, 1.f);
 }
 
 void UknightHUDHint::NativeDestruct()
 {
 	FTSTicker::RemoveTicker(HideTicker);
 	HideTicker.Reset();
-	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(TutorialTimer);
-	LastBody.Reset();
-	LastKeys.Reset();
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(TutorialTimer);
+		if (auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
+			Tutorial->OnLessonPopupChanged.RemoveAll(this);
+	}
+	TunnelHintStart = RepairStartTime = -1.;
 	Super::NativeDestruct();
 }
 

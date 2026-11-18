@@ -6,6 +6,7 @@
 #include "knightTutorialMonsterComponent.generated.h"
 
 class AknightMonsterCharacterBase;
+class APawn;
 class UAbilitySystemComponent;
 class UGameplayAbility;
 struct FAbilityEndedData;
@@ -38,8 +39,9 @@ class KNIGHT_API UknightTutorialMonsterComponent : public UActorComponent
 public:
 	UknightTutorialMonsterComponent();
 
-	// Only the tutorial director enables guided practice on its placed monster.
-	void SetGuidedPractice(bool bEnabled);
+	void PrepareForBriefing();
+	void BeginFreePractice();
+	void EngagePlayer(APawn& Player);
 	bool IsGuidedPractice() const { return bGuidedPractice; }
 	bool HasConfirmedFinisher() const { return bFinishing; }
 	void HoldKnockdown(bool bHold) { bHoldKnockdown = bHold; }
@@ -198,5 +200,6 @@ private:
 	bool bFrozen = false;
 	float FrozenRestoreDilation = 1.f;
 	bool bLastStand = false;
+	bool bLastStandConfigured = false;
 	bool bExhaustedForFinish = false;
 };
