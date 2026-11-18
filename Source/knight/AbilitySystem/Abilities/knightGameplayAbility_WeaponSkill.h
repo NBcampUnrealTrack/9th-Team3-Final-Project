@@ -67,7 +67,7 @@ enum class EknightSkillStance : uint8
  * HUD는 GetSkillForStance / GetCurrentSkill로 스킬을 찾아 이름·아이콘·남은 쿨다운을 읽는다.
  *
  * 스킬 연출(Skill|FX, 차지 공격보다 눈에 띄게): 발동하면 칼에 검신 이펙트(SkillBladeEffect), 발밑에 오라(SkillBodyAura),
- * 칼날에 휘두르기 궤적(SkillSwingTrail)이 붙고, 내려찍는 순간(몽타주의 첫 Ground Impact·Melee Area·Melee Trace 노티파이 위치)
+ * 칼날에 휘두르기 궤적(SkillSwingTrail)이 붙고, 내려찍는 순간(몽타주의 첫 Ground Impact, 없으면 Melee Area, 없으면 Melee Trace 끝 위치)
  * 칼끝 아래 땅에 ImpactEffects가 터지며 잠깐 슬로모션(ImpactSlowMo*)이 걸린다. 오라·궤적은 그때 꺼지고 검신은 조금 더 남는다.
  * 슈퍼아머(State.SuperArmor) 동안 몸에 겹치기 머티리얼(SuperArmorOverlayMaterial)을 입힌다. 비운 칸은 쓰지 않는다.
  */
@@ -220,7 +220,7 @@ private:
 	bool GetBladeAttach(const UMeshComponent* WeaponMesh, FVector& OutCenter, FRotator& OutRotation, float& OutLength) const;
 	/** 칼날 가운데에 칼날 방향(이펙트 +Z)으로 붙이고 User.SwordLength를 칼날 길이로 넣은 뒤 켠다. */
 	UNiagaraComponent* SpawnOnBlade(UNiagaraSystem* System, const TMap<FName, float>& ParamScale) const;
-	/** 몽타주에서 처음 땅을 치는 위치(Ground Impact·Melee Area 노티파이, Melee Trace 시작). 없으면 -1. */
+	/** 몽타주에서 땅을 치는 위치: 첫 Ground Impact, 없으면 첫 Melee Area, 없으면 첫 Melee Trace가 끝나는 위치. 없으면 -1. */
 	static float FindImpactPosition(const UAnimMontage* Montage);
 
 	UPROPERTY(Transient)
