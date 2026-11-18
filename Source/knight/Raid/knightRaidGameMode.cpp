@@ -143,7 +143,7 @@ void AknightRaidGameMode::StartPlay()
 	}
 
 	// 월드가 안정될 때까지 로딩 화면(단계 None)과 일시정지를 유지한 뒤 출격한다.
-	if (bHoldLoadingUntilReady)
+	if (bHoldLoadingUntilReady || !IsAutomaticEntranceReady())
 	{
 		LoadingHoldStartTime = FPlatformTime::Seconds();
 		if (AknightRaidGameState* const RaidState = GetRaidGameState())
@@ -157,6 +157,15 @@ void AknightRaidGameMode::StartPlay()
 	{
 		BeginDeploy();
 	}
+}
+
+bool AknightRaidGameMode::IsAutomaticEntranceReady() const
+{
+	if (!IsBossEncounterPending() || !RaidDefinition->Entrance->bStartOnRaidReady) return true;
+	const APlayerController* PC = GetWorld()->GetFirstPlayerController();
+	const auto* Boss = TargetMonsters.IsEmpty() ? nullptr : TargetMonsters[0].Get();
+	return PC && Cast<AknightCharacter>(PC->GetPawn()) && PC->PlayerCameraManager && PC->GetViewTarget()
+		&& Boss && Boss->GetMesh() && Boss->GetMesh()->IsRegistered();
 }
 
 bool AknightRaidGameMode::TickLoadingHold(float DeltaTime)
@@ -173,8 +182,9 @@ bool AknightRaidGameMode::TickLoadingHold(float DeltaTime)
 	// Any load still in flight (preloaded cues, camera screen effects, combat music) would be waited for by the first
 	// synchronous load after the raid starts, so it stalls a frame the player sees.
 	const int32 AsyncPackages = GetNumAsyncPackages();
-	const bool bReady = Elapsed >= MinLoadingHoldTime && StreamingResources <= MaxStreamingResources
+	const bool bResourcesReady = Elapsed >= MinLoadingHoldTime && StreamingResources <= MaxStreamingResources
 		&& ShaderJobs == 0 && BundledPSOs == 0 && PrecacheRequests == 0 && ActivePSOTasks == 0 && AsyncPackages == 0;
+	const bool bReady = IsAutomaticEntranceReady() && (!bHoldLoadingUntilReady || bResourcesReady);
 	if (!bReady)
 	{
 		if (AknightRaidGameState* const RaidState = GetRaidGameState())
@@ -223,19 +233,24 @@ void AknightRaidGameMode::BeginDeploy()
 {
 	if (IsBossEncounterPending())
 	{
-		for (TActorIterator<AknightRaidIntroTrigger> It(GetWorld()); It; ++It)
+		const auto& Intro = *RaidDefinition->Entrance;
+		// The flight profile also uses the volume as its authored landing anchor.
+		const bool bNeedsTrigger = !Intro.bStartOnRaidReady || Intro.Flight;
+		if (bNeedsTrigger)
 		{
-			EntranceTrigger = *It;
-			break;
+			for (TActorIterator<AknightRaidIntroTrigger> It(GetWorld()); It; ++It)
+			{
+				EntranceTrigger = *It;
+				break;
+			}
 		}
-		if (!EntranceTrigger || TargetMonsters.IsEmpty() || !TargetMonsters[0].IsValid())
+		if ((bNeedsTrigger && !EntranceTrigger) || TargetMonsters.IsEmpty() || !TargetMonsters[0].IsValid())
 		{
-			UE_LOG(Logknight, Error, TEXT("Boss entrance requires a placed approach trigger and boss; returning safely to lobby."));
+			UE_LOG(Logknight, Error, TEXT("Missing boss or required entrance anchor for %s; returning to lobby."), *Intro.GetName());
 			ReturnToMainMenu();
 			return;
 		}
 		auto& Boss = *TargetMonsters[0].Get();
-		const auto& Intro = *RaidDefinition->Entrance;
 		EntranceCombatTransform = Boss.GetActorTransform();
 		if (Intro.Flight)
 		{
@@ -255,6 +270,11 @@ void AknightRaidGameMode::BeginDeploy()
 		else
 		{
 			Boss.SetActorLocation(AknightRaidIntroDirector::FindWalkStart(Boss, Intro), false, nullptr, ETeleportType::TeleportPhysics);
+		}
+		if (Intro.bStartOnRaidReady)
+		{
+			StartBossEntrance(*GetWorld()->GetFirstPlayerController());
+			return;
 		}
 		if (Intro.bVisibleOnApproach)
 		{
@@ -309,7 +329,10 @@ void AknightRaidGameMode::RegisterTargetMonster(AknightMonsterCharacterBase* Mon
 		return;
 	}
 	TargetMonsters.Add(Monster);
-	if (IsBossEncounterPending()) HeldBosses.AddDefaulted_GetRef().Hide(*Monster);
+	if (IsBossEncounterPending())
+	{
+		HeldBosses.AddDefaulted_GetRef().Begin(*Monster, !RaidDefinition->Entrance->bStartOnRaidReady);
+	}
 	Monster->OnMonsterDefeated.AddUniqueDynamic(this, &ThisClass::HandleMonsterDefeated);
 	if (UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent())
 	{
@@ -857,10 +880,15 @@ bool AknightRaidGameMode::TryStartBossEntrance(AknightRaidIntroTrigger* Trigger,
 	if (!IsBossEncounterPending() || EntranceDirector || Trigger != EntranceTrigger || !Trigger
 		|| !State || State->GetRaidPhase() != EknightRaidPhase::Approach || !PC || PC->GetPawn() != Player
 		|| GetWorld()->IsPaused() || !Trigger->ContainsPlayer(Player)) return false;
-	AknightMonsterCharacterBase* Boss = TargetMonsters.IsEmpty() ? nullptr : TargetMonsters[0].Get();
-	if (!Boss) return false;
 	// Consume the volume before callbacks/overlap changes can re-enter this path.
 	Trigger->Disarm();
+	return StartBossEntrance(*PC);
+}
+
+bool AknightRaidGameMode::StartBossEntrance(APlayerController& PC)
+{
+	AknightMonsterCharacterBase* Boss = TargetMonsters.IsEmpty() ? nullptr : TargetMonsters[0].Get();
+	if (!IsBossEncounterPending() || EntranceDirector || !Boss) return false;
 	for (auto& Hold : HeldBosses) Hold.RestoreSimulation();
 	FActorSpawnParameters Spawn; Spawn.ObjectFlags |= RF_Transient;
 	EntranceDirector = GetWorld()->SpawnActor<AknightRaidIntroDirector>(Spawn);
@@ -868,7 +896,7 @@ bool AknightRaidGameMode::TryStartBossEntrance(AknightRaidIntroTrigger* Trigger,
 	{
 		EntranceDirector->OnDone = [WeakThis = TWeakObjectPtr<AknightRaidGameMode>(this)]
 		{ if (WeakThis.IsValid()) WeakThis->HandleEntranceDone(); };
-		if (EntranceDirector->Start(*Boss, *PC, *RaidDefinition->Entrance, EntranceCombatTransform))
+		if (EntranceDirector->Start(*Boss, PC, *RaidDefinition->Entrance, EntranceCombatTransform))
 		{
 			// Start initializes pose/camera, input and HUD before revealing anything in this frame.
 			for (auto& Hold : HeldBosses) Hold.Reveal();
@@ -876,7 +904,7 @@ bool AknightRaidGameMode::TryStartBossEntrance(AknightRaidIntroTrigger* Trigger,
 			return true;
 		}
 	}
-	UE_LOG(Logknight, Error, TEXT("Approach cinematic initialization failed; returning safely to lobby."));
+	UE_LOG(Logknight, Error, TEXT("Boss cinematic initialization failed; returning safely to lobby."));
 	ReturnToMainMenu();
 	return false;
 }

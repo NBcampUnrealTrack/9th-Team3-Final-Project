@@ -69,6 +69,37 @@ struct FRun
 	bool bCheckedFlight = false;
 	bool bCheckedRise = false, bCheckedLanding = false;
 	bool bSentSkip = false;
+	bool bSampledBeforeIntro = false;
+	bool ExpectsAutomaticEntrance() const
+	{
+		return Quest == TEXT("Quest_0001") || Quest == TEXT("Quest_Janyeol_Hard")
+			|| Quest == TEXT("Quest_0002") || Quest == TEXT("Quest_Janhyang_Hard");
+	}
+	bool IsBossPresented() const
+	{
+		if (!Boss.IsValid()) return false;
+		const auto* Mesh = Boss->GetMesh();
+		bool bVisible = !Boss->IsHidden() && Mesh->GetVisibleFlag() && !Mesh->bHiddenInGame;
+		UE_LOG(LogTemp, Display, TEXT("BossIntroCheck presentation %s hidden=%d meshVisible=%d meshHidden=%d targetable=%d collision=%d"),
+			*Boss->GetName(), Boss->IsHidden(), Mesh->GetVisibleFlag(), Mesh->bHiddenInGame, Boss->IsTargetable(), Boss->GetActorEnableCollision());
+		TArray<AActor*> AttachedActors;
+		Boss->GetAttachedActors(AttachedActors, true, true);
+		for (const AActor* Actor : AttachedActors)
+			if (Actor->IsHidden()) UE_LOG(LogTemp, Display, TEXT("BossIntroCheck hidden attached actor: %s"), *Actor->GetClass()->GetName());
+		TArray<USceneComponent*> Children;
+		Boss->GetRootComponent()->GetChildrenComponents(true, Children);
+		for (const auto* Child : Children)
+		{
+			const auto* Attachment = Cast<UMeshComponent>(Child);
+			if (!Attachment || Attachment == Mesh || !Attachment->GetVisibleFlag()) continue;
+			const auto* Defaults = CastChecked<UMeshComponent>(Attachment->GetArchetype());
+			if (Defaults->bHiddenInGame) continue;
+			bVisible &= !Attachment->bHiddenInGame && !Attachment->GetOwner()->IsHidden();
+			UE_LOG(LogTemp, Display, TEXT("BossIntroCheck attached mesh %s hidden=%d owner=%s hidden=%d"),
+				*Attachment->GetName(), Attachment->bHiddenInGame, *Attachment->GetOwner()->GetName(), Attachment->GetOwner()->IsHidden());
+		}
+		return bVisible;
+	}
 	FString Trajectory;
 	TWeakObjectPtr<ACineCameraActor> SideCamera;
 	FTransform Final;
@@ -127,6 +158,8 @@ struct FRun
 			FText Reason; const bool OK=F->RequestStartQuest(FName(*Quest),Reason);
 			Check(OK,TEXT("actual quest navigation accepted"));
 			if(!OK){UE_LOG(LogTemp,Error,TEXT("BossIntroCheck launch: %s"),*Reason.ToString());return Finish();}
+			bSampledBeforeIntro = false;
+			bSentSkip = false;
 			Step=Quest==TEXT("Quest_0004")?30:2;return true;
 		}
 		if(Step==30)
@@ -145,6 +178,33 @@ struct FRun
 			Next=FPlatformTime::Seconds()+1.;Step=32;return true;
 		}
 		if(Step==32){if(FPlatformTime::Seconds()<Next)return true;return Finish();}
+		if (Step == 2 && ExpectsAutomaticEntrance())
+		{
+			if (!GM || !GS || !PC || !PC->GetPawn() || GM->GetTargetMonsters().IsEmpty()) return true;
+			Boss = GM->GetTargetMonsters()[0];
+			if (GS->GetRaidPhase() == EknightRaidPhase::None)
+			{
+				if (!bSampledBeforeIntro)
+				{
+					bSampledBeforeIntro = true;
+					PlayerStart = PC->GetPawn()->GetActorLocation();
+					Check(IsBossPresented() && !Boss->GetActorEnableCollision() && !Boss->IsTargetable(),
+						TEXT("real boss and attachments visible at map entry with combat gated"));
+				}
+				return true;
+			}
+			Check(GS->GetRaidPhase() == EknightRaidPhase::Deploy && GM->GetBossEntrance(),
+				TEXT("real quest starts director immediately after preparation without an approach phase"));
+			if (!GM->GetBossEntrance()) return Finish();
+			Check(bSampledBeforeIntro && FVector::Dist2D(PlayerStart, PC->GetPawn()->GetActorLocation()) < 1.f
+				&& PC->GetPawn()->GetPendingMovementInputVector().IsNearlyZero(), TEXT("player stayed at spawn without movement input"));
+			Trigger.Reset();
+			for (TActorIterator<AknightRaidIntroTrigger> It(W); It; ++It) { Trigger = *It; break; }
+			Check(GM->GetRaidDefinition()->Entrance->bStartOnRaidReady && IsBossPresented() && !Boss->GetActorEnableCollision()
+				&& !Boss->IsTargetable() && PC->GetViewTarget() != PC->GetPawn(), TEXT("cinematic camera and visible boss with combat gated"));
+			Check(!GM->TryStartBossEntrance(Trigger.Get(), Cast<AknightCharacter>(PC->GetPawn())), TEXT("old approach request cannot restart automatic director"));
+			Step = 22;
+		}
 		if(Step==2)
 		{
 			if(!PC||!GM||!GS||GS->GetRaidPhase()!=EknightRaidPhase::Approach)return true;
@@ -246,6 +306,8 @@ struct FRun
 			if(!PC||!GM||!GM->GetBossEntrance()||!GS||!GS->IsIntroPlaying())return true;
 			if(auto* Loading=GI->GetSubsystem<ULoadingScreenManager>(); Loading&&Loading->GetLoadingScreenDisplayStatus())return true;
 			Boss=GM->GetTargetMonsters()[0]; Final=GM->GetBossEntrance()->GetCombatTransform();
+			if (Round == 0 && ExpectsAutomaticEntrance())
+				FScreenshotRequest::RequestScreenshot(Out/TEXT("Entry.png"),true,false);
 			InitialHealth=Boss->GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute());
 			Check(!W->IsPaused()&&GS->GetRaidPhase()==EknightRaidPhase::Deploy&&GS->GetElapsedRaidTime()==0.f,TEXT("intro animates unpaused while raid clock remains zero"));
 			Check(!GM->RequestStartRaid()&&!UknightPauseMenu::CanOpen(W),TEXT("direct start and pause cannot bypass entrance"));
@@ -364,8 +426,8 @@ struct FRun
 			if(GS->GetRaidPhase()!=EknightRaidPhase::Explore&&GS->GetRaidPhase()!=EknightRaidPhase::Combat)return true;
 			if(IsRecording())FApp::SetUseFixedTimeStep(false);
 			if (SideCamera.IsValid()) { SideCamera->Destroy(); SideCamera.Reset(); }
-			if (Mode==TEXT("ArcCheck") && Round>0)
-				Check(bSentSkip,TEXT("airborne skip input dispatched"));
+			if ((Mode==TEXT("ArcCheck") && Round>0) || Round==1)
+				Check(bSentSkip,TEXT("skip input dispatched during the cinematic"));
 			Check(!GS->IsIntroPlaying()&&!PC->IsMoveInputIgnored()&&!PC->IsLookInputIgnored()&&!W->IsPaused(),TEXT("end/skip restores input and unpaused combat"));
 			Check(PC->GetViewTarget()==PC->GetPawn(),TEXT("player camera restored"));
 			Check(!Boss->IsHidden()&&Boss->GetActorEnableCollision()&&Boss->IsTargetable(),TEXT("combat restores boss visibility/collision/targetability"));
@@ -387,10 +449,14 @@ struct FRun
 		{
 			if(FPlatformTime::Seconds()<Next)return true;
 			Check(GS->GetElapsedRaidTime()>0.f&&!GM->GetBossEntrance(),TEXT("raid clock advances only after normal end or skip"));
-			const FVector Outward=(PlayerStart-Trigger->GetActorLocation()).GetSafeNormal();
-			PC->GetPawn()->SetActorLocation(Trigger->GetActorLocation()+Outward*(Trigger->GetDetectionRadius()+300.f));
-			PC->GetPawn()->SetActorLocation(Trigger->GetActorLocation()+Outward*(Trigger->GetDetectionRadius()-100.f));
-			Check(!GM->GetBossEntrance()&&!GS->IsIntroPlaying()&&Trigger->Detection->GetCollisionEnabled()==ECollisionEnabled::NoCollision,TEXT("test relocation outside/back inside consumed volume cannot replay"));
+			if (Trigger.IsValid())
+			{
+				const FVector Outward=(PlayerStart-Trigger->GetActorLocation()).GetSafeNormal();
+				PC->GetPawn()->SetActorLocation(Trigger->GetActorLocation()+Outward*(Trigger->GetDetectionRadius()+300.f));
+				PC->GetPawn()->SetActorLocation(Trigger->GetActorLocation()+Outward*(Trigger->GetDetectionRadius()-100.f));
+				Check(!GM->GetBossEntrance() && !GS->IsIntroPlaying() && !Trigger->ContainsPlayer(Cast<AknightCharacter>(PC->GetPawn())),
+					TEXT("test relocation outside/back inside original volume cannot replay"));
+			}
 			if(++Round>=(Mode==TEXT("Regression")?6:Mode==TEXT("ArcCheck")?4:Mode==TEXT("SideVideo")?1:2))
 			{
 				if(Mode!=TEXT("Matrix"))return Finish();
