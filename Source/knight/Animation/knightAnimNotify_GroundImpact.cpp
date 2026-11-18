@@ -4,6 +4,8 @@
 #include "Camera/knightCameraModifier_RoarShockwave.h"
 #include "Camera/knightPlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/DecalComponent.h"
+#include "Kismet/GameplayStatics.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "Environment/knightWaterRippleSettings.h"
@@ -81,6 +83,22 @@ void UknightAnimNotify_GroundImpact::Notify(USkeletalMeshComponent* MeshComp, UA
 		{
 			// 내려찍기마다 컴포넌트를 새로 만들지 않게 풀에서 꺼내 쓴다.
 			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Dust, Epicenter, FRotator::ZeroRotator, FVector(DustScale), true, true, ENCPoolMethod::AutoRelease);
+		}
+		const float OwnerYaw = MeshComp->GetOwner() ? MeshComp->GetOwner()->GetActorRotation().Yaw : 0.f;
+		if (Debris)
+		{
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Debris, Epicenter, FRotator(0.f, OwnerYaw, 0.f), FVector(DebrisScale), true, true,
+				ENCPoolMethod::AutoRelease);
+		}
+		if (Decal && World->IsGameWorld())
+		{
+			// 바닥에 수직으로 내려 비춘다. 데칼의 Y(길이)가 몬스터 정면에서 DecalYaw만큼 돈 방향을 따른다.
+			if (UDecalComponent* const DecalComponent = UGameplayStatics::SpawnDecalAtLocation(World, Decal, DecalSize, Epicenter,
+				FRotator(-90.f, OwnerYaw + DecalYaw, 0.f), DecalLifeTime + DecalFadeTime))
+			{
+				DecalComponent->SetFadeOut(DecalLifeTime, DecalFadeTime, false);
+				DecalComponent->SetFadeScreenSize(0.f);
+			}
 		}
 	}
 

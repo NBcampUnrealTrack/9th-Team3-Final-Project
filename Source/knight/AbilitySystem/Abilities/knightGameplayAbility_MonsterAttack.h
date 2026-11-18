@@ -164,6 +164,8 @@ public:
 	 */
 	FGameplayAbilitySpecHandle PickFollowUp(UAbilitySystemComponent& ASC, const FknightMonsterAttackContext& Context) const;
 	bool HasFollowUps() const { return !FollowUpAttacks.IsEmpty() || !AfterAttackMoves.IsEmpty(); }
+	/** 연계로 나온 뒤에도 다음 연계를 잇는가(bChainFollowUps). */
+	bool ChainsFollowUps() const { return bChainFollowUps && HasFollowUps(); }
 
 	/**
 	 * 지금 발동하면 시작할 때 몸을 돌리는가(StartTurnYaw, bStartTurnToTarget, bAutoFaceTarget). 돌면 true이고, OutYawOffset은
@@ -263,6 +265,13 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|FollowUp")
 	TArray<TSubclassOf<UknightGameplayAbility_MonsterAttack>> FollowUpAttacks;
+
+	/**
+	 * 켜면 이 공격이 연계로 나왔을 때도 자기 FollowUpAttacks를 잇는다(분노 광란처럼 여러 단계를 잇는 연타). 끄면 연계는 한 단계에서 멈춘다.
+	 * 끝없이 돌지 않게 마지막 단계는 FollowUpAttacks를 비운다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|FollowUp")
+	bool bChainFollowUps = false;
 
 	/** 몬스터에 이 태그가 모두 있으면 FollowUpChance로, 아니면 FollowUpChanceWithoutTags로 잇는다(잔향은 공명해방 State.Monster.Enraged). 비우면 항상 FollowUpChance. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|FollowUp")

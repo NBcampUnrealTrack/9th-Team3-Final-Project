@@ -9,6 +9,7 @@
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "Animation/knightAnimNotify_MeleeArea.h"
 #include "Animation/knightAnimNotifyState_MeleeTrace.h"
 #include "Animation/knightAnimNotifyState_PlayRate.h"
 #include "Combat/knightCombatLibrary.h"
@@ -86,11 +87,12 @@ void UknightGameplayAbility_MonsterMeleeAttack::ActivateAbility(const FGameplayA
 		AimTask->ReadyForActivation();
 	}
 
-	// 첫 판정 구간(Knight Melee Trace)이 열리는 위치까지.
+	// 첫 판정(Knight Melee Trace 구간 또는 Knight Melee Area 한 번)이 나오는 위치까지. 범위 판정만 있는 내려찍기도 예고가 맞게 나온다.
 	float FirstHit = -1.f;
 	for (const FAnimNotifyEvent& Event : Montage->Notifies)
 	{
-		if (Cast<UknightAnimNotifyState_MeleeTrace>(Event.NotifyStateClass) && (FirstHit < 0.f || Event.GetTriggerTime() < FirstHit))
+		const bool bHit = Cast<UknightAnimNotifyState_MeleeTrace>(Event.NotifyStateClass) || Cast<UknightAnimNotify_MeleeArea>(Event.Notify);
+		if (bHit && (FirstHit < 0.f || Event.GetTriggerTime() < FirstHit))
 		{
 			FirstHit = Event.GetTriggerTime();
 		}

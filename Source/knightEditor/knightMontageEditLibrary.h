@@ -54,6 +54,21 @@ public:
 	static int32 RemoveNotifiesAt(UAnimMontage* Montage, UClass* NotifyClass, float Time, float Tolerance = 0.01f);
 
 	/**
+	 * 몽타주의 노티파이 상태(Instance) 구간을 Start부터 Duration초로 다시 잇는다. 찾았으면 true. 저장은 호출한 쪽.
+	 * AnimationLibrary.add_animation_notify_state_event는 몽타주에서 시작을 Start + Duration에 잇는다. 추가한 뒤 이 함수로 바로잡는다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Montage")
+	static bool SetNotifyStateRange(UAnimMontage* Montage, UAnimNotifyState* Instance, float Start, float Duration);
+
+	/** 몽타주의 노티파이(Instance, 한 번 실행하는 것)를 Time으로 옮긴다. 찾았으면 true. 저장은 호출한 쪽. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Montage")
+	static bool SetNotifyTime(UAnimMontage* Montage, UAnimNotify* Instance, float Time);
+
+	/** 노티파이마다 "클래스 시작 길이 트랙" 한 줄. 내보낸 텍스트의 LinkValue는 시작 시각이 아니라서 실제 시각은 이것으로 읽는다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Montage")
+	static TArray<FString> DescribeNotifies(UAnimMontage* Montage);
+
+	/**
 	 * 머티리얼의 벡터 파라미터 노드 기본값을 바꾼다(Python에서는 노드에 닿을 수 없다). 바꾼 노드가 있으면 true. 저장은 호출한 쪽.
 	 * 색 톤을 한꺼번에 바꿀 때 쓴다. 재컴파일까지 한다.
 	 */
