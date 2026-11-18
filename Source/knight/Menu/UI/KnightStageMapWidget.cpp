@@ -1,6 +1,7 @@
 #include "KnightStageMapWidget.h"
 
 #include "CommonTextBlock.h"
+#include "Engine/Font.h"
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -42,13 +43,18 @@ namespace
 
 	FSlateFontInfo QuestFont(TSubclassOf<UCommonTextStyle> TextStyle)
 	{
-		FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 14);
 		if (const UCommonTextStyle* const Style = TextStyle ? TextStyle->GetDefaultObject<UCommonTextStyle>() : nullptr)
 		{
+			FSlateFontInfo Font = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 14);
 			Style->GetFont(Font);
 			Font.Size = FMath::Min(Font.Size, 16);
+			return Font;
 		}
-		return Font;
+		if (UFont* const ProjectFont = LoadObject<UFont>(nullptr, TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR")))
+		{
+			return FSlateFontInfo(ProjectFont, 14, TEXT("Regular"));
+		}
+		return FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), 14);
 	}
 
 	FVector2D QuestPinSize(const FText& Label, const FSlateFontInfo& Font)

@@ -23,7 +23,8 @@ class KNIGHT_API AknightRaidIntroDirector : public AActor
 	GENERATED_BODY()
 public:
 	AknightRaidIntroDirector();
-	bool Start(AknightMonsterCharacterBase& InBoss, APlayerController& InPC, const UknightRaidIntroDefinition& InDefinition);
+	static FVector FindWalkStart(AknightMonsterCharacterBase& Boss, const UknightRaidIntroDefinition& Definition);
+	bool Start(AknightMonsterCharacterBase& InBoss, APlayerController& InPC, const UknightRaidIntroDefinition& InDefinition, const FTransform& CombatTransform);
 	void Skip();
 	void Stop(bool bResumeCombat);
 	bool IsPlaying() const { return bPlaying; }
@@ -52,6 +53,7 @@ private:
 	FVector WalkStart = FVector::ZeroVector;
 	FVector Focus = FVector::ZeroVector;
 	FVector InitialHead = FVector::ZeroVector;
+	FVector PreviousCameraBossLocation = FVector::ZeroVector;
 	TEnumAsByte<EAnimationMode::Type> SavedAnimationMode;
 	TSubclassOf<UAnimInstance> SavedAnimClass;
 	TEnumAsByte<EMovementMode> SavedMovementMode;
@@ -62,6 +64,7 @@ private:
 	bool bPlaying = false;
 	bool bReturning = false;
 	bool bRestoredBoss = false;
+	bool bLanded = false;
 	bool bSoundStarted = false;
 	bool bPlayerBlocked = false;
 	bool bCameraAnchored = false;
@@ -69,4 +72,6 @@ private:
 	float ReturnTime = 0.f;
 	float ReturnLightIntensity = 0.f;
 	float EffectiveWalkCycles = 0.f;
+	double ArcCoefficient = 0.;
+	bool bUseFlightCurve = false;
 };

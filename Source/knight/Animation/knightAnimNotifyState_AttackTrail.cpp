@@ -35,6 +35,22 @@ void UknightAnimNotifyState_AttackTrail::NotifyBegin(USkeletalMeshComponent* Mes
 	Settings.FadeTime = FadeIn;
 	Settings.MinSpeed = MinSpeed;
 	Settings.FullSpeed = FullSpeed;
+	Settings.GroundContactHeight = GroundContactHeight;
+	Settings.Gouge.Material = GougeMaterial;
+	Settings.Gouge.Width = GougeMaterial ? GougeWidth : 0.f;
+	Settings.Gouge.RimHeight = GougeRimHeight;
+	Settings.Gouge.Lifetime = GougeLifetime;
+	Settings.Gouge.FadeTime = GougeFadeTime;
+	Settings.Gouge.PebbleMesh = PebbleMesh;
+	Settings.Gouge.PebblesPerMeter = PebblesPerMeter;
+	Settings.Gouge.PebbleScale = PebbleScale;
+	Settings.Gouge.PebbleSpeed = PebbleSpeed;
+	Settings.Gouge.PebbleUp = PebbleUp;
+	Settings.Gouge.PebbleLife = PebbleLife;
+	Settings.SparkEffect = SparkEffect;
+	Settings.SparkInterval = SparkInterval;
+	Settings.SparkScale = SparkScale;
+	Settings.SparkColor = SparkColor;
 	UknightAttackTrailComponent* const Trail = UknightAttackTrailComponent::SpawnOn(MeshComp, Material, Settings);
 	ActiveTrails.Add(MeshComp, Trail);
 }

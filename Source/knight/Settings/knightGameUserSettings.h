@@ -107,6 +107,8 @@ public:
 	bool ConsumeStartupDisplayRefresh();
 	/** Reapply saved DLSS after the rendering plugin's PostEngineInit modules are available. */
 	void ApplyDLSSAtStartup();
+	/** Apply the independent motion-blur settings after scalability and at session startup. */
+	void ApplyMotionBlurSettings();
 	static bool IsDLSSModeSupported(EknightDLSSMode Mode, FIntPoint OutputResolution);
 
 	UFUNCTION(BlueprintCallable, Category="Knight|Settings")

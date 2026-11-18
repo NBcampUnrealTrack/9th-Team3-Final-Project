@@ -56,16 +56,19 @@ namespace
 UknightHUDMonsterReadout::UknightHUDMonsterReadout(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	LabelFont = FCoreStyle::GetDefaultFontStyle("Mono", 11);
-	LabelFont.LetterSpacing = 150;
-	DetailFont = FCoreStyle::GetDefaultFontStyle("Regular", 9);
+	// 일본어·중국어에서도 두부 문자(□)나 가운뎃점(·) 누락이 없도록 Sub-Font가 연결된 프로젝트 폰트를 쓴다.
 	static ConstructorHelpers::FObjectFinder<UFont> KoreanFont(TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR"));
-	if (KoreanFont.Succeeded())
+	const auto MakeFont = [](UFont* Font, const FName Typeface, const FName FallbackStyle, int32 Size, int32 LetterSpacing)
 	{
-		DetailFont.FontObject = KoreanFont.Object;
-		DetailFont.TypefaceFontName = TEXT("Regular");
-		DetailFont.Size = 9;
-	}
+		FSlateFontInfo Info = Font
+			? FSlateFontInfo(Font, Size, Typeface)
+			: FCoreStyle::GetDefaultFontStyle(FallbackStyle, Size);
+		Info.LetterSpacing = LetterSpacing;
+		return Info;
+	};
+	UFont* const ResolvedFont = KoreanFont.Succeeded() ? KoreanFont.Object : nullptr;
+	LabelFont = MakeFont(ResolvedFont, TEXT("SemiBold"), TEXT("Mono"), 11, 150);
+	DetailFont = MakeFont(ResolvedFont, TEXT("Regular"), TEXT("Regular"), 9, 0);
 	DetailPrefix = LOCTEXT("Prefix", "SENSOR · ");
 
 	using EKind = EknightReadoutKind;

@@ -344,7 +344,7 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		Resolution.bEnabled = DraftGraphics.WindowMode != EWindowMode::WindowedFullscreen;
 		Display.Items.Add(Rotator(TEXT("FPS"), LOCTEXT("FPS", "FPS 제한"), LOCTEXT("FPSDesc", "초당 프레임 상한입니다. 모니터 주사율에 맞추면 안정적입니다."),
 			{TEXT("30"), TEXT("60"), TEXT("90"), TEXT("120"), TEXT("144"), TEXT("165"), TEXT("240")}));
-		Display.Items.Add(Toggle(TEXT("VSync"), INVTEXT("V-Sync"), LOCTEXT("VSyncDesc", "화면 찢어짐을 막습니다. 입력 지연이 조금 늘어납니다.")));
+		Display.Items.Add(Toggle(TEXT("VSync"), LOCTEXT("VSync", "수직 동기화"), LOCTEXT("VSyncDesc", "화면 찢어짐을 막습니다. 입력 지연이 조금 늘어납니다.")));
 
 		Display.Note = FText::Format(LOCTEXT("DisplayNote", "화면 모드·표시 모니터·해상도는 적용 후 {0}초 안에 유지를 고르지 않으면 이전 값으로 돌아갑니다."),
 			FText::AsNumber(FMath::RoundToInt(DisplayConfirmSeconds)));
@@ -403,7 +403,7 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 	{
 		FKnightSettingSection& Volume = AddSection(LOCTEXT("SectionVOLUME", "음량"));
 		Volume.Items.Add(Slider(TEXT("Master"), LOCTEXT("Master", "마스터"), LOCTEXT("MasterExplanation", "전체 소리의 크기를 조절합니다. 조절 중 미리 듣고, 적용하면 저장합니다."), 0.f, 100.f));
-		Volume.Items.Add(Slider(TEXT("Music"), INVTEXT("BGM"), LOCTEXT("MusicExplanation", "음악의 크기를 조절합니다."), 0.f, 100.f));
+		Volume.Items.Add(Slider(TEXT("Music"), LOCTEXT("Music", "배경 음악"), LOCTEXT("MusicExplanation", "음악의 크기를 조절합니다."), 0.f, 100.f));
 		Volume.Items.Add(Slider(TEXT("SFX"), LOCTEXT("SFX", "효과음"), LOCTEXT("SFXExplanation", "효과음의 크기를 조절합니다."), 0.f, 100.f));
 		Volume.Items.Add(Slider(TEXT("Voice"), LOCTEXT("Voice", "음성"), LOCTEXT("VoiceExplanation", "음성의 크기를 조절합니다."), 0.f, 100.f));
 		Volume.Note = LOCTEXT("VolumeNote", "조절하는 동안 바로 들립니다. 적용을 눌러야 저장됩니다.");

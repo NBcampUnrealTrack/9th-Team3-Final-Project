@@ -43,6 +43,7 @@ class KNIGHT_API UknightTargetLockComponent : public UActorComponent
 
 public:
 	UknightTargetLockComponent();
+	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** Locks the best target in view, or releases the current lock. Returns true if now locked. */
@@ -185,15 +186,15 @@ protected:
 	bool bRotateControllerToTarget = true;
 
 	/**
-	 * (방안 1 + 수동 부위 락온 하이브리드) 카메라는 보스 중심부(75%)를 축으로 삼고 현재 선택한 부위(25%, CameraPartLocationWeight)만
-	 * 부드럽게 반영해, 부위 조준감을 살리면서 머리·꼬리 요동으로 인한 카메라 멀미를 막는다.
+	 * (카메라 시점 분리) 카메라는 선택된 파츠 소켓 대신 몬스터의 주요 몸통 중심(bLockCameraToTargetCenter)을 바라보도록 고정한다.
+	 * 공격 워프·타깃 보정·락온 마커 UI는 계속 현재 선택된 파츠(GetLockedTargetLocation)를 사용한다.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera")
 	bool bLockCameraToTargetCenter = true;
 
-	/** 카메라 시점 계산 시 선택한 부위 위치를 섞는 비율(0 = 보스 중심 100%, 0.25 = 보스 중심 75% + 선택 부위 25%, 1 = 부위 100%). */
+	/** 카메라 시점 계산 시 선택한 부위 위치를 섞는 비율(0 = 몸통 중심 100%, 1 = 선택 부위 100%). */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera", meta=(ClampMin=0, ClampMax=1, EditCondition="bLockCameraToTargetCenter"))
-	float CameraPartLocationWeight = 0.25f;
+	float CameraPartLocationWeight = 0.f;
 
 	/** 카메라 중심점이 보스 이동·부위 전환을 따라가는 보간 속도. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera", meta=(ClampMin=0, EditCondition="bLockCameraToTargetCenter"))

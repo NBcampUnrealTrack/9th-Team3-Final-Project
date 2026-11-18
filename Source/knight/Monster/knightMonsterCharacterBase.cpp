@@ -1,4 +1,5 @@
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Tutorial/knightTutorialMonsterComponent.h"
 
 #include "AIController.h"
 #include "BrainComponent.h"
@@ -22,6 +23,7 @@
 #include "Engine/GameInstance.h"
 #include "Quest/KnightQuestData.h"
 #include "Raid/knightRaidSubsystem.h"
+#include "Raid/knightRaidGameMode.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "Kismet/GameplayStatics.h"
@@ -375,7 +377,7 @@ void AknightMonsterCharacterBase::InitializeAbilitySystem()
 
 bool AknightMonsterCharacterBase::CanReceiveHit(const AActor* Attacker) const
 {
-	return !IsDead() && Attacker != this;
+	return IsTargetable() && Attacker != this;
 }
 
 FGameplayTag AknightMonsterCharacterBase::ResolveHitPart(const FHitResult& Hit) const
@@ -395,7 +397,8 @@ bool AknightMonsterCharacterBase::IsDead() const
 
 bool AknightMonsterCharacterBase::IsTargetable() const
 {
-	return !IsDead();
+	const auto* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
+	return !IsDead() && (!Raid || !Raid->IsEntrancePendingFor(this));
 }
 
 void AknightMonsterCharacterBase::GetTargetPoints(TArray<FknightTargetPoint>& OutPoints) const
@@ -742,7 +745,8 @@ void AknightMonsterCharacterBase::AddRageFromDamage(float Damage, AActor* Damage
 void AknightMonsterCharacterBase::HandleTargetChanged(AActor* OldTarget, AActor* NewTarget)
 {
 	// 타깃을 잃었다 다시 찾는 것은 첫 조우가 아니다. 포효는 한 생에 한 번만.
-	if (bHasEngaged || !NewTarget || IsDead())
+	const auto* Tutorial = FindComponentByClass<UknightTutorialMonsterComponent>();
+	if (bHasEngaged || !NewTarget || IsDead() || (Tutorial && Tutorial->IsGuidedPractice()))
 	{
 		return;
 	}
@@ -758,6 +762,8 @@ void AknightMonsterCharacterBase::HandleTargetChanged(AActor* OldTarget, AActor*
 
 void AknightMonsterCharacterBase::MarkEntrancePresented()
 {
+	// Retreat and reposition abilities use the battle arena after a staged arrival.
+	HomeLocation = GetActorLocation();
 	bHasEngaged = true;
 	StartLoopSounds(true);
 }
@@ -1269,7 +1275,8 @@ void AknightMonsterCharacterBase::HandlePoiseBroken(AActor* EffectInstigator, AA
 		}
 		return;
 	}
-	if (MonsterDefinition->bEnrageAfterPoiseBreak && EnrageStart == EEnrageStart::None)
+	const auto* Tutorial = FindComponentByClass<UknightTutorialMonsterComponent>();
+	if (MonsterDefinition->bEnrageAfterPoiseBreak && EnrageStart == EEnrageStart::None && !(Tutorial && Tutorial->IsGuidedPractice()))
 	{
 		// 다운 반응은 이 알림 뒤에 발동하므로 바로 확인하지 않고 다음 확인(0.1초)부터 다운이 끝나기를 기다린다.
 		UE_LOG(LogknightAI, Log, TEXT("%s: poise broken, enrage after the down."), *GetName());

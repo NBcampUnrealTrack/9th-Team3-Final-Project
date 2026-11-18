@@ -83,7 +83,9 @@ struct FKnightTutorialFlowCheck
 			&& Flow->CanLaunchStage(KnightProgressionIds::TutorialStage,Reason)==Tutorial, TEXT("tutorial visibility and authoritative quest/stage gates agree"));
 		Check(Catalog->CanSelectQuest(TEXT("Quest_0001"),GI.Get(),Reason)==!Tutorial
 			&& Flow->CanLaunchStage(TEXT("Stage_0001"),Reason)==!Tutorial, TEXT("first normal quest opens only after tutorial or for legacy"));
-		Check(!Catalog->CanSelectQuest(TEXT("Quest_0002"),GI.Get(),Reason), TEXT("later normal quest keeps prerequisite lock"));
+		const bool bClearedFirstNormal = GI->GetSubsystem<UknightProgressionSubsystem>()->IsQuestCompleted(KnightProgressionIds::JanyeolNormalQuest);
+		Check(Catalog->CanSelectQuest(TEXT("Quest_0002"),GI.Get(),Reason) == (!Tutorial && bClearedFirstNormal),
+			TEXT("next normal quest follows the saved first normal clear"));
 	}
 	void NoCombatChanges(UknightSaveGame* Save)
 	{
@@ -159,7 +161,7 @@ struct FKnightTutorialFlowCheck
 			Check(World->GetAuthGameMode<AKnightTutorialGameMode>() && !World->GetAuthGameMode<AknightRaidGameMode>(),TEXT("Stage_0004 arrives in original L_Tutorial with non-raid GameMode"));
 			int32 Monsters=0; for(TActorIterator<AknightMonsterCharacterBase> It(World);It;++It)++Monsters;
 			FKnightQuestRunContext Context; FknightRaidResult Result;
-			Check(Monsters==0 && !Run->GetCurrentRunId().IsValid() && !Run->GetActiveQuestRunContext(Context) && !Run->GetLastResult(Result),TEXT("no boss, raid run, automatic completion or defeat"));
+			Check(Monsters==1 && !Run->GetCurrentRunId().IsValid() && !Run->GetActiveQuestRunContext(Context) && !Run->GetLastResult(Result),TEXT("one placed trainer, no raid run or automatic result"));
 			auto* PC=GI->GetFirstLocalPlayerController(); APawn* Pawn=PC?PC->GetPawn().Get():nullptr;
 			Check(Cast<ACharacter>(Pawn)!=nullptr && !PC->IsMoveInputIgnored(),TEXT("gameplay character spawned, possessed and input enabled"));
 			if (Pawn) PawnBefore=Pawn->GetActorLocation();

@@ -493,8 +493,17 @@ void UknightGameUserSettings::ApplyNonResolutionSettings()
 		SetConsoleInt(TEXT("r.AntiAliasingMethod"), 0);
 		break;
 	}
-	SetConsoleInt(TEXT("r.MotionBlurQuality"), bMotionBlurEnabled ? 4 : 0);
 	ApplyDLSSRendering();
+	ApplyMotionBlurSettings();
+}
+
+void UknightGameUserSettings::ApplyMotionBlurSettings()
+{
+	// Quality만 켜면 맵의 포스트프로세스·FPS에 따라 번짐이 커지므로 양과 화면 비율 상한을 함께 제한한다.
+	SetConsoleInt(TEXT("r.MotionBlurQuality"), bMotionBlurEnabled ? 4 : 0);
+	SetConsoleFloat(TEXT("r.MotionBlur.Amount"), bMotionBlurEnabled ? 0.35f : 0.f);
+	SetConsoleFloat(TEXT("r.MotionBlur.Max"), 2.5f);
+	SetConsoleInt(TEXT("r.MotionBlur.TargetFPS"), 60);
 }
 
 bool UknightGameUserSettings::IsDLSSModeSupported(EknightDLSSMode Mode, FIntPoint OutputResolution)

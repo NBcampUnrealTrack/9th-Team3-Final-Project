@@ -59,7 +59,7 @@ void AknightBossAIController::OnPossess(APawn* InPawn)
 	Perception->OnTargetPerceptionForgotten.AddUniqueDynamic(this, &ThisClass::HandleTargetPerceptionForgotten);
 
 	const AknightRaidGameMode* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>();
-	if (!Raid || !Raid->IsBossEntranceBlocking()) StateTreeAI->StartLogic();
+	if (!Raid || !Raid->IsEntrancePendingFor(InPawn)) StateTreeAI->StartLogic();
 }
 
 void AknightBossAIController::OnUnPossess()

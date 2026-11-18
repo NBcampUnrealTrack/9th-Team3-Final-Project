@@ -10,6 +10,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterTargetingComponent.h"
+#include "Tutorial/KnightTutorialGameMode.h"
 #include "knight.h"
 
 namespace knightLeapSlam
@@ -149,7 +150,18 @@ FVector UknightGameplayAbility_MonsterLeapSlam::FindFloor(const FVector& Around)
 	const float HalfHeight = Character ? Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 0.f;
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightLeapSlamFloor), false, Character);
-	const FVector Top(Around.X, Around.Y, ApexLocation.Z);
+	FVector Top(Around.X, Around.Y, ApexLocation.Z);
+	if (GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() && Character)
+	{
+		// The tunnel has walkable overhead pipes. Probe from the combat floor, below those pipes.
+		const auto* Monster = Cast<AknightMonsterCharacterBase>(Character);
+		const auto* Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
+		const auto* Target = Targeting ? Cast<ACharacter>(Targeting->GetCurrentTarget()) : nullptr;
+		const auto* Movement = Target ? Target->GetCharacterMovement() : nullptr;
+		const double FloorZ = Movement && Movement->IsMovingOnGround() && Movement->CurrentFloor.IsWalkableFloor()
+			? Movement->CurrentFloor.HitResult.ImpactPoint.Z : StartLocation.Z - HalfHeight;
+		Top.Z = FloorZ + Character->GetCharacterMovement()->MaxStepHeight + 5.f;
+	}
 	if (GetWorld()->LineTraceSingleByObjectType(Hit, Top, Top - FVector(0.f, 0.f, ApexHeight + 3000.f), FCollisionObjectQueryParams(ECC_WorldStatic), Params))
 	{
 		return Hit.ImpactPoint + FVector(0.f, 0.f, HalfHeight + 2.f);

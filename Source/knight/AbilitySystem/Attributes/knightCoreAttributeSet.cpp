@@ -105,7 +105,7 @@ namespace
 	bool IsRaidWonFor(const AActor* Owner)
 	{
 		const AknightRaidGameMode* IntroRaid = Owner && Owner->GetWorld() ? Owner->GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
-		if (IntroRaid && IntroRaid->IsBossEntranceBlocking()) return true;
+		if (IntroRaid && (IntroRaid->IsBossEntranceBlocking() || IntroRaid->IsEntrancePendingFor(Owner))) return true;
 		const APawn* const Pawn = Cast<APawn>(Owner);
 		const UWorld* const World = Pawn && Pawn->IsPlayerControlled() ? Pawn->GetWorld() : nullptr;
 		const AknightRaidGameState* const Raid = World ? World->GetGameState<AknightRaidGameState>() : nullptr;
@@ -144,6 +144,13 @@ void UknightCoreAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMod
 			{
 				LastHitDamage = LocalDamage;
 				OnDamaged.Broadcast(Instigator, Causer, &Data.EffectSpec, OldHealth - NewHealth, OldHealth, NewHealth);
+			}
+			if (MinHealth > 0.f)
+			{
+				if (auto* Tutorial = GetOwningActor()->FindComponentByClass<UknightTutorialMonsterComponent>())
+				{
+					Tutorial->NotifyResolvedDamage(Data.EffectSpec, LocalDamage);
+				}
 			}
 			if (NewHealth <= 0.f && !bOutOfHealth)
 			{
