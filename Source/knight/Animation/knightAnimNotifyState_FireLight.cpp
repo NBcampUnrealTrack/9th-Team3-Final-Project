@@ -3,12 +3,31 @@
 #include "Animation/knightAnimNotifyState_MonsterNiagara.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Curves/CurveFloat.h"
 
 UknightAnimNotifyState_FireLight::UknightAnimNotifyState_FireLight()
 {
 #if WITH_EDITORONLY_DATA
 	bShouldFireInEditor = true;
 #endif
+}
+
+void UknightAnimNotifyState_FireLight::PostLoad()
+{
+	Super::PostLoad();
+	// 기존 몽타주 에셋에 저장된 과도한 감쇠 반경·세기·급격한 점등을 완화한다.
+	if (Intensity > 18000.f)
+	{
+		Intensity = FMath::Min(Intensity * 0.25f, 15000.f);
+	}
+	if (AttenuationRadius > 1800.f)
+	{
+		AttenuationRadius = FMath::Min(AttenuationRadius * 0.5f, 1600.f);
+	}
+	if (FadeIn > 0.f && FadeIn < 0.35f)
+	{
+		FadeIn = 0.45f;
+	}
 }
 
 void UknightAnimNotifyState_FireLight::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference)
@@ -83,10 +102,22 @@ void UknightAnimNotifyState_FireLight::UpdateLight(const FActiveLight& Active) c
 	{
 		return;
 	}
-	const float In = FadeIn > 0.f ? FMath::Clamp(Active.Elapsed / FadeIn, 0.f, 1.f) : 1.f;
-	const float Out = FadeOut > 0.f ? FMath::Clamp((Active.Duration - Active.Elapsed) / FadeOut, 0.f, 1.f) : 1.f;
+	float Envelope = 1.f;
+	if (IntensityCurve)
+	{
+		const float Alpha = Active.Duration > 0.f ? FMath::Clamp(Active.Elapsed / Active.Duration, 0.f, 1.f) : 1.f;
+		Envelope = FMath::Max(0.f, IntensityCurve->GetFloatValue(Alpha));
+	}
+	else
+	{
+		const float RawIn = FadeIn > 0.f ? FMath::Clamp(Active.Elapsed / FadeIn, 0.f, 1.f) : 1.f;
+		const float RawOut = FadeOut > 0.f ? FMath::Clamp((Active.Duration - Active.Elapsed) / FadeOut, 0.f, 1.f) : 1.f;
+		const float In = FadeIn > 0.f ? FMath::InterpEaseInOut(0.f, 1.f, RawIn, FadeCurveExponent) : 1.f;
+		const float Out = FadeOut > 0.f ? FMath::SmoothStep(0.f, 1.f, RawOut) : 1.f;
+		Envelope = FMath::Min(In, Out);
+	}
 	const float Noise = 0.5f + 0.5f * FMath::PerlinNoise1D(Active.Elapsed * FlickerSpeed);
-	Light->SetIntensity(Intensity * FMath::Min(In, Out) * (1.f - Flicker * Noise));
+	Light->SetIntensity(Intensity * Envelope * (1.f - Flicker * Noise));
 }
 
 FString UknightAnimNotifyState_FireLight::GetNotifyName_Implementation() const

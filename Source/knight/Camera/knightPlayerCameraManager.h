@@ -155,8 +155,34 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Groggy Framing", meta=(Units="deg"))
 	float KnockdownFramingPitchOffset = 2.2f;
 
+	/** 브레스 발광 등 급격한 밝기 변화 시 자동 노출(Auto Exposure) 출렁임을 제한한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Exposure")
+	bool bStabilizeAutoExposure = true;
+
+	/** 레벨 볼륨에 Min/Max 노출 범위가 없을 때 적용할 EV100 하한. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Exposure", meta=(EditCondition="bStabilizeAutoExposure"))
+	float AutoExposureMinEV100 = 0.3f;
+
+	/** 레벨 볼륨에 Min/Max 노출 범위가 없을 때 적용할 EV100 상한. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Exposure", meta=(EditCondition="bStabilizeAutoExposure"))
+	float AutoExposureMaxEV100 = 0.6f;
+
+	/** 레벨 볼륨이 지정한 [Min, Max] 노출 폭이 이 값보다 크면 중간값 기준 ±(Span/2)로 좁혀 고정한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Exposure", meta=(ClampMin=0, EditCondition="bStabilizeAutoExposure"))
+	float AutoExposureMaxEVSpan = 0.3f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Exposure", meta=(ClampMin=50, ClampMax=99, EditCondition="bStabilizeAutoExposure"))
+	float AutoExposureHighPercent = 80.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Exposure", meta=(ClampMin=0.1, EditCondition="bStabilizeAutoExposure"))
+	float AutoExposureSpeedUp = 0.6f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Exposure", meta=(ClampMin=0.1, EditCondition="bStabilizeAutoExposure"))
+	float AutoExposureSpeedDown = 0.8f;
+
 private:
 	void SetLockOnBlocked(bool bBlocked) const;
+	void ApplyExposureStabilization();
 
 	/** 보고 있는 폰이 바뀌었으면 이전 ASC 구독을 풀고 새 ASC의 전투 이벤트를 듣는다. */
 	void RefreshImpactBinding();

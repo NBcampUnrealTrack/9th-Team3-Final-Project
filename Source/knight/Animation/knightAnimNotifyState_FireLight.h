@@ -4,13 +4,14 @@
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "knightAnimNotifyState_FireLight.generated.h"
 
+class UCurveFloat;
 class UPointLightComponent;
 
 /**
  * 구간 동안 불빛(포인트 라이트)을 소켓에 붙여 주변 바닥과 캐릭터를 비춘다. 브레스처럼 불을 뿜는 동작용 연출이다.
  *
  * 라이트는 소켓 기준 LocationOffset/RotationOffset(Timed Niagara Effect와 같은 값)에서 그 방향 앞으로 Distance(월드 cm)만큼
- * 떨어진 곳에 둔다. 처음 FadeIn초 동안 켜지고 마지막 FadeOut초 동안 꺼지며, 그 사이 Flicker 비율만큼 흔들린다.
+ * 떨어진 곳에 둔다. 처음 FadeIn초 동안 커브에 따라 켜지고 마지막 FadeOut초 동안 꺼지며, 그 사이 Flicker 비율만큼 흔들린다.
  * 비용 때문에 그림자는 기본으로 끈다.
  */
 UCLASS(meta=(DisplayName="Knight Fire Light"))
@@ -21,6 +22,7 @@ class KNIGHT_API UknightAnimNotifyState_FireLight : public UAnimNotifyState
 public:
 	UknightAnimNotifyState_FireLight();
 
+	virtual void PostLoad() override;
 	virtual void NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration, const FAnimNotifyEventReference& EventReference) override;
 	virtual void NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime, const FAnimNotifyEventReference& EventReference) override;
 	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
@@ -51,23 +53,31 @@ protected:
 	FLinearColor EnragedColor = FLinearColor(0.4f, 0.12f, 1.f);
 
 	UPROPERTY(EditAnywhere, Category="Fire Light", meta=(ClampMin=0, Units="cd"))
-	float Intensity = 50000.f;
+	float Intensity = 12000.f;
 
 	UPROPERTY(EditAnywhere, Category="Fire Light", meta=(ClampMin=0, Units="cm"))
-	float AttenuationRadius = 3000.f;
+	float AttenuationRadius = 1500.f;
 
-	/** 깜빡임 세기(0이면 일정, 0.3이면 70~100%). */
+	/** 깜빡임 세기(0이면 일정, 0.18이면 82~100%). */
 	UPROPERTY(EditAnywhere, Category="Fire Light", meta=(ClampMin=0, ClampMax=1))
-	float Flicker = 0.3f;
+	float Flicker = 0.18f;
 
 	UPROPERTY(EditAnywhere, Category="Fire Light", meta=(ClampMin=0))
 	float FlickerSpeed = 12.f;
 
 	UPROPERTY(EditAnywhere, Category="Fire Light", meta=(ClampMin=0, Units="s"))
-	float FadeIn = 0.15f;
+	float FadeIn = 0.45f;
 
 	UPROPERTY(EditAnywhere, Category="Fire Light", meta=(ClampMin=0, Units="s"))
-	float FadeOut = 0.3f;
+	float FadeOut = 0.4f;
+
+	/** 지정하면 FadeIn/FadeOut 대신 전체 노티파이 진행 비율(0~1)에 따른 커브 배율로 밝기를 제어한다. */
+	UPROPERTY(EditAnywhere, Category="Fire Light")
+	TObjectPtr<UCurveFloat> IntensityCurve;
+
+	/** IntensityCurve가 없을 때 FadeIn 가속 곡선 지수. 클수록 처음에는 약하게 켜지다가 천천히 밝아진다. */
+	UPROPERTY(EditAnywhere, Category="Fire Light", meta=(ClampMin=0.5, ClampMax=5.0))
+	float FadeCurveExponent = 2.2f;
 
 	UPROPERTY(EditAnywhere, Category="Fire Light")
 	bool bCastShadows = false;

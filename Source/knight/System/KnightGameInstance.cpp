@@ -35,6 +35,11 @@ void UKnightGameInstance::Init()
 void UKnightGameInstance::OnStart()
 {
 	Super::OnStart();
+	// 시작·PIE 진입 시 저장된 모션 블러 강도와 상한을 즉시 맞춘다.
+	if (UknightGameUserSettings* const Graphics = UknightGameUserSettings::Get())
+	{
+		Graphics->ApplyMotionBlurSettings();
+	}
 	// Init can restore a missing monitor before the game viewport exists. OnStart runs
 	// after the first world and viewport have been created, so the window can move now.
 	if (!GIsEditor)

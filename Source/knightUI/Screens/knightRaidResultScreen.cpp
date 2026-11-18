@@ -101,7 +101,7 @@ void UknightRaidResultScreen::ShowResult(const FknightRaidResult& Result)
 	}
 	if (Txt_ClearTimeLabel)
 	{
-		Txt_ClearTimeLabel->SetText(bSuccess ? INVTEXT("CLEAR TIME") : INVTEXT("ELAPSED"));
+		Txt_ClearTimeLabel->SetText(bSuccess ? LOCTEXT("ClearTimeLabel", "CLEAR TIME") : LOCTEXT("ElapsedTimeLabel", "ELAPSED"));
 	}
 	// 실패면 부위 파괴 대신 실패 사유.
 	const FText Reason = bSuccess ? FText::GetEmpty() : GetFailReasonText(Result.FailReason);

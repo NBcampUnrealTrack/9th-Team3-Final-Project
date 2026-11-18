@@ -8,6 +8,7 @@
 #include "Engine/Scene.h"
 #include "Engine/StreamableManager.h"
 #include "HAL/PlatformTime.h"
+#include "Interfaces/Interface_PostProcessVolume.h"
 #include "Camera/knightCameraImpactSettings.h"
 #include "Camera/knightCameraModifier_Darkness.h"
 #include "Camera/knightCameraModifier_Impact.h"
@@ -417,6 +418,7 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 {
 	RefreshImpactBinding();
 	Super::UpdateCamera(DeltaTime);
+	ApplyExposureStabilization();
 
 	if (bKnockdownZoomActive)
 	{
@@ -467,6 +469,106 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 
 	// Brightness/gamma compose on the final game view after all volume/camera blends.
 	// A camera PP override would replace authored grading and depend on camera ticks.
+}
+
+void AknightPlayerCameraManager::ApplyExposureStabilization()
+{
+	const UWorld* const World = GetWorld();
+	if (!bStabilizeAutoExposure || !World || !World->IsGameWorld())
+	{
+		return;
+	}
+
+	bool bHasMethod = false;
+	EAutoExposureMethod Method = EAutoExposureMethod::AEM_Histogram;
+	bool bHasMin = false;
+	bool bHasMax = false;
+	float LevelMin = AutoExposureMinEV100;
+	float LevelMax = AutoExposureMaxEV100;
+
+	auto InspectSettings = [&](const FPostProcessSettings& PP)
+	{
+		if (PP.bOverride_AutoExposureMethod)
+		{
+			bHasMethod = true;
+			Method = PP.AutoExposureMethod;
+		}
+		if (PP.bOverride_AutoExposureMinBrightness)
+		{
+			bHasMin = true;
+			LevelMin = PP.AutoExposureMinBrightness;
+		}
+		if (PP.bOverride_AutoExposureMaxBrightness)
+		{
+			bHasMax = true;
+			LevelMax = PP.AutoExposureMaxBrightness;
+		}
+	};
+
+	// 레벨의 활성 PostProcessVolume(GetPostProcessVolumeIterator는 우선순위 오름차순 반환)과 카메라 캐시 블렌드를 확인한다.
+	const FVector CameraLoc = GetCameraLocation();
+	for (IInterface_PostProcessVolume& Volume : World->GetPostProcessVolumeIterator())
+	{
+		const FPostProcessVolumeProperties Props = Volume.GetProperties();
+		if (Props.bIsEnabled && Props.Settings && Props.BlendWeight > 0.f && (Props.bIsUnbound || Volume.EncompassesPoint(CameraLoc, 0.f, nullptr)))
+		{
+			InspectSettings(*Props.Settings);
+		}
+	}
+
+	const TArray<FPostProcessSettings>* Blends = nullptr;
+	const TArray<float>* Weights = nullptr;
+	GetCachedPostProcessBlends(Blends, Weights);
+	if (Blends && Weights)
+	{
+		for (int32 Index = 0; Index < Blends->Num(); ++Index)
+		{
+			if (Weights->IsValidIndex(Index) && (*Weights)[Index] > KINDA_SMALL_NUMBER)
+			{
+				InspectSettings((*Blends)[Index]);
+			}
+		}
+	}
+
+	// 수동 노출(AEM_Manual)이 지정된 구간은 레벨 의도를 그대로 둔다.
+	if (bHasMethod && Method == EAutoExposureMethod::AEM_Manual)
+	{
+		return;
+	}
+
+	float EffectiveMin = AutoExposureMinEV100;
+	float EffectiveMax = FMath::Max(AutoExposureMinEV100, AutoExposureMaxEV100);
+	if (bHasMin && bHasMax)
+	{
+		const float MinVal = FMath::Min(LevelMin, LevelMax);
+		const float MaxVal = FMath::Max(LevelMin, LevelMax);
+		if (MaxVal - MinVal > AutoExposureMaxEVSpan)
+		{
+			const float Mid = 0.5f * (MinVal + MaxVal);
+			const float HalfSpan = 0.5f * FMath::Max(AutoExposureMaxEVSpan, 0.f);
+			EffectiveMin = Mid - HalfSpan;
+			EffectiveMax = Mid + HalfSpan;
+		}
+		else
+		{
+			EffectiveMin = MinVal;
+			EffectiveMax = MaxVal;
+		}
+	}
+
+	// AutoExposureBias와 AutoExposureMethod는 덮어쓰지 않아 맵별 색 보정과 DisplayCalibration을 유지한다.
+	FPostProcessSettings ExposurePP;
+	ExposurePP.bOverride_AutoExposureMinBrightness = true;
+	ExposurePP.AutoExposureMinBrightness = EffectiveMin;
+	ExposurePP.bOverride_AutoExposureMaxBrightness = true;
+	ExposurePP.AutoExposureMaxBrightness = EffectiveMax;
+	ExposurePP.bOverride_AutoExposureHighPercent = true;
+	ExposurePP.AutoExposureHighPercent = AutoExposureHighPercent;
+	ExposurePP.bOverride_AutoExposureSpeedUp = true;
+	ExposurePP.AutoExposureSpeedUp = AutoExposureSpeedUp;
+	ExposurePP.bOverride_AutoExposureSpeedDown = true;
+	ExposurePP.AutoExposureSpeedDown = AutoExposureSpeedDown;
+	AddCachedPPBlend(ExposurePP, 1.f, VTBlendOrder_Base);
 }
 
 float AknightPlayerCameraManager::GetShakeScale() const
