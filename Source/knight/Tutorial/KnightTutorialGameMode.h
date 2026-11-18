@@ -5,6 +5,7 @@
 #include "KnightTutorialGameMode.generated.h"
 
 class UknightTutorialMonsterComponent;
+class UKnightTutorialLessonPopup;
 class AknightMonsterCharacterBase;
 class ATriggerBox;
 class UGameplayAbility;
@@ -30,9 +31,20 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	EKnightLesson GetLesson() const { return Lesson; }
 	void GetHint(FString& Body, TArray<FGameplayTag>& Inputs) const;
+	bool IsLessonPopupOpen() const { return LessonPopup != nullptr; }
+	bool HasPracticeFeedback() const;
+	FSimpleMulticastDelegate OnLessonPopupChanged;
 
 private:
 	void Advance(EKnightLesson Next);
+	void ShowLessonPopup();
+	void StartPractice();
+	void CloseLessonPopup(bool bReturnInput);
+	bool CanReleaseLessonPause() const { return !IsLessonPopupOpen(); }
+	void FlushPracticeInput(APlayerController& PC) const;
+	UPROPERTY(Transient) TObjectPtr<UKnightTutorialLessonPopup> LessonPopup;
+	bool bNeedsBriefing = true;
+	bool bCursorBeforeBriefing = false;
 	void BindPlayer(APawn& Player);
 	void TryExerciseAttack(APawn& Player);
 	void OnDamage(const UGameplayAbility* Ability, float Damage);

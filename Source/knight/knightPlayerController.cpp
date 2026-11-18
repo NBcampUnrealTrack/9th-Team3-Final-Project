@@ -14,6 +14,7 @@
 #include "Progression/knightSaveGame.h"
 #include "Progression/knightSaveSubsystem.h"
 #include "Raid/knightRaidGameMode.h"
+#include "Tutorial/KnightTutorialGameMode.h"
 #include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidDefinition.h"
 #include "Raid/knightRaidSubsystem.h"
@@ -400,7 +401,8 @@ void AknightPlayerController::GetAudioListenerPosition(FVector& OutLocation, FVe
 
 void AknightPlayerController::PostProcessInput(const float DeltaTime, const bool bGamePaused)
 {
-	if (SettingsWidget && SettingsWidget->IsInViewport())
+	const auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>();
+	if ((SettingsWidget && SettingsWidget->IsInViewport()) || (Tutorial && Tutorial->IsLessonPopupOpen()))
 	{
 		Super::PostProcessInput(DeltaTime, bGamePaused);
 		return;
@@ -420,6 +422,7 @@ void AknightPlayerController::PostProcessInput(const float DeltaTime, const bool
 
 bool AknightPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
+	if (const auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr; Tutorial && Tutorial->IsLessonPopupOpen()) return true;
 	AknightRaidGameMode* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
 	const bool bSkipKey = Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_FaceButton_Right || Params.Key == EKeys::Gamepad_Special_Right;
 	if (EntranceConsumedKeys.Contains(Params.Key))

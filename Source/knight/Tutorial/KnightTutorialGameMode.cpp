@@ -1,4 +1,10 @@
 #include "Tutorial/KnightTutorialGameMode.h"
+#include "Tutorial/KnightTutorialLessonPopup.h"
+#include "Components/Button.h"
+#include "AbilitySystem/knightAbilitySystemComponent.h"
+#include "Input/knightInputBufferComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "LoadingScreenManager.h"
 #include "Tutorial/knightTutorialMonsterComponent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -130,7 +136,7 @@ void AKnightTutorialGameMode::BindPlayer(APawn& Player)
 
 void AKnightTutorialGameMode::Advance(EKnightLesson Next)
 {
-	if (bRestarting || static_cast<int32>(Next) != static_cast<int32>(Lesson) + 1) return;
+	if (bRestarting || IsLessonPopupOpen() || static_cast<int32>(Next) != static_cast<int32>(Lesson) + 1) return;
 	if (bCounterWindow && PlayerASC.IsValid())
 	{
 		PlayerASC->RemoveLooseGameplayTag(CounterWindow());
@@ -172,6 +178,101 @@ void AKnightTutorialGameMode::Advance(EKnightLesson Next)
 		break;
 	default: break;
 	}
+	if (Next != EKnightLesson::Saving)
+	{
+		bNeedsBriefing = true;
+		ShowLessonPopup();
+	}
+}
+
+void AKnightTutorialGameMode::FlushPracticeInput(APlayerController& PC) const
+{
+	PC.FlushPressedKeys();
+	if (auto* ASC = Cast<UknightAbilitySystemComponent>(PlayerASC.Get())) ASC->ClearAbilityInput();
+	if (APawn* Pawn = PC.GetPawn())
+	{
+		Pawn->ConsumeMovementInputVector();
+		if (auto* Buffer = Pawn->FindComponentByClass<UknightInputBufferComponent>()) Buffer->ClearBuffer();
+	}
+}
+
+void AKnightTutorialGameMode::ShowLessonPopup()
+{
+	auto* PC = GetWorld()->GetFirstPlayerController();
+	if (!bNeedsBriefing || LessonPopup || !PC || !PC->IsLocalPlayerController() || !PC->PlayerState || GetWorld()->IsPaused()) return;
+	if (const auto* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>(); Loading && Loading->GetLoadingScreenDisplayStatus()) return;
+
+	LessonPopup = CreateWidget<UKnightTutorialLessonPopup>(PC);
+	if (!ensure(LessonPopup)) return;
+	// The trainer's timing freeze is independent. Only the practice button releases this world pause.
+	if (!PC->SetPause(true, FCanUnpause::CreateUObject(this, &ThisClass::CanReleaseLessonPause)))
+	{
+		LessonPopup = nullptr;
+		return;
+	}
+	bNeedsBriefing = false;
+	bCursorBeforeBriefing = PC->bShowMouseCursor;
+	FlushPracticeInput(*PC);
+	LessonPopup->OnStartPractice.BindUObject(this, &ThisClass::StartPractice);
+	LessonPopup->SetLesson(Lesson);
+	if (!LessonPopup->AddToPlayerScreen(1100))
+	{
+		CloseLessonPopup(false);
+		bNeedsBriefing = true;
+		return;
+	}
+	FInputModeUIOnly Mode;
+	Mode.SetWidgetToFocus(LessonPopup->GetStartButton()->TakeWidget());
+	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	PC->SetInputMode(Mode);
+	PC->bShowMouseCursor = true;
+	OnLessonPopupChanged.Broadcast();
+}
+
+void AKnightTutorialGameMode::StartPractice()
+{
+	CloseLessonPopup(true);
+}
+
+void AKnightTutorialGameMode::CloseLessonPopup(bool bReturnInput)
+{
+	if (!LessonPopup) return;
+	auto* PC = LessonPopup->GetOwningPlayer();
+	LessonPopup->OnStartPractice.Unbind();
+	LessonPopup->RemoveFromParent();
+	LessonPopup = nullptr;
+	if (PC && bReturnInput)
+	{
+		FlushPracticeInput(*PC);
+		// UI-only input may have consumed the release of a guard or charge held before the briefing.
+		// Deliver that release through GAS on the first practice frame without synthesizing a press.
+		if (auto* ASC = Cast<UknightAbilitySystemComponent>(PlayerASC.Get()))
+		{
+			static const FGameplayTag InputRoot = FGameplayTag::RequestGameplayTag(TEXT("InputTag"));
+			for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+			{
+				if (!Spec.InputPressed) continue;
+				for (const FGameplayTag Tag : Spec.GetDynamicSpecSourceTags())
+				{
+					if (Tag.MatchesTag(InputRoot)) ASC->AbilityInputTagReleased(Tag);
+				}
+			}
+		}
+		FInputModeGameOnly Mode;
+		Mode.SetConsumeCaptureMouseDown(false);
+		PC->SetInputMode(Mode);
+		PC->bShowMouseCursor = bCursorBeforeBriefing;
+	}
+	ForceClearUnpauseDelegates(this);
+	if (bReturnInput) OnLessonPopupChanged.Broadcast();
+}
+
+bool AKnightTutorialGameMode::HasPracticeFeedback() const
+{
+	if (bNeedsBriefing || LessonPopup) return false;
+	return (Lesson == EKnightLesson::Tunnel && bReachedExit && !bJumped)
+		|| Lesson == EKnightLesson::LightCombo || bWaitingForAction
+		|| Lesson == EKnightLesson::Battle || Lesson == EKnightLesson::Saving;
 }
 
 void AKnightTutorialGameMode::Tick(float DeltaSeconds)
@@ -192,6 +293,11 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 	if (!Player || !IsValid(Trainer) || !IsValid(Monster) || !Exit || bRestarting) return;
 	BindPlayer(*Player);
 	if (!PlayerASC.IsValid()) return;
+	if (bNeedsBriefing || LessonPopup)
+	{
+		ShowLessonPopup();
+		return;
+	}
 	auto* ASC = Monster->GetAbilitySystemComponent();
 	switch (Lesson)
 	{
@@ -268,7 +374,7 @@ void AKnightTutorialGameMode::OnPause(TSubclassOf<UGameplayAbility> Attack, FNam
 
 void AKnightTutorialGameMode::OnPlayerAction(FGameplayTag Tag, int32 Count)
 {
-	if (Count <= 0 || bRestarting) return;
+	if (Count <= 0 || bRestarting || LessonPopup) return;
 	if (Lesson == EKnightLesson::Battle && Tag == State_Overheated && !(QueuedHints & 1))
 	{
 		QueuedHints |= 1;
@@ -283,7 +389,7 @@ void AKnightTutorialGameMode::OnPlayerAction(FGameplayTag Tag, int32 Count)
 
 void AKnightTutorialGameMode::OnPlayerAbility(UGameplayAbility* Ability)
 {
-	if (Lesson == EKnightLesson::Counter && Ability && Ability->IsA(CounterAttack)) Trainer->Resume();
+	if (!LessonPopup && Lesson == EKnightLesson::Counter && Ability && Ability->IsA(CounterAttack)) Trainer->Resume();
 }
 
 void AKnightTutorialGameMode::OnGuard(const FGameplayEventData* Payload)
@@ -321,7 +427,7 @@ void AKnightTutorialGameMode::OnPlayerHit(TSubclassOf<UGameplayAbility> Attack)
 void AKnightTutorialGameMode::OnDamage(const UGameplayAbility* Ability, float Damage)
 {
 	UE_LOG(Logknight, Verbose, TEXT("Tutorial contact lesson=%d ability=%s damage=%.1f"), int32(Lesson), *GetNameSafe(Ability), Damage);
-	if (!Ability || !PlayerASC.IsValid() || bRestarting) return;
+	if (!Ability || !PlayerASC.IsValid() || bRestarting || LessonPopup) return;
 	switch (Lesson)
 	{
 	case EKnightLesson::LightCombo:
@@ -368,6 +474,7 @@ void AKnightTutorialGameMode::HandlePlayerDeath(AController* PlayerController)
 {
 	if (bRestarting || Lesson == EKnightLesson::Saving) return;
 	bRestarting = true;
+	CloseLessonPopup(true);
 	if (Trainer) { Trainer->Resume(); Trainer->SetAIEnabled(false); }
 	GetWorldTimerManager().SetTimer(RestartTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
@@ -382,6 +489,7 @@ void AKnightTutorialGameMode::HandlePlayerDeath(AController* PlayerController)
 
 void AKnightTutorialGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
+	CloseLessonPopup(false);
 	if (Trainer && Trainer->IsFrozen()) Trainer->Resume();
 	if (bCounterWindow && PlayerASC.IsValid()) PlayerASC->RemoveLooseGameplayTag(CounterWindow());
 	Super::EndPlay(Reason);

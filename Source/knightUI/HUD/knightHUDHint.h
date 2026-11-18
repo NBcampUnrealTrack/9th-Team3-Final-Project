@@ -37,6 +37,6 @@ protected:
 private:
 	void RefreshTutorialHint();
 	FTimerHandle TutorialTimer;
-	FString LastBody, LastKeys;
+	FString LastBody;
 	FTSTicker::FDelegateHandle HideTicker;
 };

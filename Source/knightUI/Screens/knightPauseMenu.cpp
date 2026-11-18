@@ -4,6 +4,7 @@
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
 #include "Raid/knightRaidGameMode.h"
+#include "Tutorial/KnightTutorialGameMode.h"
 #include "Raid/knightRaidGameState.h"
 #include "Screens/knightConfirmModal.h"
 #include "Widgets/knightButtonBase.h"
@@ -21,6 +22,7 @@ UknightPauseMenu::UknightPauseMenu(const FObjectInitializer& ObjectInitializer)
 
 bool UknightPauseMenu::CanOpen(const UWorld* World)
 {
+	if (const auto* Tutorial = World ? World->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr; Tutorial && Tutorial->IsLessonPopupOpen()) return false;
 	if (const AknightRaidGameMode* Raid = World ? World->GetAuthGameMode<AknightRaidGameMode>() : nullptr)
 		if (Raid->IsBossEntranceBlocking()) return false;
 	const AknightRaidGameState* const RaidState = World ? World->GetGameState<AknightRaidGameState>() : nullptr;

@@ -1,19 +1,17 @@
 #include "HUD/knightHUDHint.h"
 
 #include "CommonTextBlock.h"
-#include "CommonInputSubsystem.h"
-#include "EnhancedInputSubsystems.h"
-#include "Input/knightInputConfig.h"
+#include "Engine/World.h"
 #include "Tutorial/KnightTutorialGameMode.h"
-#include "knightCharacter.h"
 #include "TimerManager.h"
 
 void UknightHUDHint::NativeConstruct()
 {
 	Super::NativeConstruct();
 	SetVisibility(ESlateVisibility::Collapsed);
-	if (GetWorld() && GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
+	if (auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr)
 	{
+		Tutorial->OnLessonPopupChanged.AddUObject(this, &ThisClass::RefreshTutorialHint);
 		RefreshTutorialHint();
 		GetWorld()->GetTimerManager().SetTimer(TutorialTimer, this, &ThisClass::RefreshTutorialHint, 0.15f, true);
 	}
@@ -22,39 +20,19 @@ void UknightHUDHint::NativeConstruct()
 void UknightHUDHint::RefreshTutorialHint()
 {
 	auto* Mode = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>();
-	auto* Character = Cast<AknightCharacter>(GetOwningPlayerPawn());
-	auto* LP = GetOwningLocalPlayer();
-	if (!Mode || !Character || !LP) return;
-	auto* Input = LP->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
-	auto* Common = LP->GetSubsystem<UCommonInputSubsystem>();
-	const auto* Config = Character->GetKnightInputConfig();
-	const bool bPad = Common && Common->GetCurrentInputType() == ECommonInputType::Gamepad;
-	FString Body;
-	TArray<FGameplayTag> Actions;
-	Mode->GetHint(Body, Actions);
-	TArray<FString> Keys;
-	if (Config && Input)
+	if (!Mode || !Mode->HasPracticeFeedback())
 	{
-		for (auto Tag : Actions)
-		{
-			auto* Action = Config->FindNativeInputActionForTag(Tag, false);
-			if (!Action) Action = Config->FindAbilityInputActionForTag(Tag, false);
-			TArray<FString> Labels;
-			if (Action)
-			{
-				for (const FKey& Key : Input->QueryKeysMappedToAction(Action))
-				{
-					if (Key.IsGamepadKey() == bPad) Labels.AddUnique(Key.GetDisplayName().ToString());
-				}
-			}
-			Keys.Add(Labels.IsEmpty() ? TEXT("미지정") : FString::Join(Labels, TEXT("/")));
-		}
+		LastBody.Reset();
+		HideHint();
+		return;
 	}
-	FString KeyLine = FString::Join(Keys, TEXT(" · "));
-	if (Body != LastBody || KeyLine != LastKeys)
+	FString Body;
+	TArray<FGameplayTag> Inputs;
+	Mode->GetHint(Body, Inputs);
+	if (Body != LastBody)
 	{
-		LastBody = Body; LastKeys = KeyLine;
-		ShowHint(FText::FromString(KeyLine), FText::FromString(Body));
+		LastBody = Body;
+		ShowHint(FText::GetEmpty(), FText::FromString(Body));
 	}
 }
 
@@ -62,9 +40,13 @@ void UknightHUDHint::NativeDestruct()
 {
 	FTSTicker::RemoveTicker(HideTicker);
 	HideTicker.Reset();
-	if (GetWorld()) GetWorld()->GetTimerManager().ClearTimer(TutorialTimer);
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(TutorialTimer);
+		if (auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
+			Tutorial->OnLessonPopupChanged.RemoveAll(this);
+	}
 	LastBody.Reset();
-	LastKeys.Reset();
 	Super::NativeDestruct();
 }
 
