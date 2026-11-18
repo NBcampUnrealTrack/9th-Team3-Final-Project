@@ -49,6 +49,7 @@ void UknightStatusFeedbackComponent::CreateBaseRim()
 	BaseRimInstance->SetVectorParameterValue(TEXT("Color"), BaseRimColor);
 	BaseRimInstance->SetScalarParameterValue(TEXT("Intensity"), BaseRimIntensity);
 	BaseRimInstance->SetScalarParameterValue(BaseRimPowerParameter, BaseRimPower);
+	BaseRimInstance->SetScalarParameterValue(TEXT("ExposureCompensation"), BaseRimExposureCompensation);
 }
 
 void UknightStatusFeedbackComponent::BeginPlay()
