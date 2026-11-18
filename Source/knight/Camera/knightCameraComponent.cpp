@@ -121,8 +121,11 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 	}
 
 	// 몬스터에 붙으면 카메라를 뒤·위로 빼고 시야각을 넓힌다(벽 판정 전에 빼야 벽에 막힐 때 당겨진다).
+	// 락온 모드가 이미 거리를 늘렸으면 CloseTargetMaxArmLength까지 남은 만큼만 뺀다.
 	const float CloseTarget = EvaluateCloseTargetAlpha(DeltaTime);
-	ModeView.Location += -ModeView.Rotation.Vector() * (CloseTargetPullBack * CloseTarget) + FVector::UpVector * (CloseTargetRaise * CloseTarget);
+	const float CurrentArm = FVector::Dist(ModeView.PivotLocation, ModeView.Location);
+	const float PullBack = FMath::Min(CloseTargetPullBack * CloseTarget, FMath::Max(0.f, CloseTargetMaxArmLength - CurrentArm));
+	ModeView.Location += -ModeView.Rotation.Vector() * PullBack + FVector::UpVector * (CloseTargetRaise * CloseTarget);
 
 	const FVector CameraLocation = OcclusionHandler
 		? OcclusionHandler->ResolveCameraLocation(GetOwner(), ModeView.PivotLocation, ModeView.Location, DeltaTime, FadeHandler)
@@ -133,11 +136,12 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 	}
 
 	// 벽에 막혀 당겨진 만큼 시야각을 넓히고, 공격 휘두르기 연출(시야각 + 앞으로 밀기)을 더한다.
+	// 벽 근접과 몬스터 근접은 둘 다 '너무 가까워 좁아 보임'을 푸는 것이라 더하지 않고 큰 쪽만 쓴다(둘 다 켜지면 22도까지 벌어졌다).
 	float KickFOV = 0.f;
 	float KickPush = 0.f;
 	EvaluateAttackKick(KickFOV, KickPush);
-	const float ViewFOV = FMath::Clamp(ModeView.FieldOfView + (OcclusionHandler ? OcclusionHandler->GetCloseUpExtraFOV() : 0.f) + KickFOV
-		+ CloseTargetExtraFOV * CloseTarget, 5.f, 170.f);
+	const float CloseUpFOV = FMath::Max(OcclusionHandler ? OcclusionHandler->GetCloseUpExtraFOV() : 0.f, CloseTargetExtraFOV * CloseTarget);
+	const float ViewFOV = FMath::Clamp(ModeView.FieldOfView + CloseUpFOV + KickFOV, 5.f, 170.f);
 	const FVector ViewLocation = CameraLocation + ModeView.Rotation.Vector() * KickPush;
 
 	// Keep the component transform in sync so anything reading it (audio listener, debug) agrees with the view.

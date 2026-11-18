@@ -7,6 +7,11 @@
 #include "knightGameplayAbility_WeaponSkill.generated.h"
 
 class UAbilitySystemComponent;
+class UAnimMontage;
+class UMaterialInterface;
+class UMeshComponent;
+class UNiagaraComponent;
+class UNiagaraSystem;
 class UTexture2D;
 
 namespace knightWeaponSkill
@@ -17,6 +22,23 @@ namespace knightWeaponSkill
 	/** 무기 스킬 식별자. Ability.Attack 아래라서 공격과 같은 스탠스 행동 에너지 보정을 받는다. */
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Ability_Attack_Skill);
 }
+
+/** 무기 스킬이 땅을 내려찍는 순간 그 자리에 터지는 이펙트 하나. */
+USTRUCT(BlueprintType)
+struct FknightSkillImpactEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, Category="Skill FX")
+	TObjectPtr<UNiagaraSystem> System;
+
+	UPROPERTY(EditDefaultsOnly, Category="Skill FX", meta=(ClampMin=0.01))
+	float Scale = 1.f;
+
+	/** 땅에서 이만큼 띄워서 낸다(타격 폭발·왜곡은 땅에 묻히지 않게 조금 띄운다). */
+	UPROPERTY(EditDefaultsOnly, Category="Skill FX", meta=(Units="cm"))
+	float HeightOffset = 0.f;
+};
 
 /** 이 스킬이 나가는 스탠스. 무기 하나에 스탠스마다 스킬 하나씩, 같은 E 키를 쓴다. */
 UENUM(BlueprintType)
@@ -43,6 +65,11 @@ enum class EknightSkillStance : uint8
  * (한손 스킬도 AttackMontage에 넣으면 된다. OneHandedAttackMontage가 비어 있으면 그것을 쓴다).
  *
  * HUD는 GetSkillForStance / GetCurrentSkill로 스킬을 찾아 이름·아이콘·남은 쿨다운을 읽는다.
+ *
+ * 스킬 연출(Skill|FX, 차지 공격보다 눈에 띄게): 발동하면 칼에 검신 이펙트(SkillBladeEffect), 발밑에 오라(SkillBodyAura),
+ * 칼날에 휘두르기 궤적(SkillSwingTrail)이 붙고, 내려찍는 순간(몽타주의 첫 Ground Impact·Melee Area·Melee Trace 노티파이 위치)
+ * 칼끝 아래 땅에 ImpactEffects가 터지며 잠깐 슬로모션(ImpactSlowMo*)이 걸린다. 오라·궤적은 그때 꺼지고 검신은 조금 더 남는다.
+ * 슈퍼아머(State.SuperArmor) 동안 몸에 겹치기 머티리얼(SuperArmorOverlayMaterial)을 입힌다. 비운 칸은 쓰지 않는다.
  */
 UCLASS(Abstract)
 class KNIGHT_API UknightGameplayAbility_WeaponSkill : public UknightGameplayAbility_MeleeAttack
@@ -129,8 +156,90 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill|Cooldown", meta=(ClampMin=0, Units="s"))
 	float MinCooldown = 5.f;
 
+	/** 발동부터 내려찍을 때까지(그 뒤 BladeEffectLingerTime까지) 칼날에 붙는 검신 이펙트. 비우면 없음. */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX")
+	TObjectPtr<UNiagaraSystem> SkillBladeEffect;
+
+	/** 검신 이펙트 사용자 값 배율(이름 → 배율, User. 없이). 팩 이펙트가 거대 기계 칼에 비해 작거나 많을 때. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX")
+	TMap<FName, float> BladeEffectParamScale;
+
+	/** 검신·궤적 이펙트 길이 = 칼날 길이(BladeStartSocket~BladeEndSocket) x 이 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX", meta=(ClampMin=0.1))
+	float BladeEffectLengthScale = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX")
+	FName BladeStartSocket = TEXT("weapon_start");
+
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX")
+	FName BladeEndSocket = TEXT("weapon_end");
+
+	/** 내려찍은 뒤 검신 이펙트가 더 남는 시간(실제 시간, 초). */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX", meta=(ClampMin=0, Units="s"))
+	float BladeEffectLingerTime = 0.35f;
+
+	/** 발동부터 내려찍을 때까지 발밑 오라. 비우면 없음. */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX")
+	TObjectPtr<UNiagaraSystem> SkillBodyAura;
+
+	/** 발밑 오라 크기(팩 오라는 사람 크기 기준이라 거대 기계에 맞춰 키운다). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX", meta=(ClampMin=0.1))
+	float BodyAuraScale = 1.5f;
+
+	/** 발동부터 내려찍은 직후(SwingTrailLingerTime)까지 칼날에 남는 휘두르기 궤적. 비우면 없음. */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX")
+	TObjectPtr<UNiagaraSystem> SkillSwingTrail;
+
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX", meta=(ClampMin=0, Units="s"))
+	float SwingTrailLingerTime = 0.12f;
+
+	/** 내려찍는 순간 칼끝 아래 땅에 터지는 이펙트들(타격 폭발·공간 왜곡·대지 균열 등). */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX")
+	TArray<FknightSkillImpactEffect> ImpactEffects;
+
+	/** 내려찍는 순간 슬로모션 배속과 길이(실제 시간). 길이 0이면 끔. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX", meta=(ClampMin=0.01, ClampMax=1))
+	float ImpactSlowMoDilation = 0.25f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX", meta=(ClampMin=0, Units="s"))
+	float ImpactSlowMoDuration = 0.12f;
+
+	/** 슈퍼아머(State.SuperArmor) 동안 몸·파츠·무기에 입히는 겹치기 머티리얼. 비우면 없음. */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX")
+	TObjectPtr<UMaterialInterface> SuperArmorOverlayMaterial;
+
 private:
 	bool IsStanceMatching(const UAbilitySystemComponent* ASC) const;
+
+	void StartSkillFx();
+	void TickSkillFx();
+	void SpawnImpactFx();
+	void StopSkillFx();
+	void SetSuperArmorOverlay(bool bActive);
+	UMeshComponent* FindWeaponMesh() const;
+	bool GetBladeAttach(const UMeshComponent* WeaponMesh, FVector& OutCenter, FRotator& OutRotation, float& OutLength) const;
+	/** 칼날 가운데에 칼날 방향(이펙트 +Z)으로 붙이고 User.SwordLength를 칼날 길이로 넣은 뒤 켠다. */
+	UNiagaraComponent* SpawnOnBlade(UNiagaraSystem* System, const TMap<FName, float>& ParamScale) const;
+	/** 몽타주에서 처음 땅을 치는 위치(Ground Impact·Melee Area 노티파이, Melee Trace 시작). 없으면 -1. */
+	static float FindImpactPosition(const UAnimMontage* Montage);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> ActiveBladeFX;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> ActiveBodyAuraFX;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> ActiveSwingTrailFX;
+
+	FTimerHandle SkillFxTimer;
+	TWeakObjectPtr<UAnimMontage> ImpactMontage;
+	float ImpactPosition = -1.f;
+	bool bImpactDone = false;
+	double ImpactRealTime = 0.0;
+	TArray<TWeakObjectPtr<UMeshComponent>> OverlayMeshes;
+	TWeakObjectPtr<UMaterialInterface> AppliedOverlay;
+
 	void SetWeaponAuraActive(const FGameplayAbilityActorInfo* ActorInfo, bool bActive) const;
 	static double GetWorldTime(const FGameplayAbilityActorInfo* ActorInfo);
 
