@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/MeshComponent.h"
+#include "Monster/knightClawGouge.h"
 #include "knightAttackTrailComponent.generated.h"
 
 class UMaterialInterface;
@@ -42,6 +43,19 @@ public:
 		/** Tip이 이 속도(월드 cm/s)보다 느리면 그리지 않고, FullSpeed에서 다 그린다. 휘두르기 앞뒤 느린 구간이 뭉쳐 보이지 않게 한다. */
 		float MinSpeed = 0.f;
 		float FullSpeed = 0.f;
+
+		/**
+		 * (2026-11-18) 땅 긁기. Tip이 바닥에서 이 높이(월드 cm) 안에 있으면 땅에 닿은 것으로 보고 아래 효과를 낸다. 0이면 쓰지 않는다.
+		 * - 고랑(Gouge.Width > 0): 긁은 경로를 따라 파인 메시 + 진행 방향으로 튀는 자갈(AknightClawGouge)
+		 * - 불꽃(SparkEffect): Tip(궤적 바깥 테두리)을 따라 SparkInterval마다
+		 */
+		float GroundContactHeight = 0.f;
+		AknightClawGouge::FSettings Gouge;
+		TObjectPtr<class UNiagaraSystem> SparkEffect;
+		float SparkInterval = 90.f;
+		float SparkScale = 1.f;
+		/** 0이 아니면 불꽃 이펙트의 User.Color에 넣는다. */
+		FLinearColor SparkColor = FLinearColor::Transparent;
 	};
 
 	/** Source의 주인 액터에 궤적을 새로 붙이고 바로 그리기 시작한다. */
@@ -58,6 +72,8 @@ public:
 
 protected:
 	virtual void SendRenderDynamicData_Concurrent() override;
+	/** 주인이 먼저 사라져도 고랑은 끝내서 스스로 지워지게 한다. */
+	virtual void OnComponentDestroyed(bool bDestroyingHierarchy) override;
 	virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
 
 private:
@@ -104,4 +120,10 @@ private:
 	/** 이번 프레임 직전까지의 중간 점을 넣고, 다음 프레임을 위해 지금 상태를 기록한다. */
 	void AddInBetweenSamples(const FVector& Base, const FVector& Tip, float Now, float Strength);
 	void BuildVertices(TArray<struct FDynamicMeshVertex>& OutVertices, TArray<uint32>& OutIndices) const;
+	/** 이번 프레임 Tip이 땅에 닿았으면 고랑·자갈·불꽃을 낸다. */
+	void UpdateGround(const FVector& Tip, const FVector& PrevTip);
+
+	TWeakObjectPtr<AknightClawGouge> Gouge;
+	/** 지난 불꽃 뒤로 Tip이 땅 위에서 움직인 거리. */
+	float SparkTravel = 0.f;
 };
