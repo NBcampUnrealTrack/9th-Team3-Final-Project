@@ -101,6 +101,8 @@ public:
 	UknightMonsterPartComponent* GetPartComponent() const { return PartComponent; }
 	UknightMonsterPartShellComponent* GetPartShell() const { return PartShell; }
 	UknightMonsterTargetingComponent* GetTargetingComponent() const { return TargetingComponent; }
+	/** Entrance supplied the encounter roar; do not replay its ability on first perception. */
+	void MarkEntrancePresented();
 	UknightMonsterMovementComponent* GetMonsterMovementComponent() const;
 	const UknightMonsterDefinition* GetMonsterDefinition() const { return MonsterDefinition; }
 

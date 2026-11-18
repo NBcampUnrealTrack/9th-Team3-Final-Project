@@ -1,4 +1,5 @@
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "Raid/knightRaidGameMode.h"
 
 #include "GameplayEffect.h"
 #include "GameplayEffectExtension.h"
@@ -102,6 +103,8 @@ namespace
 	/** 토벌이 확정된 뒤(처치 연출, 결과 화면, 귀환)에는 플레이어 기체가 피해를 받지 않는다. 남은 장판이나 결정 폭발이 끝난 승리를 실패로 뒤집지 않게 한다. */
 	bool IsRaidWonFor(const AActor* Owner)
 	{
+		const AknightRaidGameMode* IntroRaid = Owner && Owner->GetWorld() ? Owner->GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
+		if (IntroRaid && IntroRaid->IsBossEntranceBlocking()) return true;
 		const APawn* const Pawn = Cast<APawn>(Owner);
 		const UWorld* const World = Pawn && Pawn->IsPlayerControlled() ? Pawn->GetWorld() : nullptr;
 		const AknightRaidGameState* const Raid = World ? World->GetGameState<AknightRaidGameState>() : nullptr;

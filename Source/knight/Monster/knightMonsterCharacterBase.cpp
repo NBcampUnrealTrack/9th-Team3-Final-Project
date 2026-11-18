@@ -730,6 +730,12 @@ void AknightMonsterCharacterBase::HandleTargetChanged(AActor* OldTarget, AActor*
 	AbilitySystemComponent->HandleGameplayEvent(Payload.EventTag, &Payload);
 }
 
+void AknightMonsterCharacterBase::MarkEntrancePresented()
+{
+	bHasEngaged = true;
+	StartLoopSounds(true);
+}
+
 void AknightMonsterCharacterBase::HandleParried(const FGameplayEventData* Payload)
 {
 	float Ratio = MonsterDefinition ? MonsterDefinition->ParriedPoiseDamageRatio : 0.f;

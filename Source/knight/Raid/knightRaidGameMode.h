@@ -14,6 +14,7 @@ class UAudioComponent;
 class UknightRaidDefinition;
 class UknightAudioSubsystem;
 class UknightRaidFinishPresentation;
+class AknightRaidIntroDirector;
 class USoundBase;
 struct FStreamableHandle;
 
@@ -67,6 +68,10 @@ public:
 	bool RecordBrokenPart(FGuid RunId, FName BossId, AknightMonsterCharacterBase* Monster, FGameplayTag PartTag);
 
 	const UknightRaidDefinition* GetRaidDefinition() const { return RaidDefinition; }
+	/** Also true during loading: combat cannot race the first cinematic frame. */
+	bool IsBossEntranceBlocking() const;
+	bool SkipBossEntrance();
+	AknightRaidIntroDirector* GetBossEntrance() const { return EntranceDirector; }
 
 	/** Map exploration only: no run, boss binding, timer, result or progression until the required target is configured. */
 	UFUNCTION(BlueprintPure, Category="Knight|Raid")
@@ -104,6 +109,10 @@ protected:
 	int32 MaxStreamingResources = 0;
 
 private:
+	UPROPERTY(Transient) TObjectPtr<AknightRaidIntroDirector> EntranceDirector;
+	bool bEntranceConsumed = false;
+	void HandleEntranceDone();
+	void StopEntrance();
 	/** 로딩 유지 중 0.1초마다(일시정지와 상관없는 코어 틱): 준비됐으면 일시정지를 풀고 출격한다. 계속 기다리면 true. */
 	bool TickLoadingHold(float DeltaTime);
 

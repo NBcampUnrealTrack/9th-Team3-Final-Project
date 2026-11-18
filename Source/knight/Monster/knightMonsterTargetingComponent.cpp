@@ -1,4 +1,5 @@
 #include "Monster/knightMonsterTargetingComponent.h"
+#include "Raid/knightRaidGameMode.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
@@ -127,6 +128,8 @@ void UknightMonsterTargetingComponent::HandleDamaged(AActor* DamageInstigator, A
 
 void UknightMonsterTargetingComponent::EvaluateTarget()
 {
+	const AknightRaidGameMode* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
+	if (Raid && Raid->IsBossEntranceBlocking()) return;
 	if (bStopped)
 	{
 		return;

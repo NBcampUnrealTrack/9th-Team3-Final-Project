@@ -1,4 +1,5 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility.h"
+#include "Raid/knightRaidGameMode.h"
 
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
@@ -218,6 +219,10 @@ void UknightGameplayAbility::TryActivateAbilityOnSpawn(const FGameplayAbilityAct
 bool UknightGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
 {
+	const UWorld* IntroWorld = ActorInfo && ActorInfo->AvatarActor.IsValid() ? ActorInfo->AvatarActor->GetWorld() : nullptr;
+	const AknightRaidGameMode* IntroRaid = IntroWorld ? IntroWorld->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
+	// Passive initialization remains available while loading; gameplay actions wait for the entrance.
+	if (ActivationPolicy != EknightAbilityActivationPolicy::OnSpawn && IntroRaid && IntroRaid->IsBossEntranceBlocking()) return false;
 	// 꺼 둔 어빌리티(bAbilityEnabled)는 발동하지 않는다.
 	if (!bAbilityEnabled || !ActorInfo || !ActorInfo->AbilitySystemComponent.IsValid())
 	{
