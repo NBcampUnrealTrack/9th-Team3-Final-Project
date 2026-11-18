@@ -3,11 +3,27 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_StanceSwitch.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/knightAnimNotifyState_MeleeTrace.h"
+#include "Animation/knightAnimNotify_GroundImpact.h"
+#include "Animation/knightAnimNotify_MeleeArea.h"
+#include "Character/knightStatusFeedbackComponent.h"
+#include "Combat/knightCombatLibrary.h"
+#include "Combat/knightTimeDilationSubsystem.h"
+#include "Components/MeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Character.h"
 #include "Item/knightPartsComponent.h"
+#include "Materials/MaterialInterface.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "System/knightGameplayTags.h"
+#include "TimerManager.h"
 #include "knight.h"
 
 namespace knightWeaponSkill
@@ -86,14 +102,16 @@ void UknightGameplayAbility_WeaponSkill::ActivateAbility(const FGameplayAbilityS
 	if (IsActive())
 	{
 		SetWeaponAuraActive(ActorInfo, true);
+		StartSkillFx();
 	}
 }
 
 void UknightGameplayAbility_WeaponSkill::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
-	// 끝났거나 회피·피격으로 끊겨도 오라는 끈다.
+	// 끝났거나 회피·피격으로 끊겨도 오라·스킬 연출은 끈다.
 	SetWeaponAuraActive(ActorInfo, false);
+	StopSkillFx();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
@@ -203,4 +221,279 @@ UknightGameplayAbility_WeaponSkill* UknightGameplayAbility_WeaponSkill::GetSkill
 UknightGameplayAbility_WeaponSkill* UknightGameplayAbility_WeaponSkill::GetCurrentSkill(UAbilitySystemComponent* ASC)
 {
 	return GetSkillForStance(ASC, UknightGameplayAbility_StanceSwitch::IsTwoHanded(ASC) ? EknightSkillStance::TwoHanded : EknightSkillStance::OneHanded);
+}
+
+UMeshComponent* UknightGameplayAbility_WeaponSkill::FindWeaponMesh() const
+{
+	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	if (!Character)
+	{
+		return nullptr;
+	}
+	TArray<UMeshComponent*> Meshes;
+	Character->GetComponents<UMeshComponent>(Meshes);
+	for (UMeshComponent* const Mesh : Meshes)
+	{
+		if (Mesh != Character->GetMesh() && Mesh->ComponentHasTag(WeaponComponentTag))
+		{
+			return Mesh;
+		}
+	}
+	return nullptr;
+}
+
+bool UknightGameplayAbility_WeaponSkill::GetBladeAttach(const UMeshComponent* WeaponMesh, FVector& OutCenter, FRotator& OutRotation, float& OutLength) const
+{
+	if (!WeaponMesh || !WeaponMesh->DoesSocketExist(BladeStartSocket) || !WeaponMesh->DoesSocketExist(BladeEndSocket))
+	{
+		return false;
+	}
+	const FTransform WeaponTransform = WeaponMesh->GetComponentTransform();
+	const FVector BladeStart = WeaponTransform.InverseTransformPosition(WeaponMesh->GetSocketLocation(BladeStartSocket));
+	const FVector BladeEnd = WeaponTransform.InverseTransformPosition(WeaponMesh->GetSocketLocation(BladeEndSocket));
+	OutCenter = (BladeStart + BladeEnd) * 0.5f;
+	OutLength = FVector::Distance(BladeStart, BladeEnd);
+	OutRotation = FRotationMatrix::MakeFromZ((BladeEnd - BladeStart).GetSafeNormal()).Rotator();
+	return OutLength > KINDA_SMALL_NUMBER;
+}
+
+UNiagaraComponent* UknightGameplayAbility_WeaponSkill::SpawnOnBlade(UNiagaraSystem* System, const TMap<FName, float>& ParamScale) const
+{
+	UMeshComponent* const WeaponMesh = FindWeaponMesh();
+	FVector BladeCenter;
+	FRotator BladeRotation;
+	float BladeLength = 0.f;
+	if (!System || !GetBladeAttach(WeaponMesh, BladeCenter, BladeRotation, BladeLength))
+	{
+		return nullptr;
+	}
+	UNiagaraComponent* const Fx = UNiagaraFunctionLibrary::SpawnSystemAttached(System, WeaponMesh, NAME_None,
+		BladeCenter, BladeRotation, EAttachLocation::KeepRelativeOffset, true, false);
+	if (!Fx)
+	{
+		return nullptr;
+	}
+	// 첫 프레임부터 칼날 길이로 나오게 값을 넣은 뒤 켠다.
+	Fx->SetVariableFloat(TEXT("User.SwordLength"), BladeLength * BladeEffectLengthScale);
+	if (!ParamScale.IsEmpty())
+	{
+		const FNiagaraUserRedirectionParameterStore& Store = System->GetExposedParameters();
+		TArray<FNiagaraVariable> Variables;
+		Store.GetUserParameters(Variables);
+		for (const FNiagaraVariable& Variable : Variables)
+		{
+			FString Name = Variable.GetName().ToString();
+			Name.RemoveFromStart(TEXT("User."));
+			const float* const Scale = ParamScale.Find(FName(*Name));
+			if (!Scale)
+			{
+				continue;
+			}
+			const FName SetName(*(TEXT("User.") + Name));
+			if (Variable.GetType() == FNiagaraTypeDefinition::GetFloatDef())
+			{
+				Fx->SetVariableFloat(SetName, Store.GetParameterValue<float>(Variable) * *Scale);
+			}
+			else if (Variable.GetType() == FNiagaraTypeDefinition::GetIntDef())
+			{
+				Fx->SetVariableInt(SetName, FMath::Max(1, FMath::RoundToInt(Store.GetParameterValue<int32>(Variable) * *Scale)));
+			}
+		}
+	}
+	Fx->Activate(true);
+	UknightCombatLibrary::MuteShowcaseEffectAudio(GetAvatarActorFromActorInfo(), Fx);
+	return Fx;
+}
+
+float UknightGameplayAbility_WeaponSkill::FindImpactPosition(const UAnimMontage* Montage)
+{
+	float Position = -1.f;
+	if (!Montage)
+	{
+		return Position;
+	}
+	for (const FAnimNotifyEvent& Event : Montage->Notifies)
+	{
+		const bool bImpactNotify = Event.Notify
+			&& (Event.Notify->IsA<UknightAnimNotify_GroundImpact>() || Event.Notify->IsA<UknightAnimNotify_MeleeArea>());
+		const bool bTraceState = Event.NotifyStateClass && Event.NotifyStateClass->IsA<UknightAnimNotifyState_MeleeTrace>();
+		if (bImpactNotify || bTraceState)
+		{
+			const float Time = Event.GetTriggerTime();
+			Position = Position < 0.f ? Time : FMath::Min(Position, Time);
+		}
+	}
+	return Position;
+}
+
+void UknightGameplayAbility_WeaponSkill::StartSkillFx()
+{
+	StopSkillFx();
+	UWorld* const World = GetWorld();
+	ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	if (!World || !Character)
+	{
+		return;
+	}
+	ActiveBladeFX = SpawnOnBlade(SkillBladeEffect, BladeEffectParamScale);
+	ActiveSwingTrailFX = SpawnOnBlade(SkillSwingTrail, TMap<FName, float>());
+	if (SkillBodyAura && Character->GetMesh())
+	{
+		ActiveBodyAuraFX = UNiagaraFunctionLibrary::SpawnSystemAttached(SkillBodyAura, Character->GetMesh(), NAME_None,
+			FVector::ZeroVector, FRotator::ZeroRotator, FVector(BodyAuraScale), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None, true);
+		UknightCombatLibrary::MuteShowcaseEffectAudio(Character, ActiveBodyAuraFX);
+	}
+	// 내려찍는 순간·검신 끄기·슈퍼아머 빛남은 몽타주 재생 위치와 실제 시간으로 본다(배속·히트 스톱·선딜레이에 맞게).
+	World->GetTimerManager().SetTimer(SkillFxTimer, this, &ThisClass::TickSkillFx, 0.02f, true);
+	TickSkillFx();
+}
+
+void UknightGameplayAbility_WeaponSkill::TickSkillFx()
+{
+	UWorld* const World = GetWorld();
+	const FGameplayAbilityActorInfo* const ActorInfo = GetCurrentActorInfo();
+	UAnimInstance* const Anim = ActorInfo ? ActorInfo->GetAnimInstance() : nullptr;
+	if (!IsActive() || !World || !Anim)
+	{
+		StopSkillFx();
+		return;
+	}
+
+	const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+	SetSuperArmorOverlay(ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_SuperArmor));
+
+	// 선딜레이 자세 몽타주가 끝나고 공격 몽타주가 시작되면 그 몽타주에서 땅을 치는 위치를 찾는다.
+	if (!ImpactMontage.IsValid())
+	{
+		UAnimMontage* const Current = Anim->GetCurrentActiveMontage();
+		if (Current && (Current == AttackMontage || Current == OneHandedAttackMontage))
+		{
+			ImpactMontage = Current;
+			ImpactPosition = FindImpactPosition(Current);
+		}
+	}
+
+	const double Now = World->GetRealTimeSeconds();
+	if (!bImpactDone && ImpactMontage.IsValid() && ImpactPosition >= 0.f
+		&& Anim->Montage_IsPlaying(ImpactMontage.Get()) && Anim->Montage_GetPosition(ImpactMontage.Get()) >= ImpactPosition)
+	{
+		bImpactDone = true;
+		ImpactRealTime = Now;
+		SpawnImpactFx();
+		if (ActiveBodyAuraFX)
+		{
+			ActiveBodyAuraFX->Deactivate();
+			ActiveBodyAuraFX = nullptr;
+		}
+	}
+	if (bImpactDone)
+	{
+		if (ActiveSwingTrailFX && Now - ImpactRealTime >= SwingTrailLingerTime)
+		{
+			ActiveSwingTrailFX->Deactivate();
+			ActiveSwingTrailFX = nullptr;
+		}
+		if (ActiveBladeFX && Now - ImpactRealTime >= BladeEffectLingerTime)
+		{
+			ActiveBladeFX->Deactivate();
+			ActiveBladeFX = nullptr;
+		}
+	}
+}
+
+void UknightGameplayAbility_WeaponSkill::SpawnImpactFx()
+{
+	AActor* const Avatar = GetAvatarActorFromActorInfo();
+	UWorld* const World = GetWorld();
+	if (!Avatar || !World)
+	{
+		return;
+	}
+	// 칼끝 아래 땅(물이면 물속 땅). 칼끝을 못 찾으면 캐릭터 앞 180cm.
+	FVector Origin = Avatar->GetActorLocation() + Avatar->GetActorForwardVector() * 180.f;
+	if (const UMeshComponent* const WeaponMesh = FindWeaponMesh(); WeaponMesh && WeaponMesh->DoesSocketExist(BladeEndSocket))
+	{
+		const FVector Tip = WeaponMesh->GetSocketLocation(BladeEndSocket);
+		Origin = FVector(Tip.X, Tip.Y, FMath::Max(Tip.Z, Avatar->GetActorLocation().Z));
+	}
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(knightWeaponSkillImpact), false, Avatar);
+	FVector Ground = Origin - FVector(0.f, 0.f, 150.f);
+	bool bUnderWater = false;
+	float WaterSurfaceZ = 0.f;
+	UknightCombatLibrary::TraceGroundBelowWater(World, Origin + FVector(0.f, 0.f, 150.f), Origin - FVector(0.f, 0.f, 500.f),
+		QueryParams, Ground, bUnderWater, WaterSurfaceZ);
+
+	const FRotator Rotation(0.f, Avatar->GetActorRotation().Yaw, 0.f);
+	for (const FknightSkillImpactEffect& Effect : ImpactEffects)
+	{
+		if (Effect.System)
+		{
+			UknightCombatLibrary::MuteShowcaseEffectAudio(Avatar, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect.System,
+				Ground + FVector(0.f, 0.f, Effect.HeightOffset), Rotation, FVector(Effect.Scale), true, true, ENCPoolMethod::None));
+		}
+	}
+	if (ImpactSlowMoDuration > 0.f && ImpactSlowMoDilation < 1.f)
+	{
+		UknightTimeDilationSubsystem::RequestSlowMotion(Avatar, ImpactSlowMoDilation, ImpactSlowMoDuration);
+	}
+}
+
+void UknightGameplayAbility_WeaponSkill::SetSuperArmorOverlay(const bool bActive)
+{
+	if (bActive == AppliedOverlay.IsValid())
+	{
+		return;
+	}
+	if (!bActive)
+	{
+		// 그 사이 다른 겹치기(파괴 부위 그을림 등)로 바뀐 메시는 건드리지 않는다.
+		for (const TWeakObjectPtr<UMeshComponent>& Mesh : OverlayMeshes)
+		{
+			if (Mesh.IsValid() && Mesh->GetOverlayMaterial() == AppliedOverlay.Get())
+			{
+				Mesh->SetOverlayMaterial(nullptr);
+			}
+		}
+		OverlayMeshes.Reset();
+		AppliedOverlay.Reset();
+		return;
+	}
+	AActor* const Avatar = GetAvatarActorFromActorInfo();
+	if (!SuperArmorOverlayMaterial || !Avatar)
+	{
+		return;
+	}
+	TArray<UMeshComponent*> Meshes;
+	Avatar->GetComponents<UMeshComponent>(Meshes, true);
+	OverlayMeshes.Reset();
+	for (UMeshComponent* const Mesh : Meshes)
+	{
+		// 비어 있거나 기본 테두리 빛만 있는 메시에 넣는다(테두리 빛은 덮고, 빠지면 상태이상 피드백 컴포넌트가 다시 켠다).
+		if (Mesh && Mesh->IsVisible() && UknightStatusFeedbackComponent::CanTakeOverlay(Mesh))
+		{
+			Mesh->SetOverlayMaterial(SuperArmorOverlayMaterial);
+			OverlayMeshes.Add(Mesh);
+		}
+	}
+	AppliedOverlay = SuperArmorOverlayMaterial;
+}
+
+void UknightGameplayAbility_WeaponSkill::StopSkillFx()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(SkillFxTimer);
+	}
+	for (TObjectPtr<UNiagaraComponent>* Fx : { &ActiveBladeFX, &ActiveBodyAuraFX, &ActiveSwingTrailFX })
+	{
+		if (*Fx)
+		{
+			(*Fx)->Deactivate();
+			*Fx = nullptr;
+		}
+	}
+	SetSuperArmorOverlay(false);
+	ImpactMontage.Reset();
+	ImpactPosition = -1.f;
+	bImpactDone = false;
 }

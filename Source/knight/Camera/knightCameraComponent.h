@@ -120,6 +120,9 @@ protected:
 	/**
 	 * 몬스터에 가까이 붙으면 시야각을 넓히고 카메라를 뒤·위로 뺀다. 거대 몬스터 바로 앞에서 몬스터 다리만 화면을 채우고
 	 * 공격이 안 보이던 문제. 락온 중이면 락온 대상, 아니면 가장 가까운 몬스터를 기준으로 한다(모든 카메라 모드에 같이 적용).
+	 * 락온 중 근접 구도는 세 군데가 나눠 맡는다: 락온 카메라 모드(몬스터 크기만큼 거리·피벗 높이), 타깃 락 컴포넌트의
+	 * Close Framing(가까우면 바라보는 높이를 낮추고 피치 상한을 CloseMaxPitch로), 여기(몸에 붙으면 뒤·위로 빼고 시야각 확대).
+	 * 여기서는 거리를 CloseTargetMaxArmLength까지만 늘리고, 벽 근접 시야각과는 더하지 않고 큰 쪽만 쓴다.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target")
 	bool bCloseTargetFraming = true;
@@ -139,6 +142,14 @@ protected:
 	/** 최대로 붙었을 때 카메라를 뒤로 빼는 거리. 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target", meta=(ClampMin=0, Units="cm", EditCondition="bCloseTargetFraming"))
 	float CloseTargetPullBack = 150.f;
+
+	/**
+	 * 뒤로 빼도 피벗~카메라 거리가 이 값을 넘지 않는다. 락온 카메라 모드(CM_Knight_LockOn)는 몬스터 크기·거리로 이미
+	 * 거리를 늘리고 MaxArmLength(760)에서 멈추는데, 그 위에 위 거리를 그대로 더하면 거대 몬스터 앞에서 850cm 가까이 멀어졌다.
+	 * 락온 MaxArmLength와 같게 둔다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target", meta=(ClampMin=0, Units="cm", EditCondition="bCloseTargetFraming"))
+	float CloseTargetMaxArmLength = 760.f;
 
 	/** 최대로 붙었을 때 카메라를 올리는 높이. 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target", meta=(ClampMin=0, Units="cm", EditCondition="bCloseTargetFraming"))
