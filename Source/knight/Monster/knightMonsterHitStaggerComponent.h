@@ -5,6 +5,7 @@
 
 class UAbilitySystemComponent;
 class UAnimSequence;
+class USoundBase;
 struct FGameplayEffectSpec;
 
 /**
@@ -41,6 +42,13 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Stagger", meta=(ClampMin=0.1))
 	float PlayRate = 1.f;
+
+	/** 경직이 시작될 때 SoundAttachName에 붙여 한 번 튼다(신음). 경직하지 않는 피격(덧셈 움찔)에는 나지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Stagger|Sound")
+	TObjectPtr<USoundBase> StaggerSound;
+
+	UPROPERTY(EditDefaultsOnly, Category="Stagger|Sound")
+	FName SoundAttachName = TEXT("head");
 
 	/** 경직이 끝나기 전 이 시간(초)부터 다시 행동할 수 있다(블렌드 아웃과 겹쳐 자연스럽게 이어진다). */
 	UPROPERTY(EditDefaultsOnly, Category="Stagger", meta=(ClampMin=0, Units="s"))

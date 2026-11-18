@@ -158,6 +158,13 @@ public:
 	static FString DescribeSoundCue(const USoundCue* Cue);
 
 	/**
+	 * Cue를 "DelayMin~DelayMax초 쉬고 → 지금 소리"를 끝없이 되풀이하는 반복 Cue로 감싼다(Looping → Concatenator(Delay, 기존 첫 노드)).
+	 * 가끔 나는 한 번짜리 소리(콧김)를 몬스터 LoopSounds(반복 사운드만 받음)에 넣을 때 쓴다. 이미 감싼 Cue면 간격만 바꾼다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static bool SetSoundCueRepeatDelay(USoundCue* Cue, float DelayMin, float DelayMax);
+
+	/**
 	 * 몽타주의 Start~End(몽타주 시간)에 재생 속도(Knight Play Rate) 노티파이를 넣는다. 같은 구간에 이미 있으면 속도만 바꾼다.
 	 * 예비 동작을 늘이거나 도약 직전에 멈칫하게 할 때 쓴다. 어빌리티가 몽타주 위치로 재는 타이밍은 그대로다. 저장은 호출한 쪽.
 	 */
