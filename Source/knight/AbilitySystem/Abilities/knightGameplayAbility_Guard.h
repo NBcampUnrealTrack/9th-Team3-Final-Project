@@ -200,6 +200,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Guard|Perfect Guard")
 	TSubclassOf<UGameplayEffect> PerfectGuardDamageEffect;
 
+	/**
+	 * 패링 성공 순간 전체 게임 속도를 잠깐 늦춘다(성공을 확실히 알리려고). 1이면 끈다. 바뀔 수 있는 값.
+	 * 플레이어가 조종하는 캐릭터에만 적용된다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Guard|Parry Feedback", meta=(ClampMin=0.01, ClampMax=1))
+	float ParrySlowMoDilation = 0.2f;
+
+	/** 위 슬로의 길이(실제 시간). 0이면 끈다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Guard|Parry Feedback", meta=(ClampMin=0, Units="s"))
+	float ParrySlowMoDuration = 0.15f;
+
 	/** 퍼펙트 가드 없이 가드를 내린 뒤 다시 올릴 수 없는 시간. 0이면 끈다. 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Guard|Reguard", meta=(ClampMin=0, Units="s"))
 	float ReguardLockoutTime = 0.15f;
@@ -281,6 +292,8 @@ private:
 	void OnLeftGround();
 
 	void RemoveParryTag();
+	/** 패링 성공 슬로. 플레이어가 조종하는 캐릭터에만. */
+	void PlayParryFeedback() const;
 	void WaitForRelease();
 
 	/** 락온 대상 쪽으로 몸을 돌린다. MaxDeltaYaw < 0이면 바로 돌리고, 아니면 최대 그 각도만큼. 락온이 없으면 false. */

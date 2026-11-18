@@ -14,6 +14,7 @@
 #include "Character/knightMovementComponent.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Combat/knightTargetLockComponent.h"
+#include "Combat/knightTimeDilationSubsystem.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Controller.h"
@@ -329,11 +330,26 @@ void UknightGameplayAbility_Guard::OnParrySucceeded(FGameplayEventData Payload)
 	// End the guard so the attack key can start the counter right away.
 	// 패링으로 내려간 가드는 연타 막기(다시 올리기 잠금·판정 감소)를 적용하지 않는다(EndAbility).
 	bParriedThisGuard = true;
+	PlayParryFeedback();
 	ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	const AActor* const Attacker = Payload.Instigator.Get();
 	EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, false);
 	// 가드 모션이 멈춘 뒤에 주춤 모션을 건다. 반격 모션이 같은 슬롯에서 이것을 끊는다. (2026-10-13)
 	PlayParryRecoil(Character, Attacker);
+}
+
+void UknightGameplayAbility_Guard::PlayParryFeedback() const
+{
+	const APawn* const Pawn = Cast<APawn>(GetAvatarActorFromActorInfo());
+	const APlayerController* const PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+	if (!PC || !PC->IsLocalController())
+	{
+		return;
+	}
+	if (ParrySlowMoDuration > 0.f && ParrySlowMoDilation < 1.f)
+	{
+		UknightTimeDilationSubsystem::RequestSlowMotion(Pawn, ParrySlowMoDilation, ParrySlowMoDuration);
+	}
 }
 
 void UknightGameplayAbility_Guard::PlayParryRecoil(ACharacter* Character, const AActor* Attacker) const

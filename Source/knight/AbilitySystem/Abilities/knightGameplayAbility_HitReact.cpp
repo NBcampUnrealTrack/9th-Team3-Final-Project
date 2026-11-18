@@ -1,6 +1,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_HitReact.h"
 
 #include "Combat/knightCombatLibrary.h"
+#include "Combat/knightTimeDilationSubsystem.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
@@ -329,13 +330,8 @@ void UknightGameplayAbility_HitReact::ApplyImpactFeel(AActor& Avatar, const AAct
 	UWorld* const World = Avatar.GetWorld();
 	if (World && Feel.SlowMoDuration > 0.f && Feel.SlowMoDilation < 1.f)
 	{
-		UGameplayStatics::SetGlobalTimeDilation(World, Feel.SlowMoDilation);
-		// 타이머도 느려진 시간으로 세므로, 실제 시간 SlowMoDuration에 맞추려고 배율을 곱한다.
-		FTimerHandle RestoreTimer;
-		World->GetTimerManager().SetTimer(RestoreTimer, FTimerDelegate::CreateWeakLambda(World, [World]()
-		{
-			UGameplayStatics::SetGlobalTimeDilation(World, 1.f);
-		}), Feel.SlowMoDuration * Feel.SlowMoDilation, false);
+		// 슬로는 한곳에서 관리한다(연속으로 맞아도 앞 슬로의 복구가 뒤 슬로를 끊지 않는다). 길이는 실제 시간.
+		UknightTimeDilationSubsystem::RequestSlowMotion(World, Feel.SlowMoDilation, Feel.SlowMoDuration);
 	}
 }
 
