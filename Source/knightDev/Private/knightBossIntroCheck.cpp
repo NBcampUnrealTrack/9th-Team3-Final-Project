@@ -2,6 +2,7 @@
 #if WITH_EDITOR
 #include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
@@ -10,6 +11,15 @@
 #include "Raid/knightRaidGameMode.h"
 #include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidIntroDirector.h"
+#include "Raid/knightRaidIntroTrigger.h"
+#include "knightCharacter.h"
+#include "Components/SphereComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "CineCameraActor.h"
+#include "CineCameraComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Foundation/knightUISubsystem.h"
+#include "ViewModels/knightVM_BossStatus.h"
 #include "Raid/knightRaidIntroLetterbox.h"
 #include "Raid/knightRaidDefinition.h"
 #include "Raid/knightRaidIntroDefinition.h"
@@ -31,6 +41,8 @@
 #include "System/knightGameplayTags.h"
 #include "knightPlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/FileManager.h"
+#include "Tutorial/KnightTutorialGameMode.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -44,13 +56,23 @@ namespace KnightBossIntroCheck
 struct FRun
 {
 	TWeakObjectPtr<UGameInstance> GI;
-	FString Out, Quest, Mode, Report, FrameTimes;
+	FString Out, BaseOut, Quest, Mode, Report, FrameTimes;
+	int32 MatrixIndex=0;
+	bool bTutorialPrepared=false;
 	int32 Step=0, Round=0, Checks=0, Failures=0, ShotIndex=0, Frame=0;
 	double Deadline=0, Next=0;
 	float LastCapture=-1.f, InitialHealth=0.f;
 	bool bCheckedAudio=false;
 	TWeakObjectPtr<AknightMonsterCharacterBase> Boss;
+	TWeakObjectPtr<AknightRaidIntroTrigger> Trigger;
+	FVector PlayerStart, WaitingBossLocation;
+	bool bCheckedFlight = false;
+	bool bCheckedRise = false, bCheckedLanding = false;
+	bool bSentSkip = false;
+	FString Trajectory;
+	TWeakObjectPtr<ACineCameraActor> SideCamera;
 	FTransform Final;
+	bool IsRecording() const { return Mode==TEXT("Video")||Mode==TEXT("SideVideo")||(Mode==TEXT("Matrix")&&(Quest==TEXT("Quest_0003") || Quest==TEXT("Quest_Janyeol_Hard"))); }
 	void Check(bool OK, const TCHAR* Label)
 	{
 		++Checks; Failures += !OK;
@@ -60,8 +82,9 @@ struct FRun
 	bool Finish()
 	{
 		Report+=FString::Printf(TEXT("COMPLETE checks=%d failures=%d; real map/actor; seeded prerequisites; injected keys, no physical device\n"),Checks,Failures);
-		FFileHelper::SaveStringToFile(Report,*(Out/TEXT("Report.txt")));
+		FFileHelper::SaveStringToFile(Report,*(BaseOut/TEXT("Report.txt")));
 		if(!FrameTimes.IsEmpty()) FFileHelper::SaveStringToFile(FrameTimes,*(Out/TEXT("FrameTimes.csv")));
+		if(!Trajectory.IsEmpty()) FFileHelper::SaveStringToFile(Trajectory,*(BaseOut/TEXT("Trajectory.csv")));
 		UE_LOG(LogTemp,Display,TEXT("BossIntroCheck COMPLETE checks=%d failures=%d"),Checks,Failures);
 		FPlatformMisc::RequestExit(false); return false;
 	}
@@ -76,6 +99,13 @@ struct FRun
 		auto* GS=W->GetGameState<AknightRaidGameState>();
 		auto* PC=Cast<AknightPlayerController>(W->GetFirstPlayerController());
 		if(!S||!F)return true;
+		if(IsRecording()&&Round==0&&(Step>=20||Step==3||Step==4)
+			&&W->GetTimeSeconds()-LastCapture>=1.f/(Mode==TEXT("Matrix")?15.f:30.f)-.001f)
+		{
+			LastCapture=W->GetTimeSeconds();
+			FrameTimes+=FString::Printf(TEXT("Frame_%04d.png,%.6f\n"),Frame,LastCapture);
+			FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Frame_%04d.png"),Frame++),true,false);
+		}
 		if(Step==0)
 		{
 			Check(S->SelectSlot(TEXT("Intro")),TEXT("isolated test slot selected"));
@@ -88,12 +118,130 @@ struct FRun
 		if(Step==1)
 		{
 			if(S->IsSaveInFlight()||F->GetCurrentFlowState()!=EKnightFlowState::MainMenu)return true;
+			if(Quest==TEXT("Quest_0004")&&!bTutorialPrepared)
+			{
+				Check(S->SelectSlot(TEXT("ApproachTutorial")),TEXT("separate isolated tutorial slot selected"));
+				auto* Save=S->GetSaveGame();Save->bHasTutorialProgressData=true;Save->TutorialProgress=EKnightTutorialProgress::Incomplete;Save->CompletedQuestIds.Reset();
+				S->RequestSave();bTutorialPrepared=true;return true;
+			}
 			FText Reason; const bool OK=F->RequestStartQuest(FName(*Quest),Reason);
 			Check(OK,TEXT("actual quest navigation accepted"));
 			if(!OK){UE_LOG(LogTemp,Error,TEXT("BossIntroCheck launch: %s"),*Reason.ToString());return Finish();}
-			Step=2;return true;
+			Step=Quest==TEXT("Quest_0004")?30:2;return true;
 		}
+		if(Step==30)
+		{
+			if(!W->GetAuthGameMode<AKnightTutorialGameMode>()||!PC||!PC->GetPawn())return true;
+			if(auto* Loading=GI->GetSubsystem<ULoadingScreenManager>();Loading&&Loading->GetLoadingScreenDisplayStatus())return true;
+			Next=FPlatformTime::Seconds()+3.;Step=31;return true;
+		}
+		if(Step==31)
+		{
+			if(FPlatformTime::Seconds()<Next)return true;
+			Check(!GM&&!GS&&!PC->IsMoveInputIgnored()&&!W->IsPaused(),TEXT("actual tutorial entry has no raid entrance or player block"));
+			int Intros=0;for(TActorIterator<AknightRaidIntroDirector> It(W);It;++It)++Intros;
+			Check(Intros==0&&S->GetSaveGame()->TutorialProgress==EKnightTutorialProgress::Incomplete,TEXT("tutorial stays incomplete with no intro actor"));
+			FScreenshotRequest::RequestScreenshot(Out/TEXT("Tutorial.png"),true,false);
+			Next=FPlatformTime::Seconds()+1.;Step=32;return true;
+		}
+		if(Step==32){if(FPlatformTime::Seconds()<Next)return true;return Finish();}
 		if(Step==2)
+		{
+			if(!PC||!GM||!GS||GS->GetRaidPhase()!=EknightRaidPhase::Approach)return true;
+			if(auto* Loading=GI->GetSubsystem<ULoadingScreenManager>();Loading&&Loading->GetLoadingScreenDisplayStatus())return true;
+			Boss=GM->GetTargetMonsters()[0]; Final=Boss->GetActorTransform();
+			for(TActorIterator<AknightRaidIntroTrigger> It(W);It;++It){Trigger=*It;break;}
+			if (Trigger.IsValid() && GM->GetRaidDefinition()->Entrance->Flight)
+			{
+				const FVector Landing = Trigger->GetActorTransform().TransformPosition(Trigger->FlightLandingPoint);
+				Check(Boss->GetActorLocation().Z > Landing.Z + 500.f && FVector::Dist2D(Landing,PC->GetPawn()->GetActorLocation()) < 4000.f,
+					TEXT("perch above actual arena landing near player approach"));
+			}
+			Check(Trigger.IsValid(),TEXT("authored independent approach trigger exists"));
+			if(!Trigger.IsValid())return Finish();
+			PlayerStart=PC->GetPawn()->GetActorLocation();
+			WaitingBossLocation = Boss->GetActorLocation();
+			bCheckedFlight = false;
+			bCheckedRise = bCheckedLanding = false;
+			bSentSkip = false;
+			if (GM->GetRaidDefinition()->Entrance->Flight)
+			{
+				FVector2D PerchScreen;
+				int32 Width, Height;
+				PC->GetViewportSize(Width, Height);
+				Check(PC->ProjectWorldLocationToScreen(Boss->GetActorLocation(), PerchScreen) &&
+					PerchScreen.X > 0 && PerchScreen.X < Width && PerchScreen.Y > 0 && PerchScreen.Y < Height,
+					TEXT("visible perch is inside initial gameplay view"));
+			}
+			if(IsRecording()&&Round==0){FApp::SetFixedDeltaTime(1./30.);FApp::SetUseFixedTimeStep(true);}
+			Check(!Trigger->ContainsPlayer(Cast<AknightCharacter>(PC->GetPawn()))&&FVector::Dist(PlayerStart,Trigger->GetActorLocation())>Trigger->GetDetectionRadius(),TEXT("actual player spawn outside detection volume"));
+			Check(!W->IsPaused()&&!PC->IsMoveInputIgnored()&&!PC->IsLookInputIgnored()&&!GM->IsBossEntranceBlocking(),TEXT("approach allows unpaused player movement and camera"));
+			Check(UknightPauseMenu::CanOpen(W)&&!GM->SkipBossEntrance()&&!GM->RequestStartRaid(),TEXT("waiting allows pause but skip/direct start cannot bypass proximity"));
+			Check(!GM->TryStartBossEntrance(Trigger.Get(),Cast<AknightCharacter>(PC->GetPawn())),TEXT("direct entrance request outside range rejected"));
+			TArray<AActor*> Hidden;Boss->GetAttachedActors(Hidden,true,true);Hidden.Add(Boss.Get());
+			const bool Visible = Quest == TEXT("Quest_0001") || Quest == TEXT("Quest_Janyeol_Hard") || Quest == TEXT("Quest_0003") || Quest == TEXT("Quest_Heukgwan_Hard");
+			bool Concealed = Boss->IsHidden() != Visible;
+			for(AActor* A:Hidden)
+			{
+				Concealed &= (Visible || A->IsHidden()) && !A->GetActorEnableCollision();
+				TInlineComponentArray<UPrimitiveComponent*> Primitives(A);
+				for(auto* P:Primitives)Concealed&=!P->bCastHiddenShadow;
+			}
+			Check(Concealed&&!Boss->IsTargetable()&&!Boss->CanReceiveHit(PC->GetPawn()),TEXT("expected per-boss visibility, no combat collision, targeting, or hidden shadows"));
+			auto* ASC=Boss->GetAbilitySystemComponent();
+			float Health=ASC->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute());
+			UGameplayEffect* Damage=NewObject<UGameplayEffect>();Damage->DurationPolicy=EGameplayEffectDurationType::Instant;
+			auto& Mod=Damage->Modifiers.AddDefaulted_GetRef();Mod.Attribute=UknightCoreAttributeSet::GetDamageAttribute();Mod.ModifierOp=EGameplayModOp::Additive;Mod.ModifierMagnitude=FScalableFloat(100000.f);
+			ASC->ApplyGameplayEffectToSelf(Damage,1.f,ASC->MakeEffectContext());
+			Check(Health==ASC->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()),TEXT("direct GAS damage cannot hit waiting boss"));
+			// Real overlaps from a non-player pawn and a projectile-like primitive must not consume the volume.
+			FActorSpawnParameters Spawn;Spawn.SpawnCollisionHandlingOverride=ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+			auto* OtherPawn=W->SpawnActor<ACharacter>(Trigger->GetActorLocation(),FRotator::ZeroRotator,Spawn);
+			OtherPawn->GetCapsuleComponent()->UpdateOverlaps();
+			AActor* Projectile=W->SpawnActor<AActor>(Spawn);
+			auto* Shape=NewObject<USphereComponent>(Projectile);Projectile->SetRootComponent(Shape);
+			Shape->InitSphereRadius(50.f);Shape->SetCollisionEnabled(ECollisionEnabled::QueryOnly);Shape->SetCollisionObjectType(ECC_Pawn);Shape->SetCollisionResponseToAllChannels(ECR_Overlap);Shape->RegisterComponent();
+			Projectile->SetActorLocation(Trigger->GetActorLocation());Shape->UpdateOverlaps();
+			Check(!GM->GetBossEntrance()&&GS->GetRaidPhase()==EknightRaidPhase::Approach,TEXT("non-player pawn and projectile overlaps ignored"));
+			OtherPawn->Destroy();Projectile->Destroy();
+			Next=FPlatformTime::Seconds()+2.;Step=20;return true;
+		}
+		if(Step==20)
+		{
+			if(FPlatformTime::Seconds()<Next)return true;
+			const auto* AI=Cast<AAIController>(Boss->GetController());
+			Check(!GM->GetBossEntrance()&&GS->GetElapsedRaidTime()==0.f&&Boss->GetActorTransform().Equals(Final)&&AI&&!AI->GetBrainComponent()->IsRunning(),TEXT("waiting remains stationary with AI and timer stopped"));
+			auto* UI=PC->GetLocalPlayer()->GetSubsystem<UknightUISubsystem>();
+			Check(UI&&!UI->GetBossStatusViewModel()->HasMonster(),TEXT("boss HUD view model absent during approach"));
+			UE_LOG(LogTemp,Display,TEXT("BossIntroCheck waiting mesh predicted LOD=%d forced=%d pendingPSO=%d"),Boss->GetMesh()->GetPredictedLODLevel(),Boss->GetMesh()->GetForcedLOD(),Boss->GetMesh()->IsPSOPrecaching());
+			FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Waiting_%d.png"),Round),true,false);
+			if(Mode==TEXT("Regression")&&Round==4){GM->RequestReturnToLobby();++Round;Step=5;return true;}
+			Next=FPlatformTime::Seconds()+45.;Step=21;return true;
+		}
+		if(Step==21)
+		{
+			if(GM->GetBossEntrance())
+			{
+				Check(FVector::Dist2D(PlayerStart,PC->GetPawn()->GetActorLocation())>250.f,TEXT("real character movement from authored start triggered entrance"));
+				Check(!Boss->IsHidden()&&!Boss->GetActorEnableCollision()&&!Boss->IsTargetable()&&PC->GetViewTarget()!=PC->GetPawn(),TEXT("boss visible from cinematic camera while combat remains disabled"));
+				Check(!GM->TryStartBossEntrance(Trigger.Get(),Cast<AknightCharacter>(PC->GetPawn())),TEXT("duplicate entry cannot restart active intro"));
+				Step=22;
+			}
+			else
+			{
+				if(FPlatformTime::Seconds()>Next){UE_LOG(LogTemp,Error,TEXT("BossIntroCheck stalled approach player=%s trigger=%s velocity=%s"),*PC->GetPawn()->GetActorLocation().ToString(),*Trigger->GetActorLocation().ToString(),*PC->GetPawn()->GetVelocity().ToString());Check(false,TEXT("natural approach reached volume within 45 seconds"));return Finish();}
+				FVector Direction=Trigger->GetActorLocation()-PC->GetPawn()->GetActorLocation();Direction.Z=0;
+				if (GM->GetRaidDefinition()->Entrance->Flight)
+				{
+					Direction = PC->GetControlRotation().Vector();
+					Direction.Z = 0;
+				}
+				else PC->SetControlRotation(Direction.Rotation());
+				PC->GetPawn()->AddMovementInput(Direction.GetSafeNormal());
+				return true;
+			}
+		}
+		if(Step==22)
 		{
 			if(!PC||!GM||!GM->GetBossEntrance()||!GS||!GS->IsIntroPlaying())return true;
 			if(auto* Loading=GI->GetSubsystem<ULoadingScreenManager>(); Loading&&Loading->GetLoadingScreenDisplayStatus())return true;
@@ -118,9 +266,29 @@ struct FRun
 			Check(HUD.Num()>0&&!HUD[0]->IsVisible(),TEXT("entire combat HUD hidden"));
 			int Count=0;for(TActorIterator<AknightMonsterCharacterBase> It(W);It;++It)if(It->GetMonsterDefinition()==Boss->GetMonsterDefinition())++Count;
 			Check(Count==1,TEXT("one real combat boss, no presentation duplicate"));
-			if(Mode==TEXT("Video")&&Round==0){FApp::SetFixedDeltaTime(1./30.);FApp::SetUseFixedTimeStep(true);}
+			if(IsRecording()&&Round==0){FApp::SetFixedDeltaTime(1./30.);FApp::SetUseFixedTimeStep(true);}
 			UE_LOG(LogTemp,Display,TEXT("BossIntroCheck %s initial health %.1f root=%s head=%s"),*Quest,InitialHealth,*Boss->GetActorLocation().ToString(),*Boss->GetMesh()->GetSocketLocation(TEXT("head")).ToString());
 			UE_LOG(LogTemp,Display,TEXT("BossIntroCheck mesh=%s followers=%d cloth=%d"),*Boss->GetMesh()->GetName(),Boss->GetMesh()->GetFollowerPoseComponents().Num(),Boss->GetMesh()->GetClothingSimulationInstances().Num());
+			if (Mode==TEXT("SideVideo") && Round==0)
+			{
+				const FVector Path = (Final.GetLocation() - WaitingBossLocation).GetSafeNormal2D();
+				const FVector Aim = (Final.GetLocation() + WaitingBossLocation) * .5 + FVector(0, 0, 2050);
+				const FVector Eye = Aim + FVector(-Path.Y, Path.X, 0) * 21000. + FVector(0, 0, 4000);
+				FActorSpawnParameters Params;
+				Params.ObjectFlags |= RF_Transient;
+				SideCamera = W->SpawnActor<ACineCameraActor>(Eye, (Aim - Eye).Rotation(), Params);
+				if (!SideCamera.IsValid()) { Check(false,TEXT("side capture camera spawned")); return Finish(); }
+				auto* Lens = SideCamera->GetCineCameraComponent();
+				Lens->SetFieldOfView(64.f);
+				Lens->bConstrainAspectRatio=false;
+				// The arena is enclosed. Slice the foreground wall only for this side-view recording.
+				Lens->bOverride_CustomNearClippingPlane = true;
+				Lens->SetCustomNearClippingPlane(18200.f);
+				Lens->FocusSettings.FocusMethod = ECameraFocusMethod::Disable;
+				PC->SetViewTarget(SideCamera.Get());
+			}
+			if (GM->GetRaidDefinition()->Entrance->Flight)
+				Check(GM->GetRaidDefinition()->Entrance->HasValidFlightCurve(),TEXT("authored increasing flight progress curve loaded"));
 			Step=3;return true;
 		}
 		if(Step==3)
@@ -129,7 +297,7 @@ struct FRun
 			if(auto* Intro=GM->GetBossEntrance())
 			{
 				float T=Intro->GetPresentationTime();
-				if(Round==0&&!bCheckedAudio&&T>=5.9f&&FParse::Param(FCommandLine::Get(),TEXT("BossIntroAudio")))
+				if(Round==0&&!bCheckedAudio&&T>=GM->GetRaidDefinition()->Entrance->CloseDuration+GM->GetRaidDefinition()->Entrance->TravelDuration()+GM->GetRaidDefinition()->Entrance->SoundDelay+.1f&&FParse::Param(FCommandLine::Get(),TEXT("BossIntroAudio")))
 				{
 					bCheckedAudio=true; bool Playing=false;
 					for(TObjectIterator<UAudioComponent> It;It;++It)
@@ -137,32 +305,73 @@ struct FRun
 					Check(Playing,TEXT("roar audio component playing during authored roar timing"));
 				}
 				const float Times[]={.5f,1.5f,2.6f,4.f,5.7f,6.7f,7.3f};
-				if(Round==0&&ShotIndex<UE_ARRAY_COUNT(Times)&&T>=Times[ShotIndex])
+				if(!IsRecording()&&Round==0&&ShotIndex<UE_ARRAY_COUNT(Times)&&T>=Times[ShotIndex])
 				{
 					FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Shot_%02d_%.1f.png"),ShotIndex,T),true,false);++ShotIndex;
 					UE_LOG(LogTemp,Display,TEXT("BossIntroCheck sample %.3f head=%s camera=%s"),T,*Boss->GetMesh()->GetSocketLocation(TEXT("head")).ToString(),*PC->GetViewTarget()->GetActorLocation().ToString());
 				}
-				if(Mode==TEXT("Video")&&Round==0&&T-LastCapture>=1.f/15.f-.001f)
+				const auto& Track = *GM->GetRaidDefinition()->Entrance;
+				const float FlightTime = T - Track.CloseDuration;
+				const float AirTime = (FlightTime - Track.LiftOffTime) / Track.FlightDuration;
+				const float SkipFraction = Mode==TEXT("ArcCheck") ? (Round==1 ? .12f : Round==2 ? .36f : .76f) : .65f;
+				const float SkipTime = Track.Flight ? Track.CloseDuration + Track.LiftOffTime + Track.FlightDuration * SkipFraction : .8f;
+				if (Track.Flight && Round==0)
 				{
-					LastCapture=T;
-					FrameTimes+=FString::Printf(TEXT("Frame_%04d.png,%.6f\n"),Frame,T);
-					FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Frame_%04d.png"),Frame++),true,false);
+					const FVector P = Boss->GetActorLocation();
+					const FVector Toe = Boss->GetMesh()->GetSocketLocation(TEXT("hind_toe_01_02_L"));
+					Trajectory += FString::Printf(TEXT("%.6f,%.6f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n"),W->GetTimeSeconds(),T,P.X,P.Y,P.Z,Toe.X,Toe.Y,Toe.Z);
 				}
-				if((Round==1||Round==3)&&T>=.8f)
+				if (Track.Flight && !bSentSkip && !bCheckedRise && AirTime >= .1f)
 				{
+					bCheckedRise = true;
+					Check(FVector::Dist2D(WaitingBossLocation, Boss->GetActorLocation()) > 500.f &&
+						Boss->GetActorLocation().Z > WaitingBossLocation.Z + 400.f,
+						TEXT("real capsule gains height and travels forward during takeoff"));
+				}
+				if (Track.Flight && !bSentSkip && !bCheckedFlight && AirTime >= .55f)
+				{
+					bCheckedFlight = true;
+					Check(FVector::Dist2D(WaitingBossLocation, Boss->GetActorLocation()) > 1000.f &&
+						FVector::Dist2D(Final.GetLocation(), Boss->GetActorLocation()) > 1000.f &&
+						Boss->GetCharacterMovement()->MovementMode == MOVE_None, TEXT("real boss capsule between stair and landing during skill 11"));
+				}
+				if (Track.Flight && Round == 0 && !bCheckedLanding && FlightTime >= Track.LandingTime())
+				{
+					bCheckedLanding = true;
+					Check(Boss->GetActorLocation().Equals(Final.GetLocation(), 2.f), TEXT("capsule arrives at planted hind-foot frame"));
+					const FVector Toe = Boss->GetMesh()->GetSocketLocation(TEXT("hind_toe_01_02_L"));
+					FHitResult Floor;
+					FCollisionQueryParams FloorQuery(SCENE_QUERY_STAT(BossIntroCheckFloor), true, Boss.Get());
+					const bool bHit = W->LineTraceSingleByChannel(Floor, Toe + FVector::UpVector * 220.f,
+						Toe - FVector::UpVector * 300.f, ECC_Visibility, FloorQuery);
+					UE_LOG(LogTemp, Display, TEXT("BossIntroCheck touchdown t=%.3f toe height above ground %.1fcm (%s)"),
+						T, Toe.Z - Floor.ImpactPoint.Z, *GetNameSafe(Floor.GetActor()));
+					Check(bHit && FMath::IsNearlyEqual(Toe.Z - Floor.ImpactPoint.Z, 32.f, 38.f), TEXT("hind toe at resting sole height over actual arena floor"));
+				}
+				if(!bSentSkip && (Round==1||Round==3||(Round==2&&Mode==TEXT("ArcCheck")))&&T>=SkipTime)
+				{
+					bSentSkip=true;
+					Report += FString::Printf(TEXT("SKIP round=%d actualTime=%.3f airFraction=%.4f root=%s\n"),Round,T,AirTime,*Boss->GetActorLocation().ToString());
 					const FKey Key=Round==3?EKeys::Gamepad_FaceButton_Right:EKeys::Escape;
 					// Controller key dispatch is intentionally identified separately from physical Slate/device operation.
 					PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
 					PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Repeat,1.f));
 					PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
 				}
-				if(Round==2&&T>=1.f){GM->RequestReturnToLobby();++Round;Step=5;}
+				if(Mode==TEXT("Regression")&&Round==2&&T>=1.f){GM->RequestReturnToLobby();++Round;Step=5;}
 				return true;
 			}
 			if(GS->GetRaidPhase()!=EknightRaidPhase::Explore&&GS->GetRaidPhase()!=EknightRaidPhase::Combat)return true;
-			if(Mode==TEXT("Video"))FApp::SetUseFixedTimeStep(false);
+			if(IsRecording())FApp::SetUseFixedTimeStep(false);
+			if (SideCamera.IsValid()) { SideCamera->Destroy(); SideCamera.Reset(); }
+			if (Mode==TEXT("ArcCheck") && Round>0)
+				Check(bSentSkip,TEXT("airborne skip input dispatched"));
 			Check(!GS->IsIntroPlaying()&&!PC->IsMoveInputIgnored()&&!PC->IsLookInputIgnored()&&!W->IsPaused(),TEXT("end/skip restores input and unpaused combat"));
 			Check(PC->GetViewTarget()==PC->GetPawn(),TEXT("player camera restored"));
+			Check(!Boss->IsHidden()&&Boss->GetActorEnableCollision()&&Boss->IsTargetable(),TEXT("combat restores boss visibility/collision/targetability"));
+			Check(Boss->GetHomeLocation().Equals(Final.GetLocation(), 5.f), TEXT("AI reposition home anchored to combat landing"));
+			Check(!GM->TryStartBossEntrance(Trigger.Get(),Cast<AknightCharacter>(PC->GetPawn())),TEXT("consumed approach cannot replay this attempt"));
+			Check(FMath::Abs(Final.GetLocation().Z - Boss->GetActorLocation().Z) < 100.f && Boss->GetCharacterMovement()->MovementMode != MOVE_None && Boss->GetMesh()->GetAnimationMode() == EAnimationMode::AnimationBlueprint,TEXT("ground elevation, movement and combat animation restored"));
 			Check(FVector::Dist2D(Final.GetLocation(),Boss->GetActorLocation())<25.f,TEXT("normal end/skip uses the authored combat location"));
 			Check(Boss.IsValid()&&Boss->GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute())==InitialHealth,TEXT("same boss health preserved"));
 			const auto* AI=Cast<AAIController>(Boss->GetController());
@@ -177,7 +386,22 @@ struct FRun
 		if(Step==4)
 		{
 			if(FPlatformTime::Seconds()<Next)return true;
-			if(++Round>=(Mode==TEXT("Regression")?4:2))return Finish();
+			Check(GS->GetElapsedRaidTime()>0.f&&!GM->GetBossEntrance(),TEXT("raid clock advances only after normal end or skip"));
+			const FVector Outward=(PlayerStart-Trigger->GetActorLocation()).GetSafeNormal();
+			PC->GetPawn()->SetActorLocation(Trigger->GetActorLocation()+Outward*(Trigger->GetDetectionRadius()+300.f));
+			PC->GetPawn()->SetActorLocation(Trigger->GetActorLocation()+Outward*(Trigger->GetDetectionRadius()-100.f));
+			Check(!GM->GetBossEntrance()&&!GS->IsIntroPlaying()&&Trigger->Detection->GetCollisionEnabled()==ECollisionEnabled::NoCollision,TEXT("test relocation outside/back inside consumed volume cannot replay"));
+			if(++Round>=(Mode==TEXT("Regression")?6:Mode==TEXT("ArcCheck")?4:Mode==TEXT("SideVideo")?1:2))
+			{
+				if(Mode!=TEXT("Matrix"))return Finish();
+				if(!FrameTimes.IsEmpty()){FFileHelper::SaveStringToFile(FrameTimes,*(Out/TEXT("FrameTimes.csv")));FrameTimes.Reset();}
+				Frame=0;LastCapture=-1.f;
+				const TCHAR* Quests[]={TEXT("Quest_0001"),TEXT("Quest_0002"),TEXT("Quest_0003"),TEXT("Quest_Janyeol_Hard"),TEXT("Quest_Janhyang_Hard"),TEXT("Quest_Heukgwan_Hard"),TEXT("Quest_0004")};
+				if(++MatrixIndex>=UE_ARRAY_COUNT(Quests))return Finish();
+				Quest=Quests[MatrixIndex];Out=BaseOut/Quest;IFileManager::Get().MakeDirectory(*Out,true);
+				Report+=TEXT("QUEST ")+Quest+TEXT("\n");Round=0;ShotIndex=0;bCheckedAudio=false;
+				if(MatrixIndex==3)PC->ConsoleCommand(TEXT("r.SetRes 2560x1440w"));
+			}
 			GM->RequestReturnToLobby();Step=5;return true;
 		}
 		if(Step==5)
@@ -196,7 +420,8 @@ void Start(const TArray<FString>& Args,UWorld* W)
 	if(!W||Args.Num()<1||!FParse::Value(FCommandLine::Get(),TEXT("KnightSaveTestNamespace="),Namespace)||!Namespace.StartsWith(TEXT("BossIntro"))
 		||!FParse::Value(FCommandLine::Get(),TEXT("UserDir="),UserDir)||!UserDir.Contains(TEXT("BossIntroTest"))
 		||!FParse::Value(FCommandLine::Get(),TEXT("BossIntroOut="),Out))return;
-	auto R=MakeShared<FRun>();R->GI=W->GetGameInstance();R->Quest=Args[0];R->Mode=Args.Num()>1?Args[1]:TEXT("Check");R->Out=Out;R->Deadline=FPlatformTime::Seconds()+300.;
+	auto R=MakeShared<FRun>();R->GI=W->GetGameInstance();R->Quest=Args[0];R->Mode=Args.Num()>1?Args[1]:TEXT("Check");R->Out=Out;R->BaseOut=Out;R->Deadline=FPlatformTime::Seconds()+850.;
+	if(R->Mode==TEXT("Matrix")){R->Quest=TEXT("Quest_0001");R->Out=Out/R->Quest;IFileManager::Get().MakeDirectory(*R->Out,true);R->Report+=TEXT("QUEST ")+R->Quest+TEXT("\n");}
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([R](float D){return R->Tick(D);}),.02f);
 }
 FAutoConsoleCommandWithWorldAndArgs Command(TEXT("knight.BossIntroCheck"),TEXT("Isolated real raid entrance check: QuestId [Video]."),FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Start),ECVF_Cheat);

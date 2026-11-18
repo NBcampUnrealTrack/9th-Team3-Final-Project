@@ -2,7 +2,7 @@
 
 ## 적용 구조
 
-레이드의 기존 로딩 완료 → Deploy 경로에서 실제 `TargetMonsters[0]`를 사용한다. 별도 보스는 생성하지 않는다. 튜토리얼 게임 모드에는 연결하지 않는다. 일반/어려움은 같은 RaidDefinition의 Entrance 프로필을 사용한다. **현재 체크아웃은 `KnightQuestData.cpp`의 HardNotRouted 검사로 어려움 출격 자체를 차단한다. 이 작업에서 난이도·보상·해금 데이터는 변경하지 않았으며 어려움 실출격 검증은 불가능하다.**
+실제 `TargetMonsters[0]`를 사용하며 별도 보스는 생성하지 않는다. 튜토리얼 게임 모드에는 연결하지 않는다. 일반/어려움은 같은 RaidDefinition의 Entrance 프로필을 사용한다. **2026-11-18에는 자동 재생을 접근 감지 방식으로 변경했다. 현재 시작 조건·배치·검증은 [BossEntranceApproach.md](BossEntranceApproach.md)를 참조한다.** 아래 연출 제작 검증은 2026-11-17 당시 기록이며, 당시 어려움 출격 제한은 이후 어려움 구현에서 제거되었다.
 
 현재 세션에는 Unreal MCP 도구가 제공되지 않아 Unreal Editor의 Python commandlet으로 에셋을 조회·복제·저장했다. 재생은 C++의 카메라/애니메이션/음향 트랙으로 구현했다. 미사용 Level Sequence나 맵에 중복 배치된 등장용 보스는 없다.
 

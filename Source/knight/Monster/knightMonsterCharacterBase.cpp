@@ -22,6 +22,7 @@
 #include "Engine/GameInstance.h"
 #include "Quest/KnightQuestData.h"
 #include "Raid/knightRaidSubsystem.h"
+#include "Raid/knightRaidGameMode.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "Kismet/GameplayStatics.h"
@@ -375,7 +376,7 @@ void AknightMonsterCharacterBase::InitializeAbilitySystem()
 
 bool AknightMonsterCharacterBase::CanReceiveHit(const AActor* Attacker) const
 {
-	return !IsDead() && Attacker != this;
+	return IsTargetable() && Attacker != this;
 }
 
 FGameplayTag AknightMonsterCharacterBase::ResolveHitPart(const FHitResult& Hit) const
@@ -395,7 +396,8 @@ bool AknightMonsterCharacterBase::IsDead() const
 
 bool AknightMonsterCharacterBase::IsTargetable() const
 {
-	return !IsDead();
+	const auto* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
+	return !IsDead() && (!Raid || !Raid->IsEntrancePendingFor(this));
 }
 
 void AknightMonsterCharacterBase::GetTargetPoints(TArray<FknightTargetPoint>& OutPoints) const
@@ -758,6 +760,8 @@ void AknightMonsterCharacterBase::HandleTargetChanged(AActor* OldTarget, AActor*
 
 void AknightMonsterCharacterBase::MarkEntrancePresented()
 {
+	// Retreat and reposition abilities use the battle arena after a staged arrival.
+	HomeLocation = GetActorLocation();
 	bHasEngaged = true;
 	StartLoopSounds(true);
 }

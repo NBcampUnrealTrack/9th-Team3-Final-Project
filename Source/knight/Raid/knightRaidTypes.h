@@ -34,7 +34,9 @@ enum class EknightRaidPhase : uint8
 	Success,
 	Failed,
 	/** Travel back to the main menu has been requested. */
-	Returning
+	Returning,
+	/** Free player movement, hidden boss waiting for its independent approach trigger; clock has not started. */
+	Approach
 };
 
 /** 마지막 대상 몬스터를 처치한 뒤 처치 연출의 단계(UknightRaidFinishPresentation). HUD와 음성이 따라 움직인다. */
