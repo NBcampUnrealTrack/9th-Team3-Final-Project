@@ -214,6 +214,36 @@ protected:
 	float AimSweepGroundFXDistance = 1500.f;
 
 	/**
+	 * 켜면 고개 방향 대신 바닥의 한 점(불길이 떨어지는 자리)을 겨눈다(공중 브레스). 예열이 끝날 때까지는 타깃 발밑에 붙어 있다가,
+	 * 불을 뿜기 시작하면 GroundTrackSpeed로만 타깃 발밑을 따라간다. 판정은 그 점을 가운데로 한 AreaRadius 구이고 원뿔은 보지 않는다.
+	 * 고개는 입이 그 점을 보도록 돌리고(AimSweepRate, AimSweepMaxYaw), AimSweepGroundFX는 그 점에 남긴다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(EditCondition="bAimSweep"))
+	bool bTrackGroundPoint = false;
+
+	/** 불길 자리가 타깃 발밑을 따라가는 속도. 걷기로는 못 벗어나고 달리기·구르기로는 벗어날 만큼. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=0, Units="cm/s", EditCondition="bAimSweep && bTrackGroundPoint"))
+	float GroundTrackSpeed = 350.f;
+
+	/** 불길 자리가 이만큼 움직일 때마다 AimSweepGroundFX를 남긴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=10, Units="cm", EditCondition="bAimSweep && bTrackGroundPoint"))
+	float GroundTrackFXStep = 300.f;
+
+	/**
+	 * 켜면 한 번 맞히는 대신 ActiveTime 동안 TickDamageInterval마다 범위 안 대상에게 틱 피해를 준다. 피격 반응·경직·넉백 없이 체력만 깎는다
+	 * (TickDamageEffect는 지속 효과). ActiveTime 내내 맞으면 HitParams.BaseDamage만큼(같은 피해 계산) 들어간다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Tick Damage")
+	bool bTickDamage = false;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Tick Damage", meta=(ClampMin=0.05, Units="s", EditCondition="bTickDamage"))
+	float TickDamageInterval = 0.25f;
+
+	/** 기본은 UknightGameplayEffect_DamageTick. 즉시 효과를 넣으면 틱마다 움찔한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Tick Damage", meta=(EditCondition="bTickDamage"))
+	TSubclassOf<UGameplayEffect> TickDamageEffect;
+
+	/**
 	 * 0보다 크면 돌진한다. 구체 중심(AreaOffset.X 앞)이 타깃에 오도록 타깃까지 거리 - AreaOffset.X만큼 가되 이 거리를 넘지 않는다.
 	 * 가까우면 제자리에서 친다.
 	 */
@@ -342,8 +372,23 @@ private:
 	bool bWindupEffectStarted = false;
 	/** 고개 쓸기 각도(몸 정면 기준, 오른쪽 +). */
 	float AimYaw = 0.f;
-	/** 호 쓸기의 0도(월드 yaw). 쓸기를 시작할 때 정한다. */
+	/** 호 쓸기의 0도(월드 yaw). 쓸기를 시작할 때 정한다. 겨눈 자리(AimSweepArcPoint)가 있으면 그쪽을 쓴다. */
 	float AimSweepArcCenter = 0.f;
+	/** 쓸기를 시작할 때 타깃이 있던 자리. 호의 0도는 매번 지금 입(원뿔 꼭짓점)에서 이 자리를 보는 방향이다. */
+	FVector AimSweepArcPoint = FVector::ZeroVector;
+	bool bHasAimSweepArcPoint = false;
+	/** bTrackGroundPoint: 지금 불길이 떨어지는 바닥 자리. */
+	FVector GroundTrackPoint = FVector::ZeroVector;
+	FVector LastGroundTrackFXPoint = FVector::ZeroVector;
+	bool bGroundTrackStarted = false;
+	/** bTickDamage: 다음 틱 피해 시각(몬스터 시간). */
+	float NextTickDamageTime = 0.f;
+	/** Target 발밑을 바닥까지 내려 잰 위치. 바닥을 못 찾으면 캡슐 아래. */
+	FVector GetGroundUnder(const AActor& Target) const;
+	void UpdateGroundTrack(AknightMonsterCharacterBase& Monster, const AActor& Target, float DeltaTime);
+	void ApplyTickDamage(const FVector& Center, float Radius);
+	/** 호 쓸기의 0도(월드 yaw). 긴 목 끝의 입이 옆으로 크게 움직여도 호 가운데가 겨눈 자리를 지나가게, 지금 입 위치에서 다시 잰다. */
+	float GetAimSweepArcCenter(const AActor& Avatar) const;
 	/** 마지막으로 바닥 이펙트를 남긴 고개 각도. */
 	float LastGroundFXYaw = 0.f;
 	bool bAimSweeping = false;

@@ -1,6 +1,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAreaAttack.h"
 
 #include "AbilitySystemComponent.h"
+#include "AbilitySystem/Effects/knightGameplayEffect_DamageTick.h"
 #include "AIController.h"
 #include "System/knightGameplayTags.h"
 #include "AbilitySystemGlobals.h"
@@ -14,6 +15,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -56,6 +58,7 @@ UknightGameplayAbility_MonsterAreaAttack::UknightGameplayAbility_MonsterAreaAtta
 	// 구체는 몬스터 앞쪽 AreaOffset.X + AreaRadius까지 닿으므로 그 안에서 고르도록 한다.
 	Selection.MaxRange = 600.f;
 	Selection.MaxAngle = 45.f;
+	TickDamageEffect = UknightGameplayEffect_DamageTick::StaticClass();
 }
 
 void UknightGameplayAbility_MonsterAreaAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -75,6 +78,10 @@ void UknightGameplayAbility_MonsterAreaAttack::ActivateAbility(const FGameplayAb
 	AimYaw = 0.f;
 	LastGroundFXYaw = 0.f;
 	bAimSweeping = false;
+	bHasAimSweepArcPoint = false;
+	bGroundTrackStarted = false;
+	LastGroundTrackFXPoint = FVector::ZeroVector;
+	NextTickDamageTime = 0.f;
 	UAbilitySystemComponent* const SweepASC = GetAbilitySystemComponentFromActorInfo();
 	bCounterSweepApplied = bCounterFollowup && bAimSweep && bAimSweepArc && CounterFollowupSweepLeadTime > 0.f
 		&& SweepASC && SweepASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged);
@@ -355,7 +362,8 @@ void UknightGameplayAbility_MonsterAreaAttack::PlayHitAreaEffects(const FVector&
 	// 몬스터 발밑 높이(이동 캡슐 바닥)에 놓는다. 낮게 떠 있는 날짐승도 바닥에서 퍼져 나가게.
 	const UCapsuleComponent* const Capsule = Character->GetCapsuleComponent();
 	const FVector Ground(Center.X, Center.Y, Capsule ? Capsule->GetComponentLocation().Z - Capsule->GetScaledCapsuleHalfHeight() : Center.Z);
-	const FRotator Facing(0.f, Character->GetActorRotation().Yaw + AimYaw, 0.f);
+	// 판정과 같은 방향(입 소켓으로 조준하면 소켓이 실제로 보는 방향).
+	const FRotator Facing(0.f, GetAimTransform(*Character).Rotator().Yaw, 0.f);
 	for (UNiagaraSystem* const Effect : HitAreaEffects)
 	{
 		if (Effect)
@@ -379,7 +387,7 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 	}
 
 	// 파동이 범위 전체를 휩쓰는 공격과 부채꼴 브레스: 막아 준 결정뿐 아니라 판정 범위 안의 결정이 모두 오염된다.
-	if ((bCrystalCover && bContaminateCrystalsInRadius) || ConeHalfAngle > 0.f)
+	if ((bCrystalCover && bContaminateCrystalsInRadius) || ConeHalfAngle > 0.f || bTrackGroundPoint)
 	{
 		if (const UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>())
 		{
@@ -395,6 +403,17 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 				}
 			}
 		}
+	}
+	if (bTickDamage)
+	{
+		ApplyTickDamage(Center, Radius);
+#if ENABLE_DRAW_DEBUG
+		if (knightMonsterDebug::ShouldDrawAttacks())
+		{
+			DrawDebugSphere(World, Center, Radius, 16, FColor::Orange, false, knightMonsterAreaAttack::ActiveCheckInterval, 0, 3.f);
+		}
+#endif
+		return;
 	}
 	FknightMeleeHitParams Params = HitParams;
 	if (ConeHalfAngle > 0.f)
@@ -468,12 +487,26 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 	}
 #endif
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s hit %d target(s)."), *GetNameSafe(Avatar), *GetName(), NewHits);
+	if (ConeHalfAngle > 0.f)
+	{
+		// 원뿔 판정이 타깃에서 얼마나 비껴 나갔는지(브레스 조준 확인용).
+		const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Avatar);
+		const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
+		if (const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr)
+		{
+			const FTransform Aim = GetAimTransform(*Avatar);
+			const float TargetYaw = (Target->GetActorLocation() - Aim.TransformPosition(ConeOrigin)).GetSafeNormal2D().Rotation().Yaw;
+			UE_LOG(LogknightAI, Verbose, TEXT("%s: %s cone aim %.0f, target %.0f (off %.0f, body %.0f)."), *GetNameSafe(Avatar), *GetName(),
+				Aim.Rotator().Yaw, TargetYaw, FMath::FindDeltaAngleDegrees(Aim.Rotator().Yaw, TargetYaw),
+				FMath::FindDeltaAngleDegrees(Avatar->GetActorRotation().Yaw, TargetYaw));
+		}
+	}
 }
 
 bool UknightGameplayAbility_MonsterAreaAttack::IsInsideCone(const AActor& Avatar, const FVector& Point, float TargetRadius) const
 {
 	const float HalfAngle = bCounterSweepApplied ? FMath::Min(ConeHalfAngle, CounterFollowupConeHalfAngle) : ConeHalfAngle;
-	if (ConeHalfAngle <= 0.f)
+	if (ConeHalfAngle <= 0.f || bTrackGroundPoint)
 	{
 		return true;
 	}
@@ -493,7 +526,7 @@ bool UknightGameplayAbility_MonsterAreaAttack::IsInsideCone(const AActor& Avatar
 	{
 		// 소켓이 애니메이션 때문에 앞서거나 되돌아가도, 정해진 한 번의 쓸기 구간 안에서만 판정한다.
 		const float Alpha = ActiveTime > 0.f ? FMath::Clamp((Elapsed - WindupTime) / ActiveTime, 0.f, 1.f) : 1.f;
-		const float SweepYaw = AimSweepArcCenter + FMath::Lerp(AimSweepArcFrom, AimSweepArcTo, Alpha);
+		const float SweepYaw = GetAimSweepArcCenter(Avatar) + FMath::Lerp(AimSweepArcFrom, AimSweepArcTo, Alpha);
 		if (FMath::Abs(FMath::FindDeltaAngleDegrees(SweepYaw, ToPoint.Rotation().Yaw)) > HalfAngle + ExtraAngle)
 		{
 			return false;
@@ -508,6 +541,10 @@ FVector UknightGameplayAbility_MonsterAreaAttack::GetAreaCenter() const
 	if (!Avatar)
 	{
 		return FVector::ZeroVector;
+	}
+	if (bTrackGroundPoint && bGroundTrackStarted)
+	{
+		return GroundTrackPoint;
 	}
 	const ACharacter* const Character = Cast<ACharacter>(Avatar);
 	const USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
@@ -572,9 +609,28 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweep(float DeltaTime)
 	{
 		return;
 	}
-	if (bAimSweepArc)
+	if (bTrackGroundPoint)
+	{
+		if (Target)
+		{
+			UpdateGroundTrack(*Monster, *Target, DeltaTime);
+		}
+	}
+	else if (bAimSweepArc)
 	{
 		UpdateAimSweepArc(*Monster, Target, DeltaTime);
+	}
+	else if (Target && bAimFromAreaSocket)
+	{
+		// 소켓으로 조준하면 애니가 고개를 돌린 만큼도 판정 방향에 들어간다. 소켓이 실제로 보는 방향과 타깃 방향의 차이를 좁힌다.
+		const FTransform Aim = GetAimTransform(*Monster);
+		const FVector ToTarget = (Target->GetActorLocation() - Aim.TransformPosition(ConeOrigin)).GetSafeNormal2D();
+		if (!ToTarget.IsNearlyZero())
+		{
+			const float Error = FMath::FindDeltaAngleDegrees(Aim.Rotator().Yaw, ToTarget.Rotation().Yaw);
+			const float MaxStep = AimSweepRate * DeltaTime;
+			AimYaw = FMath::Clamp(AimYaw + FMath::Clamp(Error, -MaxStep, MaxStep), -AimSweepMaxYaw, AimSweepMaxYaw);
+		}
 	}
 	else if (Target)
 	{
@@ -592,20 +648,138 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweep(float DeltaTime)
 	bAimSweeping = true;
 	Monster->SetHeadAimYaw(AimYaw);
 	// 미리 돌리는 동안(AimSweepLeadTime)은 아직 불이 나가지 않으므로 바닥 이펙트를 남기지 않는다.
-	if (AimSweepGroundFX && Elapsed >= WindupTime && FMath::Abs(AimYaw - LastGroundFXYaw) >= AimSweepGroundFXStep)
+	if (!bTrackGroundPoint && AimSweepGroundFX && Elapsed >= WindupTime && FMath::Abs(AimYaw - LastGroundFXYaw) >= AimSweepGroundFXStep)
 	{
 		LastGroundFXYaw = AimYaw;
 		SpawnAimGroundFX();
 	}
 }
 
+FVector UknightGameplayAbility_MonsterAreaAttack::GetGroundUnder(const AActor& Target) const
+{
+	const ACharacter* const Character = Cast<ACharacter>(&Target);
+	const UCapsuleComponent* const Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
+	const FVector Location = Target.GetActorLocation();
+	FVector Ground = Capsule ? Location - FVector(0.f, 0.f, Capsule->GetScaledCapsuleHalfHeight()) : Location;
+	if (UWorld* const World = GetWorld())
+	{
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(knightGroundTrack), false, GetAvatarActorFromActorInfo());
+		Params.AddIgnoredActor(&Target);
+		if (World->LineTraceSingleByObjectType(Hit, Location + FVector(0.f, 0.f, 200.f), Location - FVector(0.f, 0.f, 5000.f),
+			FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+		{
+			Ground = Hit.ImpactPoint;
+		}
+	}
+	return Ground;
+}
+
+void UknightGameplayAbility_MonsterAreaAttack::UpdateGroundTrack(AknightMonsterCharacterBase& Monster, const AActor& Target, float DeltaTime)
+{
+	const FVector Feet = GetGroundUnder(Target);
+	if (!bGroundTrackStarted || Elapsed < WindupTime)
+	{
+		// 불을 뿜기 전까지는 타깃 발밑에 붙어 있다. 첫 불길은 그 자리에 떨어진다.
+		GroundTrackPoint = Feet;
+		bGroundTrackStarted = true;
+	}
+	else
+	{
+		// 뿜는 동안에는 정해진 속도로만 따라간다. 달리기·구르기로 벗어날 수 있다.
+		FVector Delta = Feet - GroundTrackPoint;
+		Delta.Z = 0.f;
+		const float Step = GroundTrackSpeed * DeltaTime;
+		GroundTrackPoint += Delta.Size() <= Step ? Delta : Delta.GetSafeNormal() * Step;
+		GroundTrackPoint.Z = Feet.Z;
+	}
+
+	// 입이 그 자리를 보도록 고개를 돌린다.
+	const FTransform Aim = GetAimTransform(Monster);
+	const FVector ToPoint = (GroundTrackPoint - Aim.GetLocation()).GetSafeNormal2D();
+	if (!ToPoint.IsNearlyZero())
+	{
+		const float Error = FMath::FindDeltaAngleDegrees(Aim.Rotator().Yaw, ToPoint.Rotation().Yaw);
+		const float MaxStep = AimSweepRate * DeltaTime;
+		AimYaw = FMath::Clamp(AimYaw + FMath::Clamp(Error, -MaxStep, MaxStep), -AimSweepMaxYaw, AimSweepMaxYaw);
+	}
+
+	UWorld* const World = GetWorld();
+	if (AimSweepGroundFX && World && Elapsed >= WindupTime
+		&& (LastGroundTrackFXPoint.IsZero() || FVector::Dist2D(GroundTrackPoint, LastGroundTrackFXPoint) >= GroundTrackFXStep))
+	{
+		LastGroundTrackFXPoint = GroundTrackPoint;
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, AimSweepGroundFX, GroundTrackPoint, FRotator(0.f, Aim.Rotator().Yaw, 0.f), FVector(1.f), true, true,
+			ENCPoolMethod::AutoRelease);
+	}
+}
+
+void UknightGameplayAbility_MonsterAreaAttack::ApplyTickDamage(const FVector& Center, float Radius)
+{
+	AActor* const Avatar = GetAvatarActorFromActorInfo();
+	UWorld* const World = GetWorld();
+	UAbilitySystemComponent* const SourceASC = GetAbilitySystemComponentFromActorInfo();
+	if (!Avatar || !World || !SourceASC || !TickDamageEffect || Elapsed < NextTickDamageTime)
+	{
+		return;
+	}
+	NextTickDamageTime = Elapsed + TickDamageInterval;
+
+	TArray<FOverlapResult> Overlaps;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightTickDamage), false, Avatar);
+	World->OverlapMultiByObjectType(Overlaps, Center, FQuat::Identity, FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeSphere(Radius), Params);
+	// ActiveTime 내내 맞으면 한 번 맞히는 공격과 같은 피해가 되도록 나눠 준다.
+	const float Share = TickDamageInterval / FMath::Max(ActiveTime, TickDamageInterval);
+	const FVector CoverOrigin = GetAimTransform(*Avatar).TransformPosition(ConeOrigin);
+	TSet<const AActor*> Done;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		APawn* const Pawn = Cast<APawn>(Overlap.GetActor());
+		if (!Pawn || Done.Contains(Pawn) || !Pawn->IsPlayerControlled())
+		{
+			continue;
+		}
+		Done.Add(Pawn);
+		UAbilitySystemComponent* const TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn);
+		if (!TargetASC || TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead) || IsCoveredByCrystal(CoverOrigin, *Pawn))
+		{
+			continue;
+		}
+		FGameplayEffectContextHandle Context = SourceASC->MakeEffectContext();
+		Context.AddInstigator(Avatar, Avatar);
+		Context.SetAbility(this);
+		const FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(TickDamageEffect, GetAbilityLevel(), Context);
+		if (!Spec.IsValid())
+		{
+			continue;
+		}
+		Spec.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_Damage, HitParams.BaseDamage * Share);
+		Spec.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_MotionValue, HitParams.MotionValue);
+		Spec.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_PoiseDamage, 0.f);
+		SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetASC);
+		UE_LOG(LogknightAI, Verbose, TEXT("%s: %s tick damage on %s (%.1f base)."), *Avatar->GetName(), *GetName(), *Pawn->GetName(), HitParams.BaseDamage * Share);
+	}
+}
+
+float UknightGameplayAbility_MonsterAreaAttack::GetAimSweepArcCenter(const AActor& Avatar) const
+{
+	if (!bHasAimSweepArcPoint)
+	{
+		return AimSweepArcCenter;
+	}
+	const FVector ToPoint = (AimSweepArcPoint - GetAimTransform(Avatar).TransformPosition(ConeOrigin)).GetSafeNormal2D();
+	return ToPoint.IsNearlyZero() ? AimSweepArcCenter : ToPoint.Rotation().Yaw;
+}
+
 void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweepArc(AknightMonsterCharacterBase& Monster, const AActor* Target, float DeltaTime)
 {
 	if (!bAimSweeping)
 	{
-		// 시작할 때 타깃 쪽을 호의 가운데로 잡는다.
+		// 시작할 때 타깃이 있던 자리를 호의 가운데로 잡는다. 자리를 정해 두므로 그 뒤에 피한 타깃은 따라가지 않는다.
 		const FVector ToTarget = Target ? (Target->GetActorLocation() - Monster.GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
 		AimSweepArcCenter = ToTarget.IsNearlyZero() ? Monster.GetActorRotation().Yaw : ToTarget.Rotation().Yaw;
+		bHasAimSweepArcPoint = Target != nullptr;
+		AimSweepArcPoint = Target ? Target->GetActorLocation() : FVector::ZeroVector;
 		if (bCounterSweepApplied)
 		{
 			StopStartTurn();
@@ -615,7 +789,7 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweepArc(AknightMonsterC
 		}
 	}
 	const float Alpha = ActiveTime > 0.f ? FMath::Clamp((Elapsed - WindupTime) / ActiveTime, 0.f, 1.f) : 1.f;
-	const float WantYaw = AimSweepArcCenter + FMath::Lerp(AimSweepArcFrom, AimSweepArcTo, Alpha);
+	const float WantYaw = GetAimSweepArcCenter(Monster) + FMath::Lerp(AimSweepArcFrom, AimSweepArcTo, Alpha);
 	// 지금 실제로 보는 방향(소켓, 없으면 몸 정면 + 고개 각도)과의 차이만큼 고개를 더 돌린다. 애니가 몸을 돌려도 따라잡는다.
 	float CurrentYaw = Monster.GetActorRotation().Yaw + AimYaw;
 	if (bAimFromAreaSocket)
@@ -647,8 +821,8 @@ void UknightGameplayAbility_MonsterAreaAttack::SpawnAimGroundFX() const
 	{
 		return;
 	}
-	// 몸이 아니라 고개 방향 앞 바닥. 바닥을 못 찾으면(낭떠러지) 남기지 않는다.
-	const FRotator Facing(0.f, Avatar->GetActorRotation().Yaw + AimYaw, 0.f);
+	// 몸이 아니라 고개 방향 앞 바닥(판정과 같은 방향). 바닥을 못 찾으면(낭떠러지) 남기지 않는다.
+	const FRotator Facing(0.f, GetAimTransform(*Avatar).Rotator().Yaw, 0.f);
 	const FVector Source = Avatar->GetActorLocation() + Facing.Vector() * AimSweepGroundFXDistance;
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightAimGroundFX), false, Avatar);
