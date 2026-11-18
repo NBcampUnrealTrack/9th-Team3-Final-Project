@@ -10,6 +10,7 @@ class UMaterialInterface;
 class UNiagaraSystem;
 class UAnimSequenceBase;
 class USkeleton;
+class UAnimBlueprint;
 
 /**
  * 몽타주 편집 도구(에디터 전용). Python에서 부른다(unreal.knightMontageEditLibrary). 저장은 호출한 쪽.
@@ -54,6 +55,21 @@ public:
 	static int32 RemoveNotifiesAt(UAnimMontage* Montage, UClass* NotifyClass, float Time, float Tolerance = 0.01f);
 
 	/**
+	 * 몽타주의 노티파이 상태(Instance) 구간을 Start부터 Duration초로 다시 잇는다. 찾았으면 true. 저장은 호출한 쪽.
+	 * AnimationLibrary.add_animation_notify_state_event는 몽타주에서 시작을 Start + Duration에 잇는다. 추가한 뒤 이 함수로 바로잡는다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Montage")
+	static bool SetNotifyStateRange(UAnimMontage* Montage, UAnimNotifyState* Instance, float Start, float Duration);
+
+	/** 몽타주의 노티파이(Instance, 한 번 실행하는 것)를 Time으로 옮긴다. 찾았으면 true. 저장은 호출한 쪽. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Montage")
+	static bool SetNotifyTime(UAnimMontage* Montage, UAnimNotify* Instance, float Time);
+
+	/** 노티파이마다 "클래스 시작 길이 트랙" 한 줄. 내보낸 텍스트의 LinkValue는 시작 시각이 아니라서 실제 시각은 이것으로 읽는다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Montage")
+	static TArray<FString> DescribeNotifies(UAnimMontage* Montage);
+
+	/**
 	 * 머티리얼의 벡터 파라미터 노드 기본값을 바꾼다(Python에서는 노드에 닿을 수 없다). 바꾼 노드가 있으면 true. 저장은 호출한 쪽.
 	 * 색 톤을 한꺼번에 바꿀 때 쓴다. 재컴파일까지 한다.
 	 */
@@ -77,4 +93,26 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|Montage")
 	static bool AddSkeletonSocket(USkeleton* Skeleton, FName SocketName, FName BoneName, FVector Location, FRotator Rotation);
+
+	/**
+	 * 에셋을 원본 파일에서 다시 가져온다(에디터 메뉴의 Reimport와 같음). 소리의 볼륨·사운드 클래스 같은 설정은 그대로 둔다.
+	 * Python의 AssetImportTask로 덮어쓰면 설정이 초기화되어서 만들었다. 다시 가져온 개수를 돌려준다. 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Editor")
+	static int32 ReimportAssets(const TArray<UObject*>& Assets);
+
+	/**
+	 * 애니 BP 그래프의 노드(NodeName, 예: AnimGraphNode_TwoBoneIK_0)의 입력 핀(PinName)을 같은 이름의 새 BP 변수에 잇는다.
+	 * 변수는 핀과 같은 형식, 기본값은 DefaultValue(내보내기 글 형식, 비우면 핀의 지금 값)로 만들고 다시 컴파일한다. 성공하면 true. 저장은 호출한 쪽.
+	 * 핀 값이 그래프 상수라 파이썬으로 못 바꿔서 만들었다(모션 전시 맵의 양손 쥐기 비교용 복제 ABP에 쓴다).
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Editor")
+	static bool BindAnimNodePinToVariable(UAnimBlueprint* AnimBlueprint, FName NodeName, FName PinName, FName VariableName, const FString& DefaultValue);
+
+	/**
+	 * 애니 BP 그래프 노드의 입력 핀 기본값(상수)을 바꾸고 다시 컴파일한다. Value는 핀 기본값 글 형식(벡터는 "X,Y,Z").
+	 * 바꾸기 전 값을 OutOldValue로 돌려준다. 성공하면 true. 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Editor")
+	static bool SetAnimNodePinDefault(UAnimBlueprint* AnimBlueprint, FName NodeName, FName PinName, const FString& Value, FString& OutOldValue);
 };

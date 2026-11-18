@@ -104,6 +104,28 @@ void AknightMonsterChargeGather::SetProgress(float InProgress)
 	SinceProgress = 0.f;
 }
 
+void AknightMonsterChargeGather::SetRocks(const TArray<AActor*>& InRocks)
+{
+	Rocks.Reset();
+	for (AActor* const Rock : InRocks)
+	{
+		if (Rock)
+		{
+			Rocks.Add(Rock);
+		}
+	}
+}
+
+void AknightMonsterChargeGather::SetFocusRock(AActor* InRock, float InStrength)
+{
+	if (FocusRock.Get() != InRock)
+	{
+		FocusWispAccum = 0.f;
+	}
+	FocusRock = InRock;
+	FocusStrength = FMath::Clamp(InStrength, 0.f, 1.f);
+}
+
 void AknightMonsterChargeGather::Release()
 {
 	if (!bReleased)
@@ -155,6 +177,7 @@ void AknightMonsterChargeGather::BeginPlay()
 	Embers.SetNum(EmberCapacity);
 	AirRings.SetNum(AirCapacity);
 	Threads.SetNum(ThreadCapacity);
+	Wisps.SetNum(WispCapacity);
 	Rings.SetNum(RingCapacity);
 	RefreshSurfaces(Core);
 	FogCenter = FVector(Core.X, Core.Y, bHasFloor ? FloorZ : Core.Z);
@@ -216,7 +239,8 @@ void AknightMonsterChargeGather::BeginPlay()
 	}
 
 	// 그리는 것들: 흙먼지 덩이 / 불씨 / 공기 파문.
-	if (Settings.DustMaterial || Settings.EmberMaterial || Settings.AirMaterial || Settings.CoreMaterial || Settings.RingMaterial || Settings.ThreadMaterial)
+	if (Settings.DustMaterial || Settings.EmberMaterial || Settings.AirMaterial || Settings.CoreMaterial || Settings.RingMaterial || Settings.ThreadMaterial
+		|| Settings.WispMaterial)
 	{
 		Quads = NewObject<UProceduralMeshComponent>(this);
 		Quads->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -269,6 +293,11 @@ void AknightMonsterChargeGather::BeginPlay()
 		{
 			CreateStripSection(*Quads, Section, Core, ThreadCapacity, ThreadPoints, Settings.ThreadMaterial);
 			ThreadSection = Section++;
+		}
+		if (UMaterialInterface* const WispMaterial = Settings.WispMaterial ? Settings.WispMaterial.Get() : Settings.ThreadMaterial.Get())
+		{
+			CreateStripSection(*Quads, Section, Core, WispCapacity, WispPoints, WispMaterial);
+			WispSection = Section++;
 		}
 	}
 
@@ -655,7 +684,16 @@ FVector AknightMonsterChargeGather::GetOffset(const FMote& Mote, float S) const
 	const float T = FMath::Clamp(S, 0.f, 1.f);
 	FVector Start = Mote.Offset;
 	float Along = T;
-	if (Mote.Path == EPath::Ceiling)
+	float Lift = 0.f;
+	if (Mote.Path == EPath::Wisp)
+	{
+		// 균열에서 피어오르는 동안(처음 WispRiseShare) 거의 제자리에서 오르고, 그 뒤 점점 빨리 회오리로 끌려간다.
+		// 오름과 끌림을 겹쳐 꺾이는 데 없이 이어지게 한다. 오른 높이는 가슴에 가까워질수록 회오리 높이에 녹아든다.
+		const float Rise = FMath::Clamp(Settings.WispRiseShare, 0.05f, 0.8f);
+		Along = FMath::Pow(T, 1.f + 2.f * Rise);
+		Lift = Mote.Drop * FMath::Sin(FMath::Min(T / Rise, 1.f) * UE_HALF_PI);
+	}
+	else if (Mote.Path == EPath::Ceiling)
 	{
 		// 떨어지다(가속) 공중에서 멈춘다(감속). 그 뒤 거꾸로 빨려 간다.
 		const float Hang = FMath::Clamp(Settings.CeilingHangShare, 0.05f, 0.8f);
@@ -686,7 +724,7 @@ FVector AknightMonsterChargeGather::GetOffset(const FMote& Mote, float S) const
 		const float To = FMath::Pow(Eps, -Power);
 		const float Spin = (FMath::Pow(Left + Eps, -Power) - From) / (To - From);
 		const float R0 = FVector2D(Start.X, Start.Y).Size();
-		const float R = R0 * FMath::Pow(Left, Mote.Path == EPath::Wall ? 0.9f : (Mote.Path == EPath::Fog ? 1.7f : 1.25f));
+		const float R = R0 * FMath::Pow(Left, Mote.Path == EPath::Wall ? 0.9f : (Mote.Path == EPath::Fog ? 1.7f : (Mote.Path == EPath::Wisp ? 1.1f : 1.25f)));
 		const float A = FMath::Atan2(Start.Y, Start.X) + SwirlDirection * UE_TWO_PI * Mote.Turns * Spin;
 		float H = Start.Z * FMath::Pow(Left, 1.3f);
 		if (Mote.Path == EPath::Floor)
@@ -706,6 +744,7 @@ FVector AknightMonsterChargeGather::GetOffset(const FMote& Mote, float S) const
 		Local = FVector(R * FMath::Cos(A), R * FMath::Sin(A), H);
 		Reach = R0 * (Mote.Path == EPath::Wall ? 0.5f : 1.f);
 	}
+	Local.Z += Lift * FMath::Pow(Left, 1.2f);
 	// 난류: 출발 거리에 비례해 흔들리고 가슴으로 갈수록 잦아든다.
 	if (Mote.Wobble > 0.f)
 	{
@@ -1079,17 +1118,7 @@ void AknightMonsterChargeGather::UpdateCore(float DeltaSeconds, const FVector& C
 			}
 		}
 		const float Step = DeltaSeconds * GetTempo();
-		// 화면 1픽셀이 거리 1 cm에서 차지하는 월드 크기(가로 시야각 기준).
-		float PixelPerCm = 0.0015f;
-		if (const APlayerCameraManager* const CameraManager = UGameplayStatics::GetPlayerCameraManager(this, 0))
-		{
-			FVector2D ViewportSize(1920.f, 1080.f);
-			if (GEngine && GEngine->GameViewport)
-			{
-				GEngine->GameViewport->GetViewportSize(ViewportSize);
-			}
-			PixelPerCm = 2.f * FMath::Tan(FMath::DegreesToRadians(CameraManager->GetFOVAngle()) * 0.5f) / FMath::Max(static_cast<float>(ViewportSize.X), 1.f);
-		}
+		const float PixelPerCm = GetPixelPerCm();
 		FVector Points[ThreadPoints];
 		for (int32 Index = 0; Index < Threads.Num(); ++Index)
 		{
@@ -1130,6 +1159,155 @@ void AknightMonsterChargeGather::UpdateCore(float DeltaSeconds, const FVector& C
 		}
 		Quads->UpdateMeshSection_LinearColor(ThreadSection, Vertices, Normals, TArray<FVector2D>(), Colors, Tangents);
 	}
+}
+
+float AknightMonsterChargeGather::GetPixelPerCm() const
+{
+	float PixelPerCm = 0.0015f;
+	if (const APlayerCameraManager* const CameraManager = UGameplayStatics::GetPlayerCameraManager(this, 0))
+	{
+		FVector2D ViewportSize(1920.f, 1080.f);
+		if (GEngine && GEngine->GameViewport)
+		{
+			GEngine->GameViewport->GetViewportSize(ViewportSize);
+		}
+		PixelPerCm = 2.f * FMath::Tan(FMath::DegreesToRadians(CameraManager->GetFOVAngle()) * 0.5f) / FMath::Max(static_cast<float>(ViewportSize.X), 1.f);
+	}
+	return PixelPerCm;
+}
+
+void AknightMonsterChargeGather::UpdateWisps(float DeltaSeconds, const FVector& Core, const FVector& Camera)
+{
+	using namespace knightChargeGather;
+	TArray<FVector> Vertices;
+	TArray<FVector> Normals;
+	TArray<FProcMeshTangent> Tangents;
+	TArray<FLinearColor> Colors;
+	if (!knightFxQuads::ResetSectionArrays(Quads, WispSection, Core, Vertices, Normals, Tangents, Colors))
+	{
+		return;
+	}
+	auto Spawn = [this, &Core](const AActor* Rock, bool bFocus)
+	{
+		FMote* const Free = Wisps.FindByPredicate([](const FMote& Mote) { return !Mote.bActive; });
+		if (!Free)
+		{
+			return false;
+		}
+		FVector Point;
+		if (const AknightMonsterCrystal* const Crystal = Cast<AknightMonsterCrystal>(Rock))
+		{
+			Point = Crystal->GetCrackPoint(Settings.WispSpread);
+		}
+		else
+		{
+			FVector Origin, Extent;
+			Rock->GetActorBounds(true, Origin, Extent);
+			Point = Origin + Extent * FVector(FMath::FRandRange(-0.6f, 0.6f), FMath::FRandRange(-0.6f, 0.6f), FMath::FRandRange(0.f, 0.6f));
+		}
+		*Free = FMote();
+		Free->Kind = EKind::Puff;
+		Free->Path = EPath::Wisp;
+		Free->bActive = true;
+		Free->bBig = bFocus;
+		Free->Offset = Point - Core;
+		Free->Drop = RandIn(Settings.WispRise) * (bFocus ? 1.f : 0.7f);
+		Free->Duration = RandIn(Settings.WispTravelTime);
+		Free->Turns = RandIn(Settings.WispTurns);
+		Free->Wobble = Settings.WispWobble;
+		Free->Phase = FMath::FRandRange(0.f, UE_TWO_PI);
+		Free->Scale = bFocus ? static_cast<float>(Settings.WispPixels.X) : static_cast<float>(Settings.WispPixels.Y);
+		Free->Opacity = (bFocus ? static_cast<float>(Settings.WispOpacity.X) : static_cast<float>(Settings.WispOpacity.Y)) * FMath::FRandRange(0.7f, 1.f);
+		return true;
+	};
+	if (!bReleased)
+	{
+		Rocks.RemoveAll([](const TWeakObjectPtr<AActor>& Rock) { return !Rock.IsValid() || Rock->IsHidden(); });
+		const AActor* const Focus = FocusRock.Get();
+		const bool bHasFocus = Focus && !Focus->IsHidden();
+		if (bHasFocus)
+		{
+			FocusWispAccum += FMath::Lerp(static_cast<float>(Settings.WispRate.X), static_cast<float>(Settings.WispRate.Y), FocusStrength) * DeltaSeconds;
+			for (; FocusWispAccum >= 1.f; FocusWispAccum -= 1.f)
+			{
+				if (!Spawn(Focus, true))
+				{
+					FocusWispAccum = 0.f;
+					break;
+				}
+			}
+		}
+		// 초점이 아닌 바위들: 바위 하나당 WispIdleRate.
+		TArray<const AActor*, TInlineAllocator<16>> Idle;
+		for (const TWeakObjectPtr<AActor>& Rock : Rocks)
+		{
+			if (Rock.Get() != Focus)
+			{
+				Idle.Add(Rock.Get());
+			}
+		}
+		IdleWispAccum += Settings.WispIdleRate * Idle.Num() * DeltaSeconds;
+		for (; IdleWispAccum >= 1.f && !Idle.IsEmpty(); IdleWispAccum -= 1.f)
+		{
+			if (!Spawn(Idle[FMath::RandRange(0, Idle.Num() - 1)], false))
+			{
+				IdleWispAccum = 0.f;
+				break;
+			}
+		}
+		if (Idle.IsEmpty())
+		{
+			IdleWispAccum = 0.f;
+		}
+	}
+	// 방출 뒤에는 남은 아지랑이가 빨리 빨려 든다.
+	const float Step = DeltaSeconds * (bReleased ? 2.5f : 1.f);
+	const float PixelPerCm = GetPixelPerCm();
+	const float Length = FMath::Clamp(Settings.WispLength, 0.02f, 1.f);
+	FVector Points[WispPoints];
+	for (int32 Index = 0; Index < Wisps.Num(); ++Index)
+	{
+		FMote& Mote = Wisps[Index];
+		if (!Mote.bActive)
+		{
+			continue;
+		}
+		Mote.Age += Step;
+		const float S = Mote.Age / FMath::Max(Mote.Duration, 0.01f);
+		if (S >= 1.f + Length)
+		{
+			Mote.bActive = false;
+			continue;
+		}
+		for (int32 Point = 0; Point < WispPoints; ++Point)
+		{
+			const float T = static_cast<float>(Point) / (WispPoints - 1);
+			Points[Point] = Core + GetOffset(Mote, FMath::Clamp(S - Length * T, 0.f, 1.f));
+		}
+		// 머리는 처음엔 옅게 피어나고, 가슴에 닿으면 꼬리가 마저 빨려 들며 사라진다.
+		const float Head = Smooth(0.f, 0.2f, S) * Mote.Opacity;
+		for (int32 Point = 0; Point < WispPoints; ++Point)
+		{
+			const float T = static_cast<float>(Point) / (WispPoints - 1);
+			const float At = S - Length * T;
+			const FVector Along = Points[FMath::Max(Point - 1, 0)] - Points[FMath::Min(Point + 1, WispPoints - 1)];
+			const FVector ToEye = Camera - Points[Point];
+			const FVector Facing = ToEye.GetSafeNormal();
+			// 피어오르는 동안 조금 넓게 번졌다가 회오리로 들어가며 가늘어진다.
+			const float Spread = 1.f + 0.6f * (1.f - Smooth(0.f, 0.5f, At));
+			const float Width = Mote.Scale * Spread * ToEye.Size() * PixelPerCm * (1.f - 0.5f * T);
+			const FVector Side = FVector::CrossProduct(Along, Facing).GetSafeNormal() * Width * 0.5f;
+			const int32 V = (Index * WispPoints + Point) * 2;
+			Vertices[V] = Points[Point] - Side;
+			Vertices[V + 1] = Points[Point] + Side;
+			Normals[V] = Normals[V + 1] = Facing;
+			Tangents[V] = Tangents[V + 1] = FProcMeshTangent(-Along.GetSafeNormal(), false);
+			const float Alive = At >= 0.f && At <= 1.f ? 1.f - Smooth(0.92f, 1.f, At) : 0.f;
+			const float Alpha = Head * Alive * FMath::Pow(1.f - T, 1.2f);
+			Colors[V] = Colors[V + 1] = FLinearColor(Settings.WispColor.R, Settings.WispColor.G, Settings.WispColor.B, Alpha);
+		}
+	}
+	Quads->UpdateMeshSection_LinearColor(WispSection, Vertices, Normals, TArray<FVector2D>(), Colors, Tangents);
 }
 
 void AknightMonsterChargeGather::UpdateLights(const FVector& Core)
@@ -1190,6 +1368,7 @@ void AknightMonsterChargeGather::Tick(float DeltaSeconds)
 	UpdateAir(DeltaSeconds, Core, Camera);
 	UpdateBody(DeltaSeconds, Core);
 	UpdateCore(DeltaSeconds, Core + (Camera - Core).GetSafeNormal() * Settings.CoreForward, Camera);
+	UpdateWisps(DeltaSeconds, Core, Camera);
 	UpdateLights(Core);
 
 	if (bReleased && ReleaseAge >= Settings.ReleaseTime)
@@ -1197,7 +1376,8 @@ void AknightMonsterChargeGather::Tick(float DeltaSeconds)
 		const bool bAnyLeft = Pebbles.ContainsByPredicate([](const FMote& Mote) { return Mote.bActive; })
 			|| Puffs.ContainsByPredicate([](const FMote& Mote) { return Mote.bActive; })
 			|| Embers.ContainsByPredicate([](const FEmber& Ember) { return Ember.bActive; })
-			|| Threads.ContainsByPredicate([](const FMote& Mote) { return Mote.bActive; });
+			|| Threads.ContainsByPredicate([](const FMote& Mote) { return Mote.bActive; })
+			|| Wisps.ContainsByPredicate([](const FMote& Mote) { return Mote.bActive; });
 		if (!bAnyLeft || ReleaseAge > Settings.ReleaseTime + 3.f)
 		{
 			Destroy();

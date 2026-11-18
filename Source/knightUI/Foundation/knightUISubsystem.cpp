@@ -167,16 +167,21 @@ void UknightUISubsystem::RefreshViewModels()
 	RaidVM->RefreshTimer();
 	PilotVoice->Refresh();
 
+	const APlayerController* const PC = BoundController.Get();
+	const AknightRaidGameMode* const RaidMode = PC && PC->GetWorld() ? PC->GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
+	AknightMonsterCharacterBase* BoundBoss = BossStatusVM->GetMonster();
+	// LocalPlayer view models outlive a world. Never carry a previous attempt's boss into approach HUD.
+	if (BossStatusVM->HasMonster() && (!IsValid(BoundBoss) || !PC || BoundBoss->GetWorld() != PC->GetWorld()
+		|| (RaidMode && RaidMode->IsEntrancePendingFor(BoundBoss)))) BossStatusVM->Unbind();
+
 	// Raid targets are registered after actors begin play, so the boss binds late, on the first refresh that sees it.
 	if (!BossStatusVM->HasMonster())
 	{
-		const APlayerController* const PC = BoundController.Get();
-		const AknightRaidGameMode* const RaidMode = PC && PC->GetWorld() ? PC->GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
 		if (RaidMode)
 		{
 			for (const TWeakObjectPtr<AknightMonsterCharacterBase>& Monster : RaidMode->GetTargetMonsters())
 			{
-				if (Monster.IsValid())
+				if (Monster.IsValid() && !RaidMode->IsEntrancePendingFor(Monster.Get()))
 				{
 					BossStatusVM->Bind(Monster.Get());
 					break;

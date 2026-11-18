@@ -105,7 +105,7 @@ namespace
 	bool IsRaidWonFor(const AActor* Owner)
 	{
 		const AknightRaidGameMode* IntroRaid = Owner && Owner->GetWorld() ? Owner->GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
-		if (IntroRaid && IntroRaid->IsBossEntranceBlocking()) return true;
+		if (IntroRaid && (IntroRaid->IsBossEntranceBlocking() || IntroRaid->IsEntrancePendingFor(Owner))) return true;
 		const APawn* const Pawn = Cast<APawn>(Owner);
 		const UWorld* const World = Pawn && Pawn->IsPlayerControlled() ? Pawn->GetWorld() : nullptr;
 		const AknightRaidGameState* const Raid = World ? World->GetGameState<AknightRaidGameState>() : nullptr;

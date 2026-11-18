@@ -1,5 +1,6 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
 
+#include "Character/knightStatusFeedbackComponent.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
@@ -1690,7 +1691,7 @@ void UknightGameplayAbility_HeavyAttack::StartReleaseSuperArmor()
 	bReleaseSuperArmorApplied = true;
 	bReleaseWasArmored = true;
 
-	// 몸 빛남: 캐릭터에 붙은 메시(본체·장착 파츠·무기)에 겹치기 머티리얼. 다른 겹치기(파괴 부위 그을림)가 있으면 그대로 둔다.
+	// 몸 빛남: 캐릭터에 붙은 메시(본체·장착 파츠·무기)에 겹치기 머티리얼. 다른 겹치기(파괴 부위 그을림)가 있으면 그대로 두고, 기본 테두리 빛은 덮는다.
 	UMaterialInterface* Overlay = SuperArmorOverlayMaterial;
 	if (!Overlay)
 	{
@@ -1704,7 +1705,7 @@ void UknightGameplayAbility_HeavyAttack::StartReleaseSuperArmor()
 		SuperArmorOverlayMeshes.Reset();
 		for (UMeshComponent* const Mesh : Meshes)
 		{
-			if (Mesh && Mesh->IsVisible() && !Mesh->GetOverlayMaterial())
+			if (Mesh && Mesh->IsVisible() && UknightStatusFeedbackComponent::CanTakeOverlay(Mesh))
 			{
 				Mesh->SetOverlayMaterial(Overlay);
 				SuperArmorOverlayMeshes.Add(Mesh);

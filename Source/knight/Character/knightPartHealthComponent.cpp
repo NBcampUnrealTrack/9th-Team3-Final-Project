@@ -1,4 +1,5 @@
 #include "Character/knightPartHealthComponent.h"
+#include "Character/knightStatusFeedbackComponent.h"
 
 #include "Combat/knightCombatLibrary.h"
 #include "AbilitySystemComponent.h"
@@ -565,8 +566,8 @@ void UknightPartHealthComponent::RefreshBrokenOverlay()
 	for (const TPair<UMeshComponent*, uint8>& Entry : Wanted)
 	{
 		UMeshComponent* const Mesh = Entry.Key;
-		// 다른 연출이 겹친 재질을 쓰고 있으면 덮지 않는다.
-		if (!Mesh || (Mesh->GetOverlayMaterial() && Mesh->GetOverlayMaterial() != BrokenOverlayMaterial))
+		// 다른 연출이 겹친 재질을 쓰고 있으면 덮지 않는다(기본 테두리 빛은 덮어도 된다).
+		if (!Mesh || (Mesh->GetOverlayMaterial() != BrokenOverlayMaterial && !UknightStatusFeedbackComponent::CanTakeOverlay(Mesh)))
 		{
 			continue;
 		}

@@ -32,7 +32,7 @@ struct KNIGHT_API FknightStatusFeedback
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Body")
 	TObjectPtr<UMaterialInterface> BodyOverlay;
 
-	/** 몸 테두리·달아오른 색. */
+	/** 몸 테두리 색(가장자리만 빛난다. 굵기는 머티리얼 RimPower). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Body")
 	FLinearColor BodyColor = FLinearColor(6.f, 1.2f, 0.2f, 1.f);
 
@@ -94,12 +94,16 @@ public:
  * 상태이상(화상 등)에 걸린 것을 플레이어가 알아채게 한다. 연출 전용이다(피해·판정과 상관없음).
  *
  * 쓰는 법: 나이트(AknightCharacter)가 기본으로 가진다. BP_Knight의 StatusFeedback 컴포넌트에서 FeedbackSet을 고른다.
- * - 목록의 StatusTag가 어빌리티 시스템에 생기면: 걸리는 소리 + 몸에 겹치기 머티리얼(테두리·달아오른 색) + 화면 가장자리 색.
+ * - 목록의 StatusTag가 어빌리티 시스템에 생기면: 걸리는 소리 + 몸에 겹치기 머티리얼(가장자리 빛) + 화면 가장자리 색.
  * - 걸려 있는 동안: 몸 효과가 숨 쉬듯 변하고, 화면 가장자리가 ScreenPulseInterval마다 조여 온다.
  * - 태그가 없어지면: 몸 효과를 지우고 풀리는 소리를 낸다. 화면 가장자리는 카메라 쪽에서 스스로 걷힌다.
  *
  * 몸 겹치기는 다른 겹치기(파괴 부위 그을림, 슈퍼아머 빛남)가 없는 메시에만 넣고, 슈퍼아머가 켜지는 동안에는 비켜 준다.
  * 화면 효과와 소리는 이 캐릭터를 조종하는 로컬 플레이어에게만 낸다.
+ *
+ * 기본 테두리 빛(bBaseRim): 상태이상이 없을 때도 몸 가장자리에 약한 빛을 늘 켜 둬서 어두운 곳에서 캐릭터가 배경에 묻히지 않게 한다.
+ * 같은 겹치기 칸을 쓰지만 우선순위가 가장 낮다. 상태이상 몸 효과는 이것을 바꿔 끼우고, 슈퍼아머 빛남·파괴 부위 그을림은
+ * CanTakeOverlay로 확인해 이것을 덮어쓴다. 그 겹치기가 빠지면 OverlayRefreshInterval 안에 다시 켜진다.
  */
 UCLASS(ClassGroup=(Knight), meta=(BlueprintSpawnableComponent))
 class KNIGHT_API UknightStatusFeedbackComponent : public UActorComponent
@@ -111,6 +115,12 @@ public:
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
+	/**
+	 * 이 메시에 다른 겹치기 머티리얼을 넣어도 되는지. 겹치기가 없거나 기본 테두리 빛(가장 낮은 우선순위)만 있으면 true.
+	 * 슈퍼아머 빛남·파괴 부위 그을림처럼 겹치기를 넣는 쪽이 '비어 있는지' 대신 이것으로 확인한다.
+	 */
+	static bool CanTakeOverlay(const UMeshComponent* Mesh);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -119,9 +129,33 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback")
 	TObjectPtr<UknightStatusFeedbackSet> FeedbackSet;
 
-	/** 장착이 바뀌어 새로 생긴 메시에 몸 효과를 다시 입히는 간격(초). */
+	/** 장착이 바뀌어 새로 생긴 메시나 다른 겹치기가 빠진 메시에 몸 효과·기본 테두리 빛을 다시 입히는 간격(초). */
 	UPROPERTY(EditDefaultsOnly, Category="Status Feedback", meta=(ClampMin=0.05, Units="s"))
 	float OverlayRefreshInterval = 0.25f;
+
+	/** 상태이상이 없을 때도 몸 가장자리에 약한 빛을 켜 둔다(어두운 맵에서 캐릭터가 묻히지 않게). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim")
+	bool bBaseRim = true;
+
+	/** 기본 테두리 빛 머티리얼. 상태이상 몸 효과와 같은 것을 쓰고 Color·Intensity·RimPower 값만 바꾼다. 비우면 기본 테두리 빛이 없다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim"))
+	TObjectPtr<UMaterialInterface> BaseRimMaterial;
+
+	/** 기본 테두리 빛 색. 상태이상 색(화상 주황)과 헷갈리지 않게 차가운 흰색으로 둔다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim"))
+	FLinearColor BaseRimColor = FLinearColor(0.55f, 0.75f, 1.f, 1.f);
+
+	/** 기본 테두리 빛 세기(머티리얼 Intensity). 어두운 맵은 자동 노출이 화면을 밝혀서 같은 값이어도 더 잘 보인다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim", ClampMin=0))
+	float BaseRimIntensity = 0.35f;
+
+	/** 기본 테두리 빛 굵기(머티리얼 RimPower, 프레넬 지수). 작을수록 안쪽까지 넓게 번진다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim", ClampMin=0.5))
+	float BaseRimPower = 3.f;
+
+	/** BaseRimMaterial에서 세기·굵기를 받는 파라미터 이름. 색은 BaseRimColor를 상태이상과 같은 Color 파라미터로 넣는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim"))
+	FName BaseRimPowerParameter = TEXT("RimPower");
 
 private:
 	/** 목록의 태그가 생기거나 없어질 때. */
@@ -133,11 +167,14 @@ private:
 	/** 지금 걸려 있는 것 중 목록에서 가장 위에 있는 것으로 보이는 효과를 맞춘다. */
 	void RefreshActiveStatus(bool bPlaySounds);
 
-	/** 겹치기가 없는 메시에 몸 효과를 입힌다. */
+	/** 겹치기가 없거나 이 컴포넌트 것만 있는 메시에 지금 보일 것(상태이상 몸 효과, 없으면 기본 테두리 빛)을 입힌다. */
 	void ApplyOverlay();
 
-	/** 이 컴포넌트가 입힌 몸 효과만 지운다(그 사이 다른 겹치기로 바뀐 메시는 그대로 둔다). */
+	/** 이 컴포넌트가 입힌 몸 효과·기본 테두리 빛만 지운다(그 사이 다른 겹치기로 바뀐 메시는 그대로 둔다). */
 	void ClearOverlay();
+
+	/** 기본 테두리 빛 머티리얼 인스턴스를 만들고 값을 넣는다. */
+	void CreateBaseRim();
 
 	/** 이 캐릭터를 조종하는 로컬 플레이어인지. */
 	bool IsLocallyViewed() const;
@@ -146,6 +183,12 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> OverlayInstance;
+
+	/** 기본 테두리 빛. 이름이 BaseRimInstanceName이라 CanTakeOverlay가 알아본다. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BaseRimInstance;
+
+	static const FName BaseRimInstanceName;
 
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem;
 	TArray<TWeakObjectPtr<UMeshComponent>> OverlayMeshes;

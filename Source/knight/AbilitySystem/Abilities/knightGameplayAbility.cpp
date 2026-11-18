@@ -222,7 +222,8 @@ bool UknightGameplayAbility::CanActivateAbility(const FGameplayAbilitySpecHandle
 	const UWorld* IntroWorld = ActorInfo && ActorInfo->AvatarActor.IsValid() ? ActorInfo->AvatarActor->GetWorld() : nullptr;
 	const AknightRaidGameMode* IntroRaid = IntroWorld ? IntroWorld->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
 	// Passive initialization remains available while loading; gameplay actions wait for the entrance.
-	if (ActivationPolicy != EknightAbilityActivationPolicy::OnSpawn && IntroRaid && IntroRaid->IsBossEntranceBlocking()) return false;
+	if (ActivationPolicy != EknightAbilityActivationPolicy::OnSpawn && IntroRaid
+		&& (IntroRaid->IsBossEntranceBlocking() || IntroRaid->IsEntrancePendingFor(ActorInfo->AvatarActor.Get()))) return false;
 	// 꺼 둔 어빌리티(bAbilityEnabled)는 발동하지 않는다.
 	if (!bAbilityEnabled || !ActorInfo || !ActorInfo->AbilitySystemComponent.IsValid())
 	{

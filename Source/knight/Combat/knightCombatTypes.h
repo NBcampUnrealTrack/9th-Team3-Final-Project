@@ -7,6 +7,7 @@
 #include "knightCombatTypes.generated.h"
 
 class UGameplayEffect;
+class USoundBase;
 
 namespace knightCombat
 {
@@ -103,6 +104,13 @@ struct KNIGHT_API FknightMeleeHitParams
 	/** Part multipliers at or above this play the weak point cue instead of the normal hit cue. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Feedback")
 	float WeakpointMultiplierThreshold = 1.45f;
+
+	/**
+	 * (2026-11-18) 그냥 맞았을 때(가드·패링·회피 제외) 맞은 자리에서 공용 피격 큐와 함께 튼다.
+	 * 헛손질에는 나지 않아야 하는 타격음(주먹, 박치기)을 공격마다 따로 낼 때 쓴다. 비어 있으면 공용 큐만 난다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Feedback")
+	TObjectPtr<USoundBase> HitSound;
 
 	/** Seconds both actors freeze on a clean hit. Zero disables hit stop. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Feedback", meta=(ClampMin=0, Units="s"))
