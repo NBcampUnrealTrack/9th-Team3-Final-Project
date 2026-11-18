@@ -616,6 +616,16 @@ public:
 	/** Normal로 되돌린다. 터져 있던 바위는 예고 뒤 땅속에서 솟아오르고, 서 있던 바위(디버그)는 상태만 바뀐다. 씨앗은 사라진다. */
 	void Restore();
 
+	/**
+	 * 기운이 빠져나가는 정도(0~1, 흑관 결정 거두기). 머티리얼 DrainParameter로 넘겨 오염 균열만 밝게 숨 쉬게 한다(결정 전체가 아니라).
+	 * 거둬지거나 터지면 0으로 돌아간다.
+	 */
+	void SetDrain(float InDrain);
+	float GetDrain() const { return Drain; }
+
+	/** 오염 균열이 번지기 시작한 자리 근처의 표면 한 점(월드). 오염된 적이 없으면 정면 ContaminationOriginHeight 높이. Spread는 그 둘레로 흩는 반경(cm). */
+	FVector GetCrackPoint(float Spread) const;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -782,6 +792,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Presentation")
 	FName PrimeParameter = TEXT("Prime");
+
+	/** 머티리얼 스칼라 파라미터: 기운이 빠져나가는 정도(SetDrain). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Presentation")
+	FName DrainParameter = TEXT("Drain");
 
 	/**
 	 * 머티리얼 벡터 파라미터: 오염이 번지기 시작하는 점(액터 로컬, cm). 오염될 때 오염시킨 몬스터를 향한 면에 둔다.
@@ -1116,4 +1130,8 @@ private:
 
 	float Contamination = 0.f;
 	float Prime = 0.f;
+	float Drain = 0.f;
+	/** 오염이 번지기 시작한 점(액터 로컬). */
+	FVector CrackOriginLocal = FVector::ZeroVector;
+	bool bHasCrackOrigin = false;
 };

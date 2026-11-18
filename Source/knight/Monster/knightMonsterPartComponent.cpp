@@ -236,7 +236,7 @@ bool UknightMonsterPartComponent::GetPartLocation(const FGameplayTag& PartTag, F
 	return false;
 }
 
-void UknightMonsterPartComponent::ApplyPartDamage(FGameplayTag PartTag, float Damage, AActor* DamageInstigator)
+void UknightMonsterPartComponent::ApplyPartDamage(FGameplayTag PartTag, float Damage, AActor* DamageInstigator, float PoiseDamage)
 {
 	if (const ICombatInterface* const CombatOwner = Cast<ICombatInterface>(GetOwner()); CombatOwner && CombatOwner->IsDead())
 	{
@@ -251,7 +251,7 @@ void UknightMonsterPartComponent::ApplyPartDamage(FGameplayTag PartTag, float Da
 	FknightMonsterPartState& State = PartStates[Index];
 	const EknightPartCondition OldCondition = GetCondition(Index);
 	State.DamageTaken += Damage;
-	OnPartHitNative.Broadcast(State.PartTag, Damage, DamageInstigator);
+	OnPartHitNative.Broadcast(State.PartTag, Damage, DamageInstigator, PoiseDamage);
 	if (!Definition->bBreakable || State.bBroken)
 	{
 		return;
@@ -283,7 +283,7 @@ void UknightMonsterPartComponent::HandleDamaged(AActor* DamageInstigator, AActor
 		KNIGHT_PERF_COUNT("Combat.PartHits", 1);
 		const UknightCoreAttributeSet* const CoreSet = BoundASC.IsValid() ? BoundASC->GetSet<UknightCoreAttributeSet>() : nullptr;
 		const float PartDamage = CoreSet && CoreSet->GetLastHitDamage() > 0.f ? CoreSet->GetLastHitDamage() : Magnitude;
-		ApplyPartDamage(PartTag, PartDamage, DamageInstigator);
+		ApplyPartDamage(PartTag, PartDamage, DamageInstigator, EffectSpec->GetSetByCallerMagnitude(knightGameplayTags::SetByCaller_PoiseDamage, false, 0.f));
 	}
 	else
 	{

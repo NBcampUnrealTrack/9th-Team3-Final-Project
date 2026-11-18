@@ -28,7 +28,8 @@ enum class EknightPartCondition : uint8
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightMonsterPartBroken, FGameplayTag, PartTag, AActor*, BreakInstigator);
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FknightMonsterPartBrokenNative, FGameplayTag /*PartTag*/,
 	AActor* /*BreakInstigator*/, AActor* /*BrokenMonster*/);
-DECLARE_MULTICAST_DELEGATE_ThreeParams(FknightMonsterPartHitNative, FGameplayTag /*PartTag*/, float /*Damage*/, AActor* /*DamageInstigator*/);
+/** PoiseDamage: 그 타격의 기본 그로기 값(SetByCaller.PoiseDamage, 강한 공격일수록 크다). 타격이 아닌 피해면 0. */
+DECLARE_MULTICAST_DELEGATE_FourParams(FknightMonsterPartHitNative, FGameplayTag /*PartTag*/, float /*Damage*/, AActor* /*DamageInstigator*/, float /*PoiseDamage*/);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightMonsterPartDamaged, FGameplayTag, PartTag, float, RemainingRatio);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightMonsterPartConditionChanged, FGameplayTag, PartTag, EknightPartCondition, NewCondition);
 
@@ -96,7 +97,7 @@ public:
 
 	/** 부위에 피해를 직접 더한다(스크립트 이벤트, 디버그용). 일반 타격은 Core AttributeSet을 거친다. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Monster")
-	void ApplyPartDamage(FGameplayTag PartTag, float Damage, AActor* DamageInstigator);
+	void ApplyPartDamage(FGameplayTag PartTag, float Damage, AActor* DamageInstigator, float PoiseDamage = 0.f);
 
 	UPROPERTY(BlueprintAssignable, Category="Knight|Monster")
 	FknightMonsterPartBroken OnPartBroken;
