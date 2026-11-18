@@ -99,6 +99,13 @@ struct KNIGHT_API FknightRaidResult
 	UPROPERTY(BlueprintReadOnly, Category="Raid")
 	TArray<FknightItemStack> Rewards;
 
+	/** Presentation breakdown only. Rewards remains the consolidated inventory transaction. */
+	UPROPERTY(BlueprintReadOnly, Category="Raid")
+	TArray<FknightItemStack> ClearRewardsEarned;
+
+	UPROPERTY(BlueprintReadOnly, Category="Raid")
+	TArray<FknightItemStack> PartBreakRewardsEarned;
+
 	/** Actual quest payout for this run, set once by progression before showing the result screen. */
 	UPROPERTY(BlueprintReadOnly, Category="Raid")
 	int64 MoneyEarned = 0;

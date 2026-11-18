@@ -103,6 +103,8 @@ public:
 	UknightMonsterTargetingComponent* GetTargetingComponent() const { return TargetingComponent; }
 	UknightMonsterMovementComponent* GetMonsterMovementComponent() const;
 	const UknightMonsterDefinition* GetMonsterDefinition() const { return MonsterDefinition; }
+	/** Per-run fixed damage scale. Attribute-based attack power is already scaled at initialization. */
+	float GetQuestDifficultyMultiplier() const { return QuestDifficultyMultiplier; }
 
 	/**
 	 * 공격이 머리 방향을 직접 정할 때(브레스로 타깃을 쓸며 따라가기, 물기 조준) 몸 정면 기준 yaw(도)와 pitch(도, +가 위)를 넣는다.
@@ -282,6 +284,7 @@ private:
 	FknightAbilitySet_GrantedHandles GrantedHandles;
 
 	bool bAbilitySystemInitialized = false;
+	float QuestDifficultyMultiplier = 1.f;
 	bool bIsDying = false;
 	bool bHasEngaged = false;
 	bool bInPhase2 = false;

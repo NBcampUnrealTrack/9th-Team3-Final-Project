@@ -47,6 +47,7 @@ struct FCheatCheck
 	TWeakObjectPtr<AknightCharacter> ReplacementKnight;
 	TMap<FPrimaryAssetId, int32> BaseItems;
 	TArray<FPrimaryAssetId> MaterialIds;
+	TArray<FPrimaryAssetId> SocketIds;
 	TArray<FPrimaryAssetId> OtherIds;
 
 	void Check(bool bPassed, const TCHAR* Label)
@@ -75,7 +76,8 @@ struct FCheatCheck
 			const UknightItemDefinition* const Item = Cast<UknightItemDefinition>(UAssetManager::Get().GetPrimaryAssetObject(Id));
 			const UknightItemDefinition* const Loaded = Item ? Item : Cast<UknightItemDefinition>(UAssetManager::Get().GetPrimaryAssetPath(Id).TryLoad());
 			if (!Loaded || Loaded->GetPrimaryAssetId() != Id) return false;
-			(Loaded->IsA<UknightMaterialItemDefinition>() ? MaterialIds : OtherIds).Add(Id);
+			(Loaded->IsA<UknightMaterialItemDefinition>() ? MaterialIds
+				: Loaded->IsA<UknightSocketItemDefinition>() ? SocketIds : OtherIds).Add(Id);
 		}
 		return !MaterialIds.IsEmpty();
 	}
@@ -87,6 +89,8 @@ struct FCheatCheck
 			if (Save->ItemCounts.FindRef(Id) != BaseItems.FindRef(Id) + Multiplier * 99) return false;
 		for (const FPrimaryAssetId& Id : OtherIds)
 			if (Save->ItemCounts.FindRef(Id) != BaseItems.FindRef(Id)) return false;
+		for (const FPrimaryAssetId& Id : SocketIds)
+			if (Save->ItemCounts.FindRef(Id) != BaseItems.FindRef(Id) + Multiplier) return false;
 		return true;
 	}
 
@@ -113,7 +117,10 @@ struct FCheatCheck
 			Check(bMaterialsPersisted, TEXT("two grants of every catalog material persisted"));
 			bool bOtherItemsUntouched = Save != nullptr;
 			for (const FPrimaryAssetId& Id : OtherIds) bOtherItemsUntouched &= Save->ItemCounts.FindRef(Id) == 0;
-			Check(bOtherItemsUntouched, TEXT("weapons armor and sockets were not granted"));
+			Check(bOtherItemsUntouched, TEXT("weapons and armor were not granted"));
+			bool bSocketsPersisted = Save && SocketIds.Num() == 6;
+			for (const FPrimaryAssetId& Id : SocketIds) bSocketsPersisted &= Save->ItemCounts.FindRef(Id) == 2;
+			Check(bSocketsPersisted, TEXT("two grants of all six sockets persisted"));
 			Check(!Cheats->IsInvulnerabilityEnabled(), TEXT("invulnerability did not persist across process restart"));
 			return Finish();
 		}
@@ -295,7 +302,7 @@ struct FCheatCheck
 		{
 			FText Feedback;
 			Check(Cheats->ExecuteCommand(TEXT("show me the money"), Feedback), TEXT("repeated command succeeds"));
-			Check(VerifyCounts(Saves->GetSaveGame(), 2), TEXT("exact second grant with no nonmaterial items"));
+			Check(VerifyCounts(Saves->GetSaveGame(), 2), TEXT("exact second material and socket grant without weapons or armor"));
 			Check(Cheats->ExecuteCommand(TEXT("power overwhelming"), Feedback)
 				&& Cheats->ExecuteCommand(TEXT(" POWER   OVERWHELMING "), Feedback)
 				&& Cheats->IsInvulnerabilityEnabled(), TEXT("repeated invulnerability is idempotent"));

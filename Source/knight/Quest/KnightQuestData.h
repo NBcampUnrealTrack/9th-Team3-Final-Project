@@ -11,6 +11,7 @@ class AknightMonsterCharacterBase;
 class UGameInstance;
 class UknightMonsterDefinition;
 class UKnightCodexData;
+class UknightSocketItemDefinition;
 
 UENUM(BlueprintType)
 enum class EKnightQuestObjective : uint8
@@ -114,7 +115,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest|Target")
 	EKnightQuestObjective Objective = EKnightQuestObjective::DefeatBoss;
 
-	/** A hard quest also needs an explicitly configured enhanced combat class and future spawn routing. */
+	/** Legacy authoring field. Hard mode uses the same stage boss/class and scales only instance attributes. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest|Target")
 	TSoftClassPtr<AknightMonsterCharacterBase> HardBossClass;
 
@@ -140,6 +141,13 @@ public:
 	/** Each FknightRaidReward line is an independent roll on a successful clear. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest|Rewards", meta=(TitleProperty="Item"))
 	TArray<FknightRaidReward> ClearRewards;
+
+	/** Hard clears grant exactly one of these two distinct sockets, with equal probability, every clear. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest|Rewards")
+	TArray<TObjectPtr<const UknightSocketItemDefinition>> HardSocketRewardPool;
+
+	/** No shared monster/ability asset is modified. Applied once when the encounter's boss initializes. */
+	float GetBossStatMultiplier() const { return Difficulty == EKnightQuestDifficulty::Hard ? 1.5f : 1.f; }
 
 	/** Each reward needs a real RequiredBrokenPart before the quest can be enabled. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest|Rewards", meta=(TitleProperty="Part"))
@@ -189,6 +197,9 @@ public:
 	/** Data, stage, boss, save-slot and prerequisite gate for phase-four selection. Does not start a raid. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Quest")
 	bool CanSelectQuest(FName QuestId, UGameInstance* GameInstance, FText& OutReason) const;
+
+	/** Fail closed on duplicate pools instead of silently drawing from a shared/global pool. */
+	bool HasValidHardSocketPools(FText& OutReason) const;
 };
 
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Knight Quests"))

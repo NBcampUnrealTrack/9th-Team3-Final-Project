@@ -302,7 +302,7 @@ struct FKnightTutorialIntegrationCheck
   Do(TEXT("retired quest audit"),[this](){FText Why;const auto* C=UKnightQuestSettings::LoadCatalog();int Num=0;
    Check(!M()->SelectQuest(TEXT("Quest_Heukgwan_Normal"))&&!F()->RequestStartQuest(TEXT("Quest_Heukgwan_Normal"),Why)&&!M()->QuestRegionById.Contains(TEXT("Quest_Heukgwan_Normal")),TEXT("removed quest absent from map/selection/direct deployment"));
    for(const UKnightQuestDefinition* Q:C->Quests)if(Q&&Q->BossId==TEXT("Heukgwan")){++Num;FKnightStageDefinition D;Check(!Q->bMapExplorationOnly&&Q->StageId==TEXT("Stage_0003")&&F()->FindStageDefinition(Q->StageId,D)&&D.GameplayMap.ToSoftObjectPath().GetLongPackageName()==TEXT("/Game/Knight/Maps/L_Raid03"),TEXT("Heukgwan normal/hard retain shared Stage_0003 map"));}
-   Check(Num==2&&!C->CanSelectQuest(TEXT("Quest_Heukgwan_Hard"),GI.Get(),Why),TEXT("exactly two Heukgwan quests, unfinished hard stays blocked"));Check(M()->SelectQuest(TEXT("Quest_0003")),TEXT("retained normal Quest_0003 selectable"));
+   Check(Num==2&&C->CanSelectQuest(TEXT("Quest_Heukgwan_Hard"),GI.Get(),Why),TEXT("exactly two Heukgwan quests, configured hard selectable after existing prerequisites"));Check(M()->SelectQuest(TEXT("Quest_0003")),TEXT("retained normal Quest_0003 selectable"));
   });Shot(TEXT("02_Heukgwan_NormalHard"));
   Do(TEXT("Heukgwan normal actual launch"),[this](){Click(M()->QuestWidget->GetFocusButton());});
   Wait(TEXT("Heukgwan map loaded"),[this](){return World()->GetName().Contains(TEXT("L_Raid03"));});

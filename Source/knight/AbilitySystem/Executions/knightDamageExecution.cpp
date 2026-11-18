@@ -3,6 +3,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "Interfaces/CombatInterface.h"
+#include "Monster/knightMonsterCharacterBase.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
 
@@ -137,6 +138,13 @@ void UknightDamageExecution::Execute_Implementation(const FGameplayEffectCustomE
 	ExecutionParams.AttemptCalculateCapturedAttributeMagnitude(Defs.CriticalDamageMultiplier, EvaluateParams, In.CriticalDamageMultiplier);
 
 	In.BaseDamage = Spec.GetSetByCallerMagnitude(knightGameplayTags::SetByCaller_Damage, false, 0.f);
+	// Boss attacks also use authored fixed damage (some bosses have AttackPower == 0).
+	// Scale this term only: captured AttackPower was already scaled once at boss initialization.
+	const UAbilitySystemComponent* const SourceASC = ExecutionParams.GetSourceAbilitySystemComponent();
+	if (const auto* Boss = Cast<AknightMonsterCharacterBase>(SourceASC ? SourceASC->GetAvatarActor_Direct() : nullptr))
+	{
+		In.BaseDamage *= Boss->GetQuestDifficultyMultiplier();
+	}
 	In.MotionValue = Spec.GetSetByCallerMagnitude(knightGameplayTags::SetByCaller_MotionValue, false, 0.f);
 	In.BasePoiseDamage = Spec.GetSetByCallerMagnitude(knightGameplayTags::SetByCaller_PoiseDamage, false, 0.f);
 
