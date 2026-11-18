@@ -347,6 +347,14 @@ private:
 	FString BuildKeyLine(const FknightShowcaseEntry& Entry) const;
 	/** 전시 표시(흔들림·히트 스톱 끔)와, 고른 동작만 재생이 아니면 소리 끔 표시를 붙인다. */
 	void AddShowcaseTags(AActor& Actor) const;
+	/**
+	 * 나이트 태그로 모습을 바꾼다(비교 전시용). build_motion_gallery.py가 SpawnTags에 넣는다.
+	 * - ShowcaseAnimClass=<애니 BP 클래스 경로>: 본체 메시의 애니 BP를 바꾼다(복제한 시험용 ABP).
+	 * - ShowcaseAnimVector=<변수 이름>=X,Y,Z: 그 애니 BP의 벡터 변수 값을 넣는다(예: 양손 왼손 위치).
+	 * - ShowcaseEquip=<파츠 정의 경로>: 그 파츠(무기 등)를 입힌다.
+	 * - ShowcaseWeaponMesh=<스태틱 메시 경로>: 오른손(weapon_r)에 붙은 무기 메시를 이것으로 바꾼다(손잡이를 고친 시험 메시).
+	 */
+	void ApplyShowcaseSetupTags(APawn& Pawn) const;
 	/** 가장 가까운 살아 있는 몬스터(플레이어용 허수아비는 뺀다). */
 	AActor* FindNearestMonster(const FVector& From) const;
 	void TickMonsters();

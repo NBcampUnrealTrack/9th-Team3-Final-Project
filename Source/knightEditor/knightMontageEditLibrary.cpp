@@ -15,6 +15,13 @@
 #include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
+#include "EditorReimportHandler.h"
+#include "Animation/AnimBlueprint.h"
+#include "EdGraph/EdGraph.h"
+#include "EdGraphSchema_K2.h"
+#include "K2Node_VariableGet.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Kismet2/KismetEditorUtilities.h"
 
 bool UknightMontageEditLibrary::SetMontageAnimation(UAnimMontage* Montage, UAnimSequenceBase* Animation)
 {
@@ -329,4 +336,110 @@ bool UknightMontageEditLibrary::AddSkeletonSocket(USkeleton* Skeleton, const FNa
 	Socket->RelativeScale = FVector::OneVector;
 	Skeleton->MarkPackageDirty();
 	return true;
+}
+int32 UknightMontageEditLibrary::ReimportAssets(const TArray<UObject*>& Assets)
+{
+	int32 Count = 0;
+	for (UObject* const Asset : Assets)
+	{
+		// 원본 파일이 없으면 묻지 않고 건너뛴다. 알림 창도 띄우지 않는다(자동 실행용).
+		if (Asset && FReimportManager::Instance()->Reimport(Asset, /*bAskForNewFileIfMissing*/ false, /*bShowNotification*/ false,
+			/*PreferredReimportFile*/ TEXT(""), /*SpecifiedReimportHandler*/ nullptr, /*SourceFileIndex*/ INDEX_NONE,
+			/*bForceNewFile*/ false, /*bAutomated*/ true))
+		{
+			++Count;
+		}
+	}
+	return Count;
+}
+
+bool UknightMontageEditLibrary::BindAnimNodePinToVariable(UAnimBlueprint* AnimBlueprint, FName NodeName, FName PinName, FName VariableName, const FString& DefaultValue)
+{
+	if (!AnimBlueprint)
+	{
+		return false;
+	}
+	UEdGraph* Graph = nullptr;
+	UEdGraphNode* Target = nullptr;
+	TArray<UEdGraph*> Graphs;
+	AnimBlueprint->GetAllGraphs(Graphs);
+	for (UEdGraph* const Candidate : Graphs)
+	{
+		if (!Candidate)
+		{
+			continue;
+		}
+		for (UEdGraphNode* const Node : Candidate->Nodes)
+		{
+			if (Node && Node->GetFName() == NodeName)
+			{
+				Graph = Candidate;
+				Target = Node;
+			}
+		}
+	}
+	UEdGraphPin* const Pin = Target ? Target->FindPin(PinName, EGPD_Input) : nullptr;
+	if (!Pin)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("BindAnimNodePinToVariable: %s의 %s 핀을 못 찾았습니다."), *NodeName.ToString(), *PinName.ToString());
+		return false;
+	}
+	if (FBlueprintEditorUtils::FindNewVariableIndex(AnimBlueprint, VariableName) == INDEX_NONE)
+	{
+		FBlueprintEditorUtils::AddMemberVariable(AnimBlueprint, VariableName, Pin->PinType, DefaultValue);
+	}
+	// 변수 읽기 노드를 핀 왼쪽에 놓고 잇는다(원래 핀의 상수 값은 더 이상 쓰이지 않는다).
+	FGraphNodeCreator<UK2Node_VariableGet> Creator(*Graph);
+	UK2Node_VariableGet* const Getter = Creator.CreateNode();
+	Getter->VariableReference.SetSelfMember(VariableName);
+	Getter->NodePosX = Target->NodePosX - 320;
+	Getter->NodePosY = Target->NodePosY + 160;
+	Creator.Finalize();
+	UEdGraphPin* const Out = Getter->GetValuePin();
+	if (!Out)
+	{
+		return false;
+	}
+	Pin->BreakAllPinLinks();
+	const bool bConnected = Graph->GetSchema()->TryCreateConnection(Out, Pin);
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(AnimBlueprint);
+	FKismetEditorUtilities::CompileBlueprint(AnimBlueprint);
+	return bConnected;
+}
+
+bool UknightMontageEditLibrary::SetAnimNodePinDefault(UAnimBlueprint* AnimBlueprint, FName NodeName, FName PinName, const FString& Value, FString& OutOldValue)
+{
+	if (!AnimBlueprint)
+	{
+		return false;
+	}
+	TArray<UEdGraph*> Graphs;
+	AnimBlueprint->GetAllGraphs(Graphs);
+	for (UEdGraph* const Graph : Graphs)
+	{
+		if (!Graph)
+		{
+			continue;
+		}
+		for (UEdGraphNode* const Node : Graph->Nodes)
+		{
+			if (!Node || Node->GetFName() != NodeName)
+			{
+				continue;
+			}
+			UEdGraphPin* const Pin = Node->FindPin(PinName, EGPD_Input);
+			if (!Pin || Pin->LinkedTo.Num() > 0)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("SetAnimNodePinDefault: %s의 %s 핀이 없거나 다른 노드에 이어져 있습니다."), *NodeName.ToString(), *PinName.ToString());
+				return false;
+			}
+			OutOldValue = Pin->GetDefaultAsString();
+			Node->Modify();
+			Graph->GetSchema()->TrySetDefaultValue(*Pin, Value);
+			FBlueprintEditorUtils::MarkBlueprintAsModified(AnimBlueprint);
+			FKismetEditorUtilities::CompileBlueprint(AnimBlueprint);
+			return Pin->GetDefaultAsString() == Value;
+		}
+	}
+	return false;
 }

@@ -10,22 +10,58 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundBase.h"
 #include "System/knightGameplayTags.h"
+#include "UObject/ConstructorHelpers.h"
+
+const FName UknightStatusFeedbackComponent::BaseRimInstanceName(TEXT("KnightBaseRimOverlay"));
 
 UknightStatusFeedbackComponent::UknightStatusFeedbackComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
-	// 걸려 있는 동안에만 돈다.
+	// 걸려 있는 동안이나 기본 테두리 빛이 켜져 있을 때만 돈다(BeginPlay에서 정함).
 	PrimaryComponentTick.bStartWithTickEnabled = false;
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BaseRimFinder(TEXT("/Game/Knight/Abilities/Cues/M_Knight_StatusOverlay.M_Knight_StatusOverlay"));
+	if (BaseRimFinder.Succeeded())
+	{
+		BaseRimMaterial = BaseRimFinder.Object;
+	}
+}
+
+bool UknightStatusFeedbackComponent::CanTakeOverlay(const UMeshComponent* Mesh)
+{
+	if (!Mesh)
+	{
+		return false;
+	}
+	const UMaterialInterface* const Current = Mesh->GetOverlayMaterial();
+	return !Current || (Current->GetFName() == BaseRimInstanceName && Current->GetOuter() && Current->GetOuter()->IsA<UknightStatusFeedbackComponent>());
+}
+
+void UknightStatusFeedbackComponent::CreateBaseRim()
+{
+	BaseRimInstance = nullptr;
+	if (!bBaseRim || !BaseRimMaterial)
+	{
+		return;
+	}
+	// 다른 겹치기 쪽(CanTakeOverlay)이 이름으로 알아보므로 정해진 이름으로 만든다. 색·세기는 상태이상 몸 효과와 같은 파라미터를 쓴다.
+	BaseRimInstance = UMaterialInstanceDynamic::Create(BaseRimMaterial, this, BaseRimInstanceName);
+	BaseRimInstance->SetVectorParameterValue(TEXT("Color"), BaseRimColor);
+	BaseRimInstance->SetScalarParameterValue(TEXT("Intensity"), BaseRimIntensity);
+	BaseRimInstance->SetScalarParameterValue(BaseRimPowerParameter, BaseRimPower);
 }
 
 void UknightStatusFeedbackComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
+	CreateBaseRim();
 	AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
 	UAbilitySystemComponent* const ASC = AbilitySystem.Get();
 	if (!ASC || !FeedbackSet)
 	{
+		ApplyOverlay();
+		SetComponentTickEnabled(BaseRimInstance != nullptr);
 		return;
 	}
 	for (const FknightStatusFeedback& Status : FeedbackSet->Statuses)
@@ -41,6 +77,11 @@ void UknightStatusFeedbackComponent::BeginPlay()
 	bSuperArmor = ASC->HasMatchingGameplayTag(knightGameplayTags::State_SuperArmor);
 	// 이미 걸린 채로 시작했으면 소리 없이 맞춘다.
 	RefreshActiveStatus(false);
+	if (!bSuperArmor)
+	{
+		ApplyOverlay();
+	}
+	SetComponentTickEnabled(GetActiveStatus() != nullptr || BaseRimInstance != nullptr);
 }
 
 void UknightStatusFeedbackComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -71,7 +112,7 @@ void UknightStatusFeedbackComponent::HandleSuperArmorChanged(const FGameplayTag 
 		// 슈퍼아머 빛남은 겹치기가 없는 메시에만 들어가므로, 켜지는 순간 자리를 비워 준다.
 		ClearOverlay();
 	}
-	else if (ActiveIndex != INDEX_NONE)
+	else
 	{
 		ApplyOverlay();
 	}
@@ -130,22 +171,25 @@ void UknightStatusFeedbackComponent::RefreshActiveStatus(const bool bPlaySounds)
 		{
 			OverlayInstance = UMaterialInstanceDynamic::Create(New->BodyOverlay, this);
 		}
-		if (!bSuperArmor)
-		{
-			ApplyOverlay();
-		}
 		if (bPlaySounds && New->ApplySound && IsLocallyViewed())
 		{
 			UGameplayStatics::PlaySound2D(this, New->ApplySound);
 		}
 	}
-	SetComponentTickEnabled(New != nullptr);
+	// 상태이상 몸 효과를 입히거나, 풀렸으면 기본 테두리 빛으로 되돌린다.
+	if (!bSuperArmor)
+	{
+		ApplyOverlay();
+	}
+	SetComponentTickEnabled(New != nullptr || BaseRimInstance != nullptr);
 }
 
 void UknightStatusFeedbackComponent::ApplyOverlay()
 {
 	AActor* const Owner = GetOwner();
-	if (!OverlayInstance || !Owner)
+	// 상태이상 몸 효과가 있으면 그것, 없으면 기본 테두리 빛.
+	UMaterialInstanceDynamic* const Wanted = GetActiveStatus() && OverlayInstance ? OverlayInstance.Get() : BaseRimInstance.Get();
+	if (!Wanted || !Owner)
 	{
 		return;
 	}
@@ -153,9 +197,15 @@ void UknightStatusFeedbackComponent::ApplyOverlay()
 	Owner->GetComponents<UMeshComponent>(Meshes, true);
 	for (UMeshComponent* const Mesh : Meshes)
 	{
-		if (Mesh && Mesh->IsVisible() && !Mesh->GetOverlayMaterial())
+		if (!Mesh || !Mesh->IsVisible())
 		{
-			Mesh->SetOverlayMaterial(OverlayInstance);
+			continue;
+		}
+		// 비어 있거나 이 컴포넌트 것만 바꿔 끼운다. 다른 겹치기(파괴 부위 그을림, 슈퍼아머 빛남)는 그대로 둔다.
+		const UMaterialInterface* const Current = Mesh->GetOverlayMaterial();
+		if (Current != Wanted && (!Current || Current == OverlayInstance || Current == BaseRimInstance))
+		{
+			Mesh->SetOverlayMaterial(Wanted);
 			OverlayMeshes.AddUnique(Mesh);
 		}
 	}
@@ -165,7 +215,8 @@ void UknightStatusFeedbackComponent::ClearOverlay()
 {
 	for (const TWeakObjectPtr<UMeshComponent>& Mesh : OverlayMeshes)
 	{
-		if (Mesh.IsValid() && OverlayInstance && Mesh->GetOverlayMaterial() == OverlayInstance)
+		const UMaterialInterface* const Current = Mesh.IsValid() ? Mesh->GetOverlayMaterial() : nullptr;
+		if (Current && (Current == OverlayInstance || Current == BaseRimInstance))
 		{
 			Mesh->SetOverlayMaterial(nullptr);
 		}
@@ -177,10 +228,21 @@ void UknightStatusFeedbackComponent::TickComponent(float DeltaTime, ELevelTick T
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
+	// 장착이 바뀌어 새 메시가 생기거나, 다른 겹치기가 빠진 메시에 다시 입힌다.
+	OverlayRefreshAge += DeltaTime;
+	if (!bSuperArmor && OverlayRefreshAge >= OverlayRefreshInterval)
+	{
+		OverlayRefreshAge = 0.f;
+		ApplyOverlay();
+	}
+
 	const FknightStatusFeedback* const Status = GetActiveStatus();
 	if (!Status)
 	{
-		SetComponentTickEnabled(false);
+		if (!BaseRimInstance)
+		{
+			SetComponentTickEnabled(false);
+		}
 		return;
 	}
 	ActiveTime += DeltaTime;
@@ -192,14 +254,6 @@ void UknightStatusFeedbackComponent::TickComponent(float DeltaTime, ELevelTick T
 		const float Flash = FMath::Lerp(Status->ApplyFlashScale, 1.f, FMath::Clamp(ActiveTime / Status->ApplyFlashTime, 0.f, 1.f));
 		OverlayInstance->SetVectorParameterValue(Status->BodyColorParameter, Status->BodyColor);
 		OverlayInstance->SetScalarParameterValue(Status->BodyIntensityParameter, Status->BodyIntensity * Breath * Flash);
-
-		// 걸려 있는 동안 장착이 바뀌어 새 메시가 생기거나, 다른 겹치기가 빠진 메시에 다시 입힌다.
-		OverlayRefreshAge += DeltaTime;
-		if (!bSuperArmor && OverlayRefreshAge >= OverlayRefreshInterval)
-		{
-			OverlayRefreshAge = 0.f;
-			ApplyOverlay();
-		}
 	}
 
 	// 화면: 간격마다 가장자리 색을 다시 잡는다(부를 때마다 한 번 조여 오고, 안 부르면 스스로 걷힌다).
