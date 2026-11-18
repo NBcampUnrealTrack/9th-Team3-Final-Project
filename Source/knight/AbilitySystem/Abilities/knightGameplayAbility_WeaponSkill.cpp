@@ -8,6 +8,7 @@
 #include "Animation/knightAnimNotifyState_MeleeTrace.h"
 #include "Animation/knightAnimNotify_GroundImpact.h"
 #include "Animation/knightAnimNotify_MeleeArea.h"
+#include "Character/knightStatusFeedbackComponent.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Combat/knightTimeDilationSubsystem.h"
 #include "Components/MeshComponent.h"
@@ -467,7 +468,8 @@ void UknightGameplayAbility_WeaponSkill::SetSuperArmorOverlay(const bool bActive
 	OverlayMeshes.Reset();
 	for (UMeshComponent* const Mesh : Meshes)
 	{
-		if (Mesh && Mesh->IsVisible() && !Mesh->GetOverlayMaterial())
+		// 비어 있거나 기본 테두리 빛만 있는 메시에 넣는다(테두리 빛은 덮고, 빠지면 상태이상 피드백 컴포넌트가 다시 켠다).
+		if (Mesh && Mesh->IsVisible() && UknightStatusFeedbackComponent::CanTakeOverlay(Mesh))
 		{
 			Mesh->SetOverlayMaterial(SuperArmorOverlayMaterial);
 			OverlayMeshes.Add(Mesh);
