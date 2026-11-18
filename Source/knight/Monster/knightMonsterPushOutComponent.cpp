@@ -3,6 +3,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Character/knightMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
@@ -209,6 +210,22 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 			{
 				continue;
 			}
+			if (bSmoothMeshPushOut)
+			{
+				// 울퉁불퉁한 몸(머리 등)에서는 빠져나가는 방향이 프레임마다 좌우로 바뀌어 플레이어가 옆으로 튄다.
+				// 직전 방향에 조금씩만 섞어 한 방향으로 밀려나게 한다.
+				const double Now = World->GetTimeSeconds();
+				TPair<FVector, double>& Last = LastPushDirections.FindOrAdd(Character, TPair<FVector, double>(FVector::ZeroVector, -1.0));
+				if (Now - Last.Value < PushDirectionMemory && !Last.Key.IsNearlyZero())
+				{
+					const FVector Blended = FMath::Lerp(Last.Key, Direction, PushDirectionBlend).GetSafeNormal2D();
+					if (!Blended.IsNearlyZero())
+					{
+						Direction = Blended;
+					}
+				}
+				Last = TPair<FVector, double>(Direction, Now);
+			}
 			// 다운·기상 복원 및 수평 탈출 방향을 구하지 못한 접촉은 1차 처리를 유지한다.
 			if (!bLying && !bBlockersLowered && Distance < MaxSurfacePenetration
 				&& PreviousBodyPoses.IsValidIndex(BodyIndex) && CurrentBodyPoses.IsValidIndex(BodyIndex))
@@ -233,6 +250,28 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 		const float MoveDistance = knightMonsterPushOut::ContactMoveDistance(Distance, ApproachSpeed, DeltaTime,
 			PushSpeed, SurfaceRecoveryTime, MaxSurfacePenetration);
 		const FVector Delta = Direction * MoveDistance;
+		if (bSmoothMeshPushOut && !bInsideCapsule && !bInsideBlockers && Distance < UE_BIG_NUMBER)
+		{
+			const FVector Out = Direction.GetSafeNormal2D();
+			// 몸 쪽으로 파고드는 속도 성분을 없앤다(벽에 막힌 것처럼). 메시 바디는 플레이어를 막지 않아서, 그대로 두면 매 프레임 다시 파고든다.
+			// 루트 모션 중에는 애니메이션이 속도를 덮어써서 건드리지 않는다.
+			if (!Movement->HasAnimRootMotion() && !Movement->CurrentRootMotion.HasActiveRootMotionSources())
+			{
+				const float Along = FVector::DotProduct(Movement->Velocity, Out);
+				if (Along < 0.f)
+				{
+					Movement->Velocity -= Out * Along;
+				}
+			}
+			// 밀리는 중에 계속 움직이면 다시 파고들어 떨린다. 밀려나는 동안과 그 직후에는 이동 입력을 줄인다.
+			if (PushInputHoldTime > 0.f)
+			{
+				if (UknightMovementComponent* const KnightMovement = Cast<UknightMovementComponent>(Movement))
+				{
+					KnightMovement->BlockMoveInput(Out, PushInputHoldTime, PushInputScale);
+				}
+			}
+		}
 		// 이미 몸과 겹친 상태라 몬스터를 무시하고 옮긴다. 벽·지형에는 그대로 막히고, 막히면 벽을 따라 미끄러진다.
 		const bool bWasIgnoring = Capsule->GetMoveIgnoreActors().Contains(Owner);
 		Capsule->IgnoreActorWhenMoving(Owner, true);
