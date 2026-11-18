@@ -1,4 +1,5 @@
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "Tutorial/knightTutorialMonsterComponent.h"
 
 #include "GameplayEffect.h"
 #include "GameplayEffectExtension.h"
@@ -130,7 +131,11 @@ void UknightCoreAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMod
 				? World->GetGameInstance()->GetSubsystem<UKnightCheatSubsystem>() : nullptr;
 			if (Cheats && Cheats->IsPlayerInvulnerable(GetOwningActor())) return;
 			const float OldHealth = GetHealth();
-			SetHealth(FMath::Clamp(OldHealth - LocalDamage, 0.f, GetMaxHealth()));
+			// 튜토리얼 몬스터: 탈진한 뒤 정해진 마무리로만 쓰러진다(UknightTutorialMonsterComponent).
+			const UAbilitySystemComponent* const OwnerASC = GetOwningAbilitySystemComponent();
+			const float MinHealth = OwnerASC && OwnerASC->HasMatchingGameplayTag(knightTutorialMonsterTags::State_Monster_LastStand)
+				? FMath::Min(1.f, OldHealth) : 0.f;
+			SetHealth(FMath::Clamp(OldHealth - LocalDamage, MinHealth, GetMaxHealth()));
 			const float NewHealth = GetHealth();
 			if (NewHealth < OldHealth)
 			{
