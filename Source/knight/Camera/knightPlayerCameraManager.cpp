@@ -536,13 +536,27 @@ void AknightPlayerCameraManager::ApplyExposureStabilization()
 		return;
 	}
 
+	// 레벨이 노출 범위를 정하지 않았으면(타이틀·메인 메뉴 정비소 등) 그대로 둔다. 기본 범위를 걸면 어두운 실내가 검게 나온다.
+	const bool bLevelRange = bHasMin && bHasMax;
+	if (!bLevelRange && !bApplyDefaultRangeWithoutLevelRange)
+	{
+		return;
+	}
+
 	float EffectiveMin = AutoExposureMinEV100;
 	float EffectiveMax = FMath::Max(AutoExposureMinEV100, AutoExposureMaxEV100);
-	if (bHasMin && bHasMax)
+	// 레벨 범위가 아주 넓으면(튜토리얼 4~20 등) 넓게 적응하도록 둔 것이라 범위는 건드리지 않고 속도만 늦춘다.
+	// 가운데로 좁히면 어두운 곳에서도 밝은 곳 노출에 고정되어 화면이 검게 나온다.
+	bool bOverrideRange = true;
+	if (bLevelRange)
 	{
 		const float MinVal = FMath::Min(LevelMin, LevelMax);
 		const float MaxVal = FMath::Max(LevelMin, LevelMax);
-		if (MaxVal - MinVal > AutoExposureMaxEVSpan)
+		if (MaxVal - MinVal > AutoExposureNarrowMaxLevelSpan)
+		{
+			bOverrideRange = false;
+		}
+		else if (MaxVal - MinVal > AutoExposureMaxEVSpan)
 		{
 			const float Mid = 0.5f * (MinVal + MaxVal);
 			const float HalfSpan = 0.5f * FMath::Max(AutoExposureMaxEVSpan, 0.f);
@@ -558,9 +572,9 @@ void AknightPlayerCameraManager::ApplyExposureStabilization()
 
 	// AutoExposureBias와 AutoExposureMethod는 덮어쓰지 않아 맵별 색 보정과 DisplayCalibration을 유지한다.
 	FPostProcessSettings ExposurePP;
-	ExposurePP.bOverride_AutoExposureMinBrightness = true;
+	ExposurePP.bOverride_AutoExposureMinBrightness = bOverrideRange;
 	ExposurePP.AutoExposureMinBrightness = EffectiveMin;
-	ExposurePP.bOverride_AutoExposureMaxBrightness = true;
+	ExposurePP.bOverride_AutoExposureMaxBrightness = bOverrideRange;
 	ExposurePP.AutoExposureMaxBrightness = EffectiveMax;
 	ExposurePP.bOverride_AutoExposureHighPercent = true;
 	ExposurePP.AutoExposureHighPercent = AutoExposureHighPercent;

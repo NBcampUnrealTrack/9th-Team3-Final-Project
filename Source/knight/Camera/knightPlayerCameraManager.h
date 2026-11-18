@@ -171,6 +171,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Exposure", meta=(ClampMin=0, EditCondition="bStabilizeAutoExposure"))
 	float AutoExposureMaxEVSpan = 0.3f;
 
+	/**
+	 * 레벨 볼륨에 Min/Max가 없을 때도 위의 기본 범위(AutoExposureMinEV100~MaxEV100)를 걸지.
+	 * 끄면(기본) 범위를 정하지 않은 맵(타이틀·메인 메뉴 정비소 등)은 건드리지 않는다. 켜면 그런 맵의 어두운 실내가 검게 나온다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Exposure", meta=(EditCondition="bStabilizeAutoExposure"))
+	bool bApplyDefaultRangeWithoutLevelRange = false;
+
+	/**
+	 * 레벨 볼륨의 노출 폭이 이 값(EV)보다 넓으면 넓게 적응하도록 둔 맵(튜토리얼 4~20 등)으로 보고 범위는 그대로, 속도만 늦춘다.
+	 * 이보다 좁으면(흑관 맵 0.1~1.0 등) AutoExposureMaxEVSpan 규칙대로 좁힌다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Exposure", meta=(ClampMin=0, EditCondition="bStabilizeAutoExposure"))
+	float AutoExposureNarrowMaxLevelSpan = 2.f;
+
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Exposure", meta=(ClampMin=50, ClampMax=99, EditCondition="bStabilizeAutoExposure"))
 	float AutoExposureHighPercent = 80.f;
 
