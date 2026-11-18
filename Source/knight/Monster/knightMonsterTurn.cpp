@@ -1,6 +1,8 @@
 #include "Monster/knightMonsterTurn.h"
 
 #include "Animation/AnimInstance.h"
+#include "AbilitySystemComponent.h"
+#include "System/knightGameplayTags.h"
 #include "Animation/AnimMontage.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "MotionWarpingComponent.h"
@@ -52,7 +54,9 @@ namespace knightMonsterTurn
 		UknightMonsterMovementComponent* const Movement = Monster.GetMonsterMovementComponent();
 		UMotionWarpingComponent* const MotionWarping = Monster.FindComponentByClass<UMotionWarpingComponent>();
 		UAnimInstance* const AnimInstance = Monster.GetMesh() ? Monster.GetMesh()->GetAnimInstance() : nullptr;
+		const UAbilitySystemComponent* const ASC = Monster.GetAbilitySystemComponent();
 		if (!Definition || !Movement || !MotionWarping || !AnimInstance || Movement->IsMovementLocked()
+			|| (ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Aiming))
 			|| FMath::Abs(Delta) < (MinAngle < 0.f ? Definition->TurnMontageMinAngle : MinAngle))
 		{
 			return nullptr;

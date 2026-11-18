@@ -261,6 +261,14 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 	UpdateRangedAttackStreak();
 	UpdateEnragedParry();
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
+	bCounterFollowup = false;
+	if (CountsAsAttack())
+	{
+		if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo()))
+		{
+			bCounterFollowup = Monster->BeginAttackPreparation();
+		}
+	}
 
 	if (bHoldPosition)
 	{
@@ -319,6 +327,14 @@ bool UknightGameplayAbility_MonsterAttack::ShouldAutoFaceTarget() const
 	return CosAngle < FMath::Cos(FMath::DegreesToRadians(AutoFaceMinAngle));
 }
 
+void UknightGameplayAbility_MonsterAttack::StopStartTurn()
+{
+	if (StartTurnTask.IsValid())
+	{
+		StartTurnTask->EndTask();
+	}
+}
+
 void UknightGameplayAbility_MonsterAttack::HandleStartTurnTick(int32 ActionNumber)
 {
 	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
@@ -342,6 +358,7 @@ void UknightGameplayAbility_MonsterAttack::HandleStartTurnTick(int32 ActionNumbe
 void UknightGameplayAbility_MonsterAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
+	FinishFollowupDamage();
 	StopAttackWarning();
 	if (bWasCancelled && IsEndAbilityValid(Handle, ActorInfo))
 	{
@@ -372,11 +389,36 @@ void UknightGameplayAbility_MonsterAttack::EndAbility(const FGameplayAbilitySpec
 			ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_HoldPosition);
 		}
 	}
+	if (CountsAsAttack())
+	{
+		if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo()))
+		{
+			Monster->FinishAttackPreparation();
+		}
+	}
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UknightGameplayAbility_MonsterAttack::FinishFollowupDamage()
+{
+	if (bCounterFollowup)
+	{
+		if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo()))
+		{
+			Monster->FinishFollowupAuraWindow();
+		}
+	}
 }
 
 void UknightGameplayAbility_MonsterAttack::StartAttackWarning(float TimeToHit)
 {
+	if (CountsAsAttack())
+	{
+		if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo()))
+		{
+			Monster->ExtendAttackPreparation(TimeToHit);
+		}
+	}
 	StopAttackWarning();
 	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	UknightAttackWarningSubsystem* const Warnings = GetWorld() ? GetWorld()->GetSubsystem<UknightAttackWarningSubsystem>() : nullptr;

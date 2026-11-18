@@ -1,6 +1,8 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAreaAttack.h"
 
 #include "AbilitySystemComponent.h"
+#include "AIController.h"
+#include "System/knightGameplayTags.h"
 #include "AbilitySystemGlobals.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
@@ -73,6 +75,22 @@ void UknightGameplayAbility_MonsterAreaAttack::ActivateAbility(const FGameplayAb
 	AimYaw = 0.f;
 	LastGroundFXYaw = 0.f;
 	bAimSweeping = false;
+	UAbilitySystemComponent* const SweepASC = GetAbilitySystemComponentFromActorInfo();
+	bCounterSweepApplied = bCounterFollowup && bAimSweep && bAimSweepArc && CounterFollowupSweepLeadTime > 0.f
+		&& SweepASC && SweepASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged);
+	if (bCounterSweepApplied)
+	{
+		SweepASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_Aiming);
+		SweepASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_HoldPosition);
+		if (ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
+		{
+			if (AAIController* const Controller = Cast<AAIController>(Character->GetController()))
+			{
+				Controller->StopMovement();
+			}
+			Character->GetCharacterMovement()->StopMovementImmediately();
+		}
+	}
 
 	const FVector Center = GetAreaCenter();
 	if (TelegraphCue.IsValid())
@@ -120,9 +138,18 @@ void UknightGameplayAbility_MonsterAreaAttack::HandleClockTick(int32 ActionNumbe
 	}
 	const float Step = knightMonsterAreaAttack::ClockInterval * FMath::Max(Avatar->CustomTimeDilation, 0.f);
 	Elapsed += Step;
+	if (bCounterFollowup && RecoveryStart < 0.f)
+	{
+		if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo()))
+		{
+			const float DamageEnd = Impacts.IsEmpty() ? WindupTime + ActiveTime : Impacts.Last().Time;
+			Monster->UpdateFollowupAuraWindow(FMath::Max(0.f, DamageEnd - Elapsed) / FMath::Max(Avatar->CustomTimeDilation, 0.01f));
+		}
+	}
 
 	// 판정보다 먼저 돌려서, 이번 판정이 지금 고개 방향으로 나가게 한다.
-	if (bAimSweep && Impacts.IsEmpty() && RecoveryStart < 0.f && Elapsed >= WindupTime - AimSweepLeadTime)
+	const float SweepLead = bCounterSweepApplied ? CounterFollowupSweepLeadTime * Avatar->CustomTimeDilation : AimSweepLeadTime;
+	if (bAimSweep && Impacts.IsEmpty() && RecoveryStart < 0.f && Elapsed >= WindupTime - SweepLead)
 	{
 		UpdateAimSweep(Step);
 	}
@@ -179,6 +206,10 @@ void UknightGameplayAbility_MonsterAreaAttack::HandleClockTick(int32 ActionNumbe
 	if (RecoveryStart >= 0.f && Elapsed >= RecoveryStart + RecoveryTime)
 	{
 		EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, false);
+	}
+	if (RecoveryStart >= 0.f)
+	{
+		FinishFollowupDamage();
 	}
 }
 
@@ -299,6 +330,15 @@ void UknightGameplayAbility_MonsterAreaAttack::StopWindupEffect()
 void UknightGameplayAbility_MonsterAreaAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
+	if (bCounterSweepApplied)
+	{
+		if (UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo())
+		{
+			ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_Aiming);
+			ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_HoldPosition);
+		}
+		bCounterSweepApplied = false;
+	}
 	StopWindupEffect();
 	StopAimSweep();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
@@ -432,6 +472,7 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 
 bool UknightGameplayAbility_MonsterAreaAttack::IsInsideCone(const AActor& Avatar, const FVector& Point, float TargetRadius) const
 {
+	const float HalfAngle = bCounterSweepApplied ? FMath::Min(ConeHalfAngle, CounterFollowupConeHalfAngle) : ConeHalfAngle;
 	if (ConeHalfAngle <= 0.f)
 	{
 		return true;
@@ -448,7 +489,17 @@ bool UknightGameplayAbility_MonsterAreaAttack::IsInsideCone(const AActor& Avatar
 	const FVector ToPoint = Delta.GetSafeNormal2D();
 	const FVector Forward = Aim.GetUnitAxis(EAxis::X).GetSafeNormal2D();
 	const float ExtraAngle = TargetRadius > 0.f ? FMath::RadiansToDegrees(FMath::Asin(FMath::Min(1.f, TargetRadius / Dist2D))) : 0.f;
-	return !ToPoint.IsNearlyZero() && FVector::DotProduct(ToPoint, Forward) >= FMath::Cos(FMath::DegreesToRadians(FMath::Min(180.f, ConeHalfAngle + ExtraAngle)));
+	if (bCounterSweepApplied)
+	{
+		// 소켓이 애니메이션 때문에 앞서거나 되돌아가도, 정해진 한 번의 쓸기 구간 안에서만 판정한다.
+		const float Alpha = ActiveTime > 0.f ? FMath::Clamp((Elapsed - WindupTime) / ActiveTime, 0.f, 1.f) : 1.f;
+		const float SweepYaw = AimSweepArcCenter + FMath::Lerp(AimSweepArcFrom, AimSweepArcTo, Alpha);
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(SweepYaw, ToPoint.Rotation().Yaw)) > HalfAngle + ExtraAngle)
+		{
+			return false;
+		}
+	}
+	return !ToPoint.IsNearlyZero() && FVector::DotProduct(ToPoint, Forward) >= FMath::Cos(FMath::DegreesToRadians(FMath::Min(180.f, HalfAngle + ExtraAngle)));
 }
 
 FVector UknightGameplayAbility_MonsterAreaAttack::GetAreaCenter() const
@@ -555,6 +606,13 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweepArc(AknightMonsterC
 		// 시작할 때 타깃 쪽을 호의 가운데로 잡는다.
 		const FVector ToTarget = Target ? (Target->GetActorLocation() - Monster.GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
 		AimSweepArcCenter = ToTarget.IsNearlyZero() ? Monster.GetActorRotation().Yaw : ToTarget.Rotation().Yaw;
+		if (bCounterSweepApplied)
+		{
+			StopStartTurn();
+			UE_LOG(LogknightAI, Log, TEXT("%s: counter sweep locked, lead %.3f s, arc %.1f -> %.1f, half width %.1f."),
+				*Monster.GetName(), (WindupTime - Elapsed) / FMath::Max(Monster.CustomTimeDilation, 0.01f),
+				AimSweepArcFrom, AimSweepArcTo, CounterFollowupConeHalfAngle);
+		}
 	}
 	const float Alpha = ActiveTime > 0.f ? FMath::Clamp((Elapsed - WindupTime) / ActiveTime, 0.f, 1.f) : 1.f;
 	const float WantYaw = AimSweepArcCenter + FMath::Lerp(AimSweepArcFrom, AimSweepArcTo, Alpha);

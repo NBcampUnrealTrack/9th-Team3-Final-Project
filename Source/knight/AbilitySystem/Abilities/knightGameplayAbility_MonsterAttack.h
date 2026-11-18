@@ -185,6 +185,11 @@ public:
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
+	/** 직전 공격이 예약한 반격 후 첫 공격. 이동 행동은 이 예약을 소비하지 않는다. */
+	bool bCounterFollowup = false;
+	void FinishFollowupDamage();
+	void StopStartTurn();
+
 	UPROPERTY(EditDefaultsOnly, Category="Selection")
 	FknightMonsterAttackSelection Selection;
 

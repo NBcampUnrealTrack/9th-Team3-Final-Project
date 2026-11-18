@@ -70,6 +70,8 @@ class KNIGHT_API UknightGameplayAbility_MonsterAreaAttack : public UknightGamepl
 
 public:
 	UknightGameplayAbility_MonsterAreaAttack(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+	/** 반격 후 첫 스윕은 지나간 쪽에 잔류 화염을 남기지 않는다. */
+	bool SuppressesGroundFire() const { return bCounterSweepApplied; }
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
@@ -178,6 +180,13 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=0, Units="s", EditCondition="bAimSweep"))
 	float AimSweepLeadTime = 0.f;
+
+	/** 반격 후 첫 분노 스윕에만 적용하는 실제 시간 기준 조준 확정 예고. 0이면 기존 동작. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=0, Units="s"))
+	float CounterFollowupSweepLeadTime = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=1, ClampMax=90, Units="deg"))
+	float CounterFollowupConeHalfAngle = 10.f;
 
 	/**
 	 * 켜면 타깃을 따라가는 대신 정해진 호를 쓴다(전방위 브레스). 쓸기를 시작할 때 타깃 쪽(없으면 몸 정면)을 0으로 두고, ActiveTime 동안
@@ -338,6 +347,7 @@ private:
 	/** 마지막으로 바닥 이펙트를 남긴 고개 각도. */
 	float LastGroundFXYaw = 0.f;
 	bool bAimSweeping = false;
+	bool bCounterSweepApplied = false;
 	TWeakObjectPtr<UNiagaraComponent> WindupEffectComponent;
 	TWeakObjectPtr<UAudioComponent> WindupSoundComponent;
 };
