@@ -3,6 +3,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/Actor.h"
 #include "Misc/App.h"
+#include "Settings/knightGameUserSettings.h"
 
 void UknightCameraModifier_Impact::Play(const FknightCameraImpactReaction& Reaction, float Scale, const FVector& Direction)
 {
@@ -97,13 +98,16 @@ void UknightCameraModifier_Impact::ModifyPostProcess(float DeltaTime, float& Pos
 		PostProcessSettings.SceneFringeIntensity = CurrentFringe;
 		PostProcessBlendWeight = 1.f;
 	}
-	// (2026-11-03) 모션 블러: 세기만큼 양과 최대 번짐(화면 비율 %)을 올린다. 카메라가 움직이는 반응 동안만 보인다.
-	if (CurrentMotionBlur > KINDA_SMALL_NUMBER)
+	// 모션 블러 설정이 꺼져 있으면 반응 연출에서도 블러를 켜지 않고, 켰을 때도 동작이 뭉개지지 않게 상한을 낮춘다.
+	const UknightGameUserSettings* const Graphics = UknightGameUserSettings::Get();
+	const bool bAllowMotionBlur = !Graphics || Graphics->IsMotionBlurEnabled();
+	if (bAllowMotionBlur && CurrentMotionBlur > KINDA_SMALL_NUMBER)
 	{
+		const float ClampedBlur = FMath::Clamp(CurrentMotionBlur, 0.f, 1.f);
 		PostProcessSettings.bOverride_MotionBlurAmount = true;
-		PostProcessSettings.MotionBlurAmount = FMath::Clamp(CurrentMotionBlur, 0.f, 1.f);
+		PostProcessSettings.MotionBlurAmount = FMath::Clamp(ClampedBlur * 0.35f, 0.f, 0.35f);
 		PostProcessSettings.bOverride_MotionBlurMax = true;
-		PostProcessSettings.MotionBlurMax = 5.f + 15.f * CurrentMotionBlur;
+		PostProcessSettings.MotionBlurMax = 2.f + 2.f * ClampedBlur;
 		PostProcessBlendWeight = 1.f;
 	}
 	if (CurrentVignette > KINDA_SMALL_NUMBER)

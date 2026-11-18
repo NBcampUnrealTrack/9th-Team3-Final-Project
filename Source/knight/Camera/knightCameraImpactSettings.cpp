@@ -80,7 +80,7 @@ UknightCameraImpactSettings::UknightCameraImpactSettings()
 	MonsterWindBlast.FOVPunch = -9.f;
 	MonsterWindBlast.Push = 120.f;
 	MonsterWindBlast.ChromaticAberration = 1.2f;
-	MonsterWindBlast.MotionBlur = 0.6f;
+	MonsterWindBlast.MotionBlur = 0.25f;
 	MonsterWindBlast.Vignette = 0.35f;
 	MonsterWindBlast.AttackTime = 0.03f;
 	MonsterWindBlast.HoldTime = 0.18f;

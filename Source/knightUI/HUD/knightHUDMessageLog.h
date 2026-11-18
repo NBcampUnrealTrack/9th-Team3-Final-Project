@@ -63,10 +63,10 @@ public:
 	TMap<EknightMonsterReadout, FknightMonsterReadoutLine> MonsterReadoutLines;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|HUD")
-	FText VoiceSpeaker = INVTEXT("[AI]");
+	FText VoiceSpeaker = NSLOCTEXT("knightHUDMessageLog", "VoiceSpeaker", "[AI]");
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|HUD")
-	FText SystemSpeaker = INVTEXT("[SYSTEM]");
+	FText SystemSpeaker = NSLOCTEXT("knightHUDMessageLog", "SystemSpeaker", "[SYSTEM]");
 };
 
 /**

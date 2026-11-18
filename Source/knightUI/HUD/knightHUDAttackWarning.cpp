@@ -3,6 +3,7 @@
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Combat/knightAttackWarningSubsystem.h"
+#include "Engine/Font.h"
 #include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
 #include "HUD/knightHUDScreenDraw.h"
@@ -10,16 +11,26 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Styling/CoreStyle.h"
+#include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "knightHUDAttackWarning"
 
 UknightHUDAttackWarning::UknightHUDAttackWarning(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	LabelFont = FCoreStyle::GetDefaultFontStyle("Mono", 11);
-	LabelFont.LetterSpacing = 200;
-	SubLabelFont = FCoreStyle::GetDefaultFontStyle("Mono", 9);
-	SubLabelFont.LetterSpacing = 150;
+	// 일본어·중국어에서도 두부 문자(□)가 나오지 않도록 Sub-Font가 연결된 프로젝트 폰트를 쓴다.
+	static ConstructorHelpers::FObjectFinder<UFont> PlexFont(TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR"));
+	const auto MakeFont = [](UFont* Font, const FName Typeface, int32 Size, int32 LetterSpacing)
+	{
+		FSlateFontInfo Info = Font
+			? FSlateFontInfo(Font, Size, Typeface)
+			: FCoreStyle::GetDefaultFontStyle(Typeface, Size);
+		Info.LetterSpacing = LetterSpacing;
+		return Info;
+	};
+	UFont* const ResolvedFont = PlexFont.Succeeded() ? PlexFont.Object : nullptr;
+	LabelFont = MakeFont(ResolvedFont, TEXT("SemiBold"), 11, 200);
+	SubLabelFont = MakeFont(ResolvedFont, TEXT("Regular"), 9, 150);
 	WarningLabel = LOCTEXT("Warning", "! WARNING");
 	SubLabel = LOCTEXT("NoParry", "NO PARRY");
 }
@@ -232,7 +243,7 @@ void UknightHUDAttackWarning::PaintEdge(const FMarker& Marker, const FGeometry& 
 		ScreenLines(Out, Layer, Geometry, { Tip - Forward * Arrow + Right * Arrow, Tip, Tip - Forward * Arrow - Right * Arrow }, Color, 2.f);
 	}
 	// 글자는 화살표 안쪽(화면 중심 쪽)에 화살표와 겹치지 않게 둔다.
-	const FText Label = FText::FromString(TEXT("WARNING"));
+	const FText Label = LOCTEXT("EdgeWarning", "WARNING");
 	const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Label, SubLabelFont);
 	const FVector2D TextCenter = FVector2D(P) - D * (Arrow * 2.f + 8.f + FMath::Abs(D.X) * TextSize.X * 0.5f + FMath::Abs(D.Y) * TextSize.Y * 0.5f);
 	ScreenText(Out, Layer + 1, Geometry, TextCenter - TextSize * 0.5f, Label, SubLabelFont, Color);

@@ -20,6 +20,7 @@
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateNoResource.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
+#include "Monster/knightMonsterDefinition.h"
 #include "Quest/KnightQuestData.h"
 #include "knightItemDefinition.h"
 #include "Item/knightItemDefinitions.h"
@@ -328,10 +329,27 @@ void UKnightQuestMenuWidget::RefreshDetails()
         auto* Empty = NewQuestText(WidgetTree,TEXT("TS_Knight_Body")); Empty->SetText(LOCTEXT("SelectQuest","지도에서 퀘스트를 선택하세요.")); RewardRows->AddChildToVerticalBox(Empty);
         DetailAvailability->SetVisibility(ESlateVisibility::Collapsed); LaunchButton->SetIsEnabled(false); return;
     }
-    FString MissionName = Quest->DisplayName.ToString();
-    MissionName.RemoveFromEnd(Quest->Difficulty == EKnightQuestDifficulty::Hard ? TEXT(" (어려움)") : TEXT(" (일반)"));
-    DetailTitle->SetText(FText::FromString(MissionName));
-    DifficultyBadge->SetText(Quest->Objective == EKnightQuestObjective::Tutorial ? LOCTEXT("TutorialBadge","튜토리얼") : Quest->bMapExplorationOnly ? LOCTEXT("ExploreBadge","맵 탐색") : Quest->Difficulty == EKnightQuestDifficulty::Hard ? LOCTEXT("Hard","어려움") : LOCTEXT("Normal","일반"));
+    const FText BadgeLabel = Quest->Objective == EKnightQuestObjective::Tutorial ? LOCTEXT("TutorialBadge","튜토리얼")
+        : Quest->bMapExplorationOnly ? LOCTEXT("ExploreBadge","맵 탐색")
+        : Quest->Difficulty == EKnightQuestDifficulty::Hard ? LOCTEXT("Hard","어려움") : LOCTEXT("Normal","일반");
+    FText MissionTitle;
+    if (Quest->Objective == EKnightQuestObjective::DefeatBoss && Quest->BossDefinition && !Quest->BossDefinition->DisplayName.IsEmpty())
+    {
+        MissionTitle = FText::Format(NSLOCTEXT("knightHUD", "HuntObjective", "{0} 토벌"), Quest->BossDefinition->DisplayName);
+    }
+    else
+    {
+        FString MissionName = Quest->DisplayName.ToString();
+        const FString BadgeString = BadgeLabel.ToString();
+        if (!MissionName.RemoveFromEnd(FString::Printf(TEXT(" (%s)"), *BadgeString))
+            && !MissionName.RemoveFromEnd(FString::Printf(TEXT("（%s）"), *BadgeString)))
+        {
+            MissionName.RemoveFromEnd(Quest->Difficulty == EKnightQuestDifficulty::Hard ? TEXT(" (어려움)") : TEXT(" (일반)"));
+        }
+        MissionTitle = FText::FromString(MissionName.TrimEnd());
+    }
+    DetailTitle->SetText(MissionTitle);
+    DifficultyBadge->SetText(BadgeLabel);
     if (Quest->Objective == EKnightQuestObjective::Tutorial)
     {
         auto* Empty = NewQuestText(WidgetTree,TEXT("TS_Knight_Body")); QuestFontSize(Empty,18);
@@ -346,7 +364,7 @@ void UKnightQuestMenuWidget::RefreshDetails()
     {
         AddSection(LOCTEXT("ClearRewardHeading","클리어 보상"));
         CurrencyText = NewQuestText(WidgetTree,TEXT("TS_Knight_Body")); QuestFontSize(CurrencyText,23);
-        CurrencyText->SetText(FText::FromString(FString::Printf(TEXT("%dgold"),Quest->MoneyReward)));
+        CurrencyText->SetText(FText::Format(LOCTEXT("QuestMoneyReward", "{0} 골드"), FText::AsNumber(Quest->MoneyReward)));
         RewardRows->AddChildToVerticalBox(CurrencyText)->SetPadding(FMargin(12,0,0,4));
         AddSection(LOCTEXT("MaterialHeading","획득 소재"));
         for (const auto& Reward : Quest->ClearRewards)

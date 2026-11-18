@@ -50,6 +50,16 @@ UknightTargetLockComponent::UknightTargetLockComponent()
 	TargetObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_PhysicsBody));
 }
 
+void UknightTargetLockComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	// 구 기본값(0.25f)이 블루프린트 CDO에 직렬화된 경우에도 카메라 시점 기준을 주요 몸통 중심으로 맞춘다.
+	if (FMath::IsNearlyEqual(CameraPartLocationWeight, 0.25f))
+	{
+		CameraPartLocationWeight = 0.f;
+	}
+}
+
 bool UknightTargetLockComponent::ToggleLockOn()
 {
 	if (IsLockedOn())
