@@ -15,6 +15,7 @@
 #include "Monster/knightMonsterDefinition.h"
 #include "Raid/knightRaidDefinition.h"
 #include "Raid/knightRaidGameState.h"
+#include "Raid/knightRaidGameMode.h"
 #include "Engine/GameInstance.h"
 #include "Raid/knightRaidSubsystem.h"
 #include "Screens/knightPauseMenu.h"
@@ -75,6 +76,8 @@ void AknightHUD::BeginPlay()
 	if (AknightRaidGameState* const RaidState = GetWorld() ? GetWorld()->GetGameState<AknightRaidGameState>() : nullptr)
 	{
 		FinishStageHandle = RaidState->OnFinishStageChanged.AddUObject(this, &ThisClass::HandleFinishStageChanged);
+		IntroHandle = RaidState->OnIntroChanged.AddUObject(this, &ThisClass::HandleIntroChanged);
+		HandleIntroChanged(RaidState->IsIntroPlaying());
 	}
 
 	// 처음 죽거나 Esc를 누를 때 그 자리에서 읽느라 멈추지 않게, 로딩 화면이 떠 있는 지금 미리 읽어 둔다.
@@ -302,6 +305,8 @@ void AknightHUD::RemoveFinishBanner()
 
 void AknightHUD::TogglePauseMenu()
 {
+	if (AknightRaidGameMode* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr)
+		if (Raid->SkipBossEntrance()) return;
 	APlayerController* const PC = GetOwningPlayerController();
 	const ULocalPlayer* const LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
 	UknightUISubsystem* const UI = LocalPlayer ? LocalPlayer->GetSubsystem<UknightUISubsystem>() : nullptr;
@@ -352,6 +357,8 @@ static FAutoConsoleCommandWithWorldAndArgs GknightUITogglePauseCommand(
 
 void AknightHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (AknightRaidGameState* State = GetWorld() ? GetWorld()->GetGameState<AknightRaidGameState>() : nullptr) State->OnIntroChanged.Remove(IntroHandle);
+	HandleIntroChanged(false);
 	if (AknightPlayerController* const KnightPC = Cast<AknightPlayerController>(GetOwningPlayerController()))
 	{
 		KnightPC->PauseMenuRequestHandler.Unbind();
@@ -388,3 +395,14 @@ void AknightHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 }
 
 #undef LOCTEXT_NAMESPACE
+
+void AknightHUD::HandleIntroChanged(bool bPlaying)
+{
+	if (bPlaying == bHiddenForIntro) return;
+	bHiddenForIntro = bPlaying;
+	if (UCommonActivatableWidget* Layout = HUDLayout.Get())
+	{
+		if (bPlaying) { BeforeIntroVisibility = Layout->GetVisibility(); Layout->SetVisibility(ESlateVisibility::Collapsed); }
+		else Layout->SetVisibility(BeforeIntroVisibility);
+	}
+}

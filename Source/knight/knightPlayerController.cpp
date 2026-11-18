@@ -2,6 +2,7 @@
 
 
 #include "knightPlayerController.h"
+#include "InputKeyEventArgs.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "InputMappingContext.h"
@@ -152,6 +153,8 @@ void AknightPlayerController::SetupInputComponent()
 
 void AknightPlayerController::ToggleSettings()
 {
+	if (AknightRaidGameMode* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr)
+		if (Raid->SkipBossEntrance() || FPlatformTime::Seconds() < EntranceInputGuardUntil) return;
 	if (!IsLocalController() || !GetWorld()) return;
 	CancelKnockdownPresentation();
 	if (SettingsWidget && SettingsWidget->IsInViewport())
@@ -171,6 +174,8 @@ void AknightPlayerController::ToggleSettings()
 
 bool AknightPlayerController::OpenSettingsFromMenu()
 {
+	if (const AknightRaidGameMode* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr)
+		if (Raid->IsBossEntranceBlocking()) return false;
 	if (!IsLocalController() || !GetWorld() || (SettingsWidget && SettingsWidget->IsInViewport())) return false;
 	return OpenSettings(true);
 }
@@ -411,4 +416,25 @@ void AknightPlayerController::PostProcessInput(const float DeltaTime, const bool
 	}
 
 	Super::PostProcessInput(DeltaTime, bGamePaused);
+}
+
+bool AknightPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	AknightRaidGameMode* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
+	const bool bSkipKey = Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_FaceButton_Right || Params.Key == EKeys::Gamepad_Special_Right;
+	if (EntranceConsumedKeys.Contains(Params.Key))
+	{
+		if (Params.Event == IE_Released) EntranceConsumedKeys.Remove(Params.Key);
+		return true;
+	}
+	if ((Raid && Raid->IsBossEntranceBlocking()) || (bSkipKey && FPlatformTime::Seconds() < EntranceInputGuardUntil))
+	{
+		if (Params.Event == IE_Pressed)
+		{
+			EntranceConsumedKeys.Add(Params.Key);
+			if (bSkipKey && Raid) { Raid->SkipBossEntrance(); EntranceInputGuardUntil = FPlatformTime::Seconds() + .8; }
+		}
+		return true;
+	}
+	return Super::InputKey(Params);
 }

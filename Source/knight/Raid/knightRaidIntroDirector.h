@@ -1,0 +1,72 @@
+#pragma once
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Animation/AnimationAsset.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Components/SkinnedMeshComponent.h"
+#include "knightRaidIntroDirector.generated.h"
+
+class ACameraActor;
+class AknightMonsterCharacterBase;
+class AknightRaidGameState;
+class UknightRaidIntroDefinition;
+class UknightRaidIntroLetterbox;
+class UPointLightComponent;
+class UAudioComponent;
+class UAnimSequence;
+class UknightAbilitySystemComponent;
+
+/** Transient, per-entry camera/animation/audio tracks. Never creates a second boss or edits combat data. */
+UCLASS(NotBlueprintable, Transient)
+class KNIGHT_API AknightRaidIntroDirector : public AActor
+{
+	GENERATED_BODY()
+public:
+	AknightRaidIntroDirector();
+	bool Start(AknightMonsterCharacterBase& InBoss, APlayerController& InPC, const UknightRaidIntroDefinition& InDefinition);
+	void Skip();
+	void Stop(bool bResumeCombat);
+	bool IsPlaying() const { return bPlaying; }
+	float GetPresentationTime() const { return Elapsed; }
+	const FTransform& GetCombatTransform() const { return FinalTransform; }
+	TFunction<void()> OnDone;
+	virtual void Tick(float DeltaSeconds) override;
+protected:
+	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+private:
+	void Pose(UAnimSequence* Sequence, float Time);
+	void UpdateCamera(float DeltaSeconds, bool bInitial = false);
+	void BeginReturn();
+	void RestoreBoss();
+	UPROPERTY(Transient) TObjectPtr<const UknightRaidIntroDefinition> Definition;
+	UPROPERTY(Transient) TObjectPtr<ACameraActor> Camera;
+	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Fill;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Voice;
+	UPROPERTY(Transient) TObjectPtr<UknightRaidIntroLetterbox> Bars;
+	TWeakObjectPtr<AknightMonsterCharacterBase> Boss;
+	TWeakObjectPtr<APlayerController> PC;
+	TWeakObjectPtr<AActor> OriginalView;
+	TWeakObjectPtr<AknightRaidGameState> RaidState;
+	TWeakObjectPtr<UknightAbilitySystemComponent> BlockedPlayerASC;
+	FTransform FinalTransform;
+	FVector WalkStart = FVector::ZeroVector;
+	FVector Focus = FVector::ZeroVector;
+	FVector InitialHead = FVector::ZeroVector;
+	TEnumAsByte<EAnimationMode::Type> SavedAnimationMode;
+	TSubclassOf<UAnimInstance> SavedAnimClass;
+	TEnumAsByte<EMovementMode> SavedMovementMode;
+	uint8 SavedCustomMovementMode = 0;
+	bool bSavedMeshTick = true;
+	EVisibilityBasedAnimTickOption SavedVisibilityTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+	bool bSavedCursor = false;
+	bool bPlaying = false;
+	bool bReturning = false;
+	bool bRestoredBoss = false;
+	bool bSoundStarted = false;
+	bool bPlayerBlocked = false;
+	bool bCameraAnchored = false;
+	float Elapsed = 0.f;
+	float ReturnTime = 0.f;
+	float ReturnLightIntensity = 0.f;
+	float EffectiveWalkCycles = 0.f;
+};

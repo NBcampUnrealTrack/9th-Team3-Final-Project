@@ -1,8 +1,12 @@
 #include "Raid/knightRaidGameMode.h"
+#include "Raid/knightRaidIntroDirector.h"
+#include "AI/knightBossAIController.h"
+#include "Components/StateTreeAIComponent.h"
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Components/AudioComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "ContentStreaming.h"
 #include "Engine/AssetManager.h"
 #include "Engine/StreamableManager.h"
@@ -97,6 +101,17 @@ void AknightRaidGameMode::StartPlay()
 		RaidState->SetRaidDefinition(RaidDefinition);
 	}
 	BindPlacedTargetMonsters();
+	// The first shot is much closer than the player's spawn camera. Request the real boss's
+	// close-up resources before the existing loading gate evaluates streaming readiness.
+	if (IsBossEntranceBlocking())
+	{
+		for (const auto& Target : TargetMonsters)
+			if (Target.IsValid() && Target->GetMesh())
+			{
+				Target->GetMesh()->PrestreamTextures(MaxLoadingHoldTime + 12.f, true);
+				Target->GetMesh()->PrestreamMeshLODs(MaxLoadingHoldTime + 12.f);
+			}
+	}
 
 	if (RaidDefinition)
 	{
@@ -203,6 +218,33 @@ bool AknightRaidGameMode::TickLoadingHold(float DeltaTime)
 
 void AknightRaidGameMode::BeginDeploy()
 {
+	if (IsBossEntranceBlocking())
+	{
+		APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0);
+		AknightMonsterCharacterBase* Boss = TargetMonsters.IsEmpty() ? nullptr : TargetMonsters[0].Get();
+		if (PC && PC->GetPawn() && Boss)
+		{
+			FActorSpawnParameters Spawn; Spawn.ObjectFlags |= RF_Transient;
+			EntranceDirector = GetWorld()->SpawnActor<AknightRaidIntroDirector>(Spawn);
+			if (EntranceDirector)
+			{
+				EntranceDirector->OnDone = [WeakThis = TWeakObjectPtr<AknightRaidGameMode>(this)]
+				{ if (WeakThis.IsValid()) WeakThis->HandleEntranceDone(); };
+				if (EntranceDirector->Start(*Boss, *PC, *RaidDefinition->Entrance))
+				{
+					// Camera, pose and hidden HUD are initialized before the loading screen is released.
+					SetPhase(EknightRaidPhase::Deploy);
+					return;
+				}
+				EntranceDirector->Destroy(); EntranceDirector = nullptr;
+			}
+		}
+		UE_LOG(Logknight, Warning, TEXT("Boss entrance unavailable; using ordinary deployment."));
+		bEntranceConsumed = true;
+		for (const auto& Target : TargetMonsters)
+			if (Target.IsValid())
+				if (AknightBossAIController* AI = Cast<AknightBossAIController>(Target->GetController())) AI->GetStateTreeComponent()->StartLogic();
+	}
 	SetPhase(EknightRaidPhase::Deploy);
 	const float DeployDuration = RaidDefinition ? RaidDefinition->DeployDuration : 0.f;
 	if (DeployDuration > 0.f)
@@ -436,6 +478,7 @@ void AknightRaidGameMode::StartAmbience()
 
 void AknightRaidGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	StopEntrance();
 	if (AmbienceAudio)
 	{
 		AmbienceAudio->Stop();
@@ -484,6 +527,7 @@ void AknightRaidGameMode::BeginExploration()
 
 bool AknightRaidGameMode::RequestStartRaid()
 {
+	if (IsBossEntranceBlocking()) return false;
 	if (IsMapTestMode()) return false;
 	const AknightRaidGameState* const State = GetRaidGameState();
 	if (!State || State->GetRaidPhase() != EknightRaidPhase::Deploy) return false;
@@ -494,11 +538,13 @@ bool AknightRaidGameMode::RequestStartRaid()
 
 void AknightRaidGameMode::NotifyObjectiveCompleted()
 {
+	if (IsBossEntranceBlocking()) return;
 	FinishRaid(true, EknightRaidFailReason::None);
 }
 
 void AknightRaidGameMode::NotifyPlayerDefeated()
 {
+	if (IsBossEntranceBlocking()) return;
 	FinishRaid(false, EknightRaidFailReason::KnightDestroyed);
 }
 
@@ -656,6 +702,7 @@ bool AknightRaidGameMode::IsMapTestMode() const
 
 void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailReason, AknightMonsterCharacterBase* FinishedMonster)
 {
+	if (IsBossEntranceBlocking() && FailReason != EknightRaidFailReason::Abandoned) return;
 	if (IsMapTestMode()) return;
 	AknightRaidGameState* const RaidState = GetRaidGameState();
 	const EknightRaidPhase Phase = RaidState ? RaidState->GetRaidPhase() : EknightRaidPhase::None;
@@ -760,8 +807,36 @@ void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailRe
 
 void AknightRaidGameMode::ReturnToMainMenu()
 {
+	StopEntrance();
 	SetPhase(EknightRaidPhase::Returning);
 	Super::ReturnToMainMenu();
+}
+
+bool AknightRaidGameMode::IsBossEntranceBlocking() const
+{
+	return RaidDefinition && RaidDefinition->Entrance && !bEntranceConsumed && !IsMapTestMode();
+}
+
+bool AknightRaidGameMode::SkipBossEntrance()
+{
+	if (!IsBossEntranceBlocking()) return false;
+	if (EntranceDirector) EntranceDirector->Skip();
+	return true;
+}
+
+void AknightRaidGameMode::HandleEntranceDone()
+{
+	bEntranceConsumed = true;
+	EntranceDirector = nullptr;
+	BeginExploration();
+	for (const auto& Target : TargetMonsters)
+		if (Target.IsValid())
+			if (AknightBossAIController* AI = Cast<AknightBossAIController>(Target->GetController())) AI->GetStateTreeComponent()->StartLogic();
+}
+
+void AknightRaidGameMode::StopEntrance()
+{
+	if (EntranceDirector) { EntranceDirector->Stop(false); EntranceDirector->Destroy(); EntranceDirector = nullptr; }
 }
 
 void AknightRaidGameMode::SetPhase(EknightRaidPhase NewPhase)

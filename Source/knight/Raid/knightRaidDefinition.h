@@ -11,6 +11,7 @@ class UNiagaraSystem;
 class USoundBase;
 class UknightItemDefinition;
 class UknightMonsterDefinition;
+class UknightRaidIntroDefinition;
 
 /**
  * Values written to the music's state parameter (UknightAudioSettings::MusicStateParameter) as the raid
@@ -264,6 +265,10 @@ public:
 	/** Length of the drop-in phase before exploring starts. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Raid", meta=(ClampMin=0, Units="s"))
 	float DeployDuration = 3.f;
+
+	/** Optional entrance tracks on the actual placed target. Tutorial/objective raids leave this empty. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation|Entrance")
+	TObjectPtr<const UknightRaidIntroDefinition> Entrance;
 
 	/** Countdown after a success before returning to the main menu (time to carve and look around). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Raid", meta=(ClampMin=0, Units="s"))

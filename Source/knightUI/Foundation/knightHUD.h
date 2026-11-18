@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Components/SlateWrapperTypes.h"
 #include "FieldNotificationId.h"
 #include "Containers/Ticker.h"
 #include "GameFramework/HUD.h"
@@ -53,6 +54,10 @@ public:
 	AknightHUD();
 
 private:
+	void HandleIntroChanged(bool bPlaying);
+	FDelegateHandle IntroHandle;
+	ESlateVisibility BeforeIntroVisibility = ESlateVisibility::SelfHitTestInvisible;
+	bool bHiddenForIntro = false;
 	/** Esc from the player controller: opens the pause menu, or resumes when it is already open. */
 	void TogglePauseMenu();
 

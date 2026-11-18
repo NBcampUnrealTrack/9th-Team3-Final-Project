@@ -1,0 +1,304 @@
+#include "Raid/knightRaidIntroDirector.h"
+#include "Raid/knightRaidIntroDefinition.h"
+#include "Raid/knightRaidIntroLetterbox.h"
+#include "Raid/knightRaidIntroAnimInstance.h"
+#include "Raid/knightRaidGameState.h"
+#include "Raid/knightRaidGameMode.h"
+#include "Monster/knightMonsterCharacterBase.h"
+#include "AI/knightBossAIController.h"
+#include "Components/StateTreeAIComponent.h"
+#include "AbilitySystem/knightAbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "Animation/AnimSingleNodeInstance.h"
+#include "Animation/AnimSequence.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Components/AudioComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SpotLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "System/knightGameplayTags.h"
+#include "knight.h"
+#include "LoadingScreenManager.h"
+#include "Engine/GameInstance.h"
+
+AknightRaidIntroDirector::AknightRaidIntroDirector()
+{
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+	SetActorEnableCollision(false);
+}
+
+bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlayerController& InPC, const UknightRaidIntroDefinition& InDefinition)
+{
+	if (bPlaying || !InPC.GetPawn() || !InBoss.GetMesh() || !InDefinition.Idle || !InDefinition.Walk || !InDefinition.Roar) return false;
+	if (InBoss.GetMesh()->GetBoneIndex(InDefinition.HeadBone) == INDEX_NONE) return false;
+	Boss = &InBoss; PC = &InPC; Definition = &InDefinition;
+	RaidState = GetWorld()->GetGameState<AknightRaidGameState>();
+	FinalTransform = InBoss.GetActorTransform();
+	OriginalView = InPC.GetViewTarget();
+	FActorSpawnParameters Spawn; Spawn.ObjectFlags |= RF_Transient;
+	Camera = GetWorld()->SpawnActor<ACameraActor>(Spawn);
+	if (!Camera) return false;
+	Camera->GetCameraComponent()->bConstrainAspectRatio = false;
+	Camera->GetCameraComponent()->SetFieldOfView(Definition->FieldOfView);
+	// Close-up focus belongs to this shot, not a gameplay camera/volume's distant focal plane.
+	Camera->GetCameraComponent()->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
+	Camera->GetCameraComponent()->PostProcessSettings.DepthOfFieldFstop = 16.f;
+	Camera->GetCameraComponent()->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
+	Camera->GetCameraComponent()->PostProcessSettings.bOverride_MotionBlurAmount = true;
+	Camera->GetCameraComponent()->PostProcessSettings.MotionBlurAmount = .1f;
+	// Keep the level's exposure calibration (the night raid uses a large exposure bias).
+	// A small presentation-only gain can restrain emissive highlights without replacing that calibration.
+	if (!FMath::IsNearlyZero(Definition->ExposureBias))
+	{
+		const float Gain = FMath::Pow(2.f, Definition->ExposureBias);
+		Camera->GetCameraComponent()->PostProcessSettings.bOverride_ColorGain = true;
+		Camera->GetCameraComponent()->PostProcessSettings.ColorGain = FVector4(Gain, Gain, Gain, 1.f);
+	}
+	USpotLightComponent* KeyLight = NewObject<USpotLightComponent>(Camera);
+	KeyLight->SetOuterConeAngle(32.f);
+	KeyLight->SetInnerConeAngle(22.f);
+	Fill = KeyLight;
+	Fill->SetupAttachment(Camera->GetRootComponent());
+	Fill->SetIntensityUnits(ELightUnits::Lumens);
+	Fill->SetIntensity(Definition->FillIntensity);
+	Fill->SetLightColor(Definition->FillColor);
+	Fill->SetAttenuationRadius(5000.f);
+	Fill->SetCastShadows(false);
+	Fill->RegisterComponent();
+	Fill->SetRelativeLocation(FVector(0, -200, 160));
+	if (AknightBossAIController* AI = Cast<AknightBossAIController>(InBoss.GetController()))
+	{
+		AI->StopMovement(); AI->ClearFocus(EAIFocusPriority::Gameplay);
+		AI->GetStateTreeComponent()->StopLogic(TEXT("Raid entrance"));
+	}
+	USkeletalMeshComponent* Mesh = InBoss.GetMesh();
+	SavedAnimationMode = Mesh->GetAnimationMode(); SavedAnimClass = Mesh->GetAnimClass();
+	bSavedMeshTick = Mesh->IsComponentTickEnabled();
+	SavedVisibilityTickOption = Mesh->VisibilityBasedAnimTickOption;
+	// Keep cinematic poses eligible for rendering during loading-screen warmup as well.
+	Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	SavedMovementMode = InBoss.GetCharacterMovement()->MovementMode;
+	SavedCustomMovementMode = InBoss.GetCharacterMovement()->CustomMovementMode;
+	InBoss.GetCharacterMovement()->StopMovementImmediately();
+	InBoss.GetCharacterMovement()->DisableMovement();
+	Mesh->SetAnimInstanceClass(UknightRaidIntroAnimInstance::StaticClass());
+	// The pose-only instance cannot execute combat notifies. Keep the component ticking:
+	// visibility/LOD and cloth must follow the cinematic camera, not freeze at the player's distant view.
+	Mesh->SetComponentTickEnabled(true);
+	// Leave the placed combat transform as the endpoint. Shorten both stride count and travel if terrain blocks the approach.
+	const FVector Forward = FinalTransform.GetRotation().GetForwardVector();
+	const float DesiredDistance = Definition->StrideDistance * Definition->WalkCycles;
+	WalkStart = FinalTransform.GetLocation() - Forward * DesiredDistance;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(RaidIntroWalk), false, &InBoss);
+	Query.AddIgnoredActor(InPC.GetPawn());
+	FHitResult Hit;
+	const UCapsuleComponent* Capsule = InBoss.GetCapsuleComponent();
+	if (GetWorld()->SweepSingleByChannel(Hit, FinalTransform.GetLocation(), WalkStart, FQuat::Identity, ECC_WorldStatic,
+		FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius() * .9f, Capsule->GetScaledCapsuleHalfHeight() * .9f), Query))
+	{
+		WalkStart = FMath::Lerp(FinalTransform.GetLocation(), WalkStart, FMath::Max(0.f, Hit.Time - .05f));
+	}
+	EffectiveWalkCycles = Definition->StrideDistance > 0.f ? FVector::Dist(WalkStart, FinalTransform.GetLocation()) / Definition->StrideDistance : 0.f;
+	InBoss.SetActorLocation(WalkStart, false, nullptr, ETeleportType::TeleportPhysics);
+	InPC.SetIgnoreMoveInput(true); InPC.SetIgnoreLookInput(true);
+	bSavedCursor = InPC.bShowMouseCursor; InPC.bShowMouseCursor = false;
+	if (UknightAbilitySystemComponent* ASC = Cast<UknightAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InPC.GetPawn())))
+	{
+		ASC->ClearAbilityInput(); ASC->AddLooseGameplayTag(knightGameplayTags::State_InputBlocked); bPlayerBlocked = true; BlockedPlayerASC = ASC;
+	}
+	bPlaying = true;
+	Pose(Definition->Idle, 0.f);
+	InitialHead = Mesh->GetSocketLocation(Definition->HeadBone);
+	UpdateCamera(0.f, true);
+	InPC.SetViewTarget(Camera);
+	Bars = CreateWidget<UknightRaidIntroLetterbox>(&InPC);
+	if (Bars) { Bars->SetVisibility(ESlateVisibility::HitTestInvisible); Bars->AddToPlayerScreen(1200); }
+	if (RaidState.IsValid()) RaidState->SetIntroPlaying(true);
+	SetActorTickEnabled(true);
+	UE_LOG(Logknight, Log, TEXT("Boss intro started: %s, stride %.1f cm x %.2f, endpoint %s"), *InBoss.GetName(), Definition->StrideDistance, EffectiveWalkCycles, *FinalTransform.GetLocation().ToString());
+	return true;
+}
+
+void AknightRaidIntroDirector::Pose(UAnimSequence* Sequence, float Time)
+{
+	if (!Boss.IsValid() || !Sequence) return;
+	USkeletalMeshComponent* Mesh = Boss->GetMesh();
+	UknightRaidIntroAnimInstance* Anim = Cast<UknightRaidIntroAnimInstance>(Mesh->GetAnimInstance());
+	if (!Anim) return;
+	// Cinematic samples never execute gameplay attack/movement/damage notifies in the source animation.
+	Anim->Sample(Sequence, Time, GetWorld()->GetDeltaSeconds());
+	Mesh->TickAnimation(0.f, false);
+	Mesh->RefreshBoneTransforms();
+	// This sample runs after the normal mesh tick. Publish it so the rendered pose matches
+	// the head/feet used by the camera on this frame, including physics-blended bosses.
+	Mesh->UpdateBounds();
+	Mesh->MarkRenderTransformDirty();
+	Mesh->MarkRenderDynamicDataDirty();
+	Mesh->RefreshFollowerComponents();
+	Mesh->UpdateComponentToWorld();
+}
+
+void AknightRaidIntroDirector::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (!bPlaying) return;
+	if (!Boss.IsValid() || !PC.IsValid() || !PC->GetPawn())
+	{
+		Stop(false);
+		if (AknightRaidGameMode* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>()) Raid->RequestReturnToLobby();
+		return;
+	}
+	// Evaluate again after skeletal initialization, while loading still covers the scene.
+	// SetAnimInstanceClass can initially expose the reference pose rather than the idle head position.
+	if (!bCameraAnchored)
+	{
+		Pose(Definition->Idle, 0.f);
+		InitialHead = Boss->GetMesh()->GetSocketLocation(Definition->HeadBone);
+		UpdateCamera(0.f, true);
+	}
+	// The common loading widget may hold one or more render frames after Deploy. Do not spend the close-up behind it.
+	if (const ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
+		if (Loading->GetLoadingScreenDisplayStatus()) return;
+	bCameraAnchored = true;
+	Elapsed += DeltaSeconds;
+	const float WalkEnd = Definition->CloseDuration + Definition->WalkDuration;
+	if (bReturning)
+	{
+		ReturnTime += DeltaSeconds;
+		Pose(Definition->Idle, ReturnTime);
+		if (Fill) Fill->SetIntensity(ReturnLightIntensity * (1.f - FMath::SmoothStep(0.f, Definition->ReturnDuration, ReturnTime)));
+		if (Bars) Bars->Amount = 1.f - FMath::SmoothStep(0.f, Definition->ReturnDuration, ReturnTime);
+		if (ReturnTime >= Definition->ReturnDuration)
+		{
+			TFunction<void()> Done = MoveTemp(OnDone);
+			Stop(true);
+			if (Done) Done();
+			Destroy();
+		}
+		return;
+	}
+	if (Bars) Bars->Amount = FMath::SmoothStep(0.f, .3f, Elapsed);
+	if (Elapsed < Definition->CloseDuration)
+	{
+		Pose(Definition->Idle, FMath::Fmod(Elapsed, Definition->Idle->GetPlayLength()));
+	}
+	else if (Elapsed < WalkEnd)
+	{
+		const float Alpha = (Elapsed - Definition->CloseDuration) / Definition->WalkDuration;
+		Boss->SetActorLocation(FMath::Lerp(WalkStart, FinalTransform.GetLocation(), Alpha), false, nullptr, ETeleportType::TeleportPhysics);
+		Pose(Definition->Walk, FMath::Fmod(Alpha * EffectiveWalkCycles, 1.f) * Definition->Walk->GetPlayLength());
+	}
+	else
+	{
+		Boss->SetActorTransform(FinalTransform, false, nullptr, ETeleportType::TeleportPhysics);
+		const float RoarTime = Elapsed - WalkEnd;
+		Pose(Definition->Roar, Definition->RoarStartTime + RoarTime * Definition->RoarPlayRate);
+		if (!bSoundStarted && RoarTime >= Definition->SoundDelay)
+		{
+			bSoundStarted = true;
+			Voice = UGameplayStatics::SpawnSound2D(this, Definition->RoarSound);
+		}
+		if (RoarTime >= Definition->RoarDuration) { BeginReturn(); return; }
+	}
+	UpdateCamera(DeltaSeconds);
+}
+
+void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
+{
+	const FQuat Facing = FinalTransform.GetRotation();
+	const FVector Head = Boss->GetMesh()->GetSocketLocation(Definition->HeadBone);
+	const FVector DesiredFocus = Head + Facing.RotateVector(Definition->FocusOffset);
+	Focus = bInitial ? DesiredFocus : FMath::VInterpTo(Focus, DesiredFocus, DeltaSeconds, Definition->FocusSpeed);
+	const float WalkAlpha = FMath::SmoothStep(Definition->CloseDuration, Definition->CloseDuration + Definition->WalkDuration, Elapsed);
+	const float RoarAlpha = FMath::SmoothStep(Definition->CloseDuration + Definition->WalkDuration, Definition->CloseDuration + Definition->WalkDuration + .7f, Elapsed);
+	FVector Offset = FMath::Lerp(Definition->CloseOffset, Definition->WideOffset, WalkAlpha);
+	Offset = FMath::Lerp(Offset, Definition->RoarOffset, RoarAlpha);
+	// Dolly follows the root; the look-at follows a damped head. Roar head bob cannot snap the camera translation.
+	const FVector Anchor = InitialHead + Boss->GetActorLocation() - WalkStart;
+	FVector Desired = Anchor + Facing.RotateVector(Offset);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(RaidIntroCamera), false, Boss.Get());
+	Query.AddIgnoredActor(this); Query.AddIgnoredActor(Camera); Query.AddIgnoredActor(PC->GetPawn());
+	FHitResult Hit;
+	if (GetWorld()->SweepSingleByChannel(Hit, Focus, Desired, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(24.f), Query))
+		Desired = Hit.Location + Hit.Normal * 25.f;
+	const float ShakeTime = Elapsed - Definition->CloseDuration - Definition->WalkDuration - Definition->SoundDelay;
+	if (ShakeTime > 0.f && ShakeTime < .55f)
+		Desired += Facing.RotateVector(FVector(0, FMath::Sin(ShakeTime * 55.f), FMath::Sin(ShakeTime * 71.f))) * Definition->RoarShake * (1.f - ShakeTime / .55f);
+	Camera->SetActorLocationAndRotation(Desired, (Focus - Desired).Rotation());
+	Camera->GetCameraComponent()->PostProcessSettings.DepthOfFieldFocalDistance = FVector::Distance(Desired, Focus);
+	// Keep the face fill consistent as the camera dollies back; only this transient light changes.
+	if (Fill)
+	{
+		const float ReferenceDistanceSquared = FMath::Max(1.f, (Definition->CloseOffset - Definition->FocusOffset).SizeSquared());
+		const float DistanceScale = FMath::Clamp(FVector::DistSquared(Desired, Focus) / ReferenceDistanceSquared, .25f, 6.f);
+		Fill->SetIntensity(Definition->FillIntensity * DistanceScale);
+	}
+}
+
+void AknightRaidIntroDirector::RestoreBoss()
+{
+	if (bRestoredBoss || !Boss.IsValid()) return;
+	bRestoredBoss = true;
+	Boss->SetActorTransform(FinalTransform, false, nullptr, ETeleportType::TeleportPhysics);
+	USkeletalMeshComponent* Mesh = Boss->GetMesh();
+	Mesh->SetAnimInstanceClass(SavedAnimClass);
+	Mesh->SetAnimationMode(SavedAnimationMode);
+	Mesh->SetComponentTickEnabled(bSavedMeshTick);
+	Mesh->VisibilityBasedAnimTickOption = SavedVisibilityTickOption;
+	Boss->GetCharacterMovement()->SetMovementMode(SavedMovementMode, SavedCustomMovementMode);
+	Boss->GetCharacterMovement()->StopMovementImmediately();
+}
+
+void AknightRaidIntroDirector::BeginReturn()
+{
+	if (bReturning || !bPlaying) return;
+	bReturning = true; ReturnTime = 0.f;
+	Boss->SetActorTransform(FinalTransform, false, nullptr, ETeleportType::TeleportPhysics);
+	if (Voice) Voice->FadeOut(Definition->ReturnDuration, 0.f);
+	if (Fill) ReturnLightIntensity = Fill->Intensity;
+	if (PC.IsValid()) PC->SetViewTargetWithBlend(OriginalView.IsValid() ? OriginalView.Get() : PC->GetPawn(), Definition->ReturnDuration, VTBlend_Cubic, 0.f, true);
+}
+
+void AknightRaidIntroDirector::Skip()
+{
+	if (bPlaying && !bReturning) { UE_LOG(Logknight, Log, TEXT("Boss intro skipped at %.2fs"), Elapsed); BeginReturn(); }
+}
+
+void AknightRaidIntroDirector::Stop(bool bResumeCombat)
+{
+	if (!bPlaying) return;
+	bPlaying = false; SetActorTickEnabled(false); OnDone = nullptr;
+	RestoreBoss();
+	if (Bars) { Bars->RemoveFromParent(); Bars = nullptr; }
+	if (Voice) { Voice->Stop(); Voice = nullptr; }
+	if (PC.IsValid())
+	{
+		PC->SetViewTarget(OriginalView.IsValid() ? OriginalView.Get() : PC->GetPawn());
+		PC->SetIgnoreMoveInput(false); PC->SetIgnoreLookInput(false); PC->bShowMouseCursor = bSavedCursor;
+	}
+	if (bPlayerBlocked && BlockedPlayerASC.IsValid())
+	{
+		BlockedPlayerASC->ClearAbilityInput();
+		BlockedPlayerASC->RemoveLooseGameplayTag(knightGameplayTags::State_InputBlocked);
+	}
+	BlockedPlayerASC.Reset(); bPlayerBlocked = false;
+	if (Camera) { Camera->Destroy(); Camera = nullptr; Fill = nullptr; }
+	if (RaidState.IsValid()) RaidState->SetIntroPlaying(false);
+	if (bResumeCombat && Boss.IsValid())
+	{
+		Boss->MarkEntrancePresented();
+	}
+	UE_LOG(Logknight, Log, TEXT("Boss intro cleaned up; combat=%d"), bResumeCombat);
+}
+
+void AknightRaidIntroDirector::EndPlay(const EEndPlayReason::Type Reason)
+{
+	Stop(false);
+	Super::EndPlay(Reason);
+}

@@ -1,0 +1,46 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataAsset.h"
+#include "knightRaidIntroDefinition.generated.h"
+
+class UAnimSequence;
+class USoundBase;
+
+/** Presentation-only tracks for the real raid actor. Shared by normal/hard through the raid definition. */
+UCLASS(BlueprintType)
+class KNIGHT_API UknightRaidIntroDefinition : public UDataAsset
+{
+	GENERATED_BODY()
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Idle;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Walk;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Roar;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") FName HeadBone;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.1")) float CloseDuration = 2.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.1")) float WalkDuration = 3.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.1")) float RoarDuration = 2.5f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Timing", meta=(ClampMin="0.1")) float ReturnDuration = 0.5f;
+	/** Complete locomotion cycles, with travel derived from the authored planted-foot stride. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Walk", meta=(ClampMin="0.1")) float WalkCycles = 2.f;
+	/** World centimetres per cycle at the placed mesh scale. Camera/animation rate change together. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Walk", meta=(ClampMin="0")) float StrideDistance = 400.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation", meta=(ClampMin="0")) float RoarStartTime = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation", meta=(ClampMin="0.1")) float RoarPlayRate = 1.f;
+	/** Actor-facing coordinates from the head; centimetres, independent of viewport resolution. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera") FVector CloseOffset = FVector(600, 120, 50);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera") FVector WideOffset = FVector(1500, 250, 100);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera") FVector RoarOffset = FVector(1400, 180, -150);
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera") FVector FocusOffset = FVector::ZeroVector;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera", meta=(ClampMin="20", ClampMax="100")) float FieldOfView = 45.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera", meta=(ClampMin="0")) float FocusSpeed = 4.f;
+	/** Presentation-only color gain in stops; does not override the map's auto-exposure settings. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera", meta=(DisplayName="Highlight Gain (Stops)")) float ExposureBias = 0.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sound") TObjectPtr<USoundBase> RoarSound;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Sound", meta=(ClampMin="0")) float SoundDelay = 0.2f;
+	/** Small camera translation in cm, only around the roar onset. Zero disables it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera", meta=(ClampMin="0")) float RoarShake = 1.5f;
+	/** Temporary camera-side fill in lumens at close-up distance; compensated during the dolly and faded before combat. Zero disables it. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Lighting", meta=(ClampMin="0")) float FillIntensity = 30000.f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Lighting") FLinearColor FillColor = FLinearColor(1.f, 0.88f, 0.72f);
+};

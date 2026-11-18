@@ -10,6 +10,7 @@ class UknightRaidDefinition;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightRaidPhaseChanged, EknightRaidPhase, OldPhase, EknightRaidPhase, NewPhase);
 DECLARE_MULTICAST_DELEGATE_OneParam(FknightRaidFinishStageChanged, EknightRaidFinishStage);
+DECLARE_MULTICAST_DELEGATE_OneParam(FknightRaidIntroChanged, bool);
 
 /**
  * Current raid state for UI and gameplay to read. Written only by AknightRaidGameMode.
@@ -46,10 +47,18 @@ public:
 	EknightRaidFinishStage GetFinishStage() const { return FinishStage; }
 	bool IsFinishPresentationPlaying() const { return FinishStage != EknightRaidFinishStage::None && FinishStage != EknightRaidFinishStage::Done; }
 	FknightRaidFinishStageChanged OnFinishStageChanged;
+	bool IsIntroPlaying() const { return bIntroPlaying; }
+	FknightRaidIntroChanged OnIntroChanged;
 
 private:
 	friend class AknightRaidGameMode;
 	friend class UknightRaidFinishPresentation;
+	friend class AknightRaidIntroDirector;
+	void SetIntroPlaying(bool bPlaying)
+	{
+		if (bIntroPlaying != bPlaying) { bIntroPlaying = bPlaying; OnIntroChanged.Broadcast(bPlaying); }
+	}
+	bool bIntroPlaying = false;
 
 	void SetFinishStage(EknightRaidFinishStage NewStage)
 	{

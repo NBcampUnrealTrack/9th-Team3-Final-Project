@@ -1,4 +1,5 @@
 #include "AI/knightBossAIController.h"
+#include "Raid/knightRaidGameMode.h"
 
 #include "Components/StateTreeAIComponent.h"
 #include "Monster/knightMonsterCharacterBase.h"
@@ -57,7 +58,8 @@ void AknightBossAIController::OnPossess(APawn* InPawn)
 	Perception->OnTargetPerceptionUpdated.AddUniqueDynamic(this, &ThisClass::HandleTargetPerceptionUpdated);
 	Perception->OnTargetPerceptionForgotten.AddUniqueDynamic(this, &ThisClass::HandleTargetPerceptionForgotten);
 
-	StateTreeAI->StartLogic();
+	const AknightRaidGameMode* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>();
+	if (!Raid || !Raid->IsBossEntranceBlocking()) StateTreeAI->StartLogic();
 }
 
 void AknightBossAIController::OnUnPossess()
