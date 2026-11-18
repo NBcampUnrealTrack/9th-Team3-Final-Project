@@ -1,8 +1,8 @@
-# 몬스터 사운드 교체 가이드 (잔열 · 잔향 · 흑관)
+# 몬스터 사운드 교체 가이드 (잔열 · 잔향 · 흑관 · Minotaur)
 
-잔열·잔향·흑관 소리를 새 음원으로 바꿀 때 보는 문서. 에셋 이름과 연결은 그대로 두고 **음원 파일만 바꿔서 다시 가져오기(Reimport)** 하는 것이 기본이다.
+잔열·잔향·흑관·Minotaur 소리를 새 음원으로 바꿀 때 보는 문서. 에셋 이름과 연결은 그대로 두고 **음원 파일만 바꿔서 다시 가져오기(Reimport)** 하는 것이 기본이다.
 
-- 에셋: `/Game/Knight/Creatures/Janyeol/Sounds`, `/Game/Knight/Creatures/Janhyang/Sounds`, `/Game/Knight/Creatures/Heukgwan/Sounds`
+- 에셋: `/Game/Knight/Creatures/Janyeol/Sounds`, `/Game/Knight/Creatures/Janhyang/Sounds`, `/Game/Knight/Creatures/Heukgwan/Sounds`, `/Game/Knight/Creatures/Minotaur/Sounds`
 - 원본 wav: `Tools/Sound/<몬스터>/CRT_<몬스터>_*.wav` (git에 올리지 않음)
 - 이름 규칙: `S_<몬스터>_<이름>` ← `CRT_<몬스터>_<이름>.wav`, 여러 개 중 무작위면 `_01`, `_02` … + 큐 `SC_<몬스터>_<이름>`
 
@@ -142,3 +142,46 @@
 
 `RequiredTags`: 비어 있지 않으면 그 태그 중 하나가 붙어 있을 때만 들린다. MuteTags가 우선한다.
 
+## 7. Minotaur (튜토리얼 몬스터)
+
+원본은 `Tools/Sound/Minotaur/Monster_Minotaur_Final/` (18종 31개, 음량은 원본에서 역할별로 맞춰 옴). 사운드 클래스는 모두 SC_Knight_SFX.
+
+- 감쇠: 목소리·휘두름은 ATT_Monster_Voice, 큰 충격(Ram_Impact, Rise_Slam, Jump_Land)과 포효는 ATT_Monster_Roar, 발소리·반복 소리는 ATT_Monster_Ambient.
+- 큐 `SC_Minotaur_*` 8개는 무작위(같은 소리 연속 없음), 피치 0.95~1.05, 볼륨 0.75.
+- 몽타주 시간은 레시피가 넣은 재생 속도 구간(젖히기 0.7배, 꼭대기 멈칫, 타격 1.3배)이 들어간 몽타주 기준이다. 원본 애니 시간과 다르다.
+
+| 소리 | 쓰는 곳 | 시간(몽타주 기준) |
+|---|---|---|
+| SC_Minotaur_Windup_Grunt | AM_Minotaur_Attack1~5, LeapSlam 시작 / Attack5 박치기 젖히기 | 0.00 / 2.17 |
+| SC_Minotaur_Fist_Whoosh | Attack1 0.35, Attack2 0.42, Attack5 0.35·0.85·1.25 | 주먹 판정 직전 |
+| S_Minotaur_Ram_Charge | Attack3 0.33, Attack5 2.47, AM_Minotaur_Ram Dash 0.56 | 앞으로 나가는 순간 |
+| SC_Minotaur_Fist_Impact | GA_Minotaur_Attack1·2·5 (HitParams.HitSound) | 플레이어가 그냥 맞았을 때만 |
+| SC_Minotaur_Ram_Impact | GA_Minotaur_Attack3 (HitParams.HitSound), AM_Minotaur_Ram Impact 1.22 | 박치기가 맞았을 때 |
+| SC_Minotaur_Rise_Slam | GA_Minotaur_Attack4 (HitAreaSound) | 범위 판정 순간 |
+| S_Minotaur_Jump_Takeoff / Jump_Land | AM_Minotaur_LeapSlam | 0.42 (Rise 구간) / 1.39 (Land 구간, 판정 1.41) |
+| SC_Minotaur_Hit | BP_Minotaur HitStagger 컴포넌트 (StaggerSound), AM_Minotaur_Hit 0.00 | 맞아서 경직할 때, 부위 파괴 경직·패링 반동 |
+| S_Minotaur_Roar_Enrage | AM_Minotaur_EnrageStart (볼륨 1.5), AM_Minotaur_Roar (교전 포효, 볼륨 1.3, 피치 0.92) | 0.00 |
+| S_Minotaur_Down_Collapse | AM_Minotaur_Down, AM_Minotaur_Exhaust | 0.35 (주저앉음) |
+| S_Minotaur_GetUp | AM_Minotaur_GetUp 0.00, AM_Minotaur_ExhaustEnd 1.20 | 일어나기 시작 |
+| S_Minotaur_Death | AM_Minotaur_Death | 0.00 |
+| S_Minotaur_PartBreak_Horn | DA_Minotaur_Parts, DA_Recipe_Minotaur (머리 BreakSound) | 뿔 파괴 |
+| SC_Minotaur_Footstep | AN_Minotaur_WalkF·WalkF2(발 고정 커브가 켜지는 순간), Run·WalkB·WalkL·WalkR(발 높이가 바닥에 닿는 순간) | 볼륨 0.7 |
+
+반복 소리 (DA_Minotaur LoopSounds):
+
+| 에셋 | 조건 |
+|---|---|
+| S_Minotaur_Idle_Growl_Loop | 교전 중 3초 들리고 6~10초 쉼. 반응·다운·탈진 중에는 줄임. 볼륨 0.4 |
+| SC_Minotaur_Snort | 교전 중 6~10초마다 콧김 한 번(큐 안의 Delay로 간격을 둠. 큐 = Looping → Concatenator(Delay, Random)). 반응·다운·탈진 중에는 줄임 |
+| S_Minotaur_Down_GroggyBreath_Loop | RequiredTags State.HitReact.Knockdown, State.Monster.Exhausted (그로기·탈진 중에만, 1.5초에 걸쳐 커짐) |
+
+레시피 Build와의 관계:
+- 몽타주 Sound 트랙 노티파이는 Build가 지우지 않는다(Build는 판정·재생 속도·튜토리얼 노티파이만 다시 넣는다).
+- GA의 HitParams는 Build가 레시피 값으로 덮어쓴다. 그래서 적중음(HitSound)은 레시피 공격 항목(Attack1·2·3·5)의 HitParams에도 넣어 두었다. 바꿀 때는 레시피 쪽을 고친다.
+- 머리 BreakSound도 레시피 Parts와 DA_Minotaur_Parts 둘 다에 있다.
+- 쓰지 않는 공격 GA_Minotaur_Ram에도 소리를 달아 두었다(다시 켤 때 그대로 쓰도록).
+
+공용 코드 슬롯(다른 몬스터에도 쓸 수 있음):
+- `FknightMeleeHitParams.HitSound`: 그냥 맞았을 때(가드·패링·회피 제외) 맞은 자리에서 공용 피격 큐와 함께 난다. 헛손질에는 나지 않는다.
+- `UknightMonsterHitStaggerComponent.StaggerSound` / `SoundAttachName`: 경직 애니가 시작될 때 한 번. 덧셈 움찔에는 나지 않는다.
+- `UknightMonsterRecipeLibrary::SetSoundCueRepeatDelay`: 한 번짜리 Cue를 "쉬고 → 소리"를 되풀이하는 반복 Cue로 감싼다(LoopSounds에 넣기 위해).

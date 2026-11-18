@@ -289,6 +289,58 @@ struct KNIGHT_API FknightChargeGatherSettings
 	/** 방출(구간 끝) 뒤 남은 것이 빨려 들고 균열·혈관·조명이 돌아오는 시간. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Release", meta=(ClampMin=0.05, Units="s"))
 	float ReleaseTime = 1.2f;
+
+	/**
+	 * 균열 아지랑이: 바위(SetRocks)의 오염 균열에서 가는 기운이 아지랑이처럼 피어올라(WispRise) 느리게 회오리치며 가슴으로 빨려 든다.
+	 * SetFocusRock으로 정한 바위는 굵고 많게(WispRate), 나머지 바위는 가늘고 드물게(WispIdleRate, 바위 하나당) 나온다.
+	 * 재질이 없으면 ThreadMaterial을 쓴다. 꼭짓점 색 = WispColor x 불투명도.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wisp")
+	TObjectPtr<UMaterialInterface> WispMaterial;
+
+	/** 초점 바위의 초당 개수(기운이 막 빠지기 시작할 때 → 다 빠질 때). 0이면 끈다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wisp")
+	FVector2D WispRate = FVector2D(0.0, 0.0);
+
+	/** 초점이 아닌 바위 하나당 초당 개수. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wisp", meta=(ClampMin=0))
+	float WispIdleRate = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wisp")
+	FLinearColor WispColor = FLinearColor(0.32f, 0.1f, 0.85f, 1.f);
+
+	/** 화면 폭(픽셀): 초점 바위 / 나머지 바위. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wisp")
+	FVector2D WispPixels = FVector2D(2.6, 1.3);
+
+	/** 불투명도: 초점 바위 / 나머지 바위. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wisp")
+	FVector2D WispOpacity = FVector2D(1.0, 0.35);
+
+	/** 균열 시작점 둘레에서 흩어 나오는 반경. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wisp", meta=(ClampMin=0, Units="cm"))
+	float WispSpread = 160.f;
+
+	/** 먼저 곧게 피어오르는 높이(cm)와 그 구간이 이동 시간에서 차지하는 비율. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wisp")
+	FVector2D WispRise = FVector2D(250.0, 500.0);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wisp", meta=(ClampMin=0.05, ClampMax=0.8))
+	float WispRiseShare = 0.3f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wisp")
+	FVector2D WispTravelTime = FVector2D(2.6, 3.4);
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wisp")
+	FVector2D WispTurns = FVector2D(0.6, 1.0);
+
+	/** 아지랑이 하나의 길이(이동 경로 대비). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wisp", meta=(ClampMin=0.02, ClampMax=1))
+	float WispLength = 0.25f;
+
+	/** 옆으로 일렁이는 정도(출발 거리 대비). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Wisp", meta=(ClampMin=0))
+	float WispWobble = 0.04f;
 };
 
 /**
@@ -307,6 +359,15 @@ public:
 	void Initialize(USkeletalMeshComponent* InMesh, FName InSocket, const FknightChargeGatherSettings& InSettings);
 
 	void SetProgress(float InProgress);
+
+	/**
+	 * 기운이 끌려 나올 바위를 직접 정한다. BeginPlay가 RockRadius 안에서 찾은 목록을 대신한다(결정 거두기: 아직 거두지 않은 결정만).
+	 * 거둔 결정은 메시만 숨기고 액터는 남으므로, 거둘 때마다 다시 넘긴다.
+	 */
+	void SetRocks(const TArray<AActor*>& InRocks);
+
+	/** 균열 아지랑이가 굵고 많이 나올 바위와 그 세기(0 → 1: WispRate.X → Y). nullptr이면 초점 없이 나머지 바위 비율만. */
+	void SetFocusRock(AActor* InRock, float InStrength);
 
 	/** 모으기가 끝났다(방출). 더 생기지 않고 남은 것이 빨려 든 뒤 정리된다. */
 	void Release();
@@ -338,7 +399,8 @@ private:
 		Wall,
 		Stream,
 		Fog,
-		Thread
+		Thread,
+		Wisp
 	};
 
 	struct FMote
@@ -400,6 +462,8 @@ private:
 	static constexpr int32 RingCapacity = 4;
 	static constexpr int32 EmberCapacity = 260;
 	static constexpr int32 AirCapacity = 6;
+	static constexpr int32 WispCapacity = 48;
+	static constexpr int32 WispPoints = 16;
 
 	FVector GetCore() const;
 	float GetRamp() const;
@@ -416,6 +480,10 @@ private:
 	/** 검은 코어·박동 고리·에너지 실. CorePoint는 가슴에서 카메라 쪽으로 당긴 코어 자리. */
 	void UpdateCore(float DeltaSeconds, const FVector& CorePoint, const FVector& Camera);
 	void UpdateLights(const FVector& Core);
+	/** 균열 아지랑이를 만들고 그린다. */
+	void UpdateWisps(float DeltaSeconds, const FVector& Core, const FVector& Camera);
+	/** 화면 1픽셀이 거리 1 cm에서 차지하는 월드 크기(가로 시야각 기준). */
+	float GetPixelPerCm() const;
 	void RestoreWorld();
 
 	FknightChargeGatherSettings Settings;
@@ -435,6 +503,11 @@ private:
 	TArray<FEmber> Embers;
 	TArray<FAirRing> AirRings;
 	TArray<FMote> Threads;
+	TArray<FMote> Wisps;
+	TWeakObjectPtr<AActor> FocusRock;
+	float FocusStrength = 0.f;
+	float FocusWispAccum = 0.f;
+	float IdleWispAccum = 0.f;
 	TArray<FRing> Rings;
 	FVector FogCenter = FVector::ZeroVector;
 	float ThreadAccum = 0.f;
@@ -486,4 +559,5 @@ private:
 	int32 CoreSection = INDEX_NONE;
 	int32 RingSection = INDEX_NONE;
 	int32 ThreadSection = INDEX_NONE;
+	int32 WispSection = INDEX_NONE;
 };

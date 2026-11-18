@@ -62,6 +62,9 @@
 #include "Monster/knightMonsterPushOutComponent.h"
 #include "PhysicsAssetUtils.h"
 #include "Sound/SoundCue.h"
+#include "Sound/SoundNodeConcatenator.h"
+#include "Sound/SoundNodeDelay.h"
+#include "Sound/SoundNodeLooping.h"
 #include "Sound/SoundNodeModulator.h"
 #include "Sound/SoundNodeRandom.h"
 #include "Sound/SoundNodeWavePlayer.h"
@@ -2903,6 +2906,56 @@ namespace
 		}
 		Out += TEXT(")");
 	}
+}
+
+bool UknightMonsterRecipeLibrary::SetSoundCueRepeatDelay(USoundCue* Cue, float DelayMin, float DelayMax)
+{
+	if (!Cue || !Cue->FirstNode || DelayMin < 0.f || DelayMax < DelayMin)
+	{
+		UE_LOG(LogTemp, Error, TEXT("SetSoundCueRepeatDelay %s: Cue가 비었거나 간격 %.2f~%.2f가 잘못됐습니다."), *GetNameSafe(Cue), DelayMin, DelayMax);
+		return false;
+	}
+	Cue->Modify();
+	// 이미 Looping → Concatenator(Delay, 소리)로 감싸 둔 Cue면 Delay만 고친다.
+	if (const USoundNodeLooping* const Looping = Cast<USoundNodeLooping>(Cue->FirstNode))
+	{
+		const USoundNodeConcatenator* const Concat = Looping->ChildNodes.Num() > 0 ? Cast<USoundNodeConcatenator>(Looping->ChildNodes[0]) : nullptr;
+		USoundNodeDelay* const Delay = Concat && Concat->ChildNodes.Num() > 0 ? Cast<USoundNodeDelay>(Concat->ChildNodes[0]) : nullptr;
+		if (!Delay)
+		{
+			UE_LOG(LogTemp, Error, TEXT("SetSoundCueRepeatDelay %s: 이미 Looping인데 Delay 구조가 아닙니다."), *Cue->GetName());
+			return false;
+		}
+		Delay->DelayMin = DelayMin;
+		Delay->DelayMax = DelayMax;
+	}
+	else
+	{
+		USoundNode* const Body = Cue->FirstNode;
+		USoundNodeDelay* const Delay = Cue->ConstructSoundNode<USoundNodeDelay>();
+		Delay->DelayMin = DelayMin;
+		Delay->DelayMax = DelayMax;
+		USoundNodeConcatenator* const Concat = Cue->ConstructSoundNode<USoundNodeConcatenator>();
+		// Concatenator는 기본 입력 2개를 가진다. 모자라면 채운다.
+		while (Concat->ChildNodes.Num() < 2)
+		{
+			Concat->InsertChildNode(Concat->ChildNodes.Num());
+		}
+		Concat->ChildNodes[0] = Delay;
+		Concat->ChildNodes[1] = Body;
+		USoundNodeLooping* const NewLooping = Cue->ConstructSoundNode<USoundNodeLooping>();
+		NewLooping->bLoopIndefinitely = true;
+		if (NewLooping->ChildNodes.Num() == 0)
+		{
+			NewLooping->InsertChildNode(0);
+		}
+		NewLooping->ChildNodes[0] = Concat;
+		Cue->FirstNode = NewLooping;
+	}
+	Cue->LinkGraphNodesFromSoundNodes();
+	Cue->PostEditChange();
+	Cue->MarkPackageDirty();
+	return true;
 }
 
 FString UknightMonsterRecipeLibrary::DescribeSoundCue(const USoundCue* Cue)

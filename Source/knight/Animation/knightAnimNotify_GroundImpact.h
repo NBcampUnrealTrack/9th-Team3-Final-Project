@@ -5,6 +5,7 @@
 #include "knightAnimNotify_GroundImpact.generated.h"
 
 class UCameraShakeBase;
+class UMaterialInterface;
 class UNiagaraSystem;
 
 /**
@@ -49,6 +50,32 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category="Ground Impact|Dust", meta=(ClampMin=0))
 	float DustScale = 1.f;
+
+	/** 바닥에서 함께 터뜨리는 파편(튀는 돌 조각). 물 위에서는 쓰지 않는다. */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Dust")
+	TObjectPtr<UNiagaraSystem> Debris;
+
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Dust", meta=(ClampMin=0))
+	float DebrisScale = 1.f;
+
+	/** 바닥에 남기는 자국(갈라짐, 발톱에 파인 자국). 물 위에서는 쓰지 않는다. */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Decal")
+	TObjectPtr<UMaterialInterface> Decal;
+
+	/** 데칼 크기(X = 투영 깊이, Y·Z = 바닥에서의 반 길이·반 폭). */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Decal")
+	FVector DecalSize = FVector(150.f, 400.f, 400.f);
+
+	/** 몬스터 정면 기준으로 돌리는 각도. 0이면 데칼의 Y가 몬스터 정면을 따른다(발톱이 옆으로 긁으면 90). */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Decal", meta=(Units="deg"))
+	float DecalYaw = 0.f;
+
+	/** 데칼이 남아 있는 시간과 마지막에 흐려지는 시간. */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Decal", meta=(ClampMin=0, Units="s"))
+	float DecalLifeTime = 8.f;
+
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Decal", meta=(ClampMin=0, Units="s"))
+	float DecalFadeTime = 2.f;
 
 	/** 뼈에서 이 거리 안에 바닥이 없으면(공중, 낭떠러지) 먼지를 만들지 않는다. */
 	UPROPERTY(EditAnywhere, Category="Ground Impact|Dust", meta=(ClampMin=0, Units="cm"))

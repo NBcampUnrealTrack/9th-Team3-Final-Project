@@ -151,6 +151,68 @@ int32 UknightMontageEditLibrary::RemoveNotifiesAt(UAnimMontage* Montage, UClass*
 	return Removed;
 }
 
+bool UknightMontageEditLibrary::SetNotifyStateRange(UAnimMontage* Montage, UAnimNotifyState* Instance, float Start, float Duration)
+{
+	if (!Montage || !Instance)
+	{
+		return false;
+	}
+	for (FAnimNotifyEvent& Event : Montage->Notifies)
+	{
+		if (Event.NotifyStateClass != Instance)
+		{
+			continue;
+		}
+		const float End = FMath::Min(Start + Duration, Montage->GetPlayLength());
+		Event.Link(Montage, Start);
+		Event.TriggerTimeOffset = GetTriggerTimeOffsetForType(Montage->CalculateOffsetForNotify(Start));
+		Event.SetDuration(End - Start);
+		Event.EndLink.Link(Montage, End);
+		Event.EndTriggerTimeOffset = GetTriggerTimeOffsetForType(Montage->CalculateOffsetForNotify(End));
+		Montage->RefreshCacheData();
+		Montage->MarkPackageDirty();
+		return true;
+	}
+	return false;
+}
+
+bool UknightMontageEditLibrary::SetNotifyTime(UAnimMontage* Montage, UAnimNotify* Instance, float Time)
+{
+	if (!Montage || !Instance)
+	{
+		return false;
+	}
+	for (FAnimNotifyEvent& Event : Montage->Notifies)
+	{
+		if (Event.Notify != Instance)
+		{
+			continue;
+		}
+		Event.Link(Montage, Time);
+		Event.TriggerTimeOffset = GetTriggerTimeOffsetForType(Montage->CalculateOffsetForNotify(Time));
+		Montage->RefreshCacheData();
+		Montage->MarkPackageDirty();
+		return true;
+	}
+	return false;
+}
+
+TArray<FString> UknightMontageEditLibrary::DescribeNotifies(UAnimMontage* Montage)
+{
+	TArray<FString> Lines;
+	if (!Montage)
+	{
+		return Lines;
+	}
+	for (const FAnimNotifyEvent& Event : Montage->Notifies)
+	{
+		const UObject* const Object = Event.NotifyStateClass ? static_cast<const UObject*>(Event.NotifyStateClass) : static_cast<const UObject*>(Event.Notify);
+		Lines.Add(FString::Printf(TEXT("%s %.3f %.3f %d %s"), Object ? *Object->GetClass()->GetName() : TEXT("None"), Event.GetTriggerTime(),
+			Event.GetDuration(), Event.TrackIndex, Object ? *Object->GetName() : TEXT("")));
+	}
+	return Lines;
+}
+
 bool UknightMontageEditLibrary::SetMaterialVectorDefault(UMaterial* Material, FName ParameterName, FLinearColor Value)
 {
 	if (!Material)

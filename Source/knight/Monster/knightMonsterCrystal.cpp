@@ -313,6 +313,8 @@ void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
 		const FVector Toward = InSource ? (InSource->GetActorLocation() - Center).GetSafeNormal2D() : GetActorForwardVector();
 		const FVector Surface = Center + Toward * Mesh->Bounds.BoxExtent.Size2D() * 0.6 + FVector::UpVector * ContaminationOriginHeight;
 		const FVector LocalOrigin = GetActorTransform().InverseTransformPosition(Surface);
+		CrackOriginLocal = LocalOrigin;
+		bHasCrackOrigin = true;
 		for (UMaterialInstanceDynamic* const Instance : Materials)
 		{
 			Instance->SetVectorParameterValue(ContaminationOriginParameter, FLinearColor(LocalOrigin));
@@ -2384,6 +2386,10 @@ void AknightMonsterCrystal::FinishRegrow()
 void AknightMonsterCrystal::SetState(EknightCrystalState NewState)
 {
 	State = NewState;
+	if (State == EknightCrystalState::Broken)
+	{
+		Drain = 0.f;
+	}
 	// 오염 색이 차오르고 빠지는 동안, 예고가 차는 동안만 틱한다.
 	SetActorTickEnabled(true);
 	UpdateHumLoop();
@@ -2616,7 +2622,37 @@ void AknightMonsterCrystal::UpdateMaterial()
 		Instance->SetScalarParameterValue(PrimeParameter, Prime);
 		Instance->SetScalarParameterValue(FormParameter, Form);
 		Instance->SetScalarParameterValue(FormLineParameter, FormLine);
+		Instance->SetScalarParameterValue(DrainParameter, Drain);
 	}
+}
+
+void AknightMonsterCrystal::SetDrain(float InDrain)
+{
+	const float NewDrain = State == EknightCrystalState::Broken ? 0.f : FMath::Clamp(InDrain, 0.f, 1.f);
+	if (FMath::IsNearlyEqual(NewDrain, Drain, 1e-3f))
+	{
+		return;
+	}
+	Drain = NewDrain;
+	// 틱이 꺼져 있어도(오염이 다 찬 뒤) 바로 반영한다.
+	for (UMaterialInstanceDynamic* const Instance : Materials)
+	{
+		Instance->SetScalarParameterValue(DrainParameter, Drain);
+	}
+}
+
+FVector AknightMonsterCrystal::GetCrackPoint(float Spread) const
+{
+	const FTransform& Transform = GetActorTransform();
+	const FVector Local = bHasCrackOrigin ? CrackOriginLocal : FVector(0.f, 0.f, ContaminationOriginHeight);
+	// 균열은 시작점에서 표면을 따라 사방으로 번진다. 시작점 둘레(바깥 법선에 수직인 면)로 흩고, 바닥 아래로는 내려가지 않게 한다.
+	const FVector Outward = FVector(Local.X, Local.Y, 0.f).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Outward);
+	const float Angle = FMath::FRandRange(0.f, UE_TWO_PI);
+	const float Radius = Spread * FMath::Sqrt(FMath::FRand());
+	FVector Point = Local + Side * FMath::Cos(Angle) * Radius + FVector::UpVector * FMath::Sin(Angle) * Radius;
+	Point.Z = FMath::Max(Point.Z, 20.f);
+	return Transform.TransformPosition(Point);
 }
 
 bool AknightMonsterCrystal::IsDetonatingHit(const FGameplayEffectSpec& Spec) const
@@ -2792,15 +2828,17 @@ namespace knightCrystalCheats
 		}));
 
 	FAutoConsoleCommandWithWorldAndArgs Detonate(TEXT("knight.Crystal.Detonate"),
-		TEXT("Primes the contaminated crystal nearest to the first living monster (as if hit by a heavy attack)."),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>&, UWorld* World)
+		TEXT("Primes the contaminated crystal nearest to the first living monster (as if hit by a heavy attack). 'absorbing' primes the crystal being absorbed now (highest Drain)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 		{
 			const AknightMonsterCharacterBase* const Monster = FindMonster(World);
+			const bool bAbsorbing = !Args.IsEmpty() && Args[0].Equals(TEXT("absorbing"), ESearchCase::IgnoreCase);
 			AknightMonsterCrystal* Best = nullptr;
 			double BestDistance = TNumericLimits<double>::Max();
 			for (TActorIterator<AknightMonsterCrystal> It(World); It; ++It)
 			{
-				const double Distance = Monster ? FVector::DistSquared(It->GetActorLocation(), Monster->GetActorLocation()) : 0.0;
+				const double Distance = bAbsorbing ? -It->GetDrain()
+					: (Monster ? FVector::DistSquared(It->GetActorLocation(), Monster->GetActorLocation()) : 0.0);
 				if (It->GetState() == EknightCrystalState::Contaminated && Distance < BestDistance)
 				{
 					Best = *It;

@@ -22,6 +22,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GenericTeamAgentInterface.h"
+#include "Kismet/GameplayStatics.h"
 #include "Interfaces/CombatInterface.h"
 #include "Interfaces/TargetableInterface.h"
 #include "Monster/knightMonsterHoverComponent.h"
@@ -537,6 +538,10 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	if (!bKnightReplacesCue)
 	{
 		TargetASC->ExecuteGameplayCue(CueTag, CueParams);
+	}
+	if (Params.HitSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(Target, Params.HitSound, Hit.ImpactPoint);
 	}
 	// 막타에는 일반 히트스톱을 걸지 않는다. 사망 연출(처치 슬로모션)이 시간을 맡는다.
 	if (!TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead))
