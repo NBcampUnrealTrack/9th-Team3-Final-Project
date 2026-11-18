@@ -6,6 +6,12 @@
 
 class UVerticalBox;
 
+struct FKnightTutorialControl
+{
+	FGameplayTag Action;
+	FText Label;
+};
+
 /** Read-only prompts resolved from the possessed character's currently active Enhanced Input mappings. */
 UCLASS()
 class KNIGHT_API UknightTutorialBindings : public UUserWidget
@@ -13,7 +19,7 @@ class KNIGHT_API UknightTutorialBindings : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	void SetActions(const TArray<FGameplayTag>& InActions, const FSlateFontInfo& InFont);
+	void SetControls(TArray<FKnightTutorialControl> InControls, const FSlateFontInfo& InFont);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -24,5 +30,5 @@ private:
 	UFUNCTION() void Refresh();
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> Rows;
 	UPROPERTY(Transient) FSlateFontInfo LabelFont;
-	TArray<FGameplayTag> Actions;
+	TArray<FKnightTutorialControl> Controls;
 };

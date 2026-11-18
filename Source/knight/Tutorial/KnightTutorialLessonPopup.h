@@ -42,11 +42,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> Title;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> PageNumber;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> FirstHeading;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> FirstBody;
+	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> FirstInput;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> SecondHeading;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> SecondBody;
+	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> SecondInput;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> Note;
 	UPROPERTY(Transient) TObjectPtr<UImage> Example;
-	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> Bindings;
 	UPROPERTY(Transient) TObjectPtr<UButton> StartButton;
 	UPROPERTY(Transient) TObjectPtr<UButton> BackButton;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> NextLabel;

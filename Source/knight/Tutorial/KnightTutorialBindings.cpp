@@ -1,6 +1,5 @@
 #include "Tutorial/KnightTutorialBindings.h"
 
-#include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "CommonInputSubsystem.h"
@@ -17,6 +16,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "Input/knightInputConfig.h"
 #include "System/knightGameplayTags.h"
+#include "UserSettings/EnhancedInputUserSettings.h"
 #include "knightCharacter.h"
 
 namespace
@@ -26,22 +26,25 @@ namespace
 	const FLinearColor Face(FColor(42, 43, 44));
 	const FLinearColor Pressed(FColor(234, 140, 57));
 
-	FText ActionLabel(FGameplayTag Tag)
+	TArray<FKey> MovementKeys(const TArray<FKey>& Active, const UInputAction* Move, UEnhancedInputUserSettings* Settings)
 	{
-		using namespace knightGameplayTags;
-		if (Tag == InputTag_Move) return INVTEXT("이동");
-		if (Tag == InputTag_LockOn) return INVTEXT("락온");
-		if (Tag == InputTag_Attack_Primary) return INVTEXT("약공격");
-		if (Tag == InputTag_Attack_Secondary) return INVTEXT("강공격");
-		if (Tag == InputTag_Item_Use) return INVTEXT("수리 키트 사용");
-		if (Tag == InputTag_Guard) return INVTEXT("가드");
-		if (Tag == InputTag_Boost) return INVTEXT("구르기");
-		if (Tag == InputTag_Run) return INVTEXT("달리기");
-		if (Tag == InputTag_LockOn_SwitchLeft) return INVTEXT("이전 표적");
-		if (Tag == InputTag_LockOn_SwitchRight) return INVTEXT("다음 표적");
-		if (Tag == knightWeaponSkill::InputTag_Skill) return INVTEXT("무기 스킬");
-		if (Tag == FGameplayTag::RequestGameplayTag(TEXT("InputTag.Jump"), false)) return INVTEXT("점프");
-		return FText::GetEmpty();
+		// Show one bound key per direction, including a remapped WASD set.
+		TMap<FKey, FKey> Remapped;
+		if (const auto* Profile = Settings ? Settings->GetActiveKeyProfile() : nullptr)
+		{
+			for (const auto& Row : Profile->GetPlayerMappingRows())
+				for (const auto& Mapping : Row.Value.Mappings)
+					if (Mapping.GetAssociatedInputAction() == Move && Active.Contains(Mapping.GetCurrentKey()))
+						Remapped.FindOrAdd(Mapping.GetDefaultKey()) = Mapping.GetCurrentKey();
+		}
+		TArray<FKey> Primary;
+		for (const FKey& Default : { EKeys::W, EKeys::A, EKeys::S, EKeys::D })
+		{
+			const FKey* Bound = Remapped.Find(Default);
+			const FKey Key = Bound ? *Bound : Default;
+			if (Active.Contains(Key)) Primary.AddUnique(Key);
+		}
+		return Primary.Num() == 4 ? Primary : Active;
 	}
 
 	UTextBlock* Text(UWidgetTree& Tree, const FText& Label, const FSlateFontInfo& Font)
@@ -159,9 +162,9 @@ namespace
 	}
 }
 
-void UknightTutorialBindings::SetActions(const TArray<FGameplayTag>& InActions, const FSlateFontInfo& InFont)
+void UknightTutorialBindings::SetControls(TArray<FKnightTutorialControl> InControls, const FSlateFontInfo& InFont)
 {
-	Actions = InActions;
+	Controls = MoveTemp(InControls);
 	LabelFont = InFont;
 	Refresh();
 }
@@ -215,19 +218,14 @@ void UknightTutorialBindings::Refresh()
 
 	const bool bGamepad = Common && Common->GetCurrentInputType() == ECommonInputType::Gamepad;
 	const FName PadName = Common ? Common->GetCurrentGamepadName() : NAME_None;
-	for (const FGameplayTag& Tag : Actions)
+	for (const FKnightTutorialControl& Control : Controls)
 	{
-		const auto* Action = Config->FindNativeInputActionForTag(Tag, false);
-		if (!Action) Action = Config->FindAbilityInputActionForTag(Tag, false);
+		const auto* Action = Config->FindNativeInputActionForTag(Control.Action, false);
+		if (!Action) Action = Config->FindAbilityInputActionForTag(Control.Action, false);
 		TArray<FKey> Keys = Input->QueryKeysMappedToAction(Action);
 		Keys.RemoveAll([bGamepad](FKey Key){ return Key.IsGamepadKey() != bGamepad; });
-		// Display WASD in reading order; keep rebound and alternate keys from the actual mapping.
-		if (Keys.Contains(EKeys::W) && Keys.Contains(EKeys::A) && Keys.Contains(EKeys::S) && Keys.Contains(EKeys::D))
-		{
-			TArray<FKey> Ordered{EKeys::W, EKeys::A, EKeys::S, EKeys::D};
-			for (FKey Key : Keys) Ordered.AddUnique(Key);
-			Keys = MoveTemp(Ordered);
-		}
+		if (!bGamepad && Control.Action == knightGameplayTags::InputTag_Move)
+			Keys = MovementKeys(Keys, Action, Input->GetUserSettings());
 		UWrapBox* Row = WidgetTree->ConstructWidget<UWrapBox>();
 		UVerticalBoxSlot* RowSlot = Rows->AddChildToVerticalBox(Row);
 		RowSlot->SetPadding(FMargin(0, 4));
@@ -238,7 +236,7 @@ void UknightTutorialBindings::Refresh()
 			SlotForKey->SetPadding(FMargin(0,0,4,0));
 		}
 		if (Keys.IsEmpty()) Row->AddChildToWrapBox(Text(*WidgetTree, INVTEXT("미지정"), LabelFont));
-		auto* LabelSlot = Row->AddChildToWrapBox(Text(*WidgetTree, ActionLabel(Tag), LabelFont));
+		auto* LabelSlot = Row->AddChildToWrapBox(Text(*WidgetTree, Control.Label, LabelFont));
 		LabelSlot->SetPadding(FMargin(7,0,0,0));
 		LabelSlot->SetVerticalAlignment(VAlign_Center);
 	}

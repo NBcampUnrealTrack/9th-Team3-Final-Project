@@ -30,10 +30,10 @@ namespace
 		const TCHAR* ImageName;
 		FText Title;
 		FText FirstHeading;
-		FText FirstBody;
+		FKnightTutorialControl FirstInput;
 		FText SecondHeading;
-		FText SecondBody;
-		TArray<FGameplayTag> Actions;
+		FKnightTutorialControl SecondInput;
+		FText Note;
 	};
 
 	const TArray<FBriefingPage>& BriefingPages()
@@ -41,17 +41,17 @@ namespace
 		using namespace knightGameplayTags;
 		static const TArray<FBriefingPage> Pages = {
 			{TEXT("LightCombo"), LOCTEXT("AttackPage", "공격"),
-				LOCTEXT("LightHeading", "약공격 4번 연속 명중"), LOCTEXT("LightBody", "약공격을 이어서 1타부터 4타까지 차례로 맞히세요."),
-				LOCTEXT("HeavyHeading", "차지 강공격 명중"), LOCTEXT("HeavyBody", "미노타우로스가 쓰러졌을 때 강공격을 길게 눌렀다 놓으세요."),
-				{InputTag_Attack_Primary, InputTag_Attack_Secondary}},
+				LOCTEXT("LightHeading", "약공격"), {InputTag_Attack_Primary, LOCTEXT("LightControl", "연속 입력으로 콤보")},
+				LOCTEXT("HeavyHeading", "강공격"), {InputTag_Attack_Secondary, LOCTEXT("HeavyControl", "길게 눌러 차지, 떼면 강공격")},
+				FText::GetEmpty()},
 			{TEXT("PerfectGuard"), LOCTEXT("DefensePage", "방어"),
-				LOCTEXT("GuardHeading", "가드"), LOCTEXT("GuardBody", "적을 정면으로 보고 가드를 미리 눌러 유지하면 공격을 막습니다."),
-				LOCTEXT("PerfectHeading", "퍼펙트 가드"), LOCTEXT("PerfectBody", "공격이 닿기 직전에 가드를 누르세요. 타이밍이 맞으면 반격할 틈이 생깁니다."),
-				{InputTag_Guard}},
+				LOCTEXT("GuardHeading", "가드"), {InputTag_Guard, LOCTEXT("GuardControl", "누르고 있으면 정면 공격 방어")},
+				LOCTEXT("PerfectHeading", "퍼펙트 가드"), {InputTag_Guard, LOCTEXT("PerfectControl", "공격이 닿기 직전에 눌러 방어")},
+				FText::GetEmpty()},
 			{TEXT("Counter"), LOCTEXT("CounterPage", "반격과 수리"),
-				LOCTEXT("CounterHeading", "패링 반격 명중"), LOCTEXT("CounterBody", "퍼펙트 가드에 성공한 직후 약공격을 눌러 반격하세요."),
-				LOCTEXT("KitHeading", "수리 키트 충전"), LOCTEXT("KitBody", "키트가 최대 수량보다 적을 때 퍼펙트 가드에 성공하면 게이지가 찹니다. 게이지가 가득 차면 키트 1개를 회복합니다."),
-				{InputTag_Attack_Primary, InputTag_Item_Use}}
+				LOCTEXT("CounterHeading", "패링 반격"), {InputTag_Attack_Primary, LOCTEXT("CounterControl", "퍼펙트 가드 직후 입력해 반격")},
+				LOCTEXT("KitHeading", "수리 키트"), {InputTag_Item_Use, LOCTEXT("KitControl", "눌러서 수리")},
+				LOCTEXT("KitRecharge", "키트가 최대 수량보다 적으면 퍼펙트 가드로 충전됩니다. 게이지가 차면 키트 1개를 회복합니다.")}
 		};
 		return Pages;
 	}
@@ -161,18 +161,18 @@ TSharedRef<SWidget> UKnightTutorialLessonPopup::RebuildWidget()
 	DetailsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	DetailsSlot->SetPadding(FMargin(40.f, 0.f, 0.f, 0.f));
 	DetailsSlot->SetVerticalAlignment(VAlign_Center);
-	auto AddSection = [&](TObjectPtr<UTextBlock>& Heading, TObjectPtr<UTextBlock>& Body, FName HeadingName, FName BodyName, float Above)
+	auto AddSection = [&](TObjectPtr<UTextBlock>& Heading, TObjectPtr<UknightTutorialBindings>& Input, FName HeadingName, FName InputName, float Above)
 	{
-		Heading = MakeText(HeadingName, 24, TEXT("SemiBold"), FColor(248, 161, 72));
+		Heading = MakeText(HeadingName, 24, TEXT("SemiBold"), FColor(242, 243, 241));
 		Details->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0.f, Above, 0.f, 4.f));
-		Body = MakeText(BodyName, 20, TEXT("Regular"), FColor(233, 235, 235));
-		Body->SetAutoWrapText(true);
-		Details->AddChildToVerticalBox(Body);
+		Input = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), InputName);
+		Details->AddChildToVerticalBox(Input);
 	};
-	AddSection(FirstHeading, FirstBody, TEXT("FirstHeading"), TEXT("FirstBody"), 0.f);
-	AddSection(SecondHeading, SecondBody, TEXT("SecondHeading"), TEXT("SecondBody"), 18.f);
-	Bindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer());
-	Details->AddChildToVerticalBox(Bindings)->SetPadding(FMargin(0.f, 14.f, 0.f, 0.f));
+	AddSection(FirstHeading, FirstInput, TEXT("FirstHeading"), TEXT("FirstInput"), 0.f);
+	AddSection(SecondHeading, SecondInput, TEXT("SecondHeading"), TEXT("SecondInput"), 24.f);
+	Note = MakeText(TEXT("RechargeNote"), 17, TEXT("Regular"), FColor(199, 202, 201));
+	Note->SetAutoWrapText(true);
+	Details->AddChildToVerticalBox(Note)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
 
 	AddSeparator();
 	auto* Footer = WidgetTree->ConstructWidget<UHorizontalBox>();
@@ -227,12 +227,14 @@ void UKnightTutorialLessonPopup::RefreshPage()
 	Title->SetText(Page.Title);
 	PageNumber->SetText(FText::Format(LOCTEXT("PageCount", "{0} / {1}"), PageIndex + 1, BriefingPages().Num()));
 	FirstHeading->SetText(Page.FirstHeading);
-	FirstBody->SetText(Page.FirstBody);
 	SecondHeading->SetText(Page.SecondHeading);
-	SecondBody->SetText(Page.SecondBody);
+	const FSlateFontInfo ControlFont(Font, 20, TEXT("Medium"));
+	FirstInput->SetControls({Page.FirstInput}, ControlFont);
+	SecondInput->SetControls({Page.SecondInput}, ControlFont);
+	Note->SetText(Page.Note);
+	Note->SetVisibility(Page.Note.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	const FString Path = FString::Printf(TEXT("/Game/Knight/UI/Tutorial/T_Lesson_%s.T_Lesson_%s"), Page.ImageName, Page.ImageName);
 	Example->SetBrushFromTexture(LoadObject<UTexture2D>(nullptr, *Path));
-	Bindings->SetActions(Page.Actions, FSlateFontInfo(Font, 18, TEXT("Medium")));
 	NextLabel->SetText(PageIndex == BriefingPages().Num() - 1 ? LOCTEXT("Close", "닫기") : LOCTEXT("Next", "다음"));
 	BackButton->SetIsEnabled(PageIndex > 0);
 	BackButton->SetRenderOpacity(PageIndex > 0 ? 1.f : .55f);
