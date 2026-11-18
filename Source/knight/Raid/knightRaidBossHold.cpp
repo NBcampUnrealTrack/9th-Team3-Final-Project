@@ -6,7 +6,7 @@
 #include "AI/knightBossAIController.h"
 #include "Components/StateTreeAIComponent.h"
 
-void FknightRaidBossHold::Hide(AknightMonsterCharacterBase& InBoss)
+void FknightRaidBossHold::Begin(AknightMonsterCharacterBase& InBoss, bool bHidePresentation)
 {
 	Boss = &InBoss;
 	MovementMode = InBoss.GetCharacterMovement()->MovementMode;
@@ -18,7 +18,7 @@ void FknightRaidBossHold::Hide(AknightMonsterCharacterBase& InBoss)
 	for (AActor* Actor : Attached)
 	{
 		Actors.Add({Actor, Actor->IsHidden(), Actor->GetActorEnableCollision(), Actor->IsActorTickEnabled()});
-		Actor->SetActorHiddenInGame(true);
+		if (bHidePresentation) Actor->SetActorHiddenInGame(true);
 		Actor->SetActorEnableCollision(false);
 		Actor->SetActorTickEnabled(false);
 		TInlineComponentArray<UActorComponent*> Components(Actor);
@@ -38,12 +38,12 @@ void FknightRaidBossHold::Hide(AknightMonsterCharacterBase& InBoss)
 			if (USceneComponent* Scene = Cast<USceneComponent>(Component))
 			{
 				Scenes.Add({Scene, !!Scene->bHiddenInGame});
-				Scene->SetHiddenInGame(true);
+				if (bHidePresentation) Scene->SetHiddenInGame(true);
 			}
 			if (UPrimitiveComponent* Primitive = Cast<UPrimitiveComponent>(Component))
 			{
 				Shadows.Add({Primitive, !!Primitive->bCastHiddenShadow});
-				Primitive->SetCastHiddenShadow(false);
+				if (bHidePresentation) Primitive->SetCastHiddenShadow(false);
 			}
 			if (UAudioComponent* Sound = Cast<UAudioComponent>(Component))
 			{
@@ -57,7 +57,7 @@ void FknightRaidBossHold::Hide(AknightMonsterCharacterBase& InBoss)
 	if (AknightBossAIController* AI = Cast<AknightBossAIController>(InBoss.GetController()))
 	{
 		AI->StopMovement(); AI->ClearFocus(EAIFocusPriority::Gameplay);
-		AI->GetStateTreeComponent()->StopLogic(TEXT("Waiting for player approach"));
+		AI->GetStateTreeComponent()->StopLogic(TEXT("Waiting for boss entrance"));
 	}
 }
 

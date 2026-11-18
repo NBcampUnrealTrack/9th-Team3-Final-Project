@@ -126,7 +126,9 @@ private:
 	bool TickLoadingHold(float DeltaTime);
 
 	/** Deploy 단계로 들어가고 출격 시간 뒤 탐색을 시작한다. */
+	bool IsAutomaticEntranceReady() const;
 	void BeginDeploy();
+	bool StartBossEntrance(APlayerController& PC);
 
 	FTSTicker::FDelegateHandle LoadingHoldTicker;
 	double LoadingHoldStartTime = 0.0;

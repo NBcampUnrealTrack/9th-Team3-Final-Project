@@ -14,6 +14,8 @@ class KNIGHT_API UknightRaidIntroDefinition : public UDataAsset
 {
 	GENERATED_BODY()
 public:
+	/** Start at the loading gate with the boss visible, without arming an approach volume. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Entrance") bool bStartOnRaidReady = false;
 	/** Waiting visibility affects presentation only. Combat stays gated until the director finishes. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach") bool bVisibleOnApproach = false;
 	/** Optional pose-only takeoff/flight/landing track. Both contact markers are clip times. */
