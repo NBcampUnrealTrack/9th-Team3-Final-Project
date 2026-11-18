@@ -49,6 +49,31 @@ protected:
 	float MaxSurfacePenetration = 20.f;
 
 	/**
+	 * 머리처럼 메시만 있는 부위(이동 캡슐·차단 상자가 막지 않는 곳)에 붙었을 때 떨리지 않게 한다.
+	 * 그런 부위는 플레이어를 막지 않아 매 프레임 다시 파고들고, 울퉁불퉁한 면이라 빠져나가는 방향이 프레임마다 좌우로 바뀌어 옆으로 튄다.
+	 * 켜면: 밀어내는 방향을 직전 방향에 조금씩만 섞고(PushDirectionBlend), 몸 쪽으로 파고드는 속도를 없애고,
+	 * 밀려나는 동안 이동 입력을 줄인다(PushInputHoldTime, PushInputScale). 루트 모션 중에는 방향만 섞는다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out|Smooth")
+	bool bSmoothMeshPushOut = true;
+
+	/** 새로 구한 밀어내는 방향을 직전 방향에 섞는 비율. 0 = 직전 방향 유지, 1 = 새 방향 그대로(섞지 않음). 바뀔 수 있는 값. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out|Smooth", meta=(EditCondition="bSmoothMeshPushOut", ClampMin=0, ClampMax=1))
+	float PushDirectionBlend = 0.2f;
+
+	/** 이 시간 안에 다시 밀리면 직전 방향에 섞는다. 그보다 오래 떨어져 있었으면 새 방향을 그대로 쓴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out|Smooth", meta=(EditCondition="bSmoothMeshPushOut", ClampMin=0, Units="s"))
+	float PushDirectionMemory = 0.25f;
+
+	/** 밀려난 뒤 이동 입력을 줄여 두는 시간. 0이면 입력을 줄이지 않는다. 바뀔 수 있는 값. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out|Smooth", meta=(EditCondition="bSmoothMeshPushOut", ClampMin=0, Units="s"))
+	float PushInputHoldTime = 0.15f;
+
+	/** 그동안 남기는 이동 입력 비율(0 = 못 움직임, 1 = 그대로). 몸 쪽으로 가는 입력은 항상 버린다. 바뀔 수 있는 값. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out|Smooth", meta=(EditCondition="bSmoothMeshPushOut", ClampMin=0, ClampMax=1))
+	float PushInputScale = 0.3f;
+
+	/**
 	 * 몸 중심선의 앞뒤 반 길이(cm). 액터 위치에서 앞뒤로 이만큼이 중심선이고, 플레이어는 중심선의 가장 가까운 점에서 멀어지는 쪽으로 밀린다.
 	 * 0이면 액터 위치 한 점에서 바깥으로 민다. 긴 몸(잔열)은 몸통 길이의 절반쯤으로 둔다.
 	 */
@@ -165,6 +190,9 @@ private:
 		const struct FBodyInstance* Body = nullptr;
 	};
 	TArray<FBodyPoseSample> PreviousBodyPoses;
+
+	/** bSmoothMeshPushOut: 플레이어마다 직전에 밀어낸 방향과 그 시각. */
+	TMap<TWeakObjectPtr<class ACharacter>, TPair<FVector, double>> LastPushDirections;
 	TWeakObjectPtr<class USkinnedAsset> SampledMesh;
 	TWeakObjectPtr<class UPhysicsAsset> SampledPhysicsAsset;
 	FDelegateHandle MeshTransformHandle;

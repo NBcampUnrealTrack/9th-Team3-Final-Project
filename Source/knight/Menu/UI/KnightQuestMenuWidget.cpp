@@ -22,6 +22,7 @@
 #include "GameFlow/KnightGameFlowSubsystem.h"
 #include "Quest/KnightQuestData.h"
 #include "knightItemDefinition.h"
+#include "Item/knightItemDefinitions.h"
 #include "knight.h"
 #include "Menu/UI/KnightOperationMapPresentation.h"
 #include "Menu/UI/KnightButtonFillExtension.h"
@@ -356,6 +357,15 @@ void UKnightQuestMenuWidget::RefreshDetails()
         {
             AddSection(LOCTEXT("PartRewardHeading","부위 파괴 보상"));
             for (const auto& Entry : Quest->PartBreakRewards) AddRewardRow(Entry.Reward, PartCondition(Entry.Reward,Entry.Part));
+        }
+        if (Quest->Difficulty == EKnightQuestDifficulty::Hard && Quest->HardSocketRewardPool.Num() == 2)
+        {
+            AddSection(LOCTEXT("HardSocketHeading","소켓 보상 · 아래 중 1개 확정"));
+            for (const UknightSocketItemDefinition* Socket : Quest->HardSocketRewardPool)
+            {
+                FknightRaidReward Reward; Reward.Item = Socket; Reward.MinCount = Reward.MaxCount = 1; Reward.Chance = .5f;
+                AddRewardRow(Reward, FText::GetEmpty());
+            }
         }
         if (Quest->FirstBossSocketSlots > 0)
         {

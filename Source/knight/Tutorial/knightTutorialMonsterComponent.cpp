@@ -1,0 +1,426 @@
+#include "Tutorial/knightTutorialMonsterComponent.h"
+
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "knight.h"
+#include "TimerManager.h"
+#include "AIController.h"
+#include "BrainComponent.h"
+#include "Abilities/GameplayAbility.h"
+#include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "AbilitySystem/Attributes/knightMonsterAttributeSet.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameplayEffect.h"
+#include "Kismet/GameplayStatics.h"
+#include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterDefinition.h"
+#include "System/knightGameplayTags.h"
+
+namespace knightTutorialMonsterTags
+{
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_LastStand, "State.Monster.LastStand", "Monster health cannot drop below 1 (tutorial finish).");
+}
+
+namespace
+{
+	const FName TutorialAmountName(TEXT("Knight.Tutorial.Amount"));
+	const FName TutorialFreezeReason(TEXT("knightTutorialMonster"));
+
+	/** Attribute에 SetByCaller 양만큼 더하는 즉발 효과. 몬스터마다 따로 만들 필요가 없어 한 번 만들어 루트에 둔다. */
+	const UGameplayEffect* GetAttributeDeltaEffect(const FGameplayAttribute& Attribute)
+	{
+		static TMap<FString, UGameplayEffect*> Effects;
+		const FString Key = Attribute.GetName();
+		if (UGameplayEffect* const* const Existing = Effects.Find(Key))
+		{
+			return *Existing;
+		}
+		UGameplayEffect* const Effect = NewObject<UGameplayEffect>(GetTransientPackage(), *FString::Printf(TEXT("GE_KnightTutorial_%s"), *Key));
+		Effect->AddToRoot();
+		Effect->DurationPolicy = EGameplayEffectDurationType::Instant;
+		FSetByCallerFloat SetByCaller;
+		SetByCaller.DataName = TutorialAmountName;
+		FGameplayModifierInfo Modifier;
+		Modifier.Attribute = Attribute;
+		Modifier.ModifierOp = EGameplayModOp::Additive;
+		Modifier.ModifierMagnitude = FGameplayEffectModifierMagnitude(SetByCaller);
+		Effect->Modifiers.Add(Modifier);
+		Effects.Add(Key, Effect);
+		return Effect;
+	}
+
+	void ApplyAttributeDelta(UAbilitySystemComponent* ASC, const FGameplayAttribute& Attribute, float Amount, AActor* Instigator)
+	{
+		if (!ASC || Amount == 0.f)
+		{
+			return;
+		}
+		FGameplayEffectContextHandle Context = ASC->MakeEffectContext();
+		if (Instigator)
+		{
+			Context.AddInstigator(Instigator, Instigator);
+		}
+		FGameplayEffectSpec Spec(GetAttributeDeltaEffect(Attribute), Context, 1.f);
+		Spec.SetSetByCallerMagnitude(TutorialAmountName, Amount);
+		ASC->ApplyGameplayEffectSpecToSelf(Spec);
+	}
+}
+
+UknightTutorialMonsterComponent::UknightTutorialMonsterComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = true;
+	// 히트스톱이 몬스터의 시간 배율을 되돌려도 멈춤을 다시 건다. 몬스터 자신이 멈춰도 이 틱은 돌아야 한다.
+	PrimaryComponentTick.bTickEvenWhenPaused = false;
+	PrimaryComponentTick.TickInterval = 0.f;
+}
+
+AknightMonsterCharacterBase* UknightTutorialMonsterComponent::GetMonster() const
+{
+	return Cast<AknightMonsterCharacterBase>(GetOwner());
+}
+
+UAbilitySystemComponent* UknightTutorialMonsterComponent::GetASC() const
+{
+	const AknightMonsterCharacterBase* const Monster = GetMonster();
+	return Monster ? Monster->GetAbilitySystemComponent() : nullptr;
+}
+
+void UknightTutorialMonsterComponent::BeginPlay()
+{
+	Super::BeginPlay();
+	if (AknightMonsterCharacterBase* const Monster = GetMonster())
+	{
+		Monster->OnMonsterDefeated.AddDynamic(this, &ThisClass::HandleDefeated);
+	}
+	// ASC 바인딩은 첫 틱에서 한다(몬스터가 BeginPlay 뒤에 능력치·어빌리티를 받는 경우가 있다).
+}
+
+void UknightTutorialMonsterComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (UAbilitySystemComponent* const ASC = GetASC())
+	{
+		ASC->AbilityActivatedCallbacks.Remove(ActivatedHandle);
+		ASC->OnAbilityEnded.Remove(EndedHandle);
+		ASC->OnGameplayEffectAppliedDelegateToSelf.Remove(EffectAppliedHandle);
+		if (FGameplayEventMulticastDelegate* const Parried = ASC->GenericGameplayEventCallbacks.Find(knightGameplayTags::Event_Parried))
+		{
+			Parried->Remove(ParriedHandle);
+		}
+		ASC->RegisterGameplayTagEvent(knightGameplayTags::State_HitReact_Knockdown, EGameplayTagEventType::NewOrRemoved).Remove(KnockdownHandle);
+		ASC->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved).Remove(EnragedHandle);
+	}
+	if (const UknightCoreAttributeSet* const PlayerSet = BoundPlayerSet.Get())
+	{
+		PlayerSet->OnDamaged.Remove(PlayerDamagedHandle);
+	}
+	Super::EndPlay(EndPlayReason);
+}
+
+void UknightTutorialMonsterComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	UAbilitySystemComponent* const ASC = GetASC();
+	if (ASC && !ActivatedHandle.IsValid() && ASC->GetSet<UknightCoreAttributeSet>())
+	{
+		ActivatedHandle = ASC->AbilityActivatedCallbacks.AddUObject(this, &ThisClass::HandleAbilityActivated);
+		EndedHandle = ASC->OnAbilityEnded.AddUObject(this, &ThisClass::HandleAbilityEnded);
+		EffectAppliedHandle = ASC->OnGameplayEffectAppliedDelegateToSelf.AddUObject(this, &ThisClass::HandleEffectApplied);
+		ParriedHandle = ASC->GenericGameplayEventCallbacks.FindOrAdd(knightGameplayTags::Event_Parried).AddUObject(this, &ThisClass::HandleParried);
+		KnockdownHandle = ASC->RegisterGameplayTagEvent(knightGameplayTags::State_HitReact_Knockdown, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &ThisClass::HandleKnockdownChanged);
+		EnragedHandle = ASC->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &ThisClass::HandleEnragedChanged);
+		ApplyAllowTags(AttackAllowTags);
+		SetLastStandEnabled(bLastStandOnStart);
+	}
+	BindPlayer();
+
+	if (bFrozen)
+	{
+		if (AActor* const Owner = GetOwner(); Owner && Owner->CustomTimeDilation != 0.f)
+		{
+			Owner->CustomTimeDilation = 0.f;
+		}
+	}
+}
+
+void UknightTutorialMonsterComponent::BindPlayer()
+{
+	const APawn* const Player = UGameplayStatics::GetPlayerPawn(this, 0);
+	const UAbilitySystemComponent* const PlayerASC = Player ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player) : nullptr;
+	const UknightCoreAttributeSet* const PlayerSet = PlayerASC ? PlayerASC->GetSet<UknightCoreAttributeSet>() : nullptr;
+	if (PlayerSet == BoundPlayerSet.Get())
+	{
+		return;
+	}
+	if (const UknightCoreAttributeSet* const Old = BoundPlayerSet.Get())
+	{
+		Old->OnDamaged.Remove(PlayerDamagedHandle);
+	}
+	BoundPlayerSet = PlayerSet;
+	PlayerDamagedHandle = PlayerSet ? PlayerSet->OnDamaged.AddUObject(this, &ThisClass::HandlePlayerDamaged) : FDelegateHandle();
+}
+
+// ---- 명령 ----
+
+void UknightTutorialMonsterComponent::SetAIEnabled(bool bEnabled)
+{
+	bAIEnabled = bEnabled;
+	if (bFrozen)
+	{
+		return; // Resume이 bAIEnabled를 보고 다시 맞춘다.
+	}
+	AAIController* const Controller = GetMonster() ? Cast<AAIController>(GetMonster()->GetController()) : nullptr;
+	UBrainComponent* const Brain = Controller ? Controller->GetBrainComponent() : nullptr;
+	if (!Brain)
+	{
+		return;
+	}
+	if (bEnabled)
+	{
+		Brain->ResumeLogic(TutorialFreezeReason.ToString());
+	}
+	else
+	{
+		Controller->StopMovement();
+		Brain->PauseLogic(TutorialFreezeReason.ToString());
+	}
+}
+
+void UknightTutorialMonsterComponent::ApplyAllowTags(const FGameplayTagContainer& Tags)
+{
+	UAbilitySystemComponent* const ASC = GetASC();
+	if (!ASC)
+	{
+		return;
+	}
+	ASC->RemoveLooseGameplayTags(GrantedAllowTags);
+	GrantedAllowTags = Tags;
+	ASC->AddLooseGameplayTags(GrantedAllowTags);
+}
+
+void UknightTutorialMonsterComponent::SetAllowedAttacks(FGameplayTagContainer AllowTags)
+{
+	ApplyAllowTags(AllowTags);
+}
+
+void UknightTutorialMonsterComponent::AllowAllAttacks()
+{
+	ApplyAllowTags(AttackAllowTags);
+}
+
+bool UknightTutorialMonsterComponent::ForceAttack(TSubclassOf<UGameplayAbility> Attack)
+{
+	UAbilitySystemComponent* const ASC = GetASC();
+	const AknightMonsterCharacterBase* const Monster = GetMonster();
+	if (!ASC || !Attack || !Monster || Monster->IsDead())
+	{
+		return false;
+	}
+	// 자유 AI가 고른 공격이 진행 중이면 끊고 지정한 공격을 쓴다(실패 시 같은 공격 반복).
+	const FGameplayTagContainer AttackTags(knightGameplayTags::Ability_Attack);
+	ASC->CancelAbilities(&AttackTags);
+	const bool bActivated = ASC->TryActivateAbilityByClass(Attack);
+	UE_LOG(LogknightAI, Log, TEXT("%s: tutorial force attack %s -> %d"), *Monster->GetName(), *GetNameSafe(Attack), bActivated ? 1 : 0);
+	return bActivated;
+}
+
+void UknightTutorialMonsterComponent::EnterRage()
+{
+	UAbilitySystemComponent* const ASC = GetASC();
+	if (!ASC || ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	{
+		return;
+	}
+	bool bFound = false;
+	const float MaxRage = ASC->GetGameplayAttributeValue(UknightMonsterAttributeSet::GetMaxRageAttribute(), bFound);
+	const float Rage = ASC->GetGameplayAttributeValue(UknightMonsterAttributeSet::GetRageAttribute(), bFound);
+	// Rage가 가득 차면 몬스터가 반응(다운 등)이 끝나기를 기다렸다가 분노 효과를 건다(AknightMonsterCharacterBase::HandleRageMaxed).
+	ApplyAttributeDelta(ASC, UknightMonsterAttributeSet::GetRageAttribute(), FMath::Max(MaxRage - Rage, 1.f), GetOwner());
+}
+
+void UknightTutorialMonsterComponent::Freeze()
+{
+	AActor* const Owner = GetOwner();
+	if (bFrozen || !Owner)
+	{
+		return;
+	}
+	bFrozen = true;
+	// 히트스톱 중(1보다 훨씬 작음)에 멈췄으면 풀 때 1로 돌아간다.
+	FrozenRestoreDilation = Owner->CustomTimeDilation > 0.5f ? Owner->CustomTimeDilation : 1.f;
+	Owner->CustomTimeDilation = 0.f;
+	if (AAIController* const Controller = GetMonster() ? Cast<AAIController>(GetMonster()->GetController()) : nullptr)
+	{
+		Controller->StopMovement();
+		if (UBrainComponent* const Brain = Controller->GetBrainComponent())
+		{
+			Brain->PauseLogic(TutorialFreezeReason.ToString());
+		}
+	}
+}
+
+void UknightTutorialMonsterComponent::Resume()
+{
+	AActor* const Owner = GetOwner();
+	if (!bFrozen || !Owner)
+	{
+		return;
+	}
+	bFrozen = false;
+	Owner->CustomTimeDilation = FrozenRestoreDilation;
+	SetAIEnabled(bAIEnabled);
+}
+
+void UknightTutorialMonsterComponent::SetLastStandEnabled(bool bEnabled)
+{
+	bLastStand = bEnabled;
+	if (UAbilitySystemComponent* const ASC = GetASC())
+	{
+		ASC->SetLooseGameplayTagCount(knightTutorialMonsterTags::State_Monster_LastStand, bEnabled ? 1 : 0);
+	}
+}
+
+// ---- 이벤트 ----
+
+void UknightTutorialMonsterComponent::NotifyPausePoint(FName Point)
+{
+	OnPausePoint.Broadcast(CurrentAttackClass, Point);
+}
+
+void UknightTutorialMonsterComponent::HandleAbilityActivated(UGameplayAbility* Ability)
+{
+	if (!Ability || !Ability->GetAssetTags().HasTag(knightGameplayTags::Ability_Attack))
+	{
+		return;
+	}
+	CurrentAttack = Ability;
+	CurrentAttackClass = Ability->GetClass();
+	bCurrentAttackParried = false;
+	OnAttackStarted.Broadcast(CurrentAttackClass);
+}
+
+void UknightTutorialMonsterComponent::HandleAbilityEnded(const FAbilityEndedData& Data)
+{
+	if (!Data.AbilityThatEnded || Data.AbilityThatEnded != CurrentAttack.Get())
+	{
+		return;
+	}
+	const TSubclassOf<UGameplayAbility> Ended = CurrentAttackClass;
+	const bool bParried = bCurrentAttackParried;
+	CurrentAttack.Reset();
+	CurrentAttackClass = nullptr;
+	bCurrentAttackParried = false;
+	OnAttackEnded.Broadcast(Ended, bParried);
+}
+
+void UknightTutorialMonsterComponent::HandleParried(const FGameplayEventData* Payload)
+{
+	bCurrentAttackParried = true;
+	OnPerfectGuarded.Broadcast(CurrentAttackClass);
+}
+
+void UknightTutorialMonsterComponent::HandlePlayerDamaged(AActor* Instigator, AActor* Causer, const FGameplayEffectSpec* Spec, float Magnitude, float OldValue, float NewValue)
+{
+	AActor* const Owner = GetOwner();
+	if (Owner && (Instigator == Owner || Causer == Owner))
+	{
+		OnPlayerHit.Broadcast(CurrentAttackClass);
+	}
+}
+
+void UknightTutorialMonsterComponent::HandleKnockdownChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount > 0)
+	{
+		OnGroggyStart.Broadcast();
+	}
+	else
+	{
+		OnGroggyEnd.Broadcast();
+	}
+}
+
+void UknightTutorialMonsterComponent::HandleEnragedChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount > 0)
+	{
+		OnRageStart.Broadcast();
+	}
+}
+
+void UknightTutorialMonsterComponent::HandleEffectApplied(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle)
+{
+	const UAbilitySystemComponent* const ASC = GetASC();
+	if (!bLastStand || !ASC)
+	{
+		return;
+	}
+	if (bExhaustedForFinish)
+	{
+		const UGameplayAbility* const SourceAbility = Spec.GetEffectContext().GetAbility();
+		const bool bFinisher = !FinishAbilityClass || (SourceAbility && SourceAbility->IsA(FinishAbilityClass));
+		const APawn* const Instigator = Cast<APawn>(Spec.GetEffectContext().GetOriginalInstigator());
+		if (bFinisher && Instigator && Instigator->IsPlayerControlled())
+		{
+			// 효과 적용 알림 안에서 다른 효과를 걸지 않고 다음 틱에 마무리한다.
+			bExhaustedForFinish = false;
+			TWeakObjectPtr<AActor> WeakKiller = Spec.GetEffectContext().GetOriginalInstigator();
+			GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, WeakKiller]()
+			{
+				Finish(WeakKiller.Get());
+			}));
+		}
+		return;
+	}
+	bool bFound = false;
+	if (ASC->GetGameplayAttributeValue(UknightCoreAttributeSet::GetHealthAttribute(), bFound) <= 1.f && bFound)
+	{
+		EnterExhausted();
+	}
+}
+
+void UknightTutorialMonsterComponent::EnterExhausted()
+{
+	UAbilitySystemComponent* const ASC = GetASC();
+	const AknightMonsterCharacterBase* const Monster = GetMonster();
+	if (bExhaustedForFinish || !ASC || !Monster)
+	{
+		return;
+	}
+	bExhaustedForFinish = true;
+	const UknightMonsterDefinition* const Definition = Monster->GetMonsterDefinition();
+	const TSubclassOf<UGameplayEffect> Effect = ExhaustEffectOverride ? ExhaustEffectOverride
+		: (Definition ? Definition->ExhaustEffect : TSubclassOf<UGameplayEffect>());
+	if (Effect)
+	{
+		ASC->ApplyGameplayEffectToSelf(Effect->GetDefaultObject<UGameplayEffect>(), 1.f, ASC->MakeEffectContext());
+	}
+	UE_LOG(LogknightAI, Log, TEXT("%s: tutorial last stand -> exhausted (effect %s)."), *Monster->GetName(), *GetNameSafe(Effect));
+	OnExhausted.Broadcast();
+}
+
+void UknightTutorialMonsterComponent::Finish(AActor* Killer)
+{
+	UAbilitySystemComponent* const ASC = GetASC();
+	if (!ASC)
+	{
+		return;
+	}
+	SetLastStandEnabled(false);
+	bool bFound = false;
+	const float Health = ASC->GetGameplayAttributeValue(UknightCoreAttributeSet::GetHealthAttribute(), bFound);
+	ApplyAttributeDelta(ASC, UknightCoreAttributeSet::GetDamageAttribute(), Health + 1.f, Killer);
+}
+
+void UknightTutorialMonsterComponent::HandleDefeated(AknightMonsterCharacterBase* Monster, AActor* Killer)
+{
+	if (bFrozen)
+	{
+		Resume();
+	}
+	OnDied.Broadcast();
+}

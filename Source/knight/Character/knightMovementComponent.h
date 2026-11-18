@@ -112,6 +112,16 @@ public:
 	virtual float GetMaxSpeed() const override;
 	virtual float GetMaxAcceleration() const override;
 
+	/**
+	 * 몬스터 몸에 밀려나는 동안 이동 입력을 잠깐 막는다(몬스터 밀어내기 컴포넌트가 밀어내는 프레임마다 부른다).
+	 * Seconds 동안 OutDirection 반대쪽(몸 쪽)으로 가는 입력은 버리고, 나머지 입력에는 InputScale을 곱한다(0 = 못 움직임, 1 = 그대로).
+	 * 밀리는 중에 계속 움직이면 다시 파고들어 떨리기 때문이다.
+	 */
+	void BlockMoveInput(const FVector& OutDirection, float Seconds, float InputScale);
+	virtual FVector ConstrainInputAcceleration(const FVector& InputAcceleration) const override;
+	/** 입력이 막힌 동안에도 캐릭터는 누른 방향(막기 전 입력)을 보게 한다. 안 그러면 몸 쪽 입력이 지워져 몬스터를 바라보지 못한다. */
+	virtual FRotator ComputeOrientToMovementRotation(const FRotator& CurrentRotation, float DeltaTime, FRotator& DeltaRotation) const override;
+
 	/** 착지 후딜레이(LandingActionDelay) 중인지. 점프·구르기·공격 어빌리티가 발동 조건에서 본다. */
 	bool IsInLandingActionDelay() const;
 
@@ -333,6 +343,13 @@ protected:
 	float StopBrakingDeceleration = 600.f;
 
 private:
+	/** BlockMoveInput: 밀려나는 방향, 풀리는 시각(월드 시간), 남기는 입력 비율. */
+	FVector BlockedOutDirection = FVector::ZeroVector;
+	double BlockedInputUntil = -1.0;
+	float BlockedInputScale = 1.f;
+	/** 막기 전의 이동 입력(가속도). 막힌 동안 바라보는 방향에 쓴다. */
+	mutable FVector BlockedRawInput = FVector::ZeroVector;
+
 	bool bWantsToRun = false;
 	int32 MoveInputLockCount = 0;
 	int32 RunLockCount = 0;

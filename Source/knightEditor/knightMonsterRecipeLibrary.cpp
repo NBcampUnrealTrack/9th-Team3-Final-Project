@@ -24,6 +24,7 @@
 #include "Animation/knightAnimNode_WingClearance.h"
 #include "Animation/knightAnimNotifyState_MeleeTrace.h"
 #include "Animation/knightAnimNotifyState_PlayRate.h"
+#include "Tutorial/knightAnimNotify_TutorialPausePoint.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
 #include "Components/CapsuleComponent.h"
@@ -459,8 +460,42 @@ namespace knightRecipe
 	TSubclassOf<UGameplayAbility> BuildAttackAbility(FContext& Context, const FknightRecipeAttack& Attack)
 	{
 		const FString Name = FString::Printf(TEXT("%s_%s"), *Context.Prefix, *Attack.Name.ToString());
-		UAnimMontage* const Montage = BuildMontage(Context, TEXT("AM_") + Name, TArray<UAnimSequence*>{ Attack.Animation.Get() }, false, true, Attack.PlayRateWindows,
+		TArray<UAnimSequence*> Sequences{ Attack.Animation.Get() };
+		for (UAnimSequence* const Follow : Attack.FollowAnimations)
+		{
+			if (Follow)
+			{
+				Sequences.Add(Follow);
+			}
+		}
+		UAnimMontage* const Montage = BuildMontage(Context, TEXT("AM_") + Name, Sequences, false, true, Attack.PlayRateWindows,
 			Attack.Type == EknightRecipeAttackType::Melee ? TConstArrayView<FknightRecipeHitWindow>(Attack.HitWindows) : TConstArrayView<FknightRecipeHitWindow>());
+		if (Montage && Attack.BlendOutTime >= 0.f)
+		{
+			Montage->BlendOut.SetBlendTime(Attack.BlendOutTime);
+		}
+		if (Montage)
+		{
+			// 튜토리얼 일시정지 지점도 판정처럼 레시피 것으로 바꾼다.
+			Montage->Notifies.RemoveAll([](const FAnimNotifyEvent& Event)
+			{
+				return Event.Notify && Event.Notify->IsA<UknightAnimNotify_TutorialPausePoint>();
+			});
+			for (const FknightRecipePausePoint& Pause : Attack.PausePoints)
+			{
+				UknightAnimNotify_TutorialPausePoint* const Notify = NewObject<UknightAnimNotify_TutorialPausePoint>(Montage, NAME_None, RF_Transactional);
+				Notify->Point = Pause.Point;
+				FAnimNotifyEvent& Event = Montage->Notifies.AddDefaulted_GetRef();
+				Event.NotifyName = FName(*Notify->GetNotifyName());
+				Event.Notify = Notify;
+				Event.Link(Montage, Pause.Time);
+				Event.TriggerTimeOffset = GetTriggerTimeOffsetForType(Montage->CalculateOffsetForNotify(Pause.Time));
+				Event.TrackIndex = FindOrAddNotifyTrack(Montage, TEXT("Tutorial"));
+				Event.Guid = FGuid::NewGuid();
+			}
+			Montage->SortNotifies();
+			Montage->RefreshCacheData();
+		}
 
 		UClass* const Parent = Attack.Type == EknightRecipeAttackType::Melee ? UknightGameplayAbility_MonsterMeleeAttack::StaticClass()
 			: UknightGameplayAbility_MonsterAreaAttack::StaticClass();
@@ -499,6 +534,9 @@ namespace knightRecipe
 			SetValue<float>(CDO, TEXT("LungeReach"), Attack.LungeReach, Log);
 			SetValue<float>(CDO, TEXT("LungeStartTime"), Attack.LungeStartTime, Log);
 			SetValue<float>(CDO, TEXT("LungeEndTime"), Attack.LungeEndTime, Log);
+			SetValue<float>(CDO, TEXT("RecoilDistance"), Attack.RecoilDistance, Log);
+			SetValue<float>(CDO, TEXT("RecoilStartTime"), Attack.RecoilStartTime, Log);
+			SetValue<float>(CDO, TEXT("RecoilEndTime"), Attack.RecoilEndTime, Log);
 		}
 
 		FGameplayTagContainer AbilityTags(Tag(TEXT("Ability.Attack")));
@@ -581,9 +619,22 @@ namespace knightRecipe
 		const FknightRecipeReactions& Reactions = Context.Recipe->Reactions;
 		const FString& Prefix = Context.Prefix;
 
-		if (UAnimMontage* const Hit = BuildMontage(Context, FString::Printf(TEXT("AM_%s_Hit"), *Prefix), Reactions.Hit))
+		UAnimMontage* const Hit = Reactions.Hit
+			? BuildMontage(Context, FString::Printf(TEXT("AM_%s_Hit"), *Prefix), TArray<UAnimSequence*>{ Reactions.Hit.Get() }, false, true, Reactions.HitPlayRateWindows)
+			: nullptr;
+		if (Hit)
 		{
-			const float StaggerTime = Reactions.StaggerTime > 0.f ? Reactions.StaggerTime : Hit->GetPlayLength();
+			// 속도 구간이 있으면 몽타주 길이가 아니라 실제로 재생되는 시간만큼 버틴다.
+			float HitRealTime = Hit->GetPlayLength();
+			for (const FknightRecipePlayRateWindow& Window : Reactions.HitPlayRateWindows)
+			{
+				const float Span = FMath::Clamp(Window.End, 0.f, Hit->GetPlayLength()) - FMath::Clamp(Window.Start, 0.f, Hit->GetPlayLength());
+				if (Span > 0.f && Window.PlayRate > 0.f)
+				{
+					HitRealTime += Span / Window.PlayRate - Span;
+				}
+			}
+			const float StaggerTime = Reactions.StaggerTime > 0.f ? Reactions.StaggerTime : HitRealTime;
 			FReactionSettings Parried;
 			Parried.Name = TEXT("Parried");
 			Parried.StateTag = Tag(TEXT("State.HitReact.Stagger"));
@@ -610,7 +661,7 @@ namespace knightRecipe
 			Down.Name = TEXT("Down");
 			Down.StateTag = Tag(TEXT("State.HitReact.Knockdown"));
 			Down.HoldTime = Reactions.DownTime;
-			Down.HoldMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_Down"), *Prefix), DownSequences, true, true);
+			Down.HoldMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_Down"), *Prefix), DownSequences, true, true, Reactions.DownPlayRateWindows);
 			Down.RecoverMontage = BuildRangeMontage(Context, FString::Printf(TEXT("AM_%s_GetUp"), *Prefix), Reactions.GetUp, Reactions.GetUpStartTime, 0.f);
 			Down.RecoverTime = Down.RecoverMontage ? Down.RecoverMontage->GetPlayLength() : 1.f;
 			// 일어나는 동안에만 노출되는 약점(잔향 가슴)의 ExposedTags가 읽는다.
@@ -634,7 +685,9 @@ namespace knightRecipe
 			Exhaust.Name = TEXT("Exhaust");
 			// 탈진 태그는 GE가 붙이므로 따로 상태 태그를 걸지 않는다. Reacting만으로 행동을 멈춘다.
 			Exhaust.StateTag = FGameplayTag();
-			Exhaust.HoldMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_Exhaust"), *Prefix), ExhaustSequences, true, true);
+			// 탈진도 같은 시작 애니(주저앉기)를 쓰면 다운과 같은 속도 구간을 넣는다.
+			Exhaust.HoldMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_Exhaust"), *Prefix), ExhaustSequences, true, true,
+				Reactions.ExhaustStart == Reactions.DownStart ? TConstArrayView<FknightRecipePlayRateWindow>(Reactions.DownPlayRateWindows) : TConstArrayView<FknightRecipePlayRateWindow>());
 			Exhaust.RecoverMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_ExhaustEnd"), *Prefix), Reactions.ExhaustEnd);
 			Exhaust.RecoverTime = Exhaust.RecoverMontage ? Exhaust.RecoverMontage->GetPlayLength() : 0.5f;
 			// 일어서기가 탈진 시간 안에 끝나게 유지 시간을 그만큼 줄인다.
@@ -649,7 +702,8 @@ namespace knightRecipe
 			FReactionSettings Engage;
 			Engage.Name = TEXT("EngageRoar");
 			Engage.StateTag = Tag(TEXT("State.SuperArmor"));
-			Engage.HoldTime = Roar->GetPlayLength();
+			Roar->RateScale = Reactions.RoarPlayRate;
+			Engage.HoldTime = Roar->GetPlayLength() / Reactions.RoarPlayRate;
 			Engage.HoldMontage = Roar;
 			Engage.TriggerTag = Tag(TEXT("Event.Monster.Engaged"));
 			OutAbilities.Add(BuildReactionAbility(Context, Engage));
@@ -660,7 +714,8 @@ namespace knightRecipe
 			FReactionSettings Enrage;
 			Enrage.Name = TEXT("EnrageRoar");
 			Enrage.StateTag = Tag(TEXT("State.SuperArmor"));
-			Enrage.HoldTime = EnrageStart->GetPlayLength();
+			EnrageStart->RateScale = Reactions.RoarPlayRate;
+			Enrage.HoldTime = EnrageStart->GetPlayLength() / Reactions.RoarPlayRate;
 			Enrage.HoldMontage = EnrageStart;
 			Enrage.TriggerTag = Tag(TEXT("State.Monster.Enraged"));
 			Enrage.TriggerSource = EGameplayAbilityTriggerSource::OwnedTagAdded;
@@ -1331,7 +1386,12 @@ TArray<FString> UknightMonsterRecipeLibrary::ValidateMonsterRecipe(const Uknight
 			}
 		}
 		CheckSequence(Attack.Animation, Label, true);
-		const float Length = Attack.Animation ? Attack.Animation->GetPlayLength() : 0.f;
+		float Length = Attack.Animation ? Attack.Animation->GetPlayLength() : 0.f;
+		for (const UAnimSequence* const Follow : Attack.FollowAnimations)
+		{
+			CheckSequence(Follow, Label, false);
+			Length += Follow ? Follow->GetPlayLength() : 0.f;
+		}
 		auto CheckWindow = [&](float Start, float End, const TCHAR* Kind)
 		{
 			if (End <= Start)

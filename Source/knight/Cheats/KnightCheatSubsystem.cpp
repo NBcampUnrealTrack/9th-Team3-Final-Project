@@ -207,12 +207,14 @@ bool UKnightCheatSubsystem::ExecuteCommand(const FString& Command, FText& OutFee
 	}
 	UknightProgressionSubsystem* const Progression = GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>();
 	int32 MaterialKinds = 0;
-	if (!Progression || !Progression->GrantCheatResources(MaterialKinds))
+	int32 SocketKinds = 0;
+	if (!Progression || !Progression->GrantCheatResources(MaterialKinds, &SocketKinds))
 	{
 		OutFeedback = LOCTEXT("GrantBlocked", "지급할 수 없습니다. 저장 상태와 아이템 데이터를 확인하세요.");
 		return false;
 	}
-	OutFeedback = FText::Format(LOCTEXT("Granted", "돈 999,999 및 소재 {0}종 각 99개 지급"), FText::AsNumber(MaterialKinds));
+	OutFeedback = FText::Format(LOCTEXT("GrantedWithSockets", "돈 999,999 · 소재 {0}종 각 99개 · 소켓 {1}종 각 1개 지급"),
+		FText::AsNumber(MaterialKinds), FText::AsNumber(SocketKinds));
 	return true;
 }
 

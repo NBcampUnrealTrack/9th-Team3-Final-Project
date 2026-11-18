@@ -424,3 +424,39 @@ void UknightMovementComponent::SyncMovementTags() const
 	ASC->SetLooseGameplayTagCount(knightGameplayTags::State_Flying, IsInFlight() ? 1 : 0);
 	ASC->SetLooseGameplayTagCount(knightGameplayTags::State_Airborne, (IsInFlight() || IsFalling()) ? 1 : 0);
 }
+
+void UknightMovementComponent::BlockMoveInput(const FVector& OutDirection, float Seconds, float InputScale)
+{
+	const UWorld* const World = GetWorld();
+	BlockedOutDirection = OutDirection.GetSafeNormal2D();
+	BlockedInputUntil = World ? World->GetTimeSeconds() + Seconds : -1.0;
+	BlockedInputScale = FMath::Clamp(InputScale, 0.f, 1.f);
+}
+
+FVector UknightMovementComponent::ConstrainInputAcceleration(const FVector& InputAcceleration) const
+{
+	FVector Result = Super::ConstrainInputAcceleration(InputAcceleration);
+	BlockedRawInput = Result;
+	const UWorld* const World = GetWorld();
+	if (World && World->GetTimeSeconds() < BlockedInputUntil && !BlockedOutDirection.IsNearlyZero())
+	{
+		// 몸 쪽으로 가는 성분은 버리고, 남은 입력은 줄인다.
+		const float Along = FVector::DotProduct(Result, BlockedOutDirection);
+		if (Along < 0.f)
+		{
+			Result -= BlockedOutDirection * Along;
+		}
+		Result *= BlockedInputScale;
+	}
+	return Result;
+}
+
+FRotator UknightMovementComponent::ComputeOrientToMovementRotation(const FRotator& CurrentRotation, float DeltaTime, FRotator& DeltaRotation) const
+{
+	const UWorld* const World = GetWorld();
+	if (World && World->GetTimeSeconds() < BlockedInputUntil && BlockedRawInput.SizeSquared2D() > UE_KINDA_SMALL_NUMBER)
+	{
+		return BlockedRawInput.GetSafeNormal2D().Rotation();
+	}
+	return Super::ComputeOrientToMovementRotation(CurrentRotation, DeltaTime, DeltaRotation);
+}
