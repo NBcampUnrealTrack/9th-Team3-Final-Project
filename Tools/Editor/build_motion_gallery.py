@@ -11,8 +11,6 @@
   한 바퀴마다 정면에서 한 대씩 친다 → 막기 이펙트, 패링 불꽃, 반격(정면으로 나간다).
 - 플레이어용 허수아비 잔열(태그 GalleryPlayerDummy)은 공격 줄 '짧은 차지' 앞, 그 나이트들이 닿지 않을 만큼 떨어진 곳.
   감독이 몬스터 AI를 멈추고 체력을 채운다.
-- 밀어내기 시험용 잔열(태그 GalleryPushTest)은 플레이어 시작 자리 뒤 빈 곳. 감독이 PUSH_TEST_MONTAGES의 동작을 차례로 되풀이시킨다
-  (판정·소리 없이 몸만 움직임). 몸 옆에 서서 밀려나는 느낌을 본다.
 다시 돌리면 이 스크립트가 놓은 액터(태그 MotionGallery)를 지우고 새로 놓은 뒤 맵을 저장한다. 결과: 로그 MOTION_GALLERY
 
 줄 구성은 ROWS를 고친다(줄마다 동작 묶음 사이 간격도 정한다). 단계 도우미: tap(태그, 누르는 시간), press/release(태그, 뒤 기다림), wait(초),
@@ -204,24 +202,6 @@ for r, (row_name, motions, group) in enumerate(ROWS):
 DUMMY = unreal.Vector(400.0 - DUMMY_GAP, sum(dummy_y) / max(len(dummy_y), 1), 0.0)
 DUMMY_YAW = math.degrees(math.atan2(0.0 - DUMMY.y, -900.0 - DUMMY.x))
 
-# 양손 콤보 비교(팀 확인용, #708): 플레이어용 잔열 옆(-Y 쪽)에 나란히.
-# GA_Knight_Attack_1~4의 양손 무작위 목록이 [현재, F안, J안, K안, L안]이고 bRandomMontagesShowcaseOnly라 전시 나이트만 ShowcaseRandomIndex로 고른다
-# (플레이어는 정해진 몽타주, 감독 디테일 '플레이어 콤보'나 콘솔 knight.Player.ComboVariant N으로 바꿔 쳐 볼 수 있다).
-# 목록 몽타주는 모두 v2 폴더(쿠킹 대상)여야 한다. 팀 확인이 끝나면 목록을 비우고 이 줄을 뺀다.
-COMPARE_COMBOS = [("현재 01·06·11·점프 내려찍기", 0), ("F안 01·02·07·Charge_01", 1),
-                  ("J안 01·06·02·11", 2), ("K안 01·14·03·11", 3), ("L안 01·06·03·11", 4)]
-COMPARE_GAP = 450.0
-for i, (name, index) in enumerate(COMPARE_COMBOS):
-    entries.append(entry_text("비교 " + name, "{InputTag.Attack.Primary} ×4 (콤보 창마다)", DUMMY.x, DUMMY.y - 900.0 - i * COMPARE_GAP,
-                              180.0, False, short_tail(combo(4)), LOOP_GAP, ["ShowcaseRandomIndex=%d" % index]))
-signs.append('(Text="양손 콤보 비교",Offset=(X=%f,Y=%f,Z=420.000000))' % (DUMMY.x, DUMMY.y - 900.0 - len(COMPARE_COMBOS) * COMPARE_GAP))
-
-# 밀어내기 시험(#695): 플레이어 시작 자리(-900, 0) 뒤 빈 곳에 잔열 하나. 플레이어 시작 자리를 본다.
-PUSH_TEST = unreal.Vector(-3600.0, 0.0, 0.0)
-PUSH_TEST_MONTAGES = ["/Game/Knight/Creatures/Janyeol/Montages/AM_Janyeol_TurnSwipe", "/Game/Knight/Creatures/Janyeol/Montages/AM_Janyeol_SlamBoth",
-                      "/Game/Knight/Creatures/Janyeol/Montages/AM_Janyeol_BodyDrop", "/Game/Knight/Creatures/Janyeol/Montages/AM_Janyeol_Tackle"]
-signs.append('(Text="밀어내기 시험",Offset=(X=%f,Y=%f,Z=420.000000))' % (PUSH_TEST.x + 1500.0, PUSH_TEST.y - 900.0))
-
 # --- 예전 소리 구역 방식이 켰던 사운드 클래스 설정을 되돌린다(이제 감독이 애니메이션 소리를 직접 끈다) ---
 sc = unreal.load_asset(SOUND_CLASS)
 props = sc.get_editor_property("properties")
@@ -267,8 +247,6 @@ spawn(unreal.PlayerStart, unreal.Vector(-900.0, 0.0, 120.0), 0.0, "MotionGallery
 dummy = spawn(unreal.load_class(None, JANYEOL), DUMMY + unreal.Vector(0.0, 0.0, 250.0), DUMMY_YAW, "MotionGallery_Janyeol_Player")
 dummy.tags = [unreal.Name(TAG), unreal.Name("GalleryPlayerDummy")]  # 감독이 전시 표시를 붙이지 않는다(게임과 같은 손맛)
 vs = spawn(unreal.load_class(None, JANYEOL), VS_CENTER + unreal.Vector(0.0, 0.0, 250.0), 180.0, "MotionGallery_Janyeol_Hidden")
-push = spawn(unreal.load_class(None, JANYEOL), PUSH_TEST + unreal.Vector(0.0, 0.0, 250.0), 0.0, "MotionGallery_Janyeol_PushTest")
-push.tags = [unreal.Name(TAG), unreal.Name("GalleryPushTest")]
 vs.set_actor_hidden_in_game(True)
 vs.set_is_temporarily_hidden_in_editor(True)  # 에디터 화면에서도 숨긴다(이번 세션만, 아웃라이너 눈 아이콘으로 다시 보임)
 director = spawn(unreal.knightMotionGalleryDirector, unreal.Vector(0.0, 0.0, 0.0), 0.0, "MotionGallery_Director")
@@ -278,9 +256,9 @@ ok = [lib.import_object_property(director, "KnightClass", '"%s"' % KNIGHT),
       lib.import_object_property(director, "LabelFont", '"%s"' % FONT),
       lib.import_object_property(director, "Entries", "(" + ",".join(entries) + ")"),
       lib.import_object_property(director, "Signs", "(" + ",".join(signs) + ")"),
-      lib.import_object_property(director, "PushTestMontages", "(" + ",".join('"%s.%s"' % (m, m.split("/")[-1]) for m in PUSH_TEST_MONTAGES) + ")"),
-      # 플레이어 콤보 후보(디테일 '플레이어 콤보' → 콘솔 knight.Player.ComboVariant): 콤보 비교 줄과 같은 순서
-      lib.import_object_property(director, "PlayerComboVariantNames", "(" + ",".join('"%s"' % n for n, _ in COMPARE_COMBOS) + ")")]
+      # 밀어내기 시험·양손 콤보 비교는 끝나서 비운다(감독 기능은 남겨 둠)
+      lib.import_object_property(director, "PushTestMontages", "()"),
+      lib.import_object_property(director, "PlayerComboVariantNames", "()")]
 saved = unreal.EditorLoadingAndSavingUtils.save_current_level()
 unreal.log_warning("MOTION_GALLERY entries=%d signs=%d director_ok=%s floor=%s sound_class_restored=%s saved=%s dummy=%s" % (
     len(entries), len(signs), ok, floor_done, sc_restored, saved, DUMMY))

@@ -27,6 +27,10 @@
 #include "Monster/knightMonsterCharacterBase.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_Damage.h"
 #include "Combat/knightCombatLibrary.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Item/knightItemDefinitions.h"
+#include "Item/knightPartsComponent.h"
 #include "System/knightGameplayTags.h"
 #include "TimerManager.h"
 #include "knightDev.h"
@@ -248,6 +252,7 @@ void AknightMotionGalleryDirector::SpawnRunners()
 		Pawn->Tags.Append(Entry.SpawnTags);
 		// 전시 표시: 화면 흔들림·히트 스톱을 내지 않고, '고른 동작만 재생'이 아니면 소리도 내지 않는다.
 		AddShowcaseTags(*Pawn);
+		ApplyShowcaseSetupTags(*Pawn);
 		Runner.Start = Start;
 		Runner.Phase = EPhase::Starting;
 		Runner.PhaseEndTime = World->GetTimeSeconds() + 0.5;
@@ -797,6 +802,86 @@ void AknightMotionGalleryDirector::AddShowcaseTags(AActor& Actor) const
 	else
 	{
 		Actor.Tags.Remove(UknightCombatLibrary::ShowcaseMutedTag);
+	}
+}
+
+void AknightMotionGalleryDirector::ApplyShowcaseSetupTags(APawn& Pawn) const
+{
+	ACharacter* const Character = Cast<ACharacter>(&Pawn);
+	USkeletalMeshComponent* const Body = Character ? Character->GetMesh() : nullptr;
+	// 태그 순서와 상관없이 애니 BP → 변수 → 장비 → 무기 메시 순서로 적용한다.
+	auto FindValue = [&Pawn](const TCHAR* Prefix, TArray<FString>& OutValues)
+	{
+		for (const FName& Tag : Pawn.Tags)
+		{
+			FString Text = Tag.ToString();
+			if (Text.RemoveFromStart(Prefix))
+			{
+				OutValues.Add(Text);
+			}
+		}
+	};
+	TArray<FString> AnimClasses, AnimVectors, Equips, WeaponMeshes;
+	FindValue(TEXT("ShowcaseAnimClass="), AnimClasses);
+	FindValue(TEXT("ShowcaseAnimVector="), AnimVectors);
+	FindValue(TEXT("ShowcaseEquip="), Equips);
+	FindValue(TEXT("ShowcaseWeaponMesh="), WeaponMeshes);
+
+	if (Body && !AnimClasses.IsEmpty())
+	{
+		if (UClass* const AnimClass = LoadClass<UAnimInstance>(nullptr, *AnimClasses[0]))
+		{
+			Body->SetAnimInstanceClass(AnimClass);
+		}
+		else
+		{
+			UE_LOG(LogknightDev, Warning, TEXT("MotionGallery: 애니 BP를 못 찾았습니다: %s"), *AnimClasses[0]);
+		}
+	}
+	if (UAnimInstance* const Anim = Body ? Body->GetAnimInstance() : nullptr)
+	{
+		for (const FString& Text : AnimVectors)
+		{
+			FString Name, Numbers;
+			TArray<FString> Parts;
+			if (!Text.Split(TEXT("="), &Name, &Numbers) || Numbers.ParseIntoArray(Parts, TEXT(",")) != 3)
+			{
+				continue;
+			}
+			const FStructProperty* const Property = FindFProperty<FStructProperty>(Anim->GetClass(), *Name);
+			if (Property && Property->Struct == TBaseStructure<FVector>::Get())
+			{
+				*Property->ContainerPtrToValuePtr<FVector>(Anim) = FVector(FCString::Atod(*Parts[0]), FCString::Atod(*Parts[1]), FCString::Atod(*Parts[2]));
+			}
+			else
+			{
+				UE_LOG(LogknightDev, Warning, TEXT("MotionGallery: %s에 벡터 변수 %s가 없습니다."), *GetNameSafe(Anim->GetClass()), *Name);
+			}
+		}
+	}
+	if (UknightPartsComponent* const Parts = Pawn.FindComponentByClass<UknightPartsComponent>())
+	{
+		for (const FString& Path : Equips)
+		{
+			const UknightPartItemDefinition* const Part = LoadObject<UknightPartItemDefinition>(nullptr, *Path);
+			if (!Part || !Parts->EquipPart(Part, 0))
+			{
+				UE_LOG(LogknightDev, Warning, TEXT("MotionGallery: %s를 입히지 못했습니다."), *Path);
+			}
+		}
+	}
+	if (!WeaponMeshes.IsEmpty())
+	{
+		UStaticMesh* const NewMesh = LoadObject<UStaticMesh>(nullptr, *WeaponMeshes[0]);
+		TArray<UStaticMeshComponent*> Meshes;
+		Pawn.GetComponents<UStaticMeshComponent>(Meshes);
+		for (UStaticMeshComponent* const Mesh : Meshes)
+		{
+			if (NewMesh && Mesh->GetAttachSocketName() == TEXT("weapon_r"))
+			{
+				Mesh->SetStaticMesh(NewMesh);
+			}
+		}
 	}
 }
 
