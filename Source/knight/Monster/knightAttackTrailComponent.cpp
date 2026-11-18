@@ -10,6 +10,8 @@
 #include "Engine/World.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
 #include "PrimitiveSceneProxy.h"
 #include "SceneInterface.h"
 #include "SceneManagement.h"
@@ -150,6 +152,84 @@ void UknightAttackTrailComponent::Start(USkeletalMeshComponent* InSource, const 
 void UknightAttackTrailComponent::Stop()
 {
 	bEmitting = false;
+	if (AknightClawGouge* const Existing = Gouge.Get())
+	{
+		Existing->Finish();
+	}
+	Gouge.Reset();
+}
+
+void UknightAttackTrailComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
+{
+	Stop();
+	Super::OnComponentDestroyed(bDestroyingHierarchy);
+}
+
+void UknightAttackTrailComponent::UpdateGround(const FVector& Tip, const FVector& PrevTip)
+{
+	if (Settings.GroundContactHeight <= 0.f || (Settings.Gouge.Width <= 0.f && !Settings.SparkEffect))
+	{
+		return;
+	}
+	const FVector Move = Tip - PrevTip;
+	UWorld* const World = GetWorld();
+	if (!World || Move.SizeSquared() < 1.f)
+	{
+		return;
+	}
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(knightClawGround), false);
+	if (const USkeletalMeshComponent* const Mesh = Source.Get())
+	{
+		Query.AddIgnoredActor(Mesh->GetOwner());
+	}
+	FHitResult Hit;
+	const FVector Up = FVector::UpVector;
+	if (!World->LineTraceSingleByObjectType(Hit, Tip + Up * 300.f, Tip - Up * (Settings.GroundContactHeight + 300.f),
+		FCollisionObjectQueryParams(ECC_WorldStatic), Query))
+	{
+		return;
+	}
+	// 바닥보다 높이 떠 있으면 긁지 않은 것이다(Tip이 바닥 아래로 파고든 경우도 닿은 것으로 본다).
+	if (Tip.Z - Hit.ImpactPoint.Z > Settings.GroundContactHeight)
+	{
+		return;
+	}
+	const FVector Normal = Hit.ImpactNormal.IsNearlyZero() ? Up : FVector(Hit.ImpactNormal);
+	const FVector Dir = FVector::VectorPlaneProject(Move, Normal).GetSafeNormal();
+
+	if (Settings.Gouge.Width > 0.f)
+	{
+		if (!Gouge.IsValid())
+		{
+			Gouge = AknightClawGouge::SpawnGouge(World, Settings.Gouge);
+		}
+		if (AknightClawGouge* const Existing = Gouge.Get())
+		{
+			Existing->AddPoint(Hit.ImpactPoint, Normal, Dir);
+		}
+	}
+
+	if (Settings.SparkEffect && Settings.SparkInterval > 0.f)
+	{
+		const float Step = Move.Size();
+		SparkTravel += Step;
+		// 지나온 길을 따라 SparkInterval마다 하나씩(한 프레임에 크게 움직여도 이어 보이게).
+		int32 Spawned = 0;
+		while (SparkTravel >= Settings.SparkInterval && Spawned < 8)
+		{
+			SparkTravel -= Settings.SparkInterval;
+			const float Alpha = Step > 0.f ? FMath::Clamp(1.f - SparkTravel / Step, 0.f, 1.f) : 1.f;
+			FVector At = FMath::Lerp(PrevTip, Tip, Alpha);
+			At.Z = FMath::Max(At.Z, Hit.ImpactPoint.Z + 10.f);
+			UNiagaraComponent* const Spark = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Settings.SparkEffect, At,
+				Dir.Rotation(), FVector(Settings.SparkScale), true, true, ENCPoolMethod::AutoRelease);
+			if (Spark && Settings.SparkColor.A > 0.f)
+			{
+				Spark->SetVariableLinearColor(TEXT("User.Color"), Settings.SparkColor);
+			}
+			++Spawned;
+		}
+	}
 }
 
 float UknightAttackTrailComponent::GetNow() const
@@ -300,6 +380,10 @@ void UknightAttackTrailComponent::TickComponent(float DeltaTime, ELevelTick Tick
 				Strength *= FMath::SmoothStep(Settings.MinSpeed, Settings.FullSpeed, Speed);
 			}
 		}
+		if (Samples.Num() > 0)
+		{
+			UpdateGround(Tip, Samples.Last().Tip);
+		}
 		if (Strength >= 0.f)
 		{
 			AddInBetweenSamples(Base, Tip, Now, Strength);
@@ -308,7 +392,7 @@ void UknightAttackTrailComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	}
 	else if (bEmitting)
 	{
-		bEmitting = false;
+		Stop();
 	}
 
 	// 뒤쪽 두 점이 모두 수명을 넘겼을 때만 지운다. 하나만 넘긴 점은 사라지는 끝을 이어 주는 데 쓴다.
