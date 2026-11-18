@@ -9,6 +9,10 @@
 #include "Menu/UI/KnightMainMenuWidget.h"
 #include "Menu/UI/KnightQuestMenuWidget.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
+#include "Quest/KnightQuestData.h"
+#include "Raid/knightRaidGameState.h"
+#include "Raid/knightRaidSubsystem.h"
+#include "Screens/knightRaidResultScreen.h"
 #include "Progression/knightSaveSubsystem.h"
 #include "Progression/knightProgressionSubsystem.h"
 #include "System/knightGameplayTags.h"
@@ -80,10 +84,17 @@ struct FPlayableTutorialRun
 	struct FCombatEvidence
 	{
 		TSet<FName> MonsterPatterns;
+		TArray<EknightRaidFinishStage> FinishStages;
+		float LethalElapsed = 0.f;
+		double DeathWorldTime = 0.;
 		int32 HeavyHits = 0;
 		bool bHeavyKill = false;
 	};
 	TSharedRef<FCombatEvidence> Combat = MakeShared<FCombatEvidence>();
+	int64 StartingMoney = 0, QuestGold = 0;
+	int32 DeathShotIndex = 0;
+	double ReportShownAt = -1., BannerAt = -1.;
+	bool bSawDeathShot = false, bCapturedBanner = false, bSawReport = false, bConfirmedReport = false;
 	bool bTunnelShot = false, bSawJump = false, bFeetShot = false, bFaceShot = false;
 	bool bClosed = false, bApproachChecked = false, bPageShot = false, bRepairShot = false;
 	FMapPlayerKeyArgs PrimaryMapping;
@@ -186,7 +197,7 @@ struct FPlayableTutorialRun
 		return true;
 	}
 
-	void ButtonClick(UButton& Button)
+	void ButtonClick(UWidget& Button)
 	{
 		const FGeometry& Geometry = Button.GetCachedGeometry();
 		SlateClick(Geometry.LocalToAbsolute(Geometry.GetLocalSize() * .5));
@@ -209,6 +220,12 @@ struct FPlayableTutorialRun
 		MaxApproachSpeed = NextHintSample = 0.;
 		Last = -1;
 		Combat = MakeShared<FCombatEvidence>();
+		auto* RaidState = W->GetGameState<AknightRaidGameState>();
+		if (RaidState)
+			RaidState->OnFinishStageChanged.AddLambda([Evidence = Combat](EknightRaidFinishStage Stage)
+			{
+				Evidence->FinishStages.Add(Stage);
+			});
 		ChargeUntil = NextCharge = NextLock = NextKit = 0.;
 		*PrimaryActivations = 0;
 		Pawn.GetAbilitySystemComponent()->AbilityActivatedCallbacks.AddLambda([Count = PrimaryActivations](UGameplayAbility* Ability)
@@ -228,7 +245,7 @@ struct FPlayableTutorialRun
 			}
 		});
 		if (const auto* Core = ASC->GetSet<UknightCoreAttributeSet>())
-			Core->OnDamaged.AddLambda([Evidence = Combat, Player = TWeakObjectPtr<AknightCharacter>(&Pawn)]
+			Core->OnDamaged.AddLambda([Evidence = Combat, Player = TWeakObjectPtr<AknightCharacter>(&Pawn), State = TWeakObjectPtr<AknightRaidGameState>(RaidState)]
 				(AActor* Instigator, AActor*, const FGameplayEffectSpec* Spec, float Damage, float OldHealth, float NewHealth)
 			{
 				if (Instigator != Player.Get() || !Spec) return;
@@ -239,6 +256,11 @@ struct FPlayableTutorialRun
 					if (NewHealth <= 0.f)
 					{
 						Evidence->bHeavyKill = true;
+						if (State.IsValid())
+						{
+							Evidence->LethalElapsed = State->GetElapsedRaidTime();
+							Evidence->DeathWorldTime = State->GetWorld()->GetTimeSeconds();
+						}
 						UE_LOG(LogTemp, Display, TEXT("FreeTutorial ordinary lethal hit: ability=%s chargedRelease=%d HP %.1f -> %.1f, heavyHits=%d"),
 							*GetNameSafe(Heavy->GetClass()), Heavy->IsChargedReleaseHit(), OldHealth, NewHealth, Evidence->HeavyHits);
 					}
@@ -464,6 +486,94 @@ struct FPlayableTutorialRun
 		else bRepairShot = true;
 	}
 
+	bool CheckSettlement(UWorld& World, AknightMonsterCharacterBase& Monster, UKnightGameFlowSubsystem& Flow, UknightProgressionSubsystem& Progress)
+	{
+		auto* State = World.GetGameState<AknightRaidGameState>();
+		auto* PC = World.GetFirstPlayerController();
+		if (!State || !PC || Combat->LethalElapsed <= 0.f || !FMath::IsNearlyEqual(State->GetElapsedRaidTime(), Combat->LethalElapsed, .002f))
+			return End(false, TEXT("raid clock was not captured/stopped at the lethal hit"));
+
+		const auto Stage = State->GetFinishStage();
+		auto* Report = Widget<UknightRaidResultScreen>(&World);
+		if (Stage == EknightRaidFinishStage::Slow && PC->GetViewTarget() && PC->GetViewTarget() != PC->GetPawn())
+		{
+			const auto* Anim = Monster.GetMesh()->GetAnimInstance();
+			const auto* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
+			static constexpr float ShotSamples[] = { .05f, .16f, .27f };
+			if (Montage && Montage->GetFName() == TEXT("AM_Minotaur_Death") && Anim->Montage_GetPosition(Montage) > 0.f
+				&& DeathShotIndex < UE_ARRAY_COUNT(ShotSamples) && World.GetTimeSeconds() - Combat->DeathWorldTime >= ShotSamples[DeathShotIndex]
+				&& !FScreenshotRequest::IsScreenshotRequested())
+			{
+				UE_LOG(LogTemp, Display, TEXT("TutorialResult real montage=%s camera=%s target=%s time=%.3f clock=%.4f"), *Montage->GetPathName(),
+					*PC->GetViewTarget()->GetName(), *Monster.GetName(), World.GetTimeSeconds() - Combat->DeathWorldTime, Combat->LethalElapsed);
+				if (!bSawDeathShot) Flow.SkipTutorial(); // A late console skip must never replace a confirmed kill.
+				bSawDeathShot = true;
+				const FString Name = DeathShotIndex == 0 ? TEXT("MinotaurDeath.png") : FString::Printf(TEXT("MinotaurDeath%d.png"), DeathShotIndex + 1);
+				FScreenshotRequest::RequestScreenshot(Out / Name, true, false);
+				++DeathShotIndex;
+			}
+		}
+		if (Stage == EknightRaidFinishStage::Banner && !bCapturedBanner)
+		{
+			if (BannerAt < 0.) BannerAt = World.GetTimeSeconds();
+			if (World.GetTimeSeconds() - BannerAt > 2. && !FScreenshotRequest::IsScreenshotRequested())
+			{
+				bCapturedBanner = true;
+				FScreenshotRequest::RequestScreenshot(Out / TEXT("KillBanner.png"), true, false);
+			}
+		}
+		if (Stage != EknightRaidFinishStage::Done)
+		{
+			if (Report && Report->IsActivated()) return End(false, TEXT("raid report opened before the finish presentation ended"));
+			return true;
+		}
+		if (!Report || !Report->IsActivated()) return true;
+		auto* Button = Cast<UCommonButtonBase>(Report->GetWidgetFromName(TEXT("Btn_Return")));
+		if (!Button || !Button->GetIsEnabled() || Button->GetCachedGeometry().GetLocalSize().IsNearlyZero()) return true;
+		if (bConfirmedReport || (bSawReport && World.GetTimeSeconds() - ReportShownAt < 22.)) return true;
+
+		const TArray<EknightRaidFinishStage> ExpectedStages = { EknightRaidFinishStage::Slow, EknightRaidFinishStage::Return,
+			EknightRaidFinishStage::Impact, EknightRaidFinishStage::Banner, EknightRaidFinishStage::Done };
+		FknightRaidResult Result;
+		if (Combat->FinishStages != ExpectedStages || !bSawDeathShot || !World.GetGameInstance()->GetSubsystem<UknightRaidSubsystem>()->GetLastResult(Result)
+			|| !Result.bSuccess || Result.StageId != TEXT("Stage_0004") || !Result.RunId.IsValid()
+			|| !FMath::IsNearlyEqual(Result.ElapsedTime, Combat->LethalElapsed, .002f) || Result.MoneyEarned != QuestGold
+			|| Progress.GetMoney() != StartingMoney + QuestGold || Progress.GetTutorialProgress() != EKnightTutorialProgress::Completed)
+			return End(false, FString::Printf(TEXT("invalid committed tutorial report: stages=%d montage=%d lethal=%.4f report=%.4f stage=%s award=%lld wallet=%lld"),
+				Combat->FinishStages.Num(), bSawDeathShot, Combat->LethalElapsed, Result.ElapsedTime, *Result.StageId.ToString(), Result.MoneyEarned, Progress.GetMoney()));
+		const auto* ClearTime = Cast<UTextBlock>(Report->GetWidgetFromName(TEXT("Txt_ClearTime")));
+		bool bVisibleGold = false;
+		const FString Amount = TEXT("+") + FText::AsNumber(QuestGold).ToString();
+		Report->WidgetTree->ForEachWidget([&](UWidget* Widget)
+		{
+			if (const auto* Line = Cast<UTextBlock>(Widget))
+			{
+				const FString Text = Line->GetText().ToString();
+				bVisibleGold |= Line->IsVisible() && Text.Contains(Amount) && (Text.Contains(TEXT("돈")) || Text.Contains(TEXT("골드")));
+			}
+		});
+		if (!ClearTime || !ClearTime->GetText().EqualTo(knightRaidTime::FormatClearTime(Combat->LethalElapsed)) || !bVisibleGold)
+			return End(false, TEXT("rendered report text does not match the clock at death and paid gold"));
+		if (!bSawReport)
+		{
+			bSawReport = true;
+			ReportShownAt = World.GetTimeSeconds();
+			FScreenshotRequest::RequestScreenshot(Out / TEXT("TutorialResult.png"), true, false);
+			UE_LOG(LogTemp, Display, TEXT("TutorialResult showing %s clock=%s paid=%lld wallet=%lld->%lld; withholding confirmation"),
+				*Report->GetClass()->GetPathName(), *ClearTime->GetText().ToString(), Result.MoneyEarned, StartingMoney, Progress.GetMoney());
+			Flow.CompleteTutorial(); // Duplicate completion after settlement may not pay or travel.
+		}
+		// Wait longer than the normal raid's 20s automatic return, still on the tutorial map.
+		if (!bConfirmedReport && World.GetTimeSeconds() - ReportShownAt >= 22. && !FScreenshotRequest::IsScreenshotRequested())
+		{
+			bConfirmedReport = true;
+			UE_LOG(LogTemp, Display, TEXT("TutorialResult after %.2fs without input still on %s; clock=%s wallet=%lld. Clicking %s."),
+				World.GetTimeSeconds() - ReportShownAt, *World.GetName(), *ClearTime->GetText().ToString(), Progress.GetMoney(), *Button->GetName());
+			ButtonClick(*Button);
+		}
+		return true;
+	}
+
 	bool Tick(float)
 	{
 		const double Real = FPlatformTime::Seconds();
@@ -476,14 +586,22 @@ struct FPlayableTutorialRun
 		if (F->IsTravelPending() || S->IsSaveInFlight() || Game->GetSubsystem<ULoadingScreenManager>()->GetLoadingScreenDisplayStatus()) return true;
 		if (Route == 0)
 		{
+			const auto* Catalog = UKnightQuestSettings::LoadCatalog();
+			const auto* Quest = Catalog ? Catalog->FindQuest(TEXT("Quest_0004")) : nullptr;
+			if (!Quest || Quest->MoneyReward <= 0) return End(false, TEXT("tutorial quest has no configured gold"));
+			QuestGold = Quest->MoneyReward;
 			if (bRead)
 			{
 				const auto Expected = bDeathCheck ? EKnightTutorialProgress::Skipped : EKnightTutorialProgress::Completed;
 				const bool bLoaded = S->DoesSlotExist(TEXT("Training")) && S->SelectSlot(TEXT("Training"));
+				UE_LOG(LogTemp, Display, TEXT("TutorialResult reloaded isolated Training wallet=%lld expected=%lld progress=%s"), P->GetMoney(),
+					bDeathCheck ? int64(0) : QuestGold, *UEnum::GetValueAsString(P->GetTutorialProgress()));
 				return End(bLoaded && P->GetTutorialProgress() == Expected && P->IsMaintenanceUnlocked() && !P->IsSocketUnlocked()
+					&& P->GetMoney() == (bDeathCheck ? 0 : QuestGold)
 					&& !P->IsQuestCompleted(TEXT("Quest_0001")), TEXT("read actual playthrough save in a fresh process and verify progression"));
 			}
 			if (S->DoesSlotExist(TEXT("Training")) || !S->SelectSlot(TEXT("Training"))) return End(false,TEXT("fresh isolated slot required"));
+			StartingMoney = P->GetMoney();
 			S->RequestSave(); ++Route; return true;
 		}
 		if (Route == 1) { if (F->RequestOpenMainMenu()) ++Route; return true; }
@@ -516,6 +634,7 @@ struct FPlayableTutorialRun
 			if (FScreenshotRequest::IsScreenshotRequested()) return true;
 			const auto Expected = bDeathCheck ? EKnightTutorialProgress::Skipped : EKnightTutorialProgress::Completed;
 			return End((bDeathCheck || (bClosed && bFeetShot && bFaceShot && bApproachChecked && Combat->MonsterPatterns.Num() >= 2 && Combat->bHeavyKill && *PrimaryActivations == 0))
+				&& (bDeathCheck ? !bSawReport : bConfirmedReport) && P->GetMoney() == StartingMoney + (bDeathCheck ? 0 : QuestGold)
 				&& P->GetTutorialProgress() == Expected && P->IsMaintenanceUnlocked() && !P->IsSocketUnlocked(),
 				bDeathCheck ? TEXT("lethal damage, fresh tunnel restart, skip persisted, return to hangar") : FString::Printf(TEXT("free fight complete from a normal heavy attack; AI patterns=%d, primary=%d, charged-weapon hits=%d; returned to hangar, completed policy"), Combat->MonsterPatterns.Num(), *PrimaryActivations, Combat->HeavyHits));
 		}
@@ -530,6 +649,7 @@ struct FPlayableTutorialRun
 		auto* Monster = Target.Get();
 		const auto Lesson = GM->GetLesson();
 		if (!Monster) return true;
+		if (!bDeathCheck && Combat->bHeavyKill) return CheckSettlement(*W, *Monster, *F, *P);
 		if (const auto Checked = CheckBriefing(W, GM, Pawn, Monster); Checked.IsSet()) return Checked.GetValue();
 		if (bDeathCheck && Lesson == EKnightLesson::Battle && !bLethalHit)
 		{

@@ -27,6 +27,7 @@
 #include "Raid/knightRaidGameMode.h"
 #include "Raid/knightRaidSubsystem.h"
 #include "Screens/knightPauseMenu.h"
+#include "Screens/knightRaidResultScreen.h"
 #include "Screens/knightConfirmModal.h"
 #include "Tutorial/KnightTutorialGameMode.h"
 #include "UnrealClient.h"
@@ -89,9 +90,12 @@ struct FKnightTutorialFlowCheck
 	}
 	void NoCombatChanges(UknightSaveGame* Save)
 	{
-		Check(Save->Money==Money && Save->ItemCounts.OrderIndependentCompareEqual(Items)
+		const auto* Catalog = UKnightQuestSettings::LoadCatalog();
+		const auto* Tutorial = Catalog ? Catalog->FindQuest(KnightProgressionIds::TutorialQuest) : nullptr;
+		const int64 Gold = Tutorial && Save->TutorialProgress == EKnightTutorialProgress::Completed ? Tutorial->MoneyReward : 0;
+		Check(Save->Money==Money+Gold && Save->ItemCounts.OrderIndependentCompareEqual(Items)
 			&& Save->StageRecords.IsEmpty() && Save->AppliedRaidRuns.IsEmpty() && Save->FirstDefeatedBossIds.IsEmpty()
-			&& !Save->CompletedQuestIds.Contains(TEXT("Quest_0001")), TEXT("no money/items/boss counters/normal clear changes"));
+			&& !Save->CompletedQuestIds.Contains(TEXT("Quest_0001")), TEXT("only normal tutorial completion pays quest gold; no items, boss counters or raid clear"));
 	}
 	bool Tick(float)
 	{
@@ -181,11 +185,16 @@ struct FKnightTutorialFlowCheck
 			Check(!Flow->CompleteTutorial() && !Flow->SkipTutorial() && !Flow->RequestOpenMainMenu() && !Saves->SelectSlot(TEXT("Other")),TEXT("pending transaction rejects duplicate finish/travel/profile switch"));
 			Check(!Progress->IsMaintenanceUnlocked() && !Progress->HasPassedTutorial() && !Progress->IsQuestCompleted(KnightProgressionIds::TutorialQuest),TEXT("live progress stays incomplete before save success")); break;
 		case 9:
+			Check(Saves->GetSaveGame()->Money == Money, TEXT("exhausted save retries discard the gold grant"));
 			Check(Flow->IsInTutorial() && Progress->RequiresTutorial() && !Progress->IsMaintenanceUnlocked() && !Flow->IsTutorialOutcomePending()
 				&& !Progress->IsQuestCompleted(KnightProgressionIds::TutorialQuest) && Saves->CanStartAtomicTransaction(),TEXT("exhausted save retries discard outcome, stay in map and permit retry"));
 			Check(Flow->CompleteTutorial(),TEXT("retry normal completion endpoint accepted")); break;
 		case 10:
-			if (!Menu) return true;
+			if (!Menu)
+			{
+				if (Widget<UknightRaidResultScreen>(World)) Flow->ConfirmTutorialResult();
+				return true;
+			}
 			Check(Progress->GetTutorialProgress()==EKnightTutorialProgress::Completed && Progress->HasPassedTutorial()
 				&& Progress->IsQuestCompleted(KnightProgressionIds::TutorialQuest),TEXT("saved Completed returns to lobby with consistent tutorial record"));
 			NoCombatChanges(Saves->GetSaveGame()); Gates(Flow,false);

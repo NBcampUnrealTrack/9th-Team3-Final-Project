@@ -19,6 +19,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Raid/knightRaidFinishPresentation.h"
+#include "Raid/knightRaidGameState.h"
 #include "TimerManager.h"
 #include "knight.h"
 
@@ -61,7 +63,20 @@ namespace
 AKnightTutorialGameMode::AKnightTutorialGameMode()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	GameStateClass = AknightRaidGameState::StaticClass();
 	Entrance = CreateDefaultSubobject<UKnightTutorialEntrance>(TEXT("TutorialEntrance"));
+	// AN_Minotaur_Death1 hits the floor on frame 20 of 40, then rebounds and settles.
+	FinishSettings.ImpactTime = 20.f / 30.f;
+	FinishSettings.ReturnTime = 0.55f;
+	FinishSettings.NormalSpeedLead = 0.05f;
+	FinishSettings.MinSlowDilation = 0.07f;
+	// Wider, low-angle variants of the same three raid shots suit the tunnel ceiling.
+	for (FknightRaidFinishShot& Shot : FinishSettings.Shots)
+	{
+		Shot.Distance += 1.3f;
+		Shot.FieldOfView += 14.f;
+		Shot.Pitch = FMath::Clamp(Shot.Pitch, -3.f, 8.f);
+	}
 }
 
 void AKnightTutorialGameMode::StartPlay()
@@ -86,6 +101,11 @@ void AKnightTutorialGameMode::StartPlay()
 		Trainer->OnDied.AddDynamic(this, &ThisClass::OnDied);
 	}
 	Super::StartPlay();
+	if (auto* State = GetGameState<AknightRaidGameState>())
+	{
+		// Release the raid loading gate. The clock starts when the tunnel is playable.
+		State->SetRaidPhase(EknightRaidPhase::Deploy);
+	}
 	if (Trainer)
 	{
 		Trainer->SetAIEnabled(false);
@@ -100,7 +120,12 @@ bool AKnightTutorialGameMode::IsTutorialEntrancePlaying() const
 
 bool AKnightTutorialGameMode::IsPracticeInputBlocked() const
 {
-	return IsTutorialEntrancePlaying() || bNeedsBriefing || IsLessonPopupOpen();
+	return IsFinishingTutorial() || IsTutorialEntrancePlaying() || bNeedsBriefing || IsLessonPopupOpen();
+}
+
+const UknightMonsterDefinition* AKnightTutorialGameMode::GetTrainerDefinition() const
+{
+	return IsValid(Monster) ? Monster->GetMonsterDefinition() : nullptr;
 }
 
 void AKnightTutorialGameMode::FinishEntrance()
@@ -161,6 +186,7 @@ void AKnightTutorialGameMode::StartPractice()
 	if (!Player || !IsValid(Trainer) || Lesson != EKnightLesson::Tunnel || bRestarting) return;
 
 	Lesson = EKnightLesson::Battle;
+	if (auto* State = GetGameState<AknightRaidGameState>()) State->SetRaidPhase(EknightRaidPhase::Combat);
 	auto* ASC = Monster->GetAbilitySystemComponent();
 	const float MaxHealth = ASC->GetNumericAttribute(UknightCoreAttributeSet::GetMaxHealthAttribute());
 	ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), FMath::Max(1.f, MaxHealth * FreeCombatHealthFraction));
@@ -204,7 +230,7 @@ void AKnightTutorialGameMode::CloseLessonPopup(bool bReturnInput)
 
 bool AKnightTutorialGameMode::HasPracticeFeedback() const
 {
-	return !bRestarting && Lesson != EKnightLesson::Saving && !IsPracticeInputBlocked();
+	return !bRestarting && !IsPracticeInputBlocked();
 }
 
 void AKnightTutorialGameMode::Tick(float DeltaSeconds)
@@ -225,6 +251,13 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 	auto* PC = GetWorld()->GetFirstPlayerController();
 	APawn* Player = PC ? PC->GetPawn() : nullptr;
 	if (!Player || !IsValid(Trainer) || !IsValid(Monster)) return;
+	if (auto* State = GetGameState<AknightRaidGameState>(); State && State->GetRaidPhase() == EknightRaidPhase::Deploy)
+	{
+		const auto* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>();
+		if (Loading && Loading->GetLoadingScreenDisplayStatus()) return;
+		State->StartRaidClock();
+		State->SetRaidPhase(EknightRaidPhase::Explore);
+	}
 
 	if (Lesson == EKnightLesson::Battle)
 	{
@@ -290,6 +323,40 @@ void AKnightTutorialGameMode::OnDied()
 	if (Lesson != EKnightLesson::Battle || bRestarting) return;
 	Lesson = EKnightLesson::Saving;
 	StopApproach();
+	auto* State = GetGameState<AknightRaidGameState>();
+	if (!ensure(State)) return;
+	State->StopRaidClock();
+	if (auto* PC = GetWorld()->GetFirstPlayerController())
+	{
+		FlushPracticeInput(*PC);
+		// The monster has already launched its own GAS death montage on this lethal hit.
+		auto* Presentation = NewObject<UknightRaidFinishPresentation>(this);
+		if (Presentation->Start(*Monster, *PC, *State, FinishSettings, /*bFindClearShotAngles=*/true))
+		{
+			FinishPresentation = Presentation;
+		}
+	}
+}
+
+void AKnightTutorialGameMode::MarkResultReady()
+{
+	Lesson = EKnightLesson::Saving;
+	SetActorTickEnabled(false);
+	// The public completion endpoint can also be called by a level event before the kill.
+	if (IsValid(Monster) && !Monster->IsDead())
+	{
+		StopApproach();
+		Trainer->SetAIEnabled(false);
+		if (IsTutorialEntrancePlaying()) OnEntranceChanged.Broadcast(false);
+		Entrance->Abort();
+		bNeedsBriefing = false;
+		CloseLessonPopup(true);
+	}
+	if (auto* State = GetGameState<AknightRaidGameState>())
+	{
+		State->StopRaidClock();
+		State->SetRaidPhase(EknightRaidPhase::Success);
+	}
 }
 
 void AKnightTutorialGameMode::HandlePlayerDeath(AController* PlayerController)
@@ -314,6 +381,7 @@ void AKnightTutorialGameMode::HandlePlayerDeath(AController* PlayerController)
 
 void AKnightTutorialGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (FinishPresentation) FinishPresentation->Stop();
 	Entrance->OnFinished.RemoveAll(this);
 	Entrance->Abort();
 	StopApproach();

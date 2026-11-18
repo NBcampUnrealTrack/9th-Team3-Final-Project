@@ -1,11 +1,13 @@
 #pragma once
 
 #include "knightGameMode.h"
+#include "Raid/knightRaidDefinition.h"
 #include "KnightTutorialGameMode.generated.h"
 
 class UknightTutorialMonsterComponent;
 class UKnightTutorialLessonPopup;
 class UKnightTutorialEntrance;
+class UknightRaidFinishPresentation;
 class AknightMonsterCharacterBase;
 class ATriggerBox;
 
@@ -31,6 +33,11 @@ public:
 	bool IsTutorialEntrancePlaying() const;
 	bool IsPracticeInputBlocked() const;
 	bool HasPracticeFeedback() const;
+	bool IsFinishingTutorial() const { return Lesson == EKnightLesson::Saving; }
+	const UknightMonsterDefinition* GetTrainerDefinition() const;
+	const FknightRaidFinishSettings& GetFinishSettings() const { return FinishSettings; }
+	/** The committed result can be shown once the death presentation also finishes. */
+	void MarkResultReady();
 	FSimpleMulticastDelegate OnLessonPopupChanged;
 	DECLARE_MULTICAST_DELEGATE_OneParam(FEntranceChanged, bool);
 	FEntranceChanged OnEntranceChanged;
@@ -51,6 +58,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<AknightMonsterCharacterBase> Monster;
 	UPROPERTY(Transient) TObjectPtr<UknightTutorialMonsterComponent> Trainer;
 	UPROPERTY(Transient) TObjectPtr<ATriggerBox> Exit;
+	UPROPERTY(Transient) TObjectPtr<UknightRaidFinishPresentation> FinishPresentation;
+
+	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Finish")
+	FknightRaidFinishSettings FinishSettings;
 
 	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Practice", meta=(ClampMin="1", Units="cm/s"))
 	float PracticeWalkSpeed = 155.f;

@@ -17,7 +17,7 @@ UENUM(BlueprintType)
 enum class EKnightQuestObjective : uint8
 {
 	DefeatBoss,
-	/** Foundation only. Learning objectives and explicit completion/skip routing are not implemented. */
+	/** A non-repeatable encounter with its own completion and skip flow. */
 	Tutorial
 };
 
@@ -134,7 +134,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest|Unlock")
 	bool bMapExplorationOnly = false;
 
-	/** Temporary economy value. No currency is awarded in this phase. */
+	/** Gold paid to the active slot on a successful quest clear. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest|Rewards", meta=(ClampMin=0))
 	int32 MoneyReward = 0;
 

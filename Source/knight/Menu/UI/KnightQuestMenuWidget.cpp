@@ -350,12 +350,7 @@ void UKnightQuestMenuWidget::RefreshDetails()
     }
     DetailTitle->SetText(MissionTitle);
     DifficultyBadge->SetText(BadgeLabel);
-    if (Quest->Objective == EKnightQuestObjective::Tutorial)
-    {
-        auto* Empty = NewQuestText(WidgetTree,TEXT("TS_Knight_Body")); QuestFontSize(Empty,18);
-        Empty->SetText(LOCTEXT("TutorialRewards","보상 없음")); RewardRows->AddChildToVerticalBox(Empty);
-    }
-    else if (Quest->bMapExplorationOnly)
+    if (Quest->bMapExplorationOnly)
     {
         auto* Empty = NewQuestText(WidgetTree,TEXT("TS_Knight_Body")); QuestFontSize(Empty,18);
         Empty->SetText(LOCTEXT("ExplorationRewards","탐색 출격에는 보상이 없습니다.")); RewardRows->AddChildToVerticalBox(Empty);
@@ -366,11 +361,14 @@ void UKnightQuestMenuWidget::RefreshDetails()
         CurrencyText = NewQuestText(WidgetTree,TEXT("TS_Knight_Body")); QuestFontSize(CurrencyText,23);
         CurrencyText->SetText(FText::Format(LOCTEXT("QuestMoneyReward", "{0} 골드"), FText::AsNumber(Quest->MoneyReward)));
         RewardRows->AddChildToVerticalBox(CurrencyText)->SetPadding(FMargin(12,0,0,4));
-        AddSection(LOCTEXT("MaterialHeading","획득 소재"));
-        for (const auto& Reward : Quest->ClearRewards)
-            AddRewardRow(Reward, Reward.RequiredBrokenPart.IsValid() ? PartCondition(Reward, EKnightQuestBreakPart::Other) : FText::GetEmpty());
-        if (Quest->ClearRewards.IsEmpty())
-        { auto* Empty = NewQuestText(WidgetTree,TEXT("TS_Knight_Caption")); Empty->SetText(LOCTEXT("NoMaterials","소재 보상 없음")); RewardRows->AddChildToVerticalBox(Empty); }
+        if (Quest->Objective != EKnightQuestObjective::Tutorial)
+        {
+            AddSection(LOCTEXT("MaterialHeading","획득 소재"));
+            for (const auto& Reward : Quest->ClearRewards)
+                AddRewardRow(Reward, Reward.RequiredBrokenPart.IsValid() ? PartCondition(Reward, EKnightQuestBreakPart::Other) : FText::GetEmpty());
+            if (Quest->ClearRewards.IsEmpty())
+            { auto* Empty = NewQuestText(WidgetTree,TEXT("TS_Knight_Caption")); Empty->SetText(LOCTEXT("NoMaterials","소재 보상 없음")); RewardRows->AddChildToVerticalBox(Empty); }
+        }
         if (!Quest->PartBreakRewards.IsEmpty())
         {
             AddSection(LOCTEXT("PartRewardHeading","부위 파괴 보상"));

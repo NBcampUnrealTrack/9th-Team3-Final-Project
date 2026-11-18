@@ -101,10 +101,10 @@ TSharedRef<SWidget> UKnightTutorialLessonPopup::RebuildWidget()
 	if (WidgetTree->RootWidget) return Super::RebuildWidget();
 	SetVisibility(ESlateVisibility::Visible);
 	Font = LoadObject<UFont>(nullptr, TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR"));
-	auto MakeText = [this](FName Name, int32 Size, FName Face, FColor Color)
+	auto MakeText = [this](FName Name, int32 Size, FName FontFace, FColor Color)
 	{
 		UTextBlock* Text = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), Name);
-		Text->SetFont(FSlateFontInfo(Font, Size, Face));
+		Text->SetFont(FSlateFontInfo(Font, Size, FontFace));
 		Text->SetColorAndOpacity(FLinearColor(Color));
 		Text->SetVisibility(ESlateVisibility::HitTestInvisible);
 		return Text;

@@ -404,16 +404,18 @@ void UknightSaveSubsystem::RequestSave()
 	StartAsyncSave();
 }
 
-bool UknightSaveSubsystem::SaveTutorialOutcome(EKnightTutorialProgress Outcome, FName QuestId)
+bool UknightSaveSubsystem::SaveTutorialOutcome(EKnightTutorialProgress Outcome, FName QuestId, int64 MoneyReward)
 {
 	if (!CanStartAtomicTransaction() || PendingTutorialOutcome != EKnightTutorialProgress::Incomplete
 		|| !SaveGame->bHasTutorialProgressData || SaveGame->TutorialProgress != EKnightTutorialProgress::Incomplete
 		|| (Outcome != EKnightTutorialProgress::Completed && Outcome != EKnightTutorialProgress::Skipped)
+		|| MoneyReward < 0 || (Outcome == EKnightTutorialProgress::Skipped && MoneyReward != 0)
 		|| QuestId != KnightProgressionIds::TutorialQuest) return false;
 	AccumulatePlayTime();
 	SaveSnapshot = DuplicateObject<UknightSaveGame>(SaveGame, this);
 	if (!SaveSnapshot) return false;
 	SaveSnapshot->TutorialProgress = Outcome;
+	SaveSnapshot->Money += FMath::Min(MoneyReward, MAX_int64 - SaveSnapshot->Money);
 	SaveSnapshot->CompletedQuestIds.Add(QuestId); // Passed quest; the enum retains completed versus skipped.
 	PendingTutorialOutcome = Outcome;
 	PendingTutorialQuestId = QuestId;
@@ -499,8 +501,11 @@ void UknightSaveSubsystem::HandleAsyncSaveFinished(const FString& Slot, int32 Us
 	if (PendingTutorialOutcome != EKnightTutorialProgress::Incomplete && (bSuccess || !SaveSnapshot || SaveRetryCount >= 2))
 	{
 		// Publish only fields from this successful transaction, preserving unrelated live state/play time.
+		int64 MoneyEarned = 0;
 		if (bSuccess)
 		{
+			MoneyEarned = SaveSnapshot->Money - SaveGame->Money;
+			SaveGame->Money = SaveSnapshot->Money;
 			SaveGame->TutorialProgress = PendingTutorialOutcome;
 			SaveGame->CompletedQuestIds.Add(PendingTutorialQuestId);
 		}
@@ -512,7 +517,7 @@ void UknightSaveSubsystem::HandleAsyncSaveFinished(const FString& Slot, int32 Us
 		SaveSnapshot = nullptr;
 		InFlightSlotName.Reset();
 		if (bSavePending) StartAsyncSave();
-		OnTutorialOutcomeSaved.Broadcast(ActiveSlotId, bSuccess);
+		OnTutorialOutcomeSaved.Broadcast(ActiveSlotId, bSuccess, MoneyEarned);
 		if (!bSaveInFlight) OnSaveFinished.Broadcast(bSuccess);
 		return;
 	}

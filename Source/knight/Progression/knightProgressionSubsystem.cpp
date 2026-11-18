@@ -201,7 +201,7 @@ bool UknightProgressionSubsystem::AddMoney(int64 Amount)
 {
 	const UknightSaveSubsystem* const Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
 	UknightSaveGame* const Save = Saves && Saves->HasSelectedSlot() ? GetSave() : nullptr;
-	if (!Save || Amount <= 0 || Save->Money > MAX_int64 - Amount) return false;
+	if (!Save || Saves->IsSavingTutorialOutcome() || Amount <= 0 || Save->Money > MAX_int64 - Amount) return false;
 	Save->Money += Amount;
 	CommitChange();
 	return true;
@@ -258,7 +258,7 @@ bool UknightProgressionSubsystem::SpendMoney(int64 Amount)
 {
 	const UknightSaveSubsystem* const Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
 	UknightSaveGame* const Save = Saves && Saves->HasSelectedSlot() ? GetSave() : nullptr;
-	if (!Save || Amount <= 0 || Save->Money < Amount) return false;
+	if (!Save || Saves->IsSavingTutorialOutcome() || Amount <= 0 || Save->Money < Amount) return false;
 	Save->Money -= Amount;
 	CommitChange();
 	return true;

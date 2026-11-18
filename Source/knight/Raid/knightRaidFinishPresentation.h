@@ -35,7 +35,7 @@ class KNIGHT_API UknightRaidFinishPresentation : public UObject
 public:
 	/** 연출을 시작한다. 시작하지 못하면(플레이어 없음 등) false이고 단계는 None으로 남는다. */
 	bool Start(AknightMonsterCharacterBase& Monster, APlayerController& PlayerController, AknightRaidGameState& RaidState,
-		const FknightRaidFinishSettings& InSettings);
+		const FknightRaidFinishSettings& InSettings, bool bFindClearShotAngles = false);
 
 	/** 바로 끝낸다(맵을 떠날 때). 시간·시점·입력·소리를 돌려 놓는다. 단계는 바꾸지 않는다. */
 	void Stop();
@@ -96,4 +96,7 @@ private:
 	float MonsterYaw = 0.f;
 	FVector Focus = FVector::ZeroVector;
 	int32 ShotIndex = INDEX_NONE;
+	bool bFindClearAngles = false;
+	float ClearYawOffset = 0.f;
+	FVector LastGameplayEye = FVector::ZeroVector;
 };

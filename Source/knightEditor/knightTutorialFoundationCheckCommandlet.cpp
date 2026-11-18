@@ -100,7 +100,7 @@ int32 UknightTutorialFoundationCheckCommandlet::Main(const FString& Params)
 
 	const auto* Quest = Catalog->FindQuest(QuestId);
 	FText Reason;
-	Check(Quest && Quest->Objective == EKnightQuestObjective::Tutorial && Quest->HasValidConfiguration(Reason), TEXT("tutorial validates with no boss, objective tasks or rewards"));
+	Check(Quest && Quest->Objective == EKnightQuestObjective::Tutorial && Quest->HasValidConfiguration(Reason), TEXT("tutorial validates with a placed opponent and gold-only reward configuration"));
 	Check(Quest && Quest->DisplayName.ToString() == TEXT("튜토리얼") && Quest->StageId == StageId && Quest->bContentEnabled, TEXT("tutorial name, stage and Phase 2 launch configuration"));
 	Check(Catalog->MapPlacements.ContainsByPredicate([&](const auto& P) { return P.QuestId == QuestId && P.RegionId == StageId; }), TEXT("Phase 2 tutorial map placement"));
 	for (const TCHAR* NormalId : {TEXT("Quest_0001"), TEXT("Quest_0002"), TEXT("Quest_0003")})
