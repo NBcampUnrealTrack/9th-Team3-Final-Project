@@ -31,7 +31,8 @@ namespace
 {
 	// (2026-10-22) PIE 콘솔 knight.Debug.Footsteps 1: 발 높이를 화면에 띄우고, 발소리가 난 자리에 초록 구를 그리고 로그를 남긴다.
 	TAutoConsoleVariable<int32> CVarDebugFootsteps(TEXT("knight.Debug.Footsteps"), 0,
-		TEXT("1: show foot heights, draw a sphere and log at each footstep."));
+		TEXT("1: show foot heights, draw a sphere and log at each footstep."),
+		ECVF_Cheat);
 }
 
 void UknightAnimInstance::InitializeWithAbilitySystem(UAbilitySystemComponent* ASC)

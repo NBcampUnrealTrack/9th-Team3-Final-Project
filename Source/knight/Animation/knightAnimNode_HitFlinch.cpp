@@ -11,7 +11,8 @@
 namespace knightHitFlinch
 {
 	static TAutoConsoleVariable<int32> CVarEnabled(TEXT("knight.Anim.HitFlinch"), 1,
-		TEXT("1 = monsters flinch toward the hit side on every hit (knight Hit Flinch anim node), 0 = off."));
+		TEXT("1 = monsters flinch toward the hit side on every hit (knight Hit Flinch anim node), 0 = off."),
+		ECVF_Cheat);
 }
 
 void FAnimNode_knightHitFlinch::Initialize_AnyThread(const FAnimationInitializeContext& Context)

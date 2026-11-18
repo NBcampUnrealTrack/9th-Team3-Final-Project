@@ -20,7 +20,8 @@ namespace knightPerfTracker
 	static TAutoConsoleVariable<float> CVarHitchMs(
 		TEXT("knight.Perf.HitchMs"),
 		50.f,
-		TEXT("Frames longer than this many milliseconds count as hitches in knight.Perf captures."));
+		TEXT("Frames longer than this many milliseconds count as hitches in knight.Perf captures."),
+		ECVF_Cheat);
 
 	constexpr uint32 MemorySampleInterval = 30;
 	constexpr uint64 OverlayMessageKey = 0x6B6E5066ull; // "knPf"

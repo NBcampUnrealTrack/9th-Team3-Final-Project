@@ -6,7 +6,8 @@
 namespace knightMassLag
 {
 	static TAutoConsoleVariable<int32> CVarEnabled(TEXT("knight.Anim.MassLag"), 1,
-		TEXT("1 = upper body follows the animation with spring lag like a heavy machine (Knight Mass Lag anim node), 0 = off for A/B comparison."));
+		TEXT("1 = upper body follows the animation with spring lag like a heavy machine (Knight Mass Lag anim node), 0 = off for A/B comparison."),
+		ECVF_Cheat);
 }
 
 void FAnimNode_knightMassLag::InitializeBoneReferences(const FBoneContainer& RequiredBones)

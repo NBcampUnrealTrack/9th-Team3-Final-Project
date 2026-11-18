@@ -42,8 +42,9 @@ public:
 	 * 8: shared socket loadout (older saves default to empty slots).
 	 * 9: accumulated random weapon upgrade bonus in percentage points (older saves default to zero).
 	 * 10: per-slot tutorial outcome and an unresolved legacy-data marker. No access policy migration.
+	 * 11: per-slot bCheatsUsed flag separating cheat-touched saves from achievement eligibility (older saves default to false).
 	 */
-	static constexpr int32 CurrentVersion = 10;
+	static constexpr int32 CurrentVersion = 11;
 
 	UPROPERTY(SaveGame)
 	int32 SaveVersion = CurrentVersion;
@@ -111,6 +112,10 @@ public:
 	/** Explicitly unequipped slots must not fall back to the character's starter loadout. */
 	UPROPERTY(SaveGame)
 	TSet<FGameplayTag> ExplicitlyEmptySlots;
+
+	/** True if a development cheat (resource grant or invulnerability) has been used on this save slot. */
+	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Progression")
+	bool bCheatsUsed = false;
 
 	UPROPERTY(SaveGame)
 	float TotalPlayTime = 0.f;

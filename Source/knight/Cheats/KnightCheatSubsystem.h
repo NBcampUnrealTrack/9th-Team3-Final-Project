@@ -11,13 +11,14 @@ class SWidget;
 class UKnightCheatOverlayWidget;
 struct FKeyEvent;
 
-/** Session-only cheats and a Shipping-capable command overlay. Nothing here is serialized. */
+/** Session-only cheats and a non-Shipping command overlay. */
 UCLASS()
 class KNIGHT_API UKnightCheatSubsystem : public UGameInstanceSubsystem
 {
 	GENERATED_BODY()
 
 public:
+	virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 

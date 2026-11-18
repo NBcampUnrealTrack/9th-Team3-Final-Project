@@ -238,6 +238,10 @@ bool UknightSaveSubsystem::MigrateSave(UknightSaveGame& Save) const
 	// SaveVersion may itself be omitted in old default-valued tagged saves. This explicit
 	// non-default new-slot marker distinguishes them without parsing bytes or inferring progress.
 	if (!Save.bHasTutorialProgressData) Save.TutorialProgress = EKnightTutorialProgress::Incomplete;
+	if (Save.SaveVersion < 11)
+	{
+		Save.bCheatsUsed = false;
+	}
 	if (Save.TutorialProgress != EKnightTutorialProgress::Incomplete
 		&& Save.TutorialProgress != EKnightTutorialProgress::Completed
 		&& Save.TutorialProgress != EKnightTutorialProgress::Skipped) return false;

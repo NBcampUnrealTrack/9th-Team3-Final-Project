@@ -202,7 +202,8 @@ int32 UknightTutorialFoundationCheckCommandlet::Main(const FString& Params)
 		auto* Save = Saves->GetSaveGame();
 		if (!Save) { Shutdown(); return 1; }
 		Check(Progress->NeedsTutorialProgressMigration() && !Progress->HasPassedTutorial()
-			&& Progress->GetTutorialProgress() == EKnightTutorialProgress::Incomplete && Save->SaveVersion == 10, TEXT("legacy absence retained without marking completed/skipped"));
+			&& Progress->GetTutorialProgress() == EKnightTutorialProgress::Incomplete && Save->SaveVersion == UknightSaveGame::CurrentVersion
+			&& !Save->bCheatsUsed, TEXT("legacy absence retained without marking completed/skipped"));
 		const bool bHasHistory = FString(LegacySlot) == TEXT("LegacyHistory");
 		Check(Save->Money == (bHasHistory ? 12345 : 0) && Progress->IsQuestCompleted(TEXT("Quest_0001")) == bHasHistory
 			&& Save->UnlockedSharedSocketSlots == (bHasHistory ? 2 : 0), TEXT("existing currency, quest and socket history preserved"));

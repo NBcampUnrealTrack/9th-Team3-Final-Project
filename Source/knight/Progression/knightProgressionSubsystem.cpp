@@ -18,6 +18,9 @@
 #include "System/knightGameplayTags.h"
 #include "knight.h"
 #include "Kismet/GameplayStatics.h"
+#if !UE_BUILD_SHIPPING
+#include "Cheats/KnightCheatSubsystem.h"
+#endif
 
 namespace
 {
@@ -211,6 +214,9 @@ bool UknightProgressionSubsystem::GrantCheatResources(int32& OutMaterialKinds, i
 {
 	OutMaterialKinds = 0;
 	if (OutSocketKinds) *OutSocketKinds = 0;
+#if UE_BUILD_SHIPPING
+	return false;
+#else
 	UknightSaveSubsystem* const Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
 	UknightSaveGame* const Save = Saves && Saves->CanStartAtomicTransaction() ? Saves->GetSaveGame() : nullptr;
 	constexpr int64 MoneyGrant = 999999;
@@ -250,7 +256,34 @@ bool UknightProgressionSubsystem::GrantCheatResources(int32& OutMaterialKinds, i
 	OutMaterialKinds = MaterialIds.Num();
 	for (const FPrimaryAssetId& Id : SocketIds) Save->ItemCounts.FindOrAdd(Id) += 1;
 	if (OutSocketKinds) *OutSocketKinds = SocketIds.Num();
+	Save->bCheatsUsed = true;
 	CommitChange();
+	return true;
+#endif
+}
+
+bool UknightProgressionSubsystem::AreCheatsUsed() const
+{
+	const UknightSaveSubsystem* const Saves = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
+	const UknightSaveGame* const Save = Saves && Saves->HasSelectedSlot() ? Saves->GetSaveGame() : nullptr;
+	return Save && Save->bCheatsUsed;
+}
+
+bool UknightProgressionSubsystem::IsEligibleForAchievements() const
+{
+	const UknightSaveSubsystem* const Saves = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
+	const UknightSaveGame* const Save = Saves && Saves->HasSelectedSlot() ? Saves->GetSaveGame() : nullptr;
+	if (!Save || Save->bCheatsUsed)
+	{
+		return false;
+	}
+#if !UE_BUILD_SHIPPING
+	const UKnightCheatSubsystem* const Cheats = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKnightCheatSubsystem>() : nullptr;
+	if (Cheats && Cheats->IsInvulnerabilityEnabled())
+	{
+		return false;
+	}
+#endif
 	return true;
 }
 

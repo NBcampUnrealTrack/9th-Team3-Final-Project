@@ -158,6 +158,14 @@ public:
 	/** One validated save/notification: money, materials, and one of every socket. Never equips anything. */
 	bool GrantCheatResources(int32& OutMaterialKinds, int32* OutSocketKinds = nullptr);
 
+	/** True if this profile has ever used a development cheat command. */
+	UFUNCTION(BlueprintPure, Category="Knight|Progression")
+	bool AreCheatsUsed() const;
+
+	/** False when the active profile is unready, marked with bCheatsUsed, or currently using session invulnerability. */
+	UFUNCTION(BlueprintPure, Category="Knight|Progression")
+	bool IsEligibleForAchievements() const;
+
 	/** Spend only when the full amount is available. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Progression|Rewards")
 	bool SpendMoney(int64 Amount);

@@ -33,14 +33,18 @@ namespace knightWaterRipple
 	constexpr double CharacterRefreshInterval = 1.0;
 
 	static TAutoConsoleVariable<int32> CVarDebug(TEXT("knight.WaterRipple.Debug"), 0,
-		TEXT("1: 물결 계산 범위, 캐릭터별 물 판정, 누른 자리를 그린다. 2: 같은 내용을 1초마다 로그로도 남긴다."));
+		TEXT("1: 물결 계산 범위, 캐릭터별 물 판정, 누른 자리를 그린다. 2: 같은 내용을 1초마다 로그로도 남긴다."),
+		ECVF_Cheat);
 	static TAutoConsoleVariable<float> CVarTestPulse(TEXT("knight.WaterRipple.TestPulse"), 0.f,
-		TEXT("0보다 크면 이 간격(초)마다 플레이어 앞 6m를 반지름 2m, 높이 10cm로 솟게 한다(읽기 확인이 쉽게 양수)."));
+		TEXT("0보다 크면 이 간격(초)마다 플레이어 앞 6m를 반지름 2m, 높이 10cm로 솟게 한다(읽기 확인이 쉽게 양수)."),
+		ECVF_Cheat);
 	static TAutoConsoleVariable<int32> CVarForceMaterial(TEXT("knight.WaterRipple.ForceMaterial"), 0,
-		TEXT("1: 게임 중에만 모든 물에 PreviewWaterMaterial을 씌운다. 맵 파일은 바뀌지 않는다."));
+		TEXT("1: 게임 중에만 모든 물에 PreviewWaterMaterial을 씌운다. 맵 파일은 바뀌지 않는다."),
+		ECVF_Cheat);
 
 	static TAutoConsoleVariable<int32> CVarPause(TEXT("knight.WaterRipple.Pause"), 0,
-		TEXT("1: 계산을 멈추고 결과를 비운다. 물결 없는 화면과 비교할 때 쓴다."));
+		TEXT("1: 계산을 멈추고 결과를 비운다. 물결 없는 화면과 비교할 때 쓴다."),
+		ECVF_Cheat);
 
 	/** 바디 경계 상자와 크기(짧은 쪽 반폭). 비스듬히 누운 캡슐은 긴 쪽이 길이까지 포함해 부풀기 때문에 짧은 쪽을 쓴다. */
 	static FBox CalcBodyBox(const USkeletalMeshComponent& Mesh, const USkeletalBodySetup& Setup, int32 BoneIndex, float& OutHalfWidth)
