@@ -26,7 +26,7 @@ public:
 	UknightHUDFinishBanner(const FObjectInitializer& ObjectInitializer);
 
 	/** 배너 내용. 만든 뒤 화면에 올리기 전에 부른다. bFailure면 빨간 "임무 실패" 판독이고 FailStatus가 오른쪽 위 상태 코드다. */
-	void Setup(const FText& InTargetName, float InClearTime, float InBannerTime, bool bInFailure = false, const FText& InFailStatus = FText());
+	void Setup(const FText& InTargetName, float InClearTime, float InBannerTime, bool bInFailure = false, const FText& InFailStatus = FText(), const FText& InSuccessLabel = FText());
 
 	/** 결과 화면이 열릴 때: 줄어들며 화면 위쪽(RisenTop)으로 올라간다. */
 	void BeginRise();

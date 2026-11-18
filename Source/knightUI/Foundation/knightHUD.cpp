@@ -16,6 +16,7 @@
 #include "Raid/knightRaidDefinition.h"
 #include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidGameMode.h"
+#include "Tutorial/KnightTutorialGameMode.h"
 #include "Engine/GameInstance.h"
 #include "Raid/knightRaidSubsystem.h"
 #include "Screens/knightPauseMenu.h"
@@ -78,6 +79,11 @@ void AknightHUD::BeginPlay()
 		FinishStageHandle = RaidState->OnFinishStageChanged.AddUObject(this, &ThisClass::HandleFinishStageChanged);
 		IntroHandle = RaidState->OnIntroChanged.AddUObject(this, &ThisClass::HandleIntroChanged);
 		HandleIntroChanged(RaidState->IsIntroPlaying());
+	}
+	if (auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
+	{
+		Tutorial->OnEntranceChanged.AddUObject(this, &ThisClass::HandleIntroChanged);
+		HandleIntroChanged(Tutorial->IsTutorialEntrancePlaying());
 	}
 
 	// 처음 죽거나 Esc를 누를 때 그 자리에서 읽느라 멈추지 않게, 로딩 화면이 떠 있는 지금 미리 읽어 둔다.
@@ -155,6 +161,13 @@ void AknightHUD::OpenRaidResult()
 	}
 	if (UClass* const ScreenClass = GetDefault<UknightUISettings>()->RaidResultScreenClass.LoadSynchronous())
 	{
+		if (GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
+		{
+			const auto* State = GetWorld()->GetGameState<AknightRaidGameState>();
+			if (!State || State->GetRaidPhase() != EknightRaidPhase::Success || State->IsFinishPresentationPlaying()) return;
+			RestoreHUDAfterFinish();
+			if (!FinishBanner) ShowFinishBanner(false);
+		}
 		// 첫 사망 때 멈춤을 확인하려고 여는 데 걸린 시간을 남긴다.
 		const double StartSeconds = FPlatformTime::Seconds();
 		RaidResult = UI->PushWidgetToLayer(knightUIGameplayTags::UI_Layer_Menu, ScreenClass);
@@ -196,7 +209,7 @@ void AknightHUD::HandleFinishStageChanged(EknightRaidFinishStage Stage)
 		break;
 	case EknightRaidFinishStage::Done:
 		// 판독 창은 지우지 않는다. 결과 화면이 열리면 위로 올라가 제목이 된다.
-		RestoreHUDAfterFinish();
+		if (!GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>()) RestoreHUDAfterFinish();
 		OpenRaidResult();
 		break;
 	default:
@@ -213,18 +226,21 @@ void AknightHUD::ShowFinishBanner(bool bFailure, EknightRaidFailReason FailReaso
 		return;
 	}
 	const UknightRaidDefinition* const Raid = RaidState ? RaidState->GetRaidDefinition() : nullptr;
-	const UknightMonsterDefinition* const Target = Raid ? Raid->TargetMonster.Get() : nullptr;
+	const auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>();
+	const UknightMonsterDefinition* const Target = Tutorial ? Tutorial->GetTrainerDefinition() : (Raid ? Raid->TargetMonster.Get() : nullptr);
 	const FText FailStatus = FailReason == EknightRaidFailReason::TimeUp ? LOCTEXT("TimeUpStatus", "TIME OVER") : LOCTEXT("KnightDownStatus", "KNIGHT DOWN");
 	// 시간은 레이드가 끝날 때 확정해 기록한 값(결과 화면·저장과 같은 값)을 쓴다. 기록이 없을 때만 시계를 읽는다.
 	const UknightRaidSubsystem* const RaidSubsystem = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr;
 	FknightRaidResult Result;
-	const float ClearTime = RaidSubsystem && RaidSubsystem->GetLastResult(Result) ? Result.ElapsedTime
+	const float ClearTime = !Tutorial && RaidSubsystem && RaidSubsystem->GetLastResult(Result) ? Result.ElapsedTime
 		: RaidState ? RaidState->GetElapsedRaidTime() : 0.f;
 	FinishBanner = CreateWidget<UknightHUDFinishBanner>(PC, UknightHUDFinishBanner::StaticClass());
 	if (FinishBanner)
 	{
+		const float SuccessHold = Tutorial ? Tutorial->GetFinishSettings().BannerTime : (Raid ? Raid->FinishPresentation.BannerTime : 3.5f);
 		FinishBanner->Setup(Target ? Target->DisplayName : FText::GetEmpty(), ClearTime,
-			bFailure ? FailBannerHoldTime : (Raid ? Raid->FinishPresentation.BannerTime : 3.5f), bFailure, FailStatus);
+			bFailure ? FailBannerHoldTime : SuccessHold, bFailure, FailStatus,
+			Tutorial ? LOCTEXT("TutorialHuntComplete", "토벌 완료") : FText::GetEmpty());
 		FinishBanner->AddToPlayerScreen(knightHUDResult::BannerZOrder);
 	}
 
@@ -357,6 +373,8 @@ static FAutoConsoleCommandWithWorldAndArgs GknightUITogglePauseCommand(
 
 void AknightHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr)
+		Tutorial->OnEntranceChanged.RemoveAll(this);
 	if (AknightRaidGameState* State = GetWorld() ? GetWorld()->GetGameState<AknightRaidGameState>() : nullptr) State->OnIntroChanged.Remove(IntroHandle);
 	HandleIntroChanged(false);
 	if (AknightPlayerController* const KnightPC = Cast<AknightPlayerController>(GetOwningPlayerController()))

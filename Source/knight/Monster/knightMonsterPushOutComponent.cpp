@@ -16,6 +16,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Monster/knightMonsterBodyBlockerComponent.h"
 #include "Interfaces/CombatInterface.h"
+#include "Misc/App.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
 
@@ -27,6 +28,10 @@ namespace knightMonsterPushOut
 	constexpr float StandProbe = 5.f;
 	// 메시 바디에서 빠져나오는 방향의 수평 성분이 이보다 작으면 위에서 누른 것으로 보고 중심선 기준으로 민다.
 	constexpr float MinHorizontalMTD = 0.3f;
+	// 사망 중 공중에서 떨어지거나 쓰러지기 전에 머리 위 몸체에 덮이지 않도록 검사 캡슐 위쪽만 연장하는 높이(cm).
+	constexpr float DeadVerticalExtent = 400.f;
+	// 사망한 시체의 다리·날개와 몸통 사이에 갇히지 않도록 몸 중심선 바깥 방향과의 최소 내적.
+	constexpr float DeadMinOutwardDot = 0.2f;
 }
 
 UknightMonsterPushOutComponent::UknightMonsterPushOutComponent()
@@ -139,15 +144,11 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 		PreviousBodyPoses.Reset();
 		return;
 	}
-	if (Owner->GetClass()->ImplementsInterface(UCombatInterface::StaticClass()) && ICombatInterface::Execute_IsDeadBP(Owner))
-	{
-		PreviousBodyPoses.Reset();
-		return;
-	}
+	const bool bDead = IsOwnerDead();
 
 	USkeletalMeshComponent* const Mesh = Cast<USkeletalMeshComponent>(MeshPrimitive);
 	TArray<FBodyPoseSample> CurrentBodyPoses;
-	if (Mesh && Mesh->IsQueryCollisionEnabled() && SurfaceRecoveryTime > 0.f)
+	if (!bDead && Mesh && Mesh->IsQueryCollisionEnabled() && SurfaceRecoveryTime > 0.f)
 	{
 		if (SampledMesh.Get() != Mesh->GetSkinnedAsset() || SampledPhysicsAsset.Get() != Mesh->GetPhysicsAsset()
 			|| PreviousBodyPoses.Num() != Mesh->Bodies.Num())
@@ -169,18 +170,21 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 	}
 
 	const float MeshPenetration = IsShallowMeshPushOut() ? ShallowMeshPenetration : 0.f;
-	const bool bLying = MeshPenetration > 0.f;
-	if (bLowerBlockersWhileLying && bLying && !bBlockersLowered && !Blockers.IsEmpty())
+	const bool bLying = !bDead && MeshPenetration > 0.f;
+	if (!bDead && bLowerBlockersWhileLying && bLying && !bBlockersLowered && !Blockers.IsEmpty())
 	{
 		SetBlockersLowered(true);
 	}
-	bIgnoreBlockers = bBlockersLowered && bLying;
+	bIgnoreBlockers = !bDead && bBlockersLowered && bLying;
 	bool bAnyInsideBlockers = false;
-	const bool bWantPassThrough = WantsPassThroughPawns();
+	const bool bWantPassThrough = !bDead && WantsPassThroughPawns();
 	if (bWantPassThrough && !bCapsulePassingThrough)
 	{
 		SetCapsulePassThrough(true);
 	}
+	// 처치 연출(히트스톱·슬로모션) 중에도 플레이어가 제때 시체 바깥으로 빠져나오도록 실제 프레임 시간과 즉시 탈출을 사용한다.
+	const float EffectiveDeltaTime = bDead ? FMath::Clamp(FMath::Max(DeltaTime, static_cast<float>(FApp::GetDeltaTime())), 0.f, 0.05f) : DeltaTime;
+	const float RecoveryTime = bDead ? 0.f : SurfaceRecoveryTime;
 	bool bAnyInsideCapsule = false;
 	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -192,8 +196,8 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 		{
 			continue;
 		}
-		// 캡슐이 플레이어를 통과시키는 동안에는 캡슐 안에 들어온 플레이어도 밀어낸다. 다시 막을 때 겹쳐 있으면 엔진이 한 번에 튕겨 내기 때문이다.
-		const bool bInsideCapsule = bCapsulePassingThrough && IsOverlappingPrimitive(Character, MovementCapsule, 0.f);
+		// 캡슐이 플레이어를 통과시키는 동안이나 사망 후에는 캡슐 안에 들어온 플레이어도 밀어낸다.
+		const bool bInsideCapsule = (bCapsulePassingThrough || bDead) && IsOverlappingPrimitive(Character, MovementCapsule, 0.f);
 		bAnyInsideCapsule |= bInsideCapsule;
 		// 일어난 뒤 내려 둔 상자 자리에 남은 플레이어는 아래에서 몸 밖으로 밀어 내고, 모두 빠지면 다시 막는다.
 		const bool bInsideBlockers = IsOverlappingBlockers(Character);
@@ -210,7 +214,7 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 			{
 				continue;
 			}
-			if (bSmoothMeshPushOut)
+			if (bSmoothMeshPushOut && !bDead)
 			{
 				// 울퉁불퉁한 몸(머리 등)에서는 빠져나가는 방향이 프레임마다 좌우로 바뀌어 플레이어가 옆으로 튄다.
 				// 직전 방향에 조금씩만 섞어 한 방향으로 밀려나게 한다.
@@ -227,7 +231,7 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 				Last = TPair<FVector, double>(Direction, Now);
 			}
 			// 다운·기상 복원 및 수평 탈출 방향을 구하지 못한 접촉은 1차 처리를 유지한다.
-			if (!bLying && !bBlockersLowered && Distance < MaxSurfacePenetration
+			if (!bDead && !bLying && !bBlockersLowered && Distance < MaxSurfacePenetration
 				&& PreviousBodyPoses.IsValidIndex(BodyIndex) && CurrentBodyPoses.IsValidIndex(BodyIndex))
 			{
 				const FBodyPoseSample& Current = CurrentBodyPoses[BodyIndex];
@@ -235,7 +239,7 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 				FVector Point, Velocity;
 				if (Current.Body && Current.Body == Previous.Body
 					&& Current.Body->GetDistanceToBody(Capsule->GetComponentLocation(), Point) > UE_KINDA_SMALL_NUMBER
-					&& knightMonsterPushOut::TrySurfaceVelocity(Previous.Transform, Current.Transform, Point, DeltaTime, Velocity))
+					&& knightMonsterPushOut::TrySurfaceVelocity(Previous.Transform, Current.Transform, Point, EffectiveDeltaTime, Velocity))
 				{
 					ApproachSpeed = FMath::Max(0.f, FVector::DotProduct(Velocity, Direction));
 				}
@@ -247,8 +251,8 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 			Direction = GetPushDirection(Character->GetActorLocation());
 		}
 
-		const float MoveDistance = knightMonsterPushOut::ContactMoveDistance(Distance, ApproachSpeed, DeltaTime,
-			PushSpeed, SurfaceRecoveryTime, MaxSurfacePenetration);
+		const float MoveDistance = knightMonsterPushOut::ContactMoveDistance(Distance, ApproachSpeed, EffectiveDeltaTime,
+			PushSpeed, RecoveryTime, MaxSurfacePenetration);
 		const FVector Delta = Direction * MoveDistance;
 		if (bSmoothMeshPushOut && !bInsideCapsule && !bInsideBlockers && Distance < UE_BIG_NUMBER)
 		{
@@ -290,6 +294,11 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 	}
 
 	// 모든 플레이어가 같은 프레임 쌍을 사용한다. 접촉이 없어도 기록을 갱신한다.
+	if (bDead)
+	{
+		PreviousBodyPoses.Reset();
+		return;
+	}
 	PreviousBodyPoses = MoveTemp(CurrentBodyPoses);
 
 	// 태그가 빠져도 플레이어가 캡슐 밖으로 나갈 때까지 기다렸다가 다시 막는다.
@@ -346,9 +355,15 @@ void UknightMonsterPushOutComponent::SetCapsulePassThrough(bool bPassThrough)
 	UE_LOG(LogknightAI, Verbose, TEXT("%s movement capsule %s pawns."), *GetNameSafe(GetOwner()), bPassThrough ? TEXT("passes through") : TEXT("blocks"));
 }
 
+bool UknightMonsterPushOutComponent::IsOwnerDead() const
+{
+	const AActor* const Owner = GetOwner();
+	return Owner && Owner->GetClass()->ImplementsInterface(UCombatInterface::StaticClass()) && ICombatInterface::Execute_IsDeadBP(Owner);
+}
+
 bool UknightMonsterPushOutComponent::IsShallowMeshPushOut() const
 {
-	if (!MeshPrimitive || ShallowMeshPushOutTags.IsEmpty())
+	if (IsOwnerDead() || !MeshPrimitive || ShallowMeshPushOutTags.IsEmpty())
 	{
 		return false;
 	}
@@ -358,7 +373,7 @@ bool UknightMonsterPushOutComponent::IsShallowMeshPushOut() const
 
 bool UknightMonsterPushOutComponent::IsBonePassThrough() const
 {
-	if (PassThroughBodies.IsEmpty())
+	if (IsOwnerDead() || PassThroughBodies.IsEmpty())
 	{
 		return false;
 	}
@@ -396,8 +411,11 @@ bool UknightMonsterPushOutComponent::FindMeshPushOut(const ACharacter* Character
 	{
 		return false;
 	}
-	const FVector Location = Capsule->GetComponentLocation();
-	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius - Shrink, HalfHeight - Shrink);
+	const bool bDead = IsOwnerDead();
+	const float VerticalExtend = bDead ? knightMonsterPushOut::DeadVerticalExtent : 0.f;
+	const float QueryHalfHeight = FMath::Max(HalfHeight - Shrink, 1.f) + VerticalExtend * 0.5f;
+	const FVector Location = Capsule->GetComponentLocation() + FVector(0.f, 0.f, VerticalExtend * 0.5f);
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius - Shrink, QueryHalfHeight);
 	const bool bSkipBones = IsBonePassThrough();
 	FMTDResult Deepest;
 	Deepest.Distance = 0.f;
@@ -428,6 +446,15 @@ bool UknightMonsterPushOutComponent::FindMeshPushOut(const ACharacter* Character
 	OutDirection = Horizontal.GetUnsafeNormal();
 	// 비스듬히 빠져나오는 몫을 수평 이동으로 채운다.
 	OutDistance = Deepest.Distance / Horizontal.Size();
+	if (bDead)
+	{
+		const FVector Away = GetPushDirection(Character->GetActorLocation());
+		if (FVector::DotProduct(OutDirection, Away) < knightMonsterPushOut::DeadMinOutwardDot)
+		{
+			OutDirection = Away;
+			OutDistance = UE_BIG_NUMBER;
+		}
+	}
 	return true;
 }
 
@@ -490,7 +517,27 @@ FVector UknightMonsterPushOutComponent::GetPushDirection(const FVector& Location
 {
 	const AActor* const Owner = GetOwner();
 	const FVector Forward = Owner->GetActorForwardVector().GetSafeNormal2D();
-	const FVector Center = Owner->GetActorLocation();
+	FVector Center = Owner->GetActorLocation();
+	if (IsOwnerDead())
+	{
+		if (const USkeletalMeshComponent* const Mesh = Cast<USkeletalMeshComponent>(MeshPrimitive))
+		{
+			FVector Sum = FVector::ZeroVector;
+			int32 Count = 0;
+			for (const FBodyInstance* const Body : Mesh->Bodies)
+			{
+				if (Body && Body->IsValidBodyInstance())
+				{
+					Sum += Body->GetUnrealWorldTransform().GetLocation();
+					++Count;
+				}
+			}
+			if (Count > 0)
+			{
+				Center = Sum / static_cast<float>(Count);
+			}
+		}
+	}
 	const FVector AxisPoint = FMath::ClosestPointOnSegment(Location, Center - Forward * BodyAxisHalfLength, Center + Forward * BodyAxisHalfLength);
 	const FVector Away = (Location - AxisPoint).GetSafeNormal2D();
 	// 중심선 바로 위에 있으면 방향이 없으므로 옆으로 민다.

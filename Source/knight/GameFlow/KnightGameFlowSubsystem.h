@@ -71,12 +71,15 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Tutorial")
 	bool IsTutorialOutcomePending() const { return bTutorialOutcomePending; }
 
-	/** Called by future authored objectives/events. Does not create objectives or award raid rewards. */
+	/** Commits normal completion and its quest gold before the raid report can be confirmed. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Tutorial")
 	bool CompleteTutorial();
 
 	/** Shared transaction used by Knight.SkipTutorial. Valid only inside this slot's incomplete tutorial. */
 	bool SkipTutorial();
+
+	/** The report's return action, after the finish presentation and successful settlement. */
+	bool ConfirmTutorialResult();
 
 	/** All maintenance entry points must pass both the current flow and profile policy. */
 	UFUNCTION(BlueprintPure, Category="Knight|Flow")
@@ -110,7 +113,7 @@ public:
 
 private:
 	bool FinishTutorial(EKnightTutorialProgress Outcome);
-	void HandleTutorialOutcomeSaved(const FString& SlotId, bool bSuccess);
+	void HandleTutorialOutcomeSaved(const FString& SlotId, bool bSuccess, int64 MoneyEarned);
 	FString TutorialSlotId;
 	bool bTutorialOutcomePending = false;
 	FDelegateHandle TutorialSaveHandle;
@@ -118,7 +121,7 @@ private:
 
 	/** Called only by the active menu GameMode during InitGame, before controllers initialize. */
 	void RegisterEnteredMenu(EKnightFlowState MenuState, UWorld* EnteredWorld);
-	bool RequestOpenMenu(EKnightFlowState Destination);
+	bool RequestOpenMenu(EKnightFlowState Destination, bool bTutorialReturnAuthorized = false);
 	bool RequestStartStageInternal(FName StageId, const UKnightQuestDefinition* Quest, FText& OutReason);
 	bool BeginTravel(EKnightFlowState Destination, const FString& MapPackage, UWorld* SourceWorld, FName StageId = NAME_None);
 	bool ResolveMapPackage(const TSoftObjectPtr<UWorld>& Map, FString& OutPackage) const;

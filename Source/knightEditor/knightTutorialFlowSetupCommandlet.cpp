@@ -87,7 +87,7 @@ int32 UknightTutorialFlowSetupCommandlet::Main(const FString& Params)
 		SaveTutorialAsset(BP); SaveTutorialAsset(Quest); SaveTutorialAsset(Stages); SaveTutorialAsset(Catalog); SaveTutorialAsset(Map, true);
 	}
 	FText Reason;
-	Check(Quest->bContentEnabled && !Quest->bRepeatable && Quest->HasValidConfiguration(Reason), TEXT("enabled tutorial with no boss or rewards"));
+	Check(Quest->bContentEnabled && !Quest->bRepeatable && Quest->HasValidConfiguration(Reason), TEXT("enabled single-clear tutorial with gold-only reward configuration"));
 	Check(Stage->bContentEnabled && Stage->bShowOnMap && Stage->RaidDefinition.IsNull()
 		&& Stage->GameplayMap.ToSoftObjectPath().GetLongPackageName() == KnightProgressionIds::TutorialMap, TEXT("stage points to original tutorial map"));
 	Check(BP && Map->GetWorldSettings()->DefaultGameMode == BP->GeneratedClass

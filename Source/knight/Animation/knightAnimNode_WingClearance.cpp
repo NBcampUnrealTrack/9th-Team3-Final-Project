@@ -16,9 +16,11 @@
 namespace knightWingClearance
 {
 	static TAutoConsoleVariable<int32> CVarEnabled(TEXT("knight.Anim.WingClearance"), 1,
-		TEXT("1 = flying monsters lift their wings to keep the tips above the ground (knight Wing Clearance anim node), 0 = off."));
+		TEXT("1 = flying monsters lift their wings to keep the tips above the ground (knight Wing Clearance anim node), 0 = off."),
+		ECVF_Cheat);
 	static TAutoConsoleVariable<int32> CVarDraw(TEXT("knight.Anim.DrawWingClearance"), 0,
-		TEXT("1 = draw the wing obstacle probes (shoulder to tip) and the wall/rock planes found by the knight Wing Clearance anim node."));
+		TEXT("1 = draw the wing obstacle probes (shoulder to tip) and the wall/rock planes found by the knight Wing Clearance anim node."),
+		ECVF_Cheat);
 }
 
 void FAnimNode_knightWingClearance::InitializeBoneReferences(const FBoneContainer& RequiredBones)

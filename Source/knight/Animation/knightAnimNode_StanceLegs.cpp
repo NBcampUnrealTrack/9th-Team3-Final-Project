@@ -7,7 +7,8 @@
 namespace knightStanceLegs
 {
 	static TAutoConsoleVariable<int32> CVarEnabled(TEXT("knight.Anim.StanceLegs"), 1,
-		TEXT("1 = narrow and straighten the knight's combat stance legs (Knight Stance Legs anim node), 0 = off for A/B comparison."));
+		TEXT("1 = narrow and straighten the knight's combat stance legs (Knight Stance Legs anim node), 0 = off for A/B comparison."),
+		ECVF_Cheat);
 }
 
 void FAnimNode_knightStanceLegs::InitializeBoneReferences(const FBoneContainer& RequiredBones)

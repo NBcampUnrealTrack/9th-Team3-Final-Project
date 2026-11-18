@@ -4,6 +4,7 @@
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "CommonButtonBase.h"
+#include "Screens/knightRaidResultScreen.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -219,6 +220,7 @@ struct FKnightTutorialIntegrationCheck
   Do(TEXT("completion save failure"),[this](){S()->DebugFailNextSaves(3);Check(F()->CompleteTutorial(),TEXT("CompleteTutorial endpoint accepted"));
    Check(!F()->CompleteTutorial()&&!F()->SkipTutorial()&&!F()->RequestOpenMainMenu()&&!S()->SelectFixedSlot(2),TEXT("pending outcome blocks duplicates travel and slot switch"));Policy(false,false);});
   Do(TEXT("failed completion remains"),[this](){Check(F()->IsInTutorial()&&!F()->IsTutorialOutcomePending()&&P()->RequiresTutorial()&&!P()->IsQuestCompleted(TEXT("Quest_0004")),TEXT("failed completion snapshot leaves incomplete in tutorial"));Policy(false,false);Check(F()->CompleteTutorial(),TEXT("normal completion retry"));});
+  Wait(TEXT("confirm completed tutorial report"),[this](){return Widget<UknightRaidResultScreen>() && F()->ConfirmTutorialResult();});
   Wait(TEXT("completed lobby"),[this](){return M()!=nullptr;});
   Do(TEXT("completion result"),[this](){State(EKnightTutorialProgress::Completed,false);Check(P()->IsQuestCompleted(TEXT("Quest_0004"))&&S()->GetSaveGame()->StageRecords.IsEmpty()&&S()->GetSaveGame()->FirstDefeatedBossIds.IsEmpty(),TEXT("completion records tutorial only, no boss counters"));Labels();});
   Shot(TEXT("05_Completed_Home"));Maintenance(false,TEXT("06_Completed_SocketLocked"));Map(false,TEXT("07_Completed_NormalMap"));

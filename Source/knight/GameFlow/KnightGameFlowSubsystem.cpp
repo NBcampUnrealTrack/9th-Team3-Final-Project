@@ -12,6 +12,7 @@
 #include "Progression/knightSaveSubsystem.h"
 #include "Quest/KnightQuestData.h"
 #include "Raid/knightRaidDefinition.h"
+#include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidSubsystem.h"
 #include "System/knightAssetManager.h"
 #include "UObject/UObjectGlobals.h"
@@ -86,8 +87,20 @@ bool UKnightGameFlowSubsystem::FinishTutorial(EKnightTutorialProgress Outcome)
 	const auto* Progress = GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>();
 	if (bTutorialOutcomePending || !IsInTutorial() || !Progress || !Progress->RequiresTutorial()
 		|| !Saves || !Saves->CanStartAtomicTransaction()) return false;
+	int64 MoneyReward = 0;
+	if (Outcome == EKnightTutorialProgress::Completed)
+	{
+		const auto* Catalog = UKnightQuestSettings::LoadCatalog();
+		const auto* Quest = Catalog ? Catalog->FindQuest(KnightProgressionIds::TutorialQuest) : nullptr;
+		if (!Quest || Quest->Objective != EKnightQuestObjective::Tutorial || Quest->StageId != ActiveStageId) return false;
+		MoneyReward = Quest->MoneyReward;
+	}
+	else if (GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>()->IsFinishingTutorial())
+	{
+		return false;
+	}
 	bTutorialOutcomePending = true;
-	if (!Saves->SaveTutorialOutcome(Outcome, KnightProgressionIds::TutorialQuest))
+	if (!Saves->SaveTutorialOutcome(Outcome, KnightProgressionIds::TutorialQuest, MoneyReward))
 	{
 		bTutorialOutcomePending = false;
 		return false;
@@ -95,7 +108,7 @@ bool UKnightGameFlowSubsystem::FinishTutorial(EKnightTutorialProgress Outcome)
 	return true;
 }
 
-void UKnightGameFlowSubsystem::HandleTutorialOutcomeSaved(const FString& SlotId, bool bSuccess)
+void UKnightGameFlowSubsystem::HandleTutorialOutcomeSaved(const FString& SlotId, bool bSuccess, int64 MoneyEarned)
 {
 	if (!bTutorialOutcomePending || SlotId != TutorialSlotId) return;
 	bTutorialOutcomePending = false;
@@ -104,12 +117,39 @@ void UKnightGameFlowSubsystem::HandleTutorialOutcomeSaved(const FString& SlotId,
 		UE_LOG(Logknight, Warning, TEXT("Tutorial outcome save failed; progress remains incomplete. Retry is available."));
 		return;
 	}
-	GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>()->OnProgressionChanged.Broadcast();
+	if (!IsInTutorial()) return;
+	auto* Progress = GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>();
 	if (auto* Cheats = GetGameInstance()->GetSubsystem<UKnightCheatSubsystem>()) Cheats->CloseOverlay();
 	if (auto* PC = GetGameInstance()->GetFirstLocalPlayerController()) PC->SetPause(false);
-	RequestOpenMainMenu();
+	if (Progress->GetTutorialProgress() == EKnightTutorialProgress::Completed)
+	{
+		auto* Session = GetGameInstance()->GetSubsystem<UknightRaidSubsystem>();
+		auto* State = GetWorld()->GetGameState<AknightRaidGameState>();
+		if (!ensure(Session && State)) return;
+		// The slot transaction already paid this outcome. Publish a report without a boss quest context.
+		FknightRaidResult Result;
+		Result.StageId = KnightProgressionIds::TutorialStage;
+		Result.RunId = Session->BeginRun(Result.StageId);
+		Result.bSuccess = true;
+		Result.ElapsedTime = State->GetElapsedRaidTime();
+		Result.MoneyEarned = MoneyEarned;
+		if (!ensure(Session->RecordResult(Result))) return;
+		GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>()->MarkResultReady();
+	}
+	Progress->OnProgressionChanged.Broadcast();
+	if (Progress->GetTutorialProgress() == EKnightTutorialProgress::Skipped)
+		RequestOpenMenu(EKnightFlowState::MainMenu, true);
 }
 
+bool UKnightGameFlowSubsystem::ConfirmTutorialResult()
+{
+	if (!IsInTutorial() || bTutorialOutcomePending) return false;
+	const auto* State = GetWorld()->GetGameState<AknightRaidGameState>();
+	if (!State || State->GetRaidPhase() != EknightRaidPhase::Success || State->IsFinishPresentationPlaying()) return false;
+	return RequestOpenMenu(EKnightFlowState::MainMenu, true);
+}
+
+#if !UE_BUILD_SHIPPING
 static FAutoConsoleCommandWithWorld KnightSkipTutorialCommand(
 	TEXT("Knight.SkipTutorial"), TEXT("Save the active incomplete tutorial as skipped, then return to the hangar."),
 	FConsoleCommandWithWorldDelegate::CreateLambda([](UWorld* World)
@@ -117,11 +157,13 @@ static FAutoConsoleCommandWithWorld KnightSkipTutorialCommand(
 		auto* Flow = World && World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr;
 		const bool bAccepted = Flow && Flow->SkipTutorial();
 		UE_LOG(Logknight, Log, TEXT("Knight.SkipTutorial %s"), bAccepted ? TEXT("save requested") : TEXT("rejected (not an active incomplete tutorial or busy)"));
-	}));
+	}),
+	ECVF_Cheat);
+#endif
 
 bool UKnightGameFlowSubsystem::RequestOpenTitle()
 {
-	if (bTutorialOutcomePending) return false;
+	if (bTutorialOutcomePending || (IsInTutorial() && GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>()->IsFinishingTutorial())) return false;
 	if ((CurrentFlowState == EKnightFlowState::MainMenu || CurrentFlowState == EKnightFlowState::Gameplay)
 		&& !bTravelPending)
 	{
@@ -461,9 +503,11 @@ void UKnightGameFlowSubsystem::HandleRaidDefinitionLoaded()
 	BeginTravel(EKnightFlowState::Gameplay, MapPackage, Source, StageId);
 }
 
-bool UKnightGameFlowSubsystem::RequestOpenMenu(EKnightFlowState Destination)
+bool UKnightGameFlowSubsystem::RequestOpenMenu(EKnightFlowState Destination, bool bTutorialReturnAuthorized)
 {
 	if (bTutorialOutcomePending) return RejectRequest(Destination, LOCTEXT("TutorialSaving", "튜토리얼 진행 상태를 저장하고 있습니다."));
+	if (!bTutorialReturnAuthorized && IsInTutorial() && GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>()->IsFinishingTutorial())
+		return false;
 	if (bTravelPending)
 	{
 		return RejectRequest(Destination, LOCTEXT("MenuTravelAlreadyPending", "A menu level transition is already in progress."));

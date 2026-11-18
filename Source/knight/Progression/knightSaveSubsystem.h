@@ -12,7 +12,7 @@ class UknightSaveGame;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FknightSaveFinished, bool, bSuccess);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FknightActiveSlotChanged, const FString&, SlotId);
-DECLARE_MULTICAST_DELEGATE_TwoParams(FknightTutorialOutcomeSaved, const FString&, bool);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FknightTutorialOutcomeSaved, const FString&, bool, int64 /* MoneyEarned */);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightSlotDeleted, int32, SlotNumber, bool, bSuccess);
 
 /**
@@ -49,6 +49,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Save")
 	bool DeleteFixedSlot(int32 SlotNumber);
 	bool IsSlotDeletionPending() const { return PendingDeleteSlotNumber != 0; }
+	bool IsSavingTutorialOutcome() const { return PendingTutorialOutcome != EKnightTutorialProgress::Incomplete; }
 	/** Shared read-only filename resolution, including isolated editor test namespaces. */
 	FString GetFixedSlotFileName(int32 SlotNumber) const;
 	UPROPERTY(BlueprintAssignable, Category="Knight|Save")
@@ -111,7 +112,7 @@ public:
 
 private:
 	friend class UKnightGameFlowSubsystem;
-	bool SaveTutorialOutcome(EKnightTutorialProgress Outcome, FName QuestId);
+	bool SaveTutorialOutcome(EKnightTutorialProgress Outcome, FName QuestId, int64 MoneyReward);
 	EKnightTutorialProgress PendingTutorialOutcome = EKnightTutorialProgress::Incomplete;
 	FName PendingTutorialQuestId;
 	bool LoadSlot(const FString& Slot);

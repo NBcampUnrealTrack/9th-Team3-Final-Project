@@ -11,7 +11,7 @@ class USceneComponent;
 /** Per-attempt reversible snapshot. Never edits the boss asset or saves any progression. */
 struct FknightRaidBossHold
 {
-	void Hide(AknightMonsterCharacterBase& InBoss);
+	void Begin(AknightMonsterCharacterBase& InBoss, bool bHidePresentation);
 	void ShowWaitingBoss();
 	void RestoreSimulation();
 	void Reveal();

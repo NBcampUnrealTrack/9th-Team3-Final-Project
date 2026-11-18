@@ -87,7 +87,8 @@ namespace knightMonsterPartCVars
 {
 	static float CapsuleHitPartDistance = 100.f;
 	static FAutoConsoleVariableRef CVarCapsuleHitPartDistance(TEXT("knight.Combat.CapsuleHitPartDistance"), CapsuleHitPartDistance,
-		TEXT("이동 캡슐에만 맞은 타격(본 없음)을, 맞은 지점에서 이 거리(cm) 안의 가장 가까운 몸 바디 부위로 판정한다. 0이면 끔(부위 없음)."));
+		TEXT("이동 캡슐에만 맞은 타격(본 없음)을, 맞은 지점에서 이 거리(cm) 안의 가장 가까운 몸 바디 부위로 판정한다. 0이면 끔(부위 없음)."),
+		ECVF_Cheat);
 }
 
 const int32* UknightMonsterPartComponent::FindCapsuleHitPart(const FHitResult& Hit) const

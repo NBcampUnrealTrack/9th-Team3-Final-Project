@@ -145,9 +145,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim"))
 	FLinearColor BaseRimColor = FLinearColor(0.55f, 0.75f, 1.f, 1.f);
 
-	/** 기본 테두리 빛 세기(머티리얼 Intensity). 어두운 맵은 자동 노출이 화면을 밝혀서 같은 값이어도 더 잘 보인다. 바뀔 수 있는 값. */
+	/** 기본 테두리 빛 세기(머티리얼 Intensity). BaseRimExposureCompensation이 1이면 화면에서 보이는 밝기 그대로라 맵마다 같다. 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim", ClampMin=0))
-	float BaseRimIntensity = 0.35f;
+	float BaseRimIntensity = 0.15f;
+
+	/**
+	 * 자동 노출 되돌리기(머티리얼 ExposureCompensation). 0 = 발광 그대로(어두운 맵일수록 자동 노출이 키워 하얗게 빛남),
+	 * 1 = 맵 밝기와 상관없이 화면에서 같은 세기. 어두운 2·3번 맵에서 흑관 장비가 통째로 빛나던 것을 막으려고 1로 둔다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim", ClampMin=0, ClampMax=1))
+	float BaseRimExposureCompensation = 1.f;
 
 	/** 기본 테두리 빛 굵기(머티리얼 RimPower, 프레넬 지수). 작을수록 안쪽까지 넓게 번진다. 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim", ClampMin=0.5))

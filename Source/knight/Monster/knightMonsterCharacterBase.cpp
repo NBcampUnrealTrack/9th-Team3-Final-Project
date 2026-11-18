@@ -501,12 +501,12 @@ void AknightMonsterCharacterBase::HandleOutOfHealth(AActor* DamageInstigator, AA
 	// 플레이어가 갈무리 지점에 닿도록 시체를 밟거나 통과할 수 있게 한다. 부위 바디는 연출용으로 남긴다.
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
-	// 큰 몬스터의 몸 아래 차단 상자도 같은 이유로 끈다.
+	// 큰 몬스터의 몸 아래 차단 상자도 이동 차단은 끄되 PushOut 겹침 검사(QueryOnly)는 유지한다.
 	TArray<UknightMonsterBodyBlockerComponent*> BodyBlockers;
 	GetComponents<UknightMonsterBodyBlockerComponent>(BodyBlockers);
 	for (UknightMonsterBodyBlockerComponent* const BodyBlocker : BodyBlockers)
 	{
-		BodyBlocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		BodyBlocker->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 	}
 
 	UE_LOG(LogknightAI, Log, TEXT("%s defeated by %s."), *GetNameSafe(this), *GetNameSafe(DamageInstigator));

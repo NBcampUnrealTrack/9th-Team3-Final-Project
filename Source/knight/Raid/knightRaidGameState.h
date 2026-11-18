@@ -13,7 +13,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FknightRaidFinishStageChanged, EknightRaidFi
 DECLARE_MULTICAST_DELEGATE_OneParam(FknightRaidIntroChanged, bool);
 
 /**
- * Current raid state for UI and gameplay to read. Written only by AknightRaidGameMode.
+ * Encounter state shared by the raid and tutorial game modes, their presentations and the HUD.
  * Keeps the CommonLoadingScreen up until the raid has started, so the player never sees the map before
  * the monster and loadout are in place.
  */
@@ -52,6 +52,7 @@ public:
 
 private:
 	friend class AknightRaidGameMode;
+	friend class AKnightTutorialGameMode;
 	friend class UknightRaidFinishPresentation;
 	friend class AknightRaidIntroDirector;
 	void SetIntroPlaying(bool bPlaying)
