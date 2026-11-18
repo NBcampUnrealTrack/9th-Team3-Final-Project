@@ -16,6 +16,7 @@
 #include "Raid/knightRaidDefinition.h"
 #include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidGameMode.h"
+#include "Tutorial/KnightTutorialGameMode.h"
 #include "Engine/GameInstance.h"
 #include "Raid/knightRaidSubsystem.h"
 #include "Screens/knightPauseMenu.h"
@@ -78,6 +79,11 @@ void AknightHUD::BeginPlay()
 		FinishStageHandle = RaidState->OnFinishStageChanged.AddUObject(this, &ThisClass::HandleFinishStageChanged);
 		IntroHandle = RaidState->OnIntroChanged.AddUObject(this, &ThisClass::HandleIntroChanged);
 		HandleIntroChanged(RaidState->IsIntroPlaying());
+	}
+	if (auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
+	{
+		Tutorial->OnEntranceChanged.AddUObject(this, &ThisClass::HandleIntroChanged);
+		HandleIntroChanged(Tutorial->IsTutorialEntrancePlaying());
 	}
 
 	// 처음 죽거나 Esc를 누를 때 그 자리에서 읽느라 멈추지 않게, 로딩 화면이 떠 있는 지금 미리 읽어 둔다.
@@ -357,6 +363,8 @@ static FAutoConsoleCommandWithWorldAndArgs GknightUITogglePauseCommand(
 
 void AknightHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr)
+		Tutorial->OnEntranceChanged.RemoveAll(this);
 	if (AknightRaidGameState* State = GetWorld() ? GetWorld()->GetGameState<AknightRaidGameState>() : nullptr) State->OnIntroChanged.Remove(IntroHandle);
 	HandleIntroChanged(false);
 	if (AknightPlayerController* const KnightPC = Cast<AknightPlayerController>(GetOwningPlayerController()))

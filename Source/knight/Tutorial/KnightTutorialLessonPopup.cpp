@@ -1,6 +1,6 @@
 #include "Tutorial/KnightTutorialLessonPopup.h"
 
-#include "Tutorial/KnightTutorialGameMode.h"
+#include "System/knightGameplayTags.h"
 #include "Tutorial/KnightTutorialBindings.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -25,33 +25,35 @@
 
 namespace
 {
-	struct FLessonCard
+	struct FBriefingPage
 	{
 		const TCHAR* ImageName;
 		FText Title;
-		FText Description;
-		FText Condition;
+		FText FirstHeading;
+		FText FirstBody;
+		FText SecondHeading;
+		FText SecondBody;
+		TArray<FGameplayTag> Actions;
 	};
 
-	const FLessonCard& CardFor(EKnightLesson Lesson)
+	const TArray<FBriefingPage>& BriefingPages()
 	{
-		static const FLessonCard Cards[] = {
-			{TEXT("Tunnel"), LOCTEXT("TunnelTitle", "이동과 점프"), LOCTEXT("TunnelBody", "터널을 따라 밖으로 이동하세요."), LOCTEXT("TunnelGoal", "점프 1회 · 출구 도달")},
-			{TEXT("LockOn"), LOCTEXT("LockOnTitle", "락온"), LOCTEXT("LockOnBody", "미노타우로스가 보이는 곳까지 다가가세요."), LOCTEXT("LockOnGoal", "미노타우로스 락온")},
-			{TEXT("LightCombo"), LOCTEXT("LightTitle", "약공격 연계"), LOCTEXT("LightBody", "미노타우로스에게 약공격을 이어 가세요."), LOCTEXT("LightGoal", "4번 연속 명중")},
-			{TEXT("Guard"), LOCTEXT("GuardTitle", "가드"), LOCTEXT("GuardBody", "가까이에서 미노타우로스를 정면으로 보고 가드를 유지하세요."), LOCTEXT("GuardGoal", "공격 1회 방어")},
-			{TEXT("PerfectGuard"), LOCTEXT("ParryTitle", "퍼펙트 가드"), LOCTEXT("ParryBody", "공격이 닿기 직전에 가드를 누르고 유지하세요."), LOCTEXT("ParryGoal", "퍼펙트 가드 성공")},
-			{TEXT("Counter"), LOCTEXT("CounterTitle", "반격"), LOCTEXT("CounterBody", "퍼펙트 가드로 생긴 틈에 약공격을 사용하세요."), LOCTEXT("CounterGoal", "반격 명중")},
-			{TEXT("Groggy"), LOCTEXT("GroggyTitle", "그로기"), LOCTEXT("GroggyBody", "미노타우로스가 쓰러진 틈을 노리세요."), LOCTEXT("GroggyGoal", "쓰러진 적에게 1회 명중")},
-			{TEXT("Charge"), LOCTEXT("ChargeTitle", "차지 공격"), LOCTEXT("ChargeBody", "강공격을 길게 눌러 힘을 모은 뒤 놓으세요."), LOCTEXT("ChargeGoal", "차지 공격 명중")},
-			{TEXT("Rage"), LOCTEXT("RageTitle", "분노"), LOCTEXT("RageBody", "일어선 미노타우로스가 포효하면 분노 상태에 들어갑니다. 다음 공격을 지켜보세요."), FText::GetEmpty()},
-			{TEXT("Roll"), LOCTEXT("RollTitle", "구르기"), LOCTEXT("RollBody", "미노타우로스가 도약하면 착지 타이밍에 맞춰 구르세요."), LOCTEXT("RollGoal", "내려찍기 회피")},
-			{TEXT("Battle"), LOCTEXT("BattleTitle", "자유 전투"), LOCTEXT("BattleBody", "배운 공격과 방어를 활용해 자유롭게 싸우세요."), LOCTEXT("BattleGoal", "미노타우로스 탈진")},
-			{TEXT("Finisher"), LOCTEXT("FinishTitle", "무기 스킬"), LOCTEXT("FinishBody", "탈진한 미노타우로스에게 마지막 일격을 가하세요."), LOCTEXT("FinishGoal", "무기 스킬 명중")}
+		using namespace knightGameplayTags;
+		static const TArray<FBriefingPage> Pages = {
+			{TEXT("LightCombo"), LOCTEXT("AttackPage", "공격"),
+				LOCTEXT("LightHeading", "약공격 4번 연속 명중"), LOCTEXT("LightBody", "약공격을 이어서 1타부터 4타까지 차례로 맞히세요."),
+				LOCTEXT("HeavyHeading", "차지 강공격 명중"), LOCTEXT("HeavyBody", "미노타우로스가 쓰러졌을 때 강공격을 길게 눌렀다 놓으세요."),
+				{InputTag_Attack_Primary, InputTag_Attack_Secondary}},
+			{TEXT("PerfectGuard"), LOCTEXT("DefensePage", "방어"),
+				LOCTEXT("GuardHeading", "가드"), LOCTEXT("GuardBody", "적을 정면으로 보고 가드를 미리 눌러 유지하면 공격을 막습니다."),
+				LOCTEXT("PerfectHeading", "퍼펙트 가드"), LOCTEXT("PerfectBody", "공격이 닿기 직전에 가드를 누르세요. 타이밍이 맞으면 반격할 틈이 생깁니다."),
+				{InputTag_Guard}},
+			{TEXT("Counter"), LOCTEXT("CounterPage", "반격과 수리"),
+				LOCTEXT("CounterHeading", "패링 반격 명중"), LOCTEXT("CounterBody", "퍼펙트 가드에 성공한 직후 약공격을 눌러 반격하세요."),
+				LOCTEXT("KitHeading", "수리 키트 충전"), LOCTEXT("KitBody", "키트가 최대 수량보다 적을 때 퍼펙트 가드에 성공하면 게이지가 찹니다. 게이지가 가득 차면 키트 1개를 회복합니다."),
+				{InputTag_Attack_Primary, InputTag_Item_Use}}
 		};
-		static_assert(UE_ARRAY_COUNT(Cards) == static_cast<uint8>(EKnightLesson::Saving));
-		check(Lesson < EKnightLesson::Saving);
-		return Cards[static_cast<uint8>(Lesson)];
+		return Pages;
 	}
 
 	FButtonStyle PracticeButtonStyle()
@@ -94,13 +96,6 @@ TOptional<FUIInputConfig> UKnightTutorialLessonPopup::GetDesiredInputConfig() co
 	return FUIInputConfig(ECommonInputMode::Menu, EMouseCaptureMode::NoCapture);
 }
 
-void UKnightTutorialLessonPopup::SetLesson(EKnightLesson InLesson)
-{
-	Lesson = InLesson;
-	bConfirmed = false;
-	if (Title) RefreshLesson();
-}
-
 TSharedRef<SWidget> UKnightTutorialLessonPopup::RebuildWidget()
 {
 	if (WidgetTree->RootWidget) return Super::RebuildWidget();
@@ -132,8 +127,12 @@ TSharedRef<SWidget> UKnightTutorialLessonPopup::RebuildWidget()
 	CardSize->SetContent(Panel);
 	auto* Layout = WidgetTree->ConstructWidget<UVerticalBox>();
 	Panel->SetContent(Layout);
-	Title = MakeText(TEXT("LessonTitle"), 38, TEXT("SemiBold"), FColor(245, 245, 242));
-	Layout->AddChildToVerticalBox(Title)->SetPadding(FMargin(0.f, 0.f, 0.f, 22.f));
+	auto* Header = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Layout->AddChildToVerticalBox(Header)->SetPadding(FMargin(0.f, 0.f, 0.f, 18.f));
+	Title = MakeText(TEXT("LessonTitle"), 36, TEXT("SemiBold"), FColor(245, 245, 242));
+	Header->AddChildToHorizontalBox(Title)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	PageNumber = MakeText(TEXT("PageNumber"), 17, TEXT("Medium"), FColor(178, 181, 183));
+	Header->AddChildToHorizontalBox(PageNumber)->SetVerticalAlignment(VAlign_Center);
 	auto AddSeparator = [&]()
 	{
 		auto* Size = WidgetTree->ConstructWidget<USizeBox>();
@@ -144,82 +143,125 @@ TSharedRef<SWidget> UKnightTutorialLessonPopup::RebuildWidget()
 		Layout->AddChildToVerticalBox(Size);
 	};
 	AddSeparator();
+	// Keep the navigation row in the same place while the instructions and glyph count change.
+	auto* PageArea = WidgetTree->ConstructWidget<USizeBox>();
+	PageArea->SetMinDesiredHeight(428.f);
+	Layout->AddChildToVerticalBox(PageArea)->SetPadding(FMargin(0.f, 18.f));
 	auto* Columns = WidgetTree->ConstructWidget<UHorizontalBox>();
-	Layout->AddChildToVerticalBox(Columns)->SetPadding(FMargin(0.f, 28.f));
+	PageArea->SetContent(Columns);
 	auto* Picture = WidgetTree->ConstructWidget<USizeBox>();
-	Picture->SetWidthOverride(736.f);
-	Picture->SetHeightOverride(414.f);
+	Picture->SetWidthOverride(640.f);
+	Picture->SetHeightOverride(360.f);
 	Example = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("LessonExample"));
 	Example->SetVisibility(ESlateVisibility::HitTestInvisible);
 	Picture->SetContent(Example);
-	Columns->AddChildToHorizontalBox(Picture);
+	Columns->AddChildToHorizontalBox(Picture)->SetVerticalAlignment(VAlign_Center);
 	auto* Details = WidgetTree->ConstructWidget<UVerticalBox>();
 	auto* DetailsSlot = Columns->AddChildToHorizontalBox(Details);
 	DetailsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	DetailsSlot->SetPadding(FMargin(40.f, 0.f, 0.f, 0.f));
 	DetailsSlot->SetVerticalAlignment(VAlign_Center);
-	Description = MakeText(TEXT("LessonDescription"), 25, TEXT("Regular"), FColor(233, 235, 235));
-	Description->SetAutoWrapText(true);
-	Details->AddChildToVerticalBox(Description);
-	Condition = MakeText(TEXT("LessonCondition"), 30, TEXT("SemiBold"), FColor(248, 161, 72));
-	Condition->SetAutoWrapText(true);
-	Details->AddChildToVerticalBox(Condition)->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
+	auto AddSection = [&](TObjectPtr<UTextBlock>& Heading, TObjectPtr<UTextBlock>& Body, FName HeadingName, FName BodyName, float Above)
+	{
+		Heading = MakeText(HeadingName, 24, TEXT("SemiBold"), FColor(248, 161, 72));
+		Details->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0.f, Above, 0.f, 4.f));
+		Body = MakeText(BodyName, 20, TEXT("Regular"), FColor(233, 235, 235));
+		Body->SetAutoWrapText(true);
+		Details->AddChildToVerticalBox(Body);
+	};
+	AddSection(FirstHeading, FirstBody, TEXT("FirstHeading"), TEXT("FirstBody"), 0.f);
+	AddSection(SecondHeading, SecondBody, TEXT("SecondHeading"), TEXT("SecondBody"), 18.f);
 	Bindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer());
-	Details->AddChildToVerticalBox(Bindings)->SetPadding(FMargin(0.f, 26.f, 0.f, 0.f));
+	Details->AddChildToVerticalBox(Bindings)->SetPadding(FMargin(0.f, 14.f, 0.f, 0.f));
 
 	AddSeparator();
-	auto* ButtonSize = WidgetTree->ConstructWidget<USizeBox>();
-	ButtonSize->SetWidthOverride(208.f);
-	ButtonSize->SetHeightOverride(58.f);
-	auto* Footer = Layout->AddChildToVerticalBox(ButtonSize);
-	Footer->SetHorizontalAlignment(HAlign_Right);
-	Footer->SetPadding(FMargin(0.f, 18.f, 0.f, 0.f));
-	StartButton = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), TEXT("StartPracticeButton"));
-	StartButton->SetStyle(PracticeButtonStyle());
-	StartButton->SetClickMethod(EButtonClickMethod::DownAndUp);
-	StartButton->SetPressMethod(EButtonPressMethod::DownAndUp);
-	StartButton->SetTouchMethod(EButtonTouchMethod::DownAndUp);
-	StartButton->OnClicked.AddDynamic(this, &ThisClass::StartPractice);
-	for (const auto Direction : { EUINavigation::Left, EUINavigation::Right, EUINavigation::Up,
-		EUINavigation::Down, EUINavigation::Previous, EUINavigation::Next })
-		StartButton->SetNavigationRuleBase(Direction, EUINavigationRule::Stop);
-	ButtonSize->SetContent(StartButton);
-	auto* Label = MakeText(TEXT("PracticeLabel"), 22, TEXT("SemiBold"), FColor(24, 22, 20));
-	Label->SetText(LOCTEXT("Practice", "연습 시작"));
-	auto* LabelSlot = CastChecked<UButtonSlot>(StartButton->AddChild(Label));
-	LabelSlot->SetHorizontalAlignment(HAlign_Center);
-	LabelSlot->SetVerticalAlignment(VAlign_Center);
+	auto* Footer = WidgetTree->ConstructWidget<UHorizontalBox>();
+	auto* FooterSlot = Layout->AddChildToVerticalBox(Footer);
+	FooterSlot->SetHorizontalAlignment(HAlign_Right);
+	FooterSlot->SetPadding(FMargin(0.f, 18.f, 0.f, 0.f));
+	auto AddButton = [&](FName Name, UTextBlock* Label, const FButtonStyle& Style)
+	{
+		auto* Size = WidgetTree->ConstructWidget<USizeBox>();
+		Size->SetWidthOverride(160.f);
+		Size->SetHeightOverride(54.f);
+		Footer->AddChildToHorizontalBox(Size)->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
+		auto* Button = WidgetTree->ConstructWidget<UButton>(UButton::StaticClass(), Name);
+		Button->SetStyle(Style);
+		Button->SetClickMethod(EButtonClickMethod::DownAndUp);
+		Button->SetPressMethod(EButtonPressMethod::DownAndUp);
+		Button->SetTouchMethod(EButtonTouchMethod::DownAndUp);
+		for (const auto Direction : { EUINavigation::Left, EUINavigation::Right, EUINavigation::Up,
+			EUINavigation::Down, EUINavigation::Next, EUINavigation::Previous })
+			Button->SetNavigationRuleBase(Direction, EUINavigationRule::Stop);
+		Size->SetContent(Button);
+		auto* LabelSlot = CastChecked<UButtonSlot>(Button->AddChild(Label));
+		LabelSlot->SetHorizontalAlignment(HAlign_Center);
+		LabelSlot->SetVerticalAlignment(VAlign_Center);
+		return Button;
+	};
+	FButtonStyle Primary = PracticeButtonStyle();
+	FButtonStyle Secondary = Primary;
+	Secondary.Normal.TintColor = FLinearColor(FColor(65, 66, 68));
+	Secondary.Hovered.TintColor = FLinearColor(FColor(82, 83, 85));
+	Secondary.Pressed.TintColor = FLinearColor(FColor(53, 54, 56));
+	Secondary.Normal.OutlineSettings.Color = Secondary.Normal.TintColor;
+	Secondary.Hovered.OutlineSettings.Color = Secondary.Hovered.TintColor;
+	Secondary.Pressed.OutlineSettings.Color = Secondary.Pressed.TintColor;
+	auto* PreviousLabel = MakeText(TEXT("PreviousLabel"), 20, TEXT("SemiBold"), FColor(235, 235, 232));
+	PreviousLabel->SetText(LOCTEXT("Previous", "이전"));
+	BackButton = AddButton(TEXT("PreviousPageButton"), PreviousLabel, Secondary);
+	BackButton->OnClicked.AddDynamic(this, &ThisClass::PreviousPage);
+	NextLabel = MakeText(TEXT("NextLabel"), 20, TEXT("SemiBold"), FColor(24, 22, 20));
+	StartButton = AddButton(TEXT("StartPracticeButton"), NextLabel, Primary);
+	StartButton->OnClicked.AddDynamic(this, &ThisClass::NextOrClose);
+	BackButton->SetNavigationRuleExplicit(EUINavigation::Right, StartButton);
+	BackButton->SetNavigationRuleExplicit(EUINavigation::Next, StartButton);
 
-	RefreshLesson();
+	RefreshPage();
 	return Super::RebuildWidget();
 }
 
-void UKnightTutorialLessonPopup::RefreshLesson()
+void UKnightTutorialLessonPopup::RefreshPage()
 {
-	const auto& Card = CardFor(Lesson);
-	Title->SetText(Card.Title);
-	Description->SetText(Card.Description);
-	Condition->SetText(Card.Condition);
-	Condition->SetVisibility(Card.Condition.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-	// The existing /Game/Knight/UI cook rule includes these per-lesson captures.
-	const FString Path = FString::Printf(TEXT("/Game/Knight/UI/Tutorial/T_Lesson_%s.T_Lesson_%s"), Card.ImageName, Card.ImageName);
+	const FBriefingPage& Page = BriefingPages()[PageIndex];
+	Title->SetText(Page.Title);
+	PageNumber->SetText(FText::Format(LOCTEXT("PageCount", "{0} / {1}"), PageIndex + 1, BriefingPages().Num()));
+	FirstHeading->SetText(Page.FirstHeading);
+	FirstBody->SetText(Page.FirstBody);
+	SecondHeading->SetText(Page.SecondHeading);
+	SecondBody->SetText(Page.SecondBody);
+	const FString Path = FString::Printf(TEXT("/Game/Knight/UI/Tutorial/T_Lesson_%s.T_Lesson_%s"), Page.ImageName, Page.ImageName);
 	Example->SetBrushFromTexture(LoadObject<UTexture2D>(nullptr, *Path));
-
-	TArray<FGameplayTag> Actions;
-	if (const auto* Mode = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
+	Bindings->SetActions(Page.Actions, FSlateFontInfo(Font, 18, TEXT("Medium")));
+	NextLabel->SetText(PageIndex == BriefingPages().Num() - 1 ? LOCTEXT("Close", "닫기") : LOCTEXT("Next", "다음"));
+	BackButton->SetIsEnabled(PageIndex > 0);
+	BackButton->SetRenderOpacity(PageIndex > 0 ? 1.f : .55f);
+	for (const auto Direction : { EUINavigation::Left, EUINavigation::Previous })
 	{
-		FString CurrentHint;
-		Mode->GetHint(CurrentHint, Actions);
+		if (PageIndex > 0) StartButton->SetNavigationRuleExplicit(Direction, BackButton);
+		else StartButton->SetNavigationRuleBase(Direction, EUINavigationRule::Stop);
 	}
-	Bindings->SetVisibility(Actions.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-	Bindings->SetActions(Actions, FSlateFontInfo(Font, 19, TEXT("Medium")));
 }
 
-void UKnightTutorialLessonPopup::StartPractice()
+void UKnightTutorialLessonPopup::NextOrClose()
 {
 	if (bConfirmed) return;
+	if (PageIndex < BriefingPages().Num() - 1)
+	{
+		++PageIndex;
+		RefreshPage();
+		return;
+	}
 	bConfirmed = true;
 	OnStartPractice.ExecuteIfBound();
+}
+
+void UKnightTutorialLessonPopup::PreviousPage()
+{
+	if (PageIndex == 0 || bConfirmed) return;
+	--PageIndex;
+	RefreshPage();
+	if (PageIndex == 0) StartButton->SetUserFocus(GetOwningPlayer());
 }
 
 FReply UKnightTutorialLessonPopup::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)

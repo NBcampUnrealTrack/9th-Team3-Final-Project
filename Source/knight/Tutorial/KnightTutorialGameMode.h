@@ -6,6 +6,7 @@
 
 class UknightTutorialMonsterComponent;
 class UKnightTutorialLessonPopup;
+class UKnightTutorialEntrance;
 class AknightMonsterCharacterBase;
 class ATriggerBox;
 class UGameplayAbility;
@@ -32,20 +33,34 @@ public:
 	EKnightLesson GetLesson() const { return Lesson; }
 	void GetHint(FString& Body, TArray<FGameplayTag>& Inputs) const;
 	bool IsLessonPopupOpen() const { return LessonPopup != nullptr; }
+	bool IsTutorialEntrancePlaying() const;
+	bool IsPracticeInputBlocked() const;
 	bool HasPracticeFeedback() const;
 	FSimpleMulticastDelegate OnLessonPopupChanged;
+	DECLARE_MULTICAST_DELEGATE_OneParam(FEntranceChanged, bool);
+	FEntranceChanged OnEntranceChanged;
 
 private:
 	void Advance(EKnightLesson Next);
+	void FinishEntrance();
 	void ShowLessonPopup();
 	void StartPractice();
 	void CloseLessonPopup(bool bReturnInput);
 	bool CanReleaseLessonPause() const { return !IsLessonPopupOpen(); }
 	void FlushPracticeInput(APlayerController& PC) const;
 	UPROPERTY(Transient) TObjectPtr<UKnightTutorialLessonPopup> LessonPopup;
-	bool bNeedsBriefing = true;
+	UPROPERTY(VisibleAnywhere, Category="Tutorial") TObjectPtr<UKnightTutorialEntrance> Entrance;
+	bool bNeedsBriefing = false;
 	bool bCursorBeforeBriefing = false;
 	void BindPlayer(APawn& Player);
+	void UpdatePracticeApproach(APawn& Player);
+	void StopPracticeApproach();
+	TOptional<float> PreviousWalkSpeed;
+	double NextApproachRequest = 0.;
+	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Practice", meta=(ClampMin="1", Units="cm/s"))
+	float PracticeWalkSpeed = 155.f;
+	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Practice", meta=(ClampMin="1", Units="cm"))
+	float PracticeDistance = 195.f;
 	void TryExerciseAttack(APawn& Player);
 	void OnDamage(const UGameplayAbility* Ability, float Damage);
 	void OnGuard(const FGameplayEventData* Payload);

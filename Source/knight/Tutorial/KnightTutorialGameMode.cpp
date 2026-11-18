@@ -1,5 +1,8 @@
 #include "Tutorial/KnightTutorialGameMode.h"
+#include "Tutorial/KnightTutorialEntrance.h"
 #include "Tutorial/KnightTutorialLessonPopup.h"
+#include "AIController.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "Components/Button.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "Input/knightInputBufferComponent.h"
@@ -31,6 +34,8 @@ using namespace knightGameplayTags;
 
 namespace
 {
+	constexpr float PracticeRangeSlack = 80.f;
+
 	FGameplayTag CounterWindow() { return FGameplayTag::RequestGameplayTag(TEXT("State.ParryCounter")); }
 
 	// Preserve the authored marker. Resolve an intersecting capsule only on this visit,
@@ -76,6 +81,7 @@ namespace
 AKnightTutorialGameMode::AKnightTutorialGameMode()
 {
 	PrimaryActorTick.bCanEverTick = true;
+	Entrance = CreateDefaultSubobject<UKnightTutorialEntrance>(TEXT("TutorialEntrance"));
 	const FString Attacks = TEXT("/Game/Knight/Creatures/Minotaur/Abilities/GA_Minotaur_");
 	GuardAttack = LessonAbility(Attacks, TEXT("Attack2"));
 	ParryAttack = LessonAbility(Attacks, TEXT("Attack4"));
@@ -88,6 +94,7 @@ AKnightTutorialGameMode::AKnightTutorialGameMode()
 
 void AKnightTutorialGameMode::StartPlay()
 {
+	Entrance->OnFinished.AddUObject(this, &ThisClass::FinishEntrance);
 	for (TActorIterator<AknightMonsterCharacterBase> It(GetWorld()); It; ++It)
 	{
 		if (auto* Found = It->FindComponentByClass<UknightTutorialMonsterComponent>())
@@ -136,7 +143,8 @@ void AKnightTutorialGameMode::BindPlayer(APawn& Player)
 
 void AKnightTutorialGameMode::Advance(EKnightLesson Next)
 {
-	if (bRestarting || IsLessonPopupOpen() || static_cast<int32>(Next) != static_cast<int32>(Lesson) + 1) return;
+	if (bRestarting || IsPracticeInputBlocked() || static_cast<int32>(Next) != static_cast<int32>(Lesson) + 1) return;
+	StopPracticeApproach();
 	if (bCounterWindow && PlayerASC.IsValid())
 	{
 		PlayerASC->RemoveLooseGameplayTag(CounterWindow());
@@ -178,11 +186,24 @@ void AKnightTutorialGameMode::Advance(EKnightLesson Next)
 		break;
 	default: break;
 	}
-	if (Next != EKnightLesson::Saving)
-	{
-		bNeedsBriefing = true;
-		ShowLessonPopup();
-	}
+}
+
+bool AKnightTutorialGameMode::IsTutorialEntrancePlaying() const
+{
+	return Entrance && Entrance->IsPlaying();
+}
+
+bool AKnightTutorialGameMode::IsPracticeInputBlocked() const
+{
+	return IsTutorialEntrancePlaying() || bNeedsBriefing || IsLessonPopupOpen();
+}
+
+void AKnightTutorialGameMode::FinishEntrance()
+{
+	if (bRestarting) return;
+	bNeedsBriefing = true;
+	OnEntranceChanged.Broadcast(false);
+	ShowLessonPopup();
 }
 
 void AKnightTutorialGameMode::FlushPracticeInput(APlayerController& PC) const
@@ -214,7 +235,6 @@ void AKnightTutorialGameMode::ShowLessonPopup()
 	bCursorBeforeBriefing = PC->bShowMouseCursor;
 	FlushPracticeInput(*PC);
 	LessonPopup->OnStartPractice.BindUObject(this, &ThisClass::StartPractice);
-	LessonPopup->SetLesson(Lesson);
 	if (!LessonPopup->AddToPlayerScreen(1100))
 	{
 		CloseLessonPopup(false);
@@ -232,6 +252,7 @@ void AKnightTutorialGameMode::ShowLessonPopup()
 void AKnightTutorialGameMode::StartPractice()
 {
 	CloseLessonPopup(true);
+	if (bReachedExit && bJumped) Advance(EKnightLesson::LockOn);
 }
 
 void AKnightTutorialGameMode::CloseLessonPopup(bool bReturnInput)
@@ -269,10 +290,7 @@ void AKnightTutorialGameMode::CloseLessonPopup(bool bReturnInput)
 
 bool AKnightTutorialGameMode::HasPracticeFeedback() const
 {
-	if (bNeedsBriefing || LessonPopup) return false;
-	return (Lesson == EKnightLesson::Tunnel && bReachedExit && !bJumped)
-		|| Lesson == EKnightLesson::LightCombo || bWaitingForAction
-		|| Lesson == EKnightLesson::Battle || Lesson == EKnightLesson::Saving;
+	return !bRestarting && !IsPracticeInputBlocked();
 }
 
 void AKnightTutorialGameMode::Tick(float DeltaSeconds)
@@ -293,18 +311,32 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 	if (!Player || !IsValid(Trainer) || !IsValid(Monster) || !Exit || bRestarting) return;
 	BindPlayer(*Player);
 	if (!PlayerASC.IsValid()) return;
+	if (IsTutorialEntrancePlaying()) return;
 	if (bNeedsBriefing || LessonPopup)
 	{
 		ShowLessonPopup();
 		return;
 	}
 	auto* ASC = Monster->GetAbilitySystemComponent();
+	UpdatePracticeApproach(*Player);
 	switch (Lesson)
 	{
 	case EKnightLesson::Tunnel:
 		bJumped |= Player->JumpCurrentCount > 0 && Player->GetVelocity().Z > 0 && Player->GetCharacterMovement()->IsFalling();
 		bReachedExit |= Exit->IsOverlappingActor(Player);
-		if (bReachedExit && bJumped) Advance(EKnightLesson::LockOn);
+		if (bReachedExit && !Entrance->HasPlayed())
+		{
+			if (auto* PC = Cast<APlayerController>(Player->GetController()); PC && PC->IsLocalPlayerController())
+			{
+				FlushPracticeInput(*PC);
+				if (Entrance->Start(*PC, *Monster))
+				{
+					OnEntranceChanged.Broadcast(true);
+					OnLessonPopupChanged.Broadcast();
+				}
+			}
+		}
+		else if (bReachedExit && bJumped) Advance(EKnightLesson::LockOn);
 		break;
 	case EKnightLesson::LockOn:
 		if (auto* Lock = Player->FindComponentByClass<UknightTargetLockComponent>(); Lock && Lock->GetLockedTarget() == Monster)
@@ -354,13 +386,62 @@ void AKnightTutorialGameMode::TryExerciseAttack(APawn& Player)
 	const auto Attack = Lesson == EKnightLesson::Guard ? GuardAttack : Lesson == EKnightLesson::PerfectGuard ? ParryAttack : LeapAttack;
 	NextAttempt = GetWorld()->GetTimeSeconds() + 0.75;
 	// Start a practice swing only when the learner can actually block or evade it.
-	if (FVector::Dist2D(Player.GetActorLocation(), Monster->GetActorLocation()) > (Lesson == EKnightLesson::Roll ? 750.f : 420.f)) return;
+	const float Reach = Lesson == EKnightLesson::Roll ? 750.f : PracticeDistance + PracticeRangeSlack;
+	if (FVector::Dist2D(Player.GetActorLocation(), Monster->GetActorLocation()) > Reach) return;
+	StopPracticeApproach();
 	Monster->GetTargetingComponent()->NotifyPerceived(&Player, true);
 	Monster->GetTargetingComponent()->EvaluateTarget();
 	Monster->SetActorRotation((Player.GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D().Rotation());
 	bPlayerHit = bRolled = bLanded = false;
 	ExerciseAttack = Attack;
 	bExerciseRunning = Trainer->ForceAttack(Attack);
+}
+
+void AKnightTutorialGameMode::UpdatePracticeApproach(APawn& Player)
+{
+	// Only request navigation. The trainer's decision-making brain stays paused until free combat.
+	const bool bMobileLesson = Lesson == EKnightLesson::LockOn || Lesson == EKnightLesson::LightCombo ||
+		Lesson == EKnightLesson::Guard || Lesson == EKnightLesson::PerfectGuard || Lesson == EKnightLesson::Roll;
+	if (!bMobileLesson || bExerciseRunning || Trainer->IsFrozen() || Monster->IsDead() ||
+		Monster->GetAbilitySystemComponent()->HasMatchingGameplayTag(State_Monster_Reacting))
+	{
+		StopPracticeApproach();
+		return;
+	}
+
+	auto* AI = Cast<AAIController>(Monster->GetController());
+	if (!AI) return;
+	const double Distance = FVector::Dist2D(Player.GetActorLocation(), Monster->GetActorLocation());
+	if (Distance <= PracticeDistance || (!PreviousWalkSpeed.IsSet() && Distance <= PracticeDistance + PracticeRangeSlack))
+	{
+		StopPracticeApproach();
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < NextApproachRequest || AI->GetMoveStatus() == EPathFollowingStatus::Moving) return;
+	NextApproachRequest = Now + .5;
+	auto* Movement = Monster->GetCharacterMovement();
+	if (!PreviousWalkSpeed.IsSet())
+	{
+		PreviousWalkSpeed = Movement->MaxWalkSpeed;
+		Movement->MaxWalkSpeed = FMath::Min(PracticeWalkSpeed, Movement->MaxWalkSpeed);
+	}
+	FAIMoveRequest Move(&Player);
+	Move.SetAcceptanceRadius(PracticeDistance);
+	Move.SetReachTestIncludesAgentRadius(false);
+	Move.SetReachTestIncludesGoalRadius(false);
+	AI->MoveTo(Move);
+}
+
+void AKnightTutorialGameMode::StopPracticeApproach()
+{
+	if (!PreviousWalkSpeed.IsSet()) return;
+	if (IsValid(Monster))
+	{
+		if (auto* AI = Cast<AAIController>(Monster->GetController())) AI->StopMovement();
+		Monster->GetCharacterMovement()->MaxWalkSpeed = PreviousWalkSpeed.GetValue();
+	}
+	PreviousWalkSpeed.Reset();
 }
 
 void AKnightTutorialGameMode::OnPause(TSubclassOf<UGameplayAbility> Attack, FName Point)
@@ -474,6 +555,9 @@ void AKnightTutorialGameMode::HandlePlayerDeath(AController* PlayerController)
 {
 	if (bRestarting || Lesson == EKnightLesson::Saving) return;
 	bRestarting = true;
+	StopPracticeApproach();
+	if (IsTutorialEntrancePlaying()) OnEntranceChanged.Broadcast(false);
+	Entrance->Abort();
 	CloseLessonPopup(true);
 	if (Trainer) { Trainer->Resume(); Trainer->SetAIEnabled(false); }
 	GetWorldTimerManager().SetTimer(RestartTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
@@ -489,6 +573,9 @@ void AKnightTutorialGameMode::HandlePlayerDeath(AController* PlayerController)
 
 void AKnightTutorialGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
+	Entrance->OnFinished.RemoveAll(this);
+	Entrance->Abort();
+	StopPracticeApproach();
 	CloseLessonPopup(false);
 	if (Trainer && Trainer->IsFrozen()) Trainer->Resume();
 	if (bCounterWindow && PlayerASC.IsValid()) PlayerASC->RemoveLooseGameplayTag(CounterWindow());
@@ -506,8 +593,9 @@ void AKnightTutorialGameMode::GetHint(FString& Body, TArray<FGameplayTag>& Input
 	switch (Lesson)
 	{
 	case EKnightLesson::Tunnel:
-		if (bReachedExit && !bJumped) Set(TEXT("출구에 도착했습니다. 한 번 점프하세요."), {FGameplayTag::RequestGameplayTag(TEXT("InputTag.Jump"))});
-		else Set(TEXT("앞으로 이동해 터널을 빠져나가세요. 가는 길에 점프해 보세요."), {InputTag_Move, FGameplayTag::RequestGameplayTag(TEXT("InputTag.Jump"))});
+		if (bReachedExit) Set(TEXT("한 번 점프하세요."), {FGameplayTag::RequestGameplayTag(TEXT("InputTag.Jump"))});
+		else if (bJumped) Set(TEXT("터널 출구까지 이동하세요."), {InputTag_Move});
+		else Set(TEXT("터널 출구로 이동하며 한 번 점프하세요."), {InputTag_Move, FGameplayTag::RequestGameplayTag(TEXT("InputTag.Jump"))});
 		break;
 	case EKnightLesson::LockOn: Set(TEXT("미노타우로스에게 다가가 락온하세요."), {InputTag_LockOn}); break;
 	case EKnightLesson::LightCombo:

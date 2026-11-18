@@ -22,7 +22,7 @@ UknightPauseMenu::UknightPauseMenu(const FObjectInitializer& ObjectInitializer)
 
 bool UknightPauseMenu::CanOpen(const UWorld* World)
 {
-	if (const auto* Tutorial = World ? World->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr; Tutorial && Tutorial->IsLessonPopupOpen()) return false;
+	if (const auto* Tutorial = World ? World->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr; Tutorial && Tutorial->IsPracticeInputBlocked()) return false;
 	if (const AknightRaidGameMode* Raid = World ? World->GetAuthGameMode<AknightRaidGameMode>() : nullptr)
 		if (Raid->IsBossEntranceBlocking()) return false;
 	const AknightRaidGameState* const RaidState = World ? World->GetGameState<AknightRaidGameState>() : nullptr;

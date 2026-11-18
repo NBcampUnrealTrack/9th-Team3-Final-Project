@@ -13,6 +13,11 @@
 #include "Progression/knightProgressionSubsystem.h"
 #include "System/knightGameplayTags.h"
 #include "Tutorial/KnightTutorialGameMode.h"
+#include "Tutorial/KnightTutorialEntrance.h"
+#include "Engine/TriggerBox.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/CapsuleComponent.h"
 #include "Tutorial/KnightTutorialLessonPopup.h"
 #include "Tutorial/KnightTutorialBindings.h"
 #include "Blueprint/WidgetTree.h"
@@ -51,6 +56,7 @@ struct FPlayableTutorialRun
 	double LastContactTime = 0;
 	float LastMonsterHealth = 0;
 	bool bRecord = false;
+	bool bRecordEntrance = false;
 	bool bDeathCheck = false;
 	bool bRead = false;
 	bool bLethalHit = false;
@@ -60,21 +66,23 @@ struct FPlayableTutorialRun
 	TWeakObjectPtr<UWorld> BeforeDeath;
 	uint64 LastTapFrame = 0;
 	TWeakObjectPtr<AknightMonsterCharacterBase> Target;
-	TWeakObjectPtr<UWorld> PopupWorld;
-	TSet<EKnightLesson> DismissedLessons;
-	TWeakObjectPtr<UKnightTutorialLessonPopup> SampledPopup;
-	uint64 FirstPopupFrame = 0;
-	double SampleTime = 0;
-	uint64 DismissedFrame = 0;
-	int32 PrimaryBeforeClick = 0;
-	TSharedRef<int32> PrimaryActivations = MakeShared<int32>(0);
-	TSharedRef<int32> GuardAttempts = MakeShared<int32>(0);
-	bool bRequestedPopupShot = false;
-	bool bTestedModalInput = false;
-	double WorldAtSample = 0;
-	float MonsterHP = 0, PlayerHP = 0, AttackAtSample = 0;
+	TWeakObjectPtr<UWorld> Visit;
+	TWeakObjectPtr<ATriggerBox> ExitTrigger;
+	FVector TunnelStart, IntroPlayer, IntroMonster, MonsterAtApproach;
+	double IntroAt = -1., ApproachAt = -1., SettledAt = -1., NextEntranceFrame = 0.;
+	int32 EntranceFrame = 0;
+	double ApproachStartRange = 0., MaxApproachSpeed = 0., NextHintSample = 0.;
+	bool bApproachShot = false;
+	float PlayerHP = 0, MonsterHP = 0, AttackAtSample = 0;
+	double WorldAtSample = 0, SampleTime = 0;
 	FVector PlayerAtSample, MonsterAtSample;
 	TWeakObjectPtr<UAnimMontage> SampledMontage;
+	uint64 DismissedFrame = 0, PageChangedFrame = 0;
+	int32 PrimaryBeforeClick = 0, NavigationStep = 0;
+	TSharedRef<int32> PrimaryActivations = MakeShared<int32>(0);
+	TSharedRef<int32> GuardAttempts = MakeShared<int32>(0);
+	bool bTunnelShot = false, bSawJump = false, bFeetShot = false, bFaceShot = false;
+	bool bClosed = false, bApproachChecked = false, bPageShot = false, bRepairShot = false;
 	FMapPlayerKeyArgs PrimaryMapping;
 	FKey OriginalPrimary;
 	int32 RemapStep = 0;
@@ -175,69 +183,136 @@ struct FPlayableTutorialRun
 		return true;
 	}
 
-	// An unset result hands control to the existing course input driver.
+	void ButtonClick(UButton& Button)
+	{
+		const FGeometry& Geometry = Button.GetCachedGeometry();
+		SlateClick(Geometry.LocalToAbsolute(Geometry.GetLocalSize() * .5));
+	}
+
+	void BeginVisit(UWorld* W, AknightCharacter& Pawn, AknightMonsterCharacterBase& Monster)
+	{
+		Visit = W;
+		TunnelStart = Pawn.GetActorLocation();
+		for (TActorIterator<ATriggerBox> It(W); It; ++It)
+			if (It->ActorHasTag(TEXT("Tutorial.TunnelExit"))) { ExitTrigger = *It; break; }
+		IntroAt = ApproachAt = SettledAt = -1.;
+		NextEntranceFrame = 0.;
+		EntranceFrame = 0;
+		SampleTime = 0;
+		DismissedFrame = PageChangedFrame = 0;
+		NavigationStep = 0;
+		bTunnelShot = bSawJump = bFeetShot = bFaceShot = bClosed = bApproachChecked = bPageShot = bRepairShot = false;
+		bApproachShot = false;
+		MaxApproachSpeed = NextHintSample = 0.;
+		Last = -1;
+		*GuardAttempts = 0;
+		Pawn.GetAbilitySystemComponent()->AbilityActivatedCallbacks.AddLambda([Count = PrimaryActivations](UGameplayAbility* Ability)
+		{
+			const auto* Spec = Ability ? Ability->GetCurrentAbilitySpec() : nullptr;
+			if (Spec && Spec->GetDynamicSpecSourceTags().HasTagExact(knightGameplayTags::InputTag_Attack_Primary)) ++*Count;
+		});
+		Monster.GetAbilitySystemComponent()->AbilityActivatedCallbacks.AddLambda([Count = GuardAttempts](UGameplayAbility* Ability)
+		{
+			if (Ability && Ability->GetClass()->GetFName() == TEXT("GA_Minotaur_Attack2_C")) ++*Count;
+		});
+	}
+
+	TOptional<bool> CheckEntrance(UWorld* W, AknightCharacter* Pawn, AknightMonsterCharacterBase* Monster, UKnightTutorialEntrance* Entrance)
+	{
+		auto* PC = Cast<APlayerController>(Pawn->GetController());
+		if (!ExitTrigger.IsValid() || !PC || !Entrance || W->IsPaused() || bClosed)
+			return End(false, TEXT("invalid or repeated tutorial entrance"));
+		const double Now = W->GetTimeSeconds();
+		if (IntroAt < 0.)
+		{
+			IntroAt = Now;
+			IntroPlayer = Pawn->GetActorLocation();
+			IntroMonster = Monster->GetActorLocation();
+			const double Travel = FVector::Dist2D(IntroPlayer, TunnelStart);
+			FVector Origin, Extent;
+			ExitTrigger->GetActorBounds(false, Origin, Extent);
+			const FVector Axis = (Origin - TunnelStart).GetSafeNormal2D();
+			const double DistanceToCentre = FVector::DotProduct(Origin - IntroPlayer, Axis);
+			const double HalfDepth = FVector::DotProduct(Extent, Axis.GetAbs());
+			if (!bTunnelShot || !bSawJump || Travel < 300. || DistanceToCentre < -20. || DistanceToCentre > HalfDepth + 125.)
+				return End(false, FString::Printf(TEXT("entrance outside exit approach: travel=%.0f centre=%.0f halfDepth=%.0f jump=%d"), Travel, DistanceToCentre, HalfDepth, bSawJump));
+			PrimaryBeforeClick = *PrimaryActivations;
+			UE_LOG(LogTemp, Display, TEXT("TutorialSequence exit reached: player=%s trigger=%s extent=%s walked=%.0f cm jump=%d"),
+				*IntroPlayer.ToString(), *Origin.ToString(), *Extent.ToString(), Travel, bSawJump);
+		}
+		const double Elapsed = Entrance->GetElapsedSeconds();
+		const double Walk = Entrance->GetWalkDuration();
+		if (FVector::Dist2D(IntroPlayer, Pawn->GetActorLocation()) > 8. || *PrimaryActivations != PrimaryBeforeClick)
+			return End(false, TEXT("player moved or attacked during the entrance"));
+		if (!bFeetShot && Elapsed >= .60 * Walk && !FScreenshotRequest::IsScreenshotRequested())
+		{
+			if (!PC->GetViewTarget() || !PC->GetViewTarget()->ActorHasTag(TEXT("Tutorial.MinotaurCamera")))
+				return End(false, TEXT("low shot is not using the tutorial camera"));
+			FScreenshotRequest::RequestScreenshot(Out / TEXT("EntranceFeet.png"), true, false);
+			bFeetShot = true;
+			SlateKey(EKeys::W);
+			SlateClick(FSlateApplication::Get().GetCursorPos());
+			UE_LOG(LogTemp, Display, TEXT("TutorialSequence low shot t=%.2f trainer=%s camera=%s moveIgnored=%d"), Elapsed,
+				*Monster->GetActorLocation().ToString(), *PC->PlayerCameraManager->GetCameraLocation().ToString(), PC->IsMoveInputIgnored());
+		}
+		if (!bFaceShot && Elapsed >= Walk + 1.1 && !FScreenshotRequest::IsScreenshotRequested())
+		{
+			const double Stepped = FVector::Dist2D(IntroMonster, Monster->GetActorLocation());
+			if (Stepped < 15.) return End(false, TEXT("trainer did not advance during entrance"));
+			FScreenshotRequest::RequestScreenshot(Out / TEXT("EntranceFace.png"), true, false);
+			bFaceShot = true;
+			UE_LOG(LogTemp, Display, TEXT("TutorialSequence upper shot t=%.2f trainer advance=%.1f cm camera=%s"),
+				Elapsed, Stepped, *PC->PlayerCameraManager->GetCameraLocation().ToString());
+		}
+		if (bRecordEntrance && Elapsed >= NextEntranceFrame && !FScreenshotRequest::IsScreenshotRequested())
+		{
+			NextEntranceFrame = Elapsed + .10;
+			FScreenshotRequest::RequestScreenshot(Out / FString::Printf(TEXT("EntranceFrame%03d.png"), EntranceFrame++), true, false);
+		}
+		return true;
+	}
+
 	TOptional<bool> CheckBriefing(UWorld* W, AKnightTutorialGameMode* GM, AknightCharacter* Pawn, AknightMonsterCharacterBase* Monster)
 	{
-		const auto Lesson = GM->GetLesson();
-		auto* PlayerASC = Pawn->GetAbilitySystemComponent();
-		auto* MonsterASC = Monster->GetAbilitySystemComponent();
-		auto* Trainer = Monster->FindComponentByClass<UknightTutorialMonsterComponent>();
-		if (PopupWorld.Get() != W)
-		{
-			PopupWorld = W;
-			DismissedLessons.Reset();
-			SampledPopup.Reset();
-			DismissedFrame = 0;
-			*GuardAttempts = 0;
-			PlayerASC->AbilityActivatedCallbacks.AddLambda([Count = PrimaryActivations](UGameplayAbility* Ability)
-			{
-				const auto* Spec = Ability ? Ability->GetCurrentAbilitySpec() : nullptr;
-				if (Spec && Spec->GetDynamicSpecSourceTags().HasTagExact(knightGameplayTags::InputTag_Attack_Primary)) ++*Count;
-			});
-			MonsterASC->AbilityActivatedCallbacks.AddLambda([Count = GuardAttempts](UGameplayAbility* Ability)
-			{
-				if (Ability && Ability->GetClass()->GetFName() == TEXT("GA_Minotaur_Attack2_C")) ++*Count;
-			});
-		}
+		if (Visit.Get() != W) BeginVisit(W, *Pawn, *Monster);
+		if (GM->IsTutorialEntrancePlaying())
+			return CheckEntrance(W, Pawn, Monster, GM->FindComponentByClass<UKnightTutorialEntrance>());
 		if (DismissedFrame)
 		{
 			auto* Buffer = Pawn->FindComponentByClass<UknightInputBufferComponent>();
 			if (*PrimaryActivations != PrimaryBeforeClick || (Buffer && Buffer->HasBufferedInput(knightGameplayTags::InputTag_Attack_Primary)))
-				return End(false, TEXT("dismissal activated or buffered a light attack"));
+				return End(false, TEXT("Close activated or buffered a light attack"));
 			if (GFrameCounter < DismissedFrame + 3) return true;
-			if (GM->IsLessonPopupOpen() || W->IsPaused())
-				return End(false, TEXT("practice button failed to restore gameplay"));
-			if (Lesson == EKnightLesson::Counter && !Trainer->IsFrozen())
-				return End(false, TEXT("practice button released the trainer's independent counter freeze"));
-			UE_LOG(LogTemp, Display, TEXT("TutorialPopup PASS lesson=%d resumed, no primary activation/buffer; trainerFrozen=%d"), int32(Lesson), Trainer->IsFrozen());
+			if (GM->IsLessonPopupOpen() || W->IsPaused()) return End(false, TEXT("Close failed to restore gameplay"));
 			DismissedFrame = 0;
+			UE_LOG(LogTemp, Display, TEXT("TutorialSequence PASS all pages shared a single pause; Close resumed without primary attack/buffer"));
 		}
 		if (!GM->IsLessonPopupOpen())
 		{
-			if (Lesson == EKnightLesson::Saving || DismissedLessons.Contains(Lesson)) return {};
-			return true; // Wait for initial loading/possession and the real instruction widget.
+			if (!bClosed && GM->GetLesson() != EKnightLesson::Tunnel && !bLethalHit)
+				return End(false, TEXT("combat practice started before closing the briefing"));
+			if (W->IsPaused()) return End(false, TEXT("world unexpectedly paused during practice"));
+			return {};
 		}
-		if (DismissedLessons.Contains(Lesson)) return End(false, TEXT("same lesson reopened its popup"));
+		if (!bFeetShot || !bFaceShot || bClosed || !W->IsPaused())
+			return End(false, TEXT("briefing opened outside the post-entrance pause"));
 		auto* Popup = Widget<UKnightTutorialLessonPopup>(W, true);
-		auto* Button = Popup ? Popup->GetStartButton() : nullptr;
-		if (!Button || Button->GetCachedGeometry().GetLocalSize().IsNearlyZero()) return true;
-		if (!W->IsPaused()) return End(false, TEXT("visible lesson popup without a world pause"));
-		if (SampledPopup.Get() != Popup)
-		{
-			SampledPopup = Popup;
-			FirstPopupFrame = GFrameCounter;
-			SampleTime = 0;
-			bRequestedPopupShot = false;
-			bTestedModalInput = false;
-		}
-		if (GFrameCounter < FirstPopupFrame + 2) return true;
+		auto* Next = Popup ? Popup->GetStartButton() : nullptr;
+		auto* Previous = Popup ? Popup->GetBackButton() : nullptr;
+		if (!Next || !Previous || Next->GetCachedGeometry().GetLocalSize().IsNearlyZero()) return true;
+		if (FScreenshotRequest::IsScreenshotRequested() || GFrameCounter < PageChangedFrame + 3) return true;
+		// Exercise both directions. The third page's primary activation is the only closure.
+		static constexpr int32 PagePath[] = {0,1,0,1,2};
+		if (!ensure(NavigationStep < UE_ARRAY_COUNT(PagePath)) || Popup->GetPageIndex() != PagePath[NavigationStep])
+			return End(false, FString::Printf(TEXT("page navigation step %d landed on %d"), NavigationStep, Popup->GetPageIndex()));
 		auto* Anim = Monster->GetMesh()->GetAnimInstance();
 		auto* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
 		const float AttackPosition = Montage ? Anim->Montage_GetPosition(Montage) : 0.f;
 		const auto Health = UknightCoreAttributeSet::GetHealthAttribute();
+		auto* PlayerASC = Pawn->GetAbilitySystemComponent();
+		auto* MonsterASC = Monster->GetAbilitySystemComponent();
 		if (SampleTime == 0)
 		{
-			if (FScreenshotRequest::IsScreenshotRequested()) return true;
 			SampleTime = FPlatformTime::Seconds();
 			WorldAtSample = W->GetTimeSeconds();
 			PlayerAtSample = Pawn->GetActorLocation();
@@ -246,58 +321,115 @@ struct FPlayableTutorialRun
 			PlayerHP = PlayerASC->GetNumericAttribute(Health);
 			SampledMontage = Montage;
 			AttackAtSample = AttackPosition;
-			// Keep a rendered sample even when input or a subsequent freeze assertion fails.
-			FScreenshotRequest::RequestScreenshot(Out / FString::Printf(TEXT("Popup%02d_Initial.png"), int32(Lesson)), true, false);
-			return true;
-		}
-		if (!bTestedModalInput)
-		{
-			if (FScreenshotRequest::IsScreenshotRequested()) return true;
-			bTestedModalInput = true;
-			const auto& Surface = Popup->GetCachedGeometry();
-			SlateClick(Surface.LocalToAbsolute(FVector2D(4,4)));
+			SlateClick(Popup->GetCachedGeometry().LocalToAbsolute(FVector2D(4,4)));
 			SlateKey(EKeys::Escape);
-			if (!GM->IsLessonPopupOpen()) return End(false, TEXT("outside click or Escape closed lesson popup"));
-			if (Lesson == EKnightLesson::LockOn) SlateKey(EKeys::Gamepad_DPad_Down);
+			if (!GM->IsLessonPopupOpen()) return End(false, TEXT("outside click or Escape closed the briefing"));
 			return true;
 		}
-		if (FPlatformTime::Seconds() - SampleTime < .45 || GFrameCounter < FirstPopupFrame + 5) return true;
-		const double ClockDelta = W->GetTimeSeconds() - WorldAtSample;
-		const double PlayerDistance = FVector::Dist(Pawn->GetActorLocation(), PlayerAtSample);
-		const double MonsterDistance = FVector::Dist(Monster->GetActorLocation(), MonsterAtSample);
-		const float MonsterHPDelta = MonsterASC->GetNumericAttribute(Health) - MonsterHP;
-		const float PlayerHPDelta = PlayerASC->GetNumericAttribute(Health) - PlayerHP;
-		if (ClockDelta != 0 || PlayerDistance > .01 || MonsterDistance > .01 || MonsterHPDelta != 0
-			|| PlayerHPDelta != 0 || SampledMontage.Get() != Montage || !FMath::IsNearlyEqual(AttackAtSample, AttackPosition))
-			return End(false, FString::Printf(TEXT("lesson=%d freeze delta: clock=%.9f player_cm=%.3f monster_cm=%.3f player_HP=%.3f monster_HP=%.3f montage=%s->%s phase=%.4f->%.4f"),
-				int32(Lesson), ClockDelta, PlayerDistance, MonsterDistance, PlayerHPDelta, MonsterHPDelta,
-				*GetNameSafe(SampledMontage.Get()), *GetNameSafe(Montage), AttackAtSample, AttackPosition));
-		if (!bRequestedPopupShot)
+		if (FPlatformTime::Seconds() - SampleTime < .4) return true;
+		if (WorldAtSample != W->GetTimeSeconds() || !Pawn->GetActorLocation().Equals(PlayerAtSample, .01)
+			|| !Monster->GetActorLocation().Equals(MonsterAtSample, .01) || MonsterHP != MonsterASC->GetNumericAttribute(Health)
+			|| PlayerHP != PlayerASC->GetNumericAttribute(Health) || SampledMontage.Get() != Montage || !FMath::IsNearlyEqual(AttackAtSample, AttackPosition))
+			return End(false, TEXT("world time, transform, HP or montage advanced while reading the combat briefing"));
+		const int32 Page = PagePath[NavigationStep];
+		if (!bPageShot)
 		{
-			if (FScreenshotRequest::IsScreenshotRequested()) return true;
-			FScreenshotRequest::RequestScreenshot(Out / FString::Printf(TEXT("Popup%02d.png"), int32(Lesson)), true, false);
-			bRequestedPopupShot = true;
+			FScreenshotRequest::RequestScreenshot(Out / FString::Printf(TEXT("CombatPage%d.png"), Page+1), true, false);
+			bPageShot = true;
 			return true;
 		}
-		if (FScreenshotRequest::IsScreenshotRequested()) return true;
-		if (Lesson == EKnightLesson::LightCombo)
+		if (NavigationStep == 0)
 			if (const auto Remap = CheckReboundPrimary(Pawn, Popup); Remap.IsSet()) return Remap.GetValue();
-		PrimaryBeforeClick = *PrimaryActivations;
-		if (Lesson == EKnightLesson::LockOn)
+		if (NavigationStep == 0)
 		{
-			if (!Button->HasUserFocus(Popup->GetOwningPlayer())) return End(false, TEXT("practice button lost controller focus"));
+			SlateKey(EKeys::Gamepad_DPad_Down);
+			if (!Next->HasUserFocus(Popup->GetOwningPlayer())) return End(false, TEXT("Next lacks controller focus on the first page"));
 			SlateKey(EKeys::Gamepad_FaceButton_Bottom);
+		}
+		else if (NavigationStep == 1)
+		{
+			ButtonClick(*Previous);
 		}
 		else
 		{
-			const FGeometry& G = Button->GetCachedGeometry();
-			SlateClick(G.LocalToAbsolute(G.GetLocalSize() * .5));
+			PrimaryBeforeClick = *PrimaryActivations;
+			ButtonClick(*Next);
 		}
-		DismissedLessons.Add(Lesson);
-		DismissedFrame = GFrameCounter;
-		UE_LOG(LogTemp, Display, TEXT("TutorialPopup PASS lesson=%d freeze, Escape/outside blocked, dispatch=%s"),
-			int32(Lesson), Lesson == EKnightLesson::LockOn ? TEXT("pad confirm") : TEXT("Slate mouse click"));
+		UE_LOG(LogTemp, Display, TEXT("TutorialSequence page %d verified, world clock %.5f, navigation step %d"), Page+1, WorldAtSample, NavigationStep);
+		if (++NavigationStep == UE_ARRAY_COUNT(PagePath))
+		{
+			bClosed = true;
+			DismissedFrame = GFrameCounter;
+		}
+		PageChangedFrame = GFrameCounter;
+		bPageShot = false;
 		return true;
+	}
+
+	TOptional<bool> CheckApproach(UWorld* W, AknightCharacter& Pawn, AknightMonsterCharacterBase& Monster)
+	{
+		const double Now = W->GetTimeSeconds();
+		const double Range = FVector::Dist2D(Pawn.GetActorLocation(), Monster.GetActorLocation());
+		if (ApproachAt < 0.)
+		{
+			ApproachAt = Now;
+			ApproachStartRange = Range;
+			MonsterAtApproach = Monster.GetActorLocation();
+			PlayerAtSample = Pawn.GetActorLocation();
+			PlayerHP = Pawn.GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute());
+		}
+		const double Travel = FVector::Dist2D(MonsterAtApproach, Monster.GetActorLocation());
+		const double Speed = Monster.GetVelocity().Size2D();
+		MaxApproachSpeed = FMath::Max(MaxApproachSpeed, Speed);
+		if (FVector::Dist2D(Pawn.GetActorLocation(), PlayerAtSample) > 30. || *GuardAttempts != 0 ||
+			Pawn.GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()) < PlayerHP)
+			return End(false, TEXT("standing learner moved or was attacked before lock-on"));
+		if (Now - ApproachAt > 45.)
+		{
+			const auto* Capsule = Monster.GetCapsuleComponent();
+			const FVector Start = Monster.GetActorLocation();
+			const FVector Forward = (Pawn.GetActorLocation() - Start).GetSafeNormal2D();
+			FHitResult Hit;
+			W->SweepSingleByProfile(Hit, Start, Start + 100.f * Forward, FQuat::Identity, Capsule->GetCollisionProfileName(),
+				Capsule->GetCollisionShape(-1.f), FCollisionQueryParams(SCENE_QUERY_STAT(VerifyTrainerApproach), false, &Monster));
+			return End(false, FString::Printf(TEXT("trainer approach stalled: range %.0f -> %.0f, player %s, trainer %s, obstruction %s at %s"),
+				ApproachStartRange, Range, *Pawn.GetActorLocation().ToString(), *Start.ToString(), *GetNameSafe(Hit.GetActor()), *Hit.ImpactPoint.ToString()));
+		}
+		if (!bApproachShot && Travel > 90. && !FScreenshotRequest::IsScreenshotRequested())
+		{
+			FScreenshotRequest::RequestScreenshot(Out / TEXT("PracticeApproach.png"), true, false);
+			bApproachShot = true;
+		}
+		if (Range > 275. || Speed > 12.) SettledAt = -1.;
+		else if (SettledAt < 0.) SettledAt = Now;
+		else if (Now - SettledAt >= .7 && !FScreenshotRequest::IsScreenshotRequested())
+		{
+			if (Travel < 90. || MaxApproachSpeed > 180.)
+				return End(false, FString::Printf(TEXT("trainer approach travel %.0f, max speed %.0f"), Travel, MaxApproachSpeed));
+			bApproachChecked = true;
+			FScreenshotRequest::RequestScreenshot(Out / TEXT("PracticeRange.png"), true, false);
+			UE_LOG(LogTemp, Display, TEXT("TutorialSequence trainer approached stationary player: range %.0f -> %.0f cm, elapsed %.2fs, peak speed %.1f cm/s, settled for %.2fs"),
+				ApproachStartRange, Range, Now - ApproachAt, MaxApproachSpeed, Now - SettledAt);
+			return {};
+		}
+		return true;
+	}
+
+	void CaptureHint(UWorld* W, bool bTunnel)
+	{
+		if (FScreenshotRequest::IsScreenshotRequested() || NextHintSample > W->GetTimeSeconds()) return;
+		NextHintSample = W->GetTimeSeconds() + .15;
+		auto* Hint = Widget<UknightHUDHint>(W);
+		if (!Hint || Hint->GetRenderOpacity() < .95f) return;
+		auto* Row = Hint->GetWidgetFromName(bTunnel ? TEXT("ObjectiveBindings") : TEXT("RepairBindings"));
+		if (!Row || !Row->IsVisible() || Row->GetRenderOpacity() < .95f) return;
+		auto* Placement = Cast<UCanvasPanelSlot>(Hint->Slot);
+		auto* Label = Cast<UTextBlock>(Hint->GetWidgetFromName(TEXT("Txt_HintBody")));
+		if (!Placement || !Placement->GetAnchors().Minimum.Equals(FVector2D(1.,0.)) || !Label || Label->GetText().IsEmpty()) return;
+		UE_LOG(LogTemp, Display, TEXT("TutorialSequence game running, top-right %s: %s"), *Row->GetName(), *Label->GetText().ToString());
+		FScreenshotRequest::RequestScreenshot(Out / (bTunnel ? TEXT("TunnelMovement.png") : TEXT("PracticeRepair.png")), true, false);
+		if (bTunnel) bTunnelShot = true;
+		else bRepairShot = true;
 	}
 
 	bool Tick(float)
@@ -351,7 +483,8 @@ struct FPlayableTutorialRun
 			}
 			if (FScreenshotRequest::IsScreenshotRequested()) return true;
 			const auto Expected = bDeathCheck ? EKnightTutorialProgress::Skipped : EKnightTutorialProgress::Completed;
-			return End(P->GetTutorialProgress() == Expected && P->IsMaintenanceUnlocked() && !P->IsSocketUnlocked(),
+			return End((bDeathCheck || (bClosed && bFeetShot && bFaceShot && bApproachChecked))
+				&& P->GetTutorialProgress() == Expected && P->IsMaintenanceUnlocked() && !P->IsSocketUnlocked(),
 				bDeathCheck ? TEXT("lethal damage, fresh tunnel restart, skip persisted, return to hangar") : TEXT("return to hangar after weapon finisher, completed policy"));
 		}
 		if (!F->IsInTutorial()) return true;
@@ -360,7 +493,7 @@ struct FPlayableTutorialRun
 		auto* PC = Game->GetFirstLocalPlayerController();
 		auto* Pawn = PC ? Cast<AknightCharacter>(PC->GetPawn()) : nullptr;
 		if (!Pawn || !GM) return true;
-		if (!Target.IsValid())
+		if (!Target.IsValid() || Target->GetWorld() != W)
 			for (TActorIterator<AknightMonsterCharacterBase> It(W); It; ++It) if (It->FindComponentByClass<UknightTutorialMonsterComponent>()) { Target = *It; break; }
 		auto* Monster = Target.Get();
 		const auto Lesson = GM->GetLesson();
@@ -403,6 +536,12 @@ struct FPlayableTutorialRun
 			if (Action) Input->InjectInputForAction(Action, Value, {}, {});
 		};
 		const double Now = W->GetTimeSeconds();
+		if (Lesson == EKnightLesson::Tunnel && IntroAt < 0.)
+		{
+			bSawJump |= Pawn->JumpCurrentCount > 0 && Pawn->GetVelocity().Z > 0.;
+			if (!bTunnelShot && FVector::Dist2D(Pawn->GetActorLocation(), TunnelStart) >= 60.) CaptureHint(W, true);
+		}
+		else if (bClosed && !bRepairShot) CaptureHint(W, false);
 		if (Last != int32(Lesson))
 		{
 			if (Lesson == EKnightLesson::Battle)
@@ -419,6 +558,8 @@ struct FPlayableTutorialRun
 			UE_LOG(LogTemp, Display, TEXT("PlayableTutorial actual lesson %d pawn=%s monster=%s"), Last, *Pawn->GetActorLocation().ToString(), *Monster->GetActorLocation().ToString());
 			FScreenshotRequest::RequestScreenshot(Out / FString::Printf(TEXT("Lesson%02d.png"), Last), true, false);
 		}
+		if (Lesson == EKnightLesson::LockOn && bClosed && !bApproachChecked && !bDeathCheck)
+			if (const auto Checked = CheckApproach(W, *Pawn, *Monster); Checked.IsSet()) return Checked.GetValue();
 		if (bRecord && Now >= NextShot && !FScreenshotRequest::IsScreenshotRequested())
 		{
 			NextShot = Now + .16;
@@ -545,7 +686,7 @@ struct FPlayableTutorialRun
 	}
 };
 
-FAutoConsoleCommandWithWorldAndArgs GPlayableTutorialCheck(TEXT("knight.PlayableTutorialCheck"),TEXT("Isolated tutorial playthrough. Output directory, optional Record, Death or Read."),
+FAutoConsoleCommandWithWorldAndArgs GPlayableTutorialCheck(TEXT("knight.PlayableTutorialCheck"),TEXT("Isolated tutorial playthrough. Output directory, optional Record, RecordEntrance, Death or Read."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args,UWorld* W)
 	{
 		FString Namespace;
@@ -554,6 +695,7 @@ FAutoConsoleCommandWithWorldAndArgs GPlayableTutorialCheck(TEXT("knight.Playable
 		auto Run = MakeShared<FPlayableTutorialRun>();
 		Run->Game = W->GetGameInstance(); Run->Out = Args[0]; Run->Deadline = FPlatformTime::Seconds() + 680;
 		Run->bRecord = Args.Contains(TEXT("Record"));
+		Run->bRecordEntrance = Args.Contains(TEXT("RecordEntrance"));
 		Run->bDeathCheck = Args.Contains(TEXT("Death"));
 		Run->bRead = Args.Contains(TEXT("Read"));
 		IFileManager::Get().MakeDirectory(*Run->Out,true);

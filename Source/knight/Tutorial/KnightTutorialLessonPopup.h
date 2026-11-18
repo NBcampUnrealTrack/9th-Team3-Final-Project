@@ -8,9 +8,8 @@ class UFont;
 class UImage;
 class UTextBlock;
 class UknightTutorialBindings;
-enum class EKnightLesson : uint8;
 
-/** The game mode owns the pause; this widget signals only a confirmed practice-button click. */
+/** All three pages share the game mode's pause. Only the final confirmation starts practice. */
 UCLASS()
 class KNIGHT_API UKnightTutorialLessonPopup : public UCommonActivatableWidget
 {
@@ -18,8 +17,9 @@ class KNIGHT_API UKnightTutorialLessonPopup : public UCommonActivatableWidget
 
 public:
 	UKnightTutorialLessonPopup(const FObjectInitializer& ObjectInitializer);
-	void SetLesson(EKnightLesson InLesson);
 	UButton* GetStartButton() const { return StartButton; }
+	UButton* GetBackButton() const { return BackButton; }
+	int32 GetPageIndex() const { return PageIndex; }
 	FSimpleDelegate OnStartPractice;
 
 protected:
@@ -32,16 +32,22 @@ protected:
 	virtual FReply NativeOnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event) override;
 
 private:
-	void RefreshLesson();
-	UFUNCTION() void StartPractice();
+	void RefreshPage();
+	UFUNCTION() void NextOrClose();
+	UFUNCTION() void PreviousPage();
 
-	EKnightLesson Lesson{};
+	int32 PageIndex = 0;
 	bool bConfirmed = false;
 	UPROPERTY(Transient) TObjectPtr<UFont> Font;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> Title;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> Description;
-	UPROPERTY(Transient) TObjectPtr<UTextBlock> Condition;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> PageNumber;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> FirstHeading;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> FirstBody;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> SecondHeading;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> SecondBody;
 	UPROPERTY(Transient) TObjectPtr<UImage> Example;
 	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> Bindings;
 	UPROPERTY(Transient) TObjectPtr<UButton> StartButton;
+	UPROPERTY(Transient) TObjectPtr<UButton> BackButton;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> NextLabel;
 };

@@ -33,6 +33,7 @@ namespace
 		if (Tag == InputTag_LockOn) return INVTEXT("락온");
 		if (Tag == InputTag_Attack_Primary) return INVTEXT("약공격");
 		if (Tag == InputTag_Attack_Secondary) return INVTEXT("강공격");
+		if (Tag == InputTag_Item_Use) return INVTEXT("수리 키트 사용");
 		if (Tag == InputTag_Guard) return INVTEXT("가드");
 		if (Tag == InputTag_Boost) return INVTEXT("구르기");
 		if (Tag == InputTag_Run) return INVTEXT("달리기");
@@ -178,7 +179,7 @@ TSharedRef<SWidget> UknightTutorialBindings::RebuildWidget()
 void UknightTutorialBindings::NativeConstruct()
 {
 	Super::NativeConstruct();
-	SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (IsVisible()) SetVisibility(ESlateVisibility::HitTestInvisible);
 	if (ULocalPlayer* Player = GetOwningLocalPlayer())
 	{
 		if (auto* Input = Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
