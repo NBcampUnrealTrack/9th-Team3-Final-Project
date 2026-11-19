@@ -65,6 +65,16 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out|Smooth", meta=(EditCondition="bSmoothMeshPushOut", ClampMin=0, Units="s"))
 	float PushDirectionMemory = 0.25f;
 
+	/**
+	 * 메시 바디에 이 깊이(cm) 이상 파묻히거나 몸 아래 차단 상자·통과 중인 캡슐 안에 들어가면 '깊이 파묻힘'으로 보고,
+	 * 몸 밖으로 나올 때까지(PushDirectionMemory 동안 안 밀릴 때까지) 처음 정한 방향으로만 민다.
+	 * 깊이 파묻히면 차단 상자(몸 중심선 바깥쪽)와 메시 바디(가장 깊은 부위에서 빠져나가는 쪽)가 서로 다른 방향을 골라
+	 * 프레임마다 번갈아 밀려 몸 안에서 왔다 갔다 했다. 정한 방향이 몸 중심선 쪽을 향하면 중심선 바깥 방향으로 바꾼다.
+	 * 0이면 메시 바디는 깊이와 상관없이 섞기만 한다(차단 상자 안은 그대로 고정). 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out|Smooth", meta=(EditCondition="bSmoothMeshPushOut", ClampMin=0, Units="Centimeters"))
+	float DeepPushOutDepth = 20.f;
+
 	/** 밀려난 뒤 이동 입력을 줄여 두는 시간. 0이면 입력을 줄이지 않는다. 바뀔 수 있는 값. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out|Smooth", meta=(EditCondition="bSmoothMeshPushOut", ClampMin=0, Units="s"))
 	float PushInputHoldTime = 0.15f;
@@ -152,6 +162,11 @@ private:
 	/** 엎드려 차단 상자를 내려 둔 동안에는 상자를 몸으로 보지 않는다. */
 	bool ShouldSkip(const UPrimitiveComponent* Primitive) const;
 	FVector GetPushDirection(const FVector& Location) const;
+	/**
+	 * bSmoothMeshPushOut: 새로 구한 방향을 플레이어별 직전 방향과 이어 붙인다. 깊이 파묻힘(bDeep)이면 처음 정한 방향을 끝까지 쓰고,
+	 * 아니면 직전 방향에 PushDirectionBlend만큼 섞는다. PushDirectionMemory보다 오래 안 밀렸으면 새로 시작한다.
+	 */
+	FVector SmoothPushDirection(class ACharacter* Character, const FVector& NewDirection, bool bDeep);
 	void ResetBodyPoseHistory();
 
 	UPROPERTY(Transient)
@@ -192,8 +207,14 @@ private:
 	};
 	TArray<FBodyPoseSample> PreviousBodyPoses;
 
-	/** bSmoothMeshPushOut: 플레이어마다 직전에 밀어낸 방향과 그 시각. */
-	TMap<TWeakObjectPtr<class ACharacter>, TPair<FVector, double>> LastPushDirections;
+	/** bSmoothMeshPushOut: 플레이어마다 직전에 밀어낸 방향, 그 시각, 깊이 파묻혀 방향을 고정한 중인지. */
+	struct FPushMemory
+	{
+		FVector Direction = FVector::ZeroVector;
+		double Time = -1.0;
+		bool bDeep = false;
+	};
+	TMap<TWeakObjectPtr<class ACharacter>, FPushMemory> PushMemories;
 	TWeakObjectPtr<class USkinnedAsset> SampledMesh;
 	TWeakObjectPtr<class UPhysicsAsset> SampledPhysicsAsset;
 	FDelegateHandle MeshTransformHandle;
