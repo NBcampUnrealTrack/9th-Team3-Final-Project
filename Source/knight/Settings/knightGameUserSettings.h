@@ -32,6 +32,8 @@ struct FKnightGraphicsChoice
 {
 	GENERATED_BODY()
 
+	static constexpr bool DefaultMotionBlur = false;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) TEnumAsByte<EWindowMode::Type> WindowMode = EWindowMode::WindowedFullscreen;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FIntPoint Resolution = FIntPoint(1920, 1080);
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) FString DisplayID;
@@ -44,7 +46,7 @@ struct FKnightGraphicsChoice
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Effects = 3;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 PostProcess = 3;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 ViewDistance = 3;
-	UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bMotionBlur = true;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bMotionBlur = DefaultMotionBlur;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) EknightDLSSMode DLSSMode = EknightDLSSMode::Off;
 
 	bool operator==(const FKnightGraphicsChoice& Other) const;
@@ -147,7 +149,7 @@ private:
 	EknightUpscaler Upscaler = EknightUpscaler::TSR;
 
 	UPROPERTY(Config)
-	bool bMotionBlurEnabled = true;
+	bool bMotionBlurEnabled = FKnightGraphicsChoice::DefaultMotionBlur;
 
 	UPROPERTY(Config)
 	EknightDLSSMode DLSSMode = EknightDLSSMode::Off;

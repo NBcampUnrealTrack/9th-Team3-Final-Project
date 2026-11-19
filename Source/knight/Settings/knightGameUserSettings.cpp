@@ -81,7 +81,7 @@ void UknightGameUserSettings::SetToDefaults()
 	Super::SetToDefaults();
 	SetFrameRateLimit(60.f);
 	Upscaler = EknightUpscaler::TSR;
-	bMotionBlurEnabled = true;
+	bMotionBlurEnabled = FKnightGraphicsChoice::DefaultMotionBlur;
 	DLSSMode = EknightDLSSMode::Off;
 	bHasPreDLSSScreenPercentage = false;
 }
