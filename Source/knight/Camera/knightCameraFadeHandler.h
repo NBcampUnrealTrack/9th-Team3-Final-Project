@@ -10,6 +10,7 @@ class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMaterialParameterCollection;
 class UPrimitiveComponent;
+class UStaticMesh;
 
 UENUM(BlueprintType)
 enum class EknightCameraFadeMode : uint8
@@ -108,6 +109,25 @@ protected:
 	/** 이보다 큰(바운드 반지름) 메시는 반투명하게 하지 않고 카메라를 당긴다. 동굴 벽처럼 뚫으면 맵 밖이 보이는 것. 바뀔 수 있는 값. */
 	UPROPERTY(EditAnywhere, Category="Fade|Static Mesh", meta=(ClampMin=0, Units="cm", EditCondition="bFadeStaticMeshes"))
 	float MaxStaticFadeRadius = 1500.f;
+
+	/**
+	 * 나이트가 바운드 박스 안에 들어가 있는 메시(터널·통로·방을 이루는 껍데기 조각)는 크기가 작아도 뚫지 않고 카메라를 당긴다.
+	 * 튜토리얼 터널처럼 10m 단위 조각으로 만든 통로에서 카메라가 벽을 뚫고 나가 맵 밖이 보이던 문제.
+	 */
+	UPROPERTY(EditAnywhere, Category="Fade|Static Mesh", meta=(EditCondition="bFadeStaticMeshes"))
+	bool bBlockEnclosingMeshes = true;
+
+	/** 이 태그가 붙은 액터·컴포넌트는 크기와 상관없이 카메라를 당긴다(자동 판정으로 안 잡히는 얇은 벽 등을 레벨에서 지정). */
+	UPROPERTY(EditAnywhere, Category="Fade|Static Mesh", meta=(EditCondition="bFadeStaticMeshes"))
+	FName BlockTag = TEXT("CameraBlock");
+
+	/**
+	 * 이 폴더(하위 폴더 포함)의 스태틱 메시 에셋을 쓰는 메시는 어디에 놓였든 반투명하게 하지 않고 카메라를 당긴다(터널·통로 껍데기).
+	 * 나이트가 옆 조각에 서 있으면 위 감싸기 판정에 안 걸려 조각이 통째로 투명해지던 문제
+	 * (튜토리얼 터널: /Game/UndergroundTunnel/Meshes/Structural).
+	 */
+	UPROPERTY(EditAnywhere, Category="Fade|Static Mesh", meta=(EditCondition="bFadeStaticMeshes", ContentDir))
+	TArray<FDirectoryPath> BlockMeshFolders;
 
 	UPROPERTY(EditAnywhere, Category="Fade")
 	TArray<TEnumAsByte<EObjectTypeQuery>> FadeObjectTypes;

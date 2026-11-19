@@ -650,10 +650,6 @@ void UknightGameplayAbility_PlungeAttack::OnImpact()
 
 	const bool bTwoHanded = UknightGameplayAbility_StanceSwitch::IsTwoHanded(GetAbilitySystemComponentFromActorInfo());
 	UNiagaraSystem* CrackAsset = GroundCrackEffect;
-	if (!CrackAsset)
-	{
-		CrackAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/SlashHitVFX/NS/NS_Hit_GroundCrack.NS_Hit_GroundCrack"));
-	}
 	if (CrackAsset)
 	{
 		UknightCombatLibrary::MuteShowcaseEffectAudio(Avatar, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, CrackAsset, GroundImpactLoc, Avatar->GetActorRotation(),
@@ -663,10 +659,6 @@ void UknightGameplayAbility_PlungeAttack::OnImpact()
 	if (!bLeapToTarget || bTwoHanded)
 	{
 		UNiagaraSystem* RiftAsset = GroundRiftEffect;
-		if (!RiftAsset)
-		{
-			RiftAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/SlashHitVFX/NS/NS_Hit_GroundRift.NS_Hit_GroundRift"));
-		}
 		if (RiftAsset)
 		{
 			UknightCombatLibrary::MuteShowcaseEffectAudio(Avatar, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RiftAsset, GroundImpactLoc, Avatar->GetActorRotation(),
@@ -681,10 +673,6 @@ void UknightGameplayAbility_PlungeAttack::OnImpact()
 		return;
 	}
 	UNiagaraSystem* DustAsset = GroundDustEffect;
-	if (!DustAsset)
-	{
-		DustAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Knight/Creatures/Shared/Effects/NS_Monster_GroundDust.NS_Monster_GroundDust"));
-	}
 	if (DustAsset)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, DustAsset, GroundImpactLoc, Avatar->GetActorRotation(),

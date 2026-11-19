@@ -170,10 +170,6 @@ void UknightMeleeTraceComponent::StartSwingTrail(FActiveTrace& Trace) const
 	if (bEnableRefractionTrail)
 	{
 		UNiagaraSystem* RefractionAsset = RefractionTrail;
-		if (!RefractionAsset)
-		{
-			RefractionAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/SlashHitVFX/NS/NS_Trail_refraction.NS_Trail_refraction"));
-		}
 		if (RefractionAsset)
 		{
 			if (UNiagaraComponent* const RefFX = UNiagaraFunctionLibrary::SpawnSystemAttached(RefractionAsset, Mesh, Trace.Params.StartSocket,
