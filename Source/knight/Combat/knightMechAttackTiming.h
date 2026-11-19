@@ -154,8 +154,9 @@ class KNIGHT_API FknightMechAttackTiming : public TSharedFromThis<FknightMechAtt
 public:
 	/** 몽타주에 근접 판정이 없거나 꺼져 있으면 nullptr. */
 	/** (2026-11-03) CameraKickScale: 이 공격의 카메라 킥 세기(공격 무게별, 어빌리티가 정한다). 스탠스 배율에 곱한다. */
+	/** bKeepPlayRateWindows: 단계마다 속도를 덮어쓰지 않고 비율만 곱해 몽타주의 Knight Play Rate 구간 배율을 지킨다(어빌리티 bMechTimingKeepsPlayRateWindows). */
 	static TSharedPtr<FknightMechAttackTiming> Start(UAnimInstance* AnimInstance, UAnimMontage* Montage, float BaseRate,
-		const FknightMechTimingSettings& Settings, bool bTwoHanded, float CameraKickScale = 1.f);
+		const FknightMechTimingSettings& Settings, bool bTwoHanded, float CameraKickScale = 1.f, bool bKeepPlayRateWindows = false);
 
 	~FknightMechAttackTiming();
 
@@ -166,7 +167,8 @@ private:
 	enum class EPhase : uint8 { Windup, Lock, Burst, StopHold, Done };
 
 	bool Tick(float DeltaRealTime);
-	void SetRate(float Factor) const;
+	/** 단계 배율을 건다. 처음엔 '원래 배속 x 배율'로 정하고, bKeepPlayRateWindows면 그 뒤로는 지금 속도에 (새 배율 / 이전 배율)을 곱한다. */
+	void SetRate(float Factor);
 	void EnterPhase(EPhase NewPhase);
 	/** 붙인 이펙트를 OutSpawned에 담는다(반복 이펙트도 있어서 끝낼 때 꺼야 한다). */
 	void SpawnEffects(UNiagaraSystem* Effect, const TArray<FName>& Sockets, float Scale, TArray<TWeakObjectPtr<UNiagaraComponent>>& OutSpawned,
@@ -192,5 +194,8 @@ private:
 	float PhaseElapsed = 0.f;
 	bool bTwoHandedStance = false;
 	float CameraKickScale = 1.f;
+	bool bKeepPlayRateWindows = false;
+	/** 마지막으로 건 단계 배율. 0이면 아직 안 걸었다(처음엔 덮어쓴다). */
+	float AppliedFactor = 0.f;
 	EPhase Phase = EPhase::Windup;
 };
