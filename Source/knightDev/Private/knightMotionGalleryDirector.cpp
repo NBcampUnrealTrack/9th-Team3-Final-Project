@@ -2,6 +2,7 @@
 
 #include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemGlobals.h"
+#include "Abilities/GameplayAbility.h"
 #include "AIController.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
@@ -393,6 +394,7 @@ void AknightMotionGalleryDirector::TickRunner(FRunner& Runner, float DeltaSecond
 		// 빙의되어 어빌리티를 받은 뒤 시작한다.
 		if (ASC->GetActivatableAbilities().Num() > 0)
 		{
+			SwapShowcaseAbilities(*Pawn);
 			Runner.Phase = EPhase::Stance;
 		}
 		Runner.PhaseEndTime = Now + 0.2;
@@ -802,6 +804,46 @@ void AknightMotionGalleryDirector::AddShowcaseTags(AActor& Actor) const
 	else
 	{
 		Actor.Tags.Remove(UknightCombatLibrary::ShowcaseMutedTag);
+	}
+}
+
+void AknightMotionGalleryDirector::SwapShowcaseAbilities(APawn& Pawn) const
+{
+	UknightAbilitySystemComponent* const ASC = GetKnightASC(&Pawn);
+	if (!ASC)
+	{
+		return;
+	}
+	for (const FName& Tag : Pawn.Tags)
+	{
+		FString Text = Tag.ToString();
+		FString FromName, ToPath;
+		if (!Text.RemoveFromStart(TEXT("ShowcaseAbility=")) || !Text.Split(TEXT(">"), &FromName, &ToPath))
+		{
+			continue;
+		}
+		UClass* const NewClass = LoadClass<UGameplayAbility>(nullptr, *ToPath);
+		if (!NewClass)
+		{
+			UE_LOG(LogknightDev, Warning, TEXT("MotionGallery: 어빌리티를 못 찾았습니다: %s"), *ToPath);
+			continue;
+		}
+		// 바꾸는 동안 목록이 변하므로 복사해서 돈다.
+		const TArray<FGameplayAbilitySpec> Specs = ASC->GetActivatableAbilities();
+		int32 Swapped = 0;
+		for (const FGameplayAbilitySpec& Spec : Specs)
+		{
+			if (!Spec.Ability || Spec.Ability->GetClass()->GetName() != FromName)
+			{
+				continue;
+			}
+			FGameplayAbilitySpec NewSpec(NewClass, Spec.Level, INDEX_NONE, Spec.SourceObject.Get());
+			NewSpec.GetDynamicSpecSourceTags().AppendTags(Spec.GetDynamicSpecSourceTags());
+			ASC->ClearAbility(Spec.Handle);
+			ASC->GiveAbility(NewSpec);
+			++Swapped;
+		}
+		UE_LOG(LogknightDev, Log, TEXT("MotionGallery: %s %s -> %s (%d개)"), *GetNameSafe(&Pawn), *FromName, *NewClass->GetName(), Swapped);
 	}
 }
 

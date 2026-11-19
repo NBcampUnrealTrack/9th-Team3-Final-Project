@@ -30,7 +30,8 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 	}
 	UWorld* const World = Owner ? Owner->GetWorld() : nullptr;
 	UNiagaraSystem* const System = EnragedTemplate && UknightAnimNotifyState_MonsterNiagara::IsOwnerEnraged(Owner) ? EnragedTemplate.Get() : Template.Get();
-	if (!System || !World)
+	const bool bHasGroundScorch = DamageZone.bEnabled && DamageZone.ScorchMaterial && !bWaterAware;
+	if (!World || (!System && !bHasGroundScorch))
 	{
 		return;
 	}
@@ -98,13 +99,17 @@ void UknightAnimNotify_SpawnGroundFX::SpawnAtGroundHit(USkeletalMeshComponent* M
 	UWorld* const World = Mesh->GetWorld();
 	const bool bEnraged = UknightAnimNotifyState_MonsterNiagara::IsOwnerEnraged(Owner);
 	UNiagaraSystem* const System = EnragedTemplate && bEnraged ? EnragedTemplate.Get() : Template.Get();
-	if (!System || !Owner || !World)
+	if (!Owner || !World)
 	{
 		return;
 	}
 	if (DamageZone.bEnabled && Owner->HasAuthority())
 	{
 		AknightMonsterGroundFire::SpawnZone(World, Owner, Point, Facing, DamageZone, bEnraged);
+	}
+	if (!System)
+	{
+		return;
 	}
 	if (UNiagaraComponent* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Point, Facing, FVector(Scale), true, false, ENCPoolMethod::AutoRelease))
 	{

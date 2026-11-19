@@ -72,6 +72,7 @@ class KNIGHT_API UknightGameplayAbility_MonsterAreaAttack : public UknightGamepl
 	GENERATED_BODY()
 
 public:
+	virtual bool PredictGuardContact(const ACharacter& Defender) const override;
 	UknightGameplayAbility_MonsterAreaAttack(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	bool SkipsGroundFireNotifies() const { return bCounterSweepApplied || BreathImpactGroundFX.IsValid(); }
 	bool GetSprayHeadAim(FName& Socket, EAxis::Type& Axis, float& WorldYaw) const;

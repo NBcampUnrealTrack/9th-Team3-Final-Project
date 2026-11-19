@@ -3,6 +3,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/Character.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -352,6 +353,30 @@ bool UknightCameraFadeHandler::IsPassThroughOccluder(const UPrimitiveComponent* 
 	}
 	const FBoxSphereBounds& Bounds = Mesh->Bounds;
 	if (MaxStaticFadeRadius > 0.f && Bounds.SphereRadius > MaxStaticFadeRadius)
+	{
+		return false;
+	}
+	// 레벨에서 막으라고 표시한 벽(액터·컴포넌트 태그 BlockTag)은 크기와 상관없이 카메라를 당긴다.
+	if (!BlockTag.IsNone() && (Owner->ActorHasTag(BlockTag) || Mesh->ComponentHasTag(BlockTag)))
+	{
+		return false;
+	}
+	// 통로 껍데기처럼 항상 막아야 하는 메시 에셋(BlockMeshFolders 안의 에셋). 레벨을 고치지 않고 카메라 설정에서 지정한다.
+	if (const UStaticMesh* const MeshAsset = Mesh->GetStaticMesh(); MeshAsset && !BlockMeshFolders.IsEmpty())
+	{
+		const FString AssetPath = MeshAsset->GetPathName();
+		for (const FDirectoryPath& Folder : BlockMeshFolders)
+		{
+			const FString Prefix = Folder.Path.EndsWith(TEXT("/")) ? Folder.Path : Folder.Path + TEXT("/");
+			if (!Folder.Path.IsEmpty() && AssetPath.StartsWith(Prefix))
+			{
+				return false;
+			}
+		}
+	}
+	// 나이트를 감싸고 있는 메시(터널·통로·방의 껍데기 조각)는 뚫지 않는다. 뚫으면 껍데기 밖(맵 밖)이 보인다.
+	// 바위는 나이트가 그 바운드 박스 안에 들어가 있지 않으므로 이 조건에 걸리지 않는다.
+	if (bBlockEnclosingMeshes && ViewOwner && Bounds.GetBox().IsInside(ViewOwner->GetActorLocation()))
 	{
 		return false;
 	}

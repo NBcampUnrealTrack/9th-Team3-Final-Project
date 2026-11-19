@@ -112,10 +112,14 @@ PARRY_KEY = "적 공격이 닿는 순간 {InputTag.Guard}"
 COUNTER_KEY = "적 공격이 닿는 순간 {InputTag.Guard} → {InputTag.Attack.Primary}"
 
 
+COUNTER_1H_COUNT = 2  # 한손 반격은 2종(#871 뛰어올라 내려찍기를 뺐다), 양손은 3종
+
+
 def counter(n):
-    """패링한 뒤 반격. 무작위 3종 중 n번째로 고정한다(나이트에 ShowcaseRandomIndex=n 태그를 붙인다)."""
+    """패링한 뒤 반격. 무작위 목록 중 n번째로 고정한다(나이트에 ShowcaseRandomIndex=n 태그를 붙인다).
+    한손 목록에 없는 번째는 양손만 세운다(없는 번째를 고르면 무작위로 나와서)."""
     return motion("반격 %d" % (n + 1), [press(G, 0.05), hit(30.0, 0.15), release(G, 0.0), tap(P), wait(3.0)],
-                  key=COUNTER_KEY, tags=["ShowcaseRandomIndex=%d" % n])
+                  key=COUNTER_KEY, tags=["ShowcaseRandomIndex=%d" % n], both=n < COUNTER_1H_COUNT)
 
 
 # (줄 간판, [동작], 동작 묶음 사이 간격) — 동작마다 한손·양손이 바로 옆에 선다.

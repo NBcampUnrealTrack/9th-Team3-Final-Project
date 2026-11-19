@@ -365,11 +365,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
 	TObjectPtr<UNiagaraSystem> ChargeAuraEffect;
 
-	/** 한손 스탠스 차지 중 검신에 감기는 푸른 에너지 이펙트 (비우면 NS_Sword_Scifi). */
+	/** 한손 스탠스 차지 중 검신에 감기는 푸른 에너지 이펙트(BP: NS_Sword_Scifi). 비우면 없음. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
 	TObjectPtr<UNiagaraSystem> OneHandedChargeSwordEffect;
 
-	/** 양손 스탠스 차지 중 검신에 타오르는 화염 이펙트 (비우면 NS_Sword_Fire). */
+	/** 양손 스탠스 차지 중 검신에 타오르는 화염 이펙트(BP: NS_Sword_Fire). 비우면 없음. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
 	TObjectPtr<UNiagaraSystem> TwoHandedChargeSwordEffect;
 
@@ -487,7 +487,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style")
 	FknightChargeFxTheme TwoHandedAltChargeTheme;
 
-	/** 최대 차지(MaxChargeTime) 도달 순간 검에서 터지는 풀차지 완료 스파크 (비우면 NS_Knight_ParrySpark). */
+	/** 최대 차지(MaxChargeTime) 도달 순간 검에서 터지는 풀차지 완료 스파크(BP: NS_Knight_ParrySpark). 비우면 없음. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
 	TObjectPtr<UNiagaraSystem> FullChargeBurstEffect;
 
@@ -502,15 +502,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
 	TObjectPtr<UNiagaraSystem> FullChargeDistortionEffect;
 
-	/** 차지 해방 타격이 지면을 때릴 때 생성되는 바닥 균열 이펙트 (비우면 NS_Hit_GroundCrack). */
+	/** 차지 해방 타격이 지면을 때릴 때 생성되는 바닥 균열 이펙트(BP: NS_Hit_GroundCrack). 비우면 없음. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
 	TObjectPtr<UNiagaraSystem> ReleaseGroundCrackEffect;
 
-	/** 풀차지 또는 양손 차지 해방 시 추가로 터지는 대지 균열/파열 이펙트 (비우면 NS_Hit_GroundRift). */
+	/** 풀차지 또는 양손 차지 해방 시 추가로 터지는 대지 균열/파열 이펙트(BP: NS_Hit_GroundRift). 비우면 없음. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
 	TObjectPtr<UNiagaraSystem> ReleaseGroundRiftEffect;
 
-	/** 차지 해방 타격 시 지면에서 피어오르는 흙먼지 이펙트 (비우면 NS_Monster_GroundDust). */
+	/** 차지 해방 타격 시 지면에서 피어오르는 흙먼지 이펙트(BP: NS_Knight_SlamDust). 비우면 없음. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects", meta=(EditCondition="bPlayChargeEffects"))
 	TObjectPtr<UNiagaraSystem> ReleaseGroundDustEffect;
 

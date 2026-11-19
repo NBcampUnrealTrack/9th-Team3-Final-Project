@@ -135,7 +135,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Combat|Swing Trail", meta=(EditCondition="SwingTrail"))
 	bool bEnableRefractionTrail = true;
 
-	/** 대기 굴절 트레일 나이아가라 에셋 (기본: NS_Trail_refraction). */
+	/** 대기 굴절 트레일 나이아가라 에셋(BP: NS_Trail_refraction). 비우면 없음. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Combat|Swing Trail", meta=(EditCondition="SwingTrail && bEnableRefractionTrail"))
 	TObjectPtr<UNiagaraSystem> RefractionTrail;
 

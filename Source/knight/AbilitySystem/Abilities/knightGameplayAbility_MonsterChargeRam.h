@@ -22,6 +22,7 @@ class KNIGHT_API UknightGameplayAbility_MonsterChargeRam : public UknightGamepla
 	GENERATED_BODY()
 
 public:
+	virtual bool PredictGuardContact(const ACharacter& Defender) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

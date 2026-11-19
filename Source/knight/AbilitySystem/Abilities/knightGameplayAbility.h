@@ -190,6 +190,16 @@ protected:
 	bool bUseMechTiming = true;
 
 	/**
+	 * 기계식 타이밍이 몽타주의 Knight Play Rate 구간 배율을 지키게 한다.
+	 * 꺼짐(기본): 기계식 타이밍이 단계마다 재생 속도를 '원래 배속 x 단계 배율'로 덮어쓴다. 배속 구간 도중에 덮어쓰면 그 구간 배율이 사라지고,
+	 *   구간이 끝날 때 한 번 더 나눠서 뒤 동작이 1/배율로 느려진다(예: 차지 해방 0.65~1.55 x4).
+	 * 켜짐: 처음 한 번만 덮어쓰고, 그 뒤로는 지금 속도에 (새 단계 배율 / 이전 단계 배율)을 곱한다. 배속 구간과 서로 곱해진다.
+	 * 배속 구간이 판정 끝 멈춤과 겹치는 공격만 차이가 난다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Attack Feel", meta=(EditCondition="bUseMechTiming"))
+	bool bMechTimingKeepsPlayRateWindows = false;
+
+	/**
 	 * (2026-11-03 팀 피드백 '공격·강공격에 카메라 무빙') 이 공격의 카메라 킥 세기. 1 = 카메라 컴포넌트 값 그대로(시야각 조임 → 튀 + 앞으로 밀기),
 	 * 0 = 움직이지 않음. 약공격은 작게, 강공격·마무리는 크게 준다. 카메라 컴포넌트의 bAttackCameraKick이 켜져 있어야 보인다.
 	 * 기계식 타이밍을 쓰는 공격만 해당. 바뀔 수 있는 값.

@@ -307,23 +307,32 @@ UNiagaraComponent* UknightGameplayAbility_WeaponSkill::SpawnOnBlade(UNiagaraSyst
 
 float UknightGameplayAbility_WeaponSkill::FindImpactPosition(const UAnimMontage* Montage)
 {
-	float Position = -1.f;
 	if (!Montage)
 	{
-		return Position;
+		return -1.f;
 	}
+	// 땅을 치는 순간: Ground Impact가 있으면 그것, 없으면 Melee Area, 둘 다 없으면 Melee Trace가 끝나는 위치.
+	// Melee Trace는 휘두르기 시작부터 열리므로 시작 위치를 쓰면 칼이 아직 위에 있을 때 임팩트가 터진다.
+	float GroundImpact = -1.f;
+	float MeleeArea = -1.f;
+	float TraceEnd = -1.f;
+	const auto TakeEarliest = [](float& Slot, const float Time) { Slot = Slot < 0.f ? Time : FMath::Min(Slot, Time); };
 	for (const FAnimNotifyEvent& Event : Montage->Notifies)
 	{
-		const bool bImpactNotify = Event.Notify
-			&& (Event.Notify->IsA<UknightAnimNotify_GroundImpact>() || Event.Notify->IsA<UknightAnimNotify_MeleeArea>());
-		const bool bTraceState = Event.NotifyStateClass && Event.NotifyStateClass->IsA<UknightAnimNotifyState_MeleeTrace>();
-		if (bImpactNotify || bTraceState)
+		if (Event.Notify && Event.Notify->IsA<UknightAnimNotify_GroundImpact>())
 		{
-			const float Time = Event.GetTriggerTime();
-			Position = Position < 0.f ? Time : FMath::Min(Position, Time);
+			TakeEarliest(GroundImpact, Event.GetTriggerTime());
+		}
+		else if (Event.Notify && Event.Notify->IsA<UknightAnimNotify_MeleeArea>())
+		{
+			TakeEarliest(MeleeArea, Event.GetTriggerTime());
+		}
+		else if (Event.NotifyStateClass && Event.NotifyStateClass->IsA<UknightAnimNotifyState_MeleeTrace>())
+		{
+			TakeEarliest(TraceEnd, Event.GetEndTriggerTime());
 		}
 	}
-	return Position;
+	return GroundImpact >= 0.f ? GroundImpact : (MeleeArea >= 0.f ? MeleeArea : TraceEnd);
 }
 
 void UknightGameplayAbility_WeaponSkill::StartSkillFx()

@@ -42,6 +42,9 @@ public class knightDev : ModuleRules
 			PrivateDependencyModuleNames.AddRange(new string[] {
 				"UnrealEd",
 				"CinematicCamera",
+				"Niagara",
+				"RHI",
+				"RenderCore",
 				"LevelEditor"
 			});
 		}
