@@ -135,6 +135,7 @@ public:
 
 	/** 몽타주 노티파이가 부른다. */
 	void NotifyPausePoint(FName Point);
+	inline static const FName GuardWindup = TEXT("GuardWindup");
 	inline static const FName BeforeAreaImpact = TEXT("BeforeAreaImpact");
 
 protected:

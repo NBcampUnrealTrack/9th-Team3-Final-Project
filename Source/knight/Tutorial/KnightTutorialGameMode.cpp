@@ -2,6 +2,10 @@
 #include "Tutorial/KnightTutorialEntrance.h"
 #include "Tutorial/KnightTutorialLessonPopup.h"
 #include "AIController.h"
+#include "Monster/knightMonsterTargetingComponent.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
+#include "AbilitySystem/Executions/knightDamageExecution.h"
+#include "System/knightGameplayTags.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Components/Button.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
@@ -101,6 +105,7 @@ void AKnightTutorialGameMode::StartPlay()
 	if (ensureMsgf(Trainer && Exit, TEXT("Tutorial map needs its placed trainer and tunnel exit")))
 	{
 		Trainer->PrepareForBriefing();
+		Trainer->OnPausePoint.AddDynamic(this, &ThisClass::HandleGuardWindup);
 		Trainer->OnDied.AddDynamic(this, &ThisClass::OnDied);
 	}
 	Super::StartPlay();
@@ -140,7 +145,7 @@ void AKnightTutorialGameMode::FinishEntrance()
 	if (bRestarting) return;
 	bNeedsBriefing = true;
 	OnEntranceChanged.Broadcast(false);
-	ShowLessonPopup();
+	ShowLessonPopup(EKnightTutorialNotice::Briefing);
 }
 
 void AKnightTutorialGameMode::FlushPracticeInput(APlayerController& PC) const
@@ -154,7 +159,25 @@ void AKnightTutorialGameMode::FlushPracticeInput(APlayerController& PC) const
 	}
 }
 
-void AKnightTutorialGameMode::ShowLessonPopup()
+void AKnightTutorialGameMode::HandleGuardWindup(TSubclassOf<UGameplayAbility> AttackClass, FName Point)
+{
+	if (Point != UknightTutorialMonsterComponent::GuardWindup || Lesson != EKnightLesson::Battle || bGuardGuideShown || LessonPopup || bRestarting || Monster->IsDead()) return;
+	const auto* PC = GetWorld()->GetFirstPlayerController();
+	const auto* Player = PC ? PC->GetCharacter() : nullptr;
+	const auto* AI = Monster->GetController<AAIController>();
+	const auto* ASC = Monster->GetAbilitySystemComponent();
+	const auto* Attack = Cast<UknightGameplayAbility_MonsterAttack>(ASC->GetAnimatingAbility());
+	if (!Player || !Attack || Attack->GetClass() != AttackClass || Monster->GetTargetingComponent()->GetCurrentTarget() != Player ||
+		!AI || !AI->LineOfSightTo(Player) || ASC->HasMatchingGameplayTag(knightGameplayTags::State_Unguardable)) return;
+	const auto* Defender = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
+	if (!Defender || Defender->HasMatchingGameplayTag(knightGameplayTags::State_Dead) ||
+		Defender->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable) ||
+		Defender->HasMatchingGameplayTag(knightGameplayTags::State_Airborne) || Defender->HasMatchingGameplayTag(knightGameplayTags::State_HitReact) ||
+		!GetDefault<UknightDamageExecution>()->IsAttackerInGuardArc(Player, Monster) || !Attack->PredictGuardContact(*Player)) return;
+	ShowLessonPopup(EKnightTutorialNotice::Guard);
+}
+
+void AKnightTutorialGameMode::ShowLessonPopup(EKnightTutorialNotice Notice)
 {
 	auto* PC = GetWorld()->GetFirstPlayerController();
 	if (LessonPopup || !PC || !PC->IsLocalPlayerController() || !PC->PlayerState || GetWorld()->IsPaused()) return;
@@ -169,10 +192,9 @@ void AKnightTutorialGameMode::ShowLessonPopup()
 	}
 	bCursorBeforeBriefing = PC->bShowMouseCursor;
 	FlushPracticeInput(*PC);
-	const bool bGroggy = Lesson == EKnightLesson::Battle;
-	if (bGroggy)
+	LessonPopup->Configure(Notice);
+	if (Notice != EKnightTutorialNotice::Briefing)
 	{
-		LessonPopup->ConfigureGroggy();
 		LessonPopup->OnConfirmed.BindUObject(this, &ThisClass::CloseLessonPopup, true);
 	}
 	else
@@ -185,7 +207,8 @@ void AKnightTutorialGameMode::ShowLessonPopup()
 		return;
 	}
 	bNeedsBriefing = false;
-	if (bGroggy) bGroggyGuideShown = true;
+	if (Notice == EKnightTutorialNotice::Guard) bGuardGuideShown = true;
+	if (Notice == EKnightTutorialNotice::Groggy) bGroggyGuideShown = true;
 	FInputModeUIOnly Mode;
 	Mode.SetWidgetToFocus(LessonPopup->GetStartButton()->TakeWidget());
 	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
@@ -288,7 +311,7 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 			const auto* Reaction = Cast<UknightGameplayAbility_MonsterReaction>(Monster->GetAbilitySystemComponent()->GetAnimatingAbility());
 			if (Reaction && Reaction->GetKnockdownPoseTimeRemaining(DownPose) >= MinAttackWindowSeconds)
 			{
-				ShowLessonPopup();
+				ShowLessonPopup(EKnightTutorialNotice::Groggy);
 				if (LessonPopup) return;
 			}
 		}
@@ -307,7 +330,7 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 
 	if (bNeedsBriefing)
 	{
-		ShowLessonPopup();
+		ShowLessonPopup(EKnightTutorialNotice::Briefing);
 	}
 	else if (!Entrance->HasPlayed() && IsValid(Exit) && Exit->IsOverlappingActor(Player) && PC->IsLocalPlayerController())
 	{
@@ -418,6 +441,7 @@ void AKnightTutorialGameMode::EndPlay(const EEndPlayReason::Type Reason)
 		Audio->StopMusic(0.f);
 	}
 	if (FinishPresentation) FinishPresentation->Stop();
+	if (Trainer) Trainer->OnPausePoint.RemoveDynamic(this, &ThisClass::HandleGuardWindup);
 	Entrance->OnFinished.RemoveAll(this);
 	Entrance->Abort();
 	StopApproach();

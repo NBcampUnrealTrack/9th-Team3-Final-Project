@@ -36,10 +36,19 @@ namespace
 		FText Note;
 	};
 
-	const TArray<FBriefingPage>& BriefingPages(bool bGroggyNotice)
+	const TArray<FBriefingPage>& BriefingPages(EKnightTutorialNotice Notice)
 	{
 		using namespace knightGameplayTags;
-		if (bGroggyNotice)
+		if (Notice == EKnightTutorialNotice::Guard)
+		{
+			static const TArray<FBriefingPage> GuardPage = {
+				{TEXT("PerfectGuard"), LOCTEXT("GuardTitle", "가드"),
+					LOCTEXT("GuardTiming", "퍼펙트 가드가 가능한 공격은 닿기 직전에 가드를 누르세요."),
+					{InputTag_Guard, LOCTEXT("GuardInput", "가드")}, {}, {}, {}}
+			};
+			return GuardPage;
+		}
+		if (Notice == EKnightTutorialNotice::Groggy)
 		{
 			static const TArray<FBriefingPage> GroggyPage = {
 				{TEXT("Groggy"), LOCTEXT("GroggyTitle", "그로기"),
@@ -51,10 +60,6 @@ namespace
 			{TEXT("LightCombo"), LOCTEXT("AttackPage", "공격"),
 				LOCTEXT("LightHeading", "약공격"), {InputTag_Attack_Primary, LOCTEXT("LightControl", "연속 입력으로 콤보")},
 				LOCTEXT("HeavyHeading", "강공격"), {InputTag_Attack_Secondary, LOCTEXT("HeavyControl", "길게 눌러 차지, 떼면 강공격")},
-				FText::GetEmpty()},
-			{TEXT("PerfectGuard"), LOCTEXT("DefensePage", "방어"),
-				LOCTEXT("GuardHeading", "가드"), {InputTag_Guard, LOCTEXT("GuardControl", "누르고 있으면 정면 공격 방어")},
-				LOCTEXT("PerfectHeading", "퍼펙트 가드"), {InputTag_Guard, LOCTEXT("PerfectControl", "공격이 닿기 직전에 눌러 방어")},
 				FText::GetEmpty()},
 			{TEXT("Counter"), LOCTEXT("CounterPage", "반격과 수리"),
 				LOCTEXT("CounterHeading", "패링 반격"), {InputTag_Attack_Primary, LOCTEXT("CounterControl", "퍼펙트 가드 직후 입력해 반격")},
@@ -104,9 +109,9 @@ TOptional<FUIInputConfig> UKnightTutorialLessonPopup::GetDesiredInputConfig() co
 	return FUIInputConfig(ECommonInputMode::Menu, EMouseCaptureMode::NoCapture);
 }
 
-void UKnightTutorialLessonPopup::ConfigureGroggy()
+void UKnightTutorialLessonPopup::Configure(EKnightTutorialNotice InNotice)
 {
-	bGroggyNotice = true;
+	Notice = InNotice;
 	PageIndex = 0;
 	if (StartButton) RefreshPage();
 }
@@ -239,7 +244,7 @@ TSharedRef<SWidget> UKnightTutorialLessonPopup::RebuildWidget()
 
 void UKnightTutorialLessonPopup::RefreshPage()
 {
-	const TArray<FBriefingPage>& Pages = BriefingPages(bGroggyNotice);
+	const TArray<FBriefingPage>& Pages = BriefingPages(Notice);
 	const FBriefingPage& Page = Pages[PageIndex];
 	Title->SetText(Page.Title);
 	PageNumber->SetText(FText::Format(LOCTEXT("PageCount", "{0} / {1}"), PageIndex + 1, Pages.Num()));
@@ -273,7 +278,7 @@ void UKnightTutorialLessonPopup::RefreshPage()
 void UKnightTutorialLessonPopup::NextOrClose()
 {
 	if (bConfirmed) return;
-	if (PageIndex < BriefingPages(bGroggyNotice).Num() - 1)
+	if (PageIndex < BriefingPages(Notice).Num() - 1)
 	{
 		++PageIndex;
 		RefreshPage();

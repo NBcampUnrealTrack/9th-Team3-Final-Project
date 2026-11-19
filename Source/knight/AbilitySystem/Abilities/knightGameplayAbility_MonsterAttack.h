@@ -7,6 +7,7 @@
 #include "knightGameplayAbility_MonsterAttack.generated.h"
 
 class UAbilityTask_Repeat;
+class ACharacter;
 struct FknightMeleeHitParams;
 
 class UAbilitySystemComponent;
@@ -141,6 +142,9 @@ public:
 	double GetLastActivationTime() const { return LastActivationTime; }
 
 	const FknightMonsterAttackSelection& GetSelection() const { return Selection; }
+
+	/** At a tutorial windup cue, can the upcoming hit reach the defender at its current position? */
+	virtual bool PredictGuardContact(const ACharacter& Defender) const { return false; }
 
 	/** 공격 판정이 없는 이동 행동(옆걸음, 물러나기)이면 false. 공중 턴의 공격 횟수에 세지 않는다. */
 	virtual bool CountsAsAttack() const { return true; }

@@ -11,6 +11,8 @@ class UknightRaidFinishPresentation;
 class AknightMonsterCharacterBase;
 class ATriggerBox;
 class USoundBase;
+class UGameplayAbility;
+enum class EKnightTutorialNotice : uint8;
 
 enum class EKnightLesson : uint8
 {
@@ -45,7 +47,8 @@ public:
 
 private:
 	void FinishEntrance();
-	void ShowLessonPopup();
+	void ShowLessonPopup(EKnightTutorialNotice Notice);
+	UFUNCTION() void HandleGuardWindup(TSubclassOf<UGameplayAbility> AttackClass, FName Point);
 	void StartPractice();
 	void CloseLessonPopup(bool bReturnInput);
 	bool CanReleaseLessonPause() const { return !IsLessonPopupOpen(); }
@@ -79,6 +82,7 @@ private:
 
 	EKnightLesson Lesson = EKnightLesson::Tunnel;
 	bool bNeedsBriefing = false;
+	bool bGuardGuideShown = false;
 	bool bGroggyGuideShown = false;
 	bool bCursorBeforeBriefing = false;
 	bool bRestarting = false;

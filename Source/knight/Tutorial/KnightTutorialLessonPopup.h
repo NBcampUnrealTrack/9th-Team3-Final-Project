@@ -3,6 +3,8 @@
 #include "CommonActivatableWidget.h"
 #include "KnightTutorialLessonPopup.generated.h"
 
+enum class EKnightTutorialNotice : uint8 { Briefing, Guard, Groggy };
+
 class UButton;
 class UFont;
 class UImage;
@@ -17,7 +19,8 @@ class KNIGHT_API UKnightTutorialLessonPopup : public UCommonActivatableWidget
 
 public:
 	UKnightTutorialLessonPopup(const FObjectInitializer& ObjectInitializer);
-	void ConfigureGroggy();
+	void Configure(EKnightTutorialNotice InNotice);
+	EKnightTutorialNotice GetNotice() const { return Notice; }
 	UButton* GetStartButton() const { return StartButton; }
 	UButton* GetBackButton() const { return BackButton; }
 	int32 GetPageIndex() const { return PageIndex; }
@@ -38,7 +41,7 @@ private:
 	UFUNCTION() void PreviousPage();
 
 	int32 PageIndex = 0;
-	bool bGroggyNotice = false;
+	EKnightTutorialNotice Notice = EKnightTutorialNotice::Briefing;
 	bool bConfirmed = false;
 	UPROPERTY(Transient) TObjectPtr<UFont> Font;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> Title;
