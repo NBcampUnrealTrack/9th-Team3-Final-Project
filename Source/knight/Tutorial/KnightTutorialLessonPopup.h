@@ -9,7 +9,7 @@ class UImage;
 class UTextBlock;
 class UknightTutorialBindings;
 
-/** All three pages share the game mode's pause. Only the final confirmation starts practice. */
+/** A paused tutorial briefing. Confirming its last page returns control to the game mode. */
 UCLASS()
 class KNIGHT_API UKnightTutorialLessonPopup : public UCommonActivatableWidget
 {
@@ -17,10 +17,11 @@ class KNIGHT_API UKnightTutorialLessonPopup : public UCommonActivatableWidget
 
 public:
 	UKnightTutorialLessonPopup(const FObjectInitializer& ObjectInitializer);
+	void ConfigureGroggy();
 	UButton* GetStartButton() const { return StartButton; }
 	UButton* GetBackButton() const { return BackButton; }
 	int32 GetPageIndex() const { return PageIndex; }
-	FSimpleDelegate OnStartPractice;
+	FSimpleDelegate OnConfirmed;
 
 protected:
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
@@ -37,6 +38,7 @@ private:
 	UFUNCTION() void PreviousPage();
 
 	int32 PageIndex = 0;
+	bool bGroggyNotice = false;
 	bool bConfirmed = false;
 	UPROPERTY(Transient) TObjectPtr<UFont> Font;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> Title;

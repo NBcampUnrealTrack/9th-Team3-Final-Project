@@ -5,6 +5,7 @@
 #include "Navigation/PathFollowingComponent.h"
 #include "Components/Button.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
 #include "Input/knightInputBufferComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "LoadingScreenManager.h"
@@ -150,27 +151,35 @@ void AKnightTutorialGameMode::FlushPracticeInput(APlayerController& PC) const
 void AKnightTutorialGameMode::ShowLessonPopup()
 {
 	auto* PC = GetWorld()->GetFirstPlayerController();
-	if (!bNeedsBriefing || LessonPopup || !PC || !PC->IsLocalPlayerController() || !PC->PlayerState || GetWorld()->IsPaused()) return;
+	if (LessonPopup || !PC || !PC->IsLocalPlayerController() || !PC->PlayerState || GetWorld()->IsPaused()) return;
 	if (const auto* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>(); Loading && Loading->GetLoadingScreenDisplayStatus()) return;
 
 	LessonPopup = CreateWidget<UKnightTutorialLessonPopup>(PC);
 	if (!ensure(LessonPopup)) return;
-	// All three pages share this pause until the final Close button releases it.
 	if (!PC->SetPause(true, FCanUnpause::CreateUObject(this, &ThisClass::CanReleaseLessonPause)))
 	{
 		LessonPopup = nullptr;
 		return;
 	}
-	bNeedsBriefing = false;
 	bCursorBeforeBriefing = PC->bShowMouseCursor;
 	FlushPracticeInput(*PC);
-	LessonPopup->OnStartPractice.BindUObject(this, &ThisClass::StartPractice);
+	const bool bGroggy = Lesson == EKnightLesson::Battle;
+	if (bGroggy)
+	{
+		LessonPopup->ConfigureGroggy();
+		LessonPopup->OnConfirmed.BindUObject(this, &ThisClass::CloseLessonPopup, true);
+	}
+	else
+	{
+		LessonPopup->OnConfirmed.BindUObject(this, &ThisClass::StartPractice);
+	}
 	if (!LessonPopup->AddToPlayerScreen(1100))
 	{
 		CloseLessonPopup(false);
-		bNeedsBriefing = true;
 		return;
 	}
+	bNeedsBriefing = false;
+	if (bGroggy) bGroggyGuideShown = true;
 	FInputModeUIOnly Mode;
 	Mode.SetWidgetToFocus(LessonPopup->GetStartButton()->TakeWidget());
 	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
@@ -199,7 +208,7 @@ void AKnightTutorialGameMode::CloseLessonPopup(bool bReturnInput)
 {
 	if (!LessonPopup) return;
 	auto* PC = LessonPopup->GetOwningPlayer();
-	LessonPopup->OnStartPractice.Unbind();
+	LessonPopup->OnConfirmed.Unbind();
 	LessonPopup->RemoveFromParent();
 	LessonPopup = nullptr;
 	if (PC && bReturnInput)
@@ -261,6 +270,18 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 
 	if (Lesson == EKnightLesson::Battle)
 	{
+		if (!bGroggyGuideShown && !Monster->IsDead())
+		{
+			// The state begins before the fall and lasts through get-up. Only its down loop is an attack window.
+			static const FName DownPose(TEXT("Loop"));
+			constexpr float MinAttackWindowSeconds = 0.75f;
+			const auto* Reaction = Cast<UknightGameplayAbility_MonsterReaction>(Monster->GetAbilitySystemComponent()->GetAnimatingAbility());
+			if (Reaction && Reaction->GetKnockdownPoseTimeRemaining(DownPose) >= MinAttackWindowSeconds)
+			{
+				ShowLessonPopup();
+				if (LessonPopup) return;
+			}
+		}
 		if (PreviousWalkSpeed.IsSet())
 		{
 			const auto* AI = Cast<AAIController>(Monster->GetController());
@@ -322,6 +343,7 @@ void AKnightTutorialGameMode::OnDied()
 {
 	if (Lesson != EKnightLesson::Battle || bRestarting) return;
 	Lesson = EKnightLesson::Saving;
+	CloseLessonPopup(true);
 	StopApproach();
 	auto* State = GetGameState<AknightRaidGameState>();
 	if (!ensure(State)) return;

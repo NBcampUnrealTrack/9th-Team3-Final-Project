@@ -72,6 +72,7 @@ private:
 
 	EKnightLesson Lesson = EKnightLesson::Tunnel;
 	bool bNeedsBriefing = false;
+	bool bGroggyGuideShown = false;
 	bool bCursorBeforeBriefing = false;
 	bool bRestarting = false;
 	TOptional<float> PreviousWalkSpeed;

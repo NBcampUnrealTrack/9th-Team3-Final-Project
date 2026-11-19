@@ -36,9 +36,17 @@ namespace
 		FText Note;
 	};
 
-	const TArray<FBriefingPage>& BriefingPages()
+	const TArray<FBriefingPage>& BriefingPages(bool bGroggyNotice)
 	{
 		using namespace knightGameplayTags;
+		if (bGroggyNotice)
+		{
+			static const TArray<FBriefingPage> GroggyPage = {
+				{TEXT("Groggy"), LOCTEXT("GroggyTitle", "그로기"),
+					LOCTEXT("GroggyOpportunity", "적이 쓰러져 있는 동안은 공격 기회입니다."), {}, {}, {}, {}}
+			};
+			return GroggyPage;
+		}
 		static const TArray<FBriefingPage> Pages = {
 			{TEXT("LightCombo"), LOCTEXT("AttackPage", "공격"),
 				LOCTEXT("LightHeading", "약공격"), {InputTag_Attack_Primary, LOCTEXT("LightControl", "연속 입력으로 콤보")},
@@ -94,6 +102,13 @@ UWidget* UKnightTutorialLessonPopup::NativeGetDesiredFocusTarget() const
 TOptional<FUIInputConfig> UKnightTutorialLessonPopup::GetDesiredInputConfig() const
 {
 	return FUIInputConfig(ECommonInputMode::Menu, EMouseCaptureMode::NoCapture);
+}
+
+void UKnightTutorialLessonPopup::ConfigureGroggy()
+{
+	bGroggyNotice = true;
+	PageIndex = 0;
+	if (StartButton) RefreshPage();
 }
 
 TSharedRef<SWidget> UKnightTutorialLessonPopup::RebuildWidget()
@@ -164,6 +179,7 @@ TSharedRef<SWidget> UKnightTutorialLessonPopup::RebuildWidget()
 	auto AddSection = [&](TObjectPtr<UTextBlock>& Heading, TObjectPtr<UknightTutorialBindings>& Input, FName HeadingName, FName InputName, float Above)
 	{
 		Heading = MakeText(HeadingName, 24, TEXT("SemiBold"), FColor(242, 243, 241));
+		Heading->SetAutoWrapText(true);
 		Details->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0.f, Above, 0.f, 4.f));
 		Input = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), InputName);
 		Details->AddChildToVerticalBox(Input);
@@ -223,19 +239,28 @@ TSharedRef<SWidget> UKnightTutorialLessonPopup::RebuildWidget()
 
 void UKnightTutorialLessonPopup::RefreshPage()
 {
-	const FBriefingPage& Page = BriefingPages()[PageIndex];
+	const TArray<FBriefingPage>& Pages = BriefingPages(bGroggyNotice);
+	const FBriefingPage& Page = Pages[PageIndex];
 	Title->SetText(Page.Title);
-	PageNumber->SetText(FText::Format(LOCTEXT("PageCount", "{0} / {1}"), PageIndex + 1, BriefingPages().Num()));
+	PageNumber->SetText(FText::Format(LOCTEXT("PageCount", "{0} / {1}"), PageIndex + 1, Pages.Num()));
+	PageNumber->SetVisibility(Pages.Num() > 1 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	FirstHeading->SetText(Page.FirstHeading);
 	SecondHeading->SetText(Page.SecondHeading);
+	SecondHeading->SetVisibility(Page.SecondHeading.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	const FSlateFontInfo ControlFont(Font, 20, TEXT("Medium"));
-	FirstInput->SetControls({Page.FirstInput}, ControlFont);
-	SecondInput->SetControls({Page.SecondInput}, ControlFont);
+	auto ShowInput = [&ControlFont](UknightTutorialBindings* Widget, const FKnightTutorialControl& Control)
+	{
+		Widget->SetVisibility(Control.Action.IsValid() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (Control.Action.IsValid()) Widget->SetControls({Control}, ControlFont);
+	};
+	ShowInput(FirstInput, Page.FirstInput);
+	ShowInput(SecondInput, Page.SecondInput);
 	Note->SetText(Page.Note);
 	Note->SetVisibility(Page.Note.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	const FString Path = FString::Printf(TEXT("/Game/Knight/UI/Tutorial/T_Lesson_%s.T_Lesson_%s"), Page.ImageName, Page.ImageName);
 	Example->SetBrushFromTexture(LoadObject<UTexture2D>(nullptr, *Path));
-	NextLabel->SetText(PageIndex == BriefingPages().Num() - 1 ? LOCTEXT("Close", "닫기") : LOCTEXT("Next", "다음"));
+	NextLabel->SetText(PageIndex == Pages.Num() - 1 ? LOCTEXT("Close", "닫기") : LOCTEXT("Next", "다음"));
+	BackButton->GetParent()->SetVisibility(Pages.Num() > 1 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	BackButton->SetIsEnabled(PageIndex > 0);
 	BackButton->SetRenderOpacity(PageIndex > 0 ? 1.f : .55f);
 	for (const auto Direction : { EUINavigation::Left, EUINavigation::Previous })
@@ -248,14 +273,14 @@ void UKnightTutorialLessonPopup::RefreshPage()
 void UKnightTutorialLessonPopup::NextOrClose()
 {
 	if (bConfirmed) return;
-	if (PageIndex < BriefingPages().Num() - 1)
+	if (PageIndex < BriefingPages(bGroggyNotice).Num() - 1)
 	{
 		++PageIndex;
 		RefreshPage();
 		return;
 	}
 	bConfirmed = true;
-	OnStartPractice.ExecuteIfBound();
+	OnConfirmed.ExecuteIfBound();
 }
 
 void UKnightTutorialLessonPopup::PreviousPage()

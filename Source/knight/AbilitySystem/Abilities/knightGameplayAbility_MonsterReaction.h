@@ -47,6 +47,9 @@ public:
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
+	/** Remaining game seconds while the knockdown hold montage is playing the given pose section. */
+	float GetKnockdownPoseTimeRemaining(FName PoseSection) const;
+
 protected:
 	/** 반응 내내 붙어 있는 루즈 태그. StateTree와 공격 차단이 이 태그를 읽는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Reaction", meta=(Categories="State"))
@@ -223,4 +226,5 @@ private:
 	bool bStateTagApplied = false;
 	bool bRecoverTagsApplied = false;
 	bool bHoldStarted = false;
+	double HoldStartedAt = 0.;
 };
