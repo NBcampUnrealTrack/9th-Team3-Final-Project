@@ -395,6 +395,15 @@ void UknightGameplayAbility_MonsterAreaAttack::OnBreathBurst(USkeletalMeshCompon
 		OnImpact();
 		UE_LOG(LogknightAI, VeryVerbose, TEXT("%s: spray burst yaw %.2f at %s."), *GetName(), Facing.Yaw, *Burst.GetLocation().ToCompactString());
 	}
+	else if (bTrackGroundPoint && bGroundTrackStarted)
+	{
+		// 목을 들어도 이번 불길은 입에서 현재 피해 중심으로 향한다.
+		const FVector ToGround = GroundTrackPoint - Burst.GetLocation();
+		if (!ToGround.IsNearlyZero())
+		{
+			Burst.SetRotation(ToGround.Rotation().Quaternion());
+		}
+	}
 	const auto* GroundFX = BreathImpactGroundFX.Get();
 	if (!GroundFX || bCounterSweepApplied)
 	{
@@ -906,8 +915,13 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateGroundTrack(AknightMonsterC
 		&& (LastGroundTrackFXPoint.IsZero() || FVector::Dist2D(GroundTrackPoint, LastGroundTrackFXPoint) >= GroundTrackFXStep))
 	{
 		LastGroundTrackFXPoint = GroundTrackPoint;
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, AimSweepGroundFX, GroundTrackPoint, FRotator(0.f, Aim.Rotator().Yaw, 0.f), FVector(1.f), true, true,
-			ENCPoolMethod::AutoRelease);
+		const bool bCoolOnEnd = !GroundTrackFlameEmitters.IsEmpty();
+		UNiagaraComponent* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, AimSweepGroundFX, GroundTrackPoint,
+			FRotator(0.f, Aim.Rotator().Yaw, 0.f), FVector(1.f), true, true, bCoolOnEnd ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease);
+		if (FX && bCoolOnEnd)
+		{
+			GroundTrackEffects.Add(FX);
+		}
 	}
 }
 
@@ -1022,6 +1036,19 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweepArc(AknightMonsterC
 
 void UknightGameplayAbility_MonsterAreaAttack::StopAimSweep()
 {
+	for (const TWeakObjectPtr<UNiagaraComponent>& Entry : GroundTrackEffects)
+	{
+		if (UNiagaraComponent* FX = Entry.Get())
+		{
+			for (FName Flame : GroundTrackFlameEmitters)
+			{
+				FX->SetEmitterEnable(Flame, false);
+			}
+			// 이미 떠오른 불꽃도 원래 소멸 곡선을 따라 빠르게 식힌다.
+			FX->SetCustomTimeDilation(3.f);
+		}
+	}
+	GroundTrackEffects.Reset();
 	if (!bAimSweeping)
 	{
 		return;
