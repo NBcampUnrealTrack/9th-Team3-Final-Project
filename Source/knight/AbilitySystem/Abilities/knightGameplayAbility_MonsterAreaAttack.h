@@ -7,10 +7,13 @@
 #include "knightGameplayAbility_MonsterAreaAttack.generated.h"
 
 class AknightMonsterCharacterBase;
+class UknightAnimNotify_SpawnGroundFX;
 class UAnimMontage;
 class UGameplayEffect;
 class UAudioComponent;
 class UNiagaraComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UNiagaraSystem;
 class USoundBase;
 
@@ -70,8 +73,9 @@ class KNIGHT_API UknightGameplayAbility_MonsterAreaAttack : public UknightGamepl
 
 public:
 	UknightGameplayAbility_MonsterAreaAttack(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
-	/** 반격 후 첫 스윕은 지나간 쪽에 잔류 화염을 남기지 않는다. */
-	bool SuppressesGroundFire() const { return bCounterSweepApplied; }
+	bool SkipsGroundFireNotifies() const { return bCounterSweepApplied || BreathImpactGroundFX.IsValid(); }
+	bool GetSprayHeadAim(FName& Socket, EAxis::Type& Axis, float& WorldYaw) const;
+	void OnBreathBurst(USkeletalMeshComponent* Mesh, FTransform& Burst);
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
@@ -84,6 +88,15 @@ public:
 #endif
 
 protected:
+	/** 0보다 크면 몽타주의 잔불 설정을 가져와 분사 축이 지형과 만난 곳에 놓는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Breath", meta=(ClampMin="0", Units="cm"))
+	float BreathImpactReach = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Breath", meta=(EditCondition="BreathImpactReach > 0", ClampMin="1", Units="cm/s"))
+	float BreathImpactSpeed = 4000.f;
+	/** 연속 착탄에서 겹치면 시야를 가리는 바닥 이펙트 레이어. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Breath", meta=(EditCondition="BreathImpactReach > 0"))
+	TArray<FName> BreathImpactDisabledEmitters;
 	/** 오버랩을 실행하고 타격을 적용한다. 타격 순간에 효과를 더하려면 오버라이드한다. */
 	virtual void OnImpact();
 
@@ -306,6 +319,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation", meta=(ClampMin=0.01))
 	float WindupEffectScale = 1.f;
 
+	/** 근거리 횡쓸기 전조. 입술 빛이 화면 밖에 있어도 주변 표면에 반사광이 보인다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Breath")
+	TObjectPtr<UMaterialInterface> SprayLipOverlay;
+
 	/** 선택 사항. WindupEffect와 같은 때 같은 자리에서 재생하고 첫 타격에 짧게 줄여 끊는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation")
 	TObjectPtr<USoundBase> WindupSound;
@@ -329,6 +346,15 @@ protected:
 	float GetElapsed() const { return Elapsed; }
 
 private:
+	TWeakObjectPtr<UknightAnimNotify_SpawnGroundFX> BreathImpactGroundFX;
+	float SprayStartPosition = 0.f;
+	float SprayEndPosition = 0.f;
+	const FTransform* DirectBurstAim = nullptr;
+	float SprayStartClock = -1.f;
+	float SprayDuration = 0.f;
+	float GetSpraySweepYaw() const;
+	void AimSprayAtGround(const USkeletalMeshComponent* Mesh, const FVector& Start, FRotator& Facing) const;
+	TArray<FVector> BreathImpactPoints;
 	/** 몬스터 시간을 한 칸 진행하고, 그 사이에 지난 돌진·판정·후딜 시각을 처리한다. */
 	UFUNCTION()
 	void HandleClockTick(int32 ActionNumber);
@@ -398,5 +424,7 @@ private:
 	bool bAimSweeping = false;
 	bool bCounterSweepApplied = false;
 	TWeakObjectPtr<UNiagaraComponent> WindupEffectComponent;
+	TWeakObjectPtr<UMaterialInstanceDynamic> ActiveSprayLipOverlay;
+	float SprayLipStrength = 0.f;
 	TWeakObjectPtr<UAudioComponent> WindupSoundComponent;
 };
