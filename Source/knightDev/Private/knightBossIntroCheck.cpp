@@ -115,10 +115,125 @@ struct FRun
 	float LastShotTime = 0.f;
 	int32 LandingShot = 0;
 	bool bObservedShoulder = false;
+	FVector ApproachPosition, ApproachForward, FirstApproachEndpoint;
+	double OpeningYaw = 0., PreviousYaw = 0., PreviousHeight = 0., DescentAngle = 0., MaxYawRate = 0., SettledYawError = 0., SettledDrift = 0., MinMeshDot = 1.;
+	double MinMuzzleAim = 1., WorstAimTime = 0., WorstHeadTime = 0.;
+	double CameraBaseline = 0., MaxDip = 0., RecoveredHeightError = 0.;
+	int32 Downbeats = 0;
+	int32 RoarFrames = 0, CroppedRoarFrames = 0;
+	float FirstCroppedRoar = -1.f;
+	bool bDeepInDip = false, bObservedCameraRecovery = false;
+	int32 TurningFrames = 0, SettledSamples = 0;
+
+	void MeasureApproach(const ACharacter& Player, const UknightRaidIntroDefinition& Track)
+	{
+		ApproachPosition = Player.GetActorLocation();
+		ApproachForward = Player.GetActorForwardVector().GetSafeNormal2D();
+		const FVector End = Final.GetLocation();
+		const FVector Offset = End - ApproachPosition;
+		const double Ahead = FVector::DotProduct(Offset, ApproachForward);
+		const double Side = FVector::DotProduct(Offset, FVector::CrossProduct(FVector::UpVector, ApproachForward));
+		const auto* Capsule = Boss->GetCapsuleComponent();
+		const double Gap = Offset.Size2D() - Capsule->GetScaledCapsuleRadius() - Player.GetCapsuleComponent()->GetScaledCapsuleRadius();
+		const double FacingError = FMath::Abs(FMath::FindDeltaAngleDegrees(Final.Rotator().Yaw, (-Offset).Rotation().Yaw));
+		FHitResult Floor;
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(BossIntroTargetFloor), true, Boss.Get());
+		Query.AddIgnoredActor(&Player);
+		const bool bHit = Player.GetWorld()->LineTraceSingleByChannel(Floor, End + FVector::UpVector * 200.,
+			End - FVector::UpVector * (Capsule->GetScaledCapsuleHalfHeight() + 200.), ECC_Visibility, Query);
+		const double Clearance = End.Z - Capsule->GetScaledCapsuleHalfHeight() - Floor.ImpactPoint.Z;
+		Report += FString::Printf(TEXT("Player landing round=%d pawn=%s forward=%s endpoint=%s ahead=%.2f side=%.2f capsule_gap=%.2f floor_clearance=%.2f target_yaw=%.2f facing_error=%.2f\n"),
+			Round, *ApproachPosition.ToString(), *ApproachForward.ToString(), *End.ToString(), Ahead, Side, Gap, Clearance, Final.Rotator().Yaw, FacingError);
+		Check(FMath::Abs(Ahead - Track.LandingPlayerDistance) < 100. && FMath::Abs(Side) < 100. && Gap > 0.,
+			TEXT("landing at the configured distance in the entry pawn's forward direction leaves clearance between both capsules"));
+		Check(bHit && Boss->GetCharacterMovement()->IsWalkable(Floor) && FMath::Abs(Clearance) < 35.,
+			TEXT("planned boss capsule rests on the actual walkable arena floor"));
+		Check(FacingError <= 2., TEXT("planned combat yaw faces the player"));
+		if (Round == 0) FirstApproachEndpoint = End;
+		else if (Round == 1) Check(FVector::Dist2D(End, FirstApproachEndpoint) > 100., TEXT("changing approach direction resolves a new landing for this attempt"));
+		else Check(FVector::Dist2D(End, FirstApproachEndpoint) <= 50., TEXT("repeating the first approach resolves its original landing on the skipped attempt"));
+		OpeningYaw = PreviousYaw = Boss->GetActorRotation().Yaw;
+		PreviousHeight = Boss->GetActorLocation().Z;
+		DescentAngle = MaxYawRate = SettledYawError = SettledDrift = 0.;
+		MinMeshDot = 1.;
+		MinMuzzleAim = 1.;
+		WorstAimTime = WorstHeadTime = CameraBaseline = MaxDip = RecoveredHeightError = 0.;
+		Downbeats = 0;
+		RoarFrames = CroppedRoarFrames = 0;
+		FirstCroppedRoar = -1.f;
+		bDeepInDip = bObservedCameraRecovery = false;
+		TurningFrames = SettledSamples = 0;
+	}
+
 	void ObserveLanding(AknightPlayerController& Player, const UknightRaidIntroDefinition& Track, float Time)
 	{
 		const float Impact = Track.CloseDuration + Track.LandingTime();
 		const float Roar = Track.CloseDuration + Track.TravelDuration();
+		const double Yaw = Boss->GetActorRotation().Yaw;
+		const double DeltaYaw = FMath::Abs(FMath::FindDeltaAngleDegrees(PreviousYaw, Yaw));
+		if (!bSentSkip && Time > LastShotTime && Time <= Impact)
+		{
+			if (Boss->GetActorLocation().Z < PreviousHeight && DeltaYaw > .02)
+			{
+				++TurningFrames;
+				DescentAngle += DeltaYaw;
+			}
+			MaxYawRate = FMath::Max(MaxYawRate, DeltaYaw / (Time - LastShotTime));
+		}
+		PreviousYaw = Yaw;
+		PreviousHeight = Boss->GetActorLocation().Z;
+		const auto* Character = CastChecked<ACharacter>(Player.GetPawn());
+		const double HalfHeight = Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		const double EyeZ = Player.GetViewTarget()->GetActorLocation().Z;
+		if (Time < Impact) CameraBaseline = EyeZ;
+		else if (!bSentSkip && Time < Roar)
+		{
+			const double Dip = CameraBaseline - EyeZ;
+			MaxDip = FMath::Max(MaxDip, Dip);
+			const bool bNowDeep = Dip > .5 * Track.LandingShake;
+			if (bNowDeep && !bDeepInDip) ++Downbeats;
+			bDeepInDip = bNowDeep;
+			if (Time > Impact + Track.LandingShakeDuration + .1)
+			{
+				const double Unshaken = Character->GetActorLocation().Z - HalfHeight + Track.ShoulderOffset.Z;
+				RecoveredHeightError = FMath::Max(RecoveredHeightError, FMath::Abs(EyeZ - Unshaken));
+				bObservedCameraRecovery = true;
+			}
+		}
+		if (!bSentSkip && Time >= Impact && Time < Roar + Track.RoarDuration)
+		{
+			const FTransform Head = Boss->GetMesh()->GetSocketTransform(Track.HeadBone);
+			const FVector Body = (Head.GetLocation() - Boss->GetMesh()->GetSocketLocation(TEXT("pelvis"))).GetSafeNormal2D();
+			const FVector ToPlayer = (Player.GetPawn()->GetActorLocation() - Boss->GetActorLocation()).GetSafeNormal2D();
+			const double BodyDot = FVector::DotProduct(Body, ToPlayer);
+			if (BodyDot < MinMeshDot) { MinMeshDot = BodyDot; WorstHeadTime = Time; }
+			// Centroid of the 25 foremost midline upper-jaw vertices weighted >=80% to head in SK_Heukgwan LOD0, in head bind space.
+			const FVector Muzzle = Head.TransformPosition(FVector(.153791, -.239060, 24.094702));
+			const FVector UpperTorso = Character->GetActorLocation() + FVector::UpVector * (.65 * HalfHeight);
+			const double AimDot = FVector::DotProduct((Muzzle - Head.GetLocation()).GetSafeNormal(), (UpperTorso - Head.GetLocation()).GetSafeNormal());
+			if (AimDot < MinMuzzleAim) { MinMuzzleAim = AimDot; WorstAimTime = Time; }
+			if (Time >= Roar)
+			{
+				int32 Width, Height;
+				Player.GetViewportSize(Width, Height);
+				const double Matte = FMath::Max(0., (Height - Width / 2.39) * .5);
+				auto InsideFrame = [&](const FVector& Target)
+				{
+					FVector2D P;
+					return Player.ProjectWorldLocationToScreen(Target, P) && P.X >= 0. && P.X <= Width
+						&& P.Y >= Matte && P.Y <= Height - Matte;
+				};
+				++RoarFrames;
+				if (!InsideFrame(UpperTorso) || !InsideFrame(Head.GetLocation()))
+				{
+					if (CroppedRoarFrames == 0) FirstCroppedRoar = Time;
+					++CroppedRoarFrames;
+				}
+			}
+			SettledDrift = FMath::Max(SettledDrift, FVector::Dist(Final.GetLocation(), Boss->GetActorLocation()));
+			SettledYawError = FMath::Max(SettledYawError, FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, Final.Rotator().Yaw)));
+			++SettledSamples;
+		}
 		const int32 PreviousSounds = LandingVoices.Num(), PreviousBursts = DustBursts.Num();
 		for (TObjectIterator<UAudioComponent> It; It; ++It)
 			if (It->GetWorld() == Player.GetWorld() && It->Sound && It->Sound == Track.LandingSound)
@@ -153,9 +268,7 @@ struct FRun
 		const TCHAR* Names[] = { TEXT("Perch"), TEXT("Takeoff"), TEXT("Descent"), TEXT("Arrival"), TEXT("Contact"), TEXT("Dust"), TEXT("Roar"), TEXT("RoarEnd") };
 		if (Round == 0 && LandingShot < UE_ARRAY_COUNT(ShotTimes) && Time >= ShotTimes[LandingShot])
 		{
-			const auto* Character = CastChecked<ACharacter>(Player.GetPawn());
-			const auto* Capsule = Character->GetCapsuleComponent();
-			const FVector Shoulder = Character->GetActorLocation() + FVector::UpVector * Capsule->GetScaledCapsuleHalfHeight() * .65;
+			const FVector Shoulder = Character->GetActorLocation() + FVector::UpVector * HalfHeight * .65;
 			const FVector Landing = Final.GetLocation() - FVector::UpVector * Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 			const FVector Head = Boss->GetMesh()->GetSocketLocation(Track.HeadBone);
 			const FVector Camera = Player.PlayerCameraManager->GetCameraLocation();
@@ -195,6 +308,10 @@ struct FRun
 			}
 			if (Time >= Impact - Duration * .13f && Time < Roar && bSeePlayer && bSeeFloor)
 				bObservedShoulder = true;
+			if (LandingShot == 4 || LandingShot == 5)
+				Check(bSeeHead && bSeeFloor && bSeePlayer, TEXT("real boss head, touchdown and player shoulder share the landing frame inside the matte"));
+			if (LandingShot == 6)
+				Check(bSeeHead, TEXT("roar camera keeps the animated head on screen"));
 			if (!bMovie)
 				FScreenshotRequest::RequestScreenshot(Out / FString::Printf(TEXT("Landing_%02d_%s.png"), LandingShot, Names[LandingShot]), true, false);
 			++LandingShot;
@@ -359,12 +476,6 @@ struct FRun
 			if(auto* Loading=GI->GetSubsystem<ULoadingScreenManager>();Loading&&Loading->GetLoadingScreenDisplayStatus())return true;
 			Boss=GM->GetTargetMonsters()[0]; Final=Boss->GetActorTransform();
 			for(TActorIterator<AknightRaidIntroTrigger> It(W);It;++It){Trigger=*It;break;}
-			if (Trigger.IsValid() && GM->GetRaidDefinition()->Entrance->Flight)
-			{
-				const FVector Landing = Trigger->GetActorTransform().TransformPosition(Trigger->FlightLandingPoint);
-				Check(Boss->GetActorLocation().Z > Landing.Z + 500.f && FVector::Dist2D(Landing,PC->GetPawn()->GetActorLocation()) < 4000.f,
-					TEXT("perch above actual arena landing near player approach"));
-			}
 			Check(Trigger.IsValid(),TEXT("authored independent approach trigger exists"));
 			if(!Trigger.IsValid())return Finish();
 			PlayerStart=PC->GetPawn()->GetActorLocation();
@@ -424,11 +535,13 @@ struct FRun
 			UE_LOG(LogTemp,Display,TEXT("BossIntroCheck waiting mesh predicted LOD=%d forced=%d pendingPSO=%d"),Boss->GetMesh()->GetPredictedLODLevel(),Boss->GetMesh()->GetForcedLOD(),Boss->GetMesh()->IsPSOPrecaching());
 			if (bMovie)
 			{
-				const FString Directory = Round == 0 ? Out : Out / TEXT("AirSkip");
+				const FString Directory = Round == 0 ? Out : Out / (Round == 1 ? TEXT("AirSkip") : TEXT("SameApproachSkip"));
 				IFileManager::Get().MakeDirectory(*Directory, true);
 				Recording.Start(W, Directory);
 			}
 			else FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Waiting_%d.png"),Round),true,false);
+			if (Mode == TEXT("LandingCheck") && Round == 1)
+				PC->SetControlRotation(PC->GetControlRotation() + FRotator(0, 12, 0));
 			if(Mode==TEXT("Regression")&&Round==4){GM->RequestReturnToLobby();++Round;Step=5;return true;}
 			Next=FPlatformTime::Seconds()+45.;Step=21;return true;
 		}
@@ -467,6 +580,7 @@ struct FRun
 				LastShotTime = 0.f;
 				LandingShot = 0;
 				bObservedShoulder = false;
+				MeasureApproach(*CastChecked<ACharacter>(PC->GetPawn()), *GM->GetRaidDefinition()->Entrance);
 			}
 			if (Round == 0 && ExpectsAutomaticEntrance())
 				FScreenshotRequest::RequestScreenshot(Out/TEXT("Entry.png"),true,false);
@@ -589,7 +703,7 @@ struct FRun
 						T, Toe.Z - Floor.ImpactPoint.Z, *GetNameSafe(Floor.GetActor()));
 					Check(bHit && FMath::IsNearlyEqual(Toe.Z - Floor.ImpactPoint.Z, 32.f, 38.f), TEXT("hind toe at resting sole height over actual arena floor"));
 				}
-				if(!bSentSkip && (Round==1||Round==3||(Round==2&&Mode==TEXT("ArcCheck")))&&T>=SkipTime)
+				if(!bSentSkip && (Round==1||Round==3||(Round==2&&(Mode==TEXT("ArcCheck")||Mode==TEXT("LandingCheck"))))&&T>=SkipTime)
 				{
 					bSentSkip=true;
 					Report += FString::Printf(TEXT("SKIP round=%d actualTime=%.3f airFraction=%.4f root=%s\n"),Round,T,AirTime,*Boss->GetActorLocation().ToString());
@@ -598,6 +712,14 @@ struct FRun
 					PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
 					PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Repeat,1.f));
 					PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
+					if (Mode == TEXT("LandingCheck"))
+					{
+						const auto* AI = Cast<AAIController>(Boss->GetController());
+						Check(Boss->GetActorTransform().GetLocation().Equals(Final.GetLocation(), 2.)
+							&& FMath::Abs(FMath::FindDeltaAngleDegrees(Boss->GetActorRotation().Yaw, Final.Rotator().Yaw)) <= 1.
+							&& AI && AI->GetBrainComponent() && !AI->GetBrainComponent()->IsRunning(),
+							TEXT("skip commits this attempt's ground and facing before enabling combat AI"));
+					}
 				}
 				if(Mode==TEXT("Regression")&&Round==2&&T>=1.f){GM->RequestReturnToLobby();++Round;Step=5;}
 				return true;
@@ -610,6 +732,20 @@ struct FRun
 					*Final.GetLocation().ToString(), *Boss->GetHomeLocation().ToString());
 				if (Round == 0)
 				{
+					const double RequiredTurn = FMath::Abs(FMath::FindDeltaAngleDegrees(OpeningYaw, Final.Rotator().Yaw));
+					Report += FString::Printf(TEXT("Landing orientation start=%.2f end=%.2f descent_turn_frames=%d descent_turn_deg=%.2f max_deg_per_s=%.2f settled_frames=%d max_drift=%.2f max_yaw_error=%.2f min_pelvis_to_head_dot=%.3f\n"),
+						OpeningYaw, Final.Rotator().Yaw, TurningFrames, DescentAngle, MaxYawRate, SettledSamples, SettledDrift, SettledYawError, MinMeshDot);
+					Check((RequiredTurn < 1. || (TurningFrames >= 3 && DescentAngle >= .5 * RequiredTurn)) && MaxYawRate < 360.,
+						TEXT("actual character turns gradually while descending without a single-frame facing snap"));
+					Check(SettledSamples > 1 && SettledDrift <= 2. && SettledYawError <= 1. && MinMeshDot >= .65,
+						TEXT("grounded root and actual pelvis-to-head pose face the player throughout settling and roar"));
+					Report += FString::Printf(TEXT("Muzzle worst aim %.2f deg at %.3fs toward player upper torso; minimum pelvis-to-head at %.3fs. Camera downbeats %d peak dip %.2fcm recovery %.2fcm\n"),
+						FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(MinMuzzleAim, -1., 1.))), WorstAimTime, WorstHeadTime, Downbeats, MaxDip, RecoveredHeightError);
+					Check(MinMuzzleAim >= FMath::Cos(FMath::DegreesToRadians(30.)), TEXT("posed upper muzzle aims within 30 degrees of the player while planting and roaring"));
+					Report += FString::Printf(TEXT("Roar composition frames=%d cropped=%d first_cropped_time=%.3fs\n"), RoarFrames, CroppedRoarFrames, FirstCroppedRoar);
+					Check(RoarFrames > 1 && CroppedRoarFrames == 0, TEXT("player upper torso and animated head stay together inside the matte throughout the roar"));
+					Check(Downbeats == 1 && FMath::Abs(MaxDip - GM->GetRaidDefinition()->Entrance->LandingShake) <= 2. && bObservedCameraRecovery && RecoveredHeightError < 2.,
+						TEXT("landing camera makes one measured dip then recovers its shoulder height"));
 					Check(LandingVoices.Num() == 1 && DustBursts.Num() == 1, TEXT("one allocated landing voice and one dust burst on uninterrupted playback"));
 					Check(bObservedShoulder, TEXT("foreground player and arena landing point framed together before the roar"));
 					Check(LandingShot == 8 && bCheckedLanding && bCheckedAudio, TEXT("observed all eight authored shots, physical landing and roar sound"));
@@ -622,11 +758,13 @@ struct FRun
 					Check(LandingVoices.Num() == 1 && !bVoiceActive && DustBursts.IsEmpty(),
 						TEXT("midair skip stops the queued landing voice and creates no contact dust"));
 				}
+				Check(FMath::Abs(FMath::FindDeltaAngleDegrees(Boss->GetActorRotation().Yaw, Final.Rotator().Yaw)) <= 2.,
+					TEXT("first observed combat frame preserves the resolved landing yaw"));
 			}
 			if(IsRecording())FApp::SetUseFixedTimeStep(false);
 			if (Mode == TEXT("GroundCheck")) SampleGround(0.f, TEXT("combat"));
 			if (Mode != TEXT("GroundCheck") && SideCamera.IsValid()) { SideCamera->Destroy(); SideCamera.Reset(); }
-			if ((Mode==TEXT("ArcCheck") && Round>0) || Round==1)
+			if (((Mode==TEXT("ArcCheck") || Mode==TEXT("LandingCheck")) && Round>0) || Round==1)
 				Check(bSentSkip,TEXT("skip input dispatched during the cinematic"));
 			Check(!GS->IsIntroPlaying()&&!PC->IsMoveInputIgnored()&&!PC->IsLookInputIgnored()&&!W->IsPaused(),TEXT("end/skip restores input and unpaused combat"));
 			Check(PC->GetViewTarget()==PC->GetPawn(),TEXT("player camera restored"));
@@ -655,7 +793,7 @@ struct FRun
 			if (!bMovie)
 				FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Combat_%d.png"),Round),true,false);
 			// Cover the original touchdown deadline even after skipping during flight.
-			Next=FPlatformTime::Seconds()+(bMovie && Round == 1 ? 3. : 1.);Step=4;return true;
+			Next=FPlatformTime::Seconds()+(bMovie && Round > 0 ? 3. : 1.);Step=4;return true;
 		}
 		if(Step==4)
 		{
@@ -671,7 +809,7 @@ struct FRun
 				Check(!GM->GetBossEntrance() && !GS->IsIntroPlaying() && !Trigger->ContainsPlayer(Cast<AknightCharacter>(PC->GetPawn())),
 					TEXT("test relocation outside/back inside original volume cannot replay"));
 			}
-			if(++Round>=(Mode==TEXT("Regression")?6:Mode==TEXT("ArcCheck")?4:Mode==TEXT("SideVideo")?1:2))
+			if(++Round>=(Mode==TEXT("Regression")?6:Mode==TEXT("ArcCheck")?4:Mode==TEXT("LandingCheck")?3:Mode==TEXT("SideVideo")?1:2))
 			{
 				if(Mode!=TEXT("Matrix"))return Finish();
 				if(!FrameTimes.IsEmpty()){FFileHelper::SaveStringToFile(FrameTimes,*(Out/TEXT("FrameTimes.csv")));FrameTimes.Reset();}

@@ -64,6 +64,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera") FVector FocusOffset = FVector::ZeroVector;
 	/** Cut to the player's shoulder at the flight arc's geometric apex. */
 	UPROPERTY(EditAnywhere, Category="Camera|Landing") bool bUseLandingShot = false;
+	/** Preferred horizontal distance from the player to the landed boss's capsule center. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(EditCondition="bUseLandingShot", Units="cm", ClampMin="0")) float LandingPlayerDistance = 1900.f;
 	/** Centimetres from the player's feet in shot space (forward, right, up). */
 	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot")) FVector ShoulderOffset = FVector(-355., 145., 78.);
 	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot", ClampMin="30", ClampMax="110")) float ShoulderFOV = 78.f;

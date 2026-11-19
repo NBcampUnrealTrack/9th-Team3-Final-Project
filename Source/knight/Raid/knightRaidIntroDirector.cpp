@@ -151,9 +151,11 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 	WalkStart = InBoss.GetActorLocation();
 	if (Definition->Flight)
 	{
+		LaunchRotation = InBoss.GetActorQuat();
 		const double EndZ = FinalTransform.GetLocation().Z;
 		const double ApexZ = FMath::Max(WalkStart.Z, EndZ) + Definition->JumpHeight;
 		ArcCoefficient = FMath::Square(FMath::Sqrt(ApexZ - WalkStart.Z) + FMath::Sqrt(ApexZ - EndZ));
+		FlightApexProgress = ArcCoefficient > 0. ? .5 * (1. + (EndZ - WalkStart.Z) / ArcCoefficient) : 0.;
 		bUseFlightCurve = Definition->HasValidFlightCurve();
 		if (!bUseFlightCurve) UE_LOG(Logknight, Warning, TEXT("%s: invalid FlightProgress, using linear path progress"), *Definition->GetName());
 	}
@@ -261,9 +263,18 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 		{
 			const float AirTime = FMath::Clamp((TravelTime - Definition->LiftOffTime) / Definition->FlightDuration, 0.f, 1.f);
 			const double U = bUseFlightCurve ? Definition->FlightProgress.GetRichCurveConst()->Eval(AirTime) : AirTime;
+			FlightPathProgress = U;
 			FVector Position = FMath::Lerp(WalkStart, FinalTransform.GetLocation(), U);
 			Position.Z += ArcCoefficient * U * (1. - U);
-			Boss->SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+			if (Definition->bUseLandingShot)
+			{
+				// Finish the turn before sampling the planted foot. The settle, roar and skip
+				// all use this same orientation, so no rotation is applied around a planted toe.
+				const double Turn = FMath::SmoothStep(FlightApexProgress, 1., U);
+				const FQuat Rotation = U >= 1. ? FinalTransform.GetRotation() : FQuat::Slerp(LaunchRotation, FinalTransform.GetRotation(), Turn);
+				Boss->SetActorLocationAndRotation(Position, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+			}
+			else Boss->SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
 			const float ClipTime = FMath::Min(TravelTime, Definition->LiftOffTime)
 				+ AirTime * (Definition->TouchdownTime - Definition->LiftOffTime)
 				+ FMath::Max(0.f, TravelTime - Definition->LandingTime());
@@ -400,38 +411,53 @@ void AknightRaidIntroDirector::FrameLanding(const FVector& Face, float WalkEnd, 
 	const FVector Feet = Player->GetActorLocation() - FVector::UpVector * HalfHeight;
 	const FVector Landing = FinalTransform.GetLocation() - FVector::UpVector * Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	const FBoxSphereBounds Bounds = Boss->GetMesh()->Bounds;
-	const FVector ToFloor = (Landing - Feet).GetSafeNormal2D();
-	const FVector ToBoss = (Bounds.Origin - Feet).GetSafeNormal2D();
-	const FVector Forward = (ToBoss + ToFloor).GetSafeNormal2D();
+	// Anchor the lens to the player and the landing mark through the roar. Animated
+	// wings and the boss turning in the air should only steer the gaze, never orbit the eye.
+	const FVector Forward = (Landing - Feet).GetSafeNormal2D();
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
 	const FVector Offset = Definition->ShoulderOffset;
 	const FVector Pivot = Feet + FVector::UpVector * Offset.Z;
 	const FVector ShoulderEye = Pivot + Forward * Offset.X + Right * Offset.Y;
+	int32 Width = 0, Height = 0;
+	PC->GetViewportSize(Width, Height);
+	const double ShotAspect = FMath::Max(2.39, static_cast<double>(Width) / FMath::Max(Height, 1));
 	const FVector Aim = ((Bounds.Origin - ShoulderEye).GetSafeNormal2D() + (Landing - ShoulderEye).GetSafeNormal2D()).GetSafeNormal2D();
-	const auto Elevation = [&](const FVector& Point)
+	const auto Elevation = [&](const FVector& Point, const FVector& Heading)
 	{
 		const FVector Ray = Point - ShoulderEye;
-		return FMath::Atan2(Ray.Z, FMath::Max(1., FVector::DotProduct(Ray, Aim)));
+		return FMath::Atan2(Ray.Z, FMath::Max(1., FVector::DotProduct(Ray, Heading)));
 	};
 	// Frame both depth planes inside the letterbox. Include the shoulder in the lower frame
 	// and leave headroom above the airborne silhouette even on the first frame of the cut.
-	const double Bottom = FMath::Min(Elevation(Landing), Elevation(Feet + FVector::UpVector * HalfHeight));
+	const double Bottom = FMath::Min(Elevation(Landing, Aim), Elevation(Feet + FVector::UpVector * HalfHeight, Aim));
 	// A flying wing can extend beyond the fixed skeletal bounds. Reserve extra space
 	// above the head while airborne, giving it back gradually as the boss plants its feet.
 	const double Airborne = FMath::SmoothStep(0., 1200., Boss->GetActorLocation().Z - FinalTransform.GetLocation().Z);
-	const double Top = FMath::Max3(Bottom, Elevation(Bounds.Origin + FVector::UpVector * Bounds.BoxExtent.Z),
-		Elevation(Face) + FMath::DegreesToRadians(16.) * Airborne);
+	const double Top = FMath::Max3(Bottom, Elevation(Bounds.Origin + FVector::UpVector * Bounds.BoxExtent.Z, Aim),
+		Elevation(Face, Aim) + FMath::DegreesToRadians(16.) * Airborne);
 	const FRotator Look(FMath::RadiansToDegrees((Top + Bottom) * .5), Aim.Rotation().Yaw, 0.);
 	const double HalfAngle = (Top - Bottom) * .5 + FMath::DegreesToRadians(3.);
-	const double FramingFOV = FMath::RadiansToDegrees(2. * FMath::Atan(2.39 * FMath::Tan(HalfAngle)));
+	const double FramingFOV = FMath::RadiansToDegrees(2. * FMath::Atan(ShotAspect * FMath::Tan(HalfAngle)));
 	const float WideFOV = FMath::Clamp(static_cast<float>(FramingFOV), Definition->ShoulderFOV, 122.f);
 	const float Rise = FMath::SmoothStep(WalkEnd, WalkEnd + Definition->RoarReframeDuration, Elapsed);
-	const FVector RoarEye = InitialHead + FinalTransform.GetLocation() - WalkStart + FinalTransform.TransformVectorNoScale(Definition->RoarOffset);
-	Eye = FMath::Lerp(ShoulderEye, RoarEye, Rise);
-	CollisionOrigin = FMath::Lerp(Pivot, Face, Rise);
-	const FVector ShoulderFocus = ShoulderEye + Look.Vector() * FVector::Dist(ShoulderEye, Bounds.Origin);
-	Focus = FMath::Lerp(ShoulderFocus, Face, Rise);
-	Camera->GetCameraComponent()->SetFieldOfView(FMath::Lerp(WideFOV, Definition->FieldOfView, Rise));
+	Eye = ShoulderEye;
+	CollisionOrigin = Pivot;
+	// The roar raises the head far enough to crop the foreground player if we simply
+	// center the muzzle. Reserve room for both silhouettes inside the 2.39 matte.
+	const FVector FaceHeading = (Face - Eye).GetSafeNormal2D();
+	const double FacePitch = Elevation(Face, FaceHeading);
+	const double ShoulderPitch = Elevation(Feet + FVector::UpVector * (1.5 * HalfHeight), FaceHeading);
+	const double Upper = FMath::Max(FacePitch + FMath::DegreesToRadians(5.), ShoulderPitch + FMath::DegreesToRadians(3.));
+	const double Lower = FMath::Min(ShoulderPitch - FMath::DegreesToRadians(3.), FacePitch - FMath::DegreesToRadians(5.));
+	const double LensHalfAngle = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Definition->FieldOfView * .5)) / ShotAspect);
+	const double RoarHalfAngle = FMath::Max(LensHalfAngle, (Upper - Lower) * .5);
+	const double RoarPitch = FMath::Clamp(FacePitch, Upper - RoarHalfAngle, Lower + RoarHalfAngle);
+	const FRotator RoarLook(FMath::RadiansToDegrees(RoarPitch), FaceHeading.Rotation().Yaw, 0.);
+	const float RoarFOV = FMath::RadiansToDegrees(2. * FMath::Atan(ShotAspect * FMath::Tan(RoarHalfAngle)));
+	const FVector ShoulderFocus = Eye + Look.Vector() * FVector::Dist(Eye, Bounds.Origin);
+	const FVector RoarFocus = Eye + RoarLook.Vector() * FVector::Dist(Eye, Face);
+	Focus = FMath::Lerp(ShoulderFocus, RoarFocus, Rise);
+	Camera->GetCameraComponent()->SetFieldOfView(FMath::Lerp(WideFOV, RoarFOV, Rise));
 }
 
 void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
@@ -472,12 +498,7 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 	bool bCameraCut = false;
 	if (Definition->bUseLandingShot && Definition->Flight && ArcCoefficient > 0.)
 	{
-		const FVector Route = FinalTransform.GetLocation() - WalkStart;
-		const double ApexProgress = .5 * (1. + Route.Z / ArcCoefficient);
-		const FVector2D HorizontalRoute(Route);
-		const double Progress = FVector2D::DotProduct(FVector2D(BossLocation - WalkStart), HorizontalRoute)
-			/ FMath::Max(1., HorizontalRoute.SizeSquared());
-		bCameraCut = !bInLandingShot && Progress >= ApexProgress;
+		bCameraCut = !bInLandingShot && FlightPathProgress >= FlightApexProgress;
 		bInLandingShot |= bCameraCut;
 		if (bInLandingShot) FrameLanding(FaceFocus, WalkEnd, Desired, CollisionOrigin);
 	}
@@ -547,6 +568,8 @@ void AknightRaidIntroDirector::BeginReturn()
 	ReleaseLandingClock();
 	Boss->SetActorTransform(FinalTransform, false, nullptr, ETeleportType::TeleportPhysics);
 	if (Definition->bGroundWalk && bMovedToEnd) Pose(Definition->Idle, 0.f, true);
+	if (Definition->bUseLandingShot && Definition->Flight && bMovedToEnd)
+		Pose(Definition->Flight, Definition->Flight->GetPlayLength());
 	if (Voice) Voice->FadeOut(Definition->ReturnDuration, 0.f);
 	if (Fill) ReturnLightIntensity = Fill->Intensity;
 	if (PC.IsValid()) PC->SetViewTargetWithBlend(OriginalView.IsValid() ? OriginalView.Get() : PC->GetPawn(), Definition->ReturnDuration, VTBlend_Cubic, 0.f, true);

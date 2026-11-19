@@ -1,5 +1,8 @@
 """Author per-boss entrance tracks with the editor, preserving source animations/maps/combat rules."""
-import unreal, re, json
+import unreal, re, json, pathlib, sys
+
+sys.path.insert(0, str(pathlib.Path(unreal.Paths.project_dir()).resolve() / 'Tools/Editor'))
+from heukgwan_intro_gaze import bake_gaze
 
 def planted_leg_keys(pose, t, plants):
     """Bake planar sole locks into the landing pose. Keep paw rotation, vertical compression and original bone lengths."""
@@ -109,6 +112,14 @@ profiles = [
          roar='Animations/RootMotion/AN_Heukgwan_Equip_RM',sound='Sounds/S_Heukgwan_Roar_Encounter',start=5.75,rate=1.60,delay=.24,stride=770.,cycles=1.,
          close=(2450,1250,320),wide=(6400,2800,1500),low=(2300,1050,180))]
 report=[]
+if '-HeukgwanGazeOnly' in unreal.SystemLibrary.get_command_line():
+    heukgwan = '/Game/Knight/Creatures/Heukgwan/Animations/'
+    for source, target, landing in [('Smoothed/AN_Heukgwan_Skill11_Fly', 'JumpLanding', True),
+                                    ('RootMotion/AN_Heukgwan_Equip_RM', 'Roar', False)]:
+        seq = unreal.load_asset(folder+'/AN_Intro_Heukgwan_'+target)
+        bake_gaze(unreal.load_asset(heukgwan+source), seq, landing)
+        report.append({'sequence': seq.get_path_name(), 'tracks': ['neck_01', 'neck_02', 'neck_03', 'head']})
+    profiles = []
 for i,p in enumerate(profiles,1):
     choice = re.search(r'-BossIntroProfile=([123,]+)', unreal.SystemLibrary.get_command_line())
     if choice and str(i) not in choice.group(1).split(','):
@@ -146,6 +157,8 @@ for i,p in enumerate(profiles,1):
         flight = unreal.load_asset(root+'Animations/Smoothed/AN_Heukgwan_Skill11_Fly')
         assert flight and not flight.get_editor_property('enable_root_motion')
         jump = bake_heukgwan_jump(flight, folder+'/AN_Intro_Heukgwan_JumpLanding')
+        bake_gaze(flight, jump, True)
+        bake_gaze(unreal.load_asset(root+p['roar']), asset.get_editor_property('roar'), False)
         asset.set_editor_property('flight', jump)
         asset.set_editor_property('lift_off_time', 1.0)
         asset.set_editor_property('flight_duration', 4.60)
@@ -172,6 +185,7 @@ for i,p in enumerate(profiles,1):
         asset.set_editor_property('fill_intensity', 500.)
         asset.set_editor_property('fill_color', unreal.LinearColor(.78,.88,1.,1.))
         asset.set_editor_property('landing_shake', 10.)
+        asset.set_editor_property('landing_player_distance', 1900.)
         asset.set_editor_property('landing_shake_duration', .22)
         asset.set_editor_property('landing_sound_display_delay', .050)
         asset.set_editor_property('landing_contact_bone', 'hind_toe_01_02_L')

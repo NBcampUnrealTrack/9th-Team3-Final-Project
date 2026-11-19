@@ -61,6 +61,7 @@ private:
 	TWeakObjectPtr<UknightAbilitySystemComponent> BlockedPlayerASC;
 	FTransform FinalTransform;
 	FVector WalkStart = FVector::ZeroVector;
+	FQuat LaunchRotation = FQuat::Identity;
 	FVector Focus = FVector::ZeroVector;
 	FVector InitialHead = FVector::ZeroVector;
 	FVector PreviousCameraBossLocation = FVector::ZeroVector;
@@ -86,5 +87,7 @@ private:
 	float ReturnLightIntensity = 0.f;
 	float EffectiveWalkCycles = 0.f;
 	double ArcCoefficient = 0.;
+	double FlightApexProgress = .5;
+	double FlightPathProgress = 0.;
 	bool bUseFlightCurve = false;
 };
