@@ -34,6 +34,7 @@ struct KNIGHT_API FAnimNode_knightHitFlinch : public FAnimNode_Base
 private:
 	/** 지금 얹는 피격 애니메이션. 몬스터 정의 에셋이 붙잡고 있다. */
 	const UAnimSequence* Sequence = nullptr;
+	FName PreservedBone;
 	float Time = 0.f;
 	float PlayRate = 1.f;
 	float Strength = 0.f;

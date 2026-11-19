@@ -82,6 +82,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=1, Units="cm"))
 	float ProjectileRadius = 120.f;
 
+	/** 패링 반사탄이 원래 몬스터에 명중할 때의 기본 그로기. 0이면 반사하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=0))
+	float ReflectionPoise = 0.f;
+
 	/** 분노 다발의 양 끝 탄 판정 반경. 0이면 기본 반경을 사용한다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=0, Units="cm"))
 	float EnragedOuterProjectileRadius = 0.f;

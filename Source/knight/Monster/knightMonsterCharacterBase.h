@@ -10,6 +10,7 @@
 #include "knightMonsterCharacterBase.generated.h"
 
 class UAnimSequence;
+class UGameplayAbility;
 class UAudioComponent;
 enum class EknightHitSide : uint8;
 class UknightAbilitySystemComponent;
@@ -52,6 +53,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightMonsterDefeated, AknightMons
 struct FknightHitFlinchState
 {
 	const UAnimSequence* Sequence = nullptr;
+	FName PreservedBone;
 	float Strength = 0.f;
 	float PlayRate = 1.f;
 	float BlendIn = 0.05f;
@@ -132,6 +134,8 @@ public:
 
 	/** 지금 얹을 덧셈 피격. Knight Hit Flinch 애님 노드가 게임 스레드(PreUpdate)에서 읽는다. */
 	const FknightHitFlinchState& GetHitFlinch() const { return HitFlinchState; }
+	/** 반사 음파가 실제 명중한 뒤 호출한다. 그로기 전환이 우선한다. */
+	void PlayReflectedSonicFlinch(const FVector& ImpactPoint, FName MuzzleSocket);
 
 	/** Victim 기준으로 From(맞은 자리나 공격한 쪽)이 어느 쪽인가. 앞뒤 ±45° 안이면 앞·뒤, 아니면 좌·우. */
 	static EknightHitSide GetHitSide(const AActor& Victim, const FVector& From);
@@ -379,6 +383,7 @@ private:
 
 	/** 맞은 쪽에서 움찔하는 덧셈 피격을 건다(MonsterDefinition::HitFlinch). */
 	void TriggerHitFlinch(AActor* DamageInstigator, const FGameplayEffectSpec* EffectSpec, float Damage);
+	void PlayHitFlinch(const FVector& From, const UGameplayAbility* SourceAbility, float Damage, float VisualDuration = 0.f, FName PreservedBone = NAME_None);
 	FknightHitFlinchState HitFlinchState;
 	double LastHitFlinchTime = -1.e9;
 	/** 강공격 움찔이 끝나는 시각. 그 전에는 더 센 타격만 움찔을 다시 시작한다. */
