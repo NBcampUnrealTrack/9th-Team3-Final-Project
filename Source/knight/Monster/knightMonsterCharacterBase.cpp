@@ -739,10 +739,13 @@ void AknightMonsterCharacterBase::EnterPhase2()
 
 void AknightMonsterCharacterBase::AddRageFromDamage(float Damage, AActor* DamageInstigator)
 {
+	const auto* Tutorial = FindComponentByClass<UknightTutorialMonsterComponent>();
 	const float Ratio = MonsterDefinition ? MonsterDefinition->RageFullDamageRatio : 0.f;
 	const float FullDamage = CoreAttributeSet->GetMaxHealth() * Ratio;
 	// 분노 중에 쌓으면 분노가 끝나 Rage가 0이 된 직후 남은 값으로 다시 분노할 수 있다.
+	// 튜토리얼 가이드 중에는 EnterRage() 호출 시점에만 분노해야 하므로 피해 누적 분노를 막는다.
 	if (IsDead() || Damage <= 0.f || FullDamage <= 0.f
+		|| (Tutorial && Tutorial->IsGuidedPractice())
 		|| AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
 	{
 		return;
