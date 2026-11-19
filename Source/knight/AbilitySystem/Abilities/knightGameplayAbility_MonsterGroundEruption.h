@@ -40,6 +40,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation")
 	TObjectPtr<UMaterialInterface> WarningDecal;
 
+	/** 분출 뒤 남는 흔적. 비워 두면 예고 머티리얼의 Cooling 모드를 사용한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation")
+	TObjectPtr<UMaterialInterface> AfterglowDecal;
+
 	/**
 	 * 분출 뒤 같은 무늬의 균열이 식어 가며 남는 시간. 같은 머티리얼을 Cooling = 1로 다시 깔고 이 시간 동안 페이드아웃하므로
 	 * 머티리얼은 DecalLifetimeOpacity(1 → 0)를 식는 정도로 쓴다. 0이면 분출 순간 바로 지운다.

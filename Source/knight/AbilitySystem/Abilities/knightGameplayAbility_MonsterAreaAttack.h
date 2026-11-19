@@ -131,6 +131,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Area", meta=(EditCondition="ConeHalfAngle > 0"))
 	FVector ConeOrigin = FVector::ZeroVector;
 
+	/** 입에서 판정 선단이 전진하는 월드 속도(cm/s). 0이면 원뿔 전체가 즉시 활성화된다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Area", meta=(EditCondition="ConeHalfAngle > 0", ClampMin="0", Units="cm/s"))
+	float ConeTravelSpeed = 0.f;
+
 	/**
 	 * 켜면 판정 방향을 몸 정면 대신 AreaSocket의 AimSocketAxis 방향(위에서 본 좌우 방향)으로 잡고, 원뿔 꼭짓점(ConeOrigin)과 구체
 	 * 위치(AreaOffset)도 그 소켓 기준으로 둔다. 애니에서 고개를 크게 돌리거나 몸이 루트 모션으로 도는 브레스에서 보이는 불길과 판정이
