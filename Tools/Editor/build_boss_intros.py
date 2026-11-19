@@ -2,7 +2,19 @@
 import unreal, re, json, pathlib, sys
 
 sys.path.insert(0, str(pathlib.Path(unreal.Paths.project_dir()).resolve() / 'Tools/Editor'))
-from heukgwan_intro_gaze import bake_gaze
+from heukgwan_intro_gaze import bake_gaze, takeoff_source_time
+
+def pin_leg(pose, names, delta, local):
+    parent, upper, lower, end, _ = names
+    world = lambda bone: unreal.AnimPoseExtensions.get_bone_pose(pose, bone, unreal.AnimPoseSpaces.WORLD)
+    a, b, c = (world(bone) for bone in (upper, lower, end))
+    ap, bp, cp = a.translation, b.translation, c.translation
+    knee, ankle = unreal.AnimGraphLibrary.two_bone_ik(ap, bp, cp, bp, cp + delta)
+    a.rotation = unreal.MathLibrary.quat_find_between_vectors(bp - ap, knee - ap) * a.rotation
+    b.rotation = unreal.MathLibrary.quat_find_between_vectors(cp - bp, ankle - knee) * b.rotation
+    b.translation, c.translation = knee, ankle
+    for name, child, base in ((upper, a, world(parent)), (lower, b, a), (end, c, b)):
+        local[name.casefold()] = unreal.MathLibrary.make_relative_transform(child, base)
 
 def planted_leg_keys(pose, t, plants):
     """Bake planar sole locks into the landing pose. Keep paw rotation, vertical compression and original bone lengths."""
@@ -17,14 +29,7 @@ def planted_leg_keys(pose, t, plants):
         weight = weight * weight * (3. - 2. * weight)
         delta = anchor - (get_world(toe).translation - root)
         delta.z = 0.
-        a, b, c = (get_world(bone) for bone in (upper, lower, end))
-        ap, bp, cp = a.translation, b.translation, c.translation
-        knee, ankle = unreal.AnimGraphLibrary.two_bone_ik(ap, bp, cp, bp, cp + delta * weight)
-        a.rotation = unreal.MathLibrary.quat_find_between_vectors(bp - ap, knee - ap) * a.rotation
-        b.rotation = unreal.MathLibrary.quat_find_between_vectors(cp - bp, ankle - knee) * b.rotation
-        b.translation, c.translation = knee, ankle
-        for name, child, base in ((upper, a, get_world(parent)), (lower, b, a), (end, c, b)):
-            local[name.casefold()] = unreal.MathLibrary.make_relative_transform(child, base)
+        pin_leg(pose, (parent, upper, lower, end, toe), delta * weight, local)
     return local
 
 def bake_heukgwan_jump(source, destination):
@@ -36,9 +41,31 @@ def bake_heukgwan_jump(source, destination):
     options = unreal.AnimPoseEvaluationOptions()
     def sample(time):
         return poses.get_anim_pose_at_time(source, time, options)
+    def world(pose, bone):
+        return poses.get_bone_pose(pose, bone, unreal.AnimPoseSpaces.WORLD).translation
+    def ramp(value):
+        u = min(1., max(0., value))
+        return u*u*(3.-2.*u)
+
+    # Clearance of the animated sole patches above the actual L_Raid03 stair treads, in cm
+    # at the boss's 12x world scale. The last hind paw rolls onto its toes during extension.
+    # Times are relative to the start of the Skill 11 excerpt.
+    tread_drop_cm = {
+        'hind_toe_01_02_L': ((.68, 62.), (.885, 46.), (.99, 24.)),
+        'hind_toe_01_02_R': ((.68, 51.), (.885, 56.)),
+        'front_toe_01_02_L': ((.68, 31.5), (.885, 0.)),
+        'front_toe_01_02_R': ((.68, 0.),),
+    }
+    def sole_drop(toe, t):
+        samples = tread_drop_cm[toe]
+        for (a, low), (b, high) in zip(samples, samples[1:]):
+            if t <= b:
+                return (low + (high-low)*ramp((t-a)/(b-a))) / 12.
+        return samples[-1][1] / 12.
 
     # Each foot touches down separately. Anchor to its own grounded pose, in the in-place root frame.
     plants = []
+    supports = []
     for side in ('L', 'R'):
         for chain, contact in [(('pelvis', 'thigh', 'shin', 'hock', 'hind_toe_01_02'), 5.375 if side == 'L' else 5.4375),
                                (('scapula', 'upperarm', 'forearm', 'front_paw', 'front_toe_01_02'), 5.75 if side == 'L' else 5.66)]:
@@ -49,17 +76,37 @@ def bake_heukgwan_jump(source, destination):
             positions = [poses.get_bone_pose(anchor_pose, bone, unreal.AnimPoseSpaces.WORLD).translation
                          for bone in (names[-1], 'root')]
             plants.append((names, contact, positions[0] - positions[1]))
+            # Four different release beats. The left hind toes remain on the tread
+            # through the last extension, so the capsule's first airborne sample lifts them.
+            is_hind = names[0] == 'pelvis'
+            # The final left-toe footprint must remain within reach at full extension.
+            foot_time = (.91 if side == 'L' else .80) if is_hind else .42
+            planted = sample(.85 + foot_time)
+            anchor = world(planted, names[-1]) - world(planted, 'root')
+            anchor.z = world(sample(.85), names[-1]).z
+            release = (1. if side == 'L' else .945) if is_hind else (.81 if side == 'L' else .72)
+            supports.append((names, anchor, release))
 
     bones = unreal.AnimationLibrary.get_animation_track_names(source)
     tracks = {str(bone): ([], [], []) for bone in bones}
     for frame in range(round(fps * length) + 1):
         t = frame / fps
         since_splice = t - splice
-        takeoff = sample(0.85 + t) if since_splice < 0.30 else None
+        takeoff = sample(takeoff_source_time(t)) if since_splice < 0.30 else None
         landing = sample(10.0 + 1/12 + since_splice) if since_splice >= 0 else None
         blend = max(0.0, min(1.0, since_splice / 0.30))
         blend = blend * blend * (3.0 - 2.0 * blend)
         leg_keys = planted_leg_keys(landing, t, plants) if t > plants[0][1] - .24 else {}
+        # Keep the targets inside the extended legs' reach, then give the body back to
+        # the airborne motion. Root/capsule flight still starts at the precise toe-off.
+        stance_lowering = (55./12.) * ramp(t/.36) * (1.-ramp((t-1.)/.16))
+        if 0. < t < 1.18:
+            for names, anchor, release in supports:
+                weight = ramp(t/.36) * (1.-ramp((t-release)/.16))
+                if weight:
+                    delta = anchor - (world(takeoff, names[-1]) - world(takeoff, 'root'))
+                    delta.z += 55./12. - sole_drop(names[-1], t)
+                    pin_leg(takeoff, names, delta * weight, leg_keys)
         for bone in bones:
             key = str(bone).casefold()
             if key in leg_keys:
@@ -73,7 +120,7 @@ def bake_heukgwan_jump(source, destination):
             translation = pose.translation
             if str(bone) == 'root':
                 # The capsule owns horizontal travel. Retain the pose's vertical lift until the toes plant.
-                translation = unreal.Vector(0, 0, translation.z)
+                translation = unreal.Vector(0, 0, translation.z - stance_lowering)
             pos.append(translation)
             rot.append(pose.rotation)
             scale.append(pose.scale3d)
@@ -98,6 +145,89 @@ def bake_heukgwan_jump(source, destination):
     assert assets.save_loaded_asset(sequence, False)
     return sequence
 
+
+def author_heukgwan_takeoff(profile):
+    source = unreal.load_asset('/Game/Knight/Creatures/Heukgwan/Animations/Smoothed/AN_Heukgwan_Skill11_Fly')
+    assert source and not source.get_editor_property('enable_root_motion')
+    jump = bake_heukgwan_jump(source, '/Game/Knight/Cinematics/Intros/AN_Intro_Heukgwan_JumpLanding')
+    bake_gaze(source, jump, True)
+    profile.set_editor_property('flight', jump)
+    profile.set_editor_property('wide_offset', unreal.Vector(3100., 4300., 650.))
+    # Front-load vertical travel at toe-off. Positive matched tangents carry the
+    # crest into the shoulder shot without a stop; descent retains its acceleration.
+    progress = [(0., 0., 2.25), (.08, .146, 1.52), (.18, .256, .84), (.29, .331, .61),
+                (.40, .405, .77), (.62, .585, 1.10), (.84, .84, 1.18), (1., 1., .52)]
+    keys = [f'(Time={t},Value={u},InterpMode=RCIM_Cubic,TangentMode=RCTM_User,ArriveTangent={s},LeaveTangent={s})'
+            for t, u, s in progress]
+    assert unreal.knightMontageEditLibrary.import_object_property(
+        profile, 'FlightProgress', '(EditorCurveData=(Keys=(' + ','.join(keys) + ')))')
+
+
+def bind_heukgwan_return_pose(profile):
+    # The opening uses its own clip. During camera handoff the boss is in combat stance:
+    # use the very same neutral clip that the restored locomotion graph will evaluate.
+    locomotion = unreal.load_asset('/Game/Knight/Creatures/Heukgwan/Animations/Locomotion/BS_Heukgwan_Locomotion')
+    samples = locomotion.get_editor_property('sample_data')
+    neutral = [s.get_editor_property('animation') for s in samples
+               if s.get_editor_property('sample_value').length() < .001]
+    assert len(neutral) == 1 and neutral[0], 'Expected one zero-speed combat animation'
+    profile.set_editor_property('idle', neutral[0])
+
+
+def author_heukgwan_opening(profile):
+    # Equip's first planted steps turn the body on the stair. Its later roar is a separate shot.
+    source = unreal.load_asset('/Game/Knight/Creatures/Heukgwan/Animations/RootMotion/AN_Heukgwan_Equip_RM')
+    flight = profile.get_editor_property('flight')
+    assert source and flight
+    start, end = .75, 4.75
+    fps = round(unreal.AnimationLibrary.get_num_frames(source) / source.get_play_length())
+    frames = round((end-start)*fps)
+    poses = unreal.AnimPoseExtensions
+    opts = unreal.AnimPoseEvaluationOptions()
+    sample = lambda seq, t: poses.get_anim_pose_at_time(seq, t, opts)
+    key = lambda pose, name: poses.get_bone_pose(pose, name, unreal.AnimPoseSpaces.LOCAL)
+    last = key(sample(source, end), 'root')
+    launch = key(sample(flight, 0.), 'root')
+    # A constant rigid rebase preserves the source's turn and footprints, ending at the launch root.
+    align = launch.rotation * unreal.MathLibrary.quat_inversed(last.rotation)
+    tracks = {str(bone): ([], [], []) for bone in unreal.AnimationLibrary.get_animation_track_names(source)}
+    for frame in range(frames+1):
+        pose = sample(source, start + frame/fps)
+        for bone, (translations, rotations, scales) in tracks.items():
+            tr = key(pose, bone)
+            if bone == 'root':
+                tr.translation = launch.translation + unreal.MathLibrary.quat_rotate_vector(align, tr.translation-last.translation)
+                tr.rotation = align * tr.rotation
+            translations.append(tr.translation)
+            rotations.append(tr.rotation)
+            scales.append(tr.scale3d)
+    path = '/Game/Knight/Cinematics/Intros/AN_Intro_Heukgwan_Opening'
+    assets = unreal.EditorAssetLibrary
+    seq = assets.load_asset(path) if assets.does_asset_exist(path) else assets.duplicate_asset(source.get_path_name(), path)
+    assert seq and seq != source
+    unreal.AnimationLibrary.set_root_motion_enabled(seq, False)
+    unreal.AnimationLibrary.set_is_root_motion_lock_forced(seq, False)
+    unreal.AnimationLibrary.remove_all_animation_notify_tracks(seq)
+    controller = seq.get_editor_property('controller')
+    if not controller:
+        controller = unreal.AnimDataController()
+        controller.set_model(seq.get_editor_property('data_model'))
+    controller.open_bracket('Bake perched encounter turn', False)
+    try:
+        controller.set_number_of_frames(unreal.FrameNumber(frames), False)
+        for bone, values in tracks.items():
+            assert controller.set_bone_track_keys(bone, *values, False), bone
+    finally:
+        controller.close_bracket(False)
+    assert abs(seq.get_play_length() - (end-start)) < .001 and not unreal.AnimationLibrary.get_animation_notify_events(seq)
+    assert assets.save_loaded_asset(seq, False)
+    profile.set_editor_property('opening', seq)
+    bind_heukgwan_return_pose(profile)
+    profile.set_editor_property('close_duration', end-start)
+    profile.set_editor_property('vertical_rise_fraction', .89)
+    return {'opening': path, 'source': source.get_path_name(), 'section': [start, end], 'fps': fps,
+            'duration': end-start, 'vertical_rise_fraction': .89}
+
 out = re.search(r'-BossIntroOut=([^ ]+)', unreal.SystemLibrary.get_command_line()).group(1)
 folder='/Game/Knight/Cinematics/Intros'
 unreal.EditorAssetLibrary.make_directory(folder)
@@ -112,6 +242,19 @@ profiles = [
          roar='Animations/RootMotion/AN_Heukgwan_Equip_RM',sound='Sounds/S_Heukgwan_Roar_Encounter',start=5.75,rate=1.60,delay=.24,stride=770.,cycles=1.,
          close=(2450,1250,320),wide=(6400,2800,1500),low=(2300,1050,180))]
 report=[]
+if '-HeukgwanTakeoffOnly' in unreal.SystemLibrary.get_command_line():
+    profile = unreal.load_asset(folder+'/DA_Intro_Heukgwan')
+    author_heukgwan_takeoff(profile)
+    bind_heukgwan_return_pose(profile)
+    assert unreal.EditorAssetLibrary.save_loaded_asset(profile, False)
+    report.append(dict(flight=profile.get_editor_property('flight').get_path_name(),
+                       return_pose=profile.get_editor_property('idle').get_path_name()))
+    profiles = []
+if '-HeukgwanOpeningOnly' in unreal.SystemLibrary.get_command_line():
+    profile = unreal.load_asset(folder+'/DA_Intro_Heukgwan')
+    report.append(author_heukgwan_opening(profile))
+    assert unreal.EditorAssetLibrary.save_loaded_asset(profile, False)
+    profiles = []
 if '-HeukgwanGazeOnly' in unreal.SystemLibrary.get_command_line():
     heukgwan = '/Game/Knight/Creatures/Heukgwan/Animations/'
     for source, target, landing in [('Smoothed/AN_Heukgwan_Skill11_Fly', 'JumpLanding', True),
@@ -154,24 +297,14 @@ for i,p in enumerate(profiles,1):
     asset.set_editor_property('ground_walk', p['boss'] == 'Janyeol')
     asset.set_editor_property('visible_on_approach', True)
     if i == 3:
-        flight = unreal.load_asset(root+'Animations/Smoothed/AN_Heukgwan_Skill11_Fly')
-        assert flight and not flight.get_editor_property('enable_root_motion')
-        jump = bake_heukgwan_jump(flight, folder+'/AN_Intro_Heukgwan_JumpLanding')
-        bake_gaze(flight, jump, True)
+        author_heukgwan_takeoff(asset)
         bake_gaze(unreal.load_asset(root+p['roar']), asset.get_editor_property('roar'), False)
-        asset.set_editor_property('flight', jump)
         asset.set_editor_property('lift_off_time', 1.0)
         asset.set_editor_property('flight_duration', 4.60)
         asset.set_editor_property('jump_height', 1850.)
         # Original 12.8333s hind-toe plant, after the aerial splice.
         asset.set_editor_property('touchdown_time', 5.375)
-        progress = [(0, 0, 1.15), (.18, .205, .90), (.40, .35, .70),
-                    (.62, .565, 1.22), (.84, .84, 1.19), (1, 1, .52)]
-        keys = [f'(Time={t},Value={u},InterpMode=RCIM_Cubic,TangentMode=RCTM_User,ArriveTangent={s},LeaveTangent={s})'
-                for t, u, s in progress]
-        assert unreal.knightMontageEditLibrary.import_object_property(
-            asset, 'FlightProgress', '(EditorCurveData=(Keys=(' + ','.join(keys) + ')))')
-        asset.set_editor_property('close_duration', 0.90)
+        author_heukgwan_opening(asset)
         asset.set_editor_property('roar_duration', 3.00)
         asset.set_editor_property('return_duration', 0.65)
         # Give the spreading wings and settling feet clearance inside the existing 2.39:1 bars.

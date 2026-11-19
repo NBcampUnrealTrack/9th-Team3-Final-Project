@@ -3,6 +3,18 @@ import math
 import unreal
 
 
+def takeoff_source_time(t):
+    # Give the hind legs time to load, then play their extension in one fast beat.
+    # Hermite tangents match at each key and return to native speed before the aerial splice.
+    keys = ((0., 0., 1.), (.50, .47, .82), (.66, .55, .28), (.77, .58, .36),
+            (.94, .885, 2.05), (1.03, 1.04, 1.1), (1.18, 1.18, 1.))
+    for (a, x, m), (b, y, n) in zip(keys, keys[1:]):
+        if t <= b:
+            u = (t-a)/(b-a)
+            return .85 + (1-u)**2*((1+2*u)*x + u*(b-a)*m) + u*u*((3-2*u)*y + (u-1)*(b-a)*n)
+    return .85+t
+
+
 def bake_gaze(source, destination, landing):
     poses = unreal.AnimPoseExtensions
     mathlib = unreal.MathLibrary
@@ -34,7 +46,7 @@ def bake_gaze(source, destination, landing):
         if landing:
             # Use the exact splice from bake_heukgwan_jump, even when rebaking over an existing edit.
             blend = ramp(t, 2.625, 2.925)
-            pose = source_pose(.85+t if blend < 1. else 10.+1./12.+t-2.625)
+            pose = source_pose(takeoff_source_time(t) if blend < 1. else 10.+1./12.+t-2.625)
             next_pose = source_pose(10.+1./12.+t-2.625) if 0. < blend < 1. else None
             weight = ramp(t, 3.90, 5.20)
         else:

@@ -24,10 +24,12 @@ public:
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0")) float LiftOffTime = 0.f;
 	/** Seconds from first airborne frame to contact, independent of the clip length. */
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0.1")) float FlightDuration = 4.6f;
-	/** Normalized airborne time to horizontal path progress. Use increasing, unweighted keys from (0,0) to (1,1). */
+	/** Normalized airborne time to arc progress. Use increasing, unweighted keys from (0,0) to (1,1). */
 	UPROPERTY(EditAnywhere, Category="Flight") FRuntimeFloatCurve FlightProgress;
 	/** Apex height above the higher of the two endpoint capsules. */
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="cm", ClampMin="0")) float JumpHeight = 0.f;
+	/** Fraction of the ascent height climbed straight up before easing toward the landing mark. Zero uses the original arc. */
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(ClampMin="0", ClampMax="0.98")) float VerticalRiseFraction = 0.f;
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0")) float TouchdownTime = 0.f;
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="cm", ClampMin="0")) float LandingShake = 0.f;
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0.01")) float LandingShakeDuration = .20f;
@@ -41,6 +43,8 @@ public:
 	float TravelDuration() const;
 	float LandingTime() const { return LiftOffTime + FlightDuration; }
 	bool HasValidFlightCurve() const;
+	/** Optional one-shot pose at the opening perch, sampled across CloseDuration. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Opening;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Idle;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Walk;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Roar;

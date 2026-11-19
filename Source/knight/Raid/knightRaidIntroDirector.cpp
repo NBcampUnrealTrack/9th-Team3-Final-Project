@@ -156,6 +156,10 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 		const double ApexZ = FMath::Max(WalkStart.Z, EndZ) + Definition->JumpHeight;
 		ArcCoefficient = FMath::Square(FMath::Sqrt(ApexZ - WalkStart.Z) + FMath::Sqrt(ApexZ - EndZ));
 		FlightApexProgress = ArcCoefficient > 0. ? .5 * (1. + (EndZ - WalkStart.Z) / ArcCoefficient) : 0.;
+		// Invert the ascending half of the parabola at the authored height. Start
+		// building forward speed before vertical speed reaches zero at the crest.
+		const double Rise = FMath::Clamp<double>(Definition->VerticalRiseFraction, 0., .98);
+		VerticalEndProgress = FlightApexProgress * (1. - FMath::Sqrt(1. - Rise));
 		bUseFlightCurve = Definition->HasValidFlightCurve();
 		if (!bUseFlightCurve) UE_LOG(Logknight, Warning, TEXT("%s: invalid FlightProgress, using linear path progress"), *Definition->GetName());
 	}
@@ -170,7 +174,7 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 		ASC->ClearAbilityInput(); ASC->AddLooseGameplayTag(knightGameplayTags::State_InputBlocked); bPlayerBlocked = true; BlockedPlayerASC = ASC;
 	}
 	bPlaying = true;
-	Pose(Definition->Idle, 0.f);
+	Pose(Definition->Opening ? Definition->Opening.Get() : Definition->Idle.Get(), 0.f);
 	InitialHead = Mesh->GetSocketLocation(Definition->HeadBone);
 	UpdateCamera(0.f, true);
 	InPC.SetViewTarget(Camera);
@@ -224,7 +228,7 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 	// SetAnimInstanceClass can initially expose the reference pose rather than the idle head position.
 	if (!bCameraAnchored)
 	{
-		Pose(Definition->Idle, 0.f);
+		Pose(Definition->Opening ? Definition->Opening.Get() : Definition->Idle.Get(), 0.f);
 		InitialHead = Boss->GetMesh()->GetSocketLocation(Definition->HeadBone);
 		UpdateCamera(0.f, true);
 	}
@@ -239,7 +243,12 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 	if (bReturning)
 	{
 		ReturnTime += DeltaSeconds;
-		Pose(Definition->Idle, ReturnTime);
+		// With a dedicated opening, Idle is the combat graph's neutral loop. Finish
+		// its last breath at the loop boundary where the restored AnimBP starts.
+		const float IdleTime = Definition->Opening
+			? Definition->Idle->GetPlayLength() - (Definition->ReturnDuration - ReturnTime)
+			: ReturnTime;
+		Pose(Definition->Idle, IdleTime);
 		if (Fill) Fill->SetIntensity(ReturnLightIntensity * (1.f - FMath::SmoothStep(0.f, Definition->ReturnDuration, ReturnTime)));
 		if (Bars) Bars->Amount = 1.f - FMath::SmoothStep(0.f, Definition->ReturnDuration, ReturnTime);
 		if (ReturnTime >= Definition->ReturnDuration)
@@ -255,7 +264,10 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 	const float TravelTime = Elapsed - Definition->CloseDuration;
 	if (Elapsed < Definition->CloseDuration)
 	{
-		Pose(Definition->Idle, FMath::Fmod(Elapsed, Definition->Idle->GetPlayLength()));
+		if (Definition->Opening)
+			Pose(Definition->Opening, Definition->Opening->GetPlayLength() * (Elapsed / Definition->CloseDuration));
+		else
+			Pose(Definition->Idle, FMath::Fmod(Elapsed, Definition->Idle->GetPlayLength()));
 	}
 	else if (Elapsed < WalkEnd)
 	{
@@ -264,13 +276,16 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 			const float AirTime = FMath::Clamp((TravelTime - Definition->LiftOffTime) / Definition->FlightDuration, 0.f, 1.f);
 			const double U = bUseFlightCurve ? Definition->FlightProgress.GetRichCurveConst()->Eval(AirTime) : AirTime;
 			FlightPathProgress = U;
-			FVector Position = FMath::Lerp(WalkStart, FinalTransform.GetLocation(), U);
-			Position.Z += ArcCoefficient * U * (1. - U);
+			const FVector Landing = FinalTransform.GetLocation();
+			const double Horizontal = VerticalEndProgress > 0. ? FMath::SmoothStep(VerticalEndProgress, 1., U) : U;
+			FVector Position = FMath::Lerp(WalkStart, Landing, Horizontal);
+			Position.Z = FMath::Lerp(WalkStart.Z, Landing.Z, U) + ArcCoefficient * U * (1. - U);
 			if (Definition->bUseLandingShot)
 			{
 				// Finish the turn before sampling the planted foot. The settle, roar and skip
 				// all use this same orientation, so no rotation is applied around a planted toe.
-				const double Turn = FMath::SmoothStep(FlightApexProgress, 1., U);
+				const double TurnStart = VerticalEndProgress > 0. ? VerticalEndProgress : FlightApexProgress;
+				const double Turn = FMath::SmoothStep(TurnStart, 1., U);
 				const FQuat Rotation = U >= 1. ? FinalTransform.GetRotation() : FQuat::Slerp(LaunchRotation, FinalTransform.GetRotation(), Turn);
 				Boss->SetActorLocationAndRotation(Position, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
 			}
@@ -460,6 +475,58 @@ void AknightRaidIntroDirector::FrameLanding(const FVector& Face, float WalkEnd, 
 	Camera->GetCameraComponent()->SetFieldOfView(FMath::Lerp(WideFOV, RoarFOV, Rise));
 }
 
+void AknightRaidIntroDirector::FrameTakeoff(const FVector& Eye, float Weight, float DeltaSeconds)
+{
+	const FVector Heading = (Focus - Eye).GetSafeNormal2D();
+	const USkeletalMeshComponent* Mesh = Boss->GetMesh();
+	const FTransform& MeshTransform = Mesh->GetComponentTransform();
+	const double Distance = FVector::Dist(Eye, Focus);
+	const double Aim = FMath::Atan2(Focus.Z - Eye.Z, (Focus - Eye).Dot(Heading));
+	double Top = Aim, Bottom = Aim;
+	auto Include = [&](const FVector& Point)
+	{
+		const FVector Offset = Point - Eye;
+		const double Angle = FMath::Atan2(Offset.Z, Offset.Dot(Heading));
+		Top = FMath::Max(Top, Angle);
+		Bottom = FMath::Min(Bottom, Angle);
+	};
+	// Fixed skeletal bounds miss the tips of the raised wings. Fit the evaluated
+	// pose after resolving lens collision, retaining the step as a scale reference.
+	for (const FTransform& Bone : Mesh->GetComponentSpaceTransforms())
+		Include(MeshTransform.TransformPosition(Bone.GetTranslation()));
+	const double Lift = FMath::Max(0., Boss->GetActorLocation().Z - WalkStart.Z);
+	Include(WalkStart + LaunchRotation.RotateVector(FVector(310., 0., -Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()))
+		+ .22 * Lift * FVector::UpVector);
+	const double Margin = FMath::DegreesToRadians(2.0);
+	// Frame visible skin, including the muzzle and the wing membranes beyond the
+	// skeleton. Lead the tilt before the impulse so they clear the top letterbox
+	// even on the fast frames immediately following toe-off.
+	const double ToeOff = Definition->CloseDuration + Definition->LiftOffTime;
+	const double LaunchLead = FMath::SmoothStep(ToeOff - .12, ToeOff + .16, static_cast<double>(Elapsed));
+	Top += Margin + FMath::DegreesToRadians(15.) * LaunchLead;
+	Bottom -= Margin;
+	int32 Width, Height;
+	PC->GetViewportSize(Width, Height);
+	const double Aspect = FMath::Max(2.39, Height > 0 ? static_cast<double>(Width) / Height : 2.39);
+	const double RequiredFOV = FMath::RadiansToDegrees(2. * FMath::Atan(Aspect * FMath::Tan(.5 * (Top - Bottom))));
+	const double Lens = FMath::Max<double>(Definition->FieldOfView, RequiredFOV);
+	auto* CameraComponent = Camera->GetCameraComponent();
+	double FOV = FMath::Max(Lens, FMath::FInterpTo<double>(CameraComponent->FieldOfView, Lens, DeltaSeconds, 3.));
+	const double HalfAngle = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(.5 * FOV)) / Aspect);
+	const double Pitch = FMath::Clamp(Aim, Top - HalfAngle, Bottom + HalfAngle);
+	const FRotator Look(FMath::RadiansToDegrees(Pitch), Heading.Rotation().Yaw, 0.);
+	const FVector Forward = Look.Vector(), Right(-Heading.Y, Heading.X, 0.);
+	double WingSpan = 0.;
+	for (const FTransform& Bone : Mesh->GetComponentSpaceTransforms())
+	{
+		const FVector Offset = MeshTransform.TransformPosition(Bone.GetTranslation()) - Eye;
+		WingSpan = FMath::Max(WingSpan, FMath::Abs(Offset.Dot(Right)) / FMath::Max(1., Offset.Dot(Forward)));
+	}
+	FOV = FMath::Max(FOV, FMath::RadiansToDegrees(2. * (FMath::Atan(WingSpan) + Margin)));
+	Focus = FMath::Lerp(Focus, Eye + Distance * Look.Vector(), Weight);
+	CameraComponent->SetFieldOfView(FMath::Lerp<double>(Definition->FieldOfView, FOV, Weight));
+}
+
 void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 {
 	const FQuat Facing = Boss->GetActorQuat();
@@ -472,10 +539,10 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 		BodyWeight = FMath::SmoothStep(Definition->CloseDuration, Definition->CloseDuration + Definition->LiftOffTime, Elapsed)
 			* (1.f - FMath::SmoothStep(WalkEnd, WalkEnd + 1.f, Elapsed));
 	}
+	const FVector BossLocation = Boss->GetActorLocation();
 	const FVector DesiredFocus = FMath::Lerp(FaceFocus, Boss->GetMesh()->Bounds.Origin, BodyWeight);
 	// Let head/wing motion settle locally. World-space smoothing alone would leave the camera
 	// looking several metres behind the boss during the fast descent.
-	const FVector BossLocation = Boss->GetActorLocation();
 	if (Definition->Flight && !bInitial) Focus += BossLocation - PreviousCameraBossLocation;
 	PreviousCameraBossLocation = BossLocation;
 	Focus = bInitial ? DesiredFocus : FMath::VInterpTo(Focus, DesiredFocus, DeltaSeconds, Definition->FocusSpeed);
@@ -493,6 +560,20 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 		const FVector Midpoint = (WalkStart + FinalTransform.GetLocation()) * .5f;
 		const FVector AlongRoute(Midpoint.X - BossLocation.X, Midpoint.Y - BossLocation.Y, 0.);
 		Desired += AlongRoute * (.22 * BodyWeight);
+	}
+	const float TakeoffFrame = VerticalEndProgress > 0. && !bInLandingShot
+		? FMath::SmoothStep(Definition->CloseDuration - .78f, Definition->CloseDuration, Elapsed) : 0.f;
+	if (TakeoffFrame > 0.f)
+	{
+		// Establish the tread before the legs load. Keep the camera planted on the push;
+		// tilt and crane at a fraction of the lift so the feet visibly clear the stone.
+		const double Lift = FMath::Max(0., BossLocation.Z - WalkStart.Z);
+		const FVector Stair = WalkStart + LaunchRotation.RotateVector(FVector(310., 0., 180.));
+		const FVector Launched = Stair + .95 * Lift * FVector::UpVector;
+		const FVector Eye = Stair + LaunchRotation.RotateVector(Definition->WideOffset)
+			+ .25 * Lift * FVector::UpVector;
+		Focus = FMath::Lerp(Focus, Launched, TakeoffFrame);
+		Desired = FMath::Lerp(Desired, Eye, TakeoffFrame);
 	}
 	FVector CollisionOrigin = Focus;
 	bool bCameraCut = false;
@@ -516,6 +597,7 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 	FHitResult Hit;
 	if (GetWorld()->SweepSingleByChannel(Hit, CollisionOrigin, Desired, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(24.f), Query))
 		Desired = Hit.Location + Hit.Normal * 25.f;
+	if (TakeoffFrame > 0.f && !bInLandingShot) FrameTakeoff(Desired, TakeoffFrame, DeltaSeconds);
 	const float RoarShakeTime = Elapsed - (WalkEnd + Definition->SoundDelay);
 	if (!Definition->Flight && RoarShakeTime > 0.f && RoarShakeTime < .55f)
 		Desired += Facing.RotateVector(FVector(0, FMath::Sin(RoarShakeTime * 55.f), FMath::Sin(RoarShakeTime * 71.f)))
@@ -544,14 +626,16 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 	}
 }
 
-void AknightRaidIntroDirector::RestoreBoss()
+void AknightRaidIntroDirector::RestoreBoss(bool bCommitOpening)
 {
 	if (bRestoredBoss || !Boss.IsValid()) return;
 	bRestoredBoss = true;
 	Boss->SetActorTransform(FinalTransform, false, nullptr, ETeleportType::TeleportPhysics);
+	// Commit the landing and encounter before the combat AnimBP can acquire its target.
+	if (bCommitOpening) Boss->MarkEntrancePresented();
 	USkeletalMeshComponent* Mesh = Boss->GetMesh();
 	Mesh->SetAnimInstanceClass(SavedAnimClass);
-	Mesh->SetAnimationMode(SavedAnimationMode);
+	Mesh->SetAnimationMode(SavedAnimationMode, !bCommitOpening);
 	if (Definition->bGroundWalk) UknightRaidIntroAnimInstance::PrimeCombatGround(*Mesh);
 	Mesh->SetComponentTickEnabled(bSavedMeshTick);
 	Mesh->VisibilityBasedAnimTickOption = SavedVisibilityTickOption;
@@ -584,7 +668,8 @@ void AknightRaidIntroDirector::Stop(bool bResumeCombat)
 {
 	if (!bPlaying) return;
 	bPlaying = false; SetActorTickEnabled(false); OnDone = nullptr;
-	RestoreBoss();
+	const bool bCommitOpening = bResumeCombat && Definition->Opening != nullptr;
+	RestoreBoss(bCommitOpening);
 	if (Bars) { Bars->RemoveFromParent(); Bars = nullptr; }
 	if (Voice) { Voice->Stop(); Voice = nullptr; }
 	if (IsValid(LandingAudio)) LandingAudio->Stop();
@@ -603,7 +688,7 @@ void AknightRaidIntroDirector::Stop(bool bResumeCombat)
 	BlockedPlayerASC.Reset(); bPlayerBlocked = false;
 	if (Camera) { Camera->Destroy(); Camera = nullptr; Fill = nullptr; }
 	if (RaidState.IsValid()) RaidState->SetIntroPlaying(false);
-	if (bResumeCombat && Boss.IsValid())
+	if (bResumeCombat && !bCommitOpening && Boss.IsValid())
 	{
 		Boss->MarkEntrancePresented();
 	}

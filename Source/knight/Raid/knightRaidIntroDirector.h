@@ -39,13 +39,14 @@ protected:
 private:
 	void Pose(UAnimSequence* Sequence, float Time, bool bSnapGround = false);
 	void UpdateCamera(float DeltaSeconds, bool bInitial = false);
+	void FrameTakeoff(const FVector& Eye, float Weight, float DeltaSeconds);
 	void FrameLanding(const FVector& Face, float WalkEnd, FVector& Eye, FVector& CollisionOrigin);
 	void QueueLandingSound();
 	void AdvancePresentationTime(float DeltaSeconds);
 	void ReleaseLandingClock();
 	void PlayLandingImpact();
 	void BeginReturn();
-	void RestoreBoss();
+	void RestoreBoss(bool bCommitOpening);
 	UPROPERTY(Transient) TObjectPtr<const UknightRaidIntroDefinition> Definition;
 	UPROPERTY(Transient) TObjectPtr<ACameraActor> Camera;
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Fill;
@@ -88,6 +89,7 @@ private:
 	float EffectiveWalkCycles = 0.f;
 	double ArcCoefficient = 0.;
 	double FlightApexProgress = .5;
+	double VerticalEndProgress = 0.;
 	double FlightPathProgress = 0.;
 	bool bUseFlightCurve = false;
 };
