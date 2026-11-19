@@ -165,7 +165,7 @@ void UknightGameplayAbility::StartMechTiming(UAnimMontage* Montage, float BaseRa
 	Settings.LockTime *= FMath::Max(MechLockTimeScale, 0.f);
 	Settings.LockLeadTime = FMath::Max(0.f, Settings.LockLeadTime + MechLockLeadTimeOffset);
 	ActiveMechTiming = FknightMechAttackTiming::Start(Anim, Montage, BaseRate, Settings,
-		ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded), GetCameraKickScale());
+		ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded), GetCameraKickScale(), bMechTimingKeepsPlayRateWindows);
 }
 
 void UknightGameplayAbility::StopMechTiming()

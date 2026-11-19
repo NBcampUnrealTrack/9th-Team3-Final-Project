@@ -191,7 +191,7 @@ void UknightGameplayAbility_MonsterGroundEruption::SpawnAfterglow()
 	{
 		return;
 	}
-	UDecalComponent* const Decal = UGameplayStatics::SpawnDecalAtLocation(GetAvatarActorFromActorInfo(), WarningDecal,
+	UDecalComponent* const Decal = UGameplayStatics::SpawnDecalAtLocation(GetAvatarActorFromActorInfo(), AfterglowDecal ? AfterglowDecal : WarningDecal,
 		FVector(800.f, AreaRadius, AreaRadius), WarningCenter, FRotator(-90.f, 0.f, 0.f), 0.f);
 	if (!Decal)
 	{

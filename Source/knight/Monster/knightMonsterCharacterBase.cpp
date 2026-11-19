@@ -644,7 +644,6 @@ void AknightMonsterCharacterBase::TriggerHitFlinch(AActor* DamageInstigator, con
 	{
 		return;
 	}
-	const FknightMonsterHitFlinch& Settings = MonsterDefinition->HitFlinch;
 	// 맞은 자리(무기 판정의 충돌 지점)가 있으면 그쪽, 없으면 공격한 쪽.
 	const FHitResult* const Hit = EffectSpec ? EffectSpec->GetContext().GetHitResult() : nullptr;
 	const AActor* const Source = DamageInstigator ? DamageInstigator : (EffectSpec ? EffectSpec->GetContext().GetInstigator() : nullptr);
@@ -653,6 +652,24 @@ void AknightMonsterCharacterBase::TriggerHitFlinch(AActor* DamageInstigator, con
 		return;
 	}
 	const FVector From = Hit ? FVector(Hit->ImpactPoint) : Source->GetActorLocation();
+	const UGameplayAbility* const SourceAbility = EffectSpec ? EffectSpec->GetContext().GetAbility() : nullptr;
+	PlayHitFlinch(From, SourceAbility, Damage);
+}
+
+void AknightMonsterCharacterBase::PlayReflectedSonicFlinch(const FVector& ImpactPoint, FName MuzzleSocket)
+{
+	if (!MonsterDefinition || IsDead() || CoreAttributeSet->GetPoise() <= 0.f
+		|| AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Groggy)
+		|| AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown))
+	{
+		return;
+	}
+	PlayHitFlinch(ImpactPoint, nullptr, 0.f, 0.2f, GetMesh()->GetSocketBoneName(MuzzleSocket));
+}
+
+void AknightMonsterCharacterBase::PlayHitFlinch(const FVector& From, const UGameplayAbility* SourceAbility, float Damage, float VisualDuration, FName PreservedBone)
+{
+	const FknightMonsterHitFlinch& Settings = MonsterDefinition->HitFlinch;
 	const EknightHitSide Side = GetHitSide(*this, From);
 	const UAnimSequence* const Sequence = Side == EknightHitSide::Front ? Settings.Front.Get()
 		: Side == EknightHitSide::Back ? Settings.Back.Get()
@@ -661,10 +678,9 @@ void AknightMonsterCharacterBase::TriggerHitFlinch(AActor* DamageInstigator, con
 	{
 		return;
 	}
-	const UGameplayAbility* const SourceAbility = EffectSpec ? EffectSpec->GetContext().GetAbility() : nullptr;
 	const bool bHeavy = SourceAbility && !Settings.HeavyAttackTags.IsEmpty() && SourceAbility->GetAssetTags().HasAny(Settings.HeavyAttackTags);
 	float Strength = FMath::Lerp(Settings.MinStrength, Settings.MaxStrength, FMath::Clamp(Damage / Settings.FullDamage, 0.f, 1.f));
-	float PlayRate = Settings.PlayRate;
+	float PlayRate = VisualDuration > 0.f ? Sequence->GetPlayLength() / VisualDuration : Settings.PlayRate;
 	if (bHeavy)
 	{
 		Strength = FMath::Min(Strength * Settings.HeavyStrengthScale, 1.f);
@@ -686,10 +702,11 @@ void AknightMonsterCharacterBase::TriggerHitFlinch(AActor* DamageInstigator, con
 	LastHitFlinchTime = Now;
 	HeavyFlinchEndTime = bHeavy ? Now + Sequence->GetPlayLength() / PlayRate : -1.e9;
 	HitFlinchState.Sequence = Sequence;
+	HitFlinchState.PreservedBone = PreservedBone;
 	HitFlinchState.Strength = Strength;
 	HitFlinchState.PlayRate = PlayRate;
-	HitFlinchState.BlendIn = Settings.BlendIn;
-	HitFlinchState.BlendOut = Settings.BlendOut;
+	HitFlinchState.BlendIn = VisualDuration > 0.f ? 0.05f * PlayRate : Settings.BlendIn;
+	HitFlinchState.BlendOut = VisualDuration > 0.f ? 0.10f * PlayRate : Settings.BlendOut;
 	++HitFlinchState.Count;
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: hit flinch %s (%s, %s%s, damage %.0f, strength %.2f, %.2fs)."), *GetName(), *GetNameSafe(Sequence),
 		*StaticEnum<EknightHitSide>()->GetNameStringByValue(static_cast<int64>(Side)), bHeavy ? TEXT("heavy") : TEXT("light"),
@@ -1265,6 +1282,12 @@ void AknightMonsterCharacterBase::HandlePoiseBroken(AActor* EffectInstigator, AA
 	if (IsDead() || !MonsterDefinition)
 	{
 		return;
+	}
+	if (!HitFlinchState.PreservedBone.IsNone())
+	{
+		HitFlinchState.Sequence = nullptr;
+		HitFlinchState.PreservedBone = NAME_None;
+		++HitFlinchState.Count;
 	}
 	if (AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
 	{

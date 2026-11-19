@@ -217,18 +217,9 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 			if (bSmoothMeshPushOut && !bDead)
 			{
 				// 울퉁불퉁한 몸(머리 등)에서는 빠져나가는 방향이 프레임마다 좌우로 바뀌어 플레이어가 옆으로 튄다.
-				// 직전 방향에 조금씩만 섞어 한 방향으로 밀려나게 한다.
-				const double Now = World->GetTimeSeconds();
-				TPair<FVector, double>& Last = LastPushDirections.FindOrAdd(Character, TPair<FVector, double>(FVector::ZeroVector, -1.0));
-				if (Now - Last.Value < PushDirectionMemory && !Last.Key.IsNearlyZero())
-				{
-					const FVector Blended = FMath::Lerp(Last.Key, Direction, PushDirectionBlend).GetSafeNormal2D();
-					if (!Blended.IsNearlyZero())
-					{
-						Direction = Blended;
-					}
-				}
-				Last = TPair<FVector, double>(Direction, Now);
+				// 직전 방향에 조금씩만 섞어 한 방향으로 밀려나게 하고, 깊이 파묻혔으면 처음 정한 방향으로 끝까지 민다.
+				const bool bDeep = DeepPushOutDepth > 0.f && Distance >= DeepPushOutDepth;
+				Direction = SmoothPushDirection(Character, Direction, bDeep);
 			}
 			// 다운·기상 복원 및 수평 탈출 방향을 구하지 못한 접촉은 1차 처리를 유지한다.
 			if (!bDead && !bLying && !bBlockersLowered && Distance < MaxSurfacePenetration
@@ -249,6 +240,11 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 		{
 			// 차단 영역 내부와 윗면에서 밀어 내리는 동작은 기존 방향과 속도를 유지한다.
 			Direction = GetPushDirection(Character->GetActorLocation());
+			// 차단 상자·통과 중인 캡슐 안은 깊이 파묻힌 것이다. 메시 쪽과 방향을 이어 붙여야 둘이 번갈아 반대로 밀지 않는다.
+			if (bSmoothMeshPushOut && !bDead)
+			{
+				Direction = SmoothPushDirection(Character, Direction, true);
+			}
 		}
 
 		const float MoveDistance = knightMonsterPushOut::ContactMoveDistance(Distance, ApproachSpeed, EffectiveDeltaTime,
@@ -511,6 +507,44 @@ bool UknightMonsterPushOutComponent::IsStandingOnBody(const ACharacter* Characte
 		}
 	}
 	return false;
+}
+
+FVector UknightMonsterPushOutComponent::SmoothPushDirection(ACharacter* Character, const FVector& NewDirection, bool bDeep)
+{
+	const UWorld* const World = GetWorld();
+	if (!Character || !World)
+	{
+		return NewDirection;
+	}
+	const double Now = World->GetTimeSeconds();
+	FPushMemory& Memory = PushMemories.FindOrAdd(Character);
+	const bool bRecent = Now - Memory.Time < PushDirectionMemory && !Memory.Direction.IsNearlyZero();
+	if (!bRecent)
+	{
+		// 한동안 안 밀렸으면 새 접촉이다.
+		Memory.bDeep = false;
+	}
+	FVector Result = NewDirection;
+	if (Memory.bDeep || bDeep)
+	{
+		// 깊이 파묻힌 동안은 처음 정한 방향을 몸 밖으로 나올 때까지 쓴다.
+		// 그 방향이 몸 중심선 쪽을 향하면 몸을 가로질러야 해서, 중심선 바깥 방향으로 바꾼다.
+		const FVector Candidate = bRecent ? Memory.Direction : NewDirection;
+		const FVector CenterOut = GetPushDirection(Character->GetActorLocation());
+		Result = FVector::DotProduct(Candidate, CenterOut) >= 0.f ? Candidate : CenterOut;
+	}
+	else if (bRecent)
+	{
+		const FVector Blended = FMath::Lerp(Memory.Direction, NewDirection, PushDirectionBlend).GetSafeNormal2D();
+		if (!Blended.IsNearlyZero())
+		{
+			Result = Blended;
+		}
+	}
+	Memory.Direction = Result;
+	Memory.Time = Now;
+	Memory.bDeep = Memory.bDeep || bDeep;
+	return Result;
 }
 
 FVector UknightMonsterPushOutComponent::GetPushDirection(const FVector& Location) const

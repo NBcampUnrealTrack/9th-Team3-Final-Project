@@ -43,6 +43,7 @@ void FAnimNode_knightHitFlinch::PreUpdate(const UAnimInstance* InAnimInstance)
 	}
 	SeenCount = State.Count;
 	Sequence = State.Sequence;
+	PreservedBone = State.PreservedBone;
 	Strength = State.Strength;
 	PlayRate = State.PlayRate;
 	BlendIn = State.BlendIn;
@@ -87,6 +88,19 @@ void FAnimNode_knightHitFlinch::Evaluate_AnyThread(FPoseContext& Output)
 	// 루트(이동)는 그대로 두고, 피격 애니메이션의 커브(발 고정 등)도 더하지 않는다. 몸의 움찔만 얹는다.
 	const FCompactPoseBoneIndex RootIndex(0);
 	HitPose.Pose[RootIndex] = BasePose.Pose[RootIndex];
+	// 반사 음파에 움찔하는 중에도 발사 소켓의 컴포넌트 공간 위치·방향은 원래 공격 포즈를 따른다.
+	if (!PreservedBone.IsNone())
+	{
+		const FBoneContainer& Bones = HitPose.Pose.GetBoneContainer();
+		const int32 PoseIndex = Bones.GetPoseBoneIndexForBoneName(PreservedBone);
+		if (PoseIndex != INDEX_NONE)
+		{
+			for (FCompactPoseBoneIndex Bone = Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(PoseIndex)); Bone.IsValid(); Bone = Bones.GetParentBoneIndex(Bone))
+			{
+				HitPose.Pose[Bone] = BasePose.Pose[Bone];
+			}
+		}
+	}
 	FAnimationRuntime::ConvertPoseToAdditive(HitPose.Pose, BasePose.Pose);
 	HitPose.Curve.Empty();
 	HitPose.CustomAttributes.Empty();

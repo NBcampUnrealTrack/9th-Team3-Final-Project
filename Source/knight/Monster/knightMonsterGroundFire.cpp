@@ -2,17 +2,47 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "Components/DecalComponent.h"
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameplayEffect.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterCrystal.h"
 #include "Monster/knightMonsterCrystalSubsystem.h"
 #include "Monster/knightMonsterDebug.h"
 #include "System/knightGameplayTags.h"
 #include "TimerManager.h"
+
+namespace
+{
+UDecalComponent* SpawnScorchTrail(UWorld* World, AActor* Source, const FVector& Location, const FRotator& Rotation, const FknightGroundFireZone& Zone)
+{
+	if (!Zone.ScorchTrailMaterial || Zone.ScorchTrailSocket.IsNone())
+	{
+		return nullptr;
+	}
+	const USkeletalMeshComponent* Mesh = Source->FindComponentByClass<USkeletalMeshComponent>();
+	if (!Mesh || !Mesh->DoesSocketExist(Zone.ScorchTrailSocket))
+	{
+		return nullptr;
+	}
+	const FVector Start = Mesh->GetSocketLocation(Zone.ScorchTrailSocket);
+	const FVector End = Location + Rotation.RotateVector(FVector(Zone.ScorchTrailJoinOffset, 0.f));
+	const FVector Span = End - Start;
+	if (Span.SizeSquared2D() <= UE_SMALL_NUMBER)
+	{
+		return nullptr;
+	}
+	const FVector Size(Zone.Extent.Z + FMath::Abs(Span.Z) * .5f, Zone.Extent.Y, Span.Size2D() * .5f);
+	const FRotator Projection(-90.f, Span.Rotation().Yaw, 0.f);
+	return UGameplayStatics::SpawnDecalAtLocation(World, Zone.ScorchTrailMaterial, Size, (Start + End) * .5f, Projection);
+}
+}
 
 AknightMonsterGroundFire::AknightMonsterGroundFire()
 {
@@ -38,7 +68,43 @@ AknightMonsterGroundFire* AknightMonsterGroundFire::SpawnZone(UWorld* World, AAc
 	Fire->Settings = Zone;
 	Fire->SetLifeSpan(bEnraged && Zone.EnragedDuration > 0.f ? Zone.EnragedDuration : Zone.Duration);
 	Fire->FinishSpawning(FTransform(Rotation, Location));
+	if (Zone.ScorchMaterial && World->GetNetMode() != NM_DedicatedServer)
+	{
+		const FRotator Projection(-90.f, Rotation.Yaw, 0.f);
+		const FVector Size(Zone.Extent.Z, Zone.Extent.Y, Zone.Extent.X);
+		if (UDecalComponent* Decal = UGameplayStatics::SpawnDecalAtLocation(World, Zone.ScorchMaterial, Size, Location, Projection))
+		{
+			Decal->SetDecalColor(bEnraged ? Zone.EnragedFissureColor : Zone.FissureColor);
+			Fire->Scorch = Decal;
+			Fire->ScorchTrail = SpawnScorchTrail(World, Source, Location, Rotation, Zone);
+		}
+	}
 	return Fire;
+}
+
+void AknightMonsterGroundFire::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	for (UDecalComponent* Decal : {Scorch.Get(), ScorchTrail.Get()})
+	{
+		if (!Decal)
+		{
+			continue;
+		}
+		if (EndPlayReason == EEndPlayReason::Destroyed)
+		{
+			Decal->SetDecalColor(FLinearColor::Black);
+			Decal->SetFadeOut(2.f, 1.f, false);
+			if (Decal->GetFadeDuration() == 0.f)
+			{
+				Decal->SetLifeSpan(2.f);
+			}
+		}
+		else
+		{
+			Decal->DestroyComponent();
+		}
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void AknightMonsterGroundFire::BeginPlay()

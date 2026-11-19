@@ -268,7 +268,7 @@ void UknightGameplayAbility_MonsterProjectileAttack::Fire()
 			const bool bOuterProjectile = bStartedEnraged && ProjectilesPerShot > 2 && (Index == 0 || Index == ProjectilesPerShot - 1);
 			const float Radius = bOuterProjectile && EnragedOuterProjectileRadius > 0.f
 				? FMath::Min(EnragedOuterProjectileRadius, ProjectileRadius) : ProjectileRadius;
-			Projectile->Launch(Monster, HitParams, Direction, ProjectileSpeed, Radius, MaxDistance, ShotEffect);
+			Projectile->Launch(Monster, HitParams, Direction, ProjectileSpeed, Radius, MaxDistance, ShotEffect, ReflectionPoise, MuzzleSocket);
 		}
 	}
 	if (FireSound && Mesh)
