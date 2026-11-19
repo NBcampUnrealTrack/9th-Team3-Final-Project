@@ -141,13 +141,19 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim"))
 	TObjectPtr<UMaterialInterface> BaseRimMaterial;
 
-	/** 기본 테두리 빛 색. 상태이상 색(화상 주황)과 헷갈리지 않게 차가운 흰색으로 둔다. 바뀔 수 있는 값. */
+	/**
+	 * 기본 테두리 빛 색. 상태이상 색(화상 주황)과 헷갈리지 않게 차가운 흰색으로 둔다.
+	 * 하늘색(0.55, 0.75, 1)은 어두운 곳에서 파란 외곽선으로 보여서 거의 흰색으로 바꿨다(#872). 바뀔 수 있는 값.
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim"))
-	FLinearColor BaseRimColor = FLinearColor(0.55f, 0.75f, 1.f, 1.f);
+	FLinearColor BaseRimColor = FLinearColor(0.85f, 0.85f, 0.9f, 1.f);
 
-	/** 기본 테두리 빛 세기(머티리얼 Intensity). BaseRimExposureCompensation이 1이면 화면에서 보이는 밝기 그대로라 맵마다 같다. 바뀔 수 있는 값. */
+	/**
+	 * 기본 테두리 빛 세기(머티리얼 Intensity). BaseRimExposureCompensation이 1이면 화면에서 보이는 밝기 그대로라 맵마다 같다.
+	 * 0.15는 어두운 맵에서 흑관 장비(어둡고 반짝이는 망토) 주름 전체에 빛이 덮여 0.05로 낮췄다(#872). 바뀔 수 있는 값.
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim", ClampMin=0))
-	float BaseRimIntensity = 0.15f;
+	float BaseRimIntensity = 0.05f;
 
 	/**
 	 * 자동 노출 되돌리기(머티리얼 ExposureCompensation). 0 = 발광 그대로(어두운 맵일수록 자동 노출이 키워 하얗게 빛남),
@@ -156,9 +162,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim", ClampMin=0, ClampMax=1))
 	float BaseRimExposureCompensation = 1.f;
 
-	/** 기본 테두리 빛 굵기(머티리얼 RimPower, 프레넬 지수). 작을수록 안쪽까지 넓게 번진다. 바뀔 수 있는 값. */
+	/**
+	 * 기본 테두리 빛 굵기(머티리얼 RimPower, 프레넬 지수). 작을수록 안쪽까지 넓게 번진다.
+	 * 3은 망토 주름처럼 비스듬한 면마다 빛이 번져 5로 올려 실루엣 가장자리에만 남긴다(#872). 바뀔 수 있는 값.
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim", ClampMin=0.5))
-	float BaseRimPower = 3.f;
+	float BaseRimPower = 5.f;
 
 	/** BaseRimMaterial에서 세기·굵기를 받는 파라미터 이름. 색은 BaseRimColor를 상태이상과 같은 Color 파라미터로 넣는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim"))
