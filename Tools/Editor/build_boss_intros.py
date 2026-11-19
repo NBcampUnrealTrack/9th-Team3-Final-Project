@@ -107,7 +107,7 @@ profiles = [
          close=(900,500,80),wide=(1900,700,180),low=(1850,650,-60)),
     dict(boss='Heukgwan',idle='Animations/AN_Heukgwan_Stand',walk='Animations/Locomotion/AN_Heukgwan_Walk_Stride',
          roar='Animations/RootMotion/AN_Heukgwan_Equip_RM',sound='Sounds/S_Heukgwan_Roar_Encounter',start=5.75,rate=1.60,delay=.24,stride=770.,cycles=1.,
-         close=(2700,1500,380),wide=(6400,2800,1500),low=(3100,1900,280))]
+         close=(2450,1250,320),wide=(6400,2800,1500),low=(2300,1050,180))]
 report=[]
 for i,p in enumerate(profiles,1):
     choice = re.search(r'-BossIntroProfile=([123,]+)', unreal.SystemLibrary.get_command_line())
@@ -158,13 +158,25 @@ for i,p in enumerate(profiles,1):
                 for t, u, s in progress]
         assert unreal.knightMontageEditLibrary.import_object_property(
             asset, 'FlightProgress', '(EditorCurveData=(Keys=(' + ','.join(keys) + ')))')
-        asset.set_editor_property('close_duration', 0.50)
+        asset.set_editor_property('close_duration', 0.90)
         asset.set_editor_property('roar_duration', 3.00)
-        asset.set_editor_property('return_duration', 0.45)
+        asset.set_editor_property('return_duration', 0.65)
         # Give the spreading wings and settling feet clearance inside the existing 2.39:1 bars.
         asset.set_editor_property('field_of_view', 56.)
         asset.set_editor_property('focus_speed', 8.)
-        asset.set_editor_property('landing_shake', 8.)
+        asset.set_editor_property('use_landing_shot', True)
+        asset.set_editor_property('shoulder_offset', unreal.Vector(-355.,145.,78.))
+        asset.set_editor_property('shoulder_fov', 78.)
+        asset.set_editor_property('roar_reframe_duration', 1.4)
+        asset.set_editor_property('landing_key_offset', unreal.Vector(1050.,-1100.,750.))
+        asset.set_editor_property('fill_intensity', 500.)
+        asset.set_editor_property('fill_color', unreal.LinearColor(.78,.88,1.,1.))
+        asset.set_editor_property('landing_shake', 10.)
+        asset.set_editor_property('landing_shake_duration', .22)
+        asset.set_editor_property('landing_sound_display_delay', .050)
+        asset.set_editor_property('landing_contact_bone', 'hind_toe_01_02_L')
+        asset.set_editor_property('landing_dust', unreal.load_asset(root+'VFX/Systems/NS_Heukgwan_WingGustDust'))
+        asset.set_editor_property('landing_dust_scale', unreal.Vector(.8,.8,.85))
         asset.set_editor_property('landing_sound', unreal.load_asset(root+'Sounds/S_Heukgwan_Landing_Thud'))
     assert asset.get_editor_property('roar_sound'),p['sound']
     assert unreal.EditorAssetLibrary.save_loaded_asset(asset)

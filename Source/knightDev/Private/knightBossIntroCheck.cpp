@@ -19,6 +19,9 @@
 #include "CineCameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/SkeletalMesh.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
+#include "knightLandingRecording.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Foundation/knightUISubsystem.h"
 #include "ViewModels/knightVM_BossStatus.h"
@@ -105,6 +108,99 @@ struct FRun
 	FString Trajectory;
 	TWeakObjectPtr<ACineCameraActor> SideCamera;
 	FTransform Final;
+	FKnightLandingRecording Recording;
+	bool bMovie = false;
+	TSet<TWeakObjectPtr<UAudioComponent>> LandingVoices;
+	TSet<TWeakObjectPtr<UNiagaraComponent>> DustBursts;
+	float LastShotTime = 0.f;
+	int32 LandingShot = 0;
+	bool bObservedShoulder = false;
+	void ObserveLanding(AknightPlayerController& Player, const UknightRaidIntroDefinition& Track, float Time)
+	{
+		const float Impact = Track.CloseDuration + Track.LandingTime();
+		const float Roar = Track.CloseDuration + Track.TravelDuration();
+		const int32 PreviousSounds = LandingVoices.Num(), PreviousBursts = DustBursts.Num();
+		for (TObjectIterator<UAudioComponent> It; It; ++It)
+			if (It->GetWorld() == Player.GetWorld() && It->Sound && It->Sound == Track.LandingSound)
+				LandingVoices.Add(*It);
+		for (TObjectIterator<UNiagaraComponent> It; It; ++It)
+			if (It->GetWorld() == Player.GetWorld() && It->GetAsset() && It->GetAsset() == Track.LandingDust && It->IsActive())
+				DustBursts.Add(*It);
+		const bool bNewSound = PreviousSounds != LandingVoices.Num(), bNewDust = PreviousBursts != DustBursts.Num();
+		if (bNewSound || bNewDust)
+		{
+			Report += FString::Printf(TEXT("Impact observation at %.4fs after %.4fs: allocated voices %d, dust %d, contact %.4fs\n"),
+				Time, LastShotTime, LandingVoices.Num(), DustBursts.Num(), Impact);
+			if (bNewSound)
+				Check(Time < Impact, TEXT("landing voice prepared before its audible impact (onset checked in recorded master)"));
+			if (bNewDust)
+			{
+				Check(LastShotTime < Impact && Time >= Impact, TEXT("ground dust starts on the first sampled touchdown frame"));
+				const FVector Origin = (*DustBursts.CreateConstIterator())->GetComponentLocation();
+				const FVector Toe = Boss->GetMesh()->GetSocketLocation(Track.LandingContactBone);
+				FHitResult Floor;
+				const bool bFloor = Player.GetWorld()->LineTraceSingleByChannel(Floor, Toe + FVector(0,0,200), Toe - FVector(0,0,300),
+					ECC_Visibility, FCollisionQueryParams(SCENE_QUERY_STAT(IntroImpactDust), true, Boss.Get()));
+				Report += FString::Printf(TEXT("Toe %s, floor %s, dust %s\n"), *Toe.ToString(), *Floor.ImpactPoint.ToString(), *Origin.ToString());
+				Check(bFloor && FVector::Dist2D(Origin, Toe) < 80. && FMath::Abs(Origin.Z - Floor.ImpactPoint.Z) < 30.,
+					TEXT("dust originates near the first planted foot on the actual arena floor"));
+			}
+		}
+		const float Duration = Track.FlightDuration;
+		const float Launch = Impact - Duration;
+		const float ShotTimes[] = { Track.CloseDuration * .5f, Launch + Duration * .15f, Launch + Duration * .6f,
+			Impact - Duration * .13f, Impact, Impact + .19f, Roar + .9f, Roar + Track.RoarDuration - .15f };
+		const TCHAR* Names[] = { TEXT("Perch"), TEXT("Takeoff"), TEXT("Descent"), TEXT("Arrival"), TEXT("Contact"), TEXT("Dust"), TEXT("Roar"), TEXT("RoarEnd") };
+		if (Round == 0 && LandingShot < UE_ARRAY_COUNT(ShotTimes) && Time >= ShotTimes[LandingShot])
+		{
+			const auto* Character = CastChecked<ACharacter>(Player.GetPawn());
+			const auto* Capsule = Character->GetCapsuleComponent();
+			const FVector Shoulder = Character->GetActorLocation() + FVector::UpVector * Capsule->GetScaledCapsuleHalfHeight() * .65;
+			const FVector Landing = Final.GetLocation() - FVector::UpVector * Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+			const FVector Head = Boss->GetMesh()->GetSocketLocation(Track.HeadBone);
+			const FVector Camera = Player.PlayerCameraManager->GetCameraLocation();
+			int32 Width, Height;
+			Player.GetViewportSize(Width, Height);
+			const double Top = FMath::Max(0., .5 * (1. - Width / (2.39 * FMath::Max(Height, 1))));
+			auto Project = [&](const FVector& Position, FVector2D& Point)
+			{
+				const bool bInFront = Player.ProjectWorldLocationToScreen(Position, Point);
+				Point /= FVector2D(FMath::Max(Width, 1), FMath::Max(Height, 1));
+				return bInFront && Point.X >= 0. && Point.X <= 1. && Point.Y >= Top && Point.Y <= 1. - Top;
+			};
+			FVector2D BodyUV = FVector2D::ZeroVector, FloorUV = FVector2D::ZeroVector, HeadUV = FVector2D::ZeroVector;
+			const bool bSeePlayer = Project(Shoulder, BodyUV), bSeeFloor = Project(Landing, FloorUV);
+			const bool bSeeHead = Project(Head, HeadUV);
+			Report += FString::Printf(TEXT("SHOT %s %.4fs camera=%s pawn=%s shoulder=%s floor=%s head=%s visible=%d/%d/%d\n"),
+				Names[LandingShot], Time, *Camera.ToString(), *Character->GetActorLocation().ToString(),
+				*BodyUV.ToString(), *FloorUV.ToString(), *HeadUV.ToString(), bSeePlayer, bSeeFloor, bSeeHead);
+			UE_LOG(LogTemp,Display,TEXT("BossIntroCheck %s(t=%.3f) shoulder=%s floor=%s head=%s"),
+				Names[LandingShot],Time,*BodyUV.ToString(),*FloorUV.ToString(),*HeadUV.ToString());
+			if (LandingShot == 2 || LandingShot == 3)
+			{
+				FCollisionQueryParams Query(SCENE_QUERY_STAT(BossIntroDescentVisibility), true, Boss.Get());
+				Query.AddIgnoredActor(Character);
+				Query.AddIgnoredActor(Player.GetViewTarget());
+				for (const FVector& Target : {Head, Boss->GetMesh()->Bounds.Origin})
+				{
+					FHitResult Hit;
+					const bool bBlocked = Player.GetWorld()->LineTraceSingleByChannel(Hit, Camera, Target, ECC_Visibility, Query);
+					const FString Sight = FString::Printf(TEXT("%s sight %s -> %s, hit=%s/%s at %.0f of %.0f cm"),
+						Names[LandingShot], *Camera.ToCompactString(), *Target.ToCompactString(),
+						bBlocked ? *GetNameSafe(Hit.GetActor()) : TEXT("clear"), *GetNameSafe(Hit.GetComponent()),
+						Hit.Distance, FVector::Dist(Camera, Target));
+					Report += Sight + TEXT("\n");
+					UE_LOG(LogTemp, Display, TEXT("BossIntroCheck %s"), *Sight);
+				}
+			}
+			if (Time >= Impact - Duration * .13f && Time < Roar && bSeePlayer && bSeeFloor)
+				bObservedShoulder = true;
+			if (!bMovie)
+				FScreenshotRequest::RequestScreenshot(Out / FString::Printf(TEXT("Landing_%02d_%s.png"), LandingShot, Names[LandingShot]), true, false);
+			++LandingShot;
+		}
+		LastShotTime = Time;
+	}
 	double WorstFloat = 0., DeepestContact = 0.;
 	void SampleGround(float Time, const TCHAR* Phase)
 	{
@@ -158,6 +254,7 @@ struct FRun
 	}
 	bool Finish()
 	{
+		if (bMovie && GI.IsValid()) Recording.Stop(GI->GetWorld());
 		Report+=FString::Printf(TEXT("COMPLETE checks=%d failures=%d; real map/actor; seeded prerequisites; injected keys, no physical device\n"),Checks,Failures);
 		FFileHelper::SaveStringToFile(Report,*(BaseOut/TEXT("Report.txt")));
 		if(!FrameTimes.IsEmpty()) FFileHelper::SaveStringToFile(FrameTimes,*(Out/TEXT("FrameTimes.csv")));
@@ -325,7 +422,13 @@ struct FRun
 			auto* UI=PC->GetLocalPlayer()->GetSubsystem<UknightUISubsystem>();
 			Check(UI&&!UI->GetBossStatusViewModel()->HasMonster(),TEXT("boss HUD view model absent during approach"));
 			UE_LOG(LogTemp,Display,TEXT("BossIntroCheck waiting mesh predicted LOD=%d forced=%d pendingPSO=%d"),Boss->GetMesh()->GetPredictedLODLevel(),Boss->GetMesh()->GetForcedLOD(),Boss->GetMesh()->IsPSOPrecaching());
-			FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Waiting_%d.png"),Round),true,false);
+			if (bMovie)
+			{
+				const FString Directory = Round == 0 ? Out : Out / TEXT("AirSkip");
+				IFileManager::Get().MakeDirectory(*Directory, true);
+				Recording.Start(W, Directory);
+			}
+			else FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Waiting_%d.png"),Round),true,false);
 			if(Mode==TEXT("Regression")&&Round==4){GM->RequestReturnToLobby();++Round;Step=5;return true;}
 			Next=FPlatformTime::Seconds()+45.;Step=21;return true;
 		}
@@ -357,6 +460,14 @@ struct FRun
 			if(!PC||!GM||!GM->GetBossEntrance()||!GS||!GS->IsIntroPlaying())return true;
 			if(auto* Loading=GI->GetSubsystem<ULoadingScreenManager>(); Loading&&Loading->GetLoadingScreenDisplayStatus())return true;
 			Boss=GM->GetTargetMonsters()[0]; Final=GM->GetBossEntrance()->GetCombatTransform();
+			if (Mode == TEXT("LandingCheck"))
+			{
+				LandingVoices.Reset();
+				DustBursts.Reset();
+				LastShotTime = 0.f;
+				LandingShot = 0;
+				bObservedShoulder = false;
+			}
 			if (Round == 0 && ExpectsAutomaticEntrance())
 				FScreenshotRequest::RequestScreenshot(Out/TEXT("Entry.png"),true,false);
 			InitialHealth=Boss->GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute());
@@ -425,6 +536,7 @@ struct FRun
 			if(auto* Intro=GM->GetBossEntrance())
 			{
 				float T=Intro->GetPresentationTime();
+				if (Mode == TEXT("LandingCheck")) ObserveLanding(*PC, *GM->GetRaidDefinition()->Entrance, T);
 				if (Mode == TEXT("GroundCheck")) SampleGround(T, TEXT("intro"));
 				if(Round==0&&!bCheckedAudio&&T>=GM->GetRaidDefinition()->Entrance->CloseDuration+GM->GetRaidDefinition()->Entrance->TravelDuration()+GM->GetRaidDefinition()->Entrance->SoundDelay+.1f&&FParse::Param(FCommandLine::Get(),TEXT("BossIntroAudio")))
 				{
@@ -434,7 +546,7 @@ struct FRun
 					Check(Playing,TEXT("roar audio component playing during authored roar timing"));
 				}
 				const float Times[]={.5f,1.5f,2.6f,4.f,5.7f,6.7f,7.3f};
-				if(!IsRecording()&&Round==0&&ShotIndex<UE_ARRAY_COUNT(Times)&&T>=Times[ShotIndex])
+				if(Mode!=TEXT("LandingCheck")&&!IsRecording()&&Round==0&&ShotIndex<UE_ARRAY_COUNT(Times)&&T>=Times[ShotIndex])
 				{
 					FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Shot_%02d_%.1f.png"),ShotIndex,T),true,false);++ShotIndex;
 					UE_LOG(LogTemp,Display,TEXT("BossIntroCheck sample %.3f head=%s camera=%s"),T,*Boss->GetMesh()->GetSocketLocation(TEXT("head")).ToString(),*PC->GetViewTarget()->GetActorLocation().ToString());
@@ -491,6 +603,26 @@ struct FRun
 				return true;
 			}
 			if(GS->GetRaidPhase()!=EknightRaidPhase::Explore&&GS->GetRaidPhase()!=EknightRaidPhase::Combat)return true;
+			if (Mode == TEXT("LandingCheck"))
+			{
+				Report += FString::Printf(TEXT("Combat round %d %s: capsule %s, expected %s, AI home %s\n"),
+					Round, bSentSkip ? TEXT("skipped") : TEXT("full"), *Boss->GetActorLocation().ToString(),
+					*Final.GetLocation().ToString(), *Boss->GetHomeLocation().ToString());
+				if (Round == 0)
+				{
+					Check(LandingVoices.Num() == 1 && DustBursts.Num() == 1, TEXT("one allocated landing voice and one dust burst on uninterrupted playback"));
+					Check(bObservedShoulder, TEXT("foreground player and arena landing point framed together before the roar"));
+					Check(LandingShot == 8 && bCheckedLanding && bCheckedAudio, TEXT("observed all eight authored shots, physical landing and roar sound"));
+				}
+				else
+				{
+					bool bVoiceActive = false;
+					for (const auto& Voice : LandingVoices)
+						bVoiceActive |= Voice.IsValid() && Voice->IsPlaying();
+					Check(LandingVoices.Num() == 1 && !bVoiceActive && DustBursts.IsEmpty(),
+						TEXT("midair skip stops the queued landing voice and creates no contact dust"));
+				}
+			}
 			if(IsRecording())FApp::SetUseFixedTimeStep(false);
 			if (Mode == TEXT("GroundCheck")) SampleGround(0.f, TEXT("combat"));
 			if (Mode != TEXT("GroundCheck") && SideCamera.IsValid()) { SideCamera->Destroy(); SideCamera.Reset(); }
@@ -520,12 +652,15 @@ struct FRun
 				PC->PlayerCameraManager->UpdateCamera(0.f);
 				PC->PlayerCameraManager->SetGameCameraCutThisFrame();
 			}
-			FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Combat_%d.png"),Round),true,false);
-			Next=FPlatformTime::Seconds()+1.;Step=4;return true;
+			if (!bMovie)
+				FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Combat_%d.png"),Round),true,false);
+			// Cover the original touchdown deadline even after skipping during flight.
+			Next=FPlatformTime::Seconds()+(bMovie && Round == 1 ? 3. : 1.);Step=4;return true;
 		}
 		if(Step==4)
 		{
 			if(FPlatformTime::Seconds()<Next)return true;
+			if (bMovie) Recording.Stop(W);
 			if (SideCamera.IsValid()) { PC->SetViewTarget(PC->GetPawn()); SideCamera->Destroy(); SideCamera.Reset(); }
 			Check(GS->GetElapsedRaidTime()>0.f&&!GM->GetBossEntrance(),TEXT("raid clock advances only after normal end or skip"));
 			if (Trigger.IsValid())
@@ -566,8 +701,9 @@ void Start(const TArray<FString>& Args,UWorld* W)
 		||!FParse::Value(FCommandLine::Get(),TEXT("UserDir="),UserDir)||!UserDir.Contains(TEXT("BossIntroTest"))
 		||!FParse::Value(FCommandLine::Get(),TEXT("BossIntroOut="),Out))return;
 	auto R=MakeShared<FRun>();R->GI=W->GetGameInstance();R->Quest=Args[0];R->Mode=Args.Num()>1?Args[1]:TEXT("Check");R->Out=Out;R->BaseOut=Out;R->Deadline=FPlatformTime::Seconds()+850.;
+	R->bMovie = R->Mode == TEXT("LandingCheck") && FParse::Param(FCommandLine::Get(), TEXT("KnightLandingRecord"));
 	if(R->Mode==TEXT("Matrix")){R->Quest=TEXT("Quest_0001");R->Out=Out/R->Quest;IFileManager::Get().MakeDirectory(*R->Out,true);R->Report+=TEXT("QUEST ")+R->Quest+TEXT("\n");}
-	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([R](float D){return R->Tick(D);}),.02f);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([R](float D){return R->Tick(D);}), R->Mode == TEXT("LandingCheck") ? 0.f : .02f);
 }
 FAutoConsoleCommandWithWorldAndArgs Command(TEXT("knight.BossIntroCheck"),TEXT("Isolated real raid entrance check: QuestId [Video]."),FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Start),ECVF_Cheat);
 }

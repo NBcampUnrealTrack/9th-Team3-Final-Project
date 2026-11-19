@@ -6,6 +6,7 @@
 #include "knightRaidIntroDefinition.generated.h"
 
 class UAnimSequence;
+class UNiagaraSystem;
 class USoundBase;
 
 /** Presentation-only tracks for the real raid actor. Shared by normal/hard through the raid definition. */
@@ -29,7 +30,14 @@ public:
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="cm", ClampMin="0")) float JumpHeight = 0.f;
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0")) float TouchdownTime = 0.f;
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="cm", ClampMin="0")) float LandingShake = 0.f;
+	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0.01")) float LandingShakeDuration = .20f;
 	UPROPERTY(EditAnywhere, Category="Flight") TObjectPtr<USoundBase> LandingSound;
+	/** Offset from pose evaluation to presentation, measured against the rendered viewport and game mix. */
+	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot", Units="s", ClampMin="0", ClampMax="0.1")) float LandingSoundDisplayDelay = 0.f;
+	/** The first planted toe in the flight clip. Dust is projected onto the surface under it. */
+	UPROPERTY(EditAnywhere, Category="Flight") FName LandingContactBone;
+	UPROPERTY(EditAnywhere, Category="Flight") TObjectPtr<UNiagaraSystem> LandingDust;
+	UPROPERTY(EditAnywhere, Category="Flight") FVector LandingDustScale = FVector::OneVector;
 	float TravelDuration() const;
 	float LandingTime() const { return LiftOffTime + FlightDuration; }
 	bool HasValidFlightCurve() const;
@@ -54,6 +62,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera") FVector WideOffset = FVector(1500, 250, 100);
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera") FVector RoarOffset = FVector(1400, 180, -150);
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera") FVector FocusOffset = FVector::ZeroVector;
+	/** Cut to the player's shoulder at the flight arc's geometric apex. */
+	UPROPERTY(EditAnywhere, Category="Camera|Landing") bool bUseLandingShot = false;
+	/** Centimetres from the player's feet in shot space (forward, right, up). */
+	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot")) FVector ShoulderOffset = FVector(-355., 145., 78.);
+	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot", ClampMin="30", ClampMax="110")) float ShoulderFOV = 78.f;
+	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot", Units="s", ClampMin="0.1")) float RoarReframeDuration = 1.4f;
+	/** Keep the cinematic key beside the airborne subject when the camera cuts back to the player. */
+	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot")) FVector LandingKeyOffset = FVector(1050., -1100., 750.);
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera", meta=(ClampMin="20", ClampMax="100")) float FieldOfView = 45.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera", meta=(ClampMin="0")) float FocusSpeed = 4.f;
 	/** Presentation-only color gain in stops; does not override the map's auto-exposure settings. */
