@@ -27,6 +27,7 @@
 #include "Raid/knightRaidSubsystem.h"
 #include "Widgets/knightButtonBase.h"
 #include "knightItemDefinition.h"
+#include "knightAudioSubsystem.h"
 #include "knightUI.h"
 
 #define LOCTEXT_NAMESPACE "knightUI"
@@ -65,6 +66,14 @@ void UknightRaidResultScreen::NativeOnActivated()
 
 	FknightRaidResult Result;
 	const UGameInstance* const GameInstance = GetGameInstance();
+	if (const auto* Flow = GameInstance ? GameInstance->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr; Flow && Flow->IsInTutorial())
+	{
+		// Settlement is saved during the death sequence. Keep the combat music playing until the report opens.
+		if (auto* Audio = GameInstance->GetSubsystem<UknightAudioSubsystem>())
+		{
+			Audio->StopMusic(0.5f);
+		}
+	}
 	const UknightRaidSubsystem* const RaidSubsystem = GameInstance ? GameInstance->GetSubsystem<UknightRaidSubsystem>() : nullptr;
 	if (!RaidSubsystem || !RaidSubsystem->GetLastResult(Result))
 	{

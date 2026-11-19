@@ -10,6 +10,7 @@ class UKnightTutorialEntrance;
 class UknightRaidFinishPresentation;
 class AknightMonsterCharacterBase;
 class ATriggerBox;
+class USoundBase;
 
 enum class EKnightLesson : uint8
 {
@@ -62,6 +63,12 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Finish")
 	FknightRaidFinishSettings FinishSettings;
+
+	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Audio")
+	TObjectPtr<USoundBase> ExplorationMusic;
+
+	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Audio")
+	TObjectPtr<USoundBase> CombatMusic;
 
 	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Practice", meta=(ClampMin="1", Units="cm/s"))
 	float PracticeWalkSpeed = 155.f;

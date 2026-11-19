@@ -22,6 +22,8 @@
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Raid/knightRaidFinishPresentation.h"
 #include "Raid/knightRaidGameState.h"
+#include "knightAudioSubsystem.h"
+#include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "knight.h"
 
@@ -102,6 +104,10 @@ void AKnightTutorialGameMode::StartPlay()
 		Trainer->OnDied.AddDynamic(this, &ThisClass::OnDied);
 	}
 	Super::StartPlay();
+	if (auto* Audio = GetGameInstance()->GetSubsystem<UknightAudioSubsystem>())
+	{
+		Audio->PlayMusic(ExplorationMusic, 1.f);
+	}
 	if (auto* State = GetGameState<AknightRaidGameState>())
 	{
 		// Release the raid loading gate. The clock starts when the tunnel is playable.
@@ -201,6 +207,10 @@ void AKnightTutorialGameMode::StartPractice()
 	ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), FMath::Max(1.f, MaxHealth * FreeCombatHealthFraction));
 	Trainer->BeginFreePractice();
 	CloseLessonPopup(true);
+	if (auto* Audio = GetGameInstance()->GetSubsystem<UknightAudioSubsystem>())
+	{
+		Audio->PlayMusic(CombatMusic, 1.8f);
+	}
 	StartApproach(*Player);
 }
 
@@ -403,6 +413,10 @@ void AKnightTutorialGameMode::HandlePlayerDeath(AController* PlayerController)
 
 void AKnightTutorialGameMode::EndPlay(const EEndPlayReason::Type Reason)
 {
+	if (auto* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightAudioSubsystem>() : nullptr)
+	{
+		Audio->StopMusic(0.f);
+	}
 	if (FinishPresentation) FinishPresentation->Stop();
 	Entrance->OnFinished.RemoveAll(this);
 	Entrance->Abort();
