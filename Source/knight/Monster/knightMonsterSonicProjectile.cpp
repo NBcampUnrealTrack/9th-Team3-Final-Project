@@ -1,5 +1,11 @@
 #include "Monster/knightMonsterSonicProjectile.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "AbilitySystem/Effects/knightGameplayEffect_Damage.h"
+#include "Combat/knightTargetLockComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "System/knightGameplayTags.h"
 #include "Camera/knightPlayerCameraManager.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Components/StaticMeshComponent.h"
@@ -41,13 +47,16 @@ AknightMonsterSonicProjectile::AknightMonsterSonicProjectile()
 }
 
 void AknightMonsterSonicProjectile::Launch(AActor* InAttacker, const FknightMeleeHitParams& InHitParams, const FVector& Direction, float InSpeed,
-	float InRadius, float InMaxDistance, UNiagaraSystem* Effect)
+	float InRadius, float InMaxDistance, UNiagaraSystem* Effect, float InReflectionPoise, FName InMuzzleSocket)
 {
 	Attacker = InAttacker;
 	HitParams = InHitParams;
 	Velocity = Direction.GetSafeNormal() * InSpeed;
 	Radius = InRadius;
 	RemainingDistance = InMaxDistance;
+	FlightRange = InMaxDistance;
+	ReflectionPoise = InReflectionPoise;
+	MuzzleSocket = InMuzzleSocket;
 	SetActorRotation(Direction.Rotation());
 	// 기본 구체는 지름 100cm. 판정 반지름에 맞춘다.
 	Mesh->SetRelativeScale3D(FVector(InRadius / 50.f));
@@ -152,14 +161,46 @@ void AknightMonsterSonicProjectile::Tick(float DeltaSeconds)
 	}
 	const bool bBlocked = bWorldBlocked || bBlockedByCrystal;
 
+	if (bReflected ? HitOriginalAttacker(Start, EffectiveEnd) : HitIncomingTarget(Start, EffectiveEnd))
+	{
+		return;
+	}
+	for (AknightMonsterCrystal* const Crystal : TouchedCrystals)
+	{
+		if (!bReflected)
+		{
+			Crystal->Contaminate(Monster);
+		}
+	}
+	// 수면을 지나쳤으면 물에 닿은 것으로 본다(물이 WorldStatic이 아닌 레벨도 있다).
+	float SurfaceZ = 0.f;
+	const bool bWater = UknightWaterRippleSubsystem::FindWaterSurface(World, EffectiveEnd, SurfaceZ) && EffectiveEnd.Z <= SurfaceZ && Start.Z > SurfaceZ - 1.f;
+	const bool bEnding = bWater || bBlocked || RemainingDistance <= 0.f;
+	CheckNearMiss(Start, EffectiveEnd, nullptr, bEnding);
+	if (bEnding)
+	{
+		const FVector Location = bWater ? FMath::Lerp(Start, EffectiveEnd, FMath::Clamp((Start.Z - SurfaceZ) / FMath::Max(Start.Z - EffectiveEnd.Z, 1.f), 0.f, 1.f))
+			: EffectiveEnd;
+		SpawnWaterImpact(Location);
+		SpawnImpact(EknightHitOutcome::Ignored, Location, Velocity.GetSafeNormal());
+		Destroy();
+		return;
+	}
+	SetActorLocation(EffectiveEnd);
+}
+
+bool AknightMonsterSonicProjectile::HitIncomingTarget(const FVector& Start, const FVector& End)
+{
+	AActor* const Source = Attacker.Get();
+	const auto* Crystals = GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>();
 	// 이번 틱에 지나간 구간의 중간과 끝을 구체로 본다. 빠른 투사체가 얇은 대상을 건너뛰지 않게 한다.
 	// 회피(무적)로 피하면 그 대상은 다시 맞지 않고 투사체는 그대로 지나간다.
 	bool bHit = false;
 	EknightHitOutcome Impact = EknightHitOutcome::Ignored;
-	FVector ImpactAt = EffectiveEnd;
+	FVector ImpactAt = End;
 	FVector ImpactDirection = Velocity.GetSafeNormal();
-	const AActor* ImpactTarget = nullptr;
-	for (const FVector& Center : { FMath::Lerp(Start, EffectiveEnd, 0.5f), EffectiveEnd })
+	AActor* ImpactTarget = nullptr;
+	for (const FVector& Center : { FMath::Lerp(Start, End, 0.5f), End })
 	{
 		UknightCombatLibrary::ApplyAreaMeleeHits(Source, Center, FCollisionShape::MakeSphere(Radius), HitParams, HitActors,
 			[Crystals, &Start](const AActor& Target)
@@ -198,35 +239,82 @@ void AknightMonsterSonicProjectile::Tick(float DeltaSeconds)
 #if ENABLE_DRAW_DEBUG
 	if (knightMonsterDebug::ShouldDrawAttacks())
 	{
-		DrawDebugSphere(World, EffectiveEnd, Radius, 12, bHit ? FColor::Magenta : FColor::Red, false, DeltaSeconds * 2.f);
+		DrawDebugSphere(GetWorld(), End, Radius, 12, bHit ? FColor::Magenta : FColor::Red, false, GetWorld()->GetDeltaSeconds() * 2.f);
 	}
 #endif
 	if (bHit)
 	{
-		CheckNearMiss(Start, EffectiveEnd, ImpactTarget, true);
+		CheckNearMiss(Start, End, ImpactTarget, true);
 		SpawnImpact(Impact, ImpactAt, ImpactDirection);
-		Destroy();
-		return;
+		if (Impact != EknightHitOutcome::Parried || !Reflect(Cast<APawn>(ImpactTarget), ImpactAt))
+		{
+			Destroy();
+		}
+		return true;
 	}
-	for (AknightMonsterCrystal* const Crystal : TouchedCrystals)
+	return false;
+}
+
+bool AknightMonsterSonicProjectile::Reflect(APawn* Defender, const FVector& Origin)
+{
+	auto* PC = Defender ? Cast<APlayerController>(Defender->GetController()) : nullptr;
+	if (!PC || ReflectionPoise <= 0.f)
 	{
-		Crystal->Contaminate(Monster);
+		return false;
 	}
-	// 수면을 지나쳤으면 물에 닿은 것으로 본다(물이 WorldStatic이 아닌 레벨도 있다).
-	float SurfaceZ = 0.f;
-	const bool bWater = UknightWaterRippleSubsystem::FindWaterSurface(World, EffectiveEnd, SurfaceZ) && EffectiveEnd.Z <= SurfaceZ && Start.Z > SurfaceZ - 1.f;
-	const bool bEnding = bWater || bBlocked || RemainingDistance <= 0.f;
-	CheckNearMiss(Start, EffectiveEnd, nullptr, bEnding);
-	if (bEnding)
+
+	FVector Aim;
+	const auto* Lock = Defender->FindComponentByClass<UknightTargetLockComponent>();
+	const bool bLocked = Lock && Lock->GetLockedTargetLocation(Aim);
+	if (!bLocked)
 	{
-		const FVector Location = bWater ? FMath::Lerp(Start, EffectiveEnd, FMath::Clamp((Start.Z - SurfaceZ) / FMath::Max(Start.Z - EffectiveEnd.Z, 1.f), 0.f, 1.f))
-			: EffectiveEnd;
-		SpawnWaterImpact(Location);
-		SpawnImpact(EknightHitOutcome::Ignored, Location, Velocity.GetSafeNormal());
-		Destroy();
-		return;
+		FVector Eye;
+		FRotator View;
+		PC->GetPlayerViewPoint(Eye, View);
+		Aim = Eye + View.Vector() * (FlightRange + FVector::Distance(Eye, Origin));
+		FHitResult Sight;
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(knightReflectedAim), false, Defender);
+		if (GetWorld()->LineTraceSingleByChannel(Sight, Eye, Aim, ECC_Visibility, Query))
+		{
+			Aim = Sight.ImpactPoint;
+		}
 	}
-	SetActorLocation(EffectiveEnd);
+	const FVector Direction = (Aim - Origin).GetSafeNormal(UE_SMALL_NUMBER, -Velocity.GetSafeNormal());
+	Velocity = Direction * Velocity.Size();
+	SetActorLocationAndRotation(Origin, Direction.Rotation());
+	SetInstigator(Defender);
+	SetOwner(Defender);
+	bReflected = true;
+	RemainingDistance = FlightRange;
+	UE_LOG(LogknightCombat, Verbose, TEXT("%s reflected (%s), origin %s aim %s."), *GetName(),
+		bLocked ? TEXT("lock") : TEXT("camera"), *Origin.ToString(), *Aim.ToString());
+	return true;
+}
+
+bool AknightMonsterSonicProjectile::HitOriginalAttacker(const FVector& Start, const FVector& End)
+{
+	auto* Monster = Cast<AknightMonsterCharacterBase>(Attacker.Get());
+	FHitResult Hit;
+	if (!Monster || !Monster->GetMesh()->SweepComponent(Hit, Start, End, FQuat::Identity, FCollisionShape::MakeSphere(Radius)))
+	{
+		return false;
+	}
+
+	if (auto* SourceASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetInstigator()))
+	{
+		const FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(UknightGameplayEffect_Damage::StaticClass(), 1.f, SourceASC->MakeEffectContext());
+		if (Spec.IsValid())
+		{
+			Spec.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_Damage, 0.f);
+			Spec.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_MotionValue, 0.f);
+			Spec.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_PoiseDamage, ReflectionPoise);
+			SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data, Monster->GetAbilitySystemComponent());
+			Monster->PlayReflectedSonicFlinch(Hit.ImpactPoint, MuzzleSocket);
+		}
+	}
+	SpawnImpact(EknightHitOutcome::Hit, Hit.ImpactPoint, Velocity.GetSafeNormal());
+	Destroy();
+	return true;
 }
 
 void AknightMonsterSonicProjectile::DeafenTarget(AActor& Target) const
@@ -283,7 +371,7 @@ bool AknightMonsterSonicProjectile::SpawnWaterImpact(const FVector& Location) co
 
 void AknightMonsterSonicProjectile::CheckNearMiss(const FVector& Start, const FVector& End, const AActor* HitTarget, bool bEnding)
 {
-	if (ImpactEffects.NearMissDistance <= 0.f)
+	if (bReflected || ImpactEffects.NearMissDistance <= 0.f)
 	{
 		return;
 	}

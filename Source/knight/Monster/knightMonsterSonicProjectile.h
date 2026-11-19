@@ -80,7 +80,7 @@ public:
 	AknightMonsterSonicProjectile();
 
 	void Launch(AActor* InAttacker, const FknightMeleeHitParams& InHitParams, const FVector& Direction, float InSpeed, float InRadius,
-		float InMaxDistance, UNiagaraSystem* Effect);
+		float InMaxDistance, UNiagaraSystem* Effect, float InReflectionPoise = 0.f, FName InMuzzleSocket = NAME_None);
 
 	/** Launch 전에 부른다. 0이면 끈다. */
 	void SetDeafenTime(float Seconds) { DeafenTime = Seconds; }
@@ -94,6 +94,9 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 
 private:
+	bool HitIncomingTarget(const FVector& Start, const FVector& End);
+	bool Reflect(APawn* Defender, const FVector& Origin);
+	bool HitOriginalAttacker(const FVector& Start, const FVector& End);
 	void DeafenTarget(AActor& Target) const;
 	/** Direction은 이펙트 방향(이펙트는 이 방향에 수직으로 퍼진다). */
 	void SpawnImpact(EknightHitOutcome Outcome, const FVector& Location, const FVector& Direction) const;
@@ -114,6 +117,10 @@ private:
 	TSet<TWeakObjectPtr<AActor>> HitActors;
 	FVector Velocity = FVector::ZeroVector;
 	float Radius = 100.f;
+	FName MuzzleSocket;
+	float ReflectionPoise = 0.f;
+	float FlightRange = 0.f;
+	bool bReflected = false;
 	float RemainingDistance = 0.f;
 	float DeafenTime = 0.f;
 
