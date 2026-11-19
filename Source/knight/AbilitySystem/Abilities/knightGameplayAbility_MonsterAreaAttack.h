@@ -69,6 +69,7 @@ class KNIGHT_API UknightGameplayAbility_MonsterAreaAttack : public UknightGamepl
 	GENERATED_BODY()
 
 public:
+	virtual bool PredictGuardContact(const ACharacter& Defender) const override;
 	UknightGameplayAbility_MonsterAreaAttack(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	/** 반격 후 첫 스윕은 지나간 쪽에 잔류 화염을 남기지 않는다. */
 	bool SuppressesGroundFire() const { return bCounterSweepApplied; }

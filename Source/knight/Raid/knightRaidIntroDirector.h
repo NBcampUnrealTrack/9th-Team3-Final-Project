@@ -13,6 +13,8 @@ class UknightRaidIntroDefinition;
 class UknightRaidIntroLetterbox;
 class UPointLightComponent;
 class UAudioComponent;
+class UQuartzClockHandle;
+class UNiagaraComponent;
 class UAnimSequence;
 class UknightAbilitySystemComponent;
 
@@ -35,14 +37,23 @@ public:
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
-	void Pose(UAnimSequence* Sequence, float Time);
+	void Pose(UAnimSequence* Sequence, float Time, bool bSnapGround = false);
 	void UpdateCamera(float DeltaSeconds, bool bInitial = false);
+	void FrameTakeoff(const FVector& Eye, float Weight, float DeltaSeconds);
+	void FrameLanding(const FVector& Face, float WalkEnd, FVector& Eye, FVector& CollisionOrigin);
+	void QueueLandingSound();
+	void AdvancePresentationTime(float DeltaSeconds);
+	void ReleaseLandingClock();
+	void PlayLandingImpact();
 	void BeginReturn();
-	void RestoreBoss();
+	void RestoreBoss(bool bCommitOpening);
 	UPROPERTY(Transient) TObjectPtr<const UknightRaidIntroDefinition> Definition;
 	UPROPERTY(Transient) TObjectPtr<ACameraActor> Camera;
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Fill;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Voice;
+	UPROPERTY(Transient) TObjectPtr<UAudioComponent> LandingAudio;
+	UPROPERTY(Transient) TObjectPtr<UQuartzClockHandle> LandingClock;
+	TWeakObjectPtr<UNiagaraComponent> LandingDust;
 	UPROPERTY(Transient) TObjectPtr<UknightRaidIntroLetterbox> Bars;
 	TWeakObjectPtr<AknightMonsterCharacterBase> Boss;
 	TWeakObjectPtr<APlayerController> PC;
@@ -51,6 +62,7 @@ private:
 	TWeakObjectPtr<UknightAbilitySystemComponent> BlockedPlayerASC;
 	FTransform FinalTransform;
 	FVector WalkStart = FVector::ZeroVector;
+	FQuat LaunchRotation = FQuat::Identity;
 	FVector Focus = FVector::ZeroVector;
 	FVector InitialHead = FVector::ZeroVector;
 	FVector PreviousCameraBossLocation = FVector::ZeroVector;
@@ -64,14 +76,20 @@ private:
 	bool bPlaying = false;
 	bool bReturning = false;
 	bool bRestoredBoss = false;
-	bool bLanded = false;
+	float LandingImpactAt = -1.f;
+	float LastMixerTime = 0.f;
+	double LastMixerUpdate = 0.;
 	bool bSoundStarted = false;
 	bool bPlayerBlocked = false;
 	bool bCameraAnchored = false;
+	bool bInLandingShot = false;
 	float Elapsed = 0.f;
 	float ReturnTime = 0.f;
 	float ReturnLightIntensity = 0.f;
 	float EffectiveWalkCycles = 0.f;
 	double ArcCoefficient = 0.;
+	double FlightApexProgress = .5;
+	double VerticalEndProgress = 0.;
+	double FlightPathProgress = 0.;
 	bool bUseFlightCurve = false;
 };

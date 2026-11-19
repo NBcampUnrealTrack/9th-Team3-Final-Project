@@ -11,6 +11,7 @@
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "Tutorial/KnightTutorialGameMode.h"
+#include "Tutorial/knightTutorialMonsterComponent.h"
 #include "knight.h"
 
 namespace knightLeapSlam
@@ -111,6 +112,9 @@ void UknightGameplayAbility_MonsterLeapSlam::Step(int32 ActionNumber)
 			{
 				Character->SetActorRotation(Flat.Rotation());
 			}
+			// The dive destination is now fixed. A tutorial guard forecast can use the real landing volume.
+			if (auto* Trainer = Character->FindComponentByClass<UknightTutorialMonsterComponent>())
+				Trainer->NotifyPausePoint(UknightTutorialMonsterComponent::GuardWindup);
 			UE_LOG(LogknightAI, Log, TEXT("%s: %s apex, dive %.0f cm to %s."), *Character->GetName(), *GetName(), Travel, *LandLocation.ToCompactString());
 		}
 	}

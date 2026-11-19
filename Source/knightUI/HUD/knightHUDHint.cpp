@@ -64,7 +64,11 @@ void UknightHUDHint::PrepareTutorialHint()
 	ObjectiveBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("ObjectiveBindings"));
 	Column->AddChildToVerticalBox(ObjectiveBindings);
 	const FGameplayTag Jump = FGameplayTag::RequestGameplayTag(TEXT("InputTag.Jump"));
-	ObjectiveBindings->SetControls({{knightGameplayTags::InputTag_Move, INVTEXT("이동")}, {Jump, INVTEXT("점프")}}, BindingFont);
+	ObjectiveBindings->SetControls({
+		{knightGameplayTags::InputTag_Move, INVTEXT("이동")},
+		{Jump, INVTEXT("점프")},
+		{knightGameplayTags::InputTag_StanceSwitch, INVTEXT("스탠스 전환")}
+	}, BindingFont);
 	RepairBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("RepairBindings"));
 	Column->AddChildToVerticalBox(RepairBindings);
 	RepairBindings->SetControls({{knightGameplayTags::InputTag_Item_Use, INVTEXT("수리 키트 사용")}}, BindingFont);

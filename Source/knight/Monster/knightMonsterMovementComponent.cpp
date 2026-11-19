@@ -468,11 +468,11 @@ bool UknightMonsterMovementComponent::MoveUpdatedComponentImpl(const FVector& De
 	return Super::MoveUpdatedComponentImpl(bSweep && Teleport == ETeleportType::None ? LimitMoveByBody(Delta) : Delta, NewRotation, bSweep, OutHit, Teleport);
 }
 
-FVector UknightMonsterMovementComponent::LimitMoveByBody(const FVector& Delta) const
+FVector UknightMonsterMovementComponent::LimitMoveByBody(const FVector& Delta, bool bPredict) const
 {
 	UWorld* const World = GetWorld();
 	const UCapsuleComponent* const Capsule = CharacterOwner ? CharacterOwner->GetCapsuleComponent() : nullptr;
-	if (!bLimitRootMotionByBody || !World || !Capsule || !UpdatedComponent || (!HasAnimRootMotion() && !CurrentRootMotion.HasActiveRootMotionSources()))
+	if (!bLimitRootMotionByBody || !World || !Capsule || !UpdatedComponent || (!bPredict && !HasAnimRootMotion() && !CurrentRootMotion.HasActiveRootMotionSources()))
 	{
 		return Delta;
 	}
@@ -528,6 +528,7 @@ FVector UknightMonsterMovementComponent::LimitMoveByBody(const FVector& Delta) c
 			return Delta;
 		}
 		// 닿는 데까지만 가고, 나머지는 벽면을 따라 돌린다(비스듬히 부딪히면 빗겨 간다).
+		if (bPredict) return Direction * Allowed;
 		const FVector Normal2D = FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.f).GetSafeNormal();
 		const FVector Slide = Normal2D.IsNearlyZero() ? FVector::ZeroVector : FVector::VectorPlaneProject(Direction * (Length - Allowed), Normal2D);
 		const double Now = World->GetTimeSeconds();

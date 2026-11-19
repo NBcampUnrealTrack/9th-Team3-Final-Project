@@ -178,6 +178,11 @@ bool FAnimNode_knightLegPlacement::IsValidToEvaluate(const USkeleton* Skeleton, 
 
 void FAnimNode_knightLegPlacement::PreUpdate(const UAnimInstance* InAnimInstance)
 {
+	SampleGround(InAnimInstance, false);
+}
+
+void FAnimNode_knightLegPlacement::SampleGround(const UAnimInstance* InAnimInstance, bool bSnap)
+{
 	const USkeletalMeshComponent* const Mesh = InAnimInstance ? InAnimInstance->GetSkelMeshComponent() : nullptr;
 	UWorld* const World = Mesh ? Mesh->GetWorld() : nullptr;
 	if (!World)
@@ -190,7 +195,7 @@ void FAnimNode_knightLegPlacement::PreUpdate(const UAnimInstance* InAnimInstance
 	// 순간이동: 옛 자리 기준의 지면 높이를 천천히 따라가거나 옛 자리에 붙잡힌 발이 늘어나면 새 자리에서 다리가 땅에 닿지 않는다.
 	constexpr double TeleportDistance = 800.0;
 	const FVector MeshLocation = Mesh->GetComponentLocation();
-	const bool bJumped = bHasLastMeshLocation && FVector::DistSquared2D(MeshLocation, LastMeshLocation) > FMath::Square(TeleportDistance);
+	const bool bJumped = bSnap || (bHasLastMeshLocation && FVector::DistSquared2D(MeshLocation, LastMeshLocation) > FMath::Square(TeleportDistance));
 	bTeleported = bTeleported || bJumped;
 	LastMeshLocation = MeshLocation;
 	bHasLastMeshLocation = true;
@@ -203,7 +208,7 @@ void FAnimNode_knightLegPlacement::PreUpdate(const UAnimInstance* InAnimInstance
 	const bool bActive = knightLegPlacement::CVarEnabled.GetValueOnGameThread() != 0 && bOnGround;
 	const bool bDraw = knightLegPlacement::CVarDraw.GetValueOnGameThread() != 0;
 	bFootLockActive = bActive && bEnableFootLock && knightLegPlacement::CVarFootLock.GetValueOnGameThread() != 0;
-	GroundSnapAlpha = FMath::FInterpTo(GroundSnapAlpha, bActive ? 1.f : 0.f, DeltaTime, InterpSpeed);
+	GroundSnapAlpha = bSnap ? float(bActive) : FMath::FInterpTo(GroundSnapAlpha, bActive ? 1.f : 0.f, DeltaTime, InterpSpeed);
 	// 죽은 몬스터: 사망 애니메이션의 마지막 자세가 발을 땅에서 들고 있으면(흑관 앞발 약 1m) 더 넓은 범위에서 땅에 붙인다.
 	ActiveGroundSnapRatio = GroundSnapRatio;
 	if (const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Character); Monster && Monster->IsDead())
@@ -228,6 +233,34 @@ void FAnimNode_knightLegPlacement::PreUpdate(const UAnimInstance* InAnimInstance
 		{
 			// 이전 프레임의 발 위치. IK가 바꾸는 것은 주로 높이라 XY는 거의 그대로다.
 			const FVector Foot = Mesh->GetBoneTransform(MeshFoot).GetLocation();
+			if (bUseSampledFootprint && !Leg.ContactBones.IsEmpty())
+			{
+				// A large paw can bridge different heights. The greatest required lift is the toe
+				// that supports it, which is not necessarily the lowest toe in the animation.
+				double LowestZ = Foot.Z;
+				double RequiredLift = -DBL_MAX;
+				for (const FBoneReference& Contact : Leg.ContactBones)
+				{
+					if (!Contact.IsValidToEvaluate(Mesh->GetAnimInstance()->GetRequiredBones())) continue;
+					const FVector Toe = Mesh->GetSocketLocation(Contact.BoneName);
+					LowestZ = FMath::Min(LowestZ, Toe.Z);
+					const FVector Start(Toe.X, Toe.Y, BaseZ + MaxStepUp);
+					const FVector End(Toe.X, Toe.Y, BaseZ - MaxStepDown);
+					FHitResult Hit;
+					FCollisionQueryParams Query = BaseQueryParams;
+					Query.bTraceComplex = true;
+					if (World->LineTraceSingleByObjectType(Hit, Start, End, ObjectParams, Query)
+						&& !Cast<AVolume>(Hit.GetActor()) && !Cast<AWaterBody>(Hit.GetActor()) && Hit.ImpactNormal.Z > UE_KINDA_SMALL_NUMBER)
+						RequiredLift = FMath::Max(RequiredLift, Hit.ImpactPoint.Z - Toe.Z);
+				}
+				if (RequiredLift != -DBL_MAX)
+				{
+					Target = FMath::Clamp(float(LowestZ + RequiredLift - BaseZ), -MaxStepDown, MaxStepUp);
+					Leg.SoleGroundOffset = Target;
+					Leg.Offset = bJumped ? Target : FMath::FInterpTo(Leg.Offset, Target, DeltaTime, InterpSpeed);
+					continue;
+				}
+			}
 			const FVector Start(Foot.X, Foot.Y, BaseZ + MaxStepUp + TraceRadius);
 			const FVector End(Foot.X, Foot.Y, BaseZ - MaxStepDown);
 			FHitResult Hit;
@@ -268,6 +301,7 @@ void FAnimNode_knightLegPlacement::PreUpdate(const UAnimInstance* InAnimInstance
 #endif
 		}
 		Leg.Offset = bJumped ? Target : FMath::FInterpTo(Leg.Offset, Target, DeltaTime, InterpSpeed);
+		Leg.SoleGroundOffset = Leg.Offset;
 	}
 }
 
@@ -632,12 +666,19 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 	{
 		FLegPose& Pose = Poses[PoseIndex];
 		// 목표 = 애니메이션 높이 + 지면 높이 차. 골반이 옮긴 발 높이에는 이미 지면 평면 몫이 들어 있어 기준으로 쓰면 두 번 더해진다.
-		const double DesiredFootZ = Pose.AnimFootZ - Pose.GroundSnap + Pose.Offset;
+		const double FloorOffset = bUseSampledFootprint ? Pose.Leg->SoleGroundOffset * WorldToComponent : Pose.Offset;
+		const double DesiredFootZ = Pose.AnimFootZ - Pose.GroundSnap + FloorOffset;
 		FTransform RootCS = Pose.RootCS;
 		FTransform JointCS = Pose.JointCS;
 		FTransform FootCS = Pose.FootCS;
 
 		FVector Effector = FootCS.GetLocation();
+		if (bUseSampledFootprint)
+		{
+			const FTransform& SampledFoot = Output.Pose.GetComponentSpaceTransform(Pose.Foot);
+			FootCS.SetRotation(SampledFoot.GetRotation());
+			Effector = SampledFoot.GetLocation();
+		}
 		Effector.Z = DesiredFootZ;
 
 		const FVector UnlockedEffector = Effector;

@@ -9,6 +9,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Components/AudioComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "ContentStreaming.h"
 #include "Engine/AssetManager.h"
@@ -29,10 +30,12 @@
 #include "EngineUtils.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
 #include "GameFlow/KnightStageCatalog.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterPartComponent.h"
 #include "Monster/knightMonsterTargetingComponent.h"
+#include "NavMesh/NavMeshBoundsVolume.h"
 #include "Raid/knightRaidDefinition.h"
 #include "Raid/knightRaidFinishPresentation.h"
 #include "Raid/knightRaidGameState.h"
@@ -873,6 +876,74 @@ bool AknightRaidGameMode::IsEntrancePendingFor(const AActor* Actor) const
 	return IsBossEncounterPending() && IsTargetMonster(Cast<AknightMonsterCharacterBase>(Actor));
 }
 
+bool AknightRaidGameMode::ResolvePlayerFacingLanding(const AknightCharacter& Player, const AknightMonsterCharacterBase& Boss)
+{
+	const FVector Anchor = EntranceTrigger->GetActorTransform().TransformPosition(EntranceTrigger->FlightLandingPoint);
+	const UCapsuleComponent* Capsule = Boss.GetCapsuleComponent();
+	const double Radius = Capsule->GetScaledCapsuleRadius();
+	// The authored landing marker identifies the battle arena, even while the boss is still on its perch.
+	FBox Arena(ForceInit);
+	for (TActorIterator<ANavMeshBoundsVolume> It(GetWorld()); It; ++It)
+	{
+		const FBox Bounds = It->GetComponentsBoundingBox(true);
+		if (Bounds.IsValid && Bounds.IsInsideXY(Anchor))
+		{
+			Arena = Bounds.ExpandBy(-Radius);
+			break;
+		}
+	}
+	if (!Arena.IsValid) return false;
+
+	const FVector Origin = Player.GetActorLocation();
+	const FVector Forward = Player.GetActorForwardVector().GetSafeNormal2D();
+	const double Minimum = Radius + Player.GetCapsuleComponent()->GetScaledCapsuleRadius() + FMath::Max(200., Radius);
+	const double Distance = FMath::Max<double>(RaidDefinition->Entrance->LandingPlayerDistance, Minimum);
+	const double FloorRange = FMath::Max(2. * Radius, 2. * Boss.GetCharacterMovement()->MaxStepHeight);
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(BossEntranceLanding), false, &Boss);
+	Query.AddIgnoredActor(&Player);
+	const FCollisionResponseParams Responses(Capsule->GetCollisionResponseToChannels());
+	const ECollisionChannel Channel = Capsule->GetCollisionObjectType();
+	const FCollisionShape Shape = Capsule->GetCollisionShape();
+
+	// Try the player's forward line first. Only a shallow fan is allowed if a wall or drop blocks it.
+	for (const double Angle : {0., -12., 12., -24., 24.})
+	{
+		const FVector Direction = Forward.RotateAngleAxis(Angle, FVector::UpVector);
+		for (const double Scale : {1., .84, 1.16})
+		{
+			const FVector Probe = Origin + Direction * FMath::Max(Minimum, Distance * Scale);
+			if (!Arena.IsInsideXY(Probe)) continue;
+			const FVector Start(Probe.X, Probe.Y, Anchor.Z + FloorRange);
+			const FVector End(Probe.X, Probe.Y, Anchor.Z - FloorRange);
+			FHitResult Floor;
+			if (!GetWorld()->SweepSingleByChannel(Floor, Start, End, FQuat::Identity, Channel, Shape, Query, Responses)
+				|| Floor.bStartPenetrating || !Boss.GetCharacterMovement()->IsWalkable(Floor)) continue;
+			const FVector Center = Floor.Location + FVector::UpVector *
+				((UCharacterMovementComponent::MIN_FLOOR_DIST + UCharacterMovementComponent::MAX_FLOOR_DIST) * .5);
+			if (GetWorld()->OverlapBlockingTestByChannel(Center, FQuat::Identity, Channel, Shape, Query, Responses)
+				|| GetWorld()->LineTraceTestByObjectType(Player.GetPawnViewLocation(), Center, FCollisionObjectQueryParams(ECC_WorldStatic), Query)) continue;
+			const FRotator Facing = (Origin - Center).GetSafeNormal2D().Rotation();
+			EntranceCombatTransform.SetLocation(Center);
+			EntranceCombatTransform.SetRotation(Facing.Quaternion());
+			UE_LOG(Logknight, Log, TEXT("Boss intro locked landing: player=%s forward=%s anchor=%s destination=%s distance=%.1f yaw=%.1f floor=%s"),
+				*Origin.ToCompactString(), *Forward.ToCompactString(), *Anchor.ToCompactString(), *Center.ToCompactString(),
+				FVector::Dist2D(Origin, Center), Facing.Yaw, *GetNameSafe(Floor.GetActor()));
+			return true;
+		}
+	}
+	return false;
+}
+
+void AknightRaidGameMode::RetryEntranceLanding()
+{
+	auto* Player = Cast<AknightCharacter>(UGameplayStatics::GetPlayerPawn(this, 0));
+	if (IsBossEncounterPending() && EntranceTrigger && EntranceTrigger->ContainsPlayer(Player))
+	{
+		TryStartBossEntrance(EntranceTrigger, Player);
+	}
+	else GetWorldTimerManager().ClearTimer(EntranceLandingRetry);
+}
+
 bool AknightRaidGameMode::TryStartBossEntrance(AknightRaidIntroTrigger* Trigger, AknightCharacter* Player)
 {
 	APlayerController* PC = Player ? Cast<APlayerController>(Player->GetController()) : nullptr;
@@ -880,6 +951,23 @@ bool AknightRaidGameMode::TryStartBossEntrance(AknightRaidIntroTrigger* Trigger,
 	if (!IsBossEncounterPending() || EntranceDirector || Trigger != EntranceTrigger || !Trigger
 		|| !State || State->GetRaidPhase() != EknightRaidPhase::Approach || !PC || PC->GetPawn() != Player
 		|| GetWorld()->IsPaused() || !Trigger->ContainsPlayer(Player)) return false;
+	const auto& Intro = *RaidDefinition->Entrance;
+	if (Intro.Flight && Intro.bUseLandingShot)
+	{
+		if (TargetMonsters.IsEmpty() || !TargetMonsters[0].IsValid()) return false;
+		if (!ResolvePlayerFacingLanding(*Player, *TargetMonsters[0].Get()))
+		{
+			// The player can turn or move while still inside the volume. Don't consume it on an unsafe approach.
+			if (!GetWorldTimerManager().IsTimerActive(EntranceLandingRetry))
+			{
+				UE_LOG(Logknight, Log, TEXT("Boss entrance awaiting a clear landing in front of %s at %s"),
+					*GetNameSafe(Player), *Player->GetActorLocation().ToCompactString());
+				GetWorldTimerManager().SetTimer(EntranceLandingRetry, this, &ThisClass::RetryEntranceLanding, .2f, true);
+			}
+			return false;
+		}
+	}
+	GetWorldTimerManager().ClearTimer(EntranceLandingRetry);
 	// Consume the volume before callbacks/overlap changes can re-enter this path.
 	Trigger->Disarm();
 	return StartBossEntrance(*PC);
@@ -930,6 +1018,7 @@ void AknightRaidGameMode::HandleEntranceDone()
 
 void AknightRaidGameMode::StopEntrance()
 {
+	GetWorldTimerManager().ClearTimer(EntranceLandingRetry);
 	if (EntranceTrigger) { EntranceTrigger->Disarm(); EntranceTrigger = nullptr; }
 	if (EntranceDirector) { EntranceDirector->Stop(false); EntranceDirector->Destroy(); EntranceDirector = nullptr; }
 	for (auto& Hold : HeldBosses) Hold.Restore();
