@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAreaAttack.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -76,6 +77,11 @@ bool FAnimNode_knightLookAt::WantsToLook(const AknightMonsterCharacterBase& Mons
 
 void FAnimNode_knightLookAt::PreUpdate(const UAnimInstance* InAnimInstance)
 {
+	if (SprayBoneIndex != INDEX_NONE)
+	{
+		CurrentYaw = LastSprayCorrection;
+		SprayBoneIndex = INDEX_NONE;
+	}
 	bWantLook = false;
 	const USkeletalMeshComponent* const Mesh = InAnimInstance ? InAnimInstance->GetSkelMeshComponent() : nullptr;
 	const AknightMonsterCharacterBase* const Monster = Mesh ? Cast<AknightMonsterCharacterBase>(Mesh->GetOwner()) : nullptr;
@@ -90,6 +96,21 @@ void FAnimNode_knightLookAt::PreUpdate(const UAnimInstance* InAnimInstance)
 	if (!Monster->IsDead() && Monster->GetHeadAimYaw(AimYaw))
 	{
 		// 공격이 0~360도로 넘겨도(-20도 = 340도) 오른쪽 한계로 잘리지 않게 -180~180도로 바꾼 뒤 자른다.
+		const UAbilitySystemComponent* ASC = Monster->GetAbilitySystemComponent();
+		const auto* Sweep = ASC ? Cast<UknightGameplayAbility_MonsterAreaAttack>(ASC->GetAnimatingAbility()) : nullptr;
+		FName Socket;
+		EAxis::Type Axis;
+		float WorldYaw;
+		if (Sweep && Sweep->GetSprayHeadAim(Socket, Axis, WorldYaw))
+		{
+			const FName Bone = Mesh->GetSocketBoneName(Socket);
+			SprayBoneIndex = Mesh->GetBoneIndex(Bone);
+			if (SprayBoneIndex != INDEX_NONE)
+			{
+				SprayBoneAxis = Mesh->GetSocketTransform(Bone).InverseTransformVectorNoScale(Mesh->GetSocketTransform(Socket).GetUnitAxis(Axis));
+				SprayDesiredYaw = FRotator::NormalizeAxis(WorldYaw - Monster->GetActorRotation().Yaw);
+			}
+		}
 		DesiredYaw = FMath::Clamp(FRotator::NormalizeAxis(AimYaw), -MaxYaw, MaxYaw);
 		DesiredPitch = FMath::Clamp(Monster->GetHeadAimPitch(), -89.f, 89.f);
 		bWantLook = true;
@@ -155,7 +176,19 @@ void FAnimNode_knightLookAt::EvaluateSkeletalControl_AnyThread(FComponentSpacePo
 	const FBoneContainer& BoneContainer = Output.Pose.GetPose().GetBoneContainer();
 	const FVector ForwardCS = ActorToComponent.RotateVector(FVector::ForwardVector);
 	const FVector LookCS = ActorToComponent.RotateVector(FRotator(CurrentPitch, CurrentYaw, 0.f).Vector());
-	const FQuat FullTurn = FQuat::FindBetweenNormals(ForwardCS, LookCS);
+	FQuat FullTurn = FQuat::FindBetweenNormals(ForwardCS, LookCS);
+
+	if (SprayBoneIndex != INDEX_NONE)
+	{
+		const FCompactPoseBoneIndex Index = BoneContainer.MakeCompactPoseIndex(FMeshPoseBoneIndex(SprayBoneIndex));
+		if (Index.IsValid())
+		{
+			const FVector AxisCS = Output.Pose.GetComponentSpaceTransform(Index).TransformVectorNoScale(SprayBoneAxis);
+			const float PoseYaw = ActorToComponent.UnrotateVector(AxisCS).Rotation().Yaw;
+			LastSprayCorrection = FMath::Clamp(FMath::FindDeltaAngleDegrees(PoseYaw, SprayDesiredYaw), -MaxYaw, MaxYaw);
+			FullTurn = FQuat(ActorToComponent.RotateVector(FVector::UpVector), FMath::DegreesToRadians(LastSprayCorrection));
+		}
+	}
 
 	// 뿌리부터 돌린다. 앞 뼈를 돌린 만큼(Accumulated) 다음 뼈도 따라 움직인 위치에서 자기 몫을 더 돌린다.
 	TArray<TPair<FCompactPoseBoneIndex, float>, TInlineAllocator<8>> Chain;
