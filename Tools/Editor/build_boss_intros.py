@@ -140,6 +140,7 @@ for i,p in enumerate(profiles,1):
                            focus_offset=unreal.Vector(120,0,-60) if i==1 else unreal.Vector(220,0,-80) if i==3 else unreal.Vector(0,0,0),exposure_bias=-1. if i==1 else 0.).items():
         asset.set_editor_property(prop,value)
     asset.set_editor_property('start_on_raid_ready', i in (1, 2))
+    asset.set_editor_property('ground_walk', p['boss'] == 'Janyeol')
     asset.set_editor_property('visible_on_approach', True)
     if i == 3:
         flight = unreal.load_asset(root+'Animations/Smoothed/AN_Heukgwan_Skill11_Fly')

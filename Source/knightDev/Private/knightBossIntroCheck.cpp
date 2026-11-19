@@ -17,6 +17,8 @@
 #include "Components/CapsuleComponent.h"
 #include "CineCameraActor.h"
 #include "CineCameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Engine/SkeletalMesh.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Foundation/knightUISubsystem.h"
 #include "ViewModels/knightVM_BossStatus.h"
@@ -103,6 +105,50 @@ struct FRun
 	FString Trajectory;
 	TWeakObjectPtr<ACineCameraActor> SideCamera;
 	FTransform Final;
+	double WorstFloat = 0., DeepestContact = 0.;
+	void SampleGround(float Time, const TCHAR* Phase)
+	{
+		const auto* Mesh = Boss->GetMesh();
+		const auto* Capsule = Boss->GetCapsuleComponent();
+		auto FloorZ = [this](const FVector& Point)
+		{
+			FHitResult Hit;
+			FCollisionQueryParams Query(SCENE_QUERY_STAT(IntroFeetCheck), true, Boss.Get());
+			const FVector Up(0., 0., 2500.);
+			return Boss->GetWorld()->LineTraceSingleByChannel(Hit, Point + Up, Point - Up, ECC_Visibility, Query)
+				? Hit.ImpactPoint.Z : -99999.;
+		};
+		const FVector Center = Boss->GetActorLocation();
+		static const FName Toes[] = {TEXT("front_digit_02_tip_L"), TEXT("front_digit_02_tip_R"), TEXT("hind_digit_02_tip_L"), TEXT("hind_digit_02_tip_R")};
+		FString Row = FString::Printf(TEXT("%d,%s,%.4f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f"),
+			Round, Phase, Time, Center.X, Center.Y, Center.Z, FloorZ(Center), Capsule->GetScaledCapsuleHalfHeight(),
+			Mesh->GetComponentLocation().Z, Mesh->GetSocketLocation(TEXT("root")).Z);
+		const auto& Skeleton = Mesh->GetSkeletalMeshAsset()->GetRefSkeleton();
+		double Support = BIG_NUMBER;
+		for (FName Toe : Toes)
+		{
+			const FVector P = Mesh->GetSocketLocation(Toe);
+			Row += FString::Printf(TEXT(",%.2f"), P.Z - FloorZ(P));
+		}
+		static const FName Paws[] = {TEXT("front_paw_L"), TEXT("front_paw_R"), TEXT("hind_paw_L"), TEXT("hind_paw_R")};
+		for (FName Paw : Paws)
+		{
+			const int32 Ankle = Skeleton.FindBoneIndex(Paw);
+			if (Ankle == INDEX_NONE) { Check(false, TEXT("grounding witness paw exists")); return; }
+			double Lowest = BIG_NUMBER;
+			for (int32 Index = Ankle + 1; Index < Skeleton.GetNum(); ++Index)
+			{
+				if (!Skeleton.BoneIsChildOf(Index, Ankle)) continue;
+				const FVector Tip = Mesh->GetBoneTransform(Index).GetLocation();
+				Lowest = FMath::Min(Lowest, Tip.Z - FloorZ(Tip));
+			}
+			Row += FString::Printf(TEXT(",%.2f"), Lowest);
+			Support = FMath::Min(Support, Lowest);
+		}
+		WorstFloat = FMath::Max(WorstFloat, Support);
+		DeepestContact = FMath::Min(DeepestContact, Support);
+		Trajectory += Row + TEXT("\n");
+	}
 	bool IsRecording() const { return Mode==TEXT("Video")||Mode==TEXT("SideVideo")||(Mode==TEXT("Matrix")&&(Quest==TEXT("Quest_0003") || Quest==TEXT("Quest_Janyeol_Hard"))); }
 	void Check(bool OK, const TCHAR* Label)
 	{
@@ -203,6 +249,11 @@ struct FRun
 			Check(GM->GetRaidDefinition()->Entrance->bStartOnRaidReady && IsBossPresented() && !Boss->GetActorEnableCollision()
 				&& !Boss->IsTargetable() && PC->GetViewTarget() != PC->GetPawn(), TEXT("cinematic camera and visible boss with combat gated"));
 			Check(!GM->TryStartBossEntrance(Trigger.Get(), Cast<AknightCharacter>(PC->GetPawn())), TEXT("old approach request cannot restart automatic director"));
+			if (Mode == TEXT("GroundCheck"))
+			{
+				WorstFloat = DeepestContact = 0.;
+				SampleGround(GM->GetBossEntrance()->GetPresentationTime(), TEXT("initial_pose"));
+			}
 			Step = 22;
 		}
 		if(Step==2)
@@ -331,7 +382,22 @@ struct FRun
 			if(IsRecording()&&Round==0){FApp::SetFixedDeltaTime(1./30.);FApp::SetUseFixedTimeStep(true);}
 			UE_LOG(LogTemp,Display,TEXT("BossIntroCheck %s initial health %.1f root=%s head=%s"),*Quest,InitialHealth,*Boss->GetActorLocation().ToString(),*Boss->GetMesh()->GetSocketLocation(TEXT("head")).ToString());
 			UE_LOG(LogTemp,Display,TEXT("BossIntroCheck mesh=%s followers=%d cloth=%d"),*Boss->GetMesh()->GetName(),Boss->GetMesh()->GetFollowerPoseComponents().Num(),Boss->GetMesh()->GetClothingSimulationInstances().Num());
-			if (Mode==TEXT("SideVideo") && Round==0)
+			if (Mode == TEXT("GroundCheck"))
+			{
+				const FVector Mid = (Boss->GetActorLocation() + Final.GetLocation()) * .5;
+				const FVector Eye = Mid + Boss->GetActorRightVector() * 3200.f + FVector(0,0,160);
+				SideCamera = W->SpawnActor<ACineCameraActor>(Eye, (Mid - Eye).Rotation());
+				if (!SideCamera.IsValid()) return Finish();
+				auto* Lens = SideCamera->GetCineCameraComponent();
+				Lens->SetFieldOfView(55.f);
+				Lens->FocusSettings.FocusMethod = ECameraFocusMethod::Disable;
+				Lens->bConstrainAspectRatio = false;
+				PC->SetViewTarget(SideCamera.Get());
+				PC->PlayerCameraManager->UpdateCamera(0.f);
+				PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+				SampleGround(GM->GetBossEntrance()->GetPresentationTime(), TEXT("entry"));
+			}
+			else if (Mode==TEXT("SideVideo") && Round==0)
 			{
 				const FVector Path = (Final.GetLocation() - WaitingBossLocation).GetSafeNormal2D();
 				const FVector Aim = (Final.GetLocation() + WaitingBossLocation) * .5 + FVector(0, 0, 2050);
@@ -359,6 +425,7 @@ struct FRun
 			if(auto* Intro=GM->GetBossEntrance())
 			{
 				float T=Intro->GetPresentationTime();
+				if (Mode == TEXT("GroundCheck")) SampleGround(T, TEXT("intro"));
 				if(Round==0&&!bCheckedAudio&&T>=GM->GetRaidDefinition()->Entrance->CloseDuration+GM->GetRaidDefinition()->Entrance->TravelDuration()+GM->GetRaidDefinition()->Entrance->SoundDelay+.1f&&FParse::Param(FCommandLine::Get(),TEXT("BossIntroAudio")))
 				{
 					bCheckedAudio=true; bool Playing=false;
@@ -425,7 +492,8 @@ struct FRun
 			}
 			if(GS->GetRaidPhase()!=EknightRaidPhase::Explore&&GS->GetRaidPhase()!=EknightRaidPhase::Combat)return true;
 			if(IsRecording())FApp::SetUseFixedTimeStep(false);
-			if (SideCamera.IsValid()) { SideCamera->Destroy(); SideCamera.Reset(); }
+			if (Mode == TEXT("GroundCheck")) SampleGround(0.f, TEXT("combat"));
+			if (Mode != TEXT("GroundCheck") && SideCamera.IsValid()) { SideCamera->Destroy(); SideCamera.Reset(); }
 			if ((Mode==TEXT("ArcCheck") && Round>0) || Round==1)
 				Check(bSentSkip,TEXT("skip input dispatched during the cinematic"));
 			Check(!GS->IsIntroPlaying()&&!PC->IsMoveInputIgnored()&&!PC->IsLookInputIgnored()&&!W->IsPaused(),TEXT("end/skip restores input and unpaused combat"));
@@ -442,12 +510,23 @@ struct FRun
 			Check(HUD.Num()>0&&HUD[0]->IsVisible(),TEXT("combat HUD restored"));
 			TArray<UUserWidget*> Bars;UWidgetBlueprintLibrary::GetAllWidgetsOfClass(W,Bars,UknightRaidIntroLetterbox::StaticClass(),true);
 			Check(Bars.IsEmpty(),TEXT("letterbox removed"));
+			if (Mode == TEXT("GroundCheck"))
+			{
+				Report += FString::Printf(TEXT("Contact round %d: maximum support gap %.2f cm, deepest tip %.2f cm\n"), Round, WorstFloat, DeepestContact);
+				const double Tolerance = .04 * Boss->GetCapsuleComponent()->GetScaledCapsuleRadius();
+				Check(WorstFloat <= Tolerance && -DeepestContact <= Tolerance, TEXT("sampled support toe remains within 4% of capsule radius from terrain"));
+				// Verify the returned gameplay camera above, then obtain a side witness of the actual combat pose.
+				PC->SetViewTarget(SideCamera.Get());
+				PC->PlayerCameraManager->UpdateCamera(0.f);
+				PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+			}
 			FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Combat_%d.png"),Round),true,false);
 			Next=FPlatformTime::Seconds()+1.;Step=4;return true;
 		}
 		if(Step==4)
 		{
 			if(FPlatformTime::Seconds()<Next)return true;
+			if (SideCamera.IsValid()) { PC->SetViewTarget(PC->GetPawn()); SideCamera->Destroy(); SideCamera.Reset(); }
 			Check(GS->GetElapsedRaidTime()>0.f&&!GM->GetBossEntrance(),TEXT("raid clock advances only after normal end or skip"));
 			if (Trigger.IsValid())
 			{

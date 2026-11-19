@@ -35,7 +35,7 @@ public:
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 private:
-	void Pose(UAnimSequence* Sequence, float Time);
+	void Pose(UAnimSequence* Sequence, float Time, bool bSnapGround = false);
 	void UpdateCamera(float DeltaSeconds, bool bInitial = false);
 	void BeginReturn();
 	void RestoreBoss();

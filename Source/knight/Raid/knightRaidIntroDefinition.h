@@ -45,6 +45,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Walk", meta=(ClampMin="0.1")) float WalkCycles = 2.f;
 	/** World centimetres per cycle at the placed mesh scale. Camera/animation rate change together. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Walk", meta=(ClampMin="0")) float StrideDistance = 400.f;
+	/** Follow the walkable floor and apply the combat AnimBP's terrain IK to the sampled intro poses. */
+	UPROPERTY(EditAnywhere, Category="Walk") bool bGroundWalk = false;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation", meta=(ClampMin="0")) float RoarStartTime = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation", meta=(ClampMin="0.1")) float RoarPlayRate = 1.f;
 	/** Actor-facing coordinates from the head; centimetres, independent of viewport resolution. */

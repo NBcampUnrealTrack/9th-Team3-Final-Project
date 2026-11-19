@@ -26,6 +26,26 @@
 #include "LoadingScreenManager.h"
 #include "Engine/GameInstance.h"
 
+namespace
+{
+FVector GroundWalkPosition(AknightMonsterCharacterBase& Boss, FVector Position)
+{
+	const auto* Capsule = Boss.GetCapsuleComponent();
+	const float Height = Capsule->GetScaledCapsuleHalfHeight();
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(RaidIntroFloor), false, &Boss);
+	Query.AddIgnoredActor(UGameplayStatics::GetPlayerPawn(&Boss, 0));
+	FHitResult Floor;
+	const FVector Up(0., 0., Height);
+	if (Boss.GetWorld()->SweepSingleByChannel(Floor, Position + Up, Position - Up * 2., FQuat::Identity,
+		Capsule->GetCollisionObjectType(), Capsule->GetCollisionShape(), Query,
+		FCollisionResponseParams(Capsule->GetCollisionResponseToChannels())) && Boss.GetCharacterMovement()->IsWalkable(Floor))
+	{
+		Position.Z = Floor.Location.Z + (UCharacterMovementComponent::MIN_FLOOR_DIST + UCharacterMovementComponent::MAX_FLOOR_DIST) * .5f;
+	}
+	return Position;
+}
+}
+
 AknightRaidIntroDirector::AknightRaidIntroDirector()
 {
 	PrimaryActorTick.bCanEverTick = true;
@@ -61,6 +81,14 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 	Boss = &InBoss; PC = &InPC; Definition = &InDefinition;
 	RaidState = GetWorld()->GetGameState<AknightRaidGameState>();
 	FinalTransform = CombatTransform;
+	if (Definition->bGroundWalk)
+	{
+		// The character capsule stays upright. The four limbs, rather than the placed actor pitch, follow the slope.
+		FinalTransform.SetRotation(FRotator(0., CombatTransform.Rotator().Yaw, 0.).Quaternion());
+		FinalTransform.SetLocation(GroundWalkPosition(InBoss, CombatTransform.GetLocation()));
+		InBoss.SetActorLocationAndRotation(GroundWalkPosition(InBoss, InBoss.GetActorLocation()),
+			FinalTransform.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
+	}
 	OriginalView = InPC.GetViewTarget();
 	FActorSpawnParameters Spawn; Spawn.ObjectFlags |= RF_Transient;
 	Camera = GetWorld()->SpawnActor<ACameraActor>(Spawn);
@@ -109,6 +137,8 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 	InBoss.GetCharacterMovement()->StopMovementImmediately();
 	InBoss.GetCharacterMovement()->DisableMovement();
 	Mesh->SetAnimInstanceClass(UknightRaidIntroAnimInstance::StaticClass());
+	if (Definition->bGroundWalk)
+		CastChecked<UknightRaidIntroAnimInstance>(Mesh->GetAnimInstance())->UseCombatLegPlacement(SavedAnimClass);
 	// The pose-only instance cannot execute combat notifies. Keep the component ticking:
 	// visibility/LOD and cloth must follow the cinematic camera, not freeze at the player's distant view.
 	Mesh->SetComponentTickEnabled(true);
@@ -121,7 +151,8 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 		bUseFlightCurve = Definition->HasValidFlightCurve();
 		if (!bUseFlightCurve) UE_LOG(Logknight, Warning, TEXT("%s: invalid FlightProgress, using linear path progress"), *Definition->GetName());
 	}
-	EffectiveWalkCycles = Definition->StrideDistance > 0.f ? FVector::Dist(WalkStart, FinalTransform.GetLocation()) / Definition->StrideDistance : 0.f;
+	const double Travel = Definition->bGroundWalk ? FVector::Dist2D(WalkStart, FinalTransform.GetLocation()) : FVector::Dist(WalkStart, FinalTransform.GetLocation());
+	EffectiveWalkCycles = Definition->StrideDistance > 0.f ? Travel / Definition->StrideDistance : 0.f;
 	if (ACharacter* Player = Cast<ACharacter>(InPC.GetPawn())) Player->GetCharacterMovement()->StopMovementImmediately();
 	InPC.GetPawn()->ConsumeMovementInputVector();
 	InPC.SetIgnoreMoveInput(true); InPC.SetIgnoreLookInput(true);
@@ -151,7 +182,7 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 	return true;
 }
 
-void AknightRaidIntroDirector::Pose(UAnimSequence* Sequence, float Time)
+void AknightRaidIntroDirector::Pose(UAnimSequence* Sequence, float Time, bool bSnapGround)
 {
 	if (!Boss.IsValid() || !Sequence) return;
 	USkeletalMeshComponent* Mesh = Boss->GetMesh();
@@ -161,6 +192,7 @@ void AknightRaidIntroDirector::Pose(UAnimSequence* Sequence, float Time)
 	Anim->Sample(Sequence, Time, GetWorld()->GetDeltaSeconds());
 	Mesh->TickAnimation(0.f, false);
 	Mesh->RefreshBoneTransforms();
+	if (Definition->bGroundWalk) Anim->GroundSample(bSnapGround);
 	// This sample runs after the normal mesh tick. Publish it so the rendered pose matches
 	// the head/feet used by the camera on this frame, including physics-blended bosses.
 	Mesh->UpdateBounds();
@@ -237,7 +269,9 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 		else
 		{
 			const float Alpha = (Elapsed - Definition->CloseDuration) / Definition->TravelDuration();
-			Boss->SetActorLocation(FMath::Lerp(WalkStart, FinalTransform.GetLocation(), Alpha), false, nullptr, ETeleportType::TeleportPhysics);
+			FVector Position = FMath::Lerp(WalkStart, FinalTransform.GetLocation(), Alpha);
+			if (Definition->bGroundWalk) Position = GroundWalkPosition(*Boss.Get(), Position);
+			Boss->SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
 			Pose(Definition->Walk, FMath::Fmod(Alpha * EffectiveWalkCycles, 1.f) * Definition->Walk->GetPlayLength());
 		}
 	}
@@ -322,6 +356,7 @@ void AknightRaidIntroDirector::RestoreBoss()
 	USkeletalMeshComponent* Mesh = Boss->GetMesh();
 	Mesh->SetAnimInstanceClass(SavedAnimClass);
 	Mesh->SetAnimationMode(SavedAnimationMode);
+	if (Definition->bGroundWalk) UknightRaidIntroAnimInstance::PrimeCombatGround(*Mesh);
 	Mesh->SetComponentTickEnabled(bSavedMeshTick);
 	Mesh->VisibilityBasedAnimTickOption = SavedVisibilityTickOption;
 	Boss->GetCharacterMovement()->SetMovementMode(SavedMovementMode, SavedCustomMovementMode);
@@ -332,7 +367,9 @@ void AknightRaidIntroDirector::BeginReturn()
 {
 	if (bReturning || !bPlaying) return;
 	bReturning = true; ReturnTime = 0.f;
+	const bool bMovedToEnd = !Boss->GetActorLocation().Equals(FinalTransform.GetLocation(), 1.);
 	Boss->SetActorTransform(FinalTransform, false, nullptr, ETeleportType::TeleportPhysics);
+	if (Definition->bGroundWalk && bMovedToEnd) Pose(Definition->Idle, 0.f, true);
 	if (Voice) Voice->FadeOut(Definition->ReturnDuration, 0.f);
 	if (Fill) ReturnLightIntensity = Fill->Intensity;
 	if (PC.IsValid()) PC->SetViewTargetWithBlend(OriginalView.IsValid() ? OriginalView.Get() : PC->GetPawn(), Definition->ReturnDuration, VTBlend_Cubic, 0.f, true);
