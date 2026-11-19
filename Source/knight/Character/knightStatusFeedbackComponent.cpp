@@ -4,6 +4,8 @@
 #include "AbilitySystemGlobals.h"
 #include "Camera/knightPlayerCameraManager.h"
 #include "Components/MeshComponent.h"
+#include "Components/SkinnedMeshComponent.h"
+#include "Engine/SkinnedAsset.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
@@ -25,6 +27,28 @@ UknightStatusFeedbackComponent::UknightStatusFeedbackComponent()
 	{
 		BaseRimMaterial = BaseRimFinder.Object;
 	}
+	// 흑관 몸통은 각진 망토 면마다 테두리 빛이 얹혀 반들거려 보여서 기본 테두리 빛에서 뺀다.
+	BaseRimExcludedMeshes.Add(TSoftObjectPtr<USkinnedAsset>(FSoftObjectPath(TEXT("/Game/Knights/Parts/Heukgwan/Body/V1/SK_Heukgwan_Body_V1.SK_Heukgwan_Body_V1"))));
+	BaseRimExcludedMeshes.Add(TSoftObjectPtr<USkinnedAsset>(FSoftObjectPath(TEXT("/Game/Knights/Parts/Heukgwan/Body/V2/SK_Heukgwan_Body_V2.SK_Heukgwan_Body_V2"))));
+}
+
+bool UknightStatusFeedbackComponent::IsBaseRimExcluded(const UMeshComponent* Mesh) const
+{
+	const USkinnedMeshComponent* const Skinned = Cast<USkinnedMeshComponent>(Mesh);
+	const USkinnedAsset* const Asset = Skinned ? Skinned->GetSkinnedAsset() : nullptr;
+	if (!Asset)
+	{
+		return false;
+	}
+	const FSoftObjectPath AssetPath(Asset);
+	for (const TSoftObjectPtr<USkinnedAsset>& Excluded : BaseRimExcludedMeshes)
+	{
+		if (Excluded.ToSoftObjectPath() == AssetPath)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool UknightStatusFeedbackComponent::CanTakeOverlay(const UMeshComponent* Mesh)
@@ -204,6 +228,15 @@ void UknightStatusFeedbackComponent::ApplyOverlay()
 		}
 		// 비어 있거나 이 컴포넌트 것만 바꿔 끼운다. 다른 겹치기(파괴 부위 그을림, 슈퍼아머 빛남)는 그대로 둔다.
 		const UMaterialInterface* const Current = Mesh->GetOverlayMaterial();
+		// 기본 테두리 빛을 빼는 메시: 넣지 않고, 이미 들어가 있으면 걷어 낸다(장비를 바꿔 입은 경우).
+		if (Wanted == BaseRimInstance && IsBaseRimExcluded(Mesh))
+		{
+			if (Current == BaseRimInstance)
+			{
+				Mesh->SetOverlayMaterial(nullptr);
+			}
+			continue;
+		}
 		if (Current != Wanted && (!Current || Current == OverlayInstance || Current == BaseRimInstance))
 		{
 			Mesh->SetOverlayMaterial(Wanted);
