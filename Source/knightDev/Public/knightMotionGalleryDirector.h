@@ -355,6 +355,13 @@ private:
 	 * - ShowcaseWeaponMesh=<스태틱 메시 경로>: 오른손(weapon_r)에 붙은 무기 메시를 이것으로 바꾼다(손잡이를 고친 시험 메시).
 	 */
 	void ApplyShowcaseSetupTags(APawn& Pawn) const;
+	/**
+	 * 나이트 태그로 어빌리티를 바꿔 끼운다(적용 전·후 비교 전시용). 어빌리티를 받은 뒤(Starting 단계) 한 번 부른다.
+	 * - ShowcaseAbility=<바꿀 어빌리티 클래스 이름>><새 어빌리티 클래스 경로>
+	 *   예) ShowcaseAbility=GA_Knight_RunAttack_C>/Game/Knight/Abilities/Compare/GA_Knight_RunAttack_RateFix.GA_Knight_RunAttack_RateFix_C
+	 *   같은 레벨·입력 태그(동적 태그)를 그대로 옮겨 새 클래스로 다시 준다.
+	 */
+	void SwapShowcaseAbilities(APawn& Pawn) const;
 	/** 가장 가까운 살아 있는 몬스터(플레이어용 허수아비는 뺀다). */
 	AActor* FindNearestMonster(const FVector& From) const;
 	void TickMonsters();

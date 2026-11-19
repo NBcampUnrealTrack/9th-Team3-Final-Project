@@ -36,7 +36,7 @@ namespace
 }
 
 TSharedPtr<FknightMechAttackTiming> FknightMechAttackTiming::Start(UAnimInstance* AnimInstance, UAnimMontage* InMontage, float InBaseRate,
-	const FknightMechTimingSettings& InSettings, bool bTwoHanded, float InCameraKickScale)
+	const FknightMechTimingSettings& InSettings, bool bTwoHanded, float InCameraKickScale, bool bInKeepPlayRateWindows)
 {
 	if (!InSettings.bEnabled || CVarMechTiming.GetValueOnGameThread() == 0 || !AnimInstance || !InMontage || InBaseRate <= 0.f
 		|| !AnimInstance->Montage_IsPlaying(InMontage))
@@ -75,6 +75,7 @@ TSharedPtr<FknightMechAttackTiming> FknightMechAttackTiming::Start(UAnimInstance
 	Timing->BurstRate = InSettings.BurstRate * (bTwoHanded ? InSettings.TwoHandedBurstScale : 1.f);
 	Timing->bTwoHandedStance = bTwoHanded;
 	Timing->CameraKickScale = FMath::Max(0.f, InCameraKickScale);
+	Timing->bKeepPlayRateWindows = bInKeepPlayRateWindows;
 	Timing->Phase = EPhase::Windup;
 	Timing->SetRate(InSettings.WindupRate);
 	TWeakPtr<FknightMechAttackTiming> Weak = Timing;
@@ -120,12 +121,24 @@ bool FknightMechAttackTiming::IsStillPlaying() const
 	return AnimInstance && PlayingMontage && AnimInstance->Montage_IsPlaying(PlayingMontage);
 }
 
-void FknightMechAttackTiming::SetRate(float Factor) const
+void FknightMechAttackTiming::SetRate(float Factor)
 {
-	if (IsStillPlaying())
+	if (!IsStillPlaying())
 	{
-		Anim->Montage_SetPlayRate(Montage.Get(), BaseRate * Factor);
+		return;
 	}
+	UAnimMontage* const PlayingMontage = Montage.Get();
+	if (bKeepPlayRateWindows && AppliedFactor > KINDA_SMALL_NUMBER)
+	{
+		// 지금 속도에는 그 사이 시작한 Knight Play Rate 구간 배율이 곱해져 있다. 단계 배율만 바꿔 그 배율을 남긴다
+		// (구간이 끝날 때 나누는 것과 짝이 맞는다).
+		Anim->Montage_SetPlayRate(PlayingMontage, Anim->Montage_GetPlayRate(PlayingMontage) * Factor / AppliedFactor);
+	}
+	else
+	{
+		Anim->Montage_SetPlayRate(PlayingMontage, BaseRate * Factor);
+	}
+	AppliedFactor = Factor;
 }
 
 bool FknightMechAttackTiming::Tick(float DeltaRealTime)
