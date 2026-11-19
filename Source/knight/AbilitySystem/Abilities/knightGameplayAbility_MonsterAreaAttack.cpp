@@ -533,6 +533,10 @@ bool UknightGameplayAbility_MonsterAreaAttack::IsInsideCone(const AActor& Avatar
 	const FVector Origin = Aim.TransformPosition(ConeOrigin);
 	const FVector Delta = Point - Origin;
 	const float Dist2D = Delta.Size2D();
+	if (ConeTravelSpeed > 0.f && Dist2D - TargetRadius > ConeTravelSpeed * FMath::Max(Elapsed - WindupTime, 0.f))
+	{
+		return false;
+	}
 	if (Dist2D <= TargetRadius + UE_KINDA_SMALL_NUMBER)
 	{
 		return true;
@@ -596,6 +600,11 @@ FTransform UknightGameplayAbility_MonsterAreaAttack::GetAimTransform(const AActo
 	if (!FMath::IsNearlyZero(AimYaw))
 	{
 		Transform.SetRotation(Transform.GetRotation() * FQuat(FVector::UpVector, FMath::DegreesToRadians(AimYaw)));
+		if (ConeTravelSpeed > 0.f)
+		{
+			// 조준각은 입에서 잰 각도다. 불줄기와 판정 중심도 몸 중심이 아니라 입 주위로 회전시킨다.
+			Transform.AddToTranslation(Avatar.GetActorTransform().TransformPosition(ConeOrigin) - Transform.TransformPosition(ConeOrigin));
+		}
 	}
 	return Transform;
 }
