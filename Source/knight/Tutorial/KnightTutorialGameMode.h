@@ -10,6 +10,9 @@ class UKnightTutorialEntrance;
 class UknightRaidFinishPresentation;
 class AknightMonsterCharacterBase;
 class ATriggerBox;
+class USoundBase;
+class UGameplayAbility;
+enum class EKnightTutorialNotice : uint8;
 
 enum class EKnightLesson : uint8
 {
@@ -44,7 +47,8 @@ public:
 
 private:
 	void FinishEntrance();
-	void ShowLessonPopup();
+	void ShowLessonPopup(EKnightTutorialNotice Notice);
+	UFUNCTION() void HandleGuardWindup(TSubclassOf<UGameplayAbility> AttackClass, FName Point);
 	void StartPractice();
 	void CloseLessonPopup(bool bReturnInput);
 	bool CanReleaseLessonPause() const { return !IsLessonPopupOpen(); }
@@ -63,6 +67,12 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Finish")
 	FknightRaidFinishSettings FinishSettings;
 
+	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Audio")
+	TObjectPtr<USoundBase> ExplorationMusic;
+
+	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Audio")
+	TObjectPtr<USoundBase> CombatMusic;
+
 	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Practice", meta=(ClampMin="1", Units="cm/s"))
 	float PracticeWalkSpeed = 155.f;
 	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Practice", meta=(ClampMin="1", Units="cm"))
@@ -72,6 +82,8 @@ private:
 
 	EKnightLesson Lesson = EKnightLesson::Tunnel;
 	bool bNeedsBriefing = false;
+	bool bGuardGuideShown = false;
+	bool bGroggyGuideShown = false;
 	bool bCursorBeforeBriefing = false;
 	bool bRestarting = false;
 	TOptional<float> PreviousWalkSpeed;

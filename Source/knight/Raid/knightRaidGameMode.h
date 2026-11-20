@@ -119,6 +119,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<AknightRaidIntroTrigger> EntranceTrigger;
 	TArray<FknightRaidBossHold> HeldBosses;
 	FTransform EntranceCombatTransform;
+	FTimerHandle EntranceLandingRetry;
+	bool ResolvePlayerFacingLanding(const AknightCharacter& Player, const AknightMonsterCharacterBase& Boss);
+	void RetryEntranceLanding();
 	bool bEntranceConsumed = false;
 	void HandleEntranceDone();
 	void StopEntrance();

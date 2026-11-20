@@ -20,6 +20,8 @@ class KNIGHT_API UknightAnimNotify_MeleeArea : public UAnimNotify
 	GENERATED_BODY()
 
 public:
+	const FVector& GetAreaOffset() const { return Offset; }
+	float GetAreaRadius() const { return Radius; }
 	virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
 	virtual FString GetNotifyName_Implementation() const override;
 

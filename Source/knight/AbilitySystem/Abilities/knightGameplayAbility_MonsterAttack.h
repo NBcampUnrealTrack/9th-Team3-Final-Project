@@ -7,6 +7,7 @@
 #include "knightGameplayAbility_MonsterAttack.generated.h"
 
 class UAbilityTask_Repeat;
+class ACharacter;
 struct FknightMeleeHitParams;
 
 class UAbilitySystemComponent;
@@ -142,14 +143,17 @@ public:
 
 	const FknightMonsterAttackSelection& GetSelection() const { return Selection; }
 
+	/** At a tutorial windup cue, can the upcoming hit reach the defender at its current position? */
+	virtual bool PredictGuardContact(const ACharacter& Defender) const { return false; }
+
 	/** 공격 판정이 없는 이동 행동(옆걸음, 물러나기)이면 false. 공중 턴의 공격 횟수에 세지 않는다. */
 	virtual bool CountsAsAttack() const { return true; }
 
 	/**
-	 * 원거리 견제 공격인가: Ability.Attack.Ranged이고 Ability.Attack.Approach가 아닌 공격(브레스, 바위 던지기).
+	 * 원거리 견제로 집계하는가. 기본은 Ability.Attack.Ranged이고 Ability.Attack.Approach가 아닌 공격이다.
 	 * 몬스터 정의의 MaxRangedAttackStreak만큼 잇달아 쓰면 다가갈 때까지 고르지 않는다.
 	 */
-	bool IsRangedHarass() const;
+	virtual bool IsRangedHarass() const;
 
 	/**
 	 * 몬스터 몸에서 Target으로 가는 선(위에서 본)을 땅에 선 기믹 바위가 가로막는가. 막혔으면 그 바위를 오염시킨다

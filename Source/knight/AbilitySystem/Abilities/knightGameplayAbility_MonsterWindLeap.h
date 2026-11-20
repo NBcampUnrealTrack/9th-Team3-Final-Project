@@ -33,6 +33,9 @@ class KNIGHT_API UknightGameplayAbility_MonsterWindLeap : public UknightGameplay
 public:
 	UknightGameplayAbility_MonsterWindLeap(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	// 근접 거리에서 고르지만, 발동하면 역풍으로 거리를 벌리고 브레스로 견제한다.
+	virtual bool IsRangedHarass() const override { return true; }
+
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

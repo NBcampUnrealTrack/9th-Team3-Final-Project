@@ -13,6 +13,8 @@
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "NiagaraFunctionLibrary.h"
+#include "NiagaraComponent.h"
+#include "TimerManager.h"
 
 void UknightAnimNotify_GroundImpact::Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
@@ -87,8 +89,13 @@ void UknightAnimNotify_GroundImpact::Notify(USkeletalMeshComponent* MeshComp, UA
 		const float OwnerYaw = MeshComp->GetOwner() ? MeshComp->GetOwner()->GetActorRotation().Yaw : 0.f;
 		if (Debris)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Debris, Epicenter, FRotator(0.f, OwnerYaw, 0.f), FVector(DebrisScale), true, true,
-				ENCPoolMethod::AutoRelease);
+			// 지속형 파편도 내려찍은 순간에만 방출하고, 이미 튄 입자는 원래 수명까지 보여 준다.
+			if (UNiagaraComponent* Particles = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Debris, Epicenter,
+				FRotator(0.f, OwnerYaw, 0.f), FVector(DebrisScale), true, true, ENCPoolMethod::None))
+			{
+				FTimerHandle Timer;
+				World->GetTimerManager().SetTimer(Timer, Particles, &UNiagaraComponent::Deactivate, 0.25f, false);
+			}
 		}
 		if (Decal && World->IsGameWorld())
 		{

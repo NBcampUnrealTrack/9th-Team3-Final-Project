@@ -290,6 +290,7 @@ void UknightGameplayAbility_MonsterReaction::StartHold()
 		return;
 	}
 	bHoldStarted = true;
+	HoldStartedAt = GetWorld()->GetTimeSeconds();
 	if (ActiveHoldMontage)
 	{
 		UAbilityTask_PlayMontageAndWait* const HoldTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, TEXT("Hold"), ActiveHoldMontage);
@@ -305,6 +306,18 @@ void UknightGameplayAbility_MonsterReaction::StartHold()
 		ShockwaveDelay->OnFinish.AddDynamic(this, &ThisClass::HandleShockwave);
 		ShockwaveDelay->ReadyForActivation();
 	}
+}
+
+float UknightGameplayAbility_MonsterReaction::GetKnockdownPoseTimeRemaining(FName PoseSection) const
+{
+	const auto* ASC = GetAbilitySystemComponentFromActorInfo();
+	if (!bStateTagApplied || StateTag != knightGameplayTags::State_HitReact_Knockdown || !bHoldStarted ||
+		!ActiveHoldMontage || !ASC || ASC->GetCurrentMontage() != ActiveHoldMontage ||
+		ASC->GetCurrentMontageSectionName() != PoseSection)
+	{
+		return 0.f;
+	}
+	return FMath::Max(0.f, HoldTime - float(GetWorld()->GetTimeSeconds() - HoldStartedAt));
 }
 
 namespace knightMonsterReaction

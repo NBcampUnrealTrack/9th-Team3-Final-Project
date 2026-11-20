@@ -39,10 +39,29 @@ class KNIGHT_API UknightTutorialMonsterComponent : public UActorComponent
 public:
 	UknightTutorialMonsterComponent();
 
+	/** 등장·브리핑 단계: 무적 + AI/공격 정지 + LastStand 비활성. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Tutorial")
 	void PrepareForBriefing();
-	void BeginFreePractice();
+
+	/** 가이드 전투 단계(카운터·약공격 콤보·그로기·차지 등): 무적 해제 + LastStand 활성(HP >= 1 유지, OnResolvedPlayerHit 정상 발화, 조기 탈진/분노 차단). */
+	UFUNCTION(BlueprintCallable, Category="Knight|Tutorial")
+	void BeginGuidedPractice();
+
+	/** 자유전투 단계 전환. bEnableLastStand가 true면 HP 1 도달 시 탈진(OnExhausted) → FinishAbilityClass 마무리(OnDied) 흐름을 켠다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Tutorial")
+	void BeginFreePractice(bool bEnableLastStand = false);
+
 	void EngagePlayer(APawn& Player);
+
+	UFUNCTION(BlueprintPure, Category="Knight|Tutorial")
 	bool IsGuidedPractice() const { return bGuidedPractice; }
+
+	UFUNCTION(BlueprintPure, Category="Knight|Tutorial")
+	bool IsBriefingInvulnerable() const { return bBriefingInvulnerable; }
+
+	UFUNCTION(BlueprintPure, Category="Knight|Tutorial")
+	bool IsLastStandEnabled() const { return bLastStand; }
+
 	bool HasConfirmedFinisher() const { return bFinishing; }
 	void HoldKnockdown(bool bHold) { bHoldKnockdown = bHold; }
 	bool ShouldHoldKnockdown() const { return bHoldKnockdown; }
@@ -135,6 +154,7 @@ public:
 
 	/** 몽타주 노티파이가 부른다. */
 	void NotifyPausePoint(FName Point);
+	inline static const FName GuardWindup = TEXT("GuardWindup");
 	inline static const FName BeforeAreaImpact = TEXT("BeforeAreaImpact");
 
 protected:
@@ -162,6 +182,7 @@ private:
 	AknightMonsterCharacterBase* GetMonster() const;
 	UAbilitySystemComponent* GetASC() const;
 	void ApplyAllowTags(const FGameplayTagContainer& Tags);
+	void SetBriefingInvulnerable(bool bInvulnerable);
 	void BindPlayer();
 
 	void HandleAbilityActivated(UGameplayAbility* Ability);
@@ -194,6 +215,8 @@ private:
 	FDelegateHandle EnragedHandle;
 
 	bool bGuidedPractice = false;
+	bool bBriefingInvulnerable = false;
+	bool bAppliedBriefingInvulnerableTag = false;
 	bool bHoldKnockdown = false;
 	bool bFinishing = false;
 	bool bAIEnabled = true;

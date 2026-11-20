@@ -135,6 +135,7 @@ void UknightTutorialMonsterComponent::TickComponent(float DeltaTime, ELevelTick 
 		EnragedHandle = ASC->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &ThisClass::HandleEnragedChanged);
 		ApplyAllowTags(bGuidedPractice ? FGameplayTagContainer() : AttackAllowTags);
+		SetBriefingInvulnerable(bBriefingInvulnerable);
 		SetAIEnabled(bAIEnabled);
 		// The map can configure the encounter before the ASC has finished initialization.
 		SetLastStandEnabled(bLastStandConfigured ? bLastStand : bLastStandOnStart);
@@ -356,24 +357,54 @@ void UknightTutorialMonsterComponent::HandleEnragedChanged(const FGameplayTag Ta
 	}
 }
 
+void UknightTutorialMonsterComponent::SetBriefingInvulnerable(bool bInvulnerable)
+{
+	bBriefingInvulnerable = bInvulnerable;
+	if (UAbilitySystemComponent* const ASC = GetASC())
+	{
+		if (bBriefingInvulnerable && !bAppliedBriefingInvulnerableTag)
+		{
+			ASC->AddLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+			bAppliedBriefingInvulnerableTag = true;
+		}
+		else if (!bBriefingInvulnerable && bAppliedBriefingInvulnerableTag)
+		{
+			ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+			bAppliedBriefingInvulnerableTag = false;
+		}
+	}
+}
+
 void UknightTutorialMonsterComponent::PrepareForBriefing()
 {
-	if (bGuidedPractice) return;
 	bGuidedPractice = true;
 	SetAIEnabled(false);
 	SetAllowedAttacks({});
 	SetLastStandEnabled(false);
-	if (auto* ASC = GetASC()) ASC->AddLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+	SetBriefingInvulnerable(true);
 }
 
-void UknightTutorialMonsterComponent::BeginFreePractice()
+void UknightTutorialMonsterComponent::BeginGuidedPractice()
 {
-	if (!bGuidedPractice) return;
+	bGuidedPractice = true;
+	SetBriefingInvulnerable(false);
+	SetAIEnabled(false);
+	SetAllowedAttacks({});
+	SetLastStandEnabled(true);
+}
+
+void UknightTutorialMonsterComponent::BeginFreePractice(bool bEnableLastStand)
+{
+	const bool bWasGuided = bGuidedPractice;
 	bGuidedPractice = false;
-	if (auto* ASC = GetASC()) ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+	SetBriefingInvulnerable(false);
+	SetLastStandEnabled(bEnableLastStand);
 	AllowAllAttacks();
-	// The tunnel cinematic has already played the first-encounter roar.
-	if (auto* Monster = GetMonster()) Monster->MarkEntrancePresented();
+	if (bWasGuided)
+	{
+		// The tunnel cinematic has already played the first-encounter roar.
+		if (auto* Monster = GetMonster()) Monster->MarkEntrancePresented();
+	}
 }
 
 void UknightTutorialMonsterComponent::EngagePlayer(APawn& Player)
@@ -393,6 +424,22 @@ void UknightTutorialMonsterComponent::NotifyResolvedDamage(const FGameplayEffect
 	if (!Ability) Ability = Spec.GetEffectContext().GetAbility();
 	const bool bWasExhausted = bExhaustedForFinish;
 	OnResolvedPlayerHit.Broadcast(Ability, Damage);
+	if (bGuidedPractice)
+	{
+		// 가이드 중 HP가 1에 고정되면 다음 타격에서 NewHealth == OldHealth가 되어 OnDamaged(피격 움찔)가
+		// 건너뛰어질 수 있다. 체력이 1 이하로 내려가면 최소 2(MaxHealth 이하)로 유지해 피격 반응을 보장한다.
+		if (UAbilitySystemComponent* const ASC = GetASC())
+		{
+			const float MaxHealth = ASC->GetNumericAttribute(UknightCoreAttributeSet::GetMaxHealthAttribute());
+			const float GuidedFloor = FMath::Min(MaxHealth, 2.f);
+			const float Health = ASC->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute());
+			if (Health < GuidedFloor)
+			{
+				ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), GuidedFloor);
+			}
+		}
+		return;
+	}
 	if (bWasExhausted && (!FinishAbilityClass || (Ability && Ability->IsA(FinishAbilityClass))))
 	{
 		bFinishing = true;

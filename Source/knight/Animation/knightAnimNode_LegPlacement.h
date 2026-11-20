@@ -34,6 +34,8 @@ struct KNIGHT_API FknightLegPlacementLeg
 	TArray<FBoneReference> ContactBones;
 	/** 캡슐 바닥(애니메이션이 가정한 평지) 대비 발밑 지면 높이. 월드 cm, 보간된 값. */
 	float Offset = 0.f;
+	/** Height under the current sampled footprint; the body follows its filtered Offset. */
+	float SoleGroundOffset = 0.f;
 	bool bChainValid = false;
 
 	/** 접지 커브 이름 "FootLock_<발 뼈>". 값이 1(섞인 포즈가 모두 디딤)일 때 발이 땅에 닿은 것으로 본다. */
@@ -227,15 +229,19 @@ struct KNIGHT_API FAnimNode_knightLegPlacement : public FAnimNode_SkeletalContro
 	//~ FAnimNode_Base
 	virtual bool HasPreUpdate() const override { return true; }
 	virtual void PreUpdate(const UAnimInstance* InAnimInstance) override;
+	/** Sample the current pose without carrying terrain offsets across a shot cut. */
+	void SampleGround(const UAnimInstance* InAnimInstance, bool bSnap);
+	/** For a sampled pose, trace its toe footprint before solving, and keep the authored swing in XY. */
+	bool bUseSampledFootprint = false;
 
 	//~ FAnimNode_SkeletalControlBase
 	virtual void UpdateInternal(const FAnimationUpdateContext& Context) override;
 	virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
 	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones) override;
 
-private:
 	virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
 
+private:
 	/** 고정을 풀고, 지금 보이는 발 위치에서 애니메이션 위치까지의 거리로 풀기 시간을 정한다. */
 	void BeginFootRelease(FknightLegPlacementLeg& Leg, const FVector& AnimFootWorld, double Lift);
 
