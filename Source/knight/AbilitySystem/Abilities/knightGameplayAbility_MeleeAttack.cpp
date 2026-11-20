@@ -8,6 +8,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_StanceSwitch.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/knightAnimNotifyState_GameplayTagWindow.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Combat/knightGroggyFeedbackComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -416,6 +417,28 @@ void UknightGameplayAbility_MeleeAttack::StartAttack()
 	MontageTask->ReadyForActivation();
 	// (2026-10-20) 기계식 타이밍: 준비 끝 락 → 모터 버스트 → 판정 끝 스톱.
 	StartMechTiming(Montage, Rate);
+	// 콤보 창이 닫히면 콤보를 끊는다(bBreakComboAfterWindow). 창 시작은 몽타주의 Window.Combo 노티파이에서 읽는다.
+	StopComboWindowWatch();
+	if (bBreakComboAfterWindow && Montage)
+	{
+		ComboWindowStart = -1.f;
+		for (const FAnimNotifyEvent& Event : Montage->Notifies)
+		{
+			const UknightAnimNotifyState_GameplayTagWindow* const Window = Cast<UknightAnimNotifyState_GameplayTagWindow>(Event.NotifyStateClass);
+			if (Window && Window->GetTag() == knightGameplayTags::Window_Combo)
+			{
+				ComboWindowStart = Event.GetTriggerTime();
+				break;
+			}
+		}
+		UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+		if (ASC && ComboWindowStart >= 0.f)
+		{
+			ComboWatchMontage = Montage;
+			ComboWindowTagHandle = ASC->RegisterGameplayTagEvent(knightGameplayTags::Window_Combo, EGameplayTagEventType::NewOrRemoved)
+				.AddUObject(this, &ThisClass::OnComboWindowTagChanged);
+		}
+	}
 	if (AActor* const Avatar = GetAvatarActorFromActorInfo())
 	{
 		if (UknightGroggyFeedbackComponent* const Feedback = Avatar->FindComponentByClass<UknightGroggyFeedbackComponent>())
@@ -825,10 +848,12 @@ void UknightGameplayAbility_MeleeAttack::EndAbility(const FGameplayAbilitySpecHa
 		}
 	}
 	// 다음 단계로 교체되거나 피격 등으로 캔슬된 경우가 아니라, 정상적으로 끝난 공격만 콤보 유예를 준다.
-	if (!bWasCancelled && IsActive())
+	// 콤보 창이 이미 닫혔으면(bBreakComboAfterWindow) 유예도 주지 않는다 → 끝난 직후 누르면 1타.
+	if (!bWasCancelled && IsActive() && !bComboWindowClosed)
 	{
 		KeepComboStepTags();
 	}
+	StopComboWindowWatch();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
@@ -859,6 +884,43 @@ void UknightGameplayAbility_MeleeAttack::KeepComboStepTags()
 	{
 		ASC->RemoveLooseGameplayTags(Tags);
 	}), ComboGraceTime, false);
+}
+
+void UknightGameplayAbility_MeleeAttack::OnComboWindowTagChanged(const FGameplayTag Tag, const int32 NewCount)
+{
+	if (NewCount > 0 || bComboWindowClosed || !IsActive())
+	{
+		return;
+	}
+	// 이번 몽타주가 자기 콤보 창 시작을 지났을 때만 '닫힘'이다. 시작 직후 앞 단계 창이 빠지는 것은 무시한다.
+	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	UAnimInstance* const Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	UAnimMontage* const Montage = ComboWatchMontage.Get();
+	if (!Anim || !Montage || !Anim->Montage_IsPlaying(Montage) || Anim->Montage_GetPosition(Montage) < ComboWindowStart)
+	{
+		return;
+	}
+	if (UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		ASC->AddLooseGameplayTag(knightGameplayTags::Window_ComboClosed);
+		bComboWindowClosed = true;
+	}
+}
+
+void UknightGameplayAbility_MeleeAttack::StopComboWindowWatch()
+{
+	UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+	if (ASC && ComboWindowTagHandle.IsValid())
+	{
+		ASC->RegisterGameplayTagEvent(knightGameplayTags::Window_Combo, EGameplayTagEventType::NewOrRemoved).Remove(ComboWindowTagHandle);
+	}
+	ComboWindowTagHandle.Reset();
+	ComboWatchMontage.Reset();
+	if (bComboWindowClosed && ASC)
+	{
+		ASC->RemoveLooseGameplayTag(knightGameplayTags::Window_ComboClosed);
+	}
+	bComboWindowClosed = false;
 }
 
 void UknightGameplayAbility_MeleeAttack::OnMontageFinished()

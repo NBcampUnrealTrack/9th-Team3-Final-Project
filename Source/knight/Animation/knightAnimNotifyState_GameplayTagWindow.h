@@ -20,6 +20,9 @@ public:
 	virtual void NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
 	virtual FString GetNotifyName_Implementation() const override;
 
+	/** 이 창이 붙이는 태그(예: 근접 공격이 몽타주의 Window.Combo 시작을 찾을 때). */
+	const FGameplayTag& GetTag() const { return Tag; }
+
 protected:
 	UPROPERTY(EditAnywhere, Category="Window", meta=(Categories="Window,State"))
 	FGameplayTag Tag;

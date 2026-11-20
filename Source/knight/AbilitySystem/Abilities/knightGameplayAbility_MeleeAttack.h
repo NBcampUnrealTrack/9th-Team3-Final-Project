@@ -344,6 +344,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Combo")
 	FGameplayTagContainer ComboLinkBlockedTags;
 
+	/**
+	 * 콤보 창(Window.Combo)이 닫히면 콤보를 끊는다.
+	 * 끄면 콤보 창이 닫혀도 몽타주가 끝날 때까지 다음 단계가 나간다. 그래서 칼을 내리는 중에 누르면 칼을 휙 돌려 다음 타로 이었다.
+	 * 켜면 이 공격의 콤보 창이 닫힌 뒤 공격이 끝날 때까지 Window.ComboClosed 태그를 붙이고, 콤보 유예(ComboGraceTime)도 주지 않는다.
+	 * GA 설정과 같이 쓴다:
+	 *   - 다음 단계(2~4타)는 ActivationBlockedTags에 Window.ComboClosed를 넣어 막는다.
+	 *   - 1타는 ComboLinkFromTags에 Window.ComboClosed를 넣는다. 그러면 꼬리에서 누를 때 1타부터 새로 시작한다.
+	 *     1타 첫 자세는 기본 자세라, 칼을 내리던 자세에서 넘어가도 칼을 크게 돌리지 않는다.
+	 *   - 1타는 실행 중 재발동(Retrigger Instanced Ability)도 켠다. 1타 꼬리에서 누르면 지금 1타를 끝내고 새 1타로 시작한다.
+	 *     창이 닫히기 전에는 자기 단계 태그(Combo.Greatsword.1)에 막혀 재발동되지 않고 2타가 나간다.
+	 * 콤보 창이 없는 몽타주는 영향이 없다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Combo")
+	bool bBreakComboAfterWindow = false;
+
 	/** 콤보 이어받기(ComboLinkFromTags)가 걸려 있으면 막는 태그를 ComboLinkBlockedTags로 바꿔 본다. 아니면 기본 검사. */
 	virtual bool DoesAbilitySatisfyTagRequirements(const UAbilitySystemComponent& AbilitySystemComponent,
 		const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr,
@@ -355,6 +370,20 @@ private:
 
 	/** ComboGraceTime 동안 콤보 단계 태그를 루즈 태그로 남긴다. */
 	void KeepComboStepTags();
+
+	/**
+	 * bBreakComboAfterWindow: Window.Combo가 모두 빠질 때 이 공격 몽타주가 자기 콤보 창 시작을 지났으면 창이 닫힌 것으로 보고
+	 * Window.ComboClosed를 붙인다. 앞 단계 몽타주의 창이 늦게 빠지는 것(이번 공격 시작 직후)은 몽타주 위치로 걸러 낸다.
+	 */
+	void OnComboWindowTagChanged(const FGameplayTag Tag, int32 NewCount);
+	/** 위 감시를 풀고, 붙인 Window.ComboClosed를 뗀다. */
+	void StopComboWindowWatch();
+	FDelegateHandle ComboWindowTagHandle;
+	TWeakObjectPtr<UAnimMontage> ComboWatchMontage;
+	/** 이번 몽타주의 콤보 창 시작(몽타주 초). */
+	float ComboWindowStart = 0.f;
+	/** Window.ComboClosed를 붙였는지(콤보 창이 닫힘). */
+	bool bComboWindowClosed = false;
 
 	UFUNCTION()
 	void OnMontageFinished();

@@ -117,6 +117,8 @@ namespace knightGameplayTags
 
 	// 애니메이션 구간
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Combo);
+	// 공격의 콤보 창이 닫힌 뒤(칼을 내리는 꼬리). UknightGameplayAbility_MeleeAttack::bBreakComboAfterWindow 참고.
+	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_ComboClosed);
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_Cancel);
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_AttackCancel);
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Window_MeleeTrace);
