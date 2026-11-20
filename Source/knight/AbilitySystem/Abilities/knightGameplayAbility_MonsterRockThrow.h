@@ -5,6 +5,7 @@
 #include "Monster/knightMonsterCrystal.h"
 #include "knightGameplayAbility_MonsterRockThrow.generated.h"
 
+class AknightMonsterCharacterBase;
 class UAnimMontage;
 class USoundBase;
 
@@ -17,7 +18,7 @@ class USoundBase;
  * - 시간 순서: LiftTime 뭉치기 시작 → (Form.FormTime) 조준·흔들림 → LaunchTime - FlashTime 섬광·조준 고정 → LaunchTime 발사.
  * - 착지 예상 지점은 그리지 않는다. 흔들림과 섬광, 예고음으로 읽는다.
  * - 발사 전에 공격이 끊기면 바위는 부서져 사라진다.
- * - 던진 바위는 MaxThrownRocks개까지 남는다. 넘으면 가장 오래된 바위가 부서진다.
+ * - 상한에 도달하면 발사 후 착지한 바위 중 정상 바위, 오염 바위 순으로 오래된 것부터 회수한다.
  * - 시각은 몬스터 시간(히트스톱 반영)으로 잰다.
  */
 UCLASS()
@@ -28,6 +29,10 @@ class KNIGHT_API UknightGameplayAbility_MonsterRockThrow : public UknightGamepla
 public:
 	UknightGameplayAbility_MonsterRockThrow(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	virtual float GetSelectionWeight(const FknightMonsterAttackContext& Context) const override;
+	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -88,9 +93,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Rock")
 	FknightThrownRockImpact Impact;
 
-	/** 던진 바위가 동시에 남는 수. 넘으면 가장 오래된 던진 바위가 부서진다. */
+	/** 뭉치거나 날아가는 바위를 포함한 투척 바위의 동시 상한. */
 	UPROPERTY(EditDefaultsOnly, Category="Rock", meta=(ClampMin=1))
 	int32 MaxThrownRocks = 3;
+
+	/** 전체 바위 상한. 다시 솟아날 맵 배치 바위의 자리도 센다. 0이면 투척 바위 상한만 적용한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock", meta=(ClampMin=0))
+	int32 MaxTotalActiveRocks = 0;
 
 	/** 던진 바위가 남아 있는 시간. */
 	UPROPERTY(EditDefaultsOnly, Category="Rock", meta=(ClampMin=0.1, Units="s"))
@@ -104,11 +113,11 @@ private:
 	UFUNCTION()
 	void HandleTick(int32 ActionNumber);
 	void PlayMontage();
-	void Lift();
+	bool Lift();
 	void Flash();
 	void Throw();
-	/** 던진 바위가 상한을 넘지 않게 오래된 것부터 부순다(새로 던질 바위 하나 몫을 비운다). */
-	void TrimThrownRocks() const;
+	/** 새 투척에 필요한 회수 대상을 고른다. 자리를 만들 수 없으면 false다. */
+	bool FindRocksToReclaim(const AknightMonsterCharacterBase& Monster, TArray<AknightMonsterCrystal*>& OutRocks) const;
 	FVector FindGround(const FVector& Location) const;
 
 	TWeakObjectPtr<AknightMonsterCrystal> Rock;
