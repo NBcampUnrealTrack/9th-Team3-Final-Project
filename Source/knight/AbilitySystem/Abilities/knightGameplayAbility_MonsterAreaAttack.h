@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
 #include "Combat/knightCombatTypes.h"
+#include "Monster/knightMonsterGroundFire.h"
 #include "Monster/knightMonsterKnockback.h"
 #include "knightGameplayAbility_MonsterAreaAttack.generated.h"
 
@@ -328,6 +329,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Breath")
 	TObjectPtr<UMaterialInterface> SprayLipOverlay;
 
+	/** 횡쓸기 조준 거리에서 이만큼 안쪽부터 직격과 바닥 화상을 제외한다. 0이면 제외하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Breath", meta=(ClampMin=0, Units="cm"))
+	float SprayInnerSafeInset = 0.f;
+
 	/** 선택 사항. WindupEffect와 같은 때 같은 자리에서 재생하고 첫 타격에 짧게 줄여 끊는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation")
 	TObjectPtr<USoundBase> WindupSound;
@@ -352,6 +357,7 @@ protected:
 
 private:
 	TWeakObjectPtr<UknightAnimNotify_SpawnGroundFX> BreathImpactGroundFX;
+	FknightGroundFireInnerBoundary SprayInnerBoundary;
 	float SprayStartPosition = 0.f;
 	float SprayEndPosition = 0.f;
 	const FTransform* DirectBurstAim = nullptr;

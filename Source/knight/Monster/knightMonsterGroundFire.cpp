@@ -52,7 +52,7 @@ AknightMonsterGroundFire::AknightMonsterGroundFire()
 }
 
 AknightMonsterGroundFire* AknightMonsterGroundFire::SpawnZone(UWorld* World, AActor* Source, const FVector& Location, const FRotator& Rotation,
-	const FknightGroundFireZone& Zone, bool bEnraged)
+	const FknightGroundFireZone& Zone, bool bEnraged, const FknightGroundFireInnerBoundary& InnerBoundary)
 {
 	if (!World || !Source || !Zone.bEnabled || !Zone.Effect)
 	{
@@ -66,6 +66,7 @@ AknightMonsterGroundFire* AknightMonsterGroundFire::SpawnZone(UWorld* World, AAc
 	}
 	Fire->SourceActor = Source;
 	Fire->Settings = Zone;
+	Fire->DamageInnerBoundary = InnerBoundary;
 	Fire->SetLifeSpan(bEnraged && Zone.EnragedDuration > 0.f ? Zone.EnragedDuration : Zone.Duration);
 	Fire->FinishSpawning(FTransform(Rotation, Location));
 	if (Zone.ScorchMaterial && World->GetNetMode() != NM_DedicatedServer)
@@ -145,6 +146,10 @@ void AknightMonsterGroundFire::ApplyEffect()
 			continue;
 		}
 		Done.Add(Target);
+		if (DamageInnerBoundary.Contains(Target->GetActorLocation()))
+		{
+			continue;
+		}
 		UAbilitySystemComponent* const TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
 		if (!TargetASC || TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead)
 			|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable))

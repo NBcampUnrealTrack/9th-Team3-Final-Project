@@ -81,6 +81,7 @@ void UknightGameplayAbility_MonsterAreaAttack::ActivateAbility(const FGameplayAb
 	HitActors.Reset();
 	BreathImpactGroundFX.Reset();
 	BreathImpactPoints.Reset();
+	SprayInnerBoundary = {};
 	SprayStartPosition = SprayEndPosition = 0.f;
 	SprayStartClock = -1.f;
 	if (BreathImpactReach > 0.f && Montage)
@@ -441,11 +442,12 @@ void UknightGameplayAbility_MonsterAreaAttack::OnBreathBurst(USkeletalMeshCompon
 	const FRotator Facing(0.f, Direction.Rotation().Yaw, 0.f);
 	// 이미 방출된 불꽃은 고개가 돌아가거나 몽타주가 끝나도 기존 방향으로 날아간다.
 	FTimerHandle Timer;
-	World->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(Mesh, [Mesh, Notify = BreathImpactGroundFX, Point, Facing, DisabledEmitters = BreathImpactDisabledEmitters]()
+	World->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(Mesh,
+		[Mesh, Notify = BreathImpactGroundFX, Point, Facing, DisabledEmitters = BreathImpactDisabledEmitters, InnerBoundary = SprayInnerBoundary]()
 	{
 		if (const auto* FX = Notify.Get())
 		{
-			FX->SpawnAtGroundHit(Mesh, Point, Facing, DisabledEmitters);
+			FX->SpawnAtGroundHit(Mesh, Point, Facing, DisabledEmitters, InnerBoundary);
 		}
 	}), FMath::Max(Hit.Distance / BreathImpactSpeed, UE_KINDA_SMALL_NUMBER), false);
 }
@@ -621,6 +623,10 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(Radius), Params, HitActors,
 		[this, Avatar, &CoverOrigin](const AActor& Target)
 		{
+			if (DirectBurstAim && SprayInnerBoundary.Contains(Target.GetActorLocation()))
+			{
+				return false;
+			}
 			// 몸 앞에 판정 중심을 둔 근접 범위(덮치기, 붙잡기)는 중심이 바위 너머에 놓일 수 있어 몸 기준으로도 막는다.
 			return IsInsideCone(*Avatar, Target.GetActorLocation()) && !IsCoveredByCrystal(CoverOrigin, Target)
 				&& !(bCrystalCover && ConeHalfAngle <= 0.f && IsBlockedByRock(Target));
@@ -1019,6 +1025,12 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweepArc(AknightMonsterC
 		AimSweepArcCenter = ToTarget.IsNearlyZero() ? Monster.GetActorRotation().Yaw : ToTarget.Rotation().Yaw;
 		bHasAimSweepArcPoint = Target != nullptr;
 		AimSweepArcPoint = Target ? Target->GetActorLocation() : FVector::ZeroVector;
+		if (Target && SprayInnerSafeInset > 0.f && SprayEndPosition > SprayStartPosition && !bCounterSweepApplied)
+		{
+			// 몬스터가 움직여도 이미 나간 불길과 직격이 같은 경계를 쓰도록 조준 시점에 고정한다.
+			const FVector Origin = Monster.GetActorLocation();
+			SprayInnerBoundary = {Origin, FMath::Max(0.0, FVector::Dist2D(Origin, AimSweepArcPoint) - SprayInnerSafeInset)};
+		}
 		if (bCounterSweepApplied)
 		{
 			StopStartTurn();
