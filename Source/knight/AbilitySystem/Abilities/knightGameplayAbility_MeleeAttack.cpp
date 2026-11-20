@@ -151,6 +151,8 @@ void UknightGameplayAbility_MeleeAttack::ActivateAbility(const FGameplayAbilityS
 	bStartupDelayDone = false;
 	// 무작위 몽타주는 칼을 뽑아 스탠스가 정해진 뒤 처음 쓸 때 고른다(GetStanceAttackMontage).
 	bRandomMontageChosen = false;
+	// 앞 공격(예: 4타) 몽타주가 아직 남아 있을 때 발동하면 이음 몽타주를 쓴다. 이 공격 몽타주를 틀기 전에 정한다.
+	LinkedMontageIndex = FindLinkedMontageIndex();
 	ChosenRandomMontage.Reset();
 	bHitCuePlayed = false;
 	if (DrawMontage && !IsWeaponInHand())
@@ -665,9 +667,47 @@ void UknightGameplayAbility_MeleeAttack::StopThrust(int32& ThrustId) const
 	ThrustId = 0;
 }
 
+int32 UknightGameplayAbility_MeleeAttack::FindLinkedMontageIndex() const
+{
+	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	UAnimInstance* const Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	if (!Anim || LinkedMontages.IsEmpty())
+	{
+		return INDEX_NONE;
+	}
+	for (const TObjectPtr<UAnimMontage>& From : LinkFromMontages)
+	{
+		// 블렌드 아웃 중인 것도 찾는다(캔슬로 끊긴 4타는 블렌드 아웃하며 남아 있다).
+		const FAnimMontageInstance* const Instance = From ? Anim->GetInstanceForMontage(From) : nullptr;
+		if (!Instance)
+		{
+			continue;
+		}
+		const float Position = Instance->GetPosition();
+		for (int32 Index = 0; Index < LinkedMontages.Num(); ++Index)
+		{
+			if (Position <= LinkedMontages[Index].FromPositionMax)
+			{
+				return Index;
+			}
+		}
+		return INDEX_NONE;
+	}
+	return INDEX_NONE;
+}
+
 UAnimMontage* UknightGameplayAbility_MeleeAttack::GetStanceAttackMontage() const
 {
 	const bool bOneHanded = !UknightGameplayAbility_StanceSwitch::IsTwoHanded(GetAbilitySystemComponentFromActorInfo());
+	// 앞 공격에서 이어지면 이음 몽타주(앞 공격이 끊기는 자세에서 시작).
+	if (LinkedMontages.IsValidIndex(LinkedMontageIndex))
+	{
+		const FknightLinkedAttackMontage& Link = LinkedMontages[LinkedMontageIndex];
+		if (UAnimMontage* const Linked = bOneHanded ? Link.OneHandedMontage.Get() : Link.Montage.Get())
+		{
+			return Linked;
+		}
+	}
 	// 무작위 목록이 있으면 이번 발동에서 한 번만 고르고(바로 앞에 나온 것은 빼고), 끝날 때까지 같은 몽타주를 준다.
 	if (!bRandomMontageChosen)
 	{
