@@ -17,6 +17,7 @@
 #include "Monster/knightMonsterDefinition.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "System/knightGameplayTags.h"
+#include "Tutorial/KnightTutorialGameMode.h"
 
 namespace knightTutorialMonsterTags
 {
@@ -100,6 +101,7 @@ void UknightTutorialMonsterComponent::BeginPlay()
 
 void UknightTutorialMonsterComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ClearAttackRest();
 	if (UAbilitySystemComponent* const ASC = GetASC())
 	{
 		ASC->AbilityActivatedCallbacks.Remove(ActivatedHandle);
@@ -173,6 +175,10 @@ void UknightTutorialMonsterComponent::BindPlayer()
 void UknightTutorialMonsterComponent::SetAIEnabled(bool bEnabled)
 {
 	bAIEnabled = bEnabled;
+	if (!bEnabled)
+	{
+		ClearAttackRest();
+	}
 	if (bFrozen)
 	{
 		return; // Resume이 bAIEnabled를 보고 다시 맞춘다.
@@ -319,7 +325,58 @@ void UknightTutorialMonsterComponent::HandleAbilityEnded(const FAbilityEndedData
 	CurrentAttack.Reset();
 	CurrentAttackClass = nullptr;
 	bCurrentAttackParried = false;
+	if (!Data.bWasCancelled && !bParried)
+	{
+		StartAttackRest();
+	}
 	OnAttackEnded.Broadcast(Ended, bParried);
+}
+
+void UknightTutorialMonsterComponent::StartAttackRest()
+{
+	if (bGuidedPractice || !bAIEnabled || bFinishing)
+	{
+		return;
+	}
+	const AknightMonsterCharacterBase* const Monster = GetMonster();
+	const UknightMonsterDefinition* const Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
+	UAbilitySystemComponent* const ASC = GetASC();
+	UWorld* const World = GetWorld();
+	const AKnightTutorialGameMode* const TutorialMode = World ? World->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr;
+	if (!TutorialMode || TutorialMode->GetLesson() != EKnightLesson::Battle || !Definition || !ASC || Monster->IsDead())
+	{
+		return;
+	}
+	const float RestTime = ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Phase2)
+		? Definition->Phase2AttackRestTime : Definition->AttackRestTime;
+	if (RestTime <= 0.f)
+	{
+		return;
+	}
+
+	// Recover가 Hold 대신 회전이나 이동을 고르더라도 다음 공격은 같은 대기 시간이 지난 뒤에 시작한다.
+	if (AttackRestASC.Get() != ASC)
+	{
+		ClearAttackRest();
+		ASC->BlockAbilitiesWithTags(FGameplayTagContainer(knightGameplayTags::Ability_Attack));
+		AttackRestASC = ASC;
+	}
+	World->GetTimerManager().SetTimer(AttackRestTimer, this, &ThisClass::ClearAttackRest, RestTime, false);
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: tutorial blocks attacks for %.2fs after attack end."), *Monster->GetName(), RestTime);
+}
+
+void UknightTutorialMonsterComponent::ClearAttackRest()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(AttackRestTimer);
+	}
+	if (UAbilitySystemComponent* const ASC = AttackRestASC.Get())
+	{
+		ASC->UnBlockAbilitiesWithTags(FGameplayTagContainer(knightGameplayTags::Ability_Attack));
+		UE_LOG(LogknightAI, Verbose, TEXT("%s: tutorial clears the attack rest block."), *GetNameSafe(GetOwner()));
+	}
+	AttackRestASC.Reset();
 }
 
 void UknightTutorialMonsterComponent::HandleParried(const FGameplayEventData* Payload)

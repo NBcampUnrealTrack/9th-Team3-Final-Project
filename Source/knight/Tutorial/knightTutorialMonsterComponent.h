@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Engine/TimerHandle.h"
 #include "GameplayTagContainer.h"
 #include "NativeGameplayTags.h"
 #include "knightTutorialMonsterComponent.generated.h"
@@ -184,6 +185,8 @@ private:
 	void ApplyAllowTags(const FGameplayTagContainer& Tags);
 	void SetBriefingInvulnerable(bool bInvulnerable);
 	void BindPlayer();
+	void StartAttackRest();
+	void ClearAttackRest();
 
 	void HandleAbilityActivated(UGameplayAbility* Ability);
 	void HandleAbilityEnded(const FAbilityEndedData& Data);
@@ -204,6 +207,8 @@ private:
 	TWeakObjectPtr<UGameplayAbility> CurrentAttack;
 	TSubclassOf<UGameplayAbility> CurrentAttackClass;
 	bool bCurrentAttackParried = false;
+	TWeakObjectPtr<UAbilitySystemComponent> AttackRestASC;
+	FTimerHandle AttackRestTimer;
 
 	TWeakObjectPtr<const class UknightCoreAttributeSet> BoundPlayerSet;
 	FDelegateHandle PlayerDamagedHandle;
