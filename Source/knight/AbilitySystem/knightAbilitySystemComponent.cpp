@@ -553,6 +553,11 @@ void UknightAbilitySystemComponent::PlayAttackImpactEffects(const FHitResult& Hi
 	}
 }
 
+bool UknightAbilitySystemComponent::CanHeldMoveCancelAttack() const
+{
+	return bHeldMoveCancelsAttackRecovery && !HasMatchingGameplayTag(knightGameplayTags::Window_Combo);
+}
+
 bool UknightAbilitySystemComponent::IsAttackRecoveryDashOnly() const
 {
 	if (!bOnlyDashCancelsAttackRecovery || !HasMatchingGameplayTag(knightGameplayTags::Window_Cancel))

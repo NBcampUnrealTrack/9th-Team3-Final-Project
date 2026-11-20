@@ -1639,13 +1639,15 @@ void UknightGameplayAbility_HeavyAttack::CheckReleaseMoveCancel()
 		return;
 	}
 	// 일반 공격(UknightGameplayAbility_MeleeAttack::CheckMoveCancel)과 같은 규칙: 캔슬 창 밖에서도 새 누름은 추적하고,
-	// 캔슬 창이 열리고 후딜(퀵스텝만 되는 시간)이 지나면 새로 누른 이동 입력으로 해방 모션을 끊는다.
+	// 캔슬 창이 열리고 후딜(퀵스텝만 되는 시간)이 지나면 이동 입력으로 해방 모션을 끊는다.
+	// 누르고 있던 방향키도 끊는다(ASC CanHeldMoveCancelAttack, 해방에는 콤보 창이 없다).
 	ReleaseMovePress.Update(*Character);
 	if (!KnightASC->HasMatchingGameplayTag(knightGameplayTags::Window_Cancel) || KnightASC->IsAttackRecoveryDashOnly())
 	{
 		return;
 	}
-	if (!ReleaseMovePress.HasFreshPress() || Character->GetLastMovementInputVector().IsNearlyZero())
+	if (Character->GetLastMovementInputVector().IsNearlyZero()
+		|| (!ReleaseMovePress.HasFreshPress() && !KnightASC->CanHeldMoveCancelAttack()))
 	{
 		return;
 	}

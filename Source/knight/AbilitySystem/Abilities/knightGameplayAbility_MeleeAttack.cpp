@@ -782,8 +782,14 @@ void UknightGameplayAbility_MeleeAttack::CheckMoveCancel()
 	{
 		return;
 	}
-	// 공격 전부터 누르고 있던 방향키로는 캔슬하지 않는다. 새로 누른 이동 입력만 캔슬한다.
-	if (!MovePress.HasFreshPress() || Character->GetLastMovementInputVector().IsNearlyZero())
+	// 공격 전부터 누르고 있던 방향키는 콤보 창 안에서만 무시한다(새로 누른 이동 입력만 캔슬).
+	// 콤보 창이 닫혀 있으면 누르고 있던 방향키로도 바로 이동한다(ASC CanHeldMoveCancelAttack).
+	if (Character->GetLastMovementInputVector().IsNearlyZero())
+	{
+		return;
+	}
+	const UknightAbilitySystemComponent* const MoveASC = GetKnightAbilitySystemComponentFromActorInfo();
+	if (!MovePress.HasFreshPress() && !(MoveASC && MoveASC->CanHeldMoveCancelAttack()))
 	{
 		return;
 	}
