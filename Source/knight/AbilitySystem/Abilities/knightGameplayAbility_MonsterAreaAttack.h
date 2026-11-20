@@ -247,6 +247,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=10, Units="cm", EditCondition="bAimSweep && bTrackGroundPoint"))
 	float GroundTrackFXStep = 300.f;
 
+	/** 추적이 끝나면 방출을 멈출 큰 불꽃·연기 레이어. 잔불과 그을음은 계속 재생한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation", meta=(EditCondition="bTrackGroundPoint"))
+	TArray<FName> GroundTrackFlameEmitters;
+
 	/**
 	 * 켜면 한 번 맞히는 대신 ActiveTime 동안 TickDamageInterval마다 범위 안 대상에게 틱 피해를 준다. 피격 반응·경직·넉백 없이 체력만 깎는다
 	 * (TickDamageEffect는 지속 효과). ActiveTime 내내 맞으면 HitParams.BaseDamage만큼(같은 피해 계산) 들어간다.
@@ -411,6 +415,7 @@ private:
 	/** bTrackGroundPoint: 지금 불길이 떨어지는 바닥 자리. */
 	FVector GroundTrackPoint = FVector::ZeroVector;
 	FVector LastGroundTrackFXPoint = FVector::ZeroVector;
+	TArray<TWeakObjectPtr<UNiagaraComponent>> GroundTrackEffects;
 	bool bGroundTrackStarted = false;
 	/** bTickDamage: 다음 틱 피해 시각(몬스터 시간). */
 	float NextTickDamageTime = 0.f;
