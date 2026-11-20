@@ -36,6 +36,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "knightCharacter.h"
@@ -61,6 +62,17 @@ struct FPlayableTutorialRun
 	bool bRecord = false;
 	bool bRecordEntrance = false;
 	bool bDeathCheck = false;
+	bool bGroggyCheck = false;
+	bool bCheckGuard = false, bLeaveUnguarded = false, bGuardExclusions = false;
+	int32 ExclusionStep = 0;
+	FVector AttackTestStart;
+	TWeakObjectPtr<UClass> ExclusionAbility;
+	float HealthBeforeWhiff = 0.f;
+	double GuardPausedAt = -1., GuardWorldTime = 0.;
+	float GuardPosition = 0.f;
+	TWeakObjectPtr<UAnimMontage> GuardMontage;
+	bool bGuardClosed = false;
+	bool bLethalGroggyCheck = false;
 	bool bRead = false;
 	bool bLethalHit = false;
 	bool bSentSkip = false;
@@ -84,13 +96,24 @@ struct FPlayableTutorialRun
 	struct FCombatEvidence
 	{
 		TSet<FName> MonsterPatterns;
+		int32 AttackNumber = 0, ShownForAttack = INDEX_NONE;
+		double GuardedAt = -1., DamagedAt = -1.;
+		bool bLaterContact = false;
 		TArray<EknightRaidFinishStage> FinishStages;
 		float LethalElapsed = 0.f;
 		double DeathWorldTime = 0.;
 		int32 HeavyHits = 0;
+		int32 Knockdowns = 0, Recoveries = 0;
+		int32 DownHitsAfterClose = 0;
+		bool bGroggyClosed = false;
 		bool bHeavyKill = false;
+		float LethalPoiseDamage = 0.f;
 	};
 	TSharedRef<FCombatEvidence> Combat = MakeShared<FCombatEvidence>();
+	double GroggyPauseAt = 0., GroggyWorldTime = 0.;
+	float GroggyAnimPosition = 0.f, GroggyTimeRemaining = 0.f;
+	uint64 GroggyClosedFrame = 0;
+	bool bCapturedDown = false, bCapturedGroggyPopup = false, bCapturedSecondDown = false;
 	int64 StartingMoney = 0, QuestGold = 0;
 	int32 DeathShotIndex = 0;
 	double ReportShownAt = -1., BannerAt = -1.;
@@ -220,6 +243,11 @@ struct FPlayableTutorialRun
 		MaxApproachSpeed = NextHintSample = 0.;
 		Last = -1;
 		Combat = MakeShared<FCombatEvidence>();
+		GuardPausedAt = -1.;
+		bGuardClosed = false;
+		GroggyPauseAt = 0.;
+		GroggyClosedFrame = 0;
+		bCapturedDown = bCapturedGroggyPopup = bCapturedSecondDown = false;
 		auto* RaidState = W->GetGameState<AknightRaidGameState>();
 		if (RaidState)
 			RaidState->OnFinishStageChanged.AddLambda([Evidence = Combat](EknightRaidFinishStage Stage)
@@ -234,10 +262,68 @@ struct FPlayableTutorialRun
 			if (Spec && Spec->GetDynamicSpecSourceTags().HasTagExact(knightGameplayTags::InputTag_Attack_Primary)) ++*Count;
 		});
 		auto* ASC = Monster.GetAbilitySystemComponent();
+		if (bCheckGuard)
+		{
+			auto* PlayerASC = Pawn.GetAbilitySystemComponent();
+			const auto RecordContact = [Evidence = Combat, Trainer = TWeakObjectPtr<AActor>(&Monster)](const AActor* Source, bool bGuard)
+			{
+				if (!Trainer.IsValid() || Source != Trainer.Get() || Evidence->ShownForAttack == INDEX_NONE) return;
+				UE_LOG(LogTemp, Display, TEXT("GuardCheck %s contact at world %.4f, attack %d (shown for %d)"),
+					bGuard ? TEXT("guarded") : TEXT("damaged"), Source->GetWorld()->GetTimeSeconds(), Evidence->AttackNumber, Evidence->ShownForAttack);
+				if (Evidence->AttackNumber != Evidence->ShownForAttack) Evidence->bLaterContact = true;
+				else
+				{
+					double& At = bGuard ? Evidence->GuardedAt : Evidence->DamagedAt;
+					if (At < 0.) At = Source->GetWorld()->GetTimeSeconds();
+				}
+			};
+			for (const FGameplayTag Event : {knightGameplayTags::Event_Guarded.GetTag(), FGameplayTag::RequestGameplayTag(TEXT("Event.ParrySucceeded"))})
+				PlayerASC->GenericGameplayEventCallbacks.FindOrAdd(Event).AddLambda([RecordContact](const FGameplayEventData* Data)
+				{
+					if (Data) RecordContact(Data->Instigator.Get(), true);
+				});
+			PlayerASC->GetSet<UknightCoreAttributeSet>()->OnDamaged.AddLambda([RecordContact](AActor* Source, AActor*, const FGameplayEffectSpec*, float, float Old, float New)
+			{
+				if (New < Old) RecordContact(Source, false);
+			});
+		}
+		if (bLethalGroggyCheck)
+		{
+			ASC->OnGameplayEffectAppliedDelegateToSelf.AddLambda([Evidence = Combat](UAbilitySystemComponent*, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle)
+			{
+				if (!Evidence->bHeavyKill || !Cast<UknightGameplayAbility_HeavyAttack>(Spec.GetEffectContext().GetAbilityInstance_NotReplicated())) return;
+				const auto* PoiseDamage = Spec.GetModifiedAttribute(UknightCoreAttributeSet::GetPoiseDamageAttribute());
+				if (PoiseDamage)
+				{
+					Evidence->LethalPoiseDamage = PoiseDamage->TotalMagnitude;
+					UE_LOG(LogTemp, Display, TEXT("LethalGroggyCheck lethal strike also dealt %.2f poise damage against 1 poise"), PoiseDamage->TotalMagnitude);
+				}
+			});
+		}
+		if (bGroggyCheck)
+		{
+			// Extend this isolated encounter so both ordinary poise breaks can occur before a lethal blow.
+			for (auto* Participant : {ASC, Pawn.GetAbilitySystemComponent()})
+			{
+				const auto MaxHealth = UknightCoreAttributeSet::GetMaxHealthAttribute();
+				const float Initial = Participant->GetNumericAttribute(MaxHealth);
+				Participant->SetNumericAttributeBase(MaxHealth, Initial * 4.f);
+				Participant->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), Initial * 4.f);
+				UE_LOG(LogTemp, Display, TEXT("GroggyCheck isolated health fixture %s %.1f -> %.1f"), *GetNameSafe(Participant->GetAvatarActor()), Initial, Initial*4.f);
+			}
+		}
+		ASC->RegisterGameplayTagEvent(knightGameplayTags::State_HitReact_Knockdown, EGameplayTagEventType::NewOrRemoved)
+			.AddLambda([Evidence = Combat](FGameplayTag, int32 Count)
+			{
+				if (Count > 0) ++Evidence->Knockdowns;
+				else ++Evidence->Recoveries;
+				UE_LOG(LogTemp, Display, TEXT("GroggyCheck Minotaur actual knockdown count=%d recovered=%d"), Evidence->Knockdowns, Evidence->Recoveries);
+			});
 		ASC->AbilityActivatedCallbacks.AddLambda([Evidence = Combat](UGameplayAbility* Ability)
 		{
 			if (Ability && Ability->IsA<UknightGameplayAbility_MonsterAttack>())
 			{
+				if (CastChecked<UknightGameplayAbility_MonsterAttack>(Ability)->CountsAsAttack()) ++Evidence->AttackNumber;
 				const FName Name = Ability->GetClass()->GetFName();
 				if (!Evidence->MonsterPatterns.Contains(Name))
 					UE_LOG(LogTemp, Display, TEXT("FreeTutorial AI chose attack %s"), *Name.ToString());
@@ -245,11 +331,21 @@ struct FPlayableTutorialRun
 			}
 		});
 		if (const auto* Core = ASC->GetSet<UknightCoreAttributeSet>())
-			Core->OnDamaged.AddLambda([Evidence = Combat, Player = TWeakObjectPtr<AknightCharacter>(&Pawn), State = TWeakObjectPtr<AknightRaidGameState>(RaidState)]
+			Core->OnDamaged.AddLambda([Evidence = Combat, Player = TWeakObjectPtr<AknightCharacter>(&Pawn), TargetMesh = TWeakObjectPtr<USkeletalMeshComponent>(Monster.GetMesh()), State = TWeakObjectPtr<AknightRaidGameState>(RaidState)]
 				(AActor* Instigator, AActor*, const FGameplayEffectSpec* Spec, float Damage, float OldHealth, float NewHealth)
 			{
 				if (Instigator != Player.Get() || !Spec) return;
 				const auto* Ability = Spec->GetEffectContext().GetAbilityInstance_NotReplicated();
+				if (Evidence->bGroggyClosed && Evidence->Knockdowns == 1 && !Evidence->Recoveries && NewHealth < OldHealth)
+				{
+					auto* Anim = TargetMesh.IsValid() ? TargetMesh->GetAnimInstance() : nullptr;
+					auto* Down = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
+					if (Down && Down->GetFName() == TEXT("AM_Minotaur_Down") && Anim->Montage_GetCurrentSection(Down) == TEXT("Loop"))
+					{
+						++Evidence->DownHitsAfterClose;
+						UE_LOG(LogTemp, Display, TEXT("GroggyCheck struck grounded trainer after Close: %s HP %.1f -> %.1f"), *GetNameSafe(Ability), OldHealth, NewHealth);
+					}
+				}
 				if (const auto* Heavy = Cast<UknightGameplayAbility_HeavyAttack>(Ability))
 				{
 					++Evidence->HeavyHits;
@@ -352,8 +448,8 @@ struct FPlayableTutorialRun
 		auto* Previous = Popup ? Popup->GetBackButton() : nullptr;
 		if (!Next || !Previous || Next->GetCachedGeometry().GetLocalSize().IsNearlyZero()) return true;
 		if (FScreenshotRequest::IsScreenshotRequested() || GFrameCounter < PageChangedFrame + 3) return true;
-		// Exercise both directions. The third page's primary activation is the only closure.
-		static constexpr int32 PagePath[] = {0,1,0,1,2};
+		// Exercise both directions. Close is available on the second page.
+		static constexpr int32 PagePath[] = {0,1,0,1};
 		if (!ensure(NavigationStep < UE_ARRAY_COUNT(PagePath)) || Popup->GetPageIndex() != PagePath[NavigationStep])
 			return End(false, FString::Printf(TEXT("page navigation step %d landed on %d"), NavigationStep, Popup->GetPageIndex()));
 		auto* Anim = Monster->GetMesh()->GetAnimInstance();
@@ -417,6 +513,164 @@ struct FPlayableTutorialRun
 		return true;
 	}
 
+	// Only in the isolated test: make the placed trainer perform a real swing out of reach,
+	// then an unguardable attack at the normal encounter position. Neither may interrupt the fight.
+	bool CheckGuardExclusions(AknightCharacter& Pawn, AknightMonsterCharacterBase& Monster)
+	{
+		auto* Trainer = Monster.FindComponentByClass<UknightTutorialMonsterComponent>();
+		auto* MonsterASC = Monster.GetAbilitySystemComponent();
+		const float HP = Pawn.GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute());
+		if (ExclusionStep && ExclusionAbility.IsValid())
+		{
+			const auto* Spec = MonsterASC->FindAbilitySpecFromClass(ExclusionAbility.Get());
+			if (!Spec) return End(false, TEXT("exclusion test attack spec missing"));
+			if (Spec->IsActive()) return true;
+			if (ExclusionStep == 2)
+			{
+				MonsterASC->RemoveLooseGameplayTag(knightGameplayTags::State_Unguardable);
+				return End(true, TEXT("Out-of-range Attack5 missed without a guard notice; Attack4 with the real unguardable tag played without a notice."));
+			}
+			if (HP != HealthBeforeWhiff) return End(false, TEXT("out-of-range swing unexpectedly damaged player"));
+			MonsterASC->AddLooseGameplayTag(knightGameplayTags::State_Unguardable);
+			if (!Pawn.TeleportTo(AttackTestStart, Pawn.GetActorRotation())) return End(false, TEXT("cannot restore test position"));
+		}
+		else
+		{
+			Trainer->SetAIEnabled(false);
+			AttackTestStart = Pawn.GetActorLocation();
+			HealthBeforeWhiff = HP;
+			if (!Pawn.TeleportTo(TunnelStart, Pawn.GetActorRotation()) || FVector::Dist2D(Pawn.GetActorLocation(), Monster.GetActorLocation()) < 1000.)
+				return End(false, TEXT("cannot place test defender outside the swing"));
+		}
+		const FString Name = ExclusionStep ? TEXT("GA_Minotaur_Attack4") : TEXT("GA_Minotaur_Attack5");
+		const FString Path = FString::Printf(TEXT("/Game/Knight/Creatures/Minotaur/Abilities/%s.%s_C"), *Name, *Name);
+		auto* Attack = LoadClass<UGameplayAbility>(nullptr, *Path);
+		if (!Attack || !Trainer->ForceAttack(Attack)) return End(false, TEXT("could not activate exclusion test attack"));
+		ExclusionAbility = Attack;
+		++ExclusionStep;
+		UE_LOG(LogTemp, Display, TEXT("GuardCheck exclusion %s, target at %.0f cm"), *Name, FVector::Dist2D(Pawn.GetActorLocation(), Monster.GetActorLocation()));
+		return true;
+	}
+
+	TOptional<bool> CheckGuard(UWorld& World, AKnightTutorialGameMode& GM, AknightCharacter& Pawn, AknightMonsterCharacterBase& Monster)
+	{
+		if (!bClosed || !GM.IsLessonPopupOpen()) return {};
+		auto* Popup = Widget<UKnightTutorialLessonPopup>(&World, true);
+		if (!Popup || Popup->GetNotice() != EKnightTutorialNotice::Guard) return {};
+		if (bGuardExclusions) return End(false, TEXT("guard notice shown for excluded attack"));
+		if (bGuardClosed) return End(false, TEXT("guard notice repeated on a subsequent attack"));
+		auto* Close = Popup->GetStartButton();
+		if (!Close || Close->GetCachedGeometry().GetLocalSize().IsNearlyZero() || FScreenshotRequest::IsScreenshotRequested()) return true;
+		auto* Anim = Monster.GetMesh()->GetAnimInstance();
+		auto* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
+		const auto* Label = Cast<UTextBlock>(Popup->GetWidgetFromName(TEXT("NextLabel")));
+		if (!World.IsPaused() || !Montage || !Label || Label->GetText().ToString() != TEXT("닫기") || Popup->GetBackButton()->GetIsEnabled())
+			return End(false, TEXT("expected a paused attack montage and single-page guard notice"));
+		const float Position = Anim->Montage_GetPosition(Montage);
+		if (GuardPausedAt < 0.)
+		{
+			GuardPausedAt = FPlatformTime::Seconds();
+			GuardWorldTime = World.GetTimeSeconds();
+			GuardPosition = Position;
+			GuardMontage = Montage;
+			Combat->ShownForAttack = Combat->AttackNumber;
+			PrimaryBeforeClick = *PrimaryActivations;
+			SlateKey(EKeys::Escape);
+			if (!GM.IsLessonPopupOpen()) return End(false, TEXT("Escape dismissed guard notice"));
+			FScreenshotRequest::RequestScreenshot(Out / TEXT("GuardNotice.png"), true, false);
+			UE_LOG(LogTemp, Display, TEXT("GuardCheck paused %s at %.4f, attack %d"), *Montage->GetName(), Position, Combat->AttackNumber);
+			return true;
+		}
+		if (Montage != GuardMontage.Get() || Position != GuardPosition || GuardWorldTime != World.GetTimeSeconds())
+			return End(false, TEXT("guard notice did not hold the world and same attack pose"));
+		if (FPlatformTime::Seconds() - GuardPausedAt < .6) return true;
+		ButtonClick(*Close);
+		bGuardClosed = true;
+		if (World.IsPaused() || GM.IsLessonPopupOpen() || Montage != Anim->GetCurrentActiveMontage() || Position != Anim->Montage_GetPosition(Montage))
+			return End(false, TEXT("Close did not resume the same guard windup"));
+		return true;
+	}
+
+	TOptional<bool> CheckGroggy(UWorld& World, AKnightTutorialGameMode& GM, AknightCharacter& Pawn, AknightMonsterCharacterBase& Monster)
+	{
+		if (!bClosed || Visit.Get() != &World) return {};
+		auto* Anim = Monster.GetMesh()->GetAnimInstance();
+		auto* Montage = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
+		const auto Section = Montage ? Anim->Montage_GetCurrentSection(Montage) : NAME_None;
+		const bool bDownLoop = Montage && Montage->GetFName() == TEXT("AM_Minotaur_Down") && Section == TEXT("Loop");
+		if (GM.IsLessonPopupOpen())
+		{
+			if (bLethalGroggyCheck) return End(false, TEXT("groggy notice interrupted the lethal-only encounter"));
+			if (!World.IsPaused() || Combat->Knockdowns != 1 || Combat->Recoveries != 0 || Combat->bGroggyClosed || !bDownLoop)
+				return End(false, FString::Printf(TEXT("groggy notice outside first grounded loop: entries=%d recoveries=%d montage=%s section=%s"), Combat->Knockdowns, Combat->Recoveries,
+					*GetNameSafe(Montage), *Section.ToString()));
+			auto* Popup = Widget<UKnightTutorialLessonPopup>(&World, true);
+			auto* Close = Popup ? Popup->GetStartButton() : nullptr;
+			if (!Close || Close->GetCachedGeometry().GetLocalSize().IsNearlyZero() || FScreenshotRequest::IsScreenshotRequested()) return true;
+			auto HasText = [Popup](FName Name, const TCHAR* Expected)
+			{
+				const auto* Text = Cast<UTextBlock>(Popup->GetWidgetFromName(Name));
+				return Text && Text->GetText().ToString() == Expected;
+			};
+			if (!HasText(TEXT("LessonTitle"), TEXT("그로기")) || !HasText(TEXT("FirstHeading"), TEXT("적이 쓰러져 있는 동안은 공격 기회입니다."))
+				|| !HasText(TEXT("NextLabel"), TEXT("닫기")) || Popup->GetBackButton()->GetIsEnabled())
+				return End(false, TEXT("incorrect single-page groggy instructions or button"));
+			const float Position = Anim->Montage_GetPosition(Montage);
+			const auto* Reaction = Cast<UknightGameplayAbility_MonsterReaction>(Monster.GetAbilitySystemComponent()->GetAnimatingAbility());
+			const float Remaining = Reaction ? Reaction->GetKnockdownPoseTimeRemaining(Section) : 0.f;
+			if (GroggyPauseAt == 0.)
+			{
+				GroggyPauseAt = FPlatformTime::Seconds();
+				GroggyWorldTime = World.GetTimeSeconds();
+				GroggyAnimPosition = Position;
+				GroggyTimeRemaining = Remaining;
+				SlateClick(Popup->GetCachedGeometry().LocalToAbsolute(FVector2D(4,4)));
+				SlateKey(EKeys::Escape);
+				if (!GM.IsLessonPopupOpen()) return End(false, TEXT("groggy notice closed via Escape or outside click"));
+			}
+			if (World.GetTimeSeconds() != GroggyWorldTime || !FMath::IsNearlyEqual(Position, GroggyAnimPosition) ||
+				Remaining <= 0.f || !FMath::IsNearlyEqual(Remaining, GroggyTimeRemaining))
+				return End(false, TEXT("paused world or down montage advanced"));
+			if (!bCapturedDown || !bCapturedGroggyPopup)
+			{
+				const bool bWithUI = bCapturedDown;
+				FScreenshotRequest::RequestScreenshot(Out / (bWithUI ? TEXT("GroggyPopup.png") : TEXT("GroundedTrainer.png")), bWithUI, false);
+				if (bWithUI) bCapturedGroggyPopup = true;
+				else bCapturedDown = true;
+				return true;
+			}
+			const double Wait = FPlatformTime::Seconds() - GroggyPauseAt;
+			if (Wait < 2.) return true;
+			PrimaryBeforeClick = *PrimaryActivations;
+			ButtonClick(*Close);
+			if (GM.IsLessonPopupOpen()) return End(false, TEXT("groggy Close failed to dismiss notice"));
+			Combat->bGroggyClosed = true;
+			GroggyClosedFrame = GFrameCounter;
+			ChargeUntil = NextCharge = 0.;
+			UE_LOG(LogTemp, Display, TEXT("GroggyCheck Closed after %.2fs real, world %.4f, AM_Minotaur_Down:Loop %.4f and attack window %.3fs held"), Wait, GroggyWorldTime, GroggyAnimPosition, GroggyTimeRemaining);
+			return true;
+		}
+		if (GroggyClosedFrame)
+		{
+			const auto* Buffer = Pawn.FindComponentByClass<UknightInputBufferComponent>();
+			if (World.IsPaused() || !bDownLoop || *PrimaryActivations != PrimaryBeforeClick ||
+				(Buffer && Buffer->HasBufferedInput(knightGameplayTags::InputTag_Attack_Primary)))
+				return End(false, TEXT("groggy Close leaked primary input or consumed the attack opportunity"));
+			if (GFrameCounter < GroggyClosedFrame + 3) return true;
+			GroggyClosedFrame = 0;
+		}
+		if (bGroggyCheck && Combat->Recoveries >= 1 && (!Combat->bGroggyClosed || !Combat->DownHitsAfterClose))
+			return End(false, TEXT("first recovery without a paused notice and actual follow-up damage"));
+		if (bGroggyCheck && bDownLoop && Combat->Knockdowns == 2 && !bCapturedSecondDown && !FScreenshotRequest::IsScreenshotRequested())
+		{
+			FScreenshotRequest::RequestScreenshot(Out / TEXT("SecondGroggy.png"), true, false);
+			bCapturedSecondDown = true;
+		}
+		if (bGroggyCheck && Combat->Recoveries >= 2 && !FScreenshotRequest::IsScreenshotRequested())
+			return End(bCapturedSecondDown && !World.IsPaused(), FString::Printf(TEXT("Two real poise breaks and recoveries, one paused notice, no Close primary input, %d grounded follow-up hit(s), second loop unpaused."), Combat->DownHitsAfterClose));
+		return {};
+	}
+
 	TOptional<bool> CheckApproach(UWorld* W, AknightCharacter& Pawn, AknightMonsterCharacterBase& Monster)
 	{
 		const double Now = W->GetTimeSeconds();
@@ -445,6 +699,15 @@ struct FPlayableTutorialRun
 				return End(false, FString::Printf(TEXT("invalid unprompted approach: travel %.0f, distant speed %.0f, primary=%d, hits=%d"),
 					Travel, MaxApproachSpeed, *PrimaryActivations, Combat->HeavyHits));
 			bApproachChecked = true;
+			if (bLethalGroggyCheck)
+			{
+				// Only the next real hit decides the outcome. Cap poise here to prevent natural regeneration before contact.
+				auto* ASC = Monster.GetAbilitySystemComponent();
+				ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetMaxPoiseAttribute(), 1.f);
+				ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetPoiseAttribute(), 1.f);
+				ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), 1.f);
+				UE_LOG(LogTemp, Display, TEXT("LethalGroggyCheck isolated trainer prepared at 1 HP and 1 poise before first player attack"));
+			}
 			FScreenshotRequest::RequestScreenshot(Out / TEXT("FreeCombat.png"), true, false);
 			UE_LOG(LogTemp, Display, TEXT("FreeTutorial AI attacked the idle player without first being hit; range %.0f -> %.0f cm, approach %.2fs, distant max speed %.1f"),
 				ApproachStartRange, Range, Now - ApproachAt, MaxApproachSpeed);
@@ -633,10 +896,11 @@ struct FPlayableTutorialRun
 			}
 			if (FScreenshotRequest::IsScreenshotRequested()) return true;
 			const auto Expected = bDeathCheck ? EKnightTutorialProgress::Skipped : EKnightTutorialProgress::Completed;
-			return End((bDeathCheck || (bClosed && bFeetShot && bFaceShot && bApproachChecked && Combat->MonsterPatterns.Num() >= 2 && Combat->bHeavyKill && *PrimaryActivations == 0))
+			const int32 RequiredPatterns = bLethalGroggyCheck ? 1 : 2;
+			return End((bDeathCheck || (bClosed && bFeetShot && bFaceShot && bApproachChecked && Combat->MonsterPatterns.Num() >= RequiredPatterns && Combat->bHeavyKill && *PrimaryActivations == 0))
 				&& (bDeathCheck ? !bSawReport : bConfirmedReport) && P->GetMoney() == StartingMoney + (bDeathCheck ? 0 : QuestGold)
 				&& P->GetTutorialProgress() == Expected && P->IsMaintenanceUnlocked() && !P->IsSocketUnlocked(),
-				bDeathCheck ? TEXT("lethal damage, fresh tunnel restart, skip persisted, return to hangar") : FString::Printf(TEXT("free fight complete from a normal heavy attack; AI patterns=%d, primary=%d, charged-weapon hits=%d; returned to hangar, completed policy"), Combat->MonsterPatterns.Num(), *PrimaryActivations, Combat->HeavyHits));
+				bDeathCheck ? TEXT("lethal damage, fresh tunnel restart, skip persisted, return to hangar") : FString::Printf(TEXT("free fight complete from a normal heavy attack; AI patterns=%d, primary=%d, charged-weapon hits=%d, knockdowns=%d; returned to hangar, completed policy"), Combat->MonsterPatterns.Num(), *PrimaryActivations, Combat->HeavyHits, Combat->Knockdowns));
 		}
 		if (!F->IsInTutorial()) return true;
 		Route = 5;
@@ -649,7 +913,16 @@ struct FPlayableTutorialRun
 		auto* Monster = Target.Get();
 		const auto Lesson = GM->GetLesson();
 		if (!Monster) return true;
-		if (!bDeathCheck && Combat->bHeavyKill) return CheckSettlement(*W, *Monster, *F, *P);
+		if (!bDeathCheck && Combat->bHeavyKill)
+		{
+			if (GM->IsLessonPopupOpen() || W->IsPaused()) return End(false, TEXT("notice interrupted lethal-hit settlement"));
+			if (bGroggyCheck) return End(false, TEXT("trainer died before two grounded opportunities"));
+			if (bLethalGroggyCheck && (Combat->HeavyHits != 1 || Combat->LethalPoiseDamage < 1.f || Combat->Knockdowns != 0 || !Monster->IsDead()))
+				return End(false, TEXT("expected the first heavy hit to cross both thresholds and begin the death sequence with zero knockdowns"));
+			return CheckSettlement(*W, *Monster, *F, *P);
+		}
+		if (const auto Checked = CheckGuard(*W, *GM, *Pawn, *Monster); Checked.IsSet()) return Checked.GetValue();
+		if (const auto Checked = CheckGroggy(*W, *GM, *Pawn, *Monster); Checked.IsSet()) return Checked.GetValue();
 		if (const auto Checked = CheckBriefing(W, GM, Pawn, Monster); Checked.IsSet()) return Checked.GetValue();
 		if (bDeathCheck && Lesson == EKnightLesson::Battle && !bLethalHit)
 		{
@@ -706,6 +979,7 @@ struct FPlayableTutorialRun
 		}
 		if (Lesson == EKnightLesson::Battle && bClosed && !bApproachChecked && !bDeathCheck)
 			if (const auto Checked = CheckApproach(W, *Pawn, *Monster); Checked.IsSet()) return Checked.GetValue();
+		if (bGuardExclusions && bApproachChecked) return CheckGuardExclusions(*Pawn, *Monster);
 		if (bRecord && Now >= NextShot && !FScreenshotRequest::IsScreenshotRequested())
 		{
 			NextShot = Now + .16;
@@ -736,6 +1010,39 @@ struct FPlayableTutorialRun
 			return true;
 		}
 		auto* ASC = Pawn->GetAbilitySystemComponent();
+		if (bCheckGuard)
+		{
+			if (!ASC->HasMatchingGameplayTag(State_LockedOn) && Now >= NextLock)
+			{
+				Press(InputTag_LockOn);
+				NextLock = Now + 1.;
+			}
+			// Walk back into reach for the next swing if guard push or knockback separated the fighters.
+			if ((!bGuardClosed || Now - GuardWorldTime > 1.8) && Distance > 170.)
+			{
+				FVector Direction = Offset.GetSafeNormal2D();
+				if (Now - Since > 7. && FMath::Fmod(Now - Since, 7.) < 2.)
+					Direction = FMath::Lerp(Direction, FVector(0, -FMath::Sign(Pawn->GetActorLocation().Y), 0), .7).GetSafeNormal();
+				Move(Direction);
+			}
+			if (!bGuardClosed) return true;
+			const auto* Buffer = Pawn->FindComponentByClass<UknightInputBufferComponent>();
+			if (*PrimaryActivations != PrimaryBeforeClick || (Buffer && Buffer->HasBufferedInput(InputTag_Attack_Primary)))
+				return End(false, TEXT("guard Close leaked an attack"));
+			const double Contact = bLeaveUnguarded ? Combat->DamagedAt : Combat->GuardedAt;
+			if (!bLeaveUnguarded && Now - GuardWorldTime < 1.8 && Contact < 0.) Press(InputTag_Guard);
+			if (Combat->bLaterContact)
+				return End(Contact > GuardWorldTime && (bLeaveUnguarded ? Combat->GuardedAt < 0. : true),
+					FString::Printf(TEXT("%s: %s, paused pose %.3f, same attack contact %.3fs after Close, later attack hit without another notice, primary inputs %d."),
+						*GetNameSafe(GuardMontage.Get()), bLeaveUnguarded ? TEXT("unguarded damage") : TEXT("guarded"), GuardPosition, Contact - GuardWorldTime, *PrimaryActivations));
+			return true;
+		}
+		if (bGroggyCheck && Combat->bGroggyClosed && !Combat->Recoveries && !Combat->DownHitsAfterClose)
+		{
+			// A fresh primary press after the click-leak check must deal actual damage in the grounded loop.
+			if ((GFrameCounter % 4) == 0) Press(InputTag_Attack_Primary);
+			return true;
+		}
 		const float HP = ASC->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute());
 		const float MaxHP = ASC->GetNumericAttribute(UknightCoreAttributeSet::GetMaxHealthAttribute());
 		if (Now >= NextLog)
@@ -775,7 +1082,7 @@ struct FPlayableTutorialRun
 	}
 };
 
-FAutoConsoleCommandWithWorldAndArgs GPlayableTutorialCheck(TEXT("knight.PlayableTutorialCheck"),TEXT("Isolated tutorial playthrough. Output directory, optional Record, RecordEntrance, Death or Read."),
+FAutoConsoleCommandWithWorldAndArgs GPlayableTutorialCheck(TEXT("knight.PlayableTutorialCheck"),TEXT("Isolated tutorial playthrough. Output directory, optional Groggy, LethalGroggy, Record, RecordEntrance, Death or Read."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args,UWorld* W)
 	{
 		FString Namespace;
@@ -786,6 +1093,11 @@ FAutoConsoleCommandWithWorldAndArgs GPlayableTutorialCheck(TEXT("knight.Playable
 		Run->bRecord = Args.Contains(TEXT("Record"));
 		Run->bRecordEntrance = Args.Contains(TEXT("RecordEntrance"));
 		Run->bDeathCheck = Args.Contains(TEXT("Death"));
+		Run->bGuardExclusions = Args.Contains(TEXT("GuardExclusions"));
+		Run->bLeaveUnguarded = Args.Contains(TEXT("GuardMiss"));
+		Run->bCheckGuard = Run->bLeaveUnguarded || Args.Contains(TEXT("Guard"));
+		Run->bGroggyCheck = Args.Contains(TEXT("Groggy"));
+		Run->bLethalGroggyCheck = Args.Contains(TEXT("LethalGroggy"));
 		Run->bRead = Args.Contains(TEXT("Read"));
 		IFileManager::Get().MakeDirectory(*Run->Out,true);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Run](float DT){return Run->Tick(DT);}));

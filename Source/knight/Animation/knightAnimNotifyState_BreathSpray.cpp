@@ -1,5 +1,8 @@
 #include "Animation/knightAnimNotifyState_BreathSpray.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAreaAttack.h"
 #include "Animation/knightAnimNotifyState_MonsterNiagara.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -67,7 +70,14 @@ void UknightAnimNotifyState_BreathSpray::SpawnBurst(USkeletalMeshComponent* Mesh
 	const FTransform Socket = SocketName.IsNone() || !MeshComp->DoesSocketExist(SocketName) ? MeshComp->GetComponentTransform()
 		: MeshComp->GetSocketTransform(SocketName);
 	const FTransform Local(RotationOffset, LocationOffset);
-	const FTransform World_ = Local * Socket;
+	FTransform World_ = Local * Socket;
+	if (const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(MeshComp->GetOwner()))
+	{
+		if (auto* Attack = Cast<UknightGameplayAbility_MonsterAreaAttack>(ASC->GetAnimatingAbility()))
+		{
+			Attack->OnBreathBurst(MeshComp, World_);
+		}
+	}
 	UknightCombatLibrary::MuteShowcaseEffectAudio(MeshComp->GetOwner(), UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, World_.GetLocation(),
 		World_.Rotator(), MeshComp->GetComponentScale(), true, true, ENCPoolMethod::AutoRelease));
 }

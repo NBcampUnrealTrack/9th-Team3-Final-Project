@@ -1,6 +1,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterWindLeap.h"
 
 #include "Abilities/Tasks/AbilityTask_Repeat.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterRockThrow.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_Damage.h"
@@ -29,6 +30,7 @@ namespace knightMonsterWindLeap
 {
 	constexpr float TickInterval = 1.f / 60.f;
 	constexpr int32 MaxTicks = 100000;
+	constexpr float RockSideOffset = 450.f;
 }
 
 UknightGameplayAbility_MonsterWindLeap::UknightGameplayAbility_MonsterWindLeap(const FObjectInitializer& ObjectInitializer)
@@ -49,6 +51,28 @@ UknightGameplayAbility_MonsterWindLeap::UknightGameplayAbility_MonsterWindLeap(c
 	WindGuardReaction = EknightMonsterGuardReaction::Heavy;
 }
 
+float UknightGameplayAbility_MonsterWindLeap::GetSelectionWeight(const FknightMonsterAttackContext& Context) const
+{
+	return RockThrowTemplate && !bAllowRockVariantSelection ? 0.f : Super::GetSelectionWeight(Context);
+}
+
+bool UknightGameplayAbility_MonsterWindLeap::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
+	const FGameplayAbilityActorInfo* ActorInfo, const FGameplayTagContainer* SourceTags,
+	const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (!Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags))
+	{
+		return false;
+	}
+	const UknightGameplayAbility_MonsterRockThrow* const RockThrow = RockThrowTemplate.GetDefaultObject();
+	if (!RockThrow)
+	{
+		return true;
+	}
+	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(ActorInfo->AvatarActor.Get());
+	return Monster && RockThrow->CanFormRock(*Monster);
+}
+
 void UknightGameplayAbility_MonsterWindLeap::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
@@ -60,6 +84,8 @@ void UknightGameplayAbility_MonsterWindLeap::ActivateAbility(const FGameplayAbil
 	bMeshLowered = false;
 	bHoldStarted = false;
 	bFrontActive = false;
+	bRockFormationAttempted = false;
+	bRockAimLocked = false;
 	FrontHitActors.Reset();
 	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
 	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
@@ -156,6 +182,7 @@ void UknightGameplayAbility_MonsterWindLeap::HandleLeapTick(int32 ActionNumber)
 		BlastWind();
 	}
 	UpdateFront(Now);
+	UpdateRockFollowUp(*Monster, Now);
 
 	const float HalfHeight = Monster->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	if (!bRetreatDone && Now >= RetreatStartTime)
@@ -186,7 +213,7 @@ void UknightGameplayAbility_MonsterWindLeap::HandleLeapTick(int32 ActionNumber)
 		}
 	}
 
-	// 브레스를 쏠 때까지 타깃 쪽으로 돈다.
+	// 후속 공격이 나갈 때까지 타깃 쪽으로 돈다.
 	const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
 	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
 	if (Target && Now < WindupTime && FaceTargetRate > 0.f)
@@ -198,6 +225,57 @@ void UknightGameplayAbility_MonsterWindLeap::HandleLeapTick(int32 ActionNumber)
 			const float Delta = FMath::FindDeltaAngleDegrees(Current.Yaw, ToTarget.Rotation().Yaw);
 			const float Turn = FMath::Clamp(Delta, -FaceTargetRate * Step, FaceTargetRate * Step);
 			Monster->SetActorRotation(FRotator(0.f, Current.Yaw + Turn, 0.f));
+		}
+	}
+}
+
+void UknightGameplayAbility_MonsterWindLeap::UpdateRockFollowUp(AknightMonsterCharacterBase& Monster, float Now)
+{
+	const UknightGameplayAbility_MonsterRockThrow* const RockThrow = RockThrowTemplate.GetDefaultObject();
+	if (!RockThrow || !bBlasted || bFrontActive || Now >= WindupTime)
+	{
+		return;
+	}
+	if (!bRockFormationAttempted)
+	{
+		bRockFormationAttempted = true;
+		const USkeletalMeshComponent* const Mesh = Monster.GetMesh();
+		const FVector Origin = Mesh && !AreaSocket.IsNone() && Mesh->DoesSocketExist(AreaSocket)
+			? Mesh->GetSocketLocation(AreaSocket) : Monster.GetActorLocation() + FVector::UpVector * 1000.f;
+		const FVector Center = Origin + Monster.GetActorRightVector() * knightMonsterWindLeap::RockSideOffset;
+		AknightMonsterCrystal* const Rock = RockThrow->FormRock(Monster, Center);
+		FormingRock = Rock;
+		if (Rock)
+		{
+			UE_LOG(LogknightAI, Log, TEXT("%s: %s forms %s at %s."), *Monster.GetName(), *GetName(), *Rock->GetName(), *Center.ToCompactString());
+		}
+	}
+	if (AknightMonsterCrystal* const Rock = FormingRock.Get();
+		Rock && !bRockAimLocked && Rock->IsReadyToLaunch() && Now >= WindupTime - RockThrow->GetFlashTime())
+	{
+		RockAimPoint = RockThrow->FlashRock(Monster, *Rock, RockWarningId);
+		bRockAimLocked = true;
+		UE_LOG(LogknightAI, Verbose, TEXT("%s: %s locks %s aim at %s."), *Monster.GetName(), *GetName(), *Rock->GetName(), *RockAimPoint.ToCompactString());
+	}
+}
+
+void UknightGameplayAbility_MonsterWindLeap::OnImpact()
+{
+	const UknightGameplayAbility_MonsterRockThrow* const RockThrow = RockThrowTemplate.GetDefaultObject();
+	if (!RockThrow)
+	{
+		Super::OnImpact();
+		return;
+	}
+	AknightMonsterCrystal* const Rock = FormingRock.Get();
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	if (Rock && Monster && bRockAimLocked)
+	{
+		UknightGameplayAbility_MonsterRockThrow::StopRockWarning(GetWorld(), RockWarningId);
+		FormingRock.Reset();
+		if (RockThrow->LaunchRock(*Monster, *Rock, RockAimPoint))
+		{
+			UE_LOG(LogknightAI, Log, TEXT("%s: %s launches %s at %s."), *Monster->GetName(), *GetName(), *Rock->GetName(), *RockAimPoint.ToCompactString());
 		}
 	}
 }
@@ -471,6 +549,12 @@ void UknightGameplayAbility_MonsterWindLeap::EndAbility(const FGameplayAbilitySp
 	RestoreMesh();
 	StopHoldSound(0.3f);
 	bFrontActive = false;
+	UknightGameplayAbility_MonsterRockThrow::StopRockWarning(GetWorld(), RockWarningId);
+	if (AknightMonsterCrystal* const Rock = FormingRock.Get())
+	{
+		Rock->Crumble();
+	}
+	FormingRock.Reset();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 

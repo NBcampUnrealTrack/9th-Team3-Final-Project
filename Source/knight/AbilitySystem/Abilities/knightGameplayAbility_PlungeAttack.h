@@ -239,15 +239,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Plunge|Impact")
 	TObjectPtr<USoundBase> ImpactSound;
 
-	/** 착지 내려찍기 시 지면에 남는 균열 이펙트 (비우면 NS_Hit_GroundCrack). */
+	/** 착지 내려찍기 시 지면에 남는 균열 이펙트(BP: NS_Hit_GroundCrack). 비우면 없음. */
 	UPROPERTY(EditDefaultsOnly, Category="Plunge|Impact")
 	TObjectPtr<UNiagaraSystem> GroundCrackEffect;
 
-	/** 양손 또는 수직 급강하 내려찍기 시 추가로 터지는 지면 파열 이펙트 (비우면 NS_Hit_GroundRift). */
+	/** 양손 또는 수직 급강하 내려찍기 시 추가로 터지는 지면 파열 이펙트(BP: NS_Hit_GroundRift). 비우면 없음. */
 	UPROPERTY(EditDefaultsOnly, Category="Plunge|Impact")
 	TObjectPtr<UNiagaraSystem> GroundRiftEffect;
 
-	/** 착지 내려찍기 시 지면에서 피어오르는 흙먼지 이펙트 (비우면 NS_Monster_GroundDust). */
+	/** 착지 내려찍기 시 지면에서 피어오르는 흙먼지 이펙트(BP: NS_Monster_GroundDust). 비우면 없음. */
 	UPROPERTY(EditDefaultsOnly, Category="Plunge|Impact")
 	TObjectPtr<UNiagaraSystem> GroundDustEffect;
 

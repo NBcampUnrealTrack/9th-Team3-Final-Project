@@ -8,6 +8,8 @@
 
 class UCameraShakeBase;
 class UMaterialInterface;
+class UknightGameplayAbility_MonsterRockThrow;
+class AknightMonsterCrystal;
 
 /**
  * 제자리에서 날갯짓으로 떠올라 강한 역풍으로 플레이어를 밀어내 거리를 만든 뒤, 공중에서 브레스를 한 번 쏘는 몬스터 공격(흑관).
@@ -22,7 +24,8 @@ class UMaterialInterface;
  * - WindBlastTime: 날개를 크게 내리친다. 몸 아래에서 흙먼지 벽(바람 전선)이 WindFrontSpeed로 바닥을 따라 퍼져 나가고,
  *   전선이 닿는 순간 플레이어를 바깥으로 날린다(피해 없음). 가드하면 버티며 밀려 발 끌린 자국이 남는다.
  *   화면 흔들림·바람 파동·카메라 반응과 플레이어 몸에서 터지는 흙먼지·바람 소리도 닿는 순간에 낸다.
- * - WindupTime: 범위 공격처럼 브레스 판정. 브레스를 쏠 때까지 타깃 쪽으로 몸을 돌린다.
+ * - WindupTime: 브레스가 맞거나 공중 바위가 날아가는 시각. 그전까지 타깃 쪽으로 몸을 돌린다.
+ * RockThrowTemplate을 지정한 변형은 역풍이 모두 퍼진 뒤 공중 바위를 만든다.
  * bLeapBack이면 예전처럼 도착점을 찾아 뒤로 날아간다(기본 꺼짐).
  */
 UCLASS()
@@ -33,6 +36,13 @@ class KNIGHT_API UknightGameplayAbility_MonsterWindLeap : public UknightGameplay
 public:
 	UknightGameplayAbility_MonsterWindLeap(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	// 근접 거리에서 골라도 역풍으로 거리를 벌리는 견제 패턴이다.
+	virtual bool IsRangedHarass() const override { return true; }
+	virtual float GetSelectionWeight(const FknightMonsterAttackContext& Context) const override;
+	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -41,6 +51,15 @@ public:
 protected:
 	virtual bool NeedsDestination() const override { return bLeapBack; }
 	virtual bool AcceptDestination(const FVector& Direction, const FVector& Away, const FVector& FromCenter, const FVector& ToCenter) const override;
+	virtual void OnImpact() override;
+
+	/** 지정하면 역풍 뒤 브레스 대신 이 바위 투척 설정으로 공중 바위를 만든다. */
+	UPROPERTY(EditDefaultsOnly, Category="Leap|Rock")
+	TSubclassOf<UknightGameplayAbility_MonsterRockThrow> RockThrowTemplate;
+
+	/** 브레스 버전과 비교할 때만 AI 후보에 넣는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Leap|Rock", meta=(EditCondition="RockThrowTemplate != nullptr"))
+	bool bAllowRockVariantSelection = false;
 
 	/** 날개를 크게 내리쳐 바람 전선이 퍼지기 시작하는 시각(초, 몬스터 시간). */
 	UPROPERTY(EditDefaultsOnly, Category="Leap|Wind", meta=(ClampMin=0, Units="s"))
@@ -248,6 +267,7 @@ private:
 	FVector GetGroundBelow(const FVector& Location) const;
 	void StopWindRipple();
 	void SpawnGuardSkid(const ACharacter& Character, const FVector& Away) const;
+	void UpdateRockFollowUp(AknightMonsterCharacterBase& Monster, float Now);
 
 	FTimerHandle WindRippleTimer;
 
@@ -264,6 +284,11 @@ private:
 	FVector FrontOrigin = FVector::ZeroVector;
 	TSet<TWeakObjectPtr<AActor>> FrontHitActors;
 	TWeakObjectPtr<class UAudioComponent> HoldAudio;
+	TWeakObjectPtr<AknightMonsterCrystal> FormingRock;
+	FVector RockAimPoint = FVector::ZeroVector;
+	int32 RockWarningId = 0;
+	bool bRockFormationAttempted = false;
+	bool bRockAimLocked = false;
 	/** 발동할 때 메시의 상대 위치(되돌릴 값). */
 	FVector MeshBaseLocation = FVector::ZeroVector;
 	bool bMeshLowered = false;

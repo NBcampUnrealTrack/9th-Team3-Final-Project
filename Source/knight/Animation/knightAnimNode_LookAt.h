@@ -86,6 +86,14 @@ private:
 	/** 액터 공간 → 컴포넌트 공간 회전. 메시가 액터에 대해 돌아가 있는 만큼이다. */
 	FQuat ActorToComponent = FQuat::Identity;
 
+	int32 SprayBoneIndex = INDEX_NONE;
+	FVector SprayBoneAxis = FVector::ForwardVector;
+	float SprayDesiredYaw = 0.f;
+	TOptional<float> SprayDesiredPitch;
+	float LastSprayPoseYaw = 0.f;
+	float LastSprayYawCorrection = 0.f;
+	float LastSprayPitchCorrection = 0.f;
+	bool bBlendingOutSpray = false;
 	float CurrentYaw = 0.f;
 	float CurrentPitch = 0.f;
 	float Strength = 0.f;

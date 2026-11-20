@@ -36,17 +36,30 @@ namespace
 		FText Note;
 	};
 
-	const TArray<FBriefingPage>& BriefingPages()
+	const TArray<FBriefingPage>& BriefingPages(EKnightTutorialNotice Notice)
 	{
 		using namespace knightGameplayTags;
+		if (Notice == EKnightTutorialNotice::Guard)
+		{
+			static const TArray<FBriefingPage> GuardPage = {
+				{TEXT("PerfectGuard"), LOCTEXT("GuardTitle", "가드"),
+					LOCTEXT("GuardTiming", "퍼펙트 가드가 가능한 공격은 닿기 직전에 가드를 누르세요."),
+					{InputTag_Guard, LOCTEXT("GuardInput", "가드")}, {}, {}, {}}
+			};
+			return GuardPage;
+		}
+		if (Notice == EKnightTutorialNotice::Groggy)
+		{
+			static const TArray<FBriefingPage> GroggyPage = {
+				{TEXT("Groggy"), LOCTEXT("GroggyTitle", "그로기"),
+					LOCTEXT("GroggyOpportunity", "적이 쓰러져 있는 동안은 공격 기회입니다."), {}, {}, {}, {}}
+			};
+			return GroggyPage;
+		}
 		static const TArray<FBriefingPage> Pages = {
 			{TEXT("LightCombo"), LOCTEXT("AttackPage", "공격"),
 				LOCTEXT("LightHeading", "약공격"), {InputTag_Attack_Primary, LOCTEXT("LightControl", "연속 입력으로 콤보")},
 				LOCTEXT("HeavyHeading", "강공격"), {InputTag_Attack_Secondary, LOCTEXT("HeavyControl", "길게 눌러 차지, 떼면 강공격")},
-				FText::GetEmpty()},
-			{TEXT("PerfectGuard"), LOCTEXT("DefensePage", "방어"),
-				LOCTEXT("GuardHeading", "가드"), {InputTag_Guard, LOCTEXT("GuardControl", "누르고 있으면 정면 공격 방어")},
-				LOCTEXT("PerfectHeading", "퍼펙트 가드"), {InputTag_Guard, LOCTEXT("PerfectControl", "공격이 닿기 직전에 눌러 방어")},
 				FText::GetEmpty()},
 			{TEXT("Counter"), LOCTEXT("CounterPage", "반격과 수리"),
 				LOCTEXT("CounterHeading", "패링 반격"), {InputTag_Attack_Primary, LOCTEXT("CounterControl", "퍼펙트 가드 직후 입력해 반격")},
@@ -94,6 +107,13 @@ UWidget* UKnightTutorialLessonPopup::NativeGetDesiredFocusTarget() const
 TOptional<FUIInputConfig> UKnightTutorialLessonPopup::GetDesiredInputConfig() const
 {
 	return FUIInputConfig(ECommonInputMode::Menu, EMouseCaptureMode::NoCapture);
+}
+
+void UKnightTutorialLessonPopup::Configure(EKnightTutorialNotice InNotice)
+{
+	Notice = InNotice;
+	PageIndex = 0;
+	if (StartButton) RefreshPage();
 }
 
 TSharedRef<SWidget> UKnightTutorialLessonPopup::RebuildWidget()
@@ -164,6 +184,7 @@ TSharedRef<SWidget> UKnightTutorialLessonPopup::RebuildWidget()
 	auto AddSection = [&](TObjectPtr<UTextBlock>& Heading, TObjectPtr<UknightTutorialBindings>& Input, FName HeadingName, FName InputName, float Above)
 	{
 		Heading = MakeText(HeadingName, 24, TEXT("SemiBold"), FColor(242, 243, 241));
+		Heading->SetAutoWrapText(true);
 		Details->AddChildToVerticalBox(Heading)->SetPadding(FMargin(0.f, Above, 0.f, 4.f));
 		Input = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), InputName);
 		Details->AddChildToVerticalBox(Input);
@@ -223,19 +244,28 @@ TSharedRef<SWidget> UKnightTutorialLessonPopup::RebuildWidget()
 
 void UKnightTutorialLessonPopup::RefreshPage()
 {
-	const FBriefingPage& Page = BriefingPages()[PageIndex];
+	const TArray<FBriefingPage>& Pages = BriefingPages(Notice);
+	const FBriefingPage& Page = Pages[PageIndex];
 	Title->SetText(Page.Title);
-	PageNumber->SetText(FText::Format(LOCTEXT("PageCount", "{0} / {1}"), PageIndex + 1, BriefingPages().Num()));
+	PageNumber->SetText(FText::Format(LOCTEXT("PageCount", "{0} / {1}"), PageIndex + 1, Pages.Num()));
+	PageNumber->SetVisibility(Pages.Num() > 1 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	FirstHeading->SetText(Page.FirstHeading);
 	SecondHeading->SetText(Page.SecondHeading);
+	SecondHeading->SetVisibility(Page.SecondHeading.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	const FSlateFontInfo ControlFont(Font, 20, TEXT("Medium"));
-	FirstInput->SetControls({Page.FirstInput}, ControlFont);
-	SecondInput->SetControls({Page.SecondInput}, ControlFont);
+	auto ShowInput = [&ControlFont](UknightTutorialBindings* Widget, const FKnightTutorialControl& Control)
+	{
+		Widget->SetVisibility(Control.Action.IsValid() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (Control.Action.IsValid()) Widget->SetControls({Control}, ControlFont);
+	};
+	ShowInput(FirstInput, Page.FirstInput);
+	ShowInput(SecondInput, Page.SecondInput);
 	Note->SetText(Page.Note);
 	Note->SetVisibility(Page.Note.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	const FString Path = FString::Printf(TEXT("/Game/Knight/UI/Tutorial/T_Lesson_%s.T_Lesson_%s"), Page.ImageName, Page.ImageName);
 	Example->SetBrushFromTexture(LoadObject<UTexture2D>(nullptr, *Path));
-	NextLabel->SetText(PageIndex == BriefingPages().Num() - 1 ? LOCTEXT("Close", "닫기") : LOCTEXT("Next", "다음"));
+	NextLabel->SetText(PageIndex == Pages.Num() - 1 ? LOCTEXT("Close", "닫기") : LOCTEXT("Next", "다음"));
+	BackButton->GetParent()->SetVisibility(Pages.Num() > 1 ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	BackButton->SetIsEnabled(PageIndex > 0);
 	BackButton->SetRenderOpacity(PageIndex > 0 ? 1.f : .55f);
 	for (const auto Direction : { EUINavigation::Left, EUINavigation::Previous })
@@ -248,14 +278,14 @@ void UKnightTutorialLessonPopup::RefreshPage()
 void UKnightTutorialLessonPopup::NextOrClose()
 {
 	if (bConfirmed) return;
-	if (PageIndex < BriefingPages().Num() - 1)
+	if (PageIndex < BriefingPages(Notice).Num() - 1)
 	{
 		++PageIndex;
 		RefreshPage();
 		return;
 	}
 	bConfirmed = true;
-	OnStartPractice.ExecuteIfBound();
+	OnConfirmed.ExecuteIfBound();
 }
 
 void UKnightTutorialLessonPopup::PreviousPage()

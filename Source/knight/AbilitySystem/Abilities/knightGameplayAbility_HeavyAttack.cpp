@@ -668,12 +668,6 @@ void UknightGameplayAbility_HeavyAttack::StartChargeEffects()
 	const bool bThemeSword = ActiveChargeFx.bAlt && ActiveChargeTheme.Sword;
 	UNiagaraSystem* SwordAsset = bThemeSword ? ActiveChargeTheme.Sword.Get()
 		: (bTwoHanded ? TwoHandedChargeSwordEffect.Get() : OneHandedChargeSwordEffect.Get());
-	if (!SwordAsset)
-	{
-		SwordAsset = LoadObject<UNiagaraSystem>(nullptr, bTwoHanded
-			? TEXT("/Game/SlashTrail_SoftTofu/Niagara/Fire/NS_Sword_Fire.NS_Sword_Fire")
-			: TEXT("/Game/SlashTrail_SoftTofu/Niagara/Scifi/NS_Sword_Scifi.NS_Sword_Scifi"));
-	}
 	if (SwordAsset)
 	{
 		UMeshComponent* const AttachTarget = WeaponMesh ? WeaponMesh : CharacterMesh;
@@ -1318,10 +1312,6 @@ void UknightGameplayAbility_HeavyAttack::OnFullChargeReached()
 	const FName AttachSocket = WeaponMesh ? NAME_None : FName(TEXT("weapon_r"));
 
 	UNiagaraSystem* BurstAsset = FullChargeBurstEffect;
-	if (!BurstAsset)
-	{
-		BurstAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Knight/Abilities/Cues/NS_Knight_ParrySpark.NS_Knight_ParrySpark"));
-	}
 	if (BurstAsset)
 	{
 		// 값 배율(FullChargeBurstParamScale)을 넣은 뒤 켠다.
@@ -1462,10 +1452,6 @@ void UknightGameplayAbility_HeavyAttack::SpawnReleaseGroundCrack()
 	}
 
 	UNiagaraSystem* CrackAsset = ReleaseGroundCrackEffect;
-	if (!CrackAsset)
-	{
-		CrackAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/SlashHitVFX/NS/NS_Hit_GroundCrack.NS_Hit_GroundCrack"));
-	}
 	if (CrackAsset)
 	{
 		const float CrackScale = FMath::Lerp(0.85f, bTwoHanded ? 1.45f : 1.2f, LastReleaseChargeAlpha) * ImpactScale;
@@ -1476,10 +1462,6 @@ void UknightGameplayAbility_HeavyAttack::SpawnReleaseGroundCrack()
 	if (bHeavyImpact)
 	{
 		UNiagaraSystem* RiftAsset = ReleaseGroundRiftEffect;
-		if (!RiftAsset)
-		{
-			RiftAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/SlashHitVFX/NS/NS_Hit_GroundRift.NS_Hit_GroundRift"));
-		}
 		if (RiftAsset)
 		{
 			UknightCombatLibrary::MuteShowcaseEffectAudio(this, UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, RiftAsset, ImpactLocation, ImpactRotation,
@@ -1512,10 +1494,6 @@ void UknightGameplayAbility_HeavyAttack::SpawnReleaseGroundCrack()
 		return;
 	}
 	UNiagaraSystem* DustAsset = ReleaseGroundDustEffect;
-	if (!DustAsset)
-	{
-		DustAsset = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Knight/Creatures/Shared/Effects/NS_Monster_GroundDust.NS_Monster_GroundDust"));
-	}
 	if (DustAsset)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, DustAsset, ImpactLocation, ImpactRotation,

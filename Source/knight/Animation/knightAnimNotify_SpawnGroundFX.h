@@ -27,6 +27,10 @@ class KNIGHT_API UknightAnimNotify_SpawnGroundFX : public UAnimNotify
 public:
 	virtual void Notify(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference) override;
 	virtual FString GetNotifyName_Implementation() const override;
+	bool HasDamageZone() const { return DamageZone.bEnabled; }
+	float GetZoneHalfWidth() const { return DamageZone.Extent.Y; }
+	void SpawnAtGroundHit(USkeletalMeshComponent* Mesh, const FVector& Point, const FRotator& Facing,
+		TConstArrayView<FName> DisabledEmitters = {}, const FknightGroundFireInnerBoundary& InnerBoundary = {}) const;
 
 protected:
 	UPROPERTY(EditAnywhere, Category="Ground FX")

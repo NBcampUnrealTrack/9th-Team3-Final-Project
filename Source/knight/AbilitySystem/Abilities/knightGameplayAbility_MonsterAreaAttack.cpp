@@ -10,6 +10,7 @@
 #include "Abilities/Tasks/AbilityTask_Repeat.h"
 #include "Camera/knightPlayerCameraManager.h"
 #include "Components/AudioComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Components/CapsuleComponent.h"
@@ -32,6 +33,11 @@
 #include "knight.h"
 #include "knightPerfCounters.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/knightAnimNotify_SpawnGroundFX.h"
+#include "Animation/knightAnimNotifyState_BreathSpray.h"
+#include "Animation/knightAnimNotifyState_PlayRate.h"
+#include "TimerManager.h"
 #include "MotionWarpingComponent.h"
 #include "RootMotionModifier_SkewWarp.h"
 
@@ -73,6 +79,27 @@ void UknightGameplayAbility_MonsterAreaAttack::ActivateAbility(const FGameplayAb
 		return;
 	}
 	HitActors.Reset();
+	BreathImpactGroundFX.Reset();
+	BreathImpactPoints.Reset();
+	SprayInnerBoundary = {};
+	SprayStartPosition = SprayEndPosition = 0.f;
+	SprayStartClock = -1.f;
+	if (BreathImpactReach > 0.f && Montage)
+	{
+		for (const FAnimNotifyEvent& Event : Montage->Notifies)
+		{
+			if (bAimSweepArc && bAimFromAreaSocket && Cast<UknightAnimNotifyState_BreathSpray>(Event.NotifyStateClass))
+			{
+				SprayStartPosition = Event.GetTriggerTime();
+				SprayEndPosition = Event.GetEndTriggerTime();
+			}
+			auto* GroundFX = Cast<UknightAnimNotify_SpawnGroundFX>(Event.Notify);
+			if (GroundFX && GroundFX->HasDamageZone())
+			{
+				BreathImpactGroundFX = GroundFX;
+			}
+		}
+	}
 	Knockback.Reset();
 	bHitAreaEffectsPlayed = false;
 	bWindupEffectStarted = false;
@@ -191,6 +218,16 @@ void UknightGameplayAbility_MonsterAreaAttack::HandleClockTick(int32 ActionNumbe
 		StartWindupEffect();
 	}
 
+	if (UMaterialInstanceDynamic* Glow = ActiveSprayLipOverlay.Get())
+	{
+		if (const auto* Mesh = Cast<USkeletalMeshComponent>(Glow->GetOuter()))
+		{
+			const float WindupFadeIn = FMath::SmoothStep(0.f, 0.11f, Elapsed - WindupEffectStartTime);
+			const float SprayFadeOut = SprayStartClock < 0.f ? 1.f : 1.f - FMath::SmoothStep(0.f, 0.16f, Elapsed - SprayStartClock);
+			Glow->SetVectorParameterValue(TEXT("LipPosition"), FLinearColor(Mesh->GetSocketLocation(WindupEffectSocket)));
+			Glow->SetScalarParameterValue(TEXT("Strength"), SprayLipStrength * WindupFadeIn * SprayFadeOut);
+		}
+	}
 	if (RecoveryStart < 0.f)
 	{
 		if (!Impacts.IsEmpty())
@@ -211,11 +248,14 @@ void UknightGameplayAbility_MonsterAreaAttack::HandleClockTick(int32 ActionNumbe
 			if (!bWindupDone)
 			{
 				bWindupDone = true;
-				OnImpact();
+				if (SprayEndPosition <= SprayStartPosition)
+				{
+					OnImpact();
+				}
 				NextActiveCheck = WindupTime + knightMonsterAreaAttack::ActiveCheckInterval;
 			}
 			const float ActiveEnd = WindupTime + ActiveTime;
-			while (NextActiveCheck <= FMath::Min(Elapsed, ActiveEnd))
+			while (SprayEndPosition <= SprayStartPosition && NextActiveCheck <= FMath::Min(Elapsed, ActiveEnd))
 			{
 				OnImpact();
 				NextActiveCheck += knightMonsterAreaAttack::ActiveCheckInterval;
@@ -305,6 +345,113 @@ void UknightGameplayAbility_MonsterAreaAttack::StartLunge()
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s lunges %.0f cm over %.2f s."), *GetNameSafe(Monster), *GetName(), Distance, Duration);
 }
 
+bool UknightGameplayAbility_MonsterAreaAttack::AimSprayAtGround(const USkeletalMeshComponent* Mesh, const FVector& Start, FRotator& Facing) const
+{
+	const ACharacter* Character = Cast<ACharacter>(Mesh->GetOwner());
+	if (!bHasAimSweepArcPoint || bCounterSweepApplied || !BreathImpactGroundFX.IsValid() || !Character || !Character->GetCharacterMovement())
+	{
+		return false;
+	}
+
+	// 입에서 진행하는 수평선과, 조준을 고정한 거리에 그린 원이 만나는 지점을 찾는다.
+	const FVector Center = Character->GetActorLocation();
+	const FVector Forward = FRotator(0.f, Facing.Yaw, 0.f).Vector();
+	const FVector Offset = Start - Center;
+	const double Along = FVector::DotProduct(Offset, Forward);
+	const double Discriminant = FMath::Square(Along) + FVector::DistSquared2D(Center, AimSweepArcPoint) - Offset.SizeSquared2D();
+	if (Discriminant < 0.)
+	{
+		return false;
+	}
+	const double Travel = FMath::Min(FMath::Sqrt(Discriminant) - Along, static_cast<double>(BreathImpactReach));
+	if (Travel <= 0.)
+	{
+		return false;
+	}
+	const FVector Probe = Start + Forward * Travel;
+	FHitResult Floor;
+	if (Mesh->GetWorld()->LineTraceSingleByObjectType(Floor, Probe, Probe - FVector::UpVector * BreathImpactReach,
+		FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionQueryParams(SCENE_QUERY_STAT(knightSweepFloor), false, Character))
+		&& Character->GetCharacterMovement()->IsWalkable(Floor))
+	{
+		Facing.Pitch = (Floor.ImpactPoint - Start).Rotation().Pitch;
+		return true;
+	}
+	return false;
+}
+
+void UknightGameplayAbility_MonsterAreaAttack::OnBreathBurst(USkeletalMeshComponent* Mesh, FTransform& Burst)
+{
+	if (SprayEndPosition > SprayStartPosition)
+	{
+		if (SprayStartClock < 0.f)
+		{
+			const UAnimInstance* Anim = Mesh->GetAnimInstance();
+			const float Position = Anim ? Anim->Montage_GetPosition(Montage) : SprayStartPosition;
+			SprayDuration = UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, FMath::Max(Position, SprayStartPosition), SprayEndPosition);
+			SprayStartClock = Elapsed;
+		}
+		FRotator Facing = Burst.Rotator();
+		Facing.Yaw = GetSpraySweepYaw();
+		AimSprayAtGround(Mesh, Burst.GetLocation(), Facing);
+		Burst.SetRotation(Facing.Quaternion());
+		const FTransform Aim(FRotator(0.f, Facing.Yaw, 0.f), Burst.GetLocation());
+		TGuardValue<const FTransform*> AimOverride(DirectBurstAim, &Aim);
+		OnImpact();
+		UE_LOG(LogknightAI, VeryVerbose, TEXT("%s: spray burst yaw %.2f at %s."), *GetName(), Facing.Yaw, *Burst.GetLocation().ToCompactString());
+	}
+	else if (bTrackGroundPoint && bGroundTrackStarted)
+	{
+		// 목을 들어도 이번 불길은 입에서 현재 피해 중심으로 향한다.
+		const FVector ToGround = GroundTrackPoint - Burst.GetLocation();
+		if (!ToGround.IsNearlyZero())
+		{
+			Burst.SetRotation(ToGround.Rotation().Quaternion());
+		}
+	}
+	const auto* GroundFX = BreathImpactGroundFX.Get();
+	if (!GroundFX || bCounterSweepApplied)
+	{
+		return;
+	}
+	const ACharacter* const Character = Cast<ACharacter>(Mesh->GetOwner());
+	if (!Character || !Character->GetCharacterMovement())
+	{
+		return;
+	}
+	const FVector Direction = Burst.GetUnitAxis(EAxis::X);
+	const FVector Start = Burst.GetLocation();
+	FHitResult Hit;
+	UWorld* const World = Mesh->GetWorld();
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(knightBreathImpact), false, Character);
+	if (!World->LineTraceSingleByObjectType(Hit, Start, Start + Direction * BreathImpactReach, FCollisionObjectQueryParams(ECC_WorldStatic), Params)
+		|| !Character->GetCharacterMovement()->IsWalkable(Hit))
+	{
+		return;
+	}
+	const FVector Point = Hit.ImpactPoint;
+	const float SpacingSquared = FMath::Square(FMath::Max(1.f, 1.6f * GroundFX->GetZoneHalfWidth()));
+	for (const FVector& Previous : BreathImpactPoints)
+	{
+		if (FVector::DistSquared(Previous, Point) <= SpacingSquared)
+		{
+			return;
+		}
+	}
+	BreathImpactPoints.Add(Point);
+	const FRotator Facing(0.f, Direction.Rotation().Yaw, 0.f);
+	// 이미 방출된 불꽃은 고개가 돌아가거나 몽타주가 끝나도 기존 방향으로 날아간다.
+	FTimerHandle Timer;
+	World->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateWeakLambda(Mesh,
+		[Mesh, Notify = BreathImpactGroundFX, Point, Facing, DisabledEmitters = BreathImpactDisabledEmitters, InnerBoundary = SprayInnerBoundary]()
+	{
+		if (const auto* FX = Notify.Get())
+		{
+			FX->SpawnAtGroundHit(Mesh, Point, Facing, DisabledEmitters, InnerBoundary);
+		}
+	}), FMath::Max(Hit.Distance / BreathImpactSpeed, UE_KINDA_SMALL_NUMBER), false);
+}
+
 void UknightGameplayAbility_MonsterAreaAttack::OnImpact()
 {
 	KNIGHT_PERF_SCOPE("Monster.AreaAttackImpact");
@@ -313,7 +460,14 @@ void UknightGameplayAbility_MonsterAreaAttack::OnImpact()
 	if (!bHitAreaEffectsPlayed)
 	{
 		bHitAreaEffectsPlayed = true;
-		StopWindupEffect();
+		if (!SprayLipOverlay)
+		{
+			StopWindupEffect();
+		}
+		else if (!WindupEffectComponent.IsValid())
+		{
+			StartWindupEffect();
+		}
 		PlayHitAreaEffects(Center);
 	}
 }
@@ -325,6 +479,24 @@ void UknightGameplayAbility_MonsterAreaAttack::StartWindupEffect()
 	if (!Mesh)
 	{
 		return;
+	}
+	if (SprayLipOverlay)
+	{
+		const APawn* Viewer = UGameplayStatics::GetPlayerPawn(Character, 0);
+		const float Distance = Viewer ? FVector::Dist2D(Character->GetActorLocation(), Viewer->GetActorLocation()) : UE_BIG_NUMBER;
+		SprayLipStrength = 1.f - FMath::SmoothStep(1400.f, 2100.f, Distance);
+		if ((SprayLipStrength <= 0.f && !bHitAreaEffectsPlayed) || Character->GetNetMode() == NM_DedicatedServer)
+		{
+			return;
+		}
+		if (SprayLipStrength > 0.f && !Mesh->GetOverlayMaterial())
+		{
+			UMaterialInstanceDynamic* Glow = UMaterialInstanceDynamic::Create(SprayLipOverlay, Mesh);
+			Glow->SetVectorParameterValue(TEXT("LipPosition"), FLinearColor(Mesh->GetSocketLocation(WindupEffectSocket)));
+			Glow->SetScalarParameterValue(TEXT("Strength"), 0.f);
+			Mesh->SetOverlayMaterial(Glow);
+			ActiveSprayLipOverlay = Glow;
+		}
 	}
 	if (WindupEffect)
 	{
@@ -345,6 +517,15 @@ void UknightGameplayAbility_MonsterAreaAttack::StopWindupEffect()
 		Effect->Deactivate();
 	}
 	WindupEffectComponent.Reset();
+	if (UMaterialInstanceDynamic* Glow = ActiveSprayLipOverlay.Get())
+	{
+		USkeletalMeshComponent* Mesh = Cast<USkeletalMeshComponent>(Glow->GetOuter());
+		if (Mesh && Mesh->GetOverlayMaterial() == Glow)
+		{
+			Mesh->SetOverlayMaterial(nullptr);
+		}
+		ActiveSprayLipOverlay.Reset();
+	}
 	if (UAudioComponent* const Sound = WindupSoundComponent.Get())
 	{
 		Sound->FadeOut(0.1f, 0.f);
@@ -442,6 +623,10 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(Radius), Params, HitActors,
 		[this, Avatar, &CoverOrigin](const AActor& Target)
 		{
+			if (DirectBurstAim && SprayInnerBoundary.Contains(Target.GetActorLocation()))
+			{
+				return false;
+			}
 			// 몸 앞에 판정 중심을 둔 근접 범위(덮치기, 붙잡기)는 중심이 바위 너머에 놓일 수 있어 몸 기준으로도 막는다.
 			return IsInsideCone(*Avatar, Target.GetActorLocation()) && !IsCoveredByCrystal(CoverOrigin, Target)
 				&& !(bCrystalCover && ConeHalfAngle <= 0.f && IsBlockedByRock(Target));
@@ -533,6 +718,10 @@ bool UknightGameplayAbility_MonsterAreaAttack::IsInsideCone(const AActor& Avatar
 	const FVector Origin = Aim.TransformPosition(ConeOrigin);
 	const FVector Delta = Point - Origin;
 	const float Dist2D = Delta.Size2D();
+	if (ConeTravelSpeed > 0.f && Dist2D - TargetRadius > ConeTravelSpeed * FMath::Max(Elapsed - WindupTime, 0.f))
+	{
+		return false;
+	}
 	if (Dist2D <= TargetRadius + UE_KINDA_SMALL_NUMBER)
 	{
 		return true;
@@ -540,7 +729,7 @@ bool UknightGameplayAbility_MonsterAreaAttack::IsInsideCone(const AActor& Avatar
 	const FVector ToPoint = Delta.GetSafeNormal2D();
 	const FVector Forward = Aim.GetUnitAxis(EAxis::X).GetSafeNormal2D();
 	const float ExtraAngle = TargetRadius > 0.f ? FMath::RadiansToDegrees(FMath::Asin(FMath::Min(1.f, TargetRadius / Dist2D))) : 0.f;
-	if (bCounterSweepApplied)
+	if (bCounterSweepApplied && !DirectBurstAim)
 	{
 		// 소켓이 애니메이션 때문에 앞서거나 되돌아가도, 정해진 한 번의 쓸기 구간 안에서만 판정한다.
 		const float Alpha = ActiveTime > 0.f ? FMath::Clamp((Elapsed - WindupTime) / ActiveTime, 0.f, 1.f) : 1.f;
@@ -575,6 +764,10 @@ FVector UknightGameplayAbility_MonsterAreaAttack::GetAreaCenter() const
 
 FTransform UknightGameplayAbility_MonsterAreaAttack::GetAimTransform(const AActor& Avatar) const
 {
+	if (DirectBurstAim)
+	{
+		return *DirectBurstAim;
+	}
 	FTransform Transform = Avatar.GetActorTransform();
 	if (bAimFromAreaSocket && !AreaSocket.IsNone())
 	{
@@ -596,6 +789,11 @@ FTransform UknightGameplayAbility_MonsterAreaAttack::GetAimTransform(const AActo
 	if (!FMath::IsNearlyZero(AimYaw))
 	{
 		Transform.SetRotation(Transform.GetRotation() * FQuat(FVector::UpVector, FMath::DegreesToRadians(AimYaw)));
+		if (ConeTravelSpeed > 0.f)
+		{
+			// 조준각은 입에서 잰 각도다. 불줄기와 판정 중심도 몸 중심이 아니라 입 주위로 회전시킨다.
+			Transform.AddToTranslation(Avatar.GetActorTransform().TransformPosition(ConeOrigin) - Transform.TransformPosition(ConeOrigin));
+		}
 	}
 	return Transform;
 }
@@ -727,8 +925,13 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateGroundTrack(AknightMonsterC
 		&& (LastGroundTrackFXPoint.IsZero() || FVector::Dist2D(GroundTrackPoint, LastGroundTrackFXPoint) >= GroundTrackFXStep))
 	{
 		LastGroundTrackFXPoint = GroundTrackPoint;
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, AimSweepGroundFX, GroundTrackPoint, FRotator(0.f, Aim.Rotator().Yaw, 0.f), FVector(1.f), true, true,
-			ENCPoolMethod::AutoRelease);
+		const bool bCoolOnEnd = !GroundTrackFlameEmitters.IsEmpty();
+		UNiagaraComponent* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, AimSweepGroundFX, GroundTrackPoint,
+			FRotator(0.f, Aim.Rotator().Yaw, 0.f), FVector(1.f), true, true, bCoolOnEnd ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease);
+		if (FX && bCoolOnEnd)
+		{
+			GroundTrackEffects.Add(FX);
+		}
 	}
 }
 
@@ -789,6 +992,30 @@ float UknightGameplayAbility_MonsterAreaAttack::GetAimSweepArcCenter(const AActo
 	return ToPoint.IsNearlyZero() ? AimSweepArcCenter : ToPoint.Rotation().Yaw;
 }
 
+bool UknightGameplayAbility_MonsterAreaAttack::GetSprayHeadAim(const USkeletalMeshComponent& Mesh, FName& Socket, EAxis::Type& Axis,
+	float& WorldYaw, TOptional<float>& WorldPitch) const
+{
+	if (!bAimSweeping || SprayEndPosition <= SprayStartPosition)
+	{
+		return false;
+	}
+	Socket = AreaSocket;
+	Axis = AimSocketAxis;
+	WorldYaw = GetSpraySweepYaw();
+	FRotator Facing(0.f, WorldYaw, 0.f);
+	if (AimSprayAtGround(&Mesh, Mesh.GetSocketLocation(Socket), Facing))
+	{
+		WorldPitch = Facing.Pitch;
+	}
+	return true;
+}
+
+float UknightGameplayAbility_MonsterAreaAttack::GetSpraySweepYaw() const
+{
+	const float Alpha = SprayStartClock >= 0.f && SprayDuration > UE_SMALL_NUMBER ? (Elapsed - SprayStartClock) / SprayDuration : 0.f;
+	return AimSweepArcCenter + FMath::Lerp(AimSweepArcFrom, AimSweepArcTo, FMath::Clamp(Alpha, 0.f, 1.f));
+}
+
 void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweepArc(AknightMonsterCharacterBase& Monster, const AActor* Target, float DeltaTime)
 {
 	if (!bAimSweeping)
@@ -798,6 +1025,12 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweepArc(AknightMonsterC
 		AimSweepArcCenter = ToTarget.IsNearlyZero() ? Monster.GetActorRotation().Yaw : ToTarget.Rotation().Yaw;
 		bHasAimSweepArcPoint = Target != nullptr;
 		AimSweepArcPoint = Target ? Target->GetActorLocation() : FVector::ZeroVector;
+		if (Target && SprayInnerSafeInset > 0.f && SprayEndPosition > SprayStartPosition && !bCounterSweepApplied)
+		{
+			// 몬스터가 움직여도 이미 나간 불길과 직격이 같은 경계를 쓰도록 조준 시점에 고정한다.
+			const FVector Origin = Monster.GetActorLocation();
+			SprayInnerBoundary = {Origin, FMath::Max(0.0, FVector::Dist2D(Origin, AimSweepArcPoint) - SprayInnerSafeInset)};
+		}
 		if (bCounterSweepApplied)
 		{
 			StopStartTurn();
@@ -807,6 +1040,11 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweepArc(AknightMonsterC
 		}
 	}
 	const float Alpha = ActiveTime > 0.f ? FMath::Clamp((Elapsed - WindupTime) / ActiveTime, 0.f, 1.f) : 1.f;
+	if (SprayEndPosition > SprayStartPosition)
+	{
+		// 목 회전은 애니 노드에서 현재 프레임의 입 방향을 기준으로 계산한다.
+		return;
+	}
 	const float WantYaw = GetAimSweepArcCenter(Monster) + FMath::Lerp(AimSweepArcFrom, AimSweepArcTo, Alpha);
 	// 지금 실제로 보는 방향(소켓, 없으면 몸 정면 + 고개 각도)과의 차이만큼 고개를 더 돌린다. 애니가 몸을 돌려도 따라잡는다.
 	float CurrentYaw = Monster.GetActorRotation().Yaw + AimYaw;
@@ -820,6 +1058,19 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweepArc(AknightMonsterC
 
 void UknightGameplayAbility_MonsterAreaAttack::StopAimSweep()
 {
+	for (const TWeakObjectPtr<UNiagaraComponent>& Entry : GroundTrackEffects)
+	{
+		if (UNiagaraComponent* FX = Entry.Get())
+		{
+			for (FName Flame : GroundTrackFlameEmitters)
+			{
+				FX->SetEmitterEnable(Flame, false);
+			}
+			// 이미 떠오른 불꽃도 원래 소멸 곡선을 따라 빠르게 식힌다.
+			FX->SetCustomTimeDilation(3.f);
+		}
+	}
+	GroundTrackEffects.Reset();
 	if (!bAimSweeping)
 	{
 		return;

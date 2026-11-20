@@ -3,13 +3,15 @@
 #include "CommonActivatableWidget.h"
 #include "KnightTutorialLessonPopup.generated.h"
 
+enum class EKnightTutorialNotice : uint8 { Briefing, Guard, Groggy };
+
 class UButton;
 class UFont;
 class UImage;
 class UTextBlock;
 class UknightTutorialBindings;
 
-/** All three pages share the game mode's pause. Only the final confirmation starts practice. */
+/** A paused tutorial briefing. Confirming its last page returns control to the game mode. */
 UCLASS()
 class KNIGHT_API UKnightTutorialLessonPopup : public UCommonActivatableWidget
 {
@@ -17,10 +19,12 @@ class KNIGHT_API UKnightTutorialLessonPopup : public UCommonActivatableWidget
 
 public:
 	UKnightTutorialLessonPopup(const FObjectInitializer& ObjectInitializer);
+	void Configure(EKnightTutorialNotice InNotice);
+	EKnightTutorialNotice GetNotice() const { return Notice; }
 	UButton* GetStartButton() const { return StartButton; }
 	UButton* GetBackButton() const { return BackButton; }
 	int32 GetPageIndex() const { return PageIndex; }
-	FSimpleDelegate OnStartPractice;
+	FSimpleDelegate OnConfirmed;
 
 protected:
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
@@ -37,6 +41,7 @@ private:
 	UFUNCTION() void PreviousPage();
 
 	int32 PageIndex = 0;
+	EKnightTutorialNotice Notice = EKnightTutorialNotice::Briefing;
 	bool bConfirmed = false;
 	UPROPERTY(Transient) TObjectPtr<UFont> Font;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> Title;
