@@ -77,9 +77,12 @@ bool FAnimNode_knightLookAt::WantsToLook(const AknightMonsterCharacterBase& Mons
 
 void FAnimNode_knightLookAt::PreUpdate(const UAnimInstance* InAnimInstance)
 {
-	if (SprayBoneIndex != INDEX_NONE)
+	const bool bHadSprayAim = SprayBoneIndex != INDEX_NONE;
+	if (bHadSprayAim)
 	{
-		CurrentYaw = LastSprayCorrection;
+		CurrentYaw = LastSprayYawCorrection;
+		CurrentPitch = LastSprayPitchCorrection;
+		bBlendingOutSpray = true;
 		SprayBoneIndex = INDEX_NONE;
 	}
 	bWantLook = false;
@@ -90,7 +93,7 @@ void FAnimNode_knightLookAt::PreUpdate(const UAnimInstance* InAnimInstance)
 		return;
 	}
 	ActorToComponent = Mesh->GetComponentQuat().Inverse() * Monster->GetActorQuat();
-	// 공격이 머리 방향을 직접 정하면(브레스 쓸기, 물기 조준) 공격 중이어도 그 각도로 돌린다. 위아래는 공격이 정한 만큼만(브레스는 0).
+	// 공격이 머리 방향을 직접 정하면(브레스 쓸기, 물기 조준) 공격 중이어도 그 각도로 돌린다.
 	// 위아래 한계는 공격 쪽이 정한다(물기는 아래로 크게 숙여야 닿는다). MaxPitch는 평소 고개 추적에만 쓴다.
 	float AimYaw = 0.f;
 	if (!Monster->IsDead() && Monster->GetHeadAimYaw(AimYaw))
@@ -101,10 +104,19 @@ void FAnimNode_knightLookAt::PreUpdate(const UAnimInstance* InAnimInstance)
 		FName Socket;
 		EAxis::Type Axis;
 		float WorldYaw;
-		if (Sweep && Sweep->GetSprayHeadAim(Socket, Axis, WorldYaw))
+		// 바닥 교점이 잠시 사라져도 같은 쓸기 중에는 마지막 유효 각도를 쓴다.
+		if (!bHadSprayAim)
+		{
+			SprayDesiredPitch.Reset();
+		}
+		if (Sweep && Sweep->GetSprayHeadAim(*Mesh, Socket, Axis, WorldYaw, SprayDesiredPitch))
 		{
 			const FName Bone = Mesh->GetSocketBoneName(Socket);
 			SprayBoneIndex = Mesh->GetBoneIndex(Bone);
+			if (!bHadSprayAim)
+			{
+				LastSprayPitchCorrection = 0.f;
+			}
 			if (SprayBoneIndex != INDEX_NONE)
 			{
 				SprayBoneAxis = Mesh->GetSocketTransform(Bone).InverseTransformVectorNoScale(Mesh->GetSocketTransform(Socket).GetUnitAxis(Axis));
@@ -159,6 +171,7 @@ void FAnimNode_knightLookAt::UpdateInternal(const FAnimationUpdateContext& Conte
 	// 풀리는 동안에는 마지막 방향을 유지한 채 세기만 줄인다. 정면으로 돌아오면서 동시에 풀리면 머리가 두 번 움직여 보인다.
 	if (bWantLook)
 	{
+		bBlendingOutSpray = false;
 		const float Step = TurnSpeed * DeltaTime;
 		// FixedTurn은 0~360도를 돌려준다. 디버그 표시와 다음 비교가 -180~180도로 맞게 다시 바꾼다.
 		CurrentYaw = FRotator::NormalizeAxis(FMath::FixedTurn(CurrentYaw, DesiredYaw, Step));
@@ -166,6 +179,7 @@ void FAnimNode_knightLookAt::UpdateInternal(const FAnimationUpdateContext& Conte
 	}
 	else if (Strength <= UE_KINDA_SMALL_NUMBER)
 	{
+		bBlendingOutSpray = false;
 		CurrentYaw = 0.f;
 		CurrentPitch = 0.f;
 	}
@@ -176,7 +190,8 @@ void FAnimNode_knightLookAt::EvaluateSkeletalControl_AnyThread(FComponentSpacePo
 	const FBoneContainer& BoneContainer = Output.Pose.GetPose().GetBoneContainer();
 	const FVector ForwardCS = ActorToComponent.RotateVector(FVector::ForwardVector);
 	const FVector LookCS = ActorToComponent.RotateVector(FRotator(CurrentPitch, CurrentYaw, 0.f).Vector());
-	FQuat FullTurn = FQuat::FindBetweenNormals(ForwardCS, LookCS);
+	const FQuat FullTurn = FQuat::FindBetweenNormals(ForwardCS, LookCS);
+	bool bApplySprayTurn = bBlendingOutSpray;
 
 	if (SprayBoneIndex != INDEX_NONE)
 	{
@@ -184,9 +199,15 @@ void FAnimNode_knightLookAt::EvaluateSkeletalControl_AnyThread(FComponentSpacePo
 		if (Index.IsValid())
 		{
 			const FVector AxisCS = Output.Pose.GetComponentSpaceTransform(Index).TransformVectorNoScale(SprayBoneAxis);
-			const float PoseYaw = ActorToComponent.UnrotateVector(AxisCS).Rotation().Yaw;
-			LastSprayCorrection = FMath::Clamp(FMath::FindDeltaAngleDegrees(PoseYaw, SprayDesiredYaw), -MaxYaw, MaxYaw);
-			FullTurn = FQuat(ActorToComponent.RotateVector(FVector::UpVector), FMath::DegreesToRadians(LastSprayCorrection));
+			const FRotator PoseAim = ActorToComponent.UnrotateVector(AxisCS).Rotation();
+			LastSprayPoseYaw = PoseAim.Yaw;
+			LastSprayYawCorrection = FMath::Clamp(FMath::FindDeltaAngleDegrees(PoseAim.Yaw, SprayDesiredYaw), -MaxYaw, MaxYaw);
+			const float PitchCorrection = SprayDesiredPitch.IsSet()
+				? FMath::FindDeltaAngleDegrees(PoseAim.Pitch, SprayDesiredPitch.GetValue()) : 0.f;
+			constexpr float SprayPitchSpeed = 270.f;
+			LastSprayPitchCorrection = FMath::FInterpConstantTo(LastSprayPitchCorrection, PitchCorrection,
+				Output.AnimInstanceProxy->GetDeltaSeconds(), SprayPitchSpeed);
+			bApplySprayTurn = true;
 		}
 	}
 
@@ -202,11 +223,31 @@ void FAnimNode_knightLookAt::EvaluateSkeletalControl_AnyThread(FComponentSpacePo
 	Chain.Sort([](const TPair<FCompactPoseBoneIndex, float>& A, const TPair<FCompactPoseBoneIndex, float>& B) { return A.Key < B.Key; });
 
 	FTransform Accumulated = FTransform::Identity;
-	for (const TPair<FCompactPoseBoneIndex, float>& Link : Chain)
+	float SprayYaw = LastSprayPoseYaw;
+	for (int32 LinkIndex = 0; LinkIndex < Chain.Num(); ++LinkIndex)
 	{
+		const TPair<FCompactPoseBoneIndex, float>& Link = Chain[LinkIndex];
 		const FTransform Original = Output.Pose.GetComponentSpaceTransform(Link.Key);
 		const FVector Pivot = (Original * Accumulated).GetLocation();
-		const FQuat Share = FQuat::Slerp(FQuat::Identity, FullTurn, Link.Value * Strength);
+		const float Weight = Link.Value * Strength;
+		FQuat Share;
+		if (bApplySprayTurn)
+		{
+			// 상하 회전이 긴 목 전체를 접으면 근거리에서 입이 바닥 아래로 들어간다. 대부분을 머리 쪽에 맡긴다.
+			constexpr float NeckPitchWeight = 0.25f;
+			const float PitchWeight = NeckPitchWeight * Weight + (LinkIndex == Chain.Num() - 1 ? (1.f - NeckPitchWeight) * Strength : 0.f);
+			const float YawStep = LastSprayYawCorrection * Weight;
+			SprayYaw += YawStep;
+			const FVector Up = ActorToComponent.RotateVector(FVector::UpVector);
+			const FVector Right = ActorToComponent.RotateVector(FRotator(0.f, SprayYaw, 0.f).RotateVector(FVector::RightVector));
+			const FQuat Yaw(Up, FMath::DegreesToRadians(YawStep));
+			const FQuat Pitch(Right, FMath::DegreesToRadians(-LastSprayPitchCorrection * PitchWeight));
+			Share = Pitch * Yaw;
+		}
+		else
+		{
+			Share = FQuat::Slerp(FQuat::Identity, FullTurn, Weight);
+		}
 		Accumulated = Accumulated * FTransform(-Pivot) * FTransform(Share) * FTransform(Pivot);
 		FTransform Result = Original * Accumulated;
 		Result.NormalizeRotation();

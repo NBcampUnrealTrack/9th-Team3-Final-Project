@@ -75,7 +75,7 @@ public:
 	virtual bool PredictGuardContact(const ACharacter& Defender) const override;
 	UknightGameplayAbility_MonsterAreaAttack(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	bool SkipsGroundFireNotifies() const { return bCounterSweepApplied || BreathImpactGroundFX.IsValid(); }
-	bool GetSprayHeadAim(FName& Socket, EAxis::Type& Axis, float& WorldYaw) const;
+	bool GetSprayHeadAim(const USkeletalMeshComponent& Mesh, FName& Socket, EAxis::Type& Axis, float& WorldYaw, TOptional<float>& WorldPitch) const;
 	void OnBreathBurst(USkeletalMeshComponent* Mesh, FTransform& Burst);
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -358,7 +358,7 @@ private:
 	float SprayStartClock = -1.f;
 	float SprayDuration = 0.f;
 	float GetSpraySweepYaw() const;
-	void AimSprayAtGround(const USkeletalMeshComponent* Mesh, const FVector& Start, FRotator& Facing) const;
+	bool AimSprayAtGround(const USkeletalMeshComponent* Mesh, const FVector& Start, FRotator& Facing) const;
 	TArray<FVector> BreathImpactPoints;
 	/** 몬스터 시간을 한 칸 진행하고, 그 사이에 지난 돌진·판정·후딜 시각을 처리한다. */
 	UFUNCTION()

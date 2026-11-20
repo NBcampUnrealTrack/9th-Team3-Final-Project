@@ -221,8 +221,10 @@ void UknightGameplayAbility_MonsterAreaAttack::HandleClockTick(int32 ActionNumbe
 	{
 		if (const auto* Mesh = Cast<USkeletalMeshComponent>(Glow->GetOuter()))
 		{
+			const float WindupFadeIn = FMath::SmoothStep(0.f, 0.11f, Elapsed - WindupEffectStartTime);
+			const float SprayFadeOut = SprayStartClock < 0.f ? 1.f : 1.f - FMath::SmoothStep(0.f, 0.16f, Elapsed - SprayStartClock);
 			Glow->SetVectorParameterValue(TEXT("LipPosition"), FLinearColor(Mesh->GetSocketLocation(WindupEffectSocket)));
-			Glow->SetScalarParameterValue(TEXT("Strength"), SprayLipStrength * FMath::SmoothStep(0.f, 0.11f, Elapsed - WindupEffectStartTime));
+			Glow->SetScalarParameterValue(TEXT("Strength"), SprayLipStrength * WindupFadeIn * SprayFadeOut);
 		}
 	}
 	if (RecoveryStart < 0.f)
@@ -342,12 +344,12 @@ void UknightGameplayAbility_MonsterAreaAttack::StartLunge()
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s lunges %.0f cm over %.2f s."), *GetNameSafe(Monster), *GetName(), Distance, Duration);
 }
 
-void UknightGameplayAbility_MonsterAreaAttack::AimSprayAtGround(const USkeletalMeshComponent* Mesh, const FVector& Start, FRotator& Facing) const
+bool UknightGameplayAbility_MonsterAreaAttack::AimSprayAtGround(const USkeletalMeshComponent* Mesh, const FVector& Start, FRotator& Facing) const
 {
 	const ACharacter* Character = Cast<ACharacter>(Mesh->GetOwner());
 	if (!bHasAimSweepArcPoint || bCounterSweepApplied || !BreathImpactGroundFX.IsValid() || !Character || !Character->GetCharacterMovement())
 	{
-		return;
+		return false;
 	}
 
 	// 입에서 진행하는 수평선과, 조준을 고정한 거리에 그린 원이 만나는 지점을 찾는다.
@@ -358,12 +360,12 @@ void UknightGameplayAbility_MonsterAreaAttack::AimSprayAtGround(const USkeletalM
 	const double Discriminant = FMath::Square(Along) + FVector::DistSquared2D(Center, AimSweepArcPoint) - Offset.SizeSquared2D();
 	if (Discriminant < 0.)
 	{
-		return;
+		return false;
 	}
 	const double Travel = FMath::Min(FMath::Sqrt(Discriminant) - Along, static_cast<double>(BreathImpactReach));
 	if (Travel <= 0.)
 	{
-		return;
+		return false;
 	}
 	const FVector Probe = Start + Forward * Travel;
 	FHitResult Floor;
@@ -372,7 +374,9 @@ void UknightGameplayAbility_MonsterAreaAttack::AimSprayAtGround(const USkeletalM
 		&& Character->GetCharacterMovement()->IsWalkable(Floor))
 	{
 		Facing.Pitch = (Floor.ImpactPoint - Start).Rotation().Pitch;
+		return true;
 	}
+	return false;
 }
 
 void UknightGameplayAbility_MonsterAreaAttack::OnBreathBurst(USkeletalMeshComponent* Mesh, FTransform& Burst)
@@ -982,7 +986,8 @@ float UknightGameplayAbility_MonsterAreaAttack::GetAimSweepArcCenter(const AActo
 	return ToPoint.IsNearlyZero() ? AimSweepArcCenter : ToPoint.Rotation().Yaw;
 }
 
-bool UknightGameplayAbility_MonsterAreaAttack::GetSprayHeadAim(FName& Socket, EAxis::Type& Axis, float& WorldYaw) const
+bool UknightGameplayAbility_MonsterAreaAttack::GetSprayHeadAim(const USkeletalMeshComponent& Mesh, FName& Socket, EAxis::Type& Axis,
+	float& WorldYaw, TOptional<float>& WorldPitch) const
 {
 	if (!bAimSweeping || SprayEndPosition <= SprayStartPosition)
 	{
@@ -991,6 +996,11 @@ bool UknightGameplayAbility_MonsterAreaAttack::GetSprayHeadAim(FName& Socket, EA
 	Socket = AreaSocket;
 	Axis = AimSocketAxis;
 	WorldYaw = GetSpraySweepYaw();
+	FRotator Facing(0.f, WorldYaw, 0.f);
+	if (AimSprayAtGround(&Mesh, Mesh.GetSocketLocation(Socket), Facing))
+	{
+		WorldPitch = Facing.Pitch;
+	}
 	return true;
 }
 
