@@ -170,7 +170,146 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Close Target", meta=(ClampMin=0, Units="cm", EditCondition="bCloseTargetFraming"))
 	float CloseTargetSearchRadius = 3000.f;
 
+	/**
+	 * 보스 하단 구도: 나이트가 거대 몬스터 몸 아래로 파고들면 카메라를 피벗 기준으로 아래로 돌려 위를 올려다보는 구도로 바꾼다.
+	 * 몸 아래에서는 보스 배·다리가 화면을 덮어 다음 동작이 안 보이던 문제(튜터 피드백 #721).
+	 * 판정: 나이트 머리 위로 UnderCheckHeight까지 구를 쓸어 올려, 락온할 수 있는 몬스터 몸(메시 물리 바디)에 닿으면 '아래에 있음'.
+	 * 시점만 돌리고 조작 회전(이동·락온 방향)은 그대로다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss")
+	bool bUnderBossFraming = true;
+
+	/** 머리 위로 몬스터 몸을 찾는 높이와 구 반지름. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss", meta=(ClampMin=0, Units="cm", EditCondition="bUnderBossFraming"))
+	float UnderCheckHeight = 1500.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss", meta=(ClampMin=1, Units="cm", EditCondition="bUnderBossFraming"))
+	float UnderCheckRadius = 80.f;
+
+	/**
+	 * 나이트 바로 위가 몸에 덮였을 때, 앞뒤좌우로 이만큼 떨어진 곳도 검사해 몸에 덮인 비율만큼 구도를 바꾼다.
+	 * 몸 가장자리에서는 조금만, 배 한가운데로 들어갈수록 끝까지 바뀌어 켜짐/꺼짐처럼 느껴지지 않는다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss", meta=(ClampMin=0, Units="cm", EditCondition="bUnderBossFraming"))
+	float UnderProbeSpread = 150.f;
+
+	/** 몸 아래일 때 더할 시야각(도). 배 아래에서도 몸 윤곽이 화면에 들어오게. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss", meta=(ClampMin=0, ClampMax=30, Units="deg", EditCondition="bUnderBossFraming"))
+	float UnderExtraFOV = 6.f;
+
+	/** 이 크기(락온 반지름) 이상인 몬스터만 대상(미노타우르스 같은 사람 크기 몬스터는 제외). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss", meta=(ClampMin=0, Units="cm", EditCondition="bUnderBossFraming"))
+	float UnderMinTargetRadius = 700.f;
+
+	/** 몸 아래일 때 시점을 위로 더 드는 각도와 상한(도). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss", meta=(ClampMin=0, ClampMax=60, Units="deg", EditCondition="bUnderBossFraming"))
+	float UnderPitchUp = 25.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss", meta=(ClampMin=0, ClampMax=80, Units="deg", EditCondition="bUnderBossFraming"))
+	float UnderMaxPitch = 45.f;
+
+	/**
+	 * 상한(UnderMaxPitch)에 가까워지면 이 폭(도)부터 점점 덜 올라가게 한다. 상한에서 딱 멈추면 각도가 걸리는 느낌이 났다.
+	 * 0이면 상한에서 바로 멈춘다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0, ClampMax=30, Units="deg", EditCondition="bUnderBossFraming"))
+	float UnderPitchSoftKnee = 10.f;
+
+	/**
+	 * 바라보는 방향: 카메라가 보스 몸 바깥쪽을 볼 때 UnderPitchUp에 곱하는 배율(몸 한가운데를 볼 때 1).
+	 * 바깥을 볼 때는 카메라가 배 밑에 있어 많이 올려다보면 배만 보였다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0, ClampMax=1, EditCondition="bUnderBossFraming"))
+	float UnderAwayPitchScale = 0.5f;
+
+	/** 보스 중심에서 이 거리 안이면 방향 보정을 점점 뺀다(중심 바로 아래에서는 방향이 막 바뀌어 흔들리지 않게). */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=1, Units="cm", EditCondition="bUnderBossFraming"))
+	float UnderDirectionRadius = 250.f;
+
+	/**
+	 * 배 높이: 나이트 머리에서 보스 몸까지 높이가 Low 이하면 LowScale, High 이상이면 HighScale을 UnderPitchUp에 곱한다.
+	 * 배가 낮게 깔리면 더 올려다봐야 몸이 들어오고, 높이 떠 있으면 조금만 들어도 보인다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0, Units="cm", EditCondition="bUnderBossFraming"))
+	float UnderLowBellyHeight = 150.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0, Units="cm", EditCondition="bUnderBossFraming"))
+	float UnderHighBellyHeight = 800.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0, ClampMax=2, EditCondition="bUnderBossFraming"))
+	float UnderLowBellyPitchScale = 1.1f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0, ClampMax=2, EditCondition="bUnderBossFraming"))
+	float UnderHighBellyPitchScale = 0.8f;
+
+	/**
+	 * 원래 시점 각도: 플레이어 시점이 UnderLookDownPitch 이하(아래를 봄)면 LookDownScale, UnderLookUpPitch 이상(이미 위를 봄)이면
+	 * LookUpScale을 UnderPitchUp에 곱한다. 이미 올려다보는데 25도를 더 들면 바로 상한에 붙었다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=-89, ClampMax=89, Units="deg", EditCondition="bUnderBossFraming"))
+	float UnderLookDownPitch = -20.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=-89, ClampMax=89, Units="deg", EditCondition="bUnderBossFraming"))
+	float UnderLookUpPitch = 30.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0, ClampMax=2, EditCondition="bUnderBossFraming"))
+	float UnderLookDownPitchScale = 1.1f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0, ClampMax=2, EditCondition="bUnderBossFraming"))
+	float UnderLookUpPitchScale = 0.5f;
+
+	/** 방향·배 높이 보정이 바뀌는 데 걸리는 대략적인 시간(임계 감쇠 스프링). 카메라를 돌리거나 배 높이가 바뀌어도 각도가 부드럽게 변한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0.05, Units="s", EditCondition="bUnderBossFraming"))
+	float UnderAngleSmoothTime = 0.7f;
+
+	/**
+	 * 최종적으로 더 올려다볼 각도(모든 보정을 합친 값)를 따라가는 대략적인 시간(임계 감쇠 스프링).
+	 * 방향·배 높이·시점 각도가 동시에 바뀌면 각도가 휙휙 바뀌던 것을 한 번 더 다듬는다. 클수록 느긋하다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0.05, Units="s", EditCondition="bUnderBossFraming"))
+	float UnderPitchSmoothTime = 0.5f;
+
+	/** 몸 아래일 때 카메라 거리 배율(배 아래 공간이 좁아서 조금 당긴다). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss", meta=(ClampMin=0.3, ClampMax=1, EditCondition="bUnderBossFraming"))
+	float UnderArmScale = 0.8f;
+
+	/** 몸에서 벗어난 뒤에도 이 시간 동안은 하단 구도를 유지한다(몸 가장자리에서 구도가 깜빡이지 않게). */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss", meta=(ClampMin=0, Units="s", EditCondition="bUnderBossFraming"))
+	float UnderHoldTime = 0.5f;
+
+	/**
+	 * 하단 구도로 바뀌고 돌아오는 데 걸리는 대략적인 시간(초). 스프링(임계 감쇠)으로 따라가서 출발·도착이 모두 부드럽다.
+	 * 클수록 느긋하게 바뀐다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss", meta=(ClampMin=0.05, Units="s", EditCondition="bUnderBossFraming"))
+	float UnderSmoothTime = 0.6f;
+
+	/**
+	 * 하단 구도에서 카메라가 내려갈 수 있는 가장 낮은 높이(나이트 발바닥 기준, cm). 이보다 내려가 바닥에 닿으면 벽 판정이
+	 * 카메라를 순간적으로 당겨 화면이 툭툭 끊겼다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss", meta=(ClampMin=0, Units="cm", EditCondition="bUnderBossFraming"))
+	float UnderMinCameraHeight = 70.f;
+
 private:
+	/** 지금 거대 몬스터 몸 아래에 있는 정도(0..1, 부드럽게 따라감). */
+	float EvaluateUnderBossAlpha(float DeltaTime);
+	float SmoothedUnderBoss = 0.f;
+	float UnderBossRate = 0.f;
+	float LastUnderCoverage = 0.f;
+	double LastUnderBossTime = -1.0;
+	/** 마지막으로 나이트 바로 위를 덮은 보스와, 머리에서 그 몸까지 높이(cm). */
+	TWeakObjectPtr<AActor> LastUnderActor;
+	float LastUnderBellyHeight = 0.f;
+
+	/** 하단 구도에서 더 올려다볼 각도의 배율(바라보는 방향 × 배 높이, 부드럽게 따라감). */
+	float EvaluateUnderAngleScale(float DeltaTime, const FRotator& ViewRotation);
+	float SmoothedUnderAngleScale = 1.f;
+	float UnderAngleScaleRate = 0.f;
+	/** 지금 더 올려다보는 각도(도, 스프링으로 따라감). */
+	float SmoothedUnderExtraPitch = 0.f;
+	float UnderExtraPitchRate = 0.f;
+
 	/** 지금 몬스터에 붙은 정도(0..1, 크기 비율 포함). 몬스터 찾기는 CloseTargetSearchInterval마다 한 번. */
 	float EvaluateCloseTargetAlpha(float DeltaTime);
 	/** 반경 안에서 락온할 수 있는 가장 가까운 몬스터. */
