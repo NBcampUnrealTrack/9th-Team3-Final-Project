@@ -46,8 +46,7 @@ float UknightGameplayAbility_MonsterRockThrow::GetSelectionWeight(const FknightM
 		return Weight;
 	}
 	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Context.Monster);
-	TArray<AknightMonsterCrystal*> RocksToReclaim;
-	return Monster && FindRocksToReclaim(*Monster, RocksToReclaim) ? Weight : 0.f;
+	return Monster && CanFormRock(*Monster) ? Weight : 0.f;
 }
 
 bool UknightGameplayAbility_MonsterRockThrow::CanActivateAbility(const FGameplayAbilitySpecHandle Handle,
@@ -59,8 +58,13 @@ bool UknightGameplayAbility_MonsterRockThrow::CanActivateAbility(const FGameplay
 		return false;
 	}
 	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(ActorInfo->AvatarActor.Get());
+	return Monster && CanFormRock(*Monster);
+}
+
+bool UknightGameplayAbility_MonsterRockThrow::CanFormRock(const AknightMonsterCharacterBase& Monster) const
+{
 	TArray<AknightMonsterCrystal*> RocksToReclaim;
-	return Monster && FindRocksToReclaim(*Monster, RocksToReclaim);
+	return FindRocksToReclaim(Monster, RocksToReclaim);
 }
 
 void UknightGameplayAbility_MonsterRockThrow::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -155,47 +159,57 @@ bool UknightGameplayAbility_MonsterRockThrow::Lift()
 {
 	bLifted = true;
 	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
-	UWorld* const World = GetWorld();
-	if (!Monster || !World || RockClasses.IsEmpty())
-	{
-		return false;
-	}
-	const TSubclassOf<AknightMonsterCrystal> RockClass = RockClasses[FMath::RandRange(0, RockClasses.Num() - 1)];
-	if (!RockClass)
-	{
-		return false;
-	}
-	TArray<AknightMonsterCrystal*> RocksToReclaim;
-	if (!FindRocksToReclaim(*Monster, RocksToReclaim))
-	{
-		UE_LOG(LogknightAI, Verbose, TEXT("%s: rock throw has no available slot at lift time."), *GetNameSafe(Monster));
-		return false;
-	}
 	const FVector Center = LiftLocation + FVector::UpVector * HoverHeight;
-	const FTransform SpawnTransform(FRotator(0.f, Monster->GetActorRotation().Yaw, 0.f), Center);
-	AknightMonsterCrystal* const NewRock = World->SpawnActorDeferred<AknightMonsterCrystal>(RockClass, SpawnTransform, Monster, Monster,
-		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	AknightMonsterCrystal* const NewRock = Monster ? FormRock(*Monster, Center) : nullptr;
 	if (!NewRock)
 	{
 		return false;
 	}
+	Rock = NewRock;
+	UE_LOG(LogknightAI, Log, TEXT("%s: %s forms %s at %s."), *GetNameSafe(Monster), *GetName(), *NewRock->GetName(), *Center.ToCompactString());
+	return true;
+}
+
+AknightMonsterCrystal* UknightGameplayAbility_MonsterRockThrow::FormRock(AknightMonsterCharacterBase& Monster, const FVector& Center) const
+{
+	UWorld* const World = Monster.GetWorld();
+	if (!World || RockClasses.IsEmpty())
+	{
+		return nullptr;
+	}
+	const TSubclassOf<AknightMonsterCrystal> RockClass = RockClasses[FMath::RandRange(0, RockClasses.Num() - 1)];
+	if (!RockClass)
+	{
+		return nullptr;
+	}
+	TArray<AknightMonsterCrystal*> RocksToReclaim;
+	if (!FindRocksToReclaim(Monster, RocksToReclaim))
+	{
+		UE_LOG(LogknightAI, Verbose, TEXT("%s: rock throw has no available slot at lift time."), *Monster.GetName());
+		return nullptr;
+	}
+	const FTransform SpawnTransform(FRotator(0.f, Monster.GetActorRotation().Yaw, 0.f), Center);
+	AknightMonsterCrystal* const NewRock = World->SpawnActorDeferred<AknightMonsterCrystal>(RockClass, SpawnTransform, &Monster, &Monster,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	if (!NewRock)
+	{
+		return nullptr;
+	}
 	// BeginPlay가 새 바위를 등록하기 전에 자리를 비운다.
 	for (AknightMonsterCrystal* const Crystal : RocksToReclaim)
 	{
-		UE_LOG(LogknightAI, Log, TEXT("%s: rock cap reclaims %s (%s)."), *GetNameSafe(Monster), *Crystal->GetName(),
+		UE_LOG(LogknightAI, Log, TEXT("%s: rock cap reclaims %s (%s)."), *Monster.GetName(), *Crystal->GetName(),
 			Crystal->GetState() == EknightCrystalState::Normal ? TEXT("Normal") : TEXT("Contaminated"));
 		Crystal->Crumble();
 	}
 	NewRock->FinishSpawning(SpawnTransform, false, nullptr, ESpawnActorScaleMethod::MultiplyWithRoot);
 	if (!IsValid(NewRock) || NewRock->IsActorBeingDestroyed())
 	{
-		return false;
+		return nullptr;
 	}
-	const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
+	const UknightMonsterTargetingComponent* const Targeting = Monster.GetTargetingComponent();
 	NewRock->BeginForm(Center, Targeting ? Targeting->GetCurrentTarget() : nullptr, RockLifetime, Form);
-	Rock = NewRock;
-	UE_LOG(LogknightAI, Log, TEXT("%s: %s forms %s at %s."), *GetNameSafe(Monster), *GetName(), *NewRock->GetName(), *Center.ToCompactString());
-	return true;
+	return NewRock;
 }
 
 void UknightGameplayAbility_MonsterRockThrow::Flash()
@@ -207,48 +221,66 @@ void UknightGameplayAbility_MonsterRockThrow::Flash()
 	{
 		return;
 	}
+	AimPoint = FlashRock(*Monster, *Formed, FlashWarningId);
+}
+
+FVector UknightGameplayAbility_MonsterRockThrow::FlashRock(const AknightMonsterCharacterBase& Monster, AknightMonsterCrystal& Formed,
+	int32& WarningId) const
+{
 	// 섬광이 시작될 때 조준을 고정한다(타깃 몸통). 이후로 피하면 빗나간다.
-	const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
+	const UknightMonsterTargetingComponent* const Targeting = Monster.GetTargetingComponent();
 	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
-	AimPoint = Target ? Target->GetActorLocation() : Formed->GetActorLocation() + Monster->GetActorForwardVector() * 2500.f - FVector(0.f, 0.f, 500.f);
-	Formed->StartFlash(FlashTime);
-	UStaticMeshComponent* const RockMesh = Formed->FindComponentByClass<UStaticMeshComponent>();
-	if (UknightAttackWarningSubsystem* const Warnings = GetWorld()->GetSubsystem<UknightAttackWarningSubsystem>(); Warnings && RockMesh && FlashWarning.bEnabled)
+	const FVector Aim = Target ? Target->GetActorLocation() : Formed.GetActorLocation() + Monster.GetActorForwardVector() * 2500.f - FVector(0.f, 0.f, 500.f);
+	Formed.StartFlash(FlashTime);
+	UStaticMeshComponent* const RockMesh = Formed.FindComponentByClass<UStaticMeshComponent>();
+	if (auto* const Warnings = UWorld::GetSubsystem<UknightAttackWarningSubsystem>(Formed.GetWorld()); Warnings && RockMesh && FlashWarning.bEnabled)
 	{
-		FlashWarningId = Warnings->Start(RockMesh, FlashWarning, FlashTime);
+		WarningId = Warnings->Start(RockMesh, FlashWarning, FlashTime);
 	}
+	return Aim;
 }
 
 void UknightGameplayAbility_MonsterRockThrow::Throw()
 {
 	bThrown = true;
-	if (FlashWarningId != 0)
-	{
-		if (UknightAttackWarningSubsystem* const Warnings = GetWorld()->GetSubsystem<UknightAttackWarningSubsystem>())
-		{
-			Warnings->Stop(FlashWarningId);
-		}
-		FlashWarningId = 0;
-	}
+	StopRockWarning(GetWorld(), FlashWarningId);
 	AknightMonsterCrystal* const Thrown = Rock.Get();
 	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
-	if (!Thrown || !Monster)
+	if (Thrown && Monster && LaunchRock(*Monster, *Thrown, AimPoint))
 	{
-		return;
+		UE_LOG(LogknightAI, Log, TEXT("%s: %s launches %s at %s."), *GetNameSafe(Monster), *GetName(), *Thrown->GetName(), *AimPoint.ToCompactString());
 	}
-	if (!Thrown->IsReadyToLaunch())
+}
+
+bool UknightGameplayAbility_MonsterRockThrow::LaunchRock(AknightMonsterCharacterBase& Monster, AknightMonsterCrystal& Thrown,
+	const FVector& Aim) const
+{
+	if (!Thrown.IsReadyToLaunch())
 	{
 		// 아직 다 뭉치지 못했으면(타이밍 설정 오류) 던지지 않고 부순다.
-		UE_LOG(LogknightAI, Warning, TEXT("%s: %s was not ready at launch time; check Form.FormTime vs LaunchTime."), *GetName(), *Thrown->GetName());
-		Thrown->Crumble();
-		return;
+		UE_LOG(LogknightAI, Warning, TEXT("%s: %s was not ready at launch time; check Form.FormTime vs LaunchTime."), *GetName(), *Thrown.GetName());
+		Thrown.Crumble();
+		return false;
 	}
-	Thrown->Launch(Monster, AimPoint, Impact);
+	Thrown.Launch(&Monster, Aim, Impact);
 	if (LaunchSound)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, LaunchSound, Thrown->GetActorLocation());
+		UGameplayStatics::PlaySoundAtLocation(&Thrown, LaunchSound, Thrown.GetActorLocation());
 	}
-	UE_LOG(LogknightAI, Log, TEXT("%s: %s launches %s at %s."), *GetNameSafe(Monster), *GetName(), *Thrown->GetName(), *AimPoint.ToCompactString());
+	return true;
+}
+
+void UknightGameplayAbility_MonsterRockThrow::StopRockWarning(UWorld* World, int32& WarningId)
+{
+	if (WarningId == 0)
+	{
+		return;
+	}
+	if (auto* const Warnings = UWorld::GetSubsystem<UknightAttackWarningSubsystem>(World))
+	{
+		Warnings->Stop(WarningId);
+	}
+	WarningId = 0;
 }
 
 bool UknightGameplayAbility_MonsterRockThrow::FindRocksToReclaim(const AknightMonsterCharacterBase& Monster,
@@ -331,14 +363,7 @@ FVector UknightGameplayAbility_MonsterRockThrow::FindGround(const FVector& Locat
 void UknightGameplayAbility_MonsterRockThrow::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
-	if (FlashWarningId != 0)
-	{
-		if (UknightAttackWarningSubsystem* const Warnings = GetWorld() ? GetWorld()->GetSubsystem<UknightAttackWarningSubsystem>() : nullptr)
-		{
-			Warnings->Stop(FlashWarningId);
-		}
-		FlashWarningId = 0;
-	}
+	StopRockWarning(GetWorld(), FlashWarningId);
 	// 발사 전에 끊기면 뭉치던(떠 있던) 바위는 부서진다.
 	if (!bThrown)
 	{
