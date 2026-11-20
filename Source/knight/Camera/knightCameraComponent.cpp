@@ -15,6 +15,17 @@
 
 namespace
 {
+	// Cap 아래 Knee 폭부터 점점 덜 올라가다 Cap에 닿지 않고 다가간다(값과 기울기가 모두 이어짐).
+	float SoftCap(float Value, float Cap, float Knee)
+	{
+		if (Knee <= KINDA_SMALL_NUMBER)
+		{
+			return FMath::Min(Value, Cap);
+		}
+		const float KneeStart = Cap - Knee;
+		return Value <= KneeStart ? Value : Cap - Knee * FMath::Exp(-(Value - KneeStart) / Knee);
+	}
+
 	// 공격 휘두르기 카메라 연출 켜고 끄기(PIE에서 비교용). BP의 bAttackCameraKick과 둘 다 켜져야 동작한다.
 	TAutoConsoleVariable<int32> CVarAttackCameraKick(TEXT("knight.Camera.AttackKick"), 1,
 		TEXT("1 = 공격 휘두르기 카메라 연출(준비 동작 조임, 휘두를 때 시야각 튐·앞으로 밀기), 0 = 끔."),
@@ -121,12 +132,51 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 		return;
 	}
 
+	// 거대 몬스터 몸 아래: 피벗을 중심으로 카메라를 아래로 돌려 위를 올려다본다(조작 회전은 그대로, 시점만).
+	// 스프링으로 따라간 값에 SmoothStep을 한 번 더 걸어 시작과 끝이 천천히 붙고 떨어지게 한다.
+	const float UnderBoss = FMath::SmoothStep(0.f, 1.f, EvaluateUnderBossAlpha(DeltaTime));
+	// 각도 배율 스프링은 매 프레임 돌린다(하단 구도에 다시 들어갈 때 오래된 값에서 출발하지 않게).
+	const float AngleScale = EvaluateUnderAngleScale(DeltaTime, ModeView.Rotation);
+	// 더 올려다볼 각도 = UnderPitchUp × 몸 아래 정도 × (바라보는 방향 × 배 높이) × 원래 시점 각도.
+	// 상한은 딱 자르지 않고 UnderPitchSoftKnee 폭부터 점점 덜 올라가게 하고, 합친 각도를 스프링으로 한 번 더 따라간다
+	// (여러 보정이 동시에 바뀌면 각도가 휙휙 바뀌었다).
+	const float BasePitch = FRotator::NormalizeAxis(ModeView.Rotation.Pitch);
+	{
+		const float LookAlpha = FMath::SmoothStep(UnderLookDownPitch, FMath::Max(UnderLookUpPitch, UnderLookDownPitch + 1.f), BasePitch);
+		const float LookScale = FMath::Lerp(UnderLookDownPitchScale, UnderLookUpPitchScale, LookAlpha);
+		const float RawPitch = BasePitch + UnderPitchUp * UnderBoss * AngleScale * LookScale;
+		const float TargetExtraPitch = FMath::Max(0.f, SoftCap(RawPitch, UnderMaxPitch, UnderPitchSoftKnee) - BasePitch);
+		FMath::CriticallyDampedSmoothing(SmoothedUnderExtraPitch, UnderExtraPitchRate, TargetExtraPitch, 0.f, DeltaTime, UnderPitchSmoothTime);
+		SmoothedUnderExtraPitch = FMath::Max(0.f, SmoothedUnderExtraPitch);
+	}
+	if (UnderBoss > KINDA_SMALL_NUMBER || SmoothedUnderExtraPitch > KINDA_SMALL_NUMBER)
+	{
+		FRotator UnderRotation = ModeView.Rotation;
+		// 플레이어가 시점을 들어 올리는 동안(스프링이 따라오기 전)에도 상한에서 딱 걸리지 않게 같은 완만한 상한을 쓴다.
+		UnderRotation.Pitch = FMath::Max(BasePitch, SoftCap(BasePitch + SmoothedUnderExtraPitch, UnderMaxPitch, UnderPitchSoftKnee));
+		// 피벗에서 카메라까지의 오프셋(어깨 너머 옆·위 오프셋 포함)을 피치가 바뀐 만큼만 돌린다.
+		// 예전에는 '피벗 바로 뒤'에 카메라를 새로 놓아서, 하단 구도가 켜지는 순간 어깨 오프셋(옆 40~50cm)이 한 프레임에
+		// 사라져 카메라가 옆으로 순간이동했다(꺼질 때는 반대로). 돌리는 양이 0이면 원래 위치 그대로라 이어진다.
+		const FQuat PitchDelta = UnderRotation.Quaternion() * ModeView.Rotation.Quaternion().Inverse();
+		const FVector Offset = ModeView.Location - ModeView.PivotLocation;
+		ModeView.Rotation = UnderRotation;
+		FVector UnderLocation = ModeView.PivotLocation + PitchDelta.RotateVector(Offset) * FMath::Lerp(1.f, UnderArmScale, UnderBoss);
+		// 바닥에 닿지 않을 만큼만 내려간다(닿으면 벽 판정이 순간적으로 당겨 끊긴다). 그 높이에서 위를 올려다본다.
+		if (const ACharacter* const OwnerCharacter = Cast<ACharacter>(GetOwner()))
+		{
+			const float HalfHeight = OwnerCharacter->GetCapsuleComponent() ? OwnerCharacter->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.f;
+			const float MinZ = OwnerCharacter->GetActorLocation().Z - HalfHeight + UnderMinCameraHeight;
+			UnderLocation.Z = FMath::Max(UnderLocation.Z, FMath::Min(MinZ, ModeView.Location.Z));
+		}
+		ModeView.Location = UnderLocation;
+	}
+
 	// 몬스터에 붙으면 카메라를 뒤·위로 빼고 시야각을 넓힌다(벽 판정 전에 빼야 벽에 막힐 때 당겨진다).
-	// 락온 모드가 이미 거리를 늘렸으면 CloseTargetMaxArmLength까지 남은 만큼만 뺀다.
+	// 락온 모드가 이미 거리를 늘렸으면 CloseTargetMaxArmLength까지 남은 만큼만 뺀다. 몸 아래에서는 올리지 않는다.
 	const float CloseTarget = EvaluateCloseTargetAlpha(DeltaTime);
 	const float CurrentArm = FVector::Dist(ModeView.PivotLocation, ModeView.Location);
 	const float PullBack = FMath::Min(CloseTargetPullBack * CloseTarget, FMath::Max(0.f, CloseTargetMaxArmLength - CurrentArm));
-	ModeView.Location += -ModeView.Rotation.Vector() * PullBack + FVector::UpVector * (CloseTargetRaise * CloseTarget);
+	ModeView.Location += -ModeView.Rotation.Vector() * PullBack + FVector::UpVector * (CloseTargetRaise * CloseTarget * (1.f - UnderBoss));
 
 	const FVector CameraLocation = OcclusionHandler
 		? OcclusionHandler->ResolveCameraLocation(GetOwner(), ModeView.PivotLocation, ModeView.Location, DeltaTime, FadeHandler)
@@ -142,7 +192,8 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 	float KickPush = 0.f;
 	EvaluateAttackKick(KickFOV, KickPush);
 	const float CloseUpFOV = FMath::Max(OcclusionHandler ? OcclusionHandler->GetCloseUpExtraFOV() : 0.f, CloseTargetExtraFOV * CloseTarget);
-	const float ViewFOV = FMath::Clamp(ModeView.FieldOfView + CloseUpFOV + KickFOV, 5.f, 170.f);
+	// 보스 몸 아래에서는 시야각을 조금 넓혀 배 아래에서도 몸 전체 윤곽이 들어오게 한다.
+	const float ViewFOV = FMath::Clamp(ModeView.FieldOfView + CloseUpFOV + KickFOV + UnderExtraFOV * UnderBoss, 5.f, 170.f);
 	const FVector ViewLocation = CameraLocation + ModeView.Rotation.Vector() * KickPush;
 
 	// Keep the component transform in sync so anything reading it (audio listener, debug) agrees with the view.
@@ -204,6 +255,109 @@ float UknightCameraComponent::EvaluateCloseTargetAlpha(float DeltaTime)
 	}
 	SmoothedCloseTarget = FMath::FInterpTo(SmoothedCloseTarget, Target, DeltaTime, CloseTargetBlendSpeed);
 	return SmoothedCloseTarget;
+}
+
+float UknightCameraComponent::EvaluateUnderBossAlpha(float DeltaTime)
+{
+	float Target = 0.f;
+	const ACharacter* const Owner = Cast<ACharacter>(GetOwner());
+	UWorld* const World = GetWorld();
+	if (bUnderBossFraming && Owner && World && UnderCheckHeight > 0.f)
+	{
+		// 머리 위 여러 지점(가운데 + 앞뒤좌우 UnderProbeSpread)에서 구를 쓸어 올려 몬스터 몸(메시 물리 바디)에 닿는 비율을 잰다.
+		// 몸 가장자리에서는 일부만 닿아 구도가 조금만 바뀌고, 배 한가운데로 들어갈수록 끝까지 바뀐다(켜짐/꺼짐이 아니라 점점).
+		// 단, 나이트 바로 위(가운데)가 몸에 덮여 있을 때만 켠다. 앞쪽 지점만 닿는 경우(몬스터 얼굴 앞에 서 있을 때 머리·턱이
+		// 앞 지점 위에 걸림)에도 켜져서, 락온하고 정면으로 다가가기만 해도 카메라가 낮아지고 당겨지던 문제.
+		const float HalfHeight = Owner->GetCapsuleComponent() ? Owner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.f;
+		const FVector Head = Owner->GetActorLocation() + FVector(0.f, 0.f, HalfHeight);
+		const FRotator Yaw(0.f, Owner->GetControlRotation().Yaw, 0.f);
+		const FVector Forward = Yaw.Vector();
+		const FVector Right = FRotationMatrix(Yaw).GetUnitAxis(EAxis::Y);
+		const FVector Offsets[] = { FVector::ZeroVector, Forward, -Forward, Right, -Right };
+		const float Weights[] = { 2.f, 1.f, 1.f, 1.f, 1.f };
+
+		FCollisionObjectQueryParams ObjectParams;
+		ObjectParams.AddObjectTypesToQuery(ECC_PhysicsBody);
+		ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(knightCameraUnderBoss), false, Owner);
+		float Covered = 0.f;
+		float Total = 0.f;
+		bool bCenterCovered = false;
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Offsets); ++Index)
+		{
+			Total += Weights[Index];
+			const FVector Start = Head + Offsets[Index] * UnderProbeSpread;
+			TArray<FHitResult> Hits;
+			World->SweepMultiByObjectType(Hits, Start, Start + FVector(0.f, 0.f, UnderCheckHeight), FQuat::Identity, ObjectParams,
+				FCollisionShape::MakeSphere(UnderCheckRadius), Params);
+			for (const FHitResult& Hit : Hits)
+			{
+				AActor* const Actor = Hit.GetActor();
+				if (Actor && Actor->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass())
+					&& ITargetableInterface::Execute_CanBeTargeted(Actor)
+					&& ITargetableInterface::Execute_QueryTargetRadius(Actor) >= UnderMinTargetRadius)
+				{
+					Covered += Weights[Index];
+					if (Index == 0)
+					{
+						// 바로 위를 덮은 보스와 배 높이(하단 구도 각도 보정에 씀).
+						bCenterCovered = true;
+						LastUnderActor = Actor;
+						LastUnderBellyHeight = Hit.Distance;
+					}
+					break;
+				}
+			}
+		}
+		const float Coverage = bCenterCovered && Total > 0.f ? Covered / Total : 0.f;
+		const double Now = World->GetTimeSeconds();
+		if (Coverage > 0.f)
+		{
+			LastUnderBossTime = Now;
+			LastUnderCoverage = Coverage;
+			Target = Coverage;
+		}
+		else if (LastUnderBossTime >= 0.0 && Now - LastUnderBossTime <= UnderHoldTime)
+		{
+			// 잠깐 몸에서 벗어나도(다리 사이 등) 마지막 비율을 유지해 구도가 깜빡이지 않게.
+			Target = LastUnderCoverage;
+		}
+	}
+	// 임계 감쇠 스프링: 들어갈 때·나올 때 모두 속도가 0에서 시작해 0으로 끝난다(지수 보간은 출발이 확 튀었다).
+	FMath::CriticallyDampedSmoothing(SmoothedUnderBoss, UnderBossRate, Target, 0.f, DeltaTime, UnderSmoothTime);
+	SmoothedUnderBoss = FMath::Clamp(SmoothedUnderBoss, 0.f, 1.f);
+	return SmoothedUnderBoss;
+}
+
+float UknightCameraComponent::EvaluateUnderAngleScale(float DeltaTime, const FRotator& ViewRotation)
+{
+	float Target = 1.f;
+	const AActor* const Owner = GetOwner();
+	const AActor* const Boss = LastUnderActor.Get();
+	if (Owner && Boss)
+	{
+		// 바라보는 방향: 보스 몸 한가운데(중심) 쪽을 보면 1, 바깥을 보면 UnderAwayPitchScale. 중심 바로 아래에서는 1로 수렴.
+		FVector ToBody = Boss->GetActorLocation() - Owner->GetActorLocation();
+		ToBody.Z = 0.f;
+		const float Distance = ToBody.Size();
+		float DirectionScale = 1.f;
+		if (Distance > KINDA_SMALL_NUMBER)
+		{
+			const float Facing = FVector::DotProduct(FRotator(0.f, ViewRotation.Yaw, 0.f).Vector(), ToBody / Distance);
+			const float FacingScale = FMath::Lerp(UnderAwayPitchScale, 1.f, FMath::SmoothStep(-1.f, 1.f, Facing));
+			DirectionScale = FMath::Lerp(1.f, FacingScale, FMath::Clamp(Distance / FMath::Max(UnderDirectionRadius, 1.f), 0.f, 1.f));
+		}
+
+		// 배 높이: 낮게 깔릴수록 더, 높이 떠 있을수록 덜 올려다본다.
+		const float HeightAlpha = FMath::Clamp((LastUnderBellyHeight - UnderLowBellyHeight)
+			/ FMath::Max(UnderHighBellyHeight - UnderLowBellyHeight, 1.f), 0.f, 1.f);
+		const float HeightScale = FMath::Lerp(UnderLowBellyPitchScale, UnderHighBellyPitchScale, FMath::SmoothStep(0.f, 1.f, HeightAlpha));
+
+		Target = DirectionScale * HeightScale;
+	}
+	// 배 높이는 몸이 움직이면 계단처럼 바뀌므로 스프링으로 따라간다.
+	FMath::CriticallyDampedSmoothing(SmoothedUnderAngleScale, UnderAngleScaleRate, Target, 0.f, DeltaTime, UnderAngleSmoothTime);
+	return FMath::Max(0.f, SmoothedUnderAngleScale);
 }
 
 AActor* UknightCameraComponent::FindClosestTargetable(const AActor* Owner, float Radius)
