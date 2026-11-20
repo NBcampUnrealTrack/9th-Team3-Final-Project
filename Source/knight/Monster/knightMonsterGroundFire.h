@@ -8,6 +8,18 @@ class UGameplayEffect;
 class UDecalComponent;
 class UMaterialInterface;
 
+/** 조준을 고정한 시점에 정하는 수평 피해 제외 범위. 반경 0이면 비활성이다. */
+struct FknightGroundFireInnerBoundary
+{
+	FVector Center = FVector::ZeroVector;
+	double Radius = 0.0;
+
+	bool Contains(const FVector& Point) const
+	{
+		return Radius > 0.0 && FVector::DistSquared2D(Center, Point) < FMath::Square(Radius);
+	}
+};
+
 /** 브레스가 지나간 바닥에 남는 잔불 피해 지대 설정(Knight Spawn Ground FX 노티파이가 이펙트와 같은 자리에 놓는다). */
 USTRUCT(BlueprintType)
 struct FknightGroundFireZone
@@ -73,7 +85,7 @@ public:
 
 	/** Location(바닥)·Rotation(앞 방향)에 지대를 놓는다. Source는 효과를 거는 몬스터. */
 	static AknightMonsterGroundFire* SpawnZone(UWorld* World, AActor* Source, const FVector& Location, const FRotator& Rotation,
-		const FknightGroundFireZone& Zone, bool bEnraged);
+		const FknightGroundFireZone& Zone, bool bEnraged, const FknightGroundFireInnerBoundary& InnerBoundary = {});
 
 protected:
 	virtual void BeginPlay() override;
@@ -87,5 +99,6 @@ private:
 	TWeakObjectPtr<UDecalComponent> ScorchTrail;
 	UPROPERTY()
 	FknightGroundFireZone Settings;
+	FknightGroundFireInnerBoundary DamageInnerBoundary;
 	FTimerHandle TickTimer;
 };

@@ -29,7 +29,8 @@ public:
 	virtual FString GetNotifyName_Implementation() const override;
 	bool HasDamageZone() const { return DamageZone.bEnabled; }
 	float GetZoneHalfWidth() const { return DamageZone.Extent.Y; }
-	void SpawnAtGroundHit(USkeletalMeshComponent* Mesh, const FVector& Point, const FRotator& Facing, TConstArrayView<FName> DisabledEmitters = {}) const;
+	void SpawnAtGroundHit(USkeletalMeshComponent* Mesh, const FVector& Point, const FRotator& Facing,
+		TConstArrayView<FName> DisabledEmitters = {}, const FknightGroundFireInnerBoundary& InnerBoundary = {}) const;
 
 protected:
 	UPROPERTY(EditAnywhere, Category="Ground FX")
