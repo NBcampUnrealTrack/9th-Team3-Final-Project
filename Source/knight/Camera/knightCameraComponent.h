@@ -228,19 +228,21 @@ protected:
 
 	/**
 	 * 배 높이: 나이트 머리에서 보스 몸까지 높이가 Low 이하면 LowScale, High 이상이면 HighScale을 UnderPitchUp에 곱한다.
-	 * 배가 낮게 깔리면 더 올려다봐야 몸이 들어오고, 높이 떠 있으면 조금만 들어도 보인다. 바뀔 수 있는 값.
+	 * 배가 높이 떠 있는 보스(흑관)는 아래로 내려가 올려다볼 공간이 있어 다 주고, 배가 낮은 보스(잔열·잔향)나
+	 * 그로기로 엎드린 몸 아래에서는 조금만 든다. 반대로(낮을수록 더) 두었더니 잔열·잔향 아래에서 카메라가
+	 * 바닥까지 내려갔고, 잔향 그로기 때 가장 심했다. 실제 배 높이는 knight.Camera.DebugUnderBoss 1로 본다. 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0, Units="cm", EditCondition="bUnderBossFraming"))
-	float UnderLowBellyHeight = 150.f;
+	float UnderLowBellyHeight = 200.f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0, Units="cm", EditCondition="bUnderBossFraming"))
-	float UnderHighBellyHeight = 800.f;
+	float UnderHighBellyHeight = 700.f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0, ClampMax=2, EditCondition="bUnderBossFraming"))
-	float UnderLowBellyPitchScale = 1.1f;
+	float UnderLowBellyPitchScale = 0.3f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss|Angle", meta=(ClampMin=0, ClampMax=2, EditCondition="bUnderBossFraming"))
-	float UnderHighBellyPitchScale = 0.8f;
+	float UnderHighBellyPitchScale = 1.f;
 
 	/**
 	 * 원래 시점 각도: 플레이어 시점이 UnderLookDownPitch 이하(아래를 봄)면 LookDownScale, UnderLookUpPitch 이상(이미 위를 봄)이면
@@ -306,6 +308,9 @@ private:
 	float EvaluateUnderAngleScale(float DeltaTime, const FRotator& ViewRotation);
 	float SmoothedUnderAngleScale = 1.f;
 	float UnderAngleScaleRate = 0.f;
+	/** 디버그 표시용: 마지막으로 계산한 방향·배 높이 배율(스프링 전). */
+	float LastUnderDirectionScale = 1.f;
+	float LastUnderHeightScale = 1.f;
 	/** 지금 더 올려다보는 각도(도, 스프링으로 따라감). */
 	float SmoothedUnderExtraPitch = 0.f;
 	float UnderExtraPitchRate = 0.f;
