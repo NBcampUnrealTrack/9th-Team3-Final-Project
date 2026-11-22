@@ -93,7 +93,8 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 	SpawnAtGroundHit(MeshComp, Hit.ImpactPoint, Facing);
 }
 
-void UknightAnimNotify_SpawnGroundFX::SpawnAtGroundHit(USkeletalMeshComponent* Mesh, const FVector& Point, const FRotator& Facing, TConstArrayView<FName> DisabledEmitters) const
+void UknightAnimNotify_SpawnGroundFX::SpawnAtGroundHit(USkeletalMeshComponent* Mesh, const FVector& Point, const FRotator& Facing,
+	TConstArrayView<FName> DisabledEmitters, const FknightGroundFireInnerBoundary& InnerBoundary) const
 {
 	AActor* const Owner = Mesh->GetOwner();
 	UWorld* const World = Mesh->GetWorld();
@@ -105,7 +106,7 @@ void UknightAnimNotify_SpawnGroundFX::SpawnAtGroundHit(USkeletalMeshComponent* M
 	}
 	if (DamageZone.bEnabled && Owner->HasAuthority())
 	{
-		AknightMonsterGroundFire::SpawnZone(World, Owner, Point, Facing, DamageZone, bEnraged);
+		AknightMonsterGroundFire::SpawnZone(World, Owner, Point, Facing, DamageZone, bEnraged, InnerBoundary);
 	}
 	if (!System)
 	{

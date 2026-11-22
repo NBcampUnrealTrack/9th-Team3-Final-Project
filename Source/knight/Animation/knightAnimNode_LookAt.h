@@ -89,7 +89,11 @@ private:
 	int32 SprayBoneIndex = INDEX_NONE;
 	FVector SprayBoneAxis = FVector::ForwardVector;
 	float SprayDesiredYaw = 0.f;
-	float LastSprayCorrection = 0.f;
+	TOptional<float> SprayDesiredPitch;
+	float LastSprayPoseYaw = 0.f;
+	float LastSprayYawCorrection = 0.f;
+	float LastSprayPitchCorrection = 0.f;
+	bool bBlendingOutSpray = false;
 	float CurrentYaw = 0.f;
 	float CurrentPitch = 0.f;
 	float Strength = 0.f;

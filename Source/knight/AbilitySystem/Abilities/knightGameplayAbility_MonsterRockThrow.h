@@ -13,7 +13,7 @@ class USoundBase;
  * 바위 던지기(흑관). 몬스터 앞 공중에서 바위 조각이 동굴 벽 쪽에서 날아와 뭉쳐 기믹 바위(AknightMonsterCrystal)가 되고,
  * 타깃 쪽으로 돌며 공중에서 격렬하게 흔들리다가, 균열이 번쩍이는 섬광(팀 공통 공격 예고)과 함께 조준이 고정되고,
  * LaunchTime(앞발 휘두르기)에 조준점을 향해 곧게 쏘아진다. 날아오며 플레이어를 들이받고, 땅에 박힌 바위는 그대로
- * 엄폐·오염·폭발 기믹이 된다. 맵에 새 바위가 생기는 공격은 이것뿐이다.
+ * 엄폐·오염·폭발 기믹이 된다. 공중 투척 변형도 같은 바위 생성·회수·발사 처리를 쓴다.
  *
  * - 시간 순서: LiftTime 뭉치기 시작 → (Form.FormTime) 조준·흔들림 → LaunchTime - FlashTime 섬광·조준 고정 → LaunchTime 발사.
  * - 착지 예상 지점은 그리지 않는다. 흔들림과 섬광, 예고음으로 읽는다.
@@ -37,6 +37,14 @@ public:
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
+
+	/** 이 어빌리티의 바위 설정을 재사용하는 공격에서도 상한과 회수 규칙을 거친다. */
+	bool CanFormRock(const AknightMonsterCharacterBase& Monster) const;
+	AknightMonsterCrystal* FormRock(AknightMonsterCharacterBase& Monster, const FVector& Center) const;
+	FVector FlashRock(const AknightMonsterCharacterBase& Monster, AknightMonsterCrystal& Formed, int32& WarningId) const;
+	bool LaunchRock(AknightMonsterCharacterBase& Monster, AknightMonsterCrystal& Thrown, const FVector& Aim) const;
+	static void StopRockWarning(UWorld* World, int32& WarningId);
+	float GetFlashTime() const { return FlashTime; }
 
 protected:
 	virtual FknightMeleeHitParams* GetEditableHitParams() override { return &Impact.HitParams; }

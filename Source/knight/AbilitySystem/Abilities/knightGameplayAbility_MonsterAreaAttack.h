@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
 #include "Combat/knightCombatTypes.h"
+#include "Monster/knightMonsterGroundFire.h"
 #include "Monster/knightMonsterKnockback.h"
 #include "knightGameplayAbility_MonsterAreaAttack.generated.h"
 
@@ -75,7 +76,7 @@ public:
 	virtual bool PredictGuardContact(const ACharacter& Defender) const override;
 	UknightGameplayAbility_MonsterAreaAttack(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	bool SkipsGroundFireNotifies() const { return bCounterSweepApplied || BreathImpactGroundFX.IsValid(); }
-	bool GetSprayHeadAim(FName& Socket, EAxis::Type& Axis, float& WorldYaw) const;
+	bool GetSprayHeadAim(const USkeletalMeshComponent& Mesh, FName& Socket, EAxis::Type& Axis, float& WorldYaw, TOptional<float>& WorldPitch) const;
 	void OnBreathBurst(USkeletalMeshComponent* Mesh, FTransform& Burst);
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -328,6 +329,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Breath")
 	TObjectPtr<UMaterialInterface> SprayLipOverlay;
 
+	/** 횡쓸기 조준 거리에서 이만큼 안쪽부터 직격과 바닥 화상을 제외한다. 0이면 제외하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Breath", meta=(ClampMin=0, Units="cm"))
+	float SprayInnerSafeInset = 0.f;
+
 	/** 선택 사항. WindupEffect와 같은 때 같은 자리에서 재생하고 첫 타격에 짧게 줄여 끊는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation")
 	TObjectPtr<USoundBase> WindupSound;
@@ -352,13 +357,14 @@ protected:
 
 private:
 	TWeakObjectPtr<UknightAnimNotify_SpawnGroundFX> BreathImpactGroundFX;
+	FknightGroundFireInnerBoundary SprayInnerBoundary;
 	float SprayStartPosition = 0.f;
 	float SprayEndPosition = 0.f;
 	const FTransform* DirectBurstAim = nullptr;
 	float SprayStartClock = -1.f;
 	float SprayDuration = 0.f;
 	float GetSpraySweepYaw() const;
-	void AimSprayAtGround(const USkeletalMeshComponent* Mesh, const FVector& Start, FRotator& Facing) const;
+	bool AimSprayAtGround(const USkeletalMeshComponent* Mesh, const FVector& Start, FRotator& Facing) const;
 	TArray<FVector> BreathImpactPoints;
 	/** 몬스터 시간을 한 칸 진행하고, 그 사이에 지난 돌진·판정·후딜 시각을 처리한다. */
 	UFUNCTION()
