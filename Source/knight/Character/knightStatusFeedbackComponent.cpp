@@ -10,6 +10,9 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
 #include "System/knightGameplayTags.h"
 #include "UObject/ConstructorHelpers.h"
@@ -112,6 +115,7 @@ void UknightStatusFeedbackComponent::BeginPlay()
 void UknightStatusFeedbackComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	ClearOverlay();
+	ClearStatusParticle();
 	if (UAbilitySystemComponent* const ASC = AbilitySystem.Get())
 	{
 		for (const TPair<FGameplayTag, FDelegateHandle>& Pair : TagHandles)
@@ -178,6 +182,7 @@ void UknightStatusFeedbackComponent::RefreshActiveStatus(const bool bPlaySounds)
 
 	const FknightStatusFeedback* const Old = GetActiveStatus();
 	ClearOverlay();
+	ClearStatusParticle();
 	OverlayInstance = nullptr;
 	if (Old && bPlaySounds && Old->RemoveSound && IsLocallyViewed())
 	{
@@ -185,6 +190,7 @@ void UknightStatusFeedbackComponent::RefreshActiveStatus(const bool bPlaySounds)
 	}
 
 	ActiveIndex = NewIndex;
+	ActiveStackCount = 1;
 	ActiveTime = 0.f;
 	OverlayRefreshAge = 0.f;
 	// 걸리자마자 화면 가장자리가 한 번 조여 오게 한다.
@@ -192,10 +198,12 @@ void UknightStatusFeedbackComponent::RefreshActiveStatus(const bool bPlaySounds)
 	const FknightStatusFeedback* const New = GetActiveStatus();
 	if (New)
 	{
+		ActiveStackCount = QueryStatusStackCount(New->StatusTag);
 		if (New->BodyOverlay)
 		{
 			OverlayInstance = UMaterialInstanceDynamic::Create(New->BodyOverlay, this);
 		}
+		StartStatusParticle(*New);
 		if (bPlaySounds && New->ApplySound && IsLocallyViewed())
 		{
 			UGameplayStatics::PlaySound2D(this, New->ApplySound);
@@ -279,15 +287,38 @@ void UknightStatusFeedbackComponent::TickComponent(float DeltaTime, ELevelTick T
 		}
 		return;
 	}
+
+	const int32 CurrentStacks = QueryStatusStackCount(Status->StatusTag);
+	if (CurrentStacks != ActiveStackCount)
+	{
+		if (CurrentStacks > ActiveStackCount)
+		{
+			// 중첩이 1단계 더 오르면 순간 플래시·화면 조임·적용음을 다시 낸다.
+			ActiveTime = 0.f;
+			ScreenPulseAge = TNumericLimits<float>::Max();
+			if (Status->ApplySound && IsLocallyViewed())
+			{
+				UGameplayStatics::PlaySound2D(this, Status->ApplySound);
+			}
+		}
+		ActiveStackCount = CurrentStacks;
+		UpdateStatusParticleScale(*Status);
+	}
+
 	ActiveTime += DeltaTime;
+
+	const float StackIndex = static_cast<float>(FMath::Max(0, ActiveStackCount - 1));
+	const float BodyScale = 1.f + Status->StackBodyIntensityStep * StackIndex;
+	const float PulseSpeed = 1.f + Status->StackPulseSpeedStep * StackIndex;
+	const float ScreenScale = 1.f + Status->StackScreenStrengthStep * StackIndex;
 
 	// 몸: 숨 쉬듯 변하는 세기 + 걸리는 순간 잠깐 밝게.
 	if (OverlayInstance)
 	{
-		const float Breath = 1.f + Status->BodyPulseAmount * FMath::Sin(ActiveTime * UE_TWO_PI / Status->BodyPulseTime);
+		const float Breath = 1.f + Status->BodyPulseAmount * FMath::Sin(ActiveTime * PulseSpeed * UE_TWO_PI / Status->BodyPulseTime);
 		const float Flash = FMath::Lerp(Status->ApplyFlashScale, 1.f, FMath::Clamp(ActiveTime / Status->ApplyFlashTime, 0.f, 1.f));
 		OverlayInstance->SetVectorParameterValue(Status->BodyColorParameter, Status->BodyColor);
-		OverlayInstance->SetScalarParameterValue(Status->BodyIntensityParameter, Status->BodyIntensity * Breath * Flash);
+		OverlayInstance->SetScalarParameterValue(Status->BodyIntensityParameter, Status->BodyIntensity * BodyScale * Breath * Flash);
 	}
 
 	// 화면: 간격마다 가장자리 색을 다시 잡는다(부를 때마다 한 번 조여 오고, 안 부르면 스스로 걷힌다).
@@ -303,9 +334,88 @@ void UknightStatusFeedbackComponent::TickComponent(float DeltaTime, ELevelTick T
 			{
 				if (AknightPlayerCameraManager* const Camera = Cast<AknightPlayerCameraManager>(Controller->PlayerCameraManager))
 				{
-					Camera->HoldStatusEdge(Status->ScreenTint, Status->ScreenStrength);
+					Camera->HoldStatusEdge(Status->ScreenTint, FMath::Clamp(Status->ScreenStrength * ScreenScale, 0.f, 1.f));
 				}
 			}
 		}
+	}
+}
+
+int32 UknightStatusFeedbackComponent::QueryStatusStackCount(const FGameplayTag& StatusTag) const
+{
+	const UAbilitySystemComponent* const ASC = AbilitySystem.Get();
+	if (!ASC || !StatusTag.IsValid())
+	{
+		return 1;
+	}
+	int32 MaxStacks = 0;
+	for (const FActiveGameplayEffect& ActiveGE : &ASC->GetActiveGameplayEffects())
+	{
+		if (ActiveGE.IsPendingRemove || ActiveGE.bIsInhibited || !ActiveGE.Spec.Def)
+		{
+			continue;
+		}
+		bool bMatches = ActiveGE.Spec.Def->GetGrantedTags().HasTag(StatusTag)
+			|| ActiveGE.Spec.DynamicGrantedTags.HasTag(StatusTag);
+		if (!bMatches)
+		{
+			for (const FGameplayEffectCue& Cue : ActiveGE.Spec.Def->GameplayCues)
+			{
+				if (Cue.GameplayCueTags.HasTag(StatusTag))
+				{
+					bMatches = true;
+					break;
+				}
+			}
+		}
+		if (bMatches)
+		{
+			MaxStacks = FMath::Max(MaxStacks, ActiveGE.Spec.GetStackCount());
+		}
+	}
+	return FMath::Max(1, MaxStacks);
+}
+
+void UknightStatusFeedbackComponent::StartStatusParticle(const FknightStatusFeedback& Status)
+{
+	ClearStatusParticle();
+	AActor* const Owner = GetOwner();
+	if (!Status.LoopParticle || !Owner || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	USkeletalMeshComponent* const SkeletalMesh = Owner->FindComponentByClass<USkeletalMeshComponent>();
+	USceneComponent* const AttachTarget = SkeletalMesh ? static_cast<USceneComponent*>(SkeletalMesh) : Owner->GetRootComponent();
+	if (!AttachTarget)
+	{
+		return;
+	}
+	// 스켈레탈 메시 원점이 발바닥(Z=0)에 있으므로 몸통 높이(95cm)로 올려 상자 방출 범위가 지면 아래로 치우치지 않게 한다.
+	const FVector AttachOffset = SkeletalMesh ? FVector(0.f, 0.f, 95.f) : FVector::ZeroVector;
+	const EAttachLocation::Type AttachRule = SkeletalMesh ? EAttachLocation::KeepRelativeOffset : EAttachLocation::SnapToTarget;
+	StatusParticleComponent = UNiagaraFunctionLibrary::SpawnSystemAttached(Status.LoopParticle, AttachTarget, NAME_None,
+		AttachOffset, FRotator::ZeroRotator, AttachRule, false, true, ENCPoolMethod::None);
+	UpdateStatusParticleScale(Status);
+}
+
+void UknightStatusFeedbackComponent::UpdateStatusParticleScale(const FknightStatusFeedback& Status) const
+{
+	if (!StatusParticleComponent)
+	{
+		return;
+	}
+	const float ParticleScale = 1.f + Status.StackParticleScaleStep * static_cast<float>(FMath::Max(0, ActiveStackCount - 1));
+	StatusParticleComponent->SetRelativeScale3D(FVector(ParticleScale));
+	StatusParticleComponent->SetVariableFloat(TEXT("User.StackScale"), ParticleScale);
+	StatusParticleComponent->SetVariableFloat(TEXT("StackScale"), ParticleScale);
+}
+
+void UknightStatusFeedbackComponent::ClearStatusParticle()
+{
+	if (StatusParticleComponent)
+	{
+		StatusParticleComponent->Deactivate();
+		StatusParticleComponent->DestroyComponent();
+		StatusParticleComponent = nullptr;
 	}
 }

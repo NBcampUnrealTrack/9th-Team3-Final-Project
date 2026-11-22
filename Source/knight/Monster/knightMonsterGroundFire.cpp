@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "AbilitySystem/Effects/knightGameplayEffect_DefenseDown.h"
 #include "Components/DecalComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -54,7 +55,7 @@ AknightMonsterGroundFire::AknightMonsterGroundFire()
 AknightMonsterGroundFire* AknightMonsterGroundFire::SpawnZone(UWorld* World, AActor* Source, const FVector& Location, const FRotator& Rotation,
 	const FknightGroundFireZone& Zone, bool bEnraged, const FknightGroundFireInnerBoundary& InnerBoundary)
 {
-	if (!World || !Source || !Zone.bEnabled || !Zone.Effect)
+	if (!World || !Source || !Zone.bEnabled || (!Zone.Effect && !Zone.AdditionalEffect))
 	{
 		return nullptr;
 	}
@@ -138,6 +139,7 @@ void AknightMonsterGroundFire::ApplyEffect()
 	TArray<AknightMonsterCrystal*> Covering;
 
 	TSet<AActor*> Done;
+	TSet<TWeakObjectPtr<AActor>> CurrentOverlapTargets;
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		AActor* const Target = Overlap.GetActor();
@@ -164,14 +166,12 @@ void AknightMonsterGroundFire::ApplyEffect()
 			}
 			continue;
 		}
-		FGameplayEffectContextHandle Context = SourceASC->MakeEffectContext();
-		Context.AddSourceObject(this);
-		const FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(Settings.Effect, 1.f, Context);
-		if (Spec.IsValid())
-		{
-			SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), TargetASC);
-		}
+		const bool bAlreadyEntered = EnteredTargets.Contains(Target);
+		CurrentOverlapTargets.Add(Target);
+		ApplyZoneEffectToTarget(SourceASC, Target, TargetASC, Settings.Effect, bAlreadyEntered);
+		ApplyZoneEffectToTarget(SourceASC, Target, TargetASC, Settings.AdditionalEffect, bAlreadyEntered);
 	}
+	EnteredTargets = MoveTemp(CurrentOverlapTargets);
 	if (Crystals)
 	{
 		for (const TWeakObjectPtr<AknightMonsterCrystal>& Entry : Crystals->GetCrystals())
@@ -196,4 +196,29 @@ void AknightMonsterGroundFire::ApplyEffect()
 		DrawDebugBox(World, Center, Settings.Extent, Rotation, Done.IsEmpty() ? FColor::Orange : FColor::Magenta, false, Settings.Interval, 0, 3.f);
 	}
 #endif
+}
+
+void AknightMonsterGroundFire::ApplyZoneEffectToTarget(UAbilitySystemComponent* SourceASC, AActor* Target, UAbilitySystemComponent* TargetASC,
+	const TSubclassOf<UGameplayEffect> EffectClass, const bool bAlreadyEntered) const
+{
+	if (!SourceASC || !Target || !TargetASC || !EffectClass)
+	{
+		return;
+	}
+	// 방어력 감소: 같은 지대 체류 중이거나 직격 직후 보호 시간 내에는 스택 추가 없이 지속시간(10초)만 갱신한다.
+	if (EffectClass->IsChildOf(UknightGameplayEffect_DefenseDown::StaticClass())
+		&& (bAlreadyEntered || UknightGameplayEffect_DefenseDown::IsWithinRecentApplicationGrace(TargetASC)))
+	{
+		if (UknightGameplayEffect_DefenseDown::RefreshActiveDurationOnly(TargetASC))
+		{
+			return;
+		}
+	}
+	FGameplayEffectContextHandle Context = SourceASC->MakeEffectContext();
+	Context.AddSourceObject(this);
+	const FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(EffectClass, 1.f, Context);
+	if (Spec.IsValid())
+	{
+		SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), TargetASC);
+	}
 }

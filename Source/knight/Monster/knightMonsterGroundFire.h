@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "knightMonsterGroundFire.generated.h"
 
+class UAbilitySystemComponent;
 class UGameplayEffect;
 class UDecalComponent;
 class UMaterialInterface;
@@ -67,6 +68,10 @@ struct FknightGroundFireZone
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ground Fire", meta=(EditCondition="bEnabled"))
 	TSubclassOf<UGameplayEffect> Effect;
 
+	/** 선택 사항. 지대 진입 시 함께 거는 보조 효과(흑관 브레스 잔불의 방어력 감소 등). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ground Fire", meta=(EditCondition="bEnabled"))
+	TSubclassOf<UGameplayEffect> AdditionalEffect;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ground Fire", meta=(EditCondition="bEnabled", ClampMin=0.1, Units="s"))
 	float Interval = 0.5f;
 };
@@ -93,10 +98,13 @@ protected:
 
 private:
 	void ApplyEffect();
+	void ApplyZoneEffectToTarget(UAbilitySystemComponent* SourceASC, AActor* Target, UAbilitySystemComponent* TargetASC,
+		TSubclassOf<UGameplayEffect> EffectClass, bool bAlreadyEntered) const;
 
 	TWeakObjectPtr<AActor> SourceActor;
 	TWeakObjectPtr<UDecalComponent> Scorch;
 	TWeakObjectPtr<UDecalComponent> ScorchTrail;
+	TSet<TWeakObjectPtr<AActor>> EnteredTargets;
 	UPROPERTY()
 	FknightGroundFireZone Settings;
 	FknightGroundFireInnerBoundary DamageInnerBoundary;

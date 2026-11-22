@@ -8,6 +8,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_Burn.h"
+#include "AbilitySystem/Effects/knightGameplayEffect_DefenseDown.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystem/Attributes/knightMonsterAttributeSet.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
@@ -526,12 +527,13 @@ void AknightMonsterCharacterBase::Landed(const FHitResult& Hit)
 
 void AknightMonsterCharacterBase::RemoveLingeringEffectsOnOthers()
 {
-	// 이 몬스터가 건 화상(지속 피해)은 처치 뒤에도 남아 틱마다 피해를 준다. 처치 연출 중에 플레이어가 다치지 않게 지운다.
+	// 이 몬스터가 건 화상·방깎(지속 효과)은 처치 뒤에도 남아 틱마다 피해를 주거나 디버프를 남긴다. 처치 연출 중에 플레이어가 다치지 않게 지운다.
 	FGameplayEffectQuery Query;
 	const UAbilitySystemComponent* const Source = AbilitySystemComponent;
 	Query.CustomMatchDelegate.BindLambda([Source](const FActiveGameplayEffect& Effect)
 	{
-		return Effect.Spec.Def && Effect.Spec.Def->IsA<UknightGameplayEffect_Burn>()
+		return Effect.Spec.Def
+			&& (Effect.Spec.Def->IsA<UknightGameplayEffect_Burn>() || Effect.Spec.Def->IsA<UknightGameplayEffect_DefenseDown>())
 			&& Effect.Spec.GetEffectContext().GetInstigatorAbilitySystemComponent() == Source;
 	});
 	for (TActorIterator<APawn> It(GetWorld()); It; ++It)
@@ -540,7 +542,7 @@ void AknightMonsterCharacterBase::RemoveLingeringEffectsOnOthers()
 		if (ASC && ASC->GetActiveEffects(Query).Num() > 0)
 		{
 			ASC->RemoveActiveEffects(Query);
-			UE_LOG(LogknightAI, Log, TEXT("%s: removed its burn from %s."), *GetName(), *It->GetName());
+			UE_LOG(LogknightAI, Log, TEXT("%s: removed its lingering effects from %s."), *GetName(), *It->GetName());
 		}
 	}
 }

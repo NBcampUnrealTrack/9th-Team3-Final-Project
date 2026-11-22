@@ -229,6 +229,21 @@ bool AknightMonsterSonicProjectile::HitIncomingTarget(const FVector& Start, cons
 				if (Outcome == EknightHitOutcome::Hit)
 				{
 					DeafenTarget(Target);
+					if (HitTargetEffect)
+					{
+						UAbilitySystemComponent* const SourceASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Source);
+						UAbilitySystemComponent* const TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(&Target);
+						if (SourceASC && TargetASC)
+						{
+							FGameplayEffectContextHandle Context = SourceASC->MakeEffectContext();
+							Context.AddInstigator(Source, this);
+							const FGameplayEffectSpecHandle Spec = SourceASC->MakeOutgoingSpec(HitTargetEffect, 1.f, Context);
+							if (Spec.IsValid())
+							{
+								SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), TargetASC);
+							}
+						}
+					}
 				}
 			});
 		if (bHit)
