@@ -2,6 +2,7 @@
 
 #include "System/knightGameplayTags.h"
 #include "Tutorial/KnightTutorialBindings.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "CommonButtonBase.h"
@@ -39,6 +40,15 @@ namespace
 	const TArray<FBriefingPage>& BriefingPages(EKnightTutorialNotice Notice)
 	{
 		using namespace knightGameplayTags;
+		if (Notice == EKnightTutorialNotice::WeaponSkill)
+		{
+			static const TArray<FBriefingPage> FinisherPage = {
+				{TEXT("Finisher"), LOCTEXT("SkillTitle", "무기 스킬"),
+					LOCTEXT("SkillDescription", "무기별 고유의 무기 스킬을 사용할 수 있습니다."),
+					{knightWeaponSkill::InputTag_Skill, LOCTEXT("SkillControl", "무기 스킬")}, {}, {}, {}}
+			};
+			return FinisherPage;
+		}
 		if (Notice == EKnightTutorialNotice::Guard)
 		{
 			static const TArray<FBriefingPage> GuardPage = {

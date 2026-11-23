@@ -277,12 +277,16 @@ struct FKnightTutorialIntegrationCheck
   Do(TEXT("select first socket"),[this](){auto* W=M()->MaintenanceWidget.Get();Check(W&&W->GetDestination()==EKnightMaintenanceDestination::Sockets,TEXT("real socket screen opened"));if(!W)return;
    Money=S()->GetSaveGame()->Money;Items=S()->GetSaveGame()->ItemCounts;W->SelectSocketSlot(0);W->SelectSocketCandidate(Repair);});
   Do(TEXT("equip socket click"),[this](){Click(M()->MaintenanceWidget->SocketEquipButton);});
+  Do(TEXT("confirm equip socket"),[this](){Click(M()->MaintenanceWidget->Btn_ConfirmOk);});
   Do(TEXT("equipped socket"),[this](){Check(P()->GetEquippedSocketItem(0)==Repair,TEXT("socket UI equips owned socket"));M()->MaintenanceWidget->SelectSocketCandidate(Attack);});
   Do(TEXT("replace socket click"),[this](){Click(M()->MaintenanceWidget->SocketEquipButton);});
+  Do(TEXT("confirm replace socket"),[this](){Click(M()->MaintenanceWidget->Btn_ConfirmOk);});
   Do(TEXT("replaced socket"),[this](){Check(P()->GetEquippedSocketItem(0)==Attack,TEXT("socket UI replaces without losing ownership"));});Shot(TEXT("09_SocketEquipped_1440"));
   Do(TEXT("unequip click"),[this](){Click(M()->MaintenanceWidget->SocketUnequipButton);});
+  Do(TEXT("confirm unequip"),[this](){Click(M()->MaintenanceWidget->Btn_ConfirmOk);});
   Do(TEXT("unequipped"),[this](){Check(!P()->GetEquippedSocketItem(0),TEXT("socket UI unequips"));M()->MaintenanceWidget->SelectSocketCandidate(Repair);});
   Do(TEXT("reequip for restart"),[this](){Click(M()->MaintenanceWidget->SocketEquipButton);});
+  Do(TEXT("confirm reequip"),[this](){Click(M()->MaintenanceWidget->Btn_ConfirmOk);});
   Do(TEXT("socket ownership"),[this](){Check(P()->GetEquippedSocketItem(0)==Repair&&S()->GetSaveGame()->Money==Money&&S()->GetSaveGame()->ItemCounts.OrderIndependentCompareEqual(Items),TEXT("socket operations preserve owned quantities and currency"));});
   SelectSlot(2);Do(TEXT("switch from open socket"),[this](){State(EKnightTutorialProgress::Skipped,false);Check(!M()->MaintenanceWidget->IsVisible(),TEXT("profile switch closes stale socket UI"));RejectSocketChanges();});
   Maintenance(false,TEXT("10_Slot2_StillLocked_1440"));SelectSlot(3);Do(TEXT("slot3 no leakage"),[this](){State(EKnightTutorialProgress::Incomplete,false);});

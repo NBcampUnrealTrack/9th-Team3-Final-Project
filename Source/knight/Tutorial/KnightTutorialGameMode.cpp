@@ -2,6 +2,7 @@
 #include "Tutorial/KnightTutorialEntrance.h"
 #include "Tutorial/KnightTutorialLessonPopup.h"
 #include "AIController.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterLeapSlam.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
 #include "AbilitySystem/Executions/knightDamageExecution.h"
@@ -73,6 +74,7 @@ AKnightTutorialGameMode::AKnightTutorialGameMode()
 	GameStateClass = AknightRaidGameState::StaticClass();
 	Entrance = CreateDefaultSubobject<UKnightTutorialEntrance>(TEXT("TutorialEntrance"));
 	// AN_Minotaur_Death1 hits the floor on frame 20 of 40, then rebounds and settles.
+	FinishSettings.SlowTime = 1.f;
 	FinishSettings.ImpactTime = 20.f / 30.f;
 	FinishSettings.ReturnTime = 0.55f;
 	FinishSettings.NormalSpeedLead = 0.05f;
@@ -105,6 +107,7 @@ void AKnightTutorialGameMode::StartPlay()
 	if (ensureMsgf(Trainer && Exit, TEXT("Tutorial map needs its placed trainer and tunnel exit")))
 	{
 		Trainer->PrepareForBriefing();
+		Trainer->OnAttackStarted.AddDynamic(this, &ThisClass::HandlePracticeAttack);
 		Trainer->OnPausePoint.AddDynamic(this, &ThisClass::HandleGuardWindup);
 		Trainer->OnDied.AddDynamic(this, &ThisClass::OnDied);
 	}
@@ -135,6 +138,11 @@ bool AKnightTutorialGameMode::IsPracticeInputBlocked() const
 	return IsFinishingTutorial() || IsTutorialEntrancePlaying() || bNeedsBriefing || IsLessonPopupOpen();
 }
 
+AknightMonsterCharacterBase* AKnightTutorialGameMode::GetTrainerMonster() const
+{
+	return Monster;
+}
+
 const UknightMonsterDefinition* AKnightTutorialGameMode::GetTrainerDefinition() const
 {
 	return IsValid(Monster) ? Monster->GetMonsterDefinition() : nullptr;
@@ -159,15 +167,31 @@ void AKnightTutorialGameMode::FlushPracticeInput(APlayerController& PC) const
 	}
 }
 
+bool AKnightTutorialGameMode::ShouldShowRollHint() const
+{
+	return RollHintUntil > GetWorld()->GetTimeSeconds() && IsValid(Trainer) && !Trainer->IsExhaustedForFinish();
+}
+
+void AKnightTutorialGameMode::HandlePracticeAttack(TSubclassOf<UGameplayAbility> AttackClass)
+{
+	if (RollHintUntil >= 0. || Lesson != EKnightLesson::Battle || !AttackClass || bRestarting || Trainer->IsExhaustedForFinish()) return;
+	if (AttackClass->IsChildOf(UknightGameplayAbility_MonsterLeapSlam::StaticClass()) ||
+		Monster->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_Unguardable))
+	{
+		RollHintUntil = GetWorld()->GetTimeSeconds() + 3.;
+		OnLessonPopupChanged.Broadcast();
+	}
+}
+
 void AKnightTutorialGameMode::HandleGuardWindup(TSubclassOf<UGameplayAbility> AttackClass, FName Point)
 {
-	if (Point != UknightTutorialMonsterComponent::GuardWindup || Lesson != EKnightLesson::Battle || bGuardGuideShown || LessonPopup || bRestarting || Monster->IsDead()) return;
+	if (Point != UknightTutorialMonsterComponent::GuardWindup || Lesson != EKnightLesson::Battle || bGuardGuideShown || Trainer->IsExhaustedForFinish() || LessonPopup || bRestarting || Monster->IsDead()) return;
 	const auto* PC = GetWorld()->GetFirstPlayerController();
 	const auto* Player = PC ? PC->GetCharacter() : nullptr;
 	const auto* AI = Monster->GetController<AAIController>();
 	const auto* ASC = Monster->GetAbilitySystemComponent();
 	const auto* Attack = Cast<UknightGameplayAbility_MonsterAttack>(ASC->GetAnimatingAbility());
-	if (!Player || !Attack || Attack->GetClass() != AttackClass || Monster->GetTargetingComponent()->GetCurrentTarget() != Player ||
+	if (!Player || !Attack || Attack->IsA<UknightGameplayAbility_MonsterLeapSlam>() || Attack->GetClass() != AttackClass || Monster->GetTargetingComponent()->GetCurrentTarget() != Player ||
 		!AI || !AI->LineOfSightTo(Player) || ASC->HasMatchingGameplayTag(knightGameplayTags::State_Unguardable)) return;
 	const auto* Defender = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
 	if (!Defender || Defender->HasMatchingGameplayTag(knightGameplayTags::State_Dead) ||
@@ -207,6 +231,7 @@ void AKnightTutorialGameMode::ShowLessonPopup(EKnightTutorialNotice Notice)
 		return;
 	}
 	bNeedsBriefing = false;
+	if (Notice == EKnightTutorialNotice::WeaponSkill) bWeaponGuideShown = true;
 	if (Notice == EKnightTutorialNotice::Guard) bGuardGuideShown = true;
 	if (Notice == EKnightTutorialNotice::Groggy) bGroggyGuideShown = true;
 	FInputModeUIOnly Mode;
@@ -228,7 +253,7 @@ void AKnightTutorialGameMode::StartPractice()
 	auto* ASC = Monster->GetAbilitySystemComponent();
 	const float MaxHealth = ASC->GetNumericAttribute(UknightCoreAttributeSet::GetMaxHealthAttribute());
 	ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), FMath::Max(1.f, MaxHealth * FreeCombatHealthFraction));
-	Trainer->BeginFreePractice();
+	Trainer->BeginFreePractice(true);
 	CloseLessonPopup(true);
 	if (auto* Audio = GetGameInstance()->GetSubsystem<UknightAudioSubsystem>())
 	{
@@ -241,6 +266,7 @@ void AKnightTutorialGameMode::CloseLessonPopup(bool bReturnInput)
 {
 	if (!LessonPopup) return;
 	auto* PC = LessonPopup->GetOwningPlayer();
+	if (bReturnInput && LessonPopup->GetNotice() == EKnightTutorialNotice::WeaponSkill) Trainer->AllowFinishingHit();
 	LessonPopup->OnConfirmed.Unbind();
 	LessonPopup->RemoveFromParent();
 	LessonPopup = nullptr;
@@ -282,6 +308,7 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 	if (Lesson == EKnightLesson::Saving)
 	{
 		auto* Flow = GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>();
+		if (FinishPresentation && GetGameState<AknightRaidGameState>()->IsFinishPresentationPlaying()) return;
 		const double Now = GetWorld()->GetTimeSeconds();
 		if (Flow->IsInTutorial() && !Flow->IsTutorialOutcomePending() && Now >= NextSaveAttempt)
 		{
@@ -303,6 +330,17 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 
 	if (Lesson == EKnightLesson::Battle)
 	{
+		if (Trainer->IsExhaustedForFinish())
+		{
+			StopApproach();
+			const auto* ASC = Monster->GetAbilitySystemComponent();
+			if (!bWeaponGuideShown && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Exhausted) &&
+				ASC->GetCurrentMontageSectionName() == TEXT("Loop"))
+			{
+				ShowLessonPopup(EKnightTutorialNotice::WeaponSkill);
+			}
+			return;
+		}
 		if (!bGroggyGuideShown && !Monster->IsDead())
 		{
 			// The state begins before the fall and lasts through get-up. Only its down loop is an attack window.
@@ -441,7 +479,12 @@ void AKnightTutorialGameMode::EndPlay(const EEndPlayReason::Type Reason)
 		Audio->StopMusic(0.f);
 	}
 	if (FinishPresentation) FinishPresentation->Stop();
-	if (Trainer) Trainer->OnPausePoint.RemoveDynamic(this, &ThisClass::HandleGuardWindup);
+	if (Trainer)
+	{
+		Trainer->OnPausePoint.RemoveDynamic(this, &ThisClass::HandleGuardWindup);
+		Trainer->OnAttackStarted.RemoveDynamic(this, &ThisClass::HandlePracticeAttack);
+		Trainer->OnDied.RemoveDynamic(this, &ThisClass::OnDied);
+	}
 	Entrance->OnFinished.RemoveAll(this);
 	Entrance->Abort();
 	StopApproach();

@@ -210,7 +210,8 @@ void AknightHUD::HandleFinishStageChanged(EknightRaidFinishStage Stage)
 	case EknightRaidFinishStage::Done:
 		// 판독 창은 지우지 않는다. 결과 화면이 열리면 위로 올라가 제목이 된다.
 		if (!GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>()) RestoreHUDAfterFinish();
-		OpenRaidResult();
+		// Tutorial settlement commits after the death sequence; Success opens its report.
+		if (!GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>()) OpenRaidResult();
 		break;
 	default:
 		break;

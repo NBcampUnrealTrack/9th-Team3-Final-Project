@@ -14,11 +14,16 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Components/ScrollBox.h"
+#include "Components/WidgetSwitcher.h"
 #include "Engine/Texture2D.h"
 #include "Item/knightItemDefinitions.h"
 
 namespace
 {
+	constexpr float DetailTransitionDuration = .14f;
+	constexpr float DetailStartingOpacity = .64f;
+
 	FSlateBrush PaintedSurface(UTexture2D* Texture, FLinearColor Tint)
 	{
 		FSlateBrush Brush;
@@ -37,6 +42,63 @@ namespace
 		FSlateBrush Brush; Brush.DrawAs = ESlateBrushDrawType::NoDrawType;
 		Border->SetBrush(Brush);
 	}
+}
+
+void UKnightMaintenanceWidget::StartDetailTransition()
+{
+	if (IsTransitionActive() || HasOpenDialog()) return;
+	ResetDetailTransition();
+	const auto Add = [this](UWidget* Widget)
+	{
+		if (!Widget) return;
+		const float Opacity = Widget->GetRenderOpacity();
+		DetailTransitionWidgets.Emplace(Widget, Opacity);
+		Widget->SetRenderOpacity(Opacity * DetailStartingOpacity);
+	};
+	switch (Category)
+	{
+	case 0:
+	case 2:
+		Add(WidgetTree ? WidgetTree->FindWidget(TEXT("Row_Detail")) : nullptr);
+		Add(Switcher_Info);
+		if (Category == 0) Add(CraftingPreviewFrame);
+		break;
+	case 1:
+		Add(EnhancementWeaponImage);
+		Add(EnhancementPreviewLevels);
+		Add(UpgradeAttack);
+		Add(EnhancementIncrease);
+		Add(EnhancementSuccessSummary);
+		break;
+	case 3:
+		Add(SocketDetailTitle);
+		Add(SocketDetailDescription);
+		Add(SocketEffectsText);
+		break;
+	}
+}
+
+void UKnightMaintenanceWidget::TickDetailTransition(float DeltaTime)
+{
+	if (DetailTransitionWidgets.IsEmpty()) return;
+	DetailTransitionElapsed += DeltaTime;
+	if (DetailTransitionElapsed >= DetailTransitionDuration)
+	{
+		ResetDetailTransition();
+		return;
+	}
+	const float Opacity = FMath::InterpEaseOut(DetailStartingOpacity, 1.f,
+		DetailTransitionElapsed / DetailTransitionDuration, 3.f);
+	for (const auto& Entry : DetailTransitionWidgets)
+		if (UWidget* Widget = Entry.Key.Get()) Widget->SetRenderOpacity(Entry.Value * Opacity);
+}
+
+void UKnightMaintenanceWidget::ResetDetailTransition()
+{
+	for (const auto& Entry : DetailTransitionWidgets)
+		if (UWidget* Widget = Entry.Key.Get()) Widget->SetRenderOpacity(Entry.Value);
+	DetailTransitionWidgets.Reset();
+	DetailTransitionElapsed = 0.f;
 }
 
 void UKnightMaintenanceWidget::ApplyCraftingPresentation()
@@ -154,7 +216,7 @@ void UKnightMaintenanceWidget::StyleCraftingEntry(UKnightMaintenanceEntryWidget*
 	if (USizeBox* Size = Cast<USizeBox>(Entry->GetWidgetFromName(TEXT("IconFrame"))))
 	{
 		Size->SetWidthOverride(60.f); Size->SetHeightOverride(60.f);
-		Size->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		Size->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}
 	if (Icon)
 		if (UBorder* IconBorder = Cast<UBorder>(Icon->GetParent()))

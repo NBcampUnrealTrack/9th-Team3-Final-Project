@@ -72,7 +72,7 @@ int32 UknightEquipmentActionCheckCommandlet::CheckPresentation(APlayerController
 		{
 			Draw(); Draw();
 			const UWidget* Outline = Button->GetWidgetFromName(TEXT("MaintenanceFocusOutline"));
-			Check(Outline && !Outline->IsVisible(), TEXT("submenu inset focus layer hidden"));
+			Check(!Outline, TEXT("submenu does not create a separate focus rectangle"));
 			FSlateBrush Brush; Button->GetStyleCDO()->GetNormalBaseBrush(Brush);
 			Check(Brush.DrawAs != ESlateBrushDrawType::NoDrawType && Brush.TintColor.GetSpecifiedColor().A > 0.f,
 				TEXT("authored outer-frame/background brush retained"));

@@ -1,8 +1,16 @@
 #include "Menu/UI/KnightMaintenancePresentation.h"
 #include "Engine/Texture2D.h"
 #include "Components/Image.h"
+#include "Components/ScrollBox.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+
+void KnightMaintenancePresentation::AlignItemList(UScrollBox* List)
+{
+	if (!List) return;
+	List->SetScrollbarThickness(FVector2D(4.f, 4.f));
+	List->SetScrollbarPadding(FMargin(ControlGap, 0.f, 0.f, 0.f));
+}
 
 FSlateBrush KnightMaintenancePresentation::MakeEdgePanelBrush(UImage* Owner, UTexture2D* Texture, bool bRight)
 {

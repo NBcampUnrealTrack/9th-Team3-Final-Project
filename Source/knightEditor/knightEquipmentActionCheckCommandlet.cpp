@@ -1,4 +1,6 @@
 #include "knightEquipmentActionCheckCommandlet.h"
+#include "GameFlow/KnightGameFlowSubsystem.h"
+#include "Menu/KnightMenuGameMode.h"
 #include "Menu/UI/KnightMaintenanceWidget.h"
 #include "Menu/UI/KnightMaintenanceEntryWidget.h"
 #include "Menu/UI/KnightMaintenancePresentation.h"
@@ -19,6 +21,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Item/knightEquipmentData.h"
 #include "Item/knightEquipmentStats.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Progression/knightProgressionSubsystem.h"
 #include "Progression/knightSaveSubsystem.h"
 #include "Progression/knightSaveGame.h"
@@ -92,6 +95,16 @@ int32 UknightEquipmentActionCheckCommandlet::Main(const FString& Params)
 		GI->Shutdown(); GEngine->DestroyWorldContext(World); World->DestroyWorld(false); GI->RemoveFromRoot();
 		return 1;
 	}
+	Saves->GetSaveGame()->bHasTutorialProgressData = true;
+	Saves->GetSaveGame()->TutorialProgress = EKnightTutorialProgress::Completed;
+	const auto ModeClass = LoadClass<AKnightMenuGameMode>(nullptr, TEXT("/Game/Knight/Blueprints/BP_GM_MainMenu.BP_GM_MainMenu_C"));
+	auto* Mode = ModeClass ? World->SpawnActor<AKnightMenuGameMode>(ModeClass) : nullptr;
+	if (!Mode) return 1;
+	FString ModeError;
+	Mode->InitGame(TEXT("EquipmentActionFixture"), FString(), ModeError);
+	const auto* Flow = GI->GetSubsystem<UKnightGameFlowSubsystem>();
+	if (!Flow || !Flow->CanOpenMaintenance()) return 1;
+	Saves->RequestSave();
 	const auto* Catalog = UknightEquipmentSettings::LoadCatalog();
 	if (!Catalog) return 1;
 	if (FParse::Param(*Params, TEXT("PresentationOnly")))
@@ -226,7 +239,8 @@ int32 UknightEquipmentActionCheckCommandlet::Main(const FString& Params)
 			const FSlateRect Bounds = Rect(Row);
 			Check(Row->GetParent() == Widget->List_Items && Cast<UScrollBoxSlot>(Row->Slot)
 				&& FMath::IsNearlyEqual(Bounds.Left, ListRect.Left, 1.f)
-				&& FMath::IsNearlyEqual(Bounds.Right, ListRect.Right - 10.f * Scale, 1.f), TEXT("every selected/unselected row fills original list width and padding"));
+				&& FMath::IsNearlyEqual(Bounds.Right, ListRect.Right, 1.f)
+				&& FMath::IsNearlyEqual(Bounds.Bottom - Bounds.Top, KnightMaintenancePresentation::ItemHeight * Scale, 1.f), TEXT("all five equipment rows fill the inset list at the same height"));
 		}
 		Check(Widget->EquipmentSlotButtons[Selected]->Navigation->Right.Widget == Widget->EquipmentReplaceButton
 			&& Widget->EquipmentReplaceButton->Navigation->Left.Widget == Widget->EquipmentSlotButtons[Selected], TEXT("explicit slot/action navigation in both directions"));
@@ -303,25 +317,48 @@ int32 UknightEquipmentActionCheckCommandlet::Main(const FString& Params)
 		UCommonButtonBase* RowA = Widget->EquipmentPickerButtons[A];
 		UCommonButtonBase* RowB = Widget->EquipmentPickerButtons[B];
 		UCommonButtonBase* RowC = Widget->EquipmentPickerButtons[C];
+		auto FrameHighlight = [RowC]()
+		{
+			if (auto* Extension = RowC->GetExtension<UKnightMaintenanceStateExtension>())
+				Extension->Tick(RowC->GetCachedGeometry(), .1f);
+			auto* Material = RowC->GetSingleMaterialStyleMID();
+			return Material ? Material->K2_GetScalarParameterValue(TEXT("FrameHighlight")) : -1.f;
+		};
 		RowB->OnClicked().Broadcast(); RowC->SetFocus(); Draw(); Draw();
 		Check(EquippedBadge(RowA) && !EquippedBadge(RowB) && !EquippedBadge(RowC), TEXT("equipped marker follows active loadout, not candidate or focus"));
 		Check(RowB->GetSelected() && !RowA->GetSelected() && !RowC->GetSelected()
 			&& VisibleLayer(RowB, TEXT("MaintenanceSelectionEdge")), TEXT("inspection B remains selected while C receives focus"));
-		Check(VisibleLayer(RowC, TEXT("MaintenanceFocusOutline")), TEXT("third item has restrained navigation outline"));
+		const float Focused = FrameHighlight();
+		Check(Focused > 0.f && !RowC->GetWidgetFromName(TEXT("MaintenanceFocusOutline")), TEXT("navigation brightens the frame without creating a rectangle"));
 		Check(knightEquipmentStats::ReadLoadout(Progression, Catalog).FindRef(Tags[0]) == EquippedBefore, TEXT("selection and focus do not equip"));
 		Capture(TEXT("States_EquippedA_SelectedB_FocusedC"));
 		const FPointerEvent Move(0, FVector2D(100,100), FVector2D(99,100), TSet<FKey>(), EKeys::Invalid, 0.f, FModifierKeysState());
 		Widget->NativeOnMouseMove(Widget->GetCachedGeometry(), Move); Draw(); Draw();
-		Check(!VisibleLayer(RowC, TEXT("MaintenanceFocusOutline")) && VisibleLayer(RowB, TEXT("MaintenanceSelectionEdge"))
+		Check(FMath::IsNearlyZero(FrameHighlight()) && VisibleLayer(RowB, TEXT("MaintenanceSelectionEdge"))
 			&& EquippedBadge(RowA), TEXT("pointer input suppresses stale keyboard focus without clearing selected or equipped"));
 		const auto HoverPath = HitTestGrid.GetBubblePath(Center(Rect(RowC)), 0.f, false);
 		for (const FWidgetAndPointer& Node : HoverPath) Node.Widget->OnMouseEnter(Node.Geometry, Move);
 		Draw(); Draw();
-		Check(RowC->IsHovered() && !VisibleLayer(RowC, TEXT("MaintenanceFocusOutline")) && !RowC->GetSelected(), TEXT("Slate mouse hover gives third item temporary feedback only"));
+		const float Hovered = FrameHighlight();
+		// Press feedback translates the label inside the orange frame. Its hit area stays on the row.
+		const auto HoverBounds = Rect(RowC);
+		RowC->OnPressed().Broadcast();
+		if (auto* Extension = RowC->GetExtension<UKnightMaintenanceStateExtension>()) Extension->Tick(RowC->GetCachedGeometry(), .03f);
+		Draw();
+		const auto PressBounds = Rect(RowC);
+		const auto PressLabel = Rect(RowC->GetWidgetFromName(TEXT("Txt_Label")));
+		Check(PressBounds == HoverBounds && PressLabel.Left >= PressBounds.Left && PressLabel.Right <= PressBounds.Right
+			&& PressLabel.Top >= PressBounds.Top && PressLabel.Bottom <= PressBounds.Bottom,
+			TEXT("pressed and hovered equipment row share bounds and inset label"));
+		Check(RowC->IsHovered() && Hovered > 0.f && Hovered < Focused && !RowC->GetSelected(), TEXT("Slate hover is weaker than navigation focus and does not select"));
 		Capture(TEXT("States_EquippedA_SelectedB_HoveredC"));
+		Widget->NotifyNavigationInput();
+		Check(FMath::IsNearlyEqual(FrameHighlight(), Focused), TEXT("overlapping hover and focus use the single navigation strength"));
+		Widget->NativeOnMouseMove(Widget->GetCachedGeometry(), Move);
 		for (const FWidgetAndPointer& Node : HoverPath) Node.Widget->OnMouseLeave(Move);
 		Draw(); Draw();
-		Check(!RowC->IsHovered() && RowB->GetSelected() && EquippedBadge(RowA), TEXT("Slate mouse leave clears hover only"));
+		Check(!RowC->IsHovered() && FMath::IsNearlyZero(FrameHighlight()) && RowB->GetSelected() && EquippedBadge(RowA),
+			TEXT("Slate mouse leave clears frame highlight and preserves selected and equipped"));
 		const auto BadgeBounds = Rect(RowA->GetWidgetFromName(TEXT("MaintenanceEquippedLabel")));
 		const auto LabelBounds = Rect(RowA->GetWidgetFromName(TEXT("Txt_Label")));
 		Check(BadgeBounds.Left >= LabelBounds.Right || BadgeBounds.Bottom <= LabelBounds.Top,
@@ -463,7 +500,11 @@ int32 UknightEquipmentActionCheckCommandlet::Main(const FString& Params)
 	Check(Saves->SelectSlot(TEXT("EquipmentOther") + RunId), TEXT("second isolated profile"));
 	Widget->EquipmentReplaceButton->OnClicked().Broadcast();
 	Check(!Widget->EquipmentReplaceTarget.IsValid() && !Widget->bEquipmentPickerOpen, TEXT("profile switch invalidates action"));
-	Widget->Open(EKnightMaintenanceDestination::Enhancement); Draw(); Draw();
+	Check(!Widget->Open(EKnightMaintenanceDestination::Enhancement), TEXT("new profile must first pass tutorial"));
+	Saves->GetSaveGame()->bHasTutorialProgressData = true;
+	Saves->GetSaveGame()->TutorialProgress = EKnightTutorialProgress::Completed;
+	Check(Widget->Open(EKnightMaintenanceDestination::Enhancement), TEXT("eligible second profile opens its own enhancement view"));
+	Draw(); Draw();
 	TArray<FKnightMainEquipmentSlot> NewSlots; Progression->GetMainEquipmentSlots(NewSlots);
 	const auto* NewWeapon = NewSlots.FindByPredicate([&](const FKnightMainEquipmentSlot& Slot) { return Slot.SlotTag == Tags[0]; });
 	for (UKnightMaintenanceEntryWidget* Row : Widget->EnhancementWeaponRows)

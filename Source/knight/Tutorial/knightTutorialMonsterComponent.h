@@ -16,7 +16,7 @@ struct FGameplayEventData;
 
 namespace knightTutorialMonsterTags
 {
-	/** 이 태그가 있는 몬스터는 Health가 1 아래로 내려가지 않는다(UknightCoreAttributeSet). 튜토리얼 탈진 → 무기 스킬 마무리에 쓴다. */
+	/** 이 태그가 있는 몬스터는 체력이 소진되어도 사망 처리를 보류한다. 튜토리얼 탈진 → 무기 스킬 마무리에 쓴다. */
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(State_Monster_LastStand);
 }
 
@@ -48,7 +48,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Tutorial")
 	void BeginGuidedPractice();
 
-	/** 자유전투 단계 전환. bEnableLastStand가 true면 HP 1 도달 시 탈진(OnExhausted) → FinishAbilityClass 마무리(OnDied) 흐름을 켠다. */
+	/** 자유전투 단계 전환. bEnableLastStand가 true면 HP 0 도달 시 탈진(OnExhausted) → FinishAbilityClass 마무리(OnDied) 흐름을 켠다. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Tutorial")
 	void BeginFreePractice(bool bEnableLastStand = false);
 
@@ -63,6 +63,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Tutorial")
 	bool IsLastStandEnabled() const { return bLastStand; }
 
+	void AllowFinishingHit() { bAcceptFinisher = bExhaustedForFinish; }
 	bool HasConfirmedFinisher() const { return bFinishing; }
 	void HoldKnockdown(bool bHold) { bHoldKnockdown = bHold; }
 	bool ShouldHoldKnockdown() const { return bHoldKnockdown; }
@@ -171,7 +172,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Tutorial")
 	bool bLastStandOnStart = true;
 
-	/** 이 어빌리티(와 자식)의 피해만 탈진한 몬스터를 쓰러뜨린다. 비우면 아무 피해로나 쓰러진다. */
+	/** 이 어빌리티(와 자식)의 피해만 탈진한 몬스터를 쓰러뜨린다. 비우면 모든 무기 스킬을 허용한다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Tutorial")
 	TSubclassOf<UGameplayAbility> FinishAbilityClass;
 
@@ -193,7 +194,6 @@ private:
 	void HandleParried(const FGameplayEventData* Payload);
 	void HandleKnockdownChanged(const FGameplayTag Tag, int32 NewCount);
 	void HandleEnragedChanged(const FGameplayTag Tag, int32 NewCount);
-	void HandleEffectApplied(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec, struct FActiveGameplayEffectHandle Handle);
 	void HandlePlayerDamaged(AActor* Instigator, AActor* Causer, const FGameplayEffectSpec* Spec, float Magnitude, float OldValue, float NewValue);
 	UFUNCTION()
 	void HandleDefeated(AknightMonsterCharacterBase* Monster, AActor* Killer);
@@ -212,7 +212,6 @@ private:
 
 	TWeakObjectPtr<const class UknightCoreAttributeSet> BoundPlayerSet;
 	FDelegateHandle PlayerDamagedHandle;
-	FDelegateHandle EffectAppliedHandle;
 	FDelegateHandle ActivatedHandle;
 	FDelegateHandle EndedHandle;
 	FDelegateHandle ParriedHandle;
@@ -224,6 +223,7 @@ private:
 	bool bAppliedBriefingInvulnerableTag = false;
 	bool bHoldKnockdown = false;
 	bool bFinishing = false;
+	bool bAcceptFinisher = false;
 	bool bAIEnabled = true;
 	bool bFrozen = false;
 	float FrozenRestoreDilation = 1.f;

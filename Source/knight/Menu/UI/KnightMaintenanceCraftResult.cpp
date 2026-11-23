@@ -124,6 +124,7 @@ void UKnightMaintenanceWidget::OpenCraftResult(const UknightPartItemDefinition* 
 		&& PartSlot != knightGameplayTags::Equipment_Slot_Torso && PartSlot != knightGameplayTags::Equipment_Slot_Arms
 		&& PartSlot != knightGameplayTags::Equipment_Slot_Legs) return;
 	// Equipment is unique by primary asset ID in the current save model, not an instance/GUID inventory.
+	CraftResultFocus = RememberDialogFocus();
 	CraftedPart = Part; CraftedProfileId = Saves->GetActiveSlotId();
 	CraftResultName->SetText(Part->DisplayName);
 	CraftResultIcon->SetBrushFromTexture(Part->Icon.LoadSynchronous(), true);
@@ -149,10 +150,9 @@ void UKnightMaintenanceWidget::CloseCraftResult(bool bRestoreFocus)
 	for (const auto& Entry : CraftResultBlockedWidgets)
 		if (UWidget* Widget = Entry.Key.Get()) Widget->SetIsEnabled(Entry.Value);
 	CraftResultBlockedWidgets.Reset();
-	if (!bWasOpen || !bRestoreFocus) return;
-	for (UKnightMaintenanceEntryWidget* Entry : Entries)
-		if (Entry && Entry->GetRecipe() == SelectedRecipe && Entry->GetPart() == SelectedPart) { Entry->SetFocus(); return; }
-	if (Btn_Craft) Btn_Craft->SetFocus();
+	const FFocusReturn Focus = CraftResultFocus;
+	CraftResultFocus = {};
+	if (bWasOpen && bRestoreFocus) RestoreFocus(Focus);
 }
 
 FReply UKnightMaintenanceWidget::HandleCraftResultKey(const FKeyEvent& Event)
@@ -163,8 +163,11 @@ FReply UKnightMaintenanceWidget::HandleCraftResultKey(const FKeyEvent& Event)
 	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right) CloseCraftResult(true);
 	else if (Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom)
 	{
-		if (CraftResultEquip && (CraftResultEquip->HasAnyUserFocus() || CraftResultEquip->HasFocusedDescendants())) EquipCraftResult();
-		else CloseCraftResult(true);
+		bNavigationFeedback = true;
+		for (const UCommonButtonBase* Button : { CraftResultEquip.Get(), CraftResultBack.Get() })
+			if (Button && (Button->HasAnyUserFocus() || Button->HasFocusedDescendants()))
+				return FReply::Unhandled(); // CommonUI handles the focused button's press, release and click.
+		CloseCraftResult(true);
 	}
 	else if (Key == EKeys::Tab || Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right)
 	{

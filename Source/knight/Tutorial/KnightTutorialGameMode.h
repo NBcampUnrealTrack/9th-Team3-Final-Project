@@ -36,7 +36,9 @@ public:
 	bool IsTutorialEntrancePlaying() const;
 	bool IsPracticeInputBlocked() const;
 	bool HasPracticeFeedback() const;
+	bool ShouldShowRollHint() const;
 	bool IsFinishingTutorial() const { return Lesson == EKnightLesson::Saving; }
+	AknightMonsterCharacterBase* GetTrainerMonster() const;
 	const UknightMonsterDefinition* GetTrainerDefinition() const;
 	const FknightRaidFinishSettings& GetFinishSettings() const { return FinishSettings; }
 	/** The committed result can be shown once the death presentation also finishes. */
@@ -47,6 +49,7 @@ public:
 
 private:
 	void FinishEntrance();
+	UFUNCTION() void HandlePracticeAttack(TSubclassOf<UGameplayAbility> AttackClass);
 	void ShowLessonPopup(EKnightTutorialNotice Notice);
 	UFUNCTION() void HandleGuardWindup(TSubclassOf<UGameplayAbility> AttackClass, FName Point);
 	void StartPractice();
@@ -84,6 +87,8 @@ private:
 	bool bNeedsBriefing = false;
 	bool bGuardGuideShown = false;
 	bool bGroggyGuideShown = false;
+	bool bWeaponGuideShown = false;
+	double RollHintUntil = -1.;
 	bool bCursorBeforeBriefing = false;
 	bool bRestarting = false;
 	TOptional<float> PreviousWalkSpeed;

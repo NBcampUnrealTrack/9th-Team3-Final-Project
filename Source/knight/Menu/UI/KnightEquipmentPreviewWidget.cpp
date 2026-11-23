@@ -9,7 +9,9 @@
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextBlock.h"
+#include "Engine/AssetManager.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/TextureCube.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
@@ -103,7 +105,28 @@ void UKnightEquipmentPreviewWidget::SetPart(const UknightPartItemDefinition* Par
 {
 	if (SelectedPart == Part) return;
 	EndDrag(); SelectedPart = Part; Yaw = Pitch = 0.f;
-	UStaticMesh* Mesh = Part ? Part->StaticMesh.LoadSynchronous() : nullptr;
+	if (MeshLoad)
+	{
+		MeshLoad->CancelHandle();
+		MeshLoad.Reset();
+	}
+	if (Part && DisplayMaterial && !Part->StaticMesh.IsNull() && !Part->StaticMesh.Get())
+	{
+		ApplyMesh(nullptr);
+		EmptyText->SetVisibility(ESlateVisibility::Collapsed);
+		MeshLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Part->StaticMesh.ToSoftObjectPath(),
+			FStreamableDelegate::CreateWeakLambda(this, [this, RequestedPart = TWeakObjectPtr<const UknightPartItemDefinition>(Part)]()
+			{
+				if (RequestedPart.IsValid() && SelectedPart == RequestedPart.Get()) ApplyMesh(SelectedPart->StaticMesh.Get());
+			}));
+		if (!MeshLoad) ApplyMesh(nullptr);
+		return;
+	}
+	ApplyMesh(Part ? Part->StaticMesh.Get() : nullptr);
+}
+
+void UKnightEquipmentPreviewWidget::ApplyMesh(UStaticMesh* Mesh)
+{
 	if (Mesh && DisplayMaterial)
 	{
 		EnsureScene();
@@ -116,7 +139,8 @@ void UKnightEquipmentPreviewWidget::SetPart(const UknightPartItemDefinition* Par
 		Model->PrestreamTextures(2.f, true);
 		WarmupUntil = FPlatformTime::Seconds() + 2.;
 		PendingFrames = 8;
-		Image->SetVisibility(ESlateVisibility::HitTestInvisible);
+		// The reused target still contains the previous mesh until this frame's capture.
+		Image->SetVisibility(ESlateVisibility::Hidden);
 		EmptyText->SetVisibility(ESlateVisibility::Collapsed);
 	}
 	else
@@ -125,7 +149,7 @@ void UKnightEquipmentPreviewWidget::SetPart(const UknightPartItemDefinition* Par
 		PendingFrames = 0;
 		WarmupUntil = 0;
 		if (Image) Image->SetVisibility(ESlateVisibility::Collapsed);
-		if (EmptyText) EmptyText->SetVisibility(Part ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (EmptyText) EmptyText->SetVisibility(SelectedPart ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 }
 
@@ -188,6 +212,7 @@ void UKnightEquipmentPreviewWidget::NativeTick(const FGeometry& Geometry, float 
 	UpdateModelAndCamera(Aspect);
 	Scene->GetWorld()->SendAllEndOfFrameUpdates();
 	Capture->CaptureScene(); ++CaptureCount; PendingFrames = FMath::Max(0, PendingFrames - 1); LastCaptureTime = Now;
+	if (!Image->IsVisible()) Image->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
 FReply UKnightEquipmentPreviewWidget::NativeOnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
@@ -249,5 +274,6 @@ void UKnightEquipmentPreviewWidget::NativeDestruct()
 
 void UKnightEquipmentPreviewWidget::BeginDestroy()
 {
+	if (MeshLoad) MeshLoad->CancelHandle();
 	Scene.Reset(); Super::BeginDestroy();
 }
