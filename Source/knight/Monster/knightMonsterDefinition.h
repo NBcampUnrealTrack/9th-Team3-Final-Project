@@ -386,6 +386,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	TSubclassOf<UknightGameplayAbility_MonsterAttack> EnrageFinaleAttack;
 
+	/** 켜면 자연 만료 직전의 피날레를 예약하지 않는다. 체력 문턱에서 사용할 공격 지정은 유지한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageFinaleAttack != nullptr"))
+	bool bOnlyTriggerFinaleFromThreshold = false;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageFinaleAttack != nullptr", ClampMin=0, Units="s"))
 	float EnrageFinaleLeadTime = 8.f;
 

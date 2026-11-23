@@ -1186,7 +1186,8 @@ void AknightMonsterCharacterBase::HandleEnragedChanged(const FGameplayTag Tag, i
 	{
 		return;
 	}
-	if (NewCount > 0 && EnrageFinale == EEnrageFinale::None && MonsterDefinition && MonsterDefinition->EnrageFinaleAttack)
+	if (NewCount > 0 && EnrageFinale == EEnrageFinale::None && MonsterDefinition
+		&& !MonsterDefinition->bOnlyTriggerFinaleFromThreshold && MonsterDefinition->EnrageFinaleAttack)
 	{
 		EnrageFinale = EEnrageFinale::Waiting;
 		GetWorldTimerManager().SetTimer(EnrageFinaleTimer, this, &ThisClass::UpdateEnrageFinale, 0.25f, true);
@@ -1317,12 +1318,32 @@ void AknightMonsterCharacterBase::EndEnrage()
 {
 	EndEnrageOpener();
 	EndEnrageFinale();
+	ReleaseEnrageHold(EnrageHoldAbility);
 	if (MonsterDefinition && MonsterDefinition->EnrageEffect)
 	{
 		AbilitySystemComponent->RemoveActiveGameplayEffectBySourceEffect(MonsterDefinition->EnrageEffect, nullptr);
 	}
 	// 체력 보험(RageFullDamageRatio)은 분노가 끝난 때부터 다시 잰다.
 	AbilitySystemComponent->SetNumericAttributeBase(UknightMonsterAttributeSet::GetRageAttribute(), 0.f);
+}
+
+void AknightMonsterCharacterBase::HoldEnrageForAbility(FGameplayAbilitySpecHandle Handle)
+{
+	if (HasAuthority() && Handle.IsValid() && !EnrageHoldAbility.IsValid()
+		&& AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	{
+		EnrageHoldAbility = Handle;
+		AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Monster_Enraged);
+	}
+}
+
+void AknightMonsterCharacterBase::ReleaseEnrageHold(FGameplayAbilitySpecHandle Handle)
+{
+	if (Handle.IsValid() && EnrageHoldAbility == Handle)
+	{
+		EnrageHoldAbility = FGameplayAbilitySpecHandle();
+		AbilitySystemComponent->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_Enraged);
+	}
 }
 
 bool AknightMonsterCharacterBase::MustApproach() const
