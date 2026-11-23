@@ -49,9 +49,9 @@ UknightAttributeSet::UknightAttributeSet()
 	InitRepairEfficiency(1.f);
 
 	// 수리 키트 출격당 3개 (기획 문서). 최대 개수도 3개, 게이지는 0에서 시작.
-	// 시작·최대 3 → 5개.
-	InitRepairKitCount(5.f);
-	InitMaxRepairKitCount(5.f);
+	// 시작·최대 3 → 5 → 4개(긴 전투에서 회복이 남아서 줄임).
+	InitRepairKitCount(4.f);
+	InitMaxRepairKitCount(4.f);
 	InitRepairKitGauge(0.f);
 }
 
