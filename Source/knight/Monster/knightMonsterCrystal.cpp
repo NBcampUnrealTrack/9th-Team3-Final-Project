@@ -635,17 +635,8 @@ void AknightMonsterCrystal::StartFlash(float Duration)
 	}
 }
 
-void AknightMonsterCrystal::Launch(AActor* InThrower, const FVector& Aim, const FknightThrownRockImpact& InImpact)
+FVector AknightMonsterCrystal::GetThrowDirection(const FVector& Center, const FVector& Aim) const
 {
-	UWorld* const World = GetWorld();
-	if (ThrowPhase != EThrowPhase::Aiming || !World)
-	{
-		return;
-	}
-	Thrower = InThrower;
-	Impact = InImpact;
-	ThrowHitActors.Reset();
-	const FVector Center = GetCenter();
 	// 조준점을 지나 땅에 닿을 때까지 곧게 간다(회전 없이). 위로는 쏘지 않는다.
 	FVector Direction = (Aim - Center).GetSafeNormal();
 	if (Direction.IsNearlyZero())
@@ -653,14 +644,63 @@ void AknightMonsterCrystal::Launch(AActor* InThrower, const FVector& Aim, const 
 		Direction = -GetActorUpVector();
 	}
 	Direction.Z = FMath::Min(Direction.Z, -0.08f);
-	Direction.Normalize();
+	return Direction.GetSafeNormal();
+}
+
+bool AknightMonsterCrystal::TraceThrowGround(const FVector& Center, const FVector& Direction, FHitResult& Hit) const
+{
+	const UWorld* const World = GetWorld();
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockLaunch), false, this);
+	return World && World->LineTraceSingleByObjectType(Hit, Center, Center + Direction * 30000.f,
+		FCollisionObjectQueryParams(ECC_WorldStatic), Query);
+}
+
+float AknightMonsterCrystal::GetThrowRockHitRadius(const FknightThrownRockImpact& InImpact) const
+{
+	return InImpact.RockHitRadius > 0.f ? InImpact.RockHitRadius : ChunkCenterHeight * GetActorScale3D().Z;
+}
+
+bool AknightMonsterCrystal::PredictThrowLanding(const FVector& Aim, const FknightThrownRockImpact& InImpact, FVector& OutStart, FVector& OutLanding) const
+{
+	OutStart = GetCenter();
+	const FVector Direction = GetThrowDirection(OutStart, Aim);
+	FHitResult Ground;
+	if (!TraceThrowGround(OutStart, Direction, Ground) || Ground.bStartPenetrating || Ground.ImpactNormal.Z < 0.5f)
+	{
+		return false;
+	}
+	const FVector CenterEnd = Ground.ImpactPoint - Direction * (ChunkCenterHeight * GetActorScale3D().Z);
+	FVector StopCenter;
+	if (InImpact.bCollideWithRocks && FindRockInPath(OutStart, CenterEnd, GetThrowRockHitRadius(InImpact), StopCenter))
+	{
+		return false;
+	}
+	OutLanding = Ground.ImpactPoint;
+	return true;
+}
+
+void AknightMonsterCrystal::LockThrowAim(const FVector& Aim)
+{
+	AimTarget.Reset();
+	AimRotation = FRotationMatrix::MakeFromZX(-GetThrowDirection(GetCenter(), Aim), AimRotation.GetForwardVector()).ToQuat();
+}
+
+void AknightMonsterCrystal::Launch(AActor* InThrower, const FVector& Aim, const FknightThrownRockImpact& InImpact)
+{
+	if (ThrowPhase != EThrowPhase::Aiming || !GetWorld())
+	{
+		return;
+	}
+	Thrower = InThrower;
+	Impact = InImpact;
+	ThrowHitActors.Reset();
+	const FVector Center = GetCenter();
+	const FVector Direction = GetThrowDirection(Center, Aim);
 	ThrowDirection = Direction;
 	// 바닥면이 정확히 진행 방향을 보게 맞추고 그 자세 그대로 날아간다.
 	AimRotation = FRotationMatrix::MakeFromZX(-Direction, AimRotation.GetForwardVector()).ToQuat();
-	FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockLaunch), false, this);
 	FHitResult Ground;
-	ThrowTarget = World->LineTraceSingleByObjectType(Ground, Center, Center + Direction * 30000.f, FCollisionObjectQueryParams(ECC_WorldStatic), Query)
-		? Ground.ImpactPoint : Aim;
+	ThrowTarget = TraceThrowGround(Center, Direction, Ground) ? Ground.ImpactPoint : Aim;
 	ThrowStart = Center;
 	const float CenterHeight = ChunkCenterHeight * GetActorScale3D().Z;
 	FlightDistance = FVector::Dist(ThrowStart, ThrowTarget - Direction * CenterHeight);
@@ -806,7 +846,8 @@ void AknightMonsterCrystal::UpdateFlight(float DeltaSeconds)
 	const FVector Center = FMath::Lerp(ThrowStart, CenterEnd, Alpha);
 	// 가는 길에 서 있는 바위가 있으면 거기서 막힌다. 그 뒤에 숨은 플레이어는 맞지 않는다.
 	FVector StopCenter;
-	if (AknightMonsterCrystal* const Rock = Impact.bCollideWithRocks ? FindRockInPath(PreviousCenter, Center, StopCenter) : nullptr)
+	if (AknightMonsterCrystal* const Rock = Impact.bCollideWithRocks
+		? FindRockInPath(PreviousCenter, Center, GetThrowRockHitRadius(Impact), StopCenter) : nullptr)
 	{
 		SetActorLocationAndRotation(StopCenter - AimRotation.GetUpVector() * CenterHeight, AimRotation, false, nullptr, ETeleportType::TeleportPhysics);
 		EmitFlightFx(PreviousCenter, StopCenter);
@@ -894,14 +935,13 @@ void AknightMonsterCrystal::HitBodies(const FVector& Center)
 	DrawCrystalAreaDebug(GetWorld(), Center, Impact.BodyRadius, HitCount, 0.1f);
 }
 
-AknightMonsterCrystal* AknightMonsterCrystal::FindRockInPath(const FVector& PreviousCenter, const FVector& Center, FVector& OutCenter) const
+AknightMonsterCrystal* AknightMonsterCrystal::FindRockInPath(const FVector& PreviousCenter, const FVector& Center, float Radius, FVector& OutCenter) const
 {
 	UWorld* const World = GetWorld();
 	if (!World)
 	{
 		return nullptr;
 	}
-	const float Radius = Impact.RockHitRadius > 0.f ? Impact.RockHitRadius : ChunkCenterHeight * GetActorScale3D().Z;
 	// 결정 메시는 Destructible 오브젝트다(지형 트레이스인 WorldStatic에는 안 잡힌다).
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockFlightRocks), false, this);
 	TArray<FHitResult> Hits;

@@ -113,6 +113,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Rock", meta=(ClampMin=0.1, Units="s"))
 	float RockLifetime = 30.f;
 
+	/** 마지막 체력 문턱에 사용하는 좌·중·우 3발 일제 투척. */
+	UPROPERTY(EditDefaultsOnly, Category="Rock")
+	bool bRockBarrage = false;
+
 	/** 발사 순간 바위에서 재생한다. */
 	UPROPERTY(EditDefaultsOnly, Category="Rock|Presentation")
 	TObjectPtr<USoundBase> LaunchSound;
@@ -125,8 +129,33 @@ private:
 	void Flash();
 	void Throw();
 	/** 새 투척에 필요한 회수 대상을 고른다. 자리를 만들 수 없으면 false다. */
-	bool FindRocksToReclaim(const AknightMonsterCharacterBase& Monster, TArray<AknightMonsterCrystal*>& OutRocks) const;
+	bool FindRocksToReclaim(const AknightMonsterCharacterBase& Monster, int32 RequiredSlots, TArray<AknightMonsterCrystal*>& OutRocks) const;
+	bool HasRockSlots(const AknightMonsterCharacterBase& Monster, int32 RequiredSlots) const;
+	void ReclaimRocks(const AknightMonsterCharacterBase& Monster, const TArray<AknightMonsterCrystal*>& RocksToReclaim) const;
+	void StartRockWarning(AknightMonsterCrystal& Formed, int32& WarningId) const;
 	FVector FindGround(const FVector& Location) const;
+
+	struct FBarrageShot
+	{
+		TWeakObjectPtr<AknightMonsterCrystal> Rock;
+		FVector Aim = FVector::ZeroVector;
+		FVector PathStart = FVector::ZeroVector;
+		FVector Landing = FVector::ZeroVector;
+		int32 WarningId = 0;
+		bool bHasAim = false;
+		bool bLaunched = false;
+	};
+
+	bool LiftBarrage(AknightMonsterCharacterBase& Monster);
+	bool FlashBarrage(const AknightMonsterCharacterBase& Monster);
+	bool TryBarrageAim(FBarrageShot& Shot, const FVector& Aim) const;
+	bool ThrowBarrage(AknightMonsterCharacterBase& Monster);
+	bool IsBarrageSettled();
+	void FinishBarrageWithoutVolley(const TCHAR* Reason);
+
+	TArray<FBarrageShot, TInlineAllocator<3>> BarrageShots;
+	FVector BarrageForward = FVector::ForwardVector;
+	double BarrageFlightDeadline = 0.0;
 
 	TWeakObjectPtr<AknightMonsterCrystal> Rock;
 	TWeakObjectPtr<UAbilityTask_Repeat> TickTask;

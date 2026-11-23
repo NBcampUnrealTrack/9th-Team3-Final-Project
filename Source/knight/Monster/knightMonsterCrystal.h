@@ -584,6 +584,12 @@ public:
 	/** 발사 직전 균열이 Duration 동안 차오르며 번쩍인다(머티리얼 Prime). 다 뭉친 뒤에만. */
 	void StartFlash(float Duration);
 
+	/** 일제 투척 예고 동안 이동하는 타깃 대신 확정된 조준점을 바라본다. */
+	void LockThrowAim(const FVector& Aim);
+
+	/** 현재 발사 경로에서 바닥에 닿을 위치를 미리 검사한다. */
+	bool PredictThrowLanding(const FVector& Aim, const FknightThrownRockImpact& InImpact, FVector& OutStart, FVector& OutLanding) const;
+
 	/** 조준점 Aim(월드)을 지나 땅에 박힐 때까지 곧게 날아간다. 날아오며 플레이어를 들이받고, 박힐 때 Impact.Radius 안을 때린다. */
 	void Launch(AActor* Thrower, const FVector& Aim, const FknightThrownRockImpact& Impact);
 
@@ -867,7 +873,10 @@ private:
 	/** 날아오는 바위에 몸이 닿은 플레이어를 때린다. */
 	void HitBodies(const FVector& Center);
 	/** PreviousCenter → Center 사이에서 처음 닿는 서 있는 바위. 닿을 때 이 바위 가운데 자리를 OutCenter로 준다. */
-	AknightMonsterCrystal* FindRockInPath(const FVector& PreviousCenter, const FVector& Center, FVector& OutCenter) const;
+	FVector GetThrowDirection(const FVector& Center, const FVector& Aim) const;
+	bool TraceThrowGround(const FVector& Center, const FVector& Direction, FHitResult& Hit) const;
+	float GetThrowRockHitRadius(const FknightThrownRockImpact& InImpact) const;
+	AknightMonsterCrystal* FindRockInPath(const FVector& PreviousCenter, const FVector& Center, float Radius, FVector& OutCenter) const;
 	/** 날아가다 서 있는 바위에 막혔다: 맞은 바위를 부수거나 터뜨리고 자기도 부서진다. */
 	void StrikeRock(AknightMonsterCrystal& Rock, const FVector& Center);
 	FVector GetCenter() const;

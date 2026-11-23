@@ -432,6 +432,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States|Enrage Threshold")
 	TSubclassOf<UknightGameplayAbility_MonsterAttack> EnrageThresholdAttack;
 
+	/** 마지막 문턱의 궁극기 앞에 한 번 실행할 공격. 비우면 기존 궁극기로 직접 들어간다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States|Enrage Threshold", meta=(EditCondition="EnrageThresholdAttack != nullptr"))
+	TSubclassOf<UknightGameplayAbility_MonsterAttack> EnrageLastThresholdLeadAttack;
+
 	/** 최대 체력 대비 비율. 높은 문턱부터 내림차순으로 설정한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States|Enrage Threshold", meta=(ClampMin=0, ClampMax=1))
 	TArray<float> EnrageThresholdHealthRatios;

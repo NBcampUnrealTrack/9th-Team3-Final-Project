@@ -377,7 +377,7 @@ private:
 	void UpdateEnrageOpener();
 	void EndEnrageOpener();
 
-	enum class EEnrageThreshold : uint8 { Idle, Waiting, UltPending, UltRunning, FinalePending, FinaleRunning };
+	enum class EEnrageThreshold : uint8 { Idle, Waiting, UltPending, LeadRunning, FollowUpUltPending, UltRunning, FinalePending, FinaleRunning };
 	EEnrageThreshold EnrageThreshold = EEnrageThreshold::Idle;
 	/** 예약 취소나 체력 회복 이후에도 도달 기록은 남고, 실제 시전한 문턱만 소비한다. */
 	int32 HighestEnrageThresholdCrossed = INDEX_NONE;
