@@ -127,6 +127,11 @@ FGameplayAbilitySpecHandle UknightGameplayAbility_MonsterAttack::PickWeighted(UA
 
 float UknightGameplayAbility_MonsterAttack::GetSelectionWeightInternal(const FknightMonsterAttackContext& Context, bool bCheckCooldown) const
 {
+	if (const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Context.Monster);
+		Monster && Monster->IsAttackBlockedByEnrageThreshold(GetClass()))
+	{
+		return 0.f;
+	}
 	if (Selection.Weight <= 0.f || (bCheckCooldown && GetCooldownRemaining(Context.WorldTime) > 0.f))
 	{
 		return 0.f;
@@ -183,6 +188,11 @@ float UknightGameplayAbility_MonsterAttack::GetSelectionWeightInternal(const Fkn
 bool UknightGameplayAbility_MonsterAttack::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
 {
+	if (const AknightMonsterCharacterBase* const Monster = ActorInfo ? Cast<AknightMonsterCharacterBase>(ActorInfo->AvatarActor.Get()) : nullptr;
+		Monster && Monster->IsAttackBlockedByEnrageThreshold(GetClass(), Handle))
+	{
+		return false;
+	}
 	if (ActorInfo && ActorInfo->AbilitySystemComponent.IsValid()
 		&& ActorInfo->AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Exhausted))
 	{
@@ -449,10 +459,6 @@ bool UknightGameplayAbility_MonsterAttack::IsBlockedByRock(const AActor& Target)
 	if (!Crystals->FindCoveringCrystals(Monster->GetActorLocation(), Target.GetActorLocation(), Covering))
 	{
 		return false;
-	}
-	for (AknightMonsterCrystal* const Crystal : Covering)
-	{
-		Crystal->Contaminate(Monster);
 	}
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s on %s blocked by %s."), *GetNameSafe(Monster), *GetName(), *Target.GetName(), *GetNameSafe(Covering[0]));
 	return true;

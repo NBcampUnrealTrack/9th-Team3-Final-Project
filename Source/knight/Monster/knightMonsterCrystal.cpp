@@ -2,6 +2,8 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterCrystalAbsorb.h"
+#include "Algo/AnyOf.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -286,14 +288,8 @@ void AknightMonsterCrystal::CheckPassThroughMonsters()
 	}
 }
 
-void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
+void AknightMonsterCrystal::SetContaminationSource(AknightMonsterCharacterBase* InSource)
 {
-	// 이미 오염된 결정은 오염 시간만 처음부터 다시 센다(결정 거두기가 남은 결정을 모두 오염시킬 때).
-	if (State != EknightCrystalState::Normal && State != EknightCrystalState::Contaminated)
-	{
-		return;
-	}
-	const bool bNewlyContaminated = State == EknightCrystalState::Normal;
 	if (InSource && Source.Get() != InSource)
 	{
 		if (AknightMonsterCharacterBase* const Old = Source.Get())
@@ -306,6 +302,17 @@ void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
 			->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &ThisClass::HandleSourceEnragedChanged);
 	}
+}
+
+void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
+{
+	// 이미 오염된 결정은 오염 시간만 처음부터 다시 센다(결정 거두기가 남은 결정을 모두 오염시킬 때).
+	if (State != EknightCrystalState::Normal && State != EknightCrystalState::Contaminated)
+	{
+		return;
+	}
+	const bool bNewlyContaminated = State == EknightCrystalState::Normal;
+	SetContaminationSource(InSource);
 	if (bNewlyContaminated)
 	{
 		// 오염시킨 몬스터를 향한 면에서 번지기 시작한다. 몬스터가 없으면(치트 등) 정면에서.
@@ -325,23 +332,14 @@ void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, ContaminateSound, GetActorLocation());
 	}
-	GetWorldTimerManager().SetTimer(StateTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	GetWorldTimerManager().SetTimer(StateTimer, this, &ThisClass::OnContaminationExpired, ContaminatedTime, false);
+	if (bThrown && !bExplodeOnContaminationExpire && GetWorldTimerManager().GetTimerRemaining(ThrownLifeTimer) < ContaminatedTime)
 	{
-		if (State == EknightCrystalState::Contaminated)
-		{
-			SetState(EknightCrystalState::Normal);
-		}
-	}), ContaminatedTime, false);
-	if (bThrown && GetWorldTimerManager().GetTimerRemaining(ThrownLifeTimer) < ContaminatedTime)
+		GetWorldTimerManager().SetTimer(ThrownLifeTimer, this, &ThisClass::OnThrownLifeExpired, ContaminatedTime, false);
+	}
+	if (AbsorptionHoldCount > 0)
 	{
-		GetWorldTimerManager().SetTimer(ThrownLifeTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
-		{
-			// 폭발 예고 중이면 그대로 터지고 사라진다(Explode).
-			if (State != EknightCrystalState::Priming)
-			{
-				Crumble();
-			}
-		}), ContaminatedTime, false);
+		PauseAbsorptionTimers();
 	}
 	if (bNewlyContaminated)
 	{
@@ -349,12 +347,79 @@ void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
 	}
 }
 
-void AknightMonsterCrystal::StartPrime()
+void AknightMonsterCrystal::SetAbsorptionHeld(bool bHeld)
+{
+	if (bHeld)
+	{
+		if (++AbsorptionHoldCount == 1)
+		{
+			PauseAbsorptionTimers();
+		}
+		return;
+	}
+	if (AbsorptionHoldCount == 0 || --AbsorptionHoldCount != 0)
+	{
+		return;
+	}
+	if (State == EknightCrystalState::Contaminated)
+	{
+		GetWorldTimerManager().UnPauseTimer(StateTimer);
+	}
+	if (bThrown && State != EknightCrystalState::Broken)
+	{
+		GetWorldTimerManager().UnPauseTimer(ThrownLifeTimer);
+	}
+}
+
+void AknightMonsterCrystal::PauseAbsorptionTimers()
+{
+	if (State == EknightCrystalState::Contaminated)
+	{
+		GetWorldTimerManager().PauseTimer(StateTimer);
+	}
+	if (bThrown)
+	{
+		GetWorldTimerManager().PauseTimer(ThrownLifeTimer);
+	}
+}
+
+void AknightMonsterCrystal::OnContaminationExpired()
 {
 	if (State != EknightCrystalState::Contaminated)
 	{
 		return;
 	}
+	if (bExplodeOnContaminationExpire)
+	{
+		StartPrime(EExplosionCause::ContaminationExpired);
+	}
+	else
+	{
+		SetState(EknightCrystalState::Normal);
+	}
+}
+
+void AknightMonsterCrystal::OnThrownLifeExpired()
+{
+	// 자폭이 예약된 오염 상태부터는 오염·예고 타이머가 수명을 결정한다.
+	if (State != EknightCrystalState::Priming && !(State == EknightCrystalState::Contaminated && bExplodeOnContaminationExpire))
+	{
+		Crumble();
+	}
+}
+
+void AknightMonsterCrystal::StartPrime()
+{
+	StartPrime(EExplosionCause::Triggered);
+}
+
+void AknightMonsterCrystal::StartPrime(EExplosionCause Cause)
+{
+	if (State != EknightCrystalState::Contaminated)
+	{
+		return;
+	}
+	ExplosionCause = Cause;
 	SetState(EknightCrystalState::Priming);
 	Prime = 0.f;
 	if (PrimeSound)
@@ -503,14 +568,7 @@ void AknightMonsterCrystal::BeginForm(const FVector& Center, AActor* InAimTarget
 		UGameplayStatics::PlaySoundAtLocation(this, FormSettings.FormSound, Core);
 	}
 	SetActorTickEnabled(true);
-	GetWorldTimerManager().SetTimer(ThrownLifeTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
-	{
-		// 폭발 예고 중이면 그대로 터지고 사라진다(Explode).
-		if (State != EknightCrystalState::Priming)
-		{
-			Crumble();
-		}
-	}), FMath::Max(Lifetime, 0.1f), false);
+	GetWorldTimerManager().SetTimer(ThrownLifeTimer, this, &ThisClass::OnThrownLifeExpired, FMath::Max(Lifetime, 0.1f), false);
 }
 
 void AknightMonsterCrystal::UpdateForming(float DeltaSeconds)
@@ -633,17 +691,8 @@ void AknightMonsterCrystal::StartFlash(float Duration)
 	}
 }
 
-void AknightMonsterCrystal::Launch(AActor* InThrower, const FVector& Aim, const FknightThrownRockImpact& InImpact)
+FVector AknightMonsterCrystal::GetThrowDirection(const FVector& Center, const FVector& Aim) const
 {
-	UWorld* const World = GetWorld();
-	if (ThrowPhase != EThrowPhase::Aiming || !World)
-	{
-		return;
-	}
-	Thrower = InThrower;
-	Impact = InImpact;
-	ThrowHitActors.Reset();
-	const FVector Center = GetCenter();
 	// 조준점을 지나 땅에 닿을 때까지 곧게 간다(회전 없이). 위로는 쏘지 않는다.
 	FVector Direction = (Aim - Center).GetSafeNormal();
 	if (Direction.IsNearlyZero())
@@ -651,14 +700,63 @@ void AknightMonsterCrystal::Launch(AActor* InThrower, const FVector& Aim, const 
 		Direction = -GetActorUpVector();
 	}
 	Direction.Z = FMath::Min(Direction.Z, -0.08f);
-	Direction.Normalize();
+	return Direction.GetSafeNormal();
+}
+
+bool AknightMonsterCrystal::TraceThrowGround(const FVector& Center, const FVector& Direction, FHitResult& Hit) const
+{
+	const UWorld* const World = GetWorld();
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockLaunch), false, this);
+	return World && World->LineTraceSingleByObjectType(Hit, Center, Center + Direction * 30000.f,
+		FCollisionObjectQueryParams(ECC_WorldStatic), Query);
+}
+
+float AknightMonsterCrystal::GetThrowRockHitRadius(const FknightThrownRockImpact& InImpact) const
+{
+	return InImpact.RockHitRadius > 0.f ? InImpact.RockHitRadius : ChunkCenterHeight * GetActorScale3D().Z;
+}
+
+bool AknightMonsterCrystal::PredictThrowLanding(const FVector& Aim, const FknightThrownRockImpact& InImpact, FVector& OutStart, FVector& OutLanding) const
+{
+	OutStart = GetCenter();
+	const FVector Direction = GetThrowDirection(OutStart, Aim);
+	FHitResult Ground;
+	if (!TraceThrowGround(OutStart, Direction, Ground) || Ground.bStartPenetrating || Ground.ImpactNormal.Z < 0.5f)
+	{
+		return false;
+	}
+	const FVector CenterEnd = Ground.ImpactPoint - Direction * (ChunkCenterHeight * GetActorScale3D().Z);
+	FVector StopCenter;
+	if (InImpact.bCollideWithRocks && FindRockInPath(OutStart, CenterEnd, GetThrowRockHitRadius(InImpact), StopCenter))
+	{
+		return false;
+	}
+	OutLanding = Ground.ImpactPoint;
+	return true;
+}
+
+void AknightMonsterCrystal::LockThrowAim(const FVector& Aim)
+{
+	AimTarget.Reset();
+	AimRotation = FRotationMatrix::MakeFromZX(-GetThrowDirection(GetCenter(), Aim), AimRotation.GetForwardVector()).ToQuat();
+}
+
+void AknightMonsterCrystal::Launch(AActor* InThrower, const FVector& Aim, const FknightThrownRockImpact& InImpact)
+{
+	if (ThrowPhase != EThrowPhase::Aiming || !GetWorld())
+	{
+		return;
+	}
+	Thrower = InThrower;
+	Impact = InImpact;
+	ThrowHitActors.Reset();
+	const FVector Center = GetCenter();
+	const FVector Direction = GetThrowDirection(Center, Aim);
 	ThrowDirection = Direction;
 	// 바닥면이 정확히 진행 방향을 보게 맞추고 그 자세 그대로 날아간다.
 	AimRotation = FRotationMatrix::MakeFromZX(-Direction, AimRotation.GetForwardVector()).ToQuat();
-	FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockLaunch), false, this);
 	FHitResult Ground;
-	ThrowTarget = World->LineTraceSingleByObjectType(Ground, Center, Center + Direction * 30000.f, FCollisionObjectQueryParams(ECC_WorldStatic), Query)
-		? Ground.ImpactPoint : Aim;
+	ThrowTarget = TraceThrowGround(Center, Direction, Ground) ? Ground.ImpactPoint : Aim;
 	ThrowStart = Center;
 	const float CenterHeight = ChunkCenterHeight * GetActorScale3D().Z;
 	FlightDistance = FVector::Dist(ThrowStart, ThrowTarget - Direction * CenterHeight);
@@ -804,7 +902,8 @@ void AknightMonsterCrystal::UpdateFlight(float DeltaSeconds)
 	const FVector Center = FMath::Lerp(ThrowStart, CenterEnd, Alpha);
 	// 가는 길에 서 있는 바위가 있으면 거기서 막힌다. 그 뒤에 숨은 플레이어는 맞지 않는다.
 	FVector StopCenter;
-	if (AknightMonsterCrystal* const Rock = Impact.bCollideWithRocks ? FindRockInPath(PreviousCenter, Center, StopCenter) : nullptr)
+	if (AknightMonsterCrystal* const Rock = Impact.bCollideWithRocks
+		? FindRockInPath(PreviousCenter, Center, GetThrowRockHitRadius(Impact), StopCenter) : nullptr)
 	{
 		SetActorLocationAndRotation(StopCenter - AimRotation.GetUpVector() * CenterHeight, AimRotation, false, nullptr, ETeleportType::TeleportPhysics);
 		EmitFlightFx(PreviousCenter, StopCenter);
@@ -892,14 +991,13 @@ void AknightMonsterCrystal::HitBodies(const FVector& Center)
 	DrawCrystalAreaDebug(GetWorld(), Center, Impact.BodyRadius, HitCount, 0.1f);
 }
 
-AknightMonsterCrystal* AknightMonsterCrystal::FindRockInPath(const FVector& PreviousCenter, const FVector& Center, FVector& OutCenter) const
+AknightMonsterCrystal* AknightMonsterCrystal::FindRockInPath(const FVector& PreviousCenter, const FVector& Center, float Radius, FVector& OutCenter) const
 {
 	UWorld* const World = GetWorld();
 	if (!World)
 	{
 		return nullptr;
 	}
-	const float Radius = Impact.RockHitRadius > 0.f ? Impact.RockHitRadius : ChunkCenterHeight * GetActorScale3D().Z;
 	// 결정 메시는 Destructible 오브젝트다(지형 트레이스인 WorldStatic에는 안 잡힌다).
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockFlightRocks), false, this);
 	TArray<FHitResult> Hits;
@@ -941,10 +1039,12 @@ void AknightMonsterCrystal::ShatterByThrownRock()
 	case EknightCrystalState::Contaminated:
 		// 예고 없이 바로 터진다(무거운 공격으로 터뜨릴 때와 같은 폭발).
 		GetWorldTimerManager().ClearTimer(StateTimer);
+		ExplosionCause = EExplosionCause::Triggered;
 		SetState(EknightCrystalState::Priming);
 		Explode();
 		break;
 	case EknightCrystalState::Priming:
+		// 이미 시작된 예고의 폭발 원인을 유지한다.
 		GetWorldTimerManager().ClearTimer(StateTimer);
 		Explode();
 		break;
@@ -2131,12 +2231,42 @@ bool AknightMonsterCrystal::Absorb()
 	UE_LOG(LogknightAI, Log, TEXT("%s: absorbed."), *GetName());
 	if (bThrown)
 	{
+		GetWorldTimerManager().ClearTimer(ThrownLifeTimer);
 		FadeCrater();
 		SetLifeSpan(0.1f);
 		return true;
 	}
 	TryScheduleRestore();
 	return true;
+}
+
+void AknightMonsterCrystal::ResetAfterCrystalAbsorb(AknightMonsterCharacterBase& Monster, float EnragedRestoreDelay)
+{
+	if (bThrown)
+	{
+		if (GetOwner() == &Monster && State != EknightCrystalState::Priming)
+		{
+			Crumble();
+		}
+		return;
+	}
+	if (Source.IsValid() && Source.Get() != &Monster)
+	{
+		return;
+	}
+	SetContaminationSource(&Monster);
+	RestoreAfterAbsorbDelay = IsSourceEnraged() ? EnragedRestoreDelay : 0.f;
+	if (State == EknightCrystalState::Priming)
+	{
+		// 폭발은 끝까지 진행하고, 그때부터 복구를 기다린다.
+		return;
+	}
+	if (State == EknightCrystalState::Broken)
+	{
+		TryScheduleRestore();
+		return;
+	}
+	Crumble();
 }
 
 void AknightMonsterCrystal::Restore()
@@ -2147,6 +2277,7 @@ void AknightMonsterCrystal::Restore()
 		return;
 	}
 	GetWorldTimerManager().ClearTimer(StateTimer);
+	RestoreAfterAbsorbDelay = 0.f;
 	// 터져서 안 보이던 바위만 솟아오른다. 서 있던 바위(디버그 복구)는 상태만 되돌린다.
 	const bool bAnimate = State == EknightCrystalState::Broken && RegrowWarnTime + RegrowTime > 0.f && Mesh->GetStaticMesh();
 	FinishRegrow();
@@ -2706,6 +2837,7 @@ void AknightMonsterCrystal::Explode()
 	{
 		return;
 	}
+	const bool bHitsMonsters = ExplosionCause == EExplosionCause::Triggered;
 	FinishRegrow();
 	const FVector Center = GetActorLocation();
 	SpawnChunks(Center);
@@ -2730,8 +2862,12 @@ void AknightMonsterCrystal::Explode()
 		const int32 HitCount = UknightCombatLibrary::ApplyAreaMeleeHits(this, Center, FCollisionShape::MakeSphere(ExplosionRadius), ExplosionHitParams, HitActors);
 		DrawCrystalAreaDebug(GetWorld(), Center, ExplosionRadius, HitCount, 1.5f);
 	}
-	HitMonsters();
-	UE_LOG(LogknightAI, Log, TEXT("%s: exploded (radius %.0f)."), *GetName(), ExplosionRadius);
+	if (bHitsMonsters)
+	{
+		HitMonsters();
+	}
+	UE_LOG(LogknightAI, Log, TEXT("%s: exploded (radius %.0f). Cause: %s."), *GetName(), ExplosionRadius,
+		bHitsMonsters ? TEXT("triggered") : TEXT("contamination expired"));
 	if (bThrown)
 	{
 		FadeCrater();
@@ -2764,9 +2900,23 @@ void AknightMonsterCrystal::HitMonsters()
 		{
 			continue;
 		}
-		const bool bBroke = Monster->BreakEnrage();
+		const UAbilitySystemComponent* const ASC = Monster->GetAbilitySystemComponent();
+		// 피날레 예약이나 약점 노출 여부와 관계없이 실제 흡수 시전이 방출 전인지 확인한다.
+		const bool bAbsorbing = bInstantBreakEnrageOnlyWhenAbsorbing && ASC && Algo::AnyOf(
+			ASC->GetActivatableAbilities(), [](const FGameplayAbilitySpec& Spec)
+			{
+				const auto* Absorb = Cast<UknightGameplayAbility_MonsterCrystalAbsorb>(Spec.GetPrimaryInstance());
+				return Absorb && Absorb->IsVulnerableToCrystalExplosion();
+			});
+		const bool bInstantBreak = !bInstantBreakEnrageOnlyWhenAbsorbing || bAbsorbing;
+		const bool bBroke = bInstantBreak && Monster->BreakEnrage();
+		if (!bInstantBreak)
+		{
+			Monster->ApplyCrystalExplosionPoiseDamage(MonsterPoiseDamageRatio, this);
+		}
 		Monster->ApplyNearestPartDamage(Center, MonsterPartDamage, this);
-		UE_LOG(LogknightAI, Log, TEXT("%s: %s caught in crystal explosion (%.0f cm, rage broken %d)."), *GetName(), *Monster->GetName(), Distance, bBroke);
+		UE_LOG(LogknightAI, Log, TEXT("%s: %s caught in crystal explosion (%.0f cm, absorbing %d, instant rage break %d)."),
+			*GetName(), *Monster->GetName(), Distance, bAbsorbing, bBroke);
 	}
 }
 
@@ -2774,31 +2924,41 @@ void AknightMonsterCrystal::HandleSourceEnragedChanged(const FGameplayTag Tag, i
 {
 	if (NewCount <= 0)
 	{
+		RestoreAfterAbsorbDelay = 0.f;
 		TryScheduleRestore();
 	}
 }
 
+bool AknightMonsterCrystal::IsSourceEnraged() const
+{
+	const AknightMonsterCharacterBase* const Monster = Source.Get();
+	return Monster && Monster->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged);
+}
+
 void AknightMonsterCrystal::TryScheduleRestore()
 {
-	if (State != EknightCrystalState::Broken)
+	if (bThrown || State != EknightCrystalState::Broken)
 	{
 		return;
 	}
-	const AknightMonsterCharacterBase* const Monster = Source.Get();
-	if (Monster && Monster->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	const bool bEnraged = IsSourceEnraged();
+	const float Delay = bEnraged ? RestoreAfterAbsorbDelay : RestoreDelay;
+	if (bEnraged && Delay <= 0.f)
+	{
+		return;
+	}
+	const float Remaining = GetWorldTimerManager().GetTimerRemaining(StateTimer);
+	if (!bEnraged && Remaining > 0.f && Remaining <= Delay)
 	{
 		return;
 	}
 	GetWorldTimerManager().SetTimer(StateTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
-		// 기다리는 사이 다시 분노했으면 그 분노가 끝날 때까지 미룬다.
-		const AknightMonsterCharacterBase* const Current = Source.Get();
-		if (State == EknightCrystalState::Broken
-			&& !(Current && Current->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged)))
+		if (State == EknightCrystalState::Broken && (RestoreAfterAbsorbDelay > 0.f || !IsSourceEnraged()))
 		{
 			Restore();
 		}
-	}), FMath::Max(RestoreDelay, KINDA_SMALL_NUMBER), false);
+	}), FMath::Max(Delay, KINDA_SMALL_NUMBER), false);
 }
 
 #if !UE_BUILD_SHIPPING

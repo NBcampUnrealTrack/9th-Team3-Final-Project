@@ -17,7 +17,7 @@ class UNiagaraSystem;
 class USoundBase;
 
 /**
- * 흑관 전역 필살기 "결정 거두기"(#528). 분노 마무리 공격(MonsterDefinition::EnrageFinaleAttack)으로 쓴다.
+ * 흑관 전역 필살기 "결정 거두기". 분노 중 오염된 결정이 쌓이면 AI가 고르며, 강제 피날레에서도 쓸 수 있다.
  *
  * 1. 시작(몽타주 첫 섹션): TetherTime에 맵의 터지지 않은 결정을 모두 오염시키고 줄기로 잇는다. 오염된 결정은 플레이어 강공격으로 터뜨릴 수 있다.
  * 2. 충전(LoopSection 반복, ChargeTime): State.Monster.CrystalAbsorbing이 붙어 WeakPointPart(목 아래)가 드러나고,
@@ -43,6 +43,14 @@ class KNIGHT_API UknightGameplayAbility_MonsterCrystalAbsorb : public UknightGam
 public:
 	UknightGameplayAbility_MonsterCrystalAbsorb(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	/** 발동부터 방출 직전까지 결정 폭발로 시전을 끊을 수 있다. */
+	bool IsVulnerableToCrystalExplosion() const { return IsActive() && !bBlasted; }
+
+	virtual float GetSelectionWeight(const FknightMonsterAttackContext& Context) const override;
+	virtual float GetCooldownRemaining(double WorldTime) const override;
+	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -53,6 +61,14 @@ public:
 #endif
 
 protected:
+	/** 평시 AI가 고르기 위해 필드에 서 있어야 하는 오염 결정의 최소 개수. */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Selection", meta=(ClampMin=1))
+	int32 MinContaminatedCrystals = 3;
+
+	/** 전투당 평시 발동 상한. 0이면 무제한이며 강제 피날레는 이 횟수에 포함하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Selection", meta=(ClampMin=0))
+	int32 MaxAbsorbCount = 2;
+
 	/** 시작 → 충전(반복) → 방출 섹션으로 된 몽타주. 충전 섹션은 자기 자신으로 이어져야 한다. */
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Montage")
 	TObjectPtr<UAnimMontage> Montage;
@@ -127,6 +143,10 @@ protected:
 	/** 방출 피해 = 대상 최대 체력 x 이 값 x 위력. 가득 찬 체력이면 버틴다. */
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Blast", meta=(ClampMin=0, ClampMax=1))
 	float BlastMaxHealthRatio = 0.8f;
+
+	/** 양수면 방출 성공 시 바위를 정리하고, 분노 중에도 이 시간 뒤 배치 바위를 복구한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Blast", meta=(ClampMin=0, Units="s"))
+	float EnragedCrystalRestoreDelay = 0.f;
 
 	/** 거두지 못한 결정 하나당 줄어드는 위력. */
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Blast", meta=(ClampMin=0, ClampMax=1))
@@ -219,6 +239,10 @@ protected:
 	TSubclassOf<UCameraShakeBase> BlastCameraShake;
 
 private:
+	bool CanStartNormalAbsorb(const UAbilitySystemComponent& ASC) const;
+	int32 NormalActivationCount = 0;
+	double LastNormalActivationTime = -1.e9;
+
 	void SpawnChargeGather();
 	void ReleaseChargeGather();
 	/** 아직 거두지 않은 결정을 흐름 출처로 넘기고, 거둔 비율로 약점 빛 크기를 바꾼다. */
@@ -258,6 +282,7 @@ private:
 	float GetSectionStartTime(FName Section) const;
 
 	TArray<TWeakObjectPtr<AknightMonsterCrystal>> Tethered;
+	TSet<TWeakObjectPtr<AknightMonsterCrystal>> HeldCrystals;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> TetherComponents;
 	TSet<TWeakObjectPtr<AknightMonsterCrystal>> Absorbed;
 	/** 이어졌지만 거두기 전에 터진 결정. 터진 결정이 시전 중에 복구되어(분노가 아닐 때) 다시 거둬져도 잃은 것으로 센다. */

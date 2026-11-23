@@ -10,6 +10,8 @@ class UAbilitySystemComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMeshComponent;
+class UNiagaraComponent;
+class UNiagaraSystem;
 class USkinnedAsset;
 class USoundBase;
 
@@ -78,6 +80,26 @@ struct KNIGHT_API FknightStatusFeedback
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Apply And Remove")
 	TObjectPtr<USoundBase> RemoveSound;
+
+	/** 중첩(2·3스택)마다 BodyIntensity에 추가로 더할 비율(0.45 = 1스택 1.0배, 2스택 1.45배, 3스택 1.9배). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stacking", meta=(ClampMin=0))
+	float StackBodyIntensityStep = 0.45f;
+
+	/** 중첩(2·3스택)마다 맥동 속도를 빠르게 하는 비율(0.25 = 1스택 1.0배, 2스택 1.25배, 3스택 1.5배). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stacking", meta=(ClampMin=0))
+	float StackPulseSpeedStep = 0.25f;
+
+	/** 중첩(2·3스택)마다 ScreenStrength에 추가로 더할 비율(0.35 = 1스택 1.0배, 2스택 1.35배, 3스택 1.7배). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stacking", meta=(ClampMin=0))
+	float StackScreenStrengthStep = 0.35f;
+
+	/** 걸려 있는 동안 캐릭터 메시에 붙여 재생할 루프 나이아가라(선택 사항). 중첩에 따라 크기·밀도를 스케일링한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stacking")
+	TObjectPtr<UNiagaraSystem> LoopParticle;
+
+	/** 중첩(2·3스택)마다 LoopParticle 크기·User.StackScale에 더할 비율. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stacking", meta=(ClampMin=0))
+	float StackParticleScaleStep = 0.3f;
 };
 
 /** 상태이상별 피드백 목록. 새 상태이상은 여기에 한 줄 추가하면 된다. 여러 개가 같이 걸리면 위에 있는 것이 보인다. */
@@ -207,12 +229,23 @@ private:
 
 	const FknightStatusFeedback* GetActiveStatus() const;
 
+	/** StatusTag를 부여한 활성 GameplayEffect의 최대 중첩 수를 조회한다(없으면 1). */
+	int32 QueryStatusStackCount(const FGameplayTag& StatusTag) const;
+
+	/** 활성 상태이상의 LoopParticle을 생성·제거하고 중첩 수에 맞춰 스케일을 갱신한다. */
+	void StartStatusParticle(const FknightStatusFeedback& Status);
+	void UpdateStatusParticleScale(const FknightStatusFeedback& Status) const;
+	void ClearStatusParticle();
+
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> OverlayInstance;
 
 	/** 기본 테두리 빛. 이름이 BaseRimInstanceName이라 CanTakeOverlay가 알아본다. */
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> BaseRimInstance;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> StatusParticleComponent;
 
 	static const FName BaseRimInstanceName;
 
@@ -223,6 +256,7 @@ private:
 
 	/** 보이는 상태이상의 목록 번호. 없으면 INDEX_NONE. */
 	int32 ActiveIndex = INDEX_NONE;
+	int32 ActiveStackCount = 1;
 	bool bSuperArmor = false;
 	float ActiveTime = 0.f;
 	float OverlayRefreshAge = 0.f;

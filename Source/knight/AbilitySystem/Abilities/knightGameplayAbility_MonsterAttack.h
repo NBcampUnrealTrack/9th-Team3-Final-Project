@@ -136,7 +136,7 @@ public:
 	virtual float GetSelectionWeight(const FknightMonsterAttackContext& Context) const;
 
 	/** Selection.Cooldown이 끝나 이 공격을 다시 쓸 수 있을 때까지 남은 시간(초). 준비되었으면 0이다. */
-	float GetCooldownRemaining(double WorldTime) const;
+	virtual float GetCooldownRemaining(double WorldTime) const;
 
 	/** 마지막으로 발동한 시각(월드 초). 한 번도 쓰지 않았으면 아주 작은 값이다. */
 	double GetLastActivationTime() const { return LastActivationTime; }
@@ -156,8 +156,8 @@ public:
 	virtual bool IsRangedHarass() const;
 
 	/**
-	 * 몬스터 몸에서 Target으로 가는 선(위에서 본)을 땅에 선 기믹 바위가 가로막는가. 막혔으면 그 바위를 오염시킨다
-	 * (범위 공격 엄폐 UknightGameplayAbility_MonsterAreaAttack::IsCoveredByCrystal과 같은 규칙). 근접·돌진·도약 판정이 바위를 뚫지 않게 쓴다.
+	 * 몬스터 몸에서 Target으로 가는 선(위에서 본)을 땅에 선 기믹 바위가 가로막는가.
+	 * 근접·돌진·도약 판정에서 물리 엄폐를 확인한다.
 	 * 공중에 뜬 몬스터(State.Monster.Airborne)는 바위 위에서 치므로 막지 않는다.
 	 */
 	bool IsBlockedByRock(const AActor& Target) const;

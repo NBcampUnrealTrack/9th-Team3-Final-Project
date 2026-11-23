@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "knightMonsterSonicProjectile.generated.h"
 
+class UGameplayEffect;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class USoundBase;
@@ -85,6 +86,9 @@ public:
 	/** Launch 전에 부른다. 0이면 끈다. */
 	void SetDeafenTime(float Seconds) { DeafenTime = Seconds; }
 
+	/** Launch 전에 부른다. 실제로 맞은 대상(가드·패링·회피 제외)에게 추가로 거는 효과. */
+	void SetHitTargetEffect(TSubclassOf<UGameplayEffect> InEffect) { HitTargetEffect = InEffect; }
+
 	/** Launch 전에 부른다. 가드로 막혔을 때의 밀림 단계(쏜 공격의 GuardReaction). */
 	void SetGuardReaction(EknightMonsterGuardReaction Reaction) { GuardReaction = Reaction; }
 
@@ -130,6 +134,9 @@ private:
 
 	UPROPERTY()
 	FknightSonicImpactEffects ImpactEffects;
+
+	UPROPERTY()
+	TSubclassOf<UGameplayEffect> HitTargetEffect;
 
 	TSet<TWeakObjectPtr<const AActor>> NearMissed;
 };

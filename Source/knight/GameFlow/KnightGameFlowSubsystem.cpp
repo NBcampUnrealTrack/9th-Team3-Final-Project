@@ -24,6 +24,15 @@
 
 #define LOCTEXT_NAMESPACE "KnightGameFlow"
 
+namespace
+{
+	const UKnightQuestDefinition* FindTutorialQuest()
+	{
+		const UKnightQuestCatalog* Catalog = UKnightQuestSettings::LoadCatalog();
+		return Catalog ? Catalog->FindQuest(KnightProgressionIds::TutorialQuest) : nullptr;
+	}
+}
+
 void UKnightGameFlowSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Collection.InitializeDependency<UknightSaveSubsystem>();
@@ -90,10 +99,9 @@ bool UKnightGameFlowSubsystem::FinishTutorial(EKnightTutorialProgress Outcome)
 	int64 MoneyReward = 0;
 	if (Outcome == EKnightTutorialProgress::Completed)
 	{
-		const auto* Catalog = UKnightQuestSettings::LoadCatalog();
-		const auto* Quest = Catalog ? Catalog->FindQuest(KnightProgressionIds::TutorialQuest) : nullptr;
-		if (!Quest || Quest->Objective != EKnightQuestObjective::Tutorial || Quest->StageId != ActiveStageId) return false;
-		MoneyReward = Quest->MoneyReward;
+		if (!TutorialQuest) TutorialQuest = FindTutorialQuest();
+		if (!TutorialQuest || TutorialQuest->Objective != EKnightQuestObjective::Tutorial || TutorialQuest->StageId != ActiveStageId) return false;
+		MoneyReward = TutorialQuest->MoneyReward;
 	}
 	else if (GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>()->IsFinishingTutorial())
 	{
@@ -306,8 +314,7 @@ bool UKnightGameFlowSubsystem::CanLaunchStage(FName StageId, FText& OutReason) c
 	}
 	if (bTutorial)
 	{
-		const auto* Catalog = UKnightQuestSettings::LoadCatalog();
-		const auto* Tutorial = Catalog ? Catalog->FindQuest(KnightProgressionIds::TutorialQuest) : nullptr;
+		const UKnightQuestDefinition* Tutorial = FindTutorialQuest();
 		if (!Tutorial || !Tutorial->bContentEnabled || Tutorial->Objective != EKnightQuestObjective::Tutorial
 			|| Tutorial->StageId != StageId || !Tutorial->HasValidConfiguration(OutReason)
 			|| !Stage.RaidDefinition.IsNull() || Stage.GameplayMap.ToSoftObjectPath().GetLongPackageName() != KnightProgressionIds::TutorialMap)
@@ -557,6 +564,8 @@ bool UKnightGameFlowSubsystem::BeginTravel(EKnightFlowState Destination, const F
 				Session->EndRun();
 				PendingRunId.Invalidate();
 				TutorialSlotId = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>()->GetActiveSlotId();
+				// CanLaunchStage already loaded the catalog in the menu. Retain only this quest.
+				TutorialQuest = FindTutorialQuest();
 			}
 			else PendingRunId = PendingQuestContext.QuestId.IsNone()
 				? Session->BeginRun(StageId)
@@ -660,8 +669,14 @@ void UKnightGameFlowSubsystem::RegisterEnteredGameplay(UWorld* EnteredWorld)
 	{
 		const auto* Saves = GameInstance->GetSubsystem<UknightSaveSubsystem>();
 		TutorialSlotId = Saves && Saves->HasSelectedSlot() ? Saves->GetActiveSlotId() : FString();
+		// Direct level entry has no menu travel request to carry a quest through.
+		if (!TutorialQuest && !TutorialSlotId.IsEmpty()) TutorialQuest = FindTutorialQuest();
 	}
-	else TutorialSlotId.Reset();
+	else
+	{
+		TutorialSlotId.Reset();
+		TutorialQuest = nullptr;
+	}
 	ConfirmEnteredWorld(EKnightFlowState::Gameplay);
 	if (bWasPending)
 	{
@@ -733,6 +748,11 @@ void UKnightGameFlowSubsystem::HandlePostLoadMap(UWorld* LoadedWorld)
 
 void UKnightGameFlowSubsystem::SetCurrentFlowState(EKnightFlowState NewState)
 {
+	if (NewState == EKnightFlowState::Uninitialized)
+	{
+		TutorialSlotId.Reset();
+		TutorialQuest = nullptr;
+	}
 	if (CurrentFlowState != NewState)
 	{
 		const EKnightFlowState PreviousState = CurrentFlowState;
@@ -757,6 +777,7 @@ void UKnightGameFlowSubsystem::ConfirmEnteredWorld(EKnightFlowState NewState)
 	if (NewState != EKnightFlowState::Gameplay)
 	{
 		TutorialSlotId.Reset();
+		TutorialQuest = nullptr;
 		if (UknightRaidSubsystem* const Session = GetGameInstance()->GetSubsystem<UknightRaidSubsystem>())
 		{
 			Session->EndRun();
@@ -785,7 +806,11 @@ void UKnightGameFlowSubsystem::ConfirmEnteredWorld(EKnightFlowState NewState)
 
 void UKnightGameFlowSubsystem::ResetPendingTravel()
 {
-	if (PendingStageId == KnightProgressionIds::TutorialStage) TutorialSlotId.Reset();
+	if (PendingStageId == KnightProgressionIds::TutorialStage)
+	{
+		TutorialSlotId.Reset();
+		TutorialQuest = nullptr;
+	}
 	if (PendingLoadHandle) PendingLoadHandle->CancelHandle();
 	PendingLoadHandle.Reset();
 	PendingRaidDefinitionPath.Reset();

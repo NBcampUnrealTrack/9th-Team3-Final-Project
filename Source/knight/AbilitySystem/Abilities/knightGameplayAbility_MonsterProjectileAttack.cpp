@@ -263,6 +263,7 @@ void UknightGameplayAbility_MonsterProjectileAttack::Fire()
 		if (Projectile)
 		{
 			Projectile->SetDeafenTime(DeafenTime);
+			Projectile->SetHitTargetEffect(HitTargetEffect);
 			Projectile->SetImpactEffects(ImpactEffects);
 			Projectile->SetGuardReaction(GuardReaction);
 			const bool bOuterProjectile = bStartedEnraged && ProjectilesPerShot > 2 && (Index == 0 || Index == ProjectilesPerShot - 1);

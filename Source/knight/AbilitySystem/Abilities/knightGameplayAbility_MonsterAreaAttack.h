@@ -384,8 +384,9 @@ private:
 	FVector GetAreaCenter() const;
 	bool IsInsideCone(const AActor& Avatar, const FVector& Point, float TargetRadius = 0.f) const;
 
-	/** bCrystalCover일 때 Center → Target 사이를 결정이 막는가. 막은 결정은 오염시킨다. */
+	/** Center → Target 사이를 결정이 막는가. 오염 공격이면 가로막은 결정도 오염시킨다. */
 	bool IsCoveredByCrystal(const FVector& Center, const AActor& Target) const;
+	bool CanContaminateCrystals() const;
 	/** 공격 방향 기준 변환: 액터 변환에 고개 쓸기 각도(AimYaw)를 더한다. 쓸지 않으면 액터 변환 그대로다. */
 	FTransform GetAimTransform(const AActor& Avatar) const;
 

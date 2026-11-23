@@ -8,6 +8,7 @@
 
 class UAbilityTask_Repeat;
 class UAnimMontage;
+class UGameplayEffect;
 class UNiagaraSystem;
 class USoundBase;
 
@@ -123,6 +124,10 @@ protected:
 	/** 맞은 플레이어의 소리가 줄었다가 이 시간 동안 돌아온다(잔향 초음파). 가드·패링·회피하면 없다. 0이면 끈다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=0, Units="s"))
 	float DeafenTime = 0.f;
+
+	/** 선택 사항. 실제로 맞은 대상(가드·패링·회피 제외)에게 추가로 거는 효과(흑관 3연발 브레스 방깎 등). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile")
+	TSubclassOf<UGameplayEffect> HitTargetEffect;
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing", meta=(ClampMin=0, Units="s"))
 	float RecoveryTime = 0.8f;

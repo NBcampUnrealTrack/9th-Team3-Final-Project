@@ -42,10 +42,13 @@ UknightGameplayAbility_MonsterCrystalAbsorb::UknightGameplayAbility_MonsterCryst
 	: Super(ObjectInitializer)
 {
 	BlastDamageEffect = UknightGameplayEffect_TrueDamage::StaticClass();
-	// 분노 마무리로만 나온다. AI가 직접 고르지 않는다.
-	Selection.bOnlyAsFollowUp = true;
+	Selection.Weight = 20.f;
+	Selection.Cooldown = 100.f;
 	Selection.MaxRange = 99999.f;
 	Selection.MaxAngle = 180.f;
+	Selection.RequiredOwnerTags.AddTag(knightGameplayTags::State_Monster_Enraged);
+	Selection.BlockedOwnerTags.AddTag(knightGameplayTags::State_Monster_Airborne);
+	Selection.BlockedOwnerTags.AddTag(knightGameplayTags::State_Monster_Exhausted);
 	// 제자리에서 시전하되, 결정을 잇기 전(TetherTime)에 플레이어 쪽으로 돌아 목 아래 약점이 플레이어를 보게 한다.
 	// 정면 공격 자동 회전(bAutoFaceTarget)은 MaxAngle 180이라 꺼지므로 직접 켠다.
 	bAutoFaceTarget = false;
@@ -56,6 +59,55 @@ UknightGameplayAbility_MonsterCrystalAbsorb::UknightGameplayAbility_MonsterCryst
 	WeakPointHint = LOCTEXT("WeakPointHint", "흑관이 결정을 거두고 있습니다. 목 아래 드러난 약점을 공격하거나, 오염된 결정을 먼저 부수십시오.");
 }
 
+float UknightGameplayAbility_MonsterCrystalAbsorb::GetSelectionWeight(const FknightMonsterAttackContext& Context) const
+{
+	const float Weight = Super::GetSelectionWeight(Context);
+	return Weight > 0.f && Context.MonsterASC && CanStartNormalAbsorb(*Context.MonsterASC) ? Weight : 0.f;
+}
+
+float UknightGameplayAbility_MonsterCrystalAbsorb::GetCooldownRemaining(double WorldTime) const
+{
+	return FMath::Max(0.f, static_cast<float>(LastNormalActivationTime + Selection.Cooldown - WorldTime));
+}
+
+bool UknightGameplayAbility_MonsterCrystalAbsorb::CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
+{
+	const UAbilitySystemComponent* const ASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
+	return ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged)
+		&& !ASC->HasAnyMatchingGameplayTags(Selection.BlockedOwnerTags)
+		&& Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags)
+		&& (ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_EnrageFinale) || CanStartNormalAbsorb(*ASC));
+}
+
+bool UknightGameplayAbility_MonsterCrystalAbsorb::CanStartNormalAbsorb(const UAbilitySystemComponent& ASC) const
+{
+	const UWorld* const World = ASC.GetWorld();
+	if (!World || (MaxAbsorbCount > 0 && NormalActivationCount >= MaxAbsorbCount) || GetCooldownRemaining(World->GetTimeSeconds()) > 0.f)
+	{
+		return false;
+	}
+	const UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>();
+	if (!Crystals)
+	{
+		return false;
+	}
+	int32 ContaminatedCount = 0;
+	for (const TWeakObjectPtr<AknightMonsterCrystal>& Weak : Crystals->GetCrystals())
+	{
+		const AknightMonsterCrystal* const Crystal = Weak.Get();
+		if (!Crystal || !Crystal->IsCover() || Crystal->GetState() != EknightCrystalState::Contaminated)
+		{
+			continue;
+		}
+		if (++ContaminatedCount >= MinContaminatedCrystals)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void UknightGameplayAbility_MonsterCrystalAbsorb::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
@@ -64,6 +116,14 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::ActivateAbility(const FGamepla
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
+	}
+	UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+	if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+		Monster && ASC && !ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_EnrageFinale))
+	{
+		++NormalActivationCount;
+		LastNormalActivationTime = GetWorld()->GetTimeSeconds();
+		Monster->HoldEnrageForAbility(Handle);
 	}
 	// 제자리 고정 태그는 Tether에서 건다. 걷던 경로와 남은 속도는 지금 끊는다.
 	if (ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
@@ -101,7 +161,7 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::ActivateAbility(const FGamepla
 	}
 
 	// 결정 폭발·그로기로 분노가 풀리면 시전도 끊긴다.
-	if (UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo())
+	if (ASC)
 	{
 		EnragedHandle = ASC->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &ThisClass::HandleEnragedChanged);
@@ -158,6 +218,11 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::Tether()
 		}
 		// 남은 결정을 모두 오염시켜, 거둬 가기 전에 강공격으로 터뜨릴 수 있게 한다.
 		Crystal->Contaminate(Monster);
+		if (Crystal->GetState() == EknightCrystalState::Contaminated && !HeldCrystals.Contains(Weak))
+		{
+			HeldCrystals.Add(Weak);
+			Crystal->SetAbsorptionHeld(true);
+		}
 		Crystal->SetDrain(BackgroundDrain);
 		Tethered.Add(Crystal);
 		UNiagaraComponent* const Beam = TetherEffect
@@ -294,6 +359,13 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::PlayScreenFeedback(const FVect
 
 void UknightGameplayAbility_MonsterCrystalAbsorb::ClearTether(int32 Index)
 {
+	if (Tethered.IsValidIndex(Index) && HeldCrystals.Remove(Tethered[Index]) > 0)
+	{
+		if (AknightMonsterCrystal* const Crystal = Tethered[Index].Get())
+		{
+			Crystal->SetAbsorptionHeld(false);
+		}
+	}
 	if (TetherComponents.IsValidIndex(Index))
 	{
 		if (UNiagaraComponent* const Beam = TetherComponents[Index].Get())
@@ -638,6 +710,22 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::Blast()
 		UE_LOG(LogknightAI, Log, TEXT("%s: crystal absorb blast hit %s for %.0f of max health %.0f (power %.0f%%, %d crystals broken)."),
 			*Avatar->GetName(), *Pawn->GetName(), Damage, TargetCore->GetMaxHealth(), Power * 100.f, Broken);
 	}
+	if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Avatar))
+	{
+		if (const UknightMonsterCrystalSubsystem* const Crystals = GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>();
+			Crystals && EnragedCrystalRestoreDelay > 0.f)
+		{
+			const TArray<TWeakObjectPtr<AknightMonsterCrystal>> Snapshot = Crystals->GetCrystals();
+			for (const TWeakObjectPtr<AknightMonsterCrystal>& Weak : Snapshot)
+			{
+				if (AknightMonsterCrystal* const Crystal = Weak.Get())
+				{
+					Crystal->ResetAfterCrystalAbsorb(*Monster, EnragedCrystalRestoreDelay);
+				}
+			}
+		}
+		Monster->ReleaseEnrageHold(GetCurrentAbilitySpecHandle());
+	}
 	if (!Montage)
 	{
 		EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, false);
@@ -685,13 +773,13 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::CancelByWeakPoint()
 		}
 		PlayScreenFeedback(WeakPoint, CancelScreenShockwave, CancelCameraShake);
 	}
-	EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, true);
-	if (!Monster)
+	// 유예로 유지 중인 분노도 이 시점에는 살아 있으므로 파훼 경로로 종료한다.
+	const bool bBrokeEnrage = Monster && Monster->BreakEnrage();
+	if (IsActive())
 	{
-		return;
+		EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, true);
 	}
-	// 분노 중이면 분노가 풀리며 탈진한다. 분노가 아니면(디버그로 직접 쓴 경우) 탈진만.
-	if (!Monster->BreakEnrage())
+	if (Monster && !bBrokeEnrage)
 	{
 		const UknightMonsterDefinition* const Definition = Monster->GetMonsterDefinition();
 		UAbilitySystemComponent* const ASC = Monster->GetAbilitySystemComponent();
@@ -731,7 +819,7 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::EndAbility(const FGameplayAbil
 		Timers.ClearTimer(BlastTimer);
 		Timers.ClearTimer(TetherTickTimer);
 	}
-	for (int32 Index = 0; Index < TetherComponents.Num(); ++Index)
+	for (int32 Index = 0; Index < Tethered.Num(); ++Index)
 	{
 		ClearTether(Index);
 	}
@@ -757,12 +845,13 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::EndAbility(const FGameplayAbil
 		ASC->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved).Remove(EnragedHandle);
 	}
 	EnragedHandle.Reset();
-	if (const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo()))
+	if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo()))
 	{
 		if (UknightMonsterPartComponent* const Parts = Monster->GetPartComponent())
 		{
 			Parts->OnPartHitNative.Remove(PartHitHandle);
 		}
+		Monster->ReleaseEnrageHold(Handle);
 	}
 	PartHitHandle.Reset();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
