@@ -7,6 +7,7 @@
 #include "Camera/knightCameraOcclusionHandler.h"
 #include "Combat/knightTargetLockComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -25,6 +26,11 @@ namespace
 		const float KneeStart = Cap - Knee;
 		return Value <= KneeStart ? Value : Cap - Knee * FMath::Exp(-(Value - KneeStart) / Knee);
 	}
+
+	// 보스 하단 구도 값 화면 표시(조절용). 배 높이·방향·시점 배율과 실제로 더 올려다본 각도를 보여 준다.
+	TAutoConsoleVariable<int32> CVarDebugUnderBoss(TEXT("knight.Camera.DebugUnderBoss"), 0,
+		TEXT("1 = 보스 하단 구도 값(몸 아래 정도, 배 높이, 방향·배 높이·시점 배율, 더 올려다본 각도)을 화면에 표시, 0 = 끔."),
+		ECVF_Cheat);
 
 	// 공격 휘두르기 카메라 연출 켜고 끄기(PIE에서 비교용). BP의 bAttackCameraKick과 둘 다 켜져야 동작한다.
 	TAutoConsoleVariable<int32> CVarAttackCameraKick(TEXT("knight.Camera.AttackKick"), 1,
@@ -148,6 +154,15 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 		const float TargetExtraPitch = FMath::Max(0.f, SoftCap(RawPitch, UnderMaxPitch, UnderPitchSoftKnee) - BasePitch);
 		FMath::CriticallyDampedSmoothing(SmoothedUnderExtraPitch, UnderExtraPitchRate, TargetExtraPitch, 0.f, DeltaTime, UnderPitchSmoothTime);
 		SmoothedUnderExtraPitch = FMath::Max(0.f, SmoothedUnderExtraPitch);
+#if !UE_BUILD_SHIPPING
+		if (CVarDebugUnderBoss.GetValueOnGameThread() != 0 && GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()) + 7210, 0.f, FColor::Cyan, FString::Printf(
+				TEXT("UnderBoss %.2f | boss %s belly %.0fcm | dir x%.2f height x%.2f (smoothed x%.2f) look x%.2f | extra %.1f / target %.1f deg"),
+				UnderBoss, *GetNameSafe(LastUnderActor.Get()), LastUnderBellyHeight, LastUnderDirectionScale, LastUnderHeightScale,
+				AngleScale, LookScale, SmoothedUnderExtraPitch, TargetExtraPitch));
+		}
+#endif
 	}
 	if (UnderBoss > KINDA_SMALL_NUMBER || SmoothedUnderExtraPitch > KINDA_SMALL_NUMBER)
 	{
@@ -354,6 +369,8 @@ float UknightCameraComponent::EvaluateUnderAngleScale(float DeltaTime, const FRo
 		const float HeightScale = FMath::Lerp(UnderLowBellyPitchScale, UnderHighBellyPitchScale, FMath::SmoothStep(0.f, 1.f, HeightAlpha));
 
 		Target = DirectionScale * HeightScale;
+		LastUnderDirectionScale = DirectionScale;
+		LastUnderHeightScale = HeightScale;
 	}
 	// 배 높이는 몸이 움직이면 계단처럼 바뀌므로 스프링으로 따라간다.
 	FMath::CriticallyDampedSmoothing(SmoothedUnderAngleScale, UnderAngleScaleRate, Target, 0.f, DeltaTime, UnderAngleSmoothTime);
