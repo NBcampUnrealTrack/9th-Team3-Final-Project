@@ -58,6 +58,13 @@ protected:
 	bool bIgnoreInvisibleBlockers = true;
 
 	/**
+	 * 보이지 않아도 이 태그(액터·컴포넌트)가 있으면 카메라를 당긴다. 바위 벽을 따라 둘러친 맵 경계 투명벽처럼,
+	 * 그 뒤가 바위 속이라 카메라가 지나가면 안 되는 것에 단다. 비우면 보이지 않는 막이는 모두 무시한다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Occlusion", meta=(EditCondition="bIgnoreInvisibleBlockers"))
+	FName InvisibleBlockTag = TEXT("CameraBlock");
+
+	/**
 	 * 벽에 막혀 카메라가 당겨지면, 당겨진 비율만큼(다 당겨지면 이 값 전부) 시야각을 넓힌다.
 	 * 벽 앞에서 캐릭터가 화면을 꽉 채우던 것을 줄인다. 0이면 끈다. 바뀔 수 있는 값.
 	 */
