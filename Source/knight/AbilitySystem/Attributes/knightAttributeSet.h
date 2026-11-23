@@ -184,7 +184,7 @@ private:
 	/**
 	 * 퍼펙트 가드 판정 시간(초). 가드를 누른 뒤 이 시간 동안 정면에서 막은 패리 가능한 공격은 퍼펙트 가드가 된다
 	 * (피해 0, 공격한 적에게 그로기 피해). 그 뒤는 일반 가드. 0이면 퍼펙트 가드 없음.
-	 * 기본 0.25초. 파츠·강화로 바뀔 수 있다. 가드를 누를 때 읽는다(knightGameplayAbility_Guard).
+	 * 기본 0.2초. 파츠·강화로 바뀔 수 있다. 가드를 누를 때 읽는다(knightGameplayAbility_Guard).
 	 */
 	UPROPERTY(BlueprintReadOnly, Category="Knight|Mech|Defense", meta=(AllowPrivateAccess=true))
 	FGameplayAttributeData PerfectGuardWindow;
