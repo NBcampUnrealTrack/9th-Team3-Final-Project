@@ -117,14 +117,16 @@ void UKnightMaintenanceWidget::BuildSocketPresentation()
 		Cell->SetAnchors(Anchors); Cell->SetOffsets(FMargin(0.f));
 		return Border;
 	};
-	UBorder* LeftFrame = Column(TEXT("SocketOwnedColumn"), KnightMaintenancePresentation::ShiftSideAnchors(FAnchors(0.f, 0.f, .23f, 1.f), false), FMargin(48.f, 174.f, 30.f, 42.f));
+	const float Inset = KnightMaintenancePresentation::PanelInset;
+	UBorder* LeftFrame = Column(TEXT("SocketOwnedColumn"), KnightMaintenancePresentation::SideContentAnchors(.23f, false), FMargin(Inset, 174.f, Inset, 42.f));
 	UBorder* CenterFrame = Column(TEXT("SocketAssignmentColumn"), FAnchors(.23f, 0.f, .77f, 1.f), FMargin(0.f));
-	UBorder* RightFrame = Column(TEXT("SocketEffectsColumn"), KnightMaintenancePresentation::ShiftSideAnchors(FAnchors(.77f, 0.f, 1.f, 1.f), true), FMargin(48.f, 174.f, 48.f, 110.f));
+	UBorder* RightFrame = Column(TEXT("SocketEffectsColumn"), KnightMaintenancePresentation::SideContentAnchors(.23f, true), FMargin(Inset, 174.f, Inset, 110.f));
 	UVerticalBox* Left = WidgetTree->ConstructWidget<UVerticalBox>(); LeftFrame->SetContent(Left);
 	UCanvasPanel* Center = WidgetTree->ConstructWidget<UCanvasPanel>(); CenterFrame->SetContent(Center);
 	UVerticalBox* Right = WidgetTree->ConstructWidget<UVerticalBox>(); RightFrame->SetContent(Right);
 	Add(Left, Text(WidgetTree, TEXT("SocketOwnedTitle"), LOCTEXT("Owned", "보유 소켓"), 28)); Line(WidgetTree, Left);
 	SocketOwnedList = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("SocketOwnedList"));
+	KnightMaintenancePresentation::AlignItemList(SocketOwnedList);
 	Add(Left, SocketOwnedList)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	SocketListStatus = Text(WidgetTree, TEXT("SocketListStatus"), FText::GetEmpty(), 22, false, Secondary); Add(Left, SocketListStatus, 0.f);
 	UVerticalBox* Heading = WidgetTree->ConstructWidget<UVerticalBox>();
@@ -172,7 +174,7 @@ void UKnightMaintenanceWidget::BuildSocketPresentation()
 		Button->OnClicked().AddWeakLambda(this, [this, bEquip]() { if (bEquip) RequestSocketEquip(true); else RequestSocketUnequip(true); });
 		USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>(); Size->SetMinDesiredHeight(62.f); Size->AddChild(Button);
 		UHorizontalBoxSlot* Cell = Actions->AddChildToHorizontalBox(Size); Cell->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		Cell->SetPadding(bEquip ? FMargin(0.f, 0.f, 8.f, 0.f) : FMargin(8.f, 0.f, 0.f, 0.f)); return Button;
+		Cell->SetPadding(FMargin(bEquip ? 0.f : KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f)); return Button;
 	};
 	SocketEquipButton = Action(TEXT("SocketEquipAction"), LOCTEXT("Equip", "장착"), true);
 	SocketUnequipButton = Action(TEXT("SocketUnequipAction"), LOCTEXT("Unequip", "해제"), false);
@@ -245,6 +247,10 @@ void UKnightMaintenanceWidget::RebuildSocketList()
 	TArray<FknightItemStack> Owned;
 	const bool bOwnedComplete = Progression && Progression->GetOwnedSockets(Owned);
 	Owned.Sort([](const FknightItemStack& A, const FknightItemStack& B) { return A.Item && B.Item ? A.Item->DisplayName.ToString() < B.Item->DisplayName.ToString() : A.Item != nullptr; });
+	const bool bHasItemIcons = Owned.ContainsByPredicate([](const FknightItemStack& Stack)
+	{
+		return Stack.Item && !Stack.Item->Icon.IsNull() && Stack.Count > 0;
+	});
 	SelectedSocketItem = nullptr;
 	for (const FknightItemStack& Stack : Owned)
 	{
@@ -263,14 +269,21 @@ void UKnightMaintenanceWidget::RebuildSocketList()
 			if (Current && Current->GetActiveSlotId() == Profile) SelectSocketCandidate(Item);
 		});
 		UHorizontalBox* Content = WidgetTree->ConstructWidget<UHorizontalBox>();
-		Content->AddChildToHorizontalBox(Artwork(WidgetTree, Item->Icon.LoadSynchronous(), 68.f))->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+		if (bHasItemIcons)
+		{
+			auto* Icon = Artwork(WidgetTree, Item->Icon.LoadSynchronous(), 60.f);
+			if (Icon->GetVisibility() == ESlateVisibility::Collapsed) Icon->SetVisibility(ESlateVisibility::Hidden);
+			auto* IconCell = Content->AddChildToHorizontalBox(Icon);
+			IconCell->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+			IconCell->SetVerticalAlignment(VAlign_Center);
+		}
 		UVerticalBox* Labels = WidgetTree->ConstructWidget<UVerticalBox>();
 		Add(Labels, Text(WidgetTree, NAME_None, Item->DisplayName, 24), 8.f);
 		Add(Labels, Text(WidgetTree, NAME_None, FText::Format(LOCTEXT("Quantity", "보유 {0} · 사용 가능 {1}"), Stack.Count, Progression->GetAvailableSocketItemCount(Item)), 20, false, Secondary), 0.f);
 		UHorizontalBoxSlot* LabelsSlot = Content->AddChildToHorizontalBox(Labels); LabelsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); LabelsSlot->SetVerticalAlignment(VAlign_Center);
 		USizeBox* RowSize = WidgetTree->ConstructWidget<USizeBox>(); RowSize->SetMinDesiredHeight(104.f);
 		RowSize->AddChild(ButtonContent(WidgetTree, Row, Content, Item->DisplayName));
-		Cast<UScrollBoxSlot>(SocketOwnedList->AddChild(RowSize))->SetPadding(FMargin(0.f, 0.f, 8.f, 10.f));
+		Cast<UScrollBoxSlot>(SocketOwnedList->AddChild(RowSize))->SetPadding(KnightMaintenancePresentation::ListRowPadding);
 		SocketCandidateButtons.Add(Row); SocketCandidateIds.Add(Id);
 	}
 	if (!SelectedSocketItem) SelectedSocketCandidateId = FPrimaryAssetId();

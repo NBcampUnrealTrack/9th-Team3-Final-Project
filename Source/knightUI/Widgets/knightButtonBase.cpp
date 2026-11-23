@@ -7,6 +7,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
 #include "Components/Border.h"
+#include "Components/OverlaySlot.h"
 #include "Widgets/knightSettingsPresentation.h"
 #include "Framework/Application/SlateApplication.h"
 
@@ -89,6 +90,13 @@ void UknightButtonBase::ConfigureOperationMapButton(bool bInSelectable)
 void UknightButtonBase::ConfigureMaintenanceButton(bool bInSelectable, bool bMainTab)
 {
 	bMaintenancePresentation = true;
+	if (Txt_Label)
+		if (auto* LabelSlot = Cast<UOverlaySlot>(Txt_Label->Slot))
+		{
+			// Short key buttons share this blueprint with wide actions.
+			LabelSlot->SetPadding(FMargin(6.f, 0.f));
+			LabelSlot->SetVerticalAlignment(VAlign_Center);
+		}
 	// CommonUI otherwise auto-selects AFTER the owner has cleared/toggled its selection.
 	// Dispatch selection first, then let the screen be the final authority.
 	bTriggerClickedAfterSelection = true;

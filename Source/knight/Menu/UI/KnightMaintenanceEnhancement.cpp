@@ -170,13 +170,14 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 		UVerticalBox* Body = WidgetTree->ConstructWidget<UVerticalBox>(); Border->SetContent(Body);
 		return Body;
 	};
-	// Independent canvas anchors translate the whole side columns without changing
-	// their width, padding, or the central apparatus layout.
-	UVerticalBox* Left = Column(TEXT("EnhancementOwnedColumn"), KnightMaintenancePresentation::ShiftSideAnchors(FAnchors(0.f, 0.f, .26f, 1.f), false), FMargin(48.f, 176.f, 32.f, 42.f));
+	// The central apparatus and the painted side rails have independent content bounds.
+	const float Inset = KnightMaintenancePresentation::PanelInset;
+	UVerticalBox* Left = Column(TEXT("EnhancementOwnedColumn"), KnightMaintenancePresentation::SideContentAnchors(.26f, false), FMargin(Inset, 176.f, Inset, 42.f));
 	UVerticalBox* Center = Column(TEXT("EnhancementTargetColumn"), FAnchors(.26f, 0.f, .70f, 1.f), FMargin(32.f, 178.f, 32.f, 80.f));
-	UVerticalBox* Right = Column(TEXT("EnhancementPreviewColumn"), KnightMaintenancePresentation::ShiftSideAnchors(FAnchors(.70f, 0.f, 1.f, 1.f), true), FMargin(56.f, 176.f, 64.f, 110.f));
+	UVerticalBox* Right = Column(TEXT("EnhancementPreviewColumn"), KnightMaintenancePresentation::SideContentAnchors(.30f, true), FMargin(Inset, 176.f, Inset, 110.f));
 	Add(Left, Text(TEXT("EnhancementOwnedTitle"), LOCTEXT("Owned", "보유 무기"), 28, Primary)); Line(Left);
 	EnhancementOwnedList = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("EnhancementOwnedWeapons"));
+	KnightMaintenancePresentation::AlignItemList(EnhancementOwnedList);
 	Add(Left, EnhancementOwnedList)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	EnhancementListStatus = Text(TEXT("EnhancementListStatus"), LOCTEXT("Choose", "강화할 무기를 선택하세요."), 22, Secondary);
 	Add(Left, EnhancementListStatus, 0.f);
@@ -233,6 +234,11 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 	UpgradeGate = Text(TEXT("EnhancementMaterialRequirement"), FText::GetEmpty(), 24, Primary);
 	UHorizontalBoxSlot* GateSlot = MaterialRow->AddChildToHorizontalBox(UpgradeGate);
 	GateSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); GateSlot->SetVerticalAlignment(VAlign_Center);
+	UpgradeGateCount = Text(TEXT("EnhancementMaterialCount"), FText::GetEmpty(), 24, Primary, ETextJustify::Right);
+	UpgradeGateCount->SetAutoWrapText(false);
+	auto* CountSlot = MaterialRow->AddChildToHorizontalBox(UpgradeGateCount);
+	CountSlot->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
+	CountSlot->SetVerticalAlignment(VAlign_Center);
 	Add(ReadoutContent, MaterialRow, 0.f);
 	UpgradeMoney = Text(TEXT("EnhancementMoneyCost"), FText::GetEmpty(), 24, Primary);
 	// Keep the quote and eligibility visible above the action even when materials need scrolling.
@@ -262,6 +268,7 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 	Add(Preview, EnhancementPreviewLevels, 20.f); Line(Preview);
 	UHorizontalBox* AttackRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 	UHorizontalBoxSlot* AttackLabel = AttackRow->AddChildToHorizontalBox(Text(TEXT("EnhancementAttackLabel"), LOCTEXT("Attack", "공격력"), 24, Secondary));
+	AttackLabel->SetVerticalAlignment(VAlign_Center);
 	AttackLabel->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	UpgradeAttack = Text(TEXT("EnhancementCurrentAttack"), FText::GetEmpty(), 28, Primary, ETextJustify::Right);
 	UpgradeAttack->SetAutoWrapText(false);

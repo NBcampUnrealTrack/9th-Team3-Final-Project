@@ -239,7 +239,8 @@ int32 UknightEquipmentActionCheckCommandlet::Main(const FString& Params)
 			const FSlateRect Bounds = Rect(Row);
 			Check(Row->GetParent() == Widget->List_Items && Cast<UScrollBoxSlot>(Row->Slot)
 				&& FMath::IsNearlyEqual(Bounds.Left, ListRect.Left, 1.f)
-				&& FMath::IsNearlyEqual(Bounds.Right, ListRect.Right - 10.f * Scale, 1.f), TEXT("every selected/unselected row fills original list width and padding"));
+				&& FMath::IsNearlyEqual(Bounds.Right, ListRect.Right, 1.f)
+				&& FMath::IsNearlyEqual(Bounds.Bottom - Bounds.Top, KnightMaintenancePresentation::ItemHeight * Scale, 1.f), TEXT("all five equipment rows fill the inset list at the same height"));
 		}
 		Check(Widget->EquipmentSlotButtons[Selected]->Navigation->Right.Widget == Widget->EquipmentReplaceButton
 			&& Widget->EquipmentReplaceButton->Navigation->Left.Widget == Widget->EquipmentSlotButtons[Selected], TEXT("explicit slot/action navigation in both directions"));
@@ -339,6 +340,16 @@ int32 UknightEquipmentActionCheckCommandlet::Main(const FString& Params)
 		for (const FWidgetAndPointer& Node : HoverPath) Node.Widget->OnMouseEnter(Node.Geometry, Move);
 		Draw(); Draw();
 		const float Hovered = FrameHighlight();
+		// Press feedback translates the label inside the orange frame. Its hit area stays on the row.
+		const auto HoverBounds = Rect(RowC);
+		RowC->OnPressed().Broadcast();
+		if (auto* Extension = RowC->GetExtension<UKnightMaintenanceStateExtension>()) Extension->Tick(RowC->GetCachedGeometry(), .03f);
+		Draw();
+		const auto PressBounds = Rect(RowC);
+		const auto PressLabel = Rect(RowC->GetWidgetFromName(TEXT("Txt_Label")));
+		Check(PressBounds == HoverBounds && PressLabel.Left >= PressBounds.Left && PressLabel.Right <= PressBounds.Right
+			&& PressLabel.Top >= PressBounds.Top && PressLabel.Bottom <= PressBounds.Bottom,
+			TEXT("pressed and hovered equipment row share bounds and inset label"));
 		Check(RowC->IsHovered() && Hovered > 0.f && Hovered < Focused && !RowC->GetSelected(), TEXT("Slate hover is weaker than navigation focus and does not select"));
 		Capture(TEXT("States_EquippedA_SelectedB_HoveredC"));
 		Widget->NotifyNavigationInput();

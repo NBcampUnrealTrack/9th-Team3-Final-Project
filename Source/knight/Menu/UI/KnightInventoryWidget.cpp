@@ -81,13 +81,21 @@ TSharedRef<SWidget> UKnightInventoryEntryWidget::RebuildWidget()
 		if (bMaintenancePresentation)
 		{
 			NameText->SetAutoWrapText(true);
+			CountText->SetJustification(ETextJustify::Right);
+			for (UCommonTextBlock* Text : { NameText.Get(), CountText.Get(), EquippedText.Get() })
+				CastChecked<UHorizontalBoxSlot>(Text->Slot)->SetVerticalAlignment(VAlign_Center);
+			CastChecked<UHorizontalBoxSlot>(CountText->Slot)->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
 			if (UButtonSlot* ContentSlot = Cast<UButtonSlot>(Row->Slot))
 			{
 				ContentSlot->SetHorizontalAlignment(HAlign_Fill);
 				ContentSlot->SetPadding(FMargin(16.f, 20.f));
 			}
+			USizeBox* Frame = WidgetTree->ConstructWidget<USizeBox>();
+			Frame->SetMinDesiredHeight(KnightMaintenancePresentation::ItemHeight);
+			Frame->SetContent(Button);
+			WidgetTree->RootWidget = Frame;
 		}
-		WidgetTree->RootWidget = Button;
+		else WidgetTree->RootWidget = Button;
 	}
 	return Super::RebuildWidget();
 }

@@ -10,6 +10,8 @@
 #include "CommonTextBlock.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -334,6 +336,37 @@ namespace
 
 namespace
 {
+	// Keep the button and its focus indicators in place. Only its caption is laid out in columns.
+	void SetEquipmentRowColumns(UCommonButtonBase* Button, const FText& Part, const FText& Detail, bool bSlotPrefix)
+	{
+		SetButtonLabel(Button, Part);
+		auto* Name = Cast<UTextBlock>(Button->GetWidgetFromName(TEXT("Txt_Label")));
+		auto* Overlay = Name ? Cast<UOverlay>(Name->GetParent()) : nullptr;
+		if (!Overlay) return;
+		Name->RemoveFromParent();
+		auto* Row = Button->WidgetTree->ConstructWidget<UHorizontalBox>();
+		auto* RowCell = Overlay->AddChildToOverlay(Row);
+		RowCell->SetHorizontalAlignment(HAlign_Fill);
+		RowCell->SetVerticalAlignment(VAlign_Center);
+		RowCell->SetPadding(FMargin(12.f, 0.f));
+		Row->SetVisibility(ESlateVisibility::HitTestInvisible);
+		auto* DetailLabel = NewRowText(Button->WidgetTree, BodyStyle(), bSlotPrefix ? ETextJustify::Left : ETextJustify::Right);
+		DetailLabel->SetText(Detail);
+		if (bSlotPrefix) AddFixed(Row, Button->WidgetTree, DetailLabel, 80.f);
+		Name->SetAutoWrapText(true);
+		Name->SetJustification(ETextJustify::Left);
+		auto* NameCell = Row->AddChildToHorizontalBox(Name);
+		NameCell->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		NameCell->SetHorizontalAlignment(HAlign_Fill);
+		NameCell->SetVerticalAlignment(VAlign_Center);
+		if (!bSlotPrefix)
+		{
+			auto* CountCell = Row->AddChildToHorizontalBox(DetailLabel);
+			CountCell->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
+			CountCell->SetVerticalAlignment(VAlign_Center);
+		}
+	}
+
 	FText SocketEffectName(EKnightSocketEffect Effect)
 	{
 		switch (Effect)
@@ -384,6 +417,18 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 	{
 		if (!Button) continue;
 		KnightMaintenancePresentation::ConfigureButton(Button, true, Button == Btn_Craft || Button == Btn_Weapon || Button == Btn_Armor);
+	}
+	KnightMaintenancePresentation::AlignItemList(List_Items);
+	for (const FName RowName : { FName("Row_Categories"), FName("Row_Slots") })
+	{
+		if (UHorizontalBox* Row = Cast<UHorizontalBox>(GetWidgetFromName(RowName)))
+			for (int32 Index = 0; Index < Row->GetChildrenCount(); ++Index)
+			{
+				UWidget* Child = Row->GetChildAt(Index);
+				auto* Cell = CastChecked<UHorizontalBoxSlot>(Child->Slot);
+				Cell->SetVerticalAlignment(VAlign_Fill);
+				Cell->SetPadding(FMargin(Index ? KnightMaintenancePresentation::ControlGap : 0.f, 0.f, 0.f, 0.f));
+			}
 	}
 	if (Btn_Craft) Btn_Craft->OnClicked().AddWeakLambda(this, [this]() { SetCategory(0, true); });
 	if (Btn_Weapon) Btn_Weapon->OnClicked().AddWeakLambda(this, [this]() { SetCategory(2, true); });
@@ -464,15 +509,17 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 					USizeBox* const Frame = WidgetTree->ConstructWidget<USizeBox>();
 					Frame->SetWidthOverride(56.f);
 					Frame->AddChild(Button);
-					InfoRow->AddChildToHorizontalBox(Frame)->SetPadding(FMargin(3.f, 0.f));
+					auto* Cell = InfoRow->AddChildToHorizontalBox(Frame);
+					Cell->SetVerticalAlignment(VAlign_Fill);
+					Cell->SetPadding(FMargin(Button == InfoNextButton ? KnightMaintenancePresentation::ControlGap : 0.f, 0.f, 0.f, 0.f));
 				};
 				AddPageKey(InfoPreviousButton);
 				for (UCommonButtonBase* Button : { Btn_InfoMaterial.Get(), Btn_InfoSpec.Get(), Btn_InfoSet.Get() })
 				{
 					UHorizontalBoxSlot* const ButtonSlot = InfoRow->AddChildToHorizontalBox(Button);
 					ButtonSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-					ButtonSlot->SetVerticalAlignment(VAlign_Center);
-					ButtonSlot->SetPadding(FMargin(3.f, 0.f));
+					ButtonSlot->SetVerticalAlignment(VAlign_Fill);
+					ButtonSlot->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
 				}
 				AddPageKey(InfoNextButton);
 			}
@@ -488,16 +535,16 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 		Switcher_Info->AddChild(MaterialSalePage);
 		const TSubclassOf<UCommonTextStyle> TextStyle = BodyStyle();
 		MaterialOwnedText = NewRowText(WidgetTree, TextStyle, ETextJustify::Left);
-		Body->AddChildToVerticalBox(MaterialOwnedText)->SetPadding(FMargin(0.f, 0.f, 12.f, 10.f));
+		Body->AddChildToVerticalBox(MaterialOwnedText)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 		MaterialUnitPriceText = NewRowText(WidgetTree, TextStyle, ETextJustify::Left);
-		Body->AddChildToVerticalBox(MaterialUnitPriceText)->SetPadding(FMargin(0.f, 0.f, 12.f, 14.f));
+		Body->AddChildToVerticalBox(MaterialUnitPriceText)->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
 		UHorizontalBox* const QuantityRow = WidgetTree->ConstructWidget<UHorizontalBox>();
-		Body->AddChildToVerticalBox(QuantityRow)->SetPadding(FMargin(0.f, 0.f, 12.f, 12.f));
+		Body->AddChildToVerticalBox(QuantityRow)->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
 		UCommonTextBlock* const QuantityLabel = NewRowText(WidgetTree, TextStyle, ETextJustify::Left);
 		QuantityLabel->SetText(LOCTEXT("MaterialSaleQuantity", "판매 수량"));
 		UHorizontalBoxSlot* const QuantityLabelSlot = QuantityRow->AddChildToHorizontalBox(QuantityLabel);
 		QuantityLabelSlot->SetVerticalAlignment(VAlign_Center);
-		QuantityLabelSlot->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+		QuantityLabelSlot->SetPadding(FMargin(0.f));
 		const TSubclassOf<UCommonButtonBase> ButtonClass = LoadClass<UCommonButtonBase>(nullptr,
 			TEXT("/Game/Knight/UI/Common/WBP_KnightButton.WBP_KnightButton_C"));
 		auto AddQuantityButton = [this, QuantityRow, ButtonClass](const FText& Label, TFunction<void()> Action)
@@ -509,9 +556,10 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 			KnightMaintenancePresentation::ConfigureButton(Button, false);
 			Button->OnClicked().AddWeakLambda(this, [Action = MoveTemp(Action)]() { Action(); });
 			USizeBox* const Frame = WidgetTree->ConstructWidget<USizeBox>();
-			Frame->SetWidthOverride(72.f);
+			Frame->SetWidthOverride(56.f);
+			Frame->SetHeightOverride(KnightMaintenancePresentation::TabHeight);
 			Frame->AddChild(Button);
-			QuantityRow->AddChildToHorizontalBox(Frame)->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
+			QuantityRow->AddChildToHorizontalBox(Frame)->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
 		};
 		AddQuantityButton(LOCTEXT("MaterialSaleMinus", "−"), [this]() { ChangeMaterialSaleQuantity(-1); });
 		MaterialQuantityInput = WidgetTree->ConstructWidget<UEditableTextBox>(UEditableTextBox::StaticClass(), TEXT("Phase6_MaterialQuantityInput"));
@@ -529,7 +577,10 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 		QuantityStyle.ReadOnlyForegroundColor = FSlateColor(Frost);
 		MaterialQuantityInput->SetWidgetStyle(QuantityStyle);
 		MaterialQuantityInput->OnTextCommitted.AddUniqueDynamic(this, &ThisClass::HandleMaterialQuantityCommitted);
-		AddFixed(QuantityRow, WidgetTree, MaterialQuantityInput, 84.f);
+		MaterialQuantityInput->SetJustification(ETextJustify::Center);
+		auto* InputCell = QuantityRow->AddChildToHorizontalBox(MaterialQuantityInput);
+		InputCell->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		InputCell->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
 		AddQuantityButton(LOCTEXT("MaterialSalePlus", "+"), [this]() { ChangeMaterialSaleQuantity(1); });
 		AddQuantityButton(LOCTEXT("MaterialSaleMax", "최대"), [this]()
 		{
@@ -537,10 +588,10 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 			SetMaterialSaleQuantity(Material && GetProgression() ? GetProgression()->GetItemCount(Material) : 0);
 		});
 		MaterialTotalText = NewRowText(WidgetTree, TextStyle, ETextJustify::Left);
-		Body->AddChildToVerticalBox(MaterialTotalText)->SetPadding(FMargin(0.f, 0.f, 12.f, 10.f));
+		Body->AddChildToVerticalBox(MaterialTotalText)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 		MaterialFeedbackText = NewRowText(WidgetTree, TextStyle, ETextJustify::Left);
 		MaterialFeedbackText->SetAutoWrapText(true);
-		Body->AddChildToVerticalBox(MaterialFeedbackText)->SetPadding(FMargin(0.f, 0.f, 12.f, 8.f));
+		Body->AddChildToVerticalBox(MaterialFeedbackText)->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
 
 	}
 	BuildEnhancementPresentation();
@@ -556,6 +607,7 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 		USizeBox* const PickerFrame = WidgetTree->ConstructWidget<USizeBox>();
 		PickerFrame->SetHeightOverride(250.f);
 		EquipmentPickerList = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("RuntimeEquipmentPickerList"));
+		KnightMaintenancePresentation::AlignItemList(EquipmentPickerList);
 		PickerFrame->AddChild(EquipmentPickerList);
 		ConfirmColumn->AddChildToVerticalBox(PickerFrame)->SetPadding(FMargin(0.f, 16.f, 0.f, 0.f));
 		PickerFrame->SetVisibility(ESlateVisibility::Collapsed);
@@ -704,16 +756,14 @@ void UKnightMaintenanceWidget::ApplyDestinationLayout()
 	if (UWidget* Header = WidgetTree->FindWidget(TEXT("VerticalBox_Header")))
 		if (UCanvasPanelSlot* HeaderSlot = Cast<UCanvasPanelSlot>(Header->Slot))
 		{
-			const float LeftWidth = bCrafting ? .29f : bSockets ? .23f : .26f;
-			HeaderSlot->SetAnchors(FAnchors(-LeftWidth * KnightMaintenancePresentation::PanelArtworkInset, 0.f));
-			HeaderSlot->SetPosition(bCrafting ? FVector2D(56.f, 40.f) : FVector2D(48.f, 40.f));
+			HeaderSlot->SetAnchors(FAnchors(0.f, 0.f));
+			HeaderSlot->SetPosition(FVector2D(KnightMaintenancePresentation::PanelInset, 40.f));
 		}
 	if (CurrencyText)
 		if (UCanvasPanelSlot* MoneySlot = Cast<UCanvasPanelSlot>(CurrencyText->Slot))
 		{
-			const float RightWidth = bCrafting ? .29f : bSockets ? .23f : .30f;
-			MoneySlot->SetAnchors(FAnchors(1.f + RightWidth * KnightMaintenancePresentation::PanelArtworkInset, 0.f));
-			MoneySlot->SetPosition(bCrafting ? FVector2D(-56.f, 48.f) : FVector2D(-48.f, 48.f));
+			MoneySlot->SetAnchors(FAnchors(1.f, 0.f));
+			MoneySlot->SetPosition(FVector2D(-KnightMaintenancePresentation::PanelInset, 48.f));
 		}
 	for (bool bRight : { false, true })
 	{
@@ -723,10 +773,10 @@ void UKnightMaintenanceWidget::ApplyDestinationLayout()
 		Frame->SetVisibility(bCrafting ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 		// These are content bounds, not additional panel fills. The raster surface
 		// continues independently behind the header and footer to all outer edges.
-		FrameSlot->SetAnchors(KnightMaintenancePresentation::ShiftSideAnchors(
-			bRight ? FAnchors(.71f, 0.f, 1.f, 1.f) : FAnchors(0.f, 0.f, .29f, 1.f), bRight));
+		FrameSlot->SetAnchors(KnightMaintenancePresentation::SideContentAnchors(.29f, bRight));
 		FrameSlot->SetAlignment(FVector2D::ZeroVector);
-		FrameSlot->SetOffsets(bRight ? FMargin(42.f, 180.f, 48.f, 108.f) : FMargin(48.f, 168.f, 28.f, 32.f));
+		const float Inset = KnightMaintenancePresentation::PanelInset;
+		FrameSlot->SetOffsets(FMargin(Inset, bRight ? 180.f : 168.f, Inset, bRight ? 108.f : 32.f));
 		FSlateBrush Brush; Brush.DrawAs = ESlateBrushDrawType::NoDrawType;
 		Frame->SetBrush(Brush);
 		Frame->SetPadding(FMargin(0.f));
@@ -1043,7 +1093,7 @@ void UKnightMaintenanceWidget::RefreshMaterialContainer()
 		Row->OnSelected.AddUObject(this, &ThisClass::SelectMaterial);
 		Row->SetSelected(ItemId == SelectedMaterialId);
 		if (UScrollBoxSlot* const SlotRow = Cast<UScrollBoxSlot>(List_Items->AddChild(Row)))
-			SlotRow->SetPadding(FMargin(0.f, 0.f, 10.f, 6.f));
+			SlotRow->SetPadding(KnightMaintenancePresentation::ListRowPadding);
 		MaterialEntries.Add(Row);
 		if (ItemId == SelectedMaterialId) bSelectionStillOwned = true;
 	}
@@ -1340,10 +1390,11 @@ void UKnightMaintenanceWidget::RebuildList(bool bRestoreFocus)
 		else if (EffectiveLoadout.FindRef(Part->SlotTag) == Part) State = EKnightMaintenanceEntryState::Equipped;
 		Entry->SetEntry(Part, Recipe, State, Owned);
 		StyleCraftingEntry(Entry);
+		Entry->SetMinDimensions(0, KnightMaintenancePresentation::ItemHeight);
 		Entry->OnClicked().AddUObject(this, &ThisClass::HandleEntryClicked, Entry);
 		Entry->OnEntryFocused.BindUObject(this, &ThisClass::HandleEntryFocused);
 		// 오른쪽 여백: 스크롤바 자리.
-		if (UScrollBoxSlot* EntrySlot = Cast<UScrollBoxSlot>(List_Items->AddChild(Entry))) EntrySlot->SetPadding(FMargin(0.f, 0.f, 10.f, 6.f));
+		if (UScrollBoxSlot* EntrySlot = Cast<UScrollBoxSlot>(List_Items->AddChild(Entry))) EntrySlot->SetPadding(KnightMaintenancePresentation::ListRowPadding);
 		Entries.Add(Entry);
 	};
 	if (Category == 0 && Catalog)
@@ -1460,7 +1511,7 @@ void UKnightMaintenanceWidget::RebuildEnhancementTarget(bool bRestoreFocus)
 		if (USizeBox* IconFrame = Cast<USizeBox>(Row->GetWidgetFromName(TEXT("IconFrame"))))
 		{
 			IconFrame->SetWidthOverride(76.f); IconFrame->SetHeightOverride(76.f);
-			IconFrame->SetVisibility(Item->Icon.IsNull() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+			IconFrame->SetVisibility(Item->Icon.IsNull() ? ESlateVisibility::Hidden : ESlateVisibility::SelfHitTestInvisible);
 		}
 		if (Icon)
 			if (UBorder* IconBorder = Cast<UBorder>(Icon->GetParent()))
@@ -1470,7 +1521,7 @@ void UKnightMaintenanceWidget::RebuildEnhancementTarget(bool bRestoreFocus)
 				IconBorder->SetContent(Fit); Fit->AddChild(Icon);
 				if (UTexture2D* Texture = Item->Icon.LoadSynchronous()) Icon->SetBrushFromTexture(Texture, true);
 			}
-		if (UScrollBoxSlot* Cell = Cast<UScrollBoxSlot>(EnhancementOwnedList->AddChild(Row))) Cell->SetPadding(FMargin(0.f, 0.f, 8.f, 10.f));
+		if (UScrollBoxSlot* Cell = Cast<UScrollBoxSlot>(EnhancementOwnedList->AddChild(Row))) Cell->SetPadding(KnightMaintenancePresentation::ListRowPadding);
 		EnhancementWeaponRows.Add(Row);
 		SetSelected(Row, Id == EnhancementTargetId);
 		if (!EnhancementTargetButton || Id == EnhancementTargetId) EnhancementTargetButton = Row;
@@ -1578,22 +1629,18 @@ void UKnightMaintenanceWidget::RebuildEquipmentSlots(bool bRestoreFocus)
 			: bComplete ? LOCTEXT("EquipmentEmpty", "빈 슬롯") : LOCTEXT("EquipmentUnresolved", "확인 불가");
 		UCommonButtonBase* const Button = CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass);
 		if (!Button) continue;
-		SetButtonLabel(Button, FText::Format(LOCTEXT("EquipmentSlotRow", "{0}  ·  {1}"), MainEquipmentSlotLabel(Tag), PartLabel));
 		KnightMaintenancePresentation::ConfigureButton(Button, true);
+		SetEquipmentRowColumns(Button, PartLabel, MainEquipmentSlotLabel(Tag), true);
 		if (CraftingRowStyle) Button->SetStyle(CraftingRowStyle);
 		Button->OnClicked().AddWeakLambda(this, [this, Tag]() { SelectEquipmentSlot(Tag); });
 		SetSelected(Button, SelectedEquipmentSlot == Tag);
+		Button->SetMinDimensions(0, KnightMaintenancePresentation::ItemHeight);
 		Button->SetClipping(EWidgetClipping::ClipToBounds);
-		if (UTextBlock* Label = Cast<UTextBlock>(Button->GetWidgetFromName(TEXT("Txt_Label"))))
-		{
-			Label->SetAutoWrapText(false);
-			Label->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
-		}
 		// Restore the full original row width, including unselected rows.
 		if (UScrollBoxSlot* const Row = Cast<UScrollBoxSlot>(List_Items->AddChild(Button)))
 		{
 			Row->SetHorizontalAlignment(HAlign_Fill);
-			Row->SetPadding(FMargin(0.f, 0.f, 10.f, 8.f));
+			Row->SetPadding(KnightMaintenancePresentation::ListRowPadding);
 		}
 		EquipmentSlotButtons.Add(Button);
 	}
@@ -1850,9 +1897,10 @@ void UKnightMaintenanceWidget::RebuildEquipmentPicker()
 		{
 			UCommonButtonBase* const Button = CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass);
 			if (!Button) continue;
-			SetButtonLabel(Button, FText::Format(LOCTEXT("EquipmentPickerRow", "{0}  ·  보유 {1}"),
-				PartName(Part), GetProgression() ? GetProgression()->GetItemCount(Part) : 0));
 			KnightMaintenancePresentation::ConfigureButton(Button, true);
+			const int32 Count = GetProgression() ? GetProgression()->GetItemCount(Part) : 0;
+			SetEquipmentRowColumns(Button, PartName(Part), FText::Format(LOCTEXT("PickerOwnedCount", "보유 {0}"), Count), false);
+			Button->SetMinDimensions(0, KnightMaintenancePresentation::ItemHeight);
 			if (CraftingRowStyle) Button->SetStyle(CraftingRowStyle);
 			TWeakObjectPtr<const UknightPartItemDefinition> WeakPart(Part);
 			Button->OnClicked().AddWeakLambda(this, [this, WeakPart]()
@@ -1863,7 +1911,7 @@ void UKnightMaintenanceWidget::RebuildEquipmentPicker()
 			});
 			SetSelected(Button, EquipmentPickerCandidate == Part);
 			if (UScrollBoxSlot* const Row = Cast<UScrollBoxSlot>(EquipmentPickerList->AddChild(Button)))
-				Row->SetPadding(FMargin(0.f, 0.f, 10.f, 6.f));
+				Row->SetPadding(KnightMaintenancePresentation::ListRowPadding);
 			EquipmentPickerButtons.Add(Button);
 			EquipmentPickerParts.Add(Part);
 		}
@@ -2696,10 +2744,12 @@ void UKnightMaintenanceWidget::RefreshWeaponUpgradePanel()
 	const bool bHasGate = bNext && Quote.GateMaterial != nullptr;
 	if (UpgradeGate)
 	{
-		UpgradeGate->SetText(bHasGate ? FText::Format(LOCTEXT("EnhancementGateQuantity", "{0}  {1} / {2}"),
-			Quote.GateMaterial->DisplayName, Quote.GateMaterialOwned, Quote.GateMaterialNeeded)
+		UpgradeGate->SetText(bHasGate ? Quote.GateMaterial->DisplayName
 			: bNext ? LOCTEXT("EnhancementNoGate", "필요 소재 없음") : FText::GetEmpty());
-		UpgradeGate->SetColorAndOpacity(FSlateColor(bHasGate && Quote.GateMaterialOwned < Quote.GateMaterialNeeded ? Alert : White));
+		UpgradeGateCount->SetVisibility(bHasGate ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		UpgradeGateCount->SetText(bHasGate ? FText::Format(LOCTEXT("EnhancementGateCounts", "{0} / {1}"),
+			Quote.GateMaterialOwned, Quote.GateMaterialNeeded) : FText::GetEmpty());
+		UpgradeGateCount->SetColorAndOpacity(FSlateColor(bHasGate && Quote.GateMaterialOwned < Quote.GateMaterialNeeded ? Alert : White));
 	}
 	if (EnhancementMaterialImage)
 	{
@@ -2800,11 +2850,19 @@ void UKnightMaintenanceWidget::RefreshMaterials(const UknightCraftRecipeDefiniti
 		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
 		UCommonTextBlock* Name = NewRowText(WidgetTree, TextStyle, ETextJustify::Left);
 		Name->SetText(Left);
+		Name->SetAutoWrapText(true);
 		UHorizontalBoxSlot* NameSlot = Row->AddChildToHorizontalBox(Name);
 		NameSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		NameSlot->SetPadding(FMargin(0.f, 0.f, KnightMaintenancePresentation::ControlGap, 0.f));
+		NameSlot->SetVerticalAlignment(VAlign_Center);
 		UCommonTextBlock* Count = NewRowText(WidgetTree, TextStyle, ETextJustify::Right);
 		Count->SetText(Right);
-		Row->AddChildToHorizontalBox(Count);
+		Count->SetAutoWrapText(true);
+		auto* CountSlot = Row->AddChildToHorizontalBox(Count);
+		FSlateChildSize CountWidth(ESlateSizeRule::Fill);
+		CountWidth.Value = 1.35f;
+		CountSlot->SetSize(CountWidth);
+		CountSlot->SetVerticalAlignment(VAlign_Center);
 		Box_Materials->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 4.f));
 		// 추가 후에 색 지정 (위젯 생성 시 텍스트 스타일이 색을 덮어씀).
 		Count->SetColorAndOpacity(FSlateColor(RightColor));

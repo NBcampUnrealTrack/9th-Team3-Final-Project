@@ -216,7 +216,7 @@ void UKnightMaintenanceWidget::StyleCraftingEntry(UKnightMaintenanceEntryWidget*
 	if (USizeBox* Size = Cast<USizeBox>(Entry->GetWidgetFromName(TEXT("IconFrame"))))
 	{
 		Size->SetWidthOverride(60.f); Size->SetHeightOverride(60.f);
-		Size->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		Size->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}
 	if (Icon)
 		if (UBorder* IconBorder = Cast<UBorder>(Icon->GetParent()))

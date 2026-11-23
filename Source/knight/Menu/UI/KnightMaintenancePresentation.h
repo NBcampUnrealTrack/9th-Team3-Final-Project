@@ -5,6 +5,7 @@
 
 class UTexture2D;
 class UImage;
+class UScrollBox;
 
 namespace KnightMaintenancePresentation
 {
@@ -16,6 +17,19 @@ namespace KnightMaintenancePresentation
 		const float Delta = (Anchors.Maximum.X - Anchors.Minimum.X) * PanelArtworkInset * (bRight ? 1.f : -1.f);
 		return FAnchors(Anchors.Minimum.X + Delta, Anchors.Minimum.Y, Anchors.Maximum.X + Delta, Anchors.Maximum.Y);
 	}
+	// Content sits inside the two painted rails, independent of the transparent margins in the texture.
+	inline FAnchors SideContentAnchors(float ArtworkWidth, bool bRight)
+	{
+		const float VisibleWidth = ArtworkWidth * (1.f - 2.f * PanelArtworkInset);
+		return bRight ? FAnchors(1.f - VisibleWidth, 0.f, 1.f, 1.f) : FAnchors(0.f, 0.f, VisibleWidth, 1.f);
+	}
+	inline constexpr float PanelInset = 20.f;
+	inline constexpr float ControlGap = 8.f;
+	inline constexpr int32 TabHeight = 50;
+	inline constexpr int32 ItemHeight = 80;
+	inline const FMargin ListRowPadding(0.f, 0.f, 0.f, ControlGap);
+	void AlignItemList(UScrollBox* List);
+
 	FSlateBrush MakeEdgePanelBrush(UImage* Owner, UTexture2D* Texture, bool bRight);
 
 	// Shared presentation palette only. Gameplay rarity and success/failure colors are independent.

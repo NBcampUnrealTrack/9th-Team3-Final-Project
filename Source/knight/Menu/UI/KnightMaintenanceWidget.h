@@ -413,6 +413,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> EnhancementStatsText;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeMoney;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeGate;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeGateCount;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeChance;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeResult;
 	UPROPERTY(Transient) TObjectPtr<UCommonButtonBase> UpgradeButton;
