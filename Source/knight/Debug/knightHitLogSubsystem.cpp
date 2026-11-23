@@ -162,8 +162,11 @@ void UknightHitLogSubsystem::Deinitialize()
 				Guarded->Remove(Pair.Value.Guarded);
 			}
 			ASC->OnGameplayEffectAppliedDelegateToTarget.Remove(Pair.Value.EffectApplied);
+			ASC->GetGameplayAttributeValueChangeDelegate(UknightCoreAttributeSet::GetHealthAttribute()).Remove(Pair.Value.HealthChanged);
+			ASC->GetGameplayAttributeValueChangeDelegate(UknightCoreAttributeSet::GetPoiseAttribute()).Remove(Pair.Value.PoiseChanged);
 		}
 	}
+	AttributeDeltas.Reset();
 	BoundTraces.Reset();
 	BoundAbilitySystems.Reset();
 	Pending.Reset();
@@ -229,6 +232,10 @@ void UknightHitLogSubsystem::BindNewSources()
 				.AddUObject(this, &UknightHitLogSubsystem::HandleGuarded);
 			Bound.EffectApplied = ASC->OnGameplayEffectAppliedDelegateToTarget.AddUObject(this,
 				&UknightHitLogSubsystem::HandleEffectApplied, TWeakObjectPtr<UAbilitySystemComponent>(ASC));
+			Bound.HealthChanged = ASC->GetGameplayAttributeValueChangeDelegate(UknightCoreAttributeSet::GetHealthAttribute())
+				.AddUObject(this, &UknightHitLogSubsystem::HandleHealthChanged, TWeakObjectPtr<UAbilitySystemComponent>(ASC));
+			Bound.PoiseChanged = ASC->GetGameplayAttributeValueChangeDelegate(UknightCoreAttributeSet::GetPoiseAttribute())
+				.AddUObject(this, &UknightHitLogSubsystem::HandlePoiseChanged, TWeakObjectPtr<UAbilitySystemComponent>(ASC));
 			BoundAbilitySystems.Add(ASC, Bound);
 		}
 	}
@@ -244,14 +251,7 @@ void UknightHitLogSubsystem::HandleMeleeHit(const FHitResult& Hit, TWeakObjectPt
 		return;
 	}
 
-	FHitRecord Record;
-	Record.GameTime = World->GetTimeSeconds();
-	Record.Frame = GFrameCounter;
-	Record.Attacker = Attacker;
-	Record.Target = Target;
-	Record.AttackerName = Attacker->GetName();
-	Record.TargetName = Target->GetName();
-	Record.Source = TEXT("Melee");
+	FHitRecord Record = MakeRecord(Attacker, Target, TEXT("Melee"));
 	Record.HitComponent = GetNameSafe(Hit.GetComponent());
 	Record.RawBone = Hit.BoneName;
 	Record.FinalBone = Hit.BoneName;
@@ -262,10 +262,76 @@ void UknightHitLogSubsystem::HandleMeleeHit(const FHitResult& Hit, TWeakObjectPt
 		Record.FinalPart = Record.RawPart;
 	}
 	Record.ReachDistance = FVector::Dist(Attacker->GetActorLocation(), Hit.ImpactPoint);
-	FillAttackerState(Record, Attacker);
-	FillTargetState(Record, Target);
 	knightHitLog::ReadVitals(Target, Record.HealthBefore, Record.PoiseBefore);
 	Pending.Add(MoveTemp(Record));
+}
+
+UknightHitLogSubsystem::FHitRecord UknightHitLogSubsystem::MakeRecord(AActor* Attacker, AActor* Target, const TCHAR* Source) const
+{
+	FHitRecord Record;
+	const UWorld* const World = GetWorld();
+	Record.GameTime = World ? World->GetTimeSeconds() : 0.0;
+	Record.Frame = GFrameCounter;
+	Record.Attacker = Attacker;
+	Record.Target = Target;
+	Record.AttackerName = GetNameSafe(Attacker);
+	Record.TargetName = GetNameSafe(Target);
+	Record.Source = Source;
+	if (Attacker)
+	{
+		FillAttackerState(Record, Attacker);
+	}
+	if (Target)
+	{
+		FillTargetState(Record, Target);
+	}
+	return Record;
+}
+
+void UknightHitLogSubsystem::HandleHealthChanged(const FOnAttributeChangeData& Data, TWeakObjectPtr<UAbilitySystemComponent> ASC)
+{
+	if (knightHitLog::Mode == 0 || !ASC.IsValid())
+	{
+		return;
+	}
+	FAttributeDelta& Delta = AttributeDeltas.FindOrAdd(ASC.Get());
+	if (Delta.Frame != GFrameCounter)
+	{
+		Delta = FAttributeDelta();
+		Delta.Frame = GFrameCounter;
+	}
+	Delta.Health += Data.NewValue - Data.OldValue;
+}
+
+void UknightHitLogSubsystem::HandlePoiseChanged(const FOnAttributeChangeData& Data, TWeakObjectPtr<UAbilitySystemComponent> ASC)
+{
+	if (knightHitLog::Mode == 0 || !ASC.IsValid())
+	{
+		return;
+	}
+	FAttributeDelta& Delta = AttributeDeltas.FindOrAdd(ASC.Get());
+	if (Delta.Frame != GFrameCounter)
+	{
+		Delta = FAttributeDelta();
+		Delta.Frame = GFrameCounter;
+	}
+	Delta.Poise += Data.NewValue - Data.OldValue;
+}
+
+bool UknightHitLogSubsystem::ConsumeAttributeDelta(const UAbilitySystemComponent* ASC, float& OutHealth, float& OutPoise)
+{
+	OutHealth = 0.f;
+	OutPoise = 0.f;
+	FAttributeDelta* const Delta = AttributeDeltas.Find(ASC);
+	if (!Delta || Delta->Frame != GFrameCounter)
+	{
+		return false;
+	}
+	OutHealth = Delta->Health;
+	OutPoise = Delta->Poise;
+	Delta->Health = 0.f;
+	Delta->Poise = 0.f;
+	return true;
 }
 
 UknightHitLogSubsystem::FHitRecord* UknightHitLogSubsystem::FindPending(const AActor* Attacker, const AActor* Target)
@@ -273,7 +339,8 @@ UknightHitLogSubsystem::FHitRecord* UknightHitLogSubsystem::FindPending(const AA
 	for (int32 Index = Pending.Num() - 1; Index >= 0; --Index)
 	{
 		FHitRecord& Record = Pending[Index];
-		if (Record.Attacker.Get() == Attacker && Record.Target.Get() == Target)
+		// 결과 신호(패링·가드·피해)는 접촉과 같은 콜스택에서 오므로 같은 프레임 기록만 잇는다(앞 프레임의 다른 타격에 붙지 않게).
+		if (Record.Frame == GFrameCounter && Record.Attacker.Get() == Attacker && Record.Target.Get() == Target)
 		{
 			return &Record;
 		}
@@ -288,9 +355,20 @@ void UknightHitLogSubsystem::HandleParried(const FGameplayEventData* Payload)
 	{
 		return;
 	}
-	if (FHitRecord* const Record = FindPending(Payload->Target.Get(), Payload->Instigator.Get()))
+	AActor* const Attacker = const_cast<AActor*>(Payload->Target.Get());
+	AActor* const Defender = const_cast<AActor*>(Payload->Instigator.Get());
+	if (FHitRecord* const Record = FindPending(Attacker, Defender))
 	{
 		Record->bParried = true;
+		return;
+	}
+	// 무기 접촉 없이 패링된 공격(능력 코드가 직접 처리하는 범위 공격). 피해 효과가 없으므로 여기서 기록을 만든다.
+	if (Attacker && Defender)
+	{
+		FHitRecord Record = MakeRecord(Attacker, Defender, TEXT("Effect"));
+		Record.bParried = true;
+		Record.bDeltaKnown = true;
+		Pending.Add(MoveTemp(Record));
 	}
 }
 
@@ -315,9 +393,10 @@ void UknightHitLogSubsystem::HandleEffectApplied(UAbilitySystemComponent* Target
 	{
 		return;
 	}
-	// 피해 효과만(SetByCaller.Damage가 들어 있는 것). 버프·상태 효과는 건너뛴다.
+	// 피해 효과만(SetByCaller.Damage나 MotionValue가 들어 있는 것). 버프·상태 효과는 건너뛴다.
 	const float BaseDamage = Spec.GetSetByCallerMagnitude(knightGameplayTags::SetByCaller_Damage.GetTag(), false, -1.f);
-	if (BaseDamage < 0.f)
+	const float MotionValue = Spec.GetSetByCallerMagnitude(knightGameplayTags::SetByCaller_MotionValue.GetTag(), false, -1.f);
+	if (BaseDamage < 0.f && MotionValue < 0.f)
 	{
 		return;
 	}
@@ -330,10 +409,14 @@ void UknightHitLogSubsystem::HandleEffectApplied(UAbilitySystemComponent* Target
 
 	const FHitResult* const ContextHit = Spec.GetContext().GetHitResult();
 	const UGameplayAbility* const ContextAbility = Spec.GetContext().GetAbility();
+	// 이 효과가 만든 체력·그로기 변화(효과 적용 도중 속성 변경 알림으로 쌓임). 무기 접촉 기록은 전·후 비교를 쓰므로 비우기만 한다.
+	float EffectHealthDelta = 0.f;
+	float EffectPoiseDelta = 0.f;
+	const bool bHasDelta = ConsumeAttributeDelta(TargetASC, EffectHealthDelta, EffectPoiseDelta);
 	if (FHitRecord* const Record = FindPending(Attacker, Target))
 	{
 		Record->bEffectApplied = true;
-		Record->BaseDamage = BaseDamage;
+		FillSpecValues(*Record, Spec);
 		if (ContextAbility)
 		{
 			Record->Ability = ContextAbility->GetClass()->GetName();
@@ -350,19 +433,13 @@ void UknightHitLogSubsystem::HandleEffectApplied(UAbilitySystemComponent* Target
 		return;
 	}
 
-	// 무기 접촉 없이 들어온 피해(브레스·투척·장판 등). 적용 뒤라 체력 변화량은 알 수 없고 기본 피해만 남긴다.
-	FHitRecord Record;
-	Record.GameTime = World->GetTimeSeconds();
-	Record.Frame = GFrameCounter;
-	Record.Attacker = Attacker;
-	Record.Target = Target;
-	Record.AttackerName = Attacker->GetName();
-	Record.TargetName = Target->GetName();
-	Record.Source = TEXT("Effect");
-	Record.BaseDamage = BaseDamage;
+	// 무기 접촉 없이 들어온 피해(브레스·투척·장판·능력 코드의 범위 공격). 같은 프레임에 가드 이벤트가 올 수 있어 대기 목록에 둔다.
+	FHitRecord Record = MakeRecord(Attacker, Target, TEXT("Effect"));
+	FillSpecValues(Record, Spec);
 	Record.bEffectApplied = true;
-	FillAttackerState(Record, Attacker);
-	FillTargetState(Record, Target);
+	Record.bDeltaKnown = bHasDelta;
+	Record.HealthDelta = EffectHealthDelta;
+	Record.PoiseDelta = EffectPoiseDelta;
 	if (ContextAbility)
 	{
 		Record.Ability = ContextAbility->GetClass()->GetName();
@@ -380,8 +457,14 @@ void UknightHitLogSubsystem::HandleEffectApplied(UAbilitySystemComponent* Target
 			Record.FinalPart = Record.RawPart;
 		}
 	}
-	Record.Outcome = TEXT("EFFECT");
-	FinishRecord(Record);
+	Pending.Add(MoveTemp(Record));
+}
+
+void UknightHitLogSubsystem::FillSpecValues(FHitRecord& Record, const FGameplayEffectSpec& Spec)
+{
+	Record.BaseDamage = Spec.GetSetByCallerMagnitude(knightGameplayTags::SetByCaller_Damage.GetTag(), false, -1.f);
+	Record.MotionValue = Spec.GetSetByCallerMagnitude(knightGameplayTags::SetByCaller_MotionValue.GetTag(), false, -1.f);
+	Record.BasePoiseDamage = Spec.GetSetByCallerMagnitude(knightGameplayTags::SetByCaller_PoiseDamage.GetTag(), false, -1.f);
 }
 
 void UknightHitLogSubsystem::FillAttackerState(FHitRecord& Record, AActor* Attacker) const
@@ -437,18 +520,23 @@ void UknightHitLogSubsystem::FinishRecord(FHitRecord& Record)
 	if (Record.Outcome.IsEmpty())
 	{
 		// 결과 우선순위: 패링 > 가드 > 피해 적용 > 무적 중 접촉 > 아무 결과 없음(어빌리티가 타격을 처리하지 않음 등).
+		// 무기 접촉 없이 그냥 들어온 피해는 EFFECT로 따로 표시한다(가드·패링되면 GUARD·PARRY).
+		const bool bEffectSource = Record.Source == TEXT("Effect");
 		Record.Outcome = Record.bParried ? TEXT("PARRY")
 			: Record.bGuarded ? TEXT("GUARD")
-			: Record.bEffectApplied ? TEXT("HIT")
+			: Record.bEffectApplied ? (bEffectSource ? TEXT("EFFECT") : TEXT("HIT"))
 			: Record.bTargetInvulnerable ? TEXT("EVADE")
 			: TEXT("NOEFFECT");
-		float HealthAfter = -1.f;
-		float PoiseAfter = -1.f;
-		knightHitLog::ReadVitals(Record.Target.Get(), HealthAfter, PoiseAfter);
-		if (Record.HealthBefore >= 0.f && HealthAfter >= 0.f)
+		if (!Record.bDeltaKnown)
 		{
-			Record.HealthDelta = HealthAfter - Record.HealthBefore;
-			Record.PoiseDelta = PoiseAfter - Record.PoiseBefore;
+			float HealthAfter = -1.f;
+			float PoiseAfter = -1.f;
+			knightHitLog::ReadVitals(Record.Target.Get(), HealthAfter, PoiseAfter);
+			if (Record.HealthBefore >= 0.f && HealthAfter >= 0.f)
+			{
+				Record.HealthDelta = HealthAfter - Record.HealthBefore;
+				Record.PoiseDelta = PoiseAfter - Record.PoiseBefore;
+			}
 		}
 	}
 
@@ -460,9 +548,10 @@ void UknightHitLogSubsystem::FinishRecord(FHitRecord& Record)
 		? knightHitLog::ShortTag(Record.FinalPart)
 		: FString::Printf(TEXT("%s(<-%s)"), *knightHitLog::ShortTag(Record.FinalPart), *knightHitLog::ShortTag(Record.RawPart));
 	const FString Line = FString::Printf(
-		TEXT("f%llu t%.2f %s -> %s %s | part %s bone %s | hp %+.1f poise %+.1f base %.1f | %s %s@%.2fs | dist %.0f reach %.0f angle %.0f | state %s"),
+		TEXT("f%llu t%.2f %s -> %s %s | part %s bone %s | hp %+.1f poise %+.1f | mv %.2f base %.1f poiseBase %.1f | %s %s@%.2fs | dist %.0f reach %.0f angle %.0f | state %s"),
 		Record.Frame, Record.GameTime, *Record.AttackerName, *Record.TargetName, *Record.Outcome,
-		*PartText, *Record.FinalBone.ToString(), Record.HealthDelta, Record.PoiseDelta, Record.BaseDamage,
+		*PartText, *Record.FinalBone.ToString(), Record.HealthDelta, Record.PoiseDelta,
+		Record.MotionValue, Record.BaseDamage, Record.BasePoiseDamage,
 		Record.Ability.IsEmpty() ? TEXT("-") : *Record.Ability, Record.Montage.IsEmpty() ? TEXT("-") : *Record.Montage,
 		Record.MontagePosition, Record.Distance2D, Record.ReachDistance, Record.AttackAngle, State.IsEmpty() ? TEXT("-") : *State);
 	UE_LOG(LogknightHitLog, Log, TEXT("%s"), *Line);
@@ -486,10 +575,10 @@ FString UknightHitLogSubsystem::SaveCsv()
 	}
 
 	FString Csv = TEXT("Frame,GameTime,Source,Attacker,Target,Outcome,Ability,Montage,MontagePos,HitComponent,RawBone,FinalBone,RawPart,FinalPart,")
-		TEXT("ImpactX,ImpactY,ImpactZ,Distance2D,Reach,AttackAngle,TargetInvulnerable,TargetGuarding,TargetParrying,BaseDamage,HealthDelta,PoiseDelta\n");
+		TEXT("ImpactX,ImpactY,ImpactZ,Distance2D,Reach,AttackAngle,TargetInvulnerable,TargetGuarding,TargetParrying,MotionValue,BaseDamage,BasePoiseDamage,HealthDelta,PoiseDelta\n");
 	for (const FHitRecord& Record : Records)
 	{
-		Csv += FString::Printf(TEXT("%llu,%.3f,%s,%s,%s,%s,%s,%s,%.3f,%s,%s,%s,%s,%s,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%d,%.2f,%.2f,%.2f\n"),
+		Csv += FString::Printf(TEXT("%llu,%.3f,%s,%s,%s,%s,%s,%s,%.3f,%s,%s,%s,%s,%s,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%d,%.3f,%.2f,%.2f,%.2f,%.2f\n"),
 			Record.Frame, Record.GameTime, *Record.Source,
 			*knightHitLog::CsvText(Record.AttackerName), *knightHitLog::CsvText(Record.TargetName), *Record.Outcome,
 			*knightHitLog::CsvText(Record.Ability), *knightHitLog::CsvText(Record.Montage), Record.MontagePosition,
@@ -498,7 +587,7 @@ FString UknightHitLogSubsystem::SaveCsv()
 			Record.ImpactPoint.X, Record.ImpactPoint.Y, Record.ImpactPoint.Z,
 			Record.Distance2D, Record.ReachDistance, Record.AttackAngle,
 			Record.bTargetInvulnerable ? 1 : 0, Record.bTargetGuarding ? 1 : 0, Record.bTargetParrying ? 1 : 0,
-			Record.BaseDamage, Record.HealthDelta, Record.PoiseDelta);
+			Record.MotionValue, Record.BaseDamage, Record.BasePoiseDamage, Record.HealthDelta, Record.PoiseDelta);
 	}
 
 	// 같은 PIE 세션에서 여러 번 저장하면 같은 파일을 덮어써 최신 전체 기록이 남는다.

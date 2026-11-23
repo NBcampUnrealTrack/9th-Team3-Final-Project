@@ -10,6 +10,7 @@ class UAbilitySystemComponent;
 class UknightMeleeTraceComponent;
 struct FGameplayEffectSpec;
 struct FGameplayEventData;
+struct FOnAttributeChangeData;
 
 /**
  * 타격·피격 판정 기록(#739). knight.Combat.HitLog 를 켜면 플레이어와 몬스터의 모든 판정을 한 건씩 기록한다.
@@ -24,7 +25,9 @@ struct FGameplayEventData;
  * - 무기 판정 접촉: UknightMeleeTraceComponent::OnMeleeHit(근접 판정과 MeleeArea 범위 판정)
  * - 패링: 공격자 ASC의 Event.Parried / 가드: 피격자 ASC의 Event.Guarded
  * - 피해 적용: 공격자 ASC의 OnGameplayEffectAppliedDelegateToTarget(SetByCaller.Damage가 있는 효과)
- * 접촉 뒤 같은 프레임에 들어온 신호로 결과를 정하고 다음 틱에 기록한다. 접촉 없이 피해만 들어온 것(브레스·투척 등)은 EFFECT로 남긴다.
+ * 접촉 뒤 같은 프레임에 들어온 신호로 결과를 정하고 몇 프레임 뒤에 기록한다.
+ * 무기 접촉 없이 들어온 피해(브레스·투척·능력 코드가 직접 처리하는 범위 공격)는 Source=Effect. 피해는 체력·그로기 속성
+ * 변경 알림으로 재고, 같은 프레임의 가드·패링 이벤트로 GUARD/PARRY를 가른다. 범위 공격을 구르기로 피한 것은 신호가 없어 남지 않는다.
  * 개발 빌드 전용이다.
  */
 UCLASS()
@@ -72,6 +75,12 @@ private:
 		bool bTargetParrying = false;
 		/** 효과에 담긴 기본 피해(SetByCaller.Damage). 부위·방어·가드 계산 전 값. 없으면 -1. */
 		float BaseDamage = -1.f;
+		/**
+		 * 효과에 담긴 공격 계수(SetByCaller.MotionValue)와 기본 그로기 피해(SetByCaller.PoiseDamage). 없으면 -1.
+		 * 나이트 공격은 고정 피해(BaseDamage 0) 대신 공격력 × 공격 계수로 피해를 내서, 공격별 비교는 이 값으로 한다.
+		 */
+		float MotionValue = -1.f;
+		float BasePoiseDamage = -1.f;
 		float HealthBefore = -1.f;
 		float PoiseBefore = -1.f;
 		float HealthDelta = 0.f;
@@ -79,6 +88,8 @@ private:
 		bool bParried = false;
 		bool bGuarded = false;
 		bool bEffectApplied = false;
+		/** 체력·그로기 변화량을 속성 변경 알림으로 이미 재었다(전·후 비교를 하지 않음). */
+		bool bDeltaKnown = false;
 		FString Outcome;
 	};
 
@@ -88,12 +99,20 @@ private:
 	void HandleGuarded(const FGameplayEventData* Payload);
 	void HandleEffectApplied(UAbilitySystemComponent* TargetASC, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle,
 		TWeakObjectPtr<UAbilitySystemComponent> SourceASC);
+	void HandleHealthChanged(const FOnAttributeChangeData& Data, TWeakObjectPtr<UAbilitySystemComponent> ASC);
+	void HandlePoiseChanged(const FOnAttributeChangeData& Data, TWeakObjectPtr<UAbilitySystemComponent> ASC);
+	/** 피격자 ASC에 이번 프레임에 쌓인 체력·그로기 변화를 꺼내고 비운다(효과 하나의 변화량). */
+	bool ConsumeAttributeDelta(const UAbilitySystemComponent* ASC, float& OutHealth, float& OutPoise);
+	/** 기본 기록(누가, 누구에게, 언제)을 만든다. */
+	FHitRecord MakeRecord(AActor* Attacker, AActor* Target, const TCHAR* Source) const;
 
 	/** 같은 프레임에 접촉한 (공격자, 피격자) 기록. 없으면 nullptr. */
 	FHitRecord* FindPending(const AActor* Attacker, const AActor* Target);
 	void FillAttackerState(FHitRecord& Record, AActor* Attacker) const;
 	void FillTargetState(FHitRecord& Record, AActor* Target) const;
 	void FinishRecord(FHitRecord& Record);
+	/** 피해 효과의 SetByCaller 값(기본 피해·공격 계수·그로기 피해)을 기록에 옮긴다. */
+	static void FillSpecValues(FHitRecord& Record, const FGameplayEffectSpec& Spec);
 
 	TArray<FHitRecord> Pending;
 	TArray<FHitRecord> Records;
@@ -104,8 +123,19 @@ private:
 		FDelegateHandle Parried;
 		FDelegateHandle Guarded;
 		FDelegateHandle EffectApplied;
+		FDelegateHandle HealthChanged;
+		FDelegateHandle PoiseChanged;
 	};
 	TMap<TWeakObjectPtr<UAbilitySystemComponent>, FBoundAbilitySystem> BoundAbilitySystems;
+
+	/** ASC별 이번 프레임에 아직 기록에 쓰지 않은 체력·그로기 변화. 프레임이 바뀌면 버린다. */
+	struct FAttributeDelta
+	{
+		uint64 Frame = 0;
+		float Health = 0.f;
+		float Poise = 0.f;
+	};
+	TMap<TWeakObjectPtr<const UAbilitySystemComponent>, FAttributeDelta> AttributeDeltas;
 
 	double NextBindTime = 0.0;
 	FString SessionStamp;
