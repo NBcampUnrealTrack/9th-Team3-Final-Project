@@ -129,6 +129,71 @@ UAnimSequence* UknightRootMotionLibrary::BakeRootMotionFromBone(UAnimSequence* S
 	return Target;
 }
 
+UAnimSequence* UknightRootMotionLibrary::BakeBoneHorizontalShift(UAnimSequence* Source, FName Bone, FVector Shift, const FString& PackagePath)
+{
+	const USkeleton* const Skeleton = Source ? Source->GetSkeleton() : nullptr;
+	if (!Skeleton)
+	{
+		UE_LOG(LogTemp, Error, TEXT("BakeBoneHorizontalShift %s: 시퀀스나 스켈레톤이 없습니다."), *PackagePath);
+		return nullptr;
+	}
+	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+	const int32 BoneIndex = RefSkeleton.FindBoneIndex(Bone);
+	if (BoneIndex == INDEX_NONE || RefSkeleton.GetParentIndex(BoneIndex) != 0)
+	{
+		UE_LOG(LogTemp, Error, TEXT("BakeBoneHorizontalShift %s: %s는 루트의 바로 아래 뼈여야 합니다."), *PackagePath, *Bone.ToString());
+		return nullptr;
+	}
+	const FName RootName = RefSkeleton.GetBoneName(0);
+
+	UAnimSequence* Target = LoadObject<UAnimSequence>(nullptr, *PackagePath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Target)
+	{
+		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>(TEXT("AssetTools")).Get();
+		Target = Cast<UAnimSequence>(AssetTools.DuplicateAsset(FPackageName::GetShortName(PackagePath), FPackageName::GetLongPackagePath(PackagePath), Source));
+		if (!Target)
+		{
+			UE_LOG(LogTemp, Error, TEXT("BakeBoneHorizontalShift %s: 복제에 실패했습니다."), *PackagePath);
+			return nullptr;
+		}
+	}
+	Target->Modify();
+
+	const IAnimationDataModel* const SourceModel = Source->GetDataModel();
+	const int32 NumKeys = SourceModel->GetNumberOfKeys();
+	auto ReadLocal = [&](FName Name, int32 Index, int32 Key)
+	{
+		return SourceModel->IsValidBoneTrackName(Name) ? SourceModel->GetBoneTrackTransform(Name, FFrameNumber(Key)) : RefSkeleton.GetRefBonePose()[Index];
+	};
+	const FVector Horizontal(Shift.X, Shift.Y, 0.0);
+
+	TArray<FVector> Positions, Scales;
+	TArray<FQuat> Rotations;
+	for (int32 Key = 0; Key < NumKeys; ++Key)
+	{
+		const FTransform RootLocal = ReadLocal(RootName, 0, Key);
+		FTransform BoneComponent = ReadLocal(Bone, BoneIndex, Key) * RootLocal;
+		BoneComponent.AddToTranslation(Horizontal);
+		const FTransform BoneLocal = BoneComponent.GetRelativeTransform(RootLocal);
+		Positions.Add(BoneLocal.GetLocation());
+		Rotations.Add(BoneLocal.GetRotation());
+		Scales.Add(BoneLocal.GetScale3D());
+	}
+
+	IAnimationDataController& Controller = Target->GetController();
+	Controller.OpenBracket(LOCTEXT("ShiftBone", "뼈 수평 이동"), false);
+	if (!Target->GetDataModel()->IsValidBoneTrackName(Bone))
+	{
+		Controller.AddBoneCurve(Bone, false);
+	}
+	Controller.SetBoneTrackKeys(Bone, Positions, Rotations, Scales, false);
+	Controller.CloseBracket(false);
+	Target->PostEditChange();
+	Target->MarkPackageDirty();
+	UE_LOG(LogTemp, Display, TEXT("BakeBoneHorizontalShift %s: %s를 (%.1f, %.1f) 옮김"), *PackagePath, *Bone.ToString(), Shift.X, Shift.Y);
+	return Target;
+}
+
 UAnimSequence* UknightRootMotionLibrary::BakeRootMotionFromFeet(UAnimSequence* Source, const TArray<FName>& FootBones, int32 SmoothKeys, const FString& PackagePath, bool bLoop)
 {
 	const USkeleton* const Skeleton = Source ? Source->GetSkeleton() : nullptr;

@@ -34,6 +34,14 @@ public:
 		bool bKeepBoneOffset = false);
 
 	/**
+	 * Bone(루트 바로 아래 뼈)을 모든 프레임에서 컴포넌트 공간 수평으로 Shift만큼 옮겨 PackagePath에 굽는다. 루트는 그대로 둔다.
+	 * BakeRootMotionFromBone으로 몸 이동을 루트로 옮긴 애니 뒤에 이어지는 애니(누운 채 반복, 일어나기)가 원래 몸이 간 자리에서
+	 * 시작할 때, 그 이동만큼 되돌려 몸이 캡슐 아래에서 시작하게 한다. 처음이면 Source를 복제하고, 이미 있으면 Bone 트랙만 다시 쓴다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Root Motion")
+	static UAnimSequence* BakeBoneHorizontalShift(UAnimSequence* Source, FName Bone, FVector Shift, const FString& PackagePath);
+
+	/**
 	 * 제자리 걷기 애니메이션(옆걸음, 뒷걸음)에 디딘 발이 땅에서 미끄러지지 않는 만큼의 수평 이동을 루트로 넣어 PackagePath에 굽는다.
 	 * 프레임마다 디딘 발(FootLock_<발 뼈> 커브가 0.5 이상, 먼저 BakeFootLockCurves로 굽는다)의 평균 수평 이동을 반대로 루트에 더하므로
 	 * 걸음마다 빨라지고 느려지는 속도가 애니메이션과 정확히 맞는다. 디딘 발이 없는 프레임은 앞 프레임 속도를 이어 쓴다.

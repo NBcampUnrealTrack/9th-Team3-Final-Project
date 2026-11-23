@@ -453,6 +453,36 @@ namespace knightRecipe
 		Montage->PostEditChange();
 		return Montage;
 	}
+
+	/**
+	 * 몽타주에 재생 속도 구간(시퀀스 시간 기준, Offset을 빼서 몽타주 시간으로 옮김)을 더하고, 구간을 반영한 실제 재생 시간을 돌려준다.
+	 * BuildMontage가 PlayRate 노티파이를 지운 뒤에 부른다.
+	 */
+	float AddPlayRateWindows(FContext& Context, UAnimMontage* Montage, TConstArrayView<FknightRecipePlayRateWindow> Windows, float Offset)
+	{
+		const float Length = Montage->GetPlayLength();
+		float RealTime = Length;
+		for (const FknightRecipePlayRateWindow& Window : Windows)
+		{
+			const float Start = FMath::Clamp(Window.Start - Offset, 0.f, Length);
+			const float End = FMath::Clamp(Window.End - Offset, Start, Length);
+			if (End <= Start || Window.PlayRate <= 0.f)
+			{
+				continue;
+			}
+			UknightAnimNotifyState_PlayRate* const PlayRate = NewObject<UknightAnimNotifyState_PlayRate>(Montage, NAME_None, RF_Transactional);
+			SetValue<float>(PlayRate, TEXT("PlayRate"), Window.PlayRate, Context.Log);
+			AddNotifyState(Montage, PlayRate, Start, End, FindOrAddNotifyTrack(Montage, TEXT("PlayRate")));
+			RealTime += (End - Start) / Window.PlayRate - (End - Start);
+		}
+		if (!Windows.IsEmpty())
+		{
+			Montage->SortNotifies();
+			Montage->RefreshCacheData();
+			Montage->PostEditChange();
+		}
+		return RealTime;
+	}
 }
 
 ////////////////////////////////////////////////////////////////////
@@ -666,7 +696,9 @@ namespace knightRecipe
 			Down.HoldTime = Reactions.DownTime;
 			Down.HoldMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_Down"), *Prefix), DownSequences, true, true, Reactions.DownPlayRateWindows);
 			Down.RecoverMontage = BuildRangeMontage(Context, FString::Printf(TEXT("AM_%s_GetUp"), *Prefix), Reactions.GetUp, Reactions.GetUpStartTime, 0.f);
-			Down.RecoverTime = Down.RecoverMontage ? Down.RecoverMontage->GetPlayLength() : 1.f;
+			// 일어나기 속도 구간은 GetUp 시퀀스 시간 기준이라 잘라 낸 앞부분만큼 당겨 넣는다.
+			Down.RecoverTime = Down.RecoverMontage
+				? AddPlayRateWindows(Context, Down.RecoverMontage, Reactions.GetUpPlayRateWindows, Reactions.GetUpStartTime) : 1.f;
 			// 일어나는 동안에만 노출되는 약점(잔향 가슴)의 ExposedTags가 읽는다.
 			Down.RecoverTags.AddTag(Tag(TEXT("State.Monster.GettingUp")));
 			Down.bRestorePoise = true;
@@ -692,7 +724,11 @@ namespace knightRecipe
 			Exhaust.HoldMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_Exhaust"), *Prefix), ExhaustSequences, true, true,
 				Reactions.ExhaustStart == Reactions.DownStart ? TConstArrayView<FknightRecipePlayRateWindow>(Reactions.DownPlayRateWindows) : TConstArrayView<FknightRecipePlayRateWindow>());
 			Exhaust.RecoverMontage = BuildMontage(Context, FString::Printf(TEXT("AM_%s_ExhaustEnd"), *Prefix), Reactions.ExhaustEnd);
-			Exhaust.RecoverTime = Exhaust.RecoverMontage ? Exhaust.RecoverMontage->GetPlayLength() : 0.5f;
+			// 일어서기가 GetUp과 같은 애니면 같은 속도 구간을 넣는다.
+			Exhaust.RecoverTime = Exhaust.RecoverMontage
+				? AddPlayRateWindows(Context, Exhaust.RecoverMontage,
+					Reactions.ExhaustEnd == Reactions.GetUp ? TConstArrayView<FknightRecipePlayRateWindow>(Reactions.GetUpPlayRateWindows) : TConstArrayView<FknightRecipePlayRateWindow>(), 0.f)
+				: 0.5f;
 			// 일어서기가 탈진 시간 안에 끝나게 유지 시간을 그만큼 줄인다.
 			Exhaust.HoldTime = FMath::Max(Context.Recipe->ExhaustDuration - Exhaust.RecoverTime, Reactions.ExhaustStart->GetPlayLength());
 			Exhaust.TriggerTag = Tag(TEXT("State.Monster.Exhausted"));
@@ -717,8 +753,9 @@ namespace knightRecipe
 			FReactionSettings Enrage;
 			Enrage.Name = TEXT("EnrageRoar");
 			Enrage.StateTag = Tag(TEXT("State.SuperArmor"));
-			EnrageStart->RateScale = Reactions.RoarPlayRate;
-			Enrage.HoldTime = EnrageStart->GetPlayLength() / Reactions.RoarPlayRate;
+			const float EnrageRate = Reactions.EnrageRoarPlayRate > 0.f ? Reactions.EnrageRoarPlayRate : Reactions.RoarPlayRate;
+			EnrageStart->RateScale = EnrageRate;
+			Enrage.HoldTime = EnrageStart->GetPlayLength() / EnrageRate;
 			Enrage.HoldMontage = EnrageStart;
 			Enrage.TriggerTag = Tag(TEXT("State.Monster.Enraged"));
 			Enrage.TriggerSource = EGameplayAbilityTriggerSource::OwnedTagAdded;
