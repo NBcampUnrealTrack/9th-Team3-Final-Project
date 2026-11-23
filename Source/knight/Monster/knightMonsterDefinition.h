@@ -428,6 +428,28 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnrageOpenerAttack != nullptr", ClampMin=0, Units="s"))
 	float EnrageOpenerGiveUpTime = 10.f;
 
+	/** 분노 중 체력 문턱을 넘으면 예약할 공격. 비우면 문턱을 사용하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States|Enrage Threshold")
+	TSubclassOf<UknightGameplayAbility_MonsterAttack> EnrageThresholdAttack;
+
+	/** 최대 체력 대비 비율. 높은 문턱부터 내림차순으로 설정한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States|Enrage Threshold", meta=(ClampMin=0, ClampMax=1))
+	TArray<float> EnrageThresholdHealthRatios;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States|Enrage Threshold", meta=(ClampMin=0))
+	int32 EnrageThresholdMaxCount = 4;
+
+	/** 비분노 중 넘긴 문턱은 분노 진입 포효가 끝난 뒤 이 시간만큼 기다린다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States|Enrage Threshold", meta=(ClampMin=0, Units="s"))
+	float EnrageThresholdMinEnrageAge = 12.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States|Enrage Threshold", meta=(ClampMin=0.1, Units="s"))
+	float EnrageThresholdGiveUpTime = 15.f;
+
+	/** 마지막 문턱 궁극기가 정상 종료되면 EnrageFinaleAttack을 강제 연계한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States|Enrage Threshold")
+	bool bChainFinaleAtLastThreshold = false;
+
 	/**
 	 * 분노 밖에서 경직도가 깨지면(그로기) 다운이 끝난 뒤 분노한다(흑관). Rage(체력 보험)가 차서 분노하는 것과 같은 흐름을 탄다.
 	 */
