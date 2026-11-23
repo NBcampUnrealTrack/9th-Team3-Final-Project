@@ -288,14 +288,8 @@ void AknightMonsterCrystal::CheckPassThroughMonsters()
 	}
 }
 
-void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
+void AknightMonsterCrystal::SetContaminationSource(AknightMonsterCharacterBase* InSource)
 {
-	// 이미 오염된 결정은 오염 시간만 처음부터 다시 센다(결정 거두기가 남은 결정을 모두 오염시킬 때).
-	if (State != EknightCrystalState::Normal && State != EknightCrystalState::Contaminated)
-	{
-		return;
-	}
-	const bool bNewlyContaminated = State == EknightCrystalState::Normal;
 	if (InSource && Source.Get() != InSource)
 	{
 		if (AknightMonsterCharacterBase* const Old = Source.Get())
@@ -308,6 +302,17 @@ void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
 			->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &ThisClass::HandleSourceEnragedChanged);
 	}
+}
+
+void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
+{
+	// 이미 오염된 결정은 오염 시간만 처음부터 다시 센다(결정 거두기가 남은 결정을 모두 오염시킬 때).
+	if (State != EknightCrystalState::Normal && State != EknightCrystalState::Contaminated)
+	{
+		return;
+	}
+	const bool bNewlyContaminated = State == EknightCrystalState::Normal;
+	SetContaminationSource(InSource);
 	if (bNewlyContaminated)
 	{
 		// 오염시킨 몬스터를 향한 면에서 번지기 시작한다. 몬스터가 없으면(치트 등) 정면에서.
@@ -327,23 +332,14 @@ void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, ContaminateSound, GetActorLocation());
 	}
-	GetWorldTimerManager().SetTimer(StateTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	GetWorldTimerManager().SetTimer(StateTimer, this, &ThisClass::OnContaminationExpired, ContaminatedTime, false);
+	if (bThrown && !bExplodeOnContaminationExpire && GetWorldTimerManager().GetTimerRemaining(ThrownLifeTimer) < ContaminatedTime)
 	{
-		if (State == EknightCrystalState::Contaminated)
-		{
-			SetState(EknightCrystalState::Normal);
-		}
-	}), ContaminatedTime, false);
-	if (bThrown && GetWorldTimerManager().GetTimerRemaining(ThrownLifeTimer) < ContaminatedTime)
+		GetWorldTimerManager().SetTimer(ThrownLifeTimer, this, &ThisClass::OnThrownLifeExpired, ContaminatedTime, false);
+	}
+	if (AbsorptionHoldCount > 0)
 	{
-		GetWorldTimerManager().SetTimer(ThrownLifeTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
-		{
-			// 폭발 예고 중이면 그대로 터지고 사라진다(Explode).
-			if (State != EknightCrystalState::Priming)
-			{
-				Crumble();
-			}
-		}), ContaminatedTime, false);
+		PauseAbsorptionTimers();
 	}
 	if (bNewlyContaminated)
 	{
@@ -351,12 +347,79 @@ void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
 	}
 }
 
-void AknightMonsterCrystal::StartPrime()
+void AknightMonsterCrystal::SetAbsorptionHeld(bool bHeld)
+{
+	if (bHeld)
+	{
+		if (++AbsorptionHoldCount == 1)
+		{
+			PauseAbsorptionTimers();
+		}
+		return;
+	}
+	if (AbsorptionHoldCount == 0 || --AbsorptionHoldCount != 0)
+	{
+		return;
+	}
+	if (State == EknightCrystalState::Contaminated)
+	{
+		GetWorldTimerManager().UnPauseTimer(StateTimer);
+	}
+	if (bThrown && State != EknightCrystalState::Broken)
+	{
+		GetWorldTimerManager().UnPauseTimer(ThrownLifeTimer);
+	}
+}
+
+void AknightMonsterCrystal::PauseAbsorptionTimers()
+{
+	if (State == EknightCrystalState::Contaminated)
+	{
+		GetWorldTimerManager().PauseTimer(StateTimer);
+	}
+	if (bThrown)
+	{
+		GetWorldTimerManager().PauseTimer(ThrownLifeTimer);
+	}
+}
+
+void AknightMonsterCrystal::OnContaminationExpired()
 {
 	if (State != EknightCrystalState::Contaminated)
 	{
 		return;
 	}
+	if (bExplodeOnContaminationExpire)
+	{
+		StartPrime(EExplosionCause::ContaminationExpired);
+	}
+	else
+	{
+		SetState(EknightCrystalState::Normal);
+	}
+}
+
+void AknightMonsterCrystal::OnThrownLifeExpired()
+{
+	// 자폭이 예약된 오염 상태부터는 오염·예고 타이머가 수명을 결정한다.
+	if (State != EknightCrystalState::Priming && !(State == EknightCrystalState::Contaminated && bExplodeOnContaminationExpire))
+	{
+		Crumble();
+	}
+}
+
+void AknightMonsterCrystal::StartPrime()
+{
+	StartPrime(EExplosionCause::Triggered);
+}
+
+void AknightMonsterCrystal::StartPrime(EExplosionCause Cause)
+{
+	if (State != EknightCrystalState::Contaminated)
+	{
+		return;
+	}
+	ExplosionCause = Cause;
 	SetState(EknightCrystalState::Priming);
 	Prime = 0.f;
 	if (PrimeSound)
@@ -505,14 +568,7 @@ void AknightMonsterCrystal::BeginForm(const FVector& Center, AActor* InAimTarget
 		UGameplayStatics::PlaySoundAtLocation(this, FormSettings.FormSound, Core);
 	}
 	SetActorTickEnabled(true);
-	GetWorldTimerManager().SetTimer(ThrownLifeTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
-	{
-		// 폭발 예고 중이면 그대로 터지고 사라진다(Explode).
-		if (State != EknightCrystalState::Priming)
-		{
-			Crumble();
-		}
-	}), FMath::Max(Lifetime, 0.1f), false);
+	GetWorldTimerManager().SetTimer(ThrownLifeTimer, this, &ThisClass::OnThrownLifeExpired, FMath::Max(Lifetime, 0.1f), false);
 }
 
 void AknightMonsterCrystal::UpdateForming(float DeltaSeconds)
@@ -983,10 +1039,12 @@ void AknightMonsterCrystal::ShatterByThrownRock()
 	case EknightCrystalState::Contaminated:
 		// 예고 없이 바로 터진다(무거운 공격으로 터뜨릴 때와 같은 폭발).
 		GetWorldTimerManager().ClearTimer(StateTimer);
+		ExplosionCause = EExplosionCause::Triggered;
 		SetState(EknightCrystalState::Priming);
 		Explode();
 		break;
 	case EknightCrystalState::Priming:
+		// 이미 시작된 예고의 폭발 원인을 유지한다.
 		GetWorldTimerManager().ClearTimer(StateTimer);
 		Explode();
 		break;
@@ -2173,12 +2231,42 @@ bool AknightMonsterCrystal::Absorb()
 	UE_LOG(LogknightAI, Log, TEXT("%s: absorbed."), *GetName());
 	if (bThrown)
 	{
+		GetWorldTimerManager().ClearTimer(ThrownLifeTimer);
 		FadeCrater();
 		SetLifeSpan(0.1f);
 		return true;
 	}
 	TryScheduleRestore();
 	return true;
+}
+
+void AknightMonsterCrystal::ResetAfterCrystalAbsorb(AknightMonsterCharacterBase& Monster, float EnragedRestoreDelay)
+{
+	if (bThrown)
+	{
+		if (GetOwner() == &Monster && State != EknightCrystalState::Priming)
+		{
+			Crumble();
+		}
+		return;
+	}
+	if (Source.IsValid() && Source.Get() != &Monster)
+	{
+		return;
+	}
+	SetContaminationSource(&Monster);
+	RestoreAfterAbsorbDelay = IsSourceEnraged() ? EnragedRestoreDelay : 0.f;
+	if (State == EknightCrystalState::Priming)
+	{
+		// 폭발은 끝까지 진행하고, 그때부터 복구를 기다린다.
+		return;
+	}
+	if (State == EknightCrystalState::Broken)
+	{
+		TryScheduleRestore();
+		return;
+	}
+	Crumble();
 }
 
 void AknightMonsterCrystal::Restore()
@@ -2189,6 +2277,7 @@ void AknightMonsterCrystal::Restore()
 		return;
 	}
 	GetWorldTimerManager().ClearTimer(StateTimer);
+	RestoreAfterAbsorbDelay = 0.f;
 	// 터져서 안 보이던 바위만 솟아오른다. 서 있던 바위(디버그 복구)는 상태만 되돌린다.
 	const bool bAnimate = State == EknightCrystalState::Broken && RegrowWarnTime + RegrowTime > 0.f && Mesh->GetStaticMesh();
 	FinishRegrow();
@@ -2748,6 +2837,7 @@ void AknightMonsterCrystal::Explode()
 	{
 		return;
 	}
+	const bool bHitsMonsters = ExplosionCause == EExplosionCause::Triggered;
 	FinishRegrow();
 	const FVector Center = GetActorLocation();
 	SpawnChunks(Center);
@@ -2772,8 +2862,12 @@ void AknightMonsterCrystal::Explode()
 		const int32 HitCount = UknightCombatLibrary::ApplyAreaMeleeHits(this, Center, FCollisionShape::MakeSphere(ExplosionRadius), ExplosionHitParams, HitActors);
 		DrawCrystalAreaDebug(GetWorld(), Center, ExplosionRadius, HitCount, 1.5f);
 	}
-	HitMonsters();
-	UE_LOG(LogknightAI, Log, TEXT("%s: exploded (radius %.0f)."), *GetName(), ExplosionRadius);
+	if (bHitsMonsters)
+	{
+		HitMonsters();
+	}
+	UE_LOG(LogknightAI, Log, TEXT("%s: exploded (radius %.0f). Cause: %s."), *GetName(), ExplosionRadius,
+		bHitsMonsters ? TEXT("triggered") : TEXT("contamination expired"));
 	if (bThrown)
 	{
 		FadeCrater();
@@ -2830,31 +2924,41 @@ void AknightMonsterCrystal::HandleSourceEnragedChanged(const FGameplayTag Tag, i
 {
 	if (NewCount <= 0)
 	{
+		RestoreAfterAbsorbDelay = 0.f;
 		TryScheduleRestore();
 	}
 }
 
+bool AknightMonsterCrystal::IsSourceEnraged() const
+{
+	const AknightMonsterCharacterBase* const Monster = Source.Get();
+	return Monster && Monster->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged);
+}
+
 void AknightMonsterCrystal::TryScheduleRestore()
 {
-	if (State != EknightCrystalState::Broken)
+	if (bThrown || State != EknightCrystalState::Broken)
 	{
 		return;
 	}
-	const AknightMonsterCharacterBase* const Monster = Source.Get();
-	if (Monster && Monster->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	const bool bEnraged = IsSourceEnraged();
+	const float Delay = bEnraged ? RestoreAfterAbsorbDelay : RestoreDelay;
+	if (bEnraged && Delay <= 0.f)
+	{
+		return;
+	}
+	const float Remaining = GetWorldTimerManager().GetTimerRemaining(StateTimer);
+	if (!bEnraged && Remaining > 0.f && Remaining <= Delay)
 	{
 		return;
 	}
 	GetWorldTimerManager().SetTimer(StateTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
-		// 기다리는 사이 다시 분노했으면 그 분노가 끝날 때까지 미룬다.
-		const AknightMonsterCharacterBase* const Current = Source.Get();
-		if (State == EknightCrystalState::Broken
-			&& !(Current && Current->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged)))
+		if (State == EknightCrystalState::Broken && (RestoreAfterAbsorbDelay > 0.f || !IsSourceEnraged()))
 		{
 			Restore();
 		}
-	}), FMath::Max(RestoreDelay, KINDA_SMALL_NUMBER), false);
+	}), FMath::Max(Delay, KINDA_SMALL_NUMBER), false);
 }
 
 #if !UE_BUILD_SHIPPING

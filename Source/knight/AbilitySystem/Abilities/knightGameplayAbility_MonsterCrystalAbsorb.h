@@ -144,6 +144,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Blast", meta=(ClampMin=0, ClampMax=1))
 	float BlastMaxHealthRatio = 0.8f;
 
+	/** 양수면 방출 성공 시 바위를 정리하고, 분노 중에도 이 시간 뒤 배치 바위를 복구한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Blast", meta=(ClampMin=0, Units="s"))
+	float EnragedCrystalRestoreDelay = 0.f;
+
 	/** 거두지 못한 결정 하나당 줄어드는 위력. */
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Blast", meta=(ClampMin=0, ClampMax=1))
 	float PowerLossPerBrokenCrystal = 0.1f;
@@ -278,6 +282,7 @@ private:
 	float GetSectionStartTime(FName Section) const;
 
 	TArray<TWeakObjectPtr<AknightMonsterCrystal>> Tethered;
+	TSet<TWeakObjectPtr<AknightMonsterCrystal>> HeldCrystals;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> TetherComponents;
 	TSet<TWeakObjectPtr<AknightMonsterCrystal>> Absorbed;
 	/** 이어졌지만 거두기 전에 터진 결정. 터진 결정이 시전 중에 복구되어(분노가 아닐 때) 다시 거둬져도 잃은 것으로 센다. */

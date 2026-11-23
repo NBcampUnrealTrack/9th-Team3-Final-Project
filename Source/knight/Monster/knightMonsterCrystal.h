@@ -602,6 +602,12 @@ public:
 	 */
 	void Crumble();
 
+	/** 연결 중에는 오염 만료와 투척 수명만 유예한다. 이미 시작된 폭발 예고는 계속된다. */
+	void SetAbsorptionHeld(bool bHeld);
+
+	/** 방출 성공 후 남은 바위를 정리하고, 맵 배치 바위의 복구를 예약한다. */
+	void ResetAfterCrystalAbsorb(AknightMonsterCharacterBase& Monster, float EnragedRestoreDelay);
+
 	/** 날아온 바위에 맞았다. 오염된(폭발 예고 중 포함) 바위는 바로 터지고, 일반 바위는 피해 없이 부서진다. */
 	void ShatterByThrownRock();
 
@@ -659,9 +665,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal")
 	bool bBlockMonsters = true;
 
-	/** 오염이 유지되는 시간. 이 안에 터뜨리지 않으면 평상으로 돌아간다. */
+	/** 마지막 오염부터 정상 복귀 또는 방치 자폭 예고까지 걸리는 시간. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(ClampMin=0.1, Units="s"))
 	float ContaminatedTime = 50.f;
+
+	/** 오염이 만료되면 정상 복귀 대신 플레이어만 때리는 자폭을 예고한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal")
+	bool bExplodeOnContaminationExpire = false;
 
 	/** 강공격을 맞고 터지기까지(예고). 친 플레이어가 폭발 범위를 벗어나거나 구르기를 준비할 시간이다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(ClampMin=0, Units="s"))
@@ -845,8 +855,16 @@ private:
 	TObjectPtr<UAudioComponent> HumAudio;
 	void HandleEffectApplied(UAbilitySystemComponent* Target, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle);
 	bool IsDetonatingHit(const FGameplayEffectSpec& Spec) const;
+	enum class EExplosionCause : uint8 { Triggered, ContaminationExpired };
+	void StartPrime(EExplosionCause Cause);
+	void OnContaminationExpired();
+	void OnThrownLifeExpired();
 	void Explode();
 	void HitMonsters();
+	EExplosionCause ExplosionCause = EExplosionCause::Triggered;
+	void SetContaminationSource(AknightMonsterCharacterBase* InSource);
+	void PauseAbsorptionTimers();
+	bool IsSourceEnraged() const;
 	void HandleSourceEnragedChanged(const FGameplayTag Tag, int32 NewCount);
 	void TryScheduleRestore();
 	/** 새로 생긴 몬스터: bBlockMonsters면 겹칠 때만 잠시 통과시키고, 아니면 계속 통과시킨다. */
@@ -1084,6 +1102,8 @@ private:
 	FDelegateHandle EffectAppliedHandle;
 	FDelegateHandle ActorSpawnedHandle;
 	FTimerHandle StateTimer;
+	int32 AbsorptionHoldCount = 0;
+	float RestoreAfterAbsorbDelay = 0.f;
 	/** 바위가 설 때 몸이 겹쳐 있어 잠시 통과시키는 몬스터. */
 	TArray<TWeakObjectPtr<AknightMonsterCharacterBase>> PassThroughMonsters;
 	FTimerHandle PassThroughTimer;
