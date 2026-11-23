@@ -131,6 +131,8 @@ protected:
 	TSoftObjectPtr<USoundBase> EquipSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/Workshop/SC_UI_Equip_HeavyLatch.SC_UI_Equip_HeavyLatch")));
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Sound")
 	TSoftObjectPtr<USoundBase> SocketEquipSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/Workshop/SC_UI_Socket_Module_Core.SC_UI_Socket_Module_Core")));
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Sound")
+	TSoftObjectPtr<USoundBase> ConfirmSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/S_UI_Confirm.S_UI_Confirm")));
 	/** 제작 성공과 강화 성공에 함께 쓴다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Sound")
 	TSoftObjectPtr<USoundBase> SuccessSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/Workshop/SC_UI_Upgrade_Success.SC_UI_Upgrade_Success")));

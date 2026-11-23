@@ -6,9 +6,11 @@
 
 class UCommonButtonBase;
 class UImage;
+class UOverlay;
 class UTextBlock;
+class UWidget;
 
-/** Static maintenance feedback. Never changes selection, equipment or hit geometry. */
+/** Visual feedback shared by maintenance controls and rows. */
 UCLASS()
 class KNIGHT_API UKnightMaintenanceStateExtension : public UUserWidgetExtension
 {
@@ -18,8 +20,9 @@ public:
 	static void SetEquipped(UCommonButtonBase* Button, bool bEquipped);
 	static void SetCraftLocked(UCommonButtonBase* Button, bool bLocked);
 	static void NavigationFocus(UCommonButtonBase* Button);
-	/** Text-only focus for compact navigation components; list indicators remain unchanged. */
-	static void SetFocusOutlineEnabled(UCommonButtonBase* Button, bool bEnabled);
+	static void PulsePress(UCommonButtonBase* Button);
+	/** Socket artwork is layered over the button by its owning screen. */
+	static void SetAdditionalPressContent(UCommonButtonBase* Button, UWidget* Content);
 	bool IsEquipped() const { return bEquipped; }
 	virtual void Construct() override;
 	virtual bool RequiresTick() const override { return true; }
@@ -27,10 +30,14 @@ public:
 
 private:
 	void EnsureLayers();
+	void BeginPress();
+	UPROPERTY(Transient) TObjectPtr<UOverlay> PressSurface;
+	UPROPERTY(Transient) TWeakObjectPtr<UWidget> AdditionalPressContent;
 	UPROPERTY(Transient) TObjectPtr<UImage> SelectionEdge;
 	UPROPERTY(Transient) TObjectPtr<UImage> CraftLockShade;
-	UPROPERTY(Transient) TObjectPtr<UImage> FocusOutline;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> EquippedLabel;
 	bool bEquipped = false;
-	bool bDrawFocusOutline = true;
+	float FrameHighlight = 0.f;
+	float PressTimeLeft = 0.f;
+	float PressOffset = 0.f;
 };

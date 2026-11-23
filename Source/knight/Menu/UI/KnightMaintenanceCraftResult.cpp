@@ -163,8 +163,11 @@ FReply UKnightMaintenanceWidget::HandleCraftResultKey(const FKeyEvent& Event)
 	if (Key == EKeys::Escape || Key == EKeys::Gamepad_FaceButton_Right) CloseCraftResult(true);
 	else if (Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom)
 	{
-		if (CraftResultEquip && (CraftResultEquip->HasAnyUserFocus() || CraftResultEquip->HasFocusedDescendants())) EquipCraftResult();
-		else CloseCraftResult(true);
+		bNavigationFeedback = true;
+		for (const UCommonButtonBase* Button : { CraftResultEquip.Get(), CraftResultBack.Get() })
+			if (Button && (Button->HasAnyUserFocus() || Button->HasFocusedDescendants()))
+				return FReply::Unhandled(); // CommonUI handles the focused button's press, release and click.
+		CloseCraftResult(true);
 	}
 	else if (Key == EKeys::Tab || Key == EKeys::Left || Key == EKeys::Right || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right)
 	{

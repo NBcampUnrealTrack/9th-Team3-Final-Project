@@ -78,6 +78,7 @@ UOverlay* ButtonContent(UWidgetTree* Tree, UCommonButtonBase* Button, UWidget* C
 {
 	Label(Button, AccessibleLabel);
 	if (UWidget* NativeLabel = Button->GetWidgetFromName(TEXT("Txt_Label"))) NativeLabel->SetVisibility(ESlateVisibility::Collapsed);
+	UKnightMaintenanceStateExtension::SetAdditionalPressContent(Button, Content);
 	UOverlay* Overlay = Tree->ConstructWidget<UOverlay>();
 	UOverlaySlot* ButtonSlot = Overlay->AddChildToOverlay(Button);
 	ButtonSlot->SetHorizontalAlignment(HAlign_Fill); ButtonSlot->SetVerticalAlignment(VAlign_Fill);
@@ -256,6 +257,10 @@ void UKnightMaintenanceWidget::RebuildSocketList()
 		const FPrimaryAssetId Id = Item->GetPrimaryAssetId();
 		if (Id == SelectedSocketCandidateId) SelectedSocketItem = Item;
 		UCommonButtonBase* Row = Button(FName(*FString::Printf(TEXT("Phase8_SocketCandidate%d"), SocketCandidateButtons.Num())), Id == SelectedSocketCandidateId, EnhancementRowStyle);
+		UKnightMaintenanceStateExtension::SetEquipped(Row, Assignments.ContainsByPredicate([&Id](const FKnightSocketAssignment& Assignment)
+		{
+			return Assignment.ItemId == Id;
+		}));
 		Row->OnClicked().AddWeakLambda(this, [this, Item, Profile]()
 		{
 			const auto* Current = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;

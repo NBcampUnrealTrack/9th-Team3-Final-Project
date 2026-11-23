@@ -108,6 +108,9 @@ def style(name, source, padding, height, square=False):
     cdo.set_editor_property('button_padding', unreal.Margin(*padding))
     cdo.set_editor_property('min_width', 0)
     cdo.set_editor_property('min_height', height)
+    if name in ('BS_Holo_Control', 'BS_Holo_Action'):
+        # The maintenance handlers play transaction sounds when the action resolves.
+        cdo.set_editor_property('clicked_slate_sound', unreal.SlateSound())
     save(bp)
     print('HOLO_STYLE', bp.get_path_name())
     return bp.generated_class()

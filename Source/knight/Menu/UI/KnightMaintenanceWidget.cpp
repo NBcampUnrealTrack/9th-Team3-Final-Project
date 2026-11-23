@@ -2086,6 +2086,7 @@ void UKnightMaintenanceWidget::RequestSocketUnequip()
 	bBusy = false;
 	if (bSuccess)
 	{
+		PlayMaintenanceSound(ConfirmSound);
 		SelectedSocketItem = nullptr;
 		SelectedSocketCandidateId = FPrimaryAssetId();
 		bAwaitingSocketSave = true;
@@ -2264,6 +2265,7 @@ void UKnightMaintenanceWidget::HandleEntryFocused(UKnightMaintenanceEntryWidget*
 
 bool UKnightMaintenanceWidget::HandleConfirmKey()
 {
+	bNavigationFeedback = true;
 	if (IsTransitionActive()) return true;
 	if (IsCraftResultOpen()) return true;
 	if (Panel_Confirm && Panel_Confirm->IsVisible()) return false;
@@ -2274,6 +2276,7 @@ bool UKnightMaintenanceWidget::HandleConfirmKey()
 			{
 				// First activation selects; a subsequent activation of the current target attempts once.
 				if (Row->GetPart()->GetPrimaryAssetId() != EnhancementTargetId) return false;
+				UKnightMaintenanceStateExtension::PulsePress(Row);
 				RequestWeaponUpgrade(); return true;
 			}
 		return false; // The actual Upgrade button owns its single click handler.
@@ -2285,6 +2288,7 @@ bool UKnightMaintenanceWidget::HandleConfirmKey()
 		// 포커스는 버튼 내부 위젯(자손)에 있다.
 		if (Entry && (Entry->HasAnyUserFocus() || Entry->HasFocusedDescendants()))
 		{
+			UKnightMaintenanceStateExtension::PulsePress(Entry);
 			SelectEntry(Entry);
 			RequestExecute();
 			return true;
@@ -2998,6 +3002,7 @@ void UKnightMaintenanceWidget::UnequipSelection()
 		LiveParts->UnequipSlot(Target->SlotTag);
 	Progression->ClearEquippedSlot(Target->SlotTag);
 	bBusy = false;
+	PlayMaintenanceSound(ConfirmSound);
 	RebuildList();
 	if (Txt_Status) Txt_Status->SetText(LOCTEXT("Unequipped", "장착을 해제했습니다."));
 }

@@ -14,7 +14,19 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/TextBlock.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Styling/CoreStyle.h"
+
+namespace
+{
+	constexpr float HoverHighlight = .34f;
+	constexpr float NavigationHighlight = .78f;
+	constexpr float HighlightSpeed = 12.f;
+	constexpr float MinimumPressTime = .065f;
+	constexpr float PressDistance = 1.5f;
+	const FName FrameHighlightParameter(TEXT("FrameHighlight"));
+	const FName FrameTintParameter(TEXT("FrameTint"));
+}
 
 void UKnightMaintenanceStateExtension::Enable(UCommonButtonBase* Button)
 {
@@ -47,16 +59,33 @@ void UKnightMaintenanceStateExtension::SetCraftLocked(UCommonButtonBase* Button,
 			Shade->SetVisibility(bLocked ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 }
 
-void UKnightMaintenanceStateExtension::SetFocusOutlineEnabled(UCommonButtonBase* Button, bool bEnabled)
+void UKnightMaintenanceStateExtension::SetAdditionalPressContent(UCommonButtonBase* Button, UWidget* Content)
 {
 	Enable(Button);
-	if (Button) Button->GetOrAddExtension<UKnightMaintenanceStateExtension>().bDrawFocusOutline = bEnabled;
+	if (Button) Button->GetOrAddExtension<UKnightMaintenanceStateExtension>().AdditionalPressContent = Content;
+}
+
+void UKnightMaintenanceStateExtension::PulsePress(UCommonButtonBase* Button)
+{
+	if (Button)
+		if (UKnightMaintenanceStateExtension* Extension = Button->GetExtension<UKnightMaintenanceStateExtension>())
+			Extension->BeginPress();
 }
 
 void UKnightMaintenanceStateExtension::Construct()
 {
 	Super::Construct();
 	EnsureLayers();
+	if (UCommonButtonBase* Button = Cast<UCommonButtonBase>(GetUserWidget()))
+	{
+		Button->OnPressed().RemoveAll(this);
+		Button->OnPressed().AddUObject(this, &ThisClass::BeginPress);
+	}
+}
+
+void UKnightMaintenanceStateExtension::BeginPress()
+{
+	PressTimeLeft = MinimumPressTime;
 }
 
 void UKnightMaintenanceStateExtension::EnsureLayers()
@@ -69,15 +98,15 @@ void UKnightMaintenanceStateExtension::EnsureLayers()
 	if (!Content) return;
 	const UButtonSlot* OriginalSlot = Cast<UButtonSlot>(Content->Slot);
 	const FMargin OriginalPadding = OriginalSlot ? OriginalSlot->GetPadding() : FMargin(0.f);
-	UOverlay* Layers = Tree->ConstructWidget<UOverlay>();
-	Root->SetContent(Layers);
-	if (UButtonSlot* ButtonSlot = Cast<UButtonSlot>(Layers->Slot))
+	PressSurface = Tree->ConstructWidget<UOverlay>();
+	Root->SetContent(PressSurface);
+	if (UButtonSlot* ButtonSlot = Cast<UButtonSlot>(PressSurface->Slot))
 	{
 		ButtonSlot->SetHorizontalAlignment(HAlign_Fill);
 		ButtonSlot->SetVerticalAlignment(VAlign_Fill);
 		ButtonSlot->SetPadding(OriginalPadding);
 	}
-	UOverlaySlot* ContentSlot = Layers->AddChildToOverlay(Content);
+	UOverlaySlot* ContentSlot = PressSurface->AddChildToOverlay(Content);
 	ContentSlot->SetHorizontalAlignment(HAlign_Fill);
 	ContentSlot->SetVerticalAlignment(VAlign_Fill);
 	// Adorners contribute zero desired size. Existing content alone determines row
@@ -85,7 +114,7 @@ void UKnightMaintenanceStateExtension::EnsureLayers()
 	USizeBox* AdornerFrame = Tree->ConstructWidget<USizeBox>();
 	AdornerFrame->SetWidthOverride(0.f); AdornerFrame->SetHeightOverride(0.f);
 	AdornerFrame->SetVisibility(ESlateVisibility::HitTestInvisible);
-	UOverlaySlot* AdornerSlot = Layers->AddChildToOverlay(AdornerFrame);
+	UOverlaySlot* AdornerSlot = PressSurface->AddChildToOverlay(AdornerFrame);
 	AdornerSlot->SetHorizontalAlignment(HAlign_Fill); AdornerSlot->SetVerticalAlignment(VAlign_Fill);
 	UCanvasPanel* Adorners = Tree->ConstructWidget<UCanvasPanel>();
 	AdornerFrame->SetContent(Adorners);
@@ -105,16 +134,7 @@ void UKnightMaintenanceStateExtension::EnsureLayers()
 	UCanvasPanelSlot* EdgeSlot = Adorners->AddChildToCanvas(SelectionEdge);
 	EdgeSlot->SetAnchors(FAnchors(0.f, 0.f, 0.f, 1.f));
 	EdgeSlot->SetOffsets(FMargin(0.f, 8.f, 3.f, 8.f));
-	FocusOutline = Tree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("MaintenanceFocusOutline"));
-	FSlateBrush Outline;
-	Outline.DrawAs = ESlateBrushDrawType::RoundedBox;
-	Outline.TintColor = FSlateColor(FLinearColor::Transparent);
-	Outline.OutlineSettings = FSlateBrushOutlineSettings(FVector4(0.f), FSlateColor(FLinearColor(FColor(174, 176, 178))), 1.f);
-	Outline.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
-	FocusOutline->SetBrush(Outline);
-	UCanvasPanelSlot* FocusSlot = Adorners->AddChildToCanvas(FocusOutline);
-	FocusSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
-	FocusSlot->SetOffsets(FMargin(0.f));
+	SelectionEdge->SetVisibility(ESlateVisibility::Hidden);
 	// Overlay-only badge: no changing row width, text alignment or hit region.
 	EquippedLabel = Tree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("MaintenanceEquippedLabel"));
 	if (UTextBlock* Name = Cast<UTextBlock>(Tree->FindWidget(TEXT("Txt_Label"))))
@@ -132,8 +152,7 @@ void UKnightMaintenanceStateExtension::EnsureLayers()
 	BadgeSlot->SetAlignment(FVector2D(1.f, 0.f));
 	BadgeSlot->SetPosition(FVector2D(-6.f, 0.f));
 	BadgeSlot->SetAutoSize(true);
-	for (UWidget* Layer : { static_cast<UWidget*>(SelectionEdge), static_cast<UWidget*>(FocusOutline), static_cast<UWidget*>(EquippedLabel) })
-		Layer->SetVisibility(ESlateVisibility::Hidden);
+	EquippedLabel->SetVisibility(ESlateVisibility::Hidden);
 }
 
 void UKnightMaintenanceStateExtension::Tick(const FGeometry& Geometry, float DeltaTime)
@@ -145,13 +164,44 @@ void UKnightMaintenanceStateExtension::Tick(const FGeometry& Geometry, float Del
 	for (UWidget* Parent = Button->GetParent(); Parent && !Screen; Parent = Parent->GetParent())
 		Screen = Parent->GetTypedOuter<UKnightMaintenanceWidget>();
 	const bool bNavigation = !Screen || Screen->UsesNavigationFeedback();
-	const bool bInteractive = Button->GetIsEnabled() && !Button->GetLocked();
+	const bool bInteractive = Button->GetIsEnabled() && Button->IsInteractionEnabled() && !Button->GetLocked();
+	const bool bFeedbackActive = bInteractive && (!Screen || !Screen->IsTransitionActive());
 	const bool bFocus = bNavigation && (Button->HasAnyUserFocus() || Button->HasFocusedDescendants());
-	const bool bHot = bInteractive && (bNavigation ? bFocus || (!bDrawFocusOutline && Button->IsHovered()) : Button->IsHovered());
+	const bool bHot = bFeedbackActive && (bFocus || Button->IsHovered());
 	SelectionEdge->SetVisibility(Button->GetSelected() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
-	FocusOutline->SetVisibility(bDrawFocusOutline && bInteractive && bFocus ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	EquippedLabel->SetVisibility(bEquipped ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
-	const FLinearColor Color(FColor(!bInteractive ? 153 : bHot ? 244 : 205, !bInteractive ? 155 : bHot ? 244 : 207, !bInteractive ? 158 : bHot ? 242 : 210));
+	UMaterialInstanceDynamic* Frame = Button->GetSingleMaterialStyleMID();
+	if (Frame)
+	{
+		// Focus wins when the pointer is also over this button. Both use the same frame material.
+		const float Target = !bHot ? 0.f : bFocus ? NavigationHighlight : HoverHighlight;
+		FrameHighlight = bFeedbackActive ? FMath::FInterpConstantTo(FrameHighlight, Target, DeltaTime, HighlightSpeed) : 0.f;
+		Frame->SetScalarParameterValue(FrameHighlightParameter, FrameHighlight);
+		const UCommonButtonStyle* Style = Button->GetStyleCDO();
+		FSlateBrush StateBrush;
+		if (!Button->GetIsEnabled()) Style->GetDisabledBrush(StateBrush);
+		else if (Button->IsPressed() && bInteractive)
+		{
+			if (Button->GetSelected()) Style->GetSelectedPressedBrush(StateBrush);
+			else Style->GetNormalPressedBrush(StateBrush);
+		}
+		else if (Button->GetSelected()) Style->GetSelectedBaseBrush(StateBrush);
+		else Style->GetNormalBaseBrush(StateBrush);
+		Frame->SetVectorParameterValue(FrameTintParameter, StateBrush.TintColor.GetSpecifiedColor());
+	}
+	const bool bPressed = bFeedbackActive && (Button->IsPressed() || PressTimeLeft > 0.f);
+	PressTimeLeft = bFeedbackActive ? FMath::Max(0.f, PressTimeLeft - DeltaTime) : 0.f;
+	const float NewOffset = FMath::FInterpConstantTo(PressOffset, bPressed ? PressDistance : 0.f, DeltaTime, 42.f);
+	if (NewOffset != PressOffset)
+	{
+		PressOffset = NewOffset;
+		PressSurface->SetRenderTranslation(FVector2D(0.f, PressOffset));
+		if (UWidget* Content = AdditionalPressContent.Get()) Content->SetRenderTranslation(FVector2D(0.f, PressOffset));
+	}
+	// Text-only styles still indicate focus through their label. Framed styles change only the frame.
+	const bool bBrightLabel = bHot && !Frame;
+	const FLinearColor Color(FColor(!bInteractive ? 153 : bBrightLabel ? 244 : 205,
+		!bInteractive ? 155 : bBrightLabel ? 244 : 207, !bInteractive ? 158 : bBrightLabel ? 242 : 210));
 	for (const TCHAR* Name : { TEXT("Txt_Label"), TEXT("Txt_Name") })
 		if (UTextBlock* Text = Cast<UTextBlock>(Button->GetWidgetFromName(Name)))
 		{
@@ -159,5 +209,5 @@ void UKnightMaintenanceStateExtension::Tick(const FGeometry& Geometry, float Del
 			Text->SetColorAndOpacity(Color);
 		}
 	if (UImage* Icon = Cast<UImage>(Button->GetWidgetFromName(TEXT("Img_Icon"))))
-		Icon->SetColorAndOpacity(FLinearColor(bHot ? 1.f : .82f, bHot ? 1.f : .82f, bHot ? 1.f : .82f, bInteractive ? 1.f : .75f));
+		Icon->SetColorAndOpacity(FLinearColor(bBrightLabel ? 1.f : .82f, bBrightLabel ? 1.f : .82f, bBrightLabel ? 1.f : .82f, bInteractive ? 1.f : .75f));
 }
