@@ -77,6 +77,11 @@ UknightGameplayAbility_HeavyAttack::UknightGameplayAbility_HeavyAttack(const FOb
 	bBlockedDuringLandingDelay = true;
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_Dead);
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_HitReact);
+	// 수리 중·점프(공중) 중에는 차지가 나가지 않는다. 그때 누른 키로 수리가 끝나거나 착지한 뒤에 차지를 시작하지도 않는다.
+	ActivationBlockedTags.AddTag(knightGameplayTags::State_Repairing);
+	ActivationBlockedTags.AddTag(knightGameplayTags::State_Airborne);
+	NoRetryPressTags.AddTag(knightGameplayTags::State_Repairing);
+	NoRetryPressTags.AddTag(knightGameplayTags::State_Airborne);
 	// 다른 테마(⑤) 기본 배율: 양손 어둠 검신 입자는 칼에 맞게 조금 키우되 수는 줄인다(많으면 눈이 아프다).
 	// 한손(검신·덧붙는 번개 에셋은 BP에서 고른다): 검신 연기는 조금 줄이고, 덧붙는 번개는 수·크기를 줄여 손잡이에 붙인다.
 	// 발밑 오라는 작게 시작해 풀차지에 제 크기가 된다.

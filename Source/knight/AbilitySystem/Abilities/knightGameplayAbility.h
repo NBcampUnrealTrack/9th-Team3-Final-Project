@@ -59,6 +59,9 @@ public:
 	/** 누른 순간 막혀 있었으면 키를 누르고 있는 동안 다시 시도하는지(bRetryPressWhileHeld). 입력 처리가 읽는다. */
 	bool ShouldRetryPressWhileHeld() const { return bRetryPressWhileHeld; }
 
+	/** 누른 순간 NoRetryPressTags 중 하나를 가지고 있어서 다시 시도하지 않아야 하는지. 입력 처리가 읽는다. */
+	bool IsPressRetryBlocked(const UAbilitySystemComponent& ASC) const;
+
 	UFUNCTION(BlueprintCallable, Category="Knight|Ability")
 	UknightAbilitySystemComponent* GetKnightAbilitySystemComponentFromActorInfo() const;
 
@@ -184,6 +187,13 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Ability Activation")
 	bool bRetryPressWhileHeld = false;
+
+	/**
+	 * bRetryPressWhileHeld의 예외: 누른 순간 이 태그 중 하나가 있으면, 막혀도 누르고 있는 동안 다시 시도하지 않는다.
+	 * 예: 차지(강공격)는 수리·점프 중에 누른 키로 수리가 끝나거나 착지한 뒤에 차지를 시작하지 않게 State.Repairing·State.Airborne.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Ability Activation", meta=(EditCondition="bRetryPressWhileHeld"))
+	FGameplayTagContainer NoRetryPressTags;
 
 	/** (2026-10-20) 공격 모션에 기계식 타이밍(ASC MechTiming)을 쓸지. 공격마다 끌 수 있다(StartMechTiming을 부르는 공격만 해당). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Attack Feel")
