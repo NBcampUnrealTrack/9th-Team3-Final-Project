@@ -865,16 +865,21 @@ void AknightMonsterCharacterBase::TryApplyCounterPoise(AActor* DamageInstigator)
 
 void AknightMonsterCharacterBase::ApplyParriedPoiseDamage(AActor* Defender, const float PoiseDamage)
 {
+	ApplyDirectPoiseDamage(Defender, PoiseDamage);
+	UE_LOG(LogknightAI, Log, TEXT("%s: parried by %s, poise -%.0f -> %.0f / %.0f."), *GetNameSafe(this), *GetNameSafe(Defender),
+		PoiseDamage, CoreAttributeSet->GetPoise(), CoreAttributeSet->GetMaxPoise());
+}
+
+void AknightMonsterCharacterBase::ApplyDirectPoiseDamage(AActor* Source, const float PoiseDamage)
+{
 	FGameplayEffectContextHandle Context = AbilitySystemComponent->MakeEffectContext();
-	if (Defender)
+	if (Source)
 	{
-		Context.AddInstigator(Defender, Defender);
+		Context.AddInstigator(Source, Source);
 	}
 	FGameplayEffectSpec Spec(GetDefault<UknightGameplayEffect_ParriedPoiseDamage>(), Context, 1.f);
 	Spec.SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_PoiseDamage, PoiseDamage);
 	AbilitySystemComponent->ApplyGameplayEffectSpecToSelf(Spec);
-	UE_LOG(LogknightAI, Log, TEXT("%s: parried by %s, poise -%.0f -> %.0f / %.0f."), *GetNameSafe(this), *GetNameSafe(Defender),
-		PoiseDamage, CoreAttributeSet->GetPoise(), CoreAttributeSet->GetMaxPoise());
 }
 
 void AknightMonsterCharacterBase::HandleParriedPoiseBlockedChanged(const FGameplayTag Tag, int32 NewCount)
@@ -1364,6 +1369,19 @@ bool AknightMonsterCharacterBase::BreakEnrage()
 			AbilitySystemComponent->MakeEffectContext());
 	}
 	return true;
+}
+
+void AknightMonsterCharacterBase::ApplyCrystalExplosionPoiseDamage(float Ratio, AActor* Crystal)
+{
+	const float MaxPoise = CoreAttributeSet->GetMaxPoise();
+	const float PoiseDamage = MaxPoise * FMath::Clamp(Ratio, 0.f, 1.f);
+	if (IsDead() || PoiseDamage <= 0.f)
+	{
+		return;
+	}
+	ApplyDirectPoiseDamage(Crystal, PoiseDamage);
+	UE_LOG(LogknightAI, Log, TEXT("%s: crystal explosion poise -%.0f -> %.0f / %.0f."),
+		*GetName(), PoiseDamage, CoreAttributeSet->GetPoise(), MaxPoise);
 }
 
 void AknightMonsterCharacterBase::ApplyNearestPartDamage(const FVector& WorldLocation, float Damage, AActor* DamageInstigator)

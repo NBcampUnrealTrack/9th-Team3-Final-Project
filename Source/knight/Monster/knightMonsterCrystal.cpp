@@ -2,6 +2,8 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterCrystalAbsorb.h"
+#include "Algo/AnyOf.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -2764,9 +2766,23 @@ void AknightMonsterCrystal::HitMonsters()
 		{
 			continue;
 		}
-		const bool bBroke = Monster->BreakEnrage();
+		const UAbilitySystemComponent* const ASC = Monster->GetAbilitySystemComponent();
+		// 피날레 예약이나 약점 노출 여부와 관계없이 실제 흡수 시전이 방출 전인지 확인한다.
+		const bool bAbsorbing = bInstantBreakEnrageOnlyWhenAbsorbing && ASC && Algo::AnyOf(
+			ASC->GetActivatableAbilities(), [](const FGameplayAbilitySpec& Spec)
+			{
+				const auto* Absorb = Cast<UknightGameplayAbility_MonsterCrystalAbsorb>(Spec.GetPrimaryInstance());
+				return Absorb && Absorb->IsVulnerableToCrystalExplosion();
+			});
+		const bool bInstantBreak = !bInstantBreakEnrageOnlyWhenAbsorbing || bAbsorbing;
+		const bool bBroke = bInstantBreak && Monster->BreakEnrage();
+		if (!bInstantBreak)
+		{
+			Monster->ApplyCrystalExplosionPoiseDamage(MonsterPoiseDamageRatio, this);
+		}
 		Monster->ApplyNearestPartDamage(Center, MonsterPartDamage, this);
-		UE_LOG(LogknightAI, Log, TEXT("%s: %s caught in crystal explosion (%.0f cm, rage broken %d)."), *GetName(), *Monster->GetName(), Distance, bBroke);
+		UE_LOG(LogknightAI, Log, TEXT("%s: %s caught in crystal explosion (%.0f cm, absorbing %d, instant rage break %d)."),
+			*GetName(), *Monster->GetName(), Distance, bAbsorbing, bBroke);
 	}
 }
 

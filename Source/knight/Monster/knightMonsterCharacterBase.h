@@ -143,6 +143,9 @@ public:
 	/** 환경(결정 폭발 등)이 분노를 끊는다. 분노 중이면 분노를 끝내고 탈진을 건 뒤 true, 아니면 아무것도 안 하고 false. */
 	bool BreakEnrage();
 
+	/** 결정 폭발이 최대 강인도의 일정 비율을 깎는다. 0 도달 시 일반 그로기 경로를 탄다. */
+	void ApplyCrystalExplosionPoiseDamage(float Ratio, AActor* Crystal);
+
 	/** 발동 중인 어빌리티 한 개가 자연 만료 전에 붙잡은 분노 태그를 관리한다. */
 	void HoldEnrageForAbility(FGameplayAbilitySpecHandle Handle);
 	void ReleaseEnrageHold(FGameplayAbilitySpecHandle Handle);
@@ -227,6 +230,7 @@ protected:
 	void TryApplyCounterPoise(AActor* DamageInstigator);
 	/** 경직도를 깎는다(UknightGameplayEffect_ParriedPoiseDamage). Defender는 깎은 쪽으로 기록한다. */
 	void ApplyParriedPoiseDamage(AActor* Defender, float PoiseDamage);
+	void ApplyDirectPoiseDamage(AActor* Source, float PoiseDamage);
 
 	/**
 	 * State.Monster.Enraged가 붙거나 떨어질 때 부른다(분노 시작·끝). 분노 외형(잔향 공명 날개 색 등)을 Blueprint에서 바꾼다.

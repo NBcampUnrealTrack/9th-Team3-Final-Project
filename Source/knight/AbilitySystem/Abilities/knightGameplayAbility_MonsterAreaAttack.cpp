@@ -586,7 +586,7 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 	}
 
 	// 파동이 범위 전체를 휩쓰는 공격과 부채꼴 브레스: 막아 준 결정뿐 아니라 판정 범위 안의 결정이 모두 오염된다.
-	if ((bCrystalCover && bContaminateCrystalsInRadius) || ConeHalfAngle > 0.f || bTrackGroundPoint)
+	if (CanContaminateCrystals())
 	{
 		if (const UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>())
 		{
@@ -798,6 +798,11 @@ FTransform UknightGameplayAbility_MonsterAreaAttack::GetAimTransform(const AActo
 	return Transform;
 }
 
+bool UknightGameplayAbility_MonsterAreaAttack::CanContaminateCrystals() const
+{
+	return (bCrystalCover && bContaminateCrystalsInRadius) || ConeHalfAngle > 0.f || bTrackGroundPoint;
+}
+
 bool UknightGameplayAbility_MonsterAreaAttack::IsCoveredByCrystal(const FVector& Center, const AActor& Target) const
 {
 	const UWorld* const World = GetWorld();
@@ -807,10 +812,13 @@ bool UknightGameplayAbility_MonsterAreaAttack::IsCoveredByCrystal(const FVector&
 	{
 		return false;
 	}
-	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
-	for (AknightMonsterCrystal* const Crystal : Covering)
+	if (CanContaminateCrystals())
 	{
-		Crystal->Contaminate(Monster);
+		AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+		for (AknightMonsterCrystal* const Crystal : Covering)
+		{
+			Crystal->Contaminate(Monster);
+		}
 	}
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s is behind %d crystal(s)."), *GetNameSafe(this), *Target.GetName(), Covering.Num());
 	return true;
