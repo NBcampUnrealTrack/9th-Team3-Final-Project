@@ -251,7 +251,7 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 		}
 		KnightMaintenancePresentation::ConfigureButton(UpgradeButton, false);
 		if (EnhancementActionStyle) UpgradeButton->SetStyle(EnhancementActionStyle);
-		UpgradeButton->OnClicked().AddWeakLambda(this, [this]() { RequestWeaponUpgrade(); });
+		UpgradeButton->OnClicked().AddWeakLambda(this, [this]() { RequestWeaponUpgrade(true); });
 		USizeBox* ButtonSize = WidgetTree->ConstructWidget<USizeBox>(); ButtonSize->SetMinDesiredHeight(62.f); ButtonSize->AddChild(UpgradeButton);
 		Add(Center, ButtonSize, 0.f);
 	}

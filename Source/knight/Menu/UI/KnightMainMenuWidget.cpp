@@ -496,12 +496,20 @@ FReply UKnightMainMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry
 	}
 	if (IsMaintenanceDestinationOpen() && (InKeyEvent.GetKey() == EKeys::Escape || InKeyEvent.GetKey() == EKeys::Gamepad_FaceButton_Right))
 	{
+		if (MaintenanceWidget) MaintenanceWidget->NotifyNavigationInput();
+		const bool bClosesDialog = MaintenanceWidget && MaintenanceWidget->HasOpenDialog();
 		RequestBack();
-		if (MaintenanceWidget && MaintenanceWidget->IsTransitionExiting()) ReturnSuppressedKeys.Add(InKeyEvent.GetKey());
+		if (bClosesDialog || (MaintenanceWidget && MaintenanceWidget->IsTransitionExiting())) ReturnSuppressedKeys.Add(InKeyEvent.GetKey());
 		return FReply::Handled();
 	}
 	if (IsMaintenanceDestinationOpen() && MaintenanceWidget && MaintenanceWidget->IsCraftResultOpen())
 		return MaintenanceWidget->HandleCraftResultKey(InKeyEvent);
+	if (IsMaintenanceDestinationOpen() && MaintenanceWidget && MaintenanceWidget->HasOpenDialog())
+	{
+		if (InKeyEvent.GetKey() == EKeys::Enter || InKeyEvent.GetKey() == EKeys::SpaceBar || InKeyEvent.GetKey().IsGamepadKey())
+			MaintenanceWidget->NotifyNavigationInput();
+		return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+	}
 	if (InKeyEvent.GetKey() == EKeys::I && !InKeyEvent.IsRepeat() && !IsTravelPending())
 	{
 		// Preview handlers run before an editable quantity field receives its typed character.

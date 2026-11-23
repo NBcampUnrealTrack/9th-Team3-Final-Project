@@ -238,15 +238,21 @@ struct FKnightTutorialSocketCheck
 			Check(P->GetUnlockedSharedSocketSlots()==3,TEXT("existing first-boss socket capacity rewards preserved"));
 			Check(!P->EquipSocketItem(1,Repair),TEXT("existing no-duplicate socket rule remains enforced after access unlock"));
 			Capture(TEXT("06_SocketScreen.png")); AfterCapture=[M,this](){M->MaintenanceWidget->SelectSocketSlot(1);M->MaintenanceWidget->SelectSocketCandidate(Attack);}; break;
-		case 15: Click(M->MaintenanceWidget->SocketEquipButton); break;
+		case 15: Click(M->MaintenanceWidget->SocketEquipButton);
+			AfterCapture=[this,M](){Click(M->MaintenanceWidget->Btn_ConfirmOk);}; break;
 		case 16:
 			Check(P->GetEquippedSocketItem(1)==Attack,TEXT("socket UI equip succeeds and persists"));
 			M->MaintenanceWidget->SelectSocketCandidate(Charge); break;
-		case 17: Click(M->MaintenanceWidget->SocketEquipButton); break;
+		case 17: Click(M->MaintenanceWidget->SocketEquipButton);
+			AfterCapture=[this,M](){Click(M->MaintenanceWidget->Btn_ConfirmOk);}; break;
 		case 18:
 			Check(P->GetEquippedSocketItem(1)==Charge,TEXT("socket UI replacement succeeds"));
 			Check(P->GetSocketEffectTotal(Charge->Effect)>=Charge->EffectValue,TEXT("existing active effect calculation sees replacement"));
-			Capture(TEXT("07_Replaced.png")); AfterCapture=[this,M](){Click(M->MaintenanceWidget->SocketUnequipButton);}; break;
+			Capture(TEXT("07_Replaced.png")); AfterCapture=[this,M]()
+			{
+				Click(M->MaintenanceWidget->SocketUnequipButton);
+				AfterCapture=[this,M](){Click(M->MaintenanceWidget->Btn_ConfirmOk);};
+			}; break;
 		case 19:
 			Check(!P->GetEquippedSocketItem(1)&&P->GetEquippedSocketItem(0)==Repair,TEXT("socket UI unequip preserves other assignment"));
 			Check(S->GetSaveGame()->Money==Money&&S->GetSaveGame()->ItemCounts.OrderIndependentCompareEqual(Items),TEXT("equip/replace/unequip preserve owned counts and money"));

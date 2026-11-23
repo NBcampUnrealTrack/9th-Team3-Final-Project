@@ -124,6 +124,7 @@ void UKnightMaintenanceWidget::OpenCraftResult(const UknightPartItemDefinition* 
 		&& PartSlot != knightGameplayTags::Equipment_Slot_Torso && PartSlot != knightGameplayTags::Equipment_Slot_Arms
 		&& PartSlot != knightGameplayTags::Equipment_Slot_Legs) return;
 	// Equipment is unique by primary asset ID in the current save model, not an instance/GUID inventory.
+	CraftResultFocus = RememberDialogFocus();
 	CraftedPart = Part; CraftedProfileId = Saves->GetActiveSlotId();
 	CraftResultName->SetText(Part->DisplayName);
 	CraftResultIcon->SetBrushFromTexture(Part->Icon.LoadSynchronous(), true);
@@ -149,10 +150,9 @@ void UKnightMaintenanceWidget::CloseCraftResult(bool bRestoreFocus)
 	for (const auto& Entry : CraftResultBlockedWidgets)
 		if (UWidget* Widget = Entry.Key.Get()) Widget->SetIsEnabled(Entry.Value);
 	CraftResultBlockedWidgets.Reset();
-	if (!bWasOpen || !bRestoreFocus) return;
-	for (UKnightMaintenanceEntryWidget* Entry : Entries)
-		if (Entry && Entry->GetRecipe() == SelectedRecipe && Entry->GetPart() == SelectedPart) { Entry->SetFocus(); return; }
-	if (Btn_Craft) Btn_Craft->SetFocus();
+	const FFocusReturn Focus = CraftResultFocus;
+	CraftResultFocus = {};
+	if (bWasOpen && bRestoreFocus) RestoreFocus(Focus);
 }
 
 FReply UKnightMaintenanceWidget::HandleCraftResultKey(const FKeyEvent& Event)

@@ -240,7 +240,47 @@ private:
 	void StyleCraftingEntry(UKnightMaintenanceEntryWidget* Entry);
 	void ApplyDestinationLayout();
 	UPROPERTY(Transient) TObjectPtr<UBorder> MaintenanceBackdrop;
-	void ShowConfirm(bool bShow);
+	enum class EFocusList : uint8 { None, Crafting, Enhancement, Equipment, Picker, SocketSlots, SocketItems };
+	struct FFocusRow
+	{
+		UCommonButtonBase* Button;
+		FName Id;
+	};
+	struct FFocusReturn
+	{
+		EFocusList List = EFocusList::None;
+		FName Id;
+		int32 Index = INDEX_NONE;
+		float Scroll = 0.f;
+		TWeakObjectPtr<UWidget> Control;
+	};
+	UScrollBox* GetFocusRows(EFocusList List, TArray<FFocusRow>& Rows) const;
+	FFocusReturn RememberFocus(EFocusList List, int32 SelectedIndex = INDEX_NONE) const;
+	FFocusReturn RememberDialogFocus() const;
+	void RestoreFocus(const FFocusReturn& Return);
+	FFocusReturn DialogFocus;
+	TMap<TWeakObjectPtr<UWidget>, bool> ConfirmBlockedWidgets;
+	FFocusReturn CraftResultFocus;
+	FFocusReturn EquipmentShortcutFocus;
+
+	void StartDetailTransition();
+	void TickDetailTransition(float DeltaTime);
+	void ResetDetailTransition();
+	TArray<TPair<TWeakObjectPtr<UWidget>, float>> DetailTransitionWidgets;
+	float DetailTransitionElapsed = 0.f;
+
+	enum class EConfirmAction : uint8 { Craft, Upgrade, EquipSocket, UnequipSocket };
+	struct FPendingConfirm
+	{
+		EConfirmAction Action = EConfirmAction::Craft;
+		FPrimaryAssetId Item;
+		FPrimaryAssetId Assignment;
+		int32 Index = INDEX_NONE;
+	};
+	FPendingConfirm PendingConfirm;
+	void ShowConfirm(bool bShow, bool bRestoreFocus = true);
+	void ShowActionConfirmation(FPendingConfirm Action, const FText& Title, const FText& Body, const FText& Label);
+	void AcceptActionConfirmation();
 	UFUNCTION() void HandleProgressionChanged();
 	UFUNCTION() void HandleActiveSlotChanged(const FString& SlotId);
 	UFUNCTION() void HandleSaveFinished(bool bSuccess);
@@ -274,9 +314,9 @@ private:
 	void SelectSocketCandidate(const UknightSocketItemDefinition* Item);
 	bool CanEditSocketProfile() const;
 	bool CanEquipSocketCandidate(int32 SlotIndex, const UknightSocketItemDefinition* Item) const;
-	void RequestSocketEquip();
-	void RequestSocketUnequip();
-	void RequestWeaponUpgrade();
+	void RequestSocketEquip(bool bShowConfirmation = false);
+	void RequestSocketUnequip(bool bShowConfirmation = false);
+	void RequestWeaponUpgrade(bool bShowConfirmation = false);
 	void RefreshTabButtons();
 	void RebuildEquipmentSlots(bool bRestoreFocus);
 	void RefreshNearbyEquipmentAction(bool bOccupied);

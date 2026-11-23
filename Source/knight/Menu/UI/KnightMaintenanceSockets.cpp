@@ -169,7 +169,7 @@ void UKnightMaintenanceWidget::BuildSocketPresentation()
 		if (!Button) return Button;
 		Label(Button, Caption); KnightMaintenancePresentation::ConfigureButton(Button, false);
 		if (EnhancementActionStyle) Button->SetStyle(EnhancementActionStyle);
-		Button->OnClicked().AddWeakLambda(this, [this, bEquip]() { if (bEquip) RequestSocketEquip(); else RequestSocketUnequip(); });
+		Button->OnClicked().AddWeakLambda(this, [this, bEquip]() { if (bEquip) RequestSocketEquip(true); else RequestSocketUnequip(true); });
 		USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>(); Size->SetMinDesiredHeight(62.f); Size->AddChild(Button);
 		UHorizontalBoxSlot* Cell = Actions->AddChildToHorizontalBox(Size); Cell->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		Cell->SetPadding(bEquip ? FMargin(0.f, 0.f, 8.f, 0.f) : FMargin(8.f, 0.f, 0.f, 0.f)); return Button;
@@ -192,12 +192,8 @@ void UKnightMaintenanceWidget::BuildSocketPresentation()
 void UKnightMaintenanceWidget::RebuildSocketList()
 {
 	if (!SocketOwnedList || !SocketSlotHost || !WidgetTree) return;
-	int32 FocusedSlot = INDEX_NONE; FPrimaryAssetId FocusedCandidate;
-	for (int32 Index = 0; Index < SocketSlotButtons.Num(); ++Index)
-		if (SocketSlotButtons[Index] && (SocketSlotButtons[Index]->HasAnyUserFocus() || SocketSlotButtons[Index]->HasFocusedDescendants())) FocusedSlot = Index;
-	for (int32 Index = 0; Index < SocketCandidateButtons.Num(); ++Index)
-		if (SocketCandidateButtons[Index] && (SocketCandidateButtons[Index]->HasAnyUserFocus() || SocketCandidateButtons[Index]->HasFocusedDescendants())) FocusedCandidate = SocketCandidateIds[Index];
-	const float Scroll = SocketOwnedList->GetScrollOffset();
+	const FFocusReturn SlotFocus = RememberFocus(EFocusList::SocketSlots);
+	const FFocusReturn ItemFocus = RememberFocus(EFocusList::SocketItems);
 	SocketOwnedList->ClearChildren(); SocketSlotHost->ClearChildren();
 	Entries.Reset(); // Retire hidden Crafting rows from the shared confirm-key route.
 	SocketListButtons.Reset(); SocketSlotButtons.Reset(); SocketCandidateButtons.Reset(); SocketCandidateIds.Reset();
@@ -280,11 +276,9 @@ void UKnightMaintenanceWidget::RebuildSocketList()
 	if (!SelectedSocketItem) SelectedSocketCandidateId = FPrimaryAssetId();
 	SocketListStatus->SetText(!bOwnedComplete ? LOCTEXT("Incomplete", "일부 보유 소켓 정의를 확인할 수 없습니다.")
 		: Owned.IsEmpty() ? LOCTEXT("NoOwned", "보유 소켓이 없습니다.") : LOCTEXT("Choose", "장착할 소켓을 선택하세요."));
-	SocketOwnedList->SetScrollOffset(Scroll);
 	RefreshCurrency(); RefreshSocketDetails();
-	if (SocketSlotButtons.IsValidIndex(FocusedSlot)) SocketSlotButtons[FocusedSlot]->SetFocus();
-	else for (int32 Index = 0; Index < SocketCandidateIds.Num(); ++Index)
-		if (SocketCandidateIds[Index] == FocusedCandidate) { SocketCandidateButtons[Index]->SetFocus(); break; }
+	RestoreFocus(SlotFocus);
+	RestoreFocus(ItemFocus);
 }
 
 #undef LOCTEXT_NAMESPACE

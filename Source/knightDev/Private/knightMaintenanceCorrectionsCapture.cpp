@@ -85,6 +85,8 @@ struct FKnightMaintenanceCorrectionsCapture : TSharedFromThis<FKnightMaintenance
 		case 0:
 			if (Saves->DoesSlotExist(TEXT("Visual"))) { Check(false, TEXT("requires fresh isolated Visual profile")); return Finish(); }
 			Saves->SelectSlot(TEXT("Visual")); Data = Saves->GetSaveGame(); Data->Money = 999999;
+			Data->bHasTutorialProgressData = true;
+			Data->TutorialProgress = EKnightTutorialProgress::Completed;
 			if (!Recipe->RequiredCompletedQuestId.IsNone()) Data->CompletedQuestIds.Add(Recipe->RequiredCompletedQuestId);
 			for (const auto& Cost : Recipe->Costs) Data->ItemCounts.Add(Cost.Item->GetPrimaryAssetId(), 99);
 			Saves->RequestSave(); break;
@@ -138,8 +140,9 @@ struct FKnightMaintenanceCorrectionsCapture : TSharedFromThis<FKnightMaintenance
 			Capture(TEXT("04_BeforeEnhancement.png")); break;
 		case 19:
 			BeforePoints = Data->WeaponUpgradeBonusPoints.FindRef(Weapon->GetPrimaryAssetId()); BeforeMoney = Data->Money;
-			Click(UI->UpgradeButton); Click(UI->UpgradeButton); ++Attempts; break;
-		case 20:
+			Click(UI->UpgradeButton); ++Attempts; break;
+		case 20: Click(UI->Btn_ConfirmOk); Click(UI->Btn_ConfirmOk); break;
+		case 21:
 		{
 			Check(Data->Money == BeforeMoney - Weapon->UpgradeSteps[10].MoneyCost, TEXT("rapid UI clicks charge exactly one attempt"));
 			if (Data->WeaponUpgradeBonusPoints.FindRef(Weapon->GetPrimaryAssetId()) <= BeforePoints && Attempts < 30)
@@ -155,9 +158,9 @@ struct FKnightMaintenanceCorrectionsCapture : TSharedFromThis<FKnightMaintenance
 			Check(UI->UpgradeResult->GetVisibility() == ESlateVisibility::Collapsed, TEXT("failure explanation and its space are collapsed"));
 			Capture(TEXT("04_EnhancementAfterFailure.png")); break;
 		}
-		case 21: UI->Close(); UI->Open(EKnightMaintenanceDestination::Enhancement); UI->OpenEnhancementWeapon(Weapon->GetPrimaryAssetId()); break;
-		case 22: Capture(TEXT("05_ReopenedEnhancement.png")); break;
-		case 23: return Finish();
+		case 22: UI->Close(); UI->Open(EKnightMaintenanceDestination::Enhancement); UI->OpenEnhancementWeapon(Weapon->GetPrimaryAssetId()); break;
+		case 23: Capture(TEXT("05_ReopenedEnhancement.png")); break;
+		case 24: return Finish();
 		}
 		++Step; Next = Now + 2.5; return true;
 	}

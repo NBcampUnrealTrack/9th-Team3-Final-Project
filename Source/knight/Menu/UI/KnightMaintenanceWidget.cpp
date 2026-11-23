@@ -570,7 +570,7 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 	{
 		if (bEquipmentPickerOpen) ConfirmEquipmentReplacement();
 		else if (bMaterialSaleConfirmOpen) ConfirmMaterialSale();
-		else if (Panel_Confirm && Panel_Confirm->IsVisible() && !IsCraftResultOpen()) { ShowConfirm(false); ExecuteSelection(); }
+		else if (Panel_Confirm && Panel_Confirm->IsVisible() && !IsCraftResultOpen()) AcceptActionConfirmation();
 	});
 	if (Btn_ConfirmCancel) Btn_ConfirmCancel->OnClicked().AddWeakLambda(this, [this]()
 	{
@@ -594,6 +594,8 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 void UKnightMaintenanceWidget::NativeDestruct()
 {
 	if (CraftingPreview) CraftingPreview->ClearPreview();
+	ResetDetailTransition();
+	ShowConfirm(false, false);
 	CancelTransition();
 	ResetNearbyEquipmentAction();
 	CloseCraftResult(false);
@@ -614,6 +616,7 @@ void UKnightMaintenanceWidget::NativeTick(const FGeometry& MyGeometry, float InD
 	if (bMaintenanceOpen && !CanUseMaintenance()) { Close(); return; }
 	Super::NativeTick(MyGeometry, InDeltaTime);
 	if (CraftingPreview) CraftingPreview->SetInteractionAllowed(Category == 0 && SelectedPart && !HasOpenDialog() && !IsTransitionActive());
+	TickDetailTransition(InDeltaTime);
 	TickEnhancementBars(InDeltaTime);
 	if (!EntranceTransition || EntranceTransition->GetRetainerCount() == 0) UpdateNearbyEquipmentActionLayout();
 	if (IsTransitionActive() && !IsTransitionExiting()) EntranceTransition->Tick(InDeltaTime);
@@ -790,7 +793,7 @@ bool UKnightMaintenanceWidget::Open(EKnightMaintenanceDestination InDestination,
 	bUpgradeSaveFailed = false;
 	CloseMaterialSaleConfirmation(false);
 	CloseEquipmentPicker(false);
-	ShowConfirm(false);
+	ShowConfirm(false, false);
 	Destination = InDestination;
 	ApplyDestinationLayout();
 	InfoTab = InDestination == EKnightMaintenanceDestination::Crafting ? InfoMaterial : InfoSpec;
@@ -823,7 +826,10 @@ void UKnightMaintenanceWidget::RestoreWeaponEquipmentSelection()
 	if (Destination != EKnightMaintenanceDestination::Crafting) return;
 	SetCategory(2, false);
 	SelectEquipmentSlot(knightGameplayTags::Equipment_Slot_Weapon);
-	if (!EquipmentSlotButtons.IsEmpty()) EquipmentSlotButtons[0]->SetFocus();
+	if (EquipmentShortcutFocus.Index == INDEX_NONE)
+		EquipmentShortcutFocus = RememberFocus(EFocusList::Equipment, MainEquipmentSlotTags().IndexOfByKey(SelectedEquipmentSlot));
+	RestoreFocus(EquipmentShortcutFocus);
+	EquipmentShortcutFocus = {};
 }
 
 bool UKnightMaintenanceWidget::IsEnhancementNavigationBlocked() const
@@ -842,6 +848,8 @@ void UKnightMaintenanceWidget::Close()
 {
 	bMaintenanceOpen = false;
 	MaintenanceProfileId.Reset();
+	EquipmentShortcutFocus = {};
+	ResetDetailTransition();
 	if (CraftingPreview) CraftingPreview->ClearPreview();
 	CancelTransition();
 	ResetNearbyEquipmentAction();
@@ -867,7 +875,7 @@ void UKnightMaintenanceWidget::Close()
 	PendingUpgradeProfileId.Reset();
 	CloseMaterialSaleConfirmation(false);
 	CloseEquipmentPicker(false);
-	ShowConfirm(false);
+	ShowConfirm(false, false);
 	SelectedMaterialId = FPrimaryAssetId();
 	MaterialEntries.Reset();
 	MaterialSaleQuantity = 0;
@@ -898,7 +906,7 @@ void UKnightMaintenanceWidget::SetCategory(int32 NewCategory, bool bFromPlayer)
 	if (!CanUseMaintenance()) return;
 	if (NewCategory == 3 && (!GetProgression() || !GetProgression()->IsSocketUnlocked())) return;
 	if (IsCraftResultOpen()) return;
-	if ((bEquipmentPickerOpen || bMaterialSaleConfirmOpen) && bFromPlayer) return;
+	if (HasOpenDialog() && bFromPlayer) return;
 	if (Destination == EKnightMaintenanceDestination::Crafting && NewCategory != 0 && NewCategory != 2 && NewCategory != 4) return;
 	if (Destination == EKnightMaintenanceDestination::Enhancement && NewCategory != 1) return;
 	if (Destination == EKnightMaintenanceDestination::Sockets && NewCategory != 3) return;
@@ -919,6 +927,7 @@ void UKnightMaintenanceWidget::SetCategory(int32 NewCategory, bool bFromPlayer)
 		EnhancementQuotedLevel = INDEX_NONE;
 	}
 	ResetNearbyEquipmentAction();
+	ResetDetailTransition();
 	Category = NewCategory;
 	if (CraftingPreview) CraftingPreview->ClearPreview();
 	SelectedEquipmentSlot = FGameplayTag();
@@ -965,8 +974,9 @@ void UKnightMaintenanceWidget::SetCategory(int32 NewCategory, bool bFromPlayer)
 
 void UKnightMaintenanceWidget::SetSlot(FGameplayTag NewSlot, bool bFromPlayer)
 {
-	if (IsCraftResultOpen()) return;
+	if (HasOpenDialog()) return;
 	if (Category != 0) return;
+	ResetDetailTransition();
 	Slot = NewSlot;
 	SelectedPart = nullptr;
 	SelectedRecipe = nullptr;
@@ -1300,7 +1310,7 @@ void UKnightMaintenanceWidget::RebuildList(bool bRestoreFocus)
 	const bool bExcludedSelection = Category == 0 && IsExcludedCraftingRecipe(SelectedRecipe.Get());
 	if (bExcludedSelection)
 	{
-		ShowConfirm(false);
+		ShowConfirm(false, false);
 		SelectedPart = nullptr;
 		SelectedRecipe = nullptr;
 		SetInfoTab(InfoMaterial);
@@ -1308,11 +1318,7 @@ void UKnightMaintenanceWidget::RebuildList(bool bRestoreFocus)
 		if (Txt_ConfirmTitle) Txt_ConfirmTitle->SetText(FText::GetEmpty());
 		if (Txt_ConfirmBody) Txt_ConfirmBody->SetText(FText::GetEmpty());
 	}
-	// 줄을 다시 만들면 포커스가 사라지므로 기억했다가 복원.
-	const UknightPartItemDefinition* FocusedPart = nullptr;
-	if (bRestoreFocus)
-		for (const UKnightMaintenanceEntryWidget* Entry : Entries)
-			if (Entry && (Entry->HasAnyUserFocus() || Entry->HasFocusedDescendants())) FocusedPart = Entry->GetPart();
+	const FFocusReturn Focus = bRestoreFocus ? RememberFocus(EFocusList::Crafting) : FFocusReturn();
 	List_Items->ClearChildren();
 	Entries.Reset();
 	SocketListButtons.Reset();
@@ -1381,11 +1387,7 @@ void UKnightMaintenanceWidget::RebuildList(bool bRestoreFocus)
 	if (Txt_Status && Entries.IsEmpty()) Txt_Status->SetText(LOCTEXT("EmptyList", "표시할 장비가 없습니다."));
 	RefreshTabButtons();
 	RefreshDetails();
-	if (FocusedPart)
-	{
-		for (UKnightMaintenanceEntryWidget* Entry : Entries)
-			if (Entry && Entry->GetPart() == FocusedPart) { Entry->SetFocus(); break; }
-	}
+	RestoreFocus(Focus);
 	if (bExcludedSelection && Btn_Craft) Btn_Craft->SetFocus();
 }
 
@@ -1406,10 +1408,7 @@ const UknightWeaponItemDefinition* UKnightMaintenanceWidget::GetEnhancementTarge
 void UKnightMaintenanceWidget::RebuildEnhancementTarget(bool bRestoreFocus)
 {
 	if (!EnhancementOwnedList || !WidgetTree) return;
-	FPrimaryAssetId FocusedId;
-	for (const UKnightMaintenanceEntryWidget* Row : EnhancementWeaponRows)
-		if (bRestoreFocus && Row && Row->GetPart() && (Row->HasAnyUserFocus() || Row->HasFocusedDescendants()))
-			FocusedId = Row->GetPart()->GetPrimaryAssetId();
+	const FFocusReturn Focus = bRestoreFocus ? RememberFocus(EFocusList::Enhancement) : FFocusReturn();
 	const float Scroll = EnhancementOwnedList->GetScrollOffset();
 	EnhancementOwnedList->ClearChildren(); EnhancementWeaponRows.Reset(); EnhancementTargetButton = nullptr;
 	bool bComplete = false;
@@ -1475,7 +1474,6 @@ void UKnightMaintenanceWidget::RebuildEnhancementTarget(bool bRestoreFocus)
 		EnhancementWeaponRows.Add(Row);
 		SetSelected(Row, Id == EnhancementTargetId);
 		if (!EnhancementTargetButton || Id == EnhancementTargetId) EnhancementTargetButton = Row;
-		if (Id == FocusedId) Row->SetFocus();
 	}
 	EnhancementOwnedList->SetScrollOffset(Scroll);
 	if (EnhancementListStatus) EnhancementListStatus->SetText(!bComplete
@@ -1483,6 +1481,7 @@ void UKnightMaintenanceWidget::RebuildEnhancementTarget(bool bRestoreFocus)
 		: Owned.IsEmpty() ? LOCTEXT("EnhancementNoWeapons", "보유 무기가 없습니다.")
 		: LOCTEXT("EnhancementSelectFromList", "강화할 무기를 선택하세요."));
 	RefreshEnhancementDetails();
+	RestoreFocus(Focus);
 }
 
 void UKnightMaintenanceWidget::SelectEnhancementWeapon(FPrimaryAssetId WeaponId)
@@ -1495,6 +1494,7 @@ void UKnightMaintenanceWidget::SelectEnhancementWeapon(FPrimaryAssetId WeaponId)
 		{ return Stack.Count > 0 && Stack.Item && Stack.Item->IsA<UknightWeaponItemDefinition>() && Stack.Item->GetPrimaryAssetId() == WeaponId; });
 	if (!bOwned) return;
 	if (EnhancementBarPhase != EEnhancementBarPhase::Idle && WeaponId == EnhancementTargetId) return;
+	const bool bNewTarget = EnhancementTargetId != WeaponId;
 	ResetEnhancementBars();
 	EnhancementTargetId = WeaponId; EnhancementTargetProfileId = Saves->GetActiveSlotId();
 	UpgradeResultMessage = FText::GetEmpty(); UpgradeSaveStatusMessage = FText::GetEmpty();
@@ -1505,21 +1505,20 @@ void UKnightMaintenanceWidget::SelectEnhancementWeapon(FPrimaryAssetId WeaponId)
 			SetSelected(Row, bSelected); if (bSelected) EnhancementTargetButton = Row;
 		}
 	RefreshEnhancementDetails();
-	if (EnhancementDetailPage) EnhancementDetailPage->ScrollToStart();
+	if (bNewTarget)
+	{
+		if (EnhancementDetailPage) EnhancementDetailPage->ScrollToStart();
+		StartDetailTransition();
+	}
 }
 
 void UKnightMaintenanceWidget::RebuildEquipmentSlots(bool bRestoreFocus)
 {
 	if (!List_Items || !WidgetTree) return;
-	FGameplayTag FocusedSlot;
 	const bool bActionFocused = bRestoreFocus && EquipmentReplaceButton
 		&& (EquipmentReplaceButton->HasAnyUserFocus() || EquipmentReplaceButton->HasFocusedDescendants());
-	if (bActionFocused) FocusedSlot = SelectedEquipmentSlot;
-	if (bRestoreFocus)
-		for (int32 Index = 0; Index < EquipmentSlotButtons.Num() && Index < MainEquipmentSlotTags().Num(); ++Index)
-			if (EquipmentSlotButtons[Index] && (EquipmentSlotButtons[Index]->HasAnyUserFocus()
-				|| EquipmentSlotButtons[Index]->HasFocusedDescendants())) FocusedSlot = MainEquipmentSlotTags()[Index];
-	const float ScrollOffset = List_Items->GetScrollOffset();
+	const FFocusReturn Focus = bRestoreFocus ? RememberFocus(EFocusList::Equipment, bActionFocused
+		? MainEquipmentSlotTags().IndexOfByKey(SelectedEquipmentSlot) : INDEX_NONE) : FFocusReturn();
 	ResetNearbyEquipmentAction();
 	List_Items->ClearChildren();
 	EquipmentSlotButtons.Reset();
@@ -1602,11 +1601,12 @@ void UKnightMaintenanceWidget::RebuildEquipmentSlots(bool bRestoreFocus)
 	RefreshTabButtons();
 	RefreshEquipmentDetails();
 	if (bEquipmentPickerOpen) RebuildEquipmentPicker();
-	if (bActionFocused && EquipmentReplaceTarget.IsValid() && EquipmentReplaceButton->IsVisible()) EquipmentReplaceButton->SetFocus();
-	else if (FocusedSlot.IsValid())
-		for (int32 Index = 0; Index < EquipmentSlotButtons.Num() && Index < MainEquipmentSlotTags().Num(); ++Index)
-			if (MainEquipmentSlotTags()[Index] == FocusedSlot) { EquipmentSlotButtons[Index]->SetFocus(); break; }
-	List_Items->SetScrollOffset(ScrollOffset);
+	if (bActionFocused && EquipmentReplaceTarget.IsValid() && EquipmentReplaceButton->IsVisible())
+	{
+		List_Items->SetScrollOffset(Focus.Scroll);
+		EquipmentReplaceButton->SetFocus();
+	}
+	else RestoreFocus(Focus);
 }
 
 void UKnightMaintenanceWidget::ResetNearbyEquipmentAction()
@@ -1759,6 +1759,7 @@ void UKnightMaintenanceWidget::RequestNearbyWeaponEnhancement()
 		RefreshEquipmentDetails();
 		return;
 	}
+	EquipmentShortcutFocus = RememberFocus(EFocusList::Equipment, MainEquipmentSlotTags().IndexOfByKey(SelectedEquipmentSlot));
 	OnEnhancementShortcutRequested.ExecuteIfBound(EquipmentEnhanceWeaponId);
 }
 
@@ -1782,6 +1783,7 @@ void UKnightMaintenanceWidget::SelectEquipmentSlot(FGameplayTag SlotTag)
 		SetSelected(EquipmentSlotButtons[Index], SelectedEquipmentSlot == MainEquipmentSlotTags()[Index]);
 	if (Txt_Status) Txt_Status->SetText(FText::GetEmpty());
 	RefreshEquipmentDetails();
+	StartDetailTransition();
 	OnSlotFocused.ExecuteIfBound(SelectedEquipmentSlot);
 }
 
@@ -1834,12 +1836,7 @@ void UKnightMaintenanceWidget::OpenEquipmentPicker()
 void UKnightMaintenanceWidget::RebuildEquipmentPicker()
 {
 	if (!bEquipmentPickerOpen || !EquipmentPickerList || !WidgetTree) return;
-	const float Scroll = EquipmentPickerList->GetScrollOffset();
-	const UknightPartItemDefinition* FocusedPart = nullptr;
-	for (int32 Index = 0; Index < EquipmentPickerButtons.Num(); ++Index)
-		if (EquipmentPickerParts.IsValidIndex(Index) && EquipmentPickerButtons[Index]
-			&& (EquipmentPickerButtons[Index]->HasAnyUserFocus() || EquipmentPickerButtons[Index]->HasFocusedDescendants()))
-			FocusedPart = EquipmentPickerParts[Index];
+	const FFocusReturn Focus = RememberFocus(EFocusList::Picker);
 	EquipmentPickerList->ClearChildren();
 	EquipmentPickerButtons.Reset();
 	EquipmentPickerParts.Reset();
@@ -1878,9 +1875,7 @@ void UKnightMaintenanceWidget::RebuildEquipmentPicker()
 		EquipmentPickerList->AddChild(Message);
 	}
 	RefreshEquipmentPickerPreview();
-	EquipmentPickerList->SetScrollOffset(Scroll);
-	for (int32 Index = 0; Index < EquipmentPickerParts.Num(); ++Index)
-		if (EquipmentPickerParts[Index] == FocusedPart) { EquipmentPickerButtons[Index]->SetFocus(); break; }
+	RestoreFocus(Focus);
 }
 
 void UKnightMaintenanceWidget::RefreshEquipmentPickerPreview()
@@ -1931,6 +1926,7 @@ void UKnightMaintenanceWidget::RefreshEquipmentPickerPreview()
 void UKnightMaintenanceWidget::CloseEquipmentPicker(bool bRestoreFocus)
 {
 	if (!bEquipmentPickerOpen) return;
+	const FFocusReturn Focus = DialogFocus;
 	bEquipmentPickerOpen = false;
 	EquipmentPickerCandidate = nullptr;
 	if (EquipmentPickerList)
@@ -1940,13 +1936,11 @@ void UKnightMaintenanceWidget::CloseEquipmentPicker(bool bRestoreFocus)
 	}
 	EquipmentPickerButtons.Reset();
 	EquipmentPickerParts.Reset();
-	ShowConfirm(false);
+	ShowConfirm(false, false);
 	SetButtonLabel(Btn_ConfirmOk, LOCTEXT("ConfirmCraftLabel", "제작"));
 	if (EquipmentReplaceButton) EquipmentReplaceButton->SetIsEnabled(true);
 	UpdateNearbyEquipmentActionLayout();
-	if (bRestoreFocus)
-		for (int32 Index = 0; Index < EquipmentSlotButtons.Num() && Index < MainEquipmentSlotTags().Num(); ++Index)
-			if (MainEquipmentSlotTags()[Index] == SelectedEquipmentSlot) { EquipmentSlotButtons[Index]->SetFocus(); break; }
+	if (bRestoreFocus) RestoreFocus(Focus);
 }
 
 void UKnightMaintenanceWidget::ConfirmEquipmentReplacement()
@@ -2002,6 +1996,7 @@ void UKnightMaintenanceWidget::SelectSocketSlot(int32 SlotIndex)
 	SelectedSocketSlot = SelectedSocketSlot == SlotIndex ? INDEX_NONE : SlotIndex;
 	SocketFeedback = FText::GetEmpty();
 	RebuildSocketList();
+	StartDetailTransition();
 }
 
 void UKnightMaintenanceWidget::SelectSocketCandidate(const UknightSocketItemDefinition* Item)
@@ -2015,13 +2010,15 @@ void UKnightMaintenanceWidget::SelectSocketCandidate(const UknightSocketItemDefi
 		return Stack.Count > 0 && Stack.Item == Item;
 	})) return;
 	SocketSelectionProfileId = Saves->GetActiveSlotId();
+	const bool bNewCandidate = SelectedSocketCandidateId != Item->GetPrimaryAssetId();
 	SelectedSocketCandidateId = Item->GetPrimaryAssetId();
 	SelectedSocketItem = Item;
 	SocketFeedback = FText::GetEmpty();
 	RebuildSocketList();
+	if (bNewCandidate) StartDetailTransition();
 }
 
-void UKnightMaintenanceWidget::RequestSocketEquip()
+void UKnightMaintenanceWidget::RequestSocketEquip(bool bShowConfirmation)
 {
 	if (!CanUseMaintenance()) return;
 	if (bBusy || Category != 3 || (Panel_Confirm && Panel_Confirm->IsVisible()) || SelectedSocketSlot < 0 || SelectedSocketSlot >= 3) return;
@@ -2046,6 +2043,14 @@ void UKnightMaintenanceWidget::RequestSocketEquip()
 		RebuildSocketList();
 		return;
 	}
+	if (bShowConfirmation)
+	{
+		ShowActionConfirmation({EConfirmAction::EquipSocket, SelectedSocketCandidateId, SelectedSocketAssignmentId, SelectedSocketSlot},
+			LOCTEXT("SocketEquipConfirm", "소켓 장착"),
+			FText::Format(LOCTEXT("SocketEquipConfirmBody", "소켓 {0}에 {1}을(를) 장착하시겠습니까?"),
+				SelectedSocketSlot + 1, Candidate->DisplayName), LOCTEXT("SocketEquipConfirmOk", "장착"));
+		return;
+	}
 	bBusy = true;
 	const bool bSuccess = Progression->EquipSocketItem(SelectedSocketSlot, Candidate);
 	bBusy = false;
@@ -2063,7 +2068,7 @@ void UKnightMaintenanceWidget::RequestSocketEquip()
 	RebuildSocketList();
 }
 
-void UKnightMaintenanceWidget::RequestSocketUnequip()
+void UKnightMaintenanceWidget::RequestSocketUnequip(bool bShowConfirmation)
 {
 	if (!CanUseMaintenance()) return;
 	if (bBusy || Category != 3 || (Panel_Confirm && Panel_Confirm->IsVisible()) || SelectedSocketSlot < 0 || SelectedSocketSlot >= 3) return;
@@ -2079,6 +2084,14 @@ void UKnightMaintenanceWidget::RequestSocketUnequip()
 	{
 		SocketFeedback = LOCTEXT("SocketUnequipRejected", "소켓 해제 불가: 장착·슬롯·저장 상태를 확인하세요.");
 		RebuildSocketList();
+		return;
+	}
+	if (bShowConfirmation)
+	{
+		ShowActionConfirmation({EConfirmAction::UnequipSocket, {}, SelectedSocketAssignmentId, SelectedSocketSlot},
+			LOCTEXT("SocketUnequipConfirm", "소켓 해제"),
+			FText::Format(LOCTEXT("SocketUnequipConfirmBody", "소켓 {0}의 장착을 해제하시겠습니까?"),
+				SelectedSocketSlot + 1), LOCTEXT("SocketUnequipConfirmOk", "해제"));
 		return;
 	}
 	bBusy = true;
@@ -2240,7 +2253,7 @@ void UKnightMaintenanceWidget::RefreshSocketDetails()
 
 void UKnightMaintenanceWidget::SelectEntry(UKnightMaintenanceEntryWidget* Entry)
 {
-	if (IsCraftResultOpen()) return;
+	if (HasOpenDialog()) return;
 	if (Category == 0 && Entry && IsExcludedCraftingRecipe(Entry->GetRecipe())) Entry = nullptr;
 	if (SelectedPart != (Entry ? Entry->GetPart() : nullptr)) UpgradeResultMessage = FText::GetEmpty();
 	const bool bDifferentRecipe = Category == 0 && SelectedRecipe != (Entry ? Entry->GetRecipe() : nullptr);
@@ -2251,6 +2264,7 @@ void UKnightMaintenanceWidget::SelectEntry(UKnightMaintenanceEntryWidget* Entry)
 		SetSelected(Candidate, Candidate == Entry);
 	if (Txt_Status) Txt_Status->SetText(FText::GetEmpty());
 	RefreshDetails();
+	if (bDifferentRecipe) StartDetailTransition();
 }
 
 void UKnightMaintenanceWidget::HandleEntryClicked(UKnightMaintenanceEntryWidget* Entry)
@@ -2277,7 +2291,7 @@ bool UKnightMaintenanceWidget::HandleConfirmKey()
 				// First activation selects; a subsequent activation of the current target attempts once.
 				if (Row->GetPart()->GetPrimaryAssetId() != EnhancementTargetId) return false;
 				UKnightMaintenanceStateExtension::PulsePress(Row);
-				RequestWeaponUpgrade(); return true;
+				RequestWeaponUpgrade(true); return true;
 			}
 		return false; // The actual Upgrade button owns its single click handler.
 	}
@@ -2307,14 +2321,156 @@ bool UKnightMaintenanceWidget::HandleBack()
 	return true;
 }
 
-void UKnightMaintenanceWidget::ShowConfirm(bool bShow)
+UScrollBox* UKnightMaintenanceWidget::GetFocusRows(EFocusList List, TArray<FFocusRow>& Rows) const
+{
+	const auto ItemId = [](const UPrimaryDataAsset* Item)
+	{
+		return Item ? FName(*Item->GetPrimaryAssetId().ToString()) : NAME_None;
+	};
+	switch (List)
+	{
+	case EFocusList::Crafting:
+		for (UKnightMaintenanceEntryWidget* Row : Entries)
+			Rows.Add({Row, Row ? ItemId(Row->GetRecipe()) : NAME_None});
+		return List_Items;
+	case EFocusList::Enhancement:
+		for (UKnightMaintenanceEntryWidget* Row : EnhancementWeaponRows)
+			Rows.Add({Row, Row ? ItemId(Row->GetPart()) : NAME_None});
+		return EnhancementOwnedList;
+	case EFocusList::Equipment:
+		for (int32 Index = 0; Index < EquipmentSlotButtons.Num() && Index < MainEquipmentSlotTags().Num(); ++Index)
+			Rows.Add({EquipmentSlotButtons[Index], MainEquipmentSlotTags()[Index].GetTagName()});
+		return List_Items;
+	case EFocusList::Picker:
+		for (int32 Index = 0; Index < EquipmentPickerButtons.Num(); ++Index)
+			Rows.Add({EquipmentPickerButtons[Index], ItemId(EquipmentPickerParts[Index])});
+		return EquipmentPickerList;
+	case EFocusList::SocketSlots:
+		for (int32 Index = 0; Index < SocketSlotButtons.Num(); ++Index)
+			Rows.Add({SocketSlotButtons[Index], FName(TEXT("SocketSlot"), Index + 1)});
+		return nullptr;
+	case EFocusList::SocketItems:
+		for (int32 Index = 0; Index < SocketCandidateButtons.Num(); ++Index)
+			Rows.Add({SocketCandidateButtons[Index], FName(*SocketCandidateIds[Index].ToString())});
+		return SocketOwnedList;
+	default:
+		return nullptr;
+	}
+}
+
+UKnightMaintenanceWidget::FFocusReturn UKnightMaintenanceWidget::RememberFocus(EFocusList List, int32 SelectedIndex) const
+{
+	TArray<FFocusRow> Rows;
+	const UScrollBox* Scroll = GetFocusRows(List, Rows);
+	const int32 Focused = Rows.IndexOfByPredicate([](const FFocusRow& Row)
+	{
+		return Row.Button && (Row.Button->HasAnyUserFocus() || Row.Button->HasFocusedDescendants());
+	});
+	const int32 Index = Focused != INDEX_NONE ? Focused : SelectedIndex;
+	return {List, Rows.IsValidIndex(Index) ? Rows[Index].Id : NAME_None, Index, Scroll ? Scroll->GetScrollOffset() : 0.f, {}};
+}
+
+UKnightMaintenanceWidget::FFocusReturn UKnightMaintenanceWidget::RememberDialogFocus() const
+{
+	const auto Focused = [](const UWidget* Widget) { return Widget && (Widget->HasAnyUserFocus() || Widget->HasFocusedDescendants()); };
+	for (UCommonButtonBase* Control : {Btn_Craft.Get(), Btn_Weapon.Get(), Btn_Armor.Get(), Btn_Head.Get(), Btn_Torso.Get(),
+		Btn_Arms.Get(), Btn_Legs.Get(), Btn_SlotWeapon.Get(), Btn_InfoSpec.Get(), Btn_InfoSet.Get(), Btn_InfoMaterial.Get()})
+		if (Focused(Control))
+		{
+			FFocusReturn Focus;
+			Focus.Control = Control;
+			return Focus;
+		}
+	switch (Category)
+	{
+	case 0:
+		return RememberFocus(EFocusList::Crafting, Entries.IndexOfByPredicate([this](const UKnightMaintenanceEntryWidget* Row)
+			{ return Row && Row->GetRecipe() == SelectedRecipe; }));
+	case 1:
+		return RememberFocus(EFocusList::Enhancement, EnhancementWeaponRows.IndexOfByKey(EnhancementTargetButton.Get()));
+	case 2:
+		return RememberFocus(EFocusList::Equipment, MainEquipmentSlotTags().IndexOfByKey(SelectedEquipmentSlot));
+	case 3:
+	{
+		const FFocusReturn Item = RememberFocus(EFocusList::SocketItems);
+		return Item.Index != INDEX_NONE ? Item : RememberFocus(EFocusList::SocketSlots, SelectedSocketSlot);
+	}
+	default:
+		return {};
+	}
+}
+
+void UKnightMaintenanceWidget::RestoreFocus(const FFocusReturn& Return)
+{
+	const auto CanFocus = [](const UWidget* Widget)
+	{
+		if (!Widget || !Widget->IsVisible() || !Widget->GetIsEnabled()) return false;
+		const UCommonButtonBase* Button = Cast<UCommonButtonBase>(Widget);
+		return !Button || (Button->GetIsFocusable() && Button->IsInteractionEnabled() && !Button->GetLocked());
+	};
+	if (UWidget* Control = Return.Control.Get(); CanFocus(Control))
+	{
+		Control->SetUserFocus(GetOwningPlayer());
+		return;
+	}
+	TArray<FFocusRow> Rows;
+	UScrollBox* Scroll = GetFocusRows(Return.List, Rows);
+	if (Scroll) Scroll->SetScrollOffset(Return.Scroll);
+	if (Return.Index == INDEX_NONE || (HasOpenDialog() && Return.List != EFocusList::Picker)) return;
+
+	int32 Best = INDEX_NONE;
+	for (int32 Index = 0; Index < Rows.Num(); ++Index)
+	{
+		if (!CanFocus(Rows[Index].Button)) continue;
+		if (!Return.Id.IsNone() && Rows[Index].Id == Return.Id) { Best = Index; break; }
+		if (Best == INDEX_NONE || FMath::Abs(Index - Return.Index) < FMath::Abs(Best - Return.Index)) Best = Index;
+	}
+	if (Rows.IsValidIndex(Best))
+	{
+		UCommonButtonBase* Button = Rows[Best].Button;
+		Button->SetUserFocus(GetOwningPlayer());
+		if (Scroll)
+		{
+			// Preserve the old viewport, moving only enough to reveal an entry that moved outside it.
+			Scroll->ScrollWidgetIntoView(Button, false, EDescendantScrollDestination::IntoView);
+		}
+		return;
+	}
+	if (Return.List == EFocusList::SocketItems)
+	{
+		RestoreFocus(RememberFocus(EFocusList::SocketSlots, FMath::Max(0, SelectedSocketSlot)));
+		return;
+	}
+	UWidget* Fallback = Return.List == EFocusList::Picker ? Btn_ConfirmCancel.Get() : GetFocusButton();
+	if (CanFocus(Fallback)) Fallback->SetUserFocus(GetOwningPlayer());
+	else SetUserFocus(GetOwningPlayer());
+}
+
+void UKnightMaintenanceWidget::ShowConfirm(bool bShow, bool bRestoreFocus)
 {
 	if (!Panel_Confirm) return;
 	// The full-screen input shield is separate from the centered orange dialog frame.
 	if (UImage* Dim = WidgetTree ? Cast<UImage>(WidgetTree->FindWidget(TEXT("Img_ConfirmDim"))) : nullptr)
 		Dim->SetColorAndOpacity(KnightMaintenancePresentation::ModalBackdrop);
 	const bool bWasShown = Panel_Confirm->IsVisible();
+	if (bShow && !bWasShown)
+	{
+		DialogFocus = RememberDialogFocus();
+		if (UPanelWidget* Root = Panel_Confirm->GetParent())
+			for (UWidget* Child : Root->GetAllChildren())
+				if (Child != Panel_Confirm)
+				{
+					ConfirmBlockedWidgets.Add(Child, Child->GetIsEnabled());
+					Child->SetIsEnabled(false);
+				}
+	}
 	Panel_Confirm->SetVisibility(bShow ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	if (!bShow)
+	{
+		for (const auto& Entry : ConfirmBlockedWidgets)
+			if (UWidget* Widget = Entry.Key.Get()) Widget->SetIsEnabled(Entry.Value);
+		ConfirmBlockedWidgets.Reset();
+	}
 	OnDialogVisibilityChanged.ExecuteIfBound();
 	if (bShow)
 	{
@@ -2322,10 +2478,47 @@ void UKnightMaintenanceWidget::ShowConfirm(bool bShow)
 		return;
 	}
 	if (!bWasShown) return;
-	// 포커스 복원: 요청한 줄, 없으면 실행 버튼.
-	for (UKnightMaintenanceEntryWidget* Entry : Entries)
-		if (Entry && Entry->GetPart() == SelectedPart && Entry->GetRecipe() == SelectedRecipe) { Entry->SetFocus(); return; }
-	if (Btn_Execute && Btn_Execute->IsVisible()) Btn_Execute->SetFocus();
+	PendingConfirm = {};
+	const FFocusReturn Focus = DialogFocus;
+	DialogFocus = {};
+	if (bRestoreFocus) RestoreFocus(Focus);
+}
+
+void UKnightMaintenanceWidget::ShowActionConfirmation(FPendingConfirm Action, const FText& Title, const FText& Body, const FText& Label)
+{
+	if (!Panel_Confirm || !Btn_ConfirmOk || !Btn_ConfirmCancel) return;
+	PendingConfirm = Action;
+	if (Txt_ConfirmTitle) Txt_ConfirmTitle->SetText(Title);
+	if (Txt_ConfirmBody) Txt_ConfirmBody->SetText(Body);
+	SetButtonLabel(Btn_ConfirmOk, Label);
+	SetButtonLabel(Btn_ConfirmCancel, LOCTEXT("MaintenanceActionCancel", "취소"));
+	SetButtonLocked(Btn_ConfirmOk, false, FText::GetEmpty());
+	ShowConfirm(true);
+}
+
+void UKnightMaintenanceWidget::AcceptActionConfirmation()
+{
+	const FPendingConfirm Action = PendingConfirm;
+	const FFocusReturn Focus = DialogFocus;
+	ShowConfirm(false, false);
+	switch (Action.Action)
+	{
+	case EConfirmAction::Craft:
+		if (Category == 0 && SelectedRecipe && SelectedRecipe->GetPrimaryAssetId() == Action.Item) ExecuteSelection();
+		break;
+	case EConfirmAction::Upgrade:
+		if (EnhancementTargetId == Action.Item && EnhancementQuotedLevel == Action.Index) RequestWeaponUpgrade();
+		break;
+	case EConfirmAction::EquipSocket:
+		if (SelectedSocketSlot == Action.Index && SelectedSocketAssignmentId == Action.Assignment
+			&& SelectedSocketCandidateId == Action.Item) RequestSocketEquip();
+		break;
+	case EConfirmAction::UnequipSocket:
+		if (SelectedSocketSlot == Action.Index && SelectedSocketAssignmentId == Action.Assignment) RequestSocketUnequip();
+		break;
+	}
+	if (IsCraftResultOpen()) CraftResultFocus = Focus;
+	else RestoreFocus(Focus);
 }
 
 void UKnightMaintenanceWidget::RequestExecute()
@@ -2347,7 +2540,7 @@ void UKnightMaintenanceWidget::RequestExecute()
 	}
 	if (Category == 3)
 	{
-		RequestSocketEquip();
+		RequestSocketEquip(true);
 		return;
 	}
 	if (bBusy || !SelectedPart) return;
@@ -2366,7 +2559,7 @@ void UKnightMaintenanceWidget::RequestExecute()
 	}
 	SetButtonLabel(Btn_ConfirmOk, LOCTEXT("CraftConfirmExecute", "제작"));
 	SetButtonLabel(Btn_ConfirmCancel, LOCTEXT("CraftConfirmCancel", "취소"));
-	// 제작만 확인 (재료 소모). 장착·해제는 바로 실행.
+	SetButtonLocked(Btn_ConfirmOk, false, FText::GetEmpty());
 	TArray<FText> Costs;
 	for (const FknightItemCost& Cost : SelectedRecipe->Costs)
 		if (Cost.Item) Costs.Add(FText::Format(LOCTEXT("ConfirmCost", "{0} {1}개"), Cost.Item->DisplayName, Cost.Count));
@@ -2377,6 +2570,7 @@ void UKnightMaintenanceWidget::RequestExecute()
 			? LOCTEXT("ConfirmBodyFree", "재료 없이 제작합니다.")
 			: FText::Format(LOCTEXT("ConfirmBody", "재료를 사용해 제작합니다.\n{0}"), FText::Join(LOCTEXT("CostSeparator", ", "), Costs)));
 	}
+	PendingConfirm = {EConfirmAction::Craft, SelectedRecipe->GetPrimaryAssetId()};
 	ShowConfirm(true);
 }
 
@@ -2543,7 +2737,7 @@ void UKnightMaintenanceWidget::RefreshWeaponUpgradePanel()
 		|| !bComplete || Quote.Availability != EKnightWeaponUpgradeAvailability::Ready, Reason);
 }
 
-void UKnightMaintenanceWidget::RequestWeaponUpgrade()
+void UKnightMaintenanceWidget::RequestWeaponUpgrade(bool bShowConfirmation)
 {
 	if (!CanUseMaintenance()) return;
 	if (IsTransitionActive()) return;
@@ -2563,6 +2757,14 @@ void UKnightMaintenanceWidget::RequestWeaponUpgrade()
 	{
 		UpgradeResultMessage = LOCTEXT("UpgradePreconditionFailed", "강화 요청 불가: 대상, 보유량 또는 저장 상태를 확인하세요.");
 		RefreshEnhancementDetails();
+		return;
+	}
+	if (bShowConfirmation)
+	{
+		ShowActionConfirmation({EConfirmAction::Upgrade, EnhancementTargetId, {}, Quote.CurrentLevel},
+			LOCTEXT("UpgradeActionConfirm", "무기 강화"),
+			FText::Format(LOCTEXT("UpgradeActionConfirmBody", "{0} +{1} 강화를 시도하시겠습니까?"),
+				Weapon->DisplayName, Quote.CurrentLevel + 1), LOCTEXT("UpgradeActionConfirmOk", "강화"));
 		return;
 	}
 	bBusy = true;
