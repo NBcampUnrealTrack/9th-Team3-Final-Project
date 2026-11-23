@@ -16,6 +16,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
 #include "knightPerfCounters.h"
@@ -39,6 +40,37 @@ UknightMeleeTraceComponent::UknightMeleeTraceComponent()
 	HitObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_PhysicsBody));
 	HitObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_Destructible));
 }
+
+#if WITH_EDITOR
+void UknightMeleeTraceComponent::PrepareSwingTrailForEditorPlay() const
+{
+	if (!SwingTrail)
+	{
+		return;
+	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(UknightMeleeTraceComponent::PrepareSwingTrailForEditorPlay);
+
+	UNiagaraSystem* InitialTrail = SwingTrail;
+	if (bUseStanceTrailVariation && TwoHandedSwingTrail)
+	{
+		const UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+		if (ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded))
+		{
+			InitialTrail = TwoHandedSwingTrail;
+		}
+	}
+
+	// Uncooked systems can defer their compile request until the notify activates them.
+	// Submit only pending requests for the initial swing. Niagara owns the jobs.
+	for (UNiagaraSystem* System : { InitialTrail, bEnableRefractionTrail ? RefractionTrail.Get() : nullptr })
+	{
+		if (System && System->NeedsRequestCompile())
+		{
+			System->RequestCompile(false);
+		}
+	}
+}
+#endif
 
 void UknightMeleeTraceComponent::BeginTrace(const FknightMeleeTraceParams& Params)
 {
@@ -101,6 +133,7 @@ void UknightMeleeTraceComponent::StartSwingTrail(FActiveTrace& Trace) const
 	{
 		return;
 	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(UknightMeleeTraceComponent::StartSwingTrail);
 	const FVector BladeDir = Blade / Length;
 
 	UNiagaraSystem* TrailAsset = SwingTrail;
