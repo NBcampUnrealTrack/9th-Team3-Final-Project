@@ -178,6 +178,16 @@ struct KNIGHT_API FknightChargeGatherSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Core", meta=(ClampMin=0, Units="cm"))
 	float CoreForward = 350.f;
 
+	/** 비우면 기존처럼 카메라 방향으로 CoreForward 이동한다. 지정하면 구체와 결정 아지랑이를 같은 월드 위치에 둔다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Core")
+	FName CoreAnchorSocket = NAME_None;
+
+	/** 코어 소켓 위 높이. 본 회전에 영향받지 않는 월드 Z 오프셋이다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Core", meta=(Units="cm"))
+	float CoreAnchorHeight = 0.f;
+
+	FVector ResolveCoreAnchor(const USkeletalMeshComponent& Mesh, FName GatherSocket) const;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Core")
 	TObjectPtr<UMaterialInterface> RingMaterial;
 
@@ -258,6 +268,10 @@ struct KNIGHT_API FknightChargeGatherSettings
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vein", meta=(ClampMin=0))
 	float VeinGlow = 1.f;
+
+	/** 지정하면 약점 노출 동안만 이 소켓 주위에 혈관 빛을 낸다. 비우면 기존의 충전 진행률을 따른다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vein")
+	FName VeinSocket = NAME_None;
 
 	/** 박동 빠르기(Hz, 처음 → 끝). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Vein")
@@ -359,6 +373,7 @@ public:
 	void Initialize(USkeletalMeshComponent* InMesh, FName InSocket, const FknightChargeGatherSettings& InSettings);
 
 	void SetProgress(float InProgress);
+	void SetVeinCueActive(bool bActive) { bVeinCueActive = bActive; }
 
 	/**
 	 * 기운이 끌려 나올 바위를 직접 정한다. BeginPlay가 RockRadius 안에서 찾은 목록을 대신한다(결정 거두기: 아직 거두지 않은 결정만).
@@ -491,6 +506,7 @@ private:
 	FName Socket;
 
 	float Progress = 0.f;
+	bool bVeinCueActive = false;
 	float SinceProgress = 0.f;
 	bool bReleased = false;
 	float ReleaseAge = 0.f;
