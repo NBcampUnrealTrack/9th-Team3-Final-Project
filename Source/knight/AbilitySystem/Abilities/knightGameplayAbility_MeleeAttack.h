@@ -12,6 +12,25 @@ class ACharacter;
 class UAnimMontage;
 class UNiagaraSystem;
 
+/** 앞 공격 위치에 맞춘 이음 몽타주 한 칸(UknightGameplayAbility_MeleeAttack::LinkedMontages). */
+USTRUCT(BlueprintType)
+struct FknightLinkedAttackMontage
+{
+	GENERATED_BODY()
+
+	/** 앞 공격 몽타주 위치(몽타주 초)가 이 값 이하일 때 이 칸을 쓴다. */
+	UPROPERTY(EditAnywhere, Category="Link", meta=(ClampMin=0, Units="s"))
+	float FromPositionMax = 1.5f;
+
+	/** 양손 스탠스 이음 몽타주. 비어 있으면 AttackMontage. */
+	UPROPERTY(EditAnywhere, Category="Link")
+	TObjectPtr<UAnimMontage> Montage;
+
+	/** 한손 스탠스 이음 몽타주. 비어 있으면 OneHandedAttackMontage. */
+	UPROPERTY(EditAnywhere, Category="Link")
+	TObjectPtr<UAnimMontage> OneHandedMontage;
+};
+
 /**
  * One melee attack: plays a montage, and turns every Event.Melee.Hit from the weapon trace into a
  * resolved hit through UknightCombatLibrary::ApplyMeleeHit.
@@ -86,6 +105,23 @@ protected:
 	/** 한손 스탠스용 RandomAttackMontages. 비어 있으면 RandomAttackMontages, 그것도 비면 OneHandedAttackMontage. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
 	TArray<TObjectPtr<UAnimMontage>> OneHandedRandomAttackMontages;
+
+	/**
+	 * 앞 공격에서 이어질 때의 몽타주(이음 애니). 이 공격이 발동하는 순간 LinkFromMontages 중 하나가 아직 재생 중이면
+	 * (블렌드 아웃 중 포함) 그 위치에 맞는 LinkedMontages 항목의 몽타주를 AttackMontage·OneHandedAttackMontage 대신 쓴다.
+	 * 예: 1타 = 4타(AM_Knight_Attack_4_Slam03·AM_Knight_1H_Attack_4)를 끊고 이어질 때, 4타가 끊기는 자세에서 1타로 섞는 몽타주.
+	 * 이음 몽타주는 원래 몽타주와 길이·노티파이가 같고 앞부분 자세만 다르다. 비우면 지금과 같다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Link")
+	TArray<TObjectPtr<UAnimMontage>> LinkFromMontages;
+
+	/**
+	 * 앞 공격 몽타주 위치별 이음 몽타주. 위에서부터 앞 공격 위치(몽타주 초)가 FromPositionMax 이하인 첫 항목을 쓴다.
+	 * 이음 애니는 앞 공격의 한 자세에서 시작하므로, 끊기는 위치가 여러 곳이면(예: 양손 4타는 미리 누르면 1.36, 후딜 끝에 누르면 1.62)
+	 * 그 자세마다 항목을 둔다. 맞는 항목이 없으면(한참 뒤에 누름) 원래 몽타주. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Link")
+	TArray<FknightLinkedAttackMontage> LinkedMontages;
 
 	/**
 	 * 개발용(모션 전시 맵 콤보 비교). 켜면 무작위 목록(RandomAttackMontages·OneHandedRandomAttackMontages)은
@@ -407,6 +443,10 @@ private:
 	/** 이번 발동에 무작위 목록(RandomAttackMontages)에서 고른 몽타주와 고른 적이 있는지. 발동할 때 지운다. */
 	mutable TWeakObjectPtr<UAnimMontage> ChosenRandomMontage;
 	mutable bool bRandomMontageChosen = false;
+	/** 이번 발동에 쓸 LinkedMontages 번호(발동 순간에 정한다). 이어지지 않았으면 INDEX_NONE. */
+	int32 LinkedMontageIndex = INDEX_NONE;
+	/** LinkFromMontages 중 재생 중(블렌드 아웃 포함)인 것의 위치로 LinkedMontages 번호를 고른다. 없으면 INDEX_NONE. */
+	int32 FindLinkedMontageIndex() const;
 	/** 바로 앞 발동에 고른 몽타주. 같은 것이 연달아 나오지 않게 한다. */
 	mutable TWeakObjectPtr<UAnimMontage> LastRandomMontage;
 	/** 이번 발동에 HitCueTag를 이미 실행했는지. 여러 부위·여러 적을 맞혀도 한 번만 나오게 한다. 발동할 때 지운다. */

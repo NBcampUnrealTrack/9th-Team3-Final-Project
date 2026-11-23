@@ -141,6 +141,14 @@ public:
 	 */
 	bool IsAttackRecoveryDashOnly() const;
 
+	/**
+	 * 공격 후딜이 끝났을 때 공격 전부터 누르고 있던 방향키로도 이동 캔슬할 수 있는지.
+	 * bHeldMoveCancelsAttackRecovery가 켜져 있고 콤보 창(Window.Combo)이 닫혀 있을 때 true.
+	 * 콤보 창 안에서는 새로 누른 방향키만 끊는다(방향키를 누른 채 콤보를 이어 눌러도 끊기지 않게).
+	 * 근접 공격(CheckMoveCancel)·차지 해방(CheckReleaseMoveCancel)이 쓴다.
+	 */
+	bool CanHeldMoveCancelAttack() const;
+
 	/** 지금 후딜이라 다음 공격도 막혀 있는지(퀵스텝만 되는 후딜이면서 bAttacksCancelAttackRecovery가 꺼져 있을 때). */
 	bool IsAttackRecoveryBlockingAttacks() const { return !bAttacksCancelAttackRecovery && IsAttackRecoveryDashOnly(); }
 
@@ -310,6 +318,14 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Attack")
 	bool bOnlyComboStepsInComboWindow = true;
+
+	/**
+	 * 공격 후딜이 끝났을 때 방향키를 누르고 있으면 바로 이동한다(공격 전부터 누르고 있던 방향키도).
+	 * 끄면 예전처럼 새로 누른 방향키만 공격을 끊는다(누르고 있었다면 다시 눌러야 함).
+	 * 콤보 창(Window.Combo)이 열려 있는 동안은 켜져 있어도 새로 누른 방향키만 끊는다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Attack")
+	bool bHeldMoveCancelsAttackRecovery = true;
 
 	/** Window.Cancel 태그 수가 늘 때(창이 열릴 때) 시각을 기록한다. */
 	void HandleCancelWindowChanged(const FGameplayTag Tag, int32 NewCount);
