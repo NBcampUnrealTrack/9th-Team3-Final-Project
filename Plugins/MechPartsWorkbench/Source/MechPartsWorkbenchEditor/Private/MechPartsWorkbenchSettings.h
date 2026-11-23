@@ -79,8 +79,9 @@ public:
 	/**
 	 * (2026-10-13) '원본을 부위별로 나누기'에서 부위가 시작되는 뼈(이 뼈와 그 아래 전부). 삼각형마다 가장 많이 따라가는 부위로 나눈다.
 	 * 어느 목록에도 안 걸리는 뼈(골반·척추·목 등)는 몸통이 된다. 기본값은 Config/DefaultEditorPerProjectUserSettings.ini
-	 * (나이트: 머리 neck_01, 팔 clavicle_l / clavicle_r, 다리 thigh_l / thigh_r). 바꾸면 다시 나눠야 반영된다.
-	 * 팔을 쇄골부터 잡은 이유: 풀암 파츠가 어깨까지 덮는 경우가 많아서. 가슴은 RegionArmSplitRatio로 몸통에 남긴다.
+	 * (나이트: 머리 neck_01, 팔 upperarm_l / upperarm_r, 다리 thigh_l / thigh_r). 바꾸면 다시 나눠야 반영된다.
+	 * 처음엔 풀암 파츠가 어깨까지 덮는 경우가 많다고 보고 팔을 쇄골부터 잡았다. 그러면 풀암 파츠를 입었을 때 어깨판과
+	 * 등 일부까지 같이 숨어서, 뒤 위(플레이어 카메라)에서 몸 안쪽이 보였다(#697) → 위팔부터로 바꿔 쇄골 쪽은 몸통에 남긴다.
 	 * (10-13 2차) 머리를 head로 잡았더니 머리 삼각형이 517개뿐이었다(나이트 머리는 head 뼈를 거의 따라가지 않음) → neck_01로.
 	 * 그래도 얼굴이 가슴 뼈를 따라가는 부분은 RegionHeadCaptureRadius로 머리에 넣는다.
 	 */
@@ -104,6 +105,8 @@ public:
 	 * 이 비율보다 몸 쪽이면 몸통에 남긴다. 기본 0.5.
 	 * 나이트는 가슴판 절반이 쇄골을 따라가서, 0이면(가중치만으로 나누면) 팔을 숨길 때 가슴 절반이 같이 사라진다.
 	 * 어깨가 덜 빠지면 낮추고(0.3), 가슴이 아직 빠지면 올린다(0.7). 바꾸면 다시 나눠야 반영된다.
+	 * 팔 시작 뼈를 위팔로 둔 지금은 0(Config/DefaultEditorPerProjectUserSettings.ini): 쇄골은 통째로 몸통이고,
+	 * 0.5로 두면 위팔 윗부분이 몸통에 남아 풀암 파츠 안에서 기사 팔이 비친다.
 	 */
 	UPROPERTY(config, EditAnywhere, Category="Body Regions", meta=(ClampMin="0", ClampMax="1"))
 	float RegionArmSplitRatio = 0.5f;
