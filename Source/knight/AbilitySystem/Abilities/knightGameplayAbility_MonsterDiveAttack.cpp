@@ -30,6 +30,12 @@ namespace knightMonsterDive
 	constexpr float TickInterval = 1.f / 60.f;
 	/** 반복 작업의 횟수 상한. 실제로는 결과 몽타주가 끝날 때 작업을 끝낸다. */
 	constexpr int32 MaxTicks = 100000;
+
+	/** 몸의 도착점에서 머리까지의 구간을 예고 그림자로 덮는다. 실제 판정은 움직이는 머리 소켓을 따른다. */
+	FVector LandingCueCenter(const FVector& Start, const FVector& Direction, float Distance, float HeadReach)
+	{
+		return Start + Direction * (Distance + HeadReach * 0.5f);
+	}
 }
 
 UknightGameplayAbility_MonsterDiveAttack::UknightGameplayAbility_MonsterDiveAttack(const FObjectInitializer& ObjectInitializer)
@@ -60,6 +66,7 @@ void UknightGameplayAbility_MonsterDiveAttack::ActivateAbility(const FGameplayAb
 		return;
 	}
 	HitActors.Reset();
+	LandingCue.Stop();
 	Phase = EPhase::Fold;
 	PhaseTime = 0.f;
 	bConnected = false;
@@ -107,10 +114,24 @@ void UknightGameplayAbility_MonsterDiveAttack::HandleTick(int32 ActionNumber)
 		{
 			StartDive();
 		}
+		else if (Target && LandingCue.IsConfigured())
+		{
+			const FVector Start = Monster->GetActorLocation();
+			const FVector ToTarget = Target->GetActorLocation() - Start;
+			const FVector Direction = ToTarget.GetSafeNormal2D(UE_SMALL_NUMBER, Monster->GetActorForwardVector());
+			const float Distance = FMath::Max(0.f, static_cast<float>(ToTarget.Size2D()) + Overshoot - HeadReach);
+			const FVector Estimate = knightMonsterDive::LandingCueCenter(Start, Direction, Distance, HeadReach);
+			LandingCue.Preview(*Monster, Estimate, Direction, HitRadius, FMath::Clamp(PhaseTime / FoldTime, 0.f, 1.f), DeltaTime);
+		}
+		else
+		{
+			LandingCue.Stop();
+		}
 		return;
 	}
 	if (Phase == EPhase::Dive)
 	{
+		LandingCue.UpdateLocked(HitRadius, FMath::Clamp(PhaseTime / DiveDuration, 0.f, 1.f));
 		DiveEffects.Tick(*Monster, DeltaTime);
 		ApplyHits();
 		if (bParried || PhaseTime >= DiveDuration)
@@ -151,6 +172,14 @@ void UknightGameplayAbility_MonsterDiveAttack::StartDive()
 	DiveTask = Task;
 	Task->ReadyForActivation();
 	DiveEffects.StartDive(*Monster, Direction);
+	if (Target)
+	{
+		LandingCue.Lock(*Monster, knightMonsterDive::LandingCueCenter(Start, Direction, Distance, HeadReach), Direction, HitRadius);
+	}
+	else
+	{
+		LandingCue.Stop();
+	}
 	// 같은 시간 동안 공중 높이에서 바닥 높이로 내려온다.
 	if (UknightMonsterHoverComponent* const Hover = Monster->FindComponentByClass<UknightMonsterHoverComponent>())
 	{
@@ -167,6 +196,7 @@ void UknightGameplayAbility_MonsterDiveAttack::StartDive()
 
 void UknightGameplayAbility_MonsterDiveAttack::FinishDive()
 {
+	LandingCue.Stop();
 	Phase = EPhase::Outcome;
 	ApplyHits();
 	if (ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
@@ -308,6 +338,7 @@ void UknightGameplayAbility_MonsterDiveAttack::EndAbility(const FGameplayAbility
 		TickTask->EndTask();
 	}
 	TickTask.Reset();
+	LandingCue.Stop();
 	DiveEffects.Stop();
 	UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
 	if (ASC && bNoFlinchApplied)

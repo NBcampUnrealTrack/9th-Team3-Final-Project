@@ -3,8 +3,10 @@
 #include "CoreMinimal.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
 #include "Combat/knightCombatTypes.h"
+#include "Monster/knightMonsterLandingCue.h"
 #include "knightGameplayAbility_MonsterGlideAttack.generated.h"
 
+class ACharacter;
 class AknightMonsterCharacterBase;
 class UAbilityTask_Repeat;
 class UAnimMontage;
@@ -158,6 +160,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Glide")
 	TArray<FknightMonsterGlideStrike> EnragedStrikes;
 
+	/** 설정한 활강에만 지면·수면 예고를 표시한다. 어둠 연출 설정과 독립적이다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Landing Cue")
+	FknightMonsterLandingCue LandingCue;
+
 	/** 마지막 찌르기 뒤 탈진 착지로 공중 턴을 끝낸다. 끄면 다시 날아올라 공중 턴을 이어 간다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Land")
 	bool bLand = true;
@@ -274,6 +280,7 @@ private:
 	void StartStrike();
 	void StartLand();
 	void StartRise();
+	void UpdateStrikeLandingCue(ACharacter& Character, const AActor* Target, float DeltaTime);
 	/** Index번째 찌르기. Strikes가 비어 있으면 StrikeMontage 등 단일 값으로 만든다. */
 	FknightMonsterGlideStrike GetStrike(int32 Index) const;
 	/** 다음 찌르기를 등 뒤에서 하려고 어둠 속을 돌고 있어야 하면 true. */
@@ -306,6 +313,7 @@ private:
 	/** 지금(Strike) 또는 다음(Roar·Turn) 찌르기 번호. */
 	int32 StrikeIndex = 0;
 	FknightMonsterGlideStrike CurrentStrike;
+	bool bLandingCueLocked = false;
 	/** 이번 찌르기를 시작한 몽타주 위치(앞부분을 건너뛰면 0보다 크다). */
 	float StrikeStartTime = 0.f;
 	/** 이번 찌르기가 끝나는 시각(StrikeMontage 초). */
