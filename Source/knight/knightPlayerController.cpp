@@ -28,12 +28,19 @@
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerInput.h"
+#include "GameFramework/PawnMovementComponent.h"
 #include "Input/knightInputBufferComponent.h"
 #include "Camera/knightPlayerCameraManager.h"
 #include "Combat/knightGroggyFeedbackComponent.h"
 #include "knightCharacter.h"
 #include "Settings/KnightSettingsWidget.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
+
+namespace
+{
+	constexpr double BossEntranceSkipHoldSeconds = 1.0;
+}
 
 AknightPlayerController::AknightPlayerController()
 {
@@ -154,8 +161,7 @@ void AknightPlayerController::SetupInputComponent()
 
 void AknightPlayerController::ToggleSettings()
 {
-	if (AknightRaidGameMode* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr)
-		if (Raid->SkipBossEntrance() || FPlatformTime::Seconds() < EntranceInputGuardUntil) return;
+	if (bBossEntranceInputBlocked) return;
 	if (!IsLocalController() || !GetWorld()) return;
 	CancelKnockdownPresentation();
 	if (SettingsWidget && SettingsWidget->IsInViewport())
@@ -402,7 +408,7 @@ void AknightPlayerController::GetAudioListenerPosition(FVector& OutLocation, FVe
 void AknightPlayerController::PostProcessInput(const float DeltaTime, const bool bGamePaused)
 {
 	const auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>();
-	if ((SettingsWidget && SettingsWidget->IsInViewport()) || (Tutorial && Tutorial->IsPracticeInputBlocked()))
+	if (bBossEntranceInputBlocked || (SettingsWidget && SettingsWidget->IsInViewport()) || (Tutorial && Tutorial->IsPracticeInputBlocked()))
 	{
 		Super::PostProcessInput(DeltaTime, bGamePaused);
 		return;
@@ -420,24 +426,107 @@ void AknightPlayerController::PostProcessInput(const float DeltaTime, const bool
 	Super::PostProcessInput(DeltaTime, bGamePaused);
 }
 
+void AknightPlayerController::BeginBossEntranceInput()
+{
+	bBossEntranceInputBlocked = true;
+	if (PlayerInput)
+	{
+		// Track keys already held when an overlap starts the cutscene. A repeat
+		// after a flush can otherwise reconstruct the original press.
+		TArray<FKey> Keys;
+		EKeys::GetAllKeys(Keys);
+		for (const FKey& Key : Keys)
+		{
+			const FKeyState* State = PlayerInput->GetKeyState(Key);
+			if (Key.IsDigital() && State && (State->bDown || !State->RawValueAccumulator.IsNearlyZero()))
+			{
+				EntranceConsumedKeys.Add(Key);
+			}
+		}
+	}
+	ResetBossEntranceInput();
+}
+
+void AknightPlayerController::EndBossEntranceInput()
+{
+	ResetBossEntranceInput();
+	bBossEntranceInputBlocked = false;
+}
+
+void AknightPlayerController::FlushPressedKeys()
+{
+	// Viewport focus loss must cancel a hold even if the physical key-up goes elsewhere.
+	EntranceEscapePressedAt.Reset();
+	Super::FlushPressedKeys();
+}
+
+void AknightPlayerController::ResetBossEntranceInput()
+{
+	FlushPressedKeys();
+	if (APawn* ControlledPawn = GetPawn())
+	{
+		ControlledPawn->ConsumeMovementInputVector();
+		if (UPawnMovementComponent* Movement = ControlledPawn->GetMovementComponent())
+		{
+			Movement->StopMovementImmediately();
+		}
+		if (UknightInputBufferComponent* Buffer = ControlledPawn->FindComponentByClass<UknightInputBufferComponent>())
+		{
+			Buffer->ClearBuffer();
+		}
+	}
+}
+
+float AknightPlayerController::GetBossEntranceSkipProgress() const
+{
+	if (!EntranceEscapePressedAt.IsSet()) return 0.f;
+	return FMath::Clamp((FPlatformTime::Seconds() - EntranceEscapePressedAt.GetValue()) / BossEntranceSkipHoldSeconds, 0., 1.);
+}
+
 bool AknightPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
 	if (const auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr; Tutorial && Tutorial->IsPracticeInputBlocked()) return true;
-	AknightRaidGameMode* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
-	const bool bSkipKey = Params.Key == EKeys::Escape || Params.Key == EKeys::Gamepad_FaceButton_Right || Params.Key == EKeys::Gamepad_Special_Right;
-	if (EntranceConsumedKeys.Contains(Params.Key))
+	const FKey& Key = Params.Key;
+	if (bBossEntranceInputBlocked)
 	{
-		if (Params.Event == IE_Released) EntranceConsumedKeys.Remove(Params.Key);
-		return true;
-	}
-	if ((Raid && Raid->IsBossEntranceBlocking()) || (bSkipKey && FPlatformTime::Seconds() < EntranceInputGuardUntil))
-	{
-		if (Params.Event == IE_Pressed)
+		if (Params.Event == IE_Released)
 		{
-			EntranceConsumedKeys.Add(Params.Key);
-			if (bSkipKey && Raid) { Raid->SkipBossEntrance(); EntranceInputGuardUntil = FPlatformTime::Seconds() + .8; }
+			EntranceConsumedKeys.Remove(Key);
+			if (Key == EKeys::Escape) EntranceEscapePressedAt.Reset();
+			// Keep Enhanced Input's key-up and ignored-mapping state in sync.
+			if (PlayerInput) PlayerInput->InputKey(Params);
+		}
+		else if (Key.IsDigital() && (Params.Event == IE_Pressed || Params.Event == IE_Repeat))
+		{
+			EntranceConsumedKeys.Add(Key);
+			if (Params.Event == IE_Pressed)
+			{
+				if (Key == EKeys::Escape && !EntranceEscapePressedAt.IsSet())
+				{
+					EntranceEscapePressedAt = FPlatformTime::Seconds();
+				}
+				else if (Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)
+				{
+					if (auto* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>()) Raid->SkipBossEntrance();
+				}
+			}
 		}
 		return true;
+	}
+	if (EntranceConsumedKeys.Contains(Key))
+	{
+		if (Params.Event == IE_Repeat) return true;
+		if (Params.Event == IE_Released || Params.Event == IE_Pressed)
+		{
+			EntranceConsumedKeys.Remove(Key);
+			// A fresh press can follow a release outside the viewport.
+			if (PlayerInput)
+			{
+				PlayerInput->InputKey(Params.Event == IE_Released ? Params
+					: FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.f));
+			}
+			if (Params.Event == IE_Released) return true;
+		}
 	}
 	return Super::InputKey(Params);
 }

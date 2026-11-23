@@ -1,6 +1,7 @@
 #include "Raid/knightRaidIntroDirector.h"
 #include "Raid/knightRaidIntroDefinition.h"
 #include "Raid/knightRaidIntroLetterbox.h"
+#include "knightPlayerController.h"
 #include "Raid/knightRaidIntroAnimInstance.h"
 #include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidGameMode.h"
@@ -165,9 +166,16 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 	}
 	const double Travel = Definition->bGroundWalk ? FVector::Dist2D(WalkStart, FinalTransform.GetLocation()) : FVector::Dist(WalkStart, FinalTransform.GetLocation());
 	EffectiveWalkCycles = Definition->StrideDistance > 0.f ? Travel / Definition->StrideDistance : 0.f;
-	if (ACharacter* Player = Cast<ACharacter>(InPC.GetPawn())) Player->GetCharacterMovement()->StopMovementImmediately();
-	InPC.GetPawn()->ConsumeMovementInputVector();
 	InPC.SetIgnoreMoveInput(true); InPC.SetIgnoreLookInput(true);
+	if (auto* KnightPC = Cast<AknightPlayerController>(&InPC))
+	{
+		KnightPC->BeginBossEntranceInput();
+	}
+	else
+	{
+		if (ACharacter* Player = Cast<ACharacter>(InPC.GetPawn())) Player->GetCharacterMovement()->StopMovementImmediately();
+		InPC.GetPawn()->ConsumeMovementInputVector();
+	}
 	bSavedCursor = InPC.bShowMouseCursor; InPC.bShowMouseCursor = false;
 	if (UknightAbilitySystemComponent* ASC = Cast<UknightAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(InPC.GetPawn())))
 	{
@@ -238,6 +246,10 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 	if (!bCameraAnchored && !bReturning && Definition->bUseLandingShot && Definition->Flight && Definition->LandingSound)
 		QueueLandingSound();
 	bCameraAnchored = true;
+	const auto* KnightPC = Cast<AknightPlayerController>(PC.Get());
+	const float SkipProgress = KnightPC ? KnightPC->GetBossEntranceSkipProgress() : -1.f;
+	if (!bReturning && SkipProgress >= 1.f) Skip();
+	if (Bars) Bars->SetSkipProgress(bReturning ? -1.f : SkipProgress);
 	AdvancePresentationTime(DeltaSeconds);
 	const float WalkEnd = Definition->CloseDuration + Definition->TravelDuration();
 	if (bReturning)
@@ -678,6 +690,7 @@ void AknightRaidIntroDirector::Stop(bool bResumeCombat)
 	if (PC.IsValid())
 	{
 		PC->SetViewTarget(OriginalView.IsValid() ? OriginalView.Get() : PC->GetPawn());
+		if (auto* KnightPC = Cast<AknightPlayerController>(PC.Get())) KnightPC->EndBossEntranceInput();
 		PC->SetIgnoreMoveInput(false); PC->SetIgnoreLookInput(false); PC->bShowMouseCursor = bSavedCursor;
 	}
 	if (bPlayerBlocked && BlockedPlayerASC.IsValid())

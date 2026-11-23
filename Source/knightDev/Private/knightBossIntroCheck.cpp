@@ -2,6 +2,7 @@
 #if WITH_EDITOR
 #include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -79,6 +80,141 @@ struct FRun
 	bool bCheckedRise = false, bCheckedLanding = false;
 	bool bSentSkip = false;
 	bool bSampledBeforeIntro = false;
+	int32 InputStep = 0;
+	double InputAt = 0.;
+	FVector ReturnedLocation;
+	bool bCapturedHold = false;
+	bool IsInputCheck() const { return Mode == TEXT("InputCheck"); }
+
+	static void SendKey(UGameInstance& Instance, FKey Key, EInputEvent Event)
+	{
+		UGameViewportClient* Viewport = Instance.GetGameViewportClient();
+		const FInputDeviceId Device = FInputDeviceId::CreateFromInternalId(0); // Default keyboard for the isolated Win64 player.
+		Viewport->InputKey(FInputKeyEventArgs::CreateSimulated(Key, Event, Event == IE_Released ? 0.f : 1.f,
+			-1, Device, false, Viewport->Viewport));
+	}
+
+	bool CheckEntranceInput(UWorld& World, AknightPlayerController& Player, AknightRaidGameMode& Raid, AknightRaidGameState& State)
+	{
+		auto Send = [this](FKey Key, EInputEvent Event) { SendKey(*GI.Get(), Key, Event); };
+		const double Now = FPlatformTime::Seconds();
+		const bool bSkip = Round >= 2;
+		const bool bHoldW = Round % 2 != 0;
+		const bool bIntro = Raid.IsBossEntranceBlocking();
+		APawn* Pawn = Player.GetPawn();
+		if (InputStep == 0)
+		{
+			bCapturedHold = false;
+			Report += FString::Printf(TEXT("INPUT round %d skip=%d holdW=%d\n"), Round, bSkip, bHoldW);
+			Check(bIntro && Player.IsMoveInputIgnored() && Player.IsLookInputIgnored(), TEXT("real approach entered cinematic with input blocked"));
+			if (!bHoldW) Send(EKeys::W, IE_Released);
+			InputAt = Now;
+			InputStep = 1;
+		}
+		if (bIntro && InputStep == 1 && Now - InputAt >= .30)
+		{
+			Send(EKeys::Escape, IE_Pressed);
+			Send(EKeys::Escape, IE_Released);
+			InputAt = Now;
+			InputStep = 2;
+		}
+		else if (bIntro && InputStep == 2 && Now - InputAt >= .20)
+		{
+			Check(bIntro && State.IsIntroPlaying() && !World.IsPaused(), TEXT("short Escape tap left cinematic playing"));
+			Send(EKeys::Escape, IE_Pressed);
+			InputAt = Now;
+			InputStep = 3;
+		}
+		else if (bIntro && InputStep == 3 && Now - InputAt >= .5)
+		{
+			const float Progress = Player.GetBossEntranceSkipProgress();
+			Check(Progress >= .4f && Progress < .85f, TEXT("partial hold builds progress without completing"));
+			Send(EKeys::Escape, IE_Released);
+			Check(Player.GetBossEntranceSkipProgress() == 0.f, TEXT("Escape release resets hold progress"));
+			InputAt = Now;
+			InputStep = 4;
+		}
+		else if (bIntro && InputStep == 4 && Now - InputAt >= 1.05)
+		{
+			Check(State.IsIntroPlaying() && State.GetElapsedRaidTime() == 0.f, TEXT("half hold released and did not skip"));
+			if (bSkip)
+			{
+				UE_LOG(LogTemp, Display, TEXT("BossIntroCheck full Escape hold begins round=%d"), Round);
+				Send(EKeys::Escape, IE_Pressed);
+				InputAt = Now;
+			}
+			InputStep = 5;
+		}
+		if (bIntro)
+		{
+			if (bHoldW) Send(EKeys::W, IE_Repeat);
+			if (bSkip && InputStep == 5)
+			{
+				Send(EKeys::Escape, IE_Repeat);
+				if (!bCapturedHold && Now - InputAt >= .44)
+				{
+					bCapturedHold = true;
+					if (Round == 2) FScreenshotRequest::RequestScreenshot(Out / TEXT("EscapeHold.png"), true, false);
+				}
+			}
+			return true;
+		}
+		if (InputStep < 6)
+		{
+			const double HoldToReturn = Now - InputAt;
+			Check(InputStep == 5 && (!bSkip || (HoldToReturn >= 1. && HoldToReturn < 3.)),
+				TEXT("returned only after normal ending or full one-second hold"));
+			if (bSkip) Report += FString::Printf(TEXT("Hold to camera return: %.3fs\n"), HoldToReturn);
+			TArray<UUserWidget*> HUD, Bars;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(&World, HUD, UknightHUDLayout::StaticClass(), false);
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(&World, Bars, UknightRaidIntroLetterbox::StaticClass(), true);
+			const auto* AI = Cast<AAIController>(Boss->GetController());
+			Check(!State.IsIntroPlaying() && Player.GetViewTarget() == Pawn && !Player.IsMoveInputIgnored() && !Player.IsLookInputIgnored()
+				&& !World.IsPaused() && HUD.Num() && HUD[0]->IsVisible() && Bars.IsEmpty() && AI && AI->GetBrainComponent()->IsRunning(),
+				TEXT("camera HUD input and combat AI restored"));
+			ReturnedLocation = Pawn->GetActorLocation();
+			Send(EKeys::RightShift, IE_Pressed);
+			Send(EKeys::RightShift, IE_Released);
+			InputAt = Now;
+			InputStep = 6;
+			return true;
+		}
+		if (InputStep == 6)
+		{
+			if (bHoldW) Send(EKeys::W, IE_Repeat);
+			if (bSkip) Send(EKeys::Escape, IE_Repeat);
+			if (Now - InputAt < .32) return true;
+			const double Distance = FVector::Dist2D(ReturnedLocation, Pawn->GetActorLocation());
+			Report += FString::Printf(TEXT("After unrelated key: displacement %.2f cm, W down=%d\n"), Distance, Player.IsInputKeyDown(EKeys::W));
+			Check(Distance < 3. && !Player.IsInputKeyDown(EKeys::W) && !World.IsPaused(), TEXT("neutral after return and unrelated key, including held repeats"));
+			Check(State.GetElapsedRaidTime() > 0.f && !Raid.TryStartBossEntrance(Trigger.Get(), Cast<AknightCharacter>(Pawn)),
+				TEXT("raid clock starts and approach cannot restart intro"));
+			if (bHoldW) Send(EKeys::W, IE_Released);
+			if (bSkip) Send(EKeys::Escape, IE_Released);
+			Send(EKeys::W, IE_Pressed);
+			InputAt = Now;
+			InputStep = 7;
+			return true;
+		}
+		if (InputStep == 7 && Now - InputAt >= .3)
+		{
+			Check(FVector::Dist2D(ReturnedLocation, Pawn->GetActorLocation()) > 20., TEXT("new W press restored movement"));
+			Send(EKeys::W, IE_Released);
+			Send(EKeys::Escape, IE_Pressed);
+			Send(EKeys::Escape, IE_Released);
+			InputAt = Now;
+			InputStep = 8;
+		}
+		if (InputStep == 8 && Now - InputAt >= .3)
+		{
+			Check(World.IsPaused(), TEXT("fresh Escape press opens normal pause"));
+			if (++Round == 4) return Finish();
+			InputStep = 0;
+			Raid.RequestReturnToLobby();
+			Step = 5;
+		}
+		return true;
+	}
 	bool ExpectsAutomaticEntrance() const
 	{
 		return Quest == TEXT("Quest_0001") || Quest == TEXT("Quest_Janyeol_Hard")
@@ -782,7 +918,11 @@ struct FRun
 					Direction.Z = 0;
 				}
 				else PC->SetControlRotation(Direction.Rotation());
-				PC->GetPawn()->AddMovementInput(Direction.GetSafeNormal());
+				if (IsInputCheck())
+				{
+					if (!PC->IsInputKeyDown(EKeys::W)) SendKey(*GI.Get(), EKeys::W, IE_Pressed);
+				}
+				else PC->GetPawn()->AddMovementInput(Direction.GetSafeNormal());
 				return true;
 			}
 		}
@@ -791,6 +931,11 @@ struct FRun
 			if(!PC||!GM||!GM->GetBossEntrance()||!GS||!GS->IsIntroPlaying())return true;
 			if(auto* Loading=GI->GetSubsystem<ULoadingScreenManager>(); Loading&&Loading->GetLoadingScreenDisplayStatus())return true;
 			Boss=GM->GetTargetMonsters()[0]; Final=GM->GetBossEntrance()->GetCombatTransform();
+			if (IsInputCheck())
+			{
+				Step=40;
+				return CheckEntranceInput(*W, *PC, *GM, *GS);
+			}
 			if (Mode == TEXT("LandingCheck"))
 			{
 				LandingVoices.Reset();
@@ -958,11 +1103,12 @@ struct FRun
 				{
 					bSentSkip=true;
 					Report += FString::Printf(TEXT("SKIP round=%d actualTime=%.3f airFraction=%.4f root=%s\n"),Round,T,AirTime,*Boss->GetActorLocation().ToString());
-					const FKey Key=Round==3?EKeys::Gamepad_FaceButton_Right:EKeys::Escape;
-					// Controller key dispatch is intentionally identified separately from physical Slate/device operation.
-					PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Pressed,1.f));
-					PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Repeat,1.f));
-					PC->InputKey(FInputKeyEventArgs::CreateSimulated(Key,IE_Released,0.f));
+					if (Round == 3)
+					{
+						PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Gamepad_FaceButton_Right, IE_Pressed, 1.f));
+						PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Gamepad_FaceButton_Right, IE_Released, 0.f));
+					}
+					else GM->SkipBossEntrance(); // Skip on the sampled frame. InputCheck covers the Escape hold.
 					if (Mode == TEXT("LandingCheck"))
 					{
 						const auto* AI = Cast<AAIController>(Boss->GetController());
@@ -1120,6 +1266,7 @@ struct FRun
 			}
 			GM->RequestReturnToLobby();Step=5;return true;
 		}
+		if(Step==40 && PC && PC->GetPawn() && GM && GS) return CheckEntranceInput(*W, *PC, *GM, *GS);
 		if(Step==5)
 		{
 			if(GM||F->GetCurrentFlowState()!=EKnightFlowState::MainMenu)return true;
