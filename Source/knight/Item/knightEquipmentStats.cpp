@@ -141,6 +141,21 @@ FknightEquipmentStats knightEquipmentStats::Calculate(const FLoadout& Loadout, c
 			}
 		}
 	}
+	// 기본 몸체 효과: 출격 때 DA_Knight_AbilitySet이 거는 지속 효과(기본 방어력 등)를 정비소 숫자에도 더한다.
+	if (Catalog)
+	{
+		for (const TSubclassOf<UGameplayEffect>& EffectClass : Catalog->BaseStatEffects)
+		{
+			const UGameplayEffect* Effect = EffectClass ? EffectClass->GetDefaultObject<UGameplayEffect>() : nullptr;
+			if (!Effect || Effect->DurationPolicy != EGameplayEffectDurationType::Infinite) continue;
+			for (const FGameplayModifierInfo& Mod : Effect->Modifiers)
+			{
+				float Magnitude = 0.f;
+				if (Mod.ModifierMagnitude.GetStaticMagnitudeIfPossible(1.f, Magnitude))
+					AddMod(Aggregators, Mod.Attribute, Mod.ModifierOp, Magnitude);
+			}
+		}
+	}
 	if (Catalog)
 	{
 		for (const UknightEquipmentSetDefinition* Set : Catalog->Sets)

@@ -85,6 +85,15 @@ public:
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Maintenance")
 	TObjectPtr<const UknightLoadoutDefinition> DefaultLoadout;
+
+	/**
+	 * 파츠 없이도 붙는 기본 몸체 효과. 정비소 능력치에 더한다(예: GE_Knight_BaseStats의 기본 방어력).
+	 * 나이트 기본 어빌리티 세트(DA_Knight_AbilitySet)의 Granted Gameplay Effects와 같은 GE를 넣는다.
+	 * 어빌리티 세트를 직접 읽지 않는 이유: 세트가 GA와 몽타주를 끌고 와서 위 DefaultLoadout 설명처럼 정비소 첫 진입이 멈춘다.
+	 * 지속(Infinite) 효과의 고정 수치만 더한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Maintenance")
+	TArray<TSubclassOf<class UGameplayEffect>> BaseStatEffects;
 };
 
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Knight Equipment"))
