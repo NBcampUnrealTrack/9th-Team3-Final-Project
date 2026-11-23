@@ -684,6 +684,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0))
 	float MonsterPartDamage = 400.f;
 
+	/** 시전 중인 결정 거두기에 적중하면 즉시 분노를 끊고, 평소에는 강인도 피해를 준다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion")
+	bool bInstantBreakEnrageOnlyWhenAbsorbing = false;
+
+	/** 일반 폭발이 깎는 최대 강인도 비율. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0, ClampMax=1, EditCondition="bInstantBreakEnrageOnlyWhenAbsorbing"))
+	float MonsterPoiseDamageRatio = 0.45f;
+
 	/**
 	 * 터질 때 바위 대신 꺼내 튕겨 내는 조각 메시. 조각의 피벗은 바위 메시 원점과 같아서, 바위 자리에 그대로 두면 원래 바위 모양이 된다.
 	 * 조각은 터지는 순간의 바위 재질(빛나는 균열)을 이어받아 ChunkGlowTime 동안 빛이 꺼지고, 바닥에 떨어진 뒤 ChunkLifetime 동안 머문 후 ChunkShrinkTime에 걸쳐 스르르 가라앉으며 사라진다.

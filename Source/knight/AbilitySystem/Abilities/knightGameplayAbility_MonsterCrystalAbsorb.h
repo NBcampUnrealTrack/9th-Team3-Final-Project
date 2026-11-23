@@ -43,6 +43,9 @@ class KNIGHT_API UknightGameplayAbility_MonsterCrystalAbsorb : public UknightGam
 public:
 	UknightGameplayAbility_MonsterCrystalAbsorb(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	/** 발동부터 방출 직전까지 결정 폭발로 시전을 끊을 수 있다. */
+	bool IsVulnerableToCrystalExplosion() const { return IsActive() && !bBlasted; }
+
 	virtual float GetSelectionWeight(const FknightMonsterAttackContext& Context) const override;
 	virtual float GetCooldownRemaining(double WorldTime) const override;
 	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

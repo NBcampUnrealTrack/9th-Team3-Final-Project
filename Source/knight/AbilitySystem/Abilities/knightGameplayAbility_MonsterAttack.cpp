@@ -450,10 +450,6 @@ bool UknightGameplayAbility_MonsterAttack::IsBlockedByRock(const AActor& Target)
 	{
 		return false;
 	}
-	for (AknightMonsterCrystal* const Crystal : Covering)
-	{
-		Crystal->Contaminate(Monster);
-	}
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s on %s blocked by %s."), *GetNameSafe(Monster), *GetName(), *Target.GetName(), *GetNameSafe(Covering[0]));
 	return true;
 }
