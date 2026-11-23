@@ -38,6 +38,7 @@ private:
 	float GetRepairHintOpacity(double Now);
 	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> ObjectiveBindings;
 	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> RepairBindings;
+	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> RollBindings;
 	FTimerHandle TutorialTimer;
 	double TunnelHintStart = -1.;
 	double RepairStartTime = -1.0;

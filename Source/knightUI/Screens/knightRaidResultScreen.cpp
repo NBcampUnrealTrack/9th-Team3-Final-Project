@@ -1,4 +1,5 @@
 #include "Screens/knightRaidResultScreen.h"
+#include "Tutorial/KnightTutorialGameMode.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "CommonTextBlock.h"
@@ -253,6 +254,11 @@ FText UknightRaidResultScreen::GetStageName(const FknightRaidResult& Result) con
 {
 	const UGameInstance* const GameInstance = GetGameInstance();
 	const UKnightGameFlowSubsystem* const Flow = GameInstance ? GameInstance->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr;
+	if (const auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
+	{
+		if (const auto* Trainer = Tutorial->GetTrainerDefinition())
+			return FText::Format(LOCTEXT("TutorialTarget", "{0} 토벌"), Trainer->DisplayName);
+	}
 	FKnightStageDefinition Stage;
 	if (Flow && !Result.StageId.IsNone() && Flow->FindStageDefinition(Result.StageId, Stage) && !Stage.DisplayName.IsEmpty())
 	{

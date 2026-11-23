@@ -2,6 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
 #include "knight.h"
 #include "TimerManager.h"
 #include "AIController.h"
@@ -21,7 +22,7 @@
 
 namespace knightTutorialMonsterTags
 {
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_LastStand, "State.Monster.LastStand", "Monster health cannot drop below 1 (tutorial finish).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_LastStand, "State.Monster.LastStand", "Defer tutorial death until the finishing strike.");
 }
 
 namespace
@@ -106,7 +107,6 @@ void UknightTutorialMonsterComponent::EndPlay(const EEndPlayReason::Type EndPlay
 	{
 		ASC->AbilityActivatedCallbacks.Remove(ActivatedHandle);
 		ASC->OnAbilityEnded.Remove(EndedHandle);
-		ASC->OnGameplayEffectAppliedDelegateToSelf.Remove(EffectAppliedHandle);
 		if (FGameplayEventMulticastDelegate* const Parried = ASC->GenericGameplayEventCallbacks.Find(knightGameplayTags::Event_Parried))
 		{
 			Parried->Remove(ParriedHandle);
@@ -130,7 +130,6 @@ void UknightTutorialMonsterComponent::TickComponent(float DeltaTime, ELevelTick 
 	{
 		ActivatedHandle = ASC->AbilityActivatedCallbacks.AddUObject(this, &ThisClass::HandleAbilityActivated);
 		EndedHandle = ASC->OnAbilityEnded.AddUObject(this, &ThisClass::HandleAbilityEnded);
-		EffectAppliedHandle = ASC->OnGameplayEffectAppliedDelegateToSelf.AddUObject(this, &ThisClass::HandleEffectApplied);
 		ParriedHandle = ASC->GenericGameplayEventCallbacks.FindOrAdd(knightGameplayTags::Event_Parried).AddUObject(this, &ThisClass::HandleParried);
 		KnockdownHandle = ASC->RegisterGameplayTagEvent(knightGameplayTags::State_HitReact_Knockdown, EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &ThisClass::HandleKnockdownChanged);
@@ -475,11 +474,16 @@ void UknightTutorialMonsterComponent::EngagePlayer(APawn& Player)
 
 void UknightTutorialMonsterComponent::NotifyResolvedDamage(const FGameplayEffectSpec& Spec, float Damage)
 {
+	if (!bLastStand || bFinishing || Damage <= 0.f) return;
+	const bool bWasExhausted = bExhaustedForFinish;
+	if (!bWasExhausted && !bGuidedPractice && GetASC()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()) <= 0.f)
+	{
+		EnterExhausted();
+	}
 	const APawn* Player = Cast<APawn>(Spec.GetEffectContext().GetOriginalInstigator());
-	if (!bLastStand || bFinishing || Damage <= 0.f || !Player || !Player->IsPlayerControlled()) return;
+	if (!Player || !Player->IsPlayerControlled()) return;
 	const UGameplayAbility* Ability = Spec.GetEffectContext().GetAbilityInstance_NotReplicated();
 	if (!Ability) Ability = Spec.GetEffectContext().GetAbility();
-	const bool bWasExhausted = bExhaustedForFinish;
 	OnResolvedPlayerHit.Broadcast(Ability, Damage);
 	if (bGuidedPractice)
 	{
@@ -497,20 +501,11 @@ void UknightTutorialMonsterComponent::NotifyResolvedDamage(const FGameplayEffect
 		}
 		return;
 	}
-	if (bWasExhausted && (!FinishAbilityClass || (Ability && Ability->IsA(FinishAbilityClass))))
+	if (bWasExhausted && bAcceptFinisher && Ability && Ability->IsA<UknightGameplayAbility_WeaponSkill>() && (!FinishAbilityClass || Ability->IsA(FinishAbilityClass)))
 	{
 		bFinishing = true;
 		TWeakObjectPtr<AActor> Killer = Spec.GetEffectContext().GetOriginalInstigator();
 		GetWorld()->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Killer]() { Finish(Killer.Get()); }));
-	}
-}
-
-void UknightTutorialMonsterComponent::HandleEffectApplied(UAbilitySystemComponent* Source, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle)
-{
-	const UAbilitySystemComponent* ASC = GetASC();
-	if (bLastStand && !bGuidedPractice && !bExhaustedForFinish && ASC && ASC->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()) <= 1.f)
-	{
-		EnterExhausted();
 	}
 }
 
@@ -528,7 +523,15 @@ void UknightTutorialMonsterComponent::EnterExhausted()
 		: (Definition ? Definition->ExhaustEffect : TSubclassOf<UGameplayEffect>());
 	if (Effect)
 	{
-		ASC->ApplyGameplayEffectToSelf(Effect->GetDefaultObject<UGameplayEffect>(), 1.f, ASC->MakeEffectContext());
+		SetAIEnabled(false);
+		const FGameplayTagContainer Reactions(knightGameplayTags::Ability_HitReact);
+		ASC->RemoveActiveGameplayEffectBySourceEffect(Effect, ASC);
+		ASC->CancelAbilities(&Reactions);
+		FGameplayEffectSpec Exhaust(Effect->GetDefaultObject<UGameplayEffect>(), ASC->MakeEffectContext(), 1.f);
+		Exhaust.SetDuration(UGameplayEffect::INFINITE_DURATION, true);
+		ASC->ApplyGameplayEffectSpecToSelf(Exhaust);
+		// The exhaustion reaction is active. Later hits must not replace its down loop.
+		ASC->BlockAbilitiesWithTags(Reactions);
 	}
 	UE_LOG(LogknightAI, Log, TEXT("%s: tutorial last stand -> exhausted (effect %s)."), *Monster->GetName(), *GetNameSafe(Effect));
 	OnExhausted.Broadcast();
@@ -541,6 +544,7 @@ void UknightTutorialMonsterComponent::Finish(AActor* Killer)
 	{
 		return;
 	}
+	ASC->UnBlockAbilitiesWithTags(FGameplayTagContainer(knightGameplayTags::Ability_HitReact));
 	SetLastStandEnabled(false);
 	bool bFound = false;
 	const float Health = ASC->GetGameplayAttributeValue(UknightCoreAttributeSet::GetHealthAttribute(), bFound);

@@ -240,11 +240,15 @@ bool FknightTutorialFreePracticeLastStandTest::RunTest(const FString& Parameters
 		const UGameplayAbility* const HeavyCDO = GetDefault<UknightGameplayAbility_HeavyAttack>();
 		const UGameplayAbility* const WeaponSkillCDO = GetDefault<UknightGameplayAbility_WeaponSkill>();
 
-		// Lethal non-finisher hit drops HP to 1 and enters Exhausted.
+		// Lethal non-finisher hit drops HP to zero and enters Exhausted.
 		F.ApplyPlayerHit(MaxHealth * 5.f, HeavyCDO);
-		TestEqual(TEXT("Free practice LastStand clamps HP to 1"), F.CoreSet->GetHealth(), 1.f, 0.01f);
+		TestEqual(TEXT("Free practice LastStand shows zero HP"), F.CoreSet->GetHealth(), 0.f, 0.01f);
 		TestFalse(TEXT("Monster stays alive upon entering exhaustion"), F.Monster->IsDead());
-		TestTrue(TEXT("HP 1 in free practice enters Exhausted"), F.Tutorial->IsExhaustedForFinish());
+		TestTrue(TEXT("Zero HP in free practice enters Exhausted"), F.Tutorial->IsExhaustedForFinish());
+
+		F.ApplyPlayerHit(MaxHealth, WeaponSkillCDO);
+		TestFalse(TEXT("Skill before the guide closes cannot finish"), F.Tutorial->HasConfirmedFinisher());
+		F.Tutorial->AllowFinishingHit();
 
 		// Another non-finisher hit while exhausted does NOT finish the monster.
 		F.ApplyPlayerHit(MaxHealth * 5.f, HeavyCDO);

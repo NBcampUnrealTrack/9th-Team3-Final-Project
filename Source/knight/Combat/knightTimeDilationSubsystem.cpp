@@ -1,6 +1,7 @@
 #include "Combat/knightTimeDilationSubsystem.h"
 
 #include "Engine/World.h"
+#include "Raid/knightRaidGameState.h"
 #include "Kismet/GameplayStatics.h"
 
 void UknightTimeDilationSubsystem::RequestSlowMotion(const UObject* WorldContext, float Dilation, float RealDuration)
@@ -62,6 +63,15 @@ void UknightTimeDilationSubsystem::Refresh()
 	UWorld* const World = GetWorld();
 	if (!World)
 	{
+		return;
+	}
+	// A kill camera owns world speed from hit stop through return. Discard overlapping
+	// skill impact requests without writing their cached pre-kill speed back.
+	const auto* State = World->GetGameState<AknightRaidGameState>();
+	if (State && State->IsFinishPresentationPlaying())
+	{
+		Requests.Reset();
+		bApplied = false;
 		return;
 	}
 	const double Now = World->GetRealTimeSeconds();

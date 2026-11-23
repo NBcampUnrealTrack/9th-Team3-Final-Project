@@ -3,7 +3,7 @@
 #include "CommonActivatableWidget.h"
 #include "KnightTutorialLessonPopup.generated.h"
 
-enum class EKnightTutorialNotice : uint8 { Briefing, Guard, Groggy };
+enum class EKnightTutorialNotice : uint8 { Briefing, Guard, Groggy, WeaponSkill };
 
 class UButton;
 class UFont;
