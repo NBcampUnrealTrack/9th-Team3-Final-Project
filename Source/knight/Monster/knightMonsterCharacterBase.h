@@ -16,6 +16,7 @@ enum class EknightHitSide : uint8;
 class UknightAbilitySystemComponent;
 class UknightCoreAttributeSet;
 class UknightGameplayAbility_MonsterAttack;
+struct FAbilityEndedData;
 class UknightHitReactionComponent;
 class UknightHitStopComponent;
 class UknightMeleeTraceComponent;
@@ -149,6 +150,9 @@ public:
 	/** 발동 중인 어빌리티 한 개가 자연 만료 전에 붙잡은 분노 태그를 관리한다. */
 	void HoldEnrageForAbility(FGameplayAbilitySpecHandle Handle);
 	void ReleaseEnrageHold(FGameplayAbilitySpecHandle Handle);
+
+	/** 문턱 궁극기는 예약을 통해서만 쓰며, 예약이 우선권을 가진 동안 다른 공격을 막는다. */
+	bool IsAttackBlockedByEnrageThreshold(const UClass* AttackClass, FGameplayAbilitySpecHandle Candidate = {}) const;
 
 	/** WorldLocation에서 가장 가까운, 아직 부서지지 않은 파괴 가능 부위에 피해를 더한다. 그런 부위가 없으면 아무것도 안 한다. */
 	void ApplyNearestPartDamage(const FVector& WorldLocation, float Damage, AActor* DamageInstigator);
@@ -372,6 +376,29 @@ private:
 	FTimerHandle EnrageOpenerTimer;
 	void UpdateEnrageOpener();
 	void EndEnrageOpener();
+
+	enum class EEnrageThreshold : uint8 { Idle, Waiting, UltPending, UltRunning, FinalePending, FinaleRunning };
+	EEnrageThreshold EnrageThreshold = EEnrageThreshold::Idle;
+	/** 예약 취소나 체력 회복 이후에도 도달 기록은 남고, 실제 시전한 문턱만 소비한다. */
+	int32 HighestEnrageThresholdCrossed = INDEX_NONE;
+	int32 HighestThresholdCrossedInRage = INDEX_NONE;
+	int32 NextEnrageThresholdIndex = 0;
+	int32 EnrageThresholdCount = 0;
+	double EnrageThresholdDelayUntil = -1.0;
+	double EnrageThresholdGiveUpAt = 0.0;
+	bool bThresholdDeferredForCurrentRage = false;
+	bool bChainThresholdFinale = false;
+	FGameplayAbilitySpecHandle ThresholdActivationRequest;
+	FGameplayAbilitySpecHandle ActiveThresholdAttack;
+	FGameplayAbilitySpecHandle ThresholdEnrageHold;
+	TOptional<bool> bThresholdAttackCancelled;
+	FDelegateHandle ThresholdAbilityEndedHandle;
+	FTimerHandle EnrageThresholdTimer;
+	void RecordEnrageThresholdCrossing(float OldHealth, float NewHealth);
+	void RefreshEnrageThresholdReservation();
+	void UpdateEnrageThreshold();
+	void HandleThresholdAbilityEnded(const FAbilityEndedData& Data);
+	void EndEnrageThreshold(bool bCancelAttack);
 
 	/**
 	 * 지금 공격·반응이 끝났으면 Spec을 발동한다. 공중/지상 공격이면 먼저 뜨거나 내린다. 발동했으면 true, 아직 기다려야 하면 false.
