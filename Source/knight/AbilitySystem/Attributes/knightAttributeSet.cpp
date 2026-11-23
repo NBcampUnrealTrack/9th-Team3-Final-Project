@@ -43,15 +43,15 @@ UknightAttributeSet::UknightAttributeSet()
 	// 구르기는 0: 다음 구르기는 몸이 다 일어선 시점부터 나가므로 따로 쿨타임을 두지 않는다. 파츠로 늘리면 그만큼 걸린다.
 	InitDodgeCooldown(0.f);
 
-	// 퍼펙트 가드 판정 시간 0.25초.
-	InitPerfectGuardWindow(0.25f);
+	// 퍼펙트 가드 판정 시간 0.2초.
+	InitPerfectGuardWindow(0.2f);
 
 	InitRepairEfficiency(1.f);
 
 	// 수리 키트 출격당 3개 (기획 문서). 최대 개수도 3개, 게이지는 0에서 시작.
-	// 시작·최대 3 → 5개.
-	InitRepairKitCount(5.f);
-	InitMaxRepairKitCount(5.f);
+	// 시작·최대 3 → 5 → 4개(긴 전투에서 회복이 남아서 줄임).
+	InitRepairKitCount(4.f);
+	InitMaxRepairKitCount(4.f);
 	InitRepairKitGauge(0.f);
 }
 

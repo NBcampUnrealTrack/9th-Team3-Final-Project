@@ -4,6 +4,7 @@
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "Interfaces/CombatInterface.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterPartComponent.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
 
@@ -52,7 +53,7 @@ namespace knightDamageMath
 		// 가드로 막아 줄어든 피해의 일부를 그로기로 더한다(GuardBlockedDamageToPoise).
 		const float BlockedPoise = In.bGuarded ? (UnguardedDamage - Out.Damage) * FMath::Max(0.f, In.GuardBlockedDamageToPoise) : 0.f;
 		Out.PoiseDamage = FMath::Max(0.f, (In.BasePoiseDamage * FMath::Max(0.f, In.StaggerPower) * Out.GuardPoiseMultiplier + BlockedPoise)
-			* FMath::Max(0.f, In.PoiseDamageTakenMultiplier));
+			* FMath::Max(0.f, In.PartPoiseMultiplier) * FMath::Max(0.f, In.PoiseDamageTakenMultiplier));
 		return Out;
 	}
 }
@@ -158,8 +159,16 @@ void UknightDamageExecution::Execute_Implementation(const FGameplayEffectCustomE
 		if (TargetActor && TargetActor->GetClass()->ImplementsInterface(UCombatInterface::StaticClass()))
 		{
 			AActor* const MutableTarget = const_cast<AActor*>(TargetActor);
-			In.PartMultiplier = ICombatInterface::Execute_GetPartDamageMultiplierBP(
-				MutableTarget, ICombatInterface::Execute_ResolveHitPartBP(MutableTarget, *Hit));
+			const FGameplayTag HitPart = ICombatInterface::Execute_ResolveHitPartBP(MutableTarget, *Hit);
+			In.PartMultiplier = ICombatInterface::Execute_GetPartDamageMultiplierBP(MutableTarget, HitPart);
+			// 몬스터는 부위마다 그로기 배율도 따로 있다(잔열 앞다리처럼 그로기를 쌓기 좋은 부위).
+			if (const auto* const Monster = Cast<AknightMonsterCharacterBase>(TargetActor))
+			{
+				if (const UknightMonsterPartComponent* const Parts = Monster->GetPartComponent())
+				{
+					In.PartPoiseMultiplier = Parts->GetPoiseMultiplier(HitPart);
+				}
+			}
 		}
 	}
 

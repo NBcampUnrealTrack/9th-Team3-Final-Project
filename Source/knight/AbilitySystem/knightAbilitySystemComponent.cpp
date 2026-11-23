@@ -218,7 +218,9 @@ void UknightAbilitySystemComponent::AbilityInputTagPressed(const FGameplayTag& I
 			// 누른 순간 막혀 있으면 누르고 있는 동안 다시 시도한다(가드). 발동하면 NotifyAbilityActivated에서 빠진다.
 			// 실행 중이어도 재발동을 허용하는 어빌리티(해방 모션 중 다시 차지)는 다시 시도한다. 받아들일지는 그 어빌리티의 CanActivateAbility.
 			const UknightGameplayAbility* const AbilityCDO = Cast<UknightGameplayAbility>(Spec.Ability);
-			if (AbilityCDO && AbilityCDO->ShouldRetryPressWhileHeld() && (!Spec.IsActive() || AbilityCDO->CanRetriggerWhileActive()))
+			// 누른 순간 그 어빌리티의 NoRetryPressTags가 있으면(수리·점프 중 차지 등) 다시 시도하지 않는다.
+			if (AbilityCDO && AbilityCDO->ShouldRetryPressWhileHeld() && !AbilityCDO->IsPressRetryBlocked(*this)
+				&& (!Spec.IsActive() || AbilityCDO->CanRetriggerWhileActive()))
 			{
 				PendingHeldPressHandles.AddUnique(Spec.Handle);
 			}

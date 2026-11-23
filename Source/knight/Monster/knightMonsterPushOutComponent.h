@@ -141,6 +141,30 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh"))
 	bool bPassThroughBonesOnGround = true;
 
+	/**
+	 * 이 뼈와 그 아래 뼈의 메시 바디는 얕게, 천천히만 민다(잔열: neck_02 = 목 위쪽·머리·턱).
+	 * 머리는 이동 캡슐 밖이라 메시 바디만 플레이어를 미는데, 고개를 돌리거나 휘두르면 머리가 플레이어를 쓸고 지나가며
+	 * 그 속도 그대로 끌고 가 위치가 크게 바뀌었다(잔열 PIE: 한 번에 1.5~4m, 초속 15m 넘게).
+	 * 이 바디는 ShallowBonePenetration까지 파고들어도 밀지 않고, 밀 때도 ShallowBonePushSpeed로만 밀며 머리가 움직이는 속도는 더하지 않는다.
+	 * 패링 반격 돌진도 이 바디에서 멈추지 않는다(UknightCombatLibrary::ComputeAttackWarpToActor): 머리 아래로 들어가 몸통을 친다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh"))
+	TArray<FName> ShallowPushBones;
+
+	/** ShallowPushBones 바디에 파고들어도 되는 깊이(cm). 플레이어 캡슐 반지름보다 깊게는 못 준다. 바뀔 수 있는 값. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh", ClampMin=0, Units="Centimeters"))
+	float ShallowBonePenetration = 30.f;
+
+	/** ShallowPushBones 바디가 미는 속도(cm/s). PushSpeed보다 느리게 둔다. 바뀔 수 있는 값. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh", ClampMin=0, Units="CentimetersPerSecond"))
+	float ShallowBonePushSpeed = 400.f;
+
+public:
+	/** ShallowPushBones에 붙은 메시 바디가 있는지. */
+	bool HasShallowPushBodies() const { return !ShallowBodies.IsEmpty(); }
+	/** 메시 바디 번호(USkeletalMeshComponent::Bodies)가 ShallowPushBones 아래인지. */
+	bool IsShallowPushBody(int32 BodyIndex) const { return ShallowBodies.Contains(BodyIndex); }
+
 private:
 	/** 메시가 아닌 몸(차단 상자)과 겹치는지. */
 	bool IsOverlappingBlockers(const class ACharacter* Character) const;
@@ -148,7 +172,8 @@ private:
 	 * 메시 바디에 Penetration보다 깊이 파고든 바디 중 가장 깊은 것에서 빠져나오는 수평 방향과 거리. 겹친 바디가 없으면 false.
 	 * 위에서 눌러 수평으로 빠져나올 길이 거의 없으면(몸 위에 올라선 경우) 중심선 기준 방향을 쓴다.
 	 */
-	bool FindMeshPushOut(const class ACharacter* Character, float Penetration, FVector& OutDirection, float& OutDistance, int32& OutBodyIndex) const;
+	bool FindMeshPushOut(const class ACharacter* Character, float Penetration, FVector& OutDirection, float& OutDistance, int32& OutBodyIndex,
+		bool& bOutShallowBody) const;
 	/** 플레이어 캡슐을 Penetration만큼 줄였을 때도 Primitive와 겹치는지. */
 	bool IsOverlappingPrimitive(const class ACharacter* Character, const UPrimitiveComponent* Primitive, float Penetration) const;
 	/** 차단 상자나 이동 캡슐 윗면에 서 있거나 모서리에 걸쳐 있는지. 위에서 떨어지면 몸 위에 올라타거나 공중에 걸린다. */
@@ -185,6 +210,9 @@ private:
 
 	/** PassThroughBones 아래의 메시 바디 번호(USkeletalMeshComponent::Bodies). */
 	TSet<int32> PassThroughBodies;
+
+	/** ShallowPushBones 아래의 메시 바디 번호. */
+	TSet<int32> ShallowBodies;
 
 	/** 캡슐이 지금 플레이어를 통과시키는 중인지와, 통과 전의 Pawn 응답(되돌릴 값). */
 	bool bCapsulePassingThrough = false;

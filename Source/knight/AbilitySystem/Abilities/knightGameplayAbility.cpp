@@ -41,6 +41,11 @@ void UknightGameplayAbility::ChangeActivationGroupWhileActive(EknightAbilityActi
 	}
 }
 
+bool UknightGameplayAbility::IsPressRetryBlocked(const UAbilitySystemComponent& ASC) const
+{
+	return !NoRetryPressTags.IsEmpty() && ASC.HasAnyMatchingGameplayTags(NoRetryPressTags);
+}
+
 bool UknightGameplayAbility::CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	FGameplayTagContainer* OptionalRelevantTags) const
 {
