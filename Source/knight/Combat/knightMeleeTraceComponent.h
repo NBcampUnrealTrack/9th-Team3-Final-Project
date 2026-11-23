@@ -31,6 +31,10 @@ class KNIGHT_API UknightMeleeTraceComponent : public UActorComponent
 public:
 	UknightMeleeTraceComponent();
 
+#if WITH_EDITOR
+	void PrepareSwingTrailForEditorPlay() const;
+#endif
+
 	void BeginTrace(const FknightMeleeTraceParams& Params);
 	/** Ends the window that began with the same shape. */
 	void EndTrace(const FknightMeleeTraceParams& Params);

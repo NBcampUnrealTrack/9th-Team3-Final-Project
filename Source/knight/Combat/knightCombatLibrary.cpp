@@ -26,6 +26,9 @@
 #include "Interfaces/CombatInterface.h"
 #include "Interfaces/TargetableInterface.h"
 #include "Monster/knightMonsterHoverComponent.h"
+#include "Monster/knightMonsterPushOutComponent.h"
+#include "PhysicsEngine/BodyInstance.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "MotionWarpingComponent.h"
 #include "Perception/AISense_Hearing.h"
 #include "System/knightGameplayTags.h"
@@ -140,12 +143,12 @@ namespace
 	 * 보는 것: 메시 바디(ClampTravelToBodySurface) + 공격자를 막는 다른 충돌체(이동 캡슐, 잔열 BodyBlocker 등).
 	 * 막지 않는 충돌체는 건너뛴다(잔향 공중 턴처럼 Pawn을 통과시키는 동안의 이동 캡슐은 빈 캡슐이다).
 	 */
-	float FindTargetContactTravel(const AActor* Attacker, const AActor* Target, const FVector& Direction, float Length)
+	float FindTargetContactTravel(const AActor* Attacker, const AActor* Target, const FVector& Direction, float Length, bool bSkipShallowPushBones)
 	{
 		const ACharacter* const AttackerCharacter = Cast<ACharacter>(Attacker);
 		const ACharacter* const TargetCharacter = Cast<ACharacter>(Target);
 		const UCapsuleComponent* const AttackerCapsule = AttackerCharacter ? AttackerCharacter->GetCapsuleComponent() : nullptr;
-		float Contact = UknightCombatLibrary::ClampTravelToBodySurface(Attacker, Target, Direction, Length);
+		float Contact = UknightCombatLibrary::ClampTravelToBodySurface(Attacker, Target, Direction, Length, bSkipShallowPushBones);
 		if (!AttackerCapsule || !TargetCharacter || Contact <= 0.f)
 		{
 			return Contact;
@@ -182,7 +185,7 @@ namespace
 	 * 훨씬 커서 몸에서 수 m 떨어져 있어도 이동량이 0이 됐다(#682). 부위 지점은 몸에 닿으면 표면에 붙어(간격 0) 멈춰 대쉬공격과 달랐다.
 	 */
 	bool ComputeWarpToPoint(const AActor* Attacker, AActor* TargetActor, const FVector& TargetLocation, bool bSubtractRadius,
-		float MaxDistance, float StopDistance, FVector& OutLocation, FRotator& OutRotation, float& OutTravel)
+		float MaxDistance, float StopDistance, FVector& OutLocation, FRotator& OutRotation, float& OutTravel, bool bSkipShallowPushBones = false)
 	{
 		const FVector AttackerLocation = Attacker->GetActorLocation();
 		FVector ToTarget = TargetLocation - AttackerLocation;
@@ -198,7 +201,7 @@ namespace
 			const float OldRadius = bSubtractRadius && TargetActor && TargetActor->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass())
 				? ITargetableInterface::Execute_QueryTargetRadius(TargetActor) : 0.f;
 			OutTravel = FMath::Clamp(Distance - OldRadius - StopDistance, 0.f, MaxDistance);
-			OutTravel = UknightCombatLibrary::ClampTravelToBodySurface(Attacker, TargetActor, Direction, OutTravel);
+			OutTravel = UknightCombatLibrary::ClampTravelToBodySurface(Attacker, TargetActor, Direction, OutTravel, bSkipShallowPushBones);
 			OutLocation = AttackerLocation + Direction * OutTravel;
 			OutRotation = Direction.Rotation();
 			return true;
@@ -208,7 +211,7 @@ namespace
 			? AttackerCharacter->GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.f;
 		// 닿는 순간 공격자 중심은 표면에서 AttackerRadius 앞이다. 거기서 StopDistance가 되도록 더 물러난다.
 		const float Gap = FMath::Max(StopDistance - AttackerRadius, 0.f);
-		const float Contact = FindTargetContactTravel(Attacker, TargetActor, Direction, Distance);
+		const float Contact = FindTargetContactTravel(Attacker, TargetActor, Direction, Distance, bSkipShallowPushBones);
 		float Travel = Distance - StopDistance;
 		float Radius = 0.f;
 		if (Contact < Distance)
@@ -701,7 +704,8 @@ void UknightCombatLibrary::SelectBestHitPerActor(TArrayView<const FHitResult> Hi
 	}
 }
 
-float UknightCombatLibrary::ClampTravelToBodySurface(const AActor* Attacker, const AActor* Target, const FVector& Direction, float Travel)
+float UknightCombatLibrary::ClampTravelToBodySurface(const AActor* Attacker, const AActor* Target, const FVector& Direction, float Travel,
+	bool bSkipShallowPushBones)
 {
 	const ACharacter* const AttackerCharacter = Cast<ACharacter>(Attacker);
 	const ACharacter* const TargetCharacter = Cast<ACharacter>(Target);
@@ -717,7 +721,37 @@ float UknightCombatLibrary::ClampTravelToBodySurface(const AActor* Attacker, con
 		FMath::Max(Capsule->GetScaledCapsuleHalfHeight() - Skin, 1.f));
 	const FVector Start = Attacker->GetActorLocation();
 	FHitResult Hit;
-	if (!Mesh->SweepComponent(Hit, Start, Start + Direction * Travel, Capsule->GetComponentQuat(), Shape, false))
+	const UknightMonsterPushOutComponent* const PushOut = bSkipShallowPushBones ? Target->FindComponentByClass<UknightMonsterPushOutComponent>() : nullptr;
+	if (PushOut && PushOut->HasShallowPushBodies())
+	{
+		// 얕게 미는 뼈(머리)를 빼고 바디마다 쓸어 가장 먼저 닿는 곳을 찾는다.
+		// 패링당한 잔열은 고개를 내리며 젖혀져 반격 돌진이 턱 앞에서 멈췄고, 그 자리의 내려찍기는 머리 아래 빈 곳에 떨어졌다.
+		bool bHit = false;
+		for (int32 BodyIndex = 0; BodyIndex < Mesh->Bodies.Num(); ++BodyIndex)
+		{
+			const FBodyInstance* const Body = Mesh->Bodies[BodyIndex];
+			FHitResult BodyHit;
+			if (!Body || !Body->IsValidBodyInstance() || PushOut->IsShallowPushBody(BodyIndex)
+				|| !Body->Sweep(BodyHit, Start, Start + Direction * Travel, Capsule->GetComponentQuat(), Shape, false))
+			{
+				continue;
+			}
+			if (!bHit || BodyHit.bStartPenetrating || (!Hit.bStartPenetrating && BodyHit.Time < Hit.Time))
+			{
+				Hit = BodyHit;
+				if (Hit.BoneName.IsNone() && Body->GetBodySetup())
+				{
+					Hit.BoneName = Body->GetBodySetup()->BoneName;
+				}
+				bHit = true;
+			}
+		}
+		if (!bHit)
+		{
+			return Travel;
+		}
+	}
+	else if (!Mesh->SweepComponent(Hit, Start, Start + Direction * Travel, Capsule->GetComponentQuat(), Shape, false))
 	{
 		return Travel;
 	}
@@ -853,7 +887,8 @@ bool UknightCombatLibrary::ComputeAttackWarpToActor(AActor* Attacker, AActor* Ta
 		return false;
 	}
 	// 대상 중심에서 반지름만큼 표면까지. 락온한 몬스터(부위 없음)와 같은 계산이다.
-	return ComputeWarpToPoint(Attacker, Target, Target->GetActorLocation(), true, MaxDistance, StopDistance, OutLocation, OutRotation, OutTravel);
+	// 패링 반격 전용: 머리처럼 얕게 미는 뼈에서는 멈추지 않는다(ClampTravelToBodySurface 참고).
+	return ComputeWarpToPoint(Attacker, Target, Target->GetActorLocation(), true, MaxDistance, StopDistance, OutLocation, OutRotation, OutTravel, true);
 }
 
 bool UknightCombatLibrary::SetAttackWarpTargetToActor(AActor* Attacker, FName WarpTargetName, AActor* Target, float MaxDistance,

@@ -74,6 +74,8 @@ public:
 
 	FGameplayTag ResolvePart(const FHitResult& Hit) const;
 	float GetDamageMultiplier(const FGameplayTag& PartTag) const;
+	/** 맞은 부위의 그로기 배율(부위 정의 PoiseMultiplier). 부위를 못 찾으면 1. */
+	float GetPoiseMultiplier(const FGameplayTag& PartTag) const;
 
 	UFUNCTION(BlueprintPure, Category="Knight|Monster")
 	bool IsPartBroken(FGameplayTag PartTag) const;

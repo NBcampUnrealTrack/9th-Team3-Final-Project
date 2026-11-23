@@ -41,6 +41,14 @@ struct KNIGHT_API FknightMonsterPartDefinition
 	float DamageMultiplier = 1.f;
 
 	/**
+	 * 이 부위를 맞혔을 때 들어가는 그로기 배율(1 = 그대로). 부서진 뒤에도 같다.
+	 * 머리는 피해(DamageMultiplier), 다리는 그로기처럼 부위마다 때릴 이유를 나눌 때 쓴다(예: 잔열 앞다리 1.5).
+	 * 퍼펙트 가드로 깎이는 그로기(ParriedPoiseDamageRatio)에는 쓰지 않는다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hitzone", meta=(ClampMin=0))
+	float PoiseMultiplier = 1.f;
+
+	/**
 	 * 비어 있지 않으면 몬스터에 이 태그 중 하나가 있을 때만 이 부위로 맞는다(그로기 중에만 드러나는 약점).
 	 * 그 밖에는 CoveredByPart로 맞고, 이 부위의 배율과 내구도는 쓰지 않는다.
 	 */

@@ -59,6 +59,8 @@ void UknightGameplayAbility_MonsterGlideAttack::ActivateAbility(const FGameplayA
 	const TArray<FknightMonsterGlideStrike>& StrikeList = bUseEnragedStrikes ? EnragedStrikes : Strikes;
 	StrikesLeft = !StrikeList.IsEmpty() ? StrikeList.Num() : FMath::Max(1, bEnraged ? EnragedStrikeCount : StrikeCount);
 	StrikeIndex = 0;
+	LandingCue.Stop();
+	bLandingCueLocked = false;
 	Phase = EPhase::Roar;
 	PhaseTime = 0.f;
 	bLanded = false;
@@ -113,6 +115,16 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 		{
 			StartStrike();
 		}
+		else if (Target && LandingCue.IsConfigured())
+		{
+			const FVector Point = Target->GetActorLocation();
+			const FVector Direction = (Point - Monster->GetActorLocation()).GetSafeNormal2D(UE_SMALL_NUMBER, Monster->GetActorForwardVector());
+			LandingCue.Preview(*Monster, Point, Direction, GetStrike(StrikeIndex).HitRadius, FMath::Clamp(PhaseTime / HoldTime, 0.f, 1.f), DeltaTime);
+		}
+		else
+		{
+			LandingCue.Stop();
+		}
 		break;
 	}
 	case EPhase::Strike:
@@ -145,12 +157,14 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 			}
 			SetGlideVelocity(GlideDirection * GlideSpeed);
 		}
+		UpdateStrikeLandingCue(*Monster, Target, DeltaTime);
 		if (PhaseTime >= CurrentStrike.HitStartTime && PhaseTime <= CurrentStrike.HitEndTime)
 		{
 			ApplyHits();
 		}
 		if (PhaseTime >= StrikeEndTime)
 		{
+			LandingCue.Stop();
 			SetNoFlinch(false);
 			++StrikeIndex;
 			if (--StrikesLeft > 0)
@@ -211,6 +225,7 @@ void UknightGameplayAbility_MonsterGlideAttack::StartStrike()
 	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
 	Phase = EPhase::Strike;
 	CurrentStrike = GetStrike(StrikeIndex);
+	bLandingCueLocked = false;
 	const float Stab = CurrentStrike.StabTime;
 	HitActors.Reset();
 	SetNoFlinch(true);
@@ -250,6 +265,34 @@ void UknightGameplayAbility_MonsterGlideAttack::StartStrike()
 		Hover->SetAirborne(false, FMath::Max(0.1f, Stab - StartPosition));
 	}
 	UE_LOG(LogknightAI, Log, TEXT("%s: glide strike at %.0f cm/s from %.2f s, %d left."), *GetNameSafe(Monster), Speed, StartPosition, StrikesLeft - 1);
+}
+
+void UknightGameplayAbility_MonsterGlideAttack::UpdateStrikeLandingCue(ACharacter& Character, const AActor* Target, float DeltaTime)
+{
+	if (!LandingCue.IsConfigured())
+	{
+		return;
+	}
+	if (PhaseTime > CurrentStrike.HitEndTime || (!Target && !bLandingCueLocked))
+	{
+		LandingCue.Stop();
+		return;
+	}
+	const float Stab = CurrentStrike.StabTime;
+	const float LockTime = bDarkenView && HomingTurnRate > 0.f ? FMath::Max(StrikeStartTime, Stab - HomingLockTime) : StrikeStartTime;
+	if (PhaseTime < LockTime)
+	{
+		LandingCue.Preview(Character, Target->GetActorLocation(), GlideDirection, CurrentStrike.HitRadius, 1.f, DeltaTime);
+		return;
+	}
+	if (!bLandingCueLocked)
+	{
+		// 마지막으로 확정된 방향·속도로 찌르는 순간의 꼬리 위치를 예측한다. 판정 자체는 기존 소켓을 쓴다.
+		const FVector Point = Character.GetActorLocation() + GlideDirection * (GlideSpeed * FMath::Max(0.f, Stab - PhaseTime) + CurrentStrike.Reach);
+		LandingCue.Lock(Character, Point, GlideDirection, CurrentStrike.HitRadius);
+		bLandingCueLocked = true;
+	}
+	LandingCue.UpdateLocked(CurrentStrike.HitRadius, FMath::Clamp((PhaseTime - LockTime) / FMath::Max(Stab - LockTime, 0.01f), 0.f, 1.f));
 }
 
 void UknightGameplayAbility_MonsterGlideAttack::StartLand()
@@ -336,7 +379,14 @@ void UknightGameplayAbility_MonsterGlideAttack::ApplyHits()
 	const FVector Center = Mesh && Mesh->DoesSocketExist(CurrentStrike.HitSocket) ? Mesh->GetSocketLocation(CurrentStrike.HitSocket) : Avatar->GetActorLocation();
 	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(CurrentStrike.HitRadius), HitParams, HitActors,
 		[](const AActor&) { return true; },
-		[this](AActor& Target, EknightHitOutcome Outcome) { HandleGuardPush(Target, Outcome); });
+		[this](AActor& Target, EknightHitOutcome Outcome)
+		{
+			if (Outcome == EknightHitOutcome::Parried)
+			{
+				LandingCue.Stop();
+			}
+			HandleGuardPush(Target, Outcome);
+		});
 	CheckNearMiss(Center, CurrentStrike.HitRadius, HitActors);
 #if ENABLE_DRAW_DEBUG
 	if (knightMonsterDebug::ShouldDrawAttacks())
@@ -592,6 +642,7 @@ void UknightGameplayAbility_MonsterGlideAttack::EndAbility(const FGameplayAbilit
 		TickTask->EndTask();
 	}
 	TickTask.Reset();
+	LandingCue.Stop();
 	StopGlideForce();
 	SetNoFlinch(false);
 	SetDarkness(false);

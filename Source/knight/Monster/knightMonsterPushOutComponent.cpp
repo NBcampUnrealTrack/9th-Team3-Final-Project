@@ -85,30 +85,36 @@ void UknightMonsterPushOutComponent::BeginPlay()
 			BodyPrimitives.Add(MeshPrimitive);
 			const USkinnedAsset* const Asset = Character->GetMesh()->GetSkinnedAsset();
 			const FReferenceSkeleton* const RefSkeleton = Asset ? &Asset->GetRefSkeleton() : nullptr;
-			TArray<int32> RootIndices;
-			for (const FName Bone : PassThroughBones)
-			{
-				const int32 Index = RefSkeleton ? RefSkeleton->FindBoneIndex(Bone) : INDEX_NONE;
-				if (Index == INDEX_NONE)
-				{
-					UE_LOG(LogknightAI, Warning, TEXT("%s: PassThroughBones %s is not in the mesh."), *GetNameSafe(Owner), *Bone.ToString());
-					continue;
-				}
-				RootIndices.Add(Index);
-			}
 			const TArray<FBodyInstance*>& Bodies = Character->GetMesh()->Bodies;
-			for (int32 BodyIndex = 0; BodyIndex < Bodies.Num() && !RootIndices.IsEmpty(); ++BodyIndex)
+			// 뼈 목록(그 아래 뼈 포함)에 붙은 메시 바디 번호를 모은다. PassThroughBones·ShallowPushBones 공용.
+			auto CollectBodies = [&](const TArray<FName>& Roots, const TCHAR* Label, TSet<int32>& OutBodies)
 			{
-				const UBodySetup* const Setup = Bodies[BodyIndex] ? Bodies[BodyIndex]->GetBodySetup() : nullptr;
-				for (int32 Bone = Setup ? RefSkeleton->FindBoneIndex(Setup->BoneName) : INDEX_NONE; Bone != INDEX_NONE; Bone = RefSkeleton->GetParentIndex(Bone))
+				TArray<int32> RootIndices;
+				for (const FName Bone : Roots)
 				{
-					if (RootIndices.Contains(Bone))
+					const int32 Index = RefSkeleton ? RefSkeleton->FindBoneIndex(Bone) : INDEX_NONE;
+					if (Index == INDEX_NONE)
 					{
-						PassThroughBodies.Add(BodyIndex);
-						break;
+						UE_LOG(LogknightAI, Warning, TEXT("%s: %s %s is not in the mesh."), *GetNameSafe(Owner), Label, *Bone.ToString());
+						continue;
+					}
+					RootIndices.Add(Index);
+				}
+				for (int32 BodyIndex = 0; BodyIndex < Bodies.Num() && !RootIndices.IsEmpty(); ++BodyIndex)
+				{
+					const UBodySetup* const Setup = Bodies[BodyIndex] ? Bodies[BodyIndex]->GetBodySetup() : nullptr;
+					for (int32 Bone = Setup ? RefSkeleton->FindBoneIndex(Setup->BoneName) : INDEX_NONE; Bone != INDEX_NONE; Bone = RefSkeleton->GetParentIndex(Bone))
+					{
+						if (RootIndices.Contains(Bone))
+						{
+							OutBodies.Add(BodyIndex);
+							break;
+						}
 					}
 				}
-			}
+			};
+			CollectBodies(PassThroughBones, TEXT("PassThroughBones"), PassThroughBodies);
+			CollectBodies(ShallowPushBones, TEXT("ShallowPushBones"), ShallowBodies);
 		}
 	}
 	SetComponentTickEnabled(BodyPrimitives.Num() > 0);
@@ -205,12 +211,13 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 		FVector Direction;
 		float Distance = UE_BIG_NUMBER;
 		float ApproachSpeed = 0.f;
+		bool bShallowBody = false;
 		if (!bInsideCapsule && !bInsideBlockers && !IsStandingOnBody(Character))
 		{
 			// 평상시에도 탈출 방향과 거리를 함께 사용한다. 다운 중 허용 깊이는 그대로 적용한다.
 			// 유효한 겹침이 없으면 중심선 방향으로 대체해 밀지 않고 바로 멈춘다.
 			int32 BodyIndex = INDEX_NONE;
-			if (!FindMeshPushOut(Character, MeshPenetration, Direction, Distance, BodyIndex))
+			if (!FindMeshPushOut(Character, MeshPenetration, Direction, Distance, BodyIndex, bShallowBody))
 			{
 				continue;
 			}
@@ -222,7 +229,8 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 				Direction = SmoothPushDirection(Character, Direction, bDeep);
 			}
 			// 다운·기상 복원 및 수평 탈출 방향을 구하지 못한 접촉은 1차 처리를 유지한다.
-			if (!bDead && !bLying && !bBlockersLowered && Distance < MaxSurfacePenetration
+			// 얕게 미는 뼈(머리)는 움직이는 속도를 더하지 않는다. 더하면 고개를 돌릴 때 그 속도로 플레이어를 끌고 간다.
+			if (!bDead && !bLying && !bBlockersLowered && !bShallowBody && Distance < MaxSurfacePenetration
 				&& PreviousBodyPoses.IsValidIndex(BodyIndex) && CurrentBodyPoses.IsValidIndex(BodyIndex))
 			{
 				const FBodyPoseSample& Current = CurrentBodyPoses[BodyIndex];
@@ -248,7 +256,7 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 		}
 
 		const float MoveDistance = knightMonsterPushOut::ContactMoveDistance(Distance, ApproachSpeed, EffectiveDeltaTime,
-			PushSpeed, RecoveryTime, MaxSurfacePenetration);
+			bShallowBody ? ShallowBonePushSpeed : PushSpeed, RecoveryTime, MaxSurfacePenetration);
 		const FVector Delta = Direction * MoveDistance;
 		if (bSmoothMeshPushOut && !bInsideCapsule && !bInsideBlockers && Distance < UE_BIG_NUMBER)
 		{
@@ -390,9 +398,11 @@ bool UknightMonsterPushOutComponent::IsOverlappingBlockers(const ACharacter* Cha
 	return false;
 }
 
-bool UknightMonsterPushOutComponent::FindMeshPushOut(const ACharacter* Character, float Penetration, FVector& OutDirection, float& OutDistance, int32& OutBodyIndex) const
+bool UknightMonsterPushOutComponent::FindMeshPushOut(const ACharacter* Character, float Penetration, FVector& OutDirection, float& OutDistance, int32& OutBodyIndex,
+	bool& bOutShallowBody) const
 {
 	OutBodyIndex = INDEX_NONE;
+	bOutShallowBody = false;
 	const USkeletalMeshComponent* const Mesh = Cast<USkeletalMeshComponent>(MeshPrimitive);
 	if (!Mesh || !Mesh->IsQueryCollisionEnabled())
 	{
@@ -412,6 +422,11 @@ bool UknightMonsterPushOutComponent::FindMeshPushOut(const ACharacter* Character
 	const float QueryHalfHeight = FMath::Max(HalfHeight - Shrink, 1.f) + VerticalExtend * 0.5f;
 	const FVector Location = Capsule->GetComponentLocation() + FVector(0.f, 0.f, VerticalExtend * 0.5f);
 	const FCollisionShape Shape = FCollisionShape::MakeCapsule(Radius - Shrink, QueryHalfHeight);
+	// 얕게 미는 뼈(ShallowPushBones)는 ShallowBonePenetration만큼 더 줄인 캡슐로 본다. 죽으면 다른 바디와 같다.
+	const float ShallowShrink = FMath::Clamp(FMath::Max(Penetration, ShallowBonePenetration), 0.f, Radius - knightMonsterPushOut::Skin);
+	const bool bUseShallow = !bDead && !ShallowBodies.IsEmpty() && Radius - ShallowShrink > 0.f;
+	const FCollisionShape ShallowShape = FCollisionShape::MakeCapsule(FMath::Max(Radius - ShallowShrink, 1.f),
+		FMath::Max(HalfHeight - ShallowShrink, 1.f) + VerticalExtend * 0.5f);
 	const bool bSkipBones = IsBonePassThrough();
 	FMTDResult Deepest;
 	Deepest.Distance = 0.f;
@@ -419,12 +434,19 @@ bool UknightMonsterPushOutComponent::FindMeshPushOut(const ACharacter* Character
 	for (int32 BodyIndex = 0; BodyIndex < Mesh->Bodies.Num(); ++BodyIndex)
 	{
 		const FBodyInstance* const Body = Mesh->Bodies[BodyIndex];
+		const bool bShallow = ShallowBodies.Contains(BodyIndex);
+		if (bShallow && !bDead && !bUseShallow)
+		{
+			continue;
+		}
 		FMTDResult MTD;
-		if (Body && !(bSkipBones && PassThroughBodies.Contains(BodyIndex)) && Body->OverlapTest(Location, Capsule->GetComponentQuat(), Shape, &MTD)
+		if (Body && !(bSkipBones && PassThroughBodies.Contains(BodyIndex))
+			&& Body->OverlapTest(Location, Capsule->GetComponentQuat(), bShallow && bUseShallow ? ShallowShape : Shape, &MTD)
 			&& MTD.Distance > UE_KINDA_SMALL_NUMBER && (!bFound || MTD.Distance > Deepest.Distance))
 		{
 			Deepest = MTD;
 			OutBodyIndex = BodyIndex;
+			bOutShallowBody = bShallow && bUseShallow;
 			bFound = true;
 		}
 	}

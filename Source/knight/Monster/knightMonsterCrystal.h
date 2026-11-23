@@ -584,6 +584,12 @@ public:
 	/** 발사 직전 균열이 Duration 동안 차오르며 번쩍인다(머티리얼 Prime). 다 뭉친 뒤에만. */
 	void StartFlash(float Duration);
 
+	/** 일제 투척 예고 동안 이동하는 타깃 대신 확정된 조준점을 바라본다. */
+	void LockThrowAim(const FVector& Aim);
+
+	/** 현재 발사 경로에서 바닥에 닿을 위치를 미리 검사한다. */
+	bool PredictThrowLanding(const FVector& Aim, const FknightThrownRockImpact& InImpact, FVector& OutStart, FVector& OutLanding) const;
+
 	/** 조준점 Aim(월드)을 지나 땅에 박힐 때까지 곧게 날아간다. 날아오며 플레이어를 들이받고, 박힐 때 Impact.Radius 안을 때린다. */
 	void Launch(AActor* Thrower, const FVector& Aim, const FknightThrownRockImpact& Impact);
 
@@ -595,6 +601,12 @@ public:
 	 * 던진 바위는 사라지고, 맵에 놓인 바위는 터진 바위처럼 잠시 뒤 다시 솟아오른다.
 	 */
 	void Crumble();
+
+	/** 연결 중에는 오염 만료와 투척 수명만 유예한다. 이미 시작된 폭발 예고는 계속된다. */
+	void SetAbsorptionHeld(bool bHeld);
+
+	/** 방출 성공 후 남은 바위를 정리하고, 맵 배치 바위의 복구를 예약한다. */
+	void ResetAfterCrystalAbsorb(AknightMonsterCharacterBase& Monster, float EnragedRestoreDelay);
 
 	/** 날아온 바위에 맞았다. 오염된(폭발 예고 중 포함) 바위는 바로 터지고, 일반 바위는 피해 없이 부서진다. */
 	void ShatterByThrownRock();
@@ -653,9 +665,13 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal")
 	bool bBlockMonsters = true;
 
-	/** 오염이 유지되는 시간. 이 안에 터뜨리지 않으면 평상으로 돌아간다. */
+	/** 마지막 오염부터 정상 복귀 또는 방치 자폭 예고까지 걸리는 시간. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(ClampMin=0.1, Units="s"))
 	float ContaminatedTime = 50.f;
+
+	/** 오염이 만료되면 정상 복귀 대신 플레이어만 때리는 자폭을 예고한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal")
+	bool bExplodeOnContaminationExpire = false;
 
 	/** 강공격을 맞고 터지기까지(예고). 친 플레이어가 폭발 범위를 벗어나거나 구르기를 준비할 시간이다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(ClampMin=0, Units="s"))
@@ -683,6 +699,14 @@ protected:
 	/** 범위 안 몬스터의 가장 가까운 파괴 가능 부위에 더하는 피해. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0))
 	float MonsterPartDamage = 400.f;
+
+	/** 시전 중인 결정 거두기에 적중하면 즉시 분노를 끊고, 평소에는 강인도 피해를 준다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion")
+	bool bInstantBreakEnrageOnlyWhenAbsorbing = false;
+
+	/** 일반 폭발이 깎는 최대 강인도 비율. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0, ClampMax=1, EditCondition="bInstantBreakEnrageOnlyWhenAbsorbing"))
+	float MonsterPoiseDamageRatio = 0.45f;
 
 	/**
 	 * 터질 때 바위 대신 꺼내 튕겨 내는 조각 메시. 조각의 피벗은 바위 메시 원점과 같아서, 바위 자리에 그대로 두면 원래 바위 모양이 된다.
@@ -831,8 +855,16 @@ private:
 	TObjectPtr<UAudioComponent> HumAudio;
 	void HandleEffectApplied(UAbilitySystemComponent* Target, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle);
 	bool IsDetonatingHit(const FGameplayEffectSpec& Spec) const;
+	enum class EExplosionCause : uint8 { Triggered, ContaminationExpired };
+	void StartPrime(EExplosionCause Cause);
+	void OnContaminationExpired();
+	void OnThrownLifeExpired();
 	void Explode();
 	void HitMonsters();
+	EExplosionCause ExplosionCause = EExplosionCause::Triggered;
+	void SetContaminationSource(AknightMonsterCharacterBase* InSource);
+	void PauseAbsorptionTimers();
+	bool IsSourceEnraged() const;
 	void HandleSourceEnragedChanged(const FGameplayTag Tag, int32 NewCount);
 	void TryScheduleRestore();
 	/** 새로 생긴 몬스터: bBlockMonsters면 겹칠 때만 잠시 통과시키고, 아니면 계속 통과시킨다. */
@@ -859,7 +891,10 @@ private:
 	/** 날아오는 바위에 몸이 닿은 플레이어를 때린다. */
 	void HitBodies(const FVector& Center);
 	/** PreviousCenter → Center 사이에서 처음 닿는 서 있는 바위. 닿을 때 이 바위 가운데 자리를 OutCenter로 준다. */
-	AknightMonsterCrystal* FindRockInPath(const FVector& PreviousCenter, const FVector& Center, FVector& OutCenter) const;
+	FVector GetThrowDirection(const FVector& Center, const FVector& Aim) const;
+	bool TraceThrowGround(const FVector& Center, const FVector& Direction, FHitResult& Hit) const;
+	float GetThrowRockHitRadius(const FknightThrownRockImpact& InImpact) const;
+	AknightMonsterCrystal* FindRockInPath(const FVector& PreviousCenter, const FVector& Center, float Radius, FVector& OutCenter) const;
 	/** 날아가다 서 있는 바위에 막혔다: 맞은 바위를 부수거나 터뜨리고 자기도 부서진다. */
 	void StrikeRock(AknightMonsterCrystal& Rock, const FVector& Center);
 	FVector GetCenter() const;
@@ -1067,6 +1102,8 @@ private:
 	FDelegateHandle EffectAppliedHandle;
 	FDelegateHandle ActorSpawnedHandle;
 	FTimerHandle StateTimer;
+	int32 AbsorptionHoldCount = 0;
+	float RestoreAfterAbsorbDelay = 0.f;
 	/** 바위가 설 때 몸이 겹쳐 있어 잠시 통과시키는 몬스터. */
 	TArray<TWeakObjectPtr<AknightMonsterCharacterBase>> PassThroughMonsters;
 	FTimerHandle PassThroughTimer;

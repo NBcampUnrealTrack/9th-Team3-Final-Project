@@ -20,6 +20,7 @@ namespace knightDamageMath
 		float BasePoiseDamage = 0.f;      // SetByCaller.PoiseDamage
 		float StaggerPower = 1.f;         // 공격하는 쪽 경직치 (배율)
 		float PartMultiplier = 1.f;       // 맞은 부위 배율 (약점은 1보다 큼)
+		float PartPoiseMultiplier = 1.f;  // 맞은 부위 그로기 배율 (몬스터 부위 정의의 PoiseMultiplier, 예: 잔열 앞다리)
 		float CriticalDamageMultiplier = 1.f;
 		bool bCritical = false;           // 치명타 여부 (확률 판정은 호출하는 쪽에서 한다)
 		float Defense = 0.f;              // 맞는 쪽 방어력
@@ -71,7 +72,8 @@ namespace knightDamageMath
  *
  *   Raw    = SetByCaller.Damage + AttackPower * SetByCaller.MotionValue / 100
  *   Damage = Raw * PartMultiplier * Critical * 100 / (100 + Defense) * Guard * DamageTakenMultiplier
- *   Poise  = SetByCaller.PoiseDamage * StaggerPower * GuardPoise * PoiseDamageTakenMultiplier
+ *   Poise  = SetByCaller.PoiseDamage * StaggerPower * GuardPoise * PartPoiseMultiplier * PoiseDamageTakenMultiplier
+ *   PartPoiseMultiplier = 맞은 몬스터 부위의 그로기 배율(부위 정의 PoiseMultiplier, 기본 1). 플레이어가 맞을 때는 1.
  *   DamageTakenMultiplier·PoiseDamageTakenMultiplier = 맞는 쪽의 받는 피해·그로기 배율(기본 1.0, 파츠 효과용).
  *   마지막에 곱해서 방어력·가드와 상관없이 정확한 비율로 줄인다(예: 0.85 = 받는 피해 -15%).
  *   Guard / GuardPoise = 1 - (1 - 기준 배율) * GuardEfficiency   (가드 범위 안에서 막았을 때만)

@@ -86,8 +86,10 @@ public:
 	 * 공격자 캡슐로 Direction 쪽 Travel만큼 Target의 메시 바디(피직스 에셋)를 쓸어, 처음 닿는 곳까지로 줄인 이동량.
 	 * 큰 몬스터의 메시 바디는 Pawn을 막지 않아서(바닥 뚫림 방지) 채널 스윕·캐릭터 이동으로는 머리·꼬리·뒷다리를 뚫고 지나간다.
 	 * 이미 몸에 닿아 있으면 0, 메시가 없거나 닿지 않으면 Travel 그대로.
+	 * bSkipShallowPushBones면 대상 밀어내기 컴포넌트의 ShallowPushBones 바디(잔열 머리·목)는 보지 않는다(패링 반격 돌진).
 	 */
-	static float ClampTravelToBodySurface(const AActor* Attacker, const AActor* Target, const FVector& Direction, float Travel);
+	static float ClampTravelToBodySurface(const AActor* Attacker, const AActor* Target, const FVector& Direction, float Travel,
+		bool bSkipShallowPushBones = false);
 
 	/** ClampTravelToBodySurface를 가는 길 근처의 모든 캐릭터(공격자 제외)에 한다. 대상을 정하지 않은 앞으로 돌진(대쉬공격)용. */
 	static float ClampTravelToNearbyBodies(const AActor* Attacker, const FVector& Direction, float Travel);

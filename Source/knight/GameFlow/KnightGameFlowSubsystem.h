@@ -115,6 +115,10 @@ private:
 	bool FinishTutorial(EKnightTutorialProgress Outcome);
 	void HandleTutorialOutcomeSaved(const FString& SlotId, bool bSuccess, int64 MoneyEarned);
 	FString TutorialSlotId;
+
+	// Keep the validated tutorial quest alive across map travel for settlement.
+	UPROPERTY(Transient)
+	TObjectPtr<const UKnightQuestDefinition> TutorialQuest;
 	bool bTutorialOutcomePending = false;
 	FDelegateHandle TutorialSaveHandle;
 	friend class AKnightMenuGameMode;

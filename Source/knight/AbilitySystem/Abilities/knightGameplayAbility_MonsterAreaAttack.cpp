@@ -57,6 +57,9 @@ namespace knightMonsterAreaAttack
 	constexpr float ClockInterval = 1.f / 60.f;
 	/** 시계 반복 횟수 상한. 어빌리티가 끝나면 시계도 같이 끝난다. */
 	constexpr int32 MaxClockTicks = 100000;
+	/** 근거리 공중 분사를 허용하되 입이 수직으로 접히거나 위를 보지 않게 한다. */
+	constexpr double GroundTrackMinPitch = -70.0;
+	constexpr double GroundTrackMaxPitch = -5.0;
 }
 
 UknightGameplayAbility_MonsterAreaAttack::UknightGameplayAbility_MonsterAreaAttack(const FObjectInitializer& ObjectInitializer)
@@ -108,6 +111,7 @@ void UknightGameplayAbility_MonsterAreaAttack::ActivateAbility(const FGameplayAb
 	bAimSweeping = false;
 	bHasAimSweepArcPoint = false;
 	bGroundTrackStarted = false;
+	bGroundTrackPitchLocked = false;
 	LastGroundTrackFXPoint = FVector::ZeroVector;
 	NextTickDamageTime = 0.f;
 	UAbilitySystemComponent* const SweepASC = GetAbilitySystemComponentFromActorInfo();
@@ -402,7 +406,12 @@ void UknightGameplayAbility_MonsterAreaAttack::OnBreathBurst(USkeletalMeshCompon
 	}
 	else if (bTrackGroundPoint && bGroundTrackStarted)
 	{
-		// 목을 들어도 이번 불길은 입에서 현재 피해 중심으로 향한다.
+		// 첫 불길이 나갈 때까지 미리 맞춘 입의 하향 각도를 이후 분출에서도 유지한다.
+		if (bAimSweeping)
+		{
+			bGroundTrackPitchLocked = true;
+		}
+		// 불길은 비행 중에도 실제 입 위치에서 현재 피해 중심으로 향한다.
 		const FVector ToGround = GroundTrackPoint - Burst.GetLocation();
 		if (!ToGround.IsNearlyZero())
 		{
@@ -586,7 +595,7 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 	}
 
 	// 파동이 범위 전체를 휩쓰는 공격과 부채꼴 브레스: 막아 준 결정뿐 아니라 판정 범위 안의 결정이 모두 오염된다.
-	if ((bCrystalCover && bContaminateCrystalsInRadius) || ConeHalfAngle > 0.f || bTrackGroundPoint)
+	if (CanContaminateCrystals())
 	{
 		if (const UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>())
 		{
@@ -798,6 +807,11 @@ FTransform UknightGameplayAbility_MonsterAreaAttack::GetAimTransform(const AActo
 	return Transform;
 }
 
+bool UknightGameplayAbility_MonsterAreaAttack::CanContaminateCrystals() const
+{
+	return (bCrystalCover && bContaminateCrystalsInRadius) || ConeHalfAngle > 0.f || bTrackGroundPoint;
+}
+
 bool UknightGameplayAbility_MonsterAreaAttack::IsCoveredByCrystal(const FVector& Center, const AActor& Target) const
 {
 	const UWorld* const World = GetWorld();
@@ -807,10 +821,13 @@ bool UknightGameplayAbility_MonsterAreaAttack::IsCoveredByCrystal(const FVector&
 	{
 		return false;
 	}
-	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
-	for (AknightMonsterCrystal* const Crystal : Covering)
+	if (CanContaminateCrystals())
 	{
-		Crystal->Contaminate(Monster);
+		AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+		for (AknightMonsterCrystal* const Crystal : Covering)
+		{
+			Crystal->Contaminate(Monster);
+		}
 	}
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s is behind %d crystal(s)."), *GetNameSafe(this), *Target.GetName(), Covering.Num());
 	return true;
@@ -910,14 +927,22 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateGroundTrack(AknightMonsterC
 		GroundTrackPoint.Z = Feet.Z;
 	}
 
-	// 입이 그 자리를 보도록 고개를 돌린다.
+	// 이미 돌아간 입의 방향을 다시 읽어 보정량을 누적하지 않는다.
 	const FTransform Aim = GetAimTransform(Monster);
-	const FVector ToPoint = (GroundTrackPoint - Aim.GetLocation()).GetSafeNormal2D();
+	const FVector ToPoint = GroundTrackPoint - Aim.GetLocation();
 	if (!ToPoint.IsNearlyZero())
 	{
-		const float Error = FMath::FindDeltaAngleDegrees(Aim.Rotator().Yaw, ToPoint.Rotation().Yaw);
-		const float MaxStep = AimSweepRate * DeltaTime;
-		AimYaw = FMath::Clamp(AimYaw + FMath::Clamp(Error, -MaxStep, MaxStep), -AimSweepMaxYaw, AimSweepMaxYaw);
+		const FRotator Direction = ToPoint.Rotation();
+		if (!bGroundTrackPitchLocked)
+		{
+			GroundTrackPitch = FMath::Clamp(Direction.Pitch, knightMonsterAreaAttack::GroundTrackMinPitch, knightMonsterAreaAttack::GroundTrackMaxPitch);
+		}
+		if (ToPoint.SizeSquared2D() > UE_SMALL_NUMBER)
+		{
+			const float RelativeYaw = FRotator::NormalizeAxis(Direction.Yaw - Monster.GetActorRotation().Yaw);
+			const float DesiredYaw = FMath::Clamp(RelativeYaw, -AimSweepMaxYaw, AimSweepMaxYaw);
+			AimYaw = FMath::FInterpConstantTo(AimYaw, DesiredYaw, DeltaTime, AimSweepRate);
+		}
 	}
 
 	UWorld* const World = GetWorld();
@@ -995,7 +1020,24 @@ float UknightGameplayAbility_MonsterAreaAttack::GetAimSweepArcCenter(const AActo
 bool UknightGameplayAbility_MonsterAreaAttack::GetSprayHeadAim(const USkeletalMeshComponent& Mesh, FName& Socket, EAxis::Type& Axis,
 	float& WorldYaw, TOptional<float>& WorldPitch) const
 {
-	if (!bAimSweeping || SprayEndPosition <= SprayStartPosition)
+	if (!bAimSweeping)
+	{
+		return false;
+	}
+	if (bTrackGroundPoint)
+	{
+		const AActor* const Owner = Mesh.GetOwner();
+		if (!bGroundTrackStarted || !bAimFromAreaSocket || !Owner || !Mesh.DoesSocketExist(AreaSocket))
+		{
+			return false;
+		}
+		Socket = AreaSocket;
+		Axis = AimSocketAxis;
+		WorldYaw = FRotator::NormalizeAxis(Owner->GetActorRotation().Yaw + AimYaw);
+		WorldPitch = GroundTrackPitch;
+		return true;
+	}
+	if (SprayEndPosition <= SprayStartPosition)
 	{
 		return false;
 	}

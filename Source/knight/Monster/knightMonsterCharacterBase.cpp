@@ -124,6 +124,10 @@ void AknightMonsterCharacterBase::BeginPlay()
 	AbilitySystemComponent->GenericGameplayEventCallbacks.FindOrAdd(knightGameplayTags::Event_Parried).AddUObject(this, &ThisClass::HandleParried);
 	AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandleEnragedChanged);
+	if (HasAuthority() && MonsterDefinition && MonsterDefinition->EnrageThresholdAttack)
+	{
+		ThresholdAbilityEndedHandle = AbilitySystemComponent->OnAbilityEnded.AddUObject(this, &ThisClass::HandleThresholdAbilityEnded);
+	}
 	AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Exhausted, EGameplayTagEventType::NewOrRemoved)
 		.AddUObject(this, &ThisClass::HandleExhaustedChanged);
 	if (MonsterDefinition && !FMath::IsNearlyEqual(MonsterDefinition->EnragedTimeScale, 1.f))
@@ -302,6 +306,11 @@ void AknightMonsterCharacterBase::ToggleLoopBurst(int32 Index)
 
 void AknightMonsterCharacterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (ThresholdAbilityEndedHandle.IsValid())
+	{
+		AbilitySystemComponent->OnAbilityEnded.Remove(ThresholdAbilityEndedHandle);
+		EndEnrageThreshold(false);
+	}
 	GetWorldTimerManager().ClearTimer(EnragedAuraTimer);
 	StopLoopSounds();
 	SetCountedAlive(false);
@@ -436,6 +445,10 @@ void AknightMonsterCharacterBase::HandleOutOfHealth(AActor* DamageInstigator, AA
 	StopLoopSounds();
 
 	AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Dead);
+	if (ThresholdAbilityEndedHandle.IsValid())
+	{
+		EndEnrage();
+	}
 
 	FGameplayEventData Payload;
 	Payload.EventTag = knightGameplayTags::Event_Death;
@@ -602,6 +615,7 @@ void AknightMonsterCharacterBase::HandleDamaged(AActor* DamageInstigator, AActor
 	const bool bLethal = NewValue <= 0.f;
 	if (!bLethal)
 	{
+		RecordEnrageThresholdCrossing(OldValue, NewValue);
 		AddRageFromDamage(Magnitude, DamageInstigator);
 		TriggerHitFlinch(DamageInstigator, EffectSpec, Magnitude);
 	}
@@ -865,16 +879,21 @@ void AknightMonsterCharacterBase::TryApplyCounterPoise(AActor* DamageInstigator)
 
 void AknightMonsterCharacterBase::ApplyParriedPoiseDamage(AActor* Defender, const float PoiseDamage)
 {
+	ApplyDirectPoiseDamage(Defender, PoiseDamage);
+	UE_LOG(LogknightAI, Log, TEXT("%s: parried by %s, poise -%.0f -> %.0f / %.0f."), *GetNameSafe(this), *GetNameSafe(Defender),
+		PoiseDamage, CoreAttributeSet->GetPoise(), CoreAttributeSet->GetMaxPoise());
+}
+
+void AknightMonsterCharacterBase::ApplyDirectPoiseDamage(AActor* Source, const float PoiseDamage)
+{
 	FGameplayEffectContextHandle Context = AbilitySystemComponent->MakeEffectContext();
-	if (Defender)
+	if (Source)
 	{
-		Context.AddInstigator(Defender, Defender);
+		Context.AddInstigator(Source, Source);
 	}
 	FGameplayEffectSpec Spec(GetDefault<UknightGameplayEffect_ParriedPoiseDamage>(), Context, 1.f);
 	Spec.SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_PoiseDamage, PoiseDamage);
 	AbilitySystemComponent->ApplyGameplayEffectSpecToSelf(Spec);
-	UE_LOG(LogknightAI, Log, TEXT("%s: parried by %s, poise -%.0f -> %.0f / %.0f."), *GetNameSafe(this), *GetNameSafe(Defender),
-		PoiseDamage, CoreAttributeSet->GetPoise(), CoreAttributeSet->GetMaxPoise());
 }
 
 void AknightMonsterCharacterBase::HandleParriedPoiseBlockedChanged(const FGameplayTag Tag, int32 NewCount)
@@ -1179,6 +1198,19 @@ void AknightMonsterCharacterBase::HandleExhaustedChanged(const FGameplayTag Tag,
 
 void AknightMonsterCharacterBase::HandleEnragedChanged(const FGameplayTag Tag, int32 NewCount)
 {
+	if (NewCount <= 0)
+	{
+		HighestThresholdCrossedInRage = INDEX_NONE;
+		bThresholdDeferredForCurrentRage = false;
+		if (EnrageThreshold != EEnrageThreshold::Idle)
+		{
+			EndEnrageThreshold(true);
+		}
+	}
+	else
+	{
+		RefreshEnrageThresholdReservation();
+	}
 	UpdateEnragedTimeScale();
 	UpdateEnragedAura();
 	// 죽으면서 효과가 지워져 떨어질 때는 시체의 외형을 바꾸지 않는다.
@@ -1186,7 +1218,8 @@ void AknightMonsterCharacterBase::HandleEnragedChanged(const FGameplayTag Tag, i
 	{
 		return;
 	}
-	if (NewCount > 0 && EnrageFinale == EEnrageFinale::None && MonsterDefinition && MonsterDefinition->EnrageFinaleAttack)
+	if (NewCount > 0 && EnrageFinale == EEnrageFinale::None && MonsterDefinition
+		&& !MonsterDefinition->bOnlyTriggerFinaleFromThreshold && MonsterDefinition->EnrageFinaleAttack)
 	{
 		EnrageFinale = EEnrageFinale::Waiting;
 		GetWorldTimerManager().SetTimer(EnrageFinaleTimer, this, &ThisClass::UpdateEnrageFinale, 0.25f, true);
@@ -1255,17 +1288,26 @@ void AknightMonsterCharacterBase::EndEnrageOpener()
 	AbilitySystemComponent->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_EnrageOpener);
 }
 
+namespace
+{
+	bool HasActiveMonsterAttack(const UAbilitySystemComponent& ASC)
+	{
+		for (const FGameplayAbilitySpec& Spec : ASC.GetActivatableAbilities())
+		{
+			if (Spec.IsActive() && Cast<UknightGameplayAbility_MonsterAttack>(Spec.GetPrimaryInstance()))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+}
+
 bool AknightMonsterCharacterBase::TryActivateWhenFree(const FGameplayAbilitySpec& Spec, TSubclassOf<UknightGameplayAbility_MonsterAttack> AttackClass)
 {
 	// 지금 공격이나 반응(다운·포효)이 끝난 뒤에 쓴다.
-	for (const FGameplayAbilitySpec& Other : AbilitySystemComponent->GetActivatableAbilities())
-	{
-		if (Other.IsActive() && Cast<UknightGameplayAbility_MonsterAttack>(Other.GetPrimaryInstance()))
-		{
-			return false;
-		}
-	}
-	if (AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting))
+	if (HasActiveMonsterAttack(*AbilitySystemComponent)
+		|| AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting))
 	{
 		return false;
 	}
@@ -1315,14 +1357,38 @@ void AknightMonsterCharacterBase::HandlePoiseBroken(AActor* EffectInstigator, AA
 
 void AknightMonsterCharacterBase::EndEnrage()
 {
+	if (EnrageThreshold != EEnrageThreshold::Idle)
+	{
+		EndEnrageThreshold(true);
+	}
 	EndEnrageOpener();
 	EndEnrageFinale();
+	ReleaseEnrageHold(EnrageHoldAbility);
 	if (MonsterDefinition && MonsterDefinition->EnrageEffect)
 	{
 		AbilitySystemComponent->RemoveActiveGameplayEffectBySourceEffect(MonsterDefinition->EnrageEffect, nullptr);
 	}
 	// 체력 보험(RageFullDamageRatio)은 분노가 끝난 때부터 다시 잰다.
 	AbilitySystemComponent->SetNumericAttributeBase(UknightMonsterAttributeSet::GetRageAttribute(), 0.f);
+}
+
+void AknightMonsterCharacterBase::HoldEnrageForAbility(FGameplayAbilitySpecHandle Handle)
+{
+	if (HasAuthority() && Handle.IsValid() && !EnrageHoldAbility.IsValid()
+		&& AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	{
+		EnrageHoldAbility = Handle;
+		AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Monster_Enraged);
+	}
+}
+
+void AknightMonsterCharacterBase::ReleaseEnrageHold(FGameplayAbilitySpecHandle Handle)
+{
+	if (Handle.IsValid() && EnrageHoldAbility == Handle)
+	{
+		EnrageHoldAbility = FGameplayAbilitySpecHandle();
+		AbilitySystemComponent->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_Enraged);
+	}
 }
 
 bool AknightMonsterCharacterBase::MustApproach() const
@@ -1343,6 +1409,19 @@ bool AknightMonsterCharacterBase::BreakEnrage()
 			AbilitySystemComponent->MakeEffectContext());
 	}
 	return true;
+}
+
+void AknightMonsterCharacterBase::ApplyCrystalExplosionPoiseDamage(float Ratio, AActor* Crystal)
+{
+	const float MaxPoise = CoreAttributeSet->GetMaxPoise();
+	const float PoiseDamage = MaxPoise * FMath::Clamp(Ratio, 0.f, 1.f);
+	if (IsDead() || PoiseDamage <= 0.f)
+	{
+		return;
+	}
+	ApplyDirectPoiseDamage(Crystal, PoiseDamage);
+	UE_LOG(LogknightAI, Log, TEXT("%s: crystal explosion poise -%.0f -> %.0f / %.0f."),
+		*GetName(), PoiseDamage, CoreAttributeSet->GetPoise(), MaxPoise);
 }
 
 void AknightMonsterCharacterBase::ApplyNearestPartDamage(const FVector& WorldLocation, float Damage, AActor* DamageInstigator)
@@ -1373,6 +1452,245 @@ void AknightMonsterCharacterBase::ApplyNearestPartDamage(const FVector& WorldLoc
 		PartComponent->ApplyPartDamage(Nearest, Damage, DamageInstigator);
 		UE_LOG(LogknightAI, Log, TEXT("%s: %.0f part damage to %s from %s."), *GetName(), Damage, *Nearest.ToString(), *GetNameSafe(DamageInstigator));
 	}
+}
+
+bool AknightMonsterCharacterBase::IsAttackBlockedByEnrageThreshold(const UClass* AttackClass, FGameplayAbilitySpecHandle Candidate) const
+{
+	if (Candidate.IsValid() && Candidate == ThresholdActivationRequest)
+	{
+		return false;
+	}
+	const bool bReservationHasPriority = EnrageThreshold != EEnrageThreshold::Idle && EnrageThreshold != EEnrageThreshold::Waiting;
+	return bReservationHasPriority || (AttackClass && MonsterDefinition
+		&& (MonsterDefinition->EnrageThresholdAttack == AttackClass || MonsterDefinition->EnrageLastThresholdLeadAttack == AttackClass));
+}
+
+void AknightMonsterCharacterBase::RecordEnrageThresholdCrossing(float OldHealth, float NewHealth)
+{
+	if (!ThresholdAbilityEndedHandle.IsValid() || IsDead() || NewHealth >= OldHealth)
+	{
+		return;
+	}
+	const float MaxHealth = CoreAttributeSet->GetMaxHealth();
+	if (MaxHealth <= 0.f)
+	{
+		return;
+	}
+	const TArray<float>& Ratios = MonsterDefinition->EnrageThresholdHealthRatios;
+	const int32 PreviousHighest = HighestEnrageThresholdCrossed;
+	for (int32 Index = PreviousHighest + 1; Index < Ratios.Num(); ++Index)
+	{
+		const float ThresholdHealth = MaxHealth * Ratios[Index];
+		if (OldHealth > ThresholdHealth && NewHealth <= ThresholdHealth)
+		{
+			HighestEnrageThresholdCrossed = Index;
+		}
+	}
+	if (PreviousHighest == HighestEnrageThresholdCrossed)
+	{
+		return;
+	}
+	// 분노를 채운 타격도 타격 직전 상태로 분류한다.
+	if (AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	{
+		HighestThresholdCrossedInRage = HighestEnrageThresholdCrossed;
+	}
+	RefreshEnrageThresholdReservation();
+}
+
+void AknightMonsterCharacterBase::RefreshEnrageThresholdReservation()
+{
+	if (!ThresholdAbilityEndedHandle.IsValid() || IsDead() || bThresholdDeferredForCurrentRage
+		|| HighestEnrageThresholdCrossed < NextEnrageThresholdIndex
+		|| (MonsterDefinition->EnrageThresholdMaxCount > 0 && EnrageThresholdCount >= MonsterDefinition->EnrageThresholdMaxCount)
+		|| IsAttackBlockedByEnrageThreshold(nullptr)
+		|| !AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	{
+		return;
+	}
+	if (EnrageThreshold == EEnrageThreshold::Idle)
+	{
+		EnrageThreshold = EEnrageThreshold::Waiting;
+		GetWorldTimerManager().SetTimer(EnrageThresholdTimer, this, &ThisClass::UpdateEnrageThreshold, 0.1f, true);
+	}
+	if (HighestThresholdCrossedInRage >= NextEnrageThresholdIndex)
+	{
+		EnrageThreshold = EEnrageThreshold::UltPending;
+		EnrageThresholdGiveUpAt = GetWorld()->GetTimeSeconds() + MonsterDefinition->EnrageThresholdGiveUpTime;
+	}
+}
+
+void AknightMonsterCharacterBase::UpdateEnrageThreshold()
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (IsDead() || !AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged)
+		|| AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Exhausted))
+	{
+		EndEnrageThreshold(true);
+		return;
+	}
+
+	const bool bReacting = AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting);
+	if (EnrageThreshold == EEnrageThreshold::Waiting)
+	{
+		if (bReacting)
+		{
+			return;
+		}
+		if (EnrageThresholdDelayUntil < 0.0)
+		{
+			EnrageThresholdDelayUntil = Now + MonsterDefinition->EnrageThresholdMinEnrageAge;
+		}
+		if (Now < EnrageThresholdDelayUntil)
+		{
+			return;
+		}
+		EnrageThreshold = EEnrageThreshold::UltPending;
+		EnrageThresholdGiveUpAt = Now + MonsterDefinition->EnrageThresholdGiveUpTime;
+	}
+
+	if (EnrageThreshold == EEnrageThreshold::LeadRunning || EnrageThreshold == EEnrageThreshold::UltRunning
+		|| EnrageThreshold == EEnrageThreshold::FinaleRunning)
+	{
+		const FGameplayAbilitySpec* const Spec = AbilitySystemComponent->FindAbilitySpecFromHandle(ActiveThresholdAttack);
+		if (Spec && Spec->IsActive())
+		{
+			return;
+		}
+		const bool bCompleted = bThresholdAttackCancelled.IsSet() && !bThresholdAttackCancelled.GetValue();
+		if (EnrageThreshold == EEnrageThreshold::LeadRunning && bCompleted)
+		{
+			EnrageThreshold = EEnrageThreshold::FollowUpUltPending;
+			EnrageThresholdGiveUpAt = Now + MonsterDefinition->EnrageThresholdGiveUpTime;
+			ActiveThresholdAttack = {};
+			bThresholdAttackCancelled.Reset();
+			return;
+		}
+		if (EnrageThreshold == EEnrageThreshold::UltRunning && bChainThresholdFinale && bCompleted)
+		{
+			// 궁극기가 잡은 분노 유예를 흡수 종료까지 이어 쓴다.
+			EnrageThreshold = EEnrageThreshold::FinalePending;
+			EnrageThresholdGiveUpAt = Now + MonsterDefinition->EnrageThresholdGiveUpTime;
+			ActiveThresholdAttack = {};
+			bThresholdAttackCancelled.Reset();
+			AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Monster_EnrageFinale);
+			return;
+		}
+		EndEnrageThreshold(false);
+		RefreshEnrageThresholdReservation();
+		return;
+	}
+
+	const EEnrageThreshold PendingState = EnrageThreshold;
+	const int32 StartingThreshold = HighestEnrageThresholdCrossed;
+	const bool bLead = PendingState == EEnrageThreshold::UltPending && MonsterDefinition->EnrageLastThresholdLeadAttack
+		&& StartingThreshold + 1 == MonsterDefinition->EnrageThresholdHealthRatios.Num();
+	const bool bFinale = PendingState == EEnrageThreshold::FinalePending;
+	TSubclassOf<UknightGameplayAbility_MonsterAttack> AttackClass = bFinale
+		? MonsterDefinition->EnrageFinaleAttack : MonsterDefinition->EnrageThresholdAttack;
+	if (bLead)
+	{
+		AttackClass = MonsterDefinition->EnrageLastThresholdLeadAttack;
+	}
+	const FGameplayAbilitySpec* Spec = AttackClass ? AbilitySystemComponent->FindAbilitySpecFromClass(AttackClass) : nullptr;
+	// 먼저 시작한 공격과 반응이 끝날 때까지는 발동 재시도 시간을 소모하지 않는다.
+	if (bReacting || HasActiveMonsterAttack(*AbilitySystemComponent))
+	{
+		EnrageThresholdGiveUpAt = FMath::Max(EnrageThresholdGiveUpAt, Now + MonsterDefinition->EnrageThresholdGiveUpTime);
+		return;
+	}
+	if (!Spec || Now > EnrageThresholdGiveUpAt)
+	{
+		if (bLead)
+		{
+			UE_LOG(LogknightAI, Warning, TEXT("%s: threshold lead %s could not start; proceeding to the ultimate."), *GetName(), *GetNameSafe(AttackClass));
+			EnrageThreshold = EEnrageThreshold::FollowUpUltPending;
+			EnrageThresholdGiveUpAt = Now + MonsterDefinition->EnrageThresholdGiveUpTime;
+			return;
+		}
+		UE_LOG(LogknightAI, Warning, TEXT("%s: gave up threshold attack %s."), *GetName(), *GetNameSafe(AttackClass));
+		bThresholdDeferredForCurrentRage = true;
+		EndEnrageThreshold(false);
+		return;
+	}
+
+	const FGameplayAbilitySpecHandle Handle = Spec->Handle;
+	const TGuardValue<FGameplayAbilitySpecHandle> RequestGuard(ThresholdActivationRequest, Handle);
+	if (!TryActivateWhenFree(*Spec, AttackClass))
+	{
+		return;
+	}
+	Spec = AbilitySystemComponent->FindAbilitySpecFromHandle(Handle);
+	if (!Spec || !Spec->IsActive())
+	{
+		return;
+	}
+	if (EnrageThreshold != PendingState)
+	{
+		AbilitySystemComponent->CancelAbilityHandle(Handle);
+		return;
+	}
+	ActiveThresholdAttack = Handle;
+	bThresholdAttackCancelled.Reset();
+	if (bFinale)
+	{
+		EnrageThreshold = EEnrageThreshold::FinaleRunning;
+		UE_LOG(LogknightAI, Log, TEXT("%s: threshold finale %s started."), *GetName(), *GetNameSafe(AttackClass));
+		return;
+	}
+
+	// 선행 공격이 시작된 경우 같은 문턱과 분노 유예를 궁극기·흡수까지 이어 쓴다.
+	if (!ThresholdEnrageHold.IsValid())
+	{
+		NextEnrageThresholdIndex = StartingThreshold + 1;
+		++EnrageThresholdCount;
+		bChainThresholdFinale = MonsterDefinition->bChainFinaleAtLastThreshold && MonsterDefinition->EnrageFinaleAttack
+			&& NextEnrageThresholdIndex == MonsterDefinition->EnrageThresholdHealthRatios.Num();
+		ThresholdEnrageHold = Handle;
+		HoldEnrageForAbility(ThresholdEnrageHold);
+	}
+	if (bLead)
+	{
+		EnrageThreshold = EEnrageThreshold::LeadRunning;
+		UE_LOG(LogknightAI, Log, TEXT("%s: threshold lead %s started at %.0f%% (#%d)."),
+			*GetName(), *GetNameSafe(AttackClass), MonsterDefinition->EnrageThresholdHealthRatios[StartingThreshold] * 100.f, EnrageThresholdCount);
+		return;
+	}
+	EnrageThreshold = EEnrageThreshold::UltRunning;
+	UE_LOG(LogknightAI, Log, TEXT("%s: threshold ultimate %s started at %.0f%% (#%d, finale %d)."),
+		*GetName(), *GetNameSafe(AttackClass), MonsterDefinition->EnrageThresholdHealthRatios[StartingThreshold] * 100.f,
+		EnrageThresholdCount, bChainThresholdFinale);
+}
+
+void AknightMonsterCharacterBase::HandleThresholdAbilityEnded(const FAbilityEndedData& Data)
+{
+	if (Data.AbilitySpecHandle == ActiveThresholdAttack)
+	{
+		bThresholdAttackCancelled = Data.bWasCancelled;
+	}
+}
+
+void AknightMonsterCharacterBase::EndEnrageThreshold(bool bCancelAttack)
+{
+	GetWorldTimerManager().ClearTimer(EnrageThresholdTimer);
+	const bool bFinale = EnrageThreshold == EEnrageThreshold::FinalePending || EnrageThreshold == EEnrageThreshold::FinaleRunning;
+	const FGameplayAbilitySpecHandle Attack = ActiveThresholdAttack;
+	const FGameplayAbilitySpecHandle Hold = ThresholdEnrageHold;
+	EnrageThreshold = EEnrageThreshold::Idle;
+	EnrageThresholdDelayUntil = -1.0;
+	ActiveThresholdAttack = {};
+	ThresholdEnrageHold = {};
+	bThresholdAttackCancelled.Reset();
+	bChainThresholdFinale = false;
+	if (bFinale)
+	{
+		AbilitySystemComponent->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_EnrageFinale);
+	}
+	if (bCancelAttack && Attack.IsValid())
+	{
+		AbilitySystemComponent->CancelAbilityHandle(Attack);
+	}
+	ReleaseEnrageHold(Hold);
 }
 
 void AknightMonsterCharacterBase::UpdateEnrageFinale()

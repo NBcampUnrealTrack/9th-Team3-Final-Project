@@ -184,7 +184,7 @@ private:
 	/**
 	 * 퍼펙트 가드 판정 시간(초). 가드를 누른 뒤 이 시간 동안 정면에서 막은 패리 가능한 공격은 퍼펙트 가드가 된다
 	 * (피해 0, 공격한 적에게 그로기 피해). 그 뒤는 일반 가드. 0이면 퍼펙트 가드 없음.
-	 * 기본 0.25초. 파츠·강화로 바뀔 수 있다. 가드를 누를 때 읽는다(knightGameplayAbility_Guard).
+	 * 기본 0.2초. 파츠·강화로 바뀔 수 있다. 가드를 누를 때 읽는다(knightGameplayAbility_Guard).
 	 */
 	UPROPERTY(BlueprintReadOnly, Category="Knight|Mech|Defense", meta=(AllowPrivateAccess=true))
 	FGameplayAttributeData PerfectGuardWindow;
@@ -198,14 +198,14 @@ private:
 	/**
 	 * 남은 수리 키트 개수(정수로 쓴다). 수리 키트 어빌리티(knightGameplayAbility_RepairKit)가 사용할 때 1 줄인다.
 	 * 스탯이 아니라 소모품 개수지만, HUD가 다른 값처럼 어트리뷰트 변경 알림으로 읽을 수 있게 여기 둔다.
-	 * 기획 문서는 '출격당 3개', 지금 기본은 5개. 출격할 때마다 새 캐릭터라 5개로 시작한다. 보유 수량·상점 연결은 인벤토리 담당이 정해진 뒤.
+	 * 기획 문서는 '출격당 3개', 지금 기본은 4개. 출격할 때마다 새 캐릭터라 4개로 시작한다. 보유 수량·상점 연결은 인벤토리 담당이 정해진 뒤.
 	 * 테스트 보충: knight.Player.SetStat RepairKitCount 3
 	 */
 	UPROPERTY(BlueprintReadOnly, Category="Knight|Mech", meta=(AllowPrivateAccess=true))
 	FGameplayAttributeData RepairKitCount;
 
 	/**
-	 * 수리 키트 최대 개수. 기본 5(3 → 5) = 출격 시작 개수. 이보다 적을 때만 퍼펙트 가드로 수리 키트 게이지가 찬다.
+	 * 수리 키트 최대 개수. 기본 4(3 → 5 → 4, 긴 전투에서 회복이 남아서 줄임) = 출격 시작 개수. 이보다 적을 때만 퍼펙트 가드로 수리 키트 게이지가 찬다.
 	 * 바뀔 수 있는 값(파츠·업그레이드로 늘릴 수 있게 스탯으로 둠).
 	 */
 	UPROPERTY(BlueprintReadOnly, Category="Knight|Mech", meta=(AllowPrivateAccess=true))

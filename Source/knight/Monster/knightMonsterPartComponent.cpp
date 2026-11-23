@@ -159,6 +159,12 @@ float UknightMonsterPartComponent::GetDamageMultiplier(const FGameplayTag& PartT
 	return PartStates[Index].bBroken ? Definition->BrokenDamageMultiplier : Definition->DamageMultiplier;
 }
 
+float UknightMonsterPartComponent::GetPoiseMultiplier(const FGameplayTag& PartTag) const
+{
+	const FknightMonsterPartDefinition* const Definition = GetDefinition(FindPartIndex(PartTag));
+	return Definition ? Definition->PoiseMultiplier : 1.f;
+}
+
 bool UknightMonsterPartComponent::IsPartBroken(FGameplayTag PartTag) const
 {
 	const int32 Index = FindPartIndex(PartTag);

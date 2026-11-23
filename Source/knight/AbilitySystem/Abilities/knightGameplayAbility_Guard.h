@@ -26,7 +26,7 @@ class USoundBase;
  * 행동 속도(ActionSpeed): GuardMontage는 행동 속도 배속으로 재생한다. ParryWindow는 초 단위 그대로.
  *
  * 퍼펙트 가드 = 이 클래스의 패리(Parry). 태그·이벤트 이름은 그대로 Parry를 쓴다.
- *   판정 시간: 메카 속성 PerfectGuardWindow(기본 0.25초, 파츠로 변경 가능)를 가드를 누를 때 읽는다. 메카 속성이 없으면 ParryWindow.
+ *   판정 시간: 메카 속성 PerfectGuardWindow(기본 0.2초, 파츠로 변경 가능)를 가드를 누를 때 읽는다. 메카 속성이 없으면 ParryWindow.
  *   판정: 패리 가능한 공격(bCanBeParried)을 가드 범위(정면) 안에서 막았을 때만 (UknightCombatLibrary::ApplyMeleeHit). 그 외는 일반 가드·피격.
  *   결과: 받는 피해 0 + 반격 창(위) + 공격한 적에게 그로기 피해
  *         그로기 = (PerfectGuardPoiseDamage + 내 공격력 x PerfectGuardPoiseMotionValue / 100) x 내 경직치(StaggerPower)

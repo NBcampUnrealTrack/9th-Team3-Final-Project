@@ -55,7 +55,9 @@ namespace knightMonsterTurn
 		UMotionWarpingComponent* const MotionWarping = Monster.FindComponentByClass<UMotionWarpingComponent>();
 		UAnimInstance* const AnimInstance = Monster.GetMesh() ? Monster.GetMesh()->GetAnimInstance() : nullptr;
 		const UAbilitySystemComponent* const ASC = Monster.GetAbilitySystemComponent();
+		// 문턱 공격 사이에 AI 회전 몽타주가 공격과 같은 슬롯을 다시 차지하지 않게 한다.
 		if (!Definition || !Movement || !MotionWarping || !AnimInstance || Movement->IsMovementLocked()
+			|| Monster.IsAttackBlockedByEnrageThreshold(nullptr)
 			|| (ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Aiming))
 			|| FMath::Abs(Delta) < (MinAngle < 0.f ? Definition->TurnMontageMinAngle : MinAngle))
 		{
