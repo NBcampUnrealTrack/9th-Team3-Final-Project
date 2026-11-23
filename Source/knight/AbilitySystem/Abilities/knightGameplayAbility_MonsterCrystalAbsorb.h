@@ -17,7 +17,7 @@ class UNiagaraSystem;
 class USoundBase;
 
 /**
- * 흑관 전역 필살기 "결정 거두기"(#528). 분노 마무리 공격(MonsterDefinition::EnrageFinaleAttack)으로 쓴다.
+ * 흑관 전역 필살기 "결정 거두기". 분노 중 오염된 결정이 쌓이면 AI가 고르며, 강제 피날레에서도 쓸 수 있다.
  *
  * 1. 시작(몽타주 첫 섹션): TetherTime에 맵의 터지지 않은 결정을 모두 오염시키고 줄기로 잇는다. 오염된 결정은 플레이어 강공격으로 터뜨릴 수 있다.
  * 2. 충전(LoopSection 반복, ChargeTime): State.Monster.CrystalAbsorbing이 붙어 WeakPointPart(목 아래)가 드러나고,
@@ -43,6 +43,11 @@ class KNIGHT_API UknightGameplayAbility_MonsterCrystalAbsorb : public UknightGam
 public:
 	UknightGameplayAbility_MonsterCrystalAbsorb(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
+	virtual float GetSelectionWeight(const FknightMonsterAttackContext& Context) const override;
+	virtual float GetCooldownRemaining(double WorldTime) const override;
+	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -53,6 +58,14 @@ public:
 #endif
 
 protected:
+	/** 평시 AI가 고르기 위해 필드에 서 있어야 하는 오염 결정의 최소 개수. */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Selection", meta=(ClampMin=1))
+	int32 MinContaminatedCrystals = 3;
+
+	/** 전투당 평시 발동 상한. 0이면 무제한이며 강제 피날레는 이 횟수에 포함하지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Selection", meta=(ClampMin=0))
+	int32 MaxAbsorbCount = 2;
+
 	/** 시작 → 충전(반복) → 방출 섹션으로 된 몽타주. 충전 섹션은 자기 자신으로 이어져야 한다. */
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Montage")
 	TObjectPtr<UAnimMontage> Montage;
@@ -219,6 +232,10 @@ protected:
 	TSubclassOf<UCameraShakeBase> BlastCameraShake;
 
 private:
+	bool CanStartNormalAbsorb(const UAbilitySystemComponent& ASC) const;
+	int32 NormalActivationCount = 0;
+	double LastNormalActivationTime = -1.e9;
+
 	void SpawnChargeGather();
 	void ReleaseChargeGather();
 	/** 아직 거두지 않은 결정을 흐름 출처로 넘기고, 거둔 비율로 약점 빛 크기를 바꾼다. */

@@ -143,6 +143,10 @@ public:
 	/** 환경(결정 폭발 등)이 분노를 끊는다. 분노 중이면 분노를 끝내고 탈진을 건 뒤 true, 아니면 아무것도 안 하고 false. */
 	bool BreakEnrage();
 
+	/** 발동 중인 어빌리티 한 개가 자연 만료 전에 붙잡은 분노 태그를 관리한다. */
+	void HoldEnrageForAbility(FGameplayAbilitySpecHandle Handle);
+	void ReleaseEnrageHold(FGameplayAbilitySpecHandle Handle);
+
 	/** WorldLocation에서 가장 가까운, 아직 부서지지 않은 파괴 가능 부위에 피해를 더한다. 그런 부위가 없으면 아무것도 안 한다. */
 	void ApplyNearestPartDamage(const FVector& WorldLocation, float Damage, AActor* DamageInstigator);
 
@@ -357,6 +361,7 @@ private:
 	FTimerHandle EnrageFinaleTimer;
 	void UpdateEnrageFinale();
 	void EndEnrageFinale();
+	FGameplayAbilitySpecHandle EnrageHoldAbility;
 
 	/** 분노 시작 공격(MonsterDefinition::EnrageOpenerAttack). 진입 포효가 끝나면 쓰고, EnrageOpenerGiveUpTime이 지나면 포기한다. */
 	double EnrageOpenerGiveUpTime = 0.0;
