@@ -218,6 +218,11 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::Tether()
 		}
 		// 남은 결정을 모두 오염시켜, 거둬 가기 전에 강공격으로 터뜨릴 수 있게 한다.
 		Crystal->Contaminate(Monster);
+		if (Crystal->GetState() == EknightCrystalState::Contaminated && !HeldCrystals.Contains(Weak))
+		{
+			HeldCrystals.Add(Weak);
+			Crystal->SetAbsorptionHeld(true);
+		}
 		Crystal->SetDrain(BackgroundDrain);
 		Tethered.Add(Crystal);
 		UNiagaraComponent* const Beam = TetherEffect
@@ -354,6 +359,13 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::PlayScreenFeedback(const FVect
 
 void UknightGameplayAbility_MonsterCrystalAbsorb::ClearTether(int32 Index)
 {
+	if (Tethered.IsValidIndex(Index) && HeldCrystals.Remove(Tethered[Index]) > 0)
+	{
+		if (AknightMonsterCrystal* const Crystal = Tethered[Index].Get())
+		{
+			Crystal->SetAbsorptionHeld(false);
+		}
+	}
 	if (TetherComponents.IsValidIndex(Index))
 	{
 		if (UNiagaraComponent* const Beam = TetherComponents[Index].Get())
@@ -700,6 +712,18 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::Blast()
 	}
 	if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Avatar))
 	{
+		if (const UknightMonsterCrystalSubsystem* const Crystals = GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>();
+			Crystals && EnragedCrystalRestoreDelay > 0.f)
+		{
+			const TArray<TWeakObjectPtr<AknightMonsterCrystal>> Snapshot = Crystals->GetCrystals();
+			for (const TWeakObjectPtr<AknightMonsterCrystal>& Weak : Snapshot)
+			{
+				if (AknightMonsterCrystal* const Crystal = Weak.Get())
+				{
+					Crystal->ResetAfterCrystalAbsorb(*Monster, EnragedCrystalRestoreDelay);
+				}
+			}
+		}
 		Monster->ReleaseEnrageHold(GetCurrentAbilitySpecHandle());
 	}
 	if (!Montage)
@@ -795,7 +819,7 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::EndAbility(const FGameplayAbil
 		Timers.ClearTimer(BlastTimer);
 		Timers.ClearTimer(TetherTickTimer);
 	}
-	for (int32 Index = 0; Index < TetherComponents.Num(); ++Index)
+	for (int32 Index = 0; Index < Tethered.Num(); ++Index)
 	{
 		ClearTether(Index);
 	}
