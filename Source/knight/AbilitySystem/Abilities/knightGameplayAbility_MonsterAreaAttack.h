@@ -424,6 +424,8 @@ private:
 	FVector LastGroundTrackFXPoint = FVector::ZeroVector;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> GroundTrackEffects;
 	bool bGroundTrackStarted = false;
+	bool bGroundTrackPitchLocked = false;
+	float GroundTrackPitch = 0.f;
 	/** bTickDamage: 다음 틱 피해 시각(몬스터 시간). */
 	float NextTickDamageTime = 0.f;
 	/** Target 발밑을 바닥까지 내려 잰 위치. 바닥을 못 찾으면 캡슐 아래. */
