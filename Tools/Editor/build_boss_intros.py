@@ -4,12 +4,24 @@ import unreal, re, json, pathlib, sys
 sys.path.insert(0, str(pathlib.Path(unreal.Paths.project_dir()).resolve() / 'Tools/Editor'))
 from heukgwan_intro_gaze import bake_gaze, takeoff_source_time
 
-def pin_leg(pose, names, delta, local):
+def heukgwan_legs():
+    for side in ('L', 'R'):
+        yield ('pelvis', 'thigh_'+side, 'shin_'+side, 'hock_'+side, 'hind_toe_01_02_'+side)
+        yield tuple(bone+'_'+side for bone in ('scapula', 'upperarm', 'forearm', 'front_paw', 'front_toe_01_02'))
+
+def pin_leg(pose, names, delta, local, preserve_bend=False):
     parent, upper, lower, end, _ = names
     world = lambda bone: unreal.AnimPoseExtensions.get_bone_pose(pose, bone, unreal.AnimPoseSpaces.WORLD)
     a, b, c = (world(bone) for bone in (upper, lower, end))
     ap, bp, cp = a.translation, b.translation, c.translation
-    knee, ankle = unreal.AnimGraphLibrary.two_bone_ik(ap, bp, cp, bp, cp + delta)
+    target = cp + delta
+    pole = bp
+    if preserve_bend:
+        # Carry the authored bend plane along with the ankle target. Projecting the
+        # original elbow onto the new aim can flip it as the shoulder moves over the paw.
+        turn = unreal.MathLibrary.quat_find_between_vectors(cp - ap, target - ap)
+        pole = ap + unreal.MathLibrary.quat_rotate_vector(turn, bp - ap)
+    knee, ankle = unreal.AnimGraphLibrary.two_bone_ik(ap, bp, cp, pole, target)
     a.rotation = unreal.MathLibrary.quat_find_between_vectors(bp - ap, knee - ap) * a.rotation
     b.rotation = unreal.MathLibrary.quat_find_between_vectors(cp - bp, ankle - knee) * b.rotation
     b.translation, c.translation = knee, ankle
@@ -29,7 +41,7 @@ def planted_leg_keys(pose, t, plants):
         weight = weight * weight * (3. - 2. * weight)
         delta = anchor - (get_world(toe).translation - root)
         delta.z = 0.
-        pin_leg(pose, (parent, upper, lower, end, toe), delta * weight, local)
+        pin_leg(pose, (parent, upper, lower, end, toe), delta * weight, local, preserve_bend=True)
     return local
 
 def bake_heukgwan_jump(source, destination):
@@ -75,7 +87,12 @@ def bake_heukgwan_jump(source, destination):
             anchor_pose = sample(10.0 + 1/12 + anchor_time - splice)
             positions = [poses.get_bone_pose(anchor_pose, bone, unreal.AnimPoseSpaces.WORLD).translation
                          for bone in (names[-1], 'root')]
-            plants.append((names, contact, positions[0] - positions[1]))
+            footprint = positions[0] - positions[1]
+            if names[-1] == 'front_toe_01_02_R':
+                # Keep this footprint within reach throughout the airborne approach.
+                # The original contact point briefly overextends the foreleg before it settles.
+                footprint -= unreal.Vector(3.5, 2.25, 0.)
+            plants.append((names, contact, footprint))
             # Four different release beats. The left hind toes remain on the tread
             # through the last extension, so the capsule's first airborne sample lifts them.
             is_hind = names[0] == 'pelvis'
@@ -144,6 +161,57 @@ def bake_heukgwan_jump(source, destination):
     assert not unreal.AnimationLibrary.get_animation_notify_events(sequence)
     assert assets.save_loaded_asset(sequence, False)
     return sequence
+
+
+def bake_heukgwan_roar_plants(source, roar, flight, start):
+    # Match the landing footprints at the cut. The two forepaws then follow
+    # their separately authored lifts into the roar, followed by the hind legs.
+    release = {'front_toe_01_02_R': (.22, .43), 'front_toe_01_02_L': (.33, .57),
+               'hind_toe_01_02_L': (.37, .73), 'hind_toe_01_02_R': (.37, .73)}
+    poses = unreal.AnimPoseExtensions
+    options = unreal.AnimPoseEvaluationOptions()
+    options.set_editor_property('incorporate_root_motion_into_pose', False)
+    options.set_editor_property('extract_root_motion', True)
+    end = poses.get_anim_pose_at_time(flight, flight.get_play_length(), options)
+    world = lambda pose, bone: poses.get_bone_pose(pose, bone, unreal.AnimPoseSpaces.WORLD)
+    legs = list(heukgwan_legs())
+    feet = {leg[-1]: world(end, leg[-1]).translation for leg in legs}
+    tracks = {bone: ([], [], []) for leg in legs for bone in leg[1:4]}
+    frames = unreal.AnimationLibrary.get_num_frames(roar)
+    length = roar.get_play_length()
+    assert unreal.AnimationLibrary.get_num_frames(source) == frames and abs(source.get_play_length()-length) < .001
+    reference = poses.get_anim_pose_at_time(source, start, options)
+    current = poses.get_anim_pose_at_time(roar, start, options)
+    for bone in ('root', 'pelvis'):
+        assert (world(current, bone).translation - world(reference, bone).translation).length() < .001
+    for frame in range(frames+1):
+        t = frame * length / frames
+        pose = poses.get_anim_pose_at_time(source, t, options)
+        locked = {}
+        for leg in legs:
+            toe = leg[-1]
+            begin, done = release[toe]
+            # Include the preceding key so an interpolated first roar sample is also locked.
+            if start - length / frames <= t < start + done:
+                u = min(1., max(0., (t - start - begin) / (done - begin)))
+                delta = feet[toe] - world(pose, toe).translation
+                delta.z = 0.
+                pin_leg(pose, leg, delta * (1. - u*u*(3. - 2.*u)), locked, preserve_bend=True)
+        for bone, (positions, rotations, scales) in tracks.items():
+            key = locked.get(bone.casefold())
+            if key is None:
+                key = poses.get_bone_pose(pose, bone, unreal.AnimPoseSpaces.LOCAL)
+            positions.append(key.translation)
+            rotations.append(key.rotation)
+            scales.append(key.scale3d)
+    controller = roar.get_editor_property('controller')
+    controller.open_bracket('Keep landed paws stable entering the cinematic roar', False)
+    try:
+        for bone, keys in tracks.items():
+            assert controller.set_bone_track_keys(bone, *keys, False), bone
+    finally:
+        controller.close_bracket(False)
+    assert unreal.EditorAssetLibrary.save_loaded_asset(roar, False)
 
 
 def author_heukgwan_takeoff(profile):
@@ -242,6 +310,18 @@ profiles = [
          roar='Animations/RootMotion/AN_Heukgwan_Equip_RM',sound='Sounds/S_Heukgwan_Roar_Encounter',start=5.75,rate=1.60,delay=.24,stride=770.,cycles=1.,
          close=(2450,1250,320),wide=(6400,2800,1500),low=(2300,1050,180))]
 report=[]
+if '-HeukgwanLandingOnly' in unreal.SystemLibrary.get_command_line():
+    profile = unreal.load_asset(folder+'/DA_Intro_Heukgwan')
+    flight = profile.get_editor_property('flight')
+    source = unreal.load_asset('/Game/Knight/Creatures/Heukgwan/Animations/Smoothed/AN_Heukgwan_Skill11_Fly')
+    assert flight.get_path_name() == folder+'/AN_Intro_Heukgwan_JumpLanding.AN_Intro_Heukgwan_JumpLanding'
+    bake_heukgwan_jump(source, folder+'/AN_Intro_Heukgwan_JumpLanding')
+    bake_gaze(source, flight, True)
+    roar = profile.get_editor_property('roar')
+    equip = unreal.load_asset('/Game/Knight/Creatures/Heukgwan/Animations/RootMotion/AN_Heukgwan_Equip_RM')
+    bake_heukgwan_roar_plants(equip, roar, flight, profile.get_editor_property('roar_start_time'))
+    report.append({'flight': flight.get_path_name(), 'roar': roar.get_path_name()})
+    profiles = []
 if '-HeukgwanTakeoffOnly' in unreal.SystemLibrary.get_command_line():
     profile = unreal.load_asset(folder+'/DA_Intro_Heukgwan')
     author_heukgwan_takeoff(profile)
@@ -325,6 +405,8 @@ for i,p in enumerate(profiles,1):
         asset.set_editor_property('landing_dust', unreal.load_asset(root+'VFX/Systems/NS_Heukgwan_WingGustDust'))
         asset.set_editor_property('landing_dust_scale', unreal.Vector(.8,.8,.85))
         asset.set_editor_property('landing_sound', unreal.load_asset(root+'Sounds/S_Heukgwan_Landing_Thud'))
+        bake_heukgwan_roar_plants(unreal.load_asset(root+p['roar']), asset.get_editor_property('roar'),
+                                  asset.get_editor_property('flight'), asset.get_editor_property('roar_start_time'))
     assert asset.get_editor_property('roar_sound'),p['sound']
     assert unreal.EditorAssetLibrary.save_loaded_asset(asset)
     raid=unreal.load_asset('/Game/Knight/Raids/DA_RaidStage0'+str(i))
