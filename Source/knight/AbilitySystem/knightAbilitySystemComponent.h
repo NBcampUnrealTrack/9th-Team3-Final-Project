@@ -185,6 +185,10 @@ public:
 	 */
 	void PlayAttackImpactEffects(const FHitResult& Hit, bool bGuarded, bool bWeakpoint = false, float PoiseDamage = 0.f, float PartMultiplier = 1.f) const;
 
+#if WITH_EDITOR
+	void PrepareAttackImpactEffectsForEditorPlay() const;
+#endif
+
 	/**
 	 * (2026-10-21) 나이트가 때린 일반 타격에서 공용 타격 큐(GCN_Hit_Melee: 반짝이 + SC_Hit_Cue + SC_Janyeol_Slam)를
 	 * 건너뛰고 위 나이트 전용 이펙트·소리만 쓸지. 가드 큐와 몬스터가 때릴 때는 그대로.

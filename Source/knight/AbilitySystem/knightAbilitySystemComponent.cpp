@@ -16,6 +16,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Sound/SoundBase.h"
@@ -478,6 +479,25 @@ void UknightAbilitySystemComponent::PlayAttackImpactShake(const float PoiseDamag
 	}
 }
 
+#if WITH_EDITOR
+void UknightAbilitySystemComponent::PrepareAttackImpactEffectsForEditorPlay() const
+{
+	if (AttackImpactEffectScale <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(UknightAbilitySystemComponent::PrepareAttackImpactEffectsForEditorPlay);
+	for (UFXSystemAsset* const Effect : AttackImpactEffects)
+	{
+		UNiagaraSystem* const Niagara = Cast<UNiagaraSystem>(Effect);
+		if (Niagara && Niagara->NeedsRequestCompile())
+		{
+			Niagara->RequestCompile(false);
+		}
+	}
+}
+#endif
+
 void UknightAbilitySystemComponent::PlayAttackImpactEffects(const FHitResult& Hit, const bool bGuarded, const bool bWeakpoint,
 	const float PoiseDamage, const float PartMultiplier) const
 {
@@ -491,6 +511,7 @@ void UknightAbilitySystemComponent::PlayAttackImpactEffects(const FHitResult& Hi
 	const float EffectScale = AttackImpactEffectScale * WeakScale * (bGuarded ? AttackImpactGuardedEffectRatio : 1.f);
 	if (EffectScale > KINDA_SMALL_NUMBER)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UknightAbilitySystemComponent::PlayAttackImpactEffects);
 		const FVector Normal = Hit.ImpactNormal.IsNearlyZero() ? FVector::UpVector : Hit.ImpactNormal;
 		const FRotator Facing = bAttackImpactEffectUpAlongNormal ? FRotationMatrix::MakeFromZ(Normal).Rotator() : Normal.Rotation();
 		for (UFXSystemAsset* const Effect : AttackImpactEffects)

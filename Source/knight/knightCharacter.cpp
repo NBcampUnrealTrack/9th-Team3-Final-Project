@@ -116,6 +116,19 @@ FGenericTeamId AknightCharacter::GetGenericTeamId() const
 void AknightCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+#if WITH_EDITOR
+	if (GetWorld()->IsGameWorld() && GetNetMode() != NM_DedicatedServer)
+	{
+		if (MeleeTrace)
+		{
+			MeleeTrace->PrepareSwingTrailForEditorPlay();
+		}
+		if (AbilitySystemComponent)
+		{
+			AbilitySystemComponent->PrepareAttackImpactEffectsForEditorPlay();
+		}
+	}
+#endif
 	if (UGameInstance* const GI = GetGameInstance())
 		if (UknightProgressionSubsystem* const Progression = GI->GetSubsystem<UknightProgressionSubsystem>())
 			Progression->OnProgressionChanged.AddUniqueDynamic(this, &ThisClass::HandleSocketProgressionChanged);
