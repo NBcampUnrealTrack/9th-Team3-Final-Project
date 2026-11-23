@@ -25,6 +25,11 @@ public:
 	/** Uses AknightPlayerCameraManager for pitch limits and combat shakes. */
 	AknightPlayerController();
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
+	virtual void FlushPressedKeys() override;
+
+	void BeginBossEntranceInput();
+	void EndBossEntranceInput();
+	float GetBossEntranceSkipProgress() const;
 
 	/** Closes the raid return overlay and restores gameplay input. */
 	void CloseRaidReturnMenu();
@@ -57,9 +62,6 @@ public:
 	UFUNCTION(Exec) void KnightRaidDebugBreakQuestParts();
 
 protected:
-	TSet<FKey> EntranceConsumedKeys;
-	double EntranceInputGuardUntil = 0.;
-
 	/** Input Mapping Contexts */
 	UPROPERTY(EditAnywhere, Category ="Input|Input Mappings")
 	TArray<UInputMappingContext*> DefaultMappingContexts;
@@ -126,4 +128,9 @@ protected:
 	bool OpenSettings(bool bFromMenu);
 	UFUNCTION() void CloseSettings();
 
+private:
+	void ResetBossEntranceInput();
+	TSet<FKey> EntranceConsumedKeys;
+	TOptional<double> EntranceEscapePressedAt;
+	bool bBossEntranceInputBlocked = false;
 };
