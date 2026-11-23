@@ -208,14 +208,23 @@ void UknightGameplayAbility_MonsterMeleeAttack::StartLunge()
 		return;
 	}
 	const FVector ToTarget = Target->GetActorLocation() - Monster->GetActorLocation();
-	const float Distance = FMath::Clamp(static_cast<float>(ToTarget.Size2D()) - LungeReach, 0.f, LungeMaxDistance);
+	FVector Direction = ToTarget.GetSafeNormal2D();
+	float TargetDistance = static_cast<float>(ToTarget.Size2D());
+	if (bLungeAlongFacing)
+	{
+		// 노린 자리를 들이받는다: 방향은 몸이 보는 쪽, 거리는 타깃을 그 방향으로 본 만큼. 몸을 다시 돌리지 않는다.
+		StopStartTurn();
+		Direction = Monster->GetActorForwardVector().GetSafeNormal2D();
+		TargetDistance = static_cast<float>(FVector::DotProduct(ToTarget, Direction));
+	}
+	const float Distance = FMath::Clamp(TargetDistance - LungeReach, 0.f, LungeMaxDistance);
 	if (Distance < 1.f)
 	{
 		return;
 	}
 	const float Duration = LungeEndTime - LungeStartTime;
 	UAbilityTask_ApplyRootMotionConstantForce* const LungeTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
-		this, TEXT("MeleeLunge"), ToTarget.GetSafeNormal2D(), Distance / Duration, Duration, false, nullptr,
+		this, TEXT("MeleeLunge"), Direction, Distance / Duration, Duration, false, nullptr,
 		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.f, false);
 	LungeTask->ReadyForActivation();
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s lunges %.0f cm over %.2f s."), *GetNameSafe(Monster), *GetName(), Distance, Duration);

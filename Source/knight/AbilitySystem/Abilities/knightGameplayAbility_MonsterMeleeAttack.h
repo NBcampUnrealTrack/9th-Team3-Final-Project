@@ -59,6 +59,14 @@ protected:
 	float LungeEndTime = 0.5f;
 
 	/**
+	 * 켜면 돌진 시작 때 타깃 쪽으로 꺾지 않고 몸이 보는 방향으로만 돌진한다(머리 들이받기). 시작 회전으로 노린 자리를 그대로 들이받으므로
+	 * 예비 동작 중에 옆으로 비킨 타깃은 빗나간다(투우). 거리는 타깃을 몸 앞 방향으로 본 거리에서 LungeReach를 뺀 만큼이다.
+	 * 끄면 돌진 시작 때 타깃이 있는 쪽으로 미끄러진다(몸 방향과 달라도).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Lunge", meta=(EditCondition="LungeMaxDistance > 0"))
+	bool bLungeAlongFacing = false;
+
+	/**
 	 * 0보다 크면 RecoilStartTime ~ RecoilEndTime(발동부터 실제 초) 동안 타깃 반대쪽으로 이만큼 물러난다.
 	 * 돌진 전에 몸을 뒤로 끌어 모으는 예비 동작이라, 뒤이은 돌진(Lunge)이 더 크게 보이고 피할 타이밍이 읽힌다.
 	 */

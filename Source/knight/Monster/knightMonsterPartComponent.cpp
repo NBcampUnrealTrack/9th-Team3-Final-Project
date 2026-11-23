@@ -18,6 +18,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterBreakPiece.h"
 #include "Monster/knightMonsterPartData.h"
+#include "NiagaraFunctionLibrary.h"
 #include "Sound/SoundBase.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
@@ -352,6 +353,12 @@ void UknightMonsterPartComponent::BreakPart(int32 PartIndex, AActor* BreakInstig
 		if (Definition->BreakSound && !UknightCombatLibrary::IsShowcaseMuted(this))
 		{
 			UGameplayStatics::PlaySoundAtLocation(this, Definition->BreakSound, BreakLocation);
+		}
+		if (Definition->BreakVisual && GetNetMode() != NM_DedicatedServer)
+		{
+			const FRotator Facing = GetOwner() ? FRotator(0.f, GetOwner()->GetActorRotation().Yaw, 0.f) : FRotator::ZeroRotator;
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Definition->BreakVisual, BreakLocation, Facing,
+				FVector(Definition->BreakVisualScale), true, true, ENCPoolMethod::AutoRelease);
 		}
 		UknightCameraModifier_RoarShockwave::AddBurstForLocalPlayers(GetWorld(), BreakLocation, Definition->BreakScreenShockwave);
 	}

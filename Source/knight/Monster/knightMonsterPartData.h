@@ -7,6 +7,7 @@
 
 class AknightMonsterBreakPiece;
 class UGameplayEffect;
+class UNiagaraSystem;
 class USoundBase;
 class UStaticMesh;
 class USkeletalMesh;
@@ -115,6 +116,16 @@ struct KNIGHT_API FknightMonsterPartDefinition
 	/** 부서지는 순간 부위 자리에서 한 번 재생한다(잔향 가슴 약점). 비우면 소리 없음. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break", meta=(EditCondition="bBreakable"))
 	TObjectPtr<USoundBase> BreakSound;
+
+	/**
+	 * 부서지는 순간 부위 자리에서 한 번 터뜨리는 이펙트(철산 뿔 조각·가루). 몬스터가 보는 방향으로 돌려 스폰한다.
+	 * 공용 파괴 큐(GameplayCue.PartBreak) 위에 더해지며, 비우면 공용 큐만 나온다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break", meta=(EditCondition="bBreakable"))
+	TObjectPtr<UNiagaraSystem> BreakVisual;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break", meta=(EditCondition="bBreakable", ClampMin=0.01))
+	float BreakVisualScale = 1.f;
 
 	/** 부서지는 순간 부위 자리에서 화면에 퍼지는 충격파 세기(1 = 기본, 0 = 없음). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break", meta=(EditCondition="bBreakable", ClampMin=0, ClampMax=3))
