@@ -135,6 +135,13 @@ void AknightMonsterChargeGather::Release()
 	}
 }
 
+FVector FknightChargeGatherSettings::ResolveCoreAnchor(const USkeletalMeshComponent& Mesh, FName GatherSocket) const
+{
+	const FName Anchor = !CoreAnchorSocket.IsNone() && Mesh.DoesSocketExist(CoreAnchorSocket) ? CoreAnchorSocket : GatherSocket;
+	const FVector Location = Mesh.DoesSocketExist(Anchor) ? Mesh.GetSocketLocation(Anchor) : Mesh.GetComponentLocation();
+	return Location + FVector(0.f, 0.f, CoreAnchorSocket.IsNone() ? 0.f : CoreAnchorHeight);
+}
+
 FVector AknightMonsterChargeGather::GetCore() const
 {
 	if (const USkeletalMeshComponent* const Body = Mesh.Get())
@@ -1007,13 +1014,19 @@ void AknightMonsterChargeGather::UpdateBody(float DeltaSeconds, const FVector& C
 	const float Beat = FMath::Exp(-FMath::Square(HeartPhase / 0.07f)) + 0.55f * FMath::Exp(-FMath::Square((HeartPhase - 0.2f) / 0.06f));
 	Pulse = 0.5f + 0.5f * Beat;
 	const float Fade = bReleased ? 1.f - Smooth(0.f, Settings.ReleaseTime, ReleaseAge) : 1.f;
-	const float Glow = Settings.VeinGlow * Smooth(0.f, 0.2f, Progress) * (0.35f + 0.65f * Progress) * Pulse * Fade;
-	const float Radius = FMath::Max(Settings.VeinRadius * (bReleased ? 1.f : Smooth(0.f, 0.9f, Progress)), 30.f);
+	const USkeletalMeshComponent* const Body = Mesh.Get();
+	const bool bLocalizedVeins = !Settings.VeinSocket.IsNone();
+	const FVector VeinOrigin = bLocalizedVeins && Body && Body->DoesSocketExist(Settings.VeinSocket)
+		? Body->GetSocketLocation(Settings.VeinSocket) : Core;
+	const float Glow = bLocalizedVeins
+		? (bVeinCueActive && !bReleased ? Settings.VeinGlow * FMath::Lerp(0.45f, 1.f, Progress * Pulse) : 0.f)
+		: Settings.VeinGlow * Smooth(0.f, 0.2f, Progress) * (0.35f + 0.65f * Progress) * Pulse * Fade;
+	const float Radius = FMath::Max(Settings.VeinRadius * (bLocalizedVeins || bReleased ? 1.f : Smooth(0.f, 0.9f, Progress)), 30.f);
 	for (const TWeakObjectPtr<UMaterialInstanceDynamic>& Material : BodyMaterials)
 	{
 		if (UMaterialInstanceDynamic* const Dynamic = Material.Get())
 		{
-			Dynamic->SetVectorParameterValue(ChargeOrigin, FLinearColor(Core));
+			Dynamic->SetVectorParameterValue(ChargeOrigin, FLinearColor(VeinOrigin));
 			Dynamic->SetScalarParameterValue(ChargeRadius, Radius);
 			Dynamic->SetScalarParameterValue(ChargeGlow, Glow);
 		}
@@ -1284,7 +1297,7 @@ void AknightMonsterChargeGather::UpdateWisps(float DeltaSeconds, const FVector& 
 			const float T = static_cast<float>(Point) / (WispPoints - 1);
 			Points[Point] = Core + GetOffset(Mote, FMath::Clamp(S - Length * T, 0.f, 1.f));
 		}
-		// 머리는 처음엔 옅게 피어나고, 가슴에 닿으면 꼬리가 마저 빨려 들며 사라진다.
+		// 머리는 처음엔 옅게 피어나고, 코어에 닿으면 꼬리가 마저 빨려 들며 사라진다.
 		const float Head = Smooth(0.f, 0.2f, S) * Mote.Opacity;
 		for (int32 Point = 0; Point < WispPoints; ++Point)
 		{
@@ -1367,8 +1380,12 @@ void AknightMonsterChargeGather::Tick(float DeltaSeconds)
 	UpdateEmbers(DeltaSeconds, Core, Camera);
 	UpdateAir(DeltaSeconds, Core, Camera);
 	UpdateBody(DeltaSeconds, Core);
-	UpdateCore(DeltaSeconds, Core + (Camera - Core).GetSafeNormal() * Settings.CoreForward, Camera);
-	UpdateWisps(DeltaSeconds, Core, Camera);
+	const USkeletalMeshComponent* const Body = Mesh.Get();
+	const bool bFixedCore = !Settings.CoreAnchorSocket.IsNone();
+	const FVector GatherPoint = bFixedCore && Body ? Settings.ResolveCoreAnchor(*Body, Socket) : Core;
+	const FVector DisplayCore = bFixedCore ? GatherPoint : Core + (Camera - Core).GetSafeNormal() * Settings.CoreForward;
+	UpdateCore(DeltaSeconds, DisplayCore, Camera);
+	UpdateWisps(DeltaSeconds, GatherPoint, Camera);
 	UpdateLights(Core);
 
 	if (bReleased && ReleaseAge >= Settings.ReleaseTime)

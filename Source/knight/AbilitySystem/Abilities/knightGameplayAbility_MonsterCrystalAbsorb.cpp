@@ -266,7 +266,9 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::UpdateTethers()
 	// 플레이어가 결정을 부수면 그 결정에서 흐름이 바로 끊기게 한다.
 	RefreshAbsorbFeedback();
 	const USkeletalMeshComponent* const Mesh = Character->GetMesh();
-	const FVector End = Mesh && Mesh->DoesSocketExist(TetherSocket) ? Mesh->GetSocketLocation(TetherSocket) : Character->GetActorLocation();
+	const FVector End = Mesh && !ChargeGatherSettings.CoreAnchorSocket.IsNone()
+		? ChargeGatherSettings.ResolveCoreAnchor(*Mesh, ChargeGatherSocket)
+		: (Mesh && Mesh->DoesSocketExist(TetherSocket) ? Mesh->GetSocketLocation(TetherSocket) : Character->GetActorLocation());
 	for (int32 Index = 0; Index < Tethered.Num(); ++Index)
 	{
 		const AknightMonsterCrystal* const Crystal = Tethered[Index].Get();
@@ -388,6 +390,10 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::StartCharge()
 	bCharging = true;
 	ChargeStartTime = GetWorld()->GetTimeSeconds();
 	ASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_CrystalAbsorbing);
+	if (AknightMonsterChargeGather* const Gather = ChargeGatherActor.Get())
+	{
+		Gather->SetVeinCueActive(true);
+	}
 	if (UknightMonsterPartComponent* const Parts = Monster->GetPartComponent())
 	{
 		PartHitHandle = Parts->OnPartHitNative.AddUObject(this, &ThisClass::HandlePartHit);
@@ -451,7 +457,7 @@ bool UknightGameplayAbility_MonsterCrystalAbsorb::AbsorbCrystal(int32 Index, boo
 		const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 		if (const USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr)
 		{
-			const FVector Core = Mesh->DoesSocketExist(ChargeGatherSocket) ? Mesh->GetSocketLocation(ChargeGatherSocket) : Mesh->GetComponentLocation();
+			const FVector Core = ChargeGatherSettings.ResolveCoreAnchor(*Mesh, ChargeGatherSocket);
 			PlayScreenFeedback(Core, AbsorbScreenShockwave, nullptr);
 		}
 	}
@@ -632,6 +638,10 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::StartRelease()
 	if (UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo())
 	{
 		ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_CrystalAbsorbing);
+	}
+	if (AknightMonsterChargeGather* const Gather = ChargeGatherActor.Get())
+	{
+		Gather->SetVeinCueActive(false);
 	}
 	if (UNiagaraComponent* const WeakFX = WeakPointComponent.Get())
 	{
