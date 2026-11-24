@@ -1,0 +1,31 @@
+#pragma once
+
+#include "Blueprint/UserWidget.h"
+#include "InputCoreTypes.h"
+#include "knightInputGlyph.generated.h"
+
+class UOverlay;
+class UWidgetTree;
+
+/** A single UI shortcut with a fixed-size box. The drawn key can also be used in a multi-key row. */
+UCLASS()
+class KNIGHT_API UknightInputGlyph : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	void SetShortcut(FKey InKeyboard, FKey InGamepad);
+	static UWidget* Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font);
+
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+	virtual void NativeConstruct() override;
+	virtual void NativeDestruct() override;
+
+private:
+	void Refresh();
+
+	UPROPERTY(Transient) TObjectPtr<UOverlay> Frame;
+	FKey KeyboardKey;
+	FKey GamepadKey;
+};

@@ -13,8 +13,10 @@
 #include "Progression/knightProgressionSubsystem.h"
 #include "Progression/knightSaveGame.h"
 #include "Progression/knightSaveSubsystem.h"
+#include "Quest/KnightProgressionIds.h"
 #include "Item/knightItemDefinitions.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetTree.h"
 #include "CommonButtonBase.h"
 #include "CommonTextBlock.h"
 #include "Components/PanelWidget.h"
@@ -26,6 +28,10 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Input/knightInputGlyph.h"
+#include "Input/knightInputPromptDevice.h"
+#include "Components/TextBlock.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CommandLine.h"
@@ -45,6 +51,8 @@ struct FMaintenanceLayoutCheck
 	bool bEnhancementOnly = false;
 	bool bSocketOnly = false;
 	bool bCraftingOnly = false;
+	bool bPromptCheck = false;
+	FVector2D FooterLabelPosition;
 	FVector HomeCamera;
 	void Check(bool Passed, const TCHAR* Label)
 	{
@@ -77,8 +85,9 @@ struct FMaintenanceLayoutCheck
 	void Open(const TCHAR* Choice)
 	{
 		Menu->ShowPage(EKnightMainMenuPage::Maintenance);
+		const auto* Submenu = Menu->GetWidgetFromName(TEXT("Panel_MaintenanceSubmenu"));
 		Check(Menu->GetCurrentPage() == EKnightMainMenuPage::Home
-			&& Menu->GetWidgetFromName(TEXT("Panel_MaintenanceSubmenu"))->GetVisibility() == ESlateVisibility::Visible,
+			&& Submenu && Submenu->GetVisibility() == ESlateVisibility::Visible,
 			TEXT("real viewport Home submenu is expanded"));
 		Click(Menu.Get(), Choice);
 		if (UCommonButtonBase* Action = Cast<UCommonButtonBase>(Menu->GetWidgetFromName(Choice)))
@@ -86,6 +95,54 @@ struct FMaintenanceLayoutCheck
 		UWidgetSwitcher* Host = Cast<UWidgetSwitcher>(Menu->GetWidgetFromName(TEXT("Switcher_MaintenanceRuntime")));
 		Screen = Host ? Cast<UKnightMaintenanceWidget>(Host->GetActiveWidget()) : nullptr;
 		Check(Screen.IsValid(), TEXT("existing destination widget active"));
+	}
+
+	void SendKey(FKey Key)
+	{
+		if (auto* Focus = Screen.IsValid() ? Screen->GetFocusButton() : nullptr)
+			Focus->SetUserFocus(World->GetFirstPlayerController());
+		const FKeyEvent Event(Key, FModifierKeysState(), 0, false, 0, 0);
+		FSlateApplication::Get().ProcessKeyDownEvent(Event);
+		FSlateApplication::Get().ProcessKeyUpEvent(Event);
+	}
+
+	bool GlyphHasText(const UknightInputGlyph* Glyph, const TCHAR* Expected)
+	{
+		if (!Glyph || !Glyph->WidgetTree) return false;
+		bool bMatches = false;
+		Glyph->WidgetTree->ForEachWidget([&](UWidget* Widget)
+		{
+			const auto* Label = Cast<UTextBlock>(Widget);
+			bMatches |= Label && Label->GetText().ToString() == Expected;
+		});
+		return bMatches;
+	}
+
+	void CheckPrompt(const TCHAR* Name, const TCHAR* BackKey, const TCHAR* Previous, const TCHAR* NextKey, bool bComparePosition)
+	{
+		auto* Back = Cast<UUserWidget>(Menu->GetWidgetFromName(TEXT("Button_Back")));
+		auto* Glyph = Cast<UknightInputGlyph>(Back->GetWidgetFromName(TEXT("MaintenanceBackKeycap")));
+		Check(GlyphHasText(Glyph, BackKey), TEXT("visible back glyph matches input device"));
+		const FVector2D Position = Back->GetWidgetFromName(TEXT("MaintenanceBackReturn"))->GetCachedGeometry().GetAbsolutePosition();
+		if (bComparePosition)
+			Check(Position.Equals(FooterLabelPosition, 1.f), TEXT("back label stays aligned after device change"));
+		else
+			FooterLabelPosition = Position;
+
+		if (Previous && NextKey)
+		{
+			TArray<UUserWidget*> Glyphs;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World.Get(), Glyphs, UknightInputGlyph::StaticClass(), false);
+			bool bPrev = false, bNext = false;
+			for (const auto* Item : Glyphs)
+			{
+				const auto* Prompt = CastChecked<UknightInputGlyph>(Item);
+				bPrev |= Prompt->GetName().StartsWith(TEXT("MaintenancePreviousInfoGlyph")) && GlyphHasText(Prompt, Previous);
+				bNext |= Prompt->GetName().StartsWith(TEXT("MaintenanceNextInfoGlyph")) && GlyphHasText(Prompt, NextKey);
+			}
+			Check(bPrev && bNext, TEXT("the two Crafting shortcut glyphs match the device"));
+		}
+		FScreenshotRequest::RequestScreenshot(Directory / (FString(Name) + TEXT(".png")), true, false);
 	}
 	void Capture(const TCHAR* Name)
 	{
@@ -141,8 +198,8 @@ struct FMaintenanceLayoutCheck
 				const UWidget* const OldLabel = Back ? Back->GetWidgetFromName(TEXT("Txt_Label")) : nullptr;
 				Check(Footer && Footer->IsVisible() && OldLabel && OldLabel->GetVisibility() == ESlateVisibility::Collapsed,
 					TEXT("Maintenance Back uses compact footer content on existing bound button"));
-				Check(Back && Back->GetWidgetFromName(TEXT("MaintenanceBackKeycap"))->GetVisibility() == ESlateVisibility::Collapsed,
-					TEXT("Crafting Back label omits old keycap but retains bound action"));
+			Check(Back && Back->GetWidgetFromName(TEXT("MaintenanceBackKeycap"))->IsVisible(),
+				TEXT("Crafting Back label shows the shortcut glyph alongside the existing action"));
 			}
 			else if (Screen->GetDestination() == EKnightMaintenanceDestination::Enhancement)
 			{
@@ -243,7 +300,7 @@ struct FMaintenanceLayoutCheck
 		if (!PC) return true;
 		// Changing test profiles is correctly rejected during a periodic async save.
 		// Wait across frames instead of misreporting a fixture setup failure.
-		if (Step >= 24 || (bEnhancementOnly && Step >= 10) || bSocketOnly || bCraftingOnly)
+		if (Step >= 24 || (bEnhancementOnly && Step >= 10) || bSocketOnly || bCraftingOnly || bPromptCheck)
 			if (UknightSaveSubsystem* Saves = World->GetGameInstance()->GetSubsystem<UknightSaveSubsystem>())
 				if (Saves->IsSaveInFlight()) return true;
 		if (Step == 0)
@@ -256,6 +313,12 @@ struct FMaintenanceLayoutCheck
 			if (!Saves || !Saves->SelectSlot(TEXT("LayoutFixture"))) return true;
 			UknightSaveGame* Save = Saves->GetSaveGame();
 			Save->Money = 10000; Save->UnlockedSharedSocketSlots = 2;
+			if (bPromptCheck)
+			{
+				Save->bHasTutorialProgressData = true;
+				Save->TutorialProgress = EKnightTutorialProgress::Completed;
+				Save->CompletedQuestIds.Add(KnightProgressionIds::JanyeolNormalQuest);
+			}
 			for (const TCHAR* Path : {
 				TEXT("/Game/Knight/Data/Equipment/Janyeol/DA_Equipment_Janyeol_Weapon"),
 				TEXT("/Game/Knight/Data/Equipment/Janhyang/DA_Equipment_Janhyang_Weapon"),
@@ -279,8 +342,91 @@ struct FMaintenanceLayoutCheck
 								if (Cost.Item) Save->ItemCounts.Add(Cost.Item->GetPrimaryAssetId(), 20);
 			// Transient fixture only; production saves and content defaults are never modified.
 			FRotator Rotation; PC->GetPlayerViewPoint(HomeCamera, Rotation);
+			if (bPromptCheck) Saves->RequestSave();
 			Menu->ShowPage(EKnightMainMenuPage::Maintenance);
 			PC->ConsoleCommand(TEXT("r.SetRes 1920x1080w"), false);
+		}
+		else if (bPromptCheck)
+		{
+			if (Failures && !Screen.IsValid())
+			{
+				UE_LOG(LogTemp, Error, TEXT("Input prompt fixture did not open the Maintenance widget"));
+				FPlatformMisc::RequestExitWithStatus(false, 1);
+				return false;
+			}
+			if (Screen.IsValid() && Screen->IsTransitionActive()) return true;
+			auto* Device = PC->GetLocalPlayer()->GetSubsystem<UknightInputPromptDevice>();
+			auto& Slate = FSlateApplication::Get();
+			const auto InfoTab = [this]()
+			{
+				const auto* Tabs = Cast<UWidgetSwitcher>(Screen->GetWidgetFromName(TEXT("Switcher_Info")));
+				return Tabs ? Tabs->GetActiveWidgetIndex() : INDEX_NONE;
+			};
+			switch (Step)
+			{
+			case 1: Open(TEXT("MaintenanceChoiceCrafting")); break;
+			case 2:
+				SendKey(EKeys::E);
+				Check(InfoTab() == 0 && !Device->IsGamepad(), TEXT("keyboard E opens Crafting Specs"));
+				CheckPrompt(TEXT("Crafting_Keyboard"), TEXT("Esc"), TEXT("Q"), TEXT("E"), false);
+				break;
+			case 3:
+				Slate.ProcessAnalogInputEvent(FAnalogInputEvent(EKeys::Gamepad_LeftX, FModifierKeysState(), 0, false, 0, 0, .09f));
+				Check(!Device->IsGamepad(), TEXT("stick drift leaves keyboard prompts active"));
+				Slate.ProcessAnalogInputEvent(FAnalogInputEvent(EKeys::Gamepad_LeftX, FModifierKeysState(), 0, false, 0, 0, .70f));
+				Check(Device->IsGamepad(), TEXT("deliberate analog input switches the prompts"));
+				Slate.ProcessAnalogInputEvent(FAnalogInputEvent(EKeys::Gamepad_LeftX, FModifierKeysState(), 0, false, 0, 0, 0.f));
+				SendKey(EKeys::Gamepad_LeftShoulder);
+				Check(InfoTab() == 2, TEXT("indicated pad shoulder opens Crafting Materials"));
+				break;
+			case 4:
+			{
+				const FVector2D Position = Screen->GetCachedGeometry().GetAbsolutePosition() + FVector2D(12, 12);
+				for (int32 Index = 0; Index < 5; ++Index)
+				{
+					const FVector2D Delta(Index % 2 == 0 ? 1.f : -1.f, 0.f);
+					Slate.ProcessMouseMoveEvent(FPointerEvent(0, Position, Position - Delta, {}, EKeys::Invalid, 0, FModifierKeysState()));
+				}
+				Check(Device->IsGamepad(), TEXT("tiny reversing pointer movements leave pad prompts active"));
+				CheckPrompt(TEXT("Crafting_Gamepad"), TEXT("B"), TEXT("LB"), TEXT("RB"), true);
+				break;
+			}
+			case 5:
+			{
+				const FVector2D Position = Screen->GetCachedGeometry().GetAbsolutePosition() + FVector2D(15, 15);
+				Slate.ProcessMouseMoveEvent(FPointerEvent(0, Position, Position - FVector2D(18, 0), {}, EKeys::Invalid, 0, FModifierKeysState()));
+				Check(!Device->IsGamepad(), TEXT("deliberate mouse movement restores keyboard/mouse prompts"));
+				SendKey(EKeys::Q);
+				Check(InfoTab() == 0 && !Device->IsGamepad(), TEXT("keyboard Q switches back and opens Specs"));
+				break;
+			}
+			case 6: CheckPrompt(TEXT("Crafting_KeyboardReturn"), TEXT("Esc"), TEXT("Q"), TEXT("E"), true); break;
+			case 7: SendKey(EKeys::Escape); break;
+			case 8:
+				Check(Menu->GetCurrentPage() == EKnightMainMenuPage::Home, TEXT("the displayed Escape key closed Crafting"));
+				Open(TEXT("MaintenanceChoiceEnhancement"));
+				break;
+			case 9:
+				SendKey(EKeys::Gamepad_DPad_Down);
+				break;
+			case 10: CheckPrompt(TEXT("Enhancement_Gamepad"), TEXT("B"), nullptr, nullptr, false); break;
+			case 11: SendKey(EKeys::Gamepad_FaceButton_Right); break;
+			case 12:
+				Check(Menu->GetCurrentPage() == EKnightMainMenuPage::Home, TEXT("the displayed pad button closed Enhancement"));
+				Open(TEXT("MaintenanceChoiceSockets"));
+				break;
+			case 13: CheckPrompt(TEXT("Sockets_Gamepad"), TEXT("B"), nullptr, nullptr, false); break;
+			case 14: SendKey(EKeys::Escape); break;
+			case 15:
+				Check(Menu->GetCurrentPage() == EKnightMainMenuPage::Home, TEXT("Escape switched devices and closed Sockets"));
+				Open(TEXT("MaintenanceChoiceSockets"));
+				break;
+			case 16: CheckPrompt(TEXT("Sockets_Keyboard"), TEXT("Esc"), nullptr, nullptr, true); break;
+			default:
+				UE_LOG(LogTemp, Display, TEXT("MaintenanceInputPrompts COMPLETE failures=%d"), Failures);
+				FPlatformMisc::RequestExitWithStatus(false, Failures ? 1 : 0);
+				return false;
+			}
 		}
 		else if (bCraftingOnly)
 		{
@@ -522,6 +668,7 @@ void StartMaintenanceLayoutCheck(const TArray<FString>& Args, UWorld* World)
 	Run->bSocketOnly = FParse::Param(FCommandLine::Get(), TEXT("KnightSocketLayoutOnly"));
 	Run->bCraftingOnly = FParse::Param(FCommandLine::Get(), TEXT("KnightCraftingLayoutOnly"));
 	Run->bEnhancementOnly = FParse::Param(FCommandLine::Get(), TEXT("KnightEnhancementLayoutOnly"));
+	Run->bPromptCheck = FParse::Param(FCommandLine::Get(), TEXT("KnightInputPromptCheck"));
 	Run->World = World; Run->Directory = FPaths::ConvertRelativePathToFull(Args[0]);
 	Run->Deadline = FPlatformTime::Seconds() + 180.;
 	IFileManager::Get().MakeDirectory(*Run->Directory, true);

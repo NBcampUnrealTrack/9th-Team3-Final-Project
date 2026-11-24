@@ -12,6 +12,8 @@
 #include "Components/HorizontalBox.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Input/knightInputGlyph.h"
+#include "Menu/UI/KnightMaintenanceShortcuts.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -498,10 +500,27 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 			if (InfoPreviousButton && InfoNextButton)
 			{
 				InfoRow->ClearChildren();
-				SetButtonLabel(InfoPreviousButton, LOCTEXT("InfoPrevious", "Q"));
-				SetButtonLabel(InfoNextButton, LOCTEXT("InfoNext", "E"));
 				for (UCommonButtonBase* Action : { InfoPreviousButton.Get(), InfoNextButton.Get() })
+				{
+					const bool bPrevious = Action == InfoPreviousButton.Get();
+					const auto& Shortcut = bPrevious ? KnightMaintenanceShortcuts::PreviousInfo : KnightMaintenanceShortcuts::NextInfo;
+					if (auto* Layers = Cast<UOverlay>(Action->GetWidgetFromName(TEXT("Overlay_Root"))))
+					{
+						if (UWidget* Label = Action->GetWidgetFromName(TEXT("Txt_Label")))
+							Label->SetVisibility(ESlateVisibility::Collapsed);
+						auto* Glyph = CreateWidget<UknightInputGlyph>(GetOwningPlayer(), UknightInputGlyph::StaticClass(),
+							bPrevious ? TEXT("MaintenancePreviousInfoGlyph") : TEXT("MaintenanceNextInfoGlyph"));
+						Glyph->SetShortcut(Shortcut.Keyboard, Shortcut.Gamepad);
+						auto* GlyphSlot = Layers->AddChildToOverlay(Glyph);
+						GlyphSlot->SetHorizontalAlignment(HAlign_Center);
+						GlyphSlot->SetVerticalAlignment(VAlign_Center);
+					}
+					else
+					{
+						SetButtonLabel(Action, Shortcut.Keyboard.GetDisplayName(false));
+					}
 					KnightMaintenancePresentation::ConfigureButton(Action, false);
+				}
 				InfoPreviousButton->OnClicked().AddWeakLambda(this, [this]() { CycleInfoTab(-1); });
 				InfoNextButton->OnClicked().AddWeakLambda(this, [this]() { CycleInfoTab(1); });
 				auto AddPageKey = [this, InfoRow](UCommonButtonBase* Button)

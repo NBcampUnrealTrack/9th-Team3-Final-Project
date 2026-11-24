@@ -5,6 +5,8 @@
 #include "Containers/Ticker.h"
 #include "EnhancedInputSubsystems.h"
 #include "Input/knightInputConfig.h"
+#include "Input/knightInputPromptDevice.h"
+#include "InputKeyEventArgs.h"
 #include "LoadingScreenManager.h"
 #include "Menu/UI/KnightMainMenuWidget.h"
 #include "Menu/UI/KnightQuestMenuWidget.h"
@@ -85,6 +87,10 @@ struct FPlayableTutorialRun
 	FVector FightingPosition;
 	double EarliestFinisher = 0., NextSlamAttempt = 0.;
 	bool bRead = false;
+	bool bPromptSeed = false, bPromptRestore = false;
+	int32 PromptDeviceStep = 0;
+	FVector2D PromptTextPosition;
+	uint64 PromptPressedFrame = 0;
 	bool bLethalHit = false;
 	bool bSentSkip = false;
 	bool bCapturedLobby = false;
@@ -171,6 +177,52 @@ struct FPlayableTutorialRun
 		FSlateApplication::Get().ProcessKeyUpEvent(Event);
 	}
 
+	UTextBlock* FindPromptText(UKnightTutorialLessonPopup* Popup, const FString& Expected)
+	{
+		UTextBlock* Found = nullptr;
+		Popup->WidgetTree->ForEachWidget([&](UWidget* Child)
+		{
+			auto* Row = Cast<UknightTutorialBindings>(Child);
+			if (!Row || !Row->IsVisible() || !Row->WidgetTree) return;
+			Row->WidgetTree->ForEachWidget([&](UWidget* Item)
+			{
+				if (auto* Text = Cast<UTextBlock>(Item); Text && Text->GetText().ToString() == Expected)
+					Found = Text;
+			});
+		});
+		return Found;
+	}
+
+	TOptional<bool> CheckPromptDevice(UKnightTutorialLessonPopup* Popup)
+	{
+		if (PromptDeviceStep == 3) return {};
+		auto* Device = Popup->GetOwningLocalPlayer()->GetSubsystem<UknightInputPromptDevice>();
+		auto* Label = FindPromptText(Popup, TEXT("연속 입력으로 콤보"));
+		if (!Device || !Label || Label->GetCachedGeometry().GetLocalSize().IsNearlyZero()) return true;
+		const FVector2D Position = Label->GetCachedGeometry().GetAbsolutePosition();
+		if (PromptDeviceStep == 0)
+		{
+			PromptTextPosition = Position;
+			SlateKey(EKeys::Gamepad_DPad_Down);
+		}
+		else if (PromptDeviceStep == 1)
+		{
+			if (!Device->IsGamepad() || !Position.Equals(PromptTextPosition, 1.f)
+				|| FindPromptText(Popup, TEXT("미지정")))
+				return End(false, TEXT("pad prompts did not resolve or shifted the tutorial text"));
+			FScreenshotRequest::RequestScreenshot(Out / TEXT("Tutorial_Gamepad.png"), true, false);
+		}
+		else
+		{
+			if (FScreenshotRequest::IsScreenshotRequested()) return true;
+			SlateKey(EKeys::Escape); // Switch the glyphs without closing the required briefing.
+			if (Device->IsGamepad()) return End(false, TEXT("keyboard did not restore tutorial prompts"));
+			UE_LOG(LogTemp, Display, TEXT("TutorialPrompts PASS keyboard to pad to keyboard; tutorial label stayed aligned"));
+		}
+		++PromptDeviceStep;
+		return true;
+	}
+
 	TOptional<bool> CheckReboundPrimary(AknightCharacter* Pawn, UKnightTutorialLessonPopup* Popup)
 	{
 		if (RemapStep == 3) return {};
@@ -179,6 +231,14 @@ struct FPlayableTutorialRun
 		auto* Profile = Settings ? Settings->GetActiveKeyProfile() : nullptr;
 		if (!Profile) return End(false, TEXT("isolated Enhanced Input profile unavailable"));
 		const auto* Action = Pawn->GetKnightInputConfig()->FindAbilityInputActionForTag(knightGameplayTags::InputTag_Attack_Primary);
+		if (bPromptRestore)
+		{
+			if (!Input->QueryKeysMappedToAction(Action).Contains(EKeys::K) || !FindPromptText(Popup, TEXT("K")))
+				return End(false, TEXT("restarted profile did not load K or render the K keycap"));
+			FScreenshotRequest::RequestScreenshot(Out / TEXT("Tutorial_Restarted_K.png"), true, false);
+			RemapStep = 3;
+			return true;
+		}
 		if (RemapStep == 0)
 		{
 			for (const auto& Row : Profile->GetPlayerMappingRows())
@@ -213,6 +273,13 @@ struct FPlayableTutorialRun
 				for (FKey Key : Keys) Names.Add(Key.ToString());
 				return End(false, FString::Printf(TEXT("live keycap mismatch: remapped=%d K-visible=%d active keys=[%s]"),
 					bRemapped, bFoundCap, *FString::Join(Names, TEXT(", "))));
+			}
+			if (bRemapped && bPromptSeed)
+			{
+				Settings->SaveSettings();
+				RemapStep = 3;
+				FScreenshotRequest::RequestScreenshot(Out / TEXT("Tutorial_Remapped_K.png"), true, false);
+				return true;
 			}
 			if (bRemapped) PrimaryMapping.NewKey = OriginalPrimary;
 			else
@@ -507,6 +574,9 @@ struct FPlayableTutorialRun
 			bPageShot = true;
 			return true;
 		}
+		if (NavigationStep == 0)
+			if (bPromptSeed || bPromptRestore)
+				if (const auto Checked = CheckPromptDevice(Popup); Checked.IsSet()) return Checked.GetValue();
 		if (NavigationStep == 0)
 			if (const auto Remap = CheckReboundPrimary(Pawn, Popup); Remap.IsSet()) return Remap.GetValue();
 		if (NavigationStep == 0)
@@ -890,7 +960,12 @@ struct FPlayableTutorialRun
 			StartingMoney = P->GetMoney();
 			S->RequestSave(); ++Route; return true;
 		}
-		if (Route == 1) { if (F->RequestOpenMainMenu()) ++Route; return true; }
+		if (Route == 1)
+		{
+			const bool bPromptRunInLobby = (bPromptSeed || bPromptRestore) && Widget<UKnightMainMenuWidget>(W);
+			if (bPromptRunInLobby || F->RequestOpenMainMenu()) ++Route;
+			return true;
+		}
 		if (Route == 2)
 		{
 			if (auto* Menu = Widget<UKnightMainMenuWidget>(W); Menu && Menu->ShowPage(EKnightMainMenuPage::Stage)) { ++Route; Pulse = Real + 1.0; }
@@ -990,6 +1065,20 @@ struct FPlayableTutorialRun
 		if (const auto Checked = CheckGuard(*W, *GM, *Pawn, *Monster); Checked.IsSet()) return Checked.GetValue();
 		if (const auto Checked = CheckGroggy(*W, *GM, *Pawn, *Monster); Checked.IsSet()) return Checked.GetValue();
 		if (const auto Checked = CheckBriefing(W, GM, Pawn, Monster); Checked.IsSet()) return Checked.GetValue();
+		if ((bPromptSeed || bPromptRestore) && bClosed && GFrameCounter >= DismissedFrame + 4)
+		{
+			if (!PromptPressedFrame)
+			{
+				PC->InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, EKeys::K, IE_Pressed, 1.f, false, FPlatformTime::Cycles64()));
+				PromptPressedFrame = GFrameCounter;
+				return true;
+			}
+			if (GFrameCounter < PromptPressedFrame + 4) return true;
+			PC->InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, EKeys::K, IE_Released, 0.f, false, FPlatformTime::Cycles64()));
+			return End(*PrimaryActivations > PrimaryBeforeClick, bPromptRestore
+				? TEXT("restarted isolated profile rendered K and the displayed key activated the real combat ability")
+				: TEXT("live remap saved, device prompts switched, and the displayed K activated the real combat ability"));
+		}
 		if (bDeathCheck && Lesson == EKnightLesson::Battle && !bLethalHit)
 		{
 			bLethalHit = true;
@@ -1246,6 +1335,8 @@ FAutoConsoleCommandWithWorldAndArgs GPlayableTutorialCheck(TEXT("knight.Playable
 		Run->bGroggyCheck = Args.Contains(TEXT("Groggy"));
 		Run->bLethalGroggyCheck = Args.Contains(TEXT("LethalGroggy"));
 		Run->bRead = Args.Contains(TEXT("Read"));
+		Run->bPromptSeed = Args.Contains(TEXT("PromptSeed"));
+		Run->bPromptRestore = Args.Contains(TEXT("PromptRestore"));
 		IFileManager::Get().MakeDirectory(*Run->Out,true);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Run](float DT){return Run->Tick(DT);}));
 	}));

@@ -57,7 +57,7 @@ void UknightHUDHint::PrepareTutorialHint()
 		FLinearColor(.20f,.22f,.24f,.85f), 1.f));
 	Panel->SetPadding(FMargin(16.f, 12.f));
 	auto* Width = WidgetTree->ConstructWidget<USizeBox>();
-	Width->SetWidthOverride(212.f);
+	Width->SetWidthOverride(242.f);
 	Panel->SetContent(Width);
 	auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
 	Width->SetContent(Column);
