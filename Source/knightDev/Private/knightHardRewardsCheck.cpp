@@ -77,9 +77,16 @@ struct FHardRewardsCheck
 		auto* Raid=GI->GetSubsystem<UknightRaidSubsystem>();
 		TMap<FPrimaryAssetId,int32> Draws;
 		bool AllValid=true, NoDuplicate=true;
+		// 소켓은 이 퀘스트 목록 중 아직 없는 것만 나온다. 없는 소켓이 남아 있을 때만 1개, 다 가지면 0개.
+		auto HasMissingSocket=[&Q,Save]()
+		{
+			for(const UknightSocketItemDefinition* S:Q.HardSocketRewardPool) if(Save->ItemCounts.FindRef(S->GetPrimaryAssetId())<=0) return true;
+			return false;
+		};
 		for(int32 Sample=0;Sample<100;++Sample)
 		{
 			const auto Before=Save->ItemCounts; const int64 Money=Save->Money;
+			const bool bExpectSocket=Q.Difficulty==EKnightQuestDifficulty::Hard && HasMissingSocket();
 			const FknightRaidResult R=Record(Q,true,EknightRaidFailReason::None,true);
 			TMap<FPrimaryAssetId,int32> Paid;
 			int32 Sockets=0;
@@ -90,11 +97,11 @@ struct FHardRewardsCheck
 				if(const auto* S=Cast<UknightSocketItemDefinition>(Stack.Item))
 				{
 					Sockets+=Stack.Count; Draws.FindOrAdd(Id)++;
-					AllValid &= Q.HardSocketRewardPool.Contains(S) && Stack.Count==1;
+					AllValid &= Q.HardSocketRewardPool.Contains(S) && Stack.Count==1 && Before.FindRef(Id)<=0;
 				}
 				AllValid &= Save->ItemCounts.FindRef(Id)==Before.FindRef(Id)+Stack.Count;
 			}
-			AllValid &= Sockets==(Q.Difficulty==EKnightQuestDifficulty::Hard?1:0) && Save->Money==Money+Q.MoneyReward;
+			AllValid &= Sockets==(bExpectSocket?1:0) && Save->Money==Money+Q.MoneyReward;
 			for(const auto& L:Q.ClearRewards)
 			{
 				const int32 N=Paid.FindRef(L.Item->GetPrimaryAssetId());
@@ -106,11 +113,13 @@ struct FHardRewardsCheck
 			NoDuplicate &= !Raid->RecordResult(R); Raid->OnRaidResultRecorded.Broadcast(R);
 			NoDuplicate &= PaidBefore.OrderIndependentCompareEqual(Save->ItemCounts) && MoneyBefore==Save->Money;
 		}
-		Check(AllValid,Q.QuestId.ToString()+TEXT(": 100 clears, exact local socket count, all guaranteed/ranged material rows and two distinct part payouts"));
+		Check(AllValid,Q.QuestId.ToString()+TEXT(": 100 clears, one missing local socket per clear until all owned, all guaranteed/ranged material rows and two distinct part payouts"));
 		Check(NoDuplicate,Q.QuestId.ToString()+TEXT(": duplicate result callbacks never pay again"));
 		if(Q.Difficulty==EKnightQuestDifficulty::Hard)
 		{
-			Check(Draws.Num()==2,Q.QuestId.ToString()+TEXT(": both local sockets observed; no other socket"));
+			bool OncePerSocket=Draws.Num()==Q.HardSocketRewardPool.Num();
+			for(const auto& D:Draws) OncePerSocket &= D.Value==1;
+			Check(OncePerSocket,Q.QuestId.ToString()+TEXT(": every local socket dropped exactly once; no duplicate and no other socket"));
 			for(const auto& D:Draws) Report+=FString::Printf(TEXT("DRAW %s %s %d/100\n"),*Q.QuestId.ToString(),*D.Key.ToString(),D.Value);
 		}
 		const auto Before=Save->ItemCounts; const int64 Money=Save->Money;
