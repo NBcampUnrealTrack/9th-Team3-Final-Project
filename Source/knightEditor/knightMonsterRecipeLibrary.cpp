@@ -3484,6 +3484,57 @@ namespace knightPhysFit
 	}
 }
 
+FString UknightMonsterRecipeLibrary::ExportHiddenBoneStumpVertices(USkeletalMesh* Mesh, FName HiddenBone, const FString& CsvPath)
+{
+	if (!Mesh || !Mesh->GetImportedModel() || Mesh->GetImportedModel()->LODModels.IsEmpty())
+	{
+		return TEXT("no mesh");
+	}
+	const FReferenceSkeleton& RefSkeleton = Mesh->GetRefSkeleton();
+	const int32 BoneIndex = RefSkeleton.FindBoneIndex(HiddenBone);
+	const int32 ParentIndex = BoneIndex != INDEX_NONE ? RefSkeleton.GetParentIndex(BoneIndex) : INDEX_NONE;
+	if (ParentIndex == INDEX_NONE)
+	{
+		return TEXT("no bone or parent");
+	}
+	TArray<bool> Hidden;
+	Hidden.SetNumZeroed(RefSkeleton.GetNum());
+	for (int32 Index = 0; Index < RefSkeleton.GetNum(); ++Index)
+	{
+		Hidden[Index] = Index == BoneIndex || (RefSkeleton.GetParentIndex(Index) != INDEX_NONE && Hidden[RefSkeleton.GetParentIndex(Index)]);
+	}
+	const FTransform ParentRef = FAnimationRuntime::GetComponentSpaceTransformRefPose(RefSkeleton, ParentIndex);
+	const FTransform BoneRef = FAnimationRuntime::GetComponentSpaceTransformRefPose(RefSkeleton, BoneIndex);
+	const FVector Outward = (BoneRef.GetLocation() - ParentRef.GetLocation()).GetSafeNormal();
+	const FTransform Frame(FRotationMatrix::MakeFromXZ(Outward, FVector::UpVector).ToQuat(), BoneRef.GetLocation());
+
+	FString Csv = TEXT("x,y,z,w\n");
+	int32 Count = 0;
+	for (const FSkelMeshSection& Section : Mesh->GetImportedModel()->LODModels[0].Sections)
+	{
+		for (const FSoftSkinVertex& Vertex : Section.SoftVertices)
+		{
+			double Total = 0.0;
+			double HiddenWeight = 0.0;
+			for (int32 Influence = 0; Influence < MAX_TOTAL_INFLUENCES; ++Influence)
+			{
+				const double Weight = Vertex.InfluenceWeights[Influence];
+				const int32 Bone = Section.BoneMap.IsValidIndex(Vertex.InfluenceBones[Influence]) ? Section.BoneMap[Vertex.InfluenceBones[Influence]] : INDEX_NONE;
+				Total += Weight;
+				if (Bone != INDEX_NONE && Hidden[Bone])
+				{
+					HiddenWeight += Weight;
+				}
+			}
+			const FVector Local = Frame.InverseTransformPosition(FVector(Vertex.Position));
+			Csv += FString::Printf(TEXT("%.3f,%.3f,%.3f,%.4f\n"), Local.X, Local.Y, Local.Z, Total > 0.0 ? HiddenWeight / Total : 0.0);
+			++Count;
+		}
+	}
+	FFileHelper::SaveStringToFile(Csv, *CsvPath);
+	return FString::Printf(TEXT("%d vertices, joint %s, outward %s"), Count, *BoneRef.GetLocation().ToString(), *Outward.ToString());
+}
+
 FString UknightMonsterRecipeLibrary::MeasurePhysicsAssetFit(USkeletalMesh* Mesh, UPhysicsAsset* PhysicsAsset, float MeshScale, float Tolerance, const FString& CsvPath)
 {
 	using namespace knightPhysFit;
