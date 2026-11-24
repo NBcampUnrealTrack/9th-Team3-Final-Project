@@ -1,6 +1,7 @@
 #include "Menu/UI/KnightMaintenanceWidget.h"
 #include "Menu/UI/KnightMaintenancePresentation.h"
 #include "Menu/UI/KnightMaintenanceEntryWidget.h"
+#include "Menu/UI/KnightMaintenanceStateExtension.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Border.h"
@@ -76,6 +77,9 @@ void UKnightMaintenanceWidget::BuildCraftResultDialog()
 	UScaleBox* Fit = WidgetTree->ConstructWidget<UScaleBox>(); Fit->SetStretch(EStretch::ScaleToFit); IconFrame->AddChild(Fit);
 	CraftResultIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("CraftResultIcon")); Fit->AddChild(CraftResultIcon);
 	CraftResultName = AddText(TEXT("CraftResultName"), 22, KnightMaintenancePresentation::Primary);
+	CraftResultChanges = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CraftResultChanges"));
+	CraftResultChanges->SetVisibility(ESlateVisibility::Collapsed);
+	Column->AddChildToVerticalBox(CraftResultChanges)->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
 	CraftResultError = AddText(TEXT("CraftResultError"), 16, KnightMaintenancePresentation::WarmHighlight);
 	UHorizontalBox* Buttons = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Column->AddChildToVerticalBox(Buttons)->SetHorizontalAlignment(HAlign_Center);
@@ -114,7 +118,7 @@ void UKnightMaintenanceWidget::BuildCraftResultDialog()
 	Overlay->SetVisibility(ESlateVisibility::Collapsed);
 }
 
-void UKnightMaintenanceWidget::OpenCraftResult(const UknightPartItemDefinition* Part)
+void UKnightMaintenanceWidget::OpenCraftResult(const UknightPartItemDefinition* Part, TConstArrayView<FCraftQuantityChange> Changes)
 {
 	const auto* Saves = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
 	if (!Part || !Saves || !Saves->HasSelectedSlot() || IsCraftResultOpen() || !CraftResultPanel
@@ -128,6 +132,31 @@ void UKnightMaintenanceWidget::OpenCraftResult(const UknightPartItemDefinition* 
 	CraftedPart = Part; CraftedProfileId = Saves->GetActiveSlotId();
 	CraftResultName->SetText(Part->DisplayName);
 	CraftResultIcon->SetBrushFromTexture(Part->Icon.LoadSynchronous(), true);
+	CraftResultChanges->ClearChildren();
+	CraftResultChanges->SetVisibility(Changes.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	FSlateFontInfo QuantityFont = CraftResultName->GetFont();
+	QuantityFont.Size = 17;
+	for (const FCraftQuantityChange& Change : Changes)
+	{
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		CraftResultChanges->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.f, 3.f));
+		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
+		Label->SetFont(QuantityFont);
+		Label->SetColorAndOpacity(KnightMaintenancePresentation::Primary);
+		Label->SetText(Change.Label);
+		Label->SetAutoWrapText(true);
+		UHorizontalBoxSlot* LabelSlot = Row->AddChildToHorizontalBox(Label);
+		LabelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		LabelSlot->SetPadding(FMargin(0.f, 0.f, 16.f, 0.f));
+		LabelSlot->SetVerticalAlignment(VAlign_Center);
+
+		UTextBlock* Quantity = WidgetTree->ConstructWidget<UTextBlock>();
+		Quantity->SetFont(QuantityFont);
+		Quantity->SetColorAndOpacity(KnightMaintenancePresentation::Primary);
+		Quantity->SetText(FText::Format(LOCTEXT("QuantityChange", "{0} → {1}"), Change.Before, Change.After));
+		Row->AddChildToHorizontalBox(Quantity)->SetVerticalAlignment(VAlign_Center);
+		PulseResultValue(Quantity);
+	}
 	CraftResultError->SetText(FText::GetEmpty()); CraftResultError->SetVisibility(ESlateVisibility::Collapsed);
 	if (UPanelWidget* Root = Cast<UPanelWidget>(WidgetTree->RootWidget))
 		for (UWidget* Child : Root->GetAllChildren())
@@ -146,6 +175,12 @@ void UKnightMaintenanceWidget::CloseCraftResult(bool bRestoreFocus)
 	const bool bWasOpen = IsCraftResultOpen();
 	CraftedPart = nullptr; CraftedProfileId.Reset();
 	if (CraftResultPanel) CraftResultPanel->SetVisibility(ESlateVisibility::Collapsed);
+	if (bWasOpen)
+	{
+		ClearResultValues();
+		CraftResultChanges->ClearChildren();
+		CraftResultChanges->SetVisibility(ESlateVisibility::Collapsed);
+	}
 	OnDialogVisibilityChanged.ExecuteIfBound();
 	for (const auto& Entry : CraftResultBlockedWidgets)
 		if (UWidget* Widget = Entry.Key.Get()) Widget->SetIsEnabled(Entry.Value);
@@ -265,12 +300,22 @@ void UKnightMaintenanceWidget::EquipCraftResult()
 		Error = LOCTEXT("SaveBusy", "저장 완료 후 다시 장착해 주세요.");
 	else
 	{
+		const UknightPartItemDefinition* Part = CraftedPart;
+		const UknightProgressionSubsystem* Progression = GetProgression();
+		const bool bEquipmentChanges = Progression && Progression->GetEquippedPart(Part->SlotTag) != Part;
 		bBusy = true;
-		const bool bEquipped = TryEquipOwnedPart(CraftedPart, Error);
+		const bool bEquipped = TryEquipOwnedPart(Part, Error);
 		bBusy = false;
 		if (bEquipped)
 		{
 			RefreshCraftingAfterTransaction(); CloseCraftResult(true);
+			if (bEquipmentChanges)
+				for (UKnightMaintenanceEntryWidget* Entry : Entries)
+					if (Entry && Entry->GetPart() == Part)
+					{
+						UKnightMaintenanceStateExtension::PulseResultFrame(Entry);
+						break;
+					}
 			if (Txt_Status) Txt_Status->SetText(LOCTEXT("Equipped", "장착했습니다."));
 			return;
 		}

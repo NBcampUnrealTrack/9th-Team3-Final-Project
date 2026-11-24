@@ -22,6 +22,7 @@ namespace
 	constexpr float HoverHighlight = .34f;
 	constexpr float NavigationHighlight = .78f;
 	constexpr float HighlightSpeed = 12.f;
+	constexpr float ResultFlashDuration = .55f;
 	constexpr float MinimumPressTime = .065f;
 	constexpr float PressDistance = 1.5f;
 	const FName FrameHighlightParameter(TEXT("FrameHighlight"));
@@ -70,6 +71,17 @@ void UKnightMaintenanceStateExtension::PulsePress(UCommonButtonBase* Button)
 	if (Button)
 		if (UKnightMaintenanceStateExtension* Extension = Button->GetExtension<UKnightMaintenanceStateExtension>())
 			Extension->BeginPress();
+}
+
+void UKnightMaintenanceStateExtension::PulseResultFrame(UCommonButtonBase* Button)
+{
+	if (Button)
+		if (UKnightMaintenanceStateExtension* Extension = Button->GetExtension<UKnightMaintenanceStateExtension>())
+		{
+			Extension->ResultTimeLeft = ResultFlashDuration;
+			if (UMaterialInstanceDynamic* Frame = Button->GetSingleMaterialStyleMID())
+				Frame->SetScalarParameterValue(FrameHighlightParameter, 1.f);
+		}
 }
 
 void UKnightMaintenanceStateExtension::Construct()
@@ -171,12 +183,14 @@ void UKnightMaintenanceStateExtension::Tick(const FGeometry& Geometry, float Del
 	SelectionEdge->SetVisibility(Button->GetSelected() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	EquippedLabel->SetVisibility(bEquipped ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	UMaterialInstanceDynamic* Frame = Button->GetSingleMaterialStyleMID();
+	const float ResultStrength = FMath::Square(ResultTimeLeft / ResultFlashDuration);
+	ResultTimeLeft = FMath::Max(0.f, ResultTimeLeft - DeltaTime);
 	if (Frame)
 	{
 		// Focus wins when the pointer is also over this button. Both use the same frame material.
 		const float Target = !bHot ? 0.f : bFocus ? NavigationHighlight : HoverHighlight;
 		FrameHighlight = bFeedbackActive ? FMath::FInterpConstantTo(FrameHighlight, Target, DeltaTime, HighlightSpeed) : 0.f;
-		Frame->SetScalarParameterValue(FrameHighlightParameter, FrameHighlight);
+		Frame->SetScalarParameterValue(FrameHighlightParameter, FMath::Lerp(FrameHighlight, 1.f, ResultStrength));
 		const UCommonButtonStyle* Style = Button->GetStyleCDO();
 		FSlateBrush StateBrush;
 		if (!Button->GetIsEnabled()) Style->GetDisabledBrush(StateBrush);
