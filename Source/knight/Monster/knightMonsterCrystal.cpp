@@ -706,9 +706,76 @@ FVector AknightMonsterCrystal::GetThrowDirection(const FVector& Center, const FV
 bool AknightMonsterCrystal::TraceThrowGround(const FVector& Center, const FVector& Direction, FHitResult& Hit) const
 {
 	const UWorld* const World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	// 보이지 않는 막이 중 폰을 막는 것(투명 외곽벽, 게이트 벽)은 벽으로 맞히고, 폰도 통과하는 감지 상자(게이트 통과 센서)는 지나간다.
 	const FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockLaunch), false, this);
-	return World && World->LineTraceSingleByObjectType(Hit, Center, Center + Direction * 30000.f,
-		FCollisionObjectQueryParams(ECC_WorldStatic), Query);
+	TArray<FHitResult> Hits;
+	World->LineTraceMultiByObjectType(Hits, Center, Center + Direction * 30000.f, FCollisionObjectQueryParams(ECC_WorldStatic), Query);
+	for (const FHitResult& Candidate : Hits)
+	{
+		const UPrimitiveComponent* const Component = Candidate.GetComponent();
+		if (UknightCombatLibrary::IsInvisibleBlocker(Candidate) && (!Component || Component->GetCollisionResponseToChannel(ECC_Pawn) != ECR_Block))
+		{
+			continue;
+		}
+		Hit = Candidate;
+		return true;
+	}
+	return false;
+}
+
+void AknightMonsterCrystal::ResolveThrowEnd(const FVector& Center, const FVector& Direction, const FVector& Aim)
+{
+	ThrowEnd = EThrowEnd::Land;
+	LandNormal = FVector::UpVector;
+	FHitResult Ground;
+	const bool bHit = TraceThrowGround(Center, Direction, Ground);
+	if (bHit && !Ground.bStartPenetrating && !UknightCombatLibrary::IsInvisibleBlocker(Ground) && Ground.ImpactNormal.Z >= Impact.MinEmbedFloorNormalZ)
+	{
+		ThrowTarget = Ground.ImpactPoint;
+		LandNormal = Ground.ImpactNormal;
+		return;
+	}
+	// 바닥이 아니다(투명 외곽벽, 게이트, 가파른 암벽, 돌출부 아랫면). 그 자리에 박으면 허공에 뜬다.
+	// 조준선 그대로 날아가되 벽에서 엄폐 반경만큼 못 미친 자리에서 멈추고, 그 아래 보이는 바닥으로 떨어뜨린다.
+	// 벽을 통과시키지 않는 것은 외곽벽 밖 바닥에 박히면 플레이어가 다가가 깰 수 없어서다.
+	const FVector WallPoint = bHit && !Ground.bStartPenetrating ? FVector(Ground.ImpactPoint) : (bHit ? Center : Aim);
+	const FVector Back2D = -Direction.GetSafeNormal2D();
+	FVector Inward = bHit ? FVector(Ground.ImpactNormal.X, Ground.ImpactNormal.Y, 0.f).GetSafeNormal() : FVector::ZeroVector;
+	// 아랫면은 수평 법선이 거의 없고, 한 면짜리 벽을 뒤에서 맞으면 법선이 바깥을 본다. 둘 다 날아온 쪽을 안쪽으로 본다.
+	if (Inward.IsNearlyZero() || FVector::DotProduct(Inward, Back2D) < 0.f)
+	{
+		Inward = Back2D;
+	}
+	const float MaxBack = FVector::Dist(Center, WallPoint);
+	float Back = FMath::Min(ChunkCenterHeight * GetActorScale3D().Z, MaxBack);
+	if (!Inward.IsNearlyZero())
+	{
+		// 비스듬히 맞을수록 조준선을 따라 더 물러나야 벽에서 같은 거리만큼 떨어진다.
+		const float Along = FMath::Max(FVector::DotProduct(-Direction, Inward), 0.25f);
+		Back = FMath::Min((CoverRadius + Impact.WallDropClearance) / Along, MaxBack);
+	}
+	ThrowTarget = WallPoint - Direction * Back;
+	FHitResult Floor;
+	const FCollisionQueryParams FloorQuery(SCENE_QUERY_STAT(knightRockWallDrop), false, this);
+	if (UknightCombatLibrary::TraceVisibleWorldStatic(GetWorld(), ThrowTarget + FVector::UpVector * 10.f,
+			ThrowTarget - FVector::UpVector * Impact.MaxWallDropHeight, FloorQuery, Floor)
+		&& !Floor.bStartPenetrating && Floor.ImpactNormal.Z >= Impact.MinEmbedFloorNormalZ)
+	{
+		ThrowEnd = EThrowEnd::Drop;
+		DropFloor = Floor.ImpactPoint;
+		LandNormal = Floor.ImpactNormal;
+	}
+	else
+	{
+		ThrowEnd = EThrowEnd::Crumble;
+	}
+	UE_LOG(LogknightAI, Log, TEXT("%s: throw blocked by %s (normal Z %.2f) -> %s at %s."), *GetName(),
+		bHit ? *GetNameSafe(Ground.GetActor()) : TEXT("nothing"), bHit ? Ground.ImpactNormal.Z : 0.f,
+		ThrowEnd == EThrowEnd::Drop ? TEXT("drop") : TEXT("crumble"), *ThrowTarget.ToCompactString());
 }
 
 float AknightMonsterCrystal::GetThrowRockHitRadius(const FknightThrownRockImpact& InImpact) const
@@ -721,7 +788,8 @@ bool AknightMonsterCrystal::PredictThrowLanding(const FVector& Aim, const Fknigh
 	OutStart = GetCenter();
 	const FVector Direction = GetThrowDirection(OutStart, Aim);
 	FHitResult Ground;
-	if (!TraceThrowGround(OutStart, Direction, Ground) || Ground.bStartPenetrating || Ground.ImpactNormal.Z < 0.5f)
+	if (!TraceThrowGround(OutStart, Direction, Ground) || Ground.bStartPenetrating || Ground.ImpactNormal.Z < InImpact.MinEmbedFloorNormalZ
+		|| UknightCombatLibrary::IsInvisibleBlocker(Ground))
 	{
 		return false;
 	}
@@ -755,10 +823,14 @@ void AknightMonsterCrystal::Launch(AActor* InThrower, const FVector& Aim, const 
 	ThrowDirection = Direction;
 	// 바닥면이 정확히 진행 방향을 보게 맞추고 그 자세 그대로 날아간다.
 	AimRotation = FRotationMatrix::MakeFromZX(-Direction, AimRotation.GetForwardVector()).ToQuat();
-	FHitResult Ground;
-	ThrowTarget = TraceThrowGround(Center, Direction, Ground) ? Ground.ImpactPoint : Aim;
+	ResolveThrowEnd(Center, Direction, Aim);
 	ThrowStart = Center;
 	const float CenterHeight = ChunkCenterHeight * GetActorScale3D().Z;
+	// 벽이 바로 앞이면 물러난 자리가 출발점 뒤가 된다. 그 자리에서 바로 떨어진다.
+	if (FVector::DotProduct(ThrowTarget - Direction * CenterHeight - ThrowStart, Direction) < 0.f)
+	{
+		ThrowTarget = ThrowStart + Direction * CenterHeight;
+	}
 	FlightDistance = FVector::Dist(ThrowStart, ThrowTarget - Direction * CenterHeight);
 	ThrowDuration = FMath::Max(FlightDistance / FMath::Max(Impact.Speed, 1.f), 0.08f);
 	ThrowAge = 0.f;
@@ -869,6 +941,9 @@ bool AknightMonsterCrystal::UpdateThrow(float DeltaSeconds)
 	case EThrowPhase::Flying:
 		UpdateFlight(DeltaSeconds);
 		break;
+	case EThrowPhase::Dropping:
+		UpdateDrop(DeltaSeconds);
+		break;
 	case EThrowPhase::Settling:
 	{
 		const float Alpha = FMath::Min(1.f, ThrowAge / FMath::Max(Impact.SettleTime, 0.01f));
@@ -901,14 +976,8 @@ void AknightMonsterCrystal::UpdateFlight(float DeltaSeconds)
 	const FVector PreviousCenter = GetCenter();
 	const FVector Center = FMath::Lerp(ThrowStart, CenterEnd, Alpha);
 	// 가는 길에 서 있는 바위가 있으면 거기서 막힌다. 그 뒤에 숨은 플레이어는 맞지 않는다.
-	FVector StopCenter;
-	if (AknightMonsterCrystal* const Rock = Impact.bCollideWithRocks
-		? FindRockInPath(PreviousCenter, Center, GetThrowRockHitRadius(Impact), StopCenter) : nullptr)
+	if (StrikeRockInPath(PreviousCenter, Center, CenterHeight))
 	{
-		SetActorLocationAndRotation(StopCenter - AimRotation.GetUpVector() * CenterHeight, AimRotation, false, nullptr, ETeleportType::TeleportPhysics);
-		EmitFlightFx(PreviousCenter, StopCenter);
-		HitBodies(StopCenter);
-		StrikeRock(*Rock, StopCenter);
 		return;
 	}
 	SetActorLocationAndRotation(Center - AimRotation.GetUpVector() * CenterHeight, AimRotation, false, nullptr, ETeleportType::TeleportPhysics);
@@ -940,10 +1009,146 @@ void AknightMonsterCrystal::UpdateFlight(float DeltaSeconds)
 		}
 	}
 	HitBodies(Center);
+	if (Alpha < 1.f)
+	{
+		return;
+	}
+	switch (ThrowEnd)
+	{
+	case EThrowEnd::Drop:
+		// 벽 앞에서 멈췄다: 아래 바닥으로 떨어진다(바닥면이 아래를 보게 돌면서).
+		ThrowPhase = EThrowPhase::Dropping;
+		ThrowAge = 0.f;
+		DropStart = Center;
+		DropStartRotation = GetActorQuat();
+		break;
+	case EThrowEnd::Crumble:
+		// 벽 앞 아래에 딛을 바닥이 없다(절벽, 아레나 밖): 허공에 박지 않고 부서진다.
+		if (Impact.EmbedSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, Impact.EmbedSound, Center);
+		}
+		Crumble();
+		break;
+	default:
+		Land();
+		break;
+	}
+}
+
+void AknightMonsterCrystal::UpdateDrop(float DeltaSeconds)
+{
+	const float CenterHeight = ChunkCenterHeight * GetActorScale3D().Z;
+	// 다 떨어지면 똑바로 서서 바닥면이 바닥에 닿는다. 그 뒤는 Land()가 평소처럼 박고 기울인다.
+	const FQuat Upright(FRotator(0.f, AimRotation.Rotator().Yaw, 0.f));
+	const FVector CenterEnd = DropFloor + FVector::UpVector * CenterHeight;
+	const float Distance = FMath::Max(static_cast<float>(FVector::Dist(DropStart, CenterEnd)), 1.f);
+	const float Alpha = FMath::Min(1.f, Impact.WallDropSpeed * ThrowAge / Distance);
+	const FVector PreviousCenter = GetCenter();
+	// 멈춘 자리에서 떨어지기 시작하므로 점점 빨라진다.
+	const FVector Center = FMath::Lerp(DropStart, CenterEnd, Alpha * Alpha);
+	const FQuat Rotation = FQuat::Slerp(DropStartRotation, Upright, FMath::Min(1.f, Alpha * 1.5f));
+	if (StrikeRockInPath(PreviousCenter, Center, CenterHeight))
+	{
+		return;
+	}
+	SetActorLocationAndRotation(Center - Rotation.GetUpVector() * CenterHeight, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+	HitBodies(Center);
 	if (Alpha >= 1.f)
 	{
+		ThrowTarget = DropFloor;
 		Land();
 	}
+}
+
+bool AknightMonsterCrystal::FitCraterMesh(const FVector& Forward, FVector& OutUp, FVector& OutLocation) const
+{
+	UWorld* const World = GetWorld();
+	if (!World)
+	{
+		return false;
+	}
+	// 메시(약 9 x 8 m)가 덮는 자리를 두 겹 고리로 재서 평면을 맞춘다. 판석은 휘지 않으므로 바닥이 평면에서 벗어나면 뜨거나 묻힌다.
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+	const float Reach = 400.f * Impact.CraterMeshScale;
+	const FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockCraterGround), false, this);
+	TArray<FVector, TInlineAllocator<17>> Points;
+	Points.Add(ThrowTarget);
+	for (int32 Ring = 1; Ring <= 2; ++Ring)
+	{
+		for (int32 Index = 0; Index < 8; ++Index)
+		{
+			const float Angle = Index * UE_TWO_PI / 8.f + (Ring == 1 ? UE_PI / 8.f : 0.f);
+			const FVector From = ThrowTarget + (Forward * FMath::Cos(Angle) + Right * FMath::Sin(Angle)) * Reach * 0.5f * Ring + FVector::UpVector * 400.f;
+			FHitResult Hit;
+			// 벽·바위 옆면에 닿거나(가파름) 바닥이 없으면 메시를 깔 자리가 아니다.
+			if (!UknightCombatLibrary::TraceVisibleWorldStatic(World, From, From - FVector::UpVector * 800.f, Query, Hit)
+				|| Hit.bStartPenetrating || Hit.ImpactNormal.Z < 0.7f)
+			{
+				return false;
+			}
+			Points.Add(Hit.ImpactPoint);
+		}
+	}
+	// 최소제곱 평면 z = a x + b y + c (가운데 기준).
+	FVector Mean = FVector::ZeroVector;
+	for (const FVector& Point : Points)
+	{
+		Mean += Point;
+	}
+	Mean /= Points.Num();
+	double Sxx = 0.0, Sxy = 0.0, Syy = 0.0, Sxz = 0.0, Syz = 0.0;
+	for (const FVector& Point : Points)
+	{
+		const FVector D = Point - Mean;
+		Sxx += D.X * D.X;
+		Sxy += D.X * D.Y;
+		Syy += D.Y * D.Y;
+		Sxz += D.X * D.Z;
+		Syz += D.Y * D.Z;
+	}
+	const double Det = Sxx * Syy - Sxy * Sxy;
+	if (FMath::Abs(Det) < UE_SMALL_NUMBER)
+	{
+		return false;
+	}
+	const double A = (Sxz * Syy - Syz * Sxy) / Det;
+	const double B = (Syz * Sxx - Sxz * Sxy) / Det;
+	OutUp = FVector(-A, -B, 1.0).GetSafeNormal();
+	if (OutUp.Z < 0.8f)
+	{
+		return false;
+	}
+	float MaxGap = 0.f;
+	for (const FVector& Point : Points)
+	{
+		const FVector D = Point - Mean;
+		MaxGap = FMath::Max(MaxGap, static_cast<float>(FMath::Abs(D.Z - (A * D.X + B * D.Y)) * OutUp.Z));
+	}
+	if (MaxGap > Impact.CraterMeshMaxGap)
+	{
+		return false;
+	}
+	OutLocation = ThrowTarget;
+	OutLocation.Z = FMath::Min(ThrowTarget.Z, Mean.Z + A * (ThrowTarget.X - Mean.X) + B * (ThrowTarget.Y - Mean.Y));
+	return true;
+}
+
+bool AknightMonsterCrystal::StrikeRockInPath(const FVector& PreviousCenter, const FVector& Center, float CenterHeight)
+{
+	FVector StopCenter;
+	AknightMonsterCrystal* const Rock = Impact.bCollideWithRocks
+		? FindRockInPath(PreviousCenter, Center, GetThrowRockHitRadius(Impact), StopCenter) : nullptr;
+	if (!Rock)
+	{
+		return false;
+	}
+	const FQuat Rotation = GetActorQuat();
+	SetActorLocationAndRotation(StopCenter - Rotation.GetUpVector() * CenterHeight, Rotation, false, nullptr, ETeleportType::TeleportPhysics);
+	EmitFlightFx(PreviousCenter, StopCenter);
+	HitBodies(StopCenter);
+	StrikeRock(*Rock, StopCenter);
+	return true;
 }
 
 void AknightMonsterCrystal::HitBodies(const FVector& Center)
@@ -1113,11 +1318,19 @@ void AknightMonsterCrystal::Land()
 	}
 	if (Impact.CrackDecal && Impact.CrackRadius > 0.f)
 	{
-		if (UDecalComponent* const Crack = UGameplayStatics::SpawnDecalAtLocation(this, Impact.CrackDecal, FVector(400.f, Impact.CrackRadius, Impact.CrackRadius),
-			ThrowTarget, FRotator(-90.f, FMath::FRandRange(0.f, 360.f), 0.f), Impact.CrackTime))
+		// 데칼은 로컬 +X로 투영한다. +X를 바닥 법선 반대(바닥 속)로 맞춰 비탈에서도 늘어나지 않게 붙인다.
+		const FVector Normal = LandNormal.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+		const FVector Spin = FVector::VectorPlaneProject(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector(), Normal)
+			.GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		if (UDecalComponent* const Crack = UGameplayStatics::SpawnDecalAtLocation(this, Impact.CrackDecal,
+			FVector(Impact.DecalProjectionDepth, Impact.CrackRadius, Impact.CrackRadius), ThrowTarget, FRotationMatrix::MakeFromXZ(-Normal, Spin).Rotator(),
+			Impact.CrackTime))
 		{
-			// 머티리얼이 DecalLifetimeOpacity(1 → 0)를 진행 시계로 쓴다: 빛이 가운데에서 바깥으로 흘러 빠지고, 자국만 남았다가 사라진다.
+			// 머티리얼이 DecalLifetimeOpacity(1 → 0)를 진행 시계로 쓴다: 처음 잠깐 빛이 가운데에서 바깥으로 흘러 빠지고,
+			// 균열 자국으로 남아 있다가 끝에서 사라진다(구간은 머티리얼 파라미터).
 			Crack->SetFadeOut(0.f, Impact.CrackTime, false);
+			// 멀리서 보면 화면 크기 때문에 일찍 사라지지 않게 한다.
+			Crack->SetFadeScreenSize(0.f);
 		}
 	}
 	if (Impact.ReleaseEffect)
@@ -1155,44 +1368,14 @@ void AknightMonsterCrystal::Land()
 			}
 		}
 	}
-	// 박힌 자리 바닥이 파인 자국. 날아온 방향으로 조금 길쭉하다.
-	if (Impact.CraterDecal && Impact.CraterRadius > 0.f)
-	{
-		Crater = UGameplayStatics::SpawnDecalAtLocation(this, Impact.CraterDecal,
-			FVector(300.f, Impact.CraterRadius, Impact.CraterRadius * Impact.CraterStretch), ThrowTarget,
-			FRotator(-90.f, ThrowDirection.Rotation().Yaw, 0.f), 0.f);
-	}
-	if (Impact.CraterMesh)
+	// 박힌 자리의 깨진 돌바닥. 바닥이 고르면 3D 크레이터 메시를 깔고, 굴곡·벽·경사로 메시가 뜨거나 파묻히면 바닥에 붙는 데칼을 깐다.
+	const FVector Forward = ThrowDirection.GetSafeNormal2D().IsNearlyZero() ? FVector::ForwardVector : ThrowDirection.GetSafeNormal2D();
+	FVector GroundUp = FVector::UpVector;
+	FVector CraterLocation = ThrowTarget;
+	if (Impact.CraterMesh && FitCraterMesh(Forward, GroundUp, CraterLocation))
 	{
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-		// 바닥 기울기에 맞춰 눕힌다: 둘레 네 점의 높이로 평면을 잡고, 가장자리가 바닥 밑으로 들어가게 조금 묻는다.
-		const FVector Forward = ThrowDirection.GetSafeNormal2D().IsNearlyZero() ? FVector::ForwardVector : ThrowDirection.GetSafeNormal2D();
-		const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
-		const float Reach = 300.f * Impact.CraterMeshScale;
-		FCollisionQueryParams GroundQuery(SCENE_QUERY_STAT(knightRockCraterGround), false, this);
-		FVector Probe[4];
-		bool bFlat = true;
-		for (int32 Index = 0; Index < 4; ++Index)
-		{
-			const FVector Offset = (Index < 2 ? Forward : Right) * (Index % 2 == 0 ? Reach : -Reach);
-			const FVector From = ThrowTarget + Offset + FVector::UpVector * 400.f;
-			FHitResult GroundHit;
-			bFlat &= GetWorld()->LineTraceSingleByObjectType(GroundHit, From, From - FVector::UpVector * 800.f, FCollisionObjectQueryParams(ECC_WorldStatic), GroundQuery);
-			Probe[Index] = GroundHit.ImpactPoint;
-		}
-		FVector GroundUp = FVector::UpVector;
-		FVector CraterLocation = ThrowTarget;
-		if (bFlat)
-		{
-			GroundUp = FVector::CrossProduct(Probe[0] - Probe[1], Probe[2] - Probe[3]).GetSafeNormal();
-			GroundUp = GroundUp.Z < 0.f ? -GroundUp : GroundUp;
-			if (GroundUp.Z < 0.8f)
-			{
-				GroundUp = FVector::UpVector;
-			}
-			CraterLocation.Z = FMath::Min(ThrowTarget.Z, (Probe[0].Z + Probe[1].Z + Probe[2].Z + Probe[3].Z) * 0.25f);
-		}
 		CraterLocation -= GroundUp * Impact.CraterSink;
 		if (AStaticMeshActor* const Actor = GetWorld()->SpawnActor<AStaticMeshActor>(CraterLocation, FRotationMatrix::MakeFromZX(GroundUp, Forward).Rotator(), Params))
 		{
@@ -1202,11 +1385,27 @@ void AknightMonsterCrystal::Land()
 			CraterComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			CraterComponent->SetCanEverAffectNavigation(false);
 			CraterComponent->SetGenerateOverlapEvents(false);
+			// 들린 판석 위로 바닥 균열 데칼이 덧칠되면 탁해 보인다. 균열은 바닥에만 깔린다.
+			CraterComponent->SetReceivesDecals(false);
 			CraterComponent->CreateAndSetMaterialInstanceDynamic(0);
 			Actor->SetActorScale3D(FVector(Impact.CraterMeshScale, Impact.CraterMeshScale, Impact.CraterMeshScale * Impact.CraterHeightScale * 0.15f));
 			knightCrystalCrater::Animate(Actor, Impact.CraterMeshScale, Impact.CraterHeightScale, Impact.CraterRiseTime, true);
 			CraterActor = Actor;
 		}
+	}
+	else if (Impact.CraterDecal && Impact.CraterRadius > 0.f)
+	{
+		// 데칼의 로컬 Z가 날아온 방향(길쭉한 쪽)이다. 바닥 기울기에 맞춰 눕힌다.
+		const FVector Normal = LandNormal.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+		const FVector Along = FVector::VectorPlaneProject(Forward, Normal).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector);
+		Crater = UGameplayStatics::SpawnDecalAtLocation(this, Impact.CraterDecal,
+			FVector(Impact.DecalProjectionDepth, Impact.CraterRadius, Impact.CraterRadius * Impact.CraterStretch), ThrowTarget,
+			FRotationMatrix::MakeFromXZ(-Normal, Along).Rotator(), 0.f);
+		if (UDecalComponent* const Decal = Crater.Get())
+		{
+			Decal->SetFadeScreenSize(0.f);
+		}
+		UE_LOG(LogknightAI, Log, TEXT("%s: crater mesh does not fit the ground here, using the crater decal."), *GetName());
 	}
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	PushPlayersAway();

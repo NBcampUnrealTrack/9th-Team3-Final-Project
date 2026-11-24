@@ -791,6 +791,34 @@ bool UknightCombatLibrary::TraceGroundBelowWater(const UWorld* World, const FVec
 	return false;
 }
 
+bool UknightCombatLibrary::IsInvisibleBlocker(const FHitResult& Hit)
+{
+	const AActor* const Actor = Hit.GetActor();
+	const UPrimitiveComponent* const Component = Hit.GetComponent();
+	return (Actor && Actor->IsHidden()) || (Component && (Component->bHiddenInGame || !Component->IsVisible()));
+}
+
+bool UknightCombatLibrary::TraceVisibleWorldStatic(const UWorld* World, const FVector& Start, const FVector& End, const FCollisionQueryParams& Params,
+	FHitResult& OutHit)
+{
+	if (!World)
+	{
+		return false;
+	}
+	// 오브젝트 타입 멀티 트레이스는 길 위의 모든 WorldStatic을 가까운 순으로 돌려준다.
+	TArray<FHitResult> Hits;
+	World->LineTraceMultiByObjectType(Hits, Start, End, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+	for (const FHitResult& Hit : Hits)
+	{
+		if (!IsInvisibleBlocker(Hit))
+		{
+			OutHit = Hit;
+			return true;
+		}
+	}
+	return false;
+}
+
 void UknightCombatLibrary::SpawnWaterImpact(UWorld* World, const FVector& Location, float Strength)
 {
 	if (!World)

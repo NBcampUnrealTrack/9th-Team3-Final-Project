@@ -4,6 +4,7 @@
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_Repeat.h"
 #include "Combat/knightAttackWarningSubsystem.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -258,8 +259,8 @@ bool UknightGameplayAbility_MonsterRockThrow::LiftBarrage(AknightMonsterCharacte
 		{
 			const FVector Place = Origin + BarrageForward * (Side == 0.f ? 420.f : 300.f) + Right * (Side * HalfWidth);
 			FHitResult Floor;
-			if (!World->LineTraceSingleByObjectType(Floor, Place + FVector::UpVector * 1000.f,
-				Place - FVector::UpVector * 3000.f, Terrain, Query) || Floor.ImpactNormal.Z < 0.5f)
+			if (!UknightCombatLibrary::TraceVisibleWorldStatic(World, Place + FVector::UpVector * 1000.f,
+				Place - FVector::UpVector * 3000.f, Query, Floor) || Floor.ImpactNormal.Z < 0.5f)
 			{
 				break;
 			}
@@ -664,10 +665,10 @@ void UknightGameplayAbility_MonsterRockThrow::ReclaimRocks(const AknightMonsterC
 
 FVector UknightGameplayAbility_MonsterRockThrow::FindGround(const FVector& Location) const
 {
-	// 지형만 본다(바위·폰 제외).
+	// 보이는 지형만 본다(바위·폰·투명 외곽벽 제외).
 	FHitResult Ground;
-	if (GetWorld()->LineTraceSingleByObjectType(Ground, Location + FVector(0.f, 0.f, 1000.f), Location - FVector(0.f, 0.f, 3000.f),
-		FCollisionObjectQueryParams(ECC_WorldStatic)))
+	if (UknightCombatLibrary::TraceVisibleWorldStatic(GetWorld(), Location + FVector(0.f, 0.f, 1000.f), Location - FVector(0.f, 0.f, 3000.f),
+		FCollisionQueryParams::DefaultQueryParam, Ground))
 	{
 		return Ground.ImpactPoint;
 	}
