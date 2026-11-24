@@ -1,6 +1,10 @@
 #include "Tutorial/KnightTutorialGameMode.h"
 #include "Tutorial/KnightTutorialEntrance.h"
-#include "Tutorial/KnightTutorialLessonPopup.h"
+#include "Components/PostProcessComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/ConstructorHelpers.h"
+#include "GameFramework/WorldSettings.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
 #include "AIController.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterLeapSlam.h"
 #include "Monster/knightMonsterTargetingComponent.h"
@@ -8,7 +12,6 @@
 #include "AbilitySystem/Executions/knightDamageExecution.h"
 #include "System/knightGameplayTags.h"
 #include "Navigation/PathFollowingComponent.h"
-#include "Components/Button.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
 #include "Input/knightInputBufferComponent.h"
@@ -72,7 +75,10 @@ AKnightTutorialGameMode::AKnightTutorialGameMode()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	GameStateClass = AknightRaidGameState::StaticClass();
+
 	Entrance = CreateDefaultSubobject<UKnightTutorialEntrance>(TEXT("TutorialEntrance"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FocusMaterial(TEXT("/Game/Knight/Camera/PostProcess/M_PP_TutorialFocus.M_PP_TutorialFocus"));
+	GuideMaterial = FocusMaterial.Object;
 	// AN_Minotaur_Death1 hits the floor on frame 20 of 40, then rebounds and settles.
 	FinishSettings.SlowTime = 1.f;
 	FinishSettings.ImpactTime = 20.f / 30.f;
@@ -108,7 +114,9 @@ void AKnightTutorialGameMode::StartPlay()
 	{
 		Trainer->PrepareForBriefing();
 		Trainer->OnAttackStarted.AddDynamic(this, &ThisClass::HandlePracticeAttack);
-		Trainer->OnPausePoint.AddDynamic(this, &ThisClass::HandleGuardWindup);
+		Trainer->OnPausePoint.AddDynamic(this, &ThisClass::HandleAttackPoint);
+		Trainer->OnRageStart.AddDynamic(this, &ThisClass::HandleRage);
+		Trainer->OnAttackEnded.AddDynamic(this, &ThisClass::HandleAttackEnded);
 		Trainer->OnDied.AddDynamic(this, &ThisClass::OnDied);
 	}
 	Super::StartPlay();
@@ -135,7 +143,7 @@ bool AKnightTutorialGameMode::IsTutorialEntrancePlaying() const
 
 bool AKnightTutorialGameMode::IsPracticeInputBlocked() const
 {
-	return IsFinishingTutorial() || IsTutorialEntrancePlaying() || bNeedsBriefing || IsLessonPopupOpen();
+	return IsFinishingTutorial() || IsTutorialEntrancePlaying();
 }
 
 AknightMonsterCharacterBase* AKnightTutorialGameMode::GetTrainerMonster() const
@@ -151,9 +159,8 @@ const UknightMonsterDefinition* AKnightTutorialGameMode::GetTrainerDefinition() 
 void AKnightTutorialGameMode::FinishEntrance()
 {
 	if (bRestarting) return;
-	bNeedsBriefing = true;
 	OnEntranceChanged.Broadcast(false);
-	ShowLessonPopup(EKnightTutorialNotice::Briefing);
+	StartPractice();
 }
 
 void AKnightTutorialGameMode::FlushPracticeInput(APlayerController& PC) const
@@ -167,25 +174,47 @@ void AKnightTutorialGameMode::FlushPracticeInput(APlayerController& PC) const
 	}
 }
 
-bool AKnightTutorialGameMode::ShouldShowRollHint() const
+EKnightCombatHint AKnightTutorialGameMode::GetCombatHint() const
 {
-	return RollHintUntil > GetWorld()->GetTimeSeconds() && IsValid(Trainer) && !Trainer->IsExhaustedForFinish();
+	static const FGameplayTag CounterWindow = FGameplayTag::RequestGameplayTag(TEXT("State.ParryCounter"));
+	if (CombatHint == EKnightCombatHint::None && Lesson == EKnightLesson::Battle && PracticePlayerASC.IsValid() &&
+		PracticePlayerASC->HasMatchingGameplayTag(CounterWindow))
+		return EKnightCombatHint::Counter;
+	return CombatHint;
+}
+
+bool AKnightTutorialGameMode::IsTeachingRoll(const AActor* Player) const
+{
+	return CombatHint == EKnightCombatHint::Roll && PracticePlayerASC.IsValid() && PracticePlayerASC->GetAvatarActor() == Player;
+}
+
+void AKnightTutorialGameMode::HandleRage()
+{
+	bHasEnraged = true;
 }
 
 void AKnightTutorialGameMode::HandlePracticeAttack(TSubclassOf<UGameplayAbility> AttackClass)
 {
-	if (RollHintUntil >= 0. || Lesson != EKnightLesson::Battle || !AttackClass || bRestarting || Trainer->IsExhaustedForFinish()) return;
-	if (AttackClass->IsChildOf(UknightGameplayAbility_MonsterLeapSlam::StaticClass()) ||
-		Monster->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_Unguardable))
-	{
-		RollHintUntil = GetWorld()->GetTimeSeconds() + 3.;
-		OnLessonPopupChanged.Broadcast();
-	}
+	bTeachingLeap = bHasEnraged && !bRollGuideShown && AttackClass && AttackClass->IsChildOf(UknightGameplayAbility_MonsterLeapSlam::StaticClass());
 }
 
-void AKnightTutorialGameMode::HandleGuardWindup(TSubclassOf<UGameplayAbility> AttackClass, FName Point)
+void AKnightTutorialGameMode::HandleAttackEnded(TSubclassOf<UGameplayAbility> AttackClass, bool bParried)
 {
-	if (Point != UknightTutorialMonsterComponent::GuardWindup || Lesson != EKnightLesson::Battle || bGuardGuideShown || Trainer->IsExhaustedForFinish() || LessonPopup || bRestarting || Monster->IsDead()) return;
+	if (CombatHint == EKnightCombatHint::Guard || CombatHint == EKnightCombatHint::Roll)
+		SetHint(EKnightCombatHint::None);
+	bTeachingLeap = false;
+}
+
+void AKnightTutorialGameMode::HandleAttackPoint(TSubclassOf<UGameplayAbility> AttackClass, FName Point)
+{
+	if (Lesson != EKnightLesson::Battle || bRestarting || Trainer->IsExhaustedForFinish() || Monster->IsDead()) return;
+	if (Point == UknightTutorialMonsterComponent::DiveApproach && bTeachingLeap && !bRollGuideShown)
+	{
+		bRollGuideShown = true;
+		SetHint(EKnightCombatHint::Roll);
+		return;
+	}
+	if (Point != UknightTutorialMonsterComponent::GuardWindup || bGuardGuideShown) return;
 	const auto* PC = GetWorld()->GetFirstPlayerController();
 	const auto* Player = PC ? PC->GetCharacter() : nullptr;
 	const auto* AI = Monster->GetController<AAIController>();
@@ -195,105 +224,106 @@ void AKnightTutorialGameMode::HandleGuardWindup(TSubclassOf<UGameplayAbility> At
 		!AI || !AI->LineOfSightTo(Player) || ASC->HasMatchingGameplayTag(knightGameplayTags::State_Unguardable)) return;
 	const auto* Defender = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
 	if (!Defender || Defender->HasMatchingGameplayTag(knightGameplayTags::State_Dead) ||
+		Defender->HasMatchingGameplayTag(knightGameplayTags::State_Guarding) ||
 		Defender->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable) ||
 		Defender->HasMatchingGameplayTag(knightGameplayTags::State_Airborne) || Defender->HasMatchingGameplayTag(knightGameplayTags::State_HitReact) ||
 		!GetDefault<UknightDamageExecution>()->IsAttackerInGuardArc(Player, Monster) || !Attack->PredictGuardContact(*Player)) return;
-	ShowLessonPopup(EKnightTutorialNotice::Guard);
+	bGuardGuideShown = true;
+	SetHint(EKnightCombatHint::Guard);
 }
 
-void AKnightTutorialGameMode::ShowLessonPopup(EKnightTutorialNotice Notice)
+void AKnightTutorialGameMode::SetHint(EKnightCombatHint Hint)
 {
-	auto* PC = GetWorld()->GetFirstPlayerController();
-	if (LessonPopup || !PC || !PC->IsLocalPlayerController() || !PC->PlayerState || GetWorld()->IsPaused()) return;
-	if (const auto* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>(); Loading && Loading->GetLoadingScreenDisplayStatus()) return;
+	if (CombatHint == Hint) return;
+	CombatHint = Hint;
+	HintAge = 0.f;
+	OnHintChanged.Broadcast();
+}
 
-	LessonPopup = CreateWidget<UKnightTutorialLessonPopup>(PC);
-	if (!ensure(LessonPopup)) return;
-	if (!PC->SetPause(true, FCanUnpause::CreateUObject(this, &ThisClass::CanReleaseLessonPause)))
+void AKnightTutorialGameMode::TickHint(float RealDelta)
+{
+	HintAge += RealDelta;
+	const bool bDefensive = CombatHint == EKnightCombatHint::Guard || CombatHint == EKnightCombatHint::Roll;
+	// Give the player time to react, then let a missed input play out normally.
+	if ((bDefensive && HintAge >= 3.f) || (CombatHint == EKnightCombatHint::Attack && HintAge >= 5.f) ||
+		(CombatHint == EKnightCombatHint::Groggy && HintAge >= 2.f))
+		SetHint(EKnightCombatHint::None);
+
+	const bool bFocus = bDefensive && CombatHint != EKnightCombatHint::None;
+	if (!bFocus && !PreviousCinematicSpeed.IsSet()) return;
+	auto* Settings = GetWorldSettings();
+	if (!PreviousCinematicSpeed.IsSet()) PreviousCinematicSpeed = Settings->CinematicTimeDilation;
+	FocusAmount = FMath::Clamp(FocusAmount + (bFocus ? RealDelta / .18f : -RealDelta / .15f), 0.f, 1.f);
+	const float Blend = FMath::SmoothStep(0.f, 1.f, FocusAmount);
+	GuideGrading->BlendWeight = Blend;
+	// Use the cinematic multiplier so independent combat hit stops can expire normally.
+	Settings->SetCinematicTimeDilation(PreviousCinematicSpeed.GetValue() * FMath::Lerp(1.f, .015f, Blend));
+	if (!bFocus && FocusAmount == 0.f) PreviousCinematicSpeed.Reset();
+}
+
+void AKnightTutorialGameMode::ResetHint()
+{
+	if (PreviousCinematicSpeed.IsSet())
 	{
-		LessonPopup = nullptr;
-		return;
+		GetWorldSettings()->SetCinematicTimeDilation(PreviousCinematicSpeed.GetValue());
+		PreviousCinematicSpeed.Reset();
 	}
-	bCursorBeforeBriefing = PC->bShowMouseCursor;
-	FlushPracticeInput(*PC);
-	LessonPopup->Configure(Notice);
-	if (Notice != EKnightTutorialNotice::Briefing)
+	FocusAmount = 0.f;
+	if (IsValid(GuideGrading)) GuideGrading->BlendWeight = 0.f;
+	SetHint(EKnightCombatHint::None);
+}
+
+void AKnightTutorialGameMode::OnPlayerAbilityCommitted(UGameplayAbility* Ability)
+{
+	const auto* Spec = Ability ? Ability->GetCurrentAbilitySpec() : nullptr;
+	if (!Spec) return;
+	const auto& InputTags = Spec->GetDynamicSpecSourceTags();
+	if (CombatHint == EKnightCombatHint::WeaponSkill && Ability->IsA<UknightGameplayAbility_WeaponSkill>())
 	{
-		LessonPopup->OnConfirmed.BindUObject(this, &ThisClass::CloseLessonPopup, true);
+		Trainer->AllowFinishingHit();
+		SetHint(EKnightCombatHint::None);
 	}
-	else
+	else if ((CombatHint == EKnightCombatHint::Guard && InputTags.HasTagExact(knightGameplayTags::InputTag_Guard)) ||
+		(CombatHint == EKnightCombatHint::Roll && InputTags.HasTagExact(knightGameplayTags::InputTag_Boost)))
 	{
-		LessonPopup->OnConfirmed.BindUObject(this, &ThisClass::StartPractice);
+		SetHint(EKnightCombatHint::None);
 	}
-	if (!LessonPopup->AddToPlayerScreen(1100))
-	{
-		CloseLessonPopup(false);
-		return;
-	}
-	bNeedsBriefing = false;
-	if (Notice == EKnightTutorialNotice::WeaponSkill) bWeaponGuideShown = true;
-	if (Notice == EKnightTutorialNotice::Guard) bGuardGuideShown = true;
-	if (Notice == EKnightTutorialNotice::Groggy) bGroggyGuideShown = true;
-	FInputModeUIOnly Mode;
-	Mode.SetWidgetToFocus(LessonPopup->GetStartButton()->TakeWidget());
-	Mode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-	PC->SetInputMode(Mode);
-	PC->bShowMouseCursor = true;
-	OnLessonPopupChanged.Broadcast();
 }
 
 void AKnightTutorialGameMode::StartPractice()
 {
-	auto* PC = LessonPopup ? LessonPopup->GetOwningPlayer() : nullptr;
+	auto* PC = GetWorld()->GetFirstPlayerController();
 	APawn* Player = PC ? PC->GetPawn() : nullptr;
 	if (!Player || !IsValid(Trainer) || Lesson != EKnightLesson::Tunnel || bRestarting) return;
 
+	// Post process volumes use their owner's visibility. GameMode is hidden in game;
+	// the visible practice pawn owns this transient, world-only colour grade.
+	GuideGrading = NewObject<UPostProcessComponent>(Player, TEXT("TutorialGuideGrading"));
+	GuideGrading->bUnbound = true;
+	GuideGrading->Priority = 1000.f;
+	GuideGrading->BlendWeight = 0.f;
+	// Desaturate the composited scene after the arena's colour grading. UMG is drawn later.
+	if (UMaterialInstanceDynamic* Grade = UMaterialInstanceDynamic::Create(GuideMaterial, GuideGrading))
+	{
+		Grade->SetScalarParameterValue(TEXT("Amount"), 1.f);
+		GuideGrading->Settings.WeightedBlendables.Array.Emplace(1.f, Grade);
+	}
+	GuideGrading->RegisterComponent();
 	Lesson = EKnightLesson::Battle;
 	if (auto* State = GetGameState<AknightRaidGameState>()) State->SetRaidPhase(EknightRaidPhase::Combat);
 	auto* ASC = Monster->GetAbilitySystemComponent();
 	const float MaxHealth = ASC->GetNumericAttribute(UknightCoreAttributeSet::GetMaxHealthAttribute());
 	ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), FMath::Max(1.f, MaxHealth * FreeCombatHealthFraction));
 	Trainer->BeginFreePractice(true);
-	CloseLessonPopup(true);
+	PracticePlayerASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
+	if (PracticePlayerASC.IsValid())
+		PracticePlayerASC->AbilityCommittedCallbacks.AddUObject(this, &ThisClass::OnPlayerAbilityCommitted);
+	SetHint(EKnightCombatHint::Attack);
 	if (auto* Audio = GetGameInstance()->GetSubsystem<UknightAudioSubsystem>())
 	{
 		Audio->PlayMusic(CombatMusic, 1.8f);
 	}
 	StartApproach(*Player);
-}
-
-void AKnightTutorialGameMode::CloseLessonPopup(bool bReturnInput)
-{
-	if (!LessonPopup) return;
-	auto* PC = LessonPopup->GetOwningPlayer();
-	if (bReturnInput && LessonPopup->GetNotice() == EKnightTutorialNotice::WeaponSkill) Trainer->AllowFinishingHit();
-	LessonPopup->OnConfirmed.Unbind();
-	LessonPopup->RemoveFromParent();
-	LessonPopup = nullptr;
-	if (PC && bReturnInput)
-	{
-		FlushPracticeInput(*PC);
-		// UI-only input may have consumed the release of a guard or charge held before the briefing.
-		// Deliver that release through GAS on the first practice frame without synthesizing a press.
-		if (auto* ASC = Cast<UknightAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PC->GetPawn())))
-		{
-			static const FGameplayTag InputRoot = FGameplayTag::RequestGameplayTag(TEXT("InputTag"));
-			for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
-			{
-				if (!Spec.InputPressed) continue;
-				for (const FGameplayTag Tag : Spec.GetDynamicSpecSourceTags())
-				{
-					if (Tag.MatchesTag(InputRoot)) ASC->AbilityInputTagReleased(Tag);
-				}
-			}
-		}
-		FInputModeGameOnly Mode;
-		Mode.SetConsumeCaptureMouseDown(false);
-		PC->SetInputMode(Mode);
-		PC->bShowMouseCursor = bCursorBeforeBriefing;
-	}
-	ForceClearUnpauseDelegates(this);
-	if (bReturnInput) OnLessonPopupChanged.Broadcast();
 }
 
 bool AKnightTutorialGameMode::HasPracticeFeedback() const
@@ -319,7 +349,11 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 	}
 	auto* PC = GetWorld()->GetFirstPlayerController();
 	APawn* Player = PC ? PC->GetPawn() : nullptr;
-	if (!Player || !IsValid(Trainer) || !IsValid(Monster)) return;
+	if (!Player || !IsValid(Trainer) || !IsValid(Monster))
+	{
+		ResetHint();
+		return;
+	}
 	if (auto* State = GetGameState<AknightRaidGameState>(); State && State->GetRaidPhase() == EknightRaidPhase::Deploy)
 	{
 		const auto* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>();
@@ -330,14 +364,17 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 
 	if (Lesson == EKnightLesson::Battle)
 	{
+		TickHint(GetWorld()->GetTime().GetDeltaRealTimeSeconds());
 		if (Trainer->IsExhaustedForFinish())
 		{
+			if (CombatHint != EKnightCombatHint::None && CombatHint != EKnightCombatHint::WeaponSkill) ResetHint();
 			StopApproach();
 			const auto* ASC = Monster->GetAbilitySystemComponent();
 			if (!bWeaponGuideShown && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Exhausted) &&
 				ASC->GetCurrentMontageSectionName() == TEXT("Loop"))
 			{
-				ShowLessonPopup(EKnightTutorialNotice::WeaponSkill);
+				bWeaponGuideShown = true;
+				SetHint(EKnightCombatHint::WeaponSkill);
 			}
 			return;
 		}
@@ -349,8 +386,8 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 			const auto* Reaction = Cast<UknightGameplayAbility_MonsterReaction>(Monster->GetAbilitySystemComponent()->GetAnimatingAbility());
 			if (Reaction && Reaction->GetKnockdownPoseTimeRemaining(DownPose) >= MinAttackWindowSeconds)
 			{
-				ShowLessonPopup(EKnightTutorialNotice::Groggy);
-				if (LessonPopup) return;
+				bGroggyGuideShown = true;
+				SetHint(EKnightCombatHint::Groggy);
 			}
 		}
 		if (PreviousWalkSpeed.IsSet())
@@ -366,17 +403,13 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 		return;
 	}
 
-	if (bNeedsBriefing)
-	{
-		ShowLessonPopup(EKnightTutorialNotice::Briefing);
-	}
-	else if (!Entrance->HasPlayed() && IsValid(Exit) && Exit->IsOverlappingActor(Player) && PC->IsLocalPlayerController())
+	if (!Entrance->HasPlayed() && IsValid(Exit) && Exit->IsOverlappingActor(Player) && PC->IsLocalPlayerController())
 	{
 		FlushPracticeInput(*PC);
 		if (Entrance->Start(*PC, *Monster))
 		{
 			OnEntranceChanged.Broadcast(true);
-			OnLessonPopupChanged.Broadcast();
+			OnHintChanged.Broadcast();
 		}
 	}
 }
@@ -414,7 +447,7 @@ void AKnightTutorialGameMode::OnDied()
 {
 	if (Lesson != EKnightLesson::Battle || bRestarting) return;
 	Lesson = EKnightLesson::Saving;
-	CloseLessonPopup(true);
+	ResetHint();
 	StopApproach();
 	auto* State = GetGameState<AknightRaidGameState>();
 	if (!ensure(State)) return;
@@ -434,6 +467,7 @@ void AKnightTutorialGameMode::OnDied()
 void AKnightTutorialGameMode::MarkResultReady()
 {
 	Lesson = EKnightLesson::Saving;
+	ResetHint();
 	SetActorTickEnabled(false);
 	// The public completion endpoint can also be called by a level event before the kill.
 	if (IsValid(Monster) && !Monster->IsDead())
@@ -442,8 +476,6 @@ void AKnightTutorialGameMode::MarkResultReady()
 		Trainer->SetAIEnabled(false);
 		if (IsTutorialEntrancePlaying()) OnEntranceChanged.Broadcast(false);
 		Entrance->Abort();
-		bNeedsBriefing = false;
-		CloseLessonPopup(true);
 	}
 	if (auto* State = GetGameState<AknightRaidGameState>())
 	{
@@ -459,7 +491,7 @@ void AKnightTutorialGameMode::HandlePlayerDeath(AController* PlayerController)
 	StopApproach();
 	if (IsTutorialEntrancePlaying()) OnEntranceChanged.Broadcast(false);
 	Entrance->Abort();
-	CloseLessonPopup(true);
+	ResetHint();
 	if (Trainer) Trainer->SetAIEnabled(false);
 	GetWorldTimerManager().SetTimer(RestartTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
@@ -481,13 +513,17 @@ void AKnightTutorialGameMode::EndPlay(const EEndPlayReason::Type Reason)
 	if (FinishPresentation) FinishPresentation->Stop();
 	if (Trainer)
 	{
-		Trainer->OnPausePoint.RemoveDynamic(this, &ThisClass::HandleGuardWindup);
+		Trainer->OnPausePoint.RemoveDynamic(this, &ThisClass::HandleAttackPoint);
 		Trainer->OnAttackStarted.RemoveDynamic(this, &ThisClass::HandlePracticeAttack);
+		Trainer->OnRageStart.RemoveDynamic(this, &ThisClass::HandleRage);
+		Trainer->OnAttackEnded.RemoveDynamic(this, &ThisClass::HandleAttackEnded);
 		Trainer->OnDied.RemoveDynamic(this, &ThisClass::OnDied);
 	}
 	Entrance->OnFinished.RemoveAll(this);
 	Entrance->Abort();
 	StopApproach();
-	CloseLessonPopup(false);
+	ResetHint();
+	if (IsValid(GuideGrading)) GuideGrading->DestroyComponent();
+	if (PracticePlayerASC.IsValid()) PracticePlayerASC->AbilityCommittedCallbacks.RemoveAll(this);
 	Super::EndPlay(Reason);
 }

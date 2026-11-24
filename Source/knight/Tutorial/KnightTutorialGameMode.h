@@ -5,14 +5,19 @@
 #include "KnightTutorialGameMode.generated.h"
 
 class UknightTutorialMonsterComponent;
-class UKnightTutorialLessonPopup;
+class UPostProcessComponent;
+class UMaterialInterface;
+class UAbilitySystemComponent;
 class UKnightTutorialEntrance;
 class UknightRaidFinishPresentation;
 class AknightMonsterCharacterBase;
 class ATriggerBox;
 class USoundBase;
 class UGameplayAbility;
-enum class EKnightTutorialNotice : uint8;
+enum class EKnightCombatHint : uint8
+{
+	None, Attack, Guard, Roll, Groggy, Counter, WeaponSkill
+};
 
 enum class EKnightLesson : uint8
 {
@@ -32,35 +37,40 @@ public:
 	virtual void HandlePlayerDeath(AController* PlayerController) override;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	EKnightLesson GetLesson() const { return Lesson; }
-	bool IsLessonPopupOpen() const { return LessonPopup != nullptr; }
+	EKnightCombatHint GetCombatHint() const;
 	bool IsTutorialEntrancePlaying() const;
 	bool IsPracticeInputBlocked() const;
 	bool HasPracticeFeedback() const;
-	bool ShouldShowRollHint() const;
+	bool IsTeachingRoll(const AActor* Player) const;
 	bool IsFinishingTutorial() const { return Lesson == EKnightLesson::Saving; }
 	AknightMonsterCharacterBase* GetTrainerMonster() const;
 	const UknightMonsterDefinition* GetTrainerDefinition() const;
 	const FknightRaidFinishSettings& GetFinishSettings() const { return FinishSettings; }
 	/** The committed result can be shown once the death presentation also finishes. */
 	void MarkResultReady();
-	FSimpleMulticastDelegate OnLessonPopupChanged;
+	FSimpleMulticastDelegate OnHintChanged;
 	DECLARE_MULTICAST_DELEGATE_OneParam(FEntranceChanged, bool);
 	FEntranceChanged OnEntranceChanged;
 
 private:
 	void FinishEntrance();
 	UFUNCTION() void HandlePracticeAttack(TSubclassOf<UGameplayAbility> AttackClass);
-	void ShowLessonPopup(EKnightTutorialNotice Notice);
-	UFUNCTION() void HandleGuardWindup(TSubclassOf<UGameplayAbility> AttackClass, FName Point);
+	void SetHint(EKnightCombatHint Hint);
+	void TickHint(float RealDelta);
+	void ResetHint();
+	void OnPlayerAbilityCommitted(UGameplayAbility* Ability);
+	UFUNCTION() void HandleAttackEnded(TSubclassOf<UGameplayAbility> AttackClass, bool bParried);
+	UFUNCTION() void HandleRage();
+	UFUNCTION() void HandleAttackPoint(TSubclassOf<UGameplayAbility> AttackClass, FName Point);
 	void StartPractice();
-	void CloseLessonPopup(bool bReturnInput);
-	bool CanReleaseLessonPause() const { return !IsLessonPopupOpen(); }
 	void FlushPracticeInput(APlayerController& PC) const;
 	void StartApproach(APawn& Player);
 	void StopApproach();
 	UFUNCTION() void OnDied();
 
-	UPROPERTY(Transient) TObjectPtr<UKnightTutorialLessonPopup> LessonPopup;
+	UPROPERTY(Transient) TObjectPtr<UPostProcessComponent> GuideGrading;
+	UPROPERTY() TObjectPtr<UMaterialInterface> GuideMaterial;
+	TWeakObjectPtr<UAbilitySystemComponent> PracticePlayerASC;
 	UPROPERTY(VisibleAnywhere, Category="Tutorial") TObjectPtr<UKnightTutorialEntrance> Entrance;
 	UPROPERTY(Transient) TObjectPtr<AknightMonsterCharacterBase> Monster;
 	UPROPERTY(Transient) TObjectPtr<UknightTutorialMonsterComponent> Trainer;
@@ -84,12 +94,16 @@ private:
 	float FreeCombatHealthFraction = 0.35f;
 
 	EKnightLesson Lesson = EKnightLesson::Tunnel;
-	bool bNeedsBriefing = false;
+	EKnightCombatHint CombatHint = EKnightCombatHint::None;
+	bool bHasEnraged = false;
+	bool bTeachingLeap = false;
+	bool bRollGuideShown = false;
+	float HintAge = 0.f;
+	float FocusAmount = 0.f;
+	TOptional<float> PreviousCinematicSpeed;
 	bool bGuardGuideShown = false;
 	bool bGroggyGuideShown = false;
 	bool bWeaponGuideShown = false;
-	double RollHintUntil = -1.;
-	bool bCursorBeforeBriefing = false;
 	bool bRestarting = false;
 	TOptional<float> PreviousWalkSpeed;
 	FTimerHandle RestartTimer;

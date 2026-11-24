@@ -149,6 +149,7 @@ void UknightTutorialBindings::Refresh()
 			Icons->AddChildToHorizontalBox(Text(*WidgetTree, INVTEXT("미지정"), LabelFont))->SetVerticalAlignment(VAlign_Center);
 
 		auto* Label = Text(*WidgetTree, Control.Label, LabelFont);
+		if (Control.bHighlighted) Label->SetColorAndOpacity(Pressed);
 		Label->SetAutoWrapText(true);
 		auto* LabelSlot = Row->AddChildToHorizontalBox(Label);
 		LabelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));

@@ -10,6 +10,7 @@ struct FKnightTutorialControl
 {
 	FGameplayTag Action;
 	FText Label;
+	bool bHighlighted = false;
 };
 
 /** Read-only prompts resolved from the possessed character's currently active Enhanced Input mappings. */

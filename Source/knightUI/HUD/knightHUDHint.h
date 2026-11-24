@@ -7,6 +7,7 @@
 
 class UCommonTextBlock;
 class UknightTutorialBindings;
+enum class EKnightCombatHint : uint8;
 
 /** The tutorial uses the upper-right HUD for movement controls and a contextual repair reminder. */
 UCLASS(Abstract, Blueprintable, meta=(DisableNativeTick))
@@ -38,7 +39,9 @@ private:
 	float GetRepairHintOpacity(double Now);
 	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> ObjectiveBindings;
 	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> RepairBindings;
-	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> RollBindings;
+	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> CombatBindings;
+	EKnightCombatHint DisplayedCombatHint{};
+	FSlateFontInfo BindingFont;
 	FTimerHandle TutorialTimer;
 	double TunnelHintStart = -1.;
 	double RepairStartTime = -1.0;

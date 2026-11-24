@@ -15,6 +15,7 @@
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "Character/knightPartHealthComponent.h"
 #include "System/knightGameplayTags.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
 #include "Tutorial/KnightTutorialBindings.h"
 #include "Engine/World.h"
 #include "Tutorial/KnightTutorialGameMode.h"
@@ -27,7 +28,7 @@ void UknightHUDHint::NativeConstruct()
 	if (auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr)
 	{
 		PrepareTutorialHint();
-		Tutorial->OnLessonPopupChanged.AddUObject(this, &ThisClass::RefreshTutorialHint);
+		Tutorial->OnHintChanged.AddUObject(this, &ThisClass::RefreshTutorialHint);
 		RefreshTutorialHint();
 		GetWorld()->GetTimerManager().SetTimer(TutorialTimer, this, &ThisClass::RefreshTutorialHint, 0.05f, true);
 	}
@@ -52,7 +53,7 @@ void UknightHUDHint::PrepareTutorialHint()
 	}
 	if (Txt_HintKey) Txt_HintKey->SetVisibility(ESlateVisibility::Collapsed);
 	auto* Font = LoadObject<UFont>(nullptr, TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR"));
-	const FSlateFontInfo BindingFont(Font, 16, TEXT("Medium"));
+	BindingFont = FSlateFontInfo(Font, 16, TEXT("Medium"));
 	Panel->SetBrush(FSlateRoundedBoxBrush(FLinearColor(.014f,.016f,.019f,.87f), 3.f,
 		FLinearColor(.20f,.22f,.24f,.85f), 1.f));
 	Panel->SetPadding(FMargin(16.f, 12.f));
@@ -69,10 +70,9 @@ void UknightHUDHint::PrepareTutorialHint()
 		{Jump, INVTEXT("점프")},
 		{knightGameplayTags::InputTag_StanceSwitch, INVTEXT("스탠스 전환")}
 	}, BindingFont);
-	RollBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("RollBindings"));
-	Column->AddChildToVerticalBox(RollBindings);
-	RollBindings->SetControls({{knightGameplayTags::InputTag_Boost, INVTEXT("구르기")}}, BindingFont);
-	RollBindings->SetVisibility(ESlateVisibility::Collapsed);
+	CombatBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("CombatBindings"));
+	Column->AddChildToVerticalBox(CombatBindings);
+	CombatBindings->SetVisibility(ESlateVisibility::Collapsed);
 	RepairBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("RepairBindings"));
 	Column->AddChildToVerticalBox(RepairBindings);
 	RepairBindings->SetControls({{knightGameplayTags::InputTag_Item_Use, INVTEXT("수리 키트 사용")}}, BindingFont);
@@ -89,14 +89,45 @@ void UknightHUDHint::RefreshTutorialHint()
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
 	const bool bTunnel = Mode->GetLesson() == EKnightLesson::Tunnel;
-	const bool bRoll = Mode->ShouldShowRollHint();
-	RollBindings->SetVisibility(bRoll ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	const float RepairOpacity = !bRoll && Mode->GetLesson() == EKnightLesson::Battle ? GetRepairHintOpacity(Now) : 0.f;
+	const EKnightCombatHint Hint = Mode->GetCombatHint();
+	const bool bCombatHint = Hint != EKnightCombatHint::None;
+	if (Hint != DisplayedCombatHint)
+	{
+		using namespace knightGameplayTags;
+		TArray<FKnightTutorialControl> Rows;
+		switch (Hint)
+		{
+		case EKnightCombatHint::Attack:
+			Rows = {{InputTag_Attack_Primary, INVTEXT("약공격")}, {InputTag_Attack_Secondary, INVTEXT("차지 강공격")}};
+			break;
+		case EKnightCombatHint::Groggy:
+			Rows = {{InputTag_Attack_Primary, INVTEXT("그로기 공격")}};
+			break;
+		case EKnightCombatHint::Counter:
+			Rows = {{InputTag_Attack_Primary, INVTEXT("패링 반격")}};
+			break;
+		case EKnightCombatHint::Guard:
+			Rows = {{InputTag_Guard, INVTEXT("방어"), true}};
+			break;
+		case EKnightCombatHint::Roll:
+			Rows = {{InputTag_Boost, INVTEXT("구르기"), true}};
+			break;
+		case EKnightCombatHint::WeaponSkill:
+			Rows = {{knightWeaponSkill::InputTag_Skill, INVTEXT("무기 스킬"), true}};
+			break;
+		case EKnightCombatHint::None:
+			break;
+		}
+		CombatBindings->SetControls(MoveTemp(Rows), BindingFont);
+		DisplayedCombatHint = Hint;
+	}
+	CombatBindings->SetVisibility(bCombatHint ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	const float RepairOpacity = !bCombatHint && Mode->GetLesson() == EKnightLesson::Battle ? GetRepairHintOpacity(Now) : 0.f;
 	ObjectiveBindings->SetVisibility(bTunnel ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	RepairBindings->SetVisibility(RepairOpacity > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	SetVisibility(bTunnel || bRoll || RepairOpacity > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	SetVisibility(bTunnel || bCombatHint || RepairOpacity > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	if (bTunnel && TunnelHintStart < 0.) TunnelHintStart = Now;
-	SetRenderOpacity(bTunnel ? FMath::Clamp(float((Now - TunnelHintStart) / .18), 0.f, 1.f) : bRoll ? 1.f : RepairOpacity);
+	SetRenderOpacity(bTunnel ? FMath::Clamp(float((Now - TunnelHintStart) / .18), 0.f, 1.f) : bCombatHint ? 1.f : RepairOpacity);
 }
 
 float UknightHUDHint::GetRepairHintOpacity(double Now)
@@ -129,7 +160,7 @@ void UknightHUDHint::NativeDestruct()
 	{
 		GetWorld()->GetTimerManager().ClearTimer(TutorialTimer);
 		if (auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
-			Tutorial->OnLessonPopupChanged.RemoveAll(this);
+			Tutorial->OnHintChanged.RemoveAll(this);
 	}
 	TunnelHintStart = RepairStartTime = -1.;
 	Super::NativeDestruct();
