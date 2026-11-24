@@ -310,6 +310,25 @@ EStateTreeRunStatus FknightStateTreeActivateAbilityTask::FinishPreAttackTurn(FSt
 	InstanceData.PendingHandle = FGameplayAbilitySpecHandle();
 	InstanceData.PreTurnMontage.Reset();
 	UAbilitySystemComponent* const ASC = InstanceData.AbilitySystem.Get();
+	const FGameplayAbilitySpec* const PendingSpec = ASC ? ASC->FindAbilitySpecFromHandle(Handle) : nullptr;
+	const UknightGameplayAbility_MonsterAttack* const PendingAttack = PendingSpec ? Cast<UknightGameplayAbility_MonsterAttack>(PendingSpec->GetPrimaryInstance()) : nullptr;
+	if (PendingAttack && PendingAttack->GetAssetTags().HasTagExact(knightGameplayTags::Ability_Attack_Ranged)
+		&& !PendingAttack->GetAssetTags().HasTagExact(knightGameplayTags::Ability_Attack_Approach))
+	{
+		const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(InstanceData.Actor);
+		const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
+		const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+		const bool bHasTarget = IsValid(Target);
+		const float Distance = bHasTarget ? (Target->GetActorLocation() - Monster->GetActorLocation()).Size2D() : 0.f;
+		const FknightMonsterAttackSelection& Selection = PendingAttack->GetSelection();
+		if (!bHasTarget || Distance < Selection.MinRange || Distance > Selection.MaxRange)
+		{
+			UE_LOG(LogknightAI, Verbose, TEXT("%s: %s outside its selection range after the turn montage (target %s, %.1f cm, min %.1f, max %.1f)."),
+				*GetNameSafe(Monster), *GetNameSafe(PendingAttack), *GetNameSafe(Target), Distance, Selection.MinRange, Selection.MaxRange);
+			// 일반 공격은 상위 상태에서 다시 고르고, 연계는 직전 공격의 휴식으로 돌아간다.
+			return bFollowUp ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Failed;
+		}
+	}
 	if (ASC && ASC->TryActivateAbility(Handle))
 	{
 		if (!bFollowUp)
