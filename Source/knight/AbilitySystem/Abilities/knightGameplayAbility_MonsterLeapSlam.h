@@ -25,6 +25,9 @@ public:
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
+	/** 체공(Air) 구간이 반복되므로 몽타주 위치로는 못 잰다. 웅크리기·도약·체공·내리꽂기 시간 + 착지 구간 시작부터 첫 판정까지. */
+	virtual float GetWarningTimeToHit() const override;
+
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Leap")
 	FName RiseSection = TEXT("Rise");
 

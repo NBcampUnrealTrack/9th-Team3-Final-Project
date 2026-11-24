@@ -87,20 +87,33 @@ void UknightGameplayAbility_MonsterMeleeAttack::ActivateAbility(const FGameplayA
 		AimTask->ReadyForActivation();
 	}
 
-	// 첫 판정(Knight Melee Trace 구간 또는 Knight Melee Area 한 번)이 나오는 위치까지. 범위 판정만 있는 내려찍기도 예고가 맞게 나온다.
+	const float TimeToHit = GetWarningTimeToHit();
+	if (TimeToHit > 0.f)
+	{
+		StartAttackWarning(TimeToHit);
+	}
+}
+
+float UknightGameplayAbility_MonsterMeleeAttack::FindFirstHitTime(const UAnimMontage& InMontage, float FromTime)
+{
+	// 첫 판정(Knight Melee Trace 구간 또는 Knight Melee Area 한 번)이 나오는 위치. 범위 판정만 있는 내려찍기도 잡힌다.
 	float FirstHit = -1.f;
-	for (const FAnimNotifyEvent& Event : Montage->Notifies)
+	for (const FAnimNotifyEvent& Event : InMontage.Notifies)
 	{
 		const bool bHit = Cast<UknightAnimNotifyState_MeleeTrace>(Event.NotifyStateClass) || Cast<UknightAnimNotify_MeleeArea>(Event.Notify);
-		if (bHit && (FirstHit < 0.f || Event.GetTriggerTime() < FirstHit))
+		const float Time = Event.GetTriggerTime();
+		if (bHit && Time >= FromTime && (FirstHit < 0.f || Time < FirstHit))
 		{
-			FirstHit = Event.GetTriggerTime();
+			FirstHit = Time;
 		}
 	}
-	if (FirstHit > 0.f)
-	{
-		StartAttackWarning(UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, 0.f, FirstHit, PlayRate));
-	}
+	return FirstHit;
+}
+
+float UknightGameplayAbility_MonsterMeleeAttack::GetWarningTimeToHit() const
+{
+	const float FirstHit = Montage ? FindFirstHitTime(*Montage, 0.f) : -1.f;
+	return FirstHit > 0.f ? UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, 0.f, FirstHit, PlayRate) : 0.f;
 }
 
 void UknightGameplayAbility_MonsterMeleeAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
