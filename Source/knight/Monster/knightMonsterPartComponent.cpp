@@ -10,14 +10,17 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/World.h"
 #include "GameplayEffect.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Interfaces/CombatInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterBreakPiece.h"
 #include "Monster/knightMonsterPartData.h"
+#include "NiagaraFunctionLibrary.h"
 #include "Sound/SoundBase.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
@@ -345,13 +348,22 @@ void UknightMonsterPartComponent::BreakPart(int32 PartIndex, AActor* BreakInstig
 		{
 			SpawnBreakPiece(*Definition, Mesh);
 			Mesh->HideBoneByName(Definition->HideBoneOnBreak, PBO_Term);
+			AttachStumpCap(*Definition, Mesh);
 		}
+		// 상처는 마지막 일격으로 부서져도 남긴다(사망 후 래그돌에도 보이게).
+		ShowWound(*Definition, Mesh);
 	}
 	if (!bLethalHit)
 	{
 		if (Definition->BreakSound && !UknightCombatLibrary::IsShowcaseMuted(this))
 		{
 			UGameplayStatics::PlaySoundAtLocation(this, Definition->BreakSound, BreakLocation);
+		}
+		if (Definition->BreakVisual && GetNetMode() != NM_DedicatedServer)
+		{
+			const FRotator Facing = GetOwner() ? FRotator(0.f, GetOwner()->GetActorRotation().Yaw, 0.f) : FRotator::ZeroRotator;
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Definition->BreakVisual, BreakLocation, Facing,
+				FVector(Definition->BreakVisualScale), true, true, ENCPoolMethod::AutoRelease);
 		}
 		UknightCameraModifier_RoarShockwave::AddBurstForLocalPlayers(GetWorld(), BreakLocation, Definition->BreakScreenShockwave);
 	}
@@ -397,6 +409,84 @@ void UknightMonsterPartComponent::BreakPart(int32 PartIndex, AActor* BreakInstig
 	OnPartConditionChanged.Broadcast(Definition->PartTag, EknightPartCondition::Broken);
 	OnPartBroken.Broadcast(Definition->PartTag, BreakInstigator);
 	OnPartBrokenNative.Broadcast(Definition->PartTag, BreakInstigator, GetOwner());
+}
+
+void UknightMonsterPartComponent::ShowWound(const FknightMonsterPartDefinition& Definition, USkinnedMeshComponent* Mesh) const
+{
+	if (Definition.WoundMaterialParameter.IsNone() || !Mesh || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	const int32 Slot = PartData ? PartData->WoundMaterialIndex : 0;
+	if (Slot >= Mesh->GetNumMaterials())
+	{
+		return;
+	}
+	// 흑관은 분노 전환 컴포넌트가 이 칸에 다이내믹 머티리얼을 이미 만들어 둔다. 새로 만들면 분노 색 전환이 끊기므로 그대로 쓴다.
+	UMaterialInstanceDynamic* Material = Cast<UMaterialInstanceDynamic>(Mesh->GetMaterial(Slot));
+	if (!Material)
+	{
+		Material = Mesh->CreateDynamicMaterialInstance(Slot);
+	}
+	if (Material)
+	{
+		Material->SetScalarParameterValue(Definition.WoundMaterialParameter, 1.f);
+	}
+}
+
+void UknightMonsterPartComponent::AttachStumpCap(const FknightMonsterPartDefinition& Definition, USkinnedMeshComponent* Mesh) const
+{
+	const USkinnedAsset* const Asset = Mesh ? Mesh->GetSkinnedAsset() : nullptr;
+	AActor* const Owner = GetOwner();
+	if ((!Definition.StumpCapMesh && !Definition.StumpEffect) || !Asset || !Owner || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	const FReferenceSkeleton& RefSkeleton = Asset->GetRefSkeleton();
+	const int32 BoneIndex = RefSkeleton.FindBoneIndex(Definition.HideBoneOnBreak);
+	const int32 ParentIndex = BoneIndex != INDEX_NONE ? RefSkeleton.GetParentIndex(BoneIndex) : INDEX_NONE;
+	if (ParentIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	// 기준 자세에서 단면 자리를 정한 뒤 부모 뼈 기준 상대 위치로 붙인다. 숨긴 뼈는 크기가 0으로 눌리므로 그 뼈가 아니라 부모 뼈에 붙인다.
+	const FTransform ParentRef = FAnimationRuntime::GetComponentSpaceTransformRefPose(RefSkeleton, ParentIndex);
+	const FTransform BoneRef = FAnimationRuntime::GetComponentSpaceTransformRefPose(RefSkeleton, BoneIndex);
+	const FVector Outward = (BoneRef.GetLocation() - ParentRef.GetLocation()).GetSafeNormal();
+	if (Outward.IsNearlyZero())
+	{
+		return;
+	}
+	// 단면 틀: X = 잘려 나간 쪽, Y = 옆, Z = 위.
+	const FQuat FrameRotation = FRotationMatrix::MakeFromXZ(Outward, FVector::UpVector).ToQuat();
+	const FTransform Frame(FrameRotation, BoneRef.GetLocation() + FrameRotation.RotateVector(Definition.StumpCapOffset));
+	const FName ParentBone = RefSkeleton.GetBoneName(ParentIndex);
+
+	if (Definition.StumpCapMesh)
+	{
+		// 원통(축 Z)을 단면 틀의 X로 눕히고 반지름 50, 높이 100을 원하는 크기로 줄인다.
+		const FTransform CapLocal(FRotator(-90.f, 0.f, 0.f), FVector::ZeroVector,
+			FVector(Definition.StumpCapRadius.Y / 50.f, Definition.StumpCapRadius.X / 50.f, Definition.StumpCapThickness / 100.f));
+		UStaticMeshComponent* const Cap = NewObject<UStaticMeshComponent>(Owner, NAME_None, RF_Transient);
+		Cap->SetStaticMesh(Definition.StumpCapMesh);
+		if (Definition.StumpCapMaterial)
+		{
+			Cap->SetMaterial(0, Definition.StumpCapMaterial);
+		}
+		Cap->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Cap->SetGenerateOverlapEvents(false);
+		Cap->SetCastShadow(false);
+		Cap->SetupAttachment(Mesh, ParentBone);
+		Cap->SetRelativeTransform((CapLocal * Frame).GetRelativeTransform(ParentRef));
+		Cap->RegisterComponent();
+	}
+	if (Definition.StumpEffect)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAttached(Definition.StumpEffect, Mesh, ParentBone,
+			Frame.GetRelativeTransform(ParentRef).GetLocation(), Frame.GetRelativeTransform(ParentRef).Rotator(),
+			EAttachLocation::KeepRelativeOffset, false);
+	}
 }
 
 void UknightMonsterPartComponent::SpawnBreakPiece(const FknightMonsterPartDefinition& Definition, USkinnedMeshComponent* Mesh) const

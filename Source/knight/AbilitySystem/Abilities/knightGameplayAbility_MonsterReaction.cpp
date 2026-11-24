@@ -398,6 +398,8 @@ void UknightGameplayAbility_MonsterReaction::HandleHoldFinished()
 {
 	const auto* Avatar = GetAvatarActorFromActorInfo();
 	const auto* Tutorial = Avatar ? Avatar->FindComponentByClass<UknightTutorialMonsterComponent>() : nullptr;
+	// The tutorial releases its terminal down pose through the death ability.
+	if (Tutorial && Tutorial->IsExhaustedForFinish()) return;
 	if (StateTag == knightGameplayTags::State_HitReact_Knockdown && Tutorial && Tutorial->ShouldHoldKnockdown())
 	{
 		auto* Wait = UAbilityTask_WaitDelay::WaitDelay(this, 0.15f);

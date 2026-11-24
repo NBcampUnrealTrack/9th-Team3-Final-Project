@@ -16,7 +16,6 @@
 #include "Progression/knightProgressionSubsystem.h"
 #include "Raid/knightRaidDefinition.h"
 #include "Raid/knightRaidSubsystem.h"
-#include "Raid/knightRaidTypes.h"
 #include "Progression/knightSaveSubsystem.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBoxSlot.h"
@@ -119,22 +118,9 @@ void UKnightMainMenuWidget::NativeConstruct()
 	}
 	ApplyPage(EKnightMainMenuPage::Home, true);
 	RefreshActiveProfileLabel();
-	UknightRaidSubsystem* const Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr;
-	FknightRaidResult Result;
-	if (Session && Session->GetLastResult(Result))
-	{
-		int32 RewardCount = 0;
-		for (const FknightItemStack& Reward : Result.Rewards)
-		{
-			RewardCount += FMath::Max(0, Reward.Count);
-		}
-		SetStatusText(Result.bSuccess
-			? FText::Format(LOCTEXT("RaidSuccessResult", "레이드 성공: {0} | 아이템 {1}개 | 돈 +{2} | 소켓 +{3}"),
-				FText::FromName(Result.StageId), FText::AsNumber(RewardCount),
-				FText::AsNumber(Result.MoneyEarned), FText::AsNumber(Result.FirstBossSocketSlotsEarned))
-			: FText::Format(LOCTEXT("RaidFailedResult", "레이드 실패: {0}"), FText::FromName(Result.StageId)));
+	// The in-raid result screen has already displayed the result before lobby travel.
+	if (UknightRaidSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr)
 		Session->ClearLastResult();
-	}
 }
 
 void UKnightMainMenuWidget::NativeDestruct()
@@ -510,12 +496,20 @@ FReply UKnightMainMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry
 	}
 	if (IsMaintenanceDestinationOpen() && (InKeyEvent.GetKey() == EKeys::Escape || InKeyEvent.GetKey() == EKeys::Gamepad_FaceButton_Right))
 	{
+		if (MaintenanceWidget) MaintenanceWidget->NotifyNavigationInput();
+		const bool bClosesDialog = MaintenanceWidget && MaintenanceWidget->HasOpenDialog();
 		RequestBack();
-		if (MaintenanceWidget && MaintenanceWidget->IsTransitionExiting()) ReturnSuppressedKeys.Add(InKeyEvent.GetKey());
+		if (bClosesDialog || (MaintenanceWidget && MaintenanceWidget->IsTransitionExiting())) ReturnSuppressedKeys.Add(InKeyEvent.GetKey());
 		return FReply::Handled();
 	}
 	if (IsMaintenanceDestinationOpen() && MaintenanceWidget && MaintenanceWidget->IsCraftResultOpen())
 		return MaintenanceWidget->HandleCraftResultKey(InKeyEvent);
+	if (IsMaintenanceDestinationOpen() && MaintenanceWidget && MaintenanceWidget->HasOpenDialog())
+	{
+		if (InKeyEvent.GetKey() == EKeys::Enter || InKeyEvent.GetKey() == EKeys::SpaceBar || InKeyEvent.GetKey().IsGamepadKey())
+			MaintenanceWidget->NotifyNavigationInput();
+		return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+	}
 	if (InKeyEvent.GetKey() == EKeys::I && !InKeyEvent.IsRepeat() && !IsTravelPending())
 	{
 		// Preview handlers run before an editable quantity field receives its typed character.
@@ -731,9 +725,6 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 		// Navigation actions are not a persistent selection group.
 		Button->SetIsSelectable(false);
 		KnightMaintenancePresentation::ConfigureButton(Button, false);
-		// These compact navigation choices keep their authored frame. Focus brightens
-		// the text instead of adding the maintenance list's second, inset outline.
-		UKnightMaintenanceStateExtension::SetFocusOutlineEnabled(Button, false);
 		USizeBox* const Height = WidgetTree->ConstructWidget<USizeBox>();
 		Height->SetHeightOverride(60.f);
 		if (Destination == EKnightMaintenanceDestination::Sockets)

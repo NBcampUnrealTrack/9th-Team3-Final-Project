@@ -239,6 +239,14 @@ struct FknightRecipeReactions
 	UPROPERTY(EditAnywhere, Category="Down")
 	TArray<FknightRecipePlayRateWindow> DownPlayRateWindows;
 
+	/**
+	 * GetUp의 재생 속도 구간(GetUp 시퀀스 시간 기준, GetUpStartTime으로 잘라 낸 앞부분 포함). 땅에 붙어 버티는 동안은 그대로 두고
+	 * 몸을 일으키는 순간부터 빠르게 하면 늘어지지 않는다. GetUp 몽타주와, ExhaustEnd가 같은 애니면 ExhaustEnd 몽타주에도 넣는다.
+	 * 반응의 일어나기 시간(RecoverTime)은 이 구간을 반영한 실제 재생 시간이다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Down")
+	TArray<FknightRecipePlayRateWindow> GetUpPlayRateWindows;
+
 	/** 쓰러져 있는 시간(일어나기 전까지). */
 	UPROPERTY(EditAnywhere, Category="Down", meta=(ClampMin=0, Units="s"))
 	float DownTime = 4.f;
@@ -271,6 +279,10 @@ struct FknightRecipeReactions
 	/** 분노가 시작될 때(State.Monster.Enraged). */
 	UPROPERTY(EditAnywhere, Category="Roar")
 	TObjectPtr<UAnimSequence> EnrageRoar;
+
+	/** 분노 포효만의 재생 속도. 0이면 RoarPlayRate를 쓴다. 분노 진입을 더 길게 알리고 싶을 때 낮춘다. */
+	UPROPERTY(EditAnywhere, Category="Roar", meta=(ClampMin=0, ClampMax=2))
+	float EnrageRoarPlayRate = 0.f;
 
 	/** 사망 몽타주는 마지막 포즈를 유지하도록 자동 블렌드 아웃을 끈다. */
 	UPROPERTY(EditAnywhere, Category="Death")

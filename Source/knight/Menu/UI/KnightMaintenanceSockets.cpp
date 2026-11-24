@@ -78,6 +78,7 @@ UOverlay* ButtonContent(UWidgetTree* Tree, UCommonButtonBase* Button, UWidget* C
 {
 	Label(Button, AccessibleLabel);
 	if (UWidget* NativeLabel = Button->GetWidgetFromName(TEXT("Txt_Label"))) NativeLabel->SetVisibility(ESlateVisibility::Collapsed);
+	UKnightMaintenanceStateExtension::SetAdditionalPressContent(Button, Content);
 	UOverlay* Overlay = Tree->ConstructWidget<UOverlay>();
 	UOverlaySlot* ButtonSlot = Overlay->AddChildToOverlay(Button);
 	ButtonSlot->SetHorizontalAlignment(HAlign_Fill); ButtonSlot->SetVerticalAlignment(VAlign_Fill);
@@ -116,14 +117,16 @@ void UKnightMaintenanceWidget::BuildSocketPresentation()
 		Cell->SetAnchors(Anchors); Cell->SetOffsets(FMargin(0.f));
 		return Border;
 	};
-	UBorder* LeftFrame = Column(TEXT("SocketOwnedColumn"), KnightMaintenancePresentation::ShiftSideAnchors(FAnchors(0.f, 0.f, .23f, 1.f), false), FMargin(48.f, 174.f, 30.f, 42.f));
+	const float Inset = KnightMaintenancePresentation::PanelInset;
+	UBorder* LeftFrame = Column(TEXT("SocketOwnedColumn"), KnightMaintenancePresentation::SideContentAnchors(.23f, false), FMargin(Inset, 174.f, Inset, 42.f));
 	UBorder* CenterFrame = Column(TEXT("SocketAssignmentColumn"), FAnchors(.23f, 0.f, .77f, 1.f), FMargin(0.f));
-	UBorder* RightFrame = Column(TEXT("SocketEffectsColumn"), KnightMaintenancePresentation::ShiftSideAnchors(FAnchors(.77f, 0.f, 1.f, 1.f), true), FMargin(48.f, 174.f, 48.f, 110.f));
+	UBorder* RightFrame = Column(TEXT("SocketEffectsColumn"), KnightMaintenancePresentation::SideContentAnchors(.23f, true), FMargin(Inset, 174.f, Inset, 110.f));
 	UVerticalBox* Left = WidgetTree->ConstructWidget<UVerticalBox>(); LeftFrame->SetContent(Left);
 	UCanvasPanel* Center = WidgetTree->ConstructWidget<UCanvasPanel>(); CenterFrame->SetContent(Center);
 	UVerticalBox* Right = WidgetTree->ConstructWidget<UVerticalBox>(); RightFrame->SetContent(Right);
 	Add(Left, Text(WidgetTree, TEXT("SocketOwnedTitle"), LOCTEXT("Owned", "보유 소켓"), 28)); Line(WidgetTree, Left);
 	SocketOwnedList = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("SocketOwnedList"));
+	KnightMaintenancePresentation::AlignItemList(SocketOwnedList);
 	Add(Left, SocketOwnedList)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	SocketListStatus = Text(WidgetTree, TEXT("SocketListStatus"), FText::GetEmpty(), 22, false, Secondary); Add(Left, SocketListStatus, 0.f);
 	UVerticalBox* Heading = WidgetTree->ConstructWidget<UVerticalBox>();
@@ -168,10 +171,10 @@ void UKnightMaintenanceWidget::BuildSocketPresentation()
 		if (!Button) return Button;
 		Label(Button, Caption); KnightMaintenancePresentation::ConfigureButton(Button, false);
 		if (EnhancementActionStyle) Button->SetStyle(EnhancementActionStyle);
-		Button->OnClicked().AddWeakLambda(this, [this, bEquip]() { if (bEquip) RequestSocketEquip(); else RequestSocketUnequip(); });
+		Button->OnClicked().AddWeakLambda(this, [this, bEquip]() { if (bEquip) RequestSocketEquip(true); else RequestSocketUnequip(true); });
 		USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>(); Size->SetMinDesiredHeight(62.f); Size->AddChild(Button);
 		UHorizontalBoxSlot* Cell = Actions->AddChildToHorizontalBox(Size); Cell->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		Cell->SetPadding(bEquip ? FMargin(0.f, 0.f, 8.f, 0.f) : FMargin(8.f, 0.f, 0.f, 0.f)); return Button;
+		Cell->SetPadding(FMargin(bEquip ? 0.f : KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f)); return Button;
 	};
 	SocketEquipButton = Action(TEXT("SocketEquipAction"), LOCTEXT("Equip", "장착"), true);
 	SocketUnequipButton = Action(TEXT("SocketUnequipAction"), LOCTEXT("Unequip", "해제"), false);
@@ -191,12 +194,8 @@ void UKnightMaintenanceWidget::BuildSocketPresentation()
 void UKnightMaintenanceWidget::RebuildSocketList()
 {
 	if (!SocketOwnedList || !SocketSlotHost || !WidgetTree) return;
-	int32 FocusedSlot = INDEX_NONE; FPrimaryAssetId FocusedCandidate;
-	for (int32 Index = 0; Index < SocketSlotButtons.Num(); ++Index)
-		if (SocketSlotButtons[Index] && (SocketSlotButtons[Index]->HasAnyUserFocus() || SocketSlotButtons[Index]->HasFocusedDescendants())) FocusedSlot = Index;
-	for (int32 Index = 0; Index < SocketCandidateButtons.Num(); ++Index)
-		if (SocketCandidateButtons[Index] && (SocketCandidateButtons[Index]->HasAnyUserFocus() || SocketCandidateButtons[Index]->HasFocusedDescendants())) FocusedCandidate = SocketCandidateIds[Index];
-	const float Scroll = SocketOwnedList->GetScrollOffset();
+	const FFocusReturn SlotFocus = RememberFocus(EFocusList::SocketSlots);
+	const FFocusReturn ItemFocus = RememberFocus(EFocusList::SocketItems);
 	SocketOwnedList->ClearChildren(); SocketSlotHost->ClearChildren();
 	Entries.Reset(); // Retire hidden Crafting rows from the shared confirm-key route.
 	SocketListButtons.Reset(); SocketSlotButtons.Reset(); SocketCandidateButtons.Reset(); SocketCandidateIds.Reset();
@@ -248,6 +247,10 @@ void UKnightMaintenanceWidget::RebuildSocketList()
 	TArray<FknightItemStack> Owned;
 	const bool bOwnedComplete = Progression && Progression->GetOwnedSockets(Owned);
 	Owned.Sort([](const FknightItemStack& A, const FknightItemStack& B) { return A.Item && B.Item ? A.Item->DisplayName.ToString() < B.Item->DisplayName.ToString() : A.Item != nullptr; });
+	const bool bHasItemIcons = Owned.ContainsByPredicate([](const FknightItemStack& Stack)
+	{
+		return Stack.Item && !Stack.Item->Icon.IsNull() && Stack.Count > 0;
+	});
 	SelectedSocketItem = nullptr;
 	for (const FknightItemStack& Stack : Owned)
 	{
@@ -256,30 +259,39 @@ void UKnightMaintenanceWidget::RebuildSocketList()
 		const FPrimaryAssetId Id = Item->GetPrimaryAssetId();
 		if (Id == SelectedSocketCandidateId) SelectedSocketItem = Item;
 		UCommonButtonBase* Row = Button(FName(*FString::Printf(TEXT("Phase8_SocketCandidate%d"), SocketCandidateButtons.Num())), Id == SelectedSocketCandidateId, EnhancementRowStyle);
+		UKnightMaintenanceStateExtension::SetEquipped(Row, Assignments.ContainsByPredicate([&Id](const FKnightSocketAssignment& Assignment)
+		{
+			return Assignment.ItemId == Id;
+		}));
 		Row->OnClicked().AddWeakLambda(this, [this, Item, Profile]()
 		{
 			const auto* Current = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
 			if (Current && Current->GetActiveSlotId() == Profile) SelectSocketCandidate(Item);
 		});
 		UHorizontalBox* Content = WidgetTree->ConstructWidget<UHorizontalBox>();
-		Content->AddChildToHorizontalBox(Artwork(WidgetTree, Item->Icon.LoadSynchronous(), 68.f))->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+		if (bHasItemIcons)
+		{
+			auto* Icon = Artwork(WidgetTree, Item->Icon.LoadSynchronous(), 60.f);
+			if (Icon->GetVisibility() == ESlateVisibility::Collapsed) Icon->SetVisibility(ESlateVisibility::Hidden);
+			auto* IconCell = Content->AddChildToHorizontalBox(Icon);
+			IconCell->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+			IconCell->SetVerticalAlignment(VAlign_Center);
+		}
 		UVerticalBox* Labels = WidgetTree->ConstructWidget<UVerticalBox>();
 		Add(Labels, Text(WidgetTree, NAME_None, Item->DisplayName, 24), 8.f);
 		Add(Labels, Text(WidgetTree, NAME_None, FText::Format(LOCTEXT("Quantity", "보유 {0} · 사용 가능 {1}"), Stack.Count, Progression->GetAvailableSocketItemCount(Item)), 20, false, Secondary), 0.f);
 		UHorizontalBoxSlot* LabelsSlot = Content->AddChildToHorizontalBox(Labels); LabelsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); LabelsSlot->SetVerticalAlignment(VAlign_Center);
 		USizeBox* RowSize = WidgetTree->ConstructWidget<USizeBox>(); RowSize->SetMinDesiredHeight(104.f);
 		RowSize->AddChild(ButtonContent(WidgetTree, Row, Content, Item->DisplayName));
-		Cast<UScrollBoxSlot>(SocketOwnedList->AddChild(RowSize))->SetPadding(FMargin(0.f, 0.f, 8.f, 10.f));
+		Cast<UScrollBoxSlot>(SocketOwnedList->AddChild(RowSize))->SetPadding(KnightMaintenancePresentation::ListRowPadding);
 		SocketCandidateButtons.Add(Row); SocketCandidateIds.Add(Id);
 	}
 	if (!SelectedSocketItem) SelectedSocketCandidateId = FPrimaryAssetId();
 	SocketListStatus->SetText(!bOwnedComplete ? LOCTEXT("Incomplete", "일부 보유 소켓 정의를 확인할 수 없습니다.")
 		: Owned.IsEmpty() ? LOCTEXT("NoOwned", "보유 소켓이 없습니다.") : LOCTEXT("Choose", "장착할 소켓을 선택하세요."));
-	SocketOwnedList->SetScrollOffset(Scroll);
 	RefreshCurrency(); RefreshSocketDetails();
-	if (SocketSlotButtons.IsValidIndex(FocusedSlot)) SocketSlotButtons[FocusedSlot]->SetFocus();
-	else for (int32 Index = 0; Index < SocketCandidateIds.Num(); ++Index)
-		if (SocketCandidateIds[Index] == FocusedCandidate) { SocketCandidateButtons[Index]->SetFocus(); break; }
+	RestoreFocus(SlotFocus);
+	RestoreFocus(ItemFocus);
 }
 
 #undef LOCTEXT_NAMESPACE

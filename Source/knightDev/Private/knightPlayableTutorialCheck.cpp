@@ -41,9 +41,13 @@
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "knightCharacter.h"
 #include "UnrealClient.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
+#include "Kismet/GameplayStatics.h"
 #include "GameplayEffect.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HUD/knightHUDHint.h"
+#include "HUD/knightHUDLayout.h"
+#include "Combat/knightTargetLockComponent.h"
 #include "Components/TextBlock.h"
 #include "GameFramework/PlayerStart.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -73,6 +77,13 @@ struct FPlayableTutorialRun
 	TWeakObjectPtr<UAnimMontage> GuardMontage;
 	bool bGuardClosed = false;
 	bool bLethalGroggyCheck = false;
+	bool bClickedLobbyStage = false;
+	bool bSawCombatHUD = false;
+	bool bSawRoll = false, bRequestedSlam = false, bCapturedSkillGuide = false, bSkillGuideClosed = false;
+	bool bCapturedExhaustion = false;
+	bool bTestedMiss = false, bReturnedToTarget = false;
+	FVector FightingPosition;
+	double EarliestFinisher = 0., NextSlamAttempt = 0.;
 	bool bRead = false;
 	bool bLethalHit = false;
 	bool bSentSkip = false;
@@ -106,7 +117,10 @@ struct FPlayableTutorialRun
 		int32 Knockdowns = 0, Recoveries = 0;
 		int32 DownHitsAfterClose = 0;
 		bool bGroggyClosed = false;
-		bool bHeavyKill = false;
+		bool bHeavyDepletion = false;
+		int32 OrdinaryDownHits = 0, SkillHits = 0;
+		bool bSawSlow = false;
+		int32 SkillActivations = 0;
 		float LethalPoiseDamage = 0.f;
 	};
 	TSharedRef<FCombatEvidence> Combat = MakeShared<FCombatEvidence>();
@@ -250,14 +264,27 @@ struct FPlayableTutorialRun
 		bCapturedDown = bCapturedGroggyPopup = bCapturedSecondDown = false;
 		auto* RaidState = W->GetGameState<AknightRaidGameState>();
 		if (RaidState)
-			RaidState->OnFinishStageChanged.AddLambda([Evidence = Combat](EknightRaidFinishStage Stage)
+			RaidState->OnFinishStageChanged.AddLambda([Evidence = Combat, State = TWeakObjectPtr<AknightRaidGameState>(RaidState)](EknightRaidFinishStage Stage)
 			{
 				Evidence->FinishStages.Add(Stage);
+				if (Stage == EknightRaidFinishStage::Slow && State.IsValid())
+				{
+					Evidence->LethalElapsed = State->GetElapsedRaidTime();
+					Evidence->DeathWorldTime = State->GetWorld()->GetTimeSeconds();
+				}
 			});
 		ChargeUntil = NextCharge = NextLock = NextKit = 0.;
 		*PrimaryActivations = 0;
-		Pawn.GetAbilitySystemComponent()->AbilityActivatedCallbacks.AddLambda([Count = PrimaryActivations](UGameplayAbility* Ability)
+		auto* Trainer = Monster.FindComponentByClass<UknightTutorialMonsterComponent>();
+		Trainer->OnResolvedPlayerHit.AddLambda([Evidence = Combat](const UGameplayAbility* Ability, float Damage)
 		{
+			if (!Ability || !Evidence->bHeavyDepletion || Damage <= 0.f) return;
+			if (Ability->IsA<UknightGameplayAbility_WeaponSkill>()) ++Evidence->SkillHits;
+			else if (!Ability->IsA<UknightGameplayAbility_HeavyAttack>()) ++Evidence->OrdinaryDownHits;
+		});
+		Pawn.GetAbilitySystemComponent()->AbilityActivatedCallbacks.AddLambda([Count = PrimaryActivations, Evidence = Combat](UGameplayAbility* Ability)
+		{
+			if (Ability && Ability->IsA<UknightGameplayAbility_WeaponSkill>()) ++Evidence->SkillActivations;
 			const auto* Spec = Ability ? Ability->GetCurrentAbilitySpec() : nullptr;
 			if (Spec && Spec->GetDynamicSpecSourceTags().HasTagExact(knightGameplayTags::InputTag_Attack_Primary)) ++*Count;
 		});
@@ -291,7 +318,7 @@ struct FPlayableTutorialRun
 		{
 			ASC->OnGameplayEffectAppliedDelegateToSelf.AddLambda([Evidence = Combat](UAbilitySystemComponent*, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle)
 			{
-				if (!Evidence->bHeavyKill || !Cast<UknightGameplayAbility_HeavyAttack>(Spec.GetEffectContext().GetAbilityInstance_NotReplicated())) return;
+				if (!Evidence->bHeavyDepletion || !Cast<UknightGameplayAbility_HeavyAttack>(Spec.GetEffectContext().GetAbilityInstance_NotReplicated())) return;
 				const auto* PoiseDamage = Spec.GetModifiedAttribute(UknightCoreAttributeSet::GetPoiseDamageAttribute());
 				if (PoiseDamage)
 				{
@@ -331,7 +358,7 @@ struct FPlayableTutorialRun
 			}
 		});
 		if (const auto* Core = ASC->GetSet<UknightCoreAttributeSet>())
-			Core->OnDamaged.AddLambda([Evidence = Combat, Player = TWeakObjectPtr<AknightCharacter>(&Pawn), TargetMesh = TWeakObjectPtr<USkeletalMeshComponent>(Monster.GetMesh()), State = TWeakObjectPtr<AknightRaidGameState>(RaidState)]
+			Core->OnDamaged.AddLambda([Evidence = Combat, Player = TWeakObjectPtr<AknightCharacter>(&Pawn), TargetMesh = TWeakObjectPtr<USkeletalMeshComponent>(Monster.GetMesh())]
 				(AActor* Instigator, AActor*, const FGameplayEffectSpec* Spec, float Damage, float OldHealth, float NewHealth)
 			{
 				if (Instigator != Player.Get() || !Spec) return;
@@ -351,12 +378,7 @@ struct FPlayableTutorialRun
 					++Evidence->HeavyHits;
 					if (NewHealth <= 0.f)
 					{
-						Evidence->bHeavyKill = true;
-						if (State.IsValid())
-						{
-							Evidence->LethalElapsed = State->GetElapsedRaidTime();
-							Evidence->DeathWorldTime = State->GetWorld()->GetTimeSeconds();
-						}
+						Evidence->bHeavyDepletion = true;
 						UE_LOG(LogTemp, Display, TEXT("FreeTutorial ordinary lethal hit: ability=%s chargedRelease=%d HP %.1f -> %.1f, heavyHits=%d"),
 							*GetNameSafe(Heavy->GetClass()), Heavy->IsChargedReleaseHit(), OldHealth, NewHealth, Evidence->HeavyHits);
 					}
@@ -757,6 +779,7 @@ struct FPlayableTutorialRun
 			return End(false, TEXT("raid clock was not captured/stopped at the lethal hit"));
 
 		const auto Stage = State->GetFinishStage();
+		if (Stage == EknightRaidFinishStage::Slow && UGameplayStatics::GetGlobalTimeDilation(&World) < .99f) Combat->bSawSlow = true;
 		auto* Report = Widget<UknightRaidResultScreen>(&World);
 		if (Stage == EknightRaidFinishStage::Slow && PC->GetViewTarget() && PC->GetViewTarget() != PC->GetPawn())
 		{
@@ -896,11 +919,22 @@ struct FPlayableTutorialRun
 			}
 			if (FScreenshotRequest::IsScreenshotRequested()) return true;
 			const auto Expected = bDeathCheck ? EKnightTutorialProgress::Skipped : EKnightTutorialProgress::Completed;
+			auto* Menu = Widget<UKnightMainMenuWidget>(W);
+			if (!bClickedLobbyStage)
+			{
+				auto* Deploy = Menu->GetWidgetFromName(TEXT("Button_Stage"));
+				if (!Deploy || Deploy->GetCachedGeometry().GetLocalSize().IsNearlyZero()) return true;
+				ButtonClick(*Deploy);
+				bClickedLobbyStage = true;
+				return true;
+			}
+			if (Menu->GetCurrentPage() != EKnightMainMenuPage::Stage) return true;
 			const int32 RequiredPatterns = bLethalGroggyCheck ? 1 : 2;
-			return End((bDeathCheck || (bClosed && bFeetShot && bFaceShot && bApproachChecked && Combat->MonsterPatterns.Num() >= RequiredPatterns && Combat->bHeavyKill && *PrimaryActivations == 0))
+			return End((bDeathCheck || (bClosed && bFeetShot && bFaceShot && bApproachChecked && bSawCombatHUD && Combat->MonsterPatterns.Num() >= RequiredPatterns && Combat->bHeavyDepletion && Combat->OrdinaryDownHits > 0 && bReturnedToTarget && Combat->SkillHits > 0 && bSawRoll && Combat->bSawSlow))
 				&& (bDeathCheck ? !bSawReport : bConfirmedReport) && P->GetMoney() == StartingMoney + (bDeathCheck ? 0 : QuestGold)
+				&& FMath::IsNearlyEqual(UGameplayStatics::GetGlobalTimeDilation(W), 1.f) && !W->IsPaused()
 				&& P->GetTutorialProgress() == Expected && P->IsMaintenanceUnlocked() && !P->IsSocketUnlocked(),
-				bDeathCheck ? TEXT("lethal damage, fresh tunnel restart, skip persisted, return to hangar") : FString::Printf(TEXT("free fight complete from a normal heavy attack; AI patterns=%d, primary=%d, charged-weapon hits=%d, knockdowns=%d; returned to hangar, completed policy"), Combat->MonsterPatterns.Num(), *PrimaryActivations, Combat->HeavyHits, Combat->Knockdowns));
+				bDeathCheck ? TEXT("lethal damage, fresh tunnel restart, skip persisted, return to hangar") : FString::Printf(TEXT("no trainer health display; weapon skill finisher after ordinary contact and skill miss; AI patterns=%d, primary=%d, charged-weapon hits=%d, knockdowns=%d; returned to hangar, completed policy"), Combat->MonsterPatterns.Num(), *PrimaryActivations, Combat->HeavyHits, Combat->Knockdowns));
 		}
 		if (!F->IsInTutorial()) return true;
 		Route = 5;
@@ -913,13 +947,45 @@ struct FPlayableTutorialRun
 		auto* Monster = Target.Get();
 		const auto Lesson = GM->GetLesson();
 		if (!Monster) return true;
-		if (!bDeathCheck && Combat->bHeavyKill)
+		if (auto* Layout = Widget<UknightHUDLayout>(W))
+		{
+			if (Layout->GetWidgetFromName(TEXT("TrainerHealthBar")) || Layout->GetWidgetFromName(TEXT("TrainerHealthLabel")))
+				return End(false, TEXT("the tutorial HUD still contains the trainer health display"));
+			bSawCombatHUD |= Lesson == EKnightLesson::Battle && bClosed;
+		}
+		if (!bDeathCheck && Lesson == EKnightLesson::Saving)
 		{
 			if (GM->IsLessonPopupOpen() || W->IsPaused()) return End(false, TEXT("notice interrupted lethal-hit settlement"));
 			if (bGroggyCheck) return End(false, TEXT("trainer died before two grounded opportunities"));
 			if (bLethalGroggyCheck && (Combat->HeavyHits != 1 || Combat->LethalPoiseDamage < 1.f || Combat->Knockdowns != 0 || !Monster->IsDead()))
 				return End(false, TEXT("expected the first heavy hit to cross both thresholds and begin the death sequence with zero knockdowns"));
 			return CheckSettlement(*W, *Monster, *F, *P);
+		}
+		auto* Trainer = Monster->FindComponentByClass<UknightTutorialMonsterComponent>();
+		if (Trainer->IsExhaustedForFinish() && GM->IsLessonPopupOpen())
+		{
+			auto* Popup = Widget<UKnightTutorialLessonPopup>(W, true);
+			auto* Close = Popup ? Popup->GetStartButton() : nullptr;
+			if (!Close || Close->GetCachedGeometry().GetLocalSize().IsNearlyZero() || FScreenshotRequest::IsScreenshotRequested()) return true;
+			const auto* ASC = Monster->GetAbilitySystemComponent();
+			auto* Text = Cast<UTextBlock>(Popup->GetWidgetFromName(TEXT("FirstHeading")));
+			if (!W->IsPaused() || bSkillGuideClosed || Popup->GetNotice() != EKnightTutorialNotice::WeaponSkill ||
+				ASC->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()) != 0.f || Monster->IsDead() ||
+				!ASC->GetCurrentMontage() || ASC->GetCurrentMontage()->GetFName() != TEXT("AM_Minotaur_Exhaust") ||
+				ASC->GetCurrentMontageSectionName() != TEXT("Loop") || !Text || Text->GetText().ToString() != TEXT("무기별 고유의 무기 스킬을 사용할 수 있습니다."))
+				return End(false, TEXT("weapon guide outside the living zero-HP exhaustion loop, or incorrect copy"));
+			if (!bCapturedSkillGuide)
+			{
+				bCapturedSkillGuide = true;
+				FScreenshotRequest::RequestScreenshot(Out / TEXT("WeaponSkillGuide.png"), true, false);
+				SlateKey(EKeys::Escape);
+				return true;
+			}
+			ButtonClick(*Close);
+			bSkillGuideClosed = !GM->IsLessonPopupOpen() && !W->IsPaused();
+			if (!bSkillGuideClosed) return End(false, TEXT("skill guide did not release control"));
+			EarliestFinisher = W->GetTimeSeconds() + .5;
+			return true;
 		}
 		if (const auto Checked = CheckGuard(*W, *GM, *Pawn, *Monster); Checked.IsSet()) return Checked.GetValue();
 		if (const auto Checked = CheckGroggy(*W, *GM, *Pawn, *Monster); Checked.IsSet()) return Checked.GetValue();
@@ -979,6 +1045,34 @@ struct FPlayableTutorialRun
 		}
 		if (Lesson == EKnightLesson::Battle && bClosed && !bApproachChecked && !bDeathCheck)
 			if (const auto Checked = CheckApproach(W, *Pawn, *Monster); Checked.IsSet()) return Checked.GetValue();
+		if (GM->ShouldShowRollHint() && !bSawRoll)
+		{
+			auto* Hint = Widget<UknightHUDHint>(W);
+			auto* Row = Hint ? Hint->GetWidgetFromName(TEXT("RollBindings")) : nullptr;
+			if (Row && Row->IsVisible() && !W->IsPaused() && !FScreenshotRequest::IsScreenshotRequested())
+			{
+				auto* Binding = CastChecked<UknightTutorialBindings>(Row);
+				bool bUnmapped = false;
+				Binding->WidgetTree->ForEachWidget([&](UWidget* Child)
+				{
+					if (auto* Label = Cast<UTextBlock>(Child)) bUnmapped |= Label->GetText().ToString() == TEXT("미지정");
+				});
+				if (bUnmapped) return End(false, TEXT("roll hint has no mapped input glyph"));
+				bSawRoll = true;
+				FScreenshotRequest::RequestScreenshot(Out / TEXT("Roll.png"), true, false);
+			}
+		}
+		if (!GM->ShouldShowRollHint() && !bSawRoll && !bRequestedSlam && bApproachChecked && !bCheckGuard && !bGuardExclusions && !bGroggyCheck && !bDeathCheck)
+		{
+			// Exercise the real leap with the deployed trainer, independent of the AI's weighted draw.
+			// Some patterns cannot be cancelled during startup; retry once the attack's recovery permits it.
+			if (Now < NextSlamAttempt) return true;
+			NextSlamAttempt = Now + 1.0;
+			const auto Slam = LoadClass<UGameplayAbility>(nullptr, TEXT("/Game/Knight/Creatures/Minotaur/Abilities/GA_Minotaur_LeapSlam.GA_Minotaur_LeapSlam_C"));
+			bRequestedSlam = Trainer->ForceAttack(Slam);
+			if (!bRequestedSlam && Now - ApproachAt > 45.) return End(false, TEXT("cannot activate actual tutorial leap after recovery"));
+			return true;
+		}
 		if (bGuardExclusions && bApproachChecked) return CheckGuardExclusions(*Pawn, *Monster);
 		if (bRecord && Now >= NextShot && !FScreenshotRequest::IsScreenshotRequested())
 		{
@@ -1010,6 +1104,59 @@ struct FPlayableTutorialRun
 			return true;
 		}
 		auto* ASC = Pawn->GetAbilitySystemComponent();
+		if (Trainer->IsExhaustedForFinish())
+		{
+			if (!bSkillGuideClosed || Now < EarliestFinisher) return true;
+			if (ASC->HasMatchingGameplayTag(State_Dead)) return End(false, TEXT("player died during exhaustion"));
+			if (!bCapturedExhaustion)
+			{
+				if (*PrimaryActivations != 0) return End(false, TEXT("closing the skill guide leaked a light attack"));
+				bCapturedExhaustion = true;
+				FScreenshotRequest::RequestScreenshot(Out / TEXT("CheolsanZeroHP.png"), true, false);
+				return true;
+			}
+			if (!Combat->OrdinaryDownHits)
+			{
+				if (Distance > 120.) Move(Offset);
+				if (GFrameCounter % 5 == 0) Press(InputTag_Attack_Primary);
+				return true;
+			}
+			if (!bTestedMiss)
+			{
+				if (Trainer->HasConfirmedFinisher() || Monster->IsDead()) return End(false, TEXT("ordinary hit killed the exhausted trainer"));
+				FightingPosition = Pawn->GetActorLocation();
+				// Either fighter can be pushed back into the tunnel. Pick the farther known walkable
+				// encounter endpoint and face away, so the sword sweep genuinely misses.
+				if (auto* Lock = Pawn->FindComponentByClass<UknightTargetLockComponent>()) Lock->ClearLockOn();
+				const FVector TargetLocation = Monster->GetActorLocation();
+				const FVector MissPosition = FVector::DistSquared2D(TunnelStart, TargetLocation) > FVector::DistSquared2D(IntroMonster, TargetLocation)
+					? TunnelStart : IntroMonster;
+				const FRotator Away = (MissPosition - TargetLocation).GetSafeNormal2D().Rotation();
+				PC->SetControlRotation(Away);
+				if (!Pawn->TeleportTo(MissPosition, Away) || FVector::Dist2D(Pawn->GetActorLocation(), TargetLocation) < 900.)
+					return End(false, TEXT("cannot place the real weapon swing outside reach"));
+				UE_LOG(LogTemp, Display, TEXT("FinisherCheck: miss setup at %.0f cm facing away"), FVector::Dist2D(Pawn->GetActorLocation(), TargetLocation));
+				bTestedMiss = true;
+				EarliestFinisher = Now + 1.;
+				return true;
+			}
+			if (!bReturnedToTarget && Combat->SkillActivations > 0)
+			{
+				if (UknightGameplayAbility_WeaponSkill* Skill = UknightGameplayAbility_WeaponSkill::GetCurrentSkill(ASC); Skill && Skill->IsActive()) return true;
+				if (Combat->SkillHits || Monster->IsDead() || !Pawn->TeleportTo(FightingPosition, (Monster->GetActorLocation() - FightingPosition).GetSafeNormal2D().Rotation()))
+					return End(false, TEXT("missed skill changed exhausted trainer or could not restore test position"));
+				bReturnedToTarget = true;
+				UE_LOG(LogTemp, Display, TEXT("FinisherCheck: real ordinary hit and real out-of-range weapon skill left trainer alive at zero."));
+				return true;
+			}
+			if (bReturnedToTarget)
+			{
+				PC->SetControlRotation(FRotator(0, Offset.Rotation().Yaw, 0));
+				if (Distance > 120.) Move(Offset);
+			}
+			if (GFrameCounter % 6 == 0) Press(knightWeaponSkill::InputTag_Skill);
+			return true;
+		}
 		if (bCheckGuard)
 		{
 			if (!ASC->HasMatchingGameplayTag(State_LockedOn) && Now >= NextLock)

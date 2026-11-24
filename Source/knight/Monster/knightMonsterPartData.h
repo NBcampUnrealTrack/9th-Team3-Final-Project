@@ -7,6 +7,8 @@
 
 class AknightMonsterBreakPiece;
 class UGameplayEffect;
+class UMaterialInterface;
+class UNiagaraSystem;
 class USoundBase;
 class UStaticMesh;
 class USkeletalMesh;
@@ -116,6 +118,16 @@ struct KNIGHT_API FknightMonsterPartDefinition
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break", meta=(EditCondition="bBreakable"))
 	TObjectPtr<USoundBase> BreakSound;
 
+	/**
+	 * 부서지는 순간 부위 자리에서 한 번 터뜨리는 이펙트(철산 뿔 조각·가루). 몬스터가 보는 방향으로 돌려 스폰한다.
+	 * 공용 파괴 큐(GameplayCue.PartBreak) 위에 더해지며, 비우면 공용 큐만 나온다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break", meta=(EditCondition="bBreakable"))
+	TObjectPtr<UNiagaraSystem> BreakVisual;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break", meta=(EditCondition="bBreakable", ClampMin=0.01))
+	float BreakVisualScale = 1.f;
+
 	/** 부서지는 순간 부위 자리에서 화면에 퍼지는 충격파 세기(1 = 기본, 0 = 없음). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break", meta=(EditCondition="bBreakable", ClampMin=0, ClampMax=3))
 	float BreakScreenShockwave = 1.f;
@@ -123,6 +135,38 @@ struct KNIGHT_API FknightMonsterPartDefinition
 	/** 떨어진 조각(BreakPieceMesh)이 처음 땅에 닿을 때 한 번 재생한다. 비우면 소리 없음. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break", meta=(EditCondition="bBreakable"))
 	TObjectPtr<USoundBase> BreakPieceLandSound;
+
+	/**
+	 * 부서지면 몸 머티리얼(파츠 데이터의 WoundMaterialIndex 칸)의 이 스칼라 파라미터를 1로 바꿔 상처를 드러낸다(0 = 정상, 1 = 파괴).
+	 * 예: 잔열 머리 HeadBroken. 몸 머티리얼이 이 파라미터를 가진 상처 머티리얼(MI_*_PartBreak)이어야 보인다. 비우면 쓰지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break", meta=(EditCondition="bBreakable"))
+	FName WoundMaterialParameter;
+
+	/**
+	 * HideBoneOnBreak로 잘린 자리를 덮는 마개(단면). 숨긴 뼈의 부모 뼈에 붙어 따라 움직인다. 뼈를 숨기면 잘린 끝이 오므라지거나
+	 * 뚫려 보이므로 그 위에 단면을 씌운다. 원통 메시(축 Z, 반지름 50, 높이 100, 피벗 가운데)를 납작하게 눌러 쓴다. 비우면 마개 없음.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break|Stump", meta=(EditCondition="bBreakable"))
+	TObjectPtr<UStaticMesh> StumpCapMesh;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break|Stump", meta=(EditCondition="bBreakable"))
+	TObjectPtr<UMaterialInterface> StumpCapMaterial;
+
+	/** 마개 반지름(옆, 위). 메시 배율 전 단위로, 기준 자세의 잘린 단면 크기보다 조금 크게 잡는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break|Stump", meta=(EditCondition="bBreakable"))
+	FVector2D StumpCapRadius = FVector2D(10.f, 10.f);
+
+	/** 잘린 관절에서 마개 중심까지(X = 잘려 나간 쪽, Y = 옆, Z = 위). 메시 배율 전 단위. 단면이 관절보다 위에 있으면 Z를 올린다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break|Stump", meta=(EditCondition="bBreakable"))
+	FVector StumpCapOffset = FVector::ZeroVector;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break|Stump", meta=(EditCondition="bBreakable", ClampMin=0.01))
+	float StumpCapThickness = 1.f;
+
+	/** 마개 중심에 붙여 계속 재생하는 이펙트(잘린 단면에서 새는 불티·어둠). 로컬 +X가 잘려 나간 쪽이다. 비우면 없음. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break|Stump", meta=(EditCondition="bBreakable"))
+	TObjectPtr<UNiagaraSystem> StumpEffect;
 };
 
 /** 여러 부위가 모두 부서졌을 때만 붙는 태그(두 앞발이 다 부서져야 봉인되는 공격 등). */
@@ -152,6 +196,13 @@ public:
 	/** 부위가 부서질 때마다 확인한다. 부위 하나의 봉인은 GrantedTagsOnBreak로 충분하다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Parts")
 	TArray<FknightMonsterPartBreakCombo> BreakCombos;
+
+	/**
+	 * 부위의 WoundMaterialParameter를 넣을 몸 메시 머티리얼 칸. 그 칸이 이미 다이내믹 머티리얼이면(흑관 분노 전환) 그대로 쓰고,
+	 * 아니면 처음 부서질 때 만든다. 그래서 분노 색 전환과 상처가 한 머티리얼에서 함께 유지된다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Parts", meta=(ClampMin=0))
+	int32 WoundMaterialIndex = 0;
 
 	/**
 	 * 부위 와이어프레임 셸 메시. 몬스터 메시를 단순화해 파괴 가능한 부위만 남긴 스켈레탈 메시로, 몬스터 메시를 리더 포즈로 따라간다.

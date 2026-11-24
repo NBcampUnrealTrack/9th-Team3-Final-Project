@@ -237,6 +237,14 @@ public:
 	static FString MeasurePhysicsAssetFit(USkeletalMesh* Mesh, UPhysicsAsset* PhysicsAsset, float MeshScale, float Tolerance, const FString& CsvPath);
 
 	/**
+	 * HiddenBone을 숨겼을 때(부위 파괴) 남는 잘린 끝을 재려고 기준 자세 정점을 CSV로 쓴다. 열: x, y, z(단면 틀, 원점 = 숨긴 뼈 관절,
+	 * X = 잘려 나간 쪽, Y = 옆, Z = 위, 메시 단위), w(숨긴 뼈와 그 자식 뼈에 걸린 가중치 합, 0~1). 단면 틀은 부위 컴포넌트의 마개 틀과 같다.
+	 * 숨긴 뼈의 정점은 관절이 아니라 메시 원점 쪽으로 끌려가므로(엔진이 부모 행렬에 배율 0을 곱함), w가 처음 0보다 커지는 고리가 남는 끝이다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static FString ExportHiddenBoneStumpVertices(USkeletalMesh* Mesh, FName HiddenBone, const FString& CsvPath);
+
+	/**
 	 * 피격용 피직스 에셋 바디를 메시 외형에 다시 맞춘다. AddCapsuleBones·AddBoxBones에 있고 바디가 없는 뼈는 바디를 새로 만든다.
 	 * 바디마다 그 뼈와 바디 없는 자식 뼈에 주로 붙은 정점을 모아 주축(PCA)으로 캡슐 또는 상자를 잡는다. 주축을 따라 MaxSegments 토막까지
 	 * 나눠 보고 부피가 15% 넘게 줄면 토막마다 모양을 하나씩 둔다(넓적한 발, 뿔 달린 머리, 삼각형 날개 막).

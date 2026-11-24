@@ -194,6 +194,8 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 		case 0:
 			if (Saves->DoesSlotExist(TEXT("Preview"))) { Check(false, TEXT("fresh isolated profile required")); return Finish(); }
 			Saves->SelectSlot(TEXT("Preview")); Saves->GetSaveGame()->Money = 999999;
+			Saves->GetSaveGame()->bHasTutorialProgressData = true;
+			Saves->GetSaveGame()->TutorialProgress = EKnightTutorialProgress::Completed;
 			OriginalItems = Saves->GetSaveGame()->ItemCounts; OriginalEquipment = Saves->GetSaveGame()->EquippedItems;
 			Saves->RequestSave();
 			Catalog.Reset(UknightEquipmentSettings::LoadCatalog());
@@ -249,6 +251,8 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 			for (const auto* Part : Parts) if (Part->SlotTag == knightGameplayTags::Equipment_Slot_Head && !Part->StaticMesh.IsNull()) { Select(UI, Part); break; }
 			break;
 		case 6:
+			if (!Preview->Model || !Preview->Model->GetStaticMesh() || !Preview->Image->IsVisible()
+				|| Preview->PendingFrames > 0 || Now < Preview->WarmupUntil) return true;
 			CapturesAtRest = Preview->CaptureCount;
 			Capture(TEXT("01_HeadIdle.png")); break;
 		case 7:
@@ -269,8 +273,12 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 			Check(Preview->Yaw == StoppedYaw, TEXT("released pointer no longer rotates model"));
 			for (const auto* Part : Parts) Select(UI, Part);
 			Check(Preview->Yaw == 0.f && Preview->Pitch == 0.f && Preview->Scene.Get() == OriginalScene, TEXT("rapid selections reset pose and reuse scene"));
-			UI->SetCategory(2, false); break;
+			Select(UI, Parts[0]); break;
 		case 10:
+			Check(Preview->SelectedPart == Parts[0] && Preview->Model && Preview->Model->GetStaticMesh()
+				&& Preview->Model->GetStaticMesh() == Parts[0]->StaticMesh.Get() && Preview->Image->IsVisible(),
+				TEXT("latest selected mesh renders after rapid selection"));
+			UI->SetCategory(2, false);
 			Check(!Preview->bActive && !UI->CraftingPreviewFrame->IsVisible(), TEXT("equipment overview keeps existing layout and stops crafting preview"));
 			UI->Close(); UI->Open(EKnightMaintenanceDestination::Crafting);
 			for (const auto* Part : Parts) if (Part->SlotTag == knightGameplayTags::Equipment_Slot_Weapon) { Select(UI, Part); break; }

@@ -127,6 +127,8 @@ private:
 	void BreakPart(int32 PartIndex, AActor* BreakInstigator);
 	/** 부위 정의에 BreakPieceMesh가 있으면 HideBoneOnBreak 뼈의 지금 자세 그대로 조각을 만들어 떨어뜨린다. */
 	void SpawnBreakPiece(const FknightMonsterPartDefinition& Definition, USkinnedMeshComponent* Mesh) const;
+	void AttachStumpCap(const FknightMonsterPartDefinition& Definition, USkinnedMeshComponent* Mesh) const;
+	void ShowWound(const FknightMonsterPartDefinition& Definition, USkinnedMeshComponent* Mesh) const;
 	int32 FindPartIndex(const FGameplayTag& PartTag) const;
 	/** 이동 캡슐에만 맞은 타격의 부위: 맞은 지점에서 가까운 몸 바디(knight.Combat.CapsuleHitPartDistance 안)의 부위. 없으면 nullptr. */
 	const int32* FindCapsuleHitPart(const FHitResult& Hit) const;

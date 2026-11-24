@@ -69,6 +69,10 @@ void UknightHUDHint::PrepareTutorialHint()
 		{Jump, INVTEXT("점프")},
 		{knightGameplayTags::InputTag_StanceSwitch, INVTEXT("스탠스 전환")}
 	}, BindingFont);
+	RollBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("RollBindings"));
+	Column->AddChildToVerticalBox(RollBindings);
+	RollBindings->SetControls({{knightGameplayTags::InputTag_Boost, INVTEXT("구르기")}}, BindingFont);
+	RollBindings->SetVisibility(ESlateVisibility::Collapsed);
 	RepairBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("RepairBindings"));
 	Column->AddChildToVerticalBox(RepairBindings);
 	RepairBindings->SetControls({{knightGameplayTags::InputTag_Item_Use, INVTEXT("수리 키트 사용")}}, BindingFont);
@@ -85,12 +89,14 @@ void UknightHUDHint::RefreshTutorialHint()
 	}
 	const double Now = GetWorld()->GetTimeSeconds();
 	const bool bTunnel = Mode->GetLesson() == EKnightLesson::Tunnel;
-	const float RepairOpacity = Mode->GetLesson() == EKnightLesson::Battle ? GetRepairHintOpacity(Now) : 0.f;
+	const bool bRoll = Mode->ShouldShowRollHint();
+	RollBindings->SetVisibility(bRoll ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	const float RepairOpacity = !bRoll && Mode->GetLesson() == EKnightLesson::Battle ? GetRepairHintOpacity(Now) : 0.f;
 	ObjectiveBindings->SetVisibility(bTunnel ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	RepairBindings->SetVisibility(RepairOpacity > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	SetVisibility(bTunnel || RepairOpacity > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	SetVisibility(bTunnel || bRoll || RepairOpacity > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	if (bTunnel && TunnelHintStart < 0.) TunnelHintStart = Now;
-	SetRenderOpacity(bTunnel ? FMath::Clamp(float((Now - TunnelHintStart) / .18), 0.f, 1.f) : RepairOpacity);
+	SetRenderOpacity(bTunnel ? FMath::Clamp(float((Now - TunnelHintStart) / .18), 0.f, 1.f) : bRoll ? 1.f : RepairOpacity);
 }
 
 float UknightHUDHint::GetRepairHintOpacity(double Now)

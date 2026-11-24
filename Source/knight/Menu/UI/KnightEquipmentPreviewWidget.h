@@ -5,9 +5,11 @@
 #include "KnightEquipmentPreviewWidget.generated.h"
 
 class FPreviewScene;
+struct FStreamableHandle;
 class UImage;
 class UTextBlock;
 class UStaticMeshComponent;
+class UStaticMesh;
 class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
 class UTextureCube;
@@ -41,6 +43,7 @@ protected:
 private:
 	friend struct FKnightCraftPreviewCapture;
 	void EnsureScene();
+	void ApplyMesh(UStaticMesh* Mesh);
 	void UpdateModelAndCamera(float Aspect);
 	void EndDrag();
 	UPROPERTY() TObjectPtr<UMaterialInterface> DisplayMaterial;
@@ -53,6 +56,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> EmptyText;
 	UPROPERTY(Transient) TObjectPtr<const UknightPartItemDefinition> SelectedPart;
 	TUniquePtr<FPreviewScene> Scene;
+	TSharedPtr<FStreamableHandle> MeshLoad;
 	FQuat AuthoredOrientation = FQuat::Identity;
 	float Yaw = 0.f;
 	float Pitch = 0.f;

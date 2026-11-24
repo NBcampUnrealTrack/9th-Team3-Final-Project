@@ -142,8 +142,9 @@ void UknightCoreAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMod
 			const float OldHealth = GetHealth();
 			// 튜토리얼 몬스터: 탈진한 뒤 정해진 마무리로만 쓰러진다(UknightTutorialMonsterComponent).
 			const UAbilitySystemComponent* const OwnerASC = GetOwningAbilitySystemComponent();
-			const float MinHealth = OwnerASC && OwnerASC->HasMatchingGameplayTag(knightTutorialMonsterTags::State_Monster_LastStand)
-				? FMath::Min(1.f, OldHealth) : 0.f;
+			auto* Tutorial = OwnerASC && OwnerASC->HasMatchingGameplayTag(knightTutorialMonsterTags::State_Monster_LastStand)
+				? GetOwningActor()->FindComponentByClass<UknightTutorialMonsterComponent>() : nullptr;
+			const float MinHealth = Tutorial && Tutorial->IsGuidedPractice() ? FMath::Min(1.f, OldHealth) : 0.f;
 			SetHealth(FMath::Clamp(OldHealth - LocalDamage, MinHealth, GetMaxHealth()));
 			const float NewHealth = GetHealth();
 			if (NewHealth < OldHealth)
@@ -151,14 +152,11 @@ void UknightCoreAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMod
 				LastHitDamage = LocalDamage;
 				OnDamaged.Broadcast(Instigator, Causer, &Data.EffectSpec, OldHealth - NewHealth, OldHealth, NewHealth);
 			}
-			if (MinHealth > 0.f)
+			if (Tutorial)
 			{
-				if (auto* Tutorial = GetOwningActor()->FindComponentByClass<UknightTutorialMonsterComponent>())
-				{
-					Tutorial->NotifyResolvedDamage(Data.EffectSpec, LocalDamage);
-				}
+				Tutorial->NotifyResolvedDamage(Data.EffectSpec, LocalDamage);
 			}
-			if (NewHealth <= 0.f && !bOutOfHealth)
+			else if (NewHealth <= 0.f && !bOutOfHealth)
 			{
 				bOutOfHealth = true;
 				OnOutOfHealth.Broadcast(Instigator, Causer, &Data.EffectSpec, LocalDamage, OldHealth, NewHealth);
@@ -186,7 +184,8 @@ void UknightCoreAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMod
 	{
 		const float LocalHealing = GetHealing();
 		SetHealing(0.f);
-		if (LocalHealing > 0.f && !bOutOfHealth)
+		if (LocalHealing > 0.f && !bOutOfHealth && !(GetHealth() <= 0.f &&
+			GetOwningAbilitySystemComponent()->HasMatchingGameplayTag(knightTutorialMonsterTags::State_Monster_LastStand)))
 		{
 			SetHealth(FMath::Clamp(GetHealth() + LocalHealing, 0.f, GetMaxHealth()));
 		}
