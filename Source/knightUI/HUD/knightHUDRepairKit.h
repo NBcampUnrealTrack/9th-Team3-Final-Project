@@ -2,9 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Containers/Ticker.h"
 #include "FieldNotificationId.h"
+#include "Fonts/SlateFontInfo.h"
 #include "knightHUDRepairKit.generated.h"
 
+class APawn;
 class UCommonTextBlock;
 class UProgressBar;
 class UknightVM_PlayerStatus;
@@ -22,9 +25,14 @@ class KNIGHTUI_API UknightHUDRepairKit : public UUserWidget
 {
 	GENERATED_BODY()
 
+public:
+	UknightHUDRepairKit(const FObjectInitializer& ObjectInitializer);
+
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect,
+		FSlateWindowElementList& Out, int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled) const override;
 
 	UPROPERTY(BlueprintReadOnly, Category="Knight|HUD", meta=(BindWidgetOptional))
 	TObjectPtr<UProgressBar> Bar_RepairGauge;
@@ -40,8 +48,20 @@ protected:
 	float EmptyOpacity = 0.35f;
 
 private:
+	friend struct FKnightRaidHUDFeedbackCheck;
+
 	void HandleViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId);
 	void Refresh();
+	void StartGuardFlash(bool bPerfect);
+	bool TickGuardFlash(float DeltaTime);
 
 	TWeakObjectPtr<UknightVM_PlayerStatus> ViewModel;
+	TWeakObjectPtr<APawn> FlashPawn;
+	FDelegateHandle GuardFeedbackHandle;
+	FTSTicker::FDelegateHandle FlashTicker;
+	float FlashTimeLeft = 0.f;
+	bool bPerfectFlash = false;
+
+	UPROPERTY()
+	FSlateFontInfo PerfectGuardFont;
 };

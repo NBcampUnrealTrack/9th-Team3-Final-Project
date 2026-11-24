@@ -4,7 +4,16 @@
 #include "Components/ProgressBar.h"
 #include "Engine/LocalPlayer.h"
 #include "Foundation/knightUISubsystem.h"
+#include "GameFramework/Pawn.h"
+#include "HUD/knightHUDScreenDraw.h"
 #include "ViewModels/knightVM_PlayerStatus.h"
+#include "Widgets/SWidget.h"
+
+namespace
+{
+	constexpr float DamageDuration = .20f;
+	constexpr float RecoveryDuration = .56f;
+}
 
 void UknightHUDPlayerStatus::NativeConstruct()
 {
@@ -40,6 +49,7 @@ void UknightHUDPlayerStatus::NativeDestruct()
 		VM->RemoveAllFieldValueChangedDelegates(this);
 	}
 	ViewModel.Reset();
+	HealthPawn.Reset();
 	if (AnimTicker.IsValid())
 	{
 		FTSTicker::RemoveTicker(AnimTicker);
@@ -53,7 +63,7 @@ void UknightHUDPlayerStatus::HandleViewModelChanged(UObject* InViewModel, UE::Fi
 	Refresh(false);
 }
 
-void UknightHUDPlayerStatus::Refresh(bool bSnapGhost)
+void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 {
 	const UknightVM_PlayerStatus* const VM = ViewModel.Get();
 	if (!VM)
@@ -61,32 +71,49 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapGhost)
 		return;
 	}
 
-	const float NewHealth = FMath::Clamp(VM->GetHealthPercent(), 0.f, 1.f);
-	if (bSnapGhost || NewHealth >= GhostPercent)
+	APawn* Pawn = GetOwningPlayerPawn();
+	const float NewMax = VM->GetMaxHealth();
+	// Health and MaxHealth notify before HealthPercent is recomputed. Read the actual pair in either callback.
+	const float NewHealth = NewMax > 0.f ? FMath::Clamp(VM->GetHealth() / NewMax, 0.f, 1.f) : 0.f;
+	if (bSnapHealth || HealthPawn.Get() != Pawn || NewMax != MaxHealth || NewHealth <= 0.f)
 	{
-		// Healing (or the first value) moves the ghost with the bar; only damage leaves a trail.
-		GhostPercent = NewHealth;
+		DisplayedHealth = GhostPercent = NewHealth;
+		GhostHoldLeft = RecoveryTimeLeft = 0.f;
+		PulseTime = 0.f;
+	}
+	else if (NewHealth > HealthPercent)
+	{
+		RecoveryStartHealth = HealthPercent;
+		RecoveryTimeLeft = RecoveryDuration;
+		// Clear both pending damage layers even when the heal ends below the old damage trail.
+		DisplayedHealth = GhostPercent = NewHealth;
 		GhostHoldLeft = 0.f;
 	}
 	else if (NewHealth < HealthPercent)
 	{
-		// Each new hit restarts the hold so a combo reads as one chunk.
-		GhostHoldLeft = GhostHoldTime;
+		if (DisplayedHealth <= HealthPercent && GhostPercent <= HealthPercent)
+			GhostHoldLeft = GhostHoldTime;
+		GhostPercent = FMath::Max(GhostPercent, DisplayedHealth);
+		DamageStartHealth = DisplayedHealth;
+		DamageElapsed = 0.f;
+		RecoveryTimeLeft = 0.f;
 	}
+	HealthPawn = Pawn;
+	MaxHealth = NewMax;
 	HealthPercent = NewHealth;
-	bLowHealth = VM->GetMaxHealth() > 0.f && HealthPercent <= LowHealthThreshold;
+	bLowHealth = NewMax > 0.f && HealthPercent > 0.f && HealthPercent <= LowHealthThreshold;
 	bOverheated = VM->IsOverheated();
 	bLowBoost = VM->GetMaxBoostGauge() > 0.f && VM->GetBoostPercent() <= LowBoostThreshold;
 
 	if (Bar_Health)
 	{
-		Bar_Health->SetPercent(HealthPercent);
+		Bar_Health->SetPercent(DisplayedHealth);
 		Bar_Health->SetFillColorAndOpacity(bLowHealth ? LowHealthColor : HealthColor);
 	}
 	if (Bar_HealthGhost)
 	{
 		Bar_HealthGhost->SetPercent(GhostPercent);
-		Bar_HealthGhost->SetFillColorAndOpacity(GhostColor);
+		Bar_HealthGhost->SetFillColorAndOpacity(knightHUDDraw::WithOpacity(GhostColor, .55f));
 	}
 	if (Txt_Health)
 	{
@@ -115,6 +142,7 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapGhost)
 	{
 		Txt_Overheat->SetVisibility(bOverheated ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
+	if (const TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
 
 	if (NeedsTick())
 	{
@@ -135,7 +163,8 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapGhost)
 
 bool UknightHUDPlayerStatus::NeedsTick() const
 {
-	return GhostPercent > HealthPercent || bLowHealth || bOverheated || bLowBoost;
+	return DisplayedHealth > HealthPercent || GhostPercent > HealthPercent || RecoveryTimeLeft > 0.f
+		|| bLowHealth || bOverheated || bLowBoost;
 }
 
 void UknightHUDPlayerStatus::UpdateTicker()
@@ -149,6 +178,12 @@ void UknightHUDPlayerStatus::UpdateTicker()
 
 bool UknightHUDPlayerStatus::TickAnimation(float DeltaTime)
 {
+	if (!HealthPawn.IsValid() || HealthPawn.Get() != GetOwningPlayerPawn())
+	{
+		// The view model will supply the new pawn's values. Do not animate stale values onto it.
+		AnimTicker.Reset();
+		return false;
+	}
 	ApplyAnimation(FMath::Min(DeltaTime, 0.05f));
 	if (!NeedsTick())
 	{
@@ -160,28 +195,28 @@ bool UknightHUDPlayerStatus::TickAnimation(float DeltaTime)
 
 void UknightHUDPlayerStatus::ApplyAnimation(float DeltaTime)
 {
+	if (DisplayedHealth > HealthPercent)
+	{
+		DamageElapsed += DeltaTime;
+		DisplayedHealth = DamageElapsed >= DamageDuration ? HealthPercent :
+			FMath::Lerp(DamageStartHealth, HealthPercent, knightHUDDraw::EaseOut(DamageElapsed / DamageDuration));
+		if (Bar_Health) Bar_Health->SetPercent(DisplayedHealth);
+	}
 	if (GhostPercent > HealthPercent)
 	{
-		if (GhostHoldLeft > 0.f)
-		{
-			GhostHoldLeft -= DeltaTime;
-		}
-		else
-		{
-			GhostPercent = FMath::Max(HealthPercent, GhostPercent - DeltaTime / GhostDrainTime);
-		}
-		if (Bar_HealthGhost)
-		{
-			Bar_HealthGhost->SetPercent(GhostPercent);
-		}
+		const float DrainTime = FMath::Max(0.f, DeltaTime - GhostHoldLeft);
+		GhostHoldLeft = FMath::Max(0.f, GhostHoldLeft - DeltaTime);
+		GhostPercent = FMath::Max(DisplayedHealth, GhostPercent - DrainTime / FMath::Max(.01f, GhostDrainTime));
+		if (Bar_HealthGhost) Bar_HealthGhost->SetPercent(GhostPercent);
 	}
 
 	PulseTime = (bLowHealth || bOverheated || bLowBoost) ? FMath::Fmod(PulseTime + DeltaTime, PulsePeriod) : 0.f;
 	// Cosine starts at full opacity so a pulse never begins with a sudden dip.
 	const float Pulse = FMath::Lerp(PulseMinOpacity, 1.f, 0.5f + 0.5f * FMath::Cos(PulseTime / PulsePeriod * UE_TWO_PI));
-	if (Bar_Health)
+	if (bLowHealth || RecoveryTimeLeft > 0.f)
 	{
-		Bar_Health->SetRenderOpacity(bLowHealth ? Pulse : 1.f);
+		RecoveryTimeLeft = FMath::Max(0.f, RecoveryTimeLeft - DeltaTime);
+		if (const TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 	if (Bar_Boost)
 	{
@@ -196,4 +231,38 @@ void UknightHUDPlayerStatus::ApplyAnimation(float DeltaTime)
 		// Blinks fully out rather than dimming, so the warning reads even in the corner of the eye.
 		Img_BoostAlert->SetRenderOpacity(bLowBoost ? (Pulse - PulseMinOpacity) / FMath::Max(1.f - PulseMinOpacity, KINDA_SMALL_NUMBER) : 1.f);
 	}
+}
+
+int32 UknightHUDPlayerStatus::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect,
+	FSlateWindowElementList& Out, int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled) const
+{
+	LayerId = Super::NativePaint(Args, Geometry, CullingRect, Out, LayerId, Style, bParentEnabled);
+	if ((!bLowHealth && RecoveryTimeLeft <= 0.f) || !Bar_Health
+		|| !HealthPawn.IsValid() || HealthPawn.Get() != GetOwningPlayerPawn()) return LayerId;
+	const FGeometry& Meter = Bar_Health->GetPaintSpaceGeometry();
+	const FVector2D Origin = Geometry.AbsoluteToLocal(Meter.LocalToAbsolute(FVector2D::ZeroVector));
+	const FVector2D Size = Geometry.AbsoluteToLocal(Meter.LocalToAbsolute(FVector2D(Meter.GetLocalSize()))) - Origin;
+	if (Size.X <= 0.f || Size.Y <= 0.f) return LayerId;
+
+	const float Opacity = Style.GetColorAndOpacityTint().A;
+	if (bLowHealth)
+	{
+		const float Pulse = .70f + .30f * FMath::Cos(PulseTime / FMath::Max(.1f, PulsePeriod) * UE_TWO_PI);
+		const FVector2f TL(Origin - FVector2D(3.f));
+		const FVector2f BR(Origin + Size + FVector2D(3.f));
+		knightHUDDraw::Lines(Out, LayerId + 1, Geometry, {TL, {BR.X, TL.Y}, BR, {TL.X, BR.Y}, TL},
+			knightHUDDraw::WithOpacity(LowHealthColor, Pulse * Opacity), 1.5f);
+	}
+	if (RecoveryTimeLeft > 0.f)
+	{
+		const float Strength = FMath::Min(1.f, RecoveryTimeLeft / .4f);
+		const FVector2D MeterInsets = Bar_Health->GetBorderPadding();
+		const FVector2D FillOrigin = Geometry.AbsoluteToLocal(Meter.LocalToAbsolute(MeterInsets));
+		const FVector2D FillSize = Geometry.AbsoluteToLocal(Meter.LocalToAbsolute(FVector2D(Meter.GetLocalSize()) - MeterInsets)) - FillOrigin;
+		if (FillSize.X > 0.f && FillSize.Y > 0.f)
+			knightHUDDraw::Box(Out, LayerId + 1, Geometry, FillOrigin + FVector2D(FillSize.X * RecoveryStartHealth, 0.f),
+				FVector2D(FillSize.X * (DisplayedHealth - RecoveryStartHealth), FillSize.Y),
+				FLinearColor(.22f, .91f, .57f, .92f * Strength * Opacity));
+	}
+	return LayerId + 1;
 }

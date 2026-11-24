@@ -11,6 +11,15 @@
 #include "Monster/knightMonsterPartShellComponent.h"
 #include "System/knightGameplayTags.h"
 
+namespace
+{
+	const FGameplayTag& PerfectGuardEventTag()
+	{
+		static const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(TEXT("Event.ParrySucceeded"), false);
+		return Tag;
+	}
+}
+
 void UknightVM_PlayerStatus::Bind(UAbilitySystemComponent* InASC, UknightTargetLockComponent* InTargetLock)
 {
 	Unbind();
@@ -48,6 +57,13 @@ void UknightVM_PlayerStatus::Bind(UAbilitySystemComponent* InASC, UknightTargetL
 			.AddUObject(this, &ThisClass::HandleGroggyChanged);
 		KnockdownHandle = InASC->RegisterGameplayTagEvent(knightGameplayTags::State_HitReact_Knockdown, EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &ThisClass::HandleKnockdownChanged);
+		if (PerfectGuardEventTag().IsValid())
+			PerfectGuardHandle = InASC->GenericGameplayEventCallbacks.FindOrAdd(PerfectGuardEventTag())
+				.AddUObject(this, &ThisClass::HandleGuardFeedback, true);
+		GuardHandle = InASC->GenericGameplayEventCallbacks.FindOrAdd(knightGameplayTags::Event_Guarded)
+			.AddUObject(this, &ThisClass::HandleGuardFeedback, false);
+		if (const UknightCoreAttributeSet* Core = InASC->GetSet<UknightCoreAttributeSet>())
+			DamageHandle = Core->OnDamaged.AddUObject(this, &ThisClass::HandlePlayerDamaged);
 		if (UknightGroggyFeedbackComponent* const Feedback = InASC->GetAvatarActor() ? InASC->GetAvatarActor()->FindComponentByClass<UknightGroggyFeedbackComponent>() : nullptr)
 		{
 			BoundGroggyFeedback = Feedback;
@@ -78,6 +94,12 @@ void UknightVM_PlayerStatus::Unbind()
 		ASC->RegisterGameplayTagEvent(knightGameplayTags::State_Overheated, EGameplayTagEventType::NewOrRemoved).Remove(OverheatedHandle);
 		ASC->RegisterGameplayTagEvent(knightGameplayTags::State_HitReact_Groggy, EGameplayTagEventType::NewOrRemoved).Remove(GroggyHandle);
 		ASC->RegisterGameplayTagEvent(knightGameplayTags::State_HitReact_Knockdown, EGameplayTagEventType::NewOrRemoved).Remove(KnockdownHandle);
+		if (auto* Callbacks = ASC->GenericGameplayEventCallbacks.Find(PerfectGuardEventTag()))
+			Callbacks->Remove(PerfectGuardHandle);
+		if (auto* Callbacks = ASC->GenericGameplayEventCallbacks.Find(knightGameplayTags::Event_Guarded))
+			Callbacks->Remove(GuardHandle);
+		if (const UknightCoreAttributeSet* Core = ASC->GetSet<UknightCoreAttributeSet>())
+			Core->OnDamaged.Remove(DamageHandle);
 		for (int32 Index = 0; Index < static_cast<int32>(EknightBodyPart::Count); ++Index)
 		{
 			ASC->RegisterGameplayTagEvent(UknightPartHealthComponent::GetBrokenTag(static_cast<EknightBodyPart>(Index)), EGameplayTagEventType::NewOrRemoved)
@@ -95,6 +117,9 @@ void UknightVM_PlayerStatus::Unbind()
 	BoundGroggyFeedback.Reset();
 	GroggyPresentationHandle.Reset();
 	KnockdownHandle.Reset();
+	PerfectGuardHandle.Reset();
+	GuardHandle.Reset();
+	DamageHandle.Reset();
 	BindParts(nullptr);
 	AttributeHandles.Reset();
 	OverheatedHandle.Reset();
@@ -105,6 +130,34 @@ void UknightVM_PlayerStatus::Unbind()
 	}
 	BoundASC.Reset();
 	BoundTargetLock.Reset();
+}
+
+void UknightVM_PlayerStatus::HandleGuardFeedback(const FGameplayEventData* Payload, bool bPerfect)
+{
+	const UAbilitySystemComponent* ASC = BoundASC.Get();
+	if (Payload && ASC && Payload->Target.Get() && Payload->Target.Get() == ASC->GetAvatarActor())
+		OnGuardFeedback.Broadcast(bPerfect);
+}
+
+void UknightVM_PlayerStatus::HandlePlayerDamaged(AActor*, AActor*, const FGameplayEffectSpec* Spec, float Damage, float, float)
+{
+	const UAbilitySystemComponent* ASC = BoundASC.Get();
+	const AActor* Pawn = ASC ? ASC->GetAvatarActor() : nullptr;
+	const auto* Parts = Pawn ? Pawn->FindComponentByClass<UknightPartHealthComponent>() : nullptr;
+	const FHitResult* Hit = Spec ? Spec->GetContext().GetHitResult() : nullptr;
+	if (!Parts || !Hit || Damage <= 0.f) return;
+
+	const FGameplayTag HitPart = Parts->ResolveHitPartTag(*Hit);
+	if (!HitPart.IsValid()) return;
+	for (int32 Index = 0; Index < static_cast<int32>(EknightBodyPart::Count); ++Index)
+	{
+		const auto Part = static_cast<EknightBodyPart>(Index);
+		if (HitPart == UknightPartHealthComponent::GetPartTag(Part))
+		{
+			OnPlayerPartHit.Broadcast(Part);
+			break;
+		}
+	}
 }
 
 void UknightVM_PlayerStatus::RefreshAll()

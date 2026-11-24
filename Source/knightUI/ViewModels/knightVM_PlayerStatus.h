@@ -11,9 +11,12 @@
 class UAbilitySystemComponent;
 class UknightTargetLockComponent;
 class UknightGroggyFeedbackComponent;
+struct FGameplayEventData;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FknightLockedPartConditionChanged, EknightPartCondition /*NewCondition*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FknightPlayerPartBroken, EknightBodyPart /*Part*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FknightPlayerPartHit, EknightBodyPart /*Part*/);
+DECLARE_MULTICAST_DELEGATE_OneParam(FknightPlayerGuardFeedback, bool /*bPerfect*/);
 DECLARE_MULTICAST_DELEGATE_OneParam(FknightPlayerGroggyPresentation, bool /*bImpact*/);
 DECLARE_MULTICAST_DELEGATE(FknightPlayerKnockdown);
 
@@ -61,6 +64,8 @@ public:
 
 	/** One of the Knight's parts just got its broken tag (not on rebind to an already broken part). */
 	FknightPlayerPartBroken OnPlayerPartBroken;
+	/** Health damage from a contact that resolves to a specific Knight part. */
+	FknightPlayerPartHit OnPlayerPartHit;
 
 	/** The Knight's groggy presentation on a target started its prediction slow (false) or landed (true). */
 	FknightPlayerGroggyPresentation OnGroggyPresentation;
@@ -71,12 +76,18 @@ public:
 	/** The Knight was knocked down (State.HitReact.Knockdown added). */
 	FknightPlayerKnockdown OnPlayerKnockdown;
 
+	/** The local pawn resolved an incoming contact as a regular or perfect guard. */
+	FknightPlayerGuardFeedback OnGuardFeedback;
+
 	/** The locked part changed condition while it stays locked (not on lock or switch). For one-shot feedback like a flash. */
 	FknightLockedPartConditionChanged OnLockedPartConditionChanged;
 
 private:
 	void HandleAttributeChanged(const FOnAttributeChangeData& Data);
 	void HandleOverheatedChanged(const FGameplayTag Tag, int32 NewCount);
+	void HandleGuardFeedback(const FGameplayEventData* Payload, bool bPerfect);
+	void HandlePlayerDamaged(AActor* Instigator, AActor* Causer, const FGameplayEffectSpec* Spec,
+		float Damage, float OldHealth, float NewHealth);
 
 	UFUNCTION()
 	void HandleLockOnChanged(AActor* NewTarget, FGameplayTag PartTag);
@@ -175,6 +186,9 @@ private:
 	FDelegateHandle OverheatedHandle;
 	FDelegateHandle GroggyHandle;
 	FDelegateHandle KnockdownHandle;
+	FDelegateHandle PerfectGuardHandle;
+	FDelegateHandle GuardHandle;
+	FDelegateHandle DamageHandle;
 	TWeakObjectPtr<UknightGroggyFeedbackComponent> BoundGroggyFeedback;
 	FDelegateHandle GroggyPresentationHandle;
 	FDelegateHandle PartBrokenHandles[static_cast<int32>(EknightBodyPart::Count)];
