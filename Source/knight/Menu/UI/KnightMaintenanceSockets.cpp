@@ -218,6 +218,7 @@ void UKnightMaintenanceWidget::RebuildSocketList()
 		auto* Result = CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass, Name);
 		KnightMaintenancePresentation::ConfigureButton(Result, true);
 		if (Style) Result->SetStyle(Style);
+		UKnightMaintenanceStateExtension::SetFrameSelection(Result, true); // 선택은 테두리를 밝게 해서 보여 준다
 		if (bSelected) Result->SetIsSelected(true, false); else Result->ClearSelection();
 		SocketListButtons.Add(Result); return Result;
 	};
