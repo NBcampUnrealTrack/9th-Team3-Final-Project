@@ -37,6 +37,7 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class FknightGroggyPullViewExtension;
 class FSceneView;
+struct FHitResult;
 
 /** 그로기 연출 단계 알림. bImpact = false: 예측 슬로우 시작, true: 그로기 명중(멈춤 시작). */
 DECLARE_MULTICAST_DELEGATE_OneParam(FknightGroggyPresentationEvent, bool /*bImpact*/);
@@ -69,6 +70,12 @@ public:
 	void ResolvePredictedMeleeContact(AActor* HitTarget, bool bAccepted, const UGameplayAbility* SourceAbility);
 	/** Reports the existing, post-effect Poise/knockdown verdict; never starts a second slow. */
 	void CompletePredictedMeleeHit(AActor* HitTarget, bool bNewKnockdown);
+	/**
+	 * 피해 이펙트에 넣을 그로기 피해(SetByCaller.PoiseDamage). ResolvePredictedMeleeContact(맞음) 뒤에 부른다.
+	 * 예측 슬로가 걸린 타격이 그 보스에 맞았고 bGuaranteePredictedGroggy면, 맞은 부위 배율로 계산해도 그로기가 나도록 늘린 값을,
+	 * 아니면 BasePoiseDamage를 그대로 돌려준다.
+	 */
+	float GetGuaranteedPoiseDamage(AActor* Target, const FHitResult& Hit, float BasePoiseDamage) const;
 	void CancelKnockdownPresentation();
 
 	/** 예측 슬로우·줌, 멈춤, 슬로모션 풀기 중 하나라도 진행 중이면 true. HUD 연출이 끝나는 시점을 여기서 판단한다. */
@@ -172,6 +179,28 @@ protected:
 	float PredictionAngle = 50.f;
 
 	/**
+	 * 예상 그로기에 곱할 부위를 고를 때, 가장 가까운 몸보다 이만큼 더 먼 몸까지 칼이 닿을 수 있다고 본다.
+	 * 그 안의 부위 중 그로기 배율이 가장 큰 것을 쓴다(예: 머리를 노려도 옆의 잔열 앞다리 1.5배).
+	 * 크면 그로기가 안 나는데 슬로가 걸리는 일이, 작으면 끝에만 슬로가 걸리는 일이 늘어난다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Groggy|Prediction", meta=(ClampMin=0, Units="cm"))
+	float PredictionContactPartSlack = 150.f;
+
+	/**
+	 * 예측 슬로가 걸린 타격이 그 보스에 맞으면 그로기를 보장한다. 칼이 예측한 부위와 다른 부위(배율이 낮은 부위)에 맞아
+	 * 그로기가 조금 모자라면 모자란 만큼 그로기 피해를 채운다. 끄면 슬로가 걸려도 그로기가 안 나올 수 있다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Groggy|Prediction")
+	bool bGuaranteePredictedGroggy = true;
+
+	/**
+	 * 그로기 보장으로 늘릴 수 있는 그로기 피해의 최대 배율(기본 그로기 피해 기준). 부위 그로기 배율 차이(잔열 앞다리 1.5배 vs 머리 1.0배)만
+	 * 메우는 값. 더 많이 모자라면 보장하지 않는다(그로기를 강제로 내는 것을 막는다). 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Groggy|Prediction", meta=(ClampMin=1, EditCondition="bGuaranteePredictedGroggy"))
+	float PredictedGroggyGuaranteeMaxScale = 1.5f;
+
+	/**
 	 * Maximum real-time lead effect; a hit ends it immediately.
 	 * 그로기 슬로우가 너무 길어서 1.5 → 0.6초. 바뀔 수 있는 값.
 	 */
@@ -268,6 +297,8 @@ private:
 	void FinishPredictionSlow();
 	void BeginPredictionReturn();
 	void FinishPredictionVisual();
+	/** 새 예측 슬로를 시작하면 안 되는 중인지(예측 슬로·멈춤·풀기 중). 줌만 돌아가는 중이면 false. */
+	bool IsPredictionBlockedByPresentation() const;
 
 	/** 진행 중인 풀기를 끝내고 이 컴포넌트가 적용한 속도만 돌려놓는다. */
 	void FinishRelease();
@@ -346,6 +377,8 @@ private:
 	bool bPredictionHitPending = false;
 	bool bPredictionWasLocked = false;
 	bool bWatchedPredictionAttempted = false;
+	/** 지켜보는 공격에서 예측을 시작하지 않은 마지막 이유. 예측 없이 터진 그로기 로그(NOT predicted)에 찍는다. */
+	FString LastPredictionReject;
 	bool bSkipGenericReleaseSlow = false;
 	bool bCameraBeatActive = false;
 };

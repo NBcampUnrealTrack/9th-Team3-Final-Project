@@ -498,6 +498,13 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	const bool bWasKnockedDown = TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown);
 	// End the pre-hit local slow before the effect can trigger poise-break hit stop.
 	if (Feedback) Feedback->ResolvePredictedMeleeContact(Target, true, SourceAbility);
+	// 예측 슬로가 걸린 타격은 맞은 부위가 예측과 달라도(앞다리 1.5배를 노렸는데 머리 1.0배) 그로기가 나게 그로기 피해를 채운다.
+	// 예측 슬로가 아닌 타격은 그대로(Params.PoiseDamage).
+	if (Feedback && !bGuarding)
+	{
+		SpecHandle.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_PoiseDamage,
+			Feedback->GetGuaranteedPoiseDamage(Target, Hit, Params.PoiseDamage));
+	}
 	SourceASC->ApplyGameplayEffectSpecToTarget(*SpecHandle.Data, TargetASC);
 
 	if (bGuarding)
@@ -522,7 +529,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		return EknightHitOutcome::Guarded;
 	}
 
-	// Preserve the original post-effect verdict. Prediction never forces the damage or reaction outcome.
+	// Preserve the original post-effect verdict. Prediction only tops up poise damage (GetGuaranteedPoiseDamage above), never the reaction.
 	const bool bNewKnockdown = TargetCore && PoiseBeforeHit > 0.f && TargetCore->GetPoise() <= 0.f
 		&& !bWasKnockedDown && TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown)
 		&& !TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead);
