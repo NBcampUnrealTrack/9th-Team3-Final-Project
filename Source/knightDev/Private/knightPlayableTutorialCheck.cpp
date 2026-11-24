@@ -9,6 +9,8 @@
 #include "Input/knightInputPromptDevice.h"
 #include "InputKeyEventArgs.h"
 #include "LoadingScreenManager.h"
+#include "AIController.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "Menu/UI/KnightMainMenuWidget.h"
 #include "Menu/UI/KnightQuestMenuWidget.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
@@ -39,7 +41,7 @@
 #include "EngineUtils.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
-#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterLeapSlam.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
@@ -117,6 +119,9 @@ struct FPlayableTutorialRun
 		TArray<EknightRaidFinishStage> FinishStages;
 		float LethalElapsed = 0.f;
 		double DeathWorldTime = 0.;
+		bool bRageRoarStarted = false, bRageRoarEnded = false, bFirstAttackWasLeap = false;
+		int32 AttacksAfterRage = 0;
+		float LeapStartRange = 0.f, LeapMaxRange = 0.f;
 		int32 HeavyHits = 0;
 		int32 Knockdowns = 0, Recoveries = 0;
 		int32 DownHitsAfterClose = 0;
@@ -314,6 +319,8 @@ struct FPlayableTutorialRun
 		GuardPausedAt = -1.;
 		bGuardClosed = false;
 		bSawRage = bSawRoll = bGuardShot = bRollShot = false;
+		HealthAfterLanding.Reset();
+		MaxRageRange = 0.;
 		FocusStableSince = -1.;
 		HeldGuideKey = FKey();
 		bCapturedSecondDown = false;
@@ -419,11 +426,36 @@ struct FPlayableTutorialRun
 				else ++Evidence->Recoveries;
 				UE_LOG(LogTemp, Display, TEXT("GroggyCheck Minotaur actual knockdown count=%d recovered=%d"), Evidence->Knockdowns, Evidence->Recoveries);
 			});
-		ASC->AbilityActivatedCallbacks.AddLambda([Evidence = Combat](UGameplayAbility* Ability)
+		ASC->OnAbilityEnded.AddLambda([Evidence = Combat](const FAbilityEndedData& Data)
 		{
+			if (Data.AbilityThatEnded && Data.AbilityThatEnded->GetClass()->GetFName() == TEXT("GA_Minotaur_EnrageRoar_C") && !Data.bWasCancelled)
+			{
+				Evidence->bRageRoarEnded = true;
+				UE_LOG(LogTemp, Display, TEXT("TutorialGuide actual rage roar finished"));
+			}
+		});
+		ASC->AbilityActivatedCallbacks.AddLambda([Evidence = Combat, Defender = TWeakObjectPtr<AknightCharacter>(&Pawn)](UGameplayAbility* Ability)
+		{
+			if (Ability && Ability->GetClass()->GetFName() == TEXT("GA_Minotaur_EnrageRoar_C"))
+				Evidence->bRageRoarStarted = true;
 			if (Ability && Ability->IsA<UknightGameplayAbility_MonsterAttack>())
 			{
-				if (CastChecked<UknightGameplayAbility_MonsterAttack>(Ability)->CountsAsAttack()) ++Evidence->AttackNumber;
+				if (CastChecked<UknightGameplayAbility_MonsterAttack>(Ability)->CountsAsAttack())
+				{
+					++Evidence->AttackNumber;
+					if (Evidence->bRageRoarStarted && ++Evidence->AttacksAfterRage == 1)
+					{
+						const auto* Leap = Cast<UknightGameplayAbility_MonsterLeapSlam>(Ability);
+						Evidence->bFirstAttackWasLeap = Leap && Evidence->bRageRoarEnded;
+						if (Leap && Defender.IsValid())
+						{
+							Evidence->LeapMaxRange = Leap->GetSelection().MaxRange;
+							Evidence->LeapStartRange = FVector::Dist2D(Defender->GetActorLocation(), Leap->GetAvatarActorFromActorInfo()->GetActorLocation());
+						}
+						UE_LOG(LogTemp, Display, TEXT("TutorialGuide first offensive ability after roar: %s, roar finished=%d, range=%.1f / %.1f"),
+							*GetNameSafe(Ability), Evidence->bRageRoarEnded, Evidence->LeapStartRange, Evidence->LeapMaxRange);
+					}
+				}
 				const FName Name = Ability->GetClass()->GetFName();
 				if (!Evidence->MonsterPatterns.Contains(Name))
 					UE_LOG(LogTemp, Display, TEXT("FreeTutorial AI chose attack %s"), *Name.ToString());
@@ -579,7 +611,11 @@ struct FPlayableTutorialRun
 	double ReleaseAt = 0.;
 	bool bEarly = false, bAbort = false, bPad = false, bGuidesOnly = false, bLeave = false;
 	FKnightLandingRecording GuideRecording;
-	bool bClipStarted = false, bRecordingLeapWindup = false;
+	bool bClipStarted = false, bRecordingRoll = false, bRangeCheck = false;
+	bool bInterruptApproach = false, bInterruptedApproach = false;
+	double MaxRageRange = 0.;
+	TOptional<float> HealthAfterLanding;
+	int32 RampSample = 0;
 	double EndClipAt = 0.;
 	double PromptObservedAt = -1.;
 	float CueHealth = 0.f, FrozenMontageTime = 0.f;
@@ -615,6 +651,7 @@ struct FPlayableTutorialRun
 		const FString Directory = Out / (bRoll ? TEXT("RollClip") : TEXT("GuardClip"));
 		IFileManager::Get().MakeDirectory(*Directory, true);
 		GuideRecording.Start(&World, Directory);
+		bRecordingRoll = bRoll;
 		bClipStarted = true;
 	}
 
@@ -632,18 +669,29 @@ struct FPlayableTutorialRun
 			CastChecked<APlayerController>(Pawn.GetController())->InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, HeldGuideKey, IE_Released, 0.f, false, FPlatformTime::Cycles64()));
 			HeldGuideKey = FKey();
 		}
+		// Operate the normal third-person look camera for the recording. The locked
+		// limb can leave the top of the view during the leap in this narrow tunnel.
+		if (bClipStarted && bRecordingRoll && !World.IsPaused() && !bSawRoll)
+		{
+			auto* PC = CastChecked<APlayerController>(Pawn.GetController());
+			if (auto* Lock = Pawn.FindComponentByClass<UknightTargetLockComponent>()) Lock->ClearLockOn();
+			const auto* Camera = PC->PlayerCameraManager.Get();
+			const FVector Chest = Monster.GetMesh()->GetSocketLocation(TEXT("spine_03"));
+			const FRotator Error = ((Chest - Camera->GetCameraLocation()).Rotation() - Camera->GetCameraRotation()).GetNormalized();
+			const float Follow = 1.f - FMath::Exp(-12.f * World.GetTime().GetDeltaRealTimeSeconds());
+			PC->SetControlRotation(PC->GetControlRotation() + Error * Follow);
+		}
 		const auto Hint = GM.GetCombatHint();
 		const bool bRoll = Hint == EKnightCombatHint::Roll;
 		if (!bRoll && Hint != EKnightCombatHint::Guard)
 		{
 			FocusStableSince = PromptObservedAt = -1.;
-			const bool bFlying = Monster.GetCharacterMovement()->MovementMode == MOVE_Flying;
-			if (!bClipStarted && bSawRage && !bSawRoll && bFlying)
-			{
+			if (!bClipStarted && !bGuardClosed && Combat->AttackNumber > 0)
+				StartGuideClip(World, false);
+			if (!bClipStarted && Combat->bRageRoarStarted && !bSawRoll)
 				StartGuideClip(World, true);
-				bRecordingLeapWindup = bClipStarted;
-			}
-			if (bClipStarted && EndClipAt == 0. && (!bRecordingLeapWindup || !bFlying)) EndClipAt = Real + 1.8;
+			if (bClipStarted && EndClipAt == 0. && (bRecordingRoll ? bSawRoll : bGuardClosed))
+				EndClipAt = Real + 1.8;
 			if (bSawRoll && Combat->RollCommits == 1 && LandedAt < 0.)
 			{
 				bRollProtected |= Pawn.GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable);
@@ -654,12 +702,22 @@ struct FPlayableTutorialRun
 						bRollProtected, CueHealth, Pawn.GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()));
 				}
 			}
-			if (bGuidesOnly && bSawRoll && !bClipStarted && Combat->RollCommits > 0 && LandedAt > 0. && World.GetTimeSeconds() > LandedAt + .2 &&
+			if (bSawRoll && !HealthAfterLanding.IsSet() && LandedAt > 0. && World.GetTimeSeconds() >= LandedAt + .2)
+				HealthAfterLanding = Pawn.GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute());
+			if (bGuidesOnly && bSawRoll && !bClipStarted && Combat->RollCommits > 0 && HealthAfterLanding.IsSet() &&
 				Monster.GetCharacterMovement()->IsMovingOnGround() && !HeldGuideKey.IsValid() && !World.IsPaused() &&
 				World.GetWorldSettings()->CinematicTimeDilation == 1.f)
 			{
 				const auto* PP = FindObjectFast<UPostProcessComponent>(&Pawn, TEXT("TutorialGuideGrading"));
-				return End(bRollProtected && Pawn.GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()) >= CueHealth && PP && PP->BlendWeight == 0.f && Combat->GuardCommits == 1 && Combat->RollCommits == 1 && bSawRage,
+				if (Combat->AttacksAfterRage < 2)
+				{
+					if (World.GetTimeSeconds() - LandedAt > 18.) return End(false, TEXT("ordinary attack selection did not resume after the teaching leap"));
+					return true;
+				}
+				UE_LOG(LogTemp, Display, TEXT("TutorialGuide AI resumed with %d offensive activations since the roar"), Combat->AttacksAfterRage);
+				UE_LOG(LogTemp, Display, TEXT("TutorialGuide post-roar travel max range %.1f -> %.1f at leap, allowed %.1f"), MaxRageRange, Combat->LeapStartRange, Combat->LeapMaxRange);
+				return End(Combat->bFirstAttackWasLeap && Combat->LeapStartRange <= Combat->LeapMaxRange &&
+					(!bRangeCheck || MaxRageRange > Combat->LeapMaxRange + 30.) && (!bInterruptApproach || bInterruptedApproach) && bRollProtected && HealthAfterLanding.GetValue() >= CueHealth && PP && PP->BlendWeight == 0.f && Combat->GuardCommits == 1 && Combat->RollCommits == 1 && bSawRage,
 					FString::Printf(TEXT("Guard=%d roll=%d, post-rage landing, both single presses, restored time/colour. Device=%s, phase=%s"),
 						Combat->GuardCommits, Combat->RollCommits, bPad ? TEXT("pad") : TEXT("KBM"), bEarly ? TEXT("ramp") : TEXT("paused")));
 			}
@@ -689,28 +747,37 @@ struct FPlayableTutorialRun
 		{
 			PromptObservedAt = Real;
 			CueHealth = HP;
+			RampSample = 0;
 			if (bPad)
 			{
 				SlateKey(EKeys::Gamepad_DPad_Down);
 				auto* Device = HUDHint->GetOwningLocalPlayer()->GetSubsystem<UknightInputPromptDevice>();
 				if (!Device || !Device->IsGamepad()) return End(false, TEXT("HUD failed to switch to gamepad"));
 			}
-			bRecordingLeapWindup = false;
 			StartGuideClip(World, bRoll);
+		}
+		const double Elapsed = Real - PromptObservedAt;
+		if (RampSample < 5 && Elapsed >= RampSample * .28)
+		{
+			++RampSample;
+			const auto* Anim = Monster.GetMesh()->GetAnimInstance();
+			UE_LOG(LogTemp, Display, TEXT("TutorialGuide %s ramp %.3fs rate %.3f grade %.3f montage %.4f height %.2f"), bRoll ? TEXT("roll") : TEXT("guard"),
+				Elapsed, Speed, PP->BlendWeight, Anim->Montage_GetPosition(Anim->GetCurrentActiveMontage()), Monster.GetActorLocation().Z);
 		}
 		if (HP != CueHealth) return End(false, TEXT("player took damage before the guide input"));
 		if (bEarly)
 		{
 			if (World.IsPaused()) return End(false, TEXT("missed ramp input window"));
-			if (Real - PromptObservedAt < .13 || Speed >= 1.f) return true;
+			if (Real - PromptObservedAt < .5 || Speed >= 1.f) return true;
 		}
 		else
 		{
 			if (!World.IsPaused())
 			{
-				if (Real - PromptObservedAt > 1.) return End(false, TEXT("ramp did not enter explicit pause"));
+				if (Real - PromptObservedAt > 1.65) return End(false, TEXT("ramp did not enter explicit pause"));
 				return true;
 			}
+			if (Elapsed < 1.05) return End(false, TEXT("guide paused before the real-time ramp finished"));
 			if (PP->BlendWeight < .99f) return End(false, TEXT("scene not desaturated during pause"));
 			auto* Mesh = Monster.GetMesh();
 			auto* Anim = Mesh->GetAnimInstance();
@@ -1290,16 +1357,23 @@ struct FPlayableTutorialRun
 			NextKit = Now + .35;
 			return true;
 		}
-		// Let the unmodified AI choose the first post-rage leap while the learner is ready to roll.
+		// Leave selection and locomotion to the real trainer during the first rage opener.
 		if (bSawRage && !bSawRoll && !bGroggyCheck && !bLethalGroggyCheck)
 		{
-			// The AI picks freely. Keep this idle test defender alive while waiting for its random leap.
-			if (HP < MaxHP * .30f && ASC->GetNumericAttribute(UknightAttributeSet::GetRepairKitCountAttribute()) < 1.f)
+			MaxRageRange = FMath::Max(MaxRageRange, Distance);
+			if (bInterruptApproach && Combat->bRageRoarEnded && Combat->AttacksAfterRage == 0 && !bInterruptedApproach)
 			{
-				ASC->SetNumericAttributeBase(UknightAttributeSet::GetRepairKitCountAttribute(), 1.f);
-				UE_LOG(LogTemp, Display, TEXT("TutorialGuide fixture supplied a repair kit while waiting for the AI leap"));
+				if (auto* AI = Monster->GetController<AAIController>(); AI && AI->GetMoveStatus() == EPathFollowingStatus::Moving)
+				{
+					AI->StopMovement();
+					bInterruptedApproach = true;
+					UE_LOG(LogTemp, Display, TEXT("TutorialGuide fixture interrupted the first path request at %.0f cm"), Distance);
+				}
 			}
-			if (Distance > 185.) Move(Offset);
+			// Keep both the takeoff and landing visible in the player's normal lock-on camera.
+			// Move only during the roar and crouch; the leap chooses its own destination at the apex.
+			const bool bLeapCrouch = Combat->bFirstAttackWasLeap && Monster->GetCharacterMovement()->IsMovingOnGround();
+			if (bRangeCheck && (!Combat->bRageRoarEnded || bLeapCrouch) && Distance < 640.) Move(-Offset);
 			return true;
 		}
 		if (Distance < 850. && !ASC->HasMatchingGameplayTag(State_LockedOn) && Now >= NextLock)
@@ -1337,6 +1411,8 @@ FAutoConsoleCommandWithWorldAndArgs GPlayableTutorialCheck(TEXT("knight.Playable
 		Run->bLeave = Args.Contains(TEXT("Leave"));
 		Run->bPad = Args.Contains(TEXT("Pad"));
 		Run->bGuidesOnly = Args.Contains(TEXT("Guides"));
+		Run->bRangeCheck = Args.Contains(TEXT("Range"));
+		Run->bInterruptApproach = Args.Contains(TEXT("InterruptApproach"));
 		Run->bEarly = Args.Contains(TEXT("Early"));
 		Run->bAbort = Args.Contains(TEXT("Abort"));
 		Run->bDeathCheck = Args.Contains(TEXT("Death"));

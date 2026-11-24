@@ -40,6 +40,8 @@
 
 namespace
 {
+	constexpr float GuideRampSeconds = 1.2f;
+
 	// Preserve the authored marker. Resolve an intersecting capsule only on this visit,
 	// using a nearby walkable floor and the trainer's real pawn collision profile.
 	void ResolveTrainerPenetration(AknightMonsterCharacterBase& Monster)
@@ -193,7 +195,77 @@ bool AKnightTutorialGameMode::IsTeachingRoll(const AActor* Player) const
 
 void AKnightTutorialGameMode::HandleRage()
 {
+	if (bHasEnraged || Lesson != EKnightLesson::Battle || !IsValid(Monster)) return;
 	bHasEnraged = true;
+	for (const auto& Spec : Monster->GetAbilitySystemComponent()->GetActivatableAbilities())
+	{
+		if (Spec.Ability && Spec.Ability->IsA<UknightGameplayAbility_MonsterLeapSlam>())
+		{
+			FirstRageLeap = Spec.Handle;
+			StopApproach();
+			// Pause only the selector. GAS continues playing the actual rage reaction.
+			Trainer->SetAIEnabled(false);
+			return;
+		}
+	}
+}
+
+void AKnightTutorialGameMode::UpdateFirstRageLeap(APawn& Player)
+{
+	auto* ASC = Monster->GetAbilitySystemComponent();
+	if (Trainer->IsFrozen() || Monster->IsDead() ||
+		ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting)) return;
+	const auto* Spec = ASC->FindAbilitySpecFromHandle(FirstRageLeap);
+	const auto* Leap = Spec ? Cast<UknightGameplayAbility_MonsterLeapSlam>(Spec->Ability.Get()) : nullptr;
+	if (!Leap)
+	{
+		FirstRageLeap = {};
+		Trainer->EngagePlayer(Player);
+		return;
+	}
+	auto* AI = Monster->GetController<AAIController>();
+	if (!AI || Spec->IsActive()) return;
+	const auto& Selection = Leap->GetSelection();
+	const double Range = FVector::Dist2D(Monster->GetActorLocation(), Player.GetActorLocation());
+	if (Range > Selection.MaxRange)
+	{
+		const double Now = GetWorld()->GetTimeSeconds();
+		if (Now < CheckLeapApproachAt) return;
+		CheckLeapApproachAt = Now + .65;
+		const FVector Here = Monster->GetActorLocation();
+		const bool bAdvancing = FVector::DistSquared2D(Here, LastLeapApproachLocation) > FMath::Square(12.f);
+		LastLeapApproachLocation = Here;
+		if (AI->GetMoveStatus() == EPathFollowingStatus::Moving && bAdvancing) return;
+
+		// Against a tunnel wall the player's nav polygon can be unreachable for the
+		// trainer's larger capsule. It only needs a walkable launch point inside range.
+		FAIMoveRequest Approach;
+		if (LeapApproachAttempt == 0)
+		{
+			Approach.SetGoalActor(&Player);
+			Approach.SetAcceptanceRadius(Selection.MaxRange * .85f);
+		}
+		else
+		{
+			static constexpr float Angles[] = { 0.f, 55.f, -55.f, 95.f, -95.f, 180.f };
+			const float Angle = Angles[(LeapApproachAttempt - 1) % UE_ARRAY_COUNT(Angles)];
+			const FVector Offset = (Here - Player.GetActorLocation()).GetSafeNormal2D().RotateAngleAxis(Angle, FVector::UpVector);
+			Approach.SetGoalLocation(Player.GetNavAgentLocation() + Offset * Selection.MaxRange * .75f);
+			Approach.SetAcceptanceRadius(20.f);
+		}
+		Approach.SetAllowPartialPath(false);
+		Approach.SetReachTestIncludesGoalRadius(false);
+		Approach.SetReachTestIncludesAgentRadius(false);
+		const auto Request = AI->MoveTo(Approach);
+		UE_LOG(LogknightAI, Verbose, TEXT("Tutorial rage leap approach %d, range %.0f, from %s to %s, result %d"),
+			LeapApproachAttempt, Range, *Here.ToCompactString(), *Approach.GetDestination().ToCompactString(), int32(Request.Code));
+		++LeapApproachAttempt;
+		return;
+	}
+	AI->StopMovement();
+	if (Monster->GetTargetingComponent()->GetCurrentTarget() != &Player)
+		Monster->GetTargetingComponent()->NotifyPerceived(&Player, true);
+	ASC->TryActivateAbility(FirstRageLeap);
 }
 
 void AKnightTutorialGameMode::HandlePracticeAttack(TSubclassOf<UGameplayAbility> AttackClass)
@@ -205,6 +277,14 @@ void AKnightTutorialGameMode::HandleAttackEnded(TSubclassOf<UGameplayAbility> At
 {
 	if (CombatHint == EKnightCombatHint::Guard || CombatHint == EKnightCombatHint::Roll)
 		SetHint(EKnightCombatHint::None);
+	// A reaction can cancel the crouch before takeoff. Keep the opener reserved
+	// until its descent has delivered the guide or the encounter has ended.
+	if (bTeachingLeap && FirstRageLeap.IsValid() && (bRollGuideShown || Trainer->IsExhaustedForFinish() || Monster->IsDead()))
+	{
+		FirstRageLeap = {};
+		if (!Trainer->IsExhaustedForFinish() && !Monster->IsDead())
+			Trainer->SetAIEnabled(true);
+	}
 	bTeachingLeap = false;
 }
 
@@ -213,29 +293,32 @@ void AKnightTutorialGameMode::HandleAttackPoint(TSubclassOf<UGameplayAbility> At
 	if (Lesson != EKnightLesson::Battle || bRestarting || Trainer->IsExhaustedForFinish() || Monster->IsDead()) return;
 	if (Point == UknightTutorialMonsterComponent::DiveApproach && bTeachingLeap && !bRollGuideShown)
 	{
+		const auto* Leap = Cast<UknightGameplayAbility_MonsterLeapSlam>(AttackClass.GetDefaultObject());
+		if (!Leap) return;
 		bRollGuideShown = true;
-		SetHint(EKnightCombatHint::Roll);
+		SetHint(EKnightCombatHint::Roll, Leap->GetDiveDuration());
 		return;
 	}
-	if (Point != UknightTutorialMonsterComponent::GuardWindup || bGuardGuideShown) return;
+	if (Point != UknightTutorialMonsterComponent::GuardSwing || bGuardGuideShown) return;
 	const auto* PC = GetWorld()->GetFirstPlayerController();
 	const auto* Player = PC ? PC->GetCharacter() : nullptr;
 	const auto* AI = Monster->GetController<AAIController>();
 	const auto* ASC = Monster->GetAbilitySystemComponent();
-	const auto* Attack = Cast<UknightGameplayAbility_MonsterAttack>(ASC->GetAnimatingAbility());
-	if (!Player || !Attack || Attack->IsA<UknightGameplayAbility_MonsterLeapSlam>() || Attack->GetClass() != AttackClass || Monster->GetTargetingComponent()->GetCurrentTarget() != Player ||
+	const auto* Attack = Cast<UknightGameplayAbility_MonsterMeleeAttack>(ASC->GetAnimatingAbility());
+	if (!Player || !Attack || Attack->GetClass() != AttackClass || Monster->GetTargetingComponent()->GetCurrentTarget() != Player ||
 		!AI || !AI->LineOfSightTo(Player) || ASC->HasMatchingGameplayTag(knightGameplayTags::State_Unguardable)) return;
 	const auto* Defender = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
+	float SecondsToImpact = 0.f;
 	if (!Defender || Defender->HasMatchingGameplayTag(knightGameplayTags::State_Dead) ||
 		Defender->HasMatchingGameplayTag(knightGameplayTags::State_Guarding) ||
 		Defender->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable) ||
 		Defender->HasMatchingGameplayTag(knightGameplayTags::State_Airborne) || Defender->HasMatchingGameplayTag(knightGameplayTags::State_HitReact) ||
-		!GetDefault<UknightDamageExecution>()->IsAttackerInGuardArc(Player, Monster) || !Attack->PredictGuardContact(*Player)) return;
+		!GetDefault<UknightDamageExecution>()->IsAttackerInGuardArc(Player, Monster) || !Attack->PredictGuardSwing(*Player, SecondsToImpact)) return;
 	bGuardGuideShown = true;
-	SetHint(EKnightCombatHint::Guard);
+	SetHint(EKnightCombatHint::Guard, SecondsToImpact);
 }
 
-void AKnightTutorialGameMode::SetHint(EKnightCombatHint Hint)
+void AKnightTutorialGameMode::SetHint(EKnightCombatHint Hint, float SecondsToImpact)
 {
 	if (CombatHint == Hint) return;
 	ReleaseGuidePause();
@@ -247,7 +330,17 @@ void AKnightTutorialGameMode::SetHint(EKnightCombatHint Hint)
 	if (Hint == EKnightCombatHint::Guard || Hint == EKnightCombatHint::Roll)
 	{
 		GuideStartedAt = FPlatformTime::Seconds();
-		if (!PreviousCinematicSpeed.IsSet()) PreviousCinematicSpeed = GetWorldSettings()->CinematicTimeDilation;
+		auto* Settings = GetWorldSettings();
+		if (!PreviousCinematicSpeed.IsSet()) PreviousCinematicSpeed = Settings->CinematicTimeDilation;
+		// The integral of a linear deceleration is half its starting speed times its duration.
+		// Budget motion in the attack's own clock and leave the hit window for live input.
+		const float ActorRate = FMath::Max(.01f, Monster->CustomTimeDilation * Settings->GetEffectiveTimeDilation());
+		const float Reserve = Hint == EKnightCombatHint::Roll ? SecondsToImpact * .06f : .045f;
+		const float Travel = FMath::Max(.01f, SecondsToImpact - Reserve);
+		GuideStartSpeed = FMath::Clamp(2.f * Travel / (GuideRampSeconds * ActorRate), .01f, 1.f);
+		GuideSpeed = GuideStartSpeed;
+		FocusAmount = 0.f;
+		Settings->SetCinematicTimeDilation(PreviousCinematicSpeed.GetValue() * GuideSpeed);
 	}
 	OnHintChanged.Broadcast();
 }
@@ -314,22 +407,22 @@ void AKnightTutorialGameMode::TickHint(float RealDelta)
 	const bool bFocus = !bGuideInputPending && (CombatHint == EKnightCombatHint::Guard || CombatHint == EKnightCombatHint::Roll);
 	if (bFocus)
 	{
-		FocusAmount = FMath::Clamp(static_cast<float>((FPlatformTime::Seconds() - GuideStartedAt) / .4), 0.f, 1.f);
+		FocusAmount = FMath::Clamp(static_cast<float>((FPlatformTime::Seconds() - GuideStartedAt) / GuideRampSeconds), 0.f, 1.f);
+		GuideSpeed = FMath::Max(.005f, GuideStartSpeed * (1.f - FocusAmount));
 	}
 	else
 	{
 		FocusAmount = FMath::Max(0.f, FocusAmount - RealDelta / .15f);
+		GuideSpeed = FMath::Min(1.f, GuideSpeed + RealDelta / .15f);
 	}
 	GuideGrading->BlendWeight = FMath::SmoothStep(0.f, 1.f, FocusAmount);
-	// Spend little simulation time before the hit notify, even during the visible fade.
-	const float Speed = FMath::Lerp(.015f, 1.f, FMath::Pow(1.f - FocusAmount, 5.f));
-	Settings->SetCinematicTimeDilation(PreviousCinematicSpeed.GetValue() * Speed);
+	Settings->SetCinematicTimeDilation(PreviousCinematicSpeed.GetValue() * GuideSpeed);
 	if (bFocus && FocusAmount >= 1.f && !bOwnsGuidePause)
 	{
 		if (auto* PC = GetWorld()->GetFirstPlayerController())
 			bOwnsGuidePause = SetPause(PC, FCanUnpause::CreateUObject(this, &ThisClass::RetainGuidePause));
 	}
-	else if (!bFocus && FocusAmount == 0.f) PreviousCinematicSpeed.Reset();
+	else if (!bFocus && FocusAmount == 0.f && GuideSpeed >= 1.f) PreviousCinematicSpeed.Reset();
 }
 
 void AKnightTutorialGameMode::ResetHint()
@@ -449,6 +542,7 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 			}
 			return;
 		}
+		if (FirstRageLeap.IsValid()) UpdateFirstRageLeap(*Player);
 		if (!bGroggyGuideShown && !Monster->IsDead())
 		{
 			// The state begins before the fall and lasts through get-up. Only its down loop is an attack window.

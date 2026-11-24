@@ -18,6 +18,7 @@ class KNIGHT_API UknightGameplayAbility_MonsterLeapSlam : public UknightGameplay
 	GENERATED_BODY()
 
 public:
+	float GetDiveDuration() const { return DiveTime; }
 	virtual bool PredictGuardContact(const ACharacter& Defender) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;

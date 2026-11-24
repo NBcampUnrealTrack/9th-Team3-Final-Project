@@ -84,7 +84,6 @@ void UknightGameplayAbility_MonsterLeapSlam::Step(int32 ActionNumber)
 	}
 	// 몬스터 시간으로 진행한다(Freeze·히트스톱 동안 멈춘다).
 	const double Now = GetWorld()->GetTimeSeconds();
-	const float PreviousPhaseTime = PhaseTime;
 	PhaseTime += static_cast<float>(Now - LastStepTime) * FMath::Max(Character->CustomTimeDilation, 0.f);
 	LastStepTime = Now;
 
@@ -125,23 +124,12 @@ void UknightGameplayAbility_MonsterLeapSlam::Step(int32 ActionNumber)
 		{
 			Phase = EPhase::Dive;
 			PhaseTime = 0.f;
+			if (auto* Trainer = Character->FindComponentByClass<UknightTutorialMonsterComponent>())
+				Trainer->NotifyPausePoint(UknightTutorialMonsterComponent::DiveApproach);
 		}
 	}
 	else if (Phase == EPhase::Dive)
 	{
-		// Cross the cue once, during the actual descent, before Land starts its damage montage section.
-		const float CueTime = DiveTime * .67f;
-		if (PreviousPhaseTime < CueTime && PhaseTime >= CueTime)
-		{
-			if (auto* Trainer = Character->FindComponentByClass<UknightTutorialMonsterComponent>())
-			{
-				Trainer->NotifyPausePoint(UknightTutorialMonsterComponent::DiveApproach);
-				// Keep even a hitch from consuming the player's teaching window.
-				const auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>();
-				if (Tutorial && Tutorial->GetCombatHint() == EKnightCombatHint::Roll)
-					PhaseTime = CueTime;
-			}
-		}
 		// Retain the last descent frames and the landing damage section even if a long frame
 		// arrives while the tutorial is fading into its world pause.
 		const auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>();

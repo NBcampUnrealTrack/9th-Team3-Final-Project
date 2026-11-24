@@ -1,6 +1,7 @@
 #pragma once
 
 #include "knightGameMode.h"
+#include "GameplayAbilitySpecHandle.h"
 #include "Raid/knightRaidDefinition.h"
 #include "KnightTutorialGameMode.generated.h"
 
@@ -59,7 +60,8 @@ public:
 private:
 	void FinishEntrance();
 	UFUNCTION() void HandlePracticeAttack(TSubclassOf<UGameplayAbility> AttackClass);
-	void SetHint(EKnightCombatHint Hint);
+	void SetHint(EKnightCombatHint Hint, float SecondsToImpact = 0.f);
+	void UpdateFirstRageLeap(APawn& Player);
 	void TickHint(float RealDelta);
 	bool RetainGuidePause() const { return false; }
 	void ReleaseGuidePause();
@@ -101,11 +103,17 @@ private:
 	EKnightLesson Lesson = EKnightLesson::Tunnel;
 	EKnightCombatHint CombatHint = EKnightCombatHint::None;
 	bool bHasEnraged = false;
+	FGameplayAbilitySpecHandle FirstRageLeap;
+	double CheckLeapApproachAt = 0.;
+	FVector LastLeapApproachLocation = FVector::ZeroVector;
+	int32 LeapApproachAttempt = 0;
 	bool bTeachingLeap = false;
 	bool bRollGuideShown = false;
 	float HintAge = 0.f;
 	float FocusAmount = 0.f;
 	double GuideStartedAt = 0.;
+	float GuideStartSpeed = 1.f;
+	float GuideSpeed = 1.f;
 	bool bOwnsGuidePause = false;
 	bool bOwnsTrainerHold = false;
 	bool bGuideInputPending = false;

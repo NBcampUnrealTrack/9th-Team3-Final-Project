@@ -26,6 +26,7 @@ class KNIGHT_API UknightGameplayAbility_MonsterMeleeAttack : public UknightGamep
 
 public:
 	virtual bool PredictGuardContact(const ACharacter& Defender) const override;
+	bool PredictGuardSwing(const ACharacter& Defender, float& SecondsToImpact) const;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
