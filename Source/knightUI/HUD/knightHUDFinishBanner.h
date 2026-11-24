@@ -29,7 +29,8 @@ public:
 	void Setup(const FText& InTargetName, float InClearTime, float InBannerTime, bool bInFailure = false, const FText& InFailStatus = FText(), const FText& InSuccessLabel = FText());
 
 	/** 결과 화면이 열릴 때: 줄어들며 화면 위쪽(RisenTop)으로 올라간다. */
-	void BeginRise();
+	void BeginRise(float Duration);
+	void FinishRise();
 
 protected:
 	virtual void NativeConstruct() override;
@@ -83,11 +84,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Layout", meta=(ClampMin=0.1, ClampMax=1))
 	float RisenScale = 0.8f;
 
-	UPROPERTY(EditAnywhere, Category="Knight|HUD|Layout", meta=(ClampMin=0.01, Units="s"))
-	float RiseTime = 0.6f;
-
 private:
 	float GetElapsed() const;
+	void UpdateRiseTransform(const FGeometry& Geometry);
 	void DrawText(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FVector2D& Center, const FText& Label, const FSlateFontInfo& Font,
 		const FLinearColor& Color, float GhostOffset, bool bCentered) const;
 
@@ -99,7 +98,9 @@ private:
 	float ClearTime = 0.f;
 	float BannerTime = 3.5f;
 	bool bFailure = false;
+	bool bRiseFinished = false;
 	double StartTime = 0.0;
 	/** BeginRise를 부른 실제 시각. 0이면 아직 가운데. */
 	double RiseStartTime = 0.0;
+	float RiseDuration = 0.f;
 };

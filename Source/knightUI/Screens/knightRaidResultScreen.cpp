@@ -15,8 +15,10 @@
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
 #include "GameFlow/KnightStageCatalog.h"
+#include "HUD/knightHUDFinishBanner.h"
 #include "HUD/knightHUDScreenDraw.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
@@ -32,6 +34,16 @@
 #include "knightUI.h"
 
 #define LOCTEXT_NAMESPACE "knightUI"
+
+namespace
+{
+	constexpr float TitleRise = 0.22f;
+	constexpr float ReportStart = 0.16f;
+	constexpr float TimeStart = 0.27f;
+	constexpr float RewardsStart = 0.50f;
+	constexpr float RevealEnd = 0.78f;
+	constexpr float TraceDuration = 0.22f;
+}
 
 UknightRaidResultScreen::UknightRaidResultScreen(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -58,6 +70,9 @@ FText UknightRaidResultScreen::GetFailReasonText(EknightRaidFailReason Reason)
 void UknightRaidResultScreen::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	Btn_Return->SetClickMethod(EButtonClickMethod::DownAndUp);
+	Btn_Return->SetPressMethod(EButtonPressMethod::DownAndUp);
+	Btn_Return->OnPressed().AddUObject(this, &ThisClass::HandleReturnPressed);
 	Btn_Return->OnClicked().AddUObject(this, &ThisClass::HandleReturnClicked);
 }
 
@@ -81,15 +96,16 @@ void UknightRaidResultScreen::NativeOnActivated()
 		UE_LOG(LogknightUI, Warning, TEXT("%s: no raid result recorded; showing an empty report."), *GetName());
 	}
 	ShowResult(Result);
+	RequestRefreshFocus();
 }
 
 void UknightRaidResultScreen::ShowResult(const FknightRaidResult& Result)
 {
 	bSuccess = Result.bSuccess;
-	bReportShown = false;
-	bReturnFocused = false;
+	bRevealFinished = false;
+	bRevealSkippedByButtonPress = false;
 	bReturnRequested = false;
-	ElapsedTime = 0.f;
+	RevealTime = 0.f;
 	ShownCountdown = -1;
 
 	// 홀로그램 선 색. 시간 숫자도 같은 색으로 강조한다.
@@ -107,7 +123,6 @@ void UknightRaidResultScreen::ShowResult(const FknightRaidResult& Result)
 	if (Txt_ClearTime)
 	{
 		Txt_ClearTime->SetText(FormatRaidTime(Result.ElapsedTime));
-		ClearTimeSeconds = Result.ElapsedTime;
 		Txt_ClearTime->SetColorAndOpacity(AccentColor);
 	}
 	if (Txt_ClearTimeLabel)
@@ -164,18 +179,13 @@ void UknightRaidResultScreen::ShowResult(const FknightRaidResult& Result)
 	StartWorldTime = World ? World->GetTimeSeconds() : 0.0;
 	RefreshCountdown();
 
-	// Motion: 판독 창이 올라가는 동안 기다렸다가 보고 패널을 켠다. 자리는 미리 잡아 둔다(Hidden).
-	if (Img_Dim)
-	{
-		Img_Dim->SetRenderOpacity(0.f);
-	}
+	Btn_Return->SetIsEnabled(true);
+	Btn_Return->SetButtonText(LOCTEXT("ResultShowAll", "확인"));
 	if (Report)
 	{
-		Report->SetVisibility(ESlateVisibility::Hidden);
+		Report->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	}
-	GatherRevealTargets();
-	TickReveal(-1.f);
-	Btn_Return->SetIsEnabled(false);
+	ApplyReveal(0.f);
 
 	if (USoundBase* const Sound = bSuccess ? SuccessSound.Get() : FailureSound.Get())
 	{
@@ -183,7 +193,21 @@ void UknightRaidResultScreen::ShowResult(const FknightRaidResult& Result)
 	}
 
 	StopTicker();
+	RevealStartTime = FPlatformTime::Seconds();
 	Ticker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickMotion));
+}
+
+void UknightRaidResultScreen::SetFinishBanner(UknightHUDFinishBanner* Banner)
+{
+	FinishBanner = Banner;
+	if (Banner)
+	{
+		Banner->BeginRise(TitleRise);
+		if (bRevealFinished)
+		{
+			Banner->FinishRise();
+		}
+	}
 }
 
 void UknightRaidResultScreen::SetReturnStartTime(double WorldSeconds)
@@ -196,6 +220,7 @@ void UknightRaidResultScreen::SetReturnStartTime(double WorldSeconds)
 void UknightRaidResultScreen::NativeOnDeactivated()
 {
 	StopTicker();
+	FinishBanner.Reset();
 	Super::NativeOnDeactivated();
 }
 
@@ -207,8 +232,22 @@ void UknightRaidResultScreen::NativeDestruct()
 
 UWidget* UknightRaidResultScreen::NativeGetDesiredFocusTarget() const
 {
-	// 패널이 다 켜지기 전에는 화면 자체에 포커스를 둔다. 버튼에 먼저 주면 포커스 테두리가 투명한 줄 위에 혼자 떠 보인다.
-	return bReturnFocused ? Btn_Return.Get() : nullptr;
+	return Btn_Return.Get();
+}
+
+FReply UknightRaidResultScreen::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	// CommonUI's virtual gamepad accept can also reach the button as a mouse click on release.
+	// Keyboard accept and any non-pointer pad accept are consumed here, including repeats.
+	if (FSlateApplication::Get().GetNavigationActionFromKey(InKeyEvent) == EUINavigationAction::Accept)
+	{
+		if (!InKeyEvent.IsRepeat())
+		{
+			ConfirmResult();
+		}
+		return FReply::Handled();
+	}
+	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 }
 
 FReply UknightRaidResultScreen::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
@@ -221,10 +260,36 @@ FReply UknightRaidResultScreen::NativeOnKeyDown(const FGeometry& InGeometry, con
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 }
 
+void UknightRaidResultScreen::HandleReturnPressed()
+{
+	// A pointer press (including CommonUI's simulated pad click) can outlast the reveal.
+	// Finish it on press and consume the click generated by that same button release.
+	bRevealSkippedByButtonPress = IsActivated() && !bRevealFinished;
+	if (bRevealSkippedByButtonPress)
+	{
+		FinishReveal();
+	}
+}
+
 void UknightRaidResultScreen::HandleReturnClicked()
 {
-	if (bReturnRequested)
+	if (bRevealSkippedByButtonPress)
 	{
+		bRevealSkippedByButtonPress = false;
+		return;
+	}
+	ConfirmResult();
+}
+
+void UknightRaidResultScreen::ConfirmResult()
+{
+	if (!IsActivated() || bReturnRequested)
+	{
+		return;
+	}
+	if (!bRevealFinished)
+	{
+		FinishReveal();
 		return;
 	}
 	bReturnRequested = true;
@@ -283,7 +348,7 @@ void UknightRaidResultScreen::FillRewards(const FknightRaidResult& Result)
 	{
 		Box_Rewards->ClearChildren();
 		USizeBox* const RewardHeight = WidgetTree->ConstructWidget<USizeBox>();
-		RewardHeight->SetMaxDesiredHeight(110.f);
+		RewardHeight->SetMaxDesiredHeight(280.f);
 		UScrollBox* const RewardScroll = WidgetTree->ConstructWidget<UScrollBox>();
 		RewardHeight->SetContent(RewardScroll);
 		Box_Rewards->AddChild(RewardHeight);
@@ -319,6 +384,11 @@ void UknightRaidResultScreen::FillRewards(const FknightRaidResult& Result)
 					FText::AsNumber(Reward.Count)), Reward.Item->Icon.LoadSynchronous());
 			}
 		};
+		if (Result.MoneyEarned > 0 || Result.StageId == KnightProgressionIds::TutorialStage)
+		{
+			AddRewardRow(FText::Format(LOCTEXT("ResultGoldReward", "획득 골드  +{0}"),
+				FText::AsNumber(Result.MoneyEarned)), nullptr);
+		}
 		if (!Result.ClearRewardsEarned.IsEmpty() || !Result.PartBreakRewardsEarned.IsEmpty())
 		{
 			if (!Result.ClearRewardsEarned.IsEmpty())
@@ -333,12 +403,6 @@ void UknightRaidResultScreen::FillRewards(const FknightRaidResult& Result)
 			}
 		}
 		else AddItems(Result.Rewards); // Existing development/direct-stage reports.
-		const bool bTutorial = Result.StageId == KnightProgressionIds::TutorialStage;
-		if (Result.MoneyEarned > 0 || bTutorial)
-		{
-			AddRewardRow(FText::Format(bTutorial ? LOCTEXT("TutorialGoldReward", "획득 골드  +{0}") : LOCTEXT("MoneyReward", "획득 돈  +{0}"),
-				FText::AsNumber(Result.MoneyEarned)), nullptr);
-		}
 		if (Result.FirstBossSocketSlotsEarned > 0)
 		{
 			AddRewardRow(FText::Format(LOCTEXT("FirstBossSocketReward", "공용 소켓 칸  +{0}"),
@@ -351,155 +415,68 @@ void UknightRaidResultScreen::FillRewards(const FknightRaidResult& Result)
 	}
 }
 
-bool UknightRaidResultScreen::TickMotion(float DeltaTime)
+bool UknightRaidResultScreen::TickMotion(float)
 {
-	ElapsedTime += DeltaTime;
-
-	if (Img_Dim)
+	if (!bRevealFinished)
 	{
-		Img_Dim->SetRenderOpacity(DimInDuration > 0.f ? knightHUDDraw::EaseOut(ElapsedTime / DimInDuration) : 1.f);
+		const float Elapsed = static_cast<float>(FPlatformTime::Seconds() - RevealStartTime);
+		if (Elapsed >= RevealEnd)
+		{
+			FinishReveal();
+		}
+		else
+		{
+			ApplyReveal(Elapsed);
+		}
 	}
-
-	const float ReportTime = GetReportTime();
-	if (ReportTime >= 0.f && !bReportShown)
-	{
-		ShowReport();
-	}
-	TickReveal(ReportTime);
-	// 버튼은 마지막 줄까지 다 올라온 뒤에 누를 수 있게 한다. 포커스 테두리는 줄 투명도와 상관없이 그려져 먼저 떠 보인다.
-	if (bReportShown && !bReturnFocused && !bReturnRequested
-		&& ReportTime >= RowStartTime + FMath::Max(0, RevealRows.Num() - 1) * RowInterval + RowInDuration)
-	{
-		bReturnFocused = true;
-		Btn_Return->SetIsEnabled(true);
-		Btn_Return->SetFocus();
-	}
-
 	RefreshCountdown();
 	return true;
 }
 
-void UknightRaidResultScreen::ShowReport()
+void UknightRaidResultScreen::ApplyReveal(float Elapsed)
 {
-	bReportShown = true;
-	if (Report)
+	RevealTime = Elapsed;
+	if (Img_Dim)
 	{
-		Report->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Img_Dim->SetRenderOpacity(knightHUDDraw::EaseOut(Elapsed / TitleRise));
 	}
-}
-
-void UknightRaidResultScreen::GatherRevealTargets()
-{
-	RevealRows.Reset();
-	DecodeLabels.Reset();
-	ClearTimeStart = RowStartTime;
-	UPanelWidget* const Column = Cast<UPanelWidget>(GetWidgetFromName(TEXT("VerticalBox_Report")));
-	if (!Column)
+	const auto RevealRows = [this, Elapsed](std::initializer_list<const TCHAR*> Names, float Start, float Duration)
 	{
-		return;
-	}
-	// 접힌 줄(성공의 실패 사유 등)은 건너뛰어 보이는 줄끼리 간격을 맞춘다.
-	TMap<const UWidget*, float> RowStart;
-	for (UWidget* const Row : Column->GetAllChildren())
-	{
-		if (Row && Row->GetVisibility() != ESlateVisibility::Collapsed)
+		const float Alpha = knightHUDDraw::EaseOut((Elapsed - Start) / Duration);
+		for (const TCHAR* Name : Names)
 		{
-			RowStart.Add(Row, RowStartTime + RevealRows.Num() * RowInterval);
-			RevealRows.Add(Row);
-		}
-	}
-	const auto FindRowStart = [&](const UWidget* Widget)
-	{
-		for (const UWidget* Each = Widget; Each; Each = Each->GetParent())
-		{
-			if (const float* const Start = RowStart.Find(Each))
+			if (UWidget* Row = GetWidgetFromName(Name))
 			{
-				return *Start;
+				Row->SetRenderOpacity(Alpha);
 			}
 		}
-		return RowStartTime;
 	};
-	for (const TCHAR* const Name : { TEXT("Txt_ReportCaption"), TEXT("Txt_ClearTimeLabel"), TEXT("Txt_BestTimeLabel"), TEXT("Txt_BrokenPartsLabel"),
-		TEXT("Txt_FailReasonLabel"), TEXT("Txt_RewardsLabel") })
-	{
-		if (UTextBlock* const Label = Cast<UTextBlock>(GetWidgetFromName(Name)))
-		{
-			DecodeLabels.Add({ Label, Label->GetText().ToString(), FindRowStart(Label) });
-		}
-	}
-	if (Txt_ClearTime)
-	{
-		ClearTimeStart = FindRowStart(Txt_ClearTime);
-	}
-}
-
-void UknightRaidResultScreen::TickReveal(float ReportTime)
-{
-	// 바탕판: 외곽선이 반쯤 그려졌을 때부터 차오른다.
 	if (UBorder* const Frame = Cast<UBorder>(GetWidgetFromName(TEXT("Border_Frame"))))
 	{
-		const float Plate = knightHUDDraw::EaseOut((ReportTime - TraceDuration * 0.5f) / PlateInDuration);
-		Frame->SetBrushColor(FLinearColor(1.f, 1.f, 1.f, ReportTime < 0.f ? 0.f : Plate));
+		Frame->SetBrushColor(FLinearColor(1.f, 1.f, 1.f, knightHUDDraw::EaseOut((Elapsed - ReportStart) / 0.24f)));
 	}
-	// 줄: 위에서부터 차례로 살짝 올라오며 나타난다.
-	for (int32 Index = 0; Index < RevealRows.Num(); ++Index)
+	RevealRows({ TEXT("HorizontalBox_Header"), TEXT("Img_ReportAccent") }, ReportStart, 0.16f);
+	RevealRows({ TEXT("Row_ClearTime"), TEXT("Row_BestTime"), TEXT("Row_BrokenParts"), TEXT("Row_FailReason") }, TimeStart, 0.20f);
+	RevealRows({ TEXT("Img_Divider"), TEXT("Txt_RewardsLabel"), TEXT("Box_Rewards"), TEXT("Txt_NoRewards") }, RewardsStart, RevealEnd - RewardsStart);
+}
+
+void UknightRaidResultScreen::FinishReveal()
+{
+	bRevealFinished = true;
+	ApplyReveal(RevealEnd);
+	if (UknightHUDFinishBanner* Banner = FinishBanner.Get())
 	{
-		if (UWidget* const Row = RevealRows[Index].Get())
-		{
-			const float Alpha = ReportTime < 0.f ? 0.f : knightHUDDraw::EaseOut((ReportTime - RowStartTime - Index * RowInterval) / RowInDuration);
-			Row->SetRenderOpacity(Alpha);
-			Row->SetRenderTranslation(FVector2D(0.f, (1.f - Alpha) * 8.f));
-			// 버튼 틀은 위젯 투명도를 받지 않고 그려져서, 줄이 반쯤 나타날 때까지 숨겨 둔다.
-			if (Btn_Return && Btn_Return->IsChildOf(Row))
-			{
-				const ESlateVisibility ButtonVisibility = Alpha < 0.4f ? ESlateVisibility::Hidden : ESlateVisibility::Visible;
-				if (Btn_Return->GetVisibility() != ButtonVisibility)
-				{
-					Btn_Return->SetVisibility(ButtonVisibility);
-				}
-			}
-		}
+		Banner->FinishRise();
 	}
-	// 라벨: 아직 맞춰지지 않은 글자는 무작위 글자로 바뀌며 돈다. 다 맞춰진 라벨은 다시 건드리지 않는다.
-	static const TCHAR Glyphs[] = TEXT("ABCDEFGHJKLMNPQRSTUVWXYZ0123456789");
-	for (FDecodeLabel& Entry : DecodeLabels)
-	{
-		UTextBlock* const Label = Entry.Label.Get();
-		if (!Label || Entry.Text.IsEmpty())
-		{
-			continue;
-		}
-		const int32 Done = ReportTime < Entry.StartTime ? 0 : FMath::FloorToInt32((ReportTime - Entry.StartTime) / DecodeCharInterval);
-		if (Done >= Entry.Text.Len())
-		{
-			Label->SetText(FText::FromString(Entry.Text));
-			Entry.Text.Reset();
-			continue;
-		}
-		FString Shown = Entry.Text;
-		for (int32 Char = Done; Char < Shown.Len(); ++Char)
-		{
-			if (FChar::IsAlnum(Shown[Char]))
-			{
-				Shown[Char] = Glyphs[FMath::RandRange(0, UE_ARRAY_COUNT(Glyphs) - 2)];
-			}
-		}
-		Label->SetText(FText::FromString(Shown));
-	}
-	// 소요 시간: 0부터 올라가 멈춘다.
-	if (Txt_ClearTime && ReportTime >= 0.f && ReportTime <= ClearTimeStart + CountUpDuration + 0.1f)
-	{
-		const float Count = knightHUDDraw::EaseOut((ReportTime - ClearTimeStart) / CountUpDuration);
-		Txt_ClearTime->SetText(FormatRaidTime(ClearTimeSeconds * Count));
-	}
+	Btn_Return->SetButtonText(LOCTEXT("ResultReturn", "지금 귀환"));
 }
 
 int32 UknightRaidResultScreen::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	const int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
-	const float ReportTime = GetReportTime();
-	if (!Report || ReportTime < 0.f)
+	const float ReportTime = RevealTime - ReportStart;
+	if (!Report || ReportTime <= 0.f)
 	{
 		return Layer;
 	}
@@ -516,7 +493,7 @@ int32 UknightRaidResultScreen::NativePaint(const FPaintArgs& Args, const FGeomet
 	// 외곽선: 왼쪽 위 모서리에서 시계 방향으로 한 바퀴 그려진 뒤 옅게 남는다. 모서리 브래킷은 다 그려지면 나타난다.
 	const FLinearColor AccentColor = bSuccess ? SuccessColor : FailureColor;
 	const float Trace = knightHUDDraw::EaseOut(ReportTime / TraceDuration);
-	const float LineOpacity = ReportTime < TraceDuration ? 0.9f : FMath::Lerp(0.9f, 0.3f, FMath::Clamp((ReportTime - TraceDuration) / 0.4f, 0.f, 1.f));
+	const float LineOpacity = FMath::Lerp(0.9f, 0.3f, FMath::Clamp((ReportTime - TraceDuration) / 0.30f, 0.f, 1.f));
 	const FVector2D BR = TL + FullSize;
 	const FVector2D Corners[] = { TL, FVector2D(BR.X, TL.Y), BR, FVector2D(TL.X, BR.Y), TL };
 	const float Perimeter = 2.f * (FullSize.X + FullSize.Y);

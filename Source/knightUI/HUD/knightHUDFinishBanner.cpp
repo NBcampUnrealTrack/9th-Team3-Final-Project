@@ -77,29 +77,46 @@ void UknightHUDFinishBanner::Setup(const FText& InTargetName, float InClearTime,
 	if (!InSuccessLabel.IsEmpty()) ConfirmLabel = InSuccessLabel;
 }
 
-void UknightHUDFinishBanner::BeginRise()
+void UknightHUDFinishBanner::BeginRise(float Duration)
 {
 	if (RiseStartTime <= 0.0)
 	{
+		RiseDuration = Duration;
 		RiseStartTime = FPlatformTime::Seconds();
 	}
 }
 
+void UknightHUDFinishBanner::FinishRise()
+{
+	bRiseFinished = true;
+	UpdateRiseTransform(GetCachedGeometry());
+}
+
 float UknightHUDFinishBanner::GetRiseAlpha() const
 {
-	return RiseStartTime > 0.0 ? knightHUDDraw::EaseOut(static_cast<float>(FPlatformTime::Seconds() - RiseStartTime) / RiseTime) : 0.f;
+	if (bRiseFinished)
+	{
+		return 1.f;
+	}
+	return RiseStartTime > 0.0
+		? knightHUDDraw::EaseOut(static_cast<float>(FPlatformTime::Seconds() - RiseStartTime) / RiseDuration) : 0.f;
 }
 
 void UknightHUDFinishBanner::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	UpdateRiseTransform(MyGeometry);
+}
+
+void UknightHUDFinishBanner::UpdateRiseTransform(const FGeometry& Geometry)
+{
 	// 창 가운데를 축으로 줄이고, 창 위 끝이 RisenTop에 오도록 올린다. 그리는 좌표는 그대로 두고 위젯 전체를 옮긴다.
 	const float Rise = GetRiseAlpha();
 	if (Rise <= 0.f)
 	{
 		return;
 	}
-	const float ScreenHeight = MyGeometry.GetLocalSize().Y;
+	const float ScreenHeight = Geometry.GetLocalSize().Y;
 	if (ScreenHeight <= 0.f)
 	{
 		return;
@@ -144,7 +161,9 @@ int32 UknightHUDFinishBanner::NativePaint(const FPaintArgs& Args, const FGeometr
 {
 	using namespace knightFinishBanner;
 	const int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
-	const float E = GetElapsed();
+	// Once the result opens the banner serves as its title. Its earlier scan and timer stay on the combat presentation.
+	const bool bResultTitle = RiseStartTime > 0.0;
+	const float E = bResultTitle ? FMath::Max(GetElapsed(), StatsTime + 0.25f) : GetElapsed();
 	const FVector2D Screen = AllottedGeometry.GetLocalSize();
 	const FVector2D Center(Screen.X * 0.5, Screen.Y * PanelCenterY);
 	// 배너 시간이 지나면 옅어진 채 결과 화면이 열릴 때까지 남고, 올라가면서 다시 선명해진다.
@@ -219,7 +238,7 @@ int32 UknightHUDFinishBanner::NativePaint(const FPaintArgs& Args, const FGeometr
 			knightHUDDraw::WithOpacity(FLinearColor::White, Opacity * Flicker), Ghost, true);
 	}
 	// 4. 소요 시간. 라벨은 작게, 숫자는 크게 한 줄로 가운데에 놓는다.
-	if (E >= StatsTime)
+	if (!bResultTitle && E >= StatsTime)
 	{
 		const FText Label = bFailure ? LOCTEXT("ElapsedLabel", "ELAPSED") : LOCTEXT("ClearTimeLabel", "CLEAR TIME");
 		const FText Value = knightRaidTime::FormatClearTime(ClearTime);
