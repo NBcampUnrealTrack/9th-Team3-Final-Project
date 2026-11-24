@@ -4,6 +4,7 @@
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/knightAnimNotifyState_PlayRate.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -31,6 +32,24 @@ void UknightGameplayAbility_MonsterLeapSlam::ActivateAbility(const FGameplayAbil
 	UAbilityTask_WaitDelay* const Crouch = UAbilityTask_WaitDelay::WaitDelay(this, CrouchSeconds);
 	Crouch->OnFinish.AddDynamic(this, &ThisClass::StartRise);
 	Crouch->ReadyForActivation();
+}
+
+float UknightGameplayAbility_MonsterLeapSlam::GetWarningTimeToHit() const
+{
+	float LandToHit = 0.f;
+	const int32 LandIndex = Montage ? Montage->GetSectionIndex(LandSection) : INDEX_NONE;
+	if (LandIndex != INDEX_NONE)
+	{
+		float LandStart = 0.f;
+		float LandEnd = 0.f;
+		Montage->GetSectionStartAndEndTime(LandIndex, LandStart, LandEnd);
+		const float FirstHit = FindFirstHitTime(*Montage, LandStart);
+		if (FirstHit >= 0.f)
+		{
+			LandToHit = UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, LandStart, FirstHit, PlayRate);
+		}
+	}
+	return CrouchSeconds + RiseTime + HangTime + DiveTime + LandToHit;
 }
 
 void UknightGameplayAbility_MonsterLeapSlam::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
