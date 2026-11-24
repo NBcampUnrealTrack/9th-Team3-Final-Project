@@ -61,6 +61,7 @@ public class knightEditor : ModuleRules
 			"GeometryCore",
 			"MeshConversion",
 			"MeshDescription",
+			"StaticMeshDescription",
 			"ModelingComponentsEditorOnly",
 			"SkeletalMeshDescription"
 		});

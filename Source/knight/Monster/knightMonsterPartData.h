@@ -13,6 +13,44 @@ class USoundBase;
 class UStaticMesh;
 class USkeletalMesh;
 
+/**
+ * 맞은 부위의 겉면 재질. 칼이 맞은 부위에서 튀는 것(UknightMonsterPartData::HitSurfaceEffects)을 고른다.
+ * 피는 쓰지 않는다. 단단한 곳은 불꽃, 몸은 비늘 파편, 결정은 보라 결정 조각.
+ */
+UENUM(BlueprintType)
+enum class EknightHitSurface : uint8
+{
+	/** 부위 데이터의 BodyHitSurface를 따른다. */
+	Default,
+	/** 머리·뿔·발톱·꼬리처럼 단단한 곳: 불꽃과 금속성 파편. */
+	Hard,
+	/** 몸통·날개·다리: 어두운 비늘 파편과 먼지. */
+	Hide,
+	/** 결정: 보라 결정 조각. */
+	Crystal,
+};
+
+/** 한 재질에서 튀는 이펙트. */
+USTRUCT(BlueprintType)
+struct KNIGHT_API FknightHitSurfaceEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Surface")
+	EknightHitSurface Surface = EknightHitSurface::Hide;
+
+	/** 맞은 지점에 맞은 면 법선을 로컬 +Z로 세워 한 번 스폰한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Surface")
+	TObjectPtr<UNiagaraSystem> Effect;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Surface", meta=(ClampMin=0.01))
+	float Scale = 1.f;
+
+	/** 약점 타격(공용 약점 큐가 나가는 배율)일 때 Scale에 더 곱한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Surface", meta=(ClampMin=0.01))
+	float WeakpointScale = 1.3f;
+};
+
 /** One hittable region of a monster (head, foreleg, tail) and its hitzone and break rules. */
 USTRUCT(BlueprintType)
 struct KNIGHT_API FknightMonsterPartDefinition
@@ -62,6 +100,10 @@ struct KNIGHT_API FknightMonsterPartDefinition
 	FGameplayTag CoveredByPart;
 
 	/** Socket or bone used as a lock-on point. None means this part is not a lock-on point. */
+	/** 맞으면 튀는 것을 고르는 겉면 재질. Default면 부위 데이터의 BodyHitSurface. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hitzone")
+	EknightHitSurface HitSurface = EknightHitSurface::Default;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lock On")
 	FName LockOnSocket;
 
@@ -203,6 +245,14 @@ public:
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Parts", meta=(ClampMin=0))
 	int32 WoundMaterialIndex = 0;
+
+	/** 부위가 없는 곳과 HitSurface가 Default인 부위의 재질. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Surface")
+	EknightHitSurface BodyHitSurface = EknightHitSurface::Hide;
+
+	/** 재질별로 맞은 지점에서 튀는 것. 플레이어 타격 이펙트 위에 얹는다. 없는 재질은 아무것도 내지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Surface", meta=(TitleProperty="Surface"))
+	TArray<FknightHitSurfaceEffect> HitSurfaceEffects;
 
 	/**
 	 * 부위 와이어프레임 셸 메시. 몬스터 메시를 단순화해 파괴 가능한 부위만 남긴 스켈레탈 메시로, 몬스터 메시를 리더 포즈로 따라간다.
