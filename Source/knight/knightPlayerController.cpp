@@ -407,7 +407,7 @@ void AknightPlayerController::GetAudioListenerPosition(FVector& OutLocation, FVe
 
 void AknightPlayerController::PostProcessInput(const float DeltaTime, const bool bGamePaused)
 {
-	const auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>();
+	auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>();
 	if (bBossEntranceInputBlocked || (SettingsWidget && SettingsWidget->IsInViewport()) || (Tutorial && Tutorial->IsPracticeInputBlocked()))
 	{
 		Super::PostProcessInput(DeltaTime, bGamePaused);
@@ -421,6 +421,7 @@ void AknightPlayerController::PostProcessInput(const float DeltaTime, const bool
 		{
 			InputBuffer->ProcessBuffer(ASC);
 		}
+		if (Tutorial) Tutorial->DispatchPendingGuideInput();
 	}
 
 	Super::PostProcessInput(DeltaTime, bGamePaused);
@@ -485,7 +486,10 @@ float AknightPlayerController::GetBossEntranceSkipProgress() const
 
 bool AknightPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
-	if (const auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr; Tutorial && Tutorial->IsPracticeInputBlocked()) return true;
+	if (auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr)
+	{
+		if (Tutorial->IsPracticeInputBlocked() || Tutorial->FilterGuideInput(*this, Params)) return true;
+	}
 	const FKey& Key = Params.Key;
 	if (bBossEntranceInputBlocked)
 	{

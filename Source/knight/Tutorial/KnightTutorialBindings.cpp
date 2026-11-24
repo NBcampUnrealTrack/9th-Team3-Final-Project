@@ -129,7 +129,7 @@ void UknightTutorialBindings::Refresh()
 		// Reserve the same label origin and line height even when four movement keys become one stick.
 		auto* Area = WidgetTree->ConstructWidget<USizeBox>();
 		Area->SetWidthOverride(bMovementRow ? 136.f : 92.f);
-		Area->SetHeightOverride(38.f);
+		Area->SetHeightOverride(Control.bLargeGlyph ? 65.f : 38.f);
 		Row->AddChildToHorizontalBox(Area)->SetVerticalAlignment(VAlign_Center);
 		auto* Icons = WidgetTree->ConstructWidget<UHorizontalBox>();
 		Area->SetContent(Icons);
@@ -137,7 +137,7 @@ void UknightTutorialBindings::Refresh()
 		{
 			auto* Scaler = WidgetTree->ConstructWidget<UScaleBox>();
 			Scaler->SetStretch(EStretch::ScaleToFit);
-			Scaler->SetStretchDirection(EStretchDirection::DownOnly);
+			Scaler->SetStretchDirection(Control.bLargeGlyph ? EStretchDirection::Both : EStretchDirection::DownOnly);
 			Scaler->SetContent(UknightInputGlyph::Draw(*WidgetTree, Key, PadName, LabelFont));
 			auto* Cell = Icons->AddChildToHorizontalBox(Scaler);
 			Cell->SetSize(FSlateChildSize(ESlateSizeRule::Fill));

@@ -15,6 +15,9 @@
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
 #include "Input/knightInputBufferComponent.h"
+#include "Input/knightInputConfig.h"
+#include "EnhancedInputSubsystems.h"
+#include "knightCharacter.h"
 #include "GameFramework/PlayerController.h"
 #include "LoadingScreenManager.h"
 #include "Tutorial/knightTutorialMonsterComponent.h"
@@ -235,30 +238,98 @@ void AKnightTutorialGameMode::HandleAttackPoint(TSubclassOf<UGameplayAbility> At
 void AKnightTutorialGameMode::SetHint(EKnightCombatHint Hint)
 {
 	if (CombatHint == Hint) return;
+	ReleaseGuidePause();
+	bGuideInputPending = false;
+	if (bOwnsTrainerHold && IsValid(Trainer)) Trainer->Resume();
+	bOwnsTrainerHold = false;
 	CombatHint = Hint;
 	HintAge = 0.f;
+	if (Hint == EKnightCombatHint::Guard || Hint == EKnightCombatHint::Roll)
+	{
+		GuideStartedAt = FPlatformTime::Seconds();
+		if (!PreviousCinematicSpeed.IsSet()) PreviousCinematicSpeed = GetWorldSettings()->CinematicTimeDilation;
+	}
 	OnHintChanged.Broadcast();
+}
+
+void AKnightTutorialGameMode::ReleaseGuidePause()
+{
+	if (bOwnsGuidePause)
+	{
+		bOwnsGuidePause = false;
+		ForceClearUnpauseDelegates(this);
+	}
+}
+
+bool AKnightTutorialGameMode::FilterGuideInput(APlayerController& PC, const FInputKeyEventArgs& Event)
+{
+	const bool bRoll = CombatHint == EKnightCombatHint::Roll;
+	if ((!bRoll && CombatHint != EKnightCombatHint::Guard) || Event.Event == IE_Released ||
+		Event.Key == EKeys::Escape || Event.Key == EKeys::Gamepad_Special_Right) return false;
+	const bool bAxis = Event.Event == IE_Axis;
+	const bool bNewPress = Event.Event == IE_Pressed || (bAxis && Event.AmountDepressed >= .5f && PC.GetInputAnalogKeyState(Event.Key) < .5f);
+	if (!bNewPress) return false;
+	const auto* Player = Cast<AknightCharacter>(PC.GetPawn());
+	const auto* Config = Player ? Player->GetKnightInputConfig() : nullptr;
+	const auto* Input = PC.GetLocalPlayer() ? PC.GetLocalPlayer()->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+	const FGameplayTag Tag = bRoll ? knightGameplayTags::InputTag_Boost : knightGameplayTags::InputTag_Guard;
+	const auto* Action = Config ? Config->FindAbilityInputActionForTag(Tag, false) : nullptr;
+	if (!Action || !Input || !Input->QueryKeysMappedToAction(Action).Contains(Event.Key)) return !bAxis;
+
+	if (!bGuideInputPending)
+	{
+		// The actual Enhanced Input press and its eventual release still go to the pawn.
+		// Keep the attacker on this pose until the player's GAS action commits, even
+		// if an existing recovery, airborne state or cooldown delays activation.
+		bGuideInputPending = true;
+		if (IsValid(Trainer) && !Trainer->IsFrozen())
+		{
+			Trainer->Freeze();
+			bOwnsTrainerHold = true;
+		}
+		ReleaseGuidePause();
+	}
+	return false;
+}
+
+void AKnightTutorialGameMode::DispatchPendingGuideInput()
+{
+	if (!bGuideInputPending || GetWorld()->IsPaused()) return;
+	if (auto* ASC = Cast<UknightAbilitySystemComponent>(PracticePlayerASC.Get()))
+	{
+		// Normal input gets first chance. Keep one request for a temporarily blocked ability.
+		ASC->TryActivateAbilityByInputTag(CombatHint == EKnightCombatHint::Roll ? knightGameplayTags::InputTag_Boost : knightGameplayTags::InputTag_Guard);
+	}
 }
 
 void AKnightTutorialGameMode::TickHint(float RealDelta)
 {
 	HintAge += RealDelta;
-	const bool bDefensive = CombatHint == EKnightCombatHint::Guard || CombatHint == EKnightCombatHint::Roll;
-	// Give the player time to react, then let a missed input play out normally.
-	if ((bDefensive && HintAge >= 3.f) || (CombatHint == EKnightCombatHint::Attack && HintAge >= 5.f) ||
+	if ((CombatHint == EKnightCombatHint::Attack && HintAge >= 5.f) ||
 		(CombatHint == EKnightCombatHint::Groggy && HintAge >= 2.f))
 		SetHint(EKnightCombatHint::None);
 
-	const bool bFocus = bDefensive && CombatHint != EKnightCombatHint::None;
-	if (!bFocus && !PreviousCinematicSpeed.IsSet()) return;
+	if (!PreviousCinematicSpeed.IsSet()) return;
 	auto* Settings = GetWorldSettings();
-	if (!PreviousCinematicSpeed.IsSet()) PreviousCinematicSpeed = Settings->CinematicTimeDilation;
-	FocusAmount = FMath::Clamp(FocusAmount + (bFocus ? RealDelta / .18f : -RealDelta / .15f), 0.f, 1.f);
-	const float Blend = FMath::SmoothStep(0.f, 1.f, FocusAmount);
-	GuideGrading->BlendWeight = Blend;
-	// Use the cinematic multiplier so independent combat hit stops can expire normally.
-	Settings->SetCinematicTimeDilation(PreviousCinematicSpeed.GetValue() * FMath::Lerp(1.f, .015f, Blend));
-	if (!bFocus && FocusAmount == 0.f) PreviousCinematicSpeed.Reset();
+	const bool bFocus = !bGuideInputPending && (CombatHint == EKnightCombatHint::Guard || CombatHint == EKnightCombatHint::Roll);
+	if (bFocus)
+	{
+		FocusAmount = FMath::Clamp(static_cast<float>((FPlatformTime::Seconds() - GuideStartedAt) / .4), 0.f, 1.f);
+	}
+	else
+	{
+		FocusAmount = FMath::Max(0.f, FocusAmount - RealDelta / .15f);
+	}
+	GuideGrading->BlendWeight = FMath::SmoothStep(0.f, 1.f, FocusAmount);
+	// Spend little simulation time before the hit notify, even during the visible fade.
+	const float Speed = FMath::Lerp(.015f, 1.f, FMath::Pow(1.f - FocusAmount, 5.f));
+	Settings->SetCinematicTimeDilation(PreviousCinematicSpeed.GetValue() * Speed);
+	if (bFocus && FocusAmount >= 1.f && !bOwnsGuidePause)
+	{
+		if (auto* PC = GetWorld()->GetFirstPlayerController())
+			bOwnsGuidePause = SetPause(PC, FCanUnpause::CreateUObject(this, &ThisClass::RetainGuidePause));
+	}
+	else if (!bFocus && FocusAmount == 0.f) PreviousCinematicSpeed.Reset();
 }
 
 void AKnightTutorialGameMode::ResetHint()
@@ -283,8 +354,8 @@ void AKnightTutorialGameMode::OnPlayerAbilityCommitted(UGameplayAbility* Ability
 		Trainer->AllowFinishingHit();
 		SetHint(EKnightCombatHint::None);
 	}
-	else if ((CombatHint == EKnightCombatHint::Guard && InputTags.HasTagExact(knightGameplayTags::InputTag_Guard)) ||
-		(CombatHint == EKnightCombatHint::Roll && InputTags.HasTagExact(knightGameplayTags::InputTag_Boost)))
+	else if (bGuideInputPending && ((CombatHint == EKnightCombatHint::Guard && InputTags.HasTagExact(knightGameplayTags::InputTag_Guard)) ||
+		(CombatHint == EKnightCombatHint::Roll && InputTags.HasTagExact(knightGameplayTags::InputTag_Boost))))
 	{
 		SetHint(EKnightCombatHint::None);
 	}

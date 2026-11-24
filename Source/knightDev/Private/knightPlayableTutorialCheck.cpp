@@ -1,6 +1,7 @@
 // Opt-in standalone Editor playthrough. Inputs go through Enhanced Input and the normal GAS abilities.
 #if WITH_EDITOR
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "knightLandingRecording.h"
 #include "CommonButtonBase.h"
 #include "Containers/Ticker.h"
 #include "EnhancedInputSubsystems.h"
@@ -171,13 +172,13 @@ struct FPlayableTutorialRun
 		FSlateApplication::Get().ProcessKeyUpEvent(Event);
 	}
 
-	UTextBlock* FindPromptText(UknightHUDHint* Popup, const FString& Expected)
+	UTextBlock* FindPromptText(UknightHUDHint* Popup, const FString& Expected, FName Group = NAME_None)
 	{
 		UTextBlock* Found = nullptr;
 		Popup->WidgetTree->ForEachWidget([&](UWidget* Child)
 		{
 			auto* Row = Cast<UknightTutorialBindings>(Child);
-			if (!Row || !Row->IsVisible() || !Row->WidgetTree) return;
+			if (!Row || !Row->IsVisible() || !Row->WidgetTree || (!Group.IsNone() && Row->GetFName() != Group)) return;
 			Row->WidgetTree->ForEachWidget([&](UWidget* Item)
 			{
 				if (auto* Text = Cast<UTextBlock>(Item); Text && Text->GetText().ToString() == Expected)
@@ -202,7 +203,7 @@ struct FPlayableTutorialRun
 		else if (PromptDeviceStep == 1)
 		{
 			if (!Device->IsGamepad() || !Position.Equals(PromptTextPosition, 1.f)
-				|| FindPromptText(Popup, TEXT("미지정")))
+				|| FindPromptText(Popup, TEXT("미지정"), TEXT("CombatBindings")))
 				return End(false, TEXT("pad prompts did not resolve or shifted the tutorial text"));
 			FScreenshotRequest::RequestScreenshot(Out / TEXT("Tutorial_Gamepad.png"), true, false);
 		}
@@ -518,7 +519,7 @@ struct FPlayableTutorialRun
 		if (Visit.Get() != W) BeginVisit(W, *Pawn, *Monster);
 		if (GM->IsTutorialEntrancePlaying())
 			return CheckEntrance(W, Pawn, Monster, GM->FindComponentByClass<UKnightTutorialEntrance>());
-		if (W->IsPaused()) return End(false, TEXT("unexpected tutorial pause"));
+		if (W->IsPaused() && GM->GetCombatHint() != EKnightCombatHint::Guard && GM->GetCombatHint() != EKnightCombatHint::Roll) return End(false, TEXT("unexpected tutorial pause"));
 		if (!bClosed && GM->GetLesson() == EKnightLesson::Battle)
 		{
 			auto* HUDHint = Widget<UknightHUDHint>(W);
@@ -576,10 +577,20 @@ struct FPlayableTutorialRun
 	// One down edge on the currently bound key. Count actual ability commits independently of the guide.
 	FKey HeldGuideKey;
 	double ReleaseAt = 0.;
-	bool bEarly = false, bAbort = false;
+	bool bEarly = false, bAbort = false, bPad = false, bGuidesOnly = false, bLeave = false;
+	FKnightLandingRecording GuideRecording;
+	bool bClipStarted = false, bRecordingLeapWindup = false;
+	double EndClipAt = 0.;
+	double PromptObservedAt = -1.;
+	float CueHealth = 0.f, FrozenMontageTime = 0.f;
+	double FrozenWorldTime = 0.;
+	FTransform FrozenTransform;
+	TArray<FTransform> FrozenBones;
 	bool bGuardShot = false, bRollShot = false;
 	double FocusStableSince = -1.;
 	bool bSawRage = false;
+	bool bRollProtected = false;
+	double LandedAt = -1.;
 
 	bool PressGuide(UWorld& World, AknightCharacter& Pawn, FGameplayTag Tag)
 	{
@@ -588,9 +599,9 @@ struct FPlayableTutorialRun
 		auto* Action = Pawn.GetKnightInputConfig()->FindAbilityInputActionForTag(Tag);
 		for (FKey Key : Input->QueryKeysMappedToAction(Action))
 		{
-			if (Key.IsGamepadKey()) continue;
+			if (Key.IsGamepadKey() != bPad) continue;
 			HeldGuideKey = Key;
-			ReleaseAt = World.GetRealTimeSeconds() + (Tag == knightGameplayTags::InputTag_Guard ? 1. : .10);
+			ReleaseAt = World.GetRealTimeSeconds() + (Tag == knightGameplayTags::InputTag_Guard && !bLeaveUnguarded ? 1. : .10);
 			UE_LOG(LogTemp, Display, TEXT("TutorialGuide key down %s for %s, cinematic speed %.4f"), *Key.ToString(), *Tag.ToString(), World.GetWorldSettings()->CinematicTimeDilation);
 			PC->InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, Key, IE_Pressed, 1.f, false, FPlatformTime::Cycles64()));
 			return true;
@@ -598,8 +609,24 @@ struct FPlayableTutorialRun
 		return End(false, TEXT("no key mapped to guide action"));
 	}
 
+	void StartGuideClip(UWorld& World, bool bRoll)
+	{
+		if (bClipStarted || !FParse::Param(FCommandLine::Get(), TEXT("KnightLandingRecord"))) return;
+		const FString Directory = Out / (bRoll ? TEXT("RollClip") : TEXT("GuardClip"));
+		IFileManager::Get().MakeDirectory(*Directory, true);
+		GuideRecording.Start(&World, Directory);
+		bClipStarted = true;
+	}
+
 	TOptional<bool> CheckDefensiveHint(UWorld& World, AKnightTutorialGameMode& GM, AknightCharacter& Pawn, AknightMonsterCharacterBase& Monster)
 	{
+		const double Real = FPlatformTime::Seconds();
+		if (bClipStarted && EndClipAt > 0. && Real >= EndClipAt)
+		{
+			GuideRecording.Stop(&World);
+			bClipStarted = false;
+			EndClipAt = 0.;
+		}
 		if (HeldGuideKey.IsValid() && World.GetRealTimeSeconds() >= ReleaseAt)
 		{
 			CastChecked<APlayerController>(Pawn.GetController())->InputKey(FInputKeyEventArgs(nullptr, INPUTDEVICEID_NONE, HeldGuideKey, IE_Released, 0.f, false, FPlatformTime::Cycles64()));
@@ -609,16 +636,42 @@ struct FPlayableTutorialRun
 		const bool bRoll = Hint == EKnightCombatHint::Roll;
 		if (!bRoll && Hint != EKnightCombatHint::Guard)
 		{
-			FocusStableSince = -1.;
+			FocusStableSince = PromptObservedAt = -1.;
+			const bool bFlying = Monster.GetCharacterMovement()->MovementMode == MOVE_Flying;
+			if (!bClipStarted && bSawRage && !bSawRoll && bFlying)
+			{
+				StartGuideClip(World, true);
+				bRecordingLeapWindup = bClipStarted;
+			}
+			if (bClipStarted && EndClipAt == 0. && (!bRecordingLeapWindup || !bFlying)) EndClipAt = Real + 1.8;
+			if (bSawRoll && Combat->RollCommits == 1 && LandedAt < 0.)
+			{
+				bRollProtected |= Pawn.GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable);
+				if (Monster.GetCharacterMovement()->IsMovingOnGround())
+				{
+					LandedAt = World.GetTimeSeconds();
+					UE_LOG(LogTemp, Display, TEXT("TutorialGuide landed after roll, invulnerability observed=%d, HP %.1f -> %.1f"),
+						bRollProtected, CueHealth, Pawn.GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()));
+				}
+			}
+			if (bGuidesOnly && bSawRoll && !bClipStarted && Combat->RollCommits > 0 && LandedAt > 0. && World.GetTimeSeconds() > LandedAt + .2 &&
+				Monster.GetCharacterMovement()->IsMovingOnGround() && !HeldGuideKey.IsValid() && !World.IsPaused() &&
+				World.GetWorldSettings()->CinematicTimeDilation == 1.f)
+			{
+				const auto* PP = FindObjectFast<UPostProcessComponent>(&Pawn, TEXT("TutorialGuideGrading"));
+				return End(bRollProtected && Pawn.GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()) >= CueHealth && PP && PP->BlendWeight == 0.f && Combat->GuardCommits == 1 && Combat->RollCommits == 1 && bSawRage,
+					FString::Printf(TEXT("Guard=%d roll=%d, post-rage landing, both single presses, restored time/colour. Device=%s, phase=%s"),
+						Combat->GuardCommits, Combat->RollCommits, bPad ? TEXT("pad") : TEXT("KBM"), bEarly ? TEXT("ramp") : TEXT("paused")));
+			}
 			return {};
 		}
 		if (bGuardExclusions && !bRoll) return End(false, TEXT("guard notice shown for excluded attack"));
 		auto* HUDHint = Widget<UknightHUDHint>(&World);
-		if (!HUDHint || !FindPromptText(HUDHint, bRoll ? TEXT("구르기") : TEXT("방어")) || FindPromptText(HUDHint, TEXT("미지정")))
+		if (!HUDHint || !FindPromptText(HUDHint, TEXT("눌러 계속")) || !FindPromptText(HUDHint, TEXT("기본 이동")) || FindPromptText(HUDHint, TEXT("미지정"), TEXT("CombatBindings")))
 			return End(false, TEXT("missing upper-right action or binding"));
 		if (bRoll && (!bSawRage || Monster.GetCharacterMovement()->MovementMode != MOVE_Flying))
 			return End(false, TEXT("roll guide outside post-rage airborne attack"));
-		if (World.IsPaused() || GM.IsPracticeInputBlocked()) return End(false, TEXT("guide blocked game input"));
+		if (GM.IsPracticeInputBlocked()) return End(false, TEXT("guide blocked game input"));
 		const float Speed = World.GetWorldSettings()->CinematicTimeDilation;
 		const auto* PP = FindObjectFast<UPostProcessComponent>(&Pawn, TEXT("TutorialGuideGrading"));
 		if (!PP || !PP->GetProperties().bIsEnabled || PP->BlendWeight < 0.f || PP->BlendWeight > 1.f) return End(false, TEXT("invalid scene grading"));
@@ -631,21 +684,77 @@ struct FPlayableTutorialRun
 			GuardPosition = Monster.GetMesh()->GetAnimInstance()->Montage_GetPosition(GuardMontage.Get());
 			Combat->ShownForAttack = Combat->AttackNumber;
 		}
-		if (Speed > (bEarly ? .90f : .016f)) return true;
-		if (bEarly && Speed <= .016f) return End(false, TEXT("missed ramp sample"));
-		if (!bEarly && PP->BlendWeight < .99f) return End(false, TEXT("scene not desaturated at minimum speed"));
-		bool& bHaveShot = bRoll ? bRollShot : bGuardShot;
-		if (!bEarly && !bHaveShot)
+		const float HP = Pawn.GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute());
+		if (PromptObservedAt < 0.)
 		{
-			// Allow the fully graded world frame to reach Slate's screenshot backbuffer.
-			if (FocusStableSince < 0.) FocusStableSince = World.GetRealTimeSeconds();
-			if (World.GetRealTimeSeconds() - FocusStableSince < .65) return true;
-			bHaveShot = true;
-			FScreenshotRequest::RequestScreenshot(Out / (bRoll ? TEXT("Roll.png") : TEXT("Guard.png")), true, false);
-			return true;
+			PromptObservedAt = Real;
+			CueHealth = HP;
+			if (bPad)
+			{
+				SlateKey(EKeys::Gamepad_DPad_Down);
+				auto* Device = HUDHint->GetOwningLocalPlayer()->GetSubsystem<UknightInputPromptDevice>();
+				if (!Device || !Device->IsGamepad()) return End(false, TEXT("HUD failed to switch to gamepad"));
+			}
+			bRecordingLeapWindup = false;
+			StartGuideClip(World, bRoll);
+		}
+		if (HP != CueHealth) return End(false, TEXT("player took damage before the guide input"));
+		if (bEarly)
+		{
+			if (World.IsPaused()) return End(false, TEXT("missed ramp input window"));
+			if (Real - PromptObservedAt < .13 || Speed >= 1.f) return true;
+		}
+		else
+		{
+			if (!World.IsPaused())
+			{
+				if (Real - PromptObservedAt > 1.) return End(false, TEXT("ramp did not enter explicit pause"));
+				return true;
+			}
+			if (PP->BlendWeight < .99f) return End(false, TEXT("scene not desaturated during pause"));
+			auto* Mesh = Monster.GetMesh();
+			auto* Anim = Mesh->GetAnimInstance();
+			const float MontageTime = Anim->Montage_GetPosition(Anim->GetCurrentActiveMontage());
+			const auto& Bones = Mesh->GetComponentSpaceTransforms();
+			if (FocusStableSince < 0.)
+			{
+				FocusStableSince = Real;
+				FrozenWorldTime = World.GetTimeSeconds();
+				FrozenMontageTime = MontageTime;
+				FrozenTransform = Monster.GetActorTransform();
+				FrozenBones = Bones;
+				UE_LOG(LogTemp, Display, TEXT("TutorialGuide %s entered world pause after %.3f real seconds from observed cue"), bRoll ? TEXT("roll") : TEXT("guard"), Real - PromptObservedAt);
+				// An unrelated gameplay press must not leave the pause or queue an attack.
+				auto* PC = CastChecked<APlayerController>(Pawn.GetController());
+				PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftMouseButton, IE_Pressed, 1.f));
+				PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftMouseButton, IE_Released, 0.f));
+				SlateKey(bPad ? EKeys::Gamepad_DPad_Down : EKeys::F10);
+				return true;
+			}
+			if (World.GetTimeSeconds() != FrozenWorldTime || MontageTime != FrozenMontageTime ||
+				!FrozenTransform.Equals(Monster.GetActorTransform()) || FrozenBones.Num() != Bones.Num())
+				return End(false, TEXT("world, montage or trainer advanced during explicit pause"));
+			for (int32 Index = 0; Index < Bones.Num(); ++Index)
+				if (!FrozenBones[Index].Equals(Bones[Index], .001f)) return End(false, TEXT("trainer bone pose advanced during pause"));
+			if (Real - FocusStableSince < 3.05) return true;
+			bool& bHaveShot = bRoll ? bRollShot : bGuardShot;
+			if (!bHaveShot)
+			{
+				bHaveShot = true;
+				UE_LOG(LogTemp, Display, TEXT("TutorialGuide %s %.3fs paused, %d bones and transform unchanged, world %.4f, montage %.4f, HP %.1f"),
+					bRoll ? TEXT("roll") : TEXT("guard"), Real - FocusStableSince, Bones.Num(), FrozenWorldTime, FrozenMontageTime, HP);
+				FScreenshotRequest::RequestScreenshot(Out / (bRoll ? TEXT("Roll.png") : TEXT("Guard.png")), true, false);
+				return true;
+			}
 		}
 		if (!bEarly && FScreenshotRequest::IsScreenshotRequested()) return true;
 		if (bDeathCheck) return {}; // Die while this guide owns the cinematic multiplier.
+		if (bLeave)
+		{
+			auto* Flow = World.GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>();
+			if (!Flow->RequestOpenMainMenu()) return End(false, TEXT("mid-guide return rejected"));
+			return true;
+		}
 		if (bAbort)
 		{
 			bSentSkip = true;
@@ -654,7 +763,6 @@ struct FPlayableTutorialRun
 		}
 		if (bRoll) bSawRoll = true;
 		else bGuardClosed = true;
-		if (!bRoll && bLeaveUnguarded) return true;
 		return PressGuide(World, Pawn, bRoll ? knightGameplayTags::InputTag_Boost : knightGameplayTags::InputTag_Guard);
 	}
 
@@ -734,27 +842,14 @@ struct FPlayableTutorialRun
 		NextHintSample = W->GetTimeSeconds() + .15;
 		auto* Hint = Widget<UknightHUDHint>(W);
 		if (!Hint || Hint->GetRenderOpacity() < .95f) return;
-		auto* Row = Hint->GetWidgetFromName(bTunnel ? TEXT("ObjectiveBindings") : TEXT("RepairBindings"));
+		auto* Row = Hint->GetWidgetFromName(TEXT("ObjectiveBindings"));
 		if (!Row || !Row->IsVisible() || Row->GetRenderOpacity() < .95f) return;
 		auto* Placement = Cast<UCanvasPanelSlot>(Hint->Slot);
 		auto* Label = Cast<UTextBlock>(Hint->GetWidgetFromName(TEXT("Txt_HintBody")));
 		if (!Placement || !Placement->GetAnchors().Minimum.Equals(FVector2D(1.,0.))) return;
-		if (bTunnel)
-		{
-			if (Label && Label->IsVisible() && !Label->GetText().IsEmpty()) return;
-			bool bMove = false, bJump = false;
-			auto* Binding = Cast<UknightTutorialBindings>(Row);
-			if (!Binding) return;
-			Binding->WidgetTree->ForEachWidget([&](UWidget* Child)
-			{
-				if (const auto* Text = Cast<UTextBlock>(Child))
-				{
-					bMove |= Text->GetText().ToString() == TEXT("이동");
-					bJump |= Text->GetText().ToString() == TEXT("점프");
-				}
-			});
-			if (!bMove || !bJump) return;
-		}
+		if (Label && Label->IsVisible() && !Label->GetText().IsEmpty()) return;
+		for (const TCHAR* Expected : {TEXT("기본 이동"), TEXT("수리 키트"), TEXT("구르기"), TEXT("가드")})
+			if (!FindPromptText(Hint, Expected)) return;
 		UE_LOG(LogTemp, Display, TEXT("TutorialSequence game running, top-right %s"), *Row->GetName());
 		FScreenshotRequest::RequestScreenshot(Out / (bTunnel ? TEXT("TunnelMovement.png") : TEXT("PracticeRepair.png")), true, false);
 		if (bTunnel) bTunnelShot = true;
@@ -908,7 +1003,12 @@ struct FPlayableTutorialRun
 		if (Route == 5 && !F->IsInTutorial() && Widget<UKnightMainMenuWidget>(W))
 		{
 			if (W->GetWorldSettings()->CinematicTimeDilation != 1.f) return End(false, TEXT("cinematic guide speed persisted into lobby"));
-			if (bAbort) return End(P->GetTutorialProgress() == EKnightTutorialProgress::Skipped, TEXT("left during defensive focus; lobby speed and progression restored"));
+			if (bAbort || bLeave)
+			{
+				const bool bExpectedProgress = bLeave ? P->RequiresTutorial() : P->GetTutorialProgress() == EKnightTutorialProgress::Skipped;
+				return End(bExpectedProgress && !W->IsPaused() && !Widget<UknightHUDHint>(W) && UGameplayStatics::GetGlobalTimeDilation(W) == 1.f,
+					bLeave ? TEXT("left during actual guide pause, clean lobby, slot still incomplete") : TEXT("skipped during actual guide pause, clean lobby, skipped progress"));
+			}
 			if (!bCapturedLobby)
 			{
 				bCapturedLobby = true;
@@ -1234,6 +1334,9 @@ FAutoConsoleCommandWithWorldAndArgs GPlayableTutorialCheck(TEXT("knight.Playable
 		Run->Game = W->GetGameInstance(); Run->Out = Args[0]; Run->Deadline = FPlatformTime::Seconds() + 680;
 		Run->bRecord = Args.Contains(TEXT("Record"));
 		Run->bRecordEntrance = Args.Contains(TEXT("RecordEntrance"));
+		Run->bLeave = Args.Contains(TEXT("Leave"));
+		Run->bPad = Args.Contains(TEXT("Pad"));
+		Run->bGuidesOnly = Args.Contains(TEXT("Guides"));
 		Run->bEarly = Args.Contains(TEXT("Early"));
 		Run->bAbort = Args.Contains(TEXT("Abort"));
 		Run->bDeathCheck = Args.Contains(TEXT("Death"));

@@ -7,13 +7,10 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Components/TextBlock.h"
 #include "Engine/Font.h"
 #include "GameFramework/Pawn.h"
-#include "AbilitySystemComponent.h"
-#include "AbilitySystemGlobals.h"
-#include "AbilitySystem/Attributes/knightAttributeSet.h"
-#include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
-#include "Character/knightPartHealthComponent.h"
 #include "System/knightGameplayTags.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
 #include "Tutorial/KnightTutorialBindings.h"
@@ -53,30 +50,44 @@ void UknightHUDHint::PrepareTutorialHint()
 	}
 	if (Txt_HintKey) Txt_HintKey->SetVisibility(ESlateVisibility::Collapsed);
 	auto* Font = LoadObject<UFont>(nullptr, TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR"));
-	BindingFont = FSlateFontInfo(Font, 16, TEXT("Medium"));
-	Panel->SetBrush(FSlateRoundedBoxBrush(FLinearColor(.014f,.016f,.019f,.87f), 3.f,
-		FLinearColor(.20f,.22f,.24f,.85f), 1.f));
-	Panel->SetPadding(FMargin(16.f, 12.f));
+	BindingFont = FSlateFontInfo(Font, 18, TEXT("Medium"));
+	FSlateBrush NoBackground;
+	NoBackground.DrawAs = ESlateBrushDrawType::NoDrawType;
+	Panel->SetBrush(NoBackground);
+	Panel->SetPadding(0.f);
 	auto* Width = WidgetTree->ConstructWidget<USizeBox>();
-	Width->SetWidthOverride(242.f);
+	Width->SetWidthOverride(350.f);
 	Panel->SetContent(Width);
 	auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
 	Width->SetContent(Column);
+	auto* ControlsPanel = WidgetTree->ConstructWidget<UBorder>();
+	const FLinearColor Charcoal(FColor(24, 23, 22, 224));
+	ControlsPanel->SetBrush(FSlateRoundedBoxBrush(Charcoal, 3.f, FLinearColor(FColor(106, 88, 71)), 1.f));
+	ControlsPanel->SetPadding(FMargin(18.f, 8.f));
+	Column->AddChildToVerticalBox(ControlsPanel);
 	ObjectiveBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("ObjectiveBindings"));
-	Column->AddChildToVerticalBox(ObjectiveBindings);
-	const FGameplayTag Jump = FGameplayTag::RequestGameplayTag(TEXT("InputTag.Jump"));
+	ControlsPanel->SetContent(ObjectiveBindings);
 	ObjectiveBindings->SetControls({
-		{knightGameplayTags::InputTag_Move, INVTEXT("이동")},
-		{Jump, INVTEXT("점프")},
-		{knightGameplayTags::InputTag_StanceSwitch, INVTEXT("스탠스 전환")}
+		{knightGameplayTags::InputTag_Move, INVTEXT("기본 이동")},
+		{knightGameplayTags::InputTag_Item_Use, INVTEXT("수리 키트")},
+		{knightGameplayTags::InputTag_Boost, INVTEXT("구르기")},
+		{knightGameplayTags::InputTag_Guard, INVTEXT("가드")}
 	}, BindingFont);
+
+	const FLinearColor Amber(FColor(235, 149, 59));
+	CombatPanel = WidgetTree->ConstructWidget<UBorder>();
+	CombatPanel->SetBrush(FSlateRoundedBoxBrush(Charcoal, 5.f, Amber, 1.25f));
+	CombatPanel->SetPadding(FMargin(18.f, 10.f));
+	Column->AddChildToVerticalBox(CombatPanel)->SetPadding(FMargin(0, 12, 0, 0));
+	auto* Contents = WidgetTree->ConstructWidget<UVerticalBox>();
+	CombatPanel->SetContent(Contents);
+	CombatTitle = WidgetTree->ConstructWidget<UTextBlock>();
+	CombatTitle->SetFont(FSlateFontInfo(Font, 23, TEXT("Medium")));
+	CombatTitle->SetColorAndOpacity(Amber);
+	Contents->AddChildToVerticalBox(CombatTitle);
 	CombatBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("CombatBindings"));
-	Column->AddChildToVerticalBox(CombatBindings);
-	CombatBindings->SetVisibility(ESlateVisibility::Collapsed);
-	RepairBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("RepairBindings"));
-	Column->AddChildToVerticalBox(RepairBindings);
-	RepairBindings->SetControls({{knightGameplayTags::InputTag_Item_Use, INVTEXT("수리 키트 사용")}}, BindingFont);
-	RepairBindings->SetVisibility(ESlateVisibility::Collapsed);
+	Contents->AddChildToVerticalBox(CombatBindings);
+	CombatPanel->SetVisibility(ESlateVisibility::Collapsed);
 }
 
 void UknightHUDHint::RefreshTutorialHint()
@@ -87,8 +98,6 @@ void UknightHUDHint::RefreshTutorialHint()
 		HideHint();
 		return;
 	}
-	const double Now = GetWorld()->GetTimeSeconds();
-	const bool bTunnel = Mode->GetLesson() == EKnightLesson::Tunnel;
 	const EKnightCombatHint Hint = Mode->GetCombatHint();
 	const bool bCombatHint = Hint != EKnightCombatHint::None;
 	if (Hint != DisplayedCombatHint)
@@ -107,10 +116,10 @@ void UknightHUDHint::RefreshTutorialHint()
 			Rows = {{InputTag_Attack_Primary, INVTEXT("패링 반격")}};
 			break;
 		case EKnightCombatHint::Guard:
-			Rows = {{InputTag_Guard, INVTEXT("방어"), true}};
+			Rows = {{InputTag_Guard, INVTEXT("눌러 계속"), false, true}};
 			break;
 		case EKnightCombatHint::Roll:
-			Rows = {{InputTag_Boost, INVTEXT("구르기"), true}};
+			Rows = {{InputTag_Boost, INVTEXT("눌러 계속"), false, true}};
 			break;
 		case EKnightCombatHint::WeaponSkill:
 			Rows = {{knightWeaponSkill::InputTag_Skill, INVTEXT("무기 스킬"), true}};
@@ -118,38 +127,14 @@ void UknightHUDHint::RefreshTutorialHint()
 		case EKnightCombatHint::None:
 			break;
 		}
+		const bool bDefensive = Hint == EKnightCombatHint::Guard || Hint == EKnightCombatHint::Roll;
+		CombatTitle->SetVisibility(bDefensive ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (bDefensive) CombatTitle->SetText(Hint == EKnightCombatHint::Guard ? INVTEXT("가드") : INVTEXT("구르기"));
 		CombatBindings->SetControls(MoveTemp(Rows), BindingFont);
 		DisplayedCombatHint = Hint;
 	}
-	CombatBindings->SetVisibility(bCombatHint ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	const float RepairOpacity = !bCombatHint && Mode->GetLesson() == EKnightLesson::Battle ? GetRepairHintOpacity(Now) : 0.f;
-	ObjectiveBindings->SetVisibility(bTunnel ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	RepairBindings->SetVisibility(RepairOpacity > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	SetVisibility(bTunnel || bCombatHint || RepairOpacity > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	if (bTunnel && TunnelHintStart < 0.) TunnelHintStart = Now;
-	SetRenderOpacity(bTunnel ? FMath::Clamp(float((Now - TunnelHintStart) / .18), 0.f, 1.f) : bCombatHint ? 1.f : RepairOpacity);
-}
-
-float UknightHUDHint::GetRepairHintOpacity(double Now)
-{
-	// Show one optional repair reminder per visit, using the same damage and stock conditions as the kit.
-	if (RepairStartTime >= 0. && Now >= RepairEndTime) return 0.f;
-	APawn* Player = GetOwningPlayerPawn();
-	const auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
-	const auto* Core = ASC ? ASC->GetSet<UknightCoreAttributeSet>() : nullptr;
-	const auto* Mech = ASC ? ASC->GetSet<UknightAttributeSet>() : nullptr;
-	if (!Core || !Mech) return 0.f;
-	const auto* Parts = Player->FindComponentByClass<UknightPartHealthComponent>();
-	const bool NeedsRepair = Core->GetHealth() > 0.f && (Core->GetHealth() < Core->GetMaxHealth() || (Parts && Parts->HasDamagedPart()));
-	const bool CanRemind = NeedsRepair && Mech->GetRepairKitCount() >= 1.f && !ASC->HasMatchingGameplayTag(knightGameplayTags::State_Repairing);
-	if (RepairStartTime < 0.)
-	{
-		if (!CanRemind) return 0.f;
-		RepairStartTime = Now;
-		RepairEndTime = Now + 8.;
-	}
-	if (!CanRemind) RepairEndTime = FMath::Min(RepairEndTime, Now + .2);
-	return FMath::Clamp(float(FMath::Min(Now - RepairStartTime, RepairEndTime - Now) / .2), 0.f, 1.f);
+	CombatPanel->SetVisibility(bCombatHint ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
 void UknightHUDHint::NativeDestruct()
@@ -162,7 +147,6 @@ void UknightHUDHint::NativeDestruct()
 		if (auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
 			Tutorial->OnHintChanged.RemoveAll(this);
 	}
-	TunnelHintStart = RepairStartTime = -1.;
 	Super::NativeDestruct();
 }
 

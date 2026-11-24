@@ -12,6 +12,7 @@ class UKnightTutorialEntrance;
 class UknightRaidFinishPresentation;
 class AknightMonsterCharacterBase;
 class ATriggerBox;
+struct FInputKeyEventArgs;
 class USoundBase;
 class UGameplayAbility;
 enum class EKnightCombatHint : uint8
@@ -41,6 +42,9 @@ public:
 	bool IsTutorialEntrancePlaying() const;
 	bool IsPracticeInputBlocked() const;
 	bool HasPracticeFeedback() const;
+	bool FilterGuideInput(APlayerController& PC, const FInputKeyEventArgs& Event);
+	void DispatchPendingGuideInput();
+	void ResetHint();
 	bool IsTeachingRoll(const AActor* Player) const;
 	bool IsFinishingTutorial() const { return Lesson == EKnightLesson::Saving; }
 	AknightMonsterCharacterBase* GetTrainerMonster() const;
@@ -57,7 +61,8 @@ private:
 	UFUNCTION() void HandlePracticeAttack(TSubclassOf<UGameplayAbility> AttackClass);
 	void SetHint(EKnightCombatHint Hint);
 	void TickHint(float RealDelta);
-	void ResetHint();
+	bool RetainGuidePause() const { return false; }
+	void ReleaseGuidePause();
 	void OnPlayerAbilityCommitted(UGameplayAbility* Ability);
 	UFUNCTION() void HandleAttackEnded(TSubclassOf<UGameplayAbility> AttackClass, bool bParried);
 	UFUNCTION() void HandleRage();
@@ -100,6 +105,10 @@ private:
 	bool bRollGuideShown = false;
 	float HintAge = 0.f;
 	float FocusAmount = 0.f;
+	double GuideStartedAt = 0.;
+	bool bOwnsGuidePause = false;
+	bool bOwnsTrainerHold = false;
+	bool bGuideInputPending = false;
 	TOptional<float> PreviousCinematicSpeed;
 	bool bGuardGuideShown = false;
 	bool bGroggyGuideShown = false;
