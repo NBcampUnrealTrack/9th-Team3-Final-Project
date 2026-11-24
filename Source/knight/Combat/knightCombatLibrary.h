@@ -103,6 +103,16 @@ public:
 		FVector& OutGround, bool& bOutUnderWater, float& OutSurfaceZ);
 
 	/**
+	 * 보이지 않는 막이(투명 외곽벽, 레이드 게이트 벽, 블로킹 볼륨)에 맞은 결과인지. 액터가 숨었거나 컴포넌트가 게임에서 숨었거나 안 보이면 true.
+	 * 오브젝트 타입 트레이스는 채널 응답과 상관없이 이런 막이도 맞히므로, 보이는 지형만 찾을 때 이것으로 거른다.
+	 */
+	static bool IsInvisibleBlocker(const FHitResult& Hit);
+
+	/** Start에서 End로 WorldStatic을 쏴 보이지 않는 막이를 건너뛴 첫 보이는 지형을 찾는다. */
+	static bool TraceVisibleWorldStatic(const UWorld* World, const FVector& Start, const FVector& End, const FCollisionQueryParams& Params,
+		FHitResult& OutHit);
+
+	/**
 	 * 물속 땅을 세게 찍었을 때 수면 연출: Location(수면 높이) 둘레에 큰 물보라를 고리로 내고 물결을 퍼뜨린다.
 	 * Strength 0~1(약하게 ~ 세게)로 크기를 바꾼다. 흙먼지 대신 쓴다. 이펙트는 물결 설정의 무거운·가벼운 물보라.
 	 */

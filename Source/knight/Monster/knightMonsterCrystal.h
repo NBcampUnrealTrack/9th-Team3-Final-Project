@@ -332,6 +332,25 @@ struct KNIGHT_API FknightThrownRockImpact
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact", meta=(ClampMin=0, Units="cm"))
 	float EmbedDepth = 80.f;
 
+	/** 날아가다 맞은 면이 이보다 덜 위를 보면(법선 Z) 바닥이 아니라 벽으로 본다. 0.5 = 60도보다 가파르면 벽. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Wall", meta=(ClampMin=0, ClampMax=1))
+	float MinEmbedFloorNormalZ = 0.5f;
+
+	/**
+	 * 벽(투명 외곽벽, 게이트, 가파른 암벽, 돌출부 아랫면)에 막히면 벽에서 엄폐 반경 + 이만큼 떨어진 자리까지만 날아간 뒤
+	 * 그 아래 보이는 바닥으로 떨어져 박힌다. 아래에 바닥이 없으면 부서진다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Wall", meta=(ClampMin=0, Units="cm"))
+	float WallDropClearance = 40.f;
+
+	/** 벽 앞에서 바닥을 찾는 최대 깊이. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Wall", meta=(ClampMin=100, Units="cm"))
+	float MaxWallDropHeight = 4000.f;
+
+	/** 벽 앞에서 바닥까지 떨어지는 속도. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Wall", meta=(ClampMin=100, Units="cm/s"))
+	float WallDropSpeed = 3500.f;
+
 	/** 착지 지점이 이미 서 있는 바위와 겹치면 박히지 않고 부서진다(판정은 그대로). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact")
 	bool bShatterOnRock = true;
@@ -462,7 +481,10 @@ struct KNIGHT_API FknightThrownRockImpact
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact", meta=(ClampMin=0.01))
 	float BodyHitEffectScale = 1.f;
 
-	/** 박힌 자리 바닥 균열 데칼. CrackTime 동안 머티리얼의 DecalLifetimeOpacity가 1 → 0으로 줄어드는 것을 진행 시계로 쓴다. */
+	/**
+	 * 박힌 자리 바닥 균열 데칼(바닥 기울기에 맞춰 투영). CrackTime 동안 머티리얼의 DecalLifetimeOpacity가 1 → 0으로 줄어드는 것을
+	 * 진행 시계로 쓴다. 잔광·유지·페이드 구간은 머티리얼 파라미터로 나눈다.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Crack")
 	TObjectPtr<UMaterialInterface> CrackDecal;
 
@@ -472,8 +494,13 @@ struct KNIGHT_API FknightThrownRockImpact
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Crack", meta=(ClampMin=0, Units="s"))
 	float CrackTime = 3.f;
 
+	/** 균열·파인 자국 데칼을 바닥면 앞뒤로 투영하는 깊이. 깊으면 옆 바위·벽에도 묻는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Crack", meta=(ClampMin=10, Units="cm"))
+	float DecalProjectionDepth = 250.f;
+
 	/**
-	 * 박힌 자리에 까는 파인 자국 데칼(바위가 남아 있는 동안 유지). 바위가 부서지거나 사라질 때 CraterFadeTime 동안 사라진다
+	 * 박힌 자리에 까는 파인 자국 데칼(바위가 남아 있는 동안 유지, 바닥 기울기에 맞춰 투영). CraterMesh가 있으면 메시가 바닥에 맞지 않을 때만
+	 * (굴곡, 벽, 경사) 메시 대신 깐다. 바위가 부서지거나 사라질 때 CraterFadeTime 동안 사라진다
 	 * (머티리얼은 DecalLifetimeOpacity를 불투명도에 곱한다). 날아온 방향으로 CraterStretch배 길쭉하다.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Crater")
@@ -508,6 +535,13 @@ struct KNIGHT_API FknightThrownRockImpact
 	/** 바닥 평면에서 이만큼 묻는다(바닥이 울퉁불퉁해도 가장자리가 뜨지 않게). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Crater", meta=(ClampMin=0, Units="cm"))
 	float CraterSink = 6.f;
+
+	/**
+	 * 크레이터 메시 자리의 바닥이 평면에서 이보다 더 벗어나면(턱, 패인 곳) 메시는 뜨거나 파묻히므로 CraterDecal을 대신 깐다.
+	 * 둘레 두 겹 고리 16점으로 잰다. 벽·가파른 면에 닿거나 바닥을 못 찾아도 데칼로 바꾼다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Crater", meta=(ClampMin=0, Units="cm"))
+	float CraterMeshMaxGap = 25.f;
 
 	/** 박힌 뒤 바위를 붙들던 기운이 빠져나가는 이펙트(마법 풀림). 바위 가운데에서 한 번 터뜨린다. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Impact|Release")
@@ -879,12 +913,22 @@ private:
 	void UpdateMaterial();
 
 	/** 던진 바위: 뭉치기(조각이 날아와 맞물림) → 조준(타깃 쪽으로 돌며 흔들림) → 날아가기 → 박히기. */
-	enum class EThrowPhase : uint8 { None, Forming, Aiming, Flying, Settling };
+	/** Dropping: 벽에 막혀 멈춘 자리에서 아래 바닥으로 떨어지는 중. */
+	enum class EThrowPhase : uint8 { None, Forming, Aiming, Flying, Dropping, Settling };
+	/** 날아간 끝에서 할 일. 바닥이면 박히고, 벽 앞이면 아래 바닥으로 떨어지거나(바닥이 없으면) 부서진다. */
+	enum class EThrowEnd : uint8 { Land, Drop, Crumble };
 	/** 던지기 단계를 진행한다. 진행 중이면 true. */
 	bool UpdateThrow(float DeltaSeconds);
 	void UpdateForming(float DeltaSeconds);
 	void FinishForming();
 	void UpdateFlight(float DeltaSeconds);
+	void UpdateDrop(float DeltaSeconds);
+	/** 크레이터 메시를 깔 바닥이 고른지 잰다. 고르면 그 평면의 위쪽과 놓을 자리를 준다. */
+	bool FitCraterMesh(const FVector& Forward, FVector& OutUp, FVector& OutLocation) const;
+	/** 날아가는 길에 처음 맞는 면을 보고 날아갈 끝(ThrowTarget)과 끝에서 할 일을 정한다. */
+	void ResolveThrowEnd(const FVector& Center, const FVector& Direction, const FVector& Aim);
+	/** 가는 길에 서 있는 바위에 막혔으면 부딪혀 부수고 true. */
+	bool StrikeRockInPath(const FVector& PreviousCenter, const FVector& Center, float CenterHeight);
 	void Land();
 	void StopThrowAudio();
 	void StopFormEffects();
@@ -905,6 +949,13 @@ private:
 	FVector ThrowStart = FVector::ZeroVector;
 	FVector ThrowTarget = FVector::ZeroVector;
 	FVector ThrowDirection = FVector::ForwardVector;
+	EThrowEnd ThrowEnd = EThrowEnd::Land;
+	/** 박힐 바닥의 법선. 균열 데칼을 바닥 기울기에 맞춰 투영한다. */
+	FVector LandNormal = FVector::UpVector;
+	/** 벽 앞에서 떨어질 때 닿을 바닥 지점. */
+	FVector DropFloor = FVector::ZeroVector;
+	FVector DropStart = FVector::ZeroVector;
+	FQuat DropStartRotation = FQuat::Identity;
 	float TrailDistance = 0.f;
 	/** 0보다 크면 발사 직전 섬광 중(Prime이 차오름). */
 	float FlashTime = 0.f;

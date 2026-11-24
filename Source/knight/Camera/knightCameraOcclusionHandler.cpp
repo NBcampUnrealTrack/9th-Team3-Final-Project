@@ -1,6 +1,7 @@
 #include "Camera/knightCameraOcclusionHandler.h"
 
 #include "Camera/knightCameraFadeHandler.h"
+#include "Combat/knightCombatLibrary.h"
 #include "CollisionQueryParams.h"
 #include "Components/PrimitiveComponent.h"
 #include "Engine/World.h"
@@ -44,7 +45,7 @@ FVector UknightCameraOcclusionHandler::ResolveCameraLocation(const AActor* ViewO
 			return true;
 		}
 		const UPrimitiveComponent* const Component = Hit.GetComponent();
-		const bool bInvisible = (Actor && Actor->IsHidden()) || (Component && (Component->bHiddenInGame || !Component->IsVisible()));
+		const bool bInvisible = UknightCombatLibrary::IsInvisibleBlocker(Hit);
 		// 바위 경계를 따라 둘러친 투명벽처럼 막으라고 표시한 것은 보이지 않아도 카메라를 당긴다.
 		// 무시하면 카메라가 투명벽을 지나 충돌이 메시보다 작은 바위 속까지 들어갔다.
 		const bool bMarkedBlocker = !InvisibleBlockTag.IsNone()
