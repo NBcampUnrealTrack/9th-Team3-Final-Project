@@ -24,6 +24,7 @@
 namespace knightMonsterGlide
 {
 	constexpr float TickInterval = 1.f / 60.f;
+	constexpr float MinAimTime = 0.1f;
 	constexpr int32 MaxTicks = 100000;
 }
 
@@ -153,7 +154,8 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 			if (HomingMaxSpeed > 0.f)
 			{
 				// 남은 시간에 꼬리 끝(몸 앞 TailReach)이 겨눈 곳에 닿는 속도.
-				GlideSpeed = FMath::Clamp((static_cast<float>(ToAim.Size2D()) - CurrentStrike.Reach) / Remaining, HomingMinSpeed, FMath::Max(HomingMinSpeed, HomingMaxSpeed));
+				const float MinSpeed = bShortApproach ? -HomingMaxSpeed : HomingMinSpeed;
+				GlideSpeed = FMath::Clamp((static_cast<float>(ToAim.Size2D()) - CurrentStrike.Reach) / Remaining, MinSpeed, FMath::Max(HomingMinSpeed, HomingMaxSpeed));
 			}
 			SetGlideVelocity(GlideDirection * GlideSpeed);
 		}
@@ -161,6 +163,17 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 		if (PhaseTime >= CurrentStrike.HitStartTime && PhaseTime <= CurrentStrike.HitEndTime)
 		{
 			ApplyHits();
+			if (!IsActive())
+			{
+				return;
+			}
+		}
+		if (bShortApproach && PhaseTime >= Stab)
+		{
+			// 간격을 벌리는 이동은 찌르는 순간까지다. 이후에는 기존처럼 앞으로 지나간다.
+			bShortApproach = false;
+			GlideSpeed = FMath::Max(GlideSpeed, MinGlideSpeed);
+			SetGlideVelocity(GlideDirection * GlideSpeed);
 		}
 		if (PhaseTime >= StrikeEndTime)
 		{
@@ -239,11 +252,20 @@ void UknightGameplayAbility_MonsterGlideAttack::StartStrike()
 	{
 		const FVector ToTarget = Target->GetActorLocation() - Monster->GetActorLocation();
 		Direction = ToTarget.GetSafeNormal2D(UE_SMALL_NUMBER, Direction);
-		Travel = FMath::Max(0.f, static_cast<float>(ToTarget.Size2D()) - CurrentStrike.Reach);
+		Travel = static_cast<float>(ToTarget.Size2D()) - CurrentStrike.Reach;
 	}
-	const float Speed = FMath::Max(Travel / Stab, MinGlideSpeed);
+	const float ForwardTravel = FMath::Max(Travel, 0.f);
+	float Speed = FMath::Max(ForwardTravel / Stab, MinGlideSpeed);
 	// 최소 속도로 날면 일찍 도착하므로 그만큼 몽타주 앞부분을 건너뛴다. 판정 시각은 몽타주 시간 그대로다.
-	const float StartPosition = FMath::Clamp(Stab - Travel / Speed, 0.f, Stab);
+	float StartPosition = FMath::Clamp(Stab - ForwardTravel / FMath::Max(Speed, UE_SMALL_NUMBER), 0.f, Stab);
+	const float LatestAimStart = FMath::Max(0.f, FMath::Min(Stab - HomingLockTime, CurrentStrike.HitStartTime) - knightMonsterGlide::MinAimTime);
+	bShortApproach = Target && bDarkenView && HomingTurnRate > 0.f && HomingMaxSpeed > 0.f && StartPosition > LatestAimStart;
+	if (bShortApproach)
+	{
+		// 조준 고정과 활성 프레임을 건너뛰지 않는다. 이미 꼬리 사거리 안이면 찌르기 전까지 간격을 벌린다.
+		StartPosition = LatestAimStart;
+		Speed = FMath::Clamp(Travel / FMath::Max(Stab - StartPosition, knightMonsterGlide::TickInterval), -HomingMaxSpeed, HomingMaxSpeed);
+	}
 	PhaseTime = StartPosition;
 	StrikeStartTime = StartPosition;
 	Monster->SetActorRotation(Direction.Rotation());
@@ -254,7 +276,8 @@ void UknightGameplayAbility_MonsterGlideAttack::StartStrike()
 		StrikeTask->ReadyForActivation();
 	}
 	// 마지막이 아니면 타깃 너머 RepassDistance까지 지나간다(찌르는 순간 몸은 타깃 Reach 앞).
-	const float AfterStab = StrikesLeft > 1 ? (CurrentStrike.Reach + RepassDistance) / Speed : PassTime;
+	const float PassSpeed = FMath::Max3(Speed, MinGlideSpeed, UE_KINDA_SMALL_NUMBER);
+	const float AfterStab = StrikesLeft > 1 ? (CurrentStrike.Reach + RepassDistance) / PassSpeed : PassTime;
 	StrikeEndTime = Stab + AfterStab;
 	GlideDirection = Direction;
 	GlideSpeed = Speed;

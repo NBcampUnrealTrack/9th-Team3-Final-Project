@@ -314,6 +314,8 @@ private:
 	int32 StrikeIndex = 0;
 	FknightMonsterGlideStrike CurrentStrike;
 	bool bLandingCueLocked = false;
+	/** 시작 거리가 짧아 찌르기 전 접근 속도의 하한을 풀어 둔 상태. */
+	bool bShortApproach = false;
 	/** 이번 찌르기를 시작한 몽타주 위치(앞부분을 건너뛰면 0보다 크다). */
 	float StrikeStartTime = 0.f;
 	/** 이번 찌르기가 끝나는 시각(StrikeMontage 초). */
