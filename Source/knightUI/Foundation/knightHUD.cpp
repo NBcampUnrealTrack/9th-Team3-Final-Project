@@ -151,13 +151,11 @@ void AknightHUD::OpenRaidResult()
 	APlayerController* const PC = GetOwningPlayerController();
 	const ULocalPlayer* const LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
 	UknightUISubsystem* const UI = LocalPlayer ? LocalPlayer->GetSubsystem<UknightUISubsystem>() : nullptr;
-	if (!UI || !UI->GetLayout())
+	UknightPrimaryGameLayout* const Layout = UI ? UI->GetLayout() : nullptr;
+	UCommonActivatableWidgetContainerBase* const MenuLayer = Layout ? Layout->GetLayer(knightUIGameplayTags::UI_Layer_Menu) : nullptr;
+	if (!MenuLayer)
 	{
 		return;
-	}
-	if (UCommonActivatableWidget* const Menu = PauseMenu.Get())
-	{
-		Menu->DeactivateWidget();
 	}
 	if (UClass* const ScreenClass = GetDefault<UknightUISettings>()->RaidResultScreenClass.LoadSynchronous())
 	{
@@ -170,20 +168,29 @@ void AknightHUD::OpenRaidResult()
 		}
 		// 첫 사망 때 멈춤을 확인하려고 여는 데 걸린 시간을 남긴다.
 		const double StartSeconds = FPlatformTime::Seconds();
-		RaidResult = UI->PushWidgetToLayer(knightUIGameplayTags::UI_Layer_Menu, ScreenClass);
+		// The result owns its entrance. A second fade on the CommonUI stack would stay
+		// visible after skipping the report's reveal and would block early pointer input.
+		const float MenuTransitionDuration = MenuLayer->GetTransitionDuration();
+		MenuLayer->SetTransitionDuration(0.f);
+		if (UCommonActivatableWidget* const Menu = PauseMenu.Get())
+		{
+			Menu->DeactivateWidget();
+		}
+		RaidResult = MenuLayer->AddWidget(ScreenClass);
+		MenuLayer->SetTransitionDuration(MenuTransitionDuration);
 		UE_LOG(LogknightUI, Log, TEXT("Raid result screen opened in %.0f ms."), (FPlatformTime::Seconds() - StartSeconds) * 1000.0);
 		if (UCommonActivatableWidget* const Screen = RaidResult.Get())
 		{
-			if (UknightRaidResultScreen* const ResultScreen = Cast<UknightRaidResultScreen>(Screen); ResultScreen && FailWorldTime >= 0.0)
+			if (UknightRaidResultScreen* const ResultScreen = Cast<UknightRaidResultScreen>(Screen))
 			{
-				ResultScreen->SetReturnStartTime(FailWorldTime);
+				ResultScreen->SetFinishBanner(FinishBanner.Get());
+				if (FailWorldTime >= 0.0)
+				{
+					ResultScreen->SetReturnStartTime(FailWorldTime);
+				}
 			}
 			// 판독 창은 결과 화면의 제목으로 남았다가 같이 닫힌다.
 			Screen->OnDeactivated().AddUObject(this, &ThisClass::RemoveFinishBanner);
-		}
-		if (FinishBanner)
-		{
-			FinishBanner->BeginRise();
 		}
 	}
 	else

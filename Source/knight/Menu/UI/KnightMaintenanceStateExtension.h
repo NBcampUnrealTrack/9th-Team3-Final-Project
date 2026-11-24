@@ -21,6 +21,7 @@ public:
 	static void SetCraftLocked(UCommonButtonBase* Button, bool bLocked);
 	static void NavigationFocus(UCommonButtonBase* Button);
 	static void PulsePress(UCommonButtonBase* Button);
+	static void PulseResultFrame(UCommonButtonBase* Button);
 	/** Socket artwork is layered over the button by its owning screen. */
 	static void SetAdditionalPressContent(UCommonButtonBase* Button, UWidget* Content);
 	bool IsEquipped() const { return bEquipped; }
@@ -38,6 +39,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> EquippedLabel;
 	bool bEquipped = false;
 	float FrameHighlight = 0.f;
+	float ResultTimeLeft = 0.f;
 	float PressTimeLeft = 0.f;
 	float PressOffset = 0.f;
 };

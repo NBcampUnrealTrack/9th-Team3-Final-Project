@@ -69,7 +69,7 @@ namespace
 		static const TArray<FBriefingPage> Pages = {
 			{TEXT("LightCombo"), LOCTEXT("AttackPage", "공격"),
 				LOCTEXT("LightHeading", "약공격"), {InputTag_Attack_Primary, LOCTEXT("LightControl", "연속 입력으로 콤보")},
-				LOCTEXT("HeavyHeading", "강공격"), {InputTag_Attack_Secondary, LOCTEXT("HeavyControl", "길게 눌러 차지, 떼면 강공격")},
+				LOCTEXT("HeavyHeading", "강공격"), {InputTag_Attack_Secondary, LOCTEXT("HeavyHoldControl", "길게 누르기 · 차지 후 떼면 강공격")},
 				FText::GetEmpty()},
 			{TEXT("Counter"), LOCTEXT("CounterPage", "반격과 수리"),
 				LOCTEXT("CounterHeading", "패링 반격"), {InputTag_Attack_Primary, LOCTEXT("CounterControl", "퍼펙트 가드 직후 입력해 반격")},

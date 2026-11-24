@@ -6,6 +6,7 @@
 #include "FieldNotificationId.h"
 #include "knightHUDPlayerStatus.generated.h"
 
+class APawn;
 class UCommonTextBlock;
 class UProgressBar;
 class UknightVM_PlayerStatus;
@@ -26,6 +27,8 @@ class KNIGHTUI_API UknightHUDPlayerStatus : public UUserWidget
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect,
+		FSlateWindowElementList& Out, int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled) const override;
 
 	UPROPERTY(BlueprintReadOnly, Category="Knight|HUD", meta=(BindWidgetOptional))
 	TObjectPtr<UProgressBar> Bar_Health;
@@ -72,7 +75,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Colors")
 	FLinearColor OverheatColor = FLinearColor(FColor(0xFF, 0x7A, 0x1A));
 
-	/** Health fraction at or below which the health bar turns red and pulses. */
+	/** Health fraction at or below which the health bar turns red and its warning frame pulses. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0, ClampMax=1))
 	float LowHealthThreshold = 0.3f;
 
@@ -81,7 +84,7 @@ protected:
 	float LowBoostThreshold = 0.2f;
 
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0, Units="s"))
-	float GhostHoldTime = 0.5f;
+	float GhostHoldTime = 0.25f;
 
 	/** Time for the ghost bar to drain the whole bar; smaller hits drain proportionally faster. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0.01, Units="s"))
@@ -95,18 +98,27 @@ protected:
 	float PulseMinOpacity = 0.45f;
 
 private:
+	friend struct FKnightRaidHUDFeedbackCheck;
+
 	void HandleViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId);
-	void Refresh(bool bSnapGhost);
+	void Refresh(bool bSnapHealth);
 	void UpdateTicker();
 	bool TickAnimation(float DeltaTime);
 	void ApplyAnimation(float DeltaTime);
 	bool NeedsTick() const;
 
 	TWeakObjectPtr<UknightVM_PlayerStatus> ViewModel;
+	TWeakObjectPtr<APawn> HealthPawn;
 
 	float HealthPercent = 0.f;
+	float MaxHealth = 0.f;
+	float DisplayedHealth = 0.f;
+	float DamageStartHealth = 0.f;
+	float DamageElapsed = 0.f;
 	float GhostPercent = 0.f;
 	float GhostHoldLeft = 0.f;
+	float RecoveryStartHealth = 0.f;
+	float RecoveryTimeLeft = 0.f;
 	float PulseTime = 0.f;
 	bool bLowHealth = false;
 	bool bOverheated = false;

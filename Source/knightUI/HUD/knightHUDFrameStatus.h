@@ -2,9 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Character/knightPartHealthComponent.h"
+#include "Containers/Ticker.h"
 #include "FieldNotificationId.h"
 #include "knightHUDFrameStatus.generated.h"
 
+class APawn;
 class UImage;
 class UProgressBar;
 class UknightVM_PlayerStatus;
@@ -57,9 +60,17 @@ protected:
 	float DamagedThreshold = 0.3f;
 
 private:
+	friend struct FKnightRaidHUDFeedbackCheck;
+
 	void HandleViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId);
 	void Refresh();
-	FLinearColor GetPartColor(bool bBroken, float HealthPercent) const;
+	void RefreshPartColors();
+	void StartPartFlash(EknightBodyPart Part);
+	bool TickPartFlash(float DeltaTime);
 
 	TWeakObjectPtr<UknightVM_PlayerStatus> ViewModel;
+	TWeakObjectPtr<APawn> HitPawn;
+	FDelegateHandle HitHandle;
+	FTSTicker::FDelegateHandle HitTicker;
+	float PartFlashLeft[knightPartHealth::PartCount] = {};
 };
