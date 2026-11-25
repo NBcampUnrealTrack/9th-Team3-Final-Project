@@ -1,6 +1,9 @@
 #include "knightMonsterFXBuilder.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Engine/StaticMesh.h"
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
 #include "NiagaraDecalRendererProperties.h"
@@ -13,6 +16,9 @@
 #include "Stateless/Modules/NiagaraStatelessModule_DecalAttributes.h"
 #include "Stateless/Modules/NiagaraStatelessModule_Drag.h"
 #include "Stateless/Modules/NiagaraStatelessModule_InitializeParticle.h"
+#include "Stateless/Modules/NiagaraStatelessModule_InitialMeshOrientation.h"
+#include "Stateless/Modules/NiagaraStatelessModule_MeshIndex.h"
+#include "Stateless/Modules/NiagaraStatelessModule_MeshRotationRate.h"
 #include "Stateless/Modules/NiagaraStatelessModule_ScaleColor.h"
 #include "Stateless/Modules/NiagaraStatelessModule_ScaleMeshSize.h"
 #include "Stateless/Modules/NiagaraStatelessModule_ScaleSpriteSize.h"
@@ -2043,6 +2049,62 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildAttackWarningGlintSystem(const FSt
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Spread), FVector(Spread), Burst);
 }
 
+UNiagaraSystem* UknightMonsterFXBuilder::BuildHitSurfaceSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial,
+	UMaterialInterface* ChipMaterial, FLinearColor GlowColor, FLinearColor ChipColor, int32 GlowCount, int32 ChipCount, float Speed, float ChipSize,
+	int32 LingerCount, float LingerLife, bool bTwinkle)
+{
+	using namespace knightMonsterFX;
+	if (!GlowMaterial && !ChipMaterial)
+	{
+		return nullptr;
+	}
+	// 0.05초 동안 한꺼번에 나온다. 개수 = 생성률 x 시간.
+	const float Burst = 0.05f;
+
+	// 빛줄기: 맞은 면에서 원뿔로 빠르게 튀고 짧게 사라지는 가는 선(속도 방향으로 늘인다). 조금 떨어진다.
+	FSpriteLayer Glow{ TEXT("Glow"), GlowCount > 0 ? GlowMaterial : nullptr, GlowCount / Burst, {0.12f, 0.26f}, {3.f, 18.f}, {6.f, 46.f},
+		{0.f, 0.f}, 0.f, -1400.f, 3.f, 0.f, 0.f,
+		{ {0.f, 6.f}, {0.4f, 3.f}, {1.f, 1.f} }, { {0.f, 1.f}, {0.6f, 0.8f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.35f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 2 };
+	Glow.SpawnRadius = 6.f;
+	Glow.bUseVelocity = true;
+	Glow.VelocityMin = FVector3f(-Speed * 0.9f, -Speed * 0.9f, Speed * 0.35f);
+	Glow.VelocityMax = FVector3f(Speed * 0.9f, Speed * 0.9f, Speed * 1.6f);
+	Glow.Tint = GlowColor;
+
+	// 조각: 더 느리게 튀어 포물선으로 떨어지며 돈다. 끝에서 흐려진다.
+	FSpriteLayer Chips{ TEXT("Chips"), ChipCount > 0 ? ChipMaterial : nullptr, ChipCount / Burst, {0.35f, 0.6f}, {ChipSize * 0.6f, ChipSize * 0.6f},
+		{ChipSize * 1.4f, ChipSize * 1.4f}, {0.f, 0.f}, 0.f, -2200.f, 1.2f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 1.f}, {0.7f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.8f} },
+		ENiagaraSpriteAlignment::Unaligned, 1 };
+	Chips.SpawnRadius = 8.f;
+	Chips.bUseVelocity = true;
+	Chips.VelocityMin = FVector3f(-Speed * 0.5f, -Speed * 0.5f, Speed * 0.3f);
+	Chips.VelocityMax = FVector3f(Speed * 0.5f, Speed * 0.5f, Speed * 0.9f);
+	Chips.Tint = ChipColor;
+
+	// 남는 빛: 맞은 자리 둘레에서 천천히 흩어지며 떨어지는 작은 알갱이. 순간 섬광이 사라진 뒤에도 어느 재질을 쳤는지 남는다.
+	// 깜빡임(bTwinkle)은 알파를 몇 번 오르내려 반짝이게 한다(결정 가루).
+	TArray<TPair<float, float>> LingerAlpha = { {0.f, 0.f}, {0.06f, 1.f}, {0.7f, 0.7f}, {1.f, 0.f} };
+	if (bTwinkle)
+	{
+		LingerAlpha = { {0.f, 0.f}, {0.06f, 1.f}, {0.2f, 0.25f}, {0.32f, 1.f}, {0.46f, 0.2f}, {0.6f, 0.9f}, {0.78f, 0.15f}, {1.f, 0.f} };
+	}
+	FSpriteLayer Linger{ TEXT("Linger"), LingerCount > 0 ? GlowMaterial : nullptr, LingerCount / Burst, {LingerLife * 0.7f, LingerLife * 1.2f},
+		{8.f, 8.f}, {16.f, 16.f}, {0.f, 0.f}, 0.f, bTwinkle ? -60.f : -260.f, 2.5f, bTwinkle ? 60.f : 0.f, 0.02f,
+		{ {0.f, 7.f}, {0.5f, 5.f}, {1.f, 2.5f} }, LingerAlpha, { {0.f, 1.f}, {1.f, 0.7f} },
+		ENiagaraSpriteAlignment::Unaligned, 3 };
+	Linger.SpawnRadius = 28.f;
+	Linger.bUseVelocity = true;
+	Linger.VelocityMin = FVector3f(-160.f, -160.f, bTwinkle ? 20.f : 0.f);
+	Linger.VelocityMax = FVector3f(160.f, 160.f, bTwinkle ? 140.f : 120.f);
+	Linger.Tint = GlowColor;
+
+	const FSpriteLayer Layers[] = { Chips, Glow, Linger };
+	const float Margin = Speed + 300.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -Margin), FVector(Margin), Burst);
+}
+
 UNiagaraSystem* UknightMonsterFXBuilder::BuildAttackWarningEmberSystem(const FString& PackagePath, UMaterialInterface* EmberMaterial, float Radius)
 {
 	using namespace knightMonsterFX;
@@ -3644,4 +3706,248 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildShockwaveSystem(const FString& Pac
 		Emitter->PostEditChange();
 	}
 	return Finish(System, bCreated);
+}
+
+UStaticMesh* UknightMonsterFXBuilder::BuildScaleChipMesh(const FString& PackagePath, int32 Shape, float Length)
+{
+	constexpr int32 Segments = 14;
+	const float Half = Length * 0.5f;
+
+	// 외곽선(뿌리 -X, 끝 +X). 끝으로 갈수록 폭이 좁아지고, 깨진형은 끝 쪽 점을 번갈아 안으로 물려 이가 빠진 모서리를 만든다.
+	TArray<FVector2f> Outline;
+	for (int32 Index = 0; Index < Segments; ++Index)
+	{
+		const float Angle = 2.f * PI * Index / Segments;
+		float X = FMath::Cos(Angle);
+		float Y = FMath::Sin(Angle) * (Shape == 1 ? 0.5f : 0.78f);
+		if (X > 0.f)
+		{
+			Y *= 1.f - (Shape == 1 ? 0.75f : 0.55f) * FMath::Pow(X, 1.4f);
+		}
+		if (Shape == 2 && X > 0.1f)
+		{
+			const float Bite = Index % 2 == 0 ? 0.7f : 0.95f;
+			X *= Bite;
+			Y *= Bite;
+		}
+		Outline.Add(FVector2f(X * Half, Y * Half));
+	}
+
+	// 높이: 폭 방향으로 위로 볼록(가운데가 높음), 가운데 낮은 용골. 두께는 뿌리가 두껍고 끝으로 얇아진다.
+	const float WidthRef = Half * 0.8f;
+	auto Height = [&](const FVector2f& P)
+	{
+		const float Across = FMath::Clamp(1.f - FMath::Square(P.Y / WidthRef), 0.f, 1.f);
+		const float Along = 0.6f + 0.4f * (1.f - FMath::Abs(P.X) / Half);
+		const float Keel = FMath::Max(0.f, 1.f - FMath::Abs(P.Y) / (0.18f * Half));
+		return Length * (0.12f * Across * Along + 0.04f * Keel);
+	};
+	auto Thickness = [&](const FVector2f& P)
+	{
+		const float Tip = FMath::Clamp((P.X / Half + 1.f) * 0.5f, 0.f, 1.f);
+		return Length * (0.07f - 0.045f * Tip);
+	};
+
+	FMeshDescription Description;
+	FStaticMeshAttributes Attributes(Description);
+	Attributes.Register();
+	TVertexAttributesRef<FVector3f> Positions = Attributes.GetVertexPositions();
+	TVertexInstanceAttributesRef<FVector2f> UVs = Attributes.GetVertexInstanceUVs();
+	TVertexInstanceAttributesRef<FVector4f> Colors = Attributes.GetVertexInstanceColors();
+	UVs.SetNumChannels(1);
+	const FPolygonGroupID Group = Description.CreatePolygonGroup();
+	Attributes.GetPolygonGroupMaterialSlotNames()[Group] = TEXT("Chip");
+
+	// 윗면·아랫면·옆면은 정점을 따로 둬서 면 사이 모서리가 딱딱하게(법선이 섞이지 않게) 보이게 한다.
+	struct FPoint
+	{
+		FVertexID Vertex;
+		FVector3f Position;
+		FVector4f Color;
+	};
+	auto MakePoint = [&](const FVector3f& Position, const FVector4f& Color)
+	{
+		const FVertexID Vertex = Description.CreateVertex();
+		Positions[Vertex] = Position;
+		return FPoint{ Vertex, Position, Color };
+	};
+	auto AddTriangle = [&](const FPoint& A, const FPoint& B, const FPoint& C)
+	{
+		TArray<FVertexInstanceID, TInlineAllocator<3>> Instances;
+		for (const FPoint* const Point : { &A, &B, &C })
+		{
+			const FVertexInstanceID Instance = Description.CreateVertexInstance(Point->Vertex);
+			UVs.Set(Instance, 0, FVector2f(Point->Position.X / Length + 0.5f, Point->Position.Y / Length + 0.5f));
+			Colors[Instance] = Point->Color;
+			Instances.Add(Instance);
+		}
+		Description.CreateTriangle(Group, Instances);
+	};
+	auto Top = [&](const FVector2f& P) { return FVector3f(P.X, P.Y, Height(P) + Thickness(P) * 0.5f); };
+	auto Bottom = [&](const FVector2f& P) { return FVector3f(P.X, P.Y, Height(P) - Thickness(P) * 0.5f); };
+
+	// 윗면: 가운데 점, 중간 고리(0.55), 외곽선. 정점 색 R은 가장자리로 갈수록 1, G는 아랫면(속살) 1, 옆면 0.5.
+	const FPoint TopCenter = MakePoint(Top(FVector2f::ZeroVector), FVector4f(0.f, 0.f, 0.f, 1.f));
+	TArray<FPoint> TopMid, TopEdge, BottomEdge, SideTop, SideBottom;
+	for (const FVector2f& P : Outline)
+	{
+		TopMid.Add(MakePoint(Top(P * 0.55f), FVector4f(0.3f, 0.f, 0.f, 1.f)));
+		TopEdge.Add(MakePoint(Top(P), FVector4f(1.f, 0.f, 0.f, 1.f)));
+		BottomEdge.Add(MakePoint(Bottom(P), FVector4f(0.f, 1.f, 0.f, 1.f)));
+		SideTop.Add(MakePoint(Top(P), FVector4f(1.f, 0.5f, 0.f, 1.f)));
+		SideBottom.Add(MakePoint(Bottom(P), FVector4f(1.f, 0.5f, 0.f, 1.f)));
+	}
+	const FPoint BottomCenter = MakePoint(Bottom(FVector2f::ZeroVector), FVector4f(0.f, 1.f, 0.f, 1.f));
+	for (int32 Index = 0; Index < Segments; ++Index)
+	{
+		const int32 Next = (Index + 1) % Segments;
+		AddTriangle(TopCenter, TopMid[Next], TopMid[Index]);
+		AddTriangle(TopMid[Index], TopMid[Next], TopEdge[Next]);
+		AddTriangle(TopMid[Index], TopEdge[Next], TopEdge[Index]);
+		AddTriangle(BottomCenter, BottomEdge[Index], BottomEdge[Next]);
+		AddTriangle(SideTop[Index], SideTop[Next], SideBottom[Next]);
+		AddTriangle(SideTop[Index], SideBottom[Next], SideBottom[Index]);
+	}
+
+	const FString AssetName = FPackageName::GetLongPackageAssetName(PackagePath);
+	UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(PackagePath + TEXT(".") + AssetName));
+	const bool bCreated = !Mesh;
+	if (!Mesh)
+	{
+		Mesh = NewObject<UStaticMesh>(CreatePackage(*PackagePath), *AssetName, RF_Public | RF_Standalone | RF_Transactional);
+	}
+	Mesh->GetStaticMaterials().Reset();
+	Mesh->GetStaticMaterials().Add(FStaticMaterial(nullptr, TEXT("Chip"), TEXT("Chip")));
+	Mesh->SetNumSourceModels(1);
+	FMeshBuildSettings& Build = Mesh->GetSourceModel(0).BuildSettings;
+	Build.bRecomputeNormals = true;
+	Build.bRecomputeTangents = true;
+	Build.bGenerateLightmapUVs = false;
+	Build.bRemoveDegenerates = true;
+	Mesh->CreateMeshDescription(0, MoveTemp(Description));
+	Mesh->CommitMeshDescription(0);
+	Mesh->Build(true);
+	Mesh->PostEditChange();
+	Mesh->MarkPackageDirty();
+	if (bCreated)
+	{
+		FAssetRegistryModule::AssetCreated(Mesh);
+	}
+	return Mesh;
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildScaleChipSystem(const FString& PackagePath, const TArray<UStaticMesh*>& Meshes,
+	UMaterialInterface* ChipMaterial, UMaterialInterface* DustMaterial, FLinearColor ScaleColor, FLinearColor DustColor, int32 MinCount,
+	int32 MaxCount, float Speed, float ChipScale)
+{
+	using namespace knightMonsterFX;
+	TArray<UStaticMesh*> ValidMeshes;
+	for (UStaticMesh* const Mesh : Meshes)
+	{
+		if (Mesh)
+		{
+			ValidMeshes.Add(Mesh);
+		}
+	}
+	const bool bChips = !ValidMeshes.IsEmpty() && ChipMaterial;
+	if (!bChips && !DustMaterial)
+	{
+		return nullptr;
+	}
+	const float Burst = 0.05f;
+	constexpr float ChipLife = 1.f;
+
+	// 비늘: 자리만 잡고 아래에서 메시 렌더러로 바꾼다. 맞은 면 쪽 원뿔로 튀어 회전하며 떨어진다.
+	FSpriteLayer Layers[2];
+	Layers[0].Name = TEXT("Scales");
+	Layers[0].Material = bChips ? ChipMaterial : nullptr;
+	Layers[0].Rate = 1.f;
+	Layers[0].Life = FVector2f(0.7f, ChipLife);
+	Layers[0].SizeMin = Layers[0].SizeMax = FVector2f(1.f);
+	Layers[0].Rise = -1800.f;
+	Layers[0].Drag = 0.6f;
+	Layers[0].ColorKeys = { {0.f, 1.f}, {1.f, 1.f} };
+	Layers[0].AlphaKeys = { {0.f, 1.f}, {1.f, 1.f} };
+	Layers[0].SizeKeys = { {0.f, 1.f}, {1.f, 1.f} };
+	Layers[0].SpawnRadius = 6.f;
+	Layers[0].bUseVelocity = true;
+	Layers[0].VelocityMin = FVector3f(-Speed * 0.6f, -Speed * 0.6f, Speed * 0.5f);
+	Layers[0].VelocityMax = FVector3f(Speed * 0.6f, Speed * 0.6f, Speed * 1.1f);
+	Layers[0].Tint = ScaleColor;
+	Layers[0].SortOrder = 1;
+
+	// 먼지: 몸 색 가루가 맞은 자리에 1초 남짓 머물며 천천히 퍼진다(순간 섬광이 사라진 뒤에도 몸을 친 것이 남는다).
+	Layers[1].Name = TEXT("Dust");
+	Layers[1].Material = DustMaterial;
+	Layers[1].Rate = 18.f / Burst;
+	Layers[1].Life = FVector2f(1.2f, 1.8f);
+	Layers[1].SizeMin = FVector2f(30.f);
+	Layers[1].SizeMax = FVector2f(70.f);
+	Layers[1].Drag = 4.f;
+	Layers[1].ColorKeys = { {0.f, 1.f}, {1.f, 1.f} };
+	Layers[1].AlphaKeys = { {0.f, 0.f}, {0.08f, 0.75f}, {0.55f, 0.5f}, {1.f, 0.f} };
+	Layers[1].SizeKeys = { {0.f, 0.6f}, {1.f, 2.2f} };
+	Layers[1].SpawnRadius = 10.f;
+	Layers[1].bUseVelocity = true;
+	Layers[1].VelocityMin = FVector3f(-Speed * 0.35f, -Speed * 0.35f, Speed * 0.1f);
+	Layers[1].VelocityMax = FVector3f(Speed * 0.35f, Speed * 0.35f, Speed * 0.5f);
+	Layers[1].Tint = DustColor;
+	Layers[1].SortOrder = 0;
+	Layers[1].OnceDuration = Burst;
+
+	const float Margin = Speed + 400.f;
+	UNiagaraSystem* const System = BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin), FVector(Margin), Burst);
+	if (!System || !bChips)
+	{
+		return System;
+	}
+	UNiagaraStatelessEmitter* const Emitter = System->GetEmitterHandle(0).GetStatelessEmitter();
+	if (!Emitter)
+	{
+		return System;
+	}
+	EnableOnly(*Emitter, { UNiagaraStatelessModule_InitializeParticle::StaticClass(), UNiagaraStatelessModule_ShapeLocation::StaticClass(),
+		UNiagaraStatelessModule_AddVelocity::StaticClass(), UNiagaraStatelessModule_AccelerationForce::StaticClass(),
+		UNiagaraStatelessModule_Drag::StaticClass(), UNiagaraStatelessModule_ScaleColor::StaticClass(),
+		UNiagaraStatelessModule_MeshIndex::StaticClass(), UNiagaraStatelessModule_MeshRotationRate::StaticClass(),
+		UNiagaraStatelessModule_InitialMeshOrientation::StaticClass() });
+	SetBurst(*Emitter, MinCount, MaxCount, ChipLife);
+	if (UNiagaraStatelessModule_InitializeParticle* const Init = Get<UNiagaraStatelessModule_InitializeParticle>(*Emitter))
+	{
+		FNiagaraDistributionRangeVector3& Scale = Init->MeshScaleDistribution;
+		Scale.Mode = ENiagaraDistributionMode::UniformRange;
+		Scale.Min = FVector3f(ChipScale * 0.7f);
+		Scale.Max = FVector3f(ChipScale * 1.3f);
+		Scale.ChannelConstantsAndRanges = { ChipScale * 0.7f, ChipScale * 1.3f };
+	}
+	if (UNiagaraStatelessModule_MeshIndex* const Index = Get<UNiagaraStatelessModule_MeshIndex>(*Emitter))
+	{
+		Index->MeshIndex.Mode = ENiagaraDistributionMode::UniformRange;
+		Index->MeshIndex.Min = 0;
+		Index->MeshIndex.Max = ValidMeshes.Num() - 1;
+	}
+	if (UNiagaraStatelessModule_MeshRotationRate* const Rotation = Get<UNiagaraStatelessModule_MeshRotationRate>(*Emitter))
+	{
+		SetVectorRange(Rotation->RotationRateDistribution, FVector3f(-540.f), FVector3f(540.f));
+	}
+	if (UNiagaraStatelessModule_InitialMeshOrientation* const Orientation = Get<UNiagaraStatelessModule_InitialMeshOrientation>(*Emitter))
+	{
+		Orientation->MeshOrientationMode = ENSMInitialMeshOrientationMode::Random;
+	}
+	SetMeshRenderer(*Emitter, ValidMeshes[0], ChipMaterial);
+	for (UNiagaraRendererProperties* const Renderer : Emitter->GetRenderers())
+	{
+		if (UNiagaraMeshRendererProperties* const MeshRenderer = Cast<UNiagaraMeshRendererProperties>(Renderer))
+		{
+			MeshRenderer->Meshes.SetNum(ValidMeshes.Num());
+			for (int32 MeshIndex = 0; MeshIndex < ValidMeshes.Num(); ++MeshIndex)
+			{
+				MeshRenderer->Meshes[MeshIndex].Mesh = ValidMeshes[MeshIndex];
+			}
+			// 작은 조각이라 그림자는 그리지 않는다(그림자 패스 비용을 아낀다).
+			MeshRenderer->bCastShadows = false;
+		}
+	}
+	Emitter->PostEditChange();
+	return Finish(System, false);
 }

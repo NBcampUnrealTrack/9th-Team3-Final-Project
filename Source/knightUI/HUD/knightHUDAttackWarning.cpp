@@ -1,4 +1,5 @@
 #include "HUD/knightHUDAttackWarning.h"
+#include "knightUI.h"
 
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Camera/PlayerCameraManager.h"
@@ -10,6 +11,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/AudioComponent.h"
 #include "Styling/CoreStyle.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -54,12 +56,66 @@ void UknightHUDAttackWarning::NativeTick(const FGeometry& MyGeometry, float InDe
 	for (const FknightActiveAttackWarning& Warning : Warnings->GetWarnings())
 	{
 		Active.Add(Warning.Id);
-		if (!SeenWarnings.Contains(Warning.Id) && WarningSound)
+		if (SeenWarnings.Contains(Warning.Id))
+		{
+			continue;
+		}
+		if (Warning.bRollOnly && (RollWarningSound3 || RollWarningSound4))
+		{
+			StartRollCue(Warning);
+		}
+		else if (WarningSound)
 		{
 			UGameplayStatics::PlaySound2D(this, WarningSound);
 		}
 	}
+	TickRollCues(InDeltaTime, Active);
 	SeenWarnings = MoveTemp(Active);
+}
+
+void UknightHUDAttackWarning::StartRollCue(const FknightActiveAttackWarning& Warning)
+{
+	// 마지막 삑이 판정 RollCueLead초 전에 울리게 한다. 4번을 다 셀 시간이 있으면 4번, 아니면 3번.
+	const float CueTime = Warning.GetRemaining() - RollCueLead;
+	const bool bUseFour = RollWarningSound4 && (!RollWarningSound3 || CueTime >= RollLastBeepTime4);
+	FRollCue Cue;
+	Cue.WarningId = Warning.Id;
+	Cue.Sound = bUseFour ? RollWarningSound4 : RollWarningSound3;
+	const float LastBeep = bUseFour ? RollLastBeepTime4 : RollLastBeepTime3;
+	// 시간이 모자라면 앞 삑을 건너뛰고 재생한다(마지막 삑보다 뒤로는 건너뛰지 않는다).
+	Cue.Delay = FMath::Max(CueTime - LastBeep, 0.f);
+	Cue.StartTime = FMath::Clamp(LastBeep - CueTime, 0.f, LastBeep);
+	Cue.TimeToHit = Warning.GetRemaining();
+	// 같은 프레임의 TickRollCues가 바로 이어서 대기 시간을 세고, 기다릴 필요가 없으면 곧바로 재생한다.
+	RollCues.Add(Cue);
+}
+
+void UknightHUDAttackWarning::TickRollCues(float DeltaTime, const TSet<int32>& Active)
+{
+	for (int32 Index = RollCues.Num() - 1; Index >= 0; --Index)
+	{
+		FRollCue& Cue = RollCues[Index];
+		Cue.TimeToHit -= DeltaTime;
+		if (!Active.Contains(Cue.WarningId))
+		{
+			// 판정보다 일찍 예고가 사라졌으면 공격이 끊긴 것이다. 남은 삑을 멈춘다. 판정 시각에 끝났으면 마지막 삑 꼬리를 그대로 둔다.
+			UAudioComponent* const Audio = Cue.Audio.Get();
+			if (Audio && Cue.TimeToHit > 0.1f)
+			{
+				Audio->Stop();
+			}
+			RollCues.RemoveAtSwap(Index);
+			continue;
+		}
+		Cue.Delay -= DeltaTime;
+		if (Cue.Delay <= 0.f && Cue.Sound)
+		{
+			Cue.Audio = UGameplayStatics::SpawnSound2D(this, Cue.Sound, 1.f, 1.f, Cue.StartTime);
+			UE_LOG(LogknightUI, Verbose, TEXT("Roll warning %d: %s from %.2fs, %.2fs before the hit."), Cue.WarningId, *GetNameSafe(Cue.Sound), Cue.StartTime,
+				Cue.TimeToHit);
+			Cue.Sound = nullptr;
+		}
+	}
 }
 
 void UknightHUDAttackWarning::CollectMarkers(const FVector2D& Size, TArray<FMarker>& OutMarkers) const

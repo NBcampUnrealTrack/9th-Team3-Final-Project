@@ -26,6 +26,7 @@
 #include "Interfaces/CombatInterface.h"
 #include "Interfaces/TargetableInterface.h"
 #include "Monster/knightMonsterHoverComponent.h"
+#include "Monster/knightMonsterPartComponent.h"
 #include "Monster/knightMonsterPushOutComponent.h"
 #include "PhysicsEngine/BodyInstance.h"
 #include "PhysicsEngine/BodySetup.h"
@@ -131,6 +132,36 @@ namespace
 		if (ICombatInterface::Execute_ResolveHitPartBP(Target, Assisted) != LockedPart)
 		{
 			return Hit;
+		}
+		// 맞은 지점도 락온 부위 표면(칼이 닿은 곳에서 가장 가까운 점)으로 옮긴다. 이펙트가 다른 부위에서 터지고 부위 반응만 락온 부위에서 나지 않게.
+		const FVector OriginalPoint = Hit.ImpactPoint;
+		if (const USkeletalMeshComponent* const LockedMesh = Cast<USkeletalMeshComponent>(Assisted.GetComponent()))
+		{
+			FName BodyBone = LockedMesh->GetSocketBoneName(Assisted.BoneName);
+			const FBodyInstance* Body = nullptr;
+			for (int32 Step = 0; Step < 4 && !BodyBone.IsNone() && !Body; ++Step)
+			{
+				Body = LockedMesh->GetBodyInstance(BodyBone);
+				BodyBone = Body ? BodyBone : LockedMesh->GetParentBone(BodyBone);
+			}
+			float DistanceSquared = 0.f;
+			FVector BodyPoint;
+			if (Body && Body->GetSquaredDistanceToBody(OriginalPoint, DistanceSquared, BodyPoint) && DistanceSquared > 0.f)
+			{
+				Assisted.ImpactPoint = BodyPoint;
+				Assisted.Location = BodyPoint;
+				Assisted.ImpactNormal = (OriginalPoint - BodyPoint).GetSafeNormal();
+			}
+		}
+		else if (UPrimitiveComponent* const LockedPrimitive = Assisted.GetComponent())
+		{
+			FVector ClosestPoint;
+			if (LockedPrimitive->GetClosestPointOnCollision(OriginalPoint, ClosestPoint) > 0.f)
+			{
+				Assisted.ImpactPoint = ClosestPoint;
+				Assisted.Location = ClosestPoint;
+				Assisted.ImpactNormal = (OriginalPoint - ClosestPoint).GetSafeNormal();
+			}
 		}
 		UE_LOG(LogknightCombat, Log, TEXT("%s: lock-on part assist on %s: %s -> %s (%.0f cm from the locked point)."), *GetNameSafe(Attacker),
 			*GetNameSafe(Target), HitPart.IsValid() ? *HitPart.ToString() : TEXT("no part"), *LockedPart.ToString(),
@@ -376,6 +407,14 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	// 플레이어가 부위에 락온 중이면 그 부위 근처 타격을 락온 부위로 보정한다. 아래는 모두 보정된 히트를 쓴다.
 	const FHitResult Hit = ApplyLockOnPartAssist(Attacker, InHit);
 	AActor* const Target = Hit.GetActor();
+	// 연출(히트 이펙트·소리) 위치. 몬스터 이동 캡슐에만 맞았으면 가까운 몸 표면으로 옮겨 이펙트가 몸 밖 허공에서 터지지 않게 한다.
+	// 부위·피해 판정은 원래 히트(Hit)로 한다.
+	FHitResult VisualHit = Hit;
+	const UknightMonsterPartComponent* const TargetParts = Target ? Target->FindComponentByClass<UknightMonsterPartComponent>() : nullptr;
+	if (TargetParts)
+	{
+		TargetParts->SnapCapsuleHitToBody(VisualHit);
+	}
 	AknightCharacter* const LocalPlayer = Cast<AknightCharacter>(Attacker);
 	UknightGroggyFeedbackComponent* const Feedback = LocalPlayer
 		? LocalPlayer->FindComponentByClass<UknightGroggyFeedbackComponent>() : nullptr;
@@ -389,8 +428,8 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	}
 
 	FGameplayCueParameters CueParams;
-	CueParams.Location = Hit.ImpactPoint;
-	CueParams.Normal = Hit.ImpactNormal;
+	CueParams.Location = VisualHit.ImpactPoint;
+	CueParams.Normal = VisualHit.ImpactNormal;
 	CueParams.Instigator = Attacker;
 	CueParams.EffectCauser = Attacker;
 	CueParams.PhysicalMaterial = Hit.PhysMaterial;
@@ -523,7 +562,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		if (const UknightAbilitySystemComponent* const KnightSourceASC = Cast<UknightAbilitySystemComponent>(SourceASC))
 		{
 			KnightSourceASC->PlayAttackImpactShake(Params.PoiseDamage, true);
-			KnightSourceASC->PlayAttackImpactEffects(Hit, true);
+			KnightSourceASC->PlayAttackImpactEffects(VisualHit, true);
 		}
 		DrawMeleeHitDebug(Attacker, InHit, Hit, EknightHitOutcome::Guarded, false, 0.f);
 		return EknightHitOutcome::Guarded;
@@ -551,9 +590,14 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	{
 		TargetASC->ExecuteGameplayCue(CueTag, CueParams);
 	}
+	// 맞은 부위의 겉면에서 튀는 것(단단한 곳 불꽃, 몸 비늘 파편, 결정 조각). 타격 이펙트 위에 얹는다.
+	if (TargetParts)
+	{
+		TargetParts->PlayHitSurfaceEffect(Hit, VisualHit, bWeakpointHit);
+	}
 	if (Params.HitSound)
 	{
-		UGameplayStatics::PlaySoundAtLocation(Target, Params.HitSound, Hit.ImpactPoint);
+		UGameplayStatics::PlaySoundAtLocation(Target, Params.HitSound, VisualHit.ImpactPoint);
 	}
 	// 막타에는 일반 히트스톱을 걸지 않는다. 사망 연출(처치 슬로모션)이 시간을 맡는다.
 	if (!TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead))
@@ -566,7 +610,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		KnightSourceASC->PlayAttackImpactShake(Params.PoiseDamage, false);
 		// (2026-10-21) 나이트 전용 타격 이펙트·소리(몬스터 ASC는 비어 있어 아무것도 안 한다).
 		// (2026-10-29) 타격 종류별 소리(무거운 타격·장갑 부위)를 고르도록 그로기 피해와 부위 피해 배율도 넘긴다.
-		KnightSourceASC->PlayAttackImpactEffects(Hit, false, bWeakpointHit, Params.PoiseDamage, PartMultiplier);
+		KnightSourceASC->PlayAttackImpactEffects(VisualHit, false, bWeakpointHit, Params.PoiseDamage, PartMultiplier);
 	}
 	// (2026-11-04) 넘어뜨리는 공격: 피해·그로기 반응(위에서 피해를 적용할 때 이미 나감) 뒤에 다운을 보내 그 반응을 다운으로 바꾼다.
 	if (Params.bKnockdown && !TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead))

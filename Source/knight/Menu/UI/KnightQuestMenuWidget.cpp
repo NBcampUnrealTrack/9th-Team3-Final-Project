@@ -24,6 +24,7 @@
 #include "Quest/KnightQuestData.h"
 #include "knightItemDefinition.h"
 #include "Item/knightItemDefinitions.h"
+#include "Progression/knightProgressionSubsystem.h"
 #include "knight.h"
 #include "Menu/UI/KnightOperationMapPresentation.h"
 #include "Menu/UI/KnightButtonFillExtension.h"
@@ -374,13 +375,21 @@ void UKnightQuestMenuWidget::RefreshDetails()
             AddSection(LOCTEXT("PartRewardHeading","부위 파괴 보상"));
             for (const auto& Entry : Quest->PartBreakRewards) AddRewardRow(Entry.Reward, PartCondition(Entry.Reward,Entry.Part));
         }
-        if (Quest->Difficulty == EKnightQuestDifficulty::Hard && Quest->HardSocketRewardPool.Num() == 2)
+        if (Quest->Difficulty == EKnightQuestDifficulty::Hard && Quest->HardSocketRewardPool.Num() >= 2)
         {
-            AddSection(LOCTEXT("HardSocketHeading","소켓 보상 · 아래 중 1개 확정"));
+            // 정산과 같은 규칙: 아직 없는 소켓 중 하나가 같은 확률로 나오고, 가진 소켓은 다시 나오지 않는다.
+            const auto* Progress = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
+            auto IsOwned = [Progress](const UknightSocketItemDefinition* Socket) { return Progress && Socket && Progress->GetItemCount(Socket) > 0; };
+            int32 MissingCount = 0;
+            for (const UknightSocketItemDefinition* Socket : Quest->HardSocketRewardPool) MissingCount += IsOwned(Socket) ? 0 : 1;
+            AddSection(MissingCount > 0 ? LOCTEXT("HardSocketHeading","소켓 보상 · 없는 소켓 중 1개 확정")
+                : LOCTEXT("HardSocketAllOwned","소켓 보상")); // 다 가진 경우는 아래 줄의 '보유 · 0%'로 충분하다
             for (const UknightSocketItemDefinition* Socket : Quest->HardSocketRewardPool)
             {
-                FknightRaidReward Reward; Reward.Item = Socket; Reward.MinCount = Reward.MaxCount = 1; Reward.Chance = .5f;
-                AddRewardRow(Reward, FText::GetEmpty());
+                const bool bOwned = IsOwned(Socket);
+                FknightRaidReward Reward; Reward.Item = Socket; Reward.MinCount = Reward.MaxCount = 1;
+                Reward.Chance = bOwned ? 0.f : 1.f / MissingCount;
+                AddRewardRow(Reward, bOwned ? LOCTEXT("HardSocketOwned","보유") : FText::GetEmpty());
             }
         }
         if (Quest->FirstBossSocketSlots > 0)

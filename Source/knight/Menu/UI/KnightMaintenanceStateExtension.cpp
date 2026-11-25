@@ -21,7 +21,11 @@ namespace
 {
 	constexpr float HoverHighlight = .34f;
 	constexpr float NavigationHighlight = .78f;
+	// SetFrameSelection을 켠 버튼이 선택됐을 때의 테두리 밝기. 재질이 테두리 주황 부분에 (1 + 이 값)을 곱하므로
+	// 1보다 커도 된다. 테두리 선이 가늘어서 키보드 선택(NavigationHighlight)보다 훨씬 커야 눈에 띈다.
+	constexpr float SelectedFrameHighlight = 6.f;
 	constexpr float HighlightSpeed = 12.f;
+	constexpr float ResultFlashDuration = .55f;
 	constexpr float MinimumPressTime = .065f;
 	constexpr float PressDistance = 1.5f;
 	const FName FrameHighlightParameter(TEXT("FrameHighlight"));
@@ -39,6 +43,12 @@ void UKnightMaintenanceStateExtension::SetEquipped(UCommonButtonBase* Button, bo
 {
 	Enable(Button);
 	if (Button) Button->GetOrAddExtension<UKnightMaintenanceStateExtension>().bEquipped = bInEquipped;
+}
+
+void UKnightMaintenanceStateExtension::SetFrameSelection(UCommonButtonBase* Button, bool bEnabled)
+{
+	Enable(Button);
+	if (Button) Button->GetOrAddExtension<UKnightMaintenanceStateExtension>().bFrameSelection = bEnabled;
 }
 
 void UKnightMaintenanceStateExtension::NavigationFocus(UCommonButtonBase* Button)
@@ -70,6 +80,17 @@ void UKnightMaintenanceStateExtension::PulsePress(UCommonButtonBase* Button)
 	if (Button)
 		if (UKnightMaintenanceStateExtension* Extension = Button->GetExtension<UKnightMaintenanceStateExtension>())
 			Extension->BeginPress();
+}
+
+void UKnightMaintenanceStateExtension::PulseResultFrame(UCommonButtonBase* Button)
+{
+	if (Button)
+		if (UKnightMaintenanceStateExtension* Extension = Button->GetExtension<UKnightMaintenanceStateExtension>())
+		{
+			Extension->ResultTimeLeft = ResultFlashDuration;
+			if (UMaterialInstanceDynamic* Frame = Button->GetSingleMaterialStyleMID())
+				Frame->SetScalarParameterValue(FrameHighlightParameter, 1.f);
+		}
 }
 
 void UKnightMaintenanceStateExtension::Construct()
@@ -168,15 +189,20 @@ void UKnightMaintenanceStateExtension::Tick(const FGeometry& Geometry, float Del
 	const bool bFeedbackActive = bInteractive && (!Screen || !Screen->IsTransitionActive());
 	const bool bFocus = bNavigation && (Button->HasAnyUserFocus() || Button->HasFocusedDescendants());
 	const bool bHot = bFeedbackActive && (bFocus || Button->IsHovered());
-	SelectionEdge->SetVisibility(Button->GetSelected() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
-	EquippedLabel->SetVisibility(bEquipped ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	UMaterialInstanceDynamic* Frame = Button->GetSingleMaterialStyleMID();
+	// 테두리 선택 표시를 켠 버튼은 선택 상태를 막대 대신 테두리 밝기로 보여 준다.
+	const bool bFrameSelected = bFrameSelection && Frame && Button->GetSelected() && Button->GetIsEnabled();
+	SelectionEdge->SetVisibility(Button->GetSelected() && !(bFrameSelection && Frame) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	EquippedLabel->SetVisibility(bEquipped ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	const float ResultStrength = FMath::Square(ResultTimeLeft / ResultFlashDuration);
+	ResultTimeLeft = FMath::Max(0.f, ResultTimeLeft - DeltaTime);
 	if (Frame)
 	{
 		// Focus wins when the pointer is also over this button. Both use the same frame material.
-		const float Target = !bHot ? 0.f : bFocus ? NavigationHighlight : HoverHighlight;
-		FrameHighlight = bFeedbackActive ? FMath::FInterpConstantTo(FrameHighlight, Target, DeltaTime, HighlightSpeed) : 0.f;
-		Frame->SetScalarParameterValue(FrameHighlightParameter, FrameHighlight);
+		const float Target = bFrameSelected ? SelectedFrameHighlight : !bHot ? 0.f : bFocus ? NavigationHighlight : HoverHighlight;
+		FrameHighlight = bFeedbackActive || bFrameSelected ? FMath::FInterpConstantTo(FrameHighlight, Target, DeltaTime, HighlightSpeed) : 0.f;
+		// 결과 깜빡임은 1.0까지 밝히되, 이미 더 밝은(선택된) 테두리를 어둡게 하지는 않는다.
+		Frame->SetScalarParameterValue(FrameHighlightParameter, FMath::Lerp(FrameHighlight, FMath::Max(FrameHighlight, 1.f), ResultStrength));
 		const UCommonButtonStyle* Style = Button->GetStyleCDO();
 		FSlateBrush StateBrush;
 		if (!Button->GetIsEnabled()) Style->GetDisabledBrush(StateBrush);

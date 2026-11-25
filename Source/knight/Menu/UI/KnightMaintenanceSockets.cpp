@@ -218,6 +218,7 @@ void UKnightMaintenanceWidget::RebuildSocketList()
 		auto* Result = CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass, Name);
 		KnightMaintenancePresentation::ConfigureButton(Result, true);
 		if (Style) Result->SetStyle(Style);
+		UKnightMaintenanceStateExtension::SetFrameSelection(Result, true); // 선택은 테두리를 밝게 해서 보여 준다
 		if (bSelected) Result->SetIsSelected(true, false); else Result->ClearSelection();
 		SocketListButtons.Add(Result); return Result;
 	};
@@ -278,7 +279,10 @@ void UKnightMaintenanceWidget::RebuildSocketList()
 			IconCell->SetVerticalAlignment(VAlign_Center);
 		}
 		UVerticalBox* Labels = WidgetTree->ConstructWidget<UVerticalBox>();
-		Add(Labels, Text(WidgetTree, NAME_None, Item->DisplayName, 24), 8.f);
+		// 장착한 줄은 오른쪽 위에 '장착 중' 표시가 겹쳐 그려진다. 이름이 그 밑으로 들어가지 않게 오른쪽을 비워 둔다
+		// (아이콘이 있으면 이름이 오른쪽으로 밀려 겹치기 쉽다). 표시 글자 폭이 바뀌면 이 여백도 같이 맞춘다.
+		constexpr float EquippedBadgeReserve = 56.f;
+		Add(Labels, Text(WidgetTree, NAME_None, Item->DisplayName, 24), 8.f)->SetPadding(FMargin(0.f, 0.f, EquippedBadgeReserve, 8.f));
 		Add(Labels, Text(WidgetTree, NAME_None, FText::Format(LOCTEXT("Quantity", "보유 {0} · 사용 가능 {1}"), Stack.Count, Progression->GetAvailableSocketItemCount(Item)), 20, false, Secondary), 0.f);
 		UHorizontalBoxSlot* LabelsSlot = Content->AddChildToHorizontalBox(Labels); LabelsSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); LabelsSlot->SetVerticalAlignment(VAlign_Center);
 		USizeBox* RowSize = WidgetTree->ConstructWidget<USizeBox>(); RowSize->SetMinDesiredHeight(104.f);

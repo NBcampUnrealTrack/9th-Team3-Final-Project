@@ -11,6 +11,8 @@
 #include "Engine/GameInstance.h"
 #include "Engine/Texture2D.h"
 #include "InputCoreTypes.h"
+#include "Input/knightInputGlyph.h"
+#include "Menu/UI/KnightMaintenanceShortcuts.h"
 #include "KnightStageMapWidget.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Progression/knightProgressionSubsystem.h"
@@ -490,11 +492,11 @@ FReply UKnightMainMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry
 	}
 	if (IsMaintenanceDestinationOpen() && MaintenanceWidget && MaintenanceWidget->IsTransitionActive())
 	{
-		if (InKeyEvent.GetKey() == EKeys::Escape || InKeyEvent.GetKey() == EKeys::Gamepad_FaceButton_Right) RequestBack();
+		if (KnightMaintenanceShortcuts::Back.Matches(InKeyEvent.GetKey())) RequestBack();
 		if (MaintenanceWidget->IsTransitionExiting()) ReturnSuppressedKeys.Add(InKeyEvent.GetKey());
 		return FReply::Handled();
 	}
-	if (IsMaintenanceDestinationOpen() && (InKeyEvent.GetKey() == EKeys::Escape || InKeyEvent.GetKey() == EKeys::Gamepad_FaceButton_Right))
+	if (IsMaintenanceDestinationOpen() && KnightMaintenanceShortcuts::Back.Matches(InKeyEvent.GetKey()))
 	{
 		if (MaintenanceWidget) MaintenanceWidget->NotifyNavigationInput();
 		const bool bClosesDialog = MaintenanceWidget && MaintenanceWidget->HasOpenDialog();
@@ -519,9 +521,10 @@ FReply UKnightMainMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry
 	{
 		const FKey Key = InKeyEvent.GetKey();
 		// 방향키는 포커스 이동. Q/E 정보 탭, 목록 줄에서 Enter 실행.
-		if (Key == EKeys::Q || Key == EKeys::E || Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder)
+		const bool bPreviousInfo = KnightMaintenanceShortcuts::PreviousInfo.Matches(Key);
+		if (bPreviousInfo || KnightMaintenanceShortcuts::NextInfo.Matches(Key))
 		{
-			MaintenanceWidget->CycleInfoTab(Key == EKeys::Q || Key == EKeys::Gamepad_LeftShoulder ? -1 : 1);
+			MaintenanceWidget->CycleInfoTab(bPreviousInfo ? -1 : 1);
 			return FReply::Handled();
 		}
 		if ((Key == EKeys::Enter || Key == EKeys::Gamepad_FaceButton_Bottom) && !InKeyEvent.IsRepeat() && MaintenanceWidget->HandleConfirmKey())
@@ -640,19 +643,8 @@ void UKnightMainMenuWidget::BuildMaintenanceFooterBack()
 	ContentSlot->SetVerticalAlignment(VAlign_Center);
 	ContentSlot->SetPadding(FMargin(15.f, 8.f)); // Invisible click area beyond the visible keycap and label.
 
-	UBorder* const Keycap = ButtonWidget->WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("MaintenanceBackKeycap"));
-	FSlateBrush KeycapBrush;
-	KeycapBrush.DrawAs = ESlateBrushDrawType::RoundedBox;
-	KeycapBrush.TintColor = FSlateColor(FLinearColor(0.004f, 0.012f, 0.025f, 0.10f));
-	KeycapBrush.OutlineSettings = FSlateBrushOutlineSettings(FVector4(2.f),
-		FSlateColor(FLinearColor(0.38f, 0.58f, 0.72f, 0.88f)), 1.f);
-	KeycapBrush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
-	Keycap->SetBrush(KeycapBrush);
-	Keycap->SetPadding(FMargin(7.f, 2.f));
-	UCommonTextBlock* const Escape = ButtonWidget->WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("MaintenanceBackEscape"));
-	Escape->SetText(INVTEXT("ESC"));
-	if (CaptionStyle) Escape->SetStyle(CaptionStyle);
-	Keycap->SetContent(Escape);
+	auto* Keycap = ButtonWidget->WidgetTree->ConstructWidget<UknightInputGlyph>(UknightInputGlyph::StaticClass(), TEXT("MaintenanceBackKeycap"));
+	Keycap->SetShortcut(KnightMaintenanceShortcuts::Back.Keyboard, KnightMaintenanceShortcuts::Back.Gamepad);
 	MaintenanceBackContent->AddChildToHorizontalBox(Keycap)->SetVerticalAlignment(VAlign_Center);
 	UCommonTextBlock* const Return = ButtonWidget->WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("MaintenanceBackReturn"));
 	Return->SetText(LOCTEXT("MaintenanceBackFooter", "돌아가기"));
@@ -671,14 +663,6 @@ void UKnightMainMenuWidget::ApplyMaintenanceBackPresentation(bool bMaintenance)
 	MaintenanceBackContent->SetVisibility(bMaintenance ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	const bool bCrafting = bMaintenance && MaintenanceWidget
 		&& MaintenanceWidget->GetDestination() == EKnightMaintenanceDestination::Crafting;
-	if (UUserWidget* BackWidget = Cast<UUserWidget>(Button_Back))
-	{
-		if (UWidget* Keycap = BackWidget->GetWidgetFromName(TEXT("MaintenanceBackKeycap")))
-			Keycap->SetVisibility(bMaintenance ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-		if (UWidget* Label = BackWidget->GetWidgetFromName(TEXT("MaintenanceBackReturn")))
-			if (UHorizontalBoxSlot* LabelSlot = Cast<UHorizontalBoxSlot>(Label->Slot))
-				LabelSlot->SetPadding(FMargin(bMaintenance ? 0.f : 9.f, 0.f, 0.f, 0.f));
-	}
 	if (bMaintenance)
 	{
 		const TSubclassOf<UCommonButtonStyle> FooterStyle = LoadClass<UCommonButtonStyle>(nullptr,

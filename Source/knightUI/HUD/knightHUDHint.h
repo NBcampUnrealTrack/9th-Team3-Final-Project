@@ -6,9 +6,12 @@
 #include "knightHUDHint.generated.h"
 
 class UCommonTextBlock;
+class UBorder;
+class UTextBlock;
 class UknightTutorialBindings;
+enum class EKnightCombatHint : uint8;
 
-/** The tutorial uses the upper-right HUD for movement controls and a contextual repair reminder. */
+/** The tutorial uses the upper-right HUD for persistent controls and the current combat cue. */
 UCLASS(Abstract, Blueprintable, meta=(DisableNativeTick))
 class KNIGHTUI_API UknightHUDHint : public UUserWidget
 {
@@ -35,13 +38,12 @@ protected:
 private:
 	void PrepareTutorialHint();
 	void RefreshTutorialHint();
-	float GetRepairHintOpacity(double Now);
 	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> ObjectiveBindings;
-	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> RepairBindings;
-	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> RollBindings;
+	UPROPERTY(Transient) TObjectPtr<UBorder> CombatPanel;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> CombatTitle;
+	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> CombatBindings;
+	EKnightCombatHint DisplayedCombatHint{};
+	FSlateFontInfo BindingFont;
 	FTimerHandle TutorialTimer;
-	double TunnelHintStart = -1.;
-	double RepairStartTime = -1.0;
-	double RepairEndTime = 0.0;
 	FTSTicker::FDelegateHandle HideTicker;
 };

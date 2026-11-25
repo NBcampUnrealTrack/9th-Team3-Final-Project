@@ -12,6 +12,11 @@
 #include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
 
+bool UknightGameplayAbility_MonsterBlinkBack::BlinkToGround(AknightMonsterCharacterBase& Monster, const FVector& Ground, const FRotator& Facing)
+{
+	return Monster.TeleportTo(Ground + FVector(0.f, 0.f, Monster.GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 20.f), Facing, false, false);
+}
+
 void UknightGameplayAbility_MonsterBlinkBack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
@@ -37,7 +42,7 @@ void UknightGameplayAbility_MonsterBlinkBack::ActivateAbility(const FGameplayAbi
 	for (const FVector& Destination : Candidates)
 	{
 		Facing = FRotator(0.f, (Target->GetActorLocation() - Destination).GetSafeNormal2D().Rotation().Yaw, 0.f);
-		if (Monster->TeleportTo(Destination + FVector(0.f, 0.f, HalfHeight + 20.f), Facing, false, false))
+		if (BlinkToGround(*Monster, Destination, Facing))
 		{
 			bMoved = true;
 			break;

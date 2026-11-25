@@ -256,6 +256,37 @@ public:
 		UMaterialInterface* EmberMaterial, float Radius = 120.f);
 
 	/**
+	 * 몬스터 부위가 맞았을 때 겉면에서 튀는 것(일회성, #830): 로컬 +Z(맞은 면 법선) 쪽 원뿔로 튀는 가는 빛줄기와,
+	 * 포물선으로 떨어지는 작은 조각. 피는 쓰지 않는다. 단단한 곳은 주황 불꽃+금속 조각, 몸은 어두운 비늘 조각 위주,
+	 * 결정은 보라 빛+결정 조각처럼 색과 개수만 바꿔 같은 함수로 만든다. GlowMaterial은 가산, ChipMaterial은 파티클 색을 쓰는 반투명이다.
+	 * 맞은 지점에 법선을 +Z로 세워 월드 스케일 1(부위 데이터의 Scale)로 스폰한다.
+	 * LingerCount가 0보다 크면 맞은 자리에 LingerLife초 남는 빛 알갱이를 더한다(순간 섬광에 묻혀도 어느 재질을 쳤는지 눈으로 따라갈 수 있게).
+	 * 단단한 곳은 천천히 흘러내리는 불티, 결정은 깜빡이며(bTwinkle) 떠도는 보라 가루로 쓴다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildHitSurfaceSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial, UMaterialInterface* ChipMaterial,
+		FLinearColor GlowColor, FLinearColor ChipColor, int32 GlowCount = 14, int32 ChipCount = 8, float Speed = 900.f, float ChipSize = 7.f,
+		int32 LingerCount = 0, float LingerLife = 0.8f, bool bTwinkle = false);
+
+	/**
+	 * 피격 비늘 조각 메시(#830): 로컬 +Z로 볼록하게 휜 얇은 판, 뿌리(-X)가 두껍고 끝(+X)으로 얇아지며 가운데 낮은 용골이 있다.
+	 * Shape 0 = 방패형, 1 = 뾰족형(길쭉), 2 = 깨진형(끝 모서리가 부서짐). 길이 Length cm. 삼각형 약 70개.
+	 * 정점 색 R = 가장자리(1)~가운데(0), G = 아랫면(1)이라 머티리얼이 테두리 광택과 어두운 속살을 칠한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UStaticMesh* BuildScaleChipMesh(const FString& PackagePath, int32 Shape, float Length = 20.f);
+
+	/**
+	 * 몬스터 몸(비늘)이 맞았을 때 튀는 것(일회성, #830): 비늘 메시 Min~Max장이 맞은 면(로컬 +Z) 쪽으로 튀어 회전하며 떨어지고,
+	 * 몸 색 먼지가 옅게 퍼진다. Meshes가 비어 있으면 먼지만 낸다(가죽 몸). ChipMaterial은 파티클 색(비늘 색)을 쓰는 불투명 머티리얼,
+	 * DustMaterial은 파티클 색을 쓰는 반투명 먼지다. 그림자·충돌은 쓰지 않는다. 맞은 지점에 법선을 +Z로 세워 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildScaleChipSystem(const FString& PackagePath, const TArray<UStaticMesh*>& Meshes, UMaterialInterface* ChipMaterial,
+		UMaterialInterface* DustMaterial, FLinearColor ScaleColor, FLinearColor DustColor, int32 MinCount = 2, int32 MaxCount = 4,
+		float Speed = 700.f, float ChipScale = 1.f);
+
+	/**
 	 * 가드·패링 불가 공격 예고(#198)가 시작될 때 공격 부위에서 한 번 번쩍이는 섬광: 십자 빛(0.3초)과 사방으로 튀는 짧은 불티. 스스로 끝난다.
 	 * 소켓에 절대 스케일 1로 붙인다. Size(cm)는 십자 빛 한 변.
 	 */

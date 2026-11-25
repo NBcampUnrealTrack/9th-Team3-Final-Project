@@ -74,6 +74,12 @@ namespace
 
 bool UknightGameplayAbility_MonsterMeleeAttack::PredictGuardContact(const ACharacter& Defender) const
 {
+	float SecondsToImpact;
+	return PredictGuardSwing(Defender, SecondsToImpact);
+}
+
+bool UknightGameplayAbility_MonsterMeleeAttack::PredictGuardSwing(const ACharacter& Defender, float& SecondsToImpact) const
+{
 	const auto* Owner = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	const auto* Mesh = Owner ? Owner->GetMesh() : nullptr;
 	const auto* Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
@@ -83,7 +89,9 @@ bool UknightGameplayAbility_MonsterMeleeAttack::PredictGuardContact(const AChara
 	for (const auto& Event : Montage->Notifies)
 		if (Cast<UknightAnimNotifyState_MeleeTrace>(Event.NotifyStateClass))
 			First = FMath::Min(First, Event.GetTriggerTime());
-	if (First == UE_BIG_NUMBER || Now >= First || UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, Now, First, PlayRate) < MinGuardLead) return false;
+	if (First == UE_BIG_NUMBER || Now >= First) return false;
+	SecondsToImpact = UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, Now, First, PlayRate);
+	if (SecondsToImpact < MinGuardLead) return false;
 
 	const FVector ToTarget = Defender.GetActorLocation() - Owner->GetActorLocation();
 	const FVector Planned = PlannedLunge(*Owner, ToTarget, LungeReach, LungeMaxDistance);

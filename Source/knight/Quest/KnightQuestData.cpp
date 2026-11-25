@@ -45,14 +45,14 @@ bool UKnightQuestDefinition::HasValidConfiguration(FText& OutReason) const
 			if (!Socket || Socket->ItemType != knightGameplayTags::Item_Type_Socket
 				|| !Socket->GetPrimaryAssetId().IsValid() || SocketIds.Contains(Socket->GetPrimaryAssetId()))
 			{
-				OutReason = LOCTEXT("InvalidHardSocket", "어려움 보상에는 서로 다른 소켓 2종이 필요합니다.");
+				OutReason = LOCTEXT("InvalidHardSocket", "어려움 보상 소켓은 서로 달라야 합니다.");
 				return false;
 			}
 			SocketIds.Add(Socket->GetPrimaryAssetId());
 		}
-		if (SocketIds.Num() != 2)
+		if (SocketIds.Num() < 2)
 		{
-			OutReason = LOCTEXT("MissingHardSockets", "어려움 소켓 보상 2종을 지정하세요.");
+			OutReason = LOCTEXT("MissingHardSockets", "어려움 소켓 보상을 2종 이상 지정하세요.");
 			return false;
 		}
 	}

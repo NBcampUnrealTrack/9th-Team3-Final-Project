@@ -126,6 +126,7 @@ void UKnightGameFlowSubsystem::HandleTutorialOutcomeSaved(const FString& SlotId,
 		return;
 	}
 	if (!IsInTutorial()) return;
+	GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>()->ResetHint();
 	auto* Progress = GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>();
 	if (auto* Cheats = GetGameInstance()->GetSubsystem<UKnightCheatSubsystem>()) Cheats->CloseOverlay();
 	if (auto* PC = GetGameInstance()->GetFirstLocalPlayerController()) PC->SetPause(false);

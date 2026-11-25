@@ -26,6 +26,7 @@ class KNIGHT_API UknightGameplayAbility_MonsterMeleeAttack : public UknightGamep
 
 public:
 	virtual bool PredictGuardContact(const ACharacter& Defender) const override;
+	bool PredictGuardSwing(const ACharacter& Defender, float& SecondsToImpact) const;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -38,6 +39,15 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack", meta=(ClampMin=0.01))
 	float PlayRate = 1.f;
+
+	/** InMontage에서 FromTime 이후 첫 판정 노티파이(Melee Trace 시작 또는 Melee Area)의 몽타주 위치. 없으면 -1. */
+	static float FindFirstHitTime(const UAnimMontage& InMontage, float FromTime);
+
+	/**
+	 * 예고(Warning) 길이: 발동부터 첫 판정까지의 몬스터 시간(초). 0 이하면 예고하지 않는다.
+	 * 기본은 몽타주의 첫 판정 노티파이 위치. 몸을 코드로 옮기거나 구간이 반복되는 공격은 다시 계산한다.
+	 */
+	virtual float GetWarningTimeToHit() const;
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
 	FknightMeleeHitParams HitParams;

@@ -219,7 +219,13 @@ private:
 	friend class UknightCraftResultCheckCommandlet;
 	friend class UknightEquipmentActionCheckCommandlet;
 	void BuildCraftResultDialog();
-	void OpenCraftResult(const UknightPartItemDefinition* Part);
+	struct FCraftQuantityChange
+	{
+		FText Label;
+		int32 Before;
+		int32 After;
+	};
+	void OpenCraftResult(const UknightPartItemDefinition* Part, TConstArrayView<FCraftQuantityChange> Changes = {});
 	void CloseCraftResult(bool bRestoreFocus);
 	void EquipCraftResult();
 	void RefreshCraftingAfterTransaction();
@@ -227,12 +233,25 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UWidget> CraftResultPanel;
 	UPROPERTY(Transient) TObjectPtr<UImage> CraftResultIcon;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> CraftResultName;
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> CraftResultChanges;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> CraftResultError;
 	UPROPERTY(Transient) TObjectPtr<UCommonButtonBase> CraftResultEquip;
 	UPROPERTY(Transient) TObjectPtr<UCommonButtonBase> CraftResultBack;
 	UPROPERTY(Transient) TObjectPtr<const UknightPartItemDefinition> CraftedPart;
 	FString CraftedProfileId;
 	TMap<TWeakObjectPtr<UWidget>, bool> CraftResultBlockedWidgets;
+
+	struct FResultValuePulse
+	{
+		TWeakObjectPtr<UTextBlock> Text;
+		FText Value;
+		FSlateColor BaseColor;
+		float TimeLeft;
+	};
+	TArray<FResultValuePulse> ResultValuePulses;
+	void PulseResultValue(UTextBlock* Text);
+	void TickResultValues(float DeltaTime);
+	void ClearResultValues();
 	void ApplyCraftingPresentation();
 	void SyncCraftingPreview();
 	UPROPERTY(Transient) TObjectPtr<UKnightEquipmentPreviewWidget> CraftingPreview;
@@ -269,7 +288,7 @@ private:
 	TArray<TPair<TWeakObjectPtr<UWidget>, float>> DetailTransitionWidgets;
 	float DetailTransitionElapsed = 0.f;
 
-	enum class EConfirmAction : uint8 { Craft, Upgrade, EquipSocket, UnequipSocket };
+	enum class EConfirmAction : uint8 { Craft, EquipSocket, UnequipSocket };
 	struct FPendingConfirm
 	{
 		EConfirmAction Action = EConfirmAction::Craft;
@@ -316,7 +335,7 @@ private:
 	bool CanEquipSocketCandidate(int32 SlotIndex, const UknightSocketItemDefinition* Item) const;
 	void RequestSocketEquip(bool bShowConfirmation = false);
 	void RequestSocketUnequip(bool bShowConfirmation = false);
-	void RequestWeaponUpgrade(bool bShowConfirmation = false);
+	void RequestWeaponUpgrade();
 	void RefreshTabButtons();
 	void RebuildEquipmentSlots(bool bRestoreFocus);
 	void RefreshNearbyEquipmentAction(bool bOccupied);

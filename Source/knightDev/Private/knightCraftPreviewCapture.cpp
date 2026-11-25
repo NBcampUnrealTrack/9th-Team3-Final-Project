@@ -10,6 +10,7 @@
 #include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -28,7 +29,6 @@
 #include "Progression/knightSaveSubsystem.h"
 #include "System/knightGameplayTags.h"
 #include "UnrealClient.h"
-#include "UObject/StrongObjectPtr.h"
 #include "StaticMeshResources.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
@@ -40,7 +40,6 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 	int32 Step = 0, Failures = 0, PartIndex = 0;
 	double Next = 0, Deadline = 0;
 	TArray<const UknightPartItemDefinition*> Parts;
-	TStrongObjectPtr<const UknightMaintenanceCatalog> Catalog;
 	FPreviewScene* OriginalScene = nullptr;
 	uint64 CapturesAtRest = 0;
 	FVector2D Pointer;
@@ -50,26 +49,34 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 	bool bDirectionsOnly = false;
 	int32 DirectionCase = 0, DirectionPhase = 0;
 	FVector SurfaceLocal;
+	FVector OtherArmSurfaceLocal;
 	FVector2D SurfaceBefore, CursorDelta;
+	FVector2D OtherArmSurfaceBefore;
 	FTransform CameraBefore;
 	FTransform HangarCameraBefore;
-	FVector2D ProjectSurface(UKnightEquipmentPreviewWidget* Preview) const
+	FVector2D ProjectSurface(UKnightEquipmentPreviewWidget* Preview, const FVector& MeshPoint) const
 	{
 		const FVector P = Preview->Capture->GetComponentTransform().InverseTransformPosition(
-			Preview->Model->GetComponentTransform().TransformPosition(SurfaceLocal));
-		const FVector2D Size = Preview->GetCachedGeometry().GetLocalSize();
+			Preview->Model->GetComponentTransform().TransformPosition(MeshPoint));
+		const FGeometry& Geometry = Preview->Image->GetCachedGeometry();
+		const FVector2D Size = Geometry.GetLocalSize();
 		const double TanH = FMath::Tan(FMath::DegreesToRadians(Preview->Capture->FOVAngle * .5));
-		return Preview->GetCachedGeometry().LocalToAbsolute(FVector2D(
-			.5 + P.Y / (P.X * TanH) * .5, .5 - P.Z / (P.X * TanH / (Size.X / Size.Y)) * .5) * Size);
+		const double CaptureAspect = double(Preview->Target->SizeX) / Preview->Target->SizeY;
+		return Geometry.LocalToAbsolute(FVector2D(
+			.5 + P.Y / (P.X * TanH) * .5, .5 - P.Z / (P.X * TanH / CaptureAspect) * .5) * Size);
 	}
-	bool PickSurface(UKnightEquipmentPreviewWidget* Preview)
+	bool PickSurface(UKnightEquipmentPreviewWidget* Preview, const FVector2D UV = FVector2D(.5, .5))
 	{
 		// Ray-test actual rendered triangles, without enabling collision in the preview world.
 		const auto& LOD = Preview->Model->GetStaticMesh()->GetRenderData()->LODResources[0];
 		const auto Indices = LOD.IndexBuffer.GetArrayView();
 		const FTransform Transform = Preview->Model->GetComponentTransform();
 		const FVector Start = Preview->Capture->GetComponentLocation();
-		const FVector End = Start + Preview->Capture->GetForwardVector() * Start.Size() * 2.;
+		const double TanH = FMath::Tan(FMath::DegreesToRadians(Preview->Capture->FOVAngle * .5));
+		const double TanV = TanH * Preview->Target->SizeY / Preview->Target->SizeX;
+		const FVector Direction = Preview->Capture->GetComponentTransform().TransformVectorNoScale(
+			FVector(1., (UV.X - .5) * 2. * TanH, (.5 - UV.Y) * 2. * TanV));
+		const FVector End = Start + Direction * Start.Size() * 2.;
 		double Best = TNumericLimits<double>::Max();
 		for (int32 I = 0; I + 2 < Indices.Num(); I += 3)
 		{
@@ -101,7 +108,7 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 		else if (DirectionPhase == 1)
 		{
 			if (!Check(PickSurface(Preview), TEXT("picked visible center surface on actual mesh triangles"))) return Finish();
-			SurfaceBefore = ProjectSurface(Preview); CameraBefore = Preview->Capture->GetComponentTransform();
+			SurfaceBefore = ProjectSurface(Preview, SurfaceLocal); CameraBefore = Preview->Capture->GetComponentTransform();
 			const APlayerCameraManager* Camera = UI->GetOwningPlayer()->PlayerCameraManager;
 			HangarCameraBefore = FTransform(Camera->GetCameraRotation(), Camera->GetCameraLocation());
 			Move(SurfaceBefore, false); Press();
@@ -117,7 +124,7 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 		}
 		else
 		{
-			const FVector2D Motion = ProjectSurface(Preview) - SurfaceBefore;
+			const FVector2D Motion = ProjectSurface(Preview, SurfaceLocal) - SurfaceBefore;
 			Report += FString::Printf(TEXT("%s cursor=(%.2f,%.2f) surface=(%.2f,%.2f) yaw=%.2f pitch=%.2f\n"),
 				*Name, CursorDelta.X, CursorDelta.Y, Motion.X, Motion.Y, Preview->Yaw, Preview->Pitch);
 			Check(FVector2D::DotProduct(Motion, CursorDelta) > 1., *FString::Printf(TEXT("%s grabbed surface follows cursor"), *Name));
@@ -198,35 +205,53 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 			Saves->GetSaveGame()->TutorialProgress = EKnightTutorialProgress::Completed;
 			OriginalItems = Saves->GetSaveGame()->ItemCounts; OriginalEquipment = Saves->GetSaveGame()->EquippedItems;
 			Saves->RequestSave();
-			Catalog.Reset(UknightEquipmentSettings::LoadCatalog());
-			for (const UknightCraftRecipeDefinition* Recipe : Catalog->Recipes)
-				if (Recipe && Recipe->Result && !Recipe->RequiredCompletedQuestId.IsNone()) Parts.Add(Recipe->Result);
 			break;
 		case 1: if (!Flow->RequestOpenMainMenu()) return true; break;
 		case 2: Menu->ShowPage(EKnightMainMenuPage::Maintenance); Menu->OpenMaintenanceDestination(EKnightMaintenanceDestination::Crafting); break;
 		case 3:
+			if (Parts.IsEmpty())
+			{
+				const FGameplayTag Slots[] = {knightGameplayTags::Equipment_Slot_Head, knightGameplayTags::Equipment_Slot_Torso,
+					knightGameplayTags::Equipment_Slot_Arms, knightGameplayTags::Equipment_Slot_Legs, knightGameplayTags::Equipment_Slot_Weapon};
+				for (const FGameplayTag Slot : Slots)
+				{
+					UI->SetSlot(Slot, false);
+					for (const UKnightMaintenanceEntryWidget* Entry : UI->Entries)
+						if (const auto* Part = Entry->GetPart()) Parts.AddUnique(Part);
+				}
+				Report += FString::Printf(TEXT("Actual crafting rows: %d\n"), Parts.Num());
+			}
 			if (!Check(Preview && !Parts.IsEmpty(), TEXT("real crafting screen creates runtime preview"))) return Finish();
 			if (bDirectionsOnly)
 			{
 				for (const auto* Part : Parts) if (Part->GetName() == TEXT("DA_Equipment_Janyeol_HeadA")) { Select(UI, Part); break; }
 				break;
 			}
-			Select(UI, Parts[PartIndex]); break;
+			Select(UI, Parts[PartIndex]); ++Step; Next = Now + .8; return true;
 		case 4:
 		{
-			const auto* Part = Parts[PartIndex]; auto* Expected = Part->StaticMesh.LoadSynchronous();
-			Report += Part->GetPathName() + TEXT("\n");
+			const auto* Part = Parts[PartIndex];
+			const auto& ExpectedRef = Part->GetCraftPreviewMesh();
+			// Observe the UI's own async load and Slate layout without loading the asset in the test.
+			if (!ExpectedRef.IsNull() && Preview->SelectedPart == Part && (Preview->PendingFrames > 0
+				|| (!Preview->Image->IsVisible() && !Preview->EmptyText->IsVisible()))) return true;
+			const auto* Expected = ExpectedRef.Get();
+			Report += Part->GetPrimaryAssetId().ToString() + TEXT(" => ") + GetPathNameSafe(Expected) + TEXT("\n");
 			Check(Preview->SelectedPart == Part, TEXT("selected recipe identity reaches preview"));
-			Check(UI->Btn_Execute->GetLocked(), TEXT("uncleared quest remains craft-locked with details visible"));
-			if (Expected)
+			if (UI->SelectedRecipe && !UI->SelectedRecipe->RequiredCompletedQuestId.IsNone())
+				Check(UI->Btn_Execute->GetLocked(), TEXT("uncleared quest remains craft-locked with details visible"));
+			if (!ExpectedRef.IsNull())
 			{
-				Check(Preview->Model && Preview->Model->GetStaticMesh() == Expected, TEXT("exact data-linked static mesh displayed"));
+				if (!Check(Expected && Preview->Model && Preview->Model->GetStaticMesh() == Expected,
+					TEXT("exact data-linked static mesh displayed"))) return Finish();
 				if (!OriginalScene) OriginalScene = Preview->Scene.Get();
 				Check(Preview->Scene.Get() == OriginalScene && Preview->Model->GetWorld() != World, TEXT("same isolated scene reused; no model in hangar world"));
 				Check(Preview->Model->Bounds.Origin.Size() < .01f, TEXT("authored pivot recentered on bounds"));
 				Check(Preview->Model->GetCollisionEnabled() == ECollisionEnabled::NoCollision, TEXT("preview has no gameplay collision"));
-				const auto PreviewSize = Preview->GetCachedGeometry().GetLocalSize();
-				Check(FMath::IsNearlyEqual(float(Preview->Target->SizeX) / Preview->Target->SizeY, float(PreviewSize.X / PreviewSize.Y), .005f), TEXT("capture and widget aspect agree without mesh stretching"));
+				const auto ImageSize = Preview->Image->GetCachedGeometry().GetAbsoluteSize();
+				Check(ImageSize.Y > 0.f && FMath::IsNearlyEqual(float(Preview->Target->SizeX) / Preview->Target->SizeY,
+					float(ImageSize.X / ImageSize.Y), .005f) && Preview->Model->GetComponentScale().Equals(FVector::OneVector),
+					TEXT("render target matches the drawn image; preview component has uniform unit scale"));
 				Check(Preview->GetCachedGeometry().GetAbsolutePosition().Y >= UI->Txt_PartState->GetCachedGeometry().GetAbsolutePosition().Y + UI->Txt_PartState->GetCachedGeometry().GetAbsoluteSize().Y,
 					TEXT("preview starts below item name and ownership text"));
 				for (int32 I = 0; I < Expected->GetStaticMaterials().Num(); ++I)
@@ -243,40 +268,54 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 				Check(MinX > 2 && MinY > 2 && MaxX < Preview->Target->SizeX - 3 && MaxY < Preview->Target->SizeY - 3, TEXT("complete rendered model stays inside capture bounds"));
 			}
 			else Check((!Preview->Model || !Preview->Model->GetStaticMesh()) && Preview->EmptyText->IsVisible() && !Preview->Image->IsVisible(), TEXT("missing static mesh clears model and displays no-preview label"));
-			Capture(FString::Printf(TEXT("Item_%02d.png"), PartIndex));
-			if (++PartIndex < Parts.Num()) { Step = 3; Next = Now + 1.5; return true; }
+			Capture(Part->GetName() + TEXT(".png"));
+			if (++PartIndex < Parts.Num()) { Step = 3; Next = Now + .12; return true; }
 			break;
 		}
 		case 5:
-			for (const auto* Part : Parts) if (Part->SlotTag == knightGameplayTags::Equipment_Slot_Head && !Part->StaticMesh.IsNull()) { Select(UI, Part); break; }
+			for (const auto* Part : Parts) if (Part->GetName() == TEXT("DA_Equipment_Janyeol_Arms")) { Select(UI, Part); break; }
 			break;
 		case 6:
 			if (!Preview->Model || !Preview->Model->GetStaticMesh() || !Preview->Image->IsVisible()
 				|| Preview->PendingFrames > 0 || Now < Preview->WarmupUntil) return true;
 			CapturesAtRest = Preview->CaptureCount;
-			Capture(TEXT("01_HeadIdle.png")); break;
+			Capture(TEXT("01_ArmsIdle.png")); break;
 		case 7:
 			Check(Preview->CaptureCount == CapturesAtRest, TEXT("idle preview stops rendering"));
-			Move(Preview->GetCachedGeometry().GetAbsolutePosition() + Preview->GetCachedGeometry().GetAbsoluteSize() * .5, false);
+			if (!Check(PickSurface(Preview, FVector2D(.62, .5)), TEXT("picked actual right-side armor triangles"))) return Finish();
+			OtherArmSurfaceLocal = SurfaceLocal;
+			OtherArmSurfaceBefore = ProjectSurface(Preview, OtherArmSurfaceLocal);
+			if (!Check(PickSurface(Preview, FVector2D(.38, .5)), TEXT("picked actual left-side armor triangles"))) return Finish();
+			SurfaceBefore = ProjectSurface(Preview, SurfaceLocal);
+			CameraBefore = Preview->Capture->GetComponentTransform();
+			Move(SurfaceBefore, false);
 			Press(); Check(Preview->bDragging && Preview->HasMouseCapture(), TEXT("Slate press inside preview captures pointer"));
-			Move(Pointer + FVector2D(180, -80), true); break;
+			CursorDelta = FVector2D(28, -26);
+			Move(Pointer + CursorDelta, true); break;
 		case 8:
 			Check(Preview->Yaw != 0.f && Preview->Pitch != 0.f && Preview->CaptureCount > CapturesAtRest, TEXT("drag changes yaw/pitch and renders immediately"));
-			Check(Preview->Model->Bounds.Origin.Size() < .01f, TEXT("rotating model stays centered"));
-			Capture(TEXT("02_HeadDragged.png"));
+			Check(FVector2D::DotProduct(ProjectSurface(Preview, SurfaceLocal) - SurfaceBefore, CursorDelta) > 1.f,
+				TEXT("visible surface follows the dragged pointer"));
+			Check(!ProjectSurface(Preview, OtherArmSurfaceLocal).Equals(OtherArmSurfaceBefore, 1.), TEXT("opposite arm moves with the dragged arm"));
+			Check(Preview->Model->Bounds.Origin.Size() < .01f && Preview->Capture->GetComponentTransform().Equals(CameraBefore),
+				TEXT("pair stays on one centered pivot with a steady camera"));
+			Capture(TEXT("02_ArmsDragged.png"));
+			break;
+		case 9:
 			Move(Pointer + FVector2D(-900, -900), true); Release();
 			Check(!Preview->bDragging && !Preview->HasMouseCapture(), TEXT("release outside preview ends capture"));
 			Check(FMath::Abs(Preview->Pitch) <= 65.f, TEXT("pitch is clamped against flipping"));
-			StoppedYaw = Preview->Yaw; break;
-		case 9:
+			StoppedYaw = Preview->Yaw;
 			Move(Pointer + FVector2D(50, 50), false);
 			Check(Preview->Yaw == StoppedYaw, TEXT("released pointer no longer rotates model"));
 			for (const auto* Part : Parts) Select(UI, Part);
 			Check(Preview->Yaw == 0.f && Preview->Pitch == 0.f && Preview->Scene.Get() == OriginalScene, TEXT("rapid selections reset pose and reuse scene"));
-			Select(UI, Parts[0]); break;
+			for (const auto* Part : Parts) if (Part->GetName() == TEXT("DA_Equipment_Janyeol_HeadB")) { Select(UI, Part); break; }
+			break;
 		case 10:
-			Check(Preview->SelectedPart == Parts[0] && Preview->Model && Preview->Model->GetStaticMesh()
-				&& Preview->Model->GetStaticMesh() == Parts[0]->StaticMesh.Get() && Preview->Image->IsVisible(),
+			Check(Preview->SelectedPart && Preview->SelectedPart->GetName() == TEXT("DA_Equipment_Janyeol_HeadB")
+				&& Preview->Model && Preview->Model->GetStaticMesh()
+				&& Preview->Model->GetStaticMesh() == Preview->SelectedPart->GetCraftPreviewMesh().Get() && Preview->Image->IsVisible(),
 				TEXT("latest selected mesh renders after rapid selection"));
 			UI->SetCategory(2, false);
 			Check(!Preview->bActive && !UI->CraftingPreviewFrame->IsVisible(), TEXT("equipment overview keeps existing layout and stops crafting preview"));

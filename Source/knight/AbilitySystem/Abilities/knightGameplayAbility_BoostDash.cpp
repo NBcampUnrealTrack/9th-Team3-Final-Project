@@ -20,6 +20,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "TimerManager.h"
 #include "knight.h"
+#include "Tutorial/KnightTutorialGameMode.h"
 #include "Perception/AISense_Hearing.h"
 #include "System/knightGameplayTags.h"
 
@@ -85,7 +86,9 @@ bool UknightGameplayAbility_BoostDash::CanActivateAbility(const FGameplayAbility
 		const UCharacterMovementComponent* const Movement = Character ? Character->GetCharacterMovement() : nullptr;
 		if (!Movement || Movement->GetLastInputVector().IsNearlyZero())
 		{
-			return false;
+			// During the single tutorial cue the roll key alone uses StartDash's existing backward roll.
+			const auto* Tutorial = World ? World->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr;
+			if (!Tutorial || !Tutorial->IsTeachingRoll(Character)) return false;
 		}
 	}
 	// 구르기는 땅에서만 나간다. 점프·낙하 중에는 눌러도 나가지 않는다.

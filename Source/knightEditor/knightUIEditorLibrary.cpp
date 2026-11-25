@@ -17,6 +17,7 @@
 #include "Components/ScrollBox.h"
 #include "Components/ScrollBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Components/SafeZone.h"
 #include "Components/Spacer.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
@@ -25,6 +26,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
 #include "Engine/Texture2D.h"
+#include "Input/knightInputGlyph.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "WidgetBlueprint.h"
 #include "Screens/knightSettingsScreen.h"
@@ -484,7 +486,13 @@ bool UknightUIEditorLibrary::BuildHUDFrameStatus(UWidgetBlueprint* WidgetBluepri
 	WidgetBlueprint->WidgetTree->RootWidget = Root;
 	UOverlay* const Layers = NewWidget<UOverlay>(WidgetBlueprint, TEXT("Overlay_Frame"));
 	Root->AddChild(Layers);
-	// 채움이 맨 아래, 선화가 그 위. 선은 C++가 부위 상태로 칠한다.
+	// Share the poise silhouette's alpha so the base tint and the groggy fill follow the same gaps.
+	UImage* const Backdrop = NewWidget<UImage>(WidgetBlueprint, TEXT("Img_FrameBackdrop"));
+	Backdrop->SetBrush(HUDTextureBrush(FillTexture, Size));
+	Backdrop->SetColorAndOpacity(FLinearColor(FColor(25, 41, 53, 102)));
+	Backdrop->SetVisibility(ESlateVisibility::HitTestInvisible);
+	AddToOverlay(Layers, Backdrop, HAlign_Fill, VAlign_Fill);
+	// The poise silhouette sits between the backdrop and the body-part outlines.
 	AddToOverlay(Layers, NewFillBar(WidgetBlueprint, TEXT("Bar_Groggy"), NoBrush(), FillTexture, Size), HAlign_Fill, VAlign_Fill);
 	const TPair<const TCHAR*, UTexture2D*> Parts[] = {
 		{ TEXT("Img_PartLegs"), LegsTexture }, { TEXT("Img_PartArms"), ArmsTexture }, { TEXT("Img_PartTorso"), TorsoTexture }, { TEXT("Img_PartHead"), HeadTexture } };
@@ -500,35 +508,62 @@ bool UknightUIEditorLibrary::BuildHUDFrameStatus(UWidgetBlueprint* WidgetBluepri
 	return true;
 }
 
-bool UknightUIEditorLibrary::BuildHUDRepairKit(UWidgetBlueprint* WidgetBlueprint, UTexture2D* WrenchTexture, TSubclassOf<UCommonTextStyle> CountStyle)
+bool UknightUIEditorLibrary::BuildHUDCombatActions(UWidgetBlueprint* WidgetBlueprint, UTexture2D* RepairCase, UTexture2D* SkillBlade,
+	UTexture2D* SlotFrame, UTexture2D* SlotFillMask, TSubclassOf<UCommonTextStyle> CountStyle)
 {
-	if (!WrenchTexture || !BeginBuild(WidgetBlueprint, TEXT("BuildHUDRepairKit")))
+	if (!RepairCase || !SkillBlade || !SlotFrame || !SlotFillMask || !BeginBuild(WidgetBlueprint, TEXT("BuildHUDCombatActions")))
 	{
 		return false;
 	}
-	// 중요한 아이템이라 크게: 스패너를 96 칸에 꽉 채운다(텍스처 자체 여백이 약 10%). 개수는 칸 오른쪽 아래 모서리에 겹친다.
-	USizeBox* const Box = NewSizeBox(WidgetBlueprint, TEXT("SizeBox_Wrench"), 96.f, 96.f);
-	WidgetBlueprint->WidgetTree->RootWidget = Box;
-	UOverlay* const Layers = NewWidget<UOverlay>(WidgetBlueprint, TEXT("Overlay_Wrench"));
-	Box->AddChild(Layers);
-	// 너무 눈에 띄지 않게 옅은 1px 테두리.
-	UImage* const Frame = NewWidget<UImage>(WidgetBlueprint, TEXT("Img_RepairFrame"));
-	FSlateBrush FrameOutline;
-	FrameOutline.DrawAs = ESlateBrushDrawType::RoundedBox;
-	FrameOutline.TintColor = FSlateColor(FLinearColor::Transparent);
-	FrameOutline.OutlineSettings = FSlateBrushOutlineSettings(FVector4(0.f, 0.f, 0.f, 0.f), FSlateColor(FLinearColor(FColor(0x5F, 0xD0, 0xFF, 0x48))), 1.f);
-	FrameOutline.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
-	Frame->SetBrush(FrameOutline);
-	Frame->SetVisibility(ESlateVisibility::HitTestInvisible);
-	Frame->SetPixelSnapping(EWidgetPixelSnapping::Disabled);
-	AddToOverlay(Layers, Frame, HAlign_Fill, VAlign_Fill);
-	// 어두운 스패너 위로 충전량만큼 밝은 스패너가 아래에서 차오른다.
-	const FVector2D IconSize(96.f, 96.f);
-	USizeBox* const Icon = NewSizeBox(WidgetBlueprint, TEXT("SizeBox_WrenchIcon"), IconSize.X, IconSize.Y);
-	Icon->AddChild(NewFillBar(WidgetBlueprint, TEXT("Bar_RepairGauge"), HUDTextureBrush(WrenchTexture, IconSize, FLinearColor(FColor(0x3A, 0x4A, 0x58))), WrenchTexture, IconSize));
-	AddToOverlay(Layers, Icon, HAlign_Center, VAlign_Center);
-	// 스패너 위에 겹치므로 외곽선이 있는 글자 스타일을 쓴다.
-	AddToOverlay(Layers, NewText(WidgetBlueprint, TEXT("Txt_RepairKitCount"), CountStyle, INVTEXT("2"), true), HAlign_Right, VAlign_Bottom, FMargin(0.f, 0.f, 6.f, 0.f));
+
+	USafeZone* const SafeZone = NewWidget<USafeZone>(WidgetBlueprint, TEXT("SafeZone_Actions"));
+	WidgetBlueprint->WidgetTree->RootWidget = SafeZone;
+	SafeZone->SetSidesToPad(false, true, false, true);
+	SafeZone->SetVisibility(ESlateVisibility::HitTestInvisible);
+	UHorizontalBox* const Row = NewWidget<UHorizontalBox>(WidgetBlueprint, TEXT("ActionSlots"));
+	SafeZone->SetContent(Row);
+
+	const auto AddSlot = [&](const TCHAR* BoxName, const TCHAR* LayerName, const TCHAR* FrameName,
+		const TCHAR* FillName, const TCHAR* IconName, UTexture2D* Art, float LeftMargin)
+	{
+		const FVector2D SlotSize(90.f, 90.f);
+		USizeBox* const Box = NewSizeBox(WidgetBlueprint, BoxName, SlotSize.X, SlotSize.Y);
+		AddToRow(Row, Box, false, HAlign_Fill, FMargin(LeftMargin, 0.f, 0.f, 0.f));
+		UOverlay* const Layers = NewWidget<UOverlay>(WidgetBlueprint, LayerName);
+		Box->SetContent(Layers);
+		UImage* const Frame = NewWidget<UImage>(WidgetBlueprint, FrameName, true);
+		Frame->SetBrush(HUDTextureBrush(SlotFrame, SlotSize));
+		AddToOverlay(Layers, Frame, HAlign_Fill, VAlign_Fill);
+		constexpr float FrameInset = 2.61f;
+		UProgressBar* const Fill = NewFillBar(WidgetBlueprint, FillName, NoBrush(), SlotFillMask, SlotSize - FVector2D(2.f * FrameInset));
+		Fill->SetPercent(0.f);
+		Fill->SetFillColorAndOpacity(FLinearColor(FColor(82, 82, 82)));
+		AddToOverlay(Layers, Fill, HAlign_Fill, VAlign_Fill, FMargin(FrameInset));
+		UImage* const Icon = NewWidget<UImage>(WidgetBlueprint, IconName, true);
+		Icon->SetBrush(HUDTextureBrush(Art, FVector2D(76.f, 76.f)));
+		AddToOverlay(Layers, Icon, HAlign_Center, VAlign_Center);
+		return Layers;
+	};
+
+	UOverlay* const Kit = AddSlot(TEXT("Box_Repair"), TEXT("RepairLayers"), TEXT("Img_RepairFrame"), TEXT("Bar_RepairGauge"),
+		TEXT("Img_RepairCase"), RepairCase, 0.f);
+	AddToOverlay(Kit, NewText(WidgetBlueprint, TEXT("Txt_RepairKitCount"), CountStyle, INVTEXT("0"), true),
+		HAlign_Right, VAlign_Top, FMargin(0.f, 4.f, 7.f, 0.f));
+
+	UOverlay* const Skill = AddSlot(TEXT("Box_Skill"), TEXT("SkillLayers"), TEXT("Img_SkillFrame"), TEXT("Bar_SkillCooldown"),
+		TEXT("Img_SkillBlade"), SkillBlade, 14.f);
+
+	const auto AddPrompt = [WidgetBlueprint](UOverlay* Layers, const TCHAR* BoxName, const TCHAR* GlyphName)
+	{
+		USizeBox* const Box = NewSizeBox(WidgetBlueprint, BoxName, 40.f, 24.f);
+		Box->SetClipping(EWidgetClipping::ClipToBounds);
+		Box->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Box->SetContent(NewWidget<UknightInputGlyph>(WidgetBlueprint, GlyphName, true));
+		// Place the glyph over the beveled corner with space below the slot artwork.
+		AddToOverlay(Layers, Box, HAlign_Right, VAlign_Bottom, FMargin(0.f, 0.f, -13.f, -10.f));
+	};
+	AddPrompt(Kit, TEXT("Box_RepairPrompt"), TEXT("Glyph_RepairKit"));
+	AddPrompt(Skill, TEXT("Box_SkillPrompt"), TEXT("Glyph_WeaponSkill"));
 
 	EndBuild(WidgetBlueprint);
 	return true;
@@ -690,9 +725,9 @@ bool UknightUIEditorLibrary::BuildHUDLayout(UWidgetBlueprint* WidgetBlueprint, T
 	LogSlot->SetPosition(FVector2D(0.f, -HUDMargin.Y));
 	LogSlot->SetSize(FVector2D(760.f, 64.f));
 
-	// 수리 키트: 메카 설계도(폭 180) 바로 오른쪽, 아래를 설계도 발끝에 맞춘다. 그로기 게이지와 같이 보이게.
-	PlaceInCorner(Root, NewWidget<UUserWidget>(WidgetBlueprint, RepairKitClass, TEXT("RepairKit"), true), FVector2D(0.f, 1.f),
-		FVector2D(28.f + 180.f + 8.f, -(HUDMargin.Y + 100.f)));
+	// Combat actions sit above the bottom hint line, clear of centered subtitles.
+	PlaceInCorner(Root, NewWidget<UUserWidget>(WidgetBlueprint, RepairKitClass, TEXT("RepairKit"), true), FVector2D(1.f, 1.f),
+		FVector2D(-HUDMargin.X, -112.f));
 	// 튜토리얼 칸: 오른쪽 아래.
 	PlaceInCorner(Root, NewWidget<UUserWidget>(WidgetBlueprint, HintClass, TEXT("Hint"), true), FVector2D(1.f, 1.f), FVector2D(-HUDMargin.X, -HUDMargin.Y));
 

@@ -19,6 +19,7 @@
 #include "Interfaces/CombatInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterBreakPiece.h"
+#include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterPartData.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Sound/SoundBase.h"
@@ -114,6 +115,57 @@ const int32* UknightMonsterPartComponent::FindCapsuleHitPart(const FHitResult& H
 	UE_LOG(LogknightCombat, Verbose, TEXT("%s: capsule hit -> closest body %s %.0f cm away, part %s"), *GetNameSafe(GetOwner()),
 		*Closest.BoneName.ToString(), Closest.Distance, Index && PartStates.IsValidIndex(*Index) ? *PartStates[*Index].PartTag.ToString() : TEXT("none"));
 	return Index;
+}
+
+bool UknightMonsterPartComponent::SnapCapsuleHitToBody(FHitResult& Hit) const
+{
+	const ACharacter* const Character = Cast<ACharacter>(GetOwner());
+	const USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
+	if (!Mesh || !Hit.BoneName.IsNone() || !Character->GetCapsuleComponent() || Hit.GetComponent() != Character->GetCapsuleComponent())
+	{
+		return false;
+	}
+	FClosestPointOnPhysicsAsset Closest;
+	if (!Mesh->GetClosestPointOnPhysicsAsset(Hit.ImpactPoint, Closest, false) || Closest.Distance <= 0.f)
+	{
+		return false;
+	}
+	UE_LOG(LogknightCombat, Verbose, TEXT("%s: capsule hit point moved %.0f cm onto body %s."), *GetNameSafe(GetOwner()), Closest.Distance,
+		*Closest.BoneName.ToString());
+	Hit.ImpactPoint = Closest.ClosestWorldPosition;
+	Hit.Location = Closest.ClosestWorldPosition;
+	if (!Closest.Normal.IsNearlyZero())
+	{
+		Hit.ImpactNormal = Closest.Normal;
+	}
+	return true;
+}
+
+void UknightMonsterPartComponent::PlayHitSurfaceEffect(const FHitResult& PartHit, const FHitResult& Hit, bool bWeakpoint) const
+{
+	if (!PartData || PartData->HitSurfaceEffects.IsEmpty())
+	{
+		return;
+	}
+	const FknightMonsterPartDefinition* const Definition = GetDefinition(FindPartIndex(ResolvePart(PartHit)));
+	const EknightHitSurface Surface = Definition && Definition->HitSurface != EknightHitSurface::Default
+		? Definition->HitSurface : PartData->BodyHitSurface;
+	const FknightHitSurfaceEffect* const Entry = PartData->HitSurfaceEffects.FindByPredicate(
+		[Surface](const FknightHitSurfaceEffect& Candidate) { return Candidate.Surface == Surface; });
+	UE_LOG(LogknightCombat, Verbose, TEXT("%s: hit surface %s (part %s) at %s."), *GetNameSafe(GetOwner()), *UEnum::GetValueAsString(Surface),
+		Definition ? *Definition->PartTag.ToString() : TEXT("none"), *Hit.ImpactPoint.ToCompactString());
+	if (!Entry || !Entry->Effect)
+	{
+		return;
+	}
+	const FVector Normal = Hit.ImpactNormal.IsNearlyZero() ? FVector::UpVector : FVector(Hit.ImpactNormal);
+	// 몸집 배율: 이펙트는 캡슐 반지름 140cm 몬스터 기준으로 만들었다. 흑관(350cm)은 2.5배로 키운다.
+	const ACharacter* const Character = Cast<ACharacter>(GetOwner());
+	const UCapsuleComponent* const Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
+	const float BodyScale = Capsule ? FMath::Clamp(Capsule->GetScaledCapsuleRadius() / 140.f, 0.6f, 3.f) : 1.f;
+	const float Scale = BodyScale * Entry->Scale * (bWeakpoint ? Entry->WeakpointScale : 1.f);
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Entry->Effect, Hit.ImpactPoint, FRotationMatrix::MakeFromZ(Normal).Rotator(),
+		FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
 }
 
 FGameplayTag UknightMonsterPartComponent::ResolvePart(const FHitResult& Hit) const
@@ -248,6 +300,10 @@ bool UknightMonsterPartComponent::GetPartLocation(const FGameplayTag& PartTag, F
 
 void UknightMonsterPartComponent::ApplyPartDamage(FGameplayTag PartTag, float Damage, AActor* DamageInstigator, float PoiseDamage)
 {
+	if (const auto* Monster = Cast<AknightMonsterCharacterBase>(GetOwner()); Monster && Monster->IsInFinalUltimate())
+	{
+		return;
+	}
 	if (const ICombatInterface* const CombatOwner = Cast<ICombatInterface>(GetOwner()); CombatOwner && CombatOwner->IsDead())
 	{
 		return;

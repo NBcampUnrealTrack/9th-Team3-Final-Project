@@ -89,6 +89,15 @@ void UknightGameplayAbility_MonsterDiveAttack::ActivateAbility(const FGameplayAb
 	Task->OnPerformAction.AddDynamic(this, &ThisClass::HandleTick);
 	TickTask = Task;
 	Task->ReadyForActivation();
+
+	// 막으면 가드가 깨지는 공격이라 예고를 띄운다. 내리꽂는 거리는 접기가 끝날 때 정해지므로 지금 거리로 어림한다.
+	// 타깃이 그 사이 멀어져 실제 판정이 늦어지면 예고가 조금 먼저 끝난다(판정 순간 끄는 것과 차이는 짧다).
+	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
+	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	const float EstimatedDistance = Monster && Target
+		? FMath::Max(0.f, static_cast<float>(FVector::Dist2D(Monster->GetActorLocation(), Target->GetActorLocation())) + Overshoot - HeadReach) : 0.f;
+	StartAttackWarning(FoldTime + FMath::Max(MinDiveTime, EstimatedDistance / DiveSpeed));
 }
 
 void UknightGameplayAbility_MonsterDiveAttack::HandleTick(int32 ActionNumber)
@@ -197,6 +206,7 @@ void UknightGameplayAbility_MonsterDiveAttack::StartDive()
 void UknightGameplayAbility_MonsterDiveAttack::FinishDive()
 {
 	LandingCue.Stop();
+	StopAttackWarning();
 	Phase = EPhase::Outcome;
 	ApplyHits();
 	if (ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))

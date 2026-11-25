@@ -29,6 +29,15 @@
 #if WITH_EDITOR
 namespace
 {
+	// 정비소 화면(UKnightMaintenanceWidget::Open)은 튜토리얼 통과와 '저장된' 잔열 퀘스트 완료가 있어야 열린다(테스트를 만든 뒤 생긴 조건).
+	// 저장된 퀘스트 기록은 테스트에서 넣을 수 없으므로, 시험 슬롯을 튜토리얼 기록이 없는 예전 저장으로 표시해 정비소·소켓을 함께 연다
+	// (knightProgressionSubsystem::IsMaintenanceUnlocked·IsSocketUnlocked의 예전 저장 경로). 게임 흐름이 메인 메뉴여야 하므로
+	// 위젯을 여는 모드는 L_MainMenu에서 돌린다.
+	void OpenMaintenanceForTestSlot(UknightSaveSubsystem* Saves)
+	{
+		if (UknightSaveGame* const Save = Saves ? Saves->GetSaveGame() : nullptr) Save->bHasTutorialProgressData = false;
+	}
+
 	void MaintenanceTest(const TArray<FString>& Args, UWorld* World)
 	{
 		FString Namespace;
@@ -340,9 +349,11 @@ namespace
 			const FString TestSlot = Mode == TEXT("RestoreEquip") ? TEXT("Phase8Equip") : TEXT("Phase8") + Mode;
 			if (!Saves || !Repair || !Attack || !Charge || !Saves->SelectSlot(TestSlot))
 			{
-				UE_LOG(LogknightDev, Error, TEXT("Phase8 SocketCases setup failed mode=%s"), *Mode);
+				UE_LOG(LogknightDev, Error, TEXT("Phase8 SocketCases setup failed mode=%s (save in flight=%d; rerun if 1)"), *Mode,
+					Saves && Saves->IsSaveInFlight());
 				return;
 			}
+			OpenMaintenanceForTestSlot(Saves);
 			UknightSaveGame* const Save = Saves->GetSaveGame();
 			if (!Save) { UE_LOG(LogknightDev, Error, TEXT("Phase8 SocketCases save unavailable")); return; }
 			const FPrimaryAssetId RepairId = Repair->GetPrimaryAssetId();
@@ -386,6 +397,9 @@ namespace
 				UE_LOG(LogknightDev, Error, TEXT("Phase8 SocketCases WBP construction failed mode=%s"), *Mode);
 				return;
 			}
+			// 렌더링 없이(-nullrhi) 돌리면 슬레이트 위젯이 없어서 UWidget::IsVisible()이 항상 거짓이다. 확인 창(Panel_Confirm) 판정이
+			// 게임과 같게 되도록 슬레이트 위젯을 먼저 만들고, 테스트가 끝날 때까지 붙잡아 둔다(놓으면 바로 사라진다).
+			const TSharedRef<SWidget> SlateWidget = Widget->TakeWidget();
 			Widget->Open(EKnightMaintenanceDestination::Sockets);
 			auto SlotButton = [Widget](int32 Index) -> UCommonButtonBase*
 			{
@@ -396,6 +410,20 @@ namespace
 			{
 				return Cast<UCommonButtonBase>(Widget->WidgetTree->FindWidget(
 					FName(*FString::Printf(TEXT("Phase8_SocketCandidate%d"), Index))));
+			};
+			// 소켓 장착·해제 버튼은 확인 창을 먼저 띄운다. 확인 창의 수락 버튼(Btn_ConfirmOk)을 실제 클릭 처리기로 누른다.
+			auto ConfirmPanelVisible = [Widget]()
+			{
+				const UWidget* const Panel = Widget->GetWidgetFromName(TEXT("Panel_Confirm"));
+				return Panel && Panel->IsVisible();
+			};
+			auto AcceptConfirm = [Widget]()
+			{
+				UCommonButtonBase* const Ok = Cast<UCommonButtonBase>(Widget->GetWidgetFromName(TEXT("Btn_ConfirmOk")));
+				if (!Ok) return false;
+				if (UFunction* const Click = Ok->FindFunction(TEXT("HandleButtonClicked"))) Ok->ProcessEvent(Click, nullptr);
+				else Ok->OnClicked().Broadcast();
+				return true;
 			};
 			UTextBlock* const Name = Cast<UTextBlock>(Widget->WidgetTree->FindWidget(TEXT("SocketDetailTitle")));
 			UTextBlock* const State = Cast<UTextBlock>(Widget->WidgetTree->FindWidget(TEXT("SocketAssignmentSummary")));
@@ -437,10 +465,12 @@ namespace
 				UCommonButtonBase* OldSlot = SlotButton(0);
 				UCommonButtonBase* OldCandidate = CandidateButton(0);
 				Check(Saves->SelectSlot(TEXT("Phase8WidgetOther")), TEXT("profile change accepted"));
+				OpenMaintenanceForTestSlot(Saves);
 				OldSlot->OnClicked().Broadcast(); OldCandidate->OnClicked().Broadcast();
-				Equip->OnClicked().Broadcast(); Saves->OnSaveFinished.Broadcast(true);
-				Check(Name->GetText().ToString().Contains(TEXT("활성")) && State->GetText().ToString().Contains(TEXT("해금 0"))
-					&& Save->EquippedSocketItems.IsEmpty(), TEXT("profile change clears slot and candidate without old-profile mutation"));
+				Equip->OnClicked().Broadcast(); AcceptConfirm(); Saves->OnSaveFinished.Broadcast(true);
+				const UknightSaveGame* const OtherSave = Saves->GetSaveGame();
+				Check(Save->EquippedSocketItems.IsEmpty() && OtherSave && OtherSave->EquippedSocketItems.IsEmpty() && !ConfirmPanelVisible(),
+					TEXT("profile change closes the screen; stale slot, candidate and equip clicks mutate neither profile"));
 			}
 			else if (Mode == TEXT("Effect"))
 			{
@@ -495,6 +525,10 @@ namespace
 					if (CandidateButton(CandidateIndex)) CandidateButton(CandidateIndex)->OnClicked().Broadcast();
 					if (UFunction* Click = Equip->FindFunction(TEXT("HandleButtonClicked"))) Equip->ProcessEvent(Click, nullptr);
 				}
+				const FPrimaryAssetId Before = Save->EquippedSocketItems.IsValidIndex(0) ? Save->EquippedSocketItems[0] : FPrimaryAssetId();
+				Check(ConfirmPanelVisible() && Before == (Mode == TEXT("Equip") ? FPrimaryAssetId() : RepairId),
+					TEXT("action opens a confirmation without changing the assignment yet"));
+				Check(AcceptConfirm(), TEXT("confirmation accept control exists"));
 				const FPrimaryAssetId Expected = Mode == TEXT("Equip") ? RepairId : Mode == TEXT("Replace") ? AttackId : FPrimaryAssetId();
 				Check(Save->EquippedSocketItems.IsValidIndex(0) && Save->EquippedSocketItems[0] == Expected
 					&& Save->ItemCounts.FindRef(RepairId) == 1 && (Mode != TEXT("Replace") || Save->ItemCounts.FindRef(AttackId) == 1),
@@ -504,7 +538,8 @@ namespace
 					TEXT("valid selected slot remains selected and shows actual post-action state"));
 				Saves->OnSaveFinished.Broadcast(false);
 				Saves->OnSaveFinished.Broadcast(true);
-				Check(Save->EquippedSocketItems[0] == Expected && Save->ItemCounts.FindRef(RepairId) == 1,
+				Check(Save->EquippedSocketItems.IsValidIndex(0) && Save->EquippedSocketItems[0] == Expected
+					&& Save->ItemCounts.FindRef(RepairId) == 1,
 					TEXT("save completion callback never replays socket mutation"));
 			}
 			Widget->Close();
@@ -528,9 +563,12 @@ namespace
 				TEXT("/Game/Knight/Data/Equipment/Janhyang/DA_Equipment_Janhyang_Weapon.DA_Equipment_Janhyang_Weapon"));
 			if (!Saves || !Weapon || !Other || Weapon->UpgradeSteps.Num() != 15 || !Saves->SelectSlot(TEXT("Phase7") + Mode))
 			{
-				UE_LOG(LogknightDev, Error, TEXT("Phase7 UpgradeCases setup failed mode=%s"), *Mode);
+				// 시작 직후 저장이 진행 중이면 슬롯 선택이 거부된다. 그때는 다시 돌리면 된다.
+				UE_LOG(LogknightDev, Error, TEXT("Phase7 UpgradeCases setup failed mode=%s (save in flight=%d; rerun if 1)"), *Mode,
+					Saves && Saves->IsSaveInFlight());
 				return;
 			}
+			OpenMaintenanceForTestSlot(Saves);
 			UknightSaveGame* const Save = Saves->GetSaveGame();
 			if (!Save) { UE_LOG(LogknightDev, Error, TEXT("Phase7 UpgradeCases save unavailable")); return; }
 			const FPrimaryAssetId WeaponId = Weapon->GetPrimaryAssetId();
@@ -560,8 +598,9 @@ namespace
 			Check(Quote.Availability == EKnightWeaponUpgradeAvailability::Ready
 				&& Quote.CurrentLevel == Level && Quote.TargetLevel == Level + 1
 				&& Quote.MoneyCost == Step.MoneyCost, TEXT("owned weapon quote matches step and cost"));
+			// 다음 공격력 증가 = (단계 L+1 공격력) - (단계 L 공격력). float 누적이라 2.6이 2.600006처럼 나오므로 허용 오차를 둔다.
 			Check(FMath::IsNearlyEqual(Quote.EffectiveSuccessChance, ExpectedChance)
-				&& FMath::IsNearlyEqual(Quote.NextWeaponAttackIncrease, Step.AttackIncrease),
+				&& FMath::IsNearlyEqual(Quote.NextWeaponAttackIncrease, Step.AttackIncrease, KINDA_SMALL_NUMBER),
 				TEXT("effective chance and next weapon attack come from transaction rules"));
 			if (Mode == TEXT("Widget") || Mode == TEXT("WidgetAttempt"))
 			{
@@ -573,6 +612,9 @@ namespace
 					UE_LOG(LogknightDev, Error, TEXT("Phase7 UpgradeCases Widget WBP construction failed"));
 					return;
 				}
+				// 렌더링 없이(-nullrhi) 돌리면 슬레이트 위젯이 없어서 UWidget::IsVisible()이 항상 거짓이다. 확인 창(Panel_Confirm) 판정이
+				// 게임과 같게 되도록 슬레이트 위젯을 먼저 만들고, 테스트가 끝날 때까지 붙잡아 둔다(놓으면 바로 사라진다).
+				const TSharedRef<SWidget> SlateWidget = Widget->TakeWidget();
 				Widget->Open(EKnightMaintenanceDestination::Enhancement);
 				UScrollBox* List = Cast<UScrollBox>(Widget->GetWidgetFromName(TEXT("EnhancementOwnedWeapons")));
 				UCommonTextBlock* Name = Cast<UCommonTextBlock>(Widget->GetWidgetFromName(TEXT("EnhancementWeaponName")));
@@ -637,15 +679,16 @@ namespace
 				else
 				{
 					Check(Saves->SelectSlot(TEXT("Phase7WidgetOther")), TEXT("profile switch succeeds"));
+					OpenMaintenanceForTestSlot(Saves);
+					// 프로필이 바뀌면 화면이 닫힌다(HandleActiveSlotChanged → Close). 남은 행·실행 클릭과 저장 완료 알림은 어느 프로필도 바꾸지 않는다.
+					const UknightSaveGame* const OtherSave = Saves->GetSaveGame();
+					const int64 OtherMoney = OtherSave ? OtherSave->Money : -1;
 					if (First) First->OnClicked().Broadcast();
+					Execute->OnClicked().Broadcast();
 					Saves->OnSaveFinished.Broadcast(true);
-					// Fresh profiles own their default-loadout weapon without a persisted grant.
-					const auto Defaults = knightEquipmentStats::ReadLoadout(nullptr, UknightEquipmentSettings::LoadCatalog());
-					const auto* Starter = Defaults.FindRef(knightGameplayTags::Equipment_Slot_Weapon);
-					Check(Name->GetText().ToString().Contains(TEXT("선택")) && List->GetChildrenCount() == 1
-						&& Starter && FindRow(Starter->GetPrimaryAssetId()) && !FindRow(Starter->GetPrimaryAssetId())->GetSelected()
-						&& Save->ItemUpgradeLevels.FindRef(WeaponId) == Level,
-						TEXT("profile change clears target and rejects stale row and save callbacks"));
+					Check(Save->Money == 10000 && Save->ItemUpgradeLevels.FindRef(WeaponId) == Level
+						&& OtherSave && OtherSave->Money == OtherMoney && OtherSave->ItemUpgradeLevels.FindRef(WeaponId) == 0,
+						TEXT("profile change closes the screen; stale row, execute and save callbacks mutate neither profile"));
 				}
 				Widget->Close();
 			}
@@ -947,6 +990,45 @@ namespace
 			const FknightEquipmentStats Empty = knightEquipmentStats::Calculate({}, Catalog, nullptr);
 			const float BaseDefense = Empty.Values.FindRef(UknightCoreAttributeSet::GetDefenseAttribute());
 			const float BaseAttack = Empty.Values.FindRef(UknightCoreAttributeSet::GetAttackPowerAttribute());
+			const FGameplayAttribute DefenseAttr = UknightCoreAttributeSet::GetDefenseAttribute();
+			const FGameplayAttribute AttackAttr = UknightCoreAttributeSet::GetAttackPowerAttribute();
+			// 기대값은 숫자로 박지 않고 부위·세트 에셋에서 계산한다(밸런스를 바꿀 때마다 테스트가 낡지 않게).
+			// 검사하는 것: 정비소 계산이 부위 능력치(AddBase)를 다 더하고, 세트 개수에 맞는 단계 보너스만 더하는지.
+			auto PartAdd = [](const UknightPartItemDefinition* Part, const FGameplayAttribute& Attribute)
+			{
+				float Sum = 0.f;
+				if (Part)
+					for (const FknightPartStatModifier& Mod : Part->StatModifiers)
+						if (Mod.Attribute == Attribute && Mod.ModifierOp == EGameplayModOp::AddBase) Sum += Mod.Value;
+				return Sum;
+			};
+			auto SetAdd = [Catalog](FGameplayTag SetTag, int32 Count, const FGameplayAttribute& Attribute)
+			{
+				float Sum = 0.f;
+				for (const UknightEquipmentSetDefinition* Set : Catalog->Sets)
+				{
+					if (!Set || Set->SetTag != SetTag) continue;
+					for (const FknightSetTier* Tier : { &Set->TwoPiece, &Set->FourPiece })
+					{
+						if (Count < Tier->RequiredCount) continue;
+						for (const FknightPartStatModifier& Mod : Tier->StatModifiers)
+							if (Mod.Attribute == Attribute && Mod.ModifierOp == EGameplayModOp::AddBase) Sum += Mod.Value;
+					}
+				}
+				return Sum;
+			};
+			auto ExpectedAdd = [&PartAdd, &SetAdd](const knightEquipmentStats::FLoadout& Loadout, const FGameplayAttribute& Attribute)
+			{
+				float Sum = 0.f;
+				TMap<FGameplayTag, int32> Counts;
+				for (const auto& Entry : Loadout)
+				{
+					Sum += PartAdd(Entry.Value, Attribute);
+					if (Entry.Value && Entry.Value->SetTag.IsValid()) ++Counts.FindOrAdd(Entry.Value->SetTag);
+				}
+				for (const auto& Count : Counts) Sum += SetAdd(Count.Key, Count.Value, Attribute);
+				return Sum;
+			};
 			for (const TCHAR* SetName : { TEXT("Janyeol"), TEXT("Janhyang") })
 			{
 				const bool bJanyeol = FCString::Strcmp(SetName, TEXT("Janyeol")) == 0;
@@ -960,18 +1042,13 @@ namespace
 					Loadout.Add(Part->SlotTag, Part);
 					const FknightEquipmentStats Stats = knightEquipmentStats::Calculate(Loadout, Catalog, nullptr);
 					const int32 Count = Stats.SetCounts.FindRef(Part->SetTag);
-					const float Defense = Stats.Values.FindRef(UknightCoreAttributeSet::GetDefenseAttribute()) - BaseDefense;
-					const float Attack = Stats.Values.FindRef(UknightCoreAttributeSet::GetAttackPowerAttribute()) - BaseAttack;
-					// Janyeol values follow the equipment/stat pass on main: the four-piece adds AttackPower, not Defense.
-					constexpr float JanyeolDefense[] = { 5.f, 23.f, 28.f, 34.f, 34.f };
-					constexpr float JanyeolAttack[] = { 0.f, 0.f, 10.f, 22.f, 142.f };
-					const float ExpectedDefense = bJanyeol ? JanyeolDefense[Index]
-						: 5.f * (Index + 1 - (Index == 4 ? 1 : 0));
-					const float ExpectedAttack = bJanyeol ? JanyeolAttack[Index]
-						: (Index >= 3 ? 30.f : Index >= 1 ? 10.f : 0.f) + (Index == 4 ? 10.f : 0.f);
-					Check(Count == Index + 1 && FMath::IsNearlyEqual(Defense, ExpectedDefense)
-						&& FMath::IsNearlyEqual(Attack, ExpectedAttack),
-						FString::Printf(TEXT("%s count=%d DEF=%.1f/%.1f ATK=%.1f/%.1f"), SetName, Count,
+					const float Defense = Stats.Values.FindRef(DefenseAttr) - BaseDefense;
+					const float Attack = Stats.Values.FindRef(AttackAttr) - BaseAttack;
+					const float ExpectedDefense = ExpectedAdd(Loadout, DefenseAttr);
+					const float ExpectedAttack = ExpectedAdd(Loadout, AttackAttr);
+					Check(Count == Index + 1 && FMath::IsNearlyEqual(Defense, ExpectedDefense, KINDA_SMALL_NUMBER)
+						&& FMath::IsNearlyEqual(Attack, ExpectedAttack, KINDA_SMALL_NUMBER),
+						FString::Printf(TEXT("%s count=%d DEF=%.2f/%.2f ATK=%.2f/%.2f"), SetName, Count,
 							Defense, ExpectedDefense, Attack, ExpectedAttack));
 				}
 				const UknightPartItemDefinition* HeadB = LoadPart(SetName, TEXT("HeadB"));
@@ -983,10 +1060,11 @@ namespace
 					auto Preview = Loadout;
 					Preview.Add(HeadB->SlotTag, HeadB);
 					const FknightEquipmentStats After = knightEquipmentStats::Calculate(Preview, Catalog, nullptr);
+					const float Delta = After.Values.FindRef(DefenseAttr) - Before.Values.FindRef(DefenseAttr);
+					const float ExpectedDelta = PartAdd(HeadB, DefenseAttr) - PartAdd(Previous, DefenseAttr);
 					Check(After.SetCounts.FindRef(HeadB->SetTag) == 5 && Loadout.FindRef(HeadB->SlotTag) == Previous
-						&& FMath::IsNearlyEqual(After.Values.FindRef(UknightCoreAttributeSet::GetDefenseAttribute())
-							- Before.Values.FindRef(UknightCoreAttributeSet::GetDefenseAttribute()), bJanyeol ? 2.f : 1.f),
-						FString::Printf(TEXT("%s HeadA/B preview replaces one slot without changing loadout"), SetName));
+						&& FMath::IsNearlyEqual(Delta, ExpectedDelta, KINDA_SMALL_NUMBER),
+						FString::Printf(TEXT("%s HeadA/B preview replaces one slot without changing loadout DEF %+.2f/%+.2f"), SetName, Delta, ExpectedDelta));
 				}
 				if (bJanyeol)
 				{
@@ -999,10 +1077,11 @@ namespace
 						auto Preview = Loadout;
 						Preview.Add(BodyB->SlotTag, BodyB);
 						const FknightEquipmentStats After = knightEquipmentStats::Calculate(Preview, Catalog, nullptr);
+						const float Delta = After.Values.FindRef(DefenseAttr) - Before.Values.FindRef(DefenseAttr);
+						const float ExpectedDelta = PartAdd(BodyB, DefenseAttr) - PartAdd(Previous, DefenseAttr);
 						Check(After.SetCounts.FindRef(BodyB->SetTag) == 5 && Loadout.FindRef(BodyB->SlotTag) == Previous
-							&& FMath::IsNearlyEqual(After.Values.FindRef(UknightCoreAttributeSet::GetDefenseAttribute())
-								- Before.Values.FindRef(UknightCoreAttributeSet::GetDefenseAttribute()), 3.f),
-							TEXT("Janyeol BodyA/B preview replaces one slot without changing loadout"));
+							&& FMath::IsNearlyEqual(Delta, ExpectedDelta, KINDA_SMALL_NUMBER),
+							FString::Printf(TEXT("Janyeol BodyA/B preview replaces one slot without changing loadout DEF %+.2f/%+.2f"), Delta, ExpectedDelta));
 					}
 				}
 			const UknightPartItemDefinition* Weapon = LoadPart(SetName, TEXT("Weapon"));
@@ -1013,11 +1092,14 @@ namespace
 			{
 				Loadout.Remove(Weapon->SlotTag);
 				const FknightEquipmentStats Four = knightEquipmentStats::Calculate(Loadout, Catalog, nullptr);
+				const float FourAttack = ExpectedAdd(Loadout, AttackAttr), FourDefense = ExpectedAdd(Loadout, DefenseAttr);
 				Loadout.Remove(Legs->SlotTag);
 				const FknightEquipmentStats Three = knightEquipmentStats::Calculate(Loadout, Catalog, nullptr);
+				const float ThreeAttack = ExpectedAdd(Loadout, AttackAttr), ThreeDefense = ExpectedAdd(Loadout, DefenseAttr);
 				Loadout.Remove(Arms->SlotTag);
 				Loadout.Remove(Body->SlotTag);
 				const FknightEquipmentStats One = knightEquipmentStats::Calculate(Loadout, Catalog, nullptr);
+				const float OneAttack = ExpectedAdd(Loadout, AttackAttr), OneDefense = ExpectedAdd(Loadout, DefenseAttr);
 				const FGameplayTag SetTag = Body->SetTag;
 				const FGameplayAttribute BonusAttribute = UknightCoreAttributeSet::GetAttackPowerAttribute();
 				const float FourBonus = Four.Values.FindRef(BonusAttribute) - BaseAttack;
@@ -1025,13 +1107,13 @@ namespace
 				const float OneBonus = One.Values.FindRef(BonusAttribute) - BaseAttack;
 				Check(Four.SetCounts.FindRef(SetTag) == 4 && Three.SetCounts.FindRef(SetTag) == 3
 				&& One.SetCounts.FindRef(SetTag) == 1
-				&& FMath::IsNearlyEqual(FourBonus, bJanyeol ? 22.f : 30.f)
-				&& FMath::IsNearlyEqual(ThreeBonus, 10.f) && FMath::IsNearlyZero(OneBonus)
-				&& (!bJanyeol || (FMath::IsNearlyEqual(Four.Values.FindRef(UknightCoreAttributeSet::GetDefenseAttribute()) - BaseDefense, 34.f)
-					&& FMath::IsNearlyEqual(Three.Values.FindRef(UknightCoreAttributeSet::GetDefenseAttribute()) - BaseDefense, 28.f)
-					&& FMath::IsNearlyEqual(One.Values.FindRef(UknightCoreAttributeSet::GetDefenseAttribute()) - BaseDefense, 5.f))),
-					FString::Printf(TEXT("%s unequip removes tier effects: 4=%.1f 3=%.1f 1=%.1f"),
-						SetName, FourBonus, ThreeBonus, OneBonus));
+				&& FMath::IsNearlyEqual(FourBonus, FourAttack, KINDA_SMALL_NUMBER)
+				&& FMath::IsNearlyEqual(ThreeBonus, ThreeAttack, KINDA_SMALL_NUMBER) && FMath::IsNearlyEqual(OneBonus, OneAttack, KINDA_SMALL_NUMBER)
+				&& FMath::IsNearlyEqual(Four.Values.FindRef(DefenseAttr) - BaseDefense, FourDefense, KINDA_SMALL_NUMBER)
+				&& FMath::IsNearlyEqual(Three.Values.FindRef(DefenseAttr) - BaseDefense, ThreeDefense, KINDA_SMALL_NUMBER)
+				&& FMath::IsNearlyEqual(One.Values.FindRef(DefenseAttr) - BaseDefense, OneDefense, KINDA_SMALL_NUMBER),
+					FString::Printf(TEXT("%s unequip removes tier effects: ATK 4=%.1f/%.1f 3=%.1f/%.1f 1=%.1f/%.1f"),
+						SetName, FourBonus, FourAttack, ThreeBonus, ThreeAttack, OneBonus, OneAttack));
 			}
 			}
 			const UknightPartItemDefinition* HeukgwanHead = LoadPart(TEXT("Heukgwan"), TEXT("Helmet"));
@@ -1062,12 +1144,24 @@ namespace
 				Mixed.Add(MixedHead->SlotTag, MixedHead);
 				Mixed.Add(MixedBody->SlotTag, MixedBody);
 				const FknightEquipmentStats Stats = knightEquipmentStats::Calculate(Mixed, Catalog, nullptr);
+				const float MixedDefense = Stats.Values.FindRef(DefenseAttr) - BaseDefense;
+				const float MixedAttack = Stats.Values.FindRef(AttackAttr) - BaseAttack;
 				Check(Stats.SetCounts.FindRef(MixedHead->SetTag) == 1 && Stats.SetCounts.FindRef(MixedBody->SetTag) == 1
-					&& FMath::IsNearlyEqual(Stats.Values.FindRef(UknightCoreAttributeSet::GetDefenseAttribute()) - BaseDefense, 10.f)
-					&& FMath::IsNearlyEqual(Stats.Values.FindRef(UknightCoreAttributeSet::GetAttackPowerAttribute()) - BaseAttack, 0.f),
-					TEXT("mixed sets remain separate"));
+					&& FMath::IsNearlyEqual(MixedDefense, ExpectedAdd(Mixed, DefenseAttr), KINDA_SMALL_NUMBER)
+					&& FMath::IsNearlyEqual(MixedAttack, ExpectedAdd(Mixed, AttackAttr), KINDA_SMALL_NUMBER),
+					FString::Printf(TEXT("mixed sets remain separate DEF=%.2f/%.2f ATK=%.2f/%.2f"),
+						MixedDefense, ExpectedAdd(Mixed, DefenseAttr), MixedAttack, ExpectedAdd(Mixed, AttackAttr)));
 			}
 			else Check(false, TEXT("mixed set parts exist"));
+			// 제작은 퀘스트 완료 기록이 필요하고, 퀘스트 완료는 선택된 저장 슬롯이 있어야 기록·조회된다. 전용 시험 슬롯을 비우고 쓴다.
+			UknightSaveSubsystem* const CraftSaves = World->GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
+			const bool bCraftSlot = CraftSaves && CraftSaves->SelectSlot(TEXT("AssetCasesCraft")) && CraftSaves->GetSaveGame();
+			Check(bCraftSlot, TEXT("isolated craft profile selected"));
+			if (bCraftSlot)
+			{
+				CraftSaves->GetSaveGame()->ItemCounts.Reset();
+				CraftSaves->GetSaveGame()->CompletedQuestIds.Reset();
+			}
 			int32 NewRecipeCount = 0;
 			TSet<FPrimaryAssetId> UniqueIds;
 			for (const UknightCraftRecipeDefinition* Recipe : Catalog->Recipes)
@@ -1156,7 +1250,7 @@ namespace
 	}
 
 	FAutoConsoleCommandWithWorldAndArgs MaintenanceTestCommand(
-		TEXT("knight.MaintenanceTest"), TEXT("Grant <asset> <count> | Snapshot | PureCases | AssetCases | MaterialSaleCases Partial|Final | MaterialWidgetCases | UpgradeCases Widget|Reject|Failure|SuccessEquipped|SuccessUnequipped|SuccessFinal | SocketCases Zero|Widget|Effect|Overflow|Reject|Equip|Replace|Unequip|RestoreEquip; requires editor test save namespace."),
+		TEXT("knight.MaintenanceTest"), TEXT("Grant <asset> <count> | Snapshot | PureCases | AssetCases | MaterialSaleCases Partial|Final | MaterialWidgetCases | UpgradeCases Widget|Reject|Failure|SuccessEquipped|SuccessUnequipped|SuccessFinal | SocketCases Zero|Widget|Effect|Overflow|Reject|Equip|Replace|Unequip|RestoreEquip; requires editor test save namespace. Socket/Upgrade widget modes need L_MainMenu (main menu flow state)."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&MaintenanceTest), ECVF_Cheat);
 }
 #endif

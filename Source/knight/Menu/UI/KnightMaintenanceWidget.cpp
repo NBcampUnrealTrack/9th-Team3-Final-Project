@@ -12,6 +12,8 @@
 #include "Components/HorizontalBox.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Input/knightInputGlyph.h"
+#include "Menu/UI/KnightMaintenanceShortcuts.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -498,10 +500,27 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 			if (InfoPreviousButton && InfoNextButton)
 			{
 				InfoRow->ClearChildren();
-				SetButtonLabel(InfoPreviousButton, LOCTEXT("InfoPrevious", "Q"));
-				SetButtonLabel(InfoNextButton, LOCTEXT("InfoNext", "E"));
 				for (UCommonButtonBase* Action : { InfoPreviousButton.Get(), InfoNextButton.Get() })
+				{
+					const bool bPrevious = Action == InfoPreviousButton.Get();
+					const auto& Shortcut = bPrevious ? KnightMaintenanceShortcuts::PreviousInfo : KnightMaintenanceShortcuts::NextInfo;
+					if (auto* Layers = Cast<UOverlay>(Action->GetWidgetFromName(TEXT("Overlay_Root"))))
+					{
+						if (UWidget* Label = Action->GetWidgetFromName(TEXT("Txt_Label")))
+							Label->SetVisibility(ESlateVisibility::Collapsed);
+						auto* Glyph = CreateWidget<UknightInputGlyph>(GetOwningPlayer(), UknightInputGlyph::StaticClass(),
+							bPrevious ? TEXT("MaintenancePreviousInfoGlyph") : TEXT("MaintenanceNextInfoGlyph"));
+						Glyph->SetShortcut(Shortcut.Keyboard, Shortcut.Gamepad);
+						auto* GlyphSlot = Layers->AddChildToOverlay(Glyph);
+						GlyphSlot->SetHorizontalAlignment(HAlign_Center);
+						GlyphSlot->SetVerticalAlignment(VAlign_Center);
+					}
+					else
+					{
+						SetButtonLabel(Action, Shortcut.Keyboard.GetDisplayName(false));
+					}
 					KnightMaintenancePresentation::ConfigureButton(Action, false);
+				}
 				InfoPreviousButton->OnClicked().AddWeakLambda(this, [this]() { CycleInfoTab(-1); });
 				InfoNextButton->OnClicked().AddWeakLambda(this, [this]() { CycleInfoTab(1); });
 				auto AddPageKey = [this, InfoRow](UCommonButtonBase* Button)
@@ -645,6 +664,7 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 
 void UKnightMaintenanceWidget::NativeDestruct()
 {
+	ClearResultValues();
 	if (CraftingPreview) CraftingPreview->ClearPreview();
 	ResetDetailTransition();
 	ShowConfirm(false, false);
@@ -670,8 +690,53 @@ void UKnightMaintenanceWidget::NativeTick(const FGeometry& MyGeometry, float InD
 	if (CraftingPreview) CraftingPreview->SetInteractionAllowed(Category == 0 && SelectedPart && !HasOpenDialog() && !IsTransitionActive());
 	TickDetailTransition(InDeltaTime);
 	TickEnhancementBars(InDeltaTime);
+	TickResultValues(InDeltaTime);
 	if (!EntranceTransition || EntranceTransition->GetRetainerCount() == 0) UpdateNearbyEquipmentActionLayout();
 	if (IsTransitionActive() && !IsTransitionExiting()) EntranceTransition->Tick(InDeltaTime);
+}
+
+namespace
+{
+	constexpr float ResultValueDuration = .72f;
+	constexpr float ResultValueFade = .44f;
+	const FLinearColor ResultValueTint(FColor(255, 151, 55));
+}
+
+void UKnightMaintenanceWidget::PulseResultValue(UTextBlock* Text)
+{
+	if (!Text || Text->GetText().IsEmpty()) return;
+	FResultValuePulse* Pulse = ResultValuePulses.FindByPredicate(
+		[Text](const FResultValuePulse& Entry) { return Entry.Text.Get() == Text; });
+	if (!Pulse)
+		Pulse = &ResultValuePulses.Add_GetRef({Text, FText::GetEmpty(), Text->GetColorAndOpacity(), 0.f});
+	Pulse->Value = Text->GetText();
+	Pulse->TimeLeft = ResultValueDuration;
+	Text->SetColorAndOpacity(FSlateColor(ResultValueTint));
+}
+
+void UKnightMaintenanceWidget::TickResultValues(float DeltaTime)
+{
+	for (int32 Index = ResultValuePulses.Num() - 1; Index >= 0; --Index)
+	{
+		FResultValuePulse& Pulse = ResultValuePulses[Index];
+		UTextBlock* Text = Pulse.Text.Get();
+		Pulse.TimeLeft -= DeltaTime;
+		if (Text && Pulse.TimeLeft > 0.f && Text->GetText().EqualTo(Pulse.Value))
+		{
+			const float Strength = FMath::Clamp(Pulse.TimeLeft / ResultValueFade, 0.f, 1.f);
+			Text->SetColorAndOpacity(FSlateColor(FMath::Lerp(Pulse.BaseColor.GetSpecifiedColor(), ResultValueTint, Strength)));
+			continue;
+		}
+		if (Text) Text->SetColorAndOpacity(Pulse.BaseColor);
+		ResultValuePulses.RemoveAtSwap(Index);
+	}
+}
+
+void UKnightMaintenanceWidget::ClearResultValues()
+{
+	for (const FResultValuePulse& Pulse : ResultValuePulses)
+		if (UTextBlock* Text = Pulse.Text.Get()) Text->SetColorAndOpacity(Pulse.BaseColor);
+	ResultValuePulses.Reset();
 }
 
 void UKnightMaintenanceWidget::BeginEntrance(UWidget* Footer, FSimpleDelegate Finished)
@@ -813,6 +878,7 @@ bool UKnightMaintenanceWidget::Open(EKnightMaintenanceDestination InDestination,
 	if (!Flow || !Flow->CanOpenMaintenance()) { Close(); return false; }
 	// Reject before cancelling/rebuilding the currently displayed maintenance screen.
 	if (InDestination == EKnightMaintenanceDestination::Sockets && !Flow->CanOpenSockets()) return false;
+	ClearResultValues();
 	bMaintenanceOpen = true;
 	MaintenanceProfileId = GI->GetSubsystem<UknightSaveSubsystem>()->GetActiveSlotId();
 	CancelTransition();
@@ -885,7 +951,7 @@ void UKnightMaintenanceWidget::RestoreWeaponEquipmentSelection()
 bool UKnightMaintenanceWidget::IsEnhancementNavigationBlocked() const
 {
 	return Destination == EKnightMaintenanceDestination::Enhancement
-		&& (bBusy || EnhancementBarPhase != EEnhancementBarPhase::Idle || bAwaitingUpgradeSave);
+		&& (bBusy || bAwaitingUpgradeSave);
 }
 
 bool UKnightMaintenanceWidget::IsMaterialQuantityInputFocused() const
@@ -896,6 +962,7 @@ bool UKnightMaintenanceWidget::IsMaterialQuantityInputFocused() const
 
 void UKnightMaintenanceWidget::Close()
 {
+	ClearResultValues();
 	bMaintenanceOpen = false;
 	MaintenanceProfileId.Reset();
 	EquipmentShortcutFocus = {};
@@ -960,7 +1027,11 @@ void UKnightMaintenanceWidget::SetCategory(int32 NewCategory, bool bFromPlayer)
 	if (Destination == EKnightMaintenanceDestination::Crafting && NewCategory != 0 && NewCategory != 2 && NewCategory != 4) return;
 	if (Destination == EKnightMaintenanceDestination::Enhancement && NewCategory != 1) return;
 	if (Destination == EKnightMaintenanceDestination::Sockets && NewCategory != 3) return;
-	if (Category != NewCategory) ResetEnhancementBars();
+	if (Category != NewCategory)
+	{
+		ResetEnhancementBars();
+		ClearResultValues();
+	}
 	CloseMaterialSaleConfirmation(false);
 	CloseEquipmentPicker(false);
 	if (NewCategory != 4)
@@ -1467,6 +1538,7 @@ void UKnightMaintenanceWidget::RebuildEnhancementTarget(bool bRestoreFocus)
 	if (bComplete && EnhancementTargetId.IsValid() && !Weapon)
 	{
 		ResetEnhancementBars();
+		ClearResultValues();
 		EnhancementTargetId = FPrimaryAssetId(); EnhancementTargetProfileId.Reset(); EnhancementQuotedLevel = INDEX_NONE;
 		UpgradeResultMessage = FText::GetEmpty();
 	}
@@ -1522,6 +1594,7 @@ void UKnightMaintenanceWidget::RebuildEnhancementTarget(bool bRestoreFocus)
 				if (UTexture2D* Texture = Item->Icon.LoadSynchronous()) Icon->SetBrushFromTexture(Texture, true);
 			}
 		if (UScrollBoxSlot* Cell = Cast<UScrollBoxSlot>(EnhancementOwnedList->AddChild(Row))) Cell->SetPadding(KnightMaintenancePresentation::ListRowPadding);
+		if (UpgradeButton) Row->SetNavigationRuleExplicit(EUINavigation::Right, UpgradeButton);
 		EnhancementWeaponRows.Add(Row);
 		SetSelected(Row, Id == EnhancementTargetId);
 		if (!EnhancementTargetButton || Id == EnhancementTargetId) EnhancementTargetButton = Row;
@@ -1547,6 +1620,7 @@ void UKnightMaintenanceWidget::SelectEnhancementWeapon(FPrimaryAssetId WeaponId)
 	if (EnhancementBarPhase != EEnhancementBarPhase::Idle && WeaponId == EnhancementTargetId) return;
 	const bool bNewTarget = EnhancementTargetId != WeaponId;
 	ResetEnhancementBars();
+	if (bNewTarget) ClearResultValues();
 	EnhancementTargetId = WeaponId; EnhancementTargetProfileId = Saves->GetActiveSlotId();
 	UpgradeResultMessage = FText::GetEmpty(); UpgradeSaveStatusMessage = FText::GetEmpty();
 	for (UKnightMaintenanceEntryWidget* Row : EnhancementWeaponRows)
@@ -2100,7 +2174,8 @@ void UKnightMaintenanceWidget::RequestSocketEquip(bool bShowConfirmation)
 		return;
 	}
 	bBusy = true;
-	const bool bSuccess = Progression->EquipSocketItem(SelectedSocketSlot, Candidate);
+	const int32 ChangedSlot = SelectedSocketSlot;
+	const bool bSuccess = Progression->EquipSocketItem(ChangedSlot, Candidate);
 	bBusy = false;
 	if (bSuccess)
 	{
@@ -2114,6 +2189,8 @@ void UKnightMaintenanceWidget::RequestSocketEquip(bool bShowConfirmation)
 	SocketFeedback = bSuccess ? LOCTEXT("SocketEquipped", "소켓을 장착했습니다.")
 		: LOCTEXT("SocketEquipRejected", "소켓 장착 불가: 슬롯·보유·중복·저장 상태를 확인하세요.");
 	RebuildSocketList();
+	if (bSuccess && SocketSlotButtons.IsValidIndex(ChangedSlot))
+		UKnightMaintenanceStateExtension::PulseResultFrame(SocketSlotButtons[ChangedSlot]);
 }
 
 void UKnightMaintenanceWidget::RequestSocketUnequip(bool bShowConfirmation)
@@ -2143,7 +2220,8 @@ void UKnightMaintenanceWidget::RequestSocketUnequip(bool bShowConfirmation)
 		return;
 	}
 	bBusy = true;
-	const bool bSuccess = Progression->UnequipSocketItem(SelectedSocketSlot);
+	const int32 ChangedSlot = SelectedSocketSlot;
+	const bool bSuccess = Progression->UnequipSocketItem(ChangedSlot);
 	bBusy = false;
 	if (bSuccess)
 	{
@@ -2157,6 +2235,8 @@ void UKnightMaintenanceWidget::RequestSocketUnequip(bool bShowConfirmation)
 	SocketFeedback = bSuccess ? LOCTEXT("SocketUnequipped", "소켓을 해제했습니다.")
 		: LOCTEXT("SocketUnequipRejected", "소켓 해제 불가: 장착·슬롯·저장 상태를 확인하세요.");
 	RebuildSocketList();
+	if (bSuccess && SocketSlotButtons.IsValidIndex(ChangedSlot))
+		UKnightMaintenanceStateExtension::PulseResultFrame(SocketSlotButtons[ChangedSlot]);
 }
 
 void UKnightMaintenanceWidget::RefreshSocketDetails()
@@ -2331,18 +2411,7 @@ bool UKnightMaintenanceWidget::HandleConfirmKey()
 	if (IsTransitionActive()) return true;
 	if (IsCraftResultOpen()) return true;
 	if (Panel_Confirm && Panel_Confirm->IsVisible()) return false;
-	if (Category == 1)
-	{
-		for (UKnightMaintenanceEntryWidget* Row : EnhancementWeaponRows)
-			if (Row && Row->GetPart() && (Row->HasAnyUserFocus() || Row->HasFocusedDescendants()))
-			{
-				// First activation selects; a subsequent activation of the current target attempts once.
-				if (Row->GetPart()->GetPrimaryAssetId() != EnhancementTargetId) return false;
-				UKnightMaintenanceStateExtension::PulsePress(Row);
-				RequestWeaponUpgrade(true); return true;
-			}
-		return false; // The actual Upgrade button owns its single click handler.
-	}
+	if (Category == 1) return false; // Weapon rows select a target. The Upgrade button submits the attempt.
 	if (Category == 2) return false; // Fixed slot selection is never an equip request.
 	if (Category == 3) return false; // Slot/candidate clicks select only; explicit action buttons own mutations.
 	for (UKnightMaintenanceEntryWidget* Entry : Entries)
@@ -2553,9 +2622,6 @@ void UKnightMaintenanceWidget::AcceptActionConfirmation()
 	{
 	case EConfirmAction::Craft:
 		if (Category == 0 && SelectedRecipe && SelectedRecipe->GetPrimaryAssetId() == Action.Item) ExecuteSelection();
-		break;
-	case EConfirmAction::Upgrade:
-		if (EnhancementTargetId == Action.Item && EnhancementQuotedLevel == Action.Index) RequestWeaponUpgrade();
 		break;
 	case EConfirmAction::EquipSocket:
 		if (SelectedSocketSlot == Action.Index && SelectedSocketAssignmentId == Action.Assignment
@@ -2783,17 +2849,15 @@ void UKnightMaintenanceWidget::RefreshWeaponUpgradePanel()
 		UpgradeResult->SetText(Message);
 		UpgradeResult->SetVisibility(Message.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
-	SetButtonLocked(UpgradeButton, bBusy || EnhancementBarPhase != EEnhancementBarPhase::Idle
-		|| !bComplete || Quote.Availability != EKnightWeaponUpgradeAvailability::Ready, Reason);
+	SetButtonLocked(UpgradeButton, bBusy || !bComplete || Quote.Availability != EKnightWeaponUpgradeAvailability::Ready, Reason);
 }
 
-void UKnightMaintenanceWidget::RequestWeaponUpgrade(bool bShowConfirmation)
+void UKnightMaintenanceWidget::RequestWeaponUpgrade()
 {
 	if (!CanUseMaintenance()) return;
 	if (IsTransitionActive()) return;
-	if (bBusy || EnhancementBarPhase != EEnhancementBarPhase::Idle || Category != 1
+	if (bBusy || Category != 1
 		|| (Panel_Confirm && Panel_Confirm->IsVisible())) return;
-	ResetEnhancementBars();
 	UknightProgressionSubsystem* Progression = GetProgression();
 	const UknightSaveSubsystem* const Saves = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
 	bool bComplete = false;
@@ -2809,21 +2873,15 @@ void UKnightMaintenanceWidget::RequestWeaponUpgrade(bool bShowConfirmation)
 		RefreshEnhancementDetails();
 		return;
 	}
-	if (bShowConfirmation)
-	{
-		ShowActionConfirmation({EConfirmAction::Upgrade, EnhancementTargetId, {}, Quote.CurrentLevel},
-			LOCTEXT("UpgradeActionConfirm", "무기 강화"),
-			FText::Format(LOCTEXT("UpgradeActionConfirmBody", "{0} +{1} 강화를 시도하시겠습니까?"),
-				Weapon->DisplayName, Quote.CurrentLevel + 1), LOCTEXT("UpgradeActionConfirmOk", "강화"));
-		return;
-	}
+	const FText PreviousDisplayedChance = UpgradeChance ? UpgradeChance->GetText() : FText::GetEmpty();
 	bBusy = true;
 	FKnightWeaponUpgradeReceipt Receipt;
 	const EKnightWeaponUpgradeOutcome Outcome = Progression->TryUpgradeWeapon(Weapon, Receipt);
 	bBusy = false;
-	StartEnhancementBars(Outcome);
 	if (Outcome != EKnightWeaponUpgradeOutcome::Rejected)
 	{
+		ClearResultValues();
+		StartEnhancementBars(Outcome);
 		bAwaitingUpgradeSave = true;
 		bUpgradeSaveFailed = false;
 		UpgradeSaveStatusMessage = FText::GetEmpty();
@@ -2836,6 +2894,26 @@ void UKnightMaintenanceWidget::RequestWeaponUpgrade(bool bShowConfirmation)
 			? FText::GetEmpty()
 			: LOCTEXT("UpgradeRejected", "강화 요청이 거절됐습니다. 조건을 확인하세요.");
 	RebuildEnhancementTarget();
+	if (Outcome == EKnightWeaponUpgradeOutcome::Rejected) return;
+
+	FKnightWeaponUpgradeQuote UpdatedQuote;
+	Progression->GetWeaponUpgradeQuote(Weapon, UpdatedQuote);
+	if (Outcome == EKnightWeaponUpgradeOutcome::Success)
+	{
+		if (UpdatedQuote.CurrentLevel > Quote.CurrentLevel)
+		{
+			if (EnhancementTargetButton)
+				PulseResultValue(Cast<UTextBlock>(EnhancementTargetButton->GetWidgetFromName(TEXT("Txt_State"))));
+			PulseResultValue(UpgradeResult);
+		}
+		if (UpdatedQuote.CurrentWeaponAttack > Quote.CurrentWeaponAttack)
+			PulseResultValue(UpgradeAttack);
+	}
+	else if (UpgradeChance && UpdatedQuote.EffectiveSuccessChance > Quote.EffectiveSuccessChance
+		&& !UpgradeChance->GetText().EqualTo(PreviousDisplayedChance))
+	{
+		PulseResultValue(UpgradeChance);
+	}
 }
 
 void UKnightMaintenanceWidget::RefreshMaterials(const UknightCraftRecipeDefinition* Recipe, UknightProgressionSubsystem* Progression)
@@ -3212,6 +3290,20 @@ void UKnightMaintenanceWidget::ExecuteSelection()
 	if (bBusy || !ActionPart || (Category == 2 && (!bEquipmentPickerOpen || ActionPart->SlotTag != SelectedEquipmentSlot))) return;
 	UknightProgressionSubsystem* Progression = GetProgression();
 	if (!Progression) return;
+	TArray<TPair<const UknightItemDefinition*, int32>> BeforeCraft;
+	if (Category == 0 && SelectedRecipe)
+	{
+		BeforeCraft.Emplace(ActionPart, Progression->GetItemCount(ActionPart));
+		TSet<FPrimaryAssetId> SeenCosts;
+		for (const FknightItemCost& Cost : SelectedRecipe->Costs)
+		{
+			if (!Cost.Item || Cost.Count <= 0) continue;
+			bool bAlreadySeen = false;
+			SeenCosts.Add(Cost.Item->GetPrimaryAssetId(), &bAlreadySeen);
+			if (!bAlreadySeen) BeforeCraft.Emplace(Cost.Item.Get(), Progression->GetItemCount(Cost.Item));
+		}
+	}
+	const UknightPartItemDefinition* PreviousEquipment = Category == 2 ? Progression->GetEquippedPart(ActionPart->SlotTag) : nullptr;
 	bBusy = true;
 	bool bSuccess = false;
 	if (Category == 0) bSuccess = SelectedRecipe && Progression->CraftPart(SelectedRecipe);
@@ -3227,11 +3319,26 @@ void UKnightMaintenanceWidget::ExecuteSelection()
 		RefreshCraftingAfterTransaction();
 		if (bSuccess)
 		{
+			TArray<FCraftQuantityChange> Changes;
+			for (const auto& [Item, Before] : BeforeCraft)
+			{
+				const int32 After = Progression->GetItemCount(Item);
+				if (Before == After) continue;
+				const FText Label = Item == ActionPart ? LOCTEXT("CraftOwnedResult", "장비 보유량")
+					: Item->DisplayName.IsEmpty() ? FText::FromString(Item->GetName()) : Item->DisplayName;
+				Changes.Add({Label, Before, After});
+			}
 			PlayMaintenanceSound(SuccessSound);
-			OpenCraftResult(ActionPart);
+			OpenCraftResult(ActionPart, Changes);
 		}
 	}
-	else RebuildList();
+	else
+	{
+		RebuildList();
+		const int32 SlotIndex = MainEquipmentSlotTags().IndexOfByKey(ActionPart->SlotTag);
+		if (bSuccess && PreviousEquipment != ActionPart && EquipmentSlotButtons.IsValidIndex(SlotIndex))
+			UKnightMaintenanceStateExtension::PulseResultFrame(EquipmentSlotButtons[SlotIndex]);
+	}
 	if (Txt_Status)
 	{
 		Txt_Status->SetText(!bSuccess ? LOCTEXT("ActionFailed", "요청 실패: 재료·소유 상태·적재 한도를 확인하세요.")
@@ -3264,6 +3371,9 @@ void UKnightMaintenanceWidget::UnequipSelection()
 	bBusy = false;
 	PlayMaintenanceSound(ConfirmSound);
 	RebuildList();
+	const int32 SlotIndex = MainEquipmentSlotTags().IndexOfByKey(Target->SlotTag);
+	if (!Progression->GetEquippedPart(Target->SlotTag) && EquipmentSlotButtons.IsValidIndex(SlotIndex))
+		UKnightMaintenanceStateExtension::PulseResultFrame(EquipmentSlotButtons[SlotIndex]);
 	if (Txt_Status) Txt_Status->SetText(LOCTEXT("Unequipped", "장착을 해제했습니다."));
 }
 

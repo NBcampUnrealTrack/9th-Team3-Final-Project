@@ -73,6 +73,18 @@ public:
 	void InitializeParts(const UknightMonsterPartData* InPartData, UAbilitySystemComponent* InASC);
 
 	FGameplayTag ResolvePart(const FHitResult& Hit) const;
+
+	/**
+	 * 이동 캡슐에만 맞은 타격의 맞은 지점을 가장 가까운 몸 바디 표면으로 옮긴다. 연출(히트 이펙트·소리) 위치 전용이다.
+	 * 캡슐 표면 그대로면 이펙트가 몸에서 1m 넘게 떨어진 허공에서 터진다. 부위·피해 판정은 원래 히트로 한다(옮긴 히트를 넘기지 않는다). 옮겼으면 true.
+	 */
+	bool SnapCapsuleHitToBody(FHitResult& Hit) const;
+
+	/**
+	 * 맞은 부위의 겉면 재질(EknightHitSurface)에 맞는 이펙트를 Hit 지점에서 한 번 낸다. 부위는 PartHit(판정에 쓴 원래 히트)로 찾고,
+	 * 드러나지 않은 약점은 덮은 부위의 재질을 쓴다. 크기는 캡슐 반지름(몸집)에 맞춰 키운다.
+	 */
+	void PlayHitSurfaceEffect(const FHitResult& PartHit, const FHitResult& Hit, bool bWeakpoint) const;
 	float GetDamageMultiplier(const FGameplayTag& PartTag) const;
 	/** 맞은 부위의 그로기 배율(부위 정의 PoiseMultiplier). 부위를 못 찾으면 1. */
 	float GetPoiseMultiplier(const FGameplayTag& PartTag) const;
