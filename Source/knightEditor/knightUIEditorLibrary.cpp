@@ -26,6 +26,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
 #include "Engine/Texture2D.h"
+#include "Input/knightInputGlyph.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "WidgetBlueprint.h"
 #include "Screens/knightSettingsScreen.h"
@@ -534,18 +535,30 @@ bool UknightUIEditorLibrary::BuildHUDCombatActions(UWidgetBlueprint* WidgetBluep
 	};
 
 	UOverlay* const Kit = AddSlot(TEXT("Box_Repair"), TEXT("RepairLayers"), TEXT("Img_RepairFrame"), TEXT("Img_RepairCase"), RepairCase, 0.f);
-	USizeBox* const Charge = NewSizeBox(WidgetBlueprint, TEXT("ChargeTrack"), 40.f, 2.f);
+	USizeBox* const Charge = NewSizeBox(WidgetBlueprint, TEXT("ChargeTrack"), 32.f, 2.f);
 	UProgressBar* const Gauge = NewBar(WidgetBlueprint, TEXT("Bar_RepairGauge"), false, 0.f);
 	Gauge->SetBorderPadding(FVector2D::ZeroVector);
 	Charge->SetContent(Gauge);
-	AddToOverlay(Kit, Charge, HAlign_Left, VAlign_Bottom, FMargin(12.f, 0.f, 0.f, 8.f));
+	AddToOverlay(Kit, Charge, HAlign_Left, VAlign_Bottom, FMargin(10.f, 0.f, 0.f, 8.f));
 	AddToOverlay(Kit, NewText(WidgetBlueprint, TEXT("Txt_RepairKitCount"), CountStyle, INVTEXT("0"), true),
-		HAlign_Right, VAlign_Bottom, FMargin(0.f, 0.f, 7.f, 3.f));
+		HAlign_Right, VAlign_Top, FMargin(0.f, 4.f, 7.f, 0.f));
 
 	UOverlay* const Skill = AddSlot(TEXT("Box_Skill"), TEXT("SkillLayers"), TEXT("Img_SkillFrame"), TEXT("Img_SkillBlade"), SkillBlade, 14.f);
 	UCommonTextBlock* const Seconds = NewText(WidgetBlueprint, TEXT("Txt_SkillCooldown"), CountStyle, FText::GetEmpty(), true);
 	AddToOverlay(Skill, Seconds, HAlign_Center, VAlign_Center);
 	Seconds->SetVisibility(ESlateVisibility::Collapsed);
+
+	const auto AddPrompt = [WidgetBlueprint](UOverlay* Layers, const TCHAR* BoxName, const TCHAR* GlyphName)
+	{
+		USizeBox* const Box = NewSizeBox(WidgetBlueprint, BoxName, 40.f, 24.f);
+		Box->SetClipping(EWidgetClipping::ClipToBounds);
+		Box->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Box->SetContent(NewWidget<UknightInputGlyph>(WidgetBlueprint, GlyphName, true));
+		AddToOverlay(Layers, Box, HAlign_Right, VAlign_Bottom, FMargin(0.f, 0.f, 7.f, 5.f));
+	};
+	AddPrompt(Kit, TEXT("Box_RepairPrompt"), TEXT("Glyph_RepairKit"));
+	AddPrompt(Skill, TEXT("Box_SkillPrompt"), TEXT("Glyph_WeaponSkill"));
+
 	EndBuild(WidgetBlueprint);
 	return true;
 }

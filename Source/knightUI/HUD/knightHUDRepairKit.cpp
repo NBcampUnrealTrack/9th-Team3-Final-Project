@@ -7,6 +7,7 @@
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
+#include "EnhancedInputSubsystems.h"
 #include "Engine/World.h"
 #include "Engine/Texture2D.h"
 #include "TimerManager.h"
@@ -15,6 +16,8 @@
 #include "Foundation/knightUISubsystem.h"
 #include "GameFramework/Pawn.h"
 #include "HUD/knightHUDScreenDraw.h"
+#include "Input/knightInputConfig.h"
+#include "Input/knightInputGlyph.h"
 #include "Item/knightItemDefinitions.h"
 #include "Item/knightPartsComponent.h"
 #include "System/knightGameplayTags.h"
@@ -22,6 +25,7 @@
 #include "UObject/ConstructorHelpers.h"
 #include "ViewModels/knightVM_PlayerStatus.h"
 #include "Widgets/SWidget.h"
+#include "knightCharacter.h"
 
 namespace
 {
@@ -55,6 +59,10 @@ void UknightHUDRepairKit::NativeConstruct()
 	RefreshSkill();
 	GetWorld()->GetTimerManager().SetTimer(SkillTimer, this, &ThisClass::RefreshSkill, .08f, true);
 	const ULocalPlayer* const LocalPlayer = GetOwningLocalPlayer();
+	if (auto* Input = LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr)
+		Input->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &ThisClass::RefreshInputPrompts);
+	RefreshInputPrompts();
+
 	const UknightUISubsystem* const UI = LocalPlayer ? LocalPlayer->GetSubsystem<UknightUISubsystem>() : nullptr;
 	UknightVM_PlayerStatus* const VM = UI ? UI->GetPlayerStatusViewModel() : nullptr;
 	if (!VM)
@@ -75,6 +83,10 @@ void UknightHUDRepairKit::NativeConstruct()
 
 void UknightHUDRepairKit::NativeDestruct()
 {
+	const ULocalPlayer* const LocalPlayer = GetOwningLocalPlayer();
+	if (auto* Input = LocalPlayer ? LocalPlayer->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr)
+		Input->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &ThisClass::RefreshInputPrompts);
+
 	if (UknightVM_PlayerStatus* const VM = ViewModel.Get())
 	{
 		VM->RemoveAllFieldValueChangedDelegates(this);
@@ -95,6 +107,33 @@ void UknightHUDRepairKit::NativeDestruct()
 void UknightHUDRepairKit::HandleViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId)
 {
 	Refresh();
+}
+
+void UknightHUDRepairKit::RefreshInputPrompts()
+{
+	const ULocalPlayer* const Player = GetOwningLocalPlayer();
+	const auto* Input = Player ? Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>() : nullptr;
+	const auto* Character = Cast<AknightCharacter>(GetOwningPlayerPawn());
+	const auto* Config = Character ? Character->GetKnightInputConfig() : nullptr;
+	const auto Update = [Input, Config](UknightInputGlyph* Glyph, FGameplayTag Tag)
+	{
+		if (!Glyph) return;
+
+		FKey KeyboardKey;
+		FKey GamepadKey;
+		if (Input && Config)
+		{
+			const auto* Action = Config->FindAbilityInputActionForTag(Tag, false);
+			for (const FKey& Key : Input->QueryKeysMappedToAction(Action))
+			{
+				FKey& DeviceKey = Key.IsGamepadKey() ? GamepadKey : KeyboardKey;
+				if (!DeviceKey.IsValid()) DeviceKey = Key;
+			}
+		}
+		Glyph->SetShortcut(KeyboardKey, GamepadKey, true);
+	};
+	Update(Glyph_RepairKit, knightGameplayTags::InputTag_Item_Use);
+	Update(Glyph_WeaponSkill, knightWeaponSkill::InputTag_Skill);
 }
 
 void UknightHUDRepairKit::Refresh()

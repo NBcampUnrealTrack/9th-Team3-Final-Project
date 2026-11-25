@@ -10,6 +10,7 @@
 #include "Item/knightPartsComponent.h"
 #include "Item/knightItemDefinitions.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetTree.h"
 #include "BrainComponent.h"
 #include "Combat/knightCombatLibrary.h"
 #include "CommonTextBlock.h"
@@ -18,6 +19,7 @@
 #include "Components/ProgressBar.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/TextBlock.h"
 #include "Progression/knightProgressionSubsystem.h"
 #include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
@@ -30,6 +32,9 @@
 #include "HUD/knightHUDPlayerStatus.h"
 #include "HUD/knightHUDRepairKit.h"
 #include "Input/knightInputConfig.h"
+#include "Input/knightInputGlyph.h"
+#include "Input/knightInputPromptDevice.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -42,6 +47,7 @@
 #include "Screens/knightRaidResultScreen.h"
 #include "System/knightGameplayTags.h"
 #include "UnrealClient.h"
+#include "UserSettings/EnhancedInputUserSettings.h"
 #include "ViewModels/knightVM_PlayerStatus.h"
 #include "knightCharacter.h"
 
@@ -57,6 +63,9 @@ struct FKnightRaidHUDFeedbackCheck
 	bool bActionSlots = false, bDark = false;
 	bool bWeaponIcons = false, bReloadIcons = false;
 	int32 WeaponIndex = 0;
+	bool bInputPrompts = false, bReloadPrompts = false;
+	int32 PromptPass = 0;
+	FKey PromptHeldKey;
 	bool bMovedDuringBurst = false, bLastRepairHitHadTrail = false;
 
 	bool Check(bool bPass, const TCHAR* Label)
@@ -290,6 +299,182 @@ struct FKnightRaidHUDFeedbackCheck
 		return true;
 	}
 
+	bool CheckInputPrompts(AknightCharacter& Pawn, APlayerController& PC, UknightAbilitySystemComponent& ASC, UknightHUDRepairKit& HUD)
+	{
+		auto* Player = PC.GetLocalPlayer();
+		auto* InputSystem = Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
+		auto* Device = Player->GetSubsystem<UknightInputPromptDevice>();
+		const auto* Config = Pawn.GetKnightInputConfig();
+		auto* KitGlyph = HUD.Glyph_RepairKit.Get();
+		auto* SkillGlyph = HUD.Glyph_WeaponSkill.Get();
+		if (!InputSystem || !Device || !Config || !KitGlyph || !SkillGlyph)
+		{
+			Check(false, TEXT("active input mappings and both HUD glyphs available"));
+			return Finish();
+		}
+
+		const auto* Repair = Config->FindAbilityInputActionForTag(knightGameplayTags::InputTag_Item_Use);
+		const auto* Weapon = Config->FindAbilityInputActionForTag(knightWeaponSkill::InputTag_Skill);
+		const bool bPad = PromptPass == 2;
+		const auto KeyFor = [InputSystem, bPad](const UInputAction* Action)
+		{
+			for (const FKey& Key : InputSystem->QueryKeysMappedToAction(Action))
+				if (Key.IsGamepadKey() == bPad) return Key;
+			return FKey();
+		};
+		const auto SlateTap = [](FKey Key)
+		{
+			const FKeyEvent Event(Key, FModifierKeysState(), 0, false, 0, 0);
+			FSlateApplication::Get().ProcessKeyDownEvent(Event);
+			FSlateApplication::Get().ProcessKeyUpEvent(Event);
+		};
+		const auto Press = [&](FKey Key)
+		{
+			PromptHeldKey = Key;
+			PC.InputKey(FInputKeyEventArgs::CreateSimulated(Key, IE_Pressed, 1.f));
+		};
+		const auto Release = [&]()
+		{
+			PC.InputKey(FInputKeyEventArgs::CreateSimulated(PromptHeldKey, IE_Released, 0.f));
+			PromptHeldKey = FKey();
+		};
+		const auto Signature = [](UWidget* Root)
+		{
+			FString Result;
+			UWidgetTree::ForWidgetAndChildren(Root, [&Result](UWidget* Widget)
+			{
+				if (auto* Text = Cast<UTextBlock>(Widget)) Result += Text->GetText().ToString();
+				if (auto* Image = Cast<UImage>(Widget))
+				{
+					const FSlateBrush& Brush = Image->GetBrush();
+					Result += GetNameSafe(Brush.GetResourceObject()) + Brush.TintColor.GetSpecifiedColor().ToString();
+				}
+			});
+			return Result;
+		};
+		auto* Skill = UknightGameplayAbility_WeaponSkill::GetCurrentSkill(&ASC);
+		const auto Kits = UknightAttributeSet::GetRepairKitCountAttribute();
+		const FKey RepairKey = KeyFor(Repair);
+		const FKey SkillKey = KeyFor(Weapon);
+		const TCHAR* PassName = bPad ? TEXT("Gamepad") : (PromptPass == 1 ? TEXT("Rebound") : TEXT("Default"));
+		switch (Step)
+		{
+		case 60:
+			SlateTap(bPad ? EKeys::Gamepad_DPad_Down : EKeys::F10);
+			if (!Check(Device->IsGamepad() == bPad && RepairKey.IsValid() && SkillKey.IsValid(),
+				*FString::Printf(TEXT("%s device: repair=%s, skill=%s"), PassName, *RepairKey.ToString(), *SkillKey.ToString()))) return Finish();
+			if (PromptPass == 1 && !Check(RepairKey == EKeys::K && SkillKey == EKeys::PageDown, TEXT("active profile applied both remaps")))
+				return Finish();
+			if (Skill && !Skill->CanActivateAbility(Skill->GetCurrentAbilitySpecHandle(), ASC.AbilityActorInfo.Get()) &&
+				Skill->GetCooldownRemainingSeconds() <= 0.f)
+			{
+				Input(ASC, knightGameplayTags::InputTag_Attack_Primary, true);
+				Input(ASC, knightGameplayTags::InputTag_Attack_Primary, false);
+			}
+			break;
+		case 61:
+		{
+			if (HUD.Img_SkillBlade->GetRenderOpacity() < 1.f) return true;
+			const auto CorrectGlyph = [&](UknightInputGlyph& Glyph, const FKey& Key)
+			{
+				const FString Actual = Signature(Glyph.GetRootWidget());
+				const FString Expected = Signature(UknightInputGlyph::Draw(*Glyph.WidgetTree, Key, Device->GetGamepadName(), FSlateFontInfo(), true));
+				return !Actual.IsEmpty() && Actual == Expected;
+			};
+			const FSlateRect Kit = KitGlyph->GetCachedGeometry().GetLayoutBoundingRect();
+			const FSlateRect WeaponRect = SkillGlyph->GetCachedGeometry().GetLayoutBoundingRect();
+			const auto InsideBottomRight = [](const FSlateRect& Rect, const UImage& Frame)
+			{
+				const auto Bounds = Frame.GetCachedGeometry().GetLayoutBoundingRect();
+				return Rect.Left >= Bounds.GetCenter().X - 3.f && Rect.Top > Bounds.GetCenter().Y
+					&& Rect.Right < Bounds.Right && Rect.Bottom < Bounds.Bottom;
+			};
+			const FSlateRect Count = HUD.Txt_RepairKitCount->GetCachedGeometry().GetLayoutBoundingRect();
+			const auto KitFrame = HUD.Img_RepairFrame->GetCachedGeometry().GetLayoutBoundingRect();
+			Report += FString::Printf(TEXT("%s layout: repair cap=%s, skill cap=%s, count=%s, frame=%s\n"),
+				PassName, *Kit.ToString(), *WeaponRect.ToString(), *Count.ToString(), *KitFrame.ToString());
+			Check(CorrectGlyph(*KitGlyph, RepairKey) && CorrectGlyph(*SkillGlyph, SkillKey),
+				TEXT("both rendered glyphs depict their active mapped keys"));
+			Check(Kit.GetSize().Equals(WeaponRect.GetSize(), 1.f) && FMath::IsNearlyEqual(Kit.Bottom, WeaponRect.Bottom, 1.f) &&
+				InsideBottomRight(Kit, *HUD.Img_RepairFrame) && InsideBottomRight(WeaponRect, *HUD.Img_SkillFrame) &&
+				Count.Top < KitFrame.GetCenter().Y && Count.Bottom <= Kit.Top && Count.Right < KitFrame.Right,
+				TEXT("aligned glyphs inside frame bounds with count separately at upper right"));
+			Capture(*FString::Printf(TEXT("%s_Ready.png"), PassName));
+			break;
+		}
+		case 62:
+			ASC.SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), FullHealth * .55f);
+			ASC.SetNumericAttributeBase(Kits, 1.f);
+			Press(RepairKey);
+			break;
+		case 63:
+			Release();
+			if (!Check(ASC.GetNumericAttribute(Kits) == 0.f && HUD.Txt_RepairKitCount->GetText().EqualTo(FText::AsNumber(0)),
+				TEXT("displayed physical key is bound to the repair ability and consumes a kit"))) return Finish();
+			break;
+		case 64:
+			if (HUD.Img_SkillBlade->GetRenderOpacity() < 1.f) return true;
+			Press(SkillKey);
+			break;
+		case 65:
+			Release();
+			if (!Check(Skill && Skill->GetCooldownRemainingSeconds() > 0.f && HUD.DisplayedSeconds > 0,
+				TEXT("displayed physical key is bound to the skill and starts its HUD cooldown"))) return Finish();
+			Capture(*FString::Printf(TEXT("%s_Cooldown.png"), PassName));
+			break;
+		case 66:
+			if (PromptPass == 0)
+			{
+				auto* Settings = InputSystem->GetUserSettings();
+				const auto* Profile = Settings ? Settings->GetActiveKeyProfile() : nullptr;
+				if (!Check(Profile != nullptr, TEXT("isolated input profile available"))) return Finish();
+				const auto Remap = [&](const UInputAction* Action, FKey Original, FKey Replacement)
+				{
+					for (const auto& Row : Profile->GetPlayerMappingRows())
+						for (const auto& Mapping : Row.Value.Mappings)
+							if (Mapping.GetAssociatedInputAction() == Action && Mapping.GetCurrentKey() == Original)
+							{
+								FMapPlayerKeyArgs Args;
+								Args.MappingName = Row.Key;
+								Args.Slot = Mapping.GetSlot();
+								Args.NewKey = Replacement;
+								FGameplayTagContainer Errors;
+								Settings->MapPlayerKey(Args, Errors);
+								Report += FString::Printf(TEXT("Remap %s/%s -> %s: %s\n"), *Row.Key.ToString(),
+									*Original.ToString(), *Replacement.ToString(), *Errors.ToStringSimple());
+								return Errors.IsEmpty();
+							}
+					Report += FString::Printf(TEXT("No profile registration for %s / %s\n"), *GetNameSafe(Action), *Original.ToString());
+					return false;
+				};
+				const bool bRepairRemap = Remap(Repair, RepairKey, EKeys::K);
+				const bool bWeaponRemap = Remap(Weapon, SkillKey, EKeys::PageDown);
+				if (!Check(bRepairRemap && bWeaponRemap,
+					TEXT("both real action mappings can be rebound via the input settings profile"))) return Finish();
+				Settings->ApplySettings();
+				Settings->SaveSettings();
+			}
+			if (bPad)
+			{
+				SlateTap(EKeys::F10);
+				Check(!Device->IsGamepad() && Signature(KitGlyph->GetRootWidget()) == TEXT("K") &&
+					Signature(SkillGlyph->GetRootWidget()) == EKeys::PageDown.GetDisplayName(false).ToString(),
+					TEXT("returning to keyboard restores both remapped caps"));
+				Capture(TEXT("Keyboard_Return.png"));
+				break;
+			}
+			++PromptPass;
+			Step = 60;
+			Next = FPlatformTime::Seconds() + .4;
+			return true;
+		case 67:
+			return Finish();
+		}
+		++Step;
+		Next = FPlatformTime::Seconds() + .32;
+		return true;
+	}
+
 	bool Tick()
 	{
 		const double Now = FPlatformTime::Seconds();
@@ -309,10 +494,11 @@ struct FKnightRaidHUDFeedbackCheck
 		if (Step == 0)
 		{
 			if (Flow->GetCurrentFlowState() != EFlow::MainMenu) return true;
-			if (bReloadIcons)
+			if (bReloadIcons || bReloadPrompts)
 			{
 				if (!Check(Saves->DoesSlotExist(TEXT("HUDFeedback")) && Saves->SelectSlot(TEXT("HUDFeedback")), TEXT("reload existing isolated profile from disk"))) return Finish();
 				WeaponIndex = 3;
+				if (bReloadPrompts) PromptPass = 1;
 				++Step;
 				return true;
 			}
@@ -349,6 +535,7 @@ struct FKnightRaidHUDFeedbackCheck
 		auto* Frame = FindWidget<UknightHUDFrameStatus>(World);
 		auto* ASC = Pawn ? Cast<UknightAbilitySystemComponent>(Pawn->GetAbilitySystemComponent()) : nullptr;
 		if (!Mode || !State || !HUD || !Kit || !Frame || !ASC) return true;
+		if (Step >= 60) return CheckInputPrompts(*Pawn, *PC, *ASC, *Kit);
 		if (Step >= 40) return CheckWeaponIcons(*Pawn, *ASC, *Kit);
 		if (Step >= 20) return CheckActionSlots(*Pawn, *ASC, *Kit);
 		const auto Health = UknightCoreAttributeSet::GetHealthAttribute();
@@ -382,7 +569,7 @@ struct FKnightRaidHUDFeedbackCheck
 			const FRotator Facing = (Boss->GetActorLocation() - Pawn->GetActorLocation()).GetSafeNormal2D().Rotation();
 			PC->SetControlRotation(FRotator(-4.f, Facing.Yaw, 0.f));
 			Pawn->SetActorRotation(Facing);
-			Step = bWeaponIcons ? 40 : (bActionSlots ? 20 : Step + 1);
+			Step = bInputPrompts ? 60 : (bWeaponIcons ? 40 : (bActionSlots ? 20 : Step + 1));
 			Next = Now + .35;
 			return true;
 		}
@@ -550,6 +737,8 @@ static FAutoConsoleCommandWithWorldAndArgs PlayerHUDFeedbackCommand(
 		Run->bActionSlots = FParse::Param(FCommandLine::Get(), TEXT("CombatActionHUD"));
 		Run->bWeaponIcons = FParse::Param(FCommandLine::Get(), TEXT("CombatWeaponIcons"));
 		Run->bReloadIcons = Run->bWeaponIcons && FParse::Param(FCommandLine::Get(), TEXT("ReloadWeaponIcons"));
+		Run->bInputPrompts = FParse::Param(FCommandLine::Get(), TEXT("CombatHUDKeys"));
+		Run->bReloadPrompts = Run->bInputPrompts && FParse::Param(FCommandLine::Get(), TEXT("ReloadHUDKeys"));
 		Run->bDark = Run->bActionSlots && FParse::Param(FCommandLine::Get(), TEXT("CombatActionHUDDark"));
 		Run->Instance = World->GetGameInstance();
 		Run->Out = Args[0];

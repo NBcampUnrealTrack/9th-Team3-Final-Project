@@ -142,7 +142,7 @@ namespace
 
 }
 
-UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font)
+UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font, bool bUniformKeyboardKeycap)
 {
 	if (Key.IsMouseButton() || Key == EKeys::MouseScrollUp || Key == EKeys::MouseScrollDown) return Mouse(Tree, Key);
 	FSlateBrush PlatformBrush;
@@ -163,14 +163,28 @@ UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamep
 	Cap->SetHorizontalAlignment(HAlign_Center);
 	Cap->SetVerticalAlignment(VAlign_Center);
 	Font.Size = 14;
+	if (bUniformKeyboardKeycap && !Key.IsGamepadKey())
+	{
+		// Keep the cap on the same baseline. Only the label shrinks for a long binding.
+		Cap->SetPadding(FMargin(4.f, 1.f));
+		Cap->SetHorizontalAlignment(HAlign_Fill);
+		Cap->SetVerticalAlignment(VAlign_Fill);
+		auto* Label = Tree.ConstructWidget<UScaleBox>();
+		Label->SetStretch(EStretch::ScaleToFit);
+		Label->SetStretchDirection(EStretchDirection::DownOnly);
+		Label->SetContent(Text(Tree, Appearance.Label, Font));
+		Cap->SetContent(Label);
+		return Size(Tree, Cap, 40.f, 24.f);
+	}
 	Cap->SetContent(Text(Tree, Appearance.Label, Font));
 	return Size(Tree, Cap, Appearance.Width, 32);
 }
 
-void UknightInputGlyph::SetShortcut(FKey InKeyboard, FKey InGamepad)
+void UknightInputGlyph::SetShortcut(FKey InKeyboard, FKey InGamepad, bool bInUniformKeyboardKeycap)
 {
 	KeyboardKey = InKeyboard;
 	GamepadKey = InGamepad;
+	bUniformKeyboardKeycap = bInUniformKeyboardKeycap;
 	Refresh();
 }
 
@@ -214,7 +228,7 @@ void UknightInputGlyph::Refresh()
 	auto* Scaler = WidgetTree->ConstructWidget<UScaleBox>();
 	Scaler->SetStretch(EStretch::ScaleToFit);
 	Scaler->SetStretchDirection(EStretchDirection::DownOnly);
-	Scaler->SetContent(Draw(*WidgetTree, Key, Device ? Device->GetGamepadName() : NAME_None, Font));
+	Scaler->SetContent(Draw(*WidgetTree, Key, Device ? Device->GetGamepadName() : NAME_None, Font, bUniformKeyboardKeycap));
 	auto* Cell = Frame->AddChildToOverlay(Scaler);
 	Cell->SetHorizontalAlignment(HAlign_Fill);
 	Cell->SetVerticalAlignment(VAlign_Fill);

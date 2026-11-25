@@ -11,6 +11,7 @@ class APawn;
 class UCommonTextBlock;
 class UProgressBar;
 class UImage;
+class UknightInputGlyph;
 class UTexture2D;
 class UknightVM_PlayerStatus;
 
@@ -54,6 +55,12 @@ protected:
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UCommonTextBlock> Txt_SkillCooldown;
 
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UknightInputGlyph> Glyph_RepairKit;
+
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UknightInputGlyph> Glyph_WeaponSkill;
+
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Colors")
 	FLinearColor GaugeColor = FLinearColor(FColor(0x5F, 0xD0, 0xFF));
 
@@ -67,6 +74,10 @@ private:
 	void HandleViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId);
 	void Refresh();
 	void RefreshSkill();
+
+	UFUNCTION()
+	void RefreshInputPrompts();
+
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> DefaultSkillIcon;
 	FTimerHandle SkillTimer;
