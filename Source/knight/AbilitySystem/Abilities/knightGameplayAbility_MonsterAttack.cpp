@@ -436,6 +436,8 @@ void UknightGameplayAbility_MonsterAttack::StartAttackWarning(float TimeToHit)
 	{
 		// 분노 중 패링 불가로 켜진 예고는 Warning이 꺼져 있어도 그 소켓·크기 설정으로 띄운다.
 		FknightAttackWarningSettings Settings = Warning;
+		// 분노 중 패링 불가로만 켜진 예고는 가드로 받을 수 있으므로 구르기 경고음을 내지 않는다.
+		Settings.bRollOnly = Warning.bEnabled && Warning.bRollOnly;
 		Settings.bEnabled = true;
 		ActiveWarningId = Warnings->Start(Character->GetMesh(), Settings, TimeToHit);
 	}

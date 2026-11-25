@@ -6,7 +6,9 @@
 #include "HUD/knightHUDScreenDraw.h"
 #include "knightHUDAttackWarning.generated.h"
 
+class UAudioComponent;
 class USoundBase;
+struct FknightActiveAttackWarning;
 
 /**
  * 가드·패링 불가 공격 경고 마커(#198). UknightAttackWarningSubsystem에 떠 있는 예고마다 공격 부위 위에 붉은 모서리 브래킷과
@@ -34,9 +36,31 @@ protected:
 	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
 		int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
-	/** 새 예고가 뜰 때 한 번(2D). */
+	/** 새 예고가 뜰 때 한 번(2D). 구르기 전용 공격(bRollOnly)은 아래 구르기 경고음을 대신 낸다. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD")
 	TObjectPtr<USoundBase> WarningSound;
+
+	/**
+	 * 구르기로만 피해야 하는 공격의 경고음(삑 3번 / 4번). 마지막 삑이 판정 RollCueLead초 전에 울리도록 늦게 시작한다.
+	 * 판정까지 4번짜리를 다 셀 시간이 있으면 4번, 아니면 3번을 쓰고, 그래도 모자라면 앞부분을 건너뛰고 재생해 마지막 삑만은 맞춘다.
+	 * 예고가 판정 전에 끊기면(공격이 끊기면) 소리도 멈춘다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Roll")
+	TObjectPtr<USoundBase> RollWarningSound3;
+
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Roll")
+	TObjectPtr<USoundBase> RollWarningSound4;
+
+	/** 각 소리에서 마지막 삑이 시작하는 시각(소리 시작 기준). */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Roll", meta=(ClampMin=0, Units="s"))
+	float RollLastBeepTime3 = 0.78f;
+
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Roll", meta=(ClampMin=0, Units="s"))
+	float RollLastBeepTime4 = 1.17f;
+
+	/** 마지막 삑과 판정 사이 간격. 구르기 무적(0.3초) 안에 판정이 들어오게 그보다 짧게 둔다. */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Roll", meta=(ClampMin=0, Units="s"))
+	float RollCueLead = 0.2f;
 
 	/** HUD 스타일 가이드의 alert 빨강. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Style")
@@ -159,4 +183,20 @@ private:
 		float Time) const;
 
 	TSet<int32> SeenWarnings;
+
+	/** 시작을 기다리거나 재생 중인 구르기 경고음. 예고가 사라지면 멈춘다. */
+	struct FRollCue
+	{
+		int32 WarningId = 0;
+		TObjectPtr<USoundBase> Sound;
+		/** 남은 대기 시간(초). 0이 되면 StartTime부터 재생한다. */
+		float Delay = 0.f;
+		float StartTime = 0.f;
+		/** 판정까지 남은 시간(초). 예고가 이보다 일찍 사라지면 공격이 끊긴 것으로 보고 소리를 멈춘다. */
+		float TimeToHit = 0.f;
+		TWeakObjectPtr<UAudioComponent> Audio;
+	};
+	TArray<FRollCue> RollCues;
+	void StartRollCue(const FknightActiveAttackWarning& Warning);
+	void TickRollCues(float DeltaTime, const TSet<int32>& Active);
 };

@@ -30,6 +30,13 @@ struct KNIGHT_API FknightAttackWarningSettings
 	/** 불씨가 퍼지는 크기 배율(1 = 앞발 하나 정도). 몸 전체로 치는 공격은 키운다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Warning", meta=(EditCondition="bEnabled", ClampMin=0.1, ClampMax=5))
 	float EmberScale = 1.f;
+
+	/**
+	 * 구르기로만 피해야 하는 공격(가드로 버티기 어려운 공격)에 켠다. HUD가 평소 경고음 대신 삑 소리를 세어 주는 경고음을 내고,
+	 * 마지막 삑이 판정 직전 구를 타이밍에 울리게 맞춘다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Warning", meta=(EditCondition="bEnabled"))
+	bool bRollOnly = false;
 };
 
 /** 지금 떠 있는 예고 하나. HUD가 매 프레임 읽는다. */
@@ -47,6 +54,8 @@ struct KNIGHT_API FknightActiveAttackWarning
 	float Elapsed = 0.f;
 	/** 시작부터 첫 판정까지(몬스터 시간). 다 차면 예고가 저절로 끝난다. */
 	float Duration = 0.f;
+	/** 구르기로만 피해야 하는 공격(FknightAttackWarningSettings::bRollOnly). */
+	bool bRollOnly = false;
 	TWeakObjectPtr<UNiagaraComponent> Embers;
 
 	float GetRemaining() const { return Duration - Elapsed; }
