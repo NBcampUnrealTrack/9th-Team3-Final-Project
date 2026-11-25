@@ -8,12 +8,29 @@
 #include "Components/TextRenderComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/SkeletalMeshSocket.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Item/knightItemDefinitions.h"
 #include "Item/knightPartsComponent.h"
 #include "Kismet/GameplayStatics.h"
+
+namespace
+{
+	/** 몸 메시 기본 자세에서 소켓(없으면 같은 이름의 뼈)의 컴포넌트 공간 변환. */
+	FTransform GetRefSocketTransform(const USkeletalMesh* Body, const FName Name)
+	{
+		FName Bone = Name;
+		FTransform SocketLocal = FTransform::Identity;
+		if (const USkeletalMeshSocket* const Socket = Body->FindSocket(Name))
+		{
+			Bone = Socket->BoneName;
+			SocketLocal = Socket->GetSocketLocalTransform();
+		}
+		return SocketLocal * FTransform(Body->GetComposedRefPoseMatrix(Bone));
+	}
+}
 
 AknightDevWeaponStand::AknightDevWeaponStand()
 {
@@ -63,7 +80,7 @@ void AknightDevWeaponStand::RefreshDisplay()
 	DisplayStaticMesh->SetStaticMesh(nullptr);
 	DisplaySkeletalMesh->SetSkeletalMesh(nullptr);
 	DisplayPivot->SetRelativeLocation(FVector(0.f, 0.f, DisplayHeight));
-	if (!Weapon)
+	if (!Part)
 	{
 		return;
 	}
@@ -71,39 +88,59 @@ void AknightDevWeaponStand::RefreshDisplay()
 	// 스켈레탈 메시가 있으면 그것(장착할 때와 같은 우선순위), 없으면 스태틱 메시.
 	FBoxSphereBounds Bounds;
 	USceneComponent* Shown = nullptr;
-	if (USkeletalMesh* const Skeletal = Weapon->Mesh.LoadSynchronous())
+	bool bStaticShown = false;
+	if (USkeletalMesh* const Skeletal = Part->Mesh.LoadSynchronous())
 	{
 		DisplaySkeletalMesh->SetSkeletalMesh(Skeletal);
 		Bounds = Skeletal->GetBounds();
 		Shown = DisplaySkeletalMesh;
 	}
-	else if (UStaticMesh* const Static = Weapon->StaticMesh.LoadSynchronous())
+	else if (UStaticMesh* const Static = Part->StaticMesh.LoadSynchronous())
 	{
 		DisplayStaticMesh->SetStaticMesh(Static);
 		Bounds = Static->GetBounds();
 		Shown = DisplayStaticMesh;
+		bStaticShown = true;
 	}
 	if (!Shown)
 	{
 		return;
 	}
 
-	// 칼날(가장 긴 축)을 위로 세우고, 메시 가운데가 받침대 축(DisplayPivot)에 오게 한다.
-	const FVector Extent = Bounds.BoxExtent;
-	FRotator Upright = FRotator::ZeroRotator;
-	if (Extent.X >= Extent.Y && Extent.X >= Extent.Z)
+	// 메시 공간 → 받침대 축(DisplayPivot) 공간.
+	// 무기: 칼날(가장 긴 축)을 위로 세운다.
+	// 스켈레탈 방어구: 메시 공간이 나이트 기본 자세의 몸 공간이라 그대로 둔다.
+	// 스태틱 방어구: 몸에 붙인 모습(BodyMesh 기본 자세의 소켓 + Attachment). 원본 메시는 입었을 때보다 몇 배 크다.
+	FTransform MeshToPivot = FTransform::Identity;
+	if (Part->IsA<UknightWeaponItemDefinition>())
 	{
-		Upright = FRotator(90.f, 0.f, 0.f);
+		const FVector Extent = Bounds.BoxExtent;
+		FRotator Upright = FRotator::ZeroRotator;
+		if (Extent.X >= Extent.Y && Extent.X >= Extent.Z)
+		{
+			Upright = FRotator(90.f, 0.f, 0.f);
+		}
+		else if (Extent.Y >= Extent.X && Extent.Y >= Extent.Z)
+		{
+			Upright = FRotator(0.f, 0.f, 90.f);
+		}
+		MeshToPivot = FTransform(Upright);
 	}
-	else if (Extent.Y >= Extent.X && Extent.Y >= Extent.Z)
+	else if (bStaticShown)
 	{
-		Upright = FRotator(0.f, 0.f, 90.f);
+		MeshToPivot = Part->Attachment.GetRelativeTransform();
+		if (const USkeletalMesh* const Body = BodyMesh.LoadSynchronous())
+		{
+			MeshToPivot = MeshToPivot * GetRefSocketTransform(Body, Part->Attachment.AttachSocket);
+		}
 	}
-	Shown->SetRelativeRotation(Upright);
-	Shown->SetRelativeLocation(-Upright.RotateVector(Bounds.Origin));
+	MeshToPivot = MeshToPivot * FTransform(DisplayRotation);
 
-	const float HalfLength = FMath::Max3(Extent.X, Extent.Y, Extent.Z);
-	Label->SetRelativeLocation(FVector(0.f, 0.f, DisplayHeight + HalfLength + 30.f));
+	// 메시 가운데가 받침대 축에 오게 옮긴다. 이름은 메시 위 끝(도는 동안 가장 높은 곳)보다 30cm 위.
+	const FBox Box = Bounds.GetBox().TransformBy(MeshToPivot);
+	MeshToPivot.AddToTranslation(-Box.GetCenter());
+	Shown->SetRelativeTransform(MeshToPivot);
+	Label->SetRelativeLocation(FVector(0.f, 0.f, DisplayHeight + Box.GetExtent().Z + 30.f));
 }
 
 FString AknightDevWeaponStand::GetLabelText() const
@@ -112,13 +149,14 @@ FString AknightDevWeaponStand::GetLabelText() const
 	{
 		return LabelOverride;
 	}
-	if (!Weapon)
+	if (!Part)
 	{
-		return TEXT("(no weapon)");
+		return TEXT("(no part)");
 	}
-	FString Name = Weapon->GetName();
+	FString Name = Part->GetName();
 	Name.RemoveFromStart(TEXT("DA_Equipment_"));
 	Name.RemoveFromStart(TEXT("DA_Weapon_"));
+	Name.RemoveFromStart(TEXT("DA_Part_"));
 	Name.RemoveFromEnd(TEXT("_Weapon"));
 	return Name;
 }
@@ -131,6 +169,11 @@ void AknightDevWeaponStand::RefreshLabel()
 	if (UpgradeLevel > 0)
 	{
 		Text += FString::Printf(TEXT(" +%d"), UpgradeLevel);
+	}
+	// 보여 줄 메시가 없는 파츠. 레벨에 저장된 표시 메시로 판단한다(게임에서는 OnConstruction이 다시 돌지 않는다).
+	if (Part && !DisplayStaticMesh->GetStaticMesh() && !DisplaySkeletalMesh->GetSkeletalMeshAsset())
+	{
+		Text += TEXT(" (no mesh)");
 	}
 	Label->SetText(FText::FromString(bEquipped ? TEXT("> ") + Text + TEXT(" <") : Text));
 	Label->SetTextRenderColor(bEquipped ? FColor(120, 255, 160) : FColor(255, 230, 160));
@@ -158,28 +201,28 @@ void AknightDevWeaponStand::Tick(const float DeltaSeconds)
 bool AknightDevWeaponStand::IsEquippedOn(const AActor* Actor) const
 {
 	const UknightPartsComponent* const Parts = Actor ? Actor->FindComponentByClass<UknightPartsComponent>() : nullptr;
-	return Parts && Weapon && Parts->GetEquippedPart(Weapon->SlotTag) == Weapon.Get();
+	return Parts && Part && Parts->GetEquippedPart(Part->SlotTag) == Part.Get();
 }
 
 bool AknightDevWeaponStand::CanInteract_Implementation(AActor* Interactor) const
 {
-	return Weapon && Interactor && Interactor->FindComponentByClass<UknightPartsComponent>() && !IsEquippedOn(Interactor);
+	return Part && Interactor && Interactor->FindComponentByClass<UknightPartsComponent>() && !IsEquippedOn(Interactor);
 }
 
 FText AknightDevWeaponStand::GetInteractionPrompt_Implementation() const
 {
 	return FText::Format(NSLOCTEXT("knightDev", "EquipWeaponPrompt", "{0} 장착"),
-		Weapon && !Weapon->DisplayName.IsEmpty() ? Weapon->DisplayName : FText::FromString(GetLabelText()));
+		Part && !Part->DisplayName.IsEmpty() ? Part->DisplayName : FText::FromString(GetLabelText()));
 }
 
 void AknightDevWeaponStand::Interact_Implementation(AActor* Interactor)
 {
 	UknightPartsComponent* const Parts = Interactor ? Interactor->FindComponentByClass<UknightPartsComponent>() : nullptr;
-	if (!Parts || !Weapon)
+	if (!Parts || !Part)
 	{
 		return;
 	}
-	const bool bEquipped = Parts->EquipPart(Weapon.Get(), UpgradeLevel);
+	const bool bEquipped = Parts->EquipPart(Part.Get(), UpgradeLevel);
 	if (GEngine)
 	{
 		GEngine->AddOnScreenDebugMessage(-1, 2.5f, bEquipped ? FColor::Green : FColor::Red, bEquipped
