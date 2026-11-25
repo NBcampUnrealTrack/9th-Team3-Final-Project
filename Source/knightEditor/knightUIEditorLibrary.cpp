@@ -486,7 +486,13 @@ bool UknightUIEditorLibrary::BuildHUDFrameStatus(UWidgetBlueprint* WidgetBluepri
 	WidgetBlueprint->WidgetTree->RootWidget = Root;
 	UOverlay* const Layers = NewWidget<UOverlay>(WidgetBlueprint, TEXT("Overlay_Frame"));
 	Root->AddChild(Layers);
-	// 채움이 맨 아래, 선화가 그 위. 선은 C++가 부위 상태로 칠한다.
+	// Share the poise silhouette's alpha so the base tint and the groggy fill follow the same gaps.
+	UImage* const Backdrop = NewWidget<UImage>(WidgetBlueprint, TEXT("Img_FrameBackdrop"));
+	Backdrop->SetBrush(HUDTextureBrush(FillTexture, Size));
+	Backdrop->SetColorAndOpacity(FLinearColor(FColor(25, 41, 53, 102)));
+	Backdrop->SetVisibility(ESlateVisibility::HitTestInvisible);
+	AddToOverlay(Layers, Backdrop, HAlign_Fill, VAlign_Fill);
+	// The poise silhouette sits between the backdrop and the body-part outlines.
 	AddToOverlay(Layers, NewFillBar(WidgetBlueprint, TEXT("Bar_Groggy"), NoBrush(), FillTexture, Size), HAlign_Fill, VAlign_Fill);
 	const TPair<const TCHAR*, UTexture2D*> Parts[] = {
 		{ TEXT("Img_PartLegs"), LegsTexture }, { TEXT("Img_PartArms"), ArmsTexture }, { TEXT("Img_PartTorso"), TorsoTexture }, { TEXT("Img_PartHead"), HeadTexture } };

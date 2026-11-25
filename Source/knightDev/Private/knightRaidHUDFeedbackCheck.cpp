@@ -66,6 +66,7 @@ struct FKnightRaidHUDFeedbackCheck
 	bool bWeaponIcons = false, bReloadIcons = false;
 	int32 WeaponIndex = 0;
 	bool bInputPrompts = false, bReloadPrompts = false;
+	bool bFrameBackdrop = false;
 	int32 PromptPass = 0;
 	FKey PromptHeldKey;
 	bool bMovedDuringBurst = false, bLastRepairHitHadTrail = false;
@@ -99,14 +100,15 @@ struct FKnightRaidHUDFeedbackCheck
 		return nullptr;
 	}
 
-	static EknightHitOutcome Contact(AknightMonsterCharacterBase& Boss, AknightCharacter& Pawn, float Damage, FName Bone)
+	static EknightHitOutcome Contact(AknightMonsterCharacterBase& Boss, AknightCharacter& Pawn, float Damage, FName Bone, float PoiseDamage = 0.f)
 	{
 		FHitResult Hit(&Pawn, Pawn.GetMesh(), Pawn.GetActorLocation(), -Boss.GetActorForwardVector());
 		Hit.BoneName = Bone;
 		FknightMeleeHitParams Params;
 		Params.DamageEffect = UknightGameplayEffect_Damage::StaticClass();
 		Params.BaseDamage = Damage;
-		Params.MotionValue = Params.PoiseDamage = Params.HitStopDuration = 0.f;
+		Params.MotionValue = Params.HitStopDuration = 0.f;
+		Params.PoiseDamage = PoiseDamage;
 		Params.bParryBuildsPoise = false;
 		return UknightCombatLibrary::ApplyMeleeHit(&Boss, Hit, Params);
 	}
@@ -116,6 +118,74 @@ struct FKnightRaidHUDFeedbackCheck
 		if (bDown) ASC.AbilityInputTagPressed(Tag);
 		else ASC.AbilityInputTagReleased(Tag);
 		ASC.ProcessAbilityInput(0.f, false);
+	}
+
+	bool CheckFrameBackdrop(AknightCharacter& Pawn, AknightMonsterCharacterBase& Boss, UknightAbilitySystemComponent& ASC,
+		UknightHUDPlayerStatus& HUD, UknightHUDFrameStatus& Frame)
+	{
+		const auto AllOtherPartsNormal = [&Frame]()
+		{
+			return Frame.Img_PartHead->GetColorAndOpacity().Equals(Frame.NormalColor)
+				&& Frame.Img_PartTorso->GetColorAndOpacity().Equals(Frame.NormalColor)
+				&& Frame.Img_PartLegs->GetColorAndOpacity().Equals(Frame.NormalColor);
+		};
+		switch (Step)
+		{
+		case 70:
+		{
+			const UImage* Backdrop = Cast<UImage>(Frame.GetWidgetFromName(TEXT("Img_FrameBackdrop")));
+			if (!Check(Backdrop && HUD.Bar_Health && HUD.Bar_Boost && Frame.Bar_Groggy && Frame.ViewModel.IsValid(),
+				TEXT("frame backdrop and combat HUD widgets are loaded"))) return Finish();
+			const FSlateRect Panel = Backdrop->GetCachedGeometry().GetLayoutBoundingRect();
+			const FSlateRect Silhouette = Frame.Img_PartArms->GetCachedGeometry().GetLayoutBoundingRect();
+			const FSlateRect Health = HUD.Bar_Health->GetCachedGeometry().GetLayoutBoundingRect();
+			const FSlateRect Boost = HUD.Bar_Boost->GetCachedGeometry().GetLayoutBoundingRect();
+			const auto* PoiseMask = Frame.Bar_Groggy->GetWidgetStyle().FillImage.GetResourceObject();
+			const auto* BackdropMask = Backdrop->GetBrush().GetResourceObject();
+			const float Opacity = Backdrop->GetColorAndOpacity().A;
+			Check(PoiseMask && BackdropMask == PoiseMask && FMath::IsNearlyEqual(Opacity, .4f, .001f),
+				TEXT("40 percent backdrop uses the same silhouette alpha as the groggy fill"));
+			Report += FString::Printf(TEXT("Backdrop mask %s | Groggy mask %s | Opacity %.3f\n"),
+				*GetNameSafe(BackdropMask), *GetNameSafe(PoiseMask), Opacity);
+			Check(Panel.Left >= 0.f && Panel.Top >= 0.f && Panel.GetCenter().Equals(Silhouette.GetCenter(), .01f)
+				&& Panel.GetSize().Equals(Silhouette.GetSize(), .01f) && Panel.Bottom < Health.Top && Panel.Bottom < Boost.Top,
+				TEXT("backdrop aligns with the silhouette and stays clear of health and boost bars"));
+			Report += FString::Printf(TEXT("Panel %s | Silhouette %s | Health %s | Boost %s\n"),
+				*Panel.ToString(), *Silhouette.ToString(), *Health.ToString(), *Boost.ToString());
+			Check(AllOtherPartsNormal() && Frame.Img_PartArms->GetColorAndOpacity().Equals(Frame.NormalColor)
+				&& Frame.Bar_Groggy->GetPercent() == 0.f, TEXT("normal body outlines and unfilled poise silhouette"));
+			Capture(TEXT("01_Normal.png"));
+			break;
+		}
+		case 71:
+			if (!Check(Contact(Boss, Pawn, FullHealth * .36f, TEXT("lowerarm_l")) == EknightHitOutcome::Hit
+				&& Frame.ViewModel->IsPartBroken(EknightBodyPart::Arms), TEXT("combat hit damages and breaks the arms"))) return Finish();
+			break;
+		case 72:
+			if (Frame.HitTicker.IsValid()) return true;
+			Check(AllOtherPartsNormal() && Frame.Img_PartArms->GetColorAndOpacity().Equals(Frame.BrokenColor),
+				TEXT("broken arms are red while unaffected parts use their normal color"));
+			Capture(TEXT("02_ArmsBroken.png"));
+			break;
+		case 73:
+			if (!Check(Contact(Boss, Pawn, 2.f, TEXT("lowerarm_l"),
+				ASC.GetNumericAttribute(UknightCoreAttributeSet::GetMaxPoiseAttribute()) * 3.f) == EknightHitOutcome::Hit
+				&& ASC.HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Groggy),
+				TEXT("combat poise damage enters actual player groggy state"))) return Finish();
+			break;
+		case 74:
+			if (Frame.HitTicker.IsValid() && Frame.ViewModel->IsGroggy()) return true;
+			Check(Frame.ViewModel->IsGroggy() && Frame.Bar_Groggy->GetPercent() == 1.f
+				&& AllOtherPartsNormal() && Frame.Img_PartArms->GetColorAndOpacity().Equals(Frame.BrokenColor),
+				TEXT("groggy silhouette fills while the broken arms remain distinguishable"));
+			Capture(TEXT("03_Groggy.png"));
+			break;
+		case 75:
+			return Finish();
+		}
+		++Step;
+		Next = FPlatformTime::Seconds() + .18;
+		return true;
 	}
 
 	static bool SkillFillMatches(const UProgressBar& Fill, const UknightGameplayAbility_WeaponSkill* Skill)
@@ -603,6 +673,7 @@ struct FKnightRaidHUDFeedbackCheck
 		auto* Frame = FindWidget<UknightHUDFrameStatus>(World);
 		auto* ASC = Pawn ? Cast<UknightAbilitySystemComponent>(Pawn->GetAbilitySystemComponent()) : nullptr;
 		if (!Mode || !State || !HUD || !Kit || !Frame || !ASC) return true;
+		if (Step >= 70) return !Boss || CheckFrameBackdrop(*Pawn, *Boss, *ASC, *HUD, *Frame);
 		if (Step >= 60) return CheckInputPrompts(*Pawn, *PC, *ASC, *Kit);
 		if (Step >= 40) return CheckWeaponIcons(*Pawn, *ASC, *Kit);
 		if (Step >= 20) return CheckActionSlots(*Pawn, Boss, *ASC, *Kit);
@@ -637,7 +708,7 @@ struct FKnightRaidHUDFeedbackCheck
 			const FRotator Facing = (Boss->GetActorLocation() - Pawn->GetActorLocation()).GetSafeNormal2D().Rotation();
 			PC->SetControlRotation(FRotator(-4.f, Facing.Yaw, 0.f));
 			Pawn->SetActorRotation(Facing);
-			Step = bInputPrompts ? 60 : (bWeaponIcons ? 40 : (bActionSlots ? 20 : Step + 1));
+			Step = bFrameBackdrop ? 70 : (bInputPrompts ? 60 : (bWeaponIcons ? 40 : (bActionSlots ? 20 : Step + 1)));
 			Next = Now + .35;
 			return true;
 		}
@@ -806,6 +877,7 @@ static FAutoConsoleCommandWithWorldAndArgs PlayerHUDFeedbackCommand(
 		Run->bWeaponIcons = FParse::Param(FCommandLine::Get(), TEXT("CombatWeaponIcons"));
 		Run->bReloadIcons = Run->bWeaponIcons && FParse::Param(FCommandLine::Get(), TEXT("ReloadWeaponIcons"));
 		Run->bInputPrompts = FParse::Param(FCommandLine::Get(), TEXT("CombatHUDKeys"));
+		Run->bFrameBackdrop = FParse::Param(FCommandLine::Get(), TEXT("CombatFrameBackdrop"));
 		Run->bReloadPrompts = Run->bInputPrompts && FParse::Param(FCommandLine::Get(), TEXT("ReloadHUDKeys"));
 		Run->bDark = Run->bActionSlots && FParse::Param(FCommandLine::Get(), TEXT("CombatActionHUDDark"));
 		Run->Instance = World->GetGameInstance();
