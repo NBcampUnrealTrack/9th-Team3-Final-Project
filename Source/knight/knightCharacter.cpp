@@ -260,10 +260,12 @@ void AknightCharacter::RefreshSocketEffects()
 
 void AknightCharacter::RefreshSocketStatEffects(const UknightProgressionSubsystem* Progression)
 {
-	// 적재 보강(LoadCapacity)·냉각 순환(StaminaRecovery): 최종 값 x(1 + 끼운 값 합). MultiplyAdditive는 크기 1.2가 x1.2다.
+	// 적재 보강(LoadCapacity)·냉각 순환(StaminaRecovery)·강인 보강(MaxPoise): 최종 값 x(1 + 끼운 값 합). MultiplyAdditive는 크기 1.2가 x1.2다.
+	// 최대 그로기가 오르면 현재 그로기는 따라 오르지 않는다(속성 세트 규칙). 출격 때는 소켓을 건 뒤에 그로기를 가득 채운다.
 	const float LoadBonus = Progression ? Progression->GetSocketEffectTotal(EKnightSocketEffect::LoadCapacity) : 0.f;
 	const float StaminaBonus = Progression ? Progression->GetSocketEffectTotal(EKnightSocketEffect::StaminaRecovery) : 0.f;
-	if (LoadBonus != AppliedSocketLoadBonus || StaminaBonus != AppliedSocketStaminaBonus)
+	const float PoiseBonus = Progression ? Progression->GetSocketEffectTotal(EKnightSocketEffect::MaxPoise) : 0.f;
+	if (LoadBonus != AppliedSocketLoadBonus || StaminaBonus != AppliedSocketStaminaBonus || PoiseBonus != AppliedSocketPoiseBonus)
 	{
 		if (SocketStatHandle.IsValid())
 			AbilitySystemComponent->RemoveActiveGameplayEffect(SocketStatHandle);
@@ -271,7 +273,8 @@ void AknightCharacter::RefreshSocketStatEffects(const UknightProgressionSubsyste
 		SocketStatEffect = nullptr;
 		AppliedSocketLoadBonus = LoadBonus;
 		AppliedSocketStaminaBonus = StaminaBonus;
-		if (LoadBonus > 0.f || StaminaBonus > 0.f)
+		AppliedSocketPoiseBonus = PoiseBonus;
+		if (LoadBonus > 0.f || StaminaBonus > 0.f || PoiseBonus > 0.f)
 		{
 			SocketStatEffect = NewObject<UGameplayEffect>(this, NAME_None, RF_Transient);
 			SocketStatEffect->DurationPolicy = EGameplayEffectDurationType::Infinite;
@@ -285,10 +288,12 @@ void AknightCharacter::RefreshSocketStatEffects(const UknightProgressionSubsyste
 			};
 			AddMultiplier(UknightAttributeSet::GetLoadCapacityAttribute(), LoadBonus);
 			AddMultiplier(UknightAttributeSet::GetBoostRecoveryRateAttribute(), StaminaBonus);
+			AddMultiplier(UknightCoreAttributeSet::GetMaxPoiseAttribute(), PoiseBonus);
 			SocketStatHandle = AbilitySystemComponent->ApplyGameplayEffectToSelf(SocketStatEffect, 1.f, AbilitySystemComponent->MakeEffectContext());
 		}
-		UE_LOG(Logknight, Log, TEXT("%s: socket stats -> load capacity x%.2f (%.0f), stamina recovery x%.2f (%.1f/s)."), *GetNameSafe(this),
-			1.f + LoadBonus, MechAttributeSet->GetLoadCapacity(), 1.f + StaminaBonus, MechAttributeSet->GetBoostRecoveryRate());
+		UE_LOG(Logknight, Log, TEXT("%s: socket stats -> load capacity x%.2f (%.0f), stamina recovery x%.2f (%.1f/s), max poise x%.2f (%.0f)."), *GetNameSafe(this),
+			1.f + LoadBonus, MechAttributeSet->GetLoadCapacity(), 1.f + StaminaBonus, MechAttributeSet->GetBoostRecoveryRate(),
+			1.f + PoiseBonus, CoreAttributeSet->GetMaxPoise());
 	}
 
 	// 완전 출력(FullHealthAttack): 값만 기억해 두고, 실제로 거는 건 체력에 따라 UpdateFullHealthAttackBonus가 한다.

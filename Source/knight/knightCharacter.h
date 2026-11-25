@@ -149,11 +149,12 @@ protected:
 	int32 AppliedSocketRepairBonus = INDEX_NONE;
 	UFUNCTION() void HandleSocketProgressionChanged();
 
-	/** 비율 소켓(적재 한도·스테미너 회복) 효과. 끼운 값이 바뀔 때만 다시 건다. */
+	/** 비율 소켓(적재 한도·스테미너 회복·최대 그로기) 효과. 끼운 값이 바뀔 때만 다시 건다. */
 	UPROPERTY(Transient) TObjectPtr<UGameplayEffect> SocketStatEffect;
 	FActiveGameplayEffectHandle SocketStatHandle;
 	float AppliedSocketLoadBonus = -1.f;
 	float AppliedSocketStaminaBonus = -1.f;
+	float AppliedSocketPoiseBonus = -1.f;
 
 	/** 완전 출력 소켓: 현재 체력이 최대일 때만 공격력 x(1 + 값). 체력이 바뀔 때마다 켜고 끈다. */
 	UPROPERTY(Transient) TObjectPtr<UGameplayEffect> SocketFullHealthAttackEffect;
