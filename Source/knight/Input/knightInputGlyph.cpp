@@ -142,7 +142,7 @@ namespace
 
 }
 
-UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font, bool bUniformKeyboardKeycap)
+UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font, bool bKeyboardLabelOnly)
 {
 	if (Key.IsMouseButton() || Key == EKeys::MouseScrollUp || Key == EKeys::MouseScrollDown) return Mouse(Tree, Key);
 	FSlateBrush PlatformBrush;
@@ -157,34 +157,33 @@ UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamep
 		return DPad(Tree, Key);
 
 	const FCap Appearance = KeyAppearance(Key, Gamepad);
+	if (bKeyboardLabelOnly && !Key.IsGamepadKey())
+	{
+		Font.Size = 16;
+		Font.TypefaceFontName = TEXT("SemiBold");
+		Font.OutlineSettings.OutlineSize = 1;
+		Font.OutlineSettings.OutlineColor = FLinearColor::Black;
+		UTextBlock* const Label = Text(Tree, Appearance.Label, Font);
+		Label->SetShadowOffset(FVector2D(0.8f, 1.f));
+		Label->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.92f));
+		return Label;
+	}
+
 	UBorder* Cap = Tree.ConstructWidget<UBorder>();
 	Cap->SetBrush(FSlateRoundedBoxBrush(Face, Appearance.Radii, Outline, 1.4f));
 	Cap->SetPadding(FMargin(5, 0));
 	Cap->SetHorizontalAlignment(HAlign_Center);
 	Cap->SetVerticalAlignment(VAlign_Center);
 	Font.Size = 14;
-	if (bUniformKeyboardKeycap && !Key.IsGamepadKey())
-	{
-		// Keep the cap on the same baseline. Only the label shrinks for a long binding.
-		Cap->SetPadding(FMargin(4.f, 1.f));
-		Cap->SetHorizontalAlignment(HAlign_Fill);
-		Cap->SetVerticalAlignment(VAlign_Fill);
-		auto* Label = Tree.ConstructWidget<UScaleBox>();
-		Label->SetStretch(EStretch::ScaleToFit);
-		Label->SetStretchDirection(EStretchDirection::DownOnly);
-		Label->SetContent(Text(Tree, Appearance.Label, Font));
-		Cap->SetContent(Label);
-		return Size(Tree, Cap, 40.f, 24.f);
-	}
 	Cap->SetContent(Text(Tree, Appearance.Label, Font));
 	return Size(Tree, Cap, Appearance.Width, 32);
 }
 
-void UknightInputGlyph::SetShortcut(FKey InKeyboard, FKey InGamepad, bool bInUniformKeyboardKeycap)
+void UknightInputGlyph::SetShortcut(FKey InKeyboard, FKey InGamepad, bool bInKeyboardLabelOnly)
 {
 	KeyboardKey = InKeyboard;
 	GamepadKey = InGamepad;
-	bUniformKeyboardKeycap = bInUniformKeyboardKeycap;
+	bKeyboardLabelOnly = bInKeyboardLabelOnly;
 	Refresh();
 }
 
@@ -228,7 +227,7 @@ void UknightInputGlyph::Refresh()
 	auto* Scaler = WidgetTree->ConstructWidget<UScaleBox>();
 	Scaler->SetStretch(EStretch::ScaleToFit);
 	Scaler->SetStretchDirection(EStretchDirection::DownOnly);
-	Scaler->SetContent(Draw(*WidgetTree, Key, Device ? Device->GetGamepadName() : NAME_None, Font, bUniformKeyboardKeycap));
+	Scaler->SetContent(Draw(*WidgetTree, Key, Device ? Device->GetGamepadName() : NAME_None, Font, bKeyboardLabelOnly));
 	auto* Cell = Frame->AddChildToOverlay(Scaler);
 	Cell->SetHorizontalAlignment(HAlign_Fill);
 	Cell->SetVerticalAlignment(VAlign_Fill);

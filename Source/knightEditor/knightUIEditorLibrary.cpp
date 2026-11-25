@@ -554,7 +554,8 @@ bool UknightUIEditorLibrary::BuildHUDCombatActions(UWidgetBlueprint* WidgetBluep
 		Box->SetClipping(EWidgetClipping::ClipToBounds);
 		Box->SetVisibility(ESlateVisibility::HitTestInvisible);
 		Box->SetContent(NewWidget<UknightInputGlyph>(WidgetBlueprint, GlyphName, true));
-		AddToOverlay(Layers, Box, HAlign_Right, VAlign_Bottom, FMargin(0.f, 0.f, 7.f, 5.f));
+		// Place the glyph over the beveled corner with space below the slot artwork.
+		AddToOverlay(Layers, Box, HAlign_Right, VAlign_Bottom, FMargin(0.f, 0.f, -13.f, -10.f));
 	};
 	AddPrompt(Kit, TEXT("Box_RepairPrompt"), TEXT("Glyph_RepairKit"));
 	AddPrompt(Skill, TEXT("Box_SkillPrompt"), TEXT("Glyph_WeaponSkill"));

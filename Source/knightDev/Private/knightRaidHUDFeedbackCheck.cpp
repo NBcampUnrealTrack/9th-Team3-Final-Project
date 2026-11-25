@@ -10,10 +10,12 @@
 #include "Item/knightPartsComponent.h"
 #include "Item/knightItemDefinitions.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "BrainComponent.h"
 #include "Combat/knightCombatLibrary.h"
 #include "CommonTextBlock.h"
+#include "Components/Border.h"
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
@@ -341,15 +343,18 @@ struct FKnightRaidHUDFeedbackCheck
 		const auto Signature = [](UWidget* Root)
 		{
 			FString Result;
-			UWidgetTree::ForWidgetAndChildren(Root, [&Result](UWidget* Widget)
+			const auto AppendWidget = [&Result](UWidget* Widget)
 			{
 				if (auto* Text = Cast<UTextBlock>(Widget)) Result += Text->GetText().ToString();
+				if (Cast<UBorder>(Widget)) Result += TEXT("[border]");
 				if (auto* Image = Cast<UImage>(Widget))
 				{
 					const FSlateBrush& Brush = Image->GetBrush();
 					Result += GetNameSafe(Brush.GetResourceObject()) + Brush.TintColor.GetSpecifiedColor().ToString();
 				}
-			});
+			};
+			AppendWidget(Root);
+			UWidgetTree::ForWidgetAndChildren(Root, AppendWidget);
 			return Result;
 		};
 		auto* Skill = UknightGameplayAbility_WeaponSkill::GetCurrentSkill(&ASC);
@@ -383,11 +388,14 @@ struct FKnightRaidHUDFeedbackCheck
 			};
 			const FSlateRect Kit = KitGlyph->GetCachedGeometry().GetLayoutBoundingRect();
 			const FSlateRect WeaponRect = SkillGlyph->GetCachedGeometry().GetLayoutBoundingRect();
-			const auto InsideBottomRight = [](const FSlateRect& Rect, const UImage& Frame)
+			const FVector2D Viewport = UWidgetLayoutLibrary::GetViewportSize(&Pawn);
+			const auto OverlapsCorner = [Viewport](const FSlateRect& Rect, const UImage& Frame)
 			{
 				const auto Bounds = Frame.GetCachedGeometry().GetLayoutBoundingRect();
-				return Rect.Left >= Bounds.GetCenter().X - 3.f && Rect.Top > Bounds.GetCenter().Y
-					&& Rect.Right < Bounds.Right && Rect.Bottom < Bounds.Bottom;
+				return Rect.Left > Bounds.GetCenter().X && Rect.Top > Bounds.GetCenter().Y
+					&& Rect.Left < Bounds.Right && Rect.Top < Bounds.Bottom
+					&& Rect.Right > Bounds.Right && Rect.Bottom > Bounds.Bottom
+					&& Rect.Right < Viewport.X && Rect.Bottom < Viewport.Y;
 			};
 			const FSlateRect Count = HUD.Txt_RepairKitCount->GetCachedGeometry().GetLayoutBoundingRect();
 			const auto KitFrame = HUD.Img_RepairFrame->GetCachedGeometry().GetLayoutBoundingRect();
@@ -396,9 +404,9 @@ struct FKnightRaidHUDFeedbackCheck
 			Check(CorrectGlyph(*KitGlyph, RepairKey) && CorrectGlyph(*SkillGlyph, SkillKey),
 				TEXT("both rendered glyphs depict their active mapped keys"));
 			Check(Kit.GetSize().Equals(WeaponRect.GetSize(), 1.f) && FMath::IsNearlyEqual(Kit.Bottom, WeaponRect.Bottom, 1.f) &&
-				InsideBottomRight(Kit, *HUD.Img_RepairFrame) && InsideBottomRight(WeaponRect, *HUD.Img_SkillFrame) &&
+				OverlapsCorner(Kit, *HUD.Img_RepairFrame) && OverlapsCorner(WeaponRect, *HUD.Img_SkillFrame) &&
 				Count.Top < KitFrame.GetCenter().Y && Count.Bottom <= Kit.Top && Count.Right < KitFrame.Right,
-				TEXT("aligned glyphs inside frame bounds with count separately at upper right"));
+				TEXT("aligned prompts straddle the corners inside the viewport, separate from the kit count"));
 			Capture(*FString::Printf(TEXT("%s_Ready.png"), PassName));
 			break;
 		}
