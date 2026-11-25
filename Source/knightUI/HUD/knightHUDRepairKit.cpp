@@ -1,12 +1,23 @@
 #include "HUD/knightHUDRepairKit.h"
 
+#include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
 #include "CommonTextBlock.h"
+#include "Components/Image.h"
+#include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
+#include "Engine/World.h"
+#include "Engine/Texture2D.h"
+#include "TimerManager.h"
 #include "Engine/Font.h"
 #include "Engine/LocalPlayer.h"
 #include "Foundation/knightUISubsystem.h"
 #include "GameFramework/Pawn.h"
 #include "HUD/knightHUDScreenDraw.h"
+#include "Item/knightItemDefinitions.h"
+#include "Item/knightPartsComponent.h"
+#include "System/knightGameplayTags.h"
 #include "Styling/CoreStyle.h"
 #include "UObject/ConstructorHelpers.h"
 #include "ViewModels/knightVM_PlayerStatus.h"
@@ -17,6 +28,14 @@ namespace
 	constexpr float PerfectGuardFlashDuration = .52f;
 	constexpr float PerfectGuardFadeDuration = .36f;
 	constexpr float GuardFlashDuration = .26f;
+
+	void SetSlotAvailable(UImage* Frame, UImage* Icon, bool bAvailable, float InactiveOpacity)
+	{
+		// Tint the frame without reducing its backing opacity against a bright arena.
+		const float Brightness = bAvailable ? 1.f : .42f;
+		if (Frame) Frame->SetColorAndOpacity(FLinearColor(Brightness, Brightness, Brightness, 1.f));
+		if (Icon) Icon->SetRenderOpacity(bAvailable ? 1.f : InactiveOpacity);
+	}
 }
 
 UknightHUDRepairKit::UknightHUDRepairKit(const FObjectInitializer& ObjectInitializer)
@@ -31,6 +50,10 @@ void UknightHUDRepairKit::NativeConstruct()
 {
 	Super::NativeConstruct();
 
+	if (!DefaultSkillIcon && Img_SkillBlade)
+		DefaultSkillIcon = Cast<UTexture2D>(Img_SkillBlade->GetBrush().GetResourceObject());
+	RefreshSkill();
+	GetWorld()->GetTimerManager().SetTimer(SkillTimer, this, &ThisClass::RefreshSkill, .08f, true);
 	const ULocalPlayer* const LocalPlayer = GetOwningLocalPlayer();
 	const UknightUISubsystem* const UI = LocalPlayer ? LocalPlayer->GetSubsystem<UknightUISubsystem>() : nullptr;
 	UknightVM_PlayerStatus* const VM = UI ? UI->GetPlayerStatusViewModel() : nullptr;
@@ -57,6 +80,8 @@ void UknightHUDRepairKit::NativeDestruct()
 		VM->RemoveAllFieldValueChangedDelegates(this);
 		VM->OnGuardFeedback.Remove(GuardFeedbackHandle);
 	}
+	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(SkillTimer);
+	DisplayedSeconds = INDEX_NONE;
 	ViewModel.Reset();
 	GuardFeedbackHandle.Reset();
 	FTSTicker::RemoveTicker(FlashTicker);
@@ -91,8 +116,34 @@ void UknightHUDRepairKit::Refresh()
 	{
 		Txt_RepairKitCount->SetText(FText::AsNumber(Count));
 	}
-	// Dim the kit art at zero stock. The perfect guard flash still reads at full strength.
-	if (UWidget* Kit = GetRootWidget()) Kit->SetRenderOpacity(Count > 0 ? 1.f : EmptyOpacity);
+	SetSlotAvailable(Img_RepairFrame, Img_RepairCase, Count > 0, EmptyOpacity);
+}
+
+void UknightHUDRepairKit::RefreshSkill()
+{
+	if (!Img_SkillBlade || !Txt_SkillCooldown) return;
+	APawn* const Pawn = GetOwningPlayerPawn();
+	const auto* Parts = Pawn ? Pawn->FindComponentByClass<UknightPartsComponent>() : nullptr;
+	const auto* Weapon = Parts ? Parts->GetEquippedPart(knightGameplayTags::Equipment_Slot_Weapon) : nullptr;
+	UTexture2D* Icon = Weapon ? WeaponSkillIcons.FindRef(Weapon->GetPrimaryAssetId()).Get() : nullptr;
+	if (!Icon) Icon = DefaultSkillIcon;
+	if (Img_SkillBlade->GetBrush().GetResourceObject() != Icon)
+		Img_SkillBlade->SetBrushFromTexture(Icon, false);
+
+	UAbilitySystemComponent* const ASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Pawn);
+	UknightGameplayAbility_WeaponSkill* const Skill = UknightGameplayAbility_WeaponSkill::GetCurrentSkill(ASC);
+	const FGameplayAbilityActorInfo* const Info = ASC ? ASC->AbilityActorInfo.Get() : nullptr;
+	const int32 Seconds = Skill ? FMath::CeilToInt(Skill->GetCooldownRemainingSeconds()) : 0;
+	const bool bReady = Skill && Info && Seconds == 0 && !Skill->IsActive()
+		&& Skill->CanActivateAbility(Skill->GetCurrentAbilitySpecHandle(), Info);
+	SetSlotAvailable(Img_SkillFrame, Img_SkillBlade, bReady, EmptyOpacity);
+	if (Seconds != DisplayedSeconds)
+	{
+		DisplayedSeconds = Seconds;
+		Txt_SkillCooldown->SetVisibility(Seconds > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (Seconds > 0)
+			Txt_SkillCooldown->SetText(FText::Format(NSLOCTEXT("knightHUD", "SkillCooldownSeconds", "{0}초"), FText::AsNumber(Seconds)));
+	}
 }
 
 void UknightHUDRepairKit::StartGuardFlash(bool bPerfect)
@@ -130,13 +181,14 @@ int32 UknightHUDRepairKit::NativePaint(const FPaintArgs& Args, const FGeometry& 
 	const float Opacity = FMath::Min(1.f, FlashTimeLeft / (bPerfectFlash ? PerfectGuardFadeDuration : GuardFlashDuration))
 		* Style.GetColorAndOpacityTint().A;
 	const FLinearColor Accent = bPerfectFlash ? FLinearColor(.49f, .91f, 1.f, Opacity) : FLinearColor(.42f, .67f, .9f, Opacity * .65f);
-	const FVector2f Size = Geometry.GetLocalSize();
+	const FVector2f Size = Img_RepairCase && Img_RepairCase->GetParent()
+		? Img_RepairCase->GetParent()->GetCachedGeometry().GetLocalSize() : Geometry.GetLocalSize();
 	const float Right = Size.X - 1.f;
 	const float Bottom = Size.Y - 1.f;
 	knightHUDDraw::Lines(Out, LayerId + 1, Geometry, {{1.f, 1.f}, {Right, 1.f}, {Right, Bottom},
 		{1.f, Bottom}, {1.f, 1.f}}, Accent, bPerfectFlash ? 1.8f : 1.f);
 	if (!bPerfectFlash) return LayerId + 1;
-	const FVector2D Label(Right + 12.f, Size.Y * .5f - 11.f);
+	const FVector2D Label(-120.f, Size.Y * .5f - 11.f);
 	knightHUDDraw::Box(Out, LayerId + 1, Geometry, Label - FVector2D(6.f, 2.f), FVector2D(112.f, 25.f),
 		FLinearColor(.012f, .035f, .046f, .84f * Opacity));
 	knightHUDDraw::Text(Out, LayerId + 2, Geometry, Label, NSLOCTEXT("knightHUD", "PerfectGuard", "퍼펙트 가드"),

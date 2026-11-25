@@ -5,12 +5,20 @@
 #include "AbilitySystem/Effects/knightGameplayEffect_Damage.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "AIController.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
+#include "HUD/knightHUDMessageLog.h"
+#include "Item/knightPartsComponent.h"
+#include "Item/knightItemDefinitions.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "BrainComponent.h"
 #include "Combat/knightCombatLibrary.h"
 #include "CommonTextBlock.h"
 #include "Components/Image.h"
+#include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Progression/knightProgressionSubsystem.h"
 #include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -46,6 +54,9 @@ struct FKnightRaidHUDFeedbackCheck
 	double Next = 0., Deadline = 0., NextWorldTime = 0., RepairInputTime = 0.;
 	float FullHealth = 0.f, BeforeBurstDisplay = 0.f, LastRepairHealth = 0.f;
 	int32 BeforeKits = 0;
+	bool bActionSlots = false, bDark = false;
+	bool bWeaponIcons = false, bReloadIcons = false;
+	int32 WeaponIndex = 0;
 	bool bMovedDuringBurst = false, bLastRepairHitHadTrail = false;
 
 	bool Check(bool bPass, const TCHAR* Label)
@@ -96,6 +107,189 @@ struct FKnightRaidHUDFeedbackCheck
 		ASC.ProcessAbilityInput(0.f, false);
 	}
 
+	// Run in the same isolated raid harness, using the normal equip, draw, repair and skill paths.
+	bool CheckActionSlots(AknightCharacter& Pawn, UknightAbilitySystemComponent& ASC, UknightHUDRepairKit& HUD)
+	{
+		auto* Parts = Pawn.FindComponentByClass<UknightPartsComponent>();
+		auto* Skill = UknightGameplayAbility_WeaponSkill::GetCurrentSkill(&ASC);
+		const FGameplayTag WeaponSlot = knightGameplayTags::Equipment_Slot_Weapon;
+		const auto Stock = UknightAttributeSet::GetRepairKitCountAttribute();
+		const auto Tap = [&](FGameplayTag Tag) { Input(ASC, Tag, true); Input(ASC, Tag, false); };
+		if (!Parts || !HUD.Img_RepairCase || !HUD.Img_SkillBlade || !HUD.Txt_SkillCooldown)
+		{
+			Check(false, TEXT("action slots bound to cooked designer tree"));
+			return Finish();
+		}
+
+		const float Remaining = Skill ? Skill->GetCooldownRemainingSeconds() : 0.f;
+		const bool Ready = Skill && !Skill->IsActive() && Skill->CanActivateAbility(Skill->GetCurrentAbilitySpecHandle(), ASC.AbilityActorInfo.Get());
+		switch (Step)
+		{
+		case 20:
+		{
+			auto* Log = FindWidget<UknightHUDMessageLog>(Pawn.GetWorld());
+			auto* Layout = HUD.GetParent();
+			const FGeometry& Left = HUD.Img_RepairCase->GetCachedGeometry();
+			const FGeometry& Right = HUD.Img_SkillBlade->GetCachedGeometry();
+			const FSlateRect Group = HUD.GetCachedGeometry().GetLayoutBoundingRect();
+			const FSlateRect Screen = Layout->GetCachedGeometry().GetLayoutBoundingRect();
+			const auto Subtitles = Log ? Log->GetCachedGeometry().GetLayoutBoundingRect() : FSlateRect();
+			Check(Left.GetLocalSize() == Right.GetLocalSize() && Left.GetLocalSize().X > 0.f
+				&& Left.GetAbsolutePosition().Y == Right.GetAbsolutePosition().Y
+				&& Left.GetLayoutBoundingRect().Right < Right.GetLayoutBoundingRect().Left
+				&& Group.Right < Screen.Right && Group.Bottom < Screen.Bottom && Group.Top > Screen.GetCenter().Y
+				&& Log && Group.Left > Subtitles.Right, TEXT("two aligned slots inside lower right, clear of subtitle bounds"));
+			Report += FString::Printf(TEXT("Action group %s screen %s subtitle %s\n"), *Group.ToString(), *Screen.ToString(), *Subtitles.ToString());
+			if (!Check(Skill && Parts->GetEquippedPart(WeaponSlot), TEXT("equipped starter grants a stance skill"))) return Finish();
+			if (!Ready) Tap(knightGameplayTags::InputTag_Attack_Primary);
+			break;
+		}
+		case 21:
+			if (!Ready || HUD.Img_SkillBlade->GetRenderOpacity() < 1.f) return true;
+			Check(HUD.Txt_SkillCooldown->GetVisibility() == ESlateVisibility::Collapsed, TEXT("drawn skill ready without countdown"));
+			Capture(TEXT("01_Ready.png"));
+			// Arrange one damaged knight carrying their last kit, then use the real repair ability.
+			ASC.SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), FullHealth * .55f);
+			ASC.SetNumericAttributeBase(Stock, 1.f);
+			break;
+		case 22:
+			Tap(knightGameplayTags::InputTag_Item_Use);
+			if (!Check(ASC.GetNumericAttribute(Stock) == 0.f && HUD.Txt_RepairKitCount->GetText().EqualTo(FText::AsNumber(0))
+				&& HUD.Img_RepairCase->GetRenderOpacity() < .6f && HUD.Img_RepairFrame && HUD.Img_RepairFrame->GetColorAndOpacity().R < .6f, TEXT("last kit consumed and dimmed on the same input"))) return Finish();
+			break;
+		case 23:
+			if (!Ready || HUD.Img_SkillBlade->GetRenderOpacity() < 1.f) return true;
+			Capture(TEXT("02_EmptyKit.png"));
+			break;
+		case 24:
+			Tap(knightWeaponSkill::InputTag_Skill);
+			if (!Check(Skill && Skill->GetCooldownRemainingSeconds() > 0.f, TEXT("skill input committed a real cooldown"))) return Finish();
+			break;
+		case 25:
+			Check(Remaining > 0.f && HUD.DisplayedSeconds > 0 && FMath::Abs(HUD.DisplayedSeconds - FMath::CeilToInt(Remaining)) <= 1
+				&& HUD.Txt_SkillCooldown->GetVisibility() == ESlateVisibility::HitTestInvisible && HUD.Img_SkillBlade->GetRenderOpacity() < .6f,
+				TEXT("visible countdown tracks actual committed cooldown"));
+			Report += FString::Printf(TEXT("Skill %s remaining %.2f, HUD %s\n"), *GetNameSafe(Skill), Remaining, *HUD.Txt_SkillCooldown->GetText().ToString());
+			Capture(TEXT("03_Cooldown.png"));
+			break;
+		case 26:
+			if (Skill && Skill->IsActive()) return true;
+			Parts->UnequipSlot(WeaponSlot);
+			break;
+		case 27:
+			Check(!Skill && HUD.DisplayedSeconds == 0 && HUD.Img_SkillBlade->GetRenderOpacity() < .6f,
+				TEXT("unequip clears the old cooldown and disables the skill"));
+			if (!Check(Parts->EquipPart(LoadObject<UknightPartItemDefinition>(nullptr,
+				TEXT("/Game/Knight/Data/Equipment/Janyeol/DA_Equipment_Janyeol_Weapon.DA_Equipment_Janyeol_Weapon")), 0),
+				TEXT("equip Janyeol weapon via parts component"))) return Finish();
+			break;
+		case 28:
+			if (!Check(Skill && Skill->GetName().Contains(TEXT("Janyeol")) && Remaining == 0.f && HUD.DisplayedSeconds == 0,
+				TEXT("replacement weapon shows its own skill and cooldown"))) return Finish();
+			if (!Ready) Tap(knightGameplayTags::InputTag_Attack_Primary);
+			break;
+		case 29:
+			if (!Ready || HUD.Img_SkillBlade->GetRenderOpacity() < 1.f) return true;
+			Tap(knightWeaponSkill::InputTag_Skill);
+			if (!Check(Skill->GetCooldownRemainingSeconds() > 0.f, TEXT("replacement weapon skill actually executes"))) return Finish();
+			break;
+		case 30:
+			Check(HUD.DisplayedSeconds > 0 && HUD.Img_SkillBlade->GetRenderOpacity() < .6f, TEXT("replacement skill countdown visible"));
+			Capture(TEXT("04_Replacement.png"));
+			break;
+		case 31:
+			if (Remaining > 0.f || !Ready || HUD.DisplayedSeconds > 0) return true;
+			Check(HUD.Img_SkillBlade->GetRenderOpacity() == 1.f && HUD.Txt_SkillCooldown->GetVisibility() == ESlateVisibility::Collapsed,
+				TEXT("cooldown expired and current skill returned to ready"));
+			return Finish();
+		}
+		++Step;
+		Next = FPlatformTime::Seconds() + .3;
+		return true;
+	}
+
+	// Use real equipment definitions, attached mesh components and committed GAS cooldowns.
+	bool CheckWeaponIcons(AknightCharacter& Pawn, UknightAbilitySystemComponent& ASC, UknightHUDRepairKit& HUD)
+	{
+		static const TCHAR* Names[] = { TEXT("Danjeol"), TEXT("Janyeol"), TEXT("Janhyang"), TEXT("Heukgwan") };
+		const FString Name = Names[WeaponIndex];
+		const FString Id = WeaponIndex == 0 ? TEXT("DA_Weapon_Danjeol") : TEXT("DA_Equipment_") + Name + TEXT("_Weapon");
+		const FString Folder = WeaponIndex == 0 ? TEXT("/Game/Knight/Character/Knights/Weapons/Danjeol/") : TEXT("/Game/Knight/Data/Equipment/") + Name + TEXT("/");
+		auto* Weapon = LoadObject<UknightPartItemDefinition>(nullptr, *(Folder + Id + TEXT(".") + Id));
+		auto* Parts = Pawn.FindComponentByClass<UknightPartsComponent>();
+		auto* Progress = Instance->GetSubsystem<UknightProgressionSubsystem>();
+		auto* Skill = UknightGameplayAbility_WeaponSkill::GetCurrentSkill(&ASC);
+		const FGameplayTag Slot = knightGameplayTags::Equipment_Slot_Weapon;
+		const auto Tap = [&](FGameplayTag Tag) { Input(ASC, Tag, true); Input(ASC, Tag, false); };
+		if (!Weapon || !Parts || !HUD.Img_SkillBlade || !HUD.Txt_SkillCooldown)
+		{
+			Check(false, TEXT("weapon icon test prerequisites"));
+			return Finish();
+		}
+		switch (Step)
+		{
+		case 40:
+			if (!bReloadIcons && WeaponIndex > 0)
+			{
+				Progress->AddItem(Weapon, 1);
+				if (!Check(Progress->SetEquippedPart(Weapon), *FString::Printf(TEXT("equip %s in saved loadout"), *Name))) return Finish();
+				Parts->SyncLoadoutWithSave();
+			}
+			break;
+		case 41:
+		{
+			TArray<UMeshComponent*> Meshes;
+			Parts->GetPartMeshes(Meshes);
+			const bool bCorrectMesh = Meshes.ContainsByPredicate([Weapon](const UMeshComponent* Mesh)
+			{
+				if (const auto* Skel = Cast<USkeletalMeshComponent>(Mesh))
+					return Weapon->Mesh.Get() && Skel->GetSkeletalMeshAsset() == Weapon->Mesh.Get();
+				const auto* Static = Cast<UStaticMeshComponent>(Mesh);
+				return Static && Weapon->StaticMesh.Get() && Static->GetStaticMesh() == Weapon->StaticMesh.Get();
+			});
+			if (!Check(bCorrectMesh && Parts->GetEquippedPart(Slot) == Weapon && Skill &&
+				GetNameSafe(HUD.Img_SkillBlade->GetBrush().GetResourceObject()) == TEXT("T_UI_HUDSkill_") + Name,
+				*FString::Printf(TEXT("%s actual attached mesh, granted skill and rendered icon agree"), *Id))) return Finish();
+			if (!Skill->CanActivateAbility(Skill->GetCurrentAbilitySpecHandle(), ASC.AbilityActorInfo.Get()))
+				Tap(knightGameplayTags::InputTag_Attack_Primary);
+			break;
+		}
+		case 42:
+			if (HUD.Img_SkillBlade->GetRenderOpacity() < 1.f) return true;
+			Capture(*(Name + TEXT("_Ready.png")));
+			if (bReloadIcons) { Step = 47; return true; }
+			break;
+		case 43:
+			Tap(knightWeaponSkill::InputTag_Skill);
+			break;
+		case 44:
+		{
+			const float Seconds = Skill ? Skill->GetCooldownRemainingSeconds() : 0.f;
+			if (!Check(Seconds > 0 && HUD.DisplayedSeconds > 0 && FMath::Abs(HUD.DisplayedSeconds - FMath::CeilToInt(Seconds)) <= 1 &&
+				HUD.Txt_SkillCooldown->IsVisible() && GetNameSafe(HUD.Img_SkillBlade->GetBrush().GetResourceObject()) == TEXT("T_UI_HUDSkill_") + Name,
+				*FString::Printf(TEXT("%s active cooldown %.2fs, HUD %s"), *Name, Seconds, *HUD.Txt_SkillCooldown->GetText().ToString()))) return Finish();
+			Capture(*(Name + TEXT("_Cooldown.png")));
+			break;
+		}
+		case 45:
+			if (Skill && Skill->IsActive()) return true;
+			if (WeaponIndex < 3) { ++WeaponIndex; Step = 40; return true; }
+			// Temporary runtime-only loadout; leave the saved fourth weapon intact for a fresh process.
+			if (!Check(Parts->EquipPart(LoadObject<UknightPartItemDefinition>(nullptr,
+				TEXT("/Game/Knight/Items/Dev/DA_Weapon_TestOther.DA_Weapon_TestOther")), 0), TEXT("equip unmapped development weapon"))) return Finish();
+			break;
+		case 46:
+			Check(GetNameSafe(HUD.Img_SkillBlade->GetBrush().GetResourceObject()) == TEXT("T_UI_HUDSkillBlade"), TEXT("unmapped weapon restores generic designer brush"));
+			Parts->SyncLoadoutWithSave();
+			break;
+		case 47:
+			return Finish();
+		}
+		++Step;
+		Next = FPlatformTime::Seconds() + .40;
+		return true;
+	}
+
 	bool Tick()
 	{
 		const double Now = FPlatformTime::Seconds();
@@ -115,11 +309,19 @@ struct FKnightRaidHUDFeedbackCheck
 		if (Step == 0)
 		{
 			if (Flow->GetCurrentFlowState() != EFlow::MainMenu) return true;
+			if (bReloadIcons)
+			{
+				if (!Check(Saves->DoesSlotExist(TEXT("HUDFeedback")) && Saves->SelectSlot(TEXT("HUDFeedback")), TEXT("reload existing isolated profile from disk"))) return Finish();
+				WeaponIndex = 3;
+				++Step;
+				return true;
+			}
 			if (!Check(!Saves->DoesSlotExist(TEXT("HUDFeedback")) && Saves->SelectSlot(TEXT("HUDFeedback")),
 				TEXT("fresh isolated profile selected"))) return Finish();
 			auto* Save = Saves->GetSaveGame();
 			Save->bHasTutorialProgressData = true;
 			Save->TutorialProgress = EKnightTutorialProgress::Completed;
+			if (bDark) Save->CompletedQuestIds.Add(KnightProgressionIds::JanyeolNormalQuest);
 			Saves->RequestSave();
 			++Step;
 			return true;
@@ -131,8 +333,8 @@ struct FKnightRaidHUDFeedbackCheck
 				Check(!FindWidget<UknightHUDPlayerStatus>(World) && !FindWidget<UknightHUDRepairKit>(World)
 					&& !FindWidget<UknightHUDFrameStatus>(World), TEXT("lobby has no previous combat HUD"));
 			FText Reason;
-			if (!Check(Flow->RequestStartQuest(KnightProgressionIds::JanyeolNormalQuest, Reason),
-				TEXT("launch Janyeol Normal via actual quest flow"))) return Finish();
+			if (!Check(Flow->RequestStartQuest(bDark ? FName(TEXT("Quest_0002")) : KnightProgressionIds::JanyeolNormalQuest, Reason),
+				TEXT("launch normal raid via actual quest flow"))) return Finish();
 			++Step;
 			return true;
 		}
@@ -147,6 +349,8 @@ struct FKnightRaidHUDFeedbackCheck
 		auto* Frame = FindWidget<UknightHUDFrameStatus>(World);
 		auto* ASC = Pawn ? Cast<UknightAbilitySystemComponent>(Pawn->GetAbilitySystemComponent()) : nullptr;
 		if (!Mode || !State || !HUD || !Kit || !Frame || !ASC) return true;
+		if (Step >= 40) return CheckWeaponIcons(*Pawn, *ASC, *Kit);
+		if (Step >= 20) return CheckActionSlots(*Pawn, *ASC, *Kit);
 		const auto Health = UknightCoreAttributeSet::GetHealthAttribute();
 		const auto Kits = UknightAttributeSet::GetRepairKitCountAttribute();
 		const float CurrentHealth = ASC->GetNumericAttribute(Health);
@@ -178,7 +382,7 @@ struct FKnightRaidHUDFeedbackCheck
 			const FRotator Facing = (Boss->GetActorLocation() - Pawn->GetActorLocation()).GetSafeNormal2D().Rotation();
 			PC->SetControlRotation(FRotator(-4.f, Facing.Yaw, 0.f));
 			Pawn->SetActorRotation(Facing);
-			++Step;
+			Step = bWeaponIcons ? 40 : (bActionSlots ? 20 : Step + 1);
 			Next = Now + .35;
 			return true;
 		}
@@ -343,6 +547,10 @@ static FAutoConsoleCommandWithWorldAndArgs PlayerHUDFeedbackCommand(
 			|| !FParse::Value(FCommandLine::Get(), TEXT("KnightSaveTestNamespace="), Namespace)
 			|| !Namespace.StartsWith(TEXT("RaidHUDFeedback"))) return;
 		auto Run = MakeShared<FKnightRaidHUDFeedbackCheck>();
+		Run->bActionSlots = FParse::Param(FCommandLine::Get(), TEXT("CombatActionHUD"));
+		Run->bWeaponIcons = FParse::Param(FCommandLine::Get(), TEXT("CombatWeaponIcons"));
+		Run->bReloadIcons = Run->bWeaponIcons && FParse::Param(FCommandLine::Get(), TEXT("ReloadWeaponIcons"));
+		Run->bDark = Run->bActionSlots && FParse::Param(FCommandLine::Get(), TEXT("CombatActionHUDDark"));
 		Run->Instance = World->GetGameInstance();
 		Run->Out = Args[0];
 		Run->Deadline = FPlatformTime::Seconds() + 270.;

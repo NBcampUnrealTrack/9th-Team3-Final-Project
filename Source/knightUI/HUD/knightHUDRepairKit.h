@@ -10,16 +10,11 @@
 class APawn;
 class UCommonTextBlock;
 class UProgressBar;
+class UImage;
+class UTexture2D;
 class UknightVM_PlayerStatus;
 
-/**
- * Repair kits next to the mech frame (the Knight's groggy gauge): a large wrench in a faint frame with the number of kits on
- * its bottom-right corner. At 0 kits the whole widget dims.
- * 렌치가 차오르는 대신 사각형 배경이 아래부터 GaugeColor(남색)로 차오른다(M_UI_HUDWrenchGauge: 배경 = 투명 사각형 + 흰 렌치,
- * 채움 = 렌치 자리가 뚫린 사각형). 키트 개수와 상관없이 늘 게이지만큼 차고, 다 차면 키트 +1과 함께 비워진다.
- *
- * Widgets are found by name: Bar_RepairGauge (bottom-to-top bar, fill image = the wrench) and Txt_RepairKitCount.
- */
+/** Combat action slots. Kit stock and charge come from the HUD view model; the skill follows the granted ability for the current stance. */
 UCLASS(Abstract, Blueprintable, meta=(DisableNativeTick))
 class KNIGHTUI_API UknightHUDRepairKit : public UUserWidget
 {
@@ -40,10 +35,29 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category="Knight|HUD", meta=(BindWidgetOptional))
 	TObjectPtr<UCommonTextBlock> Txt_RepairKitCount;
 
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UImage> Img_RepairCase;
+
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UImage> Img_RepairFrame;
+
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UImage> Img_SkillFrame;
+
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UImage> Img_SkillBlade;
+
+	/** Keyed by the same primary item IDs used in the equipped loadout and save slots. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|HUD|Weapon Skills")
+	TMap<FPrimaryAssetId, TObjectPtr<UTexture2D>> WeaponSkillIcons;
+
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<UCommonTextBlock> Txt_SkillCooldown;
+
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Colors")
 	FLinearColor GaugeColor = FLinearColor(FColor(0x5F, 0xD0, 0xFF));
 
-	/** Opacity of the whole widget with no kits left. */
+	/** Intensity of inactive slot artwork. The backing stays dark on bright maps. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD", meta=(ClampMin=0, ClampMax=1))
 	float EmptyOpacity = 0.35f;
 
@@ -52,6 +66,11 @@ private:
 
 	void HandleViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId);
 	void Refresh();
+	void RefreshSkill();
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> DefaultSkillIcon;
+	FTimerHandle SkillTimer;
+	int32 DisplayedSeconds = INDEX_NONE;
 	void StartGuardFlash(bool bPerfect);
 	bool TickGuardFlash(float DeltaTime);
 
