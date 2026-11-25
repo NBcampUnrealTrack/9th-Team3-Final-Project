@@ -6,6 +6,7 @@
 #include "knightGameplayAbility_MonsterSpikeRain.generated.h"
 
 class UAnimMontage;
+class UCameraShakeBase;
 class UMaterialInterface;
 class UNiagaraSystem;
 class USoundBase;
@@ -21,6 +22,81 @@ enum class EknightSpikeRainPattern : uint8
 	Track
 };
 
+
+/**
+ * 가시 비 끝에 떨어지는 거대 가시 하나(마무리). 마지막 가시가 꽂히고 Delay 뒤에 꽂힌다. 따로 맞은 기록을 쓰므로 앞 가시에 맞았어도 맞는다.
+ * 착탄점 둘레로 충격파(ShockwaveRadius)가 퍼지며, 바닥 경고 원은 충격파 반경까지 보여 준다.
+ */
+USTRUCT()
+struct FknightSpikeRainFinale
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale")
+	bool bEnabled = false;
+
+	/** 앞 가시 중 마지막이 꽂힌 뒤 거대 가시가 꽂힐 때까지. */
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=0, Units="s"))
+	float Delay = 0.8f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale")
+	FVector SpikeScale = FVector(1.6f, 1.6f, 4.8f);
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale")
+	TObjectPtr<UNiagaraSystem> SpikeEffect;
+
+	/** 착탄 효과 크기 배율. */
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=0.01))
+	float ImpactEffectScale = 2.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale")
+	FknightMeleeHitParams HitParams;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale")
+	EknightMonsterGuardReaction GuardReaction = EknightMonsterGuardReaction::Heavy;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=1, Units="cm"))
+	float HitRadius = 300.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=1, Units="cm"))
+	float PathHeight = 800.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=0, Units="s"))
+	float WarningTime = 1.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=0, Units="s"))
+	float HoldTime = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=0.01, Units="s"))
+	float FallTime = 0.45f;
+
+	/** 0보다 크면 착탄점 둘레 이 반경을 한 번 더 판정한다(구르기 무적으로 넘기고, 가드로 막을 수 있다). */
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=0, Units="cm"))
+	float ShockwaveRadius = 700.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(EditCondition="ShockwaveRadius > 0"))
+	FknightMeleeHitParams ShockwaveHitParams;
+
+	/** 비우면 앞 가시의 ImpactEffects를 쓴다. 충격파 고리는 여기에 넣는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Finale")
+	TArray<TObjectPtr<UNiagaraSystem>> ImpactEffects;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale")
+	TObjectPtr<USoundBase> FallSound;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale")
+	TObjectPtr<USoundBase> ImpactSound;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale")
+	TSubclassOf<UCameraShakeBase> ImpactShake;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=0, Units="cm"))
+	float ShakeOuterRadius = 6000.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=0, Units="s"))
+	float StuckTime = 3.0f;
+};
+
 /**
  * 등의 가시를 하늘로 쏘아 올려 타깃 주변에 떨어뜨리는 몬스터 공격(가시 비). 몽타주의 FireTime에 등에서 불꽃(LaunchEffect)과 함께
  * 가시 SpikeCount개를 위로 곧게 쏘아 올리고(화면 밖으로 사라지면 삭제), 착탄 FallTime 전에 착탄점 위 FallHeight에서 새 가시를
@@ -30,6 +106,9 @@ enum class EknightSpikeRainPattern : uint8
  *
  * Pattern이 Track이면 흩뿌리지 않고 SpikeCount개를 LandInterval마다 하나씩 떨어뜨린다. 각 가시는 경고가 뜨는 순간(착탄 WarningTime 전)
  * 타깃 발밑(TrackJitter 안에서 조금 흔듦)을 노리므로, WarningTime이 곧 피할 수 있는 여유다.
+ *
+ * 떨어지는 가시는 착탄점에서 몬스터 쪽으로 FallAngle만큼 기운 하늘(거리 FallHeight)에 생겨 ApexHoldTime 동안 끝을 돌리고,
+ * FallTime 동안 가속(FallEaseExponent)하며 꽂힌다. Finale.bEnabled면 마지막에 거대 가시 하나가 충격파와 함께 꽂힌다.
  */
 UCLASS()
 class KNIGHT_API UknightGameplayAbility_MonsterSpikeRain : public UknightGameplayAbility_MonsterAttack
@@ -103,6 +182,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Launch")
 	TObjectPtr<UNiagaraSystem> LaunchEffect;
 
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Launch", meta=(ClampMin=0.01))
+	float LaunchEffectScale = 1.f;
+
 	/** 발사부터 첫 가시가 꽂힐 때까지. 다음 가시는 LandInterval씩 늦다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=0.1, Units="s"))
 	float FirstLandTime = 1.6f;
@@ -120,6 +202,32 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=0.01, Units="s"))
 	float FallTime = 0.2f;
+
+	/** 떨어지기 시작하는 곳을 수직에서 몬스터 쪽으로 기울이는 각도. 0이면 바로 위. 기울일수록 가시가 화면을 가로질러 날아온다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=0, ClampMax=80, Units="deg"))
+	float FallAngle = 0.f;
+
+	/**
+	 * 출발점 방향을 몬스터 쪽에서 좌우로 이 각도만큼 무작위로 비튼다. 0이면 몬스터 쪽 그대로.
+	 * 몬스터를 바라보는 플레이어 카메라에서는 정면으로 날아오는 가시가 끝만 보이므로, 비틀어야 가시가 화면을 가로지르며 길게 보인다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=0, ClampMax=90, Units="deg"))
+	float FallYawOffset = 0.f;
+
+	/** 1이면 등속, 클수록 처음엔 느리고 끝에 빨라진다(진행 = 시간비^지수). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=0.1))
+	float FallEaseExponent = 1.f;
+
+	/**
+	 * 0보다 크면 착탄점 바로 위 이 높이를 조절점으로 곡선을 그리며 날아와 끝에는 수직으로 꽂힌다. 0이면 직선.
+	 * FallAngle을 크게(옆에서 출발) 두어도 가시가 땅에 눕지 않고 곧게 박힌다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=0, Units="cm"))
+	float FallArcHeight = 0.f;
+
+	/** 떨어지기 전 출발점에 걸려 끝을 착탄점 쪽으로 돌리는 시간. 착탄 시각은 그대로이고, 걸림은 낙하 앞에 붙는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=0, Units="s"))
+	float ApexHoldTime = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=1, Units="cm"))
 	float HitRadius = 200.f;
@@ -142,8 +250,30 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall")
 	TArray<TObjectPtr<UNiagaraSystem>> ImpactEffects;
 
+	/** 착탄 효과 크기 배율. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=0.01))
+	float ImpactEffectScale = 1.f;
+
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=0, Units="s"))
 	float StuckTime = 1.5f;
+
+	/** 꽂혀 있는 마지막 이 시간 동안 땅속으로 가라앉는다. 0이면 그대로 사라진다. 머티리얼에 Heat(1 → 0)가 있으면 꽂힌 동안 식는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=0, Units="s"))
+	float SinkTime = 0.f;
+
+	/** 착탄마다 흔드는 카메라(거리로 줄어듦). 비우면 흔들지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall")
+	TSubclassOf<UCameraShakeBase> ImpactShake;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=0, Units="cm"))
+	float ShakeInnerRadius = 500.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=0, Units="cm"))
+	float ShakeOuterRadius = 4000.f;
+
+	/** 가시 비 끝의 거대 가시. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Finale")
+	FknightSpikeRainFinale Finale;
 
 	/** 떨어지는 가시에 붙여 재생하는 소리. SoundEvery개마다 하나만 낸다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Sound")
@@ -170,6 +300,17 @@ protected:
 	/** 떨어지는 가시에 붙는 효과(뜨거운 가시의 불길). 꽂혀 있는 StuckTime 동안 함께 남는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Look")
 	TObjectPtr<UNiagaraSystem> SpikeEffect;
+
+	/** 떨어지는 동안 가시 뒤로 늘어나는 빛 꼬리(가시 메시를 늘여 쓴다). 비우면 꼬리 없음. 길이 = 가시 절반 + 속도 x TrailTime. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Look")
+	TObjectPtr<UMaterialInterface> TrailMaterial;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Look", meta=(ClampMin=0, Units="s"))
+	float TrailTime = 0.1f;
+
+	/** 꼬리 밑면 굵기(가시 굵기 배율). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Look", meta=(ClampMin=0.1))
+	float TrailWidth = 1.3f;
 
 private:
 	UFUNCTION()

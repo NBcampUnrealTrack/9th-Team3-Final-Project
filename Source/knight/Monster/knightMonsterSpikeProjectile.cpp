@@ -6,6 +6,8 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Camera/CameraShakeBase.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Monster/knightMonsterCharacterBase.h"
@@ -30,6 +32,9 @@ AknightMonsterSpikeProjectile::AknightMonsterSpikeProjectile()
 	RootComponent = Root;
 	FrontHalf = knightMonsterSpike::CreateHalf(*this, Root, TEXT("FrontHalf"));
 	BackHalf = knightMonsterSpike::CreateHalf(*this, Root, TEXT("BackHalf"));
+	Trail = knightMonsterSpike::CreateHalf(*this, Root, TEXT("Trail"));
+	Trail->SetCastShadow(false);
+	Trail->SetVisibility(false);
 	SetActorEnableCollision(false);
 }
 
@@ -41,7 +46,10 @@ void AknightMonsterSpikeProjectile::SetLook(const FknightSpikeLook& Look)
 		return;
 	}
 	// 원뿔의 밑면(로컬 최소 Z)을 액터 원점에 두고, 앞쪽 절반은 끝이 +X, 뒤쪽 절반은 -X를 향하게 눕힌다.
-	const float BaseOffset = -Look.Mesh->GetBounds().GetBox().Min.Z * Look.Scale.Z;
+	const FBox Bounds = Look.Mesh->GetBounds().GetBox();
+	const float BaseOffset = -Bounds.Min.Z * Look.Scale.Z;
+	// 액터 원점(밑면)에서 끝까지. 꽂힌 가시가 가라앉을 깊이로 쓴다.
+	SpikeLength = (Bounds.Max.Z - Bounds.Min.Z) * Look.Scale.Z;
 	const TPair<UStaticMeshComponent*, float> Halves[] = { { FrontHalf, 1.f }, { BackHalf, -1.f } };
 	for (const TPair<UStaticMeshComponent*, float>& Half : Halves)
 	{
@@ -54,6 +62,31 @@ void AknightMonsterSpikeProjectile::SetLook(const FknightSpikeLook& Look)
 		Half.Key->SetRelativeRotation(FRotator(-90.f * Half.Value, 0.f, 0.f));
 		Half.Key->SetRelativeLocation(FVector(BaseOffset * Half.Value, 0.f, 0.f));
 	}
+	if (Look.TrailMaterial && Look.TrailTime > 0.f)
+	{
+		Trail->SetStaticMesh(Look.Mesh);
+		Trail->SetMaterial(0, Look.TrailMaterial);
+		TrailTime = Look.TrailTime;
+		TrailMeshHeight = FMath::Max(Bounds.Max.Z - Bounds.Min.Z, 1.f);
+		TrailWidthScale = Look.Scale.X * Look.TrailWidth;
+	}
+}
+
+void AknightMonsterSpikeProjectile::UpdateTrail(float Speed)
+{
+	if (TrailTime <= 0.f || !Trail->GetStaticMesh())
+	{
+		return;
+	}
+	// 원뿔을 끝이 뒤(-X)로 가게 눕히고(뒤쪽 절반과 같은 회전) 밑면을 액터 원점에 둔다.
+	// 가시 뒤쪽 절반을 감싸며 그 뒤로 속도만큼 더 늘어난다.
+	const float Length = SpikeLength + Speed * TrailTime;
+	const float ScaleZ = Length / TrailMeshHeight;
+	const FBox Bounds = Trail->GetStaticMesh()->GetBounds().GetBox();
+	Trail->SetRelativeRotation(FRotator(90.f, 0.f, 0.f));
+	Trail->SetRelativeScale3D(FVector(TrailWidthScale, TrailWidthScale, ScaleZ));
+	Trail->SetRelativeLocation(FVector(Bounds.Min.Z * ScaleZ, 0.f, 0.f));
+	Trail->SetVisibility(Speed > 1.f);
 }
 
 void AknightMonsterSpikeProjectile::LaunchUp(float Speed, float Duration)
@@ -65,21 +98,26 @@ void AknightMonsterSpikeProjectile::LaunchUp(float Speed, float Duration)
 }
 
 void AknightMonsterSpikeProjectile::LaunchDown(AActor* InAttacker, const FknightMeleeHitParams& InHitParams, const FknightSpikeImpact& InImpact,
-	float FallTime, const TSharedPtr<FknightSpikeVolleyHits>& InVolleyHits)
+	const FknightSpikeFall& InFall, const TSharedPtr<FknightSpikeVolleyHits>& InVolleyHits)
 {
 	Attacker = InAttacker;
 	HitParams = InHitParams;
 	Impact = InImpact;
+	Fall = InFall;
+	Fall.FallTime = FMath::Max(Fall.FallTime, 0.01f);
+	Fall.EaseExponent = FMath::Max(Fall.EaseExponent, 0.1f);
 	VolleyHits = InVolleyHits;
 	bFalling = true;
-	Remaining = FMath::Max(FallTime, 0.01f);
-	Velocity = (Impact.Landing - GetActorLocation()) / Remaining;
-	SetActorRotation(Velocity.Rotation());
-	if (Impact.FallSound)
-	{
-		UGameplayStatics::SpawnSoundAttached(Impact.FallSound, Root);
-	}
-	// 올라가는 가시는 금방 사라지므로 떨어지는 가시에만 불길을 붙인다. 가시는 비스듬히 돌 수 있어도 불길은 늘 위로 오른다.
+	FallStart = GetActorLocation();
+	FallControl = Impact.Landing + FVector::UpVector * Fall.ArcHeight;
+	// 걸려 있을 때는 처음 날아갈 방향을 노린다(곡선이면 착탄점 위쪽을 향해 옆으로 누운 채 보인다).
+	FallRotation = FallDirection(0.f).ToOrientationQuat();
+	// 올라갈 때처럼 끝이 위를 향한 채 걸려 있다가 착탄 방향으로 돈다.
+	HoldFrom = FVector::UpVector.ToOrientationQuat();
+	Elapsed = 0.f;
+	bHolding = Fall.HoldTime > 0.f;
+	SetActorRotation(bHolding ? HoldFrom : FallRotation);
+	// 가시는 비스듬히 돌 수 있어도 불길은 늘 위로 오른다. 걸려 있는 동안에도 달아오른 채 보이게 바로 붙인다.
 	if (SpikeEffect)
 	{
 		if (UNiagaraComponent* const Fire = UNiagaraFunctionLibrary::SpawnSystemAttached(SpikeEffect, Root, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
@@ -89,6 +127,22 @@ void AknightMonsterSpikeProjectile::LaunchDown(AActor* InAttacker, const Fknight
 			Fire->SetWorldRotation(FRotator::ZeroRotator);
 		}
 	}
+	if (!bHolding)
+	{
+		StartFalling();
+	}
+}
+
+void AknightMonsterSpikeProjectile::StartFalling()
+{
+	bHolding = false;
+	Elapsed = 0.f;
+	SetActorRotation(FallRotation);
+	// 바람 가르는 소리는 실제로 떨어지기 시작할 때 낸다.
+	if (Impact.FallSound)
+	{
+		UGameplayStatics::SpawnSoundAttached(Impact.FallSound, Root);
+	}
 }
 
 void AknightMonsterSpikeProjectile::Tick(float DeltaSeconds)
@@ -96,43 +150,132 @@ void AknightMonsterSpikeProjectile::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	if (bLanded)
 	{
-		return;
-	}
-	const float Step = FMath::Min(DeltaSeconds, Remaining);
-	SetActorLocation(GetActorLocation() + Velocity * Step);
-	Remaining -= Step;
-	if (Remaining > 0.f)
-	{
+		TickStuck(DeltaSeconds);
 		return;
 	}
 	if (bFalling)
 	{
-		Land();
+		TickFalling(DeltaSeconds);
+		return;
 	}
-	else
+	const float Step = FMath::Min(DeltaSeconds, Remaining);
+	SetActorLocation(GetActorLocation() + Velocity * Step);
+	// 솟아오르는 가시도 꼬리를 끌어 하늘로 올라가는 게 보이게 한다.
+	UpdateTrail(Velocity.Size());
+	Remaining -= Step;
+	if (Remaining <= 0.f)
 	{
 		Destroy();
+	}
+}
+
+void AknightMonsterSpikeProjectile::TickFalling(float DeltaSeconds)
+{
+	Elapsed += DeltaSeconds;
+	if (bHolding)
+	{
+		// 하늘에 걸림: 처음엔 빠르게, 끝에 천천히 돌아 노린 곳에 멈칫한다.
+		const float Alpha = FMath::Clamp(Elapsed / Fall.HoldTime, 0.f, 1.f);
+		SetActorRotation(FQuat::Slerp(HoldFrom, FallRotation, FMath::InterpEaseOut(0.f, 1.f, Alpha, 2.f)));
+		if (Elapsed >= Fall.HoldTime)
+		{
+			StartFalling();
+		}
+		return;
+	}
+	const float Alpha = FMath::Clamp(Elapsed / Fall.FallTime, 0.f, 1.f);
+	const float U = FMath::Pow(Alpha, Fall.EaseExponent);
+	const FVector Previous = GetActorLocation();
+	SetActorLocation(FallPoint(U));
+	UpdateTrail(DeltaSeconds > 0.f ? FVector::Dist(Previous, GetActorLocation()) / DeltaSeconds : 0.f);
+	if (Fall.ArcHeight > 0.f)
+	{
+		SetActorRotation(FallDirection(U).ToOrientationQuat());
+	}
+	if (Alpha >= 1.f)
+	{
+		Land();
+	}
+}
+
+FVector AknightMonsterSpikeProjectile::FallPoint(float U) const
+{
+	if (Fall.ArcHeight <= 0.f)
+	{
+		return FMath::Lerp(FallStart, Impact.Landing, U);
+	}
+	const float V = 1.f - U;
+	return FallStart * (V * V) + FallControl * (2.f * V * U) + Impact.Landing * (U * U);
+}
+
+FVector AknightMonsterSpikeProjectile::FallDirection(float U) const
+{
+	const FVector Tangent = Fall.ArcHeight > 0.f
+		? (FallControl - FallStart) * (1.f - U) + (Impact.Landing - FallControl) * U
+		: Impact.Landing - FallStart;
+	const FVector Direction = Tangent.GetSafeNormal();
+	return Direction.IsNearlyZero() ? FVector::DownVector : Direction;
+}
+
+void AknightMonsterSpikeProjectile::TickStuck(float DeltaSeconds)
+{
+	Elapsed += DeltaSeconds;
+	const float Stuck = FMath::Max(Impact.StuckTime, 0.01f);
+	const float Heat = 1.f - FMath::Clamp(Elapsed / Stuck, 0.f, 1.f);
+	for (UMaterialInstanceDynamic* const Material : HeatMaterials)
+	{
+		if (Material)
+		{
+			Material->SetScalarParameterValue(TEXT("Heat"), Heat);
+		}
+	}
+	if (Impact.SinkTime > 0.f)
+	{
+		const float SinkStart = Stuck - Impact.SinkTime;
+		const float Sink = FMath::Clamp((Elapsed - SinkStart) / Impact.SinkTime, 0.f, 1.f);
+		// 박힌 방향 그대로 땅속으로 밀어 넣는다.
+		SetActorLocation(StuckLocation + FallRotation.GetForwardVector() * SpikeLength * FMath::InterpEaseIn(0.f, 1.f, Sink, 2.f));
 	}
 }
 
 void AknightMonsterSpikeProjectile::Land()
 {
 	bLanded = true;
-	SetActorTickEnabled(false);
+	Elapsed = 0.f;
+	Trail->SetVisibility(false);
 	SetActorLocation(Impact.Landing);
+	// 박힌 방향(곡선이면 수직). 가라앉기도 이 방향으로 한다.
+	FallRotation = FallDirection(1.f).ToOrientationQuat();
+	SetActorRotation(FallRotation);
+	StuckLocation = Impact.Landing;
 	SetLifeSpan(FMath::Max(Impact.StuckTime, 0.01f));
+	// 식는 연출: 머티리얼에 Heat 파라미터가 없으면 값만 넣고 아무 일도 없다.
+	for (UStaticMeshComponent* const Half : { FrontHalf.Get(), BackHalf.Get() })
+	{
+		if (Half && Half->GetStaticMesh())
+		{
+			if (UMaterialInstanceDynamic* const Material = Half->CreateAndSetMaterialInstanceDynamic(0))
+			{
+				HeatMaterials.Add(Material);
+			}
+		}
+	}
 
 	for (UNiagaraSystem* const Effect : Impact.Effects)
 	{
 		if (Effect)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Effect, Impact.Landing, FRotator::ZeroRotator, FVector::OneVector, true, true,
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Effect, Impact.Landing, FRotator::ZeroRotator, FVector(FMath::Max(Impact.EffectScale, 0.01f)), true, true,
 				ENCPoolMethod::AutoRelease);
 		}
 	}
 	if (Impact.ImpactSound)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, Impact.ImpactSound, Impact.Landing);
+	}
+	if (Impact.Shake)
+	{
+		UGameplayStatics::PlayWorldCameraShake(this, Impact.Shake, Impact.Landing, Impact.ShakeInnerRadius, Impact.ShakeOuterRadius);
 	}
 	UWorld* const World = GetWorld();
 	AActor* const AttackerActor = Attacker.Get();
@@ -162,6 +305,10 @@ void AknightMonsterSpikeProjectile::Land()
 		HitParams, Hit, [](const AActor&) { return true; },
 		[this, AttackerActor](AActor& Target, EknightHitOutcome Outcome) { UknightMonsterGuardPushComponent::HandleHit(AttackerActor, Target, Outcome, GuardReaction); },
 		FVector::UpVector);
+	if (Impact.ShockwaveRadius > 0.f)
+	{
+		ApplyShockwave(*World, *AttackerActor, Hit);
+	}
 	for (const TWeakObjectPtr<AActor>& Actor : Hit)
 	{
 		if (!Skip.Contains(Actor))
@@ -174,6 +321,31 @@ void AknightMonsterSpikeProjectile::Land()
 	if (knightMonsterDebug::ShouldDrawAttacks())
 	{
 		DrawDebugCapsule(World, PathCenter, HalfHeight, Impact.HitRadius, FQuat::Identity, NewHits == 0 ? FColor::Red : FColor::Magenta, false, 1.f, 0, 3.f);
+	}
+#endif
+}
+
+void AknightMonsterSpikeProjectile::ApplyShockwave(UWorld& World, AActor& AttackerActor, TSet<TWeakObjectPtr<AActor>>& Hit)
+{
+	// 땅을 따라 퍼지는 충격파: 착탄점 둘레 원기둥(높이는 사람 키 정도). Hit에 이미 있는(직격으로 맞은) 대상은 건너뛴다.
+	constexpr float ShockwaveHalfHeight = 150.f;
+	const FVector Center = Impact.Landing + FVector::UpVector * ShockwaveHalfHeight;
+	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(&AttackerActor, Center,
+		FCollisionShape::MakeCapsule(Impact.ShockwaveRadius, FMath::Max(ShockwaveHalfHeight, Impact.ShockwaveRadius)), Impact.ShockwaveHitParams, Hit,
+		[Center = Impact.Landing, Radius = Impact.ShockwaveRadius](const AActor& Target)
+		{
+			// 캡슐은 반경만큼 위아래로도 둥글게 커지므로, 수평 거리로 다시 거른다(공중 높이 있는 대상은 넘어간다).
+			const FVector Delta = Target.GetActorLocation() - Center;
+			return FVector2D(Delta).SizeSquared() <= FMath::Square(Radius) && Delta.Z <= ShockwaveHalfHeight * 2.f + 200.f;
+		},
+		[this, &AttackerActor](AActor& Target, EknightHitOutcome Outcome) { UknightMonsterGuardPushComponent::HandleHit(&AttackerActor, Target, Outcome, GuardReaction); },
+		FVector::UpVector);
+
+#if ENABLE_DRAW_DEBUG
+	if (knightMonsterDebug::ShouldDrawAttacks())
+	{
+		DrawDebugCylinder(&World, Impact.Landing, Impact.Landing + FVector::UpVector * ShockwaveHalfHeight * 2.f, Impact.ShockwaveRadius, 32,
+			NewHits == 0 ? FColor::Orange : FColor::Magenta, false, 1.f, 0, 3.f);
 	}
 #endif
 }
