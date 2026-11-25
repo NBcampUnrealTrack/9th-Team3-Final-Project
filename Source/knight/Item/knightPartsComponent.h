@@ -194,7 +194,10 @@ private:
 	/** BodyRegions의 부위 메시를 한 번 만들어 본체에 붙이고 본체는 숨긴다. ApplyLoadout이 부른다. */
 	void CreateBodyRegionMeshes();
 
-	/** 장착한 파츠들의 Replace Regions를 합쳐 부위 메시를 켜고 끈다. 장착·해제 때마다 부른다. */
+	/**
+	 * 장착한 파츠들의 Replace Regions를 합쳐 부위 메시를 켜고 끈다. 장착·해제 때마다 부른다.
+	 * 다른 파츠의 HideOtherSetSlots에 든 슬롯의 다른 세트 파츠 메시도 여기서 숨긴다(예: 흑관 상체 후드 아래 머리).
+	 */
 	void RefreshBodyRegionVisibility();
 
 	/** 적재 한도 확인 없이 장착한다. EquipPart(확인 후)와 ApplyLoadout(확인 안 함)이 쓴다. */

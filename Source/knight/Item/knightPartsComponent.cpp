@@ -551,6 +551,34 @@ void UknightPartsComponent::RefreshBodyRegionVisibility()
 			BodyRegionMeshes[Index]->SetVisibility((BodyRegionFlags[Index] & HiddenRegions) == 0);
 		}
 	}
+
+	// 다른 파츠가 덮는 슬롯(HideOtherSetSlots)에 낀 다른 세트 파츠는 메시만 숨긴다. 능력치는 그대로 들어간다.
+	for (const TPair<FGameplayTag, FknightEquippedPart>& Entry : EquippedParts)
+	{
+		const UknightPartItemDefinition* const Part = Entry.Value.Definition.Get();
+		UMeshComponent* const PartMesh = Entry.Value.MeshComponent;
+		if (!Part || !PartMesh)
+		{
+			continue;
+		}
+		bool bCovered = false;
+		for (const TPair<FGameplayTag, FknightEquippedPart>& Other : EquippedParts)
+		{
+			const UknightPartItemDefinition* const Cover = Other.Value.Definition.Get();
+			if (Cover && Other.Key != Entry.Key && Cover->HideOtherSetSlots.HasTagExact(Entry.Key)
+				&& !(Cover->SetTag.IsValid() && Cover->SetTag == Part->SetTag))
+			{
+				bCovered = true;
+				break;
+			}
+		}
+		// 바뀔 때만 건드린다(무기 오라 같은 자식의 표시 상태를 다시 켜지 않게).
+		if (PartMesh->GetVisibleFlag() == bCovered)
+		{
+			PartMesh->SetVisibility(!bCovered, true);
+			UE_LOG(Logknight, Verbose, TEXT("%s: %s mesh %s (covered by another part)."), *GetNameSafe(GetOwner()), *Part->GetName(), bCovered ? TEXT("hidden") : TEXT("shown"));
+		}
+	}
 }
 
 void UknightPartsComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)

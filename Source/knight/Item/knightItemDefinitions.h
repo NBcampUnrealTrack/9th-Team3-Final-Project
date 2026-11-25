@@ -200,6 +200,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Part")
 	FMechPartAttachment Attachment;
 
+	/**
+	 * 이 파츠를 끼는 동안 메시를 숨길 다른 슬롯. 그 슬롯에 낀 '다른 세트' 파츠는 보이지 않고 능력치만 들어간다.
+	 * 같은 세트(SetTag가 같은) 파츠는 그대로 보인다.
+	 * 예: 흑관 상체(후드 망토)에 머리 슬롯을 넣으면 다른 세트 머리가 후드 밖으로 튀어나오지 않고, 흑관 투구는 후드 안에 보인다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Part", meta=(Categories="Equipment.Slot"))
+	FGameplayTagContainer HideOtherSetSlots;
+
 	/** Tags added to the spawned mesh component. "Weapon" lets melee trace notifies find the weapon mesh. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Part")
 	TArray<FName> MeshComponentTags;
