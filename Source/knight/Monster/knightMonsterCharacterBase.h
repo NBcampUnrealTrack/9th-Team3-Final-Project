@@ -38,10 +38,21 @@ class UNiagaraComponent;
 struct FGameplayAbilitySpec;
 struct FGameplayEventData;
 struct FGameplayEffectSpec;
+struct FGameplayEffectContextHandle;
 
 class AknightMonsterCharacterBase;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightMonsterDefeated, AknightMonsterCharacterBase*, Monster, AActor*, Killer);
+
+UENUM(BlueprintType)
+enum class EknightFinalUltimatePhase : uint8
+{
+	Disabled, Armed, WaitingForReaction, Active, ExecutionReady, Executing, Finished
+};
+
+/** Active with Round 0 starts the pattern. Positive rounds are announced once, in order. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FknightFinalUltimateChanged, AknightMonsterCharacterBase*, Monster,
+	EknightFinalUltimatePhase, Phase, int32, Round);
 
 /**
  * Base for every monster. One Blueprint per species sets the mesh, anim Blueprint, AI controller,
@@ -166,6 +177,32 @@ public:
 	/** Fires once when the monster dies. The raid flow listens to this to clear the hunt. */
 	UPROPERTY(BlueprintAssignable, Category="Knight|Monster")
 	FknightMonsterDefeated OnMonsterDefeated;
+
+	/** Called by the raid owner for its chosen boss before lethal damage. Disabled by default. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
+	bool ArmFinalUltimate();
+
+	UFUNCTION(BlueprintPure, Category="Knight|Monster|Final Ultimate")
+	EknightFinalUltimatePhase GetFinalUltimatePhase() const { return FinalUltimatePhase; }
+
+	bool IsInFinalUltimate() const { return FinalUltimatePhase >= EknightFinalUltimatePhase::WaitingForReaction && FinalUltimatePhase < EknightFinalUltimatePhase::Finished; }
+
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
+	bool StartFinalUltimateRound(int32 Round);
+
+	/** Pattern has finished. Enter the existing terminal knockdown before offering execution. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
+	bool FinishFinalUltimate();
+
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
+	bool BeginFinalExecution();
+
+	/** Called once the execution sequence has finished. Uses the normal monster defeat path. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
+	bool CompleteFinalExecution(AActor* Executor);
+
+	UPROPERTY(BlueprintAssignable, Category="Knight|Monster|Final Ultimate")
+	FknightFinalUltimateChanged OnFinalUltimateChanged;
 
 protected:
 	virtual void BeginPlay() override;
@@ -323,6 +360,12 @@ private:
 	bool bAbilitySystemInitialized = false;
 	float QuestDifficultyMultiplier = 1.f;
 	bool bIsDying = false;
+	EknightFinalUltimatePhase FinalUltimatePhase = EknightFinalUltimatePhase::Disabled;
+	int32 FinalUltimateRound = 0;
+	FTimerHandle FinalUltimateWaitTimer;
+	void TryStartFinalUltimate();
+	bool CanAdvanceFinalUltimate(EknightFinalUltimatePhase Expected) const;
+	void Die(AActor* Killer, float Magnitude, const FGameplayEffectContextHandle& Context);
 	bool bHasEngaged = false;
 	bool bInPhase2 = false;
 	/** 반응 중에 2페이즈 체력을 넘겨 State.Monster.Reacting이 풀리기를 기다리는 중. */
