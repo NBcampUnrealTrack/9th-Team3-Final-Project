@@ -187,6 +187,15 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Part")
 	TSoftObjectPtr<UStaticMesh> StaticMesh;
 
+	/** Optional static snapshot of the equipped shape for crafting UI only, including baked pairs and fitted proportions. */
+	UPROPERTY(EditDefaultsOnly, Category="Part|Preview")
+	TSoftObjectPtr<UStaticMesh> CraftPreviewMesh;
+
+	const TSoftObjectPtr<UStaticMesh>& GetCraftPreviewMesh() const
+	{
+		return CraftPreviewMesh.IsNull() ? StaticMesh : CraftPreviewMesh;
+	}
+
 	/** Written by the Mech Parts Workbench. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Part")
 	FMechPartAttachment Attachment;

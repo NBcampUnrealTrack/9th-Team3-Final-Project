@@ -142,7 +142,7 @@ namespace
 
 }
 
-UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font)
+UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font, bool bKeyboardLabelOnly)
 {
 	if (Key.IsMouseButton() || Key == EKeys::MouseScrollUp || Key == EKeys::MouseScrollDown) return Mouse(Tree, Key);
 	FSlateBrush PlatformBrush;
@@ -157,6 +157,18 @@ UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamep
 		return DPad(Tree, Key);
 
 	const FCap Appearance = KeyAppearance(Key, Gamepad);
+	if (bKeyboardLabelOnly && !Key.IsGamepadKey())
+	{
+		Font.Size = 16;
+		Font.TypefaceFontName = TEXT("SemiBold");
+		Font.OutlineSettings.OutlineSize = 1;
+		Font.OutlineSettings.OutlineColor = FLinearColor::Black;
+		UTextBlock* const Label = Text(Tree, Appearance.Label, Font);
+		Label->SetShadowOffset(FVector2D(0.8f, 1.f));
+		Label->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.92f));
+		return Label;
+	}
+
 	UBorder* Cap = Tree.ConstructWidget<UBorder>();
 	Cap->SetBrush(FSlateRoundedBoxBrush(Face, Appearance.Radii, Outline, 1.4f));
 	Cap->SetPadding(FMargin(5, 0));
@@ -167,10 +179,11 @@ UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamep
 	return Size(Tree, Cap, Appearance.Width, 32);
 }
 
-void UknightInputGlyph::SetShortcut(FKey InKeyboard, FKey InGamepad)
+void UknightInputGlyph::SetShortcut(FKey InKeyboard, FKey InGamepad, bool bInKeyboardLabelOnly)
 {
 	KeyboardKey = InKeyboard;
 	GamepadKey = InGamepad;
+	bKeyboardLabelOnly = bInKeyboardLabelOnly;
 	Refresh();
 }
 
@@ -214,7 +227,7 @@ void UknightInputGlyph::Refresh()
 	auto* Scaler = WidgetTree->ConstructWidget<UScaleBox>();
 	Scaler->SetStretch(EStretch::ScaleToFit);
 	Scaler->SetStretchDirection(EStretchDirection::DownOnly);
-	Scaler->SetContent(Draw(*WidgetTree, Key, Device ? Device->GetGamepadName() : NAME_None, Font));
+	Scaler->SetContent(Draw(*WidgetTree, Key, Device ? Device->GetGamepadName() : NAME_None, Font, bKeyboardLabelOnly));
 	auto* Cell = Frame->AddChildToOverlay(Scaler);
 	Cell->SetHorizontalAlignment(HAlign_Fill);
 	Cell->SetVerticalAlignment(VAlign_Fill);
