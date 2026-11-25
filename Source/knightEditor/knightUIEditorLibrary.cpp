@@ -503,9 +503,9 @@ bool UknightUIEditorLibrary::BuildHUDFrameStatus(UWidgetBlueprint* WidgetBluepri
 }
 
 bool UknightUIEditorLibrary::BuildHUDCombatActions(UWidgetBlueprint* WidgetBlueprint, UTexture2D* RepairCase, UTexture2D* SkillBlade,
-	UTexture2D* SlotFrame, TSubclassOf<UCommonTextStyle> CountStyle)
+	UTexture2D* SlotFrame, UTexture2D* SlotFillMask, TSubclassOf<UCommonTextStyle> CountStyle)
 {
-	if (!RepairCase || !SkillBlade || !SlotFrame || !BeginBuild(WidgetBlueprint, TEXT("BuildHUDCombatActions")))
+	if (!RepairCase || !SkillBlade || !SlotFrame || !SlotFillMask || !BeginBuild(WidgetBlueprint, TEXT("BuildHUDCombatActions")))
 	{
 		return false;
 	}
@@ -518,7 +518,7 @@ bool UknightUIEditorLibrary::BuildHUDCombatActions(UWidgetBlueprint* WidgetBluep
 	SafeZone->SetContent(Row);
 
 	const auto AddSlot = [&](const TCHAR* BoxName, const TCHAR* LayerName, const TCHAR* FrameName,
-		const TCHAR* IconName, UTexture2D* Art, float LeftMargin)
+		const TCHAR* FillName, const TCHAR* IconName, UTexture2D* Art, float LeftMargin)
 	{
 		const FVector2D SlotSize(90.f, 90.f);
 		USizeBox* const Box = NewSizeBox(WidgetBlueprint, BoxName, SlotSize.X, SlotSize.Y);
@@ -528,25 +528,24 @@ bool UknightUIEditorLibrary::BuildHUDCombatActions(UWidgetBlueprint* WidgetBluep
 		UImage* const Frame = NewWidget<UImage>(WidgetBlueprint, FrameName, true);
 		Frame->SetBrush(HUDTextureBrush(SlotFrame, SlotSize));
 		AddToOverlay(Layers, Frame, HAlign_Fill, VAlign_Fill);
+		constexpr float FrameInset = 2.61f;
+		UProgressBar* const Fill = NewFillBar(WidgetBlueprint, FillName, NoBrush(), SlotFillMask, SlotSize - FVector2D(2.f * FrameInset));
+		Fill->SetPercent(0.f);
+		Fill->SetFillColorAndOpacity(FLinearColor(FColor(82, 82, 82)));
+		AddToOverlay(Layers, Fill, HAlign_Fill, VAlign_Fill, FMargin(FrameInset));
 		UImage* const Icon = NewWidget<UImage>(WidgetBlueprint, IconName, true);
 		Icon->SetBrush(HUDTextureBrush(Art, FVector2D(76.f, 76.f)));
 		AddToOverlay(Layers, Icon, HAlign_Center, VAlign_Center);
 		return Layers;
 	};
 
-	UOverlay* const Kit = AddSlot(TEXT("Box_Repair"), TEXT("RepairLayers"), TEXT("Img_RepairFrame"), TEXT("Img_RepairCase"), RepairCase, 0.f);
-	USizeBox* const Charge = NewSizeBox(WidgetBlueprint, TEXT("ChargeTrack"), 32.f, 2.f);
-	UProgressBar* const Gauge = NewBar(WidgetBlueprint, TEXT("Bar_RepairGauge"), false, 0.f);
-	Gauge->SetBorderPadding(FVector2D::ZeroVector);
-	Charge->SetContent(Gauge);
-	AddToOverlay(Kit, Charge, HAlign_Left, VAlign_Bottom, FMargin(10.f, 0.f, 0.f, 8.f));
+	UOverlay* const Kit = AddSlot(TEXT("Box_Repair"), TEXT("RepairLayers"), TEXT("Img_RepairFrame"), TEXT("Bar_RepairGauge"),
+		TEXT("Img_RepairCase"), RepairCase, 0.f);
 	AddToOverlay(Kit, NewText(WidgetBlueprint, TEXT("Txt_RepairKitCount"), CountStyle, INVTEXT("0"), true),
 		HAlign_Right, VAlign_Top, FMargin(0.f, 4.f, 7.f, 0.f));
 
-	UOverlay* const Skill = AddSlot(TEXT("Box_Skill"), TEXT("SkillLayers"), TEXT("Img_SkillFrame"), TEXT("Img_SkillBlade"), SkillBlade, 14.f);
-	UCommonTextBlock* const Seconds = NewText(WidgetBlueprint, TEXT("Txt_SkillCooldown"), CountStyle, FText::GetEmpty(), true);
-	AddToOverlay(Skill, Seconds, HAlign_Center, VAlign_Center);
-	Seconds->SetVisibility(ESlateVisibility::Collapsed);
+	UOverlay* const Skill = AddSlot(TEXT("Box_Skill"), TEXT("SkillLayers"), TEXT("Img_SkillFrame"), TEXT("Bar_SkillCooldown"),
+		TEXT("Img_SkillBlade"), SkillBlade, 14.f);
 
 	const auto AddPrompt = [WidgetBlueprint](UOverlay* Layers, const TCHAR* BoxName, const TCHAR* GlyphName)
 	{

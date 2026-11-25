@@ -11,12 +11,13 @@ class APawn;
 class UCommonTextBlock;
 class UProgressBar;
 class UImage;
+class UknightGameplayAbility_WeaponSkill;
 class UknightInputGlyph;
 class UTexture2D;
 class UknightVM_PlayerStatus;
 
 /** Combat action slots. Kit stock and charge come from the HUD view model; the skill follows the granted ability for the current stance. */
-UCLASS(Abstract, Blueprintable, meta=(DisableNativeTick))
+UCLASS(Abstract, Blueprintable)
 class KNIGHTUI_API UknightHUDRepairKit : public UUserWidget
 {
 	GENERATED_BODY()
@@ -27,6 +28,7 @@ public:
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect,
 		FSlateWindowElementList& Out, int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled) const override;
 
@@ -53,16 +55,13 @@ protected:
 	TMap<FPrimaryAssetId, TObjectPtr<UTexture2D>> WeaponSkillIcons;
 
 	UPROPERTY(meta=(BindWidgetOptional))
-	TObjectPtr<UCommonTextBlock> Txt_SkillCooldown;
+	TObjectPtr<UProgressBar> Bar_SkillCooldown;
 
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UknightInputGlyph> Glyph_RepairKit;
 
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UknightInputGlyph> Glyph_WeaponSkill;
-
-	UPROPERTY(EditAnywhere, Category="Knight|HUD|Colors")
-	FLinearColor GaugeColor = FLinearColor(FColor(0x5F, 0xD0, 0xFF));
 
 	/** Intensity of inactive slot artwork. The backing stays dark on bright maps. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD", meta=(ClampMin=0, ClampMax=1))
@@ -74,6 +73,7 @@ private:
 	void HandleViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId);
 	void Refresh();
 	void RefreshSkill();
+	float UpdateSkillFill();
 
 	UFUNCTION()
 	void RefreshInputPrompts();
@@ -81,7 +81,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> DefaultSkillIcon;
 	FTimerHandle SkillTimer;
-	int32 DisplayedSeconds = INDEX_NONE;
+	TWeakObjectPtr<UknightGameplayAbility_WeaponSkill> DisplayedSkill;
 	void StartGuardFlash(bool bPerfect);
 	bool TickGuardFlash(float DeltaTime);
 

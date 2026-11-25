@@ -64,7 +64,7 @@ public:
 	/** Two safe-zone combat slots with live kit stock, charge, and weapon skill cooldown. */
 	UFUNCTION(BlueprintCallable, Category="Knight|UI Editor")
 	static bool BuildHUDCombatActions(UWidgetBlueprint* WidgetBlueprint, UTexture2D* RepairCase, UTexture2D* SkillBlade,
-		UTexture2D* SlotFrame, TSubclassOf<UCommonTextStyle> CountStyle);
+		UTexture2D* SlotFrame, UTexture2D* SlotFillMask, TSubclassOf<UCommonTextStyle> CountStyle);
 
 	/** WBP_HUDMessageLog: 아래 정렬 세로 상자(Box_Lines) 하나. 줄은 C++가 넣는다. */
 	UFUNCTION(BlueprintCallable, Category="Knight|UI Editor")

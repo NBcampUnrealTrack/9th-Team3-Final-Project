@@ -118,15 +118,28 @@ struct FKnightRaidHUDFeedbackCheck
 		ASC.ProcessAbilityInput(0.f, false);
 	}
 
+	static bool SkillFillMatches(const UProgressBar& Fill, const UknightGameplayAbility_WeaponSkill* Skill)
+	{
+		float Remaining = 0.f;
+		float Duration = 0.f;
+		if (Skill)
+			Skill->GetCooldownTimeRemainingAndDuration(Skill->GetCurrentAbilitySpecHandle(), Skill->GetCurrentActorInfo(), Remaining, Duration);
+		if (Remaining <= 0.f || Duration <= 0.f)
+			return !Fill.IsVisible() && Fill.GetPercent() == 0.f;
+		return Fill.IsVisible() && FMath::IsNearlyEqual(Fill.GetPercent(), 1.f - Remaining / Duration, .035f);
+	}
+
 	// Run in the same isolated raid harness, using the normal equip, draw, repair and skill paths.
-	bool CheckActionSlots(AknightCharacter& Pawn, UknightAbilitySystemComponent& ASC, UknightHUDRepairKit& HUD)
+	bool CheckActionSlots(AknightCharacter& Pawn, AknightMonsterCharacterBase* Boss, UknightAbilitySystemComponent& ASC, UknightHUDRepairKit& HUD)
 	{
 		auto* Parts = Pawn.FindComponentByClass<UknightPartsComponent>();
 		auto* Skill = UknightGameplayAbility_WeaponSkill::GetCurrentSkill(&ASC);
 		const FGameplayTag WeaponSlot = knightGameplayTags::Equipment_Slot_Weapon;
 		const auto Stock = UknightAttributeSet::GetRepairKitCountAttribute();
 		const auto Tap = [&](FGameplayTag Tag) { Input(ASC, Tag, true); Input(ASC, Tag, false); };
-		if (!Parts || !HUD.Img_RepairCase || !HUD.Img_SkillBlade || !HUD.Txt_SkillCooldown)
+		auto* Fill = HUD.Bar_SkillCooldown.Get();
+		auto* Charge = HUD.Bar_RepairGauge.Get();
+		if (!Parts || !HUD.Img_RepairCase || !HUD.Img_SkillBlade || !Fill || !Charge || !Boss)
 		{
 			Check(false, TEXT("action slots bound to cooked designer tree"));
 			return Finish();
@@ -134,6 +147,14 @@ struct FKnightRaidHUDFeedbackCheck
 
 		const float Remaining = Skill ? Skill->GetCooldownRemainingSeconds() : 0.f;
 		const bool Ready = Skill && !Skill->IsActive() && Skill->CanActivateAbility(Skill->GetCurrentAbilitySpecHandle(), ASC.AbilityActorInfo.Get());
+		const auto Gauge = UknightAttributeSet::GetRepairKitGaugeAttribute();
+		const auto PerfectGuard = [&]()
+		{
+			Input(ASC, knightGameplayTags::InputTag_Guard, true);
+			const auto Outcome = Contact(*Boss, Pawn, 3.f, TEXT("spine_03"));
+			Input(ASC, knightGameplayTags::InputTag_Guard, false);
+			return Outcome == EknightHitOutcome::Parried;
+		};
 		switch (Step)
 		{
 		case 20:
@@ -157,61 +178,100 @@ struct FKnightRaidHUDFeedbackCheck
 		}
 		case 21:
 			if (!Ready || HUD.Img_SkillBlade->GetRenderOpacity() < 1.f) return true;
-			Check(HUD.Txt_SkillCooldown->GetVisibility() == ESlateVisibility::Collapsed, TEXT("drawn skill ready without countdown"));
+			Check(SkillFillMatches(*Fill, Skill) && !HUD.GetWidgetFromName(TEXT("Txt_SkillCooldown")),
+				TEXT("drawn skill ready with no gray fill or seconds text"));
 			Capture(TEXT("01_Ready.png"));
-			// Arrange one damaged knight carrying their last kit, then use the real repair ability.
+			// Arrange a damaged knight with an empty kit slot, then earn a kit through real guard outcomes.
 			ASC.SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), FullHealth * .55f);
-			ASC.SetNumericAttributeBase(Stock, 1.f);
+			ASC.SetNumericAttributeBase(Stock, 0.f);
+			ASC.SetNumericAttributeBase(Gauge, 0.f);
 			break;
 		case 22:
+			Check(Charge->GetPercent() == 0.f && HUD.Txt_RepairKitCount->GetText().EqualTo(FText::AsNumber(0)),
+				TEXT("zero kits and zero charge show an empty fill with a zero count"));
+			Capture(TEXT("02_EmptyKit.png"));
+			if (!Check(PerfectGuard() && ASC.GetNumericAttribute(Gauge) > 0.f && Charge->GetPercent() == 0.f,
+				TEXT("perfect guard earns actual charge and starts fill animation"))) return Finish();
+			break;
+		case 23:
+		{
+			const float Target = ASC.GetNumericAttribute(Gauge) / UknightAttributeSet::RepairKitGaugeFull;
+			if (!FMath::IsNearlyEqual(Charge->GetPercent(), Target, .005f)) return true;
+			Check(Target > 0.f && HUD.Txt_RepairKitCount->GetText().EqualTo(FText::AsNumber(0)),
+				TEXT("zero-kit slot still shows the acquired charge"));
+			Capture(TEXT("03_ChargingKit.png"));
+			break;
+		}
+		case 24:
+			if (!Check(PerfectGuard(), TEXT("guard success advances repair charge"))) return Finish();
+			if (ASC.GetNumericAttribute(Stock) == 0.f)
+			{
+				Next = FPlatformTime::Seconds() + .36;
+				return true;
+			}
+			break;
+		case 25:
+			if (!FMath::IsNearlyEqual(Charge->GetPercent(), ASC.GetNumericAttribute(Gauge) / UknightAttributeSet::RepairKitGaugeFull, .005f))
+				return true;
+			Check(ASC.GetNumericAttribute(Stock) == 1.f && HUD.Txt_RepairKitCount->GetText().EqualTo(FText::AsNumber(1)),
+				TEXT("earned kit increments count and fill resets to remaining charge"));
+			Capture(TEXT("04_KitEarned.png"));
+			break;
+		case 26:
 			Tap(knightGameplayTags::InputTag_Item_Use);
 			if (!Check(ASC.GetNumericAttribute(Stock) == 0.f && HUD.Txt_RepairKitCount->GetText().EqualTo(FText::AsNumber(0))
 				&& HUD.Img_RepairCase->GetRenderOpacity() < .6f && HUD.Img_RepairFrame && HUD.Img_RepairFrame->GetColorAndOpacity().R < .6f, TEXT("last kit consumed and dimmed on the same input"))) return Finish();
+			Capture(TEXT("05_KitUsed.png"));
 			break;
-		case 23:
-			if (!Ready || HUD.Img_SkillBlade->GetRenderOpacity() < 1.f) return true;
-			Capture(TEXT("02_EmptyKit.png"));
-			break;
-		case 24:
+		case 27:
+			if (!Ready) return true;
 			Tap(knightWeaponSkill::InputTag_Skill);
 			if (!Check(Skill && Skill->GetCooldownRemainingSeconds() > 0.f, TEXT("skill input committed a real cooldown"))) return Finish();
 			break;
-		case 25:
-			Check(Remaining > 0.f && HUD.DisplayedSeconds > 0 && FMath::Abs(HUD.DisplayedSeconds - FMath::CeilToInt(Remaining)) <= 1
-				&& HUD.Txt_SkillCooldown->GetVisibility() == ESlateVisibility::HitTestInvisible && HUD.Img_SkillBlade->GetRenderOpacity() < .6f,
-				TEXT("visible countdown tracks actual committed cooldown"));
-			Report += FString::Printf(TEXT("Skill %s remaining %.2f, HUD %s\n"), *GetNameSafe(Skill), Remaining, *HUD.Txt_SkillCooldown->GetText().ToString());
-			Capture(TEXT("03_Cooldown.png"));
+		case 28:
+			Check(Remaining > 0.f && SkillFillMatches(*Fill, Skill) && Fill->GetPercent() < .13f,
+				TEXT("cooldown begins with an almost empty fill matching committed gameplay time"));
+			Capture(TEXT("06_SkillJustUsed.png"));
 			break;
-		case 26:
-			if (Skill && Skill->IsActive()) return true;
+		case 29:
+			if (Fill->GetPercent() < .5f) return true;
+			Check(Remaining > 0.f && SkillFillMatches(*Fill, Skill) && HUD.Img_SkillBlade->GetRenderOpacity() == 1.f,
+				TEXT("cooldown fills smoothly to halfway with fully visible weapon art"));
+			Report += FString::Printf(TEXT("Starter cooldown %.2f seconds remaining, fill %.3f\n"), Remaining, Fill->GetPercent());
+			Capture(TEXT("07_SkillHalfway.png"));
+			break;
+		case 30:
 			Parts->UnequipSlot(WeaponSlot);
 			break;
-		case 27:
-			Check(!Skill && HUD.DisplayedSeconds == 0 && HUD.Img_SkillBlade->GetRenderOpacity() < .6f,
+		case 31:
+			Check(!Skill && SkillFillMatches(*Fill, nullptr) && HUD.Img_SkillBlade->GetRenderOpacity() < .6f,
 				TEXT("unequip clears the old cooldown and disables the skill"));
 			if (!Check(Parts->EquipPart(LoadObject<UknightPartItemDefinition>(nullptr,
 				TEXT("/Game/Knight/Data/Equipment/Janyeol/DA_Equipment_Janyeol_Weapon.DA_Equipment_Janyeol_Weapon")), 0),
 				TEXT("equip Janyeol weapon via parts component"))) return Finish();
 			break;
-		case 28:
-			if (!Check(Skill && Skill->GetName().Contains(TEXT("Janyeol")) && Remaining == 0.f && HUD.DisplayedSeconds == 0,
+		case 32:
+			if (!Check(Skill && Skill->GetName().Contains(TEXT("Janyeol")) && Remaining == 0.f && SkillFillMatches(*Fill, Skill),
 				TEXT("replacement weapon shows its own skill and cooldown"))) return Finish();
 			if (!Ready) Tap(knightGameplayTags::InputTag_Attack_Primary);
 			break;
-		case 29:
+		case 33:
 			if (!Ready || HUD.Img_SkillBlade->GetRenderOpacity() < 1.f) return true;
 			Tap(knightWeaponSkill::InputTag_Skill);
 			if (!Check(Skill->GetCooldownRemainingSeconds() > 0.f, TEXT("replacement weapon skill actually executes"))) return Finish();
 			break;
-		case 30:
-			Check(HUD.DisplayedSeconds > 0 && HUD.Img_SkillBlade->GetRenderOpacity() < .6f, TEXT("replacement skill countdown visible"));
-			Capture(TEXT("04_Replacement.png"));
+		case 34:
+			if (Fill->GetPercent() < .90f) return true;
+			Check(Remaining > 0.f && SkillFillMatches(*Fill, Skill), TEXT("replacement skill draws its own nearly full cooldown"));
+			Capture(TEXT("08_ReplacementNearReady.png"));
 			break;
-		case 31:
-			if (Remaining > 0.f || !Ready || HUD.DisplayedSeconds > 0) return true;
-			Check(HUD.Img_SkillBlade->GetRenderOpacity() == 1.f && HUD.Txt_SkillCooldown->GetVisibility() == ESlateVisibility::Collapsed,
+		case 35:
+			if (Remaining > 0.f || !Ready) return true;
+			Check(HUD.Img_SkillBlade->GetRenderOpacity() == 1.f && SkillFillMatches(*Fill, Skill),
 				TEXT("cooldown expired and current skill returned to ready"));
+			Capture(TEXT("09_ReplacementReady.png"));
+			break;
+		case 36:
 			return Finish();
 		}
 		++Step;
@@ -232,7 +292,7 @@ struct FKnightRaidHUDFeedbackCheck
 		auto* Skill = UknightGameplayAbility_WeaponSkill::GetCurrentSkill(&ASC);
 		const FGameplayTag Slot = knightGameplayTags::Equipment_Slot_Weapon;
 		const auto Tap = [&](FGameplayTag Tag) { Input(ASC, Tag, true); Input(ASC, Tag, false); };
-		if (!Weapon || !Parts || !HUD.Img_SkillBlade || !HUD.Txt_SkillCooldown)
+		if (!Weapon || !Parts || !HUD.Img_SkillBlade || !HUD.Bar_SkillCooldown)
 		{
 			Check(false, TEXT("weapon icon test prerequisites"));
 			return Finish();
@@ -276,9 +336,9 @@ struct FKnightRaidHUDFeedbackCheck
 		case 44:
 		{
 			const float Seconds = Skill ? Skill->GetCooldownRemainingSeconds() : 0.f;
-			if (!Check(Seconds > 0 && HUD.DisplayedSeconds > 0 && FMath::Abs(HUD.DisplayedSeconds - FMath::CeilToInt(Seconds)) <= 1 &&
-				HUD.Txt_SkillCooldown->IsVisible() && GetNameSafe(HUD.Img_SkillBlade->GetBrush().GetResourceObject()) == TEXT("T_UI_HUDSkill_") + Name,
-				*FString::Printf(TEXT("%s active cooldown %.2fs, HUD %s"), *Name, Seconds, *HUD.Txt_SkillCooldown->GetText().ToString()))) return Finish();
+			if (!Check(Seconds > 0 && SkillFillMatches(*HUD.Bar_SkillCooldown, Skill) &&
+				GetNameSafe(HUD.Img_SkillBlade->GetBrush().GetResourceObject()) == TEXT("T_UI_HUDSkill_") + Name,
+				*FString::Printf(TEXT("%s cooldown %.2fs, HUD fill %.3f"), *Name, Seconds, HUD.Bar_SkillCooldown->GetPercent()))) return Finish();
 			Capture(*(Name + TEXT("_Cooldown.png")));
 			break;
 		}
@@ -309,7 +369,7 @@ struct FKnightRaidHUDFeedbackCheck
 		const auto* Config = Pawn.GetKnightInputConfig();
 		auto* KitGlyph = HUD.Glyph_RepairKit.Get();
 		auto* SkillGlyph = HUD.Glyph_WeaponSkill.Get();
-		if (!InputSystem || !Device || !Config || !KitGlyph || !SkillGlyph)
+		if (!InputSystem || !Device || !Config || !KitGlyph || !SkillGlyph || !HUD.Bar_SkillCooldown)
 		{
 			Check(false, TEXT("active input mappings and both HUD glyphs available"));
 			return Finish();
@@ -379,7 +439,7 @@ struct FKnightRaidHUDFeedbackCheck
 			break;
 		case 61:
 		{
-			if (HUD.Img_SkillBlade->GetRenderOpacity() < 1.f) return true;
+			if (HUD.Img_SkillBlade->GetRenderOpacity() < 1.f || HUD.Bar_SkillCooldown->IsVisible()) return true;
 			const auto CorrectGlyph = [&](UknightInputGlyph& Glyph, const FKey& Key)
 			{
 				const FString Actual = Signature(Glyph.GetRootWidget());
@@ -421,12 +481,12 @@ struct FKnightRaidHUDFeedbackCheck
 				TEXT("displayed physical key is bound to the repair ability and consumes a kit"))) return Finish();
 			break;
 		case 64:
-			if (HUD.Img_SkillBlade->GetRenderOpacity() < 1.f) return true;
+			if (HUD.Img_SkillBlade->GetRenderOpacity() < 1.f || HUD.Bar_SkillCooldown->IsVisible()) return true;
 			Press(SkillKey);
 			break;
 		case 65:
 			Release();
-			if (!Check(Skill && Skill->GetCooldownRemainingSeconds() > 0.f && HUD.DisplayedSeconds > 0,
+			if (!Check(Skill && Skill->GetCooldownRemainingSeconds() > 0.f && SkillFillMatches(*HUD.Bar_SkillCooldown, Skill),
 				TEXT("displayed physical key is bound to the skill and starts its HUD cooldown"))) return Finish();
 			Capture(*FString::Printf(TEXT("%s_Cooldown.png"), PassName));
 			break;
@@ -545,7 +605,7 @@ struct FKnightRaidHUDFeedbackCheck
 		if (!Mode || !State || !HUD || !Kit || !Frame || !ASC) return true;
 		if (Step >= 60) return CheckInputPrompts(*Pawn, *PC, *ASC, *Kit);
 		if (Step >= 40) return CheckWeaponIcons(*Pawn, *ASC, *Kit);
-		if (Step >= 20) return CheckActionSlots(*Pawn, *ASC, *Kit);
+		if (Step >= 20) return CheckActionSlots(*Pawn, Boss, *ASC, *Kit);
 		const auto Health = UknightCoreAttributeSet::GetHealthAttribute();
 		const auto Kits = UknightAttributeSet::GetRepairKitCountAttribute();
 		const float CurrentHealth = ASC->GetNumericAttribute(Health);

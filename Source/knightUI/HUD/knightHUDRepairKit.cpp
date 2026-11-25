@@ -32,6 +32,7 @@ namespace
 	constexpr float PerfectGuardFlashDuration = .52f;
 	constexpr float PerfectGuardFadeDuration = .36f;
 	constexpr float GuardFlashDuration = .26f;
+	constexpr float RepairChargeInterpSpeed = 16.f;
 
 	void SetSlotAvailable(UImage* Frame, UImage* Icon, bool bAvailable, float InactiveOpacity)
 	{
@@ -70,10 +71,12 @@ void UknightHUDRepairKit::NativeConstruct()
 		return;
 	}
 	ViewModel = VM;
+	if (Bar_RepairGauge)
+		Bar_RepairGauge->SetPercent(VM->GetRepairKitGaugePercent());
 	GuardFeedbackHandle = VM->OnGuardFeedback.AddUObject(this, &ThisClass::StartGuardFlash);
 
 	using FFields = UknightVM_PlayerStatus::FFieldNotificationClassDescriptor;
-	const UE::FieldNotification::FFieldId Fields[] = { FFields::RepairKitCount, FFields::MaxRepairKitCount, FFields::RepairKitGaugePercent };
+	const UE::FieldNotification::FFieldId Fields[] = { FFields::RepairKitCount };
 	for (const UE::FieldNotification::FFieldId& Field : Fields)
 	{
 		VM->AddFieldValueChangedDelegate(Field, INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(this, &ThisClass::HandleViewModelChanged));
@@ -93,7 +96,7 @@ void UknightHUDRepairKit::NativeDestruct()
 		VM->OnGuardFeedback.Remove(GuardFeedbackHandle);
 	}
 	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(SkillTimer);
-	DisplayedSeconds = INDEX_NONE;
+	DisplayedSkill.Reset();
 	ViewModel.Reset();
 	GuardFeedbackHandle.Reset();
 	FTSTicker::RemoveTicker(FlashTicker);
@@ -102,6 +105,25 @@ void UknightHUDRepairKit::NativeDestruct()
 	bPerfectFlash = false;
 	FlashPawn.Reset();
 	Super::NativeDestruct();
+}
+
+void UknightHUDRepairKit::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (const UknightVM_PlayerStatus* VM = ViewModel.Get(); VM && Bar_RepairGauge)
+	{
+		const float Target = VM->GetRepairKitGaugePercent();
+		const float Current = Bar_RepairGauge->GetPercent();
+		Bar_RepairGauge->SetPercent(FMath::IsNearlyEqual(Current, Target, .001f) ? Target
+			: FMath::FInterpTo(Current, Target, InDeltaTime, RepairChargeInterpSpeed));
+	}
+
+	if (Bar_SkillCooldown)
+	{
+		const bool bWasCoolingDown = Bar_SkillCooldown->IsVisible();
+		const bool bCoolingDown = UpdateSkillFill() > 0.f;
+		if (bCoolingDown != bWasCoolingDown) RefreshSkill();
+	}
 }
 
 void UknightHUDRepairKit::HandleViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId)
@@ -144,13 +166,6 @@ void UknightHUDRepairKit::Refresh()
 		return;
 	}
 	const int32 Count = VM->GetRepairKitCount();
-	if (Bar_RepairGauge)
-	{
-		// 키트 개수와 상관없이 늘 수리 키트 게이지(0~100)만큼 찬다. 다 차면 키트 +1과 함께 게이지가 0으로 돌아간다.
-		// 전에는 키트가 하나라도 있으면 꽉 찬 채로 그려서 게이지가 차는 게 키트 0개일 때만 보였다.
-		Bar_RepairGauge->SetPercent(VM->GetRepairKitGaugePercent());
-		Bar_RepairGauge->SetFillColorAndOpacity(GaugeColor);
-	}
 	if (Txt_RepairKitCount)
 	{
 		Txt_RepairKitCount->SetText(FText::AsNumber(Count));
@@ -160,7 +175,7 @@ void UknightHUDRepairKit::Refresh()
 
 void UknightHUDRepairKit::RefreshSkill()
 {
-	if (!Img_SkillBlade || !Txt_SkillCooldown) return;
+	if (!Img_SkillBlade) return;
 	APawn* const Pawn = GetOwningPlayerPawn();
 	const auto* Parts = Pawn ? Pawn->FindComponentByClass<UknightPartsComponent>() : nullptr;
 	const auto* Weapon = Parts ? Parts->GetEquippedPart(knightGameplayTags::Equipment_Slot_Weapon) : nullptr;
@@ -171,18 +186,29 @@ void UknightHUDRepairKit::RefreshSkill()
 
 	UAbilitySystemComponent* const ASC = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Pawn);
 	UknightGameplayAbility_WeaponSkill* const Skill = UknightGameplayAbility_WeaponSkill::GetCurrentSkill(ASC);
+	DisplayedSkill = Skill;
 	const FGameplayAbilityActorInfo* const Info = ASC ? ASC->AbilityActorInfo.Get() : nullptr;
-	const int32 Seconds = Skill ? FMath::CeilToInt(Skill->GetCooldownRemainingSeconds()) : 0;
-	const bool bReady = Skill && Info && Seconds == 0 && !Skill->IsActive()
+	const bool bCoolingDown = UpdateSkillFill() > 0.f;
+	const bool bReady = Skill && Info && !bCoolingDown && !Skill->IsActive()
 		&& Skill->CanActivateAbility(Skill->GetCurrentAbilitySpecHandle(), Info);
-	SetSlotAvailable(Img_SkillFrame, Img_SkillBlade, bReady, EmptyOpacity);
-	if (Seconds != DisplayedSeconds)
+	SetSlotAvailable(Img_SkillFrame, Img_SkillBlade, bReady, bCoolingDown ? 1.f : EmptyOpacity);
+}
+
+float UknightHUDRepairKit::UpdateSkillFill()
+{
+	float Remaining = 0.f;
+	float Duration = 0.f;
+	if (const UknightGameplayAbility_WeaponSkill* Skill = DisplayedSkill.Get())
 	{
-		DisplayedSeconds = Seconds;
-		Txt_SkillCooldown->SetVisibility(Seconds > 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-		if (Seconds > 0)
-			Txt_SkillCooldown->SetText(FText::Format(NSLOCTEXT("knightHUD", "SkillCooldownSeconds", "{0}초"), FText::AsNumber(Seconds)));
+		Skill->GetCooldownTimeRemainingAndDuration(Skill->GetCurrentAbilitySpecHandle(), Skill->GetCurrentActorInfo(), Remaining, Duration);
 	}
+	if (Bar_SkillCooldown)
+	{
+		const bool bCoolingDown = Remaining > 0.f && Duration > 0.f;
+		Bar_SkillCooldown->SetPercent(bCoolingDown ? FMath::Clamp(1.f - Remaining / Duration, 0.f, 1.f) : 0.f);
+		Bar_SkillCooldown->SetVisibility(bCoolingDown ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+	return Remaining;
 }
 
 void UknightHUDRepairKit::StartGuardFlash(bool bPerfect)
