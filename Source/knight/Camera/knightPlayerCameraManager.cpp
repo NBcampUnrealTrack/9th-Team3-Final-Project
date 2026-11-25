@@ -694,6 +694,15 @@ void AknightPlayerCameraManager::SetDarknessWarning(const UPrimitiveComponent* S
 	}
 }
 
+void AknightPlayerCameraManager::SetDarknessEcho(const UPrimitiveComponent* Source, const FVector& Origin, float Radius, float Strength,
+	const FLinearColor& Tint)
+{
+	if (UknightCameraModifier_Darkness* const Modifier = DarknessClass ? Cast<UknightCameraModifier_Darkness>(FindCameraModifierByClass(DarknessClass)) : nullptr)
+	{
+		Modifier->SetEcho(Source, Origin, Radius, Strength, Tint);
+	}
+}
+
 void AknightPlayerCameraManager::StartDeafen(float Seconds)
 {
 	if (UknightCameraModifier_Deafen* const Modifier = knightCamera::FindOrAddModifier(*this, DeafenClass))

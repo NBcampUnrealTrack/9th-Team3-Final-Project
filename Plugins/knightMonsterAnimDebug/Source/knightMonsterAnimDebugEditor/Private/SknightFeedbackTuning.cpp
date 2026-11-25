@@ -4,6 +4,7 @@
 #include "AbilitySystemGlobals.h"
 #include "AttributeSet.h"
 #include "Editor.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "GameFramework/Controller.h"
@@ -238,6 +239,21 @@ void SknightFeedbackTuning::Construct(const FArguments& InArgs)
 			[
 				Button(TEXT("미리보기"), TEXT("고른 순간의 카메라 반응을 공격 없이 최대 세기로 재생한다. 값을 바꾸고 다시 누르면 바로 비교된다."),
 					FOnClicked::CreateSP(this, &SknightFeedbackTuning::OnImpactPreviewClicked))
+			]
+		]
+
+		// 1-4줄: 최후 궁극기(어려움 난이도). 게임 쪽 콘솔 명령을 부르므로 이 플러그인은 게임 모듈을 몰라도 된다.
+		+ SVerticalBox::Slot().AutoHeight().Padding(6.f, 2.f)
+		[
+			SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(0.f, 4.f))
+			+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)
+			[
+				SNew(STextBlock).Text(FText::FromString(TEXT("최후 궁극기")))
+			]
+			+ SWrapBox::Slot().VAlign(VAlign_Center)
+			[
+				Button(TEXT("궁극기 시작"), TEXT("고른 몬스터의 체력을 0으로 만들어 최후 궁극기를 시작한다(어려움 난이도와 같은 흐름). 보스 에셋에 궁극기가 없으면 먼저 넣는다. 보스 등장 연출 중에는 피해가 막혀 시작되지 않는다. 콘솔: knight.Monster.FinalUltimate"),
+					FOnClicked::CreateSP(this, &SknightFeedbackTuning::OnFinalUltimateClicked))
 			]
 		]
 
@@ -719,6 +735,22 @@ FReply SknightFeedbackTuning::OnImpactPreviewClicked()
 	{
 		LastMessage = TEXT("카메라 반응 미리보기를 재생하지 못했어요(카메라 매니저 확인).");
 	}
+	return FReply::Handled();
+}
+
+FReply SknightFeedbackTuning::OnFinalUltimateClicked()
+{
+	UWorld* const World = GetPlayWorld();
+	APawn* const Monster = GetMonster();
+	if (!World || !Monster || !GEngine)
+	{
+		knightFeedbackTuningTab::Notify(TEXT("PIE 중에 몬스터가 있을 때 누르세요."), false);
+		return FReply::Handled();
+	}
+	// 몬스터 체력 고정이 켜져 있으면 체력이 바로 다시 차서 궁극기가 시작되지 않는다.
+	bLockMonsterHealth = false;
+	GEngine->Exec(World, *FString::Printf(TEXT("knight.Monster.FinalUltimate %s"), *Monster->GetName()));
+	LastMessage = FString::Printf(TEXT("%s 최후 궁극기 요청(결과는 출력 로그 LogknightDev)"), *Monster->GetName());
 	return FReply::Handled();
 }
 

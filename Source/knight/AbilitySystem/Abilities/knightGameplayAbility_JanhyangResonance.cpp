@@ -4,18 +4,27 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Camera/knightPlayerCameraManager.h"
 #include "Combat/knightCombatLibrary.h"
+#include "Components/AudioComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
+#include "Engine/AssetManager.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterAirTurnComponent.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterDebug.h"
 #include "Monster/knightMonsterHoverComponent.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavigationSystem.h"
+#include "NiagaraComponent.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "knight.h"
 
@@ -38,6 +47,50 @@ UknightGameplayAbility_JanhyangResonance::UknightGameplayAbility_JanhyangResonan
 	WingMotion = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Animations/States/AN_Janhyang_V2_025_idle_fight.AN_Janhyang_V2_025_idle_fight"));
 	RoarMotion = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Montages/AM_Janhyang_Roar.AM_Janhyang_Roar"));
 	FallMotion = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Animations/Reactions/AN_Janhyang_V2_012_land_hit.AN_Janhyang_V2_012_land_hit"));
+
+	WaveEffect.System = FSoftObjectPath(TEXT("/Game/External/__AoeVFX/NS/NS_AOE_LightningHoop.NS_AOE_LightningHoop"));
+	WaveEffect.OnlyEmitters = {TEXT("Hoop")};
+	WingbeatEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicBurst.NS_Janhyang_SonicBurst"));
+	ChargeEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicBreathCharge_Resonance.NS_Janhyang_SonicBreathCharge_Resonance"));
+	WaveHitEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicHit.NS_Janhyang_SonicHit"));
+	ReflectEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicParry.NS_Janhyang_SonicParry"));
+	ReflectImpactEffect.System = WaveHitEffect.System;
+	ReflectImpactEffect.Scale = 2.f;
+	WingbeatSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/SC_Janhyang_WingFlap.SC_Janhyang_WingFlap"));
+	WaveSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/S_Janhyang_Sonic_Shot.S_Janhyang_Sonic_Shot"));
+	WallWarningSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/SC_Janhyang_DarkEcho.SC_Janhyang_DarkEcho"));
+	EchoSound = WaveSound;
+	ReflectSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/SC_Janhyang_HitScreech.SC_Janhyang_HitScreech"));
+	// 대공명 북소리(DrumSound), 음파 피격음(WaveHitSound), 추락 착지(LandEffect, LandSound)는 맞는 기존 소스가 없어 비워 둔다.
+}
+
+void UknightGameplayAbility_JanhyangResonance::OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec)
+{
+	Super::OnGiveAbility(ActorInfo, Spec);
+	TArray<FSoftObjectPath> Paths;
+	for (const FknightResonanceEffect* Effect : {&WaveEffect, &WingbeatEffect, &ChargeEffect, &WaveHitEffect, &ReflectEffect, &ReflectImpactEffect, &LandEffect})
+	{
+		if (!Effect->System.IsNull()) Paths.AddUnique(Effect->System.ToSoftObjectPath());
+	}
+	for (const TSoftObjectPtr<USoundBase>* Sound : {&WingbeatSound, &WaveSound, &WallWarningSound, &EchoSound, &DrumSound, &WaveHitSound, &ReflectSound, &LandSound})
+	{
+		if (!Sound->IsNull()) Paths.AddUnique(Sound->ToSoftObjectPath());
+	}
+	for (const FSoftObjectPath& Motion : {WingMotion.ToSoftObjectPath(), RoarMotion.ToSoftObjectPath(), FallMotion.ToSoftObjectPath()})
+	{
+		if (!Motion.IsNull()) Paths.AddUnique(Motion);
+	}
+	if (!Paths.IsEmpty() && !HasAnyFlags(RF_ClassDefaultObject))
+	{
+		Preload = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths));
+	}
+}
+
+void UknightGameplayAbility_JanhyangResonance::OnRemoveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec)
+{
+	if (Preload.IsValid()) Preload->ReleaseHandle();
+	Preload.Reset();
+	Super::OnRemoveAbility(ActorInfo, Spec);
 }
 
 void UknightGameplayAbility_JanhyangResonance::ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -75,6 +128,10 @@ void UknightGameplayAbility_JanhyangResonance::ActivateAbility(FGameplayAbilityS
 	Start = Boss->GetActorLocation();
 	WaveNumber = 0;
 	bScreamReflected = false;
+	bLanded = false;
+	WaveOrigin = Center;
+	WaveRadius = 0.f;
+	SetDarkness(true);
 	Boss->GetCharacterMovement()->StopMovementImmediately();
 	Hover->SetAirborne(true, 1.6f);
 	PlayMotion(WingMotion.LoadSynchronous());
@@ -138,6 +195,15 @@ void UknightGameplayAbility_JanhyangResonance::BeginWave(bool bEcho)
 	WaveReach = FVector::Dist2D(Center, WallPoint) * (bEcho ? 2.f : 1.f);
 	Contacts.Reset();
 	PreviousOffsets.Reset();
+	ReleaseWaveEffect();
+	if (!bEcho)
+	{
+		// 날갯짓 박이 곧 음파가 나가는 순간이다.
+		SpawnEffect(WingbeatEffect, Boss->GetActorLocation(), Boss->GetActorRotation());
+		PlaySoundAttached(WingbeatSound.Get());
+	}
+	PlaySound((bEcho ? EchoSound : WaveSound).Get(), GroundAt(WaveOrigin));
+	Wave = SpawnEffect(WaveEffect, GroundAt(WaveOrigin));
 	SetStage(bEcho ? EknightResonanceStage::Echo : EknightResonanceStage::Outward);
 }
 
@@ -185,13 +251,25 @@ void UknightGameplayAbility_JanhyangResonance::AdvanceWave(float Delta)
 		if (FMath::Min(Offset, Previous) <= Width && FMath::Max(Offset, Previous) >= -Width)
 		{
 			Contacts.Add(Player);
-			HitPlayer(*Player, false);
+			const EknightHitOutcome Outcome = HitPlayer(*Player, false);
+			if (Outcome == EknightHitOutcome::Hit || Outcome == EknightHitOutcome::Guarded)
+			{
+				SpawnEffect(WaveHitEffect, Player->GetActorLocation(), (WaveOrigin - Player->GetActorLocation()).GetSafeNormal2D().Rotation());
+				PlaySound(WaveHitSound.Get(), Player->GetActorLocation());
+			}
 		}
 	}
+	if (UNiagaraComponent* const Ring = Wave.Get())
+	{
+		Ring->SetVariableFloat(WaveRadiusParameter, WaveRadius * WaveRadiusParameterScale);
+	}
 	if (WaveRadius < WaveReach) return;
+	ReleaseWaveEffect();
 	if (Stage == EknightResonanceStage::Outward && WaveNumber >= 2)
 	{
 		SetStage(EknightResonanceStage::WallWarning);
+		// 반사파가 오기 전에 벽 쪽(대개 플레이어 등 뒤)에서 먼저 소리가 난다.
+		PlaySound(WallWarningSound.Get(), WallPoint);
 	}
 	else if (WaveNumber < 3) PrepareWingbeat();
 	else BeginGrandResonance();
@@ -202,6 +280,7 @@ void UknightGameplayAbility_JanhyangResonance::BeginGrandResonance()
 	WaveOrigin = Center;
 	PlayMotion(WingMotion.LoadSynchronous());
 	SetStage(EknightResonanceStage::GrandResonance);
+	Charge = SpawnEffectAttached(ChargeEffect, MouthSocket);
 }
 
 void UknightGameplayAbility_JanhyangResonance::BeginFall()
@@ -212,6 +291,10 @@ void UknightGameplayAbility_JanhyangResonance::BeginFall()
 	Hover->SetAirborne(false, 0.f);
 	PlayMotion(FallMotion.LoadSynchronous());
 	SetStage(EknightResonanceStage::Fall);
+	if (UNiagaraComponent* const Gather = Charge.Get()) Gather->Deactivate();
+	Charge.Reset();
+	// 어둠은 걷히는 데 몇 초 걸린다. 떨어지기 시작할 때 걷어야 바닥에 쓰러져 처형을 기다릴 때 보스가 보인다.
+	SetDarkness(false);
 }
 
 void UknightGameplayAbility_JanhyangResonance::Step()
@@ -254,9 +337,17 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 		constexpr float SecondWing = 1.25f;
 		constexpr float RoarStart = SecondWing + 1.25f / .85f;
 		const auto Crossed = [this, Before](float Time) { return Before < Time && StageTime >= Time; };
-		if (Crossed(WingImpact)) OnGrandBeat.Broadcast(1);
+		if (Crossed(WingImpact))
+		{
+			OnGrandBeat.Broadcast(1);
+			PlaySoundAttached(DrumSound.Get());
+		}
 		if (Crossed(SecondWing)) PlayMotion(WingMotion.LoadSynchronous(), .85f);
-		if (Crossed(SecondWing + WingImpact / .85f)) OnGrandBeat.Broadcast(2);
+		if (Crossed(SecondWing + WingImpact / .85f))
+		{
+			OnGrandBeat.Broadcast(2);
+			PlaySoundAttached(DrumSound.Get());
+		}
 		if (Crossed(RoarStart))
 		{
 			PlayingMontage = RoarMotion.LoadSynchronous();
@@ -265,11 +356,21 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 		if (Crossed(RoarStart + RoarImpact))
 		{
 			OnGrandBeat.Broadcast(3);
+			PlaySoundAttached(DrumSound.Get());
 			for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 			{
 				if (APawn* Player = It->IsValid() ? It->Get()->GetPawn() : nullptr)
 				{
-					if (HitPlayer(*Player, true) == EknightHitOutcome::Parried) bScreamReflected = true;
+					if (HitPlayer(*Player, true) == EknightHitOutcome::Parried)
+					{
+						bScreamReflected = true;
+						const USkeletalMeshComponent* const Mesh = Boss->GetMesh();
+						const FVector From = Player->GetActorLocation();
+						const FVector To = Mesh->DoesSocketExist(MouthSocket) ? Mesh->GetSocketLocation(MouthSocket) : Boss->GetActorLocation();
+						SpawnEffect(ReflectEffect, From, (To - From).Rotation());
+						SpawnEffect(ReflectImpactEffect, To, (From - To).Rotation());
+						PlaySound(ReflectSound.Get(), To);
+					}
 				}
 			}
 			if (bScreamReflected) BeginFall();
@@ -283,12 +384,16 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 	case EknightResonanceStage::Fall:
 		if (!Hover->IsFallingToGround())
 		{
+			bLanded = true;
+			SpawnEffect(LandEffect, Boss->GetActorLocation());
+			PlaySound(LandSound.Get(), Boss->GetActorLocation());
 			Boss->FinishFinalUltimate();
 			K2_EndAbility();
 		}
 		break;
 	default: break;
 	}
+	UpdateEcho();
 }
 
 void UknightGameplayAbility_JanhyangResonance::EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -296,6 +401,7 @@ void UknightGameplayAbility_JanhyangResonance::EndAbility(FGameplayAbilitySpecHa
 {
 	if (!IsEndAbilityValid(Handle, ActorInfo)) return;
 	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(Clock);
+	StopPresentation();
 	if (Boss.IsValid() && PlayingMontage) Boss->StopAnimMontage(PlayingMontage);
 	if (Hover.IsValid() && Boss.IsValid() && Stage != EknightResonanceStage::Inactive)
 	{
@@ -309,4 +415,131 @@ void UknightGameplayAbility_JanhyangResonance::EndAbility(FGameplayAbilitySpecHa
 	Boss.Reset();
 	SetStage(EknightResonanceStage::Inactive);
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+FVector UknightGameplayAbility_JanhyangResonance::GroundAt(const FVector& Location) const
+{
+	return FVector(Location.X, Location.Y, Center.Z);
+}
+
+void UknightGameplayAbility_JanhyangResonance::SetDarkness(bool bOn)
+{
+	if (bOn == bDarknessOn) return;
+	UPrimitiveComponent* const Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr;
+	AknightPlayerCameraManager::ForEachLocalCamera(GetAvatarActorFromActorInfo(), [Mesh, bOn](AknightPlayerCameraManager& Camera)
+	{
+		if (bOn)
+		{
+			Camera.StartDarkness(Mesh);
+		}
+		else
+		{
+			Camera.SetDarknessEcho(Mesh, FVector::ZeroVector, 0.f, 0.f, FLinearColor::Black);
+			Camera.StopDarkness(Mesh);
+		}
+	});
+	bDarknessOn = bOn;
+}
+
+void UknightGameplayAbility_JanhyangResonance::UpdateEcho()
+{
+	if (!bDarknessOn || !Boss.IsValid()) return;
+	const bool bWave = Stage == EknightResonanceStage::Outward || Stage == EknightResonanceStage::Echo;
+	const FVector Origin = GroundAt(WaveOrigin);
+	const float Radius = WaveRadius;
+	const FLinearColor Tint = Stage == EknightResonanceStage::Echo ? EchoTint : OutwardTint;
+	UPrimitiveComponent* const Mesh = Boss->GetMesh();
+	AknightPlayerCameraManager::ForEachLocalCamera(Boss.Get(), [&](AknightPlayerCameraManager& Camera)
+	{
+		// 음파가 없는 단계에서도 마지막 고리 자리를 넘겨, 세기만 줄어들며 꺼지게 한다.
+		Camera.SetDarknessEcho(Mesh, Origin, Radius, bWave ? 1.f : 0.f, Tint);
+	});
+}
+
+namespace
+{
+	UNiagaraComponent* StartEffect(UNiagaraComponent* Component, const FknightResonanceEffect& Effect)
+	{
+		if (Component && !Effect.OnlyEmitters.IsEmpty())
+		{
+			for (const FNiagaraEmitterHandle& Handle : Effect.System->GetEmitterHandles())
+			{
+				Component->SetEmitterEnable(Handle.GetName(), Effect.OnlyEmitters.Contains(Handle.GetName()));
+			}
+		}
+		if (Component) Component->Activate(true);
+		return Component;
+	}
+}
+
+UNiagaraComponent* UknightGameplayAbility_JanhyangResonance::SpawnEffect(const FknightResonanceEffect& Effect, const FVector& Location, const FRotator& Rotation)
+{
+	UNiagaraSystem* const System = Effect.System.Get();
+	if (!System || !GetWorld()) return nullptr;
+	UNiagaraComponent* const Component = StartEffect(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, Location, Rotation,
+		FVector(Effect.Scale), true, false, ENCPoolMethod::None, false), Effect);
+	if (Component) Effects.Add(Component);
+	return Component;
+}
+
+UNiagaraComponent* UknightGameplayAbility_JanhyangResonance::SpawnEffectAttached(const FknightResonanceEffect& Effect, FName Socket)
+{
+	UNiagaraSystem* const System = Effect.System.Get();
+	USkeletalMeshComponent* const Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr;
+	if (!System || !Mesh) return nullptr;
+	UNiagaraComponent* const Component = StartEffect(UNiagaraFunctionLibrary::SpawnSystemAttached(System, Mesh, Socket, FVector::ZeroVector,
+		FRotator::ZeroRotator, FVector(Effect.Scale), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None, false, false), Effect);
+	if (Component) Effects.Add(Component);
+	return Component;
+}
+
+void UknightGameplayAbility_JanhyangResonance::PlaySound(USoundBase* Sound, const FVector& Location)
+{
+	if (UAudioComponent* const Audio = Sound ? UGameplayStatics::SpawnSoundAtLocation(this, Sound, Location) : nullptr)
+	{
+		Sounds.Add(Audio);
+	}
+}
+
+void UknightGameplayAbility_JanhyangResonance::PlaySoundAttached(USoundBase* Sound)
+{
+	if (UAudioComponent* const Audio = Sound && Boss.IsValid() ? UGameplayStatics::SpawnSoundAttached(Sound, Boss->GetMesh()) : nullptr)
+	{
+		Sounds.Add(Audio);
+	}
+}
+
+void UknightGameplayAbility_JanhyangResonance::ReleaseWaveEffect()
+{
+	if (UNiagaraComponent* const Ring = Wave.Get())
+	{
+		// 외부 팩 효과 중에는 스스로 끝나지 않는 것이 있어 바로 끈다. 어둠 속 음파 띠가 대신 서서히 사라진다.
+		Ring->DeactivateImmediate();
+	}
+	Wave.Reset();
+}
+
+void UknightGameplayAbility_JanhyangResonance::StopPresentation()
+{
+	SetDarkness(false);
+	ReleaseWaveEffect();
+	// 바닥에 내려앉아 정상으로 끝나면 남은 효과·소리는 끝까지 둔다. 그 밖에(레이드 실패, 보스 제거) 끊기면 모두 끈다.
+	const bool bFinished = Stage == EknightResonanceStage::Fall && bLanded;
+	for (const TWeakObjectPtr<UNiagaraComponent>& Effect : Effects)
+	{
+		if (UNiagaraComponent* const Component = Effect.Get(); Component && !bFinished)
+		{
+			Component->DeactivateImmediate();
+		}
+	}
+	for (const TWeakObjectPtr<UAudioComponent>& Sound : Sounds)
+	{
+		if (UAudioComponent* const Audio = Sound.Get(); Audio && !bFinished)
+		{
+			Audio->FadeOut(SoundFadeOutTime, 0.f);
+		}
+	}
+	Effects.Reset();
+	Sounds.Reset();
+	Charge.Reset();
 }
