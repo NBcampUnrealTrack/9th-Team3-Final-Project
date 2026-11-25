@@ -19,6 +19,7 @@
 #include "Interfaces/CombatInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterBreakPiece.h"
+#include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterPartData.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Sound/SoundBase.h"
@@ -299,6 +300,10 @@ bool UknightMonsterPartComponent::GetPartLocation(const FGameplayTag& PartTag, F
 
 void UknightMonsterPartComponent::ApplyPartDamage(FGameplayTag PartTag, float Damage, AActor* DamageInstigator, float PoiseDamage)
 {
+	if (const auto* Monster = Cast<AknightMonsterCharacterBase>(GetOwner()); Monster && Monster->IsInFinalUltimate())
+	{
+		return;
+	}
 	if (const ICombatInterface* const CombatOwner = Cast<ICombatInterface>(GetOwner()); CombatOwner && CombatOwner->IsDead())
 	{
 		return;

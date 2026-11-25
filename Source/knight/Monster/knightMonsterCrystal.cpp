@@ -91,7 +91,7 @@ FGenericTeamId AknightMonsterCrystal::GetGenericTeamId() const
 
 bool AknightMonsterCrystal::CanReceiveHit(const AActor* Attacker) const
 {
-	return State != EknightCrystalState::Broken;
+	return CollapseBlocksLeft == INDEX_NONE && State != EknightCrystalState::Broken;
 }
 
 namespace knightCrystalCrater
@@ -306,6 +306,7 @@ void AknightMonsterCrystal::SetContaminationSource(AknightMonsterCharacterBase* 
 
 void AknightMonsterCrystal::Contaminate(AknightMonsterCharacterBase* InSource)
 {
+	if (CollapseBlocksLeft != INDEX_NONE || bCollapseAbsorbed) return;
 	// 이미 오염된 결정은 오염 시간만 처음부터 다시 센다(결정 거두기가 남은 결정을 모두 오염시킬 때).
 	if (State != EknightCrystalState::Normal && State != EknightCrystalState::Contaminated)
 	{
@@ -2415,7 +2416,8 @@ void AknightMonsterCrystal::Crumble()
 
 bool AknightMonsterCrystal::Absorb()
 {
-	if (State != EknightCrystalState::Normal && State != EknightCrystalState::Contaminated)
+	if (State != EknightCrystalState::Normal && State != EknightCrystalState::Contaminated &&
+		!(bCollapseAbsorbed && State == EknightCrystalState::Priming))
 	{
 		return false;
 	}
@@ -2437,6 +2439,54 @@ bool AknightMonsterCrystal::Absorb()
 	}
 	TryScheduleRestore();
 	return true;
+}
+
+void AknightMonsterCrystal::SetCollapseAbsorbed(bool bAbsorbed)
+{
+	if (bCollapseAbsorbed == bAbsorbed) return;
+	bCollapseAbsorbed = bAbsorbed;
+	if (!bAbsorbed)
+	{
+		TryScheduleRestore();
+		return;
+	}
+	if (IsAirborne())
+	{
+		Crumble();
+		return;
+	}
+	GetWorldTimerManager().ClearTimer(StateTimer);
+	FinishRegrow();
+	// Already broken rocks can be partway through rising when the finale starts.
+	if (!Absorb())
+	{
+		Mesh->SetVisibility(false, true);
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+}
+
+void AknightMonsterCrystal::RaiseCollapsePillar()
+{
+	CollapseBlocksLeft = 2;
+	// The owning ability already advertised this position before spawning the pillar.
+	RegrowWarnTime = 0.f;
+	SetState(EknightCrystalState::Broken);
+	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Restore();
+}
+
+void AknightMonsterCrystal::BlockCollapseSweep()
+{
+	if (CollapseBlocksLeft <= 0 || !IsCover()) return;
+	if (--CollapseBlocksLeft == 0)
+	{
+		Crumble();
+	}
+	else
+	{
+		SetDrain(.5f);
+		UpdateMaterial();
+	}
 }
 
 void AknightMonsterCrystal::ResetAfterCrystalAbsorb(AknightMonsterCharacterBase& Monster, float EnragedRestoreDelay)
@@ -2948,7 +2998,7 @@ void AknightMonsterCrystal::UpdateMaterial()
 {
 	for (UMaterialInstanceDynamic* const Instance : Materials)
 	{
-		Instance->SetScalarParameterValue(ContaminationParameter, Contamination);
+		Instance->SetScalarParameterValue(ContaminationParameter, CollapseBlocksLeft == 1 ? .5f : Contamination);
 		Instance->SetScalarParameterValue(PrimeParameter, Prime);
 		Instance->SetScalarParameterValue(FormParameter, Form);
 		Instance->SetScalarParameterValue(FormLineParameter, FormLine);
@@ -3136,7 +3186,7 @@ bool AknightMonsterCrystal::IsSourceEnraged() const
 
 void AknightMonsterCrystal::TryScheduleRestore()
 {
-	if (bThrown || State != EknightCrystalState::Broken)
+	if (bThrown || bCollapseAbsorbed || CollapseBlocksLeft != INDEX_NONE || State != EknightCrystalState::Broken)
 	{
 		return;
 	}

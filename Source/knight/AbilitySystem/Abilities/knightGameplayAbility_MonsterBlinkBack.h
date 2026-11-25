@@ -25,6 +25,7 @@ class KNIGHT_API UknightGameplayAbility_MonsterBlinkBack : public UknightGamepla
 	GENERATED_BODY()
 
 public:
+	static bool BlinkToGround(AknightMonsterCharacterBase& Monster, const FVector& Ground, const FRotator& Facing);
 	/** 갈 곳이 없으면 0을 돌려 AI가 다른 공격을 고르게 한다. */
 	virtual float GetSelectionWeight(const FknightMonsterAttackContext& Context) const override;
 

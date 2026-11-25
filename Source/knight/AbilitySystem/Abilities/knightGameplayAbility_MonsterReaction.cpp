@@ -397,6 +397,14 @@ void UknightGameplayAbility_MonsterReaction::HandleShockwaveKnockbackTick(int32 
 void UknightGameplayAbility_MonsterReaction::HandleHoldFinished()
 {
 	const auto* Avatar = GetAvatarActorFromActorInfo();
+	if (const auto* Monster = Cast<AknightMonsterCharacterBase>(Avatar); Monster && StateTag == knightGameplayTags::State_HitReact_Knockdown)
+	{
+		const EknightFinalUltimatePhase Phase = Monster->GetFinalUltimatePhase();
+		if (Phase == EknightFinalUltimatePhase::ExecutionReady || Phase == EknightFinalUltimatePhase::Executing)
+		{
+			return;
+		}
+	}
 	const auto* Tutorial = Avatar ? Avatar->FindComponentByClass<UknightTutorialMonsterComponent>() : nullptr;
 	// The tutorial releases its terminal down pose through the death ability.
 	if (Tutorial && Tutorial->IsExhaustedForFinish()) return;

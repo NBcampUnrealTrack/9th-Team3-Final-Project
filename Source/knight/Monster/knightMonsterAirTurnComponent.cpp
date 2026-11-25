@@ -70,6 +70,11 @@ void UknightMonsterAirTurnComponent::TickComponent(float DeltaTime, ELevelTick T
 	}
 
 	const bool bReacting = ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting);
+	if (Monster->IsInFinalUltimate())
+	{
+		UpdateHoverSound(false, DeltaTime);
+		return;
+	}
 	// 이륙·착지 애니메이션과 공중 공격은 자기 날갯짓 소리가 있다.
 	UpdateHoverSound(bAirborne && !bReacting && !IsAttacking(), DeltaTime);
 	if (!bAirborne)

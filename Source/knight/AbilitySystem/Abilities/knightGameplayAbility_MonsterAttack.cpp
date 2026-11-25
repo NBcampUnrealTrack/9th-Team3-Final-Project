@@ -189,7 +189,8 @@ bool UknightGameplayAbility_MonsterAttack::CanActivateAbility(const FGameplayAbi
 	const FGameplayTagContainer* SourceTags, const FGameplayTagContainer* TargetTags, FGameplayTagContainer* OptionalRelevantTags) const
 {
 	if (const AknightMonsterCharacterBase* const Monster = ActorInfo ? Cast<AknightMonsterCharacterBase>(ActorInfo->AvatarActor.Get()) : nullptr;
-		Monster && Monster->IsAttackBlockedByEnrageThreshold(GetClass(), Handle))
+		Monster && (Monster->IsAttackBlockedByEnrageThreshold(GetClass(), Handle)
+			|| (Monster->IsInFinalUltimate() && Monster->GetFinalUltimatePhase() != EknightFinalUltimatePhase::Active)))
 	{
 		return false;
 	}
