@@ -87,6 +87,26 @@ struct FknightSpikeRainFinale
 	UPROPERTY(EditDefaultsOnly, Category="Finale")
 	TObjectPtr<USoundBase> ImpactSound;
 
+	/** 낙하음 음높이(떨어지기 시작 X → 꽂힐 때 Y). */
+	UPROPERTY(EditDefaultsOnly, Category="Finale")
+	FVector2D FallPitch = FVector2D(0.6f, 1.1f);
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=0.1))
+	float ImpactPitch = 0.6f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=0))
+	float ImpactVolume = 1.2f;
+
+	/** 착탄음에 겹치는 땅울림. 비우면 앞 가시의 ImpactLayerSound를 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Finale")
+	TObjectPtr<USoundBase> ImpactLayerSound;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=0.1))
+	float ImpactLayerPitch = 0.85f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Finale", meta=(ClampMin=0))
+	float ImpactLayerVolume = 1.f;
+
 	UPROPERTY(EditDefaultsOnly, Category="Finale")
 	TSubclassOf<UCameraShakeBase> ImpactShake;
 
@@ -282,6 +302,26 @@ protected:
 	/** 착탄 지점에서 재생하는 소리. SoundEvery개마다 하나만 낸다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Sound")
 	TObjectPtr<USoundBase> ImpactSound;
+
+	/** 낙하음 음높이: 떨어지기 시작할 때 X, 꽂힐 때 Y. 올라가면 바람 가르는 소리가 다가오게 들린다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Sound")
+	FVector2D FallPitch = FVector2D(1.f, 1.f);
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Sound", meta=(ClampMin=0.1))
+	float ImpactPitch = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Sound", meta=(ClampMin=0))
+	float ImpactVolume = 1.f;
+
+	/** 착탄음에 겹치는 둔탁한 땅울림(가시가 클수록 무게감). 비우면 없음. ImpactSound와 같이 SoundEvery를 따른다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Sound")
+	TObjectPtr<USoundBase> ImpactLayerSound;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Sound", meta=(ClampMin=0.1))
+	float ImpactLayerPitch = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Sound", meta=(ClampMin=0))
+	float ImpactLayerVolume = 1.f;
 
 	/** 가시가 거의 한꺼번에 꽂히므로 모든 가시가 소리를 내면 뭉개진다. 이 개수마다 하나(첫 가시 포함)만 낸다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Sound", meta=(ClampMin=1))

@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "knightMonsterSpikeProjectile.generated.h"
 
+class UAudioComponent;
 class UCameraShakeBase;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -56,8 +57,16 @@ struct FknightSpikeImpact
 	TObjectPtr<USoundBase> FallSound;
 	/** Effects를 스폰할 때의 크기 배율(가시가 클수록 키운다). */
 	float EffectScale = 1.f;
+	/** 낙하음 음높이: 떨어지기 시작할 때 X, 꽂힐 때 Y(진행에 따라 올라가 바람 가르는 소리가 다가오게 들린다). */
+	FVector2D FallPitch = FVector2D(1.f, 1.f);
 	/** 착탄점에서 재생하는 소리. 비우면 소리 없음. */
 	TObjectPtr<USoundBase> ImpactSound;
+	float ImpactPitch = 1.f;
+	float ImpactVolume = 1.f;
+	/** 착탄음에 겹치는 둔탁한 땅울림(무게감). 비우면 없음. */
+	TObjectPtr<USoundBase> ImpactLayerSound;
+	float ImpactLayerPitch = 1.f;
+	float ImpactLayerVolume = 1.f;
 	/** 착탄 뒤 땅에 꽂혀 있는 시간. */
 	float StuckTime = 1.5f;
 	/** 꽂혀 있는 마지막 이 시간 동안 가시가 땅속으로 가라앉으며 사라진다. 0이면 그대로 사라진다. */
@@ -149,6 +158,9 @@ private:
 	/** 꽂힌 뒤 식는 연출(스칼라 Heat)을 위한 두 절반의 동적 머티리얼. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> HeatMaterials;
+
+	/** 떨어지는 동안 음높이를 올리는 낙하음. */
+	TWeakObjectPtr<UAudioComponent> FallAudio;
 
 	TSharedPtr<FknightSpikeVolleyHits> VolleyHits;
 	FknightSpikeFall Fall;

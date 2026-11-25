@@ -1,6 +1,7 @@
 #include "Monster/knightMonsterSpikeProjectile.h"
 
 #include "Combat/knightCombatLibrary.h"
+#include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/StaticMesh.h"
@@ -141,7 +142,8 @@ void AknightMonsterSpikeProjectile::StartFalling()
 	// 바람 가르는 소리는 실제로 떨어지기 시작할 때 낸다.
 	if (Impact.FallSound)
 	{
-		UGameplayStatics::SpawnSoundAttached(Impact.FallSound, Root);
+		FallAudio = UGameplayStatics::SpawnSoundAttached(Impact.FallSound, Root, NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset,
+			false, 1.f, Impact.FallPitch.X);
 	}
 }
 
@@ -191,6 +193,10 @@ void AknightMonsterSpikeProjectile::TickFalling(float DeltaSeconds)
 	if (Fall.ArcHeight > 0.f)
 	{
 		SetActorRotation(FallDirection(U).ToOrientationQuat());
+	}
+	if (UAudioComponent* const Audio = FallAudio.Get())
+	{
+		Audio->SetPitchMultiplier(FMath::Lerp(Impact.FallPitch.X, Impact.FallPitch.Y, U));
 	}
 	if (Alpha >= 1.f)
 	{
@@ -271,7 +277,16 @@ void AknightMonsterSpikeProjectile::Land()
 	}
 	if (Impact.ImpactSound)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, Impact.ImpactSound, Impact.Landing);
+		UGameplayStatics::PlaySoundAtLocation(this, Impact.ImpactSound, Impact.Landing, Impact.ImpactVolume, Impact.ImpactPitch);
+	}
+	if (Impact.ImpactLayerSound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Impact.ImpactLayerSound, Impact.Landing, Impact.ImpactLayerVolume, Impact.ImpactLayerPitch);
+	}
+	if (Impact.ImpactSound || Impact.ImpactLayerSound)
+	{
+		UE_LOG(LogknightAI, Verbose, TEXT("%s: spike impact sound %s x%.2f + %s x%.2f."), *GetName(), *GetNameSafe(Impact.ImpactSound), Impact.ImpactPitch,
+			*GetNameSafe(Impact.ImpactLayerSound), Impact.ImpactLayerPitch);
 	}
 	if (Impact.Shake)
 	{

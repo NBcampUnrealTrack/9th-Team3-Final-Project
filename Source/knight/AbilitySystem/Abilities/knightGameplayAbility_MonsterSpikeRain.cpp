@@ -243,6 +243,11 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 	ImpactTemplate.PathHeight = PathHeight;
 	ImpactTemplate.Effects = ImpactEffects;
 	ImpactTemplate.EffectScale = ImpactEffectScale;
+	ImpactTemplate.FallPitch = FallPitch;
+	ImpactTemplate.ImpactPitch = ImpactPitch;
+	ImpactTemplate.ImpactVolume = ImpactVolume;
+	ImpactTemplate.ImpactLayerPitch = ImpactLayerPitch;
+	ImpactTemplate.ImpactLayerVolume = ImpactLayerVolume;
 	ImpactTemplate.StuckTime = StuckTime;
 	ImpactTemplate.SinkTime = SinkTime;
 	ImpactTemplate.Shake = ImpactShake;
@@ -257,6 +262,7 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 		{
 			Impact.FallSound = FallSound;
 			Impact.ImpactSound = ImpactSound;
+			Impact.ImpactLayerSound = ImpactLayerSound;
 		}
 		return Impact;
 	};
@@ -314,6 +320,12 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 		}
 		FinaleImpact.FallSound = Finale.FallSound ? Finale.FallSound : FallSound;
 		FinaleImpact.ImpactSound = Finale.ImpactSound ? Finale.ImpactSound : ImpactSound;
+		FinaleImpact.ImpactLayerSound = Finale.ImpactLayerSound ? Finale.ImpactLayerSound : ImpactLayerSound;
+		FinaleImpact.FallPitch = Finale.FallPitch;
+		FinaleImpact.ImpactPitch = Finale.ImpactPitch;
+		FinaleImpact.ImpactVolume = Finale.ImpactVolume;
+		FinaleImpact.ImpactLayerPitch = Finale.ImpactLayerPitch;
+		FinaleImpact.ImpactLayerVolume = Finale.ImpactLayerVolume;
 		if (Finale.ImpactShake)
 		{
 			FinaleImpact.Shake = Finale.ImpactShake;
