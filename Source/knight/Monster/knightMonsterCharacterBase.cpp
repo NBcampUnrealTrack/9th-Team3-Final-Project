@@ -56,6 +56,11 @@
 #include "knight.h"
 #include "knightPerfCounters.h"
 
+namespace knightMonsterTags
+{
+	UE_DEFINE_GAMEPLAY_TAG(Event_FinalUltimate, "Event.Monster.FinalUltimate");
+}
+
 AknightMonsterCharacterBase::AknightMonsterCharacterBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer
 		.SetDefaultSubobjectClass<UknightMonsterMovementComponent>(ACharacter::CharacterMovementComponentName)
@@ -508,6 +513,13 @@ void AknightMonsterCharacterBase::TryStartFinalUltimate()
 	AbilitySystemComponent->CancelAbilities(&Attacks);
 	FinalUltimatePhase = EknightFinalUltimatePhase::Active;
 	OnFinalUltimateChanged.Broadcast(this, FinalUltimatePhase, 0);
+	if (CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Active))
+	{
+		FGameplayEventData Payload;
+		Payload.EventTag = knightMonsterTags::Event_FinalUltimate;
+		Payload.Target = this;
+		AbilitySystemComponent->HandleGameplayEvent(Payload.EventTag, &Payload);
+	}
 }
 
 bool AknightMonsterCharacterBase::StartFinalUltimateRound(int32 Round)

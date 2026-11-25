@@ -5,6 +5,7 @@
 #include "AbilitySystem/knightAbilitySet.h"
 #include "GameFramework/Character.h"
 #include "GenericTeamAgentInterface.h"
+#include "NativeGameplayTags.h"
 #include "Interfaces/CombatInterface.h"
 #include "Interfaces/TargetableInterface.h"
 #include "knightMonsterCharacterBase.generated.h"
@@ -41,6 +42,11 @@ struct FGameplayEffectSpec;
 struct FGameplayEffectContextHandle;
 
 class AknightMonsterCharacterBase;
+
+namespace knightMonsterTags
+{
+	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_FinalUltimate);
+}
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightMonsterDefeated, AknightMonsterCharacterBase*, Monster, AActor*, Killer);
 
@@ -184,6 +190,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Knight|Monster|Final Ultimate")
 	EknightFinalUltimatePhase GetFinalUltimatePhase() const { return FinalUltimatePhase; }
+
+	bool CanAdvanceFinalUltimate(EknightFinalUltimatePhase Expected) const;
 
 	bool IsInFinalUltimate() const { return FinalUltimatePhase >= EknightFinalUltimatePhase::WaitingForReaction && FinalUltimatePhase < EknightFinalUltimatePhase::Finished; }
 
@@ -364,7 +372,6 @@ private:
 	int32 FinalUltimateRound = 0;
 	FTimerHandle FinalUltimateWaitTimer;
 	void TryStartFinalUltimate();
-	bool CanAdvanceFinalUltimate(EknightFinalUltimatePhase Expected) const;
 	void Die(AActor* Killer, float Magnitude, const FGameplayEffectContextHandle& Context);
 	bool bHasEngaged = false;
 	bool bInPhase2 = false;
