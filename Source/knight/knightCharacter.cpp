@@ -4,6 +4,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/knightCameraComponent.h"
+#include "Camera/knightFinalUltimateCameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/Controller.h"
@@ -75,6 +76,7 @@ AknightCharacter::AknightCharacter(const FObjectInitializer& ObjectInitializer)
 	HitStop = CreateDefaultSubobject<UknightHitStopComponent>(TEXT("HitStop"));
 	HitReaction = CreateDefaultSubobject<UknightHitReactionComponent>(TEXT("HitReaction"));
 	GroggyFeedback = CreateDefaultSubobject<UknightGroggyFeedbackComponent>(TEXT("GroggyFeedback"));
+	FinalUltimateCamera = CreateDefaultSubobject<UknightFinalUltimateCameraComponent>(TEXT("FinalUltimateCamera"));
 	TargetLock = CreateDefaultSubobject<UknightTargetLockComponent>(TEXT("TargetLock"));
 	MotionWarping = CreateDefaultSubobject<UMotionWarpingComponent>(TEXT("MotionWarping"));
 	Parts = CreateDefaultSubobject<UknightPartsComponent>(TEXT("Parts"));

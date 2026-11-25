@@ -97,6 +97,71 @@ void UknightCameraComponent::EvaluateAttackKick(float& OutFOV, float& OutPush) c
 	}
 }
 
+void UknightCameraComponent::SetExternalFraming(const FknightCameraFraming& Framing, float BlendTime)
+{
+	// 처음 들어오거나 다 돌아온 뒤에는 따라갈 초점을 새 자리에서 시작한다(예전 자리에서 휙 돌아오지 않게).
+	if (!bFramingFocusValid || CurrentFraming.FocusWeight <= KINDA_SMALL_NUMBER)
+	{
+		CurrentFraming.FocusLocation = Framing.FocusLocation;
+	}
+	TargetFraming = Framing;
+	FramingBlendTime = FMath::Max(0.05f, BlendTime);
+	bFramingFocusValid = true;
+	if (Framing.MaxArmLength > 0.f)
+	{
+		CurrentFraming.MaxArmLength = Framing.MaxArmLength;
+	}
+}
+
+void UknightCameraComponent::ClearExternalFraming(float BlendTime)
+{
+	const FVector LastFocus = TargetFraming.FocusLocation;
+	TargetFraming = FknightCameraFraming();
+	TargetFraming.FocusLocation = LastFocus;
+	FramingBlendTime = FMath::Max(0.05f, BlendTime);
+}
+
+void UknightCameraComponent::ApplyExternalFraming(float DeltaTime, FknightCameraModeView& ModeView)
+{
+	FMath::CriticallyDampedSmoothing(CurrentFraming.ExtraArmLength, FramingArmRate, TargetFraming.ExtraArmLength, 0.f, DeltaTime, FramingBlendTime);
+	FMath::CriticallyDampedSmoothing(CurrentFraming.ExtraFOV, FramingFOVRate, TargetFraming.ExtraFOV, 0.f, DeltaTime, FramingBlendTime);
+	FMath::CriticallyDampedSmoothing(CurrentFraming.ExtraPitch, FramingPitchRate, TargetFraming.ExtraPitch, 0.f, DeltaTime, FramingBlendTime);
+	FMath::CriticallyDampedSmoothing(CurrentFraming.FocusWeight, FramingFocusRate, TargetFraming.FocusWeight, 0.f, DeltaTime, FramingBlendTime);
+	CurrentFraming.FocusWeight = FMath::Clamp(CurrentFraming.FocusWeight, 0.f, 1.f);
+	// 대상이 순간이동해도(흑관 순간이동) 시점이 한 번에 돌지 않게 초점도 따라간다.
+	CurrentFraming.FocusLocation = FMath::VInterpTo(CurrentFraming.FocusLocation, TargetFraming.FocusLocation, DeltaTime, 4.f);
+
+	const bool bAnyFraming = FMath::Abs(CurrentFraming.ExtraArmLength) > 0.5f || FMath::Abs(CurrentFraming.ExtraPitch) > 0.01f
+		|| CurrentFraming.FocusWeight > 0.001f;
+	if (!bAnyFraming)
+	{
+		return;
+	}
+
+	// 초점 쪽으로 돌리고(피벗에서 본 방향) 올려다본다. 피벗에서 카메라까지의 오프셋(어깨 너머 옆 오프셋 포함)을
+	// 돌린 만큼만 돌려서 나이트는 화면의 같은 자리에 남는다(보스 하단 구도와 같은 방식).
+	FRotator Rotation = ModeView.Rotation;
+	const FVector ToFocus = CurrentFraming.FocusLocation - ModeView.PivotLocation;
+	if (CurrentFraming.FocusWeight > 0.001f && !ToFocus.IsNearlyZero())
+	{
+		FRotator FocusRotation = ToFocus.Rotation();
+		FocusRotation.Roll = ModeView.Rotation.Roll;
+		Rotation = FQuat::Slerp(Rotation.Quaternion(), FocusRotation.Quaternion(), CurrentFraming.FocusWeight).Rotator();
+		Rotation.Roll = ModeView.Rotation.Roll;
+	}
+	Rotation.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Rotation.Pitch) + CurrentFraming.ExtraPitch, -80.f, 70.f);
+
+	const FQuat Delta = Rotation.Quaternion() * ModeView.Rotation.Quaternion().Inverse();
+	const FVector Offset = Delta.RotateVector(ModeView.Location - ModeView.PivotLocation);
+	float PullBack = FMath::Max(0.f, CurrentFraming.ExtraArmLength);
+	if (CurrentFraming.MaxArmLength > 0.f)
+	{
+		PullBack = FMath::Min(PullBack, FMath::Max(0.f, CurrentFraming.MaxArmLength - Offset.Size()));
+	}
+	ModeView.Rotation = Rotation;
+	ModeView.Location = ModeView.PivotLocation + Offset - Rotation.Vector() * PullBack;
+}
+
 UknightCameraComponent::UknightCameraComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -186,6 +251,9 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 		ModeView.Location = UnderLocation;
 	}
 
+	// 다른 시스템이 잠시 바꾼 구도(보스 최후 궁극기 등). 벽 판정 전에 더해야 벽에 막힐 때 당겨진다.
+	ApplyExternalFraming(DeltaTime, ModeView);
+
 	// 몬스터에 붙으면 카메라를 뒤·위로 빼고 시야각을 넓힌다(벽 판정 전에 빼야 벽에 막힐 때 당겨진다).
 	// 락온 모드가 이미 거리를 늘렸으면 CloseTargetMaxArmLength까지 남은 만큼만 뺀다. 몸 아래에서는 올리지 않는다.
 	const float CloseTarget = EvaluateCloseTargetAlpha(DeltaTime);
@@ -208,7 +276,7 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 	EvaluateAttackKick(KickFOV, KickPush);
 	const float CloseUpFOV = FMath::Max(OcclusionHandler ? OcclusionHandler->GetCloseUpExtraFOV() : 0.f, CloseTargetExtraFOV * CloseTarget);
 	// 보스 몸 아래에서는 시야각을 조금 넓혀 배 아래에서도 몸 전체 윤곽이 들어오게 한다.
-	const float ViewFOV = FMath::Clamp(ModeView.FieldOfView + CloseUpFOV + KickFOV + UnderExtraFOV * UnderBoss, 5.f, 170.f);
+	const float ViewFOV = FMath::Clamp(ModeView.FieldOfView + CloseUpFOV + KickFOV + UnderExtraFOV * UnderBoss + CurrentFraming.ExtraFOV, 5.f, 170.f);
 	const FVector ViewLocation = CameraLocation + ModeView.Rotation.Vector() * KickPush;
 
 	// Keep the component transform in sync so anything reading it (audio listener, debug) agrees with the view.
