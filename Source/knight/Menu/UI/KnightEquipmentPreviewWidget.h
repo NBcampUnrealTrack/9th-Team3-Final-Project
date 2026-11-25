@@ -57,10 +57,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<const UknightPartItemDefinition> SelectedPart;
 	TUniquePtr<FPreviewScene> Scene;
 	TSharedPtr<FStreamableHandle> MeshLoad;
-	FQuat AuthoredOrientation = FQuat::Identity;
+	uint64 MeshRequest = 0;
 	float Yaw = 0.f;
 	float Pitch = 0.f;
-	float LastAspect = 0.f;
 	FVector2D LastPointer = FVector2D::ZeroVector;
 	bool bActive = false;
 	bool bInteractionAllowed = false;

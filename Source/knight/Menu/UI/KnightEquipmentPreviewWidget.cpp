@@ -5,6 +5,7 @@
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/ScaleBox.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -42,7 +43,11 @@ void UKnightEquipmentPreviewWidget::NativeOnInitialized()
 	WidgetTree->RootWidget = Root;
 	Image = WidgetTree->ConstructWidget<UImage>();
 	Image->SetVisibility(ESlateVisibility::HitTestInvisible);
-	UOverlaySlot* ImageSlot = Root->AddChildToOverlay(Image);
+	auto* Fit = WidgetTree->ConstructWidget<UScaleBox>();
+	Fit->SetStretch(EStretch::ScaleToFit);
+	Fit->SetVisibility(ESlateVisibility::HitTestInvisible);
+	Fit->SetContent(Image);
+	UOverlaySlot* ImageSlot = Root->AddChildToOverlay(Fit);
 	ImageSlot->SetHorizontalAlignment(HAlign_Fill); ImageSlot->SetVerticalAlignment(VAlign_Fill);
 	EmptyText = WidgetTree->ConstructWidget<UTextBlock>();
 	EmptyText->SetText(NSLOCTEXT("KnightEquipmentPreview", "Missing", "미리보기 없음"));
@@ -83,7 +88,8 @@ void UKnightEquipmentPreviewWidget::EnsureScene()
 	Capture->bCaptureEveryFrame = false;
 	Capture->bCaptureOnMovement = false;
 	Capture->bAlwaysPersistRenderingState = true;
-	Capture->FOVAngle = 30.f;
+	// A narrower perspective keeps close faces and long weapons closer to their authored proportions.
+	Capture->FOVAngle = 20.f;
 	Capture->ShowFlags.SetMotionBlur(false);
 	Capture->ShowFlags.SetTemporalAA(false);
 	Capture->ShowFlags.SetScreenSpaceReflections(false);
@@ -98,6 +104,7 @@ void UKnightEquipmentPreviewWidget::EnsureScene()
 	DisplayInstance = UMaterialInstanceDynamic::Create(DisplayMaterial, this);
 	DisplayInstance->SetTextureParameterValue(TEXT("PreviewTexture"), Target);
 	Image->SetBrushFromMaterial(DisplayInstance);
+	Image->SetDesiredSizeOverride(FVector2D(1.f, 1.f));
 	Scene->UpdateCaptureContents();
 }
 
@@ -105,24 +112,26 @@ void UKnightEquipmentPreviewWidget::SetPart(const UknightPartItemDefinition* Par
 {
 	if (SelectedPart == Part) return;
 	EndDrag(); SelectedPart = Part; Yaw = Pitch = 0.f;
+	const uint64 Request = ++MeshRequest;
 	if (MeshLoad)
 	{
 		MeshLoad->CancelHandle();
 		MeshLoad.Reset();
 	}
-	if (Part && DisplayMaterial && !Part->StaticMesh.IsNull() && !Part->StaticMesh.Get())
+	const TSoftObjectPtr<UStaticMesh> PreviewMesh = Part ? Part->GetCraftPreviewMesh() : TSoftObjectPtr<UStaticMesh>();
+	if (DisplayMaterial && !PreviewMesh.IsNull() && !PreviewMesh.Get())
 	{
 		ApplyMesh(nullptr);
 		EmptyText->SetVisibility(ESlateVisibility::Collapsed);
-		MeshLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(Part->StaticMesh.ToSoftObjectPath(),
-			FStreamableDelegate::CreateWeakLambda(this, [this, RequestedPart = TWeakObjectPtr<const UknightPartItemDefinition>(Part)]()
+		MeshLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(PreviewMesh.ToSoftObjectPath(),
+			FStreamableDelegate::CreateWeakLambda(this, [this, Request, PreviewMesh]()
 			{
-				if (RequestedPart.IsValid() && SelectedPart == RequestedPart.Get()) ApplyMesh(SelectedPart->StaticMesh.Get());
+				if (MeshRequest == Request) ApplyMesh(PreviewMesh.Get());
 			}));
 		if (!MeshLoad) ApplyMesh(nullptr);
 		return;
 	}
-	ApplyMesh(Part ? Part->StaticMesh.Get() : nullptr);
+	ApplyMesh(PreviewMesh.Get());
 }
 
 void UKnightEquipmentPreviewWidget::ApplyMesh(UStaticMesh* Mesh)
@@ -131,9 +140,7 @@ void UKnightEquipmentPreviewWidget::ApplyMesh(UStaticMesh* Mesh)
 	{
 		EnsureScene();
 		Model->SetStaticMesh(Mesh);
-		// Character socket transforms are expressed in bone space. Standalone meshes retain
-		// their imported upright basis and proportions instead of inheriting bone rotation.
-		AuthoredOrientation = FQuat::Identity;
+		// Fitted preview snapshots already store their mounting proportions in the vertices.
 		Model->SetWorldScale3D(FVector::OneVector);
 		Model->SetVisibility(true);
 		Model->PrestreamTextures(2.f, true);
@@ -177,16 +184,15 @@ void UKnightEquipmentPreviewWidget::UpdateModelAndCamera(float Aspect)
 	// Capture looks along +X: screen right is +Y. Apply the screen-up tilt after
 	// yaw so its axis cannot turn with the model and reverse on the back side.
 	const FQuat ScreenTilt(FVector::YAxisVector, FMath::DegreesToRadians(Pitch));
-	const FQuat Rotation = ScreenTilt * FRotator(0.f, Yaw + 115.f, 0.f).Quaternion() * AuthoredOrientation;
+	const FQuat Rotation = ScreenTilt * FRotator(0.f, Yaw + 115.f, 0.f).Quaternion();
 	const FBoxSphereBounds Bounds = Model->GetStaticMesh()->GetBounds();
-	const FVector Scale = Model->GetComponentScale();
 	Model->SetWorldRotation(Rotation);
-	Model->SetWorldLocation(-Rotation.RotateVector(Bounds.Origin * Scale));
+	Model->SetWorldLocation(-Rotation.RotateVector(Bounds.Origin));
 	// A sphere fits at every drag angle, including long blades and off-center imports.
-	const float Radius = FMath::Max(1.f, Bounds.SphereRadius * Scale.GetMax());
+	const float Radius = FMath::Max(1.f, Bounds.SphereRadius);
 	const float HalfFov = FMath::DegreesToRadians(Capture->FOVAngle * .5f);
 	const float LimitingAngle = FMath::Atan(FMath::Tan(HalfFov) / FMath::Max(1.f, Aspect));
-	const float Distance = Radius * 1.06f / FMath::Sin(LimitingAngle);
+	const float Distance = Radius * 1.10f / FMath::Sin(LimitingAngle);
 	Capture->SetWorldLocation(FVector(-Distance, 0.f, 0.f));
 	Capture->SetWorldRotation(FRotator::ZeroRotator);
 }
@@ -198,18 +204,18 @@ void UKnightEquipmentPreviewWidget::NativeTick(const FGeometry& Geometry, float 
 	const FVector2D Size = Geometry.GetLocalSize();
 	if (Size.X < 1.f || Size.Y < 1.f) return;
 	const float Aspect = Size.X / Size.Y;
-	if (!FMath::IsNearlyEqual(LastAspect, Aspect, .005f))
+	constexpr float CaptureEdge = 896.f;
+	const int32 Width = FMath::Max(1, FMath::RoundToInt(CaptureEdge * FMath::Min(Aspect, 1.f)));
+	const int32 Height = FMath::Max(1, FMath::RoundToInt(CaptureEdge / FMath::Max(Aspect, 1.f)));
+	if (Target->SizeX != Width || Target->SizeY != Height)
 	{
-		LastAspect = Aspect;
-		// Keep the render target's aspect identical to the widget; clamping width alone
-		// would squeeze the mesh and make camera fitting use the wrong vertical FOV.
-		const int32 Width = FMath::Clamp(FMath::RoundToInt(768.f * Aspect), 256, 1024);
-		const int32 Height = FMath::Max(1, FMath::RoundToInt(Width / Aspect));
-		Target->ResizeTarget(Width, Height); PendingFrames = 3;
+		Target->ResizeTarget(Width, Height);
+		Image->SetDesiredSizeOverride(FVector2D(float(Width) / Height, 1.f));
+		PendingFrames = 3;
 	}
 	const double Now = FPlatformTime::Seconds();
 	if (PendingFrames <= 0 && !(Now < WarmupUntil && Now - LastCaptureTime > .05)) return;
-	UpdateModelAndCamera(Aspect);
+	UpdateModelAndCamera(float(Width) / Height);
 	Scene->GetWorld()->SendAllEndOfFrameUpdates();
 	Capture->CaptureScene(); ++CaptureCount; PendingFrames = FMath::Max(0, PendingFrames - 1); LastCaptureTime = Now;
 	if (!Image->IsVisible()) Image->SetVisibility(ESlateVisibility::HitTestInvisible);
