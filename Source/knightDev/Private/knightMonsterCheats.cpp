@@ -33,6 +33,7 @@
 #include "Engine/Blueprint.h"
 #include "Misc/PackageName.h"
 #include "AbilitySystemGlobals.h"
+#include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Attributes/knightMonsterAttributeSet.h"
@@ -561,6 +562,20 @@ namespace knightMonsterCheats
 		UE_LOG(LogknightDev, Display, TEXT("knight.Player.Tag: %s %d."), *Tag.ToString(), bWant ? 1 : 0);
 	}
 
+	// knight.Player.Input <InputTag>: 그 입력에 묶인 어빌리티를 바로 발동한다(구르기 InputTag.Dodge 등 입력 타이밍을 스크립트로 재는 테스트용).
+	static void PlayerInputCommand(const TArray<FString>& Args, UWorld* World)
+	{
+		UknightAbilitySystemComponent* const ASC = Cast<UknightAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetPlayerPawn(World)));
+		const FGameplayTag Tag = Args.IsValidIndex(0) ? FGameplayTag::RequestGameplayTag(FName(*Args[0]), false) : FGameplayTag();
+		if (!ASC || !Tag.IsValid())
+		{
+			UE_LOG(LogknightDev, Warning, TEXT("knight.Player.Input <InputTag>: needs a player pawn with a knight ability system and a registered tag."));
+			return;
+		}
+		const bool bActivated = ASC->TryActivateAbilityByInputTag(Tag);
+		UE_LOG(LogknightDev, Display, TEXT("knight.Player.Input: %s %s."), *Tag.ToString(), bActivated ? TEXT("activated") : TEXT("blocked"));
+	}
+
 	// knight.Monster.Spawn <Name|/Game/Path> [Distance]
 
 	/** BP 경로, 또는 /Game 아래 몬스터 Blueprint 이름(BP_ 생략 가능, 대소문자 무시). */
@@ -892,6 +907,9 @@ namespace knightMonsterCheats
 	static FAutoConsoleCommandWithWorldAndArgs PlayerParryingCmd(TEXT("knight.Player.Parrying"),
 		TEXT("knight.Player.Parrying [0|1]. Keeps the player in the parry window (State.Parrying + State.Guarding)."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&PlayerParryingCommand), ECVF_Cheat);
+	static FAutoConsoleCommandWithWorldAndArgs PlayerInputCmd(TEXT("knight.Player.Input"),
+		TEXT("knight.Player.Input <InputTag>. Activates the ability bound to this input now, e.g. InputTag.Dodge (test helper)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&PlayerInputCommand), ECVF_Cheat);
 	static FAutoConsoleCommandWithWorldAndArgs PlayerTagCmd(TEXT("knight.Player.Tag"),
 		TEXT("knight.Player.Tag <Tag> [0|1]. Adds or removes a loose gameplay tag on the player (test helper)."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&PlayerTagCommand), ECVF_Cheat);
