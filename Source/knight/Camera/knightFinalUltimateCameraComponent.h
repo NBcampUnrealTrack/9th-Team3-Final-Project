@@ -151,6 +151,15 @@ public:
 	/** 연출 컷이 돌고 있는지. */
 	bool IsPlayingShot() const { return bShotActive; }
 
+	/**
+	 * 외부 시스템(잔열 찌르기, 처형 연출 등)이 보스를 기준으로 짧은 연출 컷을 재생할 때 쓴다.
+	 * 시점이 플레이어 카메라(또는 기존 연출 컷)일 때만 잡고, 시작했으면 true.
+	 */
+	bool PlayExternalShot(AknightMonsterCharacterBase* TargetBoss, const FknightFinalUltimateShot& InShot, float Seconds, FName Label = NAME_None);
+
+	/** 외부에서 시작한 연출 컷을 멈춘다. 시점이 아직 이 컷일 때만 플레이어 카메라로 돌려놓는다. */
+	void StopExternalShot(float BlendOut);
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -211,12 +220,13 @@ private:
 	void ApplyBeat(FName Key);
 	void PushFraming();
 
-	void StartShot(const FknightFinalUltimateShot& InShot, float Seconds);
+	bool StartShot(AknightMonsterCharacterBase* TargetBoss, const FknightFinalUltimateShot& InShot, float Seconds, FName Label, bool bExternal);
 	void EndShot(float BlendOut);
 	void UpdateShotCamera(float DeltaTime, bool bSnap);
 
 	/** 보스 몸 가운데(메시 경계 중심), 반지름(락온 반지름), 반높이. */
 	bool GetBossBody(FVector& OutCenter, float& OutRadius, float& OutHalfHeight) const;
+	bool GetBossBody(const AknightMonsterCharacterBase* Monster, FVector& OutCenter, float& OutRadius, float& OutHalfHeight) const;
 	APlayerController* GetLocalController() const;
 	UknightCameraComponent* GetCamera() const;
 	void SetInputBlocked(bool bBlocked);
@@ -243,8 +253,11 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<ACameraActor> ShotCamera;
+	TWeakObjectPtr<AknightMonsterCharacterBase> ShotBoss;
 	FknightFinalUltimateShot Shot;
+	FName ShotLabel;
 	bool bShotActive = false;
+	bool bExternalShot = false;
 	/** 시점을 이 컷으로 넘긴 뒤 아직 돌려놓지 않았는지. */
 	bool bViewOnShot = false;
 	bool bInputBlocked = false;

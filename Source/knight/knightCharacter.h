@@ -25,6 +25,7 @@ class UknightHitReactionComponent;
 class UknightHitStopComponent;
 class UknightGroggyFeedbackComponent;
 class UknightFinalUltimateCameraComponent;
+class UknightFinalUltimateExecutionComponent;
 class UknightInputConfig;
 class UknightMeleeTraceComponent;
 class UknightMovementComponent;
@@ -90,6 +91,10 @@ class KNIGHT_API AknightCharacter : public ACharacter, public IAbilitySystemInte
 	/** 보스 최후 궁극기 동안 카메라(발동 컷, 단계별 구도). 값은 이 컴포넌트에서 조절. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UknightFinalUltimateCameraComponent> FinalUltimateCamera;
+
+	/** 보스 최후 궁극기 처형·잔열 노심 찌르기 상호작용과 컷 연출. 값은 이 컴포넌트에서 조절. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UknightFinalUltimateExecutionComponent> FinalUltimateExecution;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UknightTargetLockComponent> TargetLock;

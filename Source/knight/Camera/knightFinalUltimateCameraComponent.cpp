@@ -276,7 +276,7 @@ void UknightFinalUltimateCameraComponent::BeginSession(AknightMonsterCharacterBa
 	ApplyBeat(NAME_None);
 	if (Profile && Profile->IntroSeconds > 0.f)
 	{
-		StartShot(Profile->Intro, Profile->IntroSeconds);
+		StartShot(Boss.Get(), Profile->Intro, Profile->IntroSeconds, BeatName, false);
 	}
 	UpdateTickEnabled();
 }
@@ -288,7 +288,10 @@ void UknightFinalUltimateCameraComponent::EndSession(float BlendTime, const TCHA
 		return;
 	}
 	UnbindUltimateAbility();
-	EndShot(Shot.BlendOut);
+	if (bShotActive && !bExternalShot)
+	{
+		EndShot(Shot.BlendOut);
+	}
 	if (UknightCameraComponent* const Camera = GetCamera())
 	{
 		Camera->ClearExternalFraming(BlendTime);
@@ -399,7 +402,7 @@ void UknightFinalUltimateCameraComponent::ApplyBeat(FName Key)
 	if (Found)
 	{
 		// 피할 공격이 시작되면 연출 컷을 끊고 플레이어 카메라로 돌려준다(카메라를 뺏긴 채 맞지 않게).
-		if (Found->bReturnControl && bShotActive)
+		if (Found->bReturnControl && bShotActive && !bExternalShot)
 		{
 			EndShot(ReturnControlBlendTime);
 		}
@@ -415,7 +418,7 @@ void UknightFinalUltimateCameraComponent::ApplyBeat(FName Key)
 		}
 		if (Found->ShotSeconds > 0.f)
 		{
-			StartShot(Found->Shot, Found->ShotSeconds);
+			StartShot(Boss.Get(), Found->Shot, Found->ShotSeconds, BeatName, false);
 		}
 	}
 	PushFraming();
@@ -449,13 +452,32 @@ void UknightFinalUltimateCameraComponent::PushFraming()
 	Camera->SetExternalFraming(Framing, Beat.BlendTime);
 }
 
-void UknightFinalUltimateCameraComponent::StartShot(const FknightFinalUltimateShot& InShot, float Seconds)
+bool UknightFinalUltimateCameraComponent::PlayExternalShot(AknightMonsterCharacterBase* TargetBoss, const FknightFinalUltimateShot& InShot,
+	float Seconds, FName Label)
+{
+	if (!TargetBoss || Seconds <= 0.f)
+	{
+		return false;
+	}
+	return StartShot(TargetBoss, InShot, Seconds, Label.IsNone() ? FName(TEXT("External")) : Label, true);
+}
+
+void UknightFinalUltimateCameraComponent::StopExternalShot(float BlendOut)
+{
+	if (bShotActive && bExternalShot)
+	{
+		EndShot(BlendOut);
+	}
+}
+
+bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase* TargetBoss, const FknightFinalUltimateShot& InShot,
+	float Seconds, FName Label, bool bExternal)
 {
 	APlayerController* const PC = GetLocalController();
 	UWorld* const World = GetWorld();
-	if (!PC || !World || !PC->PlayerCameraManager || !PC->GetPawn() || !Boss.IsValid())
+	if (!PC || !World || !PC->PlayerCameraManager || !PC->GetPawn() || !TargetBoss)
 	{
-		return;
+		return false;
 	}
 	// 시점이 플레이어 카메라(또는 이 컷)일 때만 잡는다. 다른 연출(보스 등장, 처치 연출)이 시점을 갖고 있으면 끼어들지 않는다.
 	const AActor* const ViewTarget = PC->GetViewTarget();
@@ -464,25 +486,28 @@ void UknightFinalUltimateCameraComponent::StartShot(const FknightFinalUltimateSh
 	if (!bViewFree)
 	{
 		UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: shot skipped, view is %s"), *GetNameSafe(ViewTarget));
-		return;
+		return false;
 	}
 	if (!ShotCamera)
 	{
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		Params.ObjectFlags |= RF_Transient;
-		ShotCamera = World->SpawnActor<ACameraActor>(Boss->GetActorLocation(), FRotator::ZeroRotator, Params);
+		ShotCamera = World->SpawnActor<ACameraActor>(TargetBoss->GetActorLocation(), FRotator::ZeroRotator, Params);
 		if (!ShotCamera)
 		{
-			return;
+			return false;
 		}
 		// 레터박스 없이 화면 비율 그대로.
 		ShotCamera->GetCameraComponent()->bConstrainAspectRatio = false;
 	}
+	ShotBoss = TargetBoss;
+	ShotLabel = Label;
+	bExternalShot = bExternal;
 	Shot = InShot;
 	ShotCamera->GetCameraComponent()->SetFieldOfView(Shot.FieldOfView);
 	// 컷 방향은 시작할 때 한 번 정한다(보스가 돌아도 카메라가 휘돌지 않게).
-	FVector Forward = Boss->GetActorForwardVector().GetSafeNormal2D();
+	FVector Forward = TargetBoss->GetActorForwardVector().GetSafeNormal2D();
 	if (Forward.IsNearlyZero())
 	{
 		Forward = FVector::ForwardVector;
@@ -494,8 +519,9 @@ void UknightFinalUltimateCameraComponent::StartShot(const FknightFinalUltimateSh
 	ShotEndTime = World->GetTimeSeconds() + Seconds;
 	bShotActive = true;
 	SetInputBlocked(Shot.bBlockInput);
-	UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: shot %.1fs (%s)"), Seconds, *BeatName.ToString());
+	UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: shot %.1fs (%s)"), Seconds, *ShotLabel.ToString());
 	UpdateTickEnabled();
+	return true;
 }
 
 void UknightFinalUltimateCameraComponent::EndShot(float BlendOut)
@@ -505,6 +531,9 @@ void UknightFinalUltimateCameraComponent::EndShot(float BlendOut)
 		return;
 	}
 	bShotActive = false;
+	bExternalShot = false;
+	ShotBoss.Reset();
+	ShotLabel = NAME_None;
 	SetInputBlocked(false);
 	APlayerController* const PC = GetLocalController();
 	if (PC && ShotCamera && bViewOnShot && PC->GetPawn())
@@ -528,14 +557,19 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 	float Radius = 0.f;
 	float HalfHeight = 0.f;
 	UWorld* const World = GetWorld();
-	if (!ShotCamera || !World || !GetBossBody(Center, Radius, HalfHeight))
+	const AknightMonsterCharacterBase* const TargetBoss = ShotBoss.IsValid() ? ShotBoss.Get() : Boss.Get();
+	if (!ShotCamera || !World || !GetBossBody(TargetBoss, Center, Radius, HalfHeight))
 	{
 		return;
 	}
 	FVector Desired = Center + ShotDirection * Radius * Shot.DistanceScale + FVector::UpVector * HalfHeight * Shot.HeightScale;
 	// 벽·바닥·천장에 묻히지 않게 몸 가운데에서 쓸어 보고, 막히면 그 앞에 둔다.
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightFinalUltimateShot), false);
-	Params.AddIgnoredActor(Boss.Get());
+	Params.AddIgnoredActor(TargetBoss);
+	if (Boss.IsValid() && Boss.Get() != TargetBoss)
+	{
+		Params.AddIgnoredActor(Boss.Get());
+	}
 	Params.AddIgnoredActor(GetOwner());
 	Params.AddIgnoredActor(ShotCamera);
 	FHitResult Hit;
@@ -584,10 +618,17 @@ void UknightFinalUltimateCameraComponent::TickComponent(float DeltaTime, ELevelT
 	}
 	if (bShotActive)
 	{
-		UpdateShotCamera(DeltaTime, false);
-		if (World->GetTimeSeconds() >= ShotEndTime)
+		if (!ShotBoss.IsValid())
 		{
 			EndShot(Shot.BlendOut);
+		}
+		else
+		{
+			UpdateShotCamera(DeltaTime, false);
+			if (World->GetTimeSeconds() >= ShotEndTime)
+			{
+				EndShot(Shot.BlendOut);
+			}
 		}
 	}
 	DrawDebug();
@@ -596,7 +637,12 @@ void UknightFinalUltimateCameraComponent::TickComponent(float DeltaTime, ELevelT
 
 bool UknightFinalUltimateCameraComponent::GetBossBody(FVector& OutCenter, float& OutRadius, float& OutHalfHeight) const
 {
-	const AknightMonsterCharacterBase* const Monster = Boss.Get();
+	return GetBossBody(Boss.Get(), OutCenter, OutRadius, OutHalfHeight);
+}
+
+bool UknightFinalUltimateCameraComponent::GetBossBody(const AknightMonsterCharacterBase* Monster, FVector& OutCenter, float& OutRadius,
+	float& OutHalfHeight) const
+{
 	if (!Monster)
 	{
 		return false;
@@ -660,9 +706,11 @@ void UknightFinalUltimateCameraComponent::DrawDebug() const
 		return;
 	}
 	const float ShotLeft = bShotActive ? FMath::Max(0.f, static_cast<float>(ShotEndTime - GetWorld()->GetTimeSeconds())) : 0.f;
+	const AknightMonsterCharacterBase* const DebugBoss = ShotBoss.IsValid() ? ShotBoss.Get() : Boss.Get();
+	const FName DebugStage = bExternalShot && !ShotLabel.IsNone() ? ShotLabel : BeatName;
 	GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()) + 9580, 0.f, FColor::Orange, FString::Printf(
 		TEXT("FinalUltimateCamera %s [%s] stage %s | arm +%.0f fov +%.1f pitch +%.1f pull %.2f%s | shot %s %.1fs"),
-		*GetNameSafe(Boss.Get()), *ProfileName.ToString(), *BeatName.ToString(), Beat.ExtraArmLength, Beat.ExtraFOV, Beat.ExtraPitch,
+		*GetNameSafe(DebugBoss), *ProfileName.ToString(), *DebugStage.ToString(), Beat.ExtraArmLength, Beat.ExtraFOV, Beat.ExtraPitch,
 		Beat.BossPull, bFraming ? TEXT("") : TEXT(" (released)"), bShotActive ? TEXT("on") : TEXT("off"), ShotLeft));
 #endif
 }
