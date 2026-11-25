@@ -6,6 +6,7 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Camera/CameraShakeBase.h"
@@ -36,17 +37,23 @@ AknightMonsterSpikeProjectile::AknightMonsterSpikeProjectile()
 	Trail = knightMonsterSpike::CreateHalf(*this, Root, TEXT("Trail"));
 	Trail->SetCastShadow(false);
 	Trail->SetVisibility(false);
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cone(TEXT("/Engine/BasicShapes/Cone.Cone"));
+	TrailCone = Cone.Object;
 	SetActorEnableCollision(false);
 }
 
 void AknightMonsterSpikeProjectile::SetLook(const FknightSpikeLook& Look)
 {
 	SpikeEffect = Look.Effect;
+	StuckEffect = Look.StuckEffect;
+	StuckEffectRefLength = FMath::Max(Look.StuckEffectRefLength, 1.f);
+	StuckEffectOffHeat = Look.StuckEffectOffHeat;
 	if (!Look.Mesh)
 	{
 		return;
 	}
-	// 원뿔의 밑면(로컬 최소 Z)을 액터 원점에 두고, 앞쪽 절반은 끝이 +X, 뒤쪽 절반은 -X를 향하게 눕힌다.
+	// 가시 메시(밑면이 로컬 Z=0 근처, 끝이 +Z)의 밑면을 액터 원점에 두고, 앞쪽 절반은 끝이 +X, 뒤쪽 절반은 -X를 향하게 눕힌다.
+	// 같은 가시 두 개를 밑동끼리 붙이므로 땅에 박히면 위쪽 절반이 가시처럼 솟는다.
 	const FBox Bounds = Look.Mesh->GetBounds().GetBox();
 	const float BaseOffset = -Bounds.Min.Z * Look.Scale.Z;
 	// 액터 원점(밑면)에서 끝까지. 꽂힌 가시가 가라앉을 깊이로 쓴다.
@@ -62,14 +69,35 @@ void AknightMonsterSpikeProjectile::SetLook(const FknightSpikeLook& Look)
 		Half.Key->SetRelativeScale3D(Look.Scale);
 		Half.Key->SetRelativeRotation(FRotator(-90.f * Half.Value, 0.f, 0.f));
 		Half.Key->SetRelativeLocation(FVector(BaseOffset * Half.Value, 0.f, 0.f));
+		// 날아가는 동안에도 달아오른 채 보이게 처음부터 Heat를 1로 둔다(머티리얼에 Heat가 없으면 아무 일도 없다).
+		if (UMaterialInstanceDynamic* const Material = Half.Key->CreateAndSetMaterialInstanceDynamic(0))
+		{
+			HeatMaterials.Add(Material);
+		}
 	}
-	if (Look.TrailMaterial && Look.TrailTime > 0.f)
+	SetHeat(1.f);
+	if (Look.TrailMaterial && Look.TrailTime > 0.f && TrailCone)
 	{
-		Trail->SetStaticMesh(Look.Mesh);
+		Trail->SetStaticMesh(TrailCone);
 		Trail->SetMaterial(0, Look.TrailMaterial);
 		TrailTime = Look.TrailTime;
-		TrailMeshHeight = FMath::Max(Bounds.Max.Z - Bounds.Min.Z, 1.f);
-		TrailWidthScale = Look.Scale.X * Look.TrailWidth;
+		const FBox ConeBounds = TrailCone->GetBounds().GetBox();
+		TrailMeshHeight = FMath::Max(ConeBounds.Max.Z - ConeBounds.Min.Z, 1.f);
+		// 꼬리 밑면을 가시 밑동 굵기(메시 가로 반폭의 큰 쪽)에 맞춘다.
+		const float SpikeRadius = FMath::Max(Bounds.GetExtent().X, Bounds.GetExtent().Y) * Look.Scale.X;
+		const float ConeRadius = FMath::Max(ConeBounds.GetExtent().X, 1.f);
+		TrailWidthScale = SpikeRadius / ConeRadius * Look.TrailWidth;
+	}
+}
+
+void AknightMonsterSpikeProjectile::SetHeat(float Heat)
+{
+	for (UMaterialInstanceDynamic* const Material : HeatMaterials)
+	{
+		if (Material)
+		{
+			Material->SetScalarParameterValue(TEXT("Heat"), Heat);
+		}
 	}
 }
 
@@ -228,12 +256,11 @@ void AknightMonsterSpikeProjectile::TickStuck(float DeltaSeconds)
 	Elapsed += DeltaSeconds;
 	const float Stuck = FMath::Max(Impact.StuckTime, 0.01f);
 	const float Heat = 1.f - FMath::Clamp(Elapsed / Stuck, 0.f, 1.f);
-	for (UMaterialInstanceDynamic* const Material : HeatMaterials)
+	SetHeat(Heat);
+	// 식으면 표면 불길이 꺼진다(남은 불티는 스스로 사라진다).
+	if (StuckFire && StuckFire->IsActive() && Heat < StuckEffectOffHeat)
 	{
-		if (Material)
-		{
-			Material->SetScalarParameterValue(TEXT("Heat"), Heat);
-		}
+		StuckFire->Deactivate();
 	}
 	if (Impact.SinkTime > 0.f)
 	{
@@ -255,18 +282,18 @@ void AknightMonsterSpikeProjectile::Land()
 	SetActorRotation(FallRotation);
 	StuckLocation = Impact.Landing;
 	SetLifeSpan(FMath::Max(Impact.StuckTime, 0.01f));
-	// 식는 연출: 머티리얼에 Heat 파라미터가 없으면 값만 넣고 아무 일도 없다.
-	for (UStaticMeshComponent* const Half : { FrontHalf.Get(), BackHalf.Get() })
+	// 표면 불길: 땅 위로 솟은 뒤쪽 절반(-X)의 가운데에, 위가 +Z인 채로 붙인다.
+	if (StuckEffect)
 	{
-		if (Half && Half->GetStaticMesh())
+		const FVector Center = Impact.Landing - FallRotation.GetForwardVector() * SpikeLength * 0.4f;
+		StuckFire = UNiagaraFunctionLibrary::SpawnSystemAttached(StuckEffect, Root, NAME_None, Center, FRotator::ZeroRotator,
+			FVector(SpikeLength / StuckEffectRefLength), EAttachLocation::KeepWorldPosition, true, ENCPoolMethod::None);
+		if (StuckFire)
 		{
-			if (UMaterialInstanceDynamic* const Material = Half->CreateAndSetMaterialInstanceDynamic(0))
-			{
-				HeatMaterials.Add(Material);
-			}
+			StuckFire->SetUsingAbsoluteRotation(true);
+			StuckFire->SetWorldRotation(FRotator::ZeroRotator);
 		}
 	}
-
 	for (UNiagaraSystem* const Effect : Impact.Effects)
 	{
 		if (Effect)

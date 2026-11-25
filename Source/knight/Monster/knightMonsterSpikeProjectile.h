@@ -9,6 +9,7 @@
 class UAudioComponent;
 class UCameraShakeBase;
 class UMaterialInstanceDynamic;
+class UNiagaraComponent;
 class UMaterialInterface;
 class UNiagaraSystem;
 class USoundBase;
@@ -43,6 +44,13 @@ struct FknightSpikeLook
 	float TrailTime = 0.1f;
 	/** 꼬리 밑면 굵기(가시 굵기 배율). */
 	float TrailWidth = 1.3f;
+	/**
+	 * 꽂힌 가시 표면에 달라붙어 타오르는 불길(계속 생성, 위가 +Z). 땅 위로 솟은 절반의 가운데에 붙이고,
+	 * 가시 길이 / StuckEffectRefLength 배로 키운다. 가시가 식으면(Heat가 StuckEffectOffHeat 아래) 꺼진다.
+	 */
+	TObjectPtr<UNiagaraSystem> StuckEffect;
+	float StuckEffectRefLength = 275.f;
+	float StuckEffectOffHeat = 0.35f;
 };
 
 /** 떨어지는 가시의 착탄 설정. */
@@ -158,6 +166,17 @@ private:
 	/** 꽂힌 뒤 식는 연출(스칼라 Heat)을 위한 두 절반의 동적 머티리얼. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> HeatMaterials;
+
+	/** 꽂힌 가시 표면의 불길. */
+	UPROPERTY(Transient)
+	TObjectPtr<UNiagaraComponent> StuckFire;
+	TObjectPtr<UNiagaraSystem> StuckEffect;
+	float StuckEffectRefLength = 275.f;
+	float StuckEffectOffHeat = 0.35f;
+	/** 꼬리 원뿔(엔진 기본 원뿔). 가시 메시와 따로 쓴다. */
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> TrailCone;
+	void SetHeat(float Heat);
 
 	/** 떨어지는 동안 음높이를 올리는 낙하음. */
 	TWeakObjectPtr<UAudioComponent> FallAudio;

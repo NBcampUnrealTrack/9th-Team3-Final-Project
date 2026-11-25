@@ -226,6 +226,9 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 	Volley.Look.TrailMaterial = TrailMaterial;
 	Volley.Look.TrailTime = TrailTime;
 	Volley.Look.TrailWidth = TrailWidth;
+	Volley.Look.StuckEffect = StuckEffect;
+	Volley.Look.StuckEffectRefLength = StuckEffectRefLength;
+	Volley.Look.StuckEffectOffHeat = StuckEffectOffHeat;
 	Volley.FallHeight = FallHeight;
 	Volley.FallAngle = FallAngle;
 	Volley.FallYawOffset = FallYawOffset;

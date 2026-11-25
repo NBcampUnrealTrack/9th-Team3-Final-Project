@@ -327,7 +327,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Sound", meta=(ClampMin=1))
 	int32 SoundEvery = 6;
 
-	/** 가시 외형. 끝이 +Z인 원뿔 두 개를 밑면끼리 붙인다. SpikeScale은 원뿔 하나의 스케일. */
+	/** 가시 외형. 끝이 +Z이고 밑동이 Z=0인 가시 메시 두 개를 밑동끼리 붙인다(SM_Janyeol_BackSpike). SpikeScale은 가시 하나의 스케일. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Look")
 	TObjectPtr<UStaticMesh> SpikeMesh;
 
@@ -351,6 +351,18 @@ protected:
 	/** 꼬리 밑면 굵기(가시 굵기 배율). */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Look", meta=(ClampMin=0.1))
 	float TrailWidth = 1.3f;
+
+	/** 꽂힌 가시 표면에 달라붙어 타오르는 불길(계속 생성). 땅 위로 솟은 절반의 가운데에 붙고, 가시가 식으면 꺼진다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Look")
+	TObjectPtr<UNiagaraSystem> StuckEffect;
+
+	/** StuckEffect를 만든 기준 가시 길이(절반, cm). 가시가 이보다 길면 그만큼 키운다(거대 가시). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Look", meta=(ClampMin=1, Units="cm"))
+	float StuckEffectRefLength = 275.f;
+
+	/** 가시가 이 Heat(1 → 0) 아래로 식으면 표면 불길을 끈다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Look", meta=(ClampMin=0, ClampMax=1))
+	float StuckEffectOffHeat = 0.35f;
 
 private:
 	UFUNCTION()
