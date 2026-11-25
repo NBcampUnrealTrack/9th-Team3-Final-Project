@@ -19,6 +19,7 @@
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "GenericTeamAgentInterface.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Controller.h"
 #include "Kismet/GameplayStatics.h"
@@ -269,7 +270,17 @@ void UknightGameplayAbility_HeavyAttack::OnReleased(float TimeHeld)
 						0.f, ChargeReleaseMontage->GetPlayLength(), FAnimExtractContext()).GetTranslation().Size2D();
 					if (NaturalTravel > 1.f)
 					{
-						const float Travel = FMath::Lerp(UnlockedReleaseMinTravel, UnlockedReleaseFullChargeTravel, Alpha);
+						float Travel = FMath::Lerp(UnlockedReleaseMinTravel, UnlockedReleaseFullChargeTravel, Alpha);
+						// 몬스터 몸은 플레이어를 막지 않아서(밀어내기 컴포넌트가 천천히 밀어냄) 그대로 가면 몸 안으로 들어갔다가 공격 뒤에 빠져나온다.
+						// 정면으로 캡슐을 쓸어 적 몸까지 거리를 재고, 그 앞(ReleaseBodyStopGap)에서 멈추게 이동을 줄인다.
+						const float BodyDistance = FindUnlockedReleaseBodyDistance(Character, Travel);
+						if (BodyDistance < Travel)
+						{
+							const float Stopped = FMath::Max(0.f, BodyDistance - ReleaseBodyStopGap);
+							UE_LOG(LogknightAbility, Log, TEXT("%s: unlocked release stops at an enemy body %.0f cm ahead (travel %.0f -> %.0f)."),
+								*GetName(), BodyDistance, Travel, Stopped);
+							Travel = Stopped;
+						}
 						Character->SetAnimRootMotionTranslationScale(Travel / NaturalTravel);
 						bReleaseRootMotionScaled = true;
 						UE_LOG(LogknightAbility, Log, TEXT("%s: unlocked release travel %.0f (animation %.0f, scale %.2f)"),
@@ -778,6 +789,39 @@ UknightGameplayAbility_HeavyAttack::FChargeFxFlags UknightGameplayAbility_HeavyA
 		}
 	}
 	return Flags;
+}
+
+float UknightGameplayAbility_HeavyAttack::FindUnlockedReleaseBodyDistance(const ACharacter* Character, const float MaxDistance) const
+{
+	const UCapsuleComponent* const Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
+	UWorld* const World = Character ? Character->GetWorld() : nullptr;
+	if (!Capsule || !World || MaxDistance <= 0.f)
+	{
+		return MaxDistance;
+	}
+	const FVector Forward = Character->GetActorForwardVector().GetSafeNormal2D();
+	const FVector Start = Capsule->GetComponentLocation();
+	const FVector End = Start + Forward * MaxDistance;
+	// 몬스터 캡슐(Pawn)과 몸 메시(물리 바디) 둘 다 본다. 공격 판정(ApplyAreaMeleeHits)과 같은 종류.
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+	ObjectParams.AddObjectTypesToQuery(ECC_PhysicsBody);
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(knightHeavyReleaseBodySweep), false, Character);
+	TArray<FHitResult> Hits;
+	World->SweepMultiByObjectType(Hits, Start, End, Capsule->GetComponentQuat(), ObjectParams,
+		FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight()), QueryParams);
+	float Nearest = MaxDistance;
+	for (const FHitResult& Hit : Hits)
+	{
+		const AActor* const Target = Hit.GetActor();
+		// 적 몸만 멈춘다(동료·소품은 무시).
+		if (!Target || FGenericTeamId::GetAttitude(Character, Target) != ETeamAttitude::Hostile)
+		{
+			continue;
+		}
+		Nearest = FMath::Min(Nearest, Hit.bStartPenetrating ? 0.f : Hit.Distance);
+	}
+	return Nearest;
 }
 
 FknightChargeFxTheme UknightGameplayAbility_HeavyAttack::GetChargeTheme(const bool bTwoHanded, const bool bAlt) const

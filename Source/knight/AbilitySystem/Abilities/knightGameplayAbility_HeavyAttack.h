@@ -337,6 +337,13 @@ protected:
 	float UnlockedReleaseFullChargeTravel = 700.f;
 
 	/**
+	 * 락온 없는 해방 돌진이 앞에 있는 적 몸(캡슐·메시)에서 멈추는 간격(cm). 해방 순간 정면으로 플레이어 캡슐을 쓸어
+	 * 적 몸까지 거리를 재고, 돌진 거리를 (그 거리 - 이 값)으로 줄인다. 몸 안으로 파고들었다가 공격 뒤 밀려 나오던 문제. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Release", meta=(ClampMin=0, Units="cm"))
+	float ReleaseBodyStopGap = 30.f;
+
+	/**
 	 * 해방 슈퍼아머를 떼는 해방 몽타주 위치(초, 몽타주 기준). 0이면 휘두르기 판정(MeleeTrace)이 끝나는 위치
 	 * = 칼을 내려찍고 멈춘 자세가 시작되는 때(지금 몽타주 0.65초). 바뀔 수 있는 값.
 	 */
@@ -690,6 +697,11 @@ private:
 	FChargeFxFlags ResolveChargeFxFlags() const;
 	/** 스탠스·⑤에 맞는 테마. 비운 칸은 SlashTrail 팩 기본 경로로 채운 사본. */
 	FknightChargeFxTheme GetChargeTheme(bool bTwoHanded, bool bAlt) const;
+	/**
+	 * 정면으로 플레이어 캡슐을 MaxDistance만큼 쓸어 처음 닿는 적(적대 팀) 몸까지 거리(cm). 이미 겹쳐 있으면 0, 없으면 MaxDistance.
+	 * 락온 없는 해방 돌진이 몬스터 몸 안으로 들어가지 않게 거리를 줄일 때 쓴다.
+	 */
+	float FindUnlockedReleaseBodyDistance(const ACharacter* Character, float MaxDistance) const;
 	UMeshComponent* FindWeaponMesh() const;
 	/** 무기 메시 칼날(시작~끝 소켓)의 가운데·방향(+Z가 칼날)·길이, 무기 메시 기준. 소켓이 없으면 false. */
 	bool GetBladeAttach(const UMeshComponent* WeaponMesh, FVector& OutCenter, FRotator& OutRotation, float& OutLength) const;
