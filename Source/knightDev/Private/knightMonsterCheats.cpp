@@ -34,6 +34,9 @@
 #include "Misc/PackageName.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_HeukgwanCrystalCollapse.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_JanhyangResonance.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_JanyeolCoreOverload.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Attributes/knightMonsterAttributeSet.h"
@@ -383,6 +386,76 @@ namespace knightMonsterCheats
 			ApplyAttributeDelta(ASC, UknightCoreAttributeSet::GetDamageAttribute(),
 				GetAttribute(ASC, UknightCoreAttributeSet::GetHealthAttribute()) + 1.f, GetPlayerPawn(World));
 			UE_LOG(LogknightDev, Display, TEXT("knight.Monster.Kill: %s dead %d"), *Monster->GetName(), Monster->IsDead() ? 1 : 0);
+		}
+	}
+
+	// knight.Monster.FinalUltimate
+
+	/** 보스 에셋에 아직 등록하지 않은 최후 궁극기를 종류 이름으로 고른다. */
+	static TSubclassOf<UGameplayAbility> FindFinalUltimateClass(const AknightMonsterCharacterBase& Monster)
+	{
+		const FString Name = Monster.GetClass()->GetName();
+		if (Name.Contains(TEXT("Janyeol"))) return UknightGameplayAbility_JanyeolCoreOverload::StaticClass();
+		if (Name.Contains(TEXT("Janhyang"))) return UknightGameplayAbility_JanhyangResonance::StaticClass();
+		if (Name.Contains(TEXT("Heukgwan"))) return UknightGameplayAbility_HeukgwanCrystalCollapse::StaticClass();
+		return nullptr;
+	}
+
+	static void FinalUltimateCommand(const TArray<FString>& Args, UWorld* World)
+	{
+		TArray<AknightMonsterCharacterBase*> Monsters;
+		const bool bNamed = Args.IsValidIndex(0) && !Args[0].Equals(TEXT("all"), ESearchCase::IgnoreCase);
+		if (bNamed)
+		{
+			// 전투 피드백 튜닝 탭은 고른 몬스터의 이름을 넘긴다.
+			for (TActorIterator<AknightMonsterCharacterBase> It(World); It; ++It)
+			{
+				if (IsAlive(*It) && It->GetName().Equals(Args[0], ESearchCase::IgnoreCase)) Monsters.Add(*It);
+			}
+		}
+		else
+		{
+			GatherTargets(World, Args, Monsters);
+		}
+		if (Monsters.IsEmpty())
+		{
+			UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: no live target%s"), bNamed ? *FString::Printf(TEXT(" named %s"), *Args[0]) : TEXT(""));
+			return;
+		}
+		for (AknightMonsterCharacterBase* const Monster : Monsters)
+		{
+			UAbilitySystemComponent* const ASC = Monster->GetAbilitySystemComponent();
+			if (!ASC || !Monster->HasAuthority()) continue;
+			const EknightFinalUltimatePhase Before = Monster->GetFinalUltimatePhase();
+			if (Before != EknightFinalUltimatePhase::Disabled && Before != EknightFinalUltimatePhase::Armed)
+			{
+				UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: %s is already %s"), *Monster->GetName(), *UEnum::GetValueAsString(Before));
+				continue;
+			}
+			const TSubclassOf<UGameplayAbility> Class = FindFinalUltimateClass(*Monster);
+			if (!Class)
+			{
+				UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: %s has no final ultimate"), *Monster->GetName());
+				continue;
+			}
+			if (!ASC->FindAbilitySpecFromClass(Class))
+			{
+				ASC->GiveAbility(FGameplayAbilitySpec(Class, 1));
+				UE_LOG(LogknightDev, Display, TEXT("knight.Monster.FinalUltimate: gave %s to %s (not registered on the asset yet)"), *Class->GetName(), *Monster->GetName());
+			}
+			if (Before == EknightFinalUltimatePhase::Disabled) Monster->ArmFinalUltimate();
+			// 실제 흐름과 같이 남은 체력을 피해로 줘서 체력 0 → 궁극기로 넘어가게 한다.
+			ApplyAttributeDelta(ASC, UknightCoreAttributeSet::GetDamageAttribute(),
+				GetAttribute(ASC, UknightCoreAttributeSet::GetHealthAttribute()) + 1.f, GetPlayerPawn(World));
+			const EknightFinalUltimatePhase After = Monster->GetFinalUltimatePhase();
+			if (After == EknightFinalUltimatePhase::Armed)
+			{
+				UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: %s took no damage (boss entrance still playing?). Armed; try again once the fight starts."), *Monster->GetName());
+			}
+			else
+			{
+				UE_LOG(LogknightDev, Display, TEXT("knight.Monster.FinalUltimate: %s %s"), *Monster->GetName(), *UEnum::GetValueAsString(After));
+			}
 		}
 	}
 
@@ -880,6 +953,9 @@ namespace knightMonsterCheats
 	static FAutoConsoleCommandWithWorldAndArgs KillCmd(TEXT("knight.Monster.Kill"),
 		TEXT("knight.Monster.Kill [all]. Remaining Health as damage."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&KillCommand), ECVF_Cheat);
+	static FAutoConsoleCommandWithWorldAndArgs FinalUltimateCmd(TEXT("knight.Monster.FinalUltimate"),
+		TEXT("knight.Monster.FinalUltimate [all|ActorName]. Gives the boss its final ultimate if missing, arms it and drops Health to 0, as on Hard."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&FinalUltimateCommand), ECVF_Cheat);
 	static FAutoConsoleCommandWithWorldAndArgs EnrageCmd(TEXT("knight.Monster.Enrage"),
 		TEXT("Fills the target monster's Rage, which applies its EnrageEffect."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EnrageCommand), ECVF_Cheat);

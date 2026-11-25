@@ -2,10 +2,15 @@
 
 #include "AbilitySystem/Abilities/knightGameplayAbility.h"
 #include "Combat/knightCombatTypes.h"
+#include "Engine/StreamableManager.h"
 #include "knightGameplayAbility_JanhyangResonance.generated.h"
 
 class AknightMonsterCharacterBase;
 class UAnimSequence;
+class UAudioComponent;
+class UNiagaraComponent;
+class UNiagaraSystem;
+class USoundBase;
 class UknightMonsterHoverComponent;
 
 UENUM(BlueprintType)
@@ -14,10 +19,32 @@ enum class EknightResonanceStage : uint8
 	Inactive, Ascend, Wingbeat, Outward, WallWarning, Echo, GrandResonance, RoarRecovery, Fall
 };
 
+/** 공명에서 쓰는 효과 하나. OnlyEmitters가 비어 있지 않으면 그 이미터만 켜고 나머지는 끈다(외부 팩 효과의 일부만 쓸 때). */
+USTRUCT(BlueprintType)
+struct FknightResonanceEffect
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditDefaultsOnly, Category="Effect")
+	TSoftObjectPtr<UNiagaraSystem> System;
+
+	UPROPERTY(EditDefaultsOnly, Category="Effect")
+	TArray<FName> OnlyEmitters;
+
+	UPROPERTY(EditDefaultsOnly, Category="Effect", meta=(ClampMin=0.01))
+	float Scale = 1.f;
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FknightResonanceStageChanged, EknightResonanceStage, Stage);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FknightResonanceBeat, int32, Beat);
 
-/** Monster-side final ultimate. The wall cue and expanding waves use the same origins as combat. */
+/**
+ * Monster-side final ultimate. The wall cue and expanding waves use the same origins as combat.
+ *
+ * 연출: 떠오를 때 시야를 어둠으로 덮고, 음파 고리가 지나가는 자리만 어둠이 걷힌다(카메라 어둠 모디파이어의 Echo).
+ * 효과와 소리는 모두 이 어빌리티가 켜고, 끝나거나 끊기면(레이드 실패, 보스 제거) EndAbility에서 한꺼번에 끈다.
+ * 비명(포효)의 소리와 충격파는 AM_Janhyang_Roar의 노티파이가 이미 내므로 여기서 더하지 않는다.
+ */
 UCLASS()
 class KNIGHT_API UknightGameplayAbility_JanhyangResonance : public UknightGameplayAbility
 {
@@ -48,6 +75,9 @@ protected:
 		FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* Event) override;
 	virtual void EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
+	/** 받는 순간 효과와 소리를 미리 불러 둔다. 궁극기가 시작될 때 처음 불러오며 멈칫하지 않게 한다. */
+	virtual void OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) override;
+	virtual void OnRemoveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) override;
 
 private:
 	void Step();
@@ -60,12 +90,85 @@ private:
 	void PlayMotion(UAnimSequence* Sequence, float Rate = 1.f);
 	EknightHitOutcome HitPlayer(APawn& Player, bool bScream);
 
+	void SetDarkness(bool bOn);
+	/** 지금 음파를 어둠에 그린다. 음파가 없는 단계에서는 세기 0으로 꺼 나간다. */
+	void UpdateEcho();
+	UNiagaraComponent* SpawnEffect(const FknightResonanceEffect& Effect, const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator);
+	UNiagaraComponent* SpawnEffectAttached(const FknightResonanceEffect& Effect, FName Socket);
+	void PlaySound(USoundBase* Sound, const FVector& Location);
+	void PlaySoundAttached(USoundBase* Sound);
+	/** 음파 고리 효과를 끈다(남은 입자는 사라지게 둔다). */
+	void ReleaseWaveEffect();
+	/** 켠 효과·소리·어둠을 모두 끈다. 정상 종료와 중간에 끊긴 경우 모두 여기로 온다. */
+	void StopPresentation();
+	/** 바닥 높이의 음파 중심. WallPoint는 플레이어 허리 높이에서 찾은 벽이라 바닥으로 내린다. */
+	FVector GroundAt(const FVector& Location) const;
+
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance")
 	TSoftObjectPtr<UAnimSequence> WingMotion;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance")
 	TSoftObjectPtr<UAnimMontage> RoarMotion;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance")
 	TSoftObjectPtr<UAnimSequence> FallMotion;
+
+	/** 음파 고리. 매 틱 반경을 WaveRadiusParameter로 넘긴다. 바닥 높이 원점에 놓는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FknightResonanceEffect WaveEffect;
+	/** WaveEffect에 넘기는 반경(cm) 파라미터 이름. 효과가 이 이름을 쓰지 않으면 처음 크기로 남는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FName WaveRadiusParameter = TEXT("User.Radius");
+	/** 반경(cm)을 효과 파라미터 값으로 바꾸는 배율. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	float WaveRadiusParameterScale = 1.f;
+	/** 날갯짓 박마다 잔향 몸에서 터지는 효과. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FknightResonanceEffect WingbeatEffect;
+	/** 대공명에서 힘을 모을 때 입에 붙는 효과. 추락하거나 끝나면 끈다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FknightResonanceEffect ChargeEffect;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FName MouthSocket = TEXT("head");
+	/** 음파에 맞은 플레이어 자리. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FknightResonanceEffect WaveHitEffect;
+	/** 퍼펙트 가드로 비명을 되받아친 순간, 플레이어에서 잔향 쪽으로. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FknightResonanceEffect ReflectEffect;
+	/** 되받아친 비명이 잔향에 닿는 자리. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FknightResonanceEffect ReflectImpactEffect;
+	/** 추락해 바닥에 닿은 자리. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FknightResonanceEffect LandEffect;
+
+	/** 어둠 속 음파 띠 앞선에 더하는 빛. 나가는 파동과 벽에서 돌아오는 파동의 색을 나눈다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FLinearColor OutwardTint = FLinearColor(0.10f, 0.05f, 0.22f);
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FLinearColor EchoTint = FLinearColor(0.04f, 0.14f, 0.20f);
+
+	/** 소리. 비어 있으면 그 박은 소리 없이 지나간다. 전용 소리를 만들면 여기만 바꾼다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> WingbeatSound;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> WaveSound;
+	/** 벽에서 반사파가 돌아오기 직전, 벽 자리에서 난다. 플레이어 등 뒤에서 들려 방향을 알린다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> WallWarningSound;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> EchoSound;
+	/** 대공명 박 1·2·3. 전용 북소리가 아직 없다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> DrumSound;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> WaveHitSound;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> ReflectSound;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> LandSound;
+	/** 끊길 때 남은 소리를 줄이는 시간. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds", meta=(ClampMin=0, Units="s"))
+	float SoundFadeOutTime = 0.4f;
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> PlayingMontage;
 	TWeakObjectPtr<AknightMonsterCharacterBase> Boss;
@@ -80,4 +183,13 @@ private:
 	double LastTime = 0.;
 	TSet<TWeakObjectPtr<APawn>> Contacts;
 	TMap<TWeakObjectPtr<APawn>, float> PreviousOffsets;
+
+	TSharedPtr<FStreamableHandle> Preload;
+	TWeakObjectPtr<UNiagaraComponent> Wave;
+	TWeakObjectPtr<UNiagaraComponent> Charge;
+	/** 이 어빌리티가 켠 효과와 소리. 끝날 때 남은 것을 모두 끈다. */
+	TArray<TWeakObjectPtr<UNiagaraComponent>> Effects;
+	TArray<TWeakObjectPtr<UAudioComponent>> Sounds;
+	bool bDarknessOn = false;
+	bool bLanded = false;
 };

@@ -48,6 +48,18 @@ void UknightCameraModifier_Darkness::SetWarning(const UPrimitiveComponent* Sourc
 	}
 }
 
+void UknightCameraModifier_Darkness::SetEcho(const UPrimitiveComponent* Source, const FVector& Origin, float EchoRadiusCm, float Strength,
+	const FLinearColor& Tint)
+{
+	if (DarknessSource.Get() == Source)
+	{
+		EchoOrigin = Origin;
+		EchoRadius = FMath::Max(EchoRadiusCm, 0.f);
+		EchoTarget = bDarkness ? FMath::Clamp(Strength, 0.f, 1.f) : 0.f;
+		EchoTint = Tint;
+	}
+}
+
 void UknightCameraModifier_Darkness::SetCustomDepth(bool bOn)
 {
 	UPrimitiveComponent* const Source = DarknessSource.Get();
@@ -70,7 +82,9 @@ bool UknightCameraModifier_Darkness::ModifyCamera(float DeltaTime, FMinimalViewI
 	if (!bDarkness)
 	{
 		WarningTarget = 0.f;
+		EchoTarget = 0.f;
 	}
+	EchoAlpha = FMath::FInterpConstantTo(EchoAlpha, EchoTarget, DeltaTime, 1.f / EchoFadeTime);
 	WarningAlpha = FMath::FInterpConstantTo(WarningAlpha, WarningTarget, DeltaTime, 1.f / WarningFadeTime);
 	Alpha =FMath::Clamp(Alpha + DeltaTime / (bDarkness ? FadeInTime : -FadeOutTime), 0.f, 1.f);
 	SilhouetteAlpha = FMath::Clamp(SilhouetteAlpha + DeltaTime / (bSilhouette ? SilhouetteFadeTime : -SilhouetteFadeTime), 0.f, 1.f);
@@ -101,6 +115,11 @@ bool UknightCameraModifier_Darkness::ModifyCamera(float DeltaTime, FMinimalViewI
 			MaterialInstance->SetVectorParameterValue(TEXT("CameraForward"), FLinearColor(Forward.X, Forward.Y, Forward.Z, Feather));
 			MaterialInstance->SetVectorParameterValue(TEXT("Look"), FLinearColor(Alpha, OutsideBrightness, SilhouetteAlpha * SilhouetteStrength, 0.f));
 			MaterialInstance->SetVectorParameterValue(TEXT("SilhouetteColor"), SilhouetteColor);
+			// 음파: 고리 중심(카메라 기준)과 반경, 그리고 세기·띠 두께·꼬리 길이·꼬리 밝기.
+			const FVector EchoCenter = EchoOrigin - InOutPOV.Location;
+			MaterialInstance->SetVectorParameterValue(TEXT("Echo"), FLinearColor(EchoCenter.X, EchoCenter.Y, EchoCenter.Z, EchoRadius));
+			MaterialInstance->SetVectorParameterValue(TEXT("EchoLook"), FLinearColor(EchoAlpha, EchoWidth, EchoTrail, EchoTrailStrength));
+			MaterialInstance->SetVectorParameterValue(TEXT("EchoColor"), EchoTint);
 		}
 	}
 	return Super::ModifyCamera(DeltaTime, InOutPOV);

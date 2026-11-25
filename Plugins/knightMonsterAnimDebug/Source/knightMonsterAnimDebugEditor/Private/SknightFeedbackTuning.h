@@ -43,6 +43,8 @@ private:
 	FReply OnRunClicked();
 	FReply OnPlayerAttackClicked();
 	FReply OnImpactPreviewClicked();
+	/** 고른 몬스터의 최후 궁극기를 시작한다(knight.Monster.FinalUltimate). 어려움 난이도에서 체력이 0이 된 것과 같다. */
+	FReply OnFinalUltimateClicked();
 	void SelectImpactMoment(TSharedPtr<FString> Moment);
 	FReply OnPlaceClicked();
 	FReply OnSaveClicked();
