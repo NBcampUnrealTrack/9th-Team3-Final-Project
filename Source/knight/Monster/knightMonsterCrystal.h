@@ -659,6 +659,13 @@ public:
 	 */
 	bool Absorb();
 
+	/** Hold placed rocks underground throughout the final pattern, including primed and regrowing rocks. */
+	void SetCollapseAbsorbed(bool bAbsorbed);
+	void RaiseCollapsePillar();
+	void BlockCollapseSweep();
+	UFUNCTION(BlueprintPure, Category="Knight|Crystal")
+	int32 GetCollapseBlocksLeft() const { return CollapseBlocksLeft; }
+
 	/** Normal로 되돌린다. 터져 있던 바위는 예고 뒤 땅속에서 솟아오르고, 서 있던 바위(디버그)는 상태만 바뀐다. 씨앗은 사라진다. */
 	void Restore();
 
@@ -1148,6 +1155,8 @@ private:
 	TObjectPtr<UAudioComponent> FlyAudio;
 
 	EknightCrystalState State = EknightCrystalState::Normal;
+	int32 CollapseBlocksLeft = INDEX_NONE;
+	bool bCollapseAbsorbed = false;
 	TWeakObjectPtr<AknightMonsterCharacterBase> Source;
 	FDelegateHandle SourceEnragedHandle;
 	FDelegateHandle EffectAppliedHandle;
