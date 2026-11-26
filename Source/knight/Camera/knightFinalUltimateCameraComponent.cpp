@@ -341,6 +341,7 @@ void UknightFinalUltimateCameraComponent::HandleFinalUltimateChanged(AknightMons
 			EndSession(ReleaseBlendTime, TEXT("execution"));
 		}
 		break;
+	case EknightFinalUltimatePhase::Disabled:
 	case EknightFinalUltimatePhase::Finished:
 		if (bThisBoss)
 		{

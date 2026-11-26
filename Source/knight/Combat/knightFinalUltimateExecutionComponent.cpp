@@ -214,7 +214,7 @@ void UknightFinalUltimateExecutionComponent::EndPlay(const EEndPlayReason::Type 
 
 void UknightFinalUltimateExecutionComponent::HandleRaidPhaseChanged(EknightRaidPhase OldPhase, EknightRaidPhase NewPhase)
 {
-	if (NewPhase == EknightRaidPhase::Failed || NewPhase == EknightRaidPhase::Returning)
+	if (NewPhase == EknightRaidPhase::Success || NewPhase == EknightRaidPhase::Failed || NewPhase == EknightRaidPhase::Returning)
 	{
 		CancelSequence(TEXT("raid ended"));
 		HideRangeMarker();

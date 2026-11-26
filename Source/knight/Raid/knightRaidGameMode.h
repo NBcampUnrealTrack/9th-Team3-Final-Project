@@ -64,6 +64,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Raid|Development", meta=(DevelopmentOnly))
 	void DebugFinishRaid(bool bSuccess);
 
+#if !UE_BUILD_SHIPPING
+	/** Defeats one current raid boss through its regular death handler. */
+	bool CheatKillCurrentBoss();
+#endif
+
 	/** Gives up the raid (pause menu "return to base"). */
 	UFUNCTION(BlueprintCallable, Category="Knight|Raid")
 	void AbandonRaid();
@@ -172,7 +177,7 @@ private:
 	TWeakObjectPtr<APawn> PendingCoreStabPlayer;
 	FGuid PendingExecutionId;
 	TWeakObjectPtr<APawn> PendingExecutionPlayer;
-	bool bCompletingFinalExecution = false;
+	bool bCompletingBossDefeat = false;
 	bool bRaidResultCommitted = false;
 	FTimerHandle UltimateDownPoseTimer;
 	bool IsCurrentUltimateBoss(const AknightMonsterCharacterBase* Boss) const;
