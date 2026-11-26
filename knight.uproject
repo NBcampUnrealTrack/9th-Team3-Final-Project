@@ -96,6 +96,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "KnightCombatHaptics",
+			"Enabled": true
+		},
+		{
 			"Name": "AudioModulation",
 			"Enabled": true
 		},

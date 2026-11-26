@@ -18,6 +18,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Combat/KnightHapticsBridge.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -324,6 +325,7 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 		if (!bSoundStarted && RoarTime >= Definition->SoundDelay)
 		{
 			bSoundStarted = true;
+			UKnightHapticsBridge::PlayMonsterRoar(Boss.Get());
 			Voice = UGameplayStatics::SpawnSound2D(this, Definition->RoarSound);
 		}
 		if (RoarTime >= Definition->RoarDuration) { BeginReturn(); return; }
@@ -438,8 +440,6 @@ void AknightRaidIntroDirector::FrameLanding(const FVector& Face, float WalkEnd, 
 	const FVector Feet = Player->GetActorLocation() - FVector::UpVector * HalfHeight;
 	const FVector Landing = FinalTransform.GetLocation() - FVector::UpVector * Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 	const FBoxSphereBounds Bounds = Boss->GetMesh()->Bounds;
-	// Anchor the lens to the player and the landing mark through the roar. Animated
-	// wings and the boss turning in the air should only steer the gaze, never orbit the eye.
 	const FVector Forward = (Landing - Feet).GetSafeNormal2D();
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
 	const FVector Offset = Definition->ShoulderOffset;
@@ -448,6 +448,40 @@ void AknightRaidIntroDirector::FrameLanding(const FVector& Face, float WalkEnd, 
 	int32 Width = 0, Height = 0;
 	PC->GetViewportSize(Width, Height);
 	const double ShotAspect = FMath::Max(2.39, static_cast<double>(Width) / FMath::Max(Height, 1));
+	if (LandingImpactAt >= 0.f)
+	{
+		const float Start = FMath::Max(WalkEnd - Definition->RoarReframeDuration, LandingImpactAt + Definition->LandingShakeDuration);
+		if (Elapsed >= Start)
+		{
+			if (!bInRoarShot)
+			{
+				const auto* Knight = Cast<ACharacter>(Player);
+				const auto* Mesh = Knight ? Knight->GetMesh() : nullptr;
+				const FVector Head = Mesh && Mesh->DoesSocketExist(Definition->PlayerRoarSocket)
+					? Mesh->GetSocketLocation(Definition->PlayerRoarSocket) : Player->GetPawnViewLocation();
+				LocalPlayerHeadAtReframe = Player->GetActorTransform().InverseTransformPosition(Head);
+				RoarBlendFrom = Camera->GetActorTransform();
+				RoarBlendFromFOV = Camera->GetCameraComponent()->FieldOfView;
+				bInRoarShot = true;
+			}
+			const FVector HeadAnchor = Player->GetActorTransform().TransformPosition(LocalPlayerHeadAtReframe);
+			const FVector& Shift = Definition->RoarEyeOffset;
+			const FVector RoarEye = HeadAnchor + Forward * Shift.X + Right * Shift.Y + FVector::UpVector * Shift.Z;
+			const FVector AimMark = FinalTransform.TransformPositionNoScale(Definition->RoarAimOffset);
+			const float Weight = FMath::SmoothStep(Start, FMath::Max(Start + .1f, WalkEnd), Elapsed);
+			Eye = FMath::Lerp(RoarBlendFrom.GetLocation(), RoarEye, Weight);
+			CollisionOrigin = FMath::Lerp(Pivot, HeadAnchor, Weight);
+			// Blend sightlines at the same subject depth. At full weight the world-space
+			// target and lens are independent of both characters' animated bones.
+			const FVector StartAim = RoarBlendFrom.GetLocation() + RoarBlendFrom.GetRotation().GetForwardVector()
+				* FVector::Dist(RoarBlendFrom.GetLocation(), AimMark);
+			Focus = FMath::Lerp(StartAim, AimMark, Weight);
+			const double Lens = FMath::RadiansToDegrees(2. * FMath::Atan(ShotAspect / 2.39
+				* FMath::Tan(FMath::DegreesToRadians(Definition->RoarShotFOV * .5))));
+			Camera->GetCameraComponent()->SetFieldOfView(FMath::Lerp<double>(RoarBlendFromFOV, Lens, Weight));
+			return;
+		}
+	}
 	const FVector Aim = ((Bounds.Origin - ShoulderEye).GetSafeNormal2D() + (Landing - ShoulderEye).GetSafeNormal2D()).GetSafeNormal2D();
 	const auto Elevation = [&](const FVector& Point, const FVector& Heading)
 	{
@@ -466,25 +500,10 @@ void AknightRaidIntroDirector::FrameLanding(const FVector& Face, float WalkEnd, 
 	const double HalfAngle = (Top - Bottom) * .5 + FMath::DegreesToRadians(3.);
 	const double FramingFOV = FMath::RadiansToDegrees(2. * FMath::Atan(ShotAspect * FMath::Tan(HalfAngle)));
 	const float WideFOV = FMath::Clamp(static_cast<float>(FramingFOV), Definition->ShoulderFOV, 122.f);
-	const float Rise = FMath::SmoothStep(WalkEnd, WalkEnd + Definition->RoarReframeDuration, Elapsed);
 	Eye = ShoulderEye;
 	CollisionOrigin = Pivot;
-	// The roar raises the head far enough to crop the foreground player if we simply
-	// center the muzzle. Reserve room for both silhouettes inside the 2.39 matte.
-	const FVector FaceHeading = (Face - Eye).GetSafeNormal2D();
-	const double FacePitch = Elevation(Face, FaceHeading);
-	const double ShoulderPitch = Elevation(Feet + FVector::UpVector * (1.5 * HalfHeight), FaceHeading);
-	const double Upper = FMath::Max(FacePitch + FMath::DegreesToRadians(5.), ShoulderPitch + FMath::DegreesToRadians(3.));
-	const double Lower = FMath::Min(ShoulderPitch - FMath::DegreesToRadians(3.), FacePitch - FMath::DegreesToRadians(5.));
-	const double LensHalfAngle = FMath::Atan(FMath::Tan(FMath::DegreesToRadians(Definition->FieldOfView * .5)) / ShotAspect);
-	const double RoarHalfAngle = FMath::Max(LensHalfAngle, (Upper - Lower) * .5);
-	const double RoarPitch = FMath::Clamp(FacePitch, Upper - RoarHalfAngle, Lower + RoarHalfAngle);
-	const FRotator RoarLook(FMath::RadiansToDegrees(RoarPitch), FaceHeading.Rotation().Yaw, 0.);
-	const float RoarFOV = FMath::RadiansToDegrees(2. * FMath::Atan(ShotAspect * FMath::Tan(RoarHalfAngle)));
-	const FVector ShoulderFocus = Eye + Look.Vector() * FVector::Dist(Eye, Bounds.Origin);
-	const FVector RoarFocus = Eye + RoarLook.Vector() * FVector::Dist(Eye, Face);
-	Focus = FMath::Lerp(ShoulderFocus, RoarFocus, Rise);
-	Camera->GetCameraComponent()->SetFieldOfView(FMath::Lerp(WideFOV, RoarFOV, Rise));
+	Focus = Eye + Look.Vector() * FVector::Dist(Eye, Bounds.Origin);
+	Camera->GetCameraComponent()->SetFieldOfView(WideFOV);
 }
 
 void AknightRaidIntroDirector::FrameTakeoff(const FVector& Eye, float Weight, float DeltaSeconds)

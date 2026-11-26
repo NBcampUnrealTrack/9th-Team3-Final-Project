@@ -7,8 +7,10 @@
 #include "Input/knightMovePressTracker.h"
 #include "knightGameplayAbility_HeavyAttack.generated.h"
 
+class APlayerController;
 class UAnimMontage;
 class UAudioComponent;
+class UForceFeedbackEffect;
 class UMaterialInterface;
 class UMeshComponent;
 class UNiagaraComponent;
@@ -139,6 +141,13 @@ class KNIGHT_API UknightGameplayAbility_HeavyAttack : public UknightGameplayAbil
 	GENERATED_BODY()
 
 public:
+	/** The release snapshots the full 0..1 range, including quick taps. */
+	bool GetHapticReleaseAlpha(float& OutAlpha) const
+	{
+		OutAlpha = LastReleaseChargeAlpha;
+		return Phase == EPhase::Releasing;
+	}
+
 	bool IsChargedReleaseHit() const
 	{
 		return Phase == EPhase::Releasing && LastReleaseChargeAlpha > 0.f
@@ -642,6 +651,8 @@ private:
 	/** 이번 차지의 풀차지 시간(MaxChargeTime, 켜져 있으면 스탠스 공격 속도로 나눔). 모으는 동안은 스탠스를 바꿀 수 없다(State.Charging). */
 	float GetStanceMaxChargeTime() const;
 	void StartCharge();
+	void UpdateChargeHaptics();
+	void StopChargeHaptics();
 	void StartChargeEffects();
 	void StopChargeEffects();
 	/** (2026-10-28) 차지 유지 루프 사운드. StopChargeEffects가 함께 끈다. */
@@ -670,6 +681,9 @@ private:
 	double TapDeadline = 0.0;
 	double ChargeWaitStartTime = 0.0;
 	FTimerHandle ChargeWaitTimer;
+	FTimerHandle ChargeHapticTimer;
+	TWeakObjectPtr<APlayerController> ChargeHapticController;
+	TWeakObjectPtr<UForceFeedbackEffect> ChargeHoldEffect;
 	float LastReleaseChargeAlpha = 0.f;
 	/** 이번 해방 모션 배속(차지량에 따라 1 ~ FullChargeReleaseRate). 행동 속도에 곱한다. */
 	float ReleaseRateScale = 1.f;

@@ -73,6 +73,15 @@ public:
 	/** Centimetres from the player's feet in shot space (forward, right, up). */
 	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot")) FVector ShoulderOffset = FVector(-355., 145., 78.);
 	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot", ClampMin="30", ClampMax="110")) float ShoulderFOV = 78.f;
+	/** Sample the player's head at the handoff, before idle animation can move the lens. */
+	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot")) FName PlayerRoarSocket = TEXT("head");
+	/** Centimetres from the head in shot space (toward the boss, right, up). */
+	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot", Units="cm")) FVector RoarEyeOffset = FVector(-280., 135., 4.);
+	/** Upper-body composition mark in centimetres from the landed capsule, in boss-facing axes. */
+	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot", Units="cm")) FVector RoarAimOffset = FVector(300., 0., 210.);
+	/** Horizontal field of view for the roar at a 2.39:1 crop. */
+	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot", ClampMin="30", ClampMax="110")) float RoarShotFOV = 78.f;
+	/** Ease into the head-anchored shot before the roar, after the landing impulse has settled. */
 	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot", Units="s", ClampMin="0.1")) float RoarReframeDuration = 1.4f;
 	/** Keep the cinematic key beside the airborne subject when the camera cuts back to the player. */
 	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot")) FVector LandingKeyOffset = FVector(1050., -1100., 750.);

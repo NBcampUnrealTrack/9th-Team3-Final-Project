@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
+#include "KnightCombatHaptics.h"
 #include "knightAnimNotify_GroundImpact.generated.h"
 
 class UCameraShakeBase;
@@ -25,6 +26,10 @@ public:
 	virtual FString GetNotifyName_Implementation() const override;
 
 protected:
+	/** 이 착지 순간에 재생할 패드 진동. 지정한 노티파이에서만 재생한다. */
+	UPROPERTY(EditAnywhere, Category="Haptics")
+	EKnightHapticEvent HapticEvent = EKnightHapticEvent::Count;
+
 	/** 바닥에 닿는 뼈(앞발, 가슴). None이면 메시 위치를 쓴다. */
 	UPROPERTY(EditAnywhere, Category="Ground Impact")
 	FName Bone;

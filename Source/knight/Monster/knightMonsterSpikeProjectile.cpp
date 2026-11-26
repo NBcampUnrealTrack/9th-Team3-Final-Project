@@ -1,5 +1,6 @@
 #include "Monster/knightMonsterSpikeProjectile.h"
 
+#include "Combat/KnightHapticsBridge.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -8,6 +9,7 @@
 #include "Engine/World.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Kismet/GameplayStatics.h"
+#include "KnightCombatHaptics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Camera/CameraShakeBase.h"
 #include "NiagaraComponent.h"
@@ -15,6 +17,17 @@
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterDebug.h"
 #include "knight.h"
+
+void FknightSpikeImpact::ResolveLanding(const UWorld* World, const AActor* Ignore, const FVector& Location, float FallbackZ)
+{
+	// 캐릭터 캡슐 대신 지형을 찾는다. 절벽 밖에서도 가시 연출은 원래 높이까지 이어진다.
+	FHitResult Hit;
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(knightMonsterSpikeGround), false, Ignore);
+	const FVector From(Location.X, Location.Y, Location.Z + 3000.f);
+	const FVector To(Location.X, Location.Y, Location.Z - 5000.f);
+	bHasLandingSurface = World && World->LineTraceSingleByObjectType(Hit, From, To, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+	Landing = bHasLandingSurface ? FVector(Hit.ImpactPoint) : FVector(Location.X, Location.Y, FallbackZ);
+}
 
 namespace knightMonsterSpike
 {
@@ -277,6 +290,10 @@ void AknightMonsterSpikeProjectile::Land()
 	Elapsed = 0.f;
 	Trail->SetVisibility(false);
 	SetActorLocation(Impact.Landing);
+	if (Impact.bPlayBackSpikeHaptic && Impact.bHasLandingSurface)
+	{
+		UKnightHapticsBridge::PlayWorldEvent(Attacker.Get(), EKnightHapticEvent::JanyeolBackSpike);
+	}
 	// 박힌 방향(곡선이면 수직). 가라앉기도 이 방향으로 한다.
 	FallRotation = FallDirection(1.f).ToOrientationQuat();
 	SetActorRotation(FallRotation);

@@ -262,6 +262,7 @@ struct FRun
 	double CameraBaseline = 0., MaxDip = 0., RecoveredHeightError = 0.;
 	int32 Downbeats = 0;
 	int32 RoarFrames = 0, CroppedRoarFrames = 0;
+	double MinRoarPitch = 90., MaxRoarPitch = -90., MaxRoarAimError = 0.;
 	float FirstCroppedRoar = -1.f;
 	bool bDeepInDip = false, bObservedCameraRecovery = false;
 	int32 TurningFrames = 0, SettledSamples = 0;
@@ -498,6 +499,7 @@ struct FRun
 		WorstAimTime = WorstHeadTime = CameraBaseline = MaxDip = RecoveredHeightError = 0.;
 		Downbeats = 0;
 		RoarFrames = CroppedRoarFrames = 0;
+		MinRoarPitch = 90.; MaxRoarPitch = -90.; MaxRoarAimError = 0.;
 		FirstCroppedRoar = -1.f;
 		bDeepInDip = bObservedCameraRecovery = false;
 		TurningFrames = SettledSamples = 0;
@@ -531,7 +533,7 @@ struct FRun
 			const bool bNowDeep = Dip > .5 * Track.LandingShake;
 			if (bNowDeep && !bDeepInDip) ++Downbeats;
 			bDeepInDip = bNowDeep;
-			if (Time > Impact + Track.LandingShakeDuration + .1)
+			if (Time > Impact + Track.LandingShakeDuration + .025 && Time < Roar - Track.RoarReframeDuration)
 			{
 				const double Unshaken = Character->GetActorLocation().Z - HalfHeight + Track.ShoulderOffset.Z;
 				RecoveredHeightError = FMath::Max(RecoveredHeightError, FMath::Abs(EyeZ - Unshaken));
@@ -552,6 +554,13 @@ struct FRun
 			if (AimDot < MinMuzzleAim) { MinMuzzleAim = AimDot; WorstAimTime = Time; }
 			if (Time >= Roar)
 			{
+				const auto* View = Player.GetViewTarget();
+				const FVector ToMark = (Final.TransformPositionNoScale(Track.RoarAimOffset) - View->GetActorLocation()).GetSafeNormal();
+				const double Pitch = View->GetActorRotation().Pitch;
+				MinRoarPitch = FMath::Min(MinRoarPitch, Pitch);
+				MaxRoarPitch = FMath::Max(MaxRoarPitch, Pitch);
+				MaxRoarAimError = FMath::Max(MaxRoarAimError, FMath::RadiansToDegrees(FMath::Acos(
+					FMath::Clamp(ToMark.Dot(View->GetActorForwardVector()), -1., 1.))));
 				int32 Width, Height;
 				Player.GetViewportSize(Width, Height);
 				const double Matte = FMath::Max(0., (Height - Width / 2.39) * .5);
@@ -897,6 +906,27 @@ struct FRun
 			else FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Waiting_%d.png"),Round),true,false);
 			if (Mode == TEXT("LandingCheck") && Round == 1)
 				PC->SetControlRotation(PC->GetControlRotation() + FRotator(0, 12, 0));
+			// Optional repeatable camera mark, independent of the route from a level designer's PlayerStart.
+			if (Mode == TEXT("LandingCheck") && FParse::Param(FCommandLine::Get(), TEXT("BossIntroCameraMark")))
+			{
+				auto* Pawn = CastChecked<ACharacter>(PC->GetPawn());
+				const FVector Center = Trigger->GetActorLocation();
+				const FVector Facing = (Boss->GetActorLocation() - Center).GetSafeNormal2D();
+				const FVector Mark = Center - Facing * 375. + FVector::CrossProduct(FVector::UpVector, Facing) * (Round == 1 ? 75. : 0.);
+				const FRotator Rotation = Facing.Rotation() + FRotator(0., Round == 1 ? 12. : 0., 0.);
+				FCollisionQueryParams Query(SCENE_QUERY_STAT(BossIntroCameraMark), false, Pawn);
+				Query.AddIgnoredActor(Boss.Get());
+				FHitResult Floor;
+				if (!W->LineTraceSingleByChannel(Floor, Mark + FVector(0,0,180), Mark - FVector(0,0,750), ECC_Visibility, Query))
+				{
+					Check(false, TEXT("camera test mark has a walkable arena floor"));
+					return Finish();
+				}
+				Pawn->SetActorRotation(Rotation); PC->SetControlRotation(Rotation);
+				Pawn->SetActorLocation(Floor.ImpactPoint + FVector::UpVector * (Pawn->GetSimpleCollisionHalfHeight() + 2.));
+				Pawn->GetCapsuleComponent()->UpdateOverlaps();
+				Report += TEXT("Camera fixture placed real pawn at measured arena mark; production overlap starts entrance.\n");
+			}
 			if(Mode==TEXT("Regression")&&Round==4){GM->RequestReturnToLobby();++Round;Step=5;return true;}
 			Next=FPlatformTime::Seconds()+45.;Step=21;return true;
 		}
@@ -904,7 +934,7 @@ struct FRun
 		{
 			if(GM->GetBossEntrance())
 			{
-				Check(FVector::Dist2D(PlayerStart,PC->GetPawn()->GetActorLocation())>250.f,TEXT("real character movement from authored start triggered entrance"));
+				Check(FVector::Dist2D(PlayerStart,PC->GetPawn()->GetActorLocation())>250.f,TEXT("player capsule entered the real entrance trigger"));
 				Check(!Boss->IsHidden()&&!Boss->GetActorEnableCollision()&&!Boss->IsTargetable()&&PC->GetViewTarget()!=PC->GetPawn(),TEXT("boss visible from cinematic camera while combat remains disabled"));
 				Check(!GM->TryStartBossEntrance(Trigger.Get(),Cast<AknightCharacter>(PC->GetPawn())),TEXT("duplicate entry cannot restart active intro"));
 				Step=22;
@@ -1155,6 +1185,10 @@ struct FRun
 						FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(MinMuzzleAim, -1., 1.))), WorstAimTime, WorstHeadTime, Downbeats, MaxDip, RecoveredHeightError);
 					Check(MinMuzzleAim >= FMath::Cos(FMath::DegreesToRadians(30.)), TEXT("posed upper muzzle aims within 30 degrees of the player while planting and roaring"));
 					Report += FString::Printf(TEXT("Roar composition frames=%d cropped=%d first_cropped_time=%.3fs\n"), RoarFrames, CroppedRoarFrames, FirstCroppedRoar);
+					Report += FString::Printf(TEXT("Roar pitch range %.4f to %.4f deg, maximum upper-body sightline error %.4f deg\n"), MinRoarPitch, MaxRoarPitch, MaxRoarAimError);
+					Check(PC->GetPawn<ACharacter>()->GetMesh()->DoesSocketExist(Track.PlayerRoarSocket) &&
+						RoarFrames > 1 && MaxRoarPitch - MinRoarPitch < .1 && MaxRoarAimError < .1,
+						TEXT("roar uses available player head socket and holds the landed upper-body sightline"));
 					Check(RoarFrames > 1 && CroppedRoarFrames == 0, TEXT("player upper torso and animated head stay together inside the matte throughout the roar"));
 					Check(Downbeats == 1 && FMath::Abs(MaxDip - GM->GetRaidDefinition()->Entrance->LandingShake) <= 2. && bObservedCameraRecovery && RecoveredHeightError < 2.,
 						TEXT("landing camera makes one measured dip then recovers its shoulder height"));

@@ -273,7 +273,7 @@ void UknightGameplayAbility_MonsterWindLeap::OnImpact()
 	{
 		UknightGameplayAbility_MonsterRockThrow::StopRockWarning(GetWorld(), RockWarningId);
 		FormingRock.Reset();
-		if (RockThrow->LaunchRock(*Monster, *Rock, RockAimPoint))
+		if (RockThrow->LaunchRock(*Monster, *Rock, RockAimPoint, *this))
 		{
 			UE_LOG(LogknightAI, Log, TEXT("%s: %s launches %s at %s."), *Monster->GetName(), *GetName(), *Rock->GetName(), *RockAimPoint.ToCompactString());
 		}
