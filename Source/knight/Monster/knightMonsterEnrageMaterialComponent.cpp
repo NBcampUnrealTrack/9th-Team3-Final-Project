@@ -3,6 +3,9 @@
 #include "AbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "AnimationRuntime.h"
+#include "Engine/SkeletalMeshSocket.h"
+#include "Engine/SkinnedAsset.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Monster/knightMonsterCharacterBase.h"
@@ -15,6 +18,9 @@ namespace knightEnrageMaterial
 	const FName SpreadOrigin(TEXT("SpreadOrigin"));
 	const FName SpreadRadius(TEXT("SpreadRadius"));
 	const FName SpreadInvert(TEXT("SpreadInvert"));
+	const FName SpreadOriginLocal(TEXT("SpreadOriginLocal"));
+	const FName SpreadMaxLocal(TEXT("SpreadMaxLocal"));
+	const FName SpreadProgress(TEXT("SpreadProgress"));
 }
 
 UknightMonsterEnrageMaterialComponent::UknightMonsterEnrageMaterialComponent()
@@ -39,6 +45,7 @@ void UknightMonsterEnrageMaterialComponent::Initialize()
 	{
 		return;
 	}
+	CacheLocalSpread(*Mesh);
 	Progress = 0.f;
 	Apply();
 	EnragedHandle = ASC->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Enraged, EGameplayTagEventType::NewOrRemoved)
@@ -198,6 +205,57 @@ void UknightMonsterEnrageMaterialComponent::Apply()
 	const float Eased = FMath::SmoothStep(0.f, 1.f, Progress);
 	Material->SetScalarParameterValue(knightEnrageMaterial::SpreadRadius, Eased * Settings.MaxRadius);
 	Material->SetScalarParameterValue(knightEnrageMaterial::SpreadInvert, Phase == EPhase::Exiting ? 1.f : 0.f);
+	// 비늘 단위 전환: 진행도(0 ~ 1)만 넘기고, 칸별 지연·노이즈 여유는 머티리얼이 최대 거리에 더해 끝에서 모든 칸이 바뀌게 한다.
+	Material->SetVectorParameterValue(knightEnrageMaterial::SpreadOriginLocal, FLinearColor(OriginLocal));
+	Material->SetScalarParameterValue(knightEnrageMaterial::SpreadMaxLocal, MaxLocalDistance);
+	Material->SetScalarParameterValue(knightEnrageMaterial::SpreadProgress, Eased);
+}
+
+void UknightMonsterEnrageMaterialComponent::CacheLocalSpread(const USkeletalMeshComponent& Mesh)
+{
+	// 비늘 칸은 머티리얼의 PreSkinnedPosition(기본 자세, 메시 로컬)에서 나눈다. 자세가 바뀌어도 칸과 번지는 순서가 몸에 붙어 있게,
+	// 시작점과 거리도 같은 좌표로 구한다. 날개를 접어 가슴에 붙여도 날개 끝은 기본 자세 거리대로 늦게 바뀐다.
+	const USkinnedAsset* const Asset = Mesh.GetSkinnedAsset();
+	if (!Asset)
+	{
+		return;
+	}
+	const FReferenceSkeleton& RefSkeleton = Asset->GetRefSkeleton();
+	TArray<FTransform> ComponentSpace;
+	FAnimationRuntime::FillUpComponentSpaceTransforms(RefSkeleton, RefSkeleton.GetRefBonePose(), ComponentSpace);
+
+	OriginLocal = FVector::ZeroVector;
+	if (const USkeletalMeshSocket* const Socket = Asset->FindSocket(Settings.OriginSocket))
+	{
+		const int32 Bone = RefSkeleton.FindBoneIndex(Socket->BoneName);
+		if (ComponentSpace.IsValidIndex(Bone))
+		{
+			OriginLocal = (Socket->GetSocketLocalTransform() * ComponentSpace[Bone]).GetLocation();
+		}
+	}
+	else
+	{
+		const int32 Bone = RefSkeleton.FindBoneIndex(Settings.OriginSocket);
+		if (ComponentSpace.IsValidIndex(Bone))
+		{
+			OriginLocal = ComponentSpace[Bone].GetLocation();
+		}
+	}
+
+	// 뼈는 피부 안쪽에 있어서 날개막·꼬리 끝 피부가 조금 더 멀다. 메시 경계 상자 모서리까지 거리를 넘지 않는 선에서 여유를 둔다.
+	float MaxBone = 0.f;
+	for (const FTransform& Transform : ComponentSpace)
+	{
+		MaxBone = FMath::Max(MaxBone, static_cast<float>(FVector::Dist(Transform.GetLocation(), OriginLocal)));
+	}
+	const FBox Box = Asset->GetBounds().GetBox();
+	float MaxCorner = 0.f;
+	for (int32 Corner = 0; Corner < 8; ++Corner)
+	{
+		const FVector Point((Corner & 1) ? Box.Max.X : Box.Min.X, (Corner & 2) ? Box.Max.Y : Box.Min.Y, (Corner & 4) ? Box.Max.Z : Box.Min.Z);
+		MaxCorner = FMath::Max(MaxCorner, static_cast<float>(FVector::Dist(Point, OriginLocal)));
+	}
+	MaxLocalDistance = MaxCorner > 0.f ? FMath::Min(MaxBone * 1.1f, MaxCorner) : MaxBone * 1.1f;
 }
 
 void UknightMonsterEnrageMaterialComponent::StartEffects(bool bEnter)

@@ -7,6 +7,8 @@
 #include "Interfaces/InteractableInterface.h"
 #include "Kismet/GameplayStatics.h"
 #include "NativeGameplayTags.h"
+#include "GameFramework/Pawn.h"
+#include "Raid/knightRaidGameMode.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
 
@@ -78,6 +80,18 @@ void UknightGameplayAbility_Interact::ActivateAbility(const FGameplayAbilitySpec
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 	bDone = false;
 	AActor* const Avatar = GetAvatarActorFromActorInfo();
+	APawn* const Player = Cast<APawn>(Avatar);
+	if (auto* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>();
+		Raid && Raid->GetAvailableUltimateInteraction(Player) != EknightUltimateInteraction::None)
+	{
+		const bool bAccepted = CommitAbility(Handle, ActorInfo, ActivationInfo) && Raid->TryRequestUltimateInteraction(Player);
+		if (bAccepted && InteractSound)
+		{
+			UGameplayStatics::PlaySoundAtLocation(this, InteractSound, Avatar->GetActorLocation(), InteractSoundVolume);
+		}
+		Finish(!bAccepted);
+		return;
+	}
 	AActor* const Found = FindBestInteractable(Avatar, InteractRadius, MaxInteractAngle);
 	if (!Found || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{

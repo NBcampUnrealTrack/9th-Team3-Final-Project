@@ -402,61 +402,80 @@ namespace knightMonsterCheats
 	}
 
 	static void FinalUltimateCommand(const TArray<FString>& Args, UWorld* World)
+{
+	TArray<AknightMonsterCharacterBase*> Monsters;
+	const bool bNamed = Args.IsValidIndex(0) && !Args[0].Equals(TEXT("all"), ESearchCase::IgnoreCase);
+	if (bNamed)
 	{
-		TArray<AknightMonsterCharacterBase*> Monsters;
-		const bool bNamed = Args.IsValidIndex(0) && !Args[0].Equals(TEXT("all"), ESearchCase::IgnoreCase);
-		if (bNamed)
+		for (TActorIterator<AknightMonsterCharacterBase> It(World); It; ++It)
 		{
-			// 전투 피드백 튜닝 탭은 고른 몬스터의 이름을 넘긴다.
-			for (TActorIterator<AknightMonsterCharacterBase> It(World); It; ++It)
+			if (IsAlive(*It) && It->GetName().Equals(Args[0], ESearchCase::IgnoreCase))
 			{
-				if (IsAlive(*It) && It->GetName().Equals(Args[0], ESearchCase::IgnoreCase)) Monsters.Add(*It);
-			}
-		}
-		else
-		{
-			GatherTargets(World, Args, Monsters);
-		}
-		if (Monsters.IsEmpty())
-		{
-			UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: no live target%s"), bNamed ? *FString::Printf(TEXT(" named %s"), *Args[0]) : TEXT(""));
-			return;
-		}
-		for (AknightMonsterCharacterBase* const Monster : Monsters)
-		{
-			UAbilitySystemComponent* const ASC = Monster->GetAbilitySystemComponent();
-			if (!ASC || !Monster->HasAuthority()) continue;
-			const EknightFinalUltimatePhase Before = Monster->GetFinalUltimatePhase();
-			if (Before != EknightFinalUltimatePhase::Disabled)
-			{
-				UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: %s is already %s"), *Monster->GetName(), *UEnum::GetValueAsString(Before));
-				continue;
-			}
-			const TSubclassOf<UGameplayAbility> Class = FindFinalUltimateClass(*Monster);
-			if (!Class)
-			{
-				UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: %s has no final ultimate"), *Monster->GetName());
-				continue;
-			}
-			if (!ASC->FindAbilitySpecFromClass(Class))
-			{
-				ASC->GiveAbility(FGameplayAbilitySpec(Class, 1));
-				UE_LOG(LogknightDev, Display, TEXT("knight.Monster.FinalUltimate: gave %s to %s (not registered on the asset yet)"), *Class->GetName(), *Monster->GetName());
-			}
-			// 실제 흐름과 같이 남은 체력을 피해로 줘서 체력 0 → 궁극기로 넘어가게 한다.
-			ApplyAttributeDelta(ASC, UknightCoreAttributeSet::GetDamageAttribute(),
-				GetAttribute(ASC, UknightCoreAttributeSet::GetHealthAttribute()) + 1.f, GetPlayerPawn(World));
-			const EknightFinalUltimatePhase After = Monster->GetFinalUltimatePhase();
-			if (After == EknightFinalUltimatePhase::Disabled)
-			{
-				UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: %s did not enter the final ultimate (only a hard quest boss enters it at 0 health; boss entrance still playing?)."), *Monster->GetName());
-			}
-			else
-			{
-				UE_LOG(LogknightDev, Display, TEXT("knight.Monster.FinalUltimate: %s %s"), *Monster->GetName(), *UEnum::GetValueAsString(After));
+				Monsters.Add(*It);
 			}
 		}
 	}
+	else
+	{
+		GatherTargets(World, Args, Monsters);
+	}
+
+	if (Monsters.IsEmpty())
+	{
+		UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: no live target%s"),
+			bNamed ? *FString::Printf(TEXT(" named %s"), *Args[0]) : TEXT(""));
+		return;
+	}
+
+	for (AknightMonsterCharacterBase* const Monster : Monsters)
+	{
+		UAbilitySystemComponent* const ASC = Monster->GetAbilitySystemComponent();
+		if (!ASC || !Monster->HasAuthority() || !Monster->IsTargetable())
+		{
+			continue;
+		}
+
+		const EknightFinalUltimatePhase Before = Monster->GetFinalUltimatePhase();
+		if (Before != EknightFinalUltimatePhase::Disabled)
+		{
+			UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: %s is already %s"),
+				*Monster->GetName(), *UEnum::GetValueAsString(Before));
+			continue;
+		}
+
+		const TSubclassOf<UGameplayAbility> Class = FindFinalUltimateClass(*Monster);
+		if (!Class)
+		{
+			UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: %s has no final ultimate"),
+				*Monster->GetName());
+			continue;
+		}
+
+		if (!ASC->FindAbilitySpecFromClass(Class))
+		{
+			ASC->GiveAbility(FGameplayAbilitySpec(Class, 1));
+			UE_LOG(LogknightDev, Display, TEXT("knight.Monster.FinalUltimate: gave %s to %s"),
+				*Class->GetName(), *Monster->GetName());
+		}
+
+		// Apply lethal damage once. The raid and its camera handle the ultimate intro.
+		ApplyAttributeDelta(ASC, UknightCoreAttributeSet::GetDamageAttribute(),
+			GetAttribute(ASC, UknightCoreAttributeSet::GetHealthAttribute()) + 1.f, GetPlayerPawn(World));
+
+		const EknightFinalUltimatePhase After = Monster->GetFinalUltimatePhase();
+		if (After == EknightFinalUltimatePhase::Disabled)
+		{
+			UE_LOG(LogknightDev, Warning,
+				TEXT("knight.Monster.FinalUltimate: %s did not enter the final ultimate (requires an active Hard quest boss)."),
+				*Monster->GetName());
+		}
+		else
+		{
+			UE_LOG(LogknightDev, Display, TEXT("knight.Monster.FinalUltimate: %s %s"),
+				*Monster->GetName(), *UEnum::GetValueAsString(After));
+		}
+	}
+}
 
 	// knight.Monster.Enrage / Exhaust / PoiseBreak
 

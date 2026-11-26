@@ -1,0 +1,6 @@
+Command line: D:\Unreal\UE_5.8\Engine\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.dll knightEditor Win64 Development -Project=D:/Unproject/knight/knight.uproject -WaitMutex -NoHotReloadFromIDE -NoUBA -MaxParallelActions=4 -log=D:/Unproject/KnightValidation/FinalUltimateIntegration_20261126/Build_Final.log
+[  0.952]  +1.709 knightEditor Win64 Development
+Result: Succeeded
+Total execution time: 42.87 seconds
+Fixture rebuild Result: Succeeded
+Fixture rebuild Total execution time: 14.68 seconds

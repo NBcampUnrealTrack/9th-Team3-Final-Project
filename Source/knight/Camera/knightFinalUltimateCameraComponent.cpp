@@ -1,6 +1,7 @@
 #include "Camera/knightFinalUltimateCameraComponent.h"
 
 #include "AbilitySystemComponent.h"
+#include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -16,7 +17,8 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Raid/knightRaidGameState.h"
-#include "TimerManager.h"
+#include "Raid/knightRaidGameMode.h"
+#include "System/knightGameplayTags.h"
 #include "knight.h"
 
 namespace
@@ -158,6 +160,8 @@ void UknightFinalUltimateCameraComponent::BeginPlay()
 		BindMonster(*It);
 	}
 	ActorSpawnedHandle = World->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateUObject(this, &ThisClass::HandleActorSpawned));
+	if (auto* Raid = World->GetAuthGameMode<AknightRaidGameMode>())
+		Raid->OnUltimateRoundChanged.AddUniqueDynamic(this, &ThisClass::HandleRoundChanged);
 }
 
 void UknightFinalUltimateCameraComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -165,6 +169,8 @@ void UknightFinalUltimateCameraComponent::EndPlay(const EEndPlayReason::Type End
 	EndSession(0.05f, TEXT("end play"));
 	EndShot(0.f);
 	UWorld* const World = GetWorld();
+	if (auto* Raid = World ? World->GetAuthGameMode<AknightRaidGameMode>() : nullptr)
+		Raid->OnUltimateRoundChanged.RemoveDynamic(this, &ThisClass::HandleRoundChanged);
 	if (ShotCamera)
 	{
 		APlayerController* const PC = GetLocalController();
@@ -221,33 +227,24 @@ void UknightFinalUltimateCameraComponent::HandleFinalUltimateChanged(AknightMons
 	switch (Phase)
 	{
 	case EknightFinalUltimatePhase::Preparing:
-		if (!bSession)
+		if (const auto* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>();
+			Raid && Raid->GetUltimateBoss() == Monster && !bSession)
 		{
-			BeginSession(*Monster, true);
+			BeginSession(*Monster);
+			bPatternActive = false;
+			bIntroPending = true;
+			TryStartIntro();
 		}
 		break;
 	case EknightFinalUltimatePhase::Active:
 		if (Round == 0)
 		{
-			if (bThisBoss)
+			if (!bSession) BeginSession(*Monster);
+			if (Boss.Get() == Monster)
 			{
-				bWaitingToStartUltimate = false;
 				bPatternActive = true;
-				if (!UltimateAbility.IsValid())
-				{
-					BindUltimateAbility(*Monster);
-				}
-				UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: active %s (from preparing)"), *Monster->GetName());
-				UpdateTickEnabled();
+				ApplyBeat(NAME_None);
 			}
-			else if (!bSession)
-			{
-				BeginSession(*Monster, false);
-			}
-		}
-		else if (bThisBoss)
-		{
-			UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: round %d"), Round);
 		}
 		break;
 	case EknightFinalUltimatePhase::ExecutionReady:
@@ -288,31 +285,63 @@ void UknightFinalUltimateCameraComponent::HandleFinalUltimateChanged(AknightMons
 	}
 }
 
-void UknightFinalUltimateCameraComponent::BeginSession(AknightMonsterCharacterBase& Monster, bool bFromPreparing)
+void UknightFinalUltimateCameraComponent::BeginSession(AknightMonsterCharacterBase& Monster)
 {
 	Boss = &Monster;
 	bSession = true;
-	bPatternActive = !bFromPreparing;
-	bWaitingToStartUltimate = bFromPreparing;
+	bPatternActive = true;
 	BindUltimateAbility(Monster);
-	UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: start %s (%s), profile %s (ability %s)"), *Monster.GetName(),
-		bFromPreparing ? TEXT("preparing") : TEXT("active"), *ProfileName.ToString(), *GetNameSafe(UltimateAbility.Get()));
-	// 발동 직후에는 Base. 어빌리티가 곧바로 첫 단계를 알리면 그 구도로 바뀐다.
-	ApplyBeat(NAME_None);
-	bool bStartedIntro = false;
-	if (Profile && Profile->IntroSeconds > 0.f)
+	UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: start %s, profile %s (ability %s)"), *Monster.GetName(),
+		*ProfileName.ToString(), *GetNameSafe(UltimateAbility.Get()));
+	UpdateTickEnabled();
+}
+
+void UknightFinalUltimateCameraComponent::HandleRoundChanged(AknightMonsterCharacterBase* Monster, int32 Round)
+{
+	if (bPatternActive && Boss.Get() == Monster)
+		UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: round %d"), Round);
+}
+
+void UknightFinalUltimateCameraComponent::SetIntroProtection(bool bProtected)
+{
+	if (bIntroProtected == bProtected) return;
+	bIntroProtected = bProtected;
+	if (auto* ASC = GetOwner()->FindComponentByClass<UknightAbilitySystemComponent>())
 	{
-		bStartedIntro = StartShot(Boss.Get(), Profile->Intro, Profile->IntroSeconds, FName(TEXT("Intro")), false);
-	}
-	if (bWaitingToStartUltimate && !bStartedIntro)
-	{
-		// 발동 컷을 생략했거나 다른 카메라가 시점을 갖고 있으면 Preparing에 묶이지 않도록 다음 틱에 StartFinalUltimate를 알린다.
-		if (UWorld* const World = GetWorld())
+		if (bProtected)
 		{
-			World->GetTimerManager().SetTimerForNextTick(this, &ThisClass::NotifyPreparedUltimateReady);
+			ASC->AddLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+		}
+		else
+		{
+			ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Invulnerable);
 		}
 	}
-	UpdateTickEnabled();
+}
+
+void UknightFinalUltimateCameraComponent::TryStartIntro()
+{
+	const auto* PC = GetLocalController();
+	if (!PC || PC->GetViewTarget() != PC->GetPawn() || PC->IsMoveInputIgnored() || PC->IsLookInputIgnored()) return;
+	if (Profile && Profile->IntroSeconds > 0.f && StartShot(Boss.Get(), Profile->Intro, Profile->IntroSeconds, TEXT("UltimateIntro"), false))
+		SetIntroProtection(true);
+	else
+		FinishIntro();
+}
+
+void UknightFinalUltimateCameraComponent::FinishIntro()
+{
+	bIntroPending = false;
+	// Return the actual view target before dispatching the first attack.
+	EndShot(0.f);
+	SetIntroProtection(false);
+	if (auto* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>())
+	{
+		const auto* PC = GetLocalController();
+		UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: intro restored view=%d move=%d look=%d"),
+			PC && PC->GetViewTarget() == PC->GetPawn(), PC && !PC->IsMoveInputIgnored(), PC && !PC->IsLookInputIgnored());
+		Raid->NotifyUltimateIntroFinished(Boss.Get());
+	}
 }
 
 void UknightFinalUltimateCameraComponent::EndSession(float BlendTime, const TCHAR* Reason)
@@ -321,8 +350,9 @@ void UknightFinalUltimateCameraComponent::EndSession(float BlendTime, const TCHA
 	{
 		return;
 	}
-	bWaitingToStartUltimate = false;
 	UnbindUltimateAbility();
+	bIntroPending = false;
+	SetIntroProtection(false);
 	if (bShotActive && !bExternalShot)
 	{
 		EndShot(Shot.BlendOut);
@@ -340,25 +370,6 @@ void UknightFinalUltimateCameraComponent::EndSession(float BlendTime, const TCHA
 	ProfileName = NAME_None;
 	BeatName = NAME_None;
 	UpdateTickEnabled();
-}
-
-void UknightFinalUltimateCameraComponent::NotifyPreparedUltimateReady()
-{
-	if (!bWaitingToStartUltimate)
-	{
-		return;
-	}
-	bWaitingToStartUltimate = false;
-	AknightMonsterCharacterBase* const TargetBoss = Boss.Get();
-	if (!TargetBoss || TargetBoss->IsDead())
-	{
-		return;
-	}
-	if (TargetBoss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Preparing)
-	{
-		const bool bStarted = TargetBoss->StartFinalUltimate();
-		UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: StartFinalUltimate on %s (ok=%d)"), *TargetBoss->GetName(), bStarted ? 1 : 0);
-	}
 }
 
 void UknightFinalUltimateCameraComponent::BindUltimateAbility(AknightMonsterCharacterBase& Monster)
@@ -400,23 +411,6 @@ void UknightFinalUltimateCameraComponent::BindUltimateAbility(AknightMonsterChar
 		}
 		UltimateAbility = Instance;
 		return;
-	}
-	// 아직 궁극기 어빌리티가 부여되지 않았더라도 보스 이름으로 발동 컷 프로필을 먼저 맞춰 둔다.
-	const FString ClassName = Monster.GetClass()->GetName();
-	if (ClassName.Contains(TEXT("Janyeol")))
-	{
-		Profile = &Janyeol;
-		ProfileName = TEXT("Janyeol");
-	}
-	else if (ClassName.Contains(TEXT("Janhyang")))
-	{
-		Profile = &Janhyang;
-		ProfileName = TEXT("Janhyang");
-	}
-	else if (ClassName.Contains(TEXT("Heukgwan")))
-	{
-		Profile = &Heukgwan;
-		ProfileName = TEXT("Heukgwan");
 	}
 }
 
@@ -643,11 +637,6 @@ void UknightFinalUltimateCameraComponent::EndShot(float BlendOut)
 	}
 	bViewOnShot = false;
 	UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: shot end (blend %.2fs)"), BlendOut);
-	// 발동 컷 종료로 카메라·조작을 플레이어에게 돌려준 직후, Preparing 대기 중인 보스에 최후 궁극기 시작을 알린다.
-	if (bWaitingToStartUltimate)
-	{
-		NotifyPreparedUltimateReady();
-	}
 	UpdateTickEnabled();
 }
 
@@ -735,9 +724,14 @@ void UknightFinalUltimateCameraComponent::TickComponent(float DeltaTime, ELevelT
 			UpdateShotCamera(DeltaTime, false);
 			if (World->GetTimeSeconds() >= ShotEndTime)
 			{
-				EndShot(Shot.BlendOut);
+				if (bIntroPending) FinishIntro();
+				else EndShot(Shot.BlendOut);
 			}
 		}
+	}
+	else if (bIntroPending)
+	{
+		TryStartIntro();
 	}
 	DrawDebug();
 	UpdateTickEnabled();
@@ -790,6 +784,18 @@ void UknightFinalUltimateCameraComponent::SetInputBlocked(bool bBlocked)
 		return;
 	}
 	bInputBlocked = bBlocked;
+	if (auto* ASC = GetOwner()->FindComponentByClass<UknightAbilitySystemComponent>())
+	{
+		if (bBlocked)
+		{
+			ASC->ClearAbilityInput();
+			ASC->AddLooseGameplayTag(knightGameplayTags::State_InputBlocked);
+		}
+		else
+		{
+			ASC->RemoveLooseGameplayTag(knightGameplayTags::State_InputBlocked);
+		}
+	}
 	if (APlayerController* const PC = GetLocalController())
 	{
 		PC->SetIgnoreMoveInput(bBlocked);

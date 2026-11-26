@@ -20,8 +20,19 @@ float AknightRaidGameState::GetElapsedRaidTime() const
 	{
 		return 0.f;
 	}
-	const double End = RaidClockStopTime >= 0.0 ? RaidClockStopTime : GetWorld()->GetTimeSeconds();
-	return static_cast<float>(End - RaidClockStartTime);
+	return static_cast<float>(GetRaidClockEndTime() - RaidClockStartTime);
+}
+
+float AknightRaidGameState::GetRecordedRaidTime() const
+{
+	if (RaidClockStartTime < 0.0 || !GetWorld()) return 0.f;
+	const double End = RaidRecordPausedAt >= 0.0 ? RaidRecordPausedAt : GetRaidClockEndTime();
+	return static_cast<float>(FMath::Max(0.0, End - RaidClockStartTime - RaidRecordExcludedTime));
+}
+
+double AknightRaidGameState::GetRaidClockEndTime() const
+{
+	return RaidClockStopTime >= 0.0 ? RaidClockStopTime : GetWorld()->GetTimeSeconds();
 }
 
 float AknightRaidGameState::GetRemainingRaidTime() const
@@ -49,6 +60,23 @@ void AknightRaidGameState::StartRaidClock()
 {
 	RaidClockStartTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	RaidClockStopTime = -1.0;
+	RaidRecordPausedAt = -1.0;
+	RaidRecordExcludedTime = 0.0;
+}
+
+void AknightRaidGameState::SetRaidRecordPaused(bool bPaused)
+{
+	if (RaidClockStartTime < 0.0 || RaidClockStopTime >= 0.0 || !GetWorld()) return;
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (bPaused && RaidRecordPausedAt < 0.0)
+	{
+		RaidRecordPausedAt = Now;
+	}
+	else if (!bPaused && RaidRecordPausedAt >= 0.0)
+	{
+		RaidRecordExcludedTime += Now - RaidRecordPausedAt;
+		RaidRecordPausedAt = -1.0;
+	}
 }
 
 void AknightRaidGameState::StopRaidClock()

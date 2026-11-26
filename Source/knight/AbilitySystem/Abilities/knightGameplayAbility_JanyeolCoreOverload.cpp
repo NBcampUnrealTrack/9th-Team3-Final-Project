@@ -22,7 +22,6 @@
 namespace
 {
 	constexpr float RingReach = 4000.f;
-	constexpr float CoreReach = 550.f;
 	constexpr float RingWarning = 0.7f;
 
 	bool FindFloor(AknightMonsterCharacterBase& Boss, const FVector& At, FVector& Out)
@@ -106,14 +105,14 @@ void UknightGameplayAbility_JanyeolCoreOverload::SetStage(EknightCoreOverloadSta
 
 void UknightGameplayAbility_JanyeolCoreOverload::StartRound()
 {
-	++Round;
-	Ring = 0;
-	FireCount = 0;
-	if (!Boss->StartFinalUltimateRound(Round))
+	if (!CanContinue() || Round >= RoundCount)
 	{
 		K2_EndAbility();
 		return;
 	}
+	++Round;
+	Ring = 0;
+	FireCount = 0;
 	JumpStart = Boss->GetActorLocation();
 	APawn* Player = GetWorld()->GetFirstPlayerController() ? GetWorld()->GetFirstPlayerController()->GetPawn() : nullptr;
 	ApproachYaw = Player ? (Player->GetActorLocation() - Center).Rotation().Yaw : Boss->GetActorRotation().Yaw;
@@ -124,6 +123,7 @@ void UknightGameplayAbility_JanyeolCoreOverload::StartRound()
 	PlayingMontage = BodyDropMontage.LoadSynchronous();
 	Boss->PlayAnimMontage(PlayingMontage);
 	SetStage(EknightCoreOverloadStage::BodyDrop);
+	if (IsActive() && (!Boss.IsValid() || !Boss->StartFinalUltimateRound(Round))) K2_EndAbility();
 }
 
 void UknightGameplayAbility_JanyeolCoreOverload::Step()
@@ -287,10 +287,15 @@ bool UknightGameplayAbility_JanyeolCoreOverload::CanStabCore(APawn* Player, int3
 
 bool UknightGameplayAbility_JanyeolCoreOverload::ConfirmCoreStab(APawn* Player, int32 ExpectedRound)
 {
-	if (!CanStabCore(Player, ExpectedRound)) return false;
-	if (Round == 3)
+	return CanStabCore(Player, ExpectedRound) && ApplyCoreStab(Player, ExpectedRound);
+}
+
+bool UknightGameplayAbility_JanyeolCoreOverload::ApplyCoreStab(APawn* Player, int32 ExpectedRound)
+{
+	if (!IsValid(Player) || !CanContinue() || Stage != EknightCoreOverloadStage::CoreExposed || Round != ExpectedRound) return false;
+	if (Round == RoundCount)
 	{
-		// The third core stab starts execution directly. The sequence owner calls CompleteFinalExecution.
+		// The third core stab starts execution directly. Its cut finishes through the raid request ID.
 		const bool bStarted = Boss->BeginFinalExecution(true);
 		if (IsActive()) K2_EndAbility();
 		return bStarted;

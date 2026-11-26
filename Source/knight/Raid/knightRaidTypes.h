@@ -6,6 +6,14 @@
 #include "knightInventoryTypes.h"
 #include "knightRaidTypes.generated.h"
 
+UENUM(BlueprintType)
+enum class EknightUltimateInteraction : uint8
+{
+	None,
+	CoreStab,
+	Execution
+};
+
 namespace knightRaidTime
 {
 	/**
