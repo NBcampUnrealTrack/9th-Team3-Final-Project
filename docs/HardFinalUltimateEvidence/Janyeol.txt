@@ -1,0 +1,143 @@
+[2026.11.26-04.59.46:063][  1]LogTemp: Display: FinalUltimateEntryCheck PASS fresh isolated save selected
+[2026.11.26-04.59.46:104][  1]LogTemp: Display: FinalUltimateEntryCheck PASS opens the lobby
+[2026.11.26-04.59.53:778][  4]LogTemp: Display: FinalUltimateEntryCheck PASS quest accepted by the lobby travel path
+[2026.11.26-04.59.53:900][  4]Logknight: Quest run started quest=Quest_0001 stage=Stage_0001 boss=Janyeol difficulty=0 run=4E42C7D741E0FDA26DD29E9CB09AA8A2
+[2026.11.26-05.00.23:209][ 44]LogTemp: Display: FinalUltimateEntryCheck PASS normal and hard travel use the same map with distinct accepted difficulty
+[2026.11.26-05.00.23:209][ 44]LogTemp: Display: FinalUltimateEntryCheck PASS active raid target is alive
+[2026.11.26-05.00.23:209][ 44]LogTemp: Display: FinalUltimateEntryCheck PASS non-lethal call cannot start final ultimate
+[2026.11.26-05.00.25:861][ 44]Logknight: Raid settled run=4E42C7D741E0FDA26DD29E9CB09AA8A2 quest=Quest_0001 slot=FinalUltimate items=4 money=1000 sockets=1
+[2026.11.26-05.00.25:861][ 44]Logknight: Raid phase EknightRaidPhase::Explore -> EknightRaidPhase::Success
+[2026.11.26-05.00.25:861][ 44]LogTemp: Display: FinalUltimateEntryCheck PASS gameplay effect takes the boss to zero health
+[2026.11.26-05.00.25:861][ 44]LogTemp: Display: FinalUltimateEntryCheck PASS normal lethal damage runs the original boss death
+[2026.11.26-05.00.26:273][ 46]LogTemp: Display: FinalUltimateEntryCheck PASS normal death settles the actual normal quest result
+[2026.11.26-05.00.26:273][ 46]LogTemp: Display: FinalUltimateEntryCheck PASS normal clear saves completion and pays the reported gold
+[2026.11.26-05.00.26:273][ 46]Logknight: Raid phase EknightRaidPhase::Success -> EknightRaidPhase::Returning
+[2026.11.26-05.00.33:884][ 48]LogTemp: Display: FinalUltimateEntryCheck PASS quest accepted by the lobby travel path
+[2026.11.26-05.00.34:007][ 49]Logknight: Quest run started quest=Quest_Janyeol_Hard stage=Stage_0001 boss=Janyeol difficulty=1 run=8083695443E7B23941553A8B9DA8D3AC
+[2026.11.26-05.01.01:450][ 59]LogTemp: Display: FinalUltimateEntryCheck PASS normal and hard travel use the same map with distinct accepted difficulty
+[2026.11.26-05.01.01:450][ 59]LogTemp: Display: FinalUltimateEntryCheck PASS active raid target is alive
+[2026.11.26-05.01.01:450][ 59]LogTemp: Display: FinalUltimateEntryCheck PASS non-lethal call cannot start final ultimate
+[2026.11.26-05.01.01:454][ 59]LogknightCamera: final ultimate camera: start BP_Janyeol_C_1, profile Janyeol (ability knightGameplayAbility_JanyeolCoreOverload_0)
+[2026.11.26-05.01.01:454][ 59]LogTemp: Display: FinalUltimateEntryCheck PASS gameplay effect takes the boss to zero health
+[2026.11.26-05.01.01:454][ 59]LogTemp: Display: FinalUltimateEntryCheck PASS hard lethal damage enters protected preparation
+[2026.11.26-05.01.01:454][ 59]LogTemp: Display: FinalUltimateEntryCheck PASS duplicate game mode calls consume lethal damage
+[2026.11.26-05.01.01:454][ 59]LogTemp: Display: FinalUltimateEntryCheck PASS repeated attribute zero signal does not enter the original death path
+[2026.11.26-05.01.01:454][ 60]LogTemp: Display: FinalUltimateEntryCheck PASS out-of-order execution callback is rejected
+[2026.11.26-05.01.01:977][ 60]LogTemp: Display: FinalUltimateEntryCheck PASS actual intro shot owns the camera and input while the attack waits
+[2026.11.26-05.01.01:977][ 61]LogTemp: Display: FinalUltimateEntryCheck PASS the record is frozen and no reward is granted during the real intro
+[2026.11.26-05.01.08:117][ 66]LogknightCamera: final ultimate camera: intro restored view=1 move=1 look=1
+[2026.11.26-05.01.08:117][ 66]LogknightCamera: final ultimate camera: stage Base
+[2026.11.26-05.01.08:117][ 66]LogknightCamera: final ultimate camera: stage BodyDrop
+[2026.11.26-05.01.08:117][ 66]Logknight: Raid final ultimate round 1 boss=BP_Janyeol_C_1
+[2026.11.26-05.01.08:117][ 66]LogknightCamera: final ultimate camera: round 1
+[2026.11.26-05.01.08:578][ 67]LogTemp: Display: FinalUltimateEntryCheck PASS real intro restores view and controls before exactly one GAS attack and round one
+[2026.11.26-05.01.08:578][ 67]LogTemp: Display: FinalUltimateEntryCheck PASS repeat intro callback cannot restart the active pattern
+[2026.11.26-05.01.08:578][ 67]LogTemp: Display: FinalUltimateEntryCheck PASS the raid deadline runs during the intro
+[2026.11.26-05.01.10:974][ 72]LogTemp: Display: FinalUltimateEntryCheck PASS record remains frozen while the real ultimate runs
+[2026.11.26-05.01.13:187][ 88]LogknightCamera: final ultimate camera: stage Breath
+[2026.11.26-05.01.17:992][121]LogknightCamera: final ultimate camera: stage RingWarning
+[2026.11.26-05.01.18:757][127]LogknightCamera: final ultimate camera: stage Ring
+[2026.11.26-05.01.21:962][268]LogknightCamera: final ultimate camera: stage RingWarning
+[2026.11.26-05.01.22:661][310]LogknightCamera: final ultimate camera: stage Ring
+[2026.11.26-05.01.23:229][344]LogknightCamera: final ultimate camera: stage CoreExposed
+[2026.11.26-05.01.23:281][347]LogTemp: Display: FinalUltimateEntryCheck PASS actual core exposure follows forwarded round 1
+[2026.11.26-05.01.23:281][347]LogTemp: Display: FinalUltimateEntryCheck PASS record stays paused at core exposure
+[2026.11.26-05.01.23:580][365]LogTemp: Display: FinalUltimateEntryCheck PASS in-range HUD shows the current keyboard binding F in round 1
+[2026.11.26-05.01.24:112][385]LogTemp: Display: FinalUltimateEntryCheck PASS leaving range hides the HUD and floor marker and a real press cannot approve
+[2026.11.26-05.01.24:328][396]LogTemp: Display: FinalUltimateEntryCheck PASS returning to range restores the prompt
+[2026.11.26-05.01.24:328][397]LogknightCombat: final ultimate execution: approved request FBA63D0C44B8EDB558AB19A7B716EAE5 round=1 kind=1
+[2026.11.26-05.01.24:618][405]LogTemp: Display: FinalUltimateEntryCheck PASS the mapped gameplay key emits one approved boss/round/kind request
+[2026.11.26-05.01.24:618][406]LogTemp: Display: FinalUltimateEntryCheck PASS approval starts the actual cut and immediately hides the prompt and floor marker
+[2026.11.26-05.01.25:142][425]LogTemp: Display: FinalUltimateEntryCheck PASS another gameplay press cannot duplicate the pending request
+[2026.11.26-05.01.25:143][425]LogTemp: Display: FinalUltimateEntryCheck PASS wrong completion token cannot end the stab
+[2026.11.26-05.01.25:244][428]LogTemp: Display: FinalUltimateEntryCheck PASS another gameplay press cannot duplicate the pending request
+[2026.11.26-05.01.25:244][429]LogTemp: Display: FinalUltimateEntryCheck PASS wrong completion token cannot end the stab
+[2026.11.26-05.01.25:339][434]LogTemp: Display: FinalUltimateEntryCheck PASS another gameplay press cannot duplicate the pending request
+[2026.11.26-05.01.25:339][435]LogTemp: Display: FinalUltimateEntryCheck PASS wrong completion token cannot end the stab
+[2026.11.26-05.01.25:415][439]LogknightCamera: final ultimate camera: stage Push
+[2026.11.26-05.01.25:415][439]LogknightCombat: final ultimate execution: timeline finished id=FBA63D0C44B8EDB558AB19A7B716EAE5 round=1 kind=1 accepted=1
+[2026.11.26-05.01.25:439][440]LogTemp: Display: FinalUltimateEntryCheck PASS another gameplay press cannot duplicate the pending request
+[2026.11.26-05.01.25:439][441]LogTemp: Display: FinalUltimateEntryCheck PASS wrong completion token cannot end the stab
+[2026.11.26-05.01.25:439][441]LogTemp: Display: FinalUltimateEntryCheck PASS normal completion of the authored core stab cut consumes its ID
+[2026.11.26-05.01.25:439][441]LogTemp: Display: FinalUltimateEntryCheck PASS round 1 core stab leaves gold, items and clear unchanged
+[2026.11.26-05.01.26:281][489]LogknightCamera: final ultimate camera: stage BodyDrop
+[2026.11.26-05.01.26:281][489]Logknight: Raid final ultimate round 2 boss=BP_Janyeol_C_1
+[2026.11.26-05.01.26:281][489]LogknightCamera: final ultimate camera: round 2
+[2026.11.26-05.01.30:581][747]LogknightCamera: final ultimate camera: stage Breath
+[2026.11.26-05.01.35:387][ 35]LogknightCamera: final ultimate camera: stage RingWarning
+[2026.11.26-05.01.36:087][ 77]LogknightCamera: final ultimate camera: stage Ring
+[2026.11.26-05.01.39:291][267]LogknightCamera: final ultimate camera: stage RingWarning
+[2026.11.26-05.01.39:999][308]LogknightCamera: final ultimate camera: stage Ring
+[2026.11.26-05.01.43:212][500]LogknightCamera: final ultimate camera: stage RingWarning
+[2026.11.26-05.01.43:912][542]LogknightCamera: final ultimate camera: stage Ring
+[2026.11.26-05.01.44:485][576]LogknightCamera: final ultimate camera: stage CoreExposed
+[2026.11.26-05.01.44:565][581]LogTemp: Display: FinalUltimateEntryCheck PASS actual core exposure follows forwarded round 2
+[2026.11.26-05.01.44:565][581]LogTemp: Display: FinalUltimateEntryCheck PASS record stays paused at core exposure
+[2026.11.26-05.01.44:778][592]LogTemp: Display: FinalUltimateEntryCheck PASS in-range HUD shows the current pad binding Gamepad_DPad_Down in round 2
+[2026.11.26-05.01.45:231][606]LogTemp: Display: FinalUltimateEntryCheck PASS leaving range hides the HUD and floor marker and a real press cannot approve
+[2026.11.26-05.01.45:457][618]LogTemp: Display: FinalUltimateEntryCheck PASS returning to range restores the prompt
+[2026.11.26-05.01.45:458][618]LogknightCombat: final ultimate execution: approved request 2DC0069047F229B8CC218BAAA64754ED round=2 kind=1
+[2026.11.26-05.01.45:704][625]LogTemp: Display: FinalUltimateEntryCheck PASS the mapped gameplay key emits one approved boss/round/kind request
+[2026.11.26-05.01.45:704][626]LogTemp: Display: FinalUltimateEntryCheck PASS approval starts the actual cut and immediately hides the prompt and floor marker
+[2026.11.26-05.01.46:210][643]LogTemp: Display: FinalUltimateEntryCheck PASS another gameplay press cannot duplicate the pending request
+[2026.11.26-05.01.46:210][644]LogTemp: Display: FinalUltimateEntryCheck PASS wrong completion token cannot end the stab
+[2026.11.26-05.01.46:311][648]LogTemp: Display: FinalUltimateEntryCheck PASS another gameplay press cannot duplicate the pending request
+[2026.11.26-05.01.46:312][649]LogTemp: Display: FinalUltimateEntryCheck PASS wrong completion token cannot end the stab
+[2026.11.26-05.01.46:423][655]LogTemp: Display: FinalUltimateEntryCheck PASS another gameplay press cannot duplicate the pending request
+[2026.11.26-05.01.46:423][655]LogTemp: Display: FinalUltimateEntryCheck PASS wrong completion token cannot end the stab
+[2026.11.26-05.01.46:533][660]LogTemp: Display: FinalUltimateEntryCheck PASS another gameplay press cannot duplicate the pending request
+[2026.11.26-05.01.46:533][661]LogTemp: Display: FinalUltimateEntryCheck PASS wrong completion token cannot end the stab
+[2026.11.26-05.01.46:556][662]LogknightCamera: final ultimate camera: stage Push
+[2026.11.26-05.01.46:556][662]LogknightCombat: final ultimate execution: timeline finished id=2DC0069047F229B8CC218BAAA64754ED round=2 kind=1 accepted=1
+[2026.11.26-05.01.46:645][665]LogTemp: Display: FinalUltimateEntryCheck PASS another gameplay press cannot duplicate the pending request
+[2026.11.26-05.01.46:645][666]LogTemp: Display: FinalUltimateEntryCheck PASS wrong completion token cannot end the stab
+[2026.11.26-05.01.46:645][666]LogTemp: Display: FinalUltimateEntryCheck PASS normal completion of the authored core stab cut consumes its ID
+[2026.11.26-05.01.46:645][666]LogTemp: Display: FinalUltimateEntryCheck PASS round 2 core stab leaves gold, items and clear unchanged
+[2026.11.26-05.01.47:418][709]LogknightCamera: final ultimate camera: stage BodyDrop
+[2026.11.26-05.01.47:418][709]Logknight: Raid final ultimate round 3 boss=BP_Janyeol_C_1
+[2026.11.26-05.01.47:419][709]LogknightCamera: final ultimate camera: round 3
+[2026.11.26-05.01.51:713][965]LogknightCamera: final ultimate camera: stage Breath
+[2026.11.26-05.01.56:525][247]LogknightCamera: final ultimate camera: stage RingWarning
+[2026.11.26-05.01.57:226][289]LogknightCamera: final ultimate camera: stage Ring
+[2026.11.26-05.01.59:516][419]LogknightCamera: final ultimate camera: stage RingWarning
+[2026.11.26-05.02.00:216][461]LogknightCamera: final ultimate camera: stage Ring
+[2026.11.26-05.02.02:520][599]LogknightCamera: final ultimate camera: stage RingWarning
+[2026.11.26-05.02.03:236][641]LogknightCamera: final ultimate camera: stage Ring
+[2026.11.26-05.02.03:715][644]LogknightCamera: final ultimate camera: stage CoreExposed
+[2026.11.26-05.02.03:822][644]LogTemp: Display: FinalUltimateEntryCheck PASS actual core exposure follows forwarded round 3
+[2026.11.26-05.02.03:822][644]LogTemp: Display: FinalUltimateEntryCheck PASS record stays paused at core exposure
+[2026.11.26-05.02.03:822][644]LogTemp: Display: FinalUltimateEntryCheck PASS existing user-settings path remaps the interact key
+[2026.11.26-05.02.04:030][646]LogTemp: Display: FinalUltimateEntryCheck PASS in-range HUD shows the current keyboard binding K in round 3
+[2026.11.26-05.02.05:314][652]LogTemp: Display: FinalUltimateEntryCheck PASS leaving range hides the HUD and floor marker and a real press cannot approve
+[2026.11.26-05.02.06:111][656]LogTemp: Display: FinalUltimateEntryCheck PASS returning to range restores the prompt
+[2026.11.26-05.02.06:112][657]LogknightCombat: final ultimate execution: approved request 6C813E4B4EE1E6B695CA41ABCBDF354A round=3 kind=2
+[2026.11.26-05.02.06:113][657]LogknightCombat: final ultimate execution: cut 1/3 (Exec_Janyeol_Cut1, t=0.00s)
+[2026.11.26-05.02.06:452][659]LogTemp: Display: FinalUltimateEntryCheck PASS the mapped gameplay key emits one approved boss/round/kind request
+[2026.11.26-05.02.06:452][660]LogTemp: Display: FinalUltimateEntryCheck PASS approval starts the actual cut and immediately hides the prompt and floor marker
+[2026.11.26-05.02.08:781][661]LogTemp: Display: FinalUltimateEntryCheck PASS another gameplay press cannot duplicate the pending request
+[2026.11.26-05.02.08:781][662]LogTemp: Display: FinalUltimateEntryCheck PASS execution requested without lethal settlement
+[2026.11.26-05.02.08:781][662]LogTemp: Display: FinalUltimateEntryCheck PASS third core stab enters execution directly
+[2026.11.26-05.02.08:781][662]LogTemp: Display: FinalUltimateEntryCheck PASS execution request alone has no result or reward
+[2026.11.26-05.02.08:785][662]LogknightCombat: final ultimate execution: cut 2/3 (Exec_Janyeol_Cut2, t=0.96s)
+[2026.11.26-05.02.08:921][663]LogTemp: Display: FinalUltimateEntryCheck PASS actual final cut holds input and settlement
+[2026.11.26-05.02.08:921][663]LogTemp: Display: FinalUltimateEntryCheck PASS wrong boss, ID and callback type cannot consume the pending cut
+[2026.11.26-05.02.10:234][668]LogknightCombat: final ultimate execution: cut 3/3 (Exec_Janyeol_Cut3, t=1.59s)
+[2026.11.26-05.02.14:032][675]Logknight: Raid settled run=8083695443E7B23941553A8B9DA8D3AC quest=Quest_Janyeol_Hard slot=FinalUltimate items=7 money=2000 sockets=0
+[2026.11.26-05.02.14:034][675]Logknight: Raid phase EknightRaidPhase::Explore -> EknightRaidPhase::Success
+[2026.11.26-05.02.14:073][675]LogknightCombat: final ultimate execution: timeline finished id=6C813E4B4EE1E6B695CA41ABCBDF354A round=0 kind=2 accepted=1
+[2026.11.26-05.02.14:389][676]LogTemp: Display: FinalUltimateEntryCheck PASS the actual cut timeline completes and uses the normal death path once
+[2026.11.26-05.02.14:389][676]LogTemp: Display: FinalUltimateEntryCheck PASS duplicate execution completion is rejected
+[2026.11.26-05.02.14:389][676]LogTemp: Display: FinalUltimateEntryCheck PASS exactly one result uses the resumed record clock and excludes the pattern
+[2026.11.26-05.02.14:389][676]LogTemp: Display: FinalUltimateEntryCheck PASS wallet and inventory exactly match the result payout
+[2026.11.26-05.02.14:389][677]LogTemp: Display: FinalUltimateEntryCheck PASS hard quest and one clear are recorded for this run
+[2026.11.26-05.02.15:112][678]LogTemp: Display: FinalUltimateEntryCheck PASS one normal raid result widget is active
+[2026.11.26-05.02.15:113][678]LogTemp: Display: FinalUltimateEntryCheck PASS isolated slot on disk contains the single payout
+[2026.11.26-05.02.15:113][678]Logknight: Raid phase EknightRaidPhase::Success -> EknightRaidPhase::Returning
+[2026.11.26-05.02.19:665][680]LogTemp: Display: FinalUltimateEntryCheck PASS quest accepted by the lobby travel path
+[2026.11.26-05.02.19:761][681]Logknight: Quest run started quest=Quest_Janyeol_Hard stage=Stage_0001 boss=Janyeol difficulty=1 run=7EA01CEE44FCEB71A057C5AA07CE8C8E
+[2026.11.26-05.02.51:173][695]LogTemp: Display: FinalUltimateEntryCheck PASS retry has a fresh run, boss and round state
+[2026.11.26-05.02.51:173][695]LogTemp: Display: FinalUltimateEntryCheck PASS stale intro is rejected and the retry record clock runs normally
+[2026.11.26-05.02.51:173][695]LogTemp: Display: FinalUltimateEntryCheck PASS the previous run's execution ID is rejected even with the new boss
+[2026.11.26-05.02.51:173][695]LogTemp: Display: FinalUltimateEntryCheck PASS retry displays no stale interaction prompt
+[2026.11.26-05.02.51:173][695]LogTemp: Display: FinalUltimateEntryCheck PASS retry has a usable player camera, normal controls and no old cut or marker
+[2026.11.26-05.02.51:173][695]LogTemp: Display: FinalUltimateEntryCheck COMPLETE failures=0

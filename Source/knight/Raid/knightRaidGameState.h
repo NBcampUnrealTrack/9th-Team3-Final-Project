@@ -36,6 +36,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Raid")
 	float GetElapsedRaidTime() const;
 
+	/** Result time, excluding the Hard final-ultimate interval. The deadline still uses elapsed time. */
+	UFUNCTION(BlueprintPure, Category="Knight|Raid")
+	float GetRecordedRaidTime() const;
+
 	/** Seconds left before time up, or -1 with no time limit. */
 	UFUNCTION(BlueprintPure, Category="Knight|Raid")
 	float GetRemainingRaidTime() const;
@@ -75,6 +79,8 @@ private:
 	void SetRaidPhase(EknightRaidPhase NewPhase);
 	void StartRaidClock();
 	void StopRaidClock();
+	void SetRaidRecordPaused(bool bPaused);
+	double GetRaidClockEndTime() const;
 
 	UPROPERTY()
 	TObjectPtr<const UknightRaidDefinition> RaidDefinition;
@@ -84,4 +90,6 @@ private:
 	EknightRaidFinishStage FinishStage = EknightRaidFinishStage::None;
 	double RaidClockStartTime = -1.0;
 	double RaidClockStopTime = -1.0;
+	double RaidRecordPausedAt = -1.0;
+	double RaidRecordExcludedTime = 0.0;
 };
