@@ -170,6 +170,13 @@ protected:
 	virtual float GetCameraKickScale() const { return CameraKickScale; }
 
 	/**
+	 * 지금 재생 중인 이 어빌리티의 몽타주가 남은 시간(블렌드 아웃 포함) 동안 루트 모션을 내지 않게 한다.
+	 * 이동 입력으로 후딜을 끊을 때 MontageStop 바로 앞에서 부른다: 빠지는 몽타주의 루트 모션이 이동 입력을 덮어
+	 * 블렌드 아웃 동안 멈칫하던 것을 없앤다. 끈 효과는 그 몽타주 재생(인스턴스)에만 걸린다.
+	 */
+	void DisableCurrentMontageRootMotion() const;
+
+	/**
 	 * 락온 중이 아니고 이동 입력이 있으면 아바타를 그 방향으로 즉시 돌린다. 돌렸으면 true.
 	 * 퀵스텝과 같은 규칙으로, 방향키를 누른 채 공격·가드를 시작하면 그 방향을 보고 나가게 한다.
 	 */

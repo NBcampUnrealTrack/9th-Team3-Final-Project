@@ -1725,6 +1725,10 @@ void UknightGameplayAbility_HeavyAttack::CheckReleaseMoveCancel()
 		}
 	}
 	World->GetTimerManager().ClearTimer(ReleaseMoveCancelTimer);
+	if (bReleaseMoveCancelDropsRootMotion)
+	{
+		DisableCurrentMontageRootMotion();
+	}
 	MontageStop(ReleaseMoveCancelBlendOut);
 	Finish(false);
 }
