@@ -1,8 +1,14 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "KnightCombatHaptics.h"
+#include "Engine/Engine.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
 #include "GameFramework/ForceFeedbackEffect.h"
+#include "GameFramework/PlayerController.h"
+#include "Misc/App.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 #include "UObject/Class.h"
 #include "UObject/Package.h"
 
@@ -92,6 +98,66 @@ bool FKnightCombatHapticEnvelopesTest::RunTest(const FString& Parameters)
 	Charge.Strength = .8f;
 	Charge.Duration = 0.f;
 	TestNull(TEXT("Zero duration mutes an event"), FKnightCombatHaptics::MakeEffect(nullptr, Charge, EKnightHapticEvent::Parried));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKnightHapticFirstSampleTest, "Knight.Combat.Haptics.FirstControllerSample",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FKnightHapticFirstSampleTest::RunTest(const FString& Parameters)
+{
+	constexpr auto Event = EKnightHapticEvent::Light2H1;
+	constexpr int32 Index = static_cast<int32>(Event);
+	UKnightHapticProfile* Profile = FKnightCombatHaptics::LoadProfile();
+	if (!TestTrue(TEXT("Local impact profile"), Profile && Profile->Entries.IsValidIndex(Index))) return false;
+	const FKnightHapticSettings Saved = Profile->Entries[Index];
+	ON_SCOPE_EXIT { Profile->Entries[Index] = Saved; };
+	Profile->Entries[Index].Pattern = EKnightHapticPattern::HeavyImpact;
+	Profile->Entries[Index].Strength = .8f;
+	Profile->Entries[Index].Duration = .15f;
+	UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+	if (!TestNotNull(TEXT("Game world"), World)) return false;
+	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
+	ON_SCOPE_EXIT { GEngine->DestroyWorldContext(World); World->DestroyWorld(false); };
+	World->InitializeActorsForPlay(FURL());
+	APlayerController* PC = World->SpawnActor<APlayerController>();
+	if (!TestNotNull(TEXT("Player controller"), PC)) return false;
+	PC->Player = NewObject<ULocalPlayer>(GEngine);
+	PC->bForceFeedbackEnabled = true;
+	const double OriginalDelta = FApp::GetDeltaTime();
+	ON_SCOPE_EXIT { FApp::SetDeltaTime(OriginalDelta); PC->Player = nullptr; };
+
+	for (const double FirstDelta : { 1. / 30., 1. / 60., 1. / 120., .055 })
+	{
+		// The notify queued this impact after the previous controller tick.
+		FApp::SetDeltaTime(1. / 90.);
+		FKnightCombatHaptics::Play(PC, Event);
+		if (!TestEqual(TEXT("One local impact"), PC->ActiveForceFeedbackEffects.Num(), 1)) return false;
+		auto& Active = PC->ActiveForceFeedbackEffects[0];
+		FApp::SetDeltaTime(FirstDelta);
+		FWorldDelegates::OnWorldPreActorTick.Broadcast(World, LEVELTICK_All, FirstDelta);
+		FForceFeedbackValues Expected, Actual;
+		FActiveForceFeedbackEffect Preview(Active.ForceFeedbackEffect, FForceFeedbackParameters(), Active.PlatformUser);
+		Preview.GetValues(Expected);
+		TestTrue(TEXT("First controller update plays the impact"), Active.Update(FirstDelta, Actual));
+		TestNearlyEqual(TEXT("Large motor starts at the preview onset"), Actual.LeftLarge, Expected.LeftLarge, .0001f);
+		TestNearlyEqual(TEXT("Small motor starts at the preview onset"), Actual.LeftSmall, Expected.LeftSmall, .0001f);
+
+		const float NextDelta = 1.f / 60.f;
+		FApp::SetDeltaTime(NextDelta);
+		FWorldDelegates::OnWorldPreActorTick.Broadcast(World, LEVELTICK_All, NextDelta);
+		FForceFeedbackValues NextExpected, NextActual;
+		Preview.PlayTime = NextDelta;
+		Preview.GetValues(NextExpected);
+		Active.Update(NextDelta, NextActual);
+		TestNearlyEqual(TEXT("Playback advances after the onset"), NextActual.LeftSmall, NextExpected.LeftSmall, .0001f);
+		const float Remaining = Active.ForceFeedbackEffect->Duration - NextDelta;
+		FApp::SetDeltaTime(Remaining);
+		FForceFeedbackValues AtEnd;
+		Active.Update(Remaining, AtEnd);
+		TestNearlyEqual(TEXT("A one-shot ends without replaying its onset"), AtEnd.LeftSmall, 0.f, .0001f);
+		PC->ActiveForceFeedbackEffects.Reset();
+	}
 	return true;
 }
 
