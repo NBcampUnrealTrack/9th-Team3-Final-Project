@@ -101,6 +101,10 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Raid|Final Ultimate")
 	bool NotifyUltimateCoreStabFinished(AknightMonsterCharacterBase* Boss, int32 Round, FGuid RequestId);
 
+	/** Called by the final execution cut owner after the approved cut finishes. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Raid|Final Ultimate")
+	bool NotifyUltimateExecutionFinished(AknightMonsterCharacterBase* Boss, FGuid RequestId);
+
 	UPROPERTY(BlueprintAssignable, Category="Knight|Raid|Final Ultimate")
 	FknightUltimateInteractionRequested OnUltimateInteractionRequested;
 
@@ -164,6 +168,10 @@ private:
 	bool bUltimateInteractionPending = false;
 	FGuid PendingCoreStabId;
 	TWeakObjectPtr<APawn> PendingCoreStabPlayer;
+	FGuid PendingExecutionId;
+	TWeakObjectPtr<APawn> PendingExecutionPlayer;
+	bool bCompletingFinalExecution = false;
+	bool bRaidResultCommitted = false;
 	FTimerHandle UltimateDownPoseTimer;
 	bool IsCurrentUltimateBoss(const AknightMonsterCharacterBase* Boss) const;
 	UFUNCTION()
@@ -171,6 +179,7 @@ private:
 	void ClearUltimateTracking();
 	TWeakObjectPtr<AknightMonsterCharacterBase> UltimateBoss;
 	FGuid UltimateRunId;
+	FName UltimateBossId;
 	int32 UltimateRound = 0;
 
 	UPROPERTY(Transient) TObjectPtr<AknightRaidIntroDirector> EntranceDirector;

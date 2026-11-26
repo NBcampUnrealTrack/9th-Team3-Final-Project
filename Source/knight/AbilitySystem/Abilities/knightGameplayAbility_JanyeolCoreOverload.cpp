@@ -296,7 +296,7 @@ bool UknightGameplayAbility_JanyeolCoreOverload::ApplyCoreStab(APawn* Player, in
 	if (!IsValid(Player) || !CanContinue() || Stage != EknightCoreOverloadStage::CoreExposed || Round != ExpectedRound) return false;
 	if (Round == RoundCount)
 	{
-		// The third core stab starts execution directly. The sequence owner calls CompleteFinalExecution.
+		// The third core stab starts execution directly. Its cut finishes through the raid request ID.
 		const bool bStarted = Boss->BeginFinalExecution(true);
 		if (IsActive()) K2_EndAbility();
 		return bStarted;

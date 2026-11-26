@@ -209,10 +209,6 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
 	bool BeginFinalExecution(bool bSkipKnockdown = false);
 
-	/** Called once the execution sequence has finished. Uses the normal monster defeat path. */
-	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
-	bool CompleteFinalExecution(AActor* Executor);
-
 	UPROPERTY(BlueprintAssignable, Category="Knight|Monster|Final Ultimate")
 	FknightFinalUltimateChanged OnFinalUltimateChanged;
 
@@ -377,6 +373,8 @@ private:
 	friend class AknightRaidGameMode;
 	bool PrepareFinalUltimate();
 	bool StartFinalUltimate();
+	/** Uses the normal death path once the raid has accepted the execution request ID. */
+	bool CompleteFinalExecution(AActor* Executor);
 	void Die(AActor* Killer, float Magnitude, const FGameplayEffectContextHandle& Context);
 	bool bHasEngaged = false;
 	bool bInPhase2 = false;

@@ -19,6 +19,8 @@
 #include "Input/knightInputConfig.h"
 #include "InputKeyEventArgs.h"
 #include "InputMappingContext.h"
+#include "knightItemDefinition.h"
+#include "Kismet/GameplayStatics.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -26,10 +28,12 @@
 #include "Progression/knightSaveGame.h"
 #include "Progression/knightSaveSubsystem.h"
 #include "Quest/KnightProgressionIds.h"
+#include "Raid/knightRaidDefinition.h"
 #include "Raid/knightRaidGameMode.h"
 #include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidIntroTrigger.h"
 #include "Raid/knightRaidSubsystem.h"
+#include "Screens/knightRaidResultScreen.h"
 #include "System/knightGameplayTags.h"
 #include "UnrealClient.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
@@ -55,7 +59,14 @@ struct FFinalUltimateEntryCheck
 	int32 LastStabbedRound = 0;
 	int64 NormalWallet = 0;
 	int64 HardWallet = 0;
+	int32 HardClearCount = 0;
+	TMap<FPrimaryAssetId, int32> HardItems;
 	FGuid HardRunId;
+	FName HardQuestId;
+	FName FailureRoute;
+	FString SaveNamespace;
+	TWeakObjectPtr<UknightRaidDefinition> ShortenedRaid;
+	float OriginalTimeLimit = 0.f;
 	FDelegateHandle UltimateEventHandle;
 	int32 UltimateEvents = 0;
 	TStrongObjectPtr<UknightFinalUltimateInteractionProbe> InteractionProbe;
@@ -76,6 +87,7 @@ struct FFinalUltimateEntryCheck
 
 	bool Finish()
 	{
+		if (auto* Definition = ShortenedRaid.Get()) Definition->TimeLimit = OriginalTimeLimit;
 		if (HardBoss.IsValid() && UltimateEventHandle.IsValid())
 		{
 			HardBoss->GetAbilitySystemComponent()->RemoveGameplayEventTagContainerDelegate(
@@ -103,6 +115,58 @@ struct FFinalUltimateEntryCheck
 		TArray<UUserWidget*> Widgets;
 		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UknightHUDUltimatePrompt::StaticClass(), true);
 		return Widgets.IsEmpty() ? nullptr : Cast<UknightHUDUltimatePrompt>(Widgets[0]);
+	}
+
+	static void ApplyLethalDamage(UAbilitySystemComponent& ASC, AActor* Instigator)
+	{
+		// Inject the Damage meta attribute so the real damage, death and raid callbacks decide the result.
+		UGameplayEffect* Effect = NewObject<UGameplayEffect>();
+		FGameplayModifierInfo& Modifier = Effect->Modifiers.AddDefaulted_GetRef();
+		Modifier.Attribute = UknightCoreAttributeSet::GetDamageAttribute();
+		Modifier.ModifierOp = EGameplayModOp::Additive;
+		Modifier.ModifierMagnitude = FScalableFloat(ASC.GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()) + 1.f);
+		auto DamageContext = ASC.MakeEffectContext();
+		DamageContext.AddInstigator(Instigator, Instigator);
+		ASC.ApplyGameplayEffectSpecToSelf(FGameplayEffectSpec(Effect, DamageContext, 1.f));
+	}
+
+	bool IsHardUnsettled(const UknightRaidSubsystem& Raid, const UknightSaveGame& Save) const
+	{
+		FknightRaidResult Result;
+		return (!Raid.GetLastResult(Result) || Result.RunId != HardRunId) && InteractionProbe->Results == 0
+			&& Save.Money == HardWallet && Save.ItemCounts.OrderIndependentCompareEqual(HardItems)
+			&& !Save.CompletedQuestIds.Contains(HardQuestId) && !Save.AppliedRaidRuns.Contains(HardRunId);
+	}
+
+	void CheckFinalSettlement(const FknightRaidResult& Result, const UknightSaveGame& Save)
+	{
+		auto ExpectedItems = HardItems;
+		for (const auto& Stack : Result.Rewards)
+		{
+			if (Stack.Item) ExpectedItems.FindOrAdd(Stack.Item->GetPrimaryAssetId()) += Stack.Count;
+		}
+		Check(Result.MoneyEarned > 0 && !Result.Rewards.IsEmpty() && Save.Money == HardWallet + Result.MoneyEarned
+			&& Save.ItemCounts.OrderIndependentCompareEqual(ExpectedItems), TEXT("wallet and inventory exactly match the result payout"));
+		Check(Save.CompletedQuestIds.Contains(HardQuestId) && Save.AppliedRaidRuns.Contains(HardRunId)
+			&& Save.StageRecords.FindRef(Result.StageId).ClearCount == HardClearCount + 1,
+			TEXT("hard quest and one clear are recorded for this run"));
+	}
+
+	void CheckRejectedAfterFailure(const UknightRaidSubsystem& Raid, const UknightSaveGame& Save,
+		AknightRaidGameMode& Mode, AknightMonsterCharacterBase& Boss, EknightRaidFailReason Reason)
+	{
+		// Inspect before queued travel because the lobby clears the last raid result.
+		const FGuid Id = InteractionProbe->LastId;
+		FknightRaidResult Result;
+		Check(!Mode.NotifyUltimateExecutionFinished(&Boss, Id) && InteractionProbe->Results == 1
+			&& InteractionProbe->Defeats == 0 && !Boss.IsDead() && Raid.GetLastResult(Result) && Result.RunId == HardRunId
+			&& !Result.bSuccess && Result.FailReason == Reason && Result.Rewards.IsEmpty() && Result.MoneyEarned == 0,
+			*FString::Printf(TEXT("%s stays final after the matching execution callback arrives late"), *UEnum::GetValueAsString(Reason)));
+		const auto* Prompt = FindPrompt(Mode.GetWorld());
+		Check(!Save.CompletedQuestIds.Contains(HardQuestId) && Save.Money == HardWallet
+			&& Save.ItemCounts.OrderIndependentCompareEqual(HardItems) && Save.StageRecords.FindRef(Result.StageId).ClearCount == HardClearCount
+			&& Mode.GetUltimateRound() == 0 && (!Prompt || Prompt->GetDisplayedInteraction() == EknightUltimateInteraction::None),
+			TEXT("failure preserves gold, items and clear count and clears ultimate tracking"));
 	}
 
 	static void SendKey(APlayerController& PC, FKey Key, EInputEvent Event)
@@ -286,13 +350,10 @@ struct FFinalUltimateEntryCheck
 		if (Step == 6)
 		{
 			if (Now < ReadySince + 2.) return true;
-			FknightRaidResult Result;
 			Check(HardBoss.IsValid() && !HardBoss->IsDead() && HardBoss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Preparing
 				&& UltimateEvents == 0, TEXT("waiting for the intro callback does not activate the ultimate or kill the boss"));
 			Check((Phase == EknightRaidPhase::Explore || Phase == EknightRaidPhase::Combat)
-				&& (!Raid->GetLastResult(Result) || Result.RunId != HardRunId)
-				&& !Saves->GetSaveGame()->CompletedQuestIds.Contains(TEXT("Quest_Janyeol_Hard"))
-				&& Saves->GetSaveGame()->Money == HardWallet, TEXT("no hard result, completion or payment during preparation"));
+				&& IsHardUnsettled(*Raid, *Saves->GetSaveGame()), TEXT("no hard result, completion or payment during preparation"));
 			Check(FMath::IsNearlyEqual(State->GetRecordedRaidTime(), PausedRecord, .005f)
 				&& State->GetElapsedRaidTime() > RawAtLethal + .25f && State->GetRemainingRaidTime() < RemainingAtLethal - .25f,
 				TEXT("record is frozen throughout intro waiting while the HUD deadline still counts down"));
@@ -369,6 +430,12 @@ struct FFinalUltimateEntryCheck
 			const auto InputResult = ExerciseInput(*Mode, *Boss, Round, EknightUltimateInteraction::CoreStab, Expected, Round == 2, bFinal);
 			if (!InputResult.IsSet()) return true;
 			if (!InputResult.GetValue()) return Finish();
+			if (!bFinal)
+			{
+				Check(!Mode->NotifyUltimateExecutionFinished(Boss, InteractionProbe->LastId)
+					&& !Boss->IsDead() && IsHardUnsettled(*Raid, *Saves->GetSaveGame()),
+					*FString::Printf(TEXT("round %d core stab leaves gold, items and clear unchanged"), Round));
+			}
 			LastStabbedRound = Round;
 			return true;
 		}
@@ -397,34 +464,102 @@ struct FFinalUltimateEntryCheck
 				bDown && DownQuest == TEXT("Quest_Heukgwan_Hard"), false);
 			if (!InputResult.IsSet()) return true;
 			if (!InputResult.GetValue()) return Finish();
-			if (bDown)
-			{
-				FknightRaidResult Result;
-				Check((!Raid->GetLastResult(Result) || Result.RunId != HardRunId) && Saves->GetSaveGame()->Money == HardWallet,
-					TEXT("execution request alone has no result or reward"));
-				return Finish();
-			}
-			Check(Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing, TEXT("third core stab enters execution directly"));
+			if (!bDown) Check(Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing, TEXT("third core stab enters execution directly"));
+			Check(IsHardUnsettled(*Raid, *Saves->GetSaveGame()), TEXT("execution request alone has no result or reward"));
 			RawAtExecution = State->GetElapsedRaidTime();
 			Step = 9;
 			return true;
 		}
 		if (Step == 9)
 		{
+			auto* Boss = HardBoss.Get();
+			if (!Boss) return Finish();
+			const FGuid Id = InteractionProbe->LastId;
+			if (FailureRoute == TEXT("TimeUp"))
+			{
+				if (Phase != EknightRaidPhase::Failed) return true;
+				CheckRejectedAfterFailure(*Raid, *Saves->GetSaveGame(), *Mode, *Boss, EknightRaidFailReason::TimeUp);
+				return Finish();
+			}
 			if (State->GetElapsedRaidTime() < RawAtExecution + 1.f) return true;
-			const float RecordAtAbandon = State->GetRecordedRaidTime();
-			Check(RecordAtAbandon > PausedRecord + .9f && State->GetElapsedRaidTime() > RecordAtAbandon + 2.f,
+			if (!FailureRoute.IsNone())
+			{
+				if (FailureRoute == TEXT("Death"))
+				{
+					auto* PlayerASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(
+						World->GetFirstPlayerController()->GetPawn());
+					PlayerASC->RemoveLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+					ApplyLethalDamage(*PlayerASC, Boss);
+					Check(PlayerASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead), TEXT("player enters the real GAS death path"));
+				}
+				else Mode->AbandonRaid();
+				CheckRejectedAfterFailure(*Raid, *Saves->GetSaveGame(), *Mode, *Boss,
+					FailureRoute == TEXT("Death") ? EknightRaidFailReason::KnightDestroyed : EknightRaidFailReason::Abandoned);
+				return Finish();
+			}
+			const float RecordAtFinish = State->GetRecordedRaidTime();
+			Check(RecordAtFinish > PausedRecord + .9f && State->GetElapsedRaidTime() > RecordAtFinish + 1.f,
 				TEXT("record resumes at execution entry without adding the excluded duration"));
-			++Step;
-			Mode->AbandonRaid();
-			// The lobby clears the result on construction, so inspect it before the queued travel.
+			Check(!Mode->NotifyUltimateExecutionFinished(nullptr, Id)
+				&& !Mode->NotifyUltimateExecutionFinished(Boss, FGuid())
+				&& !Mode->NotifyUltimateExecutionFinished(Boss, FGuid::NewGuid())
+				&& !Mode->NotifyUltimateCoreStabFinished(Boss, Mode->GetUltimateRound(), Id)
+				&& IsHardUnsettled(*Raid, *Saves->GetSaveGame()),
+				TEXT("missing boss, missing or wrong ID and the core-stab callback do not consume execution"));
+
+			// A listener in Die can synchronously report failure even before OnMonsterDefeated.
+			auto& DeathEvent = Boss->GetAbilitySystemComponent()->RegisterGameplayTagEvent(knightGameplayTags::State_Dead);
+			const FDelegateHandle ReentrantFailure = DeathEvent.AddLambda([Mode](FGameplayTag, int32 Count)
+			{
+				if (Count > 0) Mode->NotifyPlayerDefeated();
+			});
+			const bool bAccepted = Mode->NotifyUltimateExecutionFinished(Boss, Id);
+			DeathEvent.Remove(ReentrantFailure);
+			if (!Check(bAccepted && Boss->IsDead() && Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Finished
+				&& InteractionProbe->Defeats == 1, TEXT("matching cut completion uses the real death path once"))) return Finish();
+			Check(!Mode->NotifyUltimateExecutionFinished(Boss, Id), TEXT("duplicate execution completion is rejected"));
+			Boss->OnMonsterDefeated.Broadcast(Boss, World->GetFirstPlayerController()->GetPawn());
+			Mode->NotifyObjectiveCompleted();
 			FknightRaidResult Result;
-			Check(Raid->GetLastResult(Result) && Result.RunId == HardRunId && !Result.bSuccess
-				&& Result.FailReason == EknightRaidFailReason::Abandoned && FMath::IsNearlyEqual(Result.ElapsedTime, RecordAtAbandon, .005f)
-				&& Saves->GetSaveGame()->Money == HardWallet, TEXT("abandon records the adjusted time without rewards"));
+			if (!Check(InteractionProbe->Results == 1 && Raid->GetLastResult(Result) && Result.RunId == HardRunId
+				&& Result.bSuccess && Result.QuestContext.QuestId == HardQuestId
+				&& FMath::IsNearlyEqual(Result.ElapsedTime, RecordAtFinish, .005f),
+				TEXT("reentrant failure, repeated death and repeated objective leave one success at the recorded time"))) return Finish();
+			CheckFinalSettlement(Result, *Saves->GetSaveGame());
+			Step = 22;
+			return true;
+		}
+		if (Step == 22)
+		{
+			TArray<UUserWidget*> Widgets;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UknightRaidResultScreen::StaticClass(), false);
+			const int32 ActiveResults = Widgets.FilterByPredicate([](const UUserWidget* Widget)
+			{
+				return CastChecked<UknightRaidResultScreen>(Widget)->IsActivated();
+			}).Num();
+			Check(ActiveResults == 1, TEXT("one normal raid result widget is active"));
+			const FString SlotName = TEXT("KnightProgress_Test_") + SaveNamespace + TEXT("_FinalUltimate");
+			const auto* Disk = Cast<UknightSaveGame>(UGameplayStatics::LoadGameFromSlot(SlotName, UknightSaveSubsystem::UserIndex));
+			const auto* Live = Saves->GetSaveGame();
+			Check(Disk && Saves->HasPersistedQuestCompletion(HardQuestId) && Disk->AppliedRaidRuns.Contains(HardRunId)
+				&& Disk->Money == Live->Money && Disk->ItemCounts.OrderIndependentCompareEqual(Live->ItemCounts),
+				TEXT("isolated slot on disk contains the single payout"));
+			if (!DownQuest.IsNone()) return Finish();
+			Step = 10;
+			Mode->RequestReturnToLobby();
 			return true;
 		}
 
+		if (FailureRoute == TEXT("TimeUp") && !ShortenedRaid.IsValid())
+		{
+			if (auto* Definition = const_cast<UknightRaidDefinition*>(Mode->GetRaidDefinition()))
+			{
+				// This is the loaded process-local definition. No package is saved or marked dirty.
+				ShortenedRaid = Definition;
+				OriginalTimeLimit = Definition->TimeLimit;
+				Definition->TimeLimit = 24.f;
+			}
+		}
 		if (Mode->IsBossEntranceBlocking()) Mode->SkipBossEntrance();
 		if (DownQuest == TEXT("Quest_Heukgwan_Hard") && Mode->IsBossEncounterPending() && !bStartedApproach
 			&& Phase == EknightRaidPhase::Approach)
@@ -441,12 +576,14 @@ struct FFinalUltimateEntryCheck
 		{
 			if (RetryStart < 0.f) { RetryStart = State->GetElapsedRaidTime(); return true; }
 			if (State->GetElapsedRaidTime() < RetryStart + 1.f) return true;
-			const auto* NewBoss = Mode->GetTargetMonsters().IsEmpty() ? nullptr : Mode->GetTargetMonsters()[0].Get();
+			auto* NewBoss = Mode->GetTargetMonsters().IsEmpty() ? nullptr : Mode->GetTargetMonsters()[0].Get();
 			Check(Raid->GetCurrentRunId() != HardRunId && NewBoss && NewBoss != HardBoss.Get() && Mode->GetUltimateRound() == 0
 				&& NewBoss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Disabled,
 				TEXT("retry has a fresh run, boss and round state"));
 			Check(!Mode->NotifyUltimateIntroFinished(HardBoss.Get()) && FMath::IsNearlyEqual(State->GetRecordedRaidTime(), State->GetElapsedRaidTime(), .005f),
 				TEXT("stale intro is rejected and the retry record clock runs normally"));
+			Check(!Mode->NotifyUltimateExecutionFinished(NewBoss, InteractionProbe->LastId),
+				TEXT("the previous run's execution ID is rejected even with the new boss"));
 			const auto* Prompt = FindPrompt(World);
 			Check(Prompt && Prompt->GetDisplayedInteraction() == EknightUltimateInteraction::None,
 				TEXT("retry displays no stale interaction prompt"));
@@ -468,25 +605,22 @@ struct FFinalUltimateEntryCheck
 		{
 			InteractionProbe.Reset(NewObject<UknightFinalUltimateInteractionProbe>());
 			Mode->OnUltimateInteractionRequested.AddUniqueDynamic(InteractionProbe.Get(), &UknightFinalUltimateInteractionProbe::Capture);
+			Raid->OnRaidResultRecorded.AddUniqueDynamic(InteractionProbe.Get(), &UknightFinalUltimateInteractionProbe::RecordResult);
+			Boss->OnMonsterDefeated.AddUniqueDynamic(InteractionProbe.Get(), &UknightFinalUltimateInteractionProbe::RecordDefeat);
 			HardBoss = Boss;
 			HardRunId = Context.RunId;
+			HardQuestId = Context.QuestId;
 			HardWallet = Saves->GetSaveGame()->Money;
+			HardItems = Saves->GetSaveGame()->ItemCounts;
+			HardClearCount = Saves->GetSaveGame()->StageRecords.FindRef(Context.StageId).ClearCount;
 			PausedRecord = State->GetRecordedRaidTime();
 			RawAtLethal = State->GetElapsedRaidTime();
 			RemainingAtLethal = State->GetRemainingRaidTime();
 			UltimateEventHandle = ASC->AddGameplayEventTagContainerDelegate(FGameplayTagContainer(knightMonsterTags::Event_FinalUltimate),
 				FGameplayEventTagMulticastDelegate::FDelegate::CreateLambda([this](FGameplayTag, const FGameplayEventData*) { ++UltimateEvents; }));
 		}
-		// Inject the Damage meta attribute so the real attribute/monster/game mode callbacks decide the result.
-		UGameplayEffect* Effect = NewObject<UGameplayEffect>();
-		FGameplayModifierInfo& Modifier = Effect->Modifiers.AddDefaulted_GetRef();
-		Modifier.Attribute = UknightCoreAttributeSet::GetDamageAttribute();
-		Modifier.ModifierOp = EGameplayModOp::Additive;
-		Modifier.ModifierMagnitude = FScalableFloat(Stats->GetHealth() + 1.f);
-		auto DamageContext = ASC->MakeEffectContext();
 		APawn* Player = World->GetFirstPlayerController()->GetPawn();
-		DamageContext.AddInstigator(Player, Player);
-		ASC->ApplyGameplayEffectSpecToSelf(FGameplayEffectSpec(Effect, DamageContext, 1.f));
+		ApplyLethalDamage(*ASC, Player);
 		Check(Stats->GetHealth() == 0.f, TEXT("gameplay effect takes the boss to zero health"));
 		if (bHard)
 		{
@@ -496,7 +630,7 @@ struct FFinalUltimateEntryCheck
 			Stats->OnOutOfHealth.Broadcast(Player, Player, nullptr, 1.f, 0.f, 0.f);
 			Check(!Boss->IsDead() && Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Preparing,
 				TEXT("repeated attribute zero signal does not enter the original death path"));
-			Check(!Boss->CompleteFinalExecution(Player), TEXT("out-of-order execution callback is rejected"));
+			Check(!Mode->NotifyUltimateExecutionFinished(Boss, FGuid::NewGuid()), TEXT("out-of-order execution callback is rejected"));
 			Mode->NotifyObjectiveCompleted();
 			ReadySince = Now;
 		}
@@ -519,8 +653,11 @@ FAutoConsoleCommandWithWorld FinalUltimateEntryCheck(TEXT("knight.FinalUltimateE
 			|| !SaveNamespace.StartsWith(TEXT("FinalUltimateEntryCheck"))) return;
 		auto Run = MakeShared<FFinalUltimateEntryCheck>();
 		Run->Game = World->GetGameInstance();
+		Run->SaveNamespace = SaveNamespace;
 		FString Down;
 		if (FParse::Value(FCommandLine::Get(), TEXT("KnightUltimateDownQuest="), Down)) Run->DownQuest = FName(*Down);
+		FString Failure;
+		if (FParse::Value(FCommandLine::Get(), TEXT("KnightUltimateFailure="), Failure)) Run->FailureRoute = FName(*Failure);
 		Run->Deadline = FPlatformTime::Seconds() + 650.;
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Run](float DT) { return Run->Tick(DT); }), .1f);
 	}));

@@ -21,9 +21,23 @@ public:
 		++Requests;
 	}
 
+	UFUNCTION()
+	void RecordResult(const FknightRaidResult& Result)
+	{
+		++Results;
+	}
+
+	UFUNCTION()
+	void RecordDefeat(AknightMonsterCharacterBase* Boss, AActor* Killer)
+	{
+		++Defeats;
+	}
+
 	TWeakObjectPtr<AknightMonsterCharacterBase> LastBoss;
 	int32 LastRound = 0;
 	int32 Requests = 0;
+	int32 Results = 0;
+	int32 Defeats = 0;
 	EknightUltimateInteraction LastKind = EknightUltimateInteraction::None;
 	FGuid LastId;
 };
