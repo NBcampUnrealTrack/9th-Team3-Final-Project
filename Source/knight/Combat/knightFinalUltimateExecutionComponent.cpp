@@ -97,7 +97,7 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 		MakeCut(1.65f, MakeDefaultShot(-25.f, 2.1f, 0.65f, -0.15f, 58.f, 0.35f, 0.f, 0.4f, true, 0.25f, -0.06f))
 	};
 
-	// 흑관 처형 3컷: 거체 로우앵글 진입 → 결정 파쇄 임팩트 클로즈업 → 붕괴 전신 와이드.
+	// 흑관 처형 3컷: 쓰러진 거체의 날개·앞발 가림을 피하는 플레이어 축 3/4 진입 → 반대편 어깨선 임팩트 → 붕괴 전신 와이드.
 	HeukgwanExecution.Duration = 2.6f;
 	HeukgwanExecution.ImpactDelay = 0.95f;
 	HeukgwanExecution.HitStop = 0.16f;
@@ -107,9 +107,9 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	HeukgwanExecution.FlashAlpha = 0.65f;
 	HeukgwanExecution.FlashDuration = 0.4f;
 	HeukgwanExecution.Cuts = {
-		MakeCut(0.f, MakeDefaultShot(55.f, 1.55f, -0.2f, 0.05f, 56.f, 0.25f, 0.22f, 0.3f, true, 0.45f, 0.12f)),
-		MakeCut(0.9f, MakeDefaultShot(-45.f, 1.15f, -0.05f, 0.f, 46.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.14f)),
-		MakeCut(1.75f, MakeDefaultShot(28.f, 2.3f, 0.25f, 0.05f, 62.f, 0.35f, 0.f, 0.4f, true, 0.15f, -0.08f))
+		MakeCut(0.f, MakeDefaultShot(30.f, 2.15f, -0.22f, -0.42f, 60.f, 0.25f, 0.22f, 0.3f, true, 0.4f, 0.1f)),
+		MakeCut(0.9f, MakeDefaultShot(-22.f, 2.05f, -0.18f, -0.45f, 56.f, 0.2f, 0.f, 0.3f, true, 0.42f, 0.14f)),
+		MakeCut(1.75f, MakeDefaultShot(22.f, 2.55f, 0.08f, -0.35f, 64.f, 0.35f, 0.f, 0.4f, true, 0.25f, -0.08f))
 	};
 
 	// 기본 처형 프로필(새 보스·예외 보스용 2컷).
