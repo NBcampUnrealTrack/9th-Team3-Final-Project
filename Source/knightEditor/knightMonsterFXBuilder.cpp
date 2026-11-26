@@ -1160,6 +1160,77 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildFootDustSystem(const FString& Pack
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -100.f), FVector(Margin, Margin, Margin), 0.06f);
 }
 
+UNiagaraSystem* UknightMonsterFXBuilder::BuildRunKickSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial,
+	UMaterialInterface* ChunkMaterial, UMaterialInterface* EmberMaterial, float Radius, FLinearColor Tint)
+{
+	using namespace knightMonsterFX;
+	if (!SmokeMaterial)
+	{
+		return nullptr;
+	}
+	const float Burst = 0.05f;
+	const FVector3f Foot(Radius * 0.5f, Radius * 0.6f, Radius * 0.1f);
+
+	// 뒤로 차여 낮게 밀려 나가다 피어오르는 흙먼지. 바닥에 닿으면 흐려지는 재질이라 띄워서 낸다.
+	FSpriteLayer Puff{ TEXT("Puff"), SmokeMaterial, 500.f, {0.8f, 1.4f}, {Radius * 0.4f, Radius * 0.4f}, {Radius * 0.8f, Radius * 0.8f}, {0.f, 0.f}, 0.f, 40.f, 3.f, 30.f, 0.004f,
+		{ {0.f, 1.f}, {1.f, 0.9f} }, { {0.f, 0.f}, {0.06f, 0.85f}, {0.4f, 0.55f}, {1.f, 0.f} }, { {0.f, 0.45f}, {0.3f, 1.1f}, {1.f, 1.9f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Puff.BoxSize = Foot;
+	Puff.SpawnOffset = FVector3f(0.f, 0.f, Radius * 0.3f);
+	Puff.bUseVelocity = true;
+	Puff.VelocityMin = FVector3f(Radius * 1.5f, -Radius * 1.2f, Radius * 0.2f);
+	Puff.VelocityMax = FVector3f(Radius * 4.5f, Radius * 1.2f, Radius * 1.5f);
+	Puff.Tint = Tint;
+	Puff.OnceDuration = Burst;
+
+	// 포물선으로 떨어지는 흙덩이(어두운 알갱이).
+	const FLinearColor Clod = Tint * 0.55f;
+	FSpriteLayer Clods{ TEXT("Clods"), SmokeMaterial, 700.f, {0.5f, 0.85f}, {Radius * 0.06f, Radius * 0.06f}, {Radius * 0.14f, Radius * 0.14f}, {0.f, 0.f}, 0.f, -1400.f, 0.6f, 0.f, 0.f,
+		{ {0.f, 0.6f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.8f, 0.8f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.8f} },
+		ENiagaraSpriteAlignment::Unaligned, 1 };
+	Clods.BoxSize = Foot;
+	Clods.SpawnOffset = FVector3f(0.f, 0.f, Radius * 0.1f);
+	Clods.bUseVelocity = true;
+	Clods.VelocityMin = FVector3f(Radius * 2.f, -Radius * 1.2f, Radius * 2.f);
+	Clods.VelocityMax = FVector3f(Radius * 5.f, Radius * 1.2f, Radius * 4.5f);
+	Clods.Tint = Clod;
+	Clods.OnceDuration = Burst;
+
+	TArray<FSpriteLayer> Layers = { Puff, Clods };
+
+	// 속도 방향으로 늘인 잔돌: 빠르게 튀어 나가 떨어진다.
+	if (ChunkMaterial)
+	{
+		FSpriteLayer Chips{ TEXT("Chips"), ChunkMaterial, 500.f, {0.35f, 0.6f}, {Radius * 0.02f, Radius * 0.08f}, {Radius * 0.04f, Radius * 0.18f}, {0.f, 0.f}, 0.f, -1600.f, 0.4f, 0.f, 0.f,
+			{ {0.f, 0.7f}, {1.f, 0.7f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.7f, 0.8f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.9f} },
+			ENiagaraSpriteAlignment::VelocityAligned, 2 };
+		Chips.BoxSize = Foot;
+		Chips.SpawnOffset = FVector3f(0.f, 0.f, Radius * 0.1f);
+		Chips.bUseVelocity = true;
+		Chips.VelocityMin = FVector3f(Radius * 3.f, -Radius * 1.5f, Radius * 1.5f);
+		Chips.VelocityMax = FVector3f(Radius * 7.f, Radius * 1.5f, Radius * 4.f);
+		Chips.Tint = Clod;
+		Chips.OnceDuration = Burst;
+		Layers.Add(Chips);
+	}
+	// 분노: 디딘 자리에서 위로 날리는 불씨.
+	if (EmberMaterial)
+	{
+		FSpriteLayer Embers{ TEXT("Embers"), EmberMaterial, 400.f, {0.5f, 1.f}, {Radius * 0.03f, Radius * 0.03f}, {Radius * 0.06f, Radius * 0.06f}, {0.f, 0.f}, 0.f, 120.f, 1.5f, 60.f, 0.01f,
+			{ {0.f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.6f, 0.7f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.5f} },
+			ENiagaraSpriteAlignment::Unaligned, 3 };
+		Embers.BoxSize = Foot;
+		Embers.SpawnOffset = FVector3f(0.f, 0.f, Radius * 0.1f);
+		Embers.bUseVelocity = true;
+		Embers.VelocityMin = FVector3f(Radius * 0.5f, -Radius * 0.8f, Radius * 1.f);
+		Embers.VelocityMax = FVector3f(Radius * 2.f, Radius * 0.8f, Radius * 3.f);
+		Embers.OnceDuration = Burst;
+		Layers.Add(Embers);
+	}
+	const float Margin = Radius * 8.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Radius * 2.f, -Margin, -Radius), FVector(Margin, Margin, Margin), Burst);
+}
+
 UNiagaraSystem* UknightMonsterFXBuilder::BuildWingGustDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial,
 	float Radius, FLinearColor Tint)
 {

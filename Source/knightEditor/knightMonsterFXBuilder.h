@@ -150,6 +150,15 @@ public:
 	static UNiagaraSystem* BuildWindHitDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial, float Height = 180.f,
 		FLinearColor Tint = FLinearColor(0.5f, 0.45f, 0.4f));
 
+	/**
+	 * 큰 몸으로 달리는 발이 땅을 디딜 때 뒤로 차 내는 흙(일회성): 뒤(로컬 +X)와 위로 튀는 흙먼지, 포물선으로 떨어지는 흙덩이,
+	 * ChunkMaterial이 있으면 속도 방향으로 늘인 잔돌. EmberMaterial이 있으면 위로 날리는 불씨(분노)를 더한다.
+	 * Radius(cm)는 발바닥 크기. 발 아래 바닥에 스케일 1로, 로컬 +X가 달리는 반대쪽을 보게 스폰한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRunKickSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial, UMaterialInterface* ChunkMaterial,
+		UMaterialInterface* EmberMaterial, float Radius = 300.f, FLinearColor Tint = FLinearColor(0.55f, 0.5f, 0.42f));
+
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildFootDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial, float Radius = 250.f,
 		FLinearColor Tint = FLinearColor(0.55f, 0.5f, 0.42f));
