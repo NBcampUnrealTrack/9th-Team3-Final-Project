@@ -359,6 +359,16 @@ protected:
 	float RecoveryCancelBlendOut = 0.25f;
 
 	/**
+	 * 이동 입력으로 후딜을 끊을 때, 빠지는 몽타주(RecoveryCancelBlendOut 동안)의 루트 모션을 끈다.
+	 * 끄지 않으면 블렌드 아웃 동안 몽타주 루트 모션이 이동 입력을 덮어 속도가 0으로 떨어졌다가, 몽타주가 다 빠진 뒤에야 걷는다
+	 * (일어난 뒤 약 0.25초 멈칫). 켜면 자세는 그대로 섞이고 이동은 끊는 순간 시작한다.
+	 * 기본 켜짐. 후딜에 큰 걸음이 있는 공격(양손 콤보 4타 72cm, 패링 반격 B·C 57cm 등)은 블렌드 동안 발이 살짝 미끄러질 수 있어,
+	 * 거슬리면 그 어빌리티에서만 끈다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Recovery", meta=(EditCondition="bCancelRecoveryOnMove"))
+	bool bMoveCancelDropsRootMotion = true;
+
+	/**
 	 * 공격이 캔슬 없이 끝난 뒤에도 콤보 단계 태그(ActivationOwnedTags, 예: Combo.Greatsword.1)를 남겨 두는 시간.
 	 * 이 안에 누르면 1타로 돌아가지 않고 다음 단계가 나간다. 공격은 몽타주 블렌드 아웃이 시작될 때 끝나므로, 그 직후의 늦은 입력을 받아 준다.
 	 * (플레이 피드백으로 0.05초 추가)

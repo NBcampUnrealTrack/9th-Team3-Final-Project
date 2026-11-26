@@ -182,6 +182,17 @@ void UknightGameplayAbility::StopMechTiming()
 	}
 }
 
+void UknightGameplayAbility::DisableCurrentMontageRootMotion() const
+{
+	const FGameplayAbilityActorInfo* const Info = GetCurrentActorInfo();
+	UAnimInstance* const Anim = Info ? Info->GetAnimInstance() : nullptr;
+	UAnimMontage* const Montage = GetCurrentMontage();
+	if (FAnimMontageInstance* const Instance = (Anim && Montage) ? Anim->GetActiveInstanceForMontage(Montage) : nullptr)
+	{
+		Instance->PushDisableRootMotion();
+	}
+}
+
 void UknightGameplayAbility::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
