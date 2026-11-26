@@ -12,6 +12,7 @@
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterSpikeProjectile.h"
 #include "Monster/knightMonsterTargetingComponent.h"
+#include "UObject/Package.h"
 #include "knight.h"
 
 UknightGameplayAbility_MonsterSpikeRain::UknightGameplayAbility_MonsterSpikeRain(const FObjectInitializer& ObjectInitializer)
@@ -73,21 +74,6 @@ namespace
 		float WarningTime = 0.f;
 		TSharedPtr<FknightSpikeVolleyHits> Hits;
 	};
-
-	/** XY 위치 아래의 지형(캐릭터는 무시). 지형을 못 찾으면 FallbackZ. */
-	FVector FindGround(const UWorld* World, const AActor* Ignore, const FVector& Location, float FallbackZ)
-	{
-		FHitResult Hit;
-		const FCollisionQueryParams Params(SCENE_QUERY_STAT(knightMonsterSpikeGround), false, Ignore);
-		const FVector From(Location.X, Location.Y, Location.Z + 3000.f);
-		const FVector To(Location.X, Location.Y, Location.Z - 5000.f);
-		// 캐릭터 캡슐에 걸리면 가시가 머리 위에 꽂히므로 지형(WorldStatic)만 본다.
-		if (World && World->LineTraceSingleByObjectType(Hit, From, To, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
-		{
-			return Hit.ImpactPoint;
-		}
-		return FVector(Location.X, Location.Y, FallbackZ);
-	}
 
 	/** 떨어지는 가시의 출발점: 착탄점에서 몬스터 쪽(좌우로 YawOffset 비틂)으로 Angle만큼 기운 방향으로 Height만큼. 몬스터가 없으면 바로 위. */
 	FVector FallStartFor(const FSpikeVolley& Volley, const FVector& Landing)
@@ -184,7 +170,7 @@ namespace
 			const AActor* const Goal = WeakTarget.Get();
 			const FVector2D Offset = FMath::RandPointInCircle(Jitter);
 			FknightSpikeImpact Impact = SpikeImpact;
-			Impact.Landing = FindGround(World, Volley.Monster.Get(), (Goal ? Goal->GetActorLocation() : Center) + FVector(Offset.X, Offset.Y, 0.f), GroundZ);
+			Impact.ResolveLanding(World, Volley.Monster.Get(), (Goal ? Goal->GetActorLocation() : Center) + FVector(Offset.X, Offset.Y, 0.f), GroundZ);
 			ScheduleSpike(World, Volley, Impact, LandDelay);
 		});
 		if (PlaceTime > 0.f)
@@ -242,6 +228,8 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 	Volley.Hits->RehitInterval = RehitInterval;
 
 	FknightSpikeImpact ImpactTemplate;
+	static const FName BackSpikePackage(TEXT("/Game/Knight/Creatures/Janyeol/Abilities/GA_Janyeol_BackSpike"));
+	ImpactTemplate.bPlayBackSpikeHaptic = GetClass()->GetOutermost()->GetFName() == BackSpikePackage;
 	ImpactTemplate.HitRadius = HitRadius;
 	ImpactTemplate.PathHeight = PathHeight;
 	ImpactTemplate.Effects = ImpactEffects;
@@ -359,12 +347,12 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 				Landing += FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * ScatterRadius * FMath::Pow(FMath::FRand(), CenterBias);
 			}
 			FknightSpikeImpact Impact = ImpactFor(Index);
-			Impact.Landing = FindGround(World, Monster, Landing, GroundZ);
+			Impact.ResolveLanding(World, Monster, Landing, GroundZ);
 			ScheduleSpike(World, Volley, Impact, FirstLandTime + LandInterval * Index + FMath::FRandRange(0.f, LandJitter));
 		}
 		if (Finale.bEnabled)
 		{
-			FinaleImpact.Landing = FindGround(World, Monster, Center, GroundZ);
+			FinaleImpact.ResolveLanding(World, Monster, Center, GroundZ);
 			ScheduleSpike(World, FinaleVolley, FinaleImpact, FinaleLandTime);
 		}
 		UE_LOG(LogknightAI, Verbose, TEXT("%s: %s fired %d spikes around %s."), *GetNameSafe(Monster), *GetName(), Count, *GetNameSafe(Target));

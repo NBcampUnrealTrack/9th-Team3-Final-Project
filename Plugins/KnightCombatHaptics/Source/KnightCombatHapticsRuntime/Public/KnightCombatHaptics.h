@@ -16,6 +16,10 @@ enum class EKnightHapticEvent : uint8
 	Run1H, Run2H, Lunge1H, Lunge2H, Jump1H, Jump2H, Plunge1H, Plunge2H, Counter1H, Counter2H,
 	Danjeol1H, Danjeol2H, Janyeol1H, Janyeol2H, Janhyang1H, Janhyang2H, Heukgwan1H, Heukgwan2H,
 	Damaged, Guarded, Parried,
+	JanyeolRoar, JanhyangRoar, HeukgwanRoar, MinotaurRoar,
+	JanyeolBodyDrop, JanyeolBackSpike, JanyeolGroundFire, JanhyangDive,
+	HeukgwanWindLeapRock, HeukgwanRockThrow, KnightRoll, KnightKnockdown,
+	ChargeHold1H, ChargeHold2H, ChargeFull1H, ChargeFull2H,
 	Count UMETA(Hidden)
 };
 
@@ -43,7 +47,7 @@ struct KNIGHTCOMBATHAPTICSRUNTIME_API FKnightHapticSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Haptics", meta=(ClampMin="0", Units="s"))
 	float Duration = 0.12f;
 
-	/** Strength of an uncharged release. Only used by Charge1H and Charge2H. */
+	/** Starting strength of a hold ramp or the impact strength of an uncharged release. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Haptics", meta=(ClampMin="0", ClampMax="1"))
 	float MinStrength = 0.f;
 };
@@ -55,6 +59,7 @@ class KNIGHTCOMBATHAPTICSRUNTIME_API UKnightHapticProfile : public UDataAsset
 
 public:
 	UKnightHapticProfile();
+	virtual void PostLoad() override;
 
 	UPROPERTY(EditAnywhere, EditFixedSize, BlueprintReadOnly, Category="Haptics")
 	TArray<FKnightHapticSettings> Entries;
@@ -65,9 +70,18 @@ struct KNIGHTCOMBATHAPTICSRUNTIME_API FKnightCombatHaptics
 	/** Returns the project's authored profile, or nullptr when it cannot be found. */
 	static UKnightHapticProfile* LoadProfile();
 
-	/** Builds a one-shot effect. Zero strength or duration mutes this event. */
+	static bool IsChargeHold(EKnightHapticEvent Event);
+
+	/** Builds a one-shot effect. For hold previews, Duration is the preview length. */
 	static UForceFeedbackEffect* MakeEffect(UObject* Outer, const FKnightHapticSettings& Settings,
 		EKnightHapticEvent Event, float ChargeAlpha = 1.f);
 
 	static void Play(APlayerController* Controller, EKnightHapticEvent Event, float ChargeAlpha = 1.f);
+
+	/** Starts the remaining portion of the ramp on the gameplay charge clock. */
+	static UForceFeedbackEffect* StartChargeHold(APlayerController* Controller, EKnightHapticEvent Event,
+		float FullChargeSeconds, float ElapsedChargeSeconds = 0.f);
+
+	/** Stops only the ramp belonging to this activation, including after cancellation or repossession. */
+	static void StopChargeHold(APlayerController* Controller, UForceFeedbackEffect* Effect);
 };

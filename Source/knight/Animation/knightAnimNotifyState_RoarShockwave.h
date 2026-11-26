@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
+#include "KnightCombatHaptics.h"
 #include "knightAnimNotifyState_RoarShockwave.generated.h"
 
 /**
@@ -22,6 +23,10 @@ public:
 	virtual FString GetNotifyName_Implementation() const override;
 
 protected:
+	/** 이 포효 구간이 시작될 때 한 번 재생할 패드 진동. */
+	UPROPERTY(EditAnywhere, Category="Haptics")
+	EKnightHapticEvent HapticEvent = EKnightHapticEvent::Count;
+
 	/** 파동이 시작되는 소켓(보통 머리). 없으면 메시 중심에서 시작한다. */
 	UPROPERTY(EditAnywhere, Category="Roar")
 	FName Socket = TEXT("head");

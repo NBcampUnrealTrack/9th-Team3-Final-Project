@@ -1,4 +1,5 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_StanceSwitch.h"
 
 #include "Character/knightStatusFeedbackComponent.h"
 #include "AbilitySystemComponent.h"
@@ -22,6 +23,9 @@
 #include "GenericTeamAgentInterface.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/ForceFeedbackEffect.h"
+#include "GameFramework/PlayerController.h"
+#include "KnightCombatHaptics.h"
 #include "Kismet/GameplayStatics.h"
 #include "Environment/knightWaterRippleSubsystem.h"
 #include "Materials/MaterialInterface.h"
@@ -189,6 +193,8 @@ void UknightGameplayAbility_HeavyAttack::OnReleased(float TimeHeld)
 	}
 	else if (Phase == EPhase::Charging)
 	{
+		// Input may be processed before timers on the frame the charge becomes full.
+		UpdateChargeHaptics();
 		StopChargeEffects();
 		// 마지막 틱 뒤에 모은 몫까지 쓰고 모으기 소모를 멈춘 뒤, 해방(돌진) 비용을 쓴다. 모자라도 쓴다(가불).
 		TickChargeStamina();
@@ -594,6 +600,13 @@ void UknightGameplayAbility_HeavyAttack::StartCharge()
 	{
 		StartChargeEffects();
 	}
+	const APawn* Pawn = Cast<APawn>(GetAvatarActorFromActorInfo());
+	APlayerController* PC = Pawn ? Pawn->GetController<APlayerController>() : nullptr;
+	if (!bReleased && PC && PC->IsLocalPlayerController() && !UknightCombatLibrary::IsShowcaseActor(Pawn))
+	{
+		ChargeHapticController = PC;
+		UpdateChargeHaptics();
+	}
 	// (2026-10-28) 차지 유지 루프는 이펙트 설정과 따로 켠다. 시작 소리(몽타주 노티파이)가 잦아들 무렵 이어 받는다.
 	if (ChargeLoopSound && GetWorld())
 	{
@@ -609,6 +622,57 @@ void UknightGameplayAbility_HeavyAttack::StartCharge()
 	{
 		PlayLoop();
 	}
+}
+
+void UknightGameplayAbility_HeavyAttack::UpdateChargeHaptics()
+{
+	APlayerController* PC = ChargeHapticController.Get();
+	UWorld* World = GetWorld();
+	if (!PC || !World || !IsActive() || Phase != EPhase::Charging || PC->GetPawn() != GetAvatarActorFromActorInfo())
+	{
+		StopChargeHaptics();
+		return;
+	}
+
+	const float Held = static_cast<float>(World->GetTimeSeconds() - ChargeStartTime);
+	const float FullTime = GetStanceMaxChargeTime();
+	// In press-to-charge mode even a tap enters Charging. In tap/hold mode the gate was already passed.
+	const float HoldGate = bChargeOnPress ? HoldThreshold : 0.f;
+	const bool bTwoHanded = UknightGameplayAbility_StanceSwitch::IsTwoHanded(GetAbilitySystemComponentFromActorInfo());
+	if (Held >= FMath::Max(FullTime, HoldGate))
+	{
+		StopChargeHaptics();
+		FKnightCombatHaptics::Play(PC, bTwoHanded ? EKnightHapticEvent::ChargeFull2H : EKnightHapticEvent::ChargeFull1H);
+		return;
+	}
+	if (bReleased)
+	{
+		StopChargeHaptics();
+		return;
+	}
+
+	float UntilNext = HoldGate - Held;
+	if (UntilNext <= 0.f)
+	{
+		if (!ChargeHoldEffect.IsValid())
+		{
+			const EKnightHapticEvent Event = bTwoHanded ? EKnightHapticEvent::ChargeHold2H : EKnightHapticEvent::ChargeHold1H;
+			ChargeHoldEffect = FKnightCombatHaptics::StartChargeHold(PC, Event, FullTime, Held);
+		}
+		UntilNext = FullTime - Held;
+	}
+	World->GetTimerManager().SetTimer(ChargeHapticTimer, this, &ThisClass::UpdateChargeHaptics, UntilNext, false);
+}
+
+void UknightGameplayAbility_HeavyAttack::StopChargeHaptics()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ChargeHapticTimer);
+	}
+	FKnightCombatHaptics::StopChargeHold(ChargeHapticController.Get(), ChargeHoldEffect.Get());
+	ChargeHoldEffect.Reset();
+	ChargeHapticController.Reset();
 }
 
 void UknightGameplayAbility_HeavyAttack::StartChargeEffects()
@@ -1844,6 +1908,7 @@ void UknightGameplayAbility_HeavyAttack::EndAbility(const FGameplayAbilitySpecHa
 			Feedback->EndPredictionForAttack(this);
 		}
 	}
+	StopChargeHaptics();
 	StopChargeEffects();
 	StopReleaseThemeFx();
 	// 해방이 끊기거나(맞음·다른 행동·다시 차지) 끝나도 해방 슈퍼아머는 반드시 뗀다.

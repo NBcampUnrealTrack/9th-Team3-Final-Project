@@ -11,6 +11,7 @@ IMPLEMENT_MODULE(FDefaultModuleImpl, KnightCombatHapticsRuntime)
 namespace
 {
 	using EPattern = EKnightHapticPattern;
+	const FName ChargeHoldTag(TEXT("KnightCombatHaptics.ChargeHold"));
 
 	struct FEnvelopePoint
 	{
@@ -59,6 +60,18 @@ namespace
 		if (!FMath::IsFinite(ChargeAlpha) || !FMath::IsFinite(Settings.MinStrength)) return 0.f;
 		return FMath::Lerp(FMath::Clamp(Settings.MinStrength, 0.f, Maximum), Maximum, FMath::Clamp(ChargeAlpha, 0.f, 1.f));
 	}
+
+	const FKnightHapticSettings* FindPlayableSettings(APlayerController* Controller, EKnightHapticEvent Event)
+	{
+		if (!IsValid(Controller) || !Controller->IsLocalPlayerController() || !Controller->GetLocalPlayer() ||
+			!Controller->bForceFeedbackEnabled || Event >= EKnightHapticEvent::Count) return nullptr;
+		const UWorld* World = Controller->GetWorld();
+		if (!World || World->IsPaused()) return nullptr;
+
+		const UKnightHapticProfile* Profile = FKnightCombatHaptics::LoadProfile();
+		const int32 Index = static_cast<int32>(Event);
+		return Profile && Profile->Entries.IsValidIndex(Index) ? &Profile->Entries[Index] : nullptr;
+	}
 }
 
 UKnightHapticProfile::UKnightHapticProfile()
@@ -105,6 +118,34 @@ UKnightHapticProfile::UKnightHapticProfile()
 	Set(E::Damaged, EPattern::Rumble, .67f, .20f);
 	Set(E::Guarded, EPattern::Pulse, .43f, .11f);
 	Set(E::Parried, EPattern::DoublePulse, .75f, .18f);
+	Set(E::JanyeolRoar, EPattern::Rumble, .66f, .36f);
+	Set(E::JanhyangRoar, EPattern::Sweep, .55f, .32f);
+	Set(E::HeukgwanRoar, EPattern::HeavyImpact, .80f, .42f);
+	Set(E::MinotaurRoar, EPattern::DoublePulse, .49f, .25f);
+	Set(E::JanyeolBodyDrop, EPattern::HeavyImpact, .83f, .24f);
+	Set(E::JanyeolBackSpike, EPattern::Pulse, .32f, .08f);
+	Set(E::JanyeolGroundFire, EPattern::Rumble, .68f, .28f);
+	Set(E::JanhyangDive, EPattern::HeavyImpact, .72f, .22f);
+	Set(E::HeukgwanWindLeapRock, EPattern::DoublePulse, .66f, .20f);
+	Set(E::HeukgwanRockThrow, EPattern::HeavyImpact, .76f, .23f);
+	Set(E::KnightRoll, EPattern::Pulse, .25f, .08f);
+	Set(E::KnightKnockdown, EPattern::HeavyImpact, .72f, .22f);
+	Set(E::ChargeHold1H, EPattern::Sweep, .32f, 2.f, .08f);
+	Set(E::ChargeHold2H, EPattern::Sweep, .43f, 2.f, .12f);
+	Set(E::ChargeFull1H, EPattern::Pulse, .48f, .09f);
+	Set(E::ChargeFull2H, EPattern::HeavyImpact, .58f, .12f);
+}
+
+void UKnightHapticProfile::PostLoad()
+{
+	Super::PostLoad();
+	const TArray<FKnightHapticSettings>& Defaults = GetDefault<UKnightHapticProfile>()->Entries;
+	const int32 FirstMissing = Entries.Num();
+	if (FirstMissing < Defaults.Num())
+	{
+		// A designer-edited profile may serialize the entire array from an earlier version.
+		Entries.Append(Defaults.GetData() + FirstMissing, Defaults.Num() - FirstMissing);
+	}
 }
 
 UKnightHapticProfile* FKnightCombatHaptics::LoadProfile()
@@ -117,13 +158,33 @@ UKnightHapticProfile* FKnightCombatHaptics::LoadProfile()
 	return CachedProfile.Get();
 }
 
+bool FKnightCombatHaptics::IsChargeHold(EKnightHapticEvent Event)
+{
+	return Event == EKnightHapticEvent::ChargeHold1H || Event == EKnightHapticEvent::ChargeHold2H;
+}
+
 UForceFeedbackEffect* FKnightCombatHaptics::MakeEffect(UObject* Outer, const FKnightHapticSettings& Settings,
 	EKnightHapticEvent Event, float ChargeAlpha)
 {
 	if (Event >= EKnightHapticEvent::Count || !FMath::IsFinite(Settings.Duration) || Settings.Duration <= UE_SMALL_NUMBER) return nullptr;
 	const float Strength = GetStrength(Settings, Event, ChargeAlpha);
-	const TConstArrayView<FEnvelopePoint> Envelope = GetEnvelope(Settings.Pattern);
-	if (Strength <= 0.f || Envelope.IsEmpty()) return nullptr;
+	if (Strength <= 0.f) return nullptr;
+	TConstArrayView<FEnvelopePoint> Envelope = GetEnvelope(Settings.Pattern);
+	FEnvelopePoint Ramp[2];
+	float Scale = Strength;
+	if (IsChargeHold(Event))
+	{
+		if (!FMath::IsFinite(Settings.MinStrength)) return nullptr;
+		const float Start = FMath::Clamp(Settings.MinStrength, 0.f, Strength);
+		const bool bOneHanded = Event == EKnightHapticEvent::ChargeHold1H;
+		const float LargeMotor = bOneHanded ? .55f : 1.f;
+		const float SmallMotor = bOneHanded ? 1.f : .50f;
+		Ramp[0] = {0.f, Start * LargeMotor, Start * SmallMotor};
+		Ramp[1] = {1.f, Strength * LargeMotor, Strength * SmallMotor};
+		Envelope = MakeArrayView(Ramp);
+		Scale = 1.f;
+	}
+	if (Envelope.IsEmpty()) return nullptr;
 
 	UForceFeedbackEffect* Effect = NewObject<UForceFeedbackEffect>(Outer ? Outer : GetTransientPackage(), NAME_None, RF_Transient);
 	Effect->ChannelDetails.SetNum(2);
@@ -136,8 +197,8 @@ UForceFeedbackEffect* FKnightCombatHaptics::MakeEffect(UObject* Outer, const FKn
 	for (const FEnvelopePoint& Point : Envelope)
 	{
 		const float Time = Settings.Duration * Point.Time;
-		LargeCurve->SetKeyInterpMode(LargeCurve->AddKey(Time, Strength * Point.Large), RCIM_Linear);
-		SmallCurve->SetKeyInterpMode(SmallCurve->AddKey(Time, Strength * Point.Small), RCIM_Linear);
+		LargeCurve->SetKeyInterpMode(LargeCurve->AddKey(Time, Scale * Point.Large), RCIM_Linear);
+		SmallCurve->SetKeyInterpMode(SmallCurve->AddKey(Time, Scale * Point.Small), RCIM_Linear);
 	}
 	Effect->Duration = Settings.Duration;
 	return Effect;
@@ -145,20 +206,46 @@ UForceFeedbackEffect* FKnightCombatHaptics::MakeEffect(UObject* Outer, const FKn
 
 void FKnightCombatHaptics::Play(APlayerController* Controller, EKnightHapticEvent Event, float ChargeAlpha)
 {
-	if (!IsValid(Controller) || !Controller->IsLocalPlayerController() || !Controller->GetLocalPlayer() ||
-		!Controller->bForceFeedbackEnabled || Event >= EKnightHapticEvent::Count) return;
-	const UWorld* World = Controller->GetWorld();
-	if (!World || World->IsPaused()) return;
-
-	const UKnightHapticProfile* Profile = LoadProfile();
-	const int32 Index = static_cast<int32>(Event);
-	if (!Profile || !Profile->Entries.IsValidIndex(Index)) return;
-
-	if (UForceFeedbackEffect* Effect = MakeEffect(Controller, Profile->Entries[Index], Event, ChargeAlpha))
+	const FKnightHapticSettings* Settings = FindPlayableSettings(Controller, Event);
+	if (!Settings || IsChargeHold(Event)) return;
+	if (UForceFeedbackEffect* Effect = MakeEffect(Controller, *Settings, Event, ChargeAlpha))
 	{
 		FForceFeedbackParameters Params;
 		Params.bIgnoreTimeDilation = true;
 		// Called only for the owning local player. The controller retains the effect until playback ends.
 		Controller->ClientPlayForceFeedback(Effect, Params);
+	}
+}
+
+UForceFeedbackEffect* FKnightCombatHaptics::StartChargeHold(APlayerController* Controller, EKnightHapticEvent Event,
+	float FullChargeSeconds, float ElapsedChargeSeconds)
+{
+	if (!IsChargeHold(Event) || !FMath::IsFinite(FullChargeSeconds) || !FMath::IsFinite(ElapsedChargeSeconds) ||
+		FullChargeSeconds <= UE_SMALL_NUMBER || ElapsedChargeSeconds >= FullChargeSeconds) return nullptr;
+	const FKnightHapticSettings* Settings = FindPlayableSettings(Controller, Event);
+	if (!Settings || !FMath::IsFinite(Settings->MinStrength) || !FMath::IsFinite(Settings->Strength)) return nullptr;
+
+	// A charge-on-press attack can already have accrued charge while waiting for the tap threshold.
+	FKnightHapticSettings Ramp = *Settings;
+	const float Maximum = FMath::Clamp(Ramp.Strength, 0.f, 1.f);
+	const float Elapsed = FMath::Max(0.f, ElapsedChargeSeconds);
+	Ramp.MinStrength = FMath::Lerp(FMath::Clamp(Ramp.MinStrength, 0.f, Maximum), Maximum, Elapsed / FullChargeSeconds);
+	Ramp.Duration = FullChargeSeconds - Elapsed;
+	UForceFeedbackEffect* Effect = MakeEffect(Controller, Ramp, Event);
+	if (Effect)
+	{
+		FForceFeedbackParameters Params;
+		Params.Tag = ChargeHoldTag;
+		Params.bIgnoreTimeDilation = false;
+		Controller->ClientPlayForceFeedback(Effect, Params);
+	}
+	return Effect;
+}
+
+void FKnightCombatHaptics::StopChargeHold(APlayerController* Controller, UForceFeedbackEffect* Effect)
+{
+	if (IsValid(Controller) && Controller->IsLocalPlayerController() && IsValid(Effect))
+	{
+		Controller->ClientStopForceFeedback(Effect, ChargeHoldTag);
 	}
 }
