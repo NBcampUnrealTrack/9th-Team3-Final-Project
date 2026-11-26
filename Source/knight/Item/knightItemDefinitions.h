@@ -110,10 +110,11 @@ enum class EKnightSocketEffect : uint8
 	RepairKitCapacity,
 	AttackStaminaCost,
 	SocketGaugeCharge,
-	// 아래 3개는 EffectValue가 비율(0.2 = +20%)이고, 효과는 AknightCharacter::RefreshSocketEffects가 건다.
+	// 아래 4개는 EffectValue가 비율(0.2 = +20%)이고, 효과는 AknightCharacter::RefreshSocketEffects가 건다.
 	LoadCapacity,       // 적재 한도 x(1 + 값). 정비소 장착 판정(knightEquipmentStats)에도 들어간다.
 	StaminaRecovery,    // 행동 에너지(스테미너) 회복 속도 x(1 + 값)
-	FullHealthAttack    // 현재 체력이 최대일 때만 공격력 x(1 + 값)
+	FullHealthAttack,   // 현재 체력이 최대일 때만 공격력 x(1 + 값)
+	MaxPoise            // 최대 그로기(강인도) x(1 + 값). 정비소 능력치(knightEquipmentStats)에도 들어간다.
 };
 
 /** A socket item remains in the item box while equipped. */
@@ -129,7 +130,7 @@ public:
 
 	/**
 	 * Repair: flat kit capacity. Attack: fractional cost reduction. Gauge: fractional charge increase.
-	 * Gauge는 이제 배율 대신 끼운 개수만큼 퍼펙트 가드 필요 횟수 -1(값은 안 씀). LoadCapacity·StaminaRecovery·FullHealthAttack: 비율.
+	 * Gauge는 이제 배율 대신 끼운 개수만큼 퍼펙트 가드 필요 횟수 -1(값은 안 씀). LoadCapacity·StaminaRecovery·FullHealthAttack·MaxPoise: 비율.
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Socket", meta=(ClampMin=0))
 	float EffectValue = 0.f;
@@ -199,6 +200,14 @@ public:
 	/** Written by the Mech Parts Workbench. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Part")
 	FMechPartAttachment Attachment;
+
+	/**
+	 * 이 파츠를 끼는 동안 메시를 숨길 다른 슬롯. 그 슬롯에 낀 '다른 세트' 파츠는 보이지 않고 능력치만 들어간다.
+	 * 같은 세트(SetTag가 같은) 파츠는 그대로 보인다.
+	 * 예: 흑관 상체(후드 망토)에 머리 슬롯을 넣으면 다른 세트 머리가 후드 밖으로 튀어나오지 않고, 흑관 투구는 후드 안에 보인다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Part", meta=(Categories="Equipment.Slot"))
+	FGameplayTagContainer HideOtherSetSlots;
 
 	/** Tags added to the spawned mesh component. "Weapon" lets melee trace notifies find the weapon mesh. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Part")

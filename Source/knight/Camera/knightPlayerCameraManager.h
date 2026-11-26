@@ -68,6 +68,8 @@ public:
 	void SetDarknessSilhouette(const UPrimitiveComponent* Source, bool bVisible);
 	/** 어둠 속 Location에 검붉은 빛무리를 Strength만큼 띄운다(날아드는 몬스터 경고). */
 	void SetDarknessWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength);
+	/** 어둠 속에서 Origin을 중심으로 퍼지는 음파 고리 자리만 드러낸다(잔향 공명). Strength 0이면 끈다. */
+	void SetDarknessEcho(const UPrimitiveComponent* Source, const FVector& Origin, float Radius, float Strength, const FLinearColor& Tint);
 
 	/** Seconds 동안 소리가 줄고 화면이 흔들린다(초음파 피격). See UknightCameraModifier_Deafen. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Camera")

@@ -80,7 +80,7 @@ struct KNIGHT_API FknightMechTimingSettings
 	 * 바뀔 수 있는 값(무게감 조절). 몽타주 Knight Play Rate 구간을 넣을 때는 늘어난 멈춤이 끝나는 지점에서 떼어 둔다.
 	 */
 	UPROPERTY(EditAnywhere, Category="Mech Timing", meta=(ClampMin=0.1, ClampMax=4))
-	float TwoHandedStopScale = 1.5f;
+	float TwoHandedStopScale = 1.25f;
 
 	/** 버스트 순간 추진기 분사. 비우면 없음. 예: NS_Knight_BackBoost. */
 	UPROPERTY(EditAnywhere, Category="Mech Timing|Effects")

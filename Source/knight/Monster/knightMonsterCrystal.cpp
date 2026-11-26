@@ -34,6 +34,7 @@
 #include "System/knightGameplayTags.h"
 #include "System/knightTeams.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 #include "knight.h"
 
 namespace
@@ -73,6 +74,11 @@ AknightMonsterCrystal::AknightMonsterCrystal()
 	AbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystem"));
 
 	DetonateAbilityTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Heavy"), false));
+
+	static ConstructorHelpers::FObjectFinderOptional<UNiagaraSystem> ChunkDust(TEXT("/Game/Knight/Creatures/Heukgwan/VFX/Systems/NS_Heukgwan_FootDust.NS_Heukgwan_FootDust"));
+	static ConstructorHelpers::FObjectFinderOptional<USoundBase> ChunkThud(TEXT("/Game/Knight/Creatures/Heukgwan/Sounds/S_Heukgwan_Rock_Embed.S_Heukgwan_Rock_Embed"));
+	ChunkLandEffect = ChunkDust.Get();
+	ChunkLandSound = ChunkThud.Get();
 	ExplosionHitParams.BaseDamage = 300.f;
 	ExplosionHitParams.MotionValue = 0.f;
 	ExplosionHitParams.PoiseDamage = 60.f;
@@ -2863,12 +2869,26 @@ void AknightMonsterCrystal::SpawnChunks(const FVector& Center)
 	const FVector RockScale = RockTransform.GetScale3D();
 	const FVector Burst = Center + FVector::UpVector * ChunkCenterHeight * RockScale.Z;
 	ChunkPieces.Reserve(FractureChunks.Num());
+	// 조각 크기(바운드 반지름) 범위. 큰 조각일수록 느리고 낮게, 천천히 구르게 해서 무게 차이가 보이게 한다.
+	float MinRadius = TNumericLimits<float>::Max();
+	float MaxRadius = 0.f;
+	for (const UStaticMesh* const ChunkMesh : FractureChunks)
+	{
+		if (ChunkMesh)
+		{
+			const float Radius = ChunkMesh->GetBounds().SphereRadius;
+			MinRadius = FMath::Min(MinRadius, Radius);
+			MaxRadius = FMath::Max(MaxRadius, Radius);
+		}
+	}
+	ChunkLandSoundsPlayed = 0;
 	for (UStaticMesh* const ChunkMesh : FractureChunks)
 	{
 		if (!ChunkMesh)
 		{
 			continue;
 		}
+		const float SizeAlpha = MaxRadius > MinRadius ? (ChunkMesh->GetBounds().SphereRadius - MinRadius) / (MaxRadius - MinRadius) : 0.f;
 		UStaticMeshComponent* const Chunk = NewObject<UStaticMeshComponent>(this);
 		Chunk->SetMobility(EComponentMobility::Movable);
 		Chunk->SetStaticMesh(ChunkMesh);
@@ -2876,6 +2896,10 @@ void AknightMonsterCrystal::SpawnChunks(const FVector& Center)
 		Chunk->SetCollisionProfileName(UCollisionProfile::PhysicsActor_ProfileName);
 		Chunk->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
 		Chunk->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
+		// 조각은 서로 맞붙어 있고 충돌은 볼록 껍질이라 이웃과 처음부터 겹친다. 조각끼리 부딪히면 공중에서 엉겨 붙어 떠 있으므로 서로 통과시킨다.
+		Chunk->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+		// 속이 찬 조각은 무겁고 빠르게 떨어져 얇은 바닥을 한 프레임에 지나칠 수 있다.
+		Chunk->BodyInstance.bUseCCD = true;
 		Chunk->SetCanEverAffectNavigation(false);
 		Chunk->SetGenerateOverlapEvents(false);
 		Chunk->SetReceivesDecals(false);
@@ -2891,15 +2915,45 @@ void AknightMonsterCrystal::SpawnChunks(const FVector& Center)
 			}
 		}
 		Chunk->SetSimulatePhysics(true);
-		const FVector Direction = ((Chunk->Bounds.Origin - Burst).GetSafeNormal() + FVector::UpVector * ChunkUpward).GetSafeNormal();
-		Chunk->SetPhysicsLinearVelocity(Direction * FMath::FRandRange(ChunkSpeedMin, ChunkSpeedMax));
-		Chunk->SetPhysicsAngularVelocityInDegrees(FMath::VRand() * FMath::FRandRange(90.f, 400.f));
+		const FVector Outward = (Chunk->Bounds.Origin - Burst).GetSafeNormal();
+		const float Upward = ChunkUpward * FMath::Lerp(1.f, ChunkLargeUpwardScale, SizeAlpha);
+		const FVector Direction = (Outward + FVector::UpVector * Upward).GetSafeNormal();
+		const float Speed = FMath::FRandRange(ChunkSpeedMin, ChunkSpeedMax) * FMath::Lerp(1.f, ChunkLargeSpeedScale, SizeAlpha);
+		Chunk->SetPhysicsLinearVelocity(Direction * Speed);
+		// 아무 축으로나 돌면 가벼운 조각처럼 팔랑인다. 바깥으로 넘어가는 축(위 × 바깥)을 중심으로 조금만 흔든다.
+		FVector TumbleAxis = FVector::CrossProduct(FVector::UpVector, Outward.GetSafeNormal2D());
+		if (TumbleAxis.IsNearlyZero())
+		{
+			TumbleAxis = FMath::VRand();
+		}
+		TumbleAxis = (TumbleAxis + FMath::VRand() * 0.45f).GetSafeNormal();
+		const float Spin = FMath::FRandRange(ChunkSpin.X, ChunkSpin.Y) * FMath::Lerp(1.f, ChunkLargeSpinScale, SizeAlpha);
+		Chunk->SetPhysicsAngularVelocityInDegrees(TumbleAxis * Spin);
 		Chunks.Add(Chunk);
 		FChunkPiece& Piece = ChunkPieces.AddDefaulted_GetRef();
 		Piece.Component = Chunk;
+		Piece.SizeAlpha = SizeAlpha;
+		Piece.PrevVelocityZ = Direction.Z * Speed;
 	}
 	ChunkAge = 0.f;
 	SetActorTickEnabled(true);
+}
+
+void AknightMonsterCrystal::PlayChunkLand(const FChunkPiece& Piece, UStaticMeshComponent* Chunk)
+{
+	const FVector Ground = Chunk->Bounds.Origin - FVector::UpVector * Chunk->Bounds.BoxExtent.Z;
+	if (ChunkLandEffect)
+	{
+		const float Scale = FMath::Lerp(ChunkLandEffectScale.X, ChunkLandEffectScale.Y, Piece.SizeAlpha);
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ChunkLandEffect, Ground, FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), FVector(Scale));
+	}
+	if (ChunkLandSound && Piece.SizeAlpha >= ChunkLandSoundMinSize && ChunkLandSoundsPlayed < ChunkLandSoundMax)
+	{
+		++ChunkLandSoundsPlayed;
+		// 큰 조각일수록 낮고 크게.
+		UGameplayStatics::PlaySoundAtLocation(this, ChunkLandSound, Ground,
+			ChunkLandSoundVolume * FMath::Lerp(0.7f, 1.f, Piece.SizeAlpha), FMath::Lerp(1.1f, 0.85f, Piece.SizeAlpha));
+	}
 }
 
 bool AknightMonsterCrystal::UpdateChunks(float DeltaSeconds)
@@ -2933,6 +2987,22 @@ bool AknightMonsterCrystal::UpdateChunks(float DeltaSeconds)
 			Chunks.RemoveSingleSwap(Piece.Component);
 			ChunkPieces.RemoveAtSwap(Index);
 			continue;
+		}
+		if (!Piece.bImpacted && !Piece.bFading && Chunk->IsSimulatingPhysics())
+		{
+			const float VelocityZ = Chunk->GetPhysicsLinearVelocity().Z;
+			// 빠르게 떨어지던 조각이 갑자기 멈추면(아래로 가던 속도의 60% 이상을 잃으면) 땅에 부딪힌 것이다.
+			if (Piece.PrevVelocityZ < -ChunkLandMinFallSpeed && VelocityZ > Piece.PrevVelocityZ * 0.4f)
+			{
+				Piece.bImpacted = true;
+				PlayChunkLand(Piece, Chunk);
+			}
+			else if (ChunkGravityScale > 1.f)
+			{
+				// 첫 충돌 전까지만 중력을 더 걸어 떠 있는 시간을 줄인다. 구를 때는 원래 중력이라 바닥에서 튀지 않는다.
+				Chunk->AddForce(FVector(0.f, 0.f, GetWorld()->GetGravityZ() * (ChunkGravityScale - 1.f)), NAME_None, true);
+			}
+			Piece.PrevVelocityZ = VelocityZ;
 		}
 		if (!Piece.bLanded)
 		{

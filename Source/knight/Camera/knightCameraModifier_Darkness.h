@@ -40,6 +40,12 @@ public:
 	 */
 	void SetWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength);
 
+	/**
+	 * 어둠 속을 지나가는 음파(잔향 공명). Origin에서 수평 거리 Radius인 고리 띠만 어둠이 걷히고, 지나간 자리는 EchoTrail에 걸쳐
+	 * 다시 어두워진다. Strength(0~1)는 EchoFadeTime에 걸쳐 따라가므로 매 틱 불러도 된다. 0이면 끈다. Tint는 띠 앞선에 더하는 빛.
+	 */
+	void SetEcho(const UPrimitiveComponent* Source, const FVector& Origin, float EchoRadiusCm, float Strength, const FLinearColor& Tint);
+
 	/** 처음 켤 때 읽는 에셋. 카메라 매니저가 미리 불러 첫 어둠이 끊기지 않게 한다. */
 	void GatherPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const;
 
@@ -91,6 +97,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Darkness|Warning", meta=(ClampMin=0.01, Units="s"))
 	float WarningFadeTime = 0.1f;
 
+	/** 음파 앞선의 밝은 띠 두께(가우스 폭). */
+	UPROPERTY(EditDefaultsOnly, Category="Darkness|Echo", meta=(ClampMin=1, Units="cm"))
+	float EchoWidth = 220.f;
+
+	/** 앞선이 지나간 뒤 다시 어두워지는 거리. */
+	UPROPERTY(EditDefaultsOnly, Category="Darkness|Echo", meta=(ClampMin=1, Units="cm"))
+	float EchoTrail = 700.f;
+
+	/** 지나간 자리(꼬리)가 드러나는 정도(0~1). 앞선은 항상 다 드러난다. */
+	UPROPERTY(EditDefaultsOnly, Category="Darkness|Echo", meta=(ClampMin=0, ClampMax=1))
+	float EchoTrailStrength = 0.55f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Darkness|Echo", meta=(ClampMin=0.01, Units="s"))
+	float EchoFadeTime = 0.35f;
+
 private:
 	void SetCustomDepth(bool bOn);
 
@@ -107,4 +128,9 @@ private:
 	FVector WarningLocation = FVector::ZeroVector;
 	float WarningTarget = 0.f;
 	float WarningAlpha = 0.f;
+	FVector EchoOrigin = FVector::ZeroVector;
+	float EchoRadius = 0.f;
+	float EchoTarget = 0.f;
+	float EchoAlpha = 0.f;
+	FLinearColor EchoTint = FLinearColor::Black;
 };

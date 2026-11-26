@@ -6,6 +6,7 @@
 #include "AIController.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
@@ -470,6 +471,8 @@ void AknightMotionGalleryDirector::TickRunner(FRunner& Runner, float DeltaSecond
 		{
 			ASC->SetNumericAttributeBase(UknightAttributeSet::GetBoostGaugeAttribute(), ASC->GetNumericAttribute(UknightAttributeSet::GetMaxBoostGaugeAttribute()));
 		}
+		// 무기 스킬 쿨다운도 지운다. 스킬 줄이 쿨타임을 기다리지 않고 후딜이 끝나면 바로 다시 보여 준다.
+		UknightGameplayAbility_WeaponSkill::ResetCooldowns(ASC);
 		Runner.Phase = EPhase::Stance;
 		Runner.PhaseEndTime = Now + 0.3;
 		break;

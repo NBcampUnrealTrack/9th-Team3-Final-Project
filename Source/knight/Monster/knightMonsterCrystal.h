@@ -773,6 +773,51 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0, Units="s"))
 	float ChunkGlowTime = 0.8f;
 
+	/**
+	 * 가장 큰 조각이 받는 속도·위로 솟는 비율 배율. 가장 작은 조각은 1, 그 사이는 크기(바운드 반지름)에 따라 섞는다.
+	 * 모든 조각이 같은 속도로 날면 큰 덩어리도 종잇장처럼 멀리 날아가 가벼워 보인다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0, ClampMax=1))
+	float ChunkLargeSpeedScale = 0.45f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0, ClampMax=1))
+	float ChunkLargeUpwardScale = 0.35f;
+
+	/** 가장 작은 조각의 회전 속도 범위(deg/s). 바깥으로 넘어가는 축 위주로 돌고, 가장 큰 조각은 ChunkLargeSpinScale배로 느리게 구른다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0))
+	FVector2D ChunkSpin = FVector2D(180.f, 420.f);
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0, ClampMax=1))
+	float ChunkLargeSpinScale = 0.3f;
+
+	/** 날아가는 동안 조각에 거는 중력 배율. 1보다 크면 떠 있는 시간이 줄어 묵직하게 떨어진다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=1))
+	float ChunkGravityScale = 1.8f;
+
+	/** 조각이 처음 땅에 부딪힐 때 그 아래에서 내는 먼지. 크기는 조각 크기에 따라 ChunkLandEffectScale 범위로 키운다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion")
+	TObjectPtr<UNiagaraSystem> ChunkLandEffect;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0))
+	FVector2D ChunkLandEffectScale = FVector2D(0.35f, 0.9f);
+
+	/** 큰 조각이 땅에 부딪히는 소리. 한 번 터질 때 ChunkLandSoundMax번까지, 크기가 ChunkLandSoundMinSize 이상인 조각만 낸다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion")
+	TObjectPtr<USoundBase> ChunkLandSound;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0, ClampMax=1))
+	float ChunkLandSoundMinSize = 0.5f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0))
+	int32 ChunkLandSoundMax = 3;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0))
+	float ChunkLandSoundVolume = 0.6f;
+
+	/** 이만큼(cm/s) 이상 떨어지던 조각이 갑자기 멈추면 땅에 부딪힌 것으로 본다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0, Units="CentimetersPerSecond"))
+	float ChunkLandMinFallSpeed = 350.f;
+
 	/** 파편이 땅에 떨어진 뒤 머무르는 시간(s). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0, Units="s"))
 	float ChunkLifetime = 3.0f;
@@ -1205,9 +1250,17 @@ private:
 		FVector RestLocation = FVector::ZeroVector;
 		float LandedAge = 0.f;
 		float SinkDepth = 0.f;
+		/** 조각 크기 비율. 가장 작은 조각 0, 가장 큰 조각 1. */
+		float SizeAlpha = 0.f;
+		float PrevVelocityZ = 0.f;
 		bool bLanded = false;
 		bool bFading = false;
+		bool bImpacted = false;
 	};
+
+	/** 조각이 처음 땅에 부딪힌 순간의 먼지·소리. */
+	void PlayChunkLand(const FChunkPiece& Piece, UStaticMeshComponent* Chunk);
+	int32 ChunkLandSoundsPlayed = 0;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> Chunks;

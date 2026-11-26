@@ -126,6 +126,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Skill")
 	static UknightGameplayAbility_WeaponSkill* GetCurrentSkill(UAbilitySystemComponent* ASC);
 
+	/** 이 ASC의 무기 스킬 쿨다운을 모두 지운다. 모션 전시 맵이 한 바퀴마다 부른다(게임에서는 쓰지 않는다). */
+	static void ResetCooldowns(const UAbilitySystemComponent* ASC);
+
 protected:
 	/** 이 스킬이 나가는 스탠스. 한 무기에 한손용 하나, 양손용 하나를 넣는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Skill")

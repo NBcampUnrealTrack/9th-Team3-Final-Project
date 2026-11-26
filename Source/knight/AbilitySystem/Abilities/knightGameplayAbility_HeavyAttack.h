@@ -201,6 +201,24 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Charge")
 	TObjectPtr<UAnimMontage> ChargeReleaseMontage;
 
+	/** 한손 스탠스 차지 시작·반복 몽타주(한손으로 칼을 든 채 모으기). 비우면 ChargeStartMontage·ChargeLoopMontage를 같이 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge")
+	TObjectPtr<UAnimMontage> OneHandedChargeStartMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge")
+	TObjectPtr<UAnimMontage> OneHandedChargeLoopMontage;
+
+	/** 한손 스탠스 해방 몽타주. 비우면 ChargeReleaseMontage(양손 모션)를 두 스탠스가 같이 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge")
+	TObjectPtr<UAnimMontage> OneHandedChargeReleaseMontage;
+
+	/**
+	 * 한손 해방 후보(비교용). 모션 전시 맵의 한손 나이트에 액터 태그 'ChargeReleaseVariant=N'이 붙어 있으면 N번째를 쓴다.
+	 * 게임 캐릭터에는 이 태그가 없어서 영향이 없다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge")
+	TArray<TObjectPtr<UAnimMontage>> OneHandedChargeReleaseVariants;
+
 	/** Hits during the start / loop montages. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge")
 	FknightMeleeHitParams LoopHitParams;
@@ -335,6 +353,13 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Release", meta=(ClampMin=0, Units="cm"))
 	float UnlockedReleaseFullChargeTravel = 700.f;
+
+	/**
+	 * 락온 없는 해방 돌진이 앞에 있는 적 몸(캡슐·메시)에서 멈추는 간격(cm). 해방 순간 정면으로 플레이어 캡슐을 쓸어
+	 * 적 몸까지 거리를 재고, 돌진 거리를 (그 거리 - 이 값)으로 줄인다. 몸 안으로 파고들었다가 공격 뒤 밀려 나오던 문제. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Release", meta=(ClampMin=0, Units="cm"))
+	float ReleaseBodyStopGap = 30.f;
 
 	/**
 	 * 해방 슈퍼아머를 떼는 해방 몽타주 위치(초, 몽타주 기준). 0이면 휘두르기 판정(MeleeTrace)이 끝나는 위치
@@ -664,6 +689,13 @@ private:
 	TWeakObjectPtr<UMaterialInterface> AppliedSuperArmorOverlay;
 	/** 비락온 해방 돌진 거리 때문에 루트 모션 이동 배율을 바꿨는지(끝날 때 1로 되돌림). */
 	bool bReleaseRootMotionScaled = false;
+	/** 이번 해방에 쓰는 몽타주(스탠스·전시 후보에 따라 PickReleaseMontage가 고름). */
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> ActiveReleaseMontage;
+	/** 스탠스에 맞는 해방 몽타주: 한손이면 (전시 후보 →) OneHandedChargeReleaseMontage → ChargeReleaseMontage. */
+	UAnimMontage* PickReleaseMontage() const;
+	/** 지금 한손 스탠스면 OneHanded(비어 있지 않을 때), 아니면 TwoHanded. 차지 시작·반복에 쓴다. */
+	UAnimMontage* PickStanceMontage(UAnimMontage* TwoHanded, UAnimMontage* OneHanded) const;
 	float ReleaseSuperArmorEndPosition = 0.f;
 	double LastChargeStaminaTime = 0.0;
 	float ChargeStaminaSpent = 0.f;
@@ -690,6 +722,11 @@ private:
 	FChargeFxFlags ResolveChargeFxFlags() const;
 	/** 스탠스·⑤에 맞는 테마. 비운 칸은 SlashTrail 팩 기본 경로로 채운 사본. */
 	FknightChargeFxTheme GetChargeTheme(bool bTwoHanded, bool bAlt) const;
+	/**
+	 * 정면으로 플레이어 캡슐을 MaxDistance만큼 쓸어 처음 닿는 적(적대 팀) 몸까지 거리(cm). 이미 겹쳐 있으면 0, 없으면 MaxDistance.
+	 * 락온 없는 해방 돌진이 몬스터 몸 안으로 들어가지 않게 거리를 줄일 때 쓴다.
+	 */
+	float FindUnlockedReleaseBodyDistance(const ACharacter* Character, float MaxDistance) const;
 	UMeshComponent* FindWeaponMesh() const;
 	/** 무기 메시 칼날(시작~끝 소켓)의 가운데·방향(+Z가 칼날)·길이, 무기 메시 기준. 소켓이 없으면 false. */
 	bool GetBladeAttach(const UMeshComponent* WeaponMesh, FVector& OutCenter, FRotator& OutRotation, float& OutLength) const;

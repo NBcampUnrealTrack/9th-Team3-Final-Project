@@ -44,6 +44,18 @@ UknightGameplayAbility_WeaponSkill::FCooldownKey UknightGameplayAbility_WeaponSk
 	return FCooldownKey(FObjectKey(ASC), Source ? Source->GetPathName() : Handle.ToString());
 }
 
+void UknightGameplayAbility_WeaponSkill::ResetCooldowns(const UAbilitySystemComponent* ASC)
+{
+	const FObjectKey Owner(ASC);
+	for (auto It = CooldownEnds.CreateIterator(); It; ++It)
+	{
+		if (It.Key().Key == Owner)
+		{
+			It.RemoveCurrent();
+		}
+	}
+}
+
 UknightGameplayAbility_WeaponSkill::UknightGameplayAbility_WeaponSkill(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -441,7 +453,8 @@ void UknightGameplayAbility_WeaponSkill::SpawnImpactFx()
 				Ground + FVector(0.f, 0.f, Effect.HeightOffset), Rotation, FVector(Effect.Scale), true, true, ENCPoolMethod::None));
 		}
 	}
-	if (ImpactSlowMoDuration > 0.f && ImpactSlowMoDilation < 1.f)
+	// 슬로모션은 월드 전체에 걸려서, 모션 전시 맵(전시 나이트)에서는 내지 않는다. 옆 줄 동작의 시간까지 늘어난다.
+	if (ImpactSlowMoDuration > 0.f && ImpactSlowMoDilation < 1.f && !UknightCombatLibrary::IsShowcaseActor(Avatar))
 	{
 		UknightTimeDilationSubsystem::RequestSlowMotion(Avatar, ImpactSlowMoDilation, ImpactSlowMoDuration);
 	}

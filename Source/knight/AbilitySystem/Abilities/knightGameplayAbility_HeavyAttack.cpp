@@ -19,6 +19,7 @@
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "GenericTeamAgentInterface.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Controller.h"
 #include "Kismet/GameplayStatics.h"
@@ -237,7 +238,8 @@ void UknightGameplayAbility_HeavyAttack::OnReleased(float TimeHeld)
 		}
 		UE_LOG(LogknightAbility, Log, TEXT("%s: released after %.2fs charge (full at %.2fs), MV x%.2f (%.0f), poise x%.2f (%.0f), hit stop %.2fs, stamina %.1f + %.1f"),
 			*GetName(), Held, FullChargeTime, MotionScale, ActiveHitParams.MotionValue, PoiseScale, ActiveHitParams.PoiseDamage, ActiveHitParams.HitStopDuration, ChargeStaminaSpent, ReleaseStaminaCost);
-		if (ChargeReleaseMontage)
+		ActiveReleaseMontage = PickReleaseMontage();
+		if (ActiveReleaseMontage)
 		{
 			AActor* const Avatar = GetAvatarActorFromActorInfo();
 			FaceScreenCenterForHeavyAttack(Cast<ACharacter>(Avatar), GetAbilitySystemComponentFromActorInfo());
@@ -254,7 +256,7 @@ void UknightGameplayAbility_HeavyAttack::OnReleased(float TimeHeld)
 				WarpStopDistance, bUseSoftTarget, SoftTargetRange, SoftTargetAngle)
 				&& UknightCombatLibrary::ComputeAttackWarp(Avatar, WarpDistance, WarpStopDistance,
 					bUseSoftTarget, SoftTargetRange, SoftTargetAngle, WarpLocation, WarpRotation, WarpTravel);
-			PlayMontage(ChargeReleaseMontage, TEXT("ChargeRelease"), false);
+			PlayMontage(ActiveReleaseMontage, TEXT("ChargeRelease"), false);
 			// ③ 해방 휘두르기 동안 칼날에 스탠스 테마 궤적(판정이 끝나면 꺼짐). 첫 타격 이펙트는 OnMeleeHitEvent.
 			if (bPlayChargeEffects)
 			{
@@ -265,11 +267,21 @@ void UknightGameplayAbility_HeavyAttack::OnReleased(float TimeHeld)
 			{
 				if (ACharacter* const Character = Cast<ACharacter>(Avatar))
 				{
-					const float NaturalTravel = ChargeReleaseMontage->ExtractRootMotionFromTrackRange(
-						0.f, ChargeReleaseMontage->GetPlayLength(), FAnimExtractContext()).GetTranslation().Size2D();
+					const float NaturalTravel = ActiveReleaseMontage->ExtractRootMotionFromTrackRange(
+						0.f, ActiveReleaseMontage->GetPlayLength(), FAnimExtractContext()).GetTranslation().Size2D();
 					if (NaturalTravel > 1.f)
 					{
-						const float Travel = FMath::Lerp(UnlockedReleaseMinTravel, UnlockedReleaseFullChargeTravel, Alpha);
+						float Travel = FMath::Lerp(UnlockedReleaseMinTravel, UnlockedReleaseFullChargeTravel, Alpha);
+						// 몬스터 몸은 플레이어를 막지 않아서(밀어내기 컴포넌트가 천천히 밀어냄) 그대로 가면 몸 안으로 들어갔다가 공격 뒤에 빠져나온다.
+						// 정면으로 캡슐을 쓸어 적 몸까지 거리를 재고, 그 앞(ReleaseBodyStopGap)에서 멈추게 이동을 줄인다.
+						const float BodyDistance = FindUnlockedReleaseBodyDistance(Character, Travel);
+						if (BodyDistance < Travel)
+						{
+							const float Stopped = FMath::Max(0.f, BodyDistance - ReleaseBodyStopGap);
+							UE_LOG(LogknightAbility, Log, TEXT("%s: unlocked release stops at an enemy body %.0f cm ahead (travel %.0f -> %.0f)."),
+								*GetName(), BodyDistance, Travel, Stopped);
+							Travel = Stopped;
+						}
 						Character->SetAnimRootMotionTranslationScale(Travel / NaturalTravel);
 						bReleaseRootMotionScaled = true;
 						UE_LOG(LogknightAbility, Log, TEXT("%s: unlocked release travel %.0f (animation %.0f, scale %.2f)"),
@@ -288,7 +300,7 @@ void UknightGameplayAbility_HeavyAttack::OnReleased(float TimeHeld)
 			if (bReleaseGhostTrail && bReleaseGhostTrailWholeSwing && Avatar)
 			{
 				float SwingEnd = 0.f;
-				for (const FAnimNotifyEvent& Event : ChargeReleaseMontage->Notifies)
+				for (const FAnimNotifyEvent& Event : ActiveReleaseMontage->Notifies)
 				{
 					if (Event.NotifyStateClass && Event.NotifyStateClass->IsA<UknightAnimNotifyState_MeleeTrace>())
 					{
@@ -302,14 +314,14 @@ void UknightGameplayAbility_HeavyAttack::OnReleased(float TimeHeld)
 					WholeSwingSettings.InRangeDistance = -1.f;
 					const TWeakObjectPtr<ThisClass> WeakThis(this);
 					// 시간은 넉넉히(몽타주 길이) 주고, 실제로는 판정 끝 위치를 지나면 멈춘다.
-					AknightGhostTrailActor::StartGhostTrailForAbility(this, WholeSwingSettings, ChargeReleaseMontage->GetPlayLength(),
+					AknightGhostTrailActor::StartGhostTrailForAbility(this, WholeSwingSettings, ActiveReleaseMontage->GetPlayLength(),
 						Avatar->GetActorLocation(), [WeakThis, SwingEnd]()
 						{
 							const ThisClass* const Self = WeakThis.Get();
 							const ACharacter* const Character = Self ? Cast<ACharacter>(Self->GetAvatarActorFromActorInfo()) : nullptr;
 							const UAnimInstance* const Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
-							return Anim && Anim->Montage_IsPlaying(Self->ChargeReleaseMontage)
-								&& Anim->Montage_GetPosition(Self->ChargeReleaseMontage) >= SwingEnd;
+							return Anim && Anim->Montage_IsPlaying(Self->ActiveReleaseMontage)
+								&& Anim->Montage_GetPosition(Self->ActiveReleaseMontage) >= SwingEnd;
 						});
 				}
 			}
@@ -351,11 +363,11 @@ void UknightGameplayAbility_HeavyAttack::OnReleased(float TimeHeld)
 						return true;
 					};
 				}
-				UknightCombatLibrary::StartAttackLunge(this, ChargeReleaseMontage, Rate, WarpLocation, WarpTravel, LungeTime, 20.f, MoveTemp(TrackTarget));
+				UknightCombatLibrary::StartAttackLunge(this, ActiveReleaseMontage, Rate, WarpLocation, WarpTravel, LungeTime, 20.f, MoveTemp(TrackTarget));
 
 				// 돌진 잔상: 실제로 움직이는 동안(돌진 시작 ~ 휘두르기 직전)만 남긴다. 그 전 준비 동작에는 남기지 않는다.
 				// 시작·길이는 StartAttackLunge와 같은 계산(워프 구간 끝에 도착하도록 LungeTime만큼).
-				const float WindowSeconds = UknightCombatLibrary::GetWarpWindowEnd(ChargeReleaseMontage) / FMath::Max(Rate, 0.01f);
+				const float WindowSeconds = UknightCombatLibrary::GetWarpWindowEnd(ActiveReleaseMontage) / FMath::Max(Rate, 0.01f);
 				if (bReleaseGhostTrail && !bReleaseGhostTrailWholeSwing && World && WindowSeconds > 0.f)
 				{
 					const float LungeDuration = FMath::Clamp(WindowSeconds, 0.05f, LungeTime);
@@ -382,7 +394,7 @@ void UknightGameplayAbility_HeavyAttack::OnReleased(float TimeHeld)
 				// 기갑 타이밍(Windup 감속 + Lock 정지)·히트스탑·슬로모션으로 실제 휘두르기 시각이 늦춰지므로,
 				// 단순 시간 타이머 대신 몽타주의 실제 MeleeTrace 구간(예: 0.47s~0.65s) 재생 위치를 추적해 검이 땅을 가르는 순간에 균열을 생성한다.
 				ReleaseCrackTargetPosition = ReleaseGroundCrackDelay;
-				for (const FAnimNotifyEvent& Event : ChargeReleaseMontage->Notifies)
+				for (const FAnimNotifyEvent& Event : ActiveReleaseMontage->Notifies)
 				{
 					if (Event.NotifyStateClass && Event.NotifyStateClass->IsA<UknightAnimNotifyState_MeleeTrace>())
 					{
@@ -589,9 +601,9 @@ void UknightGameplayAbility_HeavyAttack::StartCharge()
 			FMath::Max(ChargeLoopSoundDelay, 0.01f), false);
 	}
 
-	if (ChargeStartMontage)
+	if (UAnimMontage* const StartMontage = PickStanceMontage(ChargeStartMontage, OneHandedChargeStartMontage))
 	{
-		PlayMontage(ChargeStartMontage, TEXT("ChargeStart"), false);
+		PlayMontage(StartMontage, TEXT("ChargeStart"), false);
 	}
 	else
 	{
@@ -778,6 +790,76 @@ UknightGameplayAbility_HeavyAttack::FChargeFxFlags UknightGameplayAbility_HeavyA
 		}
 	}
 	return Flags;
+}
+
+UAnimMontage* UknightGameplayAbility_HeavyAttack::PickStanceMontage(UAnimMontage* const TwoHanded, UAnimMontage* const OneHanded) const
+{
+	const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+	const bool bOneHanded = !(ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded));
+	return bOneHanded && OneHanded ? OneHanded : TwoHanded;
+}
+
+UAnimMontage* UknightGameplayAbility_HeavyAttack::PickReleaseMontage() const
+{
+	const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+	const bool bOneHanded = !(ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded));
+	if (bOneHanded)
+	{
+		// 개발용(모션 전시 맵): 아바타 액터 태그 'ChargeReleaseVariant=N'이면 한손 해방 후보 목록의 N번째. 게임 캐릭터에는 이 태그가 없다.
+		if (const AActor* const Avatar = GetAvatarActorFromActorInfo())
+		{
+			for (const FName& ActorTag : Avatar->Tags)
+			{
+				FString TagText = ActorTag.ToString();
+				if (TagText.RemoveFromStart(TEXT("ChargeReleaseVariant=")))
+				{
+					const int32 Index = FCString::Atoi(*TagText);
+					if (OneHandedChargeReleaseVariants.IsValidIndex(Index) && OneHandedChargeReleaseVariants[Index])
+					{
+						return OneHandedChargeReleaseVariants[Index];
+					}
+				}
+			}
+		}
+		if (OneHandedChargeReleaseMontage)
+		{
+			return OneHandedChargeReleaseMontage;
+		}
+	}
+	return ChargeReleaseMontage;
+}
+
+float UknightGameplayAbility_HeavyAttack::FindUnlockedReleaseBodyDistance(const ACharacter* Character, const float MaxDistance) const
+{
+	const UCapsuleComponent* const Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
+	UWorld* const World = Character ? Character->GetWorld() : nullptr;
+	if (!Capsule || !World || MaxDistance <= 0.f)
+	{
+		return MaxDistance;
+	}
+	const FVector Forward = Character->GetActorForwardVector().GetSafeNormal2D();
+	const FVector Start = Capsule->GetComponentLocation();
+	const FVector End = Start + Forward * MaxDistance;
+	// 몬스터 캡슐(Pawn)과 몸 메시(물리 바디) 둘 다 본다. 공격 판정(ApplyAreaMeleeHits)과 같은 종류.
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+	ObjectParams.AddObjectTypesToQuery(ECC_PhysicsBody);
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(knightHeavyReleaseBodySweep), false, Character);
+	TArray<FHitResult> Hits;
+	World->SweepMultiByObjectType(Hits, Start, End, Capsule->GetComponentQuat(), ObjectParams,
+		FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), Capsule->GetScaledCapsuleHalfHeight()), QueryParams);
+	float Nearest = MaxDistance;
+	for (const FHitResult& Hit : Hits)
+	{
+		const AActor* const Target = Hit.GetActor();
+		// 적 몸만 멈춘다(동료·소품은 무시).
+		if (!Target || FGenericTeamId::GetAttitude(Character, Target) != ETeamAttitude::Hostile)
+		{
+			continue;
+		}
+		Nearest = FMath::Min(Nearest, Hit.bStartPenetrating ? 0.f : Hit.Distance);
+	}
+	return Nearest;
 }
 
 FknightChargeFxTheme UknightGameplayAbility_HeavyAttack::GetChargeTheme(const bool bTwoHanded, const bool bAlt) const
@@ -1154,7 +1236,7 @@ void UknightGameplayAbility_HeavyAttack::StartReleaseThemeFx()
 	bReleaseHitFxSpawned = false;
 	UWorld* const World = GetWorld();
 	UMeshComponent* const WeaponMesh = FindWeaponMesh();
-	if (!World || !ActiveChargeFx.bRelease || !ActiveChargeTheme.ReleaseTrail || !WeaponMesh || !ChargeReleaseMontage)
+	if (!World || !ActiveChargeFx.bRelease || !ActiveChargeTheme.ReleaseTrail || !WeaponMesh || !ActiveReleaseMontage)
 	{
 		return;
 	}
@@ -1175,7 +1257,7 @@ void UknightGameplayAbility_HeavyAttack::StartReleaseThemeFx()
 	ActiveReleaseTrailFX->Activate(true);
 	// 휘두르기 판정이 끝나고 조금 뒤(몽타주 위치)에 끈다. 기계식 타이밍·히트 스톱으로 시간이 늘어나니 위치로 본다.
 	ReleaseTrailEndPosition = 0.f;
-	for (const FAnimNotifyEvent& Event : ChargeReleaseMontage->Notifies)
+	for (const FAnimNotifyEvent& Event : ActiveReleaseMontage->Notifies)
 	{
 		if (Event.NotifyStateClass && Event.NotifyStateClass->IsA<UknightAnimNotifyState_MeleeTrace>())
 		{
@@ -1189,7 +1271,7 @@ void UknightGameplayAbility_HeavyAttack::CheckReleaseTrailEnd()
 {
 	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	const UAnimInstance* const Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
-	if (!Anim || !Anim->Montage_IsPlaying(ChargeReleaseMontage) || Anim->Montage_GetPosition(ChargeReleaseMontage) >= ReleaseTrailEndPosition)
+	if (!Anim || !Anim->Montage_IsPlaying(ActiveReleaseMontage) || Anim->Montage_GetPosition(ActiveReleaseMontage) >= ReleaseTrailEndPosition)
 	{
 		StopReleaseThemeFx();
 	}
@@ -1385,7 +1467,7 @@ void UknightGameplayAbility_HeavyAttack::CheckReleaseGroundCrackTiming()
 	UWorld* const World = GetWorld();
 	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	const UAnimInstance* const Anim = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
-	if (!IsActive() || Phase != EPhase::Releasing || !ChargeReleaseMontage || !Anim || !Anim->Montage_IsPlaying(ChargeReleaseMontage))
+	if (!IsActive() || Phase != EPhase::Releasing || !ActiveReleaseMontage || !Anim || !Anim->Montage_IsPlaying(ActiveReleaseMontage))
 	{
 		if (World)
 		{
@@ -1394,7 +1476,7 @@ void UknightGameplayAbility_HeavyAttack::CheckReleaseGroundCrackTiming()
 		return;
 	}
 
-	if (Anim->Montage_GetPosition(ChargeReleaseMontage) >= ReleaseCrackTargetPosition)
+	if (Anim->Montage_GetPosition(ActiveReleaseMontage) >= ReleaseCrackTargetPosition)
 	{
 		if (World)
 		{
@@ -1510,7 +1592,7 @@ void UknightGameplayAbility_HeavyAttack::PlayLoop()
 {
 	if (Phase == EPhase::Charging)
 	{
-		PlayMontage(ChargeLoopMontage, TEXT("ChargeLoop"), true);
+		PlayMontage(PickStanceMontage(ChargeLoopMontage, OneHandedChargeLoopMontage), TEXT("ChargeLoop"), true);
 	}
 }
 
@@ -1651,7 +1733,7 @@ void UknightGameplayAbility_HeavyAttack::StartReleaseSuperArmor()
 {
 	UWorld* const World = GetWorld();
 	UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
-	if (!World || !ASC || !ChargeReleaseMontage || bReleaseSuperArmorApplied)
+	if (!World || !ASC || !ActiveReleaseMontage || bReleaseSuperArmorApplied)
 	{
 		return;
 	}
@@ -1659,7 +1741,7 @@ void UknightGameplayAbility_HeavyAttack::StartReleaseSuperArmor()
 	float EndPosition = ReleaseSuperArmorEndTime;
 	if (EndPosition <= 0.f)
 	{
-		for (const FAnimNotifyEvent& Event : ChargeReleaseMontage->Notifies)
+		for (const FAnimNotifyEvent& Event : ActiveReleaseMontage->Notifies)
 		{
 			if (Event.NotifyStateClass && Event.NotifyStateClass->IsA<UknightAnimNotifyState_MeleeTrace>())
 			{
@@ -1706,8 +1788,8 @@ void UknightGameplayAbility_HeavyAttack::CheckReleaseSuperArmorEnd()
 {
 	const FGameplayAbilityActorInfo* const ActorInfo = GetCurrentActorInfo();
 	const UAnimInstance* const Anim = ActorInfo ? ActorInfo->GetAnimInstance() : nullptr;
-	if (!IsActive() || Phase != EPhase::Releasing || !Anim || !Anim->Montage_IsPlaying(ChargeReleaseMontage)
-		|| Anim->Montage_GetPosition(ChargeReleaseMontage) >= ReleaseSuperArmorEndPosition)
+	if (!IsActive() || Phase != EPhase::Releasing || !Anim || !Anim->Montage_IsPlaying(ActiveReleaseMontage)
+		|| Anim->Montage_GetPosition(ActiveReleaseMontage) >= ReleaseSuperArmorEndPosition)
 	{
 		StopReleaseSuperArmor();
 	}

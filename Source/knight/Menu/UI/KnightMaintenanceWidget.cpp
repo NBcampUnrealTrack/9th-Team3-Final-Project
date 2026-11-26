@@ -379,6 +379,7 @@ namespace
 		case EKnightSocketEffect::LoadCapacity: return LOCTEXT("SocketEffectLoad", "장비 중량 한계");
 		case EKnightSocketEffect::StaminaRecovery: return LOCTEXT("SocketEffectRecovery", "스태미너 회복량");
 		case EKnightSocketEffect::FullHealthAttack: return LOCTEXT("SocketEffectFullHealth", "최대 체력일 때 공격력");
+		case EKnightSocketEffect::MaxPoise: return LOCTEXT("SocketEffectMaxPoise", "최대 강인도");
 		default: return LOCTEXT("SocketEffectUnknown", "효과 확인 불가");
 		}
 	}
@@ -2294,7 +2295,7 @@ void UKnightMaintenanceWidget::RefreshSocketDetails()
 					Base, Progression->GetSocketGaugeGuardsPerKit(Base))
 				: FText::Format(LOCTEXT("SocketActiveChargeContext", "충전 보조 {0}개 · 전투 플레이어 기준 횟수 확인 불가"), Charge));
 		}
-		for (const EKnightSocketEffect Effect : { EKnightSocketEffect::LoadCapacity, EKnightSocketEffect::StaminaRecovery, EKnightSocketEffect::FullHealthAttack })
+		for (const EKnightSocketEffect Effect : { EKnightSocketEffect::LoadCapacity, EKnightSocketEffect::StaminaRecovery, EKnightSocketEffect::FullHealthAttack, EKnightSocketEffect::MaxPoise })
 		{
 			if (const float Total = Progression->GetSocketEffectTotal(Effect); Total > 0.f)
 				Active.Add(FText::Format(LOCTEXT("SocketActivePercent", "{0} +{1}"),
