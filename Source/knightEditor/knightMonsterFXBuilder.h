@@ -445,6 +445,25 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildFireBurstSystem(const FString& PackagePath, UMaterialInterface* Material, float Height = 800.f);
 
+	/**
+	 * 포효의 공기 파동(포효 구간 동안 붙여 두는 계속 생성 시스템). 흑관처럼 하늘로 포효하면 입 앞은 빈 하늘이라 굴절이 보이지 않으므로 두 가지로 나눈다.
+	 * bGround가 아니면 입 소켓용: 머리 둘레로 부풀며 몸·날개 위에 겹치는 굴절 고리(AirMaterial, 카메라를 봄, 초당 RingRate개, 폭 Reach x 0.8까지)와
+	 * 입에서 번지는 공기 일렁임(HazeMaterial). bGround면 발밑(메시 원점)용: 바닥에 눕혀 반지름 Reach까지 퍼지는 굴절 고리(바닥 무늬가 일렁임)와
+	 * 바깥으로 밀려 나가는 낮은 흙먼지 자락(DustMaterial). OwnerScale은 붙을 메시의 월드 스케일. 재질이 없는 레이어는 끈다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildRoarWaveSystem(const FString& PackagePath, UMaterialInterface* AirMaterial, UMaterialInterface* HazeMaterial,
+		UMaterialInterface* DustMaterial, float Reach = 2500.f, float OwnerScale = 1.f, float RingRate = 2.5f, bool bGround = false);
+
+	/**
+	 * 분노한 몸의 기운. 몸통 소켓 둘레 반지름 BodyRadius(cm)의 구 껍질에서 생기므로 소켓 축 방향과 상관없다.
+	 * bBurst면 분노 진입 순간 바깥으로 한 번 터지는 검은 불·불티·공기 일렁임(일회성), 아니면 분노 동안 천천히 피어오르는 옅은 검은 불결·불티·열기(계속 생성).
+	 * OwnerScale은 붙을 메시의 월드 스케일. 재질이 없는 레이어는 끈다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildEnrageBodySystem(const FString& PackagePath, UMaterialInterface* FlameMaterial, UMaterialInterface* EmberMaterial,
+		UMaterialInterface* HazeMaterial, float BodyRadius = 450.f, float OwnerScale = 1.f, bool bBurst = false);
+
 	/** 바닥을 따라 사방으로 퍼지는 짧은 줄기 한 번(착탄 충격파). 월드에 스폰하는 용도라 cm 그대로다. */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildShockwaveSystem(const FString& PackagePath, UMaterialInterface* Material, float Radius = 500.f);

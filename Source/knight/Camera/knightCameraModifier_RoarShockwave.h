@@ -53,6 +53,9 @@ public:
 	 */
 	void SetRoarPull(const USceneComponent* Source, float Strength, float Radius, float RiseTime);
 
+	/** Scales the rings, jitter and shake of the window Source just opened (1 = defaults). StartRoar resets it to 1. */
+	void SetRoarStrength(const USceneComponent* Source, float Strength);
+
 	/** Sends one shockwave from WorldLocation. Strength 1 = the Burst defaults; a stronger burst replaces a weaker one still running. */
 	void AddBurst(const FVector& WorldLocation, float Strength);
 
@@ -215,6 +218,8 @@ private:
 	TArray<FPulse> Pulses;
 	bool bRoaring = false;
 	bool bPulsing = true;
+	/** Ring, jitter and shake scale of the current window (kept after it closes so the fade uses it). */
+	float RoarStrength = 1.f;
 	/** Wiggle strength of the current window (kept after it closes so the fade uses it). */
 	float RoarWiggle = 0.f;
 	/** 0..1, rises over WiggleRiseTime while roaring and falls over WiggleFadeTime after. */
