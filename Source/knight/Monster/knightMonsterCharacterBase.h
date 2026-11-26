@@ -53,10 +53,10 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightMonsterDefeated, AknightMons
 UENUM(BlueprintType)
 enum class EknightFinalUltimatePhase : uint8
 {
-	Disabled, Armed, WaitingForReaction, Active, ExecutionReady, Executing, Finished
+	Disabled, Preparing = 2, Active, ExecutionReady, Executing, Finished
 };
 
-/** Active with Round 0 starts the pattern. Positive rounds are announced once, in order. */
+/** Preparing requests the intro cut. Active with Round 0 starts the pattern. Positive rounds are announced in order. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FknightFinalUltimateChanged, AknightMonsterCharacterBase*, Monster,
 	EknightFinalUltimatePhase, Phase, int32, Round);
 
@@ -184,16 +184,16 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Knight|Monster")
 	FknightMonsterDefeated OnMonsterDefeated;
 
-	/** Called by the raid owner for its chosen boss before lethal damage. Disabled by default. */
+	/** The intro cut owner calls this after restoring the player camera and controls. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
-	bool ArmFinalUltimate();
+	bool StartFinalUltimate();
 
 	UFUNCTION(BlueprintPure, Category="Knight|Monster|Final Ultimate")
 	EknightFinalUltimatePhase GetFinalUltimatePhase() const { return FinalUltimatePhase; }
 
 	bool CanAdvanceFinalUltimate(EknightFinalUltimatePhase Expected) const;
 
-	bool IsInFinalUltimate() const { return FinalUltimatePhase >= EknightFinalUltimatePhase::WaitingForReaction && FinalUltimatePhase < EknightFinalUltimatePhase::Finished; }
+	bool IsInFinalUltimate() const { return FinalUltimatePhase >= EknightFinalUltimatePhase::Preparing && FinalUltimatePhase < EknightFinalUltimatePhase::Finished; }
 
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
 	bool StartFinalUltimateRound(int32 Round);
@@ -202,8 +202,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
 	bool FinishFinalUltimate();
 
+	/** Start the execution cut. Janyeol's final successful core stab starts it directly from Active. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
-	bool BeginFinalExecution();
+	bool BeginFinalExecution(bool bSkipKnockdown = false);
 
 	/** Called once the execution sequence has finished. Uses the normal monster defeat path. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
@@ -370,8 +371,8 @@ private:
 	bool bIsDying = false;
 	EknightFinalUltimatePhase FinalUltimatePhase = EknightFinalUltimatePhase::Disabled;
 	int32 FinalUltimateRound = 0;
-	FTimerHandle FinalUltimateWaitTimer;
-	void TryStartFinalUltimate();
+	friend class AknightRaidGameMode;
+	bool PrepareFinalUltimate();
 	void Die(AActor* Killer, float Magnitude, const FGameplayEffectContextHandle& Context);
 	bool bHasEngaged = false;
 	bool bInPhase2 = false;

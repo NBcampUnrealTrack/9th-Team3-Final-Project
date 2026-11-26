@@ -357,6 +357,32 @@ void AknightRaidGameMode::RegisterTargetMonster(AknightMonsterCharacterBase* Mon
 	}
 }
 
+bool AknightRaidGameMode::TryHandleBossLethalDamage(AknightMonsterCharacterBase* Boss)
+{
+	if (!HasAuthority() || !IsValid(Boss) || Boss->GetWorld() != GetWorld() || !TargetMonsters.Contains(Boss))
+	{
+		return false;
+	}
+	// Consume an already deferred hit even if the encounter state or run context has since changed.
+	if (Boss->IsInFinalUltimate()) return true;
+
+	const AknightRaidGameState* const State = GetRaidGameState();
+	const EknightRaidPhase Phase = State ? State->GetRaidPhase() : EknightRaidPhase::None;
+	const UGameInstance* const GameInstance = GetGameInstance();
+	const auto* Raid = GameInstance ? GameInstance->GetSubsystem<UknightRaidSubsystem>() : nullptr;
+	const auto* Flow = GameInstance ? GameInstance->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr;
+	FKnightQuestRunContext Quest;
+	if ((Phase != EknightRaidPhase::Explore && Phase != EknightRaidPhase::Combat) || IsBossEncounterPending()
+		|| !RaidDefinition || !RaidDefinition->TargetMonster || !IsTargetMonster(Boss)
+		|| !Raid || !Flow || !Raid->GetActiveQuestRunContext(Quest) || Quest.StageId != Flow->GetActiveStageId()
+		|| Quest.Difficulty != EKnightQuestDifficulty::Hard
+		|| Boss->GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()) > 0.f)
+	{
+		return false;
+	}
+	return Boss->PrepareFinalUltimate();
+}
+
 void AknightRaidGameMode::HandleMonsterHealthChanged(const FOnAttributeChangeData& Data)
 {
 	if (bCombatMusicLowHealth || !RaidDefinition)
@@ -751,6 +777,10 @@ bool AknightRaidGameMode::IsMapTestMode() const
 void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailReason, AknightMonsterCharacterBase* FinishedMonster)
 {
 	if (IsBossEncounterPending() && bSuccess) return;
+	if (bSuccess && TargetMonsters.ContainsByPredicate([](const auto& Target)
+	{
+		return Target.IsValid() && Target->IsInFinalUltimate();
+	})) return;
 	if (IsBossEntranceBlocking() && FailReason != EknightRaidFailReason::Abandoned) return;
 	if (IsMapTestMode()) return;
 	AknightRaidGameState* const RaidState = GetRaidGameState();
@@ -823,7 +853,7 @@ void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailRe
 	{
 		Audio->StopVoices();
 	}
-	if (bSuccess && FinishedMonster)
+	if (bSuccess && FinishedMonster && FinishedMonster->GetFinalUltimatePhase() != EknightFinalUltimatePhase::Finished)
 	{
 		StartFinishPresentation(*FinishedMonster);
 	}

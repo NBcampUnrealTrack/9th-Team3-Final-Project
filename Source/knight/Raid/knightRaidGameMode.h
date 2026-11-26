@@ -66,6 +66,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Raid")
 	void RegisterTargetMonster(AknightMonsterCharacterBase* Monster);
 
+	/** True consumes the lethal signal, including repeat notifications while the final ultimate is pending. */
+	bool TryHandleBossLethalDamage(AknightMonsterCharacterBase* Boss);
+
 	/** Accepts a confirmed broken part on this run's target once. Head/tail rewards read the resulting tags. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Raid")
 	bool RecordBrokenPart(FGuid RunId, FName BossId, AknightMonsterCharacterBase* Monster, FGameplayTag PartTag);
