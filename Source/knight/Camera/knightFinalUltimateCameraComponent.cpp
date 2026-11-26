@@ -596,6 +596,112 @@ void UknightFinalUltimateCameraComponent::PushFraming()
 	Camera->SetExternalFraming(Framing, Beat.BlendTime);
 }
 
+namespace
+{
+	/** 처형·노심 찌르기 컷별 시네마틱 카메라 연출(오빗 회전·더치 롤·FOV 펀치·히어로 클로즈업). */
+	struct FknightCinematicCutStyle
+	{
+		bool bActive = false;
+		bool bHeroAnchor = false;
+		float HeroDistance = 360.f;
+		float HeroHeight = 45.f;
+		float HeroBossAimBias = 0.28f;
+		float OrbitDegrees = 0.f;
+		float RollStart = 0.f;
+		float RollEnd = 0.f;
+		float FovDelta = 0.f;
+		float CraneHeight = 0.f;
+	};
+
+	FknightCinematicCutStyle ResolveCinematicCutStyle(FName Label)
+	{
+		FknightCinematicCutStyle Style;
+		const FString Name = Label.ToString();
+		if (Name == TEXT("CoreStab"))
+		{
+			Style.bActive = true;
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 450.f;
+			Style.HeroHeight = 45.f;
+			Style.HeroBossAimBias = 0.36f;
+			Style.OrbitDegrees = 16.f;
+			Style.RollStart = -3.8f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 5.f;
+			return Style;
+		}
+		if (!Name.StartsWith(TEXT("Exec_")))
+		{
+			return Style;
+		}
+		Style.bActive = true;
+		if (Name.EndsWith(TEXT("_Cut1")))
+		{
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 510.f;
+			Style.HeroHeight = 48.f;
+			Style.HeroBossAimBias = 0.38f;
+			Style.OrbitDegrees = 15.f;
+			Style.RollStart = -4.2f;
+			Style.RollEnd = -1.2f;
+			Style.FovDelta = -3.5f;
+			Style.CraneHeight = 12.f;
+		}
+		else if (Name.EndsWith(TEXT("_Cut2")))
+		{
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 460.f;
+			Style.HeroHeight = 36.f;
+			Style.HeroBossAimBias = 0.34f;
+			Style.OrbitDegrees = -17.f;
+			Style.RollStart = 4.6f;
+			Style.RollEnd = 0.8f;
+			Style.FovDelta = -4.0f;
+			Style.CraneHeight = -8.f;
+		}
+		else if (Name.EndsWith(TEXT("_Cut3")))
+		{
+			// 초근접 히어로 기합 클로즈업: 나이트 상반신과 검을 화면 중심에 두고 거대 보스를 배경으로 깔며 천천히 줌인 오빗.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 320.f;
+			Style.HeroHeight = 42.f;
+			Style.HeroBossAimBias = 0.20f;
+			Style.OrbitDegrees = 18.f;
+			Style.RollStart = -3.2f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = -7.5f;
+			Style.CraneHeight = 14.f;
+		}
+		else if (Name.EndsWith(TEXT("_Cut4")))
+		{
+			// 최후 필살기 클라이맥스: 로우앵글에서 폭발과 함께 빠르게 호를 그리며 FOV 펀치 + 더치 롤 해소.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 540.f;
+			Style.HeroHeight = 52.f;
+			Style.HeroBossAimBias = 0.42f;
+			Style.OrbitDegrees = -22.f;
+			Style.RollStart = 5.8f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 8.5f;
+			Style.CraneHeight = 26.f;
+		}
+		else if (Name.EndsWith(TEXT("_Cut5")))
+		{
+			// 여운 엔딩 와이드: 피니시 자세를 잡은 나이트와 거대 보스를 우아하게 크레인 아웃하며 수평 복귀.
+			Style.bHeroAnchor = false;
+			Style.OrbitDegrees = 14.f;
+			Style.RollStart = 0.f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 4.5f;
+			Style.CraneHeight = 85.f;
+		}
+		return Style;
+	}
+
+	/** 컷 시작 시각(실제 시간)을 컴포넌트별로 보관해 슬로우모션(불릿 타임) 중에도 카메라가 부드럽게 흐르게 한다. */
+	TMap<TWeakObjectPtr<const UknightFinalUltimateCameraComponent>, double> GShotRealStartTimes;
+}
+
 bool UknightFinalUltimateCameraComponent::PlayExternalShot(AknightMonsterCharacterBase* TargetBoss, const FknightFinalUltimateShot& InShot,
 	float Seconds, FName Label)
 {
@@ -603,7 +709,24 @@ bool UknightFinalUltimateCameraComponent::PlayExternalShot(AknightMonsterCharact
 	{
 		return false;
 	}
-	return StartShot(TargetBoss, InShot, Seconds, Label.IsNone() ? FName(TEXT("External")) : Label, true);
+	const FName ResolvedLabel = Label.IsNone() ? FName(TEXT("External")) : Label;
+	const bool bStarted = StartShot(TargetBoss, InShot, Seconds, ResolvedLabel, true);
+	if (bStarted)
+	{
+		const FString LabelStr = ResolvedLabel.ToString();
+		if (LabelStr.StartsWith(TEXT("Exec_")) || ResolvedLabel == TEXT("CoreStab"))
+		{
+			FName GradeProfileName;
+			const FknightFinalUltimateCameraProfile& GradeProfile = ResolveProfile(*TargetBoss, GradeProfileName);
+			FknightFinalUltimateColorGrade ExecGrade = GradeProfile.ColorGrade;
+			ExecGrade.Contrast = FMath::Max(ExecGrade.Contrast, 1.15f);
+			ExecGrade.VignetteIntensity = FMath::Max(ExecGrade.VignetteIntensity, 0.62f);
+			ExecGrade.FadeInTime = 0.22f;
+			ExecGrade.FadeOutTime = 0.55f;
+			ApplyColorGrade(ExecGrade, FMath::Max(ExecGrade.IntroWeight, 0.85f));
+		}
+	}
+	return bStarted;
 }
 
 void UknightFinalUltimateCameraComponent::StopExternalShot(float BlendOut)
@@ -803,6 +926,7 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 	ShotStartTime = World->GetTimeSeconds();
 	ShotDuration = FMath::Max(Seconds, 0.01f);
 	ShotEndTime = ShotStartTime + Seconds;
+	GShotRealStartTimes.Add(this, World->GetRealTimeSeconds());
 	const bool bSnapCut = !bAlreadyOnOwnCamera || Shot.BlendIn <= 0.01f;
 	UpdateShotCamera(0.f, bSnapCut);
 	if (!bAlreadyOnOwnCamera)
@@ -825,6 +949,7 @@ void UknightFinalUltimateCameraComponent::EndShot(float BlendOut)
 	}
 	bShotActive = false;
 	bExternalShot = false;
+	GShotRealStartTimes.Remove(this);
 	ShotBoss.Reset();
 	ShotLabel = NAME_None;
 	SetInputBlocked(false);
@@ -859,11 +984,52 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 	{
 		return;
 	}
-	const float Progress = ShotDuration > 0.f
-		? FMath::Clamp(static_cast<float>((World->GetTimeSeconds() - ShotStartTime) / ShotDuration), 0.f, 1.f) : 0.f;
-	const float DistanceScale = Shot.DistanceScale * (1.f - Shot.DriftIn * Progress);
-	FVector Desired = Center + ShotDirection * Radius * DistanceScale + FVector::UpVector * HalfHeight * Shot.HeightScale;
-	// 벽·바닥·천장에 묻히지 않게 몸 가운데에서 쓸어 보고, 막히면 그 앞에 둔다.
+	const FknightCinematicCutStyle Style = ResolveCinematicCutStyle(ShotLabel);
+	// 슬로우모션(불릿 타임) 중에도 카메라는 실제 시간으로 유려하게 오빗·줌인되도록 실측 경과 시간을 쓴다.
+	const float UnscaledDelta = FMath::Clamp(static_cast<float>(FApp::GetDeltaTime()), 0.001f, 0.05f);
+	float Progress = 0.f;
+	if (Style.bActive)
+	{
+		const double* const RealStart = GShotRealStartTimes.Find(this);
+		const double RealElapsed = RealStart ? (World->GetRealTimeSeconds() - *RealStart) : (World->GetTimeSeconds() - ShotStartTime);
+		// ExecutionComponent가 슬로우모션 여유분(+1.5s / +2.0s)을 더해 넘기므로 실제 컷 길이에 맞춰 진행률을 계산한다.
+		const float EffectiveDuration = FMath::Max(0.55f, ShotDuration - (ShotLabel == TEXT("CoreStab") ? 2.0f : 1.5f));
+		Progress = FMath::Clamp(static_cast<float>(RealElapsed / EffectiveDuration), 0.f, 1.f);
+	}
+	else if (ShotDuration > 0.f)
+	{
+		Progress = FMath::Clamp(static_cast<float>((World->GetTimeSeconds() - ShotStartTime) / ShotDuration), 0.f, 1.f);
+	}
+	const float EasedProgress = FMath::SmoothStep(0.f, 1.f, Progress);
+	const FVector CurrentDir = Style.bActive && !FMath::IsNearlyZero(Style.OrbitDegrees)
+		? FRotator(0.f, Style.OrbitDegrees * EasedProgress, 0.f).RotateVector(ShotDirection)
+		: ShotDirection;
+
+	FVector Desired = FVector::ZeroVector;
+	FVector SweepOrigin = Center;
+	FVector Aim = Center + FVector::UpVector * HalfHeight * Shot.AimHeightScale;
+	if (Style.bHeroAnchor && GetOwner())
+	{
+		// 초근접 히어로 샷: 보스 반지름 대신 나이트 위치 기준으로 배치해 전경 나이트 + 배경 거대 보스 2샷을 만든다.
+		const FVector PlayerLoc = GetOwner()->GetActorLocation();
+		const float HeroDist = Style.HeroDistance * (1.f - Shot.DriftIn * EasedProgress);
+		Desired = PlayerLoc + CurrentDir * HeroDist + FVector::UpVector * (Style.HeroHeight + Style.CraneHeight * EasedProgress);
+		SweepOrigin = PlayerLoc + FVector::UpVector * 90.f;
+		const FVector PlayerAim = PlayerLoc + FVector::UpVector * 92.f;
+		Aim = FMath::Lerp(PlayerAim, Center + FVector::UpVector * (HalfHeight * Shot.AimHeightScale), Style.HeroBossAimBias);
+	}
+	else
+	{
+		const float DistanceScale = Shot.DistanceScale * (1.f - Shot.DriftIn * EasedProgress);
+		Desired = Center + CurrentDir * Radius * DistanceScale + FVector::UpVector * (HalfHeight * Shot.HeightScale + Style.CraneHeight * EasedProgress);
+		if (Shot.AimPlayerWeight > 0.f && GetOwner())
+		{
+			const FVector PlayerAim = GetOwner()->GetActorLocation() + FVector::UpVector * 45.f;
+			Aim = FMath::Lerp(Aim, PlayerAim, FMath::Clamp(Shot.AimPlayerWeight, 0.f, 1.f));
+		}
+	}
+
+	// 벽·바닥·천장에 묻히지 않게 기준점에서 쓸어 보고, 막히면 그 앞에 둔다.
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightFinalUltimateShot), false);
 	Params.AddIgnoredActor(TargetBoss);
 	if (Boss.IsValid() && Boss.Get() != TargetBoss)
@@ -873,7 +1039,7 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 	Params.AddIgnoredActor(GetOwner());
 	Params.AddIgnoredActor(ShotCamera);
 	FHitResult Hit;
-	if (World->SweepSingleByChannel(Hit, Center, Desired, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(ShotProbeRadius), Params)
+	if (World->SweepSingleByChannel(Hit, SweepOrigin, Desired, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(ShotProbeRadius), Params)
 		&& !Hit.bStartPenetrating)
 	{
 		Desired = Hit.Location;
@@ -884,15 +1050,18 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 	}
 	else if (Shot.FollowTime > 0.f)
 	{
-		ShotLocation = FMath::VInterpTo(ShotLocation, Desired, DeltaTime, 3.f / Shot.FollowTime);
+		const float InterpDt = Style.bActive ? UnscaledDelta : DeltaTime;
+		ShotLocation = FMath::VInterpTo(ShotLocation, Desired, InterpDt, 3.f / Shot.FollowTime);
 	}
-	FVector Aim = Center + FVector::UpVector * HalfHeight * Shot.AimHeightScale;
-	if (Shot.AimPlayerWeight > 0.f && GetOwner())
+
+	FRotator CamRot = (Aim - ShotLocation).Rotation();
+	if (Style.bActive)
 	{
-		const FVector PlayerAim = GetOwner()->GetActorLocation() + FVector::UpVector * 40.f;
-		Aim = FMath::Lerp(Aim, PlayerAim, FMath::Clamp(Shot.AimPlayerWeight, 0.f, 1.f));
+		CamRot.Roll = FMath::Lerp(Style.RollStart, Style.RollEnd, EasedProgress);
+		const float DynamicFov = FMath::Clamp(Shot.FieldOfView + Style.FovDelta * EasedProgress, 28.f, 100.f);
+		ShotCamera->GetCameraComponent()->SetFieldOfView(DynamicFov);
 	}
-	ShotCamera->SetActorLocationAndRotation(ShotLocation, (Aim - ShotLocation).Rotation());
+	ShotCamera->SetActorLocationAndRotation(ShotLocation, CamRot);
 }
 
 void UknightFinalUltimateCameraComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
