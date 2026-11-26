@@ -139,6 +139,13 @@ class KNIGHT_API UknightGameplayAbility_HeavyAttack : public UknightGameplayAbil
 	GENERATED_BODY()
 
 public:
+	/** The release snapshots the full 0..1 range, including quick taps. */
+	bool GetHapticReleaseAlpha(float& OutAlpha) const
+	{
+		OutAlpha = LastReleaseChargeAlpha;
+		return Phase == EPhase::Releasing;
+	}
+
 	bool IsChargedReleaseHit() const
 	{
 		return Phase == EPhase::Releasing && LastReleaseChargeAlpha > 0.f
