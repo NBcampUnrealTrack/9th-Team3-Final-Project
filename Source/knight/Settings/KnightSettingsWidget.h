@@ -38,6 +38,8 @@ struct KNIGHT_API FKnightSettingItem
 	UPROPERTY(BlueprintReadOnly, Category="Settings") TArray<FText> OptionLabels;
 	/** Rotator: one of Options. Slider: number. Key: FKey name. */
 	UPROPERTY(BlueprintReadOnly, Category="Settings") FString Value;
+	FKey GamepadKey;
+	bool bFixedBinding = false;
 	UPROPERTY(BlueprintReadOnly, Category="Settings") float Min = 0.f;
 	UPROPERTY(BlueprintReadOnly, Category="Settings") float Max = 1.f;
 	UPROPERTY(BlueprintReadOnly, Category="Settings") float Step = 1.f;
@@ -210,4 +212,6 @@ private:
 	FString DraftCulture;
 	TMap<FName, FKey> DefaultKeys;
 	TMap<FName, FText> KeyLabels;
+	TMap<FName, FKey> GamepadKeys;
+	FKey LookKeyboard, LookGamepad;
 };

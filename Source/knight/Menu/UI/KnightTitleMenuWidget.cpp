@@ -1,4 +1,6 @@
 #include "KnightTitleMenuWidget.h"
+#include "Components/HorizontalBox.h"
+#include "Input/KnightMenuHints.h"
 #include "KnightMenuConfirmation.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -29,6 +31,12 @@
 void UKnightTitleMenuWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	using namespace KnightMenuHints;
+	if (auto* Prompt = ReplaceLabel(*this, TEXT("Txt_PressKey"), {{{Confirm}, LOCTEXT("StartHint", "계속")}}))
+		Txt_PressKey = Prompt;
+	ReplaceLabel(*this, TEXT("Txt_SaveCardHints"), {{{Left, Right}, LOCTEXT("SlotMoveHint", "저장 슬롯 이동")},
+		{{Confirm}, LOCTEXT("SelectHint", "선택")}});
+	if (Button_Back) ReplaceLabel(*Button_Back, TEXT("Txt_Label"), {{{Back}, LOCTEXT("BackHint", "돌아가기")}});
 	if (Text_Status) AuthoredStatusTranslation = Text_Status->GetRenderTransform().Translation;
 	ValidateRequiredWidget(Panel_Home, TEXT("Panel_Home"));
 	ValidateRequiredWidget(Panel_SaveSelect, TEXT("Panel_SaveSelect"));
@@ -382,7 +390,7 @@ bool UKnightTitleMenuWidget::HandleBackRequested()
 
 bool UKnightTitleMenuWidget::ShouldAllowEscapeToChild() const
 {
-	return CurrentPage == EKnightTitlePage::Settings && SettingsWidget && SettingsWidget->IsCapturingKey();
+	return CurrentPage == EKnightTitlePage::Settings && SettingsWidget;
 }
 
 void UKnightTitleMenuWidget::EnsureVideoBackground()

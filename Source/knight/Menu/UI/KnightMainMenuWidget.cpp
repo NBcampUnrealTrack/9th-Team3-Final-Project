@@ -1,4 +1,5 @@
 #include "KnightMainMenuWidget.h"
+#include "Input/KnightMenuHints.h"
 #include "Menu/UI/KnightOperationMapStateSubsystem.h"
 #include "Menu/UI/KnightOperationMapPresentation.h"
 #include "KnightButtonFillExtension.h"
@@ -91,6 +92,14 @@ void UKnightMainMenuWidget::NativeOnInitialized()
 			Button_Maintenance->ProcessEvent(ConfigureInk, &Params);
 		}
 	BuildMaintenanceFooterBack();
+	if (auto* Row = Cast<UHorizontalBox>(GetWidgetFromName(TEXT("Panel_StageHints"))))
+	{
+		using namespace KnightMenuHints;
+		auto* Style = Cast<UTextBlock>(GetWidgetFromName(TEXT("Panel_StageHints_Label0")));
+		Fill(*this, *Row, {{{Left, Right}, LOCTEXT("StageCycleHint", "지역 전환")},
+			{{Up, Down}, LOCTEXT("QuestCycleHint", "퀘스트 전환")},
+			{{Confirm}, LOCTEXT("LaunchHint", "출격")}}, Style);
+	}
 	if (Button_Stage) Button_Stage->OnClicked().AddUObject(this, &ThisClass::HandleStageClicked);
 	if (Button_ReturnToTitle) Button_ReturnToTitle->OnClicked().AddUObject(this, &ThisClass::HandleReturnToTitleClicked);
 	if (Button_Maintenance) Button_Maintenance->OnClicked().AddUObject(this, &ThisClass::HandleMaintenanceClicked);
@@ -158,6 +167,7 @@ void UKnightMainMenuWidget::NativeDestruct()
 	{
 		QuestWidget->OnLaunchRequested.RemoveAll(this);
 		QuestWidget->OnSelectionChanged.RemoveAll(this);
+		QuestWidget->OnPanelReady.RemoveAll(this);
 	}
 	Super::NativeDestruct();
 }
@@ -473,6 +483,7 @@ bool UKnightMainMenuWidget::HandleBackRequested()
 
 FReply UKnightMainMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (InKeyEvent.IsRepeat() && KnightMenuHints::Back.Matches(InKeyEvent.GetKey())) return FReply::Handled();
 	if (ReturnSuppressedKeys.Contains(InKeyEvent.GetKey()))
 	{
 		if (InKeyEvent.IsRepeat()) return FReply::Handled();
@@ -577,7 +588,7 @@ FReply UKnightMainMenuWidget::NativeOnKeyUp(const FGeometry& InGeometry, const F
 
 bool UKnightMainMenuWidget::ShouldAllowEscapeToChild() const
 {
-	return CurrentPage == EKnightMainMenuPage::Settings && SettingsWidget && SettingsWidget->IsCapturingKey();
+	return CurrentPage == EKnightMainMenuPage::Settings && SettingsWidget;
 }
 
 void UKnightMainMenuWidget::EnsureSettingsWidget()
@@ -659,8 +670,8 @@ void UKnightMainMenuWidget::BuildMaintenanceFooterBack()
 void UKnightMainMenuWidget::ApplyMaintenanceBackPresentation(bool bMaintenance)
 {
 	if (!Button_Back || !MaintenanceBackContent || !NormalBackContent) return;
-	NormalBackContent->SetVisibility(bMaintenance ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-	MaintenanceBackContent->SetVisibility(bMaintenance ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	NormalBackContent->SetVisibility(ESlateVisibility::Collapsed);
+	MaintenanceBackContent->SetVisibility(ESlateVisibility::HitTestInvisible);
 	const bool bCrafting = bMaintenance && MaintenanceWidget
 		&& MaintenanceWidget->GetDestination() == EKnightMaintenanceDestination::Crafting;
 	if (bMaintenance)
@@ -919,6 +930,11 @@ void UKnightMainMenuWidget::EnsureQuestWidget()
 	UCanvasPanelSlot* const QuestSlot = Panel_QuestHost->AddChildToCanvas(QuestWidget);
 	QuestSlot->SetAnchors(FAnchors(0, 0, 1, 1));
 	QuestSlot->SetOffsets(FMargin(0));
+	QuestWidget->OnPanelReady.AddWeakLambda(this, [this]()
+	{
+		if (CurrentPage == EKnightMainMenuPage::Stage && !IsOperationMapTransitionActive() && Map_Stages
+			&& Map_Stages->HasUserFocus(GetOwningPlayer()) && QuestWidget->GetFocusButton()) FocusCurrentPage();
+	});
 	QuestWidget->OnLaunchRequested.AddUObject(this, &ThisClass::HandleQuestLaunchRequested);
 	QuestWidget->OnSelectionChanged.AddUObject(this, &ThisClass::HandleQuestSelectionChanged);
 	if (Map_Stages) Map_Stages->SetLeaderTarget(QuestWidget);
@@ -932,7 +948,9 @@ bool UKnightMainMenuWidget::SelectQuest(FName QuestId)
 	if (QuestId.IsNone()) return QuestWidget->SelectQuest(NAME_None);
 	const FName* const RegionId = QuestRegionById.Find(QuestId);
 	if (!RegionId || !SelectStage(*RegionId)) return false;
-	return QuestWidget->SelectQuest(QuestId);
+	const bool bSelected = QuestWidget->SelectQuest(QuestId);
+	if (bSelected && QuestWidget->GetFocusButton()) FocusCurrentPage();
+	return bSelected;
 }
 
 void UKnightMainMenuWidget::HandleCodexClosed()

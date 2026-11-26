@@ -35,25 +35,9 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 	{
 		return;
 	}
-	// 공격이 고개를 돌려 쓸고 있으면(브레스) 몸이 아니라 고개 방향 앞에 남긴다.
-	float AimYaw = 0.f;
-	if (const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Owner))
-	{
-		Monster->GetHeadAimYaw(AimYaw);
-	}
-	FRotator Facing(0.f, Owner->GetActorRotation().Yaw + AimYaw, 0.f);
-	FVector Origin = Owner->GetActorLocation();
-	if (!DirectionSocket.IsNone() && MeshComp->DoesSocketExist(DirectionSocket))
-	{
-		const FTransform Socket = MeshComp->GetSocketTransform(DirectionSocket);
-		const FVector Axis = Socket.GetUnitAxis(DirectionAxis).GetSafeNormal2D();
-		if (!Axis.IsNearlyZero())
-		{
-			Facing = FRotator(0.f, Axis.Rotation().Yaw, 0.f);
-			Origin = FVector(Socket.GetLocation().X, Socket.GetLocation().Y, Origin.Z);
-		}
-	}
-	const FVector Source = Origin + Facing.RotateVector(FVector(Offset.X, Offset.Y, 0.0));
+	FVector Source;
+	FRotator Facing;
+	GetAimSource(MeshComp, Source, Facing);
 
 	// 앞쪽 지형이 높거나 낮을 수 있어 위아래로 넉넉히 찾는다.
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightSpawnGroundFX), false, Owner);
@@ -85,12 +69,57 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 		return;
 	}
 
-	FHitResult Hit;
-	if (!World->LineTraceSingleByObjectType(Hit, TraceStart, TraceEnd, FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+	FVector Ground;
+	if (!FindGroundPoint(MeshComp, Ground, Facing))
 	{
 		return;
 	}
-	SpawnAtGroundHit(MeshComp, Hit.ImpactPoint, Facing);
+	SpawnAtGroundHit(MeshComp, Ground, Facing);
+}
+
+void UknightAnimNotify_SpawnGroundFX::GetAimSource(USkeletalMeshComponent* MeshComp, FVector& OutSource, FRotator& OutFacing) const
+{
+	const AActor* const Owner = MeshComp->GetOwner();
+	// 공격이 고개를 돌려 쓸고 있으면(브레스) 몸이 아니라 고개 방향 앞에 남긴다.
+	float AimYaw = 0.f;
+	if (const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Owner))
+	{
+		Monster->GetHeadAimYaw(AimYaw);
+	}
+	OutFacing = FRotator(0.f, Owner->GetActorRotation().Yaw + AimYaw, 0.f);
+	FVector Origin = Owner->GetActorLocation();
+	if (!DirectionSocket.IsNone() && MeshComp->DoesSocketExist(DirectionSocket))
+	{
+		const FTransform Socket = MeshComp->GetSocketTransform(DirectionSocket);
+		const FVector Axis = Socket.GetUnitAxis(DirectionAxis).GetSafeNormal2D();
+		if (!Axis.IsNearlyZero())
+		{
+			OutFacing = FRotator(0.f, Axis.Rotation().Yaw, 0.f);
+			Origin = FVector(Socket.GetLocation().X, Socket.GetLocation().Y, Origin.Z);
+		}
+	}
+	OutSource = Origin + OutFacing.RotateVector(FVector(Offset.X, Offset.Y, 0.0));
+}
+
+bool UknightAnimNotify_SpawnGroundFX::FindGroundPoint(USkeletalMeshComponent* MeshComp, FVector& OutPoint, FRotator& OutFacing) const
+{
+	const AActor* const Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
+	const UWorld* const World = Owner ? Owner->GetWorld() : nullptr;
+	if (!World)
+	{
+		return false;
+	}
+	FVector Source;
+	GetAimSource(MeshComp, Source, OutFacing);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightSpawnGroundFX), false, Owner);
+	FHitResult Hit;
+	if (!World->LineTraceSingleByObjectType(Hit, Source + FVector(0.f, 0.f, MaxGroundDistance), Source - FVector(0.f, 0.f, MaxGroundDistance),
+		FCollisionObjectQueryParams(ECC_WorldStatic), Params))
+	{
+		return false;
+	}
+	OutPoint = Hit.ImpactPoint;
+	return true;
 }
 
 void UknightAnimNotify_SpawnGroundFX::SpawnAtGroundHit(USkeletalMeshComponent* Mesh, const FVector& Point, const FRotator& Facing,

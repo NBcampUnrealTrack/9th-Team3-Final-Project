@@ -13,7 +13,7 @@ UknightLoadingScreen::UknightLoadingScreen(const FObjectInitializer& ObjectIniti
 	Tips = {
 		LOCTEXT("LoadingTip0", "부스트 게이지가 과열되면 회복될 때까지 기다려야 합니다. 게이지를 조금 남겨 두세요."),
 		LOCTEXT("LoadingTip1", "게임 시작을 누르면 가장 최근에 플레이한 저장 슬롯으로 이어서 시작합니다."),
-		LOCTEXT("LoadingTip2", "레이드 중 Esc를 누르면 일시정지 메뉴에서 설정을 바꿀 수 있습니다."),
+		LOCTEXT("LoadingTip2", "레이드 중에는 일시정지 메뉴에서 설정을 바꿀 수 있습니다."),
 		LOCTEXT("LoadingTip3", "레이드에는 제한 시간이 있습니다. 남은 시간이 1분이 되면 타이머가 주황색으로 바뀝니다."),
 		LOCTEXT("LoadingTip4", "설정의 화면 보정 탭에서 밝기와 감마를 맞추면 어두운 지역이 잘 보입니다."),
 	};

@@ -1,4 +1,5 @@
 #include "Menu/UI/KnightInventoryWidget.h"
+#include "Input/KnightMenuHints.h"
 #include "Menu/UI/KnightMaintenancePresentation.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -271,9 +272,10 @@ TSharedRef<SWidget> UKnightInventoryWidget::RebuildWidget()
 		SalePanel->AddChildToVerticalBox(SaleFeedbackText);
 		SalePanel->SetVisibility(ESlateVisibility::Collapsed);
 
-		Layout->AddChildToVerticalBox(MakeText(WidgetTree,
-			LOCTEXT("Hint", "I: 열기/닫기   ·   Esc: 닫기"), TEXT("TS_Knight_Caption")))
-			->SetPadding(FMargin(0, 16, 0, 0));
+		auto* Hints = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Layout->AddChildToVerticalBox(Hints)->SetPadding(FMargin(0, 16, 0, 0));
+		KnightMenuHints::Fill(*this, *Hints, {{{KnightMenuHints::Back}, LOCTEXT("CloseHint", "닫기")}},
+			MakeText(WidgetTree, FText::GetEmpty(), TEXT("TS_Knight_Caption")));
 	}
 	return Super::RebuildWidget();
 }

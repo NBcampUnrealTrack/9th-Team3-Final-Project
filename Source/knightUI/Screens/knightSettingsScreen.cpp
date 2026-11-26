@@ -1,4 +1,9 @@
 #include "Screens/knightSettingsScreen.h"
+#include "Input/KnightMenuHints.h"
+#include "Input/knightInputPromptDevice.h"
+#include "Engine/LocalPlayer.h"
+#include "Components/HorizontalBox.h"
+#include "Menu/UI/KnightMaintenanceShortcuts.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "CommonTextBlock.h"
@@ -65,6 +70,28 @@ void UknightSettingsSectionHeader::SetCaption(const FText& Caption)
 	}
 }
 
+namespace
+{
+	const KnightMenuHints::FShortcut ApplyShortcut{EKeys::F, EKeys::Gamepad_FaceButton_Left};
+	const KnightMenuHints::FShortcut DefaultShortcut{EKeys::R, EKeys::Gamepad_FaceButton_Top};
+	const KnightMenuHints::FShortcut RevertShortcut{EKeys::BackSpace, EKeys::Gamepad_LeftTrigger};
+}
+
+void UknightSettingsScreen::NativeConstruct()
+{
+	Super::NativeConstruct();
+	if (auto* Player = GetOwningLocalPlayer())
+		if (auto* Device = Player->GetSubsystem<UknightInputPromptDevice>())
+			Device->OnChanged.AddUObject(this, &ThisClass::HandleValuesChanged);
+}
+
+void UknightSettingsScreen::NativeDestruct()
+{
+	if (auto* Player = GetOwningLocalPlayer())
+		if (auto* Device = Player->GetSubsystem<UknightInputPromptDevice>()) Device->OnChanged.RemoveAll(this);
+	Super::NativeDestruct();
+}
+
 void UknightSettingsScreen::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
@@ -86,8 +113,20 @@ void UknightSettingsScreen::NativeOnInitialized()
 	Btn_Revert->OnClicked().AddUObject(this, &ThisClass::Revert);
 	for (auto* Action : {Btn_Apply.Get(),Btn_Revert.Get(),Btn_Defaults.Get(),Btn_PromptApply.Get(),Btn_PromptDiscard.Get(),Btn_PromptContinue.Get()})
 		if (Action) Action->ConfigureSettingsButton(2);
+	KnightMenuHints::ReplaceLabel(*Btn_Apply, TEXT("Txt_Label"), {{{ApplyShortcut}, FText::GetEmpty()}});
+	KnightMenuHints::ReplaceLabel(*Btn_Revert, TEXT("Txt_Label"), {{{RevertShortcut}, FText::GetEmpty()}});
+	if (Btn_Defaults) KnightMenuHints::ReplaceLabel(*Btn_Defaults, TEXT("Txt_Label"), {{{DefaultShortcut}, FText::GetEmpty()}});
+	if (auto* HeaderEnd = Cast<UContentWidget>(GetWidgetFromName(TEXT("Space_HeaderEnd"))))
+	{
+		auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		HeaderEnd->SetContent(Row);
+		KnightMenuHints::Fill(*this, *Row, {{{KnightMaintenanceShortcuts::PreviousInfo, KnightMaintenanceShortcuts::NextInfo},
+			LOCTEXT("SwitchTabHint", "탭 전환")}}, Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_DetailCaption"))));
+	}
 	if (Btn_Back)
 	{
+		Btn_Back->SetButtonText(LOCTEXT("BackActionCaption", "돌아가기"));
+		KnightMenuHints::ReplaceLabel(*Btn_Back, TEXT("Txt_Label"), {{{KnightMenuHints::Back}, FText::GetEmpty()}});
 		Btn_Back->ConfigureSettingsButton(3);
 		Btn_Back->OnClicked().AddUObject(this,&ThisClass::RequestClose);
 	}
@@ -103,6 +142,23 @@ void UknightSettingsScreen::NativeOnInitialized()
 		Btn_PromptDiscard->OnClicked().AddWeakLambda(this, [this] { IsDisplayConfirmShown() ? RevertDisplay() : ConfirmDiscard(); });
 	}
 	if (Btn_PromptContinue) Btn_PromptContinue->OnClicked().AddUObject(this, &ThisClass::ConfirmContinue);
+	if (auto* Space = GetWidgetFromName(TEXT("Space_Prompt")))
+	{
+		if (auto* Panel = Cast<UHorizontalBox>(Space->GetParent()))
+		{
+			const int32 Index = Panel->GetChildIndex(Space);
+			UPanelSlot* Placement = Space->Slot;
+			Panel->RemoveChildAt(Index);
+			auto* Hints = WidgetTree->ConstructWidget<UHorizontalBox>();
+			Hints->SetVisibility(ESlateVisibility::HitTestInvisible);
+			Panel->InsertChildAt(Index, Hints, Placement);
+			KnightMenuHints::Fill(*this, *Hints, {
+				{{KnightMenuHints::Left, KnightMenuHints::Right}, LOCTEXT("PromptMove", "이동")},
+				{{KnightMenuHints::Confirm}, LOCTEXT("PromptSelect", "선택")},
+				{{KnightMenuHints::Back}, LOCTEXT("PromptCancel", "취소")}
+			}, Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_Status"))));
+		}
+	}
 	HandleUnsavedPrompt(false);
 }
 
@@ -439,13 +495,6 @@ FReply UknightSettingsScreen::NativeOnPreviewKeyDown(const FGeometry& InGeometry
 {
 	if (IsClosing()) return FReply::Handled();
 	const FKey Key = InKeyEvent.GetKey();
-	if (Key==EKeys::Gamepad_FaceButton_Right && !IsCapturingKey())
-	{
-		if (IsDisplayConfirmShown()) RevertDisplay();
-		else if (bPromptVisible) ConfirmContinue();
-		else if (!HandleBackRequested()) RequestClose();
-		return FReply::Handled();
-	}
 	if (!bPromptVisible && !IsCapturingKey())
 	{
 		const bool Left=Key==EKeys::Left || Key==EKeys::Gamepad_DPad_Left;
@@ -478,19 +527,24 @@ FReply UknightSettingsScreen::NativeOnKeyDown(const FGeometry& InGeometry, const
 	{
 		return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 	}
-	if (Key == EKeys::Q || Key == EKeys::E || Key==EKeys::Gamepad_LeftShoulder || Key==EKeys::Gamepad_RightShoulder)
+	if (KnightMaintenanceShortcuts::PreviousInfo.Matches(Key) || KnightMaintenanceShortcuts::NextInfo.Matches(Key))
 	{
-		SwitchTab(Key == EKeys::E || Key==EKeys::Gamepad_RightShoulder ? 1 : -1);
+		if (!InKeyEvent.IsRepeat()) SwitchTab(KnightMaintenanceShortcuts::NextInfo.Matches(Key) ? 1 : -1);
 		return FReply::Handled();
 	}
-	if (Key == EKeys::R)
+	if (DefaultShortcut.Matches(Key))
 	{
-		RestoreDefaults();
+		if (!InKeyEvent.IsRepeat()) RestoreDefaults();
 		return FReply::Handled();
 	}
-	if (Key == EKeys::F)
+	if (RevertShortcut.Matches(Key))
 	{
-		Apply();
+		if (!InKeyEvent.IsRepeat() && IsDirty()) Revert();
+		return FReply::Handled();
+	}
+	if (ApplyShortcut.Matches(Key))
+	{
+		if (!InKeyEvent.IsRepeat() && IsDirty()) Apply();
 		return FReply::Handled();
 	}
 	return Super::NativeOnKeyDown(InGeometry, InKeyEvent);

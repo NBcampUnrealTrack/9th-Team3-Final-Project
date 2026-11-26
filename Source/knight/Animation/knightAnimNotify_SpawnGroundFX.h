@@ -30,10 +30,15 @@ public:
 	bool HasDamageZone() const { return DamageZone.bEnabled; }
 	float GetZoneHalfWidth() const { return DamageZone.Extent.Y; }
 	const FknightGroundFireZone& GetDamageZone() const { return DamageZone; }
+	/** 이 노티파이가 지금 놓일 바닥 지점과 방향(물 인식은 무시). 바닥을 못 찾으면 false. 착탄점을 미리 알아야 하는 연출(단발 불덩이)이 쓴다. */
+	bool FindGroundPoint(USkeletalMeshComponent* MeshComp, FVector& OutPoint, FRotator& OutFacing) const;
 	void SpawnAtGroundHit(USkeletalMeshComponent* Mesh, const FVector& Point, const FRotator& Facing,
 		TConstArrayView<FName> DisabledEmitters = {}, const FknightGroundFireInnerBoundary& InnerBoundary = {}) const;
 
 protected:
+	/** 바닥을 찾기 전 기준점(Offset을 더한 위치)과 방향. */
+	void GetAimSource(USkeletalMeshComponent* MeshComp, FVector& OutSource, FRotator& OutFacing) const;
+
 	UPROPERTY(EditAnywhere, Category="Ground FX")
 	TObjectPtr<UNiagaraSystem> Template;
 

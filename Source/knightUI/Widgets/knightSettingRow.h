@@ -8,6 +8,7 @@
 class UButton;
 class UCommonTextBlock;
 class USlider;
+class UknightInputGlyph;
 class USoundBase;
 class UknightSettingRow;
 
@@ -91,6 +92,7 @@ private:
 	void RefreshValueText();
 	void PlayChangeSound();
 
+	UPROPERTY(Transient) TObjectPtr<UknightInputGlyph> BindingGlyph;
 	FKnightSettingItem Item;
 	bool bCapturingKey = false;
 	bool bUpdating = false;
