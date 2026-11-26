@@ -21,6 +21,7 @@
 #include "Character/knightMovementComponent.h"
 #include "Combat/knightGroggyFeedbackComponent.h"
 #include "Combat/knightHitReactionComponent.h"
+#include "Combat/KnightHapticsBridge.h"
 #include "Combat/knightHitStopComponent.h"
 #include "Combat/knightMeleeTraceComponent.h"
 #include "Combat/knightTargetLockComponent.h"
@@ -77,6 +78,7 @@ AknightCharacter::AknightCharacter(const FObjectInitializer& ObjectInitializer)
 	MeleeTrace = CreateDefaultSubobject<UknightMeleeTraceComponent>(TEXT("MeleeTrace"));
 	HitStop = CreateDefaultSubobject<UknightHitStopComponent>(TEXT("HitStop"));
 	HitReaction = CreateDefaultSubobject<UknightHitReactionComponent>(TEXT("HitReaction"));
+	CreateDefaultSubobject<UKnightHapticsBridge>(TEXT("CombatHaptics"));
 	GroggyFeedback = CreateDefaultSubobject<UknightGroggyFeedbackComponent>(TEXT("GroggyFeedback"));
 	FinalUltimateCamera = CreateDefaultSubobject<UknightFinalUltimateCameraComponent>(TEXT("FinalUltimateCamera"));
 	FinalUltimateExecution = CreateDefaultSubobject<UknightFinalUltimateExecutionComponent>(TEXT("FinalUltimateExecution"));
@@ -140,6 +142,10 @@ void AknightCharacter::BeginPlay()
 			Progression->OnProgressionChanged.AddUniqueDynamic(this, &ThisClass::HandleSocketProgressionChanged);
 
 	CoreAttributeSet->OnOutOfHealth.AddUObject(this, &ThisClass::HandleOutOfHealth);
+	if (UKnightHapticsBridge* Haptics = FindComponentByClass<UKnightHapticsBridge>())
+	{
+		Haptics->BindDamageSource(*CoreAttributeSet);
+	}
 
 	// 바닥 데칼(잔열 자국 등)이 위에 선 몸과 무기에 덧씌워지지 않게 한다.
 	TInlineComponentArray<UPrimitiveComponent*> Primitives(this);
