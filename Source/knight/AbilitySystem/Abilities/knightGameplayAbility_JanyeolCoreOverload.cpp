@@ -290,10 +290,8 @@ bool UknightGameplayAbility_JanyeolCoreOverload::ConfirmCoreStab(APawn* Player, 
 	if (!CanStabCore(Player, ExpectedRound)) return false;
 	if (Round == 3)
 	{
-		AknightMonsterCharacterBase* Monster = Boss.Get();
-		if (!Monster->FinishFinalUltimate()) return false;
-		// This interaction is itself the execution. The sequence owner calls CompleteFinalExecution.
-		const bool bStarted = Monster->BeginFinalExecution();
+		// The third core stab starts execution directly. The sequence owner calls CompleteFinalExecution.
+		const bool bStarted = Boss->BeginFinalExecution(true);
 		if (IsActive()) K2_EndAbility();
 		return bStarted;
 	}

@@ -312,7 +312,6 @@ void AknightMonsterCharacterBase::ToggleLoopBurst(int32 Index)
 
 void AknightMonsterCharacterBase::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
-	GetWorldTimerManager().ClearTimer(FinalUltimateWaitTimer);
 	if (ThresholdAbilityEndedHandle.IsValid())
 	{
 		AbilitySystemComponent->OnAbilityEnded.Remove(ThresholdAbilityEndedHandle);
@@ -443,18 +442,12 @@ FGenericTeamId AknightMonsterCharacterBase::GetGenericTeamId() const
 void AknightMonsterCharacterBase::HandleOutOfHealth(AActor* DamageInstigator, AActor* DamageCauser, const FGameplayEffectSpec* EffectSpec,
 	float Magnitude, float OldValue, float NewValue)
 {
-	if (bIsDying || IsInFinalUltimate())
+	if (IsDead())
 	{
 		return;
 	}
-	if (FinalUltimatePhase == EknightFinalUltimatePhase::Armed)
+	if (auto* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>(); Raid && Raid->TryHandleBossLethalDamage(this))
 	{
-		FinalUltimatePhase = EknightFinalUltimatePhase::WaitingForReaction;
-		AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Invulnerable);
-		GetWorldTimerManager().ClearTimer(EnrageStartTimer);
-		EnrageStart = EEnrageStart::None;
-		OnFinalUltimateChanged.Broadcast(this, FinalUltimatePhase, 0);
-		TryStartFinalUltimate();
 		return;
 	}
 	Die(DamageInstigator, Magnitude, EffectSpec ? EffectSpec->GetEffectContext() : FGameplayEffectContextHandle());
@@ -471,34 +464,17 @@ bool AknightMonsterCharacterBase::CanAdvanceFinalUltimate(EknightFinalUltimatePh
 	return Phase != EknightRaidPhase::Failed && Phase != EknightRaidPhase::Success && Phase != EknightRaidPhase::Returning;
 }
 
-bool AknightMonsterCharacterBase::ArmFinalUltimate()
+bool AknightMonsterCharacterBase::PrepareFinalUltimate()
 {
 	if (!CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Disabled))
 	{
 		return false;
 	}
-	FinalUltimatePhase = EknightFinalUltimatePhase::Armed;
-	return true;
-}
-
-void AknightMonsterCharacterBase::TryStartFinalUltimate()
-{
-	if (!CanAdvanceFinalUltimate(EknightFinalUltimatePhase::WaitingForReaction))
-	{
-		GetWorldTimerManager().ClearTimer(FinalUltimateWaitTimer);
-		return;
-	}
-	if (AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting)
-		|| AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Exhausted)
-		|| AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Collapsed))
-	{
-		if (!GetWorldTimerManager().IsTimerActive(FinalUltimateWaitTimer))
-		{
-			GetWorldTimerManager().SetTimer(FinalUltimateWaitTimer, this, &ThisClass::TryStartFinalUltimate, 0.05f, true);
-		}
-		return;
-	}
-	GetWorldTimerManager().ClearTimer(FinalUltimateWaitTimer);
+	// Set the phase before cancelling abilities or notifying listeners to consume reentrant lethal signals.
+	FinalUltimatePhase = EknightFinalUltimatePhase::Preparing;
+	AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+	GetWorldTimerManager().ClearTimer(EnrageStartTimer);
+	EnrageStart = EEnrageStart::None;
 	if (AAIController* const AI = Cast<AAIController>(GetController()))
 	{
 		if (UBrainComponent* const Brain = AI->GetBrainComponent())
@@ -508,9 +484,20 @@ void AknightMonsterCharacterBase::TryStartFinalUltimate()
 		AI->StopMovement();
 	}
 	EndEnrage();
-	FGameplayTagContainer Attacks(knightGameplayTags::Ability_Attack);
-	Attacks.AddTag(knightGameplayTags::Ability_Move);
-	AbilitySystemComponent->CancelAbilities(&Attacks);
+	FGameplayTagContainer CombatAbilities(knightGameplayTags::Ability_Attack);
+	CombatAbilities.AddTag(knightGameplayTags::Ability_Move);
+	CombatAbilities.AddTag(knightGameplayTags::Ability_HitReact);
+	AbilitySystemComponent->CancelAbilities(&CombatAbilities);
+	GetCharacterMovement()->StopMovementImmediately();
+	UE_LOG(LogknightAI, Log, TEXT("Final ultimate intro requested for %s"), *GetName());
+	OnFinalUltimateChanged.Broadcast(this, EknightFinalUltimatePhase::Preparing, 0);
+	return true;
+}
+
+bool AknightMonsterCharacterBase::StartFinalUltimate()
+{
+	if (!CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Preparing)) return false;
+
 	FinalUltimatePhase = EknightFinalUltimatePhase::Active;
 	OnFinalUltimateChanged.Broadcast(this, FinalUltimatePhase, 0);
 	if (CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Active))
@@ -520,6 +507,7 @@ void AknightMonsterCharacterBase::TryStartFinalUltimate()
 		Payload.Target = this;
 		AbilitySystemComponent->HandleGameplayEvent(Payload.EventTag, &Payload);
 	}
+	return true;
 }
 
 bool AknightMonsterCharacterBase::StartFinalUltimateRound(int32 Round)
@@ -553,9 +541,10 @@ bool AknightMonsterCharacterBase::FinishFinalUltimate()
 	return true;
 }
 
-bool AknightMonsterCharacterBase::BeginFinalExecution()
+bool AknightMonsterCharacterBase::BeginFinalExecution(bool bSkipKnockdown)
 {
-	if (!CanAdvanceFinalUltimate(EknightFinalUltimatePhase::ExecutionReady))
+	const EknightFinalUltimatePhase Expected = bSkipKnockdown ? EknightFinalUltimatePhase::Active : EknightFinalUltimatePhase::ExecutionReady;
+	if (!CanAdvanceFinalUltimate(Expected))
 	{
 		return false;
 	}
