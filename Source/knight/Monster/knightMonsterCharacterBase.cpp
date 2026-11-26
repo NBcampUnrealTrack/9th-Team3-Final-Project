@@ -820,7 +820,9 @@ void AknightMonsterCharacterBase::TriggerHitFlinch(AActor* DamageInstigator, con
 	}
 	const FVector From = Hit ? FVector(Hit->ImpactPoint) : Source->GetActorLocation();
 	const UGameplayAbility* const SourceAbility = EffectSpec ? EffectSpec->GetContext().GetAbility() : nullptr;
-	PlayHitFlinch(From, SourceAbility, Damage);
+	const FGameplayTagContainer& HeavyAttackTags = MonsterDefinition->HitFlinch.HeavyAttackTags;
+	const bool bHeavy = SourceAbility && SourceAbility->GetAssetTags().HasAny(HeavyAttackTags);
+	PlayHitFlinch(From, Damage, bHeavy);
 }
 
 void AknightMonsterCharacterBase::PlayReflectedSonicFlinch(const FVector& ImpactPoint, FName MuzzleSocket)
@@ -831,10 +833,10 @@ void AknightMonsterCharacterBase::PlayReflectedSonicFlinch(const FVector& Impact
 	{
 		return;
 	}
-	PlayHitFlinch(ImpactPoint, nullptr, 0.f, 0.2f, GetMesh()->GetSocketBoneName(MuzzleSocket));
+	PlayHitFlinch(ImpactPoint, 0.f, false, 0.2f, GetMesh()->GetSocketBoneName(MuzzleSocket));
 }
 
-void AknightMonsterCharacterBase::PlayHitFlinch(const FVector& From, const UGameplayAbility* SourceAbility, float Damage, float VisualDuration, FName PreservedBone)
+void AknightMonsterCharacterBase::PlayHitFlinch(const FVector& From, float Damage, bool bHeavy, float VisualDuration, FName PreservedBone)
 {
 	const FknightMonsterHitFlinch& Settings = MonsterDefinition->HitFlinch;
 	const EknightHitSide Side = GetHitSide(*this, From);
@@ -845,7 +847,6 @@ void AknightMonsterCharacterBase::PlayHitFlinch(const FVector& From, const UGame
 	{
 		return;
 	}
-	const bool bHeavy = SourceAbility && !Settings.HeavyAttackTags.IsEmpty() && SourceAbility->GetAssetTags().HasAny(Settings.HeavyAttackTags);
 	float Strength = FMath::Lerp(Settings.MinStrength, Settings.MaxStrength, FMath::Clamp(Damage / Settings.FullDamage, 0.f, 1.f));
 	float PlayRate = VisualDuration > 0.f ? Sequence->GetPlayLength() / VisualDuration : Settings.PlayRate;
 	if (bHeavy)
@@ -1592,6 +1593,28 @@ void AknightMonsterCharacterBase::ApplyCrystalExplosionPoiseDamage(float Ratio, 
 	ApplyDirectPoiseDamage(Crystal, PoiseDamage);
 	UE_LOG(LogknightAI, Log, TEXT("%s: crystal explosion poise -%.0f -> %.0f / %.0f."),
 		*GetName(), PoiseDamage, CoreAttributeSet->GetPoise(), MaxPoise);
+}
+
+void AknightMonsterCharacterBase::PlayCrystalExplosionFeedback(const FVector& Center, bool bBrokeEnrage, const UAnimMontage* PreviousMontage)
+{
+	if (!MonsterDefinition || !MonsterDefinition->CrystalExplosionHitSound || IsDead())
+	{
+		return;
+	}
+	// 강인도 또는 부위 파괴로 시작한 반응에는 자체 비명 노티파이가 있다.
+	const UAnimMontage* const Montage = GetCurrentMontage();
+	if (Montage && Montage != PreviousMontage &&
+		(AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown)
+			|| AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Stagger)))
+	{
+		return;
+	}
+	UGameplayStatics::PlaySoundAtLocation(this, MonsterDefinition->CrystalExplosionHitSound, GetActorLocation());
+	// 결정 거두기 파훼는 탈진 진입 자체가 피격 반응이다.
+	if (!bBrokeEnrage)
+	{
+		PlayHitFlinch(Center, 0.f, true);
+	}
 }
 
 void AknightMonsterCharacterBase::ApplyNearestPartDamage(const FVector& WorldLocation, float Damage, AActor* DamageInstigator)

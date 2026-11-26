@@ -164,6 +164,8 @@ public:
 	/** 결정 폭발이 최대 강인도의 일정 비율을 깎는다. 0 도달 시 일반 그로기 경로를 탄다. */
 	void ApplyCrystalExplosionPoiseDamage(float Ratio, AActor* Crystal);
 
+	void PlayCrystalExplosionFeedback(const FVector& Center, bool bBrokeEnrage, const UAnimMontage* PreviousMontage);
+
 	/** 발동 중인 어빌리티 한 개가 자연 만료 전에 붙잡은 분노 태그를 관리한다. */
 	void HoldEnrageForAbility(FGameplayAbilitySpecHandle Handle);
 	void ReleaseEnrageHold(FGameplayAbilitySpecHandle Handle);
@@ -472,7 +474,7 @@ private:
 
 	/** 맞은 쪽에서 움찔하는 덧셈 피격을 건다(MonsterDefinition::HitFlinch). */
 	void TriggerHitFlinch(AActor* DamageInstigator, const FGameplayEffectSpec* EffectSpec, float Damage);
-	void PlayHitFlinch(const FVector& From, const UGameplayAbility* SourceAbility, float Damage, float VisualDuration = 0.f, FName PreservedBone = NAME_None);
+	void PlayHitFlinch(const FVector& From, float Damage, bool bHeavy, float VisualDuration = 0.f, FName PreservedBone = NAME_None);
 	FknightHitFlinchState HitFlinchState;
 	double LastHitFlinchTime = -1.e9;
 	/** 강공격 움찔이 끝나는 시각. 그 전에는 더 센 타격만 움찔을 다시 시작한다. */

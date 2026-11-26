@@ -794,6 +794,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	FknightMonsterHitFlinch HitFlinch;
 
+	/** 플레이어가 기폭한 결정에 맞을 때 움찔 동작과 함께 낼 비명. 설정한 몬스터만 반응한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
+	TObjectPtr<USoundBase> CrystalExplosionHitSound;
+
 	/** 분노 동안 몸 색을 바꾸는 머티리얼 전환. 비어 있으면 쓰지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	FknightMonsterEnrageMaterial EnrageMaterial;

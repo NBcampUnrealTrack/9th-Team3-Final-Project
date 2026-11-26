@@ -943,13 +943,13 @@ private:
 	TObjectPtr<UAudioComponent> HumAudio;
 	void HandleEffectApplied(UAbilitySystemComponent* Target, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle);
 	bool IsDetonatingHit(const FGameplayEffectSpec& Spec) const;
-	enum class EExplosionCause : uint8 { Triggered, ContaminationExpired };
+	enum class EExplosionCause : uint8 { PlayerTriggered, ThrownRock, ContaminationExpired };
 	void StartPrime(EExplosionCause Cause);
 	void OnContaminationExpired();
 	void OnThrownLifeExpired();
 	void Explode();
 	void HitMonsters();
-	EExplosionCause ExplosionCause = EExplosionCause::Triggered;
+	EExplosionCause ExplosionCause = EExplosionCause::PlayerTriggered;
 	void SetContaminationSource(AknightMonsterCharacterBase* InSource);
 	void PauseAbsorptionTimers();
 	bool IsSourceEnraged() const;
