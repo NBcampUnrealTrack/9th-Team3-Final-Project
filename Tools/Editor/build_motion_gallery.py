@@ -40,6 +40,8 @@ TAIL_SCALE = 0.5     # 동작 마지막 단계의 기다림 배율
 LOOP_GAP = 0.7       # 동작이 끝난 뒤 처음 자리로 돌려 다시 시작할 때까지(초)
 DEFENSE_LOOP_GAP = 1.2  # 방어 줄(맞는 동작이 있어 조금 더 쉼)
 P, S, G, B, J = ("InputTag.Attack.Primary", "InputTag.Attack.Secondary", "InputTag.Guard", "InputTag.Boost", "InputTag.Jump")
+K = "InputTag.Skill"  # 무기 스킬(E)
+SKILL_GAP = 900.0  # 무기 스킬 나이트 사이: 스킬 땅 이펙트가 가로 15m라 3.8m면 옆 나이트가 불길에 덮이고 판정에도 맞았다(PIE)
 
 
 def tap(tag, hold=0.08):
@@ -109,6 +111,19 @@ def motion(name, steps, key="", both=True, tags=(), one_handed_only=False):
                 one_handed_only=one_handed_only)
 
 
+def weapon_skill(name, weapon_path, one_handed):
+    """무기 스킬(E) 한 번. 그 무기를 입혀(ShowcaseEquip) 세우고, 한 자세만 세워 SKILL_GAP 간격으로 떨어뜨린다.
+    감독이 한 바퀴마다 무기 스킬 쿨다운을 지워서 쿨타임을 기다리지 않는다."""
+    return motion("무기 스킬 (%s)" % name, [tap(K), wait(6.4)], tags=["ShowcaseEquip=%s" % weapon_path],
+                  both=False, one_handed_only=one_handed)
+
+
+WEAPONS = [("단절", "/Game/Knight/Character/Knights/Weapons/Danjeol/DA_Weapon_Danjeol.DA_Weapon_Danjeol"),
+           ("잔열", "/Game/Knight/Data/Equipment/Janyeol/DA_Equipment_Janyeol_Weapon.DA_Equipment_Janyeol_Weapon"),
+           ("잔향", "/Game/Knight/Data/Equipment/Janhyang/DA_Equipment_Janhyang_Weapon.DA_Equipment_Janhyang_Weapon"),
+           ("흑관", "/Game/Knight/Data/Equipment/Heukgwan/DA_Equipment_Heukgwan_Weapon.DA_Equipment_Heukgwan_Weapon")]
+
+
 def release_candidate(n, anim):
     """한손 차지 해방 후보 비교(#970): HeavyAttack의 OneHandedChargeReleaseVariants n번째를 쓰는 한손 나이트(풀차지)."""
     return motion("해방 후보 %s" % anim, [press(S, 2.3), release(S, 3.2)], tags=["ChargeReleaseVariant=%d" % n],
@@ -138,6 +153,8 @@ ROWS = [
         motion("풀차지", [press(S, 2.3), release(S, 2.6)]),
         motion("대쉬 공격", [move(1, 0, 1.2, run=True, keep=True), tap(P), stop(), wait(2.2)]),
     ], GROUP),
+    # 무기 스킬: 무기 4종 x 한손·양손(한 자세씩 세워 SKILL_GAP 간격)
+    ("공격 — 무기 스킬", [weapon_skill(n, path, one) for n, path in WEAPONS for one in (True, False)], SKILL_GAP),
     # 한손 차지 해방 후보(#970): 지금 한손 풀차지(양손 해방 모션)는 '공격' 줄에 있다.
     ("한손 해방 후보", [release_candidate(0, "01"), release_candidate(1, "02"), release_candidate(2, "03"),
                        release_candidate(3, "04 (양손 해방 + 한손 왼팔)")], 800.0),
