@@ -32,6 +32,8 @@
 #include "Monster/knightGameplayEffect_ParriedPoiseDamage.h"
 #include "Monster/knightGameplayEffect_RageGain.h"
 #include "Monster/knightMonsterBodyBlockerComponent.h"
+#include "Monster/knightMonsterCrystal.h"
+#include "Monster/knightMonsterCrystalSubsystem.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Monster/knightMonsterMovementComponent.h"
 #include "Monster/knightMonsterPartComponent.h"
@@ -1251,6 +1253,25 @@ void AknightMonsterCharacterBase::ApplyEnragedAura()
 	if (GetWorld()->GetTimeSeconds() < AuraSuspendedUntil)
 	{
 		return;
+	}
+	const UknightMonsterCrystalSubsystem* const Crystals = HasAuthority() && MonsterDefinition->bEnragedAuraContaminatesCrystals
+		? GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr;
+	if (Crystals)
+	{
+		for (const TWeakObjectPtr<AknightMonsterCrystal>& Entry : Crystals->GetCrystals())
+		{
+			AknightMonsterCrystal* const Crystal = Entry.Get();
+			if (!Crystal || Crystal->GetState() != EknightCrystalState::Normal)
+			{
+				continue;
+			}
+			const FVector Location = Crystal->GetActorLocation();
+			if (FVector::DistSquared2D(Center, Location) <= FMath::Square(Radius + Crystal->GetCoverRadius())
+				&& FMath::Abs(Location.Z - Center.Z) <= Radius)
+			{
+				Crystal->Contaminate(this);
+			}
+		}
 	}
 	// 몬스터끼리는 다치지 않게 플레이어 폰만 본다.
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)

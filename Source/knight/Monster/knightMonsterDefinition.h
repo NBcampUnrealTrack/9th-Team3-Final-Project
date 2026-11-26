@@ -516,6 +516,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	TSubclassOf<UGameplayEffect> EnragedAuraEffect;
 
+	/** 가루 범위에 닿은 정상 바위를 오염시킨다. 이미 오염된 바위의 만료 시간은 유지한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnragedAuraEffect != nullptr"))
+	bool bEnragedAuraContaminatesCrystals = false;
+
 	/** 가루 오라 반경. 오라 중심(EnragedAuraOffset)에서 수평 거리로 재고, 높이 차이도 이 안이어야 한다. 판정과 이펙트가 함께 읽는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, Units="Centimeters", EditCondition="EnragedAuraEffect != nullptr"))
 	float EnragedAuraRadius = 1100.f;
