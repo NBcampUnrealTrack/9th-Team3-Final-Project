@@ -115,6 +115,7 @@ void UknightMonsterPushOutComponent::BeginPlay()
 			};
 			CollectBodies(PassThroughBones, TEXT("PassThroughBones"), PassThroughBodies);
 			CollectBodies(ShallowPushBones, TEXT("ShallowPushBones"), ShallowBodies);
+			CollectBodies(HeadForwardPushBones, TEXT("HeadForwardPushBones"), HeadForwardBodies);
 		}
 	}
 	SetComponentTickEnabled(BodyPrimitives.Num() > 0);
@@ -220,6 +221,27 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 			if (!FindMeshPushOut(Character, MeshPenetration, Direction, Distance, BodyIndex, bShallowBody))
 			{
 				continue;
+			}
+			// 얕게 미는 뼈(머리·목)는 머리 표면 방향과 몸 중심선 바깥 방향을 ShallowBoneOutwardBlend만큼 섞어 민다.
+			// 표면 방향만 쓰면 고개를 휘두르는 쪽으로 옮겨지다 앞다리에 닿아 튕겨 나갔고,
+			// 바깥 방향만 쓰면 브레스 중 고개를 돌릴 때 정면(브레스 쪽)으로 밀려났다.
+			// 섞은 방향이 몸 안쪽을 향하면 안쪽 성분을 뺀다(앞다리 쪽으로 들어가지 않게).
+			// 머리·목(HeadForwardPushBones)은 머리가 향한 쪽으로 민다. 브레스처럼 머리 앞이 위험한 공격 중에는 아래 섞는 방향을 쓴다.
+			FVector HeadForward;
+			if (bShallowBody && !bDead && HeadForwardBodies.Contains(BodyIndex) && !IsHeadSurfacePushActive() && GetHeadForward(HeadForward))
+			{
+				Direction = HeadForward;
+			}
+			else if (bShallowBody && !bDead)
+			{
+				const FVector Outward = GetPushDirection(Character->GetActorLocation());
+				FVector Mixed = FMath::Lerp(Direction, Outward, FMath::Clamp(ShallowBoneOutwardBlend, 0.f, 1.f)).GetSafeNormal2D();
+				const float Inward = FVector::DotProduct(Mixed, Outward);
+				if (Inward < 0.f)
+				{
+					Mixed = (Mixed - Outward * Inward).GetSafeNormal2D();
+				}
+				Direction = Mixed.IsNearlyZero() ? Outward : Mixed;
 			}
 			if (bSmoothMeshPushOut && !bDead)
 			{
@@ -567,6 +589,39 @@ FVector UknightMonsterPushOutComponent::SmoothPushDirection(ACharacter* Characte
 	Memory.Time = Now;
 	Memory.bDeep = Memory.bDeep || bDeep;
 	return Result;
+}
+
+bool UknightMonsterPushOutComponent::GetHeadForward(FVector& OutForward) const
+{
+	const USkeletalMeshComponent* const Mesh = Cast<USkeletalMeshComponent>(MeshPrimitive);
+	if (!Mesh || HeadAxisBaseBone.IsNone() || HeadAxisTipBone.IsNone()
+		|| Mesh->GetBoneIndex(HeadAxisBaseBone) == INDEX_NONE || Mesh->GetBoneIndex(HeadAxisTipBone) == INDEX_NONE)
+	{
+		return false;
+	}
+	OutForward = (Mesh->GetBoneLocation(HeadAxisTipBone) - Mesh->GetBoneLocation(HeadAxisBaseBone)).GetSafeNormal2D();
+	return !OutForward.IsNearlyZero();
+}
+
+bool UknightMonsterPushOutComponent::IsHeadSurfacePushActive() const
+{
+	if (HeadSurfacePushAbilityTags.IsEmpty())
+	{
+		return false;
+	}
+	const UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+	if (!ASC)
+	{
+		return false;
+	}
+	for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+	{
+		if (Spec.IsActive() && Spec.Ability && Spec.Ability->GetAssetTags().HasAny(HeadSurfacePushAbilityTags))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 FVector UknightMonsterPushOutComponent::GetPushDirection(const FVector& Location) const
