@@ -2,6 +2,8 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimInstanceProxy.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -104,6 +106,44 @@ void FAnimNode_knightHandGripFix::PreUpdate(const UAnimInstance* InAnimInstance)
 		else if (const FFloatProperty* const FloatProperty = FindFProperty<FFloatProperty>(InAnimInstance->GetClass(), GuardBlendVariableName))
 		{
 			GuardBlend = FMath::Clamp(FloatProperty->GetPropertyValue_InContainer(InAnimInstance), 0.f, 1.f);
+		}
+	}
+
+	// 짧게 놓는 구간: 지금 몽타주의 손 놓기 커브가 '놓기'인데 ShortReleaseIgnoreTime 안에 '잡기'로 돌아오는지 미리 본다.
+	bHoldShortRelease = false;
+	if (InAnimInstance && ShortReleaseIgnoreTime > 0.f && !GripOffCurveName.IsNone())
+	{
+		const FAnimMontageInstance* const Instance = InAnimInstance->GetActiveMontageInstance();
+		const UAnimMontage* const Montage = Instance ? Instance->Montage.Get() : nullptr;
+		if (Montage && !Montage->SlotAnimTracks.IsEmpty())
+		{
+			const FAnimTrack& Track = Montage->SlotAnimTracks[0].AnimTrack;
+			auto CurveAt = [&Track, this](float TrackTime) -> float
+			{
+				const FAnimSegment* const Segment = Track.GetSegmentAtTime(TrackTime);
+				const UAnimSequenceBase* const Anim = Segment ? Segment->GetAnimReference().Get() : nullptr;
+				return Anim ? Anim->EvaluateCurveData(GripOffCurveName, FAnimExtractContext((double)Segment->ConvertTrackPosToAnimPos(TrackTime))) : 0.f;
+			};
+			const float Position = Instance->GetPosition();
+			if (CurveAt(Position) >= 0.5f)
+			{
+				const float Rate = FMath::Max(FMath::Abs(Instance->GetPlayRate() * Montage->RateScale), 0.01f);
+				const float Ahead = ShortReleaseIgnoreTime * Rate;
+				constexpr int32 Steps = 8;
+				for (int32 Step = 1; Step <= Steps; ++Step)
+				{
+					const float Time = Position + Ahead * Step / Steps;
+					if (Time > Montage->GetPlayLength())
+					{
+						break;
+					}
+					if (CurveAt(Time) < 0.5f)
+					{
+						bHoldShortRelease = true;
+						break;
+					}
+				}
+			}
 		}
 	}
 
@@ -297,15 +337,35 @@ void FAnimNode_knightHandGripFix::EvaluateSkeletalControl_AnyThread(FComponentSp
 			&& HiltLine(OldCS(HandleBone.GetCompactPoseIndex(BoneContainer)), HiltOrigin, HiltDir, HiltLength);
 
 		// 왼손이 손잡이를 쥔 정도: 한 손으로 휘두르는 구간(GripOffCurveName 커브)에서는 놓는다.
-		const float GripOff = GripOffCurveName.IsNone() ? 0.f : FMath::Clamp(Output.Curve.Get(GripOffCurveName), 0.f, 1.f);
-		GripOnAlpha = GripOffBlendTime > KINDA_SMALL_NUMBER
-			? FMath::FInterpConstantTo(GripOnAlpha, 1.f - GripOff, CachedDeltaTime, 1.f / GripOffBlendTime)
-			: 1.f - GripOff;
+		float GripOff = GripOffCurveName.IsNone() ? 0.f : FMath::Clamp(Output.Curve.Get(GripOffCurveName), 0.f, 1.f);
+		// 쥐고 있는 중이면 곧 다시 잡을 짧은 '놓기'는 건너뛴다(ShortReleaseIgnoreTime). 이미 놓았으면 커브대로 다시 잡는다.
+		if (bHoldShortRelease && GripOnAlpha > 0.5f)
+		{
+			GripOff = 0.f;
+		}
+		// 다시 잡을 때(쥔 정도가 올라갈 때)는 손이 떨어진 거리만큼 천천히(GripOnBlendTime까지) 옮겨, 손이 칼로 순간이동하지 않게 한다.
+		const float GripOnTarget = 1.f - GripOff;
+		float GripBlendTime = GripOffBlendTime;
+		if (GripOnTarget > GripOnAlpha && GripOnBlendTime > GripOffBlendTime)
+		{
+			GripBlendTime = (MaxRegripSpeed > 0.f && RegripDistance >= 0.f)
+				? FMath::Clamp(RegripDistance / MaxRegripSpeed, GripOffBlendTime, GripOnBlendTime)
+				: GripOnBlendTime;
+		}
+		GripOnAlpha = GripBlendTime > KINDA_SMALL_NUMBER
+			? FMath::FInterpConstantTo(GripOnAlpha, GripOnTarget, CachedDeltaTime, 1.f / GripBlendTime)
+			: GripOnTarget;
+		const float GripOnEased = bEaseGripBlend ? FMath::SmoothStep(0.f, 1.f, GripOnAlpha) : GripOnAlpha;
 		// 가드 중(GuardBlend)에는 왼팔을 들어온 자세(가드용 왼손 IK가 칼날에 둔 왼손) 그대로 둔다.
 		const float KeepIncoming = GuardBlend;
 		const bool bKeepIncoming = KeepIncoming >= 0.999f;
-		const float GripBlend = TwoHandAlpha * GripOnAlpha;
+		const float GripBlend = TwoHandAlpha * GripOnEased;
 		const float LeftGripWeight = GripBlend * (1.f - KeepIncoming);
+		if (GripBlend <= 0.f)
+		{
+			// 손잡이를 놓고 있는 동안은 거리를 재지 않는다(다시 잡기 첫 프레임은 GripOnBlendTime으로 천천히 출발).
+			RegripDistance = -1.f;
+		}
 
 		if (bFixLeftHand && LeftHand.IsValidToEvaluate(BoneContainer))
 		{
@@ -445,8 +505,19 @@ void FAnimNode_knightHandGripFix::EvaluateSkeletalControl_AnyThread(FComponentSp
 						UE_LOG(LogKnightHandGrip, Log, TEXT("[HandGrip] L grip: weight %.2f along %.1f preferred %.1f short %.1f pull %.1f"),
 							LeftGripWeight, Along, Preferred, Shortfall, PullLength);
 					}
+					// 다음 프레임 다시 잡는 시간을 정할 거리(애니메이션 손 자리 ~ 쥔 자리).
+					RegripDistance = FVector::Dist(Hand.GetLocation(), WristTarget);
 					// 쥔 자리와 애니메이션 자리 사이(GripBlend), 그다음 가드로 들어온 자리 쪽(KeepIncoming).
-					const FVector GripWrist = FMath::Lerp(Hand.GetLocation(), WristTarget, (double)GripBlend);
+					// 직선 대신 어깨를 중심으로 돌아서 옮긴다(bArcGripBlend): 손이 몸통을 지나가지 않게.
+					FVector GripWrist = FMath::Lerp(Hand.GetLocation(), WristTarget, (double)GripBlend);
+					const FVector FromShoulder = Hand.GetLocation() - Shoulder;
+					const FVector ToShoulder = WristTarget - Shoulder;
+					if (bArcGripBlend && GripBlend < 1.f && !FromShoulder.IsNearlyZero() && !ToShoulder.IsNearlyZero())
+					{
+						const FQuat Turn = FQuat::FindBetweenNormals(FromShoulder.GetSafeNormal(), ToShoulder.GetSafeNormal());
+						const FVector Dir = FQuat::Slerp(FQuat::Identity, Turn, GripBlend).RotateVector(FromShoulder.GetSafeNormal());
+						GripWrist = Shoulder + Dir * FMath::Lerp(FromShoulder.Size(), ToShoulder.Size(), (double)GripBlend);
+					}
 					const FQuat GripHand = FQuat::Slerp(HandRotation, GripRotation, GripBlend).GetNormalized();
 					SolveArm(HandIndex,
 						FMath::Lerp(GripWrist, IncomingHand.GetLocation(), (double)KeepIncoming),

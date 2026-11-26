@@ -266,9 +266,44 @@ struct KNIGHT_API FAnimNode_knightHandGripFix : public FAnimNode_SkeletalControl
 	UPROPERTY(EditAnywhere, Category="Grip")
 	FName GripOffCurveName = TEXT("TwoHandGripOff");
 
-	/** 커브가 바뀔 때 왼손이 쥔 자리와 애니메이션 자리 사이를 옮겨 가는 시간(초). */
+	/** 커브가 바뀔 때 왼손이 쥔 자리와 애니메이션 자리 사이를 옮겨 가는 시간(초). 다시 잡을 때는 아래 GripOnBlendTime·MaxRegripSpeed를 쓴다. */
 	UPROPERTY(EditAnywhere, Category="Grip", meta=(ClampMin=0))
 	float GripOffBlendTime = 0.15f;
+
+	/**
+	 * 왼손이 손잡이를 다시 잡을 때(커브 1 → 0, 예: 양손 3타 끝에 놓은 채 4타가 나갈 때) 걸리는 가장 긴 시간(초).
+	 * 0.15초에 85cm를 직선으로 옮기면 손이 칼로 순간이동해 보여, 다시 잡을 때만 따로 둔다.
+	 * GripOffBlendTime보다 작거나 같으면 예전처럼 GripOffBlendTime을 쓴다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Grip", meta=(ClampMin=0))
+	float GripOnBlendTime = 0.65f;
+
+	/**
+	 * 다시 잡을 때 손이 움직이는 빠르기(cm/초). 시간 = (애니메이션 손 자리 ~ 쥔 자리 거리) / 이 값을
+	 * GripOffBlendTime ~ GripOnBlendTime 사이로 맞춘다(가까우면 빨리, 멀면 천천히). 0이면 늘 GripOnBlendTime. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Grip", meta=(ClampMin=0, Units="CentimetersPerSecond"))
+	float MaxRegripSpeed = 155.f;
+
+	/** 쥔 자리와 애니메이션 자리를 섞는 비율에 천천히 출발해 천천히 멈추는 곡선(smoothstep)을 씌운다. 손이 뻗어서 잡는 것처럼 보이게 한다. */
+	UPROPERTY(EditAnywhere, Category="Grip")
+	bool bEaseGripBlend = true;
+
+	/**
+	 * 쥐고 있는데 커브가 '놓기'여도, 지금 몽타주 커브가 이 시간(초, 실제 시간) 안에 다시 '잡기'로 돌아오면 놓지 않는다.
+	 * 예: 양손 2타가 양손으로 끝났는데 3타 애니가 시작~0.26초(느린 준비 동작이라 실제 약 0.5초)만 왼손을 떼고 있어, 넘어갈 때 손을 놓았다 다시 잡았다.
+	 * 진짜 한 손 휘두르기 구간(2타 약 1초, 3타 1.5초 넘게)보다 짧게 둔다.
+	 * 커브는 게임 스레드(PreUpdate)에서 지금 몽타주를 앞질러 읽는다. 0이면 끈다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Grip", meta=(ClampMin=0, Units="s"))
+	float ShortReleaseIgnoreTime = 0.6f;
+
+	/**
+	 * 쥔 자리와 애니메이션 자리 사이를 직선 대신 어깨를 중심으로 돌아서 옮긴다(어깨 → 손 방향은 구면 보간, 거리는 따로 보간).
+	 * 직선이면 왼팔이 몸 반대편에 있을 때(양손 3타 끝 → 4타) 손이 몸통을 지나갔다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Grip")
+	bool bArcGripBlend = true;
 
 	/** 양손으로 쥘 때 팔을 팔 길이의 이 비율까지만 편다(팔꿈치가 조금 굽은 채 쥔다). 바뀔 수 있는 값. */
 	UPROPERTY(EditAnywhere, Category="Grip", meta=(PinHiddenByDefault, ClampMin=0.5, ClampMax=1))
@@ -352,11 +387,17 @@ private:
 
 	float TwoHandAlpha = 0.f;
 
-	/** 왼손이 손잡이를 쥔 정도(1 - GripOffCurveName 커브)를 GripOffBlendTime 동안 따라간 값. */
+	/** 왼손이 손잡이를 쥔 정도(1 - GripOffCurveName 커브)를 GripOffBlendTime(다시 잡을 때는 GripOnBlendTime까지) 동안 따라간 값. */
 	float GripOnAlpha = 1.f;
+
+	/** 지난 프레임 왼손의 애니메이션 자리 ~ 쥔 자리 거리(cm). 다시 잡는 시간을 정한다. 모르면(놓고 있던 중) -1. */
+	float RegripDistance = -1.f;
 
 	/** GuardBlendVariableName 변수 값. PreUpdate(게임 스레드)에서 읽는다. */
 	float GuardBlend = 0.f;
+
+	/** 지금 몽타주 커브가 '놓기'지만 ShortReleaseIgnoreTime 안에 다시 '잡기'로 돌아온다. PreUpdate(게임 스레드)에서 정한다. */
+	bool bHoldShortRelease = false;
 
 	/** 손목 펴기 아래팔 회전(오른손 0, 왼손 1)을 시간에 따라 부드럽게 만든 값과 지난 업데이트 시간. */
 	FQuat SmoothedSwing[2] = { FQuat::Identity, FQuat::Identity };
