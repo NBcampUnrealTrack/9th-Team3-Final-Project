@@ -16,6 +16,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
 #include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidGameMode.h"
 #include "System/knightGameplayTags.h"
@@ -45,7 +46,7 @@ namespace
 	}
 
 	FknightFinalUltimateShot MakeShot(float Yaw, float DistanceScale, float HeightScale, float AimHeightScale, float FieldOfView,
-		float FollowTime)
+		float FollowTime, float DriftIn = 0.f)
 	{
 		FknightFinalUltimateShot Shot;
 		Shot.Yaw = Yaw;
@@ -54,7 +55,22 @@ namespace
 		Shot.AimHeightScale = AimHeightScale;
 		Shot.FieldOfView = FieldOfView;
 		Shot.FollowTime = FollowTime;
+		Shot.DriftIn = DriftIn;
 		return Shot;
+	}
+
+	FknightFinalUltimateColorGrade MakeColorGrade(const FLinearColor& SceneTint, const FLinearColor& ColorGain, float Saturation,
+		float Contrast, float VignetteIntensity, float IntroWeight, float ActiveWeight)
+	{
+		FknightFinalUltimateColorGrade Grade;
+		Grade.SceneTint = SceneTint;
+		Grade.ColorGain = ColorGain;
+		Grade.Saturation = Saturation;
+		Grade.Contrast = Contrast;
+		Grade.VignetteIntensity = VignetteIntensity;
+		Grade.IntroWeight = IntroWeight;
+		Grade.ActiveWeight = ActiveWeight;
+		return Grade;
 	}
 
 	/** 단계 enum 값의 이름(프로필 Stages의 키). */
@@ -64,6 +80,48 @@ namespace
 		const UEnum* const Enum = StaticEnum<TEnum>();
 		return Enum ? FName(*Enum->GetNameStringByValue(static_cast<int64>(Stage))) : NAME_None;
 	}
+}
+
+void UknightCameraModifier_FinalUltimateGrade::SetGrade(const FknightFinalUltimateColorGrade& InGrade, float InTargetWeight)
+{
+	Grade = InGrade;
+	TargetWeight = FMath::Clamp(InTargetWeight, 0.f, 1.f);
+	ActiveFadeOutTime = FMath::Max(InGrade.FadeOutTime, 0.05f);
+}
+
+void UknightCameraModifier_FinalUltimateGrade::ClearGrade(float InFadeOutTime)
+{
+	TargetWeight = 0.f;
+	ActiveFadeOutTime = FMath::Max(InFadeOutTime, 0.05f);
+}
+
+bool UknightCameraModifier_FinalUltimateGrade::ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV)
+{
+	const float RealDelta = FMath::Max(FApp::GetDeltaTime(), 0.f);
+	const bool bEntering = TargetWeight > CurrentWeight;
+	const float Duration = bEntering ? FMath::Max(Grade.FadeInTime, 0.05f) : ActiveFadeOutTime;
+	CurrentWeight = FMath::FInterpConstantTo(CurrentWeight, TargetWeight, RealDelta, 1.f / Duration);
+	return Super::ModifyCamera(DeltaTime, InOutPOV);
+}
+
+void UknightCameraModifier_FinalUltimateGrade::ModifyPostProcess(float DeltaTime, float& PostProcessBlendWeight,
+	FPostProcessSettings& PostProcessSettings)
+{
+	if (CurrentWeight <= KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+	PostProcessSettings.bOverride_SceneColorTint = true;
+	PostProcessSettings.SceneColorTint = Grade.SceneTint;
+	PostProcessSettings.bOverride_ColorGain = true;
+	PostProcessSettings.ColorGain = FVector4(Grade.ColorGain.R, Grade.ColorGain.G, Grade.ColorGain.B, 1.f);
+	PostProcessSettings.bOverride_ColorSaturation = true;
+	PostProcessSettings.ColorSaturation = FVector4(Grade.Saturation, Grade.Saturation, Grade.Saturation, 1.f);
+	PostProcessSettings.bOverride_ColorContrast = true;
+	PostProcessSettings.ColorContrast = FVector4(Grade.Contrast, Grade.Contrast, Grade.Contrast, 1.f);
+	PostProcessSettings.bOverride_VignetteIntensity = true;
+	PostProcessSettings.VignetteIntensity = Grade.VignetteIntensity;
+	PostProcessBlendWeight = FMath::Clamp(CurrentWeight, 0.f, 1.f);
 }
 
 UknightFinalUltimateCameraComponent::UknightFinalUltimateCameraComponent()
@@ -77,7 +135,8 @@ UknightFinalUltimateCameraComponent::UknightFinalUltimateCameraComponent()
 
 	// 잔열: 경기장 가운데에 몸을 박고 브레스를 흩뿌린 뒤 불의 고리를 퍼뜨린다.
 	// 몸을 박을 때 경기장 전체, 고리 때 앞쪽 고리 두 개가 함께 보이게 더 빼고, 찌른 뒤 밀려날 때 크게 빼며 한 번 크게 흔든다.
-	Janyeol.Intro = MakeShot(25.f, 2.6f, 0.45f, 0.15f, 62.f, 0.5f);
+	Janyeol.Intro = MakeShot(25.f, 2.6f, 0.45f, 0.15f, 62.f, 0.5f, 0.08f);
+	Janyeol.ColorGrade = MakeColorGrade(FLinearColor(1.06f, 0.94f, 0.88f), FLinearColor(1.08f, 0.96f, 0.90f), 1.12f, 1.08f, 0.58f, 0.85f, 0.55f);
 	Janyeol.Base = MakeBeat(250.f, 5.f);
 	Janyeol.Stages.Add(TEXT("BodyDrop"), MakeBeat(350.f, 6.f));
 	Janyeol.Stages.Add(TEXT("Breath"), MakeBeat(300.f, 6.f, 0.f, 0.f, 0.f, true));
@@ -92,7 +151,8 @@ UknightFinalUltimateCameraComponent::UknightFinalUltimateCameraComponent()
 
 	// 잔향: 하늘로 떠올라 날갯짓마다 음파를 쏜다. 발동 때 아래에서 올려다보고, 궁극기 동안 잔향이 화면 위쪽에 오게 올려다본다.
 	// 대공명에서 한 단계 더 넓히며 잔향 쪽으로 살짝 끌고, 추락은 떨어지는 잔향을 따라가는 2초 컷.
-	Janhyang.Intro = MakeShot(15.f, 1.6f, -0.8f, 0.3f, 60.f, 0.5f);
+	Janhyang.Intro = MakeShot(15.f, 2.05f, -0.15f, -0.12f, 62.f, 0.5f, 0.08f);
+	Janhyang.ColorGrade = MakeColorGrade(FLinearColor(0.88f, 0.98f, 1.08f), FLinearColor(0.90f, 1.00f, 1.12f), 0.88f, 1.10f, 0.55f, 0.85f, 0.45f);
 	Janhyang.Base = MakeBeat(300.f, 5.f, 8.f);
 	Janhyang.Stages.Add(TEXT("Ascend"), MakeBeat(300.f, 5.f, 10.f));
 	for (const TCHAR* const Stage : { TEXT("Wingbeat"), TEXT("Outward"), TEXT("WallWarning"), TEXT("Echo") })
@@ -113,8 +173,9 @@ UknightFinalUltimateCameraComponent::UknightFinalUltimateCameraComponent()
 	// 흑관: 결정을 흡수하고 기둥을 세운 뒤 쓸기·결정 창, 마지막에 맵 전체 폭발.
 	// 발동은 흑관과 주변 결정이 함께 보이는 넓은 컷, 기둥이 솟을 때 짧게 흔들고, 패링 성공 때 흑관 쪽으로 시선을 끈다.
 	// 폭발 직전 크게 넓히고, 붕괴는 무너지는 흑관을 잡는 2초 컷.
-	Heukgwan.Intro = MakeShot(30.f, 2.2f, 0.8f, 0.f, 65.f, 0.6f);
+	Heukgwan.Intro = MakeShot(30.f, 2.2f, 0.55f, -0.15f, 64.f, 0.6f, 0.08f);
 	Heukgwan.IntroSeconds = 1.4f;
+	Heukgwan.ColorGrade = MakeColorGrade(FLinearColor(0.92f, 0.94f, 1.06f), FLinearColor(0.94f, 0.96f, 1.08f), 0.82f, 1.14f, 0.62f, 0.90f, 0.55f);
 	Heukgwan.Base = MakeBeat(300.f, 5.f);
 	Heukgwan.Stages.Add(TEXT("Absorb"), MakeBeat(350.f, 6.f));
 	Heukgwan.Stages.Add(TEXT("PillarWarning"), MakeBeat(300.f, 5.f, 0.f, 0.f, 0.f, true));
@@ -168,6 +229,7 @@ void UknightFinalUltimateCameraComponent::EndPlay(const EEndPlayReason::Type End
 {
 	EndSession(0.05f, TEXT("end play"));
 	EndShot(0.f);
+	ClearColorGrade();
 	UWorld* const World = GetWorld();
 	if (auto* Raid = World ? World->GetAuthGameMode<AknightRaidGameMode>() : nullptr)
 		Raid->OnUltimateRoundChanged.RemoveDynamic(this, &ThisClass::HandleRoundChanged);
@@ -243,6 +305,10 @@ void UknightFinalUltimateCameraComponent::HandleFinalUltimateChanged(AknightMons
 			if (Boss.Get() == Monster)
 			{
 				bPatternActive = true;
+				if (Profile)
+				{
+					ApplyColorGrade(Profile->ColorGrade, Profile->ColorGrade.ActiveWeight);
+				}
 				ApplyBeat(NAME_None);
 			}
 		}
@@ -252,6 +318,7 @@ void UknightFinalUltimateCameraComponent::HandleFinalUltimateChanged(AknightMons
 		{
 			// 처형 대기: 다가가는 동안은 평소 카메라(Stages에 ExecutionReady가 있으면 그 구도). 돌고 있는 컷(추락·붕괴)은 그대로 둔다.
 			bPatternActive = false;
+			ClearColorGrade();
 			if (Profile && Profile->Stages.Contains(FName(ExecutionReadyKey)))
 			{
 				ApplyBeat(FName(ExecutionReadyKey));
@@ -324,7 +391,10 @@ void UknightFinalUltimateCameraComponent::TryStartIntro()
 	const auto* PC = GetLocalController();
 	if (!PC || PC->GetViewTarget() != PC->GetPawn() || PC->IsMoveInputIgnored() || PC->IsLookInputIgnored()) return;
 	if (Profile && Profile->IntroSeconds > 0.f && StartShot(Boss.Get(), Profile->Intro, Profile->IntroSeconds, TEXT("UltimateIntro"), false))
+	{
 		SetIntroProtection(true);
+		ApplyColorGrade(Profile->ColorGrade, Profile->ColorGrade.IntroWeight);
+	}
 	else
 		FinishIntro();
 }
@@ -335,6 +405,10 @@ void UknightFinalUltimateCameraComponent::FinishIntro()
 	// Return the actual view target before dispatching the first attack.
 	EndShot(0.f);
 	SetIntroProtection(false);
+	if (Profile)
+	{
+		ApplyColorGrade(Profile->ColorGrade, Profile->ColorGrade.ActiveWeight);
+	}
 	if (auto* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>())
 	{
 		const auto* PC = GetLocalController();
@@ -353,6 +427,7 @@ void UknightFinalUltimateCameraComponent::EndSession(float BlendTime, const TCHA
 	UnbindUltimateAbility();
 	bIntroPending = false;
 	SetIntroProtection(false);
+	ClearColorGrade();
 	if (bShotActive && !bExternalShot)
 	{
 		EndShot(Shot.BlendOut);
@@ -539,6 +614,135 @@ void UknightFinalUltimateCameraComponent::StopExternalShot(float BlendOut)
 	}
 }
 
+bool UknightFinalUltimateCameraComponent::PreviewUltimateShot(AknightMonsterCharacterBase* TargetBoss, FName ShotKey, float Seconds)
+{
+	if (ShotKey == TEXT("Clear"))
+	{
+		EndShot(0.2f);
+		ClearColorGrade();
+		return true;
+	}
+	if (!TargetBoss)
+	{
+		return false;
+	}
+	FName ResolvedName;
+	const FknightFinalUltimateCameraProfile& ResolvedProfile = ResolveProfile(*TargetBoss, ResolvedName);
+	if (ShotKey == TEXT("Intro"))
+	{
+		const float Duration = Seconds > 0.f ? Seconds : FMath::Max(ResolvedProfile.IntroSeconds, 1.5f);
+		if (StartShot(TargetBoss, ResolvedProfile.Intro, Duration, TEXT("PreviewIntro"), true))
+		{
+			ApplyColorGrade(ResolvedProfile.ColorGrade, ResolvedProfile.ColorGrade.IntroWeight);
+			UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: preview %s Intro (%.1fs, grade=%.2f)"),
+				*ResolvedName.ToString(), Duration, ResolvedProfile.ColorGrade.IntroWeight);
+			return true;
+		}
+		return false;
+	}
+	if (const FknightFinalUltimateCameraBeat* const Found = ResolvedProfile.Stages.Find(ShotKey))
+	{
+		if (Found->ShotSeconds > 0.f)
+		{
+			const float Duration = Seconds > 0.f ? Seconds : Found->ShotSeconds;
+			if (StartShot(TargetBoss, Found->Shot, Duration, ShotKey, true))
+			{
+				ApplyColorGrade(ResolvedProfile.ColorGrade, ResolvedProfile.ColorGrade.ActiveWeight);
+				UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: preview %s %s (%.1fs, grade=%.2f)"),
+					*ResolvedName.ToString(), *ShotKey.ToString(), Duration, ResolvedProfile.ColorGrade.ActiveWeight);
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+const FknightFinalUltimateCameraProfile& UknightFinalUltimateCameraComponent::ResolveProfile(const AknightMonsterCharacterBase& Monster,
+	FName& OutName) const
+{
+	if (const UAbilitySystemComponent* const ASC = Monster.GetAbilitySystemComponent())
+	{
+		for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+		{
+			const UGameplayAbility* const Instance = Spec.GetPrimaryInstance();
+			if (Cast<UknightGameplayAbility_JanyeolCoreOverload>(Instance))
+			{
+				OutName = TEXT("Janyeol");
+				return Janyeol;
+			}
+			if (Cast<UknightGameplayAbility_JanhyangResonance>(Instance))
+			{
+				OutName = TEXT("Janhyang");
+				return Janhyang;
+			}
+			if (Cast<UknightGameplayAbility_HeukgwanCrystalCollapse>(Instance))
+			{
+				OutName = TEXT("Heukgwan");
+				return Heukgwan;
+			}
+		}
+	}
+	const FString ClassName = Monster.GetClass()->GetName();
+	if (ClassName.Contains(TEXT("Janyeol")))
+	{
+		OutName = TEXT("Janyeol");
+		return Janyeol;
+	}
+	if (ClassName.Contains(TEXT("Janhyang")))
+	{
+		OutName = TEXT("Janhyang");
+		return Janhyang;
+	}
+	if (ClassName.Contains(TEXT("Heukgwan")))
+	{
+		OutName = TEXT("Heukgwan");
+		return Heukgwan;
+	}
+	OutName = TEXT("Default");
+	return DefaultProfile;
+}
+
+void UknightFinalUltimateCameraComponent::ApplyColorGrade(const FknightFinalUltimateColorGrade& Grade, float TargetWeight)
+{
+	APlayerController* const PC = GetLocalController();
+	APlayerCameraManager* const CameraManager = PC ? PC->PlayerCameraManager : nullptr;
+	if (!CameraManager)
+	{
+		return;
+	}
+	UknightCameraModifier_FinalUltimateGrade* Modifier = Cast<UknightCameraModifier_FinalUltimateGrade>(
+		CameraManager->FindCameraModifierByClass(UknightCameraModifier_FinalUltimateGrade::StaticClass()));
+	if (!Modifier)
+	{
+		if (TargetWeight <= 0.f)
+		{
+			return;
+		}
+		Modifier = Cast<UknightCameraModifier_FinalUltimateGrade>(
+			CameraManager->AddNewCameraModifier(UknightCameraModifier_FinalUltimateGrade::StaticClass()));
+	}
+	if (Modifier)
+	{
+		Modifier->SetGrade(Grade, TargetWeight);
+	}
+}
+
+void UknightFinalUltimateCameraComponent::ClearColorGrade()
+{
+	APlayerController* const PC = GetLocalController();
+	APlayerCameraManager* const CameraManager = PC ? PC->PlayerCameraManager : nullptr;
+	if (!CameraManager)
+	{
+		return;
+	}
+	if (UknightCameraModifier_FinalUltimateGrade* const Modifier = Cast<UknightCameraModifier_FinalUltimateGrade>(
+		CameraManager->FindCameraModifierByClass(UknightCameraModifier_FinalUltimateGrade::StaticClass())))
+	{
+		const float FadeOut = Profile ? Profile->ColorGrade.FadeOutTime : 0.6f;
+		Modifier->ClearGrade(FadeOut);
+	}
+}
+
 bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase* TargetBoss, const FknightFinalUltimateShot& InShot,
 	float Seconds, FName Label, bool bExternal)
 {
@@ -636,6 +840,10 @@ void UknightFinalUltimateCameraComponent::EndShot(float BlendOut)
 		}
 	}
 	bViewOnShot = false;
+	if (!bSession)
+	{
+		ClearColorGrade();
+	}
 	UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: shot end (blend %.2fs)"), BlendOut);
 	UpdateTickEnabled();
 }

@@ -593,6 +593,9 @@ void UknightGroggyFeedbackComponent::EndPredictionForAttack(const UGameplayAbili
 	}
 	if (bPredictionActive && PredictionAttack.Get() == Attack)
 	{
+		LastPredictionReject = TEXT("cancelled: attack ended before hit");
+		UE_LOG(LogknightCombat, Log, TEXT("Predicted knockdown cancelled (%s, elapsed %.2fs)"),
+			*LastPredictionReject, FPlatformTime::Seconds() - PredictionStartTime);
 		BeginPredictionReturn();
 	}
 }
@@ -621,6 +624,10 @@ void UknightGroggyFeedbackComponent::ResolvePredictedMeleeContact(AActor* HitTar
 		PresentationEndTime = FPlatformTime::Seconds() + FMath::Max(PredictedImpactFreezeTime, 0.f) + FMath::Max(PredictionZoomReturnTime, 0.f) + 0.5;
 		return;
 	}
+	LastPredictionReject = FString::Printf(TEXT("cancelled: contact mismatch or rejected (target %s, accepted %d)"),
+		*GetNameSafe(HitTarget), bAccepted ? 1 : 0);
+	UE_LOG(LogknightCombat, Log, TEXT("Predicted knockdown cancelled (%s, elapsed %.2fs)"),
+		*LastPredictionReject, FPlatformTime::Seconds() - PredictionStartTime);
 	BeginPredictionReturn();
 }
 
@@ -1194,31 +1201,48 @@ void UknightGroggyFeedbackComponent::TickPrediction()
 	UknightTargetLockComponent* const Lock = Player ? Player->FindComponentByClass<UknightTargetLockComponent>() : nullptr;
 	UAbilitySystemComponent* const SourceASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
 	UAbilitySystemComponent* const TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Boss);
-	// (2026-10-20) 안전 제한: 맞기까지 슬로로 걸리는 시간 + 여유. 예전 1.5초 고정은 슬로가 길어지면 맞기 전에 풀려 버렸다.
+	auto CancelPrediction = [this](const FString& Reason)
+	{
+		LastPredictionReject = FString::Printf(TEXT("cancelled: %s"), *Reason);
+		UE_LOG(LogknightCombat, Log, TEXT("Predicted knockdown cancelled (%s, elapsed %.2fs)"),
+			*Reason, FPlatformTime::Seconds() - PredictionStartTime);
+		BeginPredictionReturn();
+	};
 	const double MaxPredictionDuration = ActivePredictionMaxDuration;
 	const bool bMontageMissing = !bPredictionLead && (!Montage || !Anim || !Anim->Montage_IsPlaying(Montage));
-	if (!Player || !Boss || !Attack || !Attack->IsActive() || bMontageMissing
-		|| !Lock || !SourceASC || !TargetASC
-		|| IsInHitStop(Player) || IsInHitStop(Boss)
-		|| SourceASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead)
+	if (!Player || !Boss || !Attack || !Attack->IsActive() || bMontageMissing || !Lock || !SourceASC || !TargetASC)
+	{
+		CancelPrediction(bMontageMissing ? TEXT("montage ended") : TEXT("actor or attack inactive"));
+		return;
+	}
+	if (IsInHitStop(Player) || IsInHitStop(Boss))
+	{
+		CancelPrediction(FString::Printf(TEXT("hit stop (player %d, boss %d)"), IsInHitStop(Player) ? 1 : 0, IsInHitStop(Boss) ? 1 : 0));
+		return;
+	}
+	if (SourceASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead)
 		|| SourceASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact)
 		|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead)
 		|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable)
 		|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Guarding)
 		|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Parrying)
-		|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown)
-		|| FPlatformTime::Seconds() - PredictionStartTime >= MaxPredictionDuration)
+		|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown))
 	{
-		BeginPredictionReturn();
+		CancelPrediction(TEXT("state tag blocked"));
+		return;
+	}
+	if (FPlatformTime::Seconds() - PredictionStartTime >= MaxPredictionDuration)
+	{
+		CancelPrediction(FString::Printf(TEXT("max duration %.2fs reached"), MaxPredictionDuration));
 		return;
 	}
 
-	// (2026-10-20) 돌진 중(아직 베기 전): 슬로로 들어가서 유지만 한다. 베기가 시작되면 WatchAttack이 모션 기준으로 바꾼다.
+	// 돌진 중(아직 베기 전): 슬로로 들어가서 유지만 한다. 베기가 시작되면 WatchAttack이 모션 기준으로 바꾼다.
 	if (bPredictionLead)
 	{
 		if (bPredictionWasLocked && Lock->IsLockedOn() && Lock->GetLockedTarget() != Boss)
 		{
-			BeginPredictionReturn();
+			CancelPrediction(TEXT("locked target changed during lunge"));
 			return;
 		}
 		const double LeadElapsed = FPlatformTime::Seconds() - PredictionStartTime;
@@ -1264,20 +1288,39 @@ void UknightGroggyFeedbackComponent::TickPrediction()
 	}
 	if (!bHasActiveOrPendingSwingWindow)
 	{
-		BeginPredictionReturn();
+		CancelPrediction(FString::Printf(TEXT("swing window passed (pos %.2f)"), Position));
 		return;
 	}
 
+	// 시작 판정(TryStartPredictedKnockdown)처럼 모션 워핑 도착 자리도 함께 확인한다.
+	// 패링 반격 등 워프로 다가가는 공격은 아직 플레이어가 멀어 보여도 도착 자리에서 명중하므로 조기 취소하면 안 된다.
 	const FVector PlayerLoc = Player->GetActorLocation();
-	const float SurfaceDist2D = FindClosestMonsterBodyDistance2D(Boss, PlayerLoc, Boss->GetTargetLocation(Player));
-	if (SurfaceDist2D > FMath::Max(PredictionRange + 80.f, 410.f))
+	const FVector BossTargetLoc = Boss->GetTargetLocation(Player);
+	const float PlayerSurfaceDist2D = FindClosestMonsterBodyDistance2D(Boss, PlayerLoc, BossTargetLoc);
+	float EffectiveSurfaceDist2D = PlayerSurfaceDist2D;
+	if (const UMotionWarpingComponent* const Warping = Player->FindComponentByClass<UMotionWarpingComponent>())
 	{
-		BeginPredictionReturn();
+		if (const FMotionWarpingTarget* const Warp = Warping->FindWarpTarget(PredictionWarpTargetName))
+		{
+			const FVector WarpLoc = Warp->GetLocation();
+			if (FVector::Dist2D(WarpLoc, PlayerLoc) <= 700.f)
+			{
+				const FVector ProbeWarpLoc(WarpLoc.X, WarpLoc.Y, PlayerLoc.Z);
+				EffectiveSurfaceDist2D = FMath::Min(EffectiveSurfaceDist2D,
+					FindClosestMonsterBodyDistance2D(Boss, ProbeWarpLoc, BossTargetLoc));
+			}
+		}
+	}
+	const float MaxTickSurfaceDist = FMath::Max(PredictionRange + 120.f, 480.f);
+	if (EffectiveSurfaceDist2D > MaxTickSurfaceDist)
+	{
+		CancelPrediction(FString::Printf(TEXT("too far (effective %.0f, player %.0f / %.0f)"),
+			EffectiveSurfaceDist2D, PlayerSurfaceDist2D, MaxTickSurfaceDist));
 		return;
 	}
 	if (bPredictionWasLocked && Lock->IsLockedOn() && Lock->GetLockedTarget() != Boss)
 	{
-		BeginPredictionReturn();
+		CancelPrediction(TEXT("locked target changed"));
 		return;
 	}
 

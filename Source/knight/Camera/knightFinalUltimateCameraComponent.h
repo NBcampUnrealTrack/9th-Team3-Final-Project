@@ -17,6 +17,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Camera/CameraModifier.h"
 #include "Components/ActorComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeukgwanCrystalCollapse.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_JanhyangResonance.h"
@@ -130,6 +131,69 @@ struct FknightFinalUltimateCameraBeat
 	FknightFinalUltimateShot Shot;
 };
 
+/** 보스 최후 궁극기 발동·패턴 구간 화면 색보정(PostProcess). 처형 대기·종료 시 자연스럽게 0으로 복귀한다. */
+USTRUCT(BlueprintType)
+struct FknightFinalUltimateColorGrade
+{
+	GENERATED_BODY()
+
+	/** 전체 화면 색조. 흰색이면 색을 바꾸지 않는다. */
+	UPROPERTY(EditAnywhere, Category="Color Grade")
+	FLinearColor SceneTint = FLinearColor::White;
+
+	/** 하이라이트·광원 색감 배율. */
+	UPROPERTY(EditAnywhere, Category="Color Grade")
+	FLinearColor ColorGain = FLinearColor::White;
+
+	/** 화면 채도 배율(1 = 원본). */
+	UPROPERTY(EditAnywhere, Category="Color Grade", meta=(ClampMin=0.4, ClampMax=1.6))
+	float Saturation = 1.f;
+
+	/** 화면 명암 대비 배율(1 = 원본). */
+	UPROPERTY(EditAnywhere, Category="Color Grade", meta=(ClampMin=0.7, ClampMax=1.5))
+	float Contrast = 1.f;
+
+	/** 가장자리 비네트 세기. */
+	UPROPERTY(EditAnywhere, Category="Color Grade", meta=(ClampMin=0, ClampMax=1))
+	float VignetteIntensity = 0.45f;
+
+	/** 발동 컷(Preparing) 동안 적용할 색보정 강도(0 = 끔). */
+	UPROPERTY(EditAnywhere, Category="Color Grade", meta=(ClampMin=0, ClampMax=1))
+	float IntroWeight = 0.f;
+
+	/** 궁극기 본편(Active) 조작 중 유지할 색보정 강도(시인성을 위해 발동 컷보다 낮게 둔다). */
+	UPROPERTY(EditAnywhere, Category="Color Grade", meta=(ClampMin=0, ClampMax=1))
+	float ActiveWeight = 0.f;
+
+	/** 색보정이 들어오는 시간. */
+	UPROPERTY(EditAnywhere, Category="Color Grade", meta=(ClampMin=0.05, Units="s"))
+	float FadeInTime = 0.35f;
+
+	/** 처형 대기·종료 시 색보정이 빠지는 시간. */
+	UPROPERTY(EditAnywhere, Category="Color Grade", meta=(ClampMin=0.05, Units="s"))
+	float FadeOutTime = 0.75f;
+};
+
+/** 최후 궁극기 보스별 색보정을 플레이어 카메라 매니저 후처리에 부드럽게 덧씌우는 모디파이어. */
+UCLASS()
+class KNIGHT_API UknightCameraModifier_FinalUltimateGrade : public UCameraModifier
+{
+	GENERATED_BODY()
+
+public:
+	void SetGrade(const FknightFinalUltimateColorGrade& InGrade, float InTargetWeight);
+	void ClearGrade(float InFadeOutTime);
+
+	virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
+	virtual void ModifyPostProcess(float DeltaTime, float& PostProcessBlendWeight, FPostProcessSettings& PostProcessSettings) override;
+
+private:
+	FknightFinalUltimateColorGrade Grade;
+	float CurrentWeight = 0.f;
+	float TargetWeight = 0.f;
+	float ActiveFadeOutTime = 0.75f;
+};
+
 /** 보스 한 마리의 최후 궁극기 카메라. */
 USTRUCT(BlueprintType)
 struct FknightFinalUltimateCameraProfile
@@ -143,6 +207,10 @@ struct FknightFinalUltimateCameraProfile
 	/** 발동 컷 길이. 0이면 컷 없이 바로 플레이어 카메라. */
 	UPROPERTY(EditAnywhere, Category="Profile", meta=(ClampMin=0, Units="s"))
 	float IntroSeconds = 1.5f;
+
+	/** 발동 컷·궁극기 본편 화면 색보정. */
+	UPROPERTY(EditAnywhere, Category="Profile")
+	FknightFinalUltimateColorGrade ColorGrade;
 
 	/** 단계 구도가 없을 때 쓰는 구도. */
 	UPROPERTY(EditAnywhere, Category="Profile")
@@ -177,6 +245,13 @@ public:
 
 	/** 외부에서 시작한 연출 컷을 멈춘다. 시점이 아직 이 컷일 때만 플레이어 카메라로 돌려놓는다. */
 	void StopExternalShot(float BlendOut);
+
+	/**
+	 * 에디터·PIE 검수용 미리보기. ShotKey에 'Intro', 'Fall', 'Collapse' 등을 넘기면 해당 보스 프로필의 컷과 색보정을 재생한다.
+	 * 'Clear'를 넘기면 컷과 색보정을 즉시 해제한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Final Ultimate Camera")
+	bool PreviewUltimateShot(AknightMonsterCharacterBase* TargetBoss, FName ShotKey, float Seconds = 2.f);
 
 protected:
 	virtual void BeginPlay() override;
@@ -239,6 +314,9 @@ private:
 	/** 보스의 최후 궁극기 어빌리티를 찾아 단계 신호에 붙고, 쓸 프로필을 고른다. */
 	void BindUltimateAbility(AknightMonsterCharacterBase& Monster);
 	void UnbindUltimateAbility();
+	const FknightFinalUltimateCameraProfile& ResolveProfile(const AknightMonsterCharacterBase& Monster, FName& OutName) const;
+	void ApplyColorGrade(const FknightFinalUltimateColorGrade& Grade, float TargetWeight);
+	void ClearColorGrade();
 
 	/** Key 단계의 구도로 바꾼다(없으면 Base). 흔들림·연출 컷·컷 끊기도 여기서. */
 	void ApplyBeat(FName Key);
