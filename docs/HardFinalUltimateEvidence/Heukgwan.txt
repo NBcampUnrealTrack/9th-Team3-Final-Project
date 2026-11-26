@@ -1,0 +1,66 @@
+[2026.11.26-05.01.58:772][  1]LogTemp: Display: FinalUltimateEntryCheck PASS fresh isolated save selected
+[2026.11.26-05.01.58:814][  1]LogTemp: Display: FinalUltimateEntryCheck PASS opens the lobby
+[2026.11.26-05.02.06:529][  3]LogTemp: Display: FinalUltimateEntryCheck PASS quest accepted by the lobby travel path
+[2026.11.26-05.02.06:593][  4]Logknight: Quest run started quest=Quest_Heukgwan_Hard stage=Stage_0003 boss=Heukgwan difficulty=1 run=324C93424BEC9CD955A941BA289B8BE8
+[2026.11.26-05.02.25:067][140]LogTemp: Display: FinalUltimateEntryCheck PASS normal and hard travel use the same map with distinct accepted difficulty
+[2026.11.26-05.02.25:067][140]LogTemp: Display: FinalUltimateEntryCheck PASS active raid target is alive
+[2026.11.26-05.02.25:067][140]LogTemp: Display: FinalUltimateEntryCheck PASS non-lethal call cannot start final ultimate
+[2026.11.26-05.02.25:088][140]LogknightCamera: final ultimate camera: start BP_Heukgwan_C_0, profile Heukgwan (ability knightGameplayAbility_HeukgwanCrystalCollapse_0)
+[2026.11.26-05.02.25:089][140]LogTemp: Display: FinalUltimateEntryCheck PASS gameplay effect takes the boss to zero health
+[2026.11.26-05.02.25:089][140]LogTemp: Display: FinalUltimateEntryCheck PASS hard lethal damage enters protected preparation
+[2026.11.26-05.02.25:089][140]LogTemp: Display: FinalUltimateEntryCheck PASS duplicate game mode calls consume lethal damage
+[2026.11.26-05.02.25:089][140]LogTemp: Display: FinalUltimateEntryCheck PASS repeated attribute zero signal does not enter the original death path
+[2026.11.26-05.02.25:089][140]LogTemp: Display: FinalUltimateEntryCheck PASS out-of-order execution callback is rejected
+[2026.11.26-05.02.25:285][143]LogTemp: Display: FinalUltimateEntryCheck PASS actual intro shot owns the camera and input while the attack waits
+[2026.11.26-05.02.25:285][144]LogTemp: Display: FinalUltimateEntryCheck PASS the record is frozen and no reward is granted during the real intro
+[2026.11.26-05.02.26:981][166]LogknightCamera: final ultimate camera: intro restored view=1 move=1 look=1
+[2026.11.26-05.02.26:981][166]LogknightCamera: final ultimate camera: stage Base
+[2026.11.26-05.02.26:982][166]LogknightCamera: final ultimate camera: stage Absorb
+[2026.11.26-05.02.26:982][166]Logknight: Raid final ultimate round 1 boss=BP_Heukgwan_C_0
+[2026.11.26-05.02.26:982][166]LogknightCamera: final ultimate camera: round 1
+[2026.11.26-05.02.27:021][167]LogTemp: Display: FinalUltimateEntryCheck PASS real intro restores view and controls before exactly one GAS attack and round one
+[2026.11.26-05.02.27:021][168]LogTemp: Display: FinalUltimateEntryCheck PASS repeat intro callback cannot restart the active pattern
+[2026.11.26-05.02.27:021][168]LogTemp: Display: FinalUltimateEntryCheck PASS the raid deadline runs during the intro
+[2026.11.26-05.02.28:379][222]LogknightCamera: final ultimate camera: stage PillarWarning
+[2026.11.26-05.02.29:349][269]LogknightCamera: final ultimate camera: stage Rise
+[2026.11.26-05.02.31:515][344]LogknightCamera: final ultimate camera: stage BlinkWarning
+[2026.11.26-05.02.32:129][377]LogknightCamera: final ultimate camera: stage BreathReady
+[2026.11.26-05.02.33:533][453]LogknightCamera: final ultimate camera: stage Sweep
+[2026.11.26-05.02.35:151][538]LogknightCamera: final ultimate camera: stage SpearWarning
+[2026.11.26-05.02.35:965][564]LogknightCamera: final ultimate camera: stage Spear
+[2026.11.26-05.02.37:693][629]LogknightCamera: final ultimate camera: stage SpearWarning
+[2026.11.26-05.02.38:460][663]LogknightCamera: final ultimate camera: stage Spear
+[2026.11.26-05.02.40:159][706]LogknightCamera: final ultimate camera: stage BlinkWarning
+[2026.11.26-05.02.41:188][728]LogknightCamera: final ultimate camera: stage BreathReady
+[2026.11.26-05.02.42:628][738]LogknightCamera: final ultimate camera: stage Sweep
+[2026.11.26-05.02.44:252][748]LogknightCamera: final ultimate camera: stage BlinkWarning
+[2026.11.26-05.02.45:341][753]LogknightCamera: final ultimate camera: stage BlastWarning
+[2026.11.26-05.02.46:577][761]LogknightCamera: final ultimate camera: stage Blast
+[2026.11.26-05.02.47:047][768]LogknightCamera: final ultimate camera: stage Collapse
+[2026.11.26-05.02.47:049][768]LogknightCamera: final ultimate camera: execution ready, framing released
+[2026.11.26-05.02.49:726][829]LogTemp: Display: FinalUltimateEntryCheck PASS the actual pattern completes, reaches the real down loop and opens execution
+[2026.11.26-05.02.49:941][834]LogTemp: Display: FinalUltimateEntryCheck PASS in-range HUD shows the current pad binding Gamepad_DPad_Down in round 1
+[2026.11.26-05.02.50:551][841]LogTemp: Display: FinalUltimateEntryCheck PASS leaving range hides the HUD and floor marker and a real press cannot approve
+[2026.11.26-05.02.50:837][845]LogTemp: Display: FinalUltimateEntryCheck PASS returning to range restores the prompt
+[2026.11.26-05.02.50:838][846]LogknightCombat: final ultimate execution: approved request 0FBD999D40845AA6D7416DBDB011E5C5 round=1 kind=2
+[2026.11.26-05.02.50:838][846]LogknightCombat: final ultimate execution: cut 1/3 (Exec_Heukgwan_Cut1, t=0.00s)
+[2026.11.26-05.02.51:102][850]LogTemp: Display: FinalUltimateEntryCheck PASS the mapped gameplay key emits one approved boss/round/kind request
+[2026.11.26-05.02.51:102][851]LogTemp: Display: FinalUltimateEntryCheck PASS approval starts the actual cut and immediately hides the prompt and floor marker
+[2026.11.26-05.02.51:612][862]LogTemp: Display: FinalUltimateEntryCheck PASS another gameplay press cannot duplicate the pending request
+[2026.11.26-05.02.51:612][863]LogTemp: Display: FinalUltimateEntryCheck PASS execution requested without lethal settlement
+[2026.11.26-05.02.51:612][863]LogTemp: Display: FinalUltimateEntryCheck PASS execution request alone has no result or reward
+[2026.11.26-05.02.51:705][865]LogTemp: Display: FinalUltimateEntryCheck PASS actual final cut holds input and settlement
+[2026.11.26-05.02.51:705][866]LogTemp: Display: FinalUltimateEntryCheck PASS wrong boss, ID and callback type cannot consume the pending cut
+[2026.11.26-05.02.51:741][868]LogknightCombat: final ultimate execution: cut 2/3 (Exec_Heukgwan_Cut2, t=0.90s)
+[2026.11.26-05.02.52:947][929]LogknightCombat: final ultimate execution: cut 3/3 (Exec_Heukgwan_Cut3, t=1.76s)
+[2026.11.26-05.02.54:535][980]Logknight: Raid settled run=324C93424BEC9CD955A941BA289B8BE8 quest=Quest_Heukgwan_Hard slot=FinalUltimate items=7 money=2000 sockets=1
+[2026.11.26-05.02.54:535][980]Logknight: Raid phase EknightRaidPhase::Explore -> EknightRaidPhase::Success
+[2026.11.26-05.02.54:543][980]LogknightCombat: final ultimate execution: timeline finished id=0FBD999D40845AA6D7416DBDB011E5C5 round=0 kind=2 accepted=1
+[2026.11.26-05.02.54:632][981]LogTemp: Display: FinalUltimateEntryCheck PASS the actual cut timeline completes and uses the normal death path once
+[2026.11.26-05.02.54:632][981]LogTemp: Display: FinalUltimateEntryCheck PASS duplicate execution completion is rejected
+[2026.11.26-05.02.54:632][981]LogTemp: Display: FinalUltimateEntryCheck PASS exactly one result uses the resumed record clock and excludes the pattern
+[2026.11.26-05.02.54:632][981]LogTemp: Display: FinalUltimateEntryCheck PASS wallet and inventory exactly match the result payout
+[2026.11.26-05.02.54:632][981]LogTemp: Display: FinalUltimateEntryCheck PASS hard quest and one clear are recorded for this run
+[2026.11.26-05.02.54:856][983]LogTemp: Display: FinalUltimateEntryCheck PASS one normal raid result widget is active
+[2026.11.26-05.02.54:856][983]LogTemp: Display: FinalUltimateEntryCheck PASS isolated slot on disk contains the single payout
+[2026.11.26-05.02.54:856][983]LogTemp: Display: FinalUltimateEntryCheck COMPLETE failures=0

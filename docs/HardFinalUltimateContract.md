@@ -1,5 +1,7 @@
 # 어려움 최후 궁극기 연동 규약
 
+실제 카메라·찌르기·처형 연결 위치와 실행 결과는 [5단계 실연동 보고서](HardFinalUltimateIntegrationReport.md)에 정리했다.
+
 ## 출격 난이도와 체력 0
 
 `UKnightGameFlowSubsystem::RequestStartQuest()`가 카탈로그에서 실제 선택 퀘스트를 검증한다. `BeginTravel()`은 그 퀘스트의 ID, 난이도, 스테이지, 보스 ID와 슬롯 ID를 `UknightRaidSubsystem::BeginRun()`에 넘긴다. 준비 분기는 여기 저장된 현재 `FKnightQuestRunContext`를 조회한다. 일반과 어려움은 맵과 보스 에셋을 공유할 수 있다.
@@ -27,7 +29,7 @@
 3. 카메라·VFX의 회차 처리는 `GameMode.OnUltimateRoundChanged` 하나를 구독한다. 기존 보스의 `OnFinalUltimateChanged(Active, Round)`도 호환용으로 유지되므로 회차 연출에 두 이벤트를 함께 바인딩하면 중복된다.
 4. 찌르기·처형 컷은 아래 `GameMode.OnUltimateInteractionRequested`에서 시작한다. 잔열 3회차의 요청에도 이미 `Executing`이므로 `BeginFinalExecution()`을 다시 호출하지 않는다.
 
-`knight.Monster.FinalUltimate` 개발 미리보기는 실제 발동 컷 없이 이 콜백을 실행할 수 있다. 이번 단계의 게임 모드 연동은 실제 카메라·VFX 에셋이나 상호작용 조작의 연결과 별개다.
+`knight.Monster.FinalUltimate` 개발 미리보기는 컷 없이 발동 경로를 점검할 수 있다. 실제 어려움 출격은 `BP_Knight`의 `FinalUltimateCamera`가 준비 신호에서 발동 컷을 재생한다.
 
 ## 3단계 상호작용 호출 순서
 

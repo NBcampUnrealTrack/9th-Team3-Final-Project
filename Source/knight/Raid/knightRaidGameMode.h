@@ -90,6 +90,8 @@ public:
 	/** Same authoritative range and state query for the HUD and the Interact ability. */
 	UFUNCTION(BlueprintPure, Category="Knight|Raid|Final Ultimate")
 	EknightUltimateInteraction GetAvailableUltimateInteraction(APawn* Player) const;
+	AknightMonsterCharacterBase* GetUltimateBoss() const { return UltimateBoss.Get(); }
+	float GetUltimateInteractionRadius(EknightUltimateInteraction Interaction) const;
 
 	bool TryRequestUltimateInteraction(APawn* Player);
 

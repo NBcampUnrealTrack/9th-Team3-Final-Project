@@ -30,6 +30,7 @@ public:
 	/** Player interaction checks the same window, distance and round before playing its stab. */
 	UFUNCTION(BlueprintPure, Category="Knight|Core Overload")
 	bool CanStabCore(APawn* Player, int32 ExpectedRound) const;
+	static constexpr float CoreReach = 550.f;
 
 	/** Called after stab 1/2, or on the execution interaction in round 3. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Core Overload")

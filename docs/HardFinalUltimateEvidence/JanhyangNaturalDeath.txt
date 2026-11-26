@@ -1,0 +1,11 @@
+[2026.11.26-05.03.24:316][  2]LogGlobalStatus: UEngine::Browse Started Browse: "/Game/Knight/Maps/L_MainMenu"
+[2026.11.26-05.03.24:316][  2]LogNet: Browse: /Game/Knight/Maps/L_MainMenu
+[2026.11.26-05.03.30:901][  4]Logknight: Quest run started quest=Quest_Janhyang_Hard stage=Stage_0002 boss=Janhyang difficulty=1 run=63D86982475E0BDD176CA288A4A812B6
+[2026.11.26-05.03.52:584][151]LogknightCamera: final ultimate camera: intro restored view=1 move=1 look=1
+[2026.11.26-05.04.32:785][398]LogknightCamera: final ultimate camera: stage GrandResonance
+[2026.11.26-05.04.36:263][577]Logknight: BP_Knight_C_0 was destroyed by BP_Janhyang_C_1.
+[2026.11.26-05.04.38:033][577]Logknight: Raid settled run=63D86982475E0BDD176CA288A4A812B6 quest=Quest_Janhyang_Hard slot=FinalUltimate items=0 money=0 sockets=0
+[2026.11.26-05.04.38:033][577]Logknight: Raid phase EknightRaidPhase::Combat -> EknightRaidPhase::Failed
+[2026.11.26-05.04.47:971][770]Logknight: Raid phase EknightRaidPhase::Failed -> EknightRaidPhase::Returning
+[2026.11.26-05.04.48:038][771]LogGlobalStatus: UEngine::Browse Started Browse: "/Game/Knight/Maps/L_MainMenu"
+[2026.11.26-05.04.48:038][771]LogNet: Browse: /Game/Knight/Maps/L_MainMenu

@@ -22,7 +22,6 @@
 namespace
 {
 	constexpr float RingReach = 4000.f;
-	constexpr float CoreReach = 550.f;
 	constexpr float RingWarning = 0.7f;
 
 	bool FindFloor(AknightMonsterCharacterBase& Boss, const FVector& At, FVector& Out)

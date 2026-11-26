@@ -1,0 +1,64 @@
+[2026.11.26-05.06.54:839][  1]LogTemp: Display: FinalUltimateEntryCheck PASS fresh isolated save selected
+[2026.11.26-05.06.54:873][  1]LogTemp: Display: FinalUltimateEntryCheck PASS opens the lobby
+[2026.11.26-05.07.02:327][  3]LogTemp: Display: FinalUltimateEntryCheck PASS quest accepted by the lobby travel path
+[2026.11.26-05.07.02:414][  4]Logknight: Quest run started quest=Quest_Janhyang_Hard stage=Stage_0002 boss=Janhyang difficulty=1 run=F9B87DA141C066769AF672A7EE3EE37F
+[2026.11.26-05.07.21:138][ 64]LogTemp: Display: FinalUltimateEntryCheck PASS normal and hard travel use the same map with distinct accepted difficulty
+[2026.11.26-05.07.21:138][ 64]LogTemp: Display: FinalUltimateEntryCheck PASS active raid target is alive
+[2026.11.26-05.07.21:138][ 64]LogTemp: Display: FinalUltimateEntryCheck PASS non-lethal call cannot start final ultimate
+[2026.11.26-05.07.21:158][ 64]LogknightCamera: final ultimate camera: start BP_Janhyang_C_1, profile Janhyang (ability knightGameplayAbility_JanhyangResonance_0)
+[2026.11.26-05.07.21:158][ 64]LogTemp: Display: FinalUltimateEntryCheck PASS gameplay effect takes the boss to zero health
+[2026.11.26-05.07.21:158][ 64]LogTemp: Display: FinalUltimateEntryCheck PASS hard lethal damage enters protected preparation
+[2026.11.26-05.07.21:158][ 64]LogTemp: Display: FinalUltimateEntryCheck PASS duplicate game mode calls consume lethal damage
+[2026.11.26-05.07.21:158][ 64]LogTemp: Display: FinalUltimateEntryCheck PASS repeated attribute zero signal does not enter the original death path
+[2026.11.26-05.07.21:158][ 64]LogTemp: Display: FinalUltimateEntryCheck PASS out-of-order execution callback is rejected
+[2026.11.26-05.07.21:317][ 66]LogTemp: Display: FinalUltimateEntryCheck PASS actual intro shot owns the camera and input while the attack waits
+[2026.11.26-05.07.21:317][ 67]LogTemp: Display: FinalUltimateEntryCheck PASS the record is frozen and no reward is granted during the real intro
+[2026.11.26-05.07.23:303][ 80]LogknightCamera: final ultimate camera: intro restored view=1 move=1 look=1
+[2026.11.26-05.07.23:303][ 80]LogknightCamera: final ultimate camera: stage Base
+[2026.11.26-05.07.23:303][ 80]LogknightCamera: final ultimate camera: stage Ascend
+[2026.11.26-05.07.23:303][ 80]Logknight: Raid final ultimate round 1 boss=BP_Janhyang_C_1
+[2026.11.26-05.07.23:303][ 80]LogknightCamera: final ultimate camera: round 1
+[2026.11.26-05.07.23:358][ 80]LogTemp: Display: FinalUltimateEntryCheck PASS real intro restores view and controls before exactly one GAS attack and round one
+[2026.11.26-05.07.23:358][ 80]LogTemp: Display: FinalUltimateEntryCheck PASS repeat intro callback cannot restart the active pattern
+[2026.11.26-05.07.23:358][ 81]LogTemp: Display: FinalUltimateEntryCheck PASS the raid deadline runs during the intro
+[2026.11.26-05.07.24:950][101]LogknightCamera: final ultimate camera: stage Wingbeat
+[2026.11.26-05.07.25:528][109]LogknightCamera: final ultimate camera: stage Outward
+[2026.11.26-05.07.30:552][181]LogknightCamera: final ultimate camera: stage Wingbeat
+[2026.11.26-05.07.31:208][190]LogknightCamera: final ultimate camera: stage Outward
+[2026.11.26-05.07.36:281][263]LogknightCamera: final ultimate camera: stage WallWarning
+[2026.11.26-05.07.37:623][276]LogknightCamera: final ultimate camera: stage Echo
+[2026.11.26-05.07.47:325][418]LogknightCamera: final ultimate camera: stage Wingbeat
+[2026.11.26-05.07.47:818][425]LogknightCamera: final ultimate camera: stage Outward
+[2026.11.26-05.07.52:847][507]LogknightCamera: final ultimate camera: stage WallWarning
+[2026.11.26-05.07.53:752][520]LogknightCamera: final ultimate camera: stage Echo
+[2026.11.26-05.08.03:842][664]LogknightCamera: final ultimate camera: stage GrandResonance
+[2026.11.26-05.08.07:326][705]LogknightCamera: final ultimate camera: stage RoarRecovery
+[2026.11.26-05.08.10:345][743]LogknightCamera: final ultimate camera: stage Fall
+[2026.11.26-05.08.11:569][761]LogknightCamera: final ultimate camera: execution ready, framing released
+[2026.11.26-05.08.13:513][794]LogTemp: Display: FinalUltimateEntryCheck PASS the actual pattern completes, reaches the real down loop and opens execution
+[2026.11.26-05.08.13:825][799]LogTemp: Display: FinalUltimateEntryCheck PASS in-range HUD shows the current keyboard binding F in round 1
+[2026.11.26-05.08.14:578][804]LogTemp: Display: FinalUltimateEntryCheck PASS leaving range hides the HUD and floor marker and a real press cannot approve
+[2026.11.26-05.08.35:692][987]LogTemp: Display: FinalUltimateEntryCheck PASS returning to range restores the prompt
+[2026.11.26-05.08.35:704][987]LogknightCombat: final ultimate execution: approved request 2535EEBC444114939E8C4DBC08A6A670 round=1 kind=2
+[2026.11.26-05.08.35:704][987]LogknightCombat: final ultimate execution: cut 1/3 (Exec_Janhyang_Cut1, t=0.00s)
+[2026.11.26-05.08.35:894][999]LogTemp: Display: FinalUltimateEntryCheck PASS the mapped gameplay key emits one approved boss/round/kind request
+[2026.11.26-05.08.35:894][999]LogTemp: Display: FinalUltimateEntryCheck PASS approval starts the actual cut and immediately hides the prompt and floor marker
+[2026.11.26-05.08.36:398][ 29]LogTemp: Display: FinalUltimateEntryCheck PASS another gameplay press cannot duplicate the pending request
+[2026.11.26-05.08.36:398][ 29]LogTemp: Display: FinalUltimateEntryCheck PASS execution requested without lethal settlement
+[2026.11.26-05.08.36:398][ 29]LogTemp: Display: FinalUltimateEntryCheck PASS execution request alone has no result or reward
+[2026.11.26-05.08.36:558][ 38]LogknightCombat: final ultimate execution: cut 2/3 (Exec_Janhyang_Cut2, t=0.85s)
+[2026.11.26-05.08.39:244][ 79]Logknight: Raid settled run=F9B87DA141C066769AF672A7EE3EE37F quest=Quest_Janhyang_Hard slot=FinalUltimate items=0 money=0 sockets=0
+[2026.11.26-05.08.39:244][ 79]Logknight: Raid phase EknightRaidPhase::Combat -> EknightRaidPhase::Failed
+[2026.11.26-05.08.39:244][ 79]LogknightCombat: final ultimate execution: sequence cancelled (raid ended)
+[2026.11.26-05.08.39:494][ 80]LogTemp: Display: FinalUltimateEntryCheck PASS EknightRaidFailReason::TimeUp stays final after the matching execution callback arrives late
+[2026.11.26-05.08.39:494][ 80]LogTemp: Display: FinalUltimateEntryCheck PASS failure preserves gold, items and clear count and clears ultimate tracking
+[2026.11.26-05.08.39:494][ 80]LogTemp: Display: FinalUltimateEntryCheck PASS deadline cancels the active cut and restores camera and controls
+[2026.11.26-05.08.39:494][ 80]Logknight: Raid phase EknightRaidPhase::Failed -> EknightRaidPhase::Returning
+[2026.11.26-05.08.43:984][ 82]LogTemp: Display: FinalUltimateEntryCheck PASS quest accepted by the lobby travel path
+[2026.11.26-05.08.43:986][ 83]Logknight: Quest run started quest=Quest_Janhyang_Hard stage=Stage_0002 boss=Janhyang difficulty=1 run=FC4AEBE4436134219EAD38B9DF17D463
+[2026.11.26-05.09.01:183][266]LogTemp: Display: FinalUltimateEntryCheck PASS retry has a fresh run, boss and round state
+[2026.11.26-05.09.01:183][267]LogTemp: Display: FinalUltimateEntryCheck PASS stale intro is rejected and the retry record clock runs normally
+[2026.11.26-05.09.01:183][267]LogTemp: Display: FinalUltimateEntryCheck PASS the previous run's execution ID is rejected even with the new boss
+[2026.11.26-05.09.01:183][267]LogTemp: Display: FinalUltimateEntryCheck PASS retry displays no stale interaction prompt
+[2026.11.26-05.09.01:183][267]LogTemp: Display: FinalUltimateEntryCheck PASS retry has a usable player camera, normal controls and no old cut or marker
+[2026.11.26-05.09.01:183][267]LogTemp: Display: FinalUltimateEntryCheck COMPLETE failures=0

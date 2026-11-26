@@ -22,6 +22,8 @@
 #endif
 #include "AbilitySystem/knightGameplayCueManager.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_JanyeolCoreOverload.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_JanhyangResonance.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_HeukgwanCrystalCollapse.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "Engine/GameInstance.h"
@@ -384,6 +386,20 @@ bool AknightRaidGameMode::TryHandleBossLethalDamage(AknightMonsterCharacterBase*
 	{
 		return false;
 	}
+	// These native abilities are the registered Hard patterns until the monster ability-set assets provide overrides.
+	UClass* Pattern = nullptr;
+	if (Quest.BossId == TEXT("Janyeol")) Pattern = UknightGameplayAbility_JanyeolCoreOverload::StaticClass();
+	else if (Quest.BossId == TEXT("Janhyang")) Pattern = UknightGameplayAbility_JanhyangResonance::StaticClass();
+	else if (Quest.BossId == TEXT("Heukgwan")) Pattern = UknightGameplayAbility_HeukgwanCrystalCollapse::StaticClass();
+	if (!Pattern) return false;
+	auto* ASC = Boss->GetAbilitySystemComponent();
+	if (!ASC->GetActivatableAbilities().ContainsByPredicate([Pattern](const FGameplayAbilitySpec& Spec)
+	{
+		return Spec.Ability && Spec.Ability->IsA(Pattern);
+	}))
+	{
+		if (!ASC->GiveAbility(FGameplayAbilitySpec(Pattern, 1)).IsValid()) return false;
+	}
 	UltimateBoss = Boss;
 	UltimateRunId = Quest.RunId;
 	UltimateBossId = Quest.BossId;
@@ -462,11 +478,19 @@ EknightUltimateInteraction AknightRaidGameMode::GetAvailableUltimateInteraction(
 		|| !bUltimateDownReady || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::ExecutionReady
 		|| !Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown))
 		return EknightUltimateInteraction::None;
-	const double Reach = FMath::Max(250.f, Boss->GetTargetRadius()) + UltimateExecutionReachMargin;
+	const double Reach = GetUltimateInteractionRadius(EknightUltimateInteraction::Execution);
 	const FVector Delta = Player->GetActorLocation() - Boss->GetActorLocation();
 	const double Height = Player->GetSimpleCollisionHalfHeight() + Boss->GetSimpleCollisionHalfHeight() + 120.f;
 	return Delta.SizeSquared2D() <= FMath::Square(Reach) && FMath::Abs(Delta.Z) <= Height
 		? EknightUltimateInteraction::Execution : EknightUltimateInteraction::None;
+}
+
+float AknightRaidGameMode::GetUltimateInteractionRadius(EknightUltimateInteraction Interaction) const
+{
+	const auto* Boss = UltimateBoss.Get();
+	if (!Boss || Interaction == EknightUltimateInteraction::None) return 0.f;
+	return Interaction == EknightUltimateInteraction::CoreStab ? UknightGameplayAbility_JanyeolCoreOverload::CoreReach
+		: FMath::Max(250.f, Boss->GetTargetRadius()) + UltimateExecutionReachMargin;
 }
 
 bool AknightRaidGameMode::TryRequestUltimateInteraction(APawn* Player)

@@ -9,6 +9,7 @@ class UknightCameraMode;
 class UknightCameraFadeHandler;
 class UknightCameraModeStack;
 class UknightCameraOcclusionHandler;
+struct FknightCameraModeView;
 
 /** Use CameraMode while the owner's ASC has RequiredTag. Rules are checked in order; the first match wins. */
 USTRUCT(BlueprintType)
@@ -21,6 +22,39 @@ struct FknightCameraModeRule
 
 	UPROPERTY(EditAnywhere, Category="Camera")
 	TSubclassOf<UknightCameraMode> CameraMode;
+};
+
+/**
+ * 다른 시스템(보스 최후 궁극기 카메라 등)이 잠시 바꾸는 구도. 지금 카메라 모드(기본·락온 등)가 만든 시점 위에 더한다.
+ * SetExternalFraming의 BlendTime 동안 부드럽게 따라가고, 벽 판정은 더한 뒤에 한다(벽에 막히면 당겨진다).
+ */
+USTRUCT(BlueprintType)
+struct FknightCameraFraming
+{
+	GENERATED_BODY()
+
+	/** 카메라를 보는 방향 뒤로 더 빼는 거리. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Camera", meta=(ClampMin=0, Units="cm"))
+	float ExtraArmLength = 0.f;
+
+	/** 더 넓힐 시야각. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Camera", meta=(ClampMin=-30, ClampMax=40, Units="deg"))
+	float ExtraFOV = 0.f;
+
+	/** 더 올려다볼 각도(양수 = 위). 피벗을 중심으로 돌아서 나이트는 화면의 같은 자리에 남는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Camera", meta=(ClampMin=-30, ClampMax=30, Units="deg"))
+	float ExtraPitch = 0.f;
+
+	/** FocusLocation 쪽으로 시점을 돌리는 정도(0 = 그대로, 1 = 정면으로 봄). 시점만 돌리고 조작 회전은 그대로다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Camera", meta=(ClampMin=0, ClampMax=1))
+	float FocusWeight = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Camera")
+	FVector FocusLocation = FVector::ZeroVector;
+
+	/** 뒤로 뺀 뒤 피벗~카메라 거리 상한(0 = 없음). 카메라 모드가 이미 이보다 멀면 당기지는 않는다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Camera", meta=(ClampMin=0, Units="cm"))
+	float MaxArmLength = 0.f;
 };
 
 /**
@@ -60,6 +94,15 @@ public:
 	 */
 	void StartAttackWindup(float Strength);
 	void StartAttackSwing(float Strength);
+
+	/**
+	 * Framing을 지금 카메라 모드 위에 더한다. BlendTime은 새 값으로 따라가는 대략적인 시간(임계 감쇠 스프링).
+	 * 같은 값을 매 프레임 불러도 된다(움직이는 대상을 FocusLocation으로 따라갈 때).
+	 */
+	void SetExternalFraming(const FknightCameraFraming& Framing, float BlendTime);
+
+	/** 더한 구도를 BlendTime 동안 0으로 돌린다. 돌아오는 동안에는 마지막 FocusLocation을 쓴다. */
+	void ClearExternalFraming(float BlendTime);
 
 protected:
 	virtual void OnRegister() override;
@@ -334,6 +377,18 @@ private:
 	float CarriedPushAtSwing = 0.f;
 
 	TSubclassOf<UknightCameraMode> DetermineCameraMode() const;
+
+	/** 외부 구도(SetExternalFraming)를 스프링으로 따라가 ModeView에 더한다. 시야각은 CurrentFraming.ExtraFOV로 나중에 더한다. */
+	void ApplyExternalFraming(float DeltaTime, FknightCameraModeView& ModeView);
+	FknightCameraFraming TargetFraming;
+	/** 지금 값. FocusLocation은 대상이 순간이동해도 시점이 튀지 않게 따라가는 값이다. */
+	FknightCameraFraming CurrentFraming;
+	float FramingArmRate = 0.f;
+	float FramingFOVRate = 0.f;
+	float FramingPitchRate = 0.f;
+	float FramingFocusRate = 0.f;
+	float FramingBlendTime = 0.5f;
+	bool bFramingFocusValid = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UknightCameraModeStack> ModeStack;
