@@ -153,10 +153,12 @@ public:
 
 	/**
 	 * 흑관 궁극기 모으기: 가슴에서 맥박처럼 달아오르는 불씨 빛, 몸을 감싸고 오르는 검은 불(계속 생성).
+	 * SmokeMaterial·EmberMaterial을 넘기면 반지름 InflowRadius(cm) 둘레에서 가슴으로 빨려 드는 옅은 검은 연기 결과 가는 불씨 줄기를 더한다.
 	 * 사방에서 끌려오는 잔돌·흙먼지·불씨는 차지 연출 액터(AknightMonsterChargeGather)가 그린다. 가슴 소켓에 붙이고 OwnerScale은 메시의 월드 스케일이다.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
-	static UNiagaraSystem* BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial, UMaterialInterface* BodyMaterial, float OwnerScale = 1.f);
+	static UNiagaraSystem* BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial, UMaterialInterface* BodyMaterial, float OwnerScale = 1.f,
+		UMaterialInterface* SmokeMaterial = nullptr, UMaterialInterface* EmberMaterial = nullptr, float InflowRadius = 2500.f);
 
 	/**
 	 * 흑관 바위 던지기의 바위가 뭉치는 동안(계속 생성): 가운데를 감아 도는 검은 불꽃과 보랏빛 불 자락, 맥박처럼 달아오르는 가운데 빛.
@@ -246,6 +248,16 @@ public:
 	static UNiagaraSystem* BuildDarkUltBlastSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
 		UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, UMaterialInterface* ScorchMaterial,
 		float Radius = 4500.f, float SpriteScale = 1.f);
+
+	/**
+	 * 흑관 궁극기 방출 때 바닥을 쓸고 나가는 흙먼지 한 토막(부채꼴 SectorDegrees도): 밀려 나가며 부푸는 흙먼지 벽, 바닥에 눕힌 먼지 막,
+	 * 낮게 튀는 흙 줄기와 자갈(일회성). 로컬 +X가 바깥쪽이며 중심 바닥에 스케일 1로 스폰한다(Knight Ult Shockwave 노티파이가 방향마다 놓는다).
+	 * 입자는 끌림으로 느려져 User.Reach(cm) 안에서 멈춘다: 노티파이가 엄폐 바위가 있는 방향은 바위 앞까지로 줄여 넘긴다.
+	 * WaveTime은 방출 충격파가 반경 끝에 닿는 시간(UltBlast와 같게). StrandMaterial은 입자 색을 쓰는 선 재질이다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkUltShockSectorSystem(const FString& PackagePath, UMaterialInterface* HazeMaterial, UMaterialInterface* StrandMaterial,
+		FLinearColor DustColor, float SectorDegrees = 7.5f, float WaveTime = 0.45f, float MaxReach = 5500.f);
 
 	/**
 	 * 불기둥이 솟기 직전 그 자리 바닥에서 새어 나오는 예고:바닥에 낮게 깔려 깜빡이는 열빛, 가늘게 오르는 연기, 위로 튀는 불씨(계속 생성).

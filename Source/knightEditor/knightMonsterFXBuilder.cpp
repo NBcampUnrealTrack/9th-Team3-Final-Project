@@ -1264,14 +1264,13 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildWindHitDustSystem(const FString& P
 }
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial,
-	UMaterialInterface* BodyMaterial, float OwnerScale)
+	UMaterialInterface* BodyMaterial, float OwnerScale, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float InflowRadius)
 {
 	using namespace knightMonsterFX;
 	if (!GlowMaterial)
 	{
 		return nullptr;
 	}
-	// 사방에서 빨려 드는 연기·불씨는 쓰지 않는다(바닥·천장·벽·바위에서 실제로 끌려오는 연출이 대신한다).
 	// 가슴에서 맥박처럼 달아오르는 불씨 빛.
 	FSpriteLayer Glow{ TEXT("Glow"), GlowMaterial, 24.f, {0.35f, 0.55f}, {500.f, 500.f}, {800.f, 800.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
 		{ {0.f, 0.7f}, {0.5f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.25f, 0.9f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 1.2f} },
@@ -1288,8 +1287,28 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltChargeSystem(const FString&
 	Aura.VelocityMax = FVector3f(60.f, 60.f, 120.f);
 	Aura.SpawnRadius = 400.f;
 
-	const FSpriteLayer Layers[] = { Aura, Glow };
-	const float Margin = 3250.f;
+	// 둘레에서 가슴으로 빨려 드는 검은 연기 결과 불씨 줄기(재질을 넘길 때만). 바닥·벽·바위에서 실제로 끌려오는 잔돌·흙먼지가
+	// 주인공이므로, 그 사이 허공을 채우는 정도로 옅고 성기게 둔다. 가운데에 닿을 즈음 수명이 끝나게 한다(속력 x 수명 = 반지름).
+	const float InflowTime = 0.9f;
+	const FVector2f InflowSpeed(-InflowRadius / InflowTime * 1.05f, -InflowRadius / InflowTime * 0.9f);
+	FSpriteLayer Inflow{ TEXT("Inflow"), SmokeMaterial, 35.f, {InflowTime * 0.8f, InflowTime * 0.95f}, {450.f, 450.f}, {750.f, 750.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 0.08f}, {1.f, 0.05f} }, { {0.f, 0.f}, {0.3f, 0.3f}, {0.8f, 0.25f}, {1.f, 0.f} }, { {0.f, 1.4f}, {1.f, 0.4f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Inflow.RingRadius = FVector2f(InflowRadius * 0.75f, InflowRadius);
+	Inflow.bShell = true;
+	Inflow.PointSpeed = InflowSpeed;
+
+	// 같은 길로 빨려 드는 가는 불씨 줄기(속도 방향으로 늘인다).
+	FSpriteLayer Streaks{ TEXT("Streaks"), EmberMaterial, 70.f, {InflowTime * 0.8f, InflowTime * 0.95f}, {12.f, 300.f}, {24.f, 550.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 0.8f}, {1.f, 0.5f} }, { {0.f, 0.f}, {0.2f, 0.55f}, {0.85f, 0.55f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 3 };
+	Streaks.RingRadius = FVector2f(InflowRadius * 0.6f, InflowRadius);
+	Streaks.bShell = true;
+	Streaks.PointSpeed = InflowSpeed;
+
+	// 재질이 없는 레이어는 BuildLayeredSystem이 끈다.
+	const FSpriteLayer Layers[] = { Inflow, Aura, Glow, Streaks };
+	const float Margin = FMath::Max(3250.f, InflowRadius * 1.3f);
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, OwnerScale, FVector(-Margin), FVector(Margin));
 }
 
@@ -1941,6 +1960,94 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltBlastSystem(const FString& 
 	}
 	const float Margin = Radius * 1.3f;
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -500.f), FVector(Margin, Margin, Radius), Burst);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkUltShockSectorSystem(const FString& PackagePath, UMaterialInterface* HazeMaterial,
+	UMaterialInterface* StrandMaterial, FLinearColor DustColor, float SectorDegrees, float WaveTime, float MaxReach)
+{
+	using namespace knightMonsterFX;
+	if (!HazeMaterial)
+	{
+		return nullptr;
+	}
+	const float Burst = 0.08f;
+	// 끌림 k로 느려지는 입자는 처음 속력 v에서 v / k만큼만 간다. 속도는 "닿을 거리 1cm당" 값으로 굽고 User.Reach(cm)를 곱해 쓰므로,
+	// 노티파이가 방향마다 Reach를 엄폐 바위 앞까지로 넘기면 그 앞에서 멈춘다. k = 2 / WaveTime이면 WaveTime에 닿을 거리의 86%까지 간다.
+	const float Drag = 2.f / FMath::Max(WaveTime, 0.05f);
+	// 부채꼴 반각 안으로 옆 퍼짐을 둔다(이웃 토막과 살짝 겹치게).
+	const float Side = FMath::Tan(FMath::DegreesToRadians(SectorDegrees * 0.5f)) * 1.1f;
+	const FVector3f Floor(250.f, 0.f, 60.f);
+
+	// 흙먼지 벽: 바닥을 타고 바깥으로 밀려 나가며 부풀고, 멈춘 자리에서 피어올라 흩어진다. 빠른 입자는 앞머리, 느린 입자는 지나간 길에 남는다.
+	FSpriteLayer Wall{ TEXT("DustWall"), HazeMaterial, 26.f / Burst, {1.6f, 2.4f}, {450.f, 450.f}, {800.f, 800.f}, {0.f, 0.f}, 0.f, 90.f, Drag, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.05f, 0.5f}, {0.4f, 0.3f}, {1.f, 0.f} }, { {0.f, 0.5f}, {0.3f, 1.2f}, {1.f, 2.f} },
+		ENiagaraSpriteAlignment::Unaligned, 1 };
+	Wall.bUseVelocity = true;
+	Wall.VelocityMin = FVector3f(0.15f * Drag, -Side * Drag, 0.f);
+	Wall.VelocityMax = FVector3f(1.f * Drag, Side * Drag, 0.03f * Drag);
+	Wall.BoxSize = FVector3f(300.f, 150.f, 40.f);
+	Wall.SpawnOffset = Floor;
+	Wall.Tint = DustColor;
+
+	// 바닥에 눕힌 낮은 먼지 막: 위에서 봐도 쓸려 나간 자리가 읽힌다.
+	FSpriteLayer Sheet = Wall;
+	Sheet.Name = TEXT("DustSheet");
+	Sheet.Rate = 14.f / Burst;
+	Sheet.SizeMin = FVector2f(700.f, 700.f);
+	Sheet.SizeMax = FVector2f(1100.f, 1100.f);
+	Sheet.Rise = 0.f;
+	Sheet.AlphaKeys = { {0.f, 0.f}, {0.05f, 0.35f}, {0.5f, 0.18f}, {1.f, 0.f} };
+	Sheet.VelocityMin = FVector3f(0.3f * Drag, -Side * Drag, 0.f);
+	Sheet.VelocityMax = FVector3f(1.f * Drag, Side * Drag, 0.f);
+	Sheet.bFaceUp = true;
+	Sheet.SpawnOffset = FVector3f(250.f, 0.f, 25.f);
+	Sheet.SortOrder = 0;
+
+	// 흙 줄기와 자갈: 앞머리에서 낮게 튀어 떨어진다(선 재질은 입자 색을 쓴다).
+	FSpriteLayer Grit{ TEXT("Grit"), StrandMaterial, 30.f / Burst, {0.35f, 0.6f}, {4.f, 40.f}, {9.f, 120.f}, {0.f, 0.f}, 0.f, -1800.f, Drag, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.05f, 0.9f}, {0.6f, 0.6f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 2 };
+	Grit.bUseVelocity = true;
+	Grit.VelocityMin = FVector3f(0.4f * Drag, -Side * Drag, 0.01f * Drag);
+	Grit.VelocityMax = FVector3f(1.f * Drag, Side * Drag, 0.04f * Drag);
+	Grit.BoxSize = FVector3f(300.f, 150.f, 20.f);
+	Grit.SpawnOffset = Floor;
+	Grit.Tint = DustColor;
+
+	FSpriteLayer Pebbles{ TEXT("Pebbles"), StrandMaterial, 14.f / Burst, {0.6f, 1.f}, {8.f, 8.f}, {22.f, 22.f}, {0.f, 0.f}, 0.f, -2600.f, Drag, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.85f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 1.f} },
+		ENiagaraSpriteAlignment::Unaligned, 3 };
+	Pebbles.bUseVelocity = true;
+	Pebbles.VelocityMin = FVector3f(0.25f * Drag, -Side * Drag, 0.02f * Drag);
+	Pebbles.VelocityMax = FVector3f(0.9f * Drag, Side * Drag, 0.06f * Drag);
+	Pebbles.BoxSize = FVector3f(300.f, 150.f, 20.f);
+	Pebbles.SpawnOffset = Floor;
+	Pebbles.Tint = FLinearColor(DustColor.R * 0.35f, DustColor.G * 0.35f, DustColor.B * 0.35f, 1.f);
+
+	const FSpriteLayer Layers[] = { Sheet, Wall, Grit, Pebbles };
+	const float Half = MaxReach * (Side + 0.1f) + 1200.f;
+	UNiagaraSystem* const System = BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-1200.f, -Half, -300.f), FVector(MaxReach + 1500.f, Half, 1500.f), Burst);
+	if (!System)
+	{
+		return nullptr;
+	}
+	FNiagaraVariable Reach(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Reach"));
+	Reach.SetValue(MaxReach);
+	System->GetExposedParameters().AddParameter(Reach);
+	System->GetExposedParameters().SetParameterData(Reach.GetData(), Reach);
+	for (int32 Index = 0; Index < System->GetEmitterHandles().Num(); ++Index)
+	{
+		UNiagaraStatelessEmitter* const Emitter = System->GetEmitterHandle(Index).GetStatelessEmitter();
+		UNiagaraStatelessModule_AddVelocity* const Velocity = Emitter ? Get<UNiagaraStatelessModule_AddVelocity>(*Emitter) : nullptr;
+		if (!Velocity)
+		{
+			continue;
+		}
+		Velocity->LinearVelocityScale.Mode = ENiagaraDistributionMode::Binding;
+		Velocity->LinearVelocityScale.ParameterBinding = FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Reach"));
+		Emitter->PostEditChange();
+	}
+	return Finish(System, false);
 }
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildFireWarningSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial,
