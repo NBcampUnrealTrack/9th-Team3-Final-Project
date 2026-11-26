@@ -37,6 +37,7 @@ class UknightPartHealthComponent;
 class UknightThrusterComponent;
 class UknightWeaponWaterComponent;
 class UknightStatusFeedbackComponent;
+class UknightAttackSlopeComponent;
 class UGameplayEffect;
 struct FGameplayEffectSpec;
 struct FGameplayEventData;
@@ -124,6 +125,10 @@ class KNIGHT_API AknightCharacter : public ACharacter, public IAbilitySystemInte
 	/** 상태이상(화상 등)에 걸리면 몸 색·테두리와 화면 가장자리 색으로 알린다(연출 전용). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UknightStatusFeedbackComponent> StatusFeedback;
+
+	/** 경사·턱에서 내려찍는 공격의 칼끝이 땅을 파고들지 않게, 공격하는 동안 몸을 앞뒤로 기울인다(연출 전용). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UknightAttackSlopeComponent> AttackSlope;
 
 	UPROPERTY()
 	TObjectPtr<UknightCoreAttributeSet> CoreAttributeSet;

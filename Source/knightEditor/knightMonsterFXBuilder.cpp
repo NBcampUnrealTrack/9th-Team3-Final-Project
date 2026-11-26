@@ -895,7 +895,7 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkBreathChargeSystem(const FStri
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkBreathGroundSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial,
 	UMaterialInterface* RimMaterial, UMaterialInterface* LingerMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial,
-	UMaterialInterface* ScorchMaterial, float Length, float Width, float RollTime, float LingerTime)
+	UMaterialInterface* ScorchMaterial, float Length, float Width, float RollTime, float LingerTime, float SmokeAmount)
 {
 	using namespace knightMonsterFX;
 	if (!BodyMaterial)
@@ -976,6 +976,10 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkBreathGroundSystem(const FStri
 	Scorch.DecalSizeMax = FVector3f(400.f, 850.f, 850.f);
 	Scorch.OnceDuration = RollTime;
 
+	// 연기와 검은 불 몸통의 양. 낮추면 불씨 빛(RollRim·LingerGlow)이 더 드러난다.
+	const float Amount = FMath::Clamp(SmokeAmount, 0.f, 1.f);
+	Smoke.Rate *= Amount;
+	RollBody.Rate *= FMath::Lerp(0.35f, 1.f, Amount);
 	const FSpriteLayer Layers[] = { Scorch, Smoke, RollRim, LingerGlow, RollBody, Linger, Embers };
 	const float Margin = 900.f;
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Length - Margin, -Width - Margin, -300.f),
@@ -1042,7 +1046,7 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkFireballSystem(const FString& 
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkFireballImpactSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial,
 	UMaterialInterface* RimMaterial, UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial,
-	UMaterialInterface* ScorchMaterial, float Radius)
+	UMaterialInterface* ScorchMaterial, float Radius, float SmokeAmount)
 {
 	using namespace knightMonsterFX;
 	if (!BodyMaterial)
@@ -1111,6 +1115,10 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkFireballImpactSystem(const FSt
 	Scorch.DecalSizeMax = FVector3f(400.f, Radius * 2.2f, Radius * 2.2f);
 	Scorch.OnceDuration = 0.1f;
 
+	// 연기와 검은 불 몸통의 양. 낮추면 불씨 빛(Rim·Core)이 더 드러난다.
+	const float Amount = FMath::Clamp(SmokeAmount, 0.f, 1.f);
+	Smoke.Rate *= Amount;
+	Body.Rate *= FMath::Lerp(0.35f, 1.f, Amount);
 	const FSpriteLayer Layers[] = { Scorch, Smoke, Rim, Body, Core, Embers };
 	const float Margin = Radius * 4.f;
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -Margin), FVector(Margin, Margin, Margin * 2.f), Burst);

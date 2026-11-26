@@ -103,7 +103,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildDarkBreathGroundSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
 		UMaterialInterface* LingerMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, UMaterialInterface* ScorchMaterial,
-		float Length = 1500.f, float Width = 700.f, float RollTime = 0.7f, float LingerTime = 4.f);
+		float Length = 1500.f, float Width = 700.f, float RollTime = 0.7f, float LingerTime = 4.f, float SmokeAmount = 1.f);
 
 	/**
 	 * 검은 불덩이 투사체(흑관 3연발). 투사체 루트(스케일 1, 로컬 +X가 나는 방향)에 붙여 계속 재생한다. 경량 이미터는 투사체와 함께 움직이므로
@@ -113,11 +113,14 @@ public:
 	static UNiagaraSystem* BuildDarkFireballSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
 		UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius = 180.f);
 
-	/** 검은 불덩이가 터지는 순간: 사방으로 터지는 검은 불, 불씨 빛, 불티, 피어오르는 그을음, 그을음 자국. 월드에 스케일 1로 스폰한다. */
+	/**
+	 * 검은 불덩이가 터지는 순간: 사방으로 터지는 검은 불, 불씨 빛, 불티, 피어오르는 그을음, 그을음 자국. 월드에 스케일 1로 스폰한다.
+	 * SmokeAmount(0~1)는 그을음 연기와 검은 불 몸통의 양. 낮추면 불씨 빛이 더 드러난다.
+	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildDarkFireballImpactSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial, UMaterialInterface* RimMaterial,
 		UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, UMaterialInterface* ScorchMaterial,
-		float Radius = 400.f);
+		float Radius = 400.f, float SmokeAmount = 1.f);
 
 	/**
 	 * 걸을 때 발이 땅을 딛는 순간의 작은 흙먼지(일회성). 발바닥 둘레에서 바닥을 따라 옆으로 밀려 나갔다가 멈추고 살짝 피어오르는

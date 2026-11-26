@@ -32,6 +32,7 @@
 #include "Character/knightThrusterComponent.h"
 #include "Character/knightWeaponWaterComponent.h"
 #include "Character/knightStatusFeedbackComponent.h"
+#include "Character/knightAttackSlopeComponent.h"
 #include "Input/knightInputComponent.h"
 #include "Settings/knightSettingsSubsystem.h"
 #include "Settings/knightSharedSettings.h"
@@ -87,6 +88,7 @@ AknightCharacter::AknightCharacter(const FObjectInitializer& ObjectInitializer)
 	Thrusters = CreateDefaultSubobject<UknightThrusterComponent>(TEXT("Thrusters"));
 	WeaponWater = CreateDefaultSubobject<UknightWeaponWaterComponent>(TEXT("WeaponWater"));
 	StatusFeedback = CreateDefaultSubobject<UknightStatusFeedbackComponent>(TEXT("StatusFeedback"));
+	AttackSlope = CreateDefaultSubobject<UknightAttackSlopeComponent>(TEXT("AttackSlope"));
 
 	// 참고: Mesh 컴포넌트(Character에서 상속)의 스켈레탈 메시와 애님 블루프린트는
 	// 파생 블루프린트 에셋(BP_Knight)에서 지정한다 (C++에서 콘텐츠를 직접 참조하지 않기 위해)
