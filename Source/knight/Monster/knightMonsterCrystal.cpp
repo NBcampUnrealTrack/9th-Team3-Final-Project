@@ -2420,7 +2420,7 @@ void AknightMonsterCrystal::Crumble()
 	UE_LOG(LogknightAI, Log, TEXT("%s: crumbled."), *GetName());
 	if (!bThrown)
 	{
-		// 맵에 놓인 바위는 지우지 않는다. 터진 바위처럼 오염시킨 몬스터가 분노 중이 아니면 잠시 뒤 다시 솟아오른다.
+		// 배치 바위는 액터를 유지하고 자동 복구 설정을 따른다.
 		TryScheduleRestore();
 		return;
 	}
@@ -3263,7 +3263,7 @@ bool AknightMonsterCrystal::IsSourceEnraged() const
 
 void AknightMonsterCrystal::TryScheduleRestore()
 {
-	if (bThrown || bCollapseAbsorbed || CollapseBlocksLeft != INDEX_NONE || State != EknightCrystalState::Broken)
+	if (RestoreDelay <= 0.f || bThrown || bCollapseAbsorbed || CollapseBlocksLeft != INDEX_NONE || State != EknightCrystalState::Broken)
 	{
 		return;
 	}
