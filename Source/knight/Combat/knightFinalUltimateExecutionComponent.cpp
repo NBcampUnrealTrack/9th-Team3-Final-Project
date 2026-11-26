@@ -241,8 +241,11 @@ void UknightFinalUltimateExecutionComponent::HandleFinalUltimateChanged(AknightM
 	}
 	switch (Phase)
 	{
+	case EknightFinalUltimatePhase::Preparing:
+		BindCoreOverload(*Monster);
+		break;
 	case EknightFinalUltimatePhase::Active:
-		if (Round == 0)
+		if (Round == 0 && !CoreOverloadAbility.IsValid())
 		{
 			BindCoreOverload(*Monster);
 		}

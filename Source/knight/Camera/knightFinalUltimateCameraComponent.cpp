@@ -16,6 +16,7 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Raid/knightRaidGameState.h"
+#include "TimerManager.h"
 #include "knight.h"
 
 namespace
@@ -219,10 +220,30 @@ void UknightFinalUltimateCameraComponent::HandleFinalUltimateChanged(AknightMons
 	const bool bThisBoss = bSession && Boss.Get() == Monster;
 	switch (Phase)
 	{
-	case EknightFinalUltimatePhase::Active:
-		if (Round == 0 && !bSession)
+	case EknightFinalUltimatePhase::Preparing:
+		if (!bSession)
 		{
-			BeginSession(*Monster);
+			BeginSession(*Monster, true);
+		}
+		break;
+	case EknightFinalUltimatePhase::Active:
+		if (Round == 0)
+		{
+			if (bThisBoss)
+			{
+				bWaitingToStartUltimate = false;
+				bPatternActive = true;
+				if (!UltimateAbility.IsValid())
+				{
+					BindUltimateAbility(*Monster);
+				}
+				UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: active %s (from preparing)"), *Monster->GetName());
+				UpdateTickEnabled();
+			}
+			else if (!bSession)
+			{
+				BeginSession(*Monster, false);
+			}
 		}
 		else if (bThisBoss)
 		{
@@ -267,19 +288,29 @@ void UknightFinalUltimateCameraComponent::HandleFinalUltimateChanged(AknightMons
 	}
 }
 
-void UknightFinalUltimateCameraComponent::BeginSession(AknightMonsterCharacterBase& Monster)
+void UknightFinalUltimateCameraComponent::BeginSession(AknightMonsterCharacterBase& Monster, bool bFromPreparing)
 {
 	Boss = &Monster;
 	bSession = true;
-	bPatternActive = true;
+	bPatternActive = !bFromPreparing;
+	bWaitingToStartUltimate = bFromPreparing;
 	BindUltimateAbility(Monster);
-	UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: start %s, profile %s (ability %s)"), *Monster.GetName(),
-		*ProfileName.ToString(), *GetNameSafe(UltimateAbility.Get()));
+	UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: start %s (%s), profile %s (ability %s)"), *Monster.GetName(),
+		bFromPreparing ? TEXT("preparing") : TEXT("active"), *ProfileName.ToString(), *GetNameSafe(UltimateAbility.Get()));
 	// 발동 직후에는 Base. 어빌리티가 곧바로 첫 단계를 알리면 그 구도로 바뀐다.
 	ApplyBeat(NAME_None);
+	bool bStartedIntro = false;
 	if (Profile && Profile->IntroSeconds > 0.f)
 	{
-		StartShot(Boss.Get(), Profile->Intro, Profile->IntroSeconds, BeatName, false);
+		bStartedIntro = StartShot(Boss.Get(), Profile->Intro, Profile->IntroSeconds, FName(TEXT("Intro")), false);
+	}
+	if (bWaitingToStartUltimate && !bStartedIntro)
+	{
+		// 발동 컷을 생략했거나 다른 카메라가 시점을 갖고 있으면 Preparing에 묶이지 않도록 다음 틱에 StartFinalUltimate를 알린다.
+		if (UWorld* const World = GetWorld())
+		{
+			World->GetTimerManager().SetTimerForNextTick(this, &ThisClass::NotifyPreparedUltimateReady);
+		}
 	}
 	UpdateTickEnabled();
 }
@@ -290,6 +321,7 @@ void UknightFinalUltimateCameraComponent::EndSession(float BlendTime, const TCHA
 	{
 		return;
 	}
+	bWaitingToStartUltimate = false;
 	UnbindUltimateAbility();
 	if (bShotActive && !bExternalShot)
 	{
@@ -308,6 +340,25 @@ void UknightFinalUltimateCameraComponent::EndSession(float BlendTime, const TCHA
 	ProfileName = NAME_None;
 	BeatName = NAME_None;
 	UpdateTickEnabled();
+}
+
+void UknightFinalUltimateCameraComponent::NotifyPreparedUltimateReady()
+{
+	if (!bWaitingToStartUltimate)
+	{
+		return;
+	}
+	bWaitingToStartUltimate = false;
+	AknightMonsterCharacterBase* const TargetBoss = Boss.Get();
+	if (!TargetBoss || TargetBoss->IsDead())
+	{
+		return;
+	}
+	if (TargetBoss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Preparing)
+	{
+		const bool bStarted = TargetBoss->StartFinalUltimate();
+		UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: StartFinalUltimate on %s (ok=%d)"), *TargetBoss->GetName(), bStarted ? 1 : 0);
+	}
 }
 
 void UknightFinalUltimateCameraComponent::BindUltimateAbility(AknightMonsterCharacterBase& Monster)
@@ -349,6 +400,23 @@ void UknightFinalUltimateCameraComponent::BindUltimateAbility(AknightMonsterChar
 		}
 		UltimateAbility = Instance;
 		return;
+	}
+	// 아직 궁극기 어빌리티가 부여되지 않았더라도 보스 이름으로 발동 컷 프로필을 먼저 맞춰 둔다.
+	const FString ClassName = Monster.GetClass()->GetName();
+	if (ClassName.Contains(TEXT("Janyeol")))
+	{
+		Profile = &Janyeol;
+		ProfileName = TEXT("Janyeol");
+	}
+	else if (ClassName.Contains(TEXT("Janhyang")))
+	{
+		Profile = &Janhyang;
+		ProfileName = TEXT("Janhyang");
+	}
+	else if (ClassName.Contains(TEXT("Heukgwan")))
+	{
+		Profile = &Heukgwan;
+		ProfileName = TEXT("Heukgwan");
 	}
 }
 
@@ -575,6 +643,11 @@ void UknightFinalUltimateCameraComponent::EndShot(float BlendOut)
 	}
 	bViewOnShot = false;
 	UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: shot end (blend %.2fs)"), BlendOut);
+	// 발동 컷 종료로 카메라·조작을 플레이어에게 돌려준 직후, Preparing 대기 중인 보스에 최후 궁극기 시작을 알린다.
+	if (bWaitingToStartUltimate)
+	{
+		NotifyPreparedUltimateReady();
+	}
 	UpdateTickEnabled();
 }
 

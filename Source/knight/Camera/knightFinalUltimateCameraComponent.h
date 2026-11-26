@@ -2,8 +2,9 @@
 //
 // 어려움 난이도 보스가 체력 0에서 최후 궁극기(AknightMonsterCharacterBase::OnFinalUltimateChanged)를 쓰는 동안 나이트 카메라를 맞춘다.
 // 원칙: 조작하는 동안은 플레이어 카메라(거리·시야각·올려다보기·보스 쪽 끌림만 더함), 피할 공격이 없는 짧은 순간만 연출 카메라.
-//   1. 발동(Active, 회차 0): 보스를 크게 잡는 연출 컷(Intro, 조작 막힘). IntroSeconds가 지나거나, 피할 공격이 시작되는
-//      단계(bReturnControl)가 오면 플레이어 카메라로 돌아온다.
+//   1. 준비(Preparing): 보스가 체력 0·무적으로 대기할 때 발동 컷(Intro, 조작 막힘)을 시작한다.
+//      IntroSeconds가 끝나 카메라와 플레이어 조작을 복원하면 보스의 StartFinalUltimate()를 호출해 Active로 넘긴다.
+//      (Preparing 없이 Active 회차 0으로 바로 들어오는 테스트 경로도 그대로 지원한다.)
 //   2. 궁극기 동안: 보스 어빌리티의 단계 신호(OnStageChanged)마다 프로필의 Stages[단계 이름] 구도로 바꾼다. 없는 단계는 Base.
 //      구도는 지금 카메라 모드(기본·락온) 위에 더한다(UknightCameraComponent::SetExternalFraming).
 //      단계가 시작될 때 흔들림(ShakeIntensity)이나 짧은 연출 컷(ShotSeconds, 잔향 추락·흑관 붕괴)을 낼 수 있다.
@@ -228,9 +229,11 @@ private:
 	void HandleActorSpawned(AActor* Actor);
 	void BindMonster(AknightMonsterCharacterBase* Monster);
 
-	void BeginSession(AknightMonsterCharacterBase& Monster);
+	void BeginSession(AknightMonsterCharacterBase& Monster, bool bFromPreparing);
 	/** 구도를 BlendTime 동안 풀고 손을 뗀다. 연출 컷은 시점이 아직 이 컷일 때만 플레이어 카메라로 돌린다. */
 	void EndSession(float BlendTime, const TCHAR* Reason);
+	/** 발동 컷 종료·조작 복원 뒤 Preparing 상태인 보스에 StartFinalUltimate()를 알린다. */
+	void NotifyPreparedUltimateReady();
 	/** 보스의 최후 궁극기 어빌리티를 찾아 단계 신호에 붙고, 쓸 프로필을 고른다. */
 	void BindUltimateAbility(AknightMonsterCharacterBase& Monster);
 	void UnbindUltimateAbility();
@@ -257,6 +260,8 @@ private:
 	bool bSession = false;
 	/** 궁극기 패턴이 돌고 있는지(Active). 처형 대기 뒤의 단계 신호(어빌리티가 끝나며 보내는 Inactive)는 무시한다. */
 	bool bPatternActive = false;
+	/** Preparing에서 발동 컷이 끝난 뒤 보스의 StartFinalUltimate()를 호출해야 하는지. */
+	bool bWaitingToStartUltimate = false;
 	TWeakObjectPtr<UGameplayAbility> UltimateAbility;
 	TArray<TWeakObjectPtr<AknightMonsterCharacterBase>> BoundMonsters;
 	FDelegateHandle ActorSpawnedHandle;
