@@ -1,0 +1,12 @@
+[2026.11.26-05.04.33:691][207]Logknight: Raid phase EknightRaidPhase::None -> EknightRaidPhase::Deploy
+[2026.11.26-05.04.36:009][235]Logknight: Raid phase EknightRaidPhase::Deploy -> EknightRaidPhase::Explore
+[2026.11.26-05.04.43:992][389]Logknight: Raid phase EknightRaidPhase::Explore -> EknightRaidPhase::Combat
+[2026.11.26-05.05.06:248][944]LogTemp: Display: FinisherCheck: miss setup at 1879 cm facing away
+[2026.11.26-05.05.11:727][ 85]LogTemp: Display: FinisherCheck: real ordinary hit and real out-of-range weapon skill left trainer alive at zero.
+[2026.11.26-05.05.27:886][495]LogTemp: Display: TutorialResult real montage=/Game/Knight/Creatures/Minotaur/Montages/AM_Minotaur_Death.AM_Minotaur_Death camera=CameraActor_1 target=BP_Minotaur_C_1 time=0.060 clock=50.6886
+[2026.11.26-05.05.28:271][502]LogTemp: Display: TutorialResult real montage=/Game/Knight/Creatures/Minotaur/Montages/AM_Minotaur_Death.AM_Minotaur_Death camera=CameraActor_1 target=BP_Minotaur_C_1 time=0.165 clock=50.6886
+[2026.11.26-05.05.28:694][509]LogTemp: Display: TutorialResult real montage=/Game/Knight/Creatures/Minotaur/Montages/AM_Minotaur_Death.AM_Minotaur_Death camera=CameraActor_1 target=BP_Minotaur_C_1 time=0.279 clock=50.6886
+[2026.11.26-05.05.37:040][703]Logknight: Raid phase EknightRaidPhase::Combat -> EknightRaidPhase::Success
+[2026.11.26-05.05.37:055][705]LogTemp: Display: TutorialResult showing /Game/Knight/UI/Screens/WBP_KnightRaidResult.WBP_KnightRaidResult_C clock=00:50.68 paid=1000 wallet=0->1000; withholding confirmation
+[2026.11.26-05.05.59:060][852]LogTemp: Display: TutorialResult after 22.01s without input still on L_Tutorial; clock=00:50.68 wallet=1000. Confirming Btn_Return with Enter.
+[2026.11.26-05.06.06:508][972]LogTemp: Display: PlayableTutorial PASS no trainer health display; weapon skill finisher after ordinary contact and skill miss; AI patterns=2, primary=2, charged-weapon hits=1, knockdowns=0; returned to hangar, completed policy

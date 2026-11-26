@@ -11,6 +11,7 @@
 class UCommonActivatableWidget;
 class UknightHUDFinishBanner;
 class UknightHUDMessageLog;
+class UknightHUDUltimatePrompt;
 class UknightVM_Raid;
 class UWidget;
 
@@ -88,6 +89,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UknightHUDFinishBanner> FinishBanner;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UknightHUDUltimatePrompt> UltimatePrompt;
 
 	FDelegateHandle FinishStageHandle;
 	/** 처치 연출로 숨긴 HUD 위젯과 숨기기 전 표시 상태. */

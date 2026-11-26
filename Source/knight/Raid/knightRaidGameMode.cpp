@@ -21,6 +21,10 @@
 #include "ShaderCompiler.h"
 #endif
 #include "AbilitySystem/knightGameplayCueManager.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_JanyeolCoreOverload.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_JanhyangResonance.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_HeukgwanCrystalCollapse.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "Engine/GameInstance.h"
 #include "knightAudioSubsystem.h"
@@ -32,6 +36,7 @@
 #include "GameFlow/KnightStageCatalog.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterPartComponent.h"
 #include "Monster/knightMonsterTargetingComponent.h"
@@ -366,13 +371,14 @@ bool AknightRaidGameMode::TryHandleBossLethalDamage(AknightMonsterCharacterBase*
 	// Consume an already deferred hit even if the encounter state or run context has since changed.
 	if (Boss->IsInFinalUltimate()) return true;
 
-	const AknightRaidGameState* const State = GetRaidGameState();
+	AknightRaidGameState* const State = GetRaidGameState();
 	const EknightRaidPhase Phase = State ? State->GetRaidPhase() : EknightRaidPhase::None;
 	const UGameInstance* const GameInstance = GetGameInstance();
 	const auto* Raid = GameInstance ? GameInstance->GetSubsystem<UknightRaidSubsystem>() : nullptr;
 	const auto* Flow = GameInstance ? GameInstance->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr;
 	FKnightQuestRunContext Quest;
-	if ((Phase != EknightRaidPhase::Explore && Phase != EknightRaidPhase::Combat) || IsBossEncounterPending()
+	if (bRaidResultCommitted || (Phase != EknightRaidPhase::Explore && Phase != EknightRaidPhase::Combat)
+		|| IsBossEncounterPending() || UltimateBoss.IsValid()
 		|| !RaidDefinition || !RaidDefinition->TargetMonster || !IsTargetMonster(Boss)
 		|| !Raid || !Flow || !Raid->GetActiveQuestRunContext(Quest) || Quest.StageId != Flow->GetActiveStageId()
 		|| Quest.Difficulty != EKnightQuestDifficulty::Hard
@@ -380,7 +386,229 @@ bool AknightRaidGameMode::TryHandleBossLethalDamage(AknightMonsterCharacterBase*
 	{
 		return false;
 	}
-	return Boss->PrepareFinalUltimate();
+	// These native abilities are the registered Hard patterns until the monster ability-set assets provide overrides.
+	UClass* Pattern = nullptr;
+	if (Quest.BossId == TEXT("Janyeol")) Pattern = UknightGameplayAbility_JanyeolCoreOverload::StaticClass();
+	else if (Quest.BossId == TEXT("Janhyang")) Pattern = UknightGameplayAbility_JanhyangResonance::StaticClass();
+	else if (Quest.BossId == TEXT("Heukgwan")) Pattern = UknightGameplayAbility_HeukgwanCrystalCollapse::StaticClass();
+	if (!Pattern) return false;
+	auto* ASC = Boss->GetAbilitySystemComponent();
+	if (!ASC->GetActivatableAbilities().ContainsByPredicate([Pattern](const FGameplayAbilitySpec& Spec)
+	{
+		return Spec.Ability && Spec.Ability->IsA(Pattern);
+	}))
+	{
+		if (!ASC->GiveAbility(FGameplayAbilitySpec(Pattern, 1)).IsValid()) return false;
+	}
+	UltimateBoss = Boss;
+	UltimateRunId = Quest.RunId;
+	UltimateBossId = Quest.BossId;
+	Boss->OnFinalUltimateChanged.AddUniqueDynamic(this, &ThisClass::HandleUltimatePhaseChanged);
+	State->SetRaidRecordPaused(true);
+	if (Boss->PrepareFinalUltimate()) return true;
+
+	State->SetRaidRecordPaused(false);
+	ClearUltimateTracking();
+	return false;
+}
+
+bool AknightRaidGameMode::IsCurrentUltimateBoss(const AknightMonsterCharacterBase* Boss) const
+{
+	const auto* State = GetRaidGameState();
+	const EknightRaidPhase Phase = State ? State->GetRaidPhase() : EknightRaidPhase::None;
+	const auto* Raid = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr;
+	return HasAuthority() && !bRaidResultCommitted && IsValid(Boss) && UltimateBoss.Get() == Boss && UltimateRunId.IsValid()
+		&& Raid && Raid->GetCurrentRunId() == UltimateRunId
+		&& (Phase == EknightRaidPhase::Explore || Phase == EknightRaidPhase::Combat);
+}
+
+bool AknightRaidGameMode::NotifyUltimateIntroFinished(AknightMonsterCharacterBase* Boss)
+{
+	if (!IsCurrentUltimateBoss(Boss) || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::Preparing) return false;
+	return Boss->StartFinalUltimate();
+}
+
+bool AknightRaidGameMode::NotifyUltimateRoundChanged(AknightMonsterCharacterBase* Boss, int32 Round)
+{
+	if (!IsCurrentUltimateBoss(Boss) || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::Active
+		|| Round <= 0 || Round != UltimateRound + 1 || Round != Boss->GetFinalUltimateRound()) return false;
+	UltimateRound = Round;
+	UE_LOG(Logknight, Log, TEXT("Raid final ultimate round %d boss=%s"), Round, *Boss->GetName());
+	OnUltimateRoundChanged.Broadcast(Boss, Round);
+	return true;
+}
+
+bool AknightRaidGameMode::IsUltimatePlayer(const APawn* Player) const
+{
+	if (!IsValid(Player) || Player->GetWorld() != GetWorld() || !Player->IsPlayerControlled()) return false;
+	const auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
+	return ASC && !ASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead);
+}
+
+UknightGameplayAbility_JanyeolCoreOverload* AknightRaidGameMode::GetActiveCoreOverload() const
+{
+	if (!UltimateBoss.IsValid()) return nullptr;
+	const auto* ASC = UltimateBoss->GetAbilitySystemComponent();
+	for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+	{
+		if (Spec.IsActive())
+		{
+			if (auto* Core = Cast<UknightGameplayAbility_JanyeolCoreOverload>(Spec.GetPrimaryInstance())) return Core;
+		}
+	}
+	return nullptr;
+}
+
+EknightUltimateInteraction AknightRaidGameMode::GetAvailableUltimateInteraction(APawn* Player) const
+{
+	const auto* Boss = UltimateBoss.Get();
+	if (bUltimateInteractionPending || !IsCurrentUltimateBoss(Boss) || !IsUltimatePlayer(Player) || GetWorld()->IsPaused())
+		return EknightUltimateInteraction::None;
+	const auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
+	if (ASC->HasMatchingGameplayTag(knightGameplayTags::State_InputBlocked) || ASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact))
+		return EknightUltimateInteraction::None;
+	if (UltimateBossId == TEXT("Janyeol") && Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Active)
+	{
+		const auto* Core = GetActiveCoreOverload();
+		return Core && UltimateRound > 0 && UltimateRound <= UknightGameplayAbility_JanyeolCoreOverload::RoundCount
+			&& Core->CanStabCore(Player, UltimateRound)
+			? EknightUltimateInteraction::CoreStab : EknightUltimateInteraction::None;
+	}
+	if ((UltimateBossId != TEXT("Janhyang") && UltimateBossId != TEXT("Heukgwan"))
+		|| !bUltimateDownReady || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::ExecutionReady
+		|| !Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown))
+		return EknightUltimateInteraction::None;
+	const double Reach = GetUltimateInteractionRadius(EknightUltimateInteraction::Execution);
+	const FVector Delta = Player->GetActorLocation() - Boss->GetActorLocation();
+	const double Height = Player->GetSimpleCollisionHalfHeight() + Boss->GetSimpleCollisionHalfHeight() + 120.f;
+	return Delta.SizeSquared2D() <= FMath::Square(Reach) && FMath::Abs(Delta.Z) <= Height
+		? EknightUltimateInteraction::Execution : EknightUltimateInteraction::None;
+}
+
+float AknightRaidGameMode::GetUltimateInteractionRadius(EknightUltimateInteraction Interaction) const
+{
+	const auto* Boss = UltimateBoss.Get();
+	if (!Boss || Interaction == EknightUltimateInteraction::None) return 0.f;
+	return Interaction == EknightUltimateInteraction::CoreStab ? UknightGameplayAbility_JanyeolCoreOverload::CoreReach
+		: FMath::Max(250.f, Boss->GetTargetRadius()) + UltimateExecutionReachMargin;
+}
+
+bool AknightRaidGameMode::TryRequestUltimateInteraction(APawn* Player)
+{
+	const auto Available = GetAvailableUltimateInteraction(Player);
+	if (Available == EknightUltimateInteraction::None) return false;
+	auto* Boss = UltimateBoss.Get();
+	const int32 Round = UltimateRound;
+	const FGuid RequestId = FGuid::NewGuid();
+	bUltimateInteractionPending = true;
+	if (Available == EknightUltimateInteraction::CoreStab && Round < UknightGameplayAbility_JanyeolCoreOverload::RoundCount)
+	{
+		PendingCoreStabId = RequestId;
+		PendingCoreStabPlayer = Player;
+		OnUltimateInteractionRequested.Broadcast(Boss, Round, Available, RequestId);
+		return true;
+	}
+	const bool bStarted = Available == EknightUltimateInteraction::CoreStab
+		? GetActiveCoreOverload()->ConfirmCoreStab(Player, Round) : Boss->BeginFinalExecution();
+	if (!bStarted)
+	{
+		bUltimateInteractionPending = false;
+		return false;
+	}
+	// Entering Executing broadcasts a phase change. A subscriber may have already ended the raid.
+	if (!IsCurrentUltimateBoss(Boss)) return false;
+	PendingExecutionId = RequestId;
+	PendingExecutionPlayer = Player;
+	OnUltimateInteractionRequested.Broadcast(Boss, Round, EknightUltimateInteraction::Execution, RequestId);
+	return true;
+}
+
+bool AknightRaidGameMode::NotifyUltimateCoreStabFinished(AknightMonsterCharacterBase* Boss, int32 Round, FGuid RequestId)
+{
+	if (!IsCurrentUltimateBoss(Boss) || Round != UltimateRound || !PendingCoreStabId.IsValid() || PendingCoreStabId != RequestId)
+		return false;
+	APawn* Player = PendingCoreStabPlayer.Get();
+	PendingCoreStabPlayer.Reset();
+	PendingCoreStabId.Invalidate();
+	auto* Core = GetActiveCoreOverload();
+	const bool bApplied = Core && IsUltimatePlayer(Player) && Core->ApplyCoreStab(Player, Round);
+	// Keep input reserved during the apply callback to reject reentrant presses.
+	bUltimateInteractionPending = false;
+	return bApplied;
+}
+
+bool AknightRaidGameMode::NotifyUltimateExecutionFinished(AknightMonsterCharacterBase* Boss, FGuid RequestId)
+{
+	APawn* const Player = PendingExecutionPlayer.Get();
+	if (!IsCurrentUltimateBoss(Boss) || !PendingExecutionId.IsValid() || PendingExecutionId != RequestId
+		|| !Boss->CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Executing) || !IsUltimatePlayer(Player))
+	{
+		return false;
+	}
+
+	PendingExecutionId.Invalidate();
+	PendingExecutionPlayer.Reset();
+	// Die dispatches events synchronously. A failure raised by those events must not replace the accepted finish.
+	const TGuardValue<bool> CompletingExecution(bCompletingFinalExecution, true);
+	return Boss->CompleteFinalExecution(Player);
+}
+
+bool AknightRaidGameMode::NotifyUltimateDownReady(AknightMonsterCharacterBase* Boss, int32 Round)
+{
+	if (!IsCurrentUltimateBoss(Boss) || Round != UltimateRound || bUltimateDownReady
+		|| Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::ExecutionReady
+		|| !Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown)) return false;
+	bUltimateDownReady = true;
+	GetWorldTimerManager().ClearTimer(UltimateDownPoseTimer);
+	return true;
+}
+
+void AknightRaidGameMode::CheckUltimateDownPose()
+{
+	auto* Boss = UltimateBoss.Get();
+	if (!IsCurrentUltimateBoss(Boss) || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::ExecutionReady)
+	{
+		GetWorldTimerManager().ClearTimer(UltimateDownPoseTimer);
+		return;
+	}
+	const auto* ASC = Boss->GetAbilitySystemComponent();
+	const auto* Reaction = Cast<UknightGameplayAbility_MonsterReaction>(ASC->GetAnimatingAbility());
+	if (Reaction && Reaction->GetKnockdownPoseTimeRemaining(TEXT("Loop")) > 0.f)
+		NotifyUltimateDownReady(Boss, UltimateRound);
+}
+
+void AknightRaidGameMode::HandleUltimatePhaseChanged(AknightMonsterCharacterBase* Boss, EknightFinalUltimatePhase Phase, int32 Round)
+{
+	// Resume at execution entry. Change this policy here if execution is later excluded from the record.
+	if ((Phase == EknightFinalUltimatePhase::ExecutionReady || Phase == EknightFinalUltimatePhase::Executing)
+		&& IsCurrentUltimateBoss(Boss))
+	{
+		GetRaidGameState()->SetRaidRecordPaused(false);
+		if (Phase == EknightFinalUltimatePhase::ExecutionReady)
+		{
+			GetWorldTimerManager().SetTimer(UltimateDownPoseTimer, this, &ThisClass::CheckUltimateDownPose, .05f, true);
+			CheckUltimateDownPose();
+		}
+	}
+}
+
+void AknightRaidGameMode::ClearUltimateTracking()
+{
+	if (AknightMonsterCharacterBase* Boss = UltimateBoss.Get())
+	{
+		Boss->OnFinalUltimateChanged.RemoveDynamic(this, &ThisClass::HandleUltimatePhaseChanged);
+	}
+	UltimateBoss.Reset();
+	UltimateRunId.Invalidate();
+	UltimateBossId = NAME_None;
+	UltimateRound = 0;
+	GetWorldTimerManager().ClearTimer(UltimateDownPoseTimer);
+	bUltimateDownReady = false;
+	bUltimateInteractionPending = false;
+	PendingCoreStabId.Invalidate();
+	PendingCoreStabPlayer.Reset();
+	PendingExecutionId.Invalidate();
+	PendingExecutionPlayer.Reset();
 }
 
 void AknightRaidGameMode::HandleMonsterHealthChanged(const FOnAttributeChangeData& Data)
@@ -552,6 +780,7 @@ void AknightRaidGameMode::StartAmbience()
 
 void AknightRaidGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ClearUltimateTracking();
 	StopEntrance();
 	if (AmbienceAudio)
 	{
@@ -776,6 +1005,7 @@ bool AknightRaidGameMode::IsMapTestMode() const
 
 void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailReason, AknightMonsterCharacterBase* FinishedMonster)
 {
+	if (bRaidResultCommitted || (!bSuccess && bCompletingFinalExecution)) return;
 	if (IsBossEncounterPending() && bSuccess) return;
 	if (bSuccess && TargetMonsters.ContainsByPredicate([](const auto& Target)
 	{
@@ -790,12 +1020,14 @@ void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailRe
 		return;
 	}
 
+	bRaidResultCommitted = true;
 	GetWorldTimerManager().ClearTimer(PhaseTimer);
 	GetWorldTimerManager().ClearTimer(TimeLimitTimer);
 	if (RaidState)
 	{
 		RaidState->StopRaidClock();
 	}
+	ClearUltimateTracking();
 
 	FknightRaidResult Result;
 	const UGameInstance* const GameInstance = GetGameInstance();
@@ -809,8 +1041,8 @@ void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailRe
 	}
 	Result.bSuccess = bSuccess;
 	Result.FailReason = FailReason;
-	Result.ElapsedTime = RaidState ? RaidState->GetElapsedRaidTime() : 0.f;
-	// 제한 시간 타이머는 프레임 끝에 불려 시계가 제한 시간을 조금 넘는다(600.01초). 시간 초과는 제한 시간 그대로 남긴다.
+	Result.ElapsedTime = RaidState ? RaidState->GetRecordedRaidTime() : 0.f;
+	// Limit the recorded value if the deadline is delivered on the frame after expiry.
 	if (FailReason == EknightRaidFailReason::TimeUp && RaidDefinition && RaidDefinition->TimeLimit > 0.f)
 	{
 		Result.ElapsedTime = FMath::Min(Result.ElapsedTime, RaidDefinition->TimeLimit);

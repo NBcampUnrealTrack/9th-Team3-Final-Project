@@ -23,11 +23,14 @@ class KNIGHT_API UknightGameplayAbility_JanyeolCoreOverload : public UknightGame
 	GENERATED_BODY()
 
 public:
+	static constexpr int32 RoundCount = 3;
+
 	UknightGameplayAbility_JanyeolCoreOverload(const FObjectInitializer& Initializer);
 
 	/** Player interaction checks the same window, distance and round before playing its stab. */
 	UFUNCTION(BlueprintPure, Category="Knight|Core Overload")
 	bool CanStabCore(APawn* Player, int32 ExpectedRound) const;
+	static constexpr float CoreReach = 550.f;
 
 	/** Called after stab 1/2, or on the execution interaction in round 3. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Core Overload")
@@ -60,6 +63,9 @@ protected:
 		FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 private:
+	friend class AknightRaidGameMode;
+	bool ApplyCoreStab(APawn* Player, int32 ExpectedRound);
+
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload")
 	TSoftObjectPtr<UAnimMontage> BodyDropMontage;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload")

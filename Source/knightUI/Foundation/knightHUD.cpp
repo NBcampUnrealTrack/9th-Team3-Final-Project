@@ -12,6 +12,7 @@
 #include "HUD/knightHUDFinishBanner.h"
 #include "HUD/knightHUDLockOnMarker.h"
 #include "HUD/knightHUDMessageLog.h"
+#include "HUD/knightHUDUltimatePrompt.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Raid/knightRaidDefinition.h"
 #include "Raid/knightRaidGameState.h"
@@ -60,6 +61,11 @@ void AknightHUD::BeginPlay()
 	if (UClass* const LayoutClass = HUDLayoutClass.LoadSynchronous())
 	{
 		HUDLayout = UI->PushWidgetToLayer(knightUIGameplayTags::UI_Layer_Game, LayoutClass);
+	}
+	if (GetWorld()->GetAuthGameMode<AknightRaidGameMode>())
+	{
+		UltimatePrompt = CreateWidget<UknightHUDUltimatePrompt>(PC);
+		if (UltimatePrompt) UltimatePrompt->AddToPlayerScreen(1001);
 	}
 
 	if (AknightPlayerController* const KnightPC = Cast<AknightPlayerController>(PC))
@@ -381,6 +387,7 @@ static FAutoConsoleCommandWithWorldAndArgs GknightUITogglePauseCommand(
 
 void AknightHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (UltimatePrompt) UltimatePrompt->RemoveFromParent();
 	if (auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr)
 		Tutorial->OnEntranceChanged.RemoveAll(this);
 	if (AknightRaidGameState* State = GetWorld() ? GetWorld()->GetGameState<AknightRaidGameState>() : nullptr) State->OnIntroChanged.Remove(IntroHandle);
