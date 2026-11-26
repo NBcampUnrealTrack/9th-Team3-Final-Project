@@ -450,6 +450,9 @@ void AknightMonsterCharacterBase::HandleOutOfHealth(AActor* DamageInstigator, AA
 	{
 		return;
 	}
+#if !UE_BUILD_SHIPPING
+	if (IsInFinalUltimate() || (FinalUltimatePhase == EknightFinalUltimatePhase::Armed && PrepareFinalUltimate())) return;
+#endif
 	Die(DamageInstigator, Magnitude, EffectSpec ? EffectSpec->GetEffectContext() : FGameplayEffectContextHandle());
 }
 
@@ -464,9 +467,24 @@ bool AknightMonsterCharacterBase::CanAdvanceFinalUltimate(EknightFinalUltimatePh
 	return Phase != EknightRaidPhase::Failed && Phase != EknightRaidPhase::Success && Phase != EknightRaidPhase::Returning;
 }
 
+#if !UE_BUILD_SHIPPING
+bool AknightMonsterCharacterBase::ArmFinalUltimateForPreview()
+{
+	if (!CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Disabled)) return false;
+	FinalUltimatePhase = EknightFinalUltimatePhase::Armed;
+	return true;
+}
+
+bool AknightMonsterCharacterBase::StartFinalUltimatePreview()
+{
+	if (auto* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>(); Raid && Raid->NotifyUltimateIntroFinished(this)) return true;
+	return StartFinalUltimate();
+}
+#endif
+
 bool AknightMonsterCharacterBase::PrepareFinalUltimate()
 {
-	if (!CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Disabled))
+	if (!CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Disabled) && !CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Armed))
 	{
 		return false;
 	}
@@ -517,7 +535,11 @@ bool AknightMonsterCharacterBase::StartFinalUltimateRound(int32 Round)
 		return false;
 	}
 	FinalUltimateRound = Round;
-	OnFinalUltimateChanged.Broadcast(this, FinalUltimatePhase, Round);
+	if (auto* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>()) Raid->NotifyUltimateRoundChanged(this, Round);
+	if (CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Active))
+	{
+		OnFinalUltimateChanged.Broadcast(this, FinalUltimatePhase, Round);
+	}
 	return true;
 }
 

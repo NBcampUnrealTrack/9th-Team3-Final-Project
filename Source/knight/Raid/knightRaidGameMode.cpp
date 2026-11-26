@@ -366,13 +366,13 @@ bool AknightRaidGameMode::TryHandleBossLethalDamage(AknightMonsterCharacterBase*
 	// Consume an already deferred hit even if the encounter state or run context has since changed.
 	if (Boss->IsInFinalUltimate()) return true;
 
-	const AknightRaidGameState* const State = GetRaidGameState();
+	AknightRaidGameState* const State = GetRaidGameState();
 	const EknightRaidPhase Phase = State ? State->GetRaidPhase() : EknightRaidPhase::None;
 	const UGameInstance* const GameInstance = GetGameInstance();
 	const auto* Raid = GameInstance ? GameInstance->GetSubsystem<UknightRaidSubsystem>() : nullptr;
 	const auto* Flow = GameInstance ? GameInstance->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr;
 	FKnightQuestRunContext Quest;
-	if ((Phase != EknightRaidPhase::Explore && Phase != EknightRaidPhase::Combat) || IsBossEncounterPending()
+	if ((Phase != EknightRaidPhase::Explore && Phase != EknightRaidPhase::Combat) || IsBossEncounterPending() || UltimateBoss.IsValid()
 		|| !RaidDefinition || !RaidDefinition->TargetMonster || !IsTargetMonster(Boss)
 		|| !Raid || !Flow || !Raid->GetActiveQuestRunContext(Quest) || Quest.StageId != Flow->GetActiveStageId()
 		|| Quest.Difficulty != EKnightQuestDifficulty::Hard
@@ -380,7 +380,62 @@ bool AknightRaidGameMode::TryHandleBossLethalDamage(AknightMonsterCharacterBase*
 	{
 		return false;
 	}
-	return Boss->PrepareFinalUltimate();
+	UltimateBoss = Boss;
+	UltimateRunId = Quest.RunId;
+	Boss->OnFinalUltimateChanged.AddUniqueDynamic(this, &ThisClass::HandleUltimatePhaseChanged);
+	State->SetRaidRecordPaused(true);
+	if (Boss->PrepareFinalUltimate()) return true;
+
+	State->SetRaidRecordPaused(false);
+	ClearUltimateTracking();
+	return false;
+}
+
+bool AknightRaidGameMode::IsCurrentUltimateBoss(const AknightMonsterCharacterBase* Boss) const
+{
+	const auto* State = GetRaidGameState();
+	const EknightRaidPhase Phase = State ? State->GetRaidPhase() : EknightRaidPhase::None;
+	const auto* Raid = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr;
+	return HasAuthority() && IsValid(Boss) && UltimateBoss.Get() == Boss && UltimateRunId.IsValid()
+		&& Raid && Raid->GetCurrentRunId() == UltimateRunId
+		&& (Phase == EknightRaidPhase::Explore || Phase == EknightRaidPhase::Combat);
+}
+
+bool AknightRaidGameMode::NotifyUltimateIntroFinished(AknightMonsterCharacterBase* Boss)
+{
+	if (!IsCurrentUltimateBoss(Boss) || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::Preparing) return false;
+	return Boss->StartFinalUltimate();
+}
+
+bool AknightRaidGameMode::NotifyUltimateRoundChanged(AknightMonsterCharacterBase* Boss, int32 Round)
+{
+	if (!IsCurrentUltimateBoss(Boss) || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::Active
+		|| Round <= 0 || Round != UltimateRound + 1 || Round != Boss->GetFinalUltimateRound()) return false;
+	UltimateRound = Round;
+	UE_LOG(Logknight, Log, TEXT("Raid final ultimate round %d boss=%s"), Round, *Boss->GetName());
+	OnUltimateRoundChanged.Broadcast(Boss, Round);
+	return true;
+}
+
+void AknightRaidGameMode::HandleUltimatePhaseChanged(AknightMonsterCharacterBase* Boss, EknightFinalUltimatePhase Phase, int32 Round)
+{
+	// Resume at execution entry. Change this policy here if execution is later excluded from the record.
+	if ((Phase == EknightFinalUltimatePhase::ExecutionReady || Phase == EknightFinalUltimatePhase::Executing)
+		&& IsCurrentUltimateBoss(Boss))
+	{
+		GetRaidGameState()->SetRaidRecordPaused(false);
+	}
+}
+
+void AknightRaidGameMode::ClearUltimateTracking()
+{
+	if (AknightMonsterCharacterBase* Boss = UltimateBoss.Get())
+	{
+		Boss->OnFinalUltimateChanged.RemoveDynamic(this, &ThisClass::HandleUltimatePhaseChanged);
+	}
+	UltimateBoss.Reset();
+	UltimateRunId.Invalidate();
+	UltimateRound = 0;
 }
 
 void AknightRaidGameMode::HandleMonsterHealthChanged(const FOnAttributeChangeData& Data)
@@ -796,6 +851,7 @@ void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailRe
 	{
 		RaidState->StopRaidClock();
 	}
+	ClearUltimateTracking();
 
 	FknightRaidResult Result;
 	const UGameInstance* const GameInstance = GetGameInstance();
@@ -809,8 +865,8 @@ void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailRe
 	}
 	Result.bSuccess = bSuccess;
 	Result.FailReason = FailReason;
-	Result.ElapsedTime = RaidState ? RaidState->GetElapsedRaidTime() : 0.f;
-	// 제한 시간 타이머는 프레임 끝에 불려 시계가 제한 시간을 조금 넘는다(600.01초). 시간 초과는 제한 시간 그대로 남긴다.
+	Result.ElapsedTime = RaidState ? RaidState->GetRecordedRaidTime() : 0.f;
+	// Limit the recorded value if the deadline is delivered on the frame after expiry.
 	if (FailReason == EknightRaidFailReason::TimeUp && RaidDefinition && RaidDefinition->TimeLimit > 0.f)
 	{
 		Result.ElapsedTime = FMath::Min(Result.ElapsedTime, RaidDefinition->TimeLimit);

@@ -53,7 +53,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightMonsterDefeated, AknightMons
 UENUM(BlueprintType)
 enum class EknightFinalUltimatePhase : uint8
 {
-	Disabled, Preparing = 2, Active, ExecutionReady, Executing, Finished
+	Disabled, Armed, Preparing, Active, ExecutionReady, Executing, Finished
 };
 
 /** Preparing requests the intro cut. Active with Round 0 starts the pattern. Positive rounds are announced in order. */
@@ -184,12 +184,15 @@ public:
 	UPROPERTY(BlueprintAssignable, Category="Knight|Monster")
 	FknightMonsterDefeated OnMonsterDefeated;
 
-	/** The intro cut owner calls this after restoring the player camera and controls. */
-	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
-	bool StartFinalUltimate();
+#if !UE_BUILD_SHIPPING
+	// Explicit preview hooks for the development console outside a Hard quest.
+	bool ArmFinalUltimateForPreview();
+	bool StartFinalUltimatePreview();
+#endif
 
 	UFUNCTION(BlueprintPure, Category="Knight|Monster|Final Ultimate")
 	EknightFinalUltimatePhase GetFinalUltimatePhase() const { return FinalUltimatePhase; }
+	int32 GetFinalUltimateRound() const { return FinalUltimateRound; }
 
 	bool CanAdvanceFinalUltimate(EknightFinalUltimatePhase Expected) const;
 
@@ -373,6 +376,7 @@ private:
 	int32 FinalUltimateRound = 0;
 	friend class AknightRaidGameMode;
 	bool PrepareFinalUltimate();
+	bool StartFinalUltimate();
 	void Die(AActor* Killer, float Magnitude, const FGameplayEffectContextHandle& Context);
 	bool bHasEngaged = false;
 	bool bInPhase2 = false;

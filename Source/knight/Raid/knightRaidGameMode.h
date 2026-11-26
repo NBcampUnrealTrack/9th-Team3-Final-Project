@@ -19,7 +19,10 @@ class AknightRaidIntroDirector;
 class AknightRaidIntroTrigger;
 class AknightCharacter;
 class USoundBase;
+enum class EknightFinalUltimatePhase : uint8;
 struct FStreamableHandle;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightRaidUltimateRoundChanged, AknightMonsterCharacterBase*, Boss, int32, Round);
 
 /**
  * GameMode for raid maps: Deploy -> Explore <-> Combat -> Success / Failed -> Returning.
@@ -68,6 +71,18 @@ public:
 
 	/** True consumes the lethal signal, including repeat notifications while the final ultimate is pending. */
 	bool TryHandleBossLethalDamage(AknightMonsterCharacterBase* Boss);
+
+	/** Called by the intro cut owner after restoring player camera and input. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Raid|Final Ultimate")
+	bool NotifyUltimateIntroFinished(AknightMonsterCharacterBase* Boss);
+
+	/** The boss reports the round it has just started. Returns whether it was forwarded. */
+	bool NotifyUltimateRoundChanged(AknightMonsterCharacterBase* Boss, int32 Round);
+
+	UPROPERTY(BlueprintAssignable, Category="Knight|Raid|Final Ultimate")
+	FknightRaidUltimateRoundChanged OnUltimateRoundChanged;
+
+	int32 GetUltimateRound() const { return UltimateRound; }
 
 	/** Accepts a confirmed broken part on this run's target once. Head/tail rewards read the resulting tags. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Raid")
@@ -118,6 +133,14 @@ protected:
 	int32 MaxStreamingResources = 0;
 
 private:
+	bool IsCurrentUltimateBoss(const AknightMonsterCharacterBase* Boss) const;
+	UFUNCTION()
+	void HandleUltimatePhaseChanged(AknightMonsterCharacterBase* Boss, EknightFinalUltimatePhase Phase, int32 Round);
+	void ClearUltimateTracking();
+	TWeakObjectPtr<AknightMonsterCharacterBase> UltimateBoss;
+	FGuid UltimateRunId;
+	int32 UltimateRound = 0;
+
 	UPROPERTY(Transient) TObjectPtr<AknightRaidIntroDirector> EntranceDirector;
 	UPROPERTY(Transient) TObjectPtr<AknightRaidIntroTrigger> EntranceTrigger;
 	TArray<FknightRaidBossHold> HeldBosses;

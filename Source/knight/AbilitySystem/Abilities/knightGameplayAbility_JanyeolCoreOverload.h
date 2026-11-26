@@ -23,6 +23,8 @@ class KNIGHT_API UknightGameplayAbility_JanyeolCoreOverload : public UknightGame
 	GENERATED_BODY()
 
 public:
+	static constexpr int32 RoundCount = 3;
+
 	UknightGameplayAbility_JanyeolCoreOverload(const FObjectInitializer& Initializer);
 
 	/** Player interaction checks the same window, distance and round before playing its stab. */

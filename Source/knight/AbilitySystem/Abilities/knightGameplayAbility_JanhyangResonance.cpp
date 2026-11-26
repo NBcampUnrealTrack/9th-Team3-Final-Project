@@ -138,6 +138,7 @@ void UknightGameplayAbility_JanhyangResonance::ActivateAbility(FGameplayAbilityS
 	LastTime = GetWorld()->GetTimeSeconds();
 	GetWorld()->GetTimerManager().SetTimer(Clock, this, &ThisClass::Step, 1.f / 60.f, true);
 	SetStage(EknightResonanceStage::Ascend);
+	if (IsActive() && (!Boss.IsValid() || !Boss->StartFinalUltimateRound(1))) K2_EndAbility();
 }
 
 void UknightGameplayAbility_JanhyangResonance::SetStage(EknightResonanceStage NewStage)

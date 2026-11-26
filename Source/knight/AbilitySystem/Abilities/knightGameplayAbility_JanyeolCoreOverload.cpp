@@ -106,14 +106,14 @@ void UknightGameplayAbility_JanyeolCoreOverload::SetStage(EknightCoreOverloadSta
 
 void UknightGameplayAbility_JanyeolCoreOverload::StartRound()
 {
-	++Round;
-	Ring = 0;
-	FireCount = 0;
-	if (!Boss->StartFinalUltimateRound(Round))
+	if (!CanContinue() || Round >= RoundCount)
 	{
 		K2_EndAbility();
 		return;
 	}
+	++Round;
+	Ring = 0;
+	FireCount = 0;
 	JumpStart = Boss->GetActorLocation();
 	APawn* Player = GetWorld()->GetFirstPlayerController() ? GetWorld()->GetFirstPlayerController()->GetPawn() : nullptr;
 	ApproachYaw = Player ? (Player->GetActorLocation() - Center).Rotation().Yaw : Boss->GetActorRotation().Yaw;
@@ -124,6 +124,7 @@ void UknightGameplayAbility_JanyeolCoreOverload::StartRound()
 	PlayingMontage = BodyDropMontage.LoadSynchronous();
 	Boss->PlayAnimMontage(PlayingMontage);
 	SetStage(EknightCoreOverloadStage::BodyDrop);
+	if (IsActive() && (!Boss.IsValid() || !Boss->StartFinalUltimateRound(Round))) K2_EndAbility();
 }
 
 void UknightGameplayAbility_JanyeolCoreOverload::Step()
@@ -288,7 +289,7 @@ bool UknightGameplayAbility_JanyeolCoreOverload::CanStabCore(APawn* Player, int3
 bool UknightGameplayAbility_JanyeolCoreOverload::ConfirmCoreStab(APawn* Player, int32 ExpectedRound)
 {
 	if (!CanStabCore(Player, ExpectedRound)) return false;
-	if (Round == 3)
+	if (Round == RoundCount)
 	{
 		// The third core stab starts execution directly. The sequence owner calls CompleteFinalExecution.
 		const bool bStarted = Boss->BeginFinalExecution(true);
