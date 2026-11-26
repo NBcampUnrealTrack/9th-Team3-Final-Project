@@ -76,9 +76,7 @@ AknightMonsterCrystal::AknightMonsterCrystal()
 
 	DetonateAbilityTags.AddTag(FGameplayTag::RequestGameplayTag(TEXT("Ability.Attack.Heavy"), false));
 
-	static ConstructorHelpers::FObjectFinderOptional<UNiagaraSystem> ChunkDust(TEXT("/Game/Knight/Creatures/Heukgwan/VFX/Systems/NS_Heukgwan_FootDust.NS_Heukgwan_FootDust"));
 	static ConstructorHelpers::FObjectFinderOptional<USoundBase> ChunkThud(TEXT("/Game/Knight/Creatures/Heukgwan/Sounds/S_Heukgwan_Rock_Embed.S_Heukgwan_Rock_Embed"));
-	ChunkLandEffect = ChunkDust.Get();
 	ChunkLandSound = ChunkThud.Get();
 	ExplosionHitParams.BaseDamage = 300.f;
 	ExplosionHitParams.MotionValue = 0.f;
@@ -156,6 +154,11 @@ namespace knightCrystalCrater
 void AknightMonsterCrystal::BeginPlay()
 {
 	Super::BeginPlay();
+	// Loading cooked stateless Niagara emitters during native CDO creation can precede Niagara initialization.
+	if (!ChunkLandEffect)
+	{
+		ChunkLandEffect = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Knight/Creatures/Heukgwan/VFX/Systems/NS_Heukgwan_FootDust.NS_Heukgwan_FootDust"));
+	}
 	AbilitySystem->InitAbilityActorInfo(this, this);
 	EffectAppliedHandle = AbilitySystem->OnGameplayEffectAppliedDelegateToSelf.AddUObject(this, &ThisClass::HandleEffectApplied);
 	for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
