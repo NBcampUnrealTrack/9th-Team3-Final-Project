@@ -32,6 +32,87 @@ struct FknightExecutionCut
 	FknightFinalUltimateShot Shot;
 };
 
+/** 처형 컷씬 안에서 순서대로 이어지는 나이트 동작 스텝(선제 연격 → 기합·차지 → 최후 일격). */
+USTRUCT(BlueprintType)
+struct FknightExecutionMotionStep
+{
+	GENERATED_BODY()
+
+	/** 처형 시작 후 이 몽타주를 시작할 시점(게임 시간, 초). */
+	UPROPERTY(EditAnywhere, Category="Motion", meta=(ClampMin=0, Units="s"))
+	float StartTime = 0.f;
+
+	/** 양손검(기본) 몽타주(비어 있으면 생략). */
+	UPROPERTY(EditAnywhere, Category="Motion")
+	TObjectPtr<UAnimMontage> Montage2H;
+
+	/** 한손검 자세 우선 몽타주(비어 있으면 Montage2H 사용). */
+	UPROPERTY(EditAnywhere, Category="Motion")
+	TObjectPtr<UAnimMontage> Montage1H;
+
+	UPROPERTY(EditAnywhere, Category="Motion", meta=(ClampMin=0.1))
+	float PlayRate = 1.f;
+
+	/** 스텝 시작 시 나이트 방향을 보스 쪽으로 다시 맞춘다. */
+	UPROPERTY(EditAnywhere, Category="Motion")
+	bool bFaceBoss = true;
+};
+
+/** 처형 컷씬 안의 개별 타격·차지 연출 이벤트(예비 타격·차지 점화·최후 대폭발). */
+USTRUCT(BlueprintType)
+struct FknightExecutionImpactEvent
+{
+	GENERATED_BODY()
+
+	/** 처형 시작 후 이 연출을 터뜨릴 시점(게임 시간, 초). */
+	UPROPERTY(EditAnywhere, Category="Impact", meta=(ClampMin=0, Units="s"))
+	float TriggerTime = 0.f;
+
+	/** 히트스톱 길이(초). 0이면 생략. */
+	UPROPERTY(EditAnywhere, Category="Impact", meta=(ClampMin=0, Units="s"))
+	float HitStop = 0.f;
+
+	/** 짧은 슬로모션 배율(1이면 끔)과 실제 지속 시간(초). */
+	UPROPERTY(EditAnywhere, Category="Impact", meta=(ClampMin=0.05, ClampMax=1))
+	float SlowMotionDilation = 1.f;
+
+	UPROPERTY(EditAnywhere, Category="Impact", meta=(ClampMin=0, Units="s"))
+	float SlowMotionSeconds = 0.f;
+
+	/** 카메라 흔들림 세기. 0이면 생략. */
+	UPROPERTY(EditAnywhere, Category="Impact", meta=(ClampMin=0, ClampMax=2))
+	float ShakeIntensity = 0.f;
+
+	/** 흰 섬광 알파(0이면 끔)와 페이드 길이(초). */
+	UPROPERTY(EditAnywhere, Category="Impact", meta=(ClampMin=0, ClampMax=1))
+	float FlashAlpha = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Impact", meta=(ClampMin=0.05, Units="s"))
+	float FlashDuration = 0.22f;
+
+	/** 주 타격·차지 이펙트(비어 있으면 생략). */
+	UPROPERTY(EditAnywhere, Category="Impact|FX")
+	TObjectPtr<UNiagaraSystem> Effect;
+
+	UPROPERTY(EditAnywhere, Category="Impact|FX", meta=(ClampMin=0.01))
+	float EffectScale = 1.5f;
+
+	/** 보조 이펙트(지면 균열·물보라 등 2중 연출용, 비어 있으면 생략). */
+	UPROPERTY(EditAnywhere, Category="Impact|FX")
+	TObjectPtr<UNiagaraSystem> SecondaryEffect;
+
+	UPROPERTY(EditAnywhere, Category="Impact|FX", meta=(ClampMin=0.01))
+	float SecondaryEffectScale = 1.5f;
+
+	/** 켜면 보스 타격 지점이 아니라 나이트 몸에서 이펙트를 띄운다(부스터 점화·차지용). */
+	UPROPERTY(EditAnywhere, Category="Impact|FX")
+	bool bSpawnEffectOnPlayer = false;
+
+	/** 이 순간 재생할 효과음(비어 있으면 생략). */
+	UPROPERTY(EditAnywhere, Category="Impact|FX")
+	TObjectPtr<USoundBase> Sound;
+};
+
 /** 보스 한 마리의 처형 컷씬 프로필(잔열·잔향·흑관·기본). */
 USTRUCT(BlueprintType)
 struct FknightFinalExecutionProfile
@@ -42,44 +123,48 @@ struct FknightFinalExecutionProfile
 	UPROPERTY(EditAnywhere, Category="Execution", meta=(ClampMin=0.3, Units="s"))
 	float Duration = 2.4f;
 
-	/** 처형 시작 후 일격이 꽂히는 시점(히트스톱·슬로모션·섬광·흔들림·이펙트·사운드 타이밍). */
+	/** 단일 임팩트 폴백 시점(Impacts 목록이 비어 있을 때만 사용). */
 	UPROPERTY(EditAnywhere, Category="Execution", meta=(ClampMin=0, Units="s"))
 	float ImpactDelay = 0.85f;
 
-	/** 일격 히트스톱(초). 0이면 생략. */
+	/** 단일 임팩트 폴백 히트스톱(초). 0이면 생략. */
 	UPROPERTY(EditAnywhere, Category="Execution", meta=(ClampMin=0, Units="s"))
 	float HitStop = 0.14f;
 
-	/** 일격 순간 짧은 슬로모션 배율(1이면 끔)과 실제 지속 시간(초). */
+	/** 단일 임팩트 폴백 슬로모션 배율(1이면 끔)과 실제 지속 시간(초). */
 	UPROPERTY(EditAnywhere, Category="Execution", meta=(ClampMin=0.05, ClampMax=1))
 	float SlowMotionDilation = 0.35f;
 
 	UPROPERTY(EditAnywhere, Category="Execution", meta=(ClampMin=0, Units="s"))
 	float SlowMotionSeconds = 0.45f;
 
-	/** 일격 순간 카메라 흔들림 세기. 0이면 생략. */
+	/** 단일 임팩트 폴백 카메라 흔들림 세기. 0이면 생략. */
 	UPROPERTY(EditAnywhere, Category="Execution", meta=(ClampMin=0, ClampMax=2))
 	float ShakeIntensity = 1.0f;
 
-	/** 일격 순간 흰 섬광 알파(0이면 끔)와 페이드 길이(초). */
+	/** 단일 임팩트 폴백 흰 섬광 알파(0이면 끔)와 페이드 길이(초). */
 	UPROPERTY(EditAnywhere, Category="Execution", meta=(ClampMin=0, ClampMax=1))
 	float FlashAlpha = 0.55f;
 
 	UPROPERTY(EditAnywhere, Category="Execution", meta=(ClampMin=0.05, Units="s"))
 	float FlashDuration = 0.35f;
 
-	/** 양손검(기본) 처형 몽타주(비어 있으면 생략). */
+	/** 단일 몽타주 폴백(MotionSteps가 비어 있을 때만 사용). */
 	UPROPERTY(EditAnywhere, Category="Execution|Animation")
 	TObjectPtr<UAnimMontage> Montage2H;
 
-	/** 한손검 자세일 때 우선 재생할 처형 몽타주(비어 있으면 Montage2H 사용). */
+	/** 단일 몽타주 1H 폴백(MotionSteps가 비어 있을 때만 사용). */
 	UPROPERTY(EditAnywhere, Category="Execution|Animation")
 	TObjectPtr<UAnimMontage> Montage1H;
 
 	UPROPERTY(EditAnywhere, Category="Execution|Animation", meta=(ClampMin=0.1))
 	float MontagePlayRate = 1.f;
 
-	/** 일격 순간 보스 쪽에 띄울 타격 이펙트와 효과음(비어 있으면 생략). */
+	/** 순서대로 이어지는 연계 처형 동작 목록(비어 있으면 위 단일 Montage2H/1H 사용). */
+	UPROPERTY(EditAnywhere, Category="Execution|Animation")
+	TArray<FknightExecutionMotionStep> MotionSteps;
+
+	/** 단일 임팩트 폴백 이펙트와 효과음(Impacts가 비어 있을 때만 사용). */
 	UPROPERTY(EditAnywhere, Category="Execution|FX")
 	TObjectPtr<UNiagaraSystem> ImpactEffect;
 
@@ -88,6 +173,10 @@ struct FknightFinalExecutionProfile
 
 	UPROPERTY(EditAnywhere, Category="Execution|FX")
 	TObjectPtr<USoundBase> ImpactSound;
+
+	/** 순서대로 발동되는 멀티 임팩트·차지 연출 목록(비어 있으면 위 단일 ImpactDelay/FX 사용). */
+	UPROPERTY(EditAnywhere, Category="Execution|FX")
+	TArray<FknightExecutionImpactEvent> Impacts;
 
 	/** 순서대로 전환되는 멀티컷 카메라 목록(비어 있으면 기본 ExecutionShot 사용). */
 	UPROPERTY(EditAnywhere, Category="Execution|Camera")
@@ -209,7 +298,13 @@ private:
 	void HideRangeMarker();
 	void StartCoreStabSequence(AknightMonsterCharacterBase& Monster, APawn& Player, int32 Round);
 	void StartExecutionSequence(AknightMonsterCharacterBase& Monster, APawn& Player);
+	void AdvanceExecutionTimeline(double Elapsed);
+	void AdvanceExecutionMotion(double Elapsed);
+	void AdvanceExecutionImpacts(double Elapsed);
 	void AdvanceExecutionCut(double Elapsed);
+	void TriggerImpactFeedback(float HitStop, float SlowDilation, float SlowSeconds, float Shake, float FlashAlpha, float FlashDuration,
+		UNiagaraSystem* Effect, float EffectScale, UNiagaraSystem* SecondaryEffect, float SecondaryEffectScale, bool bOnPlayer,
+		USoundBase* Sound, const TCHAR* Label);
 	void HandleSequenceImpact();
 	void FinishSequence();
 	void CancelSequence(const TCHAR* Reason);
@@ -221,7 +316,7 @@ private:
 	const FknightFinalExecutionProfile& SelectExecutionProfile(const AknightMonsterCharacterBase& Monster, FName& OutProfileName) const;
 	UAnimMontage* SelectStanceMontage(const APawn& Player, UAnimMontage* Montage2H, UAnimMontage* Montage1H) const;
 	void SpawnImpactFX(const AknightMonsterCharacterBase& Monster, const APawn& Player, UNiagaraSystem* Effect, float Scale,
-		USoundBase* Sound) const;
+		UNiagaraSystem* SecondaryEffect, float SecondaryScale, bool bOnPlayer, USoundBase* Sound) const;
 	void PlayCameraFlash(const APawn& Player, float Alpha, float Duration) const;
 	void FaceBoss(APawn& Player, const AknightMonsterCharacterBase& Monster) const;
 	void PlayMontageSafe(APawn& Player, UAnimMontage* Montage, float PlayRate) const;
@@ -247,6 +342,8 @@ private:
 	const FknightFinalExecutionProfile* ActiveExecutionProfile = nullptr;
 	FName ActiveExecutionProfileName;
 	int32 ActiveCutIndex = INDEX_NONE;
+	int32 ActiveMotionStepIndex = INDEX_NONE;
+	TArray<bool> TriggeredImpactFlags;
 
 	FTimerHandle ImpactTimer;
 	FTimerHandle SequenceTimer;

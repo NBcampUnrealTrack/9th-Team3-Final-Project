@@ -56,6 +56,32 @@ namespace
 		Cut.Shot = Shot;
 		return Cut;
 	}
+
+	FknightExecutionMotionStep MakeMotionStep(float StartTime, float PlayRate)
+	{
+		FknightExecutionMotionStep Step;
+		Step.StartTime = StartTime;
+		Step.PlayRate = PlayRate;
+		Step.bFaceBoss = true;
+		return Step;
+	}
+
+	FknightExecutionImpactEvent MakeImpactEvent(float TriggerTime, float HitStop, float SlowDilation, float SlowSeconds, float Shake,
+		float FlashAlpha, float FlashDuration, float EffectScale = 1.5f, float SecondaryScale = 1.5f, bool bOnPlayer = false)
+	{
+		FknightExecutionImpactEvent Event;
+		Event.TriggerTime = TriggerTime;
+		Event.HitStop = HitStop;
+		Event.SlowMotionDilation = SlowDilation;
+		Event.SlowMotionSeconds = SlowSeconds;
+		Event.ShakeIntensity = Shake;
+		Event.FlashAlpha = FlashAlpha;
+		Event.FlashDuration = FlashDuration;
+		Event.EffectScale = EffectScale;
+		Event.SecondaryEffectScale = SecondaryScale;
+		Event.bSpawnEffectOnPlayer = bOnPlayer;
+		return Event;
+	}
 }
 
 UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
@@ -67,49 +93,88 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	CoreStabShot = MakeDefaultShot(65.f, 2.0f, 0.2f, -0.05f, 60.f, 0.25f, 0.16f, 0.35f, true, 0.42f, 0.1f);
 	ExecutionShot = MakeDefaultShot(-55.f, 1.9f, 0.2f, 0.f, 54.f, 0.35f, 0.22f, 0.4f, true, 0.4f, 0.1f);
 
-	// 잔열 3회차 노심 꿰뚫기 처형 3컷: 측면 2샷 진입 → 반대편 로우 임팩트 클로즈업 → 식어가는 전신 와이드.
-	JanyeolExecution.Duration = 2.4f;
-	JanyeolExecution.ImpactDelay = 0.8f;
-	JanyeolExecution.HitStop = 0.14f;
-	JanyeolExecution.SlowMotionDilation = 0.35f;
-	JanyeolExecution.SlowMotionSeconds = 0.45f;
-	JanyeolExecution.ShakeIntensity = 1.0f;
-	JanyeolExecution.FlashAlpha = 0.55f;
-	JanyeolExecution.FlashDuration = 0.35f;
+	// 잔열 3회차 처형 3막 5컷: 돌진 선제 찌르기 → 과열 차지 클로즈업 → 노심 관통 최후 일섬 → 식어가는 전신 와이드.
+	JanyeolExecution.Duration = 4.35f;
+	JanyeolExecution.ImpactDelay = 2.78f;
+	JanyeolExecution.MontagePlayRate = 0.72f;
+	JanyeolExecution.HitStop = 0.18f;
+	JanyeolExecution.SlowMotionDilation = 0.25f;
+	JanyeolExecution.SlowMotionSeconds = 0.62f;
+	JanyeolExecution.ShakeIntensity = 1.25f;
+	JanyeolExecution.FlashAlpha = 0.36f;
+	JanyeolExecution.FlashDuration = 0.22f;
+	JanyeolExecution.MotionSteps = {
+		MakeMotionStep(0.f, 1.15f),
+		MakeMotionStep(1.15f, 0.65f),
+		MakeMotionStep(1.95f, 0.68f)
+	};
+	JanyeolExecution.Impacts = {
+		MakeImpactEvent(0.50f, 0.07f, 1.f, 0.f, 0.55f, 0.16f, 0.15f, 1.3f, 1.f, false),
+		MakeImpactEvent(1.42f, 0.f, 1.f, 0.f, 0.28f, 0.14f, 0.18f, 1.4f, 1.f, true),
+		MakeImpactEvent(2.78f, 0.18f, 0.25f, 0.62f, 1.25f, 0.36f, 0.22f, 2.0f, 1.7f, false)
+	};
 	JanyeolExecution.Cuts = {
-		MakeCut(0.f, MakeDefaultShot(62.f, 1.7f, 0.15f, -0.1f, 54.f, 0.25f, 0.18f, 0.3f, true, 0.45f, 0.12f)),
-		MakeCut(0.75f, MakeDefaultShot(-42.f, 1.25f, 0.05f, -0.1f, 46.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.15f)),
-		MakeCut(1.55f, MakeDefaultShot(30.f, 2.3f, 0.35f, 0.05f, 60.f, 0.35f, 0.f, 0.4f, true, 0.2f, -0.08f))
+		MakeCut(0.f, MakeDefaultShot(60.f, 1.75f, 0.12f, -0.1f, 56.f, 0.25f, 0.18f, 0.3f, true, 0.45f, 0.14f)),
+		MakeCut(0.46f, MakeDefaultShot(34.f, 1.5f, 0.02f, -0.18f, 48.f, 0.2f, 0.f, 0.3f, true, 0.68f, 0.12f)),
+		MakeCut(1.20f, MakeDefaultShot(18.f, 1.35f, -0.05f, -0.15f, 44.f, 0.25f, 0.f, 0.3f, true, 0.8f, 0.16f)),
+		MakeCut(2.70f, MakeDefaultShot(-22.f, 1.88f, 0.08f, -0.24f, 52.f, 0.2f, 0.f, 0.3f, true, 0.65f, 0.16f)),
+		MakeCut(3.45f, MakeDefaultShot(28.f, 2.35f, 0.35f, 0.02f, 62.f, 0.35f, 0.f, 0.4f, true, 0.22f, -0.1f))
 	};
 
-	// 잔향 처형 3컷: 수면 로우앵글 진입 → 반대편 임팩트 클로즈업 → 꺾인 날개·수면 하이 와이드.
-	JanhyangExecution.Duration = 2.5f;
-	JanhyangExecution.ImpactDelay = 0.9f;
-	JanhyangExecution.HitStop = 0.14f;
-	JanhyangExecution.SlowMotionDilation = 0.32f;
-	JanhyangExecution.SlowMotionSeconds = 0.45f;
-	JanhyangExecution.ShakeIntensity = 1.0f;
-	JanhyangExecution.FlashAlpha = 0.55f;
-	JanhyangExecution.FlashDuration = 0.35f;
+	// 잔향 처형 3막 5컷: 수면 선제 횡베기 → 반격 연계 베기 → 최후 공명 분쇄 일격 → 수면 하이 와이드.
+	JanhyangExecution.Duration = 4.45f;
+	JanhyangExecution.ImpactDelay = 2.96f;
+	JanhyangExecution.MontagePlayRate = 0.68f;
+	JanhyangExecution.HitStop = 0.18f;
+	JanhyangExecution.SlowMotionDilation = 0.25f;
+	JanhyangExecution.SlowMotionSeconds = 0.65f;
+	JanhyangExecution.ShakeIntensity = 1.25f;
+	JanhyangExecution.FlashAlpha = 0.34f;
+	JanhyangExecution.FlashDuration = 0.22f;
+	JanhyangExecution.MotionSteps = {
+		MakeMotionStep(0.f, 0.9f),
+		MakeMotionStep(1.10f, 1.35f),
+		MakeMotionStep(2.15f, 0.68f)
+	};
+	JanhyangExecution.Impacts = {
+		MakeImpactEvent(0.48f, 0.07f, 1.f, 0.f, 0.55f, 0.14f, 0.14f, 1.5f, 1.f, false),
+		MakeImpactEvent(1.68f, 0.09f, 1.f, 0.f, 0.75f, 0.16f, 0.16f, 1.6f, 1.f, false),
+		MakeImpactEvent(2.96f, 0.18f, 0.25f, 0.65f, 1.25f, 0.34f, 0.22f, 1.9f, 1.9f, false)
+	};
 	JanhyangExecution.Cuts = {
-		MakeCut(0.f, MakeDefaultShot(-58.f, 1.5f, -0.05f, -0.1f, 52.f, 0.25f, 0.2f, 0.3f, true, 0.5f, 0.14f)),
-		MakeCut(0.85f, MakeDefaultShot(48.f, 1.15f, 0.15f, -0.05f, 44.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.12f)),
-		MakeCut(1.65f, MakeDefaultShot(-25.f, 2.1f, 0.65f, -0.15f, 58.f, 0.35f, 0.f, 0.4f, true, 0.25f, -0.06f))
+		MakeCut(0.f, MakeDefaultShot(-55.f, 1.55f, -0.05f, -0.1f, 54.f, 0.25f, 0.2f, 0.3f, true, 0.5f, 0.14f)),
+		MakeCut(0.45f, MakeDefaultShot(46.f, 1.3f, 0.1f, -0.08f, 48.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.12f)),
+		MakeCut(1.55f, MakeDefaultShot(-32.f, 1.25f, 0.05f, -0.1f, 45.f, 0.22f, 0.f, 0.3f, true, 0.68f, 0.16f)),
+		MakeCut(2.88f, MakeDefaultShot(44.f, 1.25f, 0.15f, -0.05f, 48.f, 0.2f, 0.f, 0.3f, true, 0.52f, 0.16f)),
+		MakeCut(3.60f, MakeDefaultShot(-24.f, 2.2f, 0.62f, -0.15f, 60.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.08f))
 	};
 
-	// 흑관 처형 3컷: 거체 로우앵글 진입 → 결정 파쇄 임팩트 클로즈업 → 붕괴 전신 와이드.
-	HeukgwanExecution.Duration = 2.6f;
-	HeukgwanExecution.ImpactDelay = 0.95f;
-	HeukgwanExecution.HitStop = 0.16f;
-	HeukgwanExecution.SlowMotionDilation = 0.3f;
-	HeukgwanExecution.SlowMotionSeconds = 0.5f;
-	HeukgwanExecution.ShakeIntensity = 1.2f;
-	HeukgwanExecution.FlashAlpha = 0.65f;
-	HeukgwanExecution.FlashDuration = 0.4f;
+	// 흑관 처형 3막 5컷: 외갑 파쇄 1타 → 어깨너머 과부하 차지 클로즈업 → 최후 대지 분쇄 내려찍기 → 붕괴 전신 와이드.
+	HeukgwanExecution.Duration = 4.55f;
+	HeukgwanExecution.ImpactDelay = 3.02f;
+	HeukgwanExecution.MontagePlayRate = 0.82f;
+	HeukgwanExecution.HitStop = 0.2f;
+	HeukgwanExecution.SlowMotionDilation = 0.22f;
+	HeukgwanExecution.SlowMotionSeconds = 0.68f;
+	HeukgwanExecution.ShakeIntensity = 1.4f;
+	HeukgwanExecution.FlashAlpha = 0.36f;
+	HeukgwanExecution.FlashDuration = 0.24f;
+	HeukgwanExecution.MotionSteps = {
+		MakeMotionStep(0.f, 0.85f),
+		MakeMotionStep(1.15f, 0.65f),
+		MakeMotionStep(1.95f, 0.82f)
+	};
+	HeukgwanExecution.Impacts = {
+		MakeImpactEvent(0.52f, 0.08f, 1.f, 0.f, 0.65f, 0.16f, 0.15f, 1.6f, 1.f, false),
+		MakeImpactEvent(1.42f, 0.f, 1.f, 0.f, 0.30f, 0.12f, 0.16f, 1.5f, 1.f, true),
+		MakeImpactEvent(3.02f, 0.20f, 0.22f, 0.68f, 1.40f, 0.36f, 0.24f, 2.0f, 1.8f, false)
+	};
 	HeukgwanExecution.Cuts = {
-		MakeCut(0.f, MakeDefaultShot(55.f, 1.55f, -0.2f, 0.05f, 56.f, 0.25f, 0.22f, 0.3f, true, 0.45f, 0.12f)),
-		MakeCut(0.9f, MakeDefaultShot(-45.f, 1.15f, -0.05f, 0.f, 46.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.14f)),
-		MakeCut(1.75f, MakeDefaultShot(28.f, 2.3f, 0.25f, 0.05f, 62.f, 0.35f, 0.f, 0.4f, true, 0.15f, -0.08f))
+		MakeCut(0.f, MakeDefaultShot(30.f, 2.15f, -0.22f, -0.42f, 60.f, 0.25f, 0.22f, 0.3f, true, 0.42f, 0.12f)),
+		MakeCut(0.48f, MakeDefaultShot(-32.f, 1.92f, -0.26f, -0.46f, 52.f, 0.2f, 0.f, 0.3f, true, 0.52f, 0.12f)),
+		MakeCut(1.20f, MakeDefaultShot(14.f, 1.52f, -0.36f, -0.52f, 40.f, 0.25f, 0.f, 0.3f, true, 0.88f, 0.18f)),
+		MakeCut(2.92f, MakeDefaultShot(-18.f, 1.88f, -0.24f, -0.48f, 50.f, 0.2f, 0.f, 0.3f, true, 0.5f, 0.18f)),
+		MakeCut(3.70f, MakeDefaultShot(22.f, 2.6f, 0.1f, -0.35f, 64.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.1f))
 	};
 
 	// 기본 처형 프로필(새 보스·예외 보스용 2컷).
@@ -273,6 +338,8 @@ void UknightFinalUltimateExecutionComponent::StartCoreStabSequence(AknightMonste
 	ActiveExecutionProfile = nullptr;
 	ActiveExecutionProfileName = NAME_None;
 	ActiveCutIndex = INDEX_NONE;
+	ActiveMotionStepIndex = INDEX_NONE;
+	TriggeredImpactFlags.Reset();
 	SequenceStartTime = World->GetTimeSeconds();
 	SequenceEndTime = SequenceStartTime + CoreStabDuration;
 
@@ -329,6 +396,8 @@ void UknightFinalUltimateExecutionComponent::StartExecutionSequence(AknightMonst
 	ActiveExecutionProfile = &Profile;
 	ActiveExecutionProfileName = ProfileName;
 	ActiveCutIndex = INDEX_NONE;
+	ActiveMotionStepIndex = INDEX_NONE;
+	TriggeredImpactFlags.Init(false, Profile.Impacts.Num());
 	SequenceStartTime = World->GetTimeSeconds();
 	SequenceEndTime = SequenceStartTime + Profile.Duration;
 
@@ -341,26 +410,104 @@ void UknightFinalUltimateExecutionComponent::StartExecutionSequence(AknightMonst
 	}
 	FaceBoss(Player, Monster);
 	ApplyPlayerProtection(true, true);
-	PlayMontageSafe(Player, SelectStanceMontage(Player, Profile.Montage2H, Profile.Montage1H), Profile.MontagePlayRate);
-	AdvanceExecutionCut(0.0);
-
-	const float ImpactDelay = FMath::Clamp(Profile.ImpactDelay, 0.f, FMath::Max(0.f, Profile.Duration - 0.05f));
-	const bool bHasImpact = Profile.HitStop > 0.f || Profile.ShakeIntensity > 0.f || Profile.FlashAlpha > 0.f
-		|| Profile.SlowMotionSeconds > 0.f || Profile.ImpactEffect != nullptr || Profile.ImpactSound != nullptr;
-	if (bHasImpact)
+	if (Profile.MotionSteps.IsEmpty())
 	{
-		if (ImpactDelay > 0.f)
+		PlayMontageSafe(Player, SelectStanceMontage(Player, Profile.Montage2H, Profile.Montage1H), Profile.MontagePlayRate);
+	}
+	AdvanceExecutionTimeline(0.0);
+
+	if (Profile.Impacts.IsEmpty())
+	{
+		const float ImpactDelay = FMath::Clamp(Profile.ImpactDelay, 0.f, FMath::Max(0.f, Profile.Duration - 0.05f));
+		const bool bHasImpact = Profile.HitStop > 0.f || Profile.ShakeIntensity > 0.f || Profile.FlashAlpha > 0.f
+			|| Profile.SlowMotionSeconds > 0.f || Profile.ImpactEffect != nullptr || Profile.ImpactSound != nullptr;
+		if (bHasImpact)
 		{
-			World->GetTimerManager().SetTimer(ImpactTimer, this, &ThisClass::HandleSequenceImpact, ImpactDelay, false);
-		}
-		else
-		{
-			HandleSequenceImpact();
+			if (ImpactDelay > 0.f)
+			{
+				World->GetTimerManager().SetTimer(ImpactTimer, this, &ThisClass::HandleSequenceImpact, ImpactDelay, false);
+			}
+			else
+			{
+				HandleSequenceImpact();
+			}
 		}
 	}
 	World->GetTimerManager().SetTimer(SequenceTimer, this, &ThisClass::FinishSequence, Profile.Duration, false);
-	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: execution start on %s [profile %s, %d cuts, %.2fs]"),
-		*Monster.GetName(), *ProfileName.ToString(), Profile.Cuts.Num(), Profile.Duration);
+	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: execution start on %s [profile %s, %d steps, %d impacts, %d cuts, %.2fs]"),
+		*Monster.GetName(), *ProfileName.ToString(), Profile.MotionSteps.Num(), Profile.Impacts.Num(), Profile.Cuts.Num(), Profile.Duration);
+}
+
+void UknightFinalUltimateExecutionComponent::AdvanceExecutionTimeline(double Elapsed)
+{
+	AdvanceExecutionMotion(Elapsed);
+	AdvanceExecutionImpacts(Elapsed);
+	AdvanceExecutionCut(Elapsed);
+}
+
+void UknightFinalUltimateExecutionComponent::AdvanceExecutionMotion(double Elapsed)
+{
+	if (SequenceMode != EknightUltimateInteraction::Execution || !ActiveExecutionProfile || ActiveExecutionProfile->MotionSteps.IsEmpty())
+	{
+		return;
+	}
+	APawn* const Player = SequencePlayer.Get();
+	AknightMonsterCharacterBase* const Monster = SequenceBoss.Get();
+	if (!Player || !Monster)
+	{
+		return;
+	}
+	const TArray<FknightExecutionMotionStep>& Steps = ActiveExecutionProfile->MotionSteps;
+	int32 BestIndex = INDEX_NONE;
+	float BestStartTime = -1.f;
+	for (int32 Index = 0; Index < Steps.Num(); ++Index)
+	{
+		if (Steps[Index].StartTime <= Elapsed + 0.001 && Steps[Index].StartTime >= BestStartTime)
+		{
+			BestIndex = Index;
+			BestStartTime = Steps[Index].StartTime;
+		}
+	}
+	if (BestIndex == INDEX_NONE || BestIndex == ActiveMotionStepIndex)
+	{
+		return;
+	}
+	ActiveMotionStepIndex = BestIndex;
+	const FknightExecutionMotionStep& Step = Steps[BestIndex];
+	if (Step.bFaceBoss)
+	{
+		FaceBoss(*Player, *Monster);
+	}
+	UAnimMontage* const Montage = SelectStanceMontage(*Player, Step.Montage2H, Step.Montage1H);
+	PlayMontageSafe(*Player, Montage, Step.PlayRate);
+	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: motion %d/%d (%s, rate=%.2f, t=%.2fs)"),
+		BestIndex + 1, Steps.Num(), *GetNameSafe(Montage), Step.PlayRate, Elapsed);
+}
+
+void UknightFinalUltimateExecutionComponent::AdvanceExecutionImpacts(double Elapsed)
+{
+	if (SequenceMode != EknightUltimateInteraction::Execution || !ActiveExecutionProfile || ActiveExecutionProfile->Impacts.IsEmpty())
+	{
+		return;
+	}
+	const TArray<FknightExecutionImpactEvent>& Impacts = ActiveExecutionProfile->Impacts;
+	if (TriggeredImpactFlags.Num() != Impacts.Num())
+	{
+		TriggeredImpactFlags.Init(false, Impacts.Num());
+	}
+	for (int32 Index = 0; Index < Impacts.Num(); ++Index)
+	{
+		if (TriggeredImpactFlags[Index] || Impacts[Index].TriggerTime > Elapsed + 0.001)
+		{
+			continue;
+		}
+		TriggeredImpactFlags[Index] = true;
+		const FknightExecutionImpactEvent& Event = Impacts[Index];
+		const FString Label = FString::Printf(TEXT("%s#%d"), *ActiveExecutionProfileName.ToString(), Index + 1);
+		TriggerImpactFeedback(Event.HitStop, Event.SlowMotionDilation, Event.SlowMotionSeconds, Event.ShakeIntensity,
+			Event.FlashAlpha, Event.FlashDuration, Event.Effect, Event.EffectScale, Event.SecondaryEffect,
+			Event.SecondaryEffectScale, Event.bSpawnEffectOnPlayer, Event.Sound, *Label);
+	}
 }
 
 void UknightFinalUltimateExecutionComponent::AdvanceExecutionCut(double Elapsed)
@@ -427,45 +574,29 @@ void UknightFinalUltimateExecutionComponent::HandleSequenceImpact()
 	{
 		return;
 	}
-	APawn* const Player = SequencePlayer.Get();
-	AknightMonsterCharacterBase* const Monster = SequenceBoss.Get();
 	const bool bCoreStab = SequenceMode == EknightUltimateInteraction::CoreStab;
-
-	float HitStop = 0.f;
-	float SlowDilation = 1.f;
-	float SlowSeconds = 0.f;
-	float Shake = 0.f;
-	float FlashAlpha = 0.f;
-	float FlashDuration = 0.25f;
-	UNiagaraSystem* ImpactEffect = nullptr;
-	float ImpactScale = 1.f;
-	USoundBase* ImpactSound = nullptr;
-
 	if (bCoreStab)
 	{
-		HitStop = CoreStabHitStop;
-		SlowDilation = CoreStabSlowMotionDilation;
-		SlowSeconds = CoreStabSlowMotionSeconds;
-		Shake = CoreStabShake;
-		FlashAlpha = CoreStabFlashAlpha;
-		FlashDuration = 0.22f;
-		ImpactEffect = CoreStabImpactEffect;
-		ImpactScale = CoreStabImpactEffectScale;
-		ImpactSound = CoreStabImpactSound;
+		TriggerImpactFeedback(CoreStabHitStop, CoreStabSlowMotionDilation, CoreStabSlowMotionSeconds, CoreStabShake,
+			CoreStabFlashAlpha, 0.22f, CoreStabImpactEffect, CoreStabImpactEffectScale, nullptr, 1.f, false,
+			CoreStabImpactSound, TEXT("CoreStab"));
 	}
 	else if (ActiveExecutionProfile)
 	{
-		HitStop = ActiveExecutionProfile->HitStop;
-		SlowDilation = ActiveExecutionProfile->SlowMotionDilation;
-		SlowSeconds = ActiveExecutionProfile->SlowMotionSeconds;
-		Shake = ActiveExecutionProfile->ShakeIntensity;
-		FlashAlpha = ActiveExecutionProfile->FlashAlpha;
-		FlashDuration = ActiveExecutionProfile->FlashDuration;
-		ImpactEffect = ActiveExecutionProfile->ImpactEffect;
-		ImpactScale = ActiveExecutionProfile->ImpactEffectScale;
-		ImpactSound = ActiveExecutionProfile->ImpactSound;
+		TriggerImpactFeedback(ActiveExecutionProfile->HitStop, ActiveExecutionProfile->SlowMotionDilation,
+			ActiveExecutionProfile->SlowMotionSeconds, ActiveExecutionProfile->ShakeIntensity,
+			ActiveExecutionProfile->FlashAlpha, ActiveExecutionProfile->FlashDuration,
+			ActiveExecutionProfile->ImpactEffect, ActiveExecutionProfile->ImpactEffectScale, nullptr, 1.f, false,
+			ActiveExecutionProfile->ImpactSound, *ActiveExecutionProfileName.ToString());
 	}
+}
 
+void UknightFinalUltimateExecutionComponent::TriggerImpactFeedback(float HitStop, float SlowDilation, float SlowSeconds, float Shake,
+	float FlashAlpha, float FlashDuration, UNiagaraSystem* Effect, float EffectScale, UNiagaraSystem* SecondaryEffect,
+	float SecondaryEffectScale, bool bOnPlayer, USoundBase* Sound, const TCHAR* Label)
+{
+	APawn* const Player = SequencePlayer.Get();
+	AknightMonsterCharacterBase* const Monster = SequenceBoss.Get();
 	if (HitStop > 0.f)
 	{
 		for (AActor* const Actor : { static_cast<AActor*>(Player), static_cast<AActor*>(Monster) })
@@ -496,10 +627,10 @@ void UknightFinalUltimateExecutionComponent::HandleSequenceImpact()
 	}
 	if (Monster && Player)
 	{
-		SpawnImpactFX(*Monster, *Player, ImpactEffect, ImpactScale, ImpactSound);
+		SpawnImpactFX(*Monster, *Player, Effect, EffectScale, SecondaryEffect, SecondaryEffectScale, bOnPlayer, Sound);
 	}
 	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: impact (%s, hitstop=%.2fs slow=%.2fx/%.2fs flash=%.2f)"),
-		bCoreStab ? TEXT("CoreStab") : *ActiveExecutionProfileName.ToString(), HitStop, SlowDilation, SlowSeconds, FlashAlpha);
+		Label, HitStop, SlowDilation, SlowSeconds, FlashAlpha);
 }
 
 void UknightFinalUltimateExecutionComponent::FinishSequence()
@@ -553,6 +684,8 @@ void UknightFinalUltimateExecutionComponent::CancelSequence(const TCHAR* Reason)
 	ActiveExecutionProfile = nullptr;
 	ActiveExecutionProfileName = NAME_None;
 	ActiveCutIndex = INDEX_NONE;
+	ActiveMotionStepIndex = INDEX_NONE;
+	TriggeredImpactFlags.Reset();
 	ClearPlayerProtection();
 }
 
@@ -613,7 +746,7 @@ void UknightFinalUltimateExecutionComponent::TickComponent(float DeltaTime, ELev
 	if (IsSequenceActive() && (!SequenceBoss.IsValid() || SequenceBoss->IsDead()))
 		CancelSequence(TEXT("boss gone"));
 	else if (SequenceMode == EknightUltimateInteraction::Execution)
-		AdvanceExecutionCut(GetWorld()->GetTimeSeconds() - SequenceStartTime);
+		AdvanceExecutionTimeline(GetWorld()->GetTimeSeconds() - SequenceStartTime);
 }
 
 const FknightFinalExecutionProfile& UknightFinalUltimateExecutionComponent::SelectExecutionProfile(const AknightMonsterCharacterBase& Monster,
@@ -674,22 +807,32 @@ UAnimMontage* UknightFinalUltimateExecutionComponent::SelectStanceMontage(const 
 }
 
 void UknightFinalUltimateExecutionComponent::SpawnImpactFX(const AknightMonsterCharacterBase& Monster, const APawn& Player,
-	UNiagaraSystem* Effect, float Scale, USoundBase* Sound) const
+	UNiagaraSystem* Effect, float Scale, UNiagaraSystem* SecondaryEffect, float SecondaryScale, bool bOnPlayer, USoundBase* Sound) const
 {
 	UWorld* const World = GetWorld();
-	if (!World || (!Effect && !Sound))
+	if (!World || (!Effect && !SecondaryEffect && !Sound))
 	{
 		return;
 	}
-	const USkeletalMeshComponent* const Mesh = Monster.GetMesh();
-	const FVector BossCenter = (Mesh && Mesh->IsRegistered()) ? Mesh->Bounds.Origin : Monster.GetActorLocation();
-	const FVector PlayerCenter = Player.GetActorLocation() + FVector::UpVector * 60.f;
-	const FVector ImpactLoc = FMath::Lerp(PlayerCenter, BossCenter, 0.45f);
-	const FRotator ImpactRot = (BossCenter - PlayerCenter).Rotation();
+	const FVector PlayerCenter = Player.GetActorLocation() + FVector::UpVector * 80.f;
+	const FVector BossLoc = Monster.GetActorLocation();
+	FVector ToBoss2D = BossLoc - Player.GetActorLocation();
+	ToBoss2D.Z = 0.f;
+	const float Dist2D = ToBoss2D.Size();
+	const FVector ForwardDir = Dist2D > 1.f ? (ToBoss2D / Dist2D) : Player.GetActorForwardVector().GetSafeNormal2D();
+	// 대형 보스(흑관 등)의 치켜든 날개 때문에 바운즈 중심이 공중에 뜨므로, 실제 검격이 닿는 나이트 전방 지점에 이펙트를 띄운다.
+	const FVector StrikeLoc = PlayerCenter + ForwardDir * FMath::Clamp(Dist2D * 0.35f, 120.f, 240.f);
+	const FVector ImpactLoc = bOnPlayer ? PlayerCenter : StrikeLoc;
+	const FRotator ImpactRot = ForwardDir.Rotation();
 
 	if (Effect)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, ImpactLoc, ImpactRot, FVector(Scale), true, true);
+	}
+	if (SecondaryEffect)
+	{
+		const FVector GroundLoc = FVector(ImpactLoc.X, ImpactLoc.Y, Player.GetActorLocation().Z - 60.f);
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, SecondaryEffect, GroundLoc, ImpactRot, FVector(SecondaryScale), true, true);
 	}
 	if (Sound)
 	{

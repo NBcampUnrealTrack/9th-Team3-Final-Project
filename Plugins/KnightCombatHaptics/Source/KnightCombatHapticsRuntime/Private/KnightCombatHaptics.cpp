@@ -3,15 +3,77 @@
 #include "Engine/World.h"
 #include "GameFramework/ForceFeedbackEffect.h"
 #include "GameFramework/PlayerController.h"
+#include "Misc/App.h"
 #include "Modules/ModuleManager.h"
 #include "UObject/Package.h"
-
-IMPLEMENT_MODULE(FDefaultModuleImpl, KnightCombatHapticsRuntime)
+#include <cmath>
 
 namespace
 {
 	using EPattern = EKnightHapticPattern;
 	const FName ChargeHoldTag(TEXT("KnightCombatHaptics.ChargeHold"));
+
+	// UE advances PlayTime before sampling an active effect. Back up just this new
+	// effect by the upcoming real-time step so its first output uses the authored onset.
+	void PrepareFirstSample(FActiveForceFeedbackEffect& Active, double FrameSeconds)
+	{
+		// UE wraps at exactly Duration, even for a one-shot. Start just inside the curve
+		// so an integral number of steady frames doesn't repeat the onset at the end.
+		const double Onset = FMath::Min(0.000001, static_cast<double>(Active.ForceFeedbackEffect->Duration) * 0.0001);
+		const float BeforeUpdate = static_cast<float>(FMath::Min(Onset - FrameSeconds, 0.0));
+		Active.PlayTime = std::nextafter(BeforeUpdate, 0.f);
+	}
+
+	class FKnightCombatHapticsModule final : public IModuleInterface
+	{
+	public:
+		void StartupModule() override
+		{
+			PreTick = FWorldDelegates::OnWorldPreActorTick.AddRaw(this, &FKnightCombatHapticsModule::BeforeActorTick);
+		}
+
+		void ShutdownModule() override
+		{
+			FWorldDelegates::OnWorldPreActorTick.Remove(PreTick);
+			Pending.Reset();
+		}
+
+		void TrackFirstSample(APlayerController& Controller, UForceFeedbackEffect& Effect)
+		{
+			if (Controller.ActiveForceFeedbackEffects.IsEmpty()) return;
+			FActiveForceFeedbackEffect& Active = Controller.ActiveForceFeedbackEffects.Last();
+			if (Active.ForceFeedbackEffect != &Effect) return;
+			PrepareFirstSample(Active, FApp::GetDeltaTime());
+			Pending.Add({ &Controller, &Effect });
+		}
+
+	private:
+		struct FPendingStart
+		{
+			TWeakObjectPtr<APlayerController> Controller;
+			TWeakObjectPtr<UForceFeedbackEffect> Effect;
+		};
+		TArray<FPendingStart> Pending;
+		FDelegateHandle PreTick;
+
+		void BeforeActorTick(UWorld* World, ELevelTick, float)
+		{
+			// A notify may fire after its controller has ticked. Use the actual next
+			// frame's delta, including after a hitch or pause, until UE samples it once.
+			Pending.RemoveAllSwap([World](const FPendingStart& Start)
+			{
+				APlayerController* Controller = Start.Controller.Get();
+				UForceFeedbackEffect* Effect = Start.Effect.Get();
+				if (!Controller || !Effect) return true;
+				if (Controller->GetWorld() != World) return false;
+				FActiveForceFeedbackEffect* Active = Controller->ActiveForceFeedbackEffects.FindByPredicate(
+					[Effect](const FActiveForceFeedbackEffect& Item) { return Item.ForceFeedbackEffect == Effect; });
+				if (!Active || Active->bActivatedDeviceProperties) return true;
+				PrepareFirstSample(*Active, FApp::GetDeltaTime());
+				return false;
+			}, EAllowShrinking::No);
+		}
+	};
 
 	struct FEnvelopePoint
 	{
@@ -73,6 +135,8 @@ namespace
 		return Profile && Profile->Entries.IsValidIndex(Index) ? &Profile->Entries[Index] : nullptr;
 	}
 }
+
+IMPLEMENT_MODULE(FKnightCombatHapticsModule, KnightCombatHapticsRuntime)
 
 UKnightHapticProfile::UKnightHapticProfile()
 {
@@ -214,6 +278,8 @@ void FKnightCombatHaptics::Play(APlayerController* Controller, EKnightHapticEven
 		Params.bIgnoreTimeDilation = true;
 		// Called only for the owning local player. The controller retains the effect until playback ends.
 		Controller->ClientPlayForceFeedback(Effect, Params);
+		FModuleManager::GetModuleChecked<FKnightCombatHapticsModule>(TEXT("KnightCombatHapticsRuntime"))
+			.TrackFirstSample(*Controller, *Effect);
 	}
 }
 
