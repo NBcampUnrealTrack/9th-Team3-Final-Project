@@ -57,6 +57,9 @@ struct FknightSpikeLook
 struct FknightSpikeImpact
 {
 	FVector Landing = FVector::ZeroVector;
+	bool bPlayBackSpikeHaptic = false;
+	bool bHasLandingSurface = false;
+	void ResolveLanding(const UWorld* World, const AActor* Ignore, const FVector& Location, float FallbackZ);
 	float HitRadius = 150.f;
 	/** 착탄점에서 위로 이 높이까지(낙하 경로)에 있는 대상이 맞는다. */
 	float PathHeight = 400.f;

@@ -8,6 +8,7 @@
 #include "Combat/knightCombatTypes.h"
 #include "GameFramework/Actor.h"
 #include "Interfaces/CombatInterface.h"
+#include "KnightCombatHaptics.h"
 #include "Monster/knightMonsterGuardPushComponent.h"
 #include "Monster/knightMonsterKnockback.h"
 #include "knightMonsterCrystal.generated.h"
@@ -625,7 +626,8 @@ public:
 	bool PredictThrowLanding(const FVector& Aim, const FknightThrownRockImpact& InImpact, FVector& OutStart, FVector& OutLanding) const;
 
 	/** 조준점 Aim(월드)을 지나 땅에 박힐 때까지 곧게 날아간다. 날아오며 플레이어를 들이받고, 박힐 때 Impact.Radius 안을 때린다. */
-	void Launch(AActor* Thrower, const FVector& Aim, const FknightThrownRockImpact& Impact);
+	void Launch(AActor* Thrower, const FVector& Aim, const FknightThrownRockImpact& Impact,
+		EKnightHapticEvent InLandingHaptic = EKnightHapticEvent::Count);
 
 	/** 다 뭉쳐 조준 중인가(던질 수 있는가). */
 	bool IsReadyToLaunch() const { return ThrowPhase == EThrowPhase::Aiming; }
@@ -1019,6 +1021,7 @@ private:
 	void SetPrimeBeats(float Beats);
 	FknightThrownRockForm FormSettings;
 	FknightThrownRockImpact Impact;
+	EKnightHapticEvent LandingHaptic = EKnightHapticEvent::Count;
 	TWeakObjectPtr<AActor> Thrower;
 	TWeakObjectPtr<AActor> AimTarget;
 	TSet<TWeakObjectPtr<AActor>> ThrowHitActors;

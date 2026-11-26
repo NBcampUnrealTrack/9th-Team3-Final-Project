@@ -8,6 +8,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Combat/KnightHapticsBridge.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -154,6 +155,7 @@ void UKnightTutorialEntrance::TickComponent(float Dt, ELevelTick TickType, FActo
 		if (!bRoaring)
 		{
 			bRoaring = true;
+			UKnightHapticsBridge::PlayMonsterRoar(Trainer.Get());
 			UE_LOG(Logknight, Display, TEXT("Tutorial entrance roar: walked %.1f cm"), FVector::Dist2D(Trainer->GetActorLocation(), StartPosition));
 		}
 		PlaySoundsInRange(*Roar, Previous - RoarStart, Elapsed - RoarStart);

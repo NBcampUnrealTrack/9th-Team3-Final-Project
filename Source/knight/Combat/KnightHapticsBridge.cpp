@@ -1,21 +1,33 @@
 #include "Combat/KnightHapticsBridge.h"
 
+#include "AbilitySystem/Abilities/knightGameplayAbility_BoostDash.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_HitReact.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_StanceSwitch.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "AbilitySystemComponent.h"
+#include "Animation/ActiveMontageInstanceScope.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimNotifyQueue.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "KnightCombatHaptics.h"
+#include "Engine/World.h"
+#include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterDefinition.h"
+#include "System/knightGameplayTags.h"
 #include "UObject/Package.h"
+#include "knightCharacter.h"
 
 namespace
 {
 	thread_local const FGameplayEffectContext* GuardedContext = nullptr;
+	thread_local FKnightHapticKnockdownScope* KnockdownScope = nullptr;
 
 	APlayerController* LocalController(const AActor* Actor)
 	{
@@ -68,6 +80,89 @@ FKnightHapticGuardScope::~FKnightHapticGuardScope()
 	GuardedContext = Previous;
 }
 
+FKnightHapticKnockdownScope::FKnightHapticKnockdownScope(AActor* Defender, const FGameplayEffectContext* Context)
+	: Previous(KnockdownScope), Target(Defender), EffectContext(Context)
+{
+	KnockdownScope = this;
+}
+
+FKnightHapticKnockdownScope::~FKnightHapticKnockdownScope()
+{
+	KnockdownScope = Previous;
+	if (bHasDamage && !bStartedKnockdown)
+	{
+		UKnightHapticsBridge::PlayDefense(Target.Get(), DamageInstigator.Get(), EKnightHapticEvent::Damaged);
+	}
+}
+
+FKnightHapticKnockdownScope* FKnightHapticKnockdownScope::Find(AActor* Defender, const FGameplayEffectContext* Context)
+{
+	for (FKnightHapticKnockdownScope* Scope = KnockdownScope; Context && Scope; Scope = Scope->Previous)
+	{
+		if (Scope->EffectContext == Context && Scope->Target.Get() == Defender)
+		{
+			return Scope;
+		}
+	}
+	return nullptr;
+}
+
+void FKnightHapticKnockdownScope::ConfirmMontageStarted(AActor* Defender, const FGameplayEffectContext* Context)
+{
+	if (FKnightHapticKnockdownScope* Scope = Find(Defender, Context))
+	{
+		Scope->bStartedKnockdown = true;
+	}
+}
+
+bool FKnightHapticKnockdownScope::DeferDamage(AActor* Defender, AActor* Instigator, const FGameplayEffectContext* Context)
+{
+	if (FKnightHapticKnockdownScope* Scope = Find(Defender, Context))
+	{
+		Scope->bHasDamage = true;
+		Scope->DamageInstigator = Instigator;
+		return true;
+	}
+	return false;
+}
+
+void UKnightHapticsBridge::PlayKnightGroundContact(USkeletalMeshComponent* Mesh, UAnimSequenceBase* Animation,
+	const FAnimNotifyEventReference& Reference, EKnightHapticEvent Event)
+{
+	AknightCharacter* Knight = Mesh ? Cast<AknightCharacter>(Mesh->GetOwner()) : nullptr;
+	if (!Knight || Knight->GetMesh() != Mesh || !Knight->IsLocallyControlled()) return;
+
+	const UAbilitySystemComponent* ASC = Knight->GetAbilitySystemComponent();
+	const UGameplayAbility* Ability = ASC ? ASC->GetAnimatingAbility() : nullptr;
+	const UAnimMontage* Montage = Cast<UAnimMontage>(Animation);
+	if (!Montage || !Ability || !Ability->IsActive() || ASC->GetCurrentMontage() != Montage ||
+		ASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead)) return;
+
+	const bool bRoll = Event == EKnightHapticEvent::KnightRoll && Ability->IsA<UknightGameplayAbility_BoostDash>() &&
+		ASC->HasMatchingGameplayTag(knightGameplayTags::State_Rolling);
+	const bool bKnockdown = Event == EKnightHapticEvent::KnightKnockdown && Ability->IsA<UknightGameplayAbility_HitReact>() &&
+		ASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown);
+	if (!bRoll && !bKnockdown) return;
+
+	// An interrupted instance can leave a queued notify after the same montage has restarted.
+	UAnimInstance* Anim = Mesh->GetAnimInstance();
+	const FAnimMontageInstance* Instance = Anim ? Anim->GetActiveInstanceForMontage(Montage) : nullptr;
+	const auto* Source = Reference.GetContextData<UE::Anim::FAnimNotifyMontageInstanceContext>();
+	if (!Instance || !Instance->IsPlaying() || !Source || Source->MontageInstanceID != Instance->GetInstanceID()) return;
+
+	const UCharacterMovementComponent* Movement = Knight->GetCharacterMovement();
+	if (!Movement || !Movement->IsMovingOnGround()) return;
+	FFindFloorResult Floor;
+	Movement->FindFloor(Knight->GetActorLocation(), Floor, false);
+	if (!Floor.IsWalkableFloor() || Floor.GetDistanceToFloor() > UCharacterMovementComponent::MAX_FLOOR_DIST) return;
+
+	UKnightHapticsBridge* Bridge = Knight->FindComponentByClass<UKnightHapticsBridge>();
+	if (!Bridge || (Bridge->LastContactAnim.Get() == Anim && Bridge->LastContactInstance == Source->MontageInstanceID)) return;
+	Bridge->LastContactAnim = Anim;
+	Bridge->LastContactInstance = Source->MontageInstanceID;
+	PlayDefense(Knight, nullptr, Event);
+}
+
 void UKnightHapticsBridge::BindDamageSource(UknightCoreAttributeSet& Core)
 {
 	BoundCore = &Core;
@@ -92,7 +187,10 @@ void UKnightHapticsBridge::OnDamage(AActor* Instigator, AActor* Causer, const FG
 	{
 		return;
 	}
-	PlayDefense(GetOwner(), Instigator, EKnightHapticEvent::Damaged);
+	if (NewHealth <= 0.f || !FKnightHapticKnockdownScope::DeferDamage(GetOwner(), Instigator, Spec->GetContext().Get()))
+	{
+		PlayDefense(GetOwner(), Instigator, EKnightHapticEvent::Damaged);
+	}
 }
 
 void UKnightHapticsBridge::PlayDefense(AActor* Defender, const AActor* Attacker, EKnightHapticEvent Event)
@@ -101,6 +199,43 @@ void UKnightHapticsBridge::PlayDefense(AActor* Defender, const AActor* Attacker,
 	if (PC && !UknightCombatLibrary::IsShowcaseActor(Defender) && !UknightCombatLibrary::IsShowcaseActor(Attacker))
 	{
 		FKnightCombatHaptics::Play(PC, Event);
+	}
+}
+
+void UKnightHapticsBridge::PlayWorldEvent(const UObject* Source, EKnightHapticEvent Event)
+{
+	UWorld* World = IsValid(Source) ? Source->GetWorld() : nullptr;
+	if (!World || !World->IsGameWorld() || World->GetNetMode() == NM_DedicatedServer ||
+		Event >= EKnightHapticEvent::Count || UknightCombatLibrary::IsShowcaseActor(Source))
+	{
+		return;
+	}
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		APlayerController* PC = It->Get();
+		if (PC && PC->IsLocalPlayerController())
+		{
+			FKnightCombatHaptics::Play(PC, Event);
+		}
+	}
+}
+
+void UKnightHapticsBridge::PlayMonsterRoar(const AActor* Monster)
+{
+	const AknightMonsterCharacterBase* Character = Cast<AknightMonsterCharacterBase>(Monster);
+	const UknightMonsterDefinition* Definition = Character ? Character->GetMonsterDefinition() : nullptr;
+	if (!Definition) return;
+
+	using E = EKnightHapticEvent;
+	static const TMap<FName, E> Roars = {
+		{TEXT("/Game/Knight/Creatures/Janyeol/Data/DA_Janyeol"), E::JanyeolRoar},
+		{TEXT("/Game/Knight/Creatures/Janhyang/Data/DA_Janhyang"), E::JanhyangRoar},
+		{TEXT("/Game/Knight/Creatures/Heukgwan/Data/DA_Heukgwan"), E::HeukgwanRoar},
+		{TEXT("/Game/Knight/Creatures/Minotaur/Data/DA_Minotaur"), E::MinotaurRoar}
+	};
+	if (const E* Event = Roars.Find(Definition->GetOutermost()->GetFName()))
+	{
+		PlayWorldEvent(Monster, *Event);
 	}
 }
 

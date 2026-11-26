@@ -12,7 +12,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKnightCombatHapticEnvelopesTest, "Knight.Comba
 bool FKnightCombatHapticEnvelopesTest::RunTest(const FString& Parameters)
 {
 	const UKnightHapticProfile* Defaults = GetDefault<UKnightHapticProfile>();
-	TestEqual(TEXT("31 authored combat events"), static_cast<int32>(EKnightHapticEvent::Count), 31);
+	TestEqual(TEXT("47 authored combat events"), static_cast<int32>(EKnightHapticEvent::Count), 47);
 	if (!TestEqual(TEXT("One default per event"), Defaults->Entries.Num(), static_cast<int32>(EKnightHapticEvent::Count))) return false;
 
 	for (int32 Index = 0; Index < Defaults->Entries.Num(); ++Index)
@@ -43,7 +43,17 @@ bool FKnightCombatHapticEnvelopesTest::RunTest(const FString& Parameters)
 				bInRange &= FMath::IsFinite(Value) && Value >= 0.f && Value <= Settings.Strength + UE_SMALL_NUMBER;
 			}
 			TestTrue(ChannelName + TEXT(" produces bounded motor output"), bInRange && Peak > 0.f);
-			TestNearlyEqual(ChannelName + TEXT(" stops at the end"), Curve->Eval(Effect->Duration), 0.f);
+			if (FKnightCombatHaptics::IsChargeHold(Event))
+			{
+				const float Start = Curve->Eval(0.f);
+				const float End = Curve->Eval(Effect->Duration);
+				TestTrue(ChannelName + TEXT(" builds to full strength"), Start > 0.f && End > Start);
+				TestNearlyEqual(ChannelName + TEXT(" builds evenly with charge time"), Curve->Eval(.5f * Effect->Duration), .5f * (Start + End));
+			}
+			else
+			{
+				TestNearlyEqual(ChannelName + TEXT(" stops at the end"), Curve->Eval(Effect->Duration), 0.f);
+			}
 		}
 	}
 
@@ -67,7 +77,17 @@ bool FKnightCombatHapticEnvelopesTest::RunTest(const FString& Parameters)
 
 	Charge.MinStrength = 0.f;
 	TestNull(TEXT("An uncharged release can be muted"), FKnightCombatHaptics::MakeEffect(nullptr, Charge, EKnightHapticEvent::Charge1H, 0.f));
+	for (EKnightHapticEvent Hold : { EKnightHapticEvent::ChargeHold1H, EKnightHapticEvent::ChargeHold2H })
+	{
+		const UForceFeedbackEffect* Effect = FKnightCombatHaptics::MakeEffect(nullptr, Charge, Hold);
+		if (!TestNotNull(TEXT("An initially silent charge can grow"), Effect)) continue;
+		const int32 MainMotor = Hold == EKnightHapticEvent::ChargeHold1H ? 1 : 0;
+		const FRichCurve* Curve = Effect->ChannelDetails[MainMotor].Curve.GetRichCurveConst();
+		TestNearlyEqual(TEXT("Starts at the authored minimum"), Curve->Eval(0.f), Charge.MinStrength);
+		TestNearlyEqual(TEXT("Reaches the authored maximum"), Curve->Eval(Effect->Duration), Charge.Strength);
+	}
 	Charge.Strength = 0.f;
+	TestNull(TEXT("Zero strength mutes a hold"), FKnightCombatHaptics::MakeEffect(nullptr, Charge, EKnightHapticEvent::ChargeHold1H));
 	TestNull(TEXT("Zero strength mutes an event"), FKnightCombatHaptics::MakeEffect(nullptr, Charge, EKnightHapticEvent::Guarded));
 	Charge.Strength = .8f;
 	Charge.Duration = 0.f;

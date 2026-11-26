@@ -14,6 +14,7 @@
 #include "Monster/knightMonsterMovementComponent.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "System/knightGameplayTags.h"
+#include "UObject/Package.h"
 #include "knight.h"
 
 namespace knightRockThrow
@@ -429,7 +430,7 @@ bool UknightGameplayAbility_MonsterRockThrow::ThrowBarrage(AknightMonsterCharact
 		StopRockWarning(GetWorld(), Shot.WarningId);
 		if (AknightMonsterCrystal* const Thrown = Shot.Rock.Get())
 		{
-			Shot.bLaunched = LaunchRock(Monster, *Thrown, Shot.Aim);
+			Shot.bLaunched = LaunchRock(Monster, *Thrown, Shot.Aim, *this);
 			if (Shot.bLaunched)
 			{
 				UE_LOG(LogknightAI, Log, TEXT("%s: barrage launches %s toward predicted landing %s."), *Monster.GetName(),
@@ -553,14 +554,14 @@ void UknightGameplayAbility_MonsterRockThrow::Throw()
 	StopRockWarning(GetWorld(), FlashWarningId);
 	AknightMonsterCrystal* const Thrown = Rock.Get();
 	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
-	if (Thrown && Monster && LaunchRock(*Monster, *Thrown, AimPoint))
+	if (Thrown && Monster && LaunchRock(*Monster, *Thrown, AimPoint, *this))
 	{
 		UE_LOG(LogknightAI, Log, TEXT("%s: %s launches %s at %s."), *GetNameSafe(Monster), *GetName(), *Thrown->GetName(), *AimPoint.ToCompactString());
 	}
 }
 
 bool UknightGameplayAbility_MonsterRockThrow::LaunchRock(AknightMonsterCharacterBase& Monster, AknightMonsterCrystal& Thrown,
-	const FVector& Aim) const
+	const FVector& Aim, const UGameplayAbility& SourceAbility) const
 {
 	if (!Thrown.IsReadyToLaunch())
 	{
@@ -569,7 +570,20 @@ bool UknightGameplayAbility_MonsterRockThrow::LaunchRock(AknightMonsterCharacter
 		Thrown.Crumble();
 		return false;
 	}
-	Thrown.Launch(&Monster, Aim, Impact);
+	// WindLeapRock uses the ordinary throw's class defaults. Identify the attack that launched this rock.
+	static const FName RockThrowPackage(TEXT("/Game/Knight/Creatures/Heukgwan/Abilities/GA_Heukgwan_RockThrow"));
+	static const FName WindLeapRockPackage(TEXT("/Game/Knight/Creatures/Heukgwan/Abilities/GA_Heukgwan_WindLeapRock"));
+	const FName SourcePackage = SourceAbility.GetClass()->GetOutermost()->GetFName();
+	EKnightHapticEvent LandingHaptic = EKnightHapticEvent::Count;
+	if (SourcePackage == RockThrowPackage)
+	{
+		LandingHaptic = EKnightHapticEvent::HeukgwanRockThrow;
+	}
+	else if (SourcePackage == WindLeapRockPackage)
+	{
+		LandingHaptic = EKnightHapticEvent::HeukgwanWindLeapRock;
+	}
+	Thrown.Launch(&Monster, Aim, Impact, LandingHaptic);
 	if (LaunchSound)
 	{
 		UGameplayStatics::PlaySoundAtLocation(&Thrown, LaunchSound, Thrown.GetActorLocation());

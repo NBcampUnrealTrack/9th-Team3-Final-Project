@@ -538,6 +538,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	const UknightCoreAttributeSet* const TargetCore = TargetASC->GetSet<UknightCoreAttributeSet>();
 	const float PoiseBeforeHit = TargetCore ? TargetCore->GetPoise() : 0.f;
 	const bool bWasKnockedDown = TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown);
+	FKnightHapticKnockdownScope KnockdownHaptics(Target, !bGuarding && !bWasKnockedDown ? Context.Get() : nullptr);
 	// End the pre-hit local slow before the effect can trigger poise-break hit stop.
 	if (Feedback) Feedback->ResolvePredictedMeleeContact(Target, true, SourceAbility);
 	// 예측 슬로가 걸린 타격은 맞은 부위가 예측과 달라도(앞다리 1.5배를 노렸는데 머리 1.0배) 그로기가 나게 그로기 피해를 채운다.

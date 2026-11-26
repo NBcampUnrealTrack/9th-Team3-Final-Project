@@ -9,6 +9,7 @@
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_TrueDamage.h"
 #include "Combat/knightCombatTypes.h"
+#include "Combat/KnightHapticsBridge.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Camera/CameraShakeBase.h"
@@ -708,6 +709,8 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::Blast()
 			continue;
 		}
 		Spec.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_Damage, Damage);
+		const bool bCanKnockDown = bBlastKnockdown && !TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown);
+		FKnightHapticKnockdownScope KnockdownHaptics(Pawn, bCanKnockDown ? Context.Get() : nullptr);
 		SourceASC->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetASC);
 		if (bBlastKnockdown && !TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead))
 		{
@@ -715,6 +718,7 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::Blast()
 			Payload.EventTag = knightCombat::Event_KnockedDown;
 			Payload.Instigator = Avatar;
 			Payload.Target = Pawn;
+			Payload.ContextHandle = Context;
 			TargetASC->HandleGameplayEvent(Payload.EventTag, &Payload);
 		}
 		UE_LOG(LogknightAI, Log, TEXT("%s: crystal absorb blast hit %s for %.0f of max health %.0f (power %.0f%%, %d crystals broken)."),

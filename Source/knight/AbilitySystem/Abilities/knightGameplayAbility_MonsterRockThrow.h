@@ -42,7 +42,8 @@ public:
 	bool CanFormRock(const AknightMonsterCharacterBase& Monster) const;
 	AknightMonsterCrystal* FormRock(AknightMonsterCharacterBase& Monster, const FVector& Center) const;
 	FVector FlashRock(const AknightMonsterCharacterBase& Monster, AknightMonsterCrystal& Formed, int32& WarningId) const;
-	bool LaunchRock(AknightMonsterCharacterBase& Monster, AknightMonsterCrystal& Thrown, const FVector& Aim) const;
+	bool LaunchRock(AknightMonsterCharacterBase& Monster, AknightMonsterCrystal& Thrown, const FVector& Aim,
+		const UGameplayAbility& SourceAbility) const;
 	static void StopRockWarning(UWorld* World, int32& WarningId);
 	float GetFlashTime() const { return FlashTime; }
 
