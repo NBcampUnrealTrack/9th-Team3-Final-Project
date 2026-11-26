@@ -103,8 +103,16 @@ def short_tail(steps):
     return steps
 
 
-def motion(name, steps, key="", both=True, tags=()):
-    return dict(name=name, steps=short_tail(steps), key=key, both=both, tags=list(tags))
+def motion(name, steps, key="", both=True, tags=(), one_handed_only=False):
+    """both=False면 양손만, one_handed_only=True면 한손만 세운다."""
+    return dict(name=name, steps=short_tail(steps), key=key, both=both and not one_handed_only, tags=list(tags),
+                one_handed_only=one_handed_only)
+
+
+def release_candidate(n, anim):
+    """한손 차지 해방 후보 비교(#970): HeavyAttack의 OneHandedChargeReleaseVariants n번째를 쓰는 한손 나이트(풀차지)."""
+    return motion("해방 후보 %s" % anim, [press(S, 2.3), release(S, 3.2)], tags=["ChargeReleaseVariant=%d" % n],
+                  one_handed_only=True)
 
 
 GUARD_KEY = "{InputTag.Guard} 누른 채로 맞으면"
@@ -130,6 +138,9 @@ ROWS = [
         motion("풀차지", [press(S, 2.3), release(S, 2.6)]),
         motion("대쉬 공격", [move(1, 0, 1.2, run=True, keep=True), tap(P), stop(), wait(2.2)]),
     ], GROUP),
+    # 한손 차지 해방 후보(#970): 지금 한손 풀차지(양손 해방 모션)는 '공격' 줄에 있다.
+    ("한손 해방 후보", [release_candidate(0, "01"), release_candidate(1, "02"), release_candidate(2, "03"),
+                       release_candidate(3, "04 (양손 해방 + 한손 왼팔)")], 800.0),
     # 공격한 쪽은 맨 뒤에 숨겨 둔 전용 잔열이지만, 감독이 정면에서 친 것으로 넣어 나이트는 모두 앞(플레이어 쪽)을 본다.
     ("방어", [
         motion("가드 (막기)", [press(G, 0.4), hit(30.0, 1.2), release(G, 1.0)], key=GUARD_KEY),
@@ -188,13 +199,14 @@ def entry_text(title, key, x, y, yaw, one_handed, steps, gap=LOOP_GAP, tags=()):
 entries, signs = [], []
 dummy_y = []  # 공격 줄 '짧은 차지' 나이트들의 Y
 for r, (row_name, motions, group) in enumerate(ROWS):
-    widths = [(PAIR if m["both"] else 0.0) for m in motions]
+    widths = [(PAIR if m["both"] else 0.0) for m in motions]  # 한 자세만 세우는 동작은 폭 0
     total = sum(widths) + group * (len(motions) - 1)
     y = -total * 0.5
     x = r * ROW + 400.0
     signs.append('(Text="%s",Offset=(X=%f,Y=%f,Z=420.000000))' % (row_name, x, y - 650.0))
     for m, w in zip(motions, widths):
-        for k, one_handed in enumerate([True, False] if m["both"] else [False]):
+        stances = [True] if m.get("one_handed_only") else ([True, False] if m["both"] else [False])
+        for k, one_handed in enumerate(stances):
             stance = "한손" if one_handed else "양손"
             gap = DEFENSE_LOOP_GAP if row_name == "방어" else LOOP_GAP
             entries.append(entry_text("%s %s" % (stance, m["name"]), m["key"], x, y + k * PAIR, 180.0, one_handed, m["steps"],

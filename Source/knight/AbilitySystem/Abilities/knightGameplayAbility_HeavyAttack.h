@@ -201,6 +201,24 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Charge")
 	TObjectPtr<UAnimMontage> ChargeReleaseMontage;
 
+	/** 한손 스탠스 차지 시작·반복 몽타주(한손으로 칼을 든 채 모으기). 비우면 ChargeStartMontage·ChargeLoopMontage를 같이 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge")
+	TObjectPtr<UAnimMontage> OneHandedChargeStartMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge")
+	TObjectPtr<UAnimMontage> OneHandedChargeLoopMontage;
+
+	/** 한손 스탠스 해방 몽타주. 비우면 ChargeReleaseMontage(양손 모션)를 두 스탠스가 같이 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge")
+	TObjectPtr<UAnimMontage> OneHandedChargeReleaseMontage;
+
+	/**
+	 * 한손 해방 후보(비교용). 모션 전시 맵의 한손 나이트에 액터 태그 'ChargeReleaseVariant=N'이 붙어 있으면 N번째를 쓴다.
+	 * 게임 캐릭터에는 이 태그가 없어서 영향이 없다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge")
+	TArray<TObjectPtr<UAnimMontage>> OneHandedChargeReleaseVariants;
+
 	/** Hits during the start / loop montages. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge")
 	FknightMeleeHitParams LoopHitParams;
@@ -671,6 +689,13 @@ private:
 	TWeakObjectPtr<UMaterialInterface> AppliedSuperArmorOverlay;
 	/** 비락온 해방 돌진 거리 때문에 루트 모션 이동 배율을 바꿨는지(끝날 때 1로 되돌림). */
 	bool bReleaseRootMotionScaled = false;
+	/** 이번 해방에 쓰는 몽타주(스탠스·전시 후보에 따라 PickReleaseMontage가 고름). */
+	UPROPERTY(Transient)
+	TObjectPtr<UAnimMontage> ActiveReleaseMontage;
+	/** 스탠스에 맞는 해방 몽타주: 한손이면 (전시 후보 →) OneHandedChargeReleaseMontage → ChargeReleaseMontage. */
+	UAnimMontage* PickReleaseMontage() const;
+	/** 지금 한손 스탠스면 OneHanded(비어 있지 않을 때), 아니면 TwoHanded. 차지 시작·반복에 쓴다. */
+	UAnimMontage* PickStanceMontage(UAnimMontage* TwoHanded, UAnimMontage* OneHanded) const;
 	float ReleaseSuperArmorEndPosition = 0.f;
 	double LastChargeStaminaTime = 0.0;
 	float ChargeStaminaSpent = 0.f;

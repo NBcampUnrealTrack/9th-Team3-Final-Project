@@ -4,19 +4,28 @@
 #include "AbilitySystem/Effects/knightGameplayEffect_Damage.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/knightAnimNotifyState_MonsterNiagara.h"
 #include "Combat/knightCombatLibrary.h"
+#include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Engine/AssetManager.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "EngineUtils.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterCrystal.h"
 #include "Monster/knightMonsterCrystalSubsystem.h"
 #include "Monster/knightMonsterDebug.h"
 #include "NavigationSystem.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
+#include "NiagaraComponent.h"
+#include "NiagaraEmitterHandle.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "knight.h"
 
@@ -26,6 +35,48 @@ constexpr int32 PillarCount = 5;
 constexpr float HalfSweep = 100.f;
 constexpr float SweepSeconds = 1.6f;
 constexpr float SpearRadius = 45.f;
+
+const TCHAR* const HeukgwanFX = TEXT("/Game/Knight/Creatures/Heukgwan/VFX/Systems/");
+const TCHAR* const HeukgwanSound = TEXT("/Game/Knight/Creatures/Heukgwan/Sounds/");
+
+FSoftObjectPath AssetIn(const TCHAR* Folder, const TCHAR* Name)
+{
+	return FSoftObjectPath(FString::Printf(TEXT("%s%s.%s"), Folder, Name, Name));
+}
+
+FknightCollapseEffect MakeEffect(const FSoftObjectPath& Path, float Scale = 1.f, TArray<FName> Emitters = {}, TMap<FName, float> Floats = {},
+    float Height = 0.f)
+{
+	FknightCollapseEffect Effect;
+	Effect.System = Path;
+	Effect.Scale = Scale;
+	Effect.Height = Height;
+	Effect.OnlyEmitters = MoveTemp(Emitters);
+	Effect.FloatParameters = MoveTemp(Floats);
+	return Effect;
+}
+
+// Spawned inactive so the chosen emitters and inputs are set before the first frame.
+UNiagaraComponent* StartEffect(UNiagaraComponent* Component, const FknightCollapseEffect& Effect)
+{
+	if (!Component)
+	{
+		return nullptr;
+	}
+	if (!Effect.OnlyEmitters.IsEmpty())
+	{
+		for (const FNiagaraEmitterHandle& Handle : Effect.System->GetEmitterHandles())
+		{
+			Component->SetEmitterEnable(Handle.GetName(), Effect.OnlyEmitters.Contains(Handle.GetName()));
+		}
+	}
+	for (const TPair<FName, float>& Input : Effect.FloatParameters)
+	{
+		Component->SetVariableFloat(Input.Key, Input.Value);
+	}
+	Component->Activate(true);
+	return Component;
+}
 } // namespace
 
 UknightGameplayAbility_HeukgwanCrystalCollapse::UknightGameplayAbility_HeukgwanCrystalCollapse(const FObjectInitializer& Initializer)
@@ -41,6 +92,299 @@ UknightGameplayAbility_HeukgwanCrystalCollapse::UknightGameplayAbility_HeukgwanC
 	AbsorbMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Montages/AM_Heukgwan_CrystalAbsorb.AM_Heukgwan_CrystalAbsorb"));
 	BlinkMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Montages/AM_Heukgwan_BlinkBack.AM_Heukgwan_BlinkBack"));
 	StaggerMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Montages/AM_Heukgwan_Hit.AM_Heukgwan_Hit"));
+
+	// 지금은 기존 흑관 에셋과 새 범위 공격 팩을 빌려 쓴다. 전용 에셋이 생기면 값만 바꾼다.
+	const FSoftObjectPath CrystalFlower(TEXT("/Game/External/__AoeVFX/NS/NS_AOE_CrystalFlower.NS_AOE_CrystalFlower"));
+	AbsorbCrystalEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_RockRelease")));
+	// Same telegraph a crystal shows before it regrows, so the player reads it as "a rock is coming up here".
+	PillarWarningEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BlinkDepart")), 1.3f);
+	// The destination usually sits behind a pillar; shards gather at the height Heukgwan appears so the mark clears the cover.
+	BlinkWarningEffects.Add(MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_UltCharge")), 1.f, {}, {}, 650.f));
+	BlinkWarningEffects.Add(MakeEffect(CrystalFlower, 1.f, {TEXT("Fog")}));
+	BlinkDepartEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BlinkDepart")));
+	BlinkArriveEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BlinkSmoke")));
+	BlinkTrailEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BlinkTrail")));
+	// The finale breathes black flame whether or not Heukgwan is enraged.
+	BreathChargeEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BreathCharge_Rage")));
+	BreathChargeRageEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BreathCharge_Rage")));
+	BreathSprayEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BreathSprayLong_Rage")));
+	BreathSprayRageEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BreathSprayLong_Rage")));
+	PillarCrackEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_RockDust")));
+	PillarBreakEffect = MakeEffect(CrystalFlower, 1.f, {TEXT("FinalRock"), TEXT("FinalFog")}, {{TEXT("User._AoeVfxDuration"), .25f}});
+	SpearWarningEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_RockForm")), .5f);
+	SpearEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_Fireball_Rage")));
+	SpearImpactEffect = MakeEffect(FSoftObjectPath(TEXT("/Game/SlashTrail_SoftTofu/Niagara/Dark/NS_Hit_Dark_Once.NS_Hit_Dark_Once")));
+	SpearReflectEffect = MakeEffect(FSoftObjectPath(TEXT("/Game/SlashTrail_SoftTofu/Niagara/Dark/NS_Hit_Dark_Once.NS_Hit_Dark_Once")));
+	BlastChargeEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_UltCharge")));
+	BlastEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_UltBlast")));
+
+	AbsorbLoopSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Absorb_Loop"));
+	PillarWarningSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Rock_Scrape"));
+	PillarRiseSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Rock_Embed"));
+	BlinkArriveSound = AssetIn(HeukgwanSound, TEXT("SC_Heukgwan_Ult_WingFlap"));
+	BreathChargeSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Ult_Charge"));
+	BreathSound = AssetIn(HeukgwanSound, TEXT("SC_Heukgwan_Breath_Shot"));
+	PillarCrackSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Crystal_Deflect"));
+	PillarBreakSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_WeakPoint_Break"));
+	SpearFlySound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Rock_Fly"));
+	SpearImpactSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Rock_Embed"));
+	SpearReflectSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Crystal_Deflect"));
+	BlastRiseSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Crystal_Detonate_Warn"));
+	BlastSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Global_Blast"));
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec)
+{
+	Super::OnGiveAbility(ActorInfo, Spec);
+	if (HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+	// The finale starts on the killing blow; load its presentation ahead so nothing pops in late.
+	TArray<FSoftObjectPath> Paths;
+	TArray<const FknightCollapseEffect*> All = {&AbsorbCrystalEffect, &PillarWarningEffect, &BlinkDepartEffect, &BlinkArriveEffect, &BlinkTrailEffect,
+		&BreathChargeEffect, &BreathChargeRageEffect, &BreathSprayEffect, &BreathSprayRageEffect, &PillarCrackEffect, &PillarBreakEffect,
+		&SpearWarningEffect, &SpearEffect, &SpearImpactEffect, &SpearReflectEffect, &BlastChargeEffect, &BlastEffect, &CollapseEffect};
+	for (const FknightCollapseEffect& Effect : BlinkWarningEffects)
+	{
+		All.Add(&Effect);
+	}
+	for (const FknightCollapseEffect* Effect : All)
+	{
+		if (!Effect->System.IsNull()) Paths.AddUnique(Effect->System.ToSoftObjectPath());
+	}
+	for (const TSoftObjectPtr<USoundBase>* Sound : {&AbsorbLoopSound, &PillarWarningSound, &PillarRiseSound, &BlinkWarningSound, &BlinkArriveSound,
+		     &BreathChargeSound, &BreathSound, &PillarCrackSound, &PillarBreakSound, &SpearWarningSound, &SpearFlySound, &SpearImpactSound,
+		     &SpearReflectSound, &BlastRiseSound, &BlastSound, &CollapseSound})
+	{
+		if (!Sound->IsNull()) Paths.AddUnique(Sound->ToSoftObjectPath());
+	}
+	for (const FSoftObjectPath& Asset : {PillarClass.ToSoftObjectPath(), AbsorbMontage.ToSoftObjectPath(), BlinkMontage.ToSoftObjectPath(),
+		     StaggerMontage.ToSoftObjectPath()})
+	{
+		if (!Asset.IsNull()) Paths.AddUnique(Asset);
+	}
+	if (!Paths.IsEmpty())
+	{
+		Preload = UAssetManager::GetStreamableManager().RequestAsyncLoad(MoveTemp(Paths));
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::OnRemoveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec)
+{
+	if (Preload.IsValid()) Preload->ReleaseHandle();
+	Preload.Reset();
+	Super::OnRemoveAbility(ActorInfo, Spec);
+}
+
+UNiagaraComponent* UknightGameplayAbility_HeukgwanCrystalCollapse::SpawnEffect(const FknightCollapseEffect& Effect, const FVector& Location,
+    const FRotator& Rotation)
+{
+	UNiagaraSystem* const System = Effect.System.LoadSynchronous();
+	if (!System || !GetWorld()) return nullptr;
+	UNiagaraComponent* const Component = StartEffect(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System,
+		Location + FVector(0.f, 0.f, Effect.Height), Rotation,
+		FVector(Effect.Scale), true, false, ENCPoolMethod::None, false), Effect);
+	if (Component)
+	{
+		Effects.RemoveAll([](const TWeakObjectPtr<UNiagaraComponent>& Old) { return !Old.IsValid(); });
+		Effects.Add(Component);
+	}
+	return Component;
+}
+
+UNiagaraComponent* UknightGameplayAbility_HeukgwanCrystalCollapse::SpawnEffectAttached(const FknightCollapseEffect& Effect, FName Socket)
+{
+	UNiagaraSystem* const System = Effect.System.LoadSynchronous();
+	USkeletalMeshComponent* const Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr;
+	if (!System || !Mesh) return nullptr;
+	UNiagaraComponent* const Component = StartEffect(UNiagaraFunctionLibrary::SpawnSystemAttached(System, Mesh, Socket, FVector::ZeroVector,
+		FRotator::ZeroRotator, FVector(Effect.Scale), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None, false, false), Effect);
+	if (Component) Effects.Add(Component);
+	return Component;
+}
+
+UAudioComponent* UknightGameplayAbility_HeukgwanCrystalCollapse::PlaySound(const TSoftObjectPtr<USoundBase>& Sound, const FVector& Location)
+{
+	USoundBase* const Asset = Sound.LoadSynchronous();
+	UAudioComponent* const Audio = Asset ? UGameplayStatics::SpawnSoundAtLocation(this, Asset, Location) : nullptr;
+	if (Audio) Sounds.Add(Audio);
+	return Audio;
+}
+
+UAudioComponent* UknightGameplayAbility_HeukgwanCrystalCollapse::PlaySoundAttached(const TSoftObjectPtr<USoundBase>& Sound, USceneComponent* Parent, FName Socket)
+{
+	USoundBase* const Asset = Sound.LoadSynchronous();
+	UAudioComponent* const Audio = Asset && Parent ? UGameplayStatics::SpawnSoundAttached(Asset, Parent, Socket) : nullptr;
+	if (Audio) Sounds.Add(Audio);
+	return Audio;
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::StopEffect(TWeakObjectPtr<UNiagaraComponent>& Effect)
+{
+	if (UNiagaraComponent* const Component = Effect.Get())
+	{
+		Component->DeactivateImmediate();
+	}
+	Effect.Reset();
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::StopSound(TWeakObjectPtr<UAudioComponent>& Sound) const
+{
+	if (UAudioComponent* const Audio = Sound.Get())
+	{
+		Audio->FadeOut(SoundFadeOutTime, 0.f);
+	}
+	Sound.Reset();
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::OnStageEntered()
+{
+	if (!Boss.IsValid())
+	{
+		return;
+	}
+	USkeletalMeshComponent* const Mesh = Boss->GetMesh();
+	const FVector Feet = Boss->GetActorLocation() - FVector(0.f, 0.f, Boss->GetSimpleCollisionHalfHeight());
+	static const FName ChestSocket(TEXT("chest"));
+	switch (Stage)
+	{
+	case EknightCrystalCollapseStage::Absorb:
+		Loop = PlaySoundAttached(AbsorbLoopSound, Mesh, ChestSocket);
+		break;
+	case EknightCrystalCollapseStage::PillarWarning:
+		StopSound(Loop);
+		for (const FVector& At : PillarLocations)
+		{
+			SpawnEffect(PillarWarningEffect, At);
+		}
+		PlaySound(PillarWarningSound, Layout);
+		break;
+	case EknightCrystalCollapseStage::Rise:
+		PlaySound(PillarRiseSound, Layout);
+		break;
+	case EknightCrystalCollapseStage::BlinkWarning:
+		// A blocked blink announces again; only the latest destination keeps its marker.
+		for (TWeakObjectPtr<UNiagaraComponent>& Mark : BlinkMarks)
+		{
+			StopEffect(Mark);
+		}
+		BlinkMarks.Reset();
+		for (const FknightCollapseEffect& Effect : BlinkWarningEffects)
+		{
+			BlinkMarks.Add(SpawnEffect(Effect, BlinkDestination));
+		}
+		PlaySound(BlinkWarningSound, BlinkDestination);
+		break;
+	case EknightCrystalCollapseStage::BreathReady:
+		bRageBreath = UknightAnimNotifyState_MonsterNiagara::IsOwnerEnraged(Boss.Get());
+		Charge = SpawnEffectAttached(bRageBreath ? BreathChargeRageEffect : BreathChargeEffect, BreathSocket);
+		PlaySoundAttached(BreathChargeSound, Mesh, BreathSocket);
+		break;
+	case EknightCrystalCollapseStage::Sweep:
+		StopEffect(Charge);
+		SprayCountdown = 0.f;
+		PlaySoundAttached(BreathSound, Mesh, BreathSocket);
+		break;
+	case EknightCrystalCollapseStage::SpearWarning:
+		Charge = SpawnEffectAttached(SpearWarningEffect, ChestSocket);
+		PlaySoundAttached(SpearWarningSound, Mesh, ChestSocket);
+		break;
+	case EknightCrystalCollapseStage::Spear:
+		StopEffect(Charge);
+		Spear = SpawnEffect(SpearEffect, SpearPosition, (SpearBend - SpearStart).Rotation());
+		Loop = PlaySoundAttached(SpearFlySound, Spear.Get());
+		break;
+	case EknightCrystalCollapseStage::Reflected:
+		SpawnEffect(SpearReflectEffect, SpearPosition);
+		PlaySound(SpearReflectSound, SpearPosition);
+		break;
+	case EknightCrystalCollapseStage::BlastWarning:
+		Charge = SpawnEffectAttached(BlastChargeEffect, ChestSocket);
+		PlaySound(BlastRiseSound, Center);
+		break;
+	case EknightCrystalCollapseStage::Blast:
+		StopEffect(Charge);
+		bBlasted = true;
+		SpawnEffect(BlastEffect, Feet);
+		PlaySound(BlastSound, Feet);
+		break;
+	case EknightCrystalCollapseStage::Collapse:
+		SpawnEffect(CollapseEffect, Feet);
+		PlaySoundAttached(CollapseSound, Mesh, ChestSocket);
+		break;
+	default:
+		break;
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::SpawnBlinkTrail(const FVector& FromFeet, const FVector& ToFeet)
+{
+	// Same path as the regular blink: from body height at departure up to where Heukgwan reappears.
+	const FVector Start = FromFeet + FVector(0.f, 0.f, 450.f);
+	const FVector End = ToFeet + FVector(0.f, 0.f, 650.f);
+	const int32 Segments = FMath::Max(1, FMath::RoundToInt(FVector::Dist(Start, End) / BlinkTrailSpacing));
+	for (int32 Index = 0; Index < Segments; ++Index)
+	{
+		SpawnEffect(BlinkTrailEffect, FMath::Lerp(Start, End, (Index + .5f) / Segments), (End - Start).Rotation());
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::SprayBreath(float Delta)
+{
+	USkeletalMeshComponent* const Mesh = Boss->GetMesh();
+	SprayCountdown -= Delta;
+	while (SprayCountdown <= 0.f)
+	{
+		SprayCountdown += BreathSprayInterval;
+		// Detached bursts keep flying the way they left, so the sweep leaves a visible trail of fire.
+		const FTransform Socket = Mesh->DoesSocketExist(BreathSocket) ? Mesh->GetSocketTransform(BreathSocket) : Mesh->GetComponentTransform();
+		const FTransform Burst = FTransform(BreathSprayRotation) * Socket;
+		if (UNiagaraComponent* const Component = SpawnEffect(bRageBreath ? BreathSprayRageEffect : BreathSprayEffect, Burst.GetLocation(), Burst.Rotator()))
+		{
+			Component->SetWorldScale3D(Mesh->GetComponentScale() * (bRageBreath ? BreathSprayRageEffect : BreathSprayEffect).Scale);
+		}
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::BreakPillar(AknightMonsterCrystal& Rock)
+{
+	SpawnEffect(PillarBreakEffect, Rock.GetActorLocation());
+	PlaySound(PillarBreakSound, Rock.GetActorLocation());
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::ImpactSpear(const FVector& At)
+{
+	StopEffect(Spear);
+	StopSound(Loop);
+	SpawnEffect(SpearImpactEffect, At);
+	PlaySound(SpearImpactSound, At);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::StopPresentation()
+{
+	// After the blast the remaining smoke and sound belong to the ending; any other exit (raid lost, boss removed) cuts everything.
+	StopEffect(Charge);
+	StopEffect(Spear);
+	for (TWeakObjectPtr<UNiagaraComponent>& Mark : BlinkMarks)
+	{
+		StopEffect(Mark);
+	}
+	StopSound(Loop);
+	if (!bBlasted)
+	{
+		for (TWeakObjectPtr<UNiagaraComponent>& Effect : Effects)
+		{
+			StopEffect(Effect);
+		}
+		for (TWeakObjectPtr<UAudioComponent>& Sound : Sounds)
+		{
+			StopSound(Sound);
+		}
+	}
+	Effects.Reset();
+	Sounds.Reset();
+	BlinkMarks.Reset();
 }
 
 APawn* UknightGameplayAbility_HeukgwanCrystalCollapse::Target() const
@@ -99,6 +443,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ActivateAbility(FGameplayAb
 		return;
 	}
 	SweepNumber = SpearNumber = BlinkRetries = 0;
+	bBlasted = false;
 	Boss->GetCharacterMovement()->StopMovementImmediately();
 	Playing = AbsorbMontage.LoadSynchronous();
 	Boss->PlayAnimMontage(Playing);
@@ -110,6 +455,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ActivateAbility(FGameplayAb
 		{
 			continue;
 		}
+		SpawnEffect(AbsorbCrystalEffect, Rock->GetActorLocation());
 		Rock->SetCollapseAbsorbed(true);
 		Absorbed.Add(Rock);
 	}
@@ -122,6 +468,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::SetStage(EknightCrystalColl
 {
 	Age = 0.f;
 	Stage = Next;
+	OnStageEntered();
 	OnStageChanged.Broadcast(Stage);
 }
 
@@ -293,6 +640,8 @@ bool UknightGameplayAbility_HeukgwanCrystalCollapse::WarnBlink(bool bToCenter)
 void UknightGameplayAbility_HeukgwanCrystalCollapse::Blink()
 {
 	const FRotator Facing = ((bCenterBlink && Target() ? Target()->GetActorLocation() : Layout) - BlinkDestination).GetSafeNormal2D().Rotation();
+	const FVector FromFeet = Boss->GetActorLocation() - FVector(0.f, 0.f, Boss->GetSimpleCollisionHalfHeight());
+	const bool bMoves = FVector::DistSquared2D(FromFeet, BlinkDestination) > 4.f;
 	if (FVector::DistSquared2D(Boss->GetActorLocation(), BlinkDestination) > 4.f &&
 	    !UknightGameplayAbility_MonsterBlinkBack::BlinkToGround(*Boss, BlinkDestination, Facing))
 	{
@@ -306,6 +655,18 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Blink()
 		return;
 	}
 	BlinkRetries = 0;
+	for (TWeakObjectPtr<UNiagaraComponent>& Mark : BlinkMarks)
+	{
+		StopEffect(Mark);
+	}
+	BlinkMarks.Reset();
+	if (bMoves)
+	{
+		SpawnEffect(BlinkDepartEffect, FromFeet, Facing);
+		SpawnBlinkTrail(FromFeet, BlinkDestination);
+		SpawnEffect(BlinkArriveEffect, BlinkDestination + FVector(0.f, 0.f, BlinkArriveHeight), Facing);
+		PlaySoundAttached(BlinkArriveSound, Boss->GetMesh(), TEXT("spine_02"));
+	}
 	if (bCenterBlink)
 	{
 		for (auto& Rock : Pillars)
@@ -396,6 +757,11 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Sweep(float Before)
 		Contacts.Add(Hero);
 		if (auto* Rock = CoverFor(*Hero))
 		{
+			if (!Blocked.Contains(Rock))
+			{
+				SpawnEffect(PillarCrackEffect, Rock->GetActorLocation());
+				PlaySound(PillarCrackSound, Rock->GetActorLocation());
+			}
 			Blocked.Add(Rock);
 		}
 		else
@@ -413,6 +779,10 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Sweep(float Before)
 		if (Rock.IsValid())
 		{
 			Rock->BlockCollapseSweep();
+			if (Rock.IsValid() && Rock->GetCollapseBlocksLeft() == 0)
+			{
+				BreakPillar(*Rock);
+			}
 		}
 	}
 	if (SweepNumber == 1)
@@ -513,6 +883,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::AdvanceSpear()
 			}
 			else
 			{
+				ImpactSpear(Contact.Location);
 				AfterSpear();
 			}
 			return;
@@ -520,12 +891,18 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::AdvanceSpear()
 		const auto* Component = Contact.GetComponent();
 		if (Component && Component->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block)
 		{
+			ImpactSpear(Contact.Location);
 			AfterSpear();
 			return;
 		}
 	}
+	if (Spear.IsValid())
+	{
+		Spear->SetWorldLocationAndRotation(SpearPosition, (SpearPosition - Previous).Rotation());
+	}
 	if (Age >= SpearTime)
 	{
+		ImpactSpear(SpearPosition);
 		AfterSpear();
 	}
 }
@@ -555,6 +932,15 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::BeginBlast()
 		if (Player && !CoverFor(*Player))
 		{
 			Hit(*Player, 24.f, false, Boss->GetActorLocation());
+		}
+	}
+	// The overload consumes the pillars that sheltered the player.
+	for (auto& Rock : Pillars)
+	{
+		if (Rock.IsValid() && Rock->IsCover())
+		{
+			BreakPillar(*Rock);
+			Rock->Crumble();
 		}
 	}
 }
@@ -646,6 +1032,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Step()
 		}
 		break;
 	case EknightCrystalCollapseStage::Sweep:
+		SprayBreath(Delta);
 		Sweep(Before);
 		break;
 	case EknightCrystalCollapseStage::SpearWarning:
@@ -659,8 +1046,13 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Step()
 		break;
 	case EknightCrystalCollapseStage::Reflected:
 		SpearPosition = FMath::Lerp(ReturnStart, Chest(), FMath::Min(Age / .4f, 1.f));
+		if (Spear.IsValid())
+		{
+			Spear->SetWorldLocationAndRotation(SpearPosition, (Chest() - ReturnStart).Rotation());
+		}
 		if (Age >= .4f)
 		{
+			ImpactSpear(SpearPosition);
 			Playing = StaggerMontage.LoadSynchronous();
 			Boss->PlayAnimMontage(Playing);
 			SetStage(EknightCrystalCollapseStage::Stagger);
@@ -724,6 +1116,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::EndAbility(FGameplayAbility
 	{
 		World->GetTimerManager().ClearTimer(Clock);
 	}
+	StopPresentation();
 	if (Boss.IsValid() && Playing)
 	{
 		Boss->StopAnimMontage(Playing);
