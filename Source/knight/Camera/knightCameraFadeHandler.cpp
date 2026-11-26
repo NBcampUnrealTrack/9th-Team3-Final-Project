@@ -22,6 +22,7 @@ UknightCameraFadeHandler::UknightCameraFadeHandler()
 	FadeObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_PhysicsBody));
 	FadeObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldDynamic));
 	FadeObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldStatic));
+	FadeObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_Destructible));
 	MonsterBlockObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_PhysicsBody));
 }
 
@@ -162,7 +163,7 @@ void UknightCameraFadeHandler::GatherOccluders(const AActor* ViewOwner, const FV
 			Candidates.Add(Hit.GetComponent());
 		}
 	}
-	// 카메라 근처 겹침은 몬스터·태그 소품만(카메라 옆에 있을 뿐 가리지 않는 바위까지 흐려지던 문제).
+	// 카메라 근처 겹침은 몬스터·태그 소품, 그리고 카메라를 통과시키는 엄폐물(결정 기둥 등)만 처리한다.
 	if (CameraProximityRadius > 0.f)
 	{
 		TArray<FOverlapResult> Overlaps;
@@ -171,8 +172,12 @@ void UknightCameraFadeHandler::GatherOccluders(const AActor* ViewOwner, const FV
 		{
 			UPrimitiveComponent* const Component = Overlap.GetComponent();
 			const AActor* const Actor = Component ? Component->GetOwner() : nullptr;
+			const bool bCameraPassThroughStatic = Component
+				&& Component->GetCollisionResponseToChannel(ECC_Camera) == ECR_Ignore
+				&& IsPassThroughOccluder(Component, ViewOwner);
 			if (Actor && ((bFadeTargetableActors && Cast<ITargetableInterface>(Actor))
-				|| (!FadeTag.IsNone() && (Actor->ActorHasTag(FadeTag) || Component->ComponentHasTag(FadeTag)))))
+				|| (!FadeTag.IsNone() && (Actor->ActorHasTag(FadeTag) || Component->ComponentHasTag(FadeTag)))
+				|| bCameraPassThroughStatic))
 			{
 				Candidates.Add(Component);
 			}
@@ -375,8 +380,10 @@ bool UknightCameraFadeHandler::IsPassThroughOccluder(const UPrimitiveComponent* 
 		}
 	}
 	// 나이트를 감싸고 있는 메시(터널·통로·방의 껍데기 조각)는 뚫지 않는다. 뚫으면 껍데기 밖(맵 밖)이 보인다.
-	// 바위는 나이트가 그 바운드 박스 안에 들어가 있지 않으므로 이 조건에 걸리지 않는다.
-	if (bBlockEnclosingMeshes && ViewOwner && Bounds.GetBox().IsInside(ViewOwner->GetActorLocation()))
+	// 단, 카메라 채널(ECC_Camera)을 무시하는 엄폐물(흑관 결정 기둥 등)은 카메라를 당길 수 없으므로
+	// 기사가 바운드 박스 모서리에 바짝 붙어 엄폐하더라도 반투명 페이드 대상으로 허용한다.
+	const bool bBlocksCamera = Mesh->GetCollisionResponseToChannel(ECC_Camera) == ECR_Block;
+	if (bBlockEnclosingMeshes && bBlocksCamera && ViewOwner && Bounds.GetBox().IsInside(ViewOwner->GetActorLocation()))
 	{
 		return false;
 	}

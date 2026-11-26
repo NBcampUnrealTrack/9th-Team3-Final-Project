@@ -70,12 +70,13 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	// 잔열 3회차 노심 꿰뚫기 처형 3컷: 측면 2샷 진입 → 반대편 로우 임팩트 클로즈업 → 식어가는 전신 와이드.
 	JanyeolExecution.Duration = 2.4f;
 	JanyeolExecution.ImpactDelay = 0.8f;
+	JanyeolExecution.MontagePlayRate = 0.72f;
 	JanyeolExecution.HitStop = 0.14f;
 	JanyeolExecution.SlowMotionDilation = 0.35f;
 	JanyeolExecution.SlowMotionSeconds = 0.45f;
 	JanyeolExecution.ShakeIntensity = 1.0f;
-	JanyeolExecution.FlashAlpha = 0.55f;
-	JanyeolExecution.FlashDuration = 0.35f;
+	JanyeolExecution.FlashAlpha = 0.4f;
+	JanyeolExecution.FlashDuration = 0.26f;
 	JanyeolExecution.Cuts = {
 		MakeCut(0.f, MakeDefaultShot(62.f, 1.7f, 0.15f, -0.1f, 54.f, 0.25f, 0.18f, 0.3f, true, 0.45f, 0.12f)),
 		MakeCut(0.75f, MakeDefaultShot(-42.f, 1.25f, 0.05f, -0.1f, 46.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.15f)),
@@ -84,31 +85,33 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 
 	// 잔향 처형 3컷: 수면 로우앵글 진입 → 반대편 임팩트 클로즈업 → 꺾인 날개·수면 하이 와이드.
 	JanhyangExecution.Duration = 2.5f;
-	JanhyangExecution.ImpactDelay = 0.9f;
+	JanhyangExecution.ImpactDelay = 0.7f;
+	JanhyangExecution.MontagePlayRate = 0.65f;
 	JanhyangExecution.HitStop = 0.14f;
 	JanhyangExecution.SlowMotionDilation = 0.32f;
 	JanhyangExecution.SlowMotionSeconds = 0.45f;
 	JanhyangExecution.ShakeIntensity = 1.0f;
-	JanhyangExecution.FlashAlpha = 0.55f;
-	JanhyangExecution.FlashDuration = 0.35f;
+	JanhyangExecution.FlashAlpha = 0.4f;
+	JanhyangExecution.FlashDuration = 0.26f;
 	JanhyangExecution.Cuts = {
 		MakeCut(0.f, MakeDefaultShot(-58.f, 1.5f, -0.05f, -0.1f, 52.f, 0.25f, 0.2f, 0.3f, true, 0.5f, 0.14f)),
-		MakeCut(0.85f, MakeDefaultShot(48.f, 1.15f, 0.15f, -0.05f, 44.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.12f)),
-		MakeCut(1.65f, MakeDefaultShot(-25.f, 2.1f, 0.65f, -0.15f, 58.f, 0.35f, 0.f, 0.4f, true, 0.25f, -0.06f))
+		MakeCut(0.65f, MakeDefaultShot(48.f, 1.15f, 0.15f, -0.05f, 44.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.12f)),
+		MakeCut(1.55f, MakeDefaultShot(-25.f, 2.1f, 0.65f, -0.15f, 58.f, 0.35f, 0.f, 0.4f, true, 0.25f, -0.06f))
 	};
 
 	// 흑관 처형 3컷: 쓰러진 거체의 날개·앞발 가림을 피하는 플레이어 축 3/4 진입 → 반대편 어깨선 임팩트 → 붕괴 전신 와이드.
 	HeukgwanExecution.Duration = 2.6f;
-	HeukgwanExecution.ImpactDelay = 0.95f;
+	HeukgwanExecution.ImpactDelay = 0.93f;
+	HeukgwanExecution.MontagePlayRate = 0.88f;
 	HeukgwanExecution.HitStop = 0.16f;
 	HeukgwanExecution.SlowMotionDilation = 0.3f;
 	HeukgwanExecution.SlowMotionSeconds = 0.5f;
 	HeukgwanExecution.ShakeIntensity = 1.2f;
-	HeukgwanExecution.FlashAlpha = 0.65f;
-	HeukgwanExecution.FlashDuration = 0.4f;
+	HeukgwanExecution.FlashAlpha = 0.42f;
+	HeukgwanExecution.FlashDuration = 0.28f;
 	HeukgwanExecution.Cuts = {
 		MakeCut(0.f, MakeDefaultShot(30.f, 2.15f, -0.22f, -0.42f, 60.f, 0.25f, 0.22f, 0.3f, true, 0.4f, 0.1f)),
-		MakeCut(0.9f, MakeDefaultShot(-22.f, 2.05f, -0.18f, -0.45f, 56.f, 0.2f, 0.f, 0.3f, true, 0.42f, 0.14f)),
+		MakeCut(0.88f, MakeDefaultShot(-22.f, 2.05f, -0.18f, -0.45f, 56.f, 0.2f, 0.f, 0.3f, true, 0.42f, 0.14f)),
 		MakeCut(1.75f, MakeDefaultShot(22.f, 2.55f, 0.08f, -0.35f, 64.f, 0.35f, 0.f, 0.4f, true, 0.25f, -0.08f))
 	};
 
