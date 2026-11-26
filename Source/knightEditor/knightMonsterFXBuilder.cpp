@@ -3951,3 +3951,136 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildScaleChipSystem(const FString& Pac
 	Emitter->PostEditChange();
 	return Finish(System, false);
 }
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildRoarWaveSystem(const FString& PackagePath, UMaterialInterface* AirMaterial,
+	UMaterialInterface* HazeMaterial, UMaterialInterface* DustMaterial, float Reach, float OwnerScale, float RingRate, bool bGround)
+{
+	using namespace knightMonsterFX;
+	if (!AirMaterial)
+	{
+		return nullptr;
+	}
+	// AirMaterial의 고리는 스프라이트 반 크기의 0.8 자리에 있다: 고리 반지름 = 크기 x 0.4.
+	const float RingLife = bGround ? 0.9f : 0.7f;
+	const float EndSize = bGround ? Reach / 0.4f : Reach * 0.8f;
+	// 굴절은 약하게: 머리 고리는 몸에 겹쳐 흑관 모습이 일그러지지 않을 만큼만, 바닥 고리는 바닥 무늬가 살짝 흔들릴 만큼만.
+	const float Peak = bGround ? 0.45f : 0.25f;
+	FSpriteLayer Rings{ TEXT("Rings"), AirMaterial, RingRate, {RingLife * 0.9f, RingLife}, {300.f, 300.f}, {360.f, 360.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.08f, Peak}, {0.6f, Peak * 0.6f}, {1.f, 0.f} }, { {0.f, 0.3f}, {1.f, EndSize / 330.f} },
+		ENiagaraSpriteAlignment::Unaligned, 2 };
+	Rings.bUseVelocity = true;
+	Rings.SpawnRadius = 5.f;
+	Rings.bFaceUp = bGround;
+	// 바닥 고리는 바닥에 붙어 있고, 머리 고리는 포효 방향(로컬 +X)으로 조금 밀려 나간다.
+	Rings.VelocityMax = bGround ? FVector3f::ZeroVector : FVector3f(Reach * 0.3f, 0.f, 0.f);
+	Rings.VelocityMin = Rings.VelocityMax;
+	Rings.SpawnOffset = bGround ? FVector3f(0.f, 0.f, 30.f) : FVector3f::ZeroVector;
+
+	TArray<FSpriteLayer> Layers;
+	if (bGround)
+	{
+		// 발밑에서 바깥으로 밀려 나가는 낮은 흙먼지 자락.
+		FSpriteLayer Dust{ TEXT("Dust"), DustMaterial, 70.f, {1.f, 1.5f}, {300.f, 300.f}, {600.f, 600.f}, {0.f, 0.f}, 0.f, 30.f, 1.6f, 120.f, 0.003f,
+			{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.1f, 0.35f}, {0.6f, 0.18f}, {1.f, 0.f} }, { {0.f, 0.5f}, {1.f, 2.2f} },
+			ENiagaraSpriteAlignment::Unaligned, 1 };
+		Dust.RingRadius = FVector2f(Reach * 0.15f, Reach * 0.3f);
+		Dust.PointSpeed = FVector2f(Reach * 0.9f, Reach * 1.5f);
+		Dust.PointOrigin = FVector3f(0.f, 0.f, 0.f);
+		Dust.SpawnOffset = FVector3f(0.f, 0.f, 80.f);
+		// 바닥에서 일어난 흙이라 바닥 색에 가깝게 밝다(어두우면 멀리서 검은 연기 뭉치로 보인다).
+		Dust.Tint = FLinearColor(0.66f, 0.6f, 0.62f);
+		Layers = { Dust, Rings };
+	}
+	else
+	{
+		// 입에서 번지는 공기 일렁임(굴절만 함). 겹칠수록 비싸서 적게 내고 크기로 덮는다.
+		FSpriteLayer Haze{ TEXT("Haze"), HazeMaterial, 8.f, {0.6f, 0.9f}, {300.f, 300.f}, {460.f, 460.f}, {0.4f, 0.8f}, 0.5f, 0.f, 1.f, 0.f, 0.f,
+			{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.15f, 0.5f}, {0.6f, 0.35f}, {1.f, 0.f} }, { {0.f, 0.5f}, {1.f, 3.2f} },
+			ENiagaraSpriteAlignment::Unaligned, 0 };
+		Haze.SpawnRadius = 40.f;
+		Layers = { Haze, Rings };
+	}
+	const float Side = Reach * 1.2f + 600.f;
+	const float Speed = Reach / RingLife;
+	return bGround
+		? BuildLayeredSystem(PackagePath, Layers, Speed, OwnerScale, FVector(-Side, -Side, -300.f), FVector(Side, Side, 1200.f))
+		: BuildLayeredSystem(PackagePath, Layers, Speed, OwnerScale, FVector(-Side), FVector(Reach * 1.5f + 600.f, Side, Side));
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildEnrageBodySystem(const FString& PackagePath, UMaterialInterface* FlameMaterial,
+	UMaterialInterface* EmberMaterial, UMaterialInterface* HazeMaterial, float BodyRadius, float OwnerScale, bool bBurst)
+{
+	using namespace knightMonsterFX;
+	if (!FlameMaterial)
+	{
+		return nullptr;
+	}
+	// 소켓 축과 상관없게 몸 둘레 구 껍질에서 생기고, 바깥으로 밀리거나 월드 위로 오른다.
+	const FVector2f Shell(BodyRadius * 0.45f, BodyRadius);
+	TArray<FSpriteLayer> Layers;
+	if (bBurst)
+	{
+		// 몸에서 바깥으로 한 번 터져 나가는 검은 불.
+		FSpriteLayer Flame{ TEXT("Flame"), FlameMaterial, 420.f, {0.7f, 1.1f}, {320.f, 320.f}, {560.f, 560.f}, {0.f, 0.f}, 0.f, 260.f, 2.6f, 200.f, 0.003f,
+			{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.06f, 0.9f}, {0.5f, 0.6f}, {1.f, 0.f} }, { {0.f, 0.5f}, {0.3f, 1.f}, {1.f, 1.9f} },
+			ENiagaraSpriteAlignment::Unaligned, 2 };
+		Flame.RingRadius = Shell;
+		Flame.bShell = true;
+		Flame.PointSpeed = FVector2f(1100.f, 2000.f);
+		Flame.OnceDuration = 0.15f;
+
+		// 사방으로 튀었다 떠오르는 불티.
+		FSpriteLayer Embers{ TEXT("Embers"), EmberMaterial, 900.f, {0.9f, 1.7f}, {14.f, 40.f}, {26.f, 80.f}, {0.f, 0.f}, 0.f, 380.f, 1.6f, 260.f, 0.003f,
+			{ {0.f, 1.4f}, {1.f, 0.7f} }, { {0.f, 0.f}, {0.04f, 1.f}, {0.7f, 0.9f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
+			ENiagaraSpriteAlignment::VelocityAligned, 3 };
+		Embers.RingRadius = Shell;
+		Embers.bShell = true;
+		Embers.PointSpeed = FVector2f(1600.f, 3400.f);
+		Embers.OnceDuration = 0.15f;
+
+		// 함께 밀려 나가는 공기 일렁임.
+		FSpriteLayer Haze{ TEXT("Haze"), HazeMaterial, 160.f, {0.6f, 0.9f}, {420.f, 420.f}, {700.f, 700.f}, {0.f, 0.f}, 0.f, 0.f, 2.f, 0.f, 0.f,
+			{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.1f, 1.f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 2.2f} },
+			ENiagaraSpriteAlignment::Unaligned, 0 };
+		Haze.RingRadius = Shell;
+		Haze.bShell = true;
+		Haze.PointSpeed = FVector2f(1300.f, 2200.f);
+		Haze.OnceDuration = 0.15f;
+		Layers = { Haze, Flame, Embers };
+	}
+	else
+	{
+		// 몸에서 천천히 피어올라 흩어지는 옅은 검은 불결.
+		FSpriteLayer Wisps{ TEXT("Wisps"), FlameMaterial, 16.f, {1.2f, 1.8f}, {240.f, 240.f}, {420.f, 420.f}, {0.f, 0.f}, 0.f, 160.f, 0.8f, 120.f, 0.004f,
+			{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.25f, 0.5f}, {0.7f, 0.3f}, {1.f, 0.f} }, { {0.f, 0.5f}, {0.4f, 1.f}, {1.f, 1.7f} },
+			ENiagaraSpriteAlignment::Unaligned, 1 };
+		Wisps.RingRadius = Shell;
+		Wisps.bShell = true;
+		Wisps.bUseVelocity = true;
+		Wisps.VelocityMin = FVector3f(-50.f, -50.f, 40.f);
+		Wisps.VelocityMax = FVector3f(50.f, 50.f, 160.f);
+
+		// 몸에서 떨어져 나와 떠오르는 불티.
+		FSpriteLayer Embers{ TEXT("Embers"), EmberMaterial, 70.f, {1.4f, 2.4f}, {8.f, 20.f}, {16.f, 44.f}, {0.f, 0.f}, 0.f, 220.f, 0.6f, 220.f, 0.003f,
+			{ {0.f, 1.3f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.08f, 1.f}, {0.7f, 0.8f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.5f} },
+			ENiagaraSpriteAlignment::VelocityAligned, 2 };
+		Embers.RingRadius = Shell;
+		Embers.bShell = true;
+		Embers.bUseVelocity = true;
+		Embers.VelocityMin = FVector3f(-80.f, -80.f, 60.f);
+		Embers.VelocityMax = FVector3f(80.f, 80.f, 260.f);
+
+		// 몸 위로 오르는 열기 일렁임.
+		FSpriteLayer Haze{ TEXT("Haze"), HazeMaterial, 7.f, {1.2f, 1.6f}, {380.f, 380.f}, {560.f, 560.f}, {0.f, 0.f}, 0.f, 120.f, 0.f, 100.f, 0.004f,
+			{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.25f, 0.8f}, {0.7f, 0.5f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 1.6f} },
+			ENiagaraSpriteAlignment::Unaligned, 0 };
+		Haze.RingRadius = FVector2f(BodyRadius * 0.2f, BodyRadius * 0.7f);
+		Haze.bShell = true;
+		Haze.bUseVelocity = true;
+		Haze.VelocityMin = FVector3f(-30.f, -30.f, 150.f);
+		Haze.VelocityMax = FVector3f(30.f, 30.f, 320.f);
+		Layers = { Haze, Wisps, Embers };
+	}
+	const float Margin = BodyRadius + (bBurst ? 3500.f : 1500.f);
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, OwnerScale, FVector(-Margin), FVector(Margin, Margin, Margin + 1000.f), bBurst ? 0.15f : 0.f);
+}

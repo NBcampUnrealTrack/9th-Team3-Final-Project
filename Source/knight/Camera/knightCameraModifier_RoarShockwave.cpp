@@ -20,6 +20,7 @@ void UknightCameraModifier_RoarShockwave::StartRoar(USceneComponent* Source, FNa
 	RoarSocket = Socket;
 	bRoaring = true;
 	bPulsing = true;
+	RoarStrength = 1.f;
 	RoarWiggle = 0.f;
 	RoarTint = 0.f;
 	RoarPull = 0.f;
@@ -49,6 +50,14 @@ void UknightCameraModifier_RoarShockwave::SetRoarStyle(const USceneComponent* So
 			RoarTint = FMath::Min(Tint, 1.f);
 			RoarTintColor = TintColor;
 		}
+	}
+}
+
+void UknightCameraModifier_RoarShockwave::SetRoarStrength(const USceneComponent* Source, float Strength)
+{
+	if (bRoaring && RoarSource.Get() == Source)
+	{
+		RoarStrength = FMath::Max(0.f, Strength);
 	}
 }
 
@@ -112,7 +121,7 @@ void UknightCameraModifier_RoarShockwave::SendPulse()
 	{
 		Pulses.RemoveAt(0);
 	}
-	Pulses.Add({ 0.f, FMath::Pow(PulseDecay, static_cast<float>(PulsesSent)) });
+	Pulses.Add({ 0.f, RoarStrength * FMath::Pow(PulseDecay, static_cast<float>(PulsesSent)) });
 	++PulsesSent;
 }
 
@@ -236,7 +245,7 @@ bool UknightCameraModifier_RoarShockwave::ModifyCamera(float DeltaTime, FMinimal
 
 		// Shake follows the newest strong ring, with a low rumble kept on for the rest of the roar.
 		ShakeTime += DeltaTime;
-		const float ShakeAngle = Shake * 0.6f * Scale * FMath::Max(Strongest, Envelope * 0.25f);
+		const float ShakeAngle = Shake * 0.6f * Scale * FMath::Max(Strongest, Envelope * 0.25f * RoarStrength);
 		InOutPOV.Rotation.Pitch += ShakeAngle * FMath::PerlinNoise1D(ShakeTime * 15.f);
 		InOutPOV.Rotation.Yaw += ShakeAngle * 0.8f * FMath::PerlinNoise1D(ShakeTime * 15.f + 37.1f);
 
@@ -269,7 +278,7 @@ bool UknightCameraModifier_RoarShockwave::ModifyCamera(float DeltaTime, FMinimal
 			const float BlurFade = BurstAge >= 0.f ? FMath::Square(FMath::Max(0.f, 1.f - 2.f * BurstAge / BurstLifetime)) : 0.f;
 			MaterialInstance->SetVectorParameterValue(TEXT("Burst"), FLinearColor(BurstCenter.X, BurstCenter.Y, BurstAge, BurstPower));
 			MaterialInstance->SetVectorParameterValue(TEXT("BurstLook"), FLinearColor(BurstSpeed, BurstLifetime, BurstWidth, BurstDistortion));
-			MaterialInstance->SetVectorParameterValue(TEXT("Look1"), FLinearColor(Jitter * Scale, PulseLifetime, bPulsing ? Envelope : 0.f, BurstBlur * BurstPower * BlurFade));
+			MaterialInstance->SetVectorParameterValue(TEXT("Look1"), FLinearColor(Jitter * Scale * RoarStrength, PulseLifetime, bPulsing ? Envelope : 0.f, BurstBlur * BurstPower * BlurFade));
 
 			const float TintEase = TintLevel * TintLevel * (3.f - 2.f * TintLevel);
 			MaterialInstance->SetVectorParameterValue(TEXT("Tint"), FLinearColor(RoarTintColor.R, RoarTintColor.G, RoarTintColor.B, RoarTint * TintEase));
