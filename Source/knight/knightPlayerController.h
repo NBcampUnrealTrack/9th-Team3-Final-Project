@@ -131,6 +131,7 @@ protected:
 private:
 	void ResetBossEntranceInput();
 	TSet<FKey> EntranceConsumedKeys;
-	TOptional<double> EntranceEscapePressedAt;
+	FKey EntranceSkipKey;
+	TOptional<double> EntranceSkipPressedAt;
 	bool bBossEntranceInputBlocked = false;
 };

@@ -42,6 +42,7 @@ public:
 	UWidget* GetFocusButton() const;
 	FKnightQuestLaunchRequested OnLaunchRequested;
 	FKnightQuestSelectionChanged OnSelectionChanged;
+	FSimpleMulticastDelegate OnPanelReady;
 
 protected:
 	friend class UknightOperationMapCheckCommandlet;

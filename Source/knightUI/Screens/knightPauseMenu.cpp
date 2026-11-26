@@ -1,4 +1,5 @@
 #include "Screens/knightPauseMenu.h"
+#include "Input/KnightMenuHints.h"
 
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
@@ -46,6 +47,7 @@ void UknightPauseMenu::Resume()
 void UknightPauseMenu::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	KnightMenuHints::ReplaceLabel(*this, TEXT("Txt_Hint"), {{{KnightMenuHints::Pause}, NSLOCTEXT("knightUI","ResumeHint","계속하기")}});
 	Btn_Resume->OnClicked().AddUObject(this, &ThisClass::Resume);
 	Btn_Settings->OnClicked().AddUObject(this, &ThisClass::HandleSettingsClicked);
 	Btn_Abandon->OnClicked().AddUObject(this, &ThisClass::HandleAbandonClicked);
@@ -55,7 +57,7 @@ void UknightPauseMenu::NativeOnActivated()
 {
 	Super::NativeOnActivated();
 	bSettingsOpen = false;
-	bFocusSettingsOnReturn = false;
+	ReturnFocus.Reset();
 	SetIsEnabled(true);
 	SetVisibility(ESlateVisibility::Visible);
 
@@ -121,14 +123,14 @@ UWidget* UknightPauseMenu::NativeGetDesiredFocusTarget() const
 		const auto* PC = Cast<AknightPlayerController>(GetOwningPlayer());
 		return PC ? PC->GetOpenSettingsWidget() : nullptr;
 	}
-	return bFocusSettingsOnReturn ? Btn_Settings.Get() : Btn_Resume.Get();
+	return ReturnFocus.IsValid() ? ReturnFocus.Get() : Btn_Resume.Get();
 }
 
 FReply UknightPauseMenu::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (bSettingsOpen) return FReply::Handled();
 	// Caught here rather than by the controller's Esc binding, which only sees Esc when no widget handles it.
-	if (InKeyEvent.GetKey() == EKeys::Escape)
+	if (KnightMenuHints::Pause.Matches(InKeyEvent.GetKey()) || InKeyEvent.GetKey() == KnightMenuHints::Back.Gamepad)
 	{
 		if (InKeyEvent.IsRepeat()) return FReply::Handled();
 		if (ResumeSound)
@@ -176,7 +178,7 @@ void UknightPauseMenu::HandleSettingsClosed()
 	SettingsClosedHandle.Reset();
 	if (!bSettingsOpen || !IsActivated()) return;
 	bSettingsOpen = false;
-	bFocusSettingsOnReturn = true;
+	ReturnFocus = Btn_Settings;
 	WidgetTree->RootWidget->SetVisibility(ContentVisibilityBeforeSettings);
 	SetRenderOpacity(1.f);
 	SetIsEnabled(true);
@@ -212,6 +214,7 @@ void UknightPauseMenu::HandleAbandonAnswered(EknightConfirmResult Result)
 {
 	if (Result != EknightConfirmResult::Confirmed)
 	{
+		ReturnFocus = Btn_Abandon;
 		Btn_Abandon->SetFocus();
 		return;
 	}

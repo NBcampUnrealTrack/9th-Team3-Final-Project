@@ -1,9 +1,16 @@
 #include "Widgets/knightSettingRow.h"
+#include "Input/KnightMenuHints.h"
 
 #include "CommonTextBlock.h"
 #include "Components/Button.h"
 #include "Components/Slider.h"
 #include "InputCoreTypes.h"
+#include "Input/knightInputGlyph.h"
+#include "Input/knightInputPromptDevice.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Engine/LocalPlayer.h"
 #include "Kismet/GameplayStatics.h"
 
 #define LOCTEXT_NAMESPACE "knightUI"
@@ -38,6 +45,18 @@ void UknightSettingRow::NativeOnInitialized()
 
 void UknightSettingRow::Setup(const FKnightSettingItem& InItem)
 {
+	if (InItem.Type == EKnightSettingControl::Key && Txt_Value && !BindingGlyph)
+	{
+		UPanelWidget* Parent = Txt_Value->GetParent();
+		const int32 Index = Parent->GetChildIndex(Txt_Value);
+		UPanelSlot* Template = Txt_Value->Slot;
+		Parent->RemoveChildAt(Index);
+		auto* Content = WidgetTree->ConstructWidget<UOverlay>();
+		Parent->InsertChildAt(Index, Content, Template);
+		Content->AddChildToOverlay(Txt_Value)->SetHorizontalAlignment(HAlign_Center);
+		BindingGlyph = WidgetTree->ConstructWidget<UknightInputGlyph>();
+		Content->AddChildToOverlay(BindingGlyph)->SetHorizontalAlignment(HAlign_Center);
+	}
 	SetButtonText(InItem.Label);
 	SetToolTipText(InItem.Description);
 	if (Txt_Label) Txt_Label->SetToolTipText(InItem.Label);
@@ -85,6 +104,12 @@ void UknightSettingRow::RefreshValueText()
 		Txt_Value->SetText(FText::AsNumber(FMath::RoundToInt(FCString::Atof(*Item.Value))));
 		break;
 	case EKnightSettingControl::Key:
+		if (BindingGlyph)
+		{
+			BindingGlyph->SetShortcut(FKey(*Item.Value), Item.GamepadKey);
+			BindingGlyph->SetVisibility(ESlateVisibility::HitTestInvisible);
+			Txt_Value->SetVisibility(ESlateVisibility::Collapsed);
+		}
 		Txt_Value->SetText(FKey(*Item.Value).GetDisplayName(false));
 		break;
 	default:
@@ -153,9 +178,10 @@ void UknightSettingRow::HandleRowClicked()
 	{
 		Step(1);
 	}
-	else if (Item.Type == EKnightSettingControl::Key)
+	else if (Item.Type == EKnightSettingControl::Key && !Item.bFixedBinding)
 	{
-		SetCapturingKey(true);
+		const auto* Device = GetOwningLocalPlayer()->GetSubsystem<UknightInputPromptDevice>();
+		if (!Device || !Device->IsGamepad()) SetCapturingKey(true);
 	}
 }
 
@@ -226,6 +252,8 @@ void UknightSettingRow::SetCapturingKey(bool bCapturing)
 	bCapturingKey = bCapturing;
 	if (bCapturing && Txt_Value)
 	{
+		if (BindingGlyph) BindingGlyph->SetVisibility(ESlateVisibility::Collapsed);
+		Txt_Value->SetVisibility(ESlateVisibility::HitTestInvisible);
 		Txt_Value->SetText(LOCTEXT("SettingKeyWaiting", "키를 누르세요"));
 	}
 	else
@@ -237,7 +265,7 @@ void UknightSettingRow::SetCapturingKey(bool bCapturing)
 void UknightSettingRow::FinishKeyCapture(const FKey& Key)
 {
 	SetCapturingKey(false);
-	if (Key == EKeys::Escape || !Key.IsValid())
+	if (KnightMenuHints::Back.Matches(Key) || Key == KnightMenuHints::Pause.Gamepad || !Key.IsValid())
 	{
 		return;
 	}

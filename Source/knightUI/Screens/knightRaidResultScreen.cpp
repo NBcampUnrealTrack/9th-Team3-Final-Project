@@ -1,4 +1,5 @@
 #include "Screens/knightRaidResultScreen.h"
+#include "Input/KnightMenuHints.h"
 #include "Tutorial/KnightTutorialGameMode.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -70,6 +71,7 @@ FText UknightRaidResultScreen::GetFailReasonText(EknightRaidFailReason Reason)
 void UknightRaidResultScreen::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	KnightMenuHints::ReplaceLabel(*Btn_Return, TEXT("Txt_Label"), {{{KnightMenuHints::Confirm}, FText::GetEmpty()}});
 	Btn_Return->SetClickMethod(EButtonClickMethod::DownAndUp);
 	Btn_Return->SetPressMethod(EButtonPressMethod::DownAndUp);
 	Btn_Return->OnPressed().AddUObject(this, &ThisClass::HandleReturnPressed);
