@@ -16,8 +16,9 @@ namespace knightMonsterCoverFlank
 {
 	constexpr float TickInterval = 1.f / 60.f;
 	constexpr int32 MaxTicks = 100000;
-	/** 설 자리가 이만큼 넘게 바뀌어야 길을 다시 찾는다. */
-	constexpr float RepathDistance = 200.f;
+	// 바위에 비벼서 조금씩 밀리는 것은 옆자리로 다가간 것으로 세지 않는다.
+	constexpr float ProgressDistance = 40.f;
+	constexpr float NoProgressTime = 2.f;
 }
 
 UknightGameplayAbility_MonsterCoverFlank::UknightGameplayAbility_MonsterCoverFlank(const FObjectInitializer& ObjectInitializer)
@@ -38,7 +39,7 @@ float UknightGameplayAbility_MonsterCoverFlank::GetSelectionWeight(const Fknight
 	{
 		return 0.f;
 	}
-	const AknightMonsterCrystal* const Crystal = FindHidingCrystal(*Context.Monster, *Context.Target);
+	const AknightMonsterCrystal* const Crystal = FindHidingCrystal(Context.Monster->GetActorLocation(), *Context.Target);
 	if (!Crystal)
 	{
 		return 0.f;
@@ -47,12 +48,12 @@ float UknightGameplayAbility_MonsterCoverFlank::GetSelectionWeight(const Fknight
 	return FVector::Dist2D(Goal, Context.Monster->GetActorLocation()) >= MinMoveDistance ? Weight : 0.f;
 }
 
-AknightMonsterCrystal* UknightGameplayAbility_MonsterCoverFlank::FindHidingCrystal(const AActor& Monster, const AActor& Target) const
+AknightMonsterCrystal* UknightGameplayAbility_MonsterCoverFlank::FindHidingCrystal(const FVector& From, const AActor& Target) const
 {
-	const UWorld* const World = Monster.GetWorld();
+	const UWorld* const World = Target.GetWorld();
 	const UknightMonsterCrystalSubsystem* const Crystals = World ? World->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr;
 	TArray<AknightMonsterCrystal*> Covering;
-	if (!Crystals || !Crystals->FindCoveringCrystals(Monster.GetActorLocation(), Target.GetActorLocation(), Covering))
+	if (!Crystals || !Crystals->FindCoveringCrystals(From, Target.GetActorLocation(), Covering))
 	{
 		return nullptr;
 	}
@@ -109,17 +110,20 @@ void UknightGameplayAbility_MonsterCoverFlank::ActivateAbility(const FGameplayAb
 	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
 	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
 	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
-	AknightMonsterCrystal* const Crystal = Monster && Target ? FindHidingCrystal(*Monster, *Target) : nullptr;
+	AknightMonsterCrystal* const Crystal = Monster && Target ? FindHidingCrystal(Monster->GetActorLocation(), *Target) : nullptr;
 	if (!Crystal || !CommitAbility(Handle, ActorInfo, ActivationInfo))
 	{
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
 	FlankCrystal = Crystal;
+	FlankStart = Monster->GetActorLocation();
 	Elapsed = 0.f;
-	SinceRepath = 0.f;
+	SinceCoverCheck = 0.f;
 	FlankGoal = ComputeFlankPoint(*Monster, *Target, *Crystal);
-	WalkDirection = (FlankGoal - Monster->GetActorLocation()).GetSafeNormal2D();
+	ProgressGoalDistance = FVector::Dist2D(FlankStart, FlankGoal);
+	LastProgressTime = 0.f;
+	WalkDirection = (FlankGoal - FlankStart).GetSafeNormal2D();
 	UE_LOG(LogknightAI, Log, TEXT("%s: target hides behind %s, flanks to %.0f cm from it."), *GetNameSafe(Monster), *GetNameSafe(Crystal),
 		FVector::Dist2D(FlankGoal, Crystal->GetActorLocation()));
 
@@ -142,21 +146,38 @@ void UknightGameplayAbility_MonsterCoverFlank::HandleTick(int32 ActionNumber)
 	}
 	const float DeltaTime = GetMonsterTimeStep(knightMonsterCoverFlank::TickInterval);
 	Elapsed += DeltaTime;
-	SinceRepath += DeltaTime;
-	if (SinceRepath >= RepathInterval)
-	{
-		SinceRepath = 0.f;
-		FlankGoal = ComputeFlankPoint(*Monster, *Target, *Crystal);
-	}
 	const FVector ToGoal = FlankGoal - Monster->GetActorLocation();
 	const float GoalDistance = static_cast<float>(ToGoal.Size2D());
+	SinceCoverCheck += DeltaTime;
+	if (SinceCoverCheck >= RepathInterval)
+	{
+		SinceCoverCheck = 0.f;
+		// 타깃이 바위를 돌아 처음 숨었던 자리에서 벗어나면 새 옆자리까지 따라 돌지 않는다.
+		const bool bTargetMovedOut = FindHidingCrystal(FlankStart, *Target) != Crystal;
+		const bool bFlankOpen = !bTargetMovedOut
+			&& FVector::DistSquared2D(Monster->GetActorLocation(), Crystal->GetActorLocation()) <= FMath::Square(Crystal->GetExplosionRadius())
+			&& !IsBlockedByRock(*Target);
+		if (bTargetMovedOut || bFlankOpen)
+		{
+			UE_LOG(LogknightAI, Log, TEXT("%s: cover flank ends after %.1f s (%s)."), *GetNameSafe(Monster), Elapsed,
+				bTargetMovedOut ? TEXT("target moved out of initial cover") : TEXT("flank open"));
+			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
+			return;
+		}
+	}
+	if (ProgressGoalDistance - GoalDistance >= knightMonsterCoverFlank::ProgressDistance)
+	{
+		ProgressGoalDistance = GoalDistance;
+		LastProgressTime = Elapsed;
+	}
 	const bool bArrived = GoalDistance <= AcceptanceRadius;
+	const bool bStalled = Elapsed - LastProgressTime >= knightMonsterCoverFlank::NoProgressTime;
 	// 결정에서 벗어난 타깃은 더 쫓지 않는다(StateTree가 다시 고른다).
 	const bool bTargetLeft = FVector::Dist2D(Crystal->GetActorLocation(), Target->GetActorLocation()) > MaxHideDistance * 1.5f;
-	if (bArrived || bTargetLeft || Elapsed >= MaxMoveTime)
+	if (bArrived || bTargetLeft || bStalled || Elapsed >= MaxMoveTime)
 	{
 		UE_LOG(LogknightAI, Log, TEXT("%s: cover flank ends after %.1f s (%s, %.0f cm from the crystal)."), *GetNameSafe(Monster), Elapsed,
-			bArrived ? TEXT("arrived") : bTargetLeft ? TEXT("target left the cover") : TEXT("timed out"),
+			bArrived ? TEXT("arrived") : bTargetLeft ? TEXT("target left the cover") : bStalled ? TEXT("no progress") : TEXT("timed out"),
 			FVector::Dist2D(Monster->GetActorLocation(), Crystal->GetActorLocation()));
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 		return;
