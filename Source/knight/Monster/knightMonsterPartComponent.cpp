@@ -239,7 +239,8 @@ void UknightMonsterPartComponent::GetTargetPoints(TArray<FknightTargetPoint>& Ou
 			continue;
 		}
 		// 드러나지 않은 약점(흑관 결정 거두기의 목 아래)은 드러난 동안에만 락온 대상이다.
-		if (!Definition->ExposedTags.IsEmpty() && !(BoundASC.IsValid() && BoundASC->HasAnyMatchingGameplayTags(Definition->ExposedTags)))
+		// bLockOnWhileCovered가 켜진 부위(잔향 공명기관)는 가려져 있어도 락온한다.
+		if (!Definition->bLockOnWhileCovered && !Definition->ExposedTags.IsEmpty() && !(BoundASC.IsValid() && BoundASC->HasAnyMatchingGameplayTags(Definition->ExposedTags)))
 		{
 			continue;
 		}

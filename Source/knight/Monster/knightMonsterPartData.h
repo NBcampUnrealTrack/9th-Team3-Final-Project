@@ -111,6 +111,14 @@ struct KNIGHT_API FknightMonsterPartDefinition
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lock On")
 	bool bLockOnComponent = false;
 
+	/**
+	 * 켜면 ExposedTags가 없을 때(약점이 가려져 있을 때)도 이 부위를 락온할 수 있다.
+	 * 끄면 드러난 동안에만 락온 대상이다(흑관 결정 거두기의 목 아래). 잔향 공명기관은 켠다.
+	 * 맞는 판정은 그대로다: 가려진 동안 맞으면 CoveredByPart로 맞는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Lock On", meta=(EditCondition="!ExposedTags.IsEmpty()"))
+	bool bLockOnWhileCovered = false;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Break")
 	bool bBreakable = false;
 
