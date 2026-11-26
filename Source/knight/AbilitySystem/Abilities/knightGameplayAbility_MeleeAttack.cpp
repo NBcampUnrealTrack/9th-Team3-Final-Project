@@ -847,6 +847,11 @@ void UknightGameplayAbility_MeleeAttack::CheckMoveCancel()
 	{
 		World->GetTimerManager().ClearTimer(MoveCancelTimer);
 	}
+	// 빠지는 몽타주의 루트 모션이 이동을 덮지 않게 한다(bMoveCancelDropsRootMotion 설명 참고).
+	if (bMoveCancelDropsRootMotion)
+	{
+		DisableCurrentMontageRootMotion();
+	}
 	MontageStop(RecoveryCancelBlendOut);
 	if (IsActive())
 	{

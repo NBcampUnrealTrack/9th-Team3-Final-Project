@@ -118,7 +118,7 @@ void UknightInputPromptDevice::Initialize(FSubsystemCollectionBase& Collection)
 	if (FSlateApplication::IsInitialized())
 	{
 		InputProcessor = MakeShared<FKnightPromptInputProcessor>(*this);
-		FSlateApplication::Get().RegisterInputPreProcessor(InputProcessor, EInputPreProcessorType::PreGame);
+		FSlateApplication::Get().RegisterInputPreProcessor(InputProcessor, FInputPreprocessorRegistrationKey{EInputPreProcessorType::PreGame, 0});
 	}
 }
 

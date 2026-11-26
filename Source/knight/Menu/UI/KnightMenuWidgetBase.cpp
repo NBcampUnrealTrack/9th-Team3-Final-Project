@@ -1,4 +1,5 @@
 #include "KnightMenuWidgetBase.h"
+#include "Input/KnightMenuHints.h"
 
 #include "GameFlow/KnightGameFlowSubsystem.h"
 #include "CommonButtonBase.h"
@@ -59,9 +60,10 @@ void UKnightMenuWidgetBase::NativeDestruct()
 
 FReply UKnightMenuWidgetBase::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (InKeyEvent.GetKey() == EKeys::Escape)
+	if (KnightMenuHints::Back.Matches(InKeyEvent.GetKey()))
 	{
 		if (ShouldAllowEscapeToChild()) return FReply::Unhandled();
+		if (InKeyEvent.IsRepeat()) return FReply::Handled();
 		RequestBack();
 		return FReply::Handled();
 	}

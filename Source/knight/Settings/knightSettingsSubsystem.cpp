@@ -49,6 +49,7 @@ void UknightSettingsSubsystem::RegisterMappableContexts()
 	if (!Keys) return;
 	const TCHAR* const ContextPaths[] = {
 		TEXT("/Game/Input/IMC_Default.IMC_Default"),
+		TEXT("/Game/Input/IMC_MouseLook.IMC_MouseLook"),
 		TEXT("/Game/Knight/Input/IMC_Knight_Combat.IMC_Knight_Combat")
 	};
 	for (const TCHAR* Path : ContextPaths)

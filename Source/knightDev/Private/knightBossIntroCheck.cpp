@@ -89,15 +89,16 @@ struct FRun
 	static void SendKey(UGameInstance& Instance, FKey Key, EInputEvent Event)
 	{
 		UGameViewportClient* Viewport = Instance.GetGameViewportClient();
-		const FInputDeviceId Device = FInputDeviceId::CreateFromInternalId(0); // Default keyboard for the isolated Win64 player.
+		const FInputDeviceId Device = FInputDeviceId::CreateFromInternalId(0);
 		Viewport->InputKey(FInputKeyEventArgs::CreateSimulated(Key, Event, Event == IE_Released ? 0.f : 1.f,
-			-1, Device, false, Viewport->Viewport));
+			-1, Device, Key.IsGamepadKey(), Viewport->Viewport));
 	}
 
 	bool CheckEntranceInput(UWorld& World, AknightPlayerController& Player, AknightRaidGameMode& Raid, AknightRaidGameState& State)
 	{
 		auto Send = [this](FKey Key, EInputEvent Event) { SendKey(*GI.Get(), Key, Event); };
 		const double Now = FPlatformTime::Seconds();
+		const FKey SkipKey = Round == 3 ? EKeys::Gamepad_Special_Right : EKeys::Escape;
 		const bool bSkip = Round >= 2;
 		const bool bHoldW = Round % 2 != 0;
 		const bool bIntro = Raid.IsBossEntranceBlocking();
@@ -113,15 +114,15 @@ struct FRun
 		}
 		if (bIntro && InputStep == 1 && Now - InputAt >= .30)
 		{
-			Send(EKeys::Escape, IE_Pressed);
-			Send(EKeys::Escape, IE_Released);
+			Send(SkipKey, IE_Pressed);
+			Send(SkipKey, IE_Released);
 			InputAt = Now;
 			InputStep = 2;
 		}
 		else if (bIntro && InputStep == 2 && Now - InputAt >= .20)
 		{
-			Check(bIntro && State.IsIntroPlaying() && !World.IsPaused(), TEXT("short Escape tap left cinematic playing"));
-			Send(EKeys::Escape, IE_Pressed);
+			Check(bIntro && State.IsIntroPlaying() && !World.IsPaused(), TEXT("short skip key tap left cinematic playing"));
+			Send(SkipKey, IE_Pressed);
 			InputAt = Now;
 			InputStep = 3;
 		}
@@ -129,8 +130,8 @@ struct FRun
 		{
 			const float Progress = Player.GetBossEntranceSkipProgress();
 			Check(Progress >= .4f && Progress < .85f, TEXT("partial hold builds progress without completing"));
-			Send(EKeys::Escape, IE_Released);
-			Check(Player.GetBossEntranceSkipProgress() == 0.f, TEXT("Escape release resets hold progress"));
+			Send(SkipKey, IE_Released);
+			Check(Player.GetBossEntranceSkipProgress() == 0.f, TEXT("skip key release resets hold progress"));
 			InputAt = Now;
 			InputStep = 4;
 		}
@@ -139,8 +140,8 @@ struct FRun
 			Check(State.IsIntroPlaying() && State.GetElapsedRaidTime() == 0.f, TEXT("half hold released and did not skip"));
 			if (bSkip)
 			{
-				UE_LOG(LogTemp, Display, TEXT("BossIntroCheck full Escape hold begins round=%d"), Round);
-				Send(EKeys::Escape, IE_Pressed);
+				UE_LOG(LogTemp, Display, TEXT("BossIntroCheck full skip key hold begins round=%d"), Round);
+				Send(SkipKey, IE_Pressed);
 				InputAt = Now;
 			}
 			InputStep = 5;
@@ -150,11 +151,11 @@ struct FRun
 			if (bHoldW) Send(EKeys::W, IE_Repeat);
 			if (bSkip && InputStep == 5)
 			{
-				Send(EKeys::Escape, IE_Repeat);
+				Send(SkipKey, IE_Repeat);
 				if (!bCapturedHold && Now - InputAt >= .44)
 				{
 					bCapturedHold = true;
-					if (Round == 2) FScreenshotRequest::RequestScreenshot(Out / TEXT("EscapeHold.png"), true, false);
+					if (Round == 2) FScreenshotRequest::RequestScreenshot(Out / TEXT("skip keyHold.png"), true, false);
 				}
 			}
 			return true;
@@ -182,7 +183,7 @@ struct FRun
 		if (InputStep == 6)
 		{
 			if (bHoldW) Send(EKeys::W, IE_Repeat);
-			if (bSkip) Send(EKeys::Escape, IE_Repeat);
+			if (bSkip) Send(SkipKey, IE_Repeat);
 			if (Now - InputAt < .32) return true;
 			const double Distance = FVector::Dist2D(ReturnedLocation, Pawn->GetActorLocation());
 			Report += FString::Printf(TEXT("After unrelated key: displacement %.2f cm, W down=%d\n"), Distance, Player.IsInputKeyDown(EKeys::W));
@@ -190,7 +191,7 @@ struct FRun
 			Check(State.GetElapsedRaidTime() > 0.f && !Raid.TryStartBossEntrance(Trigger.Get(), Cast<AknightCharacter>(Pawn)),
 				TEXT("raid clock starts and approach cannot restart intro"));
 			if (bHoldW) Send(EKeys::W, IE_Released);
-			if (bSkip) Send(EKeys::Escape, IE_Released);
+			if (bSkip) Send(SkipKey, IE_Released);
 			Send(EKeys::W, IE_Pressed);
 			InputAt = Now;
 			InputStep = 7;
@@ -200,14 +201,14 @@ struct FRun
 		{
 			Check(FVector::Dist2D(ReturnedLocation, Pawn->GetActorLocation()) > 20., TEXT("new W press restored movement"));
 			Send(EKeys::W, IE_Released);
-			Send(EKeys::Escape, IE_Pressed);
-			Send(EKeys::Escape, IE_Released);
+			Send(SkipKey, IE_Pressed);
+			Send(SkipKey, IE_Released);
 			InputAt = Now;
 			InputStep = 8;
 		}
 		if (InputStep == 8 && Now - InputAt >= .3)
 		{
-			Check(World.IsPaused(), TEXT("fresh Escape press opens normal pause"));
+			Check(World.IsPaused(), TEXT("fresh skip key press opens normal pause"));
 			if (++Round == 4) return Finish();
 			InputStep = 0;
 			Raid.RequestReturnToLobby();
@@ -261,6 +262,7 @@ struct FRun
 	double CameraBaseline = 0., MaxDip = 0., RecoveredHeightError = 0.;
 	int32 Downbeats = 0;
 	int32 RoarFrames = 0, CroppedRoarFrames = 0;
+	double MinRoarPitch = 90., MaxRoarPitch = -90., MaxRoarAimError = 0.;
 	float FirstCroppedRoar = -1.f;
 	bool bDeepInDip = false, bObservedCameraRecovery = false;
 	int32 TurningFrames = 0, SettledSamples = 0;
@@ -497,6 +499,7 @@ struct FRun
 		WorstAimTime = WorstHeadTime = CameraBaseline = MaxDip = RecoveredHeightError = 0.;
 		Downbeats = 0;
 		RoarFrames = CroppedRoarFrames = 0;
+		MinRoarPitch = 90.; MaxRoarPitch = -90.; MaxRoarAimError = 0.;
 		FirstCroppedRoar = -1.f;
 		bDeepInDip = bObservedCameraRecovery = false;
 		TurningFrames = SettledSamples = 0;
@@ -530,7 +533,7 @@ struct FRun
 			const bool bNowDeep = Dip > .5 * Track.LandingShake;
 			if (bNowDeep && !bDeepInDip) ++Downbeats;
 			bDeepInDip = bNowDeep;
-			if (Time > Impact + Track.LandingShakeDuration + .1)
+			if (Time > Impact + Track.LandingShakeDuration + .025 && Time < Roar - Track.RoarReframeDuration)
 			{
 				const double Unshaken = Character->GetActorLocation().Z - HalfHeight + Track.ShoulderOffset.Z;
 				RecoveredHeightError = FMath::Max(RecoveredHeightError, FMath::Abs(EyeZ - Unshaken));
@@ -551,6 +554,13 @@ struct FRun
 			if (AimDot < MinMuzzleAim) { MinMuzzleAim = AimDot; WorstAimTime = Time; }
 			if (Time >= Roar)
 			{
+				const auto* View = Player.GetViewTarget();
+				const FVector ToMark = (Final.TransformPositionNoScale(Track.RoarAimOffset) - View->GetActorLocation()).GetSafeNormal();
+				const double Pitch = View->GetActorRotation().Pitch;
+				MinRoarPitch = FMath::Min(MinRoarPitch, Pitch);
+				MaxRoarPitch = FMath::Max(MaxRoarPitch, Pitch);
+				MaxRoarAimError = FMath::Max(MaxRoarAimError, FMath::RadiansToDegrees(FMath::Acos(
+					FMath::Clamp(ToMark.Dot(View->GetActorForwardVector()), -1., 1.))));
 				int32 Width, Height;
 				Player.GetViewportSize(Width, Height);
 				const double Matte = FMath::Max(0., (Height - Width / 2.39) * .5);
@@ -896,6 +906,27 @@ struct FRun
 			else FScreenshotRequest::RequestScreenshot(Out/FString::Printf(TEXT("Waiting_%d.png"),Round),true,false);
 			if (Mode == TEXT("LandingCheck") && Round == 1)
 				PC->SetControlRotation(PC->GetControlRotation() + FRotator(0, 12, 0));
+			// Optional repeatable camera mark, independent of the route from a level designer's PlayerStart.
+			if (Mode == TEXT("LandingCheck") && FParse::Param(FCommandLine::Get(), TEXT("BossIntroCameraMark")))
+			{
+				auto* Pawn = CastChecked<ACharacter>(PC->GetPawn());
+				const FVector Center = Trigger->GetActorLocation();
+				const FVector Facing = (Boss->GetActorLocation() - Center).GetSafeNormal2D();
+				const FVector Mark = Center - Facing * 375. + FVector::CrossProduct(FVector::UpVector, Facing) * (Round == 1 ? 75. : 0.);
+				const FRotator Rotation = Facing.Rotation() + FRotator(0., Round == 1 ? 12. : 0., 0.);
+				FCollisionQueryParams Query(SCENE_QUERY_STAT(BossIntroCameraMark), false, Pawn);
+				Query.AddIgnoredActor(Boss.Get());
+				FHitResult Floor;
+				if (!W->LineTraceSingleByChannel(Floor, Mark + FVector(0,0,180), Mark - FVector(0,0,750), ECC_Visibility, Query))
+				{
+					Check(false, TEXT("camera test mark has a walkable arena floor"));
+					return Finish();
+				}
+				Pawn->SetActorRotation(Rotation); PC->SetControlRotation(Rotation);
+				Pawn->SetActorLocation(Floor.ImpactPoint + FVector::UpVector * (Pawn->GetSimpleCollisionHalfHeight() + 2.));
+				Pawn->GetCapsuleComponent()->UpdateOverlaps();
+				Report += TEXT("Camera fixture placed real pawn at measured arena mark; production overlap starts entrance.\n");
+			}
 			if(Mode==TEXT("Regression")&&Round==4){GM->RequestReturnToLobby();++Round;Step=5;return true;}
 			Next=FPlatformTime::Seconds()+45.;Step=21;return true;
 		}
@@ -903,7 +934,7 @@ struct FRun
 		{
 			if(GM->GetBossEntrance())
 			{
-				Check(FVector::Dist2D(PlayerStart,PC->GetPawn()->GetActorLocation())>250.f,TEXT("real character movement from authored start triggered entrance"));
+				Check(FVector::Dist2D(PlayerStart,PC->GetPawn()->GetActorLocation())>250.f,TEXT("player capsule entered the real entrance trigger"));
 				Check(!Boss->IsHidden()&&!Boss->GetActorEnableCollision()&&!Boss->IsTargetable()&&PC->GetViewTarget()!=PC->GetPawn(),TEXT("boss visible from cinematic camera while combat remains disabled"));
 				Check(!GM->TryStartBossEntrance(Trigger.Get(),Cast<AknightCharacter>(PC->GetPawn())),TEXT("duplicate entry cannot restart active intro"));
 				Step=22;
@@ -1103,12 +1134,7 @@ struct FRun
 				{
 					bSentSkip=true;
 					Report += FString::Printf(TEXT("SKIP round=%d actualTime=%.3f airFraction=%.4f root=%s\n"),Round,T,AirTime,*Boss->GetActorLocation().ToString());
-					if (Round == 3)
-					{
-						PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Gamepad_FaceButton_Right, IE_Pressed, 1.f));
-						PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::Gamepad_FaceButton_Right, IE_Released, 0.f));
-					}
-					else GM->SkipBossEntrance(); // Skip on the sampled frame. InputCheck covers the Escape hold.
+					GM->SkipBossEntrance(); // Frame-accurate skip. InputCheck covers keyboard and controller holds.
 					if (Mode == TEXT("LandingCheck"))
 					{
 						const auto* AI = Cast<AAIController>(Boss->GetController());
@@ -1159,6 +1185,10 @@ struct FRun
 						FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(MinMuzzleAim, -1., 1.))), WorstAimTime, WorstHeadTime, Downbeats, MaxDip, RecoveredHeightError);
 					Check(MinMuzzleAim >= FMath::Cos(FMath::DegreesToRadians(30.)), TEXT("posed upper muzzle aims within 30 degrees of the player while planting and roaring"));
 					Report += FString::Printf(TEXT("Roar composition frames=%d cropped=%d first_cropped_time=%.3fs\n"), RoarFrames, CroppedRoarFrames, FirstCroppedRoar);
+					Report += FString::Printf(TEXT("Roar pitch range %.4f to %.4f deg, maximum upper-body sightline error %.4f deg\n"), MinRoarPitch, MaxRoarPitch, MaxRoarAimError);
+					Check(PC->GetPawn<ACharacter>()->GetMesh()->DoesSocketExist(Track.PlayerRoarSocket) &&
+						RoarFrames > 1 && MaxRoarPitch - MinRoarPitch < .1 && MaxRoarAimError < .1,
+						TEXT("roar uses available player head socket and holds the landed upper-body sightline"));
 					Check(RoarFrames > 1 && CroppedRoarFrames == 0, TEXT("player upper torso and animated head stay together inside the matte throughout the roar"));
 					Check(Downbeats == 1 && FMath::Abs(MaxDip - GM->GetRaidDefinition()->Entrance->LandingShake) <= 2. && bObservedCameraRecovery && RecoveredHeightError < 2.,
 						TEXT("landing camera makes one measured dip then recovers its shoulder height"));

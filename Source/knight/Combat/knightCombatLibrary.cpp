@@ -1,4 +1,6 @@
 #include "Combat/knightCombatLibrary.h"
+#include "Combat/KnightHapticsBridge.h"
+#include "KnightCombatHaptics.h"
 
 #include "NiagaraComponent.h"
 #include "AbilitySystemComponent.h"
@@ -489,6 +491,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		FGameplayCueParameters ParryParams = CueParams;
 		ParryParams.Location = FindParryContactLocation(Target, Attacker, Hit.ImpactPoint);
 		TargetASC->ExecuteGameplayCue(knightGameplayTags::GameplayCue_Parry, ParryParams);
+		UKnightHapticsBridge::PlayDefense(Target, Attacker, EKnightHapticEvent::Parried);
 		if (Feedback) Feedback->ResolvePredictedMeleeContact(Target, false, SourceAbility);
 		ApplyHitStopPair(Attacker, Target, Params.ParryHitStopDuration);
 		DrawMeleeHitDebug(Attacker, InHit, Hit, EknightHitOutcome::Parried, false, 0.f);
@@ -544,7 +547,10 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		SpecHandle.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_PoiseDamage,
 			Feedback->GetGuaranteedPoiseDamage(Target, Hit, Params.PoiseDamage));
 	}
-	SourceASC->ApplyGameplayEffectSpecToTarget(*SpecHandle.Data, TargetASC);
+	{
+		FKnightHapticGuardScope GuardScope(bGuarding ? Context.Get() : nullptr);
+		SourceASC->ApplyGameplayEffectSpecToTarget(*SpecHandle.Data, TargetASC);
+	}
 
 	if (bGuarding)
 	{
@@ -557,6 +563,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		Payload.ContextHandle = Context;
 		TargetASC->HandleGameplayEvent(Payload.EventTag, &Payload);
 		TargetASC->ExecuteGameplayCue(knightGameplayTags::GameplayCue_Guard, CueParams);
+		UKnightHapticsBridge::PlayDefense(Target, Attacker, EKnightHapticEvent::Guarded);
 		ApplyHitStopPair(Attacker, Target, Params.HitStopDuration * 0.5f);
 		// (2026-10-20) 큰 공격은 막혀도 때린 쪽 화면이 조금 흔들린다.
 		if (const UknightAbilitySystemComponent* const KnightSourceASC = Cast<UknightAbilitySystemComponent>(SourceASC))
@@ -627,6 +634,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	// 전투는 소리가 난다. 아직 전투를 알아채지 못한 몬스터도 이 소리를 들을 수 있다.
 	UAISense_Hearing::ReportNoiseEvent(Attacker, Hit.ImpactPoint, 1.f, Attacker, 0.f, TEXT("Hit"));
 	DrawMeleeHitDebug(Attacker, InHit, Hit, EknightHitOutcome::Hit, bWeakpointHit, PartMultiplier);
+	UKnightHapticsBridge::PlayConfirmedAttack(Attacker, Target, SourceAbility);
 	return EknightHitOutcome::Hit;
 }
 

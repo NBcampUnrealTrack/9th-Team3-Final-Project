@@ -1,4 +1,5 @@
 #include "KnightTitleMenuWidget.h"
+#include "Input/KnightMenuHints.h"
 #include "KnightMenuConfirmation.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
@@ -9,6 +10,7 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/PanelWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
@@ -29,6 +31,14 @@
 void UKnightTitleMenuWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	using namespace KnightMenuHints;
+	if (auto* Prompt = Cast<UTextBlock>(Txt_PressKey))
+	{
+		Prompt->SetText(LOCTEXT("StartHint", "계속"));
+	}
+	ReplaceLabel(*this, TEXT("Txt_SaveCardHints"), {{{Left, Right}, LOCTEXT("SlotMoveHint", "저장 슬롯 이동")},
+		{{Confirm}, LOCTEXT("SelectHint", "선택")}});
+	if (Button_Back) ReplaceLabel(*Button_Back, TEXT("Txt_Label"), {{{Back}, LOCTEXT("BackHint", "돌아가기")}});
 	if (Text_Status) AuthoredStatusTranslation = Text_Status->GetRenderTransform().Translation;
 	ValidateRequiredWidget(Panel_Home, TEXT("Panel_Home"));
 	ValidateRequiredWidget(Panel_SaveSelect, TEXT("Panel_SaveSelect"));
@@ -130,11 +140,15 @@ void UKnightTitleMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDel
 FReply UKnightTitleMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	if (IsDeleteInputBlocked()) return FReply::Handled();
-	if (InKeyEvent.IsRepeat() && (InKeyEvent.GetKey() == EKeys::Enter || InKeyEvent.GetKey() == EKeys::Gamepad_FaceButton_Bottom)) return FReply::Handled();
 	// Before the menu every key only moves the intro on, Escape included (it would open settings otherwise).
 	if (!IsMenuShown())
 	{
 		if (!InKeyEvent.IsRepeat()) AdvanceIntro();
+		return FReply::Handled();
+	}
+	// Holding an accept key through the reveal must not activate the newly focused button.
+	if (InKeyEvent.IsRepeat() && FSlateApplication::Get().GetNavigationActionFromKey(InKeyEvent) == EUINavigationAction::Accept)
+	{
 		return FReply::Handled();
 	}
 	if (CurrentPage == EKnightTitlePage::SaveSelect)
@@ -382,7 +396,7 @@ bool UKnightTitleMenuWidget::HandleBackRequested()
 
 bool UKnightTitleMenuWidget::ShouldAllowEscapeToChild() const
 {
-	return CurrentPage == EKnightTitlePage::Settings && SettingsWidget && SettingsWidget->IsCapturingKey();
+	return CurrentPage == EKnightTitlePage::Settings && SettingsWidget;
 }
 
 void UKnightTitleMenuWidget::EnsureVideoBackground()

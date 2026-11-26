@@ -1,0 +1,22 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Knight Combat Haptics",
+	"Description": "Combat rumble playback and a designer-facing gamepad preview and tuning tool.",
+	"Category": "Knight",
+	"CreatedBy": "Project Knight",
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "KnightCombatHapticsRuntime",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "KnightCombatHapticsEditor",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit"
+		}
+	]
+}

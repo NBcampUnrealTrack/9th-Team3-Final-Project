@@ -242,6 +242,7 @@ void UKnightQuestMenuWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 		bPanelChanging = false;
 		ContentColumn->SetRenderOpacity(1.f); ContentColumn->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		RefreshDetails();
+		OnPanelReady.Broadcast();
 	}
 }
 

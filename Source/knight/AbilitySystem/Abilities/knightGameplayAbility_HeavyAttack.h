@@ -139,6 +139,13 @@ class KNIGHT_API UknightGameplayAbility_HeavyAttack : public UknightGameplayAbil
 	GENERATED_BODY()
 
 public:
+	/** The release snapshots the full 0..1 range, including quick taps. */
+	bool GetHapticReleaseAlpha(float& OutAlpha) const
+	{
+		OutAlpha = LastReleaseChargeAlpha;
+		return Phase == EPhase::Releasing;
+	}
+
 	bool IsChargedReleaseHit() const
 	{
 		return Phase == EPhase::Releasing && LastReleaseChargeAlpha > 0.f
@@ -283,6 +290,13 @@ protected:
 	/** 해방 후딜을 이동으로 끊을 때 해방 모션이 빠지는 시간(일반 공격의 RecoveryCancelBlendOut과 같은 값). */
 	UPROPERTY(EditDefaultsOnly, Category="Charge", meta=(ClampMin=0, Units="s"))
 	float ReleaseMoveCancelBlendOut = 0.25f;
+
+	/**
+	 * 해방 후딜을 이동으로 끊을 때, 빠지는 해방 모션의 루트 모션을 끈다(일반 공격의 bMoveCancelDropsRootMotion과 같음).
+	 * 끄지 않으면 블렌드 아웃 동안 루트 모션이 이동 입력을 덮어 멈칫했다가 걷는다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge")
+	bool bReleaseMoveCancelDropsRootMotion = true;
 
 	/** Warp target of the release montage, set when the button is released. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Motion Warping")
