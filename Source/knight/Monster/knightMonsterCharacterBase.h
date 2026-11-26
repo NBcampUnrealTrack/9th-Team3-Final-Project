@@ -371,6 +371,9 @@ private:
 	EknightFinalUltimatePhase FinalUltimatePhase = EknightFinalUltimatePhase::Disabled;
 	int32 FinalUltimateRound = 0;
 	friend class AknightRaidGameMode;
+#if !UE_BUILD_SHIPPING
+	void CheatDefeat(AActor* Killer);
+#endif
 	bool PrepareFinalUltimate();
 	bool StartFinalUltimate();
 	/** Uses the normal death path once the raid has accepted the execution request ID. */

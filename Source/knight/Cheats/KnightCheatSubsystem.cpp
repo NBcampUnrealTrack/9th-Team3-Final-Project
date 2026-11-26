@@ -15,6 +15,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputCoreTypes.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
+#include "Raid/knightRaidGameMode.h"
 
 #define LOCTEXT_NAMESPACE "KnightCheats"
 
@@ -221,6 +222,14 @@ bool UKnightCheatSubsystem::ExecuteCommand(const FString& Command, FText& OutFee
 		OutFeedback = bAccepted ? LOCTEXT("TutorialSaving", "튜토리얼 진행 상태 저장 중")
 			: LOCTEXT("TutorialSkipRejected", "진행 중인 미완료 튜토리얼에서만 사용할 수 있습니다. 저장 중에는 잠시 기다려 주세요.");
 		return bAccepted;
+	}
+	if (Normalized == TEXT("monsterkill"))
+	{
+		auto* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
+		const bool bKilled = Raid && Raid->CheatKillCurrentBoss();
+		OutFeedback = bKilled ? LOCTEXT("MonsterKillDefeated", "레이드 보스를 처치했습니다.")
+			: LOCTEXT("MonsterKillUnavailable", "현재 처치할 레이드 보스가 없습니다.");
+		return bKilled;
 	}
 	if (Normalized != TEXT("show me the money") && Normalized != TEXT("power overwhelming"))
 	{

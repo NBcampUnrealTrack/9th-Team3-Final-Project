@@ -45,6 +45,8 @@
 #include "Raid/knightRaidFinishPresentation.h"
 #include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidSubsystem.h"
+#include "Progression/knightSaveGame.h"
+#include "Progression/knightSaveSubsystem.h"
 #include "System/knightAssetManager.h"
 #include "TimerManager.h"
 #include "knight.h"
@@ -549,7 +551,7 @@ bool AknightRaidGameMode::NotifyUltimateExecutionFinished(AknightMonsterCharacte
 	PendingExecutionId.Invalidate();
 	PendingExecutionPlayer.Reset();
 	// Die dispatches events synchronously. A failure raised by those events must not replace the accepted finish.
-	const TGuardValue<bool> CompletingExecution(bCompletingFinalExecution, true);
+	const TGuardValue<bool> CompletingDefeat(bCompletingBossDefeat, true);
 	return Boss->CompleteFinalExecution(Player);
 }
 
@@ -865,6 +867,43 @@ void AknightRaidGameMode::DebugFinishRaid(bool bSuccess)
 	else NotifyPlayerDefeated();
 }
 
+#if !UE_BUILD_SHIPPING
+bool AknightRaidGameMode::CheatKillCurrentBoss()
+{
+	const auto* State = GetRaidGameState();
+	const auto Phase = State ? State->GetRaidPhase() : EknightRaidPhase::None;
+	if (!HasAuthority() || bRaidResultCommitted || bCompletingBossDefeat || !RaidDefinition || !RaidDefinition->TargetMonster
+		|| (Phase != EknightRaidPhase::Approach && Phase != EknightRaidPhase::Deploy
+			&& Phase != EknightRaidPhase::Explore && Phase != EknightRaidPhase::Combat))
+	{
+		return false;
+	}
+
+	for (const auto& Target : TargetMonsters)
+	{
+		auto* Boss = Target.Get();
+		if (!Boss || Boss->IsDead() || !IsTargetMonster(Boss)) continue;
+
+		const TGuardValue<bool> CompletingDefeat(bCompletingBossDefeat, true);
+		if (auto* Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>(); Saves && Saves->HasSelectedSlot())
+		{
+			// The regular settlement saves this flag together with the rewards.
+			Saves->GetSaveGame()->bCheatsUsed = true;
+		}
+		if (IsBossEncounterPending())
+		{
+			StopEntrance();
+			bEntranceConsumed = true;
+		}
+		if (UltimateBoss.Get() == Boss) ClearUltimateTracking();
+		const auto* PC = GetWorld()->GetFirstPlayerController();
+		Boss->CheatDefeat(PC ? PC->GetPawn() : nullptr);
+		return true;
+	}
+	return false;
+}
+#endif
+
 void AknightRaidGameMode::HandleMonsterTargetChanged(AActor* OldTarget, AActor* NewTarget)
 {
 	// The targeting component does not say which monster changed, so re-check every target monster.
@@ -1005,7 +1044,7 @@ bool AknightRaidGameMode::IsMapTestMode() const
 
 void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailReason, AknightMonsterCharacterBase* FinishedMonster)
 {
-	if (bRaidResultCommitted || (!bSuccess && bCompletingFinalExecution)) return;
+	if (bRaidResultCommitted || (!bSuccess && bCompletingBossDefeat)) return;
 	if (IsBossEncounterPending() && bSuccess) return;
 	if (bSuccess && TargetMonsters.ContainsByPredicate([](const auto& Target)
 	{

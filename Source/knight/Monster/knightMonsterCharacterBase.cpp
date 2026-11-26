@@ -480,6 +480,30 @@ bool AknightMonsterCharacterBase::StartFinalUltimatePreview()
 	if (auto* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>(); Raid && Raid->NotifyUltimateIntroFinished(this)) return true;
 	return StartFinalUltimate();
 }
+
+void AknightMonsterCharacterBase::CheatDefeat(AActor* Killer)
+{
+	const auto Health = UknightCoreAttributeSet::GetHealthAttribute();
+	const float Damage = AbilitySystemComponent->GetNumericAttribute(Health);
+	{
+		// Ignore reentrant damage while health and any pending ultimate are being cleared.
+		const TGuardValue<bool> Dying(bIsDying, true);
+		if (IsInFinalUltimate())
+		{
+			AbilitySystemComponent->RemoveLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+		}
+		if (FinalUltimatePhase != EknightFinalUltimatePhase::Disabled)
+		{
+			FinalUltimatePhase = EknightFinalUltimatePhase::Disabled;
+			FinalUltimateRound = 0;
+			OnFinalUltimateChanged.Broadcast(this, FinalUltimatePhase, FinalUltimateRound);
+		}
+		AbilitySystemComponent->SetNumericAttributeBase(Health, 0.f);
+	}
+	FGameplayEffectContextHandle Context = AbilitySystemComponent->MakeEffectContext();
+	Context.AddInstigator(Killer, Killer);
+	Die(Killer, Damage, Context);
+}
 #endif
 
 bool AknightMonsterCharacterBase::PrepareFinalUltimate()
