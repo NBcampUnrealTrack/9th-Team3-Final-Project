@@ -25,6 +25,7 @@
 #include "Stateless/Modules/NiagaraStatelessModule_ShapeLocation.h"
 #include "Stateless/Modules/NiagaraStatelessModule_SpriteFacingAndAlignment.h"
 #include "Stateless/Modules/NiagaraStatelessModule_SpriteRotationRate.h"
+#include "Stateless/Modules/NiagaraStatelessModule_SubUVAnimation.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
 
 namespace knightMonsterFX
@@ -854,6 +855,115 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkBreathSystem(const FString& Pa
 	const float Margin = 900.f;
 	return BuildLayeredSystem(PackagePath, Layers, Reach, OwnerScale, FVector(-Margin, -Reach * 0.5f - Margin, -Reach * 0.6f - Margin),
 		FVector(Reach * 1.3f + Margin, Reach * 0.5f + Margin, Reach * 0.8f + Margin), OnceDuration);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkFlameStreamSystem(const FString& PackagePath, UMaterialInterface* FlameMaterial,
+	UMaterialInterface* InnerMaterial, UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial,
+	float Reach, float OwnerScale, float OnceDuration, int32 Columns, int32 Rows)
+{
+	using namespace knightMonsterFX;
+	if (!FlameMaterial)
+	{
+		return nullptr;
+	}
+	// 잔열 브레스와 같은 짜임에 흑관 덩치(약 1.8배)와 흑염 색을 입힌다. 플립북 칸 안의 불꽃은 칸보다 작아서 스프라이트를 크게 둔다.
+	const FSpriteLayer Layers[] = {
+		// 그을음: 불길 끝에서 늦게 짙어져 넓게 퍼지며 오른다.
+		{ TEXT("Smoke"), SmokeMaterial, 40.f, {1.4f, 2.f}, {360.f, 360.f}, {560.f, 560.f}, {0.75f, 0.95f}, 0.22f, 380.f, 0.6f, 500.f, 0.002f,
+			{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.4f, 0.f}, {0.55f, 0.25f}, {0.8f, 0.14f}, {1.f, 0.f} },
+			{ {0.f, 0.5f}, {0.4f, 1.f}, {1.f, 2.5f} }, ENiagaraSpriteAlignment::Unaligned, 0 },
+		// 검은 불 몸통: 넓게 퍼지며 나가 3배로 부풀고 위로 피어오른다.
+		{ TEXT("Fire"), FlameMaterial, 170.f, {0.8f, 1.f}, {340.f, 340.f}, {520.f, 520.f}, {0.8f, 1.f}, 0.2f, 500.f, 0.f, 300.f, 0.003f,
+			{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.06f, 1.f}, {0.55f, 0.85f}, {1.f, 0.f} },
+			{ {0.f, 0.4f}, {0.25f, 1.f}, {1.f, 3.f} }, ENiagaraSpriteAlignment::Unaligned, 1 },
+		// 보라 속불: 몸통 앞쪽 절반에서 비치고 뒤로 갈수록 식는다.
+		{ TEXT("Inner"), InnerMaterial, 110.f, {0.5f, 0.7f}, {280.f, 280.f}, {420.f, 420.f}, {0.8f, 1.f}, 0.16f, 420.f, 0.f, 250.f, 0.003f,
+			{ {0.f, 1.f}, {0.6f, 0.8f}, {1.f, 0.5f} }, { {0.f, 0.f}, {0.06f, 1.f}, {0.5f, 0.7f}, {1.f, 0.f} },
+			{ {0.f, 0.4f}, {0.3f, 1.f}, {1.f, 2.6f} }, ENiagaraSpriteAlignment::Unaligned, 2 },
+		// 심지: 입 앞 4분의 1쯤에서만 짧게 달아오른다(길게 깔리면 레이저처럼 보인다).
+		{ TEXT("Core"), CoreMaterial, 120.f, {0.18f, 0.26f}, {160.f, 160.f}, {260.f, 260.f}, {0.7f, 0.9f}, 0.08f, 0.f, 0.f, 0.f, 0.f,
+			{ {0.f, 1.f}, {1.f, 0.5f} }, { {0.f, 0.f}, {0.08f, 1.f}, {0.5f, 0.6f}, {1.f, 0.f} },
+			{ {0.f, 0.5f}, {0.3f, 1.f}, {1.f, 1.8f} }, ENiagaraSpriteAlignment::Unaligned, 3 },
+		// 불티: 넓게 튀어 흩날린다.
+		{ TEXT("Embers"), EmberMaterial, 50.f, {0.8f, 1.4f}, {8.f, 22.f}, {14.f, 40.f}, {0.6f, 1.1f}, 0.35f, 300.f, 0.5f, 600.f, 0.004f,
+			{ {0.f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.7f, 1.f}, {1.f, 0.f} },
+			{ {0.f, 1.f}, {1.f, 0.6f} }, ENiagaraSpriteAlignment::VelocityAligned, 4 },
+	};
+	const float Margin = 1200.f;
+	UNiagaraSystem* const System = BuildLayeredSystem(PackagePath, Layers, Reach, OwnerScale, FVector(-Margin, -Reach * 0.5f - Margin, -Reach * 0.5f - Margin),
+		FVector(Reach * 1.3f + Margin, Reach * 0.5f + Margin, Reach + Margin), OnceDuration);
+	SetLayerFlipbook(System, TEXT("Fire"), FlameMaterial, Columns, Rows);
+	if (InnerMaterial)
+	{
+		SetLayerFlipbook(System, TEXT("Inner"), InnerMaterial, Columns, Rows);
+	}
+	return System;
+}
+
+bool UknightMonsterFXBuilder::SetLayerFlipbook(UNiagaraSystem* System, FName LayerName, UMaterialInterface* Material, int32 Columns, int32 Rows,
+	float ColorScale, float AlphaScale, float SizeScale)
+{
+	using namespace knightMonsterFX;
+	if (!System || !Material || Columns < 1 || Rows < 1)
+	{
+		return false;
+	}
+	bool bChanged = false;
+	for (int32 Index = 0; Index < System->GetEmitterHandles().Num(); ++Index)
+	{
+		FNiagaraEmitterHandle& Handle = System->GetEmitterHandle(Index);
+		UNiagaraStatelessEmitter* const Emitter = Handle.GetStatelessEmitter();
+		if (!Emitter || Handle.GetName() != LayerName)
+		{
+			continue;
+		}
+		for (UNiagaraRendererProperties* const Renderer : Emitter->GetRenderers())
+		{
+			if (UNiagaraSpriteRendererProperties* const Sprite = Cast<UNiagaraSpriteRendererProperties>(Renderer))
+			{
+				Sprite->Material = Material;
+				Sprite->SubImageSize = FVector2D(Columns, Rows);
+				Sprite->bSubImageBlend = true;
+			}
+		}
+		if (UNiagaraStatelessModule_SubUVAnimation* const SubUV = Get<UNiagaraStatelessModule_SubUVAnimation>(*Emitter))
+		{
+			SubUV->SetIsModuleEnabled(true);
+			SubUV->NumFrames = Columns * Rows;
+			SubUV->AnimationMode = ENSMSubUVAnimation_Mode::Linear;
+		}
+		// 플립북 칸 안에서 불꽃이 차지하는 부분이 작으면 같은 크기에서 불이 작게 보이므로 처음 크기를 키운다.
+		if (UNiagaraStatelessModule_InitializeParticle* const Init = Get<UNiagaraStatelessModule_InitializeParticle>(*Emitter); Init && SizeScale != 1.f)
+		{
+			FNiagaraDistributionRangeVector2& Size = Init->SpriteSizeDistribution;
+			Size.Min *= SizeScale;
+			Size.Max *= SizeScale;
+			for (float& Value : Size.ChannelConstantsAndRanges)
+			{
+				Value *= SizeScale;
+			}
+		}
+		if (UNiagaraStatelessModule_ScaleColor* const Color = Get<UNiagaraStatelessModule_ScaleColor>(*Emitter))
+		{
+			FNiagaraDistributionColor& Curve = Color->ScaleDistribution;
+			for (int32 Channel = 0; Channel < Curve.ChannelCurves.Num(); ++Channel)
+			{
+				const float Scale = Channel < 3 ? ColorScale : AlphaScale;
+				for (auto It = Curve.ChannelCurves[Channel].GetKeyHandleIterator(); It; ++It)
+				{
+					Curve.ChannelCurves[Channel].GetKey(*It).Value *= Scale;
+				}
+			}
+			Curve.UpdateValuesFromDistribution();
+		}
+		Emitter->PostEditChange();
+		bChanged = true;
+	}
+	if (bChanged)
+	{
+		Finish(System, false);
+	}
+	return bChanged;
 }
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkBreathChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial,

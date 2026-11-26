@@ -91,6 +91,27 @@ public:
 		UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Reach = 2000.f, float OwnerScale = 1.f,
 		float OnceDuration = 0.f);
 
+	/**
+	 * 흑염 화염 브레스(잔열 BuildBreathSystem과 같은 구성): 입에서 퍼지며 나가 크게 부풀고 위로 피어오르는 불길. 레이저처럼 곧게 뻗지 않게
+	 * 퍼짐과 상승을 크게 두고, 밝은 심지(Core)는 입 앞 짧은 구간에만 둔다. 그리는 순서는 뒤에서 앞으로 Smoke, Fire, Inner, Core, Embers.
+	 * FlameMaterial(검은 불 몸통)·InnerMaterial(보라 속불)은 Columns x Rows 플립북으로 수명 동안 한 번 재생한다.
+	 * OnceDuration(초)이 0보다 크면 그 시간만 생성하고 끝나는 묶음이 된다(Knight Breath Spray). Reach(cm)는 불길이 닿는 거리, OwnerScale은 메시 월드 스케일.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkFlameStreamSystem(const FString& PackagePath, UMaterialInterface* FlameMaterial, UMaterialInterface* InnerMaterial,
+		UMaterialInterface* CoreMaterial, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Reach = 3800.f, float OwnerScale = 1.f,
+		float OnceDuration = 0.f, int32 Columns = 8, int32 Rows = 8);
+
+	/**
+	 * 이미 만든 시스템에서 이름이 LayerName인 레이어(이미터)의 스프라이트를 Columns x Rows 플립북 머티리얼로 바꾸고,
+	 * 입자 수명 동안 플립북을 처음부터 끝까지 한 번 재생한다. 생성량·크기·속도·곡선 등 나머지 값은 그대로 둔다.
+	 * ColorScale/AlphaScale은 그 레이어 색·알파 곡선 전체에, SizeScale은 처음 크기에 곱한다(1이면 그대로). 곱하는 값이라 같은 에셋에 두 번
+	 * 부르면 두 번 곱해진다. 레이어를 찾아 바꿨으면 true.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static bool SetLayerFlipbook(UNiagaraSystem* System, FName LayerName, UMaterialInterface* Material, int32 Columns = 8, int32 Rows = 8,
+		float ColorScale = 1.f, float AlphaScale = 1.f, float SizeScale = 1.f);
+
 	/** 검은 불길 브레스 예고: 입 안에서 달아오르는 불씨 빛, 입가로 새어 오르는 검은 연기, 작은 불티. 로컬 +X가 입 앞이다. */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildDarkBreathChargeSystem(const FString& PackagePath, UMaterialInterface* GlowMaterial, UMaterialInterface* SmokeMaterial,
