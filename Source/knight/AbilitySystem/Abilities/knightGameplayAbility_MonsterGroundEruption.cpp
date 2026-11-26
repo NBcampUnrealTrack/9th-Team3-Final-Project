@@ -1,16 +1,19 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterGroundEruption.h"
 
+#include "Combat/KnightHapticsBridge.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/DecalComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
+#include "KnightCombatHaptics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "TimerManager.h"
+#include "UObject/Package.h"
 
 void UknightGameplayAbility_MonsterGroundEruption::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
@@ -224,6 +227,11 @@ void UknightGameplayAbility_MonsterGroundEruption::OnImpact()
 		return;
 	}
 	bErupted = true;
+	static const FName GroundFirePackage(TEXT("/Game/Knight/Creatures/Janyeol/Abilities/GA_Janyeol_GroundFire"));
+	if (GetClass()->GetOutermost()->GetFName() == GroundFirePackage)
+	{
+		UKnightHapticsBridge::PlayWorldEvent(Avatar, EKnightHapticEvent::JanyeolGroundFire);
+	}
 	SpawnAfterglow();
 	StopWarning();
 	const FVector Ground = FindGround(Avatar->GetActorTransform().TransformPosition(AreaOffset));

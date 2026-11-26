@@ -4,6 +4,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterCrystalAbsorb.h"
 #include "Algo/AnyOf.h"
+#include "Combat/KnightHapticsBridge.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -816,7 +817,8 @@ void AknightMonsterCrystal::LockThrowAim(const FVector& Aim)
 	AimRotation = FRotationMatrix::MakeFromZX(-GetThrowDirection(GetCenter(), Aim), AimRotation.GetForwardVector()).ToQuat();
 }
 
-void AknightMonsterCrystal::Launch(AActor* InThrower, const FVector& Aim, const FknightThrownRockImpact& InImpact)
+void AknightMonsterCrystal::Launch(AActor* InThrower, const FVector& Aim, const FknightThrownRockImpact& InImpact,
+	EKnightHapticEvent InLandingHaptic)
 {
 	if (ThrowPhase != EThrowPhase::Aiming || !GetWorld())
 	{
@@ -824,6 +826,7 @@ void AknightMonsterCrystal::Launch(AActor* InThrower, const FVector& Aim, const 
 	}
 	Thrower = InThrower;
 	Impact = InImpact;
+	LandingHaptic = InLandingHaptic;
 	ThrowHitActors.Reset();
 	const FVector Center = GetCenter();
 	const FVector Direction = GetThrowDirection(Center, Aim);
@@ -1271,6 +1274,10 @@ void AknightMonsterCrystal::ShatterByThrownRock()
 void AknightMonsterCrystal::Land()
 {
 	ThrowPhase = EThrowPhase::None;
+	if (LandingHaptic != EKnightHapticEvent::Count)
+	{
+		UKnightHapticsBridge::PlayWorldEvent(Thrower.Get(), LandingHaptic);
+	}
 	StopThrowAudio();
 	if (FlightAttachedComponent)
 	{

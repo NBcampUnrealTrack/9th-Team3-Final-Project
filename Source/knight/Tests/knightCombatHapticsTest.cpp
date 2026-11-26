@@ -9,13 +9,23 @@
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "AbilitySystem/knightAbilitySet.h"
 #include "Abilities/GameplayAbility.h"
+#include "Animation/ActiveMontageInstanceScope.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimNotifyQueue.h"
+#include "Animation/knightAnimNotify_GroundImpact.h"
+#include "Animation/knightAnimNotify_KnightKnockdownImpact.h"
 #include "Combat/KnightHapticsBridge.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Dev/KnightCoreInterfaceProbe.h"
+#include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/ForceFeedbackEffect.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "KnightCombatHaptics.h"
 #include "knightCharacter.h"
@@ -131,6 +141,10 @@ bool FknightCombatHapticsRoutingTest::RunTest(const FString& Parameters)
 	PlayerASC->RemoveLooseGameplayTag(knightGameplayTags::State_Guarding);
 	ResolveIncoming(TEXT("Unblocked hit"), EknightHitOutcome::Hit);
 	ExpectPulse(TEXT("Unblocked damage pulse"), E::Damaged);
+	Melee.bKnockdown = true;
+	ResolveIncoming(TEXT("Knockdown requested without a hit reaction ability"), EknightHitOutcome::Hit);
+	ExpectPulse(TEXT("Unresolved knockdown preserves damage"), E::Damaged);
+	Melee.bKnockdown = false;
 
 	auto ApplyDirectDamage = [&](TSubclassOf<UGameplayEffect> Type)
 	{
@@ -142,6 +156,13 @@ bool FknightCombatHapticsRoutingTest::RunTest(const FString& Parameters)
 	ApplyDirectDamage(UknightGameplayEffect_TrueDamage::StaticClass());
 	TestTrue(TEXT("Direct effect reduced HP"), Core->GetHealth() < BeforeDirect);
 	ExpectPulse(TEXT("Direct instant damage pulse"), E::Damaged);
+	{
+		const FGameplayEffectContextHandle OtherHit = EnemyASC->MakeEffectContext();
+		FKnightHapticKnockdownScope Scope(Knight, OtherHit.Get());
+		FKnightHapticKnockdownScope::ConfirmMontageStarted(Knight, OtherHit.Get());
+		ApplyDirectDamage(UknightGameplayEffect_TrueDamage::StaticClass());
+		ExpectPulse(TEXT("An unrelated instant damage context is independent"), E::Damaged);
+	}
 	const float BeforeTick = Core->GetHealth();
 	ApplyDirectDamage(UknightGameplayEffect_DamageTick::StaticClass());
 	// The timer manager may defer a newly scheduled periodic execution to the next engine frame.
@@ -215,6 +236,82 @@ bool FknightCombatHapticsRoutingTest::RunTest(const FString& Parameters)
 		}
 		Granted.TakeFromAbilitySystem(PlayerASC);
 	}
+
+	AActor* Floor = World->SpawnActor<AActor>(Spawn);
+	UBoxComponent* FloorBox = NewObject<UBoxComponent>(Floor);
+	Floor->SetRootComponent(FloorBox);
+	FloorBox->SetBoxExtent(FVector(300.f, 300.f, 10.f));
+	FloorBox->SetCollisionProfileName(TEXT("BlockAll"));
+	FloorBox->SetWorldLocation(Knight->GetActorLocation() - FVector(0.f, 0.f, Knight->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 12.f));
+	FloorBox->RegisterComponent();
+	UCharacterMovementComponent* Movement = Knight->GetCharacterMovement();
+	Movement->SetMovementMode(MOVE_Walking);
+	PlayerASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), 100.f);
+	UGameplayAbility* HitReact = Grant(TEXT("/Game/Knight/Abilities/GA_Knight_HitReact.GA_Knight_HitReact_C"));
+	UGameplayAbility* Roll = Grant(TEXT("/Game/Knight/Abilities/GA_Knight_BoostDash.GA_Knight_BoostDash_C"));
+	if (!TestNotNull(TEXT("Hit reaction ability"), HitReact) || !TestNotNull(TEXT("Roll ability"), Roll)) return false;
+
+	auto CurrentMarker = [&](UClass* NotifyClass, float ExpectedTime, FAnimNotifyEventReference& Reference) -> UAnimNotify*
+	{
+		UAnimMontage* Montage = PlayerASC->GetCurrentMontage();
+		if (!TestNotNull(TEXT("Active gameplay montage"), Montage)) return nullptr;
+		UAnimInstance* Anim = Knight->GetMesh()->GetAnimInstance();
+		FAnimMontageInstance* Instance = Anim ? Anim->GetActiveInstanceForMontage(Montage) : nullptr;
+		const FAnimNotifyEvent* Marker = Montage->Notifies.FindByPredicate([&](const FAnimNotifyEvent& Candidate)
+		{
+			return Candidate.Notify && Candidate.Notify->IsA(NotifyClass);
+		});
+		if (!TestNotNull(TEXT("Montage instance"), Instance) || !TestNotNull(TEXT("Authored contact marker"), Marker)) return nullptr;
+		TestTrue(TEXT("Authored contact time"), FMath::IsNearlyEqual(Marker->GetTime(), ExpectedTime, .0001f));
+		Reference = FAnimNotifyEventReference(Marker, Montage);
+		Reference.AddContextData<UE::Anim::FAnimNotifyMontageInstanceContext>(Instance->GetInstanceID());
+		return Marker->Notify;
+	};
+	Melee.bKnockdown = true;
+	ResolveIncoming(TEXT("Resolved knockdown"), EknightHitOutcome::Hit);
+	TestEqual(TEXT("A confirmed knockdown waits for contact"), PC->ActiveForceFeedbackEffects.Num(), 0);
+	FAnimNotifyEventReference OldDown;
+	UAnimNotify* DownMarker = CurrentMarker(UknightAnimNotify_KnightKnockdownImpact::StaticClass(), 41.f / 60.f, OldDown);
+	if (!DownMarker) return false;
+	UAnimMontage* DownMontage = PlayerASC->GetCurrentMontage();
+	// A second hit while grounded does not start a new knockdown.
+	ResolveIncoming(TEXT("Separate hit against a downed knight"), EknightHitOutcome::Hit);
+	ExpectPulse(TEXT("An additional hit keeps its damage pulse"), E::Damaged);
+	PlayerASC->CancelAbilityHandle(HitReact->GetCurrentAbilitySpecHandle());
+	DownMarker->Notify(Knight->GetMesh(), DownMontage, OldDown);
+	TestEqual(TEXT("Interrupted knockdown stays silent"), PC->ActiveForceFeedbackEffects.Num(), 0);
+	ResolveIncoming(TEXT("Next knockdown"), EknightHitOutcome::Hit);
+	FAnimNotifyEventReference NewDown;
+	DownMarker = CurrentMarker(UknightAnimNotify_KnightKnockdownImpact::StaticClass(), 41.f / 60.f, NewDown);
+	if (!DownMarker) return false;
+	DownMarker->Notify(Knight->GetMesh(), DownMontage, OldDown);
+	TestEqual(TEXT("Previous instance of same down montage is silent"), PC->ActiveForceFeedbackEffects.Num(), 0);
+	const FVector GroundedAt = Knight->GetActorLocation();
+	Knight->SetActorLocation(GroundedAt + FVector(1000.f, 0.f, 0.f));
+	DownMarker->Notify(Knight->GetMesh(), DownMontage, NewDown);
+	TestEqual(TEXT("Down marker over a ledge is silent"), PC->ActiveForceFeedbackEffects.Num(), 0);
+	Knight->SetActorLocation(GroundedAt);
+	DownMarker->Notify(Knight->GetMesh(), DownMontage, NewDown);
+	DownMarker->Notify(Knight->GetMesh(), DownMontage, NewDown);
+	ExpectPulse(TEXT("Down floor marker plays once"), E::KnightKnockdown);
+	PlayerASC->CancelAbilityHandle(HitReact->GetCurrentAbilitySpecHandle());
+
+	Movement->AddInputVector(Knight->GetActorForwardVector(), true);
+	Movement->ConsumeInputVector();
+	if (!TestTrue(TEXT("Activate grounded roll"), PlayerASC->TryActivateAbilityByClass(Roll->GetClass()))) return false;
+	TestEqual(TEXT("Roll waits for floor contact"), PC->ActiveForceFeedbackEffects.Num(), 0);
+	FAnimNotifyEventReference RollReference;
+	UAnimNotify* RollMarker = CurrentMarker(UknightAnimNotify_GroundImpact::StaticClass(), .340f, RollReference);
+	if (!RollMarker) return false;
+	UAnimMontage* RollMontage = PlayerASC->GetCurrentMontage();
+	RollMarker->Notify(Knight->GetMesh(), RollMontage, RollReference);
+	RollMarker->Notify(Knight->GetMesh(), RollMontage, RollReference);
+	ExpectPulse(TEXT("Roll body contact plays once"), E::KnightRoll);
+	PlayerASC->CancelAbilityHandle(Roll->GetCurrentAbilitySpecHandle());
+	PlayerASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), 1.f);
+	ResolveIncoming(TEXT("Lethal knockdown attack"), EknightHitOutcome::Hit);
+	TestEqual(TEXT("Lethal hit exhausted health"), Core->GetHealth(), 0.f);
+	ExpectPulse(TEXT("Lethal hit preserves the original damage pulse"), E::Damaged);
 	return true;
 }
 #endif

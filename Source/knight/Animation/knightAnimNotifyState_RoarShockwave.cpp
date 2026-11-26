@@ -2,6 +2,7 @@
 
 #include "Camera/knightCameraModifier_RoarShockwave.h"
 #include "Camera/knightPlayerCameraManager.h"
+#include "Combat/KnightHapticsBridge.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -31,6 +32,10 @@ void UknightAnimNotifyState_RoarShockwave::NotifyBegin(USkeletalMeshComponent* M
 	const FAnimNotifyEventReference& EventReference)
 {
 	Super::NotifyBegin(MeshComp, Animation, TotalDuration, EventReference);
+	if (HapticEvent != EKnightHapticEvent::Count)
+	{
+		UKnightHapticsBridge::PlayWorldEvent(MeshComp, HapticEvent);
+	}
 	ForEachLocalCamera(MeshComp, [MeshComp, this](AknightPlayerCameraManager& Camera)
 	{
 		Camera.StartRoarShockwave(MeshComp, Socket);

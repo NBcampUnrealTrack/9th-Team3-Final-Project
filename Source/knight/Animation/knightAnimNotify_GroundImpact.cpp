@@ -1,5 +1,6 @@
 #include "Animation/knightAnimNotify_GroundImpact.h"
 
+#include "Combat/KnightHapticsBridge.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Camera/knightCameraModifier_RoarShockwave.h"
 #include "Camera/knightPlayerCameraManager.h"
@@ -36,8 +37,9 @@ void UknightAnimNotify_GroundImpact::Notify(USkeletalMeshComponent* MeshComp, UA
 
 	// 얕은 물 아래 바닥을 찍었으면 수면에서 터뜨리고 물결을 낸다.
 	float SurfaceZ = 0.f;
-	if (UknightWaterRippleSubsystem::FindWaterSurface(World, Source, SurfaceZ) && Source.Z - SurfaceZ <= MaxGroundDistance
-		&& (!bGround || Hit.ImpactPoint.Z <= SurfaceZ + 1.f))
+	const bool bWater = UknightWaterRippleSubsystem::FindWaterSurface(World, Source, SurfaceZ) && Source.Z - SurfaceZ <= MaxGroundDistance
+		&& (!bGround || Hit.ImpactPoint.Z <= SurfaceZ + 1.f);
+	if (bWater)
 	{
 		Epicenter = FVector(Source.X, Source.Y, SurfaceZ);
 		if (WaterSplash)
@@ -113,6 +115,14 @@ void UknightAnimNotify_GroundImpact::Notify(USkeletalMeshComponent* MeshComp, UA
 	if (UknightCombatLibrary::IsShowcaseActor(MeshComp))
 	{
 		return;
+	}
+	if (bGround || bWater)
+	{
+		UKnightHapticsBridge::PlayKnightGroundContact(MeshComp, Animation, EventReference, EKnightHapticEvent::KnightRoll);
+		if (HapticEvent != EKnightHapticEvent::Count)
+		{
+			UKnightHapticsBridge::PlayWorldEvent(MeshComp, HapticEvent);
+		}
 	}
 	UknightCameraModifier_RoarShockwave::AddBurstForLocalPlayers(World, Epicenter, ScreenShockwave);
 

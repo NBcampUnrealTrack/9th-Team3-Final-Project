@@ -28,6 +28,7 @@ public class knight : ModuleRules
 			"knightInventory",
 			"MechPartsWorkbenchRuntime",
 			"knightAudio",
+			"KnightCombatHapticsRuntime",
 			"CommonLoadingScreen",
 			// 메뉴 버튼(UCommonButtonBase). 디자인 쪽 버튼 클래스는 knightUI에 있고, 메뉴는 부모 타입으로만 받는다.
 			"CommonUI",
@@ -42,7 +43,6 @@ public class knight : ModuleRules
 		// 몬스터 순간이동이 경기장 가운데를 찾을 때 내비 메시 범위를 읽는다(ANavMeshBoundsVolume).
 		PrivateDependencyModuleNames.Add("NavigationSystem");
 		PrivateDependencyModuleNames.Add("CommonInput");
-		PrivateDependencyModuleNames.Add("KnightCombatHapticsRuntime");
 		PrivateDependencyModuleNames.Add("AudioMixer");
 
 		// 2본 IK 풀이(AnimationCore::SolveTwoBoneIK).

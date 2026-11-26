@@ -26,7 +26,7 @@ private:
 	TSharedRef<SWidget> BuildTable();
 	TSharedRef<SWidget> BuildCell(EKnightHapticEvent Event);
 	TSharedRef<SWidget> BuildInspector();
-	TSharedRef<SWidget> NumberField(const TCHAR* Label, float FKnightHapticSettings::* Field, float Minimum, float Maximum);
+	TSharedRef<SWidget> NumberField(const TCHAR* Label, float FKnightHapticSettings::* Field, float Minimum, float Maximum, const TCHAR* HoldLabel = nullptr);
 	void Select(EKnightHapticEvent Event);
 	FReply Preview(EKnightHapticEvent Event);
 	bool TickPreview(float DeltaSeconds);

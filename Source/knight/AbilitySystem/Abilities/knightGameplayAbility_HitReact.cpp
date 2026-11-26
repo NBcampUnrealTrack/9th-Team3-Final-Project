@@ -1,6 +1,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_HitReact.h"
 
 #include "Combat/knightCombatLibrary.h"
+#include "Combat/KnightHapticsBridge.h"
 #include "Combat/knightTimeDilationSubsystem.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
@@ -232,6 +233,10 @@ void UknightGameplayAbility_HitReact::ActivateAbility(const FGameplayAbilitySpec
 	Task->OnInterrupted.AddDynamic(this, &ThisClass::OnMontageFinished);
 	Task->OnCancelled.AddDynamic(this, &ThisClass::OnMontageFinished);
 	Task->ReadyForActivation();
+	if (ActiveType == EknightHitReactType::Knockdown && IsActive() && ASC->GetAnimatingAbility() == this && ASC->GetCurrentMontage() == Montage)
+	{
+		FKnightHapticKnockdownScope::ConfirmMontageStarted(Avatar, TriggerEventData->ContextHandle.Get());
+	}
 }
 
 const FknightHitImpactFeel& UknightGameplayAbility_HitReact::GetImpactFeel(EknightHitReactType Type) const

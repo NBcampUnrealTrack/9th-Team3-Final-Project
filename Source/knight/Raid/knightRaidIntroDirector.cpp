@@ -18,6 +18,7 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Combat/KnightHapticsBridge.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -324,6 +325,7 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 		if (!bSoundStarted && RoarTime >= Definition->SoundDelay)
 		{
 			bSoundStarted = true;
+			UKnightHapticsBridge::PlayMonsterRoar(Boss.Get());
 			Voice = UGameplayStatics::SpawnSound2D(this, Definition->RoarSound);
 		}
 		if (RoarTime >= Definition->RoarDuration) { BeginReturn(); return; }

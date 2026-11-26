@@ -39,7 +39,9 @@ namespace
 		{TEXT("약공격 2타"), EEvent::Light1H2, EEvent::Light2H2},
 		{TEXT("약공격 3타"), EEvent::Light1H3, EEvent::Light2H3},
 		{TEXT("약공격 4타"), EEvent::Light1H4, EEvent::Light2H4},
-		{TEXT("차지 강공격"), EEvent::Charge1H, EEvent::Charge2H},
+		{TEXT("강공격 충전 중"), EEvent::ChargeHold1H, EEvent::ChargeHold2H},
+		{TEXT("강공격 풀차지 도달"), EEvent::ChargeFull1H, EEvent::ChargeFull2H},
+		{TEXT("차지 강공격 명중"), EEvent::Charge1H, EEvent::Charge2H},
 		{TEXT("달리기 찌르기"), EEvent::Run1H, EEvent::Run2H},
 		{TEXT("부스트 돌진 베기"), EEvent::Lunge1H, EEvent::Lunge2H},
 		{TEXT("점프 베기"), EEvent::Jump1H, EEvent::Jump2H},
@@ -51,7 +53,41 @@ namespace
 		{TEXT("몰락 · 흑관"), EEvent::Heukgwan1H, EEvent::Heukgwan2H, TEXT("흑관 브레스 베기"), TEXT("흑관 삼연 브레스")}
 	};
 
-	bool IsCharge(EEvent Event)
+	struct FEventRow
+	{
+		EEvent Event;
+		const TCHAR* Name;
+	};
+
+	const FEventRow DefenseRows[] = {
+		{EEvent::Damaged, TEXT("피격")}, {EEvent::Guarded, TEXT("가드 성공")}, {EEvent::Parried, TEXT("패링 성공")}
+	};
+	const FEventRow KnightRows[] = {
+		{EEvent::KnightRoll, TEXT("구르기 접촉")}, {EEvent::KnightKnockdown, TEXT("다운 착지")}
+	};
+	const FEventRow RoarRows[] = {
+		{EEvent::JanyeolRoar, TEXT("잔열 포효")}, {EEvent::JanhyangRoar, TEXT("잔향 포효")},
+		{EEvent::HeukgwanRoar, TEXT("흑관 포효")}, {EEvent::MinotaurRoar, TEXT("철산 포효")}
+	};
+	const FEventRow MonsterAttackRows[] = {
+		{EEvent::JanyeolBodyDrop, TEXT("잔열 · 몸통 착지 (BodyDrop)")},
+		{EEvent::JanyeolBackSpike, TEXT("잔열 · 등가시 착탄 (BackSpike)")},
+		{EEvent::JanyeolGroundFire, TEXT("잔열 · 지면 분출 (GroundFire)")},
+		{EEvent::JanhyangDive, TEXT("잔향 · 급강하 충격 (Dive)")},
+		{EEvent::HeukgwanWindLeapRock, TEXT("흑관 · 도약 바위 착탄 (WindLeapRock)")},
+		{EEvent::HeukgwanRockThrow, TEXT("흑관 · 바위 착탄 (RockThrow)")}
+	};
+	struct FEventSection
+	{
+		const TCHAR* Heading;
+		TConstArrayView<FEventRow> Rows;
+	};
+	const FEventSection EventSections[] = {
+		{TEXT("피격과 방어 · 자세 공통"), DefenseRows}, {TEXT("나이트 행동"), KnightRows},
+		{TEXT("몬스터 포효"), RoarRows}, {TEXT("몬스터 공격"), MonsterAttackRows}
+	};
+
+	bool IsChargeImpact(EEvent Event)
 	{
 		return Event == EEvent::Charge1H || Event == EEvent::Charge2H;
 	}
@@ -67,13 +103,14 @@ namespace
 				return FText::FromString(FString::Printf(TEXT("%s · %s"), bOne ? TEXT("한손") : TEXT("양손"), Name ? Name : Row.Name));
 			}
 		}
-		switch (Event)
+		for (const FEventSection& Section : EventSections)
 		{
-			case EEvent::Damaged: return FText::FromString(TEXT("피격"));
-			case EEvent::Guarded: return FText::FromString(TEXT("가드 성공"));
-			case EEvent::Parried: return FText::FromString(TEXT("패링 성공"));
-			default: return FText::GetEmpty();
+			for (const FEventRow& Row : Section.Rows)
+			{
+				if (Row.Event == Event) return FText::FromString(Row.Name);
+			}
 		}
+		return FText::GetEmpty();
 	}
 
 	FText PatternName(EKnightHapticPattern Pattern)
@@ -169,12 +206,16 @@ TSharedRef<SWidget> SKnightCombatHaptics::BuildTable()
 			+ SHorizontalBox::Slot().FillWidth(1.f).Padding(0,0,4,0)[BuildCell(Row.OneHand)]
 			+ SHorizontalBox::Slot().FillWidth(1.f)[BuildCell(Row.TwoHand)]];
 	}
-	Table->AddSlot().AutoHeight().Padding(4, 12, 4, 2)[SNew(STextBlock).Text(FText::FromString(TEXT("피격과 방어 · 자세 공통")))];
-	for (EEvent Event : {EEvent::Damaged, EEvent::Guarded, EEvent::Parried})
+	for (const FEventSection& Section : EventSections)
 	{
-		Table->AddSlot().AutoHeight().Padding(3, 2)[SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)[SNew(SBox).WidthOverride(114)[SNew(STextBlock).Text(Title(Event))]]
-			+ SHorizontalBox::Slot().FillWidth(1.f)[BuildCell(Event)]];
+		Table->AddSlot().AutoHeight().Padding(4, 12, 4, 2)[SNew(STextBlock).Text(FText::FromString(Section.Heading))];
+		for (const FEventRow& Row : Section.Rows)
+		{
+			Table->AddSlot().AutoHeight().Padding(3, 2)[SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(0.48f).VAlign(VAlign_Center).Padding(0, 0, 4, 0)[
+					SNew(STextBlock).AutoWrapText(true).Text(FText::FromString(Row.Name))]
+				+ SHorizontalBox::Slot().FillWidth(0.52f)[BuildCell(Row.Event)]];
+		}
 	}
 	return Table;
 }
@@ -189,6 +230,10 @@ TSharedRef<SWidget> SKnightCombatHaptics::BuildCell(EEvent Event)
 				const int32 Index = static_cast<int32>(Event);
 				if (!Draft.IsValidIndex(Index)) return FText::FromString(TEXT("—"));
 				const auto& Entry = Draft[Index];
+				if (FKnightCombatHaptics::IsChargeHold(Event))
+				{
+					return FText::FromString(FString::Printf(TEXT("점점 강해짐  %.2f → %.2f"), Entry.MinStrength, Entry.Strength));
+				}
 				FString Caption;
 				for (const auto& Row : AttackRows)
 				{
@@ -196,7 +241,7 @@ TSharedRef<SWidget> SKnightCombatHaptics::BuildCell(EEvent Event)
 					if (Skill) { Caption = FString(Skill) + TEXT("\n"); break; }
 				}
 				Caption += PatternName(Entry.Pattern).ToString();
-				Caption += IsCharge(Event) ? FString::Printf(TEXT("  %.2f–%.2f"), Entry.MinStrength, Entry.Strength) : FString::Printf(TEXT("  %.2f"), Entry.Strength);
+				Caption += IsChargeImpact(Event) ? FString::Printf(TEXT("  %.2f–%.2f"), Entry.MinStrength, Entry.Strength) : FString::Printf(TEXT("  %.2f"), Entry.Strength);
 				return FText::FromString(Caption + FString::Printf(TEXT(" · %.2f초"), Entry.Duration));
 			})]]
 		+ SHorizontalBox::Slot().AutoWidth()[SNew(SButton).Tag(FName(*FString::Printf(TEXT("Preview_%d"), static_cast<int32>(Event)))).Text(FText::FromString(TEXT("▶")))
@@ -206,12 +251,14 @@ TSharedRef<SWidget> SKnightCombatHaptics::BuildCell(EEvent Event)
 
 TSharedRef<SWidget> SKnightCombatHaptics::BuildInspector()
 {
-	const auto ChargeVisibility = [this] { return IsCharge(Selected) ? EVisibility::Visible : EVisibility::Collapsed; };
 	return SNew(SBorder).Padding(12)[SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().Padding(0,0,0,12)[SNew(STextBlock).Text_Lambda([this] { return Title(Selected); })]
-		+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(TEXT("진동 패턴")))]
+		+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock)
+			.Visibility_Lambda([this] { return FKnightCombatHaptics::IsChargeHold(Selected) ? EVisibility::Collapsed : EVisibility::Visible; })
+			.Text(FText::FromString(TEXT("진동 패턴")))]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0,2,0,8)[
-			SNew(SComboButton).IsEnabled_Lambda([this] { return Profile.IsValid(); })
+			SNew(SComboButton).Tag("Pattern").IsEnabled_Lambda([this] { return Profile.IsValid(); })
+			.Visibility_Lambda([this] { return FKnightCombatHaptics::IsChargeHold(Selected) ? EVisibility::Collapsed : EVisibility::Visible; })
 			.ButtonContent()[SNew(STextBlock).Text_Lambda([this] { return PatternName(Current().Pattern); })]
 			.OnGetMenuContent_Lambda([this] {
 				FMenuBuilder Menu(true, nullptr);
@@ -229,10 +276,16 @@ TSharedRef<SWidget> SKnightCombatHaptics::BuildInspector()
 				}
 				return Menu.MakeWidget();
 			})]
-		+ SVerticalBox::Slot().AutoHeight()[NumberField(TEXT("진동 강도"), &FKnightHapticSettings::Strength, 0.f, 1.f)]
-		+ SVerticalBox::Slot().AutoHeight()[NumberField(TEXT("지속 시간 (초)"), &FKnightHapticSettings::Duration, 0.f, TNumericLimits<float>::Max())]
-		+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).Visibility_Lambda(ChargeVisibility)[NumberField(TEXT("짧은 해방 강도"), &FKnightHapticSettings::MinStrength, 0.f, 1.f)]]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0,4)[SNew(SVerticalBox).Visibility_Lambda(ChargeVisibility)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0,0,0,6)[SNew(STextBlock).AutoWrapText(true)
+			.Visibility_Lambda([this] { return FKnightCombatHaptics::IsChargeHold(Selected) ? EVisibility::Visible : EVisibility::Collapsed; })
+			.Text(FText::FromString(TEXT("전투에서는 이 자세의 풀차지 시간에 맞춰 강도가 올라갑니다.")))]
+		+ SVerticalBox::Slot().AutoHeight()[SNew(SBox).Tag("MinimumStrength")
+			.Visibility_Lambda([this] { return IsChargeImpact(Selected) || FKnightCombatHaptics::IsChargeHold(Selected) ? EVisibility::Visible : EVisibility::Collapsed; })
+			[NumberField(TEXT("짧은 해방 강도"), &FKnightHapticSettings::MinStrength, 0.f, 1.f, TEXT("충전 시작 강도"))]]
+		+ SVerticalBox::Slot().AutoHeight()[NumberField(TEXT("진동 강도"), &FKnightHapticSettings::Strength, 0.f, 1.f, TEXT("풀차지 직전 강도"))]
+		+ SVerticalBox::Slot().AutoHeight()[NumberField(TEXT("지속 시간 (초)"), &FKnightHapticSettings::Duration, 0.f, TNumericLimits<float>::Max(), TEXT("미리보기 시간 (초)"))]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0,4)[SNew(SVerticalBox).Tag("ImpactChargePreview")
+			.Visibility_Lambda([this] { return IsChargeImpact(Selected) ? EVisibility::Visible : EVisibility::Collapsed; })
 			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text_Lambda([this] {
 				return FText::Format(FText::FromString(TEXT("미리보기 차지량  {0}%")), FMath::RoundToInt(ChargeAlpha * 100)); })]
 			+ SVerticalBox::Slot().AutoHeight()[SNew(SSlider).Value_Lambda([this] { return ChargeAlpha; })
@@ -246,10 +299,12 @@ TSharedRef<SWidget> SKnightCombatHaptics::BuildInspector()
 	];
 }
 
-TSharedRef<SWidget> SKnightCombatHaptics::NumberField(const TCHAR* Label, float FKnightHapticSettings::* Field, float Minimum, float Maximum)
+TSharedRef<SWidget> SKnightCombatHaptics::NumberField(const TCHAR* Label, float FKnightHapticSettings::* Field, float Minimum, float Maximum, const TCHAR* HoldLabel)
 {
 	return SNew(SVerticalBox).IsEnabled_Lambda([this] { return Profile.IsValid(); })
-		+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text(FText::FromString(Label))]
+		+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text_Lambda([this, Label, HoldLabel] {
+			return FText::FromString(HoldLabel && FKnightCombatHaptics::IsChargeHold(Selected) ? HoldLabel : Label);
+		})]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0,2,0,8)[SNew(SSpinBox<float>).Tag(FName(Label))
 			.MinValue(Minimum).MaxValue(Maximum).MinSliderValue(Minimum).MaxSliderValue(FMath::Min(2.f, Maximum))
 			.Delta(0.01f).MaxFractionalDigits(3).Value_Lambda([this, Field] { return Current().*Field; })
@@ -261,7 +316,8 @@ TSharedRef<SWidget> SKnightCombatHaptics::NumberField(const TCHAR* Label, float 
 				if (Entry.*Field == NewValue) return;
 				StopPreview();
 				Entry.*Field = NewValue;
-				if (Field == &FKnightHapticSettings::Strength && IsCharge(Selected)) Entry.MinStrength = FMath::Min(Entry.MinStrength, NewValue);
+				if (Field == &FKnightHapticSettings::Strength && (IsChargeImpact(Selected) || FKnightCombatHaptics::IsChargeHold(Selected)))
+					Entry.MinStrength = FMath::Min(Entry.MinStrength, NewValue);
 				SaveStatus = FText();
 			})];
 }
@@ -366,10 +422,11 @@ FReply SKnightCombatHaptics::Preview(EEvent Event)
 		PreviewStatus = FText::FromString(TEXT("미리보기 패드를 찾지 못했습니다. 연결한 패드의 버튼을 누른 뒤 다시 재생하세요."));
 		return FReply::Handled();
 	}
-	PreviewEffect.Reset(FKnightCombatHaptics::MakeEffect(GetTransientPackage(), Draft[static_cast<int32>(Event)], Event, ChargeAlpha));
+	PreviewEffect.Reset(FKnightCombatHaptics::MakeEffect(GetTransientPackage(), Draft[static_cast<int32>(Event)], Event,
+		IsChargeImpact(Event) ? ChargeAlpha : 1.f));
 	if (!PreviewEffect.IsValid())
 	{
-		PreviewStatus = FText::FromString(TEXT("현재 강도 또는 지속 시간이 0이어서 진동이 꺼져 있습니다."));
+		PreviewStatus = FText::FromString(TEXT("진동 강도 또는 재생 시간이 0이어서 미리보기를 재생할 수 없습니다."));
 		return FReply::Handled();
 	}
 	PreviewDevice = Route.Device;

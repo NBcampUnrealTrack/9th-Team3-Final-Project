@@ -12,6 +12,7 @@
 #include "ToolMenus.h"
 #include "UObject/Linker.h"
 #include "UObject/Package.h"
+#include "UObject/SavePackage.h"
 #include "UObject/UObjectGlobals.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
@@ -52,11 +53,13 @@ bool FKnightCombatHapticsEditorWorkflow::RunTest(const FString&)
 		LiveTab->RequestCloseTab();
 	}
 
-	// Both saved copies belong exclusively to this run. Keep all production packages and open user tabs intact.
+	// All scratch packages belong exclusively to this run.
 	const FString Unique = FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	const FString ScratchPath = TEXT("/Temp/Automation/") + Unique;
 	const FString PackageName = ScratchPath + TEXT("/DA_Test");
 	const FString ReloadName = ScratchPath + TEXT("/Reload/DA_Test");
+	const FString Legacy31Name = ScratchPath + TEXT("/Legacy31/DA_Test");
+	const FString Legacy43Name = ScratchPath + TEXT("/Legacy43/DA_Test");
 	const FString Filename = FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension());
 	const FString ReloadFilename = FPackageName::LongPackageNameToFilename(ReloadName, FPackageName::GetAssetPackageExtension());
 	IFileManager& Files = IFileManager::Get();
@@ -64,10 +67,11 @@ bool FKnightCombatHapticsEditorWorkflow::RunTest(const FString&)
 	ON_SCOPE_EXIT
 	{
 		// SavePackages queues normal asset validation on the next editor tick.
-		AddCommand(new FFunctionLatentCommand([this, PackageName, ReloadName, Filename, ReloadFilename, ReadyFrame = GFrameCounter + 2]()
+		AddCommand(new FFunctionLatentCommand([this, PackageName, ReloadName, Legacy31Name, Legacy43Name, ReadyFrame = GFrameCounter + 2]()
 		{
 			if (GFrameCounter < ReadyFrame) return false;
-			for (const FString& Name : {PackageName, ReloadName})
+			IFileManager& Manager = IFileManager::Get();
+			for (const FString& Name : {ReloadName, Legacy31Name, Legacy43Name, PackageName})
 			{
 				if (UPackage* SavedPackage = FindPackage(nullptr, *Name))
 				{
@@ -75,12 +79,11 @@ bool FKnightCombatHapticsEditorWorkflow::RunTest(const FString&)
 					if (UObject* Asset = FindObject<UKnightHapticProfile>(SavedPackage, TEXT("DA_Test"))) Asset->ClearFlags(RF_Standalone);
 					SavedPackage->SetDirtyFlag(false);
 				}
+				const FString ScratchFile = FPackageName::LongPackageNameToFilename(Name, FPackageName::GetAssetPackageExtension());
+				const FString Directory = FPaths::GetPath(ScratchFile);
+				if (Manager.FileExists(*ScratchFile)) TestTrue(TEXT("Scratch asset removed"), Manager.Delete(*ScratchFile));
+				if (Manager.DirectoryExists(*Directory)) TestTrue(TEXT("Scratch directory removed"), Manager.DeleteDirectory(*Directory, false, false));
 			}
-			IFileManager& Manager = IFileManager::Get();
-			TestTrue(TEXT("Reload copy removed"), Manager.Delete(*ReloadFilename));
-			TestTrue(TEXT("Scratch asset removed"), Manager.Delete(*Filename));
-			TestTrue(TEXT("Reload directory removed"), Manager.DeleteDirectory(*FPaths::GetPath(ReloadFilename), false, false));
-			TestTrue(TEXT("Scratch directory removed"), Manager.DeleteDirectory(*FPaths::GetPath(Filename), false, false));
 			return true;
 		}));
 	};
@@ -101,10 +104,45 @@ bool FKnightCombatHapticsEditorWorkflow::RunTest(const FString&)
 		TestTrue(TEXT("Cell offers its own preview"), FindTaggedWidget(Editor, FName(*FString::Printf(TEXT("Preview_%d"), Index))).IsValid());
 	}
 
-	const int32 Charge = static_cast<int32>(EKnightHapticEvent::Charge2H);
-	if (!Click(FName(*FString::Printf(TEXT("Select_%d"), Charge)))) return false;
 	auto Spin = StaticCastSharedPtr<SSpinBox<float>>(FindTaggedWidget(Editor, FName(TEXT("진동 강도"))));
-	if (!TestTrue(TEXT("Strength control present"), Spin.IsValid())) return false;
+	auto StartStrength = StaticCastSharedPtr<SSpinBox<float>>(FindTaggedWidget(Editor, FName(TEXT("짧은 해방 강도"))));
+	const auto Pattern = FindTaggedWidget(Editor, "Pattern");
+	const auto MinimumStrength = FindTaggedWidget(Editor, "MinimumStrength");
+	const auto ImpactPreview = FindTaggedWidget(Editor, "ImpactChargePreview");
+	if (!TestTrue(TEXT("Charge editing controls present"), Spin && StartStrength && Pattern && MinimumStrength && ImpactPreview)) return false;
+	auto IsVisible = [](const TSharedPtr<SWidget>& Widget)
+	{
+		// The scratch widget is not attached to a window with a Slate paint pass.
+		Widget->UpdateAllAttributes();
+		return Widget->GetVisibility().IsVisible();
+	};
+	using E = EKnightHapticEvent;
+	int32 NewEventIndex = 0;
+	for (E Event : {E::ChargeHold1H, E::ChargeHold2H, E::ChargeFull1H, E::ChargeFull2H})
+	{
+		const int32 Index = static_cast<int32>(Event);
+		if (!Click(FName(*FString::Printf(TEXT("Select_%d"), Index)))) return false;
+		const bool bHold = FKnightCombatHaptics::IsChargeHold(Event);
+		TestEqual(TEXT("Only full cue has a selectable pattern"), IsVisible(Pattern), !bHold);
+		TestEqual(TEXT("Only hold has a ramp start"), IsVisible(MinimumStrength), bHold);
+		TestFalse(TEXT("New charge phases do not use impact preview slider"), IsVisible(ImpactPreview));
+		const float Strength = .50f + NewEventIndex++ * .05f;
+		Spin->SetValue(Strength, true);
+		if (bHold)
+		{
+			StartStrength->SetValue(Strength + .1f, true);
+			TestEqual(TEXT("Ramp start stays within its end strength"), Editor->Current().MinStrength, Strength);
+			StartStrength->SetValue(.08f, true);
+		}
+		TestEqual(TEXT("Selected new phase stores its strength"), Editor->Current().Strength, Strength);
+		if (!Click(FName(*FString::Printf(TEXT("Preview_%d"), Index)))) return false;
+		TestTrue(TEXT("Phase preview uses pad or reports unavailable"), Editor->Playback.IsValid() || Editor->PreviewStatus.ToString().Contains(TEXT("패드")));
+		if (!Click("StopPreview")) return false;
+	}
+
+	const int32 Charge = static_cast<int32>(E::Charge2H);
+	if (!Click(FName(*FString::Printf(TEXT("Select_%d"), Charge)))) return false;
+	TestTrue(TEXT("Charge impact still has its own preview slider"), IsVisible(ImpactPreview));
 	const float Original = Scratch->Entries[Charge].Strength;
 	constexpr float Edited = 0.517f;
 	Spin->SetValue(Edited, true);
@@ -119,7 +157,38 @@ bool FKnightCombatHapticsEditorWorkflow::RunTest(const FString&)
 	auto* Disk = LoadObject<UKnightHapticProfile>(nullptr, *(ReloadName + TEXT(".DA_Test")));
 	if (!TestNotNull(TEXT("Saved package reloads"), Disk)) return false;
 	TestEqual(TEXT("Reloaded profile contains the edited strength"), Disk->Entries[Charge].Strength, Edited);
+	for (int32 Index = static_cast<int32>(E::ChargeHold1H); Index < static_cast<int32>(E::Count); ++Index)
+	{
+		TestTrue(TEXT("New phase roundtrips independently"), FKnightHapticSettings::StaticStruct()->CompareScriptStruct(
+			&Disk->Entries[Index], &Editor->Draft[Index], 0));
+	}
 	ResetLoaders(Disk->GetOutermost());
+	// Saved 31- and 43-entry profiles must retain their own overrides when missing entries get appended.
+	const auto CurrentEntries = Scratch->Entries;
+	const auto& Defaults = GetDefault<UKnightHapticProfile>()->Entries;
+	for (const int32 LegacyCount : {31, 43})
+	{
+		const FString& LegacyName = LegacyCount == 31 ? Legacy31Name : Legacy43Name;
+		const FString LegacyFilename = FPackageName::LongPackageNameToFilename(LegacyName, FPackageName::GetAssetPackageExtension());
+		Scratch->Entries.SetNum(LegacyCount);
+		Scratch->Entries.Last().Duration = .314f;
+		const auto OldEntries = Scratch->Entries;
+		FSavePackageArgs Args;
+		Args.TopLevelFlags = RF_Public | RF_Standalone;
+		const bool bSavedLegacy = Files.MakeDirectory(*FPaths::GetPath(LegacyFilename), true)
+			&& UPackage::SavePackage(Package, Scratch, *LegacyFilename, Args);
+		Scratch->Entries = CurrentEntries;
+		if (!TestTrue(TEXT("Legacy profile written to disk"), bSavedLegacy)) return false;
+		auto* Migrated = LoadObject<UKnightHapticProfile>(nullptr, *(LegacyName + TEXT(".DA_Test")));
+		if (!TestNotNull(TEXT("Legacy profile loads"), Migrated)
+			|| !TestEqual(TEXT("Legacy profile gains missing presets"), Migrated->Entries.Num(), Defaults.Num())) return false;
+		for (int32 Index = 0; Index < Defaults.Num(); ++Index)
+		{
+			const auto& Expected = OldEntries.IsValidIndex(Index) ? OldEntries[Index] : Defaults[Index];
+			TestTrue(FString::Printf(TEXT("Migration from %d keeps authored or default value for %d"), LegacyCount, Index),
+				FKnightHapticSettings::StaticStruct()->CompareScriptStruct(&Migrated->Entries[Index], &Expected, 0));
+		}
+	}
 	Scratch->Entries[Charge].Strength = Original;
 	if (!Click("ReloadProfile")) return false;
 	TestEqual(TEXT("Reload button refreshes the draft from the profile"), Editor->Current().Strength, Original);
