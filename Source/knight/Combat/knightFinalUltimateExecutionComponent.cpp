@@ -101,8 +101,8 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	JanyeolExecution.SlowMotionDilation = 0.25f;
 	JanyeolExecution.SlowMotionSeconds = 0.62f;
 	JanyeolExecution.ShakeIntensity = 1.25f;
-	JanyeolExecution.FlashAlpha = 0.42f;
-	JanyeolExecution.FlashDuration = 0.26f;
+	JanyeolExecution.FlashAlpha = 0.36f;
+	JanyeolExecution.FlashDuration = 0.22f;
 	JanyeolExecution.MotionSteps = {
 		MakeMotionStep(0.f, 1.15f),
 		MakeMotionStep(1.15f, 0.65f),
@@ -111,13 +111,13 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	JanyeolExecution.Impacts = {
 		MakeImpactEvent(0.50f, 0.07f, 1.f, 0.f, 0.55f, 0.16f, 0.15f, 1.3f, 1.f, false),
 		MakeImpactEvent(1.42f, 0.f, 1.f, 0.f, 0.28f, 0.14f, 0.18f, 1.4f, 1.f, true),
-		MakeImpactEvent(2.78f, 0.18f, 0.25f, 0.62f, 1.25f, 0.42f, 0.26f, 2.0f, 1.7f, false)
+		MakeImpactEvent(2.78f, 0.18f, 0.25f, 0.62f, 1.25f, 0.36f, 0.22f, 2.0f, 1.7f, false)
 	};
 	JanyeolExecution.Cuts = {
 		MakeCut(0.f, MakeDefaultShot(60.f, 1.75f, 0.12f, -0.1f, 56.f, 0.25f, 0.18f, 0.3f, true, 0.45f, 0.14f)),
-		MakeCut(0.46f, MakeDefaultShot(-45.f, 1.45f, 0.02f, -0.12f, 48.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.12f)),
-		MakeCut(1.20f, MakeDefaultShot(22.f, 1.35f, -0.05f, -0.15f, 44.f, 0.25f, 0.f, 0.3f, true, 0.8f, 0.16f)),
-		MakeCut(2.70f, MakeDefaultShot(-40.f, 1.35f, 0.05f, -0.1f, 48.f, 0.2f, 0.f, 0.3f, true, 0.52f, 0.16f)),
+		MakeCut(0.46f, MakeDefaultShot(34.f, 1.5f, 0.02f, -0.18f, 48.f, 0.2f, 0.f, 0.3f, true, 0.68f, 0.12f)),
+		MakeCut(1.20f, MakeDefaultShot(18.f, 1.35f, -0.05f, -0.15f, 44.f, 0.25f, 0.f, 0.3f, true, 0.8f, 0.16f)),
+		MakeCut(2.70f, MakeDefaultShot(-22.f, 1.88f, 0.08f, -0.24f, 52.f, 0.2f, 0.f, 0.3f, true, 0.65f, 0.16f)),
 		MakeCut(3.45f, MakeDefaultShot(28.f, 2.35f, 0.35f, 0.02f, 62.f, 0.35f, 0.f, 0.4f, true, 0.22f, -0.1f))
 	};
 
@@ -129,17 +129,17 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	JanhyangExecution.SlowMotionDilation = 0.25f;
 	JanhyangExecution.SlowMotionSeconds = 0.65f;
 	JanhyangExecution.ShakeIntensity = 1.25f;
-	JanhyangExecution.FlashAlpha = 0.42f;
-	JanhyangExecution.FlashDuration = 0.26f;
+	JanhyangExecution.FlashAlpha = 0.34f;
+	JanhyangExecution.FlashDuration = 0.22f;
 	JanhyangExecution.MotionSteps = {
 		MakeMotionStep(0.f, 0.9f),
-		MakeMotionStep(1.10f, 0.85f),
+		MakeMotionStep(1.10f, 1.35f),
 		MakeMotionStep(2.15f, 0.68f)
 	};
 	JanhyangExecution.Impacts = {
-		MakeImpactEvent(0.48f, 0.07f, 1.f, 0.f, 0.55f, 0.16f, 0.15f, 1.5f, 1.f, false),
-		MakeImpactEvent(1.62f, 0.09f, 1.f, 0.f, 0.75f, 0.22f, 0.18f, 1.6f, 1.f, false),
-		MakeImpactEvent(2.96f, 0.18f, 0.25f, 0.65f, 1.25f, 0.42f, 0.26f, 1.9f, 1.9f, false)
+		MakeImpactEvent(0.48f, 0.07f, 1.f, 0.f, 0.55f, 0.14f, 0.14f, 1.5f, 1.f, false),
+		MakeImpactEvent(1.68f, 0.09f, 1.f, 0.f, 0.75f, 0.16f, 0.16f, 1.6f, 1.f, false),
+		MakeImpactEvent(2.96f, 0.18f, 0.25f, 0.65f, 1.25f, 0.34f, 0.22f, 1.9f, 1.9f, false)
 	};
 	JanhyangExecution.Cuts = {
 		MakeCut(0.f, MakeDefaultShot(-55.f, 1.55f, -0.05f, -0.1f, 54.f, 0.25f, 0.2f, 0.3f, true, 0.5f, 0.14f)),
@@ -157,23 +157,23 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	HeukgwanExecution.SlowMotionDilation = 0.22f;
 	HeukgwanExecution.SlowMotionSeconds = 0.68f;
 	HeukgwanExecution.ShakeIntensity = 1.4f;
-	HeukgwanExecution.FlashAlpha = 0.44f;
-	HeukgwanExecution.FlashDuration = 0.28f;
+	HeukgwanExecution.FlashAlpha = 0.36f;
+	HeukgwanExecution.FlashDuration = 0.24f;
 	HeukgwanExecution.MotionSteps = {
 		MakeMotionStep(0.f, 0.85f),
 		MakeMotionStep(1.15f, 0.65f),
 		MakeMotionStep(1.95f, 0.82f)
 	};
 	HeukgwanExecution.Impacts = {
-		MakeImpactEvent(0.52f, 0.08f, 1.f, 0.f, 0.65f, 0.18f, 0.16f, 1.6f, 1.f, false),
-		MakeImpactEvent(1.42f, 0.f, 1.f, 0.f, 0.30f, 0.14f, 0.18f, 1.5f, 1.f, true),
-		MakeImpactEvent(3.02f, 0.20f, 0.22f, 0.68f, 1.40f, 0.44f, 0.28f, 2.0f, 1.8f, false)
+		MakeImpactEvent(0.52f, 0.08f, 1.f, 0.f, 0.65f, 0.16f, 0.15f, 1.6f, 1.f, false),
+		MakeImpactEvent(1.42f, 0.f, 1.f, 0.f, 0.30f, 0.12f, 0.16f, 1.5f, 1.f, true),
+		MakeImpactEvent(3.02f, 0.20f, 0.22f, 0.68f, 1.40f, 0.36f, 0.24f, 2.0f, 1.8f, false)
 	};
 	HeukgwanExecution.Cuts = {
 		MakeCut(0.f, MakeDefaultShot(30.f, 2.15f, -0.22f, -0.42f, 60.f, 0.25f, 0.22f, 0.3f, true, 0.42f, 0.12f)),
-		MakeCut(0.48f, MakeDefaultShot(-24.f, 1.95f, -0.2f, -0.46f, 54.f, 0.2f, 0.f, 0.3f, true, 0.5f, 0.12f)),
-		MakeCut(1.20f, MakeDefaultShot(14.f, 1.7f, -0.34f, -0.52f, 44.f, 0.25f, 0.f, 0.3f, true, 0.82f, 0.16f)),
-		MakeCut(2.92f, MakeDefaultShot(-22.f, 2.05f, -0.18f, -0.45f, 56.f, 0.2f, 0.f, 0.3f, true, 0.42f, 0.16f)),
+		MakeCut(0.48f, MakeDefaultShot(-32.f, 1.92f, -0.26f, -0.46f, 52.f, 0.2f, 0.f, 0.3f, true, 0.52f, 0.12f)),
+		MakeCut(1.20f, MakeDefaultShot(14.f, 1.52f, -0.36f, -0.52f, 40.f, 0.25f, 0.f, 0.3f, true, 0.88f, 0.18f)),
+		MakeCut(2.92f, MakeDefaultShot(-18.f, 1.88f, -0.24f, -0.48f, 50.f, 0.2f, 0.f, 0.3f, true, 0.5f, 0.18f)),
 		MakeCut(3.70f, MakeDefaultShot(22.f, 2.6f, 0.1f, -0.35f, 64.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.1f))
 	};
 
