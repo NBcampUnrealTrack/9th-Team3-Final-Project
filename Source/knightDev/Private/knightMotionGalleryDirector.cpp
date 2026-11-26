@@ -4,6 +4,7 @@
 #include "AbilitySystemGlobals.h"
 #include "Abilities/GameplayAbility.h"
 #include "AIController.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
@@ -16,6 +17,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/WidgetComponent.h"
+#include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -127,6 +129,146 @@ void AknightMotionGalleryDirector::BeginPlay()
 	World->GetTimerManager().SetTimer(SpawnTimer, this, &ThisClass::SpawnRunners, 0.5f, false);
 	// 몬스터 AI는 시작하자마자 멈춘다(늦으면 포효·접근부터 한다).
 	World->GetTimerManager().SetTimer(MonsterTimer, this, &ThisClass::TickMonsters, 0.5f, true, 0.05f);
+	// 플레이어 시작 장비·자세: 플레이어가 빙의되고 저장된 장비를 입은 뒤에 바꾼다.
+	World->GetTimerManager().SetTimer(PlayerStartTimer, this, &ThisClass::ApplyPlayerStart, 0.3f, false);
+}
+
+namespace knightGalleryPlayerStart
+{
+	const TCHAR* const DefaultOption = TEXT("(기본)");
+
+	/** 그 부위의 파츠 정의 전부(에셋 레지스트리, 무기 포함). 에셋 이름 순. */
+	TArray<const UknightPartItemDefinition*> PartsForSlot(const FGameplayTag& Slot)
+	{
+		TArray<const UknightPartItemDefinition*> Result;
+		TArray<FAssetData> Assets;
+		if (IAssetRegistry* const Registry = IAssetRegistry::Get())
+		{
+			Registry->GetAssetsByClass(UknightPartItemDefinition::StaticClass()->GetClassPathName(), Assets, true);
+		}
+		for (const FAssetData& Asset : Assets)
+		{
+			const UknightPartItemDefinition* const Part = Cast<UknightPartItemDefinition>(Asset.GetAsset());
+			if (Part && Part->SlotTag.MatchesTagExact(Slot))
+			{
+				Result.Add(Part);
+			}
+		}
+		Result.Sort([](const UknightPartItemDefinition& A, const UknightPartItemDefinition& B) { return A.GetName() < B.GetName(); });
+		return Result;
+	}
+
+	/** 고르기 목록 한 줄: '표시 이름 (에셋 이름)'. 표시 이름이 없으면 에셋 이름만. */
+	FString OptionText(const UknightPartItemDefinition& Part)
+	{
+		const FString Display = Part.DisplayName.ToString();
+		return Display.IsEmpty() ? Part.GetName() : FString::Printf(TEXT("%s (%s)"), *Display, *Part.GetName());
+	}
+
+	TArray<FString> Options(const FGameplayTag& Slot)
+	{
+		TArray<FString> Result = { DefaultOption };
+		for (const UknightPartItemDefinition* const Part : PartsForSlot(Slot))
+		{
+			Result.Add(OptionText(*Part));
+		}
+		return Result;
+	}
+
+	/** 고른 줄 → 파츠. '(기본)'·빈 값·못 찾음이면 nullptr. */
+	const UknightPartItemDefinition* FindPart(const FString& Option, const FGameplayTag& Slot)
+	{
+		if (Option.IsEmpty() || Option == DefaultOption)
+		{
+			return nullptr;
+		}
+		for (const UknightPartItemDefinition* const Part : PartsForSlot(Slot))
+		{
+			if (OptionText(*Part) == Option || Part->GetName() == Option)
+			{
+				return Part;
+			}
+		}
+		return nullptr;
+	}
+}
+
+TArray<FString> AknightMotionGalleryDirector::GetPlayerStartWeaponOptions() const { return knightGalleryPlayerStart::Options(knightGameplayTags::Equipment_Slot_Weapon); }
+TArray<FString> AknightMotionGalleryDirector::GetPlayerStartHeadOptions() const { return knightGalleryPlayerStart::Options(knightGameplayTags::Equipment_Slot_Head); }
+TArray<FString> AknightMotionGalleryDirector::GetPlayerStartTorsoOptions() const { return knightGalleryPlayerStart::Options(knightGameplayTags::Equipment_Slot_Torso); }
+TArray<FString> AknightMotionGalleryDirector::GetPlayerStartArmsOptions() const { return knightGalleryPlayerStart::Options(knightGameplayTags::Equipment_Slot_Arms); }
+TArray<FString> AknightMotionGalleryDirector::GetPlayerStartLegsOptions() const { return knightGalleryPlayerStart::Options(knightGameplayTags::Equipment_Slot_Legs); }
+
+void AknightMotionGalleryDirector::ApplyPlayerStart()
+{
+	UWorld* const World = GetWorld();
+	APlayerController* const Controller = World ? World->GetFirstPlayerController() : nullptr;
+	APawn* const Player = Controller ? Controller->GetPawn() : nullptr;
+	if (!Player)
+	{
+		return;
+	}
+	auto Warn = [](const FString& Message)
+	{
+		UE_LOG(LogknightDev, Warning, TEXT("MotionGallery: %s"), *Message);
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(-1, 8.f, FColor::Yellow, FString(TEXT("모션 전시: ")) + Message);
+		}
+	};
+	if (UknightPartsComponent* const Parts = Player->FindComponentByClass<UknightPartsComponent>())
+	{
+		// 다리부터 입는다(적재 한도는 다리가 정하는 경우가 많아, 무거운 몸·팔을 먼저 입으면 한도에 걸릴 수 있다).
+		struct FStartPart
+		{
+			const FString* Option;
+			FGameplayTag Slot;
+			const TCHAR* Name;
+		};
+		const FStartPart StartParts[] = {
+			{ &PlayerStartLegs, knightGameplayTags::Equipment_Slot_Legs, TEXT("다리") },
+			{ &PlayerStartTorso, knightGameplayTags::Equipment_Slot_Torso, TEXT("몸") },
+			{ &PlayerStartArms, knightGameplayTags::Equipment_Slot_Arms, TEXT("팔") },
+			{ &PlayerStartHead, knightGameplayTags::Equipment_Slot_Head, TEXT("머리") },
+			{ &PlayerStartWeapon, knightGameplayTags::Equipment_Slot_Weapon, TEXT("무기") },
+		};
+		for (const FStartPart& Start : StartParts)
+		{
+			if (Start.Option->IsEmpty() || *Start.Option == knightGalleryPlayerStart::DefaultOption)
+			{
+				continue;
+			}
+			const UknightPartItemDefinition* const Part = knightGalleryPlayerStart::FindPart(*Start.Option, Start.Slot);
+			if (!Part)
+			{
+				Warn(FString::Printf(TEXT("%s '%s'를 찾지 못했습니다(이름이 바뀌었거나 지워진 파츠)."), Start.Name, **Start.Option));
+				continue;
+			}
+			if (!Parts->EquipPart(Part, 0))
+			{
+				Warn(FString::Printf(TEXT("%s(%s)를 입지 못했습니다(적재 한도 초과)."), Start.Name, *GetNameSafe(Part)));
+			}
+		}
+	}
+	if (bPlayerStartTwoHanded)
+	{
+		UknightAbilitySystemComponent* const ASC = Cast<UknightAbilitySystemComponent>(UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Player));
+		if (ASC && !ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded))
+		{
+			ASC->AbilityInputTagPressed(knightGameplayTags::InputTag_StanceSwitch);
+			World->GetTimerManager().SetTimer(PlayerStartTimer, this, &ThisClass::ReleasePlayerStanceInput, 0.1f, false);
+		}
+	}
+}
+
+void AknightMotionGalleryDirector::ReleasePlayerStanceInput()
+{
+	const UWorld* const World = GetWorld();
+	const APlayerController* const Controller = World ? World->GetFirstPlayerController() : nullptr;
+	if (UknightAbilitySystemComponent* const ASC = Cast<UknightAbilitySystemComponent>(UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Controller ? Controller->GetPawn() : nullptr)))
+	{
+		ASC->AbilityInputTagReleased(knightGameplayTags::InputTag_StanceSwitch);
+	}
 }
 
 void AknightMotionGalleryDirector::EndPlay(const EEndPlayReason::Type EndPlayReason)
@@ -135,6 +277,7 @@ void AknightMotionGalleryDirector::EndPlay(const EEndPlayReason::Type EndPlayRea
 	{
 		World->GetTimerManager().ClearTimer(SpawnTimer);
 		World->GetTimerManager().ClearTimer(MonsterTimer);
+		World->GetTimerManager().ClearTimer(PlayerStartTimer);
 	}
 	Runners.Reset();
 	Boards.Reset();
