@@ -89,92 +89,105 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 
-	// 옆에서 보스와 나이트를 함께 잡는 1초 노심 찌르기 컷, 기본 처형 컷(BP_Knight → FinalUltimateExecution에서 조절).
-	CoreStabShot = MakeDefaultShot(65.f, 2.0f, 0.2f, -0.05f, 60.f, 0.25f, 0.16f, 0.35f, true, 0.42f, 0.1f);
+	// 옆에서 보스와 나이트를 함께 잡는 노심 찌르기 컷, 기본 처형 컷(BP_Knight → FinalUltimateExecution에서 조절).
+	CoreStabDuration = 1.10f;
+	CoreStabImpactDelay = 0.46f;
+	CoreStabHitStop = 0.09f;
+	CoreStabSlowMotionDilation = 0.50f;
+	CoreStabSlowMotionSeconds = 0.22f;
+	CoreStabShake = 0.65f;
+	CoreStabFlashAlpha = 0.22f;
+	CoreStabMontagePlayRate = 1.15f;
+	CoreStabImpactEffectScale = 1.55f;
+	CoreStabShot = MakeDefaultShot(38.f, 1.48f, -0.02f, -0.22f, 50.f, 0.22f, 0.16f, 0.35f, true, 0.65f, 0.14f);
 	ExecutionShot = MakeDefaultShot(-55.f, 1.9f, 0.2f, 0.f, 54.f, 0.35f, 0.22f, 0.4f, true, 0.4f, 0.1f);
 
-	// 잔열 3회차 처형 3막 5컷: 돌진 선제 찌르기 → 과열 차지 클로즈업 → 노심 관통 최후 일섬 → 식어가는 전신 와이드.
-	JanyeolExecution.Duration = 4.35f;
-	JanyeolExecution.ImpactDelay = 2.78f;
-	JanyeolExecution.MontagePlayRate = 0.72f;
-	JanyeolExecution.HitStop = 0.18f;
-	JanyeolExecution.SlowMotionDilation = 0.25f;
-	JanyeolExecution.SlowMotionSeconds = 0.62f;
-	JanyeolExecution.ShakeIntensity = 1.25f;
+	// 잔열 3회차 처형 3막 5컷: 2연속 강베기(Heavy_2 → Heavy_3) → 초근접 과열 기합(Charge_Loop) → 공중 도약 노심 강하(LeapStrike) → 크레인 아웃 와이드.
+	JanyeolExecution.Duration = 3.95f;
+	JanyeolExecution.ImpactDelay = 2.83f;
+	JanyeolExecution.MontagePlayRate = 0.82f;
+	JanyeolExecution.HitStop = 0.20f;
+	JanyeolExecution.SlowMotionDilation = 0.20f;
+	JanyeolExecution.SlowMotionSeconds = 0.75f;
+	JanyeolExecution.ShakeIntensity = 1.40f;
 	JanyeolExecution.FlashAlpha = 0.36f;
-	JanyeolExecution.FlashDuration = 0.22f;
+	JanyeolExecution.FlashDuration = 0.24f;
 	JanyeolExecution.MotionSteps = {
-		MakeMotionStep(0.f, 1.15f),
-		MakeMotionStep(1.15f, 0.65f),
-		MakeMotionStep(1.95f, 0.68f)
+		MakeMotionStep(0.f, 0.95f),
+		MakeMotionStep(0.86f, 1.00f),
+		MakeMotionStep(1.72f, 0.85f),
+		MakeMotionStep(2.32f, 0.82f)
 	};
 	JanyeolExecution.Impacts = {
-		MakeImpactEvent(0.50f, 0.07f, 1.f, 0.f, 0.55f, 0.16f, 0.15f, 1.3f, 1.f, false),
-		MakeImpactEvent(1.42f, 0.f, 1.f, 0.f, 0.28f, 0.14f, 0.18f, 1.4f, 1.f, true),
-		MakeImpactEvent(2.78f, 0.18f, 0.25f, 0.62f, 1.25f, 0.36f, 0.22f, 2.0f, 1.7f, false)
+		MakeImpactEvent(0.46f, 0.07f, 0.65f, 0.16f, 0.52f, 0.12f, 0.14f, 1.40f, 1.f, false),
+		MakeImpactEvent(1.36f, 0.09f, 0.55f, 0.22f, 0.72f, 0.16f, 0.15f, 1.50f, 1.f, false),
+		MakeImpactEvent(1.86f, 0.f, 0.55f, 0.34f, 0.32f, 0.12f, 0.16f, 0.90f, 1.f, true),
+		MakeImpactEvent(2.83f, 0.20f, 0.20f, 0.75f, 1.40f, 0.36f, 0.24f, 2.2f, 1.9f, false)
 	};
 	JanyeolExecution.Cuts = {
-		MakeCut(0.f, MakeDefaultShot(60.f, 1.75f, 0.12f, -0.1f, 56.f, 0.25f, 0.18f, 0.3f, true, 0.45f, 0.14f)),
-		MakeCut(0.46f, MakeDefaultShot(34.f, 1.5f, 0.02f, -0.18f, 48.f, 0.2f, 0.f, 0.3f, true, 0.68f, 0.12f)),
-		MakeCut(1.20f, MakeDefaultShot(18.f, 1.35f, -0.05f, -0.15f, 44.f, 0.25f, 0.f, 0.3f, true, 0.8f, 0.16f)),
-		MakeCut(2.70f, MakeDefaultShot(-22.f, 1.88f, 0.08f, -0.24f, 52.f, 0.2f, 0.f, 0.3f, true, 0.65f, 0.16f)),
-		MakeCut(3.45f, MakeDefaultShot(28.f, 2.35f, 0.35f, 0.02f, 62.f, 0.35f, 0.f, 0.4f, true, 0.22f, -0.1f))
+		MakeCut(0.f, MakeDefaultShot(48.f, 1.65f, 0.08f, -0.14f, 54.f, 0.22f, 0.16f, 0.3f, true, 0.52f, 0.14f)),
+		MakeCut(0.88f, MakeDefaultShot(38.f, 1.52f, 0.04f, -0.18f, 50.f, 0.2f, 0.f, 0.3f, true, 0.68f, 0.14f)),
+		MakeCut(1.72f, MakeDefaultShot(26.f, 1.32f, -0.06f, -0.18f, 48.f, 0.22f, 0.f, 0.3f, true, 0.82f, 0.12f)),
+		MakeCut(2.66f, MakeDefaultShot(-28.f, 1.82f, 0.06f, -0.24f, 48.f, 0.2f, 0.f, 0.3f, true, 0.65f, 0.12f)),
+		MakeCut(3.38f, MakeDefaultShot(26.f, 2.25f, 0.28f, -0.02f, 58.f, 0.35f, 0.f, 0.4f, true, 0.26f, -0.1f))
 	};
 
-	// 잔향 처형 3막 5컷: 수면 선제 횡베기 → 반격 연계 베기 → 최후 공명 분쇄 일격 → 수면 하이 와이드.
-	JanhyangExecution.Duration = 4.45f;
-	JanhyangExecution.ImpactDelay = 2.96f;
-	JanhyangExecution.MontagePlayRate = 0.68f;
-	JanhyangExecution.HitStop = 0.18f;
-	JanhyangExecution.SlowMotionDilation = 0.25f;
-	JanhyangExecution.SlowMotionSeconds = 0.65f;
-	JanhyangExecution.ShakeIntensity = 1.25f;
+	// 잔향 처형 3막 5컷: 수면 2연속 강베기(Heavy_2 → Heavy_3) → 초근접 호흡 차지(Charge_Loop) → 최후 공명 발도 일섬(Charge_Release) → 수면 하이 와이드.
+	JanhyangExecution.Duration = 3.95f;
+	JanhyangExecution.ImpactDelay = 2.98f;
+	JanhyangExecution.MontagePlayRate = 0.76f;
+	JanhyangExecution.HitStop = 0.20f;
+	JanhyangExecution.SlowMotionDilation = 0.20f;
+	JanhyangExecution.SlowMotionSeconds = 0.74f;
+	JanhyangExecution.ShakeIntensity = 1.35f;
 	JanhyangExecution.FlashAlpha = 0.34f;
-	JanhyangExecution.FlashDuration = 0.22f;
+	JanhyangExecution.FlashDuration = 0.24f;
 	JanhyangExecution.MotionSteps = {
-		MakeMotionStep(0.f, 0.9f),
-		MakeMotionStep(1.10f, 1.35f),
-		MakeMotionStep(2.15f, 0.68f)
+		MakeMotionStep(0.f, 0.95f),
+		MakeMotionStep(0.86f, 1.00f),
+		MakeMotionStep(1.72f, 0.85f),
+		MakeMotionStep(2.26f, 0.76f)
 	};
 	JanhyangExecution.Impacts = {
-		MakeImpactEvent(0.48f, 0.07f, 1.f, 0.f, 0.55f, 0.14f, 0.14f, 1.5f, 1.f, false),
-		MakeImpactEvent(1.68f, 0.09f, 1.f, 0.f, 0.75f, 0.16f, 0.16f, 1.6f, 1.f, false),
-		MakeImpactEvent(2.96f, 0.18f, 0.25f, 0.65f, 1.25f, 0.34f, 0.22f, 1.9f, 1.9f, false)
+		MakeImpactEvent(0.46f, 0.07f, 0.65f, 0.16f, 0.52f, 0.12f, 0.13f, 1.40f, 1.f, false),
+		MakeImpactEvent(1.36f, 0.09f, 0.55f, 0.22f, 0.78f, 0.18f, 0.16f, 1.65f, 1.65f, false),
+		MakeImpactEvent(1.86f, 0.f, 0.55f, 0.32f, 0.26f, 0.10f, 0.15f, 0.85f, 1.f, true),
+		MakeImpactEvent(2.98f, 0.20f, 0.20f, 0.74f, 1.35f, 0.34f, 0.24f, 2.1f, 2.1f, false)
 	};
 	JanhyangExecution.Cuts = {
-		MakeCut(0.f, MakeDefaultShot(-55.f, 1.55f, -0.05f, -0.1f, 54.f, 0.25f, 0.2f, 0.3f, true, 0.5f, 0.14f)),
-		MakeCut(0.45f, MakeDefaultShot(46.f, 1.3f, 0.1f, -0.08f, 48.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.12f)),
-		MakeCut(1.55f, MakeDefaultShot(-32.f, 1.25f, 0.05f, -0.1f, 45.f, 0.22f, 0.f, 0.3f, true, 0.68f, 0.16f)),
-		MakeCut(2.88f, MakeDefaultShot(44.f, 1.25f, 0.15f, -0.05f, 48.f, 0.2f, 0.f, 0.3f, true, 0.52f, 0.16f)),
-		MakeCut(3.60f, MakeDefaultShot(-24.f, 2.2f, 0.62f, -0.15f, 60.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.08f))
+		MakeCut(0.f, MakeDefaultShot(-46.f, 1.55f, -0.05f, -0.1f, 54.f, 0.25f, 0.2f, 0.3f, true, 0.5f, 0.14f)),
+		MakeCut(0.88f, MakeDefaultShot(42.f, 1.3f, 0.1f, -0.08f, 50.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.14f)),
+		MakeCut(1.72f, MakeDefaultShot(-28.f, 1.25f, 0.05f, -0.1f, 48.f, 0.22f, 0.f, 0.3f, true, 0.72f, 0.12f)),
+		MakeCut(2.84f, MakeDefaultShot(34.f, 1.25f, 0.15f, -0.05f, 48.f, 0.2f, 0.f, 0.3f, true, 0.52f, 0.12f)),
+		MakeCut(3.42f, MakeDefaultShot(-24.f, 2.2f, 0.58f, -0.15f, 58.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.08f))
 	};
 
-	// 흑관 처형 3막 5컷: 외갑 파쇄 1타 → 어깨너머 과부하 차지 클로즈업 → 최후 대지 분쇄 내려찍기 → 붕괴 전신 와이드.
-	HeukgwanExecution.Duration = 4.55f;
-	HeukgwanExecution.ImpactDelay = 3.02f;
-	HeukgwanExecution.MontagePlayRate = 0.82f;
-	HeukgwanExecution.HitStop = 0.2f;
-	HeukgwanExecution.SlowMotionDilation = 0.22f;
-	HeukgwanExecution.SlowMotionSeconds = 0.68f;
-	HeukgwanExecution.ShakeIntensity = 1.4f;
+	// 흑관 처형 3막 5컷: 외갑 강타 1타(Heavy_2) → 초근접 과부하 기합(Charge_Loop) → 최후 대지 분쇄 스매시(HeavySmash) → 붕괴 전신 와이드.
+	HeukgwanExecution.Duration = 3.70f;
+	HeukgwanExecution.ImpactDelay = 2.45f;
+	HeukgwanExecution.MontagePlayRate = 0.72f;
+	HeukgwanExecution.HitStop = 0.22f;
+	HeukgwanExecution.SlowMotionDilation = 0.20f;
+	HeukgwanExecution.SlowMotionSeconds = 0.76f;
+	HeukgwanExecution.ShakeIntensity = 1.50f;
 	HeukgwanExecution.FlashAlpha = 0.36f;
 	HeukgwanExecution.FlashDuration = 0.24f;
 	HeukgwanExecution.MotionSteps = {
-		MakeMotionStep(0.f, 0.85f),
-		MakeMotionStep(1.15f, 0.65f),
-		MakeMotionStep(1.95f, 0.82f)
+		MakeMotionStep(0.f, 0.92f),
+		MakeMotionStep(0.94f, 0.85f),
+		MakeMotionStep(1.56f, 0.72f)
 	};
 	HeukgwanExecution.Impacts = {
-		MakeImpactEvent(0.52f, 0.08f, 1.f, 0.f, 0.65f, 0.16f, 0.15f, 1.6f, 1.f, false),
-		MakeImpactEvent(1.42f, 0.f, 1.f, 0.f, 0.30f, 0.12f, 0.16f, 1.5f, 1.f, true),
-		MakeImpactEvent(3.02f, 0.20f, 0.22f, 0.68f, 1.40f, 0.36f, 0.24f, 2.0f, 1.8f, false)
+		MakeImpactEvent(0.47f, 0.08f, 0.62f, 0.16f, 0.65f, 0.14f, 0.14f, 1.55f, 1.f, false),
+		MakeImpactEvent(1.12f, 0.f, 0.55f, 0.34f, 0.34f, 0.11f, 0.15f, 0.90f, 1.f, true),
+		MakeImpactEvent(2.45f, 0.22f, 0.20f, 0.76f, 1.50f, 0.36f, 0.24f, 2.2f, 2.0f, false)
 	};
 	HeukgwanExecution.Cuts = {
-		MakeCut(0.f, MakeDefaultShot(30.f, 2.15f, -0.22f, -0.42f, 60.f, 0.25f, 0.22f, 0.3f, true, 0.42f, 0.12f)),
-		MakeCut(0.48f, MakeDefaultShot(-32.f, 1.92f, -0.26f, -0.46f, 52.f, 0.2f, 0.f, 0.3f, true, 0.52f, 0.12f)),
-		MakeCut(1.20f, MakeDefaultShot(14.f, 1.52f, -0.36f, -0.52f, 40.f, 0.25f, 0.f, 0.3f, true, 0.88f, 0.18f)),
-		MakeCut(2.92f, MakeDefaultShot(-18.f, 1.88f, -0.24f, -0.48f, 50.f, 0.2f, 0.f, 0.3f, true, 0.5f, 0.18f)),
-		MakeCut(3.70f, MakeDefaultShot(22.f, 2.6f, 0.1f, -0.35f, 64.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.1f))
+		MakeCut(0.f, MakeDefaultShot(36.f, 2.15f, -0.22f, -0.42f, 56.f, 0.25f, 0.22f, 0.3f, true, 0.42f, 0.12f)),
+		MakeCut(0.44f, MakeDefaultShot(-38.f, 1.92f, -0.26f, -0.46f, 50.f, 0.2f, 0.f, 0.3f, true, 0.52f, 0.12f)),
+		MakeCut(0.94f, MakeDefaultShot(22.f, 1.52f, -0.36f, -0.52f, 46.f, 0.25f, 0.f, 0.3f, true, 0.88f, 0.12f)),
+		MakeCut(2.32f, MakeDefaultShot(-26.f, 1.88f, -0.24f, -0.48f, 48.f, 0.2f, 0.f, 0.3f, true, 0.5f, 0.12f)),
+		MakeCut(3.10f, MakeDefaultShot(22.f, 2.55f, 0.1f, -0.35f, 60.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.1f))
 	};
 
 	// 기본 처형 프로필(새 보스·예외 보스용 2컷).
@@ -825,14 +838,35 @@ void UknightFinalUltimateExecutionComponent::SpawnImpactFX(const AknightMonsterC
 	const FVector ImpactLoc = bOnPlayer ? PlayerCenter : StrikeLoc;
 	const FRotator ImpactRot = ForwardDir.Rotation();
 
+	// 루핑 나이아가라가 컷씬 종료 후 공중에 남지 않도록 일정 시간 뒤 자동 비활성화한다.
+	auto ScheduleAutoDeactivate = [World](UNiagaraComponent* Comp, float MaxSeconds)
+	{
+		if (!Comp)
+		{
+			return;
+		}
+		TWeakObjectPtr<UNiagaraComponent> WeakComp(Comp);
+		FTimerHandle CleanupTimer;
+		World->GetTimerManager().SetTimer(CleanupTimer, FTimerDelegate::CreateLambda([WeakComp]()
+		{
+			if (UNiagaraComponent* const LiveComp = WeakComp.Get())
+			{
+				LiveComp->Deactivate();
+				LiveComp->SetAutoDestroy(true);
+			}
+		}), MaxSeconds, false);
+	};
+
 	if (Effect)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, ImpactLoc, ImpactRot, FVector(Scale), true, true);
+		UNiagaraComponent* const Primary = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, ImpactLoc, ImpactRot, FVector(Scale), true, true);
+		ScheduleAutoDeactivate(Primary, bOnPlayer ? 0.65f : 2.5f);
 	}
 	if (SecondaryEffect)
 	{
 		const FVector GroundLoc = FVector(ImpactLoc.X, ImpactLoc.Y, Player.GetActorLocation().Z - 60.f);
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, SecondaryEffect, GroundLoc, ImpactRot, FVector(SecondaryScale), true, true);
+		UNiagaraComponent* const Secondary = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, SecondaryEffect, GroundLoc, ImpactRot, FVector(SecondaryScale), true, true);
+		ScheduleAutoDeactivate(Secondary, 2.5f);
 	}
 	if (Sound)
 	{
