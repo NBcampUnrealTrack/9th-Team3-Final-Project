@@ -3,13 +3,22 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_JanyeolCoreOverload.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystemGlobals.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "EnhancedInputSubsystems.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "HAL/IConsoleManager.h"
+#include "HUD/knightHUDUltimatePrompt.h"
+#include "Input/knightInputConfig.h"
+#include "InputKeyEventArgs.h"
+#include "InputMappingContext.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -19,8 +28,13 @@
 #include "Quest/KnightProgressionIds.h"
 #include "Raid/knightRaidGameMode.h"
 #include "Raid/knightRaidGameState.h"
+#include "Raid/knightRaidIntroTrigger.h"
 #include "Raid/knightRaidSubsystem.h"
 #include "System/knightGameplayTags.h"
+#include "UnrealClient.h"
+#include "UserSettings/EnhancedInputUserSettings.h"
+#include "knightCharacter.h"
+#include "knightFinalUltimateInteractionProbe.h"
 
 namespace
 {
@@ -44,6 +58,14 @@ struct FFinalUltimateEntryCheck
 	FGuid HardRunId;
 	FDelegateHandle UltimateEventHandle;
 	int32 UltimateEvents = 0;
+	TStrongObjectPtr<UknightFinalUltimateInteractionProbe> InteractionProbe;
+	FName DownQuest;
+	bool bStartedApproach = false;
+	bool bDownSignalInjected = false;
+	int32 InputStep = 0;
+	int32 RequestsBefore = 0;
+	double InputAt = 0.;
+	FKey InteractionKey;
 
 	bool Check(bool bPassed, const TCHAR* Label)
 	{
@@ -76,6 +98,136 @@ struct FFinalUltimateEntryCheck
 		return true;
 	}
 
+	static UknightHUDUltimatePrompt* FindPrompt(UWorld* World)
+	{
+		TArray<UUserWidget*> Widgets;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UknightHUDUltimatePrompt::StaticClass(), true);
+		return Widgets.IsEmpty() ? nullptr : Cast<UknightHUDUltimatePrompt>(Widgets[0]);
+	}
+
+	static void SendKey(APlayerController& PC, FKey Key, EInputEvent Event)
+	{
+		PC.InputKey(FInputKeyEventArgs::CreateSimulated(Key, Event, Event == IE_Released ? 0.f : 1.f));
+	}
+
+	static void SelectPromptDevice(bool bPad)
+	{
+		auto& Slate = FSlateApplication::Get();
+		if (bPad)
+		{
+			Slate.ProcessAnalogInputEvent(FAnalogInputEvent(EKeys::Gamepad_RightY, FModifierKeysState(), 0, false, 0, 0, .6f));
+			Slate.ProcessAnalogInputEvent(FAnalogInputEvent(EKeys::Gamepad_RightY, FModifierKeysState(), 0, false, 0, 0, 0.f));
+		}
+		else
+		{
+			const FKeyEvent Key(EKeys::Insert, FModifierKeysState(), 0, false, 0, 0);
+			Slate.ProcessKeyDownEvent(Key);
+			Slate.ProcessKeyUpEvent(Key);
+		}
+	}
+
+	bool RemapKeyboard(UEnhancedInputLocalPlayerSubsystem& Input, const UInputAction* Action)
+	{
+		const auto* Context = LoadObject<UInputMappingContext>(nullptr, TEXT("/Game/Knight/Input/IMC_Knight_Combat.IMC_Knight_Combat"));
+		if (!Context || !Input.GetUserSettings()) return false;
+		for (const auto& Mapping : Context->GetMappings())
+		{
+			if (Mapping.Action != Action || Mapping.Key.IsGamepadKey() || !Mapping.IsPlayerMappable()) continue;
+			FMapPlayerKeyArgs Args;
+			Args.MappingName = Mapping.GetMappingName();
+			Args.NewKey = EKeys::K;
+			Args.Slot = EPlayerMappableKeySlot::First;
+			FGameplayTagContainer Failure;
+			Input.GetUserSettings()->MapPlayerKey(Args, Failure);
+			Input.GetUserSettings()->ApplySettings();
+			return Failure.IsEmpty();
+		}
+		return false;
+	}
+
+	// A real input press/release reaches Enhanced Input and GA_Knight_Interact. Position and cut completion are fixtures.
+	TOptional<bool> ExerciseInput(AknightRaidGameMode& Mode, AknightMonsterCharacterBase& Boss, int32 Round,
+		EknightUltimateInteraction PromptKind, EknightUltimateInteraction RequestKind, bool bPad, bool bRebind)
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Now < InputAt + .20) return {};
+		UWorld* World = Mode.GetWorld();
+		APlayerController* PC = World->GetFirstPlayerController();
+		auto* Player = CastChecked<AknightCharacter>(PC->GetPawn());
+		auto* Prompt = FindPrompt(World);
+		auto* Input = PC->GetLocalPlayer()->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
+		const auto* Action = Player->GetKnightInputConfig()->FindAbilityInputActionForTag(knightGameplayTags::InputTag_Interact, false);
+		const auto Move = [&Boss, Player](double Offset)
+		{
+			Player->SetActorLocation(Boss.GetActorLocation() + FVector(Offset, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
+		};
+		switch (InputStep)
+		{
+		case 0:
+			RequestsBefore = InteractionProbe->Requests;
+			if (bRebind && !Check(RemapKeyboard(*Input, Action), TEXT("existing user-settings path remaps the interact key"))) return false;
+			Move(180.);
+			SelectPromptDevice(bPad);
+			break;
+		case 1:
+			for (const FKey& Key : Input->QueryKeysMappedToAction(Action))
+				if (Key.IsGamepadKey() == bPad) { InteractionKey = Key; break; }
+			if (!Check(Prompt && Prompt->GetDisplayedInteraction() == PromptKind && InteractionKey.IsValid()
+				&& Prompt->GetActivePromptKey() == InteractionKey && (!bRebind || InteractionKey == EKeys::K),
+				*FString::Printf(TEXT("in-range HUD shows the current %s binding %s in round %d"), bPad ? TEXT("pad") : TEXT("keyboard"), *InteractionKey.ToString(), Round))) return false;
+			FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("UltimatePrompt_%s_%d.png"),
+				*DownQuest.ToString(), Round), true, false);
+			break;
+		case 2:
+			if (FScreenshotRequest::IsScreenshotRequested()) return {};
+			Move(5000.);
+			SendKey(*PC, InteractionKey, IE_Pressed);
+			break;
+		case 3:
+			SendKey(*PC, InteractionKey, IE_Released);
+			Check(Prompt && Prompt->GetDisplayedInteraction() == EknightUltimateInteraction::None
+				&& InteractionProbe->Requests == RequestsBefore, TEXT("leaving range hides HUD and a real press cannot approve"));
+			Move(180.);
+			break;
+		case 4:
+			if (!Check(Prompt && Prompt->GetDisplayedInteraction() == PromptKind, TEXT("returning to range restores the prompt"))) return false;
+			SendKey(*PC, InteractionKey, IE_Pressed);
+			break;
+		case 5:
+			SendKey(*PC, InteractionKey, IE_Released);
+			if (!Check(InteractionProbe->Requests == RequestsBefore + 1 && InteractionProbe->LastBoss.Get() == &Boss
+				&& InteractionProbe->LastRound == Round && InteractionProbe->LastKind == RequestKind && InteractionProbe->LastId.IsValid(),
+				TEXT("the mapped gameplay key emits one approved boss/round/kind request"))) return false;
+			Check(Prompt && Prompt->GetDisplayedInteraction() == EknightUltimateInteraction::None, TEXT("approval immediately hides the prompt"));
+			break;
+		case 6:
+			SendKey(*PC, InteractionKey, IE_Pressed);
+			break;
+		case 7:
+			SendKey(*PC, InteractionKey, IE_Released);
+			Check(InteractionProbe->Requests == RequestsBefore + 1, TEXT("another gameplay press cannot duplicate the pending request"));
+			if (RequestKind == EknightUltimateInteraction::CoreStab)
+			{
+				const auto Id = InteractionProbe->LastId;
+				Check(!Mode.NotifyUltimateCoreStabFinished(&Boss, Round, FGuid::NewGuid()), TEXT("wrong completion token cannot end the stab"));
+				// The accepted input owns the token even if the presentation repositioned the player.
+				Move(900.);
+				if (!Check(Mode.GetUltimateRound() == Round && Mode.NotifyUltimateCoreStabFinished(&Boss, Round, Id)
+					&& !Mode.NotifyUltimateCoreStabFinished(&Boss, Round, Id), TEXT("only the matching cut completion advances the approved stab"))) return false;
+			}
+			else Check(Boss.GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing && !Boss.IsDead(),
+				TEXT("execution requested without lethal settlement"));
+			InputStep = 0;
+			InteractionKey = FKey();
+			return true;
+		default:
+			return false;
+		}
+		++InputStep;
+		InputAt = Now;
+		return {};
+	}
+
 	bool Tick(float)
 	{
 		const double Now = FPlatformTime::Seconds();
@@ -96,6 +248,11 @@ struct FFinalUltimateEntryCheck
 				TEXT("fresh isolated save selected"))) return Finish();
 			Saves->GetSaveGame()->bHasTutorialProgressData = true;
 			Saves->GetSaveGame()->TutorialProgress = EKnightTutorialProgress::Completed;
+			if (!DownQuest.IsNone())
+			{
+				for (FName Id : {FName(TEXT("Quest_0001")), FName(TEXT("Quest_0002")), FName(TEXT("Quest_0003"))})
+					Saves->GetSaveGame()->CompletedQuestIds.Add(Id);
+			}
 			NormalWallet = Saves->GetSaveGame()->Money;
 			Saves->RequestSave();
 			if (!Check(Flow->RequestOpenMainMenu(), TEXT("opens the lobby"))) return Finish();
@@ -105,6 +262,7 @@ struct FFinalUltimateEntryCheck
 		if (Step == 1 || Step == 4 || Step == 10)
 		{
 			if (Flow->GetCurrentFlowState() != EKnightFlowState::MainMenu) return true;
+			if (!DownQuest.IsNone()) return Launch(*Flow, DownQuest);
 			return Launch(*Flow, Step == 1 ? KnightProgressionIds::JanyeolNormalQuest : FName(TEXT("Quest_Janyeol_Hard")));
 		}
 
@@ -142,6 +300,20 @@ struct FFinalUltimateEntryCheck
 			if (!Boss) return Finish();
 			Check(!Mode->NotifyUltimateIntroFinished(nullptr) && !Mode->NotifyUltimateRoundChanged(Boss, 1),
 				TEXT("no boss and a premature round are rejected"));
+			if (!DownQuest.IsNone())
+			{
+				APawn* Player = World->GetFirstPlayerController()->GetPawn();
+				if (auto* PlayerASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player))
+					PlayerASC->AddLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+				if (!Check(Mode->NotifyUltimateIntroFinished(Boss) && Boss->StartFinalUltimateRound(1) && Boss->FinishFinalUltimate(),
+					TEXT("development finishes the pattern and starts the registered boss down reaction"))) return Finish();
+				Player->SetActorLocation(Boss->GetActorLocation() + FVector(180, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
+				Check(Mode->GetAvailableUltimateInteraction(Player) == EknightUltimateInteraction::None,
+					TEXT("initial knockdown is not yet approach-ready"));
+				ReadySince = Now;
+				Step = 20;
+				return true;
+			}
 			auto* ASC = Boss->GetAbilitySystemComponent();
 			if (!ASC->FindAbilitySpecFromClass(UknightGameplayAbility_JanyeolCoreOverload::StaticClass()))
 			{
@@ -165,6 +337,11 @@ struct FFinalUltimateEntryCheck
 		{
 			AknightMonsterCharacterBase* Boss = HardBoss.Get();
 			if (!Boss) { Check(false, TEXT("hard boss survives to execution")); return Finish(); }
+			if (Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing)
+			{
+				Step = 21;
+				return true;
+			}
 			if (Step == 7)
 			{
 				if (State->GetElapsedRaidTime() < RawAtStart + 2.f) return true;
@@ -181,19 +358,55 @@ struct FFinalUltimateEntryCheck
 			}
 			if (Ability->Stage != EknightCoreOverloadStage::CoreExposed || Ability->Round <= LastStabbedRound) return true;
 			const int32 Round = Ability->Round;
-			Check(Round == LastStabbedRound + 1 && Mode->GetUltimateRound() == Round && Boss->GetFinalUltimateRound() == Round,
-				*FString::Printf(TEXT("actual core exposure follows forwarded round %d"), Round));
-			Check(FMath::IsNearlyEqual(State->GetRecordedRaidTime(), PausedRecord, .005f), TEXT("record stays paused at core exposure"));
-			APawn* Player = World->GetFirstPlayerController()->GetPawn();
-			Player->SetActorLocation(Boss->GetActorLocation() + FVector(180, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
-			if (!Check(Ability->ConfirmCoreStab(Player, Round), TEXT("simulated interaction confirms an exposed core in range"))) return Finish();
-			LastStabbedRound = Round;
-			if (Round == UknightGameplayAbility_JanyeolCoreOverload::RoundCount)
+			if (InputStep == 0)
 			{
-				Check(Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing, TEXT("third core stab enters execution directly"));
-				RawAtExecution = State->GetElapsedRaidTime();
-				++Step;
+				Check(Round == LastStabbedRound + 1 && Mode->GetUltimateRound() == Round && Boss->GetFinalUltimateRound() == Round,
+					*FString::Printf(TEXT("actual core exposure follows forwarded round %d"), Round));
+				Check(FMath::IsNearlyEqual(State->GetRecordedRaidTime(), PausedRecord, .005f), TEXT("record stays paused at core exposure"));
 			}
+			const bool bFinal = Round == UknightGameplayAbility_JanyeolCoreOverload::RoundCount;
+			const auto Expected = bFinal ? EknightUltimateInteraction::Execution : EknightUltimateInteraction::CoreStab;
+			const auto InputResult = ExerciseInput(*Mode, *Boss, Round, EknightUltimateInteraction::CoreStab, Expected, Round == 2, bFinal);
+			if (!InputResult.IsSet()) return true;
+			if (!InputResult.GetValue()) return Finish();
+			LastStabbedRound = Round;
+			return true;
+		}
+		if (Step == 20 || Step == 21)
+		{
+			auto* Boss = HardBoss.Get();
+			if (!Boss) return Finish();
+			const bool bDown = Step == 20;
+			if (bDown && InputStep == 0)
+			{
+				APawn* Player = World->GetFirstPlayerController()->GetPawn();
+				Player->SetActorLocation(Boss->GetActorLocation() + FVector(180, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
+				if (Mode->GetAvailableUltimateInteraction(Player) != EknightUltimateInteraction::Execution)
+				{
+					if (Now >= ReadySince + 7. && !bDownSignalInjected)
+					{
+						bDownSignalInjected = true;
+						Check(Mode->NotifyUltimateDownReady(Boss, 1), TEXT("simulated down-ready callback opens execution"));
+					}
+					return true;
+				}
+				UE_LOG(LogTemp, Display, TEXT("Execution window ready, injected=%d boss=%s"), bDownSignalInjected, *Boss->GetName());
+			}
+			const auto InputResult = ExerciseInput(*Mode, *Boss, bDown ? 1 : 3,
+				bDown ? EknightUltimateInteraction::Execution : EknightUltimateInteraction::CoreStab, EknightUltimateInteraction::Execution,
+				bDown && DownQuest == TEXT("Quest_Heukgwan_Hard"), false);
+			if (!InputResult.IsSet()) return true;
+			if (!InputResult.GetValue()) return Finish();
+			if (bDown)
+			{
+				FknightRaidResult Result;
+				Check((!Raid->GetLastResult(Result) || Result.RunId != HardRunId) && Saves->GetSaveGame()->Money == HardWallet,
+					TEXT("execution request alone has no result or reward"));
+				return Finish();
+			}
+			Check(Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing, TEXT("third core stab enters execution directly"));
+			RawAtExecution = State->GetElapsedRaidTime();
+			Step = 9;
 			return true;
 		}
 		if (Step == 9)
@@ -213,6 +426,16 @@ struct FFinalUltimateEntryCheck
 		}
 
 		if (Mode->IsBossEntranceBlocking()) Mode->SkipBossEntrance();
+		if (DownQuest == TEXT("Quest_Heukgwan_Hard") && Mode->IsBossEncounterPending() && !bStartedApproach
+			&& Phase == EknightRaidPhase::Approach)
+		{
+			APawn* Pawn = World->GetFirstPlayerController()->GetPawn();
+			for (TActorIterator<AknightRaidIntroTrigger> It(World); It; ++It)
+			{
+				Pawn->SetActorLocation(It->GetActorLocation(), false, nullptr, ETeleportType::TeleportPhysics);
+				if (Mode->TryStartBossEntrance(*It, Cast<AknightCharacter>(Pawn))) { bStartedApproach = true; break; }
+			}
+		}
 		if (Mode->IsBossEncounterPending() || (Phase != EknightRaidPhase::Explore && Phase != EknightRaidPhase::Combat)) return true;
 		if (Step == 11)
 		{
@@ -224,11 +447,15 @@ struct FFinalUltimateEntryCheck
 				TEXT("retry has a fresh run, boss and round state"));
 			Check(!Mode->NotifyUltimateIntroFinished(HardBoss.Get()) && FMath::IsNearlyEqual(State->GetRecordedRaidTime(), State->GetElapsedRaidTime(), .005f),
 				TEXT("stale intro is rejected and the retry record clock runs normally"));
+			const auto* Prompt = FindPrompt(World);
+			Check(Prompt && Prompt->GetDisplayedInteraction() == EknightUltimateInteraction::None,
+				TEXT("retry displays no stale interaction prompt"));
 			return Finish();
 		}
+		if (!DownQuest.IsNone() && Step == 2) Step = 5;
 		const bool bHard = Step == 5;
 		FKnightQuestRunContext Context;
-		if (!Check(Raid->GetActiveQuestRunContext(Context) && Context.StageId == TEXT("Stage_0001")
+		if (!Check(Raid->GetActiveQuestRunContext(Context) && (DownQuest.IsNone() ? Context.StageId == TEXT("Stage_0001") : Context.QuestId == DownQuest)
 			&& Context.Difficulty == (bHard ? EKnightQuestDifficulty::Hard : EKnightQuestDifficulty::Normal),
 			TEXT("normal and hard travel use the same map with distinct accepted difficulty"))) return Finish();
 		AknightMonsterCharacterBase* Boss = Mode->GetTargetMonsters().IsEmpty() ? nullptr : Mode->GetTargetMonsters()[0].Get();
@@ -239,6 +466,8 @@ struct FFinalUltimateEntryCheck
 			TEXT("non-lethal call cannot start final ultimate"))) return Finish();
 		if (bHard)
 		{
+			InteractionProbe.Reset(NewObject<UknightFinalUltimateInteractionProbe>());
+			Mode->OnUltimateInteractionRequested.AddUniqueDynamic(InteractionProbe.Get(), &UknightFinalUltimateInteractionProbe::Capture);
 			HardBoss = Boss;
 			HardRunId = Context.RunId;
 			HardWallet = Saves->GetSaveGame()->Money;
@@ -290,6 +519,8 @@ FAutoConsoleCommandWithWorld FinalUltimateEntryCheck(TEXT("knight.FinalUltimateE
 			|| !SaveNamespace.StartsWith(TEXT("FinalUltimateEntryCheck"))) return;
 		auto Run = MakeShared<FFinalUltimateEntryCheck>();
 		Run->Game = World->GetGameInstance();
+		FString Down;
+		if (FParse::Value(FCommandLine::Get(), TEXT("KnightUltimateDownQuest="), Down)) Run->DownQuest = FName(*Down);
 		Run->Deadline = FPlatformTime::Seconds() + 650.;
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Run](float DT) { return Run->Tick(DT); }), .1f);
 	}));

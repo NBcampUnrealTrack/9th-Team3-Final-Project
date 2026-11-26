@@ -12,6 +12,7 @@
 class AknightMonsterCharacterBase;
 class AknightRaidGameState;
 class UAudioComponent;
+class UknightGameplayAbility_JanyeolCoreOverload;
 class UknightRaidDefinition;
 class UknightAudioSubsystem;
 class UknightRaidFinishPresentation;
@@ -23,6 +24,8 @@ enum class EknightFinalUltimatePhase : uint8;
 struct FStreamableHandle;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightRaidUltimateRoundChanged, AknightMonsterCharacterBase*, Boss, int32, Round);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FknightUltimateInteractionRequested, AknightMonsterCharacterBase*, Boss,
+	int32, Round, EknightUltimateInteraction, Interaction, FGuid, RequestId);
 
 /**
  * GameMode for raid maps: Deploy -> Explore <-> Combat -> Success / Failed -> Returning.
@@ -84,6 +87,23 @@ public:
 
 	int32 GetUltimateRound() const { return UltimateRound; }
 
+	/** Same authoritative range and state query for the HUD and the Interact ability. */
+	UFUNCTION(BlueprintPure, Category="Knight|Raid|Final Ultimate")
+	EknightUltimateInteraction GetAvailableUltimateInteraction(APawn* Player) const;
+
+	bool TryRequestUltimateInteraction(APawn* Player);
+
+	/** A down animation can notify when the held floor pose becomes safe to approach. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Raid|Final Ultimate")
+	bool NotifyUltimateDownReady(AknightMonsterCharacterBase* Boss, int32 Round);
+
+	/** Called once the approved round 1/2 core stab animation ends and the cut has restored control. */
+	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Raid|Final Ultimate")
+	bool NotifyUltimateCoreStabFinished(AknightMonsterCharacterBase* Boss, int32 Round, FGuid RequestId);
+
+	UPROPERTY(BlueprintAssignable, Category="Knight|Raid|Final Ultimate")
+	FknightUltimateInteractionRequested OnUltimateInteractionRequested;
+
 	/** Accepts a confirmed broken part on this run's target once. Head/tail rewards read the resulting tags. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Raid")
 	bool RecordBrokenPart(FGuid RunId, FName BossId, AknightMonsterCharacterBase* Monster, FGameplayTag PartTag);
@@ -105,6 +125,10 @@ public:
 	const TArray<TWeakObjectPtr<AknightMonsterCharacterBase>>& GetTargetMonsters() const { return TargetMonsters; }
 
 protected:
+	/** Extra horizontal reach from the boss's target radius when it is down. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Raid|Final Ultimate", meta=(ClampMin=0, Units="cm"))
+	float UltimateExecutionReachMargin = 350.f;
+
 	/** Raid rules for direct play in the editor, when no stage was launched from the menu. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Raid")
 	TObjectPtr<const UknightRaidDefinition> DefaultRaidDefinition;
@@ -133,6 +157,14 @@ protected:
 	int32 MaxStreamingResources = 0;
 
 private:
+	UknightGameplayAbility_JanyeolCoreOverload* GetActiveCoreOverload() const;
+	void CheckUltimateDownPose();
+	bool IsUltimatePlayer(const APawn* Player) const;
+	bool bUltimateDownReady = false;
+	bool bUltimateInteractionPending = false;
+	FGuid PendingCoreStabId;
+	TWeakObjectPtr<APawn> PendingCoreStabPlayer;
+	FTimerHandle UltimateDownPoseTimer;
 	bool IsCurrentUltimateBoss(const AknightMonsterCharacterBase* Boss) const;
 	UFUNCTION()
 	void HandleUltimatePhaseChanged(AknightMonsterCharacterBase* Boss, EknightFinalUltimatePhase Phase, int32 Round);

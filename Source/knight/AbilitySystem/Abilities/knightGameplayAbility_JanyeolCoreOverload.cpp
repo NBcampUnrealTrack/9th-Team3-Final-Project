@@ -288,7 +288,12 @@ bool UknightGameplayAbility_JanyeolCoreOverload::CanStabCore(APawn* Player, int3
 
 bool UknightGameplayAbility_JanyeolCoreOverload::ConfirmCoreStab(APawn* Player, int32 ExpectedRound)
 {
-	if (!CanStabCore(Player, ExpectedRound)) return false;
+	return CanStabCore(Player, ExpectedRound) && ApplyCoreStab(Player, ExpectedRound);
+}
+
+bool UknightGameplayAbility_JanyeolCoreOverload::ApplyCoreStab(APawn* Player, int32 ExpectedRound)
+{
+	if (!IsValid(Player) || !CanContinue() || Stage != EknightCoreOverloadStage::CoreExposed || Round != ExpectedRound) return false;
 	if (Round == RoundCount)
 	{
 		// The third core stab starts execution directly. The sequence owner calls CompleteFinalExecution.

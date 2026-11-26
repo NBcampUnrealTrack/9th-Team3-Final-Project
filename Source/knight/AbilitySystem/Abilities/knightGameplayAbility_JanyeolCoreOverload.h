@@ -62,6 +62,9 @@ protected:
 		FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 private:
+	friend class AknightRaidGameMode;
+	bool ApplyCoreStab(APawn* Player, int32 ExpectedRound);
+
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload")
 	TSoftObjectPtr<UAnimMontage> BodyDropMontage;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload")

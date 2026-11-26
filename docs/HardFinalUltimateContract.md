@@ -16,7 +16,7 @@
 | `OnFinalUltimateChanged`의 `Preparing` | 보스가 상태를 먼저 확정하고 일반 AI·공격·이동·피격 반응을 정리한 뒤 한 번 발행 | `Monster`, `Preparing`, `0` | 카메라 담당은 이 신호에서 발동 컷을 시작한다. 준비 중에는 보스가 체력 0과 무적을 유지한다. |
 | `AknightRaidGameMode::NotifyUltimateIntroFinished` | 발동 컷 담당이 **카메라와 플레이어 조작 복원을 마친 뒤** 호출 | `AknightMonsterCharacterBase* Boss`. 발동 컷을 시작한 보스 인스턴스 | 현재 런과 `Preparing` 상태를 확인해 보스의 내부 `StartFinalUltimate()`를 호출한다. `Active` 상태와 `Round=0`을 알린 뒤 GAS의 `Event.Monster.FinalUltimate`로 첫 공격을 시작한다. 재호출 시 `false`를 반환한다. |
 | `StartFinalUltimateRound` → `AknightRaidGameMode::NotifyUltimateRoundChanged` | 보스 어빌리티가 실제 패턴 시작 단계에 진입한 직후 | 어빌리티는 `int32 Round`, 몬스터는 게임 모드에 `Boss, Round` | 게임 모드는 현재 보스·런·`Active`, 몬스터가 확정한 값과 이전 전달 값 다음의 양수를 확인하고 `OnUltimateRoundChanged(Boss, Round)`를 한 번 방송한다. 카메라·VFX는 회차를 여기에서 구독한다. |
-| `FinishFinalUltimate()` | 잔향·흑관 어빌리티가 패턴을 끝냈을 때 | 없음 | 기존 다운 반응을 시작하고 다운 확인 후 `ExecutionReady`를 알린다. 상호작용 담당은 이 시점부터 처형 입력을 받을 수 있다. |
+| `FinishFinalUltimate()` | 잔향·흑관 어빌리티가 패턴을 끝냈을 때 | 없음 | 기존 다운 반응을 시작하고 `ExecutionReady`를 알린다. 접근 창은 다운 자세가 준비된 신호까지 닫혀 있다. |
 | `BeginFinalExecution` | 잔향·흑관은 처형 입력 확정 후. **잔열은 3회차 유효한 코어 찌르기에서 즉시** | `bool bSkipKnockdown = false`. 잔열 3회차는 `true` | `Executing`을 한 번 알린다. 잔열은 `Active`에서 직접 전환하여 다운 대기·추가 상호작용 없이 처형 컷을 요청한다. |
 | `CompleteFinalExecution` | 처형 컷 담당이 **처형 컷씬 종료 후** 호출 | `AActor* Executor` | `Executing`에서 한 번만 `Finished`로 전환하고 정상 사망·클리어·정산을 이어간다. 이미 처형 컷이 끝났으므로 일반 토벌 카메라를 다시 시작하지 않는다. |
 
@@ -25,9 +25,23 @@
 1. 카메라 담당은 체력 0 전에 보스의 `OnFinalUltimateChanged`에 바인딩한다. `Preparing`으로 발동 컷을 시작하고, 입력 잠금과 카메라를 복원한 뒤 같은 보스로 `NotifyUltimateIntroFinished(Boss)`를 호출한다. 실패·포기 뒤의 콜백은 게임 모드가 거부한다.
 2. 몬스터 담당은 실제 패턴 단계로 들어간 뒤 `Boss->StartFinalUltimateRound(Round)`를 호출한다. 잔열은 각 `BodyDrop` 시작에서 1·2·3을 보낸다. 잔향의 `Ascend`와 흑관의 `Absorb`는 각각 전체 패턴 시작인 1회차를 보낸다. 세부 공격 단계는 각 어빌리티의 기존 `OnStageChanged`를 사용한다.
 3. 카메라·VFX의 회차 처리는 `GameMode.OnUltimateRoundChanged` 하나를 구독한다. 기존 보스의 `OnFinalUltimateChanged(Active, Round)`도 호환용으로 유지되므로 회차 연출에 두 이벤트를 함께 바인딩하면 중복된다.
-4. 잔열 3회차에서 `ConfirmCoreStab()`이 성공하면 이미 `Executing`이다. 후속 처형 담당은 이 이벤트에서 컷을 시작하고, 컷을 끝낸 뒤 `CompleteFinalExecution(Executor)`를 호출한다.
+4. 찌르기·처형 컷은 아래 `GameMode.OnUltimateInteractionRequested`에서 시작한다. 잔열 3회차의 요청에도 이미 `Executing`이므로 `BeginFinalExecution()`을 다시 호출하지 않는다.
 
 `knight.Monster.FinalUltimate` 개발 미리보기는 실제 발동 컷 없이 이 콜백을 실행할 수 있다. 이번 단계의 게임 모드 연동은 실제 카메라·VFX 에셋이나 상호작용 조작의 연결과 별개다.
+
+## 3단계 상호작용 호출 순서
+
+| 함수 또는 신호 | 호출 담당과 정확한 시점 | 인자 | 수신 후 동작 |
+| --- | --- | --- | --- |
+| `NotifyUltimateDownReady` | 잔향·흑관의 다운 몽타주가 바닥 대기 자세에 도달한 순간. 현재 게임 모드는 기존 다운 어빌리티의 `Loop` 진입을 읽어 호출한다. | `Boss`, `Round` | 현재 런·보스와 다운 태그를 확인한다. 이후 범위 안에서 처형을 받을 수 있다. 커스텀 몽타주를 연결할 경우에도 같은 자세에서 이 함수를 호출한다. |
+| `GetAvailableUltimateInteraction` | HUD 갱신, 범위 표시 이펙트 갱신 또는 실제 `IA_Interact` 시작 시점 | `APawn* Player` | 상태·승인 중 여부·현재 조작 가능 여부·높이와 거리를 함께 확인한다. 잔열 노심은 기존 550cm, 다운 처형은 `max(250, TargetRadius) + UltimateExecutionReachMargin`이다. 기본 여유는 350cm다. `None`일 때 안내와 범위 표식을 내린다. |
+| `TryRequestUltimateInteraction` | 기존 `InputTag.Interact` 어빌리티가 비용을 승인한 직후 | `APawn* Player` | 같은 범위와 상태를 재검사한다. 잔열 1·2회차는 다음 완료 신호를 기다린다. 잔열 3회차는 노심 확정의 기존 직접 처형 분기로 전환한다. 다운 승인도 즉시 `Executing`으로 전환한다. |
+| `OnUltimateInteractionRequested` | 게임 모드가 승인과 중복 차단을 설정한 직후, 연출 담당이 구독 | `Boss`, `Round`, `EknightUltimateInteraction Interaction`, `FGuid RequestId` | `CoreStab`이면 찌르기 컷, `Execution`이면 최종 처형 컷을 시작한다. 잔열 3회차 HUD는 `찌르기`로 표시하고 컷 요청은 `Execution`으로 보낸다. 다른 보스는 `처형`으로 표시한다. |
+| `NotifyUltimateCoreStabFinished` | 잔열 1·2회차 찌르기 컷이 끝나고 조작을 복원한 직후 | 요청에서 받은 `Boss`, `Round`, `RequestId` | 일치하는 요청을 한 번 소비한다. 입력 시 승인된 기존 노심 처리로 밀쳐내기를 실행하고, 기존 어빌리티가 밀쳐내기 종료 후 다음 회차를 시작한다. 컷이 플레이어 위치를 바꿔도 승인 토큰은 그대로 유효하다. |
+
+HUD는 현재 `IA_Interact` 매핑을 읽고 기존 장치 전환과 키 변경 이벤트를 사용한다. `IMC_Knight_Combat`에 패드 방향키 아래를 추가했으며, 키보드의 기존 재설정 항목은 유지한다. 범위 표시 효과는 준비된 에셋에서 위 조회를 사용할 수 있다.
+
+3단계 승인으로 발행되는 `Execution` 요청은 연출에 필요한 데이터까지 전달한다. 최종 컷의 종료 콜백을 `CompleteFinalExecution()`에 연결하는 시점은 4단계다.
 
 ## 제한 시간과 결과 기록
 
@@ -51,3 +65,11 @@
 - 발동 대기와 본편 동안 결과 기록은 정지, HUD 남은 시간은 진행했다. 처형 진입에서 기록을 재개했고, 중도 포기 결과에 제외 시간이 더해지지 않았다. 재출격에서 새 기록 시계가 진행하고 이전 인스턴스의 종료 콜백이 거부됐다.
 - 철산 튜토리얼의 `LethalGroggy` 회귀 검사에서 기존 탈진·무기 스킬 마무리·결과·로비 복귀가 통과했다.
 - 실제 발동·처형 컷 재생, 회차 신호를 구독할 카메라·VFX 에셋, 잔향·흑관의 실행은 미검증이다.
+
+## 3단계 검증
+
+- UE 5.8.4 Windows Development Editor 빌드 통과. 일반·어려움 잔열 65개, 어려움 잔향 25개, 어려움 흑관 25개 검사를 각각 격리 슬롯에서 통과했다.
+- 입력은 물리 장치 대신 `APlayerController::InputKey`를 통해 실제 Enhanced Input과 `GA_Knight_Interact`로 주입했다. 표시 장치는 Slate 입력 경로에서 전환했고, 노심·다운 범위 진입과 이탈은 플레이어 위치를 옮겨 재현했다.
+- 잔열의 실제 어빌리티가 세 회차의 노심을 열었다. `F`, 패드 방향키 아래, 기존 설정 API로 재지정한 `K`를 순서대로 사용했다. 범위 이탈·재진입, 범위 밖 입력 차단, 승인 직후 숨김, 연타 차단, 토큰이 틀린 컷 종료 거부, 3회차 즉시 처형 요청, 재출격 시 초기화가 통과했다. 발동 컷 종료와 1·2회차 찌르기 컷 종료는 테스트 콜백이다.
+- 잔향과 흑관은 어려움으로 출격한 뒤 테스트가 궁극기 종료를 호출해 실제 다운 반응을 시작했다. 두 보스 모두 별도의 다운 준비 신호 주입 없이 실제 몽타주의 `Loop`에서 처형을 열었다. 각각 `F`와 패드 방향키 아래로 승인했고, 최종 처형 요청만으로 클리어 또는 보상이 발생하지 않음을 확인했다.
+- 연출 담당의 실제 찌르기·처형 컷, 물리 입력 장치, 연결된 범위 표시 VFX의 화면은 미검증이다.
