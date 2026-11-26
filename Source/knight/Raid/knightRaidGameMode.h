@@ -206,8 +206,10 @@ private:
 	bool IsAutomaticEntranceReady() const;
 	void BeginDeploy();
 	bool StartBossEntrance(APlayerController& PC);
+	void RecaptureSceneSkyLights();
 
 	FTSTicker::FDelegateHandle LoadingHoldTicker;
+	FTimerHandle SkyLightRecaptureTimer;
 	double LoadingHoldStartTime = 0.0;
 	bool bPausedForLoading = false;
 
