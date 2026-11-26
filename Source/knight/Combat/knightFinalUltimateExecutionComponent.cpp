@@ -1,11 +1,15 @@
 #include "Combat/knightFinalUltimateExecutionComponent.h"
 
 #include "AbilitySystemComponent.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_HeukgwanCrystalCollapse.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_JanhyangResonance.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "Animation/AnimMontage.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Camera/knightPlayerCameraManager.h"
-#include "Combat/knightHitStopComponent.h"
 #include "Combat/knightFinalUltimateInteractPoint.h"
+#include "Combat/knightHitStopComponent.h"
+#include "Combat/knightTimeDilationSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
@@ -17,8 +21,11 @@
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/InteractableInterface.h"
+#include "Kismet/GameplayStatics.h"
+#include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Raid/knightRaidGameState.h"
+#include "Sound/SoundBase.h"
 #include "System/knightGameplayTags.h"
 #include "TimerManager.h"
 #include "knight.h"
@@ -29,11 +36,11 @@ namespace
 {
 	// 최후 궁극기 처형·노심 찌르기 상호작용 디버그 표시.
 	TAutoConsoleVariable<int32> CVarDebugFinalExecution(TEXT("knight.Combat.DebugFinalExecution"), 0,
-		TEXT("1 = 최후 궁극기 처형·찌르기 상호작용 상태(모드, 거리, 가능 여부, 연출 남은 시간)를 화면과 구로 표시, 0 = 끔."),
+		TEXT("1 = 최후 궁극기 처형·찌르기 상호작용 상태(모드, 거리, 가능 여부, 연출 남은 시간, 현재 컷)를 화면과 구로 표시, 0 = 끔."),
 		ECVF_Cheat);
 
 	FknightFinalUltimateShot MakeDefaultShot(float Yaw, float DistanceScale, float HeightScale, float AimHeightScale, float FieldOfView,
-		float FollowTime, float BlendIn, float BlendOut)
+		float FollowTime, float BlendIn, float BlendOut, bool bAlignToPlayerAxis = false, float AimPlayerWeight = 0.f, float DriftIn = 0.f)
 	{
 		FknightFinalUltimateShot Shot;
 		Shot.Yaw = Yaw;
@@ -45,7 +52,18 @@ namespace
 		Shot.BlendIn = BlendIn;
 		Shot.BlendOut = BlendOut;
 		Shot.bBlockInput = true;
+		Shot.bAlignToPlayerAxis = bAlignToPlayerAxis;
+		Shot.AimPlayerWeight = AimPlayerWeight;
+		Shot.DriftIn = DriftIn;
 		return Shot;
+	}
+
+	FknightExecutionCut MakeCut(float StartTime, const FknightFinalUltimateShot& Shot)
+	{
+		FknightExecutionCut Cut;
+		Cut.StartTime = StartTime;
+		Cut.Shot = Shot;
+		return Cut;
 	}
 }
 
@@ -57,9 +75,62 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	CoreStabPrompt = LOCTEXT("CoreStabPrompt", "노심 찌르기");
 	ExecutionPrompt = LOCTEXT("ExecutionPrompt", "처형");
 
-	// 옆에서 보스와 나이트를 함께 잡는 1초 노심 찌르기 컷, 2초 처형 기본 컷(BP_Knight → FinalUltimateExecution에서 조절).
-	CoreStabShot = MakeDefaultShot(70.f, 2.3f, 0.25f, 0.1f, 62.f, 0.25f, 0.18f, 0.35f);
-	ExecutionShot = MakeDefaultShot(-55.f, 2.0f, 0.25f, 0.1f, 54.f, 0.35f, 0.25f, 0.4f);
+	// 옆에서 보스와 나이트를 함께 잡는 1초 노심 찌르기 컷, 기본 처형 컷(BP_Knight → FinalUltimateExecution에서 조절).
+	CoreStabShot = MakeDefaultShot(65.f, 2.0f, 0.2f, -0.05f, 60.f, 0.25f, 0.16f, 0.35f, true, 0.42f, 0.1f);
+	ExecutionShot = MakeDefaultShot(-55.f, 1.9f, 0.2f, 0.f, 54.f, 0.35f, 0.22f, 0.4f, true, 0.4f, 0.1f);
+
+	// 잔열 3회차 노심 꿰뚫기 처형 3컷: 측면 2샷 진입 → 반대편 로우 임팩트 클로즈업 → 식어가는 전신 와이드.
+	JanyeolExecution.Duration = 2.4f;
+	JanyeolExecution.ImpactDelay = 0.8f;
+	JanyeolExecution.HitStop = 0.14f;
+	JanyeolExecution.SlowMotionDilation = 0.35f;
+	JanyeolExecution.SlowMotionSeconds = 0.45f;
+	JanyeolExecution.ShakeIntensity = 1.0f;
+	JanyeolExecution.FlashAlpha = 0.55f;
+	JanyeolExecution.FlashDuration = 0.35f;
+	JanyeolExecution.Cuts = {
+		MakeCut(0.f, MakeDefaultShot(62.f, 1.7f, 0.15f, -0.1f, 54.f, 0.25f, 0.18f, 0.3f, true, 0.45f, 0.12f)),
+		MakeCut(0.75f, MakeDefaultShot(-42.f, 1.25f, 0.05f, -0.1f, 46.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.15f)),
+		MakeCut(1.55f, MakeDefaultShot(30.f, 2.3f, 0.35f, 0.05f, 60.f, 0.35f, 0.f, 0.4f, true, 0.2f, -0.08f))
+	};
+
+	// 잔향 처형 3컷: 수면 로우앵글 진입 → 반대편 임팩트 클로즈업 → 꺾인 날개·수면 하이 와이드.
+	JanhyangExecution.Duration = 2.5f;
+	JanhyangExecution.ImpactDelay = 0.9f;
+	JanhyangExecution.HitStop = 0.14f;
+	JanhyangExecution.SlowMotionDilation = 0.32f;
+	JanhyangExecution.SlowMotionSeconds = 0.45f;
+	JanhyangExecution.ShakeIntensity = 1.0f;
+	JanhyangExecution.FlashAlpha = 0.55f;
+	JanhyangExecution.FlashDuration = 0.35f;
+	JanhyangExecution.Cuts = {
+		MakeCut(0.f, MakeDefaultShot(-58.f, 1.5f, -0.05f, -0.1f, 52.f, 0.25f, 0.2f, 0.3f, true, 0.5f, 0.14f)),
+		MakeCut(0.85f, MakeDefaultShot(48.f, 1.15f, 0.15f, -0.05f, 44.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.12f)),
+		MakeCut(1.65f, MakeDefaultShot(-25.f, 2.1f, 0.65f, -0.15f, 58.f, 0.35f, 0.f, 0.4f, true, 0.25f, -0.06f))
+	};
+
+	// 흑관 처형 3컷: 거체 로우앵글 진입 → 결정 파쇄 임팩트 클로즈업 → 붕괴 전신 와이드.
+	HeukgwanExecution.Duration = 2.6f;
+	HeukgwanExecution.ImpactDelay = 0.95f;
+	HeukgwanExecution.HitStop = 0.16f;
+	HeukgwanExecution.SlowMotionDilation = 0.3f;
+	HeukgwanExecution.SlowMotionSeconds = 0.5f;
+	HeukgwanExecution.ShakeIntensity = 1.2f;
+	HeukgwanExecution.FlashAlpha = 0.65f;
+	HeukgwanExecution.FlashDuration = 0.4f;
+	HeukgwanExecution.Cuts = {
+		MakeCut(0.f, MakeDefaultShot(55.f, 1.55f, -0.2f, 0.05f, 56.f, 0.25f, 0.22f, 0.3f, true, 0.45f, 0.12f)),
+		MakeCut(0.9f, MakeDefaultShot(-45.f, 1.15f, -0.05f, 0.f, 46.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.14f)),
+		MakeCut(1.75f, MakeDefaultShot(28.f, 2.3f, 0.25f, 0.05f, 62.f, 0.35f, 0.f, 0.4f, true, 0.15f, -0.08f))
+	};
+
+	// 기본 처형 프로필(새 보스·예외 보스용 2컷).
+	DefaultExecution.Duration = 2.2f;
+	DefaultExecution.ImpactDelay = 0.85f;
+	DefaultExecution.Cuts = {
+		MakeCut(0.f, MakeDefaultShot(-55.f, 1.6f, 0.15f, 0.f, 54.f, 0.25f, 0.2f, 0.3f, true, 0.45f, 0.12f)),
+		MakeCut(0.8f, MakeDefaultShot(45.f, 1.25f, 0.1f, 0.f, 46.f, 0.25f, 0.f, 0.4f, true, 0.5f, 0.1f))
+	};
 }
 
 void UknightFinalUltimateExecutionComponent::BeginPlay()
@@ -368,7 +439,11 @@ void UknightFinalUltimateExecutionComponent::StartCoreStabSequence(AknightMonste
 	SequencePlayer = &Player;
 	SequenceMode = EknightFinalUltimateInteractMode::CoreStab;
 	SequenceStabRound = Round;
-	SequenceEndTime = World->GetTimeSeconds() + CoreStabDuration;
+	ActiveExecutionProfile = nullptr;
+	ActiveExecutionProfileName = NAME_None;
+	ActiveCutIndex = INDEX_NONE;
+	SequenceStartTime = World->GetTimeSeconds();
+	SequenceEndTime = SequenceStartTime + CoreStabDuration;
 
 	if (ACharacter* const Character = Cast<ACharacter>(&Player))
 	{
@@ -379,17 +454,27 @@ void UknightFinalUltimateExecutionComponent::StartCoreStabSequence(AknightMonste
 	}
 	FaceBoss(Player, Monster);
 	ApplyPlayerProtection(true, true);
-	PlayMontageSafe(Player, CoreStabMontage, CoreStabMontagePlayRate);
+	PlayMontageSafe(Player, SelectStanceMontage(Player, CoreStabMontage, CoreStabMontage1H), CoreStabMontagePlayRate);
 
 	if (UknightFinalUltimateCameraComponent* const UltimateCamera = GetUltimateCamera())
 	{
-		UltimateCamera->PlayExternalShot(&Monster, CoreStabShot, CoreStabDuration, TEXT("CoreStab"));
+		// 슬로모션 중 카메라가 먼저 꺼지지 않게 여유 시간을 주고 FinishCoreStabSequence에서 정확히 종료한다.
+		UltimateCamera->PlayExternalShot(&Monster, CoreStabShot, CoreStabDuration + 2.f, TEXT("CoreStab"));
 	}
 
 	const float ImpactDelay = FMath::Clamp(CoreStabImpactDelay, 0.f, FMath::Max(0.f, CoreStabDuration - 0.05f));
-	if (ImpactDelay > 0.f && (CoreStabHitStop > 0.f || CoreStabShake > 0.f))
+	const bool bHasImpact = CoreStabHitStop > 0.f || CoreStabShake > 0.f || CoreStabFlashAlpha > 0.f
+		|| CoreStabSlowMotionSeconds > 0.f || CoreStabImpactEffect != nullptr || CoreStabImpactSound != nullptr;
+	if (bHasImpact)
 	{
-		World->GetTimerManager().SetTimer(ImpactTimer, this, &ThisClass::HandleSequenceImpact, ImpactDelay, false);
+		if (ImpactDelay > 0.f)
+		{
+			World->GetTimerManager().SetTimer(ImpactTimer, this, &ThisClass::HandleSequenceImpact, ImpactDelay, false);
+		}
+		else
+		{
+			HandleSequenceImpact();
+		}
 	}
 	World->GetTimerManager().SetTimer(SequenceTimer, this, &ThisClass::FinishCoreStabSequence, CoreStabDuration, false);
 	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: core stab start on %s (round %d, %.2fs)"), *Monster.GetName(), Round, CoreStabDuration);
@@ -404,11 +489,18 @@ void UknightFinalUltimateExecutionComponent::StartExecutionSequence(AknightMonst
 		return;
 	}
 	World->GetTimerManager().ClearTimer(InvulnerableGraceTimer);
+	FName ProfileName = NAME_None;
+	const FknightFinalExecutionProfile& Profile = SelectExecutionProfile(Monster, ProfileName);
+
 	SequenceBoss = &Monster;
 	SequencePlayer = &Player;
 	SequenceMode = EknightFinalUltimateInteractMode::Execution;
 	SequenceStabRound = 0;
-	SequenceEndTime = World->GetTimeSeconds() + ExecutionDuration;
+	ActiveExecutionProfile = &Profile;
+	ActiveExecutionProfileName = ProfileName;
+	ActiveCutIndex = INDEX_NONE;
+	SequenceStartTime = World->GetTimeSeconds();
+	SequenceEndTime = SequenceStartTime + Profile.Duration;
 
 	if (ACharacter* const Character = Cast<ACharacter>(&Player))
 	{
@@ -419,21 +511,85 @@ void UknightFinalUltimateExecutionComponent::StartExecutionSequence(AknightMonst
 	}
 	FaceBoss(Player, Monster);
 	ApplyPlayerProtection(true, true);
-	PlayMontageSafe(Player, ExecutionMontage, ExecutionMontagePlayRate);
+	PlayMontageSafe(Player, SelectStanceMontage(Player, Profile.Montage2H, Profile.Montage1H), Profile.MontagePlayRate);
+	AdvanceExecutionCut(0.0);
 
-	if (UknightFinalUltimateCameraComponent* const UltimateCamera = GetUltimateCamera())
+	const float ImpactDelay = FMath::Clamp(Profile.ImpactDelay, 0.f, FMath::Max(0.f, Profile.Duration - 0.05f));
+	const bool bHasImpact = Profile.HitStop > 0.f || Profile.ShakeIntensity > 0.f || Profile.FlashAlpha > 0.f
+		|| Profile.SlowMotionSeconds > 0.f || Profile.ImpactEffect != nullptr || Profile.ImpactSound != nullptr;
+	if (bHasImpact)
 	{
-		UltimateCamera->PlayExternalShot(&Monster, ExecutionShot, ExecutionDuration, TEXT("Execution"));
+		if (ImpactDelay > 0.f)
+		{
+			World->GetTimerManager().SetTimer(ImpactTimer, this, &ThisClass::HandleSequenceImpact, ImpactDelay, false);
+		}
+		else
+		{
+			HandleSequenceImpact();
+		}
 	}
-
-	const float ImpactDelay = FMath::Clamp(ExecutionImpactDelay, 0.f, FMath::Max(0.f, ExecutionDuration - 0.05f));
-	if (ImpactDelay > 0.f && (ExecutionHitStop > 0.f || ExecutionShake > 0.f))
-	{
-		World->GetTimerManager().SetTimer(ImpactTimer, this, &ThisClass::HandleSequenceImpact, ImpactDelay, false);
-	}
-	World->GetTimerManager().SetTimer(SequenceTimer, this, &ThisClass::FinishExecutionSequence, ExecutionDuration, false);
-	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: execution start on %s (%.2fs)"), *Monster.GetName(), ExecutionDuration);
+	World->GetTimerManager().SetTimer(SequenceTimer, this, &ThisClass::FinishExecutionSequence, Profile.Duration, false);
+	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: execution start on %s [profile %s, %d cuts, %.2fs]"),
+		*Monster.GetName(), *ProfileName.ToString(), Profile.Cuts.Num(), Profile.Duration);
 	UpdateTickEnabled();
+}
+
+void UknightFinalUltimateExecutionComponent::AdvanceExecutionCut(double Elapsed)
+{
+	if (SequenceMode != EknightFinalUltimateInteractMode::Execution || !ActiveExecutionProfile)
+	{
+		return;
+	}
+	AknightMonsterCharacterBase* const Monster = SequenceBoss.Get();
+	UknightFinalUltimateCameraComponent* const UltimateCamera = GetUltimateCamera();
+	UWorld* const World = GetWorld();
+	if (!Monster || !UltimateCamera || !World)
+	{
+		return;
+	}
+	const TArray<FknightExecutionCut>& Cuts = ActiveExecutionProfile->Cuts;
+	if (Cuts.IsEmpty())
+	{
+		if (ActiveCutIndex == INDEX_NONE)
+		{
+			ActiveCutIndex = 0;
+			const float Remaining = FMath::Max(0.5f, static_cast<float>(SequenceEndTime - World->GetTimeSeconds()) + 2.f);
+			UltimateCamera->PlayExternalShot(Monster, ExecutionShot, Remaining, TEXT("Execution"));
+		}
+		return;
+	}
+	int32 BestIndex = INDEX_NONE;
+	float BestStartTime = -1.f;
+	for (int32 Index = 0; Index < Cuts.Num(); ++Index)
+	{
+		if (Cuts[Index].StartTime <= Elapsed + 0.001 && Cuts[Index].StartTime >= BestStartTime)
+		{
+			BestIndex = Index;
+			BestStartTime = Cuts[Index].StartTime;
+		}
+	}
+	if (BestIndex == INDEX_NONE)
+	{
+		BestIndex = 0;
+	}
+	if (BestIndex == ActiveCutIndex)
+	{
+		return;
+	}
+	ActiveCutIndex = BestIndex;
+	// 이 컷의 길이를 계산해 DriftIn 진행률이 컷 길이에 맞춰 움직이도록 넘긴다(마지막 컷은 종료까지).
+	float NextCutStart = ActiveExecutionProfile->Duration;
+	for (const FknightExecutionCut& Candidate : Cuts)
+	{
+		if (Candidate.StartTime > Cuts[BestIndex].StartTime + 0.001f && Candidate.StartTime < NextCutStart)
+		{
+			NextCutStart = Candidate.StartTime;
+		}
+	}
+	const float CutDuration = FMath::Max(0.25f, NextCutStart - Cuts[BestIndex].StartTime);
+	const FName CutLabel(*FString::Printf(TEXT("Exec_%s_Cut%d"), *ActiveExecutionProfileName.ToString(), BestIndex + 1));
+	UltimateCamera->PlayExternalShot(Monster, Cuts[BestIndex].Shot, CutDuration + 1.5f, CutLabel);
+	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: cut %d/%d (%s, t=%.2fs)"), BestIndex + 1, Cuts.Num(), *CutLabel.ToString(), Elapsed);
 }
 
 void UknightFinalUltimateExecutionComponent::HandleSequenceImpact()
@@ -445,8 +601,41 @@ void UknightFinalUltimateExecutionComponent::HandleSequenceImpact()
 	APawn* const Player = SequencePlayer.Get();
 	AknightMonsterCharacterBase* const Monster = SequenceBoss.Get();
 	const bool bCoreStab = SequenceMode == EknightFinalUltimateInteractMode::CoreStab;
-	const float HitStop = bCoreStab ? CoreStabHitStop : ExecutionHitStop;
-	const float Shake = bCoreStab ? CoreStabShake : ExecutionShake;
+
+	float HitStop = 0.f;
+	float SlowDilation = 1.f;
+	float SlowSeconds = 0.f;
+	float Shake = 0.f;
+	float FlashAlpha = 0.f;
+	float FlashDuration = 0.25f;
+	UNiagaraSystem* ImpactEffect = nullptr;
+	float ImpactScale = 1.f;
+	USoundBase* ImpactSound = nullptr;
+
+	if (bCoreStab)
+	{
+		HitStop = CoreStabHitStop;
+		SlowDilation = CoreStabSlowMotionDilation;
+		SlowSeconds = CoreStabSlowMotionSeconds;
+		Shake = CoreStabShake;
+		FlashAlpha = CoreStabFlashAlpha;
+		FlashDuration = 0.22f;
+		ImpactEffect = CoreStabImpactEffect;
+		ImpactScale = CoreStabImpactEffectScale;
+		ImpactSound = CoreStabImpactSound;
+	}
+	else if (ActiveExecutionProfile)
+	{
+		HitStop = ActiveExecutionProfile->HitStop;
+		SlowDilation = ActiveExecutionProfile->SlowMotionDilation;
+		SlowSeconds = ActiveExecutionProfile->SlowMotionSeconds;
+		Shake = ActiveExecutionProfile->ShakeIntensity;
+		FlashAlpha = ActiveExecutionProfile->FlashAlpha;
+		FlashDuration = ActiveExecutionProfile->FlashDuration;
+		ImpactEffect = ActiveExecutionProfile->ImpactEffect;
+		ImpactScale = ActiveExecutionProfile->ImpactEffectScale;
+		ImpactSound = ActiveExecutionProfile->ImpactSound;
+	}
 
 	if (HitStop > 0.f)
 	{
@@ -458,6 +647,10 @@ void UknightFinalUltimateExecutionComponent::HandleSequenceImpact()
 			}
 		}
 	}
+	if (SlowSeconds > 0.f && SlowDilation < 0.99f)
+	{
+		UknightTimeDilationSubsystem::RequestSlowMotion(this, SlowDilation, SlowSeconds);
+	}
 	if (Shake > 0.f && Player)
 	{
 		if (APlayerController* const PC = Cast<APlayerController>(Player->GetController()))
@@ -468,6 +661,16 @@ void UknightFinalUltimateExecutionComponent::HandleSequenceImpact()
 			}
 		}
 	}
+	if (FlashAlpha > 0.f && Player)
+	{
+		PlayCameraFlash(*Player, FlashAlpha, FlashDuration);
+	}
+	if (Monster && Player)
+	{
+		SpawnImpactFX(*Monster, *Player, ImpactEffect, ImpactScale, ImpactSound);
+	}
+	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: impact (%s, hitstop=%.2fs slow=%.2fx/%.2fs flash=%.2f)"),
+		bCoreStab ? TEXT("CoreStab") : *ActiveExecutionProfileName.ToString(), HitStop, SlowDilation, SlowSeconds, FlashAlpha);
 }
 
 void UknightFinalUltimateExecutionComponent::FinishCoreStabSequence()
@@ -485,6 +688,9 @@ void UknightFinalUltimateExecutionComponent::FinishCoreStabSequence()
 	SequenceBoss.Reset();
 	SequencePlayer.Reset();
 	SequenceStabRound = 0;
+	ActiveExecutionProfile = nullptr;
+	ActiveExecutionProfileName = NAME_None;
+	ActiveCutIndex = INDEX_NONE;
 
 	if (UknightFinalUltimateCameraComponent* const UltimateCamera = GetUltimateCamera())
 	{
@@ -535,16 +741,24 @@ void UknightFinalUltimateExecutionComponent::FinishExecutionSequence()
 	}
 	AknightMonsterCharacterBase* const Monster = SequenceBoss.Get();
 	APawn* const Player = SequencePlayer.Get();
+	float BlendOut = ExecutionShot.BlendOut;
+	if (ActiveExecutionProfile && ActiveExecutionProfile->Cuts.IsValidIndex(ActiveCutIndex))
+	{
+		BlendOut = ActiveExecutionProfile->Cuts[ActiveCutIndex].Shot.BlendOut;
+	}
 
 	SequenceMode = EknightFinalUltimateInteractMode::None;
 	SequenceBoss.Reset();
 	SequencePlayer.Reset();
+	ActiveExecutionProfile = nullptr;
+	ActiveExecutionProfileName = NAME_None;
+	ActiveCutIndex = INDEX_NONE;
 
 	// 먼저 CompleteFinalExecution을 불러 처치 연출이 시점을 이어받을 수 있게 한 뒤, 아직 우리 컷이면 플레이어 카메라로 돌려놓는다.
 	const bool bCompleted = Monster && Player && Monster->CompleteFinalExecution(Player);
 	if (UknightFinalUltimateCameraComponent* const UltimateCamera = GetUltimateCamera())
 	{
-		UltimateCamera->StopExternalShot(ExecutionShot.BlendOut);
+		UltimateCamera->StopExternalShot(BlendOut);
 	}
 	ClearPlayerProtection();
 	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: execution completed on %s (ok=%d)"), *GetNameSafe(Monster), bCompleted ? 1 : 0);
@@ -568,6 +782,9 @@ void UknightFinalUltimateExecutionComponent::CancelSequence(const TCHAR* Reason)
 	SequenceBoss.Reset();
 	SequencePlayer.Reset();
 	SequenceStabRound = 0;
+	ActiveExecutionProfile = nullptr;
+	ActiveExecutionProfileName = NAME_None;
+	ActiveCutIndex = INDEX_NONE;
 
 	if (UknightFinalUltimateCameraComponent* const UltimateCamera = GetUltimateCamera())
 	{
@@ -675,9 +892,109 @@ void UknightFinalUltimateExecutionComponent::TickComponent(float DeltaTime, ELev
 					ETeleportType::TeleportPhysics);
 			}
 		}
+		else if (SequenceMode == EknightFinalUltimateInteractMode::Execution)
+		{
+			AdvanceExecutionCut(World->GetTimeSeconds() - SequenceStartTime);
+		}
 	}
 	DrawDebug();
 	UpdateTickEnabled();
+}
+
+const FknightFinalExecutionProfile& UknightFinalUltimateExecutionComponent::SelectExecutionProfile(const AknightMonsterCharacterBase& Monster,
+	FName& OutProfileName) const
+{
+	if (const UAbilitySystemComponent* const ASC = Monster.GetAbilitySystemComponent())
+	{
+		for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+		{
+			const UGameplayAbility* const Instance = Spec.GetPrimaryInstance();
+			if (Cast<UknightGameplayAbility_JanyeolCoreOverload>(Instance))
+			{
+				OutProfileName = TEXT("Janyeol");
+				return JanyeolExecution;
+			}
+			if (Cast<UknightGameplayAbility_JanhyangResonance>(Instance))
+			{
+				OutProfileName = TEXT("Janhyang");
+				return JanhyangExecution;
+			}
+			if (Cast<UknightGameplayAbility_HeukgwanCrystalCollapse>(Instance))
+			{
+				OutProfileName = TEXT("Heukgwan");
+				return HeukgwanExecution;
+			}
+		}
+	}
+	const FString ClassName = Monster.GetClass()->GetName();
+	if (ClassName.Contains(TEXT("Janyeol")))
+	{
+		OutProfileName = TEXT("Janyeol");
+		return JanyeolExecution;
+	}
+	if (ClassName.Contains(TEXT("Janhyang")))
+	{
+		OutProfileName = TEXT("Janhyang");
+		return JanhyangExecution;
+	}
+	if (ClassName.Contains(TEXT("Heukgwan")))
+	{
+		OutProfileName = TEXT("Heukgwan");
+		return HeukgwanExecution;
+	}
+	OutProfileName = TEXT("Default");
+	return DefaultExecution;
+}
+
+UAnimMontage* UknightFinalUltimateExecutionComponent::SelectStanceMontage(const APawn& Player, UAnimMontage* Montage2H,
+	UAnimMontage* Montage1H) const
+{
+	const UknightAbilitySystemComponent* const ASC = Player.FindComponentByClass<UknightAbilitySystemComponent>();
+	const bool bTwoHanded = !ASC || ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded);
+	if (!bTwoHanded && Montage1H)
+	{
+		return Montage1H;
+	}
+	return Montage2H ? Montage2H : Montage1H;
+}
+
+void UknightFinalUltimateExecutionComponent::SpawnImpactFX(const AknightMonsterCharacterBase& Monster, const APawn& Player,
+	UNiagaraSystem* Effect, float Scale, USoundBase* Sound) const
+{
+	UWorld* const World = GetWorld();
+	if (!World || (!Effect && !Sound))
+	{
+		return;
+	}
+	const USkeletalMeshComponent* const Mesh = Monster.GetMesh();
+	const FVector BossCenter = (Mesh && Mesh->IsRegistered()) ? Mesh->Bounds.Origin : Monster.GetActorLocation();
+	const FVector PlayerCenter = Player.GetActorLocation() + FVector::UpVector * 60.f;
+	const FVector ImpactLoc = FMath::Lerp(PlayerCenter, BossCenter, 0.45f);
+	const FRotator ImpactRot = (BossCenter - PlayerCenter).Rotation();
+
+	if (Effect)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, ImpactLoc, ImpactRot, FVector(Scale), true, true);
+	}
+	if (Sound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(World, Sound, ImpactLoc);
+	}
+}
+
+void UknightFinalUltimateExecutionComponent::PlayCameraFlash(const APawn& Player, float Alpha, float Duration) const
+{
+	if (Alpha <= 0.f || Duration <= 0.f)
+	{
+		return;
+	}
+	if (APlayerController* const PC = Cast<APlayerController>(Player.GetController()))
+	{
+		if (APlayerCameraManager* const CameraManager = PC->PlayerCameraManager)
+		{
+			CameraManager->StartCameraFade(Alpha, 0.f, Duration, FLinearColor::White, false, false);
+		}
+	}
 }
 
 float UknightFinalUltimateExecutionComponent::GetExecutionReach(const AknightMonsterCharacterBase& Monster) const
@@ -759,9 +1076,9 @@ void UknightFinalUltimateExecutionComponent::DrawDebug() const
 		? FVector::Dist2D(GetOwner()->GetActorLocation(), PointBoss->GetActorLocation()) : -1.f;
 	const bool bCan = CanInteractPoint(GetOwner());
 	GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()) + 9590, 0.f, bCan ? FColor::Green : FColor::Yellow,
-		FString::Printf(TEXT("FinalUltimateExecution mode=%d seq=%d (%.2fs) | boss=%s dist2D=%.0f canInteract=%d | invuln=%d block=%d"),
-			static_cast<int32>(InteractMode), static_cast<int32>(SequenceMode), SeqLeft, *GetNameSafe(PointBoss.Get()),
-			Dist2D, bCan ? 1 : 0, bInvulnerableApplied ? 1 : 0, bInputBlockedApplied ? 1 : 0));
+		FString::Printf(TEXT("FinalUltimateExecution mode=%d seq=%d [%s cut %d] (%.2fs) | boss=%s dist2D=%.0f canInteract=%d | invuln=%d block=%d"),
+			static_cast<int32>(InteractMode), static_cast<int32>(SequenceMode), *ActiveExecutionProfileName.ToString(), ActiveCutIndex + 1,
+			SeqLeft, *GetNameSafe(PointBoss.Get()), Dist2D, bCan ? 1 : 0, bInvulnerableApplied ? 1 : 0, bInputBlockedApplied ? 1 : 0));
 	if (InteractPoint && InteractPoint->IsPointActive())
 	{
 		const float Radius = InteractMode == EknightFinalUltimateInteractMode::CoreStab ? 550.f

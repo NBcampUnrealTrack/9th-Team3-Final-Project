@@ -7,6 +7,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/knightCameraComponent.h"
 #include "Camera/knightPlayerCameraManager.h"
+#include "Combat/knightTimeDilationSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -126,6 +127,8 @@ UknightFinalUltimateCameraComponent::UknightFinalUltimateCameraComponent()
 	{
 		FknightFinalUltimateCameraBeat Reflected = MakeBeat(300.f, 5.f, 0.f, 0.35f);
 		Reflected.BlendTime = 0.2f;
+		Reflected.SlowMotionDilation = 0.35f;
+		Reflected.SlowMotionSeconds = 0.22f;
 		Heukgwan.Stages.Add(TEXT("Reflected"), Reflected);
 	}
 	Heukgwan.Stages.Add(TEXT("Stagger"), MakeBeat(300.f, 5.f, 0.f, 0.2f));
@@ -416,6 +419,10 @@ void UknightFinalUltimateCameraComponent::ApplyBeat(FName Key)
 				}
 			}
 		}
+		if (Found->SlowMotionSeconds > 0.f && Found->SlowMotionDilation < 0.99f)
+		{
+			UknightTimeDilationSubsystem::RequestSlowMotion(this, Found->SlowMotionDilation, Found->SlowMotionSeconds);
+		}
 		if (Found->ShotSeconds > 0.f)
 		{
 			StartShot(Boss.Get(), Found->Shot, Found->ShotSeconds, BeatName, false);
@@ -482,7 +489,8 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 	// 시점이 플레이어 카메라(또는 이 컷)일 때만 잡는다. 다른 연출(보스 등장, 처치 연출)이 시점을 갖고 있으면 끼어들지 않는다.
 	const AActor* const ViewTarget = PC->GetViewTarget();
 	const AActor* const OwnCamera = ShotCamera.Get();
-	const bool bViewFree = ViewTarget == PC->GetPawn() || (OwnCamera && ViewTarget == OwnCamera);
+	const bool bAlreadyOnOwnCamera = OwnCamera && ViewTarget == OwnCamera;
+	const bool bViewFree = ViewTarget == PC->GetPawn() || bAlreadyOnOwnCamera;
 	if (!bViewFree)
 	{
 		UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: shot skipped, view is %s"), *GetNameSafe(ViewTarget));
@@ -507,16 +515,35 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 	Shot = InShot;
 	ShotCamera->GetCameraComponent()->SetFieldOfView(Shot.FieldOfView);
 	// 컷 방향은 시작할 때 한 번 정한다(보스가 돌아도 카메라가 휘돌지 않게).
-	FVector Forward = TargetBoss->GetActorForwardVector().GetSafeNormal2D();
+	// bAlignToPlayerAxis가 켜져 있으면 '보스→플레이어' 축을 0°로 삼아 접근 방향과 무관하게 둘을 함께 잡는다.
+	FVector Forward = FVector::ZeroVector;
+	if (Shot.bAlignToPlayerAxis && GetOwner())
+	{
+		FVector BossCenter = TargetBoss->GetActorLocation();
+		float UnusedRadius = 0.f;
+		float UnusedHalfHeight = 0.f;
+		GetBossBody(TargetBoss, BossCenter, UnusedRadius, UnusedHalfHeight);
+		Forward = (GetOwner()->GetActorLocation() - BossCenter).GetSafeNormal2D();
+	}
+	if (Forward.IsNearlyZero())
+	{
+		Forward = TargetBoss->GetActorForwardVector().GetSafeNormal2D();
+	}
 	if (Forward.IsNearlyZero())
 	{
 		Forward = FVector::ForwardVector;
 	}
 	ShotDirection = FRotator(0.f, Shot.Yaw, 0.f).RotateVector(Forward);
-	UpdateShotCamera(0.f, true);
-	PC->SetViewTargetWithBlend(ShotCamera, Shot.BlendIn, VTBlend_EaseInOut, 2.f);
+	ShotStartTime = World->GetTimeSeconds();
+	ShotDuration = FMath::Max(Seconds, 0.01f);
+	ShotEndTime = ShotStartTime + Seconds;
+	const bool bSnapCut = !bAlreadyOnOwnCamera || Shot.BlendIn <= 0.01f;
+	UpdateShotCamera(0.f, bSnapCut);
+	if (!bAlreadyOnOwnCamera)
+	{
+		PC->SetViewTargetWithBlend(ShotCamera, Shot.BlendIn, VTBlend_EaseInOut, 2.f);
+	}
 	bViewOnShot = true;
-	ShotEndTime = World->GetTimeSeconds() + Seconds;
 	bShotActive = true;
 	SetInputBlocked(Shot.bBlockInput);
 	UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: shot %.1fs (%s)"), Seconds, *ShotLabel.ToString());
@@ -562,7 +589,10 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 	{
 		return;
 	}
-	FVector Desired = Center + ShotDirection * Radius * Shot.DistanceScale + FVector::UpVector * HalfHeight * Shot.HeightScale;
+	const float Progress = ShotDuration > 0.f
+		? FMath::Clamp(static_cast<float>((World->GetTimeSeconds() - ShotStartTime) / ShotDuration), 0.f, 1.f) : 0.f;
+	const float DistanceScale = Shot.DistanceScale * (1.f - Shot.DriftIn * Progress);
+	FVector Desired = Center + ShotDirection * Radius * DistanceScale + FVector::UpVector * HalfHeight * Shot.HeightScale;
 	// 벽·바닥·천장에 묻히지 않게 몸 가운데에서 쓸어 보고, 막히면 그 앞에 둔다.
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightFinalUltimateShot), false);
 	Params.AddIgnoredActor(TargetBoss);
@@ -586,7 +616,12 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 	{
 		ShotLocation = FMath::VInterpTo(ShotLocation, Desired, DeltaTime, 3.f / Shot.FollowTime);
 	}
-	const FVector Aim = Center + FVector::UpVector * HalfHeight * Shot.AimHeightScale;
+	FVector Aim = Center + FVector::UpVector * HalfHeight * Shot.AimHeightScale;
+	if (Shot.AimPlayerWeight > 0.f && GetOwner())
+	{
+		const FVector PlayerAim = GetOwner()->GetActorLocation() + FVector::UpVector * 40.f;
+		Aim = FMath::Lerp(Aim, PlayerAim, FMath::Clamp(Shot.AimPlayerWeight, 0.f, 1.f));
+	}
 	ShotCamera->SetActorLocationAndRotation(ShotLocation, (Aim - ShotLocation).Rotation());
 }
 

@@ -69,6 +69,18 @@ struct FknightFinalUltimateShot
 	/** 컷 동안 이동·시점 입력을 막는다. */
 	UPROPERTY(EditAnywhere, Category="Shot")
 	bool bBlockInput = true;
+
+	/** true면 보스 정면 대신 '보스→플레이어 방향'을 기준(0°)으로 삼아 플레이어와 보스를 함께 잡는다. */
+	UPROPERTY(EditAnywhere, Category="Shot")
+	bool bAlignToPlayerAxis = false;
+
+	/** 바라보는 점을 보스 중심(0)에서 플레이어 쪽(1)으로 섞는 비율. 찌르기·처형 2샷 구도에 쓴다. */
+	UPROPERTY(EditAnywhere, Category="Shot", meta=(ClampMin=0, ClampMax=1))
+	float AimPlayerWeight = 0.f;
+
+	/** 컷이 흐르는 동안 카메라가 안쪽으로 파고드는(양수) 또는 빠지는(음수) 비율. */
+	UPROPERTY(EditAnywhere, Category="Shot", meta=(ClampMin=-0.5, ClampMax=0.5))
+	float DriftIn = 0.f;
 };
 
 /** 한 단계 동안의 카메라. 거리·시야각·올려다보기·보스 쪽 끌림은 지금 카메라 모드 위에 더하는 양이다. */
@@ -99,6 +111,13 @@ struct FknightFinalUltimateCameraBeat
 	/** 단계가 시작될 때 흔들림 세기(카메라 매니저의 HeavyImpactShake). 0이면 흔들지 않는다. */
 	UPROPERTY(EditAnywhere, Category="Beat", meta=(ClampMin=0, ClampMax=2))
 	float ShakeIntensity = 0.f;
+
+	/** 단계가 시작될 때 짧은 슬로모션 배율(1이면 끔)과 실제 지속 시간(초). 흑관 결정 창 패링 반격 등에 쓴다. */
+	UPROPERTY(EditAnywhere, Category="Beat", meta=(ClampMin=0.05, ClampMax=1))
+	float SlowMotionDilation = 1.f;
+
+	UPROPERTY(EditAnywhere, Category="Beat", meta=(ClampMin=0, Units="s"))
+	float SlowMotionSeconds = 0.f;
 
 	/** 피할 공격이 시작되는 단계. 연출 컷이 돌고 있으면 바로 플레이어 카메라로 돌려준다. */
 	UPROPERTY(EditAnywhere, Category="Beat")
@@ -261,6 +280,8 @@ private:
 	/** 시점을 이 컷으로 넘긴 뒤 아직 돌려놓지 않았는지. */
 	bool bViewOnShot = false;
 	bool bInputBlocked = false;
+	double ShotStartTime = 0.0;
+	float ShotDuration = 0.f;
 	double ShotEndTime = 0.0;
 	/** 컷 방향(월드, 컷이 시작될 때 정함)과 따라가는 카메라 위치. */
 	FVector ShotDirection = FVector::ForwardVector;
