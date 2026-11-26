@@ -1,4 +1,5 @@
 #include "Screens/knightConfirmModal.h"
+#include "Input/KnightMenuHints.h"
 
 #include "CommonTextBlock.h"
 #include "Engine/LocalPlayer.h"
@@ -153,8 +154,9 @@ FReply UknightConfirmModal::NativeOnKeyDown(const FGeometry& InGeometry, const F
 {
 	// The project has no CommonUI back action yet, so Esc is caught here. Handling it also keeps it away from the
 	// player controller, whose own Esc binding would open the settings window underneath.
-	if (InKeyEvent.GetKey() == EKeys::Escape || InKeyEvent.GetKey() == EKeys::Gamepad_FaceButton_Right)
+	if (KnightMenuHints::Back.Matches(InKeyEvent.GetKey()) || InKeyEvent.GetKey() == KnightMenuHints::Pause.Gamepad)
 	{
+		if (InKeyEvent.IsRepeat()) return FReply::Handled();
 		NativeOnHandleBackAction();
 		return FReply::Handled();
 	}

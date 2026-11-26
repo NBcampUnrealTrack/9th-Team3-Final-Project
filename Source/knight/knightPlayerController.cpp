@@ -2,6 +2,7 @@
 
 
 #include "knightPlayerController.h"
+#include "Input/KnightMenuHints.h"
 #include "InputKeyEventArgs.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -120,8 +121,11 @@ void AknightPlayerController::SetupInputComponent()
 	Super::SetupInputComponent();
 	if (InputComponent)
 	{
-		FInputKeyBinding& SettingsBinding = InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ThisClass::ToggleSettings);
-		SettingsBinding.bExecuteWhenPaused = true;
+		for (const FKey Key : {KnightMenuHints::Pause.Keyboard, KnightMenuHints::Pause.Gamepad})
+		{
+			FInputKeyBinding& Binding = InputComponent->BindKey(Key, IE_Pressed, this, &ThisClass::ToggleSettings);
+			Binding.bExecuteWhenPaused = true;
+		}
 	}
 	if (RaidReturnWidgetClass && InputComponent)
 	{
@@ -457,7 +461,8 @@ void AknightPlayerController::EndBossEntranceInput()
 void AknightPlayerController::FlushPressedKeys()
 {
 	// Viewport focus loss must cancel a hold even if the physical key-up goes elsewhere.
-	EntranceEscapePressedAt.Reset();
+	EntranceSkipPressedAt.Reset();
+	EntranceSkipKey = EKeys::Invalid;
 	Super::FlushPressedKeys();
 }
 
@@ -480,8 +485,8 @@ void AknightPlayerController::ResetBossEntranceInput()
 
 float AknightPlayerController::GetBossEntranceSkipProgress() const
 {
-	if (!EntranceEscapePressedAt.IsSet()) return 0.f;
-	return FMath::Clamp((FPlatformTime::Seconds() - EntranceEscapePressedAt.GetValue()) / BossEntranceSkipHoldSeconds, 0., 1.);
+	if (!EntranceSkipPressedAt.IsSet()) return 0.f;
+	return FMath::Clamp((FPlatformTime::Seconds() - EntranceSkipPressedAt.GetValue()) / BossEntranceSkipHoldSeconds, 0., 1.);
 }
 
 bool AknightPlayerController::InputKey(const FInputKeyEventArgs& Params)
@@ -496,23 +501,22 @@ bool AknightPlayerController::InputKey(const FInputKeyEventArgs& Params)
 		if (Params.Event == IE_Released)
 		{
 			EntranceConsumedKeys.Remove(Key);
-			if (Key == EKeys::Escape) EntranceEscapePressedAt.Reset();
+			if (Key == EntranceSkipKey)
+			{
+				EntranceSkipPressedAt.Reset();
+				EntranceSkipKey = EKeys::Invalid;
+			}
 			// Keep Enhanced Input's key-up and ignored-mapping state in sync.
 			if (PlayerInput) PlayerInput->InputKey(Params);
 		}
 		else if (Key.IsDigital() && (Params.Event == IE_Pressed || Params.Event == IE_Repeat))
 		{
 			EntranceConsumedKeys.Add(Key);
-			if (Params.Event == IE_Pressed)
+			if (Params.Event == IE_Pressed && !EntranceSkipPressedAt.IsSet()
+				&& (KnightMenuHints::Pause.Matches(Key) || Key == KnightMenuHints::Back.Gamepad))
 			{
-				if (Key == EKeys::Escape && !EntranceEscapePressedAt.IsSet())
-				{
-					EntranceEscapePressedAt = FPlatformTime::Seconds();
-				}
-				else if (Key == EKeys::Gamepad_FaceButton_Right || Key == EKeys::Gamepad_Special_Right)
-				{
-					if (auto* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>()) Raid->SkipBossEntrance();
-				}
+				EntranceSkipKey = Key;
+				EntranceSkipPressedAt = FPlatformTime::Seconds();
 			}
 		}
 		return true;

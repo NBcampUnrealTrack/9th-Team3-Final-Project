@@ -69,7 +69,7 @@ private:
 
 	bool bPausedGame = false;
 	bool bSettingsOpen = false;
-	bool bFocusSettingsOnReturn = false;
+	TWeakObjectPtr<UWidget> ReturnFocus;
 	ESlateVisibility ContentVisibilityBeforeSettings = ESlateVisibility::Visible;
 	float IntroTime = 0.f;
 	FDelegateHandle SettingsClosedHandle;

@@ -336,7 +336,7 @@ void AknightHUD::RemoveFinishBanner()
 void AknightHUD::TogglePauseMenu()
 {
 	if (AknightRaidGameMode* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr)
-		if (Raid->SkipBossEntrance()) return;
+		if (Raid->IsBossEntranceBlocking()) return;
 	APlayerController* const PC = GetOwningPlayerController();
 	const ULocalPlayer* const LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
 	UknightUISubsystem* const UI = LocalPlayer ? LocalPlayer->GetSubsystem<UknightUISubsystem>() : nullptr;

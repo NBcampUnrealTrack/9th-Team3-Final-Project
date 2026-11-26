@@ -1,10 +1,16 @@
 #include "Settings/KnightSettingsWidget.h"
+#include "Input/KnightMenuHints.h"
 #include "Settings/KnightSettingsExitTransition.h"
 
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputCoreTypes.h"
+#include "InputMappingContext.h"
+#include "Input/knightInputConfig.h"
+#include "System/knightGameplayTags.h"
+#include "knightCharacter.h"
+#include "Input/knightInputPromptDevice.h"
 #include "knight.h"
 #include "knightAudioSubsystem.h"
 #include "Settings/knightSettingsSubsystem.h"
@@ -214,10 +220,28 @@ void UKnightSettingsWidget::Open()
 	DraftKeys.Reset();
 	DefaultKeys.Reset();
 	KeyLabels.Reset();
+	GamepadKeys.Reset();
+	LookKeyboard = LookGamepad = EKeys::Invalid;
 	if (UEnhancedInputLocalPlayerSubsystem* const Input = Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
 	{
 		if (UEnhancedInputUserSettings* const UserSettings = Input->GetUserSettings())
 		{
+			// Lobby contexts are registered for editing but only installed during gameplay.
+			TMap<const UInputAction*, FKey> DefaultPad;
+			const auto* Character = Cast<AknightCharacter>(GetOwningPlayerPawn());
+			const auto* Config = Character ? Character->GetKnightInputConfig() : nullptr;
+			if (!Config) Config = LoadObject<UknightInputConfig>(nullptr, TEXT("/Game/Knight/Input/DA_Knight_InputConfig.DA_Knight_InputConfig"));
+			const auto* MouseLook = Config ? Config->FindNativeInputActionForTag(knightGameplayTags::InputTag_Look_Mouse, false) : nullptr;
+			const auto* PadLook = Config ? Config->FindNativeInputActionForTag(knightGameplayTags::InputTag_Look, false) : nullptr;
+			for (const auto& Context : UserSettings->GetRegisteredInputMappingContexts())
+			{
+				for (const auto& Map : Context->GetMappings())
+				{
+					if (Map.Key.IsGamepadKey()) DefaultPad.FindOrAdd(Map.Action) = Map.Key;
+					if (MouseLook && Map.Action == MouseLook && !Map.Key.IsGamepadKey()) LookKeyboard = Map.Key;
+					if (PadLook && Map.Action == PadLook && Map.Key.IsGamepadKey()) LookGamepad = Map.Key;
+				}
+			}
 			if (const UEnhancedPlayerMappableKeyProfile* const Profile = UserSettings->GetActiveKeyProfile())
 			{
 				for (const TPair<FName, FKeyMappingRow>& Entry : Profile->GetPlayerMappingRows())
@@ -226,6 +250,10 @@ void UKnightSettingsWidget::Open()
 					{
 						if (!Mapping.GetCurrentKey().IsGamepadKey() && !Mapping.GetCurrentKey().IsTouch() && Mapping.GetCurrentKey().IsDigital())
 						{
+							FKey Pad = DefaultPad.FindRef(Mapping.GetAssociatedInputAction());
+							for (const FKey& Key : Input->QueryKeysMappedToAction(Mapping.GetAssociatedInputAction()))
+								if (Key.IsGamepadKey()) { Pad = Key; break; }
+							GamepadKeys.Add(Entry.Key, Pad);
 							SavedKeys.Add(Entry.Key, Mapping.GetCurrentKey());
 							DraftKeys.Add(Entry.Key, Mapping.GetCurrentKey());
 							DefaultKeys.Add(Entry.Key, Mapping.GetDefaultKey());
@@ -287,6 +315,8 @@ FString UKnightSettingsWidget::GetValue(FName Id, bool bSaved) const
 	if (Id == TEXT("Effects")) return QualityText(G.Effects);
 	if (Id == TEXT("PostProcess")) return QualityText(G.PostProcess);
 	if (Id == TEXT("ViewDistance")) return QualityText(G.ViewDistance);
+	if (Id == TEXT("CameraLook")) return LookKeyboard.GetFName().ToString();
+	if (Id == TEXT("PauseMenu")) return KnightMenuHints::Pause.Keyboard.GetFName().ToString();
 	if (Id == TEXT("MotionBlur")) return OnOff(G.bMotionBlur);
 	if (const TMap<FName, FKey>& Keys = bSaved ? SavedKeys : DraftKeys; Keys.Contains(Id)) return Keys.FindRef(Id).GetFName().ToString();
 	if (!P) return FString();
@@ -386,18 +416,32 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		TArray<FName> Names;
 		DraftKeys.GetKeys(Names);
 		Names.Sort(FNameLexicalLess());
+		const auto* Device = GetOwningLocalPlayer()->GetSubsystem<UknightInputPromptDevice>();
+		const bool bPad = Device && Device->IsGamepad();
 		for (const FName& Name : Names)
 		{
 			FKnightSettingItem Item;
 			Item.Id = Name;
 			Item.Label = KeyLabels.FindRef(Name);
-			Item.Description = LOCTEXT("KeyDesc", "Enter 또는 클릭 후 새 키를 누르세요. Esc를 누르면 취소합니다.");
+			Item.GamepadKey = GamepadKeys.FindRef(Name);
+			Item.Description = bPad ? LOCTEXT("PadBinding", "현재 연결된 패드 버튼입니다.") : LOCTEXT("KeyDesc", "항목을 선택한 뒤 새 키를 누르세요. 뒤로가기로 취소할 수 있습니다.");
 			Item.Type = EKnightSettingControl::Key;
 			Keys.Items.Add(Item);
 		}
-		Keys.Note = Names.IsEmpty()
-			? LOCTEXT("NoMappings", "변경 가능한 입력이 없습니다. Input Mapping Context의 Player Mappable 설정을 확인해 주세요.")
-			: LOCTEXT("ReservedEscape", "Esc는 메뉴 열기와 닫기에 예약되어 있습니다.");
+		FKnightSettingItem& Look = Keys.Items.AddDefaulted_GetRef();
+		Look.Id = TEXT("CameraLook");
+		Look.Type = EKnightSettingControl::Key;
+		Look.Label = LOCTEXT("CameraLookBinding", "시점 이동");
+		Look.GamepadKey = LookGamepad;
+		Look.bFixedBinding = true;
+
+		FKnightSettingItem& Pause = Keys.Items.AddDefaulted_GetRef();
+		Pause.Id = TEXT("PauseMenu");
+		Pause.Type = EKnightSettingControl::Key;
+		Pause.Label = LOCTEXT("PauseBinding", "일시정지");
+		Pause.Description = LOCTEXT("PauseBindingDescription", "전투 중 일시정지 메뉴를 열거나 닫습니다.");
+		Pause.GamepadKey = KnightMenuHints::Pause.Gamepad;
+		Pause.bFixedBinding = true;
 	}
 	else if (Tab == 2)
 	{
@@ -904,8 +948,9 @@ void UKnightSettingsWidget::ConfirmContinue() { if (bClosing) return; ShowUnsave
 FReply UKnightSettingsWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
 {
 	if (bClosing) return FReply::Handled();
-	if (Event.GetKey() == EKeys::Escape)
+	if (KnightMenuHints::Back.Matches(Event.GetKey()) || Event.GetKey() == KnightMenuHints::Pause.Gamepad)
 	{
+		if (Event.IsRepeat()) return FReply::Handled();
 		if (bDisplayConfirmShown) { RevertDisplay(); return FReply::Handled(); }
 		if (IsCapturingKey()) return FReply::Unhandled();
 		// A second Esc on the unsaved-changes prompt means "keep editing", not "close anyway".

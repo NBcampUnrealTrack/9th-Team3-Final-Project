@@ -53,6 +53,7 @@ namespace
 			UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Image);
 			Slot->SetPosition(FVector2D(X, Y));
 			Slot->SetSize(FVector2D(W, H));
+			return Image;
 		};
 
 		Shape(3, 1, 26, 35, Face, FVector4(13,13,11,11), 1.4f);
@@ -62,6 +63,12 @@ namespace
 		Shape(15.5f, 2, 1, 16, Outline, FVector4(0,0,0,0));
 		const bool bWheel = Key == EKeys::MiddleMouseButton || Key == EKeys::MouseScrollUp || Key == EKeys::MouseScrollDown;
 		Shape(13, 7, 6, 10, bWheel ? Pressed : Face, FVector4(3,3,3,3), 1.f);
+		if (Key == EKeys::MouseScrollUp || Key == EKeys::MouseScrollDown)
+		{
+			const float Angle = Key == EKeys::MouseScrollUp ? -40.f : 40.f;
+			Shape(10, 25, 7, 2, Pressed, FVector4(1,1,1,1))->SetRenderTransformAngle(Angle);
+			Shape(15, 25, 7, 2, Pressed, FVector4(1,1,1,1))->SetRenderTransformAngle(-Angle);
+		}
 		if (Key == EKeys::ThumbMouseButton || Key == EKeys::ThumbMouseButton2)
 		{
 			Shape(1, Key == EKeys::ThumbMouseButton ? 19 : 11, 4, 8, Pressed, FVector4(2,2,2,2));
@@ -78,7 +85,9 @@ namespace
 
 	FCap KeyAppearance(FKey Key, FName Gamepad)
 	{
+		if (Key == EKeys::Mouse2D) return {NSLOCTEXT("knightUI", "MouseLookGlyph", "마우스"), 70};
 		if (Key == EKeys::Escape) return {INVTEXT("Esc"), 37};
+		if (Key == EKeys::BackSpace) return {INVTEXT("Bksp"), 48};
 		if (Key == EKeys::SpaceBar) return {INVTEXT("Space"), 68};
 		if (Key == EKeys::LeftControl) return {INVTEXT("L Ctrl"), 59};
 		if (Key == EKeys::RightControl) return {INVTEXT("R Ctrl"), 59};
@@ -112,7 +121,7 @@ namespace
 				return {INVTEXT("L"), 32, Round};
 			if (Key == EKeys::Gamepad_Right2D || Key == EKeys::Gamepad_RightX || Key == EKeys::Gamepad_RightY)
 				return {INVTEXT("R"), 32, Round};
-			if (Key == EKeys::Gamepad_Special_Right) return {INVTEXT("≡"), 32};
+			if (Key == EKeys::Gamepad_Special_Right) return {bPS ? INVTEXT("Options") : INVTEXT("≡"), bPS ? 72.f : 32.f};
 			if (Key == EKeys::Gamepad_Special_Left) return {INVTEXT("▣"), 32};
 		}
 		const FText Name = Key.IsValid() ? Key.GetDisplayName(false) : INVTEXT("미지정");
@@ -181,6 +190,7 @@ UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamep
 
 void UknightInputGlyph::SetShortcut(FKey InKeyboard, FKey InGamepad, bool bInKeyboardLabelOnly)
 {
+	if (KeyboardKey == InKeyboard && GamepadKey == InGamepad && bKeyboardLabelOnly == bInKeyboardLabelOnly) return;
 	KeyboardKey = InKeyboard;
 	GamepadKey = InGamepad;
 	bKeyboardLabelOnly = bInKeyboardLabelOnly;

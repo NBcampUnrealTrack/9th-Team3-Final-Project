@@ -1,4 +1,5 @@
 #include "Codex/KnightCodexWidget.h"
+#include "Input/KnightMenuHints.h"
 
 #include "Codex/KnightCodexData.h"
 #include "Monster/knightMonsterDefinition.h"
@@ -154,6 +155,7 @@ TSubclassOf<UKnightCodexWidget> UKnightCodexWidget::GetSharedWidgetClass()
 void UKnightCodexWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	KnightMenuHints::ReplaceLabel(*this, TEXT("Label_Button_Close"), {{{KnightMenuHints::Back}, LOCTEXT("BackHint", "돌아가기")}});
 	if (Button_World) Button_World->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleWorld);
 	if (Button_Mech) Button_Mech->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleMech);
 	if (Button_Monster) Button_Monster->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleMonster);
