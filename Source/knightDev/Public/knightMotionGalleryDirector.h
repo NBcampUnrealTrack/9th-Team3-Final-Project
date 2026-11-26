@@ -9,6 +9,7 @@ class APawn;
 class UInputMappingContext;
 class UknightGalleryLabelWidget;
 class UknightInputConfig;
+class UknightPartItemDefinition;
 class UWidgetComponent;
 
 /**
@@ -293,7 +294,48 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Gallery|Player Combo", meta=(DisplayName="플레이어 콤보", GetOptions="GetPlayerComboOptions"))
 	FString PlayerComboVariant;
 
+	/**
+	 * 플레이어 시작 장비: 플레이를 시작하면(0.3초 뒤) 플레이어 나이트에게만 입힌다. '(기본)'이면 기본 장비 그대로.
+	 * 칸마다 그 부위 파츠만 '표시 이름 (에셋 이름)'으로 고를 수 있다(워크벤치·정비소처럼 부위별 목록).
+	 * 전시 나이트는 바꾸지 않는다. 적재 한도를 넘으면 그 파츠는 입지 않는다(경고).
+	 * build_motion_gallery.py로 맵을 다시 만들면 감독을 새로 놓으므로 다시 골라야 한다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Gallery|Player Start", meta=(DisplayName="무기", GetOptions="GetPlayerStartWeaponOptions"))
+	FString PlayerStartWeapon;
+
+	UPROPERTY(EditAnywhere, Category="Gallery|Player Start", meta=(DisplayName="머리", GetOptions="GetPlayerStartHeadOptions"))
+	FString PlayerStartHead;
+
+	UPROPERTY(EditAnywhere, Category="Gallery|Player Start", meta=(DisplayName="몸", GetOptions="GetPlayerStartTorsoOptions"))
+	FString PlayerStartTorso;
+
+	UPROPERTY(EditAnywhere, Category="Gallery|Player Start", meta=(DisplayName="팔", GetOptions="GetPlayerStartArmsOptions"))
+	FString PlayerStartArms;
+
+	UPROPERTY(EditAnywhere, Category="Gallery|Player Start", meta=(DisplayName="다리", GetOptions="GetPlayerStartLegsOptions"))
+	FString PlayerStartLegs;
+
+	/** 켜면 플레이어가 양손 자세로 시작한다(장비를 입힌 뒤 자세 바꾸기 입력을 한 번 누른다). */
+	UPROPERTY(EditAnywhere, Category="Gallery|Player Start", meta=(DisplayName="양손 자세로 시작"))
+	bool bPlayerStartTwoHanded = false;
+
+	/** 플레이어 시작 장비 칸의 고르기 목록: '(기본)' + 그 부위 파츠의 '표시 이름 (에셋 이름)'. */
+	UFUNCTION()
+	TArray<FString> GetPlayerStartWeaponOptions() const;
+	UFUNCTION()
+	TArray<FString> GetPlayerStartHeadOptions() const;
+	UFUNCTION()
+	TArray<FString> GetPlayerStartTorsoOptions() const;
+	UFUNCTION()
+	TArray<FString> GetPlayerStartArmsOptions() const;
+	UFUNCTION()
+	TArray<FString> GetPlayerStartLegsOptions() const;
+
 private:
+	/** 플레이어 시작 장비·자세를 플레이어 나이트에게 적용한다(BeginPlay 0.3초 뒤). */
+	void ApplyPlayerStart();
+	/** 자세 바꾸기 입력을 뗀다(누른 뒤 잠깐 있다가). */
+	void ReleasePlayerStanceInput();
 	/** PlayerComboVariant → 무작위 목록 번호(정해진 콤보·못 찾음 = -1). */
 	int32 GetPlayerComboVariantIndex() const;
 	/** 콘솔 knight.Player.ComboVariant를 Index로(콘솔에서 넣은 것과 같은 우선순위). */
@@ -385,4 +427,5 @@ private:
 	int32 SoloEntryIndex = INDEX_NONE;
 	FTimerHandle SpawnTimer;
 	FTimerHandle MonsterTimer;
+	FTimerHandle PlayerStartTimer;
 };
