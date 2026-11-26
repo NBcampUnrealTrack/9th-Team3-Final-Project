@@ -146,18 +146,49 @@ protected:
 	 * 머리는 이동 캡슐 밖이라 메시 바디만 플레이어를 미는데, 고개를 돌리거나 휘두르면 머리가 플레이어를 쓸고 지나가며
 	 * 그 속도 그대로 끌고 가 위치가 크게 바뀌었다(잔열 PIE: 한 번에 1.5~4m, 초속 15m 넘게).
 	 * 이 바디는 ShallowBonePenetration까지 파고들어도 밀지 않고, 밀 때도 ShallowBonePushSpeed로만 밀며 머리가 움직이는 속도는 더하지 않는다.
+	 * 미는 방향은 머리 표면 방향과 몸 중심선 바깥 방향을 ShallowBoneOutwardBlend만큼 섞은 것이다.
 	 * 패링 반격 돌진도 이 바디에서 멈추지 않는다(UknightCombatLibrary::ComputeAttackWarpToActor): 머리 아래로 들어가 몸통을 친다.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh"))
 	TArray<FName> ShallowPushBones;
 
-	/** ShallowPushBones 바디에 파고들어도 되는 깊이(cm). 플레이어 캡슐 반지름보다 깊게는 못 준다. 바뀔 수 있는 값. */
+	/** ShallowPushBones 바디에 파고들어도 되는 깊이(cm). 플레이어 캡슐 반지름보다 깊게는 못 준다. 바뀔 수 있는 값(BP_Janyeol은 10). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh", ClampMin=0, Units="Centimeters"))
 	float ShallowBonePenetration = 30.f;
 
-	/** ShallowPushBones 바디가 미는 속도(cm/s). PushSpeed보다 느리게 둔다. 바뀔 수 있는 값. */
+	/** ShallowPushBones 바디가 미는 속도(cm/s). PushSpeed보다 느리게 둔다. 바뀔 수 있는 값(BP_Janyeol은 700). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh", ClampMin=0, Units="CentimetersPerSecond"))
 	float ShallowBonePushSpeed = 400.f;
+
+	/**
+	 * ShallowPushBones 바디가 미는 방향: 0 = 머리 표면 방향(고개를 휘두르는 쪽으로 옮겨져 앞다리에 닿아 튕김),
+	 * 1 = 몸 중심선 바깥 방향(브레스 중 고개를 돌리면 정면 브레스 쪽으로 밀림). 섞은 방향이 몸 안쪽이면 안쪽 성분은 뺀다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh", ClampMin=0, ClampMax=1))
+	float ShallowBoneOutwardBlend = 0.5f;
+
+	/**
+	 * 이 뼈와 그 아래 메시 바디(머리·목)는 ShallowBoneOutwardBlend 대신 머리가 향한 방향(HeadAxisBaseBone → HeadAxisTipBone, 수평)으로 민다.
+	 * 머리 옆에서 밀리면 주둥이 쪽으로 빠져나가고, 몸·앞다리 쪽으로 옮겨지지 않는다.
+	 * (머리 표면 방향으로 밀면 옆으로 옮겨지다 앞다리에 연달아 밀려 바깥으로 튕겨 나갔다.) 잔열: neck_01. 비우면 쓰지 않는다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh"))
+	TArray<FName> HeadForwardPushBones;
+
+	/** 머리 방향을 재는 뒤쪽 뼈(잔열: neck_01). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh"))
+	FName HeadAxisBaseBone;
+
+	/** 머리 방향을 재는 앞쪽 뼈(잔열: head). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh"))
+	FName HeadAxisTipBone;
+
+	/**
+	 * 이 태그(어빌리티 태그)를 가진 공격이 실행 중이면 HeadForwardPushBones도 머리 앞쪽 대신 ShallowBoneOutwardBlend 방향으로 민다.
+	 * 브레스 중에는 머리 앞쪽이 곧 브레스가 나가는 쪽이라, 고개를 돌리다 닿은 플레이어를 브레스 안으로 밀어 넣지 않게. 잔열: Ability.Attack.Ranged.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh"))
+	FGameplayTagContainer HeadSurfacePushAbilityTags;
 
 public:
 	/** ShallowPushBones에 붙은 메시 바디가 있는지. */
@@ -187,6 +218,10 @@ private:
 	/** 엎드려 차단 상자를 내려 둔 동안에는 상자를 몸으로 보지 않는다. */
 	bool ShouldSkip(const UPrimitiveComponent* Primitive) const;
 	FVector GetPushDirection(const FVector& Location) const;
+	/** 머리가 향한 수평 방향(HeadAxisBaseBone → HeadAxisTipBone). 뼈가 없거나 방향이 없으면 false. */
+	bool GetHeadForward(FVector& OutForward) const;
+	/** HeadSurfacePushAbilityTags 공격이 실행 중인지. */
+	bool IsHeadSurfacePushActive() const;
 	/**
 	 * bSmoothMeshPushOut: 새로 구한 방향을 플레이어별 직전 방향과 이어 붙인다. 깊이 파묻힘(bDeep)이면 처음 정한 방향을 끝까지 쓰고,
 	 * 아니면 직전 방향에 PushDirectionBlend만큼 섞는다. PushDirectionMemory보다 오래 안 밀렸으면 새로 시작한다.
@@ -213,6 +248,9 @@ private:
 
 	/** ShallowPushBones 아래의 메시 바디 번호. */
 	TSet<int32> ShallowBodies;
+
+	/** HeadForwardPushBones 아래의 메시 바디 번호. */
+	TSet<int32> HeadForwardBodies;
 
 	/** 캡슐이 지금 플레이어를 통과시키는 중인지와, 통과 전의 Pawn 응답(되돌릴 값). */
 	bool bCapsulePassingThrough = false;

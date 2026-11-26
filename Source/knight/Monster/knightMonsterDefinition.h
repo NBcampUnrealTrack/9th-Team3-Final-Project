@@ -182,6 +182,14 @@ struct KNIGHT_API FknightMonsterEnrageMaterial
 	/** 다 번졌을 때의 반경. 시작점에서 몸 끝까지 덮을 만큼 크게 잡는다(경계 노이즈 포함). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material", meta=(ClampMin=1, Units="cm"))
 	float MaxRadius = 3500.f;
+
+	/** 진입 전환이 시작되는 순간 OriginSocket에 붙여 한 번 내는 효과(몸에서 기운이 터져 나옴). 비우면 쓰지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material|Effect")
+	TObjectPtr<UNiagaraSystem> EnterEffect;
+
+	/** 진입 전환부터 분노가 풀릴 때까지 OriginSocket에 붙여 두는 계속 생성 효과(몸에서 피어오르는 기운). 비우면 쓰지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Enrage Material|Effect")
+	TObjectPtr<UNiagaraSystem> LoopEffect;
 };
 
 /**

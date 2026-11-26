@@ -427,7 +427,7 @@ namespace knightMonsterCheats
 			UAbilitySystemComponent* const ASC = Monster->GetAbilitySystemComponent();
 			if (!ASC || !Monster->HasAuthority()) continue;
 			const EknightFinalUltimatePhase Before = Monster->GetFinalUltimatePhase();
-			if (Before != EknightFinalUltimatePhase::Disabled && Before != EknightFinalUltimatePhase::Armed)
+			if (Before != EknightFinalUltimatePhase::Disabled)
 			{
 				UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: %s is already %s"), *Monster->GetName(), *UEnum::GetValueAsString(Before));
 				continue;
@@ -443,14 +443,13 @@ namespace knightMonsterCheats
 				ASC->GiveAbility(FGameplayAbilitySpec(Class, 1));
 				UE_LOG(LogknightDev, Display, TEXT("knight.Monster.FinalUltimate: gave %s to %s (not registered on the asset yet)"), *Class->GetName(), *Monster->GetName());
 			}
-			if (Before == EknightFinalUltimatePhase::Disabled) Monster->ArmFinalUltimate();
 			// 실제 흐름과 같이 남은 체력을 피해로 줘서 체력 0 → 궁극기로 넘어가게 한다.
 			ApplyAttributeDelta(ASC, UknightCoreAttributeSet::GetDamageAttribute(),
 				GetAttribute(ASC, UknightCoreAttributeSet::GetHealthAttribute()) + 1.f, GetPlayerPawn(World));
 			const EknightFinalUltimatePhase After = Monster->GetFinalUltimatePhase();
-			if (After == EknightFinalUltimatePhase::Armed)
+			if (After == EknightFinalUltimatePhase::Disabled)
 			{
-				UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: %s took no damage (boss entrance still playing?). Armed; try again once the fight starts."), *Monster->GetName());
+				UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimate: %s did not enter the final ultimate (only a hard quest boss enters it at 0 health; boss entrance still playing?)."), *Monster->GetName());
 			}
 			else
 			{
