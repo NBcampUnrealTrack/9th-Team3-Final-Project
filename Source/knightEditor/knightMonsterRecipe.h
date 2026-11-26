@@ -431,6 +431,14 @@ public:
 	UPROPERTY(EditAnywhere, Category="Hover", meta=(EditCondition="HoverTailRootBone != None"))
 	FName HoverTailTipBone;
 
+	/** 마지막 꼬리 뼈 기준 메시 끝의 로컬 좌표. 메시 배율과 함께 변환된다. */
+	UPROPERTY(EditAnywhere, Category="Hover")
+	FVector HoverTailTipOffset = FVector::ZeroVector;
+
+	/** 마지막 뼈 바깥의 메시 끝점을 지면에서 띄우는 높이(cm). */
+	UPROPERTY(EditAnywhere, Category="Hover", meta=(ClampMin=0, Units="cm"))
+	float HoverTailTipClearance = 0.f;
+
 	/** 꼬리 뼈를 바닥에서 띄우는 높이(cm). */
 	UPROPERTY(EditAnywhere, Category="Hover", meta=(ClampMin=0, Units="cm"))
 	float HoverTailClearance = 20.f;

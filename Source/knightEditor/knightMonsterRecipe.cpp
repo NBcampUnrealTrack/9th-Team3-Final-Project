@@ -33,6 +33,7 @@ void UknightMonsterRecipe::Resize()
 	HoverBodyClearance *= Factor;
 	HoverWingClearance *= Factor;
 	HoverTailClearance *= Factor;
+	HoverTailTipClearance *= Factor;
 	AirLift *= Factor;
 	AirKeepDistance *= Factor;
 	AirCeiling *= Factor;
