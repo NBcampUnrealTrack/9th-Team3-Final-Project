@@ -652,7 +652,13 @@ struct FFinalUltimateEntryCheck
 			Mode->NotifyObjectiveCompleted();
 			// Hold the fixture open until it has a real execution ID, even in the late-death check.
 			if (auto* PlayerASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player))
+			{
 				PlayerASC->AddLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+				if (FParse::Param(FCommandLine::Get(), TEXT("KnightUltimateTwoHanded")))
+				{
+					PlayerASC->SetLooseGameplayTagCount(knightGameplayTags::State_Stance_TwoHanded, 1);
+				}
+			}
 		}
 		else
 		{

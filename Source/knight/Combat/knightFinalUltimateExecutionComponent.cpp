@@ -10,6 +10,7 @@
 #include "Camera/knightPlayerCameraManager.h"
 #include "Combat/knightHitStopComponent.h"
 #include "Combat/knightTimeDilationSubsystem.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/LineBatchComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -17,10 +18,13 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Item/knightPartsComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "MotionWarpingComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "PhysicsEngine/BodyInstance.h"
 #include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidGameMode.h"
 #include "Sound/SoundBase.h"
@@ -363,7 +367,8 @@ void UknightFinalUltimateExecutionComponent::StartCoreStabSequence(AknightMonste
 			Movement->StopMovementImmediately();
 		}
 	}
-	FaceBoss(Player, Monster);
+	EnsureWeaponInHand(Player);
+	AlignPlayerToStrikeSurface(Monster, Player, true);
 	ApplyPlayerProtection(true, true);
 	PlayMontageSafe(Player, SelectStanceMontage(Player, CoreStabMontage, CoreStabMontage1H), CoreStabMontagePlayRate);
 
@@ -421,7 +426,8 @@ void UknightFinalUltimateExecutionComponent::StartExecutionSequence(AknightMonst
 			Movement->StopMovementImmediately();
 		}
 	}
-	FaceBoss(Player, Monster);
+	EnsureWeaponInHand(Player);
+	AlignPlayerToStrikeSurface(Monster, Player, false);
 	ApplyPlayerProtection(true, true);
 	if (Profile.MotionSteps.IsEmpty())
 	{
@@ -487,9 +493,23 @@ void UknightFinalUltimateExecutionComponent::AdvanceExecutionMotion(double Elaps
 	}
 	ActiveMotionStepIndex = BestIndex;
 	const FknightExecutionMotionStep& Step = Steps[BestIndex];
+	if (bHasStrikeSurface && BestIndex > 0)
+	{
+		// 이전 스텝의 루트 모션으로 보스 표면에서 너무 밀리거나 파고들었으면 타격 지점으로 다시 맞춘다.
+		const float DriftFromStand = FVector::Dist2D(Player->GetActorLocation(), StrikeStandLocation);
+		const float DistToSurface = FVector::Dist2D(Player->GetActorLocation(), StrikeSurfacePoint);
+		if (DriftFromStand > 65.f || DistToSurface < 55.f)
+		{
+			Player->SetActorLocation(StrikeStandLocation, false, nullptr, ETeleportType::TeleportPhysics);
+		}
+	}
 	if (Step.bFaceBoss)
 	{
 		FaceBoss(*Player, *Monster);
+	}
+	if (bHasStrikeSurface)
+	{
+		UpdateExecutionWarpTarget(*Player, StrikeStandLocation, Player->GetActorRotation());
 	}
 	UAnimMontage* const Montage = SelectStanceMontage(*Player, Step.Montage2H, Step.Montage1H);
 	PlayMontageSafe(*Player, Montage, Step.PlayRate);
@@ -689,6 +709,7 @@ void UknightFinalUltimateExecutionComponent::CancelSequence(const TCHAR* Reason)
 		if (Reason) UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: sequence cancelled (%s)"), Reason);
 		if (auto* UltimateCamera = GetUltimateCamera()) UltimateCamera->StopExternalShot(0.f);
 	}
+	ClearExecutionWarpTarget(SequencePlayer.Get());
 	SequenceMode = EknightUltimateInteraction::None;
 	SequenceRequestId.Invalidate();
 	SequenceBoss.Reset();
@@ -699,6 +720,9 @@ void UknightFinalUltimateExecutionComponent::CancelSequence(const TCHAR* Reason)
 	ActiveCutIndex = INDEX_NONE;
 	ActiveMotionStepIndex = INDEX_NONE;
 	TriggeredImpactFlags.Reset();
+	StrikeSurfacePoint = FVector::ZeroVector;
+	StrikeStandLocation = FVector::ZeroVector;
+	bHasStrikeSurface = false;
 	ClearPlayerProtection();
 }
 
@@ -807,16 +831,179 @@ const FknightFinalExecutionProfile& UknightFinalUltimateExecutionComponent::Sele
 	return DefaultExecution;
 }
 
+bool UknightFinalUltimateExecutionComponent::IsPlayerTwoHanded(const APawn& Player) const
+{
+	const UknightAbilitySystemComponent* const ASC = Player.FindComponentByClass<UknightAbilitySystemComponent>();
+	return !ASC || ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded);
+}
+
+void UknightFinalUltimateExecutionComponent::EnsureWeaponInHand(APawn& Player) const
+{
+	const ACharacter* const Character = Cast<ACharacter>(&Player);
+	USkeletalMeshComponent* const CharacterMesh = Character ? Character->GetMesh() : nullptr;
+	static const FName WeaponHandSocket(TEXT("weapon_r"));
+	static const FName WeaponComponentTag(TEXT("Weapon"));
+	if (!CharacterMesh || !CharacterMesh->DoesSocketExist(WeaponHandSocket))
+	{
+		return;
+	}
+	TArray<UMeshComponent*> Meshes;
+	Character->GetComponents<UMeshComponent>(Meshes);
+	for (UMeshComponent* const Mesh : Meshes)
+	{
+		if (Mesh && Mesh != CharacterMesh && Mesh->ComponentHasTag(WeaponComponentTag))
+		{
+			if (Mesh->GetAttachSocketName() != WeaponHandSocket)
+			{
+				UknightPartsComponent::AttachWeaponToSocket(Mesh, CharacterMesh, WeaponHandSocket);
+			}
+			return;
+		}
+	}
+}
+
 UAnimMontage* UknightFinalUltimateExecutionComponent::SelectStanceMontage(const APawn& Player, UAnimMontage* Montage2H,
 	UAnimMontage* Montage1H) const
 {
-	const UknightAbilitySystemComponent* const ASC = Player.FindComponentByClass<UknightAbilitySystemComponent>();
-	const bool bTwoHanded = !ASC || ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded);
+	const bool bTwoHanded = IsPlayerTwoHanded(Player);
 	if (!bTwoHanded && Montage1H)
 	{
 		return Montage1H;
 	}
 	return Montage2H ? Montage2H : Montage1H;
+}
+
+void UknightFinalUltimateExecutionComponent::AlignPlayerToStrikeSurface(AknightMonsterCharacterBase& Monster, APawn& Player, bool bCoreStab)
+{
+	UWorld* const World = GetWorld();
+	const FVector PlayerLoc = Player.GetActorLocation();
+	FVector ContactPoint = Monster.GetActorLocation();
+	bool bFoundReachableBody = false;
+
+	// 보스 스켈레탈 메시의 실제 피직스 바디 중 플레이어 높이에서 칼이 닿는 가장 가까운 몸 표면을 찾는다.
+	if (const USkeletalMeshComponent* const BossMesh = Monster.GetMesh())
+	{
+		const FVector ProbePoint(PlayerLoc.X, PlayerLoc.Y, PlayerLoc.Z + 65.f);
+		float BestDist2D = MAX_FLT;
+		float FallbackDist2D = MAX_FLT;
+		FVector FallbackPoint = ContactPoint;
+		for (const FBodyInstance* const BodyInst : BossMesh->Bodies)
+		{
+			if (!BodyInst || !BodyInst->IsValidBodyInstance())
+			{
+				continue;
+			}
+			FVector BodyClosest = FVector::ZeroVector;
+			if (BodyInst->GetDistanceToBody(ProbePoint, BodyClosest) < 0.f)
+			{
+				continue;
+			}
+			const float Dist2D = FVector::Dist2D(PlayerLoc, BodyClosest);
+			if (Dist2D < FallbackDist2D)
+			{
+				FallbackDist2D = Dist2D;
+				FallbackPoint = BodyClosest;
+			}
+			// 공중에 솟은 꼬리·날개 끝 대신 검이 실제로 닿는 몸통·머리·다리 높이 바디를 우선한다.
+			if (BodyClosest.Z <= PlayerLoc.Z + 220.f && BodyClosest.Z >= PlayerLoc.Z - 160.f && Dist2D < BestDist2D)
+			{
+				BestDist2D = Dist2D;
+				ContactPoint = BodyClosest;
+				bFoundReachableBody = true;
+			}
+		}
+		if (!bFoundReachableBody && FallbackDist2D < MAX_FLT)
+		{
+			ContactPoint = FallbackPoint;
+			bFoundReachableBody = true;
+		}
+	}
+
+	FVector OutwardDir = (PlayerLoc - ContactPoint).GetSafeNormal2D();
+	if (OutwardDir.IsNearlyZero())
+	{
+		OutwardDir = (PlayerLoc - Monster.GetActorLocation()).GetSafeNormal2D();
+	}
+	if (OutwardDir.IsNearlyZero())
+	{
+		OutwardDir = -Player.GetActorForwardVector().GetSafeNormal2D();
+	}
+	if (OutwardDir.IsNearlyZero())
+	{
+		OutwardDir = FVector::BackwardVector;
+	}
+
+	// 한손·양손 칼 리치에 맞춰 허공을 치거나 몸속으로 파고들지 않는 밀착 타격 거리를 잡는다.
+	const bool bTwoHanded = IsPlayerTwoHanded(Player);
+	const float ContactStandOff = bTwoHanded ? 135.f : 110.f;
+	const float InitialStandOff = bCoreStab ? (ContactStandOff + 90.f) : ContactStandOff;
+
+	auto ResolveGroundedStand = [&](float DesiredStandOff) -> FVector
+	{
+		FVector StandXY = FVector(ContactPoint.X, ContactPoint.Y, PlayerLoc.Z) + OutwardDir * DesiredStandOff;
+		if (World)
+		{
+			FCollisionQueryParams WallParams(SCENE_QUERY_STAT(KnightExecutionStandWall), false, &Monster);
+			WallParams.AddIgnoredActor(&Player);
+			const FVector StartTrace(ContactPoint.X, ContactPoint.Y, PlayerLoc.Z + 60.f);
+			const FVector EndTrace(StandXY.X, StandXY.Y, PlayerLoc.Z + 60.f);
+			FHitResult WallHit;
+			if (World->SweepSingleByObjectType(WallHit, StartTrace, EndTrace, FQuat::Identity,
+				FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(36.f), WallParams)
+				&& !WallHit.bStartPenetrating)
+			{
+				StandXY.X = WallHit.Location.X;
+				StandXY.Y = WallHit.Location.Y;
+			}
+
+			FHitResult GroundHit;
+			if (World->LineTraceSingleByObjectType(GroundHit, StandXY + FVector(0.f, 0.f, 220.f),
+				StandXY - FVector(0.f, 0.f, 500.f), FCollisionObjectQueryParams(ECC_WorldStatic), WallParams))
+			{
+				float HalfHeight = Player.GetSimpleCollisionHalfHeight();
+				if (const ACharacter* const Char = Cast<ACharacter>(&Player))
+				{
+					if (const UCapsuleComponent* const Capsule = Char->GetCapsuleComponent())
+					{
+						HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+					}
+				}
+				StandXY.Z = GroundHit.ImpactPoint.Z + HalfHeight + 2.f;
+			}
+		}
+		return StandXY;
+	};
+
+	const FVector InitialStand = ResolveGroundedStand(InitialStandOff);
+	const FVector WarpStand = bCoreStab ? ResolveGroundedStand(ContactStandOff) : InitialStand;
+	const FRotator FacingRot(0.f, (-OutwardDir).Rotation().Yaw, 0.f);
+
+	Player.SetActorLocationAndRotation(InitialStand, FacingRot, false, nullptr, ETeleportType::TeleportPhysics);
+	StrikeSurfacePoint = ContactPoint;
+	StrikeStandLocation = WarpStand;
+	bHasStrikeSurface = true;
+	UpdateExecutionWarpTarget(Player, StrikeStandLocation, FacingRot);
+
+	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: aligned %s (%s) %.0fcm -> %.0fcm from %s surface"),
+		*Player.GetName(), bTwoHanded ? TEXT("2H") : TEXT("1H"), FVector::Dist2D(PlayerLoc, ContactPoint),
+		FVector::Dist2D(InitialStand, ContactPoint), *Monster.GetName());
+}
+
+void UknightFinalUltimateExecutionComponent::UpdateExecutionWarpTarget(APawn& Player, const FVector& TargetLocation,
+	const FRotator& TargetRotation) const
+{
+	if (UMotionWarpingComponent* const MotionWarping = Player.FindComponentByClass<UMotionWarpingComponent>())
+	{
+		MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(TEXT("AttackTarget"), TargetLocation, TargetRotation);
+	}
+}
+
+void UknightFinalUltimateExecutionComponent::ClearExecutionWarpTarget(APawn* Player) const
+{
+	if (UMotionWarpingComponent* const MotionWarping = Player ? Player->FindComponentByClass<UMotionWarpingComponent>() : nullptr)
+	{
+		MotionWarping->RemoveWarpTarget(TEXT("AttackTarget"));
+	}
 }
 
 void UknightFinalUltimateExecutionComponent::SpawnImpactFX(const AknightMonsterCharacterBase& Monster, const APawn& Player,
@@ -827,15 +1014,36 @@ void UknightFinalUltimateExecutionComponent::SpawnImpactFX(const AknightMonsterC
 	{
 		return;
 	}
-	const FVector PlayerCenter = Player.GetActorLocation() + FVector::UpVector * 80.f;
-	const FVector BossLoc = Monster.GetActorLocation();
-	FVector ToBoss2D = BossLoc - Player.GetActorLocation();
+	float PlayerHalfHeight = Player.GetSimpleCollisionHalfHeight();
+	if (const ACharacter* const Char = Cast<ACharacter>(&Player))
+	{
+		if (const UCapsuleComponent* const Capsule = Char->GetCapsuleComponent())
+		{
+			PlayerHalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+		}
+	}
+	const float PlayerFeetZ = Player.GetActorLocation().Z - PlayerHalfHeight;
+	const FVector PlayerCenter(Player.GetActorLocation().X, Player.GetActorLocation().Y, PlayerFeetZ + 105.f);
+	const FVector BossAnchor = bHasStrikeSurface ? StrikeSurfacePoint : Monster.GetActorLocation();
+	FVector ToBoss2D = BossAnchor - Player.GetActorLocation();
 	ToBoss2D.Z = 0.f;
 	const float Dist2D = ToBoss2D.Size();
 	const FVector ForwardDir = Dist2D > 1.f ? (ToBoss2D / Dist2D) : Player.GetActorForwardVector().GetSafeNormal2D();
-	// 대형 보스(흑관 등)의 치켜든 날개 때문에 바운즈 중심이 공중에 뜨므로, 실제 검격이 닿는 나이트 전방 지점에 이펙트를 띄운다.
-	const FVector StrikeLoc = PlayerCenter + ForwardDir * FMath::Clamp(Dist2D * 0.35f, 120.f, 240.f);
-	const FVector ImpactLoc = bOnPlayer ? PlayerCenter : StrikeLoc;
+	// 실제 검이 닿는 보스 몸 표면 바로 앞쪽에 이펙트를 띄워 허공 폭발·몸속 매몰을 모두 막는다.
+	FVector StrikeLoc = PlayerCenter + ForwardDir * FMath::Clamp(Dist2D * 0.35f, 100.f, 200.f);
+	if (bHasStrikeSurface)
+	{
+		StrikeLoc = FVector(
+			StrikeSurfacePoint.X - ForwardDir.X * 22.f,
+			StrikeSurfacePoint.Y - ForwardDir.Y * 22.f,
+			FMath::Clamp(StrikeSurfacePoint.Z, PlayerFeetZ + 80.f, PlayerFeetZ + 185.f));
+	}
+	// 나이트 자체 기합·차지 이펙트는 투구·얼굴 앞을 가리지 않게 등·허리 뒤쪽에서 번지도록 배치한다.
+	const FVector PlayerChargeLoc(
+		Player.GetActorLocation().X - ForwardDir.X * 32.f,
+		Player.GetActorLocation().Y - ForwardDir.Y * 32.f,
+		PlayerFeetZ + 68.f);
+	const FVector ImpactLoc = bOnPlayer ? PlayerChargeLoc : StrikeLoc;
 	const FRotator ImpactRot = ForwardDir.Rotation();
 
 	// 루핑 나이아가라가 컷씬 종료 후 공중에 남지 않도록 일정 시간 뒤 자동 비활성화한다.
@@ -859,13 +1067,16 @@ void UknightFinalUltimateExecutionComponent::SpawnImpactFX(const AknightMonsterC
 
 	if (Effect)
 	{
-		UNiagaraComponent* const Primary = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, ImpactLoc, ImpactRot, FVector(Scale), true, true);
-		ScheduleAutoDeactivate(Primary, bOnPlayer ? 0.65f : 2.5f);
+		// 근접 히어로 카메라에서 스파크·충격파가 나이트를 하얗게 덮지 않도록 이펙트 스케일을 적절히 다듬는다.
+		const float EffectiveScale = bOnPlayer ? FMath::Min(Scale * 0.34f, 0.34f) : FMath::Min(Scale * 0.62f, 1.15f);
+		UNiagaraComponent* const Primary = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, ImpactLoc, ImpactRot, FVector(EffectiveScale), true, true);
+		ScheduleAutoDeactivate(Primary, bOnPlayer ? 0.55f : 2.5f);
 	}
 	if (SecondaryEffect)
 	{
-		const FVector GroundLoc = FVector(ImpactLoc.X, ImpactLoc.Y, Player.GetActorLocation().Z - 60.f);
-		UNiagaraComponent* const Secondary = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, SecondaryEffect, GroundLoc, ImpactRot, FVector(SecondaryScale), true, true);
+		const float EffectiveSecondaryScale = FMath::Min(SecondaryScale * 0.80f, 1.60f);
+		const FVector GroundLoc = FVector(ImpactLoc.X, ImpactLoc.Y, PlayerFeetZ + 6.f);
+		UNiagaraComponent* const Secondary = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, SecondaryEffect, GroundLoc, ImpactRot, FVector(EffectiveSecondaryScale), true, true);
 		ScheduleAutoDeactivate(Secondary, 2.5f);
 	}
 	if (Sound)
@@ -884,14 +1095,15 @@ void UknightFinalUltimateExecutionComponent::PlayCameraFlash(const APawn& Player
 	{
 		if (APlayerCameraManager* const CameraManager = PC->PlayerCameraManager)
 		{
-			CameraManager->StartCameraFade(Alpha, 0.f, Duration, FLinearColor::White, false, false);
+			CameraManager->StartCameraFade(FMath::Min(Alpha, 0.22f), 0.f, Duration, FLinearColor::White, false, false);
 		}
 	}
 }
 
 void UknightFinalUltimateExecutionComponent::FaceBoss(APawn& Player, const AknightMonsterCharacterBase& Monster) const
 {
-	FVector ToBoss = Monster.GetActorLocation() - Player.GetActorLocation();
+	const FVector TargetLoc = bHasStrikeSurface ? StrikeSurfacePoint : Monster.GetActorLocation();
+	FVector ToBoss = TargetLoc - Player.GetActorLocation();
 	ToBoss.Z = 0.f;
 	if (!ToBoss.IsNearlyZero())
 	{

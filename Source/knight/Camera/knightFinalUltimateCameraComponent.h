@@ -28,6 +28,7 @@
 class ACameraActor;
 class APlayerController;
 class UGameplayAbility;
+class UPointLightComponent;
 class UknightCameraComponent;
 
 /** 짧은 연출 컷 하나. 보스 몸을 기준으로 놓고, 컷 동안 보스를 계속 바라본다. */
@@ -357,6 +358,8 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<ACameraActor> ShotCamera;
+	UPROPERTY(Transient)
+	TObjectPtr<UPointLightComponent> ShotHeroLight;
 	TWeakObjectPtr<AknightMonsterCharacterBase> ShotBoss;
 	FknightFinalUltimateShot Shot;
 	FName ShotLabel;
