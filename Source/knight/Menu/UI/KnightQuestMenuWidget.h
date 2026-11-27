@@ -7,6 +7,7 @@
 
 class UCommonButtonBase;
 class UCommonTextBlock;
+class UButton;
 class UScrollBox;
 class UImage;
 class UKnightQuestCatalog;
@@ -40,6 +41,8 @@ public:
 	bool SelectQuest(FName QuestId);
 	FName GetSelectedQuestId() const { return SelectedQuestId; }
 	UWidget* GetFocusButton() const;
+	bool FocusSocketRewards();
+	bool HasSocketRewardFocus() const;
 	FKnightQuestLaunchRequested OnLaunchRequested;
 	FKnightQuestSelectionChanged OnSelectionChanged;
 	FSimpleMulticastDelegate OnPanelReady;
@@ -60,6 +63,8 @@ private:
 	FText GetAvailability(const UKnightQuestDefinition* Quest, bool& bCanLaunch) const;
 	void AddRewardRow(const struct FknightRaidReward& Reward, const FText& Condition);
 	void AddSection(const FText& Label);
+	void AddSocketRewards(const UKnightQuestDefinition& Quest);
+	void UpdateSocketRewardTooltip();
 	static void SetButtonLabel(UCommonButtonBase* Button, const FText& Label);
 
 	UPROPERTY(Transient)
@@ -74,6 +79,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> CurrencyText;
 	UPROPERTY(Transient) TArray<TObjectPtr<UImage>> RewardIcons;
 	UPROPERTY(Transient) TArray<TObjectPtr<UCommonTextBlock>> RewardValues;
+	UPROPERTY(Transient) TArray<TObjectPtr<UButton>> SocketRewardButtons;
+	UPROPERTY(Transient) TObjectPtr<UBorder> SocketTooltipFrame;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketTooltipText;
+	TArray<FText> SocketRewardDetails;
+	int32 ShownSocketReward = INDEX_NONE;
 	TSet<FString> ReportedMissingIcons;
 	UPROPERTY(Transient)
 	TObjectPtr<UCommonButtonBase> LaunchButton;

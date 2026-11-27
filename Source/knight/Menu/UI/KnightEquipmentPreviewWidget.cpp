@@ -62,6 +62,8 @@ void UKnightEquipmentPreviewWidget::NativeOnInitialized()
 void UKnightEquipmentPreviewWidget::EnsureScene()
 {
 	if (Scene) return;
+	SceneOwnerWorld = GetWorld();
+	FWorldDelegates::OnWorldBeginTearDown.AddUObject(this, &ThisClass::HandleOwnerWorldTearDown);
 	Scene = MakeUnique<FPreviewScene>(FPreviewScene::ConstructionValues().SetEditor(false)
 		.SetCreatePhysicsScene(false).ShouldSimulatePhysics(false).AllowAudioPlayback(false)
 		.SetTransactional(false).SetForceMipsResident(false));
@@ -278,8 +280,27 @@ void UKnightEquipmentPreviewWidget::NativeDestruct()
 	ClearPreview(); Super::NativeDestruct();
 }
 
+void UKnightEquipmentPreviewWidget::HandleOwnerWorldTearDown(UWorld* World)
+{
+	if (World != SceneOwnerWorld.Get()) return;
+	// Release the preview world while its components are still registered and valid.
+	ClearPreview();
+	ReleaseScene();
+}
+
+void UKnightEquipmentPreviewWidget::ReleaseScene()
+{
+	FWorldDelegates::OnWorldBeginTearDown.RemoveAll(this);
+	SceneOwnerWorld.Reset();
+	Scene.Reset();
+	Model = nullptr;
+	Capture = nullptr;
+	Target = nullptr;
+	DisplayInstance = nullptr;
+}
+
 void UKnightEquipmentPreviewWidget::BeginDestroy()
 {
 	if (MeshLoad) MeshLoad->CancelHandle();
-	Scene.Reset(); Super::BeginDestroy();
+	ReleaseScene(); Super::BeginDestroy();
 }

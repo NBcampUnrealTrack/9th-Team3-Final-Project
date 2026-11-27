@@ -22,6 +22,7 @@
 #include "HUD/knightHUDFinishBanner.h"
 #include "HUD/knightHUDScreenDraw.h"
 #include "InputCoreTypes.h"
+#include "Item/knightItemDefinitions.h"
 #include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Progression/knightProgressionSubsystem.h"
@@ -382,7 +383,9 @@ void UknightRaidResultScreen::FillRewards(const FknightRaidResult& Result)
 			for (const FknightItemStack& Reward : Rewards)
 			{
 				if (!Reward.Item || Reward.Count <= 0) continue;
-				AddRewardRow(FText::Format(LOCTEXT("RewardRow", "{0}  x{1}"), Reward.Item->DisplayName,
+				const FText Format = Reward.Item->IsA<UknightSocketItemDefinition>()
+					? LOCTEXT("SocketRewardRow", "{0} ×{1}") : LOCTEXT("RewardRow", "{0}  x{1}");
+				AddRewardRow(FText::Format(Format, Reward.Item->DisplayName,
 					FText::AsNumber(Reward.Count)), Reward.Item->Icon.LoadSynchronous());
 			}
 		};
