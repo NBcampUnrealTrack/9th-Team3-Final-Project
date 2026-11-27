@@ -135,7 +135,7 @@ protected:
 	TSoftObjectPtr<USoundBase> ConfirmSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/S_UI_Confirm.S_UI_Confirm")));
 	/** 제작 성공과 강화 성공에 함께 쓴다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Sound")
-	TSoftObjectPtr<USoundBase> SuccessSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/Workshop/SC_UI_Upgrade_Success.SC_UI_Upgrade_Success")));
+	TSoftObjectPtr<USoundBase> SuccessSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/Workshop/UI_Upgrade_Success_v2.UI_Upgrade_Success_v2")));
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Sound")
 	TSoftObjectPtr<USoundBase> UpgradeFailSound = TSoftObjectPtr<USoundBase>(FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/Workshop/SC_UI_Upgrade_Fail.SC_UI_Upgrade_Fail")));
 	/** 강화 게이지가 모이고 떨리는 동안 반복(반복 웨이브여야 한다). 결과가 나오면 끈다. */
