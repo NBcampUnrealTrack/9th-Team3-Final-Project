@@ -23,6 +23,7 @@ namespace KnightMenuHints
 	inline const FShortcut Right{EKeys::Right, EKeys::Gamepad_DPad_Right};
 	inline const FShortcut Up{EKeys::Up, EKeys::Gamepad_DPad_Up};
 	inline const FShortcut Down{EKeys::Down, EKeys::Gamepad_DPad_Down};
+	inline const FShortcut SocketRewardDetails{EKeys::Tab, EKeys::Gamepad_RightShoulder};
 
 	struct FHint
 	{

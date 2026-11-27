@@ -142,7 +142,7 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest|Rewards", meta=(TitleProperty="Item"))
 	TArray<FknightRaidReward> ClearRewards;
 
-	/** 어려움 클리어마다 이 목록(서로 다른 소켓 2종 이상) 중 아직 없는 소켓 하나를 같은 확률로 준다. 다 가지면 주지 않는다. */
+	/** 어려움 클리어마다 서로 다른 소켓 2종 중 하나를 보유 여부와 관계없이 균등 추첨한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest|Rewards")
 	TArray<TObjectPtr<const UknightSocketItemDefinition>> HardSocketRewardPool;
 

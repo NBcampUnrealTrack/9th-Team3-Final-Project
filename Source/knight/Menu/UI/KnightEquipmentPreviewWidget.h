@@ -43,6 +43,8 @@ protected:
 private:
 	friend struct FKnightCraftPreviewCapture;
 	void EnsureScene();
+	void HandleOwnerWorldTearDown(UWorld* World);
+	void ReleaseScene();
 	void ApplyMesh(UStaticMesh* Mesh);
 	void UpdateModelAndCamera(float Aspect);
 	void EndDrag();
@@ -56,6 +58,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> EmptyText;
 	UPROPERTY(Transient) TObjectPtr<const UknightPartItemDefinition> SelectedPart;
 	TUniquePtr<FPreviewScene> Scene;
+	TWeakObjectPtr<UWorld> SceneOwnerWorld;
 	TSharedPtr<FStreamableHandle> MeshLoad;
 	uint64 MeshRequest = 0;
 	float Yaw = 0.f;

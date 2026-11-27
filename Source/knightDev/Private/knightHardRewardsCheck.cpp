@@ -5,17 +5,28 @@
 #include "AbilitySystem/Effects/knightGameplayEffect_Damage.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/Button.h"
+#include "Components/Image.h"
+#include "Components/PanelWidget.h"
 #include "Components/ScrollBox.h"
+#include "Components/TextBlock.h"
 #include "Cheats/KnightCheatSubsystem.h"
 #include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
 #include "HAL/IConsoleManager.h"
+#include "Input/Events.h"
+#include "InputCoreTypes.h"
 #include "Item/knightItemDefinitions.h"
+#include "Kismet/GameplayStatics.h"
+#include "LoadingScreenManager.h"
+#include "Menu/UI/KnightMainMenuWidget.h"
+#include "Menu/UI/KnightQuestMenuWidget.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -38,14 +49,16 @@ namespace
 struct FHardRewardsCheck
 {
 	TWeakObjectPtr<UGameInstance> GI;
-	FString Mode, Out, Report;
+	FString Mode, Out, Report, SaveNamespace;
 	int32 Step=0, RunIndex=0, Assertions=0, Failures=0;
+	int32 SocketTipStep = 0;
 	double Deadline=0, Next=0;
 	float NormalHP=0, NormalAttack=0, NormalSpeed=0, NormalDamage=0;
 	FString NormalClassPath;
 	TMap<FPrimaryAssetId,int32> BeforeItems;
 	int64 BeforeMoney=0;
 	FknightRaidResult LiveResult;
+	FVector2D Pointer = FVector2D::ZeroVector;
 	const TCHAR* NormalIds[3]={TEXT("Quest_0001"),TEXT("Quest_0002"),TEXT("Quest_0003")};
 	const TCHAR* HardIds[3]={TEXT("Quest_Janyeol_Hard"),TEXT("Quest_Janhyang_Hard"),TEXT("Quest_Heukgwan_Hard")};
 	void Check(bool Pass, const FString& Label)
@@ -59,6 +72,7 @@ struct FHardRewardsCheck
 		Report+=FString::Printf(TEXT("assertions=%d failures=%d\n"),Assertions,Failures);
 		FFileHelper::SaveStringToFile(Report,*(Out/(Mode+TEXT(".txt"))));
 		UE_LOG(LogTemp,Display,TEXT("HardRewardsCheck COMPLETE mode=%s assertions=%d failures=%d"),*Mode,Assertions,Failures);
+		if (Mode == TEXT("SocketPIE")) return false;
 		FPlatformMisc::RequestExit(false); return false;
 	}
 	FknightRaidResult Record(const UKnightQuestDefinition& Q, bool Success, EknightRaidFailReason Reason, bool Parts)
@@ -77,16 +91,10 @@ struct FHardRewardsCheck
 		auto* Raid=GI->GetSubsystem<UknightRaidSubsystem>();
 		TMap<FPrimaryAssetId,int32> Draws;
 		bool AllValid=true, NoDuplicate=true;
-		// 소켓은 이 퀘스트 목록 중 아직 없는 것만 나온다. 없는 소켓이 남아 있을 때만 1개, 다 가지면 0개.
-		auto HasMissingSocket=[&Q,Save]()
-		{
-			for(const UknightSocketItemDefinition* S:Q.HardSocketRewardPool) if(Save->ItemCounts.FindRef(S->GetPrimaryAssetId())<=0) return true;
-			return false;
-		};
+		const bool bExpectSocket = Q.Difficulty == EKnightQuestDifficulty::Hard;
 		for(int32 Sample=0;Sample<100;++Sample)
 		{
 			const auto Before=Save->ItemCounts; const int64 Money=Save->Money;
-			const bool bExpectSocket=Q.Difficulty==EKnightQuestDifficulty::Hard && HasMissingSocket();
 			const FknightRaidResult R=Record(Q,true,EknightRaidFailReason::None,true);
 			TMap<FPrimaryAssetId,int32> Paid;
 			int32 Sockets=0;
@@ -97,7 +105,7 @@ struct FHardRewardsCheck
 				if(const auto* S=Cast<UknightSocketItemDefinition>(Stack.Item))
 				{
 					Sockets+=Stack.Count; Draws.FindOrAdd(Id)++;
-					AllValid &= Q.HardSocketRewardPool.Contains(S) && Stack.Count==1 && Before.FindRef(Id)<=0;
+					AllValid &= Q.HardSocketRewardPool.Contains(S) && Stack.Count==1;
 				}
 				AllValid &= Save->ItemCounts.FindRef(Id)==Before.FindRef(Id)+Stack.Count;
 			}
@@ -113,13 +121,11 @@ struct FHardRewardsCheck
 			NoDuplicate &= !Raid->RecordResult(R); Raid->OnRaidResultRecorded.Broadcast(R);
 			NoDuplicate &= PaidBefore.OrderIndependentCompareEqual(Save->ItemCounts) && MoneyBefore==Save->Money;
 		}
-		Check(AllValid,Q.QuestId.ToString()+TEXT(": 100 clears, one missing local socket per clear until all owned, all guaranteed/ranged material rows and two distinct part payouts"));
+		Check(AllValid,Q.QuestId.ToString()+TEXT(": 100 clears with correct difficulty-specific socket, material and part rewards"));
 		Check(NoDuplicate,Q.QuestId.ToString()+TEXT(": duplicate result callbacks never pay again"));
 		if(Q.Difficulty==EKnightQuestDifficulty::Hard)
 		{
-			bool OncePerSocket=Draws.Num()==Q.HardSocketRewardPool.Num();
-			for(const auto& D:Draws) OncePerSocket &= D.Value==1;
-			Check(OncePerSocket,Q.QuestId.ToString()+TEXT(": every local socket dropped exactly once; no duplicate and no other socket"));
+			Check(Draws.Num()==Q.HardSocketRewardPool.Num(),Q.QuestId.ToString()+TEXT(": every local candidate was drawn"));
 			for(const auto& D:Draws) Report+=FString::Printf(TEXT("DRAW %s %s %d/100\n"),*Q.QuestId.ToString(),*D.Key.ToString(),D.Value);
 		}
 		const auto Before=Save->ItemCounts; const int64 Money=Save->Money;
@@ -130,6 +136,211 @@ struct FHardRewardsCheck
 				&& Before.OrderIndependentCompareEqual(Save->ItemCounts) && Money==Save->Money,
 				Q.QuestId.ToString()+TEXT(": failure/abandon with broken parts grants nothing"));
 		}
+	}
+	void MovePointer(FVector2D Position)
+	{
+		const FPointerEvent Event(0, Position, Pointer, TSet<FKey>(), FKey(), 0, FModifierKeysState());
+		FSlateApplication::Get().ProcessMouseMoveEvent(Event);
+		Pointer = Position;
+	}
+	static void Press(FKey Key)
+	{
+		const FKeyEvent Event(Key, FModifierKeysState(), 0, false, 0, 0);
+		FSlateApplication::Get().ProcessKeyDownEvent(Event);
+		FSlateApplication::Get().ProcessKeyUpEvent(Event);
+	}
+	bool CheckSortieSocketUI(UKnightQuestMenuWidget& Panel, const UKnightQuestDefinition& Quest)
+	{
+		UButton* Buttons[2] = {};
+		bool bHasHeading = false, bHasExplanation = false;
+		FString Tooltip;
+		const FString Percentage = FText::AsPercent(.5f).ToString();
+		Panel.WidgetTree->ForEachWidget([&](UWidget* Child)
+		{
+			if (const auto* Text = Cast<UTextBlock>(Child))
+			{
+				const FString Value = Text->GetText().ToString();
+				bHasHeading |= Value == TEXT("클리어 보상 · 소켓 1개 확정");
+				bHasExplanation |= Value == TEXT("두 종류 중 하나를 같은 확률로 획득");
+				if (Value.EndsWith(Percentage) && Child->GetParent() && Child->GetParent()->IsA<UKnightQuestPanelFrame>()
+					&& Child->GetParent()->IsVisible()) Tooltip = Value;
+			}
+			if (const auto* Image = Cast<UImage>(Child))
+			{
+				UButton* Button = nullptr;
+				for (auto* Parent = Child->GetParent(); Parent && !Button; Parent = Parent->GetParent()) Button = Cast<UButton>(Parent);
+				if (!Button || !Image->GetBrush().GetResourceObject()) return;
+				for (int32 I = 0; I < 2; ++I)
+					if (Image->GetBrush().GetResourceObject() == Quest.HardSocketRewardPool[I]->Icon.Get()) Buttons[I] = Button;
+			}
+		});
+		const FString Prefix = Quest.QuestId.ToString() + TEXT(": ");
+		auto ExpectTooltip = [&](int32 Index) { return Tooltip == Quest.HardSocketRewardPool[Index]->DisplayName.ToString() + TEXT(" · ") + Percentage; };
+		auto* PC = Panel.GetOwningPlayer();
+		if (SocketTipStep == 0)
+		{
+			Check(Buttons[0] && Buttons[1] && Buttons[0] != Buttons[1] && bHasHeading && bHasExplanation && Tooltip.IsEmpty(),
+				Prefix + TEXT("initial sortie UI shows exactly the authored candidate icons and guarantee; no socket odds until inspection"));
+			if (Failures) return true;
+			const FGeometry& Geometry = Buttons[1]->GetCachedGeometry();
+			MovePointer(Geometry.LocalToAbsolute(Geometry.GetLocalSize() * .5f));
+		}
+		else if (SocketTipStep == 1)
+		{
+			Check(ExpectTooltip(1), Prefix + TEXT("mouse hover shows the matching socket tooltip at 50%"));
+			Press(EKeys::Gamepad_RightShoulder);
+		}
+		else if (SocketTipStep == 2)
+		{
+			Check(Buttons[0] && Buttons[0]->HasUserFocus(PC) && ExpectTooltip(0), Prefix + TEXT("pad shoulder focuses the first candidate and shows its 50% tooltip"));
+			Press(EKeys::Gamepad_DPad_Right);
+		}
+		else if (SocketTipStep == 3)
+		{
+			Check(Buttons[1] && Buttons[1]->HasUserFocus(PC) && ExpectTooltip(1), Prefix + TEXT("pad navigation focuses the second candidate and shows its 50% tooltip"));
+			FScreenshotRequest::RequestScreenshot(Out / (Quest.QuestId.ToString() + TEXT("-Sortie.png")), true, false);
+		}
+		else if (SocketTipStep == 4)
+		{
+			Press(EKeys::Gamepad_RightShoulder);
+		}
+		else
+		{
+			Check(Tooltip.IsEmpty() && !Panel.HasSocketRewardFocus(), Prefix + TEXT("pad exits candidate details; odds hidden again"));
+			const auto* Launch = Panel.GetFocusButton();
+			Check(Launch && (Launch->HasUserFocus(PC) || Launch->HasUserFocusedDescendants(PC)), Prefix + TEXT("pad focus returns to sortie button"));
+			MovePointer(FVector2D::ZeroVector);
+			SocketTipStep = 0;
+			return true;
+		}
+		++SocketTipStep;
+		Next = FPlatformTime::Seconds() + .25;
+		return false;
+	}
+	bool CheckSocketPIE(UWorld& World, UKnightGameFlowSubsystem& Flow, UknightRaidSubsystem& Raid,
+		UknightSaveGame& Save, const UKnightQuestCatalog& Catalog)
+	{
+		if (World.WorldType != EWorldType::PIE || Flow.IsTravelPending()) return true;
+		const auto* Loading = GI->GetSubsystem<ULoadingScreenManager>();
+		if (Loading && Loading->GetLoadingScreenDisplayStatus()) return true;
+		if (RunIndex == 3)
+		{
+			if (Flow.GetCurrentFlowState() != EKnightFlowState::MainMenu) return true;
+			if (Step == 1)
+			{
+				for (const TCHAR* Id : NormalIds) RewardBatch(*Catalog.FindQuest(Id));
+				for (const TCHAR* Id : HardIds) RewardBatch(*Catalog.FindQuest(Id));
+				Step = 2;
+				return true;
+			}
+			return Finish();
+		}
+		const auto* Quest = Catalog.FindQuest(HardIds[RunIndex]);
+		if (Step == 1)
+		{
+			if (Flow.GetCurrentFlowState() != EKnightFlowState::MainMenu)
+			{
+				Flow.RequestOpenMainMenu();
+				return true;
+			}
+			TArray<UUserWidget*> Menus;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(&World, Menus, UKnightMainMenuWidget::StaticClass(), false);
+			if (Menus.IsEmpty() || !CastChecked<UKnightMainMenuWidget>(Menus[0])->SelectQuest(Quest->QuestId)) return true;
+			Step = 2;
+			Next = FPlatformTime::Seconds() + 2.;
+			return true;
+		}
+		if (Step == 2)
+		{
+			TArray<UUserWidget*> Panels;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(&World, Panels, UKnightQuestMenuWidget::StaticClass(), false);
+			for (auto* Widget : Panels)
+			{
+				auto* Panel = CastChecked<UKnightQuestMenuWidget>(Widget);
+				if (Panel->GetSelectedQuestId() != Quest->QuestId || Panel->IsPanelChanging()) continue;
+				if (!CheckSortieSocketUI(*Panel, *Quest)) return true;
+				if (Failures) return Finish();
+				BeforeItems = Save.ItemCounts;
+				FText Reason;
+				Check(Flow.RequestStartQuest(Quest->QuestId, Reason), Quest->QuestId.ToString() + TEXT(": live PIE sortie ") + Reason.ToString());
+				if (Failures) return Finish();
+				Step = 3;
+				return true;
+			}
+			return true;
+		}
+		auto* GameMode = World.GetAuthGameMode<AknightRaidGameMode>();
+		const auto* State = World.GetGameState<AknightRaidGameState>();
+		if (!GameMode || !State) return true;
+		if (Step == 3)
+		{
+			if (State->GetRaidPhase() == EknightRaidPhase::None || GameMode->GetTargetMonsters().IsEmpty()) return true;
+			FKnightQuestRunContext Context;
+			Check(Raid.GetActiveQuestRunContext(Context) && Context.QuestId == Quest->QuestId && Context.Difficulty == EKnightQuestDifficulty::Hard,
+				TEXT("live raid is the intended Hard quest"));
+			FText Feedback;
+			Check(GI->GetSubsystem<UKnightCheatSubsystem>()->ExecuteCommand(TEXT("MonsterKill"), Feedback) && Raid.GetLastResult(LiveResult)
+				&& LiveResult.bSuccess && LiveResult.RunId == Context.RunId, TEXT("MonsterKill invoked the actual boss death and clear settlement"));
+			if (Failures) return Finish();
+			Step = 4;
+			return true;
+		}
+		if (Step == 4)
+		{
+			TArray<UUserWidget*> Screens;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(&World, Screens, UknightRaidResultScreen::StaticClass(), false);
+			auto* Active = Screens.FindByPredicate([](UUserWidget* Widget) { return CastChecked<UknightRaidResultScreen>(Widget)->IsActivated(); });
+			if (!Active) return true;
+			const UknightSocketItemDefinition* Winner = nullptr;
+			int32 SocketCount = 0;
+			for (const auto& Stack : LiveResult.ClearRewardsEarned)
+			{
+				if (const auto* Socket = Cast<UknightSocketItemDefinition>(Stack.Item)) { Winner = Socket; SocketCount += Stack.Count; }
+			}
+			Check(SocketCount == 1 && Winner && Quest->HardSocketRewardPool.Contains(Winner), TEXT("one configured socket awarded by live settlement"));
+			if (Failures) return Finish();
+			int32 SocketRows = 0;
+			bool bWinnerIcon = false;
+			(*Active)->WidgetTree->ForEachWidget([&](UWidget* Child)
+			{
+				if (const auto* Label = Cast<UTextBlock>(Child); Label && Child->GetParent())
+				{
+					const FString Text = Label->GetText().ToString();
+				for (const UknightSocketItemDefinition* Socket : Quest->HardSocketRewardPool)
+						SocketRows += Text.StartsWith(Socket->DisplayName.ToString()) ? 1 : 0;
+					if (Text == Winner->DisplayName.ToString() + TEXT(" ×1"))
+						for (const auto* Sibling : Child->GetParent()->GetAllChildren())
+							if (const auto* Image = Cast<UImage>(Sibling)) bWinnerIcon |= Image->GetBrush().GetResourceObject() == Winner->Icon.Get();
+				}
+				if (auto* Scroll = Cast<UScrollBox>(Child)) Scroll->ScrollToEnd();
+			});
+			Check(SocketRows == 1 && bWinnerIcon, Quest->QuestId.ToString() + TEXT(": result shows only awarded socket icon and ") + Winner->DisplayName.ToString() + TEXT(" ×1"));
+			const FString Slot = TEXT("KnightProgress_Test_") + SaveNamespace + TEXT("_") + Mode;
+			const auto* Disk = Cast<UknightSaveGame>(UGameplayStatics::LoadGameFromSlot(Slot, UknightSaveSubsystem::UserIndex));
+			bool bExact = Disk && Disk->AppliedRaidRuns.Contains(LiveResult.RunId);
+			for (const UknightSocketItemDefinition* Socket : Quest->HardSocketRewardPool)
+			{
+				const auto Id = Socket->GetPrimaryAssetId();
+				const int32 Expected = BeforeItems.FindRef(Id) + (Socket == Winner ? 1 : 0);
+				bExact &= Save.ItemCounts.FindRef(Id) == Expected && Disk && Disk->ItemCounts.FindRef(Id) == Expected;
+			}
+			Check(bExact, TEXT("winner increments exactly once in inventory and on disk"));
+			Step = 5;
+			Next = FPlatformTime::Seconds() + 1.2;
+			return true;
+		}
+		if (Step == 5)
+		{
+			FScreenshotRequest::RequestScreenshot(Out / (Quest->QuestId.ToString() + TEXT(".png")), true, false);
+			Step = 6;
+			Next = FPlatformTime::Seconds() + .8;
+			return true;
+		}
+		if (Failures) return Finish();
+		GameMode->RequestReturnToLobby();
+		++RunIndex;
+		Step = 1;
+		return true;
 	}
 	bool Tick(float)
 	{
@@ -177,7 +388,13 @@ struct FHardRewardsCheck
 			Save->CompletedQuestIds.Add(TEXT("Quest_0001")); Save->CompletedQuestIds.Add(TEXT("Quest_0002"));
 			Save->CompletedQuestIds.Add(TEXT("Quest_0003"));
 			Save->StageRecords.FindOrAdd(TEXT("Stage_0001")).ClearCount=1; Save->StageRecords.FindOrAdd(TEXT("Stage_0002")).ClearCount=1;
+			if (Mode == TEXT("SocketPIE")) for (const auto& Id : All) Save->ItemCounts.Add(Id, 1);
 			Saves->RequestSave(); Step=1; return true;
+		}
+		if (Mode == TEXT("SocketPIE"))
+		{
+			auto* World = GI->GetWorld();
+			return !World || CheckSocketPIE(*World, *Flow, *Raid, *Saves->GetSaveGame(), *Catalog);
 		}
 		if(Mode==TEXT("Rewards"))
 		{
@@ -301,12 +518,13 @@ struct FHardRewardsCheck
 void StartHardRewardsCheck(const TArray<FString>& Args,UWorld* World)
 {
 	FString Namespace,UserDir,Out;
-	if(!World || Args.Num()!=1 || (Args[0]!=TEXT("Rewards") && Args[0]!=TEXT("Restore") && Args[0]!=TEXT("Combat"))
+	if(!World || Args.Num()!=1 || (Args[0]!=TEXT("Rewards") && Args[0]!=TEXT("Restore") && Args[0]!=TEXT("Combat") && Args[0]!=TEXT("SocketPIE"))
 		|| !FParse::Value(FCommandLine::Get(),TEXT("KnightSaveTestNamespace="),Namespace) || !Namespace.StartsWith(TEXT("HardRewardsTest"))
 		|| !FParse::Value(FCommandLine::Get(),TEXT("UserDir="),UserDir) || !UserDir.Contains(TEXT("HardRewardsTest"))
 		|| !FParse::Value(FCommandLine::Get(),TEXT("HardRewardsOut="),Out))
 	{ UE_LOG(LogTemp,Error,TEXT("HardRewardsCheck requires isolated HardRewardsTest namespace/UserDir and HardRewardsOut")); return; }
-	auto Test=MakeShared<FHardRewardsCheck>(); Test->GI=World->GetGameInstance(); Test->Mode=Args[0]; Test->Out=Out;
+	if (Args[0] == TEXT("SocketPIE") && World->WorldType != EWorldType::PIE) return;
+	auto Test=MakeShared<FHardRewardsCheck>(); Test->GI=World->GetGameInstance(); Test->Mode=Args[0]; Test->Out=Out; Test->SaveNamespace=Namespace;
 	Test->Deadline=FPlatformTime::Seconds()+1800;
 	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Test](float D){return Test->Tick(D);}),.15f);
 }

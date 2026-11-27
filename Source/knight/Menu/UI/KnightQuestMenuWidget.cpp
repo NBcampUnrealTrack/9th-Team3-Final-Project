@@ -4,6 +4,7 @@
 #include "CommonButtonBase.h"
 #include "CommonTextBlock.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/VerticalBox.h"
@@ -13,7 +14,10 @@
 #include "Components/BorderSlot.h"
 #include "Components/ScaleBox.h"
 #include "Components/Image.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
+#include "Input/KnightMenuHints.h"
+#include "Input/knightInputPromptDevice.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Rendering/DrawElements.h"
 #include "Framework/Application/SlateApplication.h"
@@ -24,7 +28,6 @@
 #include "Quest/KnightQuestData.h"
 #include "knightItemDefinition.h"
 #include "Item/knightItemDefinitions.h"
-#include "Progression/knightProgressionSubsystem.h"
 #include "knight.h"
 #include "Menu/UI/KnightOperationMapPresentation.h"
 #include "Menu/UI/KnightButtonFillExtension.h"
@@ -150,6 +153,7 @@ void UKnightQuestMenuWidget::BuildLayout()
     DifficultyBadge->SetColorAndOpacity(FSlateColor(FLinearColor(FColor(134,200,240)))); BadgeFrame->SetContent(DifficultyBadge);
     auto* BadgeSlot = Heading->AddChildToHorizontalBox(BadgeFrame); BadgeSlot->SetPadding(FMargin(10,0,0,0)); BadgeSlot->SetVerticalAlignment(VAlign_Center);
     RewardScroll = WidgetTree->ConstructWidget<UScrollBox>(); RewardScroll->SetConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible);
+    RewardScroll->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
     RewardScroll->SetScrollbarThickness(FVector2D(3,3)); RewardScroll->SetAnimateWheelScrolling(false);
     FScrollBoxStyle ScrollStyle = RewardScroll->GetWidgetStyle();
     ScrollStyle.TopShadowBrush = ScrollStyle.BottomShadowBrush = ScrollStyle.LeftShadowBrush = ScrollStyle.RightShadowBrush = FSlateNoResource();
@@ -223,6 +227,7 @@ void UKnightQuestMenuWidget::FinishPanelChange()
 void UKnightQuestMenuWidget::NativeTick(const FGeometry& Geometry, float DeltaTime)
 {
 	Super::NativeTick(Geometry, DeltaTime);
+	UpdateSocketRewardTooltip();
 	if (!bPanelChanging || !ContentColumn) return;
 	FadeElapsed += FMath::Max(0.f, DeltaTime);
 	const float OutDuration = PanelFadeDuration / 3.f;
@@ -276,6 +281,21 @@ UWidget* UKnightQuestMenuWidget::GetFocusButton() const
     return !bPanelChanging && LaunchButton && LaunchButton->GetIsEnabled() ? LaunchButton.Get() : nullptr;
 }
 
+bool UKnightQuestMenuWidget::FocusSocketRewards()
+{
+    if (bPanelChanging || SocketRewardButtons.IsEmpty()) return false;
+    SocketRewardButtons[0]->SetUserFocus(GetOwningPlayer());
+    return true;
+}
+
+bool UKnightQuestMenuWidget::HasSocketRewardFocus() const
+{
+    return SocketRewardButtons.ContainsByPredicate([this](const UButton* Button)
+    {
+        return Button->HasUserFocus(GetOwningPlayer());
+    });
+}
+
 void UKnightQuestMenuWidget::AddSection(const FText& Label)
 {
     auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
@@ -318,6 +338,106 @@ void UKnightQuestMenuWidget::AddRewardRow(const FknightRaidReward& Reward, const
     RewardRows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0,0,0,3));
 }
 
+void UKnightQuestMenuWidget::AddSocketRewards(const UKnightQuestDefinition& Quest)
+{
+    AddSection(LOCTEXT("HardSocketGuaranteedHeading", "클리어 보상 · 소켓 1개 확정"));
+    auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+    RewardRows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 0, 0, 6));
+
+    FButtonStyle Style;
+    Style.SetNormal(FSlateColorBrush(FLinearColor(FColor(24, 40, 54))));
+    Style.SetHovered(FSlateColorBrush(FLinearColor(FColor(71, 115, 144))));
+    Style.SetPressed(Style.Hovered);
+    Style.SetNormalPadding(FMargin(1));
+    Style.SetPressedPadding(FMargin(1));
+    const FText Percentage = FText::AsPercent(1.f / Quest.HardSocketRewardPool.Num());
+    for (const UknightSocketItemDefinition* Socket : Quest.HardSocketRewardPool)
+    {
+        auto* Button = WidgetTree->ConstructWidget<UButton>();
+        Button->SetStyle(Style);
+        auto* Frame = WidgetTree->ConstructWidget<UKnightQuestPanelFrame>();
+        Frame->SetPadding(FMargin(5));
+        Frame->SetVisibility(ESlateVisibility::HitTestInvisible);
+        auto* Size = WidgetTree->ConstructWidget<USizeBox>();
+        Size->SetWidthOverride(46.f);
+        Size->SetHeightOverride(46.f);
+        auto* Scale = WidgetTree->ConstructWidget<UScaleBox>();
+        Scale->SetStretch(EStretch::ScaleToFit);
+        auto* Icon = WidgetTree->ConstructWidget<UImage>();
+        Icon->SetBrushFromTexture(Socket->Icon.LoadSynchronous(), true);
+        Scale->SetContent(Icon);
+        Size->SetContent(Scale);
+        Frame->SetContent(Size);
+        Button->SetContent(Frame);
+        auto* ButtonSlot = Row->AddChildToHorizontalBox(Button);
+        ButtonSlot->SetPadding(FMargin(0, 0, 6, 0));
+        ButtonSlot->SetVerticalAlignment(VAlign_Top);
+        SocketRewardButtons.Add(Button);
+        SocketRewardDetails.Add(FText::Format(LOCTEXT("SocketCandidateDetails", "{0} · {1}"), Socket->DisplayName, Percentage));
+    }
+
+    for (int32 Index = 0; Index < SocketRewardButtons.Num(); ++Index)
+    {
+        auto* Button = SocketRewardButtons[Index].Get();
+        Button->SetNavigationRuleExplicit(EUINavigation::Left, SocketRewardButtons[FMath::Max(Index - 1, 0)]);
+        Button->SetNavigationRuleExplicit(EUINavigation::Right, SocketRewardButtons[FMath::Min(Index + 1, SocketRewardButtons.Num() - 1)]);
+        Button->SetNavigationRuleBase(EUINavigation::Up, EUINavigationRule::Stop);
+        Button->SetNavigationRuleBase(EUINavigation::Down, EUINavigationRule::Stop);
+    }
+
+    auto* HintRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+    auto* HintStyle = NewQuestText(WidgetTree, TEXT("TS_Knight_Caption"));
+    QuestFontSize(HintStyle, 14);
+    KnightMenuHints::Fill(*this, *HintRow, {{{KnightMenuHints::SocketRewardDetails}, LOCTEXT("SocketDetailsHint", "상세")}}, HintStyle);
+    Row->AddChildToHorizontalBox(HintRow)->SetVerticalAlignment(VAlign_Center);
+
+    auto* Explanation = NewQuestText(WidgetTree, TEXT("TS_Knight_Caption"));
+    QuestFontSize(Explanation, 15);
+    Explanation->SetText(LOCTEXT("SocketEvenOdds", "두 종류 중 하나를 같은 확률로 획득"));
+    Explanation->SetColorAndOpacity(FSlateColor(QuestMutedColor));
+    RewardRows->AddChildToVerticalBox(Explanation)->SetPadding(FMargin(0, 0, 0, 6));
+
+    SocketTooltipFrame = WidgetTree->ConstructWidget<UKnightQuestPanelFrame>();
+    SocketTooltipFrame->SetPadding(FMargin(8, 4));
+    SocketTooltipFrame->SetVisibility(ESlateVisibility::Collapsed);
+    SocketTooltipText = NewQuestText(WidgetTree, TEXT("TS_Knight_Caption"));
+    QuestFontSize(SocketTooltipText, 16);
+    SocketTooltipFrame->SetContent(SocketTooltipText);
+    RewardRows->AddChildToVerticalBox(SocketTooltipFrame)->SetHorizontalAlignment(HAlign_Left);
+}
+
+void UKnightQuestMenuWidget::UpdateSocketRewardTooltip()
+{
+    if (!SocketTooltipFrame) return;
+    int32 Candidate = INDEX_NONE;
+    if (!bPanelChanging)
+    {
+        const auto* Player = GetOwningLocalPlayer();
+        const auto* Device = Player ? Player->GetSubsystem<UknightInputPromptDevice>() : nullptr;
+        if (!Device || !Device->IsGamepad())
+        {
+            Candidate = SocketRewardButtons.IndexOfByPredicate([](const UButton* Button) { return Button->IsHovered(); });
+        }
+        if (Candidate == INDEX_NONE)
+        {
+            Candidate = SocketRewardButtons.IndexOfByPredicate([this](const UButton* Button)
+            {
+                return Button->HasUserFocus(GetOwningPlayer());
+            });
+        }
+    }
+    if (Candidate == ShownSocketReward) return;
+    if (SocketRewardButtons.IsValidIndex(ShownSocketReward))
+        SocketRewardButtons[ShownSocketReward]->SetBackgroundColor(FLinearColor::White);
+    ShownSocketReward = Candidate;
+    if (Candidate != INDEX_NONE)
+    {
+        SocketRewardButtons[Candidate]->SetBackgroundColor(FLinearColor(1.4f, 1.4f, 1.4f));
+        SocketTooltipText->SetText(SocketRewardDetails[Candidate]);
+    }
+    SocketTooltipFrame->SetVisibility(Candidate == INDEX_NONE ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+}
+
 void UKnightQuestMenuWidget::RefreshDetails()
 {
     const bool bSelectionChanged = DisplayedQuestId != SelectedQuestId;
@@ -325,6 +445,8 @@ void UKnightQuestMenuWidget::RefreshDetails()
     const UKnightQuestDefinition* Quest = Catalog ? Catalog->FindQuest(SelectedQuestId) : nullptr;
     const float Scroll = bSelectionChanged ? 0.f : RewardScroll->GetScrollOffset();
     RewardRows->ClearChildren(); RewardIcons.Reset(); RewardValues.Reset(); CurrencyText = nullptr;
+    SocketRewardButtons.Reset(); SocketRewardDetails.Reset(); ShownSocketReward = INDEX_NONE;
+    SocketTooltipFrame = nullptr; SocketTooltipText = nullptr;
     DetailBorder->SetVisibility(Quest ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
     if (!Quest)
     {
@@ -359,7 +481,11 @@ void UKnightQuestMenuWidget::RefreshDetails()
     }
     else
     {
-        AddSection(LOCTEXT("ClearRewardHeading","클리어 보상"));
+        FText RewardConfigurationError;
+        if (Quest->Difficulty == EKnightQuestDifficulty::Hard && Quest->HasValidConfiguration(RewardConfigurationError))
+            AddSocketRewards(*Quest);
+        else
+            AddSection(LOCTEXT("ClearRewardHeading","클리어 보상"));
         CurrencyText = NewQuestText(WidgetTree,TEXT("TS_Knight_Body")); QuestFontSize(CurrencyText,23);
         CurrencyText->SetText(FText::Format(LOCTEXT("QuestMoneyReward", "{0} 골드"), FText::AsNumber(Quest->MoneyReward)));
         RewardRows->AddChildToVerticalBox(CurrencyText)->SetPadding(FMargin(12,0,0,4));
@@ -375,23 +501,6 @@ void UKnightQuestMenuWidget::RefreshDetails()
         {
             AddSection(LOCTEXT("PartRewardHeading","부위 파괴 보상"));
             for (const auto& Entry : Quest->PartBreakRewards) AddRewardRow(Entry.Reward, PartCondition(Entry.Reward,Entry.Part));
-        }
-        if (Quest->Difficulty == EKnightQuestDifficulty::Hard && Quest->HardSocketRewardPool.Num() >= 2)
-        {
-            // 정산과 같은 규칙: 아직 없는 소켓 중 하나가 같은 확률로 나오고, 가진 소켓은 다시 나오지 않는다.
-            const auto* Progress = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
-            auto IsOwned = [Progress](const UknightSocketItemDefinition* Socket) { return Progress && Socket && Progress->GetItemCount(Socket) > 0; };
-            int32 MissingCount = 0;
-            for (const UknightSocketItemDefinition* Socket : Quest->HardSocketRewardPool) MissingCount += IsOwned(Socket) ? 0 : 1;
-            AddSection(MissingCount > 0 ? LOCTEXT("HardSocketHeading","소켓 보상 · 없는 소켓 중 1개 확정")
-                : LOCTEXT("HardSocketAllOwned","소켓 보상")); // 다 가진 경우는 아래 줄의 '보유 · 0%'로 충분하다
-            for (const UknightSocketItemDefinition* Socket : Quest->HardSocketRewardPool)
-            {
-                const bool bOwned = IsOwned(Socket);
-                FknightRaidReward Reward; Reward.Item = Socket; Reward.MinCount = Reward.MaxCount = 1;
-                Reward.Chance = bOwned ? 0.f : 1.f / MissingCount;
-                AddRewardRow(Reward, bOwned ? LOCTEXT("HardSocketOwned","보유") : FText::GetEmpty());
-            }
         }
         if (Quest->FirstBossSocketSlots > 0)
         {
