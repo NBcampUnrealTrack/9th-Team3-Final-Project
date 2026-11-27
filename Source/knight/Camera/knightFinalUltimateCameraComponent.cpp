@@ -701,6 +701,27 @@ namespace
 
 	/** 컷 시작 시각(실제 시간)을 컴포넌트별로 보관해 슬로우모션(불릿 타임) 중에도 카메라가 부드럽게 흐르게 한다. */
 	TMap<TWeakObjectPtr<const UknightFinalUltimateCameraComponent>, double> GShotRealStartTimes;
+
+	/**
+	 * 피직스 에셋 바디로 메시 바운드가 과도하게 부풀어 오른 보스(흑관 다운 래그돌 등)는
+	 * 실제 뼈 범위로 보정해 카메라 중심과 높이가 왜곡되지 않게 한다.
+	 */
+	FBoxSphereBounds GetSafeBossBounds(const USkeletalMeshComponent& Mesh)
+	{
+		const TArray<FTransform>& Transforms = Mesh.GetComponentSpaceTransforms();
+		if (Transforms.IsEmpty())
+		{
+			return Mesh.Bounds;
+		}
+		const FTransform& ToWorld = Mesh.GetComponentTransform();
+		FBox Box(ForceInit);
+		for (const FTransform& Bone : Transforms)
+		{
+			Box += ToWorld.TransformPosition(Bone.GetLocation());
+		}
+		const FBoxSphereBounds BoneBounds(Box);
+		return Mesh.Bounds.SphereRadius <= BoneBounds.SphereRadius * 2.f ? Mesh.Bounds : BoneBounds;
+	}
 }
 
 bool UknightFinalUltimateCameraComponent::PlayExternalShot(AknightMonsterCharacterBase* TargetBoss, const FknightFinalUltimateShot& InShot,
@@ -909,11 +930,8 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 	FVector Forward = FVector::ZeroVector;
 	if (Shot.bAlignToPlayerAxis && GetOwner())
 	{
-		FVector BossCenter = TargetBoss->GetActorLocation();
-		float UnusedRadius = 0.f;
-		float UnusedHalfHeight = 0.f;
-		GetBossBody(TargetBoss, BossCenter, UnusedRadius, UnusedHalfHeight);
-		Forward = (GetOwner()->GetActorLocation() - BossCenter).GetSafeNormal2D();
+		// 다운 상태 대형 보스(흑관·잔향)는 펼친 날개·꼬리로 메시 중심이 치우치므로 보스 루트 기준으로 바깥 방향을 잡는다.
+		Forward = (GetOwner()->GetActorLocation() - TargetBoss->GetActorLocation()).GetSafeNormal2D();
 	}
 	if (Forward.IsNearlyZero())
 	{
@@ -923,7 +941,116 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 	{
 		Forward = FVector::ForwardVector;
 	}
-	ShotDirection = FRotator(0.f, Shot.Yaw, 0.f).RotateVector(Forward);
+	const FVector BaseShotDirection = FRotator(0.f, Shot.Yaw, 0.f).RotateVector(Forward);
+	ShotDirection = BaseShotDirection;
+
+	// 처형·노심 찌르기 컷은 시작 시점에 한 번 벽·결정·보스 날개 가림을 검사해 가리지 않는 가장 가까운 각도를 고른다.
+	const FknightCinematicCutStyle CutStyle = ResolveCinematicCutStyle(Label);
+	if (CutStyle.bActive && Shot.bAlignToPlayerAxis && GetOwner())
+	{
+		FVector BossCenter = TargetBoss->GetActorLocation();
+		float BossRadius = 0.f;
+		float BossHalfHeight = 0.f;
+		if (GetBossBody(TargetBoss, BossCenter, BossRadius, BossHalfHeight))
+		{
+			const FVector PlayerLoc = GetOwner()->GetActorLocation();
+			const FVector PlayerEye = PlayerLoc + FVector::UpVector * 92.f;
+			const FVector PlayerHead = PlayerLoc + FVector::UpVector * 138.f;
+			USkeletalMeshComponent* const BossMesh = TargetBoss->GetMesh();
+
+			FCollisionQueryParams WallParams(SCENE_QUERY_STAT(knightFinalUltimateShotPick), false);
+			WallParams.AddIgnoredActor(TargetBoss);
+			if (Boss.IsValid() && Boss.Get() != TargetBoss)
+			{
+				WallParams.AddIgnoredActor(Boss.Get());
+			}
+			WallParams.AddIgnoredActor(GetOwner());
+			WallParams.AddIgnoredActor(ShotCamera);
+
+			const float MirrorOffset = FRotator::NormalizeAxis(-2.f * Shot.Yaw);
+			const float CandidateOffsets[] = { 0.f, MirrorOffset, 35.f, -35.f, 70.f, -70.f, 105.f, -105.f, 140.f, -140.f, 180.f };
+			float BestScore = -1e9f;
+			float BestOffset = 0.f;
+			FVector BestDir = BaseShotDirection;
+			const float Samples[] = { 0.f, 0.5f };
+
+			for (const float Offset : CandidateOffsets)
+			{
+				const FVector CandDir = FRotator(0.f, Offset, 0.f).RotateVector(BaseShotDirection);
+				float Score = -FMath::Abs(FRotator::NormalizeAxis(Offset)) / 720.f;
+				for (const float Eased : Samples)
+				{
+					const FVector SampleDir = !FMath::IsNearlyZero(CutStyle.OrbitDegrees)
+						? FRotator(0.f, CutStyle.OrbitDegrees * Eased, 0.f).RotateVector(CandDir)
+						: CandDir;
+					FVector Desired = FVector::ZeroVector;
+					FVector SweepOrigin = BossCenter;
+					if (CutStyle.bHeroAnchor)
+					{
+						const float HeroDist = CutStyle.HeroDistance * (1.f - Shot.DriftIn * Eased);
+						Desired = PlayerLoc + SampleDir * HeroDist + FVector::UpVector * (CutStyle.HeroHeight + CutStyle.CraneHeight * Eased);
+						SweepOrigin = PlayerLoc + FVector::UpVector * 90.f;
+					}
+					else
+					{
+						const float DistanceScale = Shot.DistanceScale * (1.f - Shot.DriftIn * Eased);
+						Desired = BossCenter + SampleDir * BossRadius * DistanceScale
+							+ FVector::UpVector * (BossHalfHeight * Shot.HeightScale + CutStyle.CraneHeight * Eased);
+					}
+
+					FHitResult WallHit;
+					FVector ClearEye = Desired;
+					if (World->SweepSingleByChannel(WallHit, SweepOrigin, Desired, FQuat::Identity, ECC_Camera,
+						FCollisionShape::MakeSphere(ShotProbeRadius), WallParams) && !WallHit.bStartPenetrating)
+					{
+						ClearEye = WallHit.Location;
+					}
+					const float DesiredDist = FMath::Max(1.f, FVector::Distance(SweepOrigin, Desired));
+					const float ClearRatio = FVector::Distance(SweepOrigin, ClearEye) / DesiredDist;
+					Score += ClearRatio;
+					if (ClearRatio < 0.55f)
+					{
+						Score -= 0.8f;
+					}
+
+					if (BossMesh && BossMesh->IsRegistered())
+					{
+						FHitResult BodyHit;
+						const bool bBlockedChest = BossMesh->SweepComponent(BodyHit, ClearEye, PlayerEye, FQuat::Identity,
+							FCollisionShape::MakeSphere(22.f), false);
+						FHitResult HeadHit;
+						const bool bBlockedHead = BossMesh->SweepComponent(HeadHit, ClearEye, PlayerHead, FQuat::Identity,
+							FCollisionShape::MakeSphere(18.f), false);
+						if (bBlockedChest || bBlockedHead)
+						{
+							Score -= 1.35f;
+						}
+					}
+
+					if (CutStyle.bHeroAnchor)
+					{
+						const FVector Outward = (ClearEye - PlayerLoc).GetSafeNormal2D();
+						if (FVector::DotProduct(Forward, Outward) < -0.35f)
+						{
+							Score -= 0.25f;
+						}
+					}
+				}
+				if (Score > BestScore)
+				{
+					BestScore = Score;
+					BestOffset = Offset;
+					BestDir = CandDir;
+				}
+			}
+			ShotDirection = BestDir;
+			if (!FMath::IsNearlyZero(BestOffset, 0.5f))
+			{
+				UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: %s yaw adjusted %+.0f deg to avoid occlusion"),
+					*Label.ToString(), BestOffset);
+			}
+		}
+	}
 	ShotStartTime = World->GetTimeSeconds();
 	ShotDuration = FMath::Max(Seconds, 0.01f);
 	ShotEndTime = ShotStartTime + Seconds;
@@ -1017,7 +1144,10 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 		Desired = PlayerLoc + CurrentDir * HeroDist + FVector::UpVector * (Style.HeroHeight + Style.CraneHeight * EasedProgress);
 		SweepOrigin = PlayerLoc + FVector::UpVector * 90.f;
 		const FVector PlayerAim = PlayerLoc + FVector::UpVector * 92.f;
-		Aim = FMath::Lerp(PlayerAim, Center + FVector::UpVector * (HalfHeight * Shot.AimHeightScale), Style.HeroBossAimBias);
+		FVector BossAim = Center + FVector::UpVector * (HalfHeight * Shot.AimHeightScale);
+		// 다운 중 꼬리·날개가 위로 솟아 메시 중심이 높아져도 히어로 샷이 허공을 올려다보지 않게 높이를 제한한다.
+		BossAim.Z = FMath::Clamp(BossAim.Z, PlayerLoc.Z + 35.f, PlayerLoc.Z + 210.f);
+		Aim = FMath::Lerp(PlayerAim, BossAim, Style.HeroBossAimBias);
 	}
 	else
 	{
@@ -1130,8 +1260,9 @@ bool UknightFinalUltimateCameraComponent::GetBossBody(const AknightMonsterCharac
 	const USkeletalMeshComponent* const Mesh = Monster->GetMesh();
 	if (Mesh && Mesh->IsRegistered())
 	{
-		OutCenter = Mesh->Bounds.Origin;
-		OutHalfHeight = Mesh->Bounds.BoxExtent.Z;
+		const FBoxSphereBounds Bounds = GetSafeBossBounds(*Mesh);
+		OutCenter = Bounds.Origin;
+		OutHalfHeight = Bounds.BoxExtent.Z;
 	}
 	else
 	{
