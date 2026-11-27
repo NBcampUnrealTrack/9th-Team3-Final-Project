@@ -67,12 +67,7 @@ void UknightHUDHint::PrepareTutorialHint()
 	Column->AddChildToVerticalBox(ControlsPanel);
 	ObjectiveBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("ObjectiveBindings"));
 	ControlsPanel->SetContent(ObjectiveBindings);
-	ObjectiveBindings->SetControls({
-		{knightGameplayTags::InputTag_Move, INVTEXT("기본 이동")},
-		{knightGameplayTags::InputTag_Item_Use, INVTEXT("수리 키트")},
-		{knightGameplayTags::InputTag_Boost, INVTEXT("구르기")},
-		{knightGameplayTags::InputTag_Guard, INVTEXT("가드")}
-	}, BindingFont);
+	bShowingTunnelBindings.Reset();
 
 	const FLinearColor Amber(FColor(235, 149, 59));
 	CombatPanel = WidgetTree->ConstructWidget<UBorder>();
@@ -98,6 +93,20 @@ void UknightHUDHint::RefreshTutorialHint()
 		HideHint();
 		return;
 	}
+	const bool bTunnel = Mode->GetLesson() == EKnightLesson::Tunnel;
+	if (!bShowingTunnelBindings.IsSet() || bShowingTunnelBindings.GetValue() != bTunnel)
+	{
+		using namespace knightGameplayTags;
+		TArray<FKnightTutorialControl> Controls = {{InputTag_Move, INVTEXT("기본 이동")},
+			{InputTag_Item_Use, INVTEXT("수리 키트")}, {InputTag_Boost, INVTEXT("구르기")}, {InputTag_Guard, INVTEXT("가드")}};
+		if (bTunnel)
+		{
+			Controls.Emplace(FKnightTutorialControl{FGameplayTag::RequestGameplayTag(TEXT("InputTag.Jump")), INVTEXT("점프")});
+			Controls.Emplace(FKnightTutorialControl{InputTag_StanceSwitch, INVTEXT("스탠스 전환")});
+		}
+		ObjectiveBindings->SetControls(MoveTemp(Controls), BindingFont);
+		bShowingTunnelBindings = bTunnel;
+	}
 	const EKnightCombatHint Hint = Mode->GetCombatHint();
 	const bool bCombatHint = Hint != EKnightCombatHint::None;
 	if (Hint != DisplayedCombatHint)
@@ -107,7 +116,7 @@ void UknightHUDHint::RefreshTutorialHint()
 		switch (Hint)
 		{
 		case EKnightCombatHint::Attack:
-			Rows = {{InputTag_Attack_Primary, INVTEXT("약공격")}, {InputTag_Attack_Secondary, INVTEXT("차지 강공격")}};
+			Rows = {{InputTag_Attack_Primary, INVTEXT("일반 공격 · 짧게 누르기")}, {InputTag_Attack_Secondary, INVTEXT("차지 강공격 · 길게 누르기")}};
 			break;
 		case EKnightCombatHint::Groggy:
 			Rows = {{InputTag_Attack_Primary, INVTEXT("그로기 공격")}};

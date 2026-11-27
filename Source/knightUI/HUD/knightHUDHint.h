@@ -43,6 +43,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> CombatTitle;
 	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> CombatBindings;
 	EKnightCombatHint DisplayedCombatHint{};
+	TOptional<bool> bShowingTunnelBindings;
 	FSlateFontInfo BindingFont;
 	FTimerHandle TutorialTimer;
 	FTSTicker::FDelegateHandle HideTicker;

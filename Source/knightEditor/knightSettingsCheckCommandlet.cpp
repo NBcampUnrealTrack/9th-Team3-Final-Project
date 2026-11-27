@@ -120,9 +120,13 @@ int32 UknightSettingsCheckCommandlet::Main(const FString& Params)
         Check(Screen->bPromptVisible&&!Screen->Panel_Editor->GetIsEnabled(),TEXT("Back opens unsaved prompt and blocks underlying editor")); Capture(TEXT("UnsavedPrompt"));
         Press(EKeys::Escape); Check(!Screen->bPromptVisible&&Screen->IsDirty(),TEXT("Esc on prompt resumes editing without saving"));
         Screen->Btn_Revert->OnClicked().Broadcast(); Store->GetEffectiveDisplaySettings(FOV,Brightness,Gamma);
-        Check(!Screen->IsDirty()&&Brightness==SavedBrightness,TEXT("Revert clears all drafts and restores calibration preview"));
+        Check(Screen->IsDirty()&&!Screen->IsCurrentTabDirty()&&FMath::IsNearlyEqual(Brightness,1.09f),TEXT("audio Revert keeps the calibration draft and preview"));
         Screen->RestoreDefaults();
-        Check(Personal->MasterVolume==SavedMaster&&Personal->Brightness==SavedBrightness,TEXT("Defaults stages its original all-category scope without saving")); Screen->Revert();
+        Check(Personal->MasterVolume==SavedMaster&&Personal->Brightness==SavedBrightness&&FMath::IsNearlyEqual(Screen->DraftPersonal->Brightness,1.09f),
+            TEXT("audio Defaults preserves drafts in other categories without saving"));
+        Screen->Revert();
+        Screen->SetTab(3); Screen->Revert(); Store->GetEffectiveDisplaySettings(FOV,Brightness,Gamma);
+        Check(!Screen->IsDirty()&&FMath::IsNearlyEqual(Brightness,SavedBrightness),TEXT("calibration Revert restores saved display values"));
         Screen->SetTab(1);
         TArray<UknightSettingRow*> Keys; for(UknightSettingRow* R:Screen->Rows)if(R->GetItem().Type==EKnightSettingControl::Key)Keys.Add(R);
         Check(Keys.Num()>1,TEXT("actual registered Enhanced Input mappings populate controls"));

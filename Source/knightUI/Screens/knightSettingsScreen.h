@@ -79,6 +79,7 @@ protected:
 	virtual void NativeDestruct() override;
 	virtual FReply NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
+	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override;
 
 	virtual void HandleTabChanged() override;
 	virtual void HandleValuesChanged() override;
@@ -203,4 +204,7 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UknightSettingRow>> Rows;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> PrimaryBindingHeader;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SecondaryBindingHeader;
+	void RefreshBindingHeaders();
 };

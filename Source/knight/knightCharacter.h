@@ -277,6 +277,11 @@ protected:
 
 	void Input_AbilityInputTagPressed(FGameplayTag InputTag);
 	void Input_AbilityInputTagReleased(FGameplayTag InputTag);
+	friend class AknightPlayerController;
+	void PulseKeyboardLightAttack();
+	void SetKeyboardChargeInput(bool bHeld, bool bCancel = false);
+	bool bKeyboardChargeInputHeld = false;
+	bool bMappedChargeInputHeld = false;
 
 	void Input_LockOn();
 	void Input_LockOnSwitchLeft();

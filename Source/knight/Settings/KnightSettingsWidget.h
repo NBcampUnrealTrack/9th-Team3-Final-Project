@@ -39,6 +39,7 @@ struct KNIGHT_API FKnightSettingItem
 	/** Rotator: one of Options. Slider: number. Key: FKey name. */
 	UPROPERTY(BlueprintReadOnly, Category="Settings") FString Value;
 	FKey GamepadKey;
+	FKey SecondaryKey;
 	bool bFixedBinding = false;
 	UPROPERTY(BlueprintReadOnly, Category="Settings") float Min = 0.f;
 	UPROPERTY(BlueprintReadOnly, Category="Settings") float Max = 1.f;
@@ -59,6 +60,7 @@ struct KNIGHT_API FKnightSettingSection
 	UPROPERTY(BlueprintReadOnly, Category="Settings") TArray<FKnightSettingItem> Items;
 	/** Optional line under the items. */
 	UPROPERTY(BlueprintReadOnly, Category="Settings") FText Note;
+	bool bShowBindingColumns = false;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FKnightSettingsClosed);
@@ -110,6 +112,7 @@ public:
 	static TSubclassOf<UKnightSettingsWidget> GetSharedWidgetClass();
 
 	void OptionEdited(FName Id, const FString& Value);
+	void EditKeyBinding(FName Id, FKey Key, bool bSecondary);
 	void SetTab(int32 Index);
 	int32 GetCurrentTab() const { return CurrentTab; }
 	static FText GetTabLabel(int32 Index);
@@ -117,6 +120,7 @@ public:
 	static FText GetTabCaption(int32 Index);
 	void GetTabSections(int32 Tab, TArray<FKnightSettingSection>& OutSections) const;
 	int32 GetDirtyCount() const;
+	bool IsCurrentTabDirty() const;
 	bool IsDirty() const;
 
 	void Apply();
@@ -175,7 +179,8 @@ private:
 	void PreviewAudio(const UknightSharedSettings* Settings) const;
 	void PreviewDisplay(const UknightSharedSettings* Settings) const;
 	void EndDisplayPreview() const;
-	void DiscardDraft(bool bRefresh);
+	void DiscardDraft();
+	void RestoreCurrentTab(bool bDefaults);
 	void CloseNow();
 	void CompleteExit();
 	bool bClosing = false;
@@ -207,6 +212,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UknightSharedSettings> DraftPersonal;
 	TMap<FName, FKey> SavedKeys;
 	TMap<FName, FKey> DraftKeys;
+	TMap<FName, FKey> SavedSecondaryKeys;
+	TMap<FName, FKey> DraftSecondaryKeys;
+	FName TapAttackBinding;
+	FName HoldAttackBinding;
 	/** 게임 언어("ko", "en" ...). 적용할 때 바꾸고 GameUserSettings.ini에 저장한다. */
 	FString SavedCulture;
 	FString DraftCulture;

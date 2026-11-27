@@ -14,7 +14,7 @@ class KNIGHT_API UknightInputGlyph : public UUserWidget
 	GENERATED_BODY()
 
 public:
-	void SetShortcut(FKey InKeyboard, FKey InGamepad, bool bInKeyboardLabelOnly = false);
+	void SetShortcut(FKey InKeyboard, FKey InGamepad, bool bInKeyboardLabelOnly = false, FKey InAlternate = FKey());
 	static UWidget* Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font, bool bKeyboardLabelOnly = false);
 
 protected:
@@ -27,6 +27,7 @@ private:
 
 	UPROPERTY(Transient) TObjectPtr<UOverlay> Frame;
 	FKey KeyboardKey;
+	FKey AlternateKeyboardKey;
 	FKey GamepadKey;
 	bool bKeyboardLabelOnly = false;
 };

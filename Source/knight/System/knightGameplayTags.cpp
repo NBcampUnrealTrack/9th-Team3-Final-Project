@@ -17,7 +17,7 @@ namespace knightGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_LockOn_SwitchRight, "InputTag.LockOn.SwitchRight", "Switch to the target point on the right.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Interact, "InputTag.Interact", "Interact with gathering points and raid exits.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_Item_Use, "InputTag.Item.Use", "Use the selected consumable.");
-	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_StanceSwitch, "InputTag.StanceSwitch", "(2026-10-15) Switch between one-handed and two-handed stance (Q).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputTag_StanceSwitch, "InputTag.StanceSwitch", "Switch between one-handed and two-handed stance.");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Attack, "Ability.Attack", "Any attack ability.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Ability_Attack_Charge, "Ability.Attack.Charge", "Charged greatsword attack.");
