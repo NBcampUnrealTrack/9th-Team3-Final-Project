@@ -49,6 +49,8 @@
 #include "Raid/knightRaidSubsystem.h"
 #include "Progression/knightSaveGame.h"
 #include "Progression/knightSaveSubsystem.h"
+#include "Quest/KnightProgressionIds.h"
+#include "Quest/KnightQuestData.h"
 #include "System/knightAssetManager.h"
 #include "TimerManager.h"
 #include "knight.h"
@@ -937,6 +939,83 @@ bool AknightRaidGameMode::CheatKillCurrentBoss()
 		return true;
 	}
 	return false;
+}
+
+bool AknightRaidGameMode::CheatStartHardUltimate(FName QuestId, FText& OutReason)
+{
+	UGameInstance* const GameInstance = GetGameInstance();
+	auto* Flow = GameInstance ? GameInstance->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr;
+	auto* Session = GameInstance ? GameInstance->GetSubsystem<UknightRaidSubsystem>() : nullptr;
+	auto* Saves = GameInstance ? GameInstance->GetSubsystem<UknightSaveSubsystem>() : nullptr;
+	const UKnightQuestCatalog* const Catalog = UKnightQuestSettings::LoadCatalog();
+	const UKnightQuestDefinition* const Quest = Catalog ? Catalog->FindQuest(QuestId) : nullptr;
+	if (!Quest || Quest->Difficulty != EKnightQuestDifficulty::Hard || !Flow || !Session || !Saves)
+	{
+		OutReason = NSLOCTEXT("KnightCheat", "UltimateNoQuest", "어려움 퀘스트 정보를 찾을 수 없습니다.");
+		return false;
+	}
+	const FName StageId = KnightProgressionIds::Stage(Quest->StageId);
+	if (Flow->GetActiveStageId() != StageId)
+	{
+		OutReason = NSLOCTEXT("KnightCheat", "UltimateWrongRaid", "이 번호의 보스 레이드가 아닙니다.");
+		return false;
+	}
+	const auto* State = GetRaidGameState();
+	const auto Phase = State ? State->GetRaidPhase() : EknightRaidPhase::None;
+	if (!HasAuthority() || bRaidResultCommitted || bCompletingBossDefeat || UltimateBoss.IsValid()
+		|| (Phase != EknightRaidPhase::Explore && Phase != EknightRaidPhase::Combat))
+	{
+		OutReason = NSLOCTEXT("KnightCheat", "UltimateBusy", "레이드가 시작된 뒤, 궁극기·정산 중이 아닐 때 쓸 수 있습니다.");
+		return false;
+	}
+	AknightMonsterCharacterBase* Boss = nullptr;
+	for (const auto& Target : TargetMonsters)
+	{
+		if (Target.IsValid() && !Target->IsDead() && IsTargetMonster(Target.Get()))
+		{
+			Boss = Target.Get();
+			break;
+		}
+	}
+	if (!Boss)
+	{
+		OutReason = NSLOCTEXT("KnightCheat", "UltimateNoBoss", "현재 레이드 보스가 없습니다.");
+		return false;
+	}
+
+	// 프로필 없이 레이드를 바로 켰으면 1번 프로필을 고른다. 진행 중인 판이 있으면 프로필을 바꿀 수 없어 먼저 닫는다.
+	if (!Saves->HasSelectedSlot())
+	{
+		Session->EndRun();
+		if (!Saves->SelectFixedSlot(1))
+		{
+			Session->BeginRun(StageId);
+			OutReason = NSLOCTEXT("KnightCheat", "UltimateNoProfile", "1번 프로필을 고를 수 없습니다.");
+			return false;
+		}
+	}
+	// 보상과 함께 저장되는 치트 사용 표시(monsterkill과 같음).
+	Saves->GetSaveGame()->bCheatsUsed = true;
+	if (IsBossEncounterPending())
+	{
+		StopEntrance();
+		bEntranceConsumed = true;
+	}
+	// 지금 판을 어려움 퀘스트 출격 판으로 바꾼다(로비에서 출격할 때와 같은 내용).
+	Session->BeginRun(StageId, Quest->QuestId, Quest->BossId, EKnightQuestDifficulty::Hard, Saves->GetActiveSlotId());
+
+	// 체력 0에서 게임 모드가 원래 하는 처리로 최후 궁극기를 시작한다.
+	UAbilitySystemComponent* const ASC = Boss->GetAbilitySystemComponent();
+	const FGameplayAttribute Health = UknightCoreAttributeSet::GetHealthAttribute();
+	const float PreviousHealth = ASC->GetNumericAttributeBase(Health);
+	ASC->SetNumericAttributeBase(Health, 0.f);
+	if (!TryHandleBossLethalDamage(Boss))
+	{
+		ASC->SetNumericAttributeBase(Health, PreviousHealth);
+		OutReason = NSLOCTEXT("KnightCheat", "UltimateRejected", "최후 궁극기를 시작하지 못했습니다.");
+		return false;
+	}
+	return true;
 }
 #endif
 

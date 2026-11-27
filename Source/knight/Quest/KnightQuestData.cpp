@@ -50,9 +50,9 @@ bool UKnightQuestDefinition::HasValidConfiguration(FText& OutReason) const
 			}
 			SocketIds.Add(Socket->GetPrimaryAssetId());
 		}
-		if (SocketIds.Num() < 2)
+		if (SocketIds.Num() != 2)
 		{
-			OutReason = LOCTEXT("MissingHardSockets", "어려움 소켓 보상을 2종 이상 지정하세요.");
+			OutReason = LOCTEXT("InvalidHardSocketCount", "어려움 소켓 보상을 정확히 2종 지정하세요.");
 			return false;
 		}
 	}

@@ -477,6 +477,91 @@ namespace knightMonsterCheats
 	}
 }
 
+	// knight.Monster.FinalUltimatePreview: 어려움 퀘스트 없이 최후 궁극기를 바로 시작해 연출을 본다(개발용).
+	// 몬스터의 미리보기 진입점(ArmFinalUltimateForPreview → 체력 0 → StartFinalUltimatePreview)을 쓴다.
+	// 발동 카메라·정산은 어려움 퀘스트 흐름이 아니라 빠질 수 있다. 궁극기 패턴(고리·바닥 불·예고 등) 확인용.
+	static void FinalUltimatePreviewCommand(const TArray<FString>& Args, UWorld* World)
+	{
+		TArray<AknightMonsterCharacterBase*> Monsters;
+		GatherTargets(World, Args, Monsters);
+		if (Monsters.IsEmpty())
+		{
+			UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimatePreview: no live target"));
+			return;
+		}
+		for (AknightMonsterCharacterBase* const Monster : Monsters)
+		{
+			UAbilitySystemComponent* const ASC = Monster->GetAbilitySystemComponent();
+			const TSubclassOf<UGameplayAbility> Class = ASC ? FindFinalUltimateClass(*Monster) : nullptr;
+			if (!Class || !Monster->HasAuthority())
+			{
+				UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimatePreview: %s has no final ultimate"), *Monster->GetName());
+				continue;
+			}
+			if (!ASC->FindAbilitySpecFromClass(Class))
+			{
+				ASC->GiveAbility(FGameplayAbilitySpec(Class, 1));
+			}
+			if (!Monster->ArmFinalUltimateForPreview())
+			{
+				UE_LOG(LogknightDev, Warning, TEXT("knight.Monster.FinalUltimatePreview: %s is already %s"),
+					*Monster->GetName(), *UEnum::GetValueAsString(Monster->GetFinalUltimatePhase()));
+				continue;
+			}
+			// 체력 0 → 준비(Preparing), 그다음 바로 궁극기 시작(Active).
+			ApplyAttributeDelta(ASC, UknightCoreAttributeSet::GetDamageAttribute(),
+				GetAttribute(ASC, UknightCoreAttributeSet::GetHealthAttribute()) + 1.f, GetPlayerPawn(World));
+			const bool bStarted = Monster->StartFinalUltimatePreview();
+			UE_LOG(LogknightDev, Display, TEXT("knight.Monster.FinalUltimatePreview: %s started=%d phase=%s"), *Monster->GetName(),
+				bStarted ? 1 : 0, *UEnum::GetValueAsString(Monster->GetFinalUltimatePhase()));
+		}
+	}
+
+	// knight.Monster.FinalUltimateStab: 미리보기로 시작한 잔열 노심 폭주에 플레이어 찌르기를 바로 확정한다(개발용).
+	// 미리보기는 어려움 퀘스트 흐름이 아니라 상호작용 요청을 게임 모드가 받지 않으므로, 능력의 ConfirmCoreStab을 직접 부른다.
+	// 거리(CoreReach)·단계(노심 노출) 조건은 능력이 그대로 검사한다. 1·2회차는 밀어내기, 3회차는 처형 시작.
+	// 처형이 시작된 뒤 한 번 더 부르면 식음 연출만 미리 본다. 처형 끝내기(CompleteFinalExecution)는 게임 모드만 부를 수 있어서,
+	// 능력이 처형 끝(Finished) 알림을 받은 것처럼 식음 연출 함수를 직접 부른다. 보스는 죽지 않고 처형 중 상태로 남는다.
+	static void FinalUltimateStabCommand(const TArray<FString>& Args, UWorld* World)
+	{
+		APawn* const Player = Cast<APawn>(GetPlayerPawn(World));
+		for (TActorIterator<AknightMonsterCharacterBase> It(World); It; ++It)
+		{
+			const bool bExecuting = It->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing;
+			UAbilitySystemComponent* const ASC = It->GetAbilitySystemComponent();
+			if (!ASC)
+			{
+				continue;
+			}
+			for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+			{
+				for (UGameplayAbility* const Instance : Spec.GetAbilityInstances())
+				{
+					if (UknightGameplayAbility_JanyeolCoreOverload* const Core = Cast<UknightGameplayAbility_JanyeolCoreOverload>(Instance))
+					{
+						UFunction* const CoolPreview = bExecuting ? Core->FindFunction(TEXT("HandleFinalUltimateChanged")) : nullptr;
+						if (CoolPreview)
+						{
+							struct FParams
+							{
+								AknightMonsterCharacterBase* Monster;
+								EknightFinalUltimatePhase Phase;
+								int32 Round;
+							} Params{ *It, EknightFinalUltimatePhase::Finished, Core->RoundCount };
+							Core->ProcessEvent(CoolPreview, &Params);
+							UE_LOG(LogknightDev, Display, TEXT("knight.Monster.FinalUltimateStab: %s cooling preview"), *It->GetName());
+						}
+						else if (Core->IsActive())
+						{
+							const bool bOk = Core->ConfirmCoreStab(Player, Core->Round);
+							UE_LOG(LogknightDev, Display, TEXT("knight.Monster.FinalUltimateStab: %s round %d -> %d"), *It->GetName(), Core->Round, bOk ? 1 : 0);
+						}
+					}
+				}
+			}
+		}
+	}
+
 	// knight.Monster.Enrage / Exhaust / PoiseBreak
 
 	static void EnrageCommand(const TArray<FString>& Args, UWorld* World)
@@ -974,6 +1059,12 @@ namespace knightMonsterCheats
 	static FAutoConsoleCommandWithWorldAndArgs FinalUltimateCmd(TEXT("knight.Monster.FinalUltimate"),
 		TEXT("knight.Monster.FinalUltimate [all|ActorName]. Gives the boss its final ultimate if missing, arms it and drops Health to 0, as on Hard."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&FinalUltimateCommand), ECVF_Cheat);
+	static FAutoConsoleCommandWithWorldAndArgs FinalUltimatePreviewCmd(TEXT("knight.Monster.FinalUltimatePreview"),
+		TEXT("knight.Monster.FinalUltimatePreview [all]. Starts the boss final ultimate right away without a Hard quest, for checking its patterns."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&FinalUltimatePreviewCommand), ECVF_Cheat);
+	static FAutoConsoleCommandWithWorldAndArgs FinalUltimateStabCmd(TEXT("knight.Monster.FinalUltimateStab"),
+		TEXT("knight.Monster.FinalUltimateStab. Confirms the player's core stab on an active Janyeol core overload started by FinalUltimatePreview (range and stage are still checked)."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&FinalUltimateStabCommand), ECVF_Cheat);
 	static FAutoConsoleCommandWithWorldAndArgs EnrageCmd(TEXT("knight.Monster.Enrage"),
 		TEXT("Fills the target monster's Rage, which applies its EnrageEffect."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&EnrageCommand), ECVF_Cheat);

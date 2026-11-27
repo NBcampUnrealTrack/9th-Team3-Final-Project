@@ -231,6 +231,30 @@ bool UKnightCheatSubsystem::ExecuteCommand(const FString& Command, FText& OutFee
 			: LOCTEXT("MonsterKillUnavailable", "현재 처치할 레이드 보스가 없습니다.");
 		return bKilled;
 	}
+	// stateult 01/02/03: 잔열·잔향·흑관 레이드에서 어려움 최후 궁극기를 실제 경로(상호작용·처형 컷·결과·로비 복귀)로 바로 본다.
+	if (Words.Num() == 2 && Words[0] == TEXT("stateult"))
+	{
+		static const TMap<FString, FName> UltimateQuests = {
+			{ TEXT("01"), TEXT("Quest_Janyeol_Hard") },
+			{ TEXT("02"), TEXT("Quest_Janhyang_Hard") },
+			{ TEXT("03"), TEXT("Quest_Heukgwan_Hard") },
+		};
+		const FName* const QuestId = UltimateQuests.Find(Words[1]);
+		auto* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
+		if (!QuestId)
+		{
+			OutFeedback = LOCTEXT("UltimateNumber", "stateult 01(잔열) / 02(잔향) / 03(흑관)");
+			return false;
+		}
+		if (!Raid)
+		{
+			OutFeedback = LOCTEXT("UltimateNoRaid", "레이드에서만 쓸 수 있습니다.");
+			return false;
+		}
+		const bool bStarted = Raid->CheatStartHardUltimate(*QuestId, OutFeedback);
+		if (bStarted) OutFeedback = LOCTEXT("UltimateStarted", "어려움 최후 궁극기를 시작합니다.");
+		return bStarted;
+	}
 	if (Normalized != TEXT("show me the money") && Normalized != TEXT("power overwhelming"))
 	{
 		OutFeedback = LOCTEXT("UnknownCommand", "알 수 없는 명령입니다.");
@@ -273,7 +297,8 @@ void UKnightCheatSubsystem::SubmitCurrentText()
 	bSubmitting = true;
 	FText Feedback;
 	const bool bSuccess = ExecuteCommand(Overlay->GetCommandText(), Feedback);
-	if (bSuccess) Overlay->SetCommandText(FText::GetEmpty());
+	// 명령이 프로필을 바꾸면(stateult가 1번 프로필 자동 선택) 창이 이미 닫혀 있다.
+	if (bSuccess && IsOverlayOpen()) Overlay->SetCommandText(FText::GetEmpty());
 	DisplayFeedback(Feedback);
 	bSubmitting = false;
 }

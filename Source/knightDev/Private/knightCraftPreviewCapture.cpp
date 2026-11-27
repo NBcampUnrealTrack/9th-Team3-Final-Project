@@ -47,6 +47,7 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 	TMap<FGameplayTag, FPrimaryAssetId> OriginalEquipment;
 	TMap<FPrimaryAssetId, int32> OriginalItems;
 	bool bDirectionsOnly = false;
+	bool bPairsOnly = false;
 	int32 DirectionCase = 0, DirectionPhase = 0;
 	FVector SurfaceLocal;
 	FVector OtherArmSurfaceLocal;
@@ -155,6 +156,7 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 	bool Finish()
 	{
 		FFileHelper::SaveStringToFile(Report, *(Out / (Failures ? TEXT("FAILED.txt") : TEXT("PASSED.txt"))));
+		if (bPairsOnly) return false;
 		FPlatformMisc::RequestExit(false); return false;
 	}
 	void Move(FVector2D Position, bool Held)
@@ -219,6 +221,16 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 					for (const UKnightMaintenanceEntryWidget* Entry : UI->Entries)
 						if (const auto* Part = Entry->GetPart()) Parts.AddUnique(Part);
 				}
+				if (bPairsOnly)
+				{
+					Parts.RemoveAll([](const UknightPartItemDefinition* Part)
+					{
+						const FString Name = Part->GetName();
+						return !((Name.Contains(TEXT("Janyeol")) || Name.Contains(TEXT("Janhyang")))
+							&& (Name.EndsWith(TEXT("ArmsB")) || Name.EndsWith(TEXT("LegsB"))));
+					});
+					if (!Check(Parts.Num() == 4, TEXT("all four paired B recipes are present"))) return Finish();
+				}
 				Report += FString::Printf(TEXT("Actual crafting rows: %d\n"), Parts.Num());
 			}
 			if (!Check(Preview && !Parts.IsEmpty(), TEXT("real crafting screen creates runtime preview"))) return Finish();
@@ -238,6 +250,8 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 			const auto* Expected = ExpectedRef.Get();
 			Report += Part->GetPrimaryAssetId().ToString() + TEXT(" => ") + GetPathNameSafe(Expected) + TEXT("\n");
 			Check(Preview->SelectedPart == Part, TEXT("selected recipe identity reaches preview"));
+			if (bPairsOnly && !Check(!ExpectedRef.IsNull() && ExpectedRef.ToString().Contains(TEXT("SM_CraftPreview_")),
+				TEXT("B recipe uses an authored pair snapshot"))) return Finish();
 			if (UI->SelectedRecipe && !UI->SelectedRecipe->RequiredCompletedQuestId.IsNone())
 				Check(UI->Btn_Execute->GetLocked(), TEXT("uncleared quest remains craft-locked with details visible"));
 			if (!ExpectedRef.IsNull())
@@ -270,6 +284,7 @@ struct FKnightCraftPreviewCapture : TSharedFromThis<FKnightCraftPreviewCapture>
 			else Check((!Preview->Model || !Preview->Model->GetStaticMesh()) && Preview->EmptyText->IsVisible() && !Preview->Image->IsVisible(), TEXT("missing static mesh clears model and displays no-preview label"));
 			Capture(Part->GetName() + TEXT(".png"));
 			if (++PartIndex < Parts.Num()) { Step = 3; Next = Now + .12; return true; }
+			if (bPairsOnly) { Step = 17; Next = Now + .4; return true; }
 			break;
 		}
 		case 5:
@@ -353,6 +368,7 @@ static FAutoConsoleCommandWithWorldAndArgs CraftPreviewCaptureCommand(
 			|| !UserDir.Contains(TEXT("CraftPreviewTest")) || !FPaths::ProjectSavedDir().Contains(TEXT("CraftPreviewTest"))) return;
 		auto Run = MakeShared<FKnightCraftPreviewCapture>(); Run->Instance = World->GetGameInstance(); Run->Out = Args[0];
 		Run->bDirectionsOnly = Args.Num() == 2 && Args[1] == TEXT("Directions");
+		Run->bPairsOnly = Args.Num() == 2 && Args[1] == TEXT("Pairs");
 		Run->Deadline = FPlatformTime::Seconds() + 300; Run->Next = FPlatformTime::Seconds() + 5;
 		IFileManager::Get().MakeDirectory(*Run->Out, true);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Run](float DT) { return Run->Tick(DT); }));

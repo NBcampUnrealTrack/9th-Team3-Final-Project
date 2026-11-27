@@ -547,6 +547,18 @@ FReply UKnightMainMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry
 	if (CurrentPage == EKnightMainMenuPage::Stage && !IsTravelPending())
 	{
 		const FKey Key = InKeyEvent.GetKey();
+		if (QuestWidget && KnightMenuHints::SocketRewardDetails.Matches(Key))
+		{
+			if (InKeyEvent.IsRepeat()) return FReply::Handled();
+			if (QuestWidget->HasSocketRewardFocus())
+			{
+				FocusCurrentPage();
+				return FReply::Handled();
+			}
+			if (QuestWidget->FocusSocketRewards()) return FReply::Handled();
+		}
+		if (QuestWidget && QuestWidget->HasSocketRewardFocus())
+			return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 		if (Key == EKeys::Left || Key == EKeys::A || Key == EKeys::Right || Key == EKeys::D || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right)
 		{
 			CycleStage(Key == EKeys::Left || Key == EKeys::A || Key == EKeys::Gamepad_DPad_Left ? -1 : 1);
@@ -571,6 +583,7 @@ FNavigationReply UKnightMainMenuWidget::NativeOnNavigation(const FGeometry& Geom
 	if (IsOperationMapTransitionActive()) return FNavigationReply::Stop();
     if (CurrentPage == EKnightMainMenuPage::Stage && !IsTravelPending() && Map_Stages)
     {
+        if (QuestWidget && QuestWidget->HasSocketRewardFocus()) return DefaultReply;
         const auto Direction = Event.GetNavigationType();
         if (Direction == EUINavigation::Left || Direction == EUINavigation::Right)
         { CycleStage(Direction == EUINavigation::Left ? -1 : 1); return FNavigationReply::Stop(); }

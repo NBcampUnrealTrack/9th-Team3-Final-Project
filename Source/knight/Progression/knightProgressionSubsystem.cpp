@@ -497,19 +497,11 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 			}
 			if (Quest->Difficulty == EKnightQuestDifficulty::Hard)
 			{
-				// 이 퀘스트의 소켓 목록(위에서 검사함) 중 아직 한 개도 없는 소켓만 후보로, 하나를 같은 확률로 준다.
-				// 같은 소켓은 두 번 나오지 않고, 목록을 다 가지면 소켓을 주지 않는다. 다른 퀘스트의 소켓으로 넘어가지 않는다.
-				TArray<const UknightSocketItemDefinition*, TInlineAllocator<4>> Missing;
-				for (const UknightSocketItemDefinition* Socket : Quest->HardSocketRewardPool)
-				{
-					if (Save->ItemCounts.FindRef(Socket->GetPrimaryAssetId()) <= 0) Missing.Add(Socket);
-				}
-				if (!Missing.IsEmpty())
-				{
-					const UknightSocketItemDefinition* Socket = Missing[FMath::RandHelper(Missing.Num())];
-					if (!AddPlannedItem(Socket, 1)) return;
-					ClearEarned.Emplace(Socket, 1);
-				}
+				// The validated quest pool is also the pool shown in the quest details. Ownership does not change its odds.
+				const auto& Pool = Quest->HardSocketRewardPool;
+				const UknightSocketItemDefinition* Socket = Pool[FMath::RandHelper(Pool.Num())];
+				if (!AddPlannedItem(Socket, 1)) return;
+				ClearEarned.Emplace(Socket, 1);
 			}
 		}
 		else
