@@ -314,7 +314,12 @@ private:
 	void ClearInvulnerableLater();
 
 	const FknightFinalExecutionProfile& SelectExecutionProfile(const AknightMonsterCharacterBase& Monster, FName& OutProfileName) const;
+	bool IsPlayerTwoHanded(const APawn& Player) const;
+	void EnsureWeaponInHand(APawn& Player) const;
 	UAnimMontage* SelectStanceMontage(const APawn& Player, UAnimMontage* Montage2H, UAnimMontage* Montage1H) const;
+	void AlignPlayerToStrikeSurface(AknightMonsterCharacterBase& Monster, APawn& Player, bool bCoreStab);
+	void UpdateExecutionWarpTarget(APawn& Player, const FVector& TargetLocation, const FRotator& TargetRotation) const;
+	void ClearExecutionWarpTarget(APawn* Player) const;
 	void SpawnImpactFX(const AknightMonsterCharacterBase& Monster, const APawn& Player, UNiagaraSystem* Effect, float Scale,
 		UNiagaraSystem* SecondaryEffect, float SecondaryScale, bool bOnPlayer, USoundBase* Sound) const;
 	void PlayCameraFlash(const APawn& Player, float Alpha, float Duration) const;
@@ -344,6 +349,9 @@ private:
 	int32 ActiveCutIndex = INDEX_NONE;
 	int32 ActiveMotionStepIndex = INDEX_NONE;
 	TArray<bool> TriggeredImpactFlags;
+	FVector StrikeSurfacePoint = FVector::ZeroVector;
+	FVector StrikeStandLocation = FVector::ZeroVector;
+	bool bHasStrikeSurface = false;
 
 	FTimerHandle ImpactTimer;
 	FTimerHandle SequenceTimer;
