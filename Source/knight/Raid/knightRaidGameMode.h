@@ -67,6 +67,13 @@ public:
 #if !UE_BUILD_SHIPPING
 	/** Defeats one current raid boss through its regular death handler. */
 	bool CheatKillCurrentBoss();
+	/**
+	 * 개발용(치트창 stateult): 지금 레이드를 QuestId(어려움 퀘스트)의 출격 판으로 바꾸고 보스 체력을 0으로 만들어,
+	 * 로비에서 출격한 것과 같은 실제 경로로 최후 궁극기를 시작한다(상호작용 찌르기·처형 컷·사망·결과·로비 복귀까지).
+	 * 선택된 프로필이 없으면 1번 프로필을 고르고, 보상은 그 프로필에 치트 사용 표시와 함께 저장된다.
+	 * 퀘스트의 스테이지가 지금 레이드와 다르거나, 이미 궁극기·정산 중이면 OutReason을 채우고 false.
+	 */
+	bool CheatStartHardUltimate(FName QuestId, FText& OutReason);
 #endif
 
 	/** Gives up the raid (pause menu "return to base"). */
