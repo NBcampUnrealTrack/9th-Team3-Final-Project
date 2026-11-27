@@ -11,8 +11,10 @@
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "ContentStreaming.h"
 #include "Engine/AssetManager.h"
+#include "Engine/SkyLight.h"
 #include "Engine/StreamableManager.h"
 #include "Kismet/GameplayStatics.h"
 #include "PipelineStateCache.h"
@@ -97,6 +99,8 @@ void AknightRaidGameMode::StartPlay()
 			RaidState->SetRaidDefinition(RaidDefinition);
 		}
 		// Release the raid loading gate without starting an encounter or its clock.
+		RecaptureSceneSkyLights();
+		GetWorldTimerManager().SetTimer(SkyLightRecaptureTimer, this, &ThisClass::RecaptureSceneSkyLights, 0.8f, false);
 		SetPhase(EknightRaidPhase::Explore);
 		return;
 	}
@@ -239,8 +243,39 @@ bool AknightRaidGameMode::TickLoadingHold(float DeltaTime)
 	return false;
 }
 
+void AknightRaidGameMode::RecaptureSceneSkyLights()
+{
+	UWorld* const World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+
+	// 패키지 빌드에서는 첫 프레임 캡처가 PSO 프리캐시·스트리밍 완료 전에 끝나면 재시도하지 않으므로
+	// 비실시간 캡처형 스카이라이트를 로딩 준비 완료 후 다시 캡처한다.
+	int32 RecapturedCount = 0;
+	for (TActorIterator<ASkyLight> It(World); It; ++It)
+	{
+		USkyLightComponent* const SkyComp = It->GetLightComponent();
+		if (SkyComp && SkyComp->bAffectsWorld && SkyComp->IsVisible()
+			&& SkyComp->SourceType == SLS_CapturedScene && !SkyComp->IsRealTimeCaptureEnabled())
+		{
+			SkyComp->RecaptureSky();
+			++RecapturedCount;
+		}
+	}
+	if (RecapturedCount > 0)
+	{
+		USkyLightComponent::UpdateSkyCaptureContents(World);
+		UE_LOG(Logknight, Log, TEXT("%s: recaptured %d scene sky light(s) after loading readiness."),
+			*GetNameSafe(this), RecapturedCount);
+	}
+}
+
 void AknightRaidGameMode::BeginDeploy()
 {
+	RecaptureSceneSkyLights();
+	GetWorldTimerManager().SetTimer(SkyLightRecaptureTimer, this, &ThisClass::RecaptureSceneSkyLights, 0.8f, false);
 	if (IsBossEncounterPending())
 	{
 		const auto& Intro = *RaidDefinition->Entrance;
@@ -799,6 +834,7 @@ void AknightRaidGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		FTSTicker::GetCoreTicker().RemoveTicker(LoadingHoldTicker);
 		LoadingHoldTicker.Reset();
 	}
+	GetWorldTimerManager().ClearTimer(SkyLightRecaptureTimer);
 	if (bPausedForLoading)
 	{
 		bPausedForLoading = false;
