@@ -40,7 +40,7 @@ enum class EknightCrystalState : uint8
 	Contaminated,
 	/** 폭발 예고(PrimeTime). 이 동안은 더 맞지 않는다. */
 	Priming,
-	/** 터져서 사라짐. 오염시킨 몬스터가 분노에서 풀려 일반 상태가 되면 RestoreDelay 뒤 Normal로 돌아온다. */
+	/** 파괴되어 엄폐와 충돌이 사라진 상태. */
 	Broken
 };
 
@@ -641,7 +641,7 @@ public:
 	/** 연결 중에는 오염 만료와 투척 수명만 유예한다. 이미 시작된 폭발 예고는 계속된다. */
 	void SetAbsorptionHeld(bool bHeld);
 
-	/** 방출 성공 후 남은 바위를 정리하고, 맵 배치 바위의 복구를 예약한다. */
+	/** 방출 성공 후 남은 바위를 정리한다. 자동 복구가 켜진 배치 바위만 다시 솟는다. */
 	void ResetAfterCrystalAbsorb(AknightMonsterCharacterBase& Monster, float EnragedRestoreDelay);
 
 	/** 날아온 바위에 맞았다. 오염된(폭발 예고 중 포함) 바위는 바로 터지고, 일반 바위는 피해 없이 부서진다. */
@@ -657,7 +657,7 @@ public:
 
 	/**
 	 * 몬스터가 거둬 간다(흑관 결정 거두기). 터지지 않은 결정(Normal, Contaminated)만 폭발 없이 사라지고, 터진 결정처럼 오염시킨 몬스터가
-	 * 일반 상태로 돌아오면 복구된다. 씨앗은 사라진다. 거뒀으면 true.
+	 * 일반 상태로 돌아오면 자동 복구 설정을 따른다. 씨앗은 사라진다. 거뒀으면 true.
 	 */
 	bool Absorb();
 
@@ -720,9 +720,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(ClampMin=0, Units="s"))
 	float PrimeTime = 2.f;
 
-	/** 오염시킨 몬스터가 일반 상태로 돌아온 뒤 터진 결정이 다시 솟기까지. */
+	/** 배치 바위의 자동 복구 지연. 0이면 분노 해제와 결정 거두기 방출 후에도 파괴 상태를 유지한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(ClampMin=0, Units="s"))
-	float RestoreDelay = 3.f;
+	float RestoreDelay = 0.f;
 
 	/** 이 태그를 가진 플레이어 어빌리티로 맞아야 터진다(강공격 콤보). 차지 강공격(knightGameplayAbility_HeavyAttack)도 터뜨린다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(Categories="Ability"))
@@ -943,13 +943,13 @@ private:
 	TObjectPtr<UAudioComponent> HumAudio;
 	void HandleEffectApplied(UAbilitySystemComponent* Target, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle);
 	bool IsDetonatingHit(const FGameplayEffectSpec& Spec) const;
-	enum class EExplosionCause : uint8 { Triggered, ContaminationExpired };
+	enum class EExplosionCause : uint8 { PlayerTriggered, ThrownRock, ContaminationExpired };
 	void StartPrime(EExplosionCause Cause);
 	void OnContaminationExpired();
 	void OnThrownLifeExpired();
 	void Explode();
 	void HitMonsters();
-	EExplosionCause ExplosionCause = EExplosionCause::Triggered;
+	EExplosionCause ExplosionCause = EExplosionCause::PlayerTriggered;
 	void SetContaminationSource(AknightMonsterCharacterBase* InSource);
 	void PauseAbsorptionTimers();
 	bool IsSourceEnraged() const;

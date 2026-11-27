@@ -1090,6 +1090,8 @@ namespace knightRecipe
 				WingNode->Clearance = Recipe.HoverWingClearance;
 				WingNode->TailRootBone.BoneName = Recipe.HoverTailRootBone;
 				WingNode->TailTipBone.BoneName = Recipe.HoverTailTipBone;
+				WingNode->TailTipOffset = Recipe.HoverTailTipOffset;
+				WingNode->TailTipClearance = Recipe.HoverTailTipClearance;
 				WingNode->TailClearance = Recipe.HoverTailClearance;
 			}
 		}

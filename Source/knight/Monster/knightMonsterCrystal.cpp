@@ -421,7 +421,7 @@ void AknightMonsterCrystal::OnThrownLifeExpired()
 
 void AknightMonsterCrystal::StartPrime()
 {
-	StartPrime(EExplosionCause::Triggered);
+	StartPrime(EExplosionCause::PlayerTriggered);
 }
 
 void AknightMonsterCrystal::StartPrime(EExplosionCause Cause)
@@ -1257,7 +1257,7 @@ void AknightMonsterCrystal::ShatterByThrownRock()
 	case EknightCrystalState::Contaminated:
 		// 예고 없이 바로 터진다(무거운 공격으로 터뜨릴 때와 같은 폭발).
 		GetWorldTimerManager().ClearTimer(StateTimer);
-		ExplosionCause = EExplosionCause::Triggered;
+		ExplosionCause = EExplosionCause::ThrownRock;
 		SetState(EknightCrystalState::Priming);
 		Explode();
 		break;
@@ -2423,7 +2423,7 @@ void AknightMonsterCrystal::Crumble()
 	UE_LOG(LogknightAI, Log, TEXT("%s: crumbled."), *GetName());
 	if (!bThrown)
 	{
-		// 맵에 놓인 바위는 지우지 않는다. 터진 바위처럼 오염시킨 몬스터가 분노 중이 아니면 잠시 뒤 다시 솟아오른다.
+		// 배치 바위는 액터를 유지하고 자동 복구 설정을 따른다.
 		TryScheduleRestore();
 		return;
 	}
@@ -3166,7 +3166,7 @@ void AknightMonsterCrystal::Explode()
 	{
 		return;
 	}
-	const bool bHitsMonsters = ExplosionCause == EExplosionCause::Triggered;
+	const bool bHitsMonsters = ExplosionCause != EExplosionCause::ContaminationExpired;
 	FinishRegrow();
 	const FVector Center = GetActorLocation();
 	SpawnChunks(Center);
@@ -3238,12 +3238,17 @@ void AknightMonsterCrystal::HitMonsters()
 				return Absorb && Absorb->IsVulnerableToCrystalExplosion();
 			});
 		const bool bInstantBreak = !bInstantBreakEnrageOnlyWhenAbsorbing || bAbsorbing;
+		const UAnimMontage* const PreviousMontage = Monster->GetCurrentMontage();
 		const bool bBroke = bInstantBreak && Monster->BreakEnrage();
 		if (!bInstantBreak)
 		{
 			Monster->ApplyCrystalExplosionPoiseDamage(MonsterPoiseDamageRatio, this);
 		}
 		Monster->ApplyNearestPartDamage(Center, MonsterPartDamage, this);
+		if (ExplosionCause == EExplosionCause::PlayerTriggered)
+		{
+			Monster->PlayCrystalExplosionFeedback(Center, bBroke, PreviousMontage);
+		}
 		UE_LOG(LogknightAI, Log, TEXT("%s: %s caught in crystal explosion (%.0f cm, absorbing %d, instant rage break %d)."),
 			*GetName(), *Monster->GetName(), Distance, bAbsorbing, bBroke);
 	}
@@ -3266,7 +3271,7 @@ bool AknightMonsterCrystal::IsSourceEnraged() const
 
 void AknightMonsterCrystal::TryScheduleRestore()
 {
-	if (bThrown || bCollapseAbsorbed || CollapseBlocksLeft != INDEX_NONE || State != EknightCrystalState::Broken)
+	if (RestoreDelay <= 0.f || bThrown || bCollapseAbsorbed || CollapseBlocksLeft != INDEX_NONE || State != EknightCrystalState::Broken)
 	{
 		return;
 	}

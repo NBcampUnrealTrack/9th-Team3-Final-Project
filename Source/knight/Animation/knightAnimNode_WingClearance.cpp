@@ -77,6 +77,35 @@ void FAnimNode_knightWingClearance::PreUpdate(const UAnimInstance* InAnimInstanc
 	GroundCS = (GroundZ - Mesh->GetComponentLocation().Z - HoverDelta) * WorldToComponent;
 	ForwardCS = Mesh->GetComponentTransform().InverseTransformVectorNoScale(Character->GetActorForwardVector());
 	const UWorld* const World = Mesh->GetWorld();
+	TailGroundCS = GroundCS;
+	if (World && !TailTipOffset.IsNearlyZero() && Mesh->GetBoneIndex(TailTipBone.BoneName) != INDEX_NONE)
+	{
+		// WindLeap은 포즈가 나온 뒤 타이머로 메시만 내린다. 갱신 사이의 정지 프레임도 있어
+		// 캡슐에 대한 실제 메시 하강량을 최근 두 프레임에서 구한다.
+		if (TailSampleFrame != GFrameCounter)
+		{
+			const double Height = Mesh->GetComponentLocation().Z - Capsule->GetComponentLocation().Z;
+			const double Delta = Height - PreviousMeshHeight.Get(Height);
+			TailMeshDelta = FMath::Min3(0.0, Delta, PreviousMeshDelta);
+			PreviousMeshHeight = Height;
+			PreviousMeshDelta = Delta;
+			TailSampleFrame = GFrameCounter;
+		}
+		TailGroundCS += (HoverDelta - TailMeshDelta) * WorldToComponent;
+		TailTipFloorCS = FPlane(FVector(0, 0, TailGroundCS), FVector::UpVector);
+		const FVector Tip = Mesh->GetSocketTransform(TailTipBone.BoneName).TransformPosition(TailTipOffset);
+		const FVector Center(Tip.X, Tip.Y, GroundZ);
+		const FVector Reach(0, 0, Capsule->GetScaledCapsuleHalfHeight() * 2.0);
+		FHitResult Hit;
+		if (World->LineTraceSingleByObjectType(Hit, Center + Reach, Center - Reach, FCollisionObjectQueryParams(ECC_WorldStatic),
+			FCollisionQueryParams(SCENE_QUERY_STAT(knightTailTipGround), false, Character)) && Hit.ImpactNormal.Z > 0.7)
+		{
+			const FTransform& MeshTransform = Mesh->GetComponentTransform();
+			const FVector Floor = MeshTransform.InverseTransformPosition(Hit.ImpactPoint - FVector(0, 0, TailMeshDelta));
+			const FVector Normal = MeshTransform.InverseTransformVectorNoScale(Hit.ImpactNormal).GetSafeNormal();
+			TailTipFloorCS = FPlane(Floor, Normal);
+		}
+	}
 	FindObstacles(*Mesh, *Character, World ? World->GetDeltaSeconds() : 0.f);
 }
 
@@ -519,40 +548,48 @@ void FAnimNode_knightWingClearance::LiftTail(FComponentSpacePoseContext& Output,
 	{
 		Transforms.Add(Output.Pose.GetComponentSpaceTransform(Index));
 	}
+	if (!TailTipOffset.IsNearlyZero())
+	{
+		const FVector Tip = Transforms.Last().TransformPosition(TailTipOffset);
+		Transforms.Emplace(Tip);
+	}
 
-	const double MinZ = GroundCS + TailClearance * WorldToComponent;
+	const double MinZ = TailGroundCS + TailClearance * WorldToComponent;
 	int32 FirstLifted = INDEX_NONE;
-	for (int32 i = 0; i + 1 < Chain.Num(); ++i)
+	for (int32 i = 0; i + 1 < Transforms.Num(); ++i)
 	{
 		const FVector Pivot = Transforms[i].GetLocation();
 		const FVector Offset = Transforms[i + 1].GetLocation() - Pivot;
-		const double Target = MinZ - Pivot.Z;
-		if (Offset.Z >= Target)
+		const bool bSurfaceTip = i + 1 == Chain.Num();
+		const FVector Up = bSurfaceTip ? TailTipFloorCS.GetNormal() : FVector::UpVector;
+		const double Target = bSurfaceTip ? TailTipClearance * WorldToComponent - TailTipFloorCS.PlaneDot(Pivot) : MinZ - Pivot.Z;
+		if (FVector::DotProduct(Offset, Up) >= Target)
 		{
 			continue;
 		}
 		// 다음 뼈가 뻗은 수평 방향으로 세운다. 바로 아래로 늘어졌으면 앞 뼈에서 이 뼈로 오는 방향(꼬리 뒤쪽)으로 세운다.
-		FVector Horizontal(Offset.X, Offset.Y, 0.0);
+		FVector Horizontal = FVector::VectorPlaneProject(Offset, Up);
 		if (Horizontal.IsNearlyZero() && i > 0)
 		{
 			const FVector Back = Pivot - Transforms[i - 1].GetLocation();
-			Horizontal = FVector(Back.X, Back.Y, 0.0);
+			Horizontal = FVector::VectorPlaneProject(Back, Up);
 		}
-		const FVector Axis = FVector::CrossProduct(Horizontal, FVector::UpVector).GetSafeNormal();
+		const FVector Axis = FVector::CrossProduct(Horizontal, Up).GetSafeNormal();
 		if (Axis.IsNearlyZero())
 		{
 			continue;
 		}
-		// 축에 수직인 성분 U만 돈다: Z(a) = U.Z cos a + W.Z sin a = R cos(a - Phi). 다음 뼈가 Target에 닿는 가장 작은 각도를 쓴다.
-		// 위 축이면 W.Z >= 0이라 Phi는 0~180도이고, 닿을 수 없으면 Phi(가장 높이 든 각도)가 된다.
+		// 축에 수직인 성분 U를 돌려서 바닥 법선 방향 높이가 Target에 닿는 가장 작은 각도를 구한다.
 		const FVector U = Offset - Axis * FVector::DotProduct(Offset, Axis);
 		const FVector W = FVector::CrossProduct(Axis, U);
-		const double R = FMath::Sqrt(FMath::Square(U.Z) + FMath::Square(W.Z));
+		const double LiftStart = FVector::DotProduct(U, Up);
+		const double LiftQuarterTurn = FVector::DotProduct(W, Up);
+		const double R = FMath::Sqrt(FMath::Square(LiftStart) + FMath::Square(LiftQuarterTurn));
 		if (R <= UE_KINDA_SMALL_NUMBER)
 		{
 			continue;
 		}
-		const double Angle = FMath::Atan2(W.Z, U.Z) - FMath::Acos(FMath::Clamp(Target / R, -1.0, 1.0));
+		const double Angle = FMath::Atan2(LiftQuarterTurn, LiftStart) - FMath::Acos(FMath::Clamp(Target / R, -1.0, 1.0));
 		if (Angle <= 0.0)
 		{
 			continue;
@@ -560,7 +597,7 @@ void FAnimNode_knightWingClearance::LiftTail(FComponentSpacePoseContext& Output,
 		// 이 뼈를 돌리면 아래 뼈들도 함께 돈다.
 		const FQuat Lift(Axis, Angle);
 		Transforms[i].SetRotation(Lift * Transforms[i].GetRotation());
-		for (int32 j = i + 1; j < Chain.Num(); ++j)
+		for (int32 j = i + 1; j < Transforms.Num(); ++j)
 		{
 			Transforms[j].SetLocation(Pivot + Lift.RotateVector(Transforms[j].GetLocation() - Pivot));
 			Transforms[j].SetRotation(Lift * Transforms[j].GetRotation());

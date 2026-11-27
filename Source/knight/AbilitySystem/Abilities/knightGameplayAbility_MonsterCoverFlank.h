@@ -16,8 +16,9 @@ class AknightMonsterCrystal;
  * - 설 자리: 결정에서 타깃 쪽 축의 옆으로 (결정 엄폐 반경 + 몬스터 캡슐 반경 + SideMargin), 타깃 쪽으로 BehindOffset(결정-타깃 거리의 절반까지)만큼 간 곳.
  *   몬스터가 이미 있는 쪽 옆을 고른다(돌아가는 길이 짧다). 결정 폭발 반경의 ExplosionRadiusRatio 안으로 줄인다.
  * - 이동: 길 찾기 없이 설 자리 쪽으로 이동 입력을 준다(옆걸음 bWalkAround와 같은 방식, 이동 블렌드스페이스가 걸음을 재생한다).
- *   결정은 몬스터 이동을 막지 않고, 경기장은 트여 있어서 곧장 걸어도 된다. 걷는 방향은 TurnRate로만 꺾는다.
- * - 걷는 동안 RepathInterval마다 타깃 위치로 설 자리를 다시 잡는다. 타깃이 결정에서 멀어지거나 결정이 터지거나 MaxMoveTime이 지나면 그 자리에서 끝낸다.
+ *   이동 컴포넌트가 막힌 바위를 우회하며, 이 어빌리티는 처음 고른 옆자리를 유지한다.
+ * - 타깃이 출발점 기준 엄폐를 벗어나거나, 폭발 반경 안에서 옆으로 공격선이 열리면 끝낸다.
+ *   고른 옆자리로 진전이 없거나 결정이 사라지거나 MaxMoveTime이 지나도 끝낸다.
  * - Ability.Attack.Ranged와 Ability.Attack.Approach를 붙여 원거리·근접 상태 모두에서 고르고, 원거리 견제 연속 횟수를 끊는다.
  */
 UCLASS()
@@ -72,13 +73,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="CoverFlank", meta=(ClampMin=1, Units="cm"))
 	float SlowDownDistance = 400.f;
 
-	/** 타깃 위치로 설 자리를 다시 잡는 간격. */
+	/** 처음 고른 엄폐가 아직 유효한지 확인하는 간격. */
 	UPROPERTY(EditDefaultsOnly, Category="CoverFlank", meta=(ClampMin=0.1, Units="s"))
 	float RepathInterval = 0.5f;
 
 private:
 	/** 몬스터에서 타깃으로 가는 선을 가로막는, 땅에 선 결정 중 타깃에 가장 가까운 것. 타깃이 MaxHideDistance 밖이면 없다. */
-	AknightMonsterCrystal* FindHidingCrystal(const AActor& Monster, const AActor& Target) const;
+	AknightMonsterCrystal* FindHidingCrystal(const FVector& From, const AActor& Target) const;
 	/** Crystal 옆 설 자리(높이는 몬스터 높이). */
 	FVector ComputeFlankPoint(const AActor& Monster, const AActor& Target, const AknightMonsterCrystal& Crystal) const;
 
@@ -86,8 +87,11 @@ private:
 	void HandleTick(int32 ActionNumber);
 
 	TWeakObjectPtr<AknightMonsterCrystal> FlankCrystal;
+	FVector FlankStart = FVector::ZeroVector;
 	FVector FlankGoal = FVector::ZeroVector;
 	FVector WalkDirection = FVector::ZeroVector;
 	float Elapsed = 0.f;
-	float SinceRepath = 0.f;
+	float SinceCoverCheck = 0.f;
+	float ProgressGoalDistance = 0.f;
+	float LastProgressTime = 0.f;
 };

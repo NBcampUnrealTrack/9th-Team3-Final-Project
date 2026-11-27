@@ -516,6 +516,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	TSubclassOf<UGameplayEffect> EnragedAuraEffect;
 
+	/** 가루 범위에 닿은 정상 바위를 오염시킨다. 이미 오염된 바위의 만료 시간은 유지한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(EditCondition="EnragedAuraEffect != nullptr"))
+	bool bEnragedAuraContaminatesCrystals = false;
+
 	/** 가루 오라 반경. 오라 중심(EnragedAuraOffset)에서 수평 거리로 재고, 높이 차이도 이 안이어야 한다. 판정과 이펙트가 함께 읽는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, Units="Centimeters", EditCondition="EnragedAuraEffect != nullptr"))
 	float EnragedAuraRadius = 1100.f;
@@ -789,6 +793,10 @@ public:
 	/** 맞을 때마다 맞은 쪽에서 움찔하는 덧셈 피격. 애님 그래프에 Knight Hit Flinch 노드가 있어야 보인다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	FknightMonsterHitFlinch HitFlinch;
+
+	/** 플레이어가 기폭한 결정에 맞을 때 움찔 동작과 함께 낼 비명. 설정한 몬스터만 반응한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
+	TObjectPtr<USoundBase> CrystalExplosionHitSound;
 
 	/** 분노 동안 몸 색을 바꾸는 머티리얼 전환. 비어 있으면 쓰지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")

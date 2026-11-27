@@ -98,6 +98,14 @@ struct KNIGHT_API FAnimNode_knightWingClearance : public FAnimNode_SkeletalContr
 	UPROPERTY(EditAnywhere, Category="Tail")
 	FBoneReference TailTipBone;
 
+	/** 마지막 뼈에서 메시 끝까지의 뼈 로컬 좌표. 0이면 마지막 뼈까지만 보정한다. */
+	UPROPERTY(EditAnywhere, Category="Tail")
+	FVector TailTipOffset = FVector::ZeroVector;
+
+	/** 메시 끝점 둘레에 확보할 여유(월드 cm). */
+	UPROPERTY(EditAnywhere, Category="Tail", meta=(ClampMin=0, Units="cm"))
+	float TailTipClearance = 0.f;
+
 	/** 꼬리 뼈를 바닥에서 이만큼 위에 둔다(월드 cm). 꼬리는 가늘어서 날개보다 작게 둔다. */
 	UPROPERTY(EditAnywhere, Category="Tail", meta=(ClampMin=0, Units="cm"))
 	float TailClearance = 20.f;
@@ -148,6 +156,13 @@ private:
 
 	/** 바닥 높이(컴포넌트 공간, 메시 원점 기준). 게임 스레드(PreUpdate)에서 잰다. */
 	double GroundCS = 0.0;
+	double TailGroundCS = 0.0;
+	TOptional<double> PreviousMeshHeight;
+	double PreviousMeshDelta = 0.0;
+	double TailMeshDelta = 0.0;
+	uint64 TailSampleFrame = MAX_uint64;
+	/** 끝점 근처에서 찾은 바닥 면(컴포넌트 공간). 긴 꼬리는 몸과 다른 높이의 지면 위에 놓일 수 있다. */
+	FPlane TailTipFloorCS = FPlane(FVector::ZeroVector, FVector::UpVector);
 	/** 월드 cm를 컴포넌트 공간 단위로 바꾸는 배율(1 / 메시 배율). */
 	double WorldToComponent = 1.0;
 	bool bGroundValid = false;

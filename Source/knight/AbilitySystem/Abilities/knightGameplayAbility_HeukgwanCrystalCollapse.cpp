@@ -455,7 +455,10 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ActivateAbility(FGameplayAb
 		{
 			continue;
 		}
-		SpawnEffect(AbsorbCrystalEffect, Rock->GetActorLocation());
+		if (Rock->IsCover() || Rock->IsAirborne())
+		{
+			SpawnEffect(AbsorbCrystalEffect, Rock->GetActorLocation());
+		}
 		Rock->SetCollapseAbsorbed(true);
 		Absorbed.Add(Rock);
 	}
