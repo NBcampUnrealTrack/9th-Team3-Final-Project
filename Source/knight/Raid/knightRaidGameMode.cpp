@@ -962,6 +962,12 @@ bool AknightRaidGameMode::CheatStartHardUltimate(FName QuestId, FText& OutReason
 	}
 	const auto* State = GetRaidGameState();
 	const auto Phase = State ? State->GetRaidPhase() : EknightRaidPhase::None;
+	// 다가가야 등장하는 보스(흑관 등)는 등장 연출 위치·착지가 정해진 뒤에 시작해야 자리가 맞는다.
+	if (Phase == EknightRaidPhase::Approach || Phase == EknightRaidPhase::Deploy || EntranceDirector)
+	{
+		OutReason = NSLOCTEXT("KnightCheat", "UltimateApproach", "보스에게 다가가 등장 연출이 끝난 뒤 써 주세요.");
+		return false;
+	}
 	if (!HasAuthority() || bRaidResultCommitted || bCompletingBossDefeat || UltimateBoss.IsValid()
 		|| (Phase != EknightRaidPhase::Explore && Phase != EknightRaidPhase::Combat))
 	{
