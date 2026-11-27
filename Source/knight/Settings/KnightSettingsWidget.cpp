@@ -218,6 +218,9 @@ void UKnightSettingsWidget::Open()
 	CopyPersonal(DraftPersonal, Stored);
 	SavedKeys.Reset();
 	DraftKeys.Reset();
+	SavedSecondaryKeys.Reset();
+	DraftSecondaryKeys.Reset();
+	TapAttackBinding = HoldAttackBinding = NAME_None;
 	DefaultKeys.Reset();
 	KeyLabels.Reset();
 	GamepadKeys.Reset();
@@ -248,23 +251,33 @@ void UKnightSettingsWidget::Open()
 				{
 					for (const FPlayerKeyMapping& Mapping : Entry.Value.Mappings)
 					{
-						if (!Mapping.GetCurrentKey().IsGamepadKey() && !Mapping.GetCurrentKey().IsTouch() && Mapping.GetCurrentKey().IsDigital())
+						const FKey Key = Mapping.GetCurrentKey();
+						if (!Key.IsValid() || Key.IsGamepadKey() || Key.IsTouch() || !Key.IsDigital()) continue;
+						if (Mapping.GetSlot() == EPlayerMappableKeySlot::Second)
 						{
-							FKey Pad = DefaultPad.FindRef(Mapping.GetAssociatedInputAction());
-							for (const FKey& Key : Input->QueryKeysMappedToAction(Mapping.GetAssociatedInputAction()))
-								if (Key.IsGamepadKey()) { Pad = Key; break; }
+							SavedSecondaryKeys.Add(Entry.Key, Key);
+							continue;
+						}
+						if (Mapping.GetSlot() == EPlayerMappableKeySlot::First)
+						{
+							const UInputAction* const Action = Mapping.GetAssociatedInputAction();
+							FKey Pad = DefaultPad.FindRef(Action);
+							for (const FKey& Bound : Input->QueryKeysMappedToAction(Action))
+								if (Bound.IsGamepadKey()) { Pad = Bound; break; }
 							GamepadKeys.Add(Entry.Key, Pad);
-							SavedKeys.Add(Entry.Key, Mapping.GetCurrentKey());
-							DraftKeys.Add(Entry.Key, Mapping.GetCurrentKey());
+							SavedKeys.Add(Entry.Key, Key);
 							DefaultKeys.Add(Entry.Key, Mapping.GetDefaultKey());
 							KeyLabels.Add(Entry.Key, Mapping.GetDisplayName().IsEmpty() ? FText::FromName(Entry.Key) : Mapping.GetDisplayName());
-							break;
+							if (Action && Action->GetFName() == TEXT("IA_Attack_Primary")) TapAttackBinding = Entry.Key;
+							if (Action && Action->GetFName() == TEXT("IA_Attack_Secondary")) HoldAttackBinding = Entry.Key;
 						}
 					}
 				}
 			}
 		}
 	}
+	DraftKeys = SavedKeys;
+	DraftSecondaryKeys = SavedSecondaryKeys;
 	SavedCulture = CurrentGameCulture();
 	DraftCulture = SavedCulture;
 	CurrentTab = 0;
@@ -413,6 +426,7 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		Mouse.Items.Add(Toggle(TEXT("MouseAcceleration"), LOCTEXT("Acceleration", "마우스 가속"), LOCTEXT("AccelerationDesc", "마우스를 빠르게 움직일수록 시점이 더 많이 돕니다.")));
 
 		FKnightSettingSection& Keys = AddSection(LOCTEXT("SectionKEYBINDINGS", "키 설정"));
+		Keys.bShowBindingColumns = true;
 		TArray<FName> Names;
 		DraftKeys.GetKeys(Names);
 		Names.Sort(FNameLexicalLess());
@@ -424,7 +438,11 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 			Item.Id = Name;
 			Item.Label = KeyLabels.FindRef(Name);
 			Item.GamepadKey = GamepadKeys.FindRef(Name);
-			Item.Description = bPad ? LOCTEXT("PadBinding", "현재 연결된 패드 버튼입니다.") : LOCTEXT("KeyDesc", "항목을 선택한 뒤 새 키를 누르세요. 뒤로가기로 취소할 수 있습니다.");
+			Item.SecondaryKey = DraftSecondaryKeys.FindRef(Name);
+			Item.Description = bPad ? LOCTEXT("PadBinding", "현재 연결된 패드 버튼입니다.")
+				: LOCTEXT("KeyDesc", "키 칸을 선택한 뒤 새 키를 누르세요. Esc로 취소하고, 보조 키는 Delete 또는 우클릭으로 지웁니다.");
+			if (Name == HoldAttackBinding)
+				Item.Label = FText::Format(LOCTEXT("HoldBindingLabel", "{0} · 길게 누르기"), Item.Label);
 			Item.Type = EKnightSettingControl::Key;
 			Keys.Items.Add(Item);
 		}
@@ -476,7 +494,7 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		for (FKnightSettingItem& Item : Section.Items)
 		{
 			Item.Value = GetValue(Item.Id, false);
-			Item.bDirty = IsItemDirty(Item.Id);
+			Item.bDirty = IsItemDirty(Item.Id) || DraftSecondaryKeys.FindRef(Item.Id) != SavedSecondaryKeys.FindRef(Item.Id);
 		}
 	}
 }
@@ -497,7 +515,7 @@ int32 UKnightSettingsWidget::GetDirtyCount() const
 	}
 	for (const TPair<FName, FKey>& Entry : DraftKeys)
 	{
-		Count += SavedKeys.FindRef(Entry.Key) != Entry.Value ? 1 : 0;
+		Count += SavedKeys.FindRef(Entry.Key) != Entry.Value || DraftSecondaryKeys.FindRef(Entry.Key) != SavedSecondaryKeys.FindRef(Entry.Key) ? 1 : 0;
 	}
 	return Count;
 }
@@ -517,10 +535,30 @@ bool UKnightSettingsWidget::IsKeyDirty() const
 {
 	for (const TPair<FName, FKey>& Entry : DraftKeys)
 		if (SavedKeys.FindRef(Entry.Key) != Entry.Value) return true;
-	return false;
+	return !DraftSecondaryKeys.OrderIndependentCompareEqual(SavedSecondaryKeys);
 }
 
 bool UKnightSettingsWidget::IsDirty() const { return DraftGraphics != SavedGraphics || IsPersonalDirty() || IsKeyDirty() || DraftCulture != SavedCulture; }
+
+bool UKnightSettingsWidget::IsCurrentTabDirty() const
+{
+	if (CurrentTab == 0) return DraftGraphics != SavedGraphics;
+	if (!SavedPersonal || !DraftPersonal) return false;
+	const UknightSharedSettings& Saved = *SavedPersonal;
+	const UknightSharedSettings& Draft = *DraftPersonal;
+	switch (CurrentTab)
+	{
+	case 1:
+		return IsKeyDirty() || Draft.MouseSensitivity != Saved.MouseSensitivity || Draft.bMouseAcceleration != Saved.bMouseAcceleration;
+	case 2:
+		return Draft.MasterVolume != Saved.MasterVolume || Draft.MusicVolume != Saved.MusicVolume || Draft.SFXVolume != Saved.SFXVolume
+			|| Draft.VoiceVolume != Saved.VoiceVolume || Draft.bSubtitlesEnabled != Saved.bSubtitlesEnabled || DraftCulture != SavedCulture;
+	case 3:
+		return Draft.FieldOfViewOffset != Saved.FieldOfViewOffset || Draft.Brightness != Saved.Brightness || Draft.Gamma != Saved.Gamma;
+	default:
+		return false;
+	}
+}
 
 void UKnightSettingsWidget::SetStatus(const FText& Text) { HandleStatusChanged(Text); }
 void UKnightSettingsWidget::FocusSettings() { HandleFocusRequested(); }
@@ -641,23 +679,8 @@ void UKnightSettingsWidget::OptionEdited(FName Id, const FString& Value)
 	else if (Id == TEXT("Language")) DraftCulture = Value;
 	else if (DraftKeys.Contains(Id))
 	{
-		const FKey NewKey(*Value);
-		if (!NewKey.IsValid() || NewKey == EKeys::Escape || NewKey.IsGamepadKey() || NewKey.IsTouch() || !NewKey.IsDigital())
-		{
-			SetStatus(LOCTEXT("InvalidKey", "이 키는 지정할 수 없습니다. Esc는 예약되어 있습니다."));
-			HandleValuesChanged();
-			return;
-		}
-		for (const TPair<FName, FKey>& Other : DraftKeys)
-		{
-			if (Other.Key != Id && Other.Value == NewKey)
-			{
-				SetStatus(FText::Format(LOCTEXT("KeyConflict", "{0}에 이미 지정된 키입니다."), KeyLabels.FindRef(Other.Key)));
-				HandleValuesChanged();
-				return;
-			}
-		}
-		DraftKeys.Add(Id, NewKey);
+		EditKeyBinding(Id, FKey(*Value), false);
+		return;
 	}
 	if (Id == TEXT("Master") || Id == TEXT("Music") || Id == TEXT("SFX") || Id == TEXT("Voice"))
 	{
@@ -668,6 +691,39 @@ void UKnightSettingsWidget::OptionEdited(FName Id, const FString& Value)
 		PreviewDisplay(DraftPersonal);
 	}
 	SetStatus(FText::GetEmpty());
+	HandleValuesChanged();
+}
+
+void UKnightSettingsWidget::EditKeyBinding(FName Id, FKey Key, bool bSecondary)
+{
+	if (bClosing || bDisplayConfirmShown || bUnsavedPromptShown || !DraftKeys.Contains(Id)) return;
+	FText Status;
+	if (!Key.IsValid() && bSecondary)
+	{
+		DraftSecondaryKeys.Remove(Id);
+	}
+	else if (!Key.IsValid() || Key == EKeys::Escape || Key.IsGamepadKey() || Key.IsTouch() || !Key.IsDigital())
+	{
+		Status = LOCTEXT("InvalidKey", "이 키는 지정할 수 없습니다. Esc는 예약되어 있습니다.");
+	}
+	else
+	{
+		for (const auto& Other : DraftKeys)
+		{
+			const bool bTapAndHold = (Id == TapAttackBinding && Other.Key == HoldAttackBinding)
+				|| (Id == HoldAttackBinding && Other.Key == TapAttackBinding);
+			const bool bSameAction = Other.Key == Id;
+			const bool bPrimaryConflict = (!bSameAction || bSecondary) && Other.Value == Key;
+			const bool bSecondaryConflict = (!bSameAction || !bSecondary) && DraftSecondaryKeys.FindRef(Other.Key) == Key;
+			if (!bTapAndHold && (bPrimaryConflict || bSecondaryConflict))
+			{
+				Status = FText::Format(LOCTEXT("KeyConflict", "{0}에 이미 지정된 키입니다."), KeyLabels.FindRef(Other.Key));
+				break;
+			}
+		}
+		if (Status.IsEmpty()) (bSecondary ? DraftSecondaryKeys : DraftKeys).Add(Id, Key);
+	}
+	SetStatus(Status);
 	HandleValuesChanged();
 }
 
@@ -707,24 +763,43 @@ void UKnightSettingsWidget::Apply()
 		UEnhancedInputLocalPlayerSubsystem* const Input = Player->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
 		UEnhancedInputUserSettings* const Keys = Input ? Input->GetUserSettings() : nullptr;
 		if (!Keys) { SetStatus(LOCTEXT("KeyStoreMissing", "키 설정 저장소를 사용할 수 없습니다.")); return; }
+		auto WriteSlot = [Keys](FName Name, EPlayerMappableKeySlot KeySlot, FKey Value, FKey Default)
+		{
+			FMapPlayerKeyArgs Args;
+			Args.MappingName = Name;
+			Args.Slot = KeySlot;
+			Args.NewKey = Value;
+			FGameplayTagContainer Failure;
+			if (Value == Default) Keys->UnMapPlayerKey(Args, Failure);
+			else Keys->MapPlayerKey(Args, Failure);
+			return Failure.IsEmpty();
+		};
+		TArray<FMapPlayerKeyArgs> Undo;
 		for (const TPair<FName, FKey>& Entry : DraftKeys)
 		{
-			if (SavedKeys.FindRef(Entry.Key) == Entry.Value) continue;
-			FMapPlayerKeyArgs Args;
-			Args.MappingName = Entry.Key;
-			Args.NewKey = Entry.Value;
-			Args.Slot = EPlayerMappableKeySlot::First;
-			FGameplayTagContainer Failure;
-			Keys->MapPlayerKey(Args, Failure);
-			if (!Failure.IsEmpty())
+			for (const EPlayerMappableKeySlot KeySlot : {EPlayerMappableKeySlot::First, EPlayerMappableKeySlot::Second})
 			{
-				SetStatus(LOCTEXT("KeySaveFailed", "키를 변경하지 못했습니다. 입력 에셋의 매핑을 확인해 주세요."));
-				return;
+				const bool bPrimary = KeySlot == EPlayerMappableKeySlot::First;
+				const FKey Before = (bPrimary ? SavedKeys : SavedSecondaryKeys).FindRef(Entry.Key);
+				const FKey After = bPrimary ? Entry.Value : DraftSecondaryKeys.FindRef(Entry.Key);
+				if (Before == After) continue;
+				if (!WriteSlot(Entry.Key, KeySlot, After, bPrimary ? DefaultKeys.FindRef(Entry.Key) : EKeys::Invalid))
+				{
+					for (const FMapPlayerKeyArgs& Edit : Undo)
+						WriteSlot(Edit.MappingName, Edit.Slot, Edit.NewKey, Edit.Slot == EPlayerMappableKeySlot::First ? DefaultKeys.FindRef(Edit.MappingName) : EKeys::Invalid);
+					SetStatus(LOCTEXT("KeySaveFailed", "키를 변경하지 못했습니다. 입력 에셋의 매핑을 확인해 주세요."));
+					return;
+				}
+				auto& Old = Undo.AddDefaulted_GetRef();
+				Old.MappingName = Entry.Key;
+				Old.Slot = KeySlot;
+				Old.NewKey = Before;
 			}
 		}
 		Keys->ApplySettings();
 		Keys->SaveSettings();
 		SavedKeys = DraftKeys;
+		SavedSecondaryKeys = DraftSecondaryKeys;
 	}
 	if (DraftCulture != SavedCulture)
 	{
@@ -848,43 +923,78 @@ void UKnightSettingsWidget::RestoreDisplay(bool bRefreshScreen)
 
 void UKnightSettingsWidget::Revert()
 {
-	if (bClosing) return;
-	DiscardDraft(true);
+	RestoreCurrentTab(false);
 }
 
-void UKnightSettingsWidget::DiscardDraft(bool bRefresh)
+void UKnightSettingsWidget::DiscardDraft()
 {
 	if (bDisplayConfirmShown) return;
 	DraftGraphics = SavedGraphics;
 	CopyPersonal(DraftPersonal, SavedPersonal);
 	DraftKeys = SavedKeys;
+	DraftSecondaryKeys = SavedSecondaryKeys;
 	DraftCulture = SavedCulture;
 	PreviewAudio(SavedPersonal);
 	EndDisplayPreview();
-	if (bRefresh) HandleTabChanged();
 	ShowUnsavedPrompt(false);
 	SetStatus(LOCTEXT("Discarded", "편집한 내용을 버렸습니다."));
 }
 
 void UKnightSettingsWidget::RestoreDefaults()
 {
-	if (bClosing) return;
-	if (bDisplayConfirmShown) return;
-	DraftGraphics = FKnightGraphicsChoice();
-	FKnightDisplayInfo Primary;
-	if (UknightGameUserSettings::ResolveDisplay(FString(), INDEX_NONE, Primary))
+	RestoreCurrentTab(true);
+}
+
+void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
+{
+	if (bClosing || bDisplayConfirmShown || bUnsavedPromptShown || !DraftPersonal || !SavedPersonal) return;
+	const UknightSharedSettings& Source = bDefaults ? *GetDefault<UknightSharedSettings>() : *SavedPersonal;
+	switch (CurrentTab)
 	{
-		DraftGraphics.DisplayID = Primary.ID;
-		DraftGraphics.DisplayIndex = Primary.Index;
-		DraftGraphics.Resolution = Primary.DesktopResolution;
+	case 0:
+		DraftGraphics = bDefaults ? FKnightGraphicsChoice() : SavedGraphics;
+		if (bDefaults)
+		{
+			FKnightDisplayInfo Primary;
+			if (UknightGameUserSettings::ResolveDisplay(FString(), INDEX_NONE, Primary))
+			{
+				DraftGraphics.DisplayID = Primary.ID;
+				DraftGraphics.DisplayIndex = Primary.Index;
+				DraftGraphics.Resolution = Primary.DesktopResolution;
+			}
+		}
+		break;
+	case 1:
+		DraftKeys = bDefaults ? DefaultKeys : SavedKeys;
+		if (bDefaults) DraftSecondaryKeys.Reset();
+		else
+		{
+			DraftSecondaryKeys = SavedSecondaryKeys;
+			DraftPersonal->MouseSensitivity = Source.MouseSensitivity;
+			DraftPersonal->bMouseAcceleration = Source.bMouseAcceleration;
+		}
+		break;
+	case 2:
+		DraftPersonal->MasterVolume = Source.MasterVolume;
+		DraftPersonal->MusicVolume = Source.MusicVolume;
+		DraftPersonal->SFXVolume = Source.SFXVolume;
+		DraftPersonal->VoiceVolume = Source.VoiceVolume;
+		DraftPersonal->bSubtitlesEnabled = Source.bSubtitlesEnabled;
+		DraftCulture = bDefaults ? FString(GameCultures[0].Key) : SavedCulture;
+		PreviewAudio(DraftPersonal);
+		break;
+	case 3:
+		if (!bDefaults) DraftPersonal->FieldOfViewOffset = Source.FieldOfViewOffset;
+		DraftPersonal->Brightness = Source.Brightness;
+		DraftPersonal->Gamma = Source.Gamma;
+		PreviewDisplay(DraftPersonal);
+		break;
+	default:
+		return;
 	}
-	UknightSharedSettings* const Defaults = NewObject<UknightSharedSettings>(this);
-	CopyPersonal(DraftPersonal, Defaults);
-	DraftKeys = DefaultKeys;
-	PreviewAudio(DraftPersonal);
-	PreviewDisplay(DraftPersonal);
 	HandleTabChanged();
-	SetStatus(LOCTEXT("DefaultsStaged", "기본값을 불러왔습니다. 적용을 누르면 저장됩니다."));
+	SetStatus(bDefaults ? LOCTEXT("DefaultsStaged", "현재 탭의 기본값을 불러왔습니다. 적용을 누르면 저장됩니다.")
+		: LOCTEXT("TabDiscarded", "현재 탭을 마지막으로 적용한 값으로 되돌렸습니다."));
 }
 
 void UKnightSettingsWidget::RequestClose()
@@ -942,7 +1052,7 @@ void UKnightSettingsWidget::ConfirmApply()
 	else if (!IsDirty()) CloseNow();
 	else ShowUnsavedPrompt(true);
 }
-void UKnightSettingsWidget::ConfirmDiscard() { if (bClosing) return; DiscardDraft(false); CloseNow(); }
+void UKnightSettingsWidget::ConfirmDiscard() { if (bClosing) return; DiscardDraft(); CloseNow(); }
 void UKnightSettingsWidget::ConfirmContinue() { if (bClosing) return; ShowUnsavedPrompt(false); SetStatus(FText::GetEmpty()); HandleFocusRequested(); }
 
 FReply UKnightSettingsWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)

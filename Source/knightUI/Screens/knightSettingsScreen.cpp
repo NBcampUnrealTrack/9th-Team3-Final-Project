@@ -3,6 +3,9 @@
 #include "Input/knightInputPromptDevice.h"
 #include "Engine/LocalPlayer.h"
 #include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/SizeBox.h"
+#include "Components/Spacer.h"
 #include "Menu/UI/KnightMaintenanceShortcuts.h"
 
 #include "Blueprint/WidgetTree.h"
@@ -13,6 +16,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "HAL/IConsoleManager.h"
 #include "InputCoreTypes.h"
+#include "Input/Events.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/knightSettingRow.h"
@@ -185,12 +189,13 @@ void UknightSettingsScreen::HandleTabChanged()
 	{
 		FLinearColor Tint = OriginalBackdropTint;
 		// Only the background becomes translucent; row text/controls keep full opacity.
-		if (GetCurrentTab() == 3) Tint.A = FMath::Min(Tint.A, 0.35f);
+		Tint.A = GetCurrentTab() == 3 ? FMath::Min(Tint.A, 0.35f) : 1.f;
 		CalibrationBackdrop->SetColorAndOpacity(Tint);
 	}
 	const bool bHadFocus = HasFocusedDescendants();
 	Box_Rows->ClearChildren();
 	Rows.Reset();
+	PrimaryBindingHeader = SecondaryBindingHeader = nullptr;
 	DetailRow.Reset();
 	if (Txt_DetailTitle) Txt_DetailTitle->SetText(FText::GetEmpty());
 	if (Txt_DetailBody) Txt_DetailBody->SetText(FText::GetEmpty());
@@ -210,6 +215,27 @@ void UknightSettingsScreen::HandleTabChanged()
 			}
 		}
 		bFirstSection = false;
+		if (Section.bShowBindingColumns)
+		{
+			auto* Line = WidgetTree->ConstructWidget<UHorizontalBox>();
+			Line->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			auto* Size = WidgetTree->ConstructWidget<USizeBox>();
+			Size->SetWidthOverride(UknightSettingRow::BindingColumnsWidth);
+			auto* Columns = WidgetTree->ConstructWidget<UHorizontalBox>();
+			Size->SetContent(Columns);
+			Line->AddChildToHorizontalBox(Size)->SetPadding(FMargin(0, 0, 10, 0));
+			PrimaryBindingHeader = WidgetTree->ConstructWidget<UCommonTextBlock>();
+			SecondaryBindingHeader = WidgetTree->ConstructWidget<UCommonTextBlock>();
+			for (auto* Label : {PrimaryBindingHeader.Get(), SecondaryBindingHeader.Get()})
+			{
+				if (NoteTextStyle) Label->SetStyle(NoteTextStyle);
+				Label->SetJustification(ETextJustify::Center);
+				Columns->AddChildToHorizontalBox(Label)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			}
+			SecondaryBindingHeader->SetText(LOCTEXT("SecondaryBindingColumn", "보조 키"));
+			RefreshBindingHeaders();
+			Box_Rows->AddChild(Line);
+		}
 
 		for (const FKnightSettingItem& Item : Section.Items)
 		{
@@ -222,6 +248,7 @@ void UknightSettingsScreen::HandleTabChanged()
 			UknightSettingRow* const Row = CreateWidget<UknightSettingRow>(this, RowClass);
 			Row->Setup(Item);
 			Row->OnEdited.BindUObject(this, &ThisClass::HandleRowEdited);
+			Row->OnBindingEdited.BindUObject(this, &ThisClass::EditKeyBinding);
 			Row->OnFocused.BindUObject(this, &ThisClass::HandleRowFocused);
 			// Left / right belong to the value; up / down stop at the ends instead of leaving the list.
 			Row->SetNavigationRuleBase(EUINavigation::Left, EUINavigationRule::Stop);
@@ -274,6 +301,7 @@ void UknightSettingsScreen::HandleTabChanged()
 
 void UknightSettingsScreen::HandleValuesChanged()
 {
+	RefreshBindingHeaders();
 	TArray<FKnightSettingSection> Sections;
 	GetTabSections(GetCurrentTab(), Sections);
 	for (const FKnightSettingSection& Section : Sections)
@@ -290,13 +318,38 @@ void UknightSettingsScreen::HandleValuesChanged()
 	RefreshFooter();
 }
 
+void UknightSettingsScreen::RefreshBindingHeaders()
+{
+	if (!PrimaryBindingHeader || !SecondaryBindingHeader) return;
+	const auto* Player = GetOwningLocalPlayer();
+	const auto* Device = Player ? Player->GetSubsystem<UknightInputPromptDevice>() : nullptr;
+	const bool bPad = Device && Device->IsGamepad();
+	PrimaryBindingHeader->SetText(bPad ? LOCTEXT("PadBindingColumn", "패드 버튼") : LOCTEXT("PrimaryBindingColumn", "기본 키"));
+	SecondaryBindingHeader->SetVisibility(bPad ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
+}
+
+FReply UknightSettingsScreen::NativeOnPreviewMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
+{
+	for (UknightSettingRow* Row : Rows)
+	{
+		if (Row && Row->IsCapturingKey())
+		{
+			Row->FinishKeyCapture(Event.GetEffectingButton());
+			return FReply::Handled();
+		}
+	}
+	return Super::NativeOnPreviewMouseButtonDown(Geometry, Event);
+}
+
 void UknightSettingsScreen::RefreshFooter()
 {
 	const int32 DirtyCount = GetDirtyCount();
+	const bool bCanRevert = IsCurrentTabDirty();
 	// Applying or reverting from the keyboard disables the button under the focus; hand the focus on first.
-	const bool bLosingFocus = DirtyCount == 0 && ((Btn_Apply->HasFocusedDescendants()) || (Btn_Revert->HasFocusedDescendants()));
+	const bool bLosingFocus = (DirtyCount == 0 && Btn_Apply->HasFocusedDescendants())
+		|| (!bCanRevert && Btn_Revert->HasFocusedDescendants());
 	Btn_Apply->SetIsEnabled(DirtyCount > 0);
-	Btn_Revert->SetIsEnabled(DirtyCount > 0);
+	Btn_Revert->SetIsEnabled(bCanRevert);
 	if (bLosingFocus && !FocusFooter())
 	{
 		FocusLevel(false);
@@ -539,7 +592,7 @@ FReply UknightSettingsScreen::NativeOnKeyDown(const FGeometry& InGeometry, const
 	}
 	if (RevertShortcut.Matches(Key))
 	{
-		if (!InKeyEvent.IsRepeat() && IsDirty()) Revert();
+		if (!InKeyEvent.IsRepeat() && IsCurrentTabDirty()) Revert();
 		return FReply::Handled();
 	}
 	if (ApplyShortcut.Matches(Key))

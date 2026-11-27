@@ -3,6 +3,7 @@
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetTree.h"
 #include "CommonButtonBase.h"
+#include "Components/Image.h"
 #include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
@@ -79,6 +80,81 @@ struct FRun
 		for(const auto& S:Sections)for(const auto& Item:S.Items)if(Item.Id==TEXT("Master"))return Item.Value;
 		return TEXT("Missing");
 	}
+	FKnightSettingItem FindSetting(int32 Tab, FName Id) const
+	{
+		TArray<FKnightSettingSection> Sections;
+		Settings->GetTabSections(Tab, Sections);
+		for (const auto& Section : Sections)
+			for (const auto& Item : Section.Items)
+				if (Item.Id == Id) return Item;
+		return {};
+	}
+	int32 SettingNumber(int32 Tab, FName Id) const { return FCString::Atoi(*FindSetting(Tab, Id).Value); }
+	void CheckTabSettings()
+	{
+		for (int32 Tab = 0; Tab < 4; ++Tab)
+		{
+			Do(TEXT("switch category and inspect background"), [this, Tab]()
+			{
+				Settings->SetTab(Tab);
+				const auto* Backdrop = Cast<UImage>(SettingButton(TEXT("Img_Backdrop")));
+				const float Alpha = Backdrop ? Backdrop->GetColorAndOpacity().A : -1.f;
+				Check(Tab == 3 ? Alpha > 0.f && Alpha < 1.f : Alpha == 1.f, TEXT("category background opacity matches scene preview policy"));
+				if (Pause.IsValid())
+					Check(World()->IsPaused() && Pause->WidgetTree->RootWidget->GetVisibility() == ESlateVisibility::Collapsed,
+						TEXT("pause menu remains hidden and gameplay stopped"));
+			});
+			Do(TEXT("capture category"), [this, Tab]()
+			{
+				FScreenshotRequest::RequestScreenshot(Out / FString::Printf(TEXT("Settings_Tab%d.png"), Tab), true, false);
+			});
+		}
+		Do(TEXT("stage edits across all categories"), [this]()
+		{
+			Settings->OptionEdited(TEXT("FPS"), TEXT("30"));
+			Settings->EditKeyBinding(TEXT("AttackPrimary"), EKeys::K, false);
+			Settings->EditKeyBinding(TEXT("AttackPrimary"), EKeys::F9, true);
+			Settings->OptionEdited(TEXT("MouseSensitivity"), TEXT("135"));
+			Settings->OptionEdited(TEXT("Master"), TEXT("37"));
+			Settings->OptionEdited(TEXT("Brightness"), TEXT("115"));
+			Settings->OptionEdited(TEXT("Gamma"), TEXT("90"));
+			Settings->OptionEdited(TEXT("FOV"), TEXT("95"));
+		});
+		Do(TEXT("graphics default button"), [this]() { Settings->SetTab(0); Click(SettingButton(TEXT("Btn_Defaults"))); });
+		Do(TEXT("graphics reset preserves other drafts"), [this]()
+		{
+			Check(FindSetting(0, TEXT("FPS")).Value != TEXT("30") && FindSetting(1, TEXT("AttackPrimary")).Value == TEXT("K")
+				&& FindSetting(1, TEXT("AttackPrimary")).SecondaryKey == EKeys::F9 && SettingNumber(2, TEXT("Master")) == 37
+				&& SettingNumber(3, TEXT("Brightness")) == 115 && SettingNumber(3, TEXT("Gamma")) == 90,
+				TEXT("graphics Defaults changes graphics and keeps keyboard, audio and calibration drafts"));
+			Settings->OptionEdited(TEXT("FPS"), TEXT("30"));
+			Settings->SetTab(1);
+		});
+		Do(TEXT("controls default button"), [this]() { Click(SettingButton(TEXT("Btn_Defaults"))); });
+		Do(TEXT("controls reset preserves other drafts"), [this]()
+		{
+			Check(FindSetting(1, TEXT("AttackPrimary")).Value == EKeys::LeftMouseButton.ToString()
+				&& !FindSetting(1, TEXT("AttackPrimary")).SecondaryKey.IsValid()
+				&& SettingNumber(1, TEXT("MouseSensitivity")) == 135 && SettingNumber(0, TEXT("FPS")) == 30
+				&& SettingNumber(3, TEXT("Brightness")) == 115 && SettingNumber(2, TEXT("Master")) == 37,
+				TEXT("controls Defaults restores both key columns and keeps sensitivity and other tabs"));
+			Settings->SetTab(3);
+		});
+		Do(TEXT("calibration default button"), [this]() { Click(SettingButton(TEXT("Btn_Defaults"))); });
+		Do(TEXT("calibration reset and one-tab Revert"), [this]()
+		{
+			Check(SettingNumber(3, TEXT("Brightness")) == 100 && SettingNumber(3, TEXT("Gamma")) == 100
+				&& SettingNumber(3, TEXT("FOV")) == 95 && SettingNumber(0, TEXT("FPS")) == 30 && SettingNumber(2, TEXT("Master")) == 37,
+				TEXT("calibration Defaults restores brightness and gamma while retaining FOV and other drafts"));
+			Settings->SetTab(0);
+			Settings->Revert();
+			Check(!Settings->IsCurrentTabDirty() && Settings->IsDirty() && !SettingButton(TEXT("Btn_Revert"))->GetIsEnabled()
+				&& SettingNumber(2, TEXT("Master")) == 37 && SettingNumber(1, TEXT("MouseSensitivity")) == 135,
+				TEXT("Revert restores only the active tab and disables that tab's Revert button"));
+			for (int32 Tab = 1; Tab < 4; ++Tab) { Settings->SetTab(Tab); Settings->Revert(); }
+			Check(!Settings->IsDirty(), TEXT("reverting remaining categories clears all drafts"));
+		});
+	}
 	void CheckStopped()
 	{
 		Check(World()->IsPaused()&&Pause.IsValid()&&Pause->IsActivated(),TEXT("pause owner stays active and world paused"));
@@ -128,6 +204,7 @@ struct FRun
 				&&!GI->GetSubsystem<ULoadingScreenManager>()->GetLoadingScreenDisplayStatus();});
 		Do(TEXT("start ordinary gameplay timer"),[this](){World()->GetTimerManager().SetTimer(Timer,FTimerDelegate::CreateLambda([this](){++TimerTicks;}),.1f,true);});
 		OpenPause();Shot(TEXT("01_Pause"));OpenSettings();Shot(TEXT("02_Settings_GameOnlyBehind"));
+		CheckTabSettings();
 		Do(TEXT("edit draft volume"),[this](){Settings->SetTab(2);OriginalVolume=Volume();Settings->OptionEdited(TEXT("Master"),TEXT("37"));Check(Settings->IsDirty(),TEXT("volume edit creates unapplied draft"));});
 		Do(TEXT("Apply pointer click"),[this](){Click(SettingButton(TEXT("Btn_Apply")));});
 		Do(TEXT("Apply result and second draft"),[this](){Check(!Settings->IsDirty()&&FCString::Atof(*Volume())==37.f,TEXT("Apply stores volume once and clears dirty state"));Settings->OptionEdited(TEXT("Master"),TEXT("12"));});
@@ -174,7 +251,8 @@ struct FRun
 		Do(TEXT("menu settings pointer click"),[this](){UUserWidget* Menu=Mode==TEXT("Title")?static_cast<UUserWidget*>(Viewport<UKnightTitleMenuWidget>()):Viewport<UKnightMainMenuWidget>();Click(Menu?Menu->GetWidgetFromName(TEXT("Button_Settings")):nullptr);});
 		Wait(TEXT("menu settings ready"),[this](){Settings=Viewport<UknightSettingsScreen>();return Settings.IsValid();});
 		Shot(TEXT("01_Menu_Settings"));
-		Do(TEXT("menu Escape"),[this](){Down(EKeys::Escape);});
+		if (Mode == TEXT("Lobby")) CheckTabSettings();
+		Do(TEXT("menu Escape"),[this](){Settings->FocusSettings();Down(EKeys::Escape);});
 		Wait(TEXT("menu return"),[this](){return !Viewport<UknightSettingsScreen>();});
 		Do(TEXT("correct menu restored"),[this](){
 			UUserWidget* Menu=nullptr;bool Home=false;

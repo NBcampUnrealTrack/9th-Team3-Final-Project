@@ -6,6 +6,8 @@
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
@@ -188,10 +190,11 @@ UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamep
 	return Size(Tree, Cap, Appearance.Width, 32);
 }
 
-void UknightInputGlyph::SetShortcut(FKey InKeyboard, FKey InGamepad, bool bInKeyboardLabelOnly)
+void UknightInputGlyph::SetShortcut(FKey InKeyboard, FKey InGamepad, bool bInKeyboardLabelOnly, FKey InAlternate)
 {
-	if (KeyboardKey == InKeyboard && GamepadKey == InGamepad && bKeyboardLabelOnly == bInKeyboardLabelOnly) return;
+	if (KeyboardKey == InKeyboard && AlternateKeyboardKey == InAlternate && GamepadKey == InGamepad && bKeyboardLabelOnly == bInKeyboardLabelOnly) return;
 	KeyboardKey = InKeyboard;
+	AlternateKeyboardKey = InAlternate;
 	GamepadKey = InGamepad;
 	bKeyboardLabelOnly = bInKeyboardLabelOnly;
 	Refresh();
@@ -231,13 +234,22 @@ void UknightInputGlyph::Refresh()
 	Frame->ClearChildren();
 	const ULocalPlayer* Player = GetOwningLocalPlayer();
 	const auto* Device = Player ? Player->GetSubsystem<UknightInputPromptDevice>() : nullptr;
-	const FKey Key = Device && Device->IsGamepad() ? GamepadKey : KeyboardKey;
+	const bool bPad = Device && Device->IsGamepad();
+	const FKey Key = bPad ? GamepadKey : KeyboardKey;
 	static const TCHAR* FontPath = TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR");
 	const FSlateFontInfo Font(LoadObject<UFont>(nullptr, FontPath), 14, TEXT("Medium"));
 	auto* Scaler = WidgetTree->ConstructWidget<UScaleBox>();
 	Scaler->SetStretch(EStretch::ScaleToFit);
 	Scaler->SetStretchDirection(EStretchDirection::DownOnly);
-	Scaler->SetContent(Draw(*WidgetTree, Key, Device ? Device->GetGamepadName() : NAME_None, Font, bKeyboardLabelOnly));
+	UWidget* Content = Draw(*WidgetTree, Key, Device ? Device->GetGamepadName() : NAME_None, Font, bKeyboardLabelOnly);
+	if (!bPad && AlternateKeyboardKey.IsValid() && AlternateKeyboardKey != Key)
+	{
+		auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		if (Content) Row->AddChildToHorizontalBox(Content)->SetVerticalAlignment(VAlign_Center);
+		Row->AddChildToHorizontalBox(Draw(*WidgetTree, AlternateKeyboardKey, NAME_None, Font, bKeyboardLabelOnly))->SetPadding(FMargin(4, 0, 0, 0));
+		Content = Row;
+	}
+	Scaler->SetContent(Content);
 	auto* Cell = Frame->AddChildToOverlay(Scaler);
 	Cell->SetHorizontalAlignment(HAlign_Fill);
 	Cell->SetVerticalAlignment(VAlign_Fill);

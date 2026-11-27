@@ -32,6 +32,8 @@
 #include "GameFramework/PlayerInput.h"
 #include "GameFramework/PawnMovementComponent.h"
 #include "Input/knightInputBufferComponent.h"
+#include "Input/knightInputConfig.h"
+#include "System/knightGameplayTags.h"
 #include "Camera/knightPlayerCameraManager.h"
 #include "Combat/knightGroggyFeedbackComponent.h"
 #include "knightCharacter.h"
@@ -41,6 +43,7 @@
 namespace
 {
 	constexpr double BossEntranceSkipHoldSeconds = 1.0;
+	constexpr double KeyboardAttackHoldSeconds = 0.30;
 }
 
 AknightPlayerController::AknightPlayerController()
@@ -412,14 +415,17 @@ void AknightPlayerController::GetAudioListenerPosition(FVector& OutLocation, FVe
 void AknightPlayerController::PostProcessInput(const float DeltaTime, const bool bGamePaused)
 {
 	auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>();
-	if (bBossEntranceInputBlocked || (SettingsWidget && SettingsWidget->IsInViewport()) || (Tutorial && Tutorial->IsPracticeInputBlocked()))
+	if (bGamePaused || bBossEntranceInputBlocked || (SettingsWidget && SettingsWidget->IsInViewport()) || (Tutorial && Tutorial->IsPracticeInputBlocked()))
 	{
+		ResetKeyboardAttack();
 		Super::PostProcessInput(DeltaTime, bGamePaused);
 		return;
 	}
 	APawn* const ControlledPawn = GetPawn();
 	if (UknightAbilitySystemComponent* const ASC = Cast<UknightAbilitySystemComponent>(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(ControlledPawn)))
 	{
+		if (ASC->HasMatchingGameplayTag(knightGameplayTags::State_InputBlocked)) ResetKeyboardAttack();
+		else UpdateKeyboardAttack();
 		ASC->ProcessAbilityInput(DeltaTime, bGamePaused);
 		if (UknightInputBufferComponent* const InputBuffer = ControlledPawn->FindComponentByClass<UknightInputBufferComponent>())
 		{
@@ -463,6 +469,7 @@ void AknightPlayerController::FlushPressedKeys()
 	// Viewport focus loss must cancel a hold even if the physical key-up goes elsewhere.
 	EntranceSkipPressedAt.Reset();
 	EntranceSkipKey = EKeys::Invalid;
+	ResetKeyboardAttack();
 	Super::FlushPressedKeys();
 }
 
@@ -487,6 +494,73 @@ float AknightPlayerController::GetBossEntranceSkipProgress() const
 {
 	if (!EntranceSkipPressedAt.IsSet()) return 0.f;
 	return FMath::Clamp((FPlatformTime::Seconds() - EntranceSkipPressedAt.GetValue()) / BossEntranceSkipHoldSeconds, 0., 1.);
+}
+
+bool AknightPlayerController::HandleKeyboardAttack(const FInputKeyEventArgs& Params)
+{
+	const FKey Key = Params.Key;
+	if (!Key.IsDigital() || Key.IsGamepadKey() || Key.IsTouch()) return false;
+	const bool bPress = Params.Event == IE_Pressed || Params.Event == IE_DoubleClick;
+	const bool bRelease = Params.Event == IE_Released;
+	if (!bPress && !bRelease && Params.Event != IE_Repeat) return false;
+
+	AknightCharacter* Knight = Cast<AknightCharacter>(GetPawn());
+	const auto* Config = Knight ? Knight->GetKnightInputConfig() : nullptr;
+	const auto* Input = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer());
+	if (!Config || !Input) return false;
+	const auto* ChargeAction = Config->FindAbilityInputActionForTag(knightGameplayTags::InputTag_Attack_Secondary, false);
+	if (!KeyboardAttackPresses.Contains(Key) && (!ChargeAction || !Input->QueryKeysMappedToAction(ChargeAction).Contains(Key))) return false;
+	if (GetWorld()->IsPaused() || Knight->IsDead() || (SettingsWidget && SettingsWidget->IsInViewport())
+		|| Knight->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_InputBlocked))
+	{
+		ResetKeyboardAttack();
+		return true;
+	}
+
+	if (bRelease)
+	{
+		// Check the deadline on release too, in case both events straddle a long frame.
+		UpdateKeyboardAttack();
+		FKeyboardAttackPress Previous;
+		if (!KeyboardAttackPresses.RemoveAndCopyValue(Key, Previous)) return true;
+		if (!bKeyboardChargeStarted && Previous.bCanTap) Knight->PulseKeyboardLightAttack();
+		if (KeyboardAttackPresses.IsEmpty() && bKeyboardChargeStarted)
+		{
+			bKeyboardChargeStarted = false;
+			Knight->SetKeyboardChargeInput(false);
+		}
+	}
+	else if (bPress && !KeyboardAttackPresses.Contains(Key))
+	{
+		const auto* LightAction = Config->FindAbilityInputActionForTag(knightGameplayTags::InputTag_Attack_Primary, false);
+		const bool bShared = LightAction && Input->QueryKeysMappedToAction(LightAction).Contains(Key);
+		KeyboardAttackPresses.Add(Key, {GetWorld()->GetTimeSeconds(), bShared});
+	}
+	return true;
+}
+
+void AknightPlayerController::UpdateKeyboardAttack()
+{
+	if (bKeyboardChargeStarted || KeyboardAttackPresses.IsEmpty()) return;
+	const double Now = GetWorld()->GetTimeSeconds();
+	for (const auto& Press : KeyboardAttackPresses)
+	{
+		if (Now - Press.Value.StartedAt < KeyboardAttackHoldSeconds) continue;
+		if (AknightCharacter* Knight = Cast<AknightCharacter>(GetPawn()))
+		{
+			bKeyboardChargeStarted = true;
+			Knight->SetKeyboardChargeInput(true);
+		}
+		break;
+	}
+}
+
+void AknightPlayerController::ResetKeyboardAttack()
+{
+	KeyboardAttackPresses.Reset();
+	if (!bKeyboardChargeStarted) return;
+	bKeyboardChargeStarted = false;
+	if (AknightCharacter* Knight = Cast<AknightCharacter>(GetPawn())) Knight->SetKeyboardChargeInput(false, true);
 }
 
 bool AknightPlayerController::InputKey(const FInputKeyEventArgs& Params)
@@ -536,5 +610,5 @@ bool AknightPlayerController::InputKey(const FInputKeyEventArgs& Params)
 			if (Params.Event == IE_Released) return true;
 		}
 	}
-	return Super::InputKey(Params);
+	return HandleKeyboardAttack(Params) || Super::InputKey(Params);
 }

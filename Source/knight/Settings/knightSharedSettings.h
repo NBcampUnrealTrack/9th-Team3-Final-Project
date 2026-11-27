@@ -16,7 +16,8 @@ class KNIGHT_API UknightSharedSettings : public ULocalPlayerSaveGame
 	GENERATED_BODY()
 
 public:
-	static constexpr int32 CurrentVersion = 1;
+	static constexpr int32 KeyboardDefaultsVersion = 2;
+	static constexpr int32 CurrentVersion = KeyboardDefaultsVersion;
 	virtual int32 GetLatestDataVersion() const override { return CurrentVersion; }
 
 	UPROPERTY(SaveGame, BlueprintReadWrite, Category="Knight|Settings|Camera", meta=(ClampMin=0.1, ClampMax=5))

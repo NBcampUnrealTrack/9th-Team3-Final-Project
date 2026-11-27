@@ -23,16 +23,36 @@ namespace
 	const FLinearColor Face(FColor(42, 43, 44));
 	const FLinearColor Pressed(FColor(234, 140, 57));
 
+	FKey FindPrimaryKey(const UInputAction* Action, const TArray<FKey>& Active, UEnhancedInputUserSettings* Settings)
+	{
+		const auto* Profile = Settings ? Settings->GetActiveKeyProfile() : nullptr;
+		if (!Profile) return Active.IsEmpty() ? FKey() : Active[0];
+		for (const auto& Row : Profile->GetPlayerMappingRows())
+		{
+			for (const auto& Mapping : Row.Value.Mappings)
+			{
+				if (Mapping.GetAssociatedInputAction() == Action && Mapping.GetSlot() == EPlayerMappableKeySlot::First
+					&& Active.Contains(Mapping.GetCurrentKey()))
+					return Mapping.GetCurrentKey();
+			}
+		}
+		return FKey();
+	}
+
 	TArray<FKey> MovementKeys(const TArray<FKey>& Active, const UInputAction* Move, UEnhancedInputUserSettings* Settings)
 	{
 		// Show one bound key per direction, including a remapped WASD set.
 		TMap<FKey, FKey> Remapped;
+		TArray<FKey> Alternates;
 		if (const auto* Profile = Settings ? Settings->GetActiveKeyProfile() : nullptr)
 		{
 			for (const auto& Row : Profile->GetPlayerMappingRows())
 				for (const auto& Mapping : Row.Value.Mappings)
 					if (Mapping.GetAssociatedInputAction() == Move && Active.Contains(Mapping.GetCurrentKey()))
-						Remapped.FindOrAdd(Mapping.GetDefaultKey()) = Mapping.GetCurrentKey();
+					{
+						if (Mapping.GetSlot() == EPlayerMappableKeySlot::Second) Alternates.AddUnique(Mapping.GetCurrentKey());
+						else Remapped.FindOrAdd(Mapping.GetDefaultKey()) = Mapping.GetCurrentKey();
+					}
 		}
 		TArray<FKey> Primary;
 		for (const FKey& Default : { EKeys::W, EKeys::A, EKeys::S, EKeys::D })
@@ -41,7 +61,9 @@ namespace
 			const FKey Key = Bound ? *Bound : Default;
 			if (Active.Contains(Key)) Primary.AddUnique(Key);
 		}
-		return Primary.Num() == 4 ? Primary : Active;
+		if (Primary.Num() != 4) return Active;
+		for (const FKey& Key : Alternates) Primary.AddUnique(Key);
+		return Primary;
 	}
 
 	UTextBlock* Text(UWidgetTree& Tree, const FText& Label, const FSlateFontInfo& Font)
@@ -115,20 +137,31 @@ void UknightTutorialBindings::Refresh()
 	{
 		return Control.Action == knightGameplayTags::InputTag_Move;
 	});
+	const bool bAttackGuide = Controls.ContainsByPredicate([](const FKnightTutorialControl& Control)
+	{
+		return Control.Action == knightGameplayTags::InputTag_Attack_Secondary;
+	});
 	for (const FKnightTutorialControl& Control : Controls)
 	{
 		const auto* Action = Config->FindNativeInputActionForTag(Control.Action, false);
 		if (!Action) Action = Config->FindAbilityInputActionForTag(Control.Action, false);
 		TArray<FKey> Keys = Action ? Input->QueryKeysMappedToAction(Action) : TArray<FKey>();
-		Keys.RemoveAll([bGamepad](FKey Key){ return Key.IsGamepadKey() != bGamepad; });
+		Keys.RemoveAll([bGamepad](FKey Key){ return !Key.IsValid() || Key.IsGamepadKey() != bGamepad; });
 		if (!bGamepad && Control.Action == knightGameplayTags::InputTag_Move)
 			Keys = MovementKeys(Keys, Action, Input->GetUserSettings());
+		else if (!bGamepad && (Control.Action == knightGameplayTags::InputTag_Attack_Primary
+			|| Control.Action == knightGameplayTags::InputTag_Attack_Secondary))
+		{
+			const FKey Primary = FindPrimaryKey(Action, Keys, Input->GetUserSettings());
+			Keys.Reset();
+			if (Primary.IsValid()) Keys.Add(Primary);
+		}
 		auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
 		Rows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 4));
 
 		// Reserve the same label origin and line height even when four movement keys become one stick.
 		auto* Area = WidgetTree->ConstructWidget<USizeBox>();
-		Area->SetWidthOverride(bMovementRow ? 136.f : 92.f);
+		Area->SetWidthOverride(bMovementRow ? 136.f : bAttackGuide ? 54.f : 92.f);
 		Area->SetHeightOverride(Control.bLargeGlyph ? 65.f : 38.f);
 		Row->AddChildToHorizontalBox(Area)->SetVerticalAlignment(VAlign_Center);
 		auto* Icons = WidgetTree->ConstructWidget<UHorizontalBox>();

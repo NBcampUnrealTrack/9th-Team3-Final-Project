@@ -13,6 +13,7 @@
 #include "Navigation/PathFollowingComponent.h"
 #include "Menu/UI/KnightMainMenuWidget.h"
 #include "Menu/UI/KnightQuestMenuWidget.h"
+#include "Settings/KnightSettingsWidget.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
 #include "Quest/KnightQuestData.h"
 #include "Raid/knightRaidGameState.h"
@@ -91,7 +92,9 @@ struct FPlayableTutorialRun
 	FVector FightingPosition;
 	double EarliestFinisher = 0.;
 	bool bRead = false;
-	bool bPromptSeed = false, bPromptRestore = false;
+	bool bPromptSeed = false, bPromptRestore = false, bDefaultAttack = false;
+	int32 DefaultAttackStep = 0;
+	double AttackInputAt = 0.;
 	int32 PromptDeviceStep = 0;
 	FVector2D PromptTextPosition;
 	uint64 PromptPressedFrame = 0;
@@ -110,6 +113,7 @@ struct FPlayableTutorialRun
 	uint64 DismissedFrame = 0;
 	int32 PrimaryBeforeClick = 0;
 	TSharedRef<int32> PrimaryActivations = MakeShared<int32>(0);
+	TSharedRef<int32> ChargeActivations = MakeShared<int32>(0);
 	struct FCombatEvidence
 	{
 		TSet<FName> MonsterPatterns;
@@ -197,7 +201,7 @@ struct FPlayableTutorialRun
 	{
 		if (PromptDeviceStep == 3) return {};
 		auto* Device = Popup->GetOwningLocalPlayer()->GetSubsystem<UknightInputPromptDevice>();
-		auto* Label = FindPromptText(Popup, TEXT("약공격"));
+		auto* Label = FindPromptText(Popup, TEXT("일반 공격 · 짧게 누르기"));
 		if (!Device || !Label || Label->GetCachedGeometry().GetLocalSize().IsNearlyZero()) return true;
 		const FVector2D Position = Label->GetCachedGeometry().GetAbsolutePosition();
 		if (PromptDeviceStep == 0)
@@ -337,6 +341,7 @@ struct FPlayableTutorialRun
 			});
 		ChargeUntil = NextCharge = NextLock = NextKit = 0.;
 		*PrimaryActivations = 0;
+		*ChargeActivations = 0;
 		Pawn.GetAbilitySystemComponent()->AbilityCommittedCallbacks.AddLambda([Evidence = Combat](UGameplayAbility* Ability)
 		{
 			const auto* Spec = Ability->GetCurrentAbilitySpec();
@@ -354,11 +359,12 @@ struct FPlayableTutorialRun
 			if (Ability->IsA<UknightGameplayAbility_WeaponSkill>()) ++Evidence->SkillHits;
 			else if (!Ability->IsA<UknightGameplayAbility_HeavyAttack>()) ++Evidence->OrdinaryDownHits;
 		});
-		Pawn.GetAbilitySystemComponent()->AbilityActivatedCallbacks.AddLambda([Count = PrimaryActivations, Evidence = Combat](UGameplayAbility* Ability)
+		Pawn.GetAbilitySystemComponent()->AbilityActivatedCallbacks.AddLambda([Count = PrimaryActivations, Charges = ChargeActivations, Evidence = Combat](UGameplayAbility* Ability)
 		{
 			if (Ability && Ability->IsA<UknightGameplayAbility_WeaponSkill>()) ++Evidence->SkillActivations;
 			const auto* Spec = Ability ? Ability->GetCurrentAbilitySpec() : nullptr;
 			if (Spec && Spec->GetDynamicSpecSourceTags().HasTagExact(knightGameplayTags::InputTag_Attack_Primary)) ++*Count;
+			if (Spec && Spec->GetDynamicSpecSourceTags().HasTagExact(knightGameplayTags::InputTag_Attack_Secondary)) ++*Charges;
 		});
 		auto* ASC = Monster.GetAbilitySystemComponent();
 		for (const auto& Spec : ASC->GetActivatableAbilities())
@@ -555,7 +561,7 @@ struct FPlayableTutorialRun
 		if (!bClosed && GM->GetLesson() == EKnightLesson::Battle)
 		{
 			auto* HUDHint = Widget<UknightHUDHint>(W);
-			if (!HUDHint || !FindPromptText(HUDHint, TEXT("약공격"))) return true;
+			if (!HUDHint || !FindPromptText(HUDHint, TEXT("일반 공격 · 짧게 누르기"))) return true;
 			if (bPromptSeed || bPromptRestore)
 			{
 				if (const auto Checked = CheckPromptDevice(HUDHint); Checked.IsSet()) return Checked.GetValue();
@@ -565,6 +571,77 @@ struct FPlayableTutorialRun
 			DismissedFrame = GFrameCounter;
 		}
 		return {};
+	}
+
+	bool CheckDefaultAttack(UWorld& World, APlayerController& PC, AknightCharacter& Pawn, UknightTutorialMonsterComponent& Trainer)
+	{
+		using namespace knightGameplayTags;
+		const double Now = World.GetTimeSeconds();
+		const auto ClickEvent = [&PC](EInputEvent Event)
+		{
+			PC.InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftMouseButton, Event, Event == IE_Released ? 0.f : 1.f));
+		};
+		switch (DefaultAttackStep)
+		{
+		case 0:
+		{
+			auto* Hint = Widget<UknightHUDHint>(&World);
+			if (!Hint || !FindPromptText(Hint, TEXT("차지 강공격 · 길게 누르기"))) return true;
+			const auto* Input = PC.GetLocalPlayer()->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
+			const auto* Config = Pawn.GetKnightInputConfig();
+			for (const FGameplayTag Tag : {FGameplayTag(InputTag_Attack_Primary), FGameplayTag(InputTag_Attack_Secondary)})
+			{
+				TArray<FKey> Keys = Input->QueryKeysMappedToAction(Config->FindAbilityInputActionForTag(Tag));
+				Keys.RemoveAll([](FKey Key) { return Key.IsGamepadKey(); });
+				if (Keys.Num() != 1 || Keys[0] != EKeys::LeftMouseButton)
+					return End(false, TEXT("restore did not leave a single left mouse binding for each attack"));
+			}
+			if (FindPromptText(Hint, TEXT("K")) || FindPromptText(Hint, TEXT("미지정"), TEXT("CombatBindings")))
+				return End(false, TEXT("restored tutorial attack glyph was wrong"));
+			Trainer.SetAIEnabled(false); // Isolate gestures from interruptions by the live trainer.
+			FScreenshotRequest::RequestScreenshot(Out / TEXT("Tutorial_DefaultAttack.png"), true, false);
+			break;
+		}
+		case 1:
+			if (FScreenshotRequest::IsScreenshotRequested()) return true;
+			ClickEvent(IE_Pressed);
+			AttackInputAt = Now;
+			break;
+		case 2:
+			if (Now - AttackInputAt < .08) return true;
+			ClickEvent(IE_Released);
+			AttackInputAt = Now;
+			break;
+		case 3:
+			if (Now - AttackInputAt < 1.8) return true;
+			if (*PrimaryActivations != 1 || *ChargeActivations != 0)
+				return End(false, FString::Printf(TEXT("tap activated %d light and %d charge"), *PrimaryActivations, *ChargeActivations));
+			ClickEvent(IE_Pressed);
+			AttackInputAt = Now;
+			break;
+		case 4:
+			if (Now - AttackInputAt < .7) return true;
+			if (*PrimaryActivations != 1 || *ChargeActivations != 1)
+				return End(false, FString::Printf(TEXT("hold activated %d light and %d charge"), *PrimaryActivations, *ChargeActivations));
+			ClickEvent(IE_Released);
+			AttackInputAt = Now;
+			break;
+		default:
+		{
+			for (const auto& Spec : Pawn.GetAbilitySystemComponent()->GetActivatableAbilities())
+			{
+				const auto* Heavy = Cast<UknightGameplayAbility_HeavyAttack>(Spec.GetPrimaryInstance());
+				float ReleaseAlpha = 0.f;
+				if (Heavy && Heavy->GetHapticReleaseAlpha(ReleaseAlpha) && Heavy->IsChargedReleaseHit()
+					&& *PrimaryActivations == 1 && *ChargeActivations == 1)
+					return End(true, TEXT("Controls Defaults applied; short left click: light 1 charge 0; hold and release: light 0 charge 1, heavy release confirmed"));
+			}
+			if (Now - AttackInputAt > .5) return End(false, TEXT("charged attack did not release"));
+			return true;
+		}
+		}
+		++DefaultAttackStep;
+		return true;
 	}
 
 	// Only in the isolated test: make the placed trainer perform a real swing out of reach,
@@ -1051,7 +1128,28 @@ struct FPlayableTutorialRun
 		}
 		if (Route == 2)
 		{
+			if (bDefaultAttack)
+			{
+				auto* Menu = Widget<UKnightMainMenuWidget>(W);
+				if (!Menu) return true;
+				if (!Menu->ShowPage(EKnightMainMenuPage::Settings)) return true;
+				auto* Settings = Widget<UKnightSettingsWidget>(W);
+				if (!Settings) return End(false, TEXT("real lobby Settings did not open"));
+				Settings->SetTab(1);
+				Settings->RestoreDefaults();
+				Settings->Apply();
+				if (Settings->IsDirty()) return End(false, TEXT("could not apply Controls Defaults"));
+				Settings->RequestClose();
+				Route = 6;
+				return true;
+			}
 			if (auto* Menu = Widget<UKnightMainMenuWidget>(W); Menu && Menu->ShowPage(EKnightMainMenuPage::Stage)) { ++Route; Pulse = Real + 1.0; }
+			return true;
+		}
+		if (Route == 6)
+		{
+			if (auto* Menu = Widget<UKnightMainMenuWidget>(W); Menu && Menu->GetCurrentPage() == EKnightMainMenuPage::Home
+				&& Menu->ShowPage(EKnightMainMenuPage::Stage)) { Route = 3; Pulse = Real + 1.0; }
 			return true;
 		}
 		if (Route == 3)
@@ -1132,6 +1230,7 @@ struct FPlayableTutorialRun
 		if (const auto Checked = CheckDefensiveHint(*W, *GM, *Pawn, *Monster); Checked.IsSet()) return Checked.GetValue();
 		if (const auto Checked = CheckGroggy(*W, *GM, *Pawn, *Monster); Checked.IsSet()) return Checked.GetValue();
 		if (const auto Checked = CheckBriefing(W, GM, Pawn, Monster); Checked.IsSet()) return Checked.GetValue();
+		if (bDefaultAttack && bClosed) return CheckDefaultAttack(*W, *PC, *Pawn, *Trainer);
 		if ((bPromptSeed || bPromptRestore) && bClosed && GFrameCounter >= DismissedFrame + 4)
 		{
 			if (!PromptPressedFrame)
@@ -1424,6 +1523,7 @@ FAutoConsoleCommandWithWorldAndArgs GPlayableTutorialCheck(TEXT("knight.Playable
 		Run->bRead = Args.Contains(TEXT("Read"));
 		Run->bPromptSeed = Args.Contains(TEXT("PromptSeed"));
 		Run->bPromptRestore = Args.Contains(TEXT("PromptRestore"));
+		Run->bDefaultAttack = Args.Contains(TEXT("DefaultAttack"));
 		IFileManager::Get().MakeDirectory(*Run->Out,true);
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Run](float DT){return Run->Tick(DT);}));
 	}));

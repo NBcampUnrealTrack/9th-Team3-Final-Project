@@ -129,6 +129,16 @@ protected:
 	UFUNCTION() void CloseSettings();
 
 private:
+	bool HandleKeyboardAttack(const FInputKeyEventArgs& Params);
+	void UpdateKeyboardAttack();
+	void ResetKeyboardAttack();
+	struct FKeyboardAttackPress
+	{
+		double StartedAt = 0.;
+		bool bCanTap = false;
+	};
+	TMap<FKey, FKeyboardAttackPress> KeyboardAttackPresses;
+	bool bKeyboardChargeStarted = false;
 	void ResetBossEntranceInput();
 	TSet<FKey> EntranceConsumedKeys;
 	FKey EntranceSkipKey;

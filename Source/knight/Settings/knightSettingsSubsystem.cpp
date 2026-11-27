@@ -5,7 +5,9 @@
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 #include "EnhancedInputSubsystems.h"
+#include "EnhancedPlayerInput.h"
 #include "InputMappingContext.h"
+#include "Kismet/GameplayStatics.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "knightAudioSubsystem.h"
 #include "Settings/knightSharedSettings.h"
@@ -13,6 +15,59 @@
 #include "Settings/knightDisplayCalibrationViewExtension.h"
 
 const FString UknightSettingsSubsystem::SlotName = TEXT("KnightSharedSettings");
+
+namespace
+{
+	bool MigrateKeyboardDefaults(UEnhancedInputUserSettings& Settings)
+	{
+		const auto* Profile = Settings.GetActiveKeyProfile();
+		if (!Profile) return false;
+		const TPair<FName, FKey> PreviousDefaults[] = {
+			{TEXT("Boost"), EKeys::LeftControl}, {TEXT("Jump"), EKeys::SpaceBar},
+			{TEXT("Skill1"), EKeys::Q}, {TEXT("AttackSecondary"), EKeys::ThumbMouseButton}
+		};
+		bool bChanged = false;
+		for (const auto& Old : PreviousDefaults)
+		{
+			const auto* Primary = Settings.FindCurrentMappingForSlot(Old.Key, EPlayerMappableKeySlot::First);
+			// Enhanced Input can serialize a formerly restored default as a current key.
+			if (!Primary || Primary->GetDefaultKey() == Old.Value || Primary->GetCurrentKey() != Old.Value) continue;
+			FMapPlayerKeyArgs Args;
+			Args.MappingName = Old.Key;
+			Args.Slot = EPlayerMappableKeySlot::First;
+			FGameplayTagContainer Failure;
+			Settings.UnMapPlayerKey(Args, Failure);
+			bChanged |= Failure.IsEmpty();
+		}
+		for (const auto& Old : PreviousDefaults)
+		{
+			const auto* Primary = Settings.FindCurrentMappingForSlot(Old.Key, EPlayerMappableKeySlot::First);
+			if (!Primary || Primary->IsCustomized() || Primary->GetDefaultKey() == Old.Value) continue;
+			TArray<FName> Conflicts;
+			Profile->GetMappingNamesForKey(Primary->GetDefaultKey(), Conflicts);
+			const bool bOverlapsCustom = Conflicts.ContainsByPredicate([&](FName Other)
+			{
+				if (Other == Old.Key || (Old.Key == TEXT("AttackSecondary") && Other == TEXT("AttackPrimary"))) return false;
+				const auto* Row = Profile->FindKeyMappingRow(Other);
+				if (!Row) return false;
+				for (const FPlayerKeyMapping& Mapping : Row->Mappings)
+					if (Mapping.IsCustomized() && Mapping.GetCurrentKey() == Primary->GetDefaultKey()) return true;
+				return false;
+			});
+			TArray<FName> PreviousUsers;
+			if (!bOverlapsCustom || Profile->GetMappingNamesForKey(Old.Value, PreviousUsers) > 0) continue;
+			// The previous key is available in profiles that freed the new default by remapping another action.
+			FMapPlayerKeyArgs Args;
+			Args.MappingName = Old.Key;
+			Args.Slot = EPlayerMappableKeySlot::First;
+			Args.NewKey = Old.Value;
+			FGameplayTagContainer Failure;
+			Settings.MapPlayerKey(Args, Failure);
+			bChanged |= Failure.IsEmpty();
+		}
+		return bChanged;
+	}
+}
 
 void UknightSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
@@ -28,7 +83,6 @@ void UknightSettingsSubsystem::Deinitialize()
 
 UknightSharedSettings* UknightSettingsSubsystem::GetSharedSettings()
 {
-	RegisterMappableContexts();
 	if (!SharedSettings)
 	{
 		if (const ULocalPlayer* const LocalPlayer = GetLocalPlayer())
@@ -38,6 +92,7 @@ UknightSharedSettings* UknightSettingsSubsystem::GetSharedSettings()
 			ApplyAudioSettings();
 		}
 	}
+	RegisterMappableContexts();
 	return SharedSettings;
 }
 
@@ -59,6 +114,14 @@ void UknightSettingsSubsystem::RegisterMappableContexts()
 		Keys->RegisterInputMappingContext(Context);
 	}
 	bMappableContextsRegistered = true;
+	if (SharedSettings && SharedSettings->GetSavedDataVersion() < UknightSharedSettings::KeyboardDefaultsVersion)
+	{
+		const bool bChanged = MigrateKeyboardDefaults(*Keys);
+		if (bChanged) Keys->ApplySettings();
+		const auto* PlayerInput = Input->GetPlayerInput();
+		if (!bChanged || (PlayerInput && UGameplayStatics::SaveGameToSlot(Keys, PlayerInput->GetUserSettingsSaveFileName(), GetLocalPlayer()->GetLocalPlayerIndex())))
+			SharedSettings->SaveGameToSlotForLocalPlayer();
+	}
 }
 
 void UknightSettingsSubsystem::PlayerControllerChanged(APlayerController* NewPlayerController)

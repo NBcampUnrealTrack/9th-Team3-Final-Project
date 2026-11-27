@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "knightCharacter.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/knightCameraComponent.h"
@@ -443,13 +444,62 @@ void AknightCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCom
 
 void AknightCharacter::Input_AbilityInputTagPressed(FGameplayTag InputTag)
 {
+	if (InputTag == knightGameplayTags::InputTag_Attack_Secondary)
+	{
+		bMappedChargeInputHeld = true;
+		if (bKeyboardChargeInputHeld) return;
+	}
 	AbilitySystemComponent->AbilityInputTagPressed(InputTag);
 	InputBuffer->RecordInput(InputTag);
 }
 
 void AknightCharacter::Input_AbilityInputTagReleased(FGameplayTag InputTag)
 {
+	if (InputTag == knightGameplayTags::InputTag_Attack_Secondary)
+	{
+		bMappedChargeInputHeld = false;
+		if (bKeyboardChargeInputHeld) return;
+	}
 	AbilitySystemComponent->AbilityInputTagReleased(InputTag);
+}
+
+void AknightCharacter::PulseKeyboardLightAttack()
+{
+	Input_AbilityInputTagPressed(knightGameplayTags::InputTag_Attack_Primary);
+	Input_AbilityInputTagReleased(knightGameplayTags::InputTag_Attack_Primary);
+}
+
+void AknightCharacter::SetKeyboardChargeInput(bool bHeld, bool bCancel)
+{
+	if (bKeyboardChargeInputHeld == bHeld) return;
+	bKeyboardChargeInputHeld = bHeld;
+	if (bMappedChargeInputHeld) return;
+	const FGameplayTag Tag = knightGameplayTags::InputTag_Attack_Secondary;
+	if (bHeld)
+	{
+		AbilitySystemComponent->AbilityInputTagPressed(Tag);
+		InputBuffer->RecordInput(Tag);
+	}
+	else if (!bCancel)
+	{
+		AbilitySystemComponent->AbilityInputTagReleased(Tag);
+	}
+	else
+	{
+		// Losing input focus or opening a menu must not turn a canceled hold into a charged strike.
+		AbilitySystemComponent->ClearAbilityInput();
+		InputBuffer->ClearBuffer();
+		for (const FGameplayAbilitySpec& Spec : AbilitySystemComponent->GetActivatableAbilities())
+		{
+			const auto* Heavy = Cast<UknightGameplayAbility_HeavyAttack>(Spec.GetPrimaryInstance());
+			float ReleaseAlpha;
+			if (Heavy && Heavy->IsActive() && !Heavy->GetHapticReleaseAlpha(ReleaseAlpha))
+			{
+				AbilitySystemComponent->CancelAbilityHandle(Spec.Handle);
+				break;
+			}
+		}
+	}
 }
 
 void AknightCharacter::Input_LockOn()

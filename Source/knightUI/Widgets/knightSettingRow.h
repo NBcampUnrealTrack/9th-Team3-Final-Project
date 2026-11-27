@@ -6,6 +6,8 @@
 #include "knightSettingRow.generated.h"
 
 class UButton;
+class UBorder;
+class UOverlay;
 class UCommonTextBlock;
 class USlider;
 class UknightInputGlyph;
@@ -13,6 +15,7 @@ class USoundBase;
 class UknightSettingRow;
 
 DECLARE_DELEGATE_TwoParams(FknightSettingRowEdited, FName /*Id*/, const FString& /*Value*/);
+DECLARE_DELEGATE_ThreeParams(FknightKeyBindingEdited, FName /*Id*/, FKey /*Key*/, bool /*Secondary*/);
 DECLARE_DELEGATE_TwoParams(FknightSettingRowFocused, UknightSettingRow* /*Row*/, bool /*bKeyboardFocus*/);
 
 /**
@@ -33,6 +36,8 @@ class KNIGHTUI_API UknightSettingRow : public UknightButtonBase
 
 public:
 	friend class UknightSettingsCheckCommandlet;
+	friend class UknightSettingsScreen;
+	static constexpr float BindingColumnsWidth = 360.f;
 	UknightSettingRow(const FObjectInitializer& ObjectInitializer);
 
 	void Setup(const FKnightSettingItem& InItem);
@@ -43,6 +48,7 @@ public:
 	bool IsCapturingKey() const { return bCapturingKey; }
 
 	FknightSettingRowEdited OnEdited;
+	FknightKeyBindingEdited OnBindingEdited;
 	/** Hovered (false) or focused (true). */
 	FknightSettingRowFocused OnFocused;
 
@@ -89,12 +95,19 @@ private:
 	void Edit(const FString& Value);
 	void SetCapturingKey(bool bCapturing);
 	void FinishKeyCapture(const FKey& Key);
+	void RefreshBindingCells();
+	bool IsUsingGamepad() const;
 	void RefreshValueText();
 	void PlayChangeSound();
 
 	UPROPERTY(Transient) TObjectPtr<UknightInputGlyph> BindingGlyph;
+	UPROPERTY(Transient) TObjectPtr<UknightInputGlyph> SecondaryGlyph;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SecondaryText;
+	UPROPERTY(Transient) TObjectPtr<UBorder> PrimaryCell;
+	UPROPERTY(Transient) TObjectPtr<UBorder> SecondaryCell;
 	FKnightSettingItem Item;
 	bool bCapturingKey = false;
+	bool bSecondarySelected = false;
 	bool bUpdating = false;
 	double LastSoundTime = 0.0;
 };

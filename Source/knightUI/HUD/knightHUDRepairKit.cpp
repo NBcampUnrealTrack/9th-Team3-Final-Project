@@ -142,17 +142,19 @@ void UknightHUDRepairKit::RefreshInputPrompts()
 		if (!Glyph) return;
 
 		FKey KeyboardKey;
+		FKey Alternate;
 		FKey GamepadKey;
 		if (Input && Config)
 		{
 			const auto* Action = Config->FindAbilityInputActionForTag(Tag, false);
 			for (const FKey& Key : Input->QueryKeysMappedToAction(Action))
 			{
-				FKey& DeviceKey = Key.IsGamepadKey() ? GamepadKey : KeyboardKey;
-				if (!DeviceKey.IsValid()) DeviceKey = Key;
+				if (Key.IsGamepadKey()) { if (!GamepadKey.IsValid()) GamepadKey = Key; }
+				else if (!KeyboardKey.IsValid()) KeyboardKey = Key;
+				else if (Key.IsValid() && Key != KeyboardKey) Alternate = Key;
 			}
 		}
-		Glyph->SetShortcut(KeyboardKey, GamepadKey, true);
+		Glyph->SetShortcut(KeyboardKey, GamepadKey, true, Alternate);
 	};
 	Update(Glyph_RepairKit, knightGameplayTags::InputTag_Item_Use);
 	Update(Glyph_WeaponSkill, knightWeaponSkill::InputTag_Skill);

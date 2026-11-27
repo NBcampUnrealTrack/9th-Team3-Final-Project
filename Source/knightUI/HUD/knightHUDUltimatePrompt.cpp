@@ -82,15 +82,17 @@ void UknightHUDUltimatePrompt::RefreshInputKeys()
 	const auto* Input = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetOwningLocalPlayer());
 	const auto* Action = Config ? Config->FindAbilityInputActionForTag(knightGameplayTags::InputTag_Interact, false) : nullptr;
 	KeyboardKey = GamepadKey = FKey();
+	FKey Alternate;
 	if (Input && Action)
 	{
 		for (const FKey& Key : Input->QueryKeysMappedToAction(Action))
 		{
-			FKey& DeviceKey = Key.IsGamepadKey() ? GamepadKey : KeyboardKey;
-			if (!DeviceKey.IsValid()) DeviceKey = Key;
+			if (Key.IsGamepadKey()) { if (!GamepadKey.IsValid()) GamepadKey = Key; }
+			else if (!KeyboardKey.IsValid()) KeyboardKey = Key;
+			else if (Key.IsValid() && Key != KeyboardKey) Alternate = Key;
 		}
 	}
-	if (Glyph) Glyph->SetShortcut(KeyboardKey, GamepadKey);
+	if (Glyph) Glyph->SetShortcut(KeyboardKey, GamepadKey, false, Alternate);
 }
 
 FKey UknightHUDUltimatePrompt::GetActivePromptKey() const

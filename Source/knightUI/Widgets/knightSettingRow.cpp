@@ -8,6 +8,10 @@
 #include "Input/knightInputGlyph.h"
 #include "Input/knightInputPromptDevice.h"
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Components/Border.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Engine/LocalPlayer.h"
@@ -47,15 +51,30 @@ void UknightSettingRow::Setup(const FKnightSettingItem& InItem)
 {
 	if (InItem.Type == EKnightSettingControl::Key && Txt_Value && !BindingGlyph)
 	{
-		UPanelWidget* Parent = Txt_Value->GetParent();
-		const int32 Index = Parent->GetChildIndex(Txt_Value);
-		UPanelSlot* Template = Txt_Value->Slot;
-		Parent->RemoveChildAt(Index);
-		auto* Content = WidgetTree->ConstructWidget<UOverlay>();
-		Parent->InsertChildAt(Index, Content, Template);
-		Content->AddChildToOverlay(Txt_Value)->SetHorizontalAlignment(HAlign_Center);
-		BindingGlyph = WidgetTree->ConstructWidget<UknightInputGlyph>();
-		Content->AddChildToOverlay(BindingGlyph)->SetHorizontalAlignment(HAlign_Center);
+		if (auto* Columns = Cast<UHorizontalBox>(Txt_Value->GetParent()))
+		{
+			Columns->RemoveChild(Txt_Value);
+			SecondaryText = WidgetTree->ConstructWidget<UCommonTextBlock>();
+			SecondaryText->SetFont(Txt_Value->GetFont());
+			BindingGlyph = WidgetTree->ConstructWidget<UknightInputGlyph>();
+			SecondaryGlyph = WidgetTree->ConstructWidget<UknightInputGlyph>();
+			auto MakeCell = [this, Columns](UCommonTextBlock& Text, UknightInputGlyph& Glyph)
+			{
+				auto* Cell = WidgetTree->ConstructWidget<UBorder>();
+				Cell->SetPadding(FMargin(4, 2));
+				Cell->SetVisibility(ESlateVisibility::HitTestInvisible);
+				auto* Content = WidgetTree->ConstructWidget<UOverlay>();
+				Content->AddChildToOverlay(&Text)->SetHorizontalAlignment(HAlign_Center);
+				Content->AddChildToOverlay(&Glyph)->SetHorizontalAlignment(HAlign_Center);
+				Cell->SetContent(Content);
+				auto* Column = Columns->AddChildToHorizontalBox(Cell);
+				Column->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+				Column->SetPadding(FMargin(3, 1));
+				return Cell;
+			};
+			PrimaryCell = MakeCell(*Txt_Value, *BindingGlyph);
+			SecondaryCell = MakeCell(*SecondaryText, *SecondaryGlyph);
+		}
 	}
 	SetButtonText(InItem.Label);
 	SetToolTipText(InItem.Description);
@@ -85,10 +104,7 @@ void UknightSettingRow::Refresh(const FKnightSettingItem& InItem)
 	{
 		Img_Dirty->SetVisibility(Item.bDirty ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}
-	if (!bCapturingKey)
-	{
-		RefreshValueText();
-	}
+	RefreshValueText();
 	if (Txt_Value) Txt_Value->SetToolTipText(Txt_Value->GetText());
 }
 
@@ -104,13 +120,7 @@ void UknightSettingRow::RefreshValueText()
 		Txt_Value->SetText(FText::AsNumber(FMath::RoundToInt(FCString::Atof(*Item.Value))));
 		break;
 	case EKnightSettingControl::Key:
-		if (BindingGlyph)
-		{
-			BindingGlyph->SetShortcut(FKey(*Item.Value), Item.GamepadKey);
-			BindingGlyph->SetVisibility(ESlateVisibility::HitTestInvisible);
-			Txt_Value->SetVisibility(ESlateVisibility::Collapsed);
-		}
-		Txt_Value->SetText(FKey(*Item.Value).GetDisplayName(false));
+		RefreshBindingCells();
 		break;
 	default:
 	{
@@ -119,6 +129,43 @@ void UknightSettingRow::RefreshValueText()
 		Txt_Value->SetText(Item.OptionLabels.IsValidIndex(Index) ? Item.OptionLabels[Index] : FText::AsCultureInvariant(Item.Value));
 		break;
 	}
+	}
+}
+
+bool UknightSettingRow::IsUsingGamepad() const
+{
+	const auto* Player = GetOwningLocalPlayer();
+	const auto* Device = Player ? Player->GetSubsystem<UknightInputPromptDevice>() : nullptr;
+	return Device && Device->IsGamepad();
+}
+
+void UknightSettingRow::RefreshBindingCells()
+{
+	const FKey PrimaryKey(*Item.Value);
+	if (!PrimaryCell)
+	{
+		if (Txt_Value) Txt_Value->SetText(PrimaryKey.GetDisplayName(false));
+		return;
+	}
+	const bool bPad = IsUsingGamepad();
+	const bool bFocused = HasKeyboardFocus() || HasFocusedDescendants();
+	for (const bool bSecondary : {false, true})
+	{
+		auto* Cell = bSecondary ? SecondaryCell.Get() : PrimaryCell.Get();
+		auto* Glyph = bSecondary ? SecondaryGlyph.Get() : BindingGlyph.Get();
+		auto* Text = bSecondary ? SecondaryText.Get() : Txt_Value.Get();
+		const FKey Key = bSecondary ? Item.SecondaryKey : PrimaryKey;
+		const bool bCellSelected = !Item.bFixedBinding && !bPad && bSecondarySelected == bSecondary;
+		const bool bWaiting = bCapturingKey && bSecondarySelected == bSecondary;
+		const bool bShowGlyph = !bWaiting && (bPad ? !bSecondary && Item.GamepadKey.IsValid() : Key.IsValid());
+		Glyph->SetShortcut(Key, bSecondary ? EKeys::Invalid : Item.GamepadKey);
+		Glyph->SetVisibility(bShowGlyph ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		Text->SetText(bWaiting ? LOCTEXT("SettingKeyWaiting", "키를 누르세요") : bShowGlyph
+			? (bPad ? Item.GamepadKey : Key).GetDisplayName(false) : INVTEXT("—"));
+		Text->SetVisibility(bShowGlyph ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		Cell->SetVisibility(bPad && bSecondary && !bWaiting ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
+		const FLinearColor Stroke = bCellSelected && (bFocused || bWaiting) ? FLinearColor(FColor(110, 191, 220)) : FLinearColor(FColor(54, 83, 103));
+		Cell->SetBrush(FSlateRoundedBoxBrush(FLinearColor(FColor(15, 25, 36, 200)), 3.f, Stroke, 1.f));
 	}
 }
 
@@ -131,6 +178,7 @@ void UknightSettingRow::NativeOnHovered()
 void UknightSettingRow::NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent)
 {
 	Super::NativeOnAddedToFocusPath(InFocusEvent);
+	if (Item.Type == EKnightSettingControl::Key) RefreshBindingCells();
 	OnFocused.ExecuteIfBound(this, true);
 }
 
@@ -138,6 +186,7 @@ void UknightSettingRow::NativeOnRemovedFromFocusPath(const FFocusEvent& InFocusE
 {
 	Super::NativeOnRemovedFromFocusPath(InFocusEvent);
 	SetCapturingKey(false);
+	if (Item.Type == EKnightSettingControl::Key) RefreshBindingCells();
 }
 
 FReply UknightSettingRow::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
@@ -145,17 +194,27 @@ FReply UknightSettingRow::NativeOnPreviewKeyDown(const FGeometry& InGeometry, co
 	OnFocused.ExecuteIfBound(this,true);
 	if (bCapturingKey)
 	{
-		FinishKeyCapture(InKeyEvent.GetKey());
+		if (!InKeyEvent.IsRepeat()) FinishKeyCapture(InKeyEvent.GetKey());
 		return FReply::Handled();
 	}
 	// Left / right change the value. Caught in preview: otherwise Slate turns them into focus navigation first,
 	// which would jump out of the list.
 	const FKey Key = InKeyEvent.GetKey();
+	if (Key == EKeys::Delete && Item.Type == EKnightSettingControl::Key && bSecondarySelected && !IsUsingGamepad() && !Item.bFixedBinding)
+	{
+		if (!InKeyEvent.IsRepeat()) OnBindingEdited.ExecuteIfBound(Item.Id, EKeys::Invalid, true);
+		return FReply::Handled();
+	}
 	if (Key == EKeys::Left || Key == EKeys::Right || Key==EKeys::Gamepad_DPad_Left || Key==EKeys::Gamepad_DPad_Right)
 	{
 		if (Item.Type != EKnightSettingControl::Key)
 		{
 			Step(Key == EKeys::Right || Key==EKeys::Gamepad_DPad_Right ? 1 : -1);
+		}
+		else if (!IsUsingGamepad() && !Item.bFixedBinding)
+		{
+			bSecondarySelected = Key == EKeys::Right;
+			RefreshBindingCells();
 		}
 		return FReply::Handled();
 	}
@@ -169,6 +228,26 @@ FReply UknightSettingRow::NativeOnPreviewMouseButtonDown(const FGeometry& InGeom
 		FinishKeyCapture(InMouseEvent.GetEffectingButton());
 		return FReply::Handled();
 	}
+	if (SecondaryCell && !Item.bFixedBinding)
+	{
+		const FVector2D Position = InMouseEvent.GetScreenSpacePosition();
+		const bool bHitSecondary = SecondaryCell->GetCachedGeometry().IsUnderLocation(Position);
+		const bool bLeftClick = InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton;
+		if (bLeftClick && (bHitSecondary || PrimaryCell->GetCachedGeometry().IsUnderLocation(Position)))
+		{
+			bSecondarySelected = bHitSecondary;
+			SetFocus();
+			SetCapturingKey(true);
+			return FReply::Handled();
+		}
+		if (bHitSecondary && InMouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
+		{
+			bSecondarySelected = true;
+			SetFocus();
+			OnBindingEdited.ExecuteIfBound(Item.Id, EKeys::Invalid, true);
+			return FReply::Handled();
+		}
+	}
 	return Super::NativeOnPreviewMouseButtonDown(InGeometry, InMouseEvent);
 }
 
@@ -180,8 +259,7 @@ void UknightSettingRow::HandleRowClicked()
 	}
 	else if (Item.Type == EKnightSettingControl::Key && !Item.bFixedBinding)
 	{
-		const auto* Device = GetOwningLocalPlayer()->GetSubsystem<UknightInputPromptDevice>();
-		if (!Device || !Device->IsGamepad()) SetCapturingKey(true);
+		if (!IsUsingGamepad()) SetCapturingKey(true);
 	}
 }
 
@@ -250,16 +328,7 @@ void UknightSettingRow::SetCapturingKey(bool bCapturing)
 		return;
 	}
 	bCapturingKey = bCapturing;
-	if (bCapturing && Txt_Value)
-	{
-		if (BindingGlyph) BindingGlyph->SetVisibility(ESlateVisibility::Collapsed);
-		Txt_Value->SetVisibility(ESlateVisibility::HitTestInvisible);
-		Txt_Value->SetText(LOCTEXT("SettingKeyWaiting", "키를 누르세요"));
-	}
-	else
-	{
-		RefreshValueText();
-	}
+	RefreshValueText();
 }
 
 void UknightSettingRow::FinishKeyCapture(const FKey& Key)
@@ -269,7 +338,7 @@ void UknightSettingRow::FinishKeyCapture(const FKey& Key)
 	{
 		return;
 	}
-	Edit(Key.GetFName().ToString());
+	OnBindingEdited.ExecuteIfBound(Item.Id, Key, bSecondarySelected);
 }
 
 void UknightSettingRow::PlayChangeSound()
