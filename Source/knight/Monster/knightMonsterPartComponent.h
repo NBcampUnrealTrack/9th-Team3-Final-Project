@@ -133,6 +133,15 @@ public:
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
+	/**
+	 * 이동 캡슐에만 맞은 타격은, 플레이어가 락온한 부위가 드러나 있고(부서지지 않음) 맞은 지점이 그 부위 락온 지점(LockOnSocket)에서
+	 * 이 거리(cm) 안이면 그 부위로 맞는다. 가까운 몸 바디로 보정하는 것(knight.Combat.CapsuleHitPartDistance)보다 먼저 본다.
+	 * 잔향 공명기관(가슴)은 일어나는 동안에도 이동 캡슐(반지름 2.7m) 축 가까이 묻혀 있어서, 칼이 늘 캡슐 겉면에 먼저 닿고
+	 * 다리·날개로 보정돼 한 번도 맞지 않았다. 0이면 끈다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Part|Hit", meta=(ClampMin=0, Units="cm"))
+	float CapsuleHitLockedPartDistance = 350.f;
+
 private:
 	void HandleDamaged(AActor* DamageInstigator, AActor* DamageCauser, const FGameplayEffectSpec* EffectSpec,
 		float Magnitude, float OldValue, float NewValue);
@@ -144,6 +153,8 @@ private:
 	int32 FindPartIndex(const FGameplayTag& PartTag) const;
 	/** 이동 캡슐에만 맞은 타격의 부위: 맞은 지점에서 가까운 몸 바디(knight.Combat.CapsuleHitPartDistance 안)의 부위. 없으면 nullptr. */
 	const int32* FindCapsuleHitPart(const FHitResult& Hit) const;
+	/** 이동 캡슐에만 맞은 타격의 부위: 플레이어가 락온한 드러난 부위(CapsuleHitLockedPartDistance 안). 없으면 INDEX_NONE. */
+	int32 FindLockedCapsuleHitPart(const FHitResult& Hit) const;
 	float GetHealthRatio(int32 PartIndex) const;
 	EknightPartCondition GetCondition(int32 PartIndex) const;
 	const FknightMonsterPartDefinition* GetDefinition(int32 PartIndex) const;

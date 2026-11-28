@@ -358,6 +358,12 @@ void UknightGameplayAbility_Guard::PlayParryRecoil(ACharacter* Character, const 
 	{
 		return;
 	}
+	// 밀려나는 동안(주춤 모션 길이, 없으면 밀리는 시간)은 락온 대상을 따라 돌지 않는다. 반격이 시작되면 반격의 회전 잠금이 이어받는다.
+	if (UknightMovementComponent* const KnightMovement = Cast<UknightMovementComponent>(Character->GetCharacterMovement()))
+	{
+		const float MontageTime = ParryRecoilMontage ? ParryRecoilMontage->GetPlayLength() / FMath::Max(ParryRecoilPlayRate, 0.1f) : 0.f;
+		KnightMovement->BlockLockOnTurnFor(FMath::Max(MontageTime, ParryRecoilTime));
+	}
 	if (ParryRecoilDistance > 0.f)
 	{
 		FVector Away = Attacker ? (Character->GetActorLocation() - Attacker->GetActorLocation()).GetSafeNormal2D() : FVector::ZeroVector;
@@ -476,7 +482,8 @@ void UknightGameplayAbility_Guard::CheckMoveCancel()
 	}
 	// 락온 중에는 가드하는 동안에도 대상을 따라 몸을 돌린다(초당 GuardLockOnTurnRate도). (2026-10-12)
 	// 비락온 중에는 가드하는 동안 카메라 시선(화면 중앙)을 따라 몸을 돌린다.
-	if (GuardLockOnTurnRate > 0.f)
+	// 패링 창 동안에는 몸을 돌리지 않는다(락온 대상이 둘레를 돌면 캐릭터도 따라 한 바퀴 돌았다). 창이 끝난 가드는 다시 따라간다.
+	if (GuardLockOnTurnRate > 0.f && !bParryTagApplied)
 	{
 		if (FaceLockedTarget(GuardLockOnTurnRate * GuardMoveCancelCheckInterval))
 		{

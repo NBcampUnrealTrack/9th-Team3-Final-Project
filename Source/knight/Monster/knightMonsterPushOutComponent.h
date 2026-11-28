@@ -40,6 +40,14 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(ClampMin=0, Units="CentimetersPerSecond"))
 	float PushSpeed = 1500.f;
 
+	/**
+	 * 엎드려 있는 동안(다운·탈진 착지) 캡슐을 통과시켰다가 일어난 뒤, 캡슐 안에 남은 플레이어를 밖으로 미는 속도(cm/s).
+	 * PushSpeed로 밀면 남은 거리(잔향은 최대 약 1.7m)를 0.1초 만에 밀어 훅 밀쳐지는 느낌이 났다.
+	 * 구르기·몸통박치기 통과 뒤에는 그대로 PushSpeed를 쓴다. 바뀔 수 있는 값(기본 400이면 1.7m를 약 0.4초에 민다).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(ClampMin=0, Units="CentimetersPerSecond"))
+	float LyingCapsuleExitPushSpeed = 400.f;
+
 	/** 움직이는 메시 표면의 잔여 겹침 보정 시간. 0이면 1차 밀어내기만 사용한다. 다운·차단 영역·윗면에는 적용하지 않는다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(ClampMin=0, Units="s"))
 	float SurfaceRecoveryTime = 0.1f;
@@ -255,6 +263,9 @@ private:
 	/** 캡슐이 지금 플레이어를 통과시키는 중인지와, 통과 전의 Pawn 응답(되돌릴 값). */
 	bool bCapsulePassingThrough = false;
 	TEnumAsByte<ECollisionResponse> SavedCapsulePawnResponse = ECR_Block;
+
+	/** 엎드려 있는 동안 캡슐이 통과 중이었는지. 일어난 뒤 캡슐 밖으로 밀 때 LyingCapsuleExitPushSpeed를 쓴다. 캡슐이 다시 막으면 지운다. */
+	bool bPassedThroughWhileLying = false;
 
 	/** 몸 아래 차단 상자(BodyPrimitives 중 메시가 아닌 것). */
 	UPROPERTY(Transient)

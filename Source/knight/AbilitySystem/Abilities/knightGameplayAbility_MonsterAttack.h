@@ -316,6 +316,13 @@ protected:
 	void CheckNearMiss(const FVector& Center, float Radius, const TSet<TWeakObjectPtr<AActor>>& HitActors) const;
 
 	/**
+	 * 지금부터 끝날 때까지 제자리를 지킨다(bHoldPosition과 같다: State.Monster.HoldPosition + 걷던 경로·속도 끊기). 이미 지키고 있으면 그대로.
+	 * 회오리·활공의 지친 착지처럼 기술 중간부터 지켜야 할 때 부른다. 분노 피날레 회오리는 StateTree 밖에서 발동해,
+	 * 착지 순간 피날레가 끝나면 StateTree가 추격을 다시 시작해 누운 몸이 플레이어 쪽으로 약 2m 미끄러졌다.
+	 */
+	void BeginHoldPosition();
+
+	/**
 	 * 월드 시간 Interval을 몬스터 시간으로 바꾼다. 히트스톱은 몬스터의 CustomTimeDilation만 낮춰 몸(몽타주·이동)을 멈추고
 	 * 월드 타이머·AbilityTask_Repeat는 그대로 흐른다. 공격 시계와 회전을 이 값으로 세야 히트스톱 동안 몸과 같이 멈춘다.
 	 */

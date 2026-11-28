@@ -197,7 +197,31 @@ void UknightGameplayAbility::EndAbility(const FGameplayAbilitySpecHandle Handle,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
 	StopMechTiming();
+	SetFacingLocked(false);
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+}
+
+void UknightGameplayAbility::SetFacingLocked(const bool bLocked)
+{
+	if (!bLocked)
+	{
+		if (UknightMovementComponent* const Movement = FacingLockedMovement.Get())
+		{
+			Movement->SetRotationLocked(false);
+		}
+		FacingLockedMovement.Reset();
+		return;
+	}
+	if (FacingLockedMovement.IsValid())
+	{
+		return;
+	}
+	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	if (UknightMovementComponent* const Movement = Character ? Cast<UknightMovementComponent>(Character->GetCharacterMovement()) : nullptr)
+	{
+		Movement->SetRotationLocked(true);
+		FacingLockedMovement = Movement;
+	}
 }
 
 bool UknightGameplayAbility::FaceMoveInputDirection() const

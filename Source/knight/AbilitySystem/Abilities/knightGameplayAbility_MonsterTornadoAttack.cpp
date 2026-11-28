@@ -214,6 +214,8 @@ void UknightGameplayAbility_MonsterTornadoAttack::StartLand()
 	{
 		ASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_Collapsed);
 	}
+	// 지쳐 떨어진 뒤로는 일어날 때까지 그 자리에 있는다(누운 채 플레이어 쪽으로 걸어가지 않게).
+	BeginHoldPosition();
 	Phase = EPhase::Land;
 	PhaseTime = 0.f;
 	if (!LandMontage)

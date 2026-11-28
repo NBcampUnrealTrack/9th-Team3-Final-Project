@@ -1,6 +1,8 @@
 #include "Monster/knightMonsterPartComponent.h"
 
 #include "Combat/knightCombatLibrary.h"
+#include "Combat/knightTargetLockComponent.h"
+#include "GameFramework/PlayerController.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AnimationRuntime.h"
@@ -117,6 +119,43 @@ const int32* UknightMonsterPartComponent::FindCapsuleHitPart(const FHitResult& H
 	return Index;
 }
 
+int32 UknightMonsterPartComponent::FindLockedCapsuleHitPart(const FHitResult& Hit) const
+{
+	const ACharacter* const Character = Cast<ACharacter>(GetOwner());
+	const USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
+	const UWorld* const World = GetWorld();
+	if (CapsuleHitLockedPartDistance <= 0.f || !Mesh || !World || !Character->GetCapsuleComponent()
+		|| Hit.GetComponent() != Character->GetCapsuleComponent())
+	{
+		return INDEX_NONE;
+	}
+	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APawn* const Pawn = It->Get() ? It->Get()->GetPawn() : nullptr;
+		const UknightTargetLockComponent* const Lock = Pawn ? Pawn->FindComponentByClass<UknightTargetLockComponent>() : nullptr;
+		if (!Lock || Lock->GetLockedTarget() != GetOwner())
+		{
+			continue;
+		}
+		const int32 Index = FindPartIndex(Lock->GetLockedPartTag());
+		const FknightMonsterPartDefinition* const Definition = GetDefinition(Index);
+		// 부서졌거나 드러나지 않은 약점(일어나는 중이 아닌 공명기관)은 평소처럼 가까운 몸 바디로 맞는다.
+		if (!Definition || PartStates[Index].bBroken || Definition->LockOnSocket.IsNone() || !Mesh->DoesSocketExist(Definition->LockOnSocket)
+			|| (!Definition->ExposedTags.IsEmpty() && !(BoundASC.IsValid() && BoundASC->HasAnyMatchingGameplayTags(Definition->ExposedTags))))
+		{
+			continue;
+		}
+		const float Distance = FVector::Dist(Hit.ImpactPoint, Mesh->GetSocketLocation(Definition->LockOnSocket));
+		UE_LOG(LogknightCombat, Verbose, TEXT("%s: capsule hit %.0f cm from locked part %s%s"), *GetNameSafe(GetOwner()), Distance,
+			*Definition->PartTag.ToString(), Distance <= CapsuleHitLockedPartDistance ? TEXT(" -> that part") : TEXT(" (too far)"));
+		if (Distance <= CapsuleHitLockedPartDistance)
+		{
+			return Index;
+		}
+	}
+	return INDEX_NONE;
+}
+
 bool UknightMonsterPartComponent::SnapCapsuleHitToBody(FHitResult& Hit) const
 {
 	const ACharacter* const Character = Cast<ACharacter>(GetOwner());
@@ -184,6 +223,12 @@ FGameplayTag UknightMonsterPartComponent::ResolvePart(const FHitResult& Hit) con
 				}
 			}
 		}
+	}
+	// 락온한 드러난 부위가 가까우면 그 부위가 먼저다(캡슐 속에 묻힌 약점도 맞게).
+	const int32 LockedIndex = !Index && Hit.BoneName.IsNone() ? FindLockedCapsuleHitPart(Hit) : INDEX_NONE;
+	if (LockedIndex != INDEX_NONE)
+	{
+		Index = &LockedIndex;
 	}
 	if (!Index && Hit.BoneName.IsNone())
 	{

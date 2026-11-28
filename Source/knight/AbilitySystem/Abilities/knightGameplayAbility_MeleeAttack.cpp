@@ -38,29 +38,22 @@ namespace
 	// 이동 캔슬 검사 간격. 짧게 뗐다 누르는 입력도 놓치지 않게 짧게 둔다. (0.05 → 0.02)
 	constexpr float MoveCancelCheckInterval = 0.02f;
 
-	// 락온 상태가 아닐 때 공격하면 화면 중앙(카메라/컨트롤러 수평 방향)을 바라보게 한다.
-	// bPreferMoveDirection이면 이동 입력 방향을 먼저, 입력이 없으면 이동 속도 방향을 보고, 둘 다 없을 때만 화면 중앙을 본다.
-	void FaceScreenCenterIfUnlocked(ACharacter* Character, const UAbilitySystemComponent* ASC, const bool bPreferMoveDirection = false)
+	// 락온 상태가 아닐 때는 캐릭터가 지금 보는 방향으로 공격한다(카메라 정면으로 돌리지 않는다).
+	// 예전에는 공격·콤보 다음 타마다 화면 중앙(카메라 방향)으로 한 프레임에 돌려, 공격 도중 카메라를 돌리면 몸이 순식간에 따라 돌았다.
+	// bPreferMoveDirection(대쉬공격)이면 누르고 있는 이동 입력 방향, 입력이 없으면 이동 속도 방향을 본다. 둘 다 없으면 그대로.
+	void FaceMoveDirectionIfUnlocked(ACharacter* Character, const UAbilitySystemComponent* ASC, const bool bPreferMoveDirection)
 	{
-		if (!Character || (ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_LockedOn)))
+		if (!Character || !bPreferMoveDirection || (ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_LockedOn)))
 		{
 			return;
 		}
-		if (bPreferMoveDirection)
+		const FVector Input = Character->GetLastMovementInputVector();
+		const FVector Velocity = Character->GetVelocity();
+		// 입력은 0~1 크기, 속도는 cm/s. 아주 작은 값(스틱 떨림, 멈추기 직전)은 방향으로 보지 않는다.
+		const FVector Move = Input.SizeSquared2D() > 0.01f ? Input : (Velocity.SizeSquared2D() > 100.f ? Velocity : FVector::ZeroVector);
+		if (!Move.IsNearlyZero())
 		{
-			const FVector Input = Character->GetLastMovementInputVector();
-			const FVector Velocity = Character->GetVelocity();
-			// 입력은 0~1 크기, 속도는 cm/s. 아주 작은 값(스틱 떨림, 멈추기 직전)은 방향으로 보지 않는다.
-			const FVector Move = Input.SizeSquared2D() > 0.01f ? Input : (Velocity.SizeSquared2D() > 100.f ? Velocity : FVector::ZeroVector);
-			if (!Move.IsNearlyZero())
-			{
-				Character->SetActorRotation(FRotator(0.f, Move.Rotation().Yaw, 0.f));
-				return;
-			}
-		}
-		if (const AController* const Controller = Character->GetController())
-		{
-			Character->SetActorRotation(FRotator(0.f, Controller->GetControlRotation().Yaw, 0.f));
+			Character->SetActorRotation(FRotator(0.f, Move.Rotation().Yaw, 0.f));
 		}
 	}
 }
@@ -146,6 +139,12 @@ void UknightGameplayAbility_MeleeAttack::ActivateAbility(const FGameplayAbilityS
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
+	// 공격 도중에는 이동 입력(카메라 기준) 쪽으로 몸이 돌지 않는다. 이동 캔슬·끝날 때 EndAbility가 푼다.
+	// 뽑기만 할 때는 칼이 손에 들어오면 걸을 수 있으므로 잠그지 않는다.
+	if (!bDrawOnlyActivation)
+	{
+		SetFacingLocked(true);
+	}
 
 	bAttackStarted = false;
 	bStartupDelayDone = false;
@@ -157,9 +156,9 @@ void UknightGameplayAbility_MeleeAttack::ActivateAbility(const FGameplayAbilityS
 	bHitCuePlayed = false;
 	if (DrawMontage && !IsWeaponInHand())
 	{
-		// 락온 중이 아니면 화면 중앙(카메라 방향)을 보고 뽑는다. 공격은 StartAttack에서 한 번 더 맞춘다(뽑는 동안 카메라가 돌 수 있음).
+		// 락온 중이 아니면 지금 보는 방향 그대로 뽑는다(대쉬공격은 이동 방향). 공격은 StartAttack에서 한 번 더 맞춘다.
 		// (2026-10-20) 뽑기 없이 바로 공격하면 StartAttack만 돌린다(중복 호출 정리).
-		FaceScreenCenterIfUnlocked(Cast<ACharacter>(GetAvatarActorFromActorInfo()), GetAbilitySystemComponentFromActorInfo(), bFaceMoveDirectionIfUnlocked);
+		FaceMoveDirectionIfUnlocked(Cast<ACharacter>(GetAvatarActorFromActorInfo()), GetAbilitySystemComponentFromActorInfo(), bFaceMoveDirectionIfUnlocked);
 		// (2026-10-15) 뽑을 때는 항상 한손 스탠스로 시작한다.
 		UknightGameplayAbility_StanceSwitch::ResetToOneHanded(GetAbilitySystemComponentFromActorInfo());
 		// (2026-10-22) 뽑는 동안에는 걷지 않는다. 뽑기만 하면 칼이 손에 들어올 때(CheckDrawMoveCancel),
@@ -390,12 +389,12 @@ void UknightGameplayAbility_MeleeAttack::StartAttack()
 	else if (ForwardLungeDistance > 0.f)
 	{
 		// 락온 대상으로 끌려가지 않고 앞으로 ForwardLungeDistance만큼(앞에 적·벽이 있으면 그 앞까지).
-		FaceScreenCenterIfUnlocked(Cast<ACharacter>(GetAvatarActorFromActorInfo()), GetAbilitySystemComponentFromActorInfo(), bFaceMoveDirectionIfUnlocked);
+		FaceMoveDirectionIfUnlocked(Cast<ACharacter>(GetAvatarActorFromActorInfo()), GetAbilitySystemComponentFromActorInfo(), bFaceMoveDirectionIfUnlocked);
 		bLunge = SetForwardLungeWarpTarget(WarpLocation, WarpRotation, WarpTravel);
 	}
 	else
 	{
-		FaceScreenCenterIfUnlocked(Cast<ACharacter>(GetAvatarActorFromActorInfo()), GetAbilitySystemComponentFromActorInfo(), bFaceMoveDirectionIfUnlocked);
+		FaceMoveDirectionIfUnlocked(Cast<ACharacter>(GetAvatarActorFromActorInfo()), GetAbilitySystemComponentFromActorInfo(), bFaceMoveDirectionIfUnlocked);
 		const bool bWarp = UknightCombatLibrary::SetAttackWarpTarget(GetAvatarActorFromActorInfo(), WarpTargetName, MaxWarpDistance,
 			WarpStopDistance, bUseSoftTarget, SoftTargetRange, SoftTargetAngle);
 		bLunge = bWarp && UknightCombatLibrary::ComputeAttackWarp(GetAvatarActorFromActorInfo(), MaxWarpDistance, WarpStopDistance,

@@ -40,11 +40,13 @@ void UknightCameraFadeHandler::UpdateFade(const AActor* ViewOwner, const FVector
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> Occluders;
 	GatherOccluders(ViewOwner, PivotLocation, CameraLocation, Occluders);
 	TSet<AActor*> CoveringMonsters;
+	TSet<AActor*> InsideMonsters;
 	if (bFadeTargetableActors)
 	{
-		GatherCoveringMonsters(ViewOwner, CameraLocation, CoveringMonsters);
+		GatherCoveringMonsters(ViewOwner, CameraLocation, CoveringMonsters, InsideMonsters);
 	}
-	UpdateMonsterCover(CoveringMonsters, DeltaTime, Occluders);
+	TSet<TWeakObjectPtr<UPrimitiveComponent>> InstantOccluders;
+	UpdateMonsterCover(CoveringMonsters, InsideMonsters, DeltaTime, Occluders, InstantOccluders);
 	bAnyOccluder = !Occluders.IsEmpty();
 
 	for (const TWeakObjectPtr<UPrimitiveComponent>& Occluder : Occluders)
@@ -76,7 +78,9 @@ void UknightCameraFadeHandler::UpdateFade(const AActor* ViewOwner, const FVector
 
 		const float Target = bOccluding ? FadedOpacity : 1.f;
 		float& Opacity = It.Value();
-		Opacity = FMath::FInterpTo(Opacity, Target, DeltaTime, bOccluding ? FadeOutSpeed : FadeInSpeed);
+		// 카메라가 몸 안에 들어간 몬스터는 서서히 흐리면 그동안 몸속이 보이므로 바로 다 흐린다.
+		Opacity = InstantOccluders.Contains(It.Key()) ? Target
+			: FMath::FInterpTo(Opacity, Target, DeltaTime, bOccluding ? FadeOutSpeed : FadeInSpeed);
 		if (!bOccluding && Opacity > 0.99f)
 		{
 			ApplyOpacity(Component, 1.f);
@@ -196,7 +200,8 @@ void UknightCameraFadeHandler::GatherOccluders(const AActor* ViewOwner, const FV
 	}
 }
 
-void UknightCameraFadeHandler::GatherCoveringMonsters(const AActor* ViewOwner, const FVector& CameraLocation, TSet<AActor*>& OutMonsters) const
+void UknightCameraFadeHandler::GatherCoveringMonsters(const AActor* ViewOwner, const FVector& CameraLocation, TSet<AActor*>& OutMonsters,
+	TSet<AActor*>& OutInside) const
 {
 	const ACharacter* const Knight = Cast<ACharacter>(ViewOwner);
 	UWorld* const World = ViewOwner ? ViewOwner->GetWorld() : nullptr;
@@ -226,6 +231,32 @@ void UknightCameraFadeHandler::GatherCoveringMonsters(const AActor* ViewOwner, c
 		{
 			if (AActor* const Actor = Overlap.GetActor(); IsMonster(Actor))
 			{
+				OutMonsters.Add(Actor);
+			}
+		}
+	}
+
+	// 카메라가 몸 안 깊이(MonsterCameraInsideDepth 이상) 들어갔으면 표본과 상관없이 바로 흐린다.
+	// 작은 구를 카메라 자리에 두고 바디 밖으로 밀어내는 거리(MTD)에서 구 반지름을 빼면 바디 표면에서 안쪽으로 들어간 깊이다.
+	if (MonsterCameraInsideDepth > 0.f)
+	{
+		constexpr float ProbeSphere = 5.f;
+		const FCollisionShape Sphere = FCollisionShape::MakeSphere(ProbeSphere);
+		TArray<FOverlapResult> Overlaps;
+		World->OverlapMultiByObjectType(Overlaps, CameraLocation, FQuat::Identity, ObjectParams, Sphere, QueryParams);
+		for (const FOverlapResult& Overlap : Overlaps)
+		{
+			AActor* const Actor = Overlap.GetActor();
+			const UPrimitiveComponent* const Component = Overlap.GetComponent();
+			if (!IsMonster(Actor) || !Component || OutInside.Contains(Actor))
+			{
+				continue;
+			}
+			const FBodyInstance* const Body = Component->GetBodyInstance(NAME_None, true, Overlap.ItemIndex);
+			FMTDResult MTD;
+			if (Body && Body->OverlapTest(CameraLocation, FQuat::Identity, Sphere, &MTD) && MTD.Distance - ProbeSphere >= MonsterCameraInsideDepth)
+			{
+				OutInside.Add(Actor);
 				OutMonsters.Add(Actor);
 			}
 		}
@@ -276,7 +307,8 @@ void UknightCameraFadeHandler::GatherCoveringMonsters(const AActor* ViewOwner, c
 	}
 }
 
-void UknightCameraFadeHandler::UpdateMonsterCover(const TSet<AActor*>& Covering, float DeltaTime, TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutOccluders)
+void UknightCameraFadeHandler::UpdateMonsterCover(const TSet<AActor*>& Covering, const TSet<AActor*>& Inside, float DeltaTime,
+	TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutOccluders, TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutInstant)
 {
 	for (AActor* const Actor : Covering)
 	{
@@ -295,7 +327,7 @@ void UknightCameraFadeHandler::UpdateMonsterCover(const TSet<AActor*>& Covering,
 		{
 			Cover.CoveredTime += DeltaTime;
 			Cover.ClearTime = 0.f;
-			Cover.bFading |= Cover.CoveredTime >= MonsterFadeDelay;
+			Cover.bFading |= Cover.CoveredTime >= MonsterFadeDelay || Inside.Contains(Actor);
 		}
 		else
 		{
@@ -314,11 +346,16 @@ void UknightCameraFadeHandler::UpdateMonsterCover(const TSet<AActor*>& Covering,
 		// 몬스터는 몸 전체(갑옷, 무기, 부속 메시)를 함께 흐린다.
 		TArray<UPrimitiveComponent*> Primitives;
 		Actor->GetComponents<UPrimitiveComponent>(Primitives);
+		const bool bInside = Inside.Contains(Actor);
 		for (UPrimitiveComponent* const Primitive : Primitives)
 		{
 			if (Primitive->IsVisible())
 			{
 				OutOccluders.Add(Primitive);
+				if (bInside)
+				{
+					OutInstant.Add(Primitive);
+				}
 			}
 		}
 	}

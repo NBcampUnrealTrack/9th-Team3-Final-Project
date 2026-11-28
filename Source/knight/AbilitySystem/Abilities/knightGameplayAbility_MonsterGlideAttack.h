@@ -152,6 +152,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Hit", meta=(ClampMin=0, Units="s"))
 	float HitEndTime = 1.1f;
 
+	/**
+	 * 판정 구 중심(HitSocket)이 타깃보다 높으면 타깃 쪽으로 이만큼(cm)까지 내려서 판정한다. 모든 찌르기에 같이 쓴다.
+	 * 찌르는 순간 꼬리 끝이 플레이어 몸 중심보다 3~3.7m 위로 지나가 판정이 몸에 겨우 닿았다. 그래서 지형 높이 차나 자세가
+	 * 조금만 달라도 강화 패턴의 등 뒤로 돌아 들어오는 찌르기가 스치지도 않았다. 0이면 소켓 자리 그대로. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Hit", meta=(ClampMin=0, Units="cm"))
+	float HitDropToTarget = 200.f;
+
 	/** 비어 있지 않으면 StrikeMontage·StabTime·TailReach·Hit 값 대신 이 순서대로 찌른다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Glide")
 	TArray<FknightMonsterGlideStrike> Strikes;
@@ -194,9 +202,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView", ClampMin=0, Units="s"))
 	float DarknessHoldTime = 3.f;
 
-	/** 찌르는 순간(StabTime) 이 시간 전부터 어둠 속에 몸 윤곽선이 희미하게 보인다. 0이면 보이지 않는다. */
+	/** 찌르는 순간(StabTime) 이 시간 전부터 어둠 속에 몸 윤곽선이 보인다. 0이면 보이지 않는다. 날아들 때부터 보이게 0.5 → 1초. 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView", ClampMin=0, Units="s"))
-	float SilhouetteLeadTime = 0.5f;
+	float SilhouetteLeadTime = 1.f;
 
 	/**
 	 * 어둠 속에서 날아드는 동안 몬스터 몸에 붙는 검붉은 빛무리 경고의 시작 세기(0~1). 날아들기 시작할 때 이 세기로 켜서

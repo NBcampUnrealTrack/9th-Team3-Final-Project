@@ -328,6 +328,8 @@ void UknightGameplayAbility_MonsterGlideAttack::StartLand()
 	bLanded = true;
 	SetDarkness(false);
 	SetCollapsed(true);
+	// 지쳐 떨어진 뒤로는 일어날 때까지 그 자리에 있는다(누운 채 플레이어 쪽으로 걸어가지 않게).
+	BeginHoldPosition();
 	Phase = EPhase::Land;
 	PhaseTime = 0.f;
 	if (!LandMontage)
@@ -399,7 +401,18 @@ void UknightGameplayAbility_MonsterGlideAttack::ApplyHits()
 	{
 		return;
 	}
-	const FVector Center = Mesh && Mesh->DoesSocketExist(CurrentStrike.HitSocket) ? Mesh->GetSocketLocation(CurrentStrike.HitSocket) : Avatar->GetActorLocation();
+	FVector Center = Mesh && Mesh->DoesSocketExist(CurrentStrike.HitSocket) ? Mesh->GetSocketLocation(CurrentStrike.HitSocket) : Avatar->GetActorLocation();
+	// 꼬리 끝이 타깃 머리 위로 지나가면 타깃 쪽으로 HitDropToTarget까지 내려서 판정한다(타깃 몸 중심 아래로는 내리지 않는다).
+	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Avatar);
+	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
+	if (const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr; Target && HitDropToTarget > 0.f)
+	{
+		const double TargetZ = Target->GetActorLocation().Z;
+		if (Center.Z > TargetZ)
+		{
+			Center.Z = FMath::Max(TargetZ, Center.Z - HitDropToTarget);
+		}
+	}
 	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(CurrentStrike.HitRadius), HitParams, HitActors,
 		[](const AActor&) { return true; },
 		[this](AActor& Target, EknightHitOutcome Outcome)

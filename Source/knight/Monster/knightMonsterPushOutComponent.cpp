@@ -189,6 +189,10 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 	{
 		SetCapsulePassThrough(true);
 	}
+	if (bLying && bCapsulePassingThrough)
+	{
+		bPassedThroughWhileLying = true;
+	}
 	// 처치 연출(히트스톱·슬로모션) 중에도 플레이어가 제때 시체 바깥으로 빠져나오도록 실제 프레임 시간과 즉시 탈출을 사용한다.
 	const float EffectiveDeltaTime = bDead ? FMath::Clamp(FMath::Max(DeltaTime, static_cast<float>(FApp::GetDeltaTime())), 0.f, 0.05f) : DeltaTime;
 	const float RecoveryTime = bDead ? 0.f : SurfaceRecoveryTime;
@@ -204,8 +208,11 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 			continue;
 		}
 		// 캡슐이 플레이어를 통과시키는 동안이나 사망 후에는 캡슐 안에 들어온 플레이어도 밀어낸다.
-		const bool bInsideCapsule = (bCapsulePassingThrough || bDead) && IsOverlappingPrimitive(Character, MovementCapsule, 0.f);
-		bAnyInsideCapsule |= bInsideCapsule;
+		// 단, 엎드려 있는 동안(다운·탈진 착지)은 캡슐 대신 누운 몸 바디로만 민다. 선 자세 그대로 남은 캡슐(잔향 지름 5.3m)이
+		// 몸이 없는 빈자리에서도 길을 막았다. 일어나 태그가 빠진 뒤 캡슐 안에 남은 플레이어는 이때 밀어낸다.
+		const bool bOverlapsCapsule = (bCapsulePassingThrough || bDead) && IsOverlappingPrimitive(Character, MovementCapsule, 0.f);
+		bAnyInsideCapsule |= bOverlapsCapsule;
+		const bool bInsideCapsule = bOverlapsCapsule && (bDead || !bLying);
 		// 일어난 뒤 내려 둔 상자 자리에 남은 플레이어는 아래에서 몸 밖으로 밀어 내고, 모두 빠지면 다시 막는다.
 		const bool bInsideBlockers = IsOverlappingBlockers(Character);
 		bAnyInsideBlockers |= bBlockersLowered && !bIgnoreBlockers && bInsideBlockers;
@@ -277,9 +284,32 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 			}
 		}
 
+		// 일어난 뒤 캡슐 안에 남은 플레이어는 천천히 민다(한 번에 밀면 훅 밀쳐진다).
+		const bool bLyingCapsuleExit = bInsideCapsule && !bDead && bPassedThroughWhileLying && LyingCapsuleExitPushSpeed > 0.f;
+		const float Speed = bLyingCapsuleExit ? LyingCapsuleExitPushSpeed : (bShallowBody ? ShallowBonePushSpeed : PushSpeed);
 		const float MoveDistance = knightMonsterPushOut::ContactMoveDistance(Distance, ApproachSpeed, EffectiveDeltaTime,
-			bShallowBody ? ShallowBonePushSpeed : PushSpeed, RecoveryTime, MaxSurfacePenetration);
+			Speed, RecoveryTime, MaxSurfacePenetration);
 		const FVector Delta = Direction * MoveDistance;
+		if (bLyingCapsuleExit)
+		{
+			// 느리게 미는 동안 몸 쪽으로 걸어 들어가면 다시 파고들어 떨리니, 몸 쪽 속도와 이동 입력을 줄인다.
+			const FVector Out = Direction.GetSafeNormal2D();
+			if (!Movement->HasAnimRootMotion() && !Movement->CurrentRootMotion.HasActiveRootMotionSources())
+			{
+				const float Along = FVector::DotProduct(Movement->Velocity, Out);
+				if (Along < 0.f)
+				{
+					Movement->Velocity -= Out * Along;
+				}
+			}
+			if (PushInputHoldTime > 0.f)
+			{
+				if (UknightMovementComponent* const KnightMovement = Cast<UknightMovementComponent>(Movement))
+				{
+					KnightMovement->BlockMoveInput(Out, PushInputHoldTime, PushInputScale);
+				}
+			}
+		}
 		if (bSmoothMeshPushOut && !bInsideCapsule && !bInsideBlockers && Distance < UE_BIG_NUMBER)
 		{
 			const FVector Out = Direction.GetSafeNormal2D();
@@ -376,6 +406,7 @@ void UknightMonsterPushOutComponent::SetCapsulePassThrough(bool bPassThrough)
 	else
 	{
 		MovementCapsule->SetCollisionResponseToChannel(ECC_Pawn, SavedCapsulePawnResponse);
+		bPassedThroughWhileLying = false;
 	}
 	bCapsulePassingThrough = bPassThrough;
 	UE_LOG(LogknightAI, Verbose, TEXT("%s movement capsule %s pawns."), *GetNameSafe(GetOwner()), bPassThrough ? TEXT("passes through") : TEXT("blocks"));

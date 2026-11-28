@@ -76,9 +76,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Darkness", meta=(ClampMin=0.01, Units="s"))
 	float FadeOutTime = 3.f;
 
-	/** 윤곽선 밝기(0~1). "살짝" 보이는 정도로 둔다. */
+	/** 윤곽선 밝기(0~1). 락온이 풀린 어둠 속에서 날아드는 공격이 안 보인다는 피드백으로 0.35 → 0.6. 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Darkness|Silhouette", meta=(ClampMin=0, ClampMax=1))
-	float SilhouetteStrength = 0.35f;
+	float SilhouetteStrength = 0.6f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Darkness|Silhouette")
 	FLinearColor SilhouetteColor = FLinearColor(0.55f, 0.65f, 0.85f);
@@ -86,9 +86,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Darkness|Silhouette", meta=(ClampMin=0.01, Units="s"))
 	float SilhouetteFadeTime = 0.1f;
 
-	/** 경고 색(세기 1일 때 더하는 빛). 블룸으로 하얗게 뜨지 않게 어둡게 둔다. */
+	/** 경고 색(세기 1일 때 더하는 빛). 블룸으로 하얗게 뜨지 않게 어둡게 두되, 어둠 속 공격이 안 보인다는 피드백으로 두 배 밝힘. 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Darkness|Warning")
-	FLinearColor WarningColor = FLinearColor(0.25f, 0.02f, 0.01f);
+	FLinearColor WarningColor = FLinearColor(0.5f, 0.04f, 0.02f);
 
 	/** 빛무리 크기. 중심에서 이 거리면 밝기가 약 1/3로 준다(가우스). */
 	UPROPERTY(EditDefaultsOnly, Category="Darkness|Warning", meta=(ClampMin=1, Units="cm"))
