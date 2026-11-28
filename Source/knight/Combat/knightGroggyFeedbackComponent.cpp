@@ -183,6 +183,10 @@ UknightGroggyFeedbackComponent::UknightGroggyFeedbackComponent()
 void UknightGroggyFeedbackComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	const FString MapPackage = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
+	bUseRaidPeripheralTone = MapPackage == TEXT("/Game/Knight/Maps/L_Raid01")
+		|| MapPackage == TEXT("/Game/Knight/Maps/L_Raid02")
+		|| MapPackage == TEXT("/Game/Knight/Maps/L_Raid03");
 	InitializeRadialPull();
 	PoiseBrokenHandle = UknightHitReactionComponent::OnAnyPoiseBroken.AddUObject(this, &ThisClass::HandleAnyPoiseBroken);
 }

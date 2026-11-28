@@ -87,6 +87,8 @@ private:
 	/** 0..1 HUD dimming envelope; it never changes the camera or viewport. */
 	float GroggyWeight = 0.f;
 	float Flash = 0.f;
+	bool bUseRaidImpactFlash = false;
+	float RaidFlashStartOpacity = 0.f;
 	/** Real seconds since the knockdown started; negative when none is showing. */
 	float KnockdownTime = -1.f;
 	bool bHUDDimmed = false;
