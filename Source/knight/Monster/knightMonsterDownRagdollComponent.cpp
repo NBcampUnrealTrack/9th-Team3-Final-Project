@@ -4,9 +4,33 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/ConstraintInstance.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "knight.h"
+
+namespace
+{
+	// 부위 파괴로 숨긴 뼈(잘린 꼬리)의 물리 바디를 없앤다. 피직스 에셋을 바꾸면 바디가 전부 다시 만들어져,
+	// HideBoneByName(PBO_Term)으로 없앴던 꼬리 바디가 되살아난다. 보이지 않는 꼬리가 래그돌로 바닥에 끼어
+	// 남은 몸을 이리저리 흔들고, 일어난 뒤에도 안 보이는 꼬리에 칼이 맞았다.
+	void TermHiddenBoneBodies(USkeletalMeshComponent& Mesh)
+	{
+		TArray<FName, TInlineAllocator<4>> HiddenBones;
+		for (const FBodyInstance* const Body : Mesh.Bodies)
+		{
+			const UBodySetup* const Setup = Body ? Body->GetBodySetup() : nullptr;
+			if (Setup && Mesh.IsBoneHiddenByName(Setup->BoneName))
+			{
+				HiddenBones.Add(Setup->BoneName);
+			}
+		}
+		for (const FName Bone : HiddenBones)
+		{
+			Mesh.TermBodiesBelow(Bone);
+		}
+	}
+}
 
 UknightMonsterDownRagdollComponent::UknightMonsterDownRagdollComponent()
 {
@@ -77,6 +101,8 @@ void UknightMonsterDownRagdollComponent::StartRagdoll(USkeletalMeshComponent& Me
 	// 오브젝트 타입으로 찾는 무기 판정은 응답과 상관없어 그대로 맞는다.
 	OriginalPhysicsBodyResponse = Mesh.GetCollisionResponseToChannel(ECC_PhysicsBody);
 	Mesh.SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Ignore);
+	// 피직스 에셋·충돌을 바꾸면 잘린 꼬리 바디가 되살아나므로 다시 없앤다.
+	TermHiddenBoneBodies(Mesh);
 	ApplyJointSettings(Mesh);
 	for (const FName Root : Settings.RootBones)
 	{
@@ -149,6 +175,7 @@ void UknightMonsterDownRagdollComponent::StopRagdoll(USkeletalMeshComponent& Mes
 	{
 		Mesh.SetPhysicsAsset(OriginalPhysicsAsset);
 	}
+	TermHiddenBoneBodies(Mesh);
 	OriginalPhysicsAsset = nullptr;
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: down ragdoll off."), *GetNameSafe(GetOwner()));
 }

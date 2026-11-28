@@ -165,6 +165,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Fade|Monster", meta=(ClampMin=0, Units="cm"))
 	float MonsterCameraInsideRadius = 0.f;
 
+	/**
+	 * 카메라가 몬스터 피격 바디 안으로 이 깊이 이상 들어가면 그 몬스터를 기다림 없이(MonsterFadeDelay 무시) 바로 다 흐린다.
+	 * 카메라는 몬스터를 뚫고 지나가는데, 안에 들어간 동안 표본 선이 바디 안에서 시작해 가림으로 치지 않아 몸속이 그대로 보였다.
+	 * 피격 바디가 보이는 몸보다 통통하므로 배 밑을 스치는 얕은 겹침은 무시하도록 깊이로 본다. 0이면 끈다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Fade|Monster", meta=(ClampMin=0, Units="cm"))
+	float MonsterCameraInsideDepth = 30.f;
+
 	/** 이 시간 동안 계속 가려야 흐려지기 시작한다(스치듯 지나가는 다리에 깜빡이지 않게). */
 	UPROPERTY(EditAnywhere, Category="Fade|Monster", meta=(ClampMin=0, Units="s"))
 	float MonsterFadeDelay = 0.15f;
@@ -201,10 +209,14 @@ public:
 private:
 	void GatherOccluders(const AActor* ViewOwner, const FVector& PivotLocation, const FVector& CameraLocation,
 		TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutOccluders) const;
-	/** 지금 기사를 가리는 몬스터(MinBlockedSamples 이상, 또는 카메라가 몸 안). */
-	void GatherCoveringMonsters(const AActor* ViewOwner, const FVector& CameraLocation, TSet<AActor*>& OutMonsters) const;
-	/** 몬스터별 가림 지연(MonsterFadeDelay·MonsterClearDelay)을 거쳐 흐릴 몬스터의 보이는 프리미티브를 OutOccluders에 넣는다. */
-	void UpdateMonsterCover(const TSet<AActor*>& Covering, float DeltaTime, TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutOccluders);
+	/** 지금 기사를 가리는 몬스터(MinBlockedSamples 이상, 또는 카메라가 몸 안). OutInside = 그중 카메라가 몸 안 깊이 들어간 몬스터. */
+	void GatherCoveringMonsters(const AActor* ViewOwner, const FVector& CameraLocation, TSet<AActor*>& OutMonsters, TSet<AActor*>& OutInside) const;
+	/**
+	 * 몬스터별 가림 지연(MonsterFadeDelay·MonsterClearDelay)을 거쳐 흐릴 몬스터의 보이는 프리미티브를 OutOccluders에 넣는다.
+	 * Inside 몬스터는 지연 없이 넣고 그 프리미티브를 OutInstant에도 넣는다(바로 다 흐림).
+	 */
+	void UpdateMonsterCover(const TSet<AActor*>& Covering, const TSet<AActor*>& Inside, float DeltaTime,
+		TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutOccluders, TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutInstant);
 	bool ShouldFade(const AActor* Actor, const UPrimitiveComponent* Component, const AActor* ViewOwner) const;
 	void ApplyOpacity(UPrimitiveComponent* Component, float Opacity);
 	/** 유령 머티리얼을 입히거나(Opacity < 1) 원래대로 되돌린다(Opacity >= 1). 스태틱 메시가 아니면 false. */

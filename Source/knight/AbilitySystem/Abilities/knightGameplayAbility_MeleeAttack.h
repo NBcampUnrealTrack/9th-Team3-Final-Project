@@ -309,9 +309,9 @@ protected:
 	float ForwardLungeDistance = 0.f;
 
 	/**
-	 * 켜면 락온이 아닐 때 화면 정면(카메라 방향) 대신 이동 방향을 보고 공격한다. 누르고 있는 이동 입력 방향이 먼저,
-	 * 입력이 없으면 이동 속도 방향, 둘 다 없으면 예전처럼 화면 정면. 대쉬공격(GA_Knight_RunAttack)이 켜서 달리던 쪽으로 나간다.
-	 * 기본 꺼짐(다른 공격은 화면 정면).
+	 * 켜면 락온이 아닐 때 이동 방향을 보고 공격한다. 누르고 있는 이동 입력 방향이 먼저, 입력이 없으면 이동 속도 방향,
+	 * 둘 다 없으면 지금 보는 방향. 대쉬공격(GA_Knight_RunAttack)이 켜서 달리던 쪽으로 나간다.
+	 * 기본 꺼짐(다른 공격은 캐릭터가 지금 보는 방향, 카메라 정면으로 돌리지 않는다).
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Motion Warping")
 	bool bFaceMoveDirectionIfUnlocked = false;

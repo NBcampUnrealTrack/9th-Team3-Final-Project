@@ -251,6 +251,28 @@ void UknightGameplayAbility_MonsterAttack::CheckNearMiss(const FVector& Center, 
 	}
 }
 
+void UknightGameplayAbility_MonsterAttack::BeginHoldPosition()
+{
+	if (bHoldTagApplied)
+	{
+		return;
+	}
+	if (UAbilitySystemComponent* const HoldASC = GetAbilitySystemComponentFromActorInfo())
+	{
+		HoldASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_HoldPosition);
+		bHoldTagApplied = true;
+	}
+	// 태그는 새 이동만 막는다. 걷던 경로와 남은 속도는 여기서 끊는다.
+	if (ACharacter* const HoldCharacter = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
+	{
+		if (AAIController* const Controller = Cast<AAIController>(HoldCharacter->GetController()))
+		{
+			Controller->StopMovement();
+		}
+		HoldCharacter->GetCharacterMovement()->StopMovementImmediately();
+	}
+}
+
 float UknightGameplayAbility_MonsterAttack::GetMonsterTimeStep(float Interval) const
 {
 	const AActor* const Avatar = GetAvatarActorFromActorInfo();
@@ -283,20 +305,7 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 
 	if (bHoldPosition)
 	{
-		if (UAbilitySystemComponent* const HoldASC = GetAbilitySystemComponentFromActorInfo())
-		{
-			HoldASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_HoldPosition);
-			bHoldTagApplied = true;
-		}
-		// 태그는 새 이동만 막는다. 걷던 경로와 남은 속도는 여기서 끊는다.
-		if (ACharacter* const HoldCharacter = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
-		{
-			if (AAIController* const Controller = Cast<AAIController>(HoldCharacter->GetController()))
-			{
-				Controller->StopMovement();
-			}
-			HoldCharacter->GetCharacterMovement()->StopMovementImmediately();
-		}
+		BeginHoldPosition();
 	}
 
 	float UnusedYawOffset = 0.f;

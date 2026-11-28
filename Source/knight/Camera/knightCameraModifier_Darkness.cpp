@@ -113,7 +113,8 @@ bool UknightCameraModifier_Darkness::ModifyCamera(float DeltaTime, FMinimalViewI
 			MaterialInstance->SetVectorParameterValue(TEXT("WarningColor"), FLinearColor(WarningColor.R, WarningColor.G, WarningColor.B, WarningRadius));
 			MaterialInstance->SetVectorParameterValue(TEXT("Center"), FLinearColor(Center.X, Center.Y, Center.Z, Radius));
 			MaterialInstance->SetVectorParameterValue(TEXT("CameraForward"), FLinearColor(Forward.X, Forward.Y, Forward.Z, Feather));
-			MaterialInstance->SetVectorParameterValue(TEXT("Look"), FLinearColor(Alpha, OutsideBrightness, SilhouetteAlpha * SilhouetteStrength, 0.f));
+			// Look.w = 화면 밖 경고(가장자리 빛) 세기.
+			MaterialInstance->SetVectorParameterValue(TEXT("Look"), FLinearColor(Alpha, OutsideBrightness, SilhouetteAlpha * SilhouetteStrength, EdgeWarningStrength));
 			MaterialInstance->SetVectorParameterValue(TEXT("SilhouetteColor"), SilhouetteColor);
 			// 음파: 고리 중심(카메라 기준)과 반경, 그리고 세기·띠 두께·꼬리 길이·꼬리 밝기.
 			const FVector EchoCenter = EchoOrigin - InOutPOV.Location;

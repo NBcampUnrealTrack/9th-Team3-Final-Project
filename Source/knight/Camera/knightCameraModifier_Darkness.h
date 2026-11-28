@@ -97,6 +97,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Darkness|Warning", meta=(ClampMin=0.01, Units="s"))
 	float WarningFadeTime = 0.1f;
 
+	/**
+	 * 날아드는 몬스터가 화면 밖에 있을 때 그쪽 화면 가장자리에 띄우는 붉은 빛의 세기(WarningColor 기준 배율). 0이면 끈다.
+	 * 등 뒤에 있을 때는 넓고 옅게, 카메라를 그쪽으로 돌릴수록 가장자리 한 점으로 모이며 진해지고, 화면 안에 들어오면 사라진다.
+	 * 화면 밖에서 날아들어 빛무리·윤곽선이 보이지 않는다는 피드백으로 추가. 1은 너무 눈에 띄어 살짝만 보이게 0.4. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Darkness|Warning", meta=(ClampMin=0))
+	float EdgeWarningStrength = 0.4f;
+
 	/** 음파 앞선의 밝은 띠 두께(가우스 폭). */
 	UPROPERTY(EditDefaultsOnly, Category="Darkness|Echo", meta=(ClampMin=1, Units="cm"))
 	float EchoWidth = 220.f;

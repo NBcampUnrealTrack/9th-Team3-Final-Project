@@ -335,6 +335,14 @@ bool UknightMovementComponent::ShouldHaveSprintTag() const
 	return Velocity.SizeSquared2D() > FMath::Square(WalkMax * SprintTagSpeedRatio);
 }
 
+void UknightMovementComponent::BlockLockOnTurnFor(const float Seconds)
+{
+	if (const UWorld* const World = GetWorld(); World && Seconds > 0.f)
+	{
+		LockOnTurnBlockedUntil = FMath::Max(LockOnTurnBlockedUntil, World->GetTimeSeconds() + Seconds);
+	}
+}
+
 void UknightMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity)
 {
 	Super::OnMovementUpdated(DeltaSeconds, OldLocation, OldVelocity);
@@ -352,9 +360,15 @@ void UknightMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVect
 	const bool bCharging = ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Charging);
 	const bool bChargingUnlocked = !bLockedOn && bCharging;
 	const bool bGuardingUnlocked = !bLockedOn && ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Guarding);
-	bOrientRotationToMovement = !bLockedOn && !bChargingUnlocked && !bGuardingUnlocked;
+	// 공격 도중(RotationLockCount)에도 이동 방향으로 돌지 않는다.
+	bOrientRotationToMovement = !bLockedOn && !bChargingUnlocked && !bGuardingUnlocked && RotationLockCount == 0;
 	// 차지 중에는 bTurnWhileCharging을 켰을 때만 돈다(끄면 차지 시작·해방 순간에 어빌리티가 맞춘 방향 그대로).
-	const bool bTurnToFace = bCharging ? bTurnWhileCharging : bLockedOn;
+	// 패링 창·패링 뒤 밀려나는 동안·공격 도중(회전 잠금)에는 락온 대상을 따라 돌지 않는다.
+	const UWorld* const World = GetWorld();
+	const bool bLockOnTurnBlocked = RotationLockCount > 0
+		|| (ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Parrying))
+		|| (World && World->GetTimeSeconds() < LockOnTurnBlockedUntil);
+	const bool bTurnToFace = bCharging ? bTurnWhileCharging : (bLockedOn && !bLockOnTurnBlocked);
 	if (bTurnToFace && UpdatedComponent && MoveInputLockCount == 0 && !IsLandingMovementLocked() && !HasAnimRootMotion())
 	{
 		const bool bBlocked = ASC && (ASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead)

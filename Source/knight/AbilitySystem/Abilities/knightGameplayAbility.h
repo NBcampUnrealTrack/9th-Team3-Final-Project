@@ -124,6 +124,12 @@ protected:
 
 	virtual void OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) override;
 
+	/**
+	 * 이 어빌리티가 도는 동안 이동 입력 방향으로 몸이 돌지 않게 잠그거나 푼다(UknightMovementComponent::SetRotationLocked).
+	 * 같은 값으로 여러 번 불러도 한 번만 센다. 끝날 때 EndAbility가 저절로 푼다.
+	 */
+	void SetFacingLocked(bool bLocked);
+
 	/** (2026-10-20) 기계식 타이밍이 남아 있으면 끝낸다. */
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
@@ -248,4 +254,7 @@ protected:
 
 private:
 	TSharedPtr<class FknightMechAttackTiming> ActiveMechTiming;
+
+	/** SetFacingLocked로 잠근 이동 컴포넌트(끌 때 같은 것을 푼다). */
+	TWeakObjectPtr<class UknightMovementComponent> FacingLockedMovement;
 };

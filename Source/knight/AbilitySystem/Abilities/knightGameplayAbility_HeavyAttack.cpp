@@ -567,8 +567,10 @@ void UknightGameplayAbility_HeavyAttack::StartCharge()
 		return;
 	}
 	Phase = EPhase::Charging;
-	// 락온 중이 아니면 화면 중앙(카메라 방향)을 바로 본다. 탭 콤보는 일반 공격 어빌리티가 같은 처리를 한다.
+	// 락온 중이 아니면 화면 중앙(카메라 방향)을 바로 본다(차지는 겨누는 공격이라 일반 공격과 달리 카메라 쪽을 본다).
 	FaceScreenCenterForHeavyAttack(Cast<ACharacter>(GetAvatarActorFromActorInfo()), ASC);
+	// 차지·해방 도중에는 이동 입력(카메라 기준) 쪽으로 몸이 돌지 않는다. 끝날 때 EndAbility가 푼다.
+	SetFacingLocked(true);
 	const UWorld* const World = GetWorld();
 	ChargeStartTime = World ? World->GetTimeSeconds() : 0.0;
 	ActiveHitParams = GetStanceScaledHitParams(LoopHitParams);

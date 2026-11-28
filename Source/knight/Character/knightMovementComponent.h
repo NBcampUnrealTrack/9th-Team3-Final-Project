@@ -104,6 +104,21 @@ public:
 	bool IsMoveInputLocked() const { return MoveInputLockCount > 0; }
 
 	/**
+	 * 이동 입력 방향으로 몸이 돌지 않게 막는다(bOrientRotationToMovement를 끈다). 이동 입력은 그대로 받는다.
+	 * 공격·공중 공격 도중 카메라를 돌리면 카메라 기준 입력을 따라 몸이 돌던 것을 막는다(어빌리티가 SetFacingLocked로 켜고 끈다).
+	 * 락온 중 대상 바라보기는 그대로다. 잠금 요청 수를 센다: true로 켠 쪽이 반드시 false로 한 번 끈다.
+	 */
+	void SetRotationLocked(bool bLocked) { RotationLockCount = FMath::Max(0, RotationLockCount + (bLocked ? 1 : -1)); }
+	bool IsRotationLocked() const { return RotationLockCount > 0; }
+
+	/**
+	 * 지금부터 Seconds 동안 락온 대상 쪽으로 몸을 돌리지 않는다(패링 성공 뒤 밀려나는 동안). 더 긴 쪽이 남는다.
+	 * 회전 잠금(SetRotationLocked)·패링 창(State.Parrying) 중에도 락온 대상을 따라 돌지 않는다.
+	 * 잔향이 어둠 속에서 플레이어 둘레를 돌 때 패링·공격하던 캐릭터가 따라서 한 바퀴 돌던 문제.
+	 */
+	void BlockLockOnTurnFor(float Seconds);
+
+	/**
 	 * 달리기를 막는다(수리 키트 사용 중). 달리기 키를 누르고 있어도 걷기 속도(줄지 않음)로 움직이고,
 	 * 풀리면 키 상태대로 돌아간다. 이동 잠금처럼 요청 수를 센다: true로 켠 쪽이 반드시 false로 한 번 끈다.
 	 */
@@ -352,6 +367,9 @@ private:
 
 	bool bWantsToRun = false;
 	int32 MoveInputLockCount = 0;
+	int32 RotationLockCount = 0;
+	/** BlockLockOnTurnFor가 정한, 락온 대상 쪽으로 다시 돌기 시작하는 월드 시각. */
+	double LockOnTurnBlockedUntil = 0.0;
 	int32 RunLockCount = 0;
 	bool bSprintTagged = false;
 	double LastSprintStartSoundTime = -1000.0;
