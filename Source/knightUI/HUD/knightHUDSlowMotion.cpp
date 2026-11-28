@@ -1,8 +1,10 @@
 #include "HUD/knightHUDSlowMotion.h"
 
+#include "Combat/knightGroggyFeedbackComponent.h"
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Engine/LocalPlayer.h"
+#include "GameFramework/Pawn.h"
 #include "Foundation/knightUISubsystem.h"
 #include "ViewModels/knightVM_PlayerStatus.h"
 
@@ -51,6 +53,10 @@ void UknightHUDSlowMotion::HandleGroggyPresentation(bool bImpact)
 {
 	if (bImpact)
 	{
+		const APawn* Pawn = GetOwningPlayerPawn();
+		const UknightGroggyFeedbackComponent* Feedback = Pawn ? Pawn->FindComponentByClass<UknightGroggyFeedbackComponent>() : nullptr;
+		bUseRaidImpactFlash = Feedback && Feedback->UsesRaidPeripheralTone();
+		RaidFlashStartOpacity = bUseRaidImpactFlash && Flash > 0.f && Img_Flash ? Img_Flash->GetRenderOpacity() : 0.f;
 		Flash = 1.f;
 	}
 	StartTicker();
@@ -111,7 +117,17 @@ bool UknightHUDSlowMotion::Tick(float DeltaTime)
 	}
 	if (Img_Flash)
 	{
-		Img_Flash->SetRenderOpacity(HitFlashOpacity * Flash);
+		float Opacity = HitFlashOpacity * Flash;
+		if (bUseRaidImpactFlash)
+		{
+			// Keep the white contact accent inside the stage grade's highlight range.
+			// A retrigger rises from the currently visible flash instead of summing it.
+			const float Age = 1.f - Flash;
+			const float Attack = FMath::SmoothStep(0.f, .3f, Age);
+			const float Release = 1.f - FMath::SmoothStep(.3f, 1.f, Age);
+			Opacity = FMath::Lerp(RaidFlashStartOpacity, FMath::Min(HitFlashOpacity, .12f), Attack) * Release;
+		}
+		Img_Flash->SetRenderOpacity(Opacity);
 	}
 	if (Img_KnockdownEdge)
 	{

@@ -89,6 +89,7 @@ public:
 	void CancelRadialPull();
 	float GetRadialPullFOVOffset();
 	float GetRadialPullWeight();
+	bool UsesRaidPeripheralTone() const { return bUseRaidPeripheralTone; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -110,6 +111,12 @@ protected:
 	float RadialPullClearRadius = 0.22f;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Groggy|Radial Pull", meta=(ClampMin=0, ClampMax=10, Units="deg"))
 	float RadialPullFOVDegrees = 1.5f;
+
+	/** Resting peripheral pull in the three combat stages. Zero disables the resting pass. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Raid Presentation", meta=(ClampMin=0, ClampMax=0.01))
+	float RaidPeripheralStrength = 0.0018f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Raid Presentation", meta=(ClampMin=0, ClampMax=1))
+	float RaidPeripheralClearRadius = 0.48f;
 
 	/**
 	 * 거의 멈춰 있는 시간(초). 히트스탑 컴포넌트로 건다(같은 순간의 일반 타격·패링 히트스탑보다 길면 늘어남).
@@ -274,6 +281,7 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> RadialPullMID;
 	TWeakObjectPtr<AActor> RadialPullTarget;
+	bool bUseRaidPeripheralTone = false;
 	TWeakObjectPtr<AActor> RadialPullViewTarget;
 	FVector RadialPullWorldFocus = FVector::ZeroVector;
 	double RadialPullStartTime = -1.0;

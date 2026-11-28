@@ -386,6 +386,7 @@ void AknightPlayerCameraManager::StartKnockdownZoom(AActor* InViewTarget, float 
 	{
 		return;
 	}
+	SetRadialPullSource(InViewTarget->FindComponentByClass<UknightGroggyFeedbackComponent>());
 	KnockdownViewTarget = InViewTarget;
 	KnockdownZoomDegrees = Degrees;
 	KnockdownZoomEnter = FMath::Max(EnterSeconds, 0.f);
@@ -427,7 +428,27 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 		{
 			const double Now = FPlatformTime::Seconds();
 			FPostProcessSettings ImpactPP;
-			if (!bKnockdownZoomReturning)
+			if (RadialPullSource.IsValid() && RadialPullSource->UsesRaidPeripheralTone())
+			{
+				// Blend out the same grade that was visible at release. A zero blend
+				// restores the active map volumes, including spatially varying grades.
+				const double GradeTime = bKnockdownZoomReturning ? KnockdownZoomReturnStartTime : Now;
+				const float Punch = bKnockdownPunched ? FMath::SmoothStep(0.f, FMath::Max(KnockdownPunchTime, .05f),
+					static_cast<float>(GradeTime - KnockdownPunchStartTime)) : 0.f;
+				const float Saturation = FMath::Lerp(.64f, 1.12f, Punch);
+				const float Contrast = FMath::Lerp(1.f, 1.055f, Punch);
+				ImpactPP.bOverride_ColorSaturation = true;
+				ImpactPP.ColorSaturation = FVector4(Saturation, Saturation, Saturation, 1.f);
+				ImpactPP.bOverride_ColorContrast = true;
+				ImpactPP.ColorContrast = FVector4(Contrast, Contrast, Contrast, 1.f);
+				ImpactPP.bOverride_SceneFringeIntensity = true;
+				ImpactPP.SceneFringeIntensity = FMath::Lerp(.65f, 1.8f, Punch);
+				ImpactPP.bOverride_VignetteIntensity = true;
+				ImpactPP.VignetteIntensity = .55f;
+				const float Weight = FMath::Clamp(GetKnockdownZoomWeight(Now) * ShakeScale, 0.f, 1.f);
+				if (Weight > 0.f) AddCachedPPBlend(ImpactPP, Weight, VTBlendOrder_Override);
+			}
+			else if (!bKnockdownZoomReturning)
 			{
 				const float Weight = FMath::Clamp(GetKnockdownZoomWeight(Now), 0.f, 1.f) * ShakeScale;
 				ImpactPP.bOverride_VignetteIntensity = true;
