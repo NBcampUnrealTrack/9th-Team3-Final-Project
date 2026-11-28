@@ -134,6 +134,7 @@ void UknightHUDAttackWarning::CollectMarkers(const FVector2D& Size, TArray<FMark
 	for (const FknightActiveAttackWarning& Warning : Warnings->GetWarnings())
 	{
 		FMarker& Marker = OutMarkers.AddDefaulted_GetRef();
+		Marker.bParryable = Warning.bParryable;
 		Marker.Elapsed = Warning.Elapsed;
 		Marker.Remaining = Warning.GetRemaining();
 
@@ -268,13 +269,13 @@ void UknightHUDAttackWarning::PaintBracket(const FMarker& Marker, const FGeometr
 	const float TextOpacity = FMath::Min(1.f, Opacity / FMath::Max(BaseOpacity, KINDA_SMALL_NUMBER)) * TagAlpha;
 	ScreenText(Out, Layer + 1, Geometry, TagPosition + FVector2D(8.f, 2.f), WarningLabel, LabelFont, knightHUDDraw::WithOpacity(WarningColor, TextOpacity));
 
-	// 경고 줄무늬와 NO PARRY.
+	// 경고 줄무늬와 패링 가능 여부.
 	const float StripeY = BR.Y + 4.f;
 	for (float X = TL.X; X + 6.f <= BR.X; X += 10.f)
 	{
 		ScreenLines(Out, Layer, Geometry, { FVector2f(X, StripeY + 5.f), FVector2f(X + 5.f, StripeY) }, TagColor, 1.5f);
 	}
-	ScreenText(Out, Layer + 1, Geometry, FVector2D(TL.X, StripeY + 8.f), SubLabel, SubLabelFont, knightHUDDraw::WithOpacity(SubLabelColor, TextOpacity));
+	ScreenText(Out, Layer + 1, Geometry, FVector2D(TL.X, StripeY + 8.f), Marker.bParryable ? LOCTEXT("Parry", "PARRY") : SubLabel, SubLabelFont, knightHUDDraw::WithOpacity(SubLabelColor, TextOpacity));
 }
 
 void UknightHUDAttackWarning::PaintEdge(const FMarker& Marker, const FGeometry& Geometry, FSlateWindowElementList& Out, int32 Layer, float Opacity,

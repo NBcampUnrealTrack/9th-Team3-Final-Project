@@ -19,6 +19,10 @@ struct KNIGHT_API FknightAttackWarningSettings
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Warning")
 	bool bEnabled = false;
 
+	/** The warning announces a speed change or impact that the player can parry. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Warning", meta=(EditCondition="bEnabled"))
+	bool bParryable = false;
+
 	/** 공격에 쓰는 부위의 소켓(앞발, 머리, 가슴). 마커와 불씨가 이 소켓을 따라간다. 없으면 메시 중심. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Warning", meta=(EditCondition="bEnabled"))
 	FName Socket;
@@ -46,6 +50,7 @@ struct KNIGHT_API FknightActiveAttackWarning
 	GENERATED_BODY()
 
 	int32 Id = 0;
+	bool bParryable = false;
 	TWeakObjectPtr<USceneComponent> Component;
 	TWeakObjectPtr<AActor> Owner;
 	FName Socket;

@@ -6,17 +6,22 @@
 
 class AknightMonsterCharacterBase;
 class AknightMonsterCrystal;
+enum class EknightFinalUltimatePhase : uint8;
+class UknightGameplayAbility_MonsterRockThrow;
 class UAudioComponent;
+class UDecalComponent;
+class UMaterialInstanceDynamic;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class USoundBase;
+class USplineMeshComponent;
 struct FStreamableHandle;
 
 UENUM(BlueprintType)
 enum class EknightCrystalCollapseStage : uint8
 {
 	Inactive, Absorb, PillarWarning, Rise, BlinkWarning, BreathReady, Sweep,
-	SpearWarning, Spear, Reflected, Stagger, BlastWarning, Blast, Collapse
+	SpearWarning, Spear, Reflected, Stagger, BlastWarning, Blast, Collapse, SweepRecovery, SpearRecovery
 };
 
 /** 궁극기 연출 이펙트 하나. 외부 팩 시스템은 일부 이미터만 켜고 입력값을 덮어써 쓸 수 있다. */
@@ -87,26 +92,86 @@ private:
 	static void StopEffect(TWeakObjectPtr<UNiagaraComponent>& Effect);
 	void StopSound(TWeakObjectPtr<UAudioComponent>& Sound) const;
 	void OnStageEntered();
+	void UpdateBlinkFlame();
+	void StopBlinkFlame();
 	void SpawnBlinkTrail(const FVector& FromFeet, const FVector& ToFeet);
-	void SprayBreath(float Delta);
+	float SprayBreath(float Delta, float& SurfaceReach);
+	void PrepareBreathVolume();
+	void UpdateBreathVolume(const FVector& Mouth, const FVector& Heading, const APawn& Player);
+	void StopBreathVolume();
+	void UpdateBreathSilhouette(const AknightMonsterCrystal& Rock, const FVector& Mouth);
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UNiagaraSystem> FirstBreathSystem;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UNiagaraSystem> FaceRecoilSystem;
+	TWeakObjectPtr<UNiagaraComponent> BreathVolume;
+	TWeakObjectPtr<UNiagaraComponent> FaceRecoil;
+	TWeakObjectPtr<AknightMonsterCrystal> LastVolumeContact;
+	TWeakObjectPtr<const AknightMonsterCrystal> SilhouetteRock;
+	FVector SilhouetteView = FVector::ZeroVector;
+	float SilhouetteEdges[16] = {};
+	TArray<FVector2D> BreathYawHistory;
+	float VolumeStartTime = 0.f;
+	float VolumeContactAge = -1.f;
+	void UpdateContactFire(AknightMonsterCrystal* Rock, const FVector& Tip, const FVector& Forward);
+	void StopFinalBreath();
+	FVector FinalBreathEnd(const FVector& Mouth, const FVector& Forward, AknightMonsterCrystal*& CoverRock) const;
+	TWeakObjectPtr<USplineMeshComponent> FinalBreath;
+	TWeakObjectPtr<USplineMeshComponent> GroundFlame;
+	TWeakObjectPtr<USplineMeshComponent> CoverFlames[2];
+	TWeakObjectPtr<USplineMeshComponent> ContactFeed;
+	TWeakObjectPtr<UStaticMeshComponent> ContactShells[2];
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ContactFire;
+	float ContactStart = 0.f;
+	float LastContact = 0.f;
 	void BreakPillar(AknightMonsterCrystal& Rock);
 	void ImpactSpear(const FVector& At);
 	void StopPresentation();
 	void Step();
 	void SetStage(EknightCrystalCollapseStage Next);
-	bool PlanPillars();
-	void RaisePillars();
+	UFUNCTION()
+	void OnFinalPhase(AknightMonsterCharacterBase* Monster, EknightFinalUltimatePhase Phase, int32 Round);
+	void FormPillars();
+	void LaunchPillars();
+	void ClearAbsorbShards();
 	bool BlinkGroundAt(const FVector& Desired, FVector& Out) const;
+	bool IsFirstBreathLandingClear(const FVector& Ground) const;
+	bool HasBreathSight(const APawn& Player) const;
 	bool WarnBlink(bool bToCenter);
 	void Blink();
 	void Sweep(float Before);
 	AknightMonsterCrystal* CoverFor(const APawn& Player) const;
 	EknightHitOutcome Hit(APawn& Player, float Damage, bool bParry, const FVector& From) const;
 	void PrepareSpear();
+	void UpdateSpearPath();
+	void PoseSpearTip(const FVector& Direction, float Growth);
+	void RemoveSpearTip();
 	FVector SpearPoint(float Alpha) const;
-	void AdvanceSpear();
+	void AdvanceSpear(float Before);
+	void StopSpearMarker();
+	void ShatterSpear();
+	void ClearSpearFragments();
+	void UpdateSpearFragments(float Delta);
+	struct FSpearFragment
+	{
+		TWeakObjectPtr<UStaticMeshComponent> Mesh;
+		FVector Velocity;
+		float Spin = 0.f;
+		float Age = 0.f;
+		float RestAge = 0.f;
+		bool bCanBounce = false;
+		bool bLanded = false;
+	};
+	TArray<FSpearFragment> SpearFragments;
+	FVector DeflectionDirection = FVector::ZeroVector;
+	float BrakeAlpha = .5f;
+	int32 SpearMarkerId = 0;
 	void AfterSpear();
 	void BeginBlast();
+	void StartOverloadGround();
+	void UpdateOverloadGround(float ChargeAge);
+	void StopOverloadGround();
 	void FinishPattern();
 	bool GroundAt(const FVector& At, FVector& Ground) const;
 	APawn* Target() const;
@@ -114,6 +179,10 @@ private:
 
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse")
 	TSoftClassPtr<AknightMonsterCrystal> PillarClass;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse")
+	TSoftClassPtr<UknightGameplayAbility_MonsterRockThrow> RockThrowClass;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse")
+	TSoftObjectPtr<UAnimMontage> RoarMontage;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse")
 	TSoftObjectPtr<UAnimMontage> AbsorbMontage;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse")
@@ -130,6 +199,10 @@ private:
 	/** 순간이동 예고: 도착점 바닥. 예고 동안 켜 두고 순간이동할 때 끈다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	TArray<FknightCollapseEffect> BlinkWarningEffects;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	FknightCollapseEffect SweepDestinationCore;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
+	TSoftObjectPtr<USoundBase> SweepDestinationSound;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect BlinkDepartEffect;
 	/** 도착점에서 BlinkArriveHeight만큼 위 */
@@ -151,6 +224,22 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect BreathSprayEffect;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> FinalBreathMesh;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> GroundFlameMesh;
+	/** Shared by both sweeps. Clear to use the original ground-flame branches. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> RockContactMesh;
+	/** Short flame tongues distributed along the ground span of each sweep. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> FirstSweepGroundMesh;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> FirstSweepAirMesh;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UMaterialInterface> FirstSweepFlameMaterial;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> BlinkFlameMesh;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect BreathSprayRageEffect;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FName BreathSocket = TEXT("mouth");
@@ -167,6 +256,12 @@ private:
 	/** 결정 창 예고: 가슴에서 모임 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect SpearWarningEffect;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> SpearTipMesh;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TArray<TSoftObjectPtr<UStaticMesh>> SpearShardMeshes;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UMaterialInterface> SpearTipMaterial;
 	/** 결정 창: SpearPosition을 따라간다 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect SpearEffect;
@@ -178,9 +273,30 @@ private:
 	/** 과부하 예고: 가슴에 모임 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect BlastChargeEffect;
+	/** 끄면 기존의 순차 기둥 발광을 사용한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	bool bUseGroundOverload = true;
+	/** 끄면 이전 바닥 파동과 상승 균열을 사용한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	bool bUsePressureFront = true;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> PressureGravelMesh;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> PressureDustMesh;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UMaterialInterface> PressureFaultMaterial;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UMaterialInterface> OverloadWaveMaterial;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UMaterialInterface> OverloadVeinMaterial;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> OverloadConduitMesh;
 	/** 과부하 폭발: 발밑 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect BlastEffect;
+	/** Clear the mesh to use the original overload-to-down presentation. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> CollapseAfterglowCard;
 	/** 붕괴: 굳어 금이 간 채 쓰러짐 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect CollapseEffect;
@@ -226,6 +342,8 @@ private:
 	TObjectPtr<UAnimMontage> Playing;
 	TWeakObjectPtr<AknightMonsterCharacterBase> Boss;
 	TArray<TWeakObjectPtr<AknightMonsterCrystal>> Pillars;
+	TArray<TPair<FVector, TWeakObjectPtr<UStaticMeshComponent>>> AbsorbShards;
+	TArray<TWeakObjectPtr<UNiagaraComponent>> LandingMarks;
 	TArray<TWeakObjectPtr<AknightMonsterCrystal>> Absorbed;
 	TSet<TWeakObjectPtr<AknightMonsterCrystal>> Blocked;
 	TSet<TWeakObjectPtr<APawn>> Contacts;
@@ -236,6 +354,7 @@ private:
 	FVector SpearEnd = FVector::ZeroVector;
 	FVector ReturnStart = FVector::ZeroVector;
 	float SpearTime = 0.f;
+	TWeakObjectPtr<APawn> TrackedBreathTarget;
 	float AimYaw = 0.f;
 	float Age = 0.f;
 	double LastTime = 0.;
@@ -246,8 +365,26 @@ private:
 	TArray<TWeakObjectPtr<UNiagaraComponent>> Effects;
 	TArray<TWeakObjectPtr<UAudioComponent>> Sounds;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> BlinkMarks;
+	TWeakObjectPtr<UStaticMeshComponent> BlinkFlame;
+	struct FOverloadPillar
+	{
+		TWeakObjectPtr<AknightMonsterCrystal> Rock;
+		TWeakObjectPtr<UStaticMeshComponent> Surface;
+		TWeakObjectPtr<UDecalComponent> Wave;
+		TWeakObjectPtr<UMaterialInstanceDynamic> Ripple;
+		TWeakObjectPtr<UMaterialInstanceDynamic> Veins;
+		TWeakObjectPtr<USplineMeshComponent> Gravel;
+		TWeakObjectPtr<USplineMeshComponent> Dust;
+		TMap<int32, TStrongObjectPtr<UMaterialInterface>> WornSurfaces;
+		TStrongObjectPtr<UMaterialInterface> PreviousOverlay;
+		float ContactTime = 0.f;
+	};
+	TArray<FOverloadPillar> OverloadPillars;
+	TWeakObjectPtr<UStaticMeshComponent> OverloadConduit;
+	FVector BlinkCueOrigin = FVector::ZeroVector;
 	TWeakObjectPtr<UNiagaraComponent> Charge;
 	TWeakObjectPtr<UNiagaraComponent> Spear;
+	TWeakObjectPtr<UStaticMeshComponent> SpearTip;
 	TWeakObjectPtr<UAudioComponent> Loop;
 	float SprayCountdown = 0.f;
 	bool bRageBreath = false;
