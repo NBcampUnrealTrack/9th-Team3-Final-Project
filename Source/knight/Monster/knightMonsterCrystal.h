@@ -663,8 +663,10 @@ public:
 
 	/** Hold placed rocks underground throughout the final pattern, including primed and regrowing rocks. */
 	void SetCollapseAbsorbed(bool bAbsorbed);
-	void RaiseCollapsePillar();
+	bool LaunchCollapsePillar(const FVector& Aim, const FknightThrownRockImpact& Settings);
+	void AdvanceCollapsePillar(float FlightAlpha);
 	void BlockCollapseSweep();
+	void LightCollapsePillar();
 	UFUNCTION(BlueprintPure, Category="Knight|Crystal")
 	int32 GetCollapseBlocksLeft() const { return CollapseBlocksLeft; }
 
@@ -975,7 +977,7 @@ private:
 	bool UpdateThrow(float DeltaSeconds);
 	void UpdateForming(float DeltaSeconds);
 	void FinishForming();
-	void UpdateFlight(float DeltaSeconds);
+	void MoveAlongFlight(float Alpha);
 	void UpdateDrop(float DeltaSeconds);
 	/** 크레이터 메시를 깔 바닥이 고른지 잰다. 고르면 그 평면의 위쪽과 놓을 자리를 준다. */
 	bool FitCraterMesh(const FVector& Forward, FVector& OutUp, FVector& OutLocation) const;

@@ -30,4 +30,8 @@ protected:
 	/** 선택 사항. 없으면 연출 없이 현재 포즈로 남는다(스켈레톤 없는 대역). */
 	UPROPERTY(EditDefaultsOnly, Category="Death")
 	TObjectPtr<UAnimMontage> DeathMontage;
+
+	/** Optional death presentation for a boss already down when its final execution completes. */
+	UPROPERTY(EditDefaultsOnly, Category="Death")
+	TObjectPtr<UAnimMontage> FinalExecutionDeathMontage;
 };

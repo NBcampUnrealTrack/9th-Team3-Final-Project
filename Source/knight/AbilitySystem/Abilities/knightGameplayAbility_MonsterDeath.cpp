@@ -1,6 +1,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterDeath.h"
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
+#include "Monster/knightMonsterCharacterBase.h"
 #include "System/knightGameplayTags.h"
 
 UknightGameplayAbility_MonsterDeath::UknightGameplayAbility_MonsterDeath(const FObjectInitializer& ObjectInitializer)
@@ -25,9 +26,15 @@ void UknightGameplayAbility_MonsterDeath::ActivateAbility(const FGameplayAbility
 		EndAbility(Handle, ActorInfo, ActivationInfo, true, true);
 		return;
 	}
-	if (DeathMontage)
+	UAnimMontage* Montage = DeathMontage;
+	const auto* Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	if (FinalExecutionDeathMontage && Monster && Monster->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Finished)
 	{
-		UAbilityTask_PlayMontageAndWait* const MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, DeathMontage);
+		Montage = FinalExecutionDeathMontage;
+	}
+	if (Montage)
+	{
+		UAbilityTask_PlayMontageAndWait* const MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage);
 		MontageTask->ReadyForActivation();
 	}
 }
