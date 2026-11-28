@@ -10,6 +10,7 @@ class ACharacter;
 class AknightMonsterCharacterBase;
 class UAbilityTask_Repeat;
 class UAnimMontage;
+class USoundAttenuation;
 class USoundBase;
 
 /** 활강 찌르기 한 번. */
@@ -213,6 +214,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView", ClampMin=0, ClampMax=1))
 	float WarningStartStrength = 0.2f;
 
+	/**
+	 * 등 뒤로 돌기 시작하는 순간(포효 뒤, 찌르기 사이) 빛무리를 이 시간 동안 잠깐 켰다가 서서히 끈다.
+	 * 빛이 몸을 따라 움직여 어느 쪽으로 가는지만 보여 주고, 그 뒤로는 소리(CircleFlapSound)로 찾게 한다. 0이면 켜지 않는다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView", ClampMin=0, Units="s"))
+	float MoveFlashTime = 0.4f;
+
+	/** 위 빛무리의 처음 세기(0~1). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView", ClampMin=0, ClampMax=1))
+	float MoveFlashStrength = 0.6f;
+
 	/** 빛무리 중심이 되는 뼈. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView"))
 	FName WarningBone = TEXT("spine_02");
@@ -231,6 +243,14 @@ protected:
 	/** 등 뒤로 도는 동안 CircleFlapInterval마다 몸에 붙여 재생한다(위치 단서). */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView"))
 	TObjectPtr<USoundBase> CircleFlapSound;
+
+	/**
+	 * CircleFlapSound에만 쓰는 감쇠. 비우면 소리 에셋의 감쇠를 쓴다.
+	 * 몬스터 공통 감쇠는 30m 안에서 음량이 같고 좌우로만 갈려 어둠 속에서 거리·앞뒤를 알 수 없었다.
+	 * 가까울수록 커지고 HRTF(입체 음향)로 앞뒤가 들리는 감쇠를 넣는다(ATT_Janhyang_DarkFlap).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView"))
+	TObjectPtr<USoundAttenuation> CircleFlapAttenuation;
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView", ClampMin=0.05, Units="s"))
 	float CircleFlapInterval = 0.5f;
@@ -333,6 +353,8 @@ private:
 	FVector GlideDirection = FVector::ForwardVector;
 	float GlideSpeed = 0.f;
 	float CircleFlapTime = 0.f;
+	/** 돌기 시작할 때 켠 빛무리가 켜진 뒤 지난 시간. 0보다 작으면 꺼져 있다. */
+	float MoveFlashElapsed = -1.f;
 	float DarkEchoTime = 0.f;
 	bool bCircling = false;
 	bool bNoFlinchApplied = false;

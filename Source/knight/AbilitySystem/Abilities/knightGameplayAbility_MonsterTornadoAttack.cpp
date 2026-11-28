@@ -213,9 +213,14 @@ void UknightGameplayAbility_MonsterTornadoAttack::StartLand()
 	if (UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo())
 	{
 		ASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_Collapsed);
+		// 분노 마무리로 StateTree 밖에서 발동했으면, 지쳐 떨어진 뒤 일어날 때까지 그 자리에 있게 한다(누운 채 플레이어 쪽으로 걸어가지 않게).
+		// StateTree가 발동한 회오리는 공격 상태가 이미 붙잡아 둔다. 여기에 HoldPosition을 붙이면 StateTree가 반응으로 보고
+		// 공격 상태를 나가며 이 어빌리티를 취소해, 쓰러지지 않고 다음 패턴으로 넘어갔다.
+		if (ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_EnrageFinale))
+		{
+			BeginHoldPosition();
+		}
 	}
-	// 지쳐 떨어진 뒤로는 일어날 때까지 그 자리에 있는다(누운 채 플레이어 쪽으로 걸어가지 않게).
-	BeginHoldPosition();
 	Phase = EPhase::Land;
 	PhaseTime = 0.f;
 	if (!LandMontage)

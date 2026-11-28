@@ -18,6 +18,7 @@
 #include "Monster/knightMonsterHoverComponent.h"
 #include "Monster/knightMonsterMovementComponent.h"
 #include "Monster/knightMonsterTargetingComponent.h"
+#include "Sound/SoundAttenuation.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
 
@@ -66,6 +67,7 @@ void UknightGameplayAbility_MonsterGlideAttack::ActivateAbility(const FGameplayA
 	PhaseTime = 0.f;
 	bLanded = false;
 	bCircling = false;
+	MoveFlashElapsed = -1.f;
 	DarkEchoTime = 0.f;
 	SetDarkness(bDarkenView);
 	if (RoarMontage)
@@ -110,7 +112,19 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 		// 포효 중에는 어둠이 다 덮인 뒤(CircleStartTime)부터, 찌르기 사이에는 바로 돈다.
 		if (Target && ShouldCircleForNextStrike() && (Phase == EPhase::Turn || PhaseTime >= CircleStartTime))
 		{
+			const bool bWasCircling = bCircling;
 			UpdateCircle(*Monster, *Target, HoldTime);
+			if (!bWasCircling && bCircling && bDarkenView && MoveFlashTime > 0.f && MoveFlashStrength > 0.f)
+			{
+				MoveFlashElapsed = 0.f;
+			}
+		}
+		if (MoveFlashElapsed >= 0.f)
+		{
+			// 돌기 시작할 때 잠깐 켠 빛무리: 처음엔 MoveFlashStrength, MoveFlashTime 동안 서서히 꺼진다.
+			const float FlashProgress = MoveFlashElapsed / MoveFlashTime;
+			SetWarning(FlashProgress < 1.f ? MoveFlashStrength * (1.f - FlashProgress * FlashProgress) : 0.f);
+			MoveFlashElapsed = FlashProgress < 1.f ? MoveFlashElapsed + DeltaTime : -1.f;
 		}
 		if (PhaseTime >= HoldTime)
 		{
@@ -246,6 +260,7 @@ void UknightGameplayAbility_MonsterGlideAttack::StartStrike()
 	// 시작하는 순간의 타깃 위치로 고정한다. 꼬리 끝이 StabTime에 그곳에 오는 속도로 날고, 지나간 뒤에도 같은 속도를 유지한다.
 	// 어둠 속에서는 속도만 고정하고 방향은 HandleTick이 찌르기 직전까지 꺾는다.
 	bCircling = false;
+	MoveFlashElapsed = -1.f;
 	FVector Direction = Monster->GetActorForwardVector().GetSafeNormal2D();
 	float Travel = 0.f;
 	if (Target)
@@ -328,8 +343,13 @@ void UknightGameplayAbility_MonsterGlideAttack::StartLand()
 	bLanded = true;
 	SetDarkness(false);
 	SetCollapsed(true);
-	// 지쳐 떨어진 뒤로는 일어날 때까지 그 자리에 있는다(누운 채 플레이어 쪽으로 걸어가지 않게).
-	BeginHoldPosition();
+	// 분노 마무리로 StateTree 밖에서 발동했으면, 지쳐 떨어진 뒤 일어날 때까지 그 자리에 있게 한다(누운 채 플레이어 쪽으로 걸어가지 않게).
+	// StateTree가 발동한 활공은 공격 상태가 이미 붙잡아 둔다. HoldPosition을 붙이면 StateTree가 반응으로 보고 이 어빌리티를 취소한다.
+	const UAbilitySystemComponent* const HoldASC = GetAbilitySystemComponentFromActorInfo();
+	if (HoldASC && HoldASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_EnrageFinale))
+	{
+		BeginHoldPosition();
+	}
 	Phase = EPhase::Land;
 	PhaseTime = 0.f;
 	if (!LandMontage)
@@ -521,7 +541,8 @@ void UknightGameplayAbility_MonsterGlideAttack::UpdateCircle(AknightMonsterChara
 	if (CircleFlapSound && CircleFlapTime <= 0.f)
 	{
 		CircleFlapTime = CircleFlapInterval;
-		UGameplayStatics::SpawnSoundAttached(CircleFlapSound, Monster.GetMesh());
+		UGameplayStatics::SpawnSoundAttached(CircleFlapSound, Monster.GetMesh(), NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset,
+			false, 1.f, 1.f, 0.f, CircleFlapAttenuation);
 	}
 #if ENABLE_DRAW_DEBUG
 	if (knightMonsterDebug::ShouldDrawAttacks())
