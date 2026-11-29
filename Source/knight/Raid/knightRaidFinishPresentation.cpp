@@ -1,8 +1,9 @@
 #include "Raid/knightRaidFinishPresentation.h"
 
-#include "Camera/CameraActor.h"
-#include "Camera/CameraComponent.h"
+#include "Camera/knightCinematicCameraUtils.h"
 #include "Camera/knightPlayerCameraManager.h"
+#include "CineCameraActor.h"
+#include "CineCameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -71,6 +72,22 @@ bool UknightRaidFinishPresentation::Start(AknightMonsterCharacterBase& InMonster
 	BodyHalfHeight = FMath::Max(static_cast<float>(Bounds.BoxExtent.Z), 100.f);
 	MonsterYaw = InMonster.GetActorRotation().Yaw;
 	Focus = Bounds.Origin;
+
+	// 토벌 연출 중 카메라가 수면·바닥 아래나 경기장 밖으로 이탈하지 않도록 이동 가능 영역(Bounds)을 정의한다.
+	const FVector PlayerLoc = InPlayerController.GetPawn()->GetActorLocation();
+	const FVector ArenaCenter = (Focus + PlayerLoc) * 0.5f;
+	const float MaxHorizontalReach = FMath::Max(BodyRadius * 3.8f, static_cast<float>(FVector::Dist2D(Focus, PlayerLoc)) + 1600.f);
+	float MinSafeZ = FMath::Min(PlayerLoc.Z, Focus.Z) - 600.f;
+	float WaterSurfaceZ = 0.f;
+	if (UknightWaterRippleSubsystem::FindWaterSurface(World, Focus, WaterSurfaceZ)
+		|| UknightWaterRippleSubsystem::FindWaterSurface(World, PlayerLoc, WaterSurfaceZ))
+	{
+		MinSafeZ = WaterSurfaceZ + 75.f;
+	}
+	const float MaxSafeZ = FMath::Max(Focus.Z, PlayerLoc.Z) + BodyRadius * 2.6f + 1600.f;
+	CameraSafeBounds = FBox(
+		FVector(ArenaCenter.X - MaxHorizontalReach, ArenaCenter.Y - MaxHorizontalReach, MinSafeZ),
+		FVector(ArenaCenter.X + MaxHorizontalReach, ArenaCenter.Y + MaxHorizontalReach, MaxSafeZ));
 
 	// 공중에서 죽으면 떨어지는 시간이 사망 몽타주의 착지보다 길 수 있다.
 	ExpectedImpactTime = Settings.ImpactTime;
@@ -208,14 +225,47 @@ void UknightRaidFinishPresentation::BeginSlow()
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	Params.ObjectFlags |= RF_Transient;
-	Camera = World->SpawnActor<ACameraActor>(Focus, FRotator::ZeroRotator, Params);
+	Camera = World->SpawnActor<ACineCameraActor>(Focus, FRotator::ZeroRotator, Params);
 	if (Camera)
 	{
-		UCameraComponent* const View = Camera->GetCameraComponent();
-		View->bConstrainAspectRatio = Settings.LetterboxAspectRatio > 0.f;
-		View->AspectRatio = Settings.LetterboxAspectRatio > 0.f ? Settings.LetterboxAspectRatio : View->AspectRatio;
+		const float InitialFOV = Settings.Shots.IsEmpty() ? 55.f : Settings.Shots[0].FieldOfView;
+		const bool bUseLetterbox = Settings.LetterboxAspectRatio > 0.f;
+		knightCinematicCamera::ConfigureCineCamera(Camera, InitialFOV, 3.5f, bUseLetterbox);
+		UCineCameraComponent* const View = Camera->GetCineCameraComponent();
+		if (bUseLetterbox)
+		{
+			View->AspectRatio = Settings.LetterboxAspectRatio;
+		}
+		const float SavedShutter = View->PostProcessSettings.CameraShutterSpeed;
+		const bool bSavedShutter = View->PostProcessSettings.bOverride_CameraShutterSpeed;
 		View->PostProcessSettings = Settings.SlowPostProcess;
 		View->PostProcessBlendWeight = 1.f;
+		// SlowPostProcess 복사 시 조리개 보정 셔터 스피드가 덮어씌워지지 않도록 유지한다.
+		if (bSavedShutter && !View->PostProcessSettings.bOverride_CameraShutterSpeed)
+		{
+			View->PostProcessSettings.bOverride_CameraShutterSpeed = true;
+			View->PostProcessSettings.CameraShutterSpeed = SavedShutter;
+		}
+		// 기존 SlowPostProcess에 지정되지 않은 필름 블러·조리개·비네트 항목만 시네 카메라 룩으로 보강한다.
+		View->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
+		View->PostProcessSettings.DepthOfFieldFstop = View->CurrentAperture;
+		if (!View->PostProcessSettings.bOverride_DepthOfFieldDepthBlurRadius)
+		{
+			View->PostProcessSettings.bOverride_DepthOfFieldDepthBlurAmount = true;
+			View->PostProcessSettings.DepthOfFieldDepthBlurAmount = 0.18f;
+			View->PostProcessSettings.bOverride_DepthOfFieldDepthBlurRadius = true;
+			View->PostProcessSettings.DepthOfFieldDepthBlurRadius = 1.15f;
+		}
+		if (!View->PostProcessSettings.bOverride_MotionBlurAmount)
+		{
+			View->PostProcessSettings.bOverride_MotionBlurAmount = true;
+			View->PostProcessSettings.MotionBlurAmount = 0.08f;
+		}
+		if (!View->PostProcessSettings.bOverride_VignetteIntensity)
+		{
+			View->PostProcessSettings.bOverride_VignetteIntensity = true;
+			View->PostProcessSettings.VignetteIntensity = 0.42f;
+		}
 		ShotIndex = INDEX_NONE;
 		UpdateShot();
 		PC->SetViewTargetWithBlend(Camera, 0.f);
@@ -247,14 +297,17 @@ void UknightRaidFinishPresentation::UpdateShot()
 	const APawn* const Player = PlayerController.IsValid() ? PlayerController->GetPawn() : nullptr;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightFinishCamera), bFindClearAngles, Target);
 	Params.AddIgnoredActor(Player);
+	const TArray<const AActor*> IgnoredForFloor = { Target, Player, Camera.Get() };
 	const float Distance = BodyRadius * Shot.Distance * (1.f - Shot.DriftIn * Alpha);
 	auto ClearEye = [&](float Offset)
 	{
 		const FVector Direction = FRotator(Shot.Pitch, MonsterYaw + Shot.Yaw + Shot.DriftYaw * Alpha + Offset, 0.f).Vector();
-		const FVector Eye = Focus + Direction * Distance;
+		const FVector RawEye = Focus + Direction * Distance;
+		const FVector SafeEye = knightCinematicCamera::ClampToSafeSpace(World, Focus, RawEye, IgnoredForFloor, 75.f, 45.f, &CameraSafeBounds);
 		FHitResult Hit;
-		return World && World->SweepSingleByChannel(Hit, Focus, Eye, FQuat::Identity, ECC_Camera,
-			FCollisionShape::MakeSphere(20.f), Params) ? Hit.Location : Eye;
+		FVector Resolved = World && World->SweepSingleByChannel(Hit, Focus, SafeEye, FQuat::Identity, ECC_Camera,
+			FCollisionShape::MakeSphere(20.f), Params) ? Hit.Location : SafeEye;
+		return knightCinematicCamera::ClampToSafeSpace(World, Focus, Resolved, IgnoredForFloor, 75.f, 45.f, &CameraSafeBounds);
 	};
 	if (bFindClearAngles && bNewShot)
 	{
@@ -278,11 +331,15 @@ void UknightRaidFinishPresentation::UpdateShot()
 	FVector Location = ClearEye(ClearYawOffset);
 	// If the corpse is wedged under level geometry, the player's last actual camera is a known playable viewpoint.
 	if (bFindClearAngles && FVector::DistSquared(Focus, Location) < FMath::Square(BodyRadius * .9f))
-		Location = LastGameplayEye;
+	{
+		Location = knightCinematicCamera::ClampToSafeSpace(World, Focus, LastGameplayEye, IgnoredForFloor, 75.f, 45.f, &CameraSafeBounds);
+	}
 	if (bFindClearAngles && bNewShot)
 		UE_LOG(Logknight, Verbose, TEXT("Finish presentation: shot %d, yaw offset %.1f, camera %.0f cm from target."), Index + 1, ClearYawOffset, FVector::Distance(Focus, Location));
 	Camera->SetActorLocationAndRotation(Location, (Focus - Location).Rotation());
-	Camera->GetCameraComponent()->SetFieldOfView(Shot.FieldOfView);
+	UCineCameraComponent* const CineView = Camera->GetCineCameraComponent();
+	knightCinematicCamera::SetCinematicFOV(CineView, Shot.FieldOfView);
+	knightCinematicCamera::UpdateManualFocus(CineView, Location, Focus);
 }
 
 void UknightRaidFinishPresentation::BeginReturn()

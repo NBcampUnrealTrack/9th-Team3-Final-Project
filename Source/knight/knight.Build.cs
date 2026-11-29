@@ -51,6 +51,9 @@ public class knight : ModuleRules
 		// 얕은 물 파동: 수면 높이 질의(UWaterBodyComponent, FWaterBodyManager).
 		PrivateDependencyModuleNames.Add("Water");
 
+		// 연출 컷신용 시네 카메라(ACineCameraActor, UCineCameraComponent).
+		PrivateDependencyModuleNames.Add("CinematicCamera");
+
 		// Defines WITH_GAMEPLAY_DEBUGGER and adds the debugger modules in builds that include it.
 		SetupGameplayDebuggerSupport(Target);
 

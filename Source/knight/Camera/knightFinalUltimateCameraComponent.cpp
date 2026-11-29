@@ -3,11 +3,12 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "Abilities/GameplayAbility.h"
-#include "Camera/CameraActor.h"
-#include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/knightCameraComponent.h"
+#include "Camera/knightCinematicCameraUtils.h"
 #include "Camera/knightPlayerCameraManager.h"
+#include "CineCameraActor.h"
+#include "CineCameraComponent.h"
 #include "Combat/knightTimeDilationSubsystem.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -114,14 +115,12 @@ void UknightCameraModifier_FinalUltimateGrade::ModifyPostProcess(float DeltaTime
 	{
 		return;
 	}
-	PostProcessSettings.bOverride_SceneColorTint = true;
-	PostProcessSettings.SceneColorTint = Grade.SceneTint;
+	// 맵의 PostProcessVolume에 설정된 고유 SceneColorTint·ColorContrast(어두운 톤·강한 대비)는 보존하고,
+	// 궁극기·처형 전용 ColorGain·채도·비네트만 부드럽게 덧입힌다.
 	PostProcessSettings.bOverride_ColorGain = true;
 	PostProcessSettings.ColorGain = FVector4(Grade.ColorGain.R, Grade.ColorGain.G, Grade.ColorGain.B, 1.f);
 	PostProcessSettings.bOverride_ColorSaturation = true;
 	PostProcessSettings.ColorSaturation = FVector4(Grade.Saturation, Grade.Saturation, Grade.Saturation, 1.f);
-	PostProcessSettings.bOverride_ColorContrast = true;
-	PostProcessSettings.ColorContrast = FVector4(Grade.Contrast, Grade.Contrast, Grade.Contrast, 1.f);
 	PostProcessSettings.bOverride_VignetteIntensity = true;
 	PostProcessSettings.VignetteIntensity = Grade.VignetteIntensity;
 	PostProcessBlendWeight = FMath::Clamp(CurrentWeight, 0.f, 1.f);
@@ -786,15 +785,14 @@ bool UknightFinalUltimateCameraComponent::PlayExternalShot(AknightMonsterCharact
 			FName GradeProfileName;
 			const FknightFinalUltimateCameraProfile& GradeProfile = ResolveProfile(*TargetBoss, GradeProfileName);
 			FknightFinalUltimateColorGrade ExecGrade = GradeProfile.ColorGrade;
-			// 어두운 갑옷의 나이트 실루엣이 보스 그림자에 묻히지 않게 과도한 대비·비네트를 완화하고 살짝 밝기를 살린다.
-			ExecGrade.Contrast = FMath::Min(ExecGrade.Contrast, 1.06f);
-			ExecGrade.VignetteIntensity = FMath::Min(ExecGrade.VignetteIntensity, 0.38f);
-			ExecGrade.ColorGain.R = FMath::Clamp(ExecGrade.ColorGain.R * 1.07f, 0.85f, 1.25f);
-			ExecGrade.ColorGain.G = FMath::Clamp(ExecGrade.ColorGain.G * 1.07f, 0.85f, 1.25f);
-			ExecGrade.ColorGain.B = FMath::Clamp(ExecGrade.ColorGain.B * 1.07f, 0.85f, 1.25f);
+			// 맵 고유의 어두운 그레이딩을 날리지 않도록 게인이 1.0을 넘지 않게 제한하고, 비네트만 차분하게 맞춘다.
+			ExecGrade.ColorGain.R = FMath::Min(ExecGrade.ColorGain.R, 0.96f);
+			ExecGrade.ColorGain.G = FMath::Min(ExecGrade.ColorGain.G, 0.96f);
+			ExecGrade.ColorGain.B = FMath::Min(ExecGrade.ColorGain.B, 0.98f);
+			ExecGrade.VignetteIntensity = FMath::Min(ExecGrade.VignetteIntensity, 0.42f);
 			ExecGrade.FadeInTime = 0.22f;
 			ExecGrade.FadeOutTime = 0.55f;
-			ApplyColorGrade(ExecGrade, FMath::Max(ExecGrade.IntroWeight, 0.72f));
+			ApplyColorGrade(ExecGrade, FMath::Min(ExecGrade.IntroWeight, 0.40f));
 		}
 	}
 	return bStarted;
@@ -961,13 +959,12 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		Params.ObjectFlags |= RF_Transient;
-		ShotCamera = World->SpawnActor<ACameraActor>(TargetBoss->GetActorLocation(), FRotator::ZeroRotator, Params);
+		ShotCamera = World->SpawnActor<ACineCameraActor>(TargetBoss->GetActorLocation(), FRotator::ZeroRotator, Params);
 		if (!ShotCamera)
 		{
 			return false;
 		}
-		// 레터박스 없이 화면 비율 그대로.
-		ShotCamera->GetCameraComponent()->bConstrainAspectRatio = false;
+		knightCinematicCamera::ConfigureCineCamera(ShotCamera, InShot.FieldOfView, 4.0f, false);
 	}
 	if (!ShotHeroLight && ShotCamera)
 	{
@@ -988,11 +985,30 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 	ShotLabel = Label;
 	bExternalShot = bExternal;
 	Shot = InShot;
-	ShotCamera->GetCameraComponent()->SetFieldOfView(Shot.FieldOfView);
 	const FknightCinematicCutStyle CutStyle = ResolveCinematicCutStyle(Label);
+	if (UCineCameraComponent* const CineComp = ShotCamera->GetCineCameraComponent())
+	{
+		const bool bCloseHeroCut = CutStyle.bActive && !Label.ToString().EndsWith(TEXT("_Cut5"));
+		const float TargetAperture = bCloseHeroCut ? 4.0f : 5.4f;
+		knightCinematicCamera::ConfigureCineCamera(ShotCamera, Shot.FieldOfView, TargetAperture, false);
+		CineComp->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
+		CineComp->PostProcessSettings.DepthOfFieldFstop = CineComp->CurrentAperture;
+		CineComp->PostProcessSettings.bOverride_DepthOfFieldDepthBlurAmount = true;
+		CineComp->PostProcessSettings.DepthOfFieldDepthBlurAmount = 0.16f;
+		CineComp->PostProcessSettings.bOverride_DepthOfFieldDepthBlurRadius = true;
+		CineComp->PostProcessSettings.DepthOfFieldDepthBlurRadius = bCloseHeroCut ? 0.90f : 1.15f;
+		CineComp->PostProcessSettings.bOverride_MotionBlurAmount = true;
+		CineComp->PostProcessSettings.MotionBlurAmount = 0.08f;
+		CineComp->PostProcessBlendWeight = 1.f;
+	}
 	if (ShotHeroLight)
 	{
-		ShotHeroLight->SetVisibility(CutStyle.bActive);
+		// 야간 수면(잔향)과 어두운 동굴(흑관) 맵은 노출 감도가 높아 카메라 근거리 포인트 라이트(2000 lm)가
+		// 보스 비늘·털과 배경을 하얗게 날린다. 잔향·흑관 처형에서는 끄고, 주간 사막(잔열)에서만 은은하게 켠다.
+		const knightCinematicCamera::EFilmPreset BossPreset = knightCinematicCamera::ResolvePresetForBoss(TargetBoss);
+		const bool bUseFillLight = CutStyle.bActive && (BossPreset == knightCinematicCamera::EFilmPreset::Janyeol);
+		ShotHeroLight->SetIntensity(bUseFillLight ? 220.f : 0.f);
+		ShotHeroLight->SetVisibility(bUseFillLight);
 	}
 	// 컷 방향은 시작할 때 한 번 정한다(보스가 돌아도 카메라가 휘돌지 않게).
 	// bAlignToPlayerAxis가 켜져 있으면 나이트가 실제 베는 방향의 반대축을 0°로 삼아 나이트와 타격 지점을 함께 잡는다.
@@ -1270,6 +1286,9 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 	{
 		Desired = Hit.Location;
 	}
+	// 잔향 수면이나 바닥 아래로 연출 카메라가 침투하지 않도록 안전 하한을 유지한다.
+	const TArray<const AActor*> IgnoredForFloor = { TargetBoss, Boss.Get(), GetOwner(), ShotCamera.Get() };
+	Desired = knightCinematicCamera::ClampToSafeSpace(World, SweepOrigin, Desired, IgnoredForFloor, 65.f, 38.f);
 	if (bSnap)
 	{
 		ShotLocation = Desired;
@@ -1278,16 +1297,23 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 	{
 		const float InterpDt = Style.bActive ? UnscaledDelta : DeltaTime;
 		ShotLocation = FMath::VInterpTo(ShotLocation, Desired, InterpDt, 3.f / Shot.FollowTime);
+		ShotLocation = knightCinematicCamera::ClampToSafeSpace(World, SweepOrigin, ShotLocation, IgnoredForFloor, 65.f, 38.f);
 	}
 
 	FRotator CamRot = (Aim - ShotLocation).Rotation();
+	UCineCameraComponent* const CineComp = ShotCamera->GetCineCameraComponent();
 	if (Style.bActive)
 	{
 		CamRot.Roll = FMath::Lerp(Style.RollStart, Style.RollEnd, EasedProgress);
 		const float DynamicFov = FMath::Clamp(Shot.FieldOfView + Style.FovDelta * EasedProgress, 28.f, 100.f);
-		ShotCamera->GetCameraComponent()->SetFieldOfView(DynamicFov);
+		knightCinematicCamera::SetCinematicFOV(CineComp, DynamicFov);
+	}
+	else
+	{
+		knightCinematicCamera::SetCinematicFOV(CineComp, Shot.FieldOfView);
 	}
 	ShotCamera->SetActorLocationAndRotation(ShotLocation, CamRot);
+	knightCinematicCamera::UpdateManualFocus(CineComp, ShotLocation, Aim);
 }
 
 void UknightFinalUltimateCameraComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
