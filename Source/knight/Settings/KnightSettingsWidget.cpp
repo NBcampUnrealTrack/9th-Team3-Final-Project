@@ -88,6 +88,9 @@ namespace
 	{
 		if (Key == UKnightSettingsWidget::OnText) return LOCTEXT("OptionOn", "켜기");
 		if (Key == UKnightSettingsWidget::OffText) return LOCTEXT("OptionOff", "끄기");
+		if (Key == TEXT("GuideNormal")) return LOCTEXT("GuideNormal", "보통");
+		if (Key == TEXT("GuideLarge")) return LOCTEXT("GuideLarge", "크게");
+		if (Key == TEXT("GuideExtraLarge")) return LOCTEXT("GuideExtraLarge", "아주 크게");
 		if (Key == TEXT("Low")) return LOCTEXT("QualityLow", "낮음");
 		if (Key == TEXT("Medium")) return LOCTEXT("QualityMedium", "중간");
 		if (Key == TEXT("High")) return LOCTEXT("QualityHigh", "높음");
@@ -298,6 +301,7 @@ void UKnightSettingsWidget::CopyPersonal(UknightSharedSettings* To, const Uknigh
 	To->bInvertLookY = From->bInvertLookY;
 	To->CameraShakeScale = From->CameraShakeScale;
 	To->bSubtitlesEnabled = From->bSubtitlesEnabled;
+	To->CombatGuideTextSize = From->CombatGuideTextSize;
 	To->MasterVolume = From->MasterVolume;
 	To->MusicVolume = From->MusicVolume;
 	To->SFXVolume = From->SFXVolume;
@@ -339,6 +343,15 @@ FString UKnightSettingsWidget::GetValue(FName Id, bool bSaved) const
 	if (Id == TEXT("Music")) return Number(P->MusicVolume * 100.f);
 	if (Id == TEXT("SFX")) return Number(P->SFXVolume * 100.f);
 	if (Id == TEXT("Voice")) return Number(P->VoiceVolume * 100.f);
+	if (Id == TEXT("CombatGuideTextSize"))
+	{
+		switch (P->CombatGuideTextSize)
+		{
+		case EKnightCombatGuideSize::Large: return TEXT("GuideLarge");
+		case EKnightCombatGuideSize::ExtraLarge: return TEXT("GuideExtraLarge");
+		default: return TEXT("GuideNormal");
+		}
+	}
 	if (Id == TEXT("Subtitles")) return OnOff(P->bSubtitlesEnabled);
 	if (Id == TEXT("FOV")) return Number(80.f + P->FieldOfViewOffset);
 	if (Id == TEXT("Gamma")) return Number(P->Gamma * 100.f);
@@ -471,6 +484,9 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		Volume.Note = LOCTEXT("VolumeNote", "조절하는 동안 바로 들립니다. 적용을 눌러야 저장됩니다.");
 
 		FKnightSettingSection& Subtitle = AddSection(LOCTEXT("SectionSUBTITLE", "자막"));
+		Subtitle.Items.Add(Rotator(TEXT("CombatGuideTextSize"), LOCTEXT("CombatGuideTextSize", "전투 안내 글자 크기"),
+			LOCTEXT("CombatGuideTextSizeDesc", "전투 상태 알림, 튜토리얼 조작 안내와 상호작용 문구의 크기를 조절합니다."),
+			{ TEXT("GuideNormal"), TEXT("GuideLarge"), TEXT("GuideExtraLarge") }));
 		Subtitle.Items.Add(Toggle(TEXT("Subtitles"), LOCTEXT("Subtitles", "자막"), LOCTEXT("SubtitlesDesc", "AI 음성 대사를 화면 아래 대화창에 글자로 표시합니다. 부위 파손 알림은 항상 표시됩니다.")));
 
 		FKnightSettingSection& Language = AddSection(LOCTEXT("SectionLANGUAGE", "언어"));
@@ -506,7 +522,7 @@ int32 UKnightSettingsWidget::GetDirtyCount() const
 	static const FName Ids[] = {
 		TEXT("WindowMode"), TEXT("Display"), TEXT("Resolution"), TEXT("FPS"), TEXT("VSync"), TEXT("DLSS"), TEXT("AA"), TEXT("Shadows"), TEXT("Textures"),
 		TEXT("Effects"), TEXT("PostProcess"), TEXT("ViewDistance"), TEXT("MotionBlur"), TEXT("MouseSensitivity"),
-		TEXT("MouseAcceleration"), TEXT("Master"), TEXT("Music"), TEXT("SFX"), TEXT("Voice"), TEXT("Subtitles"),
+		TEXT("MouseAcceleration"), TEXT("Master"), TEXT("Music"), TEXT("SFX"), TEXT("Voice"), TEXT("Subtitles"), TEXT("CombatGuideTextSize"),
 		TEXT("FOV"), TEXT("Gamma"), TEXT("Brightness"), TEXT("Language") };
 	int32 Count = 0;
 	for (const FName Id : Ids)
@@ -527,7 +543,7 @@ bool UKnightSettingsWidget::IsPersonalDirty() const
 	const UknightSharedSettings& B = *DraftPersonal;
 	return A.MouseSensitivity != B.MouseSensitivity || A.bMouseAcceleration != B.bMouseAcceleration
 		|| A.FieldOfViewOffset != B.FieldOfViewOffset || A.Brightness != B.Brightness || A.Gamma != B.Gamma
-		|| A.bSubtitlesEnabled != B.bSubtitlesEnabled || A.MasterVolume != B.MasterVolume
+		|| A.CombatGuideTextSize != B.CombatGuideTextSize || A.bSubtitlesEnabled != B.bSubtitlesEnabled || A.MasterVolume != B.MasterVolume
 		|| A.MusicVolume != B.MusicVolume || A.SFXVolume != B.SFXVolume || A.VoiceVolume != B.VoiceVolume;
 }
 
@@ -552,7 +568,7 @@ bool UKnightSettingsWidget::IsCurrentTabDirty() const
 		return IsKeyDirty() || Draft.MouseSensitivity != Saved.MouseSensitivity || Draft.bMouseAcceleration != Saved.bMouseAcceleration;
 	case 2:
 		return Draft.MasterVolume != Saved.MasterVolume || Draft.MusicVolume != Saved.MusicVolume || Draft.SFXVolume != Saved.SFXVolume
-			|| Draft.VoiceVolume != Saved.VoiceVolume || Draft.bSubtitlesEnabled != Saved.bSubtitlesEnabled || DraftCulture != SavedCulture;
+			|| Draft.CombatGuideTextSize != Saved.CombatGuideTextSize || Draft.VoiceVolume != Saved.VoiceVolume || Draft.bSubtitlesEnabled != Saved.bSubtitlesEnabled || DraftCulture != SavedCulture;
 	case 3:
 		return Draft.FieldOfViewOffset != Saved.FieldOfViewOffset || Draft.Brightness != Saved.Brightness || Draft.Gamma != Saved.Gamma;
 	default:
@@ -672,6 +688,12 @@ void UKnightSettingsWidget::OptionEdited(FName Id, const FString& Value)
 	else if (Id == TEXT("Music")) DraftPersonal->MusicVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
 	else if (Id == TEXT("SFX")) DraftPersonal->SFXVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
 	else if (Id == TEXT("Voice")) DraftPersonal->VoiceVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
+	else if (Id == TEXT("CombatGuideTextSize"))
+	{
+		if (Value == TEXT("GuideNormal")) DraftPersonal->CombatGuideTextSize = EKnightCombatGuideSize::Normal;
+		else if (Value == TEXT("GuideLarge")) DraftPersonal->CombatGuideTextSize = EKnightCombatGuideSize::Large;
+		else if (Value == TEXT("GuideExtraLarge")) DraftPersonal->CombatGuideTextSize = EKnightCombatGuideSize::ExtraLarge;
+	}
 	else if (Id == TEXT("Subtitles")) DraftPersonal->bSubtitlesEnabled = bOn;
 	else if (Id == TEXT("FOV")) DraftPersonal->FieldOfViewOffset = FMath::Clamp(FCString::Atof(*Value) - 80.f, -20.f, 30.f);
 	else if (Id == TEXT("Gamma")) DraftPersonal->Gamma = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.8f, 1.2f);
@@ -980,6 +1002,7 @@ void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
 		DraftPersonal->SFXVolume = Source.SFXVolume;
 		DraftPersonal->VoiceVolume = Source.VoiceVolume;
 		DraftPersonal->bSubtitlesEnabled = Source.bSubtitlesEnabled;
+		DraftPersonal->CombatGuideTextSize = Source.CombatGuideTextSize;
 		DraftCulture = bDefaults ? FString(GameCultures[0].Key) : SavedCulture;
 		PreviewAudio(DraftPersonal);
 		break;

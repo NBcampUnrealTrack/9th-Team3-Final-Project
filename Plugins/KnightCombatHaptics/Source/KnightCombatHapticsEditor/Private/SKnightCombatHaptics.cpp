@@ -284,6 +284,18 @@ TSharedRef<SWidget> SKnightCombatHaptics::BuildInspector()
 			[NumberField(TEXT("짧은 해방 강도"), &FKnightHapticSettings::MinStrength, 0.f, 1.f, TEXT("충전 시작 강도"))]]
 		+ SVerticalBox::Slot().AutoHeight()[NumberField(TEXT("진동 강도"), &FKnightHapticSettings::Strength, 0.f, 1.f, TEXT("풀차지 직전 강도"))]
 		+ SVerticalBox::Slot().AutoHeight()[NumberField(TEXT("지속 시간 (초)"), &FKnightHapticSettings::Duration, 0.f, TNumericLimits<float>::Max(), TEXT("미리보기 시간 (초)"))]
+		+ SVerticalBox::Slot().AutoHeight()[SNew(SVerticalBox).Tag("RockDistanceFalloff")
+			.Visibility_Lambda([this] { return FKnightCombatHaptics::UsesDistanceFalloff(Selected) ? EVisibility::Visible : EVisibility::Collapsed; })
+			+ SVerticalBox::Slot().AutoHeight()[NumberField(TEXT("최대 강도 거리 (m)"), &FKnightHapticSettings::FullStrengthDistanceMeters, 0.f, TNumericLimits<float>::Max(), nullptr, 30.f)]
+			+ SVerticalBox::Slot().AutoHeight()[NumberField(TEXT("진동 종료 거리 (m)"), &FKnightHapticSettings::CutoffDistanceMeters, 0.01f, TNumericLimits<float>::Max(), nullptr, 30.f)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[SNew(STextBlock).Tag("RockDistanceExamples").AutoWrapText(true)
+				.Text_Lambda([this] {
+					const FKnightHapticSettings& Entry = Current();
+					const auto At = [&Entry](float Interval) {
+						return FText::AsNumber(FMath::Lerp(Entry.FullStrengthDistanceMeters, Entry.CutoffDistanceMeters, Interval));
+					};
+					return FText::Format(FText::FromString(TEXT("{0}m · 75%    {1}m · 50%    {2}m · 25%")), At(.25f), At(.5f), At(.75f));
+				})]]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0,4)[SNew(SVerticalBox).Tag("ImpactChargePreview")
 			.Visibility_Lambda([this] { return IsChargeImpact(Selected) ? EVisibility::Visible : EVisibility::Collapsed; })
 			+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text_Lambda([this] {
@@ -299,20 +311,22 @@ TSharedRef<SWidget> SKnightCombatHaptics::BuildInspector()
 	];
 }
 
-TSharedRef<SWidget> SKnightCombatHaptics::NumberField(const TCHAR* Label, float FKnightHapticSettings::* Field, float Minimum, float Maximum, const TCHAR* HoldLabel)
+TSharedRef<SWidget> SKnightCombatHaptics::NumberField(const TCHAR* Label, float FKnightHapticSettings::* Field, float Minimum, float Maximum, const TCHAR* HoldLabel, float SliderMaximum)
 {
 	return SNew(SVerticalBox).IsEnabled_Lambda([this] { return Profile.IsValid(); })
 		+ SVerticalBox::Slot().AutoHeight()[SNew(STextBlock).Text_Lambda([this, Label, HoldLabel] {
 			return FText::FromString(HoldLabel && FKnightCombatHaptics::IsChargeHold(Selected) ? HoldLabel : Label);
 		})]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0,2,0,8)[SNew(SSpinBox<float>).Tag(FName(Label))
-			.MinValue(Minimum).MaxValue(Maximum).MinSliderValue(Minimum).MaxSliderValue(FMath::Min(2.f, Maximum))
+			.MinValue(Minimum).MaxValue(Maximum).MinSliderValue(Minimum).MaxSliderValue(FMath::Min(SliderMaximum, Maximum))
 			.Delta(0.01f).MaxFractionalDigits(3).Value_Lambda([this, Field] { return Current().*Field; })
 			.OnValueChanged_Lambda([this, Field, Minimum, Maximum](float Value) {
 				if (!Draft.IsValidIndex(static_cast<int32>(Selected)) || !FMath::IsFinite(Value)) return;
 				auto& Entry = Draft[static_cast<int32>(Selected)];
 				float NewValue = FMath::Clamp(Value, Minimum, Maximum);
 				if (Field == &FKnightHapticSettings::MinStrength) NewValue = FMath::Min(NewValue, Entry.Strength);
+				if (Field == &FKnightHapticSettings::FullStrengthDistanceMeters) NewValue = FMath::Min(NewValue, Entry.CutoffDistanceMeters - .01f);
+				if (Field == &FKnightHapticSettings::CutoffDistanceMeters) NewValue = FMath::Max(NewValue, Entry.FullStrengthDistanceMeters + .01f);
 				if (Entry.*Field == NewValue) return;
 				StopPreview();
 				Entry.*Field = NewValue;

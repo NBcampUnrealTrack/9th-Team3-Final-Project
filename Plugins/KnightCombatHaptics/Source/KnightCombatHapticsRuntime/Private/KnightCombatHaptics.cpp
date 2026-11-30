@@ -134,6 +134,18 @@ namespace
 		const int32 Index = static_cast<int32>(Event);
 		return Profile && Profile->Entries.IsValidIndex(Index) ? &Profile->Entries[Index] : nullptr;
 	}
+
+	void PlayOneShot(APlayerController* Controller, EKnightHapticEvent Event, const FKnightHapticSettings& Settings, float ChargeAlpha)
+	{
+		if (UForceFeedbackEffect* Effect = FKnightCombatHaptics::MakeEffect(Controller, Settings, Event, ChargeAlpha))
+		{
+			FForceFeedbackParameters Params;
+			Params.bIgnoreTimeDilation = true;
+			Controller->ClientPlayForceFeedback(Effect, Params);
+			FModuleManager::GetModuleChecked<FKnightCombatHapticsModule>(TEXT("KnightCombatHapticsRuntime"))
+				.TrackFirstSample(*Controller, *Effect);
+		}
+	}
 }
 
 IMPLEMENT_MODULE(FKnightCombatHapticsModule, KnightCombatHapticsRuntime)
@@ -227,6 +239,22 @@ bool FKnightCombatHaptics::IsChargeHold(EKnightHapticEvent Event)
 	return Event == EKnightHapticEvent::ChargeHold1H || Event == EKnightHapticEvent::ChargeHold2H;
 }
 
+bool FKnightCombatHaptics::UsesDistanceFalloff(EKnightHapticEvent Event)
+{
+	return Event == EKnightHapticEvent::HeukgwanRockThrow || Event == EKnightHapticEvent::HeukgwanWindLeapRock;
+}
+
+float FKnightCombatHaptics::GetDistanceScale(const FKnightHapticSettings& Settings, double DistanceMeters)
+{
+	const double Cutoff = Settings.CutoffDistanceMeters;
+	if (!FMath::IsFinite(DistanceMeters) || DistanceMeters < 0.0 || !FMath::IsFinite(Cutoff) ||
+		!FMath::IsFinite(Settings.FullStrengthDistanceMeters) || DistanceMeters >= Cutoff) return 0.f;
+
+	const double FullStrength = FMath::Clamp(static_cast<double>(Settings.FullStrengthDistanceMeters), 0.0, Cutoff);
+	if (DistanceMeters <= FullStrength) return 1.f;
+	return static_cast<float>((Cutoff - DistanceMeters) / (Cutoff - FullStrength));
+}
+
 UForceFeedbackEffect* FKnightCombatHaptics::MakeEffect(UObject* Outer, const FKnightHapticSettings& Settings,
 	EKnightHapticEvent Event, float ChargeAlpha)
 {
@@ -272,15 +300,20 @@ void FKnightCombatHaptics::Play(APlayerController* Controller, EKnightHapticEven
 {
 	const FKnightHapticSettings* Settings = FindPlayableSettings(Controller, Event);
 	if (!Settings || IsChargeHold(Event)) return;
-	if (UForceFeedbackEffect* Effect = MakeEffect(Controller, *Settings, Event, ChargeAlpha))
-	{
-		FForceFeedbackParameters Params;
-		Params.bIgnoreTimeDilation = true;
-		// Called only for the owning local player. The controller retains the effect until playback ends.
-		Controller->ClientPlayForceFeedback(Effect, Params);
-		FModuleManager::GetModuleChecked<FKnightCombatHapticsModule>(TEXT("KnightCombatHapticsRuntime"))
-			.TrackFirstSample(*Controller, *Effect);
-	}
+	PlayOneShot(Controller, Event, *Settings, ChargeAlpha);
+}
+
+void FKnightCombatHaptics::PlayRockLanding(APlayerController* Controller, EKnightHapticEvent Event, double DistanceMeters)
+{
+	if (!UsesDistanceFalloff(Event)) return;
+	const FKnightHapticSettings* Settings = FindPlayableSettings(Controller, Event);
+	if (!Settings) return;
+	const float DistanceScale = GetDistanceScale(*Settings, DistanceMeters);
+	if (DistanceScale <= 0.f) return;
+
+	FKnightHapticSettings Playback = *Settings;
+	Playback.Strength = GetStrength(*Settings, Event, 1.f) * DistanceScale;
+	PlayOneShot(Controller, Event, Playback, 1.f);
 }
 
 UForceFeedbackEffect* FKnightCombatHaptics::StartChargeHold(APlayerController* Controller, EKnightHapticEvent Event,

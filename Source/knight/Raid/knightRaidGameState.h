@@ -49,6 +49,7 @@ public:
 
 	/** 처치 연출 단계. None이 아니고 Done 전이면 연출 중이다(HUD는 숨기고, 결과 화면은 Done에서 연다). */
 	EknightRaidFinishStage GetFinishStage() const { return FinishStage; }
+	const AActor* GetFinishCameraSubject() const { return FinishCameraSubject.Get(); }
 	bool IsFinishPresentationPlaying() const { return FinishStage != EknightRaidFinishStage::None && FinishStage != EknightRaidFinishStage::Done; }
 	FknightRaidFinishStageChanged OnFinishStageChanged;
 	bool IsIntroPlaying() const { return bIntroPlaying; }
@@ -85,6 +86,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<const UknightRaidDefinition> RaidDefinition;
 	FText LoadingStatus;
+	TWeakObjectPtr<AActor> FinishCameraSubject;
 
 	EknightRaidPhase RaidPhase = EknightRaidPhase::None;
 	EknightRaidFinishStage FinishStage = EknightRaidFinishStage::None;

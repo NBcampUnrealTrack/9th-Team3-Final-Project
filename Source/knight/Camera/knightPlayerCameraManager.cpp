@@ -26,6 +26,9 @@
 #include "System/knightGameplayTags.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Combat/knightGroggyFeedbackComponent.h"
+#include "Environment/knightWaterRippleSubsystem.h"
+#include "Raid/knightRaidDefinition.h"
+#include "Raid/knightRaidGameState.h"
 #include "Combat/knightTimeDilationSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogknightCameraImpact, Log, All);
@@ -535,6 +538,45 @@ void AknightPlayerCameraManager::CancelKnockdownZoom()
 	bKnockdownZoomReturning = false;
 	bKnockdownPunched = false;
 	KnockdownViewTarget.Reset();
+}
+
+void AknightPlayerCameraManager::SetCameraCachePOV(const FMinimalViewInfo& InPOV)
+{
+	// This is the view after both targets, their blend, and impact shake have been evaluated.
+	const UWorld* World = GetWorld();
+	const auto* Raid = World ? World->GetGameState<AknightRaidGameState>() : nullptr;
+	const auto* Rules = Raid ? Raid->GetRaidDefinition() : nullptr;
+	const AActor* Subject = Raid ? Raid->GetFinishCameraSubject() : nullptr;
+	const float Clearance = Rules ? Rules->FinishPresentation.WaterCameraClearance : 0.f;
+	if (Clearance > 0.f && Raid->GetRaidPhase() != EknightRaidPhase::Failed && Raid->GetRaidPhase() != EknightRaidPhase::Returning
+		&& (Subject || Raid->IsIntroPlaying() || Raid->GetRaidPhase() == EknightRaidPhase::Success))
+	{
+		float PlaneZ, CrestZ;
+		if (UknightWaterRippleSubsystem::FindWaterSurface(World, InPOV.Location, PlaneZ, &CrestZ))
+		{
+			// Use the envelope so passing waves cannot bob the camera. Round the join with the authored path.
+			const double Floor = CrestZ + Clearance;
+			constexpr double Knee = 24.0;
+			const double Height = InPOV.Location.Z - Floor;
+			if (Height < Knee)
+			{
+				FMinimalViewInfo SafePOV = InPOV;
+				SafePOV.Location.Z = Floor + FMath::Square(FMath::Max(0.0, Height + Knee)) / (4.0 * Knee);
+				if (Subject)
+				{
+					const FVector ToSubject = Subject->GetActorLocation() - InPOV.Location;
+					if (FVector::DotProduct(ToSubject, InPOV.Rotation.Vector()) > 0.0 && ToSubject.Size2D() > 1.0)
+					{
+						const FVector RaisedToSubject = Subject->GetActorLocation() - SafePOV.Location;
+						SafePOV.Rotation.Pitch += RaisedToSubject.Rotation().Pitch - ToSubject.Rotation().Pitch;
+					}
+				}
+				Super::SetCameraCachePOV(SafePOV);
+				return;
+			}
+		}
+	}
+	Super::SetCameraCachePOV(InPOV);
 }
 
 void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)

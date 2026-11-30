@@ -184,6 +184,7 @@ void UknightTutorialBindings::Refresh()
 		auto* Label = Text(*WidgetTree, Control.Label, LabelFont);
 		if (Control.bHighlighted) Label->SetColorAndOpacity(Pressed);
 		Label->SetAutoWrapText(true);
+		Label->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
 		auto* LabelSlot = Row->AddChildToHorizontalBox(Label);
 		LabelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		LabelSlot->SetPadding(FMargin(7, 0, 0, 0));

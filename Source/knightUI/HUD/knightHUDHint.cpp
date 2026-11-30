@@ -10,6 +10,8 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Components/TextBlock.h"
 #include "Engine/Font.h"
+#include "Engine/LocalPlayer.h"
+#include "Settings/knightSettingsSubsystem.h"
 #include "GameFramework/Pawn.h"
 #include "System/knightGameplayTags.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
@@ -25,6 +27,11 @@ void UknightHUDHint::NativeConstruct()
 	if (auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr)
 	{
 		PrepareTutorialHint();
+		if (auto* Settings = ULocalPlayer::GetSubsystem<UknightSettingsSubsystem>(GetOwningLocalPlayer()))
+		{
+			Settings->OnCombatGuideSizeChanged.AddUObject(this, &ThisClass::RefreshGuideSize);
+		}
+		RefreshGuideSize();
 		Tutorial->OnHintChanged.AddUObject(this, &ThisClass::RefreshTutorialHint);
 		RefreshTutorialHint();
 		GetWorld()->GetTimerManager().SetTimer(TutorialTimer, this, &ThisClass::RefreshTutorialHint, 0.05f, true);
@@ -55,11 +62,10 @@ void UknightHUDHint::PrepareTutorialHint()
 	NoBackground.DrawAs = ESlateBrushDrawType::NoDrawType;
 	Panel->SetBrush(NoBackground);
 	Panel->SetPadding(0.f);
-	auto* Width = WidgetTree->ConstructWidget<USizeBox>();
-	Width->SetWidthOverride(350.f);
-	Panel->SetContent(Width);
+	GuideWidth = WidgetTree->ConstructWidget<USizeBox>();
+	Panel->SetContent(GuideWidth);
 	auto* Column = WidgetTree->ConstructWidget<UVerticalBox>();
-	Width->SetContent(Column);
+	GuideWidth->SetContent(Column);
 	auto* ControlsPanel = WidgetTree->ConstructWidget<UBorder>();
 	const FLinearColor Charcoal(FColor(24, 23, 22, 224));
 	ControlsPanel->SetBrush(FSlateRoundedBoxBrush(Charcoal, 3.f, FLinearColor(FColor(106, 88, 71)), 1.f));
@@ -83,6 +89,20 @@ void UknightHUDHint::PrepareTutorialHint()
 	CombatBindings = CreateWidget<UknightTutorialBindings>(GetOwningPlayer(), UknightTutorialBindings::StaticClass(), TEXT("CombatBindings"));
 	Contents->AddChildToVerticalBox(CombatBindings);
 	CombatPanel->SetVisibility(ESlateVisibility::Collapsed);
+}
+
+void UknightHUDHint::RefreshGuideSize()
+{
+	if (!GuideWidth || !CombatTitle) return;
+	const float Scale = UknightSettingsSubsystem::GetCombatGuideScale(GetOwningLocalPlayer());
+	GuideWidth->SetWidthOverride(350.f + 170.f * (Scale - 1.f));
+	BindingFont.Size = FMath::RoundToInt(18.f * Scale);
+	FSlateFontInfo TitleFont = CombatTitle->GetFont();
+	TitleFont.Size = FMath::RoundToInt(23.f * Scale);
+	CombatTitle->SetFont(TitleFont);
+	bShowingTunnelBindings.Reset();
+	DisplayedCombatHint = EKnightCombatHint::None;
+	RefreshTutorialHint();
 }
 
 void UknightHUDHint::RefreshTutorialHint()
@@ -148,6 +168,10 @@ void UknightHUDHint::RefreshTutorialHint()
 
 void UknightHUDHint::NativeDestruct()
 {
+	if (auto* Settings = ULocalPlayer::GetSubsystem<UknightSettingsSubsystem>(GetOwningLocalPlayer()))
+	{
+		Settings->OnCombatGuideSizeChanged.RemoveAll(this);
+	}
 	FTSTicker::RemoveTicker(HideTicker);
 	HideTicker.Reset();
 	if (GetWorld())

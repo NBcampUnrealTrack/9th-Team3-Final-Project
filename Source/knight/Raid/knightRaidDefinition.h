@@ -92,6 +92,10 @@ struct KNIGHT_API FknightRaidFinishSettings
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Finish")
 	bool bEnabled = true;
 
+	/** Clearance above the local wave crest for the final rendered POV, including execution and the blend back to gameplay. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Finish|Camera", meta=(ClampMin=0, Units="cm"))
+	float WaterCameraClearance = 0.f;
+
 	/** 막타 순간 시간이 거의 멈추는 길이(실제 초). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Finish|Hit", meta=(ClampMin=0, Units="s"))
 	float HitStopTime = 0.12f;

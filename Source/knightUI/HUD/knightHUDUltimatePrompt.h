@@ -8,6 +8,7 @@
 class UBorder;
 class UTextBlock;
 class UknightInputGlyph;
+class UknightHUDMessageLog;
 
 UCLASS()
 class KNIGHTUI_API UknightHUDUltimatePrompt : public UUserWidget
@@ -17,6 +18,8 @@ class KNIGHTUI_API UknightHUDUltimatePrompt : public UUserWidget
 public:
 	EknightUltimateInteraction GetDisplayedInteraction() const { return Displayed; }
 	FKey GetActivePromptKey() const;
+	void SetMessageLog(UknightHUDMessageLog* InLog);
+	FBox2D GetVisibleBounds(const FGeometry& RelativeTo) const;
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -25,6 +28,9 @@ protected:
 	virtual void NativeTick(const FGeometry& Geometry, float DeltaTime) override;
 
 private:
+	void RefreshGuideSize();
+	void FitAboveMessages(const FGeometry& Geometry);
+	TWeakObjectPtr<UknightHUDMessageLog> MessageLog;
 	UFUNCTION()
 	void RefreshInputKeys();
 

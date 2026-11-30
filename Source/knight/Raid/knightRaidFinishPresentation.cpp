@@ -14,6 +14,7 @@
 #include "Monster/knightMonsterHoverComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Raid/knightRaidGameState.h"
+#include "Raid/knightRaidIntroDefinition.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
 #include "TimerManager.h"
@@ -65,6 +66,10 @@ bool UknightRaidFinishPresentation::Start(AknightMonsterCharacterBase& InMonster
 	DeathGameTime = World->GetTimeSeconds();
 	bFindClearAngles = bFindClearShotAngles;
 	LastGameplayEye = InPlayerController.PlayerCameraManager ? InPlayerController.PlayerCameraManager->GetCameraLocation() : InPlayerController.GetPawn()->GetPawnViewLocation();
+	GameplayFOV = InPlayerController.PlayerCameraManager ? InPlayerController.PlayerCameraManager->GetFOVAngle() : 90.f;
+	int32 Width = 0, Height = 0;
+	InPlayerController.GetViewportSize(Width, Height);
+	GameplayAspect = Height > 0 && Width > 0 ? static_cast<float>(Width) / Height : 16.f / 9.f;
 
 	const USkeletalMeshComponent* const Mesh = InMonster.GetMesh();
 	const FBoxSphereBounds Bounds = Mesh ? knightRaidFinish::GetBoneBounds(*Mesh) : FBoxSphereBounds(InMonster.GetActorLocation(), FVector(300.f), 300.f);
@@ -72,6 +77,14 @@ bool UknightRaidFinishPresentation::Start(AknightMonsterCharacterBase& InMonster
 	BodyHalfHeight = FMath::Max(static_cast<float>(Bounds.BoxExtent.Z), 100.f);
 	MonsterYaw = InMonster.GetActorRotation().Yaw;
 	Focus = Bounds.Origin;
+	const UknightRaidDefinition* Raid = InRaidState.GetRaidDefinition();
+	HeadBone = Raid && Raid->Entrance && Mesh && Mesh->DoesSocketExist(Raid->Entrance->HeadBone)
+		? Raid->Entrance->HeadBone : NAME_None;
+	if (!HeadBone.IsNone())
+	{
+		OrbitOffset = (Mesh->GetSocketLocation(HeadBone) - InMonster.GetActorLocation()).GetClampedToMaxSize(BodyRadius) * .45;
+		Focus = InMonster.GetActorLocation() + OrbitOffset;
+	}
 
 	// 토벌 연출 중 카메라가 수면·바닥 아래나 경기장 밖으로 이탈하지 않도록 이동 가능 영역(Bounds)을 정의한다.
 	const FVector PlayerLoc = InPlayerController.GetPawn()->GetActorLocation();
@@ -182,6 +195,11 @@ bool UknightRaidFinishPresentation::Tick(float DeltaTime)
 	case EknightRaidFinishStage::Return:
 	{
 		const float Alpha = FMath::SmoothStep(0.f, 1.f, FMath::Min(StageTime / Settings.ReturnTime, 1.f));
+		if (Camera && Settings.LetterboxAspectRatio > 0.f)
+		{
+			UCineCameraComponent* Lens = Camera->GetCineCameraComponent();
+			Lens->Filmback.SensorHeight = Lens->Filmback.SensorWidth / FMath::Lerp(Settings.LetterboxAspectRatio, GameplayAspect, Alpha);
+		}
 		UGameplayStatics::SetGlobalTimeDilation(World, FMath::Lerp(SlowDilation, 1.f, Alpha));
 		if (Alpha >= 1.f && ((SinceDeath >= ExpectedImpactTime && HasLanded()) || SinceDeath >= ExpectedImpactTime + knightRaidFinish::ImpactTimeout))
 		{
@@ -230,12 +248,8 @@ void UknightRaidFinishPresentation::BeginSlow()
 	{
 		const float InitialFOV = Settings.Shots.IsEmpty() ? 55.f : Settings.Shots[0].FieldOfView;
 		const bool bUseLetterbox = Settings.LetterboxAspectRatio > 0.f;
-		knightCinematicCamera::ConfigureCineCamera(Camera, InitialFOV, 3.5f, bUseLetterbox);
+		knightCinematicCamera::ConfigureCineCamera(Camera, InitialFOV, 5.6f, bUseLetterbox);
 		UCineCameraComponent* const View = Camera->GetCineCameraComponent();
-		if (bUseLetterbox)
-		{
-			View->AspectRatio = Settings.LetterboxAspectRatio;
-		}
 		const float SavedShutter = View->PostProcessSettings.CameraShutterSpeed;
 		const bool bSavedShutter = View->PostProcessSettings.bOverride_CameraShutterSpeed;
 		View->PostProcessSettings = Settings.SlowPostProcess;
@@ -249,13 +263,6 @@ void UknightRaidFinishPresentation::BeginSlow()
 		// 기존 SlowPostProcess에 지정되지 않은 필름 블러·조리개·비네트 항목만 시네 카메라 룩으로 보강한다.
 		View->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
 		View->PostProcessSettings.DepthOfFieldFstop = View->CurrentAperture;
-		if (!View->PostProcessSettings.bOverride_DepthOfFieldDepthBlurRadius)
-		{
-			View->PostProcessSettings.bOverride_DepthOfFieldDepthBlurAmount = true;
-			View->PostProcessSettings.DepthOfFieldDepthBlurAmount = 0.18f;
-			View->PostProcessSettings.bOverride_DepthOfFieldDepthBlurRadius = true;
-			View->PostProcessSettings.DepthOfFieldDepthBlurRadius = 1.15f;
-		}
 		if (!View->PostProcessSettings.bOverride_MotionBlurAmount)
 		{
 			View->PostProcessSettings.bOverride_MotionBlurAmount = true;
@@ -287,7 +294,14 @@ void UknightRaidFinishPresentation::UpdateShot()
 	const FknightRaidFinishShot& Shot = Settings.Shots[Index];
 
 	// 컷이 바뀌면 바라보는 점을 바로 옮기고, 컷 안에서는 떨어지는 몸을 부드럽게 따라간다.
-	const FVector Wanted = GetBodyCenter() + FVector::UpVector * Shot.FocusHeight * BodyHalfHeight;
+	const FVector Orbit = HeadBone.IsNone() ? GetBodyCenter() : Target->GetActorLocation() + OrbitOffset;
+	FVector Wanted = Orbit + FVector::UpVector * Shot.FocusHeight * BodyHalfHeight;
+	if (!HeadBone.IsNone() && Target->GetMesh())
+	{
+		// The wings and tail can swing across the entire shot during the death montage.
+		// Track the authored face in the detail cut, then the space between face and torso.
+		Wanted = FMath::Lerp(Wanted, Target->GetMesh()->GetSocketLocation(HeadBone), Index == 0 ? .92 : .50);
+	}
 	const float RealDelta = FMath::Max(FApp::GetDeltaTime(), 0.f);
 	const bool bNewShot = Index != ShotIndex;
 	Focus = bNewShot ? Wanted : FMath::VInterpTo(Focus, Wanted, RealDelta, 6.f);
@@ -302,7 +316,7 @@ void UknightRaidFinishPresentation::UpdateShot()
 	auto ClearEye = [&](float Offset)
 	{
 		const FVector Direction = FRotator(Shot.Pitch, MonsterYaw + Shot.Yaw + Shot.DriftYaw * Alpha + Offset, 0.f).Vector();
-		const FVector RawEye = Focus + Direction * Distance;
+		const FVector RawEye = (HeadBone.IsNone() ? Focus : Orbit) + Direction * Distance;
 		const FVector SafeEye = knightCinematicCamera::ClampToSafeSpace(World, Focus, RawEye, IgnoredForFloor, 75.f, 45.f, &CameraSafeBounds);
 		FHitResult Hit;
 		FVector Resolved = World && World->SweepSingleByChannel(Hit, Focus, SafeEye, FQuat::Identity, ECC_Camera,
@@ -336,10 +350,40 @@ void UknightRaidFinishPresentation::UpdateShot()
 	}
 	if (bFindClearAngles && bNewShot)
 		UE_LOG(Logknight, Verbose, TEXT("Finish presentation: shot %d, yaw offset %.1f, camera %.0f cm from target."), Index + 1, ClearYawOffset, FVector::Distance(Focus, Location));
-	Camera->SetActorLocationAndRotation(Location, (Focus - Location).Rotation());
 	UCineCameraComponent* const CineView = Camera->GetCineCameraComponent();
-	knightCinematicCamera::SetCinematicFOV(CineView, Shot.FieldOfView);
-	knightCinematicCamera::UpdateManualFocus(CineView, Location, Focus);
+	const float Entry = FMath::SmoothStep(0.f, FMath::Min(.35f, ShotLength), SlowTime);
+	const float Aspect = Settings.LetterboxAspectRatio > 0.f
+		? FMath::Lerp(GameplayAspect, Settings.LetterboxAspectRatio, Entry) : GameplayAspect;
+	CineView->Filmback.SensorHeight = CineView->Filmback.SensorWidth / Aspect;
+	FVector Aim = Focus;
+	float ShotFOV = Shot.FieldOfView;
+	if (Index > 0)
+	{
+		// Include the fall vertically inside the actual gate, even if collision shortened the dolly.
+		const double DistanceToBody = FVector::Dist(Location, Focus);
+		double HalfHeight = BodyHalfHeight * .85;
+		if (Player && Index == Settings.Shots.Num() - 1)
+		{
+			const FVector PlayerChest = (Player->GetActorLocation() + Player->GetPawnViewLocation()) * .5;
+			const FVector ToPlayer = PlayerChest - Focus;
+			// The wide shot shares the frame with a nearby fighter. Keep a distant fighter off camera.
+			const double Weight = .42 * (1. - FMath::SmoothStep<double>(BodyRadius, BodyRadius * 2.5, ToPlayer.Size()));
+			Aim += ToPlayer * Weight;
+			HalfHeight += FMath::Abs(ToPlayer.Z) * Weight;
+		}
+		const float FitFOV = FMath::RadiansToDegrees(2. * FMath::Atan2(Aspect * HalfHeight, FMath::Max(1., DistanceToBody)));
+		ShotFOV = FMath::Max(ShotFOV, FMath::Min(FitFOV, 80.f));
+	}
+	Camera->SetActorLocationAndRotation(Location, (Aim - Location).Rotation());
+	knightCinematicCamera::SetCinematicFOV(CineView, FMath::Lerp(GameplayFOV, ShotFOV, Entry));
+	CineView->FocusSettings.FocusMethod = Index == 0 ? ECameraFocusMethod::Manual : ECameraFocusMethod::Disable;
+	if (Index == 0) knightCinematicCamera::UpdateManualFocus(CineView, Location, Focus);
+	if (bNewShot)
+	{
+		Camera->GetCameraComponent()->NotifyCameraCut();
+		if (PlayerController.IsValid() && PlayerController->PlayerCameraManager)
+			PlayerController->PlayerCameraManager->SetGameCameraCutThisFrame();
+	}
 }
 
 void UknightRaidFinishPresentation::BeginReturn()
@@ -351,11 +395,6 @@ void UknightRaidFinishPresentation::BeginReturn()
 	if (!PC || !Pawn)
 	{
 		return;
-	}
-	// 레터박스는 돌아오기 시작할 때 걷는다(끝에서 갑자기 바뀌지 않게).
-	if (Camera)
-	{
-		Camera->GetCameraComponent()->bConstrainAspectRatio = false;
 	}
 	// 돌아온 시점이 몬스터를 보게: 플레이어 카메라는 컨트롤 회전을 따른다.
 	const FVector ToMonster = GetBodyCenter() - Pawn->GetActorLocation();
