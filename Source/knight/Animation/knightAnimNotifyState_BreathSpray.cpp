@@ -7,6 +7,7 @@
 #include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 
@@ -43,11 +44,31 @@ void UknightAnimNotifyState_BreathSpray::NotifyTick(USkeletalMeshComponent* Mesh
 	}
 }
 
+FTransform UknightAnimNotifyState_BreathSpray::GetSprayTransform(const USkeletalMeshComponent* MeshComp) const
+{
+	const FTransform Socket = SocketName.IsNone() || !MeshComp->DoesSocketExist(SocketName) ? MeshComp->GetComponentTransform()
+		: MeshComp->GetSocketTransform(SocketName);
+	return FTransform(RotationOffset, LocationOffset) * Socket;
+}
+
 void UknightAnimNotifyState_BreathSpray::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)
 {
 	Super::NotifyEnd(MeshComp, Animation, EventReference);
 	Countdown.Remove(MeshComp);
 	EnragedAtStart.Remove(MeshComp);
+	TWeakObjectPtr<UNiagaraComponent> Effect;
+	if (Sustained.RemoveAndCopyValue(MeshComp, Effect) && Effect.IsValid())
+	{
+		// 끄기만 하면 새 불은 멈추고 이미 뿜은 불은 끝까지 날아간 뒤 컴포넌트가 스스로 지워진다.
+		Effect->Deactivate();
+	}
+	for (auto It = Sustained.CreateIterator(); It; ++It)
+	{
+		if (!It.Key().IsValid() || !It.Value().IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
 	// 정리: 사라진 메시 항목도 지운다.
 	for (auto It = Countdown.CreateIterator(); It; ++It)
 	{
@@ -58,7 +79,7 @@ void UknightAnimNotifyState_BreathSpray::NotifyEnd(USkeletalMeshComponent* MeshC
 	}
 }
 
-void UknightAnimNotifyState_BreathSpray::SpawnBurst(USkeletalMeshComponent* MeshComp) const
+void UknightAnimNotifyState_BreathSpray::SpawnBurst(USkeletalMeshComponent* MeshComp)
 {
 	const bool* const bEnraged = EnragedAtStart.Find(MeshComp);
 	UNiagaraSystem* const System = EnragedTemplate && bEnraged && *bEnraged ? EnragedTemplate.Get() : Template.Get();
@@ -67,16 +88,28 @@ void UknightAnimNotifyState_BreathSpray::SpawnBurst(USkeletalMeshComponent* Mesh
 	{
 		return;
 	}
-	const FTransform Socket = SocketName.IsNone() || !MeshComp->DoesSocketExist(SocketName) ? MeshComp->GetComponentTransform()
-		: MeshComp->GetSocketTransform(SocketName);
-	const FTransform Local(RotationOffset, LocationOffset);
-	FTransform World_ = Local * Socket;
+	FTransform World_ = GetSprayTransform(MeshComp);
 	if (const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(MeshComp->GetOwner()))
 	{
 		if (auto* Attack = Cast<UknightGameplayAbility_MonsterAreaAttack>(ASC->GetAnimatingAbility()))
 		{
 			Attack->OnBreathBurst(MeshComp, World_);
 		}
+	}
+	if (bSustain)
+	{
+		// 불은 피해 조준(위에서 바뀐 World_)을 따르지 않고 입 소켓에 붙어 머리 방향 그대로 뿜는다.
+		// 조준을 따르면 플레이어 위치에 따라 불의 시작점과 각도가 입과 어긋난다.
+		TWeakObjectPtr<UNiagaraComponent>& Effect = Sustained.FindOrAdd(MeshComp);
+		if (!Effect.IsValid())
+		{
+			const FName Socket = SocketName.IsNone() || !MeshComp->DoesSocketExist(SocketName) ? NAME_None : SocketName;
+			// 풀을 쓰지 않는다: 끈 뒤 불이 다 사라질 때까지 남아 있어야 하고, 다 사라지면 스스로 지워진다.
+			Effect = UNiagaraFunctionLibrary::SpawnSystemAttached(System, MeshComp, Socket, LocationOffset, RotationOffset,
+				EAttachLocation::KeepRelativeOffset, true, true, ENCPoolMethod::None);
+			UknightCombatLibrary::MuteShowcaseEffectAudio(MeshComp->GetOwner(), Effect.Get());
+		}
+		return;
 	}
 	UknightCombatLibrary::MuteShowcaseEffectAudio(MeshComp->GetOwner(), UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, World_.GetLocation(),
 		World_.Rotator(), MeshComp->GetComponentScale(), true, true, ENCPoolMethod::AutoRelease));
