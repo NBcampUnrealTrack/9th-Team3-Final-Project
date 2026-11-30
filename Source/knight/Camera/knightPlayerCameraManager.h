@@ -59,6 +59,18 @@ public:
 	/** 무기 풀차지 도달 순간 짧은 카메라 펄스·쉐이크·가장자리 강조를 재생한다. */
 	void TriggerFullChargePulse();
 
+	/** 보스 그로기(기회 개방) 발생 시 밝은 금백색 가장자리 광택과 시야 개방감 비네트를 재생한다. */
+	void TriggerGroggyOpportunityPulse();
+
+	/** 현재 진행 중인 보스 그로기 기회 강조 세기(0~1). */
+	float GetGroggyOpportunityAlpha() const { return LastGroggyOpportunityAlpha; }
+
+	/** 현재 진행 중인 보스 강공격 예고 비네트 세기(0~1). */
+	float GetAttackWarningAlpha() const { return LastAttackWarningAlpha; }
+
+	/** 현재 가장 긴급한 보스 강공격 예고가 가드/패링 불가(회피 전용 포함)인지 여부. */
+	bool IsAttackWarningUnblockable() const { return bLastAttackWarningUnblockable; }
+
 	/** Starts the roar screen ripple from Source (a monster mesh) at Socket. See UknightCameraModifier_RoarShockwave. */
 	void StartRoarShockwave(USceneComponent* Source, FName Socket);
 
@@ -246,10 +258,14 @@ private:
 	bool bKnockdownZoomReturning = false;
 	float GetKnockdownZoomWeight(double Now) const;
 
-	// 무기 차징 집중 FOV 수축 및 패링·풀차지 순간 가장자리 강조 상태.
+	// 무기 차징 집중 FOV 수축 및 패링·풀차지·그로기 기회·강공격 경고 가장자리 강조 상태.
 	float ChargeFocusTarget = 0.f;
 	float ChargeFocusCurrent = 0.f;
 	bool bChargeFocusActive = false;
 	double ParryAccentStartTime = -1.0;
 	double FullChargeAccentStartTime = -1.0;
+	double GroggyOpportunityStartTime = -1.0;
+	float LastGroggyOpportunityAlpha = 0.f;
+	float LastAttackWarningAlpha = 0.f;
+	bool bLastAttackWarningUnblockable = false;
 };

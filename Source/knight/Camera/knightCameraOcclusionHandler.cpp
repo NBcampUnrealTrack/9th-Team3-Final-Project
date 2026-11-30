@@ -88,9 +88,22 @@ FVector UknightCameraOcclusionHandler::ResolveCameraLocation(const AActor* ViewO
 		}
 	}
 
-	CurrentFraction = BlockedFraction < CurrentFraction
-		? BlockedFraction
-		: FMath::FInterpTo(CurrentFraction, BlockedFraction, DeltaTime, RecoverySpeed);
+	if (BlockedFraction < CurrentFraction)
+	{
+		if (CurrentFraction - BlockedFraction > 0.01f)
+		{
+			RecoveryHoldRemaining = RecoveryHoldTime;
+		}
+		CurrentFraction = BlockedFraction;
+	}
+	else if (RecoveryHoldRemaining > 0.f)
+	{
+		RecoveryHoldRemaining = FMath::Max(0.f, RecoveryHoldRemaining - FMath::Max(DeltaTime, 0.f));
+	}
+	else
+	{
+		CurrentFraction = FMath::FInterpTo(CurrentFraction, BlockedFraction, DeltaTime, RecoverySpeed);
+	}
 	FVector ResolvedLocation = FMath::Lerp(Pivot, DesiredLocation, CurrentFraction);
 
 	// 당겨진 만큼 카메라를 올린다(시야각은 카메라 컴포넌트가 GetCloseUpExtraFOV로 넓힘). 위가 막히면 막힌 데까지만.

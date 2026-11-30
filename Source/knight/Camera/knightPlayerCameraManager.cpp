@@ -24,6 +24,7 @@
 #include "Settings/knightSettingsSubsystem.h"
 #include "Settings/knightSharedSettings.h"
 #include "System/knightGameplayTags.h"
+#include "Combat/knightAttackWarningSubsystem.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Combat/knightGroggyFeedbackComponent.h"
 #include "Environment/knightWaterRippleSubsystem.h"
@@ -101,6 +102,10 @@ void AknightPlayerCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReaso
 	ChargeFocusCurrent = 0.f;
 	ParryAccentStartTime = -1.0;
 	FullChargeAccentStartTime = -1.0;
+	GroggyOpportunityStartTime = -1.0;
+	LastGroggyOpportunityAlpha = 0.f;
+	LastAttackWarningAlpha = 0.f;
+	bLastAttackWarningUnblockable = false;
 	UnbindImpactEvents();
 	Super::EndPlay(EndPlayReason);
 }
@@ -347,6 +352,11 @@ void AknightPlayerCameraManager::TriggerFullChargePulse()
 	FullChargeReaction.Cooldown = 0.05f;
 	PlayImpactReaction(TEXT("FullChargePulse"), FullChargeReaction, 1.f, FVector::ZeroVector, true);
 	FullChargeAccentStartTime = FPlatformTime::Seconds();
+}
+
+void AknightPlayerCameraManager::TriggerGroggyOpportunityPulse()
+{
+	GroggyOpportunityStartTime = FPlatformTime::Seconds();
 }
 
 void AknightPlayerCameraManager::PreviewImpactReaction(FName Moment, float Strength)
@@ -652,11 +662,23 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 		}
 	}
 
-	// 패링 성공·풀차지·무기 차징 집중 시 화면 가장자리 광택과 비네트로 시선이 보스에 고정돼 있어도 확실히 체감되게 한다.
+	// 패링 성공·보스 그로기 기회·풀차지·강공격 예고·무기 차징 시 화면 가장자리와 비네트를 차별화해 전투 흐름이 직관적으로 읽히게 한다.
+	// 컷신 카메라로 시점이 넘어간 동안에는 전투 강조 연출이 섞이지 않도록 비활성화한다.
+	const bool bViewingPlayerPawn = PCOwner && GetViewTarget() == PCOwner->GetPawn();
 	const float AccentShakeScale = FMath::Clamp(GetShakeScale(), 0.f, 1.5f);
-	if (AccentShakeScale > KINDA_SMALL_NUMBER)
+	LastGroggyOpportunityAlpha = 0.f;
+	if (!bViewingPlayerPawn)
+	{
+		ParryAccentStartTime = -1.0;
+		FullChargeAccentStartTime = -1.0;
+		GroggyOpportunityStartTime = -1.0;
+		LastAttackWarningAlpha = 0.f;
+		bLastAttackWarningUnblockable = false;
+	}
+	else if (AccentShakeScale > KINDA_SMALL_NUMBER)
 	{
 		const double NowReal = FPlatformTime::Seconds();
+		bool bInstantEdgeAccentActive = false;
 		if (ParryAccentStartTime >= 0.0)
 		{
 			constexpr float ParryAccentDuration = 0.24f;
@@ -674,6 +696,50 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 				const float Sat = 1.f + 0.18f * Pulse;
 				ParryPP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
 				AddCachedPPBlend(ParryPP, FMath::Clamp(Pulse, 0.f, 1.f), VTBlendOrder_Override);
+				bInstantEdgeAccentActive = true;
+			}
+		}
+		if (GroggyOpportunityStartTime >= 0.0)
+		{
+			constexpr float GroggyAttack = 0.08f;
+			constexpr float GroggyHold = 0.22f;
+			constexpr float GroggyRelease = 0.55f;
+			constexpr float GroggyTotal = GroggyAttack + GroggyHold + GroggyRelease;
+			const float Age = static_cast<float>(NowReal - GroggyOpportunityStartTime);
+			if (Age >= GroggyTotal)
+			{
+				GroggyOpportunityStartTime = -1.0;
+			}
+			else
+			{
+				float Envelope = 1.f;
+				if (Age < GroggyAttack)
+				{
+					Envelope = FMath::Lerp(0.35f, 1.f, FMath::SmoothStep(0.f, GroggyAttack, Age));
+				}
+				else if (Age > GroggyAttack + GroggyHold)
+				{
+					const float ReleaseAlpha = FMath::Clamp((Age - GroggyAttack - GroggyHold) / GroggyRelease, 0.f, 1.f);
+					Envelope = FMath::Pow(1.f - ReleaseAlpha, 1.6f);
+				}
+				LastGroggyOpportunityAlpha = FMath::Clamp(Envelope, 0.f, 1.f);
+				const float Pulse = LastGroggyOpportunityAlpha * AccentShakeScale;
+				if (!bInstantEdgeAccentActive)
+				{
+					// 보스 그로기는 일반 스태거와 구분되는 밝은 금백색 기회 테두리로 알린다.
+					HoldStatusEdge(FLinearColor(1.f, 0.92f, 0.62f, 1.f), FMath::Clamp(0.62f * Pulse, 0.f, 1.f));
+					bInstantEdgeAccentActive = true;
+				}
+				FPostProcessSettings GroggyPP;
+				GroggyPP.bOverride_VignetteIntensity = true;
+				GroggyPP.VignetteIntensity = 0.20f;
+				GroggyPP.bOverride_ColorSaturation = true;
+				const float Sat = 1.f + 0.12f * Pulse;
+				GroggyPP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
+				GroggyPP.bOverride_ColorContrast = true;
+				const float Contrast = 1.f + 0.04f * Pulse;
+				GroggyPP.ColorContrast = FVector4(Contrast, Contrast, Contrast, 1.f);
+				AddCachedPPBlend(GroggyPP, FMath::Clamp(Pulse * 0.72f, 0.f, 0.85f), VTBlendOrder_Override);
 			}
 		}
 		if (FullChargeAccentStartTime >= 0.0)
@@ -687,9 +753,109 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 			else
 			{
 				const float Pulse = FMath::Pow(1.f - Age / FullChargeAccentDuration, 1.8f) * AccentShakeScale;
-				HoldStatusEdge(FLinearColor(1.f, 0.82f, 0.35f, 1.f), FMath::Clamp(0.58f * Pulse, 0.f, 1.f));
+				if (!bInstantEdgeAccentActive)
+				{
+					HoldStatusEdge(FLinearColor(1.f, 0.82f, 0.35f, 1.f), FMath::Clamp(0.58f * Pulse, 0.f, 1.f));
+					bInstantEdgeAccentActive = true;
+				}
 			}
 		}
+
+		// 보스 강공격 경고(가드 불가/회피 전용 vs 패링 가능): 예비 동작 압박 비네트 후 타격 직전 밝은 반전 펄스로 구분한다.
+		float TargetWarningAlpha = 0.f;
+		bool bUrgentUnblockable = false;
+		bool bUrgentImminent = false;
+		if (const UWorld* const World = GetWorld())
+		{
+			if (const UknightAttackWarningSubsystem* const Warnings = World->GetSubsystem<UknightAttackWarningSubsystem>())
+			{
+				for (const FknightActiveAttackWarning& Warning : Warnings->GetWarnings())
+				{
+					if (Warning.Duration <= KINDA_SMALL_NUMBER)
+					{
+						continue;
+					}
+					const float Remaining = Warning.GetRemaining();
+					if (Remaining <= 0.f)
+					{
+						continue;
+					}
+					const float Progress = FMath::Clamp(Warning.Elapsed / Warning.Duration, 0.f, 1.f);
+					const bool bUnblockable = !Warning.bParryable || Warning.bRollOnly;
+					const float Urgency = FMath::Clamp(0.25f + 0.75f * Progress, 0.f, 1.f) * (bUnblockable ? 1.f : 0.78f);
+					if (Urgency > TargetWarningAlpha)
+					{
+						TargetWarningAlpha = Urgency;
+						bUrgentUnblockable = bUnblockable;
+						bUrgentImminent = Remaining <= 0.28f || Progress >= 0.78f;
+					}
+				}
+			}
+		}
+		const float RealDelta = FMath::Max(FApp::GetDeltaTime(), 0.f);
+		const float WarningSpeed = TargetWarningAlpha > LastAttackWarningAlpha ? 14.f : 10.f;
+		LastAttackWarningAlpha = FMath::FInterpTo(LastAttackWarningAlpha, TargetWarningAlpha, RealDelta, WarningSpeed);
+		if (LastAttackWarningAlpha < 0.01f)
+		{
+			LastAttackWarningAlpha = 0.f;
+			bLastAttackWarningUnblockable = false;
+		}
+		else
+		{
+			if (TargetWarningAlpha > 0.f)
+			{
+				bLastAttackWarningUnblockable = bUrgentUnblockable;
+			}
+			const float WarningLevel = LastAttackWarningAlpha * AccentShakeScale;
+			if (!bInstantEdgeAccentActive)
+			{
+				if (bLastAttackWarningUnblockable)
+				{
+					// 가드·패링 불가 위험 경고: 적홍색 테두리(타격 직전 선명하게 반전 강조).
+					const FLinearColor DangerColor = bUrgentImminent
+						? FLinearColor(1.f, 0.28f, 0.12f, 1.f)
+						: FLinearColor(0.88f, 0.12f, 0.06f, 1.f);
+					const float EdgeStrength = bUrgentImminent ? 0.56f : 0.28f;
+					HoldStatusEdge(DangerColor, FMath::Clamp(EdgeStrength * WarningLevel, 0.f, 1.f));
+				}
+				else
+				{
+					// 패링 가능 강공격 경고: 적색과 구분되는 앰버-골드 테두리(패링 직전 밝은 백금색 전환).
+					const FLinearColor ParryWarnColor = bUrgentImminent
+						? FLinearColor(1.f, 0.90f, 0.58f, 1.f)
+						: FLinearColor(1.f, 0.72f, 0.25f, 1.f);
+					const float EdgeStrength = bUrgentImminent ? 0.44f : 0.22f;
+					HoldStatusEdge(ParryWarnColor, FMath::Clamp(EdgeStrength * WarningLevel, 0.f, 1.f));
+				}
+			}
+			FPostProcessSettings WarningPP;
+			WarningPP.bOverride_VignetteIntensity = true;
+			if (bLastAttackWarningUnblockable)
+			{
+				WarningPP.VignetteIntensity = bUrgentImminent
+					? 0.44f
+					: FMath::Lerp(0.42f, 0.68f, LastAttackWarningAlpha);
+				if (bUrgentImminent)
+				{
+					WarningPP.bOverride_SceneFringeIntensity = true;
+					WarningPP.SceneFringeIntensity = 0.9f * WarningLevel;
+				}
+				else
+				{
+					WarningPP.bOverride_ColorSaturation = true;
+					const float Sat = FMath::Lerp(1.f, 0.88f, LastAttackWarningAlpha);
+					WarningPP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
+				}
+			}
+			else
+			{
+				WarningPP.VignetteIntensity = bUrgentImminent
+					? 0.36f
+					: FMath::Lerp(0.42f, 0.56f, LastAttackWarningAlpha);
+			}
+			AddCachedPPBlend(WarningPP, FMath::Clamp(WarningLevel * 0.65f, 0.f, 0.75f), VTBlendOrder_Override);
+		}
+
 		if (ChargeFocusCurrent > 0.02f)
 		{
 			FPostProcessSettings ChargePP;

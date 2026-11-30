@@ -16,6 +16,11 @@ class KNIGHT_API UknightCameraMode_LockOn : public UknightCameraMode_ThirdPerson
 
 public:
 	UknightCameraMode_LockOn();
+	virtual void OnActivation() override;
+
+	/** 현재 락온 프레이밍으로 추가 확보 중인 암 길이(cm)와 고도 시야각 보정(도). */
+	float GetCurrentExtraArm() const { return CurrentExtraArm; }
+	float GetCurrentExtraFOV() const { return CurrentExtraFOV; }
 
 protected:
 	virtual void UpdateView(float DeltaTime) override;
@@ -47,7 +52,33 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Lock On", meta=(ClampMin=0, ClampMax=1))
 	float LookUpArmScale = 0.8f;
 
+	/** 비행·도약 중인 대형 보스를 올려다볼 때 고도 프레이밍 보정을 시작할 기준 높이 차(cm). */
+	UPROPERTY(EditDefaultsOnly, Category="Lock On|Elevation", meta=(ClampMin=0, Units="cm"))
+	float ElevationStartHeight = 160.f;
+
+	/** 보스가 기준 높이보다 높이 떠올랐을 때 1cm당 추가로 뒤로 물릴 암 길이. */
+	UPROPERTY(EditDefaultsOnly, Category="Lock On|Elevation", meta=(ClampMin=0))
+	float ArmPerElevation = 0.18f;
+
+	/** 고도 보정으로 추가되는 최대 암 길이(cm). */
+	UPROPERTY(EditDefaultsOnly, Category="Lock On|Elevation", meta=(ClampMin=0, Units="cm"))
+	float MaxElevationExtraArm = 170.f;
+
+	/** 보스가 높이 떠 있을 때 허용하는 암 길이 상한(cm). */
+	UPROPERTY(EditDefaultsOnly, Category="Lock On|Elevation", meta=(ClampMin=0, Units="cm"))
+	float MaxElevatedArmLength = 900.f;
+
+	/** 보스 고도 1cm당 추가로 넓힐 시야각(도). */
+	UPROPERTY(EditDefaultsOnly, Category="Lock On|Elevation", meta=(ClampMin=0))
+	float FOVPerElevation = 0.012f;
+
+	/** 고도 보정으로 추가되는 최대 시야각(도). */
+	UPROPERTY(EditDefaultsOnly, Category="Lock On|Elevation", meta=(ClampMin=0, ClampMax=20, Units="deg"))
+	float MaxElevationExtraFOV = 9.f;
+
 private:
 	float CurrentExtraArm = 0.f;
 	float CurrentExtraHeight = 0.f;
+	float CurrentExtraFOV = 0.f;
+	float CurrentElevationAlpha = 0.f;
 };
