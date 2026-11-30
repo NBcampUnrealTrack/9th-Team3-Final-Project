@@ -37,6 +37,61 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::PrepareBreathVolume()
 	FaceRecoil->Activate(true);
 }
 
+void UknightGameplayAbility_HeukgwanCrystalCollapse::PrepareFlameSprayer()
+{
+	StopFlameSprayer(false);
+	USkeletalMeshComponent* Mesh = Boss->GetMesh();
+	UNiagaraSystem* System = FlameSprayerSystem.LoadSynchronous();
+	if (!Mesh || !System)
+	{
+		UE_LOG(LogknightAI, Warning, TEXT("Flame sprayer Niagara unavailable; using breath volume"));
+		PrepareBreathVolume();
+		return;
+	}
+	const FName Socket = Mesh->DoesSocketExist(BreathSocket) ? BreathSocket : NAME_None;
+	// 위치는 입에 붙어 머리와 함께 움직이고, 방향만 매 프레임 착지점을 향해 따로 맞춘다.
+	// 풀을 쓰지 않는다: 끈 뒤 날아가던 불이 다 사라질 때까지 남았다가 스스로 지워진다.
+	UNiagaraComponent* Sprayer = UNiagaraFunctionLibrary::SpawnSystemAttached(System, Mesh, Socket, FlameSprayerOffset, FRotator::ZeroRotator,
+		EAttachLocation::KeepRelativeOffset, true, false, ENCPoolMethod::None);
+	if (!Sprayer) return;
+	Sprayer->SetUsingAbsoluteRotation(true);
+	Sprayer->SetWorldRotation(Boss->GetActorRotation());
+	FlameSprayer = Sprayer;
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateFlameSprayer(const FVector& Aim, const AknightMonsterCrystal* CoverRock, const FVector& CoverContact)
+{
+	UNiagaraComponent* Sprayer = FlameSprayer.Get();
+	if (!Sprayer) return;
+	const FVector From = Sprayer->GetComponentLocation();
+	const FVector Flight = (Aim - From).GetSafeNormal();
+	if (!Flight.IsNearlyZero()) Sprayer->SetWorldRotation(Flight.Rotation());
+	// 기둥에 막히면 닿은 거리에서 불이 퍼지며 멈춘다(이펙트의 막힘 기능).
+	static const FName IsBlockName(TEXT("isBlock"));
+	static const FName BlockDistanceName(TEXT("BlockDistance"));
+	static const FName InstantBlockDistanceName(TEXT("InstantBlockDistance"));
+	static const FName BlockNormalName(TEXT("BlockNormal"));
+	const bool bBlocked = CoverRock != nullptr;
+	Sprayer->SetVariableBool(IsBlockName, bBlocked);
+	if (bBlocked)
+	{
+		const float Distance = FVector::Dist(From, CoverContact);
+		Sprayer->SetVariableFloat(BlockDistanceName, Distance);
+		Sprayer->SetVariableFloat(InstantBlockDistanceName, Distance);
+		Sprayer->SetVariableVec3(BlockNormalName, -Flight);
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::StopFlameSprayer(bool bLetFinish)
+{
+	if (UNiagaraComponent* Sprayer = FlameSprayer.Get())
+	{
+		if (bLetFinish && Sprayer->IsActive()) Sprayer->Deactivate();
+		else Sprayer->DestroyComponent();
+	}
+	FlameSprayer.Reset();
+}
+
 void UknightGameplayAbility_HeukgwanCrystalCollapse::StopBreathVolume()
 {
 	for (auto* Effect : {&BreathVolume, &FaceRecoil})
