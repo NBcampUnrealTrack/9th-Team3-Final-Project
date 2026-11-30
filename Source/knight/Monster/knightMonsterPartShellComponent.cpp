@@ -11,6 +11,7 @@
 #include "Monster/knightMonsterPartData.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "Monster/knightPartScanSubsystem.h"
+#include "Monster/knightPartScanCapture.h"
 #include "knight.h"
 
 namespace
@@ -19,7 +20,6 @@ namespace
 	constexpr int32 MaxShellParts = 8;
 
 	const FName LineWidthParam(TEXT("LineWidth"));
-	const FName FillOpacityParam(TEXT("FillOpacity"));
 	const FName SurfaceOffsetParam(TEXT("SurfaceOffset"));
 
 	FName GetColorParam(int32 Index)
@@ -44,6 +44,7 @@ UknightMonsterPartShellComponent::UknightMonsterPartShellComponent()
 	ShellMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Knight/Creatures/Shared/PartShell/M_PartShell.M_PartShell")));
 	ShellXRayMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Knight/Creatures/Shared/PartShell/M_PartShell_XRay.M_PartShell_XRay")));
 	ScanMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Knight/Creatures/Shared/PartShell/M_PartScan.M_PartScan")));
+	PartMaskMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Knight/Creatures/Shared/PartShell/M_PartShell_Mask.M_PartShell_Mask")));
 }
 
 void UknightMonsterPartShellComponent::BeginPlay()
@@ -75,6 +76,14 @@ void UknightMonsterPartShellComponent::EndPlay(const EEndPlayReason::Type EndPla
 		{
 			Scan->UnregisterShell(this);
 		}
+	}
+	if (MaskCapture)
+	{
+		MaskCapture->DestroyComponent();
+	}
+	if (MaskMesh)
+	{
+		MaskMesh->DestroyComponent();
 	}
 	if (ShellMesh)
 	{
@@ -218,7 +227,6 @@ bool UknightMonsterPartShellComponent::EnsureBuilt()
 		}
 		UMaterialInstanceDynamic* const MID = UMaterialInstanceDynamic::Create(Source, this);
 		MID->SetScalarParameterValue(LineWidthParam, LineWidth);
-		MID->SetScalarParameterValue(FillOpacityParam, FillOpacity);
 		MID->SetScalarParameterValue(SurfaceOffsetParam, SurfaceOffset);
 		for (int32 Index = 0; Index < MaxShellParts; ++Index)
 		{
@@ -230,6 +238,11 @@ bool UknightMonsterPartShellComponent::EnsureBuilt()
 	UMaterialInterface* const XRay = ShellXRayMaterial.LoadSynchronous();
 	Material = MakeMaterial(Base);
 	XRayMaterial = MakeMaterial(XRay ? XRay : Base);
+	MaskMaterial = MakeMaterial(PartMaskMaterial.LoadSynchronous());
+	if (!Material || !XRayMaterial || !MaskMaterial)
+	{
+		return false;
+	}
 	ApplyColors();
 
 	// 몬스터 메시의 포즈를 그대로 받는다. 셸 메시는 같은 뼈 가중치를 갖고 있다.
@@ -246,6 +259,27 @@ bool UknightMonsterPartShellComponent::EnsureBuilt()
 	ShellMesh->SetVisibility(false);
 	ShellMesh->RegisterComponent();
 	ShellMesh->SetLeaderPoseComponent(LeaderMesh);
+	MaskMesh = NewObject<USkeletalMeshComponent>(GetOwner(), TEXT("PartScanMaskMesh"), RF_Transient);
+	MaskMesh->SetSkeletalMesh(Asset);
+	MaskMesh->SetupAttachment(LeaderMesh);
+	MaskMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	MaskMesh->SetGenerateOverlapEvents(false);
+	MaskMesh->SetCastShadow(false);
+	MaskMesh->SetVisibleInSceneCaptureOnly(true);
+	MaskMesh->SetVisibleInRayTracing(false);
+	MaskMesh->bVisibleInReflectionCaptures = false;
+	MaskMesh->bAffectDistanceFieldLighting = false;
+	MaskMesh->bReceivesDecals = false;
+	MaskMesh->bUseBoundsFromLeaderPoseComponent = true;
+	MaskMesh->SetMaterial(0, MaskMaterial);
+	MaskMesh->SetVisibility(false);
+	MaskMesh->RegisterComponent();
+	MaskMesh->SetLeaderPoseComponent(LeaderMesh);
+
+	MaskCapture = KnightPartScan::CreateCapture(GetOwner(), SCS_BaseColor, RTF_RGBA8);
+	MaskCapture->ShowOnlyComponent(MaskMesh);
+	Material->SetTextureParameterValue(TEXT("PartMask"), MaskCapture->TextureTarget);
+	XRayMaterial->SetTextureParameterValue(TEXT("PartMask"), MaskCapture->TextureTarget);
 	return true;
 }
 
@@ -356,11 +390,19 @@ void UknightMonsterPartShellComponent::TickComponent(float DeltaTime, ELevelTick
 		for (int32 Index = 0; Index < Parts.Num(); ++Index)
 		{
 			MID->SetScalarParameterValue(GetOpacityParam(Index), Opacities[Index]);
+			MaskMaterial->SetScalarParameterValue(GetOpacityParam(Index), Opacities[Index] > KINDA_SMALL_NUMBER ? 1.f : 0.f);
 		}
 	}
 	if (ShellMesh->IsVisible() != bAnyVisible)
 	{
 		ShellMesh->SetVisibility(bAnyVisible);
+		MaskMesh->SetVisibility(bAnyVisible);
+		MaskCapture->SetVisibility(bAnyVisible);
+		if (bAnyVisible)
+		{
+			// Its regular tick may already have run while hidden this frame.
+			MaskCapture->CaptureSceneDeferred();
+		}
 	}
 	if (!bAnyVisible && RevealRemaining <= 0.f && !bAnyShowing)
 	{
