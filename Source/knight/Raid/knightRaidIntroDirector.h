@@ -13,7 +13,6 @@ class UknightRaidIntroDefinition;
 class UknightRaidIntroLetterbox;
 class UPointLightComponent;
 class UAudioComponent;
-class UQuartzClockHandle;
 class UNiagaraComponent;
 class UAnimSequence;
 class UknightAbilitySystemComponent;
@@ -41,10 +40,7 @@ private:
 	void UpdateCamera(float DeltaSeconds, bool bInitial = false);
 	void FrameTakeoff(const FVector& Eye, float Weight, float DeltaSeconds);
 	void FrameLanding(const FVector& Face, float WalkEnd, FVector& Eye, FVector& CollisionOrigin);
-	void QueueLandingSound();
-	void AdvancePresentationTime(float DeltaSeconds);
-	void ReleaseLandingClock();
-	void PlayLandingImpact();
+	void CheckLandingContact(float TravelTime);
 	void BeginReturn();
 	void RestoreBoss(bool bCommitOpening);
 	UPROPERTY(Transient) TObjectPtr<const UknightRaidIntroDefinition> Definition;
@@ -52,7 +48,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Fill;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Voice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> LandingAudio;
-	UPROPERTY(Transient) TObjectPtr<UQuartzClockHandle> LandingClock;
 	TWeakObjectPtr<UNiagaraComponent> LandingDust;
 	UPROPERTY(Transient) TObjectPtr<UknightRaidIntroLetterbox> Bars;
 	TWeakObjectPtr<AknightMonsterCharacterBase> Boss;
@@ -77,8 +72,7 @@ private:
 	bool bReturning = false;
 	bool bRestoredBoss = false;
 	float LandingImpactAt = -1.f;
-	float LastMixerTime = 0.f;
-	double LastMixerUpdate = 0.;
+	float LandingCameraDrop = 0.f;
 	bool bSoundStarted = false;
 	bool bPlayerBlocked = false;
 	bool bCameraAnchored = false;

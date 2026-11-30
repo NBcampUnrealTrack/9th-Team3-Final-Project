@@ -12,9 +12,6 @@
 #include "AbilitySystemGlobals.h"
 #include "Animation/AnimSingleNodeInstance.h"
 #include "Animation/AnimSequence.h"
-#include "AudioDevice.h"
-#include "Quartz/AudioMixerClockHandle.h"
-#include "Quartz/QuartzSubsystem.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/knightCinematicCameraUtils.h"
 #include "Camera/knightPlayerCameraManager.h"
@@ -89,6 +86,8 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 	if (bPlaying || !InPC.GetPawn() || !InBoss.GetMesh() || !InDefinition.Idle || !InDefinition.Roar || (!InDefinition.Flight && !InDefinition.Walk)) return false;
 	if (InBoss.GetMesh()->GetBoneIndex(InDefinition.HeadBone) == INDEX_NONE) return false;
 	Boss = &InBoss; PC = &InPC; Definition = &InDefinition;
+	// Evaluate the planted pose and lens before the world samples the player's POV.
+	if (Definition->bUseLandingShot && Definition->Flight) SetTickGroup(TG_PostPhysics);
 	RaidState = GetWorld()->GetGameState<AknightRaidGameState>();
 	FinalTransform = CombatTransform;
 	if (Definition->bGroundWalk)
@@ -253,13 +252,21 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 	if (const ULoadingScreenManager* Loading = GetGameInstance()->GetSubsystem<ULoadingScreenManager>())
 		if (Loading->GetLoadingScreenDisplayStatus()) return;
 	if (!bCameraAnchored && !bReturning && Definition->bUseLandingShot && Definition->Flight && Definition->LandingSound)
-		QueueLandingSound();
+	{
+		LandingAudio = UGameplayStatics::CreateSound2D(this, Definition->LandingSound);
+		if (LandingAudio)
+		{
+			// Allocate the mixer source while silent so first-use decoding isn't on the contact frame.
+			LandingAudio->SetPaused(true);
+			LandingAudio->Play();
+		}
+	}
 	bCameraAnchored = true;
 	const auto* KnightPC = Cast<AknightPlayerController>(PC.Get());
 	const float SkipProgress = KnightPC ? KnightPC->GetBossEntranceSkipProgress() : -1.f;
 	if (!bReturning && SkipProgress >= 1.f) Skip();
 	if (Bars) Bars->SetSkipProgress(bReturning ? -1.f : SkipProgress);
-	AdvancePresentationTime(DeltaSeconds);
+	Elapsed += DeltaSeconds;
 	const float WalkEnd = Definition->CloseDuration + Definition->TravelDuration();
 	if (bReturning)
 	{
@@ -339,121 +346,42 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 		if (RoarTime >= Definition->RoarDuration) { BeginReturn(); return; }
 	}
 	// Query the planted pose after this frame's capsule and bones have both been updated.
-	if (Definition->Flight && LandingImpactAt < 0.f && TravelTime >= Definition->LandingTime())
-		PlayLandingImpact();
+	if (Definition->Flight && LandingImpactAt < 0.f && FlightPathProgress > FlightApexProgress && Elapsed < WalkEnd)
+		CheckLandingContact(TravelTime);
 	UpdateCamera(DeltaSeconds);
 }
 
-void AknightRaidIntroDirector::QueueLandingSound()
+void AknightRaidIntroDirector::CheckLandingContact(float TravelTime)
 {
-	UQuartzSubsystem* Quartz = GetWorld()->GetSubsystem<UQuartzSubsystem>();
-	if (!Quartz || !GetWorld()->GetAudioDevice().IsValid()) return;
-	const FName ClockName(TEXT("KnightRaidLanding"), GetUniqueID());
-	UQuartzClockHandle* Clock = Quartz->CreateNewClock(this, ClockName, FQuartzClockSettings());
-	if (!Clock) return;
-	LandingClock = Clock;
-	const float TickSeconds = Clock->GetSecondsPerTick(this);
-	const float Contact = Definition->CloseDuration + Definition->LandingTime();
-	const float SoundTime = Contact + Definition->LandingSoundDisplayDelay;
-	if (TickSeconds > 0.f && Contact >= TickSeconds)
-		LandingAudio = UGameplayStatics::CreateSound2D(this, Definition->LandingSound);
-	if (!LandingAudio)
-	{
-		ReleaseLandingClock();
-		return;
-	}
-
-	// Start the stopped transport only once the original SFX voice is queued on the mixer.
-	// Its first sample and the animation's contact marker share this clock across frame hitches.
-	FQuartzQuantizationBoundary AtContact(EQuartzCommandQuantization::Tick, SoundTime / TickSeconds,
-		EQuarztQuantizationReference::CurrentTimeRelative, false);
-	AtContact.bResumeClockOnQueued = true;
-	LastMixerUpdate = FPlatformTime::Seconds();
-	LandingAudio->PlayQuantized(this, Clock, AtContact, FOnQuartzCommandEventBP());
-	UE_LOG(Logknight, Log, TEXT("Boss intro queued landing on Quartz at %.3fs (pose %.3fs)"), SoundTime, Contact);
-}
-
-void AknightRaidIntroDirector::AdvancePresentationTime(float DeltaSeconds)
-{
-	if (LandingClock)
-	{
-		const FAudioDeviceHandle Device = GetWorld()->GetAudioDevice();
-		const float ClockTime = LandingClock->GetEstimatedRunTime(this);
-		const double Now = FPlatformTime::Seconds();
-		if (ClockTime > LastMixerTime)
-		{
-			LastMixerTime = ClockTime;
-			LastMixerUpdate = Now;
-		}
-		if (Device.IsValid() && Now - LastMixerUpdate < 0.5)
-		{
-			if (ClockTime > 0.f)
-			{
-				// Quartz reports whole render buffers. The device interpolates the current
-				// buffer's phase, so poses also advance between audio callbacks on fast displays.
-				const double BufferStart = Device->GetAudioTime();
-				const double Phase = FMath::Clamp(Device->GetInterpolatedAudioClock() - BufferStart, 0., 0.04);
-				Elapsed = FMath::Max(Elapsed, ClockTime + static_cast<float>(Phase));
-			}
-			return;
-		}
-		// A suspended/replaced device or unavailable voice must never hold the raid here.
-		UE_LOG(Logknight, Warning, TEXT("Boss intro lost landing mixer clock at %.3fs; continuing on game time"), Elapsed);
-		if (LandingImpactAt < 0.f && IsValid(LandingAudio)) LandingAudio->Stop();
-		ReleaseLandingClock();
-	}
-	Elapsed += DeltaSeconds;
-}
-
-void AknightRaidIntroDirector::ReleaseLandingClock()
-{
-	if (!LandingClock) return;
-	UQuartzClockHandle* Clock = LandingClock;
-	Clock->StopClock(this, true, Clock);
-	if (UQuartzSubsystem* Quartz = GetWorld()->GetSubsystem<UQuartzSubsystem>())
-		Quartz->DeleteClockByHandle(this, Clock);
-	LandingClock = nullptr;
-}
-
-void AknightRaidIntroDirector::PlayLandingImpact()
-{
-	LandingImpactAt = Elapsed;
-	if (PC.IsValid())
-	{
-		// 거대 보스 발이 바닥을 내리찍는 순간 강한 충격 쉐이크와 풍압 충격파 모디파이어로 묵직한 '쿵!' 체감을 준다(화면이 밝아지는 섬광 페이드는 넣지 않는다).
-		if (AknightPlayerCameraManager* const CameraManager = Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager))
-		{
-			CameraManager->PlayHeavyImpactShake(2.6f);
-			const FVector PushDir = (Camera && Boss.IsValid())
-				? (Camera->GetActorLocation() - Boss->GetActorLocation()).GetSafeNormal()
-				: FVector::ZeroVector;
-			CameraManager->PlayMonsterWindBlast(1.0f, PushDir);
-		}
-	}
-	if (Boss.IsValid())
-	{
-		UKnightHapticsBridge::PlayMonsterRoar(Boss.Get());
-	}
-	if (!LandingClock && Definition->LandingSound)
-		LandingAudio = UGameplayStatics::SpawnSound2D(this, Definition->LandingSound);
 	const USkeletalMeshComponent* Mesh = Boss->GetMesh();
-	if (!Definition->LandingDust || !Mesh->DoesSocketExist(Definition->LandingContactBone)) return;
-
-	const FVector Toe = Mesh->GetSocketLocation(Definition->LandingContactBone);
+	// The flight passes above other geometry before it reaches the arena.
+	if (FVector::DistSquared2D(Boss->GetActorLocation(), FinalTransform.GetLocation())
+		> FMath::Square(Boss->GetCapsuleComponent()->GetScaledCapsuleRadius())) return;
+	const bool bHasFoot = Mesh->DoesSocketExist(Definition->LandingContactBone);
+	const FVector Sole = bHasFoot
+		? Mesh->GetSocketTransform(Definition->LandingContactBone).TransformPosition(Definition->LandingSoleOffset)
+		: Boss->GetActorLocation();
+	FHitResult Floor;
 	const FVector Up(0., 0., Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(RaidIntroTouchdown), true, Boss.Get());
 	Query.AddIgnoredActor(PC->GetPawn());
-	FHitResult Floor;
-	if (GetWorld()->LineTraceSingleByChannel(Floor, Toe + Up, Toe - Up, ECC_Visibility, Query))
+	const bool bHasFloor = bHasFoot && GetWorld()->LineTraceSingleByChannel(Floor, Sole + Up, Sole - Up, ECC_Visibility, Query)
+		&& Boss->GetCharacterMovement()->IsWalkable(Floor);
+	// A descending foot can pass the surface between two rendered poses.
+	if (bHasFloor ? Sole.Z > Floor.ImpactPoint.Z + 1. : TravelTime < Definition->LandingTime()) return;
+
+	LandingImpactAt = Elapsed;
+	if (IsValid(LandingAudio)) LandingAudio->SetPaused(false);
+	UKnightHapticsBridge::PlayMonsterRoar(Boss.Get());
+	if (bHasFloor && Definition->LandingDust)
 	{
 		const FRotator SurfaceRotation = FRotationMatrix::MakeFromZX(Floor.ImpactNormal, Boss->GetActorForwardVector()).Rotator();
 		LandingDust = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Definition->LandingDust,
 			Floor.ImpactPoint + Floor.ImpactNormal, SurfaceRotation, Definition->LandingDustScale,
 			true, true, ENCPoolMethod::None, false);
 	}
-	UE_LOG(Logknight, Log, TEXT("Boss cinematic touchdown: t=%.3f marker=%.3f delay=%.3f toe=%s floor=%s dust=%s sound=%s"),
-		Elapsed, Definition->TouchdownTime, Elapsed - Definition->CloseDuration - Definition->LandingTime(),
-		*Toe.ToCompactString(), *Floor.ImpactPoint.ToCompactString(), *GetNameSafe(LandingDust.Get()), *GetNameSafe(LandingAudio.Get()));
+	UE_LOG(Logknight, Log, TEXT("Boss cinematic touchdown: t=%.3f frame=%llu surface=%d sole=%s floor=%s sound=%s"),
+		Elapsed, GFrameCounter, bHasFloor, *Sole.ToCompactString(), *Floor.ImpactPoint.ToCompactString(), *GetNameSafe(LandingAudio.Get()));
 }
 
 void AknightRaidIntroDirector::FrameLanding(const FVector& Face, float WalkEnd, FVector& Eye, FVector& CollisionOrigin)
@@ -472,39 +400,37 @@ void AknightRaidIntroDirector::FrameLanding(const FVector& Face, float WalkEnd, 
 	int32 Width = 0, Height = 0;
 	PC->GetViewportSize(Width, Height);
 	const double ShotAspect = FMath::Max(2.39, static_cast<double>(Width) / FMath::Max(Height, 1));
-	if (LandingImpactAt >= 0.f)
+	const float Contact = LandingImpactAt >= 0.f ? LandingImpactAt : Definition->CloseDuration + Definition->LandingTime();
+	const float Start = FMath::Max(WalkEnd - Definition->RoarReframeDuration, Contact + Definition->LandingShakeDuration);
+	if (Elapsed >= Start)
 	{
-		const float Start = FMath::Max(WalkEnd - Definition->RoarReframeDuration, LandingImpactAt + Definition->LandingShakeDuration);
-		if (Elapsed >= Start)
+		if (!bInRoarShot)
 		{
-			if (!bInRoarShot)
-			{
-				const auto* Knight = Cast<ACharacter>(Player);
-				const auto* Mesh = Knight ? Knight->GetMesh() : nullptr;
-				const FVector Head = Mesh && Mesh->DoesSocketExist(Definition->PlayerRoarSocket)
-					? Mesh->GetSocketLocation(Definition->PlayerRoarSocket) : Player->GetPawnViewLocation();
-				LocalPlayerHeadAtReframe = Player->GetActorTransform().InverseTransformPosition(Head);
-				RoarBlendFrom = Camera->GetActorTransform();
-				RoarBlendFromFOV = Camera->GetCameraComponent()->FieldOfView;
-				bInRoarShot = true;
-			}
-			const FVector HeadAnchor = Player->GetActorTransform().TransformPosition(LocalPlayerHeadAtReframe);
-			const FVector& Shift = Definition->RoarEyeOffset;
-			const FVector RoarEye = HeadAnchor + Forward * Shift.X + Right * Shift.Y + FVector::UpVector * Shift.Z;
-			const FVector AimMark = FinalTransform.TransformPositionNoScale(Definition->RoarAimOffset);
-			const float Weight = FMath::SmoothStep(Start, FMath::Max(Start + .1f, WalkEnd), Elapsed);
-			Eye = FMath::Lerp(RoarBlendFrom.GetLocation(), RoarEye, Weight);
-			CollisionOrigin = FMath::Lerp(Pivot, HeadAnchor, Weight);
-			// Blend sightlines at the same subject depth. At full weight the world-space
-			// target and lens are independent of both characters' animated bones.
-			const FVector StartAim = RoarBlendFrom.GetLocation() + RoarBlendFrom.GetRotation().GetForwardVector()
-				* FVector::Dist(RoarBlendFrom.GetLocation(), AimMark);
-			Focus = FMath::Lerp(StartAim, AimMark, Weight);
-			const double Lens = FMath::RadiansToDegrees(2. * FMath::Atan(ShotAspect / 2.39
-				* FMath::Tan(FMath::DegreesToRadians(Definition->RoarShotFOV * .5))));
-			knightCinematicCamera::SetCinematicFOV(Camera->GetCineCameraComponent(), static_cast<float>(FMath::Lerp<double>(RoarBlendFromFOV, Lens, Weight)));
-			return;
+			const auto* Knight = Cast<ACharacter>(Player);
+			const auto* Mesh = Knight ? Knight->GetMesh() : nullptr;
+			const FVector Head = Mesh && Mesh->DoesSocketExist(Definition->PlayerRoarSocket)
+				? Mesh->GetSocketLocation(Definition->PlayerRoarSocket) : Player->GetPawnViewLocation();
+			LocalPlayerHeadAtReframe = Player->GetActorTransform().InverseTransformPosition(Head);
+			RoarBlendFrom = Camera->GetActorTransform();
+			RoarBlendFromFOV = Camera->GetCameraComponent()->FieldOfView;
+			bInRoarShot = true;
 		}
+		const FVector HeadAnchor = Player->GetActorTransform().TransformPosition(LocalPlayerHeadAtReframe);
+		const FVector& Shift = Definition->RoarEyeOffset;
+		const FVector RoarEye = HeadAnchor + Forward * Shift.X + Right * Shift.Y + FVector::UpVector * Shift.Z;
+		const FVector AimMark = FinalTransform.TransformPositionNoScale(Definition->RoarAimOffset);
+		const float Weight = FMath::SmoothStep(Start, FMath::Max(Start + .1f, WalkEnd), Elapsed);
+		Eye = FMath::Lerp(RoarBlendFrom.GetLocation(), RoarEye, Weight);
+		CollisionOrigin = FMath::Lerp(Pivot, HeadAnchor, Weight);
+		// Blend sightlines at the same subject depth. At full weight the world-space
+		// target and lens are independent of both characters' animated bones.
+		const FVector StartAim = RoarBlendFrom.GetLocation() + RoarBlendFrom.GetRotation().GetForwardVector()
+			* FVector::Dist(RoarBlendFrom.GetLocation(), AimMark);
+		Focus = FMath::Lerp(StartAim, AimMark, Weight);
+		const double Lens = FMath::RadiansToDegrees(2. * FMath::Atan(ShotAspect / 2.39
+			* FMath::Tan(FMath::DegreesToRadians(Definition->RoarShotFOV * .5))));
+		knightCinematicCamera::SetCinematicFOV(Camera->GetCineCameraComponent(), static_cast<float>(FMath::Lerp<double>(RoarBlendFromFOV, Lens, Weight)));
+		return;
 	}
 	const FVector Aim = ((Bounds.Origin - ShoulderEye).GetSafeNormal2D() + (Landing - ShoulderEye).GetSafeNormal2D()).GetSafeNormal2D();
 	const auto Elevation = [&](const FVector& Point, const FVector& Heading)
@@ -633,37 +559,18 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 		Desired = FMath::Lerp(Desired, Eye, TakeoffFrame);
 	}
 	FVector CollisionOrigin = Focus;
+	// FrameLanding may snapshot the outgoing shoulder shot for the roar blend.
+	if (LandingCameraDrop > 0.f)
+	{
+		Camera->AddActorWorldOffset(FVector::UpVector * LandingCameraDrop);
+		LandingCameraDrop = 0.f;
+	}
 	bool bCameraCut = false;
 	if (Definition->bUseLandingShot && Definition->Flight && ArcCoefficient > 0.)
 	{
 		bCameraCut = !bInLandingShot && FlightPathProgress >= FlightApexProgress;
 		bInLandingShot |= bCameraCut;
 		if (bInLandingShot) FrameLanding(FaceFocus, WalkEnd, Desired, CollisionOrigin);
-	}
-	float LandingPitchKick = 0.f;
-	float LandingYawKick = 0.f;
-	float LandingRoll = 0.f;
-	float LandingFovPunch = 0.f;
-	if (LandingImpactAt >= 0.f)
-	{
-		const float ImpactElapsed = Elapsed - LandingImpactAt;
-		// 카메라 Z 하강은 정의된 LandingShake/Duration의 단일 다운비트를 유지해 숄더 높이를 정확히 복귀시킨다.
-		if (Definition->LandingShake > 0.f && Definition->LandingShakeDuration > 0.f
-			&& ImpactElapsed >= 0.f && ImpactElapsed < Definition->LandingShakeDuration)
-		{
-			Desired.Z -= Definition->LandingShake * FMath::Sin(PI * ImpactElapsed / Definition->LandingShakeDuration);
-		}
-		// 포효 샷 진입 전 짧은 구간에 회전 충격(Pitch/Yaw/Roll)과 FOV 충격파 펀치를 얹어 묵직한 착지감을 강화한다.
-		constexpr float JoltDuration = 0.42f;
-		if (bInLandingShot && !bInRoarShot && ImpactElapsed >= 0.f && ImpactElapsed < JoltDuration)
-		{
-			const float T = ImpactElapsed / JoltDuration;
-			const float Decay = FMath::Pow(1.f - T, 2.2f);
-			LandingPitchKick = (-2.8f * FMath::Exp(-ImpactElapsed * 14.f)) + (1.5f * FMath::Sin(ImpactElapsed * 58.f) * Decay);
-			LandingYawKick = 1.2f * FMath::Sin(ImpactElapsed * 47.f + 1.3f) * Decay;
-			LandingRoll = 2.4f * FMath::Sin(ImpactElapsed * 41.f) * Decay;
-			LandingFovPunch = 5.0f * FMath::Exp(-ImpactElapsed * 14.f);
-		}
 	}
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(RaidIntroCamera), false, Boss.Get());
 	Query.AddIgnoredActor(this); Query.AddIgnoredActor(Camera); Query.AddIgnoredActor(PC->GetPawn());
@@ -674,7 +581,7 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 	Desired = knightCinematicCamera::ClampToSafeSpace(GetWorld(), Focus, Desired, IgnoredForFloor, 55.f, 32.f);
 	if (TakeoffFrame > 0.f && !bInLandingShot) FrameTakeoff(Desired, TakeoffFrame, DeltaSeconds);
 	const float RoarShakeTime = Elapsed - (WalkEnd + Definition->SoundDelay);
-	if (RoarShakeTime >= 0.f && !bRoarShakePlayed)
+	if (!(Definition->bUseLandingShot && Definition->Flight) && RoarShakeTime >= 0.f && !bRoarShakePlayed)
 	{
 		bRoarShakePlayed = true;
 		if (AknightPlayerCameraManager* const CameraManager = Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager))
@@ -685,10 +592,15 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 	if (!Definition->Flight && RoarShakeTime > 0.f && RoarShakeTime < .55f)
 		Desired += Facing.RotateVector(FVector(0, FMath::Sin(RoarShakeTime * 55.f), FMath::Sin(RoarShakeTime * 71.f)))
 			* Definition->RoarShake * (1.f - RoarShakeTime / .55f);
-	FRotator CamRot = (Focus - Desired).Rotation();
-	CamRot.Pitch += LandingPitchKick;
-	CamRot.Yaw += LandingYawKick;
-	CamRot.Roll += LandingRoll;
+	const FRotator CamRot = (Focus - Desired).Rotation();
+	if (bInLandingShot && !bInRoarShot && LandingImpactAt >= 0.f && Definition->LandingShakeDuration > 0.f)
+	{
+		const auto* Manager = Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager);
+		const float Strength = Manager ? Manager->GetShakeScale() : 1.f;
+		const float Recovery = FMath::SmoothStep(0.f, Definition->LandingShakeDuration, Elapsed - LandingImpactAt);
+		LandingCameraDrop = Strength * Definition->LandingShake * (1.f - Recovery);
+		Desired.Z -= LandingCameraDrop;
+	}
 	Camera->SetActorLocationAndRotation(Desired, CamRot);
 	UCineCameraComponent* const CineView = Camera->GetCineCameraComponent();
 	// The black bars open over the full viewport. Ease the horizontal lens along with them;
@@ -702,10 +614,6 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 	{
 		const float Widening = FMath::Lerp(8.f * WalkAlpha, 3.f, RoarAlpha);
 		knightCinematicCamera::SetCinematicFOV(CineView, Definition->FieldOfView + Widening);
-	}
-	if (LandingFovPunch > 0.05f)
-	{
-		knightCinematicCamera::SetCinematicFOV(CineView, CineView->FieldOfView + LandingFovPunch);
 	}
 	if (bCameraCut && PC->PlayerCameraManager)
 	{
@@ -755,14 +663,20 @@ void AknightRaidIntroDirector::BeginReturn()
 	bReturning = true; ReturnTime = 0.f;
 	const bool bMovedToEnd = !Boss->GetActorLocation().Equals(FinalTransform.GetLocation(), 1.);
 	if (LandingImpactAt < 0.f && IsValid(LandingAudio)) LandingAudio->Stop();
-	ReleaseLandingClock();
 	Boss->SetActorTransform(FinalTransform, false, nullptr, ETeleportType::TeleportPhysics);
 	if (Definition->bGroundWalk && bMovedToEnd) Pose(Definition->Idle, 0.f, true);
 	if (Definition->bUseLandingShot && Definition->Flight && bMovedToEnd)
 		Pose(Definition->Flight, Definition->Flight->GetPlayLength());
 	if (Voice) Voice->FadeOut(Definition->ReturnDuration, 0.f);
 	if (Fill) ReturnLightIntensity = Fill->Intensity;
-	if (PC.IsValid()) PC->SetViewTargetWithBlend(OriginalView.IsValid() ? OriginalView.Get() : PC->GetPawn(), Definition->ReturnDuration, VTBlend_Cubic, 0.f, true);
+	// A locked outgoing view would blend from the camera manager's last (shaken) frame.
+	const bool bLockOutgoing = LandingCameraDrop <= 0.f;
+	if (!bLockOutgoing)
+	{
+		Camera->AddActorWorldOffset(FVector::UpVector * LandingCameraDrop);
+		LandingCameraDrop = 0.f;
+	}
+	if (PC.IsValid()) PC->SetViewTargetWithBlend(OriginalView.IsValid() ? OriginalView.Get() : PC->GetPawn(), Definition->ReturnDuration, VTBlend_Cubic, 0.f, bLockOutgoing);
 }
 
 void AknightRaidIntroDirector::Skip()
@@ -779,7 +693,6 @@ void AknightRaidIntroDirector::Stop(bool bResumeCombat)
 	if (Bars) { Bars->RemoveFromParent(); Bars = nullptr; }
 	if (Voice) { Voice->Stop(); Voice = nullptr; }
 	if (IsValid(LandingAudio)) LandingAudio->Stop();
-	ReleaseLandingClock();
 	if (LandingDust.IsValid()) LandingDust->DestroyComponent();
 	if (PC.IsValid())
 	{
