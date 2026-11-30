@@ -14,6 +14,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Monster/knightMonsterBreakPiece.h"
 #include "knight.h"
 
 UknightCameraFadeHandler::UknightCameraFadeHandler()
@@ -346,6 +347,20 @@ void UknightCameraFadeHandler::UpdateMonsterCover(const TSet<AActor*>& Covering,
 		// 몬스터는 몸 전체(갑옷, 무기, 부속 메시)를 함께 흐린다.
 		TArray<UPrimitiveComponent*> Primitives;
 		Actor->GetComponents<UPrimitiveComponent>(Primitives);
+		// 떨어져 나간 조각은 별도 액터지만 스폰한 몬스터가 소유한다.
+		for (AActor* const Child : Actor->Children)
+		{
+			const AknightMonsterBreakPiece* const Piece = Cast<AknightMonsterBreakPiece>(Child);
+			if (!IsValid(Piece))
+			{
+				continue;
+			}
+			UStaticMeshComponent* const Mesh = Cast<UStaticMeshComponent>(Piece->GetRootComponent());
+			if (Mesh && Mesh->GetCustomPrimitiveDataIndexForScalarParameter(FadeParameterName) != INDEX_NONE)
+			{
+				Primitives.Add(Mesh);
+			}
+		}
 		const bool bInside = Inside.Contains(Actor);
 		for (UPrimitiveComponent* const Primitive : Primitives)
 		{
@@ -481,8 +496,14 @@ void UknightCameraFadeHandler::ApplyOpacity(UPrimitiveComponent* Component, floa
 bool UknightCameraFadeHandler::ApplyGhost(UPrimitiveComponent* Component, float Opacity)
 {
 	UStaticMeshComponent* const Mesh = Cast<UStaticMeshComponent>(Component);
-	// 몬스터에 붙은 스태틱 메시는 몸(스켈레탈)과 같이 디더로 흐린다(한 몸에 유령·디더가 섞이지 않게).
-	if (!Mesh || !GhostMaterial || Cast<ITargetableInterface>(Mesh->GetOwner()))
+	if (!Mesh || !GhostMaterial)
+	{
+		return false;
+	}
+	// 부착 메시와 카메라 디더를 지원하는 조각은 기존 머티리얼을 유지한다.
+	const AActor* const Owner = Mesh->GetOwner();
+	if (Cast<ITargetableInterface>(Owner)
+		|| (Cast<AknightMonsterBreakPiece>(Owner) && Mesh->GetCustomPrimitiveDataIndexForScalarParameter(FadeParameterName) != INDEX_NONE))
 	{
 		return false;
 	}
