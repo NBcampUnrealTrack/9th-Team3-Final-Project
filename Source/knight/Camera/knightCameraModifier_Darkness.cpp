@@ -17,6 +17,8 @@ void UknightCameraModifier_Darkness::StartDarkness(UPrimitiveComponent* Source)
 	{
 		SetCustomDepth(false);
 		bSilhouette = false;
+		RearApproachTarget = 0.f;
+		RearApproachAlpha = 0.f;
 	}
 	DarknessSource = Source;
 	bDarkness = Source != nullptr;
@@ -28,6 +30,8 @@ void UknightCameraModifier_Darkness::StopDarkness(const UPrimitiveComponent* Sou
 	{
 		bDarkness = false;
 		bSilhouette = false;
+		RearApproachTarget = 0.f;
+		RearApproachAlpha = 0.f;
 	}
 }
 
@@ -39,12 +43,13 @@ void UknightCameraModifier_Darkness::SetSilhouette(const UPrimitiveComponent* So
 	}
 }
 
-void UknightCameraModifier_Darkness::SetWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength)
+void UknightCameraModifier_Darkness::SetWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength, float RearApproachStrength)
 {
 	if (DarknessSource.Get() == Source)
 	{
 		WarningLocation = Location;
 		WarningTarget = bDarkness ? FMath::Clamp(Strength, 0.f, 1.f) : 0.f;
+		RearApproachTarget = bDarkness ? FMath::Clamp(RearApproachStrength, 0.f, 1.f) : 0.f;
 	}
 }
 
@@ -82,10 +87,12 @@ bool UknightCameraModifier_Darkness::ModifyCamera(float DeltaTime, FMinimalViewI
 	if (!bDarkness)
 	{
 		WarningTarget = 0.f;
+		RearApproachTarget = 0.f;
 		EchoTarget = 0.f;
 	}
 	EchoAlpha = FMath::FInterpConstantTo(EchoAlpha, EchoTarget, DeltaTime, 1.f / EchoFadeTime);
 	WarningAlpha = FMath::FInterpConstantTo(WarningAlpha, WarningTarget, DeltaTime, 1.f / WarningFadeTime);
+	RearApproachAlpha = FMath::FInterpConstantTo(RearApproachAlpha, RearApproachTarget, DeltaTime, 1.f / WarningFadeTime);
 	Alpha =FMath::Clamp(Alpha + DeltaTime / (bDarkness ? FadeInTime : -FadeOutTime), 0.f, 1.f);
 	SilhouetteAlpha = FMath::Clamp(SilhouetteAlpha + DeltaTime / (bSilhouette ? SilhouetteFadeTime : -SilhouetteFadeTime), 0.f, 1.f);
 	// 윤곽선이 다 사라진 뒤에 커스텀 뎁스를 끈다. 끄는 순간 윤곽선이 툭 끊기지 않게 한다.
@@ -111,6 +118,7 @@ bool UknightCameraModifier_Darkness::ModifyCamera(float DeltaTime, FMinimalViewI
 			const FVector WarningCenter = WarningLocation - InOutPOV.Location;
 			MaterialInstance->SetVectorParameterValue(TEXT("Warning"), FLinearColor(WarningCenter.X, WarningCenter.Y, WarningCenter.Z, WarningAlpha));
 			MaterialInstance->SetVectorParameterValue(TEXT("WarningColor"), FLinearColor(WarningColor.R, WarningColor.G, WarningColor.B, WarningRadius));
+			MaterialInstance->SetScalarParameterValue(TEXT("RearApproach"), RearApproachAlpha);
 			MaterialInstance->SetVectorParameterValue(TEXT("Center"), FLinearColor(Center.X, Center.Y, Center.Z, Radius));
 			MaterialInstance->SetVectorParameterValue(TEXT("CameraForward"), FLinearColor(Forward.X, Forward.Y, Forward.Z, Feather));
 			// Look.w = 화면 밖 경고(가장자리 빛) 세기.

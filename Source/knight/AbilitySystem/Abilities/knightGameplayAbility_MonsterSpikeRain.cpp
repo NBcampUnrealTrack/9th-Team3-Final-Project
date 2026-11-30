@@ -239,7 +239,9 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 
 	FknightSpikeImpact ImpactTemplate;
 	static const FName BackSpikePackage(TEXT("/Game/Knight/Creatures/Janyeol/Abilities/GA_Janyeol_BackSpike"));
-	ImpactTemplate.bPlayBackSpikeHaptic = GetClass()->GetOutermost()->GetFName() == BackSpikePackage;
+	const bool bBackSpike = GetClass()->GetOutermost()->GetFName() == BackSpikePackage;
+	ImpactTemplate.bPlayBackSpikeHaptic = bBackSpike;
+	ImpactTemplate.bBlockPawnsWhenLanded = bBackSpike;
 	ImpactTemplate.HitRadius = HitRadius;
 	ImpactTemplate.PathHeight = PathHeight;
 	ImpactTemplate.Effects = ImpactEffects;
@@ -250,7 +252,8 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 	ImpactTemplate.ImpactLayerPitch = ImpactLayerPitch;
 	ImpactTemplate.ImpactLayerVolume = ImpactLayerVolume;
 	ImpactTemplate.StuckTime = StuckTime;
-	ImpactTemplate.SinkTime = SinkTime;
+	ImpactTemplate.SinkTime = bBackSpike ? 0.f : SinkTime;
+	ImpactTemplate.FadeTime = bBackSpike ? FMath::Max(SinkTime, .45f) : 0.f;
 	ImpactTemplate.Shake = ImpactShake;
 	ImpactTemplate.ShakeInnerRadius = ShakeInnerRadius;
 	ImpactTemplate.ShakeOuterRadius = ShakeOuterRadius;
