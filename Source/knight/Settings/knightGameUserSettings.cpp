@@ -7,6 +7,8 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/App.h"
+#include "RHI.h"
 #include "Modules/ModuleManager.h"
 #include "DLSSLibrary.h"
 #include "knight.h"
@@ -68,12 +70,104 @@ bool FKnightGraphicsChoice::operator==(const FKnightGraphicsChoice& Other) const
 		&& AntiAliasing == Other.AntiAliasing && Shadows == Other.Shadows
 		&& Textures == Other.Textures && Effects == Other.Effects
 		&& PostProcess == Other.PostProcess && ViewDistance == Other.ViewDistance
+		&& FMath::IsNearlyEqual(RenderScale, Other.RenderScale)
 		&& bMotionBlur == Other.bMotionBlur && DLSSMode == Other.DLSSMode;
 }
 
 UknightGameUserSettings* UknightGameUserSettings::Get()
 {
 	return GEngine ? Cast<UknightGameUserSettings>(GEngine->GetGameUserSettings()) : nullptr;
+}
+
+void UknightGameUserSettings::LoadSettings(bool bForceReload)
+{
+	// GameEngine validates and can save defaults before the game instance or title exists.
+	if (!bHadGraphicsOnDiskAtLaunch.IsSet() && !GIsEditor && !IsRunningCommandlet() && !IsRunningDedicatedServer())
+	{
+		const FString Path = FConfigCacheIni::GetDestIniFilename(*GGameUserSettingsIni, nullptr, *FPaths::GeneratedConfigDir());
+		FConfigFile Disk;
+		Disk.Read(Path);
+		const FConfigSection* Quality = Disk.FindSection(TEXT("ScalabilityGroups"));
+		bool bSavedQuality = false;
+		if (Quality)
+		{
+			for (const auto& Entry : *Quality)
+			{
+				if (Entry.Key.ToString().StartsWith(TEXT("sg."))) { bSavedQuality = true; break; }
+			}
+		}
+		const auto HasDisplaySettings = [&Disk](const FString& Name)
+		{
+			const FConfigSection* Section = Disk.FindSection(Name);
+			return Section && (Section->Contains(TEXT("ResolutionSizeX")) || Section->Contains(TEXT("FullscreenMode"))
+				|| Section->Contains(TEXT("bUseVSync")) || Section->Contains(TEXT("bMotionBlurEnabled"))
+				|| Section->Contains(TEXT("FrameRateLimit")) || Section->Contains(TEXT("DLSSMode")));
+		};
+		bHadGraphicsOnDiskAtLaunch = bSavedQuality || HasDisplaySettings(GetClass()->GetPathName())
+			|| HasDisplaySettings(TEXT("/Script/Engine.GameUserSettings"));
+	}
+	Super::LoadSettings(bForceReload);
+	if (bHasPendingGraphics)
+	{
+		// An older unconfirmed display change did not snapshot the native render scale.
+		FString SerializedChoice;
+		if (GConfig->GetString(*GetClass()->GetPathName(), TEXT("PendingGraphics"), SerializedChoice, GGameUserSettingsIni)
+			&& !SerializedChoice.Contains(TEXT("RenderScale=")))
+		{
+			PendingGraphics.RenderScale = ScalabilityQuality.ResolutionQuality;
+		}
+	}
+}
+
+bool UknightGameUserSettings::NeedsStartupBenchmark() const
+{
+	return bHadGraphicsOnDiskAtLaunch.IsSet() && !bHadGraphicsOnDiskAtLaunch.GetValue()
+		&& !bKnightGraphicsInitialized && !bHasPendingGraphics;
+}
+
+void UknightGameUserSettings::SaveSettings()
+{
+	// The engine saves once during boot. If startup is interrupted before measurement,
+	// those temporary defaults must not look like a returning player's graphics profile.
+	if (!NeedsStartupBenchmark())
+	{
+		Super::SaveSettings();
+	}
+}
+
+void UknightGameUserSettings::ApplyStartupBenchmark()
+{
+	if (!NeedsStartupBenchmark()) return;
+
+	const double Start = FPlatformTime::Seconds();
+	bool bMeasured = false;
+	if (FApp::CanEverRender() && !GUsingNullRHI)
+	{
+		const Scalability::FQualityLevels Original = ScalabilityQuality;
+		RunHardwareBenchmark();
+		const Scalability::FQualityLevels Measured = ScalabilityQuality;
+		ScalabilityQuality = Original;
+		const auto IsScore = [](float Value) { return FMath::IsFinite(Value) && Value > 0.f; };
+		bMeasured = IsScore(GetLastCPUBenchmarkResult()) && IsScore(GetLastGPUBenchmarkResult())
+			&& Measured.CPUBenchmarkSteps.ContainsByPredicate(IsScore) && Measured.GPUBenchmarkSteps.ContainsByPredicate(IsScore)
+			&& IsScore(Measured.ResolutionQuality);
+		if (bMeasured)
+		{
+			SetAntiAliasingQuality(Measured.AntiAliasingQuality);
+			SetViewDistanceQuality(Measured.ViewDistanceQuality);
+			SetShadowQuality(Measured.ShadowQuality);
+			SetTextureQuality(Measured.TextureQuality);
+			SetVisualEffectQuality(Measured.EffectsQuality);
+			SetPostProcessingQuality(Measured.PostProcessQuality);
+			SetResolutionScaleValueEx(Measured.ResolutionQuality);
+			ApplyNonResolutionSettings();
+		}
+	}
+	const double Elapsed = FPlatformTime::Seconds() - Start;
+	const bool bSaved = ApplyPendingGraphicsAtStartup();
+	UE_LOG(Logknight, Display, TEXT("Startup graphics benchmark: measured=%d seconds=%.3f CPU=%.1f GPU=%.1f AA=%d view=%d shadows=%d textures=%d effects=%d post=%d scale=%.2f saved=%d"),
+		bMeasured, Elapsed, GetLastCPUBenchmarkResult(), GetLastGPUBenchmarkResult(), GetAntiAliasingQuality(), GetViewDistanceQuality(),
+		GetShadowQuality(), GetTextureQuality(), GetVisualEffectQuality(), GetPostProcessingQuality(), ScalabilityQuality.ResolutionQuality, bSaved);
 }
 
 void UknightGameUserSettings::SetToDefaults()
@@ -271,6 +365,11 @@ bool UknightGameUserSettings::ValidateGraphics(const FKnightGraphicsChoice& Choi
 			return false;
 		}
 	}
+	if (!FMath::IsFinite(Choice.RenderScale) || Choice.RenderScale < 0.f || Choice.RenderScale > Scalability::MaxResolutionScale)
+	{
+		Error = NSLOCTEXT("KnightSettings", "InvalidRenderScale", "렌더 스케일 값을 확인해 주세요.");
+		return false;
+	}
 	if (Choice.WindowMode == EWindowMode::WindowedFullscreen && Choice.Resolution != Display.DesktopResolution)
 	{
 		Error = NSLOCTEXT("KnightSettings", "BorderlessDesktop", "테두리 없는 창모드는 데스크톱 해상도를 사용합니다.");
@@ -324,6 +423,7 @@ FKnightGraphicsChoice UknightGameUserSettings::GetActiveGraphics() const
 	Result.Effects = GetVisualEffectQuality();
 	Result.PostProcess = GetPostProcessingQuality();
 	Result.ViewDistance = GetViewDistanceQuality();
+	Result.RenderScale = ScalabilityQuality.ResolutionQuality;
 	Result.bMotionBlur = bMotionBlurEnabled;
 	Result.DLSSMode = DLSSMode;
 	return Result;
@@ -380,6 +480,21 @@ void UknightGameUserSettings::SetGraphics(const FKnightGraphicsChoice& Choice)
 	SetVisualEffectQuality(Choice.Effects);
 	SetPostProcessingQuality(Choice.PostProcess);
 	SetViewDistanceQuality(Choice.ViewDistance);
+	if (Choice.RenderScale > 0.f)
+	{
+		SetResolutionScaleValueEx(Choice.RenderScale);
+	}
+	else
+	{
+		if (ScalabilityQuality.ResolutionQuality > 0.f)
+		{
+			// Choosing Auto while also turning DLSS off supersedes its saved native percentage.
+			if (bHasPreDLSSScreenPercentage) PreDLSSScreenPercentage = 0.f;
+			if (IConsoleVariable* Scale = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
+				Scale->Unset(ECVF_SetByScalability);
+		}
+		ScalabilityQuality.ResolutionQuality = 0.f;
+	}
 	bMotionBlurEnabled = Choice.bMotionBlur;
 	DLSSMode = Choice.DLSSMode;
 }
@@ -415,7 +530,15 @@ bool UknightGameUserSettings::ApplyPendingGraphicsAtStartup()
 		if (Desired.WindowMode == EWindowMode::WindowedFullscreen) Desired.Resolution = PendingDisplay.DesktopResolution;
 	}
 	SetGraphics(Desired);
-	ApplySettings(false);
+	// Engine init has already loaded the unconfirmed scalability CVars. ApplySettings
+	// skips these until init is complete, while SaveSettings serializes the live CVars.
+	if (bEnableScalabilitySettings && !GEngine->IsInitialized())
+	{
+		Scalability::SetQualityLevels(ScalabilityQuality);
+	}
+	// The startup window is created with command-line overrides. Use that same mode
+	// for the swap chain while retaining the restored display preferences on disk.
+	ApplySettings(true);
 	bNeedsStartupDisplayRefresh = true;
 	const FKnightGraphicsChoice Applied = GetActiveGraphics();
 	if (Applied != Desired)
@@ -585,7 +708,15 @@ void UknightGameUserSettings::ApplyDLSSRendering()
 	bDLSSRuntimeActive = false;
 	if (bHasPreDLSSScreenPercentage)
 	{
-		SetConsoleFloat(TEXT("r.ScreenPercentage"), PreDLSSScreenPercentage);
+		// Release DLSS ownership so the current (and subsequent) native scalability choice can take effect.
+		if (ScreenPercentage)
+		{
+			ScreenPercentage->Unset(ECVF_SetByGameSetting);
+			if (ScalabilityQuality.ResolutionQuality > 0.f)
+				ScreenPercentage->Set(ScalabilityQuality.ResolutionQuality, ECVF_SetByScalability);
+			else if (PreDLSSScreenPercentage > 0.f)
+				ScreenPercentage->Set(PreDLSSScreenPercentage, ECVF_SetByScalability);
+		}
 		SetConsoleInt(TEXT("r.TemporalAA.Upscaler"), PreDLSSTemporalAAUpscaler);
 		SetConsoleInt(TEXT("r.TemporalAA.Upsampling"), PreDLSSTemporalAAUpsampling);
 		if (DLSSMode == EknightDLSSMode::Off)

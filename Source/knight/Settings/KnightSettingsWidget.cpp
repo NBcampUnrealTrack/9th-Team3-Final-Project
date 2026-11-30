@@ -102,6 +102,7 @@ namespace
 		if (Key == TEXT("Quality")) return LOCTEXT("DLSSQuality", "품질");
 		if (Key == TEXT("Balanced")) return LOCTEXT("DLSSBalanced", "균형");
 		if (Key == TEXT("Performance")) return LOCTEXT("DLSSPerformance", "성능");
+		if (Key == TEXT("AutoScale")) return LOCTEXT("AutoScale", "자동");
 		for (const TPair<const TCHAR*, const TCHAR*>& Culture : GameCultures)
 		{
 			if (Key == Culture.Key) return FText::AsCultureInvariant(Culture.Value);
@@ -327,6 +328,7 @@ FString UKnightSettingsWidget::GetValue(FName Id, bool bSaved) const
 		? DLSSModeText(G.DLSSMode) : DLSSModeText(EknightDLSSMode::Off);
 	if (Id == TEXT("Preset")) return IsUniformQuality(G) ? QualityText(G.AntiAliasing) : QualityText(4);
 	if (Id == TEXT("AA")) return QualityText(G.AntiAliasing);
+	if (Id == TEXT("RenderScale")) return G.RenderScale > 0.f ? FString::SanitizeFloat(G.RenderScale, 0) + TEXT("%") : TEXT("AutoScale");
 	if (Id == TEXT("Shadows")) return QualityText(G.Shadows);
 	if (Id == TEXT("Textures")) return QualityText(G.Textures);
 	if (Id == TEXT("Effects")) return QualityText(G.Effects);
@@ -424,6 +426,11 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 				: LOCTEXT("AADesc", "물체 가장자리의 계단 현상을 줄입니다."), QualityOptions()));
 		AA.bEnabled = DraftGraphics.DLSSMode == EknightDLSSMode::Off
 			|| !UknightGameUserSettings::IsDLSSModeSupported(DraftGraphics.DLSSMode, DraftGraphics.Resolution);
+		const bool bCanSetNativeScale = AA.bEnabled;
+		TArray<FString> Scales = {TEXT("AutoScale"), TEXT("50%"), TEXT("60%"), TEXT("71%"), TEXT("80%"), TEXT("87%"), TEXT("100%")};
+		Scales.AddUnique(GetValue(TEXT("RenderScale"), false));
+		Quality.Items.Add_GetRef(Rotator(TEXT("RenderScale"), LOCTEXT("RenderScale", "렌더 스케일"),
+			LOCTEXT("RenderScaleDesc", "출력 해상도에 대한 내부 렌더 해상도입니다. DLSS를 사용하면 DLSS가 제어합니다."), Scales)).bEnabled = bCanSetNativeScale;
 		Quality.Items.Add(Rotator(TEXT("Shadows"), LOCTEXT("Shadows", "그림자"), LOCTEXT("ShadowsDesc", "그림자의 선명도와 거리입니다. 성능 영향이 큽니다."), QualityOptions()));
 		Quality.Items.Add(Rotator(TEXT("Textures"), LOCTEXT("Textures", "텍스처"), LOCTEXT("TexturesDesc", "표면 이미지의 해상도입니다. 그래픽 메모리를 씁니다."), QualityOptions()));
 		Quality.Items.Add(Rotator(TEXT("Effects"), LOCTEXT("Effects", "이펙트"), LOCTEXT("EffectsExplanation", "이펙트 품질 단계를 설정합니다."), QualityOptions()));
@@ -521,7 +528,7 @@ int32 UKnightSettingsWidget::GetDirtyCount() const
 	// GetTabSections, which queries the display modes and runs on every slider step.
 	static const FName Ids[] = {
 		TEXT("WindowMode"), TEXT("Display"), TEXT("Resolution"), TEXT("FPS"), TEXT("VSync"), TEXT("DLSS"), TEXT("AA"), TEXT("Shadows"), TEXT("Textures"),
-		TEXT("Effects"), TEXT("PostProcess"), TEXT("ViewDistance"), TEXT("MotionBlur"), TEXT("MouseSensitivity"),
+		TEXT("Effects"), TEXT("PostProcess"), TEXT("ViewDistance"), TEXT("RenderScale"), TEXT("MotionBlur"), TEXT("MouseSensitivity"),
 		TEXT("MouseAcceleration"), TEXT("Master"), TEXT("Music"), TEXT("SFX"), TEXT("Voice"), TEXT("Subtitles"), TEXT("CombatGuideTextSize"),
 		TEXT("FOV"), TEXT("Gamma"), TEXT("Brightness"), TEXT("Language") };
 	int32 Count = 0;
@@ -676,6 +683,7 @@ void UKnightSettingsWidget::OptionEdited(FName Id, const FString& Value)
 	else if (Id == TEXT("DLSS")) DraftGraphics.DLSSMode = DLSSModeFromText(Value);
 	else if (Id == TEXT("Preset")) { const int32 Q = QualityFromText(Value); if (Q < 4) ApplyPreset(Q); }
 	else if (Id == TEXT("AA")) DraftGraphics.AntiAliasing = QualityFromText(Value);
+	else if (Id == TEXT("RenderScale")) DraftGraphics.RenderScale = Value == TEXT("AutoScale") ? 0.f : FCString::Atof(*Value);
 	else if (Id == TEXT("Shadows")) DraftGraphics.Shadows = QualityFromText(Value);
 	else if (Id == TEXT("Textures")) DraftGraphics.Textures = QualityFromText(Value);
 	else if (Id == TEXT("Effects")) DraftGraphics.Effects = QualityFromText(Value);
