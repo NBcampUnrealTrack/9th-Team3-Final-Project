@@ -256,6 +256,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera|Close Framing", meta=(ClampMin=0, Units="deg/s"))
 	float MaxPitchSpeed = 90.f;
 
+	/** 요 회전 최대 각속도(도/초). 고속 근접 통과·프레임 튐에서 카메라가 180도 급회전하는 것을 막는다. 0이면 제한 없음. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera|Close Framing", meta=(ClampMin=0, Units="deg/s"))
+	float MaxYawSpeed = 320.f;
+
+	/** 비행·도약 중인 보스가 플레이어 머리 바로 위를 지나갈 때 수평 반경 안에서는 요 추적 속도를 완만히 줄여 회전 튐을 방지한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera|Close Framing", meta=(ClampMin=0, Units="cm"))
+	float OverheadYawDampRadius = 140.f;
+
 	UPROPERTY(EditDefaultsOnly, Category="Knight|LockOn|Camera", meta=(Units="cm"))
 	float LookOriginHeight = 65.f;
 

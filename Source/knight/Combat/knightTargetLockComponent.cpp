@@ -483,11 +483,14 @@ void UknightTargetLockComponent::UpdateCameraHeightCorrection(float DeltaTime)
 	const float T = FMath::Clamp((SurfaceDistance - CloseFramingDistance) / (FarDistance - CloseFramingDistance), 0.f, 1.f);
 	const float Alpha = 1.f - T * T * (3.f - 2.f * T);
 	// Retain real terrain/flying height. Lower only the excessive close-up height above the player's chest.
+	// 보스가 공중으로 높이 떠오른 상태(비행·도약)에서는 근접 하향 보정을 서서히 풀어 보스 상반신이 화면 밖으로 잘리지 않게 한다.
 	const float HeightAbovePlayer = FMath::Max(0.f, Focus.Z - GetOwner()->GetActorLocation().Z - LookOriginHeight);
-	const float Lowering = FMath::Min3(HeightAbovePlayer, Radius * CloseHeightPerRadius, MaxCloseHeightCorrection) * Alpha;
+	const float AirborneStart = FMath::Max(Radius * 1.4f, 320.f);
+	const float AirborneRelax = 1.f - FMath::SmoothStep(AirborneStart, AirborneStart + 360.f, HeightAbovePlayer);
+	const float Lowering = FMath::Min3(HeightAbovePlayer, Radius * CloseHeightPerRadius, MaxCloseHeightCorrection) * Alpha * AirborneRelax;
 	const float Blend = HeightCorrectionInterpSpeed > 0.f ? 1.f - FMath::Exp(-HeightCorrectionInterpSpeed * FMath::Max(DeltaTime, 0.f)) : 1.f;
 	CameraHeightCorrection = FMath::Lerp(CameraHeightCorrection, Lowering, Blend);
-	CloseFramingAlpha = FMath::Lerp(CloseFramingAlpha, Alpha, Blend);
+	CloseFramingAlpha = FMath::Lerp(CloseFramingAlpha, Alpha * AirborneRelax, Blend);
 }
 
 const UknightMonsterDefinition* UknightTargetLockComponent::GetTargetDefinition(const AActor* Target) const
@@ -1062,7 +1065,8 @@ void UknightTargetLockComponent::UpdateControlRotation(float DeltaTime) const
 	// Measuring from ViewLocation creates a positive feedback loop (looking down raises the boom, which looks
 	// further down into a top-view; looking up lowers the boom into the floor/water, which looks further up).
 	const FVector LookOrigin = Pawn->GetActorLocation() + FVector(0.f, 0.f, LookOriginHeight);
-	const float HorizontalDist = FMath::Max(FVector::Dist2D(TargetLocation, LookOrigin), FMath::Max(MinimumPitchDistance, 1.f));
+	const float RawHorizontalDist = FVector::Dist2D(TargetLocation, LookOrigin);
+	const float HorizontalDist = FMath::Max(RawHorizontalDist, FMath::Max(MinimumPitchDistance, 1.f));
 	const float RawPitch = FMath::RadiansToDegrees(FMath::Atan2((TargetLocation.Z - LookOrigin.Z) * PitchHeightWeight, HorizontalDist));
 	const float PitchCeiling = FMath::Lerp(MaxPitch, FMath::Clamp(CloseMaxPitch, MinPitch, MaxPitch), CloseFramingAlpha);
 
@@ -1070,14 +1074,28 @@ void UknightTargetLockComponent::UpdateControlRotation(float DeltaTime) const
 	Desired.Pitch = FMath::Clamp(FRotator::NormalizeAxis(RawPitch + PitchOffset), MinPitch, PitchCeiling);
 	Desired.Roll = 0.f;
 	const FRotator Current = Controller->GetControlRotation();
-	FRotator Smoothed = FMath::RInterpTo(Current, Desired, DeltaTime, ControlRotationInterpSpeed);
-	// Keep yaw behaviour intact. RInterpTo's speed * dt reaches 1 during a hitch;
-	// use an exponential response and an angular speed cap for lock-on pitch only.
 	const float StepTime = FMath::Max(DeltaTime, 0.f);
-	const float PitchBlend = ControlRotationInterpSpeed > 0.f ? 1.f - FMath::Exp(-ControlRotationInterpSpeed * StepTime) : 1.f;
-	float PitchStep = FMath::FindDeltaAngleDegrees(Current.Pitch, Desired.Pitch) * PitchBlend;
-	if (MaxPitchSpeed > 0.f) PitchStep = FMath::Clamp(PitchStep, -MaxPitchSpeed * StepTime, MaxPitchSpeed * StepTime);
+	const float AngleBlend = ControlRotationInterpSpeed > 0.f ? 1.f - FMath::Exp(-ControlRotationInterpSpeed * StepTime) : 1.f;
+
+	// 비행·도약 보스가 머리 바로 위를 지나갈 때 수평 거리가 0에 가까워지며 생기는 180도 급회전(짐벌 튐)을 완만히 감쇠한다.
+	const bool bDirectlyOverhead = (TargetLocation.Z - LookOrigin.Z) > 150.f && OverheadYawDampRadius > 30.f;
+	const float OverheadYawScale = bDirectlyOverhead
+		? FMath::SmoothStep(30.f, OverheadYawDampRadius, RawHorizontalDist)
+		: 1.f;
+	float YawStep = FMath::FindDeltaAngleDegrees(Current.Yaw, Desired.Yaw) * AngleBlend * OverheadYawScale;
+	if (MaxYawSpeed > 0.f)
+	{
+		YawStep = FMath::Clamp(YawStep, -MaxYawSpeed * StepTime, MaxYawSpeed * StepTime);
+	}
+	float PitchStep = FMath::FindDeltaAngleDegrees(Current.Pitch, Desired.Pitch) * AngleBlend;
+	if (MaxPitchSpeed > 0.f)
+	{
+		PitchStep = FMath::Clamp(PitchStep, -MaxPitchSpeed * StepTime, MaxPitchSpeed * StepTime);
+	}
+	FRotator Smoothed = Current;
+	Smoothed.Yaw = FRotator::NormalizeAxis(Current.Yaw + YawStep);
 	Smoothed.Pitch = FRotator::NormalizeAxis(Current.Pitch + PitchStep);
+	Smoothed.Roll = 0.f;
 	Controller->SetControlRotation(Smoothed);
 }
 

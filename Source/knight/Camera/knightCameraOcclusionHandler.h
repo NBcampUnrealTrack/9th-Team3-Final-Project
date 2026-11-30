@@ -29,6 +29,12 @@ public:
 	/** 벽에 막혀 카메라가 당겨진 만큼 넓힐 시야각(도). 카메라 컴포넌트가 모드의 시야각에 더한다. */
 	float GetCloseUpExtraFOV() const { return CloseUpExtraFOV * SmoothedCloseUp; }
 
+	/** 현재 적용 중인 피벗~카메라 거리 비율(0..1). */
+	float GetCurrentFraction() const { return CurrentFraction; }
+
+	/** 현재 부드럽게 보간된 벽 근접 비율(0..1). */
+	float GetSmoothedCloseUp() const { return SmoothedCloseUp; }
+
 protected:
 	UPROPERTY(EditAnywhere, Category="Occlusion", meta=(ClampMin=1, Units="cm"))
 	float ProbeRadius = 20.f;
@@ -39,6 +45,10 @@ protected:
 	/** Speed of easing back out after the obstruction clears. Pulling in is always instant. */
 	UPROPERTY(EditAnywhere, Category="Occlusion", meta=(ClampMin=0))
 	float RecoverySpeed = 6.f;
+
+	/** 벽·기둥에 당겨진 직후 바로 되튀지 않도록 유지하는 안정화 시간(초). 요철 벽 옆 이동 시 덜컥거림을 방지한다. */
+	UPROPERTY(EditAnywhere, Category="Occlusion", meta=(ClampMin=0, Units="s"))
+	float RecoveryHoldTime = 0.14f;
 
 	UPROPERTY(EditAnywhere, Category="Occlusion")
 	bool bIgnoreTargetableActors = true;
@@ -100,6 +110,8 @@ protected:
 private:
 	/** 0..1 fraction of the pivot-to-camera distance currently allowed. */
 	float CurrentFraction = 1.f;
+	/** 당겨진 직후 바깥 복귀를 잠시 보류해 요철 벽·기둥 근처에서의 펌핑을 막는 잔여 시간(초). */
+	float RecoveryHoldRemaining = 0.f;
 
 	/** 부드럽게 따라가는 당긴 정도(0..1, 시야각 보정용)와 지금 올린 높이(cm). */
 	float SmoothedCloseUp = 0.f;
