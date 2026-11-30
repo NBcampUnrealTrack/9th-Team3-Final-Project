@@ -348,7 +348,10 @@ void UknightGameplayAbility_Guard::PlayParryFeedback() const
 	}
 	if (ParrySlowMoDuration > 0.f && ParrySlowMoDilation < 1.f)
 	{
-		UknightTimeDilationSubsystem::RequestSlowMotion(Pawn, ParrySlowMoDilation, ParrySlowMoDuration);
+		// 패링 성공 순간이 확실히 각인되도록 선명한 슬로우모션 강도와 길이를 보장한다.
+		const float EffectiveDilation = FMath::Min(ParrySlowMoDilation, 0.14f);
+		const float EffectiveDuration = FMath::Max(ParrySlowMoDuration, 0.18f);
+		UknightTimeDilationSubsystem::RequestSlowMotion(Pawn, EffectiveDilation, EffectiveDuration);
 	}
 }
 

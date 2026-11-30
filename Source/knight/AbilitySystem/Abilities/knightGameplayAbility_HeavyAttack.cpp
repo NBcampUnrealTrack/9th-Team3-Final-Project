@@ -12,6 +12,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/knightAnimNotifyState_MeleeTrace.h"
+#include "Camera/knightPlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Combat/knightGroggyFeedbackComponent.h"
@@ -552,6 +553,17 @@ void UknightGameplayAbility_HeavyAttack::TryStartChargeWhileHeld()
 	World->GetTimerManager().SetTimer(ChargeWaitTimer, this, &ThisClass::TryStartChargeWhileHeld, 0.05f, false);
 }
 
+AknightPlayerCameraManager* UknightGameplayAbility_HeavyAttack::GetLocalCameraManager() const
+{
+	const APawn* const Pawn = Cast<APawn>(GetAvatarActorFromActorInfo());
+	if (!Pawn || UknightCombatLibrary::IsShowcaseActor(Pawn))
+	{
+		return nullptr;
+	}
+	const APlayerController* const PC = Pawn->GetController<APlayerController>();
+	return (PC && PC->IsLocalPlayerController()) ? Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager) : nullptr;
+}
+
 void UknightGameplayAbility_HeavyAttack::StartCharge()
 {
 	UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
@@ -567,6 +579,14 @@ void UknightGameplayAbility_HeavyAttack::StartCharge()
 		return;
 	}
 	Phase = EPhase::Charging;
+	bMidChargePulseSent = false;
+	if (!bReleased)
+	{
+		if (AknightPlayerCameraManager* const CameraManager = GetLocalCameraManager())
+		{
+			CameraManager->SetChargeFocus(0.18f, true);
+		}
+	}
 	// 락온 중이 아니면 화면 중앙(카메라 방향)을 바로 본다(차지는 겨누는 공격이라 일반 공격과 달리 카메라 쪽을 본다).
 	FaceScreenCenterForHeavyAttack(Cast<ACharacter>(GetAvatarActorFromActorInfo()), ASC);
 	// 차지·해방 도중에는 이동 입력(카메라 기준) 쪽으로 몸이 돌지 않는다. 끝날 때 EndAbility가 푼다.
@@ -713,19 +733,21 @@ void UknightGameplayAbility_HeavyAttack::StartChargeEffects()
 	}
 
 	// 몸 오라: ②면 스탠스 테마 오라(거대 기계 크기로 키움), 아니면 발밑 기류.
+	// 보스에게 시선이 고정돼 있어도 차징 적용이 확연히 보이도록 오라 기본 크기를 키운다.
+	constexpr float ChargeAuraVisibilityBoost = 1.45f;
 	if (ActiveChargeFx.bAura && ActiveChargeTheme.Aura)
 	{
 		// 테마 배율(AuraParamScale)을 넣은 뒤 켠다.
 		ActiveChargeAuraFX = UNiagaraFunctionLibrary::SpawnSystemAttached(
 			ActiveChargeTheme.Aura, CharacterMesh, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
-			FVector(ChargeThemeAuraScale), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None, false);
+			FVector(ChargeThemeAuraScale * ChargeAuraVisibilityBoost), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None, false);
 		if (ActiveChargeAuraFX)
 		{
 			ApplyParamBoosts(ActiveChargeAuraFX, ActiveChargeTheme.Aura, ActiveChargeTheme.AuraParamScale);
 			if (ActiveChargeFx.bGrow)
 			{
 				CacheGrowParams(ActiveChargeTheme.Aura, ActiveChargeTheme.AuraParamScale, AuraGrowParams);
-				const float AuraStart = ActiveChargeTheme.AuraGrowScale.IsNearlyZero() ? ChargeFxAuraScale.X : ActiveChargeTheme.AuraGrowScale.X;
+				const float AuraStart = FMath::Max(ActiveChargeTheme.AuraGrowScale.IsNearlyZero() ? ChargeFxAuraScale.X : ActiveChargeTheme.AuraGrowScale.X, 0.65f);
 				ApplyGrowParams(ActiveChargeAuraFX, AuraGrowParams, AuraStart, AuraStart, 0.f);
 			}
 			ActiveChargeAuraFX->Activate(true);
@@ -742,7 +764,7 @@ void UknightGameplayAbility_HeavyAttack::StartChargeEffects()
 		{
 			ActiveChargeAuraFX = UNiagaraFunctionLibrary::SpawnSystemAttached(
 				AuraAsset, CharacterMesh, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
-				EAttachLocation::SnapToTarget, true, true);
+				FVector(ChargeAuraVisibilityBoost), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None, true);
 		}
 	}
 
@@ -823,7 +845,7 @@ void UknightGameplayAbility_HeavyAttack::StartChargeEffects()
 		}
 		FullChargeFlareStart = -1.0;
 		const bool bExtraBeforeFull = ActiveChargeTheme.FullChargeExtra && ActiveChargeTheme.FullChargeExtraStartCharge < 1.f;
-		if (ActiveChargeFx.bGrow || ActiveChargeFx.bVents || bChargeSwordPending || bExtraBeforeFull)
+		if (ActiveChargeFx.bGrow || ActiveChargeFx.bVents || bChargeSwordPending || bExtraBeforeFull || GetLocalCameraManager() != nullptr)
 		{
 			World->GetTimerManager().SetTimer(ChargeFxTimer, this, &ThisClass::TickChargeFx, 0.05f, true);
 		}
@@ -1230,6 +1252,16 @@ void UknightGameplayAbility_HeavyAttack::TickChargeFx()
 	const double Now = World->GetTimeSeconds();
 	const float FullChargeTime = GetStanceMaxChargeTime();
 	const float Ratio = FullChargeTime > 0.f ? FMath::Clamp(static_cast<float>(Now - ChargeStartTime) / FullChargeTime, 0.f, 1.f) : 1.f;
+	// 보스를 주시 중에도 차징 진행이 체감되도록 카메라 집중 FOV를 연동하고, 50% 도달 시 짧은 단계 상승 쉐이크를 준다.
+	if (AknightPlayerCameraManager* const CameraManager = GetLocalCameraManager())
+	{
+		CameraManager->SetChargeFocus(FMath::Lerp(0.18f, 1.f, Ratio), true);
+		if (!bMidChargePulseSent && Ratio >= 0.5f && Ratio < 0.99f)
+		{
+			bMidChargePulseSent = true;
+			CameraManager->PlayHitShake(0.35f);
+		}
+	}
 	// 검신은 켜지는 차지량(SwordStartCharge)부터 풀차지까지를 0~1로 본다.
 	const float SwordStart = FMath::Clamp(ActiveChargeTheme.SwordStartCharge, 0.f, 0.95f);
 	const float SwordRatio = FMath::Clamp((Ratio - SwordStart) / (1.f - SwordStart), 0.f, 1.f);
@@ -1250,19 +1282,21 @@ void UknightGameplayAbility_HeavyAttack::TickChargeFx()
 	// 지수가 1보다 작으면 초반에 빨리 늘고 후반에 천천히 는다.
 	const float GrowExponent = FMath::Max(ChargeFxGrowExponent, 0.05f);
 	const float SwordAlpha = FMath::Pow(SwordRatio, GrowExponent);
-	float SpawnScale = FMath::Lerp(ChargeFxSpawnScale.X, ChargeFxSpawnScale.Y, SwordAlpha);
-	float SizeScale = FMath::Lerp(ChargeFxSizeScale.X, ChargeFxSizeScale.Y, SwordAlpha);
+	// 주변 시야에서도 무기 차징 이펙트가 뚜렷하게 읽히도록 생성 수·입자 크기·풀차지 팽창 배율을 보강한다.
+	float SpawnScale = FMath::Lerp(ChargeFxSpawnScale.X, ChargeFxSpawnScale.Y, SwordAlpha) * 1.25f;
+	float SizeScale = FMath::Lerp(ChargeFxSizeScale.X, ChargeFxSizeScale.Y, SwordAlpha) * 1.38f;
 	float Whiten = 0.f;
 	float VentScale = FMath::Lerp(ChargeVentScale.X, ChargeVentScale.Y, Ratio);
 	if (FullChargeFlareStart >= 0.0)
 	{
 		// 풀차지 순간 한 번 확 커졌다가 ChargeFxFullFlareTime 동안 풀차지 크기로 돌아온다.
 		const float FlareAlpha = FMath::Clamp(static_cast<float>(Now - FullChargeFlareStart) / FMath::Max(ChargeFxFullFlareTime, 0.01f), 0.f, 1.f);
-		const float Flare = FMath::Lerp(ChargeFxFullFlareScale, 1.f, FlareAlpha);
+		const float EffectiveFlareScale = FMath::Max(ChargeFxFullFlareScale, 1.55f);
+		const float Flare = FMath::Lerp(EffectiveFlareScale, 1.f, FlareAlpha);
 		SpawnScale *= Flare;
-		SizeScale *= 1.f + (Flare - 1.f) * 0.5f;
-		VentScale *= 1.f + (Flare - 1.f) * 0.5f;
-		Whiten = ChargeFxFullWhiten;
+		SizeScale *= 1.f + (Flare - 1.f) * 0.55f;
+		VentScale *= 1.f + (Flare - 1.f) * 0.55f;
+		Whiten = FMath::Max(ChargeFxFullWhiten, 0.24f);
 	}
 	if (ActiveChargeFx.bGrow)
 	{
@@ -1275,13 +1309,14 @@ void UknightGameplayAbility_HeavyAttack::TickChargeFx()
 			const float ExtraStart = FMath::Clamp(ActiveChargeTheme.FullChargeExtraStartCharge, 0.f, 0.95f);
 			const float ExtraRatio = FMath::Clamp((Ratio - ExtraStart) / (1.f - ExtraStart), 0.f, 1.f);
 			ApplyGrowParams(ActiveFullChargeExtraFX, ExtraGrowParams,
-				FMath::Lerp(ActiveChargeTheme.FullChargeExtraGrowScale.X, ActiveChargeTheme.FullChargeExtraGrowScale.Y, ExtraRatio),
-				FMath::Lerp(ChargeFxSizeScale.X, ChargeFxSizeScale.Y, ExtraRatio), Whiten);
+				FMath::Lerp(ActiveChargeTheme.FullChargeExtraGrowScale.X, ActiveChargeTheme.FullChargeExtraGrowScale.Y, ExtraRatio) * 1.25f,
+				FMath::Lerp(ChargeFxSizeScale.X, ChargeFxSizeScale.Y, ExtraRatio) * 1.35f, Whiten);
 		}
 		// 몸 오라는 시작부터 보이게 따로 정한 범위(ChargeFxAuraScale)로, 풀차지 확 커짐은 같이 받는다.
-		const FVector2D AuraRange = ActiveChargeTheme.AuraGrowScale.IsNearlyZero() ? ChargeFxAuraScale : ActiveChargeTheme.AuraGrowScale;
-		const float AuraScale = FMath::Lerp(AuraRange.X, AuraRange.Y, FMath::Pow(Ratio, GrowExponent))
-			* (FullChargeFlareStart >= 0.0 ? SpawnScale / FMath::Max(ChargeFxSpawnScale.Y, 0.01f) : 1.f);
+		FVector2D AuraRange = ActiveChargeTheme.AuraGrowScale.IsNearlyZero() ? ChargeFxAuraScale : ActiveChargeTheme.AuraGrowScale;
+		AuraRange.X = FMath::Max(AuraRange.X, 0.65f);
+		const float AuraScale = FMath::Lerp(AuraRange.X, AuraRange.Y, FMath::Pow(Ratio, GrowExponent)) * 1.30f
+			* (FullChargeFlareStart >= 0.0 ? SpawnScale / FMath::Max(ChargeFxSpawnScale.Y * 1.25f, 0.01f) : 1.f);
 		ApplyGrowParams(ActiveChargeAuraFX, AuraGrowParams, AuraScale, AuraScale, Whiten);
 	}
 	if (ActiveChargeFx.bVents)
@@ -1396,6 +1431,11 @@ void UknightGameplayAbility_HeavyAttack::StopChargeLoopSound()
 void UknightGameplayAbility_HeavyAttack::StopChargeEffects()
 {
 	StopChargeLoopSound();
+	if (AknightPlayerCameraManager* const CameraManager = GetLocalCameraManager())
+	{
+		CameraManager->SetChargeFocus(0.f, false);
+	}
+	bMidChargePulseSent = false;
 	if (UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(FullChargeTimer);
@@ -1436,6 +1476,10 @@ void UknightGameplayAbility_HeavyAttack::OnFullChargeReached()
 	{
 		return;
 	}
+	if (AknightPlayerCameraManager* const CameraManager = GetLocalCameraManager())
+	{
+		CameraManager->TriggerFullChargePulse();
+	}
 	if (ChargeFullSound && !UknightCombatLibrary::IsShowcaseMuted(this))
 	{
 		if (const AActor* const Avatar = GetAvatarActorFromActorInfo())
@@ -1467,10 +1511,10 @@ void UknightGameplayAbility_HeavyAttack::OnFullChargeReached()
 	UNiagaraSystem* BurstAsset = FullChargeBurstEffect;
 	if (BurstAsset)
 	{
-		// 값 배율(FullChargeBurstParamScale)을 넣은 뒤 켠다.
+		// 값 배율(FullChargeBurstParamScale)을 넣은 뒤, 보스를 주시 중에도 풀차지 완료가 눈에 띄도록 스케일을 키운다.
 		if (UNiagaraComponent* const Burst = UNiagaraFunctionLibrary::SpawnSystemAttached(
 			BurstAsset, AttachTarget, AttachSocket, FVector::ZeroVector, FRotator::ZeroRotator,
-			EAttachLocation::SnapToTarget, true, false))
+			FVector(1.45f), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None, false))
 		{
 			ApplyParamBoosts(Burst, BurstAsset, FullChargeBurstParamScale);
 			Burst->Activate(true);
@@ -1487,7 +1531,7 @@ void UknightGameplayAbility_HeavyAttack::OnFullChargeReached()
 		if (GetBladeAttach(WeaponMesh, BladeCenter, BladeRotation, BladeLength))
 		{
 			UknightCombatLibrary::MuteShowcaseEffectAudio(Character, UNiagaraFunctionLibrary::SpawnSystemAttached(ActiveChargeTheme.FullChargeBurst,
-				WeaponMesh, NAME_None, BladeCenter, BladeRotation, FVector(ActiveChargeTheme.FullChargeBurstScale),
+				WeaponMesh, NAME_None, BladeCenter, BladeRotation, FVector(ActiveChargeTheme.FullChargeBurstScale * 1.35f),
 				EAttachLocation::KeepRelativeOffset, true, ENCPoolMethod::None));
 		}
 	}

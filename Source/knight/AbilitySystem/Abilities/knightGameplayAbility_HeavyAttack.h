@@ -787,6 +787,10 @@ private:
 	bool bReleaseHitFxSpawned = false;
 	/** 검신 이펙트가 테마의 SwordStartCharge를 기다리는 중인지. */
 	bool bChargeSwordPending = false;
+	/** 차지 50% 도달 중간 펄스 쉐이크를 이미 재생했는지. */
+	bool bMidChargePulseSent = false;
+
+	class AknightPlayerCameraManager* GetLocalCameraManager() const;
 
 	UPROPERTY(Transient)
 	FknightChargeFxTheme ActiveChargeTheme;
