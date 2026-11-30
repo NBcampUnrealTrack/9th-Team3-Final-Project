@@ -36,6 +36,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void UpdateCamera(float DeltaTime) override;
+	virtual void SetCameraCachePOV(const FMinimalViewInfo& InPOV) override;
 
 	/** Applies the player's CameraShakeScale setting to every shake. */
 	virtual UCameraShakeBase* StartCameraShake(TSubclassOf<UCameraShakeBase> ShakeClass, const FAddCameraShakeParams& Params) override;
