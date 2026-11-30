@@ -255,6 +255,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView", ClampMin=0.05, Units="s"))
 	float CircleFlapInterval = 0.5f;
 
+	/** 등 뒤로 돌아오는 후속 찌르기가 조준을 고정할 때 몸통에서 한 번 재생한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView"))
+	TObjectPtr<USoundBase> RearApproachSound;
+
 	/**
 	 * 어둠이 덮여 있는 동안 타깃 둘레 아무 곳에서나 되풀이해 트는 초음파 소리. 여러 개가 겹쳐 사방에서 들리므로 소리만으로는
 	 * 몬스터 위치를 알 수 없다(위치 단서는 CircleFlapSound). 비우면 틀지 않는다.
@@ -319,7 +323,7 @@ private:
 	void SetCollapsed(bool bOn);
 	void SetSilhouette(bool bOn);
 	/** 어둠 속 몬스터 몸에 Strength만큼 검붉은 빛무리를 띄운다. */
-	void SetWarning(float Strength);
+	void SetWarning(float Strength, float RearApproachStrength = 0.f);
 	void SetGettingUp(bool bOn);
 	void UpdateCircle(AknightMonsterCharacterBase& Monster, const AActor& Target, float HoldTime);
 	/** 어둠이 덮인 동안 DarkEchoInterval마다 타깃 둘레 아무 곳에 초음파를 하나 튼다. */
@@ -341,6 +345,7 @@ private:
 	/** 지금(Strike) 또는 다음(Roar·Turn) 찌르기 번호. */
 	int32 StrikeIndex = 0;
 	FknightMonsterGlideStrike CurrentStrike;
+	bool bRearApproachSoundPlayed = false;
 	bool bLandingCueLocked = false;
 	/** 시작 거리가 짧아 찌르기 전 접근 속도의 하한을 풀어 둔 상태. */
 	bool bShortApproach = false;

@@ -8,6 +8,7 @@
 #include "Misc/PackageName.h"
 #include "NiagaraDecalRendererProperties.h"
 #include "NiagaraMeshRendererProperties.h"
+#include "NiagaraParameterStore.h"
 #include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "Stateless/Modules/NiagaraStatelessModule_AccelerationForce.h"
@@ -2889,6 +2890,60 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildSonicWaveSystem(const FString& Pac
 		}
 		Emitter->PostEditChange();
 	}
+	return Finish(System, false);
+}
+
+UNiagaraSystem* UknightMonsterFXBuilder::BuildResonanceSurface(const FString& PackagePath, UStaticMesh* Mesh, UMaterialInterface* Material,
+	float HalfExtent, float Lifetime)
+{
+	using namespace knightMonsterFX;
+	if (!Mesh || !Material || HalfExtent <= 0.f || Lifetime <= 0.f)
+	{
+		return nullptr;
+	}
+	const FVector MeshExtent = Mesh->GetBounds().BoxExtent;
+	if (MeshExtent.X <= UE_SMALL_NUMBER || MeshExtent.Y <= UE_SMALL_NUMBER)
+	{
+		return nullptr;
+	}
+	FSpriteLayer Layer;
+	Layer.Name = TEXT("Surface");
+	Layer.Material = Material;
+	Layer.Life = FVector2f(Lifetime);
+	const FVector Extent(HalfExtent, HalfExtent, 100.f);
+	UNiagaraSystem* const System = BuildLayeredSystem(PackagePath, MakeArrayView(&Layer, 1), 0.f, 1.f, -Extent, Extent);
+	if (!System)
+	{
+		return nullptr;
+	}
+	UNiagaraStatelessEmitter* const Emitter = System->GetEmitterHandle(0).GetStatelessEmitter();
+	UNiagaraStatelessModule_InitializeParticle* const Init = Emitter ? Get<UNiagaraStatelessModule_InitializeParticle>(*Emitter) : nullptr;
+	if (!Init || Emitter->GetNumSpawnInfos() == 0)
+	{
+		return nullptr;
+	}
+	EnableOnly(*Emitter, {UNiagaraStatelessModule_InitializeParticle::StaticClass()});
+	SetBurst(*Emitter, 1, 1, Lifetime);
+	Init->MeshScaleDistribution.InitConstant(FVector3f(HalfExtent / MeshExtent.X, HalfExtent / MeshExtent.Y, 1.f));
+	SetMeshRenderer(*Emitter, Mesh, Material);
+	auto& Renderer = *CastChecked<UNiagaraMeshRendererProperties>(Emitter->GetRenderers()[0]);
+	Renderer.MaterialParameters.AttributeBindings.Reset();
+	auto Bind = [&](FNiagaraVariable& Parameter, FName MaterialParameter)
+	{
+		System->GetExposedParameters().AddParameter(Parameter);
+		System->GetExposedParameters().SetParameterData(Parameter.GetData(), Parameter);
+		FNiagaraMaterialAttributeBinding& Binding = Renderer.MaterialParameters.AttributeBindings.AddDefaulted_GetRef();
+		Binding.MaterialParameterName = MaterialParameter;
+		Binding.NiagaraVariable = Parameter;
+		Binding.CacheValues(Emitter);
+	};
+	FNiagaraVariable Radius(FNiagaraTypeDefinition::GetFloatDef(), TEXT("User.Radius"));
+	Radius.SetValue(0.f);
+	Bind(Radius, TEXT("Radius"));
+	FNiagaraVariable Direction(FNiagaraTypeDefinition::GetColorDef(), TEXT("User.Direction"));
+	Direction.SetValue(FLinearColor(1.f, 0.f, 0.f, 0.f));
+	Bind(Direction, TEXT("Direction"));
+	Emitter->PostEditChange();
 	return Finish(System, false);
 }
 

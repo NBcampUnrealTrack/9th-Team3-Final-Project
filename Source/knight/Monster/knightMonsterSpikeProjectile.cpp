@@ -3,10 +3,13 @@
 #include "Combat/KnightHapticsBridge.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Components/AudioComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Kismet/GameplayStatics.h"
 #include "KnightCombatHaptics.h"
@@ -50,6 +53,17 @@ AknightMonsterSpikeProjectile::AknightMonsterSpikeProjectile()
 	Trail = knightMonsterSpike::CreateHalf(*this, Root, TEXT("Trail"));
 	Trail->SetCastShadow(false);
 	Trail->SetVisibility(false);
+	PawnBlocker = CreateDefaultSubobject<UCapsuleComponent>(TEXT("LandedPawnBlocker"));
+	PawnBlocker->SetupAttachment(Root);
+	PawnBlocker->SetRelativeRotation(FRotator(90.f, 0.f, 0.f));
+	PawnBlocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	PawnBlocker->SetCollisionObjectType(ECC_WorldDynamic);
+	PawnBlocker->SetCollisionResponseToAllChannels(ECR_Ignore);
+	PawnBlocker->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+	PawnBlocker->SetGenerateOverlapEvents(false);
+	PawnBlocker->SetCanEverAffectNavigation(false);
+	PawnBlocker->CanCharacterStepUpOn = ECB_No;
+	PawnBlocker->SetWalkableSlopeOverride(FWalkableSlopeOverride(WalkableSlope_Unwalkable, 0.f));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cone(TEXT("/Engine/BasicShapes/Cone.Cone"));
 	TrailCone = Cone.Object;
 	SetActorEnableCollision(false);
@@ -71,6 +85,8 @@ void AknightMonsterSpikeProjectile::SetLook(const FknightSpikeLook& Look)
 	const float BaseOffset = -Bounds.Min.Z * Look.Scale.Z;
 	// 액터 원점(밑면)에서 끝까지. 꽂힌 가시가 가라앉을 깊이로 쓴다.
 	SpikeLength = (Bounds.Max.Z - Bounds.Min.Z) * Look.Scale.Z;
+	const FVector ScaledExtent = Bounds.GetExtent() * Look.Scale.GetAbs();
+	SpikeBlockRadius = FMath::Max(ScaledExtent.X, ScaledExtent.Y) * .75f;
 	const TPair<UStaticMeshComponent*, float> Halves[] = { { FrontHalf, 1.f }, { BackHalf, -1.f } };
 	for (const TPair<UStaticMeshComponent*, float>& Half : Halves)
 	{
@@ -275,13 +291,124 @@ void AknightMonsterSpikeProjectile::TickStuck(float DeltaSeconds)
 	{
 		StuckFire->Deactivate();
 	}
-	if (Impact.SinkTime > 0.f)
+	const float FadeTime = FMath::Min(Impact.FadeTime, Stuck);
+	if (FadeTime > 0.f && Elapsed > Stuck - FadeTime)
+	{
+		const float Fade = FMath::SmoothStep(0.f, 1.f, (Elapsed - (Stuck - FadeTime)) / FadeTime);
+		for (UMaterialInstanceDynamic* const Material : HeatMaterials)
+		{
+			Material->SetScalarParameterValue(TEXT("Fade"), Fade);
+		}
+		if (PawnBlocker->IsCollisionEnabled())
+		{
+			if (Fade < .95f)
+			{
+				SetPawnBlockerSize(1.f - Fade);
+			}
+			else
+			{
+				PawnBlocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				ClearPawnPassThrough();
+			}
+		}
+	}
+	else if (Impact.SinkTime > 0.f)
 	{
 		const float SinkStart = Stuck - Impact.SinkTime;
 		const float Sink = FMath::Clamp((Elapsed - SinkStart) / Impact.SinkTime, 0.f, 1.f);
 		// 박힌 방향 그대로 땅속으로 밀어 넣는다.
 		SetActorLocation(StuckLocation + FallRotation.GetForwardVector() * SpikeLength * FMath::InterpEaseIn(0.f, 1.f, Sink, 2.f));
 	}
+	if (!PassThroughCapsules.IsEmpty())
+	{
+		RefreshPawnPassThrough();
+	}
+}
+
+void AknightMonsterSpikeProjectile::EnablePawnBlocker()
+{
+	if (!Impact.bBlockPawnsWhenLanded || !Impact.bHasLandingSurface || SpikeLength <= 0.f || SpikeBlockRadius <= 0.f)
+	{
+		return;
+	}
+	SetPawnBlockerSize(1.f);
+	TArray<FOverlapResult> Overlaps;
+	FindOverlappingPawns(Overlaps);
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		const ACharacter* const Character = Cast<ACharacter>(Overlap.GetActor());
+		UCapsuleComponent* const Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
+		if (Capsule && Overlap.GetComponent() == Capsule)
+		{
+			Capsule->IgnoreActorWhenMoving(this, true);
+			PassThroughCapsules.AddUnique(Capsule);
+		}
+	}
+	PawnBlocker->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	SetActorEnableCollision(true);
+}
+
+void AknightMonsterSpikeProjectile::SetPawnBlockerSize(float VisibleFraction)
+{
+	const float HalfLength = SpikeLength * VisibleFraction * .5f;
+	const float Radius = FMath::Min(SpikeBlockRadius * VisibleFraction, HalfLength);
+	PawnBlocker->SetCapsuleSize(Radius, HalfLength, false);
+	PawnBlocker->SetRelativeLocation(FVector(-HalfLength, 0.f, 0.f));
+}
+
+void AknightMonsterSpikeProjectile::FindOverlappingPawns(TArray<FOverlapResult>& Overlaps) const
+{
+	float Radius, HalfHeight;
+	PawnBlocker->GetScaledCapsuleSize(Radius, HalfHeight);
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(knightSpikePawnExit), false, this);
+	GetWorld()->OverlapMultiByObjectType(Overlaps, PawnBlocker->GetComponentLocation(), PawnBlocker->GetComponentQuat(),
+		FCollisionObjectQueryParams(ECC_Pawn), FCollisionShape::MakeCapsule(Radius, HalfHeight), Params);
+}
+
+void AknightMonsterSpikeProjectile::RefreshPawnPassThrough()
+{
+	TArray<FOverlapResult> Overlaps;
+	FindOverlappingPawns(Overlaps);
+	PassThroughCapsules.RemoveAll([this, &Overlaps](const TWeakObjectPtr<UCapsuleComponent>& Entry)
+	{
+		UCapsuleComponent* const Capsule = Entry.Get();
+		if (!Capsule)
+		{
+			return true;
+		}
+		if (Overlaps.ContainsByPredicate([Capsule](const FOverlapResult& Overlap) { return Overlap.GetComponent() == Capsule; }))
+		{
+			return false;
+		}
+		Capsule->IgnoreActorWhenMoving(this, false);
+		return true;
+	});
+}
+
+void AknightMonsterSpikeProjectile::ClearPawnPassThrough()
+{
+	for (const TWeakObjectPtr<UCapsuleComponent>& Entry : PassThroughCapsules)
+	{
+		if (UCapsuleComponent* const Capsule = Entry.Get())
+		{
+			Capsule->IgnoreActorWhenMoving(this, false);
+		}
+	}
+	PassThroughCapsules.Reset();
+}
+
+void AknightMonsterSpikeProjectile::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	ClearPawnPassThrough();
+	Super::EndPlay(EndPlayReason);
+}
+
+bool AknightMonsterSpikeProjectile::BlocksCharacter(const ACharacter& Character) const
+{
+	return PawnBlocker->IsCollisionEnabled() && !PassThroughCapsules.ContainsByPredicate([&Character](const TWeakObjectPtr<UCapsuleComponent>& Entry)
+	{
+		return Entry.Get() == Character.GetCapsuleComponent();
+	});
 }
 
 void AknightMonsterSpikeProjectile::Land()
@@ -299,6 +426,7 @@ void AknightMonsterSpikeProjectile::Land()
 	SetActorRotation(FallRotation);
 	StuckLocation = Impact.Landing;
 	SetLifeSpan(FMath::Max(Impact.StuckTime, 0.01f));
+	EnablePawnBlocker();
 	// 표면 불길: 땅 위로 솟은 뒤쪽 절반(-X)의 가운데에, 위가 +Z인 채로 붙인다.
 	if (StuckEffect)
 	{

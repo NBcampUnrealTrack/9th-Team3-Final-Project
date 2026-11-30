@@ -372,7 +372,6 @@ void AknightRaidIntroDirector::CheckLandingContact(float TravelTime)
 
 	LandingImpactAt = Elapsed;
 	if (IsValid(LandingAudio)) LandingAudio->SetPaused(false);
-	UKnightHapticsBridge::PlayMonsterRoar(Boss.Get());
 	if (bHasFloor && Definition->LandingDust)
 	{
 		const FRotator SurfaceRotation = FRotationMatrix::MakeFromZX(Floor.ImpactNormal, Boss->GetActorForwardVector()).Rotator();

@@ -53,6 +53,12 @@ public:
 	/** 몬스터 날갯짓 역풍 카메라 반응(ImpactSettings.MonsterWindBlast). Strength 0~1, Direction은 몬스터에서 플레이어 쪽. */
 	void PlayMonsterWindBlast(float Strength, const FVector& Direction);
 
+	/** 무기 차징 진행도(0~1)에 맞춘 집중 FOV 수축·비네트 강조를 켜거나 해제한다. */
+	void SetChargeFocus(float ChargeRatio, bool bCharging);
+
+	/** 무기 풀차지 도달 순간 짧은 카메라 펄스·쉐이크·가장자리 강조를 재생한다. */
+	void TriggerFullChargePulse();
+
 	/** Starts the roar screen ripple from Source (a monster mesh) at Socket. See UknightCameraModifier_RoarShockwave. */
 	void StartRoarShockwave(USceneComponent* Source, FName Socket);
 
@@ -68,7 +74,7 @@ public:
 	/** 어둠 속에서 Source의 윤곽선을 보이거나 숨긴다. */
 	void SetDarknessSilhouette(const UPrimitiveComponent* Source, bool bVisible);
 	/** 어둠 속 Location에 검붉은 빛무리를 Strength만큼 띄운다(날아드는 몬스터 경고). */
-	void SetDarknessWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength);
+	void SetDarknessWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength, float RearApproachStrength);
 	/** 어둠 속에서 Origin을 중심으로 퍼지는 음파 고리 자리만 드러낸다(잔향 공명). Strength 0이면 끈다. */
 	void SetDarknessEcho(const UPrimitiveComponent* Source, const FVector& Origin, float Radius, float Strength, const FLinearColor& Tint);
 
@@ -239,4 +245,11 @@ private:
 	float GetKnockdownZoomDegrees(double Now) const;
 	bool bKnockdownZoomReturning = false;
 	float GetKnockdownZoomWeight(double Now) const;
+
+	// 무기 차징 집중 FOV 수축 및 패링·풀차지 순간 가장자리 강조 상태.
+	float ChargeFocusTarget = 0.f;
+	float ChargeFocusCurrent = 0.f;
+	bool bChargeFocusActive = false;
+	double ParryAccentStartTime = -1.0;
+	double FullChargeAccentStartTime = -1.0;
 };
