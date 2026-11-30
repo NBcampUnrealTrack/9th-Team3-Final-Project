@@ -952,7 +952,7 @@ bool AknightMonsterCrystal::UpdateThrow(float DeltaSeconds)
 		break;
 	}
 	case EThrowPhase::Flying:
-		if (CollapseBlocksLeft == 0)
+		if (CollapseBlocksLeft == INDEX_NONE)
 		{
 			// 출발 가속: 처음엔 (1 + LaunchBoost)배로 튀어 나갔다가 제 속도로 가라앉는다(지나온 거리 = 속도를 적분한 값).
 			const float Tau = FMath::Max(Impact.LaunchBoostTime, 0.01f);
@@ -1282,7 +1282,7 @@ void AknightMonsterCrystal::Land()
 	ThrowPhase = EThrowPhase::None;
 	if (LandingHaptic != EKnightHapticEvent::Count)
 	{
-		UKnightHapticsBridge::PlayWorldEvent(Thrower.Get(), LandingHaptic);
+		UKnightHapticsBridge::PlayRockLanding(Thrower.Get(), LandingHaptic, ThrowTarget);
 	}
 	StopThrowAudio();
 	if (FlightAttachedComponent)
