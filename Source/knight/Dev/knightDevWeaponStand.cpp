@@ -86,7 +86,7 @@ void AknightDevWeaponStand::RefreshDisplay()
 	}
 
 	// 스켈레탈 메시가 있으면 그것(장착할 때와 같은 우선순위), 없으면 스태틱 메시.
-	FBoxSphereBounds Bounds;
+	FBoxSphereBounds Bounds(ForceInit);
 	USceneComponent* Shown = nullptr;
 	bool bStaticShown = false;
 	if (USkeletalMesh* const Skeletal = Part->Mesh.LoadSynchronous())
