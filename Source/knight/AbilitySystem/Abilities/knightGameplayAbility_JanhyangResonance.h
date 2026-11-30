@@ -114,6 +114,12 @@ private:
 	/** 음파 고리. 매 틱 반경을 WaveRadiusParameter로 넘긴다. 바닥 높이 원점에 놓는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
 	FknightResonanceEffect WaveEffect;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FknightResonanceEffect OutwardWaveEffect;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FknightResonanceEffect EchoWaveEffect;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FknightResonanceEffect WallWarningEffect;
 	/** WaveEffect에 넘기는 반경(cm) 파라미터 이름. 효과가 이 이름을 쓰지 않으면 처음 크기로 남는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
 	FName WaveRadiusParameter = TEXT("User.Radius");
@@ -179,13 +185,13 @@ private:
 	FBox Arena{ForceInit};
 	float WaveReach = 0.f;
 	float StageTime = 0.f;
-	float WingRate = 1.f;
 	double LastTime = 0.;
 	TSet<TWeakObjectPtr<APawn>> Contacts;
 	TMap<TWeakObjectPtr<APawn>, float> PreviousOffsets;
 
 	TSharedPtr<FStreamableHandle> Preload;
 	TWeakObjectPtr<UNiagaraComponent> Wave;
+	TWeakObjectPtr<UNiagaraComponent> WallWarning;
 	TWeakObjectPtr<UNiagaraComponent> Charge;
 	/** 이 어빌리티가 켠 효과와 소리. 끝날 때 남은 것을 모두 끈다. */
 	TArray<TWeakObjectPtr<UNiagaraComponent>> Effects;

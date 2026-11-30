@@ -31,8 +31,32 @@
 namespace
 {
 	constexpr float WingImpact = .53f; // Low point of wing_ray1_04_L in the 1.25s combat idle.
-	constexpr float WaveSpeed = 2000.f;
+	constexpr float MaxWingSyncDelay = .10f;
+	constexpr float OutwardSpeed = 4000.f;
+	constexpr float EchoSpeed = 5000.f;
+	constexpr float WallWarningTime = .85f;
 	constexpr float RoarImpact = .75f; // Shockwave notify in AM_Janhyang_Roar.
+	const FVector WaveSurfaceLift(0.f, 0.f, 95.f);
+	const FName WaveDirectionParameter(TEXT("User.Direction"));
+
+	FLinearColor SurfaceDirection(const FVector& Direction)
+	{
+		return FLinearColor(Direction.X, Direction.Y, 0.f);
+	}
+
+	struct FResonancePulse
+	{
+		float WindupRate;
+		float FollowThroughRate;
+		bool bEcho;
+	};
+
+	// Two phrases: an opening beat, a quicker beat with an echo, then an accented beat with an echo.
+	constexpr FResonancePulse Pulses[] =
+	{
+		{1.00f, 1.18f, false}, {1.28f, 1.50f, true}, {1.12f, 1.00f, true},
+		{1.18f, 1.25f, false}, {1.42f, 1.60f, true}, {1.16f, .95f, true},
+	};
 }
 
 UknightGameplayAbility_JanhyangResonance::UknightGameplayAbility_JanhyangResonance(const FObjectInitializer& Initializer)
@@ -50,6 +74,9 @@ UknightGameplayAbility_JanhyangResonance::UknightGameplayAbility_JanhyangResonan
 
 	WaveEffect.System = FSoftObjectPath(TEXT("/Game/External/__AoeVFX/NS/NS_AOE_LightningHoop.NS_AOE_LightningHoop"));
 	WaveEffect.OnlyEmitters = {TEXT("Hoop")};
+	OutwardWaveEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/FinalResonance/NS_ResonanceOutward.NS_ResonanceOutward"));
+	EchoWaveEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/FinalResonance/NS_ResonanceEcho.NS_ResonanceEcho"));
+	WallWarningEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/FinalResonance/NS_ResonanceWallWarning.NS_ResonanceWallWarning"));
 	WingbeatEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicBurst.NS_Janhyang_SonicBurst"));
 	ChargeEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicBreathCharge_Resonance.NS_Janhyang_SonicBreathCharge_Resonance"));
 	WaveHitEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicHit.NS_Janhyang_SonicHit"));
@@ -68,7 +95,8 @@ void UknightGameplayAbility_JanhyangResonance::OnGiveAbility(const FGameplayAbil
 {
 	Super::OnGiveAbility(ActorInfo, Spec);
 	TArray<FSoftObjectPath> Paths;
-	for (const FknightResonanceEffect* Effect : {&WaveEffect, &WingbeatEffect, &ChargeEffect, &WaveHitEffect, &ReflectEffect, &ReflectImpactEffect, &LandEffect})
+	for (const FknightResonanceEffect* Effect : {&WaveEffect, &OutwardWaveEffect, &EchoWaveEffect, &WallWarningEffect,
+		&WingbeatEffect, &ChargeEffect, &WaveHitEffect, &ReflectEffect, &ReflectImpactEffect, &LandEffect})
 	{
 		if (!Effect->System.IsNull()) Paths.AddUnique(Effect->System.ToSoftObjectPath());
 	}
@@ -156,14 +184,18 @@ void UknightGameplayAbility_JanhyangResonance::PlayMotion(UAnimSequence* Sequenc
 
 void UknightGameplayAbility_JanhyangResonance::PrepareWingbeat()
 {
-	++WaveNumber;
-	WingRate = WaveNumber == 2 ? .85f : (WaveNumber == 3 ? 1.1f : 1.f);
-	PlayMotion(WingMotion.LoadSynchronous(), WingRate);
+	const FResonancePulse& Pulse = Pulses[WaveNumber++];
+	PlayMotion(WingMotion.LoadSynchronous(), Pulse.WindupRate);
 	SetStage(EknightResonanceStage::Wingbeat);
 }
 
 void UknightGameplayAbility_JanhyangResonance::BeginWave(bool bEcho)
 {
+	if (UNiagaraComponent* const Warning = WallWarning.Get())
+	{
+		Warning->DeactivateImmediate();
+	}
+	WallWarning.Reset();
 	if (!bEcho)
 	{
 		const APlayerController* PC = GetWorld()->GetFirstPlayerController();
@@ -200,11 +232,25 @@ void UknightGameplayAbility_JanhyangResonance::BeginWave(bool bEcho)
 	if (!bEcho)
 	{
 		// 날갯짓 박이 곧 음파가 나가는 순간이다.
+		if (UAnimInstance* const Anim = Boss->GetMesh()->GetAnimInstance(); Anim && PlayingMontage)
+		{
+			Anim->Montage_SetPlayRate(PlayingMontage, Pulses[WaveNumber - 1].FollowThroughRate);
+		}
 		SpawnEffect(WingbeatEffect, Boss->GetActorLocation(), Boss->GetActorRotation());
 		PlaySoundAttached(WingbeatSound.Get());
 	}
-	PlaySound((bEcho ? EchoSound : WaveSound).Get(), GroundAt(WaveOrigin));
-	Wave = SpawnEffect(WaveEffect, GroundAt(WaveOrigin));
+	const FVector GroundOrigin = GroundAt(WaveOrigin);
+	PlaySound((bEcho ? EchoSound : WaveSound).Get(), GroundOrigin);
+	const FknightResonanceEffect& DedicatedEffect = bEcho ? EchoWaveEffect : OutwardWaveEffect;
+	Wave = SpawnEffect(DedicatedEffect, GroundOrigin + WaveSurfaceLift);
+	if (!Wave.IsValid())
+	{
+		Wave = SpawnEffect(WaveEffect, GroundOrigin);
+	}
+	else if (bEcho)
+	{
+		Wave->SetVariableLinearColor(WaveDirectionParameter, SurfaceDirection((Center - WallPoint).GetSafeNormal2D()));
+	}
 	SetStage(bEcho ? EknightResonanceStage::Echo : EknightResonanceStage::Outward);
 }
 
@@ -231,7 +277,8 @@ EknightHitOutcome UknightGameplayAbility_JanhyangResonance::HitPlayer(APawn& Pla
 void UknightGameplayAbility_JanhyangResonance::AdvanceWave(float Delta)
 {
 	const float Before = WaveRadius;
-	WaveRadius = FMath::Min(WaveReach, Before + WaveSpeed * Delta);
+	const bool bEcho = Stage == EknightResonanceStage::Echo;
+	WaveRadius = FMath::Min(WaveReach, Before + (bEcho ? EchoSpeed : OutwardSpeed) * Delta);
 #if ENABLE_DRAW_DEBUG
 	if (knightMonsterDebug::ShouldDrawAttacks())
 	{
@@ -266,13 +313,18 @@ void UknightGameplayAbility_JanhyangResonance::AdvanceWave(float Delta)
 	}
 	if (WaveRadius < WaveReach) return;
 	ReleaseWaveEffect();
-	if (Stage == EknightResonanceStage::Outward && WaveNumber >= 2)
+	if (!bEcho && Pulses[WaveNumber - 1].bEcho)
 	{
 		SetStage(EknightResonanceStage::WallWarning);
 		// 반사파가 오기 전에 벽 쪽(대개 플레이어 등 뒤)에서 먼저 소리가 난다.
 		PlaySound(WallWarningSound.Get(), WallPoint);
+		WallWarning = SpawnEffect(WallWarningEffect, GroundAt(WallPoint) + WaveSurfaceLift);
+		if (UNiagaraComponent* const Warning = WallWarning.Get())
+		{
+			Warning->SetVariableLinearColor(WaveDirectionParameter, SurfaceDirection((Center - WallPoint).GetSafeNormal2D()));
+		}
 	}
-	else if (WaveNumber < 3) PrepareWingbeat();
+	else if (WaveNumber < UE_ARRAY_COUNT(Pulses)) PrepareWingbeat();
 	else BeginGrandResonance();
 }
 
@@ -323,14 +375,22 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 		break;
 	}
 	case EknightResonanceStage::Wingbeat:
-		if (StageTime * WingRate >= WingImpact) BeginWave(false);
+	{
+		const UAnimInstance* const Anim = Boss->GetMesh()->GetAnimInstance();
+		const float ExpectedMotionTime = StageTime * Pulses[WaveNumber - 1].WindupRate;
+		const float MotionTime = Anim && PlayingMontage && Anim->Montage_IsPlaying(PlayingMontage)
+			? Anim->Montage_GetPosition(PlayingMontage)
+			: ExpectedMotionTime;
+		// Keep gameplay moving when an off-screen or server mesh does not advance the montage.
+		if (MotionTime >= WingImpact || ExpectedMotionTime >= WingImpact + MaxWingSyncDelay) BeginWave(false);
 		break;
+	}
 	case EknightResonanceStage::Outward:
 	case EknightResonanceStage::Echo:
 		AdvanceWave(Delta);
 		break;
 	case EknightResonanceStage::WallWarning:
-		if (StageTime >= .85f) BeginWave(true);
+		if (StageTime >= WallWarningTime) BeginWave(true);
 		break;
 	case EknightResonanceStage::GrandResonance:
 	{
@@ -446,14 +506,16 @@ void UknightGameplayAbility_JanhyangResonance::UpdateEcho()
 {
 	if (!bDarknessOn || !Boss.IsValid()) return;
 	const bool bWave = Stage == EknightResonanceStage::Outward || Stage == EknightResonanceStage::Echo;
-	const FVector Origin = GroundAt(WaveOrigin);
-	const float Radius = WaveRadius;
-	const FLinearColor Tint = Stage == EknightResonanceStage::Echo ? EchoTint : OutwardTint;
+	// 암전에서 벽 예고만 보이도록 발원점의 작은 영역을 미리 드러낸다.
+	const bool bWallCue = Stage == EknightResonanceStage::WallWarning && WallWarning.IsValid();
+	const FVector Origin = GroundAt(bWallCue ? WallPoint : WaveOrigin);
+	const float Radius = bWallCue ? 700.f : WaveRadius;
+	const FLinearColor Tint = bWallCue || Stage == EknightResonanceStage::Echo ? EchoTint : OutwardTint;
+	const float Strength = bWallCue ? 0.75f : (bWave ? 1.f : 0.f);
 	UPrimitiveComponent* const Mesh = Boss->GetMesh();
 	AknightPlayerCameraManager::ForEachLocalCamera(Boss.Get(), [&](AknightPlayerCameraManager& Camera)
 	{
-		// 음파가 없는 단계에서도 마지막 고리 자리를 넘겨, 세기만 줄어들며 꺼지게 한다.
-		Camera.SetDarknessEcho(Mesh, Origin, Radius, bWave ? 1.f : 0.f, Tint);
+		Camera.SetDarknessEcho(Mesh, Origin, Radius, Strength, Tint);
 	});
 }
 
@@ -543,4 +605,5 @@ void UknightGameplayAbility_JanhyangResonance::StopPresentation()
 	Effects.Reset();
 	Sounds.Reset();
 	Charge.Reset();
+	WallWarning.Reset();
 }

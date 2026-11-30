@@ -399,6 +399,11 @@ public:
 	static UNiagaraSystem* BuildSonicWaveSystem(const FString& PackagePath, UStaticMesh* WaveMesh, UMaterialInterface* WaveMaterial,
 		UMaterialInterface* StreakMaterial, UMaterialInterface* WispMaterial, float WaveRadius = 180.f, FLinearColor Tint = FLinearColor::White);
 
+	/** 바닥에 한 장의 파면 메시를 그린다. Radius(cm)와 Direction은 시스템 사용자 파라미터로 갱신한다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildResonanceSurface(const FString& PackagePath, UStaticMesh* Mesh, UMaterialInterface* Material,
+		float HalfExtent, float Lifetime);
+
 	/**
 	 * 음파가 부서지는 한 번(잔향 초음파 착탄). 로컬 +X가 음파가 날아온 방향이고, 월드에 스폰하는 일회성이라 cm 그대로다.
 	 * 레이어: 빠르게 퍼지며 사라지는 파면 링(RingMaterial, RingGrow배까지 커짐), 바깥으로 튀는 휜 파편 줄기(ShardCount개),
