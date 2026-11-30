@@ -26,6 +26,8 @@ namespace knightMonsterGlide
 {
 	constexpr float TickInterval = 1.f / 60.f;
 	constexpr float MinAimTime = 0.1f;
+	constexpr float RearApproachLeadTime = 1.1f;
+	constexpr float RearApproachFadeIn = .25f;
 	constexpr int32 MaxTicks = 100000;
 }
 
@@ -109,8 +111,9 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 			Movement->TurnTowards(Target->GetActorLocation(), DeltaTime, TurnRate, 2.f);
 		}
 		const float HoldTime = Phase == EPhase::Roar ? (bDarkenView ? FMath::Max(RoarTime, DarknessHoldTime) : RoarTime) : TurnTime;
+		const bool bCircleNextStrike = ShouldCircleForNextStrike();
 		// 포효 중에는 어둠이 다 덮인 뒤(CircleStartTime)부터, 찌르기 사이에는 바로 돈다.
-		if (Target && ShouldCircleForNextStrike() && (Phase == EPhase::Turn || PhaseTime >= CircleStartTime))
+		if (Target && bCircleNextStrike && (Phase == EPhase::Turn || PhaseTime >= CircleStartTime))
 		{
 			const bool bWasCircling = bCircling;
 			UpdateCircle(*Monster, *Target, HoldTime);
@@ -119,12 +122,20 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 				MoveFlashElapsed = 0.f;
 			}
 		}
-		if (MoveFlashElapsed >= 0.f)
+		const bool bRearTurn = Phase == EPhase::Turn && bCircleNextStrike;
+		if (MoveFlashElapsed >= 0.f || bRearTurn)
 		{
-			// 돌기 시작할 때 잠깐 켠 빛무리: 처음엔 MoveFlashStrength, MoveFlashTime 동안 서서히 꺼진다.
-			const float FlashProgress = MoveFlashElapsed / MoveFlashTime;
-			SetWarning(FlashProgress < 1.f ? MoveFlashStrength * (1.f - FlashProgress * FlashProgress) : 0.f);
-			MoveFlashElapsed = FlashProgress < 1.f ? MoveFlashElapsed + DeltaTime : -1.f;
+			float FlashStrength = 0.f;
+			if (MoveFlashElapsed >= 0.f)
+			{
+				const float FlashProgress = MoveFlashElapsed / MoveFlashTime;
+				FlashStrength = FlashProgress < 1.f ? MoveFlashStrength * (1.f - FlashProgress * FlashProgress) : 0.f;
+				MoveFlashElapsed = FlashProgress < 1.f ? MoveFlashElapsed + DeltaTime : -1.f;
+			}
+			const float RearStrength = bRearTurn && bCircling && Target
+				? FMath::SmoothStep(0.f, knightMonsterGlide::RearApproachFadeIn, PhaseTime - FMath::Max(0.f, HoldTime - knightMonsterGlide::RearApproachLeadTime))
+				: 0.f;
+			SetWarning(FlashStrength, RearStrength);
 		}
 		if (PhaseTime >= HoldTime)
 		{
@@ -145,15 +156,29 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 	case EPhase::Strike:
 	{
 		const float Stab = CurrentStrike.StabTime;
+		const float LockTime = Stab - HomingLockTime;
 		SetSilhouette(SilhouetteLeadTime > 0.f && PhaseTime >= Stab - SilhouetteLeadTime && PhaseTime < Stab);
-		if (bDarkenView && WarningStartStrength > 0.f)
+		const bool bRearApproach = StrikeIndex > 0 && BehindDistance > 0.f && CurrentStrike.bFromBehind;
+		if (bDarkenView && (WarningStartStrength > 0.f || bRearApproach))
 		{
 			// 날아들기 시작하면 희미하게 켜서 방향을 고정하는 순간 가장 진하고, 찌르는 순간 끈다.
-			const float LockTime = Stab - HomingLockTime;
 			const float Progress = FMath::Clamp((PhaseTime - StrikeStartTime) / FMath::Max(LockTime - StrikeStartTime, 0.05f), 0.f, 1.f);
-			SetWarning(PhaseTime < Stab ? FMath::Lerp(WarningStartStrength, 1.f, Progress * Progress) : 0.f);
+			const bool bBeforeStab = PhaseTime < Stab;
+			SetWarning(bBeforeStab && WarningStartStrength > 0.f ? FMath::Lerp(WarningStartStrength, 1.f, Progress * Progress) : 0.f,
+				bBeforeStab && bRearApproach && Target ? 1.f : 0.f);
 		}
-		if (Target && bDarkenView && HomingTurnRate > 0.f && PhaseTime < Stab - HomingLockTime)
+		if (bRearApproach && Target && bDarkenView && HomingTurnRate > 0.f && RearApproachSound && !bRearApproachSoundPlayed
+			&& PhaseTime >= LockTime && PhaseTime < Stab)
+		{
+			bRearApproachSoundPlayed = true;
+			if (USkeletalMeshComponent* const Mesh = Monster->GetMesh())
+			{
+				const FName Socket = Mesh->DoesSocketExist(WarningBone) ? WarningBone : NAME_None;
+				UGameplayStatics::SpawnSoundAttached(RearApproachSound, Mesh, Socket, FVector::ZeroVector,
+					EAttachLocation::KeepRelativeOffset, true);
+			}
+		}
+		if (Target && bDarkenView && HomingTurnRate > 0.f && PhaseTime < LockTime)
 		{
 			// 고정되는 순간부터 찌르는 순간까지 타깃이 지금처럼 움직인다고 보고 그 자리를 겨눈다.
 			const float Remaining = FMath::Max(Stab - PhaseTime, knightMonsterGlide::TickInterval);
@@ -252,6 +277,7 @@ void UknightGameplayAbility_MonsterGlideAttack::StartStrike()
 	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
 	Phase = EPhase::Strike;
 	CurrentStrike = GetStrike(StrikeIndex);
+	bRearApproachSoundPlayed = false;
 	bLandingCueLocked = false;
 	const float Stab = CurrentStrike.StabTime;
 	HitActors.Reset();
@@ -660,7 +686,7 @@ void UknightGameplayAbility_MonsterGlideAttack::SetDarkness(bool bOn)
 	bDarknessOn = bOn;
 }
 
-void UknightGameplayAbility_MonsterGlideAttack::SetWarning(float Strength)
+void UknightGameplayAbility_MonsterGlideAttack::SetWarning(float Strength, float RearApproachStrength)
 {
 	const AActor* const Avatar = GetAvatarActorFromActorInfo();
 	const USkeletalMeshComponent* const Mesh = GetCurrentActorInfo() ? GetCurrentActorInfo()->SkeletalMeshComponent.Get() : nullptr;
@@ -670,9 +696,9 @@ void UknightGameplayAbility_MonsterGlideAttack::SetWarning(float Strength)
 	}
 	// 메시는 낮게 내려오거나 떠오르므로 캡슐 대신 몸통(WarningBone)에 띄운다.
 	const FVector Location = Mesh && Mesh->DoesSocketExist(WarningBone) ? Mesh->GetSocketLocation(WarningBone) : Avatar->GetActorLocation();
-	AknightPlayerCameraManager::ForEachLocalCamera(Avatar, [Mesh, Location, Strength](AknightPlayerCameraManager& Camera)
+	AknightPlayerCameraManager::ForEachLocalCamera(Avatar, [Mesh, Location, Strength, RearApproachStrength](AknightPlayerCameraManager& Camera)
 	{
-		Camera.SetDarknessWarning(Mesh, Location, Strength);
+		Camera.SetDarknessWarning(Mesh, Location, Strength, RearApproachStrength);
 	});
 }
 
