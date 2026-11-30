@@ -8,6 +8,8 @@
 
 class UAudioComponent;
 class UCameraShakeBase;
+class ACharacter;
+class UCapsuleComponent;
 class UMaterialInstanceDynamic;
 class UNiagaraComponent;
 class UMaterialInterface;
@@ -15,6 +17,7 @@ class UNiagaraSystem;
 class USoundBase;
 class UStaticMesh;
 class UStaticMeshComponent;
+struct FOverlapResult;
 
 /**
  * 한 번의 가시 비에서 대상마다 마지막으로 맞은 시각. 같은 발사에서 나온 가시들이 나눠 쓴다.
@@ -58,6 +61,7 @@ struct FknightSpikeImpact
 {
 	FVector Landing = FVector::ZeroVector;
 	bool bPlayBackSpikeHaptic = false;
+	bool bBlockPawnsWhenLanded = false;
 	bool bHasLandingSurface = false;
 	void ResolveLanding(const UWorld* World, const AActor* Ignore, const FVector& Location, float FallbackZ);
 	float HitRadius = 150.f;
@@ -82,6 +86,8 @@ struct FknightSpikeImpact
 	float StuckTime = 1.5f;
 	/** 꽂혀 있는 마지막 이 시간 동안 가시가 땅속으로 가라앉으며 사라진다. 0이면 그대로 사라진다. */
 	float SinkTime = 0.f;
+	/** 마지막 이 시간 동안 자리를 유지하며 페이드한다. */
+	float FadeTime = 0.f;
 	/** 바닥 경고 원의 반지름. 0이면 HitRadius. 충격파가 있으면 충격파 반경까지 보여 준다. */
 	float WarningRadius = 0.f;
 	/** 착탄 지점에서 PlayWorldCameraShake로 흔드는 카메라. Inner 안은 최대, Outer 밖은 흔들리지 않는다. */
@@ -110,7 +116,7 @@ struct FknightSpikeFall
 };
 
 /**
- * 몬스터가 쏘는 가시 하나. 두 가지로 쓴다(충돌 없음).
+ * 몬스터가 쏘는 가시 하나. 비행 중에는 캐릭터를 통과한다.
  * - LaunchUp: 위로 곧게 솟아 Duration 뒤에 사라진다(연출만).
  * - LaunchDown: 하늘의 출발점에 잠깐 걸려 끝을 착탄점으로 돌린 뒤(HoldTime), 가속하며 착탄점에 꽂힌다. 대상에 걸리지 않고 통과해
  *   항상 땅에 박히며, 착탄 순간 낙하 경로(반지름 HitRadius, 높이 PathHeight 기둥) 안의 적대 대상을 근접 타격과 같은 규칙으로 때린다.
@@ -134,11 +140,20 @@ public:
 		const TSharedPtr<FknightSpikeVolleyHits>& InVolleyHits);
 
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+	/** 잔열의 루트 모션 중에도 착탄한 가시 몸통을 피해서 멈추게 한다. */
+	bool BlocksCharacter(const ACharacter& Character) const;
 
 private:
 	void StartFalling();
 	void TickFalling(float DeltaSeconds);
 	void TickStuck(float DeltaSeconds);
+	void EnablePawnBlocker();
+	void SetPawnBlockerSize(float VisibleFraction);
+	void FindOverlappingPawns(TArray<FOverlapResult>& Overlaps) const;
+	void RefreshPawnPassThrough();
+	void ClearPawnPassThrough();
 	/** 낙하 진행 U(0~1)에서의 위치와 진행 방향. */
 	FVector FallPoint(float U) const;
 	FVector FallDirection(float U) const;
@@ -159,6 +174,11 @@ private:
 	/** 떨어지는 동안만 보이는 빛 꼬리(-X로 늘어남). */
 	UPROPERTY(VisibleAnywhere, Category="Spike")
 	TObjectPtr<UStaticMeshComponent> Trail;
+
+	/** 땅에 박힌 뒤 노출된 절반에만 켜는 이동 차단. */
+	UPROPERTY(VisibleAnywhere, Category="Spike")
+	TObjectPtr<UCapsuleComponent> PawnBlocker;
+	TArray<TWeakObjectPtr<UCapsuleComponent>> PassThroughCapsules;
 
 	TWeakObjectPtr<AActor> Attacker;
 	FknightMeleeHitParams HitParams;
@@ -203,6 +223,7 @@ private:
 	/** 꽂힌 자리(가라앉기 기준). */
 	FVector StuckLocation = FVector::ZeroVector;
 	float SpikeLength = 0.f;
+	float SpikeBlockRadius = 0.f;
 	bool bFalling = false;
 	bool bHolding = false;
 	bool bLanded = false;

@@ -13,6 +13,7 @@
 #include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
 #include "Monster/knightMonsterDefinition.h"
+#include "Monster/knightMonsterSpikeProjectile.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "Monster/knightMonsterTurn.h"
 #include "System/knightGameplayTags.h"
@@ -498,6 +499,7 @@ FVector UknightMonsterMovementComponent::LimitMoveByBody(const FVector& Delta, b
 	Objects.AddObjectTypesToQuery(ECC_WorldStatic);
 	// 기믹 바위(AknightMonsterCrystal)의 메시는 Destructible이다. WorldStatic만 보면 바위를 모두 놓친다.
 	Objects.AddObjectTypesToQuery(ECC_Destructible);
+	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightMonsterBodyFront), false, CharacterOwner);
 	TArray<FHitResult> Hits;
 	World->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity, Objects, FCollisionShape::MakeSphere(Radius), Params);
@@ -510,7 +512,15 @@ FVector UknightMonsterMovementComponent::LimitMoveByBody(const FVector& Delta, b
 		{
 			continue;
 		}
-		if (const AknightMonsterCrystal* const Rock = Cast<AknightMonsterCrystal>(Hit.GetActor()))
+		if (HitComponent->GetCollisionObjectType() == ECC_WorldDynamic)
+		{
+			const AknightMonsterSpikeProjectile* const Spike = Cast<AknightMonsterSpikeProjectile>(Hit.GetActor());
+			if (!Spike || !Spike->BlocksCharacter(*CharacterOwner))
+			{
+				continue;
+			}
+		}
+		else if (const AknightMonsterCrystal* const Rock = Cast<AknightMonsterCrystal>(Hit.GetActor()))
 		{
 			// 몬스터를 막지 않는 바위(부서짐, 공중에서 뭉치는 중, 겹쳐 있어 빠져나가는 중)는 지나간다.
 			if (!Rock->BlocksMonster(*CharacterOwner))
