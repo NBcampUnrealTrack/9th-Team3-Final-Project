@@ -135,11 +135,14 @@ private:
 	struct FLine
 	{
 		TWeakObjectPtr<UCommonTextBlock> Text;
+		FSlateFontInfo BaseFont;
 		float Age = 0.f;
 		/** Seconds left of the fade once the line is pushed out or expires; below 0 while it stays. */
 		float FadeLeft = -1.f;
 	};
 
+	void RefreshGuideSize();
+	void SizeLine(FLine& Line);
 	void AddLineInternal(const FText& Text, bool bSystem);
 	void HandleVoiceStarted(USoundBase* Voice);
 	void HandlePartBroken(EknightBodyPart Part);

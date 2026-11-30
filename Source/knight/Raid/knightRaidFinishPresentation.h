@@ -99,6 +99,10 @@ private:
 	bool bFindClearAngles = false;
 	float ClearYawOffset = 0.f;
 	FVector LastGameplayEye = FVector::ZeroVector;
+	float GameplayFOV = 90.f;
+	float GameplayAspect = 16.f / 9.f;
+	FName HeadBone;
+	FVector OrbitOffset = FVector::ZeroVector;
 	/** 토벌 연출 카메라가 수면·바닥 아래나 경기장 밖으로 벗어나지 않도록 제한하는 안전 영역. */
 	FBox CameraSafeBounds = FBox(ForceInit);
 };

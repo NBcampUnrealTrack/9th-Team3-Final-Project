@@ -558,6 +558,7 @@ bool AknightRaidGameMode::TryRequestUltimateInteraction(APawn* Player)
 	if (!IsCurrentUltimateBoss(Boss)) return false;
 	PendingExecutionId = RequestId;
 	PendingExecutionPlayer = Player;
+	GetRaidGameState()->FinishCameraSubject = Boss;
 	OnUltimateInteractionRequested.Broadcast(Boss, Round, EknightUltimateInteraction::Execution, RequestId);
 	return true;
 }
@@ -1109,6 +1110,7 @@ void AknightRaidGameMode::StartFinishPresentation(AknightMonsterCharacterBase& M
 	Presentation->OnDone = [this]() { HandleFinishDone(); };
 	if (Presentation->Start(Monster, *PC, *RaidState, RaidDefinition->FinishPresentation))
 	{
+		RaidState->FinishCameraSubject = &Monster;
 		FinishPresentation = Presentation;
 	}
 }

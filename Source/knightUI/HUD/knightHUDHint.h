@@ -8,6 +8,7 @@
 class UCommonTextBlock;
 class UBorder;
 class UTextBlock;
+class USizeBox;
 class UknightTutorialBindings;
 enum class EKnightCombatHint : uint8;
 
@@ -37,6 +38,8 @@ protected:
 
 private:
 	void PrepareTutorialHint();
+	void RefreshGuideSize();
+	UPROPERTY(Transient) TObjectPtr<USizeBox> GuideWidth;
 	void RefreshTutorialHint();
 	UPROPERTY(Transient) TObjectPtr<UknightTutorialBindings> ObjectiveBindings;
 	UPROPERTY(Transient) TObjectPtr<UBorder> CombatPanel;

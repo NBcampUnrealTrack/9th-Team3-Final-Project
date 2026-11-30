@@ -34,10 +34,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="cm", ClampMin="0")) float LandingShake = 0.f;
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0.01")) float LandingShakeDuration = .20f;
 	UPROPERTY(EditAnywhere, Category="Flight") TObjectPtr<USoundBase> LandingSound;
-	/** Offset from pose evaluation to presentation, measured against the rendered viewport and game mix. */
-	UPROPERTY(EditAnywhere, Category="Camera|Landing", meta=(EditCondition="bUseLandingShot", Units="s", ClampMin="0", ClampMax="0.1")) float LandingSoundDisplayDelay = 0.f;
 	/** The first planted toe in the flight clip. Dust is projected onto the surface under it. */
 	UPROPERTY(EditAnywhere, Category="Flight") FName LandingContactBone;
+	/** Point on the underside of the foot, in LandingContactBone local space. */
+	UPROPERTY(EditAnywhere, Category="Flight") FVector LandingSoleOffset = FVector::ZeroVector;
 	UPROPERTY(EditAnywhere, Category="Flight") TObjectPtr<UNiagaraSystem> LandingDust;
 	UPROPERTY(EditAnywhere, Category="Flight") FVector LandingDustScale = FVector::OneVector;
 	float TravelDuration() const;

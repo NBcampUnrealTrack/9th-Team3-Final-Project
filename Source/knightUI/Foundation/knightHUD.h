@@ -29,6 +29,9 @@ class KNIGHTUI_API AknightHUD : public AHUD
 {
 	GENERATED_BODY()
 
+public:
+	const UknightHUDUltimatePrompt* GetUltimatePrompt() const { return UltimatePrompt; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;

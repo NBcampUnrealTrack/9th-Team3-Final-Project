@@ -13,6 +13,9 @@
 #include "TimerManager.h"
 #include "Engine/Font.h"
 #include "Engine/LocalPlayer.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Settings/knightSettingsSubsystem.h"
 #include "Foundation/knightUISubsystem.h"
 #include "GameFramework/Pawn.h"
 #include "HUD/knightHUDScreenDraw.h"
@@ -255,10 +258,13 @@ int32 UknightHUDRepairKit::NativePaint(const FPaintArgs& Args, const FGeometry& 
 	knightHUDDraw::Lines(Out, LayerId + 1, Geometry, {{1.f, 1.f}, {Right, 1.f}, {Right, Bottom},
 		{1.f, Bottom}, {1.f, 1.f}}, Accent, bPerfectFlash ? 1.8f : 1.f);
 	if (!bPerfectFlash) return LayerId + 1;
-	const FVector2D Label(-120.f, Size.Y * .5f - 11.f);
-	knightHUDDraw::Box(Out, LayerId + 1, Geometry, Label - FVector2D(6.f, 2.f), FVector2D(112.f, 25.f),
+	FSlateFontInfo Font = PerfectGuardFont;
+	Font.Size = FMath::RoundToInt(Font.Size * UknightSettingsSubsystem::GetCombatGuideScale(GetOwningLocalPlayer()));
+	const FText Text = NSLOCTEXT("knightHUD", "PerfectGuard", "퍼펙트 가드");
+	const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font);
+	const FVector2D Label(-14.f - TextSize.X, (Size.Y - TextSize.Y) * .5);
+	knightHUDDraw::Box(Out, LayerId + 1, Geometry, Label - FVector2D(6.f, 2.f), TextSize + FVector2D(12.f, 4.f),
 		FLinearColor(.012f, .035f, .046f, .84f * Opacity));
-	knightHUDDraw::Text(Out, LayerId + 2, Geometry, Label, NSLOCTEXT("knightHUD", "PerfectGuard", "퍼펙트 가드"),
-		PerfectGuardFont, Accent);
+	knightHUDDraw::Text(Out, LayerId + 2, Geometry, Label, Text, Font, Accent);
 	return LayerId + 2;
 }
