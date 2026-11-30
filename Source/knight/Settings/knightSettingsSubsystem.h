@@ -36,6 +36,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Settings")
 	bool AreSubtitlesEnabled();
 
+	/** Multiplier relative to the original HUD fonts, including the larger default. */
+	static float GetCombatGuideScale(const ULocalPlayer* Player);
+	FSimpleMulticastDelegate OnCombatGuideSizeChanged;
+
 	static const FString SlotName;
 
 protected:
@@ -53,4 +57,6 @@ private:
 	float PreviewBrightness = 1.f;
 	float PreviewGamma = 1.f;
 	void RefreshActiveCamera();
+	void ApplyCombatGuideSize();
+	float CombatGuideScale = 1.15f;
 };

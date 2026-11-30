@@ -4,6 +4,12 @@
 #include "GameFramework/SaveGame.h"
 #include "knightSharedSettings.generated.h"
 
+UENUM(BlueprintType)
+enum class EKnightCombatGuideSize : uint8
+{
+	Normal, Large, ExtraLarge
+};
+
 /**
  * 세이브 슬롯과 분리된 로컬 플레이어 환경설정: 카메라 감도와 반전, 카메라 흔들림,
  * 자막, 조작 방식, 오디오 볼륨. 클라우드 동기화 여부는 배포 환경의 저장 정책에 따른다.
@@ -48,6 +54,9 @@ public:
 
 	UPROPERTY(SaveGame, BlueprintReadWrite, Category="Knight|Settings|Accessibility")
 	bool bSubtitlesEnabled = true;
+
+	UPROPERTY(SaveGame, BlueprintReadWrite, Category="Knight|Settings|Accessibility")
+	EKnightCombatGuideSize CombatGuideTextSize = EKnightCombatGuideSize::Normal;
 
 	/** Knight Audio의 Sound Class 카테고리에 런타임 Sound Mix로 적용된다. */
 	UPROPERTY(SaveGame, BlueprintReadWrite, Category="Knight|Settings|Audio", meta=(ClampMin=0, ClampMax=1))
