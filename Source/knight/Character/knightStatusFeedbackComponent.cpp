@@ -3,11 +3,18 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Camera/knightPlayerCameraManager.h"
+#include "Components/DirectionalLightComponent.h"
 #include "Components/MeshComponent.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Engine/DirectionalLight.h"
 #include "Engine/SkinnedAsset.h"
+#include "Engine/SkyLight.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Interfaces/Interface_PostProcessVolume.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
@@ -18,6 +25,7 @@
 #include "UObject/ConstructorHelpers.h"
 
 const FName UknightStatusFeedbackComponent::BaseRimInstanceName(TEXT("KnightBaseRimOverlay"));
+const FName UknightStatusFeedbackComponent::SubtleBaseRimInstanceName(TEXT("KnightSubtleBaseRimOverlay"));
 
 UknightStatusFeedbackComponent::UknightStatusFeedbackComponent()
 {
@@ -61,30 +69,208 @@ bool UknightStatusFeedbackComponent::CanTakeOverlay(const UMeshComponent* Mesh)
 		return false;
 	}
 	const UMaterialInterface* const Current = Mesh->GetOverlayMaterial();
-	return !Current || (Current->GetFName() == BaseRimInstanceName && Current->GetOuter() && Current->GetOuter()->IsA<UknightStatusFeedbackComponent>());
+	const bool bIsBaseRim = Current
+		&& (Current->GetFName() == BaseRimInstanceName || Current->GetFName() == SubtleBaseRimInstanceName)
+		&& Current->GetOuter()
+		&& Current->GetOuter()->IsA<UknightStatusFeedbackComponent>();
+	return !Current || bIsBaseRim;
 }
 
 void UknightStatusFeedbackComponent::CreateBaseRim()
 {
 	BaseRimInstance = nullptr;
-	if (!bBaseRim || !BaseRimMaterial)
+	SubtleBaseRimInstance = nullptr;
+	AppliedAmbientDarkness = -1.f;
+	EffectiveBaseRimIntensity = 0.f;
+	EffectiveExcludedRimIntensity = 0.f;
+	if (!bBaseRim || !BaseRimMaterial || GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}
 	// 다른 겹치기 쪽(CanTakeOverlay)이 이름으로 알아보므로 정해진 이름으로 만든다. 색·세기는 상태이상 몸 효과와 같은 파라미터를 쓴다.
 	BaseRimInstance = UMaterialInstanceDynamic::Create(BaseRimMaterial, this, BaseRimInstanceName);
-	BaseRimInstance->SetVectorParameterValue(TEXT("Color"), BaseRimColor);
-	BaseRimInstance->SetScalarParameterValue(TEXT("Intensity"), BaseRimIntensity);
-	BaseRimInstance->SetScalarParameterValue(BaseRimPowerParameter, BaseRimPower);
+	if (bAdaptiveDarkRim && bSubtleRimOnExcludedMeshesInDark)
+	{
+		SubtleBaseRimInstance = UMaterialInstanceDynamic::Create(BaseRimMaterial, this, SubtleBaseRimInstanceName);
+	}
+	TargetAmbientDarkness = EvaluateAmbientDarkness();
+	CurrentAmbientDarkness = TargetAmbientDarkness;
+	UpdateBaseRimParameters(true);
+}
+
+void UknightStatusFeedbackComponent::RefreshWorldLightsCache()
+{
+	CachedDirectionalLights.Reset();
+	CachedSkyLights.Reset();
+	UWorld* const World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	for (TActorIterator<ADirectionalLight> It(World); It; ++It)
+	{
+		if (UDirectionalLightComponent* const Comp = Cast<UDirectionalLightComponent>(It->GetLightComponent()))
+		{
+			CachedDirectionalLights.Add(Comp);
+		}
+	}
+	for (TActorIterator<ASkyLight> It(World); It; ++It)
+	{
+		if (USkyLightComponent* const Comp = It->GetLightComponent())
+		{
+			CachedSkyLights.Add(Comp);
+		}
+	}
+	bWorldLightsCached = true;
+}
+
+float UknightStatusFeedbackComponent::EvaluateAmbientDarkness()
+{
+	if (!bAdaptiveDarkRim)
+	{
+		return 0.f;
+	}
+	if (const UAbilitySystemComponent* const ASC = AbilitySystem.Get())
+	{
+		// 보스 암전 패턴(잔향 어둠 강습·공명) 중에는 배경이 어둡게 닫히므로 플레이어 실루엣 림을 최대로 확보한다.
+		if (ASC->HasMatchingGameplayTag(knightGameplayTags::State_LockOn_Blocked))
+		{
+			return 1.f;
+		}
+	}
+
+	const AActor* const Owner = GetOwner();
+	UWorld* const World = GetWorld();
+	if (!Owner || !World)
+	{
+		return 0.f;
+	}
+
+	RefreshWorldLightsCache();
+
+	const FVector ProbeStart = Owner->GetActorLocation() + FVector(0.f, 0.f, 100.f);
+	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(KnightAdaptiveRim), false, Owner);
+	FHitResult RoofHit;
+	const bool bUnderRoof = World->LineTraceSingleByChannel(
+		RoofHit, ProbeStart, ProbeStart + FVector(0.f, 0.f, 5000.f), ECC_Visibility, TraceParams);
+
+	float DirIllum = 0.f;
+	for (const TWeakObjectPtr<UDirectionalLightComponent>& LightPtr : CachedDirectionalLights)
+	{
+		const UDirectionalLightComponent* const Light = LightPtr.Get();
+		if (!Light || !Light->IsVisible() || !Light->bAffectsWorld)
+		{
+			continue;
+		}
+		const float Lum = FMath::Max(Light->Intensity, 0.f) * FMath::Clamp(Light->GetLightColor().GetLuminance(), 0.25f, 1.5f);
+		if (Lum <= KINDA_SMALL_NUMBER)
+		{
+			continue;
+		}
+		const FVector ToLight = -Light->GetDirection().GetSafeNormal();
+		FHitResult SunHit;
+		const bool bBlocked = ToLight.Z <= 0.05f
+			|| World->LineTraceSingleByChannel(SunHit, ProbeStart, ProbeStart + ToLight * 2500.f, ECC_Visibility, TraceParams);
+		DirIllum = FMath::Max(DirIllum, bBlocked ? Lum * 0.08f : Lum);
+	}
+
+	float SkyIllum = 0.f;
+	for (const TWeakObjectPtr<USkyLightComponent>& SkyPtr : CachedSkyLights)
+	{
+		const USkyLightComponent* const Sky = SkyPtr.Get();
+		if (!Sky || !Sky->IsVisible() || !Sky->bAffectsWorld)
+		{
+			continue;
+		}
+		const float Lum = FMath::Max(Sky->Intensity, 0.f) * FMath::Clamp(Sky->GetLightColor().GetLuminance(), 0.25f, 1.5f);
+		SkyIllum = FMath::Max(SkyIllum, Lum);
+	}
+	if (bUnderRoof)
+	{
+		SkyIllum *= 0.30f;
+	}
+
+	float PostProcessDarkBias = 0.f;
+	bool bFoundExposureBias = false;
+	float ActiveExposureBias = 0.f;
+	for (IInterface_PostProcessVolume& Volume : World->GetPostProcessVolumeIterator())
+	{
+		const FPostProcessVolumeProperties Props = Volume.GetProperties();
+		if (!Props.bIsEnabled || !Props.Settings || Props.BlendWeight <= 0.f || !Props.Settings->bOverride_AutoExposureBias)
+		{
+			continue;
+		}
+		if (!Props.bIsUnbound && !Volume.EncompassesPoint(ProbeStart, 0.f, nullptr))
+		{
+			continue;
+		}
+		// GetPostProcessVolumeIterator는 우선순위 오름차순 반환이므로 마지막 유효 값이 최우선 볼륨이다.
+		ActiveExposureBias = Props.Settings->AutoExposureBias;
+		bFoundExposureBias = true;
+	}
+	if (bFoundExposureBias && ActiveExposureBias < -0.35f)
+	{
+		PostProcessDarkBias = FMath::Clamp((-ActiveExposureBias - 0.35f) / 1.8f, 0.f, 0.45f);
+	}
+
+	const float EffectiveIllum = DirIllum + SkyIllum * 1.6f;
+	const float BaseDarkness = 1.f - FMath::SmoothStep(0.4f, 5.5f, EffectiveIllum);
+	float FinalDarkness = FMath::Clamp(BaseDarkness + PostProcessDarkBias, 0.f, 1.f);
+	// 개방된 하늘 아래(달밤 호수·야외)는 배경 안개·수면 대비로 실루엣이 이미 읽히므로 과도한 림 상승을 제한한다.
+	if (!bUnderRoof)
+	{
+		FinalDarkness = FMath::Min(FinalDarkness, 0.35f);
+	}
+	return FinalDarkness;
+}
+
+void UknightStatusFeedbackComponent::UpdateBaseRimParameters(const bool bForce)
+{
+	if (!BaseRimInstance)
+	{
+		return;
+	}
+	if (!bForce && FMath::IsNearlyEqual(CurrentAmbientDarkness, AppliedAmbientDarkness, 0.005f))
+	{
+		return;
+	}
+	AppliedAmbientDarkness = CurrentAmbientDarkness;
+
+	const float DarkAlpha = bAdaptiveDarkRim ? FMath::Clamp(CurrentAmbientDarkness, 0.f, 1.f) : 0.f;
+	const FLinearColor EffectiveColor = FMath::Lerp(BaseRimColor, DarkBaseRimColor, DarkAlpha);
+	EffectiveBaseRimIntensity = FMath::Lerp(BaseRimIntensity, DarkBaseRimIntensity, DarkAlpha);
+	const float EffectivePower = FMath::Lerp(BaseRimPower, DarkBaseRimPower, DarkAlpha);
+	const float EffectiveFill = FMath::Lerp(0.f, DarkBaseRimFill, DarkAlpha);
+
+	BaseRimInstance->SetVectorParameterValue(TEXT("Color"), EffectiveColor);
+	BaseRimInstance->SetScalarParameterValue(TEXT("Intensity"), EffectiveBaseRimIntensity);
+	BaseRimInstance->SetScalarParameterValue(BaseRimPowerParameter, EffectivePower);
+	BaseRimInstance->SetScalarParameterValue(TEXT("Fill"), EffectiveFill);
 	BaseRimInstance->SetScalarParameterValue(TEXT("ExposureCompensation"), BaseRimExposureCompensation);
+
+	if (SubtleBaseRimInstance)
+	{
+		// 천장이 덮인 어두운 실내·암전(DarkAlpha > 0.55)에서만 예외 망토에 무광 미세 리프트를 켠다(야외·호수에서는 완전 OFF).
+		const float CloakAlpha = FMath::Clamp((DarkAlpha - 0.55f) / 0.45f, 0.f, 1.f);
+		EffectiveExcludedRimIntensity = DarkExcludedRimIntensity * CloakAlpha;
+		SubtleBaseRimInstance->SetVectorParameterValue(TEXT("Color"), EffectiveColor);
+		SubtleBaseRimInstance->SetScalarParameterValue(TEXT("Intensity"), EffectiveExcludedRimIntensity);
+		SubtleBaseRimInstance->SetScalarParameterValue(BaseRimPowerParameter, DarkExcludedRimPower);
+		SubtleBaseRimInstance->SetScalarParameterValue(TEXT("Fill"), 1.f);
+		SubtleBaseRimInstance->SetScalarParameterValue(TEXT("ExposureCompensation"), BaseRimExposureCompensation);
+	}
+	else
+	{
+		EffectiveExcludedRimIntensity = 0.f;
+	}
 }
 
 void UknightStatusFeedbackComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	CreateBaseRim();
 	AbilitySystem = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+	CreateBaseRim();
 	UAbilitySystemComponent* const ASC = AbilitySystem.Get();
 	if (!ASC || !FeedbackSet)
 	{
@@ -236,16 +422,27 @@ void UknightStatusFeedbackComponent::ApplyOverlay()
 		}
 		// 비어 있거나 이 컴포넌트 것만 바꿔 끼운다. 다른 겹치기(파괴 부위 그을림, 슈퍼아머 빛남)는 그대로 둔다.
 		const UMaterialInterface* const Current = Mesh->GetOverlayMaterial();
-		// 기본 테두리 빛을 빼는 메시: 넣지 않고, 이미 들어가 있으면 걷어 낸다(장비를 바꿔 입은 경우).
+		const bool bOwnedOrEmpty = !Current || Current == OverlayInstance || Current == BaseRimInstance || Current == SubtleBaseRimInstance;
+		// 흑관 망토 등 예외 메시: 밝은 공간에서는 비우고, 어두운 공간에서는 최외곽 얇은 보조 림만 적용한다.
 		if (Wanted == BaseRimInstance && IsBaseRimExcluded(Mesh))
 		{
-			if (Current == BaseRimInstance)
+			UMaterialInstanceDynamic* const ExcludedWanted = SubtleBaseRimInstance && EffectiveExcludedRimIntensity > KINDA_SMALL_NUMBER
+				? SubtleBaseRimInstance.Get() : nullptr;
+			if (ExcludedWanted)
+			{
+				if (Current != ExcludedWanted && bOwnedOrEmpty)
+				{
+					Mesh->SetOverlayMaterial(ExcludedWanted);
+					OverlayMeshes.AddUnique(Mesh);
+				}
+			}
+			else if (Current == BaseRimInstance || Current == SubtleBaseRimInstance)
 			{
 				Mesh->SetOverlayMaterial(nullptr);
 			}
 			continue;
 		}
-		if (Current != Wanted && (!Current || Current == OverlayInstance || Current == BaseRimInstance))
+		if (Current != Wanted && bOwnedOrEmpty)
 		{
 			Mesh->SetOverlayMaterial(Wanted);
 			OverlayMeshes.AddUnique(Mesh);
@@ -258,7 +455,7 @@ void UknightStatusFeedbackComponent::ClearOverlay()
 	for (const TWeakObjectPtr<UMeshComponent>& Mesh : OverlayMeshes)
 	{
 		const UMaterialInterface* const Current = Mesh.IsValid() ? Mesh->GetOverlayMaterial() : nullptr;
-		if (Current && (Current == OverlayInstance || Current == BaseRimInstance))
+		if (Current && (Current == OverlayInstance || Current == BaseRimInstance || Current == SubtleBaseRimInstance))
 		{
 			Mesh->SetOverlayMaterial(nullptr);
 		}
@@ -270,11 +467,26 @@ void UknightStatusFeedbackComponent::TickComponent(float DeltaTime, ELevelTick T
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	// 장착이 바뀌어 새 메시가 생기거나, 다른 겹치기가 빠진 메시에 다시 입힌다.
+	// 장착이 바뀌어 새 메시가 생기거나, 주변 조명·차폐가 바뀐 경우 주기적으로 림과 겹치기를 갱신한다.
 	OverlayRefreshAge += DeltaTime;
-	if (!bSuperArmor && OverlayRefreshAge >= OverlayRefreshInterval)
+	const bool bRefreshDue = OverlayRefreshAge >= OverlayRefreshInterval;
+	if (bRefreshDue)
 	{
 		OverlayRefreshAge = 0.f;
+		if (BaseRimInstance && bAdaptiveDarkRim)
+		{
+			TargetAmbientDarkness = EvaluateAmbientDarkness();
+		}
+	}
+
+	if (BaseRimInstance && bAdaptiveDarkRim)
+	{
+		CurrentAmbientDarkness = FMath::FInterpTo(CurrentAmbientDarkness, TargetAmbientDarkness, DeltaTime, DarkRimInterpSpeed);
+		UpdateBaseRimParameters();
+	}
+
+	if (bRefreshDue && !bSuperArmor)
+	{
 		ApplyOverlay();
 	}
 
