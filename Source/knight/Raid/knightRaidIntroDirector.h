@@ -88,6 +88,7 @@ private:
 	FVector LocalPlayerHeadAtReframe = FVector::ZeroVector;
 	FTransform RoarBlendFrom;
 	float RoarBlendFromFOV = 0.f;
+	float EntryFOV = 90.f;
 	float Elapsed = 0.f;
 	float ReturnTime = 0.f;
 	float ReturnLightIntensity = 0.f;

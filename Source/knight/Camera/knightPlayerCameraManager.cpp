@@ -427,7 +427,7 @@ void AknightPlayerCameraManager::SetCameraCachePOV(const FMinimalViewInfo& InPOV
 	const AActor* Subject = Raid ? Raid->GetFinishCameraSubject() : nullptr;
 	const float Clearance = Rules ? Rules->FinishPresentation.WaterCameraClearance : 0.f;
 	if (Clearance > 0.f && Raid->GetRaidPhase() != EknightRaidPhase::Failed && Raid->GetRaidPhase() != EknightRaidPhase::Returning
-		&& (Subject || Raid->GetRaidPhase() == EknightRaidPhase::Success))
+		&& (Subject || Raid->IsIntroPlaying() || Raid->GetRaidPhase() == EknightRaidPhase::Success))
 	{
 		float PlaneZ, CrestZ;
 		if (UknightWaterRippleSubsystem::FindWaterSurface(World, InPOV.Location, PlaneZ, &CrestZ))

@@ -100,12 +100,12 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 			FinalTransform.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
 	}
 	OriginalView = InPC.GetViewTarget();
+	EntryFOV = InPC.PlayerCameraManager ? InPC.PlayerCameraManager->GetFOVAngle() : InDefinition.FieldOfView;
 	FActorSpawnParameters Spawn; Spawn.ObjectFlags |= RF_Transient;
 	Camera = GetWorld()->SpawnActor<ACineCameraActor>(Spawn);
 	if (!Camera) return false;
 	const knightCinematicCamera::EFilmPreset BossFilmPreset = knightCinematicCamera::ResolvePresetForBoss(&InBoss);
-	// 잔향(L_Raid02)은 f/4.0 수동 야간 노출 맵이므로 조리개를 4.0으로 1:1 일치시켜 컷신↔전투 전환 시 노출·색감 편차를 원천 차단한다.
-	const float IntroAperture = (BossFilmPreset == knightCinematicCamera::EFilmPreset::Janhyang) ? 4.0f : 3.2f;
+	constexpr float IntroAperture = 5.6f;
 	knightCinematicCamera::ConfigureCineCamera(Camera, Definition->FieldOfView, IntroAperture, false);
 	UCineCameraComponent* const CineComp = Camera->GetCineCameraComponent();
 	// Keep the level's exposure calibration (the night raid uses a large exposure bias).
@@ -117,7 +117,7 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 		CineComp->PostProcessSettings.ColorGain = FVector4(Gain, Gain, Gain, 1.f);
 	}
 	// 보스 등장 컷신에 시네 DOF·은은한 스크린 블러를 입히되, 맵 고유의 색 보정·노출은 그대로 유지한다.
-	knightCinematicCamera::ApplyCutsceneFilmLook(CineComp, BossFilmPreset, IntroAperture, 1.30f, true);
+	knightCinematicCamera::ApplyCutsceneFilmLook(CineComp, BossFilmPreset, IntroAperture, 0.f, true);
 	bRoarShakePlayed = false;
 	// 달밤 수면 맵(잔향)은 0.2 Lux 수동 노출(+12 EV) 환경이라 매 틱 거리 보정(최대 1200 lm)되는 필라이트가
 	// 잔향을 과노출시키고 줌아웃 전환 시 색감 차이를 만든다. 잔향 등장에서는 필라이트를 생성하지 않아 실제 달빛만 사용한다.
@@ -690,9 +690,21 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 	CamRot.Yaw += LandingYawKick;
 	CamRot.Roll += LandingRoll;
 	Camera->SetActorLocationAndRotation(Desired, CamRot);
+	UCineCameraComponent* const CineView = Camera->GetCineCameraComponent();
+	// The black bars open over the full viewport. Ease the horizontal lens along with them;
+	// the flight and shoulder shots continue to use their projected limb bounds.
+	if (Elapsed < Definition->CloseDuration && TakeoffFrame <= 0.f)
+	{
+		const float Entry = FMath::SmoothStep(0.f, .30f, Elapsed);
+		knightCinematicCamera::SetCinematicFOV(CineView, FMath::Lerp(EntryFOV, Definition->FieldOfView, Entry));
+	}
+	else if (!Definition->Flight)
+	{
+		const float Widening = FMath::Lerp(8.f * WalkAlpha, 3.f, RoarAlpha);
+		knightCinematicCamera::SetCinematicFOV(CineView, Definition->FieldOfView + Widening);
+	}
 	if (LandingFovPunch > 0.05f)
 	{
-		UCineCameraComponent* const CineView = Camera->GetCineCameraComponent();
 		knightCinematicCamera::SetCinematicFOV(CineView, CineView->FieldOfView + LandingFovPunch);
 	}
 	if (bCameraCut && PC->PlayerCameraManager)
@@ -700,7 +712,9 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 		PC->PlayerCameraManager->UpdateCamera(0.f);
 		PC->PlayerCameraManager->SetGameCameraCutThisFrame();
 	}
-	knightCinematicCamera::UpdateManualFocus(Camera->GetCineCameraComponent(), Desired, Focus);
+	const bool bDetail = Elapsed < Definition->CloseDuration && TakeoffFrame <= 0.f;
+	CineView->FocusSettings.FocusMethod = bDetail ? ECameraFocusMethod::Manual : ECameraFocusMethod::Disable;
+	if (bDetail) knightCinematicCamera::UpdateManualFocus(CineView, Desired, Focus);
 	if (Fill && Definition->bUseLandingShot && Definition->Flight)
 	{
 		// The distant shoulder shot puts a camera-mounted light outside its attenuation radius.
