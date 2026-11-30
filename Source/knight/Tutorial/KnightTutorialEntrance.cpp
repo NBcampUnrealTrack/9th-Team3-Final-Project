@@ -5,9 +5,11 @@
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimNotifies/AnimNotify_PlaySound.h"
 #include "Animation/AnimSequence.h"
-#include "Camera/CameraActor.h"
-#include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Camera/knightCinematicCameraUtils.h"
+#include "Camera/knightPlayerCameraManager.h"
+#include "CineCameraActor.h"
+#include "CineCameraComponent.h"
 #include "Combat/KnightHapticsBridge.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -67,13 +69,11 @@ bool UKnightTutorialEntrance::Start(APlayerController& InPlayer, AknightMonsterC
 	if (bStarted || !InPlayer.GetPawn() || !Walk || !InTrainer.GetMesh()) return false;
 	FActorSpawnParameters Params;
 	Params.ObjectFlags |= RF_Transient;
-	Camera = GetWorld()->SpawnActor<ACameraActor>(Params);
+	Camera = GetWorld()->SpawnActor<ACineCameraActor>(Params);
 	if (!Camera) return false;
 	Camera->Tags.Add(TEXT("Tutorial.MinotaurCamera"));
-	Camera->GetCameraComponent()->bConstrainAspectRatio = false;
-	Camera->GetCameraComponent()->SetFieldOfView(53.f);
-	Camera->GetCameraComponent()->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
-	Camera->GetCameraComponent()->PostProcessSettings.DepthOfFieldFstop = 16.f;
+	knightCinematicCamera::ConfigureCineCamera(Camera, 53.f, 2.8f, false);
+	knightCinematicCamera::ApplyCutsceneFilmLook(Camera->GetCineCameraComponent(), knightCinematicCamera::EFilmPreset::Tutorial, 2.8f, 1.25f, false);
 
 	// The trainer is backlit inside the tunnel. This fill exists only with the shot camera.
 	Fill = NewObject<UPointLightComponent>(Camera);
@@ -156,6 +156,10 @@ void UKnightTutorialEntrance::TickComponent(float Dt, ELevelTick TickType, FActo
 		{
 			bRoaring = true;
 			UKnightHapticsBridge::PlayMonsterRoar(Trainer.Get());
+			if (AknightPlayerCameraManager* const CameraManager = Cast<AknightPlayerCameraManager>(Player->PlayerCameraManager))
+			{
+				CameraManager->PlayHeavyImpactShake(0.60f);
+			}
 			UE_LOG(Logknight, Display, TEXT("Tutorial entrance roar: walked %.1f cm"), FVector::Dist2D(Trainer->GetActorLocation(), StartPosition));
 		}
 		PlaySoundsInRange(*Roar, Previous - RoarStart, Elapsed - RoarStart);
@@ -204,14 +208,17 @@ void UKnightTutorialEntrance::UpdateCamera(float Dt)
 	SmoothedHead = Dt > 0 ? FMath::VInterpTo(SmoothedHead, HeadPosition, Dt, 7.f) : HeadPosition;
 	const FVector LowFocus(Feet.X, Feet.Y, FMath::Max(Ground.Z + H * .09f, Feet.Z));
 	const FVector HighFocus = SmoothedHead + FVector::UpVector * H * .05f;
-	const float Rise = FMath::SmoothStep(GetWalkDuration(), GetWalkDuration() + CameraRise, Elapsed);
+	const float RiseLinear = FMath::Clamp((Elapsed - GetWalkDuration()) / FMath::Max(CameraRise, 0.01f), 0.f, 1.f);
+	// 느리게 시작해 점점 빨라지며 툭 올라가는 가속감으로 시선을 들어 올린다.
+	const float Rise = FMath::Lerp(FMath::SmoothStep(0.f, 1.f, RiseLinear), FMath::InterpEaseIn(0.f, 1.f, RiseLinear, 2.2f), 0.55f);
 	const FVector Focus = FMath::Lerp(LowFocus, HighFocus, Rise);
 	const FVector LowEye = LowFocus + H * (.60f * Direction + .23f * Side + .025f * FVector::UpVector);
 	// Keep the lens below, and to one side of, the authored longitudinal ceiling pipe
 	// even when the roar throws the head up. Track the face with the look direction only.
 	const FVector HighEye = Ground + H * (.77f * Direction + .55f * Side + .65f * FVector::UpVector);
 	FVector Eye = FMath::Lerp(LowEye, HighEye, Rise);
-	Camera->GetCameraComponent()->SetFieldOfView(FMath::Lerp(53.f, 68.f, Rise));
+	UCineCameraComponent* const CineComp = Camera->GetCineCameraComponent();
+	knightCinematicCamera::SetCinematicFOV(CineComp, FMath::Lerp(53.f, 68.f, Rise));
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(TutorialEntranceCamera), false, Trainer.Get());
 	Query.AddIgnoredActor(Player->GetPawn());
 	Query.AddIgnoredActor(Camera);
@@ -222,7 +229,10 @@ void UKnightTutorialEntrance::UpdateCamera(float Dt)
 	if (GetWorld()->SweepSingleByChannel(Hit, Focus, Eye, FQuat::Identity, ECC_Camera,
 		FCollisionShape::MakeSphere(10.f), Query) && !Hit.bStartPenetrating)
 		Eye = Hit.Location + Hit.Normal * 3.f;
+	const TArray<const AActor*> IgnoredForFloor = { Trainer.Get(), Player->GetPawn(), Camera.Get() };
+	Eye = knightCinematicCamera::ClampToSafeSpace(GetWorld(), Focus, Eye, IgnoredForFloor, 50.f, 20.f);
 	Camera->SetActorLocationAndRotation(Eye, (Focus - Eye).Rotation());
+	knightCinematicCamera::UpdateManualFocus(CineComp, Eye, Focus);
 }
 
 void UKnightTutorialEntrance::Finish(bool bNotify)

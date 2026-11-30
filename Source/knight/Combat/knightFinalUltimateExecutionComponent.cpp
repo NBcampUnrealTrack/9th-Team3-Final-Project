@@ -880,13 +880,43 @@ void UknightFinalUltimateExecutionComponent::AlignPlayerToStrikeSurface(AknightM
 	FVector ContactPoint = Monster.GetActorLocation();
 	bool bFoundReachableBody = false;
 
-	// 보스 스켈레탈 메시의 실제 피직스 바디 중 플레이어 높이에서 칼이 닿는 가장 가까운 몸 표면을 찾는다.
+	// 보스 스켈레탈 메시의 실제 피직스 바디 중 날개·꼬리·발가락 대신 몸통·가슴·척추·목·머리 핵심 부위 표면을 최우선으로 찾는다.
+	FName ChosenBoneName = NAME_None;
 	if (const USkeletalMeshComponent* const BossMesh = Monster.GetMesh())
 	{
+		auto ClassifyStrikeBone = [](FName BoneName) -> int32
+		{
+			const FString Lower = BoneName.ToString().ToLower();
+			if (Lower.Contains(TEXT("wing")) || Lower.Contains(TEXT("tail"))
+				|| Lower.Contains(TEXT("toe")) || Lower.Contains(TEXT("digit"))
+				|| Lower.Contains(TEXT("finger")) || Lower.Contains(TEXT("ray"))
+				|| Lower.Contains(TEXT("ear")) || Lower.Contains(TEXT("membrane"))
+				|| Lower.Contains(TEXT("hook")))
+			{
+				return 0;
+			}
+			if (Lower.Contains(TEXT("chest")) || Lower.Contains(TEXT("spine"))
+				|| Lower.Contains(TEXT("pelvis")) || Lower.Contains(TEXT("neck"))
+				|| Lower.Contains(TEXT("head")) || Lower.Contains(TEXT("torso"))
+				|| Lower.Contains(TEXT("body")) || Lower.Contains(TEXT("rib"))
+				|| Lower.Contains(TEXT("jaw")))
+			{
+				return 2;
+			}
+			return 1;
+		};
+
 		const FVector ProbePoint(PlayerLoc.X, PlayerLoc.Y, PlayerLoc.Z + 65.f);
-		float BestDist2D = MAX_FLT;
-		float FallbackDist2D = MAX_FLT;
-		FVector FallbackPoint = ContactPoint;
+		int32 BestReachableTier = -1;
+		float BestReachableDist2D = MAX_FLT;
+		FVector BestReachablePoint = ContactPoint;
+		FName BestReachableBone = NAME_None;
+
+		int32 BestAnyTier = -1;
+		float BestAnyDist2D = MAX_FLT;
+		FVector BestAnyPoint = ContactPoint;
+		FName BestAnyBone = NAME_None;
+
 		for (const FBodyInstance* const BodyInst : BossMesh->Bodies)
 		{
 			if (!BodyInst || !BodyInst->IsValidBodyInstance())
@@ -898,23 +928,42 @@ void UknightFinalUltimateExecutionComponent::AlignPlayerToStrikeSurface(AknightM
 			{
 				continue;
 			}
+			const FName BoneName = BossMesh->GetBoneName(BodyInst->InstanceBoneIndex);
+			const int32 Tier = ClassifyStrikeBone(BoneName);
 			const float Dist2D = FVector::Dist2D(PlayerLoc, BodyClosest);
-			if (Dist2D < FallbackDist2D)
+
+			if (Tier > BestAnyTier || (Tier == BestAnyTier && Dist2D < BestAnyDist2D))
 			{
-				FallbackDist2D = Dist2D;
-				FallbackPoint = BodyClosest;
+				BestAnyTier = Tier;
+				BestAnyDist2D = Dist2D;
+				BestAnyPoint = BodyClosest;
+				BestAnyBone = BoneName;
 			}
-			// 공중에 솟은 꼬리·날개 끝 대신 검이 실제로 닿는 몸통·머리·다리 높이 바디를 우선한다.
-			if (BodyClosest.Z <= PlayerLoc.Z + 220.f && BodyClosest.Z >= PlayerLoc.Z - 160.f && Dist2D < BestDist2D)
+
+			// 공중에 솟은 부위 대신 검이 실제로 닿는 높이 범위 내 핵심 몸통·머리 바디를 최우선으로 고른다.
+			if (BodyClosest.Z <= PlayerLoc.Z + 260.f && BodyClosest.Z >= PlayerLoc.Z - 160.f)
 			{
-				BestDist2D = Dist2D;
-				ContactPoint = BodyClosest;
-				bFoundReachableBody = true;
+				if (Tier > BestReachableTier || (Tier == BestReachableTier && Dist2D < BestReachableDist2D))
+				{
+					BestReachableTier = Tier;
+					BestReachableDist2D = Dist2D;
+					BestReachablePoint = BodyClosest;
+					BestReachableBone = BoneName;
+					bFoundReachableBody = true;
+				}
 			}
 		}
-		if (!bFoundReachableBody && FallbackDist2D < MAX_FLT)
+
+		// 핵심 몸통(Tier 2)이 도달 높이에 없으면, 말단(날개·꼬리)보다 높이가 약간 높은 핵심 몸통을 우선 사용한다.
+		if (bFoundReachableBody && (BestReachableTier >= 1 || BestAnyTier <= BestReachableTier))
 		{
-			ContactPoint = FallbackPoint;
+			ContactPoint = BestReachablePoint;
+			ChosenBoneName = BestReachableBone;
+		}
+		else if (BestAnyDist2D < MAX_FLT)
+		{
+			ContactPoint = BestAnyPoint;
+			ChosenBoneName = BestAnyBone;
 			bFoundReachableBody = true;
 		}
 	}
@@ -984,9 +1033,9 @@ void UknightFinalUltimateExecutionComponent::AlignPlayerToStrikeSurface(AknightM
 	bHasStrikeSurface = true;
 	UpdateExecutionWarpTarget(Player, StrikeStandLocation, FacingRot);
 
-	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: aligned %s (%s) %.0fcm -> %.0fcm from %s surface"),
+	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: aligned %s (%s) %.0fcm -> %.0fcm from %s surface (bone=%s)"),
 		*Player.GetName(), bTwoHanded ? TEXT("2H") : TEXT("1H"), FVector::Dist2D(PlayerLoc, ContactPoint),
-		FVector::Dist2D(InitialStand, ContactPoint), *Monster.GetName());
+		FVector::Dist2D(InitialStand, ContactPoint), *Monster.GetName(), *ChosenBoneName.ToString());
 }
 
 void UknightFinalUltimateExecutionComponent::UpdateExecutionWarpTarget(APawn& Player, const FVector& TargetLocation,
@@ -1095,7 +1144,8 @@ void UknightFinalUltimateExecutionComponent::PlayCameraFlash(const APawn& Player
 	{
 		if (APlayerCameraManager* const CameraManager = PC->PlayerCameraManager)
 		{
-			CameraManager->StartCameraFade(FMath::Min(Alpha, 0.22f), 0.f, Duration, FLinearColor::White, false, false);
+			// 어두운 레이드 맵에서 처형 타격 섬광이 화면 전체를 하얗게 덮지 않도록 최대 알파를 절제한다.
+			CameraManager->StartCameraFade(FMath::Min(Alpha, 0.09f), 0.f, FMath::Min(Duration, 0.14f), FLinearColor::White, false, false);
 		}
 	}
 }

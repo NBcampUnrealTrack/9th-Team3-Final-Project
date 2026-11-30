@@ -15,9 +15,11 @@
 #include "AudioDevice.h"
 #include "Quartz/AudioMixerClockHandle.h"
 #include "Quartz/QuartzSubsystem.h"
-#include "Camera/CameraActor.h"
-#include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Camera/knightCinematicCameraUtils.h"
+#include "Camera/knightPlayerCameraManager.h"
+#include "CineCameraActor.h"
+#include "CineCameraComponent.h"
 #include "Combat/KnightHapticsBridge.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -99,36 +101,42 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 	}
 	OriginalView = InPC.GetViewTarget();
 	FActorSpawnParameters Spawn; Spawn.ObjectFlags |= RF_Transient;
-	Camera = GetWorld()->SpawnActor<ACameraActor>(Spawn);
+	Camera = GetWorld()->SpawnActor<ACineCameraActor>(Spawn);
 	if (!Camera) return false;
-	Camera->GetCameraComponent()->bConstrainAspectRatio = false;
-	Camera->GetCameraComponent()->SetFieldOfView(Definition->FieldOfView);
-	// Close-up focus belongs to this shot, not a gameplay camera/volume's distant focal plane.
-	Camera->GetCameraComponent()->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
-	Camera->GetCameraComponent()->PostProcessSettings.DepthOfFieldFstop = 16.f;
-	Camera->GetCameraComponent()->PostProcessSettings.bOverride_DepthOfFieldFocalDistance = true;
-	Camera->GetCameraComponent()->PostProcessSettings.bOverride_MotionBlurAmount = true;
-	Camera->GetCameraComponent()->PostProcessSettings.MotionBlurAmount = .1f;
+	const knightCinematicCamera::EFilmPreset BossFilmPreset = knightCinematicCamera::ResolvePresetForBoss(&InBoss);
+	// 잔향(L_Raid02)은 f/4.0 수동 야간 노출 맵이므로 조리개를 4.0으로 1:1 일치시켜 컷신↔전투 전환 시 노출·색감 편차를 원천 차단한다.
+	const float IntroAperture = (BossFilmPreset == knightCinematicCamera::EFilmPreset::Janhyang) ? 4.0f : 3.2f;
+	knightCinematicCamera::ConfigureCineCamera(Camera, Definition->FieldOfView, IntroAperture, false);
+	UCineCameraComponent* const CineComp = Camera->GetCineCameraComponent();
 	// Keep the level's exposure calibration (the night raid uses a large exposure bias).
 	// A small presentation-only gain can restrain emissive highlights without replacing that calibration.
 	if (!FMath::IsNearlyZero(Definition->ExposureBias))
 	{
 		const float Gain = FMath::Pow(2.f, Definition->ExposureBias);
-		Camera->GetCameraComponent()->PostProcessSettings.bOverride_ColorGain = true;
-		Camera->GetCameraComponent()->PostProcessSettings.ColorGain = FVector4(Gain, Gain, Gain, 1.f);
+		CineComp->PostProcessSettings.bOverride_ColorGain = true;
+		CineComp->PostProcessSettings.ColorGain = FVector4(Gain, Gain, Gain, 1.f);
 	}
-	USpotLightComponent* KeyLight = NewObject<USpotLightComponent>(Camera);
-	KeyLight->SetOuterConeAngle(32.f);
-	KeyLight->SetInnerConeAngle(22.f);
-	Fill = KeyLight;
-	Fill->SetupAttachment(Camera->GetRootComponent());
-	Fill->SetIntensityUnits(ELightUnits::Lumens);
-	Fill->SetIntensity(Definition->FillIntensity);
-	Fill->SetLightColor(Definition->FillColor);
-	Fill->SetAttenuationRadius(5000.f);
-	Fill->SetCastShadows(false);
-	Fill->RegisterComponent();
-	Fill->SetRelativeLocation(FVector(0, -200, 160));
+	// 보스 등장 컷신에 시네 DOF·은은한 스크린 블러를 입히되, 맵 고유의 색 보정·노출은 그대로 유지한다.
+	knightCinematicCamera::ApplyCutsceneFilmLook(CineComp, BossFilmPreset, IntroAperture, 1.30f, true);
+	bRoarShakePlayed = false;
+	// 달밤 수면 맵(잔향)은 0.2 Lux 수동 노출(+12 EV) 환경이라 매 틱 거리 보정(최대 1200 lm)되는 필라이트가
+	// 잔향을 과노출시키고 줌아웃 전환 시 색감 차이를 만든다. 잔향 등장에서는 필라이트를 생성하지 않아 실제 달빛만 사용한다.
+	Fill = nullptr;
+	if (BossFilmPreset != knightCinematicCamera::EFilmPreset::Janhyang && Definition->FillIntensity > 0.f)
+	{
+		USpotLightComponent* KeyLight = NewObject<USpotLightComponent>(Camera);
+		KeyLight->SetOuterConeAngle(32.f);
+		KeyLight->SetInnerConeAngle(22.f);
+		Fill = KeyLight;
+		Fill->SetupAttachment(Camera->GetRootComponent());
+		Fill->SetIntensityUnits(ELightUnits::Lumens);
+		Fill->SetIntensity(Definition->FillIntensity);
+		Fill->SetLightColor(Definition->FillColor);
+		Fill->SetAttenuationRadius(5000.f);
+		Fill->SetCastShadows(false);
+		Fill->RegisterComponent();
+		Fill->SetRelativeLocation(FVector(0, -200, 160));
+	}
 	if (AknightBossAIController* AI = Cast<AknightBossAIController>(InBoss.GetController()))
 	{
 		AI->StopMovement(); AI->ClearFocus(EAIFocusPriority::Gameplay);
@@ -410,6 +418,22 @@ void AknightRaidIntroDirector::ReleaseLandingClock()
 void AknightRaidIntroDirector::PlayLandingImpact()
 {
 	LandingImpactAt = Elapsed;
+	if (PC.IsValid())
+	{
+		// 거대 보스 발이 바닥을 내리찍는 순간 강한 충격 쉐이크와 풍압 충격파 모디파이어로 묵직한 '쿵!' 체감을 준다(화면이 밝아지는 섬광 페이드는 넣지 않는다).
+		if (AknightPlayerCameraManager* const CameraManager = Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager))
+		{
+			CameraManager->PlayHeavyImpactShake(2.6f);
+			const FVector PushDir = (Camera && Boss.IsValid())
+				? (Camera->GetActorLocation() - Boss->GetActorLocation()).GetSafeNormal()
+				: FVector::ZeroVector;
+			CameraManager->PlayMonsterWindBlast(1.0f, PushDir);
+		}
+	}
+	if (Boss.IsValid())
+	{
+		UKnightHapticsBridge::PlayMonsterRoar(Boss.Get());
+	}
 	if (!LandingClock && Definition->LandingSound)
 		LandingAudio = UGameplayStatics::SpawnSound2D(this, Definition->LandingSound);
 	const USkeletalMeshComponent* Mesh = Boss->GetMesh();
@@ -478,7 +502,7 @@ void AknightRaidIntroDirector::FrameLanding(const FVector& Face, float WalkEnd, 
 			Focus = FMath::Lerp(StartAim, AimMark, Weight);
 			const double Lens = FMath::RadiansToDegrees(2. * FMath::Atan(ShotAspect / 2.39
 				* FMath::Tan(FMath::DegreesToRadians(Definition->RoarShotFOV * .5))));
-			Camera->GetCameraComponent()->SetFieldOfView(FMath::Lerp<double>(RoarBlendFromFOV, Lens, Weight));
+			knightCinematicCamera::SetCinematicFOV(Camera->GetCineCameraComponent(), static_cast<float>(FMath::Lerp<double>(RoarBlendFromFOV, Lens, Weight)));
 			return;
 		}
 	}
@@ -503,7 +527,7 @@ void AknightRaidIntroDirector::FrameLanding(const FVector& Face, float WalkEnd, 
 	Eye = ShoulderEye;
 	CollisionOrigin = Pivot;
 	Focus = Eye + Look.Vector() * FVector::Dist(Eye, Bounds.Origin);
-	Camera->GetCameraComponent()->SetFieldOfView(WideFOV);
+	knightCinematicCamera::SetCinematicFOV(Camera->GetCineCameraComponent(), WideFOV);
 }
 
 void AknightRaidIntroDirector::FrameTakeoff(const FVector& Eye, float Weight, float DeltaSeconds)
@@ -555,7 +579,7 @@ void AknightRaidIntroDirector::FrameTakeoff(const FVector& Eye, float Weight, fl
 	}
 	FOV = FMath::Max(FOV, FMath::RadiansToDegrees(2. * (FMath::Atan(WingSpan) + Margin)));
 	Focus = FMath::Lerp(Focus, Eye + Distance * Look.Vector(), Weight);
-	CameraComponent->SetFieldOfView(FMath::Lerp<double>(Definition->FieldOfView, FOV, Weight));
+	knightCinematicCamera::SetCinematicFOV(Camera->GetCineCameraComponent(), static_cast<float>(FMath::Lerp<double>(Definition->FieldOfView, FOV, Weight)));
 }
 
 void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
@@ -578,8 +602,10 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 	PreviousCameraBossLocation = BossLocation;
 	Focus = bInitial ? DesiredFocus : FMath::VInterpTo(Focus, DesiredFocus, DeltaSeconds, Definition->FocusSpeed);
 	const float PullbackEnd = Definition->Flight ? Definition->LiftOffTime : Definition->TravelDuration();
-	const float WalkAlpha = FMath::SmoothStep(Definition->CloseDuration, Definition->CloseDuration + PullbackEnd, Elapsed);
-	const float RoarAlpha = FMath::SmoothStep(Definition->CloseDuration + Definition->TravelDuration(), Definition->CloseDuration + Definition->TravelDuration() + .7f, Elapsed);
+	const float WalkRaw = FMath::Clamp((Elapsed - Definition->CloseDuration) / FMath::Max(PullbackEnd, 0.01f), 0.f, 1.f);
+	const float WalkAlpha = FMath::Lerp(FMath::SmoothStep(0.f, 1.f, WalkRaw), FMath::InterpEaseIn(0.f, 1.f, WalkRaw, 2.f), 0.35f);
+	const float RoarRaw = FMath::Clamp((Elapsed - (Definition->CloseDuration + Definition->TravelDuration())) / 0.7f, 0.f, 1.f);
+	const float RoarAlpha = FMath::Lerp(FMath::SmoothStep(0.f, 1.f, RoarRaw), FMath::InterpEaseIn(0.f, 1.f, RoarRaw, 2.f), 0.35f);
 	FVector Offset = FMath::Lerp(Definition->CloseOffset, Definition->WideOffset, WalkAlpha);
 	Offset = FMath::Lerp(Offset, Definition->RoarOffset, RoarAlpha);
 	// Dolly follows the root; the look-at follows a damped head. Roar head bob cannot snap the camera translation.
@@ -614,13 +640,29 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 		bInLandingShot |= bCameraCut;
 		if (bInLandingShot) FrameLanding(FaceFocus, WalkEnd, Desired, CollisionOrigin);
 	}
+	float LandingPitchKick = 0.f;
+	float LandingYawKick = 0.f;
+	float LandingRoll = 0.f;
+	float LandingFovPunch = 0.f;
 	if (LandingImpactAt >= 0.f)
 	{
-		const float Phase = (Elapsed - LandingImpactAt) / FMath::Max(.01f, Definition->LandingShakeDuration);
-		if (Phase < 1.f)
+		const float ImpactElapsed = Elapsed - LandingImpactAt;
+		// 카메라 Z 하강은 정의된 LandingShake/Duration의 단일 다운비트를 유지해 숄더 높이를 정확히 복귀시킨다.
+		if (Definition->LandingShake > 0.f && Definition->LandingShakeDuration > 0.f
+			&& ImpactElapsed >= 0.f && ImpactElapsed < Definition->LandingShakeDuration)
 		{
-			// One downward impact on the contact frame followed by a small, damped rebound.
-			Desired.Z -= Definition->LandingShake * FMath::Cos(UE_PI * Phase) * FMath::Square(1.f - Phase);
+			Desired.Z -= Definition->LandingShake * FMath::Sin(PI * ImpactElapsed / Definition->LandingShakeDuration);
+		}
+		// 포효 샷 진입 전 짧은 구간에 회전 충격(Pitch/Yaw/Roll)과 FOV 충격파 펀치를 얹어 묵직한 착지감을 강화한다.
+		constexpr float JoltDuration = 0.42f;
+		if (bInLandingShot && !bInRoarShot && ImpactElapsed >= 0.f && ImpactElapsed < JoltDuration)
+		{
+			const float T = ImpactElapsed / JoltDuration;
+			const float Decay = FMath::Pow(1.f - T, 2.2f);
+			LandingPitchKick = (-2.8f * FMath::Exp(-ImpactElapsed * 14.f)) + (1.5f * FMath::Sin(ImpactElapsed * 58.f) * Decay);
+			LandingYawKick = 1.2f * FMath::Sin(ImpactElapsed * 47.f + 1.3f) * Decay;
+			LandingRoll = 2.4f * FMath::Sin(ImpactElapsed * 41.f) * Decay;
+			LandingFovPunch = 5.0f * FMath::Exp(-ImpactElapsed * 14.f);
 		}
 	}
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(RaidIntroCamera), false, Boss.Get());
@@ -628,18 +670,37 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 	FHitResult Hit;
 	if (GetWorld()->SweepSingleByChannel(Hit, CollisionOrigin, Desired, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(24.f), Query))
 		Desired = Hit.Location + Hit.Normal * 25.f;
+	const TArray<const AActor*> IgnoredForFloor = { Boss.Get(), PC->GetPawn(), Camera.Get() };
+	Desired = knightCinematicCamera::ClampToSafeSpace(GetWorld(), Focus, Desired, IgnoredForFloor, 55.f, 32.f);
 	if (TakeoffFrame > 0.f && !bInLandingShot) FrameTakeoff(Desired, TakeoffFrame, DeltaSeconds);
 	const float RoarShakeTime = Elapsed - (WalkEnd + Definition->SoundDelay);
+	if (RoarShakeTime >= 0.f && !bRoarShakePlayed)
+	{
+		bRoarShakePlayed = true;
+		if (AknightPlayerCameraManager* const CameraManager = Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager))
+		{
+			CameraManager->PlayHeavyImpactShake(0.95f);
+		}
+	}
 	if (!Definition->Flight && RoarShakeTime > 0.f && RoarShakeTime < .55f)
 		Desired += Facing.RotateVector(FVector(0, FMath::Sin(RoarShakeTime * 55.f), FMath::Sin(RoarShakeTime * 71.f)))
 			* Definition->RoarShake * (1.f - RoarShakeTime / .55f);
-	Camera->SetActorLocationAndRotation(Desired, (Focus - Desired).Rotation());
+	FRotator CamRot = (Focus - Desired).Rotation();
+	CamRot.Pitch += LandingPitchKick;
+	CamRot.Yaw += LandingYawKick;
+	CamRot.Roll += LandingRoll;
+	Camera->SetActorLocationAndRotation(Desired, CamRot);
+	if (LandingFovPunch > 0.05f)
+	{
+		UCineCameraComponent* const CineView = Camera->GetCineCameraComponent();
+		knightCinematicCamera::SetCinematicFOV(CineView, CineView->FieldOfView + LandingFovPunch);
+	}
 	if (bCameraCut && PC->PlayerCameraManager)
 	{
 		PC->PlayerCameraManager->UpdateCamera(0.f);
 		PC->PlayerCameraManager->SetGameCameraCutThisFrame();
 	}
-	Camera->GetCameraComponent()->PostProcessSettings.DepthOfFieldFocalDistance = FVector::Distance(Desired, Focus);
+	knightCinematicCamera::UpdateManualFocus(Camera->GetCineCameraComponent(), Desired, Focus);
 	if (Fill && Definition->bUseLandingShot && Definition->Flight)
 	{
 		// The distant shoulder shot puts a camera-mounted light outside its attenuation radius.

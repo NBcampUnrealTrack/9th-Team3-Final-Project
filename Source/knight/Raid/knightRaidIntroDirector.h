@@ -6,7 +6,7 @@
 #include "Components/SkinnedMeshComponent.h"
 #include "knightRaidIntroDirector.generated.h"
 
-class ACameraActor;
+class ACineCameraActor;
 class AknightMonsterCharacterBase;
 class AknightRaidGameState;
 class UknightRaidIntroDefinition;
@@ -48,7 +48,7 @@ private:
 	void BeginReturn();
 	void RestoreBoss(bool bCommitOpening);
 	UPROPERTY(Transient) TObjectPtr<const UknightRaidIntroDefinition> Definition;
-	UPROPERTY(Transient) TObjectPtr<ACameraActor> Camera;
+	UPROPERTY(Transient) TObjectPtr<ACineCameraActor> Camera;
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Fill;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Voice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> LandingAudio;
@@ -84,6 +84,7 @@ private:
 	bool bCameraAnchored = false;
 	bool bInLandingShot = false;
 	bool bInRoarShot = false;
+	bool bRoarShakePlayed = false;
 	FVector LocalPlayerHeadAtReframe = FVector::ZeroVector;
 	FTransform RoarBlendFrom;
 	float RoarBlendFromFOV = 0.f;
