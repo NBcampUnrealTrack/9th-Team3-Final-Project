@@ -50,6 +50,13 @@ struct KNIGHTCOMBATHAPTICSRUNTIME_API FKnightHapticSettings
 	/** Starting strength of a hold ramp or the impact strength of an uncharged release. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Haptics", meta=(ClampMin="0", ClampMax="1"))
 	float MinStrength = 0.f;
+
+	// The combat haptics editor exposes these distances on the two rock landing entries.
+	UPROPERTY()
+	float FullStrengthDistanceMeters = 3.f;
+
+	UPROPERTY()
+	float CutoffDistanceMeters = 15.f;
 };
 
 UCLASS(BlueprintType)
@@ -71,12 +78,15 @@ struct KNIGHTCOMBATHAPTICSRUNTIME_API FKnightCombatHaptics
 	static UKnightHapticProfile* LoadProfile();
 
 	static bool IsChargeHold(EKnightHapticEvent Event);
+	static bool UsesDistanceFalloff(EKnightHapticEvent Event);
+	static float GetDistanceScale(const FKnightHapticSettings& Settings, double DistanceMeters);
 
 	/** Builds a one-shot effect. For hold previews, Duration is the preview length. */
 	static UForceFeedbackEffect* MakeEffect(UObject* Outer, const FKnightHapticSettings& Settings,
 		EKnightHapticEvent Event, float ChargeAlpha = 1.f);
 
 	static void Play(APlayerController* Controller, EKnightHapticEvent Event, float ChargeAlpha = 1.f);
+	static void PlayRockLanding(APlayerController* Controller, EKnightHapticEvent Event, double DistanceMeters);
 
 	/** Starts the remaining portion of the ramp on the gameplay charge clock. */
 	static UForceFeedbackEffect* StartChargeHold(APlayerController* Controller, EKnightHapticEvent Event,
