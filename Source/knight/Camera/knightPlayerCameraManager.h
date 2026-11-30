@@ -67,7 +67,7 @@ public:
 	/** 어둠 속에서 Source의 윤곽선을 보이거나 숨긴다. */
 	void SetDarknessSilhouette(const UPrimitiveComponent* Source, bool bVisible);
 	/** 어둠 속 Location에 검붉은 빛무리를 Strength만큼 띄운다(날아드는 몬스터 경고). */
-	void SetDarknessWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength);
+	void SetDarknessWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength, float RearApproachStrength);
 	/** 어둠 속에서 Origin을 중심으로 퍼지는 음파 고리 자리만 드러낸다(잔향 공명). Strength 0이면 끈다. */
 	void SetDarknessEcho(const UPrimitiveComponent* Source, const FVector& Origin, float Radius, float Strength, const FLinearColor& Tint);
 

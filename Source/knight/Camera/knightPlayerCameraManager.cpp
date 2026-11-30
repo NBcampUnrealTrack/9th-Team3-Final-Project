@@ -707,11 +707,11 @@ void AknightPlayerCameraManager::SetDarknessSilhouette(const UPrimitiveComponent
 	}
 }
 
-void AknightPlayerCameraManager::SetDarknessWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength)
+void AknightPlayerCameraManager::SetDarknessWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength, float RearApproachStrength)
 {
 	if (UknightCameraModifier_Darkness* const Modifier = DarknessClass ? Cast<UknightCameraModifier_Darkness>(FindCameraModifierByClass(DarknessClass)) : nullptr)
 	{
-		Modifier->SetWarning(Source, Location, Strength);
+		Modifier->SetWarning(Source, Location, Strength, RearApproachStrength);
 	}
 }
 
