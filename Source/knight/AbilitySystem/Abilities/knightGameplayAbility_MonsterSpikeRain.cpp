@@ -12,6 +12,7 @@
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterSpikeProjectile.h"
 #include "Monster/knightMonsterTargetingComponent.h"
+#include "System/knightGameplayTags.h"
 #include "UObject/Package.h"
 #include "knight.h"
 
@@ -21,11 +22,14 @@ UknightGameplayAbility_MonsterSpikeRain::UknightGameplayAbility_MonsterSpikeRain
 	Selection.MinRange = 1000.f;
 	Selection.MaxRange = 4000.f;
 	Selection.MaxAngle = 60.f;
+	BlockAbilitiesWithTag.AddTag(knightGameplayTags::Ability_Attack);
 }
 
 void UknightGameplayAbility_MonsterSpikeRain::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
+	bMontageFinished = false;
+	bRecoveryFinished = false;
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
 	if (!Montage)
@@ -41,11 +45,15 @@ void UknightGameplayAbility_MonsterSpikeRain::ActivateAbility(const FGameplayAbi
 	}
 
 	UAbilityTask_PlayMontageAndWait* const MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage);
-	MontageTask->OnCompleted.AddDynamic(this, &ThisClass::HandleMontageEnded);
-	MontageTask->OnBlendOut.AddDynamic(this, &ThisClass::HandleMontageEnded);
-	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::HandleMontageEnded);
-	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::HandleMontageEnded);
+	MontageTask->OnCompleted.AddDynamic(this, &ThisClass::HandleMontageFinished);
+	MontageTask->OnBlendOut.AddDynamic(this, &ThisClass::HandleMontageFinished);
+	MontageTask->OnInterrupted.AddDynamic(this, &ThisClass::HandleMontageAborted);
+	MontageTask->OnCancelled.AddDynamic(this, &ThisClass::HandleMontageAborted);
 	MontageTask->ReadyForActivation();
+	if (!IsActive())
+	{
+		return;
+	}
 
 	// 가시를 쏘아 올리는 순간까지. 떨어지는 자리는 바닥 예고가 따로 알려 준다.
 	StartAttackWarning(FireTime);
@@ -191,8 +199,10 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 	UWorld* const World = GetWorld();
 	if (!Monster || !World)
 	{
+		HandleMontageAborted();
 		return;
 	}
+	StopAttackWarning();
 	const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
 	AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
 	const USkeletalMeshComponent* const MonsterMesh = Monster->GetMesh();
@@ -286,6 +296,9 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 	FknightSpikeImpact FinaleImpact = ImpactTemplate;
 	const float LastLandTime = FirstLandTime + LandInterval * FMath::Max(Count - 1, 0) + LandJitter;
 	const float FinaleLandTime = LastLandTime + Finale.Delay;
+	// 낙하와 같은 월드 시간으로 대기하므로 분노 시 몽타주 배속이 유예를 줄이지 않는다.
+	const float RecoveryDelay = FMath::Max((Finale.bEnabled ? FinaleLandTime : LastLandTime) + PostLandGraceTime, UE_KINDA_SMALL_NUMBER);
+	World->GetTimerManager().SetTimer(RecoveryTimer, this, &ThisClass::HandleRecoveryFinished, RecoveryDelay, false);
 	if (Finale.bEnabled)
 	{
 		FinaleVolley.HitParams = Finale.HitParams;
@@ -374,7 +387,40 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s fired %d spikes tracking %s."), *GetNameSafe(Monster), *GetName(), Count, *GetNameSafe(Target));
 }
 
-void UknightGameplayAbility_MonsterSpikeRain::HandleMontageEnded()
+void UknightGameplayAbility_MonsterSpikeRain::HandleMontageFinished()
 {
-	EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, false);
+	bMontageFinished = true;
+	FinishIfReady();
+}
+
+void UknightGameplayAbility_MonsterSpikeRain::HandleMontageAborted()
+{
+	if (IsActive())
+	{
+		EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, true);
+	}
+}
+
+void UknightGameplayAbility_MonsterSpikeRain::HandleRecoveryFinished()
+{
+	bRecoveryFinished = true;
+	FinishIfReady();
+}
+
+void UknightGameplayAbility_MonsterSpikeRain::FinishIfReady()
+{
+	if (bMontageFinished && bRecoveryFinished && IsActive())
+	{
+		EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, false);
+	}
+}
+
+void UknightGameplayAbility_MonsterSpikeRain::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(RecoveryTimer);
+	}
+	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
