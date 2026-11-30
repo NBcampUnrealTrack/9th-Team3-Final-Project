@@ -430,10 +430,6 @@ void AknightRaidIntroDirector::PlayLandingImpact()
 			CameraManager->PlayMonsterWindBlast(1.0f, PushDir);
 		}
 	}
-	if (Boss.IsValid())
-	{
-		UKnightHapticsBridge::PlayMonsterRoar(Boss.Get());
-	}
 	if (!LandingClock && Definition->LandingSound)
 		LandingAudio = UGameplayStatics::SpawnSound2D(this, Definition->LandingSound);
 	const USkeletalMeshComponent* Mesh = Boss->GetMesh();
