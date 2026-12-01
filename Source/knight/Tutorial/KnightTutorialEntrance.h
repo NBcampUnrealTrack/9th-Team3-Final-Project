@@ -3,7 +3,7 @@
 #include "Components/ActorComponent.h"
 #include "KnightTutorialEntrance.generated.h"
 
-class ACameraActor;
+class ACineCameraActor;
 class AknightMonsterCharacterBase;
 class UAnimInstance;
 class UAbilitySystemComponent;
@@ -40,7 +40,7 @@ private:
 	UPROPERTY() TObjectPtr<UAnimMontage> Roar;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> RoarMotion;
 	UPROPERTY(Transient) TSubclassOf<UAnimInstance> PreviousAnimClass;
-	UPROPERTY(Transient) TObjectPtr<ACameraActor> Camera;
+	UPROPERTY(Transient) TObjectPtr<ACineCameraActor> Camera;
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Fill;
 	TWeakObjectPtr<APlayerController> Player;
 	TWeakObjectPtr<AknightMonsterCharacterBase> Trainer;

@@ -183,6 +183,10 @@ UknightGroggyFeedbackComponent::UknightGroggyFeedbackComponent()
 void UknightGroggyFeedbackComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	const FString MapPackage = UWorld::RemovePIEPrefix(GetWorld()->GetOutermost()->GetName());
+	bUseRaidPeripheralTone = MapPackage == TEXT("/Game/Knight/Maps/L_Raid01")
+		|| MapPackage == TEXT("/Game/Knight/Maps/L_Raid02")
+		|| MapPackage == TEXT("/Game/Knight/Maps/L_Raid03");
 	InitializeRadialPull();
 	PoiseBrokenHandle = UknightHitReactionComponent::OnAnyPoiseBroken.AddUObject(this, &ThisClass::HandleAnyPoiseBroken);
 }
@@ -891,6 +895,17 @@ void UknightGroggyFeedbackComponent::HandleAnyPoiseBroken(AActor* InVictim, AAct
 			ParryCue.Normal = ToOwner;
 			DeferredVictimASC->ExecuteGameplayCue(GroggyCueTag, ParryCue);
 		}
+		if (const APawn* const OwnerPawn = Cast<APawn>(Owner))
+		{
+			if (const APlayerController* const OwnerPC = Cast<APlayerController>(OwnerPawn->GetController());
+				OwnerPC && OwnerPC->IsLocalController() && OwnerPC->GetViewTarget() == OwnerPawn)
+			{
+				if (AknightPlayerCameraManager* const CameraManager = Cast<AknightPlayerCameraManager>(OwnerPC->PlayerCameraManager))
+				{
+					CameraManager->TriggerGroggyOpportunityPulse();
+				}
+			}
+		}
 		UE_LOG(LogknightCombat, Log, TEXT("%s: groggy feedback on %s deferred to the counter attack (parry break, waits %.2fs)"),
 			*GetNameSafe(Owner), *GetNameSafe(InVictim), ParryGroggyCounterWait);
 		return;
@@ -972,6 +987,17 @@ void UknightGroggyFeedbackComponent::HandleAnyPoiseBroken(AActor* InVictim, AAct
 	}
 
 	PlayRadialPull(InVictim, CueParams.Location);
+	if (const APawn* const OwnerPawn = Cast<APawn>(Owner))
+	{
+		if (const APlayerController* const OwnerPC = Cast<APlayerController>(OwnerPawn->GetController());
+			OwnerPC && OwnerPC->IsLocalController() && OwnerPC->GetViewTarget() == OwnerPawn)
+		{
+			if (AknightPlayerCameraManager* const CameraManager = Cast<AknightPlayerCameraManager>(OwnerPC->PlayerCameraManager))
+			{
+				CameraManager->TriggerGroggyOpportunityPulse();
+			}
+		}
+	}
 	OnPresentationEvent.Broadcast(true);
 
 	// 2·3. FreezeTime 뒤 '쾅'과 슬로모션. 기존 히트스톱 지연 뒤 슬로우 길이는 실시간 티커로 잰다.

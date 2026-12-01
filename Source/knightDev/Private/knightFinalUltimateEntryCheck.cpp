@@ -3,6 +3,9 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_JanyeolCoreOverload.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystemGlobals.h"
+#include "AbilitySystem/Effects/knightGameplayEffect_Damage.h"
+#include "Combat/knightCombatLibrary.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Camera/knightFinalUltimateCameraComponent.h"
 #include "Combat/knightFinalUltimateExecutionComponent.h"
@@ -38,6 +41,9 @@
 #include "Screens/knightRaidResultScreen.h"
 #include "System/knightGameplayTags.h"
 #include "UnrealClient.h"
+#include "Settings/KnightSettingsWidget.h"
+#include "Settings/knightSettingsSubsystem.h"
+#include "Settings/knightSharedSettings.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "knightCharacter.h"
 #include "knightFinalUltimateInteractionProbe.h"
@@ -84,6 +90,71 @@ struct FFinalUltimateEntryCheck
 	int32 RequestsBefore = 0;
 	double InputAt = 0.;
 	FKey InteractionKey;
+
+	// Optional screenshot regression, run with a fresh raid slot and an isolated settings profile.
+	FString GuideShots;
+	int32 StatusSample = 0;
+	int32 PromptSample = 0;
+	double SampleAfter = 0.;
+	uint64 StatusStartFrame = 0;
+
+	void AimAtBoss(APlayerController& PC, AknightMonsterCharacterBase& Boss, float Distance)
+	{
+		APawn* Pawn = PC.GetPawn();
+		const FVector Target = Boss.GetActorLocation();
+		FVector Position = Target + Boss.GetActorForwardVector().GetSafeNormal2D() * Distance;
+		Position.Z = Pawn->GetActorLocation().Z;
+		Pawn->SetActorLocation(Position, false, nullptr, ETeleportType::TeleportPhysics);
+		PC.SetControlRotation((Target - Position).Rotation());
+	}
+
+	bool SampleGuide(APlayerController& PC, int32& Sample, bool bPrompt)
+	{
+		if (Sample >= 6) return true;
+		if (FPlatformTime::Seconds() < SampleAfter || FScreenshotRequest::IsScreenshotRequested()) return false;
+		// Allow the readout boot animation and the two message fades to finish, even on a slow GPU.
+		if (!bPrompt && Sample == 1 && GFrameCounter - StatusStartFrame < 9) return false;
+		const int32 Index = Sample / 2;
+		const TCHAR* Keys[] = { TEXT("GuideNormal"), TEXT("GuideLarge"), TEXT("GuideExtraLarge") };
+		const float Expected[] = { 1.15f, 1.35f, 1.55f };
+		if (Sample % 2 == 0)
+		{
+			auto* Screen = CreateWidget<UKnightSettingsWidget>(&PC, UKnightSettingsWidget::GetSharedWidgetClass());
+			if (!Screen) { Check(false, TEXT("settings widget is available")); Sample = 6; return true; }
+			const TSharedRef<SWidget> SlateScreen = Screen->TakeWidget();
+			Screen->Open();
+			Screen->SetTab(2);
+			Screen->OptionEdited(TEXT("CombatGuideTextSize"), Keys[Index]);
+			Screen->Apply();
+			Check(FMath::IsNearlyEqual(UknightSettingsSubsystem::GetCombatGuideScale(PC.GetLocalPlayer()), Expected[Index]),
+				*FString::Printf(TEXT("settings Apply updates %s"), Keys[Index]));
+			if (!bPrompt && Sample == 0)
+			{
+				auto* Pawn = CastChecked<AknightCharacter>(PC.GetPawn());
+				auto* Mode = PC.GetWorld()->GetAuthGameMode<AknightRaidGameMode>();
+				auto* Boss = Mode->GetTargetMonsters()[0].Get();
+				FHitResult Hit(Pawn, Pawn->GetMesh(), Pawn->GetActorLocation(), -Boss->GetActorForwardVector());
+				Hit.BoneName = TEXT("lowerarm_l");
+				FknightMeleeHitParams Params;
+				Params.DamageEffect = UknightGameplayEffect_Damage::StaticClass();
+				Params.BaseDamage = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn)->GetNumericAttribute(UknightCoreAttributeSet::GetMaxHealthAttribute()) * .36f;
+				Params.MotionValue = Params.HitStopDuration = 0.f;
+				UknightCombatLibrary::ApplyMeleeHit(Boss, Hit, Params);
+				PC.ConsoleCommand(TEXT("knight.Monster.PoiseBreak"));
+				StatusStartFrame = GFrameCounter;
+			}
+		}
+		else
+		{
+			const auto* Prompt = bPrompt ? FindPrompt(PC.GetWorld()) : nullptr;
+			const TCHAR* Category = !bPrompt ? TEXT("Status") : Prompt && Prompt->GetDisplayedInteraction() == EknightUltimateInteraction::CoreStab ? TEXT("Stab") : TEXT("Execution");
+			const FString File = FString::Printf(TEXT("%s_%s.png"), Category, Keys[Index]);
+			FScreenshotRequest::RequestScreenshot(GuideShots / File, true, false);
+		}
+		++Sample;
+		SampleAfter = FPlatformTime::Seconds() + (!bPrompt && Sample == 1 ? .4 : .12);
+		return false;
+	}
 
 	bool Check(bool bPassed, const TCHAR* Label)
 	{
@@ -246,15 +317,19 @@ struct FFinalUltimateEntryCheck
 		{
 			Player->SetActorLocation(Boss.GetActorLocation() + FVector(Offset, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
 		};
+		const double InRangeDistance = PromptKind == EknightUltimateInteraction::CoreStab ? Mode.GetUltimateInteractionRadius(PromptKind) * .8 : 180.;
 		switch (InputStep)
 		{
 		case 0:
 			RequestsBefore = InteractionProbe->Requests;
 			if (bRebind && !Check(RemapKeyboard(*Input, Action), TEXT("existing user-settings path remaps the interact key"))) return false;
-			Move(180.);
+			Move(InRangeDistance);
 			SelectPromptDevice(bPad);
 			break;
 		case 1:
+			// Game components and Slate observe the new position on separate ticks.
+			if (Now < InputAt + 4. && (!Prompt || Prompt->GetDisplayedInteraction() != PromptKind || !Presentation || !Presentation->IsRangeMarkerVisible())) return {};
+			if (!GuideShots.IsEmpty() && Prompt && Prompt->GetDisplayedInteraction() == PromptKind && !SampleGuide(*PC, PromptSample, true)) return {};
 			for (const FKey& Key : Input->QueryKeysMappedToAction(Action))
 				if (Key.IsGamepadKey() == bPad) { InteractionKey = Key; break; }
 			if (!Check(Prompt && Prompt->GetDisplayedInteraction() == PromptKind && Presentation && Presentation->IsRangeMarkerVisible() && InteractionKey.IsValid()
@@ -273,7 +348,7 @@ struct FFinalUltimateEntryCheck
 			Check(Prompt && Prompt->GetDisplayedInteraction() == EknightUltimateInteraction::None
 				&& Presentation && !Presentation->IsRangeMarkerVisible()
 				&& InteractionProbe->Requests == RequestsBefore, TEXT("leaving range hides the HUD and floor marker and a real press cannot approve"));
-			Move(180.);
+			Move(InRangeDistance);
 			break;
 		case 4:
 			if (FailureRoute == TEXT("TimeUp") && World->GetGameState<AknightRaidGameState>()->GetRemainingRaidTime() > 1.3f)
@@ -704,6 +779,22 @@ struct FFinalUltimateEntryCheck
 				TEXT("retry has a usable player camera, normal controls and no old cut or marker"));
 			return Finish();
 		}
+		if (!GuideShots.IsEmpty() && StatusSample < 6)
+		{
+			auto* PC = World->GetFirstPlayerController();
+			auto* Boss = Mode->GetTargetMonsters().IsEmpty() ? nullptr : Mode->GetTargetMonsters()[0].Get();
+			if (!PC || !PC->GetPawn() || !Boss) return true;
+			if (SampleAfter == 0.)
+			{
+				AimAtBoss(*PC, *Boss, 1150.f);
+				SampleAfter = Now + 3.;
+				auto* Settings = PC->GetLocalPlayer()->GetSubsystem<UknightSettingsSubsystem>();
+				auto* Loaded = Settings->GetSharedSettings();
+				UE_LOG(LogTemp, Display, TEXT("CombatGuide initial saved size=%d scale=%.2f"), int32(Loaded->CombatGuideTextSize),
+					UknightSettingsSubsystem::GetCombatGuideScale(PC->GetLocalPlayer()));
+			}
+			if (!SampleGuide(*PC, StatusSample, false)) return true;
+		}
 		if (!DownQuest.IsNone() && Step == 2) Step = 5;
 		const bool bHard = Step == 5;
 		FKnightQuestRunContext Context;
@@ -781,6 +872,7 @@ FAutoConsoleCommandWithWorld FinalUltimateEntryCheck(TEXT("knight.FinalUltimateE
 		auto Run = MakeShared<FFinalUltimateEntryCheck>();
 		Run->Game = World->GetGameInstance();
 		Run->SaveNamespace = SaveNamespace;
+		FParse::Value(FCommandLine::Get(), TEXT("KnightGuideShots="), Run->GuideShots);
 		FString Down;
 		if (FParse::Value(FCommandLine::Get(), TEXT("KnightUltimateDownQuest="), Down)) Run->DownQuest = FName(*Down);
 		FString Failure;

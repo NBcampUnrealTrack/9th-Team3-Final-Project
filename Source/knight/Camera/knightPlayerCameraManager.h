@@ -15,6 +15,8 @@ struct FGameplayEventData;
 struct FknightCameraImpactReaction;
 class UknightCameraModifier_Darkness;
 class UknightCameraModifier_Deafen;
+class UknightCameraModifier_KnightSilhouette;
+class UknightCameraModifier_OcclusionMask;
 class UknightCameraModifier_StatusEdge;
 class UknightCameraModifier_Veil;
 class UknightCameraModifier_RoarShockwave;
@@ -36,6 +38,7 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void UpdateCamera(float DeltaTime) override;
+	virtual void SetCameraCachePOV(const FMinimalViewInfo& InPOV) override;
 
 	/** Applies the player's CameraShakeScale setting to every shake. */
 	virtual UCameraShakeBase* StartCameraShake(TSubclassOf<UCameraShakeBase> ShakeClass, const FAddCameraShakeParams& Params) override;
@@ -52,6 +55,24 @@ public:
 	/** 몬스터 날갯짓 역풍 카메라 반응(ImpactSettings.MonsterWindBlast). Strength 0~1, Direction은 몬스터에서 플레이어 쪽. */
 	void PlayMonsterWindBlast(float Strength, const FVector& Direction);
 
+	/** 무기 차징 진행도(0~1)에 맞춘 집중 FOV 수축·비네트 강조를 켜거나 해제한다. */
+	void SetChargeFocus(float ChargeRatio, bool bCharging);
+
+	/** 무기 풀차지 도달 순간 짧은 카메라 펄스·쉐이크·가장자리 강조를 재생한다. */
+	void TriggerFullChargePulse();
+
+	/** 보스 그로기(기회 개방) 발생 시 밝은 금백색 가장자리 광택과 시야 개방감 비네트를 재생한다. */
+	void TriggerGroggyOpportunityPulse();
+
+	/** 현재 진행 중인 보스 그로기 기회 강조 세기(0~1). */
+	float GetGroggyOpportunityAlpha() const { return LastGroggyOpportunityAlpha; }
+
+	/** 현재 진행 중인 보스 강공격 예고 비네트 세기(0~1). */
+	float GetAttackWarningAlpha() const { return LastAttackWarningAlpha; }
+
+	/** 현재 가장 긴급한 보스 강공격 예고가 가드/패링 불가(회피 전용 포함)인지 여부. */
+	bool IsAttackWarningUnblockable() const { return bLastAttackWarningUnblockable; }
+
 	/** Starts the roar screen ripple from Source (a monster mesh) at Socket. See UknightCameraModifier_RoarShockwave. */
 	void StartRoarShockwave(USceneComponent* Source, FName Socket);
 
@@ -67,9 +88,11 @@ public:
 	/** 어둠 속에서 Source의 윤곽선을 보이거나 숨긴다. */
 	void SetDarknessSilhouette(const UPrimitiveComponent* Source, bool bVisible);
 	/** 어둠 속 Location에 검붉은 빛무리를 Strength만큼 띄운다(날아드는 몬스터 경고). */
-	void SetDarknessWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength);
+	void SetDarknessWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength, float RearApproachStrength);
 	/** 어둠 속에서 Origin을 중심으로 퍼지는 음파 고리 자리만 드러낸다(잔향 공명). Strength 0이면 끈다. */
 	void SetDarknessEcho(const UPrimitiveComponent* Source, const FVector& Origin, float Radius, float Strength, const FLinearColor& Tint);
+	/** 어둠을 한순간 걷었다가 FadeTime초에 걸쳐 되돌린다. See UknightCameraModifier_Darkness::Flash. */
+	void FlashDarkness(const UPrimitiveComponent* Source, float Strength, float Seconds);
 
 	/** Seconds 동안 소리가 줄고 화면이 흔들린다(초음파 피격). See UknightCameraModifier_Deafen. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Camera")
@@ -131,6 +154,20 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera")
 	TSubclassOf<UknightCameraModifier_StatusEdge> StatusEdgeClass;
+
+	/**
+	 * 나이트가 보스 몸·바위에 가려지면 가려진 부분에 윤곽선을 그린다. 시작할 때 바로 붙여 늘 켜 둔다. 비우면 쓰지 않는다.
+	 * See UknightCameraModifier_KnightSilhouette.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera")
+	TSubclassOf<UknightCameraModifier_KnightSilhouette> KnightSilhouetteClass;
+
+	/**
+	 * 보스 몸 중 카메라~나이트 사이와 카메라 근처 부분만 점무늬로 비우는 데 쓰는 값을 매 프레임 머티리얼 파라미터 컬렉션에 쓴다.
+	 * 시작할 때 바로 붙여 늘 켜 둔다. 비우면 쓰지 않는다. See UknightCameraModifier_OcclusionMask.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera")
+	TSubclassOf<UknightCameraModifier_OcclusionMask> OcclusionMaskClass;
 
 	/**
 	 * 전투 순간별 카메라 반응 표. 보고 있는 플레이어의 전투 이벤트(때림, 맞음, 가드, 패링 …)와 몬스터 착지 셰이크를 듣고 재생한다.
@@ -238,4 +275,15 @@ private:
 	float GetKnockdownZoomDegrees(double Now) const;
 	bool bKnockdownZoomReturning = false;
 	float GetKnockdownZoomWeight(double Now) const;
+
+	// 무기 차징 집중 FOV 수축 및 패링·풀차지·그로기 기회·강공격 경고 가장자리 강조 상태.
+	float ChargeFocusTarget = 0.f;
+	float ChargeFocusCurrent = 0.f;
+	bool bChargeFocusActive = false;
+	double ParryAccentStartTime = -1.0;
+	double FullChargeAccentStartTime = -1.0;
+	double GroggyOpportunityStartTime = -1.0;
+	float LastGroggyOpportunityAlpha = 0.f;
+	float LastAttackWarningAlpha = 0.f;
+	bool bLastAttackWarningUnblockable = false;
 };

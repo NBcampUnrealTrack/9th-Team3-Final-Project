@@ -6,14 +6,13 @@
 #include "Components/SkinnedMeshComponent.h"
 #include "knightRaidIntroDirector.generated.h"
 
-class ACameraActor;
+class ACineCameraActor;
 class AknightMonsterCharacterBase;
 class AknightRaidGameState;
 class UknightRaidIntroDefinition;
 class UknightRaidIntroLetterbox;
 class UPointLightComponent;
 class UAudioComponent;
-class UQuartzClockHandle;
 class UNiagaraComponent;
 class UAnimSequence;
 class UknightAbilitySystemComponent;
@@ -41,18 +40,14 @@ private:
 	void UpdateCamera(float DeltaSeconds, bool bInitial = false);
 	void FrameTakeoff(const FVector& Eye, float Weight, float DeltaSeconds);
 	void FrameLanding(const FVector& Face, float WalkEnd, FVector& Eye, FVector& CollisionOrigin);
-	void QueueLandingSound();
-	void AdvancePresentationTime(float DeltaSeconds);
-	void ReleaseLandingClock();
-	void PlayLandingImpact();
+	void CheckLandingContact(float TravelTime);
 	void BeginReturn();
 	void RestoreBoss(bool bCommitOpening);
 	UPROPERTY(Transient) TObjectPtr<const UknightRaidIntroDefinition> Definition;
-	UPROPERTY(Transient) TObjectPtr<ACameraActor> Camera;
+	UPROPERTY(Transient) TObjectPtr<ACineCameraActor> Camera;
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Fill;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Voice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> LandingAudio;
-	UPROPERTY(Transient) TObjectPtr<UQuartzClockHandle> LandingClock;
 	TWeakObjectPtr<UNiagaraComponent> LandingDust;
 	UPROPERTY(Transient) TObjectPtr<UknightRaidIntroLetterbox> Bars;
 	TWeakObjectPtr<AknightMonsterCharacterBase> Boss;
@@ -77,16 +72,17 @@ private:
 	bool bReturning = false;
 	bool bRestoredBoss = false;
 	float LandingImpactAt = -1.f;
-	float LastMixerTime = 0.f;
-	double LastMixerUpdate = 0.;
+	float LandingCameraDrop = 0.f;
 	bool bSoundStarted = false;
 	bool bPlayerBlocked = false;
 	bool bCameraAnchored = false;
 	bool bInLandingShot = false;
 	bool bInRoarShot = false;
+	bool bRoarShakePlayed = false;
 	FVector LocalPlayerHeadAtReframe = FVector::ZeroVector;
 	FTransform RoarBlendFrom;
 	float RoarBlendFromFOV = 0.f;
+	float EntryFOV = 90.f;
 	float Elapsed = 0.f;
 	float ReturnTime = 0.f;
 	float ReturnLightIntensity = 0.f;

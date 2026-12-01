@@ -451,6 +451,13 @@ bool ULoadingScreenManager::ShouldShowLoadingScreen()
 		// hold for an extra X seconds, to cover up streaming
 		if ((HoldLoadingScreenAdditionalSecs > 0.0) && (TimeSinceScreenDismissed < HoldLoadingScreenAdditionalSecs))
 		{
+			// ForceGarbageCollection schedules work for a subsequent world tick.
+			// Request it while the streaming cover is still up and input is blocked.
+			if (bCurrentlyShowingLoadingScreen && !bRequestedCleanupDuringHold && !IsShowingInitialLoadingScreen())
+			{
+				bRequestedCleanupDuringHold = true;
+				GEngine->ForceGarbageCollection(true);
+			}
 			// Make sure we're rendering the world at this point, so that textures will actually stream in
 			//@TODO: If bNeedToShowLoadingScreen bounces back true during this window, we won't turn this off again...
 			UGameViewportClient* GameViewportClient = GetGameInstance()->GetGameViewportClient();
@@ -559,8 +566,10 @@ void ULoadingScreenManager::HideLoadingScreen()
 		UE_LOG(LogLoadingScreen, Log, TEXT("Hiding loading screen when 'IsShowingInitialLoadingScreen()' is false."));
 		UE_LOG(LogLoadingScreen, Log, TEXT("%s"), *DebugReasonForShowingOrHidingLoadingScreen);
 
-		UE_LOG(LogLoadingScreen, Log, TEXT("Garbage Collecting before dropping load screen"));
-		GEngine->ForceGarbageCollection(true);
+		if (!bRequestedCleanupDuringHold)
+		{
+			GEngine->ForceGarbageCollection(true);
+		}
 
 		RemoveWidgetFromViewport();
 	
@@ -576,6 +585,7 @@ void ULoadingScreenManager::HideLoadingScreen()
 	UE_LOG(LogLoadingScreen, Log, TEXT("LoadingScreen was visible for %.2fs"), LoadingScreenDuration);
 
 	bCurrentlyShowingLoadingScreen = false;
+	bRequestedCleanupDuringHold = false;
 }
 
 void ULoadingScreenManager::RemoveWidgetFromViewport()

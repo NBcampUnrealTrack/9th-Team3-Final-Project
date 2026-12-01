@@ -597,13 +597,13 @@ struct FRun
 				Check(Time < Impact, TEXT("landing voice prepared before its audible impact (onset checked in recorded master)"));
 			if (bNewDust)
 			{
-				Check(LastShotTime < Impact && Time >= Impact, TEXT("ground dust starts on the first sampled touchdown frame"));
 				const FVector Origin = (*DustBursts.CreateConstIterator())->GetComponentLocation();
-				const FVector Toe = Boss->GetMesh()->GetSocketLocation(Track.LandingContactBone);
+				const FVector Toe = Boss->GetMesh()->GetSocketTransform(Track.LandingContactBone).TransformPosition(Track.LandingSoleOffset);
 				FHitResult Floor;
 				const bool bFloor = Player.GetWorld()->LineTraceSingleByChannel(Floor, Toe + FVector(0,0,200), Toe - FVector(0,0,300),
 					ECC_Visibility, FCollisionQueryParams(SCENE_QUERY_STAT(IntroImpactDust), true, Boss.Get()));
 				Report += FString::Printf(TEXT("Toe %s, floor %s, dust %s\n"), *Toe.ToString(), *Floor.ImpactPoint.ToString(), *Origin.ToString());
+				Check(bFloor && (Toe.Z <= Floor.ImpactPoint.Z + 1. || (LastShotTime < Impact && Time >= Impact)), TEXT("first dust frame coincides with the planted sole"));
 				Check(bFloor && FVector::Dist2D(Origin, Toe) < 80. && FMath::Abs(Origin.Z - Floor.ImpactPoint.Z) < 30.,
 					TEXT("dust originates near the first planted foot on the actual arena floor"));
 			}

@@ -7,12 +7,14 @@
 #include "knightStatusFeedbackComponent.generated.h"
 
 class UAbilitySystemComponent;
+class UDirectionalLightComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMeshComponent;
 class UNiagaraComponent;
 class UNiagaraSystem;
 class USkinnedAsset;
+class USkyLightComponent;
 class USoundBase;
 
 /**
@@ -144,6 +146,15 @@ public:
 	 */
 	static bool CanTakeOverlay(const UMeshComponent* Mesh);
 
+	/** 현재 주변 어둠 정도(0 = 밝은 야외, 1 = 어두운 통로·동굴·야간·암전). */
+	float GetAmbientDarkness() const { return CurrentAmbientDarkness; }
+
+	/** 현재 일반 파츠에 적용 중인 기본 프레넬 림 강도. */
+	float GetEffectiveBaseRimIntensity() const { return EffectiveBaseRimIntensity; }
+
+	/** 현재 흑관 망토 등 예외 파츠에 적용 중인 보조 프레넬 림 강도. */
+	float GetEffectiveExcludedRimIntensity() const { return EffectiveExcludedRimIntensity; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -203,6 +214,42 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Status Feedback|Base Rim", meta=(EditCondition="bBaseRim"))
 	FName BaseRimPowerParameter = TEXT("RimPower");
 
+	/** 주변 조명·천장 차폐·포스트프로세스에 따라 어두운 공간에서 프레넬 림 라이팅을 자동으로 보강한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim|Adaptive", meta=(EditCondition="bBaseRim"))
+	bool bAdaptiveDarkRim = true;
+
+	/** 어두운 공간(동굴·통로·암전)에서의 기본 림 색. 번들거림을 피하기 위해 중립적인 은회색 톤을 쓴다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim|Adaptive", meta=(EditCondition="bBaseRim && bAdaptiveDarkRim"))
+	FLinearColor DarkBaseRimColor = FLinearColor(0.86f, 0.86f, 0.88f, 1.f);
+
+	/** 어두운 공간에서의 일반 파츠 프레넬 림 세기(과도한 광택 없이 실루엣만 은은히 분리). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim|Adaptive", meta=(EditCondition="bBaseRim && bAdaptiveDarkRim", ClampMin=0))
+	float DarkBaseRimIntensity = 0.085f;
+
+	/** 어두운 공간에서의 일반 파츠 프레넬 지수. 높게 유지해 갑옷 모서리의 반짝임을 억제한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim|Adaptive", meta=(EditCondition="bBaseRim && bAdaptiveDarkRim", ClampMin=0.5))
+	float DarkBaseRimPower = 5.4f;
+
+	/** 어두운 실내·암전에서 일반 파츠에 더하는 무광 미세 베이스 리프트(M_Knight_StatusOverlay의 Fill). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim|Adaptive", meta=(EditCondition="bBaseRim && bAdaptiveDarkRim", ClampMin=0, ClampMax=1))
+	float DarkBaseRimFill = 0.14f;
+
+	/** 밀폐된 어두운 실내·암전에서만 흑관 망토 등 예외 파츠에 프레넬 없는 미세 무광 리프트를 적용한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim|Adaptive", meta=(EditCondition="bBaseRim && bAdaptiveDarkRim"))
+	bool bSubtleRimOnExcludedMeshesInDark = true;
+
+	/** 밀폐된 어두운 공간에서 예외 파츠(망토 등)에 적용할 무광 리프트 세기(각진 면 반짝임 차단). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim|Adaptive", meta=(EditCondition="bBaseRim && bAdaptiveDarkRim && bSubtleRimOnExcludedMeshesInDark", ClampMin=0))
+	float DarkExcludedRimIntensity = 0.012f;
+
+	/** 예외 파츠 보조 오버레이의 프레넬 지수. 매우 높게 잡아 다각형 면 단위 하이라이트를 제거한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Status Feedback|Base Rim|Adaptive", meta=(EditCondition="bBaseRim && bAdaptiveDarkRim && bSubtleRimOnExcludedMeshesInDark", ClampMin=1.0))
+	float DarkExcludedRimPower = 64.f;
+
+	/** 어둠 정도가 바뀔 때 림 파라미터가 따라가는 보간 속도. */
+	UPROPERTY(EditDefaultsOnly, Category="Status Feedback|Base Rim|Adaptive", meta=(EditCondition="bBaseRim && bAdaptiveDarkRim", ClampMin=0.1))
+	float DarkRimInterpSpeed = 2.5f;
+
 private:
 	/** 목록의 태그가 생기거나 없어질 때. */
 	void HandleStatusTagChanged(const FGameplayTag Tag, int32 NewCount);
@@ -224,6 +271,15 @@ private:
 	/** 기본 테두리 빛 머티리얼 인스턴스를 만들고 값을 넣는다. */
 	void CreateBaseRim();
 
+	/** 현재 캐릭터 주변의 직사광·스카이라이트·천장 차폐·포스트프로세스·암전 상태를 바탕으로 어둠 정도(0~1)를 계산한다. */
+	float EvaluateAmbientDarkness();
+
+	/** 현재 CurrentAmbientDarkness에 맞춰 기본/보조 프레넬 림 머티리얼 파라미터를 갱신한다. */
+	void UpdateBaseRimParameters(bool bForce = false);
+
+	/** 월드 내 직사광·스카이라이트 캐시를 필요 시 갱신한다. */
+	void RefreshWorldLightsCache();
+
 	/** 이 캐릭터를 조종하는 로컬 플레이어인지. */
 	bool IsLocallyViewed() const;
 
@@ -244,13 +300,20 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> BaseRimInstance;
 
+	/** 흑관 망토 등 예외 파츠용 얇은 최외곽 보조 테두리 빛. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> SubtleBaseRimInstance;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> StatusParticleComponent;
 
 	static const FName BaseRimInstanceName;
+	static const FName SubtleBaseRimInstanceName;
 
 	TWeakObjectPtr<UAbilitySystemComponent> AbilitySystem;
 	TArray<TWeakObjectPtr<UMeshComponent>> OverlayMeshes;
+	TArray<TWeakObjectPtr<UDirectionalLightComponent>> CachedDirectionalLights;
+	TArray<TWeakObjectPtr<USkyLightComponent>> CachedSkyLights;
 	TMap<FGameplayTag, FDelegateHandle> TagHandles;
 	FDelegateHandle SuperArmorHandle;
 
@@ -258,7 +321,13 @@ private:
 	int32 ActiveIndex = INDEX_NONE;
 	int32 ActiveStackCount = 1;
 	bool bSuperArmor = false;
+	bool bWorldLightsCached = false;
 	float ActiveTime = 0.f;
 	float OverlayRefreshAge = 0.f;
 	float ScreenPulseAge = 0.f;
+	float TargetAmbientDarkness = 0.f;
+	float CurrentAmbientDarkness = 0.f;
+	float AppliedAmbientDarkness = -1.f;
+	float EffectiveBaseRimIntensity = 0.f;
+	float EffectiveExcludedRimIntensity = 0.f;
 };

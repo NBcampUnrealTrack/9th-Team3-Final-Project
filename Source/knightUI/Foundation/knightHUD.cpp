@@ -65,7 +65,11 @@ void AknightHUD::BeginPlay()
 	if (GetWorld()->GetAuthGameMode<AknightRaidGameMode>())
 	{
 		UltimatePrompt = CreateWidget<UknightHUDUltimatePrompt>(PC);
-		if (UltimatePrompt) UltimatePrompt->AddToPlayerScreen(1001);
+		if (UltimatePrompt)
+		{
+			UltimatePrompt->SetMessageLog(FindMessageLog());
+			UltimatePrompt->AddToPlayerScreen(1001);
+		}
 	}
 
 	if (AknightPlayerController* const KnightPC = Cast<AknightPlayerController>(PC))

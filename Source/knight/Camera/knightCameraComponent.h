@@ -2,9 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/knightCameraVolume.h"
 #include "GameplayTagContainer.h"
 #include "knightCameraComponent.generated.h"
 
+class AknightCameraVolume;
 class UknightCameraMode;
 class UknightCameraFadeHandler;
 class UknightCameraModeStack;
@@ -336,7 +338,55 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Under Boss", meta=(ClampMin=0, Units="cm", EditCondition="bUnderBossFraming"))
 	float UnderMinCameraHeight = 70.f;
 
+	/**
+	 * 보스 가림 구도: 거대 몬스터 몸(다리·날개)이 카메라와 나이트 사이를 가리면 카메라를 피벗 기준으로 위로 돌려 내려다보는
+	 * 구도로 바꾼다(몸 너머로 나이트가 보이게). 흑관 근접전에서 앞다리·날개가 화면을 덮어 나이트가 안 보이던 문제.
+	 * 흐름: 페이드 핸들러가 매 프레임 재는 표본 선 가림 비율(나이트 몸 5곳, GetMonsterCoverFraction)이 CoverMinFraction 이상이면
+	 * 켜고, 가림이 풀려도 CoverHoldTime 동안 유지한다(들어 올려 가림이 풀리자마자 내려오며 출렁이지 않게). 몸 아래
+	 * (보스 하단 구도)에서는 쓰지 않는다. 시점만 돌리고 조작 회전은 그대로다. 일부만 가리는 경우는 가려진 나이트
+	 * 실루엣(UknightCameraModifier_KnightSilhouette)이 맡는다.
+	 * 조절: BP_Knight → 카메라(FollowCamera) → Boss Cover. 확인: 콘솔 knight.Camera.BossCoverFraming 0/1로 비교,
+	 * knight.Camera.DebugFade 1로 표본 선과 가린 비율, knight.Camera.DebugUnderBoss 1로 구도 값을 본다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Boss Cover")
+	bool bBossCoverFraming = true;
+
+	/** 표본 선(5개) 중 이 비율 이상을 몸이 막으면 켠다(0.2 = 한 개). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Boss Cover", meta=(ClampMin=0.1, ClampMax=1, EditCondition="bBossCoverFraming"))
+	float CoverMinFraction = 0.2f;
+
+	/** 가려졌을 때 더 내려다볼 각도(도). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Boss Cover", meta=(ClampMin=0, ClampMax=30, Units="deg", EditCondition="bBossCoverFraming"))
+	float CoverPitchDown = 10.f;
+
+	/** 이보다 더 내려다보지는 않는다(플레이어가 이미 내려다보고 있으면 바꾸지 않는다). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Boss Cover", meta=(ClampMin=-80, ClampMax=0, Units="deg", EditCondition="bBossCoverFraming"))
+	float CoverMinPitch = -40.f;
+
+	/** 가림이 풀린 뒤에도 이 시간 동안 구도를 유지한다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Boss Cover", meta=(ClampMin=0, Units="s", EditCondition="bBossCoverFraming"))
+	float CoverHoldTime = 1.5f;
+
+	/** 구도로 바뀌고 돌아오는 데 걸리는 대략적인 시간(임계 감쇠 스프링). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Boss Cover", meta=(ClampMin=0.05, Units="s", EditCondition="bBossCoverFraming"))
+	float CoverSmoothTime = 0.45f;
+
+	/** 이 크기(락온 반지름) 이상인 몬스터에 가려질 때만 쓴다(사람 크기 몬스터는 제외). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera|Boss Cover", meta=(ClampMin=0, Units="cm", EditCondition="bBossCoverFraming"))
+	float CoverMinTargetRadius = 500.f;
+
 private:
+	/**
+	 * 나이트가 들어 있는 카메라 볼륨(AknightCameraVolume) 중 Priority가 가장 높은 것을 고르고, 그 값(VolumeSettings)과
+	 * 섞인 정도(VolumeAlpha)를 갱신한다. 볼륨에서 나오면 마지막 값을 두고 VolumeAlpha만 0으로 돌아간다.
+	 */
+	void UpdateCameraVolume(float DeltaTime);
+	TWeakObjectPtr<AknightCameraVolume> ActiveVolume;
+	FknightCameraVolumeSettings VolumeSettings;
+	float VolumeAlpha = 0.f;
+	float VolumeAlphaRate = 0.f;
+	float VolumeBlendTime = 0.6f;
+
 	/** 지금 거대 몬스터 몸 아래에 있는 정도(0..1, 부드럽게 따라감). */
 	float EvaluateUnderBossAlpha(float DeltaTime);
 	float SmoothedUnderBoss = 0.f;
@@ -357,6 +407,12 @@ private:
 	/** 지금 더 올려다보는 각도(도, 스프링으로 따라감). */
 	float SmoothedUnderExtraPitch = 0.f;
 	float UnderExtraPitchRate = 0.f;
+
+	/** 지금 보스 가림 구도 정도(0..1, 스프링으로 따라감). UnderBoss가 켜져 있으면 0으로 돌아간다. */
+	float EvaluateBossCoverAlpha(float DeltaTime, float UnderBoss);
+	float SmoothedBossCover = 0.f;
+	float BossCoverRate = 0.f;
+	double LastBossCoverTime = -1.0;
 
 	/** 지금 몬스터에 붙은 정도(0..1, 크기 비율 포함). 몬스터 찾기는 CloseTargetSearchInterval마다 한 번. */
 	float EvaluateCloseTargetAlpha(float DeltaTime);

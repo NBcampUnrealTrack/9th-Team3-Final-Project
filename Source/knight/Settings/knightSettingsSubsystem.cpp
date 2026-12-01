@@ -90,6 +90,7 @@ UknightSharedSettings* UknightSettingsSubsystem::GetSharedSettings()
 			SharedSettings = Cast<UknightSharedSettings>(
 				ULocalPlayerSaveGame::LoadOrCreateSaveGameForLocalPlayer(UknightSharedSettings::StaticClass(), LocalPlayer, SlotName));
 			ApplyAudioSettings();
+			ApplyCombatGuideSize();
 		}
 	}
 	RegisterMappableContexts();
@@ -137,7 +138,31 @@ bool UknightSettingsSubsystem::SaveSharedSettings()
 {
 	if (!GetSharedSettings() || !SharedSettings->SaveGameToSlotForLocalPlayer()) return false;
 	ApplyAudioSettings();
+	ApplyCombatGuideSize();
 	return true;
+}
+
+float UknightSettingsSubsystem::GetCombatGuideScale(const ULocalPlayer* Player)
+{
+	const auto* Settings = ULocalPlayer::GetSubsystem<UknightSettingsSubsystem>(Player);
+	return Settings ? Settings->CombatGuideScale : 1.15f;
+}
+
+void UknightSettingsSubsystem::ApplyCombatGuideSize()
+{
+	if (!SharedSettings) return;
+	float Scale = 1.15f;
+	switch (SharedSettings->CombatGuideTextSize)
+	{
+	case EKnightCombatGuideSize::Large: Scale = 1.35f; break;
+	case EKnightCombatGuideSize::ExtraLarge: Scale = 1.55f; break;
+	default: break;
+	}
+	if (CombatGuideScale != Scale)
+	{
+		CombatGuideScale = Scale;
+		OnCombatGuideSizeChanged.Broadcast();
+	}
 }
 
 bool UknightSettingsSubsystem::AreSubtitlesEnabled()

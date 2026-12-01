@@ -952,7 +952,14 @@ bool AknightMonsterCrystal::UpdateThrow(float DeltaSeconds)
 		break;
 	}
 	case EThrowPhase::Flying:
-		UpdateFlight(DeltaSeconds);
+		if (CollapseBlocksLeft == INDEX_NONE)
+		{
+			// 출발 가속: 처음엔 (1 + LaunchBoost)배로 튀어 나갔다가 제 속도로 가라앉는다(지나온 거리 = 속도를 적분한 값).
+			const float Tau = FMath::Max(Impact.LaunchBoostTime, 0.01f);
+			const float Traveled = Impact.Speed * (ThrowAge + Impact.LaunchBoost * Tau * (1.f - FMath::Exp(-ThrowAge / Tau)));
+			const float Alpha = FMath::Min(1.f, Traveled / FMath::Max(FlightDistance, 1.f));
+			MoveAlongFlight(Alpha);
+		}
 		break;
 	case EThrowPhase::Dropping:
 		UpdateDrop(DeltaSeconds);
@@ -977,12 +984,8 @@ bool AknightMonsterCrystal::UpdateThrow(float DeltaSeconds)
 	return true;
 }
 
-void AknightMonsterCrystal::UpdateFlight(float DeltaSeconds)
+void AknightMonsterCrystal::MoveAlongFlight(float Alpha)
 {
-	// 출발 가속: 처음엔 (1 + LaunchBoost)배로 튀어 나갔다가 제 속도로 가라앉는다(지나온 거리 = 속도를 적분한 값).
-	const float Tau = FMath::Max(Impact.LaunchBoostTime, 0.01f);
-	const float Traveled = Impact.Speed * (ThrowAge + Impact.LaunchBoost * Tau * (1.f - FMath::Exp(-ThrowAge / Tau)));
-	const float Alpha = FMath::Min(1.f, Traveled / FMath::Max(FlightDistance, 1.f));
 	const float CenterHeight = ChunkCenterHeight * GetActorScale3D().Z;
 	// 바닥면(진행 방향 끝)이 땅에 닿을 때 가운데가 있을 자리까지 곧게 간다. 자세는 조준 그대로다.
 	const FVector CenterEnd = ThrowTarget - ThrowDirection * CenterHeight;
@@ -1279,7 +1282,7 @@ void AknightMonsterCrystal::Land()
 	ThrowPhase = EThrowPhase::None;
 	if (LandingHaptic != EKnightHapticEvent::Count)
 	{
-		UKnightHapticsBridge::PlayWorldEvent(Thrower.Get(), LandingHaptic);
+		UKnightHapticsBridge::PlayRockLanding(Thrower.Get(), LandingHaptic, ThrowTarget);
 	}
 	StopThrowAudio();
 	if (FlightAttachedComponent)
@@ -2481,14 +2484,31 @@ void AknightMonsterCrystal::SetCollapseAbsorbed(bool bAbsorbed)
 	}
 }
 
-void AknightMonsterCrystal::RaiseCollapsePillar()
+bool AknightMonsterCrystal::LaunchCollapsePillar(const FVector& Aim, const FknightThrownRockImpact& Settings)
 {
+	// The finale owns the impact clock and the lifetime of its cover.
+	if (ThrowPhase == EThrowPhase::Forming)
+	{
+		ThrowAge = ThrowDuration;
+		UpdateForming(0.f);
+	}
+	FVector Start, Landing;
+	if (!IsReadyToLaunch() || !PredictThrowLanding(Aim, Settings, Start, Landing) || !Landing.Equals(Aim, 40.f))
+	{
+		return false;
+	}
+	Launch(GetOwner(), Aim, Settings);
 	CollapseBlocksLeft = 2;
-	// The owning ability already advertised this position before spawning the pillar.
-	RegrowWarnTime = 0.f;
-	SetState(EknightCrystalState::Broken);
-	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Restore();
+	GetWorldTimerManager().ClearTimer(ThrownLifeTimer);
+	return true;
+}
+
+void AknightMonsterCrystal::AdvanceCollapsePillar(float FlightAlpha)
+{
+	if (CollapseBlocksLeft > 0 && ThrowPhase == EThrowPhase::Flying)
+	{
+		MoveAlongFlight(FlightAlpha);
+	}
 }
 
 void AknightMonsterCrystal::BlockCollapseSweep()
@@ -2503,6 +2523,12 @@ void AknightMonsterCrystal::BlockCollapseSweep()
 		SetDrain(.5f);
 		UpdateMaterial();
 	}
+}
+
+void AknightMonsterCrystal::LightCollapsePillar()
+{
+	Drain = 1.f;
+	UpdateMaterial();
 }
 
 void AknightMonsterCrystal::ResetAfterCrystalAbsorb(AknightMonsterCharacterBase& Monster, float EnragedRestoreDelay)
@@ -3076,9 +3102,12 @@ bool AknightMonsterCrystal::UpdateChunks(float DeltaSeconds)
 
 void AknightMonsterCrystal::UpdateMaterial()
 {
+	// Drain brightens the cracks; intact cover needs its crack mask revealed as well.
+	const float CrackMask = CollapseBlocksLeft == 1 ? .5f : Contamination;
+	const float SurfaceMask = CollapseBlocksLeft > 0 ? FMath::Max(CrackMask, Drain) : CrackMask;
 	for (UMaterialInstanceDynamic* const Instance : Materials)
 	{
-		Instance->SetScalarParameterValue(ContaminationParameter, CollapseBlocksLeft == 1 ? .5f : Contamination);
+		Instance->SetScalarParameterValue(ContaminationParameter, SurfaceMask);
 		Instance->SetScalarParameterValue(PrimeParameter, Prime);
 		Instance->SetScalarParameterValue(FormParameter, Form);
 		Instance->SetScalarParameterValue(FormLineParameter, FormLine);

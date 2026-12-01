@@ -165,6 +165,7 @@ private:
 		/** 화면 밖이면 화면 중심에서 부위 쪽으로의 방향(화면 좌표, 정규화). */
 		FVector2D OffscreenDirection = FVector2D::ZeroVector;
 		bool bOnScreen = false;
+		bool bParryable = false;
 		float Elapsed = 0.f;
 		float Remaining = 0.f;
 	};

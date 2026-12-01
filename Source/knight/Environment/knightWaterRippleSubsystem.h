@@ -38,8 +38,8 @@ class KNIGHT_API UknightWaterRippleSubsystem : public UTickableWorldSubsystem
 	GENERATED_BODY()
 
 public:
-	/** 수면 높이를 찾는다. 물 경계 밖이거나 물이 없는 레벨이면 false. 시뮬레이션이 꺼져 있어도 동작한다. */
-	static bool FindWaterSurface(const UWorld* World, const FVector& Location, float& OutSurfaceZ);
+	/** Finds the water plane inside a body. Optionally returns the depth-attenuated wave crest for camera clearance. */
+	static bool FindWaterSurface(const UWorld* World, const FVector& Location, float& OutSurfaceZ, float* OutWaveCrestZ = nullptr);
 
 	/** Location 주변 Radius 안을 Depth(cm)만큼 한 번 누른다. 계산 범위 밖이거나 꺼져 있으면 무시한다. */
 	void AddImpulse(const FVector& Location, float Radius, float Depth);

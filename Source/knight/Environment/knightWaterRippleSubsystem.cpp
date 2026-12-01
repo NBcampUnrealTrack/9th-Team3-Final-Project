@@ -72,7 +72,7 @@ namespace knightWaterRipple
 	}
 }
 
-bool UknightWaterRippleSubsystem::FindWaterSurface(const UWorld* World, const FVector& Location, float& OutSurfaceZ)
+bool UknightWaterRippleSubsystem::FindWaterSurface(const UWorld* World, const FVector& Location, float& OutSurfaceZ, float* OutWaveCrestZ)
 {
 	bool bFound = false;
 	FWaterBodyManager::ForEachWaterBodyComponent(World, [&](UWaterBodyComponent* Body)
@@ -87,12 +87,17 @@ bool UknightWaterRippleSubsystem::FindWaterSurface(const UWorld* World, const FV
 			return true;
 		}
 
-		const TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> Query = Body->TryQueryWaterInfoClosestToWorldLocation(Location, EWaterBodyQueryFlags::ComputeLocation);
+		EWaterBodyQueryFlags Flags = EWaterBodyQueryFlags::ComputeLocation;
+		if (OutWaveCrestZ)
+		{
+			Flags |= EWaterBodyQueryFlags::ComputeDepth | EWaterBodyQueryFlags::IncludeWaves | EWaterBodyQueryFlags::SimpleWaves;
+		}
+		const TValueOrError<FWaterBodyQueryResult, EWaterBodyQueryError> Query = Body->TryQueryWaterInfoClosestToWorldLocation(Location, Flags);
 		if (!Query.HasValue() || Query.GetValue().IsInExclusionVolume())
 		{
 			return true;
 		}
-		const float SurfaceZ = Query.GetValue().GetWaterSurfaceLocation().Z;
+		const float SurfaceZ = Query.GetValue().GetWaterPlaneLocation().Z;
 
 		// 호수 질의는 경계 밖에서도 가장 가까운 수면을 돌려주므로, 수면 바로 아래 점이 물 충돌 모양 안에 있는지 따로 본다.
 		const TArray<UPrimitiveComponent*> Collisions = Body->GetCollisionComponents();
@@ -110,6 +115,10 @@ bool UknightWaterRippleSubsystem::FindWaterSurface(const UWorld* World, const FV
 		}
 
 		OutSurfaceZ = SurfaceZ;
+		if (OutWaveCrestZ)
+		{
+			*OutWaveCrestZ = SurfaceZ + Query.GetValue().GetWaveInfo().MaxHeight;
+		}
 		bFound = true;
 		return false;
 	});

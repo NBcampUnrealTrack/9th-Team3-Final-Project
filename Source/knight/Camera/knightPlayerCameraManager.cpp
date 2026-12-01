@@ -13,17 +13,26 @@
 #include "Camera/knightCameraModifier_Darkness.h"
 #include "Camera/knightCameraModifier_Impact.h"
 #include "Camera/knightCameraModifier_Deafen.h"
+#include "Camera/knightCameraModifier_KnightSilhouette.h"
+#include "Camera/knightCameraModifier_OcclusionMask.h"
 #include "Camera/knightCameraModifier_StatusEdge.h"
 #include "Camera/knightCameraModifier_Veil.h"
 #include "Camera/knightCameraModifier_RoarShockwave.h"
 #include "Engine/World.h"
 #include "Engine/LocalPlayer.h"
+#include "Misc/App.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Settings/knightSettingsSubsystem.h"
 #include "Settings/knightSharedSettings.h"
 #include "System/knightGameplayTags.h"
+#include "Combat/knightAttackWarningSubsystem.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Combat/knightGroggyFeedbackComponent.h"
+#include "Environment/knightWaterRippleSubsystem.h"
+#include "Raid/knightRaidDefinition.h"
+#include "Raid/knightRaidGameState.h"
+#include "Combat/knightTimeDilationSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogknightCameraImpact, Log, All);
 
@@ -50,6 +59,8 @@ AknightPlayerCameraManager::AknightPlayerCameraManager()
 	DeafenClass = UknightCameraModifier_Deafen::StaticClass();
 	VeilClass = UknightCameraModifier_Veil::StaticClass();
 	StatusEdgeClass = UknightCameraModifier_StatusEdge::StaticClass();
+	KnightSilhouetteClass = UknightCameraModifier_KnightSilhouette::StaticClass();
+	OcclusionMaskClass = UknightCameraModifier_OcclusionMask::StaticClass();
 	ImpactSettings = TSoftObjectPtr<UknightCameraImpactSettings>(FSoftObjectPath(TEXT("/Game/Knight/Camera/DA_CameraImpact.DA_CameraImpact")));
 	ImpactModifierClass = UknightCameraModifier_Impact::StaticClass();
 }
@@ -80,6 +91,18 @@ void AknightPlayerCameraManager::BeginPlay()
 	{
 		StatusEdgeClass.GetDefaultObject()->GatherPreloadAssets(Paths);
 	}
+	if (KnightSilhouetteClass)
+	{
+		KnightSilhouetteClass.GetDefaultObject()->GatherPreloadAssets(Paths);
+		// 가려짐은 언제든 생기므로 처음부터 붙여 둔다(스스로 켜고 끈다).
+		knightCamera::FindOrAddModifier(*this, KnightSilhouetteClass);
+	}
+	if (OcclusionMaskClass)
+	{
+		OcclusionMaskClass.GetDefaultObject()->GatherPreloadAssets(Paths);
+		// 보스 머티리얼이 늘 읽는 값이라 처음부터 붙여 둔다(스스로 켜고 끈다).
+		knightCamera::FindOrAddModifier(*this, OcclusionMaskClass);
+	}
 	if (!Paths.IsEmpty())
 	{
 		PreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths, FStreamableDelegate(), FStreamableManager::AsyncLoadHighPriority);
@@ -90,6 +113,15 @@ void AknightPlayerCameraManager::BeginPlay()
 
 void AknightPlayerCameraManager::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	bChargeFocusActive = false;
+	ChargeFocusTarget = 0.f;
+	ChargeFocusCurrent = 0.f;
+	ParryAccentStartTime = -1.0;
+	FullChargeAccentStartTime = -1.0;
+	GroggyOpportunityStartTime = -1.0;
+	LastGroggyOpportunityAlpha = 0.f;
+	LastAttackWarningAlpha = 0.f;
+	bLastAttackWarningUnblockable = false;
 	UnbindImpactEvents();
 	Super::EndPlay(EndPlayReason);
 }
@@ -111,7 +143,8 @@ void AknightPlayerCameraManager::RefreshImpactBinding()
 	ImpactEffectHandle = ASC->OnGameplayEffectAppliedDelegateToTarget.AddUObject(this, &ThisClass::HandleImpactEffectApplied);
 	static const FGameplayTag ParrySucceeded = FGameplayTag::RequestGameplayTag(TEXT("Event.ParrySucceeded"), false);
 	for (const FGameplayTag& Tag : { knightGameplayTags::Event_Damaged.GetTag(), knightGameplayTags::Event_PoiseBroken.GetTag(),
-		knightGameplayTags::Event_Guarded.GetTag(), knightGameplayTags::Event_GuardBroken.GetTag(), ParrySucceeded })
+		knightGameplayTags::Event_Guarded.GetTag(), knightGameplayTags::Event_GuardBroken.GetTag(),
+		knightCombat::Event_KnockedDown.GetTag(), ParrySucceeded })
 	{
 		if (Tag.IsValid())
 		{
@@ -181,16 +214,61 @@ void AknightPlayerCameraManager::HandleImpactEvent(const FGameplayEventData* Pay
 	const FGameplayTag Tag = Payload->EventTag;
 	if (Tag == knightGameplayTags::Event_Damaged)
 	{
-		// 가드·패링하고 남은 피해에는 맞은 반응을 겹치지 않는다.
+		// 가드·패링·다운 직후 겹쳐 들어오는 잔여 피해에는 일반 피격 반응을 중복 재생하지 않는다.
 		if (Now - LastDefenseEventTime > Settings->DefenseDamageSuppressTime)
 		{
-			PlayImpactReaction(TEXT("Damaged"), Settings->Damaged, Payload->EventMagnitude, Direction);
+			FknightCameraImpactReaction HitReaction = Settings->Damaged;
+			const float DamageMag = Payload->EventMagnitude;
+			const float HeavyAlpha = FMath::Clamp((DamageMag - 20.f) / 40.f, 0.f, 1.f);
+			if (HeavyAlpha > 0.f)
+			{
+				HitReaction.bEnabled = true;
+				HitReaction.FOVPunch = FMath::Max(HitReaction.FOVPunch, FMath::Lerp(2.2f, 3.8f, HeavyAlpha));
+				HitReaction.Push = FMath::Max(HitReaction.Push, FMath::Lerp(14.f, 26.f, HeavyAlpha));
+				HitReaction.ChromaticAberration = FMath::Max(HitReaction.ChromaticAberration, FMath::Lerp(0.9f, 1.7f, HeavyAlpha));
+				HitReaction.Vignette = FMath::Max(HitReaction.Vignette, FMath::Lerp(0.28f, 0.42f, HeavyAlpha));
+			}
+			PlayImpactReaction(TEXT("Damaged"), HitReaction, DamageMag, Direction);
+			if (DamageMag >= 20.f)
+			{
+				PlayHitShake(FMath::Lerp(0.45f, 0.95f, HeavyAlpha));
+			}
 		}
+		return;
+	}
+	if (Tag == knightCombat::Event_KnockedDown)
+	{
+		// 다운·날려짐 피격이 애매하게 밀리는 느낌이 아니라 강하게 꽂히는 타격감으로 체감되도록 충격 펀치·쉐이크·짧은 히트스톱을 결합한다.
+		LastDefenseEventTime = Now;
+		FknightCameraImpactReaction KnockdownReaction;
+		KnockdownReaction.bEnabled = true;
+		KnockdownReaction.MinScale = 1.f;
+		KnockdownReaction.FOVPunch = -5.5f;
+		KnockdownReaction.Push = 36.f;
+		KnockdownReaction.ChromaticAberration = 2.6f;
+		KnockdownReaction.MotionBlur = 0.65f;
+		KnockdownReaction.Vignette = 0.54f;
+		KnockdownReaction.AttackTime = 0.02f;
+		KnockdownReaction.HoldTime = 0.09f;
+		KnockdownReaction.ReleaseTime = 0.34f;
+		KnockdownReaction.Cooldown = 0.15f;
+		PlayImpactReaction(TEXT("KnockedDown"), KnockdownReaction, 1.f, Direction);
+		PlayHeavyImpactShake(1.25f);
+		UknightTimeDilationSubsystem::RequestSlowMotion(World, 0.16f, 0.07f);
 		return;
 	}
 	if (Tag == knightGameplayTags::Event_PoiseBroken)
 	{
-		PlayImpactReaction(TEXT("PoiseBroken"), Settings->PoiseBroken, Payload->EventMagnitude, Direction);
+		LastDefenseEventTime = Now;
+		FknightCameraImpactReaction PoiseReaction = Settings->PoiseBroken;
+		PoiseReaction.bEnabled = true;
+		PoiseReaction.FOVPunch = FMath::Max(PoiseReaction.FOVPunch, 4.5f);
+		PoiseReaction.Push = FMath::Max(PoiseReaction.Push, 28.f);
+		PoiseReaction.ChromaticAberration = FMath::Max(PoiseReaction.ChromaticAberration, 2.3f);
+		PoiseReaction.Vignette = FMath::Max(PoiseReaction.Vignette, 0.52f);
+		PoiseReaction.AttackTime = FMath::Min(PoiseReaction.AttackTime, 0.03f);
+		PlayImpactReaction(TEXT("PoiseBroken"), PoiseReaction, Payload->EventMagnitude, Direction);
+		PlayHeavyImpactShake(1.0f);
 		return;
 	}
 	LastDefenseEventTime = Now;
@@ -200,11 +278,32 @@ void AknightPlayerCameraManager::HandleImpactEvent(const FGameplayEventData* Pay
 	}
 	else if (Tag == knightGameplayTags::Event_GuardBroken)
 	{
-		PlayImpactReaction(TEXT("GuardBroken"), Settings->GuardBroken, 1.f, Direction);
+		FknightCameraImpactReaction BreakReaction = Settings->GuardBroken;
+		BreakReaction.bEnabled = true;
+		BreakReaction.Push = FMath::Max(BreakReaction.Push, 28.f);
+		BreakReaction.ChromaticAberration = FMath::Max(BreakReaction.ChromaticAberration, 2.2f);
+		BreakReaction.Vignette = FMath::Max(BreakReaction.Vignette, 0.50f);
+		BreakReaction.AttackTime = FMath::Min(BreakReaction.AttackTime, 0.03f);
+		PlayImpactReaction(TEXT("GuardBroken"), BreakReaction, 1.f, Direction);
+		PlayHeavyImpactShake(0.95f);
 	}
 	else
 	{
-		PlayImpactReaction(TEXT("Parried"), Settings->Parried, 1.f, Direction);
+		// 패링 성공이 확실히 체감되도록 즉각적인 줌 펀치·색수차·비네트·이중 쉐이크·가장자리 광택 펄스를 함께 발동한다.
+		FknightCameraImpactReaction ParryReaction = Settings->Parried;
+		ParryReaction.bEnabled = true;
+		ParryReaction.FOVPunch = FMath::Max(ParryReaction.FOVPunch, 7.5f);
+		ParryReaction.PullIn = FMath::Max(ParryReaction.PullIn, 0.32f);
+		ParryReaction.ChromaticAberration = FMath::Max(ParryReaction.ChromaticAberration, 2.8f);
+		ParryReaction.MotionBlur = FMath::Max(ParryReaction.MotionBlur, 0.8f);
+		ParryReaction.Vignette = FMath::Max(ParryReaction.Vignette, 0.55f);
+		ParryReaction.AttackTime = FMath::Min(ParryReaction.AttackTime, 0.025f);
+		ParryReaction.HoldTime = FMath::Max(ParryReaction.HoldTime, 0.16f);
+		ParryReaction.ReleaseTime = FMath::Max(ParryReaction.ReleaseTime, 0.34f);
+		PlayImpactReaction(TEXT("Parried"), ParryReaction, 1.f, Direction);
+		PlayHitShake(1.35f);
+		PlayHeavyImpactShake(0.75f);
+		ParryAccentStartTime = FPlatformTime::Seconds();
 	}
 }
 
@@ -244,6 +343,36 @@ void AknightPlayerCameraManager::PlayMonsterWindBlast(float Strength, const FVec
 	{
 		PlayImpactReaction(TEXT("MonsterWindBlast"), Settings->MonsterWindBlast, Strength, Direction);
 	}
+}
+
+void AknightPlayerCameraManager::SetChargeFocus(float ChargeRatio, bool bCharging)
+{
+	bChargeFocusActive = bCharging;
+	ChargeFocusTarget = bCharging ? FMath::Clamp(ChargeRatio, 0.f, 1.f) : 0.f;
+}
+
+void AknightPlayerCameraManager::TriggerFullChargePulse()
+{
+	PlayHitShake(0.95f);
+	PlayHeavyImpactShake(0.45f);
+	FknightCameraImpactReaction FullChargeReaction;
+	FullChargeReaction.bEnabled = true;
+	FullChargeReaction.MinScale = 1.f;
+	FullChargeReaction.FOVPunch = 3.2f;
+	FullChargeReaction.PullIn = 0.08f;
+	FullChargeReaction.ChromaticAberration = 1.35f;
+	FullChargeReaction.Vignette = 0.38f;
+	FullChargeReaction.AttackTime = 0.025f;
+	FullChargeReaction.HoldTime = 0.06f;
+	FullChargeReaction.ReleaseTime = 0.22f;
+	FullChargeReaction.Cooldown = 0.05f;
+	PlayImpactReaction(TEXT("FullChargePulse"), FullChargeReaction, 1.f, FVector::ZeroVector, true);
+	FullChargeAccentStartTime = FPlatformTime::Seconds();
+}
+
+void AknightPlayerCameraManager::TriggerGroggyOpportunityPulse()
+{
+	GroggyOpportunityStartTime = FPlatformTime::Seconds();
 }
 
 void AknightPlayerCameraManager::PreviewImpactReaction(FName Moment, float Strength)
@@ -331,6 +460,28 @@ void AknightPlayerCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float Del
 		const float BaseFOV = OutVT.POV.FOV;
 		OutVT.POV.FOV = FMath::Max(FMath::Min(BaseFOV, 62.f), BaseFOV - Pull->GetRadialPullFOVOffset());
 	}
+	// 무기 차징 진행도에 따라 시야각을 부드럽게 좁혀 집중감을 주고, 해방 시 빠르게 풀어 폭발적인 개방감을 만든다.
+	// 시점이 플레이어 폰이 아닌 컷신 카메라로 넘어가면 차징 FOV 수축을 즉시 해제해 컷신에 섞이지 않게 한다.
+	const bool bViewingPawn = PCOwner && OutVT.Target == PCOwner->GetPawn();
+	if (!bViewingPawn)
+	{
+		bChargeFocusActive = false;
+		ChargeFocusTarget = 0.f;
+		ChargeFocusCurrent = 0.f;
+	}
+	else
+	{
+		const float RealDelta = FMath::Max(FApp::GetDeltaTime(), 0.f);
+		const float DesiredCharge = bChargeFocusActive ? ChargeFocusTarget : 0.f;
+		const float ChargeSpeed = bChargeFocusActive ? 7.f : 11.f;
+		ChargeFocusCurrent = FMath::FInterpTo(ChargeFocusCurrent, DesiredCharge, RealDelta, ChargeSpeed);
+		if (ChargeFocusCurrent > KINDA_SMALL_NUMBER)
+		{
+			const float ChargeZoomScale = FMath::Clamp(GetShakeScale(), 0.f, 1.5f);
+			const float EasedCharge = FMath::Pow(ChargeFocusCurrent, 0.75f);
+			OutVT.POV.FOV = FMath::Clamp(OutVT.POV.FOV - (EasedCharge * 5.5f * ChargeZoomScale), 5.f, 170.f);
+		}
+	}
 	// 전투 순간 카메라 반응의 시야각은 사용자 FOV 보정과 다른 줌을 모두 더한 뒤에 뺀다(110도 자르기에 묻히지 않게).
 	if (const UknightCameraModifier_Impact* const Impact = ImpactModifierClass
 		? Cast<UknightCameraModifier_Impact>(FindCameraModifierByClass(ImpactModifierClass)) : nullptr)
@@ -386,6 +537,7 @@ void AknightPlayerCameraManager::StartKnockdownZoom(AActor* InViewTarget, float 
 	{
 		return;
 	}
+	SetRadialPullSource(InViewTarget->FindComponentByClass<UknightGroggyFeedbackComponent>());
 	KnockdownViewTarget = InViewTarget;
 	KnockdownZoomDegrees = Degrees;
 	KnockdownZoomEnter = FMath::Max(EnterSeconds, 0.f);
@@ -414,6 +566,45 @@ void AknightPlayerCameraManager::CancelKnockdownZoom()
 	KnockdownViewTarget.Reset();
 }
 
+void AknightPlayerCameraManager::SetCameraCachePOV(const FMinimalViewInfo& InPOV)
+{
+	// This is the view after both targets, their blend, and impact shake have been evaluated.
+	const UWorld* World = GetWorld();
+	const auto* Raid = World ? World->GetGameState<AknightRaidGameState>() : nullptr;
+	const auto* Rules = Raid ? Raid->GetRaidDefinition() : nullptr;
+	const AActor* Subject = Raid ? Raid->GetFinishCameraSubject() : nullptr;
+	const float Clearance = Rules ? Rules->FinishPresentation.WaterCameraClearance : 0.f;
+	if (Clearance > 0.f && Raid->GetRaidPhase() != EknightRaidPhase::Failed && Raid->GetRaidPhase() != EknightRaidPhase::Returning
+		&& (Subject || Raid->IsIntroPlaying() || Raid->GetRaidPhase() == EknightRaidPhase::Success))
+	{
+		float PlaneZ, CrestZ;
+		if (UknightWaterRippleSubsystem::FindWaterSurface(World, InPOV.Location, PlaneZ, &CrestZ))
+		{
+			// Use the envelope so passing waves cannot bob the camera. Round the join with the authored path.
+			const double Floor = CrestZ + Clearance;
+			constexpr double Knee = 24.0;
+			const double Height = InPOV.Location.Z - Floor;
+			if (Height < Knee)
+			{
+				FMinimalViewInfo SafePOV = InPOV;
+				SafePOV.Location.Z = Floor + FMath::Square(FMath::Max(0.0, Height + Knee)) / (4.0 * Knee);
+				if (Subject)
+				{
+					const FVector ToSubject = Subject->GetActorLocation() - InPOV.Location;
+					if (FVector::DotProduct(ToSubject, InPOV.Rotation.Vector()) > 0.0 && ToSubject.Size2D() > 1.0)
+					{
+						const FVector RaisedToSubject = Subject->GetActorLocation() - SafePOV.Location;
+						SafePOV.Rotation.Pitch += RaisedToSubject.Rotation().Pitch - ToSubject.Rotation().Pitch;
+					}
+				}
+				Super::SetCameraCachePOV(SafePOV);
+				return;
+			}
+		}
+	}
+	Super::SetCameraCachePOV(InPOV);
+}
+
 void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 {
 	RefreshImpactBinding();
@@ -427,7 +618,27 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 		{
 			const double Now = FPlatformTime::Seconds();
 			FPostProcessSettings ImpactPP;
-			if (!bKnockdownZoomReturning)
+			if (RadialPullSource.IsValid() && RadialPullSource->UsesRaidPeripheralTone())
+			{
+				// Blend out the same grade that was visible at release. A zero blend
+				// restores the active map volumes, including spatially varying grades.
+				const double GradeTime = bKnockdownZoomReturning ? KnockdownZoomReturnStartTime : Now;
+				const float Punch = bKnockdownPunched ? FMath::SmoothStep(0.f, FMath::Max(KnockdownPunchTime, .05f),
+					static_cast<float>(GradeTime - KnockdownPunchStartTime)) : 0.f;
+				const float Saturation = FMath::Lerp(.64f, 1.12f, Punch);
+				const float Contrast = FMath::Lerp(1.f, 1.055f, Punch);
+				ImpactPP.bOverride_ColorSaturation = true;
+				ImpactPP.ColorSaturation = FVector4(Saturation, Saturation, Saturation, 1.f);
+				ImpactPP.bOverride_ColorContrast = true;
+				ImpactPP.ColorContrast = FVector4(Contrast, Contrast, Contrast, 1.f);
+				ImpactPP.bOverride_SceneFringeIntensity = true;
+				ImpactPP.SceneFringeIntensity = FMath::Lerp(.65f, 1.8f, Punch);
+				ImpactPP.bOverride_VignetteIntensity = true;
+				ImpactPP.VignetteIntensity = .55f;
+				const float Weight = FMath::Clamp(GetKnockdownZoomWeight(Now) * ShakeScale, 0.f, 1.f);
+				if (Weight > 0.f) AddCachedPPBlend(ImpactPP, Weight, VTBlendOrder_Override);
+			}
+			else if (!bKnockdownZoomReturning)
 			{
 				const float Weight = FMath::Clamp(GetKnockdownZoomWeight(Now), 0.f, 1.f) * ShakeScale;
 				ImpactPP.bOverride_VignetteIntensity = true;
@@ -464,6 +675,209 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 					AddCachedPPBlend(ImpactPP, FMath::Clamp(Pulse, 0.f, 1.f), VTBlendOrder_Override);
 				}
 			}
+		}
+	}
+
+	// 패링 성공·보스 그로기 기회·풀차지·강공격 예고·무기 차징 시 화면 가장자리와 비네트를 차별화해 전투 흐름이 직관적으로 읽히게 한다.
+	// 컷신 카메라로 시점이 넘어간 동안에는 전투 강조 연출이 섞이지 않도록 비활성화한다.
+	const bool bViewingPlayerPawn = PCOwner && GetViewTarget() == PCOwner->GetPawn();
+	const float AccentShakeScale = FMath::Clamp(GetShakeScale(), 0.f, 1.5f);
+	LastGroggyOpportunityAlpha = 0.f;
+	if (!bViewingPlayerPawn)
+	{
+		ParryAccentStartTime = -1.0;
+		FullChargeAccentStartTime = -1.0;
+		GroggyOpportunityStartTime = -1.0;
+		LastAttackWarningAlpha = 0.f;
+		bLastAttackWarningUnblockable = false;
+	}
+	else if (AccentShakeScale > KINDA_SMALL_NUMBER)
+	{
+		const double NowReal = FPlatformTime::Seconds();
+		bool bInstantEdgeAccentActive = false;
+		if (ParryAccentStartTime >= 0.0)
+		{
+			constexpr float ParryAccentDuration = 0.24f;
+			const float Age = static_cast<float>(NowReal - ParryAccentStartTime);
+			if (Age >= ParryAccentDuration)
+			{
+				ParryAccentStartTime = -1.0;
+			}
+			else
+			{
+				const float Pulse = FMath::Pow(1.f - Age / ParryAccentDuration, 1.7f) * AccentShakeScale;
+				HoldStatusEdge(FLinearColor(0.55f, 0.92f, 1.f, 1.f), FMath::Clamp(0.75f * Pulse, 0.f, 1.f));
+				FPostProcessSettings ParryPP;
+				ParryPP.bOverride_ColorSaturation = true;
+				const float Sat = 1.f + 0.18f * Pulse;
+				ParryPP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
+				AddCachedPPBlend(ParryPP, FMath::Clamp(Pulse, 0.f, 1.f), VTBlendOrder_Override);
+				bInstantEdgeAccentActive = true;
+			}
+		}
+		if (GroggyOpportunityStartTime >= 0.0)
+		{
+			constexpr float GroggyAttack = 0.08f;
+			constexpr float GroggyHold = 0.22f;
+			constexpr float GroggyRelease = 0.55f;
+			constexpr float GroggyTotal = GroggyAttack + GroggyHold + GroggyRelease;
+			const float Age = static_cast<float>(NowReal - GroggyOpportunityStartTime);
+			if (Age >= GroggyTotal)
+			{
+				GroggyOpportunityStartTime = -1.0;
+			}
+			else
+			{
+				float Envelope = 1.f;
+				if (Age < GroggyAttack)
+				{
+					Envelope = FMath::Lerp(0.35f, 1.f, FMath::SmoothStep(0.f, GroggyAttack, Age));
+				}
+				else if (Age > GroggyAttack + GroggyHold)
+				{
+					const float ReleaseAlpha = FMath::Clamp((Age - GroggyAttack - GroggyHold) / GroggyRelease, 0.f, 1.f);
+					Envelope = FMath::Pow(1.f - ReleaseAlpha, 1.6f);
+				}
+				LastGroggyOpportunityAlpha = FMath::Clamp(Envelope, 0.f, 1.f);
+				const float Pulse = LastGroggyOpportunityAlpha * AccentShakeScale;
+				if (!bInstantEdgeAccentActive)
+				{
+					// 보스 그로기는 일반 스태거와 구분되는 밝은 금백색 기회 테두리로 알린다.
+					HoldStatusEdge(FLinearColor(1.f, 0.92f, 0.62f, 1.f), FMath::Clamp(0.62f * Pulse, 0.f, 1.f));
+					bInstantEdgeAccentActive = true;
+				}
+				FPostProcessSettings GroggyPP;
+				GroggyPP.bOverride_VignetteIntensity = true;
+				GroggyPP.VignetteIntensity = 0.20f;
+				GroggyPP.bOverride_ColorSaturation = true;
+				const float Sat = 1.f + 0.12f * Pulse;
+				GroggyPP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
+				GroggyPP.bOverride_ColorContrast = true;
+				const float Contrast = 1.f + 0.04f * Pulse;
+				GroggyPP.ColorContrast = FVector4(Contrast, Contrast, Contrast, 1.f);
+				AddCachedPPBlend(GroggyPP, FMath::Clamp(Pulse * 0.72f, 0.f, 0.85f), VTBlendOrder_Override);
+			}
+		}
+		if (FullChargeAccentStartTime >= 0.0)
+		{
+			constexpr float FullChargeAccentDuration = 0.24f;
+			const float Age = static_cast<float>(NowReal - FullChargeAccentStartTime);
+			if (Age >= FullChargeAccentDuration)
+			{
+				FullChargeAccentStartTime = -1.0;
+			}
+			else
+			{
+				const float Pulse = FMath::Pow(1.f - Age / FullChargeAccentDuration, 1.8f) * AccentShakeScale;
+				if (!bInstantEdgeAccentActive)
+				{
+					HoldStatusEdge(FLinearColor(1.f, 0.82f, 0.35f, 1.f), FMath::Clamp(0.58f * Pulse, 0.f, 1.f));
+					bInstantEdgeAccentActive = true;
+				}
+			}
+		}
+
+		// 보스 강공격 경고(가드 불가/회피 전용 vs 패링 가능): 예비 동작 압박 비네트 후 타격 직전 밝은 반전 펄스로 구분한다.
+		float TargetWarningAlpha = 0.f;
+		bool bUrgentUnblockable = false;
+		bool bUrgentImminent = false;
+		if (const UWorld* const World = GetWorld())
+		{
+			if (const UknightAttackWarningSubsystem* const Warnings = World->GetSubsystem<UknightAttackWarningSubsystem>())
+			{
+				for (const FknightActiveAttackWarning& Warning : Warnings->GetWarnings())
+				{
+					if (Warning.Duration <= KINDA_SMALL_NUMBER)
+					{
+						continue;
+					}
+					const float Remaining = Warning.GetRemaining();
+					if (Remaining <= 0.f)
+					{
+						continue;
+					}
+					const float Progress = FMath::Clamp(Warning.Elapsed / Warning.Duration, 0.f, 1.f);
+					const bool bUnblockable = !Warning.bParryable || Warning.bRollOnly;
+					const float Urgency = FMath::Clamp(0.25f + 0.75f * Progress, 0.f, 1.f) * (bUnblockable ? 1.f : 0.78f);
+					if (Urgency > TargetWarningAlpha)
+					{
+						TargetWarningAlpha = Urgency;
+						bUrgentUnblockable = bUnblockable;
+						bUrgentImminent = Remaining <= 0.28f || Progress >= 0.78f;
+					}
+				}
+			}
+		}
+		const float RealDelta = FMath::Max(FApp::GetDeltaTime(), 0.f);
+		const float WarningSpeed = TargetWarningAlpha > LastAttackWarningAlpha ? 14.f : 10.f;
+		LastAttackWarningAlpha = FMath::FInterpTo(LastAttackWarningAlpha, TargetWarningAlpha, RealDelta, WarningSpeed);
+		if (LastAttackWarningAlpha < 0.01f)
+		{
+			LastAttackWarningAlpha = 0.f;
+			bLastAttackWarningUnblockable = false;
+		}
+		else
+		{
+			if (TargetWarningAlpha > 0.f)
+			{
+				bLastAttackWarningUnblockable = bUrgentUnblockable;
+			}
+			const float WarningLevel = LastAttackWarningAlpha * AccentShakeScale;
+			if (!bInstantEdgeAccentActive)
+			{
+				if (bLastAttackWarningUnblockable)
+				{
+					// 가드·패링 불가 위험 경고: 적홍색 테두리(타격 직전 선명하게 반전 강조).
+					const FLinearColor DangerColor = bUrgentImminent
+						? FLinearColor(1.f, 0.28f, 0.12f, 1.f)
+						: FLinearColor(0.88f, 0.12f, 0.06f, 1.f);
+					const float EdgeStrength = bUrgentImminent ? 0.56f : 0.28f;
+					HoldStatusEdge(DangerColor, FMath::Clamp(EdgeStrength * WarningLevel, 0.f, 1.f));
+				}
+				else
+				{
+					// 패링 가능 강공격 경고: 적색과 구분되는 앰버-골드 테두리(패링 직전 밝은 백금색 전환).
+					const FLinearColor ParryWarnColor = bUrgentImminent
+						? FLinearColor(1.f, 0.90f, 0.58f, 1.f)
+						: FLinearColor(1.f, 0.72f, 0.25f, 1.f);
+					const float EdgeStrength = bUrgentImminent ? 0.44f : 0.22f;
+					HoldStatusEdge(ParryWarnColor, FMath::Clamp(EdgeStrength * WarningLevel, 0.f, 1.f));
+				}
+			}
+			FPostProcessSettings WarningPP;
+			WarningPP.bOverride_VignetteIntensity = true;
+			if (bLastAttackWarningUnblockable)
+			{
+				WarningPP.VignetteIntensity = bUrgentImminent
+					? 0.44f
+					: FMath::Lerp(0.42f, 0.68f, LastAttackWarningAlpha);
+				if (bUrgentImminent)
+				{
+					WarningPP.bOverride_SceneFringeIntensity = true;
+					WarningPP.SceneFringeIntensity = 0.9f * WarningLevel;
+				}
+				else
+				{
+					WarningPP.bOverride_ColorSaturation = true;
+					const float Sat = FMath::Lerp(1.f, 0.88f, LastAttackWarningAlpha);
+					WarningPP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
+				}
+			}
+			else
+			{
+				WarningPP.VignetteIntensity = bUrgentImminent
+					? 0.36f
+					: FMath::Lerp(0.42f, 0.56f, LastAttackWarningAlpha);
+			}
+			AddCachedPPBlend(WarningPP, FMath::Clamp(WarningLevel * 0.65f, 0.f, 0.75f), VTBlendOrder_Override);
+		}
+
+		if (ChargeFocusCurrent > 0.02f)
+		{
+			FPostProcessSettings ChargePP;
+			ChargePP.bOverride_VignetteIntensity = true;
+			ChargePP.VignetteIntensity = FMath::Lerp(0.42f, 0.62f, ChargeFocusCurrent);
+			AddCachedPPBlend(ChargePP, FMath::Clamp(ChargeFocusCurrent * 0.5f * AccentShakeScale, 0.f, 0.65f), VTBlendOrder_Override);
 		}
 	}
 
@@ -678,6 +1092,14 @@ void AknightPlayerCameraManager::SetLockOnBlocked(bool bBlocked) const
 	}
 }
 
+void AknightPlayerCameraManager::FlashDarkness(const UPrimitiveComponent* Source, float Strength, float Seconds)
+{
+	if (UknightCameraModifier_Darkness* const Modifier = DarknessClass ? Cast<UknightCameraModifier_Darkness>(FindCameraModifierByClass(DarknessClass)) : nullptr)
+	{
+		Modifier->Flash(Source, Strength, Seconds);
+	}
+}
+
 void AknightPlayerCameraManager::SetDarknessSilhouette(const UPrimitiveComponent* Source, bool bVisible)
 {
 	if (UknightCameraModifier_Darkness* const Modifier = DarknessClass ? Cast<UknightCameraModifier_Darkness>(FindCameraModifierByClass(DarknessClass)) : nullptr)
@@ -686,11 +1108,11 @@ void AknightPlayerCameraManager::SetDarknessSilhouette(const UPrimitiveComponent
 	}
 }
 
-void AknightPlayerCameraManager::SetDarknessWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength)
+void AknightPlayerCameraManager::SetDarknessWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength, float RearApproachStrength)
 {
 	if (UknightCameraModifier_Darkness* const Modifier = DarknessClass ? Cast<UknightCameraModifier_Darkness>(FindCameraModifierByClass(DarknessClass)) : nullptr)
 	{
-		Modifier->SetWarning(Source, Location, Strength);
+		Modifier->SetWarning(Source, Location, Strength, RearApproachStrength);
 	}
 }
 

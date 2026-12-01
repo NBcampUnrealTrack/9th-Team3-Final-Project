@@ -36,6 +36,19 @@ namespace
 		return PC && PC->IsLocalController() ? PC : nullptr;
 	}
 
+	void ForEachLocalHapticsPlayer(const UObject* Source, TFunctionRef<void(APlayerController*)> Play)
+	{
+		UWorld* World = IsValid(Source) ? Source->GetWorld() : nullptr;
+		if (!World || !World->IsGameWorld() || World->GetNetMode() == NM_DedicatedServer ||
+			UknightCombatLibrary::IsShowcaseActor(Source)) return;
+
+		for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			APlayerController* PC = It->Get();
+			if (PC && PC->IsLocalPlayerController()) Play(PC);
+		}
+	}
+
 	struct FStanceEvents
 	{
 		EKnightHapticEvent OneHanded;
@@ -204,20 +217,24 @@ void UKnightHapticsBridge::PlayDefense(AActor* Defender, const AActor* Attacker,
 
 void UKnightHapticsBridge::PlayWorldEvent(const UObject* Source, EKnightHapticEvent Event)
 {
-	UWorld* World = IsValid(Source) ? Source->GetWorld() : nullptr;
-	if (!World || !World->IsGameWorld() || World->GetNetMode() == NM_DedicatedServer ||
-		Event >= EKnightHapticEvent::Count || UknightCombatLibrary::IsShowcaseActor(Source))
+	if (Event >= EKnightHapticEvent::Count) return;
+	ForEachLocalHapticsPlayer(Source, [Event](APlayerController* PC)
 	{
-		return;
-	}
-	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+		FKnightCombatHaptics::Play(PC, Event);
+	});
+}
+
+void UKnightHapticsBridge::PlayRockLanding(const UObject* Source, EKnightHapticEvent Event, const FVector& LandingLocation)
+{
+	ForEachLocalHapticsPlayer(Source, [Event, &LandingLocation](APlayerController* PC)
 	{
-		APlayerController* PC = It->Get();
-		if (PC && PC->IsLocalPlayerController())
+		if (const APawn* Pawn = PC->GetPawn())
 		{
-			FKnightCombatHaptics::Play(PC, Event);
+			// For a character, the navigation agent location is at the feet.
+			const double DistanceMeters = FVector::Distance(LandingLocation, Pawn->GetNavAgentLocation()) / 100.0;
+			FKnightCombatHaptics::PlayRockLanding(PC, Event, DistanceMeters);
 		}
-	}
+	});
 }
 
 void UKnightHapticsBridge::PlayMonsterRoar(const AActor* Monster)

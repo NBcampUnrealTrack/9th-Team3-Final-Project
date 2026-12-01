@@ -46,6 +46,8 @@ struct FKnightGraphicsChoice
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Effects = 3;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 PostProcess = 3;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 ViewDistance = 3;
+	/** Zero uses the project's native screen-percentage policy. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) float RenderScale = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bMotionBlur = DefaultMotionBlur;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) EknightDLSSMode DLSSMode = EknightDLSSMode::Off;
 
@@ -76,7 +78,11 @@ public:
 	static UknightGameUserSettings* Get();
 
 	virtual void SetToDefaults() override;
+	virtual void LoadSettings(bool bForceReload = false) override;
+	virtual void SaveSettings() override;
 	virtual void ApplyNonResolutionSettings() override;
+	bool NeedsStartupBenchmark() const;
+	void ApplyStartupBenchmark();
 
 	/**
 	 * Called only from GameInstance::Init, once per real game process. Restores the pending graphics, which are the
@@ -143,6 +149,7 @@ private:
 	int32 PendingGraphicsSaveSerial = 0;
 
 	bool bGraphicsRevertedNotice = false;
+	TOptional<bool> bHadGraphicsOnDiskAtLaunch;
 	bool bNeedsStartupDisplayRefresh = false;
 
 	UPROPERTY(Config)

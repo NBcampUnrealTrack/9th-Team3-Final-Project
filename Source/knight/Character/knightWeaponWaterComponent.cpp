@@ -153,13 +153,22 @@ void UknightWeaponWaterComponent::TickComponent(float DeltaTime, ELevelTick Tick
 		SetUnderwaterEffectsHidden(Mesh, false);
 	}
 
+	const bool bSplash = BestCrossSpeed > 0.f && BestCrossSpeed >= MinSplashSpeed
+		&& (LastSplashTime < 0.0 || Now - LastSplashTime >= SplashCooldown);
+	const bool bWake = Ripples && WakeMinSpeed > 0.f && BestWakeSpeed >= WakeMinSpeed && WakeRippleRadius > 0.f && WakeRippleDepth > 0.f
+		&& (LastWakeTime < 0.0 || Now - LastWakeTime >= WakeInterval);
+	if (!bSplash && !bWake)
+	{
+		return;
+	}
+
 	const UknightWaterRippleSettings* const Settings = GetDefault<UknightWaterRippleSettings>();
 	UNiagaraSystem* LightSplash = SplashEffect;
-	if (!LightSplash)
+	if (!LightSplash && (bSplash || WakeSplashScale > 0.f))
 	{
 		LightSplash = Settings->SplashSystem.LoadSynchronous();
 	}
-	if (BestCrossSpeed >= MinSplashSpeed && (LastSplashTime < 0.0 || Now - LastSplashTime >= SplashCooldown))
+	if (bSplash)
 	{
 		LastSplashTime = Now;
 		const float Alpha = GetSpeedAlpha(BestCrossSpeed);
@@ -183,8 +192,7 @@ void UknightWeaponWaterComponent::TickComponent(float DeltaTime, ELevelTick Tick
 			Ripples->AddImpulse(BestCrossPoint, SplashRippleRadius, SplashRippleDepth * FMath::Lerp(0.5f, 1.f, Alpha));
 		}
 	}
-	if (Ripples && WakeMinSpeed > 0.f && BestWakeSpeed >= WakeMinSpeed && WakeRippleRadius > 0.f && WakeRippleDepth > 0.f
-		&& (LastWakeTime < 0.0 || Now - LastWakeTime >= WakeInterval))
+	if (bWake)
 	{
 		LastWakeTime = Now;
 		Ripples->AddImpulse(BestWakePoint, WakeRippleRadius, WakeRippleDepth);

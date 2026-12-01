@@ -25,7 +25,7 @@
 #include "Monster/knightMonsterCharacterBase.h"
 #include "knightFinalUltimateCameraComponent.generated.h"
 
-class ACameraActor;
+class ACineCameraActor;
 class APlayerController;
 class UGameplayAbility;
 class UPointLightComponent;
@@ -357,7 +357,7 @@ private:
 	bool bFraming = false;
 
 	UPROPERTY(Transient)
-	TObjectPtr<ACameraActor> ShotCamera;
+	TObjectPtr<ACineCameraActor> ShotCamera;
 	UPROPERTY(Transient)
 	TObjectPtr<UPointLightComponent> ShotHeroLight;
 	TWeakObjectPtr<AknightMonsterCharacterBase> ShotBoss;

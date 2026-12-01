@@ -2,6 +2,8 @@
 
 #include "CommonTextBlock.h"
 #include "Blueprint/WidgetTree.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/GameInstance.h"
@@ -18,6 +20,11 @@
 void UknightHUDMessageLog::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (auto* CanvasSlot = Cast<UCanvasPanelSlot>(Slot)) CanvasSlot->SetAutoSize(true);
+	if (auto* Settings = ULocalPlayer::GetSubsystem<UknightSettingsSubsystem>(GetOwningLocalPlayer()))
+	{
+		Settings->OnCombatGuideSizeChanged.AddUObject(this, &ThisClass::RefreshGuideSize);
+	}
 	if (Box_Lines)
 	{
 		Box_Lines->ClearChildren();
@@ -41,6 +48,10 @@ void UknightHUDMessageLog::NativeConstruct()
 
 void UknightHUDMessageLog::NativeDestruct()
 {
+	if (auto* Settings = ULocalPlayer::GetSubsystem<UknightSettingsSubsystem>(GetOwningLocalPlayer()))
+	{
+		Settings->OnCombatGuideSizeChanged.RemoveAll(this);
+	}
 	if (UknightAudioSubsystem* const Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightAudioSubsystem>() : nullptr)
 	{
 		Audio->OnVoiceStarted.Remove(VoiceHandle);
@@ -164,6 +175,28 @@ void UknightHUDMessageLog::AddLine(const FText& Text, bool bSystem)
 	}
 }
 
+void UknightHUDMessageLog::SizeLine(FLine& Line)
+{
+	if (auto* Label = Line.Text.Get())
+	{
+		FSlateFontInfo Font = Line.BaseFont;
+		Font.Size = FMath::RoundToInt(Font.Size * UknightSettingsSubsystem::GetCombatGuideScale(GetOwningLocalPlayer()));
+		if (Font.OutlineSettings.OutlineSize == 0)
+		{
+			Font.OutlineSettings.OutlineSize = 1;
+			Font.OutlineSettings.OutlineColor = FLinearColor(.008f, .014f, .02f, .85f);
+		}
+		Label->SetFont(Font);
+		const float Width = UWidgetLayoutLibrary::GetViewportSize(this).X / FMath::Max(.01f, UWidgetLayoutLibrary::GetViewportScale(this));
+		Label->SetWrapTextAt(Width > 0.f ? FMath::Min(760.f, .44f * Width) : 640.f);
+	}
+}
+
+void UknightHUDMessageLog::RefreshGuideSize()
+{
+	for (FLine& Line : Lines) SizeLine(Line);
+}
+
 void UknightHUDMessageLog::AddLineInternal(const FText& Text, bool bSystem)
 {
 	if (!Box_Lines || Text.IsEmpty())
@@ -187,13 +220,17 @@ void UknightHUDMessageLog::AddLineInternal(const FText& Text, bool bSystem)
 
 	// The box is bottom aligned, so the new line pushes the others up by its height at once. Start everything that much
 	// lower and slide it back up, which reads as the feed scrolling.
+	FLine& Line = Lines.AddDefaulted_GetRef();
+	Line.Text = Label;
+	Line.BaseFont = Label->GetFont();
+	Label->SetJustification(ETextJustify::Center);
+	Label->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
+	SizeLine(Line);
 	Label->ForceLayoutPrepass();
 	const float Height = FMath::Max(Label->GetDesiredSize().Y, 1.f);
 	SlideOffset += Height;
 	SlideSpeed = SlideOffset / SlideTime;
 
-	FLine& Line = Lines.AddDefaulted_GetRef();
-	Line.Text = Label;
 	int32 Showing = 0;
 	for (int32 Index = Lines.Num() - 1; Index >= 0; --Index)
 	{

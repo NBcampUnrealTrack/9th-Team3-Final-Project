@@ -27,6 +27,9 @@ class KNIGHT_API UknightGameplayAbility_MonsterRockThrow : public UknightGamepla
 	GENERATED_BODY()
 
 public:
+	const FknightThrownRockForm& GetRockForm() const { return Form; }
+	const FknightThrownRockImpact& GetRockImpact() const { return Impact; }
+
 	UknightGameplayAbility_MonsterRockThrow(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 	virtual float GetSelectionWeight(const FknightMonsterAttackContext& Context) const override;

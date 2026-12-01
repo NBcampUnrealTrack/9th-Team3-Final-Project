@@ -1,5 +1,6 @@
 #include "Camera/knightCameraFadeHandler.h"
 
+#include "Camera/knightCameraModifier_OcclusionMask.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -14,7 +15,19 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
+#include "Monster/knightMonsterBreakPiece.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/Engine.h"
+#include "HAL/IConsoleManager.h"
 #include "knight.h"
+
+namespace
+{
+	// 몬스터 가림 표본 선 화면 표시(조절용). 흐리기 기준(MinBlockedSamples)과 보스 가림 구도가 읽는 비율을 눈으로 맞춘다.
+	TAutoConsoleVariable<int32> CVarDebugCameraFade(TEXT("knight.Camera.DebugFade"), 0,
+		TEXT("1 = 카메라에서 기사 몸 표본 5곳으로 쏜 선(빨강 = 몬스터 몸에 막힘, 초록 = 보임)과 가린 비율을 화면에 표시, 0 = 끔."),
+		ECVF_Cheat);
+}
 
 UknightCameraFadeHandler::UknightCameraFadeHandler()
 {
@@ -45,8 +58,16 @@ void UknightCameraFadeHandler::UpdateFade(const AActor* ViewOwner, const FVector
 	{
 		GatherCoveringMonsters(ViewOwner, CameraLocation, CoveringMonsters, InsideMonsters);
 	}
+	else
+	{
+		MonsterCoverFraction = 0.f;
+		MonsterCoverActor.Reset();
+	}
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> InstantOccluders;
-	UpdateMonsterCover(CoveringMonsters, InsideMonsters, DeltaTime, Occluders, InstantOccluders);
+	// 보스 가림 부분 투명(knight.Camera.OcclusionMask)이 켜져 있으면 가리는 부분만 머티리얼이 비우므로,
+	// 몸 전체 흐리기는 카메라가 몸 안 깊이 들어갔을 때만 한다(가릴 때마다 보스가 통째로 흐려져 공격 동작까지 안 보였다).
+	const TSet<AActor*>& FadingMonsters = UknightCameraModifier_OcclusionMask::IsEnabled() ? InsideMonsters : CoveringMonsters;
+	UpdateMonsterCover(FadingMonsters, InsideMonsters, DeltaTime, Occluders, InstantOccluders);
 	bAnyOccluder = !Occluders.IsEmpty();
 
 	for (const TWeakObjectPtr<UPrimitiveComponent>& Occluder : Occluders)
@@ -201,8 +222,10 @@ void UknightCameraFadeHandler::GatherOccluders(const AActor* ViewOwner, const FV
 }
 
 void UknightCameraFadeHandler::GatherCoveringMonsters(const AActor* ViewOwner, const FVector& CameraLocation, TSet<AActor*>& OutMonsters,
-	TSet<AActor*>& OutInside) const
+	TSet<AActor*>& OutInside)
 {
+	MonsterCoverFraction = 0.f;
+	MonsterCoverActor.Reset();
 	const ACharacter* const Knight = Cast<ACharacter>(ViewOwner);
 	UWorld* const World = ViewOwner ? ViewOwner->GetWorld() : nullptr;
 	const UCapsuleComponent* const Capsule = Knight ? Knight->GetCapsuleComponent() : nullptr;
@@ -276,8 +299,11 @@ void UknightCameraFadeHandler::GatherCoveringMonsters(const AActor* ViewOwner, c
 	};
 	TMap<AActor*, int32> BlockedCount;
 	TArray<FHitResult> Hits;
-	for (const FVector& Sample : Samples)
+	constexpr int32 NumSamples = static_cast<int32>(UE_ARRAY_COUNT(Samples));
+	bool SampleBlocked[NumSamples] = {};
+	for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
 	{
+		const FVector& Sample = Samples[SampleIndex];
 		Hits.Reset();
 		World->LineTraceMultiByObjectType(Hits, CameraLocation, Sample, ObjectParams, QueryParams);
 		TSet<AActor*> CountedThisRay;
@@ -293,9 +319,36 @@ void UknightCameraFadeHandler::GatherCoveringMonsters(const AActor* ViewOwner, c
 			{
 				CountedThisRay.Add(Actor);
 				++BlockedCount.FindOrAdd(Actor);
+				SampleBlocked[SampleIndex] = true;
 			}
 		}
 	}
+	// 가장 많이 가린 몬스터의 비율(보스 가림 구도가 읽는다).
+	for (const TPair<AActor*, int32>& Entry : BlockedCount)
+	{
+		const float Fraction = static_cast<float>(Entry.Value) / static_cast<float>(NumSamples);
+		if (Fraction > MonsterCoverFraction)
+		{
+			MonsterCoverFraction = Fraction;
+			MonsterCoverActor = Entry.Key;
+		}
+	}
+#if ENABLE_DRAW_DEBUG
+	if (CVarDebugCameraFade.GetValueOnGameThread() != 0)
+	{
+		for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
+		{
+			DrawDebugLine(World, CameraLocation, Samples[SampleIndex], SampleBlocked[SampleIndex] ? FColor::Red : FColor::Green, false, -1.f, 0, 1.5f);
+		}
+		if (GEngine)
+		{
+			const int32 Blocked = FMath::RoundToInt(MonsterCoverFraction * NumSamples);
+			GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()) + 7310, 0.f, FColor::Orange, FString::Printf(
+				TEXT("Camera fade cover: %s %d/%d (fade at %d)%s"), *GetNameSafe(MonsterCoverActor.Get()), Blocked,
+				NumSamples, MinBlockedSamples, OutInside.IsEmpty() ? TEXT("") : TEXT(" | camera inside")));
+		}
+	}
+#endif
 	for (const TPair<AActor*, int32>& Entry : BlockedCount)
 	{
 		UE_LOG(LogknightCamera, VeryVerbose, TEXT("Camera fade: %s blocks %d/5 samples%s."), *GetNameSafe(Entry.Key), Entry.Value,
@@ -346,6 +399,20 @@ void UknightCameraFadeHandler::UpdateMonsterCover(const TSet<AActor*>& Covering,
 		// 몬스터는 몸 전체(갑옷, 무기, 부속 메시)를 함께 흐린다.
 		TArray<UPrimitiveComponent*> Primitives;
 		Actor->GetComponents<UPrimitiveComponent>(Primitives);
+		// 떨어져 나간 조각은 별도 액터지만 스폰한 몬스터가 소유한다.
+		for (AActor* const Child : Actor->Children)
+		{
+			const AknightMonsterBreakPiece* const Piece = Cast<AknightMonsterBreakPiece>(Child);
+			if (!IsValid(Piece))
+			{
+				continue;
+			}
+			UStaticMeshComponent* const Mesh = Cast<UStaticMeshComponent>(Piece->GetRootComponent());
+			if (Mesh && Mesh->GetCustomPrimitiveDataIndexForScalarParameter(FadeParameterName) != INDEX_NONE)
+			{
+				Primitives.Add(Mesh);
+			}
+		}
 		const bool bInside = Inside.Contains(Actor);
 		for (UPrimitiveComponent* const Primitive : Primitives)
 		{
@@ -481,8 +548,14 @@ void UknightCameraFadeHandler::ApplyOpacity(UPrimitiveComponent* Component, floa
 bool UknightCameraFadeHandler::ApplyGhost(UPrimitiveComponent* Component, float Opacity)
 {
 	UStaticMeshComponent* const Mesh = Cast<UStaticMeshComponent>(Component);
-	// 몬스터에 붙은 스태틱 메시는 몸(스켈레탈)과 같이 디더로 흐린다(한 몸에 유령·디더가 섞이지 않게).
-	if (!Mesh || !GhostMaterial || Cast<ITargetableInterface>(Mesh->GetOwner()))
+	if (!Mesh || !GhostMaterial)
+	{
+		return false;
+	}
+	// 부착 메시와 카메라 디더를 지원하는 조각은 기존 머티리얼을 유지한다.
+	const AActor* const Owner = Mesh->GetOwner();
+	if (Cast<ITargetableInterface>(Owner)
+		|| (Cast<AknightMonsterBreakPiece>(Owner) && Mesh->GetCustomPrimitiveDataIndexForScalarParameter(FadeParameterName) != INDEX_NONE))
 	{
 		return false;
 	}

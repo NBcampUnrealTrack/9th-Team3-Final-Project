@@ -8,6 +8,7 @@ class APostProcessVolume;
 class UknightMonsterPartShellComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class USceneCaptureComponent2D;
 
 /**
  * 부위 탐지 스캔. 한 점에서 링이 맵 전역으로 퍼지는 포스트 프로세스를 띄우고, 링이 닿은 몬스터의 부위 셸을 켠다.
@@ -48,6 +49,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> ScanMID;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USceneCaptureComponent2D> MonsterDepthCapture;
 
 	TArray<TWeakObjectPtr<UknightMonsterPartShellComponent>> Shells;
 	/** 이번 스캔에서 이미 켠 셸. */

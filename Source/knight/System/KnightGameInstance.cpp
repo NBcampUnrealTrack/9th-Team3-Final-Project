@@ -8,6 +8,9 @@
 #include "knight.h"
 #include "CoreGlobals.h"
 #include "HAL/IConsoleManager.h"
+#include "LoadingProcessTask.h"
+#include "Misc/CoreDelegates.h"
+#include "RenderingThread.h"
 #include "UnrealEngine.h"
 
 void UKnightGameInstance::Init()
@@ -21,9 +24,13 @@ void UKnightGameInstance::Init()
 
 		if (UknightGameUserSettings* const Graphics = UknightGameUserSettings::Get())
 		{
-			const bool bHadPendingGraphics = Graphics->HasPendingGraphics();
-			const bool bApplied = Graphics->ApplyPendingGraphicsAtStartup();
-			UE_LOG(Logknight, Log, TEXT("Game settings startup: pending=%d applied=%d"), bHadPendingGraphics, bApplied);
+			bCheckingGraphics = Graphics->NeedsStartupBenchmark();
+			if (!bCheckingGraphics)
+			{
+				const bool bHadPendingGraphics = Graphics->HasPendingGraphics();
+				const bool bApplied = Graphics->ApplyPendingGraphicsAtStartup();
+				UE_LOG(Logknight, Log, TEXT("Game settings startup: pending=%d applied=%d"), bHadPendingGraphics, bApplied);
+			}
 		}
 	}
 	GetSubsystem<UknightSaveSubsystem>();
@@ -44,6 +51,13 @@ void UKnightGameInstance::OnStart()
 	// after the first world and viewport have been created, so the window can move now.
 	if (!GIsEditor)
 	{
+		if (bCheckingGraphics)
+		{
+			GraphicsLoadingTask = ULoadingProcessTask::CreateLoadingScreenProcessTask(this, TEXT("First-run graphics benchmark"));
+			// Let CommonLoadingScreen submit a complete frame before the synchronous GPU measurement.
+			BenchmarkStartFrame = GFrameCounter + 2;
+			BenchmarkFrameHandle = FCoreDelegates::OnEndFrame.AddUObject(this, &ThisClass::FinishStartupGraphicsOnFrame);
+		}
 		if (UknightGameUserSettings* const Graphics = UknightGameUserSettings::Get();
 			Graphics && Graphics->ConsumeStartupDisplayRefresh())
 		{
@@ -55,4 +69,34 @@ void UKnightGameInstance::OnStart()
 			Graphics->ApplyDLSSAtStartup();
 		}
 	}
+}
+
+void UKnightGameInstance::FinishStartupGraphicsOnFrame()
+{
+	if (GFrameCounter < BenchmarkStartFrame) return;
+	FCoreDelegates::OnEndFrame.Remove(BenchmarkFrameHandle);
+	BenchmarkFrameHandle.Reset();
+	FlushRenderingCommands();
+	if (UknightGameUserSettings* Graphics = UknightGameUserSettings::Get())
+	{
+		Graphics->ApplyStartupBenchmark();
+	}
+	ReleaseStartupGraphicsScreen();
+}
+
+void UKnightGameInstance::ReleaseStartupGraphicsScreen()
+{
+	bCheckingGraphics = false;
+	if (GraphicsLoadingTask)
+	{
+		GraphicsLoadingTask->Unregister();
+		GraphicsLoadingTask = nullptr;
+	}
+}
+
+void UKnightGameInstance::Shutdown()
+{
+	FCoreDelegates::OnEndFrame.Remove(BenchmarkFrameHandle);
+	ReleaseStartupGraphicsScreen();
+	Super::Shutdown();
 }

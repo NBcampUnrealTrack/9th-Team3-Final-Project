@@ -141,6 +141,7 @@ public:
 	bool IsEntrancePendingFor(const AActor* Actor) const;
 	bool TryStartBossEntrance(AknightRaidIntroTrigger* Trigger, AknightCharacter* Player);
 	bool SkipBossEntrance();
+	FVector GetEntranceCombatLocation() const { return EntranceCombatTransform.GetLocation(); }
 	AknightRaidIntroDirector* GetBossEntrance() const { return EntranceDirector; }
 
 	/** Map exploration only: no run, boss binding, timer, result or progression until the required target is configured. */

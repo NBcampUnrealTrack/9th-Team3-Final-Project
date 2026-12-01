@@ -9,6 +9,7 @@
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class USkeletalMeshComponent;
+class USceneCaptureComponent2D;
 
 /**
  * 부위 와이어프레임 셸. 부위 데이터의 PartShellMesh(몬스터 메시를 단순화해 파괴 가능한 부위만 남긴 메시)를 몬스터 메시에
@@ -80,9 +81,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|PartShell", meta=(ClampMin=0.1))
 	float LineWidth = 1.5f;
 
-	/** 면 채움 불투명도. 0이면 선만. */
-	UPROPERTY(EditAnywhere, Category="Knight|PartShell", meta=(ClampMin=0, ClampMax=1))
-	float FillOpacity = 0.05f;
+	/** Encodes the IDs of visible parts for the screen-space outline. */
+	UPROPERTY()
+	TSoftObjectPtr<UMaterialInterface> PartMaskMaterial;
 
 	/** 락온한 부위 셸을 보여 주는 시간(페이드 아웃 포함). 계속 켜 두면 몸을 가려 번잡하다. */
 	UPROPERTY(EditAnywhere, Category="Knight|PartShell", meta=(ClampMin=0, Units="s"))
@@ -155,6 +156,15 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<USkeletalMeshComponent> ShellMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> MaskMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USceneCaptureComponent2D> MaskCapture;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> MaskMaterial;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> Material;

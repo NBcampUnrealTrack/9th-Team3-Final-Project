@@ -55,6 +55,7 @@ int32 UknightAttackWarningSubsystem::Start(USceneComponent* Component, const Fkn
 	Warning.Socket = Component->DoesSocketExist(Settings.Socket) ? Settings.Socket : NAME_None;
 	Warning.Offset = Settings.Offset;
 	Warning.Duration = Duration;
+	Warning.bParryable = Settings.bParryable;
 	Warning.bRollOnly = Settings.bRollOnly;
 
 	const UknightAttackWarningConfig* const Config = GetDefault<UknightAttackWarningConfig>();

@@ -2,6 +2,7 @@
 
 #include "Camera/knightPlayerCameraManager.h"
 #include "Camera/knightRadialPullMath.h"
+#include "Combat/knightTargetLockComponent.h"
 #include "knightCharacter.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -114,19 +115,40 @@ float UknightGroggyFeedbackComponent::GetRadialPullFOVOffset()
 
 void UknightGroggyFeedbackComponent::ApplyRadialPullView(FSceneView& View)
 {
-	const float Weight = GetRadialPullWeight();
-	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const AknightCharacter* Pawn = Cast<AknightCharacter>(GetOwner());
 	const APlayerController* PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
 	const AknightPlayerCameraManager* Camera = PC ? Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager) : nullptr;
 	const float Scale = Camera ? FMath::Clamp(Camera->GetShakeScale(), 0.f, 2.f) : 0.f;
-	if (Weight <= 0.f || Scale <= 0.f || !RadialPullMID) return;
-	// NDC maps directly to this view's 0..1 rectangle, without including letterbox bars.
-	const FVector2D Focus = KnightRadialPull::ProjectFocus(RadialPullWorldFocus, View.ViewMatrices.GetWorldToClip());
+	const float Weight = Scale > 0.f ? GetRadialPullWeight() : 0.f;
+	const float RestStrength = bUseRaidPeripheralTone ? FMath::Clamp(RaidPeripheralStrength, 0.f, .01f) : 0.f;
+	const float PeakStrength = FMath::Clamp(RadialPullBlurStrength * Scale, 0.f, .12f);
+	if ((RestStrength <= 0.f && Weight * PeakStrength <= 0.f) || !RadialPullMID) return;
+
+	const FMatrix& Projection = View.ViewMatrices.GetWorldToClip();
+	FVector2D Focus(.5, .5);
+	float Radius = FMath::Clamp(RadialPullClearRadius, 0.f, 1.f);
+	if (RestStrength > 0.f)
+	{
+		// Bias the sharp area towards the locked part without pulling it away from the player.
+		const UknightTargetLockComponent* Lock = Pawn && PC && PC->GetViewTarget() == Pawn ? Pawn->GetTargetLock() : nullptr;
+		FVector LockedPoint;
+		if (Lock && Lock->GetLockedTargetLocation(LockedPoint))
+		{
+			Focus = (Focus + KnightRadialPull::ProjectFocus(LockedPoint, Projection)) * .5;
+		}
+		Radius = FMath::Lerp(FMath::Clamp(RaidPeripheralClearRadius, 0.f, 1.f), Radius, Weight);
+	}
+	if (Weight > 0.f)
+	{
+		const FVector2D ImpactFocus = KnightRadialPull::ProjectFocus(RadialPullWorldFocus, Projection);
+		Focus = RestStrength > 0.f ? FMath::Lerp(Focus, ImpactFocus, Weight) : ImpactFocus;
+	}
 	const float Aspect = float(View.UnscaledViewRect.Width()) / FMath::Max(View.UnscaledViewRect.Height(), 1);
 	RadialPullMID->SetVectorParameterValue(TEXT("Focus"), FLinearColor(Focus.X, Focus.Y, Aspect, 0.f));
-	RadialPullMID->SetScalarParameterValue(TEXT("Amount"), Weight);
-	RadialPullMID->SetScalarParameterValue(TEXT("Radius"), FMath::Clamp(RadialPullClearRadius, 0.f, 1.f));
-	RadialPullMID->SetScalarParameterValue(TEXT("Strength"), FMath::Clamp(RadialPullBlurStrength * Scale, 0.f, .12f));
+	RadialPullMID->SetScalarParameterValue(TEXT("Amount"), RestStrength > 0.f ? 1.f : Weight);
+	RadialPullMID->SetScalarParameterValue(TEXT("Radius"), Radius);
+	RadialPullMID->SetScalarParameterValue(TEXT("Strength"),
+		RestStrength > 0.f ? FMath::Lerp(RestStrength, PeakStrength, Weight) : PeakStrength);
 	// UE's blendable interface reuses its per-view MID; this adds one node to the fresh
 	// view, after camera/volume blending, preserving all existing blendables and grading.
 	RadialPullMID->OverrideBlendableSettings(View, 1.f);

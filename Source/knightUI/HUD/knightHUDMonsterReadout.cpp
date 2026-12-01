@@ -8,7 +8,10 @@
 #include "Engine/Font.h"
 #include "Engine/LocalPlayer.h"
 #include "Fonts/FontMeasure.h"
+#include "Settings/knightSettingsSubsystem.h"
 #include "Foundation/knightUISubsystem.h"
+#include "Foundation/knightHUD.h"
+#include "HUD/knightHUDUltimatePrompt.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
 #include "HUD/knightHUDLockOnMarker.h"
@@ -29,6 +32,29 @@ DEFINE_LOG_CATEGORY_STATIC(LogknightHUDReadout, Log, All);
 
 namespace
 {
+	// Stock lines fit on one row. Localized or designer-authored text can extend across rows.
+	TArray<FText, TInlineAllocator<2>> WrapReadout(const FText& Text, const FSlateFontInfo& Font, const FSlateFontMeasure& Measure, float MaxWidth)
+	{
+		if (!Text.ToString().Contains(TEXT("\n")) && Measure.Measure(Text, Font).X <= MaxWidth) return { Text };
+		TArray<FText, TInlineAllocator<2>> Lines;
+		TArray<FString> Paragraphs;
+		Text.ToString().ParseIntoArrayLines(Paragraphs, false);
+		for (FString& Remaining : Paragraphs)
+		{
+			while (Measure.Measure(Remaining, Font).X > MaxWidth)
+			{
+				int32 Count = FMath::Clamp(Measure.FindLastWholeCharacterIndexBeforeOffset(FStringView(Remaining), Font, MaxWidth) + 1, 1, Remaining.Len());
+				int32 Space;
+				if (Remaining.Left(Count).FindLastChar(TEXT(' '), Space) && Space > 0) Count = Space;
+				Lines.Add(FText::FromString(Remaining.Left(Count)));
+				Remaining.RightChopInline(Count);
+				Remaining.TrimStartInline();
+			}
+			Lines.Add(FText::FromString(Remaining));
+		}
+		return Lines;
+	}
+
 	FknightReadoutEntry MakeEntry(EknightReadoutKind Kind, const FText& Label, const FText& Detail, float Duration, int32 Priority)
 	{
 		FknightReadoutEntry Entry;
@@ -380,13 +406,35 @@ void UknightHUDMonsterReadout::PaintTag(const FGeometry& Geometry, FSlateWindowE
 	const FLinearColor TextColor = knightHUDDraw::WithOpacity(KindColor, Envelope);
 
 	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
-	const FVector2D LabelSize = Measure->Measure(Shown.Label, LabelFont);
+	const float Scale = UknightSettingsSubsystem::GetCombatGuideScale(GetOwningLocalPlayer());
+	FSlateFontInfo Title = LabelFont;
+	FSlateFontInfo Body = DetailFont;
+	Title.Size = FMath::RoundToInt(Title.Size * Scale);
+	Body.Size = FMath::RoundToInt(Body.Size * Scale);
+	const float TitleHeight = Measure->GetMaxCharacterHeight(Title);
+	const float BodyHeight = Measure->GetMaxCharacterHeight(Body);
+	const float Icon = TitleHeight * .5f;
+	const float Inset = 2.f * TagPadding.X + Icon + 6.f;
+	const float MaxWidth = FMath::Max(80.f, Size.X * .38f);
+	const auto Titles = WrapReadout(Shown.Label, Title, *Measure, MaxWidth - Inset);
 	const FText Detail = FText::Format(LOCTEXT("DetailFormat", "{0}{1}"), DetailPrefix, Shown.Detail);
-	const FVector2D DetailSize = Measure->Measure(Detail, DetailFont);
-
-	const float Icon = LabelSize.Y * 0.5f;
-	const FVector2D TagSize(TagPadding.X * 2.f + Icon + 6.f + LabelSize.X, TagPadding.Y * 2.f + LabelSize.Y);
-	const FVector2D TagPosition(bFlipped ? Anchor.X - TagSize.X : Anchor.X, Anchor.Y);
+	const auto Details = WrapReadout(Detail, Body, *Measure, MaxWidth);
+	float TitleWidth = 0.f, BodyWidth = 0.f;
+	for (const FText& Line : Titles) TitleWidth = FMath::Max(TitleWidth, float(Measure->Measure(Line, Title).X));
+	for (const FText& Line : Details) BodyWidth = FMath::Max(BodyWidth, float(Measure->Measure(Line, Body).X));
+	const FVector2D TagSize(Inset + TitleWidth, TagPadding.Y * 2.f + TitleHeight * Titles.Num());
+	const double Width = FMath::Max(TagSize.X, BodyWidth + 2.);
+	const double Left = FMath::Clamp(bFlipped ? Anchor.X - Width : Anchor.X, SafeMargin.X, FMath::Max(SafeMargin.X, Size.X - SafeMargin.X - Width));
+	const double Height = TagSize.Y + 3. + Details.Num() * BodyHeight;
+	double Top = FMath::Clamp(Anchor.Y, Size.Y * .13, FMath::Max(Size.Y * .13, Size.Y * .72 - Height));
+	const auto* HUD = GetOwningPlayer()->GetHUD<AknightHUD>();
+	if (const auto* Prompt = HUD ? HUD->GetUltimatePrompt() : nullptr)
+	{
+		const FBox2D Bounds = Prompt->GetVisibleBounds(Geometry);
+		if (Bounds.bIsValid && Bounds.ExpandBy(10.).Intersect(FBox2D(FVector2D(Left, Top), FVector2D(Left + Width, Top + Height))))
+			Top = FMath::Max(Size.Y * .13, Bounds.Min.Y - 12. - Height);
+	}
+	const FVector2D TagPosition(bFlipped ? Left + Width - TagSize.X : Left, Top);
 
 	knightHUDDraw::Box(Out, Layer, Geometry, TagPosition, TagSize, knightHUDDraw::WithOpacity(PlateColor, Envelope));
 	knightHUDDraw::Scanlines(Look, Out, Layer, Geometry, TagPosition, TagSize, KindColor, BaseOpacity * Envelope, Time);
@@ -411,11 +459,17 @@ void UknightHUDMonsterReadout::PaintTag(const FGeometry& Geometry, FSlateWindowE
 		break;
 	}
 	knightHUDDraw::ScreenLines(Look, Out, Layer + 1, Geometry, Shape, TextColor, 1.25f);
-	knightHUDDraw::ScreenText(Look, Out, Layer + 1, Geometry, FVector2D(TagPosition.X + TagPadding.X + Icon + 6.f, TagPosition.Y + TagPadding.Y), Shown.Label, LabelFont,
-		TextColor);
-
-	const FVector2D DetailPosition(bFlipped ? BR.X - DetailSize.X : TL.X + 2.f, BR.Y + 3.f);
-	knightHUDDraw::ScreenText(Look, Out, Layer + 1, Geometry, DetailPosition, Detail, DetailFont, knightHUDDraw::WithOpacity(KindColor, Envelope * 0.8f));
+	for (int32 Index = 0; Index < Titles.Num(); ++Index)
+	{
+		const FVector2D Position(TagPosition.X + TagPadding.X + Icon + 6.f, Top + TagPadding.Y + Index * TitleHeight);
+		knightHUDDraw::ScreenText(Look, Out, Layer + 1, Geometry, Position, Titles[Index], Title, TextColor);
+	}
+	for (int32 Index = 0; Index < Details.Num(); ++Index)
+	{
+		const double X = bFlipped ? BR.X - Measure->Measure(Details[Index], Body).X : TL.X + 2.f;
+		const FVector2D Position(X, BR.Y + 3.f + Index * BodyHeight);
+		knightHUDDraw::ScreenText(Look, Out, Layer + 1, Geometry, Position, Details[Index], Body, knightHUDDraw::WithOpacity(KindColor, Envelope * .8f));
+	}
 }
 
 void UknightHUDMonsterReadout::PaintWeakPoints(const FGeometry& Geometry, FSlateWindowElementList& Out, int32 Layer, float Tint) const

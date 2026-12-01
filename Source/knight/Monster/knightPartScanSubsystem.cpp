@@ -7,6 +7,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Monster/knightMonsterPartShellComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightPartScanCapture.h"
 
 namespace
 {
@@ -124,11 +127,24 @@ void UknightPartScanSubsystem::StartScan(const FVector& Origin, UMaterialInterfa
 			Volume->Priority = 1000.f;
 			Volume->BlendWeight = 1.f;
 			ScanMID = UMaterialInstanceDynamic::Create(ScanMaterial, this);
+			MonsterDepthCapture = KnightPartScan::CreateCapture(Volume, SCS_SceneDepth, RTF_R32f);
+			ScanMID->SetTextureParameterValue(TEXT("MonsterDepth"), MonsterDepthCapture->TextureTarget);
 			Volume->Settings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, ScanMID));
 		}
 	}
 	if (Volume)
 	{
+		// Preserve the terrain wave, including terrain in front of an occluded monster.
+		MonsterDepthCapture->ClearShowOnlyComponents();
+		ForEachShell([this](UknightMonsterPartShellComponent& Shell)
+		{
+			if (const auto* Monster = Cast<AknightMonsterCharacterBase>(Shell.GetOwner()))
+			{
+				MonsterDepthCapture->ShowOnlyComponent(Monster->GetMesh());
+			}
+		});
+		MonsterDepthCapture->SetVisibility(true);
+		MonsterDepthCapture->CaptureSceneDeferred();
 		Volume->bEnabled = true;
 	}
 	if (ScanMID)
@@ -176,6 +192,7 @@ void UknightPartScanSubsystem::StopScan()
 	if (Volume)
 	{
 		Volume->bEnabled = false;
+		MonsterDepthCapture->SetVisibility(false);
 	}
 }
 
@@ -192,6 +209,11 @@ bool UknightPartScanSubsystem::DoesSupportWorldType(const EWorldType::Type World
 void UknightPartScanSubsystem::Deinitialize()
 {
 	StopScan();
+	if (MonsterDepthCapture)
+	{
+		MonsterDepthCapture->DestroyComponent();
+		MonsterDepthCapture = nullptr;
+	}
 	Volume = nullptr;
 	ScanMID = nullptr;
 	Shells.Reset();

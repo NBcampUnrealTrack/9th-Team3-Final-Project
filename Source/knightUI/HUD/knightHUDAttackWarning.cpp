@@ -7,6 +7,7 @@
 #include "Engine/Font.h"
 #include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
+#include "Settings/knightSettingsSubsystem.h"
 #include "HUD/knightHUDScreenDraw.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
@@ -134,6 +135,7 @@ void UknightHUDAttackWarning::CollectMarkers(const FVector2D& Size, TArray<FMark
 	for (const FknightActiveAttackWarning& Warning : Warnings->GetWarnings())
 	{
 		FMarker& Marker = OutMarkers.AddDefaulted_GetRef();
+		Marker.bParryable = Warning.bParryable;
 		Marker.Elapsed = Warning.Elapsed;
 		Marker.Remaining = Warning.GetRemaining();
 
@@ -258,23 +260,35 @@ void UknightHUDAttackWarning::PaintBracket(const FMarker& Marker, const FGeometr
 	const FLinearColor TagColor = knightHUDDraw::WithOpacity(WarningColor, Opacity * TagAlpha);
 	ScreenLines(Out, Layer, Geometry, { Start, Elbow, End }, TagColor, 1.f);
 
-	const FVector2D TagPosition = FVector2D(Side > 0.f ? End.X : End.X - TagSize.X, End.Y - TagSize.Y * 0.5f);
-	knightHUDDraw::Box(Out, Layer, Geometry, TagPosition, TagSize, knightHUDDraw::WithOpacity(PlateColor, Opacity * TagAlpha));
-	PaintScanlines(Out, Layer, Geometry, TagPosition, TagSize, Opacity * TagAlpha, Marker.Elapsed);
+	const float Scale = UknightSettingsSubsystem::GetCombatGuideScale(GetOwningLocalPlayer());
+	FSlateFontInfo Title = LabelFont;
+	FSlateFontInfo Body = SubLabelFont;
+	Title.Size = FMath::RoundToInt(Title.Size * Scale);
+	Body.Size = FMath::RoundToInt(Body.Size * Scale);
+	const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FVector2D TextSize = Measure->Measure(WarningLabel, Title);
+	const FVector2D PlateSize = TagSize.ComponentMax(TextSize + FVector2D(16., 4.));
+	const FText Caption = Marker.bParryable ? LOCTEXT("Parry", "PARRY") : SubLabel;
+	const FVector2D CaptionSize = Measure->Measure(Caption, Body);
+	const FVector2D TagPosition(
+		FMath::Clamp(double(Side > 0.f ? End.X : End.X - PlateSize.X), 8., FMath::Max(8., Size.X - FMath::Max(PlateSize.X, CaptionSize.X) - 8.)),
+		FMath::Clamp(double(End.Y - PlateSize.Y * .5), 8., FMath::Max(8., Size.Y - PlateSize.Y - CaptionSize.Y - 20.)));
+	knightHUDDraw::Box(Out, Layer, Geometry, TagPosition, PlateSize, knightHUDDraw::WithOpacity(PlateColor, Opacity * TagAlpha));
+	PaintScanlines(Out, Layer, Geometry, TagPosition, PlateSize, Opacity * TagAlpha, Marker.Elapsed);
 	const FVector2f TL(TagPosition);
-	const FVector2f BR = TL + FVector2f(TagSize);
+	const FVector2f BR = TL + FVector2f(PlateSize);
 	ScreenLines(Out, Layer, Geometry, { TL, FVector2f(BR.X, TL.Y), BR, FVector2f(TL.X, BR.Y), TL }, TagColor, 1.f);
 	// 테두리는 비쳐도 글자는 밝은 배경에서도 읽혀야 하므로 BaseOpacity를 빼고 그린다.
 	const float TextOpacity = FMath::Min(1.f, Opacity / FMath::Max(BaseOpacity, KINDA_SMALL_NUMBER)) * TagAlpha;
-	ScreenText(Out, Layer + 1, Geometry, TagPosition + FVector2D(8.f, 2.f), WarningLabel, LabelFont, knightHUDDraw::WithOpacity(WarningColor, TextOpacity));
+	ScreenText(Out, Layer + 1, Geometry, TagPosition + FVector2D(8.f, 2.f), WarningLabel, Title, knightHUDDraw::WithOpacity(WarningColor, TextOpacity));
 
-	// 경고 줄무늬와 NO PARRY.
+	// 경고 줄무늬와 패링 가능 여부.
 	const float StripeY = BR.Y + 4.f;
 	for (float X = TL.X; X + 6.f <= BR.X; X += 10.f)
 	{
 		ScreenLines(Out, Layer, Geometry, { FVector2f(X, StripeY + 5.f), FVector2f(X + 5.f, StripeY) }, TagColor, 1.5f);
 	}
-	ScreenText(Out, Layer + 1, Geometry, FVector2D(TL.X, StripeY + 8.f), SubLabel, SubLabelFont, knightHUDDraw::WithOpacity(SubLabelColor, TextOpacity));
+	ScreenText(Out, Layer + 1, Geometry, FVector2D(TL.X, StripeY + 8.f), Caption, Body, knightHUDDraw::WithOpacity(SubLabelColor, TextOpacity));
 }
 
 void UknightHUDAttackWarning::PaintEdge(const FMarker& Marker, const FGeometry& Geometry, FSlateWindowElementList& Out, int32 Layer, float Opacity,
@@ -300,9 +314,11 @@ void UknightHUDAttackWarning::PaintEdge(const FMarker& Marker, const FGeometry& 
 	}
 	// 글자는 화살표 안쪽(화면 중심 쪽)에 화살표와 겹치지 않게 둔다.
 	const FText Label = LOCTEXT("EdgeWarning", "WARNING");
-	const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Label, SubLabelFont);
+	FSlateFontInfo Font = SubLabelFont;
+	Font.Size = FMath::RoundToInt(Font.Size * UknightSettingsSubsystem::GetCombatGuideScale(GetOwningLocalPlayer()));
+	const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Label, Font);
 	const FVector2D TextCenter = FVector2D(P) - D * (Arrow * 2.f + 8.f + FMath::Abs(D.X) * TextSize.X * 0.5f + FMath::Abs(D.Y) * TextSize.Y * 0.5f);
-	ScreenText(Out, Layer + 1, Geometry, TextCenter - TextSize * 0.5f, Label, SubLabelFont, Color);
+	ScreenText(Out, Layer + 1, Geometry, TextCenter - TextSize * 0.5f, Label, Font, Color);
 
 	// 그쪽 화면 가장자리에 옅은 띠.
 	const FLinearColor Band = knightHUDDraw::WithOpacity(WarningColor, Opacity * 0.35f);

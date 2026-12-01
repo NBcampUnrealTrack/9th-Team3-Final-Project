@@ -9,6 +9,8 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/TextBlock.h"
 #include "Engine/Font.h"
+#include "HUD/knightHUDMessageLog.h"
+#include "Settings/knightSettingsSubsystem.h"
 #include "Engine/LocalPlayer.h"
 #include "EnhancedInputSubsystems.h"
 #include "Input/knightInputConfig.h"
@@ -58,6 +60,11 @@ TSharedRef<SWidget> UknightHUDUltimatePrompt::RebuildWidget()
 void UknightHUDUltimatePrompt::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (auto* Settings = ULocalPlayer::GetSubsystem<UknightSettingsSubsystem>(GetOwningLocalPlayer()))
+	{
+		Settings->OnCombatGuideSizeChanged.AddUObject(this, &ThisClass::RefreshGuideSize);
+	}
+	RefreshGuideSize();
 	if (auto* Input = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetOwningLocalPlayer()))
 	{
 		Input->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &ThisClass::RefreshInputKeys);
@@ -65,8 +72,20 @@ void UknightHUDUltimatePrompt::NativeConstruct()
 	RefreshInputKeys();
 }
 
+void UknightHUDUltimatePrompt::RefreshGuideSize()
+{
+	if (!Label) return;
+	FSlateFontInfo Font = Label->GetFont();
+	Font.Size = FMath::RoundToInt(20.f * UknightSettingsSubsystem::GetCombatGuideScale(GetOwningLocalPlayer()));
+	Label->SetFont(Font);
+}
+
 void UknightHUDUltimatePrompt::NativeDestruct()
 {
+	if (auto* Settings = ULocalPlayer::GetSubsystem<UknightSettingsSubsystem>(GetOwningLocalPlayer()))
+	{
+		Settings->OnCombatGuideSizeChanged.RemoveAll(this);
+	}
 	if (auto* Input = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetOwningLocalPlayer()))
 	{
 		Input->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &ThisClass::RefreshInputKeys);
@@ -101,6 +120,39 @@ FKey UknightHUDUltimatePrompt::GetActivePromptKey() const
 	return Device && Device->IsGamepad() ? GamepadKey : KeyboardKey;
 }
 
+void UknightHUDUltimatePrompt::SetMessageLog(UknightHUDMessageLog* InLog)
+{
+	MessageLog = InLog;
+}
+
+FBox2D UknightHUDUltimatePrompt::GetVisibleBounds(const FGeometry& RelativeTo) const
+{
+	if (Displayed == EknightUltimateInteraction::None || !Panel) return FBox2D(ForceInit);
+	const FGeometry& Box = Panel->GetCachedGeometry();
+	if (Box.GetLocalSize().IsNearlyZero()) return FBox2D(ForceInit);
+	return FBox2D(RelativeTo.AbsoluteToLocal(Box.LocalToAbsolute(FVector2D::ZeroVector)),
+		RelativeTo.AbsoluteToLocal(Box.LocalToAbsolute(Box.GetLocalSize())));
+}
+
+void UknightHUDUltimatePrompt::FitAboveMessages(const FGeometry& Geometry)
+{
+	auto* Placement = Cast<UCanvasPanelSlot>(Panel->Slot);
+	if (!Placement) return;
+	double Offset = 0.;
+	if (const auto* Log = MessageLog.Get(); Log && Log->IsVisible() && Log->GetDesiredSize().Y > 0.f)
+	{
+		const FGeometry& LogGeometry = Log->GetCachedGeometry();
+		if (LogGeometry.GetLocalSize().Y > 0.f)
+		{
+			const double Top = Geometry.AbsoluteToLocal(LogGeometry.LocalToAbsolute(FVector2D::ZeroVector)).Y;
+			const double DefaultCenter = Geometry.GetLocalSize().Y * Placement->GetAnchors().Minimum.Y;
+			Offset = FMath::Min(0., Top - 16. - Panel->GetDesiredSize().Y * .5 - DefaultCenter);
+		}
+	}
+	if (!FMath::IsNearlyEqual(Placement->GetPosition().Y, Offset, .5))
+		Placement->SetPosition(FVector2D(0., Offset));
+}
+
 void UknightHUDUltimatePrompt::NativeTick(const FGeometry& Geometry, float DeltaTime)
 {
 	Super::NativeTick(Geometry, DeltaTime);
@@ -108,6 +160,7 @@ void UknightHUDUltimatePrompt::NativeTick(const FGeometry& Geometry, float Delta
 	if (LastPawn.Get() != Player) RefreshInputKeys();
 	const auto* Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
 	const auto Available = Raid && GetActivePromptKey().IsValid() ? Raid->GetAvailableUltimateInteraction(Player) : EknightUltimateInteraction::None;
+	if (Available != EknightUltimateInteraction::None) FitAboveMessages(Geometry);
 	if (Available == Displayed) return;
 	Displayed = Available;
 	Panel->SetVisibility(Displayed == EknightUltimateInteraction::None ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);

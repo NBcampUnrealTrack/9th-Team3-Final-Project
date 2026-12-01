@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
 #include "Combat/knightCombatTypes.h"
+#include "Engine/TimerHandle.h"
 #include "knightGameplayAbility_MonsterSpikeRain.generated.h"
 
 class UAnimMontage;
@@ -122,7 +123,7 @@ struct FknightSpikeRainFinale
  * 가시 SpikeCount개를 위로 곧게 쏘아 올리고(화면 밖으로 사라지면 삭제), 착탄 FallTime 전에 착탄점 위 FallHeight에서 새 가시를
  * 만들어 수직으로 꽂는다(AknightMonsterSpikeProjectile). 첫 가시는 타깃이 있던 자리, 나머지는 그 주변 ScatterRadius 안에
  * 타깃 쪽으로 모이게(CenterBias) 흩어지고, LandInterval씩 늦게(0이면 거의 동시에, LandJitter만큼 흔들어) 떨어진다. 착탄 WarningTime 전부터 바닥에 원을 그려 피할 수 있게 하고, 한 번의 가시 비에서
- * 대상마다 한 번만 맞는다. 가시는 어빌리티와 따로 떨어지므로(월드 타이머) 몽타주가 끝나면 어빌리티도 끝난다.
+ * 대상마다 한 번만 맞는다. 몽타주와 마지막 착탄 후 회피 유예가 모두 끝나면 어빌리티가 종료된다.
  *
  * Pattern이 Track이면 흩뿌리지 않고 SpikeCount개를 LandInterval마다 하나씩 떨어뜨린다. 각 가시는 경고가 뜨는 순간(착탄 WarningTime 전)
  * 타깃 발밑(TrackJitter 안에서 조금 흔듦)을 노리므로, WarningTime이 곧 피할 수 있는 여유다.
@@ -140,6 +141,8 @@ public:
 
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
+	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
@@ -148,9 +151,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
 	FknightMeleeHitParams HitParams;
 
-	/** 가시를 쏘는 시각(몽타주 초). 등을 내리꽂는 순간. */
+	/** 가시를 쏘는 시각(어빌리티 활성화 기준 월드 초). */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Spike", meta=(ClampMin=0, Units="s"))
 	float FireTime = 1.3f;
+
+	/** 마지막 착탄 이후 다음 공격을 허용하기까지의 여유(월드 초). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Recovery", meta=(ClampMin=0, Units="s"))
+	float PostLandGraceTime = 0.5f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Spike")
 	EknightSpikeRainPattern Pattern = EknightSpikeRainPattern::Scatter;
@@ -369,5 +376,15 @@ private:
 	void HandleFire();
 
 	UFUNCTION()
-	void HandleMontageEnded();
+	void HandleMontageFinished();
+
+	UFUNCTION()
+	void HandleMontageAborted();
+
+	void HandleRecoveryFinished();
+	void FinishIfReady();
+
+	FTimerHandle RecoveryTimer;
+	bool bMontageFinished = false;
+	bool bRecoveryFinished = false;
 };

@@ -17,6 +17,7 @@
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSpinBox.h"
+#include "Widgets/Text/STextBlock.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKnightCombatHapticsEditorWorkflow, "Knight.Combat.Haptics.EditorWorkflow",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -97,11 +98,36 @@ bool FKnightCombatHapticsEditorWorkflow::RunTest(const FString&)
 		StaticCastSharedPtr<SButton>(Found)->SimulateClick();
 		return true;
 	};
-	for (int32 Index = 0; Index < static_cast<int32>(EKnightHapticEvent::Count); ++Index)
+	using E = EKnightHapticEvent;
+	const auto DistanceControls = FindTaggedWidget(Editor, "RockDistanceFalloff");
+	const auto FullDistance = StaticCastSharedPtr<SSpinBox<float>>(FindTaggedWidget(Editor, FName(TEXT("최대 강도 거리 (m)"))));
+	const auto Cutoff = StaticCastSharedPtr<SSpinBox<float>>(FindTaggedWidget(Editor, FName(TEXT("진동 종료 거리 (m)"))));
+	const auto Examples = StaticCastSharedPtr<STextBlock>(FindTaggedWidget(Editor, "RockDistanceExamples"));
+	if (!TestTrue(TEXT("Rock distance controls present"), DistanceControls && FullDistance && Cutoff && Examples)) return false;
+	for (int32 Index = 0; Index < static_cast<int32>(E::Count); ++Index)
 	{
 		if (!Click(FName(*FString::Printf(TEXT("Select_%d"), Index)))) return false;
 		TestEqual(TEXT("Selected expected profile entry"), static_cast<int32>(Editor->Selected), Index);
 		TestTrue(TEXT("Cell offers its own preview"), FindTaggedWidget(Editor, FName(*FString::Printf(TEXT("Preview_%d"), Index))).IsValid());
+		const bool bThrow = Editor->Selected == E::HeukgwanRockThrow;
+		const bool bLeap = Editor->Selected == E::HeukgwanWindLeapRock;
+		DistanceControls->UpdateAllAttributes();
+		TestEqual(TEXT("Only the two rock landings expose distances"), DistanceControls->GetVisibility().IsVisible(), bThrow || bLeap);
+		if (bThrow || bLeap)
+		{
+			Examples->UpdateAllAttributes();
+			const FString DefaultLabels = Examples->GetText().ToString();
+			for (int32 Meters : {6, 9, 12})
+			{
+				TestTrue(TEXT("Default distance example shown"), DefaultLabels.Contains(FText::AsNumber(Meters).ToString() + TEXT("m")));
+			}
+			FullDistance->SetValue(bThrow ? 6.f : 2.f, true);
+			Cutoff->SetValue(bThrow ? 18.f : 10.f, true);
+			Examples->UpdateAllAttributes();
+			TestTrue(TEXT("Midpoint follows selected rock's draft"), Examples->GetText().ToString().Contains(
+				FText::AsNumber(bThrow ? 12 : 6).ToString() + TEXT("m · 50%")));
+			TestEqual(TEXT("Distance edits stay in the draft until save"), Scratch->Entries[Index].CutoffDistanceMeters, 15.f);
+		}
 	}
 
 	auto Spin = StaticCastSharedPtr<SSpinBox<float>>(FindTaggedWidget(Editor, FName(TEXT("진동 강도"))));
@@ -116,7 +142,6 @@ bool FKnightCombatHapticsEditorWorkflow::RunTest(const FString&)
 		Widget->UpdateAllAttributes();
 		return Widget->GetVisibility().IsVisible();
 	};
-	using E = EKnightHapticEvent;
 	int32 NewEventIndex = 0;
 	for (E Event : {E::ChargeHold1H, E::ChargeHold2H, E::ChargeFull1H, E::ChargeFull2H})
 	{
@@ -157,6 +182,12 @@ bool FKnightCombatHapticsEditorWorkflow::RunTest(const FString&)
 	auto* Disk = LoadObject<UKnightHapticProfile>(nullptr, *(ReloadName + TEXT(".DA_Test")));
 	if (!TestNotNull(TEXT("Saved package reloads"), Disk)) return false;
 	TestEqual(TEXT("Reloaded profile contains the edited strength"), Disk->Entries[Charge].Strength, Edited);
+	const auto& SavedThrow = Disk->Entries[static_cast<int32>(E::HeukgwanRockThrow)];
+	const auto& SavedLeap = Disk->Entries[static_cast<int32>(E::HeukgwanWindLeapRock)];
+	TestEqual(TEXT("Normal rock keeps its full-strength distance"), SavedThrow.FullStrengthDistanceMeters, 6.f);
+	TestEqual(TEXT("Normal rock keeps its cutoff"), SavedThrow.CutoffDistanceMeters, 18.f);
+	TestEqual(TEXT("Leap rock keeps its full-strength distance"), SavedLeap.FullStrengthDistanceMeters, 2.f);
+	TestEqual(TEXT("Leap rock keeps its cutoff"), SavedLeap.CutoffDistanceMeters, 10.f);
 	for (int32 Index = static_cast<int32>(E::ChargeHold1H); Index < static_cast<int32>(E::Count); ++Index)
 	{
 		TestTrue(TEXT("New phase roundtrips independently"), FKnightHapticSettings::StaticStruct()->CompareScriptStruct(

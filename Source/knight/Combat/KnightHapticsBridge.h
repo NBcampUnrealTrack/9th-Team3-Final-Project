@@ -60,6 +60,7 @@ public:
 	static void PlayDefense(AActor* Defender, const AActor* Attacker, EKnightHapticEvent Event);
 	static void PlayConfirmedAttack(AActor* Attacker, AActor* Target, const UGameplayAbility* Ability);
 	static void PlayWorldEvent(const UObject* Source, EKnightHapticEvent Event);
+	static void PlayRockLanding(const UObject* Source, EKnightHapticEvent Event, const FVector& LandingLocation);
 	static void PlayMonsterRoar(const AActor* Monster);
 
 protected:

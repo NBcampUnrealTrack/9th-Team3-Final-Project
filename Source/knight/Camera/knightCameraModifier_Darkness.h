@@ -37,8 +37,9 @@ public:
 	 * 어둠 속 Location에 테두리 없는 검붉은 빛무리를 Strength(0~1)로 띄운다(날아드는 몬스터 경고). 안개 너머의 빛처럼 시선이 Location
 	 * 가까이 지날수록 밝고, 모양은 천천히 일렁여 원으로 보이지 않는다. 0이면 끈다.
 	 * 세기는 WarningFadeTime에 걸쳐 따라가므로 매 틱 불러도 깜빡이지 않는다.
+	 * RearApproachStrength(0~1)는 뒤쪽 접근을 알리는 화면 하단 표시의 별도 세기다.
 	 */
-	void SetWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength);
+	void SetWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength, float RearApproachStrength);
 
 	/**
 	 * 어둠 속을 지나가는 음파(잔향 공명). Origin에서 수평 거리 Radius인 고리 띠만 어둠이 걷히고, 지나간 자리는 EchoTrail에 걸쳐
@@ -47,6 +48,12 @@ public:
 	void SetEcho(const UPrimitiveComponent* Source, const FVector& Origin, float EchoRadiusCm, float Strength, const FLinearColor& Tint);
 
 	/** 처음 켤 때 읽는 에셋. 카메라 매니저가 미리 불러 첫 어둠이 끊기지 않게 한다. */
+	/**
+	 * 어둠을 한순간 걷었다가 FadeTime초에 걸쳐 되돌린다(비명이 맵 전체를 드러내는 순간 등).
+	 * Strength 1이면 완전히 걷힌다. 더 센 번쩍임이 약한 것을 덮는다.
+	 */
+	void Flash(const UPrimitiveComponent* Source, float Strength, float FadeTime);
+
 	void GatherPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const;
 
 	virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
@@ -136,9 +143,13 @@ private:
 	FVector WarningLocation = FVector::ZeroVector;
 	float WarningTarget = 0.f;
 	float WarningAlpha = 0.f;
+	float RearApproachTarget = 0.f;
+	float RearApproachAlpha = 0.f;
 	FVector EchoOrigin = FVector::ZeroVector;
 	float EchoRadius = 0.f;
 	float EchoTarget = 0.f;
 	float EchoAlpha = 0.f;
+	float FlashAlpha = 0.f;
+	float FlashFadeTime = 1.f;
 	FLinearColor EchoTint = FLinearColor::Black;
 };
