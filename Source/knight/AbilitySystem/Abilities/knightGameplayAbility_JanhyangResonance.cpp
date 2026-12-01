@@ -176,7 +176,17 @@ UknightGameplayAbility_JanhyangResonance::UknightGameplayAbility_JanhyangResonan
 	WallWarningSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/SC_Janhyang_DarkEcho.SC_Janhyang_DarkEcho"));
 	EchoSound = WaveSound;
 	ReflectSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/SC_Janhyang_HitScreech.SC_Janhyang_HitScreech"));
-	// 대공명 북소리(DrumSound), 음파 피격음(WaveHitSound), 추락 착지(LandEffect, LandSound)는 맞는 기존 소스가 없어 비워 둔다.
+	// 전용 소리가 아직 없어 기존 잔향 소리를 음높이와 세기로 바꿔 쓴다.
+	DrumSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/S_Janhyang_Exhaust_Landing_Thud.S_Janhyang_Exhaust_Landing_Thud"));
+	WaveHitSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/S_Janhyang_Sonic_Tinnitus.S_Janhyang_Sonic_Tinnitus"));
+	LandSound = DrumSound;
+	LandEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_DiveSplash.NS_Janhyang_DiveSplash"));
+	LandEffect.Scale = 1.6f;
+	HeavyWingSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/S_Janhyang_WingFlap_Heavy_01.S_Janhyang_WingFlap_Heavy_01"));
+	FastCrySound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/S_Janhyang_Hit_Screech_02.S_Janhyang_Hit_Screech_02"));
+	RallySound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/S_Janhyang_Roar_GlideAlert.S_Janhyang_Roar_GlideAlert"));
+	GlideSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/S_Janhyang_WingFlap_Hover.S_Janhyang_WingFlap_Hover"));
+	PassSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/S_Janhyang_Glide_Dive_Whoosh.S_Janhyang_Glide_Dive_Whoosh"));
 }
 
 void UknightGameplayAbility_JanhyangResonance::OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec)
@@ -188,7 +198,8 @@ void UknightGameplayAbility_JanhyangResonance::OnGiveAbility(const FGameplayAbil
 	{
 		if (!Effect->System.IsNull()) Paths.AddUnique(Effect->System.ToSoftObjectPath());
 	}
-	for (const TSoftObjectPtr<USoundBase>* Sound : {&WingbeatSound, &WaveSound, &WallWarningSound, &EchoSound, &DrumSound, &WaveHitSound, &ReflectSound, &LandSound})
+	for (const TSoftObjectPtr<USoundBase>* Sound : {&WingbeatSound, &WaveSound, &WallWarningSound, &EchoSound, &DrumSound, &WaveHitSound, &ReflectSound,
+		&LandSound, &HeavyWingSound, &FastCrySound, &RallySound, &GlideSound, &PassSound})
 	{
 		if (!Sound->IsNull()) Paths.AddUnique(Sound->ToSoftObjectPath());
 	}
@@ -325,6 +336,8 @@ void UknightGameplayAbility_JanhyangResonance::BeginRelocate(float Degrees, floa
 	MoveSeconds = Seconds;
 	UAnimSequence* const Glide = (bLeft ? GlideLeftMotion : GlideRightMotion).LoadSynchronous();
 	PlayMotion(Glide, Glide ? FMath::Clamp(Glide->GetPlayLength() / Seconds, 1.f, 1.8f) : 1.f);
+	// The wings carry the sound with them, so in the dark the glide can be followed by ear.
+	PlaySoundAttached(GlideSound.Get(), Seconds < 1.f ? 1.2f : 1.f);
 	SetStage(EknightResonanceStage::Relocate);
 }
 
@@ -446,6 +459,7 @@ void UknightGameplayAbility_JanhyangResonance::TryStartWingbeat()
 		// The act changes: the wings spread wide while the last rings are still on their way.
 		++WaveNumber;
 		PlayMotion(RallyMotion.LoadSynchronous(), Next.WindupRate);
+		PlaySoundAttached(RallySound.Get(), Next.WindupRate > 1.f ? 1.1f : 1.f);
 		SetStage(EknightResonanceStage::Rally);
 		return;
 	}
@@ -487,7 +501,16 @@ void UknightGameplayAbility_JanhyangResonance::ReleaseRing(int32 Index)
 		Anim->Montage_SetPlayRate(PlayingMontage, Pulse.Kind == EPulse::Double ? (bLast ? 1.f : DoubleLift) : Pulse.Kind == EPulse::Fast ? 1.f : 1.2f);
 	}
 	SpawnEffect(WingbeatEffect, Boss->GetActorLocation(), Boss->GetActorRotation());
-	PlaySoundAttached(WingbeatSound.Get());
+	// Each kind sounds different on its release, so it can be told apart without looking.
+	if (Pulse.Kind == EPulse::Double)
+	{
+		PlaySoundAttached(HeavyWingSound.Get(), Index == 0 ? .95f : 1.15f, 1.3f);
+	}
+	else
+	{
+		PlaySoundAttached(WingbeatSound.Get());
+	}
+	if (Pulse.Kind == EPulse::Fast) PlaySoundAttached(FastCrySound.Get(), 1.25f, .9f);
 	const APawn* Player = Target();
 	const FVector Origin = BossGround();
 	const float Speed = OutwardSpeed * Pulse.Speed;
@@ -539,7 +562,8 @@ void UknightGameplayAbility_JanhyangResonance::LaunchRing(const FVector& Origin,
 		Ring.Reach = float(FVector::Dist2D(Origin, Wall));
 	}
 	const FVector GroundOrigin = GroundAt(Origin);
-	PlaySound((bEcho ? EchoSound : WaveSound).Get(), GroundOrigin);
+	// The echo comes back lower and duller than the cry that made it.
+	PlaySound((bEcho ? EchoSound : WaveSound).Get(), GroundOrigin, bEcho ? .8f : 1.f);
 	// A standing wall of sound replaces the old floor surface (which also drew echoes near the center, not at the wall).
 	StyleRing(Ring, false, false);
 	UpdateRingWall(Ring);
@@ -592,13 +616,14 @@ bool UknightGameplayAbility_JanhyangResonance::UpdateRing(FRing& Ring, float Del
 		if (FMath::Min(Offset, Previous) <= Width && FMath::Max(Offset, Previous) >= -Width)
 		{
 			Ring.Contacts.Add(Player);
-			// A short jolt as the wall passes through, hit or not.
+			// A short jolt and a rush of air as the wall passes through, hit or not.
 			ShakeAll(.3f);
+			PlaySound(PassSound.Get(), Player->GetActorLocation(), 1.3f, .7f);
 			const EknightHitOutcome Outcome = HitPlayer(*Player, false, Ring.Origin);
 			if (Outcome == EknightHitOutcome::Hit || Outcome == EknightHitOutcome::Guarded)
 			{
 				SpawnEffect(WaveHitEffect, Player->GetActorLocation(), (Ring.Origin - Player->GetActorLocation()).GetSafeNormal2D().Rotation());
-				PlaySound(WaveHitSound.Get(), Player->GetActorLocation());
+				PlaySound(WaveHitSound.Get(), Player->GetActorLocation(), 1.f, .8f);
 			}
 		}
 	}
@@ -868,7 +893,8 @@ void UknightGameplayAbility_JanhyangResonance::UpdateEdgeWarning(const FRing* Ap
 void UknightGameplayAbility_JanhyangResonance::GrandBeat(int32 Beat)
 {
 	OnGrandBeat.Broadcast(Beat);
-	PlaySoundAttached(DrumSound.Get());
+	// A heavy, low thud: deeper on each beat.
+	PlaySoundAttached(DrumSound.Get(), Beat == 1 ? .75f : Beat == 2 ? .68f : .6f, 1.8f);
 	// The whole body flares on the beat and a thick ring runs out over the water: felt and seen, never a hit.
 	SpawnEffect(GrandBeatEffect, Boss->GetActorLocation(), Boss->GetActorRotation());
 	LaunchHarmlessRing(BossGround(), 9000.f, 3500.f, false);
@@ -1085,7 +1111,7 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 		{
 			bLanded = true;
 			SpawnEffect(LandEffect, Boss->GetActorLocation());
-			PlaySound(LandSound.Get(), Boss->GetActorLocation());
+			PlaySound(LandSound.Get(), Boss->GetActorLocation(), .8f, 1.6f);
 			Boss->FinishFinalUltimate();
 			K2_EndAbility();
 		}
@@ -1221,20 +1247,20 @@ UNiagaraComponent* UknightGameplayAbility_JanhyangResonance::SpawnEffectAttached
 	return Component;
 }
 
-void UknightGameplayAbility_JanhyangResonance::PlaySound(USoundBase* Sound, const FVector& Location)
+UAudioComponent* UknightGameplayAbility_JanhyangResonance::PlaySound(USoundBase* Sound, const FVector& Location, float Pitch, float Volume)
 {
-	if (UAudioComponent* const Audio = Sound ? UGameplayStatics::SpawnSoundAtLocation(this, Sound, Location) : nullptr)
-	{
-		Sounds.Add(Audio);
-	}
+	UAudioComponent* const Audio = Sound ? UGameplayStatics::SpawnSoundAtLocation(this, Sound, Location, FRotator::ZeroRotator, Volume, Pitch) : nullptr;
+	if (Audio) Sounds.Add(Audio);
+	return Audio;
 }
 
-void UknightGameplayAbility_JanhyangResonance::PlaySoundAttached(USoundBase* Sound)
+UAudioComponent* UknightGameplayAbility_JanhyangResonance::PlaySoundAttached(USoundBase* Sound, float Pitch, float Volume)
 {
-	if (UAudioComponent* const Audio = Sound && Boss.IsValid() ? UGameplayStatics::SpawnSoundAttached(Sound, Boss->GetMesh()) : nullptr)
-	{
-		Sounds.Add(Audio);
-	}
+	UAudioComponent* const Audio = Sound && Boss.IsValid()
+		? UGameplayStatics::SpawnSoundAttached(Sound, Boss->GetMesh(), NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset, false, Volume, Pitch)
+		: nullptr;
+	if (Audio) Sounds.Add(Audio);
+	return Audio;
 }
 
 void UknightGameplayAbility_JanhyangResonance::ReleaseWaveEffect(TWeakObjectPtr<UNiagaraComponent>& Effect)

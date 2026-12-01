@@ -191,8 +191,8 @@ private:
 	void UpdateEcho();
 	UNiagaraComponent* SpawnEffect(const FknightResonanceEffect& Effect, const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator);
 	UNiagaraComponent* SpawnEffectAttached(const FknightResonanceEffect& Effect, FName Socket);
-	void PlaySound(USoundBase* Sound, const FVector& Location);
-	void PlaySoundAttached(USoundBase* Sound);
+	UAudioComponent* PlaySound(USoundBase* Sound, const FVector& Location, float Pitch = 1.f, float Volume = 1.f);
+	UAudioComponent* PlaySoundAttached(USoundBase* Sound, float Pitch = 1.f, float Volume = 1.f);
 	/** 음파 고리 효과를 끈다(남은 입자는 사라지게 둔다). */
 	void ReleaseWaveEffect(TWeakObjectPtr<UNiagaraComponent>& Effect);
 	/** 켠 효과·소리·어둠을 모두 끈다. 정상 종료와 중간에 끊긴 경우 모두 여기로 온다. */
@@ -302,6 +302,21 @@ private:
 	TSoftObjectPtr<USoundBase> ReflectSound;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
 	TSoftObjectPtr<USoundBase> LandSound;
+	/** 이중 고리의 무거운 날갯짓. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> HeavyWingSound;
+	/** 3막 빠른 고리의 외침. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> FastCrySound;
+	/** 막이 바뀔 때 날개를 펼치며 지르는 짧은 외침. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> RallySound;
+	/** 선회 이동의 바람 소리. 잔향을 따라 움직여 어둠 속에서도 어디로 가는지 들린다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> GlideSound;
+	/** 고리가 플레이어를 지나가는 순간(맞든 피하든). */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> PassSound;
 	/** 끊길 때 남은 소리를 줄이는 시간. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds", meta=(ClampMin=0, Units="s"))
 	float SoundFadeOutTime = 0.4f;
