@@ -26,6 +26,7 @@
 //
 // 부위 인자는 전체 태그(Monster.Part.Test.Head)나 마지막 구간(Head)과 대소문자 구분 없이 비교한다.
 
+#include "Components/SkeletalMeshComponent.h"
 #include "AIController.h"
 #include "AbilitySystemComponent.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -517,9 +518,9 @@ namespace knightMonsterCheats
 		}
 	}
 
-	// knight.Monster.FinalUltimateStab: 미리보기로 시작한 잔열 노심 폭주에 플레이어 찌르기를 바로 확정한다(개발용).
-	// 미리보기는 어려움 퀘스트 흐름이 아니라 상호작용 요청을 게임 모드가 받지 않으므로, 능력의 ConfirmCoreStab을 직접 부른다.
-	// 거리(CoreReach)·단계(노심 노출) 조건은 능력이 그대로 검사한다. 1·2회차는 밀어내기, 3회차는 처형 시작.
+	// knight.Monster.FinalUltimateStab: 잔열 노심 폭주에 '가슴에 강한 공격(약공격 4타)이 맞음'을 흉내 낸다(개발용).
+	// 실제 타격과 같은 판정(HandleBlockedHit)을 타서 레이드(stateult 01)면 찌르기 컷·처형 요청, 미리보기면 바로 적용된다.
+	// 단계(노심 노출)·거리(CoreReach) 조건은 그대로라 플레이어가 잔열 가까이 있어야 한다. 1·2회차는 밀어내기, 3회차는 처형 시작.
 	// 처형이 시작된 뒤 한 번 더 부르면 식음 연출만 미리 본다. 처형 끝내기(CompleteFinalExecution)는 게임 모드만 부를 수 있어서,
 	// 능력이 처형 끝(Finished) 알림을 받은 것처럼 식음 연출 함수를 직접 부른다. 보스는 죽지 않고 처형 중 상태로 남는다.
 	static void FinalUltimateStabCommand(const TArray<FString>& Args, UWorld* World)
@@ -551,10 +552,18 @@ namespace knightMonsterCheats
 							Core->ProcessEvent(CoolPreview, &Params);
 							UE_LOG(LogknightDev, Display, TEXT("knight.Monster.FinalUltimateStab: %s cooling preview"), *It->GetName());
 						}
-						else if (Core->IsActive())
+						else if (Core->IsActive() && Player)
 						{
-							const bool bOk = Core->ConfirmCoreStab(Player, Core->Round);
-							UE_LOG(LogknightDev, Display, TEXT("knight.Monster.FinalUltimateStab: %s round %d -> %d"), *It->GetName(), Core->Round, bOk ? 1 : 0);
+							// 가슴(몸통)에 약공격 4타가 맞은 것처럼 노심 타격 판정에 넘긴다. 레이드면 찌르기 컷·처형 요청, 미리보기면 바로 적용.
+							const UClass* const Strong = LoadClass<UGameplayAbility>(nullptr, TEXT("/Game/Knight/Abilities/GA_Knight_Attack_4.GA_Knight_Attack_4_C"));
+							USkeletalMeshComponent* const Mesh = It->GetMesh();
+							const FVector At = Mesh->GetSocketLocation(TEXT("chest"));
+							FHitResult Hit(*It, Mesh, At, (Player->GetActorLocation() - At).GetSafeNormal());
+							Hit.ImpactPoint = At;
+							Hit.BoneName = TEXT("chest");
+							const int32 Before = Core->Round;
+							Core->HandleBlockedHit(Player, Hit, Strong ? Strong->GetDefaultObject<UGameplayAbility>() : nullptr);
+							UE_LOG(LogknightDev, Display, TEXT("knight.Monster.FinalUltimateStab: %s round %d strong chest hit sent"), *It->GetName(), Before);
 						}
 					}
 				}

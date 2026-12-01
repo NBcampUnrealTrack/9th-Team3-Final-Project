@@ -79,6 +79,7 @@ struct FFinalUltimateEntryCheck
 	bool bCheckedCut = false;
 	bool bCapturedResult = false;
 	int32 RoundBeingTested = 0;
+	bool bTestingDownedCore = false;
 	int32 InputStep = 0;
 	int32 RequestsBefore = 0;
 	double InputAt = 0.;
@@ -316,6 +317,84 @@ struct FFinalUltimateEntryCheck
 		return {};
 	}
 
+	// 잔열은 F 상호작용이 없다. 노심 노출 중 가슴 주위에 강한 공격(약공격 4타 등)이 맞아야 찌르기 컷·처형을 요청한다.
+	// 막힌 타격은 능력의 HandleBlockedHit로 흉내 낸다(공격 어빌리티는 기본 객체). 위치·컷 종료는 고정 값이다.
+	TOptional<bool> ExerciseCoreBreak(AknightRaidGameMode& Mode, AknightMonsterCharacterBase& Boss, UknightGameplayAbility_JanyeolCoreOverload* Ability,
+		int32 Round, bool bFinal)
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Now < InputAt + .20) return {};
+		UWorld* World = Mode.GetWorld();
+		APlayerController* PC = World->GetFirstPlayerController();
+		auto* Player = CastChecked<AknightCharacter>(PC->GetPawn());
+		auto* Prompt = FindPrompt(World);
+		auto* Presentation = Player->FindComponentByClass<UknightFinalUltimateExecutionComponent>();
+		auto* Input = PC->GetLocalPlayer()->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
+		const auto* Action = Player->GetKnightInputConfig()->FindAbilityInputActionForTag(knightGameplayTags::InputTag_Interact, false);
+		const auto RequestKind = bFinal ? EknightUltimateInteraction::Execution : EknightUltimateInteraction::CoreStab;
+		// Bone은 맞은 부위를 정한다(chest = 몸통 가슴, head = 머리).
+		const auto HitCore = [&Boss, Player, Ability](const TCHAR* AbilityPath, FName Bone)
+		{
+			const UClass* const Class = LoadClass<UGameplayAbility>(nullptr, AbilityPath);
+			if (!Ability || !Class) return;
+			const FVector At = Boss.GetMesh()->GetSocketLocation(Bone);
+			FHitResult Hit(&Boss, Boss.GetMesh(), At, (Player->GetActorLocation() - At).GetSafeNormal());
+			Hit.ImpactPoint = At;
+			Hit.BoneName = Bone;
+			Ability->HandleBlockedHit(Player, Hit, Class->GetDefaultObject<UGameplayAbility>());
+		};
+		static const TCHAR* const LightPath = TEXT("/Game/Knight/Abilities/GA_Knight_Attack_1.GA_Knight_Attack_1_C");
+		static const TCHAR* const StrongPath = TEXT("/Game/Knight/Abilities/GA_Knight_Attack_4.GA_Knight_Attack_4_C");
+		switch (InputStep)
+		{
+		case 0:
+			RequestsBefore = InteractionProbe->Requests;
+			Player->SetActorLocation(Boss.GetActorLocation() + FVector(180, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
+			for (const FKey& Key : Input->QueryKeysMappedToAction(Action))
+				if (!Key.IsGamepadKey()) { InteractionKey = Key; break; }
+			Check(Prompt && Prompt->GetDisplayedInteraction() == EknightUltimateInteraction::None && Presentation && !Presentation->IsRangeMarkerVisible(),
+				*FString::Printf(TEXT("round %d core shows no interaction prompt or floor marker"), Round));
+			SendKey(*PC, InteractionKey, IE_Pressed);
+			break;
+		case 1:
+			SendKey(*PC, InteractionKey, IE_Released);
+			Check(InteractionProbe->Requests == RequestsBefore, TEXT("the interact key cannot stab Janyeol's core"));
+			HitCore(LightPath, TEXT("chest"));
+			Check(InteractionProbe->Requests == RequestsBefore, TEXT("a light hit on the core cannot break it"));
+			HitCore(StrongPath, TEXT("head"));
+			Check(InteractionProbe->Requests == RequestsBefore, TEXT("a strong hit away from the core cannot break it"));
+			break;
+		case 2:
+			HitCore(StrongPath, TEXT("chest"));
+			if (!Check(InteractionProbe->Requests == RequestsBefore + 1 && InteractionProbe->LastBoss.Get() == &Boss
+				&& InteractionProbe->LastRound == Round && InteractionProbe->LastKind == RequestKind && InteractionProbe->LastId.IsValid(),
+				*FString::Printf(TEXT("a strong attack on the core emits one approved request in round %d"), Round))) return false;
+			Check(Presentation && Presentation->IsSequenceActive(), TEXT("the core break starts the actual cut"));
+			break;
+		case 3:
+			HitCore(StrongPath, TEXT("chest"));
+			Check(InteractionProbe->Requests == RequestsBefore + 1, TEXT("another strong hit cannot duplicate the pending request"));
+			if (!bFinal)
+			{
+				const auto Id = InteractionProbe->LastId;
+				Check(!Mode.NotifyUltimateCoreStabFinished(&Boss, Round, FGuid::NewGuid()), TEXT("wrong completion token cannot end the stab"));
+				if (Presentation && Presentation->IsSequenceActive()) return {};
+				if (!Check(!Mode.NotifyUltimateCoreStabFinished(&Boss, Round, Id),
+					TEXT("normal completion of the authored core stab cut consumes its ID"))) return false;
+			}
+			else Check(Boss.GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing && !Boss.IsDead(),
+				TEXT("execution requested without lethal settlement"));
+			InputStep = 0;
+			InteractionKey = FKey();
+			return true;
+		default:
+			return false;
+		}
+		++InputStep;
+		InputAt = Now;
+		return {};
+	}
+
 	bool Tick(float)
 	{
 		const double Now = FPlatformTime::Seconds();
@@ -421,18 +500,38 @@ struct FFinalUltimateEntryCheck
 				Check(false, TEXT("Janyeol ultimate ability ended before execution"));
 				return Finish();
 			}
-			if (InputStep == 0 && (Ability->Stage != EknightCoreOverloadStage::CoreExposed || Ability->Round <= LastStabbedRound)) return true;
+			// 1~3회차는 노심 노출 중 강한 공격 → 찌르기 컷. 3회차 컷이 끝나면 잔열이 쓰러지고(Down),
+			// 다운 자세(Loop)가 되면 쓰러진 노심에 강한 공격 → 처형(4페이즈).
+			const bool bDownPhase = Ability->Stage == EknightCoreOverloadStage::Down;
+			if (InputStep == 0)
+			{
+				if (bDownPhase)
+				{
+					if (LastStabbedRound < UknightGameplayAbility_JanyeolCoreOverload::RoundCount || !Mode->IsUltimateDownReady()) return true;
+				}
+				else if (Ability->Stage != EknightCoreOverloadStage::CoreExposed || Ability->Round <= LastStabbedRound) return true;
+			}
 			const int32 Round = InputStep == 0 ? Ability->Round : RoundBeingTested;
 			if (InputStep == 0)
 			{
 				RoundBeingTested = Round;
-				Check(Round == LastStabbedRound + 1 && Mode->GetUltimateRound() == Round && Boss->GetFinalUltimateRound() == Round,
-					*FString::Printf(TEXT("actual core exposure follows forwarded round %d"), Round));
-				Check(FMath::IsNearlyEqual(State->GetRecordedRaidTime(), PausedRecord, .005f), TEXT("record stays paused at core exposure"));
+				bTestingDownedCore = bDownPhase;
+				if (bDownPhase)
+				{
+					Check(Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::ExecutionReady && Mode->GetUltimateRound() == Round
+						&& Boss->IsFinalExecutionStanding()
+						&& !Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown),
+						TEXT("round 3 core break leaves Janyeol standing exhausted, ready for execution"));
+				}
+				else
+				{
+					Check(Round == LastStabbedRound + 1 && Mode->GetUltimateRound() == Round && Boss->GetFinalUltimateRound() == Round,
+						*FString::Printf(TEXT("actual core exposure follows forwarded round %d"), Round));
+					Check(FMath::IsNearlyEqual(State->GetRecordedRaidTime(), PausedRecord, .005f), TEXT("record stays paused at core exposure"));
+				}
 			}
-			const bool bFinal = Round == UknightGameplayAbility_JanyeolCoreOverload::RoundCount;
-			const auto Expected = bFinal ? EknightUltimateInteraction::Execution : EknightUltimateInteraction::CoreStab;
-			const auto InputResult = ExerciseInput(*Mode, *Boss, Round, EknightUltimateInteraction::CoreStab, Expected, Round == 2, bFinal);
+			const bool bFinal = bTestingDownedCore;
+			const auto InputResult = ExerciseCoreBreak(*Mode, *Boss, Ability, Round, bFinal);
 			if (!InputResult.IsSet()) return true;
 			if (!InputResult.GetValue()) return Finish();
 			if (!bFinal)
@@ -457,12 +556,14 @@ struct FFinalUltimateEntryCheck
 				if (Mode->GetAvailableUltimateInteraction(Player) != EknightUltimateInteraction::Execution) return true;
 				Check(Mode->GetUltimateRound() == 1, TEXT("the actual pattern completes, reaches the real down loop and opens execution"));
 			}
-			const auto InputResult = ExerciseInput(*Mode, *Boss, bDown ? 1 : 3,
-				bDown ? EknightUltimateInteraction::Execution : EknightUltimateInteraction::CoreStab, EknightUltimateInteraction::Execution,
-				bDown && DownQuest == TEXT("Quest_Heukgwan_Hard"), false);
+			// 잔열 3회차는 노심 타격으로 처형이 이미 요청됐다(능력은 끝남). 남은 확인만 같은 단계로 잇는다.
+			const auto InputResult = bDown
+				? ExerciseInput(*Mode, *Boss, 1, EknightUltimateInteraction::Execution, EknightUltimateInteraction::Execution,
+					DownQuest == TEXT("Quest_Heukgwan_Hard"), false)
+				: ExerciseCoreBreak(*Mode, *Boss, nullptr, 3, true);
 			if (!InputResult.IsSet()) return true;
 			if (!InputResult.GetValue()) return Finish();
-			if (!bDown) Check(Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing, TEXT("third core stab enters execution directly"));
+			if (!bDown) Check(Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing, TEXT("a strong strike on the downed core enters execution"));
 			Check(IsHardUnsettled(*Raid, *Saves->GetSaveGame()), TEXT("execution request alone has no result or reward"));
 			RawAtExecution = State->GetElapsedRaidTime();
 			Step = 9;

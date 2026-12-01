@@ -254,6 +254,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Final Ultimate Execution|Core Stab")
 	TObjectPtr<UAnimMontage> CoreStabMontage1H;
 
+	/**
+	 * 찌르기 컷에서 플레이어 동작을 바꾸지 않는다(잔열은 노심을 강하게 친 공격이 컷을 연다). 켜면 찌르기 몽타주·잔열 앞 정렬·멈춤을 건너뛰고
+	 * 휘두르던 공격 애니메이션이 그대로 이어지며, 카메라·슬로모션·충격만 더한다. 끄면 예전처럼 찌르기 동작으로 맞춘다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Final Ultimate|Core Stab")
+	bool bCoreStabKeepsPlayerAttack = true;
+
 	UPROPERTY(EditDefaultsOnly, Category="Final Ultimate Execution|Core Stab", meta=(ClampMin=0.1))
 	float CoreStabMontagePlayRate = 1.f;
 

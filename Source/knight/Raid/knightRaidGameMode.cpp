@@ -28,6 +28,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeukgwanCrystalCollapse.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "Engine/GameInstance.h"
 #include "knightAudioSubsystem.h"
 #include "Sound/SoundBase.h"
@@ -444,7 +445,24 @@ bool AknightRaidGameMode::TryHandleBossLethalDamage(AknightMonsterCharacterBase*
 	UltimateBossId = Quest.BossId;
 	Boss->OnFinalUltimateChanged.AddUniqueDynamic(this, &ThisClass::HandleUltimatePhaseChanged);
 	State->SetRaidRecordPaused(true);
-	if (Boss->PrepareFinalUltimate()) return true;
+	if (Boss->PrepareFinalUltimate())
+	{
+		// 어려움 최후 궁극기에 들어갈 때 수리 키트 1개를 준다(최대 개수까지만).
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+		{
+			APawn* const Player = It->IsValid() ? It->Get()->GetPawn() : nullptr;
+			UAbilitySystemComponent* const PlayerASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
+			if (!PlayerASC || !PlayerASC->HasAttributeSetForAttribute(UknightAttributeSet::GetRepairKitCountAttribute())) continue;
+			const float Count = PlayerASC->GetNumericAttribute(UknightAttributeSet::GetRepairKitCountAttribute());
+			const float Max = PlayerASC->GetNumericAttribute(UknightAttributeSet::GetMaxRepairKitCountAttribute());
+			if (Count < Max)
+			{
+				PlayerASC->SetNumericAttributeBase(UknightAttributeSet::GetRepairKitCountAttribute(), FMath::Min(Count + 1.f, Max));
+				UE_LOG(Logknight, Log, TEXT("Raid final ultimate: repair kit %.0f -> %.0f"), Count, FMath::Min(Count + 1.f, Max));
+			}
+		}
+		return true;
+	}
 
 	State->SetRaidRecordPaused(false);
 	ClearUltimateTracking();
@@ -506,12 +524,10 @@ EknightUltimateInteraction AknightRaidGameMode::GetAvailableUltimateInteraction(
 	const auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
 	if (ASC->HasMatchingGameplayTag(knightGameplayTags::State_InputBlocked) || ASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact))
 		return EknightUltimateInteraction::None;
+	// 잔열은 F 상호작용(안내·바닥 표시 포함)이 없다. 노심을 강하게 친 공격이 TryRequestCoreBreak로 넘긴다.
 	if (UltimateBossId == TEXT("Janyeol") && Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Active)
 	{
-		const auto* Core = GetActiveCoreOverload();
-		return Core && UltimateRound > 0 && UltimateRound <= UknightGameplayAbility_JanyeolCoreOverload::RoundCount
-			&& Core->CanStabCore(Player, UltimateRound)
-			? EknightUltimateInteraction::CoreStab : EknightUltimateInteraction::None;
+		return EknightUltimateInteraction::None;
 	}
 	if ((UltimateBossId != TEXT("Janhyang") && UltimateBossId != TEXT("Heukgwan"))
 		|| !bUltimateDownReady || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::ExecutionReady
@@ -536,11 +552,39 @@ bool AknightRaidGameMode::TryRequestUltimateInteraction(APawn* Player)
 {
 	const auto Available = GetAvailableUltimateInteraction(Player);
 	if (Available == EknightUltimateInteraction::None) return false;
+	return RequestUltimateInteraction(Player, Available);
+}
+
+bool AknightRaidGameMode::TryRequestCoreBreak(APawn* Player)
+{
+	const auto* Boss = UltimateBoss.Get();
+	if (bUltimateInteractionPending || !IsCurrentUltimateBoss(Boss) || !IsUltimatePlayer(Player) || GetWorld()->IsPaused()
+		|| UltimateBossId != TEXT("Janyeol"))
+		return false;
+	// 4페이즈: 3회차 뒤 서서 헐떡이는 잔열의 노심에 강한 공격 → 처형(넉다운으로 기다리는 경우도 받는다).
+	if (Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::ExecutionReady)
+	{
+		return bUltimateDownReady
+			&& (Boss->IsFinalExecutionStanding() || Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown))
+			&& RequestUltimateInteraction(Player, EknightUltimateInteraction::Execution);
+	}
+	if (Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::Active)
+		return false;
+	const auto* Core = GetActiveCoreOverload();
+	if (!Core || UltimateRound <= 0 || UltimateRound > UknightGameplayAbility_JanyeolCoreOverload::RoundCount
+		|| !Core->CanStabCore(Player, UltimateRound))
+		return false;
+	// 3회차도 찌르기 컷을 거친다(컷이 끝나면 잔열이 쓰러진다).
+	return RequestUltimateInteraction(Player, EknightUltimateInteraction::CoreStab, true);
+}
+
+bool AknightRaidGameMode::RequestUltimateInteraction(APawn* Player, EknightUltimateInteraction Available, bool bCoreStabCutEveryRound)
+{
 	auto* Boss = UltimateBoss.Get();
 	const int32 Round = UltimateRound;
 	const FGuid RequestId = FGuid::NewGuid();
 	bUltimateInteractionPending = true;
-	if (Available == EknightUltimateInteraction::CoreStab && Round < UknightGameplayAbility_JanyeolCoreOverload::RoundCount)
+	if (Available == EknightUltimateInteraction::CoreStab && (bCoreStabCutEveryRound || Round < UknightGameplayAbility_JanyeolCoreOverload::RoundCount))
 	{
 		PendingCoreStabId = RequestId;
 		PendingCoreStabPlayer = Player;
@@ -596,7 +640,8 @@ bool AknightRaidGameMode::NotifyUltimateDownReady(AknightMonsterCharacterBase* B
 {
 	if (!IsCurrentUltimateBoss(Boss) || Round != UltimateRound || bUltimateDownReady
 		|| Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::ExecutionReady
-		|| !Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown)) return false;
+		|| (!Boss->IsFinalExecutionStanding() && !Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown)))
+		return false;
 	bUltimateDownReady = true;
 	GetWorldTimerManager().ClearTimer(UltimateDownPoseTimer);
 	return true;
@@ -612,7 +657,8 @@ void AknightRaidGameMode::CheckUltimateDownPose()
 	}
 	const auto* ASC = Boss->GetAbilitySystemComponent();
 	const auto* Reaction = Cast<UknightGameplayAbility_MonsterReaction>(ASC->GetAnimatingAbility());
-	if (Reaction && Reaction->GetKnockdownPoseTimeRemaining(TEXT("Loop")) > 0.f)
+	// 서서 처형을 기다리는 보스(잔열 4페이즈 헐떡임)는 다운 자세를 기다리지 않는다.
+	if (Boss->IsFinalExecutionStanding() || (Reaction && Reaction->GetKnockdownPoseTimeRemaining(TEXT("Loop")) > 0.f))
 		NotifyUltimateDownReady(Boss, UltimateRound);
 }
 

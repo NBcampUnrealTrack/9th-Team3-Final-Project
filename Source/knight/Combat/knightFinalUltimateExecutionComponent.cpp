@@ -360,17 +360,24 @@ void UknightFinalUltimateExecutionComponent::StartCoreStabSequence(AknightMonste
 	SequenceStartTime = World->GetTimeSeconds();
 	SequenceEndTime = SequenceStartTime + CoreStabDuration;
 
-	if (ACharacter* const Character = Cast<ACharacter>(&Player))
+	if (!bCoreStabKeepsPlayerAttack)
 	{
-		if (UCharacterMovementComponent* const Movement = Character->GetCharacterMovement())
+		if (ACharacter* const Character = Cast<ACharacter>(&Player))
 		{
-			Movement->StopMovementImmediately();
+			if (UCharacterMovementComponent* const Movement = Character->GetCharacterMovement())
+			{
+				Movement->StopMovementImmediately();
+			}
 		}
+		EnsureWeaponInHand(Player);
+		AlignPlayerToStrikeSurface(Monster, Player, true);
 	}
-	EnsureWeaponInHand(Player);
-	AlignPlayerToStrikeSurface(Monster, Player, true);
 	ApplyPlayerProtection(true, true);
-	PlayMontageSafe(Player, SelectStanceMontage(Player, CoreStabMontage, CoreStabMontage1H), CoreStabMontagePlayRate);
+	// 휘두른 공격을 그대로 보여 줄 때는 몽타주를 바꾸지 않는다(카메라·슬로모션·충격만).
+	if (!bCoreStabKeepsPlayerAttack)
+	{
+		PlayMontageSafe(Player, SelectStanceMontage(Player, CoreStabMontage, CoreStabMontage1H), CoreStabMontagePlayRate);
+	}
 
 	if (UknightFinalUltimateCameraComponent* const UltimateCamera = GetUltimateCamera())
 	{
@@ -611,7 +618,8 @@ void UknightFinalUltimateExecutionComponent::HandleSequenceImpact()
 	if (bCoreStab)
 	{
 		TriggerImpactFeedback(CoreStabHitStop, CoreStabSlowMotionDilation, CoreStabSlowMotionSeconds, CoreStabShake,
-			CoreStabFlashAlpha, 0.22f, CoreStabImpactEffect, CoreStabImpactEffectScale, nullptr, 1.f, false,
+			// 휘두른 공격을 그대로 보여 줄 때는 찌르기 충격 이펙트(양손 찌르기 고리)를 띄우지 않는다.
+			CoreStabFlashAlpha, 0.22f, bCoreStabKeepsPlayerAttack ? nullptr : CoreStabImpactEffect.Get(), CoreStabImpactEffectScale, nullptr, 1.f, false,
 			CoreStabImpactSound, TEXT("CoreStab"));
 	}
 	else if (ActiveExecutionProfile)

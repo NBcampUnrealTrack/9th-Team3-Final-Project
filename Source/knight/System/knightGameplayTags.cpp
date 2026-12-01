@@ -80,6 +80,7 @@ namespace knightGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_Phase2, "State.Monster.Phase2", "Monster health fell below its Phase2HealthRatio (once per life; never removed).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_Collapsed, "State.Monster.Collapsed", "Monster lies on the ground in a deal window that is not a knockdown (glide exhausted landing).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_GettingUp, "State.Monster.GettingUp", "Monster is getting up after a knockdown or an exhausted landing (Janhyang's chest weak point is exposed).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_CoreExposed, "State.Monster.CoreExposed", "Janyeol's energy core is exposed during the hard final ultimate (the Core part is hittable and the only lock-on point).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_PassThroughPawns, "State.Monster.PassThroughPawns", "Monster's movement capsule ignores pawns (body attacks roll or charge through the player; push-out moves the player aside).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_PartBroken, "State.PartBroken", "Root for broken Knight parts (part health at or below zero).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_PartBroken_Head, "State.PartBroken.Head", "Head broken: takes more damage.");
