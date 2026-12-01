@@ -35,6 +35,19 @@ public:
 	/** 현재 부드럽게 보간된 벽 근접 비율(0..1). */
 	float GetSmoothedCloseUp() const { return SmoothedCloseUp; }
 
+	/** 기본 벽 판정 반경(볼륨이 덮어쓰기 전 값). */
+	float GetDefaultProbeRadius() const { return ProbeRadius; }
+
+	/**
+	 * 카메라 볼륨(AknightCameraVolume)이 이번 프레임에 덮어쓰는 값. ResolveCameraLocation 전에 매 프레임 부른다.
+	 * InProbeRadius: 벽 판정 반경(0 이하 = 기본값). bInKeepOwnerVisible: 나이트 몸이 지형에 다 가려지면 보일 때까지 당긴다.
+	 */
+	void SetVolumeOverrides(float InProbeRadius, bool bInKeepOwnerVisible)
+	{
+		ProbeRadiusOverride = InProbeRadius;
+		bKeepOwnerVisible = bInKeepOwnerVisible;
+	}
+
 protected:
 	UPROPERTY(EditAnywhere, Category="Occlusion", meta=(ClampMin=1, Units="cm"))
 	float ProbeRadius = 20.f;
@@ -107,7 +120,20 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Occlusion|Water")
 	bool bIgnoreWaterInSweep = true;
 
+	/**
+	 * 나이트가 보이게 당길 때(볼륨의 bKeepKnightVisible) 피벗~카메라 거리를 이 비율 아래로는 줄이지 않는다.
+	 * 너무 당기면 나이트 등만 화면을 채운다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Occlusion|Keep Visible", meta=(ClampMin=0.05, ClampMax=1))
+	float KeepVisibleMinFraction = 0.35f;
+
 private:
+	/** 이번 프레임 벽 판정 반경(볼륨 덮어쓰기 반영). */
+	float GetEffectiveProbeRadius() const { return ProbeRadiusOverride > 0.f ? ProbeRadiusOverride : ProbeRadius; }
+
+	float ProbeRadiusOverride = 0.f;
+	bool bKeepOwnerVisible = false;
+
 	/** 0..1 fraction of the pivot-to-camera distance currently allowed. */
 	float CurrentFraction = 1.f;
 	/** 당겨진 직후 바깥 복귀를 잠시 보류해 요철 벽·기둥 근처에서의 펌핑을 막는 잔여 시간(초). */

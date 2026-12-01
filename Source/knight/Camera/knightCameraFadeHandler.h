@@ -77,6 +77,13 @@ public:
 	 */
 	bool IsPassThroughOccluder(const UPrimitiveComponent* Component, const AActor* ViewOwner) const;
 
+	/**
+	 * 지난 갱신에서 몬스터 피격 바디가 기사 몸 표본 선(5개)을 막은 비율 중 가장 큰 값(0~1)과 그 몬스터.
+	 * 흐리기 기준(MinBlockedSamples)에 못 미쳐도 일부 가린 것을 알 수 있다. 카메라 컴포넌트의 보스 가림 구도가 읽는다.
+	 */
+	float GetMonsterCoverFraction() const { return MonsterCoverFraction; }
+	AActor* GetMonsterCoverActor() const { return MonsterCoverActor.Get(); }
+
 protected:
 	UPROPERTY(EditAnywhere, Category="Fade")
 	EknightCameraFadeMode FadeMode = EknightCameraFadeMode::GhostMaterial;
@@ -210,7 +217,7 @@ private:
 	void GatherOccluders(const AActor* ViewOwner, const FVector& PivotLocation, const FVector& CameraLocation,
 		TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutOccluders) const;
 	/** 지금 기사를 가리는 몬스터(MinBlockedSamples 이상, 또는 카메라가 몸 안). OutInside = 그중 카메라가 몸 안 깊이 들어간 몬스터. */
-	void GatherCoveringMonsters(const AActor* ViewOwner, const FVector& CameraLocation, TSet<AActor*>& OutMonsters, TSet<AActor*>& OutInside) const;
+	void GatherCoveringMonsters(const AActor* ViewOwner, const FVector& CameraLocation, TSet<AActor*>& OutMonsters, TSet<AActor*>& OutInside);
 	/**
 	 * 몬스터별 가림 지연(MonsterFadeDelay·MonsterClearDelay)을 거쳐 흐릴 몬스터의 보이는 프리미티브를 OutOccluders에 넣는다.
 	 * Inside 몬스터는 지연 없이 넣고 그 프리미티브를 OutInstant에도 넣는다(바로 다 흐림).
@@ -246,4 +253,8 @@ private:
 
 	float OcclusionAmount = 0.f;
 	bool bAnyOccluder = false;
+
+	/** GetMonsterCoverFraction·GetMonsterCoverActor 값(GatherCoveringMonsters가 매번 새로 채운다). */
+	float MonsterCoverFraction = 0.f;
+	TWeakObjectPtr<AActor> MonsterCoverActor;
 };
