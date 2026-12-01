@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
+#include "Components/AudioComponent.h"
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "knightAudioSubsystem.generated.h"
 
@@ -49,9 +50,10 @@ public:
 	/**
 	 * Starts Music (replacing the current track with a crossfade). FadeTime below zero uses the default.
 	 * LoopGap above zero replays a non-looping track that many seconds after it ends.
+	 * StartTime starts the track that many seconds in (a section of a longer piece).
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|Audio")
-	void PlayMusic(USoundBase* Music, float FadeTime = -1.f, float LoopGap = 0.f);
+	void PlayMusic(USoundBase* Music, float FadeTime = -1.f, float LoopGap = 0.f, float StartTime = 0.f);
 
 	/** Plays a voice line now, or queues it behind the one playing. Urgent lines go to the front of the queue. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Audio")
@@ -73,6 +75,12 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Knight|Audio")
 	int32 GetMusicState() const { return MusicState; }
+
+	/** The track playing now (null when none). */
+	UAudioComponent* GetMusicComponent() const { return MusicComponent.Get(); }
+
+	/** Playback progress of the current track, for gameplay timed to the music. Bound before play, so it reports from the start. */
+	FOnAudioPlaybackPercentNative OnMusicPlaybackPercent;
 
 	/** 지금 음악(MetaSound)의 입력 값을 바꾼다. 그 입력이 없는 음악(사운드 웨이브 등)은 그냥 무시한다. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Audio")

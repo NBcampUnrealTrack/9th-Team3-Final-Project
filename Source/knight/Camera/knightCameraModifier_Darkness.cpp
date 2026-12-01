@@ -65,6 +65,15 @@ void UknightCameraModifier_Darkness::SetEcho(const UPrimitiveComponent* Source, 
 	}
 }
 
+void UknightCameraModifier_Darkness::Flash(const UPrimitiveComponent* Source, float Strength, float FadeTime)
+{
+	if (DarknessSource.Get() == Source && bDarkness && Strength >= FlashAlpha)
+	{
+		FlashAlpha = FMath::Clamp(Strength, 0.f, 1.f);
+		FlashFadeTime = FMath::Max(FadeTime, .01f);
+	}
+}
+
 void UknightCameraModifier_Darkness::SetCustomDepth(bool bOn)
 {
 	UPrimitiveComponent* const Source = DarknessSource.Get();
@@ -94,6 +103,7 @@ bool UknightCameraModifier_Darkness::ModifyCamera(float DeltaTime, FMinimalViewI
 	WarningAlpha = FMath::FInterpConstantTo(WarningAlpha, WarningTarget, DeltaTime, 1.f / WarningFadeTime);
 	RearApproachAlpha = FMath::FInterpConstantTo(RearApproachAlpha, RearApproachTarget, DeltaTime, 1.f / WarningFadeTime);
 	Alpha =FMath::Clamp(Alpha + DeltaTime / (bDarkness ? FadeInTime : -FadeOutTime), 0.f, 1.f);
+	FlashAlpha = FMath::Max(FlashAlpha - DeltaTime / FlashFadeTime, 0.f);
 	SilhouetteAlpha = FMath::Clamp(SilhouetteAlpha + DeltaTime / (bSilhouette ? SilhouetteFadeTime : -SilhouetteFadeTime), 0.f, 1.f);
 	// 윤곽선이 다 사라진 뒤에 커스텀 뎁스를 끈다. 끄는 순간 윤곽선이 툭 끊기지 않게 한다.
 	SetCustomDepth(bSilhouette || SilhouetteAlpha > 0.f);
@@ -122,7 +132,9 @@ bool UknightCameraModifier_Darkness::ModifyCamera(float DeltaTime, FMinimalViewI
 			MaterialInstance->SetVectorParameterValue(TEXT("Center"), FLinearColor(Center.X, Center.Y, Center.Z, Radius));
 			MaterialInstance->SetVectorParameterValue(TEXT("CameraForward"), FLinearColor(Forward.X, Forward.Y, Forward.Z, Feather));
 			// Look.w = 화면 밖 경고(가장자리 빛) 세기.
-			MaterialInstance->SetVectorParameterValue(TEXT("Look"), FLinearColor(Alpha, OutsideBrightness, SilhouetteAlpha * SilhouetteStrength, EdgeWarningStrength));
+			// 번쩍임은 어둠의 세기를 낮춘다. 제곱으로 줄여 처음엔 확 드러나고 끝에서 천천히 다시 덮인다.
+			const float Lift = FlashAlpha * FlashAlpha;
+			MaterialInstance->SetVectorParameterValue(TEXT("Look"), FLinearColor(Alpha * (1.f - Lift), OutsideBrightness, SilhouetteAlpha * SilhouetteStrength, EdgeWarningStrength));
 			MaterialInstance->SetVectorParameterValue(TEXT("SilhouetteColor"), SilhouetteColor);
 			// 음파: 고리 중심(카메라 기준)과 반경, 그리고 세기·띠 두께·꼬리 길이·꼬리 밝기.
 			const FVector EchoCenter = EchoOrigin - InOutPOV.Location;
