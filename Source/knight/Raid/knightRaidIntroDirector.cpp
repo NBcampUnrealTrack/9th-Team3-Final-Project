@@ -367,8 +367,10 @@ void AknightRaidIntroDirector::CheckLandingContact(float TravelTime)
 	Query.AddIgnoredActor(PC->GetPawn());
 	const bool bHasFloor = bHasFoot && GetWorld()->LineTraceSingleByChannel(Floor, Sole + Up, Sole - Up, ECC_Visibility, Query)
 		&& Boss->GetCharacterMovement()->IsWalkable(Floor);
-	// A descending foot can pass the surface between two rendered poses.
-	if (bHasFloor ? Sole.Z > Floor.ImpactPoint.Z + 1. : TravelTime < Definition->LandingTime()) return;
+	// 하강 중 발바닥이 지면 1cm 이내에 닿는 첫 프레임에 즉시 발동하고,
+	// 아레나 지형 경사나 캡슐 여백으로 발바닥이 미세하게 떠 있더라도 착지 시각에 도달하면 누락 없이 발동한다.
+	const bool bFootContact = bHasFloor && Sole.Z <= Floor.ImpactPoint.Z + 1.;
+	if (!bFootContact && TravelTime < Definition->LandingTime()) return;
 
 	LandingImpactAt = Elapsed;
 	if (IsValid(LandingAudio)) LandingAudio->SetPaused(false);

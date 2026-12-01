@@ -1064,10 +1064,10 @@ void FAnimNode_knightHandGripFix::EvaluateSkeletalControl_AnyThread(FComponentSp
 				{
 					FTransform Kept = Output.Pose.GetComponentSpaceTransform(Index);
 					FVector Move = HandMove;
-					FVector Origin;
-					FVector Dir;
+					FVector Origin = FVector::ZeroVector;
+					FVector Dir = FVector::ZeroVector;
 					float Length = 0.f;
-					FVector Center;
+					FVector Center = FVector::ZeroVector;
 					// 무기를 들었으면 손바닥 고정점(RightGripPoint), 아니면 손가락 가운데에서 가장 가까운 손잡이 축 위 점.
 					const bool bUsePalmPoint = bHiltValid;
 					if (bKeepGripOnHandle && Index == HandleIndex && HiltLine(Kept, Origin, Dir, Length)
