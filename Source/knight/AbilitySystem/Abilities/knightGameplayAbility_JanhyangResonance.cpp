@@ -7,7 +7,10 @@
 #include "Animation/AnimSequence.h"
 #include "Camera/knightCameraModifier_RoarShockwave.h"
 #include "Camera/knightPlayerCameraManager.h"
+#include "Combat/knightAttackWarningSubsystem.h"
 #include "Combat/knightCombatLibrary.h"
+#include "Environment/KnightSandstorm.h"
+#include "knightAudioSubsystem.h"
 #include "Components/AudioComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
@@ -31,6 +34,7 @@
 #include "Sound/SoundBase.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
+#include "Sound/SoundWave.h"
 #include "TimerManager.h"
 #include "knight.h"
 
@@ -40,15 +44,26 @@ namespace
 	constexpr float MaxWingSyncDelay = .10f;
 	constexpr float OutwardSpeed = 4000.f;
 	constexpr float EchoSpeed = 5000.f;
-	constexpr float WallWarningTime = .85f;
+	// The ring stops on the wall this long, then bounces back toward where it came from.
+	constexpr float EchoHoldTime = .3f;
+	// The bounce reaches the player at least this long after the outgoing ring: two parries in a row, not one blur.
+	constexpr float MinEchoFollow = .7f;
+	// The returning ring fades out as it closes in on its origin.
+	constexpr float EchoEndRadius = 400.f;
+	// Out of the player's sight the arena wall is 50-90 m away, which would leave seconds between a ring and its bounce.
+	// Once a bouncing ring is this far past the player it rushes to the wall and back at BehindRushSpeed.
+	constexpr float RushAfter = 300.f;
+	constexpr float BehindRushSpeed = 16000.f;
+
+	/** Seconds to cover Distance beyond the player: the first RushAfter at Speed, the rest at the rush speed. */
+	float BehindTravel(float Distance, float Speed)
+	{
+		return FMath::Min(Distance, RushAfter) / Speed + FMath::Max(Distance - RushAfter, 0.f) / BehindRushSpeed;
+	}
 	constexpr float RoarImpact = .75f; // Shockwave notify in AM_Janhyang_Roar.
 	// A roll moves for 0.8 s and can be used again 0.5 s later, so rings must reach the player at least this far apart.
 	constexpr float MinArrivalGap = 1.4f;
 	constexpr float ReleaseSlack = .15f;
-	// The wall can hold an echo back this long so the next beat fits in front of it.
-	constexpr float MaxEchoDelay = 2.f;
-	// The echo fades this far past the player.
-	constexpr float EchoOvershoot = 2500.f;
 	const FVector WaveSurfaceLift(0.f, 0.f, 95.f);
 	const FName WaveDirectionParameter(TEXT("User.Direction"));
 
@@ -85,9 +100,40 @@ namespace
 	constexpr float StrikeStart = 1.0f;
 	constexpr float StrikeLow = 1.67f;
 	constexpr float FirstStrike = 0.f;
-	constexpr float SecondStrike = 1.2f;
-	constexpr float RoarStart = SecondStrike + (StrikeLow - StrikeStart) + 1.0f;
+	// Finale music: the Enrage piece (156 BPM). Times below are seconds into the track.
+	// Measured from the master: 157.5 BPM, first strong beat of the grand section at 3:01.20.
+	constexpr float MusicBeat = 60.f / 157.5f;
+	constexpr float Bar = 4.f * MusicBeat;
+	// The rings stop before the track drops to a hush at 2:57.7; nothing may reach the player after this.
+	constexpr float PatternEndsAt = 177.6f;
+	// The three grand beats fall in the hush, two beats apart, and the scream opens the steady grand section at 3:00.9.
+	constexpr float SecondStrike = 2.f * MusicBeat;
+	constexpr float RoarStart = SecondStrike + (StrikeLow - StrikeStart) + 2.f * MusicBeat;
+	constexpr float VolleyStartsAt = 181.2f;
+	constexpr float GrandStartsAt = VolleyStartsAt - (RoarStart + RoarImpact);
+	// The last and biggest scream lands where the grand section ends; the track rings out for 4 s after it.
+	constexpr float FinalScreamAt = VolleyStartsAt + 56.f * MusicBeat;
+	constexpr float FinalGatherAt = FinalScreamAt - Bar;
+	constexpr float FinalWarningLead = .45f;
 	constexpr float SilenceBeforeScream = .4f;
+	// One wave a bar for eight bars, then two a bar (half a bar apart) for five bars: back-to-back parries at the peak.
+	constexpr int32 SingleBars = 8;
+	constexpr int32 DoubleBars = 5;
+	constexpr float ScreamWaveSpeed = 5000.f;
+	// Each wave is cried out on a beat and reaches the player exactly two beats later (four if they are far away).
+	constexpr float NearArrivalBeats = 2.f;
+	constexpr float FarArrivalBeats = 4.f;
+	constexpr float MaxSteeredSpeed = 12000.f;
+	constexpr float FinalWaveSpeed = 9000.f;
+	constexpr float DescentSeconds = 3.f;
+
+	float VolleyTime(int32 Index)
+	{
+		if (Index < SingleBars) return VolleyStartsAt + Index * Bar;
+		const int32 Double = Index - SingleBars;
+		return VolleyStartsAt + (SingleBars + Double / 2) * Bar + (Double % 2) * 2.f * MusicBeat;
+	}
+	constexpr int32 VolleyCount = SingleBars + 2 * DoubleBars;
 	// Sound wall: the leading wall and two fading ripples behind it.
 	constexpr int32 WallSegments = 128;
 	constexpr float RippleOffsets[] = {0.f, 170.f, 340.f};
@@ -106,22 +152,16 @@ namespace
 	{
 		{EPulse::Single, false, 2.4f, 0.f, 1.00f, 1.f},
 		{EPulse::Single, true, 2.0f, 0.f, 1.15f, 1.f},
-		{EPulse::Single, true, 2.2f, 0.f, 1.05f, 1.f},
 
 		{EPulse::Rally, false, 0.f, 0.f, 1.f, 1.f},
 		{EPulse::Single, true, 1.6f, 120.f, 1.15f, 1.f},
 		{EPulse::Double, false, 1.6f, 0.f, 1.f, 1.f},
-		{EPulse::Single, true, 1.55f, 120.f, 1.2f, 1.f},
-		{EPulse::Double, false, 1.55f, 0.f, 1.f, 1.f},
-		{EPulse::Single, true, 1.5f, 120.f, 1.25f, 1.f},
+		{EPulse::Fast, true, 1.55f, 120.f, 1.f, 1.1f},
 
 		{EPulse::Rally, false, 0.f, 0.f, 1.2f, 1.f},
-		{EPulse::Fast, true, 1.5f, 75.f, 1.f, 1.15f},
 		{EPulse::Double, false, 1.5f, 60.f, 1.f, 1.18f},
-		{EPulse::Fast, true, 1.45f, 90.f, 1.f, 1.21f},
-		{EPulse::Single, true, 1.45f, 70.f, 1.3f, 1.24f},
-		{EPulse::Double, false, 1.4f, 80.f, 1.f, 1.27f},
-		{EPulse::Fast, true, 1.4f, 65.f, 1.f, 1.3f},
+		{EPulse::Fast, true, 1.45f, 90.f, 1.f, 1.24f},
+		{EPulse::Single, true, 1.4f, 70.f, 1.3f, 1.3f},
 	};
 
 	float FirstImpact(EPulse Kind)
@@ -163,7 +203,12 @@ UknightGameplayAbility_JanhyangResonance::UknightGameplayAbility_JanhyangResonan
 	BodyGlowOverlay = FSoftObjectPath(TEXT("/Game/External/___FlameThrowerDragonBreath/_GenericSource/Material/MI/MI_Vfx_Overlay_Berserk_Purple.MI_Vfx_Overlay_Berserk_Purple"));
 	GrandBeatEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicBurst.NS_Janhyang_SonicBurst"));
 	GrandBeatEffect.Scale = 2.2f;
-	for (const TCHAR* Name : {TEXT("SC_Knight_SFX.SC_Knight_SFX"), TEXT("SC_Knight_BGM.SC_Knight_BGM"), TEXT("SC_Knight_Voice.SC_Knight_Voice")})
+	FinaleMusic = FSoftObjectPath(TEXT("/Game/Knight/Audio/Music/Boss/Janhyang/MUS_Boss_Janhyang_Enrage.MUS_Boss_Janhyang_Enrage"));
+	WindDomeMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/FinalResonance/M_ResonanceWindDome.M_ResonanceWindDome"));
+	StormClass = FSoftObjectPath(TEXT("/Game/Knight/Environment/Sandstorm/BP_KnightSandstorm.BP_KnightSandstorm_C"));
+	StormSound = FSoftObjectPath(TEXT("/Game/Knight/Audio/Ambience/AMB_Raid01_SandstormGust_Spot_Loop.AMB_Raid01_SandstormGust_Spot_Loop"));
+	// The music carries on through the hush before the last scream.
+	for (const TCHAR* Name : {TEXT("SC_Knight_SFX.SC_Knight_SFX"), TEXT("SC_Knight_Voice.SC_Knight_Voice")})
 	{
 		SilencedClasses.Add(TSoftObjectPtr<USoundClass>(FSoftObjectPath(FString(TEXT("/Game/Knight/Audio/Settings/")) + Name)));
 	}
@@ -204,6 +249,10 @@ void UknightGameplayAbility_JanhyangResonance::OnGiveAbility(const FGameplayAbil
 		if (!Sound->IsNull()) Paths.AddUnique(Sound->ToSoftObjectPath());
 	}
 	Paths.AddUnique(RingWallMaterial.ToSoftObjectPath());
+	Paths.AddUnique(WindDomeMaterial.ToSoftObjectPath());
+	Paths.AddUnique(StormClass.ToSoftObjectPath());
+	Paths.AddUnique(StormSound.ToSoftObjectPath());
+	Paths.AddUnique(FinaleMusic.ToSoftObjectPath());
 	Paths.AddUnique(BodyGlowOverlay.ToSoftObjectPath());
 	for (const FSoftObjectPath& Motion : {WingMotion.ToSoftObjectPath(), RoarMotion.ToSoftObjectPath(), FallMotion.ToSoftObjectPath(),
 		DoubleMotion.ToSoftObjectPath(), FastMotion.ToSoftObjectPath(), RallyMotion.ToSoftObjectPath(), GlideLeftMotion.ToSoftObjectPath(),
@@ -264,6 +313,10 @@ void UknightGameplayAbility_JanhyangResonance::ActivateAbility(FGameplayAbilityS
 	ClearRings();
 	bScreamReflected = false;
 	bLanded = false;
+	VolleyIndex = 0;
+	bVolleyMotion = bFinalGathering = bFinalWarned = bFinalScreamed = false;
+	FinaleAge = -1.f;
+	StartFinaleMusic();
 	WaveOrigin = Center;
 	WaveRadius = 0.f;
 	SetDarkness(true);
@@ -390,13 +443,30 @@ float UknightGameplayAbility_JanhyangResonance::PredictArrival(const FVector& Or
 	return Player ? Release + float(FVector::Dist2D(Origin, Player->GetActorLocation())) / Speed : Release;
 }
 
+float UknightGameplayAbility_JanhyangResonance::EchoHoldFor(const FVector& Origin, float Speed, float EchoRingSpeed) const
+{
+	const APawn* Player = Target();
+	if (!Player) return EchoHoldTime;
+	const FVector At = Player->GetActorLocation();
+	// From the player out to the wall and back again.
+	const float Behind = FMath::Max(float(FVector::Dist2D(Origin, FindWall(Origin, At)) - FVector::Dist2D(Origin, At)), 0.f);
+	return FMath::Max(EchoHoldTime, MinEchoFollow - BehindTravel(Behind, Speed) - BehindTravel(Behind, EchoRingSpeed));
+}
+
 float UknightGameplayAbility_JanhyangResonance::PredictEchoArrival(const FVector& Origin, float Speed, float EchoRingSpeed, float Release) const
 {
 	const APawn* Player = Target();
 	if (!Player) return Release;
 	const FVector At = Player->GetActorLocation();
-	const FVector Wall = FindWall(Origin, At);
-	return Release + float(FVector::Dist2D(Origin, Wall)) / Speed + WallWarningTime + float(FVector::Dist2D(Wall, At)) / EchoRingSpeed;
+	const float Near = float(FVector::Dist2D(Origin, At));
+	const float Behind = FMath::Max(float(FVector::Dist2D(Origin, FindWall(Origin, At))) - Near, 0.f);
+	return Release + Near / Speed + BehindTravel(Behind, Speed) + EchoHoldFor(Origin, Speed, EchoRingSpeed) + BehindTravel(Behind, EchoRingSpeed);
+}
+
+float UknightGameplayAbility_JanhyangResonance::FrontAhead(const FRing& Ring, const FVector& At) const
+{
+	const float Dist = float(FVector::Dist2D(Ring.Origin, At));
+	return Ring.bInward ? Ring.Radius - Dist : Dist - Ring.Radius;
 }
 
 bool UknightGameplayAbility_JanhyangResonance::IsArrivalFree(float Arrival, float Gap) const
@@ -408,49 +478,12 @@ bool UknightGameplayAbility_JanhyangResonance::IsArrivalFree(float Arrival, floa
 	return true;
 }
 
-float UknightGameplayAbility_JanhyangResonance::EchoDelayFor(float OutwardArrival, float NaturalEcho) const
-{
-	// Look ahead to the next attacking pulse: the time it needs before its ring lands (act change, glide, windup, travel),
-	// then its own spacing. The echo waits on the wall until that slot is clear, so the next pulse lands between the two
-	// instead of idling until the echo has passed.
-	const APawn* Player = Target();
-	float Lead = 0.f;
-	for (int32 Index = WaveNumber; Index < UE_ARRAY_COUNT(Pulses); ++Index)
-	{
-		const FResonancePulse& Next = Pulses[Index];
-		if (Next.Kind == EPulse::Rally)
-		{
-			Lead += RallySeconds / Next.WindupRate;
-			continue;
-		}
-		const FVector Origin = BossGround();
-		Lead += (Next.Move > 0.f ? (Next.Speed > 1.f ? .8f : 1.5f) : 0.f) + FirstImpact(Next.Kind) / Next.WindupRate
-			+ (Player ? float(FVector::Dist2D(Origin, Player->GetActorLocation())) / (OutwardSpeed * Next.Speed) : 0.f);
-		const float Spacing = FMath::Max(MinArrivalGap, Next.Gap) + ReleaseSlack;
-		const float NextLands = FMath::Max(Elapsed + Lead, OutwardArrival + Spacing);
-		// A little extra room: the next release lands up to ~0.1 s after its estimate.
-		const float Wanted = NextLands + (Next.Kind == EPulse::Double ? DoubleSpacing : 0.f) + Spacing + .3f;
-		return FMath::Clamp(Wanted - NaturalEcho, 0.f, MaxEchoDelay);
-	}
-	return 0.f;
-}
-
-float UknightGameplayAbility_JanhyangResonance::FreeEchoDelay(float NaturalEcho, float MinDelay, float Gap) const
-{
-	for (float Delay = MinDelay; Delay <= MaxEchoDelay + KINDA_SMALL_NUMBER; Delay += .05f)
-	{
-		if (IsArrivalFree(NaturalEcho + Delay, Gap)) return Delay;
-	}
-	return -1.f;
-}
-
 void UknightGameplayAbility_JanhyangResonance::TryStartWingbeat()
 {
 	if (WaveNumber >= UE_ARRAY_COUNT(Pulses))
 	{
-		// The grand resonance waits for the last echo to pass.
-		const bool bArrivalsDone = Algo::AllOf(Arrivals, [this](float Arrival) { return Arrival < Elapsed - .6f; });
-		if (Rings.IsEmpty() && WallCues.IsEmpty() && bArrivalsDone) BeginGrandResonance();
+		// The grand resonance starts on the music, so its beats and the scream fall where the track builds up.
+		if (MusicTime() >= GrandStartsAt) BeginGrandResonance();
 		return;
 	}
 	const FResonancePulse& Next = Pulses[WaveNumber];
@@ -475,18 +508,28 @@ void UknightGameplayAbility_JanhyangResonance::TryStartWingbeat()
 	const float Windup = FirstImpact(Next.Kind) / Next.WindupRate;
 	const float Gap = FMath::Max(MinArrivalGap, Next.Gap) + ReleaseSlack;
 	// Earliest release whose rings (and echo) reach the player clear of every ring already on the way.
-	// Two rings closer than a roll's recovery could not both be rolled through.
+	// Two rings closer than a roll's recovery could not both be rolled through; only a ring and its own bounce may
+	// come closer, as a pair to parry back to back.
 	const float Last = Next.Kind == EPulse::Double ? DoubleSpacing : 0.f;
 	float Release = Elapsed + Windup;
 	for (int32 Try = 0; Try < 160; ++Try, Release += .05f)
 	{
-		// The echo itself may wait on the wall, so it only has to find a free slot within that window.
 		if (IsArrivalFree(PredictArrival(Origin, Speed, Release), Gap)
 			&& (Last <= 0.f || IsArrivalFree(PredictArrival(Origin, Speed, Release + Last), Gap))
-			&& (!Next.bEcho || FreeEchoDelay(PredictEchoArrival(Origin, Speed, Echo, Release + Last), 0.f, Gap) >= 0.f))
+			&& (!Next.bEcho || IsArrivalFree(PredictEchoArrival(Origin, Speed, Echo, Release + Last), Gap)))
 		{
 			break;
 		}
+	}
+	// A pulse whose rings would still be landing when the music drops to the hush is never fired.
+	const float LastArrival = FMath::Max(PredictArrival(Origin, Speed, Release + Last),
+		Next.bEcho ? PredictEchoArrival(Origin, Speed, Echo, Release + Last) : 0.f);
+	if (MusicTime() + (LastArrival - Elapsed) > PatternEndsAt)
+	{
+		UE_LOG(LogknightAI, Verbose, TEXT("Resonance: pattern cut at pulse %d (music %.2f)"), WaveNumber, MusicTime());
+		WaveNumber = UE_ARRAY_COUNT(Pulses);
+		SetStage(EknightResonanceStage::Outward);
+		return;
 	}
 	if (Release - Windup <= Elapsed + KINDA_SMALL_NUMBER) PrepareWingbeat();
 }
@@ -518,19 +561,9 @@ void UknightGameplayAbility_JanhyangResonance::ReleaseRing(int32 Index)
 	const FVector At = Player ? Player->GetActorLocation() : Origin + Boss->GetActorForwardVector() * 1000.f;
 	Arrivals.Add(PredictArrival(Origin, Speed, Elapsed));
 	const bool bEcho = bLast && Pulse.bEcho;
-	float EchoDelay = 0.f;
-	if (bEcho)
-	{
-		const float NaturalEcho = PredictEchoArrival(Origin, Speed, Echo, Elapsed);
-		// Wait long enough to leave the next pulse a slot, then on until the echo itself lands clear of every other ring.
-		const float Gap = FMath::Max(MinArrivalGap, Pulse.Gap) + ReleaseSlack;
-		const float Wanted = EchoDelayFor(Arrivals.Last(), NaturalEcho);
-		EchoDelay = FreeEchoDelay(NaturalEcho, Wanted, Gap);
-		if (EchoDelay < 0.f) EchoDelay = FMath::Max(0.f, FreeEchoDelay(NaturalEcho, 0.f, Gap));
-		Arrivals.Add(NaturalEcho + EchoDelay);
-	}
+	if (bEcho) Arrivals.Add(PredictEchoArrival(Origin, Speed, Echo, Elapsed));
 	LaunchRing(Origin, FindWall(Origin, At), Origin, Speed, Echo, false, bEcho);
-	Rings.Last().EchoDelay = EchoDelay;
+	Rings.Last().EchoHold = bEcho ? EchoHoldFor(Origin, Speed, Echo) : 0.f;
 	// The fast cry has a white front; the double's second stroke rings brighter.
 	StyleRing(Rings.Last(), Pulse.Kind == EPulse::Fast, Pulse.Kind == EPulse::Double && Index == 1);
 	GlowFlash = 1.f;
@@ -552,22 +585,22 @@ void UknightGameplayAbility_JanhyangResonance::LaunchRing(const FVector& Origin,
 	Ring.bSpawnsEcho = bSpawnsEcho;
 	if (bEcho)
 	{
-		// The echo fades once it is well past the player instead of crossing the whole arena again.
-		const APawn* Player = Target();
-		const float Full = 2.f * float(FVector::Dist2D(Source, Wall));
-		Ring.Reach = Player ? FMath::Min(Full, float(FVector::Dist2D(Wall, Player->GetActorLocation())) + EchoOvershoot) : Full;
+		// The whole ring bounces off the wall and closes back in on where it started.
+		Ring.Origin = Source;
+		Ring.bInward = true;
+		Ring.Radius = float(FVector::Dist2D(Source, Wall));
+		Ring.Reach = EchoEndRadius;
 	}
 	else
 	{
 		Ring.Reach = float(FVector::Dist2D(Origin, Wall));
 	}
-	const FVector GroundOrigin = GroundAt(Origin);
-	// The echo comes back lower and duller than the cry that made it.
-	PlaySound((bEcho ? EchoSound : WaveSound).Get(), GroundOrigin, bEcho ? .8f : 1.f);
+	// The echo comes back lower and duller than the cry that made it, from the wall it bounced off.
+	PlaySound((bEcho ? EchoSound : WaveSound).Get(), GroundAt(bEcho ? Wall : Origin), bEcho ? .8f : 1.f);
 	// A standing wall of sound replaces the old floor surface (which also drew echoes near the center, not at the wall).
 	StyleRing(Ring, false, false);
 	UpdateRingWall(Ring);
-	WaveOrigin = Origin;
+	WaveOrigin = Ring.Origin;
 	WallPoint = Wall;
 	WaveRadius = 0.f;
 }
@@ -596,7 +629,30 @@ EknightHitOutcome UknightGameplayAbility_JanhyangResonance::HitPlayer(APawn& Pla
 bool UknightGameplayAbility_JanhyangResonance::UpdateRing(FRing& Ring, float Delta)
 {
 	const float Before = Ring.Radius;
-	Ring.Radius = FMath::Min(Ring.Reach, Before + Ring.Speed * Delta);
+	if (Ring.ArriveAt > 0.f)
+	{
+		// Until it reaches the player, the front keeps whatever pace lands it there on the beat, however they move.
+		if (const APawn* const Hero = Target())
+		{
+			const float Ahead = float(FVector::Dist2D(Ring.Origin, Hero->GetActorLocation())) - Ring.Radius;
+			const float Left = Ring.ArriveAt - MusicTime();
+			if (Ahead > 0.f && Left > .03f) Ring.Speed = FMath::Clamp(Ahead / Left, 1500.f, MaxSteeredSpeed * 1.5f);
+		}
+	}
+	float Speed = Ring.Speed;
+	float RushFloor = 0.f;
+	if (const APawn* const Hero = (Ring.bSpawnsEcho || Ring.bInward) ? Target() : nullptr)
+	{
+		// Behind the player the ring rushes to the wall and back (see BehindRushSpeed).
+		const float Slow = float(FVector::Dist2D(Ring.Origin, Hero->GetActorLocation())) + RushAfter;
+		if (Before > Slow)
+		{
+			Speed = FMath::Max(Speed, BehindRushSpeed);
+			// A long frame must not carry a rushing bounce past the point where it slows down for the player.
+			if (Ring.bInward) RushFloor = Slow;
+		}
+	}
+	Ring.Radius = Ring.bInward ? FMath::Max(FMath::Max(Ring.Reach, RushFloor), Before - Speed * Delta) : FMath::Min(Ring.Reach, Before + Speed * Delta);
 #if ENABLE_DRAW_DEBUG
 	if (knightMonsterDebug::ShouldDrawAttacks())
 	{
@@ -616,10 +672,12 @@ bool UknightGameplayAbility_JanhyangResonance::UpdateRing(FRing& Ring, float Del
 		if (FMath::Min(Offset, Previous) <= Width && FMath::Max(Offset, Previous) >= -Width)
 		{
 			Ring.Contacts.Add(Player);
+			UE_LOG(LogknightAI, Verbose, TEXT("Resonance %s ring reached %s at %.2f (radius %.0f, music %.3f, beat target %.3f, drift %.3f)"),
+				Ring.bInward ? TEXT("returning") : TEXT("outgoing"), *Player->GetName(), Elapsed, Ring.Radius, MusicTime(), Ring.ArriveAt, MusicDrift);
 			// A short jolt and a rush of air as the wall passes through, hit or not.
 			ShakeAll(.3f);
 			PlaySound(PassSound.Get(), Player->GetActorLocation(), 1.3f, .7f);
-			const EknightHitOutcome Outcome = HitPlayer(*Player, false, Ring.Origin);
+			const EknightHitOutcome Outcome = HitPlayer(*Player, Ring.bFinal, Ring.Origin);
 			if (Outcome == EknightHitOutcome::Hit || Outcome == EknightHitOutcome::Guarded)
 			{
 				SpawnEffect(WaveHitEffect, Player->GetActorLocation(), (Ring.Origin - Player->GetActorLocation()).GetSafeNormal2D().Rotation());
@@ -630,7 +688,8 @@ bool UknightGameplayAbility_JanhyangResonance::UpdateRing(FRing& Ring, float Del
 	UpdateRingWall(Ring);
 	Ring.SplashIn -= Delta;
 	const APawn* const Viewer = Target();
-	if (Ring.SplashIn <= 0.f && Viewer && !Ring.bHarmless && Ring.Radius > 200.f && Ring.Radius < Ring.Reach - 300.f)
+	const bool bMidway = Ring.bInward ? Ring.Radius > Ring.Reach + 300.f : Ring.Radius > 200.f && Ring.Radius < Ring.Reach - 300.f;
+	if (Ring.SplashIn <= 0.f && Viewer && !Ring.bHarmless && bMidway)
 	{
 		// Water thrown up along the stretch of the front that faces the player: where it is seen, not all the way round.
 		Ring.SplashIn = .12f;
@@ -645,12 +704,12 @@ bool UknightGameplayAbility_JanhyangResonance::UpdateRing(FRing& Ring, float Del
 			if (FVector::Dist2D(At, Viewer->GetActorLocation()) < 1000.f) continue;
 			if (UNiagaraSystem* const System = SplashEffect.System.Get())
 			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, Out.Rotation(), FVector(SplashEffect.Scale), true, true,
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, (Ring.bInward ? -Out : Out).Rotation(), FVector(SplashEffect.Scale), true, true,
 					ENCPoolMethod::AutoRelease);
 			}
 		}
 	}
-	if (Ring.Radius < Ring.Reach) return true;
+	if (Ring.bInward ? Ring.Radius > Ring.Reach : Ring.Radius < Ring.Reach) return true;
 	if (UProceduralMeshComponent* const Wall = Ring.Wall3D.Get()) Wall->DestroyComponent();
 	ReleaseWaveEffect(Ring.Effect);
 	if (Ring.bSpawnsEcho)
@@ -659,7 +718,7 @@ bool UknightGameplayAbility_JanhyangResonance::UpdateRing(FRing& Ring, float Del
 		FWallCue& Cue = WallCues.AddDefaulted_GetRef();
 		Cue.Wall = Ring.Wall;
 		Cue.Source = Ring.Origin;
-		Cue.TimeLeft = WallWarningTime + Ring.EchoDelay;
+		Cue.TimeLeft = Ring.EchoHold;
 		Cue.EchoSpeed = Ring.EchoSpeed;
 		PlaySound(WallWarningSound.Get(), Ring.Wall);
 		Cue.Effect = SpawnEffect(WallWarningEffect, GroundAt(Ring.Wall) + WaveSurfaceLift);
@@ -692,6 +751,7 @@ void UknightGameplayAbility_JanhyangResonance::UpdateWallCues(float Delta)
 		const float Speed = Cue.EchoSpeed;
 		WallCues.RemoveAt(Index);
 		LaunchRing(Wall, Wall, Source, Speed, Speed, true, false);
+		UE_LOG(LogknightAI, Verbose, TEXT("Resonance ring bounced at %.2f from radius %.0f"), Elapsed, Rings.Last().Radius);
 	}
 }
 
@@ -713,6 +773,7 @@ void UknightGameplayAbility_JanhyangResonance::BeginGrandResonance()
 	// The scream comes from wherever the last glide left the boss.
 	WaveOrigin = BossGround();
 	SetStage(EknightResonanceStage::GrandResonance);
+	UE_LOG(LogknightAI, Verbose, TEXT("Resonance grand at music %.2f (elapsed %.2f)"), MusicTime(), Elapsed);
 	Charge = SpawnEffectAttached(ChargeEffect, MouthSocket);
 	// First strike starts near the top of the wing so it comes down at once.
 	PlayMotion(DoubleMotion.LoadSynchronous());
@@ -745,8 +806,8 @@ void UknightGameplayAbility_JanhyangResonance::StyleRing(FRing& Ring, bool bFast
 {
 	if (Ring.bScream)
 	{
-		Ring.LeadColor = Ring.TrailColor = ScreamWall * 1.4f;
-		Ring.Height = 450.f;
+		Ring.LeadColor = Ring.TrailColor = ScreamWall * (Ring.bFinal ? 2.2f : 1.4f);
+		Ring.Height = Ring.bFinal ? 700.f : Ring.bHarmless ? 450.f : 330.f;
 		return;
 	}
 	const FLinearColor Base = Ring.bEcho ? EchoWall : OutwardWall;
@@ -774,8 +835,11 @@ void UknightGameplayAbility_JanhyangResonance::UpdateRingWall(FRing& Ring)
 		Mesh->SetMaterial(0, RingWallMaterial.LoadSynchronous());
 		Ring.Wall3D = Mesh;
 	}
-	// Fade in over the first few meters and out before the ring ends.
-	const float Fade = FMath::Clamp(Ring.Radius / 300.f, 0.f, 1.f) * FMath::Clamp((Ring.Reach - Ring.Radius) / 700.f, 0.f, 1.f);
+	// Fade in over the first few meters and out before the ring ends. A bounce starts at full strength on the wall.
+	const float Fade = Ring.bInward ? FMath::Clamp((Ring.Radius - Ring.Reach) / 700.f, 0.f, 1.f)
+		: FMath::Clamp(Ring.Radius / 300.f, 0.f, 1.f) * FMath::Clamp((Ring.Reach - Ring.Radius) / 700.f, 0.f, 1.f);
+	// The ripples trail behind the front: inside an outgoing ring, outside a returning one.
+	const float Behind = Ring.bInward ? -1.f : 1.f;
 	TArray<FVector> Vertices;
 	TArray<int32> Triangles;
 	TArray<FVector> Normals;
@@ -790,8 +854,8 @@ void UknightGameplayAbility_JanhyangResonance::UpdateRingWall(FRing& Ring)
 	Tangents.Reserve(Count);
 	for (int32 Layer = 0; Layer < UE_ARRAY_COUNT(RippleOffsets); ++Layer)
 	{
-		const float Radius = FMath::Max(Ring.Radius - RippleOffsets[Layer], 1.f);
-		const float Alpha = Ring.Radius > RippleOffsets[Layer] ? RippleAlphas[Layer] * Fade : 0.f;
+		const float Radius = FMath::Max(Ring.Radius - Behind * RippleOffsets[Layer], 1.f);
+		const float Alpha = Ring.bInward || Ring.Radius > RippleOffsets[Layer] ? RippleAlphas[Layer] * Fade : 0.f;
 		const float Top = Ring.Height * RippleHeights[Layer];
 		const FLinearColor Color = Layer == 0 ? Ring.LeadColor : Ring.TrailColor;
 		const int32 First = Vertices.Num();
@@ -822,6 +886,60 @@ void UknightGameplayAbility_JanhyangResonance::UpdateRingWall(FRing& Ring)
 	{
 		Mesh->UpdateMeshSection_LinearColor(0, Vertices, Normals, UV, Colors, Tangents);
 	}
+	if (!Ring.bScream || Ring.bHarmless) return;
+	// A scream is a sphere of wind, not just a ripple on the water: a dome over Janhyang that sweeps over the player.
+	// The darkness only lifts in a band of horizontal distance just inside the front (UknightCameraModifier_Darkness),
+	// so in the dark the dome stops where it curves out of that band: a tall, rounded wall of wind. The last scream
+	// lifts the darkness and shows the whole dome.
+	constexpr int32 DomeSegments = 64;
+	constexpr int32 DomeRows = 10;
+	// Once it has swept past the player the dome thins out within a few metres: it never lingers behind them (or behind
+	// the fall after the last scream).
+	const APawn* const Viewer = Target();
+	const float Past = Viewer ? Ring.Radius - float(FVector::Dist2D(Ring.Origin, Viewer->GetActorLocation())) : 0.f;
+	const float Passing = FMath::Clamp(1.f - (Past - 300.f) / 2500.f, 0.f, 1.f);
+	const float DomeAlpha = (Ring.bFinal ? .8f : .75f) * Fade * Passing;
+	const FLinearColor DomeColor = Ring.LeadColor * (Ring.bFinal ? .9f : 1.2f);
+	Vertices.Reset();
+	Triangles.Reset();
+	Normals.Reset();
+	UV.Reset();
+	Colors.Reset();
+	Tangents.Reset();
+	const float TopLatitude = Ring.bFinal ? .5f * PI
+		: FMath::Clamp(FMath::Acos(FMath::Clamp(1.f - 650.f / FMath::Max(Ring.Radius, 1.f), -1.f, 1.f)), FMath::DegreesToRadians(15.f), FMath::DegreesToRadians(70.f));
+	for (int32 Row = 0; Row <= DomeRows; ++Row)
+	{
+		const float Latitude = TopLatitude * Row / DomeRows;
+		const float Across = FMath::Cos(Latitude);
+		const float Up = FMath::Sin(Latitude);
+		const float Alpha = DomeAlpha * FMath::Lerp(1.f, Ring.bFinal ? .15f : 0.f, float(Row) / DomeRows);
+		for (int32 Segment = 0; Segment <= DomeSegments; ++Segment)
+		{
+			const float Angle = 2.f * PI * Segment / DomeSegments;
+			const FVector Out(FMath::Cos(Angle) * Across, FMath::Sin(Angle) * Across, Up);
+			Vertices.Add(Out * Ring.Radius);
+			Normals.Add(Out);
+			UV.Add(FVector2D(float(Segment) / DomeSegments, float(Row) / DomeRows));
+			Colors.Add(FLinearColor(DomeColor.R, DomeColor.G, DomeColor.B, Alpha));
+			Tangents.Add(FProcMeshTangent(FVector(-FMath::Sin(Angle), FMath::Cos(Angle), 0.f), false));
+			if (bCreate && Row < DomeRows && Segment < DomeSegments)
+			{
+				const int32 A = Row * (DomeSegments + 1) + Segment;
+				const int32 B = A + DomeSegments + 1;
+				Triangles.Append({A, B, A + 1, A + 1, B, B + 1});
+			}
+		}
+	}
+	if (bCreate)
+	{
+		Mesh->CreateMeshSection_LinearColor(1, Vertices, Triangles, Normals, UV, Colors, Tangents, false);
+		Mesh->SetMaterial(1, WindDomeMaterial.LoadSynchronous());
+	}
+	else
+	{
+		Mesh->UpdateMeshSection_LinearColor(1, Vertices, Normals, UV, Colors, Tangents);
+	}
 }
 
 void UknightGameplayAbility_JanhyangResonance::UpdateBodyGlow(float Delta)
@@ -848,6 +966,10 @@ void UknightGameplayAbility_JanhyangResonance::UpdateBodyGlow(float Delta)
 	else if (Stage == EknightResonanceStage::GrandResonance)
 	{
 		Fill = FMath::Clamp(StageTime / (RoarStart + RoarImpact), 0.f, 1.f);
+	}
+	else if (bFinalGathering && !bFinalScreamed)
+	{
+		Fill = FMath::Clamp((MusicTime() - FinalGatherAt) / Bar, 0.f, 1.f);
 	}
 	GlowFlash = FMath::Max(GlowFlash - Delta * 3.f, 0.f);
 	const float Glow = FMath::Max(Fill * .75f, GlowFlash);
@@ -876,7 +998,7 @@ void UknightGameplayAbility_JanhyangResonance::UpdateEdgeWarning(const FRing* Ap
 	if (Approaching && !Approaching->bHarmless && Ahead > 0.f && Ahead < EdgeWarningRange)
 	{
 		// The nearest point of the ring front, so the glow sits on the side the ring comes from.
-		const FVector Toward = (Approaching->Origin - Location).GetSafeNormal2D();
+		const FVector Toward = (Approaching->Origin - Location).GetSafeNormal2D() * (Approaching->bInward ? -1.f : 1.f);
 		Location += Toward * Ahead;
 		Strength = 1.f - Ahead / EdgeWarningRange;
 		const FVector Forward = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D() : Player->GetActorForwardVector();
@@ -893,8 +1015,14 @@ void UknightGameplayAbility_JanhyangResonance::UpdateEdgeWarning(const FRing* Ap
 void UknightGameplayAbility_JanhyangResonance::GrandBeat(int32 Beat)
 {
 	OnGrandBeat.Broadcast(Beat);
-	// A heavy, low thud: deeper on each beat.
-	PlaySoundAttached(DrumSound.Get(), Beat == 1 ? .75f : Beat == 2 ? .68f : .6f, 1.8f);
+	// A heavy, low thud: deeper on each beat. The player stands 20-50 m off, where a sound on the boss is lost to
+	// distance, so the drum plays flat (no attenuation) for the whole arena, with a lower layer under it.
+	if (USoundBase* const Drum = DrumSound.Get(); Drum && GetWorld()->GetNetMode() != NM_DedicatedServer)
+	{
+		const float Pitch = Beat == 1 ? .75f : Beat == 2 ? .68f : .6f;
+		UGameplayStatics::SpawnSound2D(this, Drum, 1.6f, Pitch);
+		UGameplayStatics::SpawnSound2D(this, Drum, 1.2f, Pitch * .6f);
+	}
 	// The whole body flares on the beat and a thick ring runs out over the water: felt and seen, never a hit.
 	SpawnEffect(GrandBeatEffect, Boss->GetActorLocation(), Boss->GetActorRotation());
 	LaunchHarmlessRing(BossGround(), 9000.f, 3500.f, false);
@@ -912,15 +1040,244 @@ void UknightGameplayAbility_JanhyangResonance::ScreamPresentation()
 {
 	EndSilence();
 	// Harder than the Heukgwan blast: the last cry of the fight.
-	ShakeAll(2.2f);
-	// The scream lays the whole arena bare for a moment, then the dark closes back in while the cry sweeps outwards.
+	ShakeAll(2.6f);
+	// The scream lays the whole arena bare, and the dark does not come back: the storm and the ringing music are the
+	// afterglow.
 	USkeletalMeshComponent* const Mesh = Boss->GetMesh();
 	AknightPlayerCameraManager::ForEachLocalCamera(Boss.Get(), [Mesh](AknightPlayerCameraManager& Camera)
 	{
-		Camera.FlashDarkness(Mesh, 1.f, 1.3f);
+		Camera.FlashDarkness(Mesh, 1.f, 1.8f);
 	});
-	LaunchHarmlessRing(BossGround(), 12000.f, float(Arena.GetSize().Size2D()), true);
-	ScreamFxLeft = 1.4f;
+	LaunchScreamWave(true);
+	ScreamFxLeft = 3.5f;
+	FinaleAge = 0.f;
+	NextAftershock = .3f;
+	if (UClass* const Class = StormClass.LoadSynchronous(); Class && GetWorld()->GetNetMode() != NM_DedicatedServer)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Storm = GetWorld()->SpawnActor<AActor>(Class, FTransform(BossGround() + FVector::UpVector * 400.f), Params);
+		if (AKnightSandstorm* const Sand = Cast<AKnightSandstorm>(Storm.Get()))
+		{
+			// Dust only (no fog handed over): a gale blown out from Janhyang toward the player.
+			const APawn* const Player = Target();
+			Sand->WindDirection = Player ? (Player->GetActorLocation() - Boss->GetActorLocation()).GetSafeNormal2D() : Boss->GetActorForwardVector();
+			Sand->WindSpeed = 1200.f;
+			Sand->GustStrength = 1.f;
+			Sand->DustAmount = 2.f;
+			Sand->DustSize = 2.6f;
+			Sand->FogTint = StormTint;
+			Sand->CoverageExtent = FVector(9000.f, 9000.f, 1800.f);
+			Sand->Intensity = 0.f;
+			Sand->ApplySettings();
+		}
+	}
+	if (USoundBase* const Gust = StormSound.LoadSynchronous(); Gust && GetWorld()->GetNetMode() != NM_DedicatedServer)
+	{
+		StormAudio = UGameplayStatics::SpawnSound2D(this, Gust, 1.4f, .8f, 0.f, nullptr, false, false);
+	}
+}
+
+float UknightGameplayAbility_JanhyangResonance::MusicTime() const
+{
+	const UWorld* const World = GetWorld();
+	const float Estimate = FinaleMusicStart + (World ? float(World->GetAudioTimeSeconds() - MusicStartedAt) : 0.f);
+	return Estimate + MusicDrift - FinaleBeatOffset;
+}
+
+void UknightGameplayAbility_JanhyangResonance::HandleMusicPlayback(const UAudioComponent* Component, const USoundWave* Wave, float Percent)
+{
+	const UWorld* const World = GetWorld();
+	if (!World || !Wave || Wave->Duration <= 0.f || Component != FinaleAudio.Get()) return;
+	// What the speakers play, against the clock estimate: the start can lag by the audio thread's latency.
+	const float Played = Percent * Wave->Duration;
+	const float Estimate = FinaleMusicStart + float(World->GetAudioTimeSeconds() - MusicStartedAt);
+	const float Drift = Played - Estimate;
+	if (FMath::Abs(Drift) > 1.f) return;
+	MusicDrift = bMusicDriftKnown ? FMath::Lerp(MusicDrift, Drift, .1f) : Drift;
+	bMusicDriftKnown = true;
+}
+
+void UknightGameplayAbility_JanhyangResonance::StopFollowingMusic()
+{
+	const UWorld* const World = GetWorld();
+	if (auto* const Audio = World && World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UknightAudioSubsystem>() : nullptr)
+	{
+		Audio->OnMusicPlaybackPercent.RemoveAll(this);
+	}
+	FinaleAudio.Reset();
+}
+
+void UknightGameplayAbility_JanhyangResonance::StartFinaleMusic()
+{
+	UWorld* const World = GetWorld();
+	MusicStartedAt = World ? World->GetAudioTimeSeconds() : 0.;
+	if (!World || World->GetNetMode() == NM_DedicatedServer) return;
+	UknightAudioSubsystem* const Audio = World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UknightAudioSubsystem>() : nullptr;
+	USoundBase* const Music = FinaleMusic.LoadSynchronous();
+	// The fight's music crossfades into the Enrage piece's last section, so its climax and the end of the pattern meet.
+	MusicDrift = 0.f;
+	bMusicDriftKnown = false;
+	if (Audio && Music)
+	{
+		Audio->PlayMusic(Music, FinaleMusicFade, 0.f, FinaleMusicStart);
+		FinaleAudio = Audio->GetMusicComponent();
+		Audio->OnMusicPlaybackPercent.AddUObject(this, &ThisClass::HandleMusicPlayback);
+	}
+}
+
+void UknightGameplayAbility_JanhyangResonance::BeginScreamVolley()
+{
+	// The third beat's cry is the first wave of the volley.
+	VolleyIndex = 0;
+	SetStage(EknightResonanceStage::ScreamVolley);
+	ReleaseWaveEffect(Charge);
+	LaunchScreamWave(false);
+	++VolleyIndex;
+	ShakeAll(1.2f);
+	ScreamFxLeft = 1.f;
+}
+
+void UknightGameplayAbility_JanhyangResonance::UpdateScreamVolley()
+{
+	const float Now = MusicTime();
+	// Each scream tears at the dark: it thins as the volley builds (and the wind domes show through it), and the last
+	// scream lifts it completely.
+	if (!bFinalScreamed)
+	{
+		const float Torn = FMath::Lerp(.3f, .6f, FMath::Clamp((Now - VolleyStartsAt) / (FinalScreamAt - VolleyStartsAt), 0.f, 1.f));
+		USkeletalMeshComponent* const Mesh = Boss->GetMesh();
+		AknightPlayerCameraManager::ForEachLocalCamera(Boss.Get(), [Mesh, Torn](AknightPlayerCameraManager& Camera)
+		{
+			Camera.FlashDarkness(Mesh, Torn, .25f);
+		});
+	}
+	if (VolleyIndex < VolleyCount)
+	{
+		const float Next = VolleyTime(VolleyIndex);
+		// The cry motion starts so its wings slam down on the beat.
+		if (!bVolleyMotion && Now >= Next - FastImpact)
+		{
+			PlayMotion(FastMotion.LoadSynchronous());
+			bVolleyMotion = true;
+		}
+		if (Now >= Next)
+		{
+			LaunchScreamWave(false);
+			++VolleyIndex;
+			bVolleyMotion = false;
+		}
+		return;
+	}
+	if (!bFinalGathering && Now >= FinalGatherAt)
+	{
+		// One empty bar: everything it has left gathers at the mouth.
+		bFinalGathering = true;
+		Charge = SpawnEffectAttached(ChargeEffect, MouthSocket);
+		PlaySoundAttached(RallySound.Get(), .8f, 1.2f);
+	}
+	if (bFinalGathering && !bFinalScreamed)
+	{
+		if (UNiagaraComponent* const Gather = Charge.Get())
+		{
+			Gather->SetWorldScale3D(FVector(ChargeEffect.Scale * FMath::Lerp(1.f, 3.f, FMath::Clamp((Now - FinalGatherAt) / Bar, 0.f, 1.f))));
+		}
+	}
+	if (!bFinalWarned && Now >= FinalScreamAt - RoarImpact)
+	{
+		// The roar's own notify lands on the scream; the parry cue flashes on the mouth just before it.
+		bFinalWarned = true;
+		PlayingMontage = RoarMotion.LoadSynchronous();
+		Boss->PlayAnimMontage(PlayingMontage);
+	}
+	if (!FinalWarningId && Now >= FinalScreamAt - FinalWarningLead)
+	{
+		if (auto* const Warnings = GetWorld()->GetSubsystem<UknightAttackWarningSubsystem>())
+		{
+			FknightAttackWarningSettings Cue;
+			Cue.bEnabled = true;
+			Cue.bParryable = true;
+			Cue.Socket = MouthSocket;
+			Cue.EmberScale = 2.5f;
+			FinalWarningId = Warnings->Start(Boss->GetMesh(), Cue, FinalWarningLead);
+		}
+	}
+	if (Now >= FinalScreamAt - SilenceBeforeScream) StartSilence();
+	if (!bFinalScreamed && Now >= FinalScreamAt)
+	{
+		bFinalScreamed = true;
+		ReleaseWaveEffect(Charge);
+		ScreamPresentation();
+		SetStage(EknightResonanceStage::RoarRecovery);
+	}
+}
+
+void UknightGameplayAbility_JanhyangResonance::LaunchScreamWave(bool bFinal)
+{
+	FRing& Ring = Rings.AddDefaulted_GetRef();
+	Ring.Origin = Ring.Wall = Ring.Source = BossGround();
+	Ring.Speed = bFinal ? FinalWaveSpeed : ScreamWaveSpeed;
+	// Out to the far corners of the arena; nothing comes back.
+	Ring.Reach = float(Arena.GetSize().Size2D());
+	Ring.bScream = true;
+	Ring.bFinal = bFinal;
+	if (const APawn* const Player = Target(); Player && !bFinal)
+	{
+		const float Dist = float(FVector::Dist2D(Ring.Origin, Player->GetActorLocation()));
+		const float Beats = Dist / (NearArrivalBeats * MusicBeat) > MaxSteeredSpeed ? FarArrivalBeats : NearArrivalBeats;
+		// Launched on a beat, so the arrival is a beat too.
+		Ring.ArriveAt = MusicTime() + Beats * MusicBeat;
+		Ring.Speed = Dist / (Beats * MusicBeat);
+	}
+	UE_LOG(LogknightAI, Verbose, TEXT("Resonance scream wave %d%s at music %.2f (elapsed %.2f)"), VolleyIndex, bFinal ? TEXT(" FINAL") : TEXT(""), MusicTime(), Elapsed);
+	StyleRing(Ring, false, false);
+	UpdateRingWall(Ring);
+	WaveOrigin = Ring.Origin;
+	GlowFlash = 1.f;
+	SpawnEffect(bFinal ? GrandBeatEffect : WingbeatEffect, Boss->GetActorLocation(), Boss->GetActorRotation());
+	PlaySound(WaveSound.Get(), Ring.Origin, bFinal ? .6f : .85f, bFinal ? 2.f : 1.3f);
+	if (bFinal) return;
+	ShakeAll(.35f);
+	USkeletalMeshComponent* const Mesh = Boss->GetMesh();
+	AknightPlayerCameraManager::ForEachLocalCamera(Boss.Get(), [Mesh](AknightPlayerCameraManager& Camera)
+	{
+		Camera.FlashDarkness(Mesh, .3f, .25f);
+	});
+}
+
+void UknightGameplayAbility_JanhyangResonance::UpdateFinale(float Delta)
+{
+	if (FinaleAge < 0.f) return;
+	FinaleAge += Delta;
+	if (FinaleAge >= 1.6f) SetDarkness(false);
+	// The gale hits at once, holds while the cry tears past, and dies away with the music.
+	const float Gale = FinaleAge < .3f ? FinaleAge / .3f : FinaleAge < 2.f ? 1.f : FMath::Max(0.f, 1.f - (FinaleAge - 2.f) / 4.f);
+	if (AKnightSandstorm* const Sand = Cast<AKnightSandstorm>(Storm.Get()))
+	{
+		Sand->Intensity = 1.6f * Gale;
+		Sand->ApplySettings();
+	}
+	if (UAudioComponent* const Gust = StormAudio.Get()) Gust->SetVolumeMultiplier(1.4f * Gale);
+	// The picture grinds and shudders through the blast, then settles in fading aftershocks.
+	if (FinaleAge < 2.4f)
+	{
+		AknightPlayerCameraManager::ForEachLocalCamera(Boss.Get(), [](AknightPlayerCameraManager& Camera) { Camera.HoldSonicJitter(); });
+	}
+	NextAftershock -= Delta;
+	if (NextAftershock <= 0.f && FinaleAge < 3.f)
+	{
+		NextAftershock = .35f;
+		ShakeAll(FMath::Lerp(.9f, .15f, FinaleAge / 3.f));
+	}
+	if (Gale <= 0.f && FinaleAge > 2.f) EndStorm();
+}
+
+void UknightGameplayAbility_JanhyangResonance::EndStorm()
+{
+	if (AActor* const Actor = Storm.Get()) Actor->Destroy();
+	Storm.Reset();
+	if (UAudioComponent* const Gust = StormAudio.Get()) Gust->FadeOut(.5f, 0.f);
+	StormAudio.Reset();
 }
 
 void UknightGameplayAbility_JanhyangResonance::StartSilence()
@@ -960,16 +1317,10 @@ void UknightGameplayAbility_JanhyangResonance::EndSilence()
 
 void UknightGameplayAbility_JanhyangResonance::BeginFall()
 {
-	// The same gravity support used on airborne death, without starting the defeat flow.
-	Hover->FallToGround(-Boss->GetCharacterMovement()->GetGravityZ());
-	if (auto* Air = Boss->FindComponentByClass<UknightMonsterAirTurnComponent>()) Air->EndAirTurnNow(0.f);
-	Hover->SetAirborne(false, 0.f);
-	PlayMotion(FallMotion.LoadSynchronous());
+	// Spent: no hit throws it down, it sinks slowly on tired wings while the music rings out.
+	Hover->SetAirAlpha(0.f, DescentSeconds);
+	PlayMotion(WingMotion.LoadSynchronous(), .55f);
 	SetStage(EknightResonanceStage::Fall);
-	if (UNiagaraComponent* const Gather = Charge.Get()) Gather->Deactivate();
-	Charge.Reset();
-	// 어둠은 걷히는 데 몇 초 걸린다. 떨어지기 시작할 때 걷어야 바닥에 쓰러져 처형을 기다릴 때 보스가 보인다.
-	SetDarkness(false);
 }
 
 void UknightGameplayAbility_JanhyangResonance::Step()
@@ -1058,6 +1409,8 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 		break;
 	case EknightResonanceStage::GrandResonance:
 	{
+		// The grand beats follow the music itself, not the frame clock, so a long frame cannot push them off the beat.
+		StageTime = MusicTime() - GrandStartsAt;
 		const auto Crossed = [this, Before](float Time) { return Before < Time && StageTime >= Time; };
 		if (Crossed(FirstStrike + (StrikeLow - StrikeStart))) GrandBeat(1);
 		if (Crossed(SecondStrike))
@@ -1073,41 +1426,22 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 			Boss->PlayAnimMontage(PlayingMontage);
 			GrandBeat(3);
 		}
-		if (Crossed(RoarStart + RoarImpact - SilenceBeforeScream)) StartSilence();
 		if (UNiagaraComponent* const Gather = Charge.Get())
 		{
 			// The mouth glow swells all through the grand resonance.
 			Gather->SetWorldScale3D(FVector(ChargeEffect.Scale * FMath::Lerp(1.f, 2.2f, FMath::Clamp(StageTime / (RoarStart + RoarImpact), 0.f, 1.f))));
 		}
-		if (Crossed(RoarStart + RoarImpact))
-		{
-			ScreamPresentation();
-			for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
-			{
-				if (APawn* Player = It->IsValid() ? It->Get()->GetPawn() : nullptr)
-				{
-					if (HitPlayer(*Player, true, WaveOrigin) == EknightHitOutcome::Parried)
-					{
-						bScreamReflected = true;
-						const USkeletalMeshComponent* const Mesh = Boss->GetMesh();
-						const FVector From = Player->GetActorLocation();
-						const FVector To = Mesh->DoesSocketExist(MouthSocket) ? Mesh->GetSocketLocation(MouthSocket) : Boss->GetActorLocation();
-						SpawnEffect(ReflectEffect, From, (To - From).Rotation());
-						SpawnEffect(ReflectImpactEffect, To, (From - To).Rotation());
-						PlaySound(ReflectSound.Get(), To);
-					}
-				}
-			}
-			if (bScreamReflected) BeginFall();
-			else SetStage(EknightResonanceStage::RoarRecovery);
-		}
+		if (Crossed(RoarStart + RoarImpact)) BeginScreamVolley();
 		break;
 	}
+	case EknightResonanceStage::ScreamVolley:
+		UpdateScreamVolley();
+		break;
 	case EknightResonanceStage::RoarRecovery:
-		if (!PlayingMontage || StageTime >= PlayingMontage->GetPlayLength() - RoarImpact) BeginFall();
+		if (StageTime >= 1.2f) BeginFall();
 		break;
 	case EknightResonanceStage::Fall:
-		if (!Hover->IsFallingToGround())
+		if (StageTime >= DescentSeconds)
 		{
 			bLanded = true;
 			SpawnEffect(LandEffect, Boss->GetActorLocation());
@@ -1118,6 +1452,7 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 		break;
 	default: break;
 	}
+	UpdateFinale(Delta);
 	UpdateEcho();
 }
 
@@ -1173,7 +1508,7 @@ void UknightGameplayAbility_JanhyangResonance::UpdateEcho()
 	float Nearest = MAX_flt;
 	for (const FRing& Ring : Rings)
 	{
-		const float Ahead = Player ? float(FVector::Dist2D(Ring.Origin, Player->GetActorLocation())) - Ring.Radius : 0.f;
+		const float Ahead = Player ? FrontAhead(Ring, Player->GetActorLocation()) : 0.f;
 		if (Ahead >= -300.f && Ahead < Nearest)
 		{
 			Nearest = Ahead;
@@ -1281,6 +1616,14 @@ void UknightGameplayAbility_JanhyangResonance::StopPresentation()
 	EndSilence();
 	RestoreBodyGlow();
 	ScreamFxLeft = 0.f;
+	EndStorm();
+	StopFollowingMusic();
+	FinaleAge = -1.f;
+	if (FinalWarningId)
+	{
+		if (auto* const Warnings = GetWorld() ? GetWorld()->GetSubsystem<UknightAttackWarningSubsystem>() : nullptr) Warnings->Stop(FinalWarningId);
+		FinalWarningId = 0;
+	}
 	// 바닥에 내려앉아 정상으로 끝나면 남은 효과·소리는 끝까지 둔다. 그 밖에(레이드 실패, 보스 제거) 끊기면 모두 끈다.
 	const bool bFinished = Stage == EknightResonanceStage::Fall && bLanded;
 	for (const TWeakObjectPtr<UNiagaraComponent>& Effect : Effects)

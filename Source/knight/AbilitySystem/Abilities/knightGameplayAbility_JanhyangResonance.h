@@ -25,7 +25,9 @@ enum class EknightResonanceStage : uint8
 	/** 공중에서 가운데를 축으로 선회해 다음 발원점으로 옮겨 간다. */
 	Relocate,
 	/** 막이 바뀔 때 날개를 크게 펼친다. */
-	Rally
+	Rally,
+	/** 피날레: 곡의 웅장한 구간 박자에 맞춰 맵 전체로 퍼지는 비명 파동을 쏘고, 마지막에 가장 큰 비명을 지른다. */
+	ScreamVolley
 };
 
 /** 공명에서 쓰는 효과 하나. OnlyEmitters가 비어 있지 않으면 그 이미터만 켜고 나머지는 끈다(외부 팩 효과의 일부만 쓸 때). */
@@ -102,13 +104,19 @@ private:
 		float Speed = 0.f;
 		/** 이 고리가 벽에서 만드는 반사파의 속도. */
 		float EchoSpeed = 0.f;
-		/** 벽 예고를 기본보다 더 끄는 시간. 다음 박이 반사파 앞에 들어갈 자리를 만든다. */
-		float EchoDelay = 0.f;
+		/** 벽에 닿은 뒤 반사파가 되돌아 나오기까지 머무는 시간. */
+		float EchoHold = 0.f;
 		bool bEcho = false;
+		/** 반사파: 벽에서 튕겨 발원점 쪽으로 오므라든다. 이때 Reach는 사라지는 반지름이다. */
+		bool bInward = false;
 		bool bSpawnsEcho = false;
 		/** 대공명 박과 비명이 퍼지는 연출 고리. 맞지 않고 어둠만 걷는다. */
 		bool bHarmless = false;
 		bool bScream = false;
+		/** 마지막 비명: 가장 크고 아프다. */
+		bool bFinal = false;
+		/** 곡 시각(초). 0보다 크면 앞선이 이 시각에 정확히 플레이어에 닿도록 매 틱 속도를 맞춘다. */
+		float ArriveAt = 0.f;
 		/** 소리의 벽: 앞선 벽과 뒤따르는 파문 두 줄. 매 틱 반지름에 맞춰 다시 그린다. */
 		TWeakObjectPtr<UProceduralMeshComponent> Wall3D;
 		FLinearColor LeadColor = FLinearColor::White;
@@ -164,12 +172,12 @@ private:
 	/** Origin에서 Speed로 Release 시각에 나간 고리가 플레이어에 닿는 시각. 반사파도 같이 계산한다. */
 	float PredictArrival(const FVector& Origin, float Speed, float Release) const;
 	float PredictEchoArrival(const FVector& Origin, float Speed, float EchoRingSpeed, float Release) const;
+	/** 벽에 닿은 고리가 되돌아 나오기 전 머무는 시간. 나가는 고리와 반사파가 플레이어에 닿는 간격을 최소 MinEchoFollow로 둔다. */
+	float EchoHoldFor(const FVector& Origin, float Speed, float EchoRingSpeed) const;
+	/** 고리 앞선이 플레이어까지 남은 거리(지나갔으면 음수). 오므라드는 반사파도 같은 뜻이다. */
+	float FrontAhead(const FRing& Ring, const FVector& At) const;
 	/** Arrival이 이미 예약한 도착 시각들과 Gap 이상 떨어졌는가. */
 	bool IsArrivalFree(float Arrival, float Gap) const;
-	/** 이번 박의 반사파를 얼마나 늦출지. 다음 공격 박이 나가는 고리와 반사파 사이에 들어갈 수 있게 한다. */
-	float EchoDelayFor(float OutwardArrival, float NaturalEcho) const;
-	/** NaturalEcho부터 최대 MaxEchoDelay까지 늦춰 다른 고리와 Gap 이상 떨어지는 가장 이른 지연. 없으면 음수. */
-	float FreeEchoDelay(float NaturalEcho, float MinDelay, float Gap) const;
 	const APawn* Target() const;
 	void BeginGrandResonance();
 	/** 대공명 박: 날개를 내리치는 순간 북소리, 몸 번쩍임, 바닥에 짧게 퍼지는 고리(피해 없음), 흔들림. */
@@ -182,7 +190,20 @@ private:
 	void ShakeAll(float Strength) const;
 	void StartSilence();
 	void EndSilence();
+	/** 다 쏟아낸 뒤 천천히 내려앉는다. 땅에 닿으면 쓰러져 처형으로 넘어간다. */
 	void BeginFall();
+	/** 피날레 곡(Enrage 원곡)에서 지금 재생 위치(초). 궁극기 시작 때 FinaleMusicStart부터 튼다. */
+	float MusicTime() const;
+	void StartFinaleMusic();
+	void StopFollowingMusic();
+	/** 대공명 셋째 박의 비명에서 시작한다. 곡 박자에 맞춘 비명 파동들과 마지막 비명. */
+	void BeginScreamVolley();
+	void UpdateScreamVolley();
+	/** 곡 박자에 맞춘 비명 파동 하나(돌아오지 않는다). bFinal이면 마지막 비명. */
+	void LaunchScreamWave(bool bFinal);
+	/** 마지막 비명의 여운: 폭풍, 자글거리는 화면, 잦아드는 흔들림. */
+	void UpdateFinale(float Delta);
+	void EndStorm();
 	void PlayMotion(UAnimSequence* Sequence, float Rate = 1.f);
 	EknightHitOutcome HitPlayer(APawn& Player, bool bScream, const FVector& From);
 
@@ -279,7 +300,27 @@ private:
 	/** 대공명 박마다 잔향 몸에서 터지는 효과. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
 	FknightResonanceEffect GrandBeatEffect;
-	/** 비명 직전 정적에서 낮추는 사운드 클래스. */
+	/** 피날레 곡. 궁극기가 시작되면 지금 전투곡에서 크로스페이드로 넘어가 FinaleMusicStart부터 튼다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> FinaleMusic;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds", meta=(Units="s"))
+	float FinaleMusicStart = 150.f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds", meta=(ClampMin=0, Units="s"))
+	float FinaleMusicFade = 3.f;
+	/** 피날레 박자 미세 조정(초). 양수면 비명 파동·대공명 박이 그만큼 늦게 나온다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds", meta=(ClampMin=-0.3, ClampMax=0.3, Units="s"))
+	float FinaleBeatOffset = 0.f;
+	/** 비명 파동의 반구형 바람 막 재질(정점 색 = 색·투명도, 가장자리만 빛나는 매끈한 막). */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	TSoftObjectPtr<UMaterialInterface> WindDomeMaterial;
+	/** 마지막 비명과 함께 잔향을 중심으로 불어닥치는 폭풍. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	TSoftClassPtr<AActor> StormClass;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FLinearColor StormTint = FLinearColor(.42f, .3f, .62f);
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TSoftObjectPtr<USoundBase> StormSound;
+	/** 비명 직전 정적에서 낮추는 사운드 클래스(음악은 그대로 둔다). */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
 	TArray<TSoftObjectPtr<USoundClass>> SilencedClasses;
 
@@ -365,4 +406,23 @@ private:
 	TObjectPtr<USoundMix> SilenceMix;
 	bool bSilenced = false;
 	bool bLanded = false;
+	/** 피날레 곡을 튼 오디오 시각. */
+	double MusicStartedAt = 0.;
+	/** 실제 재생 위치와 시계 추정의 차이(초). 재생 진행 알림으로 보정한다. */
+	float MusicDrift = 0.f;
+	bool bMusicDriftKnown = false;
+	TWeakObjectPtr<UAudioComponent> FinaleAudio;
+	void HandleMusicPlayback(const UAudioComponent* Component, const USoundWave* Wave, float Percent);
+	/** 다음에 쏠 비명 파동(곡 박자 목록의 번호). */
+	int32 VolleyIndex = 0;
+	bool bVolleyMotion = false;
+	bool bFinalGathering = false;
+	bool bFinalWarned = false;
+	bool bFinalScreamed = false;
+	int32 FinalWarningId = 0;
+	/** 마지막 비명 뒤 흐른 시간. 폭풍과 화면 떨림이 이 시간에 맞춰 잦아든다. */
+	float FinaleAge = -1.f;
+	float NextAftershock = 0.f;
+	TWeakObjectPtr<AActor> Storm;
+	TWeakObjectPtr<UAudioComponent> StormAudio;
 };
