@@ -12,18 +12,25 @@ class UPrimitiveComponent;
 /**
  * 가려진 나이트 실루엣
  *
- * 나이트가 보스 몸(다리·날개)이나 바위 뒤로 가려지면, 가려진 화소에만 나이트 윤곽선과 옅은 색을 얹는다(후처리 M_PP_KnightOccluded).
+ * 나이트가 거대 몬스터 몸(다리·날개) 뒤로 가려지면, 가려진 화소에만 나이트 윤곽선과 옅은 색을 얹는다(후처리 M_PP_KnightOccluded).
  * 거대 보스 근접전에서 다리·날개가 화면을 덮어 나이트가 안 보이던 문제. 보스를 흐리지 않으므로 보스 공격 동작은 그대로 보인다.
+ * 보스가 가릴 때만 쓴다. 물에 잠긴 다리, 풀·바닥에 묻힌 발, 바위 뒤 몸까지 늘 윤곽선이 뜨면 어색했다(잔향 물속 다리).
  * 흐름:
  *   1. 보고 있는 폰(나이트)과 거기 붙은 액터(무기 등)의 메시를 커스텀 뎁스로 그린다. 장착이 바뀌어 새로 생긴 메시는
  *      MeshRefreshInterval마다 다시 찾아 켠다. 이 모디파이어가 켠 메시만 기억했다가 끌 때 되돌린다.
- *   2. 후처리 머티리얼이 화소마다 커스텀 뎁스(나이트)와 씬 뎁스(그 화소에서 가장 앞 물체)를 비교해, 앞 물체가 DepthBias보다
+ *   2. 보여 줄지: 카메라~나이트 선분이 거대 몬스터(락온 반지름 MinMonsterRadius 이상) 메시 경계 상자(MonsterBoundsMargin만큼
+ *      넓힘)를 지날 때만 보인다. 카메라 페이드로 흐려진 몬스터(FadedMonsterThreshold 초과)는 이미 나이트가 비쳐 보여 뺀다
+ *      (디더 점무늬 위에 윤곽선이 얼룩거렸다). 들어올 때 FadeInTime, 빠질 때 FadeOutTime에 걸쳐 바뀐다.
+ *   3. 후처리 머티리얼이 화소마다 커스텀 뎁스(나이트)와 씬 뎁스(그 화소에서 가장 앞 물체)를 비교해, 앞 물체가 DepthBias보다
  *      가까우면 가려진 나이트로 칠한다. 나이트 화소는 커스텀 뎁스가 카메라~나이트 깊이 ± DepthWindow 안인 것만 친다
- *      (다른 시스템이 켠 커스텀 뎁스 물체와 섞이지 않게).
- *   3. 카메라가 나이트를 보고 있지 않으면(컷신·처형 시네 카메라) 끈다. SuppressingMaterials 후처리가 화면에 있는 동안에도
+ *      (다른 시스템이 켠 커스텀 뎁스 물체와 섞이지 않게). 가린 면이 위를 향하고(법선 Z > GroundNormalZ) 나이트 발에서
+ *      GroundBand 아래에 있으면 물·바닥·풀로 보고 칠하지 않는다(보스 옆에서 물에 들어가도 다리는 그대로).
+ *   4. 카메라가 나이트를 보고 있지 않으면(컷신·처형 시네 카메라) 끈다. SuppressingMaterials 후처리가 화면에 있는 동안에도
  *      끄고 나이트 커스텀 뎁스를 내린다(잔향 어둠은 몬스터 윤곽선에 커스텀 뎁스를 쓴다).
  * 조절: 카메라 매니저(knightPlayerCameraManager)의 KnightSilhouetteClass. 값을 바꾸려면 이 클래스를 상속한 블루프린트를 만들어 지정한다.
- * 확인: 콘솔 knight.Camera.KnightSilhouette 0/1(끄고 켜서 비교), 출력 로그 LogknightCamera의 "knight silhouette" 줄(켜짐·꺼짐과 이유).
+ * 확인: 콘솔 knight.Camera.KnightSilhouette 0/1(끄고 켜서 비교), 2 = 카메라~나이트 선분(빨강 = 몬스터가 사이에 있음)과
+ *       그 몬스터 경계 상자를 화면에 그림. 출력 로그 LogknightCamera의 "knight silhouette" 줄(켜짐·꺼짐과 이유,
+ *       사이에 든 몬스터는 Verbose: log LogknightCamera Verbose).
  */
 UCLASS(Blueprintable)
 class KNIGHT_API UknightCameraModifier_KnightSilhouette : public UCameraModifier
@@ -60,17 +67,52 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Silhouette", meta=(ClampMin=0.5, ClampMax=6))
 	float EdgeThickness = 2.f;
 
-	/** 나이트보다 이만큼(cm) 이상 앞에 있는 물체만 가림으로 친다(갑옷 겹침·바닥에 닿은 발이 칠해지지 않게). */
+	/**
+	 * 나이트보다 이만큼(cm) 이상 앞에 있는 물체만 가림으로 친다(갑옷 겹침·바닥에 닿은 발이 칠해지지 않게).
+	 * 보스를 벨 때 몸에 살짝 박힌 칼끝까지 윤곽선이 떠서 25에서 올렸다. 바뀔 수 있는 값.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category="Silhouette", meta=(ClampMin=0, Units="cm"))
-	float DepthBias = 25.f;
+	float DepthBias = 50.f;
+
+	/** 나이트 발에서 이 높이(cm) 아래의 위를 향한 면(물·바닥·풀)이 가린 곳은 칠하지 않는다. 잔향 물 깊이보다 넉넉하게. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Silhouette|Ground", meta=(ClampMin=0, Units="cm"))
+	float GroundBand = 100.f;
+
+	/** 가린 면의 법선 Z가 이보다 크면 위를 향한 면(물·바닥)으로 본다. 보스 다리·날개 옆면은 이보다 작아 남는다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Silhouette|Ground", meta=(ClampMin=0, ClampMax=1))
+	float GroundNormalZ = 0.5f;
+
+	/** 락온 반지름이 이 이상인 몬스터가 카메라와 나이트 사이에 있을 때만 보인다(작은 몬스터는 카메라 페이드가 맡는다). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Silhouette|Monster", meta=(ClampMin=0, Units="cm"))
+	float MinMonsterRadius = 500.f;
+
+	/** 몬스터 메시 경계 상자를 이만큼 넓혀 선분과 겹치는지 본다(휘두르는 날개 끝이 상자 밖으로 살짝 나가도 잡게). */
+	UPROPERTY(EditDefaultsOnly, Category="Silhouette|Monster", meta=(ClampMin=0, Units="cm"))
+	float MonsterBoundsMargin = 100.f;
+
+	/** 나이트에서 이 거리 안의 몬스터만 후보로 둔다(후보는 MeshRefreshInterval마다 다시 모은다). */
+	UPROPERTY(EditDefaultsOnly, Category="Silhouette|Monster", meta=(ClampMin=0, Units="cm"))
+	float MonsterSearchRadius = 6000.f;
+
+	/** 카메라 페이드 정도(커스텀 프리미티브 데이터 CameraFadeParameterName)가 이 값을 넘는 몬스터는 사이에 있어도 뺀다. */
+	UPROPERTY(EditDefaultsOnly, Category="Silhouette|Monster", meta=(ClampMin=0, ClampMax=1))
+	float FadedMonsterThreshold = 0.3f;
+
+	/** 카메라 페이드 핸들러의 FadeParameterName과 같아야 한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Silhouette|Monster")
+	FName CameraFadeParameterName = TEXT("CameraFadeAmount");
 
 	/** 카메라~나이트 깊이에서 앞뒤로 이 범위(cm)의 커스텀 뎁스만 나이트로 본다(무기를 휘둘러 뻗은 칼끝까지 들어가게). */
 	UPROPERTY(EditDefaultsOnly, Category="Silhouette", meta=(ClampMin=50, Units="cm"))
 	float DepthWindow = 250.f;
 
-	/** 나이트를 다시 보게 됐을 때(컷신이 끝남) 실루엣이 나타나는 시간. */
+	/** 몬스터가 카메라와 나이트 사이에 들어오거나 컷신이 끝났을 때 실루엣이 나타나는 시간. */
 	UPROPERTY(EditDefaultsOnly, Category="Silhouette", meta=(ClampMin=0.01, Units="s"))
 	float FadeInTime = 0.2f;
+
+	/** 사이에 있던 몬스터가 빠졌을 때 실루엣이 사라지는 시간. */
+	UPROPERTY(EditDefaultsOnly, Category="Silhouette", meta=(ClampMin=0.01, Units="s"))
+	float FadeOutTime = 0.25f;
 
 	/** 장착이 바뀌어 새로 생긴 메시를 찾아 커스텀 뎁스를 켜는 간격. */
 	UPROPERTY(EditDefaultsOnly, Category="Silhouette", meta=(ClampMin=0.05, Units="s"))
@@ -83,6 +125,12 @@ protected:
 private:
 	/** SuppressingMaterials 중 하나가 이번 프레임 앞선 모디파이어의 후처리에 들어 있는지. */
 	bool IsSuppressedByOtherPostProcess() const;
+
+	/** 나이트 주변의 거대 몬스터를 MonsterCandidates에 다시 모은다. */
+	void RefreshMonsterCandidates(const APawn& Pawn);
+
+	/** 카메라~나이트 선분을 지나는 거대 몬스터(카메라 페이드로 흐려지지 않은 것). 없으면 nullptr. OutBox는 그 몬스터의 넓힌 경계 상자. */
+	AActor* FindMonsterBetween(const APawn& Pawn, const FVector& CameraLocation, FBox& OutBox) const;
 
 	/** Pawn과 붙은 액터의 메시 중 커스텀 뎁스가 꺼진 것을 켜고 기억한다. */
 	void EnableCustomDepth(APawn& Pawn);
@@ -100,4 +148,8 @@ private:
 	float Alpha = 0.f;
 	bool bWasActive = false;
 	FString LastOffReason;
+	/** 나이트 주변 거대 몬스터(MeshRefreshInterval마다 갱신). */
+	TArray<TWeakObjectPtr<AActor>> MonsterCandidates;
+	/** 지난 프레임에 사이에 있던 몬스터(바뀔 때만 로그). */
+	TWeakObjectPtr<AActor> LastBetweenMonster;
 };
