@@ -13,6 +13,9 @@ class UNiagaraSystem;
 class USoundBase;
 class UknightMonsterHoverComponent;
 class USoundClass;
+class UProceduralMeshComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class USoundMix;
 
 UENUM(BlueprintType)
@@ -106,6 +109,13 @@ private:
 		/** 대공명 박과 비명이 퍼지는 연출 고리. 맞지 않고 어둠만 걷는다. */
 		bool bHarmless = false;
 		bool bScream = false;
+		/** 소리의 벽: 앞선 벽과 뒤따르는 파문 두 줄. 매 틱 반지름에 맞춰 다시 그린다. */
+		TWeakObjectPtr<UProceduralMeshComponent> Wall3D;
+		FLinearColor LeadColor = FLinearColor::White;
+		FLinearColor TrailColor = FLinearColor::White;
+		float Height = 200.f;
+		/** 앞선 물보라를 다음에 튀길 때까지 남은 시간. */
+		float SplashIn = 0.f;
 		TWeakObjectPtr<UNiagaraComponent> Effect;
 		TSet<TWeakObjectPtr<APawn>> Contacts;
 		TMap<TWeakObjectPtr<APawn>, float> PreviousOffsets;
@@ -140,6 +150,15 @@ private:
 	bool UpdateRing(FRing& Ring, float Delta);
 	void UpdateWallCues(float Delta);
 	void ClearRings();
+	/** 고리의 소리의 벽을 만들고(처음 한 번) 지금 반지름에 맞춰 다시 그린다. */
+	void UpdateRingWall(FRing& Ring);
+	/** 고리 종류에 맞는 색과 높이. */
+	void StyleRing(FRing& Ring, bool bFast, bool bBright) const;
+	/** 보스 테두리 빛: 늘 약하게 켜 두고, 쏘기 직전 차오른 뒤 쏘는 순간 터진다. */
+	void UpdateBodyGlow(float Delta);
+	void RestoreBodyGlow();
+	/** 다가오는 고리가 가까우면 그 방향 화면 가장자리를 빛낸다(등 뒤 반사파 포함). */
+	void UpdateEdgeWarning(const FRing* Approaching, float Ahead);
 	/** From을 지나 플레이어 너머 경계에서 반사파를 만들 벽을 찾는다. */
 	FVector FindWall(const FVector& From, const FVector& Through) const;
 	/** Origin에서 Speed로 Release 시각에 나간 고리가 플레이어에 닿는 시각. 반사파도 같이 계산한다. */
@@ -246,6 +265,17 @@ private:
 	/** 비명이 지나가며 맵을 드러내는 빛. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
 	FLinearColor ScreamTint = FLinearColor(0.32f, 0.24f, 0.55f);
+	/** 소리의 벽 재질. 정점 색(RGB 색, A 세기)과 UV.y(아래 0 → 위 1)로 그린다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	TSoftObjectPtr<UMaterialInterface> RingWallMaterial;
+	/** 궁극기 동안 잔향 몸에 입히는 테두리 빛. 어둠 속에서도 몸짓이 보이게 한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	TSoftObjectPtr<UMaterialInterface> BodyGlowOverlay;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FLinearColor BodyGlowColor = FLinearColor(0.10f, 0.09f, 0.42f);
+	/** 고리 앞선이 물과 닿는 곳의 물보라. 플레이어 쪽 앞선 구간에만 짧게 튄다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FknightResonanceEffect SplashEffect;
 	/** 대공명 박마다 잔향 몸에서 터지는 효과. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
 	FknightResonanceEffect GrandBeatEffect;
@@ -309,6 +339,13 @@ private:
 	bool bDarknessOn = false;
 	/** 비명 뒤 포효 화면 효과를 덮어쓰는 남은 시간. 노티파이가 연 창의 세기를 최대로 올린다. */
 	float ScreamFxLeft = 0.f;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BodyGlow;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> PreviousOverlay;
+	bool bOverlaySet = false;
+	float GlowFlash = 0.f;
+	bool bEdgeWarning = false;
 	UPROPERTY(Transient)
 	TObjectPtr<USoundMix> SilenceMix;
 	bool bSilenced = false;

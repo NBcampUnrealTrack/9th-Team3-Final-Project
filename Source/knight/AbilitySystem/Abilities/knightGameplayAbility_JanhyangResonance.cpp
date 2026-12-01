@@ -26,6 +26,8 @@
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
 #include "Sound/SoundBase.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
@@ -86,6 +88,16 @@ namespace
 	constexpr float SecondStrike = 1.2f;
 	constexpr float RoarStart = SecondStrike + (StrikeLow - StrikeStart) + 1.0f;
 	constexpr float SilenceBeforeScream = .4f;
+	// Sound wall: the leading wall and two fading ripples behind it.
+	constexpr int32 WallSegments = 128;
+	constexpr float RippleOffsets[] = {0.f, 170.f, 340.f};
+	constexpr float RippleHeights[] = {1.f, .62f, .38f};
+	constexpr float RippleAlphas[] = {1.f, .42f, .2f};
+	constexpr float EdgeWarningRange = 500.f;
+	const FLinearColor OutwardWall(.55f, .28f, 1.f);
+	const FLinearColor EchoWall(.18f, .78f, 1.f);
+	const FLinearColor FastLead(1.f, .95f, 1.15f);
+	const FLinearColor ScreamWall(.8f, .55f, 1.25f);
 	constexpr float RelocateRadius = 2250.f;
 
 	// Act 1 searches with single rings and echoes, act 2 glides between three spots and adds double rings,
@@ -145,6 +157,10 @@ UknightGameplayAbility_JanhyangResonance::UknightGameplayAbility_JanhyangResonan
 	WingbeatEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicBurst.NS_Janhyang_SonicBurst"));
 	ChargeEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicBreathCharge_Resonance.NS_Janhyang_SonicBreathCharge_Resonance"));
 	ChargeEffect.Scale = 2.f;
+	SplashEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_DiveSplash.NS_Janhyang_DiveSplash"));
+	SplashEffect.Scale = .22f;
+	RingWallMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/FinalResonance/M_ResonanceRingWall.M_ResonanceRingWall"));
+	BodyGlowOverlay = FSoftObjectPath(TEXT("/Game/External/___FlameThrowerDragonBreath/_GenericSource/Material/MI/MI_Vfx_Overlay_Berserk_Purple.MI_Vfx_Overlay_Berserk_Purple"));
 	GrandBeatEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicBurst.NS_Janhyang_SonicBurst"));
 	GrandBeatEffect.Scale = 2.2f;
 	for (const TCHAR* Name : {TEXT("SC_Knight_SFX.SC_Knight_SFX"), TEXT("SC_Knight_BGM.SC_Knight_BGM"), TEXT("SC_Knight_Voice.SC_Knight_Voice")})
@@ -168,7 +184,7 @@ void UknightGameplayAbility_JanhyangResonance::OnGiveAbility(const FGameplayAbil
 	Super::OnGiveAbility(ActorInfo, Spec);
 	TArray<FSoftObjectPath> Paths;
 	for (const FknightResonanceEffect* Effect : {&WaveEffect, &OutwardWaveEffect, &EchoWaveEffect, &WallWarningEffect,
-		&WingbeatEffect, &GrandBeatEffect, &ChargeEffect, &WaveHitEffect, &ReflectEffect, &ReflectImpactEffect, &LandEffect})
+		&WingbeatEffect, &GrandBeatEffect, &SplashEffect, &ChargeEffect, &WaveHitEffect, &ReflectEffect, &ReflectImpactEffect, &LandEffect})
 	{
 		if (!Effect->System.IsNull()) Paths.AddUnique(Effect->System.ToSoftObjectPath());
 	}
@@ -176,6 +192,8 @@ void UknightGameplayAbility_JanhyangResonance::OnGiveAbility(const FGameplayAbil
 	{
 		if (!Sound->IsNull()) Paths.AddUnique(Sound->ToSoftObjectPath());
 	}
+	Paths.AddUnique(RingWallMaterial.ToSoftObjectPath());
+	Paths.AddUnique(BodyGlowOverlay.ToSoftObjectPath());
 	for (const FSoftObjectPath& Motion : {WingMotion.ToSoftObjectPath(), RoarMotion.ToSoftObjectPath(), FallMotion.ToSoftObjectPath(),
 		DoubleMotion.ToSoftObjectPath(), FastMotion.ToSoftObjectPath(), RallyMotion.ToSoftObjectPath(), GlideLeftMotion.ToSoftObjectPath(),
 		GlideRightMotion.ToSoftObjectPath()})
@@ -490,6 +508,9 @@ void UknightGameplayAbility_JanhyangResonance::ReleaseRing(int32 Index)
 	}
 	LaunchRing(Origin, FindWall(Origin, At), Origin, Speed, Echo, false, bEcho);
 	Rings.Last().EchoDelay = EchoDelay;
+	// The fast cry has a white front; the double's second stroke rings brighter.
+	StyleRing(Rings.Last(), Pulse.Kind == EPulse::Fast, Pulse.Kind == EPulse::Double && Index == 1);
+	GlowFlash = 1.f;
 	++ReleaseIndex;
 	SinceRelease = 0.f;
 	if (bLast) SetStage(EknightResonanceStage::Outward);
@@ -519,15 +540,9 @@ void UknightGameplayAbility_JanhyangResonance::LaunchRing(const FVector& Origin,
 	}
 	const FVector GroundOrigin = GroundAt(Origin);
 	PlaySound((bEcho ? EchoSound : WaveSound).Get(), GroundOrigin);
-	Ring.Effect = SpawnEffect(bEcho ? EchoWaveEffect : OutwardWaveEffect, GroundOrigin + WaveSurfaceLift);
-	if (!Ring.Effect.IsValid())
-	{
-		Ring.Effect = SpawnEffect(WaveEffect, GroundOrigin);
-	}
-	else if (bEcho)
-	{
-		Ring.Effect->SetVariableLinearColor(WaveDirectionParameter, SurfaceDirection((Source - Wall).GetSafeNormal2D()));
-	}
+	// A standing wall of sound replaces the old floor surface (which also drew echoes near the center, not at the wall).
+	StyleRing(Ring, false, false);
+	UpdateRingWall(Ring);
 	WaveOrigin = Origin;
 	WallPoint = Wall;
 	WaveRadius = 0.f;
@@ -577,6 +592,8 @@ bool UknightGameplayAbility_JanhyangResonance::UpdateRing(FRing& Ring, float Del
 		if (FMath::Min(Offset, Previous) <= Width && FMath::Max(Offset, Previous) >= -Width)
 		{
 			Ring.Contacts.Add(Player);
+			// A short jolt as the wall passes through, hit or not.
+			ShakeAll(.3f);
 			const EknightHitOutcome Outcome = HitPlayer(*Player, false, Ring.Origin);
 			if (Outcome == EknightHitOutcome::Hit || Outcome == EknightHitOutcome::Guarded)
 			{
@@ -585,11 +602,31 @@ bool UknightGameplayAbility_JanhyangResonance::UpdateRing(FRing& Ring, float Del
 			}
 		}
 	}
-	if (UNiagaraComponent* const Effect = Ring.Effect.Get())
+	UpdateRingWall(Ring);
+	Ring.SplashIn -= Delta;
+	const APawn* const Viewer = Target();
+	if (Ring.SplashIn <= 0.f && Viewer && !Ring.bHarmless && Ring.Radius > 200.f && Ring.Radius < Ring.Reach - 300.f)
 	{
-		Effect->SetVariableFloat(WaveRadiusParameter, Ring.Radius * WaveRadiusParameterScale);
+		// Water thrown up along the stretch of the front that faces the player: where it is seen, not all the way round.
+		Ring.SplashIn = .12f;
+		const FVector Toward = (Viewer->GetActorLocation() - Ring.Origin).GetSafeNormal2D();
+		const float Base = FMath::Atan2(Toward.Y, Toward.X);
+		for (const float Offset : {-18.f, 0.f, 18.f})
+		{
+			const float Angle = Base + FMath::DegreesToRadians(Offset + FMath::FRandRange(-6.f, 6.f));
+			const FVector Out(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
+			const FVector At = GroundAt(Ring.Origin) + Out * Ring.Radius;
+			// Near the player the spray would hang in front of the camera and wash the screen out; the wall itself reads there.
+			if (FVector::Dist2D(At, Viewer->GetActorLocation()) < 1000.f) continue;
+			if (UNiagaraSystem* const System = SplashEffect.System.Get())
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, Out.Rotation(), FVector(SplashEffect.Scale), true, true,
+					ENCPoolMethod::AutoRelease);
+			}
+		}
 	}
 	if (Ring.Radius < Ring.Reach) return true;
+	if (UProceduralMeshComponent* const Wall = Ring.Wall3D.Get()) Wall->DestroyComponent();
 	ReleaseWaveEffect(Ring.Effect);
 	if (Ring.bSpawnsEcho)
 	{
@@ -635,7 +672,11 @@ void UknightGameplayAbility_JanhyangResonance::UpdateWallCues(float Delta)
 
 void UknightGameplayAbility_JanhyangResonance::ClearRings()
 {
-	for (FRing& Ring : Rings) ReleaseWaveEffect(Ring.Effect);
+	for (FRing& Ring : Rings)
+	{
+		ReleaseWaveEffect(Ring.Effect);
+		if (UProceduralMeshComponent* const Wall = Ring.Wall3D.Get()) Wall->DestroyComponent();
+	}
 	for (FWallCue& Cue : WallCues) ReleaseWaveEffect(Cue.Effect);
 	Rings.Reset();
 	WallCues.Reset();
@@ -671,7 +712,157 @@ void UknightGameplayAbility_JanhyangResonance::LaunchHarmlessRing(const FVector&
 	Ring.Reach = Reach;
 	Ring.bHarmless = true;
 	Ring.bScream = bScream;
-	Ring.Effect = SpawnEffect(OutwardWaveEffect, GroundAt(Origin) + WaveSurfaceLift);
+	StyleRing(Ring, false, false);
+	UpdateRingWall(Ring);
+}
+
+void UknightGameplayAbility_JanhyangResonance::StyleRing(FRing& Ring, bool bFast, bool bBright) const
+{
+	if (Ring.bScream)
+	{
+		Ring.LeadColor = Ring.TrailColor = ScreamWall * 1.4f;
+		Ring.Height = 450.f;
+		return;
+	}
+	const FLinearColor Base = Ring.bEcho ? EchoWall : OutwardWall;
+	Ring.TrailColor = Base;
+	Ring.LeadColor = bFast ? FastLead : Base * (bBright ? 1.6f : 1.f);
+	Ring.Height = Ring.bHarmless ? 120.f : 200.f;
+	if (Ring.bHarmless) Ring.LeadColor = Ring.TrailColor = Base * .7f;
+}
+
+void UknightGameplayAbility_JanhyangResonance::UpdateRingWall(FRing& Ring)
+{
+	UProceduralMeshComponent* Mesh = Ring.Wall3D.Get();
+	const bool bCreate = !Mesh;
+	if (bCreate)
+	{
+		if (!Boss.IsValid()) return;
+		Mesh = NewObject<UProceduralMeshComponent>(Boss.Get(), NAME_None, RF_Transient);
+		Mesh->SetUsingAbsoluteLocation(true);
+		Mesh->SetUsingAbsoluteRotation(true);
+		Mesh->SetUsingAbsoluteScale(true);
+		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Mesh->SetCastShadow(false);
+		Mesh->RegisterComponent();
+		Mesh->SetWorldLocationAndRotation(GroundAt(Ring.Origin) + FVector(0.f, 0.f, 5.f), FRotator::ZeroRotator);
+		Mesh->SetMaterial(0, RingWallMaterial.LoadSynchronous());
+		Ring.Wall3D = Mesh;
+	}
+	// Fade in over the first few meters and out before the ring ends.
+	const float Fade = FMath::Clamp(Ring.Radius / 300.f, 0.f, 1.f) * FMath::Clamp((Ring.Reach - Ring.Radius) / 700.f, 0.f, 1.f);
+	TArray<FVector> Vertices;
+	TArray<int32> Triangles;
+	TArray<FVector> Normals;
+	TArray<FVector2D> UV;
+	TArray<FLinearColor> Colors;
+	TArray<FProcMeshTangent> Tangents;
+	const int32 Count = UE_ARRAY_COUNT(RippleOffsets) * (WallSegments + 1) * 2;
+	Vertices.Reserve(Count);
+	Normals.Reserve(Count);
+	UV.Reserve(Count);
+	Colors.Reserve(Count);
+	Tangents.Reserve(Count);
+	for (int32 Layer = 0; Layer < UE_ARRAY_COUNT(RippleOffsets); ++Layer)
+	{
+		const float Radius = FMath::Max(Ring.Radius - RippleOffsets[Layer], 1.f);
+		const float Alpha = Ring.Radius > RippleOffsets[Layer] ? RippleAlphas[Layer] * Fade : 0.f;
+		const float Top = Ring.Height * RippleHeights[Layer];
+		const FLinearColor Color = Layer == 0 ? Ring.LeadColor : Ring.TrailColor;
+		const int32 First = Vertices.Num();
+		for (int32 Segment = 0; Segment <= WallSegments; ++Segment)
+		{
+			const float Angle = 2.f * PI * Segment / WallSegments;
+			const FVector Out(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
+			for (int32 Row = 0; Row < 2; ++Row)
+			{
+				Vertices.Add(Out * Radius + FVector(0.f, 0.f, Row * Top));
+				Normals.Add(Out);
+				UV.Add(FVector2D(float(Segment) / WallSegments, Row));
+				Colors.Add(FLinearColor(Color.R, Color.G, Color.B, Alpha));
+				Tangents.Add(FProcMeshTangent(FVector(-Out.Y, Out.X, 0.f), false));
+			}
+			if (bCreate && Segment < WallSegments)
+			{
+				const int32 A = First + Segment * 2;
+				Triangles.Append({A, A + 1, A + 2, A + 1, A + 3, A + 2});
+			}
+		}
+	}
+	if (bCreate)
+	{
+		Mesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UV, Colors, Tangents, false);
+	}
+	else
+	{
+		Mesh->UpdateMeshSection_LinearColor(0, Vertices, Normals, UV, Colors, Tangents);
+	}
+}
+
+void UknightGameplayAbility_JanhyangResonance::UpdateBodyGlow(float Delta)
+{
+	USkeletalMeshComponent* const Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr;
+	if (!Mesh) return;
+	if (!bOverlaySet)
+	{
+		UMaterialInterface* const Overlay = BodyGlowOverlay.LoadSynchronous();
+		if (!Overlay) return;
+		PreviousOverlay = Mesh->GetOverlayMaterial();
+		BodyGlow = UMaterialInstanceDynamic::Create(Overlay, this);
+		BodyGlow->SetVectorParameterValue(TEXT("ColorGlowRim(RF)"), BodyGlowColor);
+		Mesh->SetOverlayMaterial(BodyGlow);
+		bOverlaySet = true;
+	}
+	// A faint rim all the time; it fills up through each windup and bursts on the release.
+	float Fill = 0.f;
+	if (Stage == EknightResonanceStage::Wingbeat && ReleaseIndex == 0 && WaveNumber > 0)
+	{
+		const FResonancePulse& Pulse = Pulses[WaveNumber - 1];
+		Fill = FMath::Square(FMath::Clamp(StageTime * Pulse.WindupRate / FirstImpact(Pulse.Kind), 0.f, 1.f));
+	}
+	else if (Stage == EknightResonanceStage::GrandResonance)
+	{
+		Fill = FMath::Clamp(StageTime / (RoarStart + RoarImpact), 0.f, 1.f);
+	}
+	GlowFlash = FMath::Max(GlowFlash - Delta * 3.f, 0.f);
+	const float Glow = FMath::Max(Fill * .75f, GlowFlash);
+	BodyGlow->SetScalarParameterValue(TEXT("RimBoost(RF)"), FMath::Lerp(260.f, 2000.f, Glow));
+	BodyGlow->SetScalarParameterValue(TEXT("_VfxMix"), FMath::Lerp(.55f, 1.f, Glow));
+}
+
+void UknightGameplayAbility_JanhyangResonance::RestoreBodyGlow()
+{
+	if (!bOverlaySet) return;
+	if (USkeletalMeshComponent* const Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr) Mesh->SetOverlayMaterial(PreviousOverlay);
+	PreviousOverlay = nullptr;
+	BodyGlow = nullptr;
+	bOverlaySet = false;
+}
+
+void UknightGameplayAbility_JanhyangResonance::UpdateEdgeWarning(const FRing* Approaching, float Ahead)
+{
+	const APawn* Player = Target();
+	const auto* PC = Player ? Cast<APlayerController>(Player->GetController()) : nullptr;
+	UPrimitiveComponent* const Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr;
+	if (!Player || !PC || !Mesh) return;
+	FVector Location = Player->GetActorLocation();
+	float Strength = 0.f;
+	float Rear = 0.f;
+	if (Approaching && !Approaching->bHarmless && Ahead > 0.f && Ahead < EdgeWarningRange)
+	{
+		// The nearest point of the ring front, so the glow sits on the side the ring comes from.
+		const FVector Toward = (Approaching->Origin - Location).GetSafeNormal2D();
+		Location += Toward * Ahead;
+		Strength = 1.f - Ahead / EdgeWarningRange;
+		const FVector Forward = PC->PlayerCameraManager ? PC->PlayerCameraManager->GetCameraRotation().Vector().GetSafeNormal2D() : Player->GetActorForwardVector();
+		Rear = FVector::DotProduct(Forward, Toward) < -.2f ? Strength : 0.f;
+	}
+	if (Strength <= 0.f && !bEdgeWarning) return;
+	bEdgeWarning = Strength > 0.f;
+	AknightPlayerCameraManager::ForEachLocalCamera(Boss.Get(), [&](AknightPlayerCameraManager& Camera)
+	{
+		Camera.SetDarknessWarning(Mesh, Location, Strength, Rear);
+	});
 }
 
 void UknightGameplayAbility_JanhyangResonance::GrandBeat(int32 Beat)
@@ -790,6 +981,7 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 		});
 	}
 	if (Stage != EknightResonanceStage::Ascend && Stage != EknightResonanceStage::Fall) FaceTarget(Delta);
+	UpdateBodyGlow(Delta);
 	switch (Stage)
 	{
 	case EknightResonanceStage::Ascend:
@@ -962,6 +1154,7 @@ void UknightGameplayAbility_JanhyangResonance::UpdateEcho()
 			Focus = &Ring;
 		}
 	}
+	UpdateEdgeWarning(Focus, Nearest);
 	if (!Focus && !Rings.IsEmpty()) Focus = &Rings.Last();
 	FVector Origin = GroundAt(WaveOrigin);
 	float Radius = 0.f;
@@ -1056,9 +1249,11 @@ void UknightGameplayAbility_JanhyangResonance::ReleaseWaveEffect(TWeakObjectPtr<
 
 void UknightGameplayAbility_JanhyangResonance::StopPresentation()
 {
+	UpdateEdgeWarning(nullptr, 0.f);
 	SetDarkness(false);
 	ClearRings();
 	EndSilence();
+	RestoreBodyGlow();
 	ScreamFxLeft = 0.f;
 	// 바닥에 내려앉아 정상으로 끝나면 남은 효과·소리는 끝까지 둔다. 그 밖에(레이드 실패, 보스 제거) 끊기면 모두 끈다.
 	const bool bFinished = Stage == EknightResonanceStage::Fall && bLanded;
