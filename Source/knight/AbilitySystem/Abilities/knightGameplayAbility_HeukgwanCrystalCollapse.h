@@ -11,6 +11,8 @@ class UknightGameplayAbility_MonsterRockThrow;
 class UAudioComponent;
 class UDecalComponent;
 class UMaterialInstanceDynamic;
+class UPostProcessComponent;
+class UProceduralMeshComponent;
 class UNiagaraComponent;
 class USoundClass;
 class USoundMix;
@@ -177,9 +179,10 @@ private:
 		FVector Velocity = FVector::ZeroVector;
 		float Age = 0.f;
 		float Formation = 0.f;
-		float BrakeAlpha = .5f;
-		float RushStartAlpha = .5f;
-		float RushTime = .3f;
+		/** 플레이어에서 멈춤 지점 쪽 방향. 멈춤 지점은 플레이어를 따라 움직인다. */
+		FVector HoldDirection = FVector::UpVector;
+		/** 돌진을 시작한 위치. */
+		FVector RushFrom = FVector::ZeroVector;
 		int32 Number = 0;
 		int32 MarkerId = 0;
 	};
@@ -197,6 +200,16 @@ private:
 	void ClearSpears();
 	bool HasSpearsLeft() const { return !Spears.IsEmpty() || SpearsToLaunch > 0; }
 	void UpdateSpearPath(FCollapseSpear& Shot) const;
+	/** 돌진 직전 패링 신호: 창끝 섬광과 높은 결정음. */
+	void FlashSpear(const FCollapseSpear& Shot);
+	/** 창 뱉기 동작 동안 화면을 잠깐 조이는 포스트 프로세스(색 번짐·비네트·채도). 발사 순간 최고, 0.4초에 걸쳐 풀린다. */
+	void StartSpearPulse(float Rise);
+	void UpdateSpearPulse(float Delta);
+	void StopSpearPulse();
+	UPROPERTY(Transient)
+	TObjectPtr<UPostProcessComponent> SpearPulse;
+	float SpearPulseAge = -1.f;
+	float SpearPulseRise = .6f;
 	void PoseSpearTip(const FCollapseSpear& Shot, const FVector& Direction, float Growth) const;
 	static FVector SpearPoint(const FCollapseSpear& Shot, float Alpha);
 	void ShatterSpear(const FVector& At, const FVector& Direction);
@@ -265,22 +278,57 @@ private:
 	{
 		FVector At = FVector::ZeroVector;
 		float Age = 0.f;
+		float Radius = 260.f;
 		TWeakObjectPtr<UNiagaraComponent> Effect;
 	};
 	void LeaveGroundFire(float FromAngle, float ToAngle);
 	void UpdateGroundFire(float Delta);
 	void ClearGroundFire();
 	TArray<FGroundFire> GroundFires;
+	/** 숨 들이쉬는 동안 불이 지나갈 바닥 길: 시작 방향의 선, 이어서 쓸 방향으로 번지는 부채꼴. */
+	void ShowBreathPath();
+	void ClearBreathPath(float FadeSeconds);
+	TArray<TWeakObjectPtr<UDecalComponent>> BreathPathDecals;
+	/** 불이 쓸고 간 바닥에 남는 그을린 균열(피해 없음). 몇 초 뒤 사라진다. */
+	void LeaveScorch(float Yaw, float Reach);
+	void ClearScorch();
+	TArray<TWeakObjectPtr<UDecalComponent>> ScorchDecals;
+	float LastScorchYaw = 1000.f;
+	/** 그을린 균열 데칼. 넓은 불 위에 둥근 자국이 줄지어 찍혀 보여 꺼 둔다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	bool bLeaveScorch = false;
+	/** 브레스 경고 마커(보스 머리). 화면 밖이면 HUD가 가장자리에 방향을 그린다. */
+	int32 BreathWarningId = 0;
+	void StopBreathWarning();
+	/** 엄폐가 불을 막았을 때와 맞았을 때의 플레이어 쪽 반응. */
+	void FeelCoverBlock(const AknightMonsterCrystal& Rock, const APawn& Hero);
+	void FeelBreathHit(const APawn& Hero);
+	TSet<TWeakObjectPtr<const APawn>> CoverFelt;
+	float CoverFeltCooldown = 0.f;
+	float BurnEdgeLeft = 0.f;
 	float GroundFireCooldown = 0.f;
 	float LastFireAngle = 0.f;
 	float CurrentSweepSeconds = 2.f;
 	bool bReturnSweep = false;
 
-	// ---- 3막: 결정 가시 고리, 엄폐물 보장 ----
+	// ---- 3막: 바위 솟음 파도, 엄폐물 보장 ----
+	/** 파도 앞선에서 솟았다가 부서지며 가라앉는 바위 조각 하나. */
 	struct FSpike
 	{
 		TWeakObjectPtr<UStaticMeshComponent> Mesh;
 		float Age = 0.f;
+		FVector Base = FVector::ZeroVector;
+		FVector Axis = FVector::UpVector;
+		/** 앞선을 따라 도는 축. 무너질 때 이 축으로 안쪽(지나온 쪽)으로 넘어간다. */
+		FVector Tangent = FVector::RightVector;
+		FQuat Rotation = FQuat::Identity;
+		FVector LocalCenter = FVector::ZeroVector;
+		float Scale = 1.f;
+		float Height = 100.f;
+		float Hold = .15f;
+		/** 링 중심에서 이 바위 방향과, 솟은 반지름. 바위는 앞선을 따라 밀려 나간다. */
+		FVector Direction = FVector::ForwardVector;
+		float SpawnRadius = 0.f;
 	};
 	struct FSpikeRing
 	{
@@ -291,12 +339,66 @@ private:
 		float SpawnedRadius = 0.f;
 		bool bHit = false;
 		TArray<FSpike> Spikes;
+		/** 앞선을 그리는 낮은 빛 고리(절차 메시). */
+		TWeakObjectPtr<UProceduralMeshComponent> Wall;
 	};
+	void UpdateShockWall(FSpikeRing& Ring) const;
 	void StartSpikeRing(float Speed);
 	void UpdateSpikeRings(float Delta);
 	void ClearSpikeRings();
 	void EnsureCover(int32 MinimumPillars);
 	TArray<FSpikeRing> SpikeRings;
+	/** 파도 바위 조각 메시(흑관 엄폐 바위를 부순 조각). 무작위로 고른다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TArray<TSoftObjectPtr<UStaticMesh>> RockWaveMeshes;
+	/** 파도 앞선 바닥에서 피어오르는 먼지와 튀는 잔파편, 앞선보다 먼저 달려가는 먼지 줄 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	FknightCollapseEffect RockWaveDustEffect;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	FknightCollapseEffect RockWaveDebrisEffect;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> RockPool;
+
+	// ---- 폭풍: 궁극기 동안 경기장에 몰아치는 바람 먼지와 날리는 돌조각, 막이 갈수록 세진다 ----
+	/** 레벨에 놓지 않고 궁극기가 불러오는 모래폭풍(안개는 건드리지 않고 먼지만 쓴다) */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Storm")
+	TSoftClassPtr<AActor> StormClass;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Storm")
+	TSoftObjectPtr<USoundBase> StormSound;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Storm")
+	FLinearColor StormDustTint = FLinearColor(.5f, .44f, .55f);
+	/** 동시에 날리는 돌조각 최대 수(가장 센 바람 기준) */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Storm")
+	int32 MaxPebbles = 40;
+	struct FPebble
+	{
+		TWeakObjectPtr<UStaticMeshComponent> Mesh;
+		FVector Position = FVector::ZeroVector;
+		FVector Velocity = FVector::ZeroVector;
+		FVector SpinAxis = FVector::UpVector;
+		float Spin = 0.f;
+		float Angle = 0.f;
+		float Age = 0.f;
+		float Life = 2.f;
+	};
+	void BeginStorm();
+	void UpdateStorm(float Delta);
+	void EndStorm();
+	float StormTarget() const;
+	void LaunchPebble(FPebble& Pebble, const FVector& Around, const FVector& Wind);
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> Storm;
+	TWeakObjectPtr<UAudioComponent> StormAudio;
+	TArray<FPebble> Pebbles;
+	float StormLevel = 0.f;
+	float StormApplied = -1.f;
+	float WindYaw = 0.f;
+	/** 어두운 화면에서도 파도 바위가 읽히도록 덧씌우는 보라 테두리 빛 */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> RockWaveGlow;
+	UStaticMeshComponent* AcquireRock(UStaticMesh* Mesh);
+	void ReleaseRock(UStaticMeshComponent* Rock);
+	void SpawnLoose(const FknightCollapseEffect& Effect, const FVector& At, float Scale) const;
 
 	// ---- 분위기: 해·하늘빛·안개를 단계에 맞춰 어둡고 검붉게, 폭발 뒤 천천히 원래대로 ----
 	struct FMoodLight
@@ -329,12 +431,27 @@ private:
 	/** 궁극기 동안 몸에 덧씌우는 보라 테두리 빛. 어두운 화면에서도 실루엣이 보이게 한다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	TSoftObjectPtr<UMaterialInterface> BodyGlowOverlay;
+	/** 테두리 빛 세기(원본 재질 1). 높이면 몸 전체가 보라로 물든다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects", meta=(ClampMin="0", ClampMax="1"))
+	float BodyGlowMix = .3f;
+	/** 테두리 빛이 가장자리로 모이는 정도(원본 875). 낮을수록 얇고 흐리다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	float BodyGlowRimBoost = 250.f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	FLinearColor BodyGlowColor = FLinearColor(.09f, .004f, .11f);
 	/** 붕괴: 쓰러진 몸을 덮는 결정 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	TSoftObjectPtr<UMaterialInterface> CrystallizeOverlay;
 	/** 결정 가시 고리의 가시 재질 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	TSoftObjectPtr<UMaterialInterface> SpikeMaterial;
+	/** 바위 파도 앞선의 빛 고리 재질(정점 색 = 색·투명도, V = 높이) */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UMaterialInterface> ShockWallMaterial;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	FLinearColor ShockLeadColor = FLinearColor(.9f, .4f, 1.5f);
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	FLinearColor ShockTrailColor = FLinearColor(.35f, .12f, .6f);
 	/** 1차 과부하 내려찍기: 바닥 균열과 충격파 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect SlamGroundEffect;
@@ -458,6 +575,15 @@ private:
 	/** 압박 회차 쓸기가 지나간 바닥에 약 4초 남는 불 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect GroundFireEffect;
+	/** 브레스가 지나갈 바닥 길 예고 데칼 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UMaterialInterface> BreathPathDecal;
+	/** 시작 방향 선 뒤에 쓸 방향으로 번지는 부채꼴 예고. 바닥에 점선 원처럼 보여 꺼 둔다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	bool bShowBreathFan = false;
+	/** 엄폐 기둥이 불을 막을 때 기둥 앞에서 양옆으로 갈라져 튀는 불 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	FknightCollapseEffect CoverSplashEffect;
 	/** 결정 창 예고: 가슴에서 모임 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect SpearWarningEffect;
@@ -475,6 +601,9 @@ private:
 	/** 패링으로 튕겨 낸 순간 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect SpearReflectEffect;
+	/** 돌진 직전 창끝의 붉고 흰 섬광(패링 신호). 경고 섬광과 함께 터진다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	FknightCollapseEffect SpearFlashEffect;
 	/** 과부하 예고: 가슴에 모임 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect BlastChargeEffect;
@@ -522,6 +651,9 @@ private:
 	TSoftObjectPtr<USoundBase> BreathSound;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
 	TSoftObjectPtr<USoundBase> PillarCrackSound;
+	/** 순간이동 도착 포효. 어디로 왔는지 소리로 알린다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
+	TSoftObjectPtr<USoundBase> BlinkRoarSound;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
 	TSoftObjectPtr<USoundBase> PillarBreakSound;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
