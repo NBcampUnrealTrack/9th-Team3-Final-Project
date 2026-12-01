@@ -5,7 +5,9 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
+#include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterCrystal.h"
+#include "Monster/knightMonsterDefinition.h"
 #include "Monster/knightMonsterHoverComponent.h"
 #include "CollisionQueryParams.h"
 #include "DrawDebugHelpers.h"
@@ -121,11 +123,14 @@ void FAnimNode_knightWingClearance::FindObstacles(const USkeletalMeshComponent& 
 	// 기믹 바위(AknightMonsterCrystal)의 메시는 Destructible이다.
 	Objects.AddObjectTypesToQuery(ECC_Destructible);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightWingClearance), false, &Character);
+	const auto* const Monster = Cast<AknightMonsterCharacterBase>(&Character);
+	const UknightMonsterDefinition* const Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
+	const bool bAvoid = bAvoidObstacles && (!Definition || Definition->bWingAvoidObstacles);
 
 	for (FknightWingClearanceWing& Wing : Wings)
 	{
 		Wing.ObstaclesCS.Reset();
-		if (!bAvoidObstacles || !World || Wing.RawTipsCS.IsEmpty())
+		if (!bAvoid || !World || Wing.RawTipsCS.IsEmpty())
 		{
 			Wing.ObstaclesWorld.Reset();
 			continue;

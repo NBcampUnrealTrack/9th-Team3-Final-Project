@@ -810,6 +810,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	FknightMonsterDownRagdoll DownRagdoll;
 
+	/**
+	 * 날개 끝이 벽·바위에 닿으면 애님 블루프린트의 WingClearance 노드가 날개를 접거나 들어 비킨다.
+	 * 큰 날개가 바위 옆에서 이상한 방향으로 뒤틀려 보이면 끈다(바닥 들기와 꼬리 보정은 그대로).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
+	bool bWingAvoidObstacles = true;
+
 	/** 살아 있는 동안 몸에 붙여 계속 트는 소리(몸 열기, 그르렁). 죽으면 잦아든다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	TArray<FknightMonsterLoopSound> LoopSounds;
