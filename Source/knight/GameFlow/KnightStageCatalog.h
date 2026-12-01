@@ -69,6 +69,9 @@ class KNIGHT_API UKnightStageCatalog : public UDataAsset
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITORONLY_DATA
+	virtual void Serialize(FArchive& Ar) override;
+#endif
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Stage")
 	TArray<FKnightStageDefinition> Stages;
 };

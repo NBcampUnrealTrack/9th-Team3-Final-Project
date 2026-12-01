@@ -47,6 +47,10 @@ class KNIGHT_API UknightCraftRecipeDefinition : public UPrimaryDataAsset
 {
 	GENERATED_BODY()
 public:
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Craft")
 	TObjectPtr<const UknightPartItemDefinition> Result;
 

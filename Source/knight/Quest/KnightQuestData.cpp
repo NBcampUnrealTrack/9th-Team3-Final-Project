@@ -11,10 +11,13 @@
 #include "knightItemDefinition.h"
 #include "Item/knightItemDefinitions.h"
 #include "System/knightGameplayTags.h"
+#if WITH_EDITOR
+#include "Misc/DataValidation.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "KnightQuestData"
 
-bool UKnightQuestDefinition::HasValidConfiguration(FText& OutReason) const
+bool UKnightQuestDefinition::HasValidConfiguration(FText& OutReason, FString* ValidationDetail) const
 {
 	if (Objective == EKnightQuestObjective::Tutorial)
 	{
@@ -46,6 +49,7 @@ bool UKnightQuestDefinition::HasValidConfiguration(FText& OutReason) const
 				|| !Socket->GetPrimaryAssetId().IsValid() || SocketIds.Contains(Socket->GetPrimaryAssetId()))
 			{
 				OutReason = LOCTEXT("InvalidHardSocket", "어려움 보상 소켓은 서로 달라야 합니다.");
+				if (ValidationDetail) *ValidationDetail = FString::Printf(TEXT("%s.HardSocketRewardPool[%d] = %s (invalid socket or repeated item ID)"), *GetPathName(), SocketIds.Num(), *GetPathNameSafe(Socket));
 				return false;
 			}
 			SocketIds.Add(Socket->GetPrimaryAssetId());
@@ -53,12 +57,14 @@ bool UKnightQuestDefinition::HasValidConfiguration(FText& OutReason) const
 		if (SocketIds.Num() != 2)
 		{
 			OutReason = LOCTEXT("InvalidHardSocketCount", "어려움 소켓 보상을 정확히 2종 지정하세요.");
+			if (ValidationDetail) *ValidationDetail = FString::Printf(TEXT("%s.HardSocketRewardPool.Num = %d (expected 2 distinct sockets, one equal-weight draw per clear)"), *GetPathName(), SocketIds.Num());
 			return false;
 		}
 	}
 	else if (!HardSocketRewardPool.IsEmpty())
 	{
 		OutReason = LOCTEXT("NormalSocketPool", "일반 퀘스트에는 어려움 소켓 보상을 지정할 수 없습니다.");
+		if (ValidationDetail) *ValidationDetail = FString::Printf(TEXT("%s.HardSocketRewardPool.Num = %d (expected 0 for normal difficulty)"), *GetPathName(), HardSocketRewardPool.Num());
 		return false;
 	}
 	if (MoneyReward < 0 || FirstBossSocketSlots < 0 || ClearRewards.IsEmpty())
@@ -89,6 +95,7 @@ bool UKnightQuestDefinition::HasValidConfiguration(FText& OutReason) const
 		if (!ValidReward(Reward, false))
 		{
 			OutReason = LOCTEXT("BadClearReward", "일반 클리어 보상의 아이템, 수량 또는 확률이 올바르지 않습니다.");
+			if (ValidationDetail) *ValidationDetail = FString::Printf(TEXT("%s.ClearRewards[%d]: Item=%s Chance=%g MinCount=%d MaxCount=%d RequiredBrokenPart=%s"), *GetPathName(), int32(&Reward - ClearRewards.GetData()), *GetPathNameSafe(Reward.Item), Reward.Chance, Reward.MinCount, Reward.MaxCount, *Reward.RequiredBrokenPart.ToString());
 			return false;
 		}
 	}
@@ -97,6 +104,7 @@ bool UKnightQuestDefinition::HasValidConfiguration(FText& OutReason) const
 		if (!ValidReward(Entry.Reward, true))
 		{
 			OutReason = LOCTEXT("BadPartReward", "부위 파괴 보상의 태그, 아이템, 수량 또는 확률이 올바르지 않습니다.");
+			if (ValidationDetail) *ValidationDetail = FString::Printf(TEXT("%s.PartBreakRewards[%d]: Item=%s Chance=%g MinCount=%d MaxCount=%d RequiredBrokenPart=%s"), *GetPathName(), int32(&Entry - PartBreakRewards.GetData()), *GetPathNameSafe(Entry.Reward.Item), Entry.Reward.Chance, Entry.Reward.MinCount, Entry.Reward.MaxCount, *Entry.Reward.RequiredBrokenPart.ToString());
 			return false;
 		}
 	}
@@ -240,18 +248,19 @@ bool UKnightQuestCatalog::CanSelectQuest(FName QuestId, UGameInstance* GameInsta
 	return Flow->CanLaunchStage(Quest->StageId, OutReason);
 }
 
-bool UKnightQuestCatalog::HasValidHardSocketPools(FText& OutReason) const
+bool UKnightQuestCatalog::HasValidHardSocketPools(FText& OutReason, FString* ValidationDetail) const
 {
 	TSet<FPrimaryAssetId> Seen;
 	for (const UKnightQuestDefinition* Quest : Quests)
 	{
 		if (!Quest || !Quest->bContentEnabled || Quest->Difficulty != EKnightQuestDifficulty::Hard) continue;
-		if (!Quest->HasValidConfiguration(OutReason)) return false;
+		if (!Quest->HasValidConfiguration(OutReason, ValidationDetail)) return false;
 		for (const UknightSocketItemDefinition* Socket : Quest->HardSocketRewardPool)
 		{
 			if (Seen.Contains(Socket->GetPrimaryAssetId()))
 			{
 				OutReason = LOCTEXT("RepeatedHardSocket", "어려움 퀘스트 사이에 소켓 보상 배정이 중복됐습니다.");
+				if (ValidationDetail) *ValidationDetail = FString::Printf(TEXT("%s.HardSocketRewardPool = %s (already assigned to another hard quest in %s)"), *Quest->GetPathName(), *Socket->GetPathName(), *GetPathName());
 				return false;
 			}
 			Seen.Add(Socket->GetPrimaryAssetId());
@@ -260,6 +269,32 @@ bool UKnightQuestCatalog::HasValidHardSocketPools(FText& OutReason) const
 	OutReason = FText::GetEmpty();
 	return true;
 }
+
+#if WITH_EDITOR
+EDataValidationResult UKnightQuestDefinition::IsDataValid(FDataValidationContext& Context) const
+{
+	FText Reason;
+	FString Detail;
+	if (bContentEnabled && !bMapExplorationOnly && !HasValidConfiguration(Reason, &Detail))
+	{
+		Context.AddError(Detail.IsEmpty() ? FText::FromString(GetPathName() + TEXT(": ") + Reason.ToString()) : FText::FromString(Detail));
+		return EDataValidationResult::Invalid;
+	}
+	return CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+}
+
+EDataValidationResult UKnightQuestCatalog::IsDataValid(FDataValidationContext& Context) const
+{
+	FText Reason;
+	FString Detail;
+	if (!HasValidHardSocketPools(Reason, &Detail))
+	{
+		Context.AddError(Detail.IsEmpty() ? FText::FromString(GetPathName() + TEXT(": ") + Reason.ToString()) : FText::FromString(Detail));
+		return EDataValidationResult::Invalid;
+	}
+	return CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+}
+#endif
 
 const UKnightQuestCatalog* UKnightQuestSettings::LoadCatalog()
 {

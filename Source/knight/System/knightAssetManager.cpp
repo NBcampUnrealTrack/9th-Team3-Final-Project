@@ -17,12 +17,15 @@ UknightAssetManager& UknightAssetManager::Get()
 	return *NewObject<UknightAssetManager>();
 }
 
-TSharedPtr<FStreamableHandle> UknightAssetManager::LoadRaidDefinitionAsync(
-	const TSoftObjectPtr<UknightRaidDefinition>& Definition, FStreamableDelegate Completion)
+TSharedPtr<FStreamableHandle> UknightAssetManager::LoadRaidForTravelAsync(
+	const TSoftObjectPtr<UknightRaidDefinition>& Definition, const TSoftObjectPtr<UWorld>& Map,
+	FStreamableDelegate Completion)
 {
 	if (Definition.IsNull()) return nullptr;
+	TArray<FSoftObjectPath> Assets {Definition.ToSoftObjectPath()};
+	if (!Map.IsNull()) Assets.Add(Map.ToSoftObjectPath());
 	return UAssetManager::GetStreamableManager().RequestAsyncLoad(
-		Definition.ToSoftObjectPath(), MoveTemp(Completion));
+		MoveTemp(Assets), MoveTemp(Completion), FStreamableManager::AsyncLoadHighPriority);
 }
 
 void UknightAssetManager::StartInitialLoading()

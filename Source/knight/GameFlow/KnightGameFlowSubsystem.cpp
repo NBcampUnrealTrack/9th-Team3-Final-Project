@@ -1,4 +1,5 @@
 #include "KnightGameFlowSubsystem.h"
+#include "LoadingProcessTask.h"
 #include "Quest/KnightProgressionIds.h"
 
 #include "KnightFlowSettings.h"
@@ -475,8 +476,14 @@ bool UKnightGameFlowSubsystem::RequestStartStageInternal(FName StageId, const UK
 	PendingStageId = StageId;
 	PendingRaidDefinitionPath = Stage.RaidDefinition.ToSoftObjectPath();
 	SetTravelPending(true);
-	PendingLoadHandle = UknightAssetManager::LoadRaidDefinitionAsync(
-		Stage.RaidDefinition, FStreamableDelegate::CreateUObject(this, &ThisClass::HandleRaidDefinitionLoaded));
+	const bool bBossRaid = Quest && Quest->Objective == EKnightQuestObjective::DefeatBoss;
+	if (bBossRaid)
+	{
+		RaidLoadingScreen = ULoadingProcessTask::CreateLoadingScreenProcessTask(World, TEXT("Streaming selected raid map"));
+	}
+	PendingLoadHandle = UknightAssetManager::LoadRaidForTravelAsync(
+		Stage.RaidDefinition, bBossRaid ? Stage.GameplayMap : TSoftObjectPtr<UWorld>(),
+		FStreamableDelegate::CreateUObject(this, &ThisClass::HandleRaidDefinitionLoaded));
 	if (!PendingLoadHandle)
 	{
 		ResetPendingTravel();
@@ -494,14 +501,14 @@ void UKnightGameFlowSubsystem::HandleRaidDefinitionLoaded()
 	UWorld* const Source = PendingSourceWorld.Get();
 	const FString MapPackage = PendingMapPackage;
 	const FName StageId = PendingStageId;
-	PendingLoadHandle.Reset();
-	PendingRaidDefinitionPath.Reset();
+	// ConfirmEnteredWorld or ResetPendingTravel releases the handle after travel or cancellation.
 	bool bInjectedFailure = false;
 #if WITH_EDITOR
 	bInjectedFailure = bDebugFailNextRaidLoad;
 	bDebugFailNextRaidLoad = false;
 #endif
-	if (bInjectedFailure || !Cast<UknightRaidDefinition>(DefinitionPath.ResolveObject()) || !Source
+	if (bInjectedFailure || !PendingLoadHandle || PendingLoadHandle->HasError()
+		|| !Cast<UknightRaidDefinition>(DefinitionPath.ResolveObject()) || !Source
 		|| Source != GetGameInstance()->GetWorld())
 	{
 		ResetPendingTravel();
@@ -790,7 +797,7 @@ void UKnightGameFlowSubsystem::ConfirmEnteredWorld(EKnightFlowState NewState)
 	PendingSourceWorld.Reset();
 	PendingStageId = NAME_None;
 	PendingRaidDefinitionPath.Reset();
-	PendingLoadHandle.Reset();
+	ReleaseRaidLoad();
 	PendingRunId.Invalidate();
 	PendingQuestContext = FKnightQuestRunContext();
 	bTravelPending = false;
@@ -805,6 +812,16 @@ void UKnightGameFlowSubsystem::ConfirmEnteredWorld(EKnightFlowState NewState)
 	}
 }
 
+void UKnightGameFlowSubsystem::ReleaseRaidLoad()
+{
+	PendingLoadHandle.Reset();
+	if (RaidLoadingScreen)
+	{
+		RaidLoadingScreen->Unregister();
+		RaidLoadingScreen = nullptr;
+	}
+}
+
 void UKnightGameFlowSubsystem::ResetPendingTravel()
 {
 	if (PendingStageId == KnightProgressionIds::TutorialStage)
@@ -813,7 +830,7 @@ void UKnightGameFlowSubsystem::ResetPendingTravel()
 		TutorialQuest = nullptr;
 	}
 	if (PendingLoadHandle) PendingLoadHandle->CancelHandle();
-	PendingLoadHandle.Reset();
+	ReleaseRaidLoad();
 	PendingRaidDefinitionPath.Reset();
 	if (PendingRunId.IsValid())
 	{

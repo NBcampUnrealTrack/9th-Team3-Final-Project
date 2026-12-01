@@ -1,4 +1,5 @@
 #include "Tutorial/KnightTutorialBindings.h"
+#include "Input/KnightActionBindings.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/HorizontalBox.h"
@@ -22,49 +23,6 @@ namespace
 	const FLinearColor Outline(FColor(190, 189, 185));
 	const FLinearColor Face(FColor(42, 43, 44));
 	const FLinearColor Pressed(FColor(234, 140, 57));
-
-	FKey FindPrimaryKey(const UInputAction* Action, const TArray<FKey>& Active, UEnhancedInputUserSettings* Settings)
-	{
-		const auto* Profile = Settings ? Settings->GetActiveKeyProfile() : nullptr;
-		if (!Profile) return Active.IsEmpty() ? FKey() : Active[0];
-		for (const auto& Row : Profile->GetPlayerMappingRows())
-		{
-			for (const auto& Mapping : Row.Value.Mappings)
-			{
-				if (Mapping.GetAssociatedInputAction() == Action && Mapping.GetSlot() == EPlayerMappableKeySlot::First
-					&& Active.Contains(Mapping.GetCurrentKey()))
-					return Mapping.GetCurrentKey();
-			}
-		}
-		return FKey();
-	}
-
-	TArray<FKey> MovementKeys(const TArray<FKey>& Active, const UInputAction* Move, UEnhancedInputUserSettings* Settings)
-	{
-		// Show one bound key per direction, including a remapped WASD set.
-		TMap<FKey, FKey> Remapped;
-		TArray<FKey> Alternates;
-		if (const auto* Profile = Settings ? Settings->GetActiveKeyProfile() : nullptr)
-		{
-			for (const auto& Row : Profile->GetPlayerMappingRows())
-				for (const auto& Mapping : Row.Value.Mappings)
-					if (Mapping.GetAssociatedInputAction() == Move && Active.Contains(Mapping.GetCurrentKey()))
-					{
-						if (Mapping.GetSlot() == EPlayerMappableKeySlot::Second) Alternates.AddUnique(Mapping.GetCurrentKey());
-						else Remapped.FindOrAdd(Mapping.GetDefaultKey()) = Mapping.GetCurrentKey();
-					}
-		}
-		TArray<FKey> Primary;
-		for (const FKey& Default : { EKeys::W, EKeys::A, EKeys::S, EKeys::D })
-		{
-			const FKey* Bound = Remapped.Find(Default);
-			const FKey Key = Bound ? *Bound : Default;
-			if (Active.Contains(Key)) Primary.AddUnique(Key);
-		}
-		if (Primary.Num() != 4) return Active;
-		for (const FKey& Key : Alternates) Primary.AddUnique(Key);
-		return Primary;
-	}
 
 	UTextBlock* Text(UWidgetTree& Tree, const FText& Label, const FSlateFontInfo& Font)
 	{
@@ -145,16 +103,16 @@ void UknightTutorialBindings::Refresh()
 	{
 		const auto* Action = Config->FindNativeInputActionForTag(Control.Action, false);
 		if (!Action) Action = Config->FindAbilityInputActionForTag(Control.Action, false);
-		TArray<FKey> Keys = Action ? Input->QueryKeysMappedToAction(Action) : TArray<FKey>();
-		Keys.RemoveAll([bGamepad](FKey Key){ return !Key.IsValid() || Key.IsGamepadKey() != bGamepad; });
-		if (!bGamepad && Control.Action == knightGameplayTags::InputTag_Move)
-			Keys = MovementKeys(Keys, Action, Input->GetUserSettings());
-		else if (!bGamepad && (Control.Action == knightGameplayTags::InputTag_Attack_Primary
+		const FKnightActionBindings Bound = FKnightActionBindings::Resolve(Input, Action);
+		TArray<FKey> Keys = bGamepad ? Bound.Gamepad : Bound.Primary;
+		if (!bGamepad && (Control.Action == knightGameplayTags::InputTag_Attack_Primary
 			|| Control.Action == knightGameplayTags::InputTag_Attack_Secondary))
 		{
-			const FKey Primary = FindPrimaryKey(Action, Keys, Input->GetUserSettings());
-			Keys.Reset();
-			if (Primary.IsValid()) Keys.Add(Primary);
+			if (Keys.Num() > 1) Keys.SetNum(1);
+		}
+		else if (!bGamepad)
+		{
+			for (const FKey& Key : Bound.Secondary) Keys.AddUnique(Key);
 		}
 		auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
 		Rows->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 4));

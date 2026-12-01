@@ -158,7 +158,10 @@ public:
 	int32 FirstBossSocketSlots = 1;
 
 	/** Checks local data only; no reward roll or player progress is changed. */
-	bool HasValidConfiguration(FText& OutReason) const;
+	bool HasValidConfiguration(FText& OutReason, FString* ValidationDetail = nullptr) const;
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
 };
 
 /** Ordered list for the phase-four quest menu. Duplicate or empty QuestIds are excluded from lookup. */
@@ -199,7 +202,10 @@ public:
 	bool CanSelectQuest(FName QuestId, UGameInstance* GameInstance, FText& OutReason) const;
 
 	/** Fail closed on duplicate pools instead of silently drawing from a shared/global pool. */
-	bool HasValidHardSocketPools(FText& OutReason) const;
+	bool HasValidHardSocketPools(FText& OutReason, FString* ValidationDetail = nullptr) const;
+#if WITH_EDITOR
+	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
+#endif
 };
 
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Knight Quests"))

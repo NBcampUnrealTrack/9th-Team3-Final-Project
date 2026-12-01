@@ -7,6 +7,10 @@ public class knight : ModuleRules
 	public knight(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("MeshDescription");
+		}
 
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core",

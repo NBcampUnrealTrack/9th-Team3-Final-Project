@@ -1,4 +1,5 @@
 #include "Settings/KnightSettingsWidget.h"
+#include "Input/KnightActionBindings.h"
 #include "Input/KnightMenuHints.h"
 #include "Settings/KnightSettingsExitTransition.h"
 
@@ -234,7 +235,6 @@ void UKnightSettingsWidget::Open()
 		if (UEnhancedInputUserSettings* const UserSettings = Input->GetUserSettings())
 		{
 			// Lobby contexts are registered for editing but only installed during gameplay.
-			TMap<const UInputAction*, FKey> DefaultPad;
 			const auto* Character = Cast<AknightCharacter>(GetOwningPlayerPawn());
 			const auto* Config = Character ? Character->GetKnightInputConfig() : nullptr;
 			if (!Config) Config = LoadObject<UknightInputConfig>(nullptr, TEXT("/Game/Knight/Input/DA_Knight_InputConfig.DA_Knight_InputConfig"));
@@ -244,7 +244,6 @@ void UKnightSettingsWidget::Open()
 			{
 				for (const auto& Map : Context->GetMappings())
 				{
-					if (Map.Key.IsGamepadKey()) DefaultPad.FindOrAdd(Map.Action) = Map.Key;
 					if (MouseLook && Map.Action == MouseLook && !Map.Key.IsGamepadKey()) LookKeyboard = Map.Key;
 					if (PadLook && Map.Action == PadLook && Map.Key.IsGamepadKey()) LookGamepad = Map.Key;
 				}
@@ -257,19 +256,13 @@ void UKnightSettingsWidget::Open()
 					{
 						const FKey Key = Mapping.GetCurrentKey();
 						if (!Key.IsValid() || Key.IsGamepadKey() || Key.IsTouch() || !Key.IsDigital()) continue;
-						if (Mapping.GetSlot() == EPlayerMappableKeySlot::Second)
-						{
-							SavedSecondaryKeys.Add(Entry.Key, Key);
-							continue;
-						}
 						if (Mapping.GetSlot() == EPlayerMappableKeySlot::First)
 						{
 							const UInputAction* const Action = Mapping.GetAssociatedInputAction();
-							FKey Pad = DefaultPad.FindRef(Action);
-							for (const FKey& Bound : Input->QueryKeysMappedToAction(Action))
-								if (Bound.IsGamepadKey()) { Pad = Bound; break; }
-							GamepadKeys.Add(Entry.Key, Pad);
-							SavedKeys.Add(Entry.Key, Key);
+							const auto Keys = FKnightActionBindings::ForSettingsRow(Input, Action, Entry.Key);
+							GamepadKeys.Add(Entry.Key, Keys.GamepadKey());
+							SavedKeys.Add(Entry.Key, Keys.PrimaryKey());
+							if (Keys.AlternateKey().IsValid()) SavedSecondaryKeys.Add(Entry.Key, Keys.AlternateKey());
 							DefaultKeys.Add(Entry.Key, Mapping.GetDefaultKey());
 							KeyLabels.Add(Entry.Key, Mapping.GetDisplayName().IsEmpty() ? FText::FromName(Entry.Key) : Mapping.GetDisplayName());
 							if (Action && Action->GetFName() == TEXT("IA_Attack_Primary")) TapAttackBinding = Entry.Key;

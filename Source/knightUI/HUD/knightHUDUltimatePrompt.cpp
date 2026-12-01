@@ -1,4 +1,5 @@
 #include "HUD/knightHUDUltimatePrompt.h"
+#include "Input/KnightActionBindings.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
@@ -100,18 +101,10 @@ void UknightHUDUltimatePrompt::RefreshInputKeys()
 	const auto* Config = Character ? Character->GetKnightInputConfig() : nullptr;
 	const auto* Input = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetOwningLocalPlayer());
 	const auto* Action = Config ? Config->FindAbilityInputActionForTag(knightGameplayTags::InputTag_Interact, false) : nullptr;
-	KeyboardKey = GamepadKey = FKey();
-	FKey Alternate;
-	if (Input && Action)
-	{
-		for (const FKey& Key : Input->QueryKeysMappedToAction(Action))
-		{
-			if (Key.IsGamepadKey()) { if (!GamepadKey.IsValid()) GamepadKey = Key; }
-			else if (!KeyboardKey.IsValid()) KeyboardKey = Key;
-			else if (Key.IsValid() && Key != KeyboardKey) Alternate = Key;
-		}
-	}
-	if (Glyph) Glyph->SetShortcut(KeyboardKey, GamepadKey, false, Alternate);
+	const auto Keys = FKnightActionBindings::Resolve(Input, Action);
+	KeyboardKey = Keys.PrimaryKey();
+	GamepadKey = Keys.GamepadKey();
+	if (Glyph) Glyph->SetShortcut(KeyboardKey, GamepadKey, false, Keys.AlternateKey());
 }
 
 FKey UknightHUDUltimatePrompt::GetActivePromptKey() const

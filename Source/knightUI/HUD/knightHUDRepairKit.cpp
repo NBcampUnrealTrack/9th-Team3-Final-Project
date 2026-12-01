@@ -1,4 +1,5 @@
 #include "HUD/knightHUDRepairKit.h"
+#include "Input/KnightActionBindings.h"
 
 #include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
 #include "AbilitySystemBlueprintLibrary.h"
@@ -144,20 +145,9 @@ void UknightHUDRepairKit::RefreshInputPrompts()
 	{
 		if (!Glyph) return;
 
-		FKey KeyboardKey;
-		FKey Alternate;
-		FKey GamepadKey;
-		if (Input && Config)
-		{
-			const auto* Action = Config->FindAbilityInputActionForTag(Tag, false);
-			for (const FKey& Key : Input->QueryKeysMappedToAction(Action))
-			{
-				if (Key.IsGamepadKey()) { if (!GamepadKey.IsValid()) GamepadKey = Key; }
-				else if (!KeyboardKey.IsValid()) KeyboardKey = Key;
-				else if (Key.IsValid() && Key != KeyboardKey) Alternate = Key;
-			}
-		}
-		Glyph->SetShortcut(KeyboardKey, GamepadKey, true, Alternate);
+		const auto* Action = Config ? Config->FindAbilityInputActionForTag(Tag, false) : nullptr;
+		const auto Keys = FKnightActionBindings::Resolve(Input, Action);
+		Glyph->SetShortcut(Keys.PrimaryKey(), Keys.GamepadKey(), true, Keys.AlternateKey());
 	};
 	Update(Glyph_RepairKit, knightGameplayTags::InputTag_Item_Use);
 	Update(Glyph_WeaponSkill, knightWeaponSkill::InputTag_Skill);

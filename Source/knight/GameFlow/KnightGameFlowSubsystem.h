@@ -12,6 +12,7 @@
 class UWorld;
 class AKnightMenuGameMode;
 class UKnightQuestDefinition;
+class ULoadingProcessTask;
 struct FStreamableHandle;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FKnightFlowStateChanged, EKnightFlowState, PreviousState, EKnightFlowState, NewState);
@@ -138,6 +139,7 @@ private:
 	void HandleTravelFailure(UWorld* FailedWorld, ETravelFailure::Type FailureType, const FString& ErrorString);
 	void HandlePostLoadMap(UWorld* LoadedWorld);
 	void HandleRaidDefinitionLoaded();
+	void ReleaseRaidLoad();
 
 	EKnightFlowState CurrentFlowState = EKnightFlowState::Uninitialized;
 	EKnightFlowState PendingDestination = EKnightFlowState::Uninitialized;
@@ -147,6 +149,8 @@ private:
 	FName ActiveStageId;
 	FSoftObjectPath PendingRaidDefinitionPath;
 	TSharedPtr<FStreamableHandle> PendingLoadHandle;
+	UPROPERTY(Transient)
+	TObjectPtr<ULoadingProcessTask> RaidLoadingScreen;
 	FGuid PendingRunId;
 	FKnightQuestRunContext PendingQuestContext;
 	TWeakObjectPtr<UWorld> PendingSourceWorld;

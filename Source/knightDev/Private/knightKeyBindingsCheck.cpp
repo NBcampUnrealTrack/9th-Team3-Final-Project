@@ -8,6 +8,7 @@
 #include "Components/TextBlock.h"
 #include "Containers/Ticker.h"
 #include "EnhancedInputSubsystems.h"
+#include "Input/KnightActionBindings.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
@@ -261,6 +262,16 @@ struct FKeyBindingsCheck
 		switch (Step)
 		{
 		case 2:
+		{
+			const auto* InputSystem = PC->GetLocalPlayer()->GetSubsystem<UEnhancedInputLocalPlayerSubsystem>();
+			const auto* BoostAction = Knight->GetKnightInputConfig()->FindAbilityInputActionForTag(InputTag_Boost, false);
+			const auto Live = FKnightActionBindings::Resolve(InputSystem, BoostAction);
+			const auto SettingsRow = FKnightActionBindings::ForSettingsRow(InputSystem, BoostAction, TEXT("Boost"));
+			Check(Live.PrimaryKey() == EKeys::SpaceBar && Live.AlternateKey() == (bSeed ? FKey() : TestAlternate)
+				&& Live.GamepadKey() == EKeys::Gamepad_FaceButton_Right, TEXT("live prompt resolves ordered primary, alternate and pad"));
+			Check(Live.PrimaryKey() == SettingsRow.PrimaryKey() && Live.AlternateKey() == SettingsRow.AlternateKey()
+				&& Live.GamepadKey() == SettingsRow.GamepadKey(), TEXT("settings and gameplay prompts agree"));
+		}
 			for (const auto& Target : Raid->GetTargetMonsters())
 			{
 				if (!Target.IsValid()) continue;
