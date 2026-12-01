@@ -10,7 +10,11 @@
 #include "Combat/knightCombatLibrary.h"
 #include "Combat/knightAttackWarningSubsystem.h"
 #include "Components/AudioComponent.h"
+#include "Camera/knightPlayerCameraManager.h"
 #include "Components/DecalComponent.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/SkyLightComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/AssetManager.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -36,55 +40,126 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundClass.h"
+#include "Sound/SoundMix.h"
 #include "TimerManager.h"
+#include "UObject/UObjectIterator.h"
 #include "knight.h"
 
 namespace
 {
 constexpr int32 PillarCount = 5;
-constexpr float AbsorbSeconds = 2.6f;
-constexpr float GatherSeconds = 2.f;
-constexpr float LaunchAt = .8f;
-constexpr float ImpactAt = 1.6f;
-constexpr float AfterImpactSeconds = 2.4f;
+// Act 1: absorb while crystals rain down, then the pillars land (one near the player) and the first sweep follows at once.
+constexpr float AbsorbSeconds = 2.f;
+constexpr float GatherSeconds = 1.6f;
+constexpr float LaunchAt = .35f;
+constexpr float ImpactAt = 1.f;
+constexpr float AfterImpactSeconds = .3f;
 // L_Raid03: the first flight montage reaches 1,890 cm from the capsule axis with its wings open.
 constexpr float FirstBreathWingClearance = 2200.f;
+// When no clear ground is near the player, a closer landing may brush a pillar with a wingtip instead of breathing from across the arena.
+constexpr float FirstBreathNearClearance = 1200.f;
 constexpr float HalfSweep = 100.f;
-constexpr float SweepSeconds = 2.6f;
+constexpr float FirstSweepSeconds = 2.2f;
+constexpr float CycleSweepSeconds = 2.f;
+// The last pressure cycle sweeps there and back; each pass is this long before the cycle speed-up.
+constexpr float ReturnSweepPassSeconds = 1.6f;
+constexpr float SweepHoldSeconds = .32f;
 constexpr float AirFlameTravel = .10f;
 constexpr float GroundRushStart = AirFlameTravel + .05f;
+// Act 2: three pressure cycles (blink, inhale with two spears, sweep, three rapid spears), each 10% faster.
+constexpr int32 FirstCycleSweep = 2;
+constexpr int32 LastCycleSweep = 4;
+constexpr float CycleSpeedUp = .1f;
 
-float SweepAngle(float Time)
+float CycleSpeed(int32 SweepNumber)
+{
+	return 1.f + CycleSpeedUp * FMath::Max(SweepNumber - FirstCycleSweep, 0);
+}
+
+float SweepDuration(int32 SweepNumber)
+{
+	if (SweepNumber < FirstCycleSweep) return FirstSweepSeconds;
+	const float Base = SweepNumber == LastCycleSweep ? 2.f * ReturnSweepPassSeconds : CycleSweepSeconds;
+	return Base / CycleSpeed(SweepNumber);
+}
+
+float SweepAngle(float Time, float Duration, bool bReturn)
 {
 	// Hold the first lane until the flame has reached the outer arena.
-	return FMath::Lerp(-HalfSweep, HalfSweep, FMath::Clamp((Time - .32f) / (SweepSeconds - .32f), 0.f, 1.f));
+	const float Alpha = FMath::Clamp((Time - SweepHoldSeconds) / (Duration - SweepHoldSeconds), 0.f, 1.f);
+	const float Pass = bReturn ? 1.f - FMath::Abs(2.f * Alpha - 1.f) : Alpha;
+	return FMath::Lerp(-HalfSweep, HalfSweep, FMath::SmoothStep(0.f, 1.f, Pass));
 }
 
 float GroundRushDistance(float Time)
 {
 	return 500000.f * FMath::Square(FMath::Max(Time - GroundRushStart, 0.f));
 }
-constexpr float BlinkWarningSeconds = 1.8f;
+constexpr float BlinkWarningSeconds = 1.f;
 constexpr float BlinkArrivalSeconds = .2f;
-constexpr float BlastChargeSeconds = 2.4f;
-constexpr float FirstSweepInhaleSeconds = 2.2f;
-constexpr float SecondSweepInhaleSeconds = 6.0f;
-constexpr float SweepFlightPlayRate = 1.6f / SweepSeconds;
+// Act 3: a slam spreads two spike rings (roll them), then the big blast charges while spears and crystals still fly.
+constexpr float BlastChargeSeconds = 4.f;
+constexpr float OverloadSlamAt = 3.f;
+constexpr float SecondRingDelay = .6f;
+constexpr float OverloadSeconds = OverloadSlamAt + SecondRingDelay + .6f;
+constexpr float SlamTrackStart = .7f;
+constexpr float SlamTrackImpact = 2.9f;
+constexpr float SlamRate = 1.2f;
+constexpr float SlamPlayAt = OverloadSlamAt - (SlamTrackImpact - SlamTrackStart) / SlamRate;
+constexpr float RingSpeed = 3000.f;
+constexpr float SecondRingSpeed = 3600.f;
+constexpr float RingMaxRadius = 6500.f;
+constexpr float RingDamage = 16.f;
+constexpr float SpikeStep = 400.f;
+constexpr float SpikeLife = .35f;
+constexpr float BlastTrackStart = 8.4f;
+constexpr float BlastRate = 1.2f;
+constexpr float FirstSweepInhaleSeconds = 1.5f;
+constexpr float CycleInhaleSeconds = 1.4f;
 
 float SweepWindupSeconds(int32 SweepNumber)
 {
-	return BlinkArrivalSeconds + (SweepNumber == 2 ? SecondSweepInhaleSeconds : FirstSweepInhaleSeconds);
+	return BlinkArrivalSeconds + (SweepNumber < FirstCycleSweep ? FirstSweepInhaleSeconds : CycleInhaleSeconds / CycleSpeed(SweepNumber));
 }
-constexpr float SweepRecoverySeconds = .6f;
+
+// Flight clips cut from the BlinkBack montage track (its authored rate is 1.25): crouch and take off, hover,
+// inhale, then breathe downward from 3.0. Clips play at or near authored speed instead of being stretched.
+constexpr float TakeoffTrackEnd = 1.4f;
+constexpr float InhaleTrackStart = 1.4f;
+constexpr float BreathTrackStart = 3.f;
+constexpr float BreathTrackLength = 1.6f;
+constexpr float MinSweepFlightRate = .8f;
+// Roar keeps only the rise and the wing-spread call; absorb reaches its wing burst as the gathering ends.
+constexpr float RoarStartAt = 1.4f;
+constexpr float RoarRate = 1.2f;
+constexpr float AbsorbRate = 1.25f;
+constexpr float StaggerRate = 1.5f;
+constexpr float TurnSpeed = 270.f;
+constexpr float SweepRecoverySeconds = .4f;
 constexpr float SpearRadius = 45.f;
-constexpr float SpearLength = 210.f;
-constexpr float SpearFormationSeconds = 1.4f;
-constexpr float FollowupSpearFormation = .55f;
+constexpr float SpearLength = 480.f;
+// A volley's first spear (and every spear of a chained volley) grows longer so the player can read it.
+constexpr float SpearFormationSeconds = .6f;
+constexpr float FollowupSpearFormation = .3f;
 constexpr float SpearRecoverySeconds = .18f;
+// Flight: approach to the brake point, a slow parry beat with the marker, then a fixed-speed rush.
+constexpr float SpearApproachSeconds = .6f;
 constexpr float SpearBrakeSeconds = .50f;
-constexpr float SpearAccelerationSeconds = .12f;
+constexpr float SpearBrakeCreep = .03f;
+constexpr float SpearRushSpeed = 9000.f;
+// A rolled spear keeps flying until it lodges in the ground or a wall, then shatters (presentation only).
+constexpr float SpearPassSpeed = 6000.f;
+constexpr float SpearPassSeconds = 1.5f;
+constexpr float SpearEmbedSeconds = .3f;
+constexpr float SpearDamage = 14.f;
 constexpr float ReturnSeconds = .4f;
-constexpr int32 SpearCount = 3;
+constexpr float StaggerSeconds = 1.2f;
+// Act 1 follows its sweep with three single spears; each pressure cycle ends with three in quick succession.
+constexpr int32 SingleSpears = 3;
+constexpr float SingleSpearGap = .3f;
+constexpr int32 RapidSpears = 3;
+constexpr float RapidSpearSpacing = .4f;
 
 const TCHAR* const HeukgwanFX = TEXT("/Game/Knight/Creatures/Heukgwan/VFX/Systems/");
 const TCHAR* const HeukgwanSound = TEXT("/Game/Knight/Creatures/Heukgwan/Sounds/");
@@ -144,12 +219,21 @@ UknightGameplayAbility_HeukgwanCrystalCollapse::UknightGameplayAbility_HeukgwanC
 	AbsorbMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Montages/AM_Heukgwan_CrystalAbsorb.AM_Heukgwan_CrystalAbsorb"));
 	BlinkMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Montages/AM_Heukgwan_BlinkBack.AM_Heukgwan_BlinkBack"));
 	StaggerMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Montages/AM_Heukgwan_Hit.AM_Heukgwan_Hit"));
+	SlamMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Montages/AM_Heukgwan_PawSlam.AM_Heukgwan_PawSlam"));
+	BlastMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Montages/AM_Heukgwan_Ult.AM_Heukgwan_Ult"));
 
 	// 지금은 기존 흑관 에셋과 새 범위 공격 팩을 빌려 쓴다. 전용 에셋이 생기면 값만 바꾼다.
 	const FSoftObjectPath CrystalFlower(TEXT("/Game/External/__AoeVFX/NS/NS_AOE_CrystalFlower.NS_AOE_CrystalFlower"));
 	AbsorbCrystalEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_RockRelease")));
 	// Hold the ground marker at the intended impact point until the thrown rock lands.
 	PillarWarningEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BlinkDepart")), 1.3f);
+	GroundFireEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_ShotGround_Rage")));
+	SlamGroundEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_RoarGround")), 1.5f);
+	SlamWaveEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_RoarWave")), 1.5f);
+	BlastShockEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_EnrageShock")), 2.f);
+	BodyGlowOverlay = FSoftObjectPath(TEXT("/Game/External/___FlameThrowerDragonBreath/_GenericSource/Material/MI/MI_Vfx_Overlay_Berserk_Purple.MI_Vfx_Overlay_Berserk_Purple"));
+	CrystallizeOverlay = FSoftObjectPath(TEXT("/Game/External/___FlameThrowerDragonBreath/_GenericSource/Material/MI/MI_Vfx_Overlay_IceCrystal_Character_Limit.MI_Vfx_Overlay_IceCrystal_Character_Limit"));
+	SpikeMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Crystal/M_Heukgwan_Crystal.M_Heukgwan_Crystal"));
 	// The destination usually sits behind a pillar; shards gather at the height Heukgwan appears so the mark clears the cover.
 	BlinkWarningEffects.Add(MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_UltCharge")), 1.f, {}, {}, 650.f));
 	BlinkWarningEffects.Add(MakeEffect(CrystalFlower, 1.f, {TEXT("Fog")}));
@@ -177,7 +261,7 @@ UknightGameplayAbility_HeukgwanCrystalCollapse::UknightGameplayAbility_HeukgwanC
 	PillarCrackEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_RockDust")));
 	PillarBreakEffect = MakeEffect(CrystalFlower, 1.f, {TEXT("FinalRock"), TEXT("FinalFog")}, {{TEXT("User._AoeVfxDuration"), .25f}});
 	SpearWarningEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_RockForm")), .5f);
-	SpearEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_Fireball_Rage")), .55f);
+	SpearEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_Fireball_Rage")), .9f);
 	SpearTipMesh = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Mesh/SM_Janyeol_BackSpike.SM_Janyeol_BackSpike"));
 	for (int32 Index = 1; Index <= 5; ++Index)
 	{
@@ -212,6 +296,13 @@ UknightGameplayAbility_HeukgwanCrystalCollapse::UknightGameplayAbility_HeukgwanC
 	SpearReflectSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Crystal_Deflect"));
 	BlastRiseSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Crystal_Detonate_Warn"));
 	BlastSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Global_Blast"));
+	SlamSound = AssetIn(HeukgwanSound, TEXT("SC_Heukgwan_PawSlam_Impact"));
+	SpikeCrackSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Part_Break"));
+	TakeoffSound = AssetIn(HeukgwanSound, TEXT("SC_Heukgwan_WingFlap_Heavy"));
+	for (const TCHAR* Name : {TEXT("SC_Knight_SFX"), TEXT("SC_Knight_BGM"), TEXT("SC_Knight_Voice")})
+	{
+		SilencedClasses.Add(TSoftObjectPtr<USoundClass>(AssetIn(TEXT("/Game/Knight/Audio/Settings/"), Name)));
+	}
 }
 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::OnGiveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec)
@@ -245,7 +336,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnGiveAbility(const FGamepl
 		if (!Sound->IsNull()) Paths.AddUnique(Sound->ToSoftObjectPath());
 	}
 	for (const FSoftObjectPath& Asset : {PillarClass.ToSoftObjectPath(), RockThrowClass.ToSoftObjectPath(), RoarMontage.ToSoftObjectPath(), AbsorbMontage.ToSoftObjectPath(), BlinkMontage.ToSoftObjectPath(),
-		     StaggerMontage.ToSoftObjectPath(), FinalBreathMesh.ToSoftObjectPath(), GroundFlameMesh.ToSoftObjectPath(), BlinkFlameMesh.ToSoftObjectPath(), SpearTipMesh.ToSoftObjectPath(), SpearTipMaterial.ToSoftObjectPath(), CollapseAfterglowCard.ToSoftObjectPath()})
+		     StaggerMontage.ToSoftObjectPath(), SlamMontage.ToSoftObjectPath(), BlastMontage.ToSoftObjectPath(), FinalBreathMesh.ToSoftObjectPath(), GroundFlameMesh.ToSoftObjectPath(), BlinkFlameMesh.ToSoftObjectPath(), SpearTipMesh.ToSoftObjectPath(), SpearTipMaterial.ToSoftObjectPath(), CollapseAfterglowCard.ToSoftObjectPath()})
 	{
 		if (!Asset.IsNull()) Paths.AddUnique(Asset);
 	}
@@ -298,8 +389,19 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnFinalPhase(AknightMonster
 	{
 		if (UAnimMontage* Roar = RoarMontage.LoadSynchronous())
 		{
-			Monster->PlayAnimMontage(Roar, Roar->GetPlayLength() / 1.4f);
+			// Skip the idle lead-in: rise and the wing-spread call fill the intro cut.
+			if (UAnimInstance* Anim = Monster->GetMesh()->GetAnimInstance())
+			{
+				Anim->Montage_Play(Roar, RoarRate, EMontagePlayReturnType::MontageLength, RoarStartAt);
+			}
 		}
+	}
+	else if (Phase == EknightFinalUltimatePhase::Executing || Phase == EknightFinalUltimatePhase::Finished ||
+	         Phase == EknightFinalUltimatePhase::Disabled)
+	{
+		// The execution animates the crystallized body again; any other exit clears it.
+		ReleaseCollapsedPose();
+		RestoreBodyOverlay();
 	}
 }
 
@@ -377,6 +479,14 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnStageEntered()
 	{
 	case EknightCrystalCollapseStage::Absorb:
 		Loop = PlaySoundAttached(AbsorbLoopSound, Mesh, ChestSocket);
+		if (const APawn* Hero = Target())
+		{
+			// Crystals rain on the player while the boss gathers, so the opening already asks for movement.
+			for (int32 Index = 0; Index < 4; ++Index)
+			{
+				DropCrystal(Hero->GetActorLocation(), .2f + .3f * Index);
+			}
+		}
 		break;
 	case EknightCrystalCollapseStage::PillarWarning:
 		StopSound(Loop);
@@ -438,6 +548,9 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnStageEntered()
 			PlaySound(SweepDestinationSound, BlinkDestination);
 		}
 		PlaySound(BlinkWarningSound, BlinkDestination);
+		// Crouch and take off over the warning; the flight clip continues from the hover in Blink().
+		PlayFlightClip(0.f, TakeoffTrackEnd / BlinkWarningSeconds);
+		PlaySoundAttached(TakeoffSound, Mesh, ChestSocket);
 		break;
 	case EknightCrystalCollapseStage::BreathReady:
 		bRageBreath = UknightAnimNotifyState_MonsterNiagara::IsOwnerEnraged(Boss.Get());
@@ -522,33 +635,43 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnStageEntered()
 				CoverFlames[1] = CreateFlame(Ground, TEXT("CoverFlameRight"));
 			}
 		}
-		if (UAnimInstance* Anim = Mesh->GetAnimInstance(); SweepNumber == 2 && Anim && Playing && Anim->Montage_IsPlaying(Playing))
+		if (UAnimInstance* Anim = Mesh->GetAnimInstance(); Anim && Playing && Anim->Montage_IsPlaying(Playing))
 		{
-			Anim->Montage_SetPlayRate(Playing, SweepFlightPlayRate);
+			// Breathe at near-authored speed; a longer sweep keeps breathing through the hover that follows.
+			Anim->Montage_SetPlayRate(Playing, FMath::Max(MinSweepFlightRate, BreathTrackLength / CurrentSweepSeconds));
 		}
 		StopEffect(Charge);
 		SprayCountdown = 0.f;
 		PlaySoundAttached(BreathSound, Mesh, BreathSocket);
 		break;
 	}
-	case EknightCrystalCollapseStage::SpearWarning:
-		Charge = SpawnEffectAttached(SpearWarningEffect, ChestSocket);
-		PlaySoundAttached(SpearWarningSound, Mesh, ChestSocket);
+	// Spear warning, flight and reflection effects belong to each spear (several can be in the air at once).
+	case EknightCrystalCollapseStage::Overload:
+		// Keep at least two pillars for the blast; the run to them starts while the rings spread.
+		EnsureCover(2);
+		Charge = SpawnEffectAttached(BlastChargeEffect, ChestSocket);
+		PlaySound(BlastRiseSound, Feet);
 		break;
-	case EknightCrystalCollapseStage::Spear:
-		StopEffect(Charge);
-		Spear = SpawnEffect(SpearEffect, SpearPosition, (SpearBend - SpearStart).Rotation());
-		Loop = PlaySoundAttached(SpearFlySound, Spear.Get());
+	case EknightCrystalCollapseStage::BlastWarning:
+	{
+		// Rise and gather the overload in the air; the authored release lands on the blast.
+		PlayMontageClip(BlastMontage.LoadSynchronous(), BlastTrackStart, BlastRate);
+		// Spears and falling crystals keep the player busy on the way to cover; all land a second before the blast.
+		StartSpearVolley(RapidSpears, RapidSpearSpacing, false, false);
+		if (const APawn* Hero = Target())
+		{
+			for (int32 Index = 0; Index < 3; ++Index)
+			{
+				DropCrystal(Hero->GetActorLocation(), 1.f + .6f * Index);
+			}
+		}
 		break;
-	case EknightCrystalCollapseStage::Reflected:
-		ShatterSpear();
-		SpawnEffect(SpearReflectEffect, SpearPosition);
-		PlaySound(SpearReflectSound, SpearPosition);
-		break;
+	}
 	case EknightCrystalCollapseStage::Blast:
 		StopEffect(Charge);
 		bBlasted = true;
 		SpawnEffect(BlastEffect, Feet);
+		SpawnEffect(BlastShockEffect, Feet);
 		if (Mesh && GetWorld()->GetNetMode() != NM_DedicatedServer)
 		{
 			if (UStaticMesh* Card = CollapseAfterglowCard.Get())
@@ -560,6 +683,10 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnStageEntered()
 		break;
 	case EknightCrystalCollapseStage::Collapse:
 		SpawnEffect(CollapseEffect, Feet);
+		// Crystal spreads over the falling body; once it lies still the pose sets until the execution.
+		SetBodyOverlay(CrystallizeOverlay.LoadSynchronous());
+		ShakeAt(Feet, .8f, 6000.f);
+		GetWorld()->GetTimerManager().SetTimer(FreezeTimer, this, &ThisClass::FreezeCollapsedPose, 3.4f, false);
 		PlaySoundAttached(CollapseSound, Mesh, ChestSocket);
 		break;
 	default:
@@ -889,16 +1016,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::BreakPillar(AknightMonsterC
 {
 	SpawnEffect(PillarBreakEffect, Rock.GetActorLocation());
 	PlaySound(PillarBreakSound, Rock.GetActorLocation());
-}
-
-void UknightGameplayAbility_HeukgwanCrystalCollapse::ImpactSpear(const FVector& At)
-{
-	StopSpearMarker();
-	RemoveSpearTip();
-	StopEffect(Spear);
-	StopSound(Loop);
-	SpawnEffect(SpearImpactEffect, At);
-	PlaySound(SpearImpactSound, At);
+	ShakeAt(Rock.GetActorLocation(), .5f, 3000.f);
 }
 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::StopPresentation()
@@ -908,15 +1026,24 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::StopPresentation()
 	StopOverloadGround();
 	StopBlinkFlame();
 	StopFinalBreath();
-	StopSpearMarker();
+	ClearSpears();
+	ClearFallingCrystals();
+	ClearGroundFire();
+	ClearSpikeRings();
+	EndSilence();
+	if (!MoodLights.IsEmpty() || !MoodSkies.IsEmpty() || !MoodFogs.IsEmpty())
+	{
+		MoodLastTime = GetWorld()->GetRealTimeSeconds();
+		GetWorld()->GetTimerManager().SetTimer(MoodTimer, this, &ThisClass::RestoreMoodStep, 1.f / 30.f, true);
+	}
+	for (FNewPillar& Pending : NewPillars) StopEffect(Pending.Mark);
+	NewPillars.Reset();
 	ClearSpearFragments();
 	ClearAbsorbShards();
 	for (auto& Mark : LandingMarks) StopEffect(Mark);
 	LandingMarks.Reset();
-	RemoveSpearTip();
 	// After the blast the remaining smoke and sound belong to the ending; any other exit (raid lost, boss removed) cuts everything.
 	StopEffect(Charge);
-	StopEffect(Spear);
 	for (TWeakObjectPtr<UNiagaraComponent>& Mark : BlinkMarks)
 	{
 		StopEffect(Mark);
@@ -924,6 +1051,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::StopPresentation()
 	StopSound(Loop);
 	if (!bBlasted)
 	{
+		RestoreBodyOverlay();
 		for (TWeakObjectPtr<UNiagaraComponent>& Effect : Effects)
 		{
 			StopEffect(Effect);
@@ -994,6 +1122,11 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ActivateAbility(FGameplayAb
 		return;
 	}
 	SweepNumber = SpearNumber = BlinkRetries = 0;
+	ClearFallingCrystals();
+	ClearGroundFire();
+	NewPillars.Reset();
+	bTurning = false;
+	ClearSpears();
 	bBlasted = false;
 	Boss->GetCharacterMovement()->StopMovementImmediately();
 	const auto* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>();
@@ -1007,7 +1140,8 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ActivateAbility(FGameplayAb
 	}
 	SpawnEffect(BlinkArriveEffect, Boss->GetActorLocation());
 	Playing = AbsorbMontage.LoadSynchronous();
-	if (Playing && Boss->PlayAnimMontage(Playing, Playing->GetPlayLength() / AbsorbSeconds) > 0.f)
+	// The crouch gathers for two seconds and the wings burst open as the absorb ends; the flapping loop carries the pillar landing.
+	if (Playing && Boss->PlayAnimMontage(Playing, AbsorbRate) > 0.f)
 	{
 		if (auto* Instance = Boss->GetMesh()->GetAnimInstance()->GetActiveInstanceForMontage(Playing))
 		{
@@ -1044,6 +1178,9 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ActivateAbility(FGameplayAb
 	}
 	LastTime = GetWorld()->GetTimeSeconds();
 	GetWorld()->GetTimerManager().SetTimer(Clock, this, &ThisClass::Step, 1.f / 60.f, true);
+	BeginMood();
+	ReleaseCollapsedPose();
+	SetBodyOverlay(BodyGlowOverlay.LoadSynchronous());
 	SetStage(EknightCrystalCollapseStage::Absorb);
 	if (IsActive() && (!Boss.IsValid() || !Boss->StartFinalUltimateRound(1))) K2_EndAbility();
 }
@@ -1066,6 +1203,666 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::SetStage(EknightCrystalColl
 	Stage = Next;
 	OnStageEntered();
 	OnStageChanged.Broadcast(Stage);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::PlayFlightClip(float TrackStart, float Rate)
+{
+	// The BlinkBack montage contains three normal-attack damage notifies. Reuse its flight
+	// motion and slot; only this ability owns hit windows and cover consumption during the finale.
+	PlayMontageClip(BlinkMontage.LoadSynchronous(), TrackStart, Rate);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::PlayMontageClip(UAnimMontage* Montage, float TrackStart, float Rate)
+{
+	UAnimInstance* Anim = Boss->GetMesh()->GetAnimInstance();
+	if (!Anim || !Montage || Montage->SlotAnimTracks.IsEmpty()) return;
+	const FSlotAnimationTrack& Slot = Montage->SlotAnimTracks[0];
+	if (const FAnimSegment* Segment = Slot.AnimTrack.GetSegmentAtTime(TrackStart))
+	{
+		Playing = Anim->PlaySlotAnimationAsDynamicMontage(Segment->GetAnimReference(), Slot.SlotName, .15f, .2f, Rate, 1, -1.f,
+		    Segment->ConvertTrackPosToAnimPos(TrackStart));
+		// Blinks and the arena layout place the boss; the clip must not carry it off its announced spot.
+		if (FAnimMontageInstance* Instance = Playing ? Anim->GetActiveInstanceForMontage(Playing) : nullptr)
+		{
+			Instance->PushDisableRootMotion();
+		}
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::TurnToward(const FVector& Location)
+{
+	const FVector Facing = (Location - Boss->GetActorLocation()).GetSafeNormal2D();
+	if (Facing.IsNearlyZero()) return;
+	TurnYaw = Facing.Rotation().Yaw;
+	bTurning = true;
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateTurn(float Delta)
+{
+	// Breath stages aim the body themselves every frame.
+	if (!bTurning || Stage == EknightCrystalCollapseStage::BreathReady || Stage == EknightCrystalCollapseStage::Sweep)
+	{
+		bTurning = false;
+		return;
+	}
+	const float Current = Boss->GetActorRotation().Yaw;
+	const float Next = FMath::FixedTurn(Current, TurnYaw, TurnSpeed * Delta);
+	Boss->SetActorRotation(FRotator(0.f, Next, 0.f));
+	bTurning = !FMath::IsNearlyEqual(FRotator::NormalizeAxis(Next - TurnYaw), 0.f, .5f);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::DropCrystal(const FVector& Near, float Delay)
+{
+	// The first crystal targets the player; the rest scatter close enough that standing still is not safe.
+	FVector At = Near;
+	if (!FallingCrystals.IsEmpty())
+	{
+		const FVector Offset = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector() * FMath::FRandRange(300.f, 750.f);
+		At += Offset;
+	}
+	FVector Ground;
+	FFallingCrystal& Drop = FallingCrystals.AddDefaulted_GetRef();
+	Drop.At = GroundAt(At, Ground) ? Ground : At - FVector::UpVector * 90.f;
+	Drop.WarnAt = Delay;
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateFallingCrystals(float Delta)
+{
+	constexpr float Warning = .8f;
+	constexpr float FallSeconds = .25f;
+	constexpr float FallHeight = 2500.f;
+	for (int32 Index = FallingCrystals.Num() - 1; Index >= 0; --Index)
+	{
+		FFallingCrystal& Drop = FallingCrystals[Index];
+		Drop.Age += Delta;
+		if (Drop.Age < Drop.WarnAt) continue;
+		if (!Drop.bMarked)
+		{
+			Drop.bMarked = true;
+			if (UNiagaraComponent* Mark = SpawnEffect(PillarWarningEffect, Drop.At))
+			{
+				Mark->SetAgeUpdateMode(ENiagaraAgeUpdateMode::DesiredAge);
+				Mark->SetDesiredAge(.22f);
+				Drop.Mark = Mark;
+			}
+		}
+		const float Impact = Drop.WarnAt + Warning;
+		const float Fall = FMath::Clamp((Drop.Age - (Impact - FallSeconds)) / FallSeconds, 0.f, 1.f);
+		if (Fall > 0.f && !Drop.Shard.IsValid())
+		{
+			if (UStaticMesh* Mesh = SpearTipMesh.LoadSynchronous())
+			{
+				auto* Shard = NewObject<UStaticMeshComponent>(Boss.Get(), NAME_None, RF_Transient);
+				Shard->SetStaticMesh(Mesh);
+				Shard->SetMaterial(0, SpearTipMaterial.LoadSynchronous());
+				Shard->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Shard->SetCanEverAffectNavigation(false);
+				Shard->SetCastShadow(false);
+				Shard->RegisterComponent();
+				Drop.Shard = Shard;
+				PlaySound(SpearFlySound, Drop.At + FVector::UpVector * 1200.f);
+			}
+		}
+		if (UStaticMeshComponent* Shard = Drop.Shard.Get())
+		{
+			// Point first, straight down onto the mark.
+			Shard->SetWorldLocationAndRotation(Drop.At + FVector::UpVector * (FallHeight * (1.f - Fall * Fall)),
+			    FRotationMatrix::MakeFromZ(FVector::DownVector).ToQuat());
+			Shard->SetWorldScale3D(FVector(1.6f, 1.6f, 3.f));
+		}
+		if (Drop.Age < Impact) continue;
+		StopEffect(Drop.Mark);
+		if (UStaticMeshComponent* Shard = Drop.Shard.Get()) Shard->DestroyComponent();
+		SpawnEffect(PillarBreakEffect, Drop.At);
+		ShakeAt(Drop.At, .6f, 2500.f);
+		PlaySound(PillarRiseSound, Drop.At);
+		if (APawn* Hero = Target(); Hero && FVector::Dist2D(Hero->GetActorLocation(), Drop.At) <= 280.f &&
+		    FMath::Abs(Hero->GetActorLocation().Z - Drop.At.Z) <= 400.f)
+		{
+			Hit(*Hero, 10.f, false, Drop.At + FVector::UpVector * 200.f);
+		}
+		FallingCrystals.RemoveAt(Index);
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::ClearFallingCrystals()
+{
+	for (FFallingCrystal& Drop : FallingCrystals)
+	{
+		StopEffect(Drop.Mark);
+		if (UStaticMeshComponent* Shard = Drop.Shard.Get()) Shard->DestroyComponent();
+	}
+	FallingCrystals.Reset();
+}
+
+bool UknightGameplayAbility_HeukgwanCrystalCollapse::IsCoveredFrom(const FVector& From, const FVector& At) const
+{
+	TArray<AknightMonsterCrystal*> Between;
+	GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>()->FindCoveringCrystals(From, At, Between);
+	return Between.ContainsByPredicate([this](const AknightMonsterCrystal* Rock)
+	{
+		return Rock->GetOwner() == Boss.Get() && Rock->IsCover() && Rock->GetCollapseBlocksLeft() > 0;
+	});
+}
+
+bool UknightGameplayAbility_HeukgwanCrystalCollapse::FindExposingBlink(const APawn& Player, FVector& OutDestination, FVector& OutHide) const
+{
+	const FVector At = Player.GetActorLocation();
+	const FVector Previous = (Boss->GetActorLocation() - Layout).GetSafeNormal2D();
+	float Best = -MAX_flt;
+	FVector BestGround = FVector::ZeroVector;
+	bool bNeedsPillar = false;
+	for (int32 Step = 0; Step < 18; ++Step)
+	{
+		const FVector Direction = FRotator(0.f, Step * 20.f, 0.f).Vector();
+		for (float Radius : {2600.f, 3200.f})
+		{
+			FVector Ground;
+			if (!BlinkGroundAt(Layout + Direction * Radius, Ground)) continue;
+			const float ToPlayer = FVector::Dist2D(Ground, At);
+			if (ToPlayer < 1800.f || ToPlayer > 5200.f) continue;
+			// Only spots where the player's current cover does not shield them.
+			const FVector Eye = Ground + FVector::UpVector * 600.f;
+			if (IsCoveredFrom(Eye, At)) continue;
+			// The nearest standing pillar that would shield a spot within a short run from here.
+			float Run = MAX_flt;
+			for (const auto& Weak : Pillars)
+			{
+				const AknightMonsterCrystal* Rock = Weak.Get();
+				if (!Rock || !Rock->IsCover() || Rock->GetCollapseBlocksLeft() <= 0) continue;
+				FVector Spot = Rock->GetActorLocation() + (Rock->GetActorLocation() - Ground).GetSafeNormal2D() * 350.f;
+				Spot.Z = At.Z;
+				const float Distance = FVector::Dist2D(At, Spot);
+				if (Distance < 2200.f && IsCoveredFrom(Eye, Spot)) Run = FMath::Min(Run, Distance);
+			}
+			const float Alignment = FVector::DotProduct((Ground - Layout).GetSafeNormal2D(), Previous);
+			const float Score = (Run < MAX_flt ? 2000.f - Run : 0.f) - Alignment * 600.f - FMath::Abs(ToPlayer - 3200.f) * .3f;
+			if (Score > Best)
+			{
+				Best = Score;
+				BestGround = Ground;
+				bNeedsPillar = Run == MAX_flt;
+			}
+		}
+	}
+	if (Best == -MAX_flt) return false;
+	OutDestination = BestGround;
+	OutHide = FVector::ZeroVector;
+	if (bNeedsPillar)
+	{
+		// Raise new cover about a second's run to the side, with the pillar on the boss's side of the hiding spot.
+		const FVector Line = (At - BestGround).GetSafeNormal2D();
+		for (float Side : {1.f, -1.f, .6f, -.6f})
+		{
+			const FVector Spot = At + FVector::CrossProduct(FVector::UpVector, Line) * (900.f * Side);
+			FVector Ground;
+			if (GroundAt(Spot + (BestGround - Spot).GetSafeNormal2D() * 350.f, Ground) &&
+			    !PillarLocations.ContainsByPredicate([&](const FVector& P) { return FVector::Dist2D(P, Ground) < 900.; }))
+			{
+				OutHide = Ground;
+				break;
+			}
+		}
+	}
+	return true;
+}
+
+namespace
+{
+FknightThrownRockImpact MakePillarImpact(const UknightGameplayAbility_MonsterRockThrow& Throw, USoundBase* Sound)
+{
+	FknightThrownRockImpact Impact = Throw.GetRockImpact();
+	if (Sound) Impact.EmbedSound = Sound;
+	Impact.BodyRadius = 0.f;
+	// Wide enough that the pillar landing beside the player must be rolled away from.
+	Impact.Radius = 300.f;
+	Impact.KnockbackSpeed = 0.f;
+	Impact.HitParams = FknightMeleeHitParams();
+	Impact.HitParams.DamageEffect = UknightGameplayEffect_Damage::StaticClass();
+	Impact.HitParams.BaseDamage = 12.f;
+	Impact.HitParams.MotionValue = Impact.HitParams.PoiseDamage = 0.f;
+	Impact.HitParams.bCanBeParried = Impact.HitParams.bParryBuildsPoise = false;
+	Impact.HitParams.HitStopDuration = Impact.HitParams.ParryHitStopDuration = 0.f;
+	return Impact;
+}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::AddPillar(const FVector& Ground)
+{
+	const auto* Throw = RockThrowClass.Get()->GetDefaultObject<UknightGameplayAbility_MonsterRockThrow>();
+	FknightThrownRockForm Form = Throw->GetRockForm();
+	Form.FormTime = .3f;
+	Form.FormCameraShake = nullptr;
+	Form.AimCameraShake = nullptr;
+	FActorSpawnParameters Params;
+	Params.Owner = Boss.Get();
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FVector Air = Boss->GetActorLocation() + (Ground - Boss->GetActorLocation()).GetSafeNormal2D() * 850.f + FVector::UpVector * 1000.f;
+	auto* Rock = GetWorld()->SpawnActor<AknightMonsterCrystal>(PillarClass.Get(), Air, (Ground - Air).GetSafeNormal2D().Rotation(), Params);
+	if (!Rock) return;
+	FVector Start, Land;
+	if (!Rock->PredictThrowLanding(Ground, Throw->GetRockImpact(), Start, Land) || !Ground.Equals(Land, 40.f))
+	{
+		Rock->Destroy();
+		return;
+	}
+	Rock->BeginForm(Air, nullptr, ImpactAt + 2.f, Form);
+	Pillars.Add(Rock);
+	PillarLocations.Add(Ground);
+	UE_LOG(LogknightAI, Verbose, TEXT("Crystal collapse: new cover pillar at %s"), *Ground.ToCompactString());
+	FNewPillar& Pending = NewPillars.AddDefaulted_GetRef();
+	Pending.Rock = Rock;
+	Pending.Land = Ground;
+	if (UNiagaraComponent* Mark = SpawnEffect(PillarWarningEffect, Ground))
+	{
+		Mark->SetAgeUpdateMode(ENiagaraAgeUpdateMode::DesiredAge);
+		Mark->SetDesiredAge(.22f);
+		Pending.Mark = Mark;
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateNewPillars(float Delta)
+{
+	for (int32 Index = NewPillars.Num() - 1; Index >= 0; --Index)
+	{
+		FNewPillar& Pending = NewPillars[Index];
+		Pending.Age += Delta;
+		AknightMonsterCrystal* Rock = Pending.Rock.Get();
+		if (!Rock)
+		{
+			StopEffect(Pending.Mark);
+			NewPillars.RemoveAt(Index);
+			continue;
+		}
+		if (!Pending.bLaunched && Pending.Age >= LaunchAt)
+		{
+			Pending.bLaunched = true;
+			const auto* Throw = RockThrowClass.Get()->GetDefaultObject<UknightGameplayAbility_MonsterRockThrow>();
+			if (!Rock->LaunchCollapsePillar(Pending.Land, MakePillarImpact(*Throw, PillarRiseSound.Get())))
+			{
+				Rock->Destroy();
+				StopEffect(Pending.Mark);
+				NewPillars.RemoveAt(Index);
+				continue;
+			}
+		}
+		if (!Pending.bLaunched) continue;
+		const float Alpha = FMath::Clamp((Pending.Age - LaunchAt) / (ImpactAt - LaunchAt), 0.f, 1.f);
+		Rock->AdvanceCollapsePillar(Alpha);
+		if (Alpha >= 1.f)
+		{
+			StopEffect(Pending.Mark);
+			ShakeAt(Pending.Land, .5f, 3000.f);
+			NewPillars.RemoveAt(Index);
+		}
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::LeaveGroundFire(float FromAngle, float ToAngle)
+{
+	const FVector Feet = Boss->GetActorLocation() - FVector::UpVector * Boss->GetSimpleCollisionHalfHeight();
+	const FVector Mouth = Boss->GetMesh()->GetSocketLocation(BreathSocket);
+	const FVector Direction = FRotator(0.f, AimYaw + (FromAngle + ToAngle) * .5f, 0.f).Vector();
+	for (float Radius : {1700.f, 2700.f})
+	{
+		FVector Ground;
+		if (!GroundAt(Feet + Direction * Radius, Ground) || IsCoveredFrom(Mouth, Ground + FVector::UpVector * 100.f)) continue;
+		FGroundFire& Fire = GroundFires.AddDefaulted_GetRef();
+		Fire.At = Ground;
+		Fire.Effect = SpawnEffect(GroundFireEffect, Ground, Direction.Rotation());
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateGroundFire(float Delta)
+{
+	constexpr float FireSeconds = 4.f;
+	constexpr float FireRadius = 260.f;
+	GroundFireCooldown = FMath::Max(GroundFireCooldown - Delta, 0.f);
+	APawn* Hero = Target();
+	bool bBurning = false;
+	for (int32 Index = GroundFires.Num() - 1; Index >= 0; --Index)
+	{
+		FGroundFire& Fire = GroundFires[Index];
+		Fire.Age += Delta;
+		if (Fire.Age >= FireSeconds)
+		{
+			// Let the flames die down instead of cutting them.
+			if (UNiagaraComponent* Effect = Fire.Effect.Get()) Effect->Deactivate();
+			GroundFires.RemoveAt(Index);
+			continue;
+		}
+		bBurning |= Hero && FVector::Dist2D(Hero->GetActorLocation(), Fire.At) <= FireRadius &&
+			FMath::Abs(Hero->GetActorLocation().Z - Fire.At.Z) <= 300.f;
+	}
+	if (bBurning && GroundFireCooldown <= 0.f)
+	{
+		GroundFireCooldown = .7f;
+		Hit(*Hero, 6.f, false, Hero->GetActorLocation() - FVector::UpVector * 80.f);
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::ClearGroundFire()
+{
+	for (FGroundFire& Fire : GroundFires)
+	{
+		StopEffect(Fire.Effect);
+	}
+	GroundFires.Reset();
+	GroundFireCooldown = 0.f;
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::StartSpikeRing(float Speed)
+{
+	FSpikeRing& Ring = SpikeRings.AddDefaulted_GetRef();
+	Ring.Center = Boss->GetActorLocation() - FVector::UpVector * Boss->GetSimpleCollisionHalfHeight();
+	Ring.Speed = Speed;
+	SpawnEffect(PillarBreakEffect, Ring.Center);
+	PlaySound(PillarRiseSound, Ring.Center);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateSpikeRings(float Delta)
+{
+	if (SpikeRings.IsEmpty()) return;
+	UStaticMesh* Mesh = SpearTipMesh.LoadSynchronous();
+	APawn* Hero = Target();
+	// No spike rises at or in front of the camera: one bursting there would blind the player as the ring passes.
+	const APlayerController* PC = Hero ? Cast<APlayerController>(Hero->GetController()) : nullptr;
+	const bool bHasCamera = Hero && PC && PC->PlayerCameraManager;
+	const FVector Camera = bHasCamera ? PC->PlayerCameraManager->GetCameraLocation() : FVector::ZeroVector;
+	const auto BlocksView = [&](const FVector& Point)
+	{
+		if (!bHasCamera) return false;
+		const FVector Flat(Point.X, Point.Y, 0.);
+		return FVector::Dist2D(Point, Camera) < 500. ||
+			FMath::PointDistToSegment(Flat, FVector(Hero->GetActorLocation().X, Hero->GetActorLocation().Y, 0.), FVector(Camera.X, Camera.Y, 0.)) < 300.;
+	};
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(CollapseSpikeRing), false, Boss.Get());
+	if (Hero) Query.AddIgnoredActor(Hero);
+	for (int32 RingIndex = SpikeRings.Num() - 1; RingIndex >= 0; --RingIndex)
+	{
+		FSpikeRing& Ring = SpikeRings[RingIndex];
+		const float Before = Ring.Radius;
+		Ring.Age += Delta;
+		Ring.Radius = FMath::Min(Ring.Age * Ring.Speed, RingMaxRadius);
+		// Pillars do not stop the rings: the front has to be rolled through.
+		if (!Ring.bHit && Hero)
+		{
+			const float Distance = FVector::Dist2D(Hero->GetActorLocation(), Ring.Center);
+			const float Reach = Hero->GetSimpleCollisionRadius();
+			if (Before <= Distance + Reach && Ring.Radius >= Distance - Reach && FMath::Abs(Hero->GetActorLocation().Z - Ring.Center.Z) <= 400.f)
+			{
+				Ring.bHit = true;
+				Hit(*Hero, RingDamage, false, Ring.Center);
+				ShakeAt(Hero->GetActorLocation(), .5f);
+			}
+		}
+		// Raise a band of spikes along the front; each bursts up and breaks away at once so it never blocks the run to cover.
+		while (Mesh && Ring.SpawnedRadius + SpikeStep <= Ring.Radius)
+		{
+			Ring.SpawnedRadius += SpikeStep;
+			if (Hero)
+			{
+				// The crack runs toward the player: the nearest point of the front carries the sound.
+				const FVector Toward = (Hero->GetActorLocation() - Ring.Center).GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector);
+				if (UAudioComponent* Crack = PlaySound(SpikeCrackSound, Ring.Center + Toward * Ring.SpawnedRadius))
+				{
+					Crack->SetPitchMultiplier(FMath::FRandRange(.85f, 1.15f));
+				}
+			}
+			const int32 Count = FMath::Clamp(FMath::RoundToInt(2.f * PI * Ring.SpawnedRadius / 380.f), 10, 40);
+			const float Offset = FMath::FRandRange(0.f, 360.f / Count);
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				const FVector Direction = FRotator(0.f, Offset + Index * 360.f / Count, 0.f).Vector();
+				const FVector Probe = Ring.Center + Direction * Ring.SpawnedRadius;
+				if (BlocksView(Probe)) continue;
+				FHitResult Ground;
+				if (!GetWorld()->LineTraceSingleByObjectType(Ground, Probe + FVector::UpVector * 600.f, Probe - FVector::UpVector * 1500.f,
+				        FCollisionObjectQueryParams(ECC_WorldStatic), Query) || Ground.ImpactNormal.Z < .6f)
+				{
+					continue;
+				}
+				auto* Spike = NewObject<UStaticMeshComponent>(Boss.Get(), NAME_None, RF_Transient);
+				Spike->SetStaticMesh(Mesh);
+				Spike->SetMaterial(0, SpikeMaterial.LoadSynchronous());
+				Spike->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Spike->SetGenerateOverlapEvents(false);
+				Spike->SetCanEverAffectNavigation(false);
+				Spike->SetCastShadow(false);
+				// Lean slightly outward, like crystals thrust up by the passing shock.
+				const FVector Axis = (FVector::UpVector + Direction * .35f).GetSafeNormal();
+				Spike->SetWorldLocationAndRotation(Ground.ImpactPoint, FRotationMatrix::MakeFromZ(Axis).ToQuat());
+				Spike->SetWorldScale3D(FVector(.01f));
+				Spike->RegisterComponent();
+				Ring.Spikes.Add({Spike, 0.f});
+			}
+		}
+		const FBox Bounds = Mesh ? Mesh->GetBoundingBox() : FBox(FVector::ZeroVector, FVector::OneVector);
+		const FVector Extent = Bounds.GetExtent();
+		const double Width = 55. / FMath::Max(1., FMath::Max(Extent.X, Extent.Y));
+		const double Length = 210. / FMath::Max(1., Extent.Z * 2.);
+		for (int32 Index = Ring.Spikes.Num() - 1; Index >= 0; --Index)
+		{
+			FSpike& Spike = Ring.Spikes[Index];
+			Spike.Age += Delta;
+			UStaticMeshComponent* Component = Spike.Mesh.Get();
+			if (!Component || Spike.Age >= SpikeLife)
+			{
+				if (Component) Component->DestroyComponent();
+				Ring.Spikes.RemoveAtSwap(Index);
+				continue;
+			}
+			// Snap up in a tenth of a second, then sink while it breaks.
+			const float Grow = Spike.Age < .1f ? Spike.Age / .1f : 1.f - .6f * (Spike.Age - .1f) / (SpikeLife - .1f);
+			Component->SetWorldScale3D(FVector(Width, Width, Length * Grow));
+		}
+		if (Ring.Radius >= RingMaxRadius && Ring.Spikes.IsEmpty())
+		{
+			SpikeRings.RemoveAt(RingIndex);
+		}
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::ClearSpikeRings()
+{
+	for (FSpikeRing& Ring : SpikeRings)
+	{
+		for (FSpike& Spike : Ring.Spikes)
+		{
+			if (UStaticMeshComponent* Component = Spike.Mesh.Get()) Component->DestroyComponent();
+		}
+	}
+	SpikeRings.Reset();
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::EnsureCover(int32 MinimumPillars)
+{
+	int32 Standing = NewPillars.Num();
+	for (const auto& Weak : Pillars)
+	{
+		const AknightMonsterCrystal* Rock = Weak.Get();
+		if (Rock && Rock->IsCover() && Rock->GetCollapseBlocksLeft() > 0) ++Standing;
+	}
+	const APawn* Hero = Target();
+	if (!Hero || Standing >= MinimumPillars) return;
+	// New cover rises between the centre and the player, to either side, so reaching it is a short run outward.
+	const FVector Toward = (Hero->GetActorLocation() - Layout).GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector);
+	for (float Angle : {35.f, -35.f, 70.f, -70.f, 0.f, 110.f, -110.f})
+	{
+		if (Standing >= MinimumPillars) break;
+		FVector Ground;
+		if (!GroundAt(Layout + Toward.RotateAngleAxis(Angle, FVector::UpVector) * 2400.f, Ground) ||
+		    PillarLocations.ContainsByPredicate([&](const FVector& P) { return FVector::Dist2D(P, Ground) < 900.; }))
+		{
+			continue;
+		}
+		const int32 Before = NewPillars.Num();
+		AddPillar(Ground);
+		Standing += NewPillars.Num() - Before;
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::BeginMood()
+{
+	GetWorld()->GetTimerManager().ClearTimer(MoodTimer);
+	// A restore still in progress keeps the original values it captured.
+	if (!MoodLights.IsEmpty() || !MoodSkies.IsEmpty() || !MoodFogs.IsEmpty()) return;
+	const UWorld* World = GetWorld();
+	for (TObjectIterator<UDirectionalLightComponent> It; It; ++It)
+	{
+		// Static lights are baked and cannot be dimmed at runtime.
+		if (It->GetWorld() == World && It->Mobility != EComponentMobility::Static) MoodLights.Add({*It, It->Intensity});
+	}
+	for (TObjectIterator<USkyLightComponent> It; It; ++It)
+	{
+		if (It->GetWorld() == World && It->Mobility != EComponentMobility::Static) MoodSkies.Add({*It, It->Intensity});
+	}
+	for (TObjectIterator<UExponentialHeightFogComponent> It; It; ++It)
+	{
+		if (It->GetWorld() == World) MoodFogs.Add({*It, It->FogInscatteringLuminance, It->FogDensity});
+	}
+	MoodAlpha = 0.f;
+	UE_LOG(LogknightAI, Verbose, TEXT("Crystal collapse mood: %d sun, %d sky light, %d fog"), MoodLights.Num(), MoodSkies.Num(), MoodFogs.Num());
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::ApplyMood(float Alpha)
+{
+	for (const FMoodLight& Entry : MoodLights)
+	{
+		if (ULightComponent* Light = Entry.Light.Get()) Light->SetIntensity(Entry.Intensity * FMath::Lerp(1.f, .3f, Alpha));
+	}
+	for (const FMoodSky& Entry : MoodSkies)
+	{
+		if (USkyLightComponent* Sky = Entry.Sky.Get()) Sky->SetIntensity(Entry.Intensity * FMath::Lerp(1.f, .35f, Alpha));
+	}
+	for (const FMoodFog& Entry : MoodFogs)
+	{
+		if (UExponentialHeightFogComponent* Fog = Entry.Fog.Get())
+		{
+			// The haze and the far sky turn a dark blood red at the original brightness.
+			const FLinearColor Blood = FLinearColor(.35f, .04f, .1f) * FMath::Max(Entry.Inscattering.GetMax(), .1f);
+			Fog->SetFogInscatteringColor(FMath::Lerp(Entry.Inscattering, Blood, Alpha * .85f));
+			Fog->SetFogDensity(Entry.Density * FMath::Lerp(1.f, 1.25f, Alpha));
+		}
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateMood(float Delta)
+{
+	// Three steps darker: act 1, from the second pressure cycle, then the finale.
+	const bool bFinale = Stage == EknightCrystalCollapseStage::Overload || Stage == EknightCrystalCollapseStage::BlastWarning ||
+		Stage == EknightCrystalCollapseStage::Blast;
+	const float Target = bFinale ? 1.f : SweepNumber >= 3 ? .75f : .55f;
+	MoodAlpha = FMath::FInterpConstantTo(MoodAlpha, Target, Delta, .6f);
+	ApplyMood(MoodAlpha);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::RestoreMoodStep()
+{
+	const double Now = GetWorld()->GetRealTimeSeconds();
+	const float Delta = float(Now - MoodLastTime);
+	MoodLastTime = Now;
+	// The sky clears over a few seconds after the blast, as the boss collapses.
+	MoodAlpha = FMath::Max(MoodAlpha - Delta / 2.5f, 0.f);
+	ApplyMood(MoodAlpha);
+	if (MoodAlpha <= 0.f)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(MoodTimer);
+		MoodLights.Reset();
+		MoodSkies.Reset();
+		MoodFogs.Reset();
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::RumbleBreath(float Delta)
+{
+	RumbleCooldown -= Delta;
+	APawn* Hero = Target();
+	if (RumbleCooldown > 0.f || !Hero) return;
+	RumbleCooldown = .3f;
+	const auto* PC = Cast<APlayerController>(Hero->GetController());
+	auto* Camera = PC ? Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager) : nullptr;
+	if (!Camera) return;
+	const float Miss = FMath::Abs(FMath::FindDeltaAngleDegrees(BreathYaw, (Hero->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw));
+	const float Closeness = FMath::Clamp(1.f - Miss / 35.f, 0.f, 1.f);
+	Camera->PlayHeavyImpactShake(.2f + .6f * Closeness);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::SetBodyOverlay(UMaterialInterface* Overlay)
+{
+	USkeletalMeshComponent* Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr;
+	if (!Mesh || !Overlay) return;
+	if (!bOverlaySet)
+	{
+		PreviousOverlay = Mesh->GetOverlayMaterial();
+		bOverlaySet = true;
+	}
+	Mesh->SetOverlayMaterial(Overlay);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::RestoreBodyOverlay()
+{
+	if (!bOverlaySet) return;
+	if (USkeletalMeshComponent* Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr) Mesh->SetOverlayMaterial(PreviousOverlay);
+	PreviousOverlay = nullptr;
+	bOverlaySet = false;
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::FreezeCollapsedPose()
+{
+	// The fallen boss stays set in crystal until the execution begins.
+	if (USkeletalMeshComponent* Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr) Mesh->bPauseAnims = true;
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::ReleaseCollapsedPose()
+{
+	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(FreezeTimer);
+	if (USkeletalMeshComponent* Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr) Mesh->bPauseAnims = false;
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::ShakeAt(const FVector& At, float Strength, float Radius) const
+{
+	const APawn* Hero = Target();
+	const auto* PC = Hero ? Cast<APlayerController>(Hero->GetController()) : nullptr;
+	auto* Camera = PC ? Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager) : nullptr;
+	if (!Camera) return;
+	const float Falloff = FMath::Clamp(1.f - float(FVector::Dist(At, Hero->GetActorLocation())) / FMath::Max(Radius, 1.f), .25f, 1.f);
+	Camera->PlayHeavyImpactShake(Strength * Falloff);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::StartSilence()
+{
+	// Everything drops away for half a second so the blast lands on silence.
+	if (bSilenced) return;
+	if (!SilenceMix)
+	{
+		SilenceMix = NewObject<USoundMix>(this, TEXT("CollapseSilence"));
+		SilenceMix->FadeInTime = 0.f;
+		SilenceMix->FadeOutTime = 0.f;
+	}
+	for (const TSoftObjectPtr<USoundClass>& Class : SilencedClasses)
+	{
+		if (USoundClass* SoundClass = Class.LoadSynchronous())
+		{
+			UGameplayStatics::SetSoundMixClassOverride(this, SilenceMix, SoundClass, .05f, 1.f, .12f, true);
+		}
+	}
+	UGameplayStatics::PushSoundMixModifier(this, SilenceMix);
+	bSilenced = true;
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::EndSilence()
+{
+	if (!bSilenced || !SilenceMix) return;
+	for (const TSoftObjectPtr<USoundClass>& Class : SilencedClasses)
+	{
+		if (USoundClass* SoundClass = Class.Get())
+		{
+			UGameplayStatics::ClearSoundMixClassOverride(this, SilenceMix, SoundClass, 0.f);
+		}
+	}
+	UGameplayStatics::PopSoundMixModifier(this, SilenceMix);
+	bSilenced = false;
 }
 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::ClearAbsorbShards()
@@ -1094,11 +1891,15 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::FormPillars()
 	PillarLocations.Reset();
 	for (int32 I = 0; I < PillarCount; ++I)
 	{
-		for (float Offset : {0.f, 14.f, -14.f, 26.f, -26.f})
+		// The first pillar lands beside the player: the marks give a second to roll clear of the impact.
+		const bool bNearPlayer = I == 0 && Hero;
+		for (float Offset : {0.f, 14.f, -14.f, 26.f, -26.f, 45.f, -45.f, 90.f})
 		{
 			const FVector Dir = Forward.RotateAngleAxis(I * 72.f + Offset, FVector::UpVector);
 			FVector Ground;
-			if (!GroundAt(Layout + Dir * 2600.f, Ground) || FVector::Dist2D(Layout, Ground) < 2250. ||
+			const FVector Desired = bNearPlayer ? Hero->GetActorLocation() + FVector::CrossProduct(FVector::UpVector, Dir) * 420.f
+				: Layout + Dir * 2600.f;
+			if (!GroundAt(Desired, Ground) || FVector::Dist2D(Layout, Ground) < (bNearPlayer ? 1500. : 2250.) ||
 			    PillarLocations.ContainsByPredicate([&](const FVector& P) { return FVector::Dist2D(P, Ground) < 2000.; }))
 			{
 				continue;
@@ -1123,17 +1924,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::FormPillars()
 void UknightGameplayAbility_HeukgwanCrystalCollapse::LaunchPillars()
 {
 	const auto* Throw = RockThrowClass.Get()->GetDefaultObject<UknightGameplayAbility_MonsterRockThrow>();
-	FknightThrownRockImpact Impact = Throw->GetRockImpact();
-	if (USoundBase* Sound = PillarRiseSound.Get()) Impact.EmbedSound = Sound;
-	Impact.BodyRadius = 0.f;
-	Impact.Radius = 150.f;
-	Impact.KnockbackSpeed = 0.f;
-	Impact.HitParams = FknightMeleeHitParams();
-	Impact.HitParams.DamageEffect = UknightGameplayEffect_Damage::StaticClass();
-	Impact.HitParams.BaseDamage = 12.f;
-	Impact.HitParams.MotionValue = Impact.HitParams.PoiseDamage = 0.f;
-	Impact.HitParams.bCanBeParried = Impact.HitParams.bParryBuildsPoise = false;
-	Impact.HitParams.HitStopDuration = Impact.HitParams.ParryHitStopDuration = 0.f;
+	const FknightThrownRockImpact Impact = MakePillarImpact(*Throw, PillarRiseSound.Get());
 	for (int32 I = 0; I < Pillars.Num(); ++I)
 	{
 		if (auto* Rock = Pillars[I].Get(); Rock && !Rock->LaunchCollapsePillar(PillarLocations[I], Impact))
@@ -1161,7 +1952,7 @@ bool UknightGameplayAbility_HeukgwanCrystalCollapse::BlinkGroundAt(const FVector
 	return true;
 }
 
-bool UknightGameplayAbility_HeukgwanCrystalCollapse::IsFirstBreathLandingClear(const FVector& Ground) const
+bool UknightGameplayAbility_HeukgwanCrystalCollapse::IsFirstBreathLandingClear(const FVector& Ground, float PillarClearance) const
 {
 	// The body turns through the attack. Reserve room for either wing at every yaw, including beside low pillars.
 	for (const auto& Weak : GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>()->GetCrystals())
@@ -1169,7 +1960,7 @@ bool UknightGameplayAbility_HeukgwanCrystalCollapse::IsFirstBreathLandingClear(c
 		const auto* Rock = Weak.Get();
 		if (!Rock || !Rock->IsCover()) continue;
 		const FBox Box = Rock->GetRootComponent()->GetBounds().GetBox();
-		if (Box.ComputeSquaredDistanceToPoint(FVector(Ground.X, Ground.Y, Box.GetCenter().Z)) < FMath::Square(FirstBreathWingClearance))
+		if (Box.ComputeSquaredDistanceToPoint(FVector(Ground.X, Ground.Y, Box.GetCenter().Z)) < FMath::Square(PillarClearance))
 		{
 			return false;
 		}
@@ -1177,7 +1968,7 @@ bool UknightGameplayAbility_HeukgwanCrystalCollapse::IsFirstBreathLandingClear(c
 	// Also reject cliff faces and blocking volumes in the space occupied by the raised wings.
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(CollapseWingClearance), false, Boss.Get());
 	Query.AddIgnoredActor(Target());
-	const FVector Extent(FirstBreathWingClearance, FirstBreathWingClearance, 650.f);
+	const FVector Extent(PillarClearance, PillarClearance, 650.f);
 	return !GetWorld()->OverlapBlockingTestByChannel(Ground + FVector::UpVector * 950.f, FQuat::Identity, ECC_Pawn,
 		FCollisionShape::MakeBox(Extent), Query);
 }
@@ -1231,7 +2022,7 @@ bool UknightGameplayAbility_HeukgwanCrystalCollapse::WarnBlink(bool bToCenter)
 		// Search around the player, nearest usable ring first, so clearing the wings does not send the breath across the arena.
 		const FVector At = Hero->GetActorLocation();
 		const FVector Away = (At - Layout).GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector);
-		const auto FindOnRing = [&](const FVector& Origin, float Radius)
+		const auto FindOnRing = [&](const FVector& Origin, float Radius, float Clearance)
 		{
 			for (int32 I = 0; I < 32; ++I)
 			{
@@ -1239,7 +2030,7 @@ bool UknightGameplayAbility_HeukgwanCrystalCollapse::WarnBlink(bool bToCenter)
 				const FVector Probe = Origin + Away.RotateAngleAxis(Angle, FVector::UpVector) * Radius;
 				FVector Ground;
 				if (BlinkGroundAt(Probe, Ground) && FVector::Dist2D(Ground, Boss->GetActorLocation()) >= 1200.f &&
-				    IsFirstBreathLandingClear(Ground))
+				    IsFirstBreathLandingClear(Ground, Clearance))
 				{
 					BlinkDestination = Ground;
 					return true;
@@ -1247,15 +2038,23 @@ bool UknightGameplayAbility_HeukgwanCrystalCollapse::WarnBlink(bool bToCenter)
 			}
 			return false;
 		};
+		// Breathe from 30-40 m so the flame reaches the player; only then fall back to farther open ground.
 		bool bFound = false;
-		for (float Radius : {3000.f, 3600.f, 4200.f, 5000.f, 6000.f, 7200.f})
+		for (float Clearance : {FirstBreathWingClearance, FirstBreathNearClearance})
 		{
-			if ((bFound = FindOnRing(At, Radius))) break;
+			for (float Radius : {3000.f, 3500.f, 4000.f})
+			{
+				if (bFound || (bFound = FindOnRing(At, Radius, Clearance))) break;
+			}
+		}
+		for (float Radius : {5000.f, 6000.f, 7200.f})
+		{
+			if (bFound || (bFound = FindOnRing(At, Radius, FirstBreathNearClearance))) break;
 		}
 		// Near an arena edge the player-centered rings can miss the remaining open ground.
 		for (float Radius : {3600.f, 4800.f, 6000.f, 7200.f})
 		{
-			if (bFound || (bFound = FindOnRing(Layout, Radius))) break;
+			if (bFound || (bFound = FindOnRing(Layout, Radius, FirstBreathNearClearance))) break;
 		}
 		if (!bFound)
 		{
@@ -1267,10 +2066,25 @@ bool UknightGameplayAbility_HeukgwanCrystalCollapse::WarnBlink(bool bToCenter)
 		const FVector At = Hero->GetActorLocation();
 		const FVector Previous = (Boss->GetActorLocation() - Layout).GetSafeNormal2D();
 		float Best = -MAX_flt;
+		// Pressure cycle: land where the player's current cover no longer shields them, and raise a fresh pillar
+		// within a short run when no standing one would. Two spears fly during the warning and the inhale.
+		FVector Hide;
+		if (SweepNumber >= FirstCycleSweep && FindExposingBlink(*Hero, BlinkDestination, Hide))
+		{
+			Best = 0.f;
+			UE_LOG(LogknightAI, Verbose, TEXT("Crystal collapse cycle %d: exposing blink at %s, %s"), SweepNumber - FirstCycleSweep + 1,
+				*BlinkDestination.ToCompactString(), Hide.IsZero() ? TEXT("cover in reach") : TEXT("raising new cover"));
+			// A retried announcement keeps the pillar and spears it already started.
+			if (BlinkRetries == 0)
+			{
+				if (!Hide.IsZero()) AddPillar(Hide);
+				StartSpearVolley(2, (BlinkWarningSeconds + CycleInhaleSeconds) * .45f / CycleSpeed(SweepNumber), false, false);
+			}
+		}
 		for (const auto& Weak : Pillars)
 		{
 			const auto* Rock = Weak.Get();
-			if (!Rock || !Rock->IsCover())
+			if (Best == 0.f || !Rock || !Rock->IsCover())
 			{
 				continue;
 			}
@@ -1327,7 +2141,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Blink()
 	const FVector FromFeet = Boss->GetActorLocation() - FVector(0.f, 0.f, Boss->GetSimpleCollisionHalfHeight());
 	const bool bMoves = FVector::DistSquared2D(FromFeet, BlinkDestination) > 4.f;
 	const bool bFirst = !bCenterBlink && SweepNumber == 1;
-	if (bMoves && ((bFirst && !IsFirstBreathLandingClear(BlinkDestination)) ||
+	if (bMoves && ((bFirst && !IsFirstBreathLandingClear(BlinkDestination, FirstBreathNearClearance)) ||
 	    !UknightGameplayAbility_MonsterBlinkBack::BlinkToGround(*Boss, BlinkDestination, Facing)))
 	{
 		if (++BlinkRetries <= 2 && WarnBlink(bCenterBlink))
@@ -1350,29 +2164,20 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Blink()
 		SpawnEffect(BlinkDepartEffect, FromFeet, Facing);
 		if (bCenterBlink) SpawnBlinkTrail(FromFeet, BlinkDestination);
 		SpawnEffect(BlinkArriveEffect, BlinkDestination + FVector(0.f, 0.f, BlinkArriveHeight), Facing);
+		ShakeAt(BlinkDestination, .6f, 6000.f);
 		PlaySoundAttached(BlinkArriveSound, Boss->GetMesh(), TEXT("spine_02"));
 	}
 	if (bCenterBlink)
 	{
-		SetStage(EknightCrystalCollapseStage::BlastWarning);
+		SetStage(EknightCrystalCollapseStage::Overload);
 		return;
 	}
-	// The BlinkBack montage contains three normal-attack damage notifies. Reuse its flight
-	// motion and slot; only this ability owns hit windows and cover consumption during the finale.
-	UAnimMontage* Montage = BlinkMontage.LoadSynchronous();
-	UAnimInstance* Anim = Boss->GetMesh()->GetAnimInstance();
-	if (Anim && Montage && !Montage->SlotAnimTracks.IsEmpty())
-	{
-		const FSlotAnimationTrack& Slot = Montage->SlotAnimTracks[0];
-		if (const FAnimSegment* Segment = Slot.AnimTrack.GetSegmentAtTime(3.f))
-		{
-			// Stretch the same inhaling pose sequence. Both breaths reach the authored firing pose at spray onset.
-			const float WindupTrackLength = SweepWindupSeconds(1) * SweepFlightPlayRate;
-			const float WindupRate = WindupTrackLength / SweepWindupSeconds(SweepNumber);
-			Playing = Anim->PlaySlotAnimationAsDynamicMontage(Segment->GetAnimReference(), Slot.SlotName, .15f, .2f, WindupRate, 1, -1.f,
-			    FMath::Max(0.f, Segment->ConvertTrackPosToAnimPos(3.f) - WindupTrackLength));
-		}
-	}
+	// Hover and inhale at near-authored speed so the firing pose lands on spray onset.
+	PlayFlightClip(InhaleTrackStart, (BreathTrackStart - InhaleTrackStart) / SweepWindupSeconds(SweepNumber));
+	CurrentSweepSeconds = SweepDuration(SweepNumber);
+	bReturnSweep = SweepNumber == LastCycleSweep;
+	LastFireAngle = -HalfSweep;
+	bTurning = false;
 	TrackedBreathTarget.Reset();
 	APawn* Player = Target();
 	if (bFirst && Player && !CoverFor(*Player) && HasBreathSight(*Player))
@@ -1427,8 +2232,9 @@ EknightHitOutcome UknightGameplayAbility_HeukgwanCrystalCollapse::Hit(APawn& Pla
 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::Sweep(float Before)
 {
-	const float OldAngle = SweepAngle(Before);
-	const float Angle = SweepAngle(Age);
+	RumbleBreath(Age - Before);
+	const float OldAngle = SweepAngle(Before, CurrentSweepSeconds, bReturnSweep);
+	const float Angle = SweepAngle(Age, CurrentSweepSeconds, bReturnSweep);
 	const APawn* Tracked = TrackedBreathTarget.Get();
 	BreathYaw = Tracked ? (Tracked->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw : AimYaw + Angle;
 	Boss->SetActorRotation(FRotator(0, BreathYaw, 0));
@@ -1443,7 +2249,8 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Sweep(float Before)
 			continue;
 		}
 		const float Yaw = FMath::FindDeltaAngleDegrees(Tracked ? BreathYaw : AimYaw, (Hero->GetActorLocation() - Boss->GetActorLocation()).Rotation().Yaw);
-		if (Tracked ? FMath::Abs(Yaw) > 6.f : (Yaw < OldAngle - 6.f || Yaw > Angle + 6.f))
+		// The return pass sweeps back, so test the band between this frame's angles in either order.
+		if (Tracked ? FMath::Abs(Yaw) > 6.f : (Yaw < FMath::Min(OldAngle, Angle) - 6.f || Yaw > FMath::Max(OldAngle, Angle) + 6.f))
 		{
 			continue;
 		}
@@ -1463,7 +2270,12 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Sweep(float Before)
 			Hit(*Hero, 18.f, false, Boss->GetActorLocation());
 		}
 	}
-	if (Age < SweepSeconds)
+	if (!Tracked && SweepNumber >= FirstCycleSweep && FMath::Abs(Angle - LastFireAngle) >= 12.f)
+	{
+		LeaveGroundFire(LastFireAngle, Angle);
+		LastFireAngle = Angle;
+	}
+	if (Age < CurrentSweepSeconds)
 	{
 		return;
 	}
@@ -1489,23 +2301,42 @@ FVector UknightGameplayAbility_HeukgwanCrystalCollapse::Chest() const
 	return Mesh->DoesSocketExist(Socket) ? Mesh->GetSocketLocation(Socket) : Boss->GetActorLocation();
 }
 
-FVector UknightGameplayAbility_HeukgwanCrystalCollapse::SpearPoint(float Alpha) const
+FVector UknightGameplayAbility_HeukgwanCrystalCollapse::SpearPoint(const FCollapseSpear& Shot, float Alpha)
 {
-	return FMath::Lerp(FMath::Lerp(SpearStart, SpearBend, Alpha), FMath::Lerp(SpearBend, SpearEnd, Alpha), Alpha);
+	return FMath::Lerp(FMath::Lerp(Shot.Start, Shot.Bend, Alpha), FMath::Lerp(Shot.Bend, Shot.End, Alpha), Alpha);
 }
 
-void UknightGameplayAbility_HeukgwanCrystalCollapse::PrepareSpear()
+void UknightGameplayAbility_HeukgwanCrystalCollapse::StartSpearVolley(int32 Count, float Spacing, bool bChained, bool bSetStage)
 {
-	APawn* Hero = Target();
-	if (!Hero)
+	if (!Target())
 	{
 		FinishPattern();
 		return;
 	}
-	++SpearNumber;
-	SpearEnd = Hero->GetActorLocation();
-	Boss->SetActorRotation((SpearEnd - Boss->GetActorLocation()).GetSafeNormal2D().Rotation());
-	UpdateSpearPath();
+	SpearsToLaunch = Count;
+	SpearsLaunched = 0;
+	SpearSpacing = Spacing;
+	bSpearChained = bChained;
+	NextSpearIn = 0.f;
+	if (bSetStage) SetStage(EknightCrystalCollapseStage::SpearWarning);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::SpawnSpear()
+{
+	APawn* Hero = Target();
+	if (!Hero)
+	{
+		SpearsToLaunch = 0;
+		return;
+	}
+	FCollapseSpear& Shot = Spears.AddDefaulted_GetRef();
+	Shot.Number = ++SpearNumber;
+	Shot.Formation = bSpearChained || SpearsLaunched == 0 ? SpearFormationSeconds : FollowupSpearFormation;
+	++SpearsLaunched;
+	Shot.Start = Shot.Position = Chest();
+	Shot.End = Hero->GetActorLocation();
+	TurnToward(Shot.End);
+	UpdateSpearPath(Shot);
 	if (UStaticMesh* Mesh = SpearTipMesh.LoadSynchronous())
 	{
 		UStaticMeshComponent* Tip = NewObject<UStaticMeshComponent>(Boss.Get(), NAME_None, RF_Transient);
@@ -1515,35 +2346,347 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::PrepareSpear()
 		Tip->SetGenerateOverlapEvents(false);
 		Tip->SetCanEverAffectNavigation(false);
 		Tip->SetCastShadow(false);
-		SpearTip = Tip;
-		PoseSpearTip(SpearBend - SpearStart, .15f);
+		Shot.Tip = Tip;
+		PoseSpearTip(Shot, Shot.Bend - Shot.Start, .15f);
 		Tip->RegisterComponent();
 	}
-	SetStage(EknightCrystalCollapseStage::SpearWarning);
+	static const FName ChestSocket(TEXT("chest"));
+	Shot.Effect = SpawnEffectAttached(SpearWarningEffect, ChestSocket);
+	PlaySoundAttached(SpearWarningSound, Boss->GetMesh(), ChestSocket);
 }
 
-void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateSpearPath()
+void UknightGameplayAbility_HeukgwanCrystalCollapse::LaunchSpear(FCollapseSpear& Shot)
 {
-	// The warning tracks the animated chest, but its target stays where the player was at warning entry.
-	SpearStart = Chest();
-	SpearPosition = SpearStart;
-	const FVector Side = FVector::CrossProduct(FVector::UpVector, (SpearEnd - SpearStart).GetSafeNormal2D());
-	// Approach from opposite sides, then over the top. Increase the bow on the same side if the nearest route clips cover.
-	const FVector Bow = SpearNumber == 3 ? FVector::UpVector : (SpearNumber == 1 ? Side : -Side);
-	const float Offset = FMath::Clamp(float(FVector::Dist2D(SpearStart, SpearEnd)) * .48f, 650.f, 2200.f);
+	StopEffect(Shot.Effect);
+	Shot.Start = Shot.Position = Chest();
+	UpdateSpearPath(Shot);
+	Shot.RushStartAlpha = Shot.BrakeAlpha + SpearBrakeCreep;
+	Shot.RushTime = -1.f;
+	Shot.Phase = FCollapseSpear::EPhase::Flying;
+	Shot.Age = 0.f;
+	Shot.Effect = SpawnEffect(SpearEffect, Shot.Position, (Shot.Bend - Shot.Start).Rotation());
+	if (Shot.Effect.IsValid()) Shot.Sound = PlaySoundAttached(SpearFlySound, Shot.Effect.Get());
+	TurnToward(Shot.End);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateSpears(float Delta)
+{
+	const bool bBossReeling = Stage == EknightCrystalCollapseStage::Reflected || Stage == EknightCrystalCollapseStage::Stagger;
+	// Launching pauses while the boss reels from a reflected spear; spears already in the air keep flying.
+	if (SpearsToLaunch > 0 && !bBossReeling && !(bSpearChained && !Spears.IsEmpty()))
+	{
+		NextSpearIn -= Delta;
+		if (NextSpearIn <= 0.f)
+		{
+			--SpearsToLaunch;
+			NextSpearIn = SpearSpacing;
+			SpawnSpear();
+		}
+	}
+	// Index loop: parrying a spear can change the stage but never adds or removes spears here.
+	for (int32 Index = Spears.Num() - 1; Index >= 0; --Index)
+	{
+		if (!UpdateSpear(Spears[Index], Delta))
+		{
+			Spears.RemoveAt(Index);
+		}
+	}
+	if (Stage == EknightCrystalCollapseStage::SpearWarning &&
+	    Spears.ContainsByPredicate([](const FCollapseSpear& Shot) { return Shot.Phase != FCollapseSpear::EPhase::Forming; }))
+	{
+		SetStage(EknightCrystalCollapseStage::Spear);
+	}
+	else if (Stage == EknightCrystalCollapseStage::Spear && !HasSpearsLeft())
+	{
+		SetStage(EknightCrystalCollapseStage::SpearRecovery);
+	}
+}
+
+bool UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateSpear(FCollapseSpear& Shot, float Delta)
+{
+	using EPhase = FCollapseSpear::EPhase;
+	const float Before = Shot.Age;
+	Shot.Age += Delta;
+	const FVector Previous = Shot.Position;
+	switch (Shot.Phase)
+	{
+	case EPhase::Forming:
+	{
+		Shot.Start = Shot.Position = Chest();
+		if (const APawn* Hero = Target()) Shot.End = Hero->GetActorLocation();
+		PoseSpearTip(Shot, Shot.Bend - Shot.Start, FMath::Lerp(.15f, 1.f, FMath::Min(Shot.Age / Shot.Formation, 1.f)));
+		if (Shot.Age >= Shot.Formation) LaunchSpear(Shot);
+		return true;
+	}
+	case EPhase::Flying:
+	{
+		// Homing: the curve keeps ending on the player, so walking away or hiding behind cover does not help.
+		if (const APawn* Hero = Target()) Shot.End = Hero->GetActorLocation();
+		constexpr float BrakeStart = SpearApproachSeconds;
+		constexpr float RushStart = SpearApproachSeconds + SpearBrakeSeconds;
+		float Alpha;
+		if (Shot.Age < BrakeStart)
+		{
+			Alpha = Shot.BrakeAlpha * (1.f - FMath::Square(1.f - Shot.Age / BrakeStart));
+		}
+		else if (Shot.Age < RushStart)
+		{
+			Alpha = Shot.BrakeAlpha + SpearBrakeCreep * (Shot.Age - BrakeStart) / SpearBrakeSeconds;
+			if (Before < BrakeStart && Shot.Tip.IsValid())
+			{
+				FknightAttackWarningSettings Marker;
+				Marker.bEnabled = Marker.bParryable = true;
+				Marker.Offset = FVector::UpVector * 45.f;
+				if (auto* Warnings = GetWorld()->GetSubsystem<UknightAttackWarningSubsystem>())
+				{
+					Shot.MarkerId = Warnings->Start(Shot.Tip.Get(), Marker, RushStart - Shot.Age);
+				}
+				// A high crystal ring on the parry beat, so the timing can be heard as well as seen.
+				if (UAudioComponent* Cue = PlaySound(SpearReflectSound, Shot.Position))
+				{
+					Cue->SetPitchMultiplier(1.9f);
+					Cue->SetVolumeMultiplier(.7f);
+				}
+			}
+		}
+		else
+		{
+			if (Shot.MarkerId)
+			{
+				if (auto* Warnings = GetWorld()->GetSubsystem<UknightAttackWarningSubsystem>()) Warnings->Stop(Shot.MarkerId);
+				Shot.MarkerId = 0;
+			}
+			if (Shot.RushTime < 0.f)
+			{
+				// The rush covers the rest of the curve at a fixed speed, so the parry beat is the same at any range.
+				float Remaining = 0.f;
+				FVector From = SpearPoint(Shot, Shot.RushStartAlpha);
+				for (int32 Step = 1; Step <= 8; ++Step)
+				{
+					const FVector To = SpearPoint(Shot, FMath::Lerp(Shot.RushStartAlpha, 1.f, Step / 8.f));
+					Remaining += FVector::Distance(From, To);
+					From = To;
+				}
+				Shot.RushTime = FMath::Clamp(Remaining / SpearRushSpeed, .2f, .45f);
+			}
+			Alpha = Shot.RushStartAlpha + (1.f - Shot.RushStartAlpha) * FMath::Min((Shot.Age - RushStart) / Shot.RushTime, 1.f);
+		}
+		Shot.Position = SpearPoint(Shot, Alpha);
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(CollapseSpear), false, Boss.Get());
+		FCollisionObjectQueryParams Objects(ECC_WorldStatic);
+		Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+		Objects.AddObjectTypesToQuery(ECC_Destructible);
+		Objects.AddObjectTypesToQuery(ECC_Pawn);
+		TArray<FHitResult> Hits;
+		GetWorld()->SweepMultiByObjectType(Hits, Previous, Shot.Position, FQuat::Identity, Objects, FCollisionShape::MakeSphere(SpearRadius), Query);
+		for (const FHitResult& Contact : Hits)
+		{
+			if (auto* Player = Cast<APawn>(Contact.GetActor()); Player && Player->IsPlayerControlled())
+			{
+				const EknightHitOutcome Outcome = Hit(*Player, SpearDamage, true, Previous);
+				if (Outcome == EknightHitOutcome::Parried)
+				{
+					ParrySpear(Shot, Contact.ImpactPoint, Previous);
+					return true;
+				}
+				if (Outcome == EknightHitOutcome::Evaded)
+				{
+					// Rolled through: keep the current speed and fly on past the player.
+					const FVector Step = Shot.Position - Previous;
+					Shot.Velocity = Step.GetSafeNormal() * FMath::Max(float(Step.Size()) / FMath::Max(Delta, UE_KINDA_SMALL_NUMBER), SpearPassSpeed);
+					Shot.Phase = EPhase::Passing;
+					Shot.Age = 0.f;
+					break;
+				}
+				SpawnEffect(SpearImpactEffect, Contact.Location);
+				PlaySound(SpearImpactSound, Contact.Location);
+				ShakeAt(Contact.Location, .5f, 600.f);
+				FinishSpear(Shot);
+				return false;
+			}
+			const auto* Component = Contact.GetComponent();
+			if (Component && Component->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block)
+			{
+				Shot.Velocity = (Shot.Position - Previous).GetSafeNormal();
+				EmbedSpear(Shot, Contact.ImpactPoint, Contact.ImpactNormal);
+				return true;
+			}
+		}
+		if (Shot.Phase == EPhase::Flying && Alpha >= 1.f)
+		{
+			// Reached the player's last position without contact: carry on along the same line.
+			Shot.Velocity = (Shot.Position - Previous).GetSafeNormal(UE_SMALL_NUMBER, FVector::DownVector) * SpearPassSpeed;
+			Shot.Phase = EPhase::Passing;
+			Shot.Age = 0.f;
+		}
+		break;
+	}
+	case EPhase::Passing:
+	{
+		Shot.Position += Shot.Velocity * Delta;
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(CollapseSpearPass), false, Boss.Get());
+		FCollisionObjectQueryParams Surfaces(ECC_WorldStatic);
+		Surfaces.AddObjectTypesToQuery(ECC_WorldDynamic);
+		Surfaces.AddObjectTypesToQuery(ECC_Destructible);
+		TArray<FHitResult> Hits;
+		GetWorld()->SweepMultiByObjectType(Hits, Previous, Shot.Position, FQuat::Identity, Surfaces, FCollisionShape::MakeSphere(SpearRadius), Query);
+		for (const FHitResult& Contact : Hits)
+		{
+			const auto* Component = Contact.GetComponent();
+			if (Component && Component->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block)
+			{
+				Shot.Velocity = Shot.Velocity.GetSafeNormal();
+				EmbedSpear(Shot, Contact.ImpactPoint, Contact.ImpactNormal);
+				return true;
+			}
+		}
+		if (Shot.Age >= SpearPassSeconds)
+		{
+			ShatterSpear(Shot.Position, Shot.Velocity.GetSafeNormal());
+			SpawnEffect(SpearImpactEffect, Shot.Position);
+			FinishSpear(Shot);
+			return false;
+		}
+		break;
+	}
+	case EPhase::Embedded:
+		if (Shot.Age >= SpearEmbedSeconds)
+		{
+			// Presentation only: a rolled spear never damages the player when it bursts.
+			ShatterSpear(Shot.Position, Shot.Velocity);
+			SpawnEffect(SpearImpactEffect, Shot.Position);
+			PlaySound(SpearReflectSound, Shot.Position);
+			FinishSpear(Shot);
+			return false;
+		}
+		return true;
+	case EPhase::Returning:
+	{
+		const float Life = FMath::Clamp(Shot.Age / ReturnSeconds, 0.f, 1.f);
+		Shot.Position = SpearPosition = FMath::Lerp(Shot.Start, Chest(), Life);
+		if (Shot.Effect.IsValid())
+		{
+			Shot.Effect->SetWorldLocationAndRotation(Shot.Position, (Chest() - Shot.Start).Rotation());
+		}
+		if (Life >= 1.f)
+		{
+			SpearReturned(Shot);
+			return false;
+		}
+		return true;
+	}
+	}
+	PoseSpearTip(Shot, Shot.Position - Previous, 1.f);
+	if (Shot.Effect.IsValid())
+	{
+		Shot.Effect->SetWorldLocationAndRotation(Shot.Position, (Shot.Position - Previous).Rotation());
+	}
+	return true;
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::ParrySpear(FCollapseSpear& Shot, const FVector& Contact, const FVector& Previous)
+{
+	// Use the final segment of the curved flight, including its descent around cover.
+	FVector Direction = (Previous - Shot.Position).GetSafeNormal();
+	if (Direction.IsNearlyZero()) Direction = (Shot.Bend - Previous).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+	FinishSpear(Shot);
+	ShatterSpear(Contact, Direction);
+	SpawnEffect(SpearReflectEffect, Contact);
+	PlaySound(SpearReflectSound, Contact);
+	ShakeAt(Contact, .6f, 600.f);
+	// Only a shard of energy returns to the chest. The shaft breaks at the actual parry contact.
+	Shot.Effect = SpawnEffect(SpearEffect, Contact, (Chest() - Contact).Rotation());
+	if (Shot.Effect.IsValid()) Shot.Effect->SetWorldScale3D(FVector(SpearEffect.Scale * .45f));
+	Shot.Start = Shot.Position = SpearPosition = Contact;
+	Shot.Phase = FCollapseSpear::EPhase::Returning;
+	Shot.Age = 0.f;
+	if (Stage == EknightCrystalCollapseStage::Spear || Stage == EknightCrystalCollapseStage::SpearWarning)
+	{
+		SetStage(EknightCrystalCollapseStage::Reflected);
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::SpearReturned(FCollapseSpear& Shot)
+{
+	SpawnEffect(SpearImpactEffect, Shot.Position);
+	PlaySound(SpearImpactSound, Shot.Position);
+	FinishSpear(Shot);
+	// A spear reflected while the boss breathes or blinks only bursts on the chest; the stagger belongs to a spear volley.
+	if (Stage != EknightCrystalCollapseStage::Reflected && Stage != EknightCrystalCollapseStage::Stagger)
+	{
+		return;
+	}
+	Playing = StaggerMontage.LoadSynchronous();
+	Boss->PlayAnimMontage(Playing, StaggerRate);
+	if (Stage == EknightCrystalCollapseStage::Reflected)
+	{
+		SetStage(EknightCrystalCollapseStage::Stagger);
+	}
+	else
+	{
+		// A second reflected spear restarts the stagger instead of stacking another one.
+		Age = 0.f;
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::EmbedSpear(FCollapseSpear& Shot, const FVector& At, const FVector& Normal)
+{
+	// Lodge the tip slightly into the surface; the pieces later burst back out along the mirrored flight line.
+	const FVector Flight = Shot.Velocity.GetSafeNormal(UE_SMALL_NUMBER, -Normal);
+	Shot.Position = At + Flight * (SpearRadius * .5f);
+	Shot.Velocity = Flight.MirrorByVector(Normal).GetSafeNormal(UE_SMALL_NUMBER, Normal);
+	Shot.Phase = FCollapseSpear::EPhase::Embedded;
+	Shot.Age = 0.f;
+	PoseSpearTip(Shot, Flight, 1.f);
+	StopEffect(Shot.Effect);
+	StopSound(Shot.Sound);
+	PlaySound(SpearImpactSound, At);
+	ShakeAt(At, .4f, 1500.f);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::FinishSpear(FCollapseSpear& Shot)
+{
+	if (Shot.MarkerId)
+	{
+		if (auto* Warnings = UWorld::GetSubsystem<UknightAttackWarningSubsystem>(GetWorld())) Warnings->Stop(Shot.MarkerId);
+		Shot.MarkerId = 0;
+	}
+	if (UStaticMeshComponent* Tip = Shot.Tip.Get()) Tip->DestroyComponent();
+	Shot.Tip.Reset();
+	StopEffect(Shot.Effect);
+	StopSound(Shot.Sound);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::ClearSpears()
+{
+	for (FCollapseSpear& Shot : Spears)
+	{
+		FinishSpear(Shot);
+	}
+	Spears.Reset();
+	SpearsToLaunch = 0;
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateSpearPath(FCollapseSpear& Shot) const
+{
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, (Shot.End - Shot.Start).GetSafeNormal2D());
+	// Approach from alternating sides, then over the top. Increase the bow on the same side if the nearest route clips cover.
+	const int32 Lane = Shot.Number % 3;
+	const FVector Bow = Lane == 0 ? FVector::UpVector : (Lane == 1 ? Side : -Side);
+	const float Offset = FMath::Clamp(float(FVector::Dist2D(Shot.Start, Shot.End)) * .48f, 650.f, 2200.f);
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(CollapseSpearPath), false, Boss.Get());
 	Query.AddIgnoredActor(Target());
 	const FCollisionShape Shape = FCollisionShape::MakeSphere(SpearRadius);
 	constexpr int32 Steps = 28;
 	for (float Scale : {1.f, 1.5f, 2.2f, 3.2f})
 	{
-		SpearBend = (SpearStart + SpearEnd) * .5f + Bow * (Offset * Scale);
+		Shot.Bend = (Shot.Start + Shot.End) * .5f + Bow * (Offset * Scale);
 		float Distances[Steps + 1] = {};
-		FVector From = SpearStart;
+		FVector From = Shot.Start;
 		bool bBlocked = false;
 		for (int32 I = 1; I <= Steps; ++I)
 		{
-			const FVector To = SpearPoint(float(I) / Steps);
+			const FVector To = SpearPoint(Shot, float(I) / Steps);
 			Distances[I] = Distances[I - 1] + FVector::Distance(From, To);
 			if (GetWorld()->SweepTestByChannel(From, To, FQuat::Identity, ECC_Pawn, Shape, Query))
 			{
@@ -1552,76 +2695,54 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateSpearPath()
 			}
 			From = To;
 		}
-		BrakeAlpha = .5f;
+		Shot.BrakeAlpha = .5f;
 		if (bBlocked) continue;
-		// Keep the old flight clock until at least half the arc has been travelled and the final line past cover is clear.
+		// Brake once at least half the arc has been travelled and the final line past cover is clear.
 		for (int32 I = 1; I <= Steps; ++I)
 		{
 			if (Distances[I] < Distances[Steps] * .5f) continue;
 			const float Alpha = float(I) / Steps;
-			BrakeAlpha = Alpha;
-			if (!GetWorld()->SweepTestByChannel(SpearPoint(Alpha), SpearEnd, FQuat::Identity, ECC_Pawn, Shape, Query))
+			Shot.BrakeAlpha = Alpha;
+			if (!GetWorld()->SweepTestByChannel(SpearPoint(Shot, Alpha), Shot.End, FQuat::Identity, ECC_Pawn, Shape, Query))
 			{
 				break;
 			}
 		}
-		if (BrakeAlpha < .9f) break;
+		if (Shot.BrakeAlpha < .9f) break;
 	}
-	SpearTime = FMath::Max(.65f, float(FVector::Dist(SpearStart, SpearBend) + FVector::Dist(SpearBend, SpearEnd)) / 1850.f);
+	Shot.BrakeAlpha = FMath::Min(Shot.BrakeAlpha, .9f);
 }
 
-void UknightGameplayAbility_HeukgwanCrystalCollapse::PoseSpearTip(const FVector& Direction, float Growth)
+void UknightGameplayAbility_HeukgwanCrystalCollapse::PoseSpearTip(const FCollapseSpear& Shot, const FVector& Direction, float Growth) const
 {
-	UStaticMeshComponent* Tip = SpearTip.Get();
+	UStaticMeshComponent* Tip = Shot.Tip.Get();
 	if (!Tip || Direction.IsNearlyZero()) return;
 	const FVector Axis = Direction.GetSafeNormal();
 	const FBox Bounds = Tip->GetStaticMesh()->GetBoundingBox();
 	const FVector Extent = Bounds.GetExtent();
-	const double WidthScale = 28. / FMath::Max(1., FMath::Max(Extent.X, Extent.Y));
+	const double WidthScale = 70. / FMath::Max(1., FMath::Max(Extent.X, Extent.Y));
 	const double LengthScale = SpearLength / FMath::Max(1., Extent.Z * 2.);
 	const FVector Scale = FVector(WidthScale, WidthScale, LengthScale) * Growth;
 	// Grow outwards from the chest. As it leaves the boss the shaft trails the swept sphere.
-	const double Travel = FVector::Distance(SpearStart, SpearPosition);
-	const double Lead = Stage == EknightCrystalCollapseStage::Reflected ? SpearRadius :
-		FMath::Lerp(SpearLength, SpearRadius, FMath::Min(Travel / (4. * SpearLength), 1.));
+	const double Travel = FVector::Distance(Shot.Start, Shot.Position);
+	const double Lead = FMath::Lerp(SpearLength, SpearRadius, FMath::Min(Travel / (4. * SpearLength), 1.));
 	const FQuat Rotation = FRotationMatrix::MakeFromZ(Axis).ToQuat();
 	const FVector LocalTip(Bounds.GetCenter().X, Bounds.GetCenter().Y, Bounds.Max.Z);
-	const FVector Origin = SpearPosition + Axis * (Lead * Growth) - Rotation.RotateVector(LocalTip * Scale);
+	const FVector Origin = Shot.Position + Axis * (Lead * Growth) - Rotation.RotateVector(LocalTip * Scale);
 	Tip->SetWorldTransform(FTransform(Rotation, Origin, Scale));
 }
 
-void UknightGameplayAbility_HeukgwanCrystalCollapse::RemoveSpearTip()
+void UknightGameplayAbility_HeukgwanCrystalCollapse::ShatterSpear(const FVector& At, const FVector& Direction)
 {
-	if (UStaticMeshComponent* Tip = SpearTip.Get())
-	{
-		Tip->DestroyComponent();
-		SpearTip.Reset();
-	}
-}
-
-void UknightGameplayAbility_HeukgwanCrystalCollapse::StopSpearMarker()
-{
-	if (SpearMarkerId)
-	{
-		if (auto* Warnings = UWorld::GetSubsystem<UknightAttackWarningSubsystem>(GetWorld())) Warnings->Stop(SpearMarkerId);
-		SpearMarkerId = 0;
-	}
-}
-
-void UknightGameplayAbility_HeukgwanCrystalCollapse::ShatterSpear()
-{
-	StopSpearMarker();
-	StopEffect(Spear);
-	StopSound(Loop);
 	// The pieces are adjacent cuts of the projectile. Only the first mesh carries its point.
-	const FVector FanAxis = FRotationMatrix::MakeFromX(DeflectionDirection).GetUnitAxis(EAxis::Z);
+	const FVector FanAxis = FRotationMatrix::MakeFromX(Direction).GetUnitAxis(EAxis::Z);
 	for (int32 Index = 0; Index < SpearShardMeshes.Num(); ++Index)
 	{
 		UStaticMesh* Mesh = SpearShardMeshes[Index].LoadSynchronous();
 		if (!Mesh) continue;
 		// Tip travels farthest; shaft and heel pairs peel away on either side.
 		const float Fan = ((Index + 1) / 2) * (Index % 2 ? -21.f : 21.f);
-		const FVector Out = DeflectionDirection.RotateAngleAxis(Fan, FanAxis);
+		const FVector Out = Direction.RotateAngleAxis(Fan, FanAxis);
 		const float Speed = 940.f - 55.f * Index;
 		auto* Piece = NewObject<UStaticMeshComponent>(Boss.Get(), NAME_None, RF_Transient);
 		Piece->SetStaticMesh(Mesh);
@@ -1630,7 +2751,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ShatterSpear()
 		Piece->SetCanEverAffectNavigation(false);
 		FRotator Pose = Out.Rotation();
 		Pose.Roll = 38.f - 18.f * Index;
-		Piece->SetWorldTransform(FTransform(Pose, ReturnStart, FVector(.62f, .74f, 1.6f)));
+		Piece->SetWorldTransform(FTransform(Pose, At, FVector(.62f, .74f, 1.6f)));
 		Piece->RegisterComponent();
 		FSpearFragment& Fragment = SpearFragments.AddDefaulted_GetRef();
 		Fragment.Mesh = Piece;
@@ -1638,10 +2759,6 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ShatterSpear()
 		Fragment.Spin = (Index % 2 ? -1.f : 1.f) * (150.f + 30.f * Index);
 		Fragment.bCanBounce = Index >= 3;
 	}
-	RemoveSpearTip();
-	// Only a shard of energy returns to the chest. The shaft breaks at the actual parry contact.
-	Spear = SpawnEffect(SpearEffect, ReturnStart, (Chest() - ReturnStart).Rotation());
-	if (Spear.IsValid()) Spear->SetWorldScale3D(FVector(SpearEffect.Scale * .45f));
 }
 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::ClearSpearFragments()
@@ -1701,100 +2818,13 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateSpearFragments(float 
 	}
 }
 
-void UknightGameplayAbility_HeukgwanCrystalCollapse::AdvanceSpear(float Before)
-{
-	const FVector Previous = SpearPosition;
-	const float BrakeStart = SpearTime * BrakeAlpha;
-	const float BrakeAge = Age - BrakeStart;
-	float Alpha = Age / SpearTime;
-	if (BrakeAge >= 0.f)
-	{
-		const float SlowRate = FMath::Min(.22f / SpearTime, .2f * (1.f - BrakeAlpha) / SpearBrakeSeconds);
-		Alpha = BrakeAlpha + SlowRate * FMath::Min(BrakeAge, SpearBrakeSeconds);
-		if (BrakeAge < SpearBrakeSeconds && Before < BrakeStart && SpearTip.IsValid())
-		{
-			FknightAttackWarningSettings Marker;
-			Marker.bEnabled = Marker.bParryable = true;
-			Marker.Offset = FVector::UpVector * 45.f;
-			if (auto* Warnings = GetWorld()->GetSubsystem<UknightAttackWarningSubsystem>())
-			{
-				SpearMarkerId = Warnings->Start(SpearTip.Get(), Marker, SpearBrakeSeconds - BrakeAge);
-			}
-		}
-		if (BrakeAge >= SpearBrakeSeconds)
-		{
-			StopSpearMarker();
-			const float Rush = BrakeAge - SpearBrakeSeconds;
-			const float Ramp = FMath::Min(Rush, SpearAccelerationSeconds);
-			const float FastRate = 2.3f / SpearTime;
-			Alpha += Ramp * (SlowRate + .5f * (FastRate - SlowRate) * Ramp / SpearAccelerationSeconds) + (Rush - Ramp) * FastRate;
-		}
-	}
-	Alpha = FMath::Min(Alpha, 1.f);
-	SpearPosition = SpearPoint(Alpha);
-	FCollisionQueryParams Query(SCENE_QUERY_STAT(CollapseSpear), false, Boss.Get());
-	FCollisionObjectQueryParams Objects(ECC_WorldStatic);
-	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
-	Objects.AddObjectTypesToQuery(ECC_Destructible);
-	Objects.AddObjectTypesToQuery(ECC_Pawn);
-	TArray<FHitResult> Hits;
-	GetWorld()->SweepMultiByObjectType(Hits, Previous, SpearPosition, FQuat::Identity, Objects, FCollisionShape::MakeSphere(SpearRadius), Query);
-	for (const FHitResult& Contact : Hits)
-	{
-		if (auto* Player = Cast<APawn>(Contact.GetActor()); Player && Player->IsPlayerControlled())
-		{
-			if (Hit(*Player, 14.f, true, Previous) == EknightHitOutcome::Parried)
-			{
-				// Use the final segment of the curved flight, including its descent around cover.
-				DeflectionDirection = (Previous - SpearPosition).GetSafeNormal();
-				if (DeflectionDirection.IsNearlyZero())
-				{
-					DeflectionDirection = (SpearBend - Previous).GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
-				}
-				SpearPosition = Contact.ImpactPoint;
-				ReturnStart = SpearPosition;
-				SetStage(EknightCrystalCollapseStage::Reflected);
-			}
-			else
-			{
-				ImpactSpear(Contact.Location);
-				SetStage(EknightCrystalCollapseStage::SpearRecovery);
-			}
-			return;
-		}
-		const auto* Component = Contact.GetComponent();
-		if (Component && Component->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block)
-		{
-			ImpactSpear(Contact.Location);
-			SetStage(EknightCrystalCollapseStage::SpearRecovery);
-			return;
-		}
-	}
-	PoseSpearTip(SpearPosition - Previous, 1.f);
-	if (Spear.IsValid())
-	{
-		Spear->SetWorldLocationAndRotation(SpearPosition, (SpearPosition - Previous).Rotation());
-	}
-	if (Alpha >= 1.f)
-	{
-		ImpactSpear(SpearPosition);
-		SetStage(EknightCrystalCollapseStage::SpearRecovery);
-	}
-}
-
 void UknightGameplayAbility_HeukgwanCrystalCollapse::AfterSpear()
 {
-	if (SpearNumber < SpearCount)
+	const bool bLastCycle = SweepNumber >= LastCycleSweep;
+	++SweepNumber;
+	if (!WarnBlink(bLastCycle))
 	{
-		PrepareSpear();
-	}
-	else
-	{
-		++SweepNumber;
-		if (!WarnBlink(false))
-		{
-			FinishPattern();
-		}
+		FinishPattern();
 	}
 }
 
@@ -1954,6 +2984,8 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::StopOverloadGround()
 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::BeginBlast()
 {
+	// Sound returns on the blast itself.
+	EndSilence();
 	SetStage(EknightCrystalCollapseStage::Blast);
 	for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -1999,6 +3031,13 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Step()
 		return;
 	}
 	UpdateSpearFragments(Delta);
+	UpdateSpears(Delta);
+	UpdateTurn(Delta);
+	UpdateFallingCrystals(Delta);
+	UpdateNewPillars(Delta);
+	UpdateGroundFire(Delta);
+	UpdateSpikeRings(Delta);
+	UpdateMood(Delta);
 	const float Before = Age;
 	Age += Delta;
 	switch (Stage)
@@ -2019,6 +3058,8 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Step()
 		{
 			ClearAbsorbShards();
 			Charge = SpawnEffectAttached(BlastChargeEffect, TEXT("chest"));
+			// The wings burst open as the last crystal is swallowed.
+			ShakeAt(Chest(), .7f, 6000.f);
 		}
 		if (Age >= AbsorbSeconds - UE_KINDA_SMALL_NUMBER)
 		{
@@ -2036,7 +3077,26 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Step()
 		{
 			if (Rock.IsValid()) Rock->AdvanceCollapsePillar(Alpha);
 		}
-		if (Alpha >= 1.f) SetStage(EknightCrystalCollapseStage::Rise);
+		if (Alpha >= 1.f)
+		{
+			// Five pillars slam down at once; the one beside the player hits hardest.
+			float Nearest = MAX_flt;
+			FVector Closest = Layout;
+			if (const APawn* Hero = Target())
+			{
+				for (const FVector& Point : PillarLocations)
+				{
+					const float Distance = float(FVector::Dist(Point, Hero->GetActorLocation()));
+					if (Distance < Nearest)
+					{
+						Nearest = Distance;
+						Closest = Point;
+					}
+				}
+			}
+			ShakeAt(Closest, .9f, 3500.f);
+			SetStage(EknightCrystalCollapseStage::Rise);
+		}
 		break;
 	}
 	case EknightCrystalCollapseStage::Rise:
@@ -2065,7 +3125,19 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Step()
 		if (Before < BlinkArrivalSeconds && Age >= BlinkArrivalSeconds)
 		{
 			Charge = SpawnEffectAttached(bRageBreath ? BreathChargeRageEffect : BreathChargeEffect, BreathSocket);
-			PlaySoundAttached(BreathChargeSound, Boss->GetMesh(), BreathSocket);
+			ChargeAudio = PlaySoundAttached(BreathChargeSound, Boss->GetMesh(), BreathSocket);
+		}
+		if (UNiagaraComponent* Glow = Charge.Get())
+		{
+			// The mouth glow swells through the inhale so the coming breath reads from across the arena.
+			const float Fill = FMath::Clamp((Age - BlinkArrivalSeconds) / (SweepWindupSeconds(SweepNumber) - BlinkArrivalSeconds), 0.f, 1.f);
+			Glow->SetWorldScale3D(FVector(FMath::Lerp(1.f, 2.6f, Fill * Fill)));
+			// The charge rises in pitch and swells with the glow.
+			if (UAudioComponent* Audio = ChargeAudio.Get())
+			{
+				Audio->SetPitchMultiplier(FMath::Lerp(.85f, 1.45f, Fill));
+				Audio->SetVolumeMultiplier(FMath::Lerp(.8f, 1.4f, Fill));
+			}
 		}
 		if (Age >= SweepWindupSeconds(SweepNumber))
 		{
@@ -2083,28 +3155,18 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Step()
 			{
 				Anim->Montage_SetPlayRate(Playing, 1.f);
 			}
-			if (SweepNumber == 1)
+			// Act 1 follows its sweep with single spears; each pressure cycle ends with a rapid volley.
+			if (SweepNumber < FirstCycleSweep)
 			{
-				PrepareSpear();
+				StartSpearVolley(SingleSpears, SingleSpearGap, true);
 			}
-			else if (!WarnBlink(true))
+			else
 			{
-				FinishPattern();
+				StartSpearVolley(RapidSpears, RapidSpearSpacing / CycleSpeed(SweepNumber), false);
 			}
 		}
 		break;
-	case EknightCrystalCollapseStage::SpearWarning:
-	{
-		const float Formation = SpearNumber == 1 ? SpearFormationSeconds : FollowupSpearFormation;
-		SpearPosition = SpearStart = Chest();
-		if (Age >= Formation) UpdateSpearPath();
-		PoseSpearTip(SpearBend - SpearStart, FMath::Lerp(.15f, 1.f, FMath::Min(Age / Formation, 1.f)));
-		if (Age >= Formation) SetStage(EknightCrystalCollapseStage::Spear);
-		break;
-	}
-	case EknightCrystalCollapseStage::Spear:
-		AdvanceSpear(Before);
-		break;
+	// SpearWarning and Spear advance in UpdateSpears: spears fly independently of the stage clock.
 	case EknightCrystalCollapseStage::SpearRecovery:
 		if (Age >= SpearRecoverySeconds)
 		{
@@ -2112,26 +3174,49 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Step()
 		}
 		break;
 	case EknightCrystalCollapseStage::Reflected:
-	{
-		const float Life = FMath::Clamp(Age / ReturnSeconds, 0.f, 1.f);
-		SpearPosition = FMath::Lerp(ReturnStart, Chest(), Life);
-		if (Spear.IsValid())
+		// The returning spear moves the stage on when it reaches the chest; this only guards against a lost spear.
+		if (Age >= ReturnSeconds + .3f)
 		{
-			Spear->SetWorldLocationAndRotation(SpearPosition, (Chest() - ReturnStart).Rotation());
-		}
-		if (Life >= 1.f)
-		{
-			ImpactSpear(SpearPosition);
-			Playing = StaggerMontage.LoadSynchronous();
-			Boss->PlayAnimMontage(Playing);
 			SetStage(EknightCrystalCollapseStage::Stagger);
 		}
 		break;
-	}
 	case EknightCrystalCollapseStage::Stagger:
-		if (Age >= .85f)
+		if (Age >= StaggerSeconds)
 		{
-			AfterSpear();
+			if (HasSpearsLeft())
+			{
+				SetStage(EknightCrystalCollapseStage::Spear);
+			}
+			else
+			{
+				AfterSpear();
+			}
+		}
+		break;
+	case EknightCrystalCollapseStage::Overload:
+		if (Before < SlamPlayAt && Age >= SlamPlayAt)
+		{
+			// Rear up and slam: the forefeet strike the ground exactly as the first ring leaves.
+			PlayMontageClip(SlamMontage.LoadSynchronous(), SlamTrackStart, SlamRate);
+		}
+		if (Before < OverloadSlamAt && Age >= OverloadSlamAt)
+		{
+			StopEffect(Charge);
+			StartSpikeRing(RingSpeed);
+			SpawnEffect(SlamGroundEffect, SpikeRings.Last().Center);
+			PlaySound(SlamSound, SpikeRings.Last().Center);
+			SpawnEffect(SlamWaveEffect, SpikeRings.Last().Center);
+			ShakeAt(SpikeRings.Last().Center, 1.3f, 8000.f);
+		}
+		if (Before < OverloadSlamAt + SecondRingDelay && Age >= OverloadSlamAt + SecondRingDelay)
+		{
+			StartSpikeRing(SecondRingSpeed);
+			SpawnEffect(SlamWaveEffect, SpikeRings.Last().Center);
+			ShakeAt(SpikeRings.Last().Center, .8f, 8000.f);
+		}
+		if (Age >= OverloadSeconds)
+		{
+			SetStage(EknightCrystalCollapseStage::BlastWarning);
 		}
 		break;
 	case EknightCrystalCollapseStage::BlastWarning:
@@ -2160,6 +3245,10 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Step()
 					Pillars[Index]->LightCollapsePillar();
 				}
 			}
+		}
+		if (CurrentBeat >= BlinkArrivalSeconds + BlastChargeSeconds - .5f)
+		{
+			StartSilence();
 		}
 		if (CurrentBeat >= BlinkArrivalSeconds + BlastChargeSeconds)
 		{
@@ -2194,9 +3283,9 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Step()
 		{
 			DrawDebugLine(GetWorld(), Chest(), Chest() + FRotator(0, BreathYaw, 0).Vector() * 6000.f, FColor::Purple, false, 0.f, 0, 8.f);
 		}
-		if (Stage == EknightCrystalCollapseStage::Spear || Stage == EknightCrystalCollapseStage::Reflected)
+		for (const FCollapseSpear& Shot : Spears)
 		{
-			DrawDebugSphere(GetWorld(), SpearPosition, SpearRadius, 12, FColor::Purple, false, 0.f);
+			DrawDebugSphere(GetWorld(), Shot.Position, SpearRadius, 12, FColor::Purple, false, 0.f);
 		}
 	}
 #endif

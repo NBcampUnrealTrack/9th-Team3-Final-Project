@@ -12,6 +12,11 @@ class UAudioComponent;
 class UDecalComponent;
 class UMaterialInstanceDynamic;
 class UNiagaraComponent;
+class USoundClass;
+class USoundMix;
+class ULightComponent;
+class USkyLightComponent;
+class UExponentialHeightFogComponent;
 class UNiagaraSystem;
 class USoundBase;
 class USplineMeshComponent;
@@ -21,7 +26,9 @@ UENUM(BlueprintType)
 enum class EknightCrystalCollapseStage : uint8
 {
 	Inactive, Absorb, PillarWarning, Rise, BlinkWarning, BreathReady, Sweep,
-	SpearWarning, Spear, Reflected, Stagger, BlastWarning, Blast, Collapse, SweepRecovery, SpearRecovery
+	SpearWarning, Spear, Reflected, Stagger, BlastWarning, Blast, Collapse, SweepRecovery, SpearRecovery,
+	/** 3막 1차 과부하: 내려찍기로 결정 가시 고리 두 겹을 퍼뜨린다. */
+	Overload
 };
 
 /** 궁극기 연출 이펙트 하나. 외부 팩 시스템은 일부 이미터만 켜고 입력값을 덮어써 쓸 수 있다. */
@@ -139,7 +146,6 @@ private:
 	float ContactStart = 0.f;
 	float LastContact = 0.f;
 	void BreakPillar(AknightMonsterCrystal& Rock);
-	void ImpactSpear(const FVector& At);
 	void StopPresentation();
 	void Step();
 	void SetStage(EknightCrystalCollapseStage Next);
@@ -149,21 +155,51 @@ private:
 	void LaunchPillars();
 	void ClearAbsorbShards();
 	bool BlinkGroundAt(const FVector& Desired, FVector& Out) const;
-	bool IsFirstBreathLandingClear(const FVector& Ground) const;
+	bool IsFirstBreathLandingClear(const FVector& Ground, float PillarClearance) const;
 	bool HasBreathSight(const APawn& Player) const;
 	bool WarnBlink(bool bToCenter);
 	void Blink();
 	void Sweep(float Before);
 	AknightMonsterCrystal* CoverFor(const APawn& Player) const;
 	EknightHitOutcome Hit(APawn& Player, float Damage, bool bParry, const FVector& From) const;
-	void PrepareSpear();
-	void UpdateSpearPath();
-	void PoseSpearTip(const FVector& Direction, float Growth);
-	void RemoveSpearTip();
-	FVector SpearPoint(float Alpha) const;
-	void AdvanceSpear(float Before);
-	void StopSpearMarker();
-	void ShatterSpear();
+	/** 결정 창 하나. 여러 개가 동시에 날 수 있고, 궁극기 단계와 따로 매 틱 움직인다. */
+	struct FCollapseSpear
+	{
+		enum class EPhase : uint8 { Forming, Flying, Passing, Embedded, Returning };
+		EPhase Phase = EPhase::Forming;
+		TWeakObjectPtr<UStaticMeshComponent> Tip;
+		TWeakObjectPtr<UNiagaraComponent> Effect;
+		TWeakObjectPtr<UAudioComponent> Sound;
+		FVector Start = FVector::ZeroVector;
+		FVector Bend = FVector::ZeroVector;
+		FVector End = FVector::ZeroVector;
+		FVector Position = FVector::ZeroVector;
+		FVector Velocity = FVector::ZeroVector;
+		float Age = 0.f;
+		float Formation = 0.f;
+		float BrakeAlpha = .5f;
+		float RushStartAlpha = .5f;
+		float RushTime = .3f;
+		int32 Number = 0;
+		int32 MarkerId = 0;
+	};
+	/** Count개를 쏜다. bChained면 앞 창이 끝난 뒤 Spacing 뒤에, 아니면 앞 창 발사 Spacing 뒤에 다음 창이 자라기 시작한다. */
+	void StartSpearVolley(int32 Count, float Spacing, bool bChained, bool bSetStage = true);
+	void SpawnSpear();
+	void LaunchSpear(FCollapseSpear& Shot);
+	void UpdateSpears(float Delta);
+	/** false를 돌려주면 그 창은 끝났다. */
+	bool UpdateSpear(FCollapseSpear& Shot, float Delta);
+	void ParrySpear(FCollapseSpear& Shot, const FVector& Contact, const FVector& Previous);
+	void SpearReturned(FCollapseSpear& Shot);
+	void EmbedSpear(FCollapseSpear& Shot, const FVector& At, const FVector& Normal);
+	void FinishSpear(FCollapseSpear& Shot);
+	void ClearSpears();
+	bool HasSpearsLeft() const { return !Spears.IsEmpty() || SpearsToLaunch > 0; }
+	void UpdateSpearPath(FCollapseSpear& Shot) const;
+	void PoseSpearTip(const FCollapseSpear& Shot, const FVector& Direction, float Growth) const;
+	static FVector SpearPoint(const FCollapseSpear& Shot, float Alpha);
+	void ShatterSpear(const FVector& At, const FVector& Direction);
 	void ClearSpearFragments();
 	void UpdateSpearFragments(float Delta);
 	struct FSpearFragment
@@ -177,10 +213,157 @@ private:
 		bool bLanded = false;
 	};
 	TArray<FSpearFragment> SpearFragments;
-	FVector DeflectionDirection = FVector::ZeroVector;
-	float BrakeAlpha = .5f;
-	int32 SpearMarkerId = 0;
+	TArray<FCollapseSpear> Spears;
+	int32 SpearsToLaunch = 0;
+	int32 SpearsLaunched = 0;
+	float SpearSpacing = 0.f;
+	float NextSpearIn = 0.f;
+	bool bSpearChained = false;
 	void AfterSpear();
+
+	// ---- 몽타주 구간 재생, 방향 전환 ----
+	/** BlinkBack 몽타주의 비행 동작을 TrackStart부터 Rate로 재생한다(몽타주 트랙 시간 기준). */
+	void PlayFlightClip(float TrackStart, float Rate);
+	/** 몽타주 첫 슬롯의 애니메이션만 TrackStart부터 재생한다. 원래 공격의 피해 노티파이는 실행되지 않는다. */
+	void PlayMontageClip(UAnimMontage* Montage, float TrackStart, float Rate);
+	/** 지상에서 바라볼 방향. 매 틱 TurnSpeed로 돌아간다. 쓸기·추적 중에는 쓰지 않는다. */
+	void TurnToward(const FVector& Location);
+	void UpdateTurn(float Delta);
+	float TurnYaw = 0.f;
+	bool bTurning = false;
+
+	// ---- 1막: 결정 낙하 ----
+	struct FFallingCrystal
+	{
+		FVector At = FVector::ZeroVector;
+		float Age = 0.f;
+		float WarnAt = 0.f;
+		bool bMarked = false;
+		TWeakObjectPtr<UNiagaraComponent> Mark;
+		TWeakObjectPtr<UStaticMeshComponent> Shard;
+	};
+	void DropCrystal(const FVector& Near, float Delay);
+	void UpdateFallingCrystals(float Delta);
+	void ClearFallingCrystals();
+	TArray<FFallingCrystal> FallingCrystals;
+
+	// ---- 2막: 엄폐 무너뜨리기, 새 기둥, 불 장판 ----
+	bool FindExposingBlink(const APawn& Player, FVector& OutDestination, FVector& OutHide) const;
+	bool IsCoveredFrom(const FVector& From, const FVector& At) const;
+	void AddPillar(const FVector& Ground);
+	void UpdateNewPillars(float Delta);
+	struct FNewPillar
+	{
+		TWeakObjectPtr<AknightMonsterCrystal> Rock;
+		TWeakObjectPtr<UNiagaraComponent> Mark;
+		FVector Land = FVector::ZeroVector;
+		float Age = 0.f;
+		bool bLaunched = false;
+	};
+	TArray<FNewPillar> NewPillars;
+	struct FGroundFire
+	{
+		FVector At = FVector::ZeroVector;
+		float Age = 0.f;
+		TWeakObjectPtr<UNiagaraComponent> Effect;
+	};
+	void LeaveGroundFire(float FromAngle, float ToAngle);
+	void UpdateGroundFire(float Delta);
+	void ClearGroundFire();
+	TArray<FGroundFire> GroundFires;
+	float GroundFireCooldown = 0.f;
+	float LastFireAngle = 0.f;
+	float CurrentSweepSeconds = 2.f;
+	bool bReturnSweep = false;
+
+	// ---- 3막: 결정 가시 고리, 엄폐물 보장 ----
+	struct FSpike
+	{
+		TWeakObjectPtr<UStaticMeshComponent> Mesh;
+		float Age = 0.f;
+	};
+	struct FSpikeRing
+	{
+		FVector Center = FVector::ZeroVector;
+		float Age = 0.f;
+		float Speed = 0.f;
+		float Radius = 0.f;
+		float SpawnedRadius = 0.f;
+		bool bHit = false;
+		TArray<FSpike> Spikes;
+	};
+	void StartSpikeRing(float Speed);
+	void UpdateSpikeRings(float Delta);
+	void ClearSpikeRings();
+	void EnsureCover(int32 MinimumPillars);
+	TArray<FSpikeRing> SpikeRings;
+
+	// ---- 분위기: 해·하늘빛·안개를 단계에 맞춰 어둡고 검붉게, 폭발 뒤 천천히 원래대로 ----
+	struct FMoodLight
+	{
+		TWeakObjectPtr<ULightComponent> Light;
+		float Intensity = 0.f;
+	};
+	struct FMoodSky
+	{
+		TWeakObjectPtr<USkyLightComponent> Sky;
+		float Intensity = 0.f;
+	};
+	struct FMoodFog
+	{
+		TWeakObjectPtr<UExponentialHeightFogComponent> Fog;
+		FLinearColor Inscattering = FLinearColor::White;
+		float Density = 0.f;
+	};
+	void BeginMood();
+	void ApplyMood(float Alpha);
+	void UpdateMood(float Delta);
+	void RestoreMoodStep();
+	TArray<FMoodLight> MoodLights;
+	TArray<FMoodSky> MoodSkies;
+	TArray<FMoodFog> MoodFogs;
+	float MoodAlpha = 0.f;
+	double MoodLastTime = 0.;
+	FTimerHandle MoodTimer;
+	// ---- 몸 빛·결정화·카메라 흔들림 ----
+	/** 궁극기 동안 몸에 덧씌우는 보라 테두리 빛. 어두운 화면에서도 실루엣이 보이게 한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UMaterialInterface> BodyGlowOverlay;
+	/** 붕괴: 쓰러진 몸을 덮는 결정 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UMaterialInterface> CrystallizeOverlay;
+	/** 결정 가시 고리의 가시 재질 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UMaterialInterface> SpikeMaterial;
+	/** 1차 과부하 내려찍기: 바닥 균열과 충격파 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	FknightCollapseEffect SlamGroundEffect;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	FknightCollapseEffect SlamWaveEffect;
+	/** 대폭발 충격파 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	FknightCollapseEffect BlastShockEffect;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> PreviousOverlay;
+	bool bOverlaySet = false;
+	void SetBodyOverlay(UMaterialInterface* Overlay);
+	void RestoreBodyOverlay();
+	void FreezeCollapsedPose();
+	void ReleaseCollapsedPose();
+	FTimerHandle FreezeTimer;
+	/** At에서 Strength로 흔든다. 플레이어가 Radius 밖이면 1/4까지 약해진다. */
+	void ShakeAt(const FVector& At, float Strength, float Radius = 4000.f) const;
+	/** 쓸기 동안 불이 플레이어 가까이 지날수록 세게 울린다. */
+	void RumbleBreath(float Delta);
+	float RumbleCooldown = 0.f;
+
+	// ---- 대폭발 직전 0.5초 정적 ----
+	void StartSilence();
+	void EndSilence();
+	UPROPERTY(Transient)
+	TObjectPtr<USoundMix> SilenceMix;
+	bool bSilenced = false;
+	TWeakObjectPtr<UAudioComponent> ChargeAudio;
 	void BeginBlast();
 	void StartOverloadGround();
 	void UpdateOverloadGround(float ChargeAge);
@@ -202,6 +385,12 @@ private:
 	TSoftObjectPtr<UAnimMontage> BlinkMontage;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse")
 	TSoftObjectPtr<UAnimMontage> StaggerMontage;
+	/** 1차 과부하: 앞발로 내려찍는 순간 가시 고리가 퍼진다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse")
+	TSoftObjectPtr<UAnimMontage> SlamMontage;
+	/** 대폭발: 공중에서 가슴에 힘을 모았다가 방출한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse")
+	TSoftObjectPtr<UAnimMontage> BlastMontage;
 	// ---- 연출. 중간에 끊기면 EndAbility에서 모두 끈다. ----
 	/** 흡수: 삼켜지는 결정마다 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
@@ -266,6 +455,9 @@ private:
 	/** 기둥이 부서질 때 (두 번째 막기, 과부하 폭발) */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect PillarBreakEffect;
+	/** 압박 회차 쓸기가 지나간 바닥에 약 4초 남는 불 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	FknightCollapseEffect GroundFireEffect;
 	/** 결정 창 예고: 가슴에서 모임 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect SpearWarningEffect;
@@ -345,6 +537,18 @@ private:
 	TSoftObjectPtr<USoundBase> BlastRiseSound;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
 	TSoftObjectPtr<USoundBase> BlastSound;
+	/** 1차 과부하 내려찍기 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
+	TSoftObjectPtr<USoundBase> SlamSound;
+	/** 가시 고리가 지나며 결정이 터지는 소리. 고리 앞 끝의 플레이어 쪽에서 울린다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
+	TSoftObjectPtr<USoundBase> SpikeCrackSound;
+	/** 순간이동 예고: 날아오르는 날갯짓 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
+	TSoftObjectPtr<USoundBase> TakeoffSound;
+	/** 대폭발 직전 정적에서 낮추는 사운드 클래스 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
+	TArray<TSoftObjectPtr<USoundClass>> SilencedClasses;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
 	TSoftObjectPtr<USoundBase> CollapseSound;
 	/** 중간에 끊길 때 소리를 줄이는 시간 */
@@ -362,11 +566,6 @@ private:
 	TSet<TWeakObjectPtr<APawn>> Contacts;
 	FVector Center = FVector::ZeroVector;
 	FVector Layout = FVector::ZeroVector;
-	FVector SpearStart = FVector::ZeroVector;
-	FVector SpearBend = FVector::ZeroVector;
-	FVector SpearEnd = FVector::ZeroVector;
-	FVector ReturnStart = FVector::ZeroVector;
-	float SpearTime = 0.f;
 	TWeakObjectPtr<APawn> TrackedBreathTarget;
 	float AimYaw = 0.f;
 	float Age = 0.f;
@@ -396,8 +595,6 @@ private:
 	TWeakObjectPtr<UStaticMeshComponent> OverloadConduit;
 	FVector BlinkCueOrigin = FVector::ZeroVector;
 	TWeakObjectPtr<UNiagaraComponent> Charge;
-	TWeakObjectPtr<UNiagaraComponent> Spear;
-	TWeakObjectPtr<UStaticMeshComponent> SpearTip;
 	TWeakObjectPtr<UAudioComponent> Loop;
 	float SprayCountdown = 0.f;
 	bool bRageBreath = false;
