@@ -80,15 +80,57 @@ protected:
 	virtual void OnRemoveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec) override;
 
 private:
+	/** 퍼져 나가는 음파 고리 하나. 단계와 따로 매 틱 움직여 여러 개가 동시에 있을 수 있다(나가는 파동과 반사파의 교차). */
+	struct FRing
+	{
+		FVector Origin = FVector::ZeroVector;
+		/** 반사파를 만드는 벽. 나가는 파동은 여기까지 퍼진다. */
+		FVector Wall = FVector::ZeroVector;
+		/** 반사파가 돌아갈 방향의 기준(나간 파동의 발원점). */
+		FVector Source = FVector::ZeroVector;
+		float Radius = 0.f;
+		float Reach = 0.f;
+		float Speed = 0.f;
+		bool bEcho = false;
+		bool bSpawnsEcho = false;
+		TWeakObjectPtr<UNiagaraComponent> Effect;
+		TSet<TWeakObjectPtr<APawn>> Contacts;
+		TMap<TWeakObjectPtr<APawn>, float> PreviousOffsets;
+	};
+	/** 벽에서 반사파가 나오기 전 예고. TimeLeft가 다 되면 벽에서 반사파 고리가 나온다. */
+	struct FWallCue
+	{
+		FVector Wall = FVector::ZeroVector;
+		FVector Source = FVector::ZeroVector;
+		float TimeLeft = 0.f;
+		TWeakObjectPtr<UNiagaraComponent> Effect;
+	};
+
 	void Step();
 	void SetStage(EknightResonanceStage NewStage);
+	/** 다음 날갯짓을 지금 시작할지 정한다. 도착 간격 규칙을 지킬 수 있을 때까지 기다린다. */
+	void TryStartWingbeat();
 	void PrepareWingbeat();
-	void BeginWave(bool bEcho);
-	void AdvanceWave(float Delta);
+	/** 날갯짓 박에서 나가는 파동을 쏜다. */
+	void ReleasePulse();
+	void LaunchRing(const FVector& Origin, const FVector& Wall, const FVector& Source, float Speed, bool bEcho, bool bSpawnsEcho);
+	void UpdateRings(float Delta);
+	/** false면 고리가 끝나 지워야 한다. */
+	bool UpdateRing(FRing& Ring, float Delta);
+	void UpdateWallCues(float Delta);
+	void ClearRings();
+	/** From을 지나 플레이어 너머 경계에서 반사파를 만들 벽을 찾는다. */
+	FVector FindWall(const FVector& From, const FVector& Through) const;
+	/** Origin에서 Speed로 Release 시각에 나간 고리가 플레이어에 닿는 시각. 반사파도 같이 계산한다. */
+	float PredictArrival(const FVector& Origin, float Speed, float Release) const;
+	float PredictEchoArrival(const FVector& Origin, float Speed, float Release) const;
+	/** Arrival이 이미 예약한 도착 시각들과 Gap 이상 떨어졌는가. */
+	bool IsArrivalFree(float Arrival, float Gap) const;
+	const APawn* Target() const;
 	void BeginGrandResonance();
 	void BeginFall();
 	void PlayMotion(UAnimSequence* Sequence, float Rate = 1.f);
-	EknightHitOutcome HitPlayer(APawn& Player, bool bScream);
+	EknightHitOutcome HitPlayer(APawn& Player, bool bScream, const FVector& From);
 
 	void SetDarkness(bool bOn);
 	/** 지금 음파를 어둠에 그린다. 음파가 없는 단계에서는 세기 0으로 꺼 나간다. */
@@ -98,7 +140,7 @@ private:
 	void PlaySound(USoundBase* Sound, const FVector& Location);
 	void PlaySoundAttached(USoundBase* Sound);
 	/** 음파 고리 효과를 끈다(남은 입자는 사라지게 둔다). */
-	void ReleaseWaveEffect();
+	void ReleaseWaveEffect(TWeakObjectPtr<UNiagaraComponent>& Effect);
 	/** 켠 효과·소리·어둠을 모두 끈다. 정상 종료와 중간에 끊긴 경우 모두 여기로 온다. */
 	void StopPresentation();
 	/** 바닥 높이의 음파 중심. WallPoint는 플레이어 허리 높이에서 찾은 벽이라 바닥으로 내린다. */
@@ -183,15 +225,16 @@ private:
 	FVector Start = FVector::ZeroVector;
 	FVector Center = FVector::ZeroVector;
 	FBox Arena{ForceInit};
-	float WaveReach = 0.f;
 	float StageTime = 0.f;
+	/** 궁극기가 시작된 뒤 흐른 시간. 도착 시각 예약에 쓴다. */
+	float Elapsed = 0.f;
 	double LastTime = 0.;
-	TSet<TWeakObjectPtr<APawn>> Contacts;
-	TMap<TWeakObjectPtr<APawn>, float> PreviousOffsets;
+	TArray<FRing> Rings;
+	TArray<FWallCue> WallCues;
+	/** 고리들이 플레이어에 닿을 것으로 예약한 시각(Elapsed 기준). 새 고리는 이 시각들과 간격을 둔다. */
+	TArray<float> Arrivals;
 
 	TSharedPtr<FStreamableHandle> Preload;
-	TWeakObjectPtr<UNiagaraComponent> Wave;
-	TWeakObjectPtr<UNiagaraComponent> WallWarning;
 	TWeakObjectPtr<UNiagaraComponent> Charge;
 	/** 이 어빌리티가 켠 효과와 소리. 끝날 때 남은 것을 모두 끈다. */
 	TArray<TWeakObjectPtr<UNiagaraComponent>> Effects;
