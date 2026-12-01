@@ -171,6 +171,7 @@ UknightGameplayAbility_HeukgwanCrystalCollapse::UknightGameplayAbility_HeukgwanC
 	const TCHAR* VolumeFX = TEXT("/Game/Knight/Creatures/Heukgwan/VFX/FinalBreath/RockContact/Volume/");
 	FirstBreathSystem = AssetIn(VolumeFX, TEXT("NS_Heukgwan_FirstBreath"));
 	FaceRecoilSystem = AssetIn(VolumeFX, TEXT("NS_Heukgwan_FaceRecoil"));
+	FlameSprayerSystem = AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BreathSprayer_Rage"));
 	BreathSprayEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BreathSprayLong_Rage")), 1.f, {TEXT("Core"), TEXT("Rim"), TEXT("Embers")});
 	BreathSprayRageEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BreathSprayLong_Rage")), 1.f, {TEXT("Core"), TEXT("Rim"), TEXT("Embers")});
 	PillarCrackEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_RockDust")));
@@ -258,6 +259,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnGiveAbility(const FGamepl
 	if (!FirstSweepFlameMaterial.IsNull()) Paths.AddUnique(FirstSweepFlameMaterial.ToSoftObjectPath());
 	if (!FirstBreathSystem.IsNull()) Paths.AddUnique(FirstBreathSystem.ToSoftObjectPath());
 	if (!FaceRecoilSystem.IsNull()) Paths.AddUnique(FaceRecoilSystem.ToSoftObjectPath());
+	if (bUseFlameSprayer && !FlameSprayerSystem.IsNull()) Paths.AddUnique(FlameSprayerSystem.ToSoftObjectPath());
 	if (bUseGroundOverload)
 	{
 		if (bUsePressureFront)
@@ -439,7 +441,11 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnStageEntered()
 		break;
 	case EknightCrystalCollapseStage::BreathReady:
 		bRageBreath = UknightAnimNotifyState_MonsterNiagara::IsOwnerEnraged(Boss.Get());
-		if (GetWorld()->GetNetMode() != NM_DedicatedServer) PrepareBreathVolume();
+		if (GetWorld()->GetNetMode() != NM_DedicatedServer)
+		{
+			if (bUseFlameSprayer) PrepareFlameSprayer();
+			else PrepareBreathVolume();
+		}
 		break;
 	case EknightCrystalCollapseStage::Sweep:
 	{
@@ -459,7 +465,12 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnStageEntered()
 			Jet->RegisterComponent();
 			return Jet;
 		};
-		if (UNiagaraComponent* Volume = BreathVolume.Get())
+		if (UNiagaraComponent* Sprayer = FlameSprayer.Get())
+		{
+			// 화염방사 이펙트 하나가 입에서 바닥까지 다 보여 주므로 메시 불은 만들지 않는다.
+			Sprayer->Activate(true);
+		}
+		else if (UNiagaraComponent* Volume = BreathVolume.Get())
 		{
 			VolumeStartTime = GetWorld()->GetTimeSeconds();
 			Volume->Activate(true);
@@ -635,6 +646,15 @@ float UknightGameplayAbility_HeukgwanCrystalCollapse::SprayBreath(float Delta, f
 	if (Player) Landing = FMath::Min<double>(Landing, .7 * FVector::Dist2D(Mouth, Player->GetActorLocation()));
 	Landing = FMath::Min(Landing, Reach * .90f);
 	const float DamageReach = Age < AirFlameTravel + Delta ? -1.f : Landing + GroundRushDistance(Age - Delta) + 40.f;
+	if (FlameSprayer.IsValid())
+	{
+		// 피해가 들어가는 불 앞부분(착지 뒤 바닥을 타고 밀려가는 지점)을 향해 뿜어, 보이는 불과 피해 범위를 맞춘다.
+		// 쓸기 중에는 흑관이 플레이어 쪽으로 돌아서 입 방향과 거의 같다.
+		const float SprayFront = FMath::Min(Reach, Landing + GroundRushDistance(Age) + 40.f);
+		const bool bReachedCover = Rock && SprayFront >= Reach - 2.f;
+		UpdateFlameSprayer(FloorPoint(Mouth + Forward * SprayFront), bReachedCover ? Rock : nullptr, End);
+		return DamageReach;
+	}
 	if (BreathVolume.IsValid())
 	{
 		if (const APawn* Hero = Player ? Player : Target()) UpdateBreathVolume(Mouth, Forward, *Hero);
@@ -884,6 +904,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ImpactSpear(const FVector& 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::StopPresentation()
 {
 	StopBreathVolume();
+	StopFlameSprayer(false);
 	StopOverloadGround();
 	StopBlinkFlame();
 	StopFinalBreath();
@@ -1033,7 +1054,12 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::SetStage(EknightCrystalColl
 	{
 		StopBreathVolume();
 	}
-	if (Stage == EknightCrystalCollapseStage::Sweep) StopFinalBreath();
+	if (Stage == EknightCrystalCollapseStage::Sweep)
+	{
+		StopFinalBreath();
+		// 새 불은 멈추고 이미 뿜은 불은 날아가 사라지게 둔다.
+		StopFlameSprayer(true);
+	}
 	if (Stage == EknightCrystalCollapseStage::BlinkWarning) StopBlinkFlame();
 	if (Stage == EknightCrystalCollapseStage::BlastWarning) StopOverloadGround();
 	Age = 0.f;

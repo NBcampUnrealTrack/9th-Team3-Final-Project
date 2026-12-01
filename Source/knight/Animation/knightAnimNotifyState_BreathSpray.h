@@ -4,6 +4,7 @@
 #include "Animation/AnimNotifies/AnimNotifyState.h"
 #include "knightAnimNotifyState_BreathSpray.generated.h"
 
+class UNiagaraComponent;
 class UNiagaraSystem;
 
 /**
@@ -45,10 +46,20 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Breath Spray", meta=(ClampMin=0.02, Units="s"))
 	float SpawnInterval = 0.08f;
 
+	/**
+	 * 켜면 묶음을 따로 놓지 않고, 계속 뿜는 이펙트 하나를 소켓에 붙여 켜 둔다(화염방사기형 이펙트용). 불은 머리 방향을 그대로 따르고,
+	 * 피해·조준은 꺼져 있을 때와 같이 SpawnInterval마다 따로 돈다. 노티파이가 끝나면 이펙트를 끄고, 날아가던 불은 스스로 사라진다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Breath Spray")
+	bool bSustain = false;
+
 private:
-	void SpawnBurst(USkeletalMeshComponent* MeshComp) const;
+	void SpawnBurst(USkeletalMeshComponent* MeshComp);
+	FTransform GetSprayTransform(const USkeletalMeshComponent* MeshComp) const;
 
 	/** 메시마다 다음 묶음까지 남은 시간(노티파이 객체는 여러 몬스터가 함께 쓴다). */
 	TMap<TWeakObjectPtr<USkeletalMeshComponent>, float> Countdown;
 	TMap<TWeakObjectPtr<USkeletalMeshComponent>, bool> EnragedAtStart;
+	/** bSustain일 때 메시마다 켜 둔 이펙트. */
+	TMap<TWeakObjectPtr<USkeletalMeshComponent>, TWeakObjectPtr<UNiagaraComponent>> Sustained;
 };
