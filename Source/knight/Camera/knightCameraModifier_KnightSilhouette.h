@@ -25,7 +25,9 @@ class UPrimitiveComponent;
  *      가까우면 가려진 나이트로 칠한다. 나이트 화소는 커스텀 뎁스가 카메라~나이트 깊이 ± DepthWindow 안인 것만 친다
  *      (다른 시스템이 켠 커스텀 뎁스 물체와 섞이지 않게). 가린 면이 위를 향하고(법선 Z > GroundNormalZ) 나이트 발에서
  *      GroundBand 아래에 있으면 물·바닥·풀로 보고 칠하지 않는다(보스 옆에서 물에 들어가도 다리는 그대로).
- *   4. 카메라가 나이트를 보고 있지 않으면(컷신·처형 시네 카메라) 끈다. SuppressingMaterials 후처리가 화면에 있는 동안에도
+ *   4. 보스 가림 부분 투명(UknightCameraModifier_OcclusionMask, knight.Camera.OcclusionMask 1)이 켜져 있으면 끈다.
+ *      가리는 부분을 머티리얼이 비워 나이트가 보이므로, 점무늬 위에 윤곽선이 겹치지 않게 한다. 두 방식을 비교할 때는 그 콘솔을 0으로 둔다.
+ *   5. 카메라가 나이트를 보고 있지 않으면(컷신·처형 시네 카메라) 끈다. SuppressingMaterials 후처리가 화면에 있는 동안에도
  *      끄고 나이트 커스텀 뎁스를 내린다(잔향 어둠은 몬스터 윤곽선에 커스텀 뎁스를 쓴다).
  * 조절: 카메라 매니저(knightPlayerCameraManager)의 KnightSilhouetteClass. 값을 바꾸려면 이 클래스를 상속한 블루프린트를 만들어 지정한다.
  * 확인: 콘솔 knight.Camera.KnightSilhouette 0/1(끄고 켜서 비교), 2 = 카메라~나이트 선분(빨강 = 몬스터가 사이에 있음)과

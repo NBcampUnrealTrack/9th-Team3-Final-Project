@@ -1,5 +1,6 @@
 #include "Camera/knightCameraModifier_KnightSilhouette.h"
 
+#include "Camera/knightCameraModifier_OcclusionMask.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/MeshComponent.h"
@@ -219,6 +220,11 @@ bool UknightCameraModifier_KnightSilhouette::ModifyCamera(float DeltaTime, FMini
 	else if (IsSuppressedByOtherPostProcess())
 	{
 		OffReason = TEXT("another screen effect uses custom depth");
+	}
+	else if (UknightCameraModifier_OcclusionMask::IsEnabled())
+	{
+		// 보스 가림 부분 투명이 가리는 부분을 비워 나이트가 보인다. 비운 점무늬 위에 윤곽선까지 그리면 얼룩덜룩했다.
+		OffReason = TEXT("occlusion mask shows the knight through bosses");
 	}
 	const bool bActive = OffReason == nullptr;
 	if (bActive != bWasActive || (!bActive && LastOffReason != OffReason))

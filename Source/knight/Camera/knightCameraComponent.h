@@ -2,9 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/knightCameraVolume.h"
 #include "GameplayTagContainer.h"
 #include "knightCameraComponent.generated.h"
 
+class AknightCameraVolume;
 class UknightCameraMode;
 class UknightCameraFadeHandler;
 class UknightCameraModeStack;
@@ -374,6 +376,17 @@ protected:
 	float CoverMinTargetRadius = 500.f;
 
 private:
+	/**
+	 * 나이트가 들어 있는 카메라 볼륨(AknightCameraVolume) 중 Priority가 가장 높은 것을 고르고, 그 값(VolumeSettings)과
+	 * 섞인 정도(VolumeAlpha)를 갱신한다. 볼륨에서 나오면 마지막 값을 두고 VolumeAlpha만 0으로 돌아간다.
+	 */
+	void UpdateCameraVolume(float DeltaTime);
+	TWeakObjectPtr<AknightCameraVolume> ActiveVolume;
+	FknightCameraVolumeSettings VolumeSettings;
+	float VolumeAlpha = 0.f;
+	float VolumeAlphaRate = 0.f;
+	float VolumeBlendTime = 0.6f;
+
 	/** 지금 거대 몬스터 몸 아래에 있는 정도(0..1, 부드럽게 따라감). */
 	float EvaluateUnderBossAlpha(float DeltaTime);
 	float SmoothedUnderBoss = 0.f;

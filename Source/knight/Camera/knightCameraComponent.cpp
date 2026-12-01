@@ -10,9 +10,11 @@
 #include "Engine/Engine.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/TargetableInterface.h"
+#include "knight.h"
 
 namespace
 {
@@ -37,6 +39,16 @@ namespace
 	// 표본 선이 하나도 막히지 않았다. 그 경우는 가려진 나이트 실루엣이 맡고, 이것은 다리·몸통 가림에서 체감을 본 뒤 켠다.
 	TAutoConsoleVariable<int32> CVarBossCoverFraming(TEXT("knight.Camera.BossCoverFraming"), 0,
 		TEXT("1 = 거대 몬스터 몸이 나이트를 가리면 카메라를 위로 돌려 내려다봄, 0 = 끔(기본)."),
+		ECVF_Cheat);
+
+	// 카메라 볼륨(AknightCameraVolume) 켜고 끄기(PIE·패키지에서 비교용).
+	TAutoConsoleVariable<int32> CVarCameraVolume(TEXT("knight.Camera.Volume"), 1,
+		TEXT("1 = 카메라 볼륨 안에서 카메라 거리·높이·벽 판정 반경을 바꿈, 0 = 볼륨 무시."),
+		ECVF_Cheat);
+
+	// 카메라 볼륨 값 화면 표시(조절용).
+	TAutoConsoleVariable<int32> CVarDebugCameraVolume(TEXT("knight.Camera.DebugVolume"), 0,
+		TEXT("1 = 지금 카메라 볼륨, 섞인 정도, 거리 배율·높이·벽 판정 반경을 화면에 표시, 0 = 끔."),
 		ECVF_Cheat);
 
 	// 공격 휘두르기 카메라 연출 켜고 끄기(PIE에서 비교용). BP의 bAttackCameraKick과 둘 다 켜져야 동작한다.
@@ -290,6 +302,29 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 	const float PullBack = FMath::Min(CloseTargetPullBack * CloseTarget, FMath::Max(0.f, CloseTargetMaxArmLength - CurrentArm));
 	ModeView.Location += -ModeView.Rotation.Vector() * PullBack + FVector::UpVector * (CloseTargetRaise * CloseTarget * (1.f - UnderBoss));
 
+	// 카메라 볼륨(좁은 통로 등): 다른 보정을 다 더한 뒤 거리·높이를 바꾼다(마지막에 해야 상한이 모든 보정에 걸린다).
+	// 벽 판정 반경과 '나이트가 보이게 당기기'는 벽 판정 핸들러에 넘긴다.
+	UpdateCameraVolume(DeltaTime);
+	if (VolumeAlpha > KINDA_SMALL_NUMBER)
+	{
+		const FVector Height = FVector::UpVector * (VolumeSettings.HeightOffset * VolumeAlpha);
+		ModeView.PivotLocation += Height;
+		ModeView.Location += Height;
+		const FVector Arm = ModeView.Location - ModeView.PivotLocation;
+		float ArmLength = Arm.Size() * FMath::Lerp(1.f, VolumeSettings.ArmLengthScale, VolumeAlpha);
+		if (VolumeSettings.MaxArmLength > 0.f)
+		{
+			ArmLength = FMath::Lerp(ArmLength, FMath::Min(ArmLength, VolumeSettings.MaxArmLength), VolumeAlpha);
+		}
+		ModeView.Location = ModeView.PivotLocation + Arm.GetSafeNormal() * ArmLength;
+	}
+	if (OcclusionHandler)
+	{
+		const float VolumeProbeRadius = VolumeSettings.ProbeRadius > 0.f
+			? FMath::Lerp(OcclusionHandler->GetDefaultProbeRadius(), VolumeSettings.ProbeRadius, VolumeAlpha) : 0.f;
+		OcclusionHandler->SetVolumeOverrides(VolumeProbeRadius, VolumeSettings.bKeepKnightVisible && VolumeAlpha > 0.5f);
+	}
+
 	const FVector CameraLocation = OcclusionHandler
 		? OcclusionHandler->ResolveCameraLocation(GetOwner(), ModeView.PivotLocation, ModeView.Location, DeltaTime, FadeHandler)
 		: ModeView.Location;
@@ -305,7 +340,8 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 	EvaluateAttackKick(KickFOV, KickPush);
 	const float CloseUpFOV = FMath::Max(OcclusionHandler ? OcclusionHandler->GetCloseUpExtraFOV() : 0.f, CloseTargetExtraFOV * CloseTarget);
 	// 보스 몸 아래에서는 시야각을 조금 넓혀 배 아래에서도 몸 전체 윤곽이 들어오게 한다.
-	const float ViewFOV = FMath::Clamp(ModeView.FieldOfView + CloseUpFOV + KickFOV + UnderExtraFOV * UnderBoss + CurrentFraming.ExtraFOV, 5.f, 170.f);
+	const float ViewFOV = FMath::Clamp(ModeView.FieldOfView + CloseUpFOV + KickFOV + UnderExtraFOV * UnderBoss + CurrentFraming.ExtraFOV
+		+ VolumeSettings.ExtraFOV * VolumeAlpha, 5.f, 170.f);
 	const FVector ViewLocation = CameraLocation + ModeView.Rotation.Vector() * KickPush;
 
 	// Keep the component transform in sync so anything reading it (audio listener, debug) agrees with the view.
@@ -571,4 +607,63 @@ void UknightCameraComponent::ClearTemporaryCameraMode()
 UknightCameraMode* UknightCameraComponent::GetActiveCameraMode() const
 {
 	return ModeStack ? ModeStack->GetTopMode() : nullptr;
+}
+
+
+void UknightCameraComponent::UpdateCameraVolume(float DeltaTime)
+{
+	const AActor* const Owner = GetOwner();
+	UWorld* const World = GetWorld();
+	AknightCameraVolume* Best = nullptr;
+	if (Owner && World && CVarCameraVolume.GetValueOnGameThread() != 0)
+	{
+		const FVector OwnerLocation = Owner->GetActorLocation();
+		for (TActorIterator<AknightCameraVolume> It(World); It; ++It)
+		{
+			if (It->ContainsPoint(OwnerLocation) && (!Best || It->GetPriority() > Best->GetPriority()))
+			{
+				Best = *It;
+			}
+		}
+	}
+
+	if (Best != ActiveVolume.Get())
+	{
+		UE_LOG(LogknightCamera, Log, TEXT("camera volume: %s"), Best ? *Best->GetName() : TEXT("none"));
+		// 들어갈 때는 새 볼륨의 BlendInTime, 나올 때는 나온 볼륨의 BlendOutTime으로 옮겨 간다.
+		if (Best)
+		{
+			VolumeBlendTime = Best->GetBlendInTime();
+		}
+		else if (const AknightCameraVolume* const Previous = ActiveVolume.Get())
+		{
+			VolumeBlendTime = Previous->GetBlendOutTime();
+		}
+		ActiveVolume = Best;
+	}
+
+	if (Best)
+	{
+		// 볼륨 밖에서 들어오면(섞인 정도 0) 새 값으로 바로 바꾸고, 볼륨에서 볼륨으로 옮기면 값도 서서히 옮긴다(화면이 튀지 않게).
+		const FknightCameraVolumeSettings& Target = Best->GetSettings();
+		const float Follow = VolumeAlpha <= KINDA_SMALL_NUMBER ? 1.f : 1.f - FMath::Exp(-DeltaTime / FMath::Max(VolumeBlendTime * 0.5f, 0.01f));
+		VolumeSettings.ArmLengthScale = FMath::Lerp(VolumeSettings.ArmLengthScale, Target.ArmLengthScale, Follow);
+		VolumeSettings.MaxArmLength = Target.MaxArmLength;
+		VolumeSettings.HeightOffset = FMath::Lerp(VolumeSettings.HeightOffset, Target.HeightOffset, Follow);
+		VolumeSettings.ExtraFOV = FMath::Lerp(VolumeSettings.ExtraFOV, Target.ExtraFOV, Follow);
+		VolumeSettings.ProbeRadius = Target.ProbeRadius;
+		VolumeSettings.bKeepKnightVisible = Target.bKeepKnightVisible;
+	}
+	FMath::CriticallyDampedSmoothing(VolumeAlpha, VolumeAlphaRate, Best ? 1.f : 0.f, 0.f, DeltaTime, VolumeBlendTime);
+	VolumeAlpha = FMath::Clamp(VolumeAlpha, 0.f, 1.f);
+
+#if !UE_BUILD_SHIPPING
+	if (CVarDebugCameraVolume.GetValueOnGameThread() != 0 && GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()) + 7212, 0.f, FColor::Cyan, FString::Printf(
+			TEXT("CameraVolume %s | alpha %.2f | arm x%.2f max %.0f | height %.0f | fov +%.1f | probe %.0f | keep visible %d"),
+			*GetNameSafe(ActiveVolume.Get()), VolumeAlpha, VolumeSettings.ArmLengthScale, VolumeSettings.MaxArmLength,
+			VolumeSettings.HeightOffset, VolumeSettings.ExtraFOV, VolumeSettings.ProbeRadius, VolumeSettings.bKeepKnightVisible ? 1 : 0));
+	}
+#endif
 }

@@ -16,6 +16,7 @@ struct FknightCameraImpactReaction;
 class UknightCameraModifier_Darkness;
 class UknightCameraModifier_Deafen;
 class UknightCameraModifier_KnightSilhouette;
+class UknightCameraModifier_OcclusionMask;
 class UknightCameraModifier_StatusEdge;
 class UknightCameraModifier_Veil;
 class UknightCameraModifier_RoarShockwave;
@@ -158,6 +159,13 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera")
 	TSubclassOf<UknightCameraModifier_KnightSilhouette> KnightSilhouetteClass;
+
+	/**
+	 * 보스 몸 중 카메라~나이트 사이와 카메라 근처 부분만 점무늬로 비우는 데 쓰는 값을 매 프레임 머티리얼 파라미터 컬렉션에 쓴다.
+	 * 시작할 때 바로 붙여 늘 켜 둔다. 비우면 쓰지 않는다. See UknightCameraModifier_OcclusionMask.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera")
+	TSubclassOf<UknightCameraModifier_OcclusionMask> OcclusionMaskClass;
 
 	/**
 	 * 전투 순간별 카메라 반응 표. 보고 있는 플레이어의 전투 이벤트(때림, 맞음, 가드, 패링 …)와 몬스터 착지 셰이크를 듣고 재생한다.

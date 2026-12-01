@@ -1,5 +1,6 @@
 #include "Camera/knightCameraFadeHandler.h"
 
+#include "Camera/knightCameraModifier_OcclusionMask.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -63,7 +64,10 @@ void UknightCameraFadeHandler::UpdateFade(const AActor* ViewOwner, const FVector
 		MonsterCoverActor.Reset();
 	}
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> InstantOccluders;
-	UpdateMonsterCover(CoveringMonsters, InsideMonsters, DeltaTime, Occluders, InstantOccluders);
+	// 보스 가림 부분 투명(knight.Camera.OcclusionMask)이 켜져 있으면 가리는 부분만 머티리얼이 비우므로,
+	// 몸 전체 흐리기는 카메라가 몸 안 깊이 들어갔을 때만 한다(가릴 때마다 보스가 통째로 흐려져 공격 동작까지 안 보였다).
+	const TSet<AActor*>& FadingMonsters = UknightCameraModifier_OcclusionMask::IsEnabled() ? InsideMonsters : CoveringMonsters;
+	UpdateMonsterCover(FadingMonsters, InsideMonsters, DeltaTime, Occluders, InstantOccluders);
 	bAnyOccluder = !Occluders.IsEmpty();
 
 	for (const TWeakObjectPtr<UPrimitiveComponent>& Occluder : Occluders)

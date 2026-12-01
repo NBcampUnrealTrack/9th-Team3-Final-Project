@@ -1,0 +1,85 @@
+#include "Camera/knightCameraModifier_OcclusionMask.h"
+
+#include "Camera/PlayerCameraManager.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Materials/MaterialParameterCollectionInstance.h"
+#include "knight.h"
+
+namespace
+{
+	// 보스 가림 부분 투명 켜고 끄기(PIE·패키지에서 비교용).
+	TAutoConsoleVariable<int32> CVarOcclusionMask(TEXT("knight.Camera.OcclusionMask"), 1,
+		TEXT("1 = 보스 몸 중 카메라~나이트 사이와 카메라 근처 부분만 점무늬로 비움, 0 = 끔(보스가 가리면 보스 전체를 흐리고 가려진 나이트 실루엣을 씀)."),
+		ECVF_Cheat);
+}
+
+UknightCameraModifier_OcclusionMask::UknightCameraModifier_OcclusionMask()
+{
+	Collection = TSoftObjectPtr<UMaterialParameterCollection>(FSoftObjectPath(TEXT("/Game/Knight/Camera/Occlusion/MPC_KnightCameraOcclusion.MPC_KnightCameraOcclusion")));
+}
+
+bool UknightCameraModifier_OcclusionMask::IsEnabled()
+{
+	return CVarOcclusionMask.GetValueOnGameThread() != 0;
+}
+
+void UknightCameraModifier_OcclusionMask::GatherPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const
+{
+	if (!Collection.IsNull())
+	{
+		OutPaths.AddUnique(Collection.ToSoftObjectPath());
+	}
+}
+
+bool UknightCameraModifier_OcclusionMask::ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV)
+{
+	APlayerController* const PC = CameraOwner ? CameraOwner->GetOwningPlayerController() : nullptr;
+	APawn* const Pawn = PC ? PC->GetPawn() : nullptr;
+	UWorld* const World = CameraOwner ? CameraOwner->GetWorld() : nullptr;
+
+	const TCHAR* OffReason = nullptr;
+	if (!IsEnabled())
+	{
+		OffReason = TEXT("knight.Camera.OcclusionMask 0");
+	}
+	else if (!Pawn || !World)
+	{
+		OffReason = TEXT("no knight");
+	}
+	else if (CameraOwner->GetViewTarget() != Pawn)
+	{
+		OffReason = TEXT("view target is not the knight");
+	}
+	const bool bActive = OffReason == nullptr;
+	if (bActive != bWasActive || (!bActive && LastOffReason != OffReason))
+	{
+		UE_LOG(LogknightCamera, Log, TEXT("occlusion mask: %s (%s)"), bActive ? TEXT("on") : TEXT("off"), bActive ? *GetNameSafe(Pawn) : OffReason);
+		bWasActive = bActive;
+		LastOffReason = bActive ? FString() : FString(OffReason);
+	}
+
+	// 켤 때만 서서히, 끌 때는 바로(컷신으로 화면이 바뀌는 첫 프레임부터 보스가 뚫려 보이면 안 된다).
+	Weight = bActive ? FMath::FInterpConstantTo(Weight, 1.f, DeltaTime, 1.f / FadeInTime) : 0.f;
+
+	if (World && !LoadedCollection && !Collection.IsNull())
+	{
+		LoadedCollection = Collection.LoadSynchronous();
+	}
+	if (World && LoadedCollection)
+	{
+		if (UMaterialParameterCollectionInstance* const Instance = World->GetParameterCollectionInstance(LoadedCollection))
+		{
+			if (Pawn)
+			{
+				const FVector Target = Pawn->GetActorLocation() + FVector::UpVector * TargetHeightOffset;
+				Instance->SetVectorParameterValue(TargetParameterName, FLinearColor(Target.X, Target.Y, Target.Z, 0.f));
+			}
+			Instance->SetScalarParameterValue(WeightParameterName, Weight);
+		}
+	}
+	return Super::ModifyCamera(DeltaTime, InOutPOV);
+}
