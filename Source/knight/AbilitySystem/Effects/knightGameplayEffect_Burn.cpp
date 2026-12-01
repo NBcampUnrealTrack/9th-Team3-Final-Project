@@ -36,3 +36,24 @@ UknightGameplayEffect_Burn::UknightGameplayEffect_Burn(const FObjectInitializer&
 	// 걸려 있는 동안 몸에 불길이 붙는다(GCN_Burn_Loop).
 	GameplayCues.Add(FGameplayEffectCue(knightGameplayTags::GameplayCue_Burn, 0.f, 1.f));
 }
+
+UknightGameplayEffect_CoreHeatBurn::UknightGameplayEffect_CoreHeatBurn(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	DurationMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(2.f));
+	if (!Modifiers.IsEmpty())
+	{
+		Modifiers[0].ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(0.7f));
+	}
+}
+
+UknightGameplayEffect_CoreZoneBurn::UknightGameplayEffect_CoreZoneBurn(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	if (!Modifiers.IsEmpty())
+	{
+		Modifiers[0].ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(0.5f));
+	}
+	bNonLethal = true;
+}
+

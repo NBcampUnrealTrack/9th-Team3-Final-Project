@@ -395,7 +395,11 @@ void AknightMonsterCharacterBase::InitializeAbilitySystem()
 
 bool AknightMonsterCharacterBase::CanReceiveHit(const AActor* Attacker) const
 {
-	return !IsInFinalUltimate() && IsTargetable() && Attacker != this;
+	// 최후 궁극기 중에는 맞지 않는다. 단 패턴이 타격 창을 열어 두면(잔열 노심 노출) 닿기는 한다(무적이라 피해는 없음).
+	const bool bUltimateBlocksHits = IsInFinalUltimate()
+		&& !(bUltimateHitWindowOpen && (FinalUltimatePhase == EknightFinalUltimatePhase::Active
+			|| FinalUltimatePhase == EknightFinalUltimatePhase::ExecutionReady));
+	return !bUltimateBlocksHits && IsTargetable() && Attacker != this;
 }
 
 FGameplayTag AknightMonsterCharacterBase::ResolveHitPart(const FHitResult& Hit) const
@@ -421,6 +425,23 @@ bool AknightMonsterCharacterBase::IsTargetable() const
 
 void AknightMonsterCharacterBase::GetTargetPoints(TArray<FknightTargetPoint>& OutPoints) const
 {
+	// 최후 궁극기 패턴이 락온 지점을 하나로 좁혔으면(잔열 노심) 그것만.
+	if (UltimateLockComponent.IsValid())
+	{
+		FknightTargetPoint& Point = OutPoints.AddDefaulted_GetRef();
+		Point.Component = UltimateLockComponent.Get();
+		Point.SocketName = NAME_None;
+		Point.PartTag = UltimateLockPart;
+		return;
+	}
+	if (!UltimateLockSocket.IsNone())
+	{
+		FknightTargetPoint& Point = OutPoints.AddDefaulted_GetRef();
+		Point.Component = GetMesh();
+		Point.SocketName = UltimateLockSocket;
+		Point.PartTag = UltimateLockPart;
+		return;
+	}
 	const int32 Before = OutPoints.Num();
 	PartComponent->GetTargetPoints(OutPoints);
 	if (OutPoints.Num() == Before)
@@ -516,6 +537,7 @@ bool AknightMonsterCharacterBase::PrepareFinalUltimate()
 	}
 	// Set the phase before cancelling abilities or notifying listeners to consume reentrant lethal signals.
 	FinalUltimatePhase = EknightFinalUltimatePhase::Preparing;
+	bFinalExecutionStanding = false;
 	AbilitySystemComponent->AddLooseGameplayTag(knightGameplayTags::State_Invulnerable);
 	GetWorldTimerManager().ClearTimer(EnrageStartTimer);
 	EnrageStart = EEnrageStart::None;
@@ -569,11 +591,19 @@ bool AknightMonsterCharacterBase::StartFinalUltimateRound(int32 Round)
 	return true;
 }
 
-bool AknightMonsterCharacterBase::FinishFinalUltimate()
+bool AknightMonsterCharacterBase::FinishFinalUltimate(bool bStanding)
 {
 	if (!CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Active))
 	{
 		return false;
+	}
+	bFinalExecutionStanding = bStanding;
+	if (bStanding)
+	{
+		// 넉다운 없이 서 있는 채로 처형을 기다린다(자세·소리는 패턴 능력이 맡는다).
+		FinalUltimatePhase = EknightFinalUltimatePhase::ExecutionReady;
+		OnFinalUltimateChanged.Broadcast(this, FinalUltimatePhase, FinalUltimateRound);
+		return true;
 	}
 	FGameplayEventData Payload;
 	Payload.EventTag = knightGameplayTags::Event_PoiseBroken;
