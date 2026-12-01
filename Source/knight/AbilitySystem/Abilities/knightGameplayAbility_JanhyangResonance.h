@@ -16,7 +16,11 @@ class UknightMonsterHoverComponent;
 UENUM(BlueprintType)
 enum class EknightResonanceStage : uint8
 {
-	Inactive, Ascend, Wingbeat, Outward, WallWarning, Echo, GrandResonance, RoarRecovery, Fall
+	Inactive, Ascend, Wingbeat, Outward, WallWarning, Echo, GrandResonance, RoarRecovery, Fall,
+	/** 공중에서 가운데를 축으로 선회해 다음 발원점으로 옮겨 간다. */
+	Relocate,
+	/** 막이 바뀔 때 날개를 크게 펼친다. */
+	Rally
 };
 
 /** 공명에서 쓰는 효과 하나. OnlyEmitters가 비어 있지 않으면 그 이미터만 켜고 나머지는 끈다(외부 팩 효과의 일부만 쓸 때). */
@@ -91,6 +95,10 @@ private:
 		float Radius = 0.f;
 		float Reach = 0.f;
 		float Speed = 0.f;
+		/** 이 고리가 벽에서 만드는 반사파의 속도. */
+		float EchoSpeed = 0.f;
+		/** 벽 예고를 기본보다 더 끄는 시간. 다음 박이 반사파 앞에 들어갈 자리를 만든다. */
+		float EchoDelay = 0.f;
 		bool bEcho = false;
 		bool bSpawnsEcho = false;
 		TWeakObjectPtr<UNiagaraComponent> Effect;
@@ -103,6 +111,7 @@ private:
 		FVector Wall = FVector::ZeroVector;
 		FVector Source = FVector::ZeroVector;
 		float TimeLeft = 0.f;
+		float EchoSpeed = 0.f;
 		TWeakObjectPtr<UNiagaraComponent> Effect;
 	};
 
@@ -111,9 +120,16 @@ private:
 	/** 다음 날갯짓을 지금 시작할지 정한다. 도착 간격 규칙을 지킬 수 있을 때까지 기다린다. */
 	void TryStartWingbeat();
 	void PrepareWingbeat();
-	/** 날갯짓 박에서 나가는 파동을 쏜다. */
-	void ReleasePulse();
-	void LaunchRing(const FVector& Origin, const FVector& Wall, const FVector& Source, float Speed, bool bEcho, bool bSpawnsEcho);
+	/** 날갯짓 박에서 나가는 파동을 쏜다. Index는 한 박 안의 몇 번째 고리인지(이중 고리는 0, 1). */
+	void ReleaseRing(int32 Index);
+	void LaunchRing(const FVector& Origin, const FVector& Wall, const FVector& Source, float Speed, float EchoRingSpeed, bool bEcho, bool bSpawnsEcho);
+	/** 다음 박의 발원점으로 선회를 시작한다. */
+	void BeginRelocate(float Degrees, float Seconds);
+	void UpdateRelocate();
+	/** 공중의 잔향 아래 바닥 높이 지점. 고리의 발원점이다. */
+	FVector BossGround() const;
+	/** 잔향이 플레이어 쪽을 보게 돌린다. */
+	void FaceTarget(float Delta);
 	void UpdateRings(float Delta);
 	/** false면 고리가 끝나 지워야 한다. */
 	bool UpdateRing(FRing& Ring, float Delta);
@@ -123,9 +139,13 @@ private:
 	FVector FindWall(const FVector& From, const FVector& Through) const;
 	/** Origin에서 Speed로 Release 시각에 나간 고리가 플레이어에 닿는 시각. 반사파도 같이 계산한다. */
 	float PredictArrival(const FVector& Origin, float Speed, float Release) const;
-	float PredictEchoArrival(const FVector& Origin, float Speed, float Release) const;
+	float PredictEchoArrival(const FVector& Origin, float Speed, float EchoRingSpeed, float Release) const;
 	/** Arrival이 이미 예약한 도착 시각들과 Gap 이상 떨어졌는가. */
 	bool IsArrivalFree(float Arrival, float Gap) const;
+	/** 이번 박의 반사파를 얼마나 늦출지. 다음 공격 박이 나가는 고리와 반사파 사이에 들어갈 수 있게 한다. */
+	float EchoDelayFor(float OutwardArrival, float NaturalEcho) const;
+	/** NaturalEcho부터 최대 MaxEchoDelay까지 늦춰 다른 고리와 Gap 이상 떨어지는 가장 이른 지연. 없으면 음수. */
+	float FreeEchoDelay(float NaturalEcho, float MinDelay, float Gap) const;
 	const APawn* Target() const;
 	void BeginGrandResonance();
 	void BeginFall();
@@ -152,6 +172,20 @@ private:
 	TSoftObjectPtr<UAnimMontage> RoarMotion;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance")
 	TSoftObjectPtr<UAnimSequence> FallMotion;
+	/** 이중 고리: 날개를 가로로 휘둘러 첫 고리, 되돌아 내리치며 두 번째 고리. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance")
+	TSoftObjectPtr<UAnimSequence> DoubleMotion;
+	/** 3막 빠른 고리: 날개를 치켜들었다 내리치며 외친다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance")
+	TSoftObjectPtr<UAnimSequence> FastMotion;
+	/** 막이 바뀔 때 날개를 크게 펼친다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance")
+	TSoftObjectPtr<UAnimSequence> RallyMotion;
+	/** 선회 이동: 왼쪽, 오른쪽. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance")
+	TSoftObjectPtr<UAnimSequence> GlideLeftMotion;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance")
+	TSoftObjectPtr<UAnimSequence> GlideRightMotion;
 
 	/** 음파 고리. 매 틱 반경을 WaveRadiusParameter로 넘긴다. 바닥 높이 원점에 놓는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
@@ -233,6 +267,15 @@ private:
 	TArray<FWallCue> WallCues;
 	/** 고리들이 플레이어에 닿을 것으로 예약한 시각(Elapsed 기준). 새 고리는 이 시각들과 간격을 둔다. */
 	TArray<float> Arrivals;
+	/** 지금 박에서 쏜 고리 수와 첫 고리 뒤 흐른 시간(이중 고리 간격). */
+	int32 ReleaseIndex = 0;
+	float SinceRelease = 0.f;
+	/** 선회를 마친 박. 같은 박에서 두 번 옮기지 않는다. */
+	int32 RelocatedFor = -1;
+	float MoveFromAngle = 0.f;
+	float MoveToAngle = 0.f;
+	float MoveFromRadius = 0.f;
+	float MoveSeconds = 1.f;
 
 	TSharedPtr<FStreamableHandle> Preload;
 	TWeakObjectPtr<UNiagaraComponent> Charge;

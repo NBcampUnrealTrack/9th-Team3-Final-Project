@@ -40,6 +40,8 @@ namespace
 	// A roll moves for 0.8 s and can be used again 0.5 s later, so rings must reach the player at least this far apart.
 	constexpr float MinArrivalGap = 1.4f;
 	constexpr float ReleaseSlack = .15f;
+	// The wall can hold an echo back this long so the next beat fits in front of it.
+	constexpr float MaxEchoDelay = 2.f;
 	// The echo fades this far past the player.
 	constexpr float EchoOvershoot = 2500.f;
 	const FVector WaveSurfaceLift(0.f, 0.f, 95.f);
@@ -50,21 +52,59 @@ namespace
 		return FLinearColor(Direction.X, Direction.Y, 0.f);
 	}
 
+	enum class EPulse : uint8 { Single, Double, Fast, Rally };
+
 	struct FResonancePulse
 	{
-		float WindupRate;
-		float FollowThroughRate;
+		EPulse Kind;
 		bool bEcho;
-		/** Seconds this ring (and its echo) keep from every other ring reaching the player. */
+		/** Seconds this pulse's rings (and echo) keep from every other ring reaching the player. */
 		float Gap;
+		/** Degrees the boss glides around the center before this pulse (0 = stays). */
+		float Move;
+		float WindupRate;
+		/** Ring speed scale. Act 3 speeds up. */
+		float Speed;
 	};
 
-	// Two phrases: an opening beat, a quicker beat with an echo, then an accented beat with an echo.
+	// Wing low points measured from wing_ray1_04_L/R at 1.0x.
+	constexpr float SingleImpact = WingImpact;  // idle_fight 1.25 s
+	constexpr float FastImpact = .43f;          // sonic_wave: wings slam down and stay low through the cry
+	constexpr float DoubleImpact = .75f;        // attack_01: the sideways sweep
+	constexpr float DoubleTop = 1.10f;          // attack_01: wings back up before the second stroke
+	constexpr float DoubleSpacing = 1.6f;       // second stroke lands this long after the sweep
+	constexpr float DoubleLift = (DoubleTop - DoubleImpact) / (DoubleSpacing - (1.67f - DoubleTop)); // slow lift, fast stroke
+	constexpr float RallySeconds = 1.9f;
+	constexpr float RelocateRadius = 2250.f;
+
+	// Act 1 searches with single rings and echoes, act 2 glides between three spots and adds double rings,
+	// act 3 moves every beat, adds the fast cry and speeds up. Gaps never drop under the roll rule.
 	constexpr FResonancePulse Pulses[] =
 	{
-		{1.00f, 1.18f, false, 2.4f}, {1.28f, 1.50f, true, 2.2f}, {1.12f, 1.00f, true, 2.6f},
-		{1.18f, 1.25f, false, 2.0f}, {1.42f, 1.60f, true, 1.8f}, {1.16f, .95f, true, 1.6f},
+		{EPulse::Single, false, 2.4f, 0.f, 1.00f, 1.f},
+		{EPulse::Single, true, 2.0f, 0.f, 1.15f, 1.f},
+		{EPulse::Single, true, 2.2f, 0.f, 1.05f, 1.f},
+
+		{EPulse::Rally, false, 0.f, 0.f, 1.f, 1.f},
+		{EPulse::Single, true, 1.6f, 120.f, 1.15f, 1.f},
+		{EPulse::Double, false, 1.6f, 0.f, 1.f, 1.f},
+		{EPulse::Single, true, 1.55f, 120.f, 1.2f, 1.f},
+		{EPulse::Double, false, 1.55f, 0.f, 1.f, 1.f},
+		{EPulse::Single, true, 1.5f, 120.f, 1.25f, 1.f},
+
+		{EPulse::Rally, false, 0.f, 0.f, 1.2f, 1.f},
+		{EPulse::Fast, true, 1.5f, 75.f, 1.f, 1.15f},
+		{EPulse::Double, false, 1.5f, 60.f, 1.f, 1.18f},
+		{EPulse::Fast, true, 1.45f, 90.f, 1.f, 1.21f},
+		{EPulse::Single, true, 1.45f, 70.f, 1.3f, 1.24f},
+		{EPulse::Double, false, 1.4f, 80.f, 1.f, 1.27f},
+		{EPulse::Fast, true, 1.4f, 65.f, 1.f, 1.3f},
 	};
+
+	float FirstImpact(EPulse Kind)
+	{
+		return Kind == EPulse::Fast ? FastImpact : Kind == EPulse::Double ? DoubleImpact : SingleImpact;
+	}
 }
 
 UknightGameplayAbility_JanhyangResonance::UknightGameplayAbility_JanhyangResonance(const FObjectInitializer& Initializer)
@@ -79,6 +119,12 @@ UknightGameplayAbility_JanhyangResonance::UknightGameplayAbility_JanhyangResonan
 	WingMotion = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Animations/States/AN_Janhyang_V2_025_idle_fight.AN_Janhyang_V2_025_idle_fight"));
 	RoarMotion = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Montages/AM_Janhyang_Roar.AM_Janhyang_Roar"));
 	FallMotion = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Animations/Reactions/AN_Janhyang_V2_012_land_hit.AN_Janhyang_V2_012_land_hit"));
+	// 공격 몽타주(WingStrike, SonicShock)의 피해 노티파이가 돌지 않도록 안의 시퀀스를 직접 재생한다.
+	DoubleMotion = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Animations/Attacks/AN_Janhyang_V2_006_attack_01.AN_Janhyang_V2_006_attack_01"));
+	FastMotion = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Animations/Attacks/AN_Janhyang_V2_017_sonic_wave.AN_Janhyang_V2_017_sonic_wave"));
+	RallyMotion = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Animations/States/AN_Janhyang_V2_003_alarm.AN_Janhyang_V2_003_alarm"));
+	GlideLeftMotion = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Animations/Locomotion/AN_Janhyang_V2_041_walk_fight_left.AN_Janhyang_V2_041_walk_fight_left"));
+	GlideRightMotion = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Animations/Locomotion/AN_Janhyang_V2_043_walk_fight_right.AN_Janhyang_V2_043_walk_fight_right"));
 
 	WaveEffect.System = FSoftObjectPath(TEXT("/Game/External/__AoeVFX/NS/NS_AOE_LightningHoop.NS_AOE_LightningHoop"));
 	WaveEffect.OnlyEmitters = {TEXT("Hoop")};
@@ -112,7 +158,9 @@ void UknightGameplayAbility_JanhyangResonance::OnGiveAbility(const FGameplayAbil
 	{
 		if (!Sound->IsNull()) Paths.AddUnique(Sound->ToSoftObjectPath());
 	}
-	for (const FSoftObjectPath& Motion : {WingMotion.ToSoftObjectPath(), RoarMotion.ToSoftObjectPath(), FallMotion.ToSoftObjectPath()})
+	for (const FSoftObjectPath& Motion : {WingMotion.ToSoftObjectPath(), RoarMotion.ToSoftObjectPath(), FallMotion.ToSoftObjectPath(),
+		DoubleMotion.ToSoftObjectPath(), FastMotion.ToSoftObjectPath(), RallyMotion.ToSoftObjectPath(), GlideLeftMotion.ToSoftObjectPath(),
+		GlideRightMotion.ToSoftObjectPath()})
 	{
 		if (!Motion.IsNull()) Paths.AddUnique(Motion);
 	}
@@ -163,6 +211,8 @@ void UknightGameplayAbility_JanhyangResonance::ActivateAbility(FGameplayAbilityS
 	}
 	Start = Boss->GetActorLocation();
 	WaveNumber = 0;
+	ReleaseIndex = 0;
+	RelocatedFor = -1;
 	Elapsed = 0.f;
 	ClearRings();
 	bScreamReflected = false;
@@ -195,8 +245,63 @@ void UknightGameplayAbility_JanhyangResonance::PlayMotion(UAnimSequence* Sequenc
 void UknightGameplayAbility_JanhyangResonance::PrepareWingbeat()
 {
 	const FResonancePulse& Pulse = Pulses[WaveNumber++];
-	PlayMotion(WingMotion.LoadSynchronous(), Pulse.WindupRate);
+	const TSoftObjectPtr<UAnimSequence>& Motion = Pulse.Kind == EPulse::Fast ? FastMotion : Pulse.Kind == EPulse::Double ? DoubleMotion : WingMotion;
+	PlayMotion(Motion.LoadSynchronous(), Pulse.WindupRate);
+	ReleaseIndex = 0;
+	SinceRelease = 0.f;
 	SetStage(EknightResonanceStage::Wingbeat);
+}
+
+FVector UknightGameplayAbility_JanhyangResonance::BossGround() const
+{
+	return GroundAt(Boss->GetActorLocation());
+}
+
+void UknightGameplayAbility_JanhyangResonance::FaceTarget(float Delta)
+{
+	const APawn* Player = Target();
+	if (!Player) return;
+	const FVector Toward = (Player->GetActorLocation() - Boss->GetActorLocation()).GetSafeNormal2D();
+	if (Toward.IsNearlyZero()) return;
+	const FRotator Now = Boss->GetActorRotation();
+	const float Yaw = FMath::FixedTurn(Now.Yaw, Toward.Rotation().Yaw, 300.f * Delta);
+	Boss->SetActorRotation(FRotator(Now.Pitch, Yaw, Now.Roll));
+}
+
+void UknightGameplayAbility_JanhyangResonance::BeginRelocate(float Degrees, float Seconds)
+{
+	const FVector From = Boss->GetActorLocation() - Center;
+	MoveFromRadius = float(From.Size2D());
+	const APawn* Player = Target();
+	const FVector Away = Player ? (Center - Player->GetActorLocation()).GetSafeNormal2D() : Boss->GetActorForwardVector();
+	// From the center the first glide starts on the far side of the player.
+	MoveFromAngle = MoveFromRadius > 100.f ? FMath::RadiansToDegrees(FMath::Atan2(From.Y, From.X)) : Away.Rotation().Yaw;
+	// Turn whichever way ends farther from the player, so a ring never starts on top of them.
+	const auto SpotAt = [this](float Angle)
+	{
+		const float Radians = FMath::DegreesToRadians(Angle);
+		return Center + FVector(FMath::Cos(Radians), FMath::Sin(Radians), 0.f) * RelocateRadius;
+	};
+	const float Left = MoveFromAngle + Degrees;
+	const float Right = MoveFromAngle - Degrees;
+	const bool bLeft = !Player || FVector::Dist2D(SpotAt(Left), Player->GetActorLocation()) >= FVector::Dist2D(SpotAt(Right), Player->GetActorLocation());
+	MoveToAngle = bLeft ? Left : Right;
+	MoveSeconds = Seconds;
+	UAnimSequence* const Glide = (bLeft ? GlideLeftMotion : GlideRightMotion).LoadSynchronous();
+	PlayMotion(Glide, Glide ? FMath::Clamp(Glide->GetPlayLength() / Seconds, 1.f, 1.8f) : 1.f);
+	SetStage(EknightResonanceStage::Relocate);
+}
+
+void UknightGameplayAbility_JanhyangResonance::UpdateRelocate()
+{
+	const float Alpha = FMath::SmoothStep(0.f, 1.f, FMath::Min(StageTime / MoveSeconds, 1.f));
+	const float Angle = FMath::DegreesToRadians(FMath::Lerp(MoveFromAngle, MoveToAngle, Alpha));
+	const float Radius = FMath::Lerp(MoveFromRadius, RelocateRadius, Alpha);
+	FVector At = Center + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * Radius;
+	At.Z = Boss->GetActorLocation().Z;
+	// No sweep: the glide passes over the player.
+	Boss->SetActorLocation(At, false);
+	if (StageTime >= MoveSeconds) SetStage(EknightResonanceStage::Outward);
 }
 
 const APawn* UknightGameplayAbility_JanhyangResonance::Target() const
@@ -236,13 +341,13 @@ float UknightGameplayAbility_JanhyangResonance::PredictArrival(const FVector& Or
 	return Player ? Release + float(FVector::Dist2D(Origin, Player->GetActorLocation())) / Speed : Release;
 }
 
-float UknightGameplayAbility_JanhyangResonance::PredictEchoArrival(const FVector& Origin, float Speed, float Release) const
+float UknightGameplayAbility_JanhyangResonance::PredictEchoArrival(const FVector& Origin, float Speed, float EchoRingSpeed, float Release) const
 {
 	const APawn* Player = Target();
 	if (!Player) return Release;
 	const FVector At = Player->GetActorLocation();
 	const FVector Wall = FindWall(Origin, At);
-	return Release + float(FVector::Dist2D(Origin, Wall)) / Speed + WallWarningTime + float(FVector::Dist2D(Wall, At)) / EchoSpeed;
+	return Release + float(FVector::Dist2D(Origin, Wall)) / Speed + WallWarningTime + float(FVector::Dist2D(Wall, At)) / EchoRingSpeed;
 }
 
 bool UknightGameplayAbility_JanhyangResonance::IsArrivalFree(float Arrival, float Gap) const
@@ -252,6 +357,42 @@ bool UknightGameplayAbility_JanhyangResonance::IsArrivalFree(float Arrival, floa
 		if (FMath::Abs(Reserved - Arrival) < Gap) return false;
 	}
 	return true;
+}
+
+float UknightGameplayAbility_JanhyangResonance::EchoDelayFor(float OutwardArrival, float NaturalEcho) const
+{
+	// Look ahead to the next attacking pulse: the time it needs before its ring lands (act change, glide, windup, travel),
+	// then its own spacing. The echo waits on the wall until that slot is clear, so the next pulse lands between the two
+	// instead of idling until the echo has passed.
+	const APawn* Player = Target();
+	float Lead = 0.f;
+	for (int32 Index = WaveNumber; Index < UE_ARRAY_COUNT(Pulses); ++Index)
+	{
+		const FResonancePulse& Next = Pulses[Index];
+		if (Next.Kind == EPulse::Rally)
+		{
+			Lead += RallySeconds / Next.WindupRate;
+			continue;
+		}
+		const FVector Origin = BossGround();
+		Lead += (Next.Move > 0.f ? (Next.Speed > 1.f ? .8f : 1.5f) : 0.f) + FirstImpact(Next.Kind) / Next.WindupRate
+			+ (Player ? float(FVector::Dist2D(Origin, Player->GetActorLocation())) / (OutwardSpeed * Next.Speed) : 0.f);
+		const float Spacing = FMath::Max(MinArrivalGap, Next.Gap) + ReleaseSlack;
+		const float NextLands = FMath::Max(Elapsed + Lead, OutwardArrival + Spacing);
+		// A little extra room: the next release lands up to ~0.1 s after its estimate.
+		const float Wanted = NextLands + (Next.Kind == EPulse::Double ? DoubleSpacing : 0.f) + Spacing + .3f;
+		return FMath::Clamp(Wanted - NaturalEcho, 0.f, MaxEchoDelay);
+	}
+	return 0.f;
+}
+
+float UknightGameplayAbility_JanhyangResonance::FreeEchoDelay(float NaturalEcho, float MinDelay, float Gap) const
+{
+	for (float Delay = MinDelay; Delay <= MaxEchoDelay + KINDA_SMALL_NUMBER; Delay += .05f)
+	{
+		if (IsArrivalFree(NaturalEcho + Delay, Gap)) return Delay;
+	}
+	return -1.f;
 }
 
 void UknightGameplayAbility_JanhyangResonance::TryStartWingbeat()
@@ -264,16 +405,35 @@ void UknightGameplayAbility_JanhyangResonance::TryStartWingbeat()
 		return;
 	}
 	const FResonancePulse& Next = Pulses[WaveNumber];
-	const float Windup = WingImpact / Next.WindupRate;
-	// The release waits for the wing to come down, which can land up to ~0.1 s after the estimate.
+	if (Next.Kind == EPulse::Rally)
+	{
+		// The act changes: the wings spread wide while the last rings are still on their way.
+		++WaveNumber;
+		PlayMotion(RallyMotion.LoadSynchronous(), Next.WindupRate);
+		SetStage(EknightResonanceStage::Rally);
+		return;
+	}
+	if (Next.Move > 0.f && RelocatedFor != WaveNumber)
+	{
+		RelocatedFor = WaveNumber;
+		BeginRelocate(Next.Move, Next.Speed > 1.f ? .8f : 1.5f);
+		return;
+	}
+	const FVector Origin = BossGround();
+	const float Speed = OutwardSpeed * Next.Speed;
+	const float Echo = EchoSpeed * Next.Speed;
+	const float Windup = FirstImpact(Next.Kind) / Next.WindupRate;
 	const float Gap = FMath::Max(MinArrivalGap, Next.Gap) + ReleaseSlack;
-	// Earliest release whose ring (and its echo) reach the player clear of every ring already on the way.
+	// Earliest release whose rings (and echo) reach the player clear of every ring already on the way.
 	// Two rings closer than a roll's recovery could not both be rolled through.
+	const float Last = Next.Kind == EPulse::Double ? DoubleSpacing : 0.f;
 	float Release = Elapsed + Windup;
 	for (int32 Try = 0; Try < 160; ++Try, Release += .05f)
 	{
-		if (IsArrivalFree(PredictArrival(Center, OutwardSpeed, Release), Gap)
-			&& (!Next.bEcho || IsArrivalFree(PredictEchoArrival(Center, OutwardSpeed, Release), Gap)))
+		// The echo itself may wait on the wall, so it only has to find a free slot within that window.
+		if (IsArrivalFree(PredictArrival(Origin, Speed, Release), Gap)
+			&& (Last <= 0.f || IsArrivalFree(PredictArrival(Origin, Speed, Release + Last), Gap))
+			&& (!Next.bEcho || FreeEchoDelay(PredictEchoArrival(Origin, Speed, Echo, Release + Last), 0.f, Gap) >= 0.f))
 		{
 			break;
 		}
@@ -281,32 +441,51 @@ void UknightGameplayAbility_JanhyangResonance::TryStartWingbeat()
 	if (Release - Windup <= Elapsed + KINDA_SMALL_NUMBER) PrepareWingbeat();
 }
 
-void UknightGameplayAbility_JanhyangResonance::ReleasePulse()
+void UknightGameplayAbility_JanhyangResonance::ReleaseRing(int32 Index)
 {
 	const FResonancePulse& Pulse = Pulses[WaveNumber - 1];
-	// 날갯짓 박이 곧 음파가 나가는 순간이다.
+	const bool bLast = Pulse.Kind != EPulse::Double || Index == 1;
+	// 날갯짓 박이 곧 음파가 나가는 순간이다. 이중 고리는 첫 고리 뒤 날개를 천천히 들어 올렸다가 빠르게 내리친다.
 	if (UAnimInstance* const Anim = Boss->GetMesh()->GetAnimInstance(); Anim && PlayingMontage)
 	{
-		Anim->Montage_SetPlayRate(PlayingMontage, Pulse.FollowThroughRate);
+		Anim->Montage_SetPlayRate(PlayingMontage, Pulse.Kind == EPulse::Double ? (bLast ? 1.f : DoubleLift) : Pulse.Kind == EPulse::Fast ? 1.f : 1.2f);
 	}
 	SpawnEffect(WingbeatEffect, Boss->GetActorLocation(), Boss->GetActorRotation());
 	PlaySoundAttached(WingbeatSound.Get());
 	const APawn* Player = Target();
-	const FVector Origin = Center;
+	const FVector Origin = BossGround();
+	const float Speed = OutwardSpeed * Pulse.Speed;
+	const float Echo = EchoSpeed * Pulse.Speed;
 	const FVector At = Player ? Player->GetActorLocation() : Origin + Boss->GetActorForwardVector() * 1000.f;
-	Arrivals.Add(PredictArrival(Origin, OutwardSpeed, Elapsed));
-	if (Pulse.bEcho) Arrivals.Add(PredictEchoArrival(Origin, OutwardSpeed, Elapsed));
-	LaunchRing(Origin, FindWall(Origin, At), Origin, OutwardSpeed, false, Pulse.bEcho);
-	SetStage(EknightResonanceStage::Outward);
+	Arrivals.Add(PredictArrival(Origin, Speed, Elapsed));
+	const bool bEcho = bLast && Pulse.bEcho;
+	float EchoDelay = 0.f;
+	if (bEcho)
+	{
+		const float NaturalEcho = PredictEchoArrival(Origin, Speed, Echo, Elapsed);
+		// Wait long enough to leave the next pulse a slot, then on until the echo itself lands clear of every other ring.
+		const float Gap = FMath::Max(MinArrivalGap, Pulse.Gap) + ReleaseSlack;
+		const float Wanted = EchoDelayFor(Arrivals.Last(), NaturalEcho);
+		EchoDelay = FreeEchoDelay(NaturalEcho, Wanted, Gap);
+		if (EchoDelay < 0.f) EchoDelay = FMath::Max(0.f, FreeEchoDelay(NaturalEcho, 0.f, Gap));
+		Arrivals.Add(NaturalEcho + EchoDelay);
+	}
+	LaunchRing(Origin, FindWall(Origin, At), Origin, Speed, Echo, false, bEcho);
+	Rings.Last().EchoDelay = EchoDelay;
+	++ReleaseIndex;
+	SinceRelease = 0.f;
+	if (bLast) SetStage(EknightResonanceStage::Outward);
 }
 
-void UknightGameplayAbility_JanhyangResonance::LaunchRing(const FVector& Origin, const FVector& Wall, const FVector& Source, float Speed, bool bEcho, bool bSpawnsEcho)
+void UknightGameplayAbility_JanhyangResonance::LaunchRing(const FVector& Origin, const FVector& Wall, const FVector& Source, float Speed,
+	float EchoRingSpeed, bool bEcho, bool bSpawnsEcho)
 {
 	FRing& Ring = Rings.AddDefaulted_GetRef();
 	Ring.Origin = Origin;
 	Ring.Wall = Wall;
 	Ring.Source = Source;
 	Ring.Speed = Speed;
+	Ring.EchoSpeed = EchoRingSpeed;
 	Ring.bEcho = bEcho;
 	Ring.bSpawnsEcho = bSpawnsEcho;
 	if (bEcho)
@@ -400,7 +579,8 @@ bool UknightGameplayAbility_JanhyangResonance::UpdateRing(FRing& Ring, float Del
 		FWallCue& Cue = WallCues.AddDefaulted_GetRef();
 		Cue.Wall = Ring.Wall;
 		Cue.Source = Ring.Origin;
-		Cue.TimeLeft = WallWarningTime;
+		Cue.TimeLeft = WallWarningTime + Ring.EchoDelay;
+		Cue.EchoSpeed = Ring.EchoSpeed;
 		PlaySound(WallWarningSound.Get(), Ring.Wall);
 		Cue.Effect = SpawnEffect(WallWarningEffect, GroundAt(Ring.Wall) + WaveSurfaceLift);
 		if (UNiagaraComponent* const Warning = Cue.Effect.Get())
@@ -429,8 +609,9 @@ void UknightGameplayAbility_JanhyangResonance::UpdateWallCues(float Delta)
 		ReleaseWaveEffect(Cue.Effect);
 		const FVector Wall = Cue.Wall;
 		const FVector Source = Cue.Source;
+		const float Speed = Cue.EchoSpeed;
 		WallCues.RemoveAt(Index);
-		LaunchRing(Wall, Wall, Source, EchoSpeed, true, false);
+		LaunchRing(Wall, Wall, Source, Speed, Speed, true, false);
 	}
 }
 
@@ -445,7 +626,8 @@ void UknightGameplayAbility_JanhyangResonance::ClearRings()
 
 void UknightGameplayAbility_JanhyangResonance::BeginGrandResonance()
 {
-	WaveOrigin = Center;
+	// The scream comes from wherever the last glide left the boss.
+	WaveOrigin = BossGround();
 	PlayMotion(WingMotion.LoadSynchronous());
 	SetStage(EknightResonanceStage::GrandResonance);
 	Charge = SpawnEffectAttached(ChargeEffect, MouthSocket);
@@ -483,6 +665,7 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 	UpdateRings(Delta);
 	UpdateWallCues(Delta);
 	Arrivals.RemoveAll([this](float Arrival) { return Arrival < Elapsed - 3.f; });
+	if (Stage != EknightResonanceStage::Ascend && Stage != EknightResonanceStage::Fall) FaceTarget(Delta);
 	switch (Stage)
 	{
 	case EknightResonanceStage::Ascend:
@@ -497,17 +680,39 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 	}
 	case EknightResonanceStage::Wingbeat:
 	{
-		const UAnimInstance* const Anim = Boss->GetMesh()->GetAnimInstance();
-		const float ExpectedMotionTime = StageTime * Pulses[WaveNumber - 1].WindupRate;
-		const float MotionTime = Anim && PlayingMontage && Anim->Montage_IsPlaying(PlayingMontage)
-			? Anim->Montage_GetPosition(PlayingMontage)
-			: ExpectedMotionTime;
-		// Keep gameplay moving when an off-screen or server mesh does not advance the montage.
-		if (MotionTime >= WingImpact || ExpectedMotionTime >= WingImpact + MaxWingSyncDelay) ReleasePulse();
+		const FResonancePulse& Pulse = Pulses[WaveNumber - 1];
+		if (ReleaseIndex == 0)
+		{
+			const UAnimInstance* const Anim = Boss->GetMesh()->GetAnimInstance();
+			const float Impact = FirstImpact(Pulse.Kind);
+			const float ExpectedMotionTime = StageTime * Pulse.WindupRate;
+			const float MotionTime = Anim && PlayingMontage && Anim->Montage_IsPlaying(PlayingMontage)
+				? Anim->Montage_GetPosition(PlayingMontage)
+				: ExpectedMotionTime;
+			// Keep gameplay moving when an off-screen or server mesh does not advance the montage.
+			if (MotionTime >= Impact || ExpectedMotionTime >= Impact + MaxWingSyncDelay) ReleaseRing(0);
+		}
+		else
+		{
+			// Second ring of the double: slow lift, then the stroke at full speed. The ring keeps the exact spacing the schedule reserved.
+			SinceRelease += Delta;
+			UAnimInstance* const Anim = Boss->GetMesh()->GetAnimInstance();
+			if (Anim && PlayingMontage && Anim->Montage_GetPosition(PlayingMontage) >= DoubleTop)
+			{
+				Anim->Montage_SetPlayRate(PlayingMontage, 1.f);
+			}
+			if (SinceRelease >= DoubleSpacing) ReleaseRing(1);
+		}
 		break;
 	}
 	case EknightResonanceStage::Outward:
 		TryStartWingbeat();
+		break;
+	case EknightResonanceStage::Relocate:
+		UpdateRelocate();
+		break;
+	case EknightResonanceStage::Rally:
+		if (StageTime >= RallySeconds / Pulses[WaveNumber - 1].WindupRate) SetStage(EknightResonanceStage::Outward);
 		break;
 	case EknightResonanceStage::GrandResonance:
 	{
@@ -539,7 +744,7 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 			{
 				if (APawn* Player = It->IsValid() ? It->Get()->GetPawn() : nullptr)
 				{
-					if (HitPlayer(*Player, true, Center) == EknightHitOutcome::Parried)
+					if (HitPlayer(*Player, true, WaveOrigin) == EknightHitOutcome::Parried)
 					{
 						bScreamReflected = true;
 						const USkeletalMeshComponent* const Mesh = Boss->GetMesh();
