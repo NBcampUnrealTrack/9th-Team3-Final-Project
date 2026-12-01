@@ -144,10 +144,16 @@ void UknightCameraComponent::ApplyExternalFraming(float DeltaTime, FknightCamera
 	const FVector ToFocus = CurrentFraming.FocusLocation - ModeView.PivotLocation;
 	if (CurrentFraming.FocusWeight > 0.001f && !ToFocus.IsNearlyZero())
 	{
-		FRotator FocusRotation = ToFocus.Rotation();
-		FocusRotation.Roll = ModeView.Rotation.Roll;
-		Rotation = FQuat::Slerp(Rotation.Quaternion(), FocusRotation.Quaternion(), CurrentFraming.FocusWeight).Rotator();
-		Rotation.Roll = ModeView.Rotation.Roll;
+		// 좌우·상하 각도 차이를 따로 섞는다. 초점이 등 뒤로 갈수록 덜 끌어 정확히 뒤(180도)에서는 0이 된다.
+		// 예전에는 두 회전을 최단 경로로 섞어서(Slerp) 초점이 거의 등 뒤일 때 도는 방향이 한 프레임에 뒤집혀
+		// 카메라가 반대편으로 순간이동했다(보스와 겹치지 않아도 보스를 등지게 시점을 돌리면 생겼다).
+		const FRotator FocusRotation = ToFocus.Rotation();
+		const float DeltaYaw = FMath::FindDeltaAngleDegrees(Rotation.Yaw, FocusRotation.Yaw);
+		const float DeltaPitch = FMath::FindDeltaAngleDegrees(Rotation.Pitch, FocusRotation.Pitch);
+		const float Facing = FMath::Clamp((180.f - FMath::Abs(DeltaYaw)) / 90.f, 0.f, 1.f);
+		const float Weight = CurrentFraming.FocusWeight * FMath::SmoothStep(0.f, 1.f, Facing);
+		Rotation.Yaw += DeltaYaw * Weight;
+		Rotation.Pitch += DeltaPitch * Weight;
 	}
 	Rotation.Pitch = FMath::Clamp(FRotator::NormalizeAxis(Rotation.Pitch) + CurrentFraming.ExtraPitch, -80.f, 70.f);
 
