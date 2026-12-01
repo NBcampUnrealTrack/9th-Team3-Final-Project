@@ -100,6 +100,19 @@ private:
 	void UpdateBreathVolume(const FVector& Mouth, const FVector& Heading, const APawn& Player);
 	void StopBreathVolume();
 	void UpdateBreathSilhouette(const AknightMonsterCrystal& Rock, const FVector& Mouth);
+	/** 쓸기 브레스를 화염방사 이펙트로 보여 준다. 끄면 기존 볼륨 브레스(FirstBreathSystem)와 메시 불을 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	bool bUseFlameSprayer = true;
+	/** 계속 뿜는 화염방사 이펙트. 입 소켓에 붙여 쓸기 동안 켜 둔다(흑염이라 분노 여부와 관계없이 하나). */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects", meta=(EditCondition="bUseFlameSprayer"))
+	TSoftObjectPtr<UNiagaraSystem> FlameSprayerSystem;
+	/** 입 소켓 기준 위치(소켓 공간, 메시 스케일을 받는다). 벌어진 입 안에서 불이 시작하도록 맞춘다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects", meta=(EditCondition="bUseFlameSprayer"))
+	FVector FlameSprayerOffset = FVector(16.f, 0.f, -5.f);
+	void PrepareFlameSprayer();
+	void UpdateFlameSprayer(const FVector& Aim, const AknightMonsterCrystal* CoverRock, const FVector& CoverContact);
+	void StopFlameSprayer(bool bLetFinish);
+	TWeakObjectPtr<UNiagaraComponent> FlameSprayer;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	TSoftObjectPtr<UNiagaraSystem> FirstBreathSystem;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
