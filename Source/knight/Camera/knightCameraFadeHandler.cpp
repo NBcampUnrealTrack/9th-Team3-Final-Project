@@ -15,7 +15,18 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Monster/knightMonsterBreakPiece.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/Engine.h"
+#include "HAL/IConsoleManager.h"
 #include "knight.h"
+
+namespace
+{
+	// 몬스터 가림 표본 선 화면 표시(조절용). 흐리기 기준(MinBlockedSamples)과 보스 가림 구도가 읽는 비율을 눈으로 맞춘다.
+	TAutoConsoleVariable<int32> CVarDebugCameraFade(TEXT("knight.Camera.DebugFade"), 0,
+		TEXT("1 = 카메라에서 기사 몸 표본 5곳으로 쏜 선(빨강 = 몬스터 몸에 막힘, 초록 = 보임)과 가린 비율을 화면에 표시, 0 = 끔."),
+		ECVF_Cheat);
+}
 
 UknightCameraFadeHandler::UknightCameraFadeHandler()
 {
@@ -45,6 +56,11 @@ void UknightCameraFadeHandler::UpdateFade(const AActor* ViewOwner, const FVector
 	if (bFadeTargetableActors)
 	{
 		GatherCoveringMonsters(ViewOwner, CameraLocation, CoveringMonsters, InsideMonsters);
+	}
+	else
+	{
+		MonsterCoverFraction = 0.f;
+		MonsterCoverActor.Reset();
 	}
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> InstantOccluders;
 	UpdateMonsterCover(CoveringMonsters, InsideMonsters, DeltaTime, Occluders, InstantOccluders);
@@ -202,8 +218,10 @@ void UknightCameraFadeHandler::GatherOccluders(const AActor* ViewOwner, const FV
 }
 
 void UknightCameraFadeHandler::GatherCoveringMonsters(const AActor* ViewOwner, const FVector& CameraLocation, TSet<AActor*>& OutMonsters,
-	TSet<AActor*>& OutInside) const
+	TSet<AActor*>& OutInside)
 {
+	MonsterCoverFraction = 0.f;
+	MonsterCoverActor.Reset();
 	const ACharacter* const Knight = Cast<ACharacter>(ViewOwner);
 	UWorld* const World = ViewOwner ? ViewOwner->GetWorld() : nullptr;
 	const UCapsuleComponent* const Capsule = Knight ? Knight->GetCapsuleComponent() : nullptr;
@@ -277,8 +295,11 @@ void UknightCameraFadeHandler::GatherCoveringMonsters(const AActor* ViewOwner, c
 	};
 	TMap<AActor*, int32> BlockedCount;
 	TArray<FHitResult> Hits;
-	for (const FVector& Sample : Samples)
+	constexpr int32 NumSamples = static_cast<int32>(UE_ARRAY_COUNT(Samples));
+	bool SampleBlocked[NumSamples] = {};
+	for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
 	{
+		const FVector& Sample = Samples[SampleIndex];
 		Hits.Reset();
 		World->LineTraceMultiByObjectType(Hits, CameraLocation, Sample, ObjectParams, QueryParams);
 		TSet<AActor*> CountedThisRay;
@@ -294,9 +315,36 @@ void UknightCameraFadeHandler::GatherCoveringMonsters(const AActor* ViewOwner, c
 			{
 				CountedThisRay.Add(Actor);
 				++BlockedCount.FindOrAdd(Actor);
+				SampleBlocked[SampleIndex] = true;
 			}
 		}
 	}
+	// 가장 많이 가린 몬스터의 비율(보스 가림 구도가 읽는다).
+	for (const TPair<AActor*, int32>& Entry : BlockedCount)
+	{
+		const float Fraction = static_cast<float>(Entry.Value) / static_cast<float>(NumSamples);
+		if (Fraction > MonsterCoverFraction)
+		{
+			MonsterCoverFraction = Fraction;
+			MonsterCoverActor = Entry.Key;
+		}
+	}
+#if ENABLE_DRAW_DEBUG
+	if (CVarDebugCameraFade.GetValueOnGameThread() != 0)
+	{
+		for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
+		{
+			DrawDebugLine(World, CameraLocation, Samples[SampleIndex], SampleBlocked[SampleIndex] ? FColor::Red : FColor::Green, false, -1.f, 0, 1.5f);
+		}
+		if (GEngine)
+		{
+			const int32 Blocked = FMath::RoundToInt(MonsterCoverFraction * NumSamples);
+			GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()) + 7310, 0.f, FColor::Orange, FString::Printf(
+				TEXT("Camera fade cover: %s %d/%d (fade at %d)%s"), *GetNameSafe(MonsterCoverActor.Get()), Blocked,
+				NumSamples, MinBlockedSamples, OutInside.IsEmpty() ? TEXT("") : TEXT(" | camera inside")));
+		}
+	}
+#endif
 	for (const TPair<AActor*, int32>& Entry : BlockedCount)
 	{
 		UE_LOG(LogknightCamera, VeryVerbose, TEXT("Camera fade: %s blocks %d/5 samples%s."), *GetNameSafe(Entry.Key), Entry.Value,

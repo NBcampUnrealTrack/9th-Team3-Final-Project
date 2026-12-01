@@ -13,6 +13,7 @@
 #include "Camera/knightCameraModifier_Darkness.h"
 #include "Camera/knightCameraModifier_Impact.h"
 #include "Camera/knightCameraModifier_Deafen.h"
+#include "Camera/knightCameraModifier_KnightSilhouette.h"
 #include "Camera/knightCameraModifier_StatusEdge.h"
 #include "Camera/knightCameraModifier_Veil.h"
 #include "Camera/knightCameraModifier_RoarShockwave.h"
@@ -57,6 +58,7 @@ AknightPlayerCameraManager::AknightPlayerCameraManager()
 	DeafenClass = UknightCameraModifier_Deafen::StaticClass();
 	VeilClass = UknightCameraModifier_Veil::StaticClass();
 	StatusEdgeClass = UknightCameraModifier_StatusEdge::StaticClass();
+	KnightSilhouetteClass = UknightCameraModifier_KnightSilhouette::StaticClass();
 	ImpactSettings = TSoftObjectPtr<UknightCameraImpactSettings>(FSoftObjectPath(TEXT("/Game/Knight/Camera/DA_CameraImpact.DA_CameraImpact")));
 	ImpactModifierClass = UknightCameraModifier_Impact::StaticClass();
 }
@@ -86,6 +88,12 @@ void AknightPlayerCameraManager::BeginPlay()
 	if (StatusEdgeClass)
 	{
 		StatusEdgeClass.GetDefaultObject()->GatherPreloadAssets(Paths);
+	}
+	if (KnightSilhouetteClass)
+	{
+		KnightSilhouetteClass.GetDefaultObject()->GatherPreloadAssets(Paths);
+		// 가려짐은 언제든 생기므로 처음부터 붙여 둔다(스스로 켜고 끈다).
+		knightCamera::FindOrAddModifier(*this, KnightSilhouetteClass);
 	}
 	if (!Paths.IsEmpty())
 	{

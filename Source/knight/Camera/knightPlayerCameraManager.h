@@ -15,6 +15,7 @@ struct FGameplayEventData;
 struct FknightCameraImpactReaction;
 class UknightCameraModifier_Darkness;
 class UknightCameraModifier_Deafen;
+class UknightCameraModifier_KnightSilhouette;
 class UknightCameraModifier_StatusEdge;
 class UknightCameraModifier_Veil;
 class UknightCameraModifier_RoarShockwave;
@@ -150,6 +151,13 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera")
 	TSubclassOf<UknightCameraModifier_StatusEdge> StatusEdgeClass;
+
+	/**
+	 * 나이트가 보스 몸·바위에 가려지면 가려진 부분에 윤곽선을 그린다. 시작할 때 바로 붙여 늘 켜 둔다. 비우면 쓰지 않는다.
+	 * See UknightCameraModifier_KnightSilhouette.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Camera")
+	TSubclassOf<UknightCameraModifier_KnightSilhouette> KnightSilhouetteClass;
 
 	/**
 	 * 전투 순간별 카메라 반응 표. 보고 있는 플레이어의 전투 이벤트(때림, 맞음, 가드, 패링 …)와 몬스터 착지 셰이크를 듣고 재생한다.

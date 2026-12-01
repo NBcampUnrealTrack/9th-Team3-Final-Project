@@ -32,6 +32,13 @@ namespace
 		TEXT("1 = 보스 하단 구도 값(몸 아래 정도, 배 높이, 방향·배 높이·시점 배율, 더 올려다본 각도)을 화면에 표시, 0 = 끔."),
 		ECVF_Cheat);
 
+	// 보스 가림 구도 켜고 끄기(PIE·패키지에서 비교용). BP의 bBossCoverFraming과 둘 다 켜져야 동작한다.
+	// 기본은 끔: 가림 판정이 몬스터 피격 바디(물리 에셋)를 쓰는데 흑관 날개 막에는 바디가 없어, 날개가 나이트를 다 가려도
+	// 표본 선이 하나도 막히지 않았다. 그 경우는 가려진 나이트 실루엣이 맡고, 이것은 다리·몸통 가림에서 체감을 본 뒤 켠다.
+	TAutoConsoleVariable<int32> CVarBossCoverFraming(TEXT("knight.Camera.BossCoverFraming"), 0,
+		TEXT("1 = 거대 몬스터 몸이 나이트를 가리면 카메라를 위로 돌려 내려다봄, 0 = 끔(기본)."),
+		ECVF_Cheat);
+
 	// 공격 휘두르기 카메라 연출 켜고 끄기(PIE에서 비교용). BP의 bAttackCameraKick과 둘 다 켜져야 동작한다.
 	TAutoConsoleVariable<int32> CVarAttackCameraKick(TEXT("knight.Camera.AttackKick"), 1,
 		TEXT("1 = 공격 휘두르기 카메라 연출(준비 동작 조임, 휘두를 때 시야각 튐·앞으로 밀기), 0 = 끔."),
@@ -251,6 +258,28 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 		ModeView.Location = UnderLocation;
 	}
 
+	// 거대 몬스터 몸(다리·날개)이 나이트를 가리면: 피벗을 중심으로 카메라를 위로 돌려 내려다본다(나이트는 화면의 같은 자리).
+	// 몸 아래에서는 하단 구도가 맡는다. 가림 비율은 지난 프레임 페이드 핸들러 값이다.
+	const float BossCover = FMath::SmoothStep(0.f, 1.f, EvaluateBossCoverAlpha(DeltaTime, UnderBoss));
+	if (BossCover > KINDA_SMALL_NUMBER)
+	{
+		const float CurrentPitch = FRotator::NormalizeAxis(ModeView.Rotation.Pitch);
+		FRotator CoverRotation = ModeView.Rotation;
+		CoverRotation.Pitch = FMath::Max(CurrentPitch - CoverPitchDown * BossCover, FMath::Min(CoverMinPitch, CurrentPitch));
+		const FQuat PitchDelta = CoverRotation.Quaternion() * ModeView.Rotation.Quaternion().Inverse();
+		ModeView.Location = ModeView.PivotLocation + PitchDelta.RotateVector(ModeView.Location - ModeView.PivotLocation);
+		ModeView.Rotation = CoverRotation;
+	}
+#if !UE_BUILD_SHIPPING
+	if (CVarDebugUnderBoss.GetValueOnGameThread() != 0 && GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()) + 7211, 0.f, FColor::Cyan, FString::Printf(
+			TEXT("BossCover %.2f | cover %.2f by %s | pitch down %.1f deg"), BossCover,
+			FadeHandler ? FadeHandler->GetMonsterCoverFraction() : 0.f, *GetNameSafe(FadeHandler ? FadeHandler->GetMonsterCoverActor() : nullptr),
+			CoverPitchDown * BossCover));
+	}
+#endif
+
 	// 다른 시스템이 잠시 바꾼 구도(보스 최후 궁극기 등). 벽 판정 전에 더해야 벽에 막힐 때 당겨진다.
 	ApplyExternalFraming(DeltaTime, ModeView);
 
@@ -338,6 +367,31 @@ float UknightCameraComponent::EvaluateCloseTargetAlpha(float DeltaTime)
 	}
 	SmoothedCloseTarget = FMath::FInterpTo(SmoothedCloseTarget, Target, DeltaTime, CloseTargetBlendSpeed);
 	return SmoothedCloseTarget;
+}
+
+float UknightCameraComponent::EvaluateBossCoverAlpha(float DeltaTime, float UnderBoss)
+{
+	float Target = 0.f;
+	const UWorld* const World = GetWorld();
+	if (bBossCoverFraming && CVarBossCoverFraming.GetValueOnGameThread() != 0 && FadeHandler && World)
+	{
+		const double Now = World->GetTimeSeconds();
+		AActor* const Cover = FadeHandler->GetMonsterCoverActor();
+		const bool bLargeMonster = Cover && Cover->GetClass()->ImplementsInterface(UTargetableInterface::StaticClass())
+			&& ITargetableInterface::Execute_QueryTargetRadius(Cover) >= CoverMinTargetRadius;
+		// 몸 아래에서는 배·다리가 표본 선을 늘 막아서, 거기서 켜지면 하단 구도(올려다봄)와 반대로 돈다.
+		if (bLargeMonster && UnderBoss < 0.05f && FadeHandler->GetMonsterCoverFraction() >= CoverMinFraction)
+		{
+			LastBossCoverTime = Now;
+		}
+		if (UnderBoss < 0.05f && LastBossCoverTime >= 0.0 && Now - LastBossCoverTime <= CoverHoldTime)
+		{
+			Target = 1.f;
+		}
+	}
+	FMath::CriticallyDampedSmoothing(SmoothedBossCover, BossCoverRate, Target, 0.f, DeltaTime, CoverSmoothTime);
+	SmoothedBossCover = FMath::Clamp(SmoothedBossCover, 0.f, 1.f);
+	return SmoothedBossCover;
 }
 
 float UknightCameraComponent::EvaluateUnderBossAlpha(float DeltaTime)
