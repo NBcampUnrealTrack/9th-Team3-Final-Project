@@ -2,6 +2,9 @@
 
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterBlinkBack.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_Damage.h"
+#include "AbilitySystem/Effects/knightGameplayEffect_Burn.h"
+#include "AbilitySystemBlueprintLibrary.h"
+#include "AbilitySystemComponent.h"
 #include "Raid/knightRaidGameMode.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterRockThrow.h"
 #include "Animation/AnimInstance.h"
@@ -1622,7 +1625,15 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateGroundFire(float Delt
 	if (bBurning && GroundFireCooldown <= 0.f)
 	{
 		GroundFireCooldown = .7f;
-		Hit(*Hero, 6.f, false, Hero->GetActorLocation() - FVector::UpVector * 80.f);
+		// A burn (periodic effect) instead of a hit: standing in the embers hurts but never staggers, so the
+		// player can still roll out of the next pass.
+		UAbilitySystemComponent* const Source = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Boss.Get());
+		UAbilitySystemComponent* const Victim = UAbilitySystemBlueprintLibrary::GetAbilitySystemComponent(Hero);
+		if (Source && Victim)
+		{
+			const FGameplayEffectSpecHandle Burn = Source->MakeOutgoingSpec(UknightGameplayEffect_Burn::StaticClass(), 1.f, Source->MakeEffectContext());
+			if (Burn.IsValid()) Source->ApplyGameplayEffectSpecToTarget(*Burn.Data.Get(), Victim);
+		}
 	}
 }
 
@@ -1640,7 +1651,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ShowBreathPath()
 {
 	ClearBreathPath(0.f);
 	UMaterialInterface* const Material = BreathPathDecal.LoadSynchronous();
-	if (!Material || GetWorld()->GetNetMode() == NM_DedicatedServer) return;
+	if (!bShowBreathPath || !Material || GetWorld()->GetNetMode() == NM_DedicatedServer) return;
 	const float Windup = SweepWindupSeconds(SweepNumber);
 	const FVector Feet = Boss->GetActorLocation() - FVector::UpVector * Boss->GetSimpleCollisionHalfHeight();
 	const FVector Mouth = Boss->GetMesh()->GetSocketLocation(BreathSocket);
@@ -1750,12 +1761,8 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::FeelCoverBlock(const Aknigh
 	const FVector Toward = (Boss->GetActorLocation() - Rock.GetActorLocation()).GetSafeNormal2D();
 	const FVector Face = Rock.GetActorLocation() + Toward * 160.f + FVector::UpVector * 140.f;
 	// The flame splits on the face toward the boss and spills out to both sides.
+	// No sound here: the crystal ring repeating under a held flame read as a metallic ping.
 	SpawnEffect(CoverSplashEffect, Face, Toward.Rotation());
-	if (UAudioComponent* Thud = PlaySound(PillarCrackSound, Face))
-	{
-		Thud->SetPitchMultiplier(.7f);
-		Thud->SetVolumeMultiplier(1.5f);
-	}
 	ShakeAt(Hero.GetActorLocation(), .3f, 1000.f);
 }
 
@@ -2888,7 +2895,6 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Sweep(float Before)
 			if (!Blocked.Contains(Rock))
 			{
 				SpawnEffect(PillarCrackEffect, Rock->GetActorLocation());
-				PlaySound(PillarCrackSound, Rock->GetActorLocation());
 			}
 			Blocked.Add(Rock);
 			if (!Tracked) Contacts.Add(Hero);

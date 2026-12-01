@@ -578,6 +578,9 @@ private:
 	/** 브레스가 지나갈 바닥 길 예고 데칼 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	TSoftObjectPtr<UMaterialInterface> BreathPathDecal;
+	/** 첫 방향 바닥 균열 예고. 균열이 끊어진 점처럼 찍혀 어색해서 꺼 둔다(경고 표시와 포효로 예고). */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	bool bShowBreathPath = false;
 	/** 시작 방향 선 뒤에 쓸 방향으로 번지는 부채꼴 예고. 바닥에 점선 원처럼 보여 꺼 둔다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	bool bShowBreathFan = false;
