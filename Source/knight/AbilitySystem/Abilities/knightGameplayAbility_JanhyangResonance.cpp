@@ -5,6 +5,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Camera/knightCameraModifier_RoarShockwave.h"
 #include "Camera/knightPlayerCameraManager.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Components/AudioComponent.h"
@@ -26,6 +27,8 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundClass.h"
+#include "Sound/SoundMix.h"
 #include "TimerManager.h"
 #include "knight.h"
 
@@ -75,6 +78,14 @@ namespace
 	constexpr float DoubleSpacing = 1.6f;       // second stroke lands this long after the sweep
 	constexpr float DoubleLift = (DoubleTop - DoubleImpact) / (DoubleSpacing - (1.67f - DoubleTop)); // slow lift, fast stroke
 	constexpr float RallySeconds = 1.9f;
+	// Grand resonance: two heavy wing strikes 1.2 s apart, the roar gathers 1.0 s later, and the scream lands after a
+	// short silence. The strikes reuse attack_01's full downstroke (top 1.10 -> low 1.67), started near the top.
+	constexpr float StrikeStart = 1.0f;
+	constexpr float StrikeLow = 1.67f;
+	constexpr float FirstStrike = 0.f;
+	constexpr float SecondStrike = 1.2f;
+	constexpr float RoarStart = SecondStrike + (StrikeLow - StrikeStart) + 1.0f;
+	constexpr float SilenceBeforeScream = .4f;
 	constexpr float RelocateRadius = 2250.f;
 
 	// Act 1 searches with single rings and echoes, act 2 glides between three spots and adds double rings,
@@ -133,6 +144,13 @@ UknightGameplayAbility_JanhyangResonance::UknightGameplayAbility_JanhyangResonan
 	WallWarningEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/FinalResonance/NS_ResonanceWallWarning.NS_ResonanceWallWarning"));
 	WingbeatEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicBurst.NS_Janhyang_SonicBurst"));
 	ChargeEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicBreathCharge_Resonance.NS_Janhyang_SonicBreathCharge_Resonance"));
+	ChargeEffect.Scale = 2.f;
+	GrandBeatEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicBurst.NS_Janhyang_SonicBurst"));
+	GrandBeatEffect.Scale = 2.2f;
+	for (const TCHAR* Name : {TEXT("SC_Knight_SFX.SC_Knight_SFX"), TEXT("SC_Knight_BGM.SC_Knight_BGM"), TEXT("SC_Knight_Voice.SC_Knight_Voice")})
+	{
+		SilencedClasses.Add(TSoftObjectPtr<USoundClass>(FSoftObjectPath(FString(TEXT("/Game/Knight/Audio/Settings/")) + Name)));
+	}
 	WaveHitEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicHit.NS_Janhyang_SonicHit"));
 	ReflectEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_SonicParry.NS_Janhyang_SonicParry"));
 	ReflectImpactEffect.System = WaveHitEffect.System;
@@ -150,7 +168,7 @@ void UknightGameplayAbility_JanhyangResonance::OnGiveAbility(const FGameplayAbil
 	Super::OnGiveAbility(ActorInfo, Spec);
 	TArray<FSoftObjectPath> Paths;
 	for (const FknightResonanceEffect* Effect : {&WaveEffect, &OutwardWaveEffect, &EchoWaveEffect, &WallWarningEffect,
-		&WingbeatEffect, &ChargeEffect, &WaveHitEffect, &ReflectEffect, &ReflectImpactEffect, &LandEffect})
+		&WingbeatEffect, &GrandBeatEffect, &ChargeEffect, &WaveHitEffect, &ReflectEffect, &ReflectImpactEffect, &LandEffect})
 	{
 		if (!Effect->System.IsNull()) Paths.AddUnique(Effect->System.ToSoftObjectPath());
 	}
@@ -547,7 +565,7 @@ bool UknightGameplayAbility_JanhyangResonance::UpdateRing(FRing& Ring, float Del
 			FVector::ForwardVector, FVector::RightVector, false);
 	}
 #endif
-	for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	for (auto It = GetWorld()->GetPlayerControllerIterator(); It && !Ring.bHarmless; ++It)
 	{
 		APawn* Player = It->IsValid() ? It->Get()->GetPawn() : nullptr;
 		if (!Player || Ring.Contacts.Contains(Player)) continue;
@@ -628,9 +646,99 @@ void UknightGameplayAbility_JanhyangResonance::BeginGrandResonance()
 {
 	// The scream comes from wherever the last glide left the boss.
 	WaveOrigin = BossGround();
-	PlayMotion(WingMotion.LoadSynchronous());
 	SetStage(EknightResonanceStage::GrandResonance);
 	Charge = SpawnEffectAttached(ChargeEffect, MouthSocket);
+	// First strike starts near the top of the wing so it comes down at once.
+	PlayMotion(DoubleMotion.LoadSynchronous());
+	if (UAnimInstance* const Anim = Boss->GetMesh()->GetAnimInstance(); Anim && PlayingMontage) Anim->Montage_SetPosition(PlayingMontage, StrikeStart);
+}
+
+void UknightGameplayAbility_JanhyangResonance::ShakeAll(float Strength) const
+{
+	AknightPlayerCameraManager::ForEachLocalCamera(Boss.Get(), [Strength](AknightPlayerCameraManager& Camera)
+	{
+		Camera.PlayHeavyImpactShake(Strength);
+	});
+}
+
+void UknightGameplayAbility_JanhyangResonance::LaunchHarmlessRing(const FVector& Origin, float Speed, float Reach, bool bScream)
+{
+	FRing& Ring = Rings.AddDefaulted_GetRef();
+	Ring.Origin = Origin;
+	Ring.Wall = Origin;
+	Ring.Source = Origin;
+	Ring.Speed = Speed;
+	Ring.Reach = Reach;
+	Ring.bHarmless = true;
+	Ring.bScream = bScream;
+	Ring.Effect = SpawnEffect(OutwardWaveEffect, GroundAt(Origin) + WaveSurfaceLift);
+}
+
+void UknightGameplayAbility_JanhyangResonance::GrandBeat(int32 Beat)
+{
+	OnGrandBeat.Broadcast(Beat);
+	PlaySoundAttached(DrumSound.Get());
+	// The whole body flares on the beat and a thick ring runs out over the water: felt and seen, never a hit.
+	SpawnEffect(GrandBeatEffect, Boss->GetActorLocation(), Boss->GetActorRotation());
+	LaunchHarmlessRing(BossGround(), 9000.f, 3500.f, false);
+	ShakeAll(Beat == 3 ? .6f : .9f);
+	// Each strike lifts the dark for a blink, a little more each beat, building to the scream.
+	USkeletalMeshComponent* const Mesh = Boss->GetMesh();
+	const float Lift = Beat == 1 ? .35f : Beat == 2 ? .5f : .25f;
+	AknightPlayerCameraManager::ForEachLocalCamera(Boss.Get(), [Mesh, Lift](AknightPlayerCameraManager& Camera)
+	{
+		Camera.FlashDarkness(Mesh, Lift, .35f);
+	});
+}
+
+void UknightGameplayAbility_JanhyangResonance::ScreamPresentation()
+{
+	EndSilence();
+	// Harder than the Heukgwan blast: the last cry of the fight.
+	ShakeAll(2.2f);
+	// The scream lays the whole arena bare for a moment, then the dark closes back in while the cry sweeps outwards.
+	USkeletalMeshComponent* const Mesh = Boss->GetMesh();
+	AknightPlayerCameraManager::ForEachLocalCamera(Boss.Get(), [Mesh](AknightPlayerCameraManager& Camera)
+	{
+		Camera.FlashDarkness(Mesh, 1.f, 1.3f);
+	});
+	LaunchHarmlessRing(BossGround(), 12000.f, float(Arena.GetSize().Size2D()), true);
+	ScreamFxLeft = 1.4f;
+}
+
+void UknightGameplayAbility_JanhyangResonance::StartSilence()
+{
+	// Everything drops away for a moment so the scream lands on silence.
+	if (bSilenced) return;
+	if (!SilenceMix)
+	{
+		SilenceMix = NewObject<USoundMix>(this, TEXT("ResonanceSilence"));
+		SilenceMix->FadeInTime = 0.f;
+		SilenceMix->FadeOutTime = 0.f;
+	}
+	for (const TSoftObjectPtr<USoundClass>& Class : SilencedClasses)
+	{
+		if (USoundClass* const SoundClass = Class.LoadSynchronous())
+		{
+			UGameplayStatics::SetSoundMixClassOverride(this, SilenceMix, SoundClass, .05f, 1.f, .12f, true);
+		}
+	}
+	UGameplayStatics::PushSoundMixModifier(this, SilenceMix);
+	bSilenced = true;
+}
+
+void UknightGameplayAbility_JanhyangResonance::EndSilence()
+{
+	if (!bSilenced || !SilenceMix) return;
+	for (const TSoftObjectPtr<USoundClass>& Class : SilencedClasses)
+	{
+		if (USoundClass* const SoundClass = Class.Get())
+		{
+			UGameplayStatics::ClearSoundMixClassOverride(this, SilenceMix, SoundClass, 0.f);
+		}
+	}
+	UGameplayStatics::PopSoundMixModifier(this, SilenceMix);
+	bSilenced = false;
 }
 
 void UknightGameplayAbility_JanhyangResonance::BeginFall()
@@ -665,6 +773,22 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 	UpdateRings(Delta);
 	UpdateWallCues(Delta);
 	Arrivals.RemoveAll([this](float Arrival) { return Arrival < Elapsed - 3.f; });
+	if (ScreamFxLeft > 0.f)
+	{
+		// The roar notify opens the screen ripple with its normal look; for the last cry it runs at full strength,
+		// swirls the whole screen and pulls toward Janhyang. Applied every tick so it holds whenever the notify opens.
+		ScreamFxLeft -= Delta;
+		USkeletalMeshComponent* const Mesh = Boss->GetMesh();
+		AknightPlayerCameraManager::ForEachLocalCamera(Boss.Get(), [Mesh](AknightPlayerCameraManager& Camera)
+		{
+			if (UknightCameraModifier_RoarShockwave* const Modifier = UknightCameraModifier_RoarShockwave::FindOrAdd(Camera))
+			{
+				Modifier->SetRoarStyle(Mesh, true, 2.f, .35f, FLinearColor(.45f, .3f, 1.f));
+				Modifier->SetRoarStrength(Mesh, 2.5f);
+				Modifier->SetRoarPull(Mesh, 1.5f, 20000.f, .15f);
+			}
+		});
+	}
 	if (Stage != EknightResonanceStage::Ascend && Stage != EknightResonanceStage::Fall) FaceTarget(Delta);
 	switch (Stage)
 	{
@@ -716,30 +840,30 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 		break;
 	case EknightResonanceStage::GrandResonance:
 	{
-		// Align the first two drum cues with the low points of the wing clips and the third with the roar.
-		constexpr float SecondWing = 1.25f;
-		constexpr float RoarStart = SecondWing + 1.25f / .85f;
 		const auto Crossed = [this, Before](float Time) { return Before < Time && StageTime >= Time; };
-		if (Crossed(WingImpact))
+		if (Crossed(FirstStrike + (StrikeLow - StrikeStart))) GrandBeat(1);
+		if (Crossed(SecondStrike))
 		{
-			OnGrandBeat.Broadcast(1);
-			PlaySoundAttached(DrumSound.Get());
+			PlayMotion(DoubleMotion.LoadSynchronous());
+			if (UAnimInstance* const Anim = Boss->GetMesh()->GetAnimInstance(); Anim && PlayingMontage) Anim->Montage_SetPosition(PlayingMontage, StrikeStart);
 		}
-		if (Crossed(SecondWing)) PlayMotion(WingMotion.LoadSynchronous(), .85f);
-		if (Crossed(SecondWing + WingImpact / .85f))
-		{
-			OnGrandBeat.Broadcast(2);
-			PlaySoundAttached(DrumSound.Get());
-		}
+		if (Crossed(SecondStrike + (StrikeLow - StrikeStart))) GrandBeat(2);
 		if (Crossed(RoarStart))
 		{
+			// The wings fold in and the cry gathers: the third beat.
 			PlayingMontage = RoarMotion.LoadSynchronous();
 			Boss->PlayAnimMontage(PlayingMontage);
+			GrandBeat(3);
+		}
+		if (Crossed(RoarStart + RoarImpact - SilenceBeforeScream)) StartSilence();
+		if (UNiagaraComponent* const Gather = Charge.Get())
+		{
+			// The mouth glow swells all through the grand resonance.
+			Gather->SetWorldScale3D(FVector(ChargeEffect.Scale * FMath::Lerp(1.f, 2.2f, FMath::Clamp(StageTime / (RoarStart + RoarImpact), 0.f, 1.f))));
 		}
 		if (Crossed(RoarStart + RoarImpact))
 		{
-			OnGrandBeat.Broadcast(3);
-			PlaySoundAttached(DrumSound.Get());
+			ScreamPresentation();
 			for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 			{
 				if (APawn* Player = It->IsValid() ? It->Get()->GetPawn() : nullptr)
@@ -850,7 +974,7 @@ void UknightGameplayAbility_JanhyangResonance::UpdateEcho()
 		Origin = GroundAt(Focus->Origin);
 		Radius = Focus->Radius;
 		Strength = 1.f;
-		Tint = Focus->bEcho ? EchoTint : OutwardTint;
+		Tint = Focus->bScream ? ScreamTint : Focus->bEcho ? EchoTint : OutwardTint;
 	}
 	else if (!WallCues.IsEmpty())
 	{
@@ -934,6 +1058,8 @@ void UknightGameplayAbility_JanhyangResonance::StopPresentation()
 {
 	SetDarkness(false);
 	ClearRings();
+	EndSilence();
+	ScreamFxLeft = 0.f;
 	// 바닥에 내려앉아 정상으로 끝나면 남은 효과·소리는 끝까지 둔다. 그 밖에(레이드 실패, 보스 제거) 끊기면 모두 끈다.
 	const bool bFinished = Stage == EknightResonanceStage::Fall && bLanded;
 	for (const TWeakObjectPtr<UNiagaraComponent>& Effect : Effects)

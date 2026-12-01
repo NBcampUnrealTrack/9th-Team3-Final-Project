@@ -48,6 +48,12 @@ public:
 	void SetEcho(const UPrimitiveComponent* Source, const FVector& Origin, float EchoRadiusCm, float Strength, const FLinearColor& Tint);
 
 	/** 처음 켤 때 읽는 에셋. 카메라 매니저가 미리 불러 첫 어둠이 끊기지 않게 한다. */
+	/**
+	 * 어둠을 한순간 걷었다가 FadeTime초에 걸쳐 되돌린다(비명이 맵 전체를 드러내는 순간 등).
+	 * Strength 1이면 완전히 걷힌다. 더 센 번쩍임이 약한 것을 덮는다.
+	 */
+	void Flash(const UPrimitiveComponent* Source, float Strength, float FadeTime);
+
 	void GatherPreloadAssets(TArray<FSoftObjectPath>& OutPaths) const;
 
 	virtual bool ModifyCamera(float DeltaTime, FMinimalViewInfo& InOutPOV) override;
@@ -143,5 +149,7 @@ private:
 	float EchoRadius = 0.f;
 	float EchoTarget = 0.f;
 	float EchoAlpha = 0.f;
+	float FlashAlpha = 0.f;
+	float FlashFadeTime = 1.f;
 	FLinearColor EchoTint = FLinearColor::Black;
 };

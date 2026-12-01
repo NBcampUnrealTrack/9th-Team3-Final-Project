@@ -12,6 +12,8 @@ class UNiagaraComponent;
 class UNiagaraSystem;
 class USoundBase;
 class UknightMonsterHoverComponent;
+class USoundClass;
+class USoundMix;
 
 UENUM(BlueprintType)
 enum class EknightResonanceStage : uint8
@@ -101,6 +103,9 @@ private:
 		float EchoDelay = 0.f;
 		bool bEcho = false;
 		bool bSpawnsEcho = false;
+		/** 대공명 박과 비명이 퍼지는 연출 고리. 맞지 않고 어둠만 걷는다. */
+		bool bHarmless = false;
+		bool bScream = false;
 		TWeakObjectPtr<UNiagaraComponent> Effect;
 		TSet<TWeakObjectPtr<APawn>> Contacts;
 		TMap<TWeakObjectPtr<APawn>, float> PreviousOffsets;
@@ -148,6 +153,16 @@ private:
 	float FreeEchoDelay(float NaturalEcho, float MinDelay, float Gap) const;
 	const APawn* Target() const;
 	void BeginGrandResonance();
+	/** 대공명 박: 날개를 내리치는 순간 북소리, 몸 번쩍임, 바닥에 짧게 퍼지는 고리(피해 없음), 흔들림. */
+	void GrandBeat(int32 Beat);
+	/** 비명이 맵 전체로 퍼지는 순간의 연출: 강한 흔들림, 포효 화면 효과 최대, 어둠을 쓸고 가는 빛. */
+	void ScreamPresentation();
+	/** 맞지 않는 연출 고리를 띄운다. */
+	void LaunchHarmlessRing(const FVector& Origin, float Speed, float Reach, bool bScream);
+	/** 모든 플레이어 카메라를 흔든다. */
+	void ShakeAll(float Strength) const;
+	void StartSilence();
+	void EndSilence();
 	void BeginFall();
 	void PlayMotion(UAnimSequence* Sequence, float Rate = 1.f);
 	EknightHitOutcome HitPlayer(APawn& Player, bool bScream, const FVector& From);
@@ -228,6 +243,15 @@ private:
 	FLinearColor OutwardTint = FLinearColor(0.10f, 0.05f, 0.22f);
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
 	FLinearColor EchoTint = FLinearColor(0.04f, 0.14f, 0.20f);
+	/** 비명이 지나가며 맵을 드러내는 빛. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FLinearColor ScreamTint = FLinearColor(0.32f, 0.24f, 0.55f);
+	/** 대공명 박마다 잔향 몸에서 터지는 효과. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Effects")
+	FknightResonanceEffect GrandBeatEffect;
+	/** 비명 직전 정적에서 낮추는 사운드 클래스. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
+	TArray<TSoftObjectPtr<USoundClass>> SilencedClasses;
 
 	/** 소리. 비어 있으면 그 박은 소리 없이 지나간다. 전용 소리를 만들면 여기만 바꾼다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
@@ -283,5 +307,10 @@ private:
 	TArray<TWeakObjectPtr<UNiagaraComponent>> Effects;
 	TArray<TWeakObjectPtr<UAudioComponent>> Sounds;
 	bool bDarknessOn = false;
+	/** 비명 뒤 포효 화면 효과를 덮어쓰는 남은 시간. 노티파이가 연 창의 세기를 최대로 올린다. */
+	float ScreamFxLeft = 0.f;
+	UPROPERTY(Transient)
+	TObjectPtr<USoundMix> SilenceMix;
+	bool bSilenced = false;
 	bool bLanded = false;
 };
