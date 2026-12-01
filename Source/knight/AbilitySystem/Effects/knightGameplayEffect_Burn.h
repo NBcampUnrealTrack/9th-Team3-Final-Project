@@ -16,4 +16,36 @@ class KNIGHT_API UknightGameplayEffect_Burn : public UGameplayEffect
 
 public:
 	UknightGameplayEffect_Burn(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+
+	/** 켜면 이 화상으로는 체력이 1 아래로 내려가지 않는다(죽지 않음, UknightCoreAttributeSet). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Burn")
+	bool bNonLethal = false;
 };
+
+/**
+ * 잔열 노심 폭주의 약한 화상(익은 땅·작은 원 파동). 브레스 화상과 같은 방식이지만 더 약하다:
+ * 2초 동안 0.5초마다 0.7(머무는 동안 계속 다시 걸려 초당 약 1.4). 지대에 머문다고 클리어를 못 할 만큼 세지 않게.
+ * 값은 블루프린트 하위 클래스에서 조정한다.
+ */
+UCLASS()
+class KNIGHT_API UknightGameplayEffect_CoreHeatBurn : public UknightGameplayEffect_Burn
+{
+	GENERATED_BODY()
+
+public:
+	UknightGameplayEffect_CoreHeatBurn(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+};
+
+/**
+ * 잔열 노심 폭주 화염지대 화상: 노심 화상보다 조금 약하고(0.5초마다 0.5, 머무는 동안 초당 약 1.0) 죽이지는 않는다(체력 1에서 멈춤).
+ * 화염지대에 오래 머물러 패턴을 보다 죽지 않게. 값은 블루프린트 하위 클래스에서 조정한다.
+ */
+UCLASS()
+class KNIGHT_API UknightGameplayEffect_CoreZoneBurn : public UknightGameplayEffect_CoreHeatBurn
+{
+	GENERATED_BODY()
+
+public:
+	UknightGameplayEffect_CoreZoneBurn(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
+};
+
