@@ -399,6 +399,22 @@ void AknightRaidGameMode::RegisterTargetMonster(AknightMonsterCharacterBase* Mon
 			.AddUObject(this, &ThisClass::HandleMonsterEnragedChanged);
 		ASC->GetGameplayAttributeValueChangeDelegate(UknightCoreAttributeSet::GetHealthAttribute())
 			.AddUObject(this, &ThisClass::HandleMonsterHealthChanged);
+		if (HasAuthority() && IsTargetMonster(Monster))
+		{
+			const UknightRaidSubsystem* const Raid = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr;
+			FKnightQuestRunContext Quest;
+			if (Raid && Raid->GetActiveQuestRunContext(Quest) && Quest.Difficulty == EKnightQuestDifficulty::Hard && Quest.BossId == TEXT("Heukgwan"))
+			{
+				UClass* const Pattern = UknightGameplayAbility_HeukgwanCrystalCollapse::StaticClass();
+				if (!ASC->GetActivatableAbilities().ContainsByPredicate([Pattern](const FGameplayAbilitySpec& Spec)
+				{
+					return Spec.Ability && Spec.Ability->IsA(Pattern);
+				}))
+				{
+					ASC->GiveAbility(FGameplayAbilitySpec(Pattern, 1));
+				}
+			}
+		}
 	}
 }
 

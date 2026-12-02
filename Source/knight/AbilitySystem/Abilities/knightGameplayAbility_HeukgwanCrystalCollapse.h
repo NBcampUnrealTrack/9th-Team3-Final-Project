@@ -149,6 +149,8 @@ private:
 	float LastContact = 0.f;
 	void BreakPillar(AknightMonsterCrystal& Rock);
 	void StopPresentation();
+	void FadeEndingEffects();
+	void CleanupEndingEffects();
 	void Step();
 	void SetStage(EknightCrystalCollapseStage Next);
 	UFUNCTION()
@@ -279,6 +281,7 @@ private:
 		FVector At = FVector::ZeroVector;
 		float Age = 0.f;
 		float Radius = 260.f;
+		bool bDeactivated = false;
 		TWeakObjectPtr<UNiagaraComponent> Effect;
 	};
 	void LeaveGroundFire(float FromAngle, float ToAngle);
@@ -358,6 +361,7 @@ private:
 	FknightCollapseEffect RockWaveDebrisEffect;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMeshComponent>> RockPool;
+	TArray<TWeakObjectPtr<UStaticMeshComponent>> FreeRocks;
 
 	// ---- 폭풍: 궁극기 동안 경기장에 몰아치는 바람 먼지와 날리는 돌조각, 막이 갈수록 세진다 ----
 	/** 레벨에 놓지 않고 궁극기가 불러오는 모래폭풍(안개는 건드리지 않고 먼지만 쓴다) */
@@ -710,6 +714,8 @@ private:
 
 	TSharedPtr<FStreamableHandle> Preload;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> Effects;
+	TArray<TWeakObjectPtr<UNiagaraComponent>> EndingEffects;
+	FTimerHandle EndingCleanupTimer;
 	TArray<TWeakObjectPtr<UAudioComponent>> Sounds;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> BlinkMarks;
 	TWeakObjectPtr<UStaticMeshComponent> BlinkFlame;

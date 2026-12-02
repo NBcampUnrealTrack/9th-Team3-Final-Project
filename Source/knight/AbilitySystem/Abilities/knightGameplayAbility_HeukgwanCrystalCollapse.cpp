@@ -23,6 +23,7 @@
 #include "Components/SkyLightComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/AssetManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
@@ -232,6 +233,12 @@ UNiagaraComponent* StartEffect(UNiagaraComponent* Component, const FknightCollap
 	Component->Activate(true);
 	return Component;
 }
+
+int32 EffectsQualityLevel()
+{
+	static const auto* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("sg.EffectsQuality"));
+	return CVar ? FMath::Clamp(CVar->GetValueOnGameThread(), 0, 4) : 3;
+}
 } // namespace
 
 UknightGameplayAbility_HeukgwanCrystalCollapse::UknightGameplayAbility_HeukgwanCrystalCollapse(const FObjectInitializer& Initializer)
@@ -264,11 +271,12 @@ UknightGameplayAbility_HeukgwanCrystalCollapse::UknightGameplayAbility_HeukgwanC
 	BodyGlowOverlay = FSoftObjectPath(TEXT("/Game/External/___FlameThrowerDragonBreath/_GenericSource/Material/MI/MI_Vfx_Overlay_Berserk_Purple.MI_Vfx_Overlay_Berserk_Purple"));
 	CrystallizeOverlay = FSoftObjectPath(TEXT("/Game/External/___FlameThrowerDragonBreath/_GenericSource/Material/MI/MI_Vfx_Overlay_IceCrystal_Character_Limit.MI_Vfx_Overlay_IceCrystal_Character_Limit"));
 	SpikeMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Crystal/M_Heukgwan_Crystal.M_Heukgwan_Crystal"));
-	for (const TCHAR* Rock : {TEXT("A"), TEXT("B"), TEXT("C")})
+	struct FRockChunkGroup { const TCHAR* Suffix; int32 Count; };
+	for (const FRockChunkGroup& Group : {FRockChunkGroup{TEXT("A"), 16}, FRockChunkGroup{TEXT("B"), 16}, FRockChunkGroup{TEXT("C"), 13}})
 	{
-		for (int32 Index = 0; Index < 15; ++Index)
+		for (int32 Index = 0; Index < Group.Count; ++Index)
 		{
-			const FString Name = FString::Printf(TEXT("SM_Heukgwan_CoverRock_%s_Chunk%02d"), Rock, Index);
+			const FString Name = FString::Printf(TEXT("SM_Heukgwan_CoverRock_%s_Chunk%02d"), Group.Suffix, Index);
 			RockWaveMeshes.Add(TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(FString::Printf(
 				TEXT("/Game/Knight/Creatures/Heukgwan/Crystal/Chunks/%s.%s"), *Name, *Name))));
 		}
@@ -368,7 +376,8 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnGiveAbility(const FGamepl
 	TArray<FSoftObjectPath> Paths;
 	TArray<const FknightCollapseEffect*> All = {&AbsorbCrystalEffect, &PillarWarningEffect, &SweepDestinationCore, &BlinkDepartEffect, &BlinkArriveEffect, &BlinkTrailEffect,
 		&BreathChargeEffect, &BreathChargeRageEffect, &BreathSprayEffect, &BreathSprayRageEffect, &PillarCrackEffect, &PillarBreakEffect,
-		&SpearWarningEffect, &SpearEffect, &SpearImpactEffect, &SpearReflectEffect, &BlastChargeEffect, &BlastEffect, &CollapseEffect};
+		&GroundFireEffect, &SlamGroundEffect, &SlamWaveEffect, &BlastShockEffect, &CoverSplashEffect, &RockWaveDustEffect, &RockWaveDebrisEffect,
+		&SpearWarningEffect, &SpearEffect, &SpearImpactEffect, &SpearReflectEffect, &SpearFlashEffect, &BlastChargeEffect, &BlastEffect, &CollapseEffect};
 	for (const FknightCollapseEffect& Effect : BlinkWarningEffects)
 	{
 		All.Add(&Effect);
@@ -378,19 +387,31 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnGiveAbility(const FGamepl
 		if (!Effect->System.IsNull()) Paths.AddUnique(Effect->System.ToSoftObjectPath());
 	}
 	for (const TSoftObjectPtr<USoundBase>* Sound : {&AbsorbLoopSound, &PillarWarningSound, &PillarRiseSound, &BlinkWarningSound, &SweepDestinationSound, &BlinkArriveSound,
-		     &BreathChargeSound, &BreathSound, &PillarCrackSound, &PillarBreakSound, &SpearWarningSound, &SpearFlySound, &SpearImpactSound,
-		     &SpearReflectSound, &BlastRiseSound, &BlastSound, &CollapseSound})
+		     &BreathChargeSound, &BreathSound, &PillarCrackSound, &BlinkRoarSound, &PillarBreakSound, &SpearWarningSound, &SpearFlySound, &SpearImpactSound,
+		     &SpearReflectSound, &BlastRiseSound, &BlastSound, &SlamSound, &SpikeCrackSound, &TakeoffSound, &StormSound, &CollapseSound})
 	{
 		if (!Sound->IsNull()) Paths.AddUnique(Sound->ToSoftObjectPath());
 	}
-	for (const FSoftObjectPath& Asset : {PillarClass.ToSoftObjectPath(), RockThrowClass.ToSoftObjectPath(), RoarMontage.ToSoftObjectPath(), AbsorbMontage.ToSoftObjectPath(), BlinkMontage.ToSoftObjectPath(),
-		     StaggerMontage.ToSoftObjectPath(), SlamMontage.ToSoftObjectPath(), BlastMontage.ToSoftObjectPath(), FinalBreathMesh.ToSoftObjectPath(), GroundFlameMesh.ToSoftObjectPath(), BlinkFlameMesh.ToSoftObjectPath(), SpearTipMesh.ToSoftObjectPath(), SpearTipMaterial.ToSoftObjectPath(), CollapseAfterglowCard.ToSoftObjectPath()})
+	for (const FSoftObjectPath& Asset : {PillarClass.ToSoftObjectPath(), RockThrowClass.ToSoftObjectPath(), StormClass.ToSoftObjectPath(),
+		     RoarMontage.ToSoftObjectPath(), AbsorbMontage.ToSoftObjectPath(), BlinkMontage.ToSoftObjectPath(),
+		     StaggerMontage.ToSoftObjectPath(), SlamMontage.ToSoftObjectPath(), BlastMontage.ToSoftObjectPath(), FinalBreathMesh.ToSoftObjectPath(),
+		     GroundFlameMesh.ToSoftObjectPath(), BlinkFlameMesh.ToSoftObjectPath(), SpearTipMesh.ToSoftObjectPath(), SpearTipMaterial.ToSoftObjectPath(),
+		     CollapseAfterglowCard.ToSoftObjectPath(), BodyGlowOverlay.ToSoftObjectPath(), CrystallizeOverlay.ToSoftObjectPath(),
+		     SpikeMaterial.ToSoftObjectPath(), ShockWallMaterial.ToSoftObjectPath(), BreathPathDecal.ToSoftObjectPath()})
 	{
 		if (!Asset.IsNull()) Paths.AddUnique(Asset);
 	}
 	for (const auto& Shard : SpearShardMeshes)
 	{
 		if (!Shard.IsNull()) Paths.AddUnique(Shard.ToSoftObjectPath());
+	}
+	for (const auto& RockMesh : RockWaveMeshes)
+	{
+		if (!RockMesh.IsNull()) Paths.AddUnique(RockMesh.ToSoftObjectPath());
+	}
+	for (const auto& SoundClass : SilencedClasses)
+	{
+		if (!SoundClass.IsNull()) Paths.AddUnique(SoundClass.ToSoftObjectPath());
 	}
 	if (!RockContactMesh.IsNull()) Paths.AddUnique(RockContactMesh.ToSoftObjectPath());
 	if (!FirstSweepGroundMesh.IsNull()) Paths.AddUnique(FirstSweepGroundMesh.ToSoftObjectPath());
@@ -401,18 +422,22 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnGiveAbility(const FGamepl
 	if (bUseFlameSprayer && !FlameSprayerSystem.IsNull()) Paths.AddUnique(FlameSprayerSystem.ToSoftObjectPath());
 	if (bUseGroundOverload)
 	{
+		auto AddIfValid = [&Paths](const FSoftObjectPath& Path)
+		{
+			if (!Path.IsNull()) Paths.AddUnique(Path);
+		};
 		if (bUsePressureFront)
 		{
-			Paths.Add(PressureGravelMesh.ToSoftObjectPath());
-			Paths.Add(PressureDustMesh.ToSoftObjectPath());
-			Paths.Add(PressureFaultMaterial.ToSoftObjectPath());
+			AddIfValid(PressureGravelMesh.ToSoftObjectPath());
+			AddIfValid(PressureDustMesh.ToSoftObjectPath());
+			AddIfValid(PressureFaultMaterial.ToSoftObjectPath());
 		}
 		else
 		{
-			Paths.Add(OverloadWaveMaterial.ToSoftObjectPath());
-			Paths.Add(OverloadVeinMaterial.ToSoftObjectPath());
+			AddIfValid(OverloadWaveMaterial.ToSoftObjectPath());
+			AddIfValid(OverloadVeinMaterial.ToSoftObjectPath());
 		}
-		Paths.Add(OverloadConduitMesh.ToSoftObjectPath());
+		AddIfValid(OverloadConduitMesh.ToSoftObjectPath());
 	}
 	if (!Paths.IsEmpty())
 	{
@@ -422,6 +447,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnGiveAbility(const FGamepl
 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::OnRemoveAbility(const FGameplayAbilityActorInfo* ActorInfo, const FGameplayAbilitySpec& Spec)
 {
+	CleanupEndingEffects();
 	if (auto* Monster = Cast<AknightMonsterCharacterBase>(ActorInfo->AvatarActor.Get()))
 	{
 		Monster->OnFinalUltimateChanged.RemoveDynamic(this, &ThisClass::OnFinalPhase);
@@ -448,6 +474,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnFinalPhase(AknightMonster
 	         Phase == EknightFinalUltimatePhase::Disabled)
 	{
 		// The execution animates the crystallized body again; any other exit clears it.
+		CleanupEndingEffects();
 		ReleaseCollapsedPose();
 		RestoreBodyOverlay();
 	}
@@ -463,8 +490,9 @@ UNiagaraComponent* UknightGameplayAbility_HeukgwanCrystalCollapse::SpawnEffect(c
 		FVector(Effect.Scale), true, false, ENCPoolMethod::None, false), Effect);
 	if (Component)
 	{
-		Effects.RemoveAll([](const TWeakObjectPtr<UNiagaraComponent>& Old) { return !Old.IsValid(); });
-		Effects.Add(Component);
+		TArray<TWeakObjectPtr<UNiagaraComponent>>& Bucket = bBlasted ? EndingEffects : Effects;
+		Bucket.RemoveAll([](const TWeakObjectPtr<UNiagaraComponent>& Old) { return !Old.IsValid(); });
+		Bucket.Add(Component);
 	}
 	return Component;
 }
@@ -476,7 +504,12 @@ UNiagaraComponent* UknightGameplayAbility_HeukgwanCrystalCollapse::SpawnEffectAt
 	if (!System || !Mesh) return nullptr;
 	UNiagaraComponent* const Component = StartEffect(UNiagaraFunctionLibrary::SpawnSystemAttached(System, Mesh, Socket, FVector::ZeroVector,
 		FRotator::ZeroRotator, FVector(Effect.Scale), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None, false, false), Effect);
-	if (Component) Effects.Add(Component);
+	if (Component)
+	{
+		TArray<TWeakObjectPtr<UNiagaraComponent>>& Bucket = bBlasted ? EndingEffects : Effects;
+		Bucket.RemoveAll([](const TWeakObjectPtr<UNiagaraComponent>& Old) { return !Old.IsValid(); });
+		Bucket.Add(Component);
+	}
 	return Component;
 }
 
@@ -1103,21 +1136,54 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::StopPresentation()
 		StopEffect(Mark);
 	}
 	StopSound(Loop);
+	for (TWeakObjectPtr<UNiagaraComponent>& Effect : Effects)
+	{
+		StopEffect(Effect);
+	}
+	Effects.Reset();
 	if (!bBlasted)
 	{
 		RestoreBodyOverlay();
-		for (TWeakObjectPtr<UNiagaraComponent>& Effect : Effects)
-		{
-			StopEffect(Effect);
-		}
+		CleanupEndingEffects();
 		for (TWeakObjectPtr<UAudioComponent>& Sound : Sounds)
 		{
 			StopSound(Sound);
 		}
 	}
-	Effects.Reset();
+	else
+	{
+		// Super::EndAbility() clears timers bound to `this`, so EndingCleanupTimer is armed after it returns.
+	}
 	Sounds.Reset();
 	BlinkMarks.Reset();
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::FadeEndingEffects()
+{
+	for (TWeakObjectPtr<UNiagaraComponent>& Effect : EndingEffects)
+	{
+		if (UNiagaraComponent* const Component = Effect.Get())
+		{
+			Component->Deactivate();
+		}
+	}
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().SetTimer(EndingCleanupTimer, this, &ThisClass::CleanupEndingEffects, 2.5f, false);
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::CleanupEndingEffects()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(EndingCleanupTimer);
+	}
+	for (TWeakObjectPtr<UNiagaraComponent>& Effect : EndingEffects)
+	{
+		StopEffect(Effect);
+	}
+	EndingEffects.Reset();
 }
 
 APawn* UknightGameplayAbility_HeukgwanCrystalCollapse::Target() const
@@ -1157,6 +1223,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ActivateAbility(FGameplayAb
 		EndAbility(Handle, Info, Activation, true, true);
 		return;
 	}
+	CleanupEndingEffects();
 	FBox Arena(ForceInit);
 	for (TActorIterator<ANavMeshBoundsVolume> It(GetWorld()); It; ++It)
 	{
@@ -1605,6 +1672,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::LeaveGroundFire(float FromA
 void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateGroundFire(float Delta)
 {
 	constexpr float FireSeconds = 4.f;
+	constexpr float FireFadeGraceSeconds = 1.5f;
 	GroundFireCooldown = FMath::Max(GroundFireCooldown - Delta, 0.f);
 	APawn* Hero = Target();
 	bool bBurning = false;
@@ -1612,11 +1680,19 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateGroundFire(float Delt
 	{
 		FGroundFire& Fire = GroundFires[Index];
 		Fire.Age += Delta;
+		if (Fire.Age >= FireSeconds + FireFadeGraceSeconds || !Fire.Effect.IsValid())
+		{
+			StopEffect(Fire.Effect);
+			GroundFires.RemoveAt(Index);
+			continue;
+		}
 		if (Fire.Age >= FireSeconds)
 		{
-			// Let the flames die down instead of cutting them.
-			if (UNiagaraComponent* Effect = Fire.Effect.Get()) Effect->Deactivate();
-			GroundFires.RemoveAt(Index);
+			if (!Fire.bDeactivated)
+			{
+				Fire.bDeactivated = true;
+				if (UNiagaraComponent* Effect = Fire.Effect.Get()) Effect->Deactivate();
+			}
 			continue;
 		}
 		bBurning |= Hero && FVector::Dist2D(Hero->GetActorLocation(), Fire.At) <= Fire.Radius &&
@@ -1905,8 +1981,11 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateStorm(float Delta)
 	}
 	if (UAudioComponent* const Audio = StormAudio.Get()) Audio->SetVolumeMultiplier(.9f * StormLevel);
 	// Small rock chips ride the wind past the player.
-	const APawn* const Hero = Target() ;
-	const int32 Wanted = Hero ? FMath::RoundToInt(MaxPebbles * FMath::Clamp(StormLevel / 1.4f, 0.f, 1.f)) : 0;
+	const APawn* const Hero = Target();
+	const int32 Quality = EffectsQualityLevel();
+	const float PebbleScale = Quality <= 1 ? 0.35f : (Quality == 2 ? 0.65f : 1.f);
+	const int32 EffectiveMaxPebbles = FMath::Max(4, FMath::RoundToInt(MaxPebbles * PebbleScale));
+	const int32 Wanted = Hero ? FMath::RoundToInt(EffectiveMaxPebbles * FMath::Clamp(StormLevel / 1.4f, 0.f, 1.f)) : 0;
 	while (Pebbles.Num() < Wanted && !RockWaveMeshes.IsEmpty())
 	{
 		FPebble& Pebble = Pebbles.AddDefaulted_GetRef();
@@ -2045,7 +2124,17 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateSpikeRings(float Delt
 					Crack->SetPitchMultiplier(FMath::FRandRange(.75f, .95f));
 				}
 			}
-			const int32 Count = FMath::Clamp(FMath::RoundToInt(2.f * PI * Ring.SpawnedRadius / RockSpacing), 12, RockMaxPerStep);
+			const int32 Quality = EffectsQualityLevel();
+			const float EffectiveRockSpacing = Quality <= 1 ? 440.f : (Quality == 2 ? 410.f : RockSpacing);
+			const int32 MinRocks = Quality <= 1 ? 10 : (Quality == 2 ? 11 : 12);
+			const int32 MaxRocks = Quality <= 1 ? 18 : (Quality == 2 ? 20 : RockMaxPerStep);
+			const int32 Count = FMath::Clamp(FMath::RoundToInt(2.f * PI * Ring.SpawnedRadius / EffectiveRockSpacing), MinRocks, MaxRocks);
+			const int32 StepIndex = FMath::Max(0, FMath::RoundToInt(Ring.SpawnedRadius / SpikeStep));
+			const bool bSpawnDustStep = Quality >= 2 || (StepIndex % 2 == 0);
+			const int32 DustStride = Quality >= 3 ? 6 : 8;
+			const float DustScale = Quality >= 3 ? 1.25f : 1.15f;
+			const bool bSpawnDebrisStep = Quality >= 2 ? (StepIndex % 2 == 0) : (StepIndex % 3 == 0);
+			const int32 DebrisStride = Quality >= 3 ? 12 : 14;
 			const float Offset = FMath::FRandRange(0.f, 360.f / Count);
 			for (int32 Index = 0; Index < Count; ++Index)
 			{
@@ -2098,8 +2187,8 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateSpikeRings(float Delt
 						*Extent.ToCompactString(), Piece.Scale, Piece.Height);
 				}
 				// A curtain of dust rises behind the front.
-				if (Index % 2 == 0) SpawnLoose(RockWaveDustEffect, Ground.ImpactPoint - Direction * 180.f, 1.f);
-				if (Index % 6 == 0) SpawnLoose(RockWaveDebrisEffect, Ground.ImpactPoint, 1.f);
+				if (bSpawnDustStep && (Index % DustStride == 0)) SpawnLoose(RockWaveDustEffect, Ground.ImpactPoint - Direction * 180.f, DustScale);
+				if (bSpawnDebrisStep && (Index % DebrisStride == 0)) SpawnLoose(RockWaveDebrisEffect, Ground.ImpactPoint, 1.f);
 			}
 		}
 		for (int32 Index = Ring.Spikes.Num() - 1; Index >= 0; --Index)
@@ -2227,6 +2316,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ClearSpikeRings()
 		if (Rock) Rock->DestroyComponent();
 	}
 	RockPool.Reset();
+	FreeRocks.Reset();
 }
 
 UStaticMeshComponent* UknightGameplayAbility_HeukgwanCrystalCollapse::AcquireRock(UStaticMesh* Mesh)
@@ -2234,11 +2324,12 @@ UStaticMeshComponent* UknightGameplayAbility_HeukgwanCrystalCollapse::AcquireRoc
 	if (!Boss.IsValid()) return nullptr;
 	// Waves spawn a few hundred pieces in a couple of seconds: reuse hidden ones instead of creating new components.
 	UStaticMeshComponent* Rock = nullptr;
-	for (UStaticMeshComponent* Pooled : RockPool)
+	while (!FreeRocks.IsEmpty())
 	{
-		if (Pooled && !Pooled->IsVisible())
+		UStaticMeshComponent* Candidate = FreeRocks.Pop(EAllowShrinking::No).Get();
+		if (Candidate && !Candidate->IsVisible())
 		{
-			Rock = Pooled;
+			Rock = Candidate;
 			break;
 		}
 	}
@@ -2268,14 +2359,21 @@ UStaticMeshComponent* UknightGameplayAbility_HeukgwanCrystalCollapse::AcquireRoc
 			RockWaveGlow->SetVectorParameterValue(TEXT("ColorGlowRim(RF)"), FLinearColor(1.f, .3f, 1.6f));
 		}
 	}
-	Rock->SetOverlayMaterial(RockWaveGlow);
+	if (Rock->GetOverlayMaterial() != RockWaveGlow)
+	{
+		Rock->SetOverlayMaterial(RockWaveGlow);
+	}
 	Rock->SetVisibility(true);
 	return Rock;
 }
 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::ReleaseRock(UStaticMeshComponent* Rock)
 {
-	if (Rock) Rock->SetVisibility(false);
+	if (Rock && Rock->IsVisible())
+	{
+		Rock->SetVisibility(false);
+		FreeRocks.Add(Rock);
+	}
 }
 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::SpawnLoose(const FknightCollapseEffect& Effect, const FVector& At, float Scale) const
@@ -2494,6 +2592,17 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::FormPillars()
 	Form.FormTime = .55f;
 	Form.FormCameraShake = nullptr;
 	Form.AimCameraShake = nullptr;
+	const int32 Quality = EffectsQualityLevel();
+	const float FormScale = Quality <= 1 ? 0.35f : (Quality == 2 ? 0.50f : 0.65f);
+	Form.SwirlPebbles = FMath::RoundToInt(Form.SwirlPebbles * FormScale);
+	Form.SwirlDustPuffs = FMath::RoundToInt(Form.SwirlDustPuffs * FormScale);
+	Form.SwirlDustStreaks = FMath::RoundToInt(Form.SwirlDustStreaks * FormScale);
+	Form.WallTrickleCount = Quality <= 1 ? 0 : FMath::Min(Form.WallTrickleCount, Quality == 2 ? 2 : 3);
+	Form.SwirlLiftEffect = nullptr;
+	if (Quality <= 1)
+	{
+		Form.AimDebrisEffect = nullptr;
+	}
 	Layout = Boss->GetActorLocation() - FVector::UpVector * Boss->GetSimpleCollisionHalfHeight();
 	const APawn* Hero = Target();
 	const FVector Forward = Hero ? (Hero->GetActorLocation() - Layout).GetSafeNormal2D(UE_SMALL_NUMBER, FVector::ForwardVector)
@@ -2526,7 +2635,16 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::FormPillars()
 				Rock->Destroy();
 				continue;
 			}
-			Rock->BeginForm(Air, nullptr, ImpactAt + 2.f, Form);
+			FknightThrownRockForm PillarForm = Form;
+			if (Quality <= 1 || I > 0)
+			{
+				PillarForm.WallDustEffect = nullptr;
+			}
+			if (Quality <= 1 && I > 0)
+			{
+				PillarForm.CoreLightIntensity = 0.f;
+			}
+			Rock->BeginForm(Air, nullptr, ImpactAt + 2.f, PillarForm);
 			Pillars.Add(Rock);
 			PillarLocations.Add(Ground);
 			break;
@@ -4033,4 +4151,11 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::EndAbility(FGameplayAbility
 	TrackedBreathTarget.Reset();
 	SetStage(EknightCrystalCollapseStage::Inactive);
 	Super::EndAbility(Handle, Info, Activation, bReplicateEnd, bCancelled);
+	if (bBlasted && !EndingEffects.IsEmpty())
+	{
+		if (UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().SetTimer(EndingCleanupTimer, this, &ThisClass::FadeEndingEffects, 2.0f, false);
+		}
+	}
 }
