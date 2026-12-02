@@ -12,6 +12,7 @@
 #include "Combat/knightCombatLibrary.h"
 #include "Components/AudioComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
@@ -77,6 +78,31 @@ namespace
 			if (Profile == TEXT("InvisibleWall") || Profile == TEXT("InvisibleWallDynamic")) continue;
 			Out = Hit.ImpactPoint.Z;
 			return true;
+		}
+		return false;
+	}
+
+	/**
+	 * From에서 To까지 땅을 따라 걸어가는 길(2m마다 땅 위 1m 높이)이 투명벽(BlockingVolume) 안을 지나는지.
+	 * 불기둥을 갈 수 없는 경기장 밖에 놓지 않으려고 쓴다.
+	 */
+	bool CrossesBlockingVolume(const UWorld& World, const FVector& From, const FVector& To, float ReferenceZ, const FCollisionQueryParams& Params)
+	{
+		TArray<ABlockingVolume*, TInlineAllocator<8>> Volumes;
+		for (TActorIterator<ABlockingVolume> It(&World); It; ++It) Volumes.Add(*It);
+		if (Volumes.IsEmpty()) return false;
+		const float Length = FVector::Dist2D(From, To);
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt(Length / 200.f));
+		for (int32 Step = 1; Step <= Steps; ++Step)
+		{
+			FVector At = FMath::Lerp(From, To, float(Step) / float(Steps));
+			float Z = ReferenceZ;
+			TraceFloorZ(World, FVector(At.X, At.Y, ReferenceZ + 1500.f), FVector(At.X, At.Y, ReferenceZ - 1500.f), Params, Z);
+			At.Z = Z + 100.f;
+			for (const ABlockingVolume* const Volume : Volumes)
+			{
+				if (Volume->EncompassesPoint(At)) return true;
+			}
 		}
 		return false;
 	}
@@ -303,7 +329,7 @@ UknightGameplayAbility_JanyeolCoreOverload::UknightGameplayAbility_JanyeolCoreOv
 	};
 
 	// 화염지대 반지름: 1회차 몸 주변 7.5m, 2회차 17m, 3회차 30.5m(밀려난 거리 실측 약 27m보다 바깥, 착지하면 이미 지대 안).
-	CookRadiusByRound = { 750.f, 1900.f, 3450.f };
+	CookRadiusByRound = { 750.f, 2300.f, 3800.f };
 	CookBurnEffect = UknightGameplayEffect_CoreZoneBurn::StaticClass();
 	CookMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_CoreCrackZone.M_Janyeol_CoreCrackZone"));
 	CookOverlayMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_CoreLavaFlow.M_Janyeol_CoreLavaFlow"));
@@ -1228,6 +1254,11 @@ bool UknightGameplayAbility_JanyeolCoreOverload::TryPlaceVent()
 		{
 			continue;
 		}
+		// 잔열에서 그 자리까지 투명벽을 지나면(경기장 밖) 버린다.
+		if (CrossesBlockingVolume(*World, Center, FVector(Point.X, Point.Y, A), Center.Z, FloorParams))
+		{
+			continue;
+		}
 		Point.Z = A;
 		FFireVent Vent;
 		Vent.Location = Point;
@@ -1855,9 +1886,60 @@ void UknightGameplayAbility_JanyeolCoreOverload::TickPushSubstepped(float Delta)
 	while (Delta > 0.f && Push.IsActive())
 	{
 		const float Step = FMath::Min(Delta, MaxStep);
+		if (ACharacter* const Character = Cast<ACharacter>(FirstPlayer(*GetWorld())))
+		{
+			ClimbPushLedge(*Character);
+		}
 		Push.Tick(Step);
 		Delta -= Step;
 	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::ClimbPushLedge(ACharacter& Character)
+{
+	UCharacterMovementComponent* const Movement = Character.GetCharacterMovement();
+	const UCapsuleComponent* const Capsule = Character.GetCapsuleComponent();
+	UWorld* const World = GetWorld();
+	if (!Movement || !Capsule || !World || !Boss.IsValid() || PushLedgeClimb <= 0.f)
+	{
+		return;
+	}
+	// 앞(잔열에서 바깥쪽)으로 몸통만큼 짧게 훑어 걸을 수 없는 면(턱 옆면)이 있는지 본다.
+	const FVector Away = (Character.GetActorLocation() - Boss->GetActorLocation()).GetSafeNormal2D();
+	if (Away.IsNearlyZero())
+	{
+		return;
+	}
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	const FVector From = Character.GetActorLocation();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(CoreOverloadPushLedge), false, &Character);
+	Params.AddIgnoredActor(Boss.Get());
+	FHitResult Front;
+	if (!World->SweepSingleByChannel(Front, From, From + Away * (Radius + 40.f), FQuat::Identity, ECC_Pawn,
+		FCollisionShape::MakeCapsule(Radius, HalfHeight), Params) || Movement->IsWalkable(Front))
+	{
+		return;
+	}
+	// 턱 윗면 높이: 막힌 곳 조금 안쪽 위에서 아래로 찾는다. 발 높이보다 PushLedgeClimb 안이면 그만큼 들어 올린다.
+	const float FeetZ = From.Z - HalfHeight;
+	const FVector Probe = FVector(Front.ImpactPoint.X, Front.ImpactPoint.Y, FeetZ) + Away * 30.f;
+	FHitResult Top;
+	if (!World->LineTraceSingleByChannel(Top, Probe + FVector(0.f, 0.f, PushLedgeClimb + 20.f), Probe, ECC_Pawn, Params)
+		|| !Movement->IsWalkable(Top))
+	{
+		return;
+	}
+	const float Lift = Top.ImpactPoint.Z - FeetZ + 5.f;
+	if (Lift <= 0.f || Lift > PushLedgeClimb + 5.f)
+	{
+		return;
+	}
+	FHitResult Up;
+	Movement->SafeMoveUpdatedComponent(FVector(0.f, 0.f, Lift), Movement->UpdatedComponent->GetComponentQuat(), true, Up);
+	// 막 올라선 자리에서 바로 떨어지지 않게 아래로 향하던 속도는 멈춘다.
+	Movement->Velocity.Z = FMath::Max(Movement->Velocity.Z, 0.f);
+	UE_LOG(LogknightAI, Verbose, TEXT("Core overload push: climbed a %.0fcm ledge (%s)."), Lift, *GetNameSafe(Front.GetActor()));
 }
 
 void UknightGameplayAbility_JanyeolCoreOverload::StopPushInvulnerable()

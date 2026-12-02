@@ -29,6 +29,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
+#include "Combat/knightAttackWarningSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "knightAudioSubsystem.h"
 #include "Sound/SoundBase.h"
@@ -144,18 +145,20 @@ void AknightRaidGameMode::StartPlay()
 			Audio->SetMusicState(RaidDefinition->MusicStates.Explore);
 			Audio->PlayMusic(UknightAssetManager::GetAsset(RaidDefinition->Music));
 		}
-		// Combat music starts mid-raid; loading it then would stall the game thread.
-		TArray<FSoftObjectPath> MusicPaths;
-		for (const TSoftObjectPtr<USoundBase>* const Track : { &RaidDefinition->CombatMusic, &RaidDefinition->CombatMusicLowHealth })
+		const UknightAttackWarningConfig* Warning = GetDefault<UknightAttackWarningConfig>();
+		TArray<FSoftObjectPath> CombatPaths;
+		for (const FSoftObjectPath& Path : { RaidDefinition->CombatMusic.ToSoftObjectPath(),
+			RaidDefinition->CombatMusicLowHealth.ToSoftObjectPath(), Warning->GlintEffect.ToSoftObjectPath(),
+			Warning->EmberEffect.ToSoftObjectPath() })
 		{
-			if (!Track->IsNull())
+			if (!Path.IsNull())
 			{
-				MusicPaths.Add(Track->ToSoftObjectPath());
+				CombatPaths.AddUnique(Path);
 			}
 		}
-		if (!MusicPaths.IsEmpty())
+		if (!CombatPaths.IsEmpty())
 		{
-			CombatMusicHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(MusicPaths);
+			CombatPreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(CombatPaths);
 		}
 	}
 
@@ -199,7 +202,8 @@ bool AknightRaidGameMode::TickLoadingHold(float DeltaTime)
 	// Any load still in flight (preloaded cues, camera screen effects, combat music) would be waited for by the first
 	// synchronous load after the raid starts, so it stalls a frame the player sees.
 	const int32 AsyncPackages = GetNumAsyncPackages();
-	const bool bResourcesReady = Elapsed >= MinLoadingHoldTime && StreamingResources <= MaxStreamingResources
+	const bool bCombatAssetsReady = !CombatPreloadHandle || CombatPreloadHandle->HasLoadCompleted();
+	const bool bResourcesReady = bCombatAssetsReady && Elapsed >= MinLoadingHoldTime && StreamingResources <= MaxStreamingResources
 		&& ShaderJobs == 0 && BundledPSOs == 0 && PrecacheRequests == 0 && ActivePSOTasks == 0 && AsyncPackages == 0;
 	const bool bReady = IsAutomaticEntranceReady() && (!bHoldLoadingUntilReady || bResourcesReady);
 	if (!bReady)
@@ -399,6 +403,22 @@ void AknightRaidGameMode::RegisterTargetMonster(AknightMonsterCharacterBase* Mon
 			.AddUObject(this, &ThisClass::HandleMonsterEnragedChanged);
 		ASC->GetGameplayAttributeValueChangeDelegate(UknightCoreAttributeSet::GetHealthAttribute())
 			.AddUObject(this, &ThisClass::HandleMonsterHealthChanged);
+		if (HasAuthority() && IsTargetMonster(Monster))
+		{
+			const UknightRaidSubsystem* const Raid = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr;
+			FKnightQuestRunContext Quest;
+			if (Raid && Raid->GetActiveQuestRunContext(Quest) && Quest.Difficulty == EKnightQuestDifficulty::Hard && Quest.BossId == TEXT("Heukgwan"))
+			{
+				UClass* const Pattern = UknightGameplayAbility_HeukgwanCrystalCollapse::StaticClass();
+				if (!ASC->GetActivatableAbilities().ContainsByPredicate([Pattern](const FGameplayAbilitySpec& Spec)
+				{
+					return Spec.Ability && Spec.Ability->IsA(Pattern);
+				}))
+				{
+					ASC->GiveAbility(FGameplayAbilitySpec(Pattern, 1));
+				}
+			}
+		}
 	}
 }
 

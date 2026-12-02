@@ -231,8 +231,8 @@ private:
 	double LoadingHoldStartTime = 0.0;
 	bool bPausedForLoading = false;
 
-	/** Keeps CombatMusic and CombatMusicLowHealth loaded so the first fight does not load them on the game thread. */
-	TSharedPtr<FStreamableHandle> CombatMusicHandle;
+	/** Holds combat music and the attack warning effects from the loading screen through the fight. */
+	TSharedPtr<FStreamableHandle> CombatPreloadHandle;
 
 	void ResolveRaidDefinition();
 	void BindPlacedTargetMonsters();

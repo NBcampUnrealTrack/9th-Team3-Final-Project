@@ -270,6 +270,9 @@ private:
 	float GroundSnapAlpha = 0.f;
 	/** 이번 프레임에 쓸 접지 붙이기 비율. 보통 GroundSnapRatio, 죽은 몬스터면 MonsterDefinition.DeadGroundSnapRatio(더 크면). */
 	float ActiveGroundSnapRatio = 0.1f;
+	/** 다운 중 골반·다리를 바닥 쪽으로 낮추는 최대 거리(월드 cm)와 가중치 커브 이름. 게임 스레드(PreUpdate)에서 갱신. */
+	float ActiveDownPelvisSink = 0.f;
+	FName ActiveDownCurveName = NAME_None;
 
 	/** 이번 프레임 DeltaTime(UpdateInternal)과, 평가를 건너뛴 업데이트 수(LOD 등으로 끊기면 고정을 버린다). */
 	float FootLockDeltaTime = 0.f;
