@@ -211,11 +211,21 @@ void FAnimNode_knightLegPlacement::SampleGround(const UAnimInstance* InAnimInsta
 	GroundSnapAlpha = bSnap ? float(bActive) : FMath::FInterpTo(GroundSnapAlpha, bActive ? 1.f : 0.f, DeltaTime, InterpSpeed);
 	// 죽은 몬스터: 사망 애니메이션의 마지막 자세가 발을 땅에서 들고 있으면(흑관 앞발 약 1m) 더 넓은 범위에서 땅에 붙인다.
 	ActiveGroundSnapRatio = GroundSnapRatio;
-	if (const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Character); Monster && Monster->IsDead())
+	ActiveDownPelvisSink = 0.f;
+	ActiveDownCurveName = NAME_None;
+	if (const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Character))
 	{
 		if (const UknightMonsterDefinition* const Definition = Monster->GetMonsterDefinition())
 		{
-			ActiveGroundSnapRatio = FMath::Max(GroundSnapRatio, Definition->DeadGroundSnapRatio);
+			if (Monster->IsDead())
+			{
+				ActiveGroundSnapRatio = FMath::Max(GroundSnapRatio, Definition->DeadGroundSnapRatio);
+			}
+			else if (bActive && Definition->DownRagdoll.DownPelvisSink > 0.f && !Definition->DownRagdoll.CurveName.IsNone())
+			{
+				ActiveDownPelvisSink = Definition->DownRagdoll.DownPelvisSink;
+				ActiveDownCurveName = Definition->DownRagdoll.CurveName;
+			}
 		}
 	}
 
@@ -450,6 +460,12 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 	UpdatesSinceEvaluate = 0;
 	bTeleported = false;
 
+	const float DownAlpha = (!ActiveDownCurveName.IsNone() && ActiveDownPelvisSink > 0.f)
+		? FMath::Clamp(Output.Curve.Get(ActiveDownCurveName), 0.f, 1.f)
+		: 0.f;
+	const double DownSinkCS = static_cast<double>(ActiveDownPelvisSink * DownAlpha) * WorldToComponent;
+	const float EffectiveGroundSnapAlpha = GroundSnapAlpha * (1.f - DownAlpha);
+
 	TArray<FLegPose, TInlineAllocator<4>> Poses;
 	for (FknightLegPlacementLeg& Leg : Legs)
 	{
@@ -469,7 +485,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		// 접지 붙이기: 애니메이션이 가정한 땅은 컴포넌트 Z = 0. 접지점이 그 근처면 땅에 붙이고, 높을수록 덜 붙여 든 발은 그대로 둔다.
 		double GroundSnap = 0.0;
 		const double SnapRange = Leg.LengthCS * ActiveGroundSnapRatio;
-		if (SnapRange > UE_KINDA_SMALL_NUMBER && GroundSnapAlpha > 0.f)
+		if (SnapRange > UE_KINDA_SMALL_NUMBER && EffectiveGroundSnapAlpha > 0.f)
 		{
 			double ContactZ = FootCS.GetLocation().Z;
 			for (const FBoneReference& Contact : Leg.ContactBones)
@@ -480,7 +496,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 				}
 			}
 			const double Clearance = ContactZ - Leg.SoleOffset;
-			GroundSnap = Clearance * (1.0 - FMath::SmoothStep(SnapRange, SnapRange * 2.0, FMath::Abs(Clearance))) * GroundSnapAlpha;
+			GroundSnap = Clearance * (1.0 - FMath::SmoothStep(SnapRange, SnapRange * 2.0, FMath::Abs(Clearance))) * EffectiveGroundSnapAlpha;
 		}
 		Poses.Add({ Root, Joint, Foot, Output.Pose.GetComponentSpaceTransform(Root), Output.Pose.GetComponentSpaceTransform(Joint),
 			FootCS, Leg.Offset * WorldToComponent, FootCS.GetLocation().Z, GroundSnap, &Leg });
@@ -548,6 +564,10 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		}
 		PelvisNew.AddToTranslation(FVector(0.0, 0.0, Lowest));
 	}
+	if (DownSinkCS > 0.0)
+	{
+		PelvisNew.AddToTranslation(FVector(0.0, 0.0, -DownSinkCS));
+	}
 	OutBoneTransforms.Add(FBoneTransform(PelvisIndex, PelvisNew));
 
 	// 2) 다리: 골반이 움직인 만큼 체인을 옮긴 뒤, 발을 원래 높이 + 지면 높이 차로 IK.
@@ -594,7 +614,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		AnimFeetWorld.Add(ComponentToWorld.TransformPosition(Pose.FootCS.GetLocation()));
 		// 섞인 모든 포즈가 디딘 상태(커브 ≈ 1)일 때만 고정한다. 몽타주 블렌드가 시작되면 바로 풀기 시작해서
 		// 발 이동이 포즈 블렌드와 함께 일어나고, 블렌드 중간 자세에서 고정하지 않는다. 공중이거나 꺼져 있으면 푼다.
-		const bool bPlanted = bFootLockActive && Output.Curve.Get(Pose.Leg->LockCurve) > 0.99f;
+		const bool bPlanted = bFootLockActive && DownAlpha <= KINDA_SMALL_NUMBER && Output.Curve.Get(Pose.Leg->LockCurve) > 0.99f;
 		UpdateFootLockState(*Pose.Leg, bPlanted, AnimFeetWorld.Last(), ComponentToWorld);
 	}
 
@@ -667,7 +687,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		FLegPose& Pose = Poses[PoseIndex];
 		// 목표 = 애니메이션 높이 + 지면 높이 차. 골반이 옮긴 발 높이에는 이미 지면 평면 몫이 들어 있어 기준으로 쓰면 두 번 더해진다.
 		const double FloorOffset = bUseSampledFootprint ? Pose.Leg->SoleGroundOffset * WorldToComponent : Pose.Offset;
-		const double DesiredFootZ = Pose.AnimFootZ - Pose.GroundSnap + FloorOffset;
+		const double DesiredFootZ = Pose.AnimFootZ - Pose.GroundSnap + FloorOffset - DownSinkCS;
 		FTransform RootCS = Pose.RootCS;
 		FTransform JointCS = Pose.JointCS;
 		FTransform FootCS = Pose.FootCS;
