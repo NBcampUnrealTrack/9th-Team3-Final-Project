@@ -404,7 +404,7 @@ struct FFinalUltimateEntryCheck
 		return {};
 	}
 
-	// 잔열은 F 상호작용이 없다. 노심 노출 중 가슴 주위에 강한 공격(약공격 4타 등)이 맞아야 찌르기 컷·처형을 요청한다.
+	// 잔열 1~3회차는 F 상호작용이 없다. 노심 노출 중 가슴 주위에 강한 공격(약공격 4타 등)이 맞아야 찌르기 컷을 요청한다(마지막 처형은 F, ExerciseInput).
 	// 막힌 타격은 능력의 HandleBlockedHit로 흉내 낸다(공격 어빌리티는 기본 객체). 위치·컷 종료는 고정 값이다.
 	TOptional<bool> ExerciseCoreBreak(AknightRaidGameMode& Mode, AknightMonsterCharacterBase& Boss, UknightGameplayAbility_JanyeolCoreOverload* Ability,
 		int32 Round, bool bFinal)
@@ -650,8 +650,8 @@ struct FFinalUltimateEntryCheck
 				Check(false, TEXT("Janyeol ultimate ability ended before execution"));
 				return Finish();
 			}
-			// 1~3회차는 노심 노출 중 강한 공격 → 찌르기 컷. 3회차 컷이 끝나면 잔열이 쓰러지고(Down),
-			// 다운 자세(Loop)가 되면 쓰러진 노심에 강한 공격 → 처형(4페이즈).
+			// 1~3회차는 노심 노출 중 강한 공격 → 찌르기 컷. 3회차 컷이 끝나면 잔열이 서서 헐떡이고(Down),
+			// 처형 준비가 되면 다른 보스와 같이 F → 처형(4페이즈).
 			const bool bDownPhase = Ability->Stage == EknightCoreOverloadStage::Down;
 			if (InputStep == 0)
 			{
@@ -681,7 +681,9 @@ struct FFinalUltimateEntryCheck
 				}
 			}
 			const bool bFinal = bTestingDownedCore;
-			const auto InputResult = ExerciseCoreBreak(*Mode, *Boss, Ability, Round, bFinal);
+			const auto InputResult = bFinal
+				? ExerciseInput(*Mode, *Boss, Round, EknightUltimateInteraction::Execution, EknightUltimateInteraction::Execution, false, false)
+				: ExerciseCoreBreak(*Mode, *Boss, Ability, Round, false);
 			if (!InputResult.IsSet()) return true;
 			if (!InputResult.GetValue()) return Finish();
 			if (!bFinal)
@@ -706,14 +708,12 @@ struct FFinalUltimateEntryCheck
 				if (Mode->GetAvailableUltimateInteraction(Player) != EknightUltimateInteraction::Execution) return true;
 				Check(Mode->GetUltimateRound() == 1, TEXT("the actual pattern completes, reaches the real down loop and opens execution"));
 			}
-			// 잔열 3회차는 노심 타격으로 처형이 이미 요청됐다(능력은 끝남). 남은 확인만 같은 단계로 잇는다.
-			const auto InputResult = bDown
-				? ExerciseInput(*Mode, *Boss, 1, EknightUltimateInteraction::Execution, EknightUltimateInteraction::Execution,
-					DownQuest == TEXT("Quest_Heukgwan_Hard"), false)
-				: ExerciseCoreBreak(*Mode, *Boss, nullptr, 3, true);
+			// 잔열은 4페이즈에서 F로 처형이 이미 요청됐다. 남은 확인만 같은 입력 단계로 잇는다.
+			const auto InputResult = ExerciseInput(*Mode, *Boss, bDown ? 1 : 3, EknightUltimateInteraction::Execution, EknightUltimateInteraction::Execution,
+				bDown && DownQuest == TEXT("Quest_Heukgwan_Hard"), false);
 			if (!InputResult.IsSet()) return true;
 			if (!InputResult.GetValue()) return Finish();
-			if (!bDown) Check(Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing, TEXT("a strong strike on the downed core enters execution"));
+			if (!bDown) Check(Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing, TEXT("pressing F on the exhausted Janyeol enters execution"));
 			Check(IsHardUnsettled(*Raid, *Saves->GetSaveGame()), TEXT("execution request alone has no result or reward"));
 			RawAtExecution = State->GetElapsedRaidTime();
 			Step = 9;

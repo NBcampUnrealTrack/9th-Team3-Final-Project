@@ -20,6 +20,15 @@ public:
 	/** 켜면 이 화상으로는 체력이 1 아래로 내려가지 않는다(죽지 않음, UknightCoreAttributeSet). 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Burn")
 	bool bNonLethal = false;
+
+	/**
+	 * 켜면 남은 체력 비율이 낮을수록 이 화상 피해를 줄인다: 피해 x Lerp(MinHealthScale, 1, 남은 체력/최대 체력).
+	 * 예) MinHealthScale 0.2면 체력이 가득일 때 1배, 절반이면 0.6배, 거의 없으면 0.2배(UknightCoreAttributeSet). 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Burn")
+	bool bScaleByRemainingHealth = false;
+	UPROPERTY(EditDefaultsOnly, Category="Burn", meta=(ClampMin=0, ClampMax=1, EditCondition="bScaleByRemainingHealth"))
+	float MinHealthScale = 0.2f;
 };
 
 /**
@@ -38,7 +47,7 @@ public:
 
 /**
  * 잔열 노심 폭주 화염지대 화상: 노심 화상보다 조금 약하고(0.5초마다 0.5, 머무는 동안 초당 약 1.0) 죽이지는 않는다(체력 1에서 멈춤).
- * 화염지대에 오래 머물러 패턴을 보다 죽지 않게. 값은 블루프린트 하위 클래스에서 조정한다.
+ * 남은 체력이 적을수록 약해진다(체력 절반이면 0.6배, 거의 없으면 0.2배). 화염지대에 오래 머물러 패턴을 보다 죽지 않게. 값은 블루프린트 하위 클래스에서 조정한다.
  */
 UCLASS()
 class KNIGHT_API UknightGameplayEffect_CoreZoneBurn : public UknightGameplayEffect_CoreHeatBurn
