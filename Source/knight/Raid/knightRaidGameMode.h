@@ -107,6 +107,14 @@ public:
 
 	bool TryRequestUltimateInteraction(APawn* Player);
 
+	/**
+	 * 잔열 노심 폭주: 노심을 강하게 친 공격(능력이 판정)으로 찌르기 컷(1·2회차) 또는 처형(3회차)을 요청한다.
+	 * 잔열은 F 상호작용이 없고 이 경로로만 넘어간다. 거리·단계·회차 조건은 능력의 CanStabCore가 그대로 본다.
+	 */
+	bool TryRequestCoreBreak(APawn* Player);
+	/** 처형을 열 수 있는 다운 자세(Loop)에 들어갔는지. */
+	bool IsUltimateDownReady() const { return bUltimateDownReady; }
+
 	/** A down animation can notify when the held floor pose becomes safe to approach. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Raid|Final Ultimate")
 	bool NotifyUltimateDownReady(AknightMonsterCharacterBase* Boss, int32 Round);
@@ -189,6 +197,8 @@ private:
 	bool bRaidResultCommitted = false;
 	FTimerHandle UltimateDownPoseTimer;
 	bool IsCurrentUltimateBoss(const AknightMonsterCharacterBase* Boss) const;
+	/** 확인을 마친 상호작용(찌르기·처형) 요청을 보낸다. F 상호작용과 노심 타격이 함께 쓴다. */
+	bool RequestUltimateInteraction(APawn* Player, EknightUltimateInteraction Available, bool bCoreStabCutEveryRound = false);
 	UFUNCTION()
 	void HandleUltimatePhaseChanged(AknightMonsterCharacterBase* Boss, EknightFinalUltimatePhase Phase, int32 Round);
 	void ClearUltimateTracking();

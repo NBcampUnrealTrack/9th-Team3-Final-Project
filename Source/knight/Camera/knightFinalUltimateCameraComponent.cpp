@@ -176,16 +176,20 @@ UknightFinalUltimateCameraComponent::UknightFinalUltimateCameraComponent()
 	// 발동은 흑관과 주변 결정이 함께 보이는 넓은 컷, 기둥이 솟을 때 짧게 흔들고, 패링 성공 때 흑관 쪽으로 시선을 끈다.
 	// 폭발 직전 크게 넓히고, 붕괴는 무너지는 흑관을 잡는 2초 컷.
 	Heukgwan.Intro = MakeShot(30.f, 2.2f, 0.55f, -0.15f, 64.f, 0.6f, 0.08f);
-	Heukgwan.IntroSeconds = 1.4f;
-	Heukgwan.ColorGrade = MakeColorGrade(FLinearColor(0.92f, 0.94f, 1.06f), FLinearColor(0.94f, 0.96f, 1.08f), 0.82f, 1.14f, 0.62f, 0.90f, 0.55f);
+	// 포효(1.4초 지점부터 1.2배)가 날개를 펴고 우는 순간까지 이어지게 둔다.
+	Heukgwan.IntroSeconds = 2.6f;
+	// 배경은 어둡고 차갑게 눌러 보라 공격과 흑관의 빛만 떠오르게 한다. 진행할수록 짙어진다(HandleCollapseStage).
+	Heukgwan.ColorGrade = MakeColorGrade(FLinearColor(0.80f, 0.82f, 0.95f), FLinearColor(0.60f, 0.61f, 0.78f), 0.70f, 1.20f, 0.85f, 0.90f, 0.70f);
 	Heukgwan.Base = MakeBeat(300.f, 5.f);
 	Heukgwan.Stages.Add(TEXT("Absorb"), MakeBeat(350.f, 6.f));
 	Heukgwan.Stages.Add(TEXT("PillarWarning"), MakeBeat(300.f, 5.f, 0.f, 0.f, 0.f, true));
 	Heukgwan.Stages.Add(TEXT("Rise"), MakeBeat(300.f, 5.f, 0.f, 0.f, 0.35f, true));
-	for (const TCHAR* const Stage : { TEXT("BlinkWarning"), TEXT("BreathReady"), TEXT("Sweep") })
+	for (const TCHAR* const Stage : { TEXT("BlinkWarning"), TEXT("BreathReady") })
 	{
 		Heukgwan.Stages.Add(Stage, MakeBeat(350.f, 6.f, 0.f, 0.f, 0.f, true));
 	}
+	// 불을 뿜는 순간 크게 한 번 흔든다. 쓸기 동안의 울림은 어빌리티가 불과 플레이어 거리에 맞춰 이어 준다.
+	Heukgwan.Stages.Add(TEXT("Sweep"), MakeBeat(350.f, 6.f, 0.f, 0.f, 1.f, true));
 	for (const TCHAR* const Stage : { TEXT("SpearWarning"), TEXT("Spear") })
 	{
 		Heukgwan.Stages.Add(Stage, MakeBeat(300.f, 5.f, 0.f, 0.f, 0.f, true));
@@ -199,7 +203,14 @@ UknightFinalUltimateCameraComponent::UknightFinalUltimateCameraComponent()
 	}
 	Heukgwan.Stages.Add(TEXT("Stagger"), MakeBeat(300.f, 5.f, 0.f, 0.2f));
 	Heukgwan.Stages.Add(TEXT("BlastWarning"), MakeBeat(550.f, 10.f, 0.f, 0.f, 0.f, true));
-	Heukgwan.Stages.Add(TEXT("Blast"), MakeBeat(550.f, 10.f, 0.f, 0.f, 1.f, true));
+	Heukgwan.Stages.Add(TEXT("Overload"), MakeBeat(500.f, 9.f, 0.f, 0.f, 0.f, true));
+	{
+		// 대폭발 순간 0.2초 느려져 섬광과 충격파를 보여 준다.
+		FknightFinalUltimateCameraBeat Blast = MakeBeat(550.f, 10.f, 0.f, 0.f, 1.6f, true);
+		Blast.SlowMotionDilation = 0.35f;
+		Blast.SlowMotionSeconds = 0.2f;
+		Heukgwan.Stages.Add(TEXT("Blast"), Blast);
+	}
 	{
 		FknightFinalUltimateCameraBeat Collapse = MakeBeat(300.f, 5.f);
 		Collapse.ShotSeconds = 2.f;
@@ -536,6 +547,18 @@ void UknightFinalUltimateCameraComponent::HandleCollapseStage(EknightCrystalColl
 	if (bPatternActive && Stage != EknightCrystalCollapseStage::Inactive)
 	{
 		ApplyBeat(StageName(Stage));
+		if (Profile)
+		{
+			// 결정 붕괴는 세 번에 걸쳐 짙어진다: 1막, 압박 2회차부터, 3막(과부하·대폭발). 붕괴하면 걷히기 시작한다.
+			const auto* Collapse = Cast<UknightGameplayAbility_HeukgwanCrystalCollapse>(UltimateAbility.Get());
+			const bool bFinale = Stage == EknightCrystalCollapseStage::Overload || Stage == EknightCrystalCollapseStage::BlastWarning
+				|| Stage == EknightCrystalCollapseStage::Blast;
+			const float Weight = Stage == EknightCrystalCollapseStage::Collapse ? Profile->ColorGrade.ActiveWeight * .3f
+				: bFinale ? 1.f
+				: Collapse && Collapse->SweepNumber >= 3 ? .85f
+				: Profile->ColorGrade.ActiveWeight;
+			ApplyColorGrade(Profile->ColorGrade, Weight);
+		}
 	}
 }
 

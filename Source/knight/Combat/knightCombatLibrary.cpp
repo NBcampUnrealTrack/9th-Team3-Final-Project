@@ -440,6 +440,11 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	{
 		if (Feedback) Feedback->ResolvePredictedMeleeContact(Target, false, SourceAbility);
 		DrawMeleeHitDebug(Attacker, InHit, Hit, EknightHitOutcome::Evaded, false, 0.f);
+		// 무적 중에도 '어디에 무엇으로 맞았는지'는 알린다(잔열 노심 폭주의 노심 타격 판정).
+		if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Target))
+		{
+			Monster->OnHitWhileInvulnerable.Broadcast(Attacker, Hit, SourceAbility);
+		}
 		return EknightHitOutcome::Evaded;
 	}
 

@@ -1,37 +1,48 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_JanyeolCoreOverload.h"
 
+#include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_Burn.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_Damage.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Combat/knightCombatLibrary.h"
+#include "Components/AudioComponent.h"
+#include "Components/BoxComponent.h"
 #include "Components/DecalComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "DrawDebugHelpers.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "EngineUtils.h"
+#include "Engine/BlockingVolume.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Kismet/KismetMaterialLibrary.h"
+#include "Materials/MaterialParameterCollection.h"
+#include "Sound/SoundAttenuation.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Monster/knightMonsterCharacterBase.h"
-#include "Monster/knightMonsterDebug.h"
-#include "Monster/knightMonsterGroundFire.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "Raid/knightRaidGameMode.h"
 #include "Sound/SoundBase.h"
 #include "NavigationSystem.h"
+#include "System/knightGameplayTags.h"
 #include "TimerManager.h"
 #include "knight.h"
 
 namespace
 {
-	constexpr float RingReach = 4000.f;
-	constexpr float RingWarning = 0.7f;
-
 	bool FindFloor(AknightMonsterCharacterBase& Boss, const FVector& At, FVector& Out)
 	{
 		// Start near the navigable surface so overhead arena geometry cannot mask the floor.
@@ -49,6 +60,221 @@ namespace
 		Out = Hit.ImpactPoint;
 		return true;
 	}
+
+	/**
+	 * 위에서 아래로 바닥을 찾는다. 투명벽(BlockingVolume·InvisibleWall 프로필)은 건너뛴다(불길이 투명벽을 타고 올라가지 않게).
+	 * 찾으면 Out에 맞은 높이.
+	 */
+	bool TraceFloorZ(const UWorld& World, const FVector& From, const FVector& To, const FCollisionQueryParams& Params, float& Out)
+	{
+		TArray<FHitResult> Hits;
+		World.LineTraceMultiByObjectType(Hits, From, To, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+		for (const FHitResult& Hit : Hits)
+		{
+			const UPrimitiveComponent* const Component = Hit.GetComponent();
+			const FName Profile = Component ? Component->GetCollisionProfileName() : NAME_None;
+			if (Hit.GetActor() && Hit.GetActor()->IsA<ABlockingVolume>()) continue;
+			if (Profile == TEXT("InvisibleWall") || Profile == TEXT("InvisibleWallDynamic")) continue;
+			Out = Hit.ImpactPoint.Z;
+			return true;
+		}
+		return false;
+	}
+
+	/** 불 자리 바위·발판 방향: 땅 평면(Normal)에 눕히고 그 위에서 Yaw만큼 돌린다. */
+	FQuat VentTilt(const FVector& Normal, float Yaw)
+	{
+		return FRotationMatrix::MakeFromZX(Normal, FRotator(0.f, Yaw, 0.f).Vector()).ToQuat();
+	}
+
+	/** 반복 이펙트를 한 번 띄우고 Seconds 뒤 끈다(잔열 나이아가라는 모두 반복이라 직접 꺼야 한다). */
+	UNiagaraComponent* SpawnBriefly(UWorld& World, UNiagaraSystem* Effect, const FVector& Location, float Seconds, float Scale = 1.f)
+	{
+		UNiagaraComponent* const Component = Effect ? UNiagaraFunctionLibrary::SpawnSystemAtLocation(&World, Effect, Location, FRotator::ZeroRotator,
+			FVector(Scale), true, true, ENCPoolMethod::None) : nullptr;
+		if (Component)
+		{
+			FTimerHandle Handle;
+			World.GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(Component, [Component]() { Component->Deactivate(); }), Seconds, false);
+		}
+		return Component;
+	}
+
+	/** 고리 재질 데칼 하나(바닥을 내려다봄). 원의 반지름·띠 두께는 재질 파라미터로 정한다. */
+	UDecalComponent* SpawnRingDecal(UWorld& World, UMaterialInterface* Material, const FVector& Location, float Extent, UMaterialInstanceDynamic*& OutMaterial)
+	{
+		UDecalComponent* const Decal = Material
+			? UGameplayStatics::SpawnDecalAtLocation(&World, Material, FVector(500.f, Extent, Extent), Location, FRotator(-90.f, 0.f, 0.f), 0.f)
+			: nullptr;
+		OutMaterial = Decal ? Decal->CreateDynamicMaterialInstance() : nullptr;
+		return Decal;
+	}
+
+	void SetRingParams(UMaterialInstanceDynamic& Material, const FVector& Center, float Radius, float HalfWidth, const FLinearColor& Color,
+		float Intensity, float Opacity)
+	{
+		Material.SetVectorParameterValue(TEXT("Center"), FLinearColor(Center));
+		Material.SetScalarParameterValue(TEXT("RingRadius"), Radius);
+		Material.SetScalarParameterValue(TEXT("HalfWidth"), HalfWidth);
+		Material.SetScalarParameterValue(TEXT("GapHalfAngle"), 0.f);
+		Material.SetVectorParameterValue(TEXT("Color"), Color);
+		Material.SetScalarParameterValue(TEXT("Intensity"), Intensity);
+		Material.SetScalarParameterValue(TEXT("Opacity"), Opacity);
+	}
+
+	/** 불벽 고리 조각 수: 파동(반지름 최대 40m), 화염지대 경계(최대 28m). */
+	constexpr int32 WaveWallSegments = 96;
+	constexpr int32 CookEdgeSegments = 96;
+	/** 고르지 않은 바닥에서 떠 보이지 않게 조각마다 아래로 묻는 깊이(cm). 재질의 Bury 파라미터와 같다. */
+	constexpr float FireWallBury = 100.f;
+	/** 불벽 겹 수와 겹 사이(cm). 위쪽이 안으로 꺾이는 띠 재질에서는 두 겹이 나란한 줄 두 개로 보여 한 겹만 세운다. */
+	constexpr int32 FireWallLayers = 1;
+	constexpr float FireWallLayerGap = 45.f;
+
+	/** 고리 조각을 세울 바닥 높이(위아래로 넓게 찾는다. 사발처럼 가장자리가 높은 경기장 대비). 못 찾으면 기준 높이. */
+	float RingGroundZ(const UWorld& World, const FVector& At, float ReferenceZ, const AActor* Ignore)
+	{
+		float Z = ReferenceZ;
+		TraceFloorZ(World, FVector(At.X, At.Y, ReferenceZ + 1500.f), FVector(At.X, At.Y, ReferenceZ - 1500.f),
+			FCollisionQueryParams(SCENE_QUERY_STAT(CoreOverloadRing), false, Ignore), Z);
+		return Z;
+	}
+
+	/** 플레이어 발이 그 자리 바닥에서 떠 있는 높이(cm). 바닥을 못 찾으면 0. */
+	float FeetAboveGround(const UWorld& World, const APawn& Player, const AActor* Ignore)
+	{
+		const FVector Feet = Player.GetActorLocation() - FVector(0.f, 0.f, Player.GetSimpleCollisionHalfHeight());
+		FHitResult Hit;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(CoreOverloadFeet), false, Ignore);
+		Params.AddIgnoredActor(&Player);
+		float Z = Feet.Z;
+		return TraceFloorZ(World, Feet + FVector(0.f, 0.f, 50.f), Feet - FVector(0.f, 0.f, 3000.f), Params, Z) ? Feet.Z - Z : 0.f;
+	}
+
+	/**
+	 * 바닥 원 둘레에 세우는 불벽 고리: 세운 판(100x100, 기본 SM_Janyeol_FireWallStrip)을 Segments개 인스턴스로 이어 붙인다.
+	 * 재질(M_Janyeol_CoreFireWall)은 인스턴스 커스텀 데이터 0번(그 조각의 바닥 높이)으로 불꽃 높이를 재므로 조각마다 바닥 높이가 달라도 된다.
+	 * SetFireWallShape로 맞춘다.
+	 */
+	UInstancedStaticMeshComponent* SpawnFireWall(AActor& Owner, UObject& MaterialOuter, UStaticMesh* Mesh, UMaterialInterface* Material, int32 Segments,
+		UMaterialInstanceDynamic*& OutMaterial)
+	{
+		OutMaterial = nullptr;
+		if (!Mesh || !Material || Segments <= 0)
+		{
+			return nullptr;
+		}
+		UInstancedStaticMeshComponent* const Wall = NewObject<UInstancedStaticMeshComponent>(&Owner);
+		Wall->SetStaticMesh(Mesh);
+		Wall->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Wall->SetCastShadow(false);
+		Wall->SetUsingAbsoluteLocation(true);
+		Wall->SetUsingAbsoluteRotation(true);
+		Wall->SetUsingAbsoluteScale(true);
+		Wall->SetWorldTransform(FTransform::Identity);
+		// 인스턴스마다 0번 = 그 조각의 바닥 높이(Center 기준 cm, 재질이 불꽃 높이를 잰다), 1번 = 겹 번호(불꽃 무늬를 어긋나게).
+		Wall->NumCustomDataFloats = 2;
+		Wall->RegisterComponent();
+		TArray<FTransform> Initial;
+		Initial.Init(FTransform(FQuat::Identity, Owner.GetActorLocation(), FVector(0.01f)), Segments * FireWallLayers);
+		Wall->AddInstances(Initial, false, true);
+		OutMaterial = UMaterialInstanceDynamic::Create(Material, &MaterialOuter);
+		Wall->SetMaterial(0, OutMaterial);
+		OutMaterial->SetScalarParameterValue(TEXT("Bury"), FireWallBury);
+		return Wall;
+	}
+
+	/** 고리 조각을 Center 둘레 반지름 Radius에, 각자 그 자리 바닥에서 Height(cm) 높이로 세운다. */
+	void SetFireWallShape(UInstancedStaticMeshComponent& Wall, UMaterialInstanceDynamic* Material, const FVector& Center, float Radius, float Height)
+	{
+		const UWorld* const World = Wall.GetWorld();
+		const int32 Count = Wall.GetInstanceCount() / FireWallLayers;
+		if (!World || Count <= 0)
+		{
+			return;
+		}
+		Radius = FMath::Max(Radius, 1.f);
+		const float Total = FMath::Max(Height, 1.f) + FireWallBury;
+		// 조각마다 바닥을 찾고, 이웃 조각들과 평균을 내 계단처럼 어긋나지 않게 한다(어긋나면 조각 경계가 세로줄로 보인다).
+		// 바닥은 GroundSampleStep 조각마다 한 번만 찾고 사이는 잇는다(파동은 매 프레임 다시 세우므로 찾는 횟수를 줄인다).
+		constexpr int32 GroundSampleStep = 3;
+		const int32 Samples = FMath::Max(1, Count / GroundSampleStep);
+		TArray<float> SampleZ;
+		SampleZ.SetNum(Samples);
+		for (int32 Sample = 0; Sample < Samples; ++Sample)
+		{
+			const float Angle = 2.f * PI * (float(Sample * GroundSampleStep) + 0.5f) / float(Count);
+			SampleZ[Sample] = RingGroundZ(*World, Center + FVector(FMath::Cos(Angle), FMath::Sin(Angle), 0.f) * Radius, Center.Z, Wall.GetOwner());
+		}
+		TArray<float> Grounds;
+		Grounds.SetNum(Count);
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			const float At = float(Index) / float(GroundSampleStep);
+			const int32 A = FMath::FloorToInt(At) % Samples;
+			Grounds[Index] = FMath::Lerp(SampleZ[A], SampleZ[(A + 1) % Samples], At - FMath::FloorToFloat(At));
+		}
+		constexpr int32 SmoothSpan = 2;
+		TArray<FTransform> Transforms;
+		Transforms.Reserve(Count * FireWallLayers);
+		for (int32 Layer = 0; Layer < FireWallLayers; ++Layer)
+		{
+			// 안쪽 겹일수록 조금 작은 원에(반지름이 작으면 안쪽 겹은 생략하듯 아주 작게).
+			const float LayerRadius = FMath::Max(Radius - FireWallLayerGap * float(Layer), 1.f);
+			const float LayerChord = 2.f * LayerRadius * FMath::Sin(PI / float(Count));
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				const float Angle = 2.f * PI * (float(Index) + 0.5f) / float(Count);
+				const FVector Radial(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
+				const FVector Tangent(-Radial.Y, Radial.X, 0.f);
+				// 조각은 현(이웃 두 꼭짓점을 잇는 선)의 가운데에 현 길이 그대로 세운다. 겹치면 겹친 곳이 밝은 세로줄로 보인다.
+				FVector Point = Center + Radial * (LayerRadius * FMath::Cos(PI / float(Count)));
+				float Ground = 0.f;
+				for (int32 Offset = -SmoothSpan; Offset <= SmoothSpan; ++Offset)
+				{
+					Ground += Grounds[(Index + Offset + Count) % Count];
+				}
+				Ground /= float(2 * SmoothSpan + 1);
+				const int32 Instance = Layer * Count + Index;
+				Wall.SetCustomDataValue(Instance, 0, Ground - Center.Z, false);
+				Wall.SetCustomDataValue(Instance, 1, float(Layer), false);
+				Point.Z = Ground - FireWallBury + Total * 0.5f;
+				// 평면 로컬 X = 둘레 방향, 로컬 Y = 위, 로컬 Z(법선) = 바깥.
+				const FQuat Rotation = FRotationMatrix::MakeFromXY(Tangent, FVector::UpVector).ToQuat();
+				Transforms.Add(FTransform(Rotation, Point, FVector(LayerChord / 100.f, Total / 100.f, 1.f)));
+			}
+		}
+		Wall.BatchUpdateInstancesTransforms(0, Transforms, true, true, true);
+		if (Material)
+		{
+			Material->SetVectorParameterValue(TEXT("Center"), FLinearColor(Center));
+			Material->SetScalarParameterValue(TEXT("RingRadius"), Radius);
+			Material->SetScalarParameterValue(TEXT("Height"), FMath::Max(Height, 1.f));
+		}
+	}
+
+	APawn* FirstPlayer(const UWorld& World)
+	{
+		const APlayerController* const PC = World.GetFirstPlayerController();
+		return PC ? PC->GetPawn() : nullptr;
+	}
+
+	void ApplyEffectTo(UAbilitySystemComponent& Source, AActor& Target, TSubclassOf<UGameplayEffect> Effect)
+	{
+		UAbilitySystemComponent* const TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(&Target);
+		if (!Effect || !TargetASC || TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead)
+			|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable))
+		{
+			return;
+		}
+		FGameplayEffectContextHandle Context = Source.MakeEffectContext();
+		Context.AddInstigator(Source.GetAvatarActor(), Source.GetAvatarActor());
+		const FGameplayEffectSpecHandle Spec = Source.MakeOutgoingSpec(Effect, 1.f, Context);
+		if (Spec.IsValid())
+		{
+			Source.ApplyGameplayEffectSpecToTarget(*Spec.Data.Get(), TargetASC);
+		}
+	}
 }
 
 UknightGameplayAbility_JanyeolCoreOverload::UknightGameplayAbility_JanyeolCoreOverload(const FObjectInitializer& Initializer)
@@ -61,10 +287,58 @@ UknightGameplayAbility_JanyeolCoreOverload::UknightGameplayAbility_JanyeolCoreOv
 	Trigger.TriggerSource = EGameplayAbilityTriggerSource::GameplayEvent;
 	AbilityTriggers.Add(Trigger);
 	BodyDropMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Montages/AM_Janyeol_BodyDrop.AM_Janyeol_BodyDrop"));
-	BreathMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Montages/AM_Janyeol_Breath.AM_Janyeol_Breath"));
-	PushMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Montages/AM_Janyeol_Hit.AM_Janyeol_Hit"));
-	ScorchMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_BreathScorch.M_Janyeol_BreathScorch"));
-	// 연출: 고리는 판정 값을 그대로 받는 데칼, 예고는 잔열 바닥 불 공격(GA_Janyeol_GroundFire)의 경고 세트를 쓴다.
+	RoarMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Montages/AM_Janyeol_Roar.AM_Janyeol_Roar"));
+	RoarSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_Roar_Enrage.S_Janyeol_Roar_Enrage"));
+	HurtMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Montages/AM_Janyeol_Hit.AM_Janyeol_Hit"));
+	ExhaustedAnim = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Animations/V2/AN_Janyeol_V2_015_idle.AN_Janyeol_V2_015_idle"));
+	ExhaustedSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_Down_GroggyBreath.S_Janyeol_Down_GroggyBreath"));
+
+	// 노심 타격: 약공격 4타, 대쉬 찌르기, 차지 해방(풀차지만), 무기 스킬.
+	// 부위 태그(CoreBreakParts·CoreLockPart)는 태그 목록이 다 읽히기 전이라 여기서 못 만든다. 비어 있으면 시작할 때 채운다(ActivateAbility).
+	DeflectCue = knightGameplayTags::GameplayCue_Guard;
+	CoreBreakAbilities = {
+		TSoftClassPtr<UGameplayAbility>(FSoftObjectPath(TEXT("/Game/Knight/Abilities/GA_Knight_Attack_4.GA_Knight_Attack_4_C"))),
+		TSoftClassPtr<UGameplayAbility>(FSoftObjectPath(TEXT("/Game/Knight/Abilities/GA_Knight_RunAttack.GA_Knight_RunAttack_C"))),
+		TSoftClassPtr<UGameplayAbility>(FSoftObjectPath(TEXT("/Game/Knight/Abilities/GA_Knight_HeavyAttack.GA_Knight_HeavyAttack_C"))),
+	};
+
+	// 화염지대 반지름: 1회차 몸 주변 7.5m, 2회차 17m, 3회차 30.5m(밀려난 거리 실측 약 27m보다 바깥, 착지하면 이미 지대 안).
+	CookRadiusByRound = { 750.f, 1900.f, 3450.f };
+	CookBurnEffect = UknightGameplayEffect_CoreZoneBurn::StaticClass();
+	CookMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_CoreCrackZone.M_Janyeol_CoreCrackZone"));
+	CookOverlayMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_CoreLavaFlow.M_Janyeol_CoreLavaFlow"));
+	CookHeatEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_GroundFireHeat.NS_Janyeol_GroundFireHeat"));
+	CookIgniteEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_GroundFireEruption.NS_Janyeol_GroundFireEruption"));
+
+	// 불 뿜는 자리: 새로 넓어진 띠에 0 → 4 → 6개, 닿으면 브레스 화상.
+	VentCountByRound = { 0, 7, 10 };
+	VentBurnEffect = UknightGameplayEffect_Burn::StaticClass();
+	VentWarnEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_GroundFireWarning.NS_Janyeol_GroundFireWarning"));
+	VentCrackMesh = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Meshes/SM_Janyeol_VentCrack.SM_Janyeol_VentCrack"));
+	VentCrackMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_VentCrack.M_Janyeol_VentCrack"));
+	VentFireEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_CorePillarLoop.NS_Janyeol_CorePillarLoop"));
+	VentViewFadeCollection = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/MPC_Janyeol_CoreOverload.MPC_Janyeol_CoreOverload"));
+	VentStartSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_GroundFire_Eruption.S_Janyeol_GroundFire_Eruption"));
+	VentFireLoopSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_Breath_Fire_Loop.S_Janyeol_Breath_Fire_Loop"));
+	GroundBreakSound = FSoftObjectPath(TEXT("/Game/External/__AoeVFX/_GenericSource/SFX/sfx_Hit_hammer_Cue_LavaRock.sfx_Hit_hammer_Cue_LavaRock"));
+	GroundBreakAttenuation = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Shared/Audio/ATT_Monster_Voice.ATT_Monster_Voice"));
+
+	// 파동: 처음이 가장 빠르다. 시작 간격 1.8 → 1.6 → 1.4초에서 1초마다 0.06초씩 늘어 최대 3.0 → 2.6 → 2.2초(±25%, 최소 1.4초).
+	// 처음 속도 1250 → 1450 → 1650(멀리 갈수록 절반까지 느려짐), 틈 1·2·3개 비율 5:3.5:1.5(하나는 플레이어 쪽 120° 안).
+	WaveIntervalByRound = { 1.8f, 1.6f, 1.4f };
+	WaveIntervalMaxByRound = { 3.f, 2.6f, 2.2f };
+	WaveSpeedByRound = { 1875.f, 2175.f, 2475.f };
+	WaveGapCountWeights = { 0.5f, 0.35f, 0.15f };
+	WaveBurnEffect = UknightGameplayEffect_CoreHeatBurn::StaticClass();
+	WaveMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_CoreWave.M_Janyeol_CoreWave"));
+	WaveWallMesh = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Meshes/SM_Janyeol_FireWallStrip.SM_Janyeol_FireWallStrip"));
+	WaveWallMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_CoreFireWallBand.M_Janyeol_CoreFireWallBand"));
+	WaveSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_GroundFire_Rumble.S_Janyeol_GroundFire_Rumble"));
+
+	// 밀어내기 불 반구.
+	DomeMesh = FSoftObjectPath(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	DomeMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_CoreDome.M_Janyeol_CoreDome"));
+
 	CoreGlowEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_BreathCharge.NS_Janyeol_BreathCharge"));
 	CorePulseSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_GroundFire_Beat.S_Janyeol_GroundFire_Beat"));
 	CoreBurstEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_GroundFireEruption.NS_Janyeol_GroundFireEruption"));
@@ -78,19 +352,14 @@ UknightGameplayAbility_JanyeolCoreOverload::UknightGameplayAbility_JanyeolCoreOv
 	ArmorShedEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Shared/VFX/NS_Janyeol_HitScale.NS_Janyeol_HitScale"));
 	ArmorShedSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/SC_Janyeol_Part_Break.SC_Janyeol_Part_Break"));
 	CoolSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_Death_FireOut.S_Janyeol_Death_FireOut"));
-	StripFireEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_BreathGround.NS_Janyeol_BreathGround"));
 	RingMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_CoreRing.M_Janyeol_CoreRing"));
-	RingFlameEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_GroundFireBurst.NS_Janyeol_GroundFireBurst"));
-	RingWarningEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_GroundFireWarningBeat.NS_Janyeol_GroundFireWarningBeat"));
-	RingWarningSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_GroundFire_Beat.S_Janyeol_GroundFire_Beat"));
-	FireWarningDecal = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_GroundFireCrack.M_Janyeol_GroundFireCrack"));
-	FireWarningEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_GroundFireWarning.NS_Janyeol_GroundFireWarning"));
-	FireWarningSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_GroundFire_Rumble.S_Janyeol_GroundFire_Rumble"));
 }
 
 bool UknightGameplayAbility_JanyeolCoreOverload::CanContinue() const
 {
-	return Boss.IsValid() && Boss->CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Active);
+	// 패턴 중(Active), 또는 3회차 뒤 쓰러져 처형을 기다리는 동안(Down 단계 + ExecutionReady).
+	return Boss.IsValid() && (Boss->CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Active)
+		|| (Stage == EknightCoreOverloadStage::Down && Boss->CanAdvanceFinalUltimate(EknightFinalUltimatePhase::ExecutionReady)));
 }
 
 void UknightGameplayAbility_JanyeolCoreOverload::ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -121,8 +390,37 @@ void UknightGameplayAbility_JanyeolCoreOverload::ActivateAbility(FGameplayAbilit
 		return;
 	}
 	Round = 0;
+	PatternTime = 0.f;
+	bHasLastPlayerLocation = false;
+	// 기본 부위: 에너지 핵(노심 노출 중 가슴 뼈)·몸통·양 앞다리, 락온은 에너지 핵.
+	if (CoreBreakParts.IsEmpty())
+	{
+		for (const TCHAR* const Part : { TEXT("Monster.Part.Janyeol.Core"), TEXT("Monster.Part.Janyeol.Body"), TEXT("Monster.Part.Janyeol.ForelegL"),
+			TEXT("Monster.Part.Janyeol.ForelegR") })
+		{
+			CoreBreakParts.AddTag(FGameplayTag::RequestGameplayTag(Part, false));
+		}
+	}
+	if (!CoreLockPart.IsValid())
+	{
+		CoreLockPart = FGameplayTag::RequestGameplayTag(TEXT("Monster.Part.Janyeol.Core"), false);
+		if (!CoreLockPart.IsValid())
+		{
+			CoreLockPart = FGameplayTag::RequestGameplayTag(TEXT("Monster.Part.Janyeol.Body"), false);
+		}
+	}
+	// 에너지 핵 지점: 가슴 뼈에서 배 쪽으로 CoreDrop만큼(메시 배율을 나눠 로컬 단위로).
+	if (USkeletalMeshComponent* const Mesh = Boss->GetMesh(); Mesh && !IsValid(CorePoint))
+	{
+		CorePoint = NewObject<USceneComponent>(Boss.Get(), TEXT("EnergyCorePoint"));
+		CorePoint->SetupAttachment(Mesh, CoreBone);
+		CorePoint->SetRelativeLocation(FVector(0.f, 0.f, CoreDrop / FMath::Max(Mesh->GetComponentScale().Z, 0.01f)));
+		CorePoint->RegisterComponent();
+	}
 	RemoveHeat();
 	Boss->OnFinalUltimateChanged.AddUniqueDynamic(this, &ThisClass::HandleFinalUltimateChanged);
+	// 무적 중 막힌 타격으로 노심 타격을 가려낸다.
+	BlockedHitHandle = Boss->OnHitWhileInvulnerable.AddUObject(this, &ThisClass::HandleBlockedHit);
 	LastTick = GetWorld()->GetTimeSeconds();
 	GetWorld()->GetTimerManager().SetTimer(Clock, this, &ThisClass::Step, 1.f / 60.f, true);
 	StartRound();
@@ -132,33 +430,28 @@ void UknightGameplayAbility_JanyeolCoreOverload::SetStage(EknightCoreOverloadSta
 {
 	Stage = NewStage;
 	StageTime = 0.f;
-	// 고리 예고: 고리가 나가기 직전 잔열 발밑에서 박동(빛·불티)과 소리. 고리가 나가면 끈다.
-	if (IsValid(RingWarningComponent))
+	bCoreBreakPending = false;
+	bPushLaunched = NewStage == EknightCoreOverloadStage::Roar;
+	if (NewStage != EknightCoreOverloadStage::CoreExposed)
 	{
-		RingWarningComponent->Deactivate();
-		RingWarningComponent = nullptr;
+		FadeOutWaves();
 	}
-	if (NewStage == EknightCoreOverloadStage::RingWarning && GetWorld())
+	else
 	{
-		if (UNiagaraSystem* const Effect = RingWarningEffect.LoadSynchronous())
-		{
-			RingWarningComponent = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect, Center, FRotator::ZeroRotator,
-				FVector::OneVector, false, true, ENCPoolMethod::None);
-			if (RingWarningComponent)
-			{
-				RingWarningComponent->SetAutoDestroy(true);
-			}
-		}
-		if (USoundBase* const Sound = RingWarningSound.LoadSynchronous())
-		{
-			UGameplayStatics::PlaySoundAtLocation(GetWorld(), Sound, Center);
-		}
+		// 파동 단계: 첫 파동은 조금 뒤에(포효·착지 직후 바로 맞지 않게).
+		Ring = 0;
+		NextWaveTime = 0.8f;
 	}
-	if (NewStage != EknightCoreOverloadStage::Ring && NewStage != EknightCoreOverloadStage::CoreExposed)
+	// 노심 노출 동안만 공격이 몸에 닿게 하고(무적이라 피해는 없고 노심 타격 판정만 받는다), 락온은 에너지 핵 하나만.
+	if (Boss.IsValid())
 	{
-		HideRingVisual(false);
+		const bool bExposed = NewStage == EknightCoreOverloadStage::CoreExposed || NewStage == EknightCoreOverloadStage::Down;
+		Boss->SetUltimateHitWindowOpen(bExposed);
+		Boss->SetUltimateLockOnPoint(bExposed ? CoreBone : NAME_None, CoreLockPart, bExposed ? CorePoint.Get() : nullptr);
+		// 에너지 핵 부위(DA_Janyeol_Parts)는 이 태그가 있을 때만 드러난다(없으면 몸통으로 맞는다).
+		SetCoreExposedTag(bExposed);
 	}
-	// 노심 노출: 찌를 수 있는 동안 가슴이 빛나며 박동한다. 3회차는 장갑이 다 벗겨져 회차 내내 드러나 있다.
+	// 노심 노출: 칠 수 있는 동안 가슴이 빛나며 박동한다. 3회차는 장갑이 다 벗겨져 회차 내내 드러나 있다.
 	if (NewStage == EknightCoreOverloadStage::CoreExposed || (Round >= RoundCount && NewStage != EknightCoreOverloadStage::Inactive))
 	{
 		StartCoreGlow();
@@ -179,20 +472,183 @@ void UknightGameplayAbility_JanyeolCoreOverload::StartRound()
 	}
 	++Round;
 	SetRoundHeat(Round);
-	Ring = 0;
-	FireCount = 0;
-	ClearFireWarnings();
-	JumpStart = Boss->GetActorLocation();
-	APawn* Player = GetWorld()->GetFirstPlayerController() ? GetWorld()->GetFirstPlayerController()->GetPawn() : nullptr;
-	ApproachYaw = Player ? (Player->GetActorLocation() - Center).Rotation().Yaw : Boss->GetActorRotation().Yaw;
-	Boss->SetActorRotation(FRotator(0.f, ApproachYaw, 0.f));
-	bJumping = true;
-	Boss->GetCharacterMovement()->StopMovementImmediately();
-	Boss->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
-	PlayingMontage = BodyDropMontage.LoadSynchronous();
-	Boss->PlayAnimMontage(PlayingMontage);
-	SetStage(EknightCoreOverloadStage::BodyDrop);
+	if (Round == 1)
+	{
+		// 패턴 내내 이 방향을 본다(플레이어를 따라 돌지 않는다).
+		APawn* const Player = FirstPlayer(*GetWorld());
+		ApproachYaw = Player ? (Player->GetActorLocation() - Center).Rotation().Yaw : Boss->GetActorRotation().Yaw;
+		LockedYaw = ApproachYaw;
+	}
+	Boss->SetActorRotation(FRotator(0.f, LockedYaw, 0.f));
+	if (Round == 1)
+	{
+		// 처음 한 번만 가운데로 몸을 박는다. 착지하면 포효(BeginRoar).
+		JumpStart = Boss->GetActorLocation();
+		bJumping = true;
+		Boss->GetCharacterMovement()->StopMovementImmediately();
+		Boss->GetCharacterMovement()->SetMovementMode(MOVE_Flying);
+		PlayingMontage = BodyDropMontage.LoadSynchronous();
+		Boss->PlayAnimMontage(PlayingMontage);
+		SetStage(EknightCoreOverloadStage::BodyDrop);
+	}
+	else
+	{
+		// 2·3회차: 점프 없이 바로 파동. 화염지대와 새로 넓어진 띠의 불 뿜는 자리는 밀어내는 포효 때(LaunchPush) 이미 넓혔다.
+		if (!bNextRoundGrown)
+		{
+			GrowForRound(Round);
+		}
+		bNextRoundGrown = false;
+		SetStage(EknightCoreOverloadStage::CoreExposed);
+	}
 	if (IsActive() && (!Boss.IsValid() || !Boss->StartFinalUltimateRound(Round))) K2_EndAbility();
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::BeginRoar()
+{
+	// 노심 오버클록: 포효하며 불 반구로 밀어내고, 발밑에서 불길이 확 튀며 주변 땅이 붉게 익기 시작한다.
+	LaunchPush(FirstPlayer(*GetWorld()));
+	SetCookRadius(CookRadiusByRound.IsValidIndex(Round - 1) ? CookRadiusByRound[Round - 1] : 600.f, true);
+	PlaceVents(0.f, CookRadius, VentCountByRound.IsValidIndex(Round - 1) ? VentCountByRound[Round - 1] : 0);
+	// 1회차 화염지대도 포효의 불 반구와 함께 퍼진다.
+	CookGrowFrom = CookRadiusShown;
+	CookGrowAge = 0.f;
+	SetStage(EknightCoreOverloadStage::Roar);
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::LaunchPush(APawn* Player)
+{
+	UWorld* const World = GetWorld();
+	if (!World || !Boss.IsValid())
+	{
+		return;
+	}
+	PlayingMontage = RoarMontage.LoadSynchronous();
+	if (PlayingMontage)
+	{
+		Boss->PlayAnimMontage(PlayingMontage);
+	}
+	if (USoundBase* const Sound = RoarSound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySoundAtLocation(World, Sound, Boss->GetActorLocation(), RoarVolume);
+	}
+	PlayGroundBreak(Boss->GetActorLocation());
+	StartShockwave();
+	StartDome();
+	// 노심을 맞고 밀어내는 포효(1·2회차 끝): 포효와 함께 다음 회차 화염지대가 넓어지고, 날아가는 동안 불 뿜는 자리가 생기기 시작한다.
+	if (Stage == EknightCoreOverloadStage::Push && Round < RoundCount)
+	{
+		GrowForRound(Round + 1);
+		bNextRoundGrown = true;
+		CookGrowFrom = CookRadiusShown;
+		CookGrowAge = 0.f;
+	}
+	if (Player)
+	{
+		Push.StartAway(*Boss, *Player, PushSpeed, PushTime);
+		// 평평하게 미끄러지지 않게 살짝 띄운다(밀기는 수평으로 계속, 높이는 중력으로 떨어진다).
+		if (ACharacter* const Character = Cast<ACharacter>(Player); Character && PushLiftSpeed > 0.f)
+		{
+			Character->LaunchCharacter(FVector(0.f, 0.f, PushLiftSpeed), false, true);
+		}
+		// 날아가는 동안은 무적(파동·불기둥·화염지대에 맞지 않게). 착지하고 조금 뒤 풀린다.
+		StartPushInvulnerable(*Player);
+	}
+	bPushLaunched = true;
+	bPushCorrected = false;
+}
+
+bool UknightGameplayAbility_JanyeolCoreOverload::CorrectPushDistance()
+{
+	APawn* const Player = FirstPlayer(*GetWorld());
+	if (bPushCorrected || !Player || !Boss.IsValid() || PushMinDistance <= 0.f)
+	{
+		return false;
+	}
+	bPushCorrected = true;
+	const float Distance = FVector::Dist2D(Player->GetActorLocation(), Boss->GetActorLocation());
+	if (Distance >= PushMinDistance)
+	{
+		return false;
+	}
+	// 모자란 거리만큼 같은 방향(잔열에서 바깥)으로 짧게 더 민다. 무적도 그만큼 늘린다.
+	const float Time = FMath::Max(PushCorrectTime, 0.05f);
+	Push.StartAway(*Boss, *Player, (PushMinDistance - Distance) / Time, Time);
+	StartPushInvulnerable(*Player);
+	UE_LOG(LogknightAI, Log, TEXT("Core overload round %d: push fell short (%.0fcm), pushing %.0fcm more"), Round, Distance, PushMinDistance - Distance);
+	return true;
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::SetCoreExposedTag(bool bExposed)
+{
+	UAbilitySystemComponent* const ASC = Boss.IsValid() ? Boss->GetAbilitySystemComponent() : nullptr;
+	if (!ASC || bCoreTagApplied == bExposed)
+	{
+		return;
+	}
+	if (bExposed)
+	{
+		ASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_CoreExposed);
+	}
+	else
+	{
+		ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Monster_CoreExposed);
+	}
+	bCoreTagApplied = bExposed;
+}
+
+FVector UknightGameplayAbility_JanyeolCoreOverload::GetCoreLocation() const
+{
+	if (IsValid(CorePoint))
+	{
+		return CorePoint->GetComponentLocation();
+	}
+	const AknightMonsterCharacterBase* const Monster = Boss.Get();
+	return Monster ? (Monster->GetMesh() ? Monster->GetMesh()->GetSocketLocation(CoreBone) : Monster->GetActorLocation()) : FVector::ZeroVector;
+}
+
+USceneComponent* UknightGameplayAbility_JanyeolCoreOverload::GetCoreAttachParent(FName& OutSocket) const
+{
+	if (IsValid(CorePoint))
+	{
+		OutSocket = NAME_None;
+		return CorePoint;
+	}
+	OutSocket = CoreBone;
+	return Boss.IsValid() ? Boss->GetMesh() : nullptr;
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::StartExhausted()
+{
+	bExhausted = true;
+	UAnimInstance* const Anim = Boss.IsValid() && Boss->GetMesh() ? Boss->GetMesh()->GetAnimInstance() : nullptr;
+	if (UAnimSequenceBase* const Sequence = ExhaustedAnim.LoadSynchronous(); Anim && Sequence)
+	{
+		PlayingMontage = Anim->PlaySlotAnimationAsDynamicMontage(Sequence, TEXT("DefaultSlot"), 0.35f, 0.25f, ExhaustedPlayRate, 1000);
+	}
+	if (USoundBase* const Sound = ExhaustedSound.LoadSynchronous(); Sound && Boss.IsValid())
+	{
+		FName Socket;
+		USceneComponent* const Parent = GetCoreAttachParent(Socket);
+		ExhaustedAudio = UGameplayStatics::SpawnSoundAttached(Sound, Parent, Socket, FVector::ZeroVector, EAttachLocation::SnapToTarget,
+			true, ExhaustedVolume);
+	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::PlayCoreHurt()
+{
+	UWorld* const World = GetWorld();
+	if (!World || !Boss.IsValid())
+	{
+		return;
+	}
+	const FVector Chest = GetCoreLocation();
+	// 노심에서 불티가 터지며 비명.
+	SpawnBriefly(*World, CoreBurstEffect.LoadSynchronous(), Chest, 1.2f);
+	if (USoundBase* const Scream = CoreScreamSound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySoundAtLocation(World, Scream, Chest, CoreScreamVolume);
+	}
 }
 
 void UknightGameplayAbility_JanyeolCoreOverload::Step()
@@ -207,29 +663,23 @@ void UknightGameplayAbility_JanyeolCoreOverload::Step()
 	LastTick = Now;
 	if (Delta <= 0.f) return;
 	StageTime += Delta;
+	// 패턴 내내 같은 방향(몽타주·AI가 돌려도 되돌린다).
+	if (!FMath::IsNearlyEqual(Boss->GetActorRotation().Yaw, LockedYaw, 0.5f))
+	{
+		Boss->SetActorRotation(FRotator(0.f, LockedYaw, 0.f));
+	}
 	TickCorePresentation(Delta);
 	TickHeat(Delta);
-	// 불줄기 이펙트: 사그라들기 전에 같은 자리에 새것을 띄우고 이전 것은 끈다(지대가 남아 있는 동안 계속 보이게).
-	if (StripFireRefresh > 0.f && !StripFireTransforms.IsEmpty())
+	TickDome(Delta);
+	PatternTime += Delta;
+	TickVents(Delta);
+	if (CookRadius > 0.f)
 	{
-		StripFireAge += Delta;
-		if (StripFireAge >= StripFireRefresh)
-		{
-			StripFireAge = 0.f;
-			for (UNiagaraComponent* const Fire : StripFires)
-			{
-				if (IsValid(Fire)) Fire->Deactivate();
-			}
-			StripFires.Reset();
-			for (const FTransform& Transform : StripFireTransforms)
-			{
-				if (UNiagaraComponent* const Component = SpawnStripFire(Transform))
-				{
-					StripFires.Add(Component);
-				}
-			}
-		}
+		TickCookedGround(Delta);
 	}
+	TrackPlayerJump();
+	TickPushInvulnerable(Delta);
+	TickWaves(Delta);
 	switch (Stage)
 	{
 	case EknightCoreOverloadStage::BodyDrop:
@@ -250,148 +700,55 @@ void UknightGameplayAbility_JanyeolCoreOverload::Step()
 				Boss->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 			}
 		}
-		if (!bJumping && (!Anim || !Anim->Montage_IsPlaying(PlayingMontage)))
+		// 일어나는 끝무렵(남은 0.35초)에 바로 포효로 잇는다(일어나 멀뚱히 서 있지 않게).
+		const bool bMontageEnding = !Anim || !PlayingMontage || !Anim->Montage_IsPlaying(PlayingMontage)
+			|| Anim->Montage_GetPosition(PlayingMontage) >= PlayingMontage->GetPlayLength() - 0.35f;
+		if (!bJumping && bMontageEnding)
 		{
-			PlayingMontage = BreathMontage.LoadSynchronous();
-			Boss->PlayAnimMontage(PlayingMontage);
-			SetStage(EknightCoreOverloadStage::Breath);
+			BeginRoar();
 		}
 		break;
 	}
-	case EknightCoreOverloadStage::Breath:
-		UpdateFireWarnings();
-		SpreadFire(FMath::Clamp((StageTime - 1.65f) / 1.8f, 0.f, 1.f));
-		if (StageTime >= 4.8f) PrepareRing();
+	case EknightCoreOverloadStage::Roar:
+	{
+		// 밀어내기가 끝나고 포효가 거의 끝나면 파동을 시작한다(몽타주가 길어도 2.4초를 넘기지 않는다).
+		TickPushSubstepped(Delta);
+		const float Length = PlayingMontage ? PlayingMontage->GetPlayLength() * 0.85f : 1.8f;
+		if (!Push.IsActive() && !CorrectPushDistance() && StageTime >= FMath::Min(Length, 2.4f)) SetStage(EknightCoreOverloadStage::CoreExposed);
 		break;
-	case EknightCoreOverloadStage::RingWarning:
-		if (StageTime >= RingWarning) SetStage(EknightCoreOverloadStage::Ring);
-		break;
-	case EknightCoreOverloadStage::Ring:
-	case EknightCoreOverloadStage::CoreExposed:
-		if (RingRadius < RingReach) AdvanceRing(Delta);
-		UpdateRingVisual();
-		break;
+	}
 	case EknightCoreOverloadStage::Push:
-		Push.Tick(Delta);
-		if (!Push.IsActive()) StartRound();
+		// 노심을 맞고 아파한 뒤(HurtDuration) 포효하며 밀어낸다. 밀기와 반구가 끝나면 다음 회차.
+		if (!bPushLaunched && StageTime >= HurtDuration)
+		{
+			LaunchPush(PushTarget.Get());
+		}
+		TickPushSubstepped(Delta);
+		if (bPushLaunched && !Push.IsActive() && !CorrectPushDistance() && DomeTime < 0.f) StartRound();
+		break;
+	case EknightCoreOverloadStage::Down:
+		// 4페이즈: 아파함이 끝나면 서서 헐떡인다. 숨소리가 끝나면 다시 낸다.
+		if (!bExhausted && StageTime >= HurtDuration)
+		{
+			StartExhausted();
+		}
+		if (ExhaustedAudio && !ExhaustedAudio->IsPlaying())
+		{
+			ExhaustedAudio->Play();
+		}
+		if (!bExecutionOffered && StageTime >= ExecutionReadyDelay)
+		{
+			bExecutionOffered = true;
+			if (!Boss->FinishFinalUltimate(true))
+			{
+				// 처형 준비로 넘어가지 못하면 예전처럼 바로 처형으로.
+				Boss->BeginFinalExecution(true);
+				if (IsActive()) K2_EndAbility();
+			}
+		}
 		break;
 	default:
 		break;
-	}
-}
-
-void UknightGameplayAbility_JanyeolCoreOverload::SpreadFire(float Progress)
-{
-	// Sweep the far side of the core. The side facing the approaching player stays open.
-	const int32 Count = Round + 2;
-	const float Yaw = ApproachYaw + 80.f * FMath::Clamp(StageTime / 1.65f, 0.f, 1.f) + 200.f * Progress;
-	Boss->SetActorRotation(FRotator(0.f, Yaw, 0.f));
-	while (StageTime >= 1.65f && FireCount < Count && Progress >= float(FireCount) / (Count - 1))
-	{
-		const FRotator Direction = FireStripDirection(FireCount, Count);
-		// 불이 깔리면 그 줄의 예고(붉은 점·경고 이펙트)는 끈다.
-		ClearFireWarnings(FireCount);
-		++FireCount;
-		FVector Ground;
-		if (!FindFloor(*Boss, Center + Direction.Vector() * 1250.f, Ground)
-			&& !FindFloor(*Boss, Center + Direction.Vector() * 1000.f, Ground))
-		{
-			UE_LOG(LogknightAI, Warning, TEXT("Core overload round %d: no walkable ground for strip %d at yaw %.1f."), Round, FireCount, Direction.Yaw);
-			continue;
-		}
-		FknightGroundFireZone Zone;
-		Zone.bEnabled = true;
-		Zone.Effect = UknightGameplayEffect_Burn::StaticClass();
-		Zone.Extent = FVector(740.f, 125.f, 160.f);
-		Zone.Duration = 0.f; // The fire persists until a stab or an interruption ends this round.
-		Zone.ScorchMaterial = ScorchMaterial.LoadSynchronous();
-		Zone.FissureColor = FLinearColor(1.f, .12f, .015f);
-		FireZones.Add(AknightMonsterGroundFire::SpawnZone(GetWorld(), Boss.Get(), Ground, Direction, Zone, false));
-		// 피해 지대는 판정·그을림만 그리므로, 평소 브레스처럼 같은 자리에 불길 이펙트를 띄운다(지대를 지울 때 함께 끈다).
-		const FTransform FireTransform(Direction, Ground);
-		StripFireTransforms.Add(FireTransform);
-		if (UNiagaraComponent* const Component = SpawnStripFire(FireTransform))
-		{
-			StripFires.Add(Component);
-		}
-		StripFireAge = 0.f;
-	}
-}
-
-UNiagaraComponent* UknightGameplayAbility_JanyeolCoreOverload::SpawnStripFire(const FTransform& Transform)
-{
-	UNiagaraSystem* const Effect = StripFireEffect.LoadSynchronous();
-	UNiagaraComponent* const Component = Effect && GetWorld()
-		? UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect, Transform.GetLocation(), Transform.Rotator(),
-			FVector::OneVector, false, true, ENCPoolMethod::None)
-		: nullptr;
-	if (Component)
-	{
-		Component->SetAutoDestroy(true);
-	}
-	return Component;
-}
-
-void UknightGameplayAbility_JanyeolCoreOverload::PrepareRing()
-{
-	++Ring;
-	RingRadius = 0.f;
-	GapYaw = ApproachYaw - (Round == 1 ? 0.f : 24.f * (Ring - 1));
-	RingContacts.Reset();
-	PreviousDistances.Reset();
-	SetStage(EknightCoreOverloadStage::RingWarning);
-}
-
-void UknightGameplayAbility_JanyeolCoreOverload::AdvanceRing(float Delta)
-{
-	const float OldRadius = RingRadius;
-	RingRadius = FMath::Min(RingReach, RingRadius + Delta * (Round == 3 ? 1750.f : 1250.f));
-	GapYaw += Delta * (Round == 1 ? 0.f : 18.f);
-	for (auto It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
-	{
-		APawn* Player = It->IsValid() ? It->Get()->GetPawn() : nullptr;
-		if (!Player || RingContacts.Contains(Player)) continue;
-		const FVector Offset = Player->GetActorLocation() - Center;
-		const float Distance = Offset.Size2D();
-		const float Before = PreviousDistances.FindRef(Player, Distance) - OldRadius;
-		PreviousDistances.Add(Player, Distance);
-		const float After = Distance - RingRadius;
-		const float Width = RingHalfWidth + Player->GetSimpleCollisionRadius();
-		if (FMath::Min(Before, After) > Width || FMath::Max(Before, After) < -Width
-			|| FMath::Abs(FMath::FindDeltaAngleDegrees(GapYaw, float(Offset.Rotation().Yaw))) <= GapHalfAngle) continue;
-		RingContacts.Add(Player); // A successful roll also consumes this crossing.
-		FknightMeleeHitParams Hit;
-		Hit.DamageEffect = UknightGameplayEffect_Damage::StaticClass();
-		Hit.BaseDamage = 16.f;
-		Hit.MotionValue = 0.f;
-		Hit.PoiseDamage = 0.f;
-		Hit.bCanBeParried = false;
-		Hit.HitStopDuration = 0.f;
-		FHitResult Contact(Player, Cast<UPrimitiveComponent>(Player->GetRootComponent()), Player->GetActorLocation(), -Offset.GetSafeNormal2D());
-		const EknightHitOutcome Outcome = UknightCombatLibrary::ApplyMeleeHit(Boss.Get(), Contact, Hit, this);
-		UE_LOG(LogknightAI, Verbose, TEXT("Core overload round %d ring %d: %s"), Round, Ring, *UEnum::GetValueAsString(Outcome));
-	}
-#if ENABLE_DRAW_DEBUG
-	if (knightMonsterDebug::ShouldDrawAttacks())
-	{
-		const FVector Origin = Center + FVector(0, 0, 40);
-		const float Arc = 360.f - 2.f * GapHalfAngle;
-		for (int32 Index = 0; Index < 48; ++Index)
-		{
-			const float Angle = GapYaw + GapHalfAngle + Arc * Index / 48.f;
-			DrawDebugLine(GetWorld(), Origin + FRotator(0, Angle, 0).Vector() * RingRadius,
-				Origin + FRotator(0, Angle + Arc / 48.f, 0).Vector() * RingRadius, FColor::Orange, false, 0.f, 0, 5.f);
-		}
-	}
-#endif
-	const bool bLastRing = Ring == (Round == 1 ? 2 : 3);
-	if (bLastRing && Stage == EknightCoreOverloadStage::Ring && RingRadius > CoreReach + RingHalfWidth + 100.f)
-	{
-		SetStage(EknightCoreOverloadStage::CoreExposed);
-	}
-	else if (!bLastRing && RingRadius >= RingReach)
-	{
-		PrepareRing();
 	}
 }
 
@@ -413,39 +770,1195 @@ bool UknightGameplayAbility_JanyeolCoreOverload::ApplyCoreStab(APawn* Player, in
 	if (!IsValid(Player) || !CanContinue() || Stage != EknightCoreOverloadStage::CoreExposed || Round != ExpectedRound) return false;
 	if (Round == RoundCount)
 	{
-		// The third core stab starts execution directly. Its cut finishes through the raid request ID.
-		const bool bStarted = Boss->BeginFinalExecution(true);
-		if (IsActive()) K2_EndAbility();
-		return bStarted;
+		// 3회차: 노심이 버티지 못하고 잔열이 아파한 뒤 서서 헐떡인다(4페이즈, 쓰러지지 않음). 노심에 강한 공격이 맞으면 처형 컷 →
+		// 사망 몽타주로 쓰러지며 식고 정산(HandleBlockedHit). 파동·불기둥·화염지대는 모두 천천히 줄어들며 꺼지고 잔열만 남는다.
+		FadeOutWaves();
+		FadeOutVents();
+		FadeOutCookedGround();
+		PlayCoreHurt();
+		const FVector Chest = GetCoreLocation();
+		UE_LOG(LogknightAI, Log, TEXT("Core overload: round 3 core broken at %s, exhausted"), *Chest.ToCompactString());
+		PlayingMontage = HurtMontage.LoadSynchronous();
+		if (PlayingMontage)
+		{
+			Boss->PlayAnimMontage(PlayingMontage);
+		}
+		// 처형 준비(FinishFinalUltimate)는 헐떡임을 ExecutionReadyDelay초 보여 준 뒤에 연다(Step의 Down 단계).
+		bExecutionOffered = false;
+		SetStage(EknightCoreOverloadStage::Down);
+		return true;
 	}
-	ClearFire();
-	StartShockwave();
+	// 1·2회차: 노심이 맞아 비명을 지르며 아파하고(HurtDuration), 그 뒤 포효하며 불 반구로 밀어낸다(Step의 Push 단계).
+	FadeOutWaves();
+	PlayCoreHurt();
 	if (Round == 1)
 	{
 		ShedArmor();
 	}
-	PlayingMontage = PushMontage.LoadSynchronous();
-	Boss->PlayAnimMontage(PlayingMontage);
-	Push.StartAway(*Boss, *Player, 3000.f, .85f);
+	PlayingMontage = HurtMontage.LoadSynchronous();
+	if (PlayingMontage)
+	{
+		Boss->PlayAnimMontage(PlayingMontage);
+	}
+	PushTarget = Player;
 	SetStage(EknightCoreOverloadStage::Push);
 	return true;
 }
 
-void UknightGameplayAbility_JanyeolCoreOverload::ClearFire()
+bool UknightGameplayAbility_JanyeolCoreOverload::IsCoreBreakAttack(const UGameplayAbility* SourceAbility) const
 {
-	ClearFireWarnings();
-	HideRingVisual(false);
-	for (const auto& Zone : FireZones)
+	if (!SourceAbility)
 	{
-		if (Zone.IsValid()) Zone->Destroy();
+		return false;
 	}
-	FireZones.Reset();
-	for (UNiagaraComponent* const Fire : StripFires)
+	if (bWeaponSkillBreaksCore && SourceAbility->IsA<UknightGameplayAbility_WeaponSkill>())
 	{
-		if (IsValid(Fire)) Fire->Deactivate();
+		return true;
 	}
-	StripFires.Reset();
-	StripFireTransforms.Reset();
+	const UClass* const Class = SourceAbility->GetClass();
+	for (const TSoftClassPtr<UGameplayAbility>& Allowed : CoreBreakAbilities)
+	{
+		const UClass* const AllowedClass = Allowed.LoadSynchronous();
+		if (!AllowedClass || !Class->IsChildOf(AllowedClass))
+		{
+			continue;
+		}
+		// 차지 해방은 풀차지만.
+		if (const UknightGameplayAbility_HeavyAttack* const Heavy = Cast<UknightGameplayAbility_HeavyAttack>(SourceAbility))
+		{
+			float Charge = 0.f;
+			Heavy->GetHapticReleaseAlpha(Charge);
+			return Charge >= CoreBreakChargeAlpha;
+		}
+		return true;
+	}
+	return false;
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::HandleBlockedHit(AActor* Attacker, const FHitResult& Hit, const UGameplayAbility* SourceAbility)
+{
+	APawn* const Player = Cast<APawn>(Attacker);
+	if (!Boss.IsValid() || (Stage != EknightCoreOverloadStage::CoreExposed && Stage != EknightCoreOverloadStage::Down)
+		|| bCoreBreakPending || !Player || !Player->IsPlayerControlled())
+	{
+		return;
+	}
+	const FVector Core = GetCoreLocation();
+	const FVector Point = Hit.ImpactPoint.IsNearlyZero() ? Hit.Location : Hit.ImpactPoint;
+	const float Distance = FVector::Dist2D(Point, Core);
+	const FGameplayTag Part = Boss->ResolveHitPart(Hit);
+	const bool bOnCore = (CoreBreakParts.IsEmpty() || Part.MatchesAny(CoreBreakParts)) && Distance <= CoreHitRadius;
+	const bool bStrong = IsCoreBreakAttack(SourceAbility);
+	const bool bAccepted = bStrong && bOnCore;
+	UE_LOG(LogknightAI, Log, TEXT("Core overload round %d: blocked hit by %s on %s, %.0fcm from core (flat), strong %d -> %s"), Round,
+		*GetNameSafe(SourceAbility ? SourceAbility->GetClass() : nullptr), *Part.ToString(), Distance, bStrong ? 1 : 0,
+		bAccepted ? TEXT("core break") : TEXT("ignored"));
+	// 먹히지 않은 공격: 맞은 자리에서 가드처럼 불꽃이 튀고 쇳소리가 난다(같은 공격의 여러 판정은 한 번만).
+	const auto PlayDeflect = [this, Player, Point]()
+	{
+		UAbilitySystemComponent* const BossASC = Boss->GetAbilitySystemComponent();
+		const float Now = GetWorld()->GetTimeSeconds();
+		if (BossASC && DeflectCue.IsValid() && Now - LastDeflectTime >= DeflectCueGap)
+		{
+			LastDeflectTime = Now;
+			FGameplayCueParameters Cue;
+			Cue.Location = Point;
+			Cue.Normal = (Player->GetActorLocation() - Point).GetSafeNormal();
+			Cue.Instigator = Player;
+			Cue.EffectCauser = Player;
+			BossASC->ExecuteGameplayCue(DeflectCue, Cue);
+		}
+	};
+	if (!bAccepted)
+	{
+		PlayDeflect();
+		return;
+	}
+	// 찌르기 컷·처형을 요청하는 동안 원 파동을 멈춘다. 레이드 궁극기가 아니면(미리보기) 바로 적용한다.
+	bCoreBreakPending = true;
+	FadeOutWaves();
+	AknightRaidGameMode* const Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>();
+	bool bRequested = false;
+	if (Raid && Raid->GetUltimateBoss() == Boss.Get())
+	{
+		bRequested = Raid->TryRequestCoreBreak(Player);
+	}
+	else if (Stage == EknightCoreOverloadStage::Down)
+	{
+		// 미리보기: 쓰러진 노심을 치면 바로 처형.
+		bRequested = Boss->BeginFinalExecution();
+	}
+	else
+	{
+		bRequested = ConfirmCoreStab(Player, Round);
+	}
+	if (!bRequested && IsActive() && (Stage == EknightCoreOverloadStage::CoreExposed || Stage == EknightCoreOverloadStage::Down))
+	{
+		// 아직 받을 수 없는 때(4페이즈 헐떡임 초반 등): 튕기는 표시만.
+		bCoreBreakPending = false;
+		PlayDeflect();
+	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::SetCookRadius(float Radius, bool bIgnite)
+{
+	UWorld* const World = GetWorld();
+	if (!World || !Boss.IsValid())
+	{
+		return;
+	}
+	CookRadius = Radius;
+	if (!CookDecal)
+	{
+		UMaterialInstanceDynamic* Material = nullptr;
+		float MaxRadius = Radius;
+		for (const float Each : CookRadiusByRound) MaxRadius = FMath::Max(MaxRadius, Each);
+		CookDecal = SpawnRingDecal(*World, CookMaterial.LoadSynchronous(), Center, MaxRadius + 200.f, Material);
+		CookMaterialInstance = Material;
+		CookRadiusShown = 0.f;
+		if (CookMaterialInstance)
+		{
+			CookMaterialInstance->SetVectorParameterValue(TEXT("Center"), FLinearColor(Center));
+			CookMaterialInstance->SetVectorParameterValue(TEXT("Color"), CookColor);
+		}
+		if (CookOverlayOpacity > 0.f)
+		{
+			UMaterialInstanceDynamic* Overlay = nullptr;
+			CookOverlayDecal = SpawnRingDecal(*World, CookOverlayMaterial.LoadSynchronous(), Center, MaxRadius + 200.f, Overlay);
+			CookOverlayMaterialInstance = Overlay;
+			if (CookOverlayDecal)
+			{
+				CookOverlayDecal->SetSortOrder(1);
+			}
+			if (CookOverlayMaterialInstance)
+			{
+				CookOverlayMaterialInstance->SetVectorParameterValue(TEXT("Center"), FLinearColor(Center));
+				CookOverlayMaterialInstance->SetVectorParameterValue(TEXT("Color"), CookOverlayColor);
+				CookOverlayMaterialInstance->SetScalarParameterValue(TEXT("Opacity"), CookOverlayOpacity);
+			}
+		}
+	}
+	if (!IsValid(CookEdge) && CookEdgeHeight > 0.f)
+	{
+		UMaterialInstanceDynamic* EdgeMaterial = nullptr;
+		CookEdge = SpawnFireWall(*Boss, *this, WaveWallMesh.LoadSynchronous(), WaveWallMaterial.LoadSynchronous(), CookEdgeSegments, EdgeMaterial);
+		CookEdgeRadiusShown = -1.f;
+		CookEdgeHeightShown = -1.f;
+		CookEdgeMaterialInstance = EdgeMaterial;
+		if (CookEdgeMaterialInstance)
+		{
+			CookEdgeMaterialInstance->SetVectorParameterValue(TEXT("Color"), CookColor);
+			CookEdgeMaterialInstance->SetScalarParameterValue(TEXT("Intensity"), CookEdgeIntensity);
+			CookEdgeMaterialInstance->SetScalarParameterValue(TEXT("GapCount"), 0.f);
+		}
+	}
+	if (!IsValid(CookHeat))
+	{
+		if (UNiagaraSystem* const Effect = CookHeatEffect.LoadSynchronous())
+		{
+			CookHeat = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, Center, FRotator::ZeroRotator, FVector(1.5f), false, true, ENCPoolMethod::None);
+		}
+	}
+	if (bIgnite)
+	{
+		SpawnBriefly(*World, CookIgniteEffect.LoadSynchronous(), Center, 1.2f, 1.6f);
+	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::TickCookedGround(float Delta)
+{
+	UWorld* const World = GetWorld();
+	CookTime += Delta;
+	if (bCookFading)
+	{
+		// 쓰러질 때: 잔열 쪽으로 줄어들며 옅어진다(화상 없음).
+		CookFadeAge += Delta;
+		const float Alpha = FMath::Clamp(CookFadeAge / FMath::Max(CookFadeTime, 0.05f), 0.f, 1.f);
+		const float Left = 1.f - FMath::SmoothStep(0.f, 1.f, Alpha);
+		CookRadiusShown = CookFadeFrom * Left;
+		if (CookMaterialInstance)
+		{
+			// 갈라진 땅이 식으며 굳는다(재질의 Cooling·Progress: 1 → 0).
+			CookMaterialInstance->SetScalarParameterValue(TEXT("RingRadius"), CookRadiusShown);
+			CookMaterialInstance->SetScalarParameterValue(TEXT("Cooling"), 1.f);
+			CookMaterialInstance->SetScalarParameterValue(TEXT("Progress"), Left);
+		}
+		if (CookOverlayMaterialInstance)
+		{
+			CookOverlayMaterialInstance->SetScalarParameterValue(TEXT("RingRadius"), CookRadiusShown);
+			CookOverlayMaterialInstance->SetScalarParameterValue(TEXT("Opacity"), CookOverlayOpacity * Left);
+		}
+		if (IsValid(CookEdge))
+		{
+			SetFireWallShape(*CookEdge, CookEdgeMaterialInstance, Center, FMath::Max(CookRadiusShown, 1.f), FMath::Max(CookEdgeHeight * Left, 1.f));
+			CookEdge->SetVisibility(CookRadiusShown > 50.f);
+		}
+		if (Alpha >= 1.f)
+		{
+			ClearCookedGround(true);
+		}
+		return;
+	}
+	// 화염지대가 넓어질 때는 1초 남짓에 걸쳐 바깥으로 번진다. 밀어내는 포효로 넓힐 때는 불 반구와 같은 빠르기·모양으로 함께 퍼진다.
+	if (CookGrowAge >= 0.f)
+	{
+		CookGrowAge += Delta;
+		const float Alpha = FMath::Clamp(CookGrowAge / FMath::Max(DomeDuration, 0.1f), 0.f, 1.f);
+		CookRadiusShown = FMath::Lerp(CookGrowFrom, CookRadius, 1.f - FMath::Pow(1.f - Alpha, 3.f));
+		if (Alpha >= 1.f) CookGrowAge = -1.f;
+	}
+	else
+	{
+		CookRadiusShown = FMath::FInterpTo(CookRadiusShown, CookRadius, Delta, 2.2f);
+	}
+	// 안쪽은 용암(검게 탄 땅 + 빛나는 금), 경계에는 낮은 불길 줄. 천천히 숨쉬듯 밝아졌다 어두워진다.
+	const float Breath = 0.85f + 0.15f * FMath::Sin(CookTime * 2.6f);
+	if (CookMaterialInstance)
+	{
+		CookMaterialInstance->SetScalarParameterValue(TEXT("RingRadius"), CookRadiusShown);
+		CookMaterialInstance->SetScalarParameterValue(TEXT("Intensity"), CookIntensity * Breath);
+		CookMaterialInstance->SetScalarParameterValue(TEXT("Scorch"), CookCrackScorch);
+		CookMaterialInstance->SetScalarParameterValue(TEXT("CharStrength"), CookCrackChar);
+		CookMaterialInstance->SetVectorParameterValue(TEXT("BaseColor"), CookCrackBaseColor);
+	}
+	if (CookOverlayMaterialInstance)
+	{
+		CookOverlayMaterialInstance->SetScalarParameterValue(TEXT("RingRadius"), CookRadiusShown);
+		CookOverlayMaterialInstance->SetScalarParameterValue(TEXT("Intensity"), CookOverlayIntensity * Breath);
+	}
+	// 반지름이 바뀔 때만 고리를 다시 세운다(조각마다 바닥을 찾으므로).
+	if (IsValid(CookEdge) && (FMath::Abs(CookRadiusShown - CookEdgeRadiusShown) > 2.f || CookEdgeHeightShown != CookEdgeHeight))
+	{
+		SetFireWallShape(*CookEdge, CookEdgeMaterialInstance, Center, CookRadiusShown, CookEdgeHeight);
+		CookEdge->SetVisibility(CookRadiusShown > 50.f);
+		CookEdgeRadiusShown = CookRadiusShown;
+		CookEdgeHeightShown = CookEdgeHeight;
+	}
+	// 반경 안 플레이어에게 약한 화상(잔열 주변은 오래 머물 수 없는 시간 제한 구역).
+	CookBurnAge += Delta;
+	if (CookBurnAge >= CookBurnInterval)
+	{
+		CookBurnAge = 0.f;
+		APawn* const Player = FirstPlayer(*World);
+		if (Player && Boss->GetAbilitySystemComponent() && FVector::DistSquared2D(Player->GetActorLocation(), Center) <= FMath::Square(CookRadiusShown)
+			&& FeetAboveGround(*World, *Player, Boss.Get()) <= 300.f)
+		{
+			ApplyEffectTo(*Boss->GetAbilitySystemComponent(), *Player, CookBurnEffect);
+		}
+	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::ClearCookedGround(bool bDestroy)
+{
+	if (CookDecal)
+	{
+		CookDecal->DestroyComponent();
+		CookDecal = nullptr;
+		CookMaterialInstance = nullptr;
+	}
+	if (CookOverlayDecal)
+	{
+		CookOverlayDecal->DestroyComponent();
+		CookOverlayDecal = nullptr;
+		CookOverlayMaterialInstance = nullptr;
+	}
+	if (IsValid(CookEdge))
+	{
+		CookEdge->DestroyComponent();
+	}
+	CookEdge = nullptr;
+	CookEdgeMaterialInstance = nullptr;
+	if (IsValid(CookHeat))
+	{
+		CookHeat->Deactivate();
+	}
+	CookHeat = nullptr;
+	CookRadius = 0.f;
+	CookRadiusShown = 0.f;
+	bCookFading = false;
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::FadeOutCookedGround()
+{
+	if (CookRadius <= 0.f || bCookFading)
+	{
+		return;
+	}
+	bCookFading = true;
+	CookFadeAge = 0.f;
+	CookFadeFrom = CookRadiusShown;
+	if (IsValid(CookHeat))
+	{
+		CookHeat->Deactivate();
+	}
+	CookHeat = nullptr;
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::GrowForRound(int32 ForRound)
+{
+	const float Previous = CookRadius;
+	SetCookRadius(CookRadiusByRound.IsValidIndex(ForRound - 1) ? CookRadiusByRound[ForRound - 1] : CookRadius, true);
+	PlaceVents(Previous, CookRadius, VentCountByRound.IsValidIndex(ForRound - 1) ? VentCountByRound[ForRound - 1] : 0);
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::PlaceVents(float PreviousRadius, float Radius, int32 Count)
+{
+	// 이번 회차 동안 차례로 놓는다(TickVents). 남은 것은 다음 회차가 시작되면 버린다.
+	VentBandInner = PreviousRadius + VentRadius + 80.f;
+	VentBandOuter = Radius - VentRadius - 80.f;
+	VentsToPlace = VentBandOuter > VentBandInner ? FMath::Max(Count, 0) : 0;
+	// 띠를 개수만큼 고르게 나눈 칸(시작 각은 무작위)에 하나씩, 나오는 순서는 섞는다.
+	VentSectorYaws.Reset();
+	VentSectorWidth = 360.f / float(FMath::Max(VentsToPlace, 1));
+	const float StartYaw = FMath::FRandRange(0.f, 360.f);
+	for (int32 Index = 0; Index < VentsToPlace; ++Index)
+	{
+		VentSectorYaws.Add(StartYaw + VentSectorWidth * float(Index));
+	}
+	for (int32 Index = VentSectorYaws.Num() - 1; Index > 0; --Index)
+	{
+		VentSectorYaws.Swap(Index, FMath::RandRange(0, Index));
+	}
+	NextVentTime = PatternTime + VentFirstDelay;
+	UE_LOG(LogknightAI, Log, TEXT("Core overload round %d: %d fire vents between %.0f and %.0fcm, one every %.1fs"), Round, VentsToPlace,
+		PreviousRadius, Radius, VentSpawnInterval);
+}
+
+bool UknightGameplayAbility_JanyeolCoreOverload::TryPlaceVent()
+{
+	UWorld* const World = GetWorld();
+	APawn* const Player = World ? FirstPlayer(*World) : nullptr;
+	if (!World || !Boss.IsValid() || VentBandOuter <= VentBandInner)
+	{
+		return false;
+	}
+	// 조건은 둘만: 플레이어 발밑(VentPlayerClearance)은 비우고, 길목에 불 자리가 모자라면 남은 마지막 것들을 길목에 놓는다.
+	// 그 밖에는 고르게 나눈 칸(VentSectorYaws)에 흩뿌린다.
+	const float PlayerYaw = Player ? float((Player->GetActorLocation() - Center).Rotation().Yaw) : 0.f;
+	// 피할 플레이어 자리: 밀려 날아가는 중이면(무적) 지금 자리 대신 내려앉을 자리(잔열에서 같은 방향으로 최소 PushMinDistance).
+	FVector2D Landing(Player ? FVector2D(Player->GetActorLocation()) : FVector2D::ZeroVector);
+	if (Player && Push.IsActive())
+	{
+		const FVector Away = (Player->GetActorLocation() - Center).GetSafeNormal2D();
+		Landing = FVector2D(Center + Away * FMath::Max(PushMinDistance, float(FVector::Dist2D(Player->GetActorLocation(), Center))));
+	}
+	// 길목: 잔열 중심 ~ 플레이어(내려앉을 자리) 선분에서 불 자리 반지름 + 1m 안.
+	int32 OnPath = 0;
+	if (Player)
+	{
+		const FVector2D From(Center);
+		const FVector2D Line = Landing - From;
+		const float LineLength = Line.Size();
+		const FVector2D Dir = LineLength > 1.f ? Line / LineLength : FVector2D(1.f, 0.f);
+		for (const FFireVent& Other : Vents)
+		{
+			const FVector2D Offset = FVector2D(Other.Location) - From;
+			const float Along = FVector2D::DotProduct(Offset, Dir);
+			OnPath += (Other.ShrinkTime < 0.f && Along > 0.f && Along < LineLength && FMath::Abs(FVector2D::CrossProduct(Dir, Offset)) < VentRadius + 100.f) ? 1 : 0;
+		}
+	}
+	const bool bOnPath = Player && OnPath < VentPathCount && VentsToPlace <= VentPathCount - OnPath;
+	const float SectorYaw = VentSectorYaws.Num() > 0 ? VentSectorYaws.Pop(EAllowShrinking::No) : FMath::FRandRange(0.f, 360.f);
+	for (int32 Try = 0; Try < 60; ++Try)
+	{
+		// 길목 자리를 30번 못 찾으면 칸 자리로, 칸 안에서 20번 못 찾으면 아무 데나 놓는다.
+		// 길목 자리는 새 띠 밖이어도 된다: 1회차 화염지대 바깥 ~ 플레이어(내려앉을 자리)보다 VentPlayerClearance 안쪽.
+		const float PathInner = (CookRadiusByRound.IsValidIndex(0) ? CookRadiusByRound[0] : 0.f) + VentRadius + 80.f;
+		const float PathOuter = FMath::Min(VentBandOuter, float(FVector2D::Distance(Landing, FVector2D(Center))) - VentPlayerClearance - VentRadius - 20.f);
+		const bool bPathTry = bOnPath && Try < 30 && PathOuter > PathInner;
+		const bool bSectorTry = !bPathTry && Try < (bOnPath ? 50 : 20);
+		const float Inner = bPathTry ? PathInner : VentBandInner;
+		const float Outer = bPathTry ? PathOuter : VentBandOuter;
+		const float Distance = FMath::Sqrt(FMath::FRandRange(Inner * Inner, Outer * Outer));
+		const float Yaw = bPathTry ? PlayerYaw + FMath::FRandRange(-VentPathSpread, VentPathSpread)
+			: bSectorTry ? SectorYaw + FMath::FRandRange(-0.4f, 0.4f) * VentSectorWidth : FMath::FRandRange(0.f, 360.f);
+		FVector Point = Center + FRotator(0.f, Yaw, 0.f).Vector() * Distance;
+		const FVector2D Flat(Point);
+		if (Player && FVector2D::Distance(Flat, Landing) < VentPlayerClearance + VentRadius)
+		{
+			continue;
+		}
+		bool bTooClose = false;
+		for (const FFireVent& Other : Vents)
+		{
+			bTooClose |= FVector::DistSquared2D(Other.Location, Point) < FMath::Square(VentRadius * 3.f);
+		}
+		if (bTooClose)
+		{
+			continue;
+		}
+		// 턱 거르기: 가운데 + 둘레 8곳 높이로 평면 z = A + B·dx + C·dy를 맞춘다(고르게 둘러 잡아 최소제곱이 간단해진다).
+		// 평면에서 VentFlatTolerance보다 벗어난 점이 있으면(턱·꺼진 곳) 버리고, 고른 경사는 통과시켜 그 기울기로 깐다.
+		const float SampleRadius = VentStepHalfSize * 1.3f;
+		const FCollisionQueryParams FloorParams(SCENE_QUERY_STAT(CoreOverloadVentFloor), false, Boss.Get());
+		float Heights[9];
+		FVector2D Offsets[9];
+		bool bFloorFound = true;
+		for (int32 Index = 0; Index < 9 && bFloorFound; ++Index)
+		{
+			const float Angle = float(Index - 1) * UE_TWO_PI / 8.f;
+			Offsets[Index] = Index == 0 ? FVector2D::ZeroVector : FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * SampleRadius;
+			const FVector At = Point + FVector(Offsets[Index], 0.f);
+			bFloorFound = TraceFloorZ(*World, FVector(At.X, At.Y, Center.Z + 400.f), FVector(At.X, At.Y, Center.Z - 800.f), FloorParams, Heights[Index]);
+		}
+		if (!bFloorFound)
+		{
+			continue;
+		}
+		float A = 0.f, SumX = 0.f, SumY = 0.f, SumXX = 0.f, SumYY = 0.f;
+		for (int32 Index = 0; Index < 9; ++Index)
+		{
+			A += Heights[Index] / 9.f;
+			SumX += Heights[Index] * Offsets[Index].X;
+			SumY += Heights[Index] * Offsets[Index].Y;
+			SumXX += Offsets[Index].X * Offsets[Index].X;
+			SumYY += Offsets[Index].Y * Offsets[Index].Y;
+		}
+		const float B = SumX / SumXX;
+		const float C = SumY / SumYY;
+		float Bump = 0.f;
+		for (int32 Index = 0; Index < 9; ++Index)
+		{
+			Bump = FMath::Max(Bump, FMath::Abs(Heights[Index] - (A + B * Offsets[Index].X + C * Offsets[Index].Y)));
+		}
+		const FVector Normal = FVector(-B, -C, 1.f).GetSafeNormal();
+		const UCharacterMovementComponent* const PlayerMovement = Player ? Player->FindComponentByClass<UCharacterMovementComponent>() : nullptr;
+		const float WalkableZ = PlayerMovement ? PlayerMovement->GetWalkableFloorZ() : 0.71f;
+		if (Bump > VentFlatTolerance || Normal.Z < WalkableZ)
+		{
+			continue;
+		}
+		Point.Z = A;
+		FFireVent Vent;
+		Vent.Location = Point;
+		Vent.Normal = Normal;
+		Vent.ShowTime = PatternTime;
+		Vent.FireTime = PatternTime + VentWarnTime;
+		Vents.Add(Vent);
+		return true;
+	}
+	return false;
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::TickVents(float Delta)
+{
+	UWorld* const World = GetWorld();
+	if (!World || !Boss.IsValid())
+	{
+		return;
+	}
+	// 노심 노출 동안, 그리고 밀어내는 포효 뒤(날아가는 동안) 하나씩 빠르게 차례로 생긴다.
+	const bool bCanPlace = (Stage == EknightCoreOverloadStage::CoreExposed && !bCoreBreakPending) || (Stage == EknightCoreOverloadStage::Push && bPushLaunched)
+		|| Stage == EknightCoreOverloadStage::Roar;
+	if (VentsToPlace > 0 && bCanPlace && PatternTime >= NextVentTime)
+	{
+		TryPlaceVent();
+		--VentsToPlace;
+		NextVentTime = PatternTime + VentSpawnInterval;
+	}
+	if (Vents.IsEmpty())
+	{
+		return;
+	}
+	// 불 재질이 카메라와 플레이어 사이의 불을 흐리게 할 수 있게 플레이어 위치를 넘긴다.
+	if (UMaterialParameterCollection* const ViewFade = VentViewFadeCollection.LoadSynchronous())
+	{
+		if (const APawn* const ViewPawn = UGameplayStatics::GetPlayerPawn(World, 0))
+		{
+			UKismetMaterialLibrary::SetVectorParameterValue(World, ViewFade, TEXT("PlayerLocation"), FLinearColor(ViewPawn->GetActorLocation()));
+		}
+	}
+	UMaterialInterface* const RingMat = RingMaterial.LoadSynchronous();
+	UNiagaraSystem* const FireEffect = VentFireEffect.LoadSynchronous();
+	for (FFireVent& Vent : Vents)
+	{
+		if (Vent.ShrinkTime >= 0.f)
+		{
+			// 쓰러질 때: 새 분출을 멈추고(남은 불길은 저절로 사그라든다) 예고 장판은 줄어들며 꺼진다(화상 없음).
+			Vent.ShrinkTime += Delta;
+			const float Left = 1.f - FMath::Clamp(Vent.ShrinkTime / FMath::Max(VentShrinkTime, 0.05f), 0.f, 1.f);
+			if (UMaterialInstanceDynamic* const Material = Vent.Material.Get())
+			{
+				SetRingParams(*Material, Vent.Location, VentRadius * 0.5f * Left, VentRadius * 0.5f * Left + 10.f, VentWarnColor, 8.f * Left, 0.8f * Left);
+			}
+			// 바위판은 식으며 땅으로 가라앉는다(밟고 있던 플레이어가 끼지 않게 발판 충돌은 바로 없앤다).
+			if (UMaterialInstanceDynamic* const CrackMaterial = Vent.CrackMaterial.Get()) CrackMaterial->SetScalarParameterValue(TEXT("Heat"), Left);
+			if (UStaticMeshComponent* const Crack = Vent.Crack.Get()) Crack->SetWorldLocation(Vent.Location - Vent.Normal * (VentCrackSink + 60.f * (1.f - Left)));
+			if (AActor* const Step = Vent.Step.Get()) Step->Destroy();
+			Vent.Step.Reset();
+			if (Left <= 0.f)
+			{
+				if (UDecalComponent* const Decal = Vent.Decal.Get()) Decal->DestroyComponent();
+				if (UStaticMeshComponent* const Crack = Vent.Crack.Get()) Crack->DestroyComponent();
+			}
+			continue;
+		}
+		if (!Vent.bShown && PatternTime >= Vent.ShowTime)
+		{
+			// 장판 예고: 밝은 원이 차오르고 발밑에서 경고 불티.
+			Vent.bShown = true;
+			UMaterialInstanceDynamic* Material = nullptr;
+			Vent.Decal = SpawnRingDecal(*World, RingMat, Vent.Location, VentRadius + 80.f, Material);
+			Vent.Material = Material;
+			// 용암·파동 데칼보다 위에 그린다(같은 순서면 용암에 덮여 안 보인다).
+			if (UDecalComponent* const Decal = Vent.Decal.Get()) Decal->SetSortOrder(10);
+			// 바닥이 깨져 들린 바위판(있으면 땅 밑 불티 대신). 방향은 자리마다 다르게.
+			UStaticMesh* const CrackMesh = VentCrackMesh.LoadSynchronous();
+			if (CrackMesh && Boss.IsValid())
+			{
+				UStaticMeshComponent* const Crack = NewObject<UStaticMeshComponent>(Boss.Get());
+				Crack->SetStaticMesh(CrackMesh);
+				// 보이기만 한다(밟는 건 불이 솟을 때 까는 사각형 발판 Step).
+				Crack->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				Crack->SetCastShadow(false);
+				// 용암·예고 데칼이 바위 위에 찍히면 바위가 땅처럼 보인다.
+				Crack->SetReceivesDecals(false);
+				Crack->SetUsingAbsoluteLocation(true);
+				Crack->SetUsingAbsoluteRotation(true);
+				Crack->SetUsingAbsoluteScale(true);
+				Crack->RegisterComponent();
+				Vent.CrackYaw = FMath::FRandRange(0.f, 360.f);
+				Crack->SetWorldTransform(FTransform(VentTilt(Vent.Normal, Vent.CrackYaw), Vent.Location - Vent.Normal * (VentCrackSink + 60.f),
+					FVector(VentRadius * VentCrackScale / 100.f, VentRadius * VentCrackScale / 100.f, VentCrackHeightScale / 100.f)));
+				if (UMaterialInterface* const CrackMat = VentCrackMaterial.LoadSynchronous())
+				{
+					UMaterialInstanceDynamic* const CrackMaterial = UMaterialInstanceDynamic::Create(CrackMat, this);
+					CrackMaterial->SetScalarParameterValue(TEXT("Heat"), 0.f);
+					Crack->SetMaterial(0, CrackMaterial);
+					Vent.CrackMaterial = CrackMaterial;
+				}
+				Vent.Crack = Crack;
+			}
+			else if (UNiagaraSystem* const Effect = VentWarnEffect.LoadSynchronous())
+			{
+				Vent.Warning = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, Vent.Location, FRotator::ZeroRotator,
+					FVector(VentRadius / 300.f), true, true, ENCPoolMethod::None);
+			}
+		}
+		if (Vent.bShown && !Vent.bFiring)
+		{
+			const float Alpha = FMath::Clamp((PatternTime - Vent.ShowTime) / FMath::Max(VentWarnTime, 0.05f), 0.f, 1.f);
+			if (UMaterialInstanceDynamic* const Material = Vent.Material.Get())
+			{
+				// 가운데부터 차오르는 원(띠 두께로 채운다).
+				SetRingParams(*Material, Vent.Location, VentRadius * 0.5f * Alpha, VentRadius * 0.5f * Alpha + 10.f, VentWarnColor, 6.f + 6.f * Alpha, 0.5f + 0.4f * Alpha);
+			}
+			// 전조: 처음엔 바닥 원(금)만 달아오르고, 30%부터 바위판이 땅 밑에서 들썩이며(떨림) 천천히 밀려 올라와 다 올라오면 불이 솟는다.
+			// 바위 열기는 올라오는 동안 판 아래·구멍부터 달아오른다.
+			const float Rise = FMath::SmoothStep(0.3f, 1.f, Alpha);
+			if (UMaterialInstanceDynamic* const CrackMaterial = Vent.CrackMaterial.Get()) CrackMaterial->SetScalarParameterValue(TEXT("Heat"), FMath::SmoothStep(0.15f, 1.f, Alpha));
+			if (UStaticMeshComponent* const Crack = Vent.Crack.Get())
+			{
+				const float Shake = (1.f - Rise) * Rise * 4.f;
+				const FVector Jitter(FMath::FRandRange(-6.f, 6.f) * Shake, FMath::FRandRange(-6.f, 6.f) * Shake, FMath::FRandRange(-4.f, 4.f) * Shake);
+				// 땅 기울기에 눕힌 방향에서 조금씩 흔든다.
+				const FQuat Wobble = VentTilt(Vent.Normal, Vent.CrackYaw) * FQuat(FRotator(FMath::FRandRange(-2.5f, 2.5f) * Shake, 0.f, FMath::FRandRange(-2.5f, 2.5f) * Shake));
+				Crack->SetWorldLocationAndRotation(Vent.Location - Vent.Normal * (VentCrackSink + 60.f * (1.f - Rise)) + Jitter, Wobble);
+			}
+		}
+		if (Vent.bShown && !Vent.bFiring && PatternTime >= Vent.FireTime)
+		{
+			Vent.bFiring = true;
+			Vent.NextEruptTime = PatternTime;
+			if (UNiagaraComponent* const Warning = Vent.Warning.Get()) Warning->Deactivate();
+			if (UStaticMeshComponent* const Crack = Vent.Crack.Get())
+			{
+				Crack->SetWorldLocationAndRotation(Vent.Location - Vent.Normal * VentCrackSink, VentTilt(Vent.Normal, Vent.CrackYaw));
+			}
+			// 다 올라온 뒤(불이 솟을 때)부터 계단처럼 밟고 올라선다: 바위 방향에 맞춘 사각형 충돌 하나(플레이어만 막는다).
+			// 잔열(폰)의 컴포넌트면 그 위에 선 플레이어가 튕겨 나가므로 땅처럼 따로 띄운 액터에 단다.
+			if (Vent.Crack.IsValid())
+			{
+				// 땅 기울기에 맞춰 눕힌다(경사면에서 내리막 쪽이 떠 보이지 않게).
+				const FTransform StepTransform(VentTilt(Vent.Normal, Vent.CrackYaw), Vent.Location + Vent.Normal * (VentStepHeight * 0.5f));
+				FActorSpawnParameters Params;
+				Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+				if (AActor* const StepActor = World->SpawnActor<AActor>(AActor::StaticClass(), StepTransform, Params))
+				{
+					UBoxComponent* const Step = NewObject<UBoxComponent>(StepActor);
+					Step->SetBoxExtent(FVector(VentStepHalfSize, VentStepHalfSize, VentStepHeight * 0.5f), false);
+					Step->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+					Step->SetCollisionResponseToAllChannels(ECR_Ignore);
+					Step->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+					Step->CanCharacterStepUpOn = ECB_Yes;
+					Step->SetGenerateOverlapEvents(false);
+					StepActor->SetRootComponent(Step);
+					Step->RegisterComponent();
+					StepActor->SetActorTransform(StepTransform);
+					// 플레이어가 밀려 날아가는 중이면 꺼진 채로 깐다(내려앉고 무적이 풀릴 때 켜짐).
+					if (bVentStepsOff)
+					{
+						StepActor->SetActorEnableCollision(false);
+					}
+					Vent.Step = StepActor;
+				}
+			}
+			if (USoundBase* const Sound = VentStartSound.LoadSynchronous())
+			{
+				UGameplayStatics::PlaySoundAtLocation(World, Sound, Vent.Location, VentStartVolume);
+			}
+			// 바위가 다 올라와 불이 솟는 순간: 땅 부서지는 소리 + 타는 동안 반복 불소리(쓰러질 때 줄여 끈다).
+			PlayGroundBreak(Vent.Location);
+			if (USoundBase* const Loop = VentFireLoopSound.LoadSynchronous())
+			{
+				Vent.FireLoop = UGameplayStatics::SpawnSoundAtLocation(World, Loop, Vent.Location, FRotator::ZeroRotator, VentFireLoopVolume);
+			}
+			// 불이 솟으면 장판 예고는 지운다(불길만 남는다).
+			if (UDecalComponent* const Decal = Vent.Decal.Get())
+			{
+				Decal->DestroyComponent();
+			}
+			Vent.Decal.Reset();
+			Vent.Material.Reset();
+		}
+		// 불을 뿜는 자리: 분출 이펙트를 VentEruptInterval마다 겹쳐 띄워(각각 VentEruptLife초 뒤 끔) 계속 쏟아져 보이게 한다.
+		if (Vent.bFiring && FireEffect && PatternTime >= Vent.NextEruptTime)
+		{
+			Vent.NextEruptTime = PatternTime + VentEruptInterval;
+			// 처음 세 번은 작게(40% → 70% → 100%) 띄워 불이 땅에서 솟아오르듯 커진다.
+			const float Grow = FMath::Min(1.f, 0.4f + 0.3f * float(Vent.EruptCount));
+			++Vent.EruptCount;
+			SpawnBriefly(*World, FireEffect, Vent.Location, VentEruptLife, VentRadius / 300.f * Grow);
+		}
+	}
+	Vents.RemoveAll([this](const FFireVent& Vent) { return Vent.ShrinkTime >= VentShrinkTime; });
+	{
+		constexpr float MaxStep = 1.f / 60.f;
+		for (float Left = Delta; Left > 0.f && VentPush.IsActive(); Left -= MaxStep)
+		{
+			VentPush.Tick(FMath::Min(Left, MaxStep));
+		}
+	}
+	// 불을 뿜는 자리에 닿으면: 한 번에 큰 피해 + 맞는 경직과 함께 바깥으로 살짝 밀리고 화상(화염지대의 약한 화상과 구분되게).
+	// 구르기(무적)는 피하고, 막으면 밀리지 않고 그로기만 크다. 맞은 뒤 VentHitCooldown초 동안은 다시 맞지 않는다.
+	APawn* const Player = FirstPlayer(*World);
+	if (Player && Boss->GetAbilitySystemComponent() && PatternTime >= VentHitReadyTime)
+	{
+		for (const FFireVent& Vent : Vents)
+		{
+			if (!Vent.bFiring || Vent.ShrinkTime >= 0.f
+				|| FVector::DistSquared2D(Player->GetActorLocation(), Vent.Location) > FMath::Square(VentRadius + Player->GetSimpleCollisionRadius())
+				|| FMath::Abs(Player->GetActorLocation().Z - Vent.Location.Z) > 500.f)
+			{
+				continue;
+			}
+			VentHitReadyTime = PatternTime + VentHitCooldown;
+			UAbilitySystemComponent* const PlayerASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
+			const bool bGuarding = PlayerASC && PlayerASC->HasMatchingGameplayTag(knightGameplayTags::State_Guarding);
+			const FVector Away = (Player->GetActorLocation() - Vent.Location).GetSafeNormal2D();
+			FknightMeleeHitParams Hit;
+			Hit.DamageEffect = UknightGameplayEffect_Damage::StaticClass();
+			Hit.BaseDamage = VentHitDamage;
+			Hit.MotionValue = 0.f;
+			Hit.PoiseDamage = bGuarding ? WavePoiseOnGuard : VentPoiseOnHit;
+			Hit.bKnockdown = false;
+			Hit.bCanBeParried = false;
+			Hit.HitStopDuration = 0.f;
+			FHitResult Contact(Player, Cast<UPrimitiveComponent>(Player->GetRootComponent()), Player->GetActorLocation(), -Away);
+			const EknightHitOutcome Outcome = UknightCombatLibrary::ApplyMeleeHit(Boss.Get(), Contact, Hit, this);
+			if (Outcome == EknightHitOutcome::Hit)
+			{
+				ApplyEffectTo(*Boss->GetAbilitySystemComponent(), *Player, VentBurnEffect);
+				// 바깥으로 살짝 밀어내기(포효 밀기와 같은 방식, 맞는 동작이 속도를 덮어써도 밀린다). 불기둥 한가운데면 잔열 반대쪽으로.
+				const FVector Dir = Away.IsNearlyZero() ? (Player->GetActorLocation() - Center).GetSafeNormal2D() : Away;
+				VentPush.StartDirection(*Boss, *Player, Dir, VentPushOut, VentPushTime);
+			}
+			UE_LOG(LogknightAI, Log, TEXT("Core overload round %d: fire vent hit player -> %s"), Round, *UEnum::GetValueAsString(Outcome));
+			break;
+		}
+	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::PlayGroundBreak(const FVector& Location)
+{
+	UWorld* const World = GetWorld();
+	USoundBase* const Sound = GroundBreakSound.LoadSynchronous();
+	if (World && Sound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(World, Sound, Location, GroundBreakVolume, 1.f, 0.f, GroundBreakAttenuation.LoadSynchronous());
+	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::ClearVents()
+{
+	for (const FFireVent& Vent : Vents)
+	{
+		if (UDecalComponent* const Decal = Vent.Decal.Get()) Decal->DestroyComponent();
+		if (UNiagaraComponent* const Warning = Vent.Warning.Get()) Warning->Deactivate();
+		if (UStaticMeshComponent* const Crack = Vent.Crack.Get()) Crack->DestroyComponent();
+		if (AActor* const Step = Vent.Step.Get()) Step->Destroy();
+		if (UAudioComponent* const Loop = Vent.FireLoop.Get()) Loop->FadeOut(0.3f, 0.f);
+	}
+	Vents.Reset();
+	VentsToPlace = 0;
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::FadeOutVents()
+{
+	for (int32 Index = Vents.Num() - 1; Index >= 0; --Index)
+	{
+		FFireVent& Vent = Vents[Index];
+		if (!Vent.bShown)
+		{
+			Vents.RemoveAt(Index);
+			continue;
+		}
+		if (Vent.ShrinkTime < 0.f)
+		{
+			Vent.ShrinkTime = 0.f;
+			if (UNiagaraComponent* const Warning = Vent.Warning.Get()) Warning->Deactivate();
+			if (UAudioComponent* const Loop = Vent.FireLoop.Get()) Loop->FadeOut(FMath::Max(VentShrinkTime, 0.05f), 0.f);
+		}
+	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::LaunchWave()
+{
+	UWorld* const World = GetWorld();
+	if (!World || !Boss.IsValid())
+	{
+		return;
+	}
+	FFireWave Wave;
+	Wave.Speed = WaveSpeedByRound.IsValidIndex(Round - 1) ? WaveSpeedByRound[Round - 1] : 1300.f;
+	// 틈 개수: 비율대로 1~3개(최소 1개). 위치는 랜덤이되 서로 70° 이상 떨어지게.
+	float Total = 0.f;
+	for (const float Weight : WaveGapCountWeights) Total += FMath::Max(Weight, 0.f);
+	int32 GapCount = 1;
+	if (Total > 0.f)
+	{
+		float Pick = FMath::FRandRange(0.f, Total);
+		for (int32 Index = 0; Index < WaveGapCountWeights.Num(); ++Index)
+		{
+			Pick -= FMath::Max(WaveGapCountWeights[Index], 0.f);
+			if (Pick <= 0.f)
+			{
+				GapCount = Index + 1;
+				break;
+			}
+		}
+	}
+	GapCount = FMath::Clamp(GapCount, 1, 3);
+	// 첫 틈: 핵 가까이 붙어 있으면 거의 정확히 플레이어 쪽에, 그 파동의 틈을 넓혀서 낸다.
+	// 멀리 있으면 플레이어 자리는 비키게(가만히 있으면 반드시 맞는다) 내되, 파동이 닿기 전에 걸어서 갈 수 있는 거리 안에 낸다:
+	// 플레이어 자리에서 둘레를 따라 [틈 반폭 + 몸 + WaveGapStandMargin, 파동이 닿는 시간 x WaveGapReachSpeed x WaveGapReachRatio] 사이.
+	// (그 둘이 뒤집히면 = 너무 가깝거나 파동이 빠르면 비킬 수 있는 가장 가까운 자리.) 다른 틈도 플레이어 자리는 비운다.
+	float PlayerYaw = 0.f;
+	float PlayerAvoidHalf = 0.f;
+	const APawn* const Player = FirstPlayer(*World);
+	if (Player)
+	{
+		const bool bNearCore = IsPlayerNearCore();
+		const FVector Offset = Player->GetActorLocation() - Center;
+		const float Distance = FMath::Max(float(Offset.Size2D()), 100.f);
+		PlayerYaw = float(Offset.GetSafeNormal2D().Rotation().Yaw);
+		Wave.GapScale = bNearCore ? WaveNearCoreGapScale : 1.f;
+		if (bNearCore)
+		{
+			Wave.GapYaws.Add(FRotator::NormalizeAxis(PlayerYaw + FMath::FRandRange(-WaveNearCoreGapAngle, WaveNearCoreGapAngle)));
+		}
+		else
+		{
+			const float GapHalfDeg = FMath::Min(GapHalfAngleAt(Distance), 30.f);
+			const float BodyDeg = FMath::RadiansToDegrees((Player->GetSimpleCollisionRadius() + WaveGapStandMargin) / Distance);
+			PlayerAvoidHalf = GapHalfDeg + BodyDeg;
+			// 파동이 플레이어 자리까지 오는 시간(퍼질수록 느려지므로 평균 속도로 어림).
+			const float AvgSpeed = FMath::Max(Wave.Speed * FMath::Lerp(1.f, WaveEndSpeedRatio, 0.5f * FMath::Clamp(Distance / WaveReach, 0.f, 1.f)), 1.f);
+			const float ReachDeg = FMath::RadiansToDegrees(Distance / AvgSpeed * WaveGapReachSpeed * WaveGapReachRatio / Distance) + GapHalfDeg;
+			const float MaxDeg = FMath::Min(FMath::Max(ReachDeg, PlayerAvoidHalf + 1.f), WaveGapNearPlayerHalfAngle);
+			const float MinDeg = FMath::Min(PlayerAvoidHalf, MaxDeg);
+			const float Side = FMath::RandBool() ? 1.f : -1.f;
+			Wave.GapYaws.Add(FRotator::NormalizeAxis(PlayerYaw + Side * FMath::FRandRange(MinDeg, MaxDeg)));
+		}
+	}
+	for (int32 Try = 0; Try < 40 && Wave.GapYaws.Num() < GapCount; ++Try)
+	{
+		const float Yaw = FMath::FRandRange(-180.f, 180.f);
+		bool bApart = !Player || PlayerAvoidHalf <= 0.f || FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, PlayerYaw)) >= PlayerAvoidHalf;
+		for (const float Other : Wave.GapYaws)
+		{
+			bApart &= FMath::Abs(FMath::FindDeltaAngleDegrees(Yaw, Other)) >= 70.f;
+		}
+		if (bApart) Wave.GapYaws.Add(Yaw);
+	}
+	UMaterialInstanceDynamic* Material = nullptr;
+	Wave.Decal = SpawnRingDecal(*World, WaveMaterial.LoadSynchronous(), Center, WaveReach + WaveHalfWidth + 300.f, Material);
+	Wave.Material = Material;
+	if (UDecalComponent* const Decal = Wave.Decal.Get()) Decal->SetSortOrder(5);
+	if (Material)
+	{
+		Material->SetVectorParameterValue(TEXT("Center"), FLinearColor(Center));
+		Material->SetVectorParameterValue(TEXT("Color"), WaveColor);
+		Material->SetScalarParameterValue(TEXT("Intensity"), WaveIntensity);
+		Material->SetScalarParameterValue(TEXT("HalfWidth"), WaveHalfWidth);
+		Material->SetScalarParameterValue(TEXT("GapHalfAngle"), GapHalfAngleAt(0.f));
+		Material->SetScalarParameterValue(TEXT("GapCount"), float(Wave.GapYaws.Num()));
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			Material->SetScalarParameterValue(*FString::Printf(TEXT("GapYaw%d"), Index), Wave.GapYaws.IsValidIndex(Index) ? Wave.GapYaws[Index] : 0.f);
+		}
+	}
+	// 불벽: 같은 틈을 비우고 위로 타오르는 원기둥 벽.
+	UMaterialInstanceDynamic* WallMaterial = nullptr;
+	Wave.Wall = SpawnFireWall(*Boss, *this, WaveWallMesh.LoadSynchronous(), WaveWallMaterial.LoadSynchronous(), WaveWallSegments, WallMaterial);
+	Wave.WallMaterial = WallMaterial;
+	// 반투명끼리는 중심 거리로 그리는 순서를 정하는데 파동 고리 중심은 잔열 한가운데라, 뒤에 있는 파동이 (카메라가 반투명하게 만든) 잔열·불기둥 위에
+	// 덮일 때가 있다. 파동을 다른 반투명보다 먼저 그려 잔열·불기둥이 늘 위에 오게 한다.
+	if (UInstancedStaticMeshComponent* const WallComponent = Wave.Wall.Get())
+	{
+		WallComponent->SetTranslucentSortPriority(-1);
+	}
+	if (WallMaterial)
+	{
+		WallMaterial->SetVectorParameterValue(TEXT("Color"), WaveColor);
+		WallMaterial->SetScalarParameterValue(TEXT("Intensity"), WaveWallIntensity);
+		WallMaterial->SetScalarParameterValue(TEXT("GapHalfAngle"), GapHalfAngleAt(0.f));
+		WallMaterial->SetScalarParameterValue(TEXT("GapCount"), float(Wave.GapYaws.Num()));
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			WallMaterial->SetScalarParameterValue(*FString::Printf(TEXT("GapYaw%d"), Index), Wave.GapYaws.IsValidIndex(Index) ? Wave.GapYaws[Index] : 0.f);
+		}
+		SetFireWallShape(*Wave.Wall, WallMaterial, Center, 1.f, WaveWallHeight * 0.3f);
+	}
+	if (USoundBase* const Sound = WaveSound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySoundAtLocation(World, Sound, Center, WaveSoundVolume);
+	}
+	PlayGroundBreak(Center);
+	FireWaves.Add(MoveTemp(Wave));
+	++Ring;
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::TickWaves(float Delta)
+{
+	UWorld* const World = GetWorld();
+	if (!World || !Boss.IsValid())
+	{
+		return;
+	}
+	for (int32 WaveIndex = FireWaves.Num() - 1; WaveIndex >= 0; --WaveIndex)
+	{
+		FFireWave& Wave = FireWaves[WaveIndex];
+		if (Wave.FadeTime >= 0.f)
+		{
+			// 노심이 맞거나 쓰러질 때: 그 자리에 멈춰 판정 없이 낮아지며 옅어진다.
+			Wave.FadeTime += Delta;
+			const float Left = 1.f - FMath::Clamp(Wave.FadeTime / FMath::Max(WaveFadeTime, 0.05f), 0.f, 1.f);
+			const float Fade = WaveOpacityAt(Wave.Radius) * Left;
+			if (UMaterialInstanceDynamic* const Material = Wave.Material.Get())
+			{
+				Material->SetScalarParameterValue(TEXT("Opacity"), Fade);
+			}
+			if (UInstancedStaticMeshComponent* const Wall = Wave.Wall.Get())
+			{
+				SetFireWallShape(*Wall, Wave.WallMaterial.Get(), Center, FMath::Max(Wave.Radius, 1.f), FMath::Max(WaveHeightAt(Wave.Radius) * Left, 1.f));
+				if (UMaterialInstanceDynamic* const WallMaterial = Wave.WallMaterial.Get())
+				{
+					WallMaterial->SetScalarParameterValue(TEXT("Opacity"), Fade);
+				}
+			}
+			if (Left <= 0.f)
+			{
+				if (UDecalComponent* const Decal = Wave.Decal.Get()) Decal->DestroyComponent();
+				if (UInstancedStaticMeshComponent* const Wall = Wave.Wall.Get()) Wall->DestroyComponent();
+				FireWaves.RemoveAt(WaveIndex);
+			}
+			continue;
+		}
+		const float OldRadius = Wave.Radius;
+		// 멀리 퍼질수록 느려진다(WaveReach에서 처음의 WaveEndSpeedRatio배).
+		const float Speed = Wave.Speed * FMath::Lerp(1.f, WaveEndSpeedRatio, FMath::Clamp(Wave.Radius / WaveReach, 0.f, 1.f));
+		Wave.Radius = FMath::Min(WaveReach, Wave.Radius + Delta * Speed);
+		// 틈 너비는 반지름과 상관없이 같게(멀리 갈수록 각이 작아진다).
+		const float GapHalf = FMath::Min(GapHalfAngleAt(Wave.Radius) * Wave.GapScale, 30.f);
+		const auto InGap = [&Wave, GapHalf](float Yaw)
+		{
+			for (const float GapYaw : Wave.GapYaws)
+			{
+				if (FMath::Abs(FMath::FindDeltaAngleDegrees(GapYaw, Yaw)) <= GapHalf) return true;
+			}
+			return false;
+		};
+		// 판정: 띠가 플레이어를 지나가는 순간(틈이 아니면) 한 번.
+		for (auto It = World->GetPlayerControllerIterator(); It; ++It)
+		{
+			APawn* const Player = It->IsValid() ? It->Get()->GetPawn() : nullptr;
+			if (!Player || Wave.Contacts.Contains(Player)) continue;
+			const FVector Offset = Player->GetActorLocation() - Center;
+			const float Distance = Offset.Size2D();
+			const float Before = Wave.PreviousDistances.FindRef(Player, Distance) - OldRadius;
+			Wave.PreviousDistances.Add(Player, Distance);
+			const float After = Distance - Wave.Radius;
+			const float Width = WaveHalfWidth + Player->GetSimpleCollisionRadius();
+			if (FMath::Min(Before, After) > Width || FMath::Max(Before, After) < -Width || InGap(float(Offset.Rotation().Yaw))
+				|| FeetAboveGround(*World, *Player, Boss.Get()) > FMath::Max(WaveHeightAt(Wave.Radius), 60.f))
+			{
+				continue;
+			}
+			Wave.Contacts.Add(Player);
+			// 구르기(무적)는 그대로 피하고, 막으면 화상이 없는 대신 그로기가 크다. 맞으면 약한 피해와 화상.
+			UAbilitySystemComponent* const PlayerASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
+			const bool bGuarding = PlayerASC && PlayerASC->HasMatchingGameplayTag(knightGameplayTags::State_Guarding);
+			FknightMeleeHitParams Hit;
+			Hit.DamageEffect = UknightGameplayEffect_Damage::StaticClass();
+			Hit.BaseDamage = WaveDamage;
+			Hit.MotionValue = 0.f;
+			Hit.PoiseDamage = bGuarding ? WavePoiseOnGuard : WavePoiseOnHit;
+			Hit.bCanBeParried = false;
+			Hit.HitStopDuration = 0.f;
+			FHitResult Contact(Player, Cast<UPrimitiveComponent>(Player->GetRootComponent()), Player->GetActorLocation(), -Offset.GetSafeNormal2D());
+			const EknightHitOutcome Outcome = UknightCombatLibrary::ApplyMeleeHit(Boss.Get(), Contact, Hit, this);
+			if (Outcome == EknightHitOutcome::Hit && Boss->GetAbilitySystemComponent())
+			{
+				ApplyEffectTo(*Boss->GetAbilitySystemComponent(), *Player, WaveBurnEffect);
+			}
+			UE_LOG(LogknightAI, Log, TEXT("Core overload round %d: wave hit player -> %s"), Round, *UEnum::GetValueAsString(Outcome));
+		}
+		// 보이기: 바닥 띠와 불벽을 파동 반지름으로(틈은 비운다). 처음 2m 동안 솟아오르고, 퍼질수록 낮아지다 끝에서 사라진다.
+		const float Fade = WaveOpacityAt(Wave.Radius);
+		if (UMaterialInstanceDynamic* const Material = Wave.Material.Get())
+		{
+			Material->SetScalarParameterValue(TEXT("RingRadius"), Wave.Radius);
+			Material->SetScalarParameterValue(TEXT("Opacity"), Fade);
+			Material->SetScalarParameterValue(TEXT("GapHalfAngle"), GapHalf);
+		}
+		if (UInstancedStaticMeshComponent* const Wall = Wave.Wall.Get())
+		{
+			SetFireWallShape(*Wall, Wave.WallMaterial.Get(), Center, Wave.Radius, FMath::Max(WaveHeightAt(Wave.Radius), 1.f));
+			if (UMaterialInstanceDynamic* const WallMaterial = Wave.WallMaterial.Get())
+			{
+				WallMaterial->SetScalarParameterValue(TEXT("Opacity"), Fade);
+				WallMaterial->SetScalarParameterValue(TEXT("GapHalfAngle"), GapHalf);
+			}
+		}
+		if (Wave.Radius >= WaveReach)
+		{
+			if (UDecalComponent* const Decal = Wave.Decal.Get()) Decal->DestroyComponent();
+			if (UInstancedStaticMeshComponent* const Wall = Wave.Wall.Get()) Wall->DestroyComponent();
+			FireWaves.RemoveAt(WaveIndex);
+		}
+	}
+	if (Stage != EknightCoreOverloadStage::CoreExposed || bCoreBreakPending)
+	{
+		return;
+	}
+	// 다음 파동: 회차 처음이 가장 빠르고 시간이 갈수록 간격이 늘어 최대 간격까지 느려진다. 불규칙하게 흔들리지만
+	// 구르기 후딜이 끝날 여유(WaveMinGap)보다 짧아지지 않는다.
+	if (StageTime >= NextWaveTime)
+	{
+		LaunchWave();
+		const float Start = WaveIntervalByRound.IsValidIndex(Round - 1) ? WaveIntervalByRound[Round - 1] : 1.6f;
+		const float Longest = WaveIntervalMaxByRound.IsValidIndex(Round - 1) ? FMath::Max(WaveIntervalMaxByRound[Round - 1], Start) : Start;
+		const float Base = FMath::Min(Start + WaveIntervalGrow * StageTime, Longest);
+		// 핵에 붙어 공격하는 중이면 간격을 늦춘다.
+		const float NearScale = IsPlayerNearCore() ? WaveNearCoreIntervalScale : 1.f;
+		NextWaveTime = StageTime + FMath::Max(Base * NearScale * FMath::FRandRange(1.f - WaveIntervalJitter, 1.f + WaveIntervalJitter), WaveMinGap);
+	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::ClearWaves()
+{
+	for (const FFireWave& Wave : FireWaves)
+	{
+		if (UDecalComponent* const Decal = Wave.Decal.Get()) Decal->DestroyComponent();
+		if (UInstancedStaticMeshComponent* const Wall = Wave.Wall.Get()) Wall->DestroyComponent();
+	}
+	FireWaves.Reset();
+}
+
+bool UknightGameplayAbility_JanyeolCoreOverload::IsPlayerNearCore() const
+{
+	const APawn* const Player = GetWorld() ? FirstPlayer(*GetWorld()) : nullptr;
+	return Player && WaveNearCoreDistance > 0.f && FVector::DistSquared2D(Player->GetActorLocation(), GetCoreLocation()) <= FMath::Square(WaveNearCoreDistance);
+}
+
+float UknightGameplayAbility_JanyeolCoreOverload::WaveHeightAt(float Radius) const
+{
+	const float Rise = FMath::Clamp(Radius / 200.f, 0.f, 1.f);
+	const float Travel = FMath::Clamp(Radius / FMath::Max(WaveReach, 1.f), 0.f, 1.f);
+	return WaveWallHeight * (0.3f + 0.7f * Rise) * FMath::Pow(1.f - Travel, WaveShrinkExponent);
+}
+
+float UknightGameplayAbility_JanyeolCoreOverload::WaveOpacityAt(float Radius) const
+{
+	const float Travel = FMath::Clamp(Radius / FMath::Max(WaveReach, 1.f), 0.f, 1.f);
+	return 1.f - FMath::SmoothStep(WaveFadeStart, 1.f, Travel);
+}
+
+float UknightGameplayAbility_JanyeolCoreOverload::GapHalfAngleAt(float Radius) const
+{
+	return FMath::Min(WaveGapHalfAngle, FMath::RadiansToDegrees(WaveGapHalfWidth / FMath::Max(Radius, 1.f)));
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::FadeOutWaves()
+{
+	for (FFireWave& Wave : FireWaves)
+	{
+		if (Wave.FadeTime < 0.f)
+		{
+			Wave.FadeTime = 0.f;
+		}
+	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::StartPushInvulnerable(APawn& Player)
+{
+	UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(&Player);
+	if (!ASC)
+	{
+		return;
+	}
+	if (PushInvulnerableASC.Get() != ASC)
+	{
+		StopPushInvulnerable();
+		ASC->AddLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+		PushInvulnerableASC = ASC;
+	}
+	PushInvulnerableAge = 0.f;
+	PushLandedAge = 0.f;
+	// 날아가는 동안 불기둥 발판 옆면에 걸려 멈추지 않게 발판 충돌을 끈다(무적이 풀릴 때 다시 켬).
+	SetVentStepsBlocking(false);
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::SetVentStepsBlocking(bool bBlock)
+{
+	bVentStepsOff = !bBlock;
+	for (FFireVent& Vent : Vents)
+	{
+		if (AActor* const Step = Vent.Step.Get())
+		{
+			Step->SetActorEnableCollision(bBlock);
+		}
+	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::TickPushInvulnerable(float Delta)
+{
+	UAbilitySystemComponent* const ASC = PushInvulnerableASC.Get();
+	if (!ASC)
+	{
+		return;
+	}
+	PushInvulnerableAge += Delta;
+	const ACharacter* const Character = Cast<ACharacter>(ASC->GetAvatarActor());
+	const bool bAirborne = Push.IsActive() || (Character && Character->GetCharacterMovement() && Character->GetCharacterMovement()->IsFalling());
+	PushLandedAge = bAirborne ? 0.f : PushLandedAge + Delta;
+	if (PushLandedAge >= PushInvulnerableAfterLanding || PushInvulnerableAge >= PushInvulnerableMax)
+	{
+		StopPushInvulnerable();
+	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::TickPushSubstepped(float Delta)
+{
+	constexpr float MaxStep = 1.f / 60.f;
+	while (Delta > 0.f && Push.IsActive())
+	{
+		const float Step = FMath::Min(Delta, MaxStep);
+		Push.Tick(Step);
+		Delta -= Step;
+	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::StopPushInvulnerable()
+{
+	if (UAbilitySystemComponent* const ASC = PushInvulnerableASC.Get())
+	{
+		ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+	}
+	PushInvulnerableASC.Reset();
+	SetVentStepsBlocking(true);
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::TrackPlayerJump()
+{
+	APawn* const Player = FirstPlayer(*GetWorld());
+	if (!Player)
+	{
+		bHasLastPlayerLocation = false;
+		return;
+	}
+	const FVector Location = Player->GetActorLocation();
+	const float Moved = bHasLastPlayerLocation ? FVector::Dist(Location, LastPlayerLocation) : 0.f;
+	if (Moved > PlayerJumpLogDistance)
+	{
+		// 한 번에 크게 옮겨졌다: 무엇 때문인지 알 수 있게 그때의 몽타주·켜진 능력을 남긴다.
+		const ACharacter* const Character = Cast<ACharacter>(Player);
+		const UAnimMontage* const Montage = Character ? Character->GetCurrentMontage() : nullptr;
+		FString Active;
+		if (UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player))
+		{
+			for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+			{
+				if (Spec.IsActive() && Spec.Ability)
+				{
+					Active += (Active.IsEmpty() ? TEXT("") : TEXT(", ")) + Spec.Ability->GetClass()->GetName();
+				}
+			}
+		}
+		UE_LOG(LogknightAI, Warning, TEXT("Core overload round %d stage %s: player moved %.0fcm in one step %s -> %s (boss %.0f -> %.0fcm), montage %s, abilities [%s]"),
+			Round, *UEnum::GetValueAsString(Stage), Moved, *LastPlayerLocation.ToCompactString(), *Location.ToCompactString(),
+			Boss.IsValid() ? FVector::Dist2D(LastPlayerLocation, Boss->GetActorLocation()) : -1.f,
+			Boss.IsValid() ? FVector::Dist2D(Location, Boss->GetActorLocation()) : -1.f,
+			*GetNameSafe(Montage), *Active);
+	}
+	LastPlayerLocation = Location;
+	bHasLastPlayerLocation = true;
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::StartDome()
+{
+	if (!Boss.IsValid())
+	{
+		return;
+	}
+	if (!IsValid(Dome))
+	{
+		UStaticMesh* const Mesh = DomeMesh.LoadSynchronous();
+		UMaterialInterface* const Material = DomeMaterial.LoadSynchronous();
+		if (!Mesh || !Material)
+		{
+			return;
+		}
+		Dome = NewObject<UStaticMeshComponent>(Boss.Get());
+		Dome->SetStaticMesh(Mesh);
+		Dome->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Dome->SetCastShadow(false);
+		Dome->SetUsingAbsoluteLocation(true);
+		Dome->SetUsingAbsoluteRotation(true);
+		Dome->SetUsingAbsoluteScale(true);
+		Dome->RegisterComponent();
+		DomeMaterialInstance = UMaterialInstanceDynamic::Create(Material, this);
+		Dome->SetMaterial(0, DomeMaterialInstance);
+	}
+	// 구 가운데를 바닥에 두면 아래 반은 땅에 가려 반구로 보인다.
+	Dome->SetWorldLocation(Center);
+	Dome->SetWorldScale3D(FVector(0.01f));
+	Dome->SetVisibility(true);
+	DomeTime = 0.f;
+	TickDome(0.f);
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::TickDome(float Delta)
+{
+	if (DomeTime < 0.f || !IsValid(Dome))
+	{
+		return;
+	}
+	DomeTime += Delta;
+	const float Alpha = FMath::Clamp(DomeTime / FMath::Max(DomeDuration, 0.1f), 0.f, 1.f);
+	// 빠르게 부풀다가 끝에서 느려지고, 부푼 만큼 옅어진다. 기본 구 메시는 반지름 50cm.
+	const float Radius = DomeRadius * (1.f - FMath::Pow(1.f - Alpha, 3.f));
+	Dome->SetWorldScale3D(FVector(FMath::Max(Radius, 1.f) / 50.f));
+	if (DomeMaterialInstance)
+	{
+		DomeMaterialInstance->SetScalarParameterValue(TEXT("Opacity"), 1.f - Alpha * Alpha);
+	}
+	if (Alpha >= 1.f)
+	{
+		Dome->SetVisibility(false);
+		DomeTime = -1.f;
+	}
 }
 
 void UknightGameplayAbility_JanyeolCoreOverload::EndAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -453,8 +1966,9 @@ void UknightGameplayAbility_JanyeolCoreOverload::EndAbility(FGameplayAbilitySpec
 {
 	if (!IsEndAbilityValid(Handle, ActorInfo)) return;
 	GetWorld()->GetTimerManager().ClearTimer(Clock);
-	ClearFire();
-	HideRingVisual(true);
+	ClearWaves();
+	ClearVents();
+	ClearCookedGround(true);
 	StopCoreGlow(true);
 	if (ShockwaveDecal)
 	{
@@ -463,7 +1977,22 @@ void UknightGameplayAbility_JanyeolCoreOverload::EndAbility(FGameplayAbilitySpec
 		ShockwaveMaterialInstance = nullptr;
 	}
 	ShockwaveTime = -1.f;
+	if (IsValid(Dome))
+	{
+		Dome->DestroyComponent();
+	}
+	Dome = nullptr;
+	DomeMaterialInstance = nullptr;
+	DomeTime = -1.f;
 	Push.Reset();
+	StopPushInvulnerable();
+	if (ExhaustedAudio)
+	{
+		ExhaustedAudio->Stop();
+		ExhaustedAudio = nullptr;
+	}
+	bExhausted = false;
+	bExecutionOffered = false;
 	// 처형으로 넘어갔으면 열기를 남겨 두고 식음(HandleFinalUltimateChanged)을 기다린다.
 	if (!Boss.IsValid() || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::Executing)
 	{
@@ -471,222 +2000,25 @@ void UknightGameplayAbility_JanyeolCoreOverload::EndAbility(FGameplayAbilitySpec
 	}
 	if (Boss.IsValid())
 	{
+		Boss->SetUltimateHitWindowOpen(false);
+		Boss->SetUltimateLockOnPoint(NAME_None, FGameplayTag());
+		if (IsValid(CorePoint))
+		{
+			CorePoint->DestroyComponent();
+		}
+		CorePoint = nullptr;
+		SetCoreExposedTag(false);
+		Boss->OnHitWhileInvulnerable.Remove(BlockedHitHandle);
 		if (PlayingMontage) Boss->StopAnimMontage(PlayingMontage);
 		if (bJumping) Boss->GetCharacterMovement()->SetMovementMode(MOVE_Falling);
 	}
+	BlockedHitHandle.Reset();
 	bJumping = false;
+	bCoreBreakPending = false;
 	PlayingMontage = nullptr;
 	Boss.Reset();
 	SetStage(EknightCoreOverloadStage::Inactive);
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
-}
-
-FRotator UknightGameplayAbility_JanyeolCoreOverload::FireStripDirection(int32 Index, int32 Count) const
-{
-	return FRotator(0.f, ApproachYaw + 80.f + 200.f * Index / FMath::Max(Count - 1, 1), 0.f);
-}
-
-float UknightGameplayAbility_JanyeolCoreOverload::FireStripTime(int32 Index, int32 Count)
-{
-	// SpreadFire: 1.65초부터 1.8초 동안 Progress가 0 → 1, Index번째 줄은 Progress >= Index / (Count - 1)에서 깔린다.
-	return 1.65f + 1.8f * Index / FMath::Max(Count - 1, 1);
-}
-
-void UknightGameplayAbility_JanyeolCoreOverload::UpdateFireWarnings()
-{
-	const int32 Count = Round + 2;
-	while (FireWarnings.Num() < Count && StageTime >= FireStripTime(FireWarnings.Num(), Count) - FireWarningLead)
-	{
-		const int32 Index = FireWarnings.Num();
-		FFireWarning& Warning = FireWarnings.AddDefaulted_GetRef();
-		if (Index < FireCount || !Boss.IsValid())
-		{
-			continue;
-		}
-		const FRotator Direction = FireStripDirection(Index, Count);
-		// 불줄기(SpreadFire: 가운데에서 1250cm, 길이 ±740cm)를 따라 붉은 균열 점 세 개.
-		if (UMaterialInterface* const Decal = FireWarningDecal.LoadSynchronous())
-		{
-			for (const float Along : { 750.f, 1250.f, 1750.f })
-			{
-				FVector Ground;
-				if (FindFloor(*Boss, Center + Direction.Vector() * Along, Ground))
-				{
-					Warning.Decals.Add(UGameplayStatics::SpawnDecalAtLocation(GetWorld(), Decal,
-						FVector(220.f, FireWarningDotRadius, FireWarningDotRadius), Ground, FRotator(-90.f, Direction.Yaw, 0.f), 0.f));
-				}
-			}
-		}
-		FVector Middle;
-		if (FindFloor(*Boss, Center + Direction.Vector() * 1250.f, Middle))
-		{
-			if (UNiagaraSystem* const Effect = FireWarningEffect.LoadSynchronous())
-			{
-				UNiagaraComponent* const Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Effect, Middle, Direction,
-					FVector::OneVector, false, true, ENCPoolMethod::None);
-				if (Component)
-				{
-					Component->SetAutoDestroy(true);
-				}
-				Warning.Effect = Component;
-			}
-			if (USoundBase* const Sound = FireWarningSound.LoadSynchronous())
-			{
-				UGameplayStatics::PlaySoundAtLocation(GetWorld(), Sound, Middle);
-			}
-		}
-	}
-}
-
-void UknightGameplayAbility_JanyeolCoreOverload::ClearFireWarnings(int32 Index)
-{
-	auto Clear = [](FFireWarning& Warning)
-	{
-		for (const TWeakObjectPtr<UDecalComponent>& Decal : Warning.Decals)
-		{
-			if (Decal.IsValid())
-			{
-				Decal->DestroyComponent();
-			}
-		}
-		Warning.Decals.Reset();
-		if (Warning.Effect.IsValid())
-		{
-			Warning.Effect->Deactivate();
-		}
-		Warning.Effect.Reset();
-	};
-	if (Index == INDEX_NONE)
-	{
-		for (FFireWarning& Warning : FireWarnings)
-		{
-			Clear(Warning);
-		}
-		FireWarnings.Reset();
-	}
-	else if (FireWarnings.IsValidIndex(Index))
-	{
-		Clear(FireWarnings[Index]);
-	}
-}
-
-void UknightGameplayAbility_JanyeolCoreOverload::UpdateRingVisual()
-{
-	const bool bVisible = (Stage == EknightCoreOverloadStage::Ring || Stage == EknightCoreOverloadStage::CoreExposed)
-		&& RingRadius > 1.f && RingRadius < RingReach && GetWorld();
-	if (!bVisible)
-	{
-		HideRingVisual(false);
-		return;
-	}
-	if (!RingDecal)
-	{
-		UMaterialInterface* const Material = RingMaterial.LoadSynchronous();
-		if (!Material)
-		{
-			return;
-		}
-		// 데칼 상자는 경기장 전체(RingReach)를 덮고, 고리 모양은 재질이 월드 좌표로 그린다.
-		RingDecal = UGameplayStatics::SpawnDecalAtLocation(GetWorld(), Material,
-			FVector(800.f, RingReach + 300.f, RingReach + 300.f), Center, FRotator(-90.f, 0.f, 0.f), 0.f);
-		RingMaterialInstance = RingDecal ? RingDecal->CreateDynamicMaterialInstance() : nullptr;
-	}
-	if (RingDecal)
-	{
-		RingDecal->SetVisibility(true);
-	}
-	if (RingMaterialInstance)
-	{
-		RingMaterialInstance->SetVectorParameterValue(TEXT("Center"), FLinearColor(Center));
-		RingMaterialInstance->SetScalarParameterValue(TEXT("RingRadius"), RingRadius);
-		RingMaterialInstance->SetScalarParameterValue(TEXT("HalfWidth"), RingHalfWidth);
-		RingMaterialInstance->SetScalarParameterValue(TEXT("GapYaw"), GapYaw);
-		RingMaterialInstance->SetScalarParameterValue(TEXT("GapHalfAngle"), GapHalfAngle);
-		RingMaterialInstance->SetScalarParameterValue(TEXT("Opacity"), 1.f);
-	}
-
-	// 고리 위 불꽃: 틈 구간을 빼고 고르게 세운다. 고리가 커지면 개수를 늘리고(최대 RingFlameMaxCount), 남는 것은 끈다.
-	UNiagaraSystem* const Flame = RingFlameEffect.LoadSynchronous();
-	if (!Flame || RingFlameMaxCount <= 0)
-	{
-		return;
-	}
-	const float Arc = 360.f - 2.f * GapHalfAngle;
-	const int32 Count = FMath::Clamp(FMath::CeilToInt(2.f * PI * RingRadius * Arc / 360.f / FMath::Max(RingFlameSpacing, 1.f)), 1, RingFlameMaxCount);
-	while (RingFlames.Num() < Count)
-	{
-		UNiagaraComponent* const Component = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Flame, Center, FRotator::ZeroRotator,
-			FVector::OneVector, false, false, ENCPoolMethod::None);
-		if (!Component)
-		{
-			break;
-		}
-		RingFlames.Add(Component);
-	}
-	for (int32 Index = 0; Index < RingFlames.Num(); ++Index)
-	{
-		UNiagaraComponent* const Component = RingFlames[Index];
-		if (!IsValid(Component))
-		{
-			continue;
-		}
-		if (Index >= Count)
-		{
-			if (Component->IsActive())
-			{
-				Component->Deactivate();
-			}
-			continue;
-		}
-		const float Angle = GapYaw + GapHalfAngle + Arc * (Index + 0.5f) / Count;
-		const FRotator Facing(0.f, Angle, 0.f);
-		Component->SetWorldLocationAndRotation(Center + Facing.Vector() * RingRadius, Facing);
-		if (!Component->IsActive())
-		{
-			Component->Activate(true);
-		}
-	}
-}
-
-void UknightGameplayAbility_JanyeolCoreOverload::HideRingVisual(bool bDestroy)
-{
-	if (RingDecal)
-	{
-		if (bDestroy)
-		{
-			RingDecal->DestroyComponent();
-			RingDecal = nullptr;
-			RingMaterialInstance = nullptr;
-		}
-		else
-		{
-			RingDecal->SetVisibility(false);
-		}
-	}
-	for (UNiagaraComponent* const Component : RingFlames)
-	{
-		if (!IsValid(Component))
-		{
-			continue;
-		}
-		if (bDestroy)
-		{
-			Component->DestroyComponent();
-		}
-		else if (Component->IsActive())
-		{
-			Component->Deactivate();
-		}
-	}
-	if (bDestroy)
-	{
-		RingFlames.Reset();
-		if (IsValid(RingWarningComponent))
-		{
-			RingWarningComponent->Deactivate();
-		}
-		RingWarningComponent = nullptr;
-	}
 }
 
 void UknightGameplayAbility_JanyeolCoreOverload::StartCoreGlow()
@@ -701,7 +2033,9 @@ void UknightGameplayAbility_JanyeolCoreOverload::StartCoreGlow()
 	{
 		if (UNiagaraSystem* const Effect = CoreGlowEffect.LoadSynchronous())
 		{
-			CoreGlow = UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, Mesh, CoreBone, FVector::ZeroVector, FRotator::ZeroRotator,
+			FName Socket;
+			USceneComponent* const Parent = GetCoreAttachParent(Socket);
+			CoreGlow = UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, Parent, Socket, FVector::ZeroVector, FRotator::ZeroRotator,
 				EAttachLocation::SnapToTarget, false, true, ENCPoolMethod::None);
 		}
 	}
@@ -712,7 +2046,9 @@ void UknightGameplayAbility_JanyeolCoreOverload::StartCoreGlow()
 	if (!IsValid(CoreLight))
 	{
 		CoreLight = NewObject<UPointLightComponent>(Boss.Get());
-		CoreLight->SetupAttachment(Mesh, CoreBone);
+		FName Socket;
+		USceneComponent* const Parent = GetCoreAttachParent(Socket);
+		CoreLight->SetupAttachment(Parent, Socket);
 		CoreLight->SetIntensityUnits(ELightUnits::Candelas);
 		CoreLight->SetLightColor(CoreLightColor);
 		CoreLight->SetAttenuationRadius(CoreLightRadius);
@@ -761,23 +2097,7 @@ void UknightGameplayAbility_JanyeolCoreOverload::StartShockwave()
 	{
 		return;
 	}
-	const FVector Chest = Boss->GetMesh() ? Boss->GetMesh()->GetSocketLocation(CoreBone) : Boss->GetActorLocation();
-	// 노심에서 불티가 터지며 비명, 동시에 충격파가 바닥을 훑고 퍼진다(피해 없음).
-	if (UNiagaraSystem* const Effect = CoreBurstEffect.LoadSynchronous())
-	{
-		if (UNiagaraComponent* const Burst = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, Chest, FRotator::ZeroRotator,
-			FVector::OneVector, false, true, ENCPoolMethod::None))
-		{
-			// 반복 이펙트라 한 번 터진 뒤 끈다.
-			Burst->SetAutoDestroy(true);
-			FTimerHandle Handle;
-			World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(Burst, [Burst]() { Burst->Deactivate(); }), 1.2f, false);
-		}
-	}
-	if (USoundBase* const Scream = CoreScreamSound.LoadSynchronous())
-	{
-		UGameplayStatics::PlaySoundAtLocation(World, Scream, Chest, CoreScreamVolume);
-	}
+	// 포효의 충격파가 바닥을 훑고 퍼진다(피해 없음). 노심 불티·비명은 PlayCoreHurt.
 	if (USoundBase* const Sound = ShockwaveSound.LoadSynchronous())
 	{
 		UGameplayStatics::PlaySoundAtLocation(World, Sound, Center, ShockwaveVolume);
@@ -966,7 +2286,7 @@ void UknightGameplayAbility_JanyeolCoreOverload::HandleFinalUltimateChanged(Akni
 	{
 		return;
 	}
-	if (Phase == EknightFinalUltimatePhase::Active || Phase == EknightFinalUltimatePhase::Executing)
+	if (Phase == EknightFinalUltimatePhase::Active || Phase == EknightFinalUltimatePhase::ExecutionReady || Phase == EknightFinalUltimatePhase::Executing)
 	{
 		return;
 	}

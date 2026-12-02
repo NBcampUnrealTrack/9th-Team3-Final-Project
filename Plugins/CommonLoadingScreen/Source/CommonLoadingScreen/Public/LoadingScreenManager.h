@@ -126,6 +126,7 @@ private:
 
 	/** True when the loading screen is currently being shown */
 	bool bCurrentlyShowingLoadingScreen = false;
+	bool bRequestedCleanupDuringHold = false;
 };
 
 #undef UE_API

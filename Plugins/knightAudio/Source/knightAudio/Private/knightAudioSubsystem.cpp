@@ -172,7 +172,7 @@ float UknightAudioSubsystem::ResolveFadeTime(float FadeTime) const
 	return FadeTime >= 0.f ? FadeTime : GetDefault<UknightAudioSettings>()->DefaultMusicFadeTime;
 }
 
-void UknightAudioSubsystem::PlayMusic(USoundBase* Music, float FadeTime, float LoopGap)
+void UknightAudioSubsystem::PlayMusic(USoundBase* Music, float FadeTime, float LoopGap, float StartTime)
 {
 	UWorld* const World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
 	if (!World || !Music)
@@ -205,7 +205,12 @@ void UknightAudioSubsystem::PlayMusic(USoundBase* Music, float FadeTime, float L
 	{
 		NewMusic->OnAudioFinishedNative.AddUObject(this, &ThisClass::HandleMusicFinished);
 	}
-	NewMusic->FadeIn(Fade);
+	// Progress is only reported for sounds that had a listener when they started.
+	NewMusic->OnAudioPlaybackPercentNative.AddWeakLambda(this, [this](const UAudioComponent* Component, const USoundWave* Wave, float Percent)
+	{
+		if (Component == MusicComponent.Get()) OnMusicPlaybackPercent.Broadcast(Component, Wave, Percent);
+	});
+	NewMusic->FadeIn(Fade, 1.f, FMath::Max(StartTime, 0.f));
 	MusicComponent = NewMusic;
 	MusicLoopGap = LoopGap;
 }

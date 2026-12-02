@@ -1,4 +1,5 @@
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "AbilitySystem/Effects/knightGameplayEffect_Burn.h"
 #include "Raid/knightRaidGameMode.h"
 #include "Tutorial/knightTutorialMonsterComponent.h"
 
@@ -144,7 +145,10 @@ void UknightCoreAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMod
 			const UAbilitySystemComponent* const OwnerASC = GetOwningAbilitySystemComponent();
 			auto* Tutorial = OwnerASC && OwnerASC->HasMatchingGameplayTag(knightTutorialMonsterTags::State_Monster_LastStand)
 				? GetOwningActor()->FindComponentByClass<UknightTutorialMonsterComponent>() : nullptr;
-			const float MinHealth = Tutorial && Tutorial->IsGuidedPractice() ? FMath::Min(1.f, OldHealth) : 0.f;
+			// 죽이지 않는 화상(잔열 화염지대 등): 체력 1에서 멈춘다.
+			const UknightGameplayEffect_Burn* const Burn = Cast<UknightGameplayEffect_Burn>(Data.EffectSpec.Def);
+			const bool bNonLethal = (Tutorial && Tutorial->IsGuidedPractice()) || (Burn && Burn->bNonLethal);
+			const float MinHealth = bNonLethal ? FMath::Min(1.f, OldHealth) : 0.f;
 			SetHealth(FMath::Clamp(OldHealth - LocalDamage, MinHealth, GetMaxHealth()));
 			const float NewHealth = GetHealth();
 			if (NewHealth < OldHealth)

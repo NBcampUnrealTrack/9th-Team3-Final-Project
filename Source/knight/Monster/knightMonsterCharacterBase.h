@@ -203,9 +203,15 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
 	bool StartFinalUltimateRound(int32 Round);
 
-	/** Pattern has finished. Enter the existing terminal knockdown before offering execution. */
+	/**
+	 * Pattern has finished. Enter the existing terminal knockdown before offering execution.
+	 * bStanding이면 넉다운 없이 서 있는 채로 처형 준비가 된다(잔열 4페이즈: 서서 헐떡임, 자세는 패턴 능력이 맡는다).
+	 */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
-	bool FinishFinalUltimate();
+	bool FinishFinalUltimate(bool bStanding = false);
+
+	/** 넉다운 없이 서 있는 채로 처형을 기다리는지(FinishFinalUltimate(true)). */
+	bool IsFinalExecutionStanding() const { return bFinalExecutionStanding; }
 
 	/** Start the execution cut. Janyeol's final successful core stab starts it directly from Active. */
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category="Knight|Monster|Final Ultimate")
@@ -213,6 +219,31 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category="Knight|Monster|Final Ultimate")
 	FknightFinalUltimateChanged OnFinalUltimateChanged;
+
+	/**
+	 * 무적(State.Invulnerable) 중에 막힌 근접 타격을 알린다. 피해는 들어가지 않는다.
+	 * 공격자, 맞은 지점, 그 타격을 낸 어빌리티를 넘긴다. 잔열 노심 폭주가 '노심을 강하게 친 공격'을 가려낼 때 쓴다.
+	 */
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FknightBlockedHit, AActor* /*Attacker*/, const FHitResult& /*Hit*/, const UGameplayAbility* /*SourceAbility*/);
+	FknightBlockedHit OnHitWhileInvulnerable;
+
+	/**
+	 * 최후 궁극기 패턴(Active)·처형 대기(ExecutionReady) 중에도 근접 타격이 몸에 닿게 한다(평소 궁극기 중에는 맞지 않는다). 무적 태그는 그대로라 피해는 없고
+	 * OnHitWhileInvulnerable만 울린다. 잔열 노심 폭주가 노심을 칠 수 있는 동안 켠다.
+	 */
+	void SetUltimateHitWindowOpen(bool bOpen) { bUltimateHitWindowOpen = bOpen; }
+
+	/**
+	 * 락온 지점을 이 소켓 하나로 좁힌다(잔열 노심 노출 동안 에너지 핵만 락온). NAME_None이면 평소 부위 지점으로 돌아간다.
+	 * Part는 락온 부위 보정(그 부위 근처 타격을 락온 부위로)에 쓰는 부위 태그.
+	 */
+	/** 최후 궁극기 동안 락온 지점을 하나로 좁힌다. Component를 주면 그 컴포넌트 위치(소켓 대신, 잔열 에너지 핵 지점). */
+	void SetUltimateLockOnPoint(FName Socket, FGameplayTag Part, USceneComponent* Component = nullptr)
+	{
+		UltimateLockSocket = Socket;
+		UltimateLockPart = Part;
+		UltimateLockComponent = Component;
+	}
 
 protected:
 	virtual void BeginPlay() override;
@@ -371,6 +402,11 @@ private:
 	float QuestDifficultyMultiplier = 1.f;
 	bool bIsDying = false;
 	EknightFinalUltimatePhase FinalUltimatePhase = EknightFinalUltimatePhase::Disabled;
+	bool bFinalExecutionStanding = false;
+	bool bUltimateHitWindowOpen = false;
+	FName UltimateLockSocket;
+	FGameplayTag UltimateLockPart;
+	TWeakObjectPtr<USceneComponent> UltimateLockComponent;
 	int32 FinalUltimateRound = 0;
 	friend class AknightRaidGameMode;
 #if !UE_BUILD_SHIPPING

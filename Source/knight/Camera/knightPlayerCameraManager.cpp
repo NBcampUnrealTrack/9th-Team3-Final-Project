@@ -1092,6 +1092,14 @@ void AknightPlayerCameraManager::SetLockOnBlocked(bool bBlocked) const
 	}
 }
 
+void AknightPlayerCameraManager::FlashDarkness(const UPrimitiveComponent* Source, float Strength, float Seconds)
+{
+	if (UknightCameraModifier_Darkness* const Modifier = DarknessClass ? Cast<UknightCameraModifier_Darkness>(FindCameraModifierByClass(DarknessClass)) : nullptr)
+	{
+		Modifier->Flash(Source, Strength, Seconds);
+	}
+}
+
 void AknightPlayerCameraManager::SetDarknessSilhouette(const UPrimitiveComponent* Source, bool bVisible)
 {
 	if (UknightCameraModifier_Darkness* const Modifier = DarknessClass ? Cast<UknightCameraModifier_Darkness>(FindCameraModifierByClass(DarknessClass)) : nullptr)
