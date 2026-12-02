@@ -264,7 +264,7 @@ private:
 
 	/**
 	 * 회차마다 새로 넓어진 띠(이전 반지름 ~ 새 반지름)에 놓는 불 뿜는 자리 수. 밀어내는 포효(날아가는 동안)·노심 노출 동안 VentFirstDelay초 뒤부터 VentSpawnInterval초마다
-	 * 하나씩 차례로 장판 예고(바닥 원)가 뜨고, VentWarnTime 뒤부터 그 자리에서 불 분출 이펙트가 계속 쏟아지며 닿으면 VentBurnEffect.
+	 * 하나씩 차례로 장판 예고(바닥 원)가 뜨고, VentWarnTime 뒤부터 그 자리에서 불 분출 이펙트가 계속 쏟아지며 닿으면 피해·경직·밀림(VentHitDamage).
 	 * 띠를 개수만큼 고르게 나눈 각 칸에 하나씩 흩뿌린다(한쪽으로 몰리지 않게, 나오는 순서는 섞음). 플레이어 발밑(VentPlayerClearance, 날아가는 중이면 내려앉을 자리)만 비우고,
 	 * 다 뿌리도록 잔열로 오는 길목에 하나도 없으면 마지막 것을 길목에 놓는다(VentPathCount).
 	 * 불길은 3회차가 끝날 때까지 남고, 3회차 노심이 깨져 쓰러지면 새 분출을 멈추고 예고 장판은 VentShrinkTime초에 걸쳐 줄어든다. 바뀔 수 있는 값.
@@ -337,6 +337,7 @@ private:
 	float VentCrackSink = 40.f;
 	float VentHitReadyTime = 0.f;
 	FknightMonsterKnockback VentPush;
+	/** 불기둥에 맞으면 더 거는 효과. 기본은 없음(맞는 피해·경직·밀림만). 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Fire Vents")
 	TSubclassOf<UGameplayEffect> VentBurnEffect;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Fire Vents")
@@ -509,6 +510,36 @@ private:
 	/** 파동이 나갈 때 땅 울림 소리 크기. 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0, ClampMax=2))
 	float WaveSoundVolume = 1.f;
+	/**
+	 * 파동 전조: 파동이 나가기 WaveWarnTime초 전부터 숨 들이켜는 소리(WaveWarnSound, 끝부분 WaveWarnTime초만)·약한 화면 흔들림(WaveWarnShake, 세기 WaveWarnShakeScale)·
+	 * 노심 충전(CoreChargeIntensity)과 함께, 마지막 WaveWarnPulseTime초 동안 화염지대 용암 금이 잔열 발밑으로 달아오르며 빨려 든다(용암 재질 PulseRadius).
+	 * 띠 시작 거리 = 화염지대 반지름 x WaveWarnPulseStartRatio(최소 WaveWarnRingRadius cm, 화염지대보다 멀지 않게), 띠 폭 = WaveWarnPulseWidth + 반지름 x WaveWarnPulseWidthPerRadius,
+	 * 밝기 배수 WaveWarnPulseGain. 노심에는 모으기 불티(CoreGlowEffect)를 WaveWarnChargeScale배로 하나 더 띄운다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0.1, Units="s"))
+	float WaveWarnTime = 0.6f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves")
+	TSoftObjectPtr<USoundBase> WaveWarnSound;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0, ClampMax=2))
+	float WaveWarnVolume = 0.8f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=100, Units="cm"))
+	float WaveWarnRingRadius = 900.f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=20, Units="cm"))
+	float WaveWarnPulseWidth = 250.f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0))
+	float WaveWarnPulseWidthPerRadius = 0.1f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0, ClampMax=1))
+	float WaveWarnPulseStartRatio = 0.5f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0.05, Units="s"))
+	float WaveWarnPulseTime = 0.4f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0))
+	float WaveWarnPulseGain = 1.f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0))
+	float WaveWarnChargeScale = 2.f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves")
+	TSoftClassPtr<UCameraShakeBase> WaveWarnShake;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0, ClampMax=2))
+	float WaveWarnShakeScale = 0.25f;
 
 	// ---- 불 반구(밀어내기) ----
 
@@ -556,14 +587,16 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Presentation", meta=(ClampMin=0, Units="cm"))
 	float CoreLightRadius = 1400.f;
 
-	/** 노심 박동 간격(초)과 박동마다 내는 소리. 바뀔 수 있는 값. */
-	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Presentation", meta=(ClampMin=0.1, Units="s"))
-	float CorePulsePeriod = 0.9f;
+	/**
+	 * 노심 충전(파동 전조): 평소엔 CoreLightIntensity의 35%로 은은하다가, 파동 전조(WaveWarnTime) 동안 CoreChargeIntensity배까지
+	 * 점점 세지며 CoreChargeColor(하얗게 달아오름)로 바뀌고, 파동이 나가면 CoreFlashTime초에 걸쳐 사그라든다. 노심 박동 = 파동 신호. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Presentation", meta=(ClampMin=0.35))
+	float CoreChargeIntensity = 2.5f;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Presentation")
-	TSoftObjectPtr<USoundBase> CorePulseSound;
-	/** 박동 소리 크기(1 = 원본). 바뀔 수 있는 값. */
-	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Presentation", meta=(ClampMin=0, ClampMax=2))
-	float CorePulseVolume = 0.35f;
+	FLinearColor CoreChargeColor = FLinearColor(1.f, 0.88f, 0.7f);
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Presentation", meta=(ClampMin=0.05, Units="s"))
+	float CoreFlashTime = 0.4f;
 
 	/** 찌른 뒤(1·2회차) 가슴에서 터지는 불티 이펙트와 비명. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Presentation")
@@ -605,7 +638,6 @@ private:
 	TObjectPtr<UDecalComponent> ShockwaveDecal;
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> ShockwaveMaterialInstance;
-	float CorePulseTime = 0.f;
 	/** 충격파가 퍼진 시간(초). 음수면 없음. */
 	float ShockwaveTime = -1.f;
 
@@ -768,6 +800,17 @@ private:
 	};
 	TArray<FFireWave> FireWaves;
 	float NextWaveTime = 0.f;
+	/** 파동 전조가 시작된 뒤 지난 시간(초). 음수면 전조 없음. */
+	float WaveWarnAge = -1.f;
+	/** 파동이 나간 뒤 노심 번쩍임이 사그라드는 시간(초). 음수면 없음. */
+	float CoreFlashAge = -1.f;
+	/** 전조 동안 노심에 더 띄운 모으기 불티. */
+	TWeakObjectPtr<UNiagaraComponent> WaveWarnCharge;
+	/** 파동 전조 시작(소리·흔들림·불티)과 끝(불티·용암 띠 끔). */
+	void StartWaveWarning();
+	void StopWaveWarning();
+	/** 노심 불빛(충전·번쩍임)과 용암 띠를 갱신한다. */
+	void TickWaveWarning(float Delta);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UDecalComponent> CookDecal;

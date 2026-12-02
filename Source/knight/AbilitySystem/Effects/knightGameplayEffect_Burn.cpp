@@ -55,5 +55,6 @@ UknightGameplayEffect_CoreZoneBurn::UknightGameplayEffect_CoreZoneBurn(const FOb
 		Modifiers[0].ModifierMagnitude = FGameplayEffectModifierMagnitude(FScalableFloat(0.5f));
 	}
 	bNonLethal = true;
+	bScaleByRemainingHealth = true;
 }
 

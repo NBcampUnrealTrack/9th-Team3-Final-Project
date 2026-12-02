@@ -544,14 +544,17 @@ EknightUltimateInteraction AknightRaidGameMode::GetAvailableUltimateInteraction(
 	const auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
 	if (ASC->HasMatchingGameplayTag(knightGameplayTags::State_InputBlocked) || ASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact))
 		return EknightUltimateInteraction::None;
-	// 잔열은 F 상호작용(안내·바닥 표시 포함)이 없다. 노심을 강하게 친 공격이 TryRequestCoreBreak로 넘긴다.
+	// 잔열의 1~3회차(Active)에는 F 상호작용이 없다. 노심을 강하게 친 공격이 TryRequestCoreBreak로 찌르기 컷을 연다.
 	if (UltimateBossId == TEXT("Janyeol") && Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Active)
 	{
 		return EknightUltimateInteraction::None;
 	}
-	if ((UltimateBossId != TEXT("Janhyang") && UltimateBossId != TEXT("Heukgwan"))
-		|| !bUltimateDownReady || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::ExecutionReady
-		|| !Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown))
+	// 마지막 처형은 다른 보스와 같이 F. 잔열은 3회차 뒤 쓰러지지 않고 서서 헐떡이며(IsFinalExecutionStanding) 처형을 기다린다.
+	const bool bJanyeol = UltimateBossId == TEXT("Janyeol");
+	const bool bExecutionPose = Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown)
+		|| (bJanyeol && Boss->IsFinalExecutionStanding());
+	if ((UltimateBossId != TEXT("Janhyang") && UltimateBossId != TEXT("Heukgwan") && !bJanyeol)
+		|| !bUltimateDownReady || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::ExecutionReady || !bExecutionPose)
 		return EknightUltimateInteraction::None;
 	const double Reach = GetUltimateInteractionRadius(EknightUltimateInteraction::Execution);
 	const FVector Delta = Player->GetActorLocation() - Boss->GetActorLocation();
@@ -581,13 +584,7 @@ bool AknightRaidGameMode::TryRequestCoreBreak(APawn* Player)
 	if (bUltimateInteractionPending || !IsCurrentUltimateBoss(Boss) || !IsUltimatePlayer(Player) || GetWorld()->IsPaused()
 		|| UltimateBossId != TEXT("Janyeol"))
 		return false;
-	// 4페이즈: 3회차 뒤 서서 헐떡이는 잔열의 노심에 강한 공격 → 처형(넉다운으로 기다리는 경우도 받는다).
-	if (Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::ExecutionReady)
-	{
-		return bUltimateDownReady
-			&& (Boss->IsFinalExecutionStanding() || Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown))
-			&& RequestUltimateInteraction(Player, EknightUltimateInteraction::Execution);
-	}
+	// 4페이즈(처형 대기)는 노심을 쳐도 넘어가지 않는다. 처형은 다른 보스와 같이 F(TryRequestUltimateInteraction).
 	if (Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::Active)
 		return false;
 	const auto* Core = GetActiveCoreOverload();
