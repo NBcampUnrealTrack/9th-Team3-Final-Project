@@ -344,6 +344,10 @@ struct KNIGHT_API FknightMonsterDownRagdoll
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll")
 	FName CurveName = TEXT("CreatureDownPhysics");
 
+	/** 다운 중(CurveName 커브 비례) 골반과 다리를 바닥 쪽으로 낮추는 거리(cm). 옆으로 쓰러진 몸통이 살짝 바닥에 눌러 앉게 한다. 0이면 쓰지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll", meta=(ClampMin=0, Units="cm"))
+	float DownPelvisSink = 0.f;
+
 	/**
 	 * 뼈 묶음별 관절 설정. 관절의 자식 뼈가 처음으로 들어 있는 항목을 쓴다. 어느 항목에도 없으면 피직스 에셋 값 그대로다.
 	 * 날개는 손가락을 곧게(작은 한계, 강한 당김) 두고 팔꿈치만 처지게(넓은 한계, 약한 당김) 해야 막이 천처럼 펄럭이지 않는다.
