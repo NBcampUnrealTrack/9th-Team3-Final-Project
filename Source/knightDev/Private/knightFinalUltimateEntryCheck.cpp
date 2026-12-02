@@ -7,6 +7,8 @@
 #include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "CommonButtonBase.h"
+#include "Editor.h"
 #include "Camera/knightFinalUltimateCameraComponent.h"
 #include "Combat/knightFinalUltimateExecutionComponent.h"
 #include "Containers/Ticker.h"
@@ -39,6 +41,8 @@
 #include "Raid/knightRaidIntroTrigger.h"
 #include "Raid/knightRaidSubsystem.h"
 #include "Screens/knightRaidResultScreen.h"
+#include "Screens/knightConfirmModal.h"
+#include "Screens/knightPauseMenu.h"
 #include "System/knightGameplayTags.h"
 #include "UnrealClient.h"
 #include "Settings/KnightSettingsWidget.h"
@@ -74,6 +78,7 @@ struct FFinalUltimateEntryCheck
 	FName FailureRoute;
 	FString SaveNamespace;
 	TWeakObjectPtr<UknightRaidDefinition> ShortenedRaid;
+	double ExceptionStartedAt = 0.;
 	float OriginalTimeLimit = 0.f;
 	FDelegateHandle UltimateEventHandle;
 	int32 UltimateEvents = 0;
@@ -172,7 +177,14 @@ struct FFinalUltimateEntryCheck
 				FGameplayTagContainer(knightMonsterTags::Event_FinalUltimate), UltimateEventHandle);
 		}
 		UE_LOG(LogTemp, Display, TEXT("FinalUltimateEntryCheck COMPLETE failures=%d"), Failures);
-		FPlatformMisc::RequestExit(false);
+		if (Game.IsValid() && Game->GetWorld() && Game->GetWorld()->WorldType == EWorldType::PIE && GEditor)
+		{
+			GEditor->RequestEndPlayMap();
+		}
+		else
+		{
+			FPlatformMisc::RequestExit(false);
+		}
 		return false;
 	}
 
@@ -512,6 +524,67 @@ struct FFinalUltimateEntryCheck
 		const auto* State = World->GetGameState<AknightRaidGameState>();
 		if (!Mode || !State) return true;
 		const auto Phase = State->GetRaidPhase();
+		if (Step == 30)
+		{
+			auto* Boss = HardBoss.Get();
+			if (!Boss) return Finish();
+			const bool bAtDown = FailureRoute == TEXT("ReadyAbandon");
+			const auto Expected = bAtDown ? EknightFinalUltimatePhase::ExecutionReady : EknightFinalUltimatePhase::Active;
+			if (Boss->GetFinalUltimatePhase() != Expected) return true;
+			if (ExceptionStartedAt == 0.) ExceptionStartedAt = Now;
+			if (Now - ExceptionStartedAt < 3.5) return true;
+			auto* PC = World->GetFirstPlayerController();
+			auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PC->GetPawn());
+			if (!Check(ASC != nullptr, TEXT("player has an ability system"))) return Finish();
+			Check(ASC->HasMatchingGameplayTag(knightGameplayTags::State_LockOn_Blocked) == !bAtDown,
+				TEXT("Janhyang darkness blocks lock-on during Active and releases it by ExecutionReady"));
+			Check(bAtDown ? State->GetRecordedRaidTime() > PausedRecord : FMath::IsNearlyEqual(State->GetRecordedRaidTime(), PausedRecord, .005f),
+				TEXT("record clock respects the active and execution-ready boundaries"));
+			if (FailureRoute == TEXT("ActiveDeath"))
+			{
+				ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+				ApplyLethalDamage(*ASC, Boss);
+				CheckRejectedAfterFailure(*Raid, *Saves->GetSaveGame(), *Mode, *Boss, EknightRaidFailReason::KnightDestroyed);
+				Step = 32;
+			}
+			else
+			{
+				SendKey(*PC, EKeys::Escape, IE_Pressed);
+				SendKey(*PC, EKeys::Escape, IE_Released);
+				Step = 31;
+			}
+			return true;
+		}
+		if (Step == 31)
+		{
+			TArray<UUserWidget*> Widgets;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UknightPauseMenu::StaticClass(), false);
+			auto* Menu = Widgets.IsEmpty() ? nullptr : Cast<UknightPauseMenu>(Widgets[0]);
+			if (!Check(Menu && Menu->IsActivated() && UGameplayStatics::IsGamePaused(World), TEXT("Escape opens the real pause menu"))) return Finish();
+			auto* Abandon = Cast<UCommonButtonBase>(Menu->GetWidgetFromName(TEXT("Btn_Abandon")));
+			if (!Check(Abandon != nullptr, TEXT("pause menu offers abandon"))) return Finish();
+			Abandon->OnClicked().Broadcast();
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UknightConfirmModal::StaticClass(), false);
+			auto* Modal = Widgets.IsEmpty() ? nullptr : Cast<UknightConfirmModal>(Widgets[0]);
+			if (!Check(Modal && Modal->IsActivated(), TEXT("abandon requires confirmation"))) return Finish();
+			Modal->Confirm();
+			CheckRejectedAfterFailure(*Raid, *Saves->GetSaveGame(), *Mode, *HardBoss.Get(), EknightRaidFailReason::Abandoned);
+			Step = 10;
+			return true;
+		}
+		if (Step == 32)
+		{
+			TArray<UUserWidget*> Widgets;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UknightRaidResultScreen::StaticClass(), false);
+			if (Widgets.IsEmpty() || !CastChecked<UknightRaidResultScreen>(Widgets[0])->IsActivated()) return true;
+			auto* PC = World->GetFirstPlayerController();
+			auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PC->GetPawn());
+			Check(Phase == EknightRaidPhase::Failed && ASC && !ASC->HasMatchingGameplayTag(knightGameplayTags::State_LockOn_Blocked),
+				TEXT("failure result opens and the darkness lock is released"));
+			Capture(TEXT("ActiveDeathResult.png"));
+			Step = 10; // The result screen's existing return timer takes us to the lobby.
+			return true;
+		}
 		if (Step == 3)
 		{
 			FknightRaidResult Result;
@@ -550,6 +623,8 @@ struct FFinalUltimateEntryCheck
 				TEXT("the raid deadline runs during the intro"));
 			RawAtStart = State->GetElapsedRaidTime();
 			Step = DownQuest.IsNone() ? 7 : 20;
+			if (FailureRoute == TEXT("ActiveDeath") || FailureRoute == TEXT("ActiveAbandon") || FailureRoute == TEXT("ReadyAbandon"))
+				Step = 30;
 			return true;
 		}
 		if (Step == 7 || Step == 8)
@@ -775,6 +850,9 @@ struct FFinalUltimateEntryCheck
 				TEXT("retry displays no stale interaction prompt"));
 			const auto* PC = World->GetFirstPlayerController();
 			const auto* Cut = PC->GetPawn()->FindComponentByClass<UknightFinalUltimateExecutionComponent>();
+			const auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PC->GetPawn());
+			Check(!UGameplayStatics::IsGamePaused(World) && ASC && !ASC->HasMatchingGameplayTag(knightGameplayTags::State_LockOn_Blocked),
+				TEXT("retry is unpaused with no old darkness lock"));
 			Check(HasPlayerCameraAndControls(*PC) && Cut && !Cut->IsSequenceActive() && !Cut->IsRangeMarkerVisible(),
 				TEXT("retry has a usable player camera, normal controls and no old cut or marker"));
 			return Finish();

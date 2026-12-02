@@ -299,6 +299,7 @@ private:
 	TObjectPtr<USoundBase> PlayingCombatTrack;
 	bool bCombatMusicLowHealth = false;
 	bool bCombatMusicEnded = false;
+	bool bCombatMusicSuspendedForUltimate = false;
 	/** 보스 BGM MetaSound에 마지막으로 보낸 Intensity. -1이면 아직 안 보냄. */
 	float CombatMusicIntensity = -1.f;
 	FGameplayTagContainer BrokenParts;

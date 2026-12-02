@@ -685,9 +685,13 @@ void AknightRaidGameMode::CheckUltimateDownPose()
 
 void AknightRaidGameMode::HandleUltimatePhaseChanged(AknightMonsterCharacterBase* Boss, EknightFinalUltimatePhase Phase, int32 Round)
 {
+	if (!IsCurrentUltimateBoss(Boss)) return;
+	if (Phase == EknightFinalUltimatePhase::Active)
+	{
+		UpdateMusic();
+	}
 	// Resume at execution entry. Change this policy here if execution is later excluded from the record.
-	if ((Phase == EknightFinalUltimatePhase::ExecutionReady || Phase == EknightFinalUltimatePhase::Executing)
-		&& IsCurrentUltimateBoss(Boss))
+	if (Phase == EknightFinalUltimatePhase::ExecutionReady || Phase == EknightFinalUltimatePhase::Executing)
 	{
 		GetRaidGameState()->SetRaidRecordPaused(false);
 		if (Phase == EknightFinalUltimatePhase::ExecutionReady)
@@ -756,7 +760,20 @@ void AknightRaidGameMode::UpdateMusic()
 	{
 		return;
 	}
-	UpdateCombatMusic(RaidState->GetRaidPhase());
+	const EknightRaidPhase Phase = RaidState->GetRaidPhase();
+	if (Phase == EknightRaidPhase::Explore || Phase == EknightRaidPhase::Combat)
+	{
+		// Phase changes, health and aggro can all update music within the same frame.
+		if (bCombatMusicSuspendedForUltimate) return;
+		if (UltimateBoss.IsValid() && UltimateBoss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Active)
+		{
+			bCombatMusicSuspendedForUltimate = true;
+			Audio->StopMusic(RaidDefinition->CombatMusicSwitchFadeTime);
+			PlayingCombatTrack = nullptr;
+			return;
+		}
+	}
+	UpdateCombatMusic(Phase);
 	const FknightRaidMusicStates& States = RaidDefinition->MusicStates;
 	switch (RaidState->GetRaidPhase())
 	{
@@ -795,7 +812,7 @@ void AknightRaidGameMode::UpdateCombatMusic(EknightRaidPhase Phase)
 	}
 	if (Phase == EknightRaidPhase::Success || Phase == EknightRaidPhase::Failed || Phase == EknightRaidPhase::Returning)
 	{
-		if (PlayingCombatTrack && Phase == EknightRaidPhase::Success && RaidDefinition->bCombatMusicDynamic)
+		if ((PlayingCombatTrack || bCombatMusicSuspendedForUltimate) && Phase == EknightRaidPhase::Success && RaidDefinition->bCombatMusicDynamic)
 		{
 			// 처치 연출 중에는 몸이 땅에 닿을 때(HandleFinishImpact)까지 지금 곡을 이어 간다.
 			const AknightRaidGameState* const RaidState = GetRaidGameState();
@@ -803,11 +820,18 @@ void AknightRaidGameMode::UpdateCombatMusic(EknightRaidPhase Phase)
 			{
 				return;
 			}
+			if (bCombatMusicSuspendedForUltimate)
+			{
+				// PlayEnding belongs to the boss MetaSound. The ultimate may have stopped or replaced it.
+				Audio->PlayMusic(UknightAssetManager::GetAsset(RaidDefinition->CombatMusic), 0.f);
+				Audio->SetMusicFloatParameter(TEXT("IntensityFadeTime"), 0.f);
+				Audio->SetMusicFloatParameter(TEXT("Intensity"), FMath::Max(0.f, CombatMusicIntensity));
+			}
 			// 끄지 않고 지금 상태(Normal/Enrage)의 엔딩으로 넘어간다. 엔딩이 끝나면 MetaSound가 스스로 끝난다.
 			Audio->SetMusicFloatParameter(TEXT("Ending"), 1.f);
 			Audio->TriggerMusicParameter(TEXT("PlayEnding"));
 		}
-		else if (PlayingCombatTrack)
+		else if (PlayingCombatTrack || bCombatMusicSuspendedForUltimate)
 		{
 			Audio->StopMusic(RaidDefinition->CombatMusicSwitchFadeTime);
 		}
