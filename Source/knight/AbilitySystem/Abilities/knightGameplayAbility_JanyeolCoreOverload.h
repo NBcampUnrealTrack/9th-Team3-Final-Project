@@ -6,6 +6,7 @@
 #include "knightGameplayAbility_JanyeolCoreOverload.generated.h"
 
 class AknightMonsterCharacterBase;
+class ACharacter;
 class USkeletalMeshComponent;
 enum class EknightFinalUltimatePhase : uint8;
 class UDecalComponent;
@@ -114,14 +115,25 @@ private:
 	TSoftObjectPtr<UAnimMontage> HurtMontage;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload", meta=(ClampMin=0, Units="s"))
 	float HurtDuration = 0.8f;
-	/** 포효로 밀어낼 때 플레이어를 띄우는 위쪽 속도(cm/s). 450이면 약 1m 떴다가 착지. 바뀔 수 있는 값. */
+	/** 포효로 밀어낼 때 플레이어를 띄우는 위쪽 속도(cm/s). 1000이면 약 5m 떴다가 약 2초 뒤 착지(770이면 약 3m, 450이면 약 1m). 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload", meta=(ClampMin=0, Units="cm/s"))
-	float PushLiftSpeed = 450.f;
-	/** 포효로 밀어내는 속도(cm/s)와 시간(초). 땅에서 떠서 마찰 없이 날아가므로 바닥에서 미는 것보다 약하게. 바뀔 수 있는 값. */
+	float PushLiftSpeed = 1000.f;
+	/**
+	 * 포효로 밀어내는 평균 속도(cm/s)와 시간(초). 미는 거리 = 속도 x 시간(1500 x 2.0 = 30m).
+	 * 시간은 공중에 떠 있는 시간에 맞춰 끝까지 포물선처럼 날아가게(짧으면 허공에서 멈췄다 수직으로 떨어진다). 바뀔 수 있는 값.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload", meta=(ClampMin=0))
-	float PushSpeed = 2400.f;
+	float PushSpeed = 1500.f;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload", meta=(ClampMin=0.05, Units="s"))
-	float PushTime = 0.85f;
+	float PushTime = 2.f;
+	/**
+	 * 밀려 날아가다 앞에 걸을 수 없는 턱(옆면)이 있으면 이 높이(cm)까지 몸을 들어 올려 넘긴다. 더 높은 벽은 그대로 막힌다.
+	 * 공용 밀어내기(FknightMonsterKnockback)는 그대로 두고 이 능력에서만 처리한다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload", meta=(ClampMin=0, Units="cm"))
+	float PushLedgeClimb = 150.f;
+	/** 밀려 날아가는 방향 앞에 PushLedgeClimb 안의 턱이 있으면 그 위로 들어 올린다. */
+	void ClimbPushLedge(ACharacter& Character);
 	/**
 	 * 포효로 밀려 날아가는 동안 플레이어 무적: 밀기가 끝나고 땅에 닿은 뒤 PushInvulnerableAfterLanding초까지(최대 PushInvulnerableMax초).
 	 * 날아가다 파동·불기둥·화염지대에 맞지 않게. 바뀔 수 있는 값.
@@ -190,7 +202,8 @@ private:
 
 	/**
 	 * 회차별 화염지대 반지름(cm). 이 안에 있으면 CookBurnInterval마다 CookBurnEffect를 건다.
-	 * 1회차는 몸 주변, 2·3회차는 처음 값(17m·30.5m)에서 2m·4m 더 넓혔다. 2·3회차 반지름은 노심을 맞고 밀어내는 포효와 함께 넓어진다. 바뀔 수 있는 값.
+	 * 1회차는 몸 주변, 2·3회차는 밀려 내려앉는 곳(약 30m 밀기, 벽이 가까우면 그 앞)에 맞춰 23m·38m: 2회차는 바깥에, 3회차는 안쪽에 내려앉는다.
+	 * 2·3회차 반지름은 노심을 맞고 밀어내는 포효와 함께 넓어진다. 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Fire Zone")
 	TArray<float> CookRadiusByRound;
@@ -861,7 +874,7 @@ private:
 	 */
 	bool CorrectPushDistance();
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload", meta=(ClampMin=0, Units="cm"))
-	float PushMinDistance = 2400.f;
+	float PushMinDistance = 2900.f;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload", meta=(ClampMin=0.05, Units="s"))
 	float PushCorrectTime = 0.3f;
 	bool bPushCorrected = false;
