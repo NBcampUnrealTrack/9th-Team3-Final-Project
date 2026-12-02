@@ -69,3 +69,5 @@ Content/Developers/
 
 # Personal MCP client settings (Claude Code)
 .mcp.json
+/.codex/
+/Claude outputs/
