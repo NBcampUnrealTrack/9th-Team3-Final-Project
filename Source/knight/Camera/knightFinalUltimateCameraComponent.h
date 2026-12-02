@@ -9,6 +9,8 @@
 //   3. 처형 대기(ExecutionReady): Stages["ExecutionReady"]가 있으면 그 구도, 없으면 평소 카메라로 돌아온다.
 //   4. 처형(Executing)·사망(Finished)·레이드 실패: 구도를 풀고 손을 뗀다. 처형 카메라와 처치 연출이 이어받는다.
 //      연출 컷이 돌고 있었어도 시점이 이미 다른 카메라(처치 연출 등)로 넘어갔으면 건드리지 않는다.
+//   5. 처형 컷(Exec_*_Cut1~5)과 처형 뒤 여운 컷(Exec_*_Finale)은 처형 연출(UknightFinalUltimateExecutionComponent)이
+//      PlayExternalShot으로 부른다. 컷 구도 스타일(거리·높이·회전·시야각 변화)은 cpp의 ResolveCinematicCutStyle.
 // 단계 이름 = 각 어빌리티 단계 enum 값의 이름(잔열 EknightCoreOverloadStage, 잔향 EknightResonanceStage,
 // 흑관 EknightCrystalCollapseStage). 예: Ring, GrandResonance, BlastWarning.
 // 조절(BP_Knight → FinalUltimateCamera): 보스별 프로필 Janyeol·Janhyang·Heukgwan, 어빌리티를 못 찾았을 때 DefaultProfile.

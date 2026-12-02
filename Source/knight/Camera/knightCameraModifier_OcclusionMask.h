@@ -15,7 +15,9 @@ class UMaterialParameterCollection;
  *   1. 매 프레임 머티리얼 파라미터 컬렉션(MPC_KnightCameraOcclusion)에 나이트 몸 가운데(KnightTarget)와 켜짐 정도(OcclusionWeight)를 쓴다.
  *   2. 보스 마스터 머티리얼(잔열·잔향·흑관·흑관 분노 블렌드)의 MF_KnightCameraOcclusionMask가 화소마다 카메라~나이트 원뿔 안인지,
  *      카메라에서 가까운지 보고 기존 카메라 페이드 디더 문턱을 낮춘다. 그림자는 그대로 둔다.
- *   3. 카메라가 나이트를 보고 있지 않으면(컷신·처형 시네 카메라) OcclusionWeight를 바로 0으로 내린다(시네 카메라에서 보스가 뚫리지 않게).
+ *   3. 카메라가 나이트를 보고 있지 않으면(등장·처치·궁극기 발동 컷신) OcclusionWeight를 바로 0으로 내린다(시네 카메라에서 보스가 뚫리지 않게).
+ *      단, 처형·노심 찌르기 히어로 컷의 시네 카메라(UknightFinalUltimateCameraComponent가 붙이는 "KnightHeroShotCamera" 태그)는
+ *      나이트가 주인공이므로 켠 채로 둔다(피직스 바디가 없는 흑관 날개 막이 렌즈 앞을 덮는 경우 대비).
  * 조절: 원뿔 반경·앞쪽 여유·근접 거리·비우는 정도는 MPC_KnightCameraOcclusion의 파라미터 기본값(에셋에서 바로 바뀐다).
  *       여기서는 켜고 끄는 시간과 원뿔 끝(나이트 몸) 높이. 값을 바꾸려면 이 클래스를 상속한 블루프린트를 카메라 매니저의 OcclusionMaskClass에 지정한다.
  * 확인: 콘솔 knight.Camera.OcclusionMask 0/1(0이면 예전처럼 보스 전체 흐리기와 가려진 나이트 실루엣을 쓴다),

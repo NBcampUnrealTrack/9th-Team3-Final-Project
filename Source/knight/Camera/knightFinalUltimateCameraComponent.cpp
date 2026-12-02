@@ -680,33 +680,35 @@ namespace
 		}
 		else if (Name.EndsWith(TEXT("_Cut3")))
 		{
-			// 초근접 히어로 기합 클로즈업: 전측면(116°)에서 나이트의 투구·갑옷·거상한 검을 주인공 구도로 줌인 오빗.
+			// 히어로 기합 미디엄 클로즈업: 측면(96°)에서 나이트 상반신·거상한 검과 뒤편 보스 머리를 함께 담아 줌인 오빗.
+			// 250cm 안쪽으로 붙으면 망토가 화면을 덮어 실루엣이 뭉개지므로 320cm에서 시작해 DriftIn으로만 다가간다.
 			Style.bHeroAnchor = true;
-			Style.HeroDistance = 250.f;
-			Style.HeroHeight = 142.f;
-			Style.HeroAimHeight = 128.f;
-			Style.HeroBossAimBias = 0.06f;
-			Style.HeroYawAbs = 116.f;
-			Style.OrbitDegrees = 18.f;
+			Style.HeroDistance = 320.f;
+			Style.HeroHeight = 150.f;
+			Style.HeroAimHeight = 132.f;
+			Style.HeroBossAimBias = 0.12f;
+			Style.HeroYawAbs = 96.f;
+			Style.OrbitDegrees = 16.f;
 			Style.RollStart = -2.4f;
 			Style.RollEnd = 0.f;
-			Style.FovDelta = -6.5f;
-			Style.CraneHeight = 10.f;
+			Style.FovDelta = -5.0f;
+			Style.CraneHeight = 12.f;
 		}
 		else if (Name.EndsWith(TEXT("_Cut4")))
 		{
 			// 최후 필살기 클라이맥스: 로우앵글 3/4에서 나이트 전신의 도약·스매시·발도와 보스 타격 폭발을 함께 담는다.
+			// 스매시 도약이 화면 밖으로 잘리지 않게 한 걸음 물러서(430cm) 낮게 잡고, 타격 순간 크레인으로 따라 오른다.
 			Style.bHeroAnchor = true;
-			Style.HeroDistance = 400.f;
-			Style.HeroHeight = 116.f;
-			Style.HeroAimHeight = 110.f;
+			Style.HeroDistance = 430.f;
+			Style.HeroHeight = 100.f;
+			Style.HeroAimHeight = 118.f;
 			Style.HeroBossAimBias = 0.24f;
 			Style.HeroYawAbs = 50.f;
 			Style.OrbitDegrees = -18.f;
 			Style.RollStart = 4.6f;
 			Style.RollEnd = 0.f;
 			Style.FovDelta = 8.0f;
-			Style.CraneHeight = 22.f;
+			Style.CraneHeight = 36.f;
 		}
 		else if (Name.EndsWith(TEXT("_Cut5")))
 		{
@@ -723,7 +725,31 @@ namespace
 			Style.FovDelta = 5.0f;
 			Style.CraneHeight = 90.f;
 		}
+		else if (Name.EndsWith(TEXT("_Finale")))
+		{
+			// 처형 여운: 나이트 등 뒤에서 한 걸음 물러나 쓰러진 보스 전신을 내려다보며 천천히 돌고 크레인 업으로 빠진다.
+			// 바라보는 점을 보스 쪽으로 기울여(0.52) 나이트는 화면 아래 옆 실루엣, 보스 몸통은 가운데에 오게 한다.
+			// 너무 낮고 가까우면(560cm·105cm) 검은 보스 몸이 화면을 메워 형태가 읽히지 않으므로 거리·높이를 넉넉히 둔다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 690.f;
+			Style.HeroHeight = 135.f;
+			Style.HeroAimHeight = 145.f;
+			Style.HeroBossAimBias = 0.52f;
+			Style.HeroYawAbs = 34.f;
+			Style.OrbitDegrees = 12.f;
+			Style.RollStart = 1.5f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = -3.f;
+			Style.CraneHeight = 65.f;
+		}
 		return Style;
+	}
+
+	/** 크레인 아웃(Cut5)·처형 여운(Finale)처럼 보스 전신을 담는 넓은 컷인지. */
+	bool IsWideEndingCut(FName Label)
+	{
+		const FString Name = Label.ToString();
+		return Name.EndsWith(TEXT("_Cut5")) || Name.EndsWith(TEXT("_Finale"));
 	}
 
 	float GetActorFeetZ(const AActor* Actor)
@@ -745,6 +771,94 @@ namespace
 
 	/** 컷 시작 시각(실제 시간)을 컴포넌트별로 보관해 슬로우모션(불릿 타임) 중에도 카메라가 부드럽게 흐르게 한다. */
 	TMap<TWeakObjectPtr<const UknightFinalUltimateCameraComponent>, double> GShotRealStartTimes;
+
+	/**
+	 * 히어로 컷(처형·노심 찌르기) 방향 기준축과 보스 몸 가림 회피.
+	 * 흐름:
+	 *   0) 기준축: 나이트 정면(애니메이션 루트 회전으로 보스 반대쪽을 볼 수 있음) 대신 "보스 몸의 가장 가까운 점 → 나이트" 방향을
+	 *      컷 시작 때 정해 0°(나이트 등 뒤)로 쓴다. 근접 컷의 바라보는 점도 이 축의 보스 쪽으로 잡는다.
+	 *   1) 크레인: 카메라→나이트(골반·가슴) 시선을 보스 피직스 바디가 막으면 막히지 않는 가장 낮은 높이로 끊어 올린다.
+	 *      가림이 풀리면 천천히(LiftFallSpeed) 원래 높이로 내려온다.
+	 *   2) 재조준: 어떤 높이로도 안 되면(날개·꼬리가 나이트를 감싼 경우) 나이트 둘레의 가까운 각도부터 찾아 바로 컷을 바꾼다.
+	 *      벽에 막혀 너무 가까워지는 자리는 고르지 않는다. 1)·2)의 끊어 옮기기는 HeroCutCooldown 동안 한 번만 한다.
+	 *      넓은 엔딩 컷(Cut5·Finale)은 구도 유지를 위해 컷 첫 프레임에만 재조준한다.
+	 *   3) 마무리: 보간 중인 실제 자리만 막혔으면 트인 목표 자리로 바로 옮기고, 목표까지 막혔으면 가린 지점 앞으로 당긴다
+	 *      (MinPullDistance보다 가까워지면 당기지 않고 다음 프레임 1)·2)에 맡긴다).
+	 * 튜닝: 아래 상수(OcclusionLiftSteps·LiftRiseSpeed·LiftFallSpeed·ReaimYawOffsets·ReaimLifts·HeroCutCooldown·
+	 *       OcclusionViewRadius·ClearanceRadius·MinPullDistance).
+	 *   4) 안전망: 히어로 컷 시네 카메라에는 "KnightHeroShotCamera" 태그를 붙여 보스 가림 부분 투명(OcclusionMask)을 켠 채로 둔다.
+	 *      피직스 바디가 없는 흑관 날개 막처럼 위 검사로 못 잡는 몸이 렌즈 앞을 덮어도 그 부분만 점무늬로 비워진다.
+	 * 확인: "final ultimate camera: <컷> boss occlusion lift/re-aim/pull-in" 로그(lift·pull-in은 컷마다 처음 한 번).
+	 */
+	struct FknightHeroShotState
+	{
+		/** 컷 시작 때 정한 나이트→보스 수평 방향(0이면 나이트 정면을 쓴다). */
+		FVector TowardBoss = FVector::ZeroVector;
+		float Lift = 0.f;
+		double LastHeroCutTime = -1.0e9;
+		bool bLoggedLift = false;
+		bool bLoggedPull = false;
+	};
+	TMap<TWeakObjectPtr<const UknightFinalUltimateCameraComponent>, FknightHeroShotState> GHeroShotStates;
+
+	constexpr float OcclusionLiftSteps[] = { 70.f, 140.f, 210.f, 280.f };
+	constexpr float LiftRiseSpeed = 12.f;
+	constexpr float LiftFallSpeed = 2.5f;
+	constexpr float ReaimYawOffsets[] = { 35.f, -35.f, 70.f, -70.f, 110.f, -110.f, 150.f, -150.f, 180.f };
+	constexpr float ReaimLifts[] = { 0.f, 140.f };
+	constexpr double HeroCutCooldown = 0.35;
+	constexpr float OcclusionViewRadius = 12.f;
+	/** 끊어 옮길 새 자리를 고를 때 요구하는 여유 반경. 막 트인 자리를 고르면 날개가 조금만 움직여도 다시 막혀 컷이 연달아 바뀐다. */
+	constexpr float ClearanceRadius = 35.f;
+	constexpr float MinPullDistance = 160.f;
+
+	/** 히어로 컷 중인 시네 카메라 표시. knightCameraModifier_OcclusionMask.cpp가 같은 이름으로 읽는다. */
+	const FName HeroShotCameraTag(TEXT("KnightHeroShotCamera"));
+
+	/**
+	 * 나이트 기준 "보스에서 멀어지는" 수평 방향. 거대 보스는 액터 중심이 멀리 있으므로 피직스 바디의 가장 가까운 점을 쓰고,
+	 * 가까운 점이 머리 위(날개 아래에 선 경우)라 수평 성분이 작으면 보스 중심 방향으로 대신한다.
+	 */
+	FVector ComputeAwayFromBoss(const AknightMonsterCharacterBase* Monster, const FVector& PlayerLoc)
+	{
+		if (!Monster)
+		{
+			return FVector::ZeroVector;
+		}
+		if (const USkeletalMeshComponent* const Mesh = Monster->GetMesh())
+		{
+			FVector Closest = FVector::ZeroVector;
+			if (Mesh->IsRegistered() && Mesh->GetClosestPointOnCollision(PlayerLoc, Closest) > 1.f)
+			{
+				const FVector Away2D(PlayerLoc.X - Closest.X, PlayerLoc.Y - Closest.Y, 0.f);
+				if (Away2D.SizeSquared() > FMath::Square(30.f))
+				{
+					return Away2D.GetSafeNormal();
+				}
+			}
+		}
+		return (PlayerLoc - Monster->GetActorLocation()).GetSafeNormal2D();
+	}
+
+	/** 보스 메시(피직스 에셋 바디)가 Eye에서 나이트 골반·가슴으로 향하는 시선 중 하나라도 가리는지. */
+	bool IsBossBlockingHeroView(USkeletalMeshComponent* BossMesh, const FVector& Eye, const FVector& PlayerFeet,
+		float Radius = OcclusionViewRadius)
+	{
+		if (!BossMesh || !BossMesh->IsRegistered())
+		{
+			return false;
+		}
+		const FVector Targets[] = { PlayerFeet + FVector::UpVector * 70.f, PlayerFeet + FVector::UpVector * 140.f };
+		for (const FVector& Target : Targets)
+		{
+			FHitResult Hit;
+			if (BossMesh->SweepComponent(Hit, Eye, Target, FQuat::Identity, FCollisionShape::MakeSphere(Radius), false))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 
 	/**
 	 * 피직스 에셋 바디로 메시 바운드가 과도하게 부풀어 오른 보스(흑관 다운 래그돌 등)는
@@ -986,9 +1100,19 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 	bExternalShot = bExternal;
 	Shot = InShot;
 	const FknightCinematicCutStyle CutStyle = ResolveCinematicCutStyle(Label);
+	// 히어로 컷(처형·노심 찌르기) 동안에는 보스 가림 부분 투명(UknightCameraModifier_OcclusionMask)이 시네 카메라에서도 켜지게 표시한다.
+	// 피직스 바디가 없는 흑관 날개 막처럼 위 가림 검사로 못 잡는 몸이 렌즈 앞을 덮어도 그 부분만 점무늬로 비워진다.
+	if (CutStyle.bActive && CutStyle.bHeroAnchor)
+	{
+		ShotCamera->Tags.AddUnique(HeroShotCameraTag);
+	}
+	else
+	{
+		ShotCamera->Tags.Remove(HeroShotCameraTag);
+	}
 	if (UCineCameraComponent* const CineComp = ShotCamera->GetCineCameraComponent())
 	{
-		const bool bCloseHeroCut = CutStyle.bActive && !Label.ToString().EndsWith(TEXT("_Cut5"));
+		const bool bCloseHeroCut = CutStyle.bActive && !IsWideEndingCut(Label);
 		const float TargetAperture = bCloseHeroCut ? 4.0f : 5.4f;
 		knightCinematicCamera::ConfigureCineCamera(ShotCamera, Shot.FieldOfView, TargetAperture, false);
 		CineComp->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
@@ -1011,13 +1135,19 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 		ShotHeroLight->SetVisibility(bUseFillLight);
 	}
 	// 컷 방향은 시작할 때 한 번 정한다(보스가 돌아도 카메라가 휘돌지 않게).
-	// bAlignToPlayerAxis가 켜져 있으면 나이트가 실제 베는 방향의 반대축을 0°로 삼아 나이트와 타격 지점을 함께 잡는다.
+	// bAlignToPlayerAxis가 켜져 있으면 나이트 등 뒤(보스에서 멀어지는 쪽)를 0°로 삼아 나이트와 타격 지점을 함께 잡는다.
+	// 스매시·발도 애니메이션의 루트 회전으로 나이트가 보스 반대쪽을 보더라도 카메라가 보스 몸속으로 들어가지 않게
+	// 나이트 정면이 아닌 보스 몸 기준 방향을 쓴다.
 	FVector Forward = FVector::ZeroVector;
 	if (Shot.bAlignToPlayerAxis && GetOwner())
 	{
 		if (CutStyle.bActive)
 		{
-			Forward = -GetOwner()->GetActorForwardVector().GetSafeNormal2D();
+			Forward = ComputeAwayFromBoss(TargetBoss, GetOwner()->GetActorLocation());
+			if (Forward.IsNearlyZero())
+			{
+				Forward = -GetOwner()->GetActorForwardVector().GetSafeNormal2D();
+			}
 		}
 		if (Forward.IsNearlyZero())
 		{
@@ -1052,7 +1182,7 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 			const FVector PlayerTorso = PlayerFeet + FVector::UpVector * 68.f;
 			const FVector PlayerEye = PlayerFeet + FVector::UpVector * 112.f;
 			const FVector PlayerHead = PlayerFeet + FVector::UpVector * 165.f;
-			const bool bWideEnding = Label.ToString().EndsWith(TEXT("_Cut5"));
+			const bool bWideEnding = IsWideEndingCut(Label);
 			const float BodySweepRadius = bWideEnding ? 32.f : 24.f;
 			USkeletalMeshComponent* const BossMesh = TargetBoss->GetMesh();
 
@@ -1155,6 +1285,8 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 	ShotDuration = FMath::Max(Seconds, 0.01f);
 	ShotEndTime = ShotStartTime + Seconds;
 	GShotRealStartTimes.Add(this, World->GetRealTimeSeconds());
+	FknightHeroShotState& HeroState = GHeroShotStates.Add(this, FknightHeroShotState());
+	HeroState.TowardBoss = (CutStyle.bActive && Shot.bAlignToPlayerAxis) ? -Forward : FVector::ZeroVector;
 	const bool bSnapCut = !bAlreadyOnOwnCamera || Shot.BlendIn <= 0.01f;
 	UpdateShotCamera(0.f, bSnapCut);
 	if (!bAlreadyOnOwnCamera)
@@ -1182,6 +1314,11 @@ void UknightFinalUltimateCameraComponent::EndShot(float BlendOut)
 		ShotHeroLight->SetVisibility(false);
 	}
 	GShotRealStartTimes.Remove(this);
+	GHeroShotStates.Remove(this);
+	if (ShotCamera)
+	{
+		ShotCamera->Tags.Remove(HeroShotCameraTag);
+	}
 	ShotBoss.Reset();
 	ShotLabel = NAME_None;
 	SetInputBlocked(false);
@@ -1225,7 +1362,9 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 		const double* const RealStart = GShotRealStartTimes.Find(this);
 		const double RealElapsed = RealStart ? (World->GetRealTimeSeconds() - *RealStart) : (World->GetTimeSeconds() - ShotStartTime);
 		// ExecutionComponent가 슬로우모션 여유분(+1.5s / +2.0s)을 더해 넘기므로 실제 컷 길이에 맞춰 진행률을 계산한다.
-		const float EffectiveDuration = FMath::Max(0.55f, ShotDuration - (ShotLabel == TEXT("CoreStab") ? 2.0f : 1.5f));
+		// 여운 컷은 여유분 없이 제 길이대로 넘겨받는다.
+		const float Padding = ShotLabel == TEXT("CoreStab") ? 2.0f : (ShotLabel.ToString().EndsWith(TEXT("_Finale")) ? 0.f : 1.5f);
+		const float EffectiveDuration = FMath::Max(0.55f, ShotDuration - Padding);
 		Progress = FMath::Clamp(static_cast<float>(RealElapsed / EffectiveDuration), 0.f, 1.f);
 	}
 	else if (ShotDuration > 0.f)
@@ -1236,6 +1375,8 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 	const FVector CurrentDir = Style.bActive && !FMath::IsNearlyZero(Style.OrbitDegrees)
 		? FRotator(0.f, Style.OrbitDegrees * EasedProgress, 0.f).RotateVector(ShotDirection)
 		: ShotDirection;
+	// 보스 가림 재조준으로 각도를 바꾼 프레임은 보간 없이 바로 끊어 새 자리로 옮긴다.
+	bool bSnapNow = bSnap;
 
 	FVector Desired = FVector::ZeroVector;
 	FVector SweepOrigin = Center;
@@ -1250,8 +1391,12 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 		Desired = PlayerFeet + CurrentDir * HeroDist + FVector::UpVector * (Style.HeroHeight + Style.CraneHeight * EasedProgress);
 		SweepOrigin = PlayerFeet + FVector::UpVector * 115.f;
 		const FVector PlayerAim = PlayerFeet + FVector::UpVector * Style.HeroAimHeight;
-		const FVector PlayerForward = GetOwner()->GetActorForwardVector().GetSafeNormal2D();
-		const bool bWideEnding = ShotLabel.ToString().EndsWith(TEXT("_Cut5"));
+		FknightHeroShotState& HeroState = GHeroShotStates.FindOrAdd(this);
+		// 바라보는 점은 컷 시작 때 정한 보스 쪽 방향을 쓴다(애니메이션이 나이트를 돌려도 타격 지점이 화면에 남게).
+		const FVector PlayerForward = !HeroState.TowardBoss.IsNearlyZero()
+			? HeroState.TowardBoss
+			: GetOwner()->GetActorForwardVector().GetSafeNormal2D();
+		const bool bWideEnding = IsWideEndingCut(ShotLabel);
 		const float ClampedBossZ = FMath::Clamp(Center.Z + HalfHeight * Shot.AimHeightScale,
 			FeetZ + 95.f, FeetZ + (bWideEnding ? 250.f : 195.f));
 		// 근접 액션 컷(1~4·찌르기)은 보스 바운드 중심이 옆으로 치우쳐도 나이트와 검격 타격 지점이 화면 중앙에 머물게 맞춘다.
@@ -1259,6 +1404,125 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 			? FVector(Center.X, Center.Y, ClampedBossZ)
 			: FVector(PlayerLoc.X + PlayerForward.X * 190.f, PlayerLoc.Y + PlayerForward.Y * 190.f, ClampedBossZ);
 		Aim = FMath::Lerp(PlayerAim, FocusTarget, Style.HeroBossAimBias);
+
+		// 보스 몸 가림 회피(크레인 → 재조준). 막힌 순간에는 보간하지 않고 바로 끊어 옮겨 카메라가 보스 몸을 뚫고 지나가지 않게 한다.
+		if (Style.bActive)
+		{
+			USkeletalMeshComponent* const BossMesh = TargetBoss->GetMesh();
+			const FVector HeroUp = FVector::UpVector * (Style.HeroHeight + Style.CraneHeight * EasedProgress);
+			const double RealNow = World->GetRealTimeSeconds();
+			const bool bCanCut = bSnap || RealNow - HeroState.LastHeroCutTime >= HeroCutCooldown;
+
+			// 지금 자리(목표 위치와 보간 중인 실제 카메라 위치)에서 막혔는지, 그리고 막히지 않는 가장 낮은 높이(없으면 -1)를 구한다.
+			// 쓰러지는 날개처럼 빠르게 지나가는 가림은 보간 중인 실제 위치에서 먼저 드러나므로 둘 다 본다.
+			const bool bBlockedNow = IsBossBlockingHeroView(BossMesh, Desired + FVector::UpVector * HeroState.Lift, PlayerFeet)
+				|| (!bSnap && IsBossBlockingHeroView(BossMesh, ShotLocation, PlayerFeet));
+			float LowestClearLift = -1.f;
+			if (!IsBossBlockingHeroView(BossMesh, Desired, PlayerFeet))
+			{
+				LowestClearLift = 0.f;
+			}
+			else
+			{
+				for (const float Step : OcclusionLiftSteps)
+				{
+					if (!IsBossBlockingHeroView(BossMesh, Desired + FVector::UpVector * Step, PlayerFeet))
+					{
+						LowestClearLift = Step;
+						break;
+					}
+				}
+			}
+
+			if (bBlockedNow && bCanCut && LowestClearLift >= 0.f)
+			{
+				// 1) 크레인: 여유 반경까지 트인 가장 낮은 높이로 끊어 올린다(없으면 겨우 트인 높이).
+				float CutLift = LowestClearLift;
+				if (LowestClearLift > 0.f || IsBossBlockingHeroView(BossMesh, Desired, PlayerFeet, ClearanceRadius))
+				{
+					for (const float Step : OcclusionLiftSteps)
+					{
+						if (Step >= LowestClearLift
+							&& !IsBossBlockingHeroView(BossMesh, Desired + FVector::UpVector * Step, PlayerFeet, ClearanceRadius))
+						{
+							CutLift = Step;
+							break;
+						}
+					}
+				}
+				HeroState.Lift = CutLift;
+				HeroState.LastHeroCutTime = RealNow;
+				bSnapNow = true;
+				if (!HeroState.bLoggedLift)
+				{
+					HeroState.bLoggedLift = true;
+					UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: %s boss occlusion lift %.0fcm"), *ShotLabel.ToString(), CutLift);
+				}
+			}
+			else if (bBlockedNow && bCanCut && (bSnap || !bWideEnding))
+			{
+				// 2) 재조준: 어떤 높이로도 안 되면 나이트 둘레의 가까운 각도부터 찾는다. 벽에 막혀 너무 가까워지는 자리는 버린다.
+				// 넓은 엔딩 컷(Cut5·Finale)은 컷 첫 프레임에만 재조준한다. 도중에 옆으로 돌면 나이트가 화면 끝으로 밀려
+				// 남은 여운 내내 구도가 무너지므로, 쓰러지는 날개가 잠깐 앞을 쓸고 지나가는 쪽(전경 와이프)이 낫다.
+				HeroState.LastHeroCutTime = RealNow;
+				FCollisionQueryParams ReaimParams(SCENE_QUERY_STAT(knightFinalUltimateShotReaim), false);
+				ReaimParams.AddIgnoredActor(TargetBoss);
+				ReaimParams.AddIgnoredActor(GetOwner());
+				ReaimParams.AddIgnoredActor(ShotCamera);
+				bool bFound = false;
+				// 먼저 여유 반경까지 트인 자리를 찾고, 없으면 겨우 트인 자리라도 고른다.
+				for (const float PickRadius : { ClearanceRadius, OcclusionViewRadius })
+				{
+					for (const float Offset : ReaimYawOffsets)
+					{
+						const FVector CandBase = FRotator(0.f, Offset, 0.f).RotateVector(ShotDirection);
+						const FVector CandDir = !FMath::IsNearlyZero(Style.OrbitDegrees)
+							? FRotator(0.f, Style.OrbitDegrees * EasedProgress, 0.f).RotateVector(CandBase)
+							: CandBase;
+						const FVector CandEye = PlayerFeet + CandDir * HeroDist + HeroUp;
+						for (const float Lift : ReaimLifts)
+						{
+							const FVector LiftedEye = CandEye + FVector::UpVector * Lift;
+							if (IsBossBlockingHeroView(BossMesh, LiftedEye, PlayerFeet, PickRadius))
+							{
+								continue;
+							}
+							FHitResult WallHit;
+							const float CandDist = FMath::Max(1.f, FVector::Distance(SweepOrigin, LiftedEye));
+							if (World->SweepSingleByChannel(WallHit, SweepOrigin, LiftedEye, FQuat::Identity, ECC_Camera,
+								FCollisionShape::MakeSphere(ShotProbeRadius), ReaimParams) && WallHit.Distance < CandDist * 0.6f)
+							{
+								continue;
+							}
+							ShotDirection = CandBase;
+							Desired = CandEye;
+							HeroState.Lift = Lift;
+							bSnapNow = true;
+							bFound = true;
+							UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: %s boss occlusion re-aim %+.0f deg (lift %.0fcm, clearance %.0fcm)"),
+								*ShotLabel.ToString(), Offset, Lift, PickRadius);
+							break;
+						}
+						if (bFound)
+						{
+							break;
+						}
+					}
+					if (bFound)
+					{
+						break;
+					}
+				}
+			}
+			else
+			{
+				// 막히지 않았으면(또는 막 끊은 직후) 가장 낮은 안전 높이로 부드럽게 맞춘다. 내려올 때는 천천히 내려온다.
+				const float TargetLift = FMath::Max(LowestClearLift, 0.f);
+				HeroState.Lift = FMath::FInterpTo(HeroState.Lift, TargetLift, UnscaledDelta,
+					TargetLift > HeroState.Lift ? LiftRiseSpeed : LiftFallSpeed);
+			}
+			Desired += FVector::UpVector * HeroState.Lift;
+		}
 	}
 	else
 	{
@@ -1289,7 +1553,7 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 	// 잔향 수면이나 바닥 아래로 연출 카메라가 침투하지 않도록 안전 하한을 유지한다.
 	const TArray<const AActor*> IgnoredForFloor = { TargetBoss, Boss.Get(), GetOwner(), ShotCamera.Get() };
 	Desired = knightCinematicCamera::ClampToSafeSpace(World, SweepOrigin, Desired, IgnoredForFloor, 65.f, 38.f);
-	if (bSnap)
+	if (bSnapNow)
 	{
 		ShotLocation = Desired;
 	}
@@ -1298,6 +1562,44 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 		const float InterpDt = Style.bActive ? UnscaledDelta : DeltaTime;
 		ShotLocation = FMath::VInterpTo(ShotLocation, Desired, InterpDt, 3.f / Shot.FollowTime);
 		ShotLocation = knightCinematicCamera::ClampToSafeSpace(World, SweepOrigin, ShotLocation, IgnoredForFloor, 65.f, 38.f);
+	}
+	// 보스 몸 가림 회피 마지막 단계: 보간 중인 실제 카메라 자리만 막혔으면(빠르게 쓰러지는 날개 등) 트인 목표 자리로 바로 옮긴다.
+	// 목표 자리까지 막혔을 때만 스프링 암처럼 가린 지점 앞으로 당기되, 망토에 달라붙는 초근접(MinPullDistance 미만)은 하지 않는다.
+	// 그 경우 이번 프레임은 그대로 두고, 다음 프레임 크레인·재조준 단계가 실제 자리의 가림을 보고 컷을 바꾼다.
+	// 넓은 엔딩 컷은 날개가 앞을 쓸고 지나가게 두고, 카메라가 보스 몸 안에 들어갔을 때만 당긴다.
+	if (Style.bActive && Style.bHeroAnchor && GetOwner())
+	{
+		USkeletalMeshComponent* const BossMesh = TargetBoss->GetMesh();
+		const FVector OwnerLoc = GetOwner()->GetActorLocation();
+		const FVector OwnerFeet(OwnerLoc.X, OwnerLoc.Y, GetActorFeetZ(GetOwner()));
+		if (IsBossBlockingHeroView(BossMesh, ShotLocation, OwnerFeet))
+		{
+			FknightHeroShotState& HeroState = GHeroShotStates.FindOrAdd(this);
+			// 카메라가 보스 몸 안에 들어가 화면이 검게 덮이는 경우는 거리와 상관없이 반드시 빼낸다.
+			const bool bInsideBoss = BossMesh->OverlapComponent(ShotLocation, FQuat::Identity, FCollisionShape::MakeSphere(OcclusionViewRadius));
+			if (!IsBossBlockingHeroView(BossMesh, Desired, OwnerFeet))
+			{
+				ShotLocation = Desired;
+			}
+			else if (bInsideBoss || !IsWideEndingCut(ShotLabel))
+			{
+				const FVector PullDir = (ShotLocation - SweepOrigin).GetSafeNormal();
+				const FVector PullStart = SweepOrigin + PullDir * 40.f;
+				FHitResult BodyHit;
+				if (BossMesh->SweepComponent(BodyHit, PullStart, ShotLocation, FQuat::Identity, FCollisionShape::MakeSphere(OcclusionViewRadius), false)
+					&& !BodyHit.bStartPenetrating
+					&& (bInsideBoss || FVector::Distance(SweepOrigin, BodyHit.Location) >= MinPullDistance))
+				{
+					ShotLocation = BodyHit.Location;
+					if (!HeroState.bLoggedPull)
+					{
+						HeroState.bLoggedPull = true;
+						UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: %s boss occlusion pull-in to %.0fcm"), *ShotLabel.ToString(),
+							FVector::Distance(SweepOrigin, ShotLocation));
+					}
+				}
+			}
+		}
 	}
 
 	FRotator CamRot = (Aim - ShotLocation).Rotation();
