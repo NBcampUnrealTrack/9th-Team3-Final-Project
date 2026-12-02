@@ -1,6 +1,7 @@
 #include "Camera/knightCameraModifier_OcclusionMask.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Camera/knightCinematicCameraUtils.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -15,9 +16,6 @@ namespace
 	TAutoConsoleVariable<int32> CVarOcclusionMask(TEXT("knight.Camera.OcclusionMask"), 1,
 		TEXT("1 = 보스 몸 중 카메라~나이트 사이와 카메라 근처 부분만 점무늬로 비움, 0 = 끔(보스가 가리면 보스 전체를 흐리고 가려진 나이트 실루엣을 씀)."),
 		ECVF_Cheat);
-
-	/** 히어로 컷 중인 시네 카메라 표시. knightFinalUltimateCameraComponent.cpp가 같은 이름으로 붙이고 뗀다. */
-	const FName HeroShotCameraTag(TEXT("KnightHeroShotCamera"));
 }
 
 UknightCameraModifier_OcclusionMask::UknightCameraModifier_OcclusionMask()
@@ -58,7 +56,7 @@ bool UknightCameraModifier_OcclusionMask::ModifyCamera(float DeltaTime, FMinimal
 		// 처형·노심 찌르기 히어로 컷의 시네 카메라(UknightFinalUltimateCameraComponent가 표시)는 나이트를 주인공으로 잡으므로 그대로 켠다.
 		// 그 밖의 컷신(등장·처치·궁극기 발동)은 보스가 뚫려 보이지 않게 끈다.
 		const AActor* const ViewTarget = CameraOwner->GetViewTarget();
-		if (!ViewTarget || !ViewTarget->ActorHasTag(HeroShotCameraTag))
+		if (!ViewTarget || !ViewTarget->ActorHasTag(knightCinematicCamera::GetHeroShotCameraTag()))
 		{
 			OffReason = TEXT("view target is not the knight");
 		}

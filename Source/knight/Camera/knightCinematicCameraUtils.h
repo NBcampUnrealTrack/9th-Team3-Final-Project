@@ -52,4 +52,15 @@ namespace knightCinematicCamera
 	FVector ClampToSafeSpace(const UWorld* World, const FVector& FocusLocation, FVector CameraLocation,
 		const TArray<const AActor*>& IgnoredActors, float MinHeightAboveWater = 65.f, float MinHeightAboveGround = 42.f,
 		const FBox* OptionalBounds = nullptr);
+
+	/**
+	 * 처형·노심 찌르기 히어로 컷 시네 카메라에 붙이는 액터 태그.
+	 * UknightFinalUltimateCameraComponent가 붙이고 떼며, UknightCameraModifier_OcclusionMask는 이 태그가 붙은 시네 카메라에서 가림 마스크를 켠 채로 둔다.
+	 * 두 cpp가 유니티 빌드로 한 번역 단위에 묶여도 겹치지 않도록 이 한 곳에서만 정의한다.
+	 */
+	inline FName GetHeroShotCameraTag()
+	{
+		static const FName Tag(TEXT("KnightHeroShotCamera"));
+		return Tag;
+	}
 }

@@ -835,9 +835,6 @@ namespace
 	constexpr float ClearanceRadius = 35.f;
 	constexpr float MinPullDistance = 160.f;
 
-	/** 히어로 컷 중인 시네 카메라 표시. knightCameraModifier_OcclusionMask.cpp가 같은 이름으로 읽는다. */
-	const FName HeroShotCameraTag(TEXT("KnightHeroShotCamera"));
-
 	/**
 	 * 나이트 기준 "보스에서 멀어지는" 수평 방향. 거대 보스는 액터 중심이 멀리 있으므로 피직스 바디의 가장 가까운 점을 쓰고,
 	 * 가까운 점이 머리 위(날개 아래에 선 경우)라 수평 성분이 작으면 보스 중심 방향으로 대신한다.
@@ -1127,11 +1124,11 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 	// 피직스 바디가 없는 흑관 날개 막처럼 위 가림 검사로 못 잡는 몸이 렌즈 앞을 덮어도 그 부분만 점무늬로 비워진다.
 	if (CutStyle.bActive && CutStyle.bHeroAnchor)
 	{
-		ShotCamera->Tags.AddUnique(HeroShotCameraTag);
+		ShotCamera->Tags.AddUnique(knightCinematicCamera::GetHeroShotCameraTag());
 	}
 	else
 	{
-		ShotCamera->Tags.Remove(HeroShotCameraTag);
+		ShotCamera->Tags.Remove(knightCinematicCamera::GetHeroShotCameraTag());
 	}
 	if (UCineCameraComponent* const CineComp = ShotCamera->GetCineCameraComponent())
 	{
@@ -1340,7 +1337,7 @@ void UknightFinalUltimateCameraComponent::EndShot(float BlendOut)
 	GHeroShotStates.Remove(this);
 	if (ShotCamera)
 	{
-		ShotCamera->Tags.Remove(HeroShotCameraTag);
+		ShotCamera->Tags.Remove(knightCinematicCamera::GetHeroShotCameraTag());
 	}
 	ShotBoss.Reset();
 	ShotLabel = NAME_None;
