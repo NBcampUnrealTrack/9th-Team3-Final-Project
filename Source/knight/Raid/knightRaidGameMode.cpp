@@ -479,6 +479,10 @@ bool AknightRaidGameMode::TryHandleBossLethalDamage(AknightMonsterCharacterBase*
 			{
 				PlayerASC->SetNumericAttributeBase(UknightAttributeSet::GetRepairKitCountAttribute(), FMath::Min(Count + 1.f, Max));
 				UE_LOG(Logknight, Log, TEXT("Raid final ultimate: repair kit %.0f -> %.0f"), Count, FMath::Min(Count + 1.f, Max));
+				if (AknightCharacter* const Knight = Cast<AknightCharacter>(Player))
+				{
+					Knight->PlayRepairKitGainEffect();
+				}
 			}
 		}
 		return true;

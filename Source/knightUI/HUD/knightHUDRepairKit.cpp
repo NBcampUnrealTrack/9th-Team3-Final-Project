@@ -5,6 +5,7 @@
 #include "AbilitySystemComponent.h"
 #include "CommonTextBlock.h"
 #include "Components/Image.h"
+#include "Components/OverlaySlot.h"
 #include "Components/PanelWidget.h"
 #include "Components/ProgressBar.h"
 #include "EnhancedInputSubsystems.h"
@@ -23,6 +24,8 @@
 #include "Input/knightInputGlyph.h"
 #include "Item/knightItemDefinitions.h"
 #include "Item/knightPartsComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "System/knightGameplayTags.h"
 #include "Styling/CoreStyle.h"
 #include "UObject/ConstructorHelpers.h"
@@ -36,6 +39,14 @@ namespace
 	constexpr float PerfectGuardFadeDuration = .36f;
 	constexpr float GuardFlashDuration = .26f;
 	constexpr float RepairChargeInterpSpeed = 16.f;
+	// 수리 키트 획득 연출: 전체 길이, 칸이 커졌다 돌아오는 시간, "+1"이 떠오르는 높이(px), 기체가 바뀐 뒤 무시하는 시간(출격·부활 때 채우기).
+	constexpr float KitGainDuration = .9f;
+	constexpr float KitGainPulseTime = .4f;
+	constexpr float KitGainRise = 26.f;
+	constexpr double KitGainIgnoreAfterPawnChange = 1.5;
+	// 무기 스킬 준비 완료 연출: 전체 길이, 칸이 커졌다 돌아오는 시간.
+	constexpr float SkillReadyDuration = .7f;
+	constexpr float SkillReadyPulseTime = .35f;
 
 	void SetSlotAvailable(UImage* Frame, UImage* Icon, bool bAvailable, float InactiveOpacity)
 	{
@@ -43,6 +54,25 @@ namespace
 		const float Brightness = bAvailable ? 1.f : .42f;
 		if (Frame) Frame->SetColorAndOpacity(FLinearColor(Brightness, Brightness, Brightness, 1.f));
 		if (Icon) Icon->SetRenderOpacity(bAvailable ? 1.f : InactiveOpacity);
+	}
+
+	// 위젯이 HUD(Owner) 안에서 차지하는 칸(위치·크기, HUD 로컬 좌표). 아직 그려지지 않았으면 false.
+	// 둘 다 저장된(cached) 지오메트리끼리 비교한다. 그리기 때 받는 지오메트리는 창 기준이라 바탕화면 기준인 저장 값과 섞으면 창 위치만큼 어긋난다.
+	bool GetLocalRect(const UWidget* Widget, const UWidget* Owner, FVector2f& OutPos, FVector2f& OutSize)
+	{
+		if (!Widget || !Owner) return false;
+		const FGeometry& WidgetGeometry = Widget->GetCachedGeometry();
+		const FGeometry& OwnerGeometry = Owner->GetCachedGeometry();
+		const FVector2f Size = WidgetGeometry.GetLocalSize();
+		if (Size.X <= 0.f || Size.Y <= 0.f || OwnerGeometry.Scale <= 0.f) return false;
+		OutPos = FVector2f(OwnerGeometry.AbsoluteToLocal(WidgetGeometry.GetAbsolutePosition()));
+		OutSize = Size * (WidgetGeometry.Scale / OwnerGeometry.Scale);
+		return true;
+	}
+
+	TArray<FVector2f> RectPoints(const FVector2f& Min, const FVector2f& Max)
+	{
+		return {{Min.X, Min.Y}, {Max.X, Min.Y}, {Max.X, Max.Y}, {Min.X, Max.Y}, {Min.X, Min.Y}};
 	}
 }
 
@@ -52,12 +82,27 @@ UknightHUDRepairKit::UknightHUDRepairKit(const FObjectInitializer& ObjectInitial
 	static ConstructorHelpers::FObjectFinder<UFont> Font(TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR"));
 	PerfectGuardFont = Font.Succeeded() ? FSlateFontInfo(Font.Object, 16, TEXT("SemiBold"))
 		: FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 16);
+	KitGainSound = FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/S_UI_Confirm.S_UI_Confirm"));
+	// 임시 소리. 전용 소리가 생기면 블루프린트에서 바꾼다.
+	SkillReadySound = FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/S_UI_ReadoutOpening.S_UI_ReadoutOpening"));
+}
+
+void UknightHUDRepairKit::ApplyGaugeStyle(UProgressBar* Bar) const
+{
+	if (!Bar) return;
+	Bar->SetFillColorAndOpacity(GaugeFillColor);
+	// 칸 테두리 안쪽으로 띄운다(차오른 색이 테두리를 덮지 않게).
+	if (UOverlaySlot* const OverlaySlot = Cast<UOverlaySlot>(Bar->Slot))
+		OverlaySlot->SetPadding(FMargin(GaugeInset));
 }
 
 void UknightHUDRepairKit::NativeConstruct()
 {
 	Super::NativeConstruct();
 
+	ApplyGaugeStyle(Bar_RepairGauge);
+	ApplyGaugeStyle(Bar_SkillCooldown);
+	if (Img_SkillBlade) SkillIconBaseColor = Img_SkillBlade->GetColorAndOpacity();
 	if (!DefaultSkillIcon && Img_SkillBlade)
 		DefaultSkillIcon = Cast<UTexture2D>(Img_SkillBlade->GetBrush().GetResourceObject());
 	RefreshSkill();
@@ -106,6 +151,16 @@ void UknightHUDRepairKit::NativeDestruct()
 	FlashTicker.Reset();
 	FlashTimeLeft = 0.f;
 	bPerfectFlash = false;
+	FTSTicker::RemoveTicker(KitGainTicker);
+	KitGainTicker.Reset();
+	KitGainAge = -1.f;
+	LastKitCount = INDEX_NONE;
+	LastKitPawn.Reset();
+	FTSTicker::RemoveTicker(SkillReadyTicker);
+	SkillReadyTicker.Reset();
+	SkillReadyAge = -1.f;
+	bSkillWasCooling = false;
+	SkillPawn.Reset();
 	FlashPawn.Reset();
 	Super::NativeDestruct();
 }
@@ -126,6 +181,16 @@ void UknightHUDRepairKit::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 		const bool bWasCoolingDown = Bar_SkillCooldown->IsVisible();
 		const bool bCoolingDown = UpdateSkillFill() > 0.f;
 		if (bCoolingDown != bWasCoolingDown) RefreshSkill();
+	}
+
+	// 게이지 윗선은 이 위젯이 직접 그리므로, 차오른 높이가 바뀌면 다시 그리게 한다(안 하면 처음 그림이 그대로 남는다).
+	const float RepairPercent = Bar_RepairGauge ? Bar_RepairGauge->GetPercent() : 0.f;
+	const float SkillPercent = Bar_SkillCooldown ? Bar_SkillCooldown->GetPercent() : 0.f;
+	if (!FMath::IsNearlyEqual(RepairPercent, PaintedRepairPercent, .002f) || !FMath::IsNearlyEqual(SkillPercent, PaintedSkillPercent, .002f))
+	{
+		PaintedRepairPercent = RepairPercent;
+		PaintedSkillPercent = SkillPercent;
+		if (const TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 }
 
@@ -171,6 +236,20 @@ void UknightHUDRepairKit::Refresh()
 		return;
 	}
 	const int32 Count = VM->GetRepairKitCount();
+	// 개수가 늘면 획득 연출. 기체가 바뀐 직후(출격·부활 때 가득 채우기)는 연출하지 않는다.
+	APawn* const Pawn = GetOwningPlayerPawn();
+	const UWorld* const World = GetWorld();
+	const double Now = World ? World->GetRealTimeSeconds() : 0.0;
+	if (Pawn != LastKitPawn.Get())
+	{
+		LastKitPawn = Pawn;
+		LastKitPawnTime = Now;
+	}
+	else if (LastKitCount != INDEX_NONE && Count > LastKitCount && Now - LastKitPawnTime >= KitGainIgnoreAfterPawnChange)
+	{
+		StartKitGain(Count - LastKitCount);
+	}
+	LastKitCount = Count;
 	if (Txt_RepairKitCount)
 	{
 		Txt_RepairKitCount->SetText(FText::AsNumber(Count));
@@ -196,7 +275,82 @@ void UknightHUDRepairKit::RefreshSkill()
 	const bool bCoolingDown = UpdateSkillFill() > 0.f;
 	const bool bReady = Skill && Info && !bCoolingDown && !Skill->IsActive()
 		&& Skill->CanActivateAbility(Skill->GetCurrentAbilitySpecHandle(), Info);
-	SetSlotAvailable(Img_SkillFrame, Img_SkillBlade, bReady, bCoolingDown ? 1.f : EmptyOpacity);
+	// 세 상태를 확실히 나눈다: 쓸 수 있음(밝음) / 차는 중(조금 어둡게 + 아이콘 반투명 회색 + 게이지) / 못 씀(어둡게).
+	SetSlotAvailable(Img_SkillFrame, Img_SkillBlade, bReady, bCoolingDown ? SkillCoolingIconOpacity : EmptyOpacity);
+	if (bCoolingDown && Img_SkillFrame)
+		Img_SkillFrame->SetColorAndOpacity(FLinearColor(SkillCoolingFrameBrightness, SkillCoolingFrameBrightness, SkillCoolingFrameBrightness, 1.f));
+	Img_SkillBlade->SetColorAndOpacity(bCoolingDown ? SkillIconBaseColor * SkillCoolingIconTint : SkillIconBaseColor);
+
+	// 쿨타임을 거쳐 쓸 수 있게 되면 준비 완료 연출. 기체가 바뀌면(출격·부활) 처음부터 다시 센다.
+	if (Pawn != SkillPawn.Get())
+	{
+		SkillPawn = Pawn;
+		bSkillWasCooling = false;
+	}
+	if (bCoolingDown)
+	{
+		bSkillWasCooling = true;
+	}
+	else if (bReady && bSkillWasCooling)
+	{
+		bSkillWasCooling = false;
+		StartSkillReady();
+	}
+}
+
+void UknightHUDRepairKit::StartSkillReady()
+{
+	SkillReadyAge = 0.f;
+	if (USoundBase* const Sound = SkillReadySound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(this, Sound, SkillReadyVolume);
+	}
+	if (const TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
+	if (!SkillReadyTicker.IsValid())
+		SkillReadyTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickSkillReady));
+}
+
+bool UknightHUDRepairKit::TickSkillReady(float DeltaTime)
+{
+	SkillReadyAge += FMath::Min(DeltaTime, .05f);
+	// 스킬 칸(테두리·게이지·아이콘을 담은 부모)이 사인 곡선으로 커졌다가 돌아온다.
+	const float Pulse = SkillReadyAge < SkillReadyPulseTime ? FMath::Sin(PI * SkillReadyAge / SkillReadyPulseTime) : 0.f;
+	if (UWidget* const SkillSlot = Img_SkillBlade ? Cast<UWidget>(Img_SkillBlade->GetParent()) : nullptr)
+	{
+		SkillSlot->SetRenderScale(FVector2D(FMath::Lerp(1.f, SkillReadyPulseScale, Pulse)));
+	}
+	if (const TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
+	if (SkillReadyAge < SkillReadyDuration) return true;
+	SkillReadyAge = -1.f;
+	SkillReadyTicker.Reset();
+	return false;
+}
+
+void UknightHUDRepairKit::PaintGaugeTopLine(const UProgressBar* Bar, const FGeometry& Geometry, FSlateWindowElementList& Out, int32 Layer, float Tint) const
+{
+	// 차오른 높이에 밝은 선(아래→위로 차는 게이지). 비었거나 가득 찼으면 긋지 않는다.
+	if (!Bar || !Bar->IsVisible() || GaugeTopLineThickness <= 0.f) return;
+	const float Percent = Bar->GetPercent();
+	if (Percent <= .01f || Percent >= .995f) return;
+	FVector2f Pos, Size;
+	if (!GetLocalRect(Bar, this, Pos, Size)) return;
+	const float Y = Pos.Y + Size.Y * (1.f - Percent);
+	// 양 끝은 칸(게이지의 부모, 테두리 그림과 같은 크기) 테두리 안쪽 선까지. 깎인 모서리 높이에서는 사선을 따라 짧아진다.
+	FVector2f FramePos = Pos, FrameSize = Size;
+	GetLocalRect(Bar->GetParent(), this, FramePos, FrameSize);
+	const float Border = FrameSize.X * GaugeFrameBorder;
+	const float Bevel = FrameSize.X * GaugeFrameBevel;
+	const float FromTop = Y - FramePos.Y;
+	const float FromBottom = FramePos.Y + FrameSize.Y - Y;
+	const float Left = FramePos.X + FMath::Max(Border, Bevel - FromTop);
+	const float Right = FramePos.X + FrameSize.X - FMath::Max(Border, Bevel - FromBottom);
+	if (Right <= Left) return;
+	FLinearColor Glow = GaugeTopLineColor;
+	Glow.A *= .3f * Tint;
+	knightHUDDraw::Lines(Out, Layer, Geometry, {{Left, Y}, {Right, Y}}, Glow, GaugeTopLineThickness * 3.f);
+	FLinearColor Line = GaugeTopLineColor;
+	Line.A *= Tint;
+	knightHUDDraw::Lines(Out, Layer + 1, Geometry, {{Left, Y}, {Right, Y}}, Line, GaugeTopLineThickness);
 }
 
 float UknightHUDRepairKit::UpdateSkillFill()
@@ -242,10 +396,86 @@ bool UknightHUDRepairKit::TickGuardFlash(float DeltaTime)
 	return false;
 }
 
+void UknightHUDRepairKit::StartKitGain(int32 Amount)
+{
+	KitGainAge = 0.f;
+	KitGainAmount = FMath::Max(Amount, 1);
+	if (USoundBase* const Sound = KitGainSound.LoadSynchronous())
+	{
+		UGameplayStatics::PlaySound2D(this, Sound, KitGainVolume);
+	}
+	if (const TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
+	if (!KitGainTicker.IsValid())
+		KitGainTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickKitGain));
+}
+
+bool UknightHUDRepairKit::TickKitGain(float DeltaTime)
+{
+	KitGainAge += FMath::Min(DeltaTime, .05f);
+	// 칸(케이스·테두리를 담은 부모)과 숫자가 사인 곡선으로 커졌다가 돌아온다.
+	const float Pulse = KitGainAge < KitGainPulseTime ? FMath::Sin(PI * KitGainAge / KitGainPulseTime) : 0.f;
+	if (UWidget* const KitSlot = Img_RepairCase ? Cast<UWidget>(Img_RepairCase->GetParent()) : nullptr)
+	{
+		KitSlot->SetRenderScale(FVector2D(FMath::Lerp(1.f, KitGainPulseScale, Pulse)));
+	}
+	if (Txt_RepairKitCount)
+	{
+		Txt_RepairKitCount->SetRenderScale(FVector2D(FMath::Lerp(1.f, KitGainPulseScale * 1.2f, Pulse)));
+	}
+	if (const TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
+	if (KitGainAge < KitGainDuration) return true;
+	KitGainAge = -1.f;
+	KitGainTicker.Reset();
+	return false;
+}
+
 int32 UknightHUDRepairKit::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect,
 	FSlateWindowElementList& Out, int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled) const
 {
 	LayerId = Super::NativePaint(Args, Geometry, CullingRect, Out, LayerId, Style, bParentEnabled);
+	const float PaintTint = Style.GetColorAndOpacityTint().A;
+	PaintGaugeTopLine(Bar_RepairGauge, Geometry, Out, LayerId + 1, PaintTint);
+	PaintGaugeTopLine(Bar_SkillCooldown, Geometry, Out, LayerId + 1, PaintTint);
+	LayerId += 2;
+	FVector2f SkillPos, SkillSize;
+	if (SkillReadyAge >= 0.f && GetLocalRect(Img_SkillBlade ? Img_SkillBlade->GetParent() : nullptr, this, SkillPos, SkillSize))
+	{
+		// 무기 스킬 준비 완료: 칸 안이 하얗게 번쩍였다 빠지고, 흰 테두리가 칸과 함께 커졌다 옅어진다.
+		const float Edge = FMath::Clamp(1.f - SkillReadyAge / (SkillReadyDuration * .8f), 0.f, 1.f) * PaintTint;
+		const float Fill = FMath::Clamp(1.f - SkillReadyAge / (SkillReadyDuration * .4f), 0.f, 1.f) * PaintTint;
+		const float Grow = SkillReadyAge < SkillReadyPulseTime
+			? FMath::Sin(PI * SkillReadyAge / SkillReadyPulseTime) * (SkillReadyPulseScale - 1.f) * .5f : 0.f;
+		const FVector2f Pad = SkillSize * Grow;
+		knightHUDDraw::Box(Out, LayerId + 1, Geometry, FVector2D(SkillPos + FVector2f(GaugeInset) - Pad),
+			FVector2D(SkillSize - FVector2f(GaugeInset * 2.f) + Pad * 2.f), FLinearColor(1.f, 1.f, 1.f, .28f * Fill));
+		knightHUDDraw::Lines(Out, LayerId + 2, Geometry, RectPoints(SkillPos + FVector2f(1.f) - Pad, SkillPos + SkillSize - FVector2f(1.f) + Pad),
+			FLinearColor(.95f, .97f, 1.f, Edge), 2.f);
+		LayerId += 2;
+	}
+	if (KitGainAge >= 0.f)
+	{
+		// 수리 키트 획득: 금색 테두리가 번쩍였다 옅어지고, 칸 위로 "+N"이 떠올랐다 사라진다.
+		const FVector2f SlotSize = Img_RepairCase && Img_RepairCase->GetParent()
+			? Img_RepairCase->GetParent()->GetCachedGeometry().GetLocalSize() : Geometry.GetLocalSize();
+		const float Tint = Style.GetColorAndOpacityTint().A;
+		const float Alpha = KitGainAge / KitGainDuration;
+		const float Edge = FMath::Clamp(1.f - KitGainAge / (KitGainDuration * .7f), 0.f, 1.f) * Tint;
+		const float Grow = KitGainAge < KitGainPulseTime ? FMath::Sin(PI * KitGainAge / KitGainPulseTime) * (KitGainPulseScale - 1.f) * .5f : 0.f;
+		const FVector2f Pad = SlotSize * Grow;
+		const FVector2f Min(1.f - Pad.X, 1.f - Pad.Y);
+		const FVector2f Max(SlotSize.X - 1.f + Pad.X, SlotSize.Y - 1.f + Pad.Y);
+		knightHUDDraw::Lines(Out, LayerId + 1, Geometry, {{Min.X, Min.Y}, {Max.X, Min.Y}, {Max.X, Max.Y}, {Min.X, Max.Y}, {Min.X, Min.Y}},
+			FLinearColor(1.f, .84f, .42f, Edge), 2.f);
+		FSlateFontInfo Font = PerfectGuardFont;
+		Font.Size = FMath::RoundToInt(Font.Size * 1.2f * UknightSettingsSubsystem::GetCombatGuideScale(GetOwningLocalPlayer()));
+		const FText Text = FText::Format(NSLOCTEXT("knightHUD", "RepairKitGain", "+{0}"), FText::AsNumber(KitGainAmount));
+		const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font);
+		const float Rise = FMath::InterpEaseOut(0.f, KitGainRise, FMath::Clamp(Alpha * 1.4f, 0.f, 1.f), 2.f);
+		const float TextAlpha = FMath::Clamp((1.f - Alpha) / .45f, 0.f, 1.f) * FMath::Clamp(KitGainAge / .08f, 0.f, 1.f) * Tint;
+		const FVector2D Label((SlotSize.X - TextSize.X) * .5, -TextSize.Y - 4.0 - Rise);
+		knightHUDDraw::Text(Out, LayerId + 2, Geometry, Label, Text, Font, FLinearColor(1.f, .86f, .5f, TextAlpha));
+		LayerId += 2;
+	}
 	if (FlashTimeLeft <= 0.f || !FlashPawn.IsValid() || FlashPawn.Get() != GetOwningPlayerPawn()) return LayerId;
 
 	const float Opacity = FMath::Min(1.f, FlashTimeLeft / (bPerfectFlash ? PerfectGuardFadeDuration : GuardFlashDuration))
