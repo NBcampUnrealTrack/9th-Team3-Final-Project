@@ -1,6 +1,7 @@
 #include "Camera/knightCameraModifier_OcclusionMask.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Camera/knightCinematicCameraUtils.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -52,7 +53,13 @@ bool UknightCameraModifier_OcclusionMask::ModifyCamera(float DeltaTime, FMinimal
 	}
 	else if (CameraOwner->GetViewTarget() != Pawn)
 	{
-		OffReason = TEXT("view target is not the knight");
+		// 처형·노심 찌르기 히어로 컷의 시네 카메라(UknightFinalUltimateCameraComponent가 표시)는 나이트를 주인공으로 잡으므로 그대로 켠다.
+		// 그 밖의 컷신(등장·처치·궁극기 발동)은 보스가 뚫려 보이지 않게 끈다.
+		const AActor* const ViewTarget = CameraOwner->GetViewTarget();
+		if (!ViewTarget || !ViewTarget->ActorHasTag(knightCinematicCamera::GetHeroShotCameraTag()))
+		{
+			OffReason = TEXT("view target is not the knight");
+		}
 	}
 	const bool bActive = OffReason == nullptr;
 	if (bActive != bWasActive || (!bActive && LastOffReason != OffReason))

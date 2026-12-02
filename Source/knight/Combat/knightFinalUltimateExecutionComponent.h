@@ -1,4 +1,14 @@
-// Plays the approved core stab or final execution and visualizes the authoritative interaction range.
+// 최후 궁극기 노심 찌르기·처형 연출
+//
+// 게임 모드가 승인한 상호작용(OnUltimateInteractionRequested)을 받아 나이트 쪽 연출을 재생하고, 상호작용 범위를 바닥에 표시한다.
+//   1. 노심 찌르기(잔열 1~2회차): 옆면 컷 + 찌르기 몽타주 + 타격 순간 히트스톱·슬로모션. 끝나면 CoreStabReturnBlendTime 동안
+//      플레이어 카메라로 돌아가고 게임 모드에 알린다.
+//   2. 처형: 프로필(잔열·잔향·흑관·기본)의 MotionSteps·Impacts·Cuts를 시간표대로 재생한다.
+//   3. 처형 여운: 시간표가 끝나면 게임 모드에 알려 보스를 쓰러뜨리고, 컷을 끊지 않고 여운 컷(Finale)으로 이어
+//      쓰러지는 보스를 나이트 등 뒤에서 보여 준다. 여운 컷이 끝나면 쓰러진 보스를 바라보는 플레이어 카메라로 블렌드한다.
+// 조절(BP_Knight → FinalUltimateExecution): 보스별 프로필의 Finale(FinaleSeconds·FinaleShot·FinaleSlowMotion*),
+//   노심 찌르기 CoreStab* 값. 여운 컷 구도 스타일은 knightFinalUltimateCameraComponent.cpp ResolveCinematicCutStyle의 "_Finale".
+// 확인: 출력 로그 LogknightCombat의 "final ultimate execution" 줄(finale 포함), LogknightCamera의 "Exec_*_Finale" 컷.
 
 #pragma once
 
@@ -181,6 +191,21 @@ struct FknightFinalExecutionProfile
 	/** 순서대로 전환되는 멀티컷 카메라 목록(비어 있으면 기본 ExecutionShot 사용). */
 	UPROPERTY(EditAnywhere, Category="Execution|Camera")
 	TArray<FknightExecutionCut> Cuts;
+
+	/** 처형 시간표가 끝난 뒤 쓰러지는 보스를 보여 주는 여운 컷 길이(게임 시간, 초). 0이면 여운 없이 플레이어 카메라로 돌아간다. */
+	UPROPERTY(EditAnywhere, Category="Execution|Finale", meta=(ClampMin=0, Units="s"))
+	float FinaleSeconds = 2.4f;
+
+	/** 여운 컷 구도. Yaw 부호로 나이트의 어느 쪽 뒤에서 볼지, BlendOut으로 플레이어 카메라로 돌아가는 시간을 정한다. */
+	UPROPERTY(EditAnywhere, Category="Execution|Finale")
+	FknightFinalUltimateShot FinaleShot;
+
+	/** 여운 컷이 시작될 때(보스가 쓰러지기 시작할 때) 짧은 슬로모션 배율(1이면 끔)과 실제 지속 시간(초). */
+	UPROPERTY(EditAnywhere, Category="Execution|Finale", meta=(ClampMin=0.05, ClampMax=1))
+	float FinaleSlowMotionDilation = 0.6f;
+
+	UPROPERTY(EditAnywhere, Category="Execution|Finale", meta=(ClampMin=0, Units="s"))
+	float FinaleSlowMotionSeconds = 0.5f;
 };
 
 UCLASS(ClassGroup=(Knight), meta=(BlueprintSpawnableComponent))
@@ -241,6 +266,10 @@ protected:
 	/** ConfirmCoreStab 직후 밀려남 초반까지 무적을 유지하는 여유 시간. */
 	UPROPERTY(EditDefaultsOnly, Category="Final Ultimate Execution|Core Stab", meta=(ClampMin=0, Units="s"))
 	float CoreStabInvulnerableGrace = 0.5f;
+
+	/** 찌르기 컷이 끝나고 플레이어 카메라로 돌아가는 시간. 바로 밀려남을 피해야 하므로 짧게 둔다(0이면 즉시). */
+	UPROPERTY(EditDefaultsOnly, Category="Final Ultimate Execution|Core Stab", meta=(ClampMin=0, ClampMax=1, Units="s"))
+	float CoreStabReturnBlendTime = 0.25f;
 
 	/** 잔열 노심 찌르기 옆면 컷 구도. */
 	UPROPERTY(EditDefaultsOnly, Category="Final Ultimate Execution|Core Stab")
@@ -314,7 +343,11 @@ private:
 		USoundBase* Sound, const TCHAR* Label);
 	void HandleSequenceImpact();
 	void FinishSequence();
-	void CancelSequence(const TCHAR* Reason);
+	/** 연출 상태를 정리한다. ShotBlendOut이 0 이상이면 그 시간 동안 플레이어 카메라로 돌아가고, 음수면 컷을 그대로 둔다(여운 컷이 이어받을 때). */
+	void CancelSequence(const TCHAR* Reason, float ShotBlendOut = 0.f);
+	/** 처형이 끝난 직후 쓰러지는 보스를 보여 주는 여운 컷. 받아들여지지 않았으면 여운 없이 돌아간다. */
+	void PlayExecutionFinale(AknightMonsterCharacterBase* Monster, APawn* Player, const FknightFinalExecutionProfile& Profile,
+		FName ProfileName, bool bAccepted);
 
 	void ApplyPlayerProtection(bool bInvulnerable, bool bBlockInput);
 	void ClearPlayerProtection();

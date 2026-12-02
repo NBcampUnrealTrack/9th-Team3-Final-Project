@@ -135,6 +135,11 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 		MakeCut(2.66f, MakeDefaultShot(-28.f, 1.82f, 0.06f, -0.24f, 48.f, 0.2f, 0.f, 0.3f, true, 0.65f, 0.12f)),
 		MakeCut(3.38f, MakeDefaultShot(26.f, 2.25f, 0.28f, -0.02f, 58.f, 0.35f, 0.f, 0.4f, true, 0.26f, -0.1f))
 	};
+	// 여운: 크레인 아웃과 같은 쪽 뒤에서 낮게, 노심이 꺼지며 주저앉는 잔열을 올려다본다.
+	JanyeolExecution.FinaleSeconds = 2.4f;
+	JanyeolExecution.FinaleShot = MakeDefaultShot(26.f, 2.0f, 0.1f, 0.25f, 54.f, 0.5f, 0.f, 1.1f, true, 0.f, 0.06f);
+	JanyeolExecution.FinaleSlowMotionDilation = 0.6f;
+	JanyeolExecution.FinaleSlowMotionSeconds = 0.5f;
 
 	// 잔향 처형 3막 5컷: 수면 2연속 강베기(Heavy_2 → Heavy_3) → 초근접 호흡 차지(Charge_Loop) → 최후 공명 발도 일섬(Charge_Release) → 수면 하이 와이드.
 	JanhyangExecution.Duration = 3.95f;
@@ -165,6 +170,11 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 		MakeCut(2.84f, MakeDefaultShot(34.f, 1.25f, 0.15f, -0.05f, 48.f, 0.2f, 0.f, 0.3f, true, 0.52f, 0.12f)),
 		MakeCut(3.42f, MakeDefaultShot(-24.f, 2.2f, 0.58f, -0.15f, 58.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.08f))
 	};
+	// 여운: 수면 하이 와이드와 같은 쪽 뒤에서, 물에 쓰러지는 잔향을 보여 준다.
+	JanhyangExecution.FinaleSeconds = 2.4f;
+	JanhyangExecution.FinaleShot = MakeDefaultShot(-24.f, 2.0f, 0.1f, 0.2f, 56.f, 0.5f, 0.f, 1.1f, true, 0.f, 0.06f);
+	JanhyangExecution.FinaleSlowMotionDilation = 0.6f;
+	JanhyangExecution.FinaleSlowMotionSeconds = 0.5f;
 
 	// 흑관 처형 3막 5컷: 외갑 강타 1타(Heavy_2) → 초근접 과부하 기합(Charge_Loop) → 최후 대지 분쇄 스매시(HeavySmash) → 붕괴 전신 와이드.
 	HeukgwanExecution.Duration = 3.70f;
@@ -193,6 +203,11 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 		MakeCut(2.32f, MakeDefaultShot(-26.f, 1.88f, -0.24f, -0.48f, 48.f, 0.2f, 0.f, 0.3f, true, 0.5f, 0.12f)),
 		MakeCut(3.10f, MakeDefaultShot(22.f, 2.55f, 0.1f, -0.35f, 60.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.1f))
 	};
+	// 여운: 큰 몸이 무너지는 데 시간이 걸려 조금 길게, 시야각을 넓혀 날개까지 담는다.
+	HeukgwanExecution.FinaleSeconds = 2.6f;
+	HeukgwanExecution.FinaleShot = MakeDefaultShot(22.f, 2.2f, 0.1f, 0.35f, 60.f, 0.5f, 0.f, 1.2f, true, 0.f, 0.05f);
+	HeukgwanExecution.FinaleSlowMotionDilation = 0.6f;
+	HeukgwanExecution.FinaleSlowMotionSeconds = 0.5f;
 
 	// 기본 처형 프로필(새 보스·예외 보스용 2컷).
 	DefaultExecution.Duration = 2.2f;
@@ -201,6 +216,8 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 		MakeCut(0.f, MakeDefaultShot(-55.f, 1.6f, 0.15f, 0.f, 54.f, 0.25f, 0.2f, 0.3f, true, 0.45f, 0.12f)),
 		MakeCut(0.8f, MakeDefaultShot(45.f, 1.25f, 0.1f, 0.f, 46.f, 0.25f, 0.f, 0.4f, true, 0.5f, 0.1f))
 	};
+	DefaultExecution.FinaleSeconds = 2.0f;
+	DefaultExecution.FinaleShot = MakeDefaultShot(30.f, 2.0f, 0.1f, 0.2f, 56.f, 0.5f, 0.f, 1.0f, true, 0.f, 0.05f);
 }
 
 void UknightFinalUltimateExecutionComponent::BeginPlay()
@@ -683,9 +700,14 @@ void UknightFinalUltimateExecutionComponent::FinishSequence()
 	const int32 Round = SequenceStabRound;
 	const auto Kind = SequenceMode;
 	if (Kind == EknightUltimateInteraction::None) return;
+	APawn* const Player = SequencePlayer.Get();
+	const FknightFinalExecutionProfile* const FinishedProfile = Kind == EknightUltimateInteraction::Execution ? ActiveExecutionProfile : nullptr;
+	const FName FinishedProfileName = ActiveExecutionProfileName;
+	const bool bPlayFinale = FinishedProfile && FinishedProfile->FinaleSeconds > 0.f;
 
-	// The authored cut timeline reached its normal end. Release presentation before calling game flow.
-	CancelSequence(nullptr);
+	// 시간표가 정상으로 끝났다. 게임 흐름에 알리기 전에 연출 상태를 정리하되, 컷은 바로 끊지 않는다.
+	// 처형은 여운 컷이 지금 컷을 이어받고, 찌르기는 짧게 블렌드해 플레이어 카메라로 돌아간다.
+	CancelSequence(nullptr, bPlayFinale ? -1.f : (Kind == EknightUltimateInteraction::CoreStab ? CoreStabReturnBlendTime : 0.f));
 	bool bAccepted = false;
 	if (Raid && Kind == EknightUltimateInteraction::CoreStab)
 	{
@@ -702,9 +724,50 @@ void UknightFinalUltimateExecutionComponent::FinishSequence()
 	}
 	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: timeline finished id=%s round=%d kind=%d accepted=%d"),
 		*RequestId.ToString(), Round, static_cast<int32>(Kind), bAccepted);
+	if (bPlayFinale)
+	{
+		PlayExecutionFinale(Monster, Player, *FinishedProfile, FinishedProfileName, bAccepted);
+	}
 }
 
-void UknightFinalUltimateExecutionComponent::CancelSequence(const TCHAR* Reason)
+void UknightFinalUltimateExecutionComponent::PlayExecutionFinale(AknightMonsterCharacterBase* Monster, APawn* Player,
+	const FknightFinalExecutionProfile& Profile, FName ProfileName, bool bAccepted)
+{
+	UknightFinalUltimateCameraComponent* const UltimateCamera = GetUltimateCamera();
+	if (!UltimateCamera)
+	{
+		return;
+	}
+	const float ReturnBlend = Profile.FinaleShot.BlendOut;
+	// 처형이 받아들여지지 않았으면(레이드가 이미 끝남 등) 쓰러지는 장면이 없으므로 여운 없이 부드럽게 돌아간다.
+	if (!bAccepted || !Monster || !Player)
+	{
+		UltimateCamera->StopExternalShot(ReturnBlend);
+		return;
+	}
+	// 여운 컷이 끝나 플레이어 카메라로 돌아왔을 때 쓰러진 보스를 바라보도록 조작 회전을 미리 맞춘다.
+	if (APlayerController* const PC = Cast<APlayerController>(Player->GetController()))
+	{
+		FRotator Facing = (Monster->GetActorLocation() - Player->GetActorLocation()).Rotation();
+		Facing.Pitch = FMath::Clamp(Facing.Pitch, -15.f, 0.f);
+		Facing.Roll = 0.f;
+		PC->SetControlRotation(Facing);
+	}
+	const FName Label(*FString::Printf(TEXT("Exec_%s_Finale"), *ProfileName.ToString()));
+	if (!UltimateCamera->PlayExternalShot(Monster, Profile.FinaleShot, Profile.FinaleSeconds, Label))
+	{
+		UltimateCamera->StopExternalShot(ReturnBlend);
+		return;
+	}
+	if (Profile.FinaleSlowMotionSeconds > 0.f && Profile.FinaleSlowMotionDilation < 0.99f)
+	{
+		UknightTimeDilationSubsystem::RequestSlowMotion(this, Profile.FinaleSlowMotionDilation, Profile.FinaleSlowMotionSeconds);
+	}
+	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: finale %s (%.1fs, slow=%.2fx/%.2fs, return blend %.2fs)"),
+		*Label.ToString(), Profile.FinaleSeconds, Profile.FinaleSlowMotionDilation, Profile.FinaleSlowMotionSeconds, ReturnBlend);
+}
+
+void UknightFinalUltimateExecutionComponent::CancelSequence(const TCHAR* Reason, float ShotBlendOut)
 {
 	if (auto* World = GetWorld())
 	{
@@ -715,7 +778,10 @@ void UknightFinalUltimateExecutionComponent::CancelSequence(const TCHAR* Reason)
 	if (IsSequenceActive())
 	{
 		if (Reason) UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: sequence cancelled (%s)"), Reason);
-		if (auto* UltimateCamera = GetUltimateCamera()) UltimateCamera->StopExternalShot(0.f);
+		if (ShotBlendOut >= 0.f)
+		{
+			if (auto* UltimateCamera = GetUltimateCamera()) UltimateCamera->StopExternalShot(ShotBlendOut);
+		}
 	}
 	ClearExecutionWarpTarget(SequencePlayer.Get());
 	SequenceMode = EknightUltimateInteraction::None;
