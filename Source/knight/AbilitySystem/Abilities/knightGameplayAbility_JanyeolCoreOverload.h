@@ -355,8 +355,8 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Fire Vents")
 	TSoftObjectPtr<UNiagaraSystem> VentFireEffect;
 	/**
-	 * 불기둥이 시야를 가리지 않게: 불이 솟는 동안 매 프레임 플레이어 위치를 이 컬렉션의 PlayerLocation에 넣는다.
-	 * 불 재질(M_Janyeol_FirePillarLoop)이 이 값을 읽어 카메라와 플레이어 사이에 있는 불을 흐리게 한다.
+	 * 불기둥·파동 불벽이 시야를 가리지 않게: 불이 솟거나 파동이 퍼지는 동안 매 프레임 플레이어 위치를 이 컬렉션의 PlayerLocation에 넣는다.
+	 * 불 재질(M_Janyeol_FirePillarLoop, M_Janyeol_CoreFireWallBand)이 이 값을 읽어 카메라와 플레이어 사이에 있는 불을 흐리게 한다.
 	 * 흐리는 정도·폭은 컬렉션의 ViewFadeOpacity(남길 진하기)·ViewFadeRadius(시선에서 이 거리 안을 흐림, cm)로 조정. 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Fire Vents")
@@ -502,6 +502,28 @@ private:
 	float WaveShrinkExponent = 0.7f;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0, ClampMax=1))
 	float WaveFadeStart = 0.85f;
+	/**
+	 * 파동 불벽 위쪽이 진행 방향(바깥)으로 숙는 정도(불벽 높이 배수). 꼭대기가 바깥으로 WaveWallLean x 높이만큼 나가 밀려가는 불길처럼 보인다.
+	 * 0이면 곧게 선다. 화염지대 테두리는 같은 재질이지만 안쪽으로 휜 모양 그대로다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0, ClampMax=1))
+	float WaveWallLean = 0.25f;
+	/**
+	 * 파동이 지나간 흔적: 불벽 뒤 바닥에 달아오른 그을림이 WaveTrailLength(cm)에 걸쳐 남았다가 식는다(파동 속도로 약 1초). 밝기 WaveTrailGlow.
+	 * 틈 자리에는 남지 않는다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0, Units="cm"))
+	float WaveTrailLength = 1500.f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0))
+	float WaveTrailGlow = 0.35f;
+	/**
+	 * 틈 길 표시: 파동 앞 바닥에 틈이 지나갈 길을 식은 어두운 줄로 WaveGapLaneLength(cm)까지 미리 보여 준다(멀수록 흐려짐). 진하기 WaveGapLaneOpacity.
+	 * 0이면 끈다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0, Units="cm"))
+	float WaveGapLaneLength = 900.f;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0, ClampMax=1))
+	float WaveGapLaneOpacity = 0.6f;
 	/** 반지름 Radius에서 파동 불벽 높이(cm)와 불투명도. */
 	float WaveHeightAt(float Radius) const;
 	float WaveOpacityAt(float Radius) const;
@@ -883,6 +905,8 @@ private:
 	/** 파동: 랜덤 틈으로 내보내고, 퍼뜨리며 판정·이펙트를 옮긴다. */
 	void TickWaves(float Delta);
 	void LaunchWave();
+	/** 시야 투명 재질용으로 플레이어 위치를 컬렉션(VentViewFadeCollection)에 넣는다. */
+	void UpdateViewFadePlayerLocation() const;
 	void ClearWaves();
 	/** 남은 파동을 멈추고 낮아지며 사라지게 한다(WaveFadeTime). */
 	void FadeOutWaves();

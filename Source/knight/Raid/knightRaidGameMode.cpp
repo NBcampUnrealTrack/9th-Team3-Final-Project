@@ -480,6 +480,10 @@ bool AknightRaidGameMode::TryHandleBossLethalDamage(AknightMonsterCharacterBase*
 			{
 				PlayerASC->SetNumericAttributeBase(UknightAttributeSet::GetRepairKitCountAttribute(), FMath::Min(Count + 1.f, Max));
 				UE_LOG(Logknight, Log, TEXT("Raid final ultimate: repair kit %.0f -> %.0f"), Count, FMath::Min(Count + 1.f, Max));
+				if (AknightCharacter* const Knight = Cast<AknightCharacter>(Player))
+				{
+					Knight->PlayRepairKitGainEffect();
+				}
 			}
 		}
 		return true;
@@ -702,7 +706,12 @@ void AknightRaidGameMode::CheckUltimateDownPose()
 void AknightRaidGameMode::HandleUltimatePhaseChanged(AknightMonsterCharacterBase* Boss, EknightFinalUltimatePhase Phase, int32 Round)
 {
 	if (!IsCurrentUltimateBoss(Boss)) return;
-	if (Phase == EknightFinalUltimatePhase::Active)
+	if (Phase == EknightFinalUltimatePhase::Preparing && UltimateBossId == TEXT("Heukgwan"))
+	{
+		// Lethal damage can start the finale before the first aggro or phase-change music event.
+		UpdateCombatMusic(EknightRaidPhase::Combat);
+	}
+	else if (Phase == EknightFinalUltimatePhase::Active)
 	{
 		UpdateMusic();
 	}
@@ -781,7 +790,8 @@ void AknightRaidGameMode::UpdateMusic()
 	{
 		// Phase changes, health and aggro can all update music within the same frame.
 		if (bCombatMusicSuspendedForUltimate) return;
-		if (UltimateBoss.IsValid() && UltimateBoss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Active)
+		if (UltimateBossId != TEXT("Heukgwan") && UltimateBoss.IsValid() &&
+			UltimateBoss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Active)
 		{
 			bCombatMusicSuspendedForUltimate = true;
 			Audio->StopMusic(RaidDefinition->CombatMusicSwitchFadeTime);
@@ -879,7 +889,7 @@ void AknightRaidGameMode::UpdateCombatMusic(EknightRaidPhase Phase)
 void AknightRaidGameMode::UpdateCombatMusicIntensity(UknightAudioSubsystem& Audio)
 {
 	// 싸우는 중인지가 아니라 살아 있는 대상 몬스터를 본다. 잠깐 어그로가 풀려도 2페이즈 곡은 그대로 간다.
-	bool bIntense = false;
+	bool bIntense = UltimateBossId == TEXT("Heukgwan") && UltimateBoss.IsValid() && UltimateBoss->IsInFinalUltimate();
 	bool bAnyAlive = false;
 	for (const TWeakObjectPtr<AknightMonsterCharacterBase>& Monster : TargetMonsters)
 	{
@@ -889,7 +899,7 @@ void AknightRaidGameMode::UpdateCombatMusicIntensity(UknightAudioSubsystem& Audi
 			|| ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged));
 	}
 	// 마지막 대상이 죽으면 그때 곡을 유지한다. 사망으로 분노가 풀려 Normal로 돌아가면 엔딩도 Normal 쪽이 골라진다.
-	if (!bAnyAlive)
+	if (!bAnyAlive && !bIntense)
 	{
 		return;
 	}

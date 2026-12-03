@@ -43,11 +43,12 @@ void UknightCameraModifier_Darkness::SetSilhouette(const UPrimitiveComponent* So
 	}
 }
 
-void UknightCameraModifier_Darkness::SetWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength, float RearApproachStrength)
+void UknightCameraModifier_Darkness::SetWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength, float RearApproachStrength, bool bAllowEdge)
 {
 	if (DarknessSource.Get() == Source)
 	{
 		WarningLocation = Location;
+		bAllowEdgeWarning = bAllowEdge;
 		WarningTarget = bDarkness ? FMath::Clamp(Strength, 0.f, 1.f) : 0.f;
 		RearApproachTarget = bDarkness ? FMath::Clamp(RearApproachStrength, 0.f, 1.f) : 0.f;
 	}
@@ -134,7 +135,7 @@ bool UknightCameraModifier_Darkness::ModifyCamera(float DeltaTime, FMinimalViewI
 			// Look.w = 화면 밖 경고(가장자리 빛) 세기.
 			// 번쩍임은 어둠의 세기를 낮춘다. 제곱으로 줄여 처음엔 확 드러나고 끝에서 천천히 다시 덮인다.
 			const float Lift = FlashAlpha * FlashAlpha;
-			MaterialInstance->SetVectorParameterValue(TEXT("Look"), FLinearColor(Alpha * (1.f - Lift), OutsideBrightness, SilhouetteAlpha * SilhouetteStrength, EdgeWarningStrength));
+			MaterialInstance->SetVectorParameterValue(TEXT("Look"), FLinearColor(Alpha * (1.f - Lift), OutsideBrightness, SilhouetteAlpha * SilhouetteStrength, bAllowEdgeWarning ? EdgeWarningStrength : 0.f));
 			MaterialInstance->SetVectorParameterValue(TEXT("SilhouetteColor"), SilhouetteColor);
 			// 음파: 고리 중심(카메라 기준)과 반경, 그리고 세기·띠 두께·꼬리 길이·꼬리 밝기.
 			const FVector EchoCenter = EchoOrigin - InOutPOV.Location;

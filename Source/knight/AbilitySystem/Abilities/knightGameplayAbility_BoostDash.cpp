@@ -79,7 +79,7 @@ bool UknightGameplayAbility_BoostDash::CanActivateAbility(const FGameplayAbility
 	{
 		return false;
 	}
-	// (2026-10-15) 방향키 없이 누르면 나가지 않는다(백스텝 없음).
+	// bRequireMoveInput이 켜져 있으면 방향키 없이 누를 때 나가지 않는다(꺼져 있으면 StartDash가 뒤로 구른다).
 	if (bRequireMoveInput)
 	{
 		const ACharacter* const Character = ActorInfo ? Cast<ACharacter>(ActorInfo->AvatarActor.Get()) : nullptr;
@@ -130,11 +130,6 @@ void UknightGameplayAbility_BoostDash::StartDash(ACharacter& Character)
 
 	FVector Direction = Character.GetCharacterMovement()->GetLastInputVector().GetSafeNormal2D();
 	const bool bHasInput = !Direction.IsNearlyZero();
-	if (!bHasInput)
-	{
-		Direction = -Character.GetActorForwardVector().GetSafeNormal2D();
-	}
-	DashDirection = Direction;
 
 	const UAbilitySystemComponent* const OwnerASC = GetAbilitySystemComponentFromActorInfo();
 	const bool bLockedOn = OwnerASC && OwnerASC->HasMatchingGameplayTag(knightGameplayTags::State_LockedOn);
@@ -157,6 +152,13 @@ void UknightGameplayAbility_BoostDash::StartDash(ACharacter& Character)
 	{
 		Character.SetActorRotation(FRotator(0.f, Direction.Rotation().Yaw, 0.f));
 	}
+	// 방향키 없이 누르면 바라보는 방향의 뒤로 구른다(bRequireMoveInput이 꺼져 있을 때).
+	// 락온 중엔 위에서 대상을 보게 돌린 뒤에 계산해야 대상 반대쪽으로 구르고 뒤 구르기 몽타주가 골라진다.
+	if (!bHasInput)
+	{
+		Direction = -Character.GetActorForwardVector().GetSafeNormal2D();
+	}
+	DashDirection = Direction;
 	float MontageYaw = 0.f;
 	UAnimMontage* const Montage = SelectDashMontage(Character, Direction, &MontageYaw);
 

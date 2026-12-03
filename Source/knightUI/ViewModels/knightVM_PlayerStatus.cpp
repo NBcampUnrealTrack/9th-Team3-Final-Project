@@ -167,7 +167,8 @@ void UknightVM_PlayerStatus::RefreshAll()
 	UE_MVVM_SET_PROPERTY_VALUE(Health, ASC ? ASC->GetGameplayAttributeValue(UknightCoreAttributeSet::GetHealthAttribute(), bFound) : 0.f);
 	UE_MVVM_SET_PROPERTY_VALUE(MaxHealth, ASC ? ASC->GetGameplayAttributeValue(UknightCoreAttributeSet::GetMaxHealthAttribute(), bFound) : 0.f);
 	// 스테미너 가불로 음수가 될 수 있다. 화면에는 0으로 보인다.
-	UE_MVVM_SET_PROPERTY_VALUE(BoostGauge, ASC ? FMath::Max(0.f, ASC->GetGameplayAttributeValue(UknightAttributeSet::GetBoostGaugeAttribute(), bFound)) : 0.f);
+	RawBoostGauge = ASC ? ASC->GetGameplayAttributeValue(UknightAttributeSet::GetBoostGaugeAttribute(), bFound) : 0.f;
+	UE_MVVM_SET_PROPERTY_VALUE(BoostGauge, FMath::Max(0.f, RawBoostGauge));
 	UE_MVVM_SET_PROPERTY_VALUE(MaxBoostGauge, ASC ? ASC->GetGameplayAttributeValue(UknightAttributeSet::GetMaxBoostGaugeAttribute(), bFound) : 0.f);
 	UE_MVVM_SET_PROPERTY_VALUE(bOverheated, ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Overheated));
 	UE_MVVM_SET_PROPERTY_VALUE(bGroggy, ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Groggy));
@@ -191,6 +192,7 @@ void UknightVM_PlayerStatus::RefreshPercents()
 {
 	UE_MVVM_SET_PROPERTY_VALUE(HealthPercent, MaxHealth > 0.f ? Health / MaxHealth : 0.f);
 	UE_MVVM_SET_PROPERTY_VALUE(BoostPercent, MaxBoostGauge > 0.f ? BoostGauge / MaxBoostGauge : 0.f);
+	UE_MVVM_SET_PROPERTY_VALUE(BoostDebtPercent, MaxBoostGauge > 0.f ? FMath::Clamp(-RawBoostGauge / MaxBoostGauge, 0.f, 1.f) : 0.f);
 }
 
 void UknightVM_PlayerStatus::HandleAttributeChanged(const FOnAttributeChangeData& Data)
@@ -205,6 +207,7 @@ void UknightVM_PlayerStatus::HandleAttributeChanged(const FOnAttributeChangeData
 	}
 	else if (Data.Attribute == UknightAttributeSet::GetBoostGaugeAttribute())
 	{
+		RawBoostGauge = Data.NewValue;
 		UE_MVVM_SET_PROPERTY_VALUE(BoostGauge, FMath::Max(0.f, Data.NewValue));
 	}
 	else if (Data.Attribute == UknightAttributeSet::GetMaxBoostGaugeAttribute())

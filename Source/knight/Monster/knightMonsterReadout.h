@@ -41,4 +41,8 @@ struct KNIGHT_API FknightMonsterReadoutText
 	/** HUD 메시지 로그의 [AI] 대사. 비우면 메시지 데이터(DA_HUDMessages)의 기본 대사를 쓴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Readout")
 	FText AssistantLine;
+
+	/** 이 판독의 [AI] 대사를 표시하지 않는다. 센서 판독의 문구와 소리는 그대로 사용한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Readout")
+	bool bSuppressAssistantLine = false;
 };
