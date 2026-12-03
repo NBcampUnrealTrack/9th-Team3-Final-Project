@@ -25,6 +25,7 @@
 #include "Engine/AssetManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "PhysicsEngine/PhysicsAsset.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/SplineMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -253,6 +254,8 @@ UknightGameplayAbility_HeukgwanCrystalCollapse::UknightGameplayAbility_HeukgwanC
 	PillarClass = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Crystal/BP_Heukgwan_Crystal.BP_Heukgwan_Crystal_C"));
 	RockThrowClass = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Abilities/GA_Heukgwan_RockThrow.GA_Heukgwan_RockThrow_C"));
 	RoarMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Montages/AM_Heukgwan_Roar.AM_Heukgwan_Roar"));
+	FinalRestMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Montages/AM_Heukgwan_FinalRest.AM_Heukgwan_FinalRest"));
+	ExecutedHeadPhysics = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Physics/PHYS_Heukgwan_ExecutedHead.PHYS_Heukgwan_ExecutedHead"));
 	AbsorbMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Montages/AM_Heukgwan_CrystalAbsorb.AM_Heukgwan_CrystalAbsorb"));
 	BlinkMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Montages/AM_Heukgwan_BlinkBack.AM_Heukgwan_BlinkBack"));
 	StaggerMontage = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Heukgwan/Montages/AM_Heukgwan_Hit.AM_Heukgwan_Hit"));
@@ -393,7 +396,8 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnGiveAbility(const FGamepl
 		if (!Sound->IsNull()) Paths.AddUnique(Sound->ToSoftObjectPath());
 	}
 	for (const FSoftObjectPath& Asset : {PillarClass.ToSoftObjectPath(), RockThrowClass.ToSoftObjectPath(), StormClass.ToSoftObjectPath(),
-		     RoarMontage.ToSoftObjectPath(), AbsorbMontage.ToSoftObjectPath(), BlinkMontage.ToSoftObjectPath(),
+		     RoarMontage.ToSoftObjectPath(), FinalRestMontage.ToSoftObjectPath(), ExecutedHeadPhysics.ToSoftObjectPath(),
+		     AbsorbMontage.ToSoftObjectPath(), BlinkMontage.ToSoftObjectPath(),
 		     StaggerMontage.ToSoftObjectPath(), SlamMontage.ToSoftObjectPath(), BlastMontage.ToSoftObjectPath(), FinalBreathMesh.ToSoftObjectPath(),
 		     GroundFlameMesh.ToSoftObjectPath(), BlinkFlameMesh.ToSoftObjectPath(), SpearTipMesh.ToSoftObjectPath(), SpearTipMaterial.ToSoftObjectPath(),
 		     CollapseAfterglowCard.ToSoftObjectPath(), BodyGlowOverlay.ToSoftObjectPath(), CrystallizeOverlay.ToSoftObjectPath(),
@@ -470,13 +474,63 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnFinalPhase(AknightMonster
 			}
 		}
 	}
+	else if (Phase == EknightFinalUltimatePhase::ExecutionReady)
+	{
+		// Keep the original knockdown through its first struggle, including the execution opening.
+		UAnimInstance* Anim = Monster->GetMesh()->GetAnimInstance();
+		UAnimMontage* Down = Monster->GetAbilitySystemComponent()->GetCurrentMontage();
+		if (Anim && Down && Down->IsValidSectionName(TEXT("Loop")))
+		{
+			if (FOnMontageSectionChanged* Changed = Anim->Montage_GetSectionChangedDelegate(Down))
+			{
+				Changed->BindUObject(this, &ThisClass::OnFallenLoop);
+			}
+		}
+	}
 	else if (Phase == EknightFinalUltimatePhase::Executing || Phase == EknightFinalUltimatePhase::Finished ||
 	         Phase == EknightFinalUltimatePhase::Disabled)
 	{
 		// The execution animates the crystallized body again; any other exit clears it.
 		CleanupEndingEffects();
-		ReleaseCollapsedPose();
 		RestoreBodyOverlay();
+		if (Phase == EknightFinalUltimatePhase::Finished && Monster->GetNetMode() != NM_DedicatedServer)
+		{
+			if (UPhysicsAsset* Physics = ExecutedHeadPhysics.LoadSynchronous())
+			{
+				USkeletalMeshComponent* Mesh = Monster->GetMesh();
+				Mesh->SetPhysicsAsset(Physics);
+				Mesh->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+				Mesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+				Mesh->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+				Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+				// Rebuilding physics also recreates bodies for previously severed parts.
+				for (int32 Index = 0; Index < Mesh->GetNumBones(); ++Index)
+				{
+					if (Mesh->IsBoneHidden(Index)) Mesh->TermBodiesBelow(Mesh->GetBoneName(Index));
+				}
+				// The execution physics asset permits limb-to-torso contacts and keeps the head chain independent.
+				for (const FName Root : {FName(TEXT("neck_02")), FName(TEXT("upperarm_L")), FName(TEXT("upperarm_R")),
+					FName(TEXT("thigh_L")), FName(TEXT("thigh_R"))})
+				{
+					Mesh->SetAllBodiesBelowSimulatePhysics(Root, true, true);
+					Mesh->SetAllBodiesBelowPhysicsBlendWeight(Root, 1.f, false, true);
+				}
+			}
+		}
+	}
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::OnFallenLoop(UAnimMontage* Down, FName Section, bool bLooped)
+{
+	if (!bLooped || Section != TEXT("Loop")) return;
+	auto* Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	if (!Monster) return;
+	const EknightFinalUltimatePhase Phase = Monster->GetFinalUltimatePhase();
+	if (Phase != EknightFinalUltimatePhase::ExecutionReady && Phase != EknightFinalUltimatePhase::Executing) return;
+	UAnimInstance* Anim = Monster->GetMesh()->GetAnimInstance();
+	if (Anim && Anim->GetCurrentActiveMontage() == Down)
+	{
+		if (UAnimMontage* Rest = FinalRestMontage.LoadSynchronous()) Anim->Montage_Play(Rest);
 	}
 }
 
@@ -767,7 +821,6 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnStageEntered()
 		// Crystal spreads over the falling body; once it lies still the pose sets until the execution.
 		SetBodyOverlay(CrystallizeOverlay.LoadSynchronous());
 		ShakeAt(Feet, .8f, 6000.f);
-		GetWorld()->GetTimerManager().SetTimer(FreezeTimer, this, &ThisClass::FreezeCollapsedPose, 3.4f, false);
 		PlaySoundAttached(CollapseSound, Mesh, ChestSocket);
 		break;
 	default:
@@ -1301,7 +1354,6 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ActivateAbility(FGameplayAb
 	GetWorld()->GetTimerManager().SetTimer(Clock, this, &ThisClass::Step, 1.f / 60.f, true);
 	BeginMood();
 	BeginStorm();
-	ReleaseCollapsedPose();
 	if (UMaterialInterface* const GlowBase = BodyGlowOverlay.LoadSynchronous())
 	{
 		// The stock berserk overlay paints a magenta pattern over the whole body. Keep only a faint
@@ -2517,18 +2569,6 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::RestoreBodyOverlay()
 	if (USkeletalMeshComponent* Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr) Mesh->SetOverlayMaterial(PreviousOverlay);
 	PreviousOverlay = nullptr;
 	bOverlaySet = false;
-}
-
-void UknightGameplayAbility_HeukgwanCrystalCollapse::FreezeCollapsedPose()
-{
-	// The fallen boss stays set in crystal until the execution begins.
-	if (USkeletalMeshComponent* Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr) Mesh->bPauseAnims = true;
-}
-
-void UknightGameplayAbility_HeukgwanCrystalCollapse::ReleaseCollapsedPose()
-{
-	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(FreezeTimer);
-	if (USkeletalMeshComponent* Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr) Mesh->bPauseAnims = false;
 }
 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::ShakeAt(const FVector& At, float Strength, float Radius) const

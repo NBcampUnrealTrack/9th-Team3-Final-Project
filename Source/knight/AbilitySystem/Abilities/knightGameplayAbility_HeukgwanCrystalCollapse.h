@@ -6,6 +6,7 @@
 
 class AknightMonsterCharacterBase;
 class AknightMonsterCrystal;
+class UPhysicsAsset;
 enum class EknightFinalUltimatePhase : uint8;
 class UknightGameplayAbility_MonsterRockThrow;
 class UAudioComponent;
@@ -155,6 +156,7 @@ private:
 	void SetStage(EknightCrystalCollapseStage Next);
 	UFUNCTION()
 	void OnFinalPhase(AknightMonsterCharacterBase* Monster, EknightFinalUltimatePhase Phase, int32 Round);
+	void OnFallenLoop(UAnimMontage* Down, FName Section, bool bLooped);
 	void FormPillars();
 	void LaunchPillars();
 	void ClearAbsorbShards();
@@ -469,9 +471,6 @@ private:
 	bool bOverlaySet = false;
 	void SetBodyOverlay(UMaterialInterface* Overlay);
 	void RestoreBodyOverlay();
-	void FreezeCollapsedPose();
-	void ReleaseCollapsedPose();
-	FTimerHandle FreezeTimer;
 	/** At에서 Strength로 흔든다. 플레이어가 Radius 밖이면 1/4까지 약해진다. */
 	void ShakeAt(const FVector& At, float Strength, float Radius = 4000.f) const;
 	/** 쓸기 동안 불이 플레이어 가까이 지날수록 세게 울린다. */
@@ -500,6 +499,10 @@ private:
 	TSoftClassPtr<UknightGameplayAbility_MonsterRockThrow> RockThrowClass;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse")
 	TSoftObjectPtr<UAnimMontage> RoarMontage;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse")
+	TSoftObjectPtr<UAnimMontage> FinalRestMontage;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse")
+	TSoftObjectPtr<UPhysicsAsset> ExecutedHeadPhysics;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse")
 	TSoftObjectPtr<UAnimMontage> AbsorbMontage;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse")
