@@ -20,6 +20,11 @@ def set_entrance_camera_marks(profile):
         "roar_shot_fov": 74.,
         "roar_reframe_duration": .62,
         "return_duration": .80,
+        "perch_dust": unreal.load_asset("/Game/Knight/Creatures/Heukgwan/VFX/Systems/NS_Heukgwan_FootDust"),
+        "landing_drift": unreal.load_asset("/Game/Knight/Creatures/Heukgwan/VFX/Systems/NS_Heukgwan_WindHitDust"),
+        "landing_ground_material": unreal.load_asset("/Game/Knight/Cinematics/Intros/M_Intro_Heukgwan_LandingFront"),
+        "landing_dust_scale": unreal.Vector(.54, .54, .43),
+        "fill_color": unreal.LinearColor(.91, .81, 1., 1.),
     }
     for field, value in marks.items():
         profile.set_editor_property(field, value)

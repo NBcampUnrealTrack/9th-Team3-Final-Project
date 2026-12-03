@@ -6,26 +6,48 @@
 #include "CineCameraActor.h"
 #include "CineCameraComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/DecalComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "knight.h"
+
+namespace
+{
+	// The pressure front covers the distance between the first toe and the player's
+	// boots at this world speed. The three marks release local grit as it passes.
+	constexpr float DustSpeed = 2350.f;
+	constexpr float DustMarkFractions[] = {.17f, .57f, .97f};
+	constexpr float DustMarkOffsets[] = {65.f, -82.f, 52.f};
+
+	bool SampleToe(const UAnimSequence& Flight, FName Toe, float Time, FTransform& ToMesh)
+	{
+		const FReferenceSkeleton& Ref = Flight.GetSkeleton()->GetReferenceSkeleton();
+		int32 Bone = Ref.FindBoneIndex(Toe);
+		if (Bone == INDEX_NONE) return false;
+		const FAnimExtractContext Sample(static_cast<double>(Time));
+		ToMesh = FTransform::Identity;
+		for (; Bone != INDEX_NONE; Bone = Ref.GetParentIndex(Bone))
+		{
+			FTransform Local;
+			Flight.GetBoneTransform(Local, FSkeletonPoseBoneIndex(Bone), Sample, false);
+			ToMesh = ToMesh * Local;
+		}
+		return true;
+	}
+}
 
 void AknightRaidIntroDirector::PrepareLandingGroundOffset()
 {
 	const UAnimSequence* Flight = Definition->Flight;
 	if (!Definition->bUseLandingShot || !Flight || !Flight->GetSkeleton()) return;
-	const FReferenceSkeleton& Ref = Flight->GetSkeleton()->GetReferenceSkeleton();
-	int32 Bone = Ref.FindBoneIndex(Definition->LandingContactBone);
-	if (Bone == INDEX_NONE) return;
-	const FAnimExtractContext Contact(static_cast<double>(Definition->TouchdownTime));
-	FTransform SoleToMesh = FTransform::Identity;
-	for (; Bone != INDEX_NONE; Bone = Ref.GetParentIndex(Bone))
-	{
-		FTransform Local;
-		Flight->GetBoneTransform(Local, FSkeletonPoseBoneIndex(Bone), Contact, false);
-		SoleToMesh = SoleToMesh * Local;
-	}
+	FTransform SoleToMesh;
+	if (!SampleToe(*Flight, Definition->LandingContactBone, Definition->TouchdownTime, SoleToMesh)) return;
 	const FTransform MeshToBoss = Boss->GetMesh()->GetComponentTransform().GetRelativeTransform(Boss->GetActorTransform());
 	const FVector Sole = (SoleToMesh * MeshToBoss * FinalTransform).TransformPosition(Definition->LandingSoleOffset);
 	const FVector Up = FVector::UpVector * Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
@@ -38,7 +60,127 @@ void AknightRaidIntroDirector::PrepareLandingGroundOffset()
 		// Move the skin by at most a walkable step. The arena sweep still owns the combat capsule.
 		const double Limit = Boss->GetCharacterMovement()->MaxStepHeight;
 		LandingGroundOffset = FMath::Clamp(Floor.ImpactPoint.Z - Sole.Z, -Limit, Limit);
+		DustOrigin = Floor.ImpactPoint;
+		const FVector ToPlayer = PC->GetPawn()->GetActorLocation() - DustOrigin;
+		DustHeading = ToPlayer.GetSafeNormal2D();
+		DustReach = ToPlayer.Size2D();
+		if (DustReach > 0.f && Definition->LandingGroundMaterial)
+		{
+			// Warm the projection while the camera is still on the perch. The engine's
+			// fallback decal covers its entire volume and must never appear on the arena.
+			Definition->LandingGroundMaterial->CacheShaders();
+			LandingFront = NewObject<UDecalComponent>(this);
+			LandingFront->SetVisibility(false);
+			LandingFrontMaterial = UMaterialInstanceDynamic::Create(Definition->LandingGroundMaterial, this);
+			LandingFrontMaterial->SetVectorParameterValue(TEXT("Contact"), FLinearColor(DustOrigin));
+			LandingFrontMaterial->SetVectorParameterValue(TEXT("Heading"), FLinearColor(DustHeading));
+			LandingFrontMaterial->SetScalarParameterValue(TEXT("Reach"), DustReach);
+			LandingFrontMaterial->SetScalarParameterValue(TEXT("Radius"), 0.f);
+			LandingFrontMaterial->SetScalarParameterValue(TEXT("ContactAge"), -2.f);
+			LandingFront->SetDecalMaterial(LandingFrontMaterial);
+			const float Extent = DustReach + 400.f;
+			LandingFront->DecalSize = FVector(430., Extent, Extent);
+			LandingFront->SetWorldLocationAndRotation(DustOrigin, FRotator(-90., 0., 0.));
+			LandingFront->SetFadeScreenSize(0.f);
+			LandingFront->RegisterComponent();
+		}
 	}
+}
+
+void AknightRaidIntroDirector::EmitGroundDust(UNiagaraSystem* System, FVector Mark, FVector Direction, const FVector& Scale)
+{
+	if (!System) return;
+	FHitResult Floor;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(HeukgwanGroundDust), true, Boss.Get());
+	Query.AddIgnoredActor(PC->GetPawn());
+	const FVector Up(0., 0., 650.);
+	if (GetWorld()->LineTraceSingleByChannel(Floor, Mark + Up, Mark - Up, ECC_Visibility, Query)
+		&& Boss->GetCharacterMovement()->IsWalkable(Floor))
+	{
+		const FRotator Axis = FRotationMatrix::MakeFromZX(Floor.ImpactNormal, Direction).Rotator();
+		ShotEffects.Add(UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, System,
+			Floor.ImpactPoint + Floor.ImpactNormal * 6., Axis, Scale, true, true, ENCPoolMethod::None, false));
+	}
+}
+
+void AknightRaidIntroDirector::TickHeukgwanGroundCues(float PreviousTime, float Time)
+{
+	const float Lift = Definition->CloseDuration + Definition->LiftOffTime;
+	auto Crossed = [PreviousTime, Time](float Cue) { return PreviousTime < Cue && Cue <= Time; };
+	const bool bWeightShift = Crossed(Lift - .31f);
+	const bool bLift = Crossed(Lift);
+	if ((bWeightShift || bLift) && Definition->Flight && Definition->Flight->GetSkeleton())
+	{
+		// The projecting lip of the stair has no Visibility collision under the capsule.
+		// Both hind soles are authored against its treads during this loaded pose.
+		const FTransform MeshToBoss = Boss->GetMesh()->GetComponentTransform().GetRelativeTransform(Boss->GetActorTransform());
+		const FTransform Perch = MeshToBoss * FTransform(LaunchRotation, WalkStart, Boss->GetActorScale3D());
+		for (const double Side : {-1., 1.})
+		{
+			const FName Toe = Side < 0. ? TEXT("hind_toe_01_02_L") : TEXT("hind_toe_01_02_R");
+			FTransform ToeToMesh;
+			if (!SampleToe(*Definition->Flight, Toe, FMath::Max(0.f, Definition->LiftOffTime - .31f), ToeToMesh)) continue;
+			const FVector Mark = (ToeToMesh * Perch).TransformPosition(Definition->LandingSoleOffset) + FVector::UpVector * 7.;
+			const FRotator Axis = (LaunchRotation.GetRightVector() * Side - LaunchRotation.GetForwardVector() * .40).Rotation();
+			auto SpawnFromToe = [&](UNiagaraSystem* System, const FVector& Scale)
+			{
+				if (!System) return;
+				if (auto* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, System, Mark, Axis, Scale, true, true, ENCPoolMethod::None, false))
+				{
+					ShotEffects.Add(FX);
+					UE_LOG(Logknight, Verbose, TEXT("Heukgwan perch: %s from %s at %.3fs: %s"),
+						*GetNameSafe(System), *Toe.ToString(), Time, *Mark.ToCompactString());
+				}
+			};
+			if (bWeightShift && Side < 0.) SpawnFromToe(Definition->PerchDust, FVector(.95, .95, .62));
+			if (bLift)
+			{
+				SpawnFromToe(Definition->LandingDrift, FVector(2.05, 1.46, .87));
+				// The radial sheet clears the parapet in the wide shot and lingers at the
+				// last planted foot as the two shorter streaks travel in opposite directions.
+				if (Side < 0.) SpawnFromToe(Definition->LandingDust, FVector(.35, .35, .70));
+			}
+		}
+	}
+	if (DustReach <= 0.f) return;
+	UpdateLandingFront(Time);
+	if (LandingImpactAt < 0.f) return;
+	const float Radius = (Time - LandingImpactAt) * DustSpeed;
+	const FVector Lateral(-DustHeading.Y, DustHeading.X, 0.);
+	while (NextDustMark < UE_ARRAY_COUNT(DustMarkFractions) && Radius >= DustReach * DustMarkFractions[NextDustMark])
+	{
+		const float Fraction = DustMarkFractions[NextDustMark];
+		const FVector GroundMark = DustOrigin + DustHeading * (DustReach * Fraction) + Lateral * DustMarkOffsets[NextDustMark];
+		const float Size = FMath::Lerp(1.15f, .67f, Fraction);
+		EmitGroundDust(Definition->LandingDrift, GroundMark, DustHeading, FVector(Size, Size * 1.30, Size * .44));
+		UE_LOG(Logknight, Verbose, TEXT("Heukgwan entrance dust front %.0f%% at %.3fs: %s"),
+			100.f * Fraction, Time, *GroundMark.ToCompactString());
+		++NextDustMark;
+	}
+}
+
+void AknightRaidIntroDirector::UpdateLandingFront(float Time)
+{
+	const float PredictedContact = Definition->CloseDuration + Definition->LandingTime();
+	const float Age = LandingImpactAt >= 0.f ? Time - LandingImpactAt : FMath::Min(Time - PredictedContact, -.001f);
+	const float Duration = (DustReach + 450.f) / DustSpeed;
+	if (Age < -1.05f || !LandingFront) return;
+	if (Age > Duration)
+	{
+		StopHeukgwanGroundCues();
+		return;
+	}
+	LandingFrontMaterial->SetScalarParameterValue(TEXT("ContactAge"), Age);
+	LandingFrontMaterial->SetScalarParameterValue(TEXT("Radius"), FMath::Max(Age, 0.f) * DustSpeed);
+	if (!LandingFront->IsVisible() && Definition->LandingGroundMaterial->IsComplete())
+		LandingFront->SetVisibility(true);
+}
+
+void AknightRaidIntroDirector::StopHeukgwanGroundCues()
+{
+	if (LandingFront) LandingFront->DestroyComponent();
+	LandingFront = nullptr;
+	LandingFrontMaterial = nullptr;
 }
 
 void AknightRaidIntroDirector::ApplyLandingMeshOffset(double Height)
@@ -64,6 +206,12 @@ void AknightRaidIntroDirector::FrameLanding(float WalkEnd, FVector& Eye, FVector
 	PC->GetViewportSize(Width, Height);
 	const double ShotAspect = FMath::Max(2.39, static_cast<double>(Width) / FMath::Max(Height, 1));
 	const float Contact = LandingImpactAt >= 0.f ? LandingImpactAt : Definition->CloseDuration + Definition->LandingTime();
+	// As the shadow enters the landing shot, separate the cool plates from the warmer
+	// silt. Only this cine camera owns the grade; its outgoing POV blends with gameplay.
+	FPostProcessSettings& Grade = Camera->GetCineCameraComponent()->PostProcessSettings;
+	const float ShadowGrade = FMath::SmoothStep(Contact - 1.15f, Contact, Elapsed);
+	Grade.bOverride_ColorGainShadows = true;
+	Grade.ColorGainShadows = FVector4(1. + .025 * ShadowGrade, 1., 1. + .075 * ShadowGrade, 1.);
 	const float Start = FMath::Max(WalkEnd - Definition->RoarReframeDuration, Contact + Definition->LandingShakeDuration);
 	if (Elapsed >= Start)
 	{

@@ -380,12 +380,19 @@ for i,p in enumerate(profiles,1):
     asset.set_editor_property('ground_walk', p['boss'] == 'Janyeol')
     asset.set_editor_property('visible_on_approach', True)
     if i == 1:
+        sand = folder+'/NS_Intro_Janyeol_FootSand'
+        if not unreal.EditorAssetLibrary.does_asset_exist(sand):
+            dust = unreal.load_asset('/Game/Knight/Abilities/Cues/M_Knight_Dust')
+            system = unreal.knightMonsterFXBuilder.build_foot_dust_system(
+                sand, dust, 140., unreal.LinearColor(.52, .39, .26, .75))
+            assert system and unreal.EditorAssetLibrary.save_loaded_asset(system), sand
         for key, value in dict(close_duration=1.8, walk_duration=2.65, roar_duration=3.8,
                                return_duration=.8, field_of_view=56., roar_shake=5.).items():
             asset.set_editor_property(key, value)
         for key, path in dict(roar_flame=root+'VFX/Systems/NS_Janyeol_Breath',
+                              roar_heat=root+'VFX/Systems/NS_Janyeol_BreathHeat',
                               roar_flame_sound=root+'Sounds/S_Janyeol_Breath_Fire_Loop',
-                              step_dust='/Game/Knight/Creatures/Shared/Effects/NS_Monster_GroundDust',
+                              step_dust=sand,
                               step_sound=root+'Sounds/SC_Janyeol_Footstep').items():
             effect = unreal.load_asset(path)
             assert effect, path

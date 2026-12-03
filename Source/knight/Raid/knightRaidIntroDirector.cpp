@@ -276,6 +276,8 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 	if (bReturning)
 	{
 		ReturnTime += DeltaSeconds;
+		const float CutWeight = 1.f - FMath::SmoothStep(0.f, Definition->ReturnDuration, ReturnTime);
+		Camera->GetCineCameraComponent()->PostProcessBlendWeight = CutWeight;
 		ApplyLandingMeshOffset(LandingGroundOffset * (1. - FMath::SmoothStep(0.f, Definition->ReturnDuration, ReturnTime)));
 		// With a dedicated opening, Idle is the combat graph's neutral loop. Finish
 		// its last breath at the loop boundary where the restored AnimBP starts.
@@ -283,8 +285,8 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 			? Definition->Idle->GetPlayLength() - (Definition->ReturnDuration - ReturnTime)
 			: ReturnTime;
 		Pose(Definition->Idle, IdleTime);
-		if (Fill) Fill->SetIntensity(ReturnLightIntensity * (1.f - FMath::SmoothStep(0.f, Definition->ReturnDuration, ReturnTime)));
-		if (Bars) Bars->Amount = 1.f - FMath::SmoothStep(0.f, Definition->ReturnDuration, ReturnTime);
+		if (Fill) Fill->SetIntensity(ReturnLightIntensity * CutWeight);
+		if (Bars) Bars->Amount = CutWeight;
 		if (ReturnTime >= Definition->ReturnDuration)
 		{
 			TFunction<void()> Done = MoveTemp(OnDone);
@@ -365,6 +367,7 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 	if (BossFilmPreset == knightCinematicCamera::EFilmPreset::Janhyang) TickJanhyangCues(PreviousTime, Elapsed);
 	if (Definition->Flight && FlightPathProgress > FlightApexProgress && Elapsed < WalkEnd)
 		CheckLandingContact(TravelTime);
+	if (BossFilmPreset == knightCinematicCamera::EFilmPreset::Heukgwan) TickHeukgwanGroundCues(PreviousTime, Elapsed);
 	UpdateCamera(DeltaSeconds);
 }
 
@@ -594,6 +597,9 @@ void AknightRaidIntroDirector::RestoreBoss(bool bCommitOpening)
 
 void AknightRaidIntroDirector::StopShotEffects()
 {
+	StopJanyeolLights();
+	StopJanhyangWake();
+	StopHeukgwanGroundCues();
 	for (const auto& Effect : ShotEffects)
 		if (Effect.IsValid()) Effect->DestroyComponent();
 	for (const auto& Sound : ShotSounds)
@@ -620,14 +626,14 @@ void AknightRaidIntroDirector::BeginReturn()
 	}
 	if (Voice) Voice->FadeOut(Definition->ReturnDuration, 0.f);
 	if (Fill) ReturnLightIntensity = Fill->Intensity;
-	// A locked outgoing view would blend from the camera manager's last (shaken) frame.
-	const bool bLockOutgoing = LandingCameraDrop <= 0.f;
-	if (!bLockOutgoing)
+	if (LandingCameraDrop > 0.f)
 	{
 		Camera->AddActorWorldOffset(FVector::UpVector * LandingCameraDrop);
 		LandingCameraDrop = 0.f;
 	}
-	if (PC.IsValid()) PC->SetViewTargetWithBlend(OriginalView.IsValid() ? OriginalView.Get() : PC->GetPawn(), Definition->ReturnDuration, VTBlend_Cubic, 0.f, bLockOutgoing);
+	// The cut camera stays on its last mark. Re-evaluate its fading post-process
+	// weight during the blend, including when a skip interrupts a graded shot.
+	if (PC.IsValid()) PC->SetViewTargetWithBlend(OriginalView.IsValid() ? OriginalView.Get() : PC->GetPawn(), Definition->ReturnDuration, VTBlend_Cubic, 0.f, false);
 }
 
 void AknightRaidIntroDirector::Skip()

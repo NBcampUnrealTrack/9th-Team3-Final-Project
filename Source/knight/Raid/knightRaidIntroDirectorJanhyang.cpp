@@ -1,6 +1,14 @@
 #include "Raid/knightRaidIntroDirector.h"
 
 #include "Animation/AnimSequence.h"
+#include "Camera/PlayerCameraManager.h"
+#include "CineCameraActor.h"
+#include "CineCameraComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "ProceduralMeshComponent.h"
+#include "WaterBodyComponent.h"
+#include "WaterBodyManager.h"
 #include "Components/AudioComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Environment/knightWaterRippleSubsystem.h"
@@ -19,6 +27,22 @@ namespace
 	// Downstroke of AN_Janhyang_V2_026_run: wing_ray1_04_L at source time 0.5833 s.
 	// The pose is in-place. Travel moves the live boss, including its root, through the shot.
 	constexpr float SkimPhase = 14.f / 32.f;
+#if !UE_BUILD_SHIPPING
+	TAutoConsoleVariable<int32> CVarWaterWake(TEXT("knight.Intro.WaterWake"), 1,
+		TEXT("Compare the Janhyang entrance water response from the same camera. 0: original splash only."), ECVF_Cheat);
+#endif
+	bool UseWaterWake()
+	{
+#if !UE_BUILD_SHIPPING
+		return CVarWaterWake.GetValueOnGameThread() != 0;
+#else
+		return true;
+#endif
+	}
+
+	// Matches the UV-to-centimetre projection in M_Intro_Janhyang_Wake.
+	constexpr int32 WakeSegments = 12;
+	constexpr int32 WakeRows = 6;
 	const FVector SkimTipCS(-13.83, -38.55, 24.17);
 
 	FVector PassDirection(const FVector& Start, const FTransform& End)
@@ -34,13 +58,27 @@ namespace
 
 void AknightRaidIntroDirector::PrepareJanhyangPass()
 {
+	bHasWingContact = false;
 	const FVector End = FinalTransform.GetLocation();
 	const FVector ToPlayer = (PC->GetPawn()->GetActorLocation() - End).GetSafeNormal2D();
 	if (!ToPlayer.IsNearlyZero())
 	{
 		FinalTransform.SetRotation(ToPlayer.Rotation().Quaternion());
 	}
-	Boss->SetActorRotation(PassDirection(WalkStart, FinalTransform).Rotation(), ETeleportType::TeleportPhysics);
+	const FVector Direction = PassDirection(WalkStart, FinalTransform);
+	const FRotator Heading = Direction.Rotation();
+	Boss->SetActorRotation(Heading, ETeleportType::TeleportPhysics);
+	// This in-place clip follows a deterministic root rail. Prepare the wing mark
+	// during the opening; the translucent material must be render-ready on contact.
+	const FVector TipOffset = Boss->GetMesh()->GetRelativeTransform().TransformPosition(SkimTipCS) * Boss->GetActorScale3D();
+	WingContact = PassRoot(WalkStart, End, SkimPhase) + Heading.RotateVector(TipOffset);
+	float SurfaceZ = 0.f;
+	bHasWingContact = UknightWaterRippleSubsystem::FindWaterSurface(GetWorld(), WingContact, SurfaceZ);
+	if (bHasWingContact)
+	{
+		WingContact.Z = SurfaceZ;
+		if (UseWaterWake()) StartJanhyangWake(WingContact, Direction);
+	}
 }
 
 void AknightRaidIntroDirector::SampleJanhyangPass(float TravelTime)
@@ -67,6 +105,87 @@ void AknightRaidIntroDirector::SampleJanhyangPass(float TravelTime)
 	Pose(Definition->Walk, Phase * Definition->Walk->GetPlayLength());
 }
 
+void AknightRaidIntroDirector::StartJanhyangWake(const FVector& Contact, const FVector& Heading)
+{
+	if (!Definition->WaterWakeMaterial) return;
+	FWaterBodyManager::ForEachWaterBodyComponent(GetWorld(), [this, &Contact](UWaterBodyComponent* Lake)
+	{
+		if (Lake && Lake->Bounds.GetBox().IsInsideOrOnXY(Contact))
+		{
+			const auto Water = Lake->TryQueryWaterInfoClosestToWorldLocation(Contact, EWaterBodyQueryFlags::ComputeLocation);
+			if (Water.HasValue() && !Water.GetValue().IsInExclusionVolume()
+				&& FMath::Abs(Water.GetValue().GetWaterPlaneLocation().Z - Contact.Z) < 1.)
+			{
+				WakeLake = Lake;
+				return false;
+			}
+		}
+		return true;
+	});
+	if (!WakeLake.IsValid()) return;
+
+	UProceduralMeshComponent* Sheet = NewObject<UProceduralMeshComponent>(this, TEXT("EntranceWaterWake"), RF_Transient);
+	Sheet->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Sheet->SetGenerateOverlapEvents(false);
+	Sheet->SetCanEverAffectNavigation(false);
+	Sheet->SetCastShadow(false);
+	Sheet->SetWorldLocationAndRotation(Contact, Heading.Rotation());
+	TArray<FVector> Points;
+	TArray<FVector2D> UV;
+	TArray<int32> Indices;
+	for (int32 X = 0; X <= WakeSegments; ++X)
+	{
+		for (int32 Y = 0; Y <= WakeRows; ++Y)
+		{
+			const double U = double(X) / WakeSegments, V = double(Y) / WakeRows;
+			Points.Emplace(-350. + 1820. * U, -510. + 1020. * V, 7.);
+			UV.Emplace(U, V);
+			if (X < WakeSegments && Y < WakeRows)
+			{
+				const int32 A = X * (WakeRows + 1) + Y, B = A + WakeRows + 1;
+				Indices.Append({ A, A+1, B, B, A+1, B+1 });
+			}
+		}
+	}
+	Sheet->CreateMeshSection_LinearColor(0, Points, Indices, {}, UV, {}, {}, false);
+	UMaterialInstanceDynamic* const Material = Sheet->CreateDynamicMaterialInstance(0, Definition->WaterWakeMaterial);
+	Material->SetScalarParameterValue(TEXT("SecondsFromContact"), -1.f);
+	WaterWake = Sheet;
+	Sheet->RegisterComponent();
+	UpdateJanhyangSurface();
+	UE_LOG(Logknight, Log, TEXT("Janhyang wake anchored: location=%s direction=%s material=%s"),
+		*Contact.ToCompactString(), *Heading.ToCompactString(), *GetNameSafe(Definition->WaterWakeMaterial));
+}
+
+void AknightRaidIntroDirector::UpdateJanhyangSurface()
+{
+	if (!WaterWake.IsValid() || !WakeLake.IsValid()) return;
+	// Fit the patch to the *local* lake. The simulation RT follows the player and the
+	// actual wing contact in L_Raid02 is 62 m outside its centre along X (40 m half-extent).
+	if (!WakeLake->HasWaves()) return;
+	const FTransform ToWorld = WaterWake->GetComponentTransform();
+	const FProcMeshSection* Section = WaterWake->GetProcMeshSection(0);
+	TArray<FVector> Points;
+	Points.Reserve(Section->ProcVertexBuffer.Num());
+	for (const FProcMeshVertex& Vertex : Section->ProcVertexBuffer)
+	{
+		FVector P = Vertex.Position;
+		const FVector At = ToWorld.TransformPosition(P);
+		const auto Water = WakeLake->TryQueryWaterInfoClosestToWorldLocation(At,
+			EWaterBodyQueryFlags::ComputeLocation | EWaterBodyQueryFlags::IncludeWaves);
+		if (Water.HasValue()) P.Z = Water.GetValue().GetWaterSurfaceLocation().Z - ToWorld.GetLocation().Z + 7.;
+		Points.Add(P);
+	}
+	WaterWake->UpdateMeshSection_LinearColor(0, Points, {}, {}, {}, {});
+}
+
+void AknightRaidIntroDirector::StopJanhyangWake()
+{
+	if (WaterWake.IsValid()) WaterWake->DestroyComponent();
+	WaterWake.Reset();
+	WakeLake.Reset();
+}
+
 void AknightRaidIntroDirector::TickJanhyangCues(float PreviousTime, float Time)
 {
 	const float PassStart = Definition->CloseDuration;
@@ -76,28 +195,56 @@ void AknightRaidIntroDirector::TickJanhyangCues(float PreviousTime, float Time)
 		ShotSounds.Add(UGameplayStatics::SpawnSoundAttached(Definition->WaterPassSound, Boss->GetMesh()));
 	}
 	const float ContactTime = PassStart + Definition->WalkDuration * SkimPhase;
-	if (PreviousTime >= ContactTime || Time < ContactTime) return;
-
-	// Reconstruct the actual contact frame if a render hitch stepped over it.
-	// Never drop an effect onto a dry bank or at the capsule's later position.
-	const FVector End = FinalTransform.GetLocation();
-	const FRotator Heading = PassDirection(WalkStart, FinalTransform).Rotation();
-	const FVector TipOffset = Boss->GetMesh()->GetRelativeTransform().TransformPosition(SkimTipCS) * Boss->GetActorScale3D();
-	FVector Contact = PassRoot(WalkStart, End, SkimPhase) + Heading.RotateVector(TipOffset);
-	float SurfaceZ = 0.f;
-	if (!UknightWaterRippleSubsystem::FindWaterSurface(GetWorld(), Contact, SurfaceZ)) return;
-	Contact.Z = SurfaceZ;
-	if (auto* Ripples = GetWorld()->GetSubsystem<UknightWaterRippleSubsystem>())
-		Ripples->AddImpulse(Contact, 165.f, -13.f);
-	if (Definition->WaterPassSplash)
+	if (Time < ContactTime || !bHasWingContact) return;
+	const FVector Direction = PassDirection(WalkStart, FinalTransform);
+	if (PreviousTime < ContactTime)
 	{
-		ShotEffects.Add(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Definition->WaterPassSplash,
-			Contact, Heading, FVector(1.3f), true, true, ENCPoolMethod::None, false));
+		const FRotator Heading = Direction.Rotation();
+		if (!UseWaterWake())
+			if (auto* Ripples = GetWorld()->GetSubsystem<UknightWaterRippleSubsystem>())
+				Ripples->AddImpulse(WingContact, 165.f, -13.f);
+
+		if (Definition->WaterPassSplash)
+		{
+			if (UseWaterWake())
+			{
+				auto SpawnSpray = [&](bool bDroplets)
+				{
+					// The asset exposes no user spawn parameters. Split its actual renderer handles
+					// on two instances so fine drops rake back without stretching the upright sheet.
+					const FRotator Rotation = FRotationMatrix::MakeFromZ(bDroplets
+						? FVector::UpVector * .58 - Direction * .82 : FVector::UpVector).Rotator();
+					const FVector Scale = bDroplets ? FVector(1.65, 1.65, 2.7) : FVector(1.12, 1.12, 2.15);
+					auto* Spray = UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Definition->WaterPassSplash,
+						WingContact, Rotation, Scale, true, false, ENCPoolMethod::None, false);
+					if (!Spray) return;
+					Spray->SetEmitterEnable(TEXT("PEN_Waterdrops"), bDroplets);
+					Spray->SetEmitterEnable(TEXT("PEN_WaterWaves"), !bDroplets);
+					Spray->SetEmitterEnable(TEXT("PEN_WaterMistSplash"), false);
+					Spray->Activate();
+					ShotEffects.Add(Spray);
+				};
+				SpawnSpray(false);
+				SpawnSpray(true);
+			}
+			else
+				ShotEffects.Add(UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), Definition->WaterPassSplash,
+					WingContact, Heading, FVector(1.3f), true, true, ENCPoolMethod::None, false));
+		}
+		UE_LOG(Logknight, Log, TEXT("Janhyang encounter wing skim: %.3fs, water contact %s"), ContactTime, *WingContact.ToCompactString());
 	}
-	UE_LOG(Logknight, Log, TEXT("Janhyang encounter wing skim: %.3fs, water contact %s"), ContactTime, *Contact.ToCompactString());
+	if (WaterWake.IsValid())
+	{
+		const float Age = Time - ContactTime;
+		if (Age > 3.65f) { StopJanhyangWake(); return; }
+		if (UMaterialInstanceDynamic* Material = Cast<UMaterialInstanceDynamic>(WaterWake->GetMaterial(0)))
+			Material->SetScalarParameterValue(TEXT("SecondsFromContact"), Age);
+		if (FMath::FloorToInt(Age * 12.f) != FMath::FloorToInt((PreviousTime - ContactTime) * 12.f))
+			UpdateJanhyangSurface();
+	}
 }
 
-void AknightRaidIntroDirector::FrameJanhyang(float, bool, FVector& Eye, FVector& Aim, float& FOV)
+void AknightRaidIntroDirector::FrameJanhyang(float DeltaSeconds, bool bInitial, FVector& Eye, FVector& Aim, float& FOV)
 {
 	const FVector End = FinalTransform.GetLocation();
 	const FVector Travel = PassDirection(WalkStart, FinalTransform);
@@ -132,4 +279,25 @@ void AknightRaidIntroDirector::FrameJanhyang(float, bool, FVector& Eye, FVector&
 
 	const float Opening = FMath::SmoothStep(0.f, .6f, Elapsed);
 	FOV = Definition->FieldOfView + 5.f * (1.f - Opening) + 3.f * Pan - 8.f * Finish;
+
+
+	// Hold the surface after the passage, then pick up the already turning head.
+	// Both comparison passes use exactly these marks, independent of the VFX toggle.
+	const float Contact = Definition->CloseDuration + Definition->WalkDuration * SkimPhase;
+	const float Insert = Contact + .40f, EndInsert = Contact + 1.50f;
+	if (bHasWingContact && Elapsed >= Insert && Elapsed < EndInsert)
+	{
+		Eye = WingContact + Side * 1210. + Travel * 220. + FVector::UpVector * 410.;
+		Aim = WingContact + Travel * 165. + FVector::UpVector * 20.;
+		FOV = 52.f;
+	}
+	if (bHasWingContact && PC->PlayerCameraManager && !bInitial &&
+		((Elapsed - DeltaSeconds < Insert && Elapsed >= Insert) || (Elapsed - DeltaSeconds < EndInsert && Elapsed >= EndInsert)))
+		PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+	if (bInitial && UseWaterWake())
+	{
+		FPostProcessSettings& PP = Camera->GetCineCameraComponent()->PostProcessSettings;
+		PP.bOverride_ColorGainShadows = true;
+		PP.ColorGainShadows = FVector4(.965, 1.012, 1.045, 1.);
+	}
 }

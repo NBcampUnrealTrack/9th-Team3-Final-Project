@@ -10,13 +10,18 @@
 class ACineCameraActor;
 class AknightMonsterCharacterBase;
 class AknightRaidGameState;
+class UProceduralMeshComponent;
+class UWaterBodyComponent;
 class UknightRaidIntroDefinition;
 class UknightRaidIntroLetterbox;
 class UPointLightComponent;
 class UAudioComponent;
 class UNiagaraComponent;
+class UNiagaraSystem;
 class UAnimSequence;
 class UknightAbilitySystemComponent;
+class UDecalComponent;
+class UMaterialInstanceDynamic;
 
 /** Transient, per-entry camera/animation/audio tracks. Never creates a second boss or edits combat data. */
 UCLASS(NotBlueprintable, Transient)
@@ -40,13 +45,26 @@ private:
 	void Pose(UAnimSequence* Sequence, float Time, bool bSnapGround = false);
 	void UpdateCamera(float DeltaSeconds, bool bInitial = false);
 	void FrameTakeoff(const FVector& Eye, float Weight, float DeltaSeconds);
+	void TickHeukgwanGroundCues(float PreviousTime, float Time);
+	void StopHeukgwanGroundCues();
+	void UpdateLandingFront(float Time);
+	void EmitGroundDust(UNiagaraSystem* System, FVector Mark, FVector Direction, const FVector& Scale);
 	void FrameLanding(float WalkEnd, FVector& Eye, FVector& CollisionOrigin);
 	void FrameJanyeol(float DeltaSeconds, bool bInitial, FVector& Eye, FVector& Aim, float& FOV);
 	void FrameJanhyang(float DeltaSeconds, bool bInitial, FVector& Eye, FVector& Aim, float& FOV);
 	void PrepareJanhyangPass();
 	void SampleJanhyangPass(float TravelTime);
 	void TickJanhyangCues(float PreviousTime, float Time);
+	void StartJanhyangWake(const FVector& Contact, const FVector& Heading);
+	void StopJanhyangWake();
+	void UpdateJanhyangSurface();
+	TWeakObjectPtr<UProceduralMeshComponent> WaterWake;
+	TWeakObjectPtr<UWaterBodyComponent> WakeLake;
+	FVector WingContact = FVector::ZeroVector;
+	bool bHasWingContact = false;
 	void TickJanyeolCues(float PreviousTime, float Time);
+	void UpdateJanyeolFirelight(float PoseTime);
+	void StopJanyeolLights();
 	void StopShotEffects();
 	void CheckLandingContact(float TravelTime);
 	void PrepareLandingGroundOffset();
@@ -60,6 +78,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> LandingAudio;
 	TWeakObjectPtr<UNiagaraComponent> LandingDust;
 	TWeakObjectPtr<UNiagaraComponent> JanyeolFlame;
+	TWeakObjectPtr<UNiagaraComponent> JanyeolHeat;
+	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> JanyeolJawLight;
+	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> JanyeolSandLight;
 	TWeakObjectPtr<UAudioComponent> JanyeolFlameAudio;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> ShotEffects;
 	TArray<TWeakObjectPtr<UAudioComponent>> ShotSounds;
@@ -87,6 +108,12 @@ private:
 	bool bReturning = false;
 	bool bRestoredBoss = false;
 	float LandingImpactAt = -1.f;
+	UPROPERTY(Transient) TObjectPtr<UDecalComponent> LandingFront;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> LandingFrontMaterial;
+	FVector DustOrigin = FVector::ZeroVector;
+	FVector DustHeading = FVector::ZeroVector;
+	float DustReach = 0.f;
+	int32 NextDustMark = 0;
 	double LandingGroundOffset = 0.;
 	double AppliedLandingOffset = 0.;
 	float LandingCameraDrop = 0.f;

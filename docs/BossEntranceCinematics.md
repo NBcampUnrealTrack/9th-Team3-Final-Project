@@ -46,6 +46,16 @@
 - 철산과 잔열의 전진·포효를 정상 속도로 비교한다. 카메라가 피사체 움직임을 조금 늦게 따라가며, 진입과 복귀에서 짧은 페이드나 렌즈 변화가 시점 전환을 이어주는지 확인한다. 포효 강조는 소리가 실리는 순간에 짧게 끝나야 입과 상체 동작을 읽을 수 있다. [등장 디렉터](../Source/knight/Raid/knightRaidIntroDirector.cpp) · [프로필 제작값](../Tools/Editor/build_boss_intros.py)
 - 회귀 확인은 이미 병합된 Cine Camera 전환, 잔향 토벌 카메라의 수면 높이 보정, 흑관의 경사지 접지를 포함한다. 정상 종료와 스킵 뒤 같은 플레이어 시점·조작·HUD로 돌아오고 카메라 효과가 남지 않는지 본다. [PR #1061](https://github.com/NBcampUnrealTrack/9th-Team3-Final-Project/pull/1061) · [PR #1068](https://github.com/NBcampUnrealTrack/9th-Team3-Final-Project/pull/1068) · [PR #1074](https://github.com/NBcampUnrealTrack/9th-Team3-Final-Project/pull/1074)
 
+### 등장 중 주변 환경의 반응
+
+| 보스 | 컷에서 볼 지점 | 구현과 조절 위치 |
+| --- | --- | --- |
+| 잔열 | 3.28초 앞발이 모래를 밀고, 4.35초부터 턱 안이 달아오른다. 4.95초 점화음에 이어 5.40초에 턱 아래 골갑과 앞발 사이 바닥이 가장 밝다. 빛은 5.81초에 꺼지고 먼저 방출한 불티가 잠시 남는다. | `DA_Intro_Janyeol`의 `StepDust`, `RoarFlame`, `RoarHeat`. 턱과 지면의 두 광원은 최대 520cd와 365cd이며, 위치와 밝기 곡선은 `UpdateJanyeolFirelight`에서 포효 포즈 시간으로 계산한다. |
+| 잔향 | 2.46초에 왼쪽 날개가 물을 스친다. 접점에서는 얇은 물보라가 올라오고 물방울은 이동 반대 방향으로 튄다. 카메라는 횡단을 따라가다 날개가 지나간 수면을 한 번 더 보여준다. | `DA_Intro_Janhyang`의 `WaterPassSplash`, `WaterWakeMaterial`. 실제 수면의 월드 좌표에 물결을 고정하고 파고를 다시 샘플링한다. 등장 전용 셰이더의 `SecondsFromContact`가 물결의 확산과 소멸을 제어한다. |
+| 흑관 | 계단에서 5.70초에 이륙한다. 첫 발이 닿는 약 10.30초에 착지음과 기존 셰이크가 한 번 실행된다. 발에서 시작한 분진이 플레이어 쪽으로 퍼진 뒤, 어깨 너머에서 포효를 보여준다. | `DA_Intro_Heukgwan`의 `PerchDust`, `LandingDust`, `LandingDrift`, `LandingGroundMaterial`. 발에서 플레이어까지 실거리를 사용한다. 지면 충격파 속도는 2,350cm/s, 분진 발생 지점은 그 거리의 17%, 57%, 97%다. |
+
+새 에셋은 `/Game/Knight/Cinematics/Intros/NS_Intro_Janyeol_FootSand`, `/Game/Knight/Cinematics/Intros/FX/M_Intro_Janhyang_Wake`, `/Game/Knight/Cinematics/Intros/M_Intro_Heukgwan_LandingFront`다. 세 보스 모두 같은 폴더의 기존 `DA_Intro_*` 프로필에서 효과를 연결한다. 복귀 블렌드 시작 시 디렉터가 자신이 만든 효과를 수거하고, 컷 카메라의 색보정 가중치와 검은 띠를 함께 내린다.
+
 ## 2026-11-17 초기 제작 기록
 
 아래 설정값과 실행 결과는 초기 제작 시점의 기록이다. 당시 일반·어려움은 같은 RaidDefinition의 Entrance 프로필을 참조했고, 레이드 게임 모드는 실제 `TargetMonsters[0]`를 사용했다. 다음 날의 접근 감지 구현과 당시 배치는 [접근형 등장 제작 기록](BossEntranceApproach.md)에 남아 있다.

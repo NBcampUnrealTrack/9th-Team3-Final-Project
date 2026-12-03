@@ -6,6 +6,7 @@
 #include "knightRaidIntroDefinition.generated.h"
 
 class UAnimSequence;
+class UMaterialInterface;
 class UNiagaraSystem;
 class USoundBase;
 
@@ -42,6 +43,10 @@ public:
 	UPROPERTY(EditAnywhere, Category="Flight") FVector LandingSoleOffset = FVector::ZeroVector;
 	UPROPERTY(EditAnywhere, Category="Flight") TObjectPtr<UNiagaraSystem> LandingDust;
 	UPROPERTY(EditAnywhere, Category="Flight") FVector LandingDustScale = FVector::OneVector;
+	/** Grounded, shot-only foot puffs, low directional grit and a projected dust front. */
+	UPROPERTY(EditAnywhere, Category="Flight|Ground FX") TObjectPtr<UNiagaraSystem> PerchDust;
+	UPROPERTY(EditAnywhere, Category="Flight|Ground FX") TObjectPtr<UNiagaraSystem> LandingDrift;
+	UPROPERTY(EditAnywhere, Category="Flight|Ground FX") TObjectPtr<UMaterialInterface> LandingGroundMaterial;
 	float TravelDuration() const;
 	float LandingTime() const { return LiftOffTime + FlightDuration; }
 	bool HasValidFlightCurve() const;
@@ -50,10 +55,13 @@ public:
 	/** Hold the opening pose before playing its movement within CloseDuration. */
 	UPROPERTY(EditAnywhere, Category="Animation", meta=(Units="s", ClampMin="0")) float OpeningHoldTime = 0.f;
 	UPROPERTY(EditAnywhere, Category="Janyeol") TObjectPtr<UNiagaraSystem> RoarFlame;
+	UPROPERTY(EditAnywhere, Category="Janyeol") TObjectPtr<UNiagaraSystem> RoarHeat;
 	UPROPERTY(EditAnywhere, Category="Janyeol") TObjectPtr<UNiagaraSystem> StepDust;
 	UPROPERTY(EditAnywhere, Category="Janyeol") TObjectPtr<USoundBase> StepSound;
 	UPROPERTY(EditAnywhere, Category="Janyeol") TObjectPtr<USoundBase> RoarFlameSound;
 	UPROPERTY(EditAnywhere, Category="Water Pass") TObjectPtr<UNiagaraSystem> WaterPassSplash;
+	/** Surface response to the wing pass in the distant lake, outside the pawn-centred ripple texture. */
+	UPROPERTY(EditAnywhere, Category="Water Pass") TObjectPtr<UMaterialInterface> WaterWakeMaterial;
 	UPROPERTY(EditAnywhere, Category="Water Pass") TObjectPtr<USoundBase> WaterPassSound;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Idle;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Walk;

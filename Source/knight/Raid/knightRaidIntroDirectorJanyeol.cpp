@@ -1,7 +1,10 @@
 #include "Raid/knightRaidIntroDirector.h"
 
 #include "Components/AudioComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "CineCameraActor.h"
+#include "CineCameraComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterCharacterBase.h"
@@ -20,6 +23,70 @@ namespace
 	constexpr float AudibleIgnitionPose = 5.55f;
 	constexpr float EndFlamePose = 6.24f;
 	constexpr float FootPlantPhase = 1.30f / (2.f + 1.f / 3.f);
+	const FVector BreathOffset(0., -10., 6.);
+	const FRotator BreathRotation(11.142893, -90.905341, 0.);
+
+	UPointLightComponent* MakeFirelight(AActor* Owner, FName Name, const FVector& Mark, float Radius, float SourceRadius)
+	{
+		auto* Light = NewObject<UPointLightComponent>(Owner, Name, RF_Transient);
+		Light->SetMobility(EComponentMobility::Movable);
+		Light->SetWorldLocation(Mark);
+		Light->SetIntensityUnits(ELightUnits::Candelas);
+		Light->SetIntensity(0.f);
+		Light->SetAttenuationRadius(Radius);
+		Light->SetSourceRadius(SourceRadius);
+		Light->SetLightColor(FLinearColor(1.f, .255f, .054f));
+		Light->SetCastShadows(false);
+		Light->SetIndirectLightingIntensity(0.f);
+		Light->SetVolumetricScatteringIntensity(0.f);
+		Light->SetSpecularScale(.32f);
+		Light->RegisterComponent();
+		return Light;
+	}
+}
+
+void AknightRaidIntroDirector::UpdateJanyeolFirelight(float PoseTime)
+{
+	// Clip time is shared with the actual roar. The ember in the throat catches first,
+	// then the jet briefly becomes the key on the downward-facing armour and the sand.
+	const float Decay = 1.f - FMath::SmoothStep(5.92f, 6.22f, PoseTime);
+	const float Heat = Decay * (.32f * FMath::SmoothStep(5.08f, 5.46f, PoseTime)
+		+ .68f * FMath::SmoothStep(5.52f, 5.86f, PoseTime));
+	if (Heat <= 0.f)
+	{
+		StopJanyeolLights();
+		return;
+	}
+	USkeletalMeshComponent* const Mesh = Boss->GetMesh();
+	const FTransform Head = Mesh->GetSocketTransform(Definition->HeadBone);
+	const FVector Nozzle = Head.TransformPosition(BreathOffset);
+	const FVector Jet = Head.TransformVectorNoScale(BreathRotation.Vector()).GetSafeNormal();
+	const FVector Mouth = Nozzle + Jet * 32.;
+	if (!JanyeolJawLight)
+		JanyeolJawLight = MakeFirelight(this, TEXT("EntranceJawFirelight"), Mouth, 445.f, 56.f);
+	JanyeolJawLight->SetWorldLocation(Mouth);
+	JanyeolJawLight->SetIntensity(520.f * Heat);
+
+	const float Spill = Decay * FMath::SmoothStep(5.55f, 5.84f, PoseTime);
+	if (Spill > 0.f && !JanyeolSandLight)
+	{
+		const FVector Toes = .5 * (Mesh->GetSocketLocation(TEXT("front_toes_L")) + Mesh->GetSocketLocation(TEXT("front_toes_R")));
+		FHitResult Hit;
+		FCollisionQueryParams Trace(SCENE_QUERY_STAT(JanyeolEntranceFireSpill), false, Boss.Get());
+		if (GetWorld()->LineTraceSingleByObjectType(Hit, Toes + FVector::UpVector * 230., Toes - FVector::UpVector * 500.,
+			FCollisionObjectQueryParams(ECC_WorldStatic), Trace))
+		{
+			const FVector Mark = Hit.ImpactPoint + Hit.ImpactNormal * 155.;
+			JanyeolSandLight = MakeFirelight(this, TEXT("EntranceSandFirelight"), Mark, 560.f, 88.f);
+		}
+	}
+	if (JanyeolSandLight) JanyeolSandLight->SetIntensity(365.f * Spill);
+}
+
+void AknightRaidIntroDirector::StopJanyeolLights()
+{
+	if (JanyeolJawLight) { JanyeolJawLight->DestroyComponent(); JanyeolJawLight = nullptr; }
+	if (JanyeolSandLight) { JanyeolSandLight->DestroyComponent(); JanyeolSandLight = nullptr; }
 }
 
 void AknightRaidIntroDirector::TickJanyeolCues(float PreviousTime, float Time)
@@ -39,7 +106,7 @@ void AknightRaidIntroDirector::TickJanyeolCues(float PreviousTime, float Time)
 		{
 			if (Definition->StepDust)
 				ShotEffects.Add(UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Definition->StepDust, Floor.ImpactPoint,
-					FRotationMatrix::MakeFromZ(Floor.ImpactNormal).Rotator(), FVector(1.35), true, true, ENCPoolMethod::None));
+					FRotationMatrix::MakeFromZ(Floor.ImpactNormal).Rotator(), FVector(1.0, 1.0, .43), true, true, ENCPoolMethod::None));
 			if (Definition->StepSound)
 				ShotSounds.Add(UGameplayStatics::SpawnSoundAtLocation(this, Definition->StepSound, Floor.ImpactPoint));
 			UE_LOG(Logknight, Log, TEXT("Janyeol entrance forepaw planted at %.3fs: %s"), Time, *Floor.ImpactPoint.ToCompactString());
@@ -51,17 +118,35 @@ void AknightRaidIntroDirector::TickJanyeolCues(float PreviousTime, float Time)
 		return WalkEnd + (PoseTime - Definition->RoarStartTime) / Definition->RoarPlayRate;
 	};
 	const float EndFlame = AtRoarPose(EndFlamePose);
+	UpdateJanyeolFirelight(Definition->RoarStartTime + (Time - WalkEnd) * Definition->RoarPlayRate);
 	if (Crossed(AtRoarPose(FlameStartPose)) && Time < EndFlame && Definition->RoarFlame)
 	{
 		// Copy the VFX-only socket transform from AM_Janyeol_Breath. Dispatching
 		// its montage would also run the combat notify tracks.
 		const FName Head = Definition->HeadBone;
 		JanyeolFlame = UNiagaraFunctionLibrary::SpawnSystemAttached(Definition->RoarFlame, Mesh, Head,
-			FVector(0., -10., 6.), FRotator(11.142893, -90.905341, 0.), EAttachLocation::KeepRelativeOffset,
-			true, true, ENCPoolMethod::None, false);
+			BreathOffset, BreathRotation, EAttachLocation::KeepRelativeOffset, true, false, ENCPoolMethod::None, false);
+		if (JanyeolFlame.IsValid())
+		{
+			JanyeolFlame->SetEmitterEnable(TEXT("Embers"), false);
+			JanyeolFlame->Activate();
+		}
 		ShotEffects.Add(JanyeolFlame);
 		UE_LOG(Logknight, Log, TEXT("Janyeol entrance ignition at %.3fs on %s (%s)"), Time, *Head.ToString(), *GetNameSafe(JanyeolFlame.Get()));
 	}
+	// The combat jet emits embers continuously. Open this emitter for only the peak
+	// of the shot and allow the few sparks already emitted to finish their own lives.
+	if (Crossed(AtRoarPose(5.76f)) && Time < AtRoarPose(5.96f) && JanyeolFlame.IsValid())
+		JanyeolFlame->SetEmitterEnable(TEXT("Embers"), true);
+	if (Crossed(AtRoarPose(5.96f)) && JanyeolFlame.IsValid())
+		JanyeolFlame->SetEmitterEnable(TEXT("Embers"), false);
+	if (Crossed(AtRoarPose(5.64f)) && Time < AtRoarPose(5.97f) && Definition->RoarHeat)
+	{
+		JanyeolHeat = UNiagaraFunctionLibrary::SpawnSystemAttached(Definition->RoarHeat, Mesh, Definition->HeadBone,
+			BreathOffset, BreathRotation, EAttachLocation::KeepRelativeOffset, true, true, ENCPoolMethod::None, false);
+		ShotEffects.Add(JanyeolHeat);
+	}
+	if (Crossed(AtRoarPose(5.97f)) && JanyeolHeat.IsValid()) JanyeolHeat->Deactivate();
 	if (Crossed(AtRoarPose(AudibleIgnitionPose)) && Time < EndFlame && Definition->RoarFlameSound)
 	{
 		JanyeolFlameAudio = UGameplayStatics::SpawnSoundAttached(Definition->RoarFlameSound, Mesh, Definition->HeadBone,
@@ -77,6 +162,14 @@ void AknightRaidIntroDirector::TickJanyeolCues(float PreviousTime, float Time)
 
 void AknightRaidIntroDirector::FrameJanyeol(float DeltaSeconds, bool bInitial, FVector& Eye, FVector& Aim, float& FOV)
 {
+	if (bInitial)
+	{
+		FPostProcessSettings& Grade = Camera->GetCineCameraComponent()->PostProcessSettings;
+		Grade.bOverride_ColorGainMidtones = true;
+		Grade.ColorGainMidtones = FVector4(.97, .93, 1.0, 1.0);
+		Grade.bOverride_ColorSaturationMidtones = true;
+		Grade.ColorSaturationMidtones = FVector4(1., 1., 1., .92);
+	}
 	const FQuat Facing = FinalTransform.GetRotation();
 	const FVector OpeningEye = InitialHead + Facing.RotateVector(Definition->CloseOffset);
 	const FVector OpeningAim = InitialHead + Facing.RotateVector(Definition->FocusOffset);
