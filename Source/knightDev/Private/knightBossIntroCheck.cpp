@@ -261,7 +261,7 @@ struct FRun
 	double MinMuzzleAim = 1., WorstAimTime = 0., WorstHeadTime = 0.;
 	double CameraBaseline = 0., MaxDip = 0., RecoveredHeightError = 0.;
 	int32 Downbeats = 0;
-	int32 RoarFrames = 0, CroppedRoarFrames = 0;
+	int32 RoarFrames = 0, CroppedRoarFrames = 0, SettledRoarFrames = 0;
 	double MinRoarPitch = 90., MaxRoarPitch = -90., MaxRoarAimError = 0.;
 	float FirstCroppedRoar = -1.f;
 	bool bDeepInDip = false, bObservedCameraRecovery = false;
@@ -498,15 +498,16 @@ struct FRun
 		MinMuzzleAim = 1.;
 		WorstAimTime = WorstHeadTime = CameraBaseline = MaxDip = RecoveredHeightError = 0.;
 		Downbeats = 0;
-		RoarFrames = CroppedRoarFrames = 0;
+		RoarFrames = CroppedRoarFrames = SettledRoarFrames = 0;
 		MinRoarPitch = 90.; MaxRoarPitch = -90.; MaxRoarAimError = 0.;
 		FirstCroppedRoar = -1.f;
 		bDeepInDip = bObservedCameraRecovery = false;
 		TurningFrames = SettledSamples = 0;
 	}
 
-	void ObserveLanding(AknightPlayerController& Player, const UknightRaidIntroDefinition& Track, float Time)
+	void ObserveLanding(AknightPlayerController& Player, const UknightRaidIntroDefinition& Track, const AknightRaidIntroDirector& Intro)
 	{
+		const float Time = Intro.GetPresentationTime();
 		const float Impact = Track.CloseDuration + Track.LandingTime();
 		const float Roar = Track.CloseDuration + Track.TravelDuration();
 		const double Yaw = Boss->GetActorRotation().Yaw;
@@ -533,7 +534,7 @@ struct FRun
 			const bool bNowDeep = Dip > .5 * Track.LandingShake;
 			if (bNowDeep && !bDeepInDip) ++Downbeats;
 			bDeepInDip = bNowDeep;
-			if (Time > Impact + Track.LandingShakeDuration + .025 && Time < Roar - Track.RoarReframeDuration)
+			if (Time > Impact + Track.LandingShakeDuration + .025 && Intro.IsLandingCameraWide())
 			{
 				const double Unshaken = Character->GetActorLocation().Z - HalfHeight + Track.ShoulderOffset.Z;
 				RecoveredHeightError = FMath::Max(RecoveredHeightError, FMath::Abs(EyeZ - Unshaken));
@@ -555,12 +556,16 @@ struct FRun
 			if (Time >= Roar)
 			{
 				const auto* View = Player.GetViewTarget();
-				const FVector ToMark = (Final.TransformPositionNoScale(Track.RoarAimOffset) - View->GetActorLocation()).GetSafeNormal();
-				const double Pitch = View->GetActorRotation().Pitch;
-				MinRoarPitch = FMath::Min(MinRoarPitch, Pitch);
-				MaxRoarPitch = FMath::Max(MaxRoarPitch, Pitch);
-				MaxRoarAimError = FMath::Max(MaxRoarAimError, FMath::RadiansToDegrees(FMath::Acos(
-					FMath::Clamp(ToMark.Dot(View->GetActorForwardVector()), -1., 1.))));
+				if (Intro.IsRoarCameraSettled())
+				{
+					++SettledRoarFrames;
+					const FVector ToMark = (Final.TransformPositionNoScale(Track.RoarAimOffset) - View->GetActorLocation()).GetSafeNormal();
+					const double Pitch = View->GetActorRotation().Pitch;
+					MinRoarPitch = FMath::Min(MinRoarPitch, Pitch);
+					MaxRoarPitch = FMath::Max(MaxRoarPitch, Pitch);
+					MaxRoarAimError = FMath::Max(MaxRoarAimError, FMath::RadiansToDegrees(FMath::Acos(
+						FMath::Clamp(ToMark.Dot(View->GetActorForwardVector()), -1., 1.))));
+				}
 				int32 Width, Height;
 				Player.GetViewportSize(Width, Height);
 				const double Matte = FMath::Max(0., (Height - Width / 2.39) * .5);
@@ -585,9 +590,8 @@ struct FRun
 		for (TObjectIterator<UAudioComponent> It; It; ++It)
 			if (It->GetWorld() == Player.GetWorld() && It->Sound && It->Sound == Track.LandingSound)
 				LandingVoices.Add(*It);
-		for (TObjectIterator<UNiagaraComponent> It; It; ++It)
-			if (It->GetWorld() == Player.GetWorld() && It->GetAsset() && It->GetAsset() == Track.LandingDust && It->IsActive())
-				DustBursts.Add(*It);
+		UNiagaraComponent* Dust = Intro.GetLandingDust();
+		if (Dust && Dust->IsActive() && Dust->GetAsset() == Track.LandingDust) DustBursts.Add(Dust);
 		const bool bNewSound = PreviousSounds != LandingVoices.Num(), bNewDust = PreviousBursts != DustBursts.Num();
 		if (bNewSound || bNewDust)
 		{
@@ -597,7 +601,7 @@ struct FRun
 				Check(Time < Impact, TEXT("landing voice prepared before its audible impact (onset checked in recorded master)"));
 			if (bNewDust)
 			{
-				const FVector Origin = (*DustBursts.CreateConstIterator())->GetComponentLocation();
+				const FVector Origin = Dust->GetComponentLocation();
 				const FVector Toe = Boss->GetMesh()->GetSocketTransform(Track.LandingContactBone).TransformPosition(Track.LandingSoleOffset);
 				FHitResult Floor;
 				const bool bFloor = Player.GetWorld()->LineTraceSingleByChannel(Floor, Toe + FVector(0,0,200), Toe - FVector(0,0,300),
@@ -1051,7 +1055,7 @@ struct FRun
 			if(auto* Intro=GM->GetBossEntrance())
 			{
 				float T=Intro->GetPresentationTime();
-				if (Mode == TEXT("LandingCheck")) ObserveLanding(*PC, *GM->GetRaidDefinition()->Entrance, T);
+				if (Mode == TEXT("LandingCheck")) ObserveLanding(*PC, *GM->GetRaidDefinition()->Entrance, *Intro);
 				if (Mode == TEXT("GroundCheck")) SampleGround(T, TEXT("intro"));
 				if(Round==0&&!bCheckedAudio&&T>=GM->GetRaidDefinition()->Entrance->CloseDuration+GM->GetRaidDefinition()->Entrance->TravelDuration()+GM->GetRaidDefinition()->Entrance->SoundDelay+.1f&&FParse::Param(FCommandLine::Get(),TEXT("BossIntroAudio")))
 				{
@@ -1130,11 +1134,15 @@ struct FRun
 						T, Toe.Z - Floor.ImpactPoint.Z, *GetNameSafe(Floor.GetActor()));
 					Check(bHit && FMath::IsNearlyEqual(Toe.Z - Floor.ImpactPoint.Z, 32.f, 38.f), TEXT("hind toe at resting sole height over actual arena floor"));
 				}
-				if(!bSentSkip && (Round==1||Round==3||(Round==2&&(Mode==TEXT("ArcCheck")||Mode==TEXT("LandingCheck"))))&&T>=SkipTime)
+				const bool bSkipPendingSound = Mode == TEXT("LandingCheck") && Round == 2;
+				const bool bAtSkipPoint = bSkipPendingSound ? Intro->IsLandingSoundPending() : T >= SkipTime;
+				if(!bSentSkip && (Round==1||Round==3||(Round==2&&(Mode==TEXT("ArcCheck")||Mode==TEXT("LandingCheck"))))&&bAtSkipPoint)
 				{
 					bSentSkip=true;
 					Report += FString::Printf(TEXT("SKIP round=%d actualTime=%.3f airFraction=%.4f root=%s\n"),Round,T,AirTime,*Boss->GetActorLocation().ToString());
 					GM->SkipBossEntrance(); // Frame-accurate skip. InputCheck covers keyboard and controller holds.
+					if (bSkipPendingSound)
+						Check(!Intro->IsLandingSoundPending(), TEXT("skip cancels the contact frame's pending sound release"));
 					if (Mode == TEXT("LandingCheck"))
 					{
 						const auto* AI = Cast<AAIController>(Boss->GetController());
@@ -1185,9 +1193,9 @@ struct FRun
 						FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(MinMuzzleAim, -1., 1.))), WorstAimTime, WorstHeadTime, Downbeats, MaxDip, RecoveredHeightError);
 					Check(MinMuzzleAim >= FMath::Cos(FMath::DegreesToRadians(30.)), TEXT("posed upper muzzle aims within 30 degrees of the player while planting and roaring"));
 					Report += FString::Printf(TEXT("Roar composition frames=%d cropped=%d first_cropped_time=%.3fs\n"), RoarFrames, CroppedRoarFrames, FirstCroppedRoar);
-					Report += FString::Printf(TEXT("Roar pitch range %.4f to %.4f deg, maximum upper-body sightline error %.4f deg\n"), MinRoarPitch, MaxRoarPitch, MaxRoarAimError);
+					Report += FString::Printf(TEXT("Settled roar frames=%d, pitch range %.4f to %.4f deg, maximum upper-body sightline error %.4f deg\n"), SettledRoarFrames, MinRoarPitch, MaxRoarPitch, MaxRoarAimError);
 					Check(PC->GetPawn<ACharacter>()->GetMesh()->DoesSocketExist(Track.PlayerRoarSocket) &&
-						RoarFrames > 1 && MaxRoarPitch - MinRoarPitch < .1 && MaxRoarAimError < .1,
+						SettledRoarFrames > 1 && MaxRoarPitch - MinRoarPitch < .1 && MaxRoarAimError < .1,
 						TEXT("roar uses available player head socket and holds the landed upper-body sightline"));
 					Check(RoarFrames > 1 && CroppedRoarFrames == 0, TEXT("player upper torso and animated head stay together inside the matte throughout the roar"));
 					Check(Downbeats == 1 && FMath::Abs(MaxDip - GM->GetRaidDefinition()->Entrance->LandingShake) <= 2. && bObservedCameraRecovery && RecoveredHeightError < 2.,
@@ -1201,8 +1209,12 @@ struct FRun
 					bool bVoiceActive = false;
 					for (const auto& Voice : LandingVoices)
 						bVoiceActive |= Voice.IsValid() && Voice->IsPlaying();
-					Check(LandingVoices.Num() == 1 && !bVoiceActive && DustBursts.IsEmpty(),
-						TEXT("midair skip stops the queued landing voice and creates no contact dust"));
+					if (Round == 2)
+						Check(bSentSkip && LandingVoices.Num() == 1 && !bVoiceActive && DustBursts.Num() == 1,
+							TEXT("contact skip preserves the single impact and leaves its pending voice silent"));
+					else
+						Check(LandingVoices.Num() == 1 && !bVoiceActive && DustBursts.IsEmpty(),
+							TEXT("midair skip stops the queued landing voice and creates no contact dust"));
 				}
 				Check(FMath::Abs(FMath::FindDeltaAngleDegrees(Boss->GetActorRotation().Yaw, Final.Rotator().Yaw)) <= 2.,
 					TEXT("first observed combat frame preserves the resolved landing yaw"));

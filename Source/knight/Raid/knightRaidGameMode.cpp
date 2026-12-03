@@ -89,6 +89,46 @@ void AknightRaidGameMode::ResolveRaidDefinition()
 	}
 }
 
+APawn* AknightRaidGameMode::SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform)
+{
+	const UknightRaidIntroDefinition* Intro = RaidDefinition ? RaidDefinition->Entrance.Get() : nullptr;
+	if (!Intro || Intro->bStartOnRaidReady || Intro->ApproachSpawnDistance <= 0.f || !NewPlayer
+		|| !NewPlayer->IsPlayerController() || !GetWorld()->IsGameWorld())
+	{
+		return Super::SpawnDefaultPawnAtTransform_Implementation(NewPlayer, SpawnTransform);
+	}
+	TActorIterator<AknightRaidIntroTrigger> Trigger(GetWorld());
+	const UClass* PawnClass = GetDefaultPawnClassForController(NewPlayer);
+	const auto* Character = PawnClass ? Cast<ACharacter>(PawnClass->GetDefaultObject()) : nullptr;
+	if (Trigger && Character)
+	{
+		// Preserve the start's authored forward direction. Both the travel before overlap
+		// and the player's later landing viewpoint take place on the same arena floor.
+		const UCapsuleComponent& Capsule = *Character->GetCapsuleComponent();
+		const FVector Forward = SpawnTransform.GetUnitAxis(EAxis::X).GetSafeNormal2D();
+		const float Standoff = Trigger->GetDetectionRadius() + Capsule.GetScaledCapsuleRadius() + Intro->ApproachSpawnDistance;
+		const FVector Mark = Trigger->GetActorLocation() - Forward * Standoff;
+		const float FloorRange = Trigger->GetDetectionRadius();
+		const FCollisionShape Shape = Capsule.GetCollisionShape();
+		const FCollisionResponseParams Responses(Capsule.GetCollisionResponseToChannels());
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(KnightEntrancePlayerStart), false);
+		FHitResult Ground;
+		if (GetWorld()->SweepSingleByChannel(Ground, Mark + FVector::UpVector * FloorRange, Mark - FVector::UpVector * FloorRange,
+			FQuat::Identity, Capsule.GetCollisionObjectType(), Shape, Query, Responses)
+			&& !Ground.bStartPenetrating && Character->GetCharacterMovement()->IsWalkable(Ground))
+		{
+			const FVector Start = Ground.Location + FVector::UpVector * UCharacterMovementComponent::MAX_FLOOR_DIST;
+			if (APawn* Pawn = Super::SpawnDefaultPawnAtTransform_Implementation(NewPlayer, FTransform(Forward.Rotation(), Start, SpawnTransform.GetScale3D())))
+			{
+				UE_LOG(Logknight, Log, TEXT("Encounter approach spawn: %s, %.0f cm before %s"), *Start.ToCompactString(), Intro->ApproachSpawnDistance, *Trigger->GetName());
+				return Pawn;
+			}
+		}
+	}
+	UE_LOG(Logknight, Warning, TEXT("Could not place the encounter approach start for %s. Using the map PlayerStart."), *Intro->GetName());
+	return Super::SpawnDefaultPawnAtTransform_Implementation(NewPlayer, SpawnTransform);
+}
+
 void AknightRaidGameMode::StartPlay()
 {
 	Super::StartPlay();

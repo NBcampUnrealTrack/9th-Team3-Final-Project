@@ -6,6 +6,7 @@
 #include "knightRaidIntroDefinition.generated.h"
 
 class UAnimSequence;
+class UMaterialInterface;
 class UNiagaraSystem;
 class USoundBase;
 
@@ -19,6 +20,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Entrance") bool bStartOnRaidReady = false;
 	/** Waiting visibility affects presentation only. Combat stays gated until the director finishes. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Approach") bool bVisibleOnApproach = false;
+	/** Place the arriving player this many centimetres outside the encounter volume. Zero uses PlayerStart. */
+	UPROPERTY(EditAnywhere, Category="Approach", meta=(ClampMin="0", Units="cm")) float ApproachSpawnDistance = 0.f;
 	/** Optional pose-only takeoff/flight/landing track. Both contact markers are clip times. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Flight") TObjectPtr<UAnimSequence> Flight;
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(Units="s", ClampMin="0")) float LiftOffTime = 0.f;
@@ -40,11 +43,26 @@ public:
 	UPROPERTY(EditAnywhere, Category="Flight") FVector LandingSoleOffset = FVector::ZeroVector;
 	UPROPERTY(EditAnywhere, Category="Flight") TObjectPtr<UNiagaraSystem> LandingDust;
 	UPROPERTY(EditAnywhere, Category="Flight") FVector LandingDustScale = FVector::OneVector;
+	/** Grounded, shot-only foot puffs, low directional grit and a projected dust front. */
+	UPROPERTY(EditAnywhere, Category="Flight|Ground FX") TObjectPtr<UNiagaraSystem> PerchDust;
+	UPROPERTY(EditAnywhere, Category="Flight|Ground FX") TObjectPtr<UNiagaraSystem> LandingDrift;
+	UPROPERTY(EditAnywhere, Category="Flight|Ground FX") TObjectPtr<UMaterialInterface> LandingGroundMaterial;
 	float TravelDuration() const;
 	float LandingTime() const { return LiftOffTime + FlightDuration; }
 	bool HasValidFlightCurve() const;
 	/** Optional one-shot pose at the opening perch, sampled across CloseDuration. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Opening;
+	/** Hold the opening pose before playing its movement within CloseDuration. */
+	UPROPERTY(EditAnywhere, Category="Animation", meta=(Units="s", ClampMin="0")) float OpeningHoldTime = 0.f;
+	UPROPERTY(EditAnywhere, Category="Janyeol") TObjectPtr<UNiagaraSystem> RoarFlame;
+	UPROPERTY(EditAnywhere, Category="Janyeol") TObjectPtr<UNiagaraSystem> RoarHeat;
+	UPROPERTY(EditAnywhere, Category="Janyeol") TObjectPtr<UNiagaraSystem> StepDust;
+	UPROPERTY(EditAnywhere, Category="Janyeol") TObjectPtr<USoundBase> StepSound;
+	UPROPERTY(EditAnywhere, Category="Janyeol") TObjectPtr<USoundBase> RoarFlameSound;
+	UPROPERTY(EditAnywhere, Category="Water Pass") TObjectPtr<UNiagaraSystem> WaterPassSplash;
+	/** Surface response to the wing pass in the distant lake, outside the pawn-centred ripple texture. */
+	UPROPERTY(EditAnywhere, Category="Water Pass") TObjectPtr<UMaterialInterface> WaterWakeMaterial;
+	UPROPERTY(EditAnywhere, Category="Water Pass") TObjectPtr<USoundBase> WaterPassSound;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Idle;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Walk;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Animation") TObjectPtr<UAnimSequence> Roar;
@@ -66,7 +84,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera") FVector WideOffset = FVector(1500, 250, 100);
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera") FVector RoarOffset = FVector(1400, 180, -150);
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Camera") FVector FocusOffset = FVector::ZeroVector;
-	/** Cut to the player's shoulder at the flight arc's geometric apex. */
+	/** Cut to the player's shoulder on the approach to touchdown. */
 	UPROPERTY(EditAnywhere, Category="Camera|Landing") bool bUseLandingShot = false;
 	/** Preferred horizontal distance from the player to the landed boss's capsule center. */
 	UPROPERTY(EditAnywhere, Category="Flight", meta=(EditCondition="bUseLandingShot", Units="cm", ClampMin="0")) float LandingPlayerDistance = 1900.f;

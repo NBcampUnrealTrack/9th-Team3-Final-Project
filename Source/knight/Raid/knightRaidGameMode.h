@@ -44,6 +44,7 @@ public:
 	AknightRaidGameMode();
 
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
+	virtual APawn* SpawnDefaultPawnAtTransform_Implementation(AController* NewPlayer, const FTransform& SpawnTransform) override;
 	virtual void StartPlay() override;
 	virtual void HandlePlayerDeath(AController* PlayerController) override;
 
