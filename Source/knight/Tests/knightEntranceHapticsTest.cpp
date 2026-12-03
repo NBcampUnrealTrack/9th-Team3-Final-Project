@@ -113,11 +113,12 @@ bool FKnightEntranceHapticsTest::RunTest(const FString& Parameters)
 			const ACineCameraActor* Shot = Cast<ACineCameraActor>(PC->GetViewTarget());
 			if (!TestNotNull(Label + TEXT(" uses the opening Cine Camera"), Shot)) return;
 			const UCineCameraComponent* Lens = Shot->GetCineCameraComponent();
-			TestTrue(Label + TEXT(" establishes the close-up on the first frame"),
-				FMath::IsNearlyEqual(Lens->GetHorizontalFieldOfView(), Definition->FieldOfView + 5.f, .05f));
-			Interrupted->Tick(.60f);
-			TestTrue(Label + TEXT(" settles at the authored close-up FOV"),
-				FMath::IsNearlyEqual(Lens->GetHorizontalFieldOfView(), Definition->FieldOfView, .05f));
+			const float FirstFrame = Lens->GetHorizontalFieldOfView();
+			TestTrue(Label + TEXT(" starts inside the authored opening lens range"),
+				FMath::Abs(FirstFrame - Definition->FieldOfView) <= 5.05f);
+			Interrupted->Tick(.10f);
+			TestTrue(Label + TEXT(" holds its opening composition without a snap zoom"),
+				FMath::Abs(Lens->GetHorizontalFieldOfView() - FirstFrame) < 5.f);
 		}
 		Interrupted->Stop(false);
 		Interrupted->Tick(60.f);

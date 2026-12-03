@@ -4,6 +4,7 @@
 #include "Animation/AnimationAsset.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkinnedMeshComponent.h"
+#include "Camera/knightCinematicCameraUtils.h"
 #include "knightRaidIntroDirector.generated.h"
 
 class ACineCameraActor;
@@ -39,8 +40,17 @@ private:
 	void Pose(UAnimSequence* Sequence, float Time, bool bSnapGround = false);
 	void UpdateCamera(float DeltaSeconds, bool bInitial = false);
 	void FrameTakeoff(const FVector& Eye, float Weight, float DeltaSeconds);
-	void FrameLanding(const FVector& Face, float WalkEnd, FVector& Eye, FVector& CollisionOrigin);
+	void FrameLanding(float WalkEnd, FVector& Eye, FVector& CollisionOrigin);
+	void FrameJanyeol(float DeltaSeconds, bool bInitial, FVector& Eye, FVector& Aim, float& FOV);
+	void FrameJanhyang(float DeltaSeconds, bool bInitial, FVector& Eye, FVector& Aim, float& FOV);
+	void PrepareJanhyangPass();
+	void SampleJanhyangPass(float TravelTime);
+	void TickJanhyangCues(float PreviousTime, float Time);
+	void TickJanyeolCues(float PreviousTime, float Time);
+	void StopShotEffects();
 	void CheckLandingContact(float TravelTime);
+	void PrepareLandingGroundOffset();
+	void ApplyLandingMeshOffset(double Height);
 	void BeginReturn();
 	void RestoreBoss(bool bCommitOpening);
 	UPROPERTY(Transient) TObjectPtr<const UknightRaidIntroDefinition> Definition;
@@ -49,6 +59,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Voice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> LandingAudio;
 	TWeakObjectPtr<UNiagaraComponent> LandingDust;
+	TWeakObjectPtr<UNiagaraComponent> JanyeolFlame;
+	TWeakObjectPtr<UAudioComponent> JanyeolFlameAudio;
+	TArray<TWeakObjectPtr<UNiagaraComponent>> ShotEffects;
+	TArray<TWeakObjectPtr<UAudioComponent>> ShotSounds;
+	knightCinematicCamera::EFilmPreset BossFilmPreset = knightCinematicCamera::EFilmPreset::Default;
 	UPROPERTY(Transient) TObjectPtr<UknightRaidIntroLetterbox> Bars;
 	TWeakObjectPtr<AknightMonsterCharacterBase> Boss;
 	TWeakObjectPtr<APlayerController> PC;
@@ -72,6 +87,8 @@ private:
 	bool bReturning = false;
 	bool bRestoredBoss = false;
 	float LandingImpactAt = -1.f;
+	double LandingGroundOffset = 0.;
+	double AppliedLandingOffset = 0.;
 	float LandingCameraDrop = 0.f;
 	bool bSoundStarted = false;
 	bool bPlayerBlocked = false;

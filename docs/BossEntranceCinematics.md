@@ -6,16 +6,42 @@
 
 | 장면 | 재생 조건과 구도 | 음향·충격·전환 기준 |
 | --- | --- | --- |
-| 잔열 등장 · `L_Raid01` · `DA_Intro_Janyeol` | 출격 준비 직후 얼굴 2초 → 지면을 따라 전진하며 상체까지 3초 → 낮은 시점에서 포효 2.5초 → 복귀 0.5초. 첫 0.6초에 수평 시야각을 50°에서 45°로 좁힌다. | 포효 시작 후 0.25초에 `S_Janyeol_Roar_Engage`를 재생한다. 같은 순간 프로필 기준 최대 1.5cm의 카메라 움직임을 한 번 주고 0.55초 안에 가라앉힌다. 플레이어의 흔들림 설정을 따른다. |
-| 잔향 등장 · `L_Raid02` · `DA_Intro_Janhyang` | 준비 직후 같은 시간 구성으로 재생한다. 수면과 카메라 사이의 여유를 확보하며 전진과 포효를 담는다. | `S_Janhyang_Roar_Encounter`의 제작 기준은 포효 시작 후 0.6초다. 현재 디렉터는 잔향의 임시 보조광 생성을 건너뛴다. |
-| 흑관 등장 · `L_Raid03` · `DA_Intro_Heukgwan` | `BossEntrance_Approach` 진입 → 계단 위 `Opening` → `JumpLanding`의 수직 도약과 하강 → 플레이어 어깨 너머 착지 → 포효. 비행 시간은 전용 프로필을 따른다. | 첫 접지에 `S_Heukgwan_Landing_Thud`와 충격을 한 번 맞춘다. 경사면에서는 예정된 착지 시각을 예비 기준으로 사용한다. 포효음은 `S_Heukgwan_Roar_Encounter`이며 나이트 머리 높이에서 흑관 상체를 안정적으로 담는다. |
+| 잔열 등장 · `L_Raid01` · `DA_Intro_Janyeol` | **9.05초**. 입장 직후 낮은 사선에서 1.80초 동안 앞발과 골갑을 함께 담는다. 한 걸음이 끝날 때 어깨에서 턱으로 이동한 뒤, 화염이 사그라들면 플레이어와의 거리를 보여준다. | 약 3.28초에 앞발 접지와 흙먼지. 4.63초에 머리 소켓에서 기존 브레스 입자를 준비하고, 4.95초에 점화음, 5.40초에 열린 턱과 포효음·단일 흔들림을 맞춘다. |
+| 잔향 등장 · `L_Raid02` · `DA_Intro_Janhyang` | **7.35초**. 입장 직후 진행 방향을 비워 둔 낮은 수면 샷에서 시작한다. 잔향이 2.20초 동안 프레임을 가로지르면 카메라가 한 박자 늦게 따라가고, 몸을 플레이어에게 돌린 뒤 전투 시점으로 복귀한다. | 날개가 내려오는 `AN_Janhyang_V2_026_run`의 0.583초 포즈를 사용한다. 2.46초에 왼쪽 날개 끝이 닿는 수면에 물보라와 파문을 내고, 4.10초에 대면음을 낸다. 복귀 블렌드까지 플레이어 카메라 매니저의 수면 높이 보정을 적용한다. |
+| 흑관 등장 · `L_Raid03` · `DA_Intro_Heukgwan` | **14.98초**. 플레이어가 앞으로 걸어 조우하면 계단 아래에서 0.70초 정적과 한 번의 꽈리 동작을 담는다. 5.70초 수직 이륙 후 정점에서 전진 하강으로 이어지고, 8.65초에 플레이어 어깨 너머의 빈 착지 공간을 먼저 보여준다. | 예상 접지 10.30초. 실제 발바닥과 바닥을 검사한 프레임에 기존 착지음·먼지와 한 번의 짧은 흔들림을 재생한다. 충격이 끝나면 나이트 머리 높이에서 고정된 흑관 상체를 조준해 포효를 담는다. |
 | 철산 등장 · `L_Tutorial` | 터널 출구에서 발걸음(`AN_Minotaur_WalkF`)을 낮게 보여준 뒤 0.48초 동안 얼굴·상체로 올라가 `AM_Minotaur_Roar`로 연결한다. | 발소리와 포효음은 원본 애니메이션의 사운드 노티파이를 따른다. 진입과 복귀 때 각각 0.21초 동안 화면을 어둡게 하고, 완전히 검은 프레임에서 시점을 바꾼 뒤 0.21초 동안 다시 밝힌다. [철산 등장 코드](../Source/knight/Tutorial/KnightTutorialEntrance.cpp) |
 | 토벌 종료 · 레이드 3종·철산 | 실제 사망 후 슬로모션과 보스별 샷 → 플레이어 카메라 복귀 → 충격 → 배너·결과 순서다. 철산은 무기 스킬 마무리 뒤 같은 연출을 호출하며 장애물을 피하는 샷을 고른다. | `FinishPresentation`의 음향·충격 설정과 실제 낙하·접지 경로를 사용한다. 잔향은 수면 근처 샷과 복귀 경로를 함께 본다. [토벌 종료 코드](../Source/knight/Raid/knightRaidFinishPresentation.cpp) · [철산 종료 호출](../Source/knight/Tutorial/KnightTutorialGameMode.cpp) |
 | 어려움 최후 궁극기 · 발동·찌르기·처형 | 발동 컷에서 카메라와 조작을 복원한 뒤 첫 패턴으로 넘긴다. 잔열의 노심 찌르기와 세 보스의 최종 처형은 승인된 상호작용에 맞는 샷을 사용한다. | 찌르기는 `NotifyUltimateCoreStabFinished(Boss, Round, RequestId)`, 최종 처형은 `NotifyUltimateExecutionFinished(Boss, RequestId)`로 끝난다. 연출 전환이 패턴이나 정산을 두 번 호출하지 않아야 한다. [발동 카메라](../Source/knight/Camera/knightFinalUltimateCameraComponent.cpp) · [찌르기·처형](../Source/knight/Combat/knightFinalUltimateExecutionComponent.cpp) |
 
+### 3개 등장 컷의 재생 에셋
+
+각 프로필은 `/Game/Knight/Cinematics/Intros/DA_Intro_<Boss>`에 있다. 아래의 전용 애니메이션은 같은 폴더의 에셋이다.
+
+| 프로필 | 실제 재생 애니메이션 | 이펙트·게임 사운드 |
+| --- | --- | --- |
+| `Janyeol` | `AN_Intro_Janyeol_Idle`, `AN_Intro_Janyeol_Walk`, `AN_Intro_Janyeol_Roar`. 포효는 `AN_Janyeol_V2_001_alarm`의 턱이 열리는 구간을 사용한다. | `/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_Breath`, `/Game/Knight/Creatures/Shared/Effects/NS_Monster_GroundDust`. `/Game/Knight/Creatures/Janyeol/Sounds/`의 `SC_Janyeol_Footstep`, `S_Janyeol_Breath_Fire_Loop`, `S_Janyeol_Roar_Engage`. |
+| `Janhyang` | `AN_Intro_Janhyang_Idle`, `/Game/Knight/Creatures/Janhyang/Animations/Locomotion/AN_Janhyang_V2_026_run`, `AN_Intro_Janhyang_Roar`. | `/Game/Knight/Environment/Water/Splash/Systems/PSN_WaterLight_Surface`와 수면 파문 서브시스템. `/Game/Knight/Creatures/Janhyang/Sounds/`의 `S_Janhyang_Glide_Dive_Whoosh`, `S_Janhyang_Roar_Encounter`. |
+| `Heukgwan` | `AN_Intro_Heukgwan_Opening`, `AN_Intro_Heukgwan_JumpLanding`, `AN_Intro_Heukgwan_Roar`, `/Game/Knight/Creatures/Heukgwan/Animations/AN_Heukgwan_BattleReady`. 시작 꽈리는 `/Game/Knight/Creatures/Heukgwan/Animations/RootMotion/AN_Heukgwan_Equip_RM`, 도약·착지는 `/Game/Knight/Creatures/Heukgwan/Animations/Smoothed/AN_Heukgwan_Skill11_Fly`에서 선별한 포즈를 사용한다. | `/Game/Knight/Creatures/Heukgwan/VFX/Systems/NS_Heukgwan_WingGustDust`. `/Game/Knight/Creatures/Heukgwan/Sounds/`의 `S_Heukgwan_Landing_Thud`, `S_Heukgwan_Roar_Encounter`. |
+
+흑관 프로필의 `ApproachSpawnDistance`는 350cm다. 격납고에서 흑관에 출격하면 맵의 기존 조우 볼륨 바깥에 있는 배틀존의 걸을 수 있는 바닥을 찾아 플레이어를 생성한다. 걸어서 컷을 시작한 위치에서 착지와 포효를 보게 된다. 다른 프로필의 기본값 0은 레벨의 PlayerStart를 사용한다.
+
+### Standalone 검증과 재현
+
+격리한 슬롯에서 로비 출격을 거쳐 실제 일반·어려움 퀘스트를 각각 열었다. 정상 재생과 실제 게임 입력 경로로 전달한 ESC 홀드를 따로 검사했다. 영상은 일반 난이도에서 최종 게임 화면과 엔진의 스테레오 마스터 출력을 1920×1080, 게임 시간 30fps로 함께 기록했다. 조우 전부터 전투 복귀 후 첫 이동까지 연속 프레임을 사용했다. 검증 자료는 `D:/Builds/Knight/ThreeBossEntrance1203/` 아래에 있다.
+
+| 보스 | 확인한 장면과 전투 인계 |
+| --- | --- |
+| 잔열 | 앞발 접지와 먼지, 턱 아래에서 전방으로 나가는 브레스를 확인했다. 화염과 반복음이 모두 활성인 상태에서 ESC를 홀드했다. 복귀 시 두 컴포넌트가 정리됐고, W를 계속 누른 경우에도 새 이동 입력까지 캐릭터가 정지했다. |
+| 잔향 | 날개 끝의 수면 접촉과 파문, 플레이어를 향해 몸을 돌리는 마지막 샷을 확인했다. 정상 복귀까지 222개 표본에서 카메라와 해당 위치 최대 파고 사이의 최소 여유는 89cm였다. 물보라 도중 스킵한 뒤 전투 카메라와 HUD를 확인했다. |
+| 흑관 | 30fps 측면 검사에서 수직 이륙 초반 수평 이동은 0cm, 정점 전후 프레임당 최대 방향 변화는 0.79°였다. 첫 발이 닿은 10.30초 프레임에 발바닥과 지형의 높이가 일치하고 착지음이 시작됐다. 비행 중과 접지 직후에 따로 스킵해 플레이어 카메라, HUD, 입력, 보스 AI와 레이드 시계가 복구되는 것을 확인했다. |
+
+흑관의 첫 촬영 위치는 계단 모서리에 가려 카메라가 한 프레임 사이에 약 28m 이동했다. `CloseOffset.Z`를 −1050cm에서 −350cm로 올린 최종 촬영에서 첫 3.5초 동안 렌즈의 이동은 0cm였다. 포즈 기록은 꽈리 → 도약·착지 → 포효 → `BattleReady` 순서였다. 착지음의 원본 파형을 마스터 녹음과 대조해, 흑관 배포 영상에는 화면 캡처와 오디오 녹음 사이의 73ms 차이를 보정했다.
+
+변경한 바이너리 에셋은 위의 등장 프로필 3개다. 공통 코드는 `Source/knight/Raid/`의 `knightRaidIntroDefinition.h`, `knightRaidIntroDirector.{h,cpp}`, `knightRaidGameMode.{h,cpp}`와 `Source/knight/knightPlayerController.cpp`에 있다. 보스별 샷과 큐는 같은 Raid 폴더의 `knightRaidIntroDirectorJanyeol.cpp`, `knightRaidIntroDirectorJanhyang.cpp`, `knightRaidIntroDirectorHeukgwan.cpp`에 있다. 에디터 제작값은 `Tools/Editor/build_boss_intros.py`, `heukgwan_intro_gaze.py`, `janhyang_intro_waterpass.py`에 반영했다. 포효 타이밍에 맞춰 `Source/knight/Tests/knightEntranceHapticsTest.cpp`도 갱신했다.
+
 **동일 조건에서 비교할 지점**
 
-- 잔열 클로즈업은 머리 소켓 기준 카메라 오프셋 `(1980, 1120, 180)`cm, 시선 오프셋 `(120, 0, 80)`cm를 사용한다. 2.39:1 검은 띠가 열린 뒤에도 이마 돌기와 턱 주변에 여백이 있는지 확인한다.
+- 잔열은 렌즈를 지면 가까이 두고, 소켓에서 전방 아래로 뻗는 브레스를 옆으로 읽을 수 있게 머리 옆으로 이동한다. 스킵 시 등장씬이 만든 화염·먼지·반복음은 복귀 블렌드 시작에 정리한다. [잔열 샷과 큐](../Source/knight/Raid/knightRaidIntroDirectorJanyeol.cpp)
 - 토벌 슬로모션은 사망 처리가 호출되기 전에 걸린 로딩 시간을 제외한다. 카메라가 첫 토벌 샷을 받는 시점부터 프로필의 슬로모션 시간을 재며, 일시정지 중에는 시계도 멈춘다.
 - 철산과 잔열의 전진·포효를 정상 속도로 비교한다. 카메라가 피사체 움직임을 조금 늦게 따라가며, 진입과 복귀에서 짧은 페이드나 렌즈 변화가 시점 전환을 이어주는지 확인한다. 포효 강조는 소리가 실리는 순간에 짧게 끝나야 입과 상체 동작을 읽을 수 있다. [등장 디렉터](../Source/knight/Raid/knightRaidIntroDirector.cpp) · [프로필 제작값](../Tools/Editor/build_boss_intros.py)
 - 회귀 확인은 이미 병합된 Cine Camera 전환, 잔향 토벌 카메라의 수면 높이 보정, 흑관의 경사지 접지를 포함한다. 정상 종료와 스킵 뒤 같은 플레이어 시점·조작·HUD로 돌아오고 카메라 효과가 남지 않는지 본다. [PR #1061](https://github.com/NBcampUnrealTrack/9th-Team3-Final-Project/pull/1061) · [PR #1068](https://github.com/NBcampUnrealTrack/9th-Team3-Final-Project/pull/1068) · [PR #1074](https://github.com/NBcampUnrealTrack/9th-Team3-Final-Project/pull/1074)

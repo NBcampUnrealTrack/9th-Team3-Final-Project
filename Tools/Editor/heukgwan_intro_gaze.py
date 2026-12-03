@@ -1,6 +1,28 @@
-"""Bake the encounter dragon's gaze from the combat sources, without modifying those sources."""
+"""Author the dragon entrance camera marks and the gaze in its cinematic animation copies."""
 import math
 import unreal
+
+
+def set_entrance_camera_marks(profile):
+    opening = profile.get_editor_property("opening")
+    hold = 0.70
+    marks = {
+        "approach_spawn_distance": 350.,
+        "opening_hold_time": hold,
+        "close_duration": opening.get_play_length() + hold,
+        "close_offset": unreal.Vector(3300., 1350., -350.),
+        "wide_offset": unreal.Vector(3900., 2750., -200.),
+        "field_of_view": 61.,
+        "shoulder_offset": unreal.Vector(-315., 135., 100.),
+        "shoulder_fov": 82.,
+        "roar_eye_offset": unreal.Vector(-245., 125., 8.),
+        "roar_aim_offset": unreal.Vector(300., 0., 355.),
+        "roar_shot_fov": 74.,
+        "roar_reframe_duration": .62,
+        "return_duration": .80,
+    }
+    for field, value in marks.items():
+        profile.set_editor_property(field, value)
 
 
 def takeoff_source_time(t):

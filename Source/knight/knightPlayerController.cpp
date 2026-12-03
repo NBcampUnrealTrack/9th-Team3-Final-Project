@@ -466,7 +466,8 @@ void AknightPlayerController::EndBossEntranceInput()
 
 void AknightPlayerController::FlushPressedKeys()
 {
-	// Viewport focus loss must cancel a hold even if the physical key-up goes elsewhere.
+	// A viewport focus reset may lose the physical release outside the window.
+	EntranceConsumedKeys.Reset();
 	EntranceSkipPressedAt.Reset();
 	EntranceSkipKey = EKeys::Invalid;
 	ResetKeyboardAttack();
@@ -475,7 +476,12 @@ void AknightPlayerController::FlushPressedKeys()
 
 void AknightPlayerController::ResetBossEntranceInput()
 {
-	FlushPressedKeys();
+	// Flush the gameplay input stack while preserving the keys still physically held
+	// across the cut. They belong to the encounter until their own release.
+	EntranceSkipPressedAt.Reset();
+	EntranceSkipKey = EKeys::Invalid;
+	ResetKeyboardAttack();
+	Super::FlushPressedKeys();
 	if (APawn* ControlledPawn = GetPawn())
 	{
 		ControlledPawn->ConsumeMovementInputVector();
@@ -597,18 +603,13 @@ bool AknightPlayerController::InputKey(const FInputKeyEventArgs& Params)
 	}
 	if (EntranceConsumedKeys.Contains(Key))
 	{
-		if (Params.Event == IE_Repeat) return true;
-		if (Params.Event == IE_Released || Params.Event == IE_Pressed)
+		if (Params.Event == IE_Released)
 		{
 			EntranceConsumedKeys.Remove(Key);
-			// A fresh press can follow a release outside the viewport.
-			if (PlayerInput)
-			{
-				PlayerInput->InputKey(Params.Event == IE_Released ? Params
-					: FInputKeyEventArgs::CreateSimulated(Key, IE_Released, 0.f));
-			}
-			if (Params.Event == IE_Released) return true;
+			if (PlayerInput) PlayerInput->InputKey(Params);
 		}
+		// Some input providers send IE_Pressed every frame of a held button.
+		return true;
 	}
 	return HandleKeyboardAttack(Params) || Super::InputKey(Params);
 }

@@ -2,7 +2,7 @@
 import unreal, re, json, pathlib, sys
 
 sys.path.insert(0, str(pathlib.Path(unreal.Paths.project_dir()).resolve() / 'Tools/Editor'))
-from heukgwan_intro_gaze import bake_gaze, takeoff_source_time
+from heukgwan_intro_gaze import bake_gaze, takeoff_source_time, set_entrance_camera_marks
 
 def heukgwan_legs():
     for side in ('L', 'R'):
@@ -301,8 +301,8 @@ folder='/Game/Knight/Cinematics/Intros'
 unreal.EditorAssetLibrary.make_directory(folder)
 profiles = [
     dict(boss='Janyeol',idle='Animations/V2/AN_Janyeol_V2_015_idle',walk='Animations/V2/AN_Janyeol_V2_030_walk_forward',
-         roar='Animations/V2/AN_Janyeol_V2_001_alarm',sound='Sounds/S_Janyeol_Roar_Engage',start=5.3,rate=.8966666,delay=.25,stride=864.,cycles=1.5,
-         close=(1980,1120,180),wide=(2600,1100,250),low=(2500,1000,-60)),
+         roar='Animations/V2/AN_Janyeol_V2_001_alarm',sound='Sounds/S_Janyeol_Roar_Engage',start=5.16,rate=.78,delay=(5.90-5.16)/.78,stride=864.,cycles=1.,
+         close=(1480,-1420,-130),wide=(1160,-1930,125),low=(980,-2080,130)),
     dict(boss='Janhyang',idle='Animations/States/AN_Janhyang_V2_023_idle',walk='Animations/Locomotion/AN_Janhyang_V2_045_walk_forward',
          roar='Animations/Attacks/AN_Janhyang_V2_017_sonic_wave',sound='Sounds/S_Janhyang_Roar_Encounter',start=0,rate=1.5,delay=.6,stride=142.,cycles=2.,
          close=(900,500,80),wide=(1900,700,180),low=(1850,650,-60)),
@@ -333,6 +333,7 @@ if '-HeukgwanTakeoffOnly' in unreal.SystemLibrary.get_command_line():
 if '-HeukgwanOpeningOnly' in unreal.SystemLibrary.get_command_line():
     profile = unreal.load_asset(folder+'/DA_Intro_Heukgwan')
     report.append(author_heukgwan_opening(profile))
+    set_entrance_camera_marks(profile)
     assert unreal.EditorAssetLibrary.save_loaded_asset(profile, False)
     profiles = []
 if '-HeukgwanGazeOnly' in unreal.SystemLibrary.get_command_line():
@@ -344,6 +345,8 @@ if '-HeukgwanGazeOnly' in unreal.SystemLibrary.get_command_line():
         report.append({'sequence': seq.get_path_name(), 'tracks': ['neck_01', 'neck_02', 'neck_03', 'head']})
     profiles = []
 for i,p in enumerate(profiles,1):
+    if '-JanyeolDirectionOnly' in unreal.SystemLibrary.get_command_line() and i != 1:
+        continue
     choice = re.search(r'-BossIntroProfile=([123,]+)', unreal.SystemLibrary.get_command_line())
     if choice and str(i) not in choice.group(1).split(','):
         continue
@@ -376,6 +379,17 @@ for i,p in enumerate(profiles,1):
     asset.set_editor_property('start_on_raid_ready', i in (1, 2))
     asset.set_editor_property('ground_walk', p['boss'] == 'Janyeol')
     asset.set_editor_property('visible_on_approach', True)
+    if i == 1:
+        for key, value in dict(close_duration=1.8, walk_duration=2.65, roar_duration=3.8,
+                               return_duration=.8, field_of_view=56., roar_shake=5.).items():
+            asset.set_editor_property(key, value)
+        for key, path in dict(roar_flame=root+'VFX/Systems/NS_Janyeol_Breath',
+                              roar_flame_sound=root+'Sounds/S_Janyeol_Breath_Fire_Loop',
+                              step_dust='/Game/Knight/Creatures/Shared/Effects/NS_Monster_GroundDust',
+                              step_sound=root+'Sounds/SC_Janyeol_Footstep').items():
+            effect = unreal.load_asset(path)
+            assert effect, path
+            asset.set_editor_property(key, effect)
     if i == 3:
         author_heukgwan_takeoff(asset)
         bake_gaze(unreal.load_asset(root+p['roar']), asset.get_editor_property('roar'), False)
@@ -409,6 +423,10 @@ for i,p in enumerate(profiles,1):
         asset.set_editor_property('landing_sound', unreal.load_asset(root+'Sounds/S_Heukgwan_Landing_Thud'))
         bake_heukgwan_roar_plants(unreal.load_asset(root+p['roar']), asset.get_editor_property('roar'),
                                   asset.get_editor_property('flight'), asset.get_editor_property('roar_start_time'))
+        set_entrance_camera_marks(asset)
+    if p['boss'] == 'Janhyang':
+        from janhyang_intro_waterpass import author_janhyang_water_pass
+        author_janhyang_water_pass(asset)
     assert asset.get_editor_property('roar_sound'),p['sound']
     assert unreal.EditorAssetLibrary.save_loaded_asset(asset)
     raid=unreal.load_asset('/Game/Knight/Raids/DA_RaidStage0'+str(i))
