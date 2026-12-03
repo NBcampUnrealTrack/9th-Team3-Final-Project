@@ -108,6 +108,13 @@ protected:
 	float RecoveryDuration = 0.4f;
 
 	/**
+	 * 구르는 동안 중력을 받는다. 켜면 턱에서 굴러 나가면 구르면서 떨어진다(가로 구르기 속도는 그대로).
+	 * 끄면 구르기 이동(DashDuration) 동안 높이가 고정돼 공중에서 떨어지지 않는다. 평지에서는 차이가 없다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Dash")
+	bool bApplyGravityDuringRoll = true;
+
+	/**
 	 * 몽타주에서 등이 바닥에 닿아 있는 구간의 시작·끝(몽타주 기준 초). 이 구간은 배속 x ContactPlayRateScale로 느리게 재생하고,
 	 * 그만큼 나머지 이동 구간을 빠르게 해서 이동 구간 전체는 DashDuration 그대로다.
 	 * 구르기 10방향 모두 가슴이 바닥 45cm 아래로 내려오는 구간이 약 0.33 ~ 0.47초라 그 구간으로 둔다. 바뀔 수 있는 값.

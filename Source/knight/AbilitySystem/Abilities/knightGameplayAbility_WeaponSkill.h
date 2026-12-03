@@ -189,6 +189,29 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Skill|FX", meta=(ClampMin=0.1))
 	float BodyAuraScale = 1.5f;
 
+	/**
+	 * 발밑 오라를 땅에 맞춘다: 켜 둔 동안 발밑으로 땅을 찾아 그 높이에 놓고 바닥 기울기에 맞춰 눕힌다(바라보는 방향은 그대로).
+	 * 비탈에서 한쪽이 묻히거나 턱 끝에서 떠 보이지 않게 한다. 끄면 예전처럼 메시 원점에 똑바로 붙는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX")
+	bool bAlignBodyAuraToGround = true;
+
+	/** 땅을 찾을 때 발밑(메시 원점)보다 얼마나 아래까지 볼지. 턱 아래 땅까지 닿게 정한다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX", meta=(EditCondition="bAlignBodyAuraToGround", ClampMin=0, Units="cm"))
+	float BodyAuraGroundTraceDepth = 150.f;
+
+	/**
+	 * 기울기를 잴 때 발밑에서 앞·뒤·왼·오른쪽으로 떨어진 거리. 발밑 한 점만 보면 계단에서는 평평한 디딤판만 보여
+	 * 오라가 눕지 않는다. 다섯 점(발밑 + 네 방향)의 높이로 평균 기울기를 구해 계단에서도 경사로처럼 눕힌다.
+	 * 오라 크기에 맞춘 값(75cm). 0이면 발밑 한 점의 바닥 기울기만 쓴다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX", meta=(EditCondition="bAlignBodyAuraToGround", ClampMin=0, Units="cm"))
+	float BodyAuraGroundSampleRadius = 75.f;
+
+	/** 땅에서 오라를 띄우는 높이(바닥에 파묻혀 깜빡이지 않게). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Skill|FX", meta=(EditCondition="bAlignBodyAuraToGround", Units="cm"))
+	float BodyAuraGroundOffset = 2.f;
+
 	/** 발동부터 내려찍은 직후(SwingTrailLingerTime)까지 칼날에 남는 휘두르기 궤적. 비우면 없음. */
 	UPROPERTY(EditDefaultsOnly, Category="Skill|FX")
 	TObjectPtr<UNiagaraSystem> SkillSwingTrail;
@@ -216,6 +239,9 @@ private:
 
 	void StartSkillFx();
 	void TickSkillFx();
+
+	/** 발밑 오라를 발밑 땅 높이·기울기에 맞춘다(bAlignBodyAuraToGround). 땅이 없으면(공중) 메시 원점으로 돌려 둔다. */
+	void AlignBodyAuraToGround();
 	void SpawnImpactFx();
 	void StopSkillFx();
 	void SetSuperArmorOverlay(bool bActive);

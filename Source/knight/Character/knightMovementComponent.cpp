@@ -4,7 +4,11 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Camera/CameraShakeBase.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Combat/knightTargetLockComponent.h"
 #include "Curves/CurveFloat.h"
 #include "Environment/knightWaterRippleSubsystem.h"
@@ -216,13 +220,116 @@ void UknightMovementComponent::ProcessLanded(const FHitResult& Hit, float remain
 	// 낮은 턱 낙하는 착지 자세도 안 나오니(IsFallingForAnimation) 흔들림·착지 소리·흙먼지도 내지 않는다.
 	if (IsLowLedgeDrop())
 	{
+		StopLedgeFallMontage(LedgeFallBlendIn);
 		return;
 	}
+	bool bLandingDelayStarted = false;
 	if (const UWorld* const World = GetWorld(); World && LandingActionDelay > 0.f && ImpactSpeed >= LandingActionDelayMinSpeed)
 	{
 		LandingActionDelayEndTime = World->GetTimeSeconds() + LandingActionDelay;
+		bLandingDelayStarted = true;
+	}
+	// 턱에서 걸어 내려간 높은 낙하: 땅에 닿는 순간 착지 자세만 낸다(애님BP는 이 낙하를 공중으로 보지 않아 점프 동작이 없다).
+	if (bLandingDelayStarted && UsesLedgeFallMontages())
+	{
+		PlayLedgeLandingMontage();
+	}
+	else
+	{
+		StopLedgeFallMontage(LedgeFallBlendIn);
 	}
 	HandleLandingImpact(ImpactSpeed);
+}
+
+bool UknightMovementComponent::UsesLedgeFallMontages() const
+{
+	return bPlayLedgeFallMontages && !bFallStartedUpward && PickStanceAnim(LedgeLanding, TwoHandedLedgeLanding) != nullptr;
+}
+
+bool UknightMovementComponent::IsInAirForAnimStateMachine() const
+{
+	return IsFallingForAnimation() && !UsesLedgeFallMontages();
+}
+
+UAnimSequenceBase* UknightMovementComponent::PickStanceAnim(UAnimSequenceBase* OneHanded, UAnimSequenceBase* TwoHanded) const
+{
+	const UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+	if (TwoHanded && ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Stance_TwoHanded))
+	{
+		return TwoHanded;
+	}
+	return OneHanded;
+}
+
+// 몽타주를 거는 슬롯. 구르기 등 다른 캐릭터 몽타주와 같은 전신 슬롯이다.
+static const FName LedgeMontageSlot(TEXT("DefaultSlot"));
+
+void UknightMovementComponent::UpdateLedgeFallMontage()
+{
+	// 걸어 내려간 낙하가 기준 높이를 넘었을 때만. 다른 몽타주(낙하 공격·피격 등)가 재생 중이면 끼어들지 않는다.
+	if (!IsFalling() || IsLowLedgeDrop() || !UsesLedgeFallMontages() || !CharacterOwner || !CharacterOwner->GetMesh())
+	{
+		return;
+	}
+	UAnimInstance* const AnimInstance = CharacterOwner->GetMesh()->GetAnimInstance();
+	UAnimSequenceBase* const Loop = PickStanceAnim(LedgeFallLoop, TwoHandedLedgeFallLoop);
+	if (!AnimInstance || !Loop || AnimInstance->IsAnyMontagePlaying())
+	{
+		return;
+	}
+	// 땅에 닿을 때 착지 몽타주로 바뀌거나 StopLedgeFallMontage로 끊으므로 충분히 길게 반복시켜 둔다.
+	constexpr int32 FallLoopCount = 1000;
+	LedgeFallMontage = AnimInstance->PlaySlotAnimationAsDynamicMontage(Loop, LedgeMontageSlot, LedgeFallBlendIn, LedgeFallBlendIn, 1.f, FallLoopCount);
+}
+
+void UknightMovementComponent::PlayLedgeLandingMontage()
+{
+	UAnimInstance* const AnimInstance = CharacterOwner && CharacterOwner->GetMesh() ? CharacterOwner->GetMesh()->GetAnimInstance() : nullptr;
+	UAnimSequenceBase* const Landing = PickStanceAnim(LedgeLanding, TwoHandedLedgeLanding);
+	if (!AnimInstance || !Landing)
+	{
+		return;
+	}
+	// 구르다 높이 떨어져 착지: 구르기를 끝내야 남은 구르기 힘에 미끄러지지 않고, 구르기 몽타주 대신 착지 자세가 나온다.
+	// 구르기를 끝내면 무적·이동 잠금·추진기도 같이 풀린다(구르기 어빌리티 EndAbility).
+	if (bLedgeLandingEndsRoll)
+	{
+		UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner());
+		if (ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Rolling))
+		{
+			const FGameplayTagContainer RollTags(knightGameplayTags::Ability_Boost_Dash);
+			ASC->CancelAbilities(&RollTags);
+		}
+	}
+	// 떨어지는 자세 말고 다른 몽타주(낙하 공격 등)가 돌고 있으면 그쪽이 착지를 맡는다.
+	// 빠지는 중(블렌드 아웃)인 몽타주는 치지 않는다(GetCurrentActiveMontage는 멈추는 몽타주를 돌려주지 않는다).
+	const UAnimMontage* const ActiveMontage = AnimInstance->GetCurrentActiveMontage();
+	if (ActiveMontage && ActiveMontage != LedgeFallMontage.Get())
+	{
+		return;
+	}
+	float PlayRate = LedgeLandingPlayRate;
+	if (PlayRate <= 0.f)
+	{
+		// 시퀀스 RateScale까지 셈한 실제 길이를 착지 후딜레이 길이에 맞춘다.
+		const float RateScale = FMath::IsNearlyZero(Landing->RateScale) ? 1.f : FMath::Abs(Landing->RateScale);
+		const float EffectiveLength = Landing->GetPlayLength() / RateScale;
+		PlayRate = LandingActionDelay > KINDA_SMALL_NUMBER ? FMath::Max(EffectiveLength / LandingActionDelay, 0.1f) : 1.f;
+	}
+	// 같은 슬롯의 새 몽타주라 떨어지는 자세는 LedgeLandingBlendIn 동안 섞이며 자동으로 끝난다.
+	AnimInstance->PlaySlotAnimationAsDynamicMontage(Landing, LedgeMontageSlot, LedgeLandingBlendIn, LedgeLandingBlendOut, PlayRate);
+	LedgeFallMontage.Reset();
+}
+
+void UknightMovementComponent::StopLedgeFallMontage(const float BlendOutTime)
+{
+	UAnimMontage* const Montage = LedgeFallMontage.Get();
+	LedgeFallMontage.Reset();
+	UAnimInstance* const AnimInstance = CharacterOwner && CharacterOwner->GetMesh() ? CharacterOwner->GetMesh()->GetAnimInstance() : nullptr;
+	if (Montage && AnimInstance && AnimInstance->Montage_IsPlaying(Montage))
+	{
+		AnimInstance->Montage_Stop(BlendOutTime, Montage);
+	}
 }
 
 bool UknightMovementComponent::IsLowLedgeDrop() const
@@ -345,6 +452,11 @@ void UknightMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovem
 		bFallStartedUpward = Velocity.Z >= LandingLaunchMinUpSpeed;
 		FallStartZ = UpdatedComponent->GetComponentLocation().Z;
 	}
+	// 착지 말고 다른 이유(물·날기 등)로 낙하가 끝나면 떨어지는 자세를 끊는다. 착지는 ProcessLanded가 착지 자세로 바꾼다.
+	if (PreviousMovementMode == MOVE_Falling && MovementMode != MOVE_Falling && MovementMode != MOVE_Walking && MovementMode != MOVE_NavWalking)
+	{
+		StopLedgeFallMontage(LedgeFallBlendIn);
+	}
 	SyncMovementTags();
 }
 
@@ -370,6 +482,7 @@ void UknightMovementComponent::BlockLockOnTurnFor(const float Seconds)
 void UknightMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVector& OldLocation, const FVector& OldVelocity)
 {
 	Super::OnMovementUpdated(DeltaSeconds, OldLocation, OldVelocity);
+	UpdateLedgeFallMontage();
 
 	// 락온 중에는 이동 방향(bOrientRotationToMovement)으로 몸을 돌리지 않고, 항상 락온(패링) 대상을 바라보게 고정·회전한다.
 	// 비락온 중 차지 공격(State.Charging) 중에도 이동 키 방향으로 몸이 돌지 않고 화면 중앙(카메라 방향)을 바라본다.

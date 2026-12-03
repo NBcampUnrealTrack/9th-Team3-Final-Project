@@ -5,6 +5,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "knightMovementComponent.generated.h"
 
+class UAnimMontage;
+class UAnimSequenceBase;
 class UCameraShakeBase;
 class UCurveFloat;
 class UNiagaraSystem;
@@ -85,6 +87,13 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category="Knight|Movement")
 	bool IsFallingForAnimation() const;
+
+	/**
+	 * 데모 애님BP 상태 머신(IsInAir → JumpStart/JumpLoop/JumpEnd)에 넘길 '공중' 여부.
+	 * 턱에서 걸어 내려간 낙하는 낙하·착지 몽타주(bPlayLedgeFallMontages)가 맡으므로 공중으로 넘기지 않는다
+	 * → 점프 시작 동작(JumpStart)이 끼어들지 않는다. 그 밖에는 IsFallingForAnimation과 같다.
+	 */
+	bool IsInAirForAnimStateMachine() const;
 
 	/**
 	 * 중량 계수. 적재율(중량 / 적재 한도)이 0이면 1.0, 1이면 MinWeightSpeedFactor.
@@ -224,6 +233,60 @@ protected:
 	/** 떨어지기 시작할 때 위로 이 속도(cm/s) 이상이면 점프·날아가기로 본다(그보다 느리면 턱에서 걸어 내려간 것). 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(ClampMin=0, Units="CentimetersPerSecond"))
 	float LandingLaunchMinUpSpeed = 50.f;
+
+	/**
+	 * 턱에서 걸어 내려가 높이 떨어질 때의 자세를 몽타주로 낸다. 바뀔 수 있는 값.
+	 *   공중: 떨어진 높이가 LandingActionDelayMinLedgeDrop 이상이 되면 떨어지는 자세(LedgeFallLoop, 반복)를 재생한다.
+	 *   땅에 닿는 순간: 착지 자세(LedgeLanding)만 바로 재생한다(착지 후딜레이가 걸리는 착지일 때).
+	 * 애님BP 상태 머신은 이 낙하를 공중으로 보지 않아(IsInAirForAnimStateMachine) 점프 시작 동작이 끼어들지 않는다.
+	 * 점프·날아가기 착지는 지금처럼 애님BP(JumpStart → JumpLoop → JumpEnd)가 맡는다.
+	 * 다른 몽타주(낙하 공격·피격 등)가 재생 중이면 끼어들지 않는다. 끄면 예전처럼 애님BP가 맡는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing|Ledge Fall")
+	bool bPlayLedgeFallMontages = true;
+
+	/** 한손 스탠스에서 떨어지는 동안의 자세(반복). 비우면 공중 몽타주 없이 착지만 낸다. BP_Knight: UE4_1H_Jump_Loop_01_Seq. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing|Ledge Fall", meta=(EditCondition="bPlayLedgeFallMontages"))
+	TObjectPtr<UAnimSequenceBase> LedgeFallLoop;
+
+	/** 양손 스탠스(State.Stance.TwoHanded)에서 떨어지는 동안의 자세. 비우면 한손 칸을 쓴다. BP_Knight: UE4_2H_Jump_Loop_01_Seq. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing|Ledge Fall", meta=(EditCondition="bPlayLedgeFallMontages"))
+	TObjectPtr<UAnimSequenceBase> TwoHandedLedgeFallLoop;
+
+	/** 한손 스탠스 착지 자세. 비우면 착지 몽타주를 내지 않는다. BP_Knight: UE4_1H-A_Jump_Landing_01_Seq(애님BP 서서 착지와 같은 것). */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing|Ledge Fall", meta=(EditCondition="bPlayLedgeFallMontages"))
+	TObjectPtr<UAnimSequenceBase> LedgeLanding;
+
+	/** 양손 스탠스 착지 자세. 비우면 한손 칸을 쓴다. BP_Knight: UE4_2H-A_Jump_Landing_01_Seq. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing|Ledge Fall", meta=(EditCondition="bPlayLedgeFallMontages"))
+	TObjectPtr<UAnimSequenceBase> TwoHandedLedgeLanding;
+
+	/**
+	 * 착지 몽타주 재생 속도. 0이면 착지 후딜레이(LandingActionDelay)가 끝날 때 착지 동작도 끝나게 맞춘다
+	 * (시퀀스의 RateScale까지 셈한다. 데모 Landing_01은 RateScale로 이미 0.6초에 맞춰져 있어 1배가 된다). 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing|Ledge Fall", meta=(EditCondition="bPlayLedgeFallMontages", ClampMin=0))
+	float LedgeLandingPlayRate = 0.f;
+
+	/** 떨어지는 자세로 섞여 들어가는 시간. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing|Ledge Fall", meta=(EditCondition="bPlayLedgeFallMontages", ClampMin=0, Units="s"))
+	float LedgeFallBlendIn = 0.2f;
+
+	/** 땅에 닿을 때 착지 자세로 바뀌는 시간(짧을수록 닿는 순간 바로 착지 자세). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing|Ledge Fall", meta=(EditCondition="bPlayLedgeFallMontages", ClampMin=0, Units="s"))
+	float LedgeLandingBlendIn = 0.05f;
+
+	/**
+	 * 구르다가 턱 아래로 높이 떨어져 착지하면(LandingActionDelayMinLedgeDrop 이상) 그 순간 구르기를 끝내고 착지 자세만 낸다.
+	 * 끄면 구르기 몽타주가 그대로 이어져 착지 자세 없이 착지 후딜레이만 걸리고, 남은 구르기 힘에 미끄러진다.
+	 * 낮은 턱(기준 높이 미만)에서는 구르기가 그대로 이어진다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing|Ledge Fall", meta=(EditCondition="bPlayLedgeFallMontages"))
+	bool bLedgeLandingEndsRoll = true;
+
+	/** 착지 몽타주가 끝나며 이동 자세로 돌아가는 시간. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing|Ledge Fall", meta=(EditCondition="bPlayLedgeFallMontages", ClampMin=0, Units="s"))
+	float LedgeLandingBlendOut = 0.2f;
 
 	/**
 	 * 차지 공격 중(State.Charging: 모으는 동안 + 해방 모션) 몸을 계속 돌릴지. 켜면 비락온은 화면 중앙(카메라 방향),
@@ -402,4 +465,22 @@ private:
 	double FallStartZ = 0.0;
 	/** 지금 낙하가 턱에서 걸어 내려간 것이고 아직 LandingActionDelayMinLedgeDrop만큼 떨어지지 않았는지. */
 	bool IsLowLedgeDrop() const;
+
+	/** 지금 낙하가 턱에서 걸어 내려간 것이고 낙하·착지 몽타주가 맡는지(bPlayLedgeFallMontages, 착지 칸이 있을 때). */
+	bool UsesLedgeFallMontages() const;
+
+	/** 떨어지는 동안 매 갱신: 걸어 내려간 낙하가 기준 높이를 넘으면 떨어지는 자세 몽타주를 건다. */
+	void UpdateLedgeFallMontage();
+
+	/** 걸어 내려간 높은 낙하가 땅에 닿은 순간: 떨어지는 자세를 끊고 착지 자세만 재생한다. */
+	void PlayLedgeLandingMontage();
+
+	/** 떨어지는 자세 몽타주가 아직 재생 중이면 멈춘다(물에 빠짐 등 착지 말고 다른 이유로 낙하가 끝날 때). */
+	void StopLedgeFallMontage(float BlendOutTime);
+
+	/** 지금 스탠스(한손·양손)에 맞는 칸. 양손 칸이 비면 한손 칸. */
+	UAnimSequenceBase* PickStanceAnim(UAnimSequenceBase* OneHanded, UAnimSequenceBase* TwoHanded) const;
+
+	/** 재생 중인 떨어지는 자세 몽타주(내가 건 것만 끊으려고 기억한다). */
+	TWeakObjectPtr<UAnimMontage> LedgeFallMontage;
 };
