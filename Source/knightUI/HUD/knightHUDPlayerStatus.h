@@ -10,6 +10,7 @@ class APawn;
 class UCommonTextBlock;
 class UProgressBar;
 class UknightVM_PlayerStatus;
+class USoundBase;
 
 /**
  * Player panel of the HUD, laid out over the whole screen: at the bottom left, health (large number over a bar with a delayed
@@ -97,6 +98,30 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0, ClampMax=1))
 	float PulseMinOpacity = 0.45f;
 
+	/**
+	 * 행동 에너지 가불(#762): 행동 에너지가 0 이하이면 어떤 행동도 못 쓴다(모자란 만큼 음수로 빚을 진다).
+	 * 이때 "입력이 씹혔다"로 오해하지 않게, 부스트 바 안에 빚진 만큼 붉은 막대(StaminaDebtColor)를 왼쪽부터 그리고,
+	 * 퍼센트 글자를 음수(-12%)로 붉게, 과열 글자(Txt_Overheat)를 띄우고, 붉은 테두리를 평소보다 빨리(StaminaDebtPulsePeriod) 깜박인다.
+	 * 가불에 들어서는 순간 경고음(StaminaDebtSound)을 한 번 낸다. 0 근처를 오가도 StaminaDebtSoundCooldown(초) 안에는 다시 울리지 않는다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|StaminaDebt")
+	FLinearColor StaminaDebtColor = FLinearColor(FColor(0xE5, 0x48, 0x4D));
+
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|StaminaDebt", meta=(ClampMin=0.1, Units="s"))
+	float StaminaDebtPulsePeriod = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|StaminaDebt")
+	TSoftObjectPtr<USoundBase> StaminaDebtSound;
+
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|StaminaDebt", meta=(ClampMin=0, ClampMax=2))
+	float StaminaDebtVolume = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|StaminaDebt", meta=(ClampMin=0, Units="s"))
+	float StaminaDebtSoundCooldown = 1.5f;
+
+public:
+	UknightHUDPlayerStatus(const FObjectInitializer& ObjectInitializer);
+
 private:
 	friend struct FKnightRaidHUDFeedbackCheck;
 
@@ -123,6 +148,15 @@ private:
 	bool bLowHealth = false;
 	bool bOverheated = false;
 	bool bLowBoost = false;
+
+	// 행동 에너지 가불: 빚 비율(0~1, 최대치 대비), 깜박임 시간, 경고음 시각, 퍼센트 글자 원래 색.
+	bool bStaminaDebt = false;
+	float StaminaDebtFraction = 0.f;
+	float DebtPulseTime = 0.f;
+	double LastDebtSoundTime = -1000.0;
+	TWeakObjectPtr<APawn> DebtPawn;
+	FSlateColor BoostTextColor;
+	bool bBoostTextColorSaved = false;
 
 	FTSTicker::FDelegateHandle AnimTicker;
 };

@@ -41,6 +41,7 @@ public:
 	float GetBoostGauge() const { return BoostGauge; }
 	float GetMaxBoostGauge() const { return MaxBoostGauge; }
 	float GetBoostPercent() const { return BoostPercent; }
+	float GetBoostDebtPercent() const { return BoostDebtPercent; }
 	bool IsOverheated() const { return bOverheated; }
 	bool IsLockedOn() const { return bLockedOn; }
 	FText GetLockedTargetName() const { return LockedTargetName; }
@@ -123,6 +124,13 @@ private:
 	/** 0..1 */
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category="Knight|Status", meta=(AllowPrivateAccess=true))
 	float BoostPercent = 0.f;
+
+	/** 행동 에너지 가불(음수)량을 최대치 대비로(0..1). 0이면 빚 없음. BoostGauge·BoostPercent는 0에서 잘리므로 가불 표시는 이 값을 본다(#762). */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category="Knight|Status", meta=(AllowPrivateAccess=true))
+	float BoostDebtPercent = 0.f;
+
+	/** 자르지 않은 행동 에너지(음수 가능). BoostDebtPercent 계산용. */
+	float RawBoostGauge = 0.f;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter="IsOverheated", Category="Knight|Status", meta=(AllowPrivateAccess=true))
 	bool bOverheated = false;
