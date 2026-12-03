@@ -153,6 +153,15 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 	}
 	const bool bDead = IsOwnerDead();
 
+	// Air turns already ignore pawns with the movement capsule. Keep the separate body recovery
+	// from carrying a player along with an ambush, including the turn into the next pass.
+	const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner);
+	if (!bDead && ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_AmbushFlight))
+	{
+		ResetBodyPoseHistory();
+		return;
+	}
+
 	USkeletalMeshComponent* const Mesh = Cast<USkeletalMeshComponent>(MeshPrimitive);
 	TArray<FBodyPoseSample> CurrentBodyPoses;
 	if (!bDead && Mesh && Mesh->IsQueryCollisionEnabled() && SurfaceRecoveryTime > 0.f)

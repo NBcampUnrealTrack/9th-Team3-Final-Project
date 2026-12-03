@@ -126,6 +126,10 @@ void UknightHUDMessageLog::AddMonsterReadoutLine(EknightMonsterReadout Type, con
 		return;
 	}
 	const FknightMonsterReadoutText* const Override = Definition ? Definition->ReadoutTexts.Find(Type) : nullptr;
+	if (Override && Override->bSuppressAssistantLine)
+	{
+		return;
+	}
 	const FText& Line = Override && !Override->AssistantLine.IsEmpty() ? Override->AssistantLine : Entry->Line;
 	if (Line.IsEmpty())
 	{

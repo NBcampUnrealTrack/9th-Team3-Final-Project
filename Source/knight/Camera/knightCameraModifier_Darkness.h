@@ -39,7 +39,7 @@ public:
 	 * 세기는 WarningFadeTime에 걸쳐 따라가므로 매 틱 불러도 깜빡이지 않는다.
 	 * RearApproachStrength(0~1)는 뒤쪽 접근을 알리는 화면 하단 표시의 별도 세기다.
 	 */
-	void SetWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength, float RearApproachStrength);
+	void SetWarning(const UPrimitiveComponent* Source, const FVector& Location, float Strength, float RearApproachStrength, bool bAllowEdge = true);
 
 	/**
 	 * 어둠 속을 지나가는 음파(잔향 공명). Origin에서 수평 거리 Radius인 고리 띠만 어둠이 걷히고, 지나간 자리는 EchoTrail에 걸쳐
@@ -143,6 +143,7 @@ private:
 	FVector WarningLocation = FVector::ZeroVector;
 	float WarningTarget = 0.f;
 	float WarningAlpha = 0.f;
+	bool bAllowEdgeWarning = true;
 	float RearApproachTarget = 0.f;
 	float RearApproachAlpha = 0.f;
 	FVector EchoOrigin = FVector::ZeroVector;

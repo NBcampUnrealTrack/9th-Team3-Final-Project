@@ -1,4 +1,5 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterGlideAttack.h"
+#include "Components/AudioComponent.h"
 
 #include "AbilitySystemComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
@@ -26,8 +27,9 @@ namespace knightMonsterGlide
 {
 	constexpr float TickInterval = 1.f / 60.f;
 	constexpr float MinAimTime = 0.1f;
-	constexpr float RearApproachLeadTime = 1.1f;
-	constexpr float RearApproachFadeIn = .25f;
+	constexpr float MinStrikeLeadTime = .24f;
+	// The HUD wave's third beep starts at .78 s. Leave .10 s to press guard.
+	constexpr float ParryCueLeadTime = .88f;
 	constexpr int32 MaxTicks = 100000;
 }
 
@@ -66,11 +68,14 @@ void UknightGameplayAbility_MonsterGlideAttack::ActivateAbility(const FGameplayA
 	LandingCue.Stop();
 	bLandingCueLocked = false;
 	Phase = EPhase::Roar;
+	bRearApproachSoundPlayed = false;
+	if (bDarkenView && RearApproachSound) UGameplayStatics::PrimeSound(RearApproachSound);
 	PhaseTime = 0.f;
 	bLanded = false;
 	bCircling = false;
 	MoveFlashElapsed = -1.f;
 	DarkEchoTime = 0.f;
+	RearBearingTarget.Reset();
 	SetDarkness(bDarkenView);
 	if (RoarMontage)
 	{
@@ -98,7 +103,16 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 	UknightMonsterMovementComponent* const Movement = Monster->GetMonsterMovementComponent();
 	if (bDarknessOn && Target)
 	{
-		UpdateDarkEcho(*Target);
+		if (RearBearingTarget.Get() != Target)
+		{
+			// Capture horizontal view once as darkness begins, including all rear passes of this cast.
+			const APawn* const Pawn = Cast<APawn>(Target);
+			const float Yaw = Pawn && Pawn->GetController() ? Pawn->GetControlRotation().Yaw : Target->GetActorRotation().Yaw;
+			RearBearing = -FRotator(0.f, Yaw, 0.f).Vector();
+			RearBearingTarget = Target;
+			UE_LOG(LogknightAI, Verbose, TEXT("%s: ambush rear bearing locked at %.1f degrees."), *Monster->GetName(), RearBearing.Rotation().Yaw);
+		}
+		UpdateDarkEcho(*Monster);
 	}
 
 	switch (Phase)
@@ -122,20 +136,22 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 				MoveFlashElapsed = 0.f;
 			}
 		}
-		const bool bRearTurn = Phase == EPhase::Turn && bCircleNextStrike;
-		if (MoveFlashElapsed >= 0.f || bRearTurn)
+		if (MoveFlashElapsed >= 0.f)
 		{
-			float FlashStrength = 0.f;
-			if (MoveFlashElapsed >= 0.f)
-			{
-				const float FlashProgress = MoveFlashElapsed / MoveFlashTime;
-				FlashStrength = FlashProgress < 1.f ? MoveFlashStrength * (1.f - FlashProgress * FlashProgress) : 0.f;
-				MoveFlashElapsed = FlashProgress < 1.f ? MoveFlashElapsed + DeltaTime : -1.f;
-			}
-			const float RearStrength = bRearTurn && bCircling && Target
-				? FMath::SmoothStep(0.f, knightMonsterGlide::RearApproachFadeIn, PhaseTime - FMath::Max(0.f, HoldTime - knightMonsterGlide::RearApproachLeadTime))
-				: 0.f;
-			SetWarning(FlashStrength, RearStrength);
+			const float FlashProgress = MoveFlashElapsed / MoveFlashTime;
+			SetWarning(FlashProgress < 1.f ? MoveFlashStrength * (1.f - FlashProgress * FlashProgress) : 0.f);
+			MoveFlashElapsed = FlashProgress < 1.f ? MoveFlashElapsed + DeltaTime : -1.f;
+		}
+		if (bDarkenView && Target && RearApproachSound && !bRearApproachSoundPlayed && HoldTime - PhaseTime <= knightMonsterGlide::ParryCueLeadTime)
+		{
+			const FknightMonsterGlideStrike Next = GetStrike(StrikeIndex);
+			const float Travel = FMath::Max(0.f, float(FVector::Dist2D(Monster->GetActorLocation(), Target->GetActorLocation())) - Next.Reach);
+			float Start = FMath::Clamp(Next.StabTime - Travel / FMath::Max(MinGlideSpeed, UE_SMALL_NUMBER), 0.f, Next.StabTime);
+			if (HomingTurnRate > 0.f && HomingMaxSpeed > 0.f) Start = FMath::Min(Start, GetLatestAimStart(Next));
+			// During the circle, estimate contact at the stab pose the glide is aimed at.
+			// The tail's damage window opens before it reaches the player.
+			const float ContactTime = FMath::Clamp(Next.StabTime, Next.HitStartTime, Next.HitEndTime);
+			TryPlayParryCue(*Monster, HoldTime - PhaseTime + ContactTime - Start);
 		}
 		if (PhaseTime >= HoldTime)
 		{
@@ -158,26 +174,14 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 		const float Stab = CurrentStrike.StabTime;
 		const float LockTime = Stab - HomingLockTime;
 		SetSilhouette(SilhouetteLeadTime > 0.f && PhaseTime >= Stab - SilhouetteLeadTime && PhaseTime < Stab);
-		const bool bRearApproach = StrikeIndex > 0 && BehindDistance > 0.f && CurrentStrike.bFromBehind;
-		if (bDarkenView && (WarningStartStrength > 0.f || bRearApproach))
+		if (bDarkenView && WarningStartStrength > 0.f)
 		{
 			// 날아들기 시작하면 희미하게 켜서 방향을 고정하는 순간 가장 진하고, 찌르는 순간 끈다.
 			const float Progress = FMath::Clamp((PhaseTime - StrikeStartTime) / FMath::Max(LockTime - StrikeStartTime, 0.05f), 0.f, 1.f);
 			const bool bBeforeStab = PhaseTime < Stab;
-			SetWarning(bBeforeStab && WarningStartStrength > 0.f ? FMath::Lerp(WarningStartStrength, 1.f, Progress * Progress) : 0.f,
-				bBeforeStab && bRearApproach && Target ? 1.f : 0.f);
+			SetWarning(bBeforeStab && WarningStartStrength > 0.f ? FMath::Lerp(WarningStartStrength, 1.f, Progress * Progress) : 0.f);
 		}
-		if (bRearApproach && Target && bDarkenView && HomingTurnRate > 0.f && RearApproachSound && !bRearApproachSoundPlayed
-			&& PhaseTime >= LockTime && PhaseTime < Stab)
-		{
-			bRearApproachSoundPlayed = true;
-			if (USkeletalMeshComponent* const Mesh = Monster->GetMesh())
-			{
-				const FName Socket = Mesh->DoesSocketExist(WarningBone) ? WarningBone : NAME_None;
-				UGameplayStatics::SpawnSoundAttached(RearApproachSound, Mesh, Socket, FVector::ZeroVector,
-					EAttachLocation::KeepRelativeOffset, true);
-			}
-		}
+		if (bDarkenView && Target) TryPlayParryCue(*Monster, CurrentStrike.HitStartTime - PhaseTime);
 		if (Target && bDarkenView && HomingTurnRate > 0.f && PhaseTime < LockTime)
 		{
 			// 고정되는 순간부터 찌르는 순간까지 타깃이 지금처럼 움직인다고 보고 그 자리를 겨눈다.
@@ -222,6 +226,7 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 			if (--StrikesLeft > 0)
 			{
 				Phase = EPhase::Turn;
+				bRearApproachSoundPlayed = false;
 				PhaseTime = 0.f;
 				// 등 뒤로 돌 때는 공중으로 올라가 어둠 밖으로 사라졌다가 다음 찌르기에서 다시 내려온다.
 				UknightMonsterHoverComponent* const Hover = ShouldCircleForNextStrike() ? Monster->FindComponentByClass<UknightMonsterHoverComponent>() : nullptr;
@@ -270,6 +275,21 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 	}
 }
 
+float UknightGameplayAbility_MonsterGlideAttack::GetLatestAimStart(const FknightMonsterGlideStrike& Strike) const
+{
+	return FMath::Max(0.f, FMath::Min(Strike.StabTime - HomingLockTime - knightMonsterGlide::MinAimTime, Strike.HitStartTime - knightMonsterGlide::MinStrikeLeadTime));
+}
+
+void UknightGameplayAbility_MonsterGlideAttack::TryPlayParryCue(AknightMonsterCharacterBase& Monster, float SecondsUntilHit)
+{
+	if (!RearApproachSound || bRearApproachSoundPlayed || SecondsUntilHit > knightMonsterGlide::ParryCueLeadTime) return;
+	USkeletalMeshComponent* Mesh = Monster.GetMesh();
+	const FName Socket = Mesh->DoesSocketExist(WarningBone) ? WarningBone : NAME_None;
+	ParryCueAudio = UGameplayStatics::SpawnSoundAttached(RearApproachSound, Mesh, Socket, FVector::ZeroVector,
+		EAttachLocation::KeepRelativeOffset, true, 1.f, 1.f, 0.f, CircleFlapAttenuation);
+	bRearApproachSoundPlayed = true;
+}
+
 void UknightGameplayAbility_MonsterGlideAttack::StartStrike()
 {
 	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
@@ -277,7 +297,6 @@ void UknightGameplayAbility_MonsterGlideAttack::StartStrike()
 	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
 	Phase = EPhase::Strike;
 	CurrentStrike = GetStrike(StrikeIndex);
-	bRearApproachSoundPlayed = false;
 	bLandingCueLocked = false;
 	const float Stab = CurrentStrike.StabTime;
 	HitActors.Reset();
@@ -299,7 +318,7 @@ void UknightGameplayAbility_MonsterGlideAttack::StartStrike()
 	float Speed = FMath::Max(ForwardTravel / Stab, MinGlideSpeed);
 	// 최소 속도로 날면 일찍 도착하므로 그만큼 몽타주 앞부분을 건너뛴다. 판정 시각은 몽타주 시간 그대로다.
 	float StartPosition = FMath::Clamp(Stab - ForwardTravel / FMath::Max(Speed, UE_SMALL_NUMBER), 0.f, Stab);
-	const float LatestAimStart = FMath::Max(0.f, FMath::Min(Stab - HomingLockTime, CurrentStrike.HitStartTime) - knightMonsterGlide::MinAimTime);
+	const float LatestAimStart = GetLatestAimStart(CurrentStrike);
 	bShortApproach = Target && bDarkenView && HomingTurnRate > 0.f && HomingMaxSpeed > 0.f && StartPosition > LatestAimStart;
 	if (bShortApproach)
 	{
@@ -539,7 +558,7 @@ void UknightGameplayAbility_MonsterGlideAttack::UpdateCircle(AknightMonsterChara
 	{
 		return;
 	}
-	// 타깃 둘레를 각도·반지름을 함께 좁혀 가며 돌아, 남은 시간 안에 등 뒤 지점에 닿는다. 타깃과 카메라가 움직이면 매번 다시 잡는다.
+	// 타깃 둘레를 각도·반지름을 함께 좁혀 가며 돌아, 남은 시간 안에 등 뒤 지점에 닿는다. 타깃의 이동과 벽까지의 거리는 갱신하고, 진입 방위는 암전 시작 시점의 값을 쓴다.
 	const FVector Center = Target.GetActorLocation();
 	const FVector From = Monster.GetActorLocation() - Center;
 	const FVector To = GetBehindLocation(Monster, Target) - Center;
@@ -580,25 +599,21 @@ void UknightGameplayAbility_MonsterGlideAttack::UpdateCircle(AknightMonsterChara
 
 FVector UknightGameplayAbility_MonsterGlideAttack::GetBehindLocation(const AknightMonsterCharacterBase& Monster, const AActor& Target) const
 {
-	// 등 뒤 = 카메라가 보는 방향의 반대. 조종하는 컨트롤러가 없으면 타깃이 보는 방향의 반대.
-	const APawn* const Pawn = Cast<APawn>(&Target);
-	const FVector View = Pawn && Pawn->GetController() ? Pawn->GetControlRotation().Vector() : Target.GetActorForwardVector();
-	const FVector Back = -View.GetSafeNormal2D(UE_SMALL_NUMBER, Target.GetActorForwardVector());
 	FVector Start = Target.GetActorLocation();
 	Start.Z = Monster.GetActorLocation().Z;
-	FVector Goal = Start + Back * BehindDistance;
+	FVector Goal = Start + RearBearing * BehindDistance;
 	// 벽 너머로 가지 않게 벽 앞(몸 반지름만큼)에서 멈춘다.
 	FHitResult Hit;
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(GlideBehind), false, &Monster);
 	Params.AddIgnoredActor(&Target);
 	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, Goal, ECC_WorldStatic, Params))
 	{
-		Goal = Hit.Location - Back * Monster.GetSimpleCollisionRadius();
+		Goal = Hit.Location - RearBearing * Monster.GetSimpleCollisionRadius();
 	}
 	return Goal;
 }
 
-void UknightGameplayAbility_MonsterGlideAttack::UpdateDarkEcho(const AActor& Target)
+void UknightGameplayAbility_MonsterGlideAttack::UpdateDarkEcho(AknightMonsterCharacterBase& Monster)
 {
 	DarkEchoTime -= knightMonsterGlide::TickInterval;
 	if (!DarkEchoSound || DarkEchoTime > 0.f)
@@ -606,9 +621,8 @@ void UknightGameplayAbility_MonsterGlideAttack::UpdateDarkEcho(const AActor& Tar
 		return;
 	}
 	DarkEchoTime = FMath::RandRange(DarkEchoInterval.Min, DarkEchoInterval.Max);
-	const FVector Direction = FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f).Vector();
-	const FVector Location = Target.GetActorLocation() + Direction * FMath::RandRange(DarkEchoDistance.Min, DarkEchoDistance.Max);
-	UGameplayStatics::PlaySoundAtLocation(this, DarkEchoSound, Location, DarkEchoVolume, FMath::RandRange(DarkEchoPitch.Min, DarkEchoPitch.Max));
+	UGameplayStatics::SpawnSoundAttached(DarkEchoSound, Monster.GetMesh(), WarningBone, FVector::ZeroVector,
+		EAttachLocation::KeepRelativeOffset, true, DarkEchoVolume, FMath::RandRange(DarkEchoPitch.Min, DarkEchoPitch.Max), 0.f, CircleFlapAttenuation);
 }
 
 void UknightGameplayAbility_MonsterGlideAttack::StartGlideForce(const FVector& Velocity, float Duration)
@@ -686,7 +700,7 @@ void UknightGameplayAbility_MonsterGlideAttack::SetDarkness(bool bOn)
 	bDarknessOn = bOn;
 }
 
-void UknightGameplayAbility_MonsterGlideAttack::SetWarning(float Strength, float RearApproachStrength)
+void UknightGameplayAbility_MonsterGlideAttack::SetWarning(float Strength)
 {
 	const AActor* const Avatar = GetAvatarActorFromActorInfo();
 	const USkeletalMeshComponent* const Mesh = GetCurrentActorInfo() ? GetCurrentActorInfo()->SkeletalMeshComponent.Get() : nullptr;
@@ -696,9 +710,9 @@ void UknightGameplayAbility_MonsterGlideAttack::SetWarning(float Strength, float
 	}
 	// 메시는 낮게 내려오거나 떠오르므로 캡슐 대신 몸통(WarningBone)에 띄운다.
 	const FVector Location = Mesh && Mesh->DoesSocketExist(WarningBone) ? Mesh->GetSocketLocation(WarningBone) : Avatar->GetActorLocation();
-	AknightPlayerCameraManager::ForEachLocalCamera(Avatar, [Mesh, Location, Strength, RearApproachStrength](AknightPlayerCameraManager& Camera)
+	AknightPlayerCameraManager::ForEachLocalCamera(Avatar, [Mesh, Location, Strength](AknightPlayerCameraManager& Camera)
 	{
-		Camera.SetDarknessWarning(Mesh, Location, Strength, RearApproachStrength);
+		Camera.SetDarknessWarning(Mesh, Location, Strength, 0.f, false);
 	});
 }
 
@@ -720,6 +734,8 @@ void UknightGameplayAbility_MonsterGlideAttack::SetSilhouette(bool bOn)
 void UknightGameplayAbility_MonsterGlideAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
+	if (ParryCueAudio.IsValid()) ParryCueAudio->Stop();
+	ParryCueAudio.Reset();
 	if (TickTask.IsValid())
 	{
 		TickTask->EndTask();
