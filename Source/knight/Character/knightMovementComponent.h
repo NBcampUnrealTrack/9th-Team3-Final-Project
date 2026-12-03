@@ -215,10 +215,11 @@ protected:
 
 	/**
 	 * 턱에서 걸어 내려가 떨어질 때(점프·날아가기처럼 위로 솟으며 떨어지기 시작한 게 아닐 때)는, 떨어진 높이가 이 값(cm) 이상일 때만 착지 후딜레이가 생긴다.
-	 * 1m 남짓한 턱에서 내려갈 때마다 멈춰 서지 않게 하려는 값. 점프·날아가기 착지는 지금처럼 LandingActionDelayMinSpeed로 정한다. 0이면 구분하지 않는다. 바뀔 수 있는 값.
+	 * 이보다 낮은 턱은 낙하·착지 모션 없이 걷던 자세 그대로 내려서 바로 이어 걷는다(IsFallingForAnimation).
+	 * 120cm = 30cm 계단 네 칸. 점프·날아가기 착지는 지금처럼 LandingActionDelayMinSpeed로 정한다. 0이면 구분하지 않는다. 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(ClampMin=0, Units="cm"))
-	float LandingActionDelayMinLedgeDrop = 200.f;
+	float LandingActionDelayMinLedgeDrop = 120.f;
 
 	/** 떨어지기 시작할 때 위로 이 속도(cm/s) 이상이면 점프·날아가기로 본다(그보다 느리면 턱에서 걸어 내려간 것). 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(ClampMin=0, Units="CentimetersPerSecond"))
