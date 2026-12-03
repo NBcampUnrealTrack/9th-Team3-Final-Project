@@ -87,7 +87,9 @@ void UknightDemoAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	// 낮은 턱에서 걸어 내려갈 때는 공중으로 치지 않는다 → 상태 머신이 이동 상태에 머물러 착지 모션 없이 바로 이어 걷는다.
 	// 기준 높이는 UknightMovementComponent::LandingActionDelayMinLedgeDrop (IsFallingForAnimation 참고).
-	const bool bInAir = KnightMovement ? KnightMovement->IsFallingForAnimation() : Movement->IsFalling();
+	// 높은 턱에서 걸어 내려간 낙하도 공중으로 치지 않는다: 떨어지는 자세·착지 자세는 이동 컴포넌트가 몽타주로 낸다
+	// (bPlayLedgeFallMontages). 그래야 땅에 닿을 때 점프 시작 동작이 끼지 않고 착지 자세만 나온다.
+	const bool bInAir = KnightMovement ? KnightMovement->IsInAirForAnimStateMachine() : Movement->IsFalling();
 	SetBoolVar(TEXT("IsInAir"), bInAir);
 	// 비전투 이동 속도: 공중에서는 0, 평상시 이동은 540(걷기 모션), Shift 달리기는 810(달리기 모션).
 	const float TargetRelaxedSpeed = bInAir

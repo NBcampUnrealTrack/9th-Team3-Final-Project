@@ -369,6 +369,84 @@ void UknightGameplayAbility_WeaponSkill::StartSkillFx()
 	TickSkillFx();
 }
 
+void UknightGameplayAbility_WeaponSkill::AlignBodyAuraToGround()
+{
+	if (!ActiveBodyAuraFX || !bAlignBodyAuraToGround)
+	{
+		return;
+	}
+	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	UWorld* const World = GetWorld();
+	if (!Character || !Character->GetMesh() || !World)
+	{
+		return;
+	}
+	// 한 점의 땅 찾기: 캡슐 가운데 높이에서 발밑(메시 원점)보다 BodyAuraGroundTraceDepth 아래까지(올라선 턱·내려선 턱 모두).
+	const FVector Feet = Character->GetMesh()->GetComponentLocation();
+	const double TopZ = Character->GetActorLocation().Z;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(WeaponSkillAuraGround), false, Character);
+	auto TraceGround = [&](const FVector& At, FHitResult& OutHit)
+	{
+		return World->LineTraceSingleByChannel(OutHit, FVector(At.X, At.Y, TopZ), FVector(At.X, At.Y, Feet.Z - BodyAuraGroundTraceDepth),
+			ECC_Visibility, Params);
+	};
+
+	FHitResult CenterHit;
+	if (!TraceGround(Feet, CenterHit))
+	{
+		// 공중: 예전처럼 메시 원점에 똑바로.
+		ActiveBodyAuraFX->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator);
+		return;
+	}
+
+	// 기울기: 발밑 바닥 법선으로 시작하고, 둘레 네 점이 있으면 앞뒤·좌우 높이 차로 평균 기울기를 구한다(계단을 경사로처럼).
+	FVector Up = CenterHit.ImpactNormal.GetSafeNormal();
+	// 높이는 맞은 점들의 평균(계단에서 발밑 디딤판 하나에 맞추면 반 칸쯤 묻히거나 뜬다).
+	double SumZ = CenterHit.ImpactPoint.Z;
+	int32 NumZ = 1;
+	const FVector Forward = Character->GetMesh()->GetForwardVector().GetSafeNormal2D();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Forward);
+	if (BodyAuraGroundSampleRadius > 0.f && !Forward.IsNearlyZero())
+	{
+		// 한쪽 점이 비면(낭떠러지 등) 그 축은 발밑 점과의 차로 잰다. 양쪽 다 비면 그 축은 평평하게 본다.
+		auto AxisSlope = [&](const FVector& Axis, double& OutSlope)
+		{
+			FHitResult PlusHit, MinusHit;
+			const bool bPlus = TraceGround(Feet + Axis * BodyAuraGroundSampleRadius, PlusHit);
+			const bool bMinus = TraceGround(Feet - Axis * BodyAuraGroundSampleRadius, MinusHit);
+			if (bPlus) { SumZ += PlusHit.ImpactPoint.Z; ++NumZ; }
+			if (bMinus) { SumZ += MinusHit.ImpactPoint.Z; ++NumZ; }
+			if (bPlus && bMinus)
+			{
+				OutSlope = (PlusHit.ImpactPoint.Z - MinusHit.ImpactPoint.Z) / (2.0 * BodyAuraGroundSampleRadius);
+			}
+			else if (bPlus || bMinus)
+			{
+				OutSlope = bPlus ? (PlusHit.ImpactPoint.Z - CenterHit.ImpactPoint.Z) / BodyAuraGroundSampleRadius
+					: (CenterHit.ImpactPoint.Z - MinusHit.ImpactPoint.Z) / BodyAuraGroundSampleRadius;
+			}
+			else
+			{
+				return false;
+			}
+			return true;
+		};
+		double ForwardSlope = 0.0, RightSlope = 0.0;
+		const bool bForward = AxisSlope(Forward, ForwardSlope);
+		const bool bRight = AxisSlope(Right, RightSlope);
+		if (bForward || bRight)
+		{
+			// 높이 z = 앞 기울기·앞 거리 + 옆 기울기·옆 거리 인 평면의 법선.
+			Up = (FVector::UpVector - Forward * ForwardSlope - Right * RightSlope).GetSafeNormal();
+		}
+	}
+
+	// 위쪽은 구한 법선, 앞쪽은 지금 붙어 있는 방향(메시 앞) → 바라보는 방향은 그대로 두고 기울기만 따른다.
+	const FRotator GroundRotation = FRotationMatrix::MakeFromZX(Up, Character->GetMesh()->GetForwardVector()).Rotator();
+	const FVector Center(CenterHit.ImpactPoint.X, CenterHit.ImpactPoint.Y, SumZ / NumZ);
+	ActiveBodyAuraFX->SetWorldLocationAndRotation(Center + Up * BodyAuraGroundOffset, GroundRotation);
+}
+
 void UknightGameplayAbility_WeaponSkill::TickSkillFx()
 {
 	UWorld* const World = GetWorld();
@@ -382,6 +460,7 @@ void UknightGameplayAbility_WeaponSkill::TickSkillFx()
 
 	const UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
 	SetSuperArmorOverlay(ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_SuperArmor));
+	AlignBodyAuraToGround();
 
 	// 선딜레이 자세 몽타주가 끝나고 공격 몽타주가 시작되면 그 몽타주에서 땅을 치는 위치를 찾는다.
 	if (!ImpactMontage.IsValid())
