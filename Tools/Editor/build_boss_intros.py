@@ -302,7 +302,7 @@ unreal.EditorAssetLibrary.make_directory(folder)
 profiles = [
     dict(boss='Janyeol',idle='Animations/V2/AN_Janyeol_V2_015_idle',walk='Animations/V2/AN_Janyeol_V2_030_walk_forward',
          roar='Animations/V2/AN_Janyeol_V2_001_alarm',sound='Sounds/S_Janyeol_Roar_Engage',start=5.3,rate=.8966666,delay=.25,stride=864.,cycles=1.5,
-         close=(1500,850,150),wide=(2600,1100,250),low=(2500,1000,-60)),
+         close=(1980,1120,180),wide=(2600,1100,250),low=(2500,1000,-60)),
     dict(boss='Janhyang',idle='Animations/States/AN_Janhyang_V2_023_idle',walk='Animations/Locomotion/AN_Janhyang_V2_045_walk_forward',
          roar='Animations/Attacks/AN_Janhyang_V2_017_sonic_wave',sound='Sounds/S_Janhyang_Roar_Encounter',start=0,rate=1.5,delay=.6,stride=142.,cycles=2.,
          close=(900,500,80),wide=(1900,700,180),low=(1850,650,-60)),
@@ -371,7 +371,7 @@ for i,p in enumerate(profiles,1):
                            close_offset=unreal.Vector(*p['close']),wide_offset=unreal.Vector(*p['wide']),roar_offset=unreal.Vector(*p['low']),
                            roar_sound=unreal.load_asset(root+p['sound']),field_of_view=45.,fill_intensity=200. if i==2 else 0.,
                            fill_color=unreal.LinearColor(.7,.82,1.,1.) if i==2 else unreal.LinearColor(1.,.88,.72,1.),
-                           focus_offset=unreal.Vector(120,0,-60) if i==1 else unreal.Vector(220,0,-80) if i==3 else unreal.Vector(0,0,0),exposure_bias=-1. if i==1 else 0.).items():
+                           focus_offset=unreal.Vector(120,0,80) if i==1 else unreal.Vector(220,0,-80) if i==3 else unreal.Vector(0,0,0),exposure_bias=-1. if i==1 else 0.).items():
         asset.set_editor_property(prop,value)
     asset.set_editor_property('start_on_raid_ready', i in (1, 2))
     asset.set_editor_property('ground_walk', p['boss'] == 'Janyeol')

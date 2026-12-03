@@ -1,10 +1,30 @@
 # 보스 등장 시네마틱
 
-## 적용 구조
+## 전투 컷씬 목록과 연출 기준
 
-실제 `TargetMonsters[0]`를 사용하며 별도 보스는 생성하지 않는다. 튜토리얼 게임 모드에는 연결하지 않는다. 일반/어려움은 같은 RaidDefinition의 Entrance 프로필을 사용한다. **2026-11-18에는 자동 재생을 접근 감지 방식으로 변경했다. 현재 시작 조건·배치·검증은 [BossEntranceApproach.md](BossEntranceApproach.md)를 참조한다.** 아래 연출 제작 검증은 2026-11-17 당시 기록이며, 당시 어려움 출격 제한은 이후 어려움 구현에서 제거되었다.
+2026-12-03 기준으로 레이드 등장 프로필은 `/Game/Knight/Cinematics/Intros/`에 있다. `/Game/Knight/Raids/DA_RaidStage01`부터 `03`까지가 각 프로필을 참조하며, 같은 보스의 일반·어려움은 등장 연출을 공유한다. 아래는 제작 데이터와 재생 코드에서 확인한 흐름이다. [이슈 #1048](https://github.com/NBcampUnrealTrack/9th-Team3-Final-Project/issues/1048) · [공통 피드백 #1045](https://github.com/NBcampUnrealTrack/9th-Team3-Final-Project/issues/1045)
 
-현재 세션에는 Unreal MCP 도구가 제공되지 않아 Unreal Editor의 Python commandlet으로 에셋을 조회·복제·저장했다. 재생은 C++의 카메라/애니메이션/음향 트랙으로 구현했다. 미사용 Level Sequence나 맵에 중복 배치된 등장용 보스는 없다.
+| 장면 | 재생 조건과 구도 | 음향·충격·전환 기준 |
+| --- | --- | --- |
+| 잔열 등장 · `L_Raid01` · `DA_Intro_Janyeol` | 출격 준비 직후 얼굴 2초 → 지면을 따라 전진하며 상체까지 3초 → 낮은 시점에서 포효 2.5초 → 복귀 0.5초. 첫 0.6초에 수평 시야각을 50°에서 45°로 좁힌다. | 포효 시작 후 0.25초에 `S_Janyeol_Roar_Engage`를 재생한다. 같은 순간 프로필 기준 최대 1.5cm의 카메라 움직임을 한 번 주고 0.55초 안에 가라앉힌다. 플레이어의 흔들림 설정을 따른다. |
+| 잔향 등장 · `L_Raid02` · `DA_Intro_Janhyang` | 준비 직후 같은 시간 구성으로 재생한다. 수면과 카메라 사이의 여유를 확보하며 전진과 포효를 담는다. | `S_Janhyang_Roar_Encounter`의 제작 기준은 포효 시작 후 0.6초다. 현재 디렉터는 잔향의 임시 보조광 생성을 건너뛴다. |
+| 흑관 등장 · `L_Raid03` · `DA_Intro_Heukgwan` | `BossEntrance_Approach` 진입 → 계단 위 `Opening` → `JumpLanding`의 수직 도약과 하강 → 플레이어 어깨 너머 착지 → 포효. 비행 시간은 전용 프로필을 따른다. | 첫 접지에 `S_Heukgwan_Landing_Thud`와 충격을 한 번 맞춘다. 경사면에서는 예정된 착지 시각을 예비 기준으로 사용한다. 포효음은 `S_Heukgwan_Roar_Encounter`이며 나이트 머리 높이에서 흑관 상체를 안정적으로 담는다. |
+| 철산 등장 · `L_Tutorial` | 터널 출구에서 발걸음(`AN_Minotaur_WalkF`)을 낮게 보여준 뒤 0.48초 동안 얼굴·상체로 올라가 `AM_Minotaur_Roar`로 연결한다. | 발소리와 포효음은 원본 애니메이션의 사운드 노티파이를 따른다. 진입과 복귀 때 각각 0.21초 동안 화면을 어둡게 하고, 완전히 검은 프레임에서 시점을 바꾼 뒤 0.21초 동안 다시 밝힌다. [철산 등장 코드](../Source/knight/Tutorial/KnightTutorialEntrance.cpp) |
+| 토벌 종료 · 레이드 3종·철산 | 실제 사망 후 슬로모션과 보스별 샷 → 플레이어 카메라 복귀 → 충격 → 배너·결과 순서다. 철산은 무기 스킬 마무리 뒤 같은 연출을 호출하며 장애물을 피하는 샷을 고른다. | `FinishPresentation`의 음향·충격 설정과 실제 낙하·접지 경로를 사용한다. 잔향은 수면 근처 샷과 복귀 경로를 함께 본다. [토벌 종료 코드](../Source/knight/Raid/knightRaidFinishPresentation.cpp) · [철산 종료 호출](../Source/knight/Tutorial/KnightTutorialGameMode.cpp) |
+| 어려움 최후 궁극기 · 발동·찌르기·처형 | 발동 컷에서 카메라와 조작을 복원한 뒤 첫 패턴으로 넘긴다. 잔열의 노심 찌르기와 세 보스의 최종 처형은 승인된 상호작용에 맞는 샷을 사용한다. | 찌르기는 `NotifyUltimateCoreStabFinished(Boss, Round, RequestId)`, 최종 처형은 `NotifyUltimateExecutionFinished(Boss, RequestId)`로 끝난다. 연출 전환이 패턴이나 정산을 두 번 호출하지 않아야 한다. [발동 카메라](../Source/knight/Camera/knightFinalUltimateCameraComponent.cpp) · [찌르기·처형](../Source/knight/Combat/knightFinalUltimateExecutionComponent.cpp) |
+
+**동일 조건에서 비교할 지점**
+
+- 잔열 클로즈업은 머리 소켓 기준 카메라 오프셋 `(1980, 1120, 180)`cm, 시선 오프셋 `(120, 0, 80)`cm를 사용한다. 2.39:1 검은 띠가 열린 뒤에도 이마 돌기와 턱 주변에 여백이 있는지 확인한다.
+- 토벌 슬로모션은 사망 처리가 호출되기 전에 걸린 로딩 시간을 제외한다. 카메라가 첫 토벌 샷을 받는 시점부터 프로필의 슬로모션 시간을 재며, 일시정지 중에는 시계도 멈춘다.
+- 철산과 잔열의 전진·포효를 정상 속도로 비교한다. 카메라가 피사체 움직임을 조금 늦게 따라가며, 진입과 복귀에서 짧은 페이드나 렌즈 변화가 시점 전환을 이어주는지 확인한다. 포효 강조는 소리가 실리는 순간에 짧게 끝나야 입과 상체 동작을 읽을 수 있다. [등장 디렉터](../Source/knight/Raid/knightRaidIntroDirector.cpp) · [프로필 제작값](../Tools/Editor/build_boss_intros.py)
+- 회귀 확인은 이미 병합된 Cine Camera 전환, 잔향 토벌 카메라의 수면 높이 보정, 흑관의 경사지 접지를 포함한다. 정상 종료와 스킵 뒤 같은 플레이어 시점·조작·HUD로 돌아오고 카메라 효과가 남지 않는지 본다. [PR #1061](https://github.com/NBcampUnrealTrack/9th-Team3-Final-Project/pull/1061) · [PR #1068](https://github.com/NBcampUnrealTrack/9th-Team3-Final-Project/pull/1068) · [PR #1074](https://github.com/NBcampUnrealTrack/9th-Team3-Final-Project/pull/1074)
+
+## 2026-11-17 초기 제작 기록
+
+아래 설정값과 실행 결과는 초기 제작 시점의 기록이다. 당시 일반·어려움은 같은 RaidDefinition의 Entrance 프로필을 참조했고, 레이드 게임 모드는 실제 `TargetMonsters[0]`를 사용했다. 다음 날의 접근 감지 구현과 당시 배치는 [접근형 등장 제작 기록](BossEntranceApproach.md)에 남아 있다.
+
+당시 Unreal Editor의 Python commandlet으로 에셋을 조회·복제·저장했다. 재생은 C++의 카메라·애니메이션·음향 트랙으로 구현했다.
 
 ### 시간과 설정
 

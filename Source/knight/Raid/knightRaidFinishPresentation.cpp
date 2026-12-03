@@ -136,6 +136,7 @@ bool UknightRaidFinishPresentation::Start(AknightMonsterCharacterBase& InMonster
 
 	bWasFalling = !HasLanded();
 	LastWaterSplashTime = -1.0;
+	LastPresentationTick = FPlatformTime::Seconds();
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::Tick));
 	SetStage(EknightRaidFinishStage::Slow);
 	UE_LOG(Logknight, Log, TEXT("Finish presentation: %s down, impact expected %.2fs after death, slow x%.2f for %.1fs, body radius %.0f."),
@@ -154,7 +155,7 @@ void UknightRaidFinishPresentation::SetStage(EknightRaidFinishStage NewStage)
 	UE_LOG(Logknight, Log, TEXT("Finish presentation: stage %s."), *UEnum::GetValueAsString(NewStage));
 }
 
-bool UknightRaidFinishPresentation::Tick(float DeltaTime)
+bool UknightRaidFinishPresentation::Tick(float /*TickerDelta*/)
 {
 	UWorld* const World = GetWorld() ? GetWorld() : (Monster.IsValid() ? Monster->GetWorld() : nullptr);
 	if (!World || !PlayerController.IsValid())
@@ -162,11 +163,15 @@ bool UknightRaidFinishPresentation::Tick(float DeltaTime)
 		Stop();
 		return false;
 	}
+	// The core tick's delta can include loading before this presentation was registered.
+	const double Now = FPlatformTime::Seconds();
+	const float Elapsed = static_cast<float>(Now - LastPresentationTick);
+	LastPresentationTick = Now;
 	if (World->IsPaused())
 	{
 		return true;
 	}
-	StageTime += DeltaTime;
+	StageTime += Elapsed;
 	const float SinceDeath = static_cast<float>(World->GetTimeSeconds() - DeathGameTime);
 	// 공중에서 떨어진 몸이 물에 닿는 순간. 쿵(사망 몽타주의 쓰러짐)은 따로 BeginImpact에서 낸다.
 	if (bWasFalling && HasLanded())
@@ -181,7 +186,11 @@ bool UknightRaidFinishPresentation::Tick(float DeltaTime)
 		if (bHitStop && StageTime >= Settings.HitStopTime)
 		{
 			bHitStop = false;
+			// Start the shot clock when the camera actually takes over, even after a hitch.
+			StageTime = Settings.HitStopTime;
 			BeginSlow();
+			LastPresentationTick = FPlatformTime::Seconds();
+			break;
 		}
 		if (!bHitStop)
 		{

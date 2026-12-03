@@ -99,7 +99,11 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 			FinalTransform.GetRotation(), false, nullptr, ETeleportType::TeleportPhysics);
 	}
 	OriginalView = InPC.GetViewTarget();
-	EntryFOV = InPC.PlayerCameraManager ? InPC.PlayerCameraManager->GetFOVAngle() : InDefinition.FieldOfView;
+	// The walking close-up cuts to a new camera position. Establish its own lens on
+	// the first visible frame, with only a small push towards the authored framing.
+	EntryFOV = InDefinition.FieldOfView + 5.f;
+	if (InDefinition.Flight)
+		EntryFOV = InPC.PlayerCameraManager ? InPC.PlayerCameraManager->GetFOVAngle() : InDefinition.FieldOfView;
 	FActorSpawnParameters Spawn; Spawn.ObjectFlags |= RF_Transient;
 	Camera = GetWorld()->SpawnActor<ACineCameraActor>(Spawn);
 	if (!Camera) return false;
@@ -527,12 +531,22 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 	// looking several metres behind the boss during the fast descent.
 	if (Definition->Flight && !bInitial) Focus += BossLocation - PreviousCameraBossLocation;
 	PreviousCameraBossLocation = BossLocation;
-	Focus = bInitial ? DesiredFocus : FMath::VInterpTo(Focus, DesiredFocus, DeltaSeconds, Definition->FocusSpeed);
+	if (bInitial || Definition->FocusSpeed <= 0.f)
+		Focus = DesiredFocus;
+	else if (Definition->Flight)
+		Focus = FMath::VInterpTo(Focus, DesiredFocus, DeltaSeconds, Definition->FocusSpeed);
+	else
+		Focus = FMath::Lerp(Focus, DesiredFocus, 1.f - FMath::Exp(-Definition->FocusSpeed * DeltaSeconds));
 	const float PullbackEnd = Definition->Flight ? Definition->LiftOffTime : Definition->TravelDuration();
 	const float WalkRaw = FMath::Clamp((Elapsed - Definition->CloseDuration) / FMath::Max(PullbackEnd, 0.01f), 0.f, 1.f);
-	const float WalkAlpha = FMath::Lerp(FMath::SmoothStep(0.f, 1.f, WalkRaw), FMath::InterpEaseIn(0.f, 1.f, WalkRaw, 2.f), 0.35f);
 	const float RoarRaw = FMath::Clamp((Elapsed - (Definition->CloseDuration + Definition->TravelDuration())) / 0.7f, 0.f, 1.f);
-	const float RoarAlpha = FMath::Lerp(FMath::SmoothStep(0.f, 1.f, RoarRaw), FMath::InterpEaseIn(0.f, 1.f, RoarRaw, 2.f), 0.35f);
+	const auto DollyProgress = [this](float Progress)
+	{
+		const float Ease = FMath::SmoothStep(0.f, 1.f, Progress);
+		return Definition->Flight ? FMath::Lerp(Ease, Progress * Progress, .35f) : Ease;
+	};
+	const float WalkAlpha = DollyProgress(WalkRaw);
+	const float RoarAlpha = DollyProgress(RoarRaw);
 	FVector Offset = FMath::Lerp(Definition->CloseOffset, Definition->WideOffset, WalkAlpha);
 	Offset = FMath::Lerp(Offset, Definition->RoarOffset, RoarAlpha);
 	// Dolly follows the root; the look-at follows a damped head. Roar head bob cannot snap the camera translation.
@@ -573,6 +587,15 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 		bInLandingShot |= bCameraCut;
 		if (bInLandingShot) FrameLanding(FaceFocus, WalkEnd, Desired, CollisionOrigin);
 	}
+	const float RoarShakeTime = Elapsed - (WalkEnd + Definition->SoundDelay);
+	if (!Definition->Flight && RoarShakeTime > 0.f && RoarShakeTime < .55f)
+	{
+		const auto* Manager = Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager);
+		const float Strength = Manager ? Manager->GetShakeScale() : 1.f;
+		const float Attack = FMath::SmoothStep(0.f, .07f, RoarShakeTime);
+		const float Release = 1.f - FMath::SmoothStep(.07f, .55f, RoarShakeTime);
+		Desired.Z -= Definition->RoarShake * Strength * Attack * Release;
+	}
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(RaidIntroCamera), false, Boss.Get());
 	Query.AddIgnoredActor(this); Query.AddIgnoredActor(Camera); Query.AddIgnoredActor(PC->GetPawn());
 	FHitResult Hit;
@@ -581,8 +604,7 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 	const TArray<const AActor*> IgnoredForFloor = { Boss.Get(), PC->GetPawn(), Camera.Get() };
 	Desired = knightCinematicCamera::ClampToSafeSpace(GetWorld(), Focus, Desired, IgnoredForFloor, 55.f, 32.f);
 	if (TakeoffFrame > 0.f && !bInLandingShot) FrameTakeoff(Desired, TakeoffFrame, DeltaSeconds);
-	const float RoarShakeTime = Elapsed - (WalkEnd + Definition->SoundDelay);
-	if (!(Definition->bUseLandingShot && Definition->Flight) && RoarShakeTime >= 0.f && !bRoarShakePlayed)
+	if (Definition->Flight && !Definition->bUseLandingShot && RoarShakeTime >= 0.f && !bRoarShakePlayed)
 	{
 		bRoarShakePlayed = true;
 		if (AknightPlayerCameraManager* const CameraManager = Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager))
@@ -590,9 +612,6 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 			CameraManager->PlayHeavyImpactShake(0.95f);
 		}
 	}
-	if (!Definition->Flight && RoarShakeTime > 0.f && RoarShakeTime < .55f)
-		Desired += Facing.RotateVector(FVector(0, FMath::Sin(RoarShakeTime * 55.f), FMath::Sin(RoarShakeTime * 71.f)))
-			* Definition->RoarShake * (1.f - RoarShakeTime / .55f);
 	const FRotator CamRot = (Focus - Desired).Rotation();
 	if (bInLandingShot && !bInRoarShot && LandingImpactAt >= 0.f && Definition->LandingShakeDuration > 0.f)
 	{
@@ -608,7 +627,8 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 	// the flight and shoulder shots continue to use their projected limb bounds.
 	if (Elapsed < Definition->CloseDuration && TakeoffFrame <= 0.f)
 	{
-		const float Entry = FMath::SmoothStep(0.f, .30f, Elapsed);
+		const float EntryDuration = FMath::Min(Definition->CloseDuration, Definition->Flight ? .30f : .60f);
+		const float Entry = FMath::SmoothStep(0.f, EntryDuration, Elapsed);
 		knightCinematicCamera::SetCinematicFOV(CineView, FMath::Lerp(EntryFOV, Definition->FieldOfView, Entry));
 	}
 	else if (!Definition->Flight)
