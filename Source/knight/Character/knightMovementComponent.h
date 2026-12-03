@@ -79,6 +79,14 @@ public:
 	bool IsRunning() const;
 
 	/**
+	 * 애니메이션이 볼 '공중' 여부. 점프·날아가기는 떨어지는 동안 내내 공중이다.
+	 * 턱에서 걸어 내려간 낙하는 떨어진 높이가 LandingActionDelayMinLedgeDrop 이상이 된 뒤부터 공중으로 본다.
+	 * 그래서 낮은 턱에서는 낙하·착지 자세 없이 걷던 자세 그대로 내려서고, 착지 후딜레이와 착지 자세가 늘 함께 나온다.
+	 */
+	UFUNCTION(BlueprintPure, Category="Knight|Movement")
+	bool IsFallingForAnimation() const;
+
+	/**
 	 * 중량 계수. 적재율(중량 / 적재 한도)이 0이면 1.0, 1이면 MinWeightSpeedFactor.
 	 * WeightSpeedCurve가 있으면 직선 대신 그 커브를 쓴다. 퀵스텝 등 다른 이동에서도 쓰도록 공개한다.
 	 */
@@ -204,6 +212,17 @@ protected:
 	/** 이 속도(아래로) 이상으로 떨어져야 착지 후딜레이가 생긴다. 제자리 점프 착지는 약 600, 턱에서 살짝 떨어지는 건 더 느리다. 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(ClampMin=0, Units="CentimetersPerSecond"))
 	float LandingActionDelayMinSpeed = 300.f;
+
+	/**
+	 * 턱에서 걸어 내려가 떨어질 때(점프·날아가기처럼 위로 솟으며 떨어지기 시작한 게 아닐 때)는, 떨어진 높이가 이 값(cm) 이상일 때만 착지 후딜레이가 생긴다.
+	 * 1m 남짓한 턱에서 내려갈 때마다 멈춰 서지 않게 하려는 값. 점프·날아가기 착지는 지금처럼 LandingActionDelayMinSpeed로 정한다. 0이면 구분하지 않는다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(ClampMin=0, Units="cm"))
+	float LandingActionDelayMinLedgeDrop = 200.f;
+
+	/** 떨어지기 시작할 때 위로 이 속도(cm/s) 이상이면 점프·날아가기로 본다(그보다 느리면 턱에서 걸어 내려간 것). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Landing", meta=(ClampMin=0, Units="CentimetersPerSecond"))
+	float LandingLaunchMinUpSpeed = 50.f;
 
 	/**
 	 * 차지 공격 중(State.Charging: 모으는 동안 + 해방 모션) 몸을 계속 돌릴지. 켜면 비락온은 화면 중앙(카메라 방향),
@@ -377,4 +396,9 @@ private:
 	FTimerHandle LandingRecoveryTimer;
 	/** 착지 후딜레이가 끝나는 월드 시각. */
 	double LandingActionDelayEndTime = -1000.0;
+	/** 이번 낙하가 점프·날아가기로 시작했는지, 낙하를 시작한 높이(Z). 착지 후딜레이를 턱 낙하와 나눠 정할 때 쓴다. */
+	bool bFallStartedUpward = false;
+	double FallStartZ = 0.0;
+	/** 지금 낙하가 턱에서 걸어 내려간 것이고 아직 LandingActionDelayMinLedgeDrop만큼 떨어지지 않았는지. */
+	bool IsLowLedgeDrop() const;
 };
