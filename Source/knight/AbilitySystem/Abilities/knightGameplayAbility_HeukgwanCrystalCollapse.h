@@ -10,6 +10,7 @@ class UPhysicsAsset;
 enum class EknightFinalUltimatePhase : uint8;
 class UknightGameplayAbility_MonsterRockThrow;
 class UAudioComponent;
+class UCameraShakeBase;
 class UDecalComponent;
 class UMaterialInstanceDynamic;
 class UPostProcessComponent;
@@ -102,8 +103,10 @@ private:
 	static void StopEffect(TWeakObjectPtr<UNiagaraComponent>& Effect);
 	void StopSound(TWeakObjectPtr<UAudioComponent>& Sound) const;
 	void OnStageEntered();
-	void UpdateBlinkFlame();
-	void StopBlinkFlame();
+	void SpawnSoulSmoke(const FknightCollapseEffect& Effect, const FVector& At);
+	void UpdateBlinkDeparture();
+	void UpdateBlinkArrival();
+	void ClearBlinkDeparture();
 	void SpawnBlinkTrail(const FVector& FromFeet, const FVector& ToFeet);
 	float SprayBreath(float Delta, float& SurfaceReach);
 	void PrepareBreathVolume();
@@ -178,15 +181,17 @@ private:
 		TWeakObjectPtr<UAudioComponent> Sound;
 		FVector Start = FVector::ZeroVector;
 		FVector Bend = FVector::ZeroVector;
+		FVector Turn = FVector::ZeroVector;
 		FVector End = FVector::ZeroVector;
 		FVector Position = FVector::ZeroVector;
 		FVector Velocity = FVector::ZeroVector;
 		float Age = 0.f;
 		float Formation = 0.f;
 		/** 플레이어에서 멈춤 지점 쪽 방향. 멈춤 지점은 플레이어를 따라 움직인다. */
-		FVector HoldDirection = FVector::UpVector;
+		FVector HoldOffset = FVector::UpVector;
 		/** 돌진을 시작한 위치. */
 		FVector RushFrom = FVector::ZeroVector;
+		FVector RushTarget = FVector::ZeroVector;
 		int32 Number = 0;
 		int32 MarkerId = 0;
 	};
@@ -321,7 +326,6 @@ private:
 	struct FSpike
 	{
 		TWeakObjectPtr<UStaticMeshComponent> Mesh;
-		float Age = 0.f;
 		FVector Base = FVector::ZeroVector;
 		FVector Axis = FVector::UpVector;
 		/** 앞선을 따라 도는 축. 무너질 때 이 축으로 안쪽(지나온 쪽)으로 넘어간다. */
@@ -330,9 +334,7 @@ private:
 		FVector LocalCenter = FVector::ZeroVector;
 		float Scale = 1.f;
 		float Height = 100.f;
-		float Hold = .15f;
-		/** 링 중심에서 이 바위 방향과, 솟은 반지름. 바위는 앞선을 따라 밀려 나간다. */
-		FVector Direction = FVector::ForwardVector;
+		/** 이 지점에 파도가 도착해야 암반이 들린다. */
 		float SpawnRadius = 0.f;
 	};
 	struct FSpikeRing
@@ -344,13 +346,31 @@ private:
 		float SpawnedRadius = 0.f;
 		bool bHit = false;
 		TArray<FSpike> Spikes;
-		/** 앞선을 그리는 낮은 빛 고리(절차 메시). */
+		/** 인접한 두 반경에서 측정한 지면 높이. 암반 사이의 지층도 바닥을 따른다. */
+		TArray<float> InnerFloor;
+		TArray<float> OuterFloor;
+		int32 FloorBand = INDEX_NONE;
+		int32 BedRow = INDEX_NONE;
 		TWeakObjectPtr<UProceduralMeshComponent> Wall;
 	};
 	void UpdateShockWall(FSpikeRing& Ring) const;
 	void StartSpikeRing(float Speed);
 	void UpdateSpikeRings(float Delta);
 	void ClearSpikeRings();
+	void StartCoverDebris(const APawn& Hero);
+	void UpdateCoverDebris(float Delta);
+	struct FGroundDebris
+	{
+		TWeakObjectPtr<USplineMeshComponent> Gravel;
+		TWeakObjectPtr<USplineMeshComponent> Dust;
+		void SetTravel(float Travel) const;
+		void Clear();
+	};
+	void PlaceGroundDebris(FGroundDebris& Debris, const FVector& Start, const FVector& End, float Flight, FVector2D Scale) const;
+	TWeakObjectPtr<APawn> PendingRoll;
+	TWeakObjectPtr<AknightMonsterCrystal> CoverDebrisTarget;
+	FGroundDebris CoverDebris;
+	float CoverDebrisAge = 0.f;
 	void EnsureCover(int32 MinimumPillars);
 	TArray<FSpikeRing> SpikeRings;
 	/** 파도 바위 조각 메시(흑관 엄폐 바위를 부순 조각). 무작위로 고른다. */
@@ -399,9 +419,6 @@ private:
 	float StormLevel = 0.f;
 	float StormApplied = -1.f;
 	float WindYaw = 0.f;
-	/** 어두운 화면에서도 파도 바위가 읽히도록 덧씌우는 보라 테두리 빛 */
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> RockWaveGlow;
 	UStaticMeshComponent* AcquireRock(UStaticMesh* Mesh);
 	void ReleaseRock(UStaticMeshComponent* Rock);
 	void SpawnLoose(const FknightCollapseEffect& Effect, const FVector& At, float Scale) const;
@@ -448,16 +465,19 @@ private:
 	/** 붕괴: 쓰러진 몸을 덮는 결정 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	TSoftObjectPtr<UMaterialInterface> CrystallizeOverlay;
+	/** 왼쪽 어깨 비늘의 파단면. upperarm_L 기준으로 제작한 얕은 결정층. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> ShoulderCrystalMesh;
 	/** 결정 가시 고리의 가시 재질 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	TSoftObjectPtr<UMaterialInterface> SpikeMaterial;
-	/** 바위 파도 앞선의 빛 고리 재질(정점 색 = 색·투명도, V = 높이) */
+	/** 융기한 지층 표면. 정점 색은 노출된 틈의 발광색이다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	TSoftObjectPtr<UMaterialInterface> ShockWallMaterial;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
-	FLinearColor ShockLeadColor = FLinearColor(.9f, .4f, 1.5f);
+	FLinearColor ShockLeadColor = FLinearColor(.98f, .40f, .095f);
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
-	FLinearColor ShockTrailColor = FLinearColor(.35f, .12f, .6f);
+	FLinearColor ShockTrailColor = FLinearColor(.26f, .09f, .025f);
 	/** 1차 과부하 내려찍기: 바닥 균열과 충격파 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect SlamGroundEffect;
@@ -469,6 +489,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInterface> PreviousOverlay;
 	bool bOverlaySet = false;
+	TWeakObjectPtr<USkeletalMeshComponent> OverlayMesh;
+	TWeakObjectPtr<UStaticMeshComponent> ShoulderCrystal;
+	void CrystallizeFallenBody();
 	void SetBodyOverlay(UMaterialInterface* Overlay);
 	void RestoreBodyOverlay();
 	/** At에서 Strength로 흔든다. 플레이어가 Radius 밖이면 1/4까지 약해진다. */
@@ -484,6 +507,7 @@ private:
 	TObjectPtr<USoundMix> SilenceMix;
 	bool bSilenced = false;
 	TWeakObjectPtr<UAudioComponent> ChargeAudio;
+	TWeakObjectPtr<UAudioComponent> SweepFireAudio;
 	void BeginBlast();
 	void StartOverloadGround();
 	void UpdateOverloadGround(float ChargeAge);
@@ -564,7 +588,13 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	TSoftObjectPtr<UMaterialInterface> FirstSweepFlameMaterial;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
-	TSoftObjectPtr<UStaticMesh> BlinkFlameMesh;
+	TSoftObjectPtr<UMaterialInterface> BlinkMistMaterial;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> BlinkSoulMesh;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UMaterialInterface> BlinkSoulMaterial;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UStaticMesh> CrystalLanceMesh;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect BreathSprayRageEffect;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
@@ -608,6 +638,8 @@ private:
 	FknightCollapseEffect SpearEffect;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect SpearImpactEffect;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftClassPtr<UCameraShakeBase> SpearGroundShake;
 	/** 패링으로 튕겨 낸 순간 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect SpearReflectEffect;
@@ -661,6 +693,8 @@ private:
 	TSoftObjectPtr<USoundBase> BreathSound;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
 	TSoftObjectPtr<USoundBase> PillarCrackSound;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
+	TSoftObjectPtr<USoundBase> SweepRockImpactSound;
 	/** 순간이동 도착 포효. 어디로 왔는지 소리로 알린다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Sounds")
 	TSoftObjectPtr<USoundBase> BlinkRoarSound;
@@ -710,6 +744,7 @@ private:
 	FVector Layout = FVector::ZeroVector;
 	TWeakObjectPtr<APawn> TrackedBreathTarget;
 	float AimYaw = 0.f;
+	float HalfSweep = 0.f; // Signed half-angle; the sign selects the starting side.
 	float Age = 0.f;
 	double LastTime = 0.;
 	int32 BlinkRetries = 0;
@@ -721,7 +756,10 @@ private:
 	FTimerHandle EndingCleanupTimer;
 	TArray<TWeakObjectPtr<UAudioComponent>> Sounds;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> BlinkMarks;
-	TWeakObjectPtr<UStaticMeshComponent> BlinkFlame;
+	TWeakObjectPtr<UDecalComponent> BlinkMist;
+	TOptional<FVector> BlinkMeshScale;
+	TWeakObjectPtr<UStaticMeshComponent> BlinkSoul;
+	FVector BlinkSoulOrigin = FVector::ZeroVector;
 	struct FOverloadPillar
 	{
 		TWeakObjectPtr<AknightMonsterCrystal> Rock;
@@ -729,15 +767,12 @@ private:
 		TWeakObjectPtr<UDecalComponent> Wave;
 		TWeakObjectPtr<UMaterialInstanceDynamic> Ripple;
 		TWeakObjectPtr<UMaterialInstanceDynamic> Veins;
-		TWeakObjectPtr<USplineMeshComponent> Gravel;
-		TWeakObjectPtr<USplineMeshComponent> Dust;
-		TMap<int32, TStrongObjectPtr<UMaterialInterface>> WornSurfaces;
 		TStrongObjectPtr<UMaterialInterface> PreviousOverlay;
+		FGroundDebris Debris;
 		float ContactTime = 0.f;
 	};
 	TArray<FOverloadPillar> OverloadPillars;
 	TWeakObjectPtr<UStaticMeshComponent> OverloadConduit;
-	FVector BlinkCueOrigin = FVector::ZeroVector;
 	TWeakObjectPtr<UNiagaraComponent> Charge;
 	TWeakObjectPtr<UAudioComponent> Loop;
 	float SprayCountdown = 0.f;
