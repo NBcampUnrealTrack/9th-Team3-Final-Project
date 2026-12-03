@@ -476,9 +476,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bPlayChargeEffects"))
 	bool bChargeFxThemeAura = true;
 
-	/** ② 테마 몸 오라 크기 배율(팩 오라는 사람 크기 기준이라 거대 기계에 맞춘다). 바뀔 수 있는 값. */
+	/** ② 테마 몸 오라 크기 배율(팩 오라는 사람 크기 기준이라 거대 기계에 맞춘다). 한손·양손 모두 이 값. 1.5에서 살짝 키움(팀 피드백). 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxThemeAura", ClampMin=0.1))
-	float ChargeThemeAuraScale = 1.5f;
+	float ChargeThemeAuraScale = 1.7f;
 
 	/** ③ 해방 휘두르기 궤적과 첫 타격 이펙트를 스탠스 테마로. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bPlayChargeEffects"))
