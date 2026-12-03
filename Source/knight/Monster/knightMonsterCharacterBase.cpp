@@ -935,6 +935,37 @@ void AknightMonsterCharacterBase::PlayHitFlinch(const FVector& From, float Damag
 		bWeak ? TEXT(" weak") : TEXT(""), Damage, Strength, Sequence->GetPlayLength() / PlayRate);
 }
 
+void AknightMonsterCharacterBase::PlayScriptedHitFlinch(const FVector& From, float Strength, float VisualDuration)
+{
+	if (!MonsterDefinition || IsDead() || Strength <= 0.f)
+	{
+		return;
+	}
+	const FknightMonsterHitFlinch& Settings = MonsterDefinition->HitFlinch;
+	const EknightHitSide Side = GetHitSide(*this, From);
+	const UAnimSequence* const Sequence = Side == EknightHitSide::Front ? Settings.Front.Get()
+		: Side == EknightHitSide::Back ? Settings.Back.Get()
+		: Side == EknightHitSide::Left ? Settings.Left.Get() : Settings.Right.Get();
+	if (!Sequence)
+	{
+		return;
+	}
+	const float PlayRate = VisualDuration > 0.f ? Sequence->GetPlayLength() / VisualDuration : Settings.PlayRate;
+	const double Now = GetWorld()->GetTimeSeconds();
+	// 처형 움찔이 끝나기 전에 들어온 약한 평소 피격이 짧게 끊지 못하게 강공격 움찔처럼 끝 시각을 둔다.
+	LastHitFlinchTime = Now;
+	HeavyFlinchEndTime = Now + Sequence->GetPlayLength() / PlayRate;
+	HitFlinchState.Sequence = Sequence;
+	HitFlinchState.PreservedBone = NAME_None;
+	HitFlinchState.Strength = FMath::Clamp(Strength, 0.f, 1.f);
+	HitFlinchState.PlayRate = PlayRate;
+	HitFlinchState.BlendIn = Settings.BlendIn;
+	HitFlinchState.BlendOut = Settings.BlendOut;
+	++HitFlinchState.Count;
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: scripted hit flinch %s (%s, strength %.2f, %.2fs)."), *GetName(), *GetNameSafe(Sequence),
+		*StaticEnum<EknightHitSide>()->GetNameStringByValue(static_cast<int64>(Side)), HitFlinchState.Strength, Sequence->GetPlayLength() / PlayRate);
+}
+
 void AknightMonsterCharacterBase::HandleReactingChanged(const FGameplayTag Tag, int32 NewCount)
 {
 	if (NewCount > 0)

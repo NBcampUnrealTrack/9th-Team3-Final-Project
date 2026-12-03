@@ -30,6 +30,7 @@
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "Combat/knightAttackWarningSubsystem.h"
+#include "Combat/knightFinalUltimateExecutionComponent.h"
 #include "Engine/GameInstance.h"
 #include "knightAudioSubsystem.h"
 #include "Sound/SoundBase.h"
@@ -593,18 +594,36 @@ EknightUltimateInteraction AknightRaidGameMode::GetAvailableUltimateInteraction(
 	{
 		return EknightUltimateInteraction::None;
 	}
-	// 마지막 처형은 다른 보스와 같이 F. 잔열은 3회차 뒤 쓰러지지 않고 서서 헐떡이며(IsFinalExecutionStanding) 처형을 기다린다.
-	const bool bJanyeol = UltimateBossId == TEXT("Janyeol");
-	const bool bExecutionPose = Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown)
-		|| (bJanyeol && Boss->IsFinalExecutionStanding());
-	if ((UltimateBossId != TEXT("Janhyang") && UltimateBossId != TEXT("Heukgwan") && !bJanyeol)
-		|| !bUltimateDownReady || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::ExecutionReady || !bExecutionPose)
+	if (!IsUltimateExecutionOffered())
 		return EknightUltimateInteraction::None;
+	// 처형 자리(나이트 처형 프로필의 부위 앞 한 자리)가 있는 보스는 그 원 안에서만 F. 바닥 표시도 같은 자리에 뜬다.
+	FVector Spot = FVector::ZeroVector;
+	float SpotRadius = 0.f;
+	if (const auto* Execution = Player->FindComponentByClass<UknightFinalUltimateExecutionComponent>();
+		Execution && Execution->GetExecutionSpot(*Boss, *Player, Spot, SpotRadius))
+	{
+		const FVector ToSpot = Player->GetActorLocation() - Spot;
+		return ToSpot.SizeSquared2D() <= FMath::Square(SpotRadius) && FMath::Abs(ToSpot.Z) <= Player->GetSimpleCollisionHalfHeight() + 120.f
+			? EknightUltimateInteraction::Execution : EknightUltimateInteraction::None;
+	}
 	const double Reach = GetUltimateInteractionRadius(EknightUltimateInteraction::Execution);
 	const FVector Delta = Player->GetActorLocation() - Boss->GetActorLocation();
 	const double Height = Player->GetSimpleCollisionHalfHeight() + Boss->GetSimpleCollisionHalfHeight() + 120.f;
 	return Delta.SizeSquared2D() <= FMath::Square(Reach) && FMath::Abs(Delta.Z) <= Height
 		? EknightUltimateInteraction::Execution : EknightUltimateInteraction::None;
+}
+
+bool AknightRaidGameMode::IsUltimateExecutionOffered() const
+{
+	const auto* Boss = UltimateBoss.Get();
+	if (bUltimateInteractionPending || !IsCurrentUltimateBoss(Boss) || GetWorld()->IsPaused())
+		return false;
+	// 마지막 처형은 다른 보스와 같이 F. 잔열은 3회차 뒤 쓰러지지 않고 서서 헐떡이며(IsFinalExecutionStanding) 처형을 기다린다.
+	const bool bJanyeol = UltimateBossId == TEXT("Janyeol");
+	const bool bExecutionPose = Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown)
+		|| (bJanyeol && Boss->IsFinalExecutionStanding());
+	return (UltimateBossId == TEXT("Janhyang") || UltimateBossId == TEXT("Heukgwan") || bJanyeol)
+		&& bUltimateDownReady && Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::ExecutionReady && bExecutionPose;
 }
 
 float AknightRaidGameMode::GetUltimateInteractionRadius(EknightUltimateInteraction Interaction) const

@@ -103,6 +103,8 @@ public:
 	/** Same authoritative range and state query for the HUD and the Interact ability. */
 	UFUNCTION(BlueprintPure, Category="Knight|Raid|Final Ultimate")
 	EknightUltimateInteraction GetAvailableUltimateInteraction(APawn* Player) const;
+	/** 보스 쪽 조건만 본 처형 가능 여부(처형 대기 자세·단계). 거리는 보지 않아 처형 자리 바닥 표시에 쓴다. */
+	bool IsUltimateExecutionOffered() const;
 	AknightMonsterCharacterBase* GetUltimateBoss() const { return UltimateBoss.Get(); }
 	float GetUltimateInteractionRadius(EknightUltimateInteraction Interaction) const;
 

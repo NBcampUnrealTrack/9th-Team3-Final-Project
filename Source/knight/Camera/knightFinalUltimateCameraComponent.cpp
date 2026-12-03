@@ -672,6 +672,26 @@ namespace
 			return Style;
 		}
 		Style.bActive = true;
+		if (Name == TEXT("Exec_Janhyang_Cut1"))
+		{
+			// 잔향 처형 등장 컷: 수면에 스칠 듯 낮게, 나이트 등 뒤에서 쓰러진 잔향 머리와 폭풍 하늘을 올려다보며 시작한다.
+			// 컷 동안 바깥으로 돌아(오빗) 나이트 몸에 가려 있던 잔향 머리를 드러내고, 다가가면서(프로필 DriftIn) 화각을 넓혀(FovDelta)
+			// 나이트 크기는 거의 그대로 둔 채 뒤 배경만 멀어지는 돌리 줌으로 들어간다. 기울어진 화면(더치)은 첫 베기 무렵 바로 선다.
+			// 프로필 쪽 값(BP_Knight → FinalUltimateExecution → JanhyangExecution Cuts[0]): 시작 화각 42°, DriftIn 0.30, BlendIn 0(하드컷 진입).
+			// 수면보다 낮아지지는 않는다(ClampToSafeSpace 수면 하한 65cm).
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 440.f;
+			Style.HeroHeight = 85.f;
+			Style.HeroAimHeight = 160.f;
+			Style.HeroBossAimBias = 0.35f;
+			Style.HeroYawAbs = 24.f;
+			Style.OrbitDegrees = -18.f;
+			Style.RollStart = -7.f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 16.f;
+			Style.CraneHeight = 45.f;
+			return Style;
+		}
 		if (Name.EndsWith(TEXT("_Cut1")))
 		{
 			// 1타 선제 강베기: 나이트 전신과 보스 몸통 타격 지점이 한눈에 들어오는 3/4 히어로 구도.
