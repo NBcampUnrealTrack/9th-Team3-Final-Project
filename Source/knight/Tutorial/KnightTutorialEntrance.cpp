@@ -32,7 +32,7 @@ namespace
 	// Planted ankles travel backwards at ~45 cm/s in the authored in-place cycle.
 	constexpr float StrideSpeed = 45.f;
 	constexpr float CameraRise = .48f;
-	constexpr float ReturnBlend = .42f;
+	constexpr float FadeHalfDuration = .21f;
 	const FName LeftFoot(TEXT("ball_l")), RightFoot(TEXT("ball_r")), Head(TEXT("head"));
 
 	void Pose(USkeletalMeshComponent& Mesh, UAnimSequence* Clip, float Time, float Delta)
@@ -121,7 +121,7 @@ bool UKnightTutorialEntrance::Start(APlayerController& InPlayer, AknightMonsterC
 	Pose(*Mesh, Walk, 0.f, 0.f);
 	SmoothedHead = Mesh->GetSocketLocation(Head);
 	UpdateCamera(0.f);
-	InPlayer.SetViewTarget(Camera);
+	ViewHandoff = EViewHandoff::FadeOut;
 	UE_LOG(Logknight, Display, TEXT("Tutorial entrance started: player=%s trainer=%s walk=%.2fs"),
 		*InPlayer.GetPawn()->GetActorLocation().ToString(), *StartPosition.ToString(), GetWalkDuration());
 	return true;
@@ -132,6 +132,11 @@ void UKnightTutorialEntrance::TickComponent(float Dt, ELevelTick TickType, FActo
 	Super::TickComponent(Dt, TickType, TickFunction);
 	if (!bPlaying) return;
 	if (!Trainer.IsValid() || !Player.IsValid() || !IsValid(Camera)) { Finish(true); return; }
+	if (ViewHandoff != EViewHandoff::None)
+	{
+		TickViewHandoff(Dt);
+		return;
+	}
 
 	const float Previous = Elapsed;
 	Elapsed += Dt;
@@ -166,16 +171,46 @@ void UKnightTutorialEntrance::TickComponent(float Dt, ELevelTick TickType, FActo
 	}
 	if (Elapsed >= BlendStart)
 	{
-		// A positional blend from this chamber to the learner would pass through the tunnel walls.
-		const float Return = FMath::Clamp((Elapsed - BlendStart) / ReturnBlend, 0.f, 1.f);
 		bReturning = true;
-		if (Player->PlayerCameraManager) Player->PlayerCameraManager->SetManualCameraFade(
-			.60f * FMath::Sin(PI * Return), FLinearColor::Black, false);
-		if (Return >= .5f && Player->GetViewTarget() == Camera)
-			Player->SetViewTarget(OriginalView.IsValid() ? OriginalView.Get() : Player->GetPawn());
-		if (Return >= 1.f) Finish(true);
+		ViewHandoff = EViewHandoff::FadeOut;
+		TickViewHandoff(Elapsed - BlendStart);
 	}
 	else UpdateCamera(Dt);
+}
+
+void UKnightTutorialEntrance::TickViewHandoff(float Dt)
+{
+	// The chambers are separated by walls. Switch on a distinct, fully covered frame
+	// even when a hitch advances past an entire fade.
+	if (ViewHandoff == EViewHandoff::CoveredCut)
+	{
+		AActor* Target = bReturning ? OriginalView.Get() : Camera.Get();
+		Player->SetViewTarget(Target ? Target : Player->GetPawn());
+		ViewHandoff = EViewHandoff::FadeIn;
+		return;
+	}
+
+	const bool bFadingOut = ViewHandoff == EViewHandoff::FadeOut;
+	FadeElapsed += Dt;
+	const float Progress = FMath::SmoothStep(0.f, FadeHalfDuration, FadeElapsed);
+	auto* Manager = Player->PlayerCameraManager.Get();
+	if (Manager)
+	{
+		Manager->SetManualCameraFade(bFadingOut ? Progress : 1.f - Progress, FLinearColor::Black, false);
+		bOwnsCameraFade = true;
+	}
+	if (FadeElapsed < FadeHalfDuration) return;
+
+	FadeElapsed = 0.f;
+	if (bFadingOut)
+	{
+		ViewHandoff = EViewHandoff::CoveredCut;
+		return;
+	}
+	if (Manager) Manager->StopCameraFade();
+	bOwnsCameraFade = false;
+	ViewHandoff = EViewHandoff::None;
+	if (bReturning) Finish(true);
 }
 
 void UKnightTutorialEntrance::PlaySoundsInRange(UAnimSequenceBase& Track, float From, float To)
@@ -205,12 +240,11 @@ void UKnightTutorialEntrance::UpdateCamera(float Dt)
 	const float H = Trainer->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 2.f;
 	const FVector Side(-Direction.Y, Direction.X, 0);
 	const FVector HeadPosition = Mesh->GetSocketLocation(Head);
-	SmoothedHead = Dt > 0 ? FMath::VInterpTo(SmoothedHead, HeadPosition, Dt, 7.f) : HeadPosition;
+	SmoothedHead = FMath::Lerp(SmoothedHead, HeadPosition, 1.f - FMath::Exp(-7.f * Dt));
 	const FVector LowFocus(Feet.X, Feet.Y, FMath::Max(Ground.Z + H * .09f, Feet.Z));
 	const FVector HighFocus = SmoothedHead + FVector::UpVector * H * .05f;
 	const float RiseLinear = FMath::Clamp((Elapsed - GetWalkDuration()) / FMath::Max(CameraRise, 0.01f), 0.f, 1.f);
-	// 느리게 시작해 점점 빨라지며 툭 올라가는 가속감으로 시선을 들어 올린다.
-	const float Rise = FMath::Lerp(FMath::SmoothStep(0.f, 1.f, RiseLinear), FMath::InterpEaseIn(0.f, 1.f, RiseLinear, 2.2f), 0.55f);
+	const float Rise = FMath::SmoothStep(0.f, 1.f, RiseLinear);
 	const FVector Focus = FMath::Lerp(LowFocus, HighFocus, Rise);
 	const FVector LowEye = LowFocus + H * (.60f * Direction + .23f * Side + .025f * FVector::UpVector);
 	// Keep the lens below, and to one side of, the authored longitudinal ceiling pipe
@@ -247,7 +281,7 @@ void UKnightTutorialEntrance::Finish(bool bNotify)
 	}
 	if (Player.IsValid())
 	{
-		if (bReturning && Player->PlayerCameraManager) Player->PlayerCameraManager->StopCameraFade();
+		if (bOwnsCameraFade && Player->PlayerCameraManager) Player->PlayerCameraManager->StopCameraFade();
 		Player->SetViewTarget(OriginalView.IsValid() ? OriginalView.Get() : Player->GetPawn());
 		Player->SetIgnoreLookInput(false);
 		Player->SetIgnoreMoveInput(false);

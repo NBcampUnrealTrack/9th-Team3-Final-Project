@@ -32,6 +32,8 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
+	enum class EViewHandoff : uint8 { None, FadeOut, CoveredCut, FadeIn };
+	void TickViewHandoff(float DeltaSeconds);
 	void UpdateCamera(float DeltaSeconds);
 	void PlaySoundsInRange(UAnimSequenceBase& Track, float From, float To);
 	void Finish(bool bNotify);
@@ -49,6 +51,9 @@ private:
 	FVector StartPosition = FVector::ZeroVector;
 	FVector Direction = FVector::ForwardVector;
 	FVector SmoothedHead = FVector::ZeroVector;
+	EViewHandoff ViewHandoff = EViewHandoff::None;
+	bool bOwnsCameraFade = false;
+	float FadeElapsed = 0.f;
 	float Elapsed = 0.f;
 	bool bStarted = false;
 	bool bPlaying = false;

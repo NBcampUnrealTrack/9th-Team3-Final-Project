@@ -2,6 +2,9 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AbilitySystemComponent.h"
+#include "CineCameraActor.h"
+#include "CineCameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
@@ -105,6 +108,18 @@ bool FKnightEntranceHapticsTest::RunTest(const FString& Parameters)
 		ExpectRoar(Label + TEXT(" skipped before the roar"), E::Count);
 		auto* Interrupted = Start();
 		if (!Interrupted) return;
+		if (!Definition->Flight)
+		{
+			const ACineCameraActor* Shot = Cast<ACineCameraActor>(PC->GetViewTarget());
+			if (!TestNotNull(Label + TEXT(" uses the opening Cine Camera"), Shot)) return;
+			const UCineCameraComponent* Lens = Shot->GetCineCameraComponent();
+			const float FirstFrame = Lens->GetHorizontalFieldOfView();
+			TestTrue(Label + TEXT(" starts inside the authored opening lens range"),
+				FMath::Abs(FirstFrame - Definition->FieldOfView) <= 5.05f);
+			Interrupted->Tick(.10f);
+			TestTrue(Label + TEXT(" holds its opening composition without a snap zoom"),
+				FMath::Abs(Lens->GetHorizontalFieldOfView() - FirstFrame) < 5.f);
+		}
 		Interrupted->Stop(false);
 		Interrupted->Tick(60.f);
 		ExpectRoar(Label + TEXT(" stopped before the roar"), E::Count);
@@ -127,6 +142,7 @@ bool FKnightEntranceHapticsTest::RunTest(const FString& Parameters)
 
 	AknightMonsterCharacterBase* Trainer = SpawnBoss(TEXT("Minotaur"));
 	if (!TestNotNull(TEXT("Tutorial trainer"), Trainer)) return false;
+	if (!TestNotNull(TEXT("Tutorial player camera manager"), PC->PlayerCameraManager.Get())) return false;
 	if (!Trainer->HasActorBegunPlay()) Trainer->DispatchBeginPlay();
 	auto* Practice = Trainer->FindComponentByClass<UknightTutorialMonsterComponent>();
 	if (!TestNotNull(TEXT("Tutorial practice component"), Practice)) return false;
@@ -139,19 +155,35 @@ bool FKnightEntranceHapticsTest::RunTest(const FString& Parameters)
 	};
 	auto* Aborted = StartTutorial();
 	if (!TestNotNull(TEXT("Abortable tutorial entrance"), Aborted)) return false;
+	static_cast<UActorComponent*>(Aborted)->TickComponent(.1f, LEVELTICK_All, nullptr);
 	Aborted->Abort();
+	TestFalse(TEXT("Aborting clears the entrance fade"), PC->PlayerCameraManager->bEnableFading);
 	static_cast<UActorComponent*>(Aborted)->TickComponent(60.f, LEVELTICK_All, nullptr);
 	ExpectRoar(TEXT("Tutorial aborted before the roar"), E::Count);
 
 	auto* Entrance = StartTutorial();
 	if (!TestNotNull(TEXT("Tutorial entrance"), Entrance)) return false;
 	UActorComponent* Track = Entrance;
+	AActor* OriginalView = PC->GetViewTarget();
+	auto Advance = [&](float Dt) { Track->TickComponent(Dt, LEVELTICK_All, nullptr); };
+	auto IsCovered = [&]() { return PC->PlayerCameraManager->bEnableFading && PC->PlayerCameraManager->FadeAmount == 1.f; };
+	Advance(1.f);
+	TestTrue(TEXT("Entry covers the gameplay view even on a long frame"), IsCovered() && PC->GetViewTarget() == OriginalView);
+	Advance(1.f);
+	TestTrue(TEXT("Entry cuts to the feet under full black"), IsCovered() && PC->GetViewTarget()->ActorHasTag(TEXT("Tutorial.MinotaurCamera")));
+	Advance(1.f);
+	TestFalse(TEXT("Walk starts with a clear camera"), PC->PlayerCameraManager->bEnableFading);
 	Track->TickComponent(Entrance->GetWalkDuration(), LEVELTICK_All, nullptr);
 	ExpectRoar(TEXT("Tutorial walk"), E::Count);
 	Track->TickComponent(.5f, LEVELTICK_All, nullptr);
 	ExpectRoar(TEXT("Tutorial roar onset"), E::MinotaurRoar);
 	Track->TickComponent(.1f, LEVELTICK_All, nullptr);
 	Track->TickComponent(10.f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("Return covers the cinematic view before cutting"), IsCovered() && PC->GetViewTarget()->ActorHasTag(TEXT("Tutorial.MinotaurCamera")));
+	Advance(1.f);
+	TestTrue(TEXT("Return cuts to the player under full black"), IsCovered() && PC->GetViewTarget() == OriginalView);
+	Advance(1.f);
+	TestFalse(TEXT("Combat starts with a clear camera"), PC->PlayerCameraManager->bEnableFading);
 	TestFalse(TEXT("Tutorial cinematic completed"), Entrance->IsPlaying());
 	ExpectRoar(TEXT("Tutorial roar tail and exit"), E::Count);
 	TestFalse(TEXT("Same visit cannot replay the entrance"), Entrance->Start(*PC, *Trainer));

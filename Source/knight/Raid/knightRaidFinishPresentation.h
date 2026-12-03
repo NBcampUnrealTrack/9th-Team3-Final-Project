@@ -76,6 +76,7 @@ private:
 
 	/** 지금 단계에 들어온 뒤의 실제 시간. */
 	float StageTime = 0.f;
+	double LastPresentationTick = 0.0;
 	bool bHitStop = false;
 	bool bInputIgnored = false;
 	bool bSoundPushed = false;
