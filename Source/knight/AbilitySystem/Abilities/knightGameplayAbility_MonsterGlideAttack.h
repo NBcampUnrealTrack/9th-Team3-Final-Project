@@ -63,7 +63,7 @@ struct FknightMonsterGlideStrike
  *
  * bDarkenView면 포효부터 착지까지 플레이어 시야를 어둠으로 덮고, 첫 찌르기는 어둠이 덮인 뒤 DarknessHoldTime이 지나야 시작한다.
  * 그리고 찌르기 SilhouetteLeadTime 전부터 찌르는 순간까지 몸 윤곽선만 보인다.
- *   등 뒤로 돌기: BehindDistance > 0이면 CircleStartTime부터 첫 찌르기까지 타깃 둘레를 돌아 카메라 반대쪽(등 뒤)으로 간다.
+ *   등 뒤로 돌기: BehindDistance > 0이면 CircleStartTime부터 첫 찌르기까지 타깃 둘레를 돌아 암전 시작 때 고정한 카메라 반대 방위로 간다.
  *                 그동안 CircleFlapSound를 되풀이해 소리로 위치를 짐작하게 한다.
  *   추격: 찌르는 동안 StabTime - HomingLockTime까지 HomingTurnRate로 타깃 쪽으로 방향을 꺾고, HomingMaxSpeed가 있으면 속도도 다시 맞춘다.
  *         타깃이 움직이던 방향으로 고정 시간만큼 앞을 겨눈다. 그 뒤로는 고정이라 그 순간 구르거나 패링해야 피한다.
@@ -245,7 +245,7 @@ protected:
 	TObjectPtr<USoundBase> CircleFlapSound;
 
 	/**
-	 * CircleFlapSound에만 쓰는 감쇠. 비우면 소리 에셋의 감쇠를 쓴다.
+	 * 암습 중 날갯짓, 박쥐 울음, 패링 예고가 함께 쓰는 공간 감쇠.
 	 * 몬스터 공통 감쇠는 30m 안에서 음량이 같고 좌우로만 갈려 어둠 속에서 거리·앞뒤를 알 수 없었다.
 	 * 가까울수록 커지고 HRTF(입체 음향)로 앞뒤가 들리는 감쇠를 넣는다(ATT_Janhyang_DarkFlap).
 	 */
@@ -255,24 +255,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView", ClampMin=0.05, Units="s"))
 	float CircleFlapInterval = 0.5f;
 
-	/** 등 뒤로 돌아오는 후속 찌르기가 조준을 고정할 때 몸통에서 한 번 재생한다. */
+	/** 암습 각 타격의 첫 판정 직전 몸통에서 한 번 재생한다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView"))
 	TObjectPtr<USoundBase> RearApproachSound;
 
-	/**
-	 * 어둠이 덮여 있는 동안 타깃 둘레 아무 곳에서나 되풀이해 트는 초음파 소리. 여러 개가 겹쳐 사방에서 들리므로 소리만으로는
-	 * 몬스터 위치를 알 수 없다(위치 단서는 CircleFlapSound). 비우면 틀지 않는다.
-	 */
+	/** Spatial bat calls follow the attacking monster during darkness. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView"))
 	TObjectPtr<USoundBase> DarkEchoSound;
 
 	/** 다음 초음파까지의 간격. 매번 이 범위에서 무작위로 고른다. 소리 길이보다 짧으면 겹친다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView"))
 	FFloatInterval DarkEchoInterval = FFloatInterval(0.4f, 0.9f);
-
-	/** 초음파를 틀 위치: 타깃에서 아무 방향으로 이 거리(cm) 범위. */
-	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView"))
-	FFloatInterval DarkEchoDistance = FFloatInterval(800.f, 2000.f);
 
 	/** 초음파마다 무작위로 고르는 피치 범위. 같은 소리가 겹쳐도 하나로 뭉쳐 들리지 않게 한다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView"))
@@ -314,6 +307,8 @@ private:
 	void StartRise();
 	void UpdateStrikeLandingCue(ACharacter& Character, const AActor* Target, float DeltaTime);
 	/** Index번째 찌르기. Strikes가 비어 있으면 StrikeMontage 등 단일 값으로 만든다. */
+	float GetLatestAimStart(const FknightMonsterGlideStrike& Strike) const;
+	void TryPlayParryCue(AknightMonsterCharacterBase& Monster, float SecondsUntilHit);
 	FknightMonsterGlideStrike GetStrike(int32 Index) const;
 	/** 다음 찌르기를 등 뒤에서 하려고 어둠 속을 돌고 있어야 하면 true. */
 	bool ShouldCircleForNextStrike() const;
@@ -323,11 +318,11 @@ private:
 	void SetCollapsed(bool bOn);
 	void SetSilhouette(bool bOn);
 	/** 어둠 속 몬스터 몸에 Strength만큼 검붉은 빛무리를 띄운다. */
-	void SetWarning(float Strength, float RearApproachStrength = 0.f);
+	void SetWarning(float Strength);
 	void SetGettingUp(bool bOn);
 	void UpdateCircle(AknightMonsterCharacterBase& Monster, const AActor& Target, float HoldTime);
 	/** 어둠이 덮인 동안 DarkEchoInterval마다 타깃 둘레 아무 곳에 초음파를 하나 튼다. */
-	void UpdateDarkEcho(const AActor& Target);
+	void UpdateDarkEcho(AknightMonsterCharacterBase& Monster);
 	FVector GetBehindLocation(const AknightMonsterCharacterBase& Monster, const AActor& Target) const;
 	void StartGlideForce(const FVector& Velocity, float Duration);
 	void SetGlideVelocity(const FVector& Velocity);
@@ -346,6 +341,7 @@ private:
 	int32 StrikeIndex = 0;
 	FknightMonsterGlideStrike CurrentStrike;
 	bool bRearApproachSoundPlayed = false;
+	TWeakObjectPtr<class UAudioComponent> ParryCueAudio;
 	bool bLandingCueLocked = false;
 	/** 시작 거리가 짧아 찌르기 전 접근 속도의 하한을 풀어 둔 상태. */
 	bool bShortApproach = false;
@@ -357,6 +353,8 @@ private:
 	uint16 GlideForceID = 0;
 	FVector GlideDirection = FVector::ForwardVector;
 	float GlideSpeed = 0.f;
+	TWeakObjectPtr<const AActor> RearBearingTarget;
+	FVector RearBearing = FVector::BackwardVector;
 	float CircleFlapTime = 0.f;
 	/** 돌기 시작할 때 켠 빛무리가 켜진 뒤 지난 시간. 0보다 작으면 꺼져 있다. */
 	float MoveFlashElapsed = -1.f;

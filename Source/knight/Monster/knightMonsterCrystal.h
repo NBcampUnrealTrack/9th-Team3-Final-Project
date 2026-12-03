@@ -665,6 +665,7 @@ public:
 	void SetCollapseAbsorbed(bool bAbsorbed);
 	bool LaunchCollapsePillar(const FVector& Aim, const FknightThrownRockImpact& Settings);
 	void AdvanceCollapsePillar(float FlightAlpha);
+	void ShowCollapseSweepImpact();
 	void BlockCollapseSweep();
 	void LightCollapsePillar();
 	UFUNCTION(BlueprintPure, Category="Knight|Crystal")

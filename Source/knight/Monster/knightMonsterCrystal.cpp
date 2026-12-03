@@ -2511,17 +2511,28 @@ void AknightMonsterCrystal::AdvanceCollapsePillar(float FlightAlpha)
 	}
 }
 
+void AknightMonsterCrystal::ShowCollapseSweepImpact()
+{
+	if (CollapseBlocksLeft <= 0 || !IsCover()) return;
+	// The visible contact precedes consumption of the block at the end of the sweep.
+	Drain = CollapseBlocksLeft == 1 ? 1.f : .5f;
+	for (UMaterialInstanceDynamic* Instance : Materials)
+	{
+		Instance->SetVectorParameterValue(TEXT("CrackColor"), FLinearColor(.34f, .012f, .006f));
+		Instance->SetVectorParameterValue(TEXT("DrainColor"), FLinearColor(.85f, .026f, .009f));
+		Instance->SetScalarParameterValue(TEXT("DrainIntensity"), 1.25f);
+		Instance->SetScalarParameterValue(TEXT("PulseMin"), .33f);
+		Instance->SetScalarParameterValue(TEXT("PulseMax"), .46f);
+	}
+	UpdateMaterial();
+}
+
 void AknightMonsterCrystal::BlockCollapseSweep()
 {
 	if (CollapseBlocksLeft <= 0 || !IsCover()) return;
 	if (--CollapseBlocksLeft == 0)
 	{
 		Crumble();
-	}
-	else
-	{
-		SetDrain(.5f);
-		UpdateMaterial();
 	}
 }
 

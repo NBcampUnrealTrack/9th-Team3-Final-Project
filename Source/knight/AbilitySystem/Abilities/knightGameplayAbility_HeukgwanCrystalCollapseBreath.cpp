@@ -55,8 +55,14 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::PrepareFlameSprayer()
 		EAttachLocation::KeepRelativeOffset, true, false, ENCPoolMethod::None);
 	if (!Sprayer) return;
 	Sprayer->SetUsingAbsoluteRotation(true);
-	// A thicker flame for the finale; the arena is larger than the normal breath's range.
-	Sprayer->SetVariableFloat(TEXT("_Size"), 16.f);
+	// Gameplay supplies a moving fire loop and a single rock impact, including on the return pass.
+	Sprayer->SetVariableBool(TEXT("AudioON"), false);
+	if (SweepNumber > 1)
+	{
+		Sprayer->SetVariableFloat(TEXT("_SpreadAngleScale"), .6f);
+		Sprayer->SetVariableBool(TEXT("NoBlockVFX"), true); // The ability places the splash on the struck face.
+	}
+	Sprayer->SetVariableFloat(TEXT("_Size"), SweepNumber == 1 ? 16.f : 12.f);
 	Sprayer->SetWorldRotation(Boss->GetActorRotation());
 	FlameSprayer = Sprayer;
 }
@@ -75,7 +81,10 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateFlameSprayer(const FV
 	static const FName BlockNormalName(TEXT("BlockNormal"));
 	// The pack's flame travels a fixed 38 m; stretch it to the wall (or the pillar) so it crosses the whole arena.
 	static const FName DistanceName(TEXT("Distance"));
-	Sprayer->SetVariableFloat(DistanceName, FMath::Clamp(float(FVector::Dist(From, CoverContact)) + 300.f, 3800.f, 9000.f));
+	const float Length = FVector::Dist(From, Aim);
+	Sprayer->SetVariableFloat(DistanceName, SweepNumber == 1 && !CoverRock
+		? FMath::Clamp(float(FVector::Dist(From, CoverContact)) + 300.f, 3800.f, 9000.f)
+		: FMath::Clamp(Length, 1.f, 9000.f));
 	const bool bBlocked = CoverRock != nullptr;
 	Sprayer->SetVariableBool(IsBlockName, bBlocked);
 	if (bBlocked)
