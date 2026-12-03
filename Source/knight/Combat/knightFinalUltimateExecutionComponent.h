@@ -6,9 +6,13 @@
 //   2. 처형: 프로필(잔열·잔향·흑관·기본)의 MotionSteps·Impacts·Cuts를 시간표대로 재생한다.
 //   3. 처형 여운: 시간표가 끝나면 게임 모드에 알려 보스를 쓰러뜨리고, 컷을 끊지 않고 여운 컷(Finale)으로 이어
 //      쓰러지는 보스를 나이트 등 뒤에서 보여 준다. 여운 컷이 끝나면 쓰러진 보스를 바라보는 플레이어 카메라로 블렌드한다.
+//   처형 자리: 프로필에 ExecutionSpotBone이 있으면 처형 대기 동안 그 부위 앞 한 자리에 바닥 표시를 띄우고, 그 원 안에서만
+//      F를 받는다(게임 모드 GetAvailableUltimateInteraction이 GetExecutionSpot을 본다). 처형은 그 자리에서 바로 시작해
+//      컷이 바뀌어도 순간이동이 거의 없다. 비우면 보스 주변 어디서든 F를 받고 가장 가까운 몸통에 붙는다.
 // 조절(BP_Knight → FinalUltimateExecution): 보스별 프로필의 Finale(FinaleSeconds·FinaleShot·FinaleSlowMotion*),
-//   노심 찌르기 CoreStab* 값. 여운 컷 구도 스타일은 knightFinalUltimateCameraComponent.cpp ResolveCinematicCutStyle의 "_Finale".
-// 확인: 출력 로그 LogknightCombat의 "final ultimate execution" 줄(finale 포함), LogknightCamera의 "Exec_*_Finale" 컷.
+//   처형 자리(ExecutionSpotBone·ExecutionSpotRadius), 노심 찌르기 CoreStab* 값.
+//   여운 컷 구도 스타일은 knightFinalUltimateCameraComponent.cpp ResolveCinematicCutStyle의 "_Finale".
+// 확인: 출력 로그 LogknightCombat의 "final ultimate execution" 줄("execution spot"·finale 포함), LogknightCamera의 "Exec_*_Finale" 컷.
 
 #pragma once
 
@@ -129,6 +133,18 @@ struct FknightFinalExecutionProfile
 {
 	GENERATED_BODY()
 
+	/**
+	 * 처형 자리 기준 부위(본 이름). 보스 중심에서 이 부위 쪽 바깥, 부위 표면 앞 한 자리에서만 F를 받고 그 자리에서 처형한다.
+	 * 그 자리가 몸에 막히거나 뒤쪽(처형 컷 카메라 자리)이 벽에 막히면 부위 둘레로 30°씩(최대 120°) 돌려 트인 쪽을 고른다.
+	 * 본에 피직스 바디가 없으면 가장 가까운 부모 본의 바디 표면을 쓴다. 비우면 보스 주변 어디서든 F를 받는다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Execution|Spot")
+	FName ExecutionSpotBone;
+
+	/** 처형 자리 반경. 이 원 안에 서야 F 안내가 뜨고 처형할 수 있다. */
+	UPROPERTY(EditAnywhere, Category="Execution|Spot", meta=(ClampMin=40, Units="cm"))
+	float ExecutionSpotRadius = 140.f;
+
 	/** 전체 처형 컷씬 길이. 끝나고 조작을 복원한 뒤 게임 모드에 요청 ID를 전달한다. */
 	UPROPERTY(EditAnywhere, Category="Execution", meta=(ClampMin=0.3, Units="s"))
 	float Duration = 2.4f;
@@ -208,6 +224,20 @@ struct FknightFinalExecutionProfile
 	float FinaleSlowMotionSeconds = 0.5f;
 };
 
+/** 처형 자리 계산 결과(코드 전용). */
+struct FknightExecutionSpot
+{
+	/** 칠 부위의 표면 점. */
+	FVector Contact = FVector::ZeroVector;
+	/** 부위에서 나이트 쪽으로 향하는 수평 방향. */
+	FVector Outward = FVector::ForwardVector;
+	/** 바닥 표시·F 판정 중심(나이트 캡슐 중심 높이). 보스 캡슐·몸과 겹쳐 걸어 들어갈 수 없으면 바깥으로 밀려 있다. */
+	FVector Marker = FVector::ZeroVector;
+	FName Bone;
+	/** F 판정 반경. 0이면 이 보스에는 처형 자리가 없다. */
+	float Radius = 0.f;
+};
+
 UCLASS(ClassGroup=(Knight), meta=(BlueprintSpawnableComponent))
 class KNIGHT_API UknightFinalUltimateExecutionComponent : public UActorComponent
 {
@@ -220,6 +250,9 @@ public:
 
 	bool IsSequenceActive() const { return SequenceMode != EknightUltimateInteraction::None; }
 	bool IsRangeMarkerVisible() const { return bRangeMarkerVisible; }
+
+	/** 이 보스의 처형 자리(바닥 표시·F 판정 중심과 반경). 프로필에 처형 자리가 없거나 설 바닥을 못 찾으면 false. */
+	bool GetExecutionSpot(const AknightMonsterCharacterBase& Monster, const APawn& Player, FVector& OutLocation, float& OutRadius) const;
 
 protected:
 	virtual void BeginPlay() override;
@@ -358,6 +391,10 @@ private:
 	void EnsureWeaponInHand(APawn& Player) const;
 	UAnimMontage* SelectStanceMontage(const APawn& Player, UAnimMontage* Montage2H, UAnimMontage* Montage1H) const;
 	void AlignPlayerToStrikeSurface(AknightMonsterCharacterBase& Monster, APawn& Player, bool bCoreStab);
+	bool ResolveExecutionSpot(const AknightMonsterCharacterBase& Monster, const APawn& Player, FknightExecutionSpot& OutSpot) const;
+	/** 부위 표면에서 바깥으로 StandOff만큼 떨어진, 벽을 넘지 않는 바닥 위 나이트 위치. 바닥을 못 찾으면 bOutGrounded가 false. */
+	FVector ResolveGroundedStand(const AknightMonsterCharacterBase& Monster, const APawn& Player, const FVector& Contact,
+		const FVector& OutwardDir, float StandOff, float ReferenceZ, bool* bOutGrounded = nullptr) const;
 	void UpdateExecutionWarpTarget(APawn& Player, const FVector& TargetLocation, const FRotator& TargetRotation) const;
 	void ClearExecutionWarpTarget(APawn* Player) const;
 	void SpawnImpactFX(const AknightMonsterCharacterBase& Monster, const APawn& Player, UNiagaraSystem* Effect, float Scale,
@@ -392,6 +429,11 @@ private:
 	FVector StrikeSurfacePoint = FVector::ZeroVector;
 	FVector StrikeStandLocation = FVector::ZeroVector;
 	bool bHasStrikeSurface = false;
+
+	/** 처형 자리는 처형 대기 중인 보스·자세(한손·양손)마다 한 번 계산해 두어 바닥 표시와 실제 처형 위치가 같게 한다. */
+	mutable FknightExecutionSpot CachedExecutionSpot;
+	mutable TWeakObjectPtr<const AknightMonsterCharacterBase> CachedExecutionSpotBoss;
+	mutable bool bCachedExecutionSpotTwoHanded = false;
 
 	FTimerHandle ImpactTimer;
 	FTimerHandle SequenceTimer;

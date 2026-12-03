@@ -107,6 +107,8 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	ExecutionShot = MakeDefaultShot(-55.f, 1.9f, 0.2f, 0.f, 54.f, 0.35f, 0.22f, 0.4f, true, 0.4f, 0.1f);
 
 	// 잔열 3회차 처형 3막 5컷: 2연속 강베기(Heavy_2 → Heavy_3) → 초근접 과열 기합(Charge_Loop) → 공중 도약 노심 강하(LeapStrike) → 크레인 아웃 와이드.
+	// 처형 자리: 세 보스 모두 머리 앞. 서서 헐떡이는 잔열은 정면, 쓰러진 잔향·흑관은 머리가 놓인 쪽 바깥이 된다.
+	JanyeolExecution.ExecutionSpotBone = TEXT("head");
 	JanyeolExecution.Duration = 3.95f;
 	JanyeolExecution.ImpactDelay = 2.83f;
 	JanyeolExecution.MontagePlayRate = 0.82f;
@@ -142,6 +144,7 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	JanyeolExecution.FinaleSlowMotionSeconds = 0.5f;
 
 	// 잔향 처형 3막 5컷: 수면 2연속 강베기(Heavy_2 → Heavy_3) → 초근접 호흡 차지(Charge_Loop) → 최후 공명 발도 일섬(Charge_Release) → 수면 하이 와이드.
+	JanhyangExecution.ExecutionSpotBone = TEXT("head");
 	JanhyangExecution.Duration = 3.95f;
 	JanhyangExecution.ImpactDelay = 2.98f;
 	JanhyangExecution.MontagePlayRate = 0.76f;
@@ -177,6 +180,7 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	JanhyangExecution.FinaleSlowMotionSeconds = 0.5f;
 
 	// 흑관 처형 3막 5컷: 외갑 강타 1타(Heavy_2) → 초근접 과부하 기합(Charge_Loop) → 최후 대지 분쇄 스매시(HeavySmash) → 붕괴 전신 와이드.
+	HeukgwanExecution.ExecutionSpotBone = TEXT("head");
 	HeukgwanExecution.Duration = 3.70f;
 	HeukgwanExecution.ImpactDelay = 2.45f;
 	HeukgwanExecution.MontagePlayRate = 0.72f;
@@ -285,21 +289,30 @@ void UknightFinalUltimateExecutionComponent::UpdateRangeMarker(APawn* Player)
 	auto* World = GetWorld();
 	const auto* Raid = World->GetAuthGameMode<AknightRaidGameMode>();
 	const auto* Monster = Raid ? Raid->GetUltimateBoss() : nullptr;
-	const auto Kind = Monster ? Raid->GetAvailableUltimateInteraction(Player) : EknightUltimateInteraction::None;
+	auto Kind = Monster ? Raid->GetAvailableUltimateInteraction(Player) : EknightUltimateInteraction::None;
+	// 처형 자리가 있는 보스는 자리 밖에 있어도 처형 대기 동안 그 자리를 바닥에 보여 준다(F는 그 원 안에서만).
+	FVector SpotLocation = FVector::ZeroVector;
+	float SpotRadius = 0.f;
+	const bool bSpot = Monster && Raid->IsUltimateExecutionOffered() && GetExecutionSpot(*Monster, *Player, SpotLocation, SpotRadius);
+	if (bSpot)
+	{
+		Kind = EknightUltimateInteraction::Execution;
+	}
 	if (Kind == EknightUltimateInteraction::None)
 	{
 		HideRangeMarker();
 		return;
 	}
 
-	const FVector Center = Monster->GetActorLocation() - FVector::UpVector * Monster->GetSimpleCollisionHalfHeight();
+	const FVector Center = bSpot ? SpotLocation - FVector::UpVector * Player->GetSimpleCollisionHalfHeight()
+		: Monster->GetActorLocation() - FVector::UpVector * Monster->GetSimpleCollisionHalfHeight();
 	const bool bNewMarker = Kind != MarkerKind;
 	if (!bNewMarker && Center.Equals(MarkerCenter, 8.)) return;
 	if (bNewMarker) HideRangeMarker();
 	MarkerCenter = Center;
 	MarkerKind = Kind;
 	bRangeMarkerVisible = true;
-	const float Radius = Raid->GetUltimateInteractionRadius(Kind);
+	const float Radius = bSpot ? SpotRadius : Raid->GetUltimateInteractionRadius(Kind);
 	FCollisionQueryParams GroundQuery(SCENE_QUERY_STAT(KnightUltimateMarker), false, Monster);
 	GroundQuery.AddIgnoredActor(Player);
 	const FCollisionObjectQueryParams GroundObjects(ECC_WorldStatic);
@@ -947,16 +960,39 @@ UAnimMontage* UknightFinalUltimateExecutionComponent::SelectStanceMontage(const 
 	return Montage2H ? Montage2H : Montage1H;
 }
 
+namespace
+{
+	/** 한손·양손 칼 리치에 맞춘 부위 표면과 나이트 사이 거리(허공을 치거나 몸속으로 파고들지 않는 밀착 타격 거리). */
+	float ExecutionContactStandOff(bool bTwoHanded)
+	{
+		return bTwoHanded ? 135.f : 110.f;
+	}
+
+	/** 처형 자리 뒤쪽에 비어 있어야 할 카메라 공간(cm). 처형 컷 카메라가 나이트에서 3~6m 떨어져 선다. */
+	constexpr float ExecutionSpotCameraRoom = 600.f;
+}
+
 void UknightFinalUltimateExecutionComponent::AlignPlayerToStrikeSurface(AknightMonsterCharacterBase& Monster, APawn& Player, bool bCoreStab)
 {
-	UWorld* const World = GetWorld();
 	const FVector PlayerLoc = Player.GetActorLocation();
 	FVector ContactPoint = Monster.GetActorLocation();
+	FVector OutwardDir = FVector::ZeroVector;
 	bool bFoundReachableBody = false;
 
+	// 처형 자리가 있는 보스는 그 자리(부위 앞)에서 그대로 시작한다. F는 그 자리 안에서만 받으므로 옮기는 거리는 반경 안팎이다.
+	FknightExecutionSpot Spot;
+	const bool bUseSpot = !bCoreStab && ResolveExecutionSpot(Monster, Player, Spot);
+	if (bUseSpot)
+	{
+		ContactPoint = Spot.Contact;
+		OutwardDir = Spot.Outward;
+		bFoundReachableBody = true;
+	}
+
 	// 보스 스켈레탈 메시의 실제 피직스 바디 중 날개·꼬리·발가락 대신 몸통·가슴·척추·목·머리 핵심 부위 표면을 최우선으로 찾는다.
-	FName ChosenBoneName = NAME_None;
-	if (const USkeletalMeshComponent* const BossMesh = Monster.GetMesh())
+	FName ChosenBoneName = bUseSpot ? Spot.Bone : NAME_None;
+	const USkeletalMeshComponent* const BossMesh = bUseSpot ? nullptr : Monster.GetMesh();
+	if (BossMesh)
 	{
 		auto ClassifyStrikeBone = [](FName BoneName) -> int32
 		{
@@ -1042,7 +1078,10 @@ void UknightFinalUltimateExecutionComponent::AlignPlayerToStrikeSurface(AknightM
 		}
 	}
 
-	FVector OutwardDir = (PlayerLoc - ContactPoint).GetSafeNormal2D();
+	if (OutwardDir.IsNearlyZero())
+	{
+		OutwardDir = (PlayerLoc - ContactPoint).GetSafeNormal2D();
+	}
 	if (OutwardDir.IsNearlyZero())
 	{
 		OutwardDir = (PlayerLoc - Monster.GetActorLocation()).GetSafeNormal2D();
@@ -1058,47 +1097,12 @@ void UknightFinalUltimateExecutionComponent::AlignPlayerToStrikeSurface(AknightM
 
 	// 한손·양손 칼 리치에 맞춰 허공을 치거나 몸속으로 파고들지 않는 밀착 타격 거리를 잡는다.
 	const bool bTwoHanded = IsPlayerTwoHanded(Player);
-	const float ContactStandOff = bTwoHanded ? 135.f : 110.f;
+	const float ContactStandOff = ExecutionContactStandOff(bTwoHanded);
 	const float InitialStandOff = bCoreStab ? (ContactStandOff + 90.f) : ContactStandOff;
 
-	auto ResolveGroundedStand = [&](float DesiredStandOff) -> FVector
-	{
-		FVector StandXY = FVector(ContactPoint.X, ContactPoint.Y, PlayerLoc.Z) + OutwardDir * DesiredStandOff;
-		if (World)
-		{
-			FCollisionQueryParams WallParams(SCENE_QUERY_STAT(KnightExecutionStandWall), false, &Monster);
-			WallParams.AddIgnoredActor(&Player);
-			const FVector StartTrace(ContactPoint.X, ContactPoint.Y, PlayerLoc.Z + 60.f);
-			const FVector EndTrace(StandXY.X, StandXY.Y, PlayerLoc.Z + 60.f);
-			FHitResult WallHit;
-			if (World->SweepSingleByObjectType(WallHit, StartTrace, EndTrace, FQuat::Identity,
-				FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(36.f), WallParams)
-				&& !WallHit.bStartPenetrating)
-			{
-				StandXY.X = WallHit.Location.X;
-				StandXY.Y = WallHit.Location.Y;
-			}
-
-			FHitResult GroundHit;
-			if (World->LineTraceSingleByObjectType(GroundHit, StandXY + FVector(0.f, 0.f, 220.f),
-				StandXY - FVector(0.f, 0.f, 500.f), FCollisionObjectQueryParams(ECC_WorldStatic), WallParams))
-			{
-				float HalfHeight = Player.GetSimpleCollisionHalfHeight();
-				if (const ACharacter* const Char = Cast<ACharacter>(&Player))
-				{
-					if (const UCapsuleComponent* const Capsule = Char->GetCapsuleComponent())
-					{
-						HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
-					}
-				}
-				StandXY.Z = GroundHit.ImpactPoint.Z + HalfHeight + 2.f;
-			}
-		}
-		return StandXY;
-	};
-
-	const FVector InitialStand = ResolveGroundedStand(InitialStandOff);
-	const FVector WarpStand = bCoreStab ? ResolveGroundedStand(ContactStandOff) : InitialStand;
+	const FVector InitialStand = ResolveGroundedStand(Monster, Player, ContactPoint, OutwardDir, InitialStandOff, PlayerLoc.Z);
+	const FVector WarpStand = bCoreStab ? ResolveGroundedStand(Monster, Player, ContactPoint, OutwardDir, ContactStandOff, PlayerLoc.Z)
+		: InitialStand;
 	const FRotator FacingRot(0.f, (-OutwardDir).Rotation().Yaw, 0.f);
 
 	Player.SetActorLocationAndRotation(InitialStand, FacingRot, false, nullptr, ETeleportType::TeleportPhysics);
@@ -1107,9 +1111,250 @@ void UknightFinalUltimateExecutionComponent::AlignPlayerToStrikeSurface(AknightM
 	bHasStrikeSurface = true;
 	UpdateExecutionWarpTarget(Player, StrikeStandLocation, FacingRot);
 
-	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: aligned %s (%s) %.0fcm -> %.0fcm from %s surface (bone=%s)"),
+	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: aligned %s (%s) %.0fcm -> %.0fcm from %s surface (bone=%s%s, moved %.0fcm)"),
 		*Player.GetName(), bTwoHanded ? TEXT("2H") : TEXT("1H"), FVector::Dist2D(PlayerLoc, ContactPoint),
-		FVector::Dist2D(InitialStand, ContactPoint), *Monster.GetName(), *ChosenBoneName.ToString());
+		FVector::Dist2D(InitialStand, ContactPoint), *Monster.GetName(), *ChosenBoneName.ToString(),
+		bUseSpot ? TEXT(", execution spot") : TEXT(""), FVector::Dist2D(PlayerLoc, InitialStand));
+}
+
+FVector UknightFinalUltimateExecutionComponent::ResolveGroundedStand(const AknightMonsterCharacterBase& Monster, const APawn& Player,
+	const FVector& Contact, const FVector& OutwardDir, float StandOff, float ReferenceZ, bool* bOutGrounded) const
+{
+	if (bOutGrounded)
+	{
+		*bOutGrounded = false;
+	}
+	FVector StandXY = FVector(Contact.X, Contact.Y, ReferenceZ) + OutwardDir * StandOff;
+	UWorld* const World = GetWorld();
+	if (!World)
+	{
+		return StandXY;
+	}
+	FCollisionQueryParams WallParams(SCENE_QUERY_STAT(KnightExecutionStandWall), false, &Monster);
+	WallParams.AddIgnoredActor(&Player);
+	const FVector StartTrace(Contact.X, Contact.Y, ReferenceZ + 60.f);
+	const FVector EndTrace(StandXY.X, StandXY.Y, ReferenceZ + 60.f);
+	FHitResult WallHit;
+	if (World->SweepSingleByObjectType(WallHit, StartTrace, EndTrace, FQuat::Identity,
+		FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(36.f), WallParams)
+		&& !WallHit.bStartPenetrating)
+	{
+		StandXY.X = WallHit.Location.X;
+		StandXY.Y = WallHit.Location.Y;
+	}
+
+	FHitResult GroundHit;
+	if (World->LineTraceSingleByObjectType(GroundHit, StandXY + FVector(0.f, 0.f, 220.f),
+		StandXY - FVector(0.f, 0.f, 500.f), FCollisionObjectQueryParams(ECC_WorldStatic), WallParams))
+	{
+		float HalfHeight = Player.GetSimpleCollisionHalfHeight();
+		if (const ACharacter* const Char = Cast<ACharacter>(&Player))
+		{
+			if (const UCapsuleComponent* const Capsule = Char->GetCapsuleComponent())
+			{
+				HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+			}
+		}
+		StandXY.Z = GroundHit.ImpactPoint.Z + HalfHeight + 2.f;
+		if (bOutGrounded)
+		{
+			*bOutGrounded = true;
+		}
+	}
+	return StandXY;
+}
+
+bool UknightFinalUltimateExecutionComponent::GetExecutionSpot(const AknightMonsterCharacterBase& Monster, const APawn& Player,
+	FVector& OutLocation, float& OutRadius) const
+{
+	FknightExecutionSpot Spot;
+	if (!ResolveExecutionSpot(Monster, Player, Spot))
+	{
+		return false;
+	}
+	OutLocation = Spot.Marker;
+	OutRadius = Spot.Radius;
+	return true;
+}
+
+bool UknightFinalUltimateExecutionComponent::ResolveExecutionSpot(const AknightMonsterCharacterBase& Monster, const APawn& Player,
+	FknightExecutionSpot& OutSpot) const
+{
+	// 처형 대기 자세가 잡힌 뒤(게임 모드가 처형을 연 때)와 처형 중에만 자리를 붙잡아 둔다.
+	// 쓰러지는 도중처럼 자세가 바뀌는 동안 계산한 자리는 남기지 않는다.
+	const EknightFinalUltimatePhase Phase = Monster.GetFinalUltimatePhase();
+	const AknightRaidGameMode* const Raid = GetWorld() ? GetWorld()->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
+	const bool bHoldPose = Phase == EknightFinalUltimatePhase::Executing
+		|| (Phase == EknightFinalUltimatePhase::ExecutionReady && Raid && Raid->IsUltimateExecutionOffered());
+	const bool bTwoHanded = IsPlayerTwoHanded(Player);
+	if (bHoldPose && CachedExecutionSpotBoss.Get() == &Monster && bCachedExecutionSpotTwoHanded == bTwoHanded)
+	{
+		OutSpot = CachedExecutionSpot;
+		return OutSpot.Radius > 0.f;
+	}
+
+	FknightExecutionSpot Spot;
+	float SpotAngle = 0.f;
+	float SpotCameraRoom = 0.f;
+	FName ProfileName = NAME_None;
+	const FknightFinalExecutionProfile& Profile = SelectExecutionProfile(Monster, ProfileName);
+	const USkeletalMeshComponent* const Mesh = Monster.GetMesh();
+	if (!Profile.ExecutionSpotBone.IsNone() && Mesh && Mesh->GetBoneIndex(Profile.ExecutionSpotBone) != INDEX_NONE)
+	{
+		// 기준 방향: 보스 중심에서 부위 쪽 바깥. 서 있는 잔열은 정면, 쓰러진 보스는 머리가 놓인 쪽이 된다.
+		const FVector BossCenter = Monster.GetActorLocation();
+		const FVector BoneLoc = Mesh->GetBoneLocation(Profile.ExecutionSpotBone);
+		FVector BaseOutward = (BoneLoc - BossCenter).GetSafeNormal2D();
+		if (BaseOutward.IsNearlyZero())
+		{
+			BaseOutward = Monster.GetActorForwardVector().GetSafeNormal2D();
+		}
+
+		// 부위 표면은 그 본(바디가 없으면 가장 가까운 부모 본)의 피직스 바디에서 잰다.
+		FName BodyBone = Profile.ExecutionSpotBone;
+		const FBodyInstance* Body = nullptr;
+		while (!BodyBone.IsNone() && (Body = Mesh->GetBodyInstance(BodyBone)) == nullptr)
+		{
+			BodyBone = Mesh->GetParentBone(BodyBone);
+		}
+
+		float HalfHeight = Player.GetSimpleCollisionHalfHeight();
+		float PlayerRadius = Player.GetSimpleCollisionRadius();
+		if (const ACharacter* const Char = Cast<ACharacter>(&Player))
+		{
+			if (const UCapsuleComponent* const Capsule = Char->GetCapsuleComponent())
+			{
+				HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+				PlayerRadius = Capsule->GetScaledCapsuleRadius();
+			}
+		}
+		const float ReferenceZ = BossCenter.Z - Monster.GetSimpleCollisionHalfHeight() + HalfHeight;
+		const float StandOff = ExecutionContactStandOff(bTwoHanded);
+		const float BossRadius = Monster.GetCapsuleComponent() ? Monster.GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.f;
+
+		// 보스 캡슐이나 다른 부위와 겹쳐 걸어 들어갈 수 없는 자리인지.
+		const auto IsBlocked = [&](const FVector& At)
+		{
+			if (FVector::Dist2D(At, BossCenter) < BossRadius + PlayerRadius)
+			{
+				return true;
+			}
+			for (const FBodyInstance* const Other : Mesh->Bodies)
+			{
+				if (!Other || !Other->IsValidBodyInstance())
+				{
+					continue;
+				}
+				for (const float Offset : { 30.f - HalfHeight, 0.f, HalfHeight - 30.f })
+				{
+					FVector Unused = FVector::ZeroVector;
+					const float Distance = Other->GetDistanceToBody(At + FVector(0.f, 0.f, Offset), Unused);
+					if (Distance >= 0.f && Distance < PlayerRadius)
+					{
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+
+		// 처형 컷 카메라는 나이트 뒤 바깥쪽(±40°)에 수 m 떨어져 선다. 그 공간이 벽·절벽에 막히면 컷이 바위·하늘만 담는다.
+		UWorld* const World = GetWorld();
+		FCollisionQueryParams CameraParams(SCENE_QUERY_STAT(KnightExecutionSpotCamera), false, &Monster);
+		CameraParams.AddIgnoredActor(&Player);
+		const auto CameraRoom = [&](const FVector& Stand, const FVector& Outward)
+		{
+			float Room = ExecutionSpotCameraRoom;
+			if (!World)
+			{
+				return Room;
+			}
+			const FVector Start = Stand + FVector(0.f, 0.f, 60.f);
+			for (const float Yaw : { 0.f, -40.f, 40.f })
+			{
+				FHitResult Hit;
+				if (World->SweepSingleByObjectType(Hit, Start, Start + Outward.RotateAngleAxis(Yaw, FVector::UpVector) * ExecutionSpotCameraRoom,
+					FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(40.f), CameraParams))
+				{
+					Room = FMath::Min(Room, Hit.bStartPenetrating ? 0.f : Hit.Distance);
+				}
+			}
+			return Room;
+		};
+
+		// 기준 방향부터 좌우로 30°씩 돌려 보며 설 바닥이 있고 몸에 막히지 않는 자리 중, 기준에 가깝고 카메라 자리가 트인 쪽을 고른다.
+		float BestPenalty = MAX_FLT;
+		for (const float Angle : { 0.f, 30.f, -30.f, 60.f, -60.f, 90.f, -90.f, 120.f, -120.f })
+		{
+			const FVector Outward = BaseOutward.RotateAngleAxis(Angle, FVector::UpVector);
+			FVector Contact = BoneLoc;
+			FVector Closest = FVector::ZeroVector;
+			if (Body && Body->IsValidBodyInstance() && Body->GetDistanceToBody(BoneLoc + Outward * 600.f, Closest) >= 0.f)
+			{
+				Contact = Closest;
+			}
+			bool bGrounded = false;
+			const FVector Stand = ResolveGroundedStand(Monster, Player, Contact, Outward, StandOff, ReferenceZ, &bGrounded);
+			if (!bGrounded)
+			{
+				continue;
+			}
+			// 바닥 표시·F 판정 자리는 몸에 막히면 조금씩 바깥으로 민다(실제 처형 위치는 Stand 그대로).
+			FVector Marker = Stand;
+			int32 Pushes = 0;
+			bool bFree = !IsBlocked(Marker);
+			for (int32 Push = 1; Push <= 8 && !bFree; ++Push)
+			{
+				bool bPushedGrounded = false;
+				const FVector Pushed = ResolveGroundedStand(Monster, Player, Contact, Outward, StandOff + 25.f * Push, ReferenceZ, &bPushedGrounded);
+				if (!bPushedGrounded)
+				{
+					break;
+				}
+				Marker = Pushed;
+				Pushes = Push;
+				bFree = !IsBlocked(Marker);
+			}
+			if (!bFree)
+			{
+				continue;
+			}
+			const float Room = CameraRoom(Stand, Outward);
+			const float Penalty = FMath::Abs(Angle) + Pushes * 8.f
+				+ (Room < ExecutionSpotCameraRoom ? 200.f + (ExecutionSpotCameraRoom - Room) : 0.f);
+			if (Penalty < BestPenalty)
+			{
+				BestPenalty = Penalty;
+				Spot.Contact = Contact;
+				Spot.Outward = Outward;
+				Spot.Marker = Marker;
+				Spot.Bone = BodyBone.IsNone() ? Profile.ExecutionSpotBone : BodyBone;
+				Spot.Radius = Profile.ExecutionSpotRadius;
+				SpotAngle = Angle;
+				SpotCameraRoom = Room;
+			}
+		}
+	}
+
+	if (bHoldPose)
+	{
+		CachedExecutionSpot = Spot;
+		CachedExecutionSpotBoss = &Monster;
+		bCachedExecutionSpotTwoHanded = bTwoHanded;
+		if (Spot.Radius > 0.f)
+		{
+			UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: execution spot for %s [%s] bone=%s, side %+.0fdeg, camera room %.0fcm, %.0fcm from boss center, marker %.0fcm from surface, radius %.0fcm"),
+				*Monster.GetName(), *ProfileName.ToString(), *Spot.Bone.ToString(), SpotAngle, SpotCameraRoom,
+				FVector::Dist2D(Spot.Marker, Monster.GetActorLocation()), FVector::Dist2D(Spot.Marker, Spot.Contact), Spot.Radius);
+		}
+		else if (!Profile.ExecutionSpotBone.IsNone())
+		{
+			UE_LOG(LogknightCombat, Warning, TEXT("final ultimate execution: no execution spot for %s [%s] (bone %s missing or no floor), F is accepted anywhere around the boss"),
+				*Monster.GetName(), *ProfileName.ToString(), *Profile.ExecutionSpotBone.ToString());
+		}
+	}
+	OutSpot = Spot;
+	return Spot.Radius > 0.f;
 }
 
 void UknightFinalUltimateExecutionComponent::UpdateExecutionWarpTarget(APawn& Player, const FVector& TargetLocation,

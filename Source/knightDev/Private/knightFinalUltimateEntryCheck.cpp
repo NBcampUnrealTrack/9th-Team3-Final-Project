@@ -330,12 +330,26 @@ struct FFinalUltimateEntryCheck
 			Player->SetActorLocation(Boss.GetActorLocation() + FVector(Offset, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
 		};
 		const double InRangeDistance = PromptKind == EknightUltimateInteraction::CoreStab ? Mode.GetUltimateInteractionRadius(PromptKind) * .8 : 180.;
+		// 처형 자리가 있는 보스는 그 자리 위가 범위 안이다. 처형 자리 바닥 표시는 자리 밖에서도 남는다.
+		FVector ExecutionSpot = FVector::ZeroVector;
+		float ExecutionSpotRadius = 0.f;
+		const bool bExecutionSpot = PromptKind == EknightUltimateInteraction::Execution && Presentation
+			&& Presentation->GetExecutionSpot(Boss, *Player, ExecutionSpot, ExecutionSpotRadius);
+		const auto MoveInRange = [&]()
+		{
+			if (bExecutionSpot)
+			{
+				Player->SetActorLocation(ExecutionSpot, false, nullptr, ETeleportType::TeleportPhysics);
+				return;
+			}
+			Move(InRangeDistance);
+		};
 		switch (InputStep)
 		{
 		case 0:
 			RequestsBefore = InteractionProbe->Requests;
 			if (bRebind && !Check(RemapKeyboard(*Input, Action), TEXT("existing user-settings path remaps the interact key"))) return false;
-			Move(InRangeDistance);
+			MoveInRange();
 			SelectPromptDevice(bPad);
 			break;
 		case 1:
@@ -358,9 +372,11 @@ struct FFinalUltimateEntryCheck
 		case 3:
 			SendKey(*PC, InteractionKey, IE_Released);
 			Check(Prompt && Prompt->GetDisplayedInteraction() == EknightUltimateInteraction::None
-				&& Presentation && !Presentation->IsRangeMarkerVisible()
-				&& InteractionProbe->Requests == RequestsBefore, TEXT("leaving range hides the HUD and floor marker and a real press cannot approve"));
-			Move(InRangeDistance);
+				&& Presentation && Presentation->IsRangeMarkerVisible() == bExecutionSpot
+				&& InteractionProbe->Requests == RequestsBefore, bExecutionSpot
+				? TEXT("leaving the execution spot hides the HUD, keeps the spot marker and a real press cannot approve")
+				: TEXT("leaving range hides the HUD and floor marker and a real press cannot approve"));
+			MoveInRange();
 			break;
 		case 4:
 			if (FailureRoute == TEXT("TimeUp") && World->GetGameState<AknightRaidGameState>()->GetRemainingRaidTime() > 1.3f)
@@ -704,7 +720,15 @@ struct FFinalUltimateEntryCheck
 			{
 				if (Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::ExecutionReady) return true;
 				APawn* Player = World->GetFirstPlayerController()->GetPawn();
-				Player->SetActorLocation(Boss->GetActorLocation() + FVector(180, 0, 0), false, nullptr, ETeleportType::TeleportPhysics);
+				// 처형 자리가 있으면 그 자리 위로(자리는 다운 자세가 잡혀 처형이 열린 뒤에 정해진다).
+				FVector Stand = Boss->GetActorLocation() + FVector(180, 0, 0);
+				float SpotRadius = 0.f;
+				if (const auto* Execution = Player->FindComponentByClass<UknightFinalUltimateExecutionComponent>();
+					Execution && Mode->IsUltimateExecutionOffered())
+				{
+					Execution->GetExecutionSpot(*Boss, *Player, Stand, SpotRadius);
+				}
+				Player->SetActorLocation(Stand, false, nullptr, ETeleportType::TeleportPhysics);
 				if (Mode->GetAvailableUltimateInteraction(Player) != EknightUltimateInteraction::Execution) return true;
 				Check(Mode->GetUltimateRound() == 1, TEXT("the actual pattern completes, reaches the real down loop and opens execution"));
 			}

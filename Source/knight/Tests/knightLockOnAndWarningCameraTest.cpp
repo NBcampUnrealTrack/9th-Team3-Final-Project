@@ -14,6 +14,7 @@
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Misc/App.h"
 #include "Misc/ScopeExit.h"
@@ -33,6 +34,12 @@ bool FKnightGroggyAndWarningCameraTest::RunTest(const FString& Parameters)
 	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
 	ON_SCOPE_EXIT
 	{
+		// BeginPlay된 액터는 월드를 내리기 전에 EndPlay를 받아야 한다. 생략하면 다음 GC가 컴포넌트를 파괴하면서 EndPlay를 부르고,
+		// 같은 GC에서 이미 파괴 중인 MID(MID_M_PP_GroggyPull)에 파라미터를 써서 에디터가 치명 오류로 종료된다.
+		for (FActorIterator It(World); It; ++It)
+		{
+			It->RouteEndPlay(EEndPlayReason::Quit);
+		}
 		GEngine->DestroyWorldContext(World);
 		World->DestroyWorld(false);
 	};
@@ -162,6 +169,11 @@ bool FKnightLockOnCameraStabilityTest::RunTest(const FString& Parameters)
 	GEngine->CreateNewWorldContext(EWorldType::Game).SetCurrentWorld(World);
 	ON_SCOPE_EXIT
 	{
+		// 위 테스트와 같은 이유로 EndPlay를 먼저 보낸 뒤 월드를 내린다.
+		for (FActorIterator It(World); It; ++It)
+		{
+			It->RouteEndPlay(EEndPlayReason::Quit);
+		}
 		GEngine->DestroyWorldContext(World);
 		World->DestroyWorld(false);
 	};
