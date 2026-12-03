@@ -54,7 +54,7 @@ AknightCharacter::AknightCharacter(const FObjectInitializer& ObjectInitializer)
 {
 	// 수리 키트 획득 몸 이펙트·소리 기본값(금빛 고리·빛·알갱이, 기운이 차오르는 소리). 블루프린트에서 바꿀 수 있다.
 	RepairKitGainEffect = FSoftObjectPath(TEXT("/Game/Knight/Abilities/Cues/NS_Knight_RepairKitGain.NS_Knight_RepairKitGain"));
-	RepairKitGainSound = FSoftObjectPath(TEXT("/Game/External/__AoeVFX/_GenericSource/SFX/sfx_SpiritUp_Cue.sfx_SpiritUp_Cue"));
+	RepairKitGainSound = FSoftObjectPath(TEXT("/Game/Knight/Character/Knights/Audio/Final/System/SFX_Knight_RepairKit_Gain.SFX_Knight_RepairKit_Gain"));
 
 	// 충돌 캡슐 크기
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);

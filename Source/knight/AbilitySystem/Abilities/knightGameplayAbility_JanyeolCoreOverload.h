@@ -533,7 +533,7 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Waves", meta=(ClampMin=0, ClampMax=2))
 	float WaveSoundVolume = 1.f;
 	/**
-	 * 파동 전조: 파동이 나가기 WaveWarnTime초 전부터 숨 들이켜는 소리(WaveWarnSound, 끝부분 WaveWarnTime초만)·약한 화면 흔들림(WaveWarnShake, 세기 WaveWarnShakeScale)·
+	 * 파동 전조: 파동이 나가기 WaveWarnTime초 전부터 노심 박동 소리(WaveWarnSound, 기본 S_Janyeol_Core_Heartbeat 0.585초, WaveWarnTime보다 길면 끝부분만)·약한 화면 흔들림(WaveWarnShake, 세기 WaveWarnShakeScale)·
 	 * 노심 충전(CoreChargeIntensity)과 함께, 마지막 WaveWarnPulseTime초 동안 화염지대 용암 금이 잔열 발밑으로 달아오르며 빨려 든다(용암 재질 PulseRadius).
 	 * 띠 시작 거리 = 화염지대 반지름 x WaveWarnPulseStartRatio(최소 WaveWarnRingRadius cm, 화염지대보다 멀지 않게), 띠 폭 = WaveWarnPulseWidth + 반지름 x WaveWarnPulseWidthPerRadius,
 	 * 밝기 배수 WaveWarnPulseGain. 노심에는 모으기 불티(CoreGlowEffect)를 WaveWarnChargeScale배로 하나 더 띄운다. 바뀔 수 있는 값.
