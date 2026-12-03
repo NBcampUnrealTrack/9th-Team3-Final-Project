@@ -238,10 +238,13 @@ protected:
 	TObjectPtr<UAnimMontage> OneHandedDashMontageRight;
 
 	/**
-	 * (2026-10-15 사용자 결정) 방향키를 누르고 있을 때만 퀵스텝이 나간다. 끄면 예전처럼 입력 없이 누르면 뒤로(백스텝) 나간다.
+	 * 켜면 방향키를 누르고 있을 때만 구르기가 나간다(입력 없이 누르면 아무것도 안 함, 튜토리얼 구르기 단계만 예외).
+	 * 끄면(기본) 방향키 없이 누를 때 바라보는 방향의 뒤로 구른다. 몸은 돌리지 않고 뒤 구르기 몽타주(DashMontageBack 등)를 쓴다.
+	 *   락온 중이면 먼저 대상을 보게 돌린 뒤 대상 반대쪽(뒤)으로 구른다.
+	 * 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Dash")
-	bool bRequireMoveInput = true;
+	bool bRequireMoveInput = false;
 
 	/** 락온이 아니면 시작할 때 나이트를 대시 방향으로 돌려서 정면 자세와 맞춘다. */
 	UPROPERTY(EditDefaultsOnly, Category="Dash|Directional")
