@@ -2,6 +2,8 @@
 
 #include "Cheats/KnightCheatOverlayWidget.h"
 #include "knightCharacter.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "knightPlayerController.h"
 #include "Menu/KnightMenuPlayerController.h"
 #include "Menu/UI/KnightMenuWidgetBase.h"
@@ -254,6 +256,29 @@ bool UKnightCheatSubsystem::ExecuteCommand(const FString& Command, FText& OutFee
 		const bool bStarted = Raid->CheatStartHardUltimate(*QuestId, OutFeedback);
 		if (bStarted) OutFeedback = LOCTEXT("UltimateStarted", "어려움 최후 궁극기를 시작합니다.");
 		return bStarted;
+	}
+	// repairkit: 수리 키트 하나를 실제 지급처럼(개수 +1, 획득 이펙트·소리) 준다. 이미 가득이면 개수는 그대로 두고 이펙트·소리만 낸다(연출 확인용).
+	if (Normalized == TEXT("repairkit"))
+	{
+		const APlayerController* const PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+		AknightCharacter* const Knight = PC ? Cast<AknightCharacter>(PC->GetPawn()) : nullptr;
+		UAbilitySystemComponent* const ASC = Knight ? Knight->GetAbilitySystemComponent() : nullptr;
+		if (!ASC || !ASC->HasAttributeSetForAttribute(UknightAttributeSet::GetRepairKitCountAttribute()))
+		{
+			OutFeedback = LOCTEXT("RepairKitNoKnight", "조종 중인 기체가 없습니다.");
+			return false;
+		}
+		const float Count = ASC->GetNumericAttribute(UknightAttributeSet::GetRepairKitCountAttribute());
+		const float Max = ASC->GetNumericAttribute(UknightAttributeSet::GetMaxRepairKitCountAttribute());
+		if (Count < Max)
+		{
+			ASC->SetNumericAttributeBase(UknightAttributeSet::GetRepairKitCountAttribute(), Count + 1.f);
+		}
+		Knight->PlayRepairKitGainEffect();
+		OutFeedback = Count < Max
+			? FText::Format(LOCTEXT("RepairKitGranted", "수리 키트 +1 ({0} / {1})"), FText::AsNumber(Count + 1.f), FText::AsNumber(Max))
+			: FText::Format(LOCTEXT("RepairKitFull", "이미 가득입니다({0}). 획득 이펙트·소리만 냅니다."), FText::AsNumber(Max));
+		return true;
 	}
 	if (Normalized != TEXT("show me the money") && Normalized != TEXT("power overwhelming"))
 	{

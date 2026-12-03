@@ -25,6 +25,7 @@
 #include "Monster/knightMonsterHoverComponent.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavigationSystem.h"
+#include "Raid/knightRaidGameMode.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEmitterHandle.h"
 #include "NiagaraFunctionLibrary.h"
@@ -1112,12 +1113,15 @@ void UknightGameplayAbility_JanhyangResonance::StartFinaleMusic()
 {
 	UWorld* const World = GetWorld();
 	MusicStartedAt = World ? World->GetAudioTimeSeconds() : 0.;
+	MusicDrift = 0.f;
+	bMusicDriftKnown = false;
 	if (!World || World->GetNetMode() == NM_DedicatedServer) return;
+	// In a live Hard raid the game mode owns BGM. Keep the same beat clock for the rings and screams in silence.
+	const auto* Raid = World->GetAuthGameMode<AknightRaidGameMode>();
+	if (Raid && Raid->GetUltimateBoss() == Boss.Get()) return;
 	UknightAudioSubsystem* const Audio = World->GetGameInstance() ? World->GetGameInstance()->GetSubsystem<UknightAudioSubsystem>() : nullptr;
 	USoundBase* const Music = FinaleMusic.LoadSynchronous();
 	// The fight's music crossfades into the Enrage piece's last section, so its climax and the end of the pattern meet.
-	MusicDrift = 0.f;
-	bMusicDriftKnown = false;
 	if (Audio && Music)
 	{
 		Audio->PlayMusic(Music, FinaleMusicFade, 0.f, FinaleMusicStart);

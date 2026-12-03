@@ -338,7 +338,6 @@ UknightGameplayAbility_JanyeolCoreOverload::UknightGameplayAbility_JanyeolCoreOv
 
 	// 불 뿜는 자리: 새로 넓어진 띠에 0 → 4 → 6개, 닿으면 브레스 화상.
 	VentCountByRound = { 0, 7, 10 };
-	VentBurnEffect = UknightGameplayEffect_Burn::StaticClass();
 	VentWarnEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_GroundFireWarning.NS_Janyeol_GroundFireWarning"));
 	VentCrackMesh = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Meshes/SM_Janyeol_VentCrack.SM_Janyeol_VentCrack"));
 	VentCrackMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_VentCrack.M_Janyeol_VentCrack"));
@@ -366,11 +365,12 @@ UknightGameplayAbility_JanyeolCoreOverload::UknightGameplayAbility_JanyeolCoreOv
 	DomeMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_CoreDome.M_Janyeol_CoreDome"));
 
 	CoreGlowEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_BreathCharge.NS_Janyeol_BreathCharge"));
-	CorePulseSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_GroundFire_Beat.S_Janyeol_GroundFire_Beat"));
 	CoreBurstEffect = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Systems/NS_Janyeol_GroundFireEruption.NS_Janyeol_GroundFireEruption"));
 	CoreScreamSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_Down_Howl.S_Janyeol_Down_Howl"));
 	ShockwaveSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_Slam_Heavy_01.S_Janyeol_Slam_Heavy_01"));
 	ShockwaveShake = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Shared/Effects/CS_Monster_GroundImpact.CS_Monster_GroundImpact_C"));
+	WaveWarnShake = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Shared/Effects/CS_Monster_GroundImpact.CS_Monster_GroundImpact_C"));
+	WaveWarnSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_Breath_Inhale.S_Janyeol_Breath_Inhale"));
 	HeatOverlayMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_CoreHeat.M_Janyeol_CoreHeat"));
 	HeatRoundColors = { FLinearColor(1.f, 0.04f, 0.01f), FLinearColor(1.f, 0.18f, 0.02f), FLinearColor(1.f, 0.28f, 0.04f) };
 	HeatRoundIntensities = { 2.5f, 5.f, 10.f };
@@ -1292,13 +1292,7 @@ void UknightGameplayAbility_JanyeolCoreOverload::TickVents(float Delta)
 		return;
 	}
 	// 불 재질이 카메라와 플레이어 사이의 불을 흐리게 할 수 있게 플레이어 위치를 넘긴다.
-	if (UMaterialParameterCollection* const ViewFade = VentViewFadeCollection.LoadSynchronous())
-	{
-		if (const APawn* const ViewPawn = UGameplayStatics::GetPlayerPawn(World, 0))
-		{
-			UKismetMaterialLibrary::SetVectorParameterValue(World, ViewFade, TEXT("PlayerLocation"), FLinearColor(ViewPawn->GetActorLocation()));
-		}
-	}
+	UpdateViewFadePlayerLocation();
 	UMaterialInterface* const RingMat = RingMaterial.LoadSynchronous();
 	UNiagaraSystem* const FireEffect = VentFireEffect.LoadSynchronous();
 	for (FFireVent& Vent : Vents)
@@ -1543,6 +1537,17 @@ void UknightGameplayAbility_JanyeolCoreOverload::FadeOutVents()
 	}
 }
 
+void UknightGameplayAbility_JanyeolCoreOverload::UpdateViewFadePlayerLocation() const
+{
+	UWorld* const World = GetWorld();
+	UMaterialParameterCollection* const ViewFade = World ? VentViewFadeCollection.LoadSynchronous() : nullptr;
+	const APawn* const ViewPawn = ViewFade ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
+	if (ViewPawn)
+	{
+		UKismetMaterialLibrary::SetVectorParameterValue(World, ViewFade, TEXT("PlayerLocation"), FLinearColor(ViewPawn->GetActorLocation()));
+	}
+}
+
 void UknightGameplayAbility_JanyeolCoreOverload::LaunchWave()
 {
 	UWorld* const World = GetWorld();
@@ -1628,6 +1633,11 @@ void UknightGameplayAbility_JanyeolCoreOverload::LaunchWave()
 		{
 			Material->SetScalarParameterValue(*FString::Printf(TEXT("GapYaw%d"), Index), Wave.GapYaws.IsValidIndex(Index) ? Wave.GapYaws[Index] : 0.f);
 		}
+		// 지나간 흔적(그을림)과 틈 길 표시(파동 앞 바닥의 어두운 줄).
+		Material->SetScalarParameterValue(TEXT("TrailLength"), WaveTrailLength);
+		Material->SetScalarParameterValue(TEXT("TrailGlow"), WaveTrailGlow);
+		Material->SetScalarParameterValue(TEXT("LaneLength"), WaveGapLaneLength);
+		Material->SetScalarParameterValue(TEXT("LaneOpacity"), WaveGapLaneOpacity);
 	}
 	// 불벽: 같은 틈을 비우고 위로 타오르는 원기둥 벽.
 	UMaterialInstanceDynamic* WallMaterial = nullptr;
@@ -1649,6 +1659,8 @@ void UknightGameplayAbility_JanyeolCoreOverload::LaunchWave()
 		{
 			WallMaterial->SetScalarParameterValue(*FString::Printf(TEXT("GapYaw%d"), Index), Wave.GapYaws.IsValidIndex(Index) ? Wave.GapYaws[Index] : 0.f);
 		}
+		// 파동 불벽은 위쪽이 바깥(진행 방향)으로 숙는다(재질 BendIn이 음수면 바깥으로 휜다).
+		WallMaterial->SetScalarParameterValue(TEXT("BendIn"), -WaveWallLean);
 		SetFireWallShape(*Wave.Wall, WallMaterial, Center, 1.f, WaveWallHeight * 0.3f);
 	}
 	if (USoundBase* const Sound = WaveSound.LoadSynchronous())
@@ -1666,6 +1678,10 @@ void UknightGameplayAbility_JanyeolCoreOverload::TickWaves(float Delta)
 	if (!World || !Boss.IsValid())
 	{
 		return;
+	}
+	if (!FireWaves.IsEmpty())
+	{
+		UpdateViewFadePlayerLocation();
 	}
 	for (int32 WaveIndex = FireWaves.Num() - 1; WaveIndex >= 0; --WaveIndex)
 	{
@@ -1771,13 +1787,21 @@ void UknightGameplayAbility_JanyeolCoreOverload::TickWaves(float Delta)
 	}
 	if (Stage != EknightCoreOverloadStage::CoreExposed || bCoreBreakPending)
 	{
+		StopWaveWarning();
 		return;
+	}
+	// 파동 전조: 나가기 WaveWarnTime초 전부터(회차 첫 파동은 남은 시간만큼 짧게).
+	if (WaveWarnAge < 0.f && StageTime >= NextWaveTime - WaveWarnTime)
+	{
+		StartWaveWarning();
 	}
 	// 다음 파동: 회차 처음이 가장 빠르고 시간이 갈수록 간격이 늘어 최대 간격까지 느려진다. 불규칙하게 흔들리지만
 	// 구르기 후딜이 끝날 여유(WaveMinGap)보다 짧아지지 않는다.
 	if (StageTime >= NextWaveTime)
 	{
 		LaunchWave();
+		StopWaveWarning();
+		CoreFlashAge = 0.f;
 		const float Start = WaveIntervalByRound.IsValidIndex(Round - 1) ? WaveIntervalByRound[Round - 1] : 1.6f;
 		const float Longest = WaveIntervalMaxByRound.IsValidIndex(Round - 1) ? FMath::Max(WaveIntervalMaxByRound[Round - 1], Start) : Start;
 		const float Base = FMath::Min(Start + WaveIntervalGrow * StageTime, Longest);
@@ -1787,8 +1811,98 @@ void UknightGameplayAbility_JanyeolCoreOverload::TickWaves(float Delta)
 	}
 }
 
+void UknightGameplayAbility_JanyeolCoreOverload::StartWaveWarning()
+{
+	UWorld* const World = GetWorld();
+	if (!World || !Boss.IsValid())
+	{
+		return;
+	}
+	WaveWarnAge = 0.f;
+	CoreFlashAge = -1.f;
+	// 숨 들이켜는 소리: 끝부분 WaveWarnTime초만 틀어 다 들이켠 순간 파동이 나가게 한다.
+	if (USoundBase* const Sound = WaveWarnSound.LoadSynchronous())
+	{
+		const FVector At = IsValid(CoreLight) ? CoreLight->GetComponentLocation() : Boss->GetActorLocation();
+		UGameplayStatics::PlaySoundAtLocation(World, Sound, At, WaveWarnVolume, 1.f, FMath::Max(Sound->GetDuration() - WaveWarnTime, 0.f));
+	}
+	// 땅이 우르릉 떨리듯 약한 흔들림.
+	if (UClass* const Shake = WaveWarnShake.LoadSynchronous(); Shake && WaveWarnShakeScale > 0.f)
+	{
+		const APawn* const Player = FirstPlayer(*World);
+		if (APlayerController* const Controller = Player ? Cast<APlayerController>(Player->GetController()) : nullptr)
+		{
+			Controller->ClientStartCameraShake(Shake, WaveWarnShakeScale);
+		}
+	}
+	// 불티가 노심으로 빨려 드는 모으기 효과(노심 빛 효과와 같은 것)를 크게 하나 더 띄운다. 파동이 나가면 끈다.
+	if (UNiagaraSystem* const Effect = CoreGlowEffect.LoadSynchronous(); Effect && WaveWarnChargeScale > 0.f)
+	{
+		FName Socket;
+		if (USceneComponent* const Parent = GetCoreAttachParent(Socket))
+		{
+			WaveWarnCharge = UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, Parent, Socket, FVector::ZeroVector, FRotator::ZeroRotator,
+				FVector(WaveWarnChargeScale), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None);
+		}
+	}
+	UE_LOG(LogknightAI, Verbose, TEXT("Core overload round %d: wave warning"), Round);
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::StopWaveWarning()
+{
+	WaveWarnAge = -1.f;
+	if (UNiagaraComponent* const Charge = WaveWarnCharge.Get())
+	{
+		Charge->Deactivate();
+	}
+	WaveWarnCharge.Reset();
+	if (CookOverlayMaterialInstance)
+	{
+		CookOverlayMaterialInstance->SetScalarParameterValue(TEXT("PulseRadius"), -1.f);
+	}
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::TickWaveWarning(float Delta)
+{
+	// 충전 정도: 전조 동안 0 → 1(점점 빨라지게 제곱), 파동이 나간 뒤 CoreFlashTime초 동안 1 → 0(빨리 꺼지다 느려지게).
+	float Charge = 0.f;
+	if (WaveWarnAge >= 0.f)
+	{
+		WaveWarnAge += Delta;
+		const float Alpha = FMath::Clamp(WaveWarnAge / FMath::Max(WaveWarnTime, 0.05f), 0.f, 1.f);
+		Charge = FMath::Square(Alpha);
+		// 용암 금이 바깥에서 잔열 발밑으로 달아오르며 빨려 든다(띠가 점점 빨라지고 밝아진다). 전조의 마지막 WaveWarnPulseTime초 동안만.
+		// 화염지대가 넓을수록 멀리서(반지름의 WaveWarnPulseStartRatio배, 최소 WaveWarnRingRadius, 화염지대보다 멀지 않게) 굵게(+반지름 x WaveWarnPulseWidthPerRadius) 시작한다.
+		const float PulseLead = FMath::Clamp(WaveWarnPulseTime, 0.05f, FMath::Max(WaveWarnTime, 0.05f));
+		const float PulseAlpha = FMath::Clamp((WaveWarnAge - (WaveWarnTime - PulseLead)) / PulseLead, 0.f, 1.f);
+		if (CookOverlayMaterialInstance)
+		{
+			const float Zone = CookRadiusShown > 1.f ? CookRadiusShown : WaveWarnRingRadius;
+			const float Start = FMath::Min(Zone, FMath::Max(WaveWarnRingRadius, Zone * WaveWarnPulseStartRatio));
+			const bool bPulse = WaveWarnAge >= WaveWarnTime - PulseLead;
+			CookOverlayMaterialInstance->SetScalarParameterValue(TEXT("PulseRadius"), bPulse ? FMath::Lerp(Start, 0.f, FMath::InterpEaseIn(0.f, 1.f, PulseAlpha, 2.f)) : -1.f);
+			CookOverlayMaterialInstance->SetScalarParameterValue(TEXT("PulseWidth"), WaveWarnPulseWidth + Zone * WaveWarnPulseWidthPerRadius);
+			CookOverlayMaterialInstance->SetScalarParameterValue(TEXT("PulseGain"), WaveWarnPulseGain * FMath::Lerp(0.4f, 1.f, PulseAlpha));
+		}
+	}
+	else if (CoreFlashAge >= 0.f)
+	{
+		CoreFlashAge += Delta;
+		const float Alpha = FMath::Clamp(CoreFlashAge / FMath::Max(CoreFlashTime, 0.05f), 0.f, 1.f);
+		Charge = FMath::Pow(1.f - Alpha, 3.f);
+		if (Alpha >= 1.f) CoreFlashAge = -1.f;
+	}
+	if (IsValid(CoreLight) && CoreLight->IsVisible())
+	{
+		CoreLight->SetIntensity(CoreLightIntensity * FMath::Lerp(0.35f, CoreChargeIntensity, Charge));
+		CoreLight->SetLightColor(FMath::Lerp(CoreLightColor, CoreChargeColor, Charge));
+	}
+}
+
 void UknightGameplayAbility_JanyeolCoreOverload::ClearWaves()
 {
+	StopWaveWarning();
+	CoreFlashAge = -1.f;
 	for (const FFireWave& Wave : FireWaves)
 	{
 		if (UDecalComponent* const Decal = Wave.Decal.Get()) Decal->DestroyComponent();
@@ -2110,7 +2224,6 @@ void UknightGameplayAbility_JanyeolCoreOverload::StartCoreGlow()
 	{
 		return;
 	}
-	const bool bWasOn = IsValid(CoreLight) && CoreLight->IsVisible();
 	if (!IsValid(CoreGlow))
 	{
 		if (UNiagaraSystem* const Effect = CoreGlowEffect.LoadSynchronous())
@@ -2138,10 +2251,6 @@ void UknightGameplayAbility_JanyeolCoreOverload::StartCoreGlow()
 		CoreLight->RegisterComponent();
 	}
 	CoreLight->SetVisibility(true);
-	if (!bWasOn)
-	{
-		CorePulseTime = 0.f;
-	}
 }
 
 void UknightGameplayAbility_JanyeolCoreOverload::StopCoreGlow(bool bDestroy)
@@ -2211,23 +2320,8 @@ void UknightGameplayAbility_JanyeolCoreOverload::StartShockwave()
 
 void UknightGameplayAbility_JanyeolCoreOverload::TickCorePresentation(float Delta)
 {
-	// 노심 박동: 박동마다 밝게 켜졌다가 사그라들고, 그때마다 박동 소리.
-	if (IsValid(CoreLight) && CoreLight->IsVisible())
-	{
-		const float Period = FMath::Max(CorePulsePeriod, 0.1f);
-		const float Before = CorePulseTime;
-		CorePulseTime += Delta;
-		const float Phase = FMath::Fmod(CorePulseTime, Period) / Period;
-		const float Fall = FMath::Pow(1.f - Phase, 3.f);
-		CoreLight->SetIntensity(CoreLightIntensity * (0.35f + 0.65f * Fall));
-		if (Before <= 0.f || FMath::FloorToInt(Before / Period) != FMath::FloorToInt(CorePulseTime / Period))
-		{
-			if (USoundBase* const Sound = CorePulseSound.LoadSynchronous())
-			{
-				UGameplayStatics::PlaySoundAtLocation(GetWorld(), Sound, CoreLight->GetComponentLocation(), CorePulseVolume);
-			}
-		}
-	}
+	// 노심 불빛: 평소 은은하고 파동 전조 동안 충전, 파동이 나가면 번쩍였다 사그라든다(박동 = 파동 신호). 용암 띠도 여기서.
+	TickWaveWarning(Delta);
 	// 충격파: 빠르게 퍼지다 느려지며(제곱근) 흐려진다.
 	if (ShockwaveTime >= 0.f && ShockwaveMaterialInstance)
 	{

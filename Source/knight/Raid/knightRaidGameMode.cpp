@@ -29,6 +29,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
+#include "Combat/knightAttackWarningSubsystem.h"
 #include "Engine/GameInstance.h"
 #include "knightAudioSubsystem.h"
 #include "Sound/SoundBase.h"
@@ -144,18 +145,20 @@ void AknightRaidGameMode::StartPlay()
 			Audio->SetMusicState(RaidDefinition->MusicStates.Explore);
 			Audio->PlayMusic(UknightAssetManager::GetAsset(RaidDefinition->Music));
 		}
-		// Combat music starts mid-raid; loading it then would stall the game thread.
-		TArray<FSoftObjectPath> MusicPaths;
-		for (const TSoftObjectPtr<USoundBase>* const Track : { &RaidDefinition->CombatMusic, &RaidDefinition->CombatMusicLowHealth })
+		const UknightAttackWarningConfig* Warning = GetDefault<UknightAttackWarningConfig>();
+		TArray<FSoftObjectPath> CombatPaths;
+		for (const FSoftObjectPath& Path : { RaidDefinition->CombatMusic.ToSoftObjectPath(),
+			RaidDefinition->CombatMusicLowHealth.ToSoftObjectPath(), Warning->GlintEffect.ToSoftObjectPath(),
+			Warning->EmberEffect.ToSoftObjectPath() })
 		{
-			if (!Track->IsNull())
+			if (!Path.IsNull())
 			{
-				MusicPaths.Add(Track->ToSoftObjectPath());
+				CombatPaths.AddUnique(Path);
 			}
 		}
-		if (!MusicPaths.IsEmpty())
+		if (!CombatPaths.IsEmpty())
 		{
-			CombatMusicHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(MusicPaths);
+			CombatPreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(CombatPaths);
 		}
 	}
 
@@ -199,7 +202,8 @@ bool AknightRaidGameMode::TickLoadingHold(float DeltaTime)
 	// Any load still in flight (preloaded cues, camera screen effects, combat music) would be waited for by the first
 	// synchronous load after the raid starts, so it stalls a frame the player sees.
 	const int32 AsyncPackages = GetNumAsyncPackages();
-	const bool bResourcesReady = Elapsed >= MinLoadingHoldTime && StreamingResources <= MaxStreamingResources
+	const bool bCombatAssetsReady = !CombatPreloadHandle || CombatPreloadHandle->HasLoadCompleted();
+	const bool bResourcesReady = bCombatAssetsReady && Elapsed >= MinLoadingHoldTime && StreamingResources <= MaxStreamingResources
 		&& ShaderJobs == 0 && BundledPSOs == 0 && PrecacheRequests == 0 && ActivePSOTasks == 0 && AsyncPackages == 0;
 	const bool bReady = IsAutomaticEntranceReady() && (!bHoldLoadingUntilReady || bResourcesReady);
 	if (!bReady)
@@ -475,6 +479,10 @@ bool AknightRaidGameMode::TryHandleBossLethalDamage(AknightMonsterCharacterBase*
 			{
 				PlayerASC->SetNumericAttributeBase(UknightAttributeSet::GetRepairKitCountAttribute(), FMath::Min(Count + 1.f, Max));
 				UE_LOG(Logknight, Log, TEXT("Raid final ultimate: repair kit %.0f -> %.0f"), Count, FMath::Min(Count + 1.f, Max));
+				if (AknightCharacter* const Knight = Cast<AknightCharacter>(Player))
+				{
+					Knight->PlayRepairKitGainEffect();
+				}
 			}
 		}
 		return true;
@@ -540,14 +548,17 @@ EknightUltimateInteraction AknightRaidGameMode::GetAvailableUltimateInteraction(
 	const auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
 	if (ASC->HasMatchingGameplayTag(knightGameplayTags::State_InputBlocked) || ASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact))
 		return EknightUltimateInteraction::None;
-	// 잔열은 F 상호작용(안내·바닥 표시 포함)이 없다. 노심을 강하게 친 공격이 TryRequestCoreBreak로 넘긴다.
+	// 잔열의 1~3회차(Active)에는 F 상호작용이 없다. 노심을 강하게 친 공격이 TryRequestCoreBreak로 찌르기 컷을 연다.
 	if (UltimateBossId == TEXT("Janyeol") && Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Active)
 	{
 		return EknightUltimateInteraction::None;
 	}
-	if ((UltimateBossId != TEXT("Janhyang") && UltimateBossId != TEXT("Heukgwan"))
-		|| !bUltimateDownReady || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::ExecutionReady
-		|| !Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown))
+	// 마지막 처형은 다른 보스와 같이 F. 잔열은 3회차 뒤 쓰러지지 않고 서서 헐떡이며(IsFinalExecutionStanding) 처형을 기다린다.
+	const bool bJanyeol = UltimateBossId == TEXT("Janyeol");
+	const bool bExecutionPose = Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown)
+		|| (bJanyeol && Boss->IsFinalExecutionStanding());
+	if ((UltimateBossId != TEXT("Janhyang") && UltimateBossId != TEXT("Heukgwan") && !bJanyeol)
+		|| !bUltimateDownReady || Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::ExecutionReady || !bExecutionPose)
 		return EknightUltimateInteraction::None;
 	const double Reach = GetUltimateInteractionRadius(EknightUltimateInteraction::Execution);
 	const FVector Delta = Player->GetActorLocation() - Boss->GetActorLocation();
@@ -577,13 +588,7 @@ bool AknightRaidGameMode::TryRequestCoreBreak(APawn* Player)
 	if (bUltimateInteractionPending || !IsCurrentUltimateBoss(Boss) || !IsUltimatePlayer(Player) || GetWorld()->IsPaused()
 		|| UltimateBossId != TEXT("Janyeol"))
 		return false;
-	// 4페이즈: 3회차 뒤 서서 헐떡이는 잔열의 노심에 강한 공격 → 처형(넉다운으로 기다리는 경우도 받는다).
-	if (Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::ExecutionReady)
-	{
-		return bUltimateDownReady
-			&& (Boss->IsFinalExecutionStanding() || Boss->GetAbilitySystemComponent()->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown))
-			&& RequestUltimateInteraction(Player, EknightUltimateInteraction::Execution);
-	}
+	// 4페이즈(처형 대기)는 노심을 쳐도 넘어가지 않는다. 처형은 다른 보스와 같이 F(TryRequestUltimateInteraction).
 	if (Boss->GetFinalUltimatePhase() != EknightFinalUltimatePhase::Active)
 		return false;
 	const auto* Core = GetActiveCoreOverload();
@@ -681,14 +686,18 @@ void AknightRaidGameMode::CheckUltimateDownPose()
 
 void AknightRaidGameMode::HandleUltimatePhaseChanged(AknightMonsterCharacterBase* Boss, EknightFinalUltimatePhase Phase, int32 Round)
 {
-	if (Phase == EknightFinalUltimatePhase::Preparing && UltimateBossId == TEXT("Heukgwan") && IsCurrentUltimateBoss(Boss))
+	if (!IsCurrentUltimateBoss(Boss)) return;
+	if (Phase == EknightFinalUltimatePhase::Preparing && UltimateBossId == TEXT("Heukgwan"))
 	{
 		// Lethal damage can start the finale before the first aggro or phase-change music event.
 		UpdateCombatMusic(EknightRaidPhase::Combat);
 	}
+	else if (Phase == EknightFinalUltimatePhase::Active)
+	{
+		UpdateMusic();
+	}
 	// Resume at execution entry. Change this policy here if execution is later excluded from the record.
-	if ((Phase == EknightFinalUltimatePhase::ExecutionReady || Phase == EknightFinalUltimatePhase::Executing)
-		&& IsCurrentUltimateBoss(Boss))
+	if (Phase == EknightFinalUltimatePhase::ExecutionReady || Phase == EknightFinalUltimatePhase::Executing)
 	{
 		GetRaidGameState()->SetRaidRecordPaused(false);
 		if (Phase == EknightFinalUltimatePhase::ExecutionReady)
@@ -757,7 +766,21 @@ void AknightRaidGameMode::UpdateMusic()
 	{
 		return;
 	}
-	UpdateCombatMusic(RaidState->GetRaidPhase());
+	const EknightRaidPhase Phase = RaidState->GetRaidPhase();
+	if (Phase == EknightRaidPhase::Explore || Phase == EknightRaidPhase::Combat)
+	{
+		// Phase changes, health and aggro can all update music within the same frame.
+		if (bCombatMusicSuspendedForUltimate) return;
+		if (UltimateBossId != TEXT("Heukgwan") && UltimateBoss.IsValid() &&
+			UltimateBoss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Active)
+		{
+			bCombatMusicSuspendedForUltimate = true;
+			Audio->StopMusic(RaidDefinition->CombatMusicSwitchFadeTime);
+			PlayingCombatTrack = nullptr;
+			return;
+		}
+	}
+	UpdateCombatMusic(Phase);
 	const FknightRaidMusicStates& States = RaidDefinition->MusicStates;
 	switch (RaidState->GetRaidPhase())
 	{
@@ -796,7 +819,7 @@ void AknightRaidGameMode::UpdateCombatMusic(EknightRaidPhase Phase)
 	}
 	if (Phase == EknightRaidPhase::Success || Phase == EknightRaidPhase::Failed || Phase == EknightRaidPhase::Returning)
 	{
-		if (PlayingCombatTrack && Phase == EknightRaidPhase::Success && RaidDefinition->bCombatMusicDynamic)
+		if ((PlayingCombatTrack || bCombatMusicSuspendedForUltimate) && Phase == EknightRaidPhase::Success && RaidDefinition->bCombatMusicDynamic)
 		{
 			// 처치 연출 중에는 몸이 땅에 닿을 때(HandleFinishImpact)까지 지금 곡을 이어 간다.
 			const AknightRaidGameState* const RaidState = GetRaidGameState();
@@ -804,11 +827,18 @@ void AknightRaidGameMode::UpdateCombatMusic(EknightRaidPhase Phase)
 			{
 				return;
 			}
+			if (bCombatMusicSuspendedForUltimate)
+			{
+				// PlayEnding belongs to the boss MetaSound. The ultimate may have stopped or replaced it.
+				Audio->PlayMusic(UknightAssetManager::GetAsset(RaidDefinition->CombatMusic), 0.f);
+				Audio->SetMusicFloatParameter(TEXT("IntensityFadeTime"), 0.f);
+				Audio->SetMusicFloatParameter(TEXT("Intensity"), FMath::Max(0.f, CombatMusicIntensity));
+			}
 			// 끄지 않고 지금 상태(Normal/Enrage)의 엔딩으로 넘어간다. 엔딩이 끝나면 MetaSound가 스스로 끝난다.
 			Audio->SetMusicFloatParameter(TEXT("Ending"), 1.f);
 			Audio->TriggerMusicParameter(TEXT("PlayEnding"));
 		}
-		else if (PlayingCombatTrack)
+		else if (PlayingCombatTrack || bCombatMusicSuspendedForUltimate)
 		{
 			Audio->StopMusic(RaidDefinition->CombatMusicSwitchFadeTime);
 		}

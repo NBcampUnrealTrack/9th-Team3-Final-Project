@@ -231,8 +231,8 @@ private:
 	double LoadingHoldStartTime = 0.0;
 	bool bPausedForLoading = false;
 
-	/** Keeps CombatMusic and CombatMusicLowHealth loaded so the first fight does not load them on the game thread. */
-	TSharedPtr<FStreamableHandle> CombatMusicHandle;
+	/** Holds combat music and the attack warning effects from the loading screen through the fight. */
+	TSharedPtr<FStreamableHandle> CombatPreloadHandle;
 
 	void ResolveRaidDefinition();
 	void BindPlacedTargetMonsters();
@@ -299,6 +299,7 @@ private:
 	TObjectPtr<USoundBase> PlayingCombatTrack;
 	bool bCombatMusicLowHealth = false;
 	bool bCombatMusicEnded = false;
+	bool bCombatMusicSuspendedForUltimate = false;
 	/** 보스 BGM MetaSound에 마지막으로 보낸 Intensity. -1이면 아직 안 보냄. */
 	float CombatMusicIntensity = -1.f;
 	FGameplayTagContainer BrokenParts;

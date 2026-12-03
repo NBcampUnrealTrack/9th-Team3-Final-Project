@@ -7,6 +7,8 @@
 #include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
+#include "CommonButtonBase.h"
+#include "Editor.h"
 #include "Camera/knightFinalUltimateCameraComponent.h"
 #include "Combat/knightFinalUltimateExecutionComponent.h"
 #include "Containers/Ticker.h"
@@ -39,6 +41,8 @@
 #include "Raid/knightRaidIntroTrigger.h"
 #include "Raid/knightRaidSubsystem.h"
 #include "Screens/knightRaidResultScreen.h"
+#include "Screens/knightConfirmModal.h"
+#include "Screens/knightPauseMenu.h"
 #include "System/knightGameplayTags.h"
 #include "UnrealClient.h"
 #include "Settings/KnightSettingsWidget.h"
@@ -74,6 +78,7 @@ struct FFinalUltimateEntryCheck
 	FName FailureRoute;
 	FString SaveNamespace;
 	TWeakObjectPtr<UknightRaidDefinition> ShortenedRaid;
+	double ExceptionStartedAt = 0.;
 	float OriginalTimeLimit = 0.f;
 	FDelegateHandle UltimateEventHandle;
 	int32 UltimateEvents = 0;
@@ -172,7 +177,14 @@ struct FFinalUltimateEntryCheck
 				FGameplayTagContainer(knightMonsterTags::Event_FinalUltimate), UltimateEventHandle);
 		}
 		UE_LOG(LogTemp, Display, TEXT("FinalUltimateEntryCheck COMPLETE failures=%d"), Failures);
-		FPlatformMisc::RequestExit(false);
+		if (Game.IsValid() && Game->GetWorld() && Game->GetWorld()->WorldType == EWorldType::PIE && GEditor)
+		{
+			GEditor->RequestEndPlayMap();
+		}
+		else
+		{
+			FPlatformMisc::RequestExit(false);
+		}
 		return false;
 	}
 
@@ -392,7 +404,7 @@ struct FFinalUltimateEntryCheck
 		return {};
 	}
 
-	// 잔열은 F 상호작용이 없다. 노심 노출 중 가슴 주위에 강한 공격(약공격 4타 등)이 맞아야 찌르기 컷·처형을 요청한다.
+	// 잔열 1~3회차는 F 상호작용이 없다. 노심 노출 중 가슴 주위에 강한 공격(약공격 4타 등)이 맞아야 찌르기 컷을 요청한다(마지막 처형은 F, ExerciseInput).
 	// 막힌 타격은 능력의 HandleBlockedHit로 흉내 낸다(공격 어빌리티는 기본 객체). 위치·컷 종료는 고정 값이다.
 	TOptional<bool> ExerciseCoreBreak(AknightRaidGameMode& Mode, AknightMonsterCharacterBase& Boss, UknightGameplayAbility_JanyeolCoreOverload* Ability,
 		int32 Round, bool bFinal)
@@ -512,6 +524,67 @@ struct FFinalUltimateEntryCheck
 		const auto* State = World->GetGameState<AknightRaidGameState>();
 		if (!Mode || !State) return true;
 		const auto Phase = State->GetRaidPhase();
+		if (Step == 30)
+		{
+			auto* Boss = HardBoss.Get();
+			if (!Boss) return Finish();
+			const bool bAtDown = FailureRoute == TEXT("ReadyAbandon");
+			const auto Expected = bAtDown ? EknightFinalUltimatePhase::ExecutionReady : EknightFinalUltimatePhase::Active;
+			if (Boss->GetFinalUltimatePhase() != Expected) return true;
+			if (ExceptionStartedAt == 0.) ExceptionStartedAt = Now;
+			if (Now - ExceptionStartedAt < 3.5) return true;
+			auto* PC = World->GetFirstPlayerController();
+			auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PC->GetPawn());
+			if (!Check(ASC != nullptr, TEXT("player has an ability system"))) return Finish();
+			Check(ASC->HasMatchingGameplayTag(knightGameplayTags::State_LockOn_Blocked) == !bAtDown,
+				TEXT("Janhyang darkness blocks lock-on during Active and releases it by ExecutionReady"));
+			Check(bAtDown ? State->GetRecordedRaidTime() > PausedRecord : FMath::IsNearlyEqual(State->GetRecordedRaidTime(), PausedRecord, .005f),
+				TEXT("record clock respects the active and execution-ready boundaries"));
+			if (FailureRoute == TEXT("ActiveDeath"))
+			{
+				ASC->RemoveLooseGameplayTag(knightGameplayTags::State_Invulnerable);
+				ApplyLethalDamage(*ASC, Boss);
+				CheckRejectedAfterFailure(*Raid, *Saves->GetSaveGame(), *Mode, *Boss, EknightRaidFailReason::KnightDestroyed);
+				Step = 32;
+			}
+			else
+			{
+				SendKey(*PC, EKeys::Escape, IE_Pressed);
+				SendKey(*PC, EKeys::Escape, IE_Released);
+				Step = 31;
+			}
+			return true;
+		}
+		if (Step == 31)
+		{
+			TArray<UUserWidget*> Widgets;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UknightPauseMenu::StaticClass(), false);
+			auto* Menu = Widgets.IsEmpty() ? nullptr : Cast<UknightPauseMenu>(Widgets[0]);
+			if (!Check(Menu && Menu->IsActivated() && UGameplayStatics::IsGamePaused(World), TEXT("Escape opens the real pause menu"))) return Finish();
+			auto* Abandon = Cast<UCommonButtonBase>(Menu->GetWidgetFromName(TEXT("Btn_Abandon")));
+			if (!Check(Abandon != nullptr, TEXT("pause menu offers abandon"))) return Finish();
+			Abandon->OnClicked().Broadcast();
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UknightConfirmModal::StaticClass(), false);
+			auto* Modal = Widgets.IsEmpty() ? nullptr : Cast<UknightConfirmModal>(Widgets[0]);
+			if (!Check(Modal && Modal->IsActivated(), TEXT("abandon requires confirmation"))) return Finish();
+			Modal->Confirm();
+			CheckRejectedAfterFailure(*Raid, *Saves->GetSaveGame(), *Mode, *HardBoss.Get(), EknightRaidFailReason::Abandoned);
+			Step = 10;
+			return true;
+		}
+		if (Step == 32)
+		{
+			TArray<UUserWidget*> Widgets;
+			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UknightRaidResultScreen::StaticClass(), false);
+			if (Widgets.IsEmpty() || !CastChecked<UknightRaidResultScreen>(Widgets[0])->IsActivated()) return true;
+			auto* PC = World->GetFirstPlayerController();
+			auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PC->GetPawn());
+			Check(Phase == EknightRaidPhase::Failed && ASC && !ASC->HasMatchingGameplayTag(knightGameplayTags::State_LockOn_Blocked),
+				TEXT("failure result opens and the darkness lock is released"));
+			Capture(TEXT("ActiveDeathResult.png"));
+			Step = 10; // The result screen's existing return timer takes us to the lobby.
+			return true;
+		}
 		if (Step == 3)
 		{
 			FknightRaidResult Result;
@@ -550,6 +623,8 @@ struct FFinalUltimateEntryCheck
 				TEXT("the raid deadline runs during the intro"));
 			RawAtStart = State->GetElapsedRaidTime();
 			Step = DownQuest.IsNone() ? 7 : 20;
+			if (FailureRoute == TEXT("ActiveDeath") || FailureRoute == TEXT("ActiveAbandon") || FailureRoute == TEXT("ReadyAbandon"))
+				Step = 30;
 			return true;
 		}
 		if (Step == 7 || Step == 8)
@@ -575,8 +650,8 @@ struct FFinalUltimateEntryCheck
 				Check(false, TEXT("Janyeol ultimate ability ended before execution"));
 				return Finish();
 			}
-			// 1~3회차는 노심 노출 중 강한 공격 → 찌르기 컷. 3회차 컷이 끝나면 잔열이 쓰러지고(Down),
-			// 다운 자세(Loop)가 되면 쓰러진 노심에 강한 공격 → 처형(4페이즈).
+			// 1~3회차는 노심 노출 중 강한 공격 → 찌르기 컷. 3회차 컷이 끝나면 잔열이 서서 헐떡이고(Down),
+			// 처형 준비가 되면 다른 보스와 같이 F → 처형(4페이즈).
 			const bool bDownPhase = Ability->Stage == EknightCoreOverloadStage::Down;
 			if (InputStep == 0)
 			{
@@ -606,7 +681,9 @@ struct FFinalUltimateEntryCheck
 				}
 			}
 			const bool bFinal = bTestingDownedCore;
-			const auto InputResult = ExerciseCoreBreak(*Mode, *Boss, Ability, Round, bFinal);
+			const auto InputResult = bFinal
+				? ExerciseInput(*Mode, *Boss, Round, EknightUltimateInteraction::Execution, EknightUltimateInteraction::Execution, false, false)
+				: ExerciseCoreBreak(*Mode, *Boss, Ability, Round, false);
 			if (!InputResult.IsSet()) return true;
 			if (!InputResult.GetValue()) return Finish();
 			if (!bFinal)
@@ -631,14 +708,12 @@ struct FFinalUltimateEntryCheck
 				if (Mode->GetAvailableUltimateInteraction(Player) != EknightUltimateInteraction::Execution) return true;
 				Check(Mode->GetUltimateRound() == 1, TEXT("the actual pattern completes, reaches the real down loop and opens execution"));
 			}
-			// 잔열 3회차는 노심 타격으로 처형이 이미 요청됐다(능력은 끝남). 남은 확인만 같은 단계로 잇는다.
-			const auto InputResult = bDown
-				? ExerciseInput(*Mode, *Boss, 1, EknightUltimateInteraction::Execution, EknightUltimateInteraction::Execution,
-					DownQuest == TEXT("Quest_Heukgwan_Hard"), false)
-				: ExerciseCoreBreak(*Mode, *Boss, nullptr, 3, true);
+			// 잔열은 4페이즈에서 F로 처형이 이미 요청됐다. 남은 확인만 같은 입력 단계로 잇는다.
+			const auto InputResult = ExerciseInput(*Mode, *Boss, bDown ? 1 : 3, EknightUltimateInteraction::Execution, EknightUltimateInteraction::Execution,
+				bDown && DownQuest == TEXT("Quest_Heukgwan_Hard"), false);
 			if (!InputResult.IsSet()) return true;
 			if (!InputResult.GetValue()) return Finish();
-			if (!bDown) Check(Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing, TEXT("a strong strike on the downed core enters execution"));
+			if (!bDown) Check(Boss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Executing, TEXT("pressing F on the exhausted Janyeol enters execution"));
 			Check(IsHardUnsettled(*Raid, *Saves->GetSaveGame()), TEXT("execution request alone has no result or reward"));
 			RawAtExecution = State->GetElapsedRaidTime();
 			Step = 9;
@@ -775,6 +850,9 @@ struct FFinalUltimateEntryCheck
 				TEXT("retry displays no stale interaction prompt"));
 			const auto* PC = World->GetFirstPlayerController();
 			const auto* Cut = PC->GetPawn()->FindComponentByClass<UknightFinalUltimateExecutionComponent>();
+			const auto* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(PC->GetPawn());
+			Check(!UGameplayStatics::IsGamePaused(World) && ASC && !ASC->HasMatchingGameplayTag(knightGameplayTags::State_LockOn_Blocked),
+				TEXT("retry is unpaused with no old darkness lock"));
 			Check(HasPlayerCameraAndControls(*PC) && Cut && !Cut->IsSequenceActive() && !Cut->IsRangeMarkerVisible(),
 				TEXT("retry has a usable player camera, normal controls and no old cut or marker"));
 			return Finish();

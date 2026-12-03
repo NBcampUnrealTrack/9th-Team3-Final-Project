@@ -212,11 +212,29 @@ void UknightMovementComponent::ProcessLanded(const FHitResult& Hit, float remain
 	const float ImpactSpeed = FMath::Max(0.f, -Velocity.Z);
 	Super::ProcessLanded(Hit, remainingTime, Iterations);
 	// 착지 후딜레이: 흔들림 기준보다 낮은 착지(제자리 점프 포함)에도 걸리게 HandleLandingImpact 앞에서 정한다.
+	// 턱에서 걸어 내려간 낙하는 떨어진 높이가 LandingActionDelayMinLedgeDrop 이상일 때만(낮은 턱에서 멈춰 서지 않게).
+	// 낮은 턱 낙하는 착지 자세도 안 나오니(IsFallingForAnimation) 흔들림·착지 소리·흙먼지도 내지 않는다.
+	if (IsLowLedgeDrop())
+	{
+		return;
+	}
 	if (const UWorld* const World = GetWorld(); World && LandingActionDelay > 0.f && ImpactSpeed >= LandingActionDelayMinSpeed)
 	{
 		LandingActionDelayEndTime = World->GetTimeSeconds() + LandingActionDelay;
 	}
 	HandleLandingImpact(ImpactSpeed);
+}
+
+bool UknightMovementComponent::IsLowLedgeDrop() const
+{
+	// 턱 낙하는 위로 솟지 않으니 낙하 시작 높이가 가장 높은 곳이다.
+	const double FallHeight = UpdatedComponent ? FallStartZ - UpdatedComponent->GetComponentLocation().Z : 0.0;
+	return !bFallStartedUpward && LandingActionDelayMinLedgeDrop > 0.f && FallHeight < LandingActionDelayMinLedgeDrop;
+}
+
+bool UknightMovementComponent::IsFallingForAnimation() const
+{
+	return IsFalling() && !IsLowLedgeDrop();
 }
 
 bool UknightMovementComponent::IsInLandingActionDelay() const
@@ -321,6 +339,12 @@ bool UknightMovementComponent::DoJump(bool bReplayingMoves, float DeltaTime)
 void UknightMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode)
 {
 	Super::OnMovementModeChanged(PreviousMovementMode, PreviousCustomMode);
+	// 낙하 시작: 점프·날아가기(위로 솟는 속도)인지 턱에서 걸어 내려간 건지와 시작 높이를 적어 둔다(착지 후딜레이 판단).
+	if (MovementMode == MOVE_Falling && PreviousMovementMode != MOVE_Falling && UpdatedComponent)
+	{
+		bFallStartedUpward = Velocity.Z >= LandingLaunchMinUpSpeed;
+		FallStartZ = UpdatedComponent->GetComponentLocation().Z;
+	}
 	SyncMovementTags();
 }
 

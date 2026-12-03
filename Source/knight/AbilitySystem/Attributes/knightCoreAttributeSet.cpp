@@ -129,8 +129,14 @@ void UknightCoreAttributeSet::PostGameplayEffectExecute(const FGameplayEffectMod
 
 	if (Data.EvaluatedData.Attribute == GetDamageAttribute())
 	{
-		const float LocalDamage = GetDamage();
+		float LocalDamage = GetDamage();
 		SetDamage(0.f);
+		// 남은 체력이 적을수록 약해지는 화상(잔열 화염지대 등): 피해 x Lerp(MinHealthScale, 1, 남은 체력 비율).
+		if (const UknightGameplayEffect_Burn* const ScaledBurn = Cast<UknightGameplayEffect_Burn>(Data.EffectSpec.Def);
+			ScaledBurn && ScaledBurn->bScaleByRemainingHealth && GetMaxHealth() > 0.f)
+		{
+			LocalDamage *= FMath::Lerp(ScaledBurn->MinHealthScale, 1.f, FMath::Clamp(GetHealth() / GetMaxHealth(), 0.f, 1.f));
+		}
 		if (LocalDamage > 0.f && !IsRaidWonFor(GetOwningActor()))
 		{
 			RecordHit();
