@@ -18,13 +18,16 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Item/knightPartsComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Monster/knightMonsterCharacterBase.h"
 #include "MotionWarpingComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "PhysicsEngine/BodyInstance.h"
+#include "PhysicsEngine/PhysicalAnimationComponent.h"
 #include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidGameMode.h"
 #include "Sound/SoundBase.h"
@@ -34,6 +37,25 @@
 
 namespace
 {
+	TAutoConsoleVariable<int32> CVarExecutionBossReaction(TEXT("knight.FinalUltimate.BossReaction"), 1,
+		TEXT("1 = the boss flinches, cries out and (final blow) snaps its neck chain by physics on each execution strike, 0 = off (for comparison)."),
+		ECVF_Cheat);
+
+	FknightExecutionBossReaction MakeBossReaction(float TriggerTime, float FlinchStrength, float FlinchSeconds, bool bFinalBlow = false,
+		float PhysicsKick = 0.f, float PhysicsKickUp = 0.f, float PhysicsBlend = 0.75f, float PhysicsSeconds = 0.7f)
+	{
+		FknightExecutionBossReaction Reaction;
+		Reaction.TriggerTime = TriggerTime;
+		Reaction.FlinchStrength = FlinchStrength;
+		Reaction.FlinchSeconds = FlinchSeconds;
+		Reaction.bFinalBlow = bFinalBlow;
+		Reaction.PhysicsKick = PhysicsKick;
+		Reaction.PhysicsKickUp = PhysicsKickUp;
+		Reaction.PhysicsBlend = PhysicsBlend;
+		Reaction.PhysicsSeconds = PhysicsSeconds;
+		return Reaction;
+	}
+
 	FknightFinalUltimateShot MakeDefaultShot(float Yaw, float DistanceScale, float HeightScale, float AimHeightScale, float FieldOfView,
 		float FollowTime, float BlendIn, float BlendOut, bool bAlignToPlayerAxis = false, float AimPlayerWeight = 0.f, float DriftIn = 0.f)
 	{
@@ -137,6 +159,15 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 		MakeCut(2.66f, MakeDefaultShot(-28.f, 1.82f, 0.06f, -0.24f, 48.f, 0.2f, 0.f, 0.3f, true, 0.65f, 0.12f)),
 		MakeCut(3.38f, MakeDefaultShot(26.f, 2.25f, 0.28f, -0.02f, 58.f, 0.35f, 0.f, 0.4f, true, 0.26f, -0.1f))
 	};
+	// 보스 반응: 두 강베기에 움찔·신음, 공중 도약 강하에는 목·머리를 아래로 찍어 꺾는다(차지는 나이트 쪽 연출이라 반응 없음).
+	// 서 있는 잔열의 정면 피격 애니(behit_back)는 상체를 크게 일으켜(세기 0.45에 머리가 약 2.6m 솟는다) 강베기는 약하게 둬서
+	// 근접 컷에서 머리가 화면 밖으로 나가지 않게 하고, 마지막 일격만 크게 일어서게 둔다.
+	JanyeolExecution.BossPhysicsBone = TEXT("neck_02");
+	JanyeolExecution.BossReactions = {
+		MakeBossReaction(0.46f, 0.20f, 0.55f),
+		MakeBossReaction(1.36f, 0.28f, 0.65f),
+		MakeBossReaction(2.83f, 0.85f, 0.90f, true, 950.f, -0.55f, 0.80f, 0.75f)
+	};
 	// 여운: 크레인 아웃과 같은 쪽 뒤에서 낮게, 노심이 꺼지며 주저앉는 잔열을 올려다본다.
 	JanyeolExecution.FinaleSeconds = 2.4f;
 	JanyeolExecution.FinaleShot = MakeDefaultShot(26.f, 2.0f, 0.1f, 0.25f, 54.f, 0.5f, 0.f, 1.1f, true, 0.f, 0.06f);
@@ -174,6 +205,13 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 		MakeCut(2.84f, MakeDefaultShot(34.f, 1.25f, 0.15f, -0.05f, 48.f, 0.2f, 0.f, 0.3f, true, 0.52f, 0.12f)),
 		MakeCut(3.42f, MakeDefaultShot(-24.f, 2.2f, 0.58f, -0.15f, 58.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.08f))
 	};
+	// 보스 반응: 두 강베기에 움찔·비명, 발도 일섬에는 목·머리를 옆으로 쳐 날려 꺾는다(목 바디가 하나라 neck_01부터).
+	JanhyangExecution.BossPhysicsBone = TEXT("neck_01");
+	JanhyangExecution.BossReactions = {
+		MakeBossReaction(0.46f, 0.45f, 0.55f),
+		MakeBossReaction(1.36f, 0.60f, 0.65f),
+		MakeBossReaction(2.98f, 0.85f, 0.90f, true, 900.f, 0.15f, 0.80f, 0.75f)
+	};
 	// 여운: 수면 하이 와이드와 같은 쪽 뒤에서, 물에 쓰러지는 잔향을 보여 준다.
 	JanhyangExecution.FinaleSeconds = 2.4f;
 	JanhyangExecution.FinaleShot = MakeDefaultShot(-24.f, 2.0f, 0.1f, 0.2f, 56.f, 0.5f, 0.f, 1.1f, true, 0.f, 0.06f);
@@ -207,6 +245,12 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 		MakeCut(0.94f, MakeDefaultShot(22.f, 1.52f, -0.36f, -0.52f, 46.f, 0.25f, 0.f, 0.3f, true, 0.88f, 0.12f)),
 		MakeCut(2.32f, MakeDefaultShot(-26.f, 1.88f, -0.24f, -0.48f, 48.f, 0.2f, 0.f, 0.3f, true, 0.5f, 0.12f)),
 		MakeCut(3.10f, MakeDefaultShot(22.f, 2.55f, 0.1f, -0.35f, 60.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.1f))
+	};
+	// 보스 반응: 외갑 강타에 움찔·신음, 대지 분쇄 스매시에는 목·머리를 바닥으로 내리찍는다(사망 래그돌과 같은 neck_02 사슬).
+	HeukgwanExecution.BossPhysicsBone = TEXT("neck_02");
+	HeukgwanExecution.BossReactions = {
+		MakeBossReaction(0.47f, 0.55f, 0.65f),
+		MakeBossReaction(2.45f, 0.85f, 0.90f, true, 1000.f, -0.70f, 0.80f, 0.75f)
 	};
 	// 여운: 큰 몸이 무너지는 데 시간이 걸려 조금 길게, 시야각을 넓혀 날개까지 담는다.
 	HeukgwanExecution.FinaleSeconds = 2.6f;
@@ -454,6 +498,8 @@ void UknightFinalUltimateExecutionComponent::StartExecutionSequence(AknightMonst
 	ActiveCutIndex = INDEX_NONE;
 	ActiveMotionStepIndex = INDEX_NONE;
 	TriggeredImpactFlags.Init(false, Profile.Impacts.Num());
+	TriggeredBossReactionFlags.Init(false, Profile.BossReactions.Num());
+	StopBossPhysicsKick();
 	SequenceStartTime = World->GetTimeSeconds();
 	SequenceEndTime = SequenceStartTime + Profile.Duration;
 
@@ -499,7 +545,158 @@ void UknightFinalUltimateExecutionComponent::AdvanceExecutionTimeline(double Ela
 {
 	AdvanceExecutionMotion(Elapsed);
 	AdvanceExecutionImpacts(Elapsed);
+	AdvanceBossReactions(Elapsed);
 	AdvanceExecutionCut(Elapsed);
+}
+
+void UknightFinalUltimateExecutionComponent::AdvanceBossReactions(double Elapsed)
+{
+	if (SequenceMode != EknightUltimateInteraction::Execution || !ActiveExecutionProfile || ActiveExecutionProfile->BossReactions.IsEmpty())
+	{
+		return;
+	}
+	APawn* const Player = SequencePlayer.Get();
+	AknightMonsterCharacterBase* const Monster = SequenceBoss.Get();
+	if (!Player || !Monster)
+	{
+		return;
+	}
+	const TArray<FknightExecutionBossReaction>& Reactions = ActiveExecutionProfile->BossReactions;
+	if (TriggeredBossReactionFlags.Num() != Reactions.Num())
+	{
+		TriggeredBossReactionFlags.Init(false, Reactions.Num());
+	}
+	for (int32 Index = 0; Index < Reactions.Num(); ++Index)
+	{
+		if (TriggeredBossReactionFlags[Index] || Reactions[Index].TriggerTime > Elapsed + 0.001)
+		{
+			continue;
+		}
+		TriggeredBossReactionFlags[Index] = true;
+		if (CVarExecutionBossReaction.GetValueOnGameThread() != 0)
+		{
+			PlayBossReaction(*Monster, *Player, Reactions[Index], Index);
+		}
+	}
+}
+
+void UknightFinalUltimateExecutionComponent::PlayBossReaction(AknightMonsterCharacterBase& Monster, const APawn& Player,
+	const FknightExecutionBossReaction& Reaction, int32 Index)
+{
+	const FknightFinalExecutionProfile& Profile = *ActiveExecutionProfile;
+	// 움찔 방향은 나이트가 있는 쪽(보스 기준 앞·뒤·좌·우)에서 고른다. 애니메이션 시간이라 히트스톱이 끝난 뒤 크게 보인다.
+	Monster.PlayScriptedHitFlinch(Player.GetActorLocation(), Reaction.FlinchStrength, Reaction.FlinchSeconds);
+	USoundBase* const Voice = !Reaction.bVoice ? nullptr
+		: (Reaction.bFinalBlow && Profile.BossFinalVoice) ? Profile.BossFinalVoice.Get() : Profile.BossHitVoice.Get();
+	if (Voice)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Voice, bHasStrikeSurface ? StrikeSurfacePoint : Monster.GetActorLocation());
+	}
+	const bool bKick = Reaction.PhysicsKick > 0.f && !Profile.BossPhysicsBone.IsNone();
+	if (bKick)
+	{
+		StartBossPhysicsKick(Monster, Player, Reaction, Profile.BossPhysicsBone);
+	}
+	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: boss reaction %d (%s, flinch %.2f/%.2fs, voice %s, kick %.0fcm/s up %+.2f on %s)"),
+		Index + 1, *ActiveExecutionProfileName.ToString(), Reaction.FlinchStrength, Reaction.FlinchSeconds, *GetNameSafe(Voice),
+		bKick ? Reaction.PhysicsKick : 0.f, Reaction.PhysicsKickUp, bKick ? *Profile.BossPhysicsBone.ToString() : TEXT("-"));
+}
+
+void UknightFinalUltimateExecutionComponent::StartBossPhysicsKick(AknightMonsterCharacterBase& Monster, const APawn& Player,
+	const FknightExecutionBossReaction& Reaction, FName Bone)
+{
+	StopBossPhysicsKick();
+	USkeletalMeshComponent* const Mesh = Monster.GetMesh();
+	if (!Mesh || !Mesh->IsRegistered() || !Mesh->GetBodyInstance(Bone))
+	{
+		UE_LOG(LogknightCombat, Warning, TEXT("final ultimate execution: boss physics kick skipped (no body %s on %s)"),
+			*Bone.ToString(), *Monster.GetName());
+		return;
+	}
+	KickMesh = Mesh;
+	KickBone = Bone;
+	KickOldCollision = Mesh->GetCollisionEnabled();
+	KickOldPawnResponse = Mesh->GetCollisionResponseToChannel(ECC_Pawn);
+	// 바디를 시뮬레이션하려면 메시 충돌에 물리가 있어야 한다. 꺾이는 머리가 나이트 캡슐을 밀지 않게 폰과는 잠깐 겹친다.
+	if (!CollisionEnabledHasPhysics(KickOldCollision))
+	{
+		Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	}
+	Mesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+
+	// 애니메이션 자세를 따라가는 모터를 걸어, 얻어맞은 목·머리가 축 처지지 않고 탄력 있게 되돌아오게 한다.
+	KickPhysicalAnimation = NewObject<UPhysicalAnimationComponent>(&Monster);
+	KickPhysicalAnimation->RegisterComponent();
+	KickPhysicalAnimation->SetSkeletalMeshComponent(Mesh);
+	FPhysicalAnimationData Drive;
+	Drive.bIsLocalSimulation = true;
+	Drive.OrientationStrength = Reaction.PhysicsSpring;
+	Drive.AngularVelocityStrength = Reaction.PhysicsSpring * 0.1f;
+	Drive.PositionStrength = 0.f;
+	Drive.VelocityStrength = 0.f;
+	KickPhysicalAnimation->ApplyPhysicalAnimationSettingsBelow(Bone, Drive, true);
+
+	Mesh->SetAllBodiesBelowSimulatePhysics(Bone, true, true);
+	Mesh->SetAllBodiesBelowPhysicsBlendWeight(Bone, Reaction.PhysicsBlend, false, true);
+	FVector Direction = Mesh->GetBoneLocation(Bone) - Player.GetActorLocation();
+	Direction.Z = 0.f;
+	Direction = (Direction.GetSafeNormal() + FVector::UpVector * Reaction.PhysicsKickUp).GetSafeNormal();
+	Mesh->AddImpulseToAllBodiesBelow(Direction * Reaction.PhysicsKick, Bone, true, true);
+
+	KickStartTime = GetWorld()->GetTimeSeconds();
+	KickSeconds = FMath::Max(Reaction.PhysicsSeconds, 0.05f);
+	KickBlend = Reaction.PhysicsBlend;
+	bKickActive = true;
+}
+
+void UknightFinalUltimateExecutionComponent::UpdateBossPhysicsKick()
+{
+	if (!bKickActive)
+	{
+		return;
+	}
+	USkeletalMeshComponent* const Mesh = KickMesh.Get();
+	const UWorld* const World = GetWorld();
+	if (!Mesh || !World)
+	{
+		StopBossPhysicsKick();
+		return;
+	}
+	const float T = static_cast<float>((World->GetTimeSeconds() - KickStartTime) / KickSeconds);
+	if (T >= 1.f)
+	{
+		StopBossPhysicsKick();
+		return;
+	}
+	// 앞 25%는 물리 그대로 휘청이고, 그 뒤로 애니메이션 자세로 부드럽게 돌아온다.
+	const float Fade = T < 0.25f ? 1.f : 1.f - FMath::SmoothStep(0.25f, 1.f, T);
+	Mesh->SetAllBodiesBelowPhysicsBlendWeight(KickBone, KickBlend * Fade, false, true);
+}
+
+void UknightFinalUltimateExecutionComponent::StopBossPhysicsKick()
+{
+	if (!bKickActive && !KickPhysicalAnimation)
+	{
+		return;
+	}
+	bKickActive = false;
+	if (KickPhysicalAnimation)
+	{
+		KickPhysicalAnimation->DestroyComponent();
+		KickPhysicalAnimation = nullptr;
+	}
+	if (USkeletalMeshComponent* const Mesh = KickMesh.Get())
+	{
+		Mesh->SetAllBodiesBelowPhysicsBlendWeight(KickBone, 0.f, false, true);
+		Mesh->SetAllBodiesBelowSimulatePhysics(KickBone, false, true);
+		Mesh->SetCollisionResponseToChannel(ECC_Pawn, KickOldPawnResponse);
+		if (Mesh->GetCollisionEnabled() != KickOldCollision)
+		{
+			Mesh->SetCollisionEnabled(KickOldCollision);
+		}
+	}
+	KickMesh.Reset();
+	KickBone = NAME_None;
 }
 
 void UknightFinalUltimateExecutionComponent::AdvanceExecutionMotion(double Elapsed)
@@ -808,6 +1005,9 @@ void UknightFinalUltimateExecutionComponent::CancelSequence(const TCHAR* Reason,
 	ActiveCutIndex = INDEX_NONE;
 	ActiveMotionStepIndex = INDEX_NONE;
 	TriggeredImpactFlags.Reset();
+	TriggeredBossReactionFlags.Reset();
+	// 게임 모드에 처형 끝을 알리기 전에(FinishSequence가 이 함수를 먼저 부른다) 물리를 돌려 놓아 사망 래그돌·사망 모션과 겹치지 않게 한다.
+	StopBossPhysicsKick();
 	StrikeSurfacePoint = FVector::ZeroVector;
 	StrikeStandLocation = FVector::ZeroVector;
 	bHasStrikeSurface = false;
@@ -861,6 +1061,7 @@ void UknightFinalUltimateExecutionComponent::ClearInvulnerableLater()
 void UknightFinalUltimateExecutionComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	UpdateBossPhysicsKick();
 	auto* Player = Cast<APawn>(GetOwner());
 	if (!Player || !Player->IsLocallyControlled())
 	{

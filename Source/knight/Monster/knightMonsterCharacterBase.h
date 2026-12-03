@@ -154,6 +154,11 @@ public:
 	const FknightHitFlinchState& GetHitFlinch() const { return HitFlinchState; }
 	/** 반사 음파가 실제 명중한 뒤 호출한다. 그로기 전환이 우선한다. */
 	void PlayReflectedSonicFlinch(const FVector& ImpactPoint, FName MuzzleSocket);
+	/**
+	 * 피해 없이 맞는 연출(최후 궁극기 처형)용 움찔. MonsterDefinition::HitFlinch의 방향별 애니메이션을 From 쪽에서
+	 * Strength(0~1) 세기로, VisualDuration(초, 애니메이션 시간) 길이로 얹는다. 평소 피격의 세기 계산·최소 간격은 거치지 않는다.
+	 */
+	void PlayScriptedHitFlinch(const FVector& From, float Strength, float VisualDuration);
 
 	/** Victim 기준으로 From(맞은 자리나 공격한 쪽)이 어느 쪽인가. 앞뒤 ±45° 안이면 앞·뒤, 아니면 좌·우. */
 	static EknightHitSide GetHitSide(const AActor& Victim, const FVector& From);
