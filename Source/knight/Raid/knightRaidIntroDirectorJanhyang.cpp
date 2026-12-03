@@ -26,7 +26,6 @@ namespace
 {
 	// Downstroke of AN_Janhyang_V2_026_run: wing_ray1_04_L at source time 0.5833 s.
 	// The pose is in-place. Travel moves the live boss, including its root, through the shot.
-	constexpr float SkimPhase = 14.f / 32.f;
 #if !UE_BUILD_SHIPPING
 	TAutoConsoleVariable<int32> CVarWaterWake(TEXT("knight.Intro.WaterWake"), 1,
 		TEXT("Compare the Janhyang entrance water response from the same camera. 0: original splash only."), ECVF_Cheat);
@@ -71,7 +70,7 @@ void AknightRaidIntroDirector::PrepareJanhyangPass()
 	// This in-place clip follows a deterministic root rail. Prepare the wing mark
 	// during the opening; the translucent material must be render-ready on contact.
 	const FVector TipOffset = Boss->GetMesh()->GetRelativeTransform().TransformPosition(SkimTipCS) * Boss->GetActorScale3D();
-	WingContact = PassRoot(WalkStart, End, SkimPhase) + Heading.RotateVector(TipOffset);
+	WingContact = PassRoot(WalkStart, End, WingSkimPhase) + Heading.RotateVector(TipOffset);
 	float SurfaceZ = 0.f;
 	bHasWingContact = UknightWaterRippleSubsystem::FindWaterSurface(GetWorld(), WingContact, SurfaceZ);
 	if (bHasWingContact)
@@ -96,7 +95,7 @@ void AknightRaidIntroDirector::SampleJanhyangPass(float TravelTime)
 	float SurfaceZ = 0.f;
 	if (UknightWaterRippleSubsystem::FindWaterSurface(GetWorld(), NominalTip, SurfaceZ))
 	{
-		const float Dip = FMath::SmoothStep(0.f, SkimPhase, Phase) * (1.f - FMath::SmoothStep(SkimPhase, 1.f, Phase));
+		const float Dip = FMath::SmoothStep(0.f, WingSkimPhase, Phase) * (1.f - FMath::SmoothStep(WingSkimPhase, 1.f, Phase));
 		// A placed mesh may already sit lower than the sampled contact pose. Correct
 		// in either direction so the wing skims the surface instead of burying the body.
 		Root.Z += (SurfaceZ - NominalTip.Z) * Dip;
@@ -194,7 +193,7 @@ void AknightRaidIntroDirector::TickJanhyangCues(float PreviousTime, float Time)
 	{
 		ShotSounds.Add(UGameplayStatics::SpawnSoundAttached(Definition->WaterPassSound, Boss->GetMesh()));
 	}
-	const float ContactTime = PassStart + Definition->WalkDuration * SkimPhase;
+	const float ContactTime = PassStart + Definition->WalkDuration * WingSkimPhase;
 	if (Time < ContactTime || !bHasWingContact) return;
 	const FVector Direction = PassDirection(WalkStart, FinalTransform);
 	if (PreviousTime < ContactTime)
@@ -253,8 +252,7 @@ void AknightRaidIntroDirector::FrameJanhyang(float DeltaSeconds, bool bInitial, 
 	if (FVector::DotProduct(Side, ToPlayer) < 0.) Side *= -1.;
 
 	const float Phase = FMath::Clamp((Elapsed - Definition->CloseDuration) / Definition->WalkDuration, 0.f, 1.f);
-	// The camera is planted while the wing crosses the sight line. The late pan
-	// catches up with the body after contact, leaving the wake visible behind it.
+	// The opening holds its wide view so the viewer can establish the direction of travel.
 	const float Pan = FMath::SmoothStep(.42f, .98f, Phase);
 	const FVector Rail = FMath::Lerp(Definition->CloseOffset, Definition->WideOffset, Pan);
 	const FVector Anchor = FMath::Lerp(WalkStart, End, FMath::Lerp(.22, .80, static_cast<double>(Pan)));
@@ -279,21 +277,32 @@ void AknightRaidIntroDirector::FrameJanhyang(float DeltaSeconds, bool bInitial, 
 
 	const float Opening = FMath::SmoothStep(0.f, .6f, Elapsed);
 	FOV = Definition->FieldOfView + 5.f * (1.f - Opening) + 3.f * Pan - 8.f * Finish;
-
-
-	// Hold the surface after the passage, then pick up the already turning head.
-	// Both comparison passes use exactly these marks, independent of the VFX toggle.
-	const float Contact = Definition->CloseDuration + Definition->WalkDuration * SkimPhase;
-	const float Insert = Contact + .40f, EndInsert = Contact + 1.50f;
-	if (bHasWingContact && Elapsed >= Insert && Elapsed < EndInsert)
+	// Cut on the early wing stroke. Complete the short push *before* the tip meets the
+	// water, then hold a world-space mark while the animal and spray leave the frame.
+	const float Contact = Definition->CloseDuration + Definition->WalkDuration * WingSkimPhase;
+	const float Insert = Contact - .72f;
+	const float LensSet = Contact - .10f;
+	const float WakeHoldEnd = Contact + 1.53f;
+	const float EndInsert = WakeHoldEnd + .22f;
+	if (bHasWingContact && Elapsed >= Insert)
 	{
-		Eye = WingContact + Side * 1210. + Travel * 220. + FVector::UpVector * 410.;
-		Aim = WingContact + Travel * 165. + FVector::UpVector * 20.;
-		FOV = 52.f;
+		const float Push = FMath::SmoothStep(Insert, LensSet, Elapsed);
+		const float Release = FMath::SmoothStep(WakeHoldEnd, EndInsert + .42f, Elapsed);
+		const float ContactFOV = Definition->FieldOfView - 16.f;
+		FOV = FMath::Lerp(FOV, ContactFOV, Push * (1.f - Release));
+		if (Elapsed < EndInsert)
+		{
+			// Look diagonally along the pass. From directly across the lake the nearer
+			// right wing overlaps the left tip and hides the first droplets.
+			const FVector SurfaceEye = WingContact + Side * 1360. - Travel * 1050. + FVector::UpVector * 670.;
+			const FVector SurfaceAim = WingContact - Travel * 190. + FVector::UpVector * 125.;
+			Eye = SurfaceEye + (1.f - Push) * (Side * 145. - Travel * 48.);
+			Aim = SurfaceAim + (1.f - Push) * (FVector::UpVector * 275. - Travel * 295.);
+		}
+		if (PC->PlayerCameraManager && !bInitial &&
+			(Elapsed - DeltaSeconds < Insert || (Elapsed - DeltaSeconds < EndInsert && Elapsed >= EndInsert)))
+			PC->PlayerCameraManager->SetGameCameraCutThisFrame();
 	}
-	if (bHasWingContact && PC->PlayerCameraManager && !bInitial &&
-		((Elapsed - DeltaSeconds < Insert && Elapsed >= Insert) || (Elapsed - DeltaSeconds < EndInsert && Elapsed >= EndInsert)))
-		PC->PlayerCameraManager->SetGameCameraCutThisFrame();
 	if (bInitial && UseWaterWake())
 	{
 		FPostProcessSettings& PP = Camera->GetCineCameraComponent()->PostProcessSettings;

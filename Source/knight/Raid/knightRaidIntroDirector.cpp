@@ -29,12 +29,38 @@
 #include "knight.h"
 #include "LoadingScreenManager.h"
 #include "Engine/GameInstance.h"
+#include "Engine/GameViewportClient.h"
+#include "RenderCommandFence.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "HAL/IConsoleManager.h"
 
 namespace
 {
+#if !UE_BUILD_SHIPPING
+TAutoConsoleVariable<int32> CVarIntroSpeedEdit(TEXT("knight.Intro.SpeedEdit"), 1,
+	TEXT("Apply encounter speed ramps. Sampled when the shot starts for matched-camera comparisons."));
+TAutoConsoleVariable<int32> CVarTraceIntroEdit(TEXT("knight.Intro.TraceEdit"), 0,
+	TEXT("Record source time, presentation time, speed and lens for each rendered encounter tick."));
+#endif
+
+// Integral of smoothstep across a finite ease, then a unit slope after the ease.
+// Sampling the integral keeps poses and cue crossings on the same clock even on long GPU frames.
+float IntegratedEase(float Time, float Duration)
+{
+	const float U = FMath::Clamp(Time / Duration, 0.f, 1.f);
+	return Duration * U * U * U * (1.f - .5f * U) + FMath::Max(0.f, Time - Duration);
+}
+
+float SampleRamp(float Time, float Start, float MinRate, float EaseIn, float Hold, float EaseOut, float& Rate)
+{
+	const float Age = Time - Start;
+	const float ReleaseAge = Age - EaseIn - Hold;
+	Rate = 1.f - (1.f - MinRate) * (FMath::SmoothStep(0.f, EaseIn, Age) - FMath::SmoothStep(0.f, EaseOut, ReleaseAge));
+	return Time - (1.f - MinRate) * (IntegratedEase(Age, EaseIn) - IntegratedEase(ReleaseAge, EaseOut));
+}
+
 FVector GroundWalkPosition(AknightMonsterCharacterBase& Boss, FVector Position)
 {
 	const auto* Capsule = Boss.GetCapsuleComponent();
@@ -106,6 +132,9 @@ bool AknightRaidIntroDirector::Start(AknightMonsterCharacterBase& InBoss, APlaye
 	Camera = GetWorld()->SpawnActor<ACineCameraActor>(Spawn);
 	if (!Camera) return false;
 	BossFilmPreset = knightCinematicCamera::ResolvePresetForBoss(&InBoss);
+#if !UE_BUILD_SHIPPING
+	bUseSpeedEdit = CVarIntroSpeedEdit.GetValueOnGameThread() != 0;
+#endif
 	constexpr float IntroAperture = 5.6f;
 	knightCinematicCamera::ConfigureCineCamera(Camera, Definition->FieldOfView, IntroAperture, false);
 	UCineCameraComponent* const CineComp = Camera->GetCineCameraComponent();
@@ -234,6 +263,34 @@ void AknightRaidIntroDirector::Pose(UAnimSequence* Sequence, float Time, bool bS
 	Mesh->UpdateComponentToWorld();
 }
 
+float AknightRaidIntroDirector::SampleSourceTime(float& Rate) const
+{
+	Rate = 1.f;
+	if (!bUseSpeedEdit) return PlaybackTime;
+	using knightCinematicCamera::EFilmPreset;
+	switch (BossFilmPreset)
+	{
+	case EFilmPreset::Janyeol:
+	{
+		const float Glow = Definition->CloseDuration + Definition->TravelDuration()
+			+ (ThroatGlowPose - Definition->RoarStartTime) / Definition->RoarPlayRate;
+		return SampleRamp(PlaybackTime, Glow, .65f, .48f, .10f, .16f, Rate);
+	}
+	case EFilmPreset::Janhyang:
+	{
+		const float WingSkim = Definition->CloseDuration + Definition->WalkDuration * WingSkimPhase;
+		return SampleRamp(PlaybackTime, WingSkim - .13f, .60f, .12f, .19f, .10f, Rate);
+	}
+	case EFilmPreset::Heukgwan:
+		// The descent runs at unity. Arm the settle only once a planted foot actually hits the arena.
+		if (LandingImpactAt >= 0.f) return SampleRamp(PlaybackTime, LandingImpactAt, .65f, .045f, .28f, .16f, Rate);
+		break;
+	default:
+		break;
+	}
+	return PlaybackTime;
+}
+
 void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -271,7 +328,8 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 	if (!bReturning && SkipProgress >= 1.f) Skip();
 	if (Bars) Bars->SetSkipProgress(bReturning ? -1.f : SkipProgress);
 	const float PreviousTime = Elapsed;
-	Elapsed += DeltaSeconds;
+	PlaybackTime += DeltaSeconds;
+	Elapsed = bReturning ? Elapsed + DeltaSeconds : SampleSourceTime(PlaybackRate);
 	const float WalkEnd = Definition->CloseDuration + Definition->TravelDuration();
 	if (bReturning)
 	{
@@ -295,6 +353,15 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 			Destroy();
 		}
 		return;
+	}
+	if (LandingSoundFence && LandingSoundFence->IsFenceComplete())
+	{
+		LandingSoundFence.Reset();
+		if (IsValid(LandingAudio))
+		{
+			LandingAudio->SetPaused(false);
+			UE_LOG(Logknight, Verbose, TEXT("Boss landing sound released after contact draw: frame=%llu"), GFrameCounter);
+		}
 	}
 	if (Bars) Bars->Amount = FMath::SmoothStep(0.f, .3f, Elapsed);
 	const float TravelTime = Elapsed - Definition->CloseDuration;
@@ -364,11 +431,24 @@ void AknightRaidIntroDirector::Tick(float DeltaSeconds)
 	}
 	// Query the planted pose after this frame's capsule and bones have both been updated.
 	if (BossFilmPreset == knightCinematicCamera::EFilmPreset::Janyeol) TickJanyeolCues(PreviousTime, Elapsed);
-	if (BossFilmPreset == knightCinematicCamera::EFilmPreset::Janhyang) TickJanhyangCues(PreviousTime, Elapsed);
+	if (BossFilmPreset == knightCinematicCamera::EFilmPreset::Janhyang)
+	{
+		TickJanhyangCues(PreviousTime, Elapsed);
+		// The wing, its wake and the two shot-owned sprays share a beat. Keep other water FX on world time.
+		for (const auto& Effect : ShotEffects)
+			if (UNiagaraComponent* Spray = Effect.Get()) Spray->SetCustomTimeDilation(PlaybackRate);
+	}
 	if (Definition->Flight && FlightPathProgress > FlightApexProgress && Elapsed < WalkEnd)
 		CheckLandingContact(TravelTime);
 	if (BossFilmPreset == knightCinematicCamera::EFilmPreset::Heukgwan) TickHeukgwanGroundCues(PreviousTime, Elapsed);
-	UpdateCamera(DeltaSeconds);
+	UpdateCamera(Elapsed - PreviousTime);
+#if !UE_BUILD_SHIPPING
+	if (CVarTraceIntroEdit.GetValueOnGameThread())
+	{
+		UE_LOG(Logknight, Log, TEXT("IntroEdit frame=%llu playback=%.5f source=%.5f rate=%.5f lens=%.3f"),
+			GFrameCounter, PlaybackTime, Elapsed, PlaybackRate, Camera->GetCineCameraComponent()->GetHorizontalFieldOfView());
+	}
+#endif
 }
 
 void AknightRaidIntroDirector::CheckLandingContact(float TravelTime)
@@ -402,7 +482,18 @@ void AknightRaidIntroDirector::CheckLandingContact(float TravelTime)
 	if (LandingImpactAt >= 0.f) return;
 
 	LandingImpactAt = Elapsed;
-	if (IsValid(LandingAudio)) LandingAudio->SetPaused(false);
+	if (IsValid(LandingAudio))
+	{
+		if (UGameViewportClient* Viewport = GetWorld()->GetGameViewport())
+		{
+			LandingSoundViewport = Viewport;
+			Viewport->OnEndDraw().AddUObject(this, &ThisClass::OnLandingViewportDrawn);
+		}
+		else
+		{
+			LandingAudio->SetPaused(false);
+		}
+	}
 	if (bHasFloor && Definition->LandingDust)
 	{
 		const FRotator SurfaceRotation = FRotationMatrix::MakeFromZX(Floor.ImpactNormal, Boss->GetActorForwardVector()).Rotator();
@@ -412,6 +503,28 @@ void AknightRaidIntroDirector::CheckLandingContact(float TravelTime)
 	}
 	UE_LOG(Logknight, Log, TEXT("Boss cinematic touchdown: t=%.3f frame=%llu surface=%d sole=%s floor=%s sound=%s"),
 		Elapsed, GFrameCounter, bHasFloor, *Sole.ToCompactString(), *Floor.ImpactPoint.ToCompactString(), *GetNameSafe(LandingAudio.Get()));
+}
+
+void AknightRaidIntroDirector::OnLandingViewportDrawn()
+{
+	// This viewport has submitted the contact pose, the dust and the camera downbeat.
+	// Let the prepared voice join that frame once the renderer has processed the draw.
+	if (LandingSoundViewport.IsValid()) LandingSoundViewport->OnEndDraw().RemoveAll(this);
+	LandingSoundViewport.Reset();
+	LandingSoundFence = MakeShared<FRenderCommandFence>();
+	LandingSoundFence->BeginFence();
+}
+
+void AknightRaidIntroDirector::CancelPendingLandingSound()
+{
+	if (LandingSoundViewport.IsValid()) LandingSoundViewport->OnEndDraw().RemoveAll(this);
+	LandingSoundViewport.Reset();
+	LandingSoundFence.Reset();
+}
+
+UNiagaraComponent* AknightRaidIntroDirector::GetLandingDust() const
+{
+	return LandingDust.Get();
 }
 
 void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
@@ -527,11 +640,11 @@ void AknightRaidIntroDirector::UpdateCamera(float DeltaSeconds, bool bInitial)
 		}
 	}
 	const FRotator CamRot = (Aim - Desired).Rotation();
-	if (bInLandingShot && !bInRoarShot && LandingImpactAt >= 0.f && Definition->LandingShakeDuration > 0.f)
+	if (IsLandingCameraWide() && LandingImpactAt >= 0.f && Definition->LandingShakeDuration > 0.f)
 	{
 		const auto* Manager = Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager);
 		const float Strength = Manager ? Manager->GetShakeScale() : 1.f;
-		const float Recovery = FMath::SmoothStep(0.f, Definition->LandingShakeDuration, Elapsed - LandingImpactAt);
+		const float Recovery = FMath::SmoothStep(0.f, Definition->LandingShakeDuration, PlaybackTime - LandingImpactAt);
 		LandingCameraDrop = Strength * Definition->LandingShake * (1.f - Recovery);
 		Desired.Z -= LandingCameraDrop;
 	}
@@ -616,7 +729,9 @@ void AknightRaidIntroDirector::BeginReturn()
 	bReturning = true; ReturnTime = 0.f;
 	StopShotEffects();
 	const bool bMovedToEnd = !Boss->GetActorLocation().Equals(FinalTransform.GetLocation(), 1.);
-	if (LandingImpactAt < 0.f && IsValid(LandingAudio)) LandingAudio->Stop();
+	if ((LandingImpactAt < 0.f || IsLandingSoundPending()) && IsValid(LandingAudio))
+		LandingAudio->Stop();
+	CancelPendingLandingSound();
 	Boss->SetActorTransform(FinalTransform, false, nullptr, ETeleportType::TeleportPhysics);
 	if (Definition->bGroundWalk && bMovedToEnd) Pose(Definition->Idle, 0.f, true);
 	if (Definition->bUseLandingShot && Definition->Flight && bMovedToEnd)
@@ -645,6 +760,7 @@ void AknightRaidIntroDirector::Stop(bool bResumeCombat)
 {
 	if (!bPlaying) return;
 	bPlaying = false; SetActorTickEnabled(false); OnDone = nullptr;
+	CancelPendingLandingSound();
 	const bool bCommitOpening = bResumeCombat && Definition->Opening != nullptr;
 	RestoreBoss(bCommitOpening);
 	if (Bars) { Bars->RemoveFromParent(); Bars = nullptr; }

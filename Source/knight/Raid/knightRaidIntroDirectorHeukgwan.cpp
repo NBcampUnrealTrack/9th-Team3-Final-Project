@@ -212,7 +212,11 @@ void AknightRaidIntroDirector::FrameLanding(float WalkEnd, FVector& Eye, FVector
 	const float ShadowGrade = FMath::SmoothStep(Contact - 1.15f, Contact, Elapsed);
 	Grade.bOverride_ColorGainShadows = true;
 	Grade.ColorGainShadows = FVector4(1. + .025 * ShadowGrade, 1., 1. + .075 * ShadowGrade, 1.);
-	const float Start = FMath::Max(WalkEnd - Definition->RoarReframeDuration, Contact + Definition->LandingShakeDuration);
+	// Hold the Knight's wide shoulder shot through foot contact, the kick and leg compression.
+	// The cut's source clock follows the landing pose even while the performance is slowed.
+	constexpr float CompressionHold = .45f;
+	const float Start = FMath::Max(WalkEnd - Definition->RoarReframeDuration,
+		Contact + FMath::Max(CompressionHold, Definition->LandingShakeDuration));
 	if (Elapsed >= Start)
 	{
 		if (!bInRoarShot)
@@ -224,13 +228,14 @@ void AknightRaidIntroDirector::FrameLanding(float WalkEnd, FVector& Eye, FVector
 			LocalPlayerHeadAtReframe = Player->GetActorTransform().InverseTransformPosition(Head);
 			RoarBlendFrom = Camera->GetActorTransform();
 			RoarBlendFromFOV = Camera->GetCameraComponent()->FieldOfView;
+			RoarPushEndsAt = Start + FMath::Max(.90f, Definition->RoarReframeDuration);
 			bInRoarShot = true;
 		}
 		const FVector HeadAnchor = Player->GetActorTransform().TransformPosition(LocalPlayerHeadAtReframe);
 		const FVector& Shift = Definition->RoarEyeOffset;
 		const FVector RoarEye = HeadAnchor + Forward * Shift.X + Right * Shift.Y + FVector::UpVector * Shift.Z;
 		const FVector AimMark = FinalTransform.TransformPositionNoScale(Definition->RoarAimOffset);
-		const float Weight = FMath::SmoothStep(Start, FMath::Max(Start + .1f, WalkEnd), Elapsed);
+		const float Weight = FMath::SmoothStep(Start, RoarPushEndsAt, Elapsed);
 		Eye = FMath::Lerp(RoarBlendFrom.GetLocation(), RoarEye, Weight);
 		CollisionOrigin = FMath::Lerp(Pivot, HeadAnchor, Weight);
 		// Blend sightlines at the same subject depth. At full weight the world-space
@@ -250,7 +255,10 @@ void AknightRaidIntroDirector::FrameLanding(float WalkEnd, FVector& Eye, FVector
 	Eye = ShoulderEye;
 	CollisionOrigin = Pivot;
 	const double PlantedHeight = Boss->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	Focus = Landing + FVector::UpVector * (.78 * PlantedHeight);
+	// Hold the fixed sightline high enough for the outstretched neck at first contact.
+	// Angle the mark up by about 6.5 degrees at any player-to-landing distance.
+	const double Headroom = .115 * FVector::Dist2D(ShoulderEye, Landing);
+	Focus = Landing + FVector::UpVector * (.78 * PlantedHeight + Headroom);
 	const double Lens = FMath::RadiansToDegrees(2. * FMath::Atan(ShotAspect / 2.39
 		* FMath::Tan(FMath::DegreesToRadians(Definition->ShoulderFOV * .5))));
 	knightCinematicCamera::SetCinematicFOV(Camera->GetCineCameraComponent(), static_cast<float>(Lens));

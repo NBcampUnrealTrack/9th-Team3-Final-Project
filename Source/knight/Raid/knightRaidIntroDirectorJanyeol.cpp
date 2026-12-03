@@ -50,7 +50,7 @@ void AknightRaidIntroDirector::UpdateJanyeolFirelight(float PoseTime)
 	// Clip time is shared with the actual roar. The ember in the throat catches first,
 	// then the jet briefly becomes the key on the downward-facing armour and the sand.
 	const float Decay = 1.f - FMath::SmoothStep(5.92f, 6.22f, PoseTime);
-	const float Heat = Decay * (.32f * FMath::SmoothStep(5.08f, 5.46f, PoseTime)
+	const float Heat = Decay * (.32f * FMath::SmoothStep(ThroatGlowPose, 5.46f, PoseTime)
 		+ .68f * FMath::SmoothStep(5.52f, 5.86f, PoseTime));
 	if (Heat <= 0.f)
 	{
@@ -185,15 +185,20 @@ void AknightRaidIntroDirector::FrameJanyeol(float DeltaSeconds, bool bInitial, F
 	Eye = FMath::Lerp(OpeningEye, SideEye, Follow);
 	Aim = FMath::Lerp(OpeningAim, Aim, Pan);
 	FOV = FMath::Lerp(Definition->FieldOfView, Definition->FieldOfView - 4.f, Follow);
-	if (WalkTime < Travel) return;
-
 	const float RoarTime = WalkTime - Travel;
-	const float Gather = FMath::SmoothStep(0.f, .44f, RoarTime);
-	const FVector HeroEye = BodyMark + Facing.RotateVector(Definition->RoarOffset);
-	Eye = FMath::Lerp(SideEye, HeroEye, Gather);
-	// Frame ahead of the mouth; the bright jet crosses the image instead of
-	// projecting directly over the boss. Hold the lens through ignition and peak.
-	Aim += Facing.GetForwardVector() * (260.f * Gather);
+	const float RoarPose = Definition->RoarStartTime + RoarTime * Definition->RoarPlayRate;
+	const float Push = FMath::SmoothStep(ThroatGlowPose, AudibleIgnitionPose, RoarPose);
+	if (Push <= 0.f) return;
+
+	// Move with the first light inside the mouth. The final sightline is fixed
+	// to the planted body, with space ahead of the jaw for the fire stream.
+	const FVector JawFrame = BodyMark + Facing.RotateVector(Definition->FocusOffset + FVector(245., 0., 56.));
+	const FVector RoarEye = BodyMark + Facing.RotateVector(Definition->RoarOffset);
+	const FVector HeroEye = RoarEye + (JawFrame - RoarEye).GetSafeNormal() * 58.;
+	Eye = FMath::Lerp(Eye, HeroEye, Push);
+	Aim = FMath::Lerp(Aim, JawFrame, Push);
+	FOV -= 5.f * Push;
+
 	const float Reveal = FMath::SmoothStep(1.85f, Definition->RoarDuration - .30f, RoarTime);
 	if (Reveal > 0.f)
 	{

@@ -22,6 +22,8 @@ class UAnimSequence;
 class UknightAbilitySystemComponent;
 class UDecalComponent;
 class UMaterialInstanceDynamic;
+class UGameViewportClient;
+class FRenderCommandFence;
 
 /** Transient, per-entry camera/animation/audio tracks. Never creates a second boss or edits combat data. */
 UCLASS(NotBlueprintable, Transient)
@@ -36,6 +38,10 @@ public:
 	void Stop(bool bResumeCombat);
 	bool IsPlaying() const { return bPlaying; }
 	float GetPresentationTime() const { return Elapsed; }
+	bool IsRoarCameraSettled() const { return bInRoarShot && Elapsed >= RoarPushEndsAt; }
+	bool IsLandingCameraWide() const { return bInLandingShot && !bInRoarShot; }
+	bool IsLandingSoundPending() const { return LandingSoundViewport.IsValid() || LandingSoundFence.IsValid(); }
+	UNiagaraComponent* GetLandingDust() const;
 	const FTransform& GetCombatTransform() const { return FinalTransform; }
 	TFunction<void()> OnDone;
 	virtual void Tick(float DeltaSeconds) override;
@@ -67,6 +73,8 @@ private:
 	void StopJanyeolLights();
 	void StopShotEffects();
 	void CheckLandingContact(float TravelTime);
+	void OnLandingViewportDrawn();
+	void CancelPendingLandingSound();
 	void PrepareLandingGroundOffset();
 	void ApplyLandingMeshOffset(double Height);
 	void BeginReturn();
@@ -76,6 +84,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UPointLightComponent> Fill;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> Voice;
 	UPROPERTY(Transient) TObjectPtr<UAudioComponent> LandingAudio;
+	TWeakObjectPtr<UGameViewportClient> LandingSoundViewport;
+	TSharedPtr<FRenderCommandFence> LandingSoundFence;
 	TWeakObjectPtr<UNiagaraComponent> LandingDust;
 	TWeakObjectPtr<UNiagaraComponent> JanyeolFlame;
 	TWeakObjectPtr<UNiagaraComponent> JanyeolHeat;
@@ -122,11 +132,19 @@ private:
 	bool bCameraAnchored = false;
 	bool bInLandingShot = false;
 	bool bInRoarShot = false;
+	float RoarPushEndsAt = 0.f;
 	bool bRoarShakePlayed = false;
 	FVector LocalPlayerHeadAtReframe = FVector::ZeroVector;
 	FTransform RoarBlendFrom;
 	float RoarBlendFromFOV = 0.f;
 	float EntryFOV = 90.f;
+	// Wall-rate playback time and the sampled animation/cue time diverge only inside the edit.
+	float PlaybackTime = 0.f;
+	float PlaybackRate = 1.f;
+	bool bUseSpeedEdit = true;
+	float SampleSourceTime(float& Rate) const;
+	static constexpr float ThroatGlowPose = 5.08f;
+	static constexpr float WingSkimPhase = 14.f / 32.f;
 	float Elapsed = 0.f;
 	float ReturnTime = 0.f;
 	float ReturnLightIntensity = 0.f;
