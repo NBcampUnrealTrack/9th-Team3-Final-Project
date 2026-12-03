@@ -33,11 +33,6 @@ void UknightHUDPlayerStatus::NativeConstruct()
 	{
 		Txt_Overheat->SetVisibility(ESlateVisibility::Collapsed);
 	}
-	if (Txt_Boost && !bBoostTextColorSaved)
-	{
-		BoostTextColor = Txt_Boost->GetColorAndOpacity();
-		bBoostTextColorSaved = true;
-	}
 
 	const ULocalPlayer* const LocalPlayer = GetOwningLocalPlayer();
 	const UknightUISubsystem* const UI = LocalPlayer ? LocalPlayer->GetSubsystem<UknightUISubsystem>() : nullptr;
@@ -172,12 +167,8 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 	}
 	if (Txt_Boost)
 	{
-		// 가불이면 음수 그대로(-12%) 붉게. 0%는 "-0%"가 되지 않게 0으로 보인다.
-		Txt_Boost->SetText(FText::AsPercent(StaminaDebtFraction > 0.f ? -StaminaDebtFraction : FMath::Clamp(VM->GetBoostPercent(), 0.f, 1.f)));
-		if (bBoostTextColorSaved)
-		{
-			Txt_Boost->SetColorAndOpacity(bStaminaDebt ? FSlateColor(StaminaDebtColor) : BoostTextColor);
-		}
+		// 가불이어도 퍼센트 글자는 0%에서 멈춘다. 빚진 양은 바 안의 붉은 막대와 과열 글자로 보여 준다.
+		Txt_Boost->SetText(FText::AsPercent(FMath::Clamp(VM->GetBoostPercent(), 0.f, 1.f)));
 	}
 	if (Txt_Overheat)
 	{

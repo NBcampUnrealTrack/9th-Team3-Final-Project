@@ -71,7 +71,9 @@ void UknightAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	if (Movement)
 	{
 		CachedVelocity = Movement->Velocity;
-		bCachedIsFalling = Movement->IsFalling();
+		// 낮은 턱에서 걸어 내려갈 때는 공중으로 치지 않는다(낙하·착지 자세 없이 내려서게). UknightMovementComponent::IsFallingForAnimation 참고.
+		const UknightMovementComponent* const KnightMovement = Cast<UknightMovementComponent>(Movement);
+		bCachedIsFalling = KnightMovement ? KnightMovement->IsFallingForAnimation() : Movement->IsFalling();
 		bCachedHasAcceleration = !Movement->GetCurrentAcceleration().IsNearlyZero();
 		bCachedPlayingRootMotion = bIgnoreRootMotionVelocity && Character->IsPlayingRootMotion();
 	}

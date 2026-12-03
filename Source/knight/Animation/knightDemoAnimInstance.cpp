@@ -85,9 +85,12 @@ void UknightDemoAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	const double TargetBattleSpeed = bRunning ? FMath::Min(UnweightedSpeed2D, 800.0) : FMath::Min(UnweightedSpeed2D, 500.0);
 	const double SpeedLength = FMath::FInterpTo(GetFloatVar(TEXT("Speed(Length)")), TargetBattleSpeed, DeltaSeconds, SpeedLengthInterpSpeed);
 
-	SetBoolVar(TEXT("IsInAir"), Movement->IsFalling());
+	// 낮은 턱에서 걸어 내려갈 때는 공중으로 치지 않는다 → 상태 머신이 이동 상태에 머물러 착지 모션 없이 바로 이어 걷는다.
+	// 기준 높이는 UknightMovementComponent::LandingActionDelayMinLedgeDrop (IsFallingForAnimation 참고).
+	const bool bInAir = KnightMovement ? KnightMovement->IsFallingForAnimation() : Movement->IsFalling();
+	SetBoolVar(TEXT("IsInAir"), bInAir);
 	// 비전투 이동 속도: 공중에서는 0, 평상시 이동은 540(걷기 모션), Shift 달리기는 810(달리기 모션).
-	const float TargetRelaxedSpeed = Movement->IsFalling()
+	const float TargetRelaxedSpeed = bInAir
 		? 0.f
 		: static_cast<float>(bRunning ? FMath::Min(UnweightedSpeed2D, 810.0) : FMath::Min(UnweightedSpeed2D, 540.0));
 	RelaxedLocomotionSpeed = FMath::FInterpTo(RelaxedLocomotionSpeed, TargetRelaxedSpeed, DeltaSeconds, RelaxedSpeedInterpSpeed);
@@ -122,7 +125,7 @@ void UknightDemoAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	// (2026-10-20) 칼을 든 때(State.Combat)만. 락온 중이어도 칼이 등에 있으면 칼을 쥔 자세·다리 보정·왼손 IK가 켜지지 않게 한다.
 	// 락온 중에는 납도하지 않으므로(CombatStance), 칼을 든 락온은 내내 전투 이동(옆·뒤 스텝)이다.
 	SetBoolVar(TEXT("isBattleState"), HasTag(TAG_State_Combat_Demo));
-	SetBoolVar(TEXT("isLocomotion"), !Movement->IsFalling() && !IsAnyMontagePlaying());
+	SetBoolVar(TEXT("isLocomotion"), !bInAir && !IsAnyMontagePlaying());
 	SetFloatVar(TEXT("BattleStanceTimer"), 0.0);
 
 	const bool bGuard = HasTag(knightGameplayTags::State_Guarding) && !bRunning;
