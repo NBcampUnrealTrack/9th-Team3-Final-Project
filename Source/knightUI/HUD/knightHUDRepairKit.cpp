@@ -186,7 +186,7 @@ void UknightHUDRepairKit::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 	// 게이지 윗선은 이 위젯이 직접 그리므로, 차오른 높이가 바뀌면 다시 그리게 한다(안 하면 처음 그림이 그대로 남는다).
 	const float RepairPercent = Bar_RepairGauge ? Bar_RepairGauge->GetPercent() : 0.f;
 	const float SkillPercent = Bar_SkillCooldown ? Bar_SkillCooldown->GetPercent() : 0.f;
-	if (!FMath::IsNearlyEqual(RepairPercent, PaintedRepairPercent, .002f) || !FMath::IsNearlyEqual(SkillPercent, PaintedSkillPercent, .002f))
+	if (!FMath::IsNearlyEqual(RepairPercent, PaintedRepairPercent, 1.e-5f) || !FMath::IsNearlyEqual(SkillPercent, PaintedSkillPercent, 1.e-5f))
 	{
 		PaintedRepairPercent = RepairPercent;
 		PaintedSkillPercent = SkillPercent;
@@ -335,22 +335,39 @@ void UknightHUDRepairKit::PaintGaugeTopLine(const UProgressBar* Bar, const FGeom
 	FVector2f Pos, Size;
 	if (!GetLocalRect(Bar, this, Pos, Size)) return;
 	const float Y = Pos.Y + Size.Y * (1.f - Percent);
-	// 양 끝은 칸(게이지의 부모, 테두리 그림과 같은 크기) 테두리 안쪽 선까지. 깎인 모서리 높이에서는 사선을 따라 짧아진다.
-	FVector2f FramePos = Pos, FrameSize = Size;
-	GetLocalRect(Bar->GetParent(), this, FramePos, FrameSize);
-	const float Border = FrameSize.X * GaugeFrameBorder;
-	const float Bevel = FrameSize.X * GaugeFrameBevel;
-	const float FromTop = Y - FramePos.Y;
-	const float FromBottom = FramePos.Y + FrameSize.Y - Y;
-	const float Left = FramePos.X + FMath::Max(Border, Bevel - FromTop);
-	const float Right = FramePos.X + FrameSize.X - FMath::Max(Border, Bevel - FromBottom);
-	if (Right <= Left) return;
+	// 선 모양 틀: 게이지 색 그림(FillImage, 깎인 모서리가 있는 모양)을 게이지 영역보다 양옆·위아래로 GaugeTopLineOverhang만큼 크게 놓은 것.
+	// 그 그림의 Y 높이 한 줄만 잘라 그리므로, 그림이 있는 곳에만 선이 나오고 깎인 모서리 바깥(테두리 쪽)은 그려지지 않는다.
+	FSlateBrush Brush = Bar->GetWidgetStyle().FillImage;
+	if (!Brush.GetResourceObject()) return;
+	Brush.DrawAs = ESlateBrushDrawType::Image;
+	Brush.Margin = FMargin(0.f);
+	Brush.Tiling = ESlateBrushTileType::NoTile;
+	const FVector2f BoxPos = Pos - FVector2f(GaugeTopLineOverhang);
+	const FVector2f BoxSize = Size + FVector2f(GaugeTopLineOverhang * 2.f);
+	// 화면 픽셀에 맞춘다: 선이 픽셀 사이에 걸치면 위아래 가장자리가 흐려졌다 또렷해졌다 하며 차오를 때마다 번쩍인다.
+	// 높이와 굵기를 정수 픽셀로 맞춰, 늘 같은 굵기로 한 픽셀씩 올라가게 한다.
+	const float PixelScale = FMath::Max(Geometry.Scale, .01f);
+	// 선 아래 끝은 색 윗면이 걸친 픽셀 줄의 아래 경계. 선은 거기서 위로 쌓여 색 윗면(반쯤 칠해진 줄)을 덮는다.
+	const float EdgeRow = FMath::FloorToFloat(Geometry.LocalToAbsolute(FVector2f(0.f, Y)).Y);
+	const float LineBottom = Geometry.AbsoluteToLocal(FVector2f(0.f, EdgeRow + 1.f)).Y;
+	const auto DrawBand = [&](int32 BandLayer, float Thickness, const FLinearColor& Color)
+	{
+		const float Pixels = FMath::Max(1.f, FMath::RoundToFloat(Thickness * PixelScale));
+		// 빛 번짐(굵은 띠)은 선 위아래로 고르게 퍼지게 한다.
+		const float Below = FMath::FloorToFloat((Pixels - FMath::Max(1.f, FMath::RoundToFloat(GaugeTopLineThickness * PixelScale))) * .5f);
+		const float Top = FMath::Max(LineBottom - (Pixels - Below) / PixelScale, BoxPos.Y);
+		const float Bottom = FMath::Min(LineBottom + Below / PixelScale, BoxPos.Y + BoxSize.Y);
+		if (Bottom <= Top) return;
+		Brush.SetUVRegion(FBox2f(FVector2f(0.f, (Top - BoxPos.Y) / BoxSize.Y), FVector2f(1.f, (Bottom - BoxPos.Y) / BoxSize.Y)));
+		FSlateDrawElement::MakeBox(Out, BandLayer, Geometry.ToPaintGeometry(FVector2f(BoxSize.X, Bottom - Top),
+			FSlateLayoutTransform(FVector2f(BoxPos.X, Top))), &Brush, ESlateDrawEffect::None, Color);
+	};
 	FLinearColor Glow = GaugeTopLineColor;
 	Glow.A *= .3f * Tint;
-	knightHUDDraw::Lines(Out, Layer, Geometry, {{Left, Y}, {Right, Y}}, Glow, GaugeTopLineThickness * 3.f);
+	DrawBand(Layer, GaugeTopLineThickness * 3.f, Glow);
 	FLinearColor Line = GaugeTopLineColor;
 	Line.A *= Tint;
-	knightHUDDraw::Lines(Out, Layer + 1, Geometry, {{Left, Y}, {Right, Y}}, Line, GaugeTopLineThickness);
+	DrawBand(Layer + 1, GaugeTopLineThickness, Line);
 }
 
 float UknightHUDRepairKit::UpdateSkillFill()

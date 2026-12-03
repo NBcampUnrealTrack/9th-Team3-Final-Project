@@ -82,24 +82,21 @@ protected:
 
 	/**
 	 * 게이지(수리 키트 충전·무기 스킬 쿨타임) 모양. 아이콘 뒤에 깔리는 색 층이며, 시작할 때 위젯 블루프린트 값을 덮어쓴다.
-	 * GaugeFillColor: 차오른 부분 색(지금 무채색 계열에서 조금 밝게). GaugeTopLineColor·GaugeTopLineThickness: 차오른 높이에 긋는 밝은 선.
+	 * GaugeFillColor: 차오른 부분 색(지금 무채색 계열에서 조금 밝게). GaugeTopLineColor·GaugeTopLineThickness: 차오른 높이에 긋는 선(게이지보다 조금 밝은 남회색, 흰색은 너무 튀고 진한 남색은 묻힘).
 	 * GaugeInset: 칸 테두리 안쪽으로 띄우는 여백(px). 색이 테두리를 덮지 않게. 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Gauge")
 	FLinearColor GaugeFillColor = FLinearColor(.14f, .15f, .165f, .85f);
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Gauge")
-	FLinearColor GaugeTopLineColor = FLinearColor(1.f, 1.f, 1.f, .85f);
+	FLinearColor GaugeTopLineColor = FLinearColor(.3f, .36f, .48f, .95f);
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Gauge", meta=(ClampMin=0, ClampMax=6))
 	float GaugeTopLineThickness = 2.f;
 	/**
-	 * 윗선 양 끝을 칸 테두리 안쪽 선에 맞추기 위한 테두리 그림(T_UI_HUDActionFrame) 치수, 칸 크기에 대한 비율.
-	 * GaugeFrameBorder: 바깥에서 테두리 안쪽 선까지. GaugeFrameBevel: 깎인 모서리(왼쪽 위·오른쪽 아래) 안쪽 사선이 변과 만나는 거리.
-	 * 테두리 그림이 바뀌면 함께 고친다.
+	 * 윗선은 게이지 색 그림(깎인 모서리가 있는 모양)을 틀로 써서 그림이 있는 곳에만 그린다(테두리 쪽 모서리 바깥은 안 그림).
+	 * 틀은 게이지 영역보다 사방으로 GaugeTopLineOverhang(px)만큼 크다. GaugeInset보다 충분히 작아야 테두리를 덮지 않는다.
 	 */
-	UPROPERTY(EditAnywhere, Category="Knight|HUD|Gauge", meta=(ClampMin=0, ClampMax=.5))
-	float GaugeFrameBorder = .027f;
-	UPROPERTY(EditAnywhere, Category="Knight|HUD|Gauge", meta=(ClampMin=0, ClampMax=.5))
-	float GaugeFrameBevel = .156f;
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Gauge", meta=(ClampMin=0, ClampMax=10))
+	float GaugeTopLineOverhang = 2.f;
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Gauge", meta=(ClampMin=0, ClampMax=20))
 	float GaugeInset = 6.f;
 
