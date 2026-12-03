@@ -4,8 +4,11 @@
 #include "Components/ProgressBar.h"
 #include "Engine/LocalPlayer.h"
 #include "Foundation/knightUISubsystem.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "HUD/knightHUDScreenDraw.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "ViewModels/knightVM_PlayerStatus.h"
 #include "Widgets/SWidget.h"
 
@@ -15,6 +18,13 @@ namespace
 	constexpr float RecoveryDuration = .56f;
 }
 
+UknightHUDPlayerStatus::UknightHUDPlayerStatus(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	// 가불 경고음 기본값(짧은 거절음). 위젯 블루프린트에서 바꿀 수 있다.
+	StaminaDebtSound = FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/S_UI_Error.S_UI_Error"));
+}
+
 void UknightHUDPlayerStatus::NativeConstruct()
 {
 	Super::NativeConstruct();
@@ -22,6 +32,11 @@ void UknightHUDPlayerStatus::NativeConstruct()
 	if (Txt_Overheat)
 	{
 		Txt_Overheat->SetVisibility(ESlateVisibility::Collapsed);
+	}
+	if (Txt_Boost && !bBoostTextColorSaved)
+	{
+		BoostTextColor = Txt_Boost->GetColorAndOpacity();
+		bBoostTextColorSaved = true;
 	}
 
 	const ULocalPlayer* const LocalPlayer = GetOwningLocalPlayer();
@@ -34,7 +49,7 @@ void UknightHUDPlayerStatus::NativeConstruct()
 	ViewModel = VM;
 
 	using FFields = UknightVM_PlayerStatus::FFieldNotificationClassDescriptor;
-	const UE::FieldNotification::FFieldId Fields[] = { FFields::Health, FFields::MaxHealth, FFields::HealthPercent, FFields::BoostPercent, FFields::bOverheated };
+	const UE::FieldNotification::FFieldId Fields[] = { FFields::Health, FFields::MaxHealth, FFields::HealthPercent, FFields::BoostPercent, FFields::BoostDebtPercent, FFields::bOverheated };
 	for (const UE::FieldNotification::FFieldId& Field : Fields)
 	{
 		VM->AddFieldValueChangedDelegate(Field, INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(this, &ThisClass::HandleViewModelChanged));
@@ -105,6 +120,27 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 	bOverheated = VM->IsOverheated();
 	bLowBoost = VM->GetMaxBoostGauge() > 0.f && VM->GetBoostPercent() <= LowBoostThreshold;
 
+	// 가불: 0 이하면 행동을 못 쓴다. 빚 비율은 최대치 대비(바 길이에 그대로 그린다).
+	const bool bWasDebt = bStaminaDebt && DebtPawn.Get() == Pawn;
+	bStaminaDebt = VM->GetMaxBoostGauge() > 0.f && VM->GetBoostPercent() <= 0.f;
+	StaminaDebtFraction = bStaminaDebt ? FMath::Clamp(VM->GetBoostDebtPercent(), 0.f, 1.f) : 0.f;
+	if (bStaminaDebt && !bWasDebt)
+	{
+		// 같은 기체가 가불에 새로 들어설 때만 울린다(기체가 바뀐 직후 값이 들어오는 경우는 빼고).
+		DebtPulseTime = 0.f;
+		const UWorld* const World = GetWorld();
+		const double Now = World ? World->GetRealTimeSeconds() : 0.0;
+		if (DebtPawn.Get() == Pawn && Now - LastDebtSoundTime >= StaminaDebtSoundCooldown)
+		{
+			if (USoundBase* const Sound = StaminaDebtSound.LoadSynchronous())
+			{
+				UGameplayStatics::PlaySound2D(this, Sound, StaminaDebtVolume);
+			}
+			LastDebtSoundTime = Now;
+		}
+	}
+	DebtPawn = Pawn;
+
 	if (Bar_Health)
 	{
 		Bar_Health->SetPercent(DisplayedHealth);
@@ -136,11 +172,16 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 	}
 	if (Txt_Boost)
 	{
-		Txt_Boost->SetText(FText::AsPercent(FMath::Clamp(VM->GetBoostPercent(), 0.f, 1.f)));
+		// 가불이면 음수 그대로(-12%) 붉게. 0%는 "-0%"가 되지 않게 0으로 보인다.
+		Txt_Boost->SetText(FText::AsPercent(StaminaDebtFraction > 0.f ? -StaminaDebtFraction : FMath::Clamp(VM->GetBoostPercent(), 0.f, 1.f)));
+		if (bBoostTextColorSaved)
+		{
+			Txt_Boost->SetColorAndOpacity(bStaminaDebt ? FSlateColor(StaminaDebtColor) : BoostTextColor);
+		}
 	}
 	if (Txt_Overheat)
 	{
-		Txt_Overheat->SetVisibility(bOverheated ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		Txt_Overheat->SetVisibility(bOverheated || bStaminaDebt ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
 	if (const TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
 
@@ -164,7 +205,7 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 bool UknightHUDPlayerStatus::NeedsTick() const
 {
 	return DisplayedHealth > HealthPercent || GhostPercent > HealthPercent || RecoveryTimeLeft > 0.f
-		|| bLowHealth || bOverheated || bLowBoost;
+		|| bLowHealth || bOverheated || bLowBoost || bStaminaDebt;
 }
 
 void UknightHUDPlayerStatus::UpdateTicker()
@@ -222,14 +263,23 @@ void UknightHUDPlayerStatus::ApplyAnimation(float DeltaTime)
 	{
 		Bar_Boost->SetRenderOpacity(bOverheated ? Pulse : 1.f);
 	}
+	// 가불은 평소 깜박임보다 빠르게(StaminaDebtPulsePeriod).
+	DebtPulseTime = bStaminaDebt ? FMath::Fmod(DebtPulseTime + DeltaTime, FMath::Max(.1f, StaminaDebtPulsePeriod)) : 0.f;
+	const float DebtPulse = FMath::Lerp(PulseMinOpacity, 1.f, 0.5f + 0.5f * FMath::Cos(DebtPulseTime / FMath::Max(.1f, StaminaDebtPulsePeriod) * UE_TWO_PI));
+	const float AlertPulse = bStaminaDebt ? DebtPulse : Pulse;
 	if (Txt_Overheat)
 	{
-		Txt_Overheat->SetRenderOpacity(bOverheated ? Pulse : 1.f);
+		Txt_Overheat->SetRenderOpacity(bStaminaDebt ? DebtPulse : (bOverheated ? Pulse : 1.f));
 	}
 	if (Img_BoostAlert)
 	{
 		// Blinks fully out rather than dimming, so the warning reads even in the corner of the eye.
-		Img_BoostAlert->SetRenderOpacity(bLowBoost ? (Pulse - PulseMinOpacity) / FMath::Max(1.f - PulseMinOpacity, KINDA_SMALL_NUMBER) : 1.f);
+		Img_BoostAlert->SetRenderOpacity(bLowBoost ? (AlertPulse - PulseMinOpacity) / FMath::Max(1.f - PulseMinOpacity, KINDA_SMALL_NUMBER) : 1.f);
+	}
+	if (bStaminaDebt)
+	{
+		// 빚 막대가 깜박임에 맞춰 다시 그려지게.
+		if (const TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 }
 
@@ -237,6 +287,22 @@ int32 UknightHUDPlayerStatus::NativePaint(const FPaintArgs& Args, const FGeometr
 	FSlateWindowElementList& Out, int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled) const
 {
 	LayerId = Super::NativePaint(Args, Geometry, CullingRect, Out, LayerId, Style, bParentEnabled);
+	// 가불: 부스트 바 채움 영역 왼쪽부터 빚진 만큼 붉은 막대(깜박임에 맞춰 밝기가 바뀐다).
+	if (bStaminaDebt && StaminaDebtFraction > 0.f && Bar_Boost && DebtPawn.IsValid() && DebtPawn.Get() == GetOwningPlayerPawn())
+	{
+		const FGeometry& BoostMeter = Bar_Boost->GetPaintSpaceGeometry();
+		const FVector2D Insets = Bar_Boost->GetBorderPadding();
+		const FVector2D FillOrigin = Geometry.AbsoluteToLocal(BoostMeter.LocalToAbsolute(Insets));
+		const FVector2D FillSize = Geometry.AbsoluteToLocal(BoostMeter.LocalToAbsolute(FVector2D(BoostMeter.GetLocalSize()) - Insets)) - FillOrigin;
+		if (FillSize.X > 0.f && FillSize.Y > 0.f)
+		{
+			const float Period = FMath::Max(.1f, StaminaDebtPulsePeriod);
+			const float Pulse = .65f + .35f * FMath::Cos(DebtPulseTime / Period * UE_TWO_PI);
+			knightHUDDraw::Box(Out, LayerId + 1, Geometry, FillOrigin, FVector2D(FillSize.X * StaminaDebtFraction, FillSize.Y),
+				knightHUDDraw::WithOpacity(StaminaDebtColor, Pulse * Style.GetColorAndOpacityTint().A));
+			LayerId += 1;
+		}
+	}
 	if ((!bLowHealth && RecoveryTimeLeft <= 0.f) || !Bar_Health
 		|| !HealthPawn.IsValid() || HealthPawn.Get() != GetOwningPlayerPawn()) return LayerId;
 	const FGeometry& Meter = Bar_Health->GetPaintSpaceGeometry();
