@@ -214,7 +214,7 @@ void UknightGameplayAbility_BoostDash::StartDash(ACharacter& Character)
 	const float Strength = Distance / DashDuration;
 	UAbilityTask_ApplyRootMotionConstantForce* const DashTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
 		this, TEXT("BoostDash"), Direction, Strength, DashDuration, false, StrengthOverTime,
-		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, Character.GetCharacterMovement()->GetMaxSpeed(), false);
+		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, Character.GetCharacterMovement()->GetMaxSpeed(), bApplyGravityDuringRoll);
 	DashTask->OnFinish.AddDynamic(this, &ThisClass::OnDashFinished);
 	DashTask->ReadyForActivation();
 
