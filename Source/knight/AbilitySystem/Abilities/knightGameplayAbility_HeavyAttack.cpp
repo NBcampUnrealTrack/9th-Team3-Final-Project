@@ -21,6 +21,8 @@
 #include "Components/MeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "GameFramework/Volume.h"
+#include "WaterBodyActor.h"
 #include "GenericTeamAgentInterface.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Controller.h"
@@ -767,6 +769,8 @@ void UknightGameplayAbility_HeavyAttack::StartChargeEffects()
 				FVector(ChargeAuraVisibilityBoost), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None, true);
 		}
 	}
+	// 경사·턱에서 땅속에 묻히지 않게 처음부터 바닥에 맞춘다(그 뒤로는 TickChargeFx가 따라간다).
+	FitChargeAuraToGround(0.f, true);
 
 	UMeshComponent* const WeaponMesh = FindWeaponMesh();
 	// 검신: ⑤면 다른 테마 검신, 아니면 스탠스 기본 검신.
@@ -1242,6 +1246,84 @@ void UknightGameplayAbility_HeavyAttack::StartChargeExtraFx()
 	}
 }
 
+void UknightGameplayAbility_HeavyAttack::FitChargeAuraToGround(const float DeltaTime, const bool bSnap)
+{
+	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	const USkeletalMeshComponent* const CharacterMesh = Character ? Character->GetMesh() : nullptr;
+	UWorld* const World = GetWorld();
+	if (!ActiveChargeAuraFX || !CharacterMesh || !World)
+	{
+		return;
+	}
+	// 발(메시 원점)에서 가운데와 둘레 8곳의 바닥을 위에서 아래로 잰다. 시작은 최대 기울기·올림보다 높게.
+	const FVector Feet = CharacterMesh->GetComponentLocation();
+	const float Radius = FMath::Max(ChargeAuraGroundProbeRadius, 0.f);
+	const float MaxTilt = FMath::DegreesToRadians(FMath::Clamp(ChargeAuraMaxGroundTilt, 0.f, 60.f));
+	const float MaxLift = FMath::Max(ChargeAuraMaxGroundLift, 0.f);
+	const float Above = Radius * FMath::Tan(MaxTilt) + MaxLift + 50.f;
+	const float Below = Radius * FMath::Tan(MaxTilt) + 100.f;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(knightChargeAuraGround), false, Character);
+	const FCollisionObjectQueryParams Objects(FCollisionObjectQueryParams::AllStaticObjects);
+	// 다리 바닥 맞춤(knightAnimNode_LegPlacement)과 같이 볼륨·물은 바닥으로 치지 않는다.
+	const auto TraceFloor = [&](const FVector& Point, FHitResult& OutHit)
+	{
+		TArray<FHitResult> Hits;
+		World->LineTraceMultiByObjectType(Hits, Point + FVector(0.f, 0.f, Above), Point - FVector(0.f, 0.f, Below), Objects, Query);
+		for (const FHitResult& Hit : Hits)
+		{
+			if (!Hit.bStartPenetrating && !Cast<AVolume>(Hit.GetActor()) && !Cast<AWaterBody>(Hit.GetActor()) && Hit.ImpactNormal.Z > UE_KINDA_SMALL_NUMBER)
+			{
+				OutHit = Hit;
+				return true;
+			}
+		}
+		return false;
+	};
+
+	// 기울기: 발밑 가운데 바닥의 경사(최대 MaxTilt). 가운데를 못 찾으면 평평하게.
+	FVector Up = FVector::UpVector;
+	FHitResult CenterHit;
+	if (TraceFloor(Feet, CenterHit) && CenterHit.ImpactNormal.Z > 0.f)
+	{
+		Up = CenterHit.ImpactNormal.GetSafeNormal();
+		const float Angle = FMath::Acos(FMath::Clamp(Up.Z, -1.f, 1.f));
+		if (Angle > MaxTilt && Angle > KINDA_SMALL_NUMBER)
+		{
+			Up = FQuat(FVector::CrossProduct(FVector::UpVector, Up).GetSafeNormal(), MaxTilt).RotateVector(FVector::UpVector);
+		}
+	}
+	const FQuat TargetTilt = FQuat::FindBetweenNormals(FVector::UpVector, Up);
+
+	// 올림: 기울인 면보다 높이 솟은 바닥(턱·더 가파른 오르막)만큼 올린다(최대 MaxLift). 둘레 밖으로 떨어지는 곳은 무시.
+	float TargetLift = 0.f;
+	for (int32 Index = 0; Index < 8; ++Index)
+	{
+		const float Yaw = Index * UE_TWO_PI / 8.f;
+		FHitResult Hit;
+		if (TraceFloor(Feet + FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f) * Radius, Hit))
+		{
+			TargetLift = FMath::Max(TargetLift, static_cast<float>(FVector::DotProduct(Hit.ImpactPoint - Feet, Up)));
+		}
+	}
+	TargetLift = FMath::Min(TargetLift, MaxLift);
+
+	if (bSnap || ChargeAuraGroundFollowSpeed <= 0.f)
+	{
+		ChargeAuraGroundTilt = TargetTilt;
+		ChargeAuraGroundLift = TargetLift;
+	}
+	else
+	{
+		const float Alpha = FMath::Clamp(DeltaTime * ChargeAuraGroundFollowSpeed, 0.f, 1.f);
+		ChargeAuraGroundTilt = FQuat::Slerp(ChargeAuraGroundTilt, TargetTilt, Alpha).GetNormalized();
+		ChargeAuraGroundLift = FMath::Lerp(ChargeAuraGroundLift, TargetLift, Alpha);
+	}
+	// 오라는 메시에 붙어 있으니 메시 회전에 기울기를 얹고, 기울인 위쪽으로 올린다.
+	ActiveChargeAuraFX->SetWorldLocationAndRotation(
+		Feet + ChargeAuraGroundTilt.RotateVector(FVector::UpVector) * ChargeAuraGroundLift,
+		ChargeAuraGroundTilt * CharacterMesh->GetComponentQuat());
+}
+
 void UknightGameplayAbility_HeavyAttack::TickChargeFx()
 {
 	const UWorld* const World = GetWorld();
@@ -1252,6 +1334,8 @@ void UknightGameplayAbility_HeavyAttack::TickChargeFx()
 	const double Now = World->GetTimeSeconds();
 	const float FullChargeTime = GetStanceMaxChargeTime();
 	const float Ratio = FullChargeTime > 0.f ? FMath::Clamp(static_cast<float>(Now - ChargeStartTime) / FullChargeTime, 0.f, 1.f) : 1.f;
+	// 몸 오라가 경사·턱에 묻히지 않게 바닥을 따라간다(이 틱은 0.05초마다).
+	FitChargeAuraToGround(0.05f, false);
 	// 보스를 주시 중에도 차징 진행이 체감되도록 카메라 집중 FOV를 연동하고, 50% 도달 시 짧은 단계 상승 쉐이크를 준다.
 	if (AknightPlayerCameraManager* const CameraManager = GetLocalCameraManager())
 	{

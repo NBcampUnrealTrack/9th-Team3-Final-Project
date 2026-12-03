@@ -476,9 +476,28 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bPlayChargeEffects"))
 	bool bChargeFxThemeAura = true;
 
-	/** ② 테마 몸 오라 크기 배율(팩 오라는 사람 크기 기준이라 거대 기계에 맞춘다). 바뀔 수 있는 값. */
+	/** ② 테마 몸 오라 크기 배율(팩 오라는 사람 크기 기준이라 거대 기계에 맞춘다). 한손·양손 모두 이 값. 1.5에서 살짝 키움(팀 피드백). 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bChargeFxThemeAura", ClampMin=0.1))
-	float ChargeThemeAuraScale = 1.5f;
+	float ChargeThemeAuraScale = 1.7f;
+
+	/**
+	 * 몸 오라 바닥 맞춤: 오라는 발밑에 바닥 높이로 퍼져서, 경사의 높은 쪽이나 턱에서는 땅속에 묻힌다.
+	 * 차지 중(0.05초마다) 발밑 가운데와 반지름(ChargeAuraGroundProbeRadius) 둘레 8곳의 바닥을 재서,
+	 * 발밑 경사만큼 오라를 기울이고(최대 ChargeAuraMaxGroundTilt도), 그래도 묻히는 만큼(턱) 위로 올린다(최대 ChargeAuraMaxGroundLift).
+	 * 반지름은 커진 오라가 바닥에 닿는 넓이쯤. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(ClampMin=0, Units="cm"))
+	float ChargeAuraGroundProbeRadius = 150.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(ClampMin=0, ClampMax=60, Units="deg"))
+	float ChargeAuraMaxGroundTilt = 30.f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(ClampMin=0, Units="cm"))
+	float ChargeAuraMaxGroundLift = 60.f;
+
+	/** 바닥 맞춤이 따라가는 빠르기(클수록 바로 붙는다). 움직이며 모을 때 오라가 튀지 않게 부드럽게 따라간다. */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(ClampMin=0))
+	float ChargeAuraGroundFollowSpeed = 12.f;
 
 	/** ③ 해방 휘두르기 궤적과 첫 타격 이펙트를 스탠스 테마로. */
 	UPROPERTY(EditDefaultsOnly, Category="Charge|Effects|Style", meta=(EditCondition="bPlayChargeEffects"))
@@ -727,6 +746,10 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> ActiveChargeAuraFX;
 
+	// 몸 오라 바닥 맞춤의 지금 값(기울기 회전·올린 높이). 부드럽게 따라가려고 둔다.
+	FQuat ChargeAuraGroundTilt = FQuat::Identity;
+	float ChargeAuraGroundLift = 0.f;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UNiagaraComponent> ActiveChargeSwordFX;
 
@@ -767,6 +790,8 @@ private:
 	static void ApplyGrowParams(UNiagaraComponent* Fx, const TArray<FGrowParam>& Params, float SpawnScale, float SizeScale, float Whiten);
 	/** ①④ 모으는 동안 차지량에 맞춰 이펙트 크기·수를 바꾼다(0.05초마다). */
 	void TickChargeFx();
+	/** 몸 오라를 발밑 바닥 경사에 맞춰 기울이고 턱에 묻히지 않게 올린다(ChargeAuraGround*). bSnap이면 바로 그 자리로. */
+	void FitChargeAuraToGround(float DeltaTime, bool bSnap);
 	/** 테마의 덧붙는 이펙트(FullChargeExtra)를 칼에 붙인다. 이미 있으면 그대로. */
 	void StartChargeExtraFx();
 	/** 테마의 FullChargeOnlySwordParams를 풀차지 전에는 0으로. */

@@ -8,6 +8,11 @@
 #include "Camera/knightFinalUltimateCameraComponent.h"
 #include "Combat/knightFinalUltimateExecutionComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
@@ -47,6 +52,10 @@
 AknightCharacter::AknightCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UknightMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
+	// 수리 키트 획득 몸 이펙트·소리 기본값(금빛 고리·빛·알갱이, 기운이 차오르는 소리). 블루프린트에서 바꿀 수 있다.
+	RepairKitGainEffect = FSoftObjectPath(TEXT("/Game/Knight/Abilities/Cues/NS_Knight_RepairKitGain.NS_Knight_RepairKitGain"));
+	RepairKitGainSound = FSoftObjectPath(TEXT("/Game/External/__AoeVFX/_GenericSource/SFX/sfx_SpiritUp_Cue.sfx_SpiritUp_Cue"));
+
 	// 충돌 캡슐 크기
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);
 
@@ -379,10 +388,46 @@ void AknightCharacter::HandlePerfectGuard(const FGameplayEventData* Payload)
 		NewKitCount = FMath::Min(KitCount + 1.f, MaxKitCount);
 		Gauge = NewKitCount >= MaxKitCount ? 0.f : Gauge - UknightAttributeSet::RepairKitGaugeFull;
 		AbilitySystemComponent->SetNumericAttributeBase(UknightAttributeSet::GetRepairKitCountAttribute(), NewKitCount);
+		if (NewKitCount > KitCount)
+		{
+			PlayRepairKitGainEffect();
+		}
 	}
 	AbilitySystemComponent->SetNumericAttributeBase(UknightAttributeSet::GetRepairKitGaugeAttribute(), Gauge);
 	UE_LOG(Logknight, Log, TEXT("%s: perfect guard -> repair kit gauge %.0f / %.0f (%d guards per kit), kits %.0f / %.0f."), *GetNameSafe(this),
 		Gauge, UknightAttributeSet::RepairKitGaugeFull, GuardsPerKit, NewKitCount, MaxKitCount);
+}
+
+void AknightCharacter::PlayRepairKitGainEffect()
+{
+	UWorld* const World = GetWorld();
+	if (!World || World->GetNetMode() == NM_DedicatedServer || IsDead())
+	{
+		return;
+	}
+	// 소리: 기체에 붙여 재생(움직여도 따라간다).
+	if (USoundBase* const Sound = RepairKitGainSound.LoadSynchronous())
+	{
+		UGameplayStatics::SpawnSoundAttached(Sound, GetRootComponent(), NAME_None, FVector::ZeroVector,
+			EAttachLocation::KeepRelativeOffset, true, RepairKitGainVolume);
+	}
+	UNiagaraSystem* const Effect = RepairKitGainEffect.LoadSynchronous();
+	if (!Effect)
+	{
+		return;
+	}
+	// 발밑 기준 높이에 붙여, 이펙트가 도는 동안 움직여도 몸을 따라간다.
+	const float FeetOffset = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 0.f;
+	UNiagaraComponent* const Spawned = UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, GetRootComponent(), NAME_None,
+		FVector(0.f, 0.f, RepairKitGainEffectHeight - FeetOffset), FRotator::ZeroRotator, FVector(RepairKitGainEffectScale),
+		EAttachLocation::KeepRelativeOffset, true, ENCPoolMethod::AutoRelease);
+	// 반복 이펙트라 정해진 시간 뒤 끈다(새 입자만 멈추고 남은 입자는 저절로 사라진다).
+	if (Spawned)
+	{
+		FTimerHandle StopHandle;
+		World->GetTimerManager().SetTimer(StopHandle, FTimerDelegate::CreateWeakLambda(Spawned, [Spawned]() { Spawned->Deactivate(); }),
+			RepairKitGainEffectTime, false);
+	}
 }
 
 FGameplayTag AknightCharacter::ResolveHitPart(const FHitResult& Hit) const

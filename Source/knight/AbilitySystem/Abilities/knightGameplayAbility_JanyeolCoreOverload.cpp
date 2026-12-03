@@ -1292,13 +1292,7 @@ void UknightGameplayAbility_JanyeolCoreOverload::TickVents(float Delta)
 		return;
 	}
 	// 불 재질이 카메라와 플레이어 사이의 불을 흐리게 할 수 있게 플레이어 위치를 넘긴다.
-	if (UMaterialParameterCollection* const ViewFade = VentViewFadeCollection.LoadSynchronous())
-	{
-		if (const APawn* const ViewPawn = UGameplayStatics::GetPlayerPawn(World, 0))
-		{
-			UKismetMaterialLibrary::SetVectorParameterValue(World, ViewFade, TEXT("PlayerLocation"), FLinearColor(ViewPawn->GetActorLocation()));
-		}
-	}
+	UpdateViewFadePlayerLocation();
 	UMaterialInterface* const RingMat = RingMaterial.LoadSynchronous();
 	UNiagaraSystem* const FireEffect = VentFireEffect.LoadSynchronous();
 	for (FFireVent& Vent : Vents)
@@ -1543,6 +1537,17 @@ void UknightGameplayAbility_JanyeolCoreOverload::FadeOutVents()
 	}
 }
 
+void UknightGameplayAbility_JanyeolCoreOverload::UpdateViewFadePlayerLocation() const
+{
+	UWorld* const World = GetWorld();
+	UMaterialParameterCollection* const ViewFade = World ? VentViewFadeCollection.LoadSynchronous() : nullptr;
+	const APawn* const ViewPawn = ViewFade ? UGameplayStatics::GetPlayerPawn(World, 0) : nullptr;
+	if (ViewPawn)
+	{
+		UKismetMaterialLibrary::SetVectorParameterValue(World, ViewFade, TEXT("PlayerLocation"), FLinearColor(ViewPawn->GetActorLocation()));
+	}
+}
+
 void UknightGameplayAbility_JanyeolCoreOverload::LaunchWave()
 {
 	UWorld* const World = GetWorld();
@@ -1628,6 +1633,11 @@ void UknightGameplayAbility_JanyeolCoreOverload::LaunchWave()
 		{
 			Material->SetScalarParameterValue(*FString::Printf(TEXT("GapYaw%d"), Index), Wave.GapYaws.IsValidIndex(Index) ? Wave.GapYaws[Index] : 0.f);
 		}
+		// 지나간 흔적(그을림)과 틈 길 표시(파동 앞 바닥의 어두운 줄).
+		Material->SetScalarParameterValue(TEXT("TrailLength"), WaveTrailLength);
+		Material->SetScalarParameterValue(TEXT("TrailGlow"), WaveTrailGlow);
+		Material->SetScalarParameterValue(TEXT("LaneLength"), WaveGapLaneLength);
+		Material->SetScalarParameterValue(TEXT("LaneOpacity"), WaveGapLaneOpacity);
 	}
 	// 불벽: 같은 틈을 비우고 위로 타오르는 원기둥 벽.
 	UMaterialInstanceDynamic* WallMaterial = nullptr;
@@ -1649,6 +1659,8 @@ void UknightGameplayAbility_JanyeolCoreOverload::LaunchWave()
 		{
 			WallMaterial->SetScalarParameterValue(*FString::Printf(TEXT("GapYaw%d"), Index), Wave.GapYaws.IsValidIndex(Index) ? Wave.GapYaws[Index] : 0.f);
 		}
+		// 파동 불벽은 위쪽이 바깥(진행 방향)으로 숙는다(재질 BendIn이 음수면 바깥으로 휜다).
+		WallMaterial->SetScalarParameterValue(TEXT("BendIn"), -WaveWallLean);
 		SetFireWallShape(*Wave.Wall, WallMaterial, Center, 1.f, WaveWallHeight * 0.3f);
 	}
 	if (USoundBase* const Sound = WaveSound.LoadSynchronous())
@@ -1666,6 +1678,10 @@ void UknightGameplayAbility_JanyeolCoreOverload::TickWaves(float Delta)
 	if (!World || !Boss.IsValid())
 	{
 		return;
+	}
+	if (!FireWaves.IsEmpty())
+	{
+		UpdateViewFadePlayerLocation();
 	}
 	for (int32 WaveIndex = FireWaves.Num() - 1; WaveIndex >= 0; --WaveIndex)
 	{
