@@ -144,6 +144,7 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	JanyeolExecution.FinaleSlowMotionSeconds = 0.5f;
 
 	// 잔향 처형 3막 5컷: 수면 2연속 강베기(Heavy_2 → Heavy_3) → 초근접 호흡 차지(Charge_Loop) → 최후 공명 발도 일섬(Charge_Release) → 수면 하이 와이드.
+	// 첫 컷은 플레이어 카메라에서 바로 끊고 들어가 수면 로우앵글 돌리 줌으로 나이트를 등장시킨다(구도는 카메라 컴포넌트 "Exec_Janhyang_Cut1").
 	JanhyangExecution.ExecutionSpotBone = TEXT("head");
 	JanhyangExecution.Duration = 3.95f;
 	JanhyangExecution.ImpactDelay = 2.98f;
@@ -167,7 +168,7 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 		MakeImpactEvent(2.98f, 0.20f, 0.20f, 0.74f, 1.35f, 0.34f, 0.24f, 2.1f, 2.1f, false)
 	};
 	JanhyangExecution.Cuts = {
-		MakeCut(0.f, MakeDefaultShot(-46.f, 1.55f, -0.05f, -0.1f, 54.f, 0.25f, 0.2f, 0.3f, true, 0.5f, 0.14f)),
+		MakeCut(0.f, MakeDefaultShot(-24.f, 1.55f, -0.05f, -0.1f, 42.f, 0.2f, 0.f, 0.3f, true, 0.5f, 0.30f)),
 		MakeCut(0.88f, MakeDefaultShot(42.f, 1.3f, 0.1f, -0.08f, 50.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.14f)),
 		MakeCut(1.72f, MakeDefaultShot(-28.f, 1.25f, 0.05f, -0.1f, 48.f, 0.22f, 0.f, 0.3f, true, 0.72f, 0.12f)),
 		MakeCut(2.84f, MakeDefaultShot(34.f, 1.25f, 0.15f, -0.05f, 48.f, 0.2f, 0.f, 0.3f, true, 0.52f, 0.12f)),
