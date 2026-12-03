@@ -69,7 +69,8 @@ protected:
 	float EmptyOpacity = 0.35f;
 
 	/**
-	 * 수리 키트를 얻었을 때(개수가 늘어남) 연출: 키트 칸이 잠깐 커졌다 돌아오며 테두리가 번쩍이고, 칸 위로 "+1"이 떠올랐다 사라지며 소리가 난다.
+	 * 수리 키트를 얻었을 때(개수가 늘어남) 연출: 키트 칸이 잠깐 커졌다 돌아오며 테두리가 번쩍이고, 칸 위로 "+1"이 떠올랐다 사라진다.
+	 * 소리(KitGainSound)는 기본으로 비워 둔다: 획득 소리는 기체 쪽 AknightCharacter::RepairKitGainSound 하나만 낸다(두 소리가 겹치지 않게).
 	 * 출격·부활로 기체가 바뀐 직후 채워지는 것은 연출하지 않는다. 소리·크기는 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|RepairKit")
@@ -111,7 +112,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Weapon Skills")
 	FLinearColor SkillCoolingIconTint = FLinearColor(.25f, .25f, .25f, 1.f);
 
-	/** 무기 스킬 쿨타임이 다 차서 다시 쓸 수 있게 됐을 때 연출: 칸이 잠깐 커지고 흰 테두리·칸 안이 번쩍이며 소리가 난다. 바뀔 수 있는 값. */
+	/** 무기 스킬 쿨타임이 다 차서 다시 쓸 수 있게 됐을 때 연출: 칸이 잠깐 커지고 흰 테두리·칸 안이 번쩍이며 소리(기본 SFX_Knight_WeaponSkill_Ready)가 난다. 바뀔 수 있는 값. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Weapon Skills")
 	TSoftObjectPtr<USoundBase> SkillReadySound;
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Weapon Skills", meta=(ClampMin=0, ClampMax=2))

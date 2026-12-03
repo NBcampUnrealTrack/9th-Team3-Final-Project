@@ -22,7 +22,7 @@ UknightHUDPlayerStatus::UknightHUDPlayerStatus(const FObjectInitializer& ObjectI
 	: Super(ObjectInitializer)
 {
 	// 가불 경고음 기본값(짧은 거절음). 위젯 블루프린트에서 바꿀 수 있다.
-	StaminaDebtSound = FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/S_UI_Error.S_UI_Error"));
+	StaminaDebtSound = FSoftObjectPath(TEXT("/Game/Knight/Character/Knights/Audio/Final/System/SFX_Knight_Energy_Overheat.SFX_Knight_Energy_Overheat"));
 }
 
 void UknightHUDPlayerStatus::NativeConstruct()

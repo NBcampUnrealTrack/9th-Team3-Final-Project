@@ -370,7 +370,7 @@ UknightGameplayAbility_JanyeolCoreOverload::UknightGameplayAbility_JanyeolCoreOv
 	ShockwaveSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_Slam_Heavy_01.S_Janyeol_Slam_Heavy_01"));
 	ShockwaveShake = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Shared/Effects/CS_Monster_GroundImpact.CS_Monster_GroundImpact_C"));
 	WaveWarnShake = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Shared/Effects/CS_Monster_GroundImpact.CS_Monster_GroundImpact_C"));
-	WaveWarnSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_Breath_Inhale.S_Janyeol_Breath_Inhale"));
+	WaveWarnSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/Sounds/S_Janyeol_Core_Heartbeat.S_Janyeol_Core_Heartbeat"));
 	HeatOverlayMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_CoreHeat.M_Janyeol_CoreHeat"));
 	HeatRoundColors = { FLinearColor(1.f, 0.04f, 0.01f), FLinearColor(1.f, 0.18f, 0.02f), FLinearColor(1.f, 0.28f, 0.04f) };
 	HeatRoundIntensities = { 2.5f, 5.f, 10.f };
@@ -1820,7 +1820,7 @@ void UknightGameplayAbility_JanyeolCoreOverload::StartWaveWarning()
 	}
 	WaveWarnAge = 0.f;
 	CoreFlashAge = -1.f;
-	// 숨 들이켜는 소리: 끝부분 WaveWarnTime초만 틀어 다 들이켠 순간 파동이 나가게 한다.
+	// 노심 박동 소리: 소리가 WaveWarnTime보다 길면 끝부분 WaveWarnTime초만 틀어 소리가 끝나는 순간 파동이 나가게 한다.
 	if (USoundBase* const Sound = WaveWarnSound.LoadSynchronous())
 	{
 		const FVector At = IsValid(CoreLight) ? CoreLight->GetComponentLocation() : Boss->GetActorLocation();

@@ -82,9 +82,8 @@ UknightHUDRepairKit::UknightHUDRepairKit(const FObjectInitializer& ObjectInitial
 	static ConstructorHelpers::FObjectFinder<UFont> Font(TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR"));
 	PerfectGuardFont = Font.Succeeded() ? FSlateFontInfo(Font.Object, 16, TEXT("SemiBold"))
 		: FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), 16);
-	KitGainSound = FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/S_UI_Confirm.S_UI_Confirm"));
 	// 임시 소리. 전용 소리가 생기면 블루프린트에서 바꾼다.
-	SkillReadySound = FSoftObjectPath(TEXT("/Game/Knight/UI/Sounds/S_UI_ReadoutOpening.S_UI_ReadoutOpening"));
+	SkillReadySound = FSoftObjectPath(TEXT("/Game/Knight/Character/Knights/Audio/Final/System/SFX_Knight_WeaponSkill_Ready.SFX_Knight_WeaponSkill_Ready"));
 }
 
 void UknightHUDRepairKit::ApplyGaugeStyle(UProgressBar* Bar) const
