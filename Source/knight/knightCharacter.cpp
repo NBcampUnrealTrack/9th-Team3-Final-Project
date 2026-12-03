@@ -11,6 +11,8 @@
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
@@ -50,8 +52,9 @@
 AknightCharacter::AknightCharacter(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer.SetDefaultSubobjectClass<UknightMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
-	// 수리 키트 획득 몸 이펙트 기본값(몸을 감싸며 위로 솟는 줄). 블루프린트에서 바꿀 수 있다.
-	RepairKitGainEffect = FSoftObjectPath(TEXT("/Game/SlashTrail_SoftTofu/Niagara/Scifi/NS_AuraFX_Scifi.NS_AuraFX_Scifi"));
+	// 수리 키트 획득 몸 이펙트·소리 기본값(금빛 고리·빛·알갱이, 기운이 차오르는 소리). 블루프린트에서 바꿀 수 있다.
+	RepairKitGainEffect = FSoftObjectPath(TEXT("/Game/Knight/Abilities/Cues/NS_Knight_RepairKitGain.NS_Knight_RepairKitGain"));
+	RepairKitGainSound = FSoftObjectPath(TEXT("/Game/External/__AoeVFX/_GenericSource/SFX/sfx_SpiritUp_Cue.sfx_SpiritUp_Cue"));
 
 	// 충돌 캡슐 크기
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.0f);
@@ -398,7 +401,17 @@ void AknightCharacter::HandlePerfectGuard(const FGameplayEventData* Payload)
 void AknightCharacter::PlayRepairKitGainEffect()
 {
 	UWorld* const World = GetWorld();
-	UNiagaraSystem* const Effect = World && World->GetNetMode() != NM_DedicatedServer && !IsDead() ? RepairKitGainEffect.LoadSynchronous() : nullptr;
+	if (!World || World->GetNetMode() == NM_DedicatedServer || IsDead())
+	{
+		return;
+	}
+	// 소리: 기체에 붙여 재생(움직여도 따라간다).
+	if (USoundBase* const Sound = RepairKitGainSound.LoadSynchronous())
+	{
+		UGameplayStatics::SpawnSoundAttached(Sound, GetRootComponent(), NAME_None, FVector::ZeroVector,
+			EAttachLocation::KeepRelativeOffset, true, RepairKitGainVolume);
+	}
+	UNiagaraSystem* const Effect = RepairKitGainEffect.LoadSynchronous();
 	if (!Effect)
 	{
 		return;

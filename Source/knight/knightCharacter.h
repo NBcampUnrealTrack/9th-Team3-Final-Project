@@ -14,6 +14,7 @@
 #include "knightCharacter.generated.h"
 
 class UNiagaraSystem;
+class USoundBase;
 class USpringArmComponent;
 class UCameraComponent;
 class UInputAction;
@@ -160,14 +161,20 @@ protected:
 	float RepairKitGaugePerPerfectGuard = 20.f;
 
 	/**
-	 * 수리 키트를 얻었을 때(퍼펙트 가드 게이지가 차거나 어려움 최후 궁극기 진입) 기체 몸을 감싸는 짧은 이펙트(기본 NS_AuraFX_Scifi, 발밑에서 위로 솟는 줄).
+	 * 수리 키트를 얻었을 때(퍼펙트 가드 게이지가 차거나 어려움 최후 궁극기 진입) 기체 몸에 띄우는 짧은 이펙트와 소리.
+	 * 이펙트 기본 NS_Knight_RepairKitGain(발밑 금빛 고리·가슴 빛·위로 오르는 금빛 알갱이, 약 1초). 한손 차지 오라(청록)와 겹치지 않게 금빛으로 따로 만들었다.
 	 * 크기, 높이(cm, 발밑 기준), 켜 두는 시간(초, 지나면 끄고 남은 입자는 저절로 사라짐).
-	 * 화면 가운데를 안 보고 있어도 키트를 받은 것을 알 수 있게. HUD 쪽 연출(아이콘 반짝·+1·소리)은 UknightHUDRepairKit. 바뀔 수 있는 값.
+	 * 소리 기본 sfx_SpiritUp_Cue(기운이 차오르는 소리), 기체에 붙여 재생. 크기는 RepairKitGainVolume.
+	 * 화면 가운데를 안 보고 있어도 키트를 받은 것을 알 수 있게. HUD 쪽 연출(아이콘 반짝·+1·UI 소리)은 UknightHUDRepairKit. 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|RepairKit")
 	TSoftObjectPtr<UNiagaraSystem> RepairKitGainEffect;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|RepairKit")
+	TSoftObjectPtr<USoundBase> RepairKitGainSound;
+	UPROPERTY(EditDefaultsOnly, Category="Knight|RepairKit", meta=(ClampMin=0, ClampMax=2))
+	float RepairKitGainVolume = 0.7f;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|RepairKit", meta=(ClampMin=0.01))
-	float RepairKitGainEffectScale = 1.3f;
+	float RepairKitGainEffectScale = 1.f;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|RepairKit", meta=(Units="cm"))
 	float RepairKitGainEffectHeight = 0.f;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|RepairKit", meta=(ClampMin=0.1, Units="s"))
