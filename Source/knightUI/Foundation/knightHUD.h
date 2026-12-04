@@ -67,6 +67,8 @@ private:
 
 	void HandleRaidViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId);
 	void OpenRaidResult();
+	void AnnounceRaidResult(EknightRaidFailReason Reason);
+	bool bRaidResultAnnounced = false;
 	void HandleFinishStageChanged(EknightRaidFinishStage Stage);
 	/** 판독 창을 결과 화면보다 위에 띄우고 [AI] 대사를 대화창에 넣는다. */
 	void ShowFinishBanner(bool bFailure, EknightRaidFailReason FailReason = EknightRaidFailReason::None);

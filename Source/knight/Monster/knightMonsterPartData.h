@@ -95,6 +95,9 @@ struct KNIGHT_API FknightMonsterPartDefinition
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hitzone", meta=(Categories="State"))
 	FGameplayTagContainer ExposedTags;
 
+	UPROPERTY(EditDefaultsOnly, Category="Hitzone", meta=(EditCondition="!ExposedTags.IsEmpty()"))
+	TSoftObjectPtr<USoundBase> ExposedHintVoice;
+
 	/** ExposedTags가 없을 때 대신 맞는 부위(약점을 덮고 있는 몸통 등). 비워 두면 부위 없이 맞는다(배율 1). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hitzone", meta=(Categories="Monster.Part", EditCondition="!ExposedTags.IsEmpty()"))
 	FGameplayTag CoveredByPart;

@@ -24,6 +24,7 @@
 #include "Monster/knightMonsterBreakPiece.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterPartData.h"
+#include "Raid/knightRaidGameState.h"
 #include "NiagaraFunctionLibrary.h"
 #include "Sound/SoundBase.h"
 #include "System/knightGameplayTags.h"
@@ -38,6 +39,8 @@ UknightMonsterPartComponent::UknightMonsterPartComponent()
 
 void UknightMonsterPartComponent::InitializeParts(const UknightMonsterPartData* InPartData, UAbilitySystemComponent* InASC)
 {
+	UnbindASC();
+	BoundASC = InASC;
 	PartData = InPartData;
 	PartStates.Reset();
 	BoneToPart.Reset();
@@ -49,6 +52,13 @@ void UknightMonsterPartComponent::InitializeParts(const UknightMonsterPartData* 
 			const FknightMonsterPartDefinition& Definition = PartData->Parts[Index];
 			FknightMonsterPartState& State = PartStates.AddDefaulted_GetRef();
 			State.PartTag = Definition.PartTag;
+			if (InASC && !Definition.ExposedHintVoice.IsNull())
+			{
+				for (const FGameplayTag Tag : Definition.ExposedTags)
+				{
+					InASC->RegisterGameplayTagEvent(Tag).AddUObject(this, &ThisClass::HandleExposureChanged, Definition.ExposedHintVoice);
+				}
+			}
 			for (const FName& Bone : Definition.Bones)
 			{
 				BoneToPart.Add(Bone, Index);
@@ -60,14 +70,6 @@ void UknightMonsterPartComponent::InitializeParts(const UknightMonsterPartData* 
 		}
 	}
 
-	if (BoundASC.IsValid())
-	{
-		if (const UknightCoreAttributeSet* const OldSet = BoundASC->GetSet<UknightCoreAttributeSet>())
-		{
-			OldSet->OnDamaged.RemoveAll(this);
-		}
-	}
-	BoundASC = InASC;
 	if (const UknightCoreAttributeSet* const CoreSet = InASC ? InASC->GetSet<UknightCoreAttributeSet>() : nullptr)
 	{
 		CoreSet->OnDamaged.AddUObject(this, &ThisClass::HandleDamaged);
@@ -80,15 +82,42 @@ void UknightMonsterPartComponent::InitializeParts(const UknightMonsterPartData* 
 
 void UknightMonsterPartComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	UnbindASC();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UknightMonsterPartComponent::UnbindASC()
+{
 	if (BoundASC.IsValid())
 	{
+		if (PartData)
+		{
+			for (const auto& Part : PartData->Parts)
+			{
+				if (Part.ExposedHintVoice.IsNull()) continue;
+				for (const FGameplayTag Tag : Part.ExposedTags)
+				{
+					BoundASC->RegisterGameplayTagEvent(Tag).RemoveAll(this);
+				}
+			}
+		}
 		if (const UknightCoreAttributeSet* const CoreSet = BoundASC->GetSet<UknightCoreAttributeSet>())
 		{
 			CoreSet->OnDamaged.RemoveAll(this);
 		}
 	}
 	BoundASC.Reset();
-	Super::EndPlay(EndPlayReason);
+}
+
+void UknightMonsterPartComponent::HandleExposureChanged(FGameplayTag Tag, int32 Count, TSoftObjectPtr<USoundBase> Voice)
+{
+	if (Count > 0)
+	{
+		if (auto* Raid = GetWorld()->GetGameState<AknightRaidGameState>())
+		{
+			Raid->AnnounceBossHintOnce(Voice);
+		}
+	}
 }
 
 namespace knightMonsterPartCVars

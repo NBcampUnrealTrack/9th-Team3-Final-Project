@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "knightMonsterReadout.generated.h"
 
+class USoundBase;
+
 /**
  * 몬스터 상태가 바뀌는 순간 HUD 센서 판독(UknightHUDMonsterReadout)이 짧게 띄우는 문구의 종류.
  * 보스 체력·상태 바를 두지 않는 대신 "지금 때릴 때다 / 위험해졌다 / 약해졌다"를 알려 준다.
@@ -41,6 +43,9 @@ struct KNIGHT_API FknightMonsterReadoutText
 	/** HUD 메시지 로그의 [AI] 대사. 비우면 메시지 데이터(DA_HUDMessages)의 기본 대사를 쓴다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Readout")
 	FText AssistantLine;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Readout")
+	TSoftObjectPtr<USoundBase> AssistantVoice;
 
 	/** 이 판독의 [AI] 대사를 표시하지 않는다. 센서 판독의 문구와 소리는 그대로 사용한다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Readout")

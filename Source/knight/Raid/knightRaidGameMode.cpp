@@ -725,6 +725,7 @@ bool AknightRaidGameMode::NotifyUltimateDownReady(AknightMonsterCharacterBase* B
 		return false;
 	bUltimateDownReady = true;
 	GetWorldTimerManager().ClearTimer(UltimateDownPoseTimer);
+	OnUltimateExecutionOffered.Broadcast();
 	return true;
 }
 
@@ -980,6 +981,8 @@ void AknightRaidGameMode::StartAmbience()
 
 void AknightRaidGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	GetWorldTimerManager().ClearTimer(FiveMinuteWarningTimer);
+	GetWorldTimerManager().ClearTimer(OneMinuteWarningTimer);
 	ClearUltimateTracking();
 	StopEntrance();
 	if (AmbienceAudio)
@@ -1026,6 +1029,20 @@ void AknightRaidGameMode::BeginExploration()
 	if (TimeLimit > 0.f)
 	{
 		GetWorldTimerManager().SetTimer(TimeLimitTimer, this, &ThisClass::HandleTimeUp, TimeLimit, false);
+		ScheduleTimeWarning(FiveMinuteWarningTimer, TimeLimit, 5);
+		ScheduleTimeWarning(OneMinuteWarningTimer, TimeLimit, 1);
+	}
+}
+
+void AknightRaidGameMode::ScheduleTimeWarning(FTimerHandle& Handle, float TimeLimit, int32 RemainingMinutes)
+{
+	const float Delay = TimeLimit - RemainingMinutes * 60.f;
+	if (Delay > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, [this, RemainingMinutes]()
+		{
+			OnTimeWarning.Broadcast(RemainingMinutes);
+		}), Delay, false);
 	}
 }
 
@@ -1345,6 +1362,8 @@ void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailRe
 	bRaidResultCommitted = true;
 	GetWorldTimerManager().ClearTimer(PhaseTimer);
 	GetWorldTimerManager().ClearTimer(TimeLimitTimer);
+	GetWorldTimerManager().ClearTimer(FiveMinuteWarningTimer);
+	GetWorldTimerManager().ClearTimer(OneMinuteWarningTimer);
 	if (RaidState)
 	{
 		RaidState->StopRaidClock();

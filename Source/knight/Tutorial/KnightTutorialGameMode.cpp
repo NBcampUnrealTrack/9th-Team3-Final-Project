@@ -363,6 +363,16 @@ void AKnightTutorialGameMode::HandleAttackPoint(TSubclassOf<UGameplayAbility> At
 	SetHint(EKnightCombatHint::Guard, SecondsToImpact);
 }
 
+void AKnightTutorialGameMode::PresentWeaponSkillGuide(UKnightTutorialLessonPopup* Popup)
+{
+	if (OnWeaponSkillGuide.IsBound())
+	{
+		const bool bAnnounce = !bWeaponGuideAnnounced;
+		bWeaponGuideAnnounced = true;
+		OnWeaponSkillGuide.Broadcast(Popup, bAnnounce);
+	}
+}
+
 void AKnightTutorialGameMode::SetHint(EKnightCombatHint Hint, float SecondsToImpact)
 {
 	if (CombatHint == Hint) return;
@@ -584,6 +594,7 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 			{
 				bWeaponGuideShown = true;
 				SetHint(EKnightCombatHint::WeaponSkill);
+				PresentWeaponSkillGuide(nullptr);
 			}
 			return;
 		}

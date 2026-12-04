@@ -3,6 +3,7 @@
 #include "CommonActivatableWidget.h"
 #include "KnightTutorialLessonPopup.generated.h"
 
+UENUM(BlueprintType)
 enum class EKnightTutorialNotice : uint8 { Briefing, Guard, Groggy, WeaponSkill };
 
 class UButton;
@@ -19,14 +20,17 @@ class KNIGHT_API UKnightTutorialLessonPopup : public UCommonActivatableWidget
 
 public:
 	UKnightTutorialLessonPopup(const FObjectInitializer& ObjectInitializer);
+	UFUNCTION(BlueprintCallable, Category="Tutorial")
 	void Configure(EKnightTutorialNotice InNotice);
 	EKnightTutorialNotice GetNotice() const { return Notice; }
 	UButton* GetStartButton() const { return StartButton; }
 	UButton* GetBackButton() const { return BackButton; }
 	int32 GetPageIndex() const { return PageIndex; }
 	FSimpleDelegate OnConfirmed;
+	void SetWeaponSkillDescription(const FText& Text);
 
 protected:
+	virtual void NativeOnActivated() override;
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 	virtual TOptional<FUIInputConfig> GetDesiredInputConfig() const override;
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -37,6 +41,8 @@ protected:
 
 private:
 	void RefreshPage();
+	void PresentWeaponSkillIfActive();
+	FText WeaponSkillDescription;
 	UFUNCTION() void NextOrClose();
 	UFUNCTION() void PreviousPage();
 

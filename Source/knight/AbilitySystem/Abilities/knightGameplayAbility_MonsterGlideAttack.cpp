@@ -1,6 +1,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterGlideAttack.h"
 #include "Components/AudioComponent.h"
 
+#include "Raid/knightRaidGameState.h"
 #include "AbilitySystemComponent.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_Repeat.h"
@@ -698,6 +699,13 @@ void UknightGameplayAbility_MonsterGlideAttack::SetDarkness(bool bOn)
 		}
 	});
 	bDarknessOn = bOn;
+	if (bOn && !DarknessHintVoice.IsNull())
+	{
+		if (auto* Raid = GetWorld()->GetGameState<AknightRaidGameState>())
+		{
+			Raid->AnnounceBossHintOnce(DarknessHintVoice);
+		}
+	}
 }
 
 void UknightGameplayAbility_MonsterGlideAttack::SetWarning(float Strength)

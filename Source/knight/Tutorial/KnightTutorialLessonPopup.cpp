@@ -1,4 +1,5 @@
 #include "Tutorial/KnightTutorialLessonPopup.h"
+#include "Tutorial/KnightTutorialGameMode.h"
 
 #include "System/knightGameplayTags.h"
 #include "Tutorial/KnightTutorialBindings.h"
@@ -124,6 +125,33 @@ void UKnightTutorialLessonPopup::Configure(EKnightTutorialNotice InNotice)
 	Notice = InNotice;
 	PageIndex = 0;
 	if (StartButton) RefreshPage();
+	PresentWeaponSkillIfActive();
+}
+
+void UKnightTutorialLessonPopup::NativeOnActivated()
+{
+	Super::NativeOnActivated();
+	PresentWeaponSkillIfActive();
+}
+
+void UKnightTutorialLessonPopup::PresentWeaponSkillIfActive()
+{
+	if (IsActivated() && Notice == EKnightTutorialNotice::WeaponSkill)
+	{
+		if (auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
+		{
+			Tutorial->PresentWeaponSkillGuide(this);
+		}
+	}
+}
+
+void UKnightTutorialLessonPopup::SetWeaponSkillDescription(const FText& Text)
+{
+	WeaponSkillDescription = Text;
+	if (FirstHeading && Notice == EKnightTutorialNotice::WeaponSkill)
+	{
+		FirstHeading->SetText(Text);
+	}
 }
 
 TSharedRef<SWidget> UKnightTutorialLessonPopup::RebuildWidget()
@@ -259,7 +287,7 @@ void UKnightTutorialLessonPopup::RefreshPage()
 	Title->SetText(Page.Title);
 	PageNumber->SetText(FText::Format(LOCTEXT("PageCount", "{0} / {1}"), PageIndex + 1, Pages.Num()));
 	PageNumber->SetVisibility(Pages.Num() > 1 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	FirstHeading->SetText(Page.FirstHeading);
+	FirstHeading->SetText(Notice == EKnightTutorialNotice::WeaponSkill && !WeaponSkillDescription.IsEmpty() ? WeaponSkillDescription : Page.FirstHeading);
 	SecondHeading->SetText(Page.SecondHeading);
 	SecondHeading->SetVisibility(Page.SecondHeading.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	const FSlateFontInfo ControlFont(Font, 20, TEXT("Medium"));

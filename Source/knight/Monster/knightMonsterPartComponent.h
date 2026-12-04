@@ -9,6 +9,7 @@
 class UAbilitySystemComponent;
 class UknightMonsterPartData;
 class UPrimitiveComponent;
+class USoundBase;
 class USkinnedMeshComponent;
 struct FGameplayEffectSpec;
 struct FknightMonsterPartDefinition;
@@ -170,4 +171,6 @@ private:
 	TMap<FName, int32> BoneToPart;
 	TMap<FName, int32> ComponentTagToPart;
 	TWeakObjectPtr<UAbilitySystemComponent> BoundASC;
+	void UnbindASC();
+	void HandleExposureChanged(FGameplayTag Tag, int32 Count, TSoftObjectPtr<USoundBase> Voice);
 };

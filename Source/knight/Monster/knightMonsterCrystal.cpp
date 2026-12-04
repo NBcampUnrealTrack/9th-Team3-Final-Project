@@ -53,6 +53,7 @@ namespace
 
 AknightMonsterCrystal::AknightMonsterCrystal()
 {
+	DeflectHint = NSLOCTEXT("knightMonsterCrystal", "DeflectHint", "일반 공격은 튕겨 나가며, 강공격으로 결정을 파괴할 수 있습니다.");
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
 
@@ -3195,7 +3196,7 @@ void AknightMonsterCrystal::HandleEffectApplied(UAbilitySystemComponent* Target,
 	{
 		if (UknightMonsterCrystalSubsystem* const Crystals = GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>())
 		{
-			Crystals->ShowHintOnce(DeflectHint);
+			Crystals->ShowHintOnce(EknightCrystalHint::Deflect, DeflectHint, DeflectHintVoice);
 		}
 	}
 }

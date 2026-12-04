@@ -99,6 +99,11 @@ public:
 	FknightRaidUltimateRoundChanged OnUltimateRoundChanged;
 
 	int32 GetUltimateRound() const { return UltimateRound; }
+	FName GetUltimateBossId() const { return UltimateBossId; }
+	UknightGameplayAbility_JanyeolCoreOverload* GetActiveCoreOverload() const;
+	FSimpleMulticastDelegate OnUltimateExecutionOffered;
+	DECLARE_MULTICAST_DELEGATE_OneParam(FTimeWarning, int32 /* RemainingMinutes */);
+	FTimeWarning OnTimeWarning;
 
 	/** Same authoritative range and state query for the HUD and the Interact ability. */
 	UFUNCTION(BlueprintPure, Category="Knight|Raid|Final Ultimate")
@@ -187,7 +192,6 @@ protected:
 	int32 MaxStreamingResources = 0;
 
 private:
-	UknightGameplayAbility_JanyeolCoreOverload* GetActiveCoreOverload() const;
 	void CheckUltimateDownPose();
 	bool IsUltimatePlayer(const APawn* Player) const;
 	bool bUltimateDownReady = false;
@@ -242,6 +246,7 @@ private:
 	bool IsTargetMonster(const AknightMonsterCharacterBase* Monster) const;
 	void BeginExploration();
 	void HandleTimeUp();
+	void ScheduleTimeWarning(FTimerHandle& Handle, float TimeLimit, int32 RemainingMinutes);
 	/**
 	 * 레이드 결과를 확정하는 단 한 곳. 시계 정지, 결과(시간·부위·보상) 기록, 전투 음성 정리를 먼저 끝내고, 마지막 대상 몬스터를
 	 * 처치했으면(FinishedMonster) 그다음에 처치 연출을 시작한 뒤 단계를 바꾼다. 연출·HUD가 무엇을 읽어도 확정된 값이다.
@@ -308,4 +313,6 @@ private:
 	FGameplayTagContainer BrokenParts;
 	FTimerHandle PhaseTimer;
 	FTimerHandle TimeLimitTimer;
+	FTimerHandle FiveMinuteWarningTimer;
+	FTimerHandle OneMinuteWarningTimer;
 };

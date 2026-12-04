@@ -17,6 +17,7 @@
 #include "Fonts/FontMeasure.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Settings/knightSettingsSubsystem.h"
+#include "Foundation/knightPilotVoice.h"
 #include "Foundation/knightUISubsystem.h"
 #include "GameFramework/Pawn.h"
 #include "HUD/knightHUDScreenDraw.h"
@@ -300,6 +301,11 @@ void UknightHUDRepairKit::RefreshSkill()
 void UknightHUDRepairKit::StartSkillReady()
 {
 	SkillReadyAge = 0.f;
+	const auto* UI = ULocalPlayer::GetSubsystem<UknightUISubsystem>(GetOwningLocalPlayer());
+	if (UI && UI->GetPilotVoice())
+	{
+		UI->GetPilotVoice()->NotifyWeaponSkillReady();
+	}
 	if (USoundBase* const Sound = SkillReadySound.LoadSynchronous())
 	{
 		UGameplayStatics::PlaySound2D(this, Sound, SkillReadyVolume);

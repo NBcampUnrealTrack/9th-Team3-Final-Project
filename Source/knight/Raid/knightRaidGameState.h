@@ -7,6 +7,7 @@
 #include "knightRaidGameState.generated.h"
 
 class UknightRaidDefinition;
+class USoundBase;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FknightRaidPhaseChanged, EknightRaidPhase, OldPhase, EknightRaidPhase, NewPhase);
 DECLARE_MULTICAST_DELEGATE_OneParam(FknightRaidFinishStageChanged, EknightRaidFinishStage);
@@ -54,8 +55,12 @@ public:
 	FknightRaidFinishStageChanged OnFinishStageChanged;
 	bool IsIntroPlaying() const { return bIntroPlaying; }
 	FknightRaidIntroChanged OnIntroChanged;
+	DECLARE_MULTICAST_DELEGATE_OneParam(FBossHint, const TSoftObjectPtr<USoundBase>&);
+	FBossHint OnBossHint;
+	void AnnounceBossHintOnce(const TSoftObjectPtr<USoundBase>& Voice);
 
 private:
+	TSet<FSoftObjectPath> AnnouncedBossHints;
 	friend class AknightRaidGameMode;
 	friend class AKnightTutorialGameMode;
 	friend class UknightRaidFinishPresentation;

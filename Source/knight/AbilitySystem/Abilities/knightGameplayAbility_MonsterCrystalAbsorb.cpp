@@ -57,7 +57,7 @@ UknightGameplayAbility_MonsterCrystalAbsorb::UknightGameplayAbility_MonsterCryst
 	StartTurnMaxTime = 1.2f;
 	// State.Monster.HoldPosition은 회전까지 잠그므로 발동 때 걸지 않는다. 결정을 이을 때(Tether) 걸어 그 뒤로는 쫓거나 돌지 않는다.
 	bHoldPosition = false;
-	WeakPointHint = LOCTEXT("WeakPointHint", "흑관이 결정을 거두고 있습니다. 목 아래 드러난 약점을 공격하거나, 오염된 결정을 먼저 부수십시오.");
+	WeakPointHint = LOCTEXT("WeakPointHint", "오염된 결정 흡수 감지, 목 아래 약점이 노출되었습니다.");
 }
 
 float UknightGameplayAbility_MonsterCrystalAbsorb::GetSelectionWeight(const FknightMonsterAttackContext& Context) const
@@ -407,7 +407,7 @@ void UknightGameplayAbility_MonsterCrystalAbsorb::StartCharge()
 	}
 	if (UknightMonsterCrystalSubsystem* const Crystals = GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>())
 	{
-		Crystals->ShowHintOnce(WeakPointHint);
+		Crystals->ShowHintOnce(EknightCrystalHint::Absorb, WeakPointHint, WeakPointHintVoice);
 	}
 
 	// 이어진 결정을 한 번에 하나씩, 남은 충전 시간을 나눠 거둔다(UpdateAbsorbSlot이 매 틱 진행).

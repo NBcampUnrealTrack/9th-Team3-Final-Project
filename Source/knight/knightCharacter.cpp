@@ -398,12 +398,16 @@ void AknightCharacter::HandlePerfectGuard(const FGameplayEventData* Payload)
 		Gauge, UknightAttributeSet::RepairKitGaugeFull, GuardsPerKit, NewKitCount, MaxKitCount);
 }
 
-void AknightCharacter::PlayRepairKitGainEffect()
+void AknightCharacter::PlayRepairKitGainEffect(bool bKitGranted)
 {
 	UWorld* const World = GetWorld();
 	if (!World || World->GetNetMode() == NM_DedicatedServer || IsDead())
 	{
 		return;
+	}
+	if (bKitGranted && IsLocallyControlled())
+	{
+		OnRepairKitGained.Broadcast();
 	}
 	// 소리: 기체에 붙여 재생(움직여도 따라간다).
 	if (USoundBase* const Sound = RepairKitGainSound.LoadSynchronous())
