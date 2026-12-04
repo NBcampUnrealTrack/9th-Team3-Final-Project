@@ -834,7 +834,11 @@ void AknightRaidGameMode::UpdateMusic()
 			UltimateBoss->GetFinalUltimatePhase() == EknightFinalUltimatePhase::Active)
 		{
 			bCombatMusicSuspendedForUltimate = true;
-			Audio->StopMusic(RaidDefinition->CombatMusicSwitchFadeTime);
+			// Resonance crossfades into its own track and uses its playback position for parries.
+			if (UltimateBossId != TEXT("Janhyang"))
+			{
+				Audio->StopMusic(RaidDefinition->CombatMusicSwitchFadeTime);
+			}
 			PlayingCombatTrack = nullptr;
 			return;
 		}
