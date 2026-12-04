@@ -289,20 +289,10 @@ void AknightPlayerCameraManager::HandleImpactEvent(const FGameplayEventData* Pay
 	}
 	else
 	{
-		// 패링 성공이 확실히 체감되도록 즉각적인 줌 펀치·색수차·비네트·이중 쉐이크·가장자리 광택 펄스를 함께 발동한다.
-		FknightCameraImpactReaction ParryReaction = Settings->Parried;
-		ParryReaction.bEnabled = true;
-		ParryReaction.FOVPunch = FMath::Max(ParryReaction.FOVPunch, 7.5f);
-		ParryReaction.PullIn = FMath::Max(ParryReaction.PullIn, 0.32f);
-		ParryReaction.ChromaticAberration = FMath::Max(ParryReaction.ChromaticAberration, 2.8f);
-		ParryReaction.MotionBlur = FMath::Max(ParryReaction.MotionBlur, 0.8f);
-		ParryReaction.Vignette = FMath::Max(ParryReaction.Vignette, 0.55f);
-		ParryReaction.AttackTime = FMath::Min(ParryReaction.AttackTime, 0.025f);
-		ParryReaction.HoldTime = FMath::Max(ParryReaction.HoldTime, 0.16f);
-		ParryReaction.ReleaseTime = FMath::Max(ParryReaction.ReleaseTime, 0.34f);
-		PlayImpactReaction(TEXT("Parried"), ParryReaction, 1.f, Direction);
-		PlayHitShake(1.35f);
-		PlayHeavyImpactShake(0.75f);
+		// 패링 성공: 줌 펀치·당기기·색수차·모션 블러·비네트·시간은 DA_CameraImpact의 Parried 값을 그대로 쓴다(코드에서 덮어쓰지 않는다).
+		// 흔들림은 패링 큐(GCN_Parry의 Burst Camera Shake)가 맡는다. 여기서 셰이크를 더 얹으면 다음 공격 동작·발밑이 흔들려 읽기 어렵다.
+		// 화면 가장자리 광택 펄스(ParryAccentStartTime)는 가운데를 가리지 않아 그대로 둔다.
+		PlayImpactReaction(TEXT("Parried"), Settings->Parried, 1.f, Direction);
 		ParryAccentStartTime = FPlatformTime::Seconds();
 	}
 }
