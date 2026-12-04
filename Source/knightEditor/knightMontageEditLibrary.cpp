@@ -443,3 +443,226 @@ bool UknightMontageEditLibrary::SetAnimNodePinDefault(UAnimBlueprint* AnimBluepr
 	}
 	return false;
 }
+
+bool UknightMontageEditLibrary::RebuildMontageClips(UAnimMontage* Montage, const TArray<UAnimSequenceBase*>& Sequences, const TArray<float>& Starts,
+	const TArray<float>& Ends, const TArray<FName>& Sections, FName LoopSection)
+{
+	const int32 Count = Sequences.Num();
+	if (!Montage || Count == 0 || Starts.Num() != Count || Ends.Num() != Count || Sections.Num() != Count || Sequences.Contains(nullptr)
+		|| Sections[0].IsNone())
+	{
+		UE_LOG(LogTemp, Error, TEXT("RebuildMontageClips %s: 시퀀스·시작·끝·섹션 개수가 같아야 하고 첫 섹션 이름이 있어야 합니다."), *GetNameSafe(Montage));
+		return false;
+	}
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		if (Starts[Index] < 0.f || Ends[Index] > Sequences[Index]->GetPlayLength() + UE_KINDA_SMALL_NUMBER || Starts[Index] >= Ends[Index])
+		{
+			UE_LOG(LogTemp, Error, TEXT("RebuildMontageClips %s: %d번 구간 %.3f~%.3f가 %s 범위를 벗어납니다."), *GetNameSafe(Montage), Index,
+				Starts[Index], Ends[Index], *GetNameSafe(Sequences[Index]));
+			return false;
+		}
+	}
+	Montage->Modify();
+	Montage->SetSkeleton(Sequences[0]->GetSkeleton());
+	if (Montage->SlotAnimTracks.IsEmpty())
+	{
+		Montage->SlotAnimTracks.AddDefaulted();
+		Montage->SlotAnimTracks[0].SlotName = FAnimSlotGroup::DefaultSlotName;
+	}
+	Montage->SlotAnimTracks.SetNum(1);
+	TArray<FAnimSegment>& Segments = Montage->SlotAnimTracks[0].AnimTrack.AnimSegments;
+	Segments.Reset();
+	Montage->CompositeSections.Reset();
+	float Position = 0.f;
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		FAnimSegment& Segment = Segments.AddDefaulted_GetRef();
+		Segment.SetAnimReference(Sequences[Index], true);
+		Segment.AnimStartTime = Starts[Index];
+		Segment.AnimEndTime = Ends[Index];
+		Segment.AnimPlayRate = 1.f;
+		Segment.LoopingCount = 1;
+		Segment.StartPos = Position;
+		if (!Sections[Index].IsNone())
+		{
+			FCompositeSection& Section = Montage->CompositeSections.AddDefaulted_GetRef();
+			Section.SectionName = Sections[Index];
+			Section.Link(Montage, Position);
+		}
+		Position += Segment.GetLength();
+	}
+	for (int32 Index = 0; Index < Montage->CompositeSections.Num(); ++Index)
+	{
+		FCompositeSection& Section = Montage->CompositeSections[Index];
+		Section.NextSectionName = Section.SectionName == LoopSection ? LoopSection
+			: Montage->CompositeSections.IsValidIndex(Index + 1) ? Montage->CompositeSections[Index + 1].SectionName : NAME_None;
+	}
+	Montage->SetCompositeLength(Position);
+	Montage->RefreshCacheData();
+	Montage->PostEditChange();
+	Montage->MarkPackageDirty();
+	return true;
+}
+
+int32 UknightMontageEditLibrary::RetimeMontageNotifies(UAnimMontage* Montage, const TArray<float>& OldTimes, const TArray<float>& NewTimes)
+{
+	if (!Montage || OldTimes.Num() != NewTimes.Num())
+	{
+		return 0;
+	}
+	const float Length = Montage->GetPlayLength();
+	auto Map = [&OldTimes, &NewTimes, Length](float Time)
+	{
+		float Mapped = Time;
+		if (!OldTimes.IsEmpty())
+		{
+			if (Time <= OldTimes[0])
+			{
+				Mapped = NewTimes[0] + (Time - OldTimes[0]);
+			}
+			else if (Time >= OldTimes.Last())
+			{
+				Mapped = NewTimes.Last() + (Time - OldTimes.Last());
+			}
+			else
+			{
+				for (int32 Index = 1; Index < OldTimes.Num(); ++Index)
+				{
+					if (Time <= OldTimes[Index])
+					{
+						const float Span = FMath::Max(OldTimes[Index] - OldTimes[Index - 1], UE_KINDA_SMALL_NUMBER);
+						Mapped = FMath::Lerp(NewTimes[Index - 1], NewTimes[Index], (Time - OldTimes[Index - 1]) / Span);
+						break;
+					}
+				}
+			}
+		}
+		return FMath::Clamp(Mapped, 0.f, Length);
+	};
+	Montage->Modify();
+	int32 Moved = 0;
+	for (FAnimNotifyEvent& Event : Montage->Notifies)
+	{
+		const float OldStart = Event.GetTime();
+		const float OldEnd = OldStart + Event.GetDuration();
+		const float Start = Map(OldStart);
+		Event.Link(Montage, Start);
+		Event.TriggerTimeOffset = GetTriggerTimeOffsetForType(Montage->CalculateOffsetForNotify(Start));
+		if (Event.NotifyStateClass)
+		{
+			const float End = FMath::Max(Map(OldEnd), FMath::Min(Start + 1.f / 30.f, Length));
+			Event.SetDuration(End - Start);
+			Event.EndLink.Link(Montage, End);
+			Event.EndTriggerTimeOffset = GetTriggerTimeOffsetForType(Montage->CalculateOffsetForNotify(End));
+		}
+		++Moved;
+	}
+	Montage->SortNotifies();
+	Montage->RefreshCacheData();
+	Montage->PostEditChange();
+	Montage->MarkPackageDirty();
+	return Moved;
+}
+
+int32 UknightMontageEditLibrary::RemoveNotifiesOfClass(UAnimMontage* Montage, UClass* NotifyClass)
+{
+	if (!Montage || !NotifyClass)
+	{
+		return 0;
+	}
+	Montage->Modify();
+	const int32 Removed = Montage->Notifies.RemoveAll([NotifyClass](const FAnimNotifyEvent& Event)
+	{
+		const UObject* const Instance = Event.NotifyStateClass ? static_cast<const UObject*>(Event.NotifyStateClass) : Event.Notify;
+		return Instance && Instance->IsA(NotifyClass);
+	});
+	if (Removed > 0)
+	{
+		Montage->RefreshCacheData();
+		Montage->PostEditChange();
+		Montage->MarkPackageDirty();
+	}
+	return Removed;
+}
+
+namespace knightMontageEdit
+{
+	int32 RemapNames(const UStruct* Struct, void* Data, const TMap<FName, FName>& Names)
+	{
+		int32 Changed = 0;
+		for (TFieldIterator<FProperty> It(Struct); It; ++It)
+		{
+			FProperty* const Property = *It;
+			if (Property->HasAnyPropertyFlags(CPF_Transient))
+			{
+				continue;
+			}
+			for (int32 Element = 0; Element < Property->ArrayDim; ++Element)
+			{
+				void* const Value = Property->ContainerPtrToValuePtr<void>(Data, Element);
+				if (const FNameProperty* const NameProperty = CastField<FNameProperty>(Property))
+				{
+					FName& Name = *static_cast<FName*>(Value);
+					if (const FName* const To = Names.Find(Name))
+					{
+						Name = *To;
+						++Changed;
+					}
+				}
+				else if (const FStructProperty* const StructProperty = CastField<FStructProperty>(Property))
+				{
+					Changed += RemapNames(StructProperty->Struct, Value, Names);
+				}
+				else if (const FArrayProperty* const ArrayProperty = CastField<FArrayProperty>(Property))
+				{
+					FScriptArrayHelper Helper(ArrayProperty, Value);
+					for (int32 Index = 0; Index < Helper.Num(); ++Index)
+					{
+						if (const FNameProperty* const Inner = CastField<FNameProperty>(ArrayProperty->Inner))
+						{
+							FName& Name = *reinterpret_cast<FName*>(Helper.GetRawPtr(Index));
+							if (const FName* const To = Names.Find(Name))
+							{
+								Name = *To;
+								++Changed;
+							}
+						}
+						else if (const FStructProperty* const InnerStruct = CastField<FStructProperty>(ArrayProperty->Inner))
+						{
+							Changed += RemapNames(InnerStruct->Struct, Helper.GetRawPtr(Index), Names);
+						}
+					}
+				}
+			}
+		}
+		return Changed;
+	}
+}
+
+int32 UknightMontageEditLibrary::RemapNameProperties(UObject* Object, const TMap<FName, FName>& Names)
+{
+	if (!Object || Names.IsEmpty())
+	{
+		return 0;
+	}
+	Object->Modify();
+	int32 Changed = knightMontageEdit::RemapNames(Object->GetClass(), Object, Names);
+	if (UAnimMontage* const Montage = Cast<UAnimMontage>(Object))
+	{
+		for (FAnimNotifyEvent& Event : Montage->Notifies)
+		{
+			UObject* const Instance = Event.NotifyStateClass ? static_cast<UObject*>(Event.NotifyStateClass) : Event.Notify;
+			if (Instance)
+			{
+				Instance->Modify();
+				Changed += knightMontageEdit::RemapNames(Instance->GetClass(), Instance, Names);
+			}
+		}
+	}
+	if (Changed > 0)
+	{
+		Object->MarkPackageDirty();
+	}
+	return Changed;
+}

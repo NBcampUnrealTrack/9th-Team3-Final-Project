@@ -84,9 +84,9 @@ AKnightTutorialGameMode::AKnightTutorialGameMode()
 	Entrance = CreateDefaultSubobject<UKnightTutorialEntrance>(TEXT("TutorialEntrance"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FocusMaterial(TEXT("/Game/Knight/Camera/PostProcess/M_PP_TutorialFocus.M_PP_TutorialFocus"));
 	GuideMaterial = FocusMaterial.Object;
-	// AN_Minotaur_Death1 hits the floor on frame 20 of 40, then rebounds and settles.
+	// AM_Minotaur_Death (AN_Cheolsan_032_QTE_GL_Dead) drops the body to the floor at 1.15 s, then settles at 2.6 s.
 	FinishSettings.SlowTime = 1.f;
-	FinishSettings.ImpactTime = 20.f / 30.f;
+	FinishSettings.ImpactTime = 1.15f;
 	FinishSettings.ReturnTime = 0.55f;
 	FinishSettings.NormalSpeedLead = 0.05f;
 	FinishSettings.MinSlowDilation = 0.07f;
@@ -199,7 +199,8 @@ void AKnightTutorialGameMode::HandleRage()
 	bHasEnraged = true;
 	for (const auto& Spec : Monster->GetAbilitySystemComponent()->GetActivatableAbilities())
 	{
-		if (Spec.Ability && Spec.Ability->IsA<UknightGameplayAbility_MonsterLeapSlam>())
+		const auto* Attack = Cast<UknightGameplayAbility_MonsterAttack>(Spec.Ability);
+		if (Attack && Attack->GetRollLessonDuration() >= 0.f)
 		{
 			FirstRageLeap = Spec.Handle;
 			StopApproach();
@@ -216,7 +217,8 @@ void AKnightTutorialGameMode::UpdateFirstRageLeap(APawn& Player)
 	if (Trainer->IsFrozen() || Monster->IsDead() ||
 		ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting)) return;
 	const auto* Spec = ASC->FindAbilitySpecFromHandle(FirstRageLeap);
-	const auto* Leap = Spec ? Cast<UknightGameplayAbility_MonsterLeapSlam>(Spec->Ability.Get()) : nullptr;
+	// 구르기를 가르치는 분노 첫 공격(도약 내리꽂기 또는 돌진).
+	const auto* Leap = Spec ? Cast<UknightGameplayAbility_MonsterAttack>(Spec->Ability.Get()) : nullptr;
 	if (!Leap)
 	{
 		FirstRageLeap = {};
@@ -270,7 +272,8 @@ void AKnightTutorialGameMode::UpdateFirstRageLeap(APawn& Player)
 
 void AKnightTutorialGameMode::HandlePracticeAttack(TSubclassOf<UGameplayAbility> AttackClass)
 {
-	bTeachingLeap = bHasEnraged && !bRollGuideShown && AttackClass && AttackClass->IsChildOf(UknightGameplayAbility_MonsterLeapSlam::StaticClass());
+	const auto* Attack = AttackClass ? Cast<UknightGameplayAbility_MonsterAttack>(AttackClass.GetDefaultObject()) : nullptr;
+	bTeachingLeap = bHasEnraged && !bRollGuideShown && Attack && Attack->GetRollLessonDuration() >= 0.f;
 }
 
 void AKnightTutorialGameMode::HandleAttackEnded(TSubclassOf<UGameplayAbility> AttackClass, bool bParried)
@@ -293,10 +296,10 @@ void AKnightTutorialGameMode::HandleAttackPoint(TSubclassOf<UGameplayAbility> At
 	if (Lesson != EKnightLesson::Battle || bRestarting || Trainer->IsExhaustedForFinish() || Monster->IsDead()) return;
 	if (Point == UknightTutorialMonsterComponent::DiveApproach && bTeachingLeap && !bRollGuideShown)
 	{
-		const auto* Leap = Cast<UknightGameplayAbility_MonsterLeapSlam>(AttackClass.GetDefaultObject());
-		if (!Leap) return;
+		const auto* Leap = Cast<UknightGameplayAbility_MonsterAttack>(AttackClass.GetDefaultObject());
+		if (!Leap || Leap->GetRollLessonDuration() < 0.f) return;
 		bRollGuideShown = true;
-		SetHint(EKnightCombatHint::Roll, Leap->GetDiveDuration());
+		SetHint(EKnightCombatHint::Roll, Leap->GetRollLessonDuration());
 		return;
 	}
 	if (Point != UknightTutorialMonsterComponent::GuardSwing || bGuardGuideShown) return;

@@ -95,6 +95,15 @@ public:
 		float MaxYaw = 60.f, float MaxPitch = 25.f, bool bDisableWhenAirborne = true);
 
 	/**
+	 * 애님 Blueprint를 다른 골격의 메시로 옮긴다(복제한 ABP에 새 메시를 입힐 때). 대상 골격·미리보기 메시·Blendspace Player의 이동
+	 * 블렌드스페이스를 바꾸고, Knight Leg Placement의 발·골반 뼈를 새 이름으로 바꾼 뒤 컴파일한다. 시선 뼈는 SetupLookAt으로 바꾼다.
+	 * 저장은 부른 쪽이 한다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
+	static bool RetargetAnimBlueprint(UAnimBlueprint* AnimBlueprint, USkeletalMesh* Mesh, UBlendSpace* Locomotion,
+		const TArray<FName>& FootBones, FName PelvisBone);
+
+	/**
 	 * 시퀀스마다 섹션 하나인 몽타주를 만들거나 고친다(돌진의 Start, Loop, Stop처럼). 섹션은 순서대로 이어지고,
 	 * LoopSection은 자기 자신으로 이어져 어빌리티가 다음 섹션을 정할 때까지 반복한다. 노티파이는 남긴다. 저장은 호출한 쪽.
 	 */
@@ -158,8 +167,8 @@ public:
 	static FString DescribeSoundCue(const USoundCue* Cue);
 
 	/**
-	 * Cue를 "DelayMin~DelayMax초 쉬고 → 지금 소리"를 끝없이 되풀이하는 반복 Cue로 감싼다(Looping → Concatenator(Delay, 기존 첫 노드)).
-	 * 가끔 나는 한 번짜리 소리(콧김)를 몬스터 LoopSounds(반복 사운드만 받음)에 넣을 때 쓴다. 이미 감싼 Cue면 간격만 바꾼다.
+	 * Cue를 "DelayMin~DelayMax초 쉬고 → 지금 소리"를 끝없이 되풀이하는 반복 Cue로 감싼다(Looping → Delay → 기존 첫 노드).
+	 * 가끔 나는 한 번짜리 소리(콧김)를 몬스터 LoopSounds(반복 사운드만 받음)에 넣을 때 쓴다. 이미 감싼 Cue면 간격만 바꾼다. 예전 구조(Looping → Concatenator(Delay, 소리))는 쉬지 않고 이어 붙으므로 고쳐 짠다.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|Monster Recipe")
 	static bool SetSoundCueRepeatDelay(USoundCue* Cue, float DelayMin, float DelayMax);

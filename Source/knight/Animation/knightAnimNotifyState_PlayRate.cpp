@@ -58,6 +58,28 @@ float UknightAnimNotifyState_PlayRate::GetPlaySeconds(const UAnimMontage& Montag
 	return Seconds;
 }
 
+float UknightAnimNotifyState_PlayRate::GetMontagePosition(const UAnimMontage& Montage, float Seconds, float PlayRate)
+{
+	const float Length = Montage.GetPlayLength();
+	if (Seconds <= 0.f)
+	{
+		return 0.f;
+	}
+	if (GetPlaySeconds(Montage, 0.f, Length, PlayRate) <= Seconds)
+	{
+		return Length;
+	}
+	// 재생 시간은 위치에 대해 단조 증가한다. 이분법으로 찾는다.
+	float Low = 0.f;
+	float High = Length;
+	for (int32 Step = 0; Step < 24; ++Step)
+	{
+		const float Middle = (Low + High) * 0.5f;
+		(GetPlaySeconds(Montage, 0.f, Middle, PlayRate) < Seconds ? Low : High) = Middle;
+	}
+	return (Low + High) * 0.5f;
+}
+
 FString UknightAnimNotifyState_PlayRate::GetNotifyName_Implementation() const
 {
 	return FString::Printf(TEXT("Play Rate x%.2g"), PlayRate);

@@ -37,6 +37,7 @@
 #include "Animation/knightAnimNotify_SpawnGroundFX.h"
 #include "Animation/knightAnimNotifyState_BreathSpray.h"
 #include "Animation/knightAnimNotifyState_PlayRate.h"
+#include "Combat/knightParryTellSubsystem.h"
 #include "TimerManager.h"
 #include "MotionWarpingComponent.h"
 #include "RootMotionModifier_SkewWarp.h"
@@ -367,7 +368,9 @@ void UknightGameplayAbility_MonsterAreaAttack::StartLunge()
 	if (Montage && Montage->HasRootMotion() && MotionWarping && AnimInstance && AnimInstance->Montage_IsPlaying(Montage))
 	{
 		const float Position = AnimInstance->Montage_GetPosition(Montage);
-		const float WarpEnd = FMath::Min(Position + Duration, Montage->GetPlayLength());
+		// 돌진 끝(실제 초)을 몽타주 위치로 바꾼다. 준비 감속(Knight Play Rate) 구간이 있으면 초와 위치가 다르다.
+		const float WarpEnd = FMath::Min(FMath::Max(UknightAnimNotifyState_PlayRate::GetMontagePosition(*Montage, LungeEndTime), Position + 0.05f),
+			Montage->GetPlayLength());
 		URootMotionModifier_SkewWarp::AddRootMotionModifierSkewWarp(MotionWarping, Montage, Position, WarpEnd, knightMonsterAreaAttack::LungeWarpName,
 			EWarpPointAnimProvider::None, FTransform::Identity, NAME_None, /*bInWarpTranslation*/ true, /*bInIgnoreZAxis*/ true, /*bInWarpRotation*/ false);
 		MotionWarping->AddOrUpdateWarpTargetFromLocationAndRotation(knightMonsterAreaAttack::LungeWarpName,
@@ -1218,3 +1221,46 @@ EDataValidationResult UknightGameplayAbility_MonsterAreaAttack::IsDataValid(FDat
 #endif
 
 #undef LOCTEXT_NAMESPACE
+
+float UknightGameplayAbility_MonsterAreaAttack::GetRootMotionFitTime() const
+{
+	// 판정은 WindupTime(실제 초)에 난다. 그때의 몽타주 위치에서 남은 루트모션을 맞춘다.
+	return Montage ? UknightAnimNotifyState_PlayRate::GetMontagePosition(*Montage, WindupTime) : WindupTime;
+}
+
+bool UknightGameplayAbility_MonsterAreaAttack::GetParryTell(FknightParryTellTarget& Out) const
+{
+	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
+	if (!Mesh || RecoveryStart >= 0.f)
+	{
+		return false;
+	}
+	if (Impacts.IsEmpty())
+	{
+		const FName Socket = !Warning.Socket.IsNone() ? Warning.Socket : AreaSocket;
+		if (Socket.IsNone() || Elapsed >= WindupTime)
+		{
+			return false;
+		}
+		Out.Parts.Add({ Mesh, Socket });
+		Out.SecondsToHit = WindupTime - Elapsed;
+		return true;
+	}
+	// 같은 순간에 닿는 판정(두 앞발)은 함께 달아오른다.
+	const FknightMonsterAreaImpact* const Next = Impacts.FindByPredicate([this](const FknightMonsterAreaImpact& Impact) { return Impact.Time > Elapsed; });
+	if (!Next)
+	{
+		return false;
+	}
+	for (const FknightMonsterAreaImpact& Impact : Impacts)
+	{
+		if (!Impact.Socket.IsNone() && FMath::IsNearlyEqual(Impact.Time, Next->Time, 0.05f)
+			&& !Out.Parts.ContainsByPredicate([&](const FknightParryTellPart& Part) { return Part.Socket == Impact.Socket; }))
+		{
+			Out.Parts.Add({ Mesh, Impact.Socket });
+		}
+	}
+	Out.SecondsToHit = Next->Time - Elapsed;
+	return !Out.Parts.IsEmpty();
+}

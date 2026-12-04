@@ -13,6 +13,8 @@
 #include "Animation/knightAnimNotifyState_MeleeTrace.h"
 #include "Animation/knightAnimNotifyState_PlayRate.h"
 #include "Combat/knightCombatLibrary.h"
+#include "Combat/knightParryTellSubsystem.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/RootMotionSource.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterTargetingComponent.h"
@@ -245,6 +247,9 @@ void UknightGameplayAbility_MonsterMeleeAttack::StartLunge()
 	UAbilityTask_ApplyRootMotionConstantForce* const LungeTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
 		this, TEXT("MeleeLunge"), Direction, Distance / Duration, Duration, false, nullptr,
 		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.f, false);
+	// 애니 루트 모션이 있으면 엔진이 이 힘을 무시한다. 힘이 걸린 동안만 끈다.
+	PushIgnoreAnimRootMotion();
+	LungeTask->OnFinish.AddDynamic(this, &ThisClass::PopIgnoreAnimRootMotion);
 	LungeTask->ReadyForActivation();
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s lunges %.0f cm over %.2f s."), *GetNameSafe(Monster), *GetName(), Distance, Duration);
 }
@@ -268,6 +273,57 @@ void UknightGameplayAbility_MonsterMeleeAttack::StartRecoil()
 	UAbilityTask_ApplyRootMotionConstantForce* const RecoilTask = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
 		this, TEXT("MeleeRecoil"), Away, RecoilDistance / Duration, Duration, false, nullptr,
 		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.f, false);
+	PushIgnoreAnimRootMotion();
+	RecoilTask->OnFinish.AddDynamic(this, &ThisClass::PopIgnoreAnimRootMotion);
 	RecoilTask->ReadyForActivation();
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s recoils %.0f cm over %.2f s."), *GetNameSafe(Monster), *GetName(), RecoilDistance, Duration);
+}
+
+bool UknightGameplayAbility_MonsterMeleeAttack::GetParryTell(FknightParryTellTarget& Out) const
+{
+	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
+	UAnimInstance* const Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
+	const UAnimMontage* const Active = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
+	if (!Active || Active != Montage)
+	{
+		return false;
+	}
+	const float Position = Anim->Montage_GetPosition(Active);
+	float NextHit = -1.f;
+	for (const FAnimNotifyEvent& Event : Active->Notifies)
+	{
+		const float Time = Event.GetTriggerTime();
+		if (Cast<UknightAnimNotifyState_MeleeTrace>(Event.NotifyStateClass) && Time > Position && (NextHit < 0.f || Time < NextHit))
+		{
+			NextHit = Time;
+		}
+	}
+	if (NextHit < 0.f)
+	{
+		return false;
+	}
+	// 같은 순간에 열리는 판정(양손, 팔과 주먹)은 함께 달아오른다. 부위는 판정 선의 끝 소켓이다.
+	for (const FAnimNotifyEvent& Event : Active->Notifies)
+	{
+		const UknightAnimNotifyState_MeleeTrace* const Trace = Cast<UknightAnimNotifyState_MeleeTrace>(Event.NotifyStateClass);
+		if (!Trace || !FMath::IsNearlyEqual(Event.GetTriggerTime(), NextHit, 0.05f))
+		{
+			continue;
+		}
+		const FknightMeleeTraceParams& Params = Trace->GetTraceParams();
+		USceneComponent* TraceMesh = Mesh;
+		if (!Params.MeshComponentTag.IsNone())
+		{
+			TraceMesh = Character->FindComponentByTag<USkeletalMeshComponent>(Params.MeshComponentTag);
+		}
+		const bool bKnown = Out.Parts.ContainsByPredicate([&](const FknightParryTellPart& Part) { return Part.Mesh == TraceMesh && Part.Socket == Params.EndSocket; });
+		if (TraceMesh && !bKnown)
+		{
+			Out.Parts.Add({ TraceMesh, Params.EndSocket });
+		}
+	}
+	// Play Rate 구간은 몽타주 재생 속도를 직접 바꾸므로, 지금 속도가 아니라 공격의 기본 속도로 나눈다(구간 감속은 GetPlaySeconds가 센다).
+	Out.SecondsToHit = UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Active, Position, NextHit, FMath::Max(PlayRate, 0.01f));
+	return !Out.Parts.IsEmpty();
 }

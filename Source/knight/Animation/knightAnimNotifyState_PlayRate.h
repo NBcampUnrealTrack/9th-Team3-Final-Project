@@ -29,6 +29,9 @@ public:
 	 */
 	static float GetPlaySeconds(const UAnimMontage& Montage, float From, float To, float PlayRate = 1.f);
 
+	/** GetPlaySeconds의 역. 몽타주 처음부터 Seconds초 재생했을 때의 몽타주 위치(실제 초로 정한 값을 몽타주 위치로 바꿀 때). */
+	static float GetMontagePosition(const UAnimMontage& Montage, float Seconds, float PlayRate = 1.f);
+
 protected:
 	/** 구간 안의 재생 배율. 2 = 두 배 빠르게. 몽타주에 이미 걸린 재생 속도에 곱해진다. */
 	UPROPERTY(EditAnywhere, Category="Play Rate", meta=(ClampMin=0.1, ClampMax=10))

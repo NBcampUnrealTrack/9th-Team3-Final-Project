@@ -370,7 +370,7 @@ struct FPlayableTutorialRun
 		for (const auto& Spec : ASC->GetActivatableAbilities())
 		{
 			const auto* Attack = Cast<UknightGameplayAbility_MonsterAttack>(Spec.Ability);
-			if (Attack && Attack->GetClass()->GetName().Contains(TEXT("LeapSlam")))
+			if (Attack && Attack->GetRollLessonDuration() >= 0.f)
 			{
 				const auto& Selection = Attack->GetSelection();
 				UE_LOG(LogTemp, Display, TEXT("TutorialGuide leap range %.0f..%.0f follow-up only=%d"), Selection.MinRange, Selection.MaxRange, Selection.bOnlyAsFollowUp);
@@ -451,7 +451,9 @@ struct FPlayableTutorialRun
 					++Evidence->AttackNumber;
 					if (Evidence->bRageRoarStarted && ++Evidence->AttacksAfterRage == 1)
 					{
-						const auto* Leap = Cast<UknightGameplayAbility_MonsterLeapSlam>(Ability);
+						// 구르기를 가르치는 분노 첫 공격(도약 내리꽂기 또는 돌진).
+						const auto* Leap = Cast<UknightGameplayAbility_MonsterAttack>(Ability);
+						if (Leap && Leap->GetRollLessonDuration() < 0.f) Leap = nullptr;
 						Evidence->bFirstAttackWasLeap = Leap && Evidence->bRageRoarEnded;
 						if (Leap && Defender.IsValid())
 						{
