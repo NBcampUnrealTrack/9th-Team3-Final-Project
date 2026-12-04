@@ -14,6 +14,7 @@ class UKnightTutorialLessonPopup;
 class UknightRaidFinishPresentation;
 class AknightMonsterCharacterBase;
 class ATriggerBox;
+class UBoxComponent;
 struct FInputKeyEventArgs;
 class USoundBase;
 class UGameplayAbility;
@@ -63,6 +64,8 @@ public:
 	FEntranceChanged OnEntranceChanged;
 
 private:
+	void UpdateArenaGates(const APawn& Player);
+	void OpenArenaGates();
 	void FinishEntrance();
 	UFUNCTION() void HandlePracticeAttack(TSubclassOf<UGameplayAbility> AttackClass);
 	void SetHint(EKnightCombatHint Hint, float SecondsToImpact = 0.f);
@@ -88,6 +91,11 @@ private:
 	UPROPERTY(Transient) TObjectPtr<AknightMonsterCharacterBase> Monster;
 	UPROPERTY(Transient) TObjectPtr<UknightTutorialMonsterComponent> Trainer;
 	UPROPERTY(Transient) TObjectPtr<ATriggerBox> Exit;
+	// Map gates A (entrance), B (side passage) and C (far passage). A's local +X points into the arena.
+	TWeakObjectPtr<UBoxComponent> ArenaGates[3];
+	TOptional<FVector> PreviousEntrySample;
+	bool bPlayerClearedEntry = false;
+	bool bArenaGatesClosed = false;
 	UPROPERTY(Transient) TObjectPtr<UknightRaidFinishPresentation> FinishPresentation;
 
 	UPROPERTY(EditDefaultsOnly, Category="Tutorial|Finish")

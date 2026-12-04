@@ -26,6 +26,8 @@
 #include "UObject/ConstructorHelpers.h"
 #include "knight.h"
 
+const FName UKnightTutorialEntrance::TrainerHeadBone(TEXT("Bip001-Head"));
+
 namespace
 {
 	constexpr float WalkRate = .78f;
@@ -33,7 +35,7 @@ namespace
 	constexpr float StrideSpeed = 82.f;
 	constexpr float CameraRise = .48f;
 	constexpr float FadeHalfDuration = .21f;
-	const FName LeftFoot(TEXT("Bip001-L-Toe0")), RightFoot(TEXT("Bip001-R-Toe0")), Head(TEXT("Bip001-Head"));
+	const FName LeftFoot(TEXT("Bip001-L-Toe0")), RightFoot(TEXT("Bip001-R-Toe0"));
 
 	void Pose(USkeletalMeshComponent& Mesh, UAnimSequence* Clip, float Time, float Delta)
 	{
@@ -119,7 +121,7 @@ bool UKnightTutorialEntrance::Start(APlayerController& InPlayer, AknightMonsterC
 	bStarted = bPlaying = true;
 	SetComponentTickEnabled(true);
 	Pose(*Mesh, Walk, 0.f, 0.f);
-	SmoothedHead = Mesh->GetSocketLocation(Head);
+	SmoothedHead = Mesh->GetSocketLocation(TrainerHeadBone);
 	UpdateCamera(0.f);
 	ViewHandoff = EViewHandoff::FadeOut;
 	UE_LOG(Logknight, Display, TEXT("Tutorial entrance started: player=%s trainer=%s walk=%.2fs"),
@@ -185,7 +187,17 @@ void UKnightTutorialEntrance::TickViewHandoff(float Dt)
 	if (ViewHandoff == EViewHandoff::CoveredCut)
 	{
 		AActor* Target = bReturning ? OriginalView.Get() : Camera.Get();
-		Player->SetViewTarget(Target ? Target : Player->GetPawn());
+		APawn* Pawn = Player->GetPawn();
+		if (!Target) Target = Pawn;
+		if (bReturning && Pawn && Target == Pawn && Trainer.IsValid())
+		{
+			// Turn the gameplay boom on the covered frame so the door jamb clears
+			// the trainer even when the player entered along the side of the tunnel.
+			FRotator Facing = Player->GetControlRotation();
+			Facing.Yaw = (Trainer->GetActorLocation() - Pawn->GetActorLocation()).Rotation().Yaw;
+			Player->SetControlRotation(Facing);
+		}
+		Player->SetViewTarget(Target);
 		ViewHandoff = EViewHandoff::FadeIn;
 		return;
 	}
@@ -225,7 +237,7 @@ void UKnightTutorialEntrance::PlaySoundsInRange(UAnimSequenceBase& Track, float 
 		auto* Mesh = Trainer->GetMesh();
 		const FVector Left = Mesh->GetSocketLocation(LeftFoot);
 		const FVector Right = Mesh->GetSocketLocation(RightFoot);
-		const FVector At = bStep ? (Left.Z < Right.Z ? Left : Right) : Mesh->GetSocketLocation(Head);
+		const FVector At = bStep ? (Left.Z < Right.Z ? Left : Right) : Mesh->GetSocketLocation(TrainerHeadBone);
 		UGameplayStatics::PlaySoundAtLocation(this, Audio->Sound, At, Audio->VolumeMultiplier, Audio->PitchMultiplier);
 		UE_LOG(Logknight, Display, TEXT("Tutorial entrance cue %s source=%.3f elapsed=%.3f at=%s"),
 			*GetNameSafe(Audio->Sound), Event.GetTriggerTime(), Elapsed, *At.ToString());
@@ -239,7 +251,7 @@ void UKnightTutorialEntrance::UpdateCamera(float Dt)
 	const FVector Ground = Trainer->GetCharacterMovement()->GetActorFeetLocation();
 	const float H = Trainer->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 2.f;
 	const FVector Side(-Direction.Y, Direction.X, 0);
-	const FVector HeadPosition = Mesh->GetSocketLocation(Head);
+	const FVector HeadPosition = Mesh->GetSocketLocation(TrainerHeadBone);
 	SmoothedHead = FMath::Lerp(SmoothedHead, HeadPosition, 1.f - FMath::Exp(-7.f * Dt));
 	const FVector LowFocus(Feet.X, Feet.Y, FMath::Max(Ground.Z + H * .09f, Feet.Z));
 	const FVector HighFocus = SmoothedHead + FVector::UpVector * H * .05f;

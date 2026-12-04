@@ -19,6 +19,7 @@ class KNIGHT_API UKnightTutorialEntrance : public UActorComponent
 	GENERATED_BODY()
 public:
 	UKnightTutorialEntrance();
+	static const FName TrainerHeadBone;
 	bool Start(APlayerController& InPlayer, AknightMonsterCharacterBase& InTrainer);
 	void Abort();
 	bool IsPlaying() const { return bPlaying; }
