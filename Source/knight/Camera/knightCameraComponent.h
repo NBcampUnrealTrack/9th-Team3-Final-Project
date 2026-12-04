@@ -106,6 +106,9 @@ public:
 	/** 더한 구도를 BlendTime 동안 0으로 돌린다. 돌아오는 동안에는 마지막 FocusLocation을 쓴다. */
 	void ClearExternalFraming(float BlendTime);
 
+	/** 가리는 것 흐리기 담당. 가려진 나이트 실루엣·보스 가림 부분 투명 모디파이어가 가림 판정(전부 가림·일부 가림)을 읽는다. */
+	UknightCameraFadeHandler* GetFadeHandler() const { return FadeHandler; }
+
 protected:
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;

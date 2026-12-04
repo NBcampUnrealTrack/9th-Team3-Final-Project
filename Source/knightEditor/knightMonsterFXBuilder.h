@@ -163,6 +163,11 @@ public:
 	static UNiagaraSystem* BuildWingInhaleDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial, float Radius = 1600.f,
 		float Duration = 0.55f, FLinearColor Tint = FLinearColor(0.5f, 0.45f, 0.4f));
 
+	/** 흑관 앞발의 입체적인 응집 또는 하강 첫 순간의 짧은 발산을 굽는다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildPawSlamEnergySystem(const FString& PackagePath, UMaterialInterface* StrandMaterial,
+		UMaterialInterface* GlowMaterial, bool bRelease);
+
 	/**
 	 * 센 바람이 사람 몸에 부딪히는 순간: 몸 둘레에서 로컬 +X(바람이 부는 쪽)로 확 쓸려 가는 흙먼지와 잔 흙(일회성).
 	 * Height(cm)는 몸 높이. 몸 가운데에 바람 방향으로 돌려 스폰한다.

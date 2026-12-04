@@ -45,6 +45,9 @@ public:
 	 */
 	void HitArea(const FVector& Center, float Radius);
 
+	/** Called by the target only for actual HP loss on an unresolved capsule hit. */
+	void RememberUnassignedPartDamage(const FHitResult& Hit, FGameplayTag EligiblePart, float Damage);
+
 	UFUNCTION(BlueprintPure, Category="Knight|Combat")
 	bool IsTracing() const { return !ActiveTraces.IsEmpty(); }
 
@@ -168,11 +171,19 @@ private:
 	UMeshComponent* FindTraceMesh(FName ComponentTag) const;
 	static void SampleBlade(const FActiveTrace& Trace, TArray<FVector>& OutPoints);
 	void SweepFrame();
-	void HandleHit(const FHitResult& Hit);
+	void HandleHit(const FHitResult& Hit, bool bBladeSweep);
+	void CreditLaterBladeContacts(TArrayView<const FHitResult> Hits);
 	bool IsValidTarget(AActor* Target) const;
 	void StopAllTraces();
 
 	TArray<FActiveTrace> ActiveTraces;
 	/** Shared by overlapping windows; cleared when the last one ends. */
 	TSet<TWeakObjectPtr<AActor>> HitActors;
+	struct FPendingPartDamage
+	{
+		FGameplayTag Part;
+		float Damage;
+	};
+	TMap<TWeakObjectPtr<AActor>, FPendingPartDamage> PendingPartDamage;
+	const FHitResult* DispatchingBladeHit = nullptr;
 };

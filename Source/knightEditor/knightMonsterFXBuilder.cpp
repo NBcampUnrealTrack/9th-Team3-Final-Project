@@ -1380,6 +1380,48 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildWingGustDustSystem(const FString& 
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -200.f), FVector(Margin, Margin, Radius * 2.f), Burst);
 }
 
+UNiagaraSystem* UknightMonsterFXBuilder::BuildPawSlamEnergySystem(const FString& PackagePath, UMaterialInterface* StrandMaterial,
+	UMaterialInterface* GlowMaterial, bool bRelease)
+{
+	using namespace knightMonsterFX;
+	if (!StrandMaterial || !GlowMaterial)
+	{
+		return nullptr;
+	}
+
+	// 발이 정점에 있는 동안 바깥에서 안으로 흐르고, 하강하는 순간 중심에서 한 번 터진다.
+	FSpriteLayer Threads{ TEXT("Threads"), StrandMaterial, 120.f, {0.22f, 0.32f}, {3.f, 30.f}, {7.f, 62.f}, {0.f, 0.f},
+		0.f, 0.f, 0.f, 0.f, 0.f, {{0.f, 0.65f}, {0.7f, 1.f}, {1.f, 0.5f}},
+		{{0.f, 0.f}, {0.12f, 0.85f}, {0.76f, 0.95f}, {1.f, 0.f}}, {{0.f, 0.6f}, {0.45f, 1.f}, {1.f, 0.55f}},
+		ENiagaraSpriteAlignment::VelocityAligned, 1 };
+	Threads.bShell = true;
+	Threads.RingRadius = FVector2f(90.f, 154.f);
+	Threads.PointSpeed = FVector2f(-470.f, -390.f);
+	Threads.Tint = FLinearColor(0.36f, 0.055f, 0.68f);
+	if (bRelease)
+	{
+		Threads.Rate = 360.f;
+		Threads.Life = FVector2f(0.12f, 0.21f);
+		Threads.RingRadius = FVector2f(22.f, 48.f);
+		Threads.PointSpeed = FVector2f(780.f, 1120.f);
+		Threads.SizeMax = FVector2f(9.f, 90.f);
+	}
+
+	FSpriteLayer Glow = Threads;
+	Glow.Name = TEXT("Glow");
+	Glow.Material = GlowMaterial;
+	Glow.Alignment = ENiagaraSpriteAlignment::Unaligned;
+	Glow.SortOrder = 0;
+	Glow.Rate = bRelease ? 110.f : 45.f;
+	Glow.SizeMin = FVector2f(38.f, 38.f);
+	Glow.SizeMax = FVector2f(78.f, 78.f);
+	Glow.Tint = FLinearColor(0.17f, 0.015f, 0.34f);
+	Glow.RingRadius *= 0.6f;
+	Glow.PointSpeed *= 0.6f;
+	const FSpriteLayer Layers[] = { Glow, Threads };
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-360.f), FVector(360.f), bRelease ? 0.055f : 0.50f);
+}
+
 UNiagaraSystem* UknightMonsterFXBuilder::BuildWingInhaleDustSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial,
 	float Radius, float Duration, FLinearColor Tint)
 {

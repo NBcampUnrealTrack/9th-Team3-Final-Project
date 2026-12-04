@@ -117,6 +117,7 @@ private:
 		bool bFinal = false;
 		/** 곡 시각(초). 0보다 크면 앞선이 이 시각에 정확히 플레이어에 닿도록 매 틱 속도를 맞춘다. */
 		float ArriveAt = 0.f;
+		float LastMusicTime = 0.f;
 		/** 소리의 벽: 앞선 벽과 뒤따르는 파문 두 줄. 매 틱 반지름에 맞춰 다시 그린다. */
 		TWeakObjectPtr<UProceduralMeshComponent> Wall3D;
 		FLinearColor LeadColor = FLinearColor::White;
@@ -128,12 +129,12 @@ private:
 		TSet<TWeakObjectPtr<APawn>> Contacts;
 		TMap<TWeakObjectPtr<APawn>, float> PreviousOffsets;
 	};
-	/** 벽에서 반사파가 나오기 전 예고. TimeLeft가 다 되면 벽에서 반사파 고리가 나온다. */
+	/** 벽에서 반사파가 나오기 전 예고. ReleaseAt에 도달하면 벽에서 반사파 고리가 나온다. */
 	struct FWallCue
 	{
 		FVector Wall = FVector::ZeroVector;
 		FVector Source = FVector::ZeroVector;
-		float TimeLeft = 0.f;
+		float ReleaseAt = 0.f;
 		float EchoSpeed = 0.f;
 		TWeakObjectPtr<UNiagaraComponent> Effect;
 	};
@@ -156,7 +157,7 @@ private:
 	void UpdateRings(float Delta);
 	/** false면 고리가 끝나 지워야 한다. */
 	bool UpdateRing(FRing& Ring, float Delta);
-	void UpdateWallCues(float Delta);
+	void UpdateWallCues();
 	void ClearRings();
 	/** 고리의 소리의 벽을 만들고(처음 한 번) 지금 반지름에 맞춰 다시 그린다. */
 	void UpdateRingWall(FRing& Ring);
