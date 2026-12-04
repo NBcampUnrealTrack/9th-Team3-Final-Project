@@ -166,6 +166,9 @@ public:
 	 */
 	virtual float GetRollLessonDuration() const { return -1.f; }
 
+	/** 실행 중인 이 공격이 DiveApproach를 알린 뒤 실제로 맞을 때까지 남은 시간(초). 기본은 GetRollLessonDuration. */
+	virtual float GetRollLessonSecondsToImpact() const { return GetRollLessonDuration(); }
+
 	/**
 	 * 원거리 견제로 집계하는가. 기본은 Ability.Attack.Ranged이고 Ability.Attack.Approach가 아닌 공격이다.
 	 * 몬스터 정의의 MaxRangedAttackStreak만큼 잇달아 쓰면 다가갈 때까지 고르지 않는다.

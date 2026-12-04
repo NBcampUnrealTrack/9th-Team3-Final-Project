@@ -199,3 +199,8 @@ for old in ('AN_Cheolsan_011_Dmg_Flinch', 'AN_Cheolsan_011_Dmg_Stagger'):
             EAL.delete_asset(A + old)
             log('deleted ' + old)
 log('END ok=%s' % ok_all)
+
+# 위 다운 몽타주는 Default 구간 하나라 튜토리얼 그로기 안내(Loop 구간 필요)가 나오지 않는다. 이어서 Loop 구간을 나눈다.
+import os
+import runpy
+runpy.run_path(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fix_cheolsan_down_loop.py'), run_name='__main__')

@@ -42,6 +42,7 @@
 #include "EngineUtils.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterChargeRam.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterLeapSlam.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
@@ -806,8 +807,12 @@ struct FPlayableTutorialRun
 		auto* HUDHint = Widget<UknightHUDHint>(&World);
 		if (!HUDHint || !FindPromptText(HUDHint, TEXT("눌러 계속")) || !FindPromptText(HUDHint, TEXT("기본 이동")) || FindPromptText(HUDHint, TEXT("미지정"), TEXT("CombatBindings")))
 			return End(false, TEXT("missing upper-right action or binding"));
-		if (bRoll && (!bSawRage || Monster.GetCharacterMovement()->MovementMode != MOVE_Flying))
-			return End(false, TEXT("roll guide outside post-rage airborne attack"));
+		// 구르기를 가르치는 분노 첫 공격: 도약 내리꽂기는 공중에서, 돌진은 달려드는 구간(Dash)에서 안내한다.
+		const auto* MonsterASC = Monster.GetAbilitySystemComponent();
+		const bool bChargingRam = Cast<UknightGameplayAbility_MonsterChargeRam>(MonsterASC->GetAnimatingAbility()) &&
+			MonsterASC->GetCurrentMontageSectionName() == TEXT("Dash");
+		if (bRoll && (!bSawRage || (Monster.GetCharacterMovement()->MovementMode != MOVE_Flying && !bChargingRam)))
+			return End(false, TEXT("roll guide outside post-rage leap or charge"));
 		if (GM.IsPracticeInputBlocked()) return End(false, TEXT("guide blocked game input"));
 		const float Speed = World.GetWorldSettings()->CinematicTimeDilation;
 		const auto* PP = FindObjectFast<UPostProcessComponent>(&Pawn, TEXT("TutorialGuideGrading"));
