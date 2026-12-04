@@ -174,11 +174,24 @@ void UknightCameraModifier_KnightSilhouette::EnableCustomDepth(APawn& Pawn)
 		}
 		Actor->ForEachComponent<UMeshComponent>(false, [this](UMeshComponent* Mesh)
 		{
-			// 다른 시스템이 이미 켠 메시는 건드리지 않는다(끌 때도 되돌리지 않는다).
-			if (Mesh && !Mesh->bRenderCustomDepth && Mesh->IsVisible())
+			if (!Mesh || !Mesh->IsVisible())
+			{
+				return;
+			}
+			// 다른 시스템이 이미 켠 커스텀 뎁스는 끄지 않는다(이 모디파이어가 켠 것만 기억한다).
+			if (!Mesh->bRenderCustomDepth)
 			{
 				Mesh->SetRenderCustomDepth(true);
 				EnabledComponents.AddUnique(Mesh);
+			}
+			// 후처리가 나이트 화소를 고르는 표시. 원래 값은 처음 바꿀 때 한 번만 기억한다.
+			if (Mesh->CustomDepthStencilValue != KnightStencilValue)
+			{
+				if (!OriginalStencils.Contains(Mesh))
+				{
+					OriginalStencils.Add(Mesh, Mesh->CustomDepthStencilValue);
+				}
+				Mesh->SetCustomDepthStencilValue(KnightStencilValue);
 			}
 		});
 	}
@@ -195,6 +208,14 @@ void UknightCameraModifier_KnightSilhouette::RestoreCustomDepth()
 		}
 	}
 	EnabledComponents.Reset();
+	for (const TPair<TWeakObjectPtr<UPrimitiveComponent>, int32>& Pair : OriginalStencils)
+	{
+		if (UPrimitiveComponent* const Primitive = Pair.Key.Get())
+		{
+			Primitive->SetCustomDepthStencilValue(Pair.Value);
+		}
+	}
+	OriginalStencils.Reset();
 	CustomDepthPawn.Reset();
 	NextMeshRefreshTime = 0.0;
 }
@@ -300,8 +321,6 @@ bool UknightCameraModifier_KnightSilhouette::ModifyCamera(float DeltaTime, FMini
 		}
 		if (MaterialInstance)
 		{
-			// 머티리얼의 커스텀 뎁스·씬 뎁스는 시선 방향 깊이라서 나이트 깊이도 같은 방식으로 넘긴다.
-			const float KnightDepth = FVector::DotProduct(Pawn->GetActorLocation() - InOutPOV.Location, InOutPOV.Rotation.Vector());
 			// 머티리얼의 화소 위치는 카메라 기준이라 발 위치도 카메라 기준으로 넘긴다(발 근처 물·바닥 빼기).
 			const ACharacter* const Character = Cast<ACharacter>(Pawn);
 			const UCapsuleComponent* const Capsule = Character ? Character->GetCapsuleComponent() : nullptr;
@@ -311,8 +330,7 @@ bool UknightCameraModifier_KnightSilhouette::ModifyCamera(float DeltaTime, FMini
 			MaterialInstance->SetVectorParameterValue(TEXT("KnightFeet"), FLinearColor(Feet.X, Feet.Y, Feet.Z, 0.f));
 			MaterialInstance->SetScalarParameterValue(TEXT("GroundBand"), GroundBand);
 			MaterialInstance->SetScalarParameterValue(TEXT("GroundNormalZ"), GroundNormalZ);
-			MaterialInstance->SetScalarParameterValue(TEXT("KnightDepth"), KnightDepth);
-			MaterialInstance->SetScalarParameterValue(TEXT("DepthWindow"), DepthWindow);
+			MaterialInstance->SetScalarParameterValue(TEXT("KnightStencil"), static_cast<float>(KnightStencilValue));
 			MaterialInstance->SetScalarParameterValue(TEXT("DepthBias"), DepthBias);
 			MaterialInstance->SetScalarParameterValue(TEXT("FillOpacity"), FillOpacity);
 			MaterialInstance->SetScalarParameterValue(TEXT("EdgeOpacity"), EdgeOpacity);
@@ -327,7 +345,7 @@ bool UknightCameraModifier_KnightSilhouette::ModifyCamera(float DeltaTime, FMini
 		MonsterCandidates.Reset();
 		LastBetweenMonster.Reset();
 		bLastShown = false;
-		if (!EnabledComponents.IsEmpty() || CustomDepthPawn.IsValid())
+		if (!EnabledComponents.IsEmpty() || !OriginalStencils.IsEmpty() || CustomDepthPawn.IsValid())
 		{
 			RestoreCustomDepth();
 		}

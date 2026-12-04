@@ -27,8 +27,8 @@ class UPrimitiveComponent;
  *      이 모디파이어가 켜져 있으면 매 프레임 페이드 핸들러에 알린다(ReportSilhouetteAvailable). 알림이 끊기면(콘솔 0, 아래 4의 화면 효과)
  *      페이드 핸들러는 예전처럼 사이에 있기만 해도 흐린다.
  *   3. 후처리 머티리얼이 화소마다 커스텀 뎁스(나이트)와 씬 뎁스(그 화소에서 가장 앞 물체)를 비교해, 앞 물체가 DepthBias보다
- *      가까우면 가려진 나이트로 칠한다. 나이트 화소는 커스텀 뎁스가 카메라~나이트 깊이 ± DepthWindow 안인 것만 친다
- *      (다른 시스템이 켠 커스텀 뎁스 물체와 섞이지 않게). 가린 면이 위를 향하고(법선 Z > GroundNormalZ) 나이트 발에서
+ *      가까우면 가려진 나이트로 칠한다. 나이트 화소는 커스텀 스텐실이 KnightStencilValue인 것만 친다
+ *      (레벨·다른 시스템이 커스텀 뎁스를 켠 벽·몬스터와 섞이지 않게. 프로젝트 설정 r.CustomDepth=3 '스텐실 포함' 필요). 가린 면이 위를 향하고(법선 Z > GroundNormalZ) 나이트 발에서
  *      GroundBand 아래에 있으면 물·바닥·풀로 보고 칠하지 않는다(물에 들어가도 다리는 그대로).
  *   4. 카메라가 나이트를 보고 있지 않으면(컷신·처형 시네 카메라) 끈다. SuppressingMaterials 후처리가 화면에 있는 동안에도
  *      끄고 나이트 커스텀 뎁스를 내린다(잔향 어둠은 몬스터 윤곽선에 커스텀 뎁스를 쓴다).
@@ -108,9 +108,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Silhouette|Monster")
 	FName CameraFadeParameterName = TEXT("CameraFadeAmount");
 
-	/** 카메라~나이트 깊이에서 앞뒤로 이 범위(cm)의 커스텀 뎁스만 나이트로 본다(무기를 휘둘러 뻗은 칼끝까지 들어가게). */
-	UPROPERTY(EditDefaultsOnly, Category="Silhouette", meta=(ClampMin=50, Units="cm"))
-	float DepthWindow = 250.f;
+	/**
+	 * 나이트와 붙은 액터(무기 등) 메시에 넣는 커스텀 스텐실 값. 후처리는 이 값인 화소만 나이트로 본다.
+	 * 다른 시스템이 같은 값을 쓰면 섞이니 겹치지 않는 값으로 둔다(1~255). 끌 때는 원래 값으로 되돌린다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Silhouette", meta=(ClampMin=1, ClampMax=255))
+	int32 KnightStencilValue = 200;
 
 	/** 몬스터가 카메라와 나이트 사이에 들어오거나 컷신이 끝났을 때 실루엣이 나타나는 시간. */
 	UPROPERTY(EditDefaultsOnly, Category="Silhouette", meta=(ClampMin=0.01, Units="s"))
@@ -138,16 +141,18 @@ private:
 	/** 카메라~나이트 선분을 지나는 거대 몬스터(카메라 페이드로 흐려지지 않은 것). 없으면 nullptr. OutBox는 그 몬스터의 넓힌 경계 상자. */
 	AActor* FindMonsterBetween(const APawn& Pawn, const FVector& CameraLocation, FBox& OutBox) const;
 
-	/** Pawn과 붙은 액터의 메시 중 커스텀 뎁스가 꺼진 것을 켜고 기억한다. */
+	/** Pawn과 붙은 액터의 메시 중 커스텀 뎁스가 꺼진 것을 켜고, 보이는 메시 모두에 KnightStencilValue를 넣고 원래 값을 기억한다. */
 	void EnableCustomDepth(APawn& Pawn);
 
-	/** 이 모디파이어가 켠 커스텀 뎁스만 되돌린다. */
+	/** 이 모디파이어가 켠 커스텀 뎁스와 바꾼 스텐실 값만 되돌린다. */
 	void RestoreCustomDepth();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> MaterialInstance;
 
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> EnabledComponents;
+	/** 스텐실 값을 바꾼 메시와 원래 값. */
+	TMap<TWeakObjectPtr<UPrimitiveComponent>, int32> OriginalStencils;
 	TWeakObjectPtr<APawn> CustomDepthPawn;
 	double NextMeshRefreshTime = 0.0;
 	/** 0 = 안 보임, 1 = 다 보임. */
