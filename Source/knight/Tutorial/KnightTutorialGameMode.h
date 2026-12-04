@@ -10,6 +10,7 @@ class UPostProcessComponent;
 class UMaterialInterface;
 class UAbilitySystemComponent;
 class UKnightTutorialEntrance;
+class UKnightTutorialLessonPopup;
 class UknightRaidFinishPresentation;
 class AknightMonsterCharacterBase;
 class ATriggerBox;
@@ -54,6 +55,10 @@ public:
 	/** The committed result can be shown once the death presentation also finishes. */
 	void MarkResultReady();
 	FSimpleMulticastDelegate OnHintChanged;
+	/** Both presentations describe the same lesson. A reopened popup still needs its localized text. */
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FWeaponSkillGuide, UKnightTutorialLessonPopup*, bool /*bAnnounce*/);
+	FWeaponSkillGuide OnWeaponSkillGuide;
+	void PresentWeaponSkillGuide(UKnightTutorialLessonPopup* Popup);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FEntranceChanged, bool);
 	FEntranceChanged OnEntranceChanged;
 
@@ -126,6 +131,7 @@ private:
 	bool bGuardGuideShown = false;
 	bool bGroggyGuideShown = false;
 	bool bWeaponGuideShown = false;
+	bool bWeaponGuideAnnounced = false;
 	bool bRestarting = false;
 	TOptional<float> PreviousWalkSpeed;
 	FTimerHandle RestartTimer;

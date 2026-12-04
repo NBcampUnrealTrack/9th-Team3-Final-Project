@@ -6,7 +6,15 @@
 
 class AknightMonsterCrystal;
 
-DECLARE_MULTICAST_DELEGATE_OneParam(FknightCrystalHint, const FText& /*Line*/);
+class USoundBase;
+
+enum class EknightCrystalHint : uint8
+{
+	Absorb,
+	Deflect
+};
+
+DECLARE_MULTICAST_DELEGATE_TwoParams(FknightCrystalHint, const FText&, const TSoftObjectPtr<USoundBase>&);
 
 /**
  * 맵에 놓인 결정(AknightMonsterCrystal)을 모아 둔다. 범위 공격의 엄폐 판정(공격 중심과 대상 사이에 결정이 있는가)과
@@ -27,8 +35,8 @@ public:
 	 */
 	bool FindCoveringCrystals(const FVector& From, const FVector& To, TArray<AknightMonsterCrystal*>& OutCrystals) const;
 
-	/** 결정 안내 문구를 한 판에 한 번만 보낸다. 같은 문구는 다시 보내지 않는다. */
-	void ShowHintOnce(const FText& Line);
+	/** 결정 안내를 종류별로 한 판에 한 번만 보낸다. */
+	void ShowHintOnce(EknightCrystalHint Hint, const FText& Line, const TSoftObjectPtr<USoundBase>& Voice);
 
 	const TArray<TWeakObjectPtr<AknightMonsterCrystal>>& GetCrystals() const { return Crystals; }
 
@@ -37,5 +45,5 @@ public:
 
 private:
 	TArray<TWeakObjectPtr<AknightMonsterCrystal>> Crystals;
-	TSet<FString> ShownHints;
+	TSet<EknightCrystalHint> ShownHints;
 };

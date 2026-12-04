@@ -212,6 +212,8 @@ private:
 
 	TOptional<FShown> Current;
 	TOptional<FShown> Pending;
+	TOptional<EknightMonsterReadout> VitalsChange;
+	bool bTutorial = false;
 	/** 마지막으로 본 체력 비율. 음수면 아직 못 봤다(묶은 직후에는 기준을 넘은 것으로 치지 않는다). */
 	float LastHealth = -1.f;
 	float Time = 0.f;

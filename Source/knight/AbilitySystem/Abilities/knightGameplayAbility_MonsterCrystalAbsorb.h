@@ -138,6 +138,9 @@ protected:
 	FText WeakPointHint;
 
 	UPROPERTY(EditDefaultsOnly, Category="Absorb|Weak Point")
+	TSoftObjectPtr<USoundBase> WeakPointHintVoice;
+
+	UPROPERTY(EditDefaultsOnly, Category="Absorb|Weak Point")
 	TObjectPtr<USoundBase> CancelSound;
 
 	/** 방출 피해 = 대상 최대 체력 x 이 값 x 위력. 가득 찬 체력이면 버틴다. */

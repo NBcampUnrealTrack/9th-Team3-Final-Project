@@ -16,6 +16,33 @@
 #include "knightAudioModule.h"
 #include "knightAudioSettings.h"
 
+#if WITH_EDITOR
+#include "Internationalization/TextLocalizationManager.h"
+#include "Misc/PackageName.h"
+#endif
+
+TSoftObjectPtr<USoundBase> UknightAudioSubsystem::GetPlaybackVoice(const TSoftObjectPtr<USoundBase>& Voice)
+{
+#if WITH_EDITOR
+	// The editor loads source packages even in PIE. Use the same preview language as the HUD text.
+	if (GIsEditor && !Voice.IsNull())
+	{
+		const FString Culture = FTextLocalizationManager::Get().GetConfiguredGameLocalizationPreviewLanguage();
+		if (!Culture.IsEmpty())
+		{
+			const FSoftObjectPath& Path = Voice.ToSoftObjectPath();
+			const FString Source = Path.GetLongPackageName();
+			const FString Localized = FPackageName::GetLocalizedPackagePath(Source, Culture);
+			if (Localized != Source)
+			{
+				return TSoftObjectPtr<USoundBase>(FSoftObjectPath(FTopLevelAssetPath(FName(*Localized), Path.GetAssetFName())));
+			}
+		}
+	}
+#endif
+	return Voice;
+}
+
 UknightAudioSettings::UknightAudioSettings()
 {
 	SoundClasses.Add(TEXT("Master"), FSoftObjectPath(TEXT("/Game/Knight/Audio/Settings/SC_Knight_Master.SC_Knight_Master")));
@@ -252,23 +279,43 @@ void UknightAudioSubsystem::StopMusic(float FadeTime)
 
 void UknightAudioSubsystem::PlayVoice(USoundBase* Voice, bool bUrgent)
 {
+	QueueVoice(Voice, bUrgent, true);
+}
+
+void UknightAudioSubsystem::QueueVoice(USoundBase* Voice, bool bUrgent, bool bCanExpire)
+{
 	if (!Voice)
 	{
 		return;
 	}
 	UAudioComponent* const Current = VoiceComponent.Get();
-	if ((Current && Current->IsPlaying() && Current->GetSound() == Voice) || VoiceQueue.Contains(Voice))
+	// Persistent notices have distinct gameplay triggers, e.g. a repaired part breaking again.
+	if (bCanExpire && ((Current && Current->IsPlaying() && Current->GetSound() == Voice) || VoiceQueue.Contains(Voice)))
 	{
 		return;
 	}
+	// A time-critical mechanic can interrupt ordinary chatter or the queue gap.
+	// Let a notice that promises full playback finish, and keep other pending notices.
+	if (bUrgent && !bCanExpire && (!IsVoicePlaying() || bPlayingExpirableVoice))
+	{
+		FTSTicker::RemoveTicker(VoiceGapTicker);
+		VoiceGapTicker.Reset();
+		if (Current)
+		{
+			Current->OnAudioFinishedNative.RemoveAll(this);
+			Current->Stop();
+			VoiceComponent.Reset();
+		}
+	}
 	if (!IsVoicePlaying() && !VoiceGapTicker.IsValid())
 	{
-		StartVoice(Voice);
+		StartVoice(Voice, bCanExpire);
 		return;
 	}
 	const int32 Index = bUrgent ? 0 : VoiceQueue.Num();
 	VoiceQueue.Insert(Voice, Index);
-	VoiceQueueTimes.Insert(FPlatformTime::Seconds(), Index);
+	const double Deadline = bCanExpire ? FPlatformTime::Seconds() + GetDefault<UknightAudioSettings>()->VoiceMaxWait : TNumericLimits<double>::Max();
+	VoiceQueueDeadlines.Insert(Deadline, Index);
 }
 
 bool UknightAudioSubsystem::IsVoicePlaying() const
@@ -277,7 +324,7 @@ bool UknightAudioSubsystem::IsVoicePlaying() const
 	return Current && Current->IsPlaying();
 }
 
-void UknightAudioSubsystem::StartVoice(USoundBase* Voice)
+void UknightAudioSubsystem::StartVoice(USoundBase* Voice, bool bCanExpire)
 {
 	UWorld* const World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
 	UAudioComponent* const Component = World ? UGameplayStatics::CreateSound2D(World, Voice, 1.f, 1.f, 0.f, nullptr, false, true) : nullptr;
@@ -289,6 +336,7 @@ void UknightAudioSubsystem::StartVoice(USoundBase* Voice)
 	Component->OnAudioFinishedNative.AddUObject(this, &ThisClass::HandleVoiceFinished);
 	Component->Play();
 	VoiceComponent = Component;
+	bPlayingExpirableVoice = bCanExpire;
 	OnVoiceStarted.Broadcast(Voice);
 }
 
@@ -314,16 +362,15 @@ void UknightAudioSubsystem::HandleVoiceFinished(UAudioComponent* Component)
 void UknightAudioSubsystem::PlayNextVoice()
 {
 	const double Now = FPlatformTime::Seconds();
-	const float MaxWait = GetDefault<UknightAudioSettings>()->VoiceMaxWait;
 	while (!VoiceQueue.IsEmpty())
 	{
 		USoundBase* const Next = VoiceQueue[0];
-		const double QueuedAt = VoiceQueueTimes[0];
+		const double Deadline = VoiceQueueDeadlines[0];
 		VoiceQueue.RemoveAt(0);
-		VoiceQueueTimes.RemoveAt(0);
-		if (Next && Now - QueuedAt <= MaxWait)
+		VoiceQueueDeadlines.RemoveAt(0);
+		if (Next && Now <= Deadline)
 		{
-			StartVoice(Next);
+			StartVoice(Next, Deadline != TNumericLimits<double>::Max());
 			return;
 		}
 	}
@@ -345,7 +392,7 @@ void UknightAudioSubsystem::ClearVoices()
 	FTSTicker::RemoveTicker(VoiceGapTicker);
 	VoiceGapTicker.Reset();
 	VoiceQueue.Reset();
-	VoiceQueueTimes.Reset();
+	VoiceQueueDeadlines.Reset();
 	VoiceComponent.Reset();
 }
 

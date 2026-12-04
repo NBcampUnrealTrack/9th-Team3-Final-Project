@@ -14,6 +14,7 @@ class USoundBase;
 class UVerticalBox;
 class UknightVM_PlayerStatus;
 class UknightMonsterDefinition;
+class UKnightTutorialLessonPopup;
 
 USTRUCT(BlueprintType)
 struct KNIGHTUI_API FknightVoiceSubtitle
@@ -39,6 +40,9 @@ struct KNIGHTUI_API FknightMonsterReadoutLine
 	/** 패링 경직처럼 자주 오는 판독은 길게 둬 같은 말을 되풀이하지 않는다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|HUD", meta=(ClampMin=0, Units="s"))
 	float Cooldown = 0.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|HUD")
+	TSoftObjectPtr<USoundBase> Voice;
 };
 
 /** What the HUD message log says: the subtitle of each pilot voice line and the notices for the Knight's parts. */
@@ -54,6 +58,10 @@ public:
 	/** Notice when a part breaks, in EknightBodyPart order (head, torso, arms, legs). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|HUD", EditFixedSize)
 	TArray<FText> PartBrokenLines = { FText(), FText(), FText(), FText() };
+
+	/** Voice for each PartBrokenLines entry, in the same body part order. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|HUD", EditFixedSize)
+	TArray<TSoftObjectPtr<USoundBase>> PartBrokenVoices = { nullptr, nullptr, nullptr, nullptr };
 
 	/**
 	 * 몬스터 상태 판독(UknightHUDMonsterReadout)이 뜰 때 [AI]가 하는 말. 몬스터 정의의 ReadoutTexts에 AssistantLine이 있으면
@@ -91,8 +99,7 @@ public:
 	void AddMonsterReadoutLine(EknightMonsterReadout Type, const UknightMonsterDefinition* Definition);
 
 	/**
-	 * 전투가 끝났다(보스 처치 또는 실패). 떠 있던 줄(경직·그로기·기믹 대사)을 바로 지우고, 이후로는 종료 대사(AddFinishLine)와
-	 * 토벌 성공 음성(UknightUISettings::RaidSuccessVoice)의 자막만 받는다. 여러 번 불려도 처음 한 번만 지운다.
+	 * 전투 중 대사를 지우고 이후에는 AddFinishLine으로 전달된 결과 대사만 받는다.
 	 */
 	void BeginFinish();
 	/** 종료 연출 대사. BeginFinish 뒤에도 들어간다. */
@@ -145,9 +152,12 @@ private:
 	void SizeLine(FLine& Line);
 	void AddLineInternal(const FText& Text, bool bSystem);
 	void HandleVoiceStarted(USoundBase* Voice);
+	void HandleWeaponSkillGuide(UKnightTutorialLessonPopup* Popup, bool bAnnounce);
+	TWeakObjectPtr<UKnightTutorialLessonPopup> WeaponSkillPopup;
 	void HandlePartBroken(EknightBodyPart Part);
 	/** 결정 기믹 안내(UknightMonsterCrystalSubsystem::OnHint)를 [AI] 줄로. */
-	void HandleCrystalHint(const FText& Line);
+	void HandleCrystalHint(const FText& Line, const TSoftObjectPtr<USoundBase>& Voice);
+	void PlayVoicedLine(const FText& Line, const TSoftObjectPtr<USoundBase>& Voice, bool bCanExpire);
 	bool Tick(float DeltaTime);
 	void StartFade(FLine& Line);
 
@@ -156,6 +166,7 @@ private:
 	bool bFinishOnly = false;
 	/** 판독마다 마지막으로 대사를 한 시각(실제 시간). */
 	TMap<EknightMonsterReadout, double> ReadoutLineTimes;
+	TMap<FSoftObjectPath, FText> PendingVoiceLines;
 	/** Pixels the lines still sit below their layout slot after a new line pushed them up. */
 	float SlideOffset = 0.f;
 	float SlideSpeed = 0.f;

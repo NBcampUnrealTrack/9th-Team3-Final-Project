@@ -335,7 +335,8 @@ public:
 	int32 GetBaseRepairKitGuardsPerKit() const;
 
 	/** 수리 키트를 얻은 순간 기체 몸에 이펙트를 띄운다(RepairKitGainEffect). 키트를 주는 쪽(퍼펙트 가드 게이지, 레이드 최후 궁극기 지급)에서 부른다. */
-	void PlayRepairKitGainEffect();
+	void PlayRepairKitGainEffect(bool bKitGranted = true);
+	FSimpleMulticastDelegate OnRepairKitGained;
 
 	/** 조작이나 UI에서 오는 이동 입력을 처리한다 */
 	UFUNCTION(BlueprintCallable, Category="Input")

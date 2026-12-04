@@ -56,6 +56,20 @@ void AknightRaidGameState::SetRaidPhase(EknightRaidPhase NewPhase)
 	OnRaidPhaseChanged.Broadcast(OldPhase, NewPhase);
 }
 
+void AknightRaidGameState::AnnounceBossHintOnce(const TSoftObjectPtr<USoundBase>& Voice)
+{
+	if (Voice.IsNull() || !OnBossHint.IsBound() || (RaidPhase != EknightRaidPhase::Combat && RaidPhase != EknightRaidPhase::Explore))
+	{
+		return;
+	}
+	bool bAlreadyAnnounced = false;
+	AnnouncedBossHints.Add(Voice.ToSoftObjectPath(), &bAlreadyAnnounced);
+	if (!bAlreadyAnnounced)
+	{
+		OnBossHint.Broadcast(Voice);
+	}
+}
+
 void AknightRaidGameState::StartRaidClock()
 {
 	RaidClockStartTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;

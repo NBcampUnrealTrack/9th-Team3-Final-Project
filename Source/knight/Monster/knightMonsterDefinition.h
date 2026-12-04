@@ -601,6 +601,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="UI")
 	TMap<EknightMonsterReadout, FknightMonsterReadoutText> ReadoutTexts;
 
+	UPROPERTY(EditDefaultsOnly, Category="UI")
+	TSoftObjectPtr<USoundBase> EncounterVoice;
+
 	/** Rough radius for lock-on camera framing. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Targeting", meta=(ClampMin=0, Units="cm"))
 	float TargetRadius = 600.f;

@@ -997,57 +997,57 @@ msgstr "世界觀 · 記錄檔案庫"
 #. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.PartBrokenLines(0).PartBrokenLines
 #: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.PartBrokenLines(0).PartBrokenLines
 msgctxt ",499753824C6092436A5DEAA896DB8D9B"
-msgid "머리 파손. 피해가 증가합니다."
-msgstr "頭部破損。受到的傷害增加。"
+msgid "머리 파손, 받는 피해가 증가합니다."
+msgstr "頭部受損，承受傷害增加。"
 
 #. Key:	79E99DCC4D3CCD158BC83D8D5E1EF201
 #. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.PartBrokenLines(1).PartBrokenLines
 #: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.PartBrokenLines(1).PartBrokenLines
 msgctxt ",79E99DCC4D3CCD158BC83D8D5E1EF201"
-msgid "몸통 파손. 자세 유지력이 떨어집니다."
-msgstr "軀幹破損。姿勢穩定性下降。"
+msgid "몸통 파손, 자세 유지력이 떨어집니다."
+msgstr "軀幹受損，穩定性下降。"
 
 #. Key:	649445D04BA05B4556AFBBB01E53E5C2
 #. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.PartBrokenLines(2).PartBrokenLines
 #: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.PartBrokenLines(2).PartBrokenLines
 msgctxt ",649445D04BA05B4556AFBBB01E53E5C2"
-msgid "팔 파손. 공격력이 떨어집니다."
-msgstr "手臂破損。攻擊力下降。"
+msgid "팔 파손, 공격력이 떨어집니다."
+msgstr "手臂受損，攻擊力下降。"
 
 #. Key:	713B9CD645E00136796D1988078AD106
 #. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.PartBrokenLines(3).PartBrokenLines
 #: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.PartBrokenLines(3).PartBrokenLines
 msgctxt ",713B9CD645E00136796D1988078AD106"
-msgid "다리 파손. 이동 속도가 떨어집니다."
-msgstr "腿部破損。移動速度下降。"
+msgid "다리 파손, 기동력이 떨어집니다."
+msgstr "腿部受損，機動性下降。"
 
 #. Key:	44C7A1F94D3BE8BE8B9FE4985697B4A0
 #. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(0).VoiceSubtitles.Line
 #: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(0).VoiceSubtitles.Line
 msgctxt ",44C7A1F94D3BE8BE8B9FE4985697B4A0"
-msgid "시스템 기동. 전투 보조를 시작합니다."
-msgstr "系統啟動。開始戰鬥輔助。"
+msgid "시스템 기동, 전투 보조를 시작합니다."
+msgstr "系統啟動，戰鬥輔助已開啟。"
 
 #. Key:	F5BDF768418FF0032F865485D5385EAF
 #. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(1).VoiceSubtitles.Line
 #: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(1).VoiceSubtitles.Line
 msgctxt ",F5BDF768418FF0032F865485D5385EAF"
-msgid "적 개체 감지. 교전을 준비하십시오."
-msgstr "偵測到敵方個體。請準備交戰。"
+msgid "적 개체를 감지했습니다."
+msgstr "偵測到敵方目標。"
 
 #. Key:	561FECA342FA5D545440D58A2F95410D
 #. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(2).VoiceSubtitles.Line
 #: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(2).VoiceSubtitles.Line
 msgctxt ",561FECA342FA5D545440D58A2F95410D"
 msgid "전투 모드로 전환합니다."
-msgstr "切換至戰鬥模式。"
+msgstr "戰鬥模式已啟動。"
 
 #. Key:	68ABE94846C89BC1B7FB599B03B05B3B
 #. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(3).VoiceSubtitles.Line
 #: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(3).VoiceSubtitles.Line
 msgctxt ",68ABE94846C89BC1B7FB599B03B05B3B"
-msgid "경고. 기체 손상이 심각합니다."
-msgstr "警告。機體損傷嚴重。"
+msgid "경고, 기체 손상이 심각합니다."
+msgstr "警告，機體嚴重受損。"
 
 #. Key:	00C3882047D288EE67F88E950878C9BF
 #. SourceLocation:	/Game/Knight/Data/Equipment/Heukgwan/DA_Equipment_Heukgwan_Body.DA_Equipment_Heukgwan_Body.Description
@@ -3164,11 +3164,11 @@ msgid "이동 테스트"
 msgstr "移動測試"
 
 #. Key:	WeakPointHint
-#. SourceLocation:	Source/knight/AbilitySystem/Abilities/knightGameplayAbility_MonsterCrystalAbsorb.cpp(56)
-#: Source/knight/AbilitySystem/Abilities/knightGameplayAbility_MonsterCrystalAbsorb.cpp(56)
+#. SourceLocation:	Source/knight/AbilitySystem/Abilities/knightGameplayAbility_MonsterCrystalAbsorb.cpp(60)
+#: Source/knight/AbilitySystem/Abilities/knightGameplayAbility_MonsterCrystalAbsorb.cpp(60)
 msgctxt "knightCrystalAbsorb,WeakPointHint"
-msgid "흑관이 결정을 거두고 있습니다. 목 아래 드러난 약점을 공격하거나, 오염된 결정을 먼저 부수십시오."
-msgstr "黑冠正在回收結晶。請攻擊其喉部下方暴露的弱點，或先擊碎受污染的結晶。"
+msgid "오염된 결정 흡수 감지, 목 아래 약점이 노출되었습니다."
+msgstr "目標正在吸收污染結晶，頸部弱點已暴露。"
 
 #. Key:	TutorialSaving
 #. SourceLocation:	Source/knight/Cheats/KnightCheatSubsystem.cpp(187)
@@ -7626,22 +7626,22 @@ msgstr "TIME OVER"
 #. SourceLocation:	Source/knightUI/Foundation/knightHUD.cpp(41)
 #: Source/knightUI/Foundation/knightHUD.cpp(41)
 msgctxt "knightHUD,RaidSuccessLine"
-msgid "목표 생명 반응 소실 확인. 토벌 성공입니다."
-msgstr "目標生命徵象已消失，討伐成功。"
+msgid "생명 반응 소실, 토벌 완료입니다."
+msgstr "目標生命體徵消失，討伐完成。"
 
 #. Key:	KnightDestroyedLine
 #. SourceLocation:	Source/knightUI/Foundation/knightHUD.cpp(42)
 #: Source/knightUI/Foundation/knightHUD.cpp(42)
 msgctxt "knightHUD,KnightDestroyedLine"
-msgid "기체 손상 한계. 작전을 중단합니다."
+msgid "기체 손상 한계, 작전을 중단합니다."
 msgstr "機體損傷已達極限，中止作戰。"
 
 #. Key:	TimeUpLine
 #. SourceLocation:	Source/knightUI/Foundation/knightHUD.cpp(43)
 #: Source/knightUI/Foundation/knightHUD.cpp(43)
 msgctxt "knightHUD,TimeUpLine"
-msgid "작전 제한 시간 초과. 기지로 귀환합니다."
-msgstr "作戰時間已耗盡，正在返回基地。"
+msgid "제한 시간 초과, 기지로 귀환합니다."
+msgstr "作戰時間耗盡，正在返回基地。"
 
 #. Key:	EdgeWarning
 #. SourceLocation:	Source/knightUI/HUD/knightHUDAttackWarning.cpp(246)
@@ -8083,3 +8083,241 @@ msgstr "還原"
 msgctxt "knightUI,SettingKeyWaiting"
 msgid "키를 누르세요"
 msgstr "請按下按鍵"
+
+#. Key:	433B25AC9E6956528B3C37F09D410CB8
+#. SourceLocation:	/Game/Knight/Creatures/Heukgwan/Data/DA_Heukgwan.DA_Heukgwan.ReadoutTexts(0 - Value).ReadoutTexts.AssistantLine
+#: /Game/Knight/Creatures/Heukgwan/Data/DA_Heukgwan.DA_Heukgwan.ReadoutTexts(0 - Value).ReadoutTexts.AssistantLine
+msgctxt ",433B25AC9E6956528B3C37F09D410CB8"
+msgid "분노 해제, 목표가 탈진했습니다."
+msgstr "狂暴已解除，目標力竭。"
+
+#. Key:	7CFEBBF991FD5130912A776B7AB329E1
+#. SourceLocation:	/Game/Knight/Creatures/Janhyang/Data/DA_Janhyang.DA_Janhyang.ReadoutTexts(0 - Value).ReadoutTexts.AssistantLine
+#: /Game/Knight/Creatures/Janhyang/Data/DA_Janhyang.DA_Janhyang.ReadoutTexts(0 - Value).ReadoutTexts.AssistantLine
+msgctxt ",7CFEBBF991FD5130912A776B7AB329E1"
+msgid "공명 에너지가 급증했습니다."
+msgstr "共鳴能量激增。"
+
+#. Key:	86B0EA2EA160537ABD7B1BF23191434E
+#. SourceLocation:	/Game/Knight/Creatures/Janhyang/Data/DA_Janhyang.DA_Janhyang.ReadoutTexts(1 - Value).ReadoutTexts.AssistantLine
+#: /Game/Knight/Creatures/Janhyang/Data/DA_Janhyang.DA_Janhyang.ReadoutTexts(1 - Value).ReadoutTexts.AssistantLine
+msgctxt ",86B0EA2EA160537ABD7B1BF23191434E"
+msgid "목표의 공명이 약해졌습니다."
+msgstr "目標共鳴能量減弱。"
+
+#. Key:	1FB82687898D5821860A377BDC0727CD
+#. SourceLocation:	/Game/Knight/Creatures/Janyeol/Data/DA_Janyeol.DA_Janyeol.ReadoutTexts(0 - Value).ReadoutTexts.AssistantLine
+#: /Game/Knight/Creatures/Janyeol/Data/DA_Janyeol.DA_Janyeol.ReadoutTexts(0 - Value).ReadoutTexts.AssistantLine
+msgctxt ",1FB82687898D5821860A377BDC0727CD"
+msgid "목표의 체내 온도가 급상승했습니다."
+msgstr "目標熱量急劇上升。"
+
+#. Key:	488A20F372765721BA5D64A210DE4015
+#. SourceLocation:	/Game/Knight/Creatures/Janyeol/Data/DA_Janyeol.DA_Janyeol.ReadoutTexts(1 - Value).ReadoutTexts.AssistantLine
+#: /Game/Knight/Creatures/Janyeol/Data/DA_Janyeol.DA_Janyeol.ReadoutTexts(1 - Value).ReadoutTexts.AssistantLine
+msgctxt ",488A20F372765721BA5D64A210DE4015"
+msgid "목표의 열 출력이 떨어졌습니다."
+msgstr "目標熱輸出下降。"
+
+#. Key:	750F87B73EB4577EAA275877D2CC3CC6
+#. SourceLocation:	/Game/Knight/Creatures/Minotaur/Data/DA_Minotaur.DA_Minotaur.ReadoutTexts(0 - Value).ReadoutTexts.AssistantLine
+#: /Game/Knight/Creatures/Minotaur/Data/DA_Minotaur.DA_Minotaur.ReadoutTexts(0 - Value).ReadoutTexts.AssistantLine
+msgctxt ",750F87B73EB4577EAA275877D2CC3CC6"
+msgid "목표가 쓰러져 강공격에 취약한 상태입니다."
+msgstr "目標已倒地，當前易受重擊傷害。"
+
+#. Key:	6AF460D545AB5D3C8D92D02886CE2CAD
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(0 - Value).MonsterReadoutLines.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(0 - Value).MonsterReadoutLines.Line
+msgctxt ",6AF460D545AB5D3C8D92D02886CE2CAD"
+msgid "목표의 움직임이 둔해졌습니다."
+msgstr "目標行動減緩。"
+
+#. Key:	EF5B9D8AAEA55795A7AFEAD5CDA03175
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(1 - Value).MonsterReadoutLines.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(1 - Value).MonsterReadoutLines.Line
+msgctxt ",EF5B9D8AAEA55795A7AFEAD5CDA03175"
+msgid "목표 무력화, 약점이 노출되었습니다."
+msgstr "目標癱瘓，弱點已暴露。"
+
+#. Key:	68607D79D18E5DA5AAF1397F6D3EDFAC
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(2 - Value).MonsterReadoutLines.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(2 - Value).MonsterReadoutLines.Line
+msgctxt ",68607D79D18E5DA5AAF1397F6D3EDFAC"
+msgid "목표의 자세가 무너졌습니다."
+msgstr "目標架勢崩潰。"
+
+#. Key:	E782C10FC99B506B83B818F0114D9982
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(3 - Value).MonsterReadoutLines.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(3 - Value).MonsterReadoutLines.Line
+msgctxt ",E782C10FC99B506B83B818F0114D9982"
+msgid "위협도가 급상승했습니다."
+msgstr "威脅等級急劇上升。"
+
+#. Key:	B991ABE312115EC3A107A5ED2FA25E82
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(4 - Value).MonsterReadoutLines.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(4 - Value).MonsterReadoutLines.Line
+msgctxt ",B991ABE312115EC3A107A5ED2FA25E82"
+msgid "공격 패턴이 변화하고 있습니다."
+msgstr "攻擊模式發生變化。"
+
+#. Key:	FA08E1053DB75573A4AEB8671A1CC21B
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(5 - Value).MonsterReadoutLines.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(5 - Value).MonsterReadoutLines.Line
+msgctxt ",FA08E1053DB75573A4AEB8671A1CC21B"
+msgid "목표의 생체 반응이 약해지고 있습니다."
+msgstr "目標生命體徵減弱。"
+
+#. Key:	E01E2F688A5853649E090F4B19DEB0EE
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(6 - Value).MonsterReadoutLines.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.MonsterReadoutLines(6 - Value).MonsterReadoutLines.Line
+msgctxt ",E01E2F688A5853649E090F4B19DEB0EE"
+msgid "목표의 생체 반응이 위험 수준입니다."
+msgstr "目標生命體徵危急。"
+
+#. Key:	DeflectHint
+#. SourceLocation:	Source/knight/Monster/knightMonsterCrystal.cpp(56)
+#: Source/knight/Monster/knightMonsterCrystal.cpp(56)
+msgctxt "knightMonsterCrystal,DeflectHint"
+msgid "일반 공격은 튕겨 나가며, 강공격으로 결정을 파괴할 수 있습니다."
+msgstr "輕攻擊會被彈開，重擊可擊碎結晶。"
+
+#. Key:	5659A16EA4E1557D90C4B3AE30BB79D7
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(4).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(4).VoiceSubtitles.Line
+msgctxt ",5659A16EA4E1557D90C4B3AE30BB79D7"
+msgid "목표 행동 정지, 머리 앞에서 처형이 가능합니다."
+msgstr "目標已停止行動，頭部前方可進行處決。"
+
+#. Key:	49CCB632667659C4B51BCC5FCB23EFDF
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(5).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(5).VoiceSubtitles.Line
+msgctxt ",49CCB632667659C4B51BCC5FCB23EFDF"
+msgid "목표의 노심이 노출되었습니다."
+msgstr "目標核心已暴露。"
+
+#. Key:	B592C820EF7A557DB88D189349FE0058
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(6).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(6).VoiceSubtitles.Line
+msgctxt ",B592C820EF7A557DB88D189349FE0058"
+msgid "노심 폭주 감지, 화염 파동이 접근합니다."
+msgstr "核心過載，火焰波來襲。"
+
+#. Key:	780414EED5035996B2A180441940DC72
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(7).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(7).VoiceSubtitles.Line
+msgctxt ",780414EED5035996B2A180441940DC72"
+msgid "공명 임계치 돌파, 음파 고리가 접근합니다."
+msgstr "共鳴突破臨界值，音波環來襲。"
+
+#. Key:	5A028EFBEA6051AC8D85218A0BD687A2
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(8).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(8).VoiceSubtitles.Line
+msgctxt ",5A028EFBEA6051AC8D85218A0BD687A2"
+msgid "경고, 결정 붕괴 반응이 감지되었습니다."
+msgstr "警告，偵測到結晶崩塌。"
+
+#. Key:	48664993AE55596A8E83BF9C5A1EF7C7
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(10).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(10).VoiceSubtitles.Line
+msgctxt ",48664993AE55596A8E83BF9C5A1EF7C7"
+msgid "에너지 과열, 시스템이 잠겼습니다."
+msgstr "能量過熱，系統已鎖定。"
+
+#. Key:	07B1B6252B8B5EC68479C884471D1C73
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(11).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(11).VoiceSubtitles.Line
+msgctxt ",07B1B6252B8B5EC68479C884471D1C73"
+msgid "기체 표면이 과열되고 있습니다."
+msgstr "機體表面過熱。"
+
+#. Key:	7564D2522E4956098D609C819AD252ED
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(12).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(12).VoiceSubtitles.Line
+msgctxt ",7564D2522E4956098D609C819AD252ED"
+msgid "무기 스킬이 준비되었습니다."
+msgstr "武器技能已就緒。"
+
+#. Key:	8DC94B0BCE485EAA916BE8494ED406E3
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(13).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(13).VoiceSubtitles.Line
+msgctxt ",8DC94B0BCE485EAA916BE8494ED406E3"
+msgid "기체 손상 누적, 수리 키트를 사용할 수 있습니다."
+msgstr "機體損傷持續累積，修理包可用。"
+
+#. Key:	19619799B37E5B6A89D73D8673DE52EF
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(14).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(14).VoiceSubtitles.Line
+msgctxt ",19619799B37E5B6A89D73D8673DE52EF"
+msgid "수리 키트가 모두 소진되었습니다."
+msgstr "修理包已耗盡。"
+
+#. Key:	833B8E355CC6580DBA906FB31E9BD359
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(15).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(15).VoiceSubtitles.Line
+msgctxt ",833B8E355CC6580DBA906FB31E9BD359"
+msgid "경고, 자세 제어가 한계에 임박했습니다."
+msgstr "警告，姿態控制接近極限。"
+
+#. Key:	0A9ED08D44EE5E0FB1F68BB3849243A5
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(16).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(16).VoiceSubtitles.Line
+msgctxt ",0A9ED08D44EE5E0FB1F68BB3849243A5"
+msgid "자세 제어 상실, 시스템을 복구 중입니다."
+msgstr "姿態控制失效，系統正在恢復。"
+
+#. Key:	01C5EE1515465292AF7D012486CBC05B
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(9).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(9).VoiceSubtitles.Line
+msgctxt ",01C5EE1515465292AF7D012486CBC05B"
+msgid "수리 키트를 확보했습니다."
+msgstr "已獲得修理包。"
+
+#. Key:	08F801DA935350DC86FCA1AC760285FD
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(17).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(17).VoiceSubtitles.Line
+msgctxt ",08F801DA935350DC86FCA1AC760285FD"
+msgid "무기별 고유의 무기 스킬을 사용할 수 있습니다."
+msgstr "每種武器都擁有專屬的武器技能。"
+
+#. Key:	ACF8E987418F5753991606F885CF23CA
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(18).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(18).VoiceSubtitles.Line
+msgctxt ",ACF8E987418F5753991606F885CF23CA"
+msgid "작전 제한 시간이 5분 남았습니다."
+msgstr "作戰時間剩餘五分鐘。"
+
+#. Key:	D43CC73971AE56768ABD322B8C9BC676
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(19).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(19).VoiceSubtitles.Line
+msgctxt ",D43CC73971AE56768ABD322B8C9BC676"
+msgid "경고, 작전 제한 시간이 1분 남았습니다."
+msgstr "警告，作戰時間僅剩一分鐘。"
+
+#. Key:	64ADEF3B7CC555B1B17C5E32616FFA39
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(20).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(20).VoiceSubtitles.Line
+msgctxt ",64ADEF3B7CC555B1B17C5E32616FFA39"
+msgid "수리 완료, 시스템을 재기동합니다."
+msgstr "修理完成，系統正在重啟。"
+
+#. Key:	7DAA3C8D87EF558983F833FF37AED28F
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(21).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(21).VoiceSubtitles.Line
+msgctxt ",7DAA3C8D87EF558983F833FF37AED28F"
+msgid "대형 적 개체 확인, 돌진 위협이 감지되었습니다."
+msgstr "偵測到大型敵方目標，存在衝撞威脅。"
+
+#. Key:	70F4846577D557D2B3C909AEFB7BA883
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(22).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(22).VoiceSubtitles.Line
+msgctxt ",70F4846577D557D2B3C909AEFB7BA883"
+msgid "시야 차단, 목표의 흔적이 감지되고 있습니다."
+msgstr "視野受阻，仍可偵測到目標蹤跡。"
+
+#. Key:	3A17D40C85DC5FD9B5C4C9669FAC7116
+#. SourceLocation:	/Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(23).VoiceSubtitles.Line
+#: /Game/Knight/Data/DA_HUDMessages.DA_HUDMessages.VoiceSubtitles(23).VoiceSubtitles.Line
+msgctxt ",3A17D40C85DC5FD9B5C4C9669FAC7116"
+msgid "가슴의 공명기관이 노출되었습니다."
+msgstr "胸部共鳴器官已暴露。"

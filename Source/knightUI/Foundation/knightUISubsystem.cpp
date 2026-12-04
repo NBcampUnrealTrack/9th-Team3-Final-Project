@@ -14,6 +14,7 @@
 #include "Raid/knightRaidGameMode.h"
 #include "Raid/knightRaidGameState.h"
 #include "TimerManager.h"
+#include "Tutorial/KnightTutorialGameMode.h"
 #include "Types/MVVMViewModelCollection.h"
 #include "ViewModels/knightVM_BossStatus.h"
 #include "Foundation/knightPilotVoice.h"
@@ -187,6 +188,11 @@ void UknightUISubsystem::RefreshViewModels()
 					break;
 				}
 			}
+		}
+		else if (const auto* Tutorial = PC && PC->GetWorld() ? PC->GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr;
+			Tutorial && Tutorial->GetLesson() == EKnightLesson::Battle)
+		{
+			BossStatusVM->Bind(Tutorial->GetTrainerMonster());
 		}
 	}
 }

@@ -199,6 +199,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness")
 	bool bDarkenView = false;
 
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView"))
+	TSoftObjectPtr<USoundBase> DarknessHintVoice;
+
 	/** 어둠이 덮이고(포효 시작) 첫 찌르기까지 기다리는 시간. RoarTime보다 짧으면 RoarTime을 쓴다. 그동안 타깃 쪽으로 돈다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness", meta=(EditCondition="bDarkenView", ClampMin=0, Units="s"))
 	float DarknessHoldTime = 3.f;

@@ -26,7 +26,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FknightVoiceStarted, USoundBase* /*Voice*/);
  * A non-looping track can be repeated with a pause between plays (LoopGap).
  *
  * Voice: one voice line at a time. A line requested while another plays waits in a queue and follows it after
- * VoiceQueueGap; lines that waited longer than VoiceMaxWait are dropped, since they no longer fit the moment.
+ * VoiceQueueGap. Combat callouts expire after VoiceMaxWait. One-time mechanic hints can wait until played.
  */
 UCLASS()
 class KNIGHTAUDIO_API UknightAudioSubsystem : public UGameInstanceSubsystem
@@ -58,6 +58,12 @@ public:
 	/** Plays a voice line now, or queues it behind the one playing. Urgent lines go to the front of the queue. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Audio")
 	void PlayVoice(USoundBase* Voice, bool bUrgent = false);
+
+	bool IsVoicePlaying() const;
+	static TSoftObjectPtr<USoundBase> GetPlaybackVoice(const TSoftObjectPtr<USoundBase>& Voice);
+
+	/** One-time mechanic hints can wait past the normal combat callout deadline. */
+	void QueueVoice(USoundBase* Voice, bool bUrgent, bool bCanExpire);
 
 	UFUNCTION(BlueprintCallable, Category="Knight|Audio")
 	void StopMusic(float FadeTime = -1.f);
@@ -101,8 +107,7 @@ private:
 	float ResolveFadeTime(float FadeTime) const;
 	void HandleMusicFinished(UAudioComponent* Component);
 	void ReplayMusic();
-	bool IsVoicePlaying() const;
-	void StartVoice(USoundBase* Voice);
+	void StartVoice(USoundBase* Voice, bool bCanExpire);
 	void HandleVoiceFinished(UAudioComponent* Component);
 	void PlayNextVoice();
 	void ClearVoices();
@@ -121,11 +126,12 @@ private:
 	float MusicLoopGap = 0.f;
 	FTSTicker::FDelegateHandle MusicReplayTicker;
 
-	/** Waiting voice lines, oldest first, with the time each was requested. */
+	/** Pending voices in playback order, with matching expiry deadlines. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USoundBase>> VoiceQueue;
-	TArray<double> VoiceQueueTimes;
+	TArray<double> VoiceQueueDeadlines;
 	TWeakObjectPtr<UAudioComponent> VoiceComponent;
+	bool bPlayingExpirableVoice = false;
 	FTSTicker::FDelegateHandle VoiceGapTicker;
 	FDelegateHandle PostLoadMapHandle;
 	FDelegateHandle WorldInitializedHandle;

@@ -48,17 +48,17 @@ bool UknightMonsterCrystalSubsystem::FindCoveringCrystals(const FVector& From, c
 	return OutCrystals.Num() > 0;
 }
 
-void UknightMonsterCrystalSubsystem::ShowHintOnce(const FText& Line)
+void UknightMonsterCrystalSubsystem::ShowHintOnce(EknightCrystalHint Hint, const FText& Line, const TSoftObjectPtr<USoundBase>& Voice)
 {
 	if (Line.IsEmpty())
 	{
 		return;
 	}
 	bool bAlreadyShown = false;
-	ShownHints.Add(Line.ToString(), &bAlreadyShown);
+	ShownHints.Add(Hint, &bAlreadyShown);
 	if (!bAlreadyShown)
 	{
 		UE_LOG(LogknightAI, Log, TEXT("Crystal hint: %s"), *Line.ToString());
-		OnHint.Broadcast(Line);
+		OnHint.Broadcast(Line, Voice);
 	}
 }

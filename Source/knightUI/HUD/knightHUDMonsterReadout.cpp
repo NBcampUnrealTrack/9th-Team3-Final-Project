@@ -21,6 +21,7 @@
 #include "Monster/knightMonsterDefinition.h"
 #include "Monster/knightMonsterPartComponent.h"
 #include "Monster/knightMonsterPartData.h"
+#include "Tutorial/KnightTutorialGameMode.h"
 #include "Styling/CoreStyle.h"
 #include "System/knightGameplayTags.h"
 #include "UObject/ConstructorHelpers.h"
@@ -110,6 +111,7 @@ UknightHUDMonsterReadout::UknightHUDMonsterReadout(const FObjectInitializer& Obj
 void UknightHUDMonsterReadout::NativeConstruct()
 {
 	Super::NativeConstruct();
+	bTutorial = GetWorld() && GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() != nullptr;
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 	const ULocalPlayer* const LocalPlayer = GetOwningLocalPlayer();
 	const UknightUISubsystem* const UI = LocalPlayer ? LocalPlayer->GetSubsystem<UknightUISubsystem>() : nullptr;
@@ -154,6 +156,7 @@ void UknightHUDMonsterReadout::HandleViewModelChanged(UObject* InViewModel, UE::
 		TrackedMonster.Reset();
 		Current.Reset();
 		Pending.Reset();
+		VitalsChange.Reset();
 		LastHealth = -1.f;
 		return;
 	}
@@ -163,6 +166,7 @@ void UknightHUDMonsterReadout::HandleViewModelChanged(UObject* InViewModel, UE::
 		TrackedMonster = Monster;
 		Current.Reset();
 		Pending.Reset();
+		VitalsChange.Reset();
 		LastHealth = -1.f;
 	}
 	const float Health = VM->GetHealthPercent();
@@ -171,11 +175,14 @@ void UknightHUDMonsterReadout::HandleViewModelChanged(UObject* InViewModel, UE::
 		// 한 번에 두 기준을 넘으면 더 낮은 쪽만 띄운다.
 		if (LastHealth > VitalsCriticalRatio && Health <= VitalsCriticalRatio)
 		{
-			HandleReadout(EknightMonsterReadout::VitalsCritical);
+			VitalsChange = EknightMonsterReadout::VitalsCritical;
 		}
 		else if (LastHealth > VitalsLowRatio && Health <= VitalsLowRatio)
 		{
-			HandleReadout(EknightMonsterReadout::VitalsLow);
+			if (VitalsChange != EknightMonsterReadout::VitalsCritical)
+			{
+				VitalsChange = EknightMonsterReadout::VitalsLow;
+			}
 		}
 	}
 	LastHealth = Health;
@@ -219,6 +226,18 @@ void UknightHUDMonsterReadout::HandleReadout(EknightMonsterReadout Type)
 	{
 		return;
 	}
+	// Keep the tutorial's existing visual cues. Only announce its trainer's knockdown.
+	if (bTutorial)
+	{
+		if (Type == EknightMonsterReadout::Stunned && Monster)
+		{
+			if (UknightHUDMessageLog* const Log = FindMessageLog())
+			{
+				Log->AddMonsterReadoutLine(Type, Monster->GetMonsterDefinition());
+			}
+		}
+		return;
+	}
 	FShown Shown;
 	if (!MakeShown(Type, Shown))
 	{
@@ -259,6 +278,12 @@ void UknightHUDMonsterReadout::Begin(const FShown& Shown)
 void UknightHUDMonsterReadout::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+	// A single hit can cross a health threshold and change phase. Let the state tags settle before ranking vitals.
+	if (VitalsChange.IsSet())
+	{
+		HandleReadout(VitalsChange.GetValue());
+		VitalsChange.Reset();
+	}
 	// 실제 시간으로 센다(히트스톱·슬로모션 중에도 같은 속도로 사라진다).
 	const float Step = FMath::Min(InDeltaTime, 0.05f);
 	Time += Step;
@@ -377,7 +402,10 @@ int32 UknightHUDMonsterReadout::NativePaint(const FPaintArgs& Args, const FGeome
 {
 	LayerId = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 	const float Tint = InWidgetStyle.GetColorAndOpacityTint().A;
-	PaintWeakPoints(AllottedGeometry, OutDrawElements, LayerId + 1, Tint);
+	if (!bTutorial)
+	{
+		PaintWeakPoints(AllottedGeometry, OutDrawElements, LayerId + 1, Tint);
+	}
 	if (Current.IsSet())
 	{
 		PaintTag(AllottedGeometry, OutDrawElements, LayerId + 1, FVector2D(AllottedGeometry.GetLocalSize()), Tint);

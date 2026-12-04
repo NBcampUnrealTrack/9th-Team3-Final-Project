@@ -735,6 +735,9 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(MultiLine=true))
 	FText DeflectHint;
 
+	UPROPERTY(EditDefaultsOnly, Category="Crystal")
+	TSoftObjectPtr<USoundBase> DeflectHintVoice;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=1, Units="cm"))
 	float ExplosionRadius = 1800.f;
 

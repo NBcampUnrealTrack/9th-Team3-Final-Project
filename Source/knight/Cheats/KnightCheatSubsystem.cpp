@@ -274,7 +274,7 @@ bool UKnightCheatSubsystem::ExecuteCommand(const FString& Command, FText& OutFee
 		{
 			ASC->SetNumericAttributeBase(UknightAttributeSet::GetRepairKitCountAttribute(), Count + 1.f);
 		}
-		Knight->PlayRepairKitGainEffect();
+		Knight->PlayRepairKitGainEffect(Count < Max);
 		OutFeedback = Count < Max
 			? FText::Format(LOCTEXT("RepairKitGranted", "수리 키트 +1 ({0} / {1})"), FText::AsNumber(Count + 1.f), FText::AsNumber(Max))
 			: FText::Format(LOCTEXT("RepairKitFull", "이미 가득입니다({0}). 획득 이펙트·소리만 냅니다."), FText::AsNumber(Max));

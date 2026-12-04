@@ -41,6 +41,7 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|UI")
 	UknightPrimaryGameLayout* GetLayout() const { return Layout.Get(); }
 
+	UknightPilotVoice* GetPilotVoice() const { return PilotVoice; }
 	UknightVM_PlayerStatus* GetPlayerStatusViewModel() const { return PlayerStatusVM; }
 	UknightVM_BossStatus* GetBossStatusViewModel() const { return BossStatusVM; }
 	UknightVM_Raid* GetRaidViewModel() const { return RaidVM; }

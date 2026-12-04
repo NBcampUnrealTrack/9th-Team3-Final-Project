@@ -3,6 +3,7 @@
 #include "CommonActivatableWidget.h"
 #include "Engine/LocalPlayer.h"
 #include "Foundation/knightPrimaryGameLayout.h"
+#include "Foundation/knightPilotVoice.h"
 #include "Foundation/knightUISettings.h"
 #include "Foundation/knightUISubsystem.h"
 #include "GameFramework/PlayerController.h"
@@ -40,9 +41,9 @@ namespace knightHUDResult
 
 AknightHUD::AknightHUD()
 {
-	RaidSuccessLine = LOCTEXT("RaidSuccessLine", "목표 생명 반응 소실 확인. 토벌 성공입니다.");
-	KnightDestroyedLine = LOCTEXT("KnightDestroyedLine", "기체 손상 한계. 작전을 중단합니다.");
-	TimeUpLine = LOCTEXT("TimeUpLine", "작전 제한 시간 초과. 기지로 귀환합니다.");
+	RaidSuccessLine = LOCTEXT("RaidSuccessLine", "생명 반응 소실, 토벌 완료입니다.");
+	KnightDestroyedLine = LOCTEXT("KnightDestroyedLine", "기체 손상 한계, 작전을 중단합니다.");
+	TimeUpLine = LOCTEXT("TimeUpLine", "제한 시간 초과, 기지로 귀환합니다.");
 }
 
 void AknightHUD::BeginPlay()
@@ -148,6 +149,11 @@ void AknightHUD::HandleRaidViewModelChanged(UObject* InViewModel, UE::FieldNotif
 			return false;
 		}), FailBannerHoldTime);
 		return;
+	}
+	// Execution victories can open the result directly, without a finish banner.
+	if (Phase == EknightRaidPhase::Success || bHasResult)
+	{
+		AnnounceRaidResult(Phase == EknightRaidPhase::Success ? EknightRaidFailReason::None : Result.FailReason);
 	}
 	OpenRaidResult();
 }
@@ -262,10 +268,40 @@ void AknightHUD::ShowFinishBanner(bool bFailure, EknightRaidFailReason FailReaso
 		FinishBanner->AddToPlayerScreen(knightHUDResult::BannerZOrder);
 	}
 
-	const FText& Line = !bFailure ? RaidSuccessLine : FailReason == EknightRaidFailReason::TimeUp ? TimeUpLine : KnightDestroyedLine;
-	if (UknightHUDMessageLog* const Log = FindMessageLog(); Log && !Line.IsEmpty())
+	AnnounceRaidResult(bFailure ? FailReason : EknightRaidFailReason::None);
+}
+
+void AknightHUD::AnnounceRaidResult(EknightRaidFailReason Reason)
+{
+	if (bRaidResultAnnounced || Reason == EknightRaidFailReason::Abandoned)
 	{
-		Log->AddFinishLine(Line, false);
+		return;
+	}
+	const UknightUISettings* const Settings = GetDefault<UknightUISettings>();
+	const FText* Line = nullptr;
+	const TSoftObjectPtr<USoundBase>* Voice = nullptr;
+	switch (Reason)
+	{
+	case EknightRaidFailReason::None:
+		Line = &RaidSuccessLine;
+		Voice = &Settings->RaidSuccessVoice;
+		break;
+	case EknightRaidFailReason::KnightDestroyed:
+		Line = &KnightDestroyedLine;
+		Voice = &Settings->RaidDestroyedVoice;
+		break;
+	case EknightRaidFailReason::TimeUp:
+		Line = &TimeUpLine;
+		Voice = &Settings->RaidTimeUpVoice;
+		break;
+	default:
+		return;
+	}
+	bRaidResultAnnounced = true;
+	UknightPilotVoice::PlayInWorld(GetWorld(), *Voice, true);
+	if (UknightHUDMessageLog* const Log = FindMessageLog(); Log && !Line->IsEmpty())
+	{
+		Log->AddFinishLine(*Line, false);
 	}
 }
 

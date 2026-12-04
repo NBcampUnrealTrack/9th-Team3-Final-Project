@@ -54,9 +54,57 @@ public:
 	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
 	TSoftObjectPtr<USoundBase> HealthWarningVoice;
 
-	/** 마지막 대상 몬스터를 처치한 뒤 토벌 확인 배너가 뜰 때("목표 생명 반응 소실 확인. 토벌 성공입니다."). */
+	/** 토벌 완료 판독 대사. */
 	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
 	TSoftObjectPtr<USoundBase> RaidSuccessVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> RaidDestroyedVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> RaidTimeUpVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TMap<FName, TSoftObjectPtr<USoundBase>> UltimateStartVoices;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> CoreExposedVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> ExecutionReadyVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> RepairKitGainVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> EnergyOverheatVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> BurnWarningVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> WeaponSkillReadyVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> UseRepairKitVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> RepairKitEmptyVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> PoiseWarningVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> GroggyVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> TutorialWeaponSkillVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> TimeWarning5MinVoice;
+
+	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice")
+	TSoftObjectPtr<USoundBase> TimeWarning1MinVoice;
 
 	/** Tag the combat stance ability adds while the sword is drawn. */
 	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice", meta=(Categories="State"))

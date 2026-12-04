@@ -8,9 +8,13 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
+#include "Foundation/knightPilotVoice.h"
 #include "Foundation/knightUISettings.h"
+#include "Tutorial/KnightTutorialGameMode.h"
+#include "Tutorial/KnightTutorialLessonPopup.h"
 #include "Foundation/knightUISubsystem.h"
 #include "knightAudioSubsystem.h"
+#include "Misc/PackageName.h"
 #include "Monster/knightMonsterCrystalSubsystem.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Settings/knightSettingsSubsystem.h"
@@ -20,6 +24,10 @@
 void UknightHUDMessageLog::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
+	{
+		Tutorial->OnWeaponSkillGuide.AddUObject(this, &ThisClass::HandleWeaponSkillGuide);
+	}
 	if (auto* CanvasSlot = Cast<UCanvasPanelSlot>(Slot)) CanvasSlot->SetAutoSize(true);
 	if (auto* Settings = ULocalPlayer::GetSubsystem<UknightSettingsSubsystem>(GetOwningLocalPlayer()))
 	{
@@ -48,6 +56,11 @@ void UknightHUDMessageLog::NativeConstruct()
 
 void UknightHUDMessageLog::NativeDestruct()
 {
+	if (auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr)
+	{
+		Tutorial->OnWeaponSkillGuide.RemoveAll(this);
+	}
+	WeaponSkillPopup.Reset();
 	if (auto* Settings = ULocalPlayer::GetSubsystem<UknightSettingsSubsystem>(GetOwningLocalPlayer()))
 	{
 		Settings->OnCombatGuideSizeChanged.RemoveAll(this);
@@ -74,29 +87,58 @@ void UknightHUDMessageLog::NativeDestruct()
 		Ticker.Reset();
 	}
 	Lines.Reset();
+	PendingVoiceLines.Reset();
 	Super::NativeDestruct();
 }
 
-void UknightHUDMessageLog::HandleCrystalHint(const FText& Line)
+void UknightHUDMessageLog::HandleCrystalHint(const FText& Line, const TSoftObjectPtr<USoundBase>& Voice)
 {
-	AddLine(Line, false);
+	if (!bFinishOnly)
+	{
+		PlayVoicedLine(Line, Voice, false);
+	}
+}
+
+void UknightHUDMessageLog::HandleWeaponSkillGuide(UKnightTutorialLessonPopup* Popup, bool bAnnounce)
+{
+	const auto& Voice = GetDefault<UknightUISettings>()->TutorialWeaponSkillVoice;
+	if (Popup && Messages)
+	{
+		if (const auto* Subtitle = Messages->VoiceSubtitles.FindByPredicate(
+			[&Voice](const FknightVoiceSubtitle& Entry) { return Entry.Voice == Voice; }))
+		{
+			Popup->SetWeaponSkillDescription(Subtitle->Line);
+			WeaponSkillPopup = Popup;
+		}
+	}
+	if (bAnnounce)
+	{
+		UknightPilotVoice::PlayInWorld(GetWorld(), Voice, true, false);
+	}
 }
 
 void UknightHUDMessageLog::HandleVoiceStarted(USoundBase* Voice)
 {
 	ULocalPlayer* const LocalPlayer = GetOwningLocalPlayer();
 	UknightSettingsSubsystem* const Settings = LocalPlayer ? LocalPlayer->GetSubsystem<UknightSettingsSubsystem>() : nullptr;
-	if (!Voice || !Messages || (Settings && !Settings->AreSubtitlesEnabled()))
+	if (bFinishOnly || !Voice || !Messages || (Settings && !Settings->AreSubtitlesEnabled()))
 	{
 		return;
 	}
-	// 전투가 끝난 뒤에는 토벌 성공 음성의 자막만 띄운다(끝나기 전에 줄 서 있던 음성은 오디오 쪽에서도 비운다).
-	const bool bFinishVoice = GetDefault<UknightUISettings>()->RaidSuccessVoice.ToSoftObjectPath() == FSoftObjectPath(Voice);
-	if (bFinishOnly && !bFinishVoice)
+	const FName SourcePackage(*FPackageName::GetSourcePackagePath(Voice->GetOutermost()->GetName()));
+	const FSoftObjectPath Path(FTopLevelAssetPath(SourcePackage, Voice->GetFName()));
+	// The modal's instruction already displays this localized sentence.
+	if (const auto* Popup = WeaponSkillPopup.Get(); Popup && Popup->IsActivated()
+		&& Popup->GetNotice() == EKnightTutorialNotice::WeaponSkill && Path == GetDefault<UknightUISettings>()->TutorialWeaponSkillVoice.ToSoftObjectPath())
 	{
 		return;
 	}
-	const FSoftObjectPath Path(Voice);
+	FText PendingLine;
+	if (PendingVoiceLines.RemoveAndCopyValue(Path, PendingLine))
+	{
+		AddLineInternal(PendingLine, false);
+		return;
+	}
 	if (const FknightVoiceSubtitle* const Subtitle = Messages->VoiceSubtitles.FindByPredicate(
 		[&Path](const FknightVoiceSubtitle& Each) { return Each.Voice.ToSoftObjectPath() == Path; }))
 	{
@@ -107,16 +149,20 @@ void UknightHUDMessageLog::HandleVoiceStarted(USoundBase* Voice)
 void UknightHUDMessageLog::HandlePartBroken(EknightBodyPart Part)
 {
 	const int32 Index = static_cast<int32>(Part);
-	if (Messages && Messages->PartBrokenLines.IsValidIndex(Index))
+	if (!bFinishOnly && Messages && Messages->PartBrokenLines.IsValidIndex(Index))
 	{
 		AddLine(Messages->PartBrokenLines[Index], true);
+		if (Messages->PartBrokenVoices.IsValidIndex(Index))
+		{
+			UknightPilotVoice::PlayInWorld(GetWorld(), Messages->PartBrokenVoices[Index], false, false);
+		}
 	}
 }
 
 void UknightHUDMessageLog::AddMonsterReadoutLine(EknightMonsterReadout Type, const UknightMonsterDefinition* Definition)
 {
 	const FknightMonsterReadoutLine* const Entry = Messages ? Messages->MonsterReadoutLines.Find(Type) : nullptr;
-	if (!Entry)
+	if (bFinishOnly || !Entry)
 	{
 		return;
 	}
@@ -130,13 +176,27 @@ void UknightHUDMessageLog::AddMonsterReadoutLine(EknightMonsterReadout Type, con
 	{
 		return;
 	}
-	const FText& Line = Override && !Override->AssistantLine.IsEmpty() ? Override->AssistantLine : Entry->Line;
+	const bool bUseOverride = Override && !Override->AssistantLine.IsEmpty();
+	const FText& Line = bUseOverride ? Override->AssistantLine : Entry->Line;
 	if (Line.IsEmpty())
 	{
 		return;
 	}
 	ReadoutLineTimes.Add(Type, Now);
-	AddLine(Line, false);
+	const TSoftObjectPtr<USoundBase>& Voice = bUseOverride ? Override->AssistantVoice : Entry->Voice;
+	PlayVoicedLine(Line, Voice, true);
+}
+
+void UknightHUDMessageLog::PlayVoicedLine(const FText& Line, const TSoftObjectPtr<USoundBase>& Voice, bool bCanExpire)
+{
+	if (Voice.IsNull())
+	{
+		AddLine(Line, false);
+		return;
+	}
+	// StartVoice can run now or after another cue. Show the selected line when its audio actually starts.
+	PendingVoiceLines.Add(Voice.ToSoftObjectPath(), Line);
+	UknightPilotVoice::PlayInWorld(GetWorld(), Voice, false, bCanExpire);
 }
 
 void UknightHUDMessageLog::BeginFinish()
@@ -146,6 +206,7 @@ void UknightHUDMessageLog::BeginFinish()
 		return;
 	}
 	bFinishOnly = true;
+	PendingVoiceLines.Reset();
 	ClearLines();
 }
 
