@@ -3,6 +3,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AttributeSet.h"
+#include "Animation/AnimMontage.h"
 #include "Editor.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -31,6 +32,44 @@ namespace knightFeedbackTuningTab
 {
 	static const FLinearColor ChangedColor(1.f, 0.8f, 0.25f);
 	static const FLinearColor DimColor(0.55f, 0.55f, 0.55f);
+
+	/**
+	 * 어빌리티가 재생하는 애니 이름. 게임 코드를 모르므로 몽타주 프로퍼티를 리플렉션으로 찾아 첫 슬롯의 클립 이름을 " + "로 잇는다.
+	 * 첫 클립만 쓰면 앞발 긁기로 시작하는 돌진이 같은 클립으로 시작하는 다른 공격과 똑같이 보였다.
+	 * 몽타주가 여럿이면 앞의 것부터 클립이 있는 첫 몽타주. 없으면 빈 문자열.
+	 */
+	static FString DescribeAbilityAnimation(const UObject* Ability)
+	{
+		if (!Ability)
+		{
+			return FString();
+		}
+		for (TFieldIterator<FObjectPropertyBase> It(Ability->GetClass()); It; ++It)
+		{
+			if (!It->PropertyClass || !It->PropertyClass->IsChildOf(UAnimMontage::StaticClass()))
+			{
+				continue;
+			}
+			const UAnimMontage* const Montage = Cast<UAnimMontage>(It->GetObjectPropertyValue_InContainer(Ability));
+			if (!Montage || Montage->SlotAnimTracks.IsEmpty() || Montage->SlotAnimTracks[0].AnimTrack.AnimSegments.IsEmpty())
+			{
+				continue;
+			}
+			TArray<FString> Clips;
+			for (const FAnimSegment& Segment : Montage->SlotAnimTracks[0].AnimTrack.AnimSegments)
+			{
+				if (const UAnimSequenceBase* const Animation = Segment.GetAnimReference())
+				{
+					Clips.AddUnique(Animation->GetName());
+				}
+			}
+			if (!Clips.IsEmpty())
+			{
+				return FString::Join(Clips, TEXT(" + "));
+			}
+		}
+		return FString();
+	}
 
 	static void Notify(const FString& Message, bool bSuccess)
 	{
@@ -131,12 +170,12 @@ void SknightFeedbackTuning::Construct(const FArguments& InArgs)
 			[
 				SAssignNew(AbilityCombo, SComboBox<TSharedPtr<FString>>)
 				.OptionsSource(&AbilityNames)
-				.OnGenerateWidget_Lambda([](TSharedPtr<FString> Item) { return SNew(STextBlock).Text(FText::FromString(*Item)); })
+				.OnGenerateWidget_Lambda([this](TSharedPtr<FString> Item) { return SNew(STextBlock).Text(GetAbilityLabel(Item)); })
 				.OnSelectionChanged_Lambda([this](TSharedPtr<FString> Item, ESelectInfo::Type) { SelectedAbility = Item; })
 				[
 					SNew(STextBlock).Text_Lambda([this]()
 					{
-						return FText::FromString(SelectedAbility.IsValid() ? *SelectedAbility : TEXT("공격 선택"));
+						return SelectedAbility.IsValid() ? GetAbilityLabel(SelectedAbility) : FText::FromString(TEXT("공격 선택"));
 					})
 				]
 			]
@@ -452,6 +491,16 @@ void SknightFeedbackTuning::Collect()
 	}
 }
 
+FText SknightFeedbackTuning::GetAbilityLabel(const TSharedPtr<FString>& Name) const
+{
+	if (!Name.IsValid())
+	{
+		return FText::GetEmpty();
+	}
+	const FString* const Label = AbilityLabels.Find(*Name);
+	return FText::FromString(Label ? *Label : *Name);
+}
+
 void SknightFeedbackTuning::HandlePIEStarted(bool bIsSimulating)
 {
 	AutoCollectTime = FPlatformTime::Seconds() + 1.5;
@@ -461,6 +510,7 @@ void SknightFeedbackTuning::HandleCollected()
 {
 	UknightAnimDebugSubsystem* const Subsystem = UknightAnimDebugSubsystem::Get(GetPlayWorld());
 	AbilityNames.Reset();
+	AbilityLabels.Reset();
 	if (APawn* const Monster = Model.GetMonster(); Monster && Subsystem)
 	{
 		TArray<FString> Names;
@@ -469,6 +519,19 @@ void SknightFeedbackTuning::HandleCollected()
 		for (const FString& Name : Names)
 		{
 			AbilityNames.Add(MakeShared<FString>(Name));
+		}
+		if (const UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Monster))
+		{
+			for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+			{
+				FString Name = GetNameSafe(Spec.Ability ? Spec.Ability->GetClass() : nullptr);
+				Name.RemoveFromEnd(TEXT("_C"));
+				const FString Animation = knightFeedbackTuningTab::DescribeAbilityAnimation(Spec.Ability);
+				if (!Animation.IsEmpty())
+				{
+					AbilityLabels.Add(Name, FString::Printf(TEXT("%s  ·  %s"), *Name, *Animation));
+				}
+			}
 		}
 	}
 	if (SelectedAbility.IsValid())

@@ -59,6 +59,9 @@ private:
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> PlayerAttackCombo;
 	TArray<TSharedPtr<FString>> AbilityNames;
 	TSharedPtr<FString> SelectedAbility;
+	/** 어빌리티 이름 → 목록에 보일 글(이름 + 재생하는 애니). 어빌리티 이름은 몬스터를 바꿔도 옛 이름으로 남는 일이 많아 무슨 동작인지 같이 보여 준다. */
+	TMap<FString, FString> AbilityLabels;
+	FText GetAbilityLabel(const TSharedPtr<FString>& Name) const;
 	TArray<TSharedPtr<FString>> PlayerAttackNames;
 	TSharedPtr<FString> SelectedPlayerAttack;
 	TArray<TSharedPtr<FString>> ImpactMoments;
