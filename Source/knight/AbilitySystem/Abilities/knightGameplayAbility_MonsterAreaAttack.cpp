@@ -150,10 +150,20 @@ void UknightGameplayAbility_MonsterAreaAttack::ActivateAbility(const FGameplayAb
 	}
 #endif
 
+	ImpactMontageInstanceId = INDEX_NONE;
 	if (Montage)
 	{
 		UAbilityTask_PlayMontageAndWait* const MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage);
 		MontageTask->ReadyForActivation();
+		if (bUseMontageImpactTiming)
+		{
+			const UAnimInstance* Anim = ActorInfo->GetAnimInstance();
+			const FAnimMontageInstance* Instance = Anim ? Anim->GetActiveInstanceForMontage(Montage) : nullptr;
+			if (Instance)
+			{
+				ImpactMontageInstanceId = Instance->GetInstanceID();
+			}
+		}
 	}
 
 	Elapsed = 0.f;
@@ -161,7 +171,9 @@ void UknightGameplayAbility_MonsterAreaAttack::ActivateAbility(const FGameplayAb
 	NextImpact = 0;
 	bLungeStarted = false;
 	bWindupDone = false;
-	StartAttackWarning(Impacts.IsEmpty() ? WindupTime : Impacts[0].Time);
+	const float FirstImpactTime = Impacts.IsEmpty() ? WindupTime : Impacts[0].Time;
+	StartAttackWarning(bUseMontageImpactTiming && Montage
+		? UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, 0.f, FirstImpactTime) : FirstImpactTime);
 	// 월드 시간으로 기다리면 히트스톱 동안 몽타주만 멈추고 판정은 그대로 나간다. 몬스터 시간으로 직접 센다.
 	UAbilityTask_Repeat* const ClockTask = UAbilityTask_Repeat::RepeatAction(this, knightMonsterAreaAttack::ClockInterval, knightMonsterAreaAttack::MaxClockTicks);
 	ClockTask->OnPerformAction.AddDynamic(this, &ThisClass::HandleClockTick);
@@ -176,11 +188,22 @@ void UknightGameplayAbility_MonsterAreaAttack::HandleClockTick(int32 ActionNumbe
 		return;
 	}
 	const float Step = knightMonsterAreaAttack::ClockInterval * FMath::Max(Avatar->CustomTimeDilation, 0.f);
-	// An area attack resolves on this clock, independently of montage frame notifies.
+	float NextElapsed = Elapsed + Step * AppliedRecoveryPlayRate;
+	if (bUseMontageImpactTiming && RecoveryStart < 0.f)
+	{
+		UAnimInstance* Anim = GetCurrentActorInfo()->GetAnimInstance();
+		const FAnimMontageInstance* Instance = Anim ? Anim->GetMontageInstanceForID(ImpactMontageInstanceId) : nullptr;
+		if (!Instance || !Instance->IsActive())
+		{
+			EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, true);
+			return;
+		}
+		NextElapsed = Instance->GetPosition();
+	}
 	// Give the tutorial its prompt just before the first real hit, even on a slow frame.
 	const float FirstImpact = Impacts.IsEmpty() ? WindupTime : Impacts[0].Time;
 	const float CueTime = FMath::Max(FirstImpact - 0.05f, UE_SMALL_NUMBER);
-	if (Elapsed < CueTime && Elapsed + Step >= CueTime)
+	if (Elapsed < CueTime && NextElapsed >= CueTime)
 	{
 		auto* Trainer = Avatar->FindComponentByClass<UknightTutorialMonsterComponent>();
 		if (Trainer && Trainer->IsGuidedPractice())
@@ -193,7 +216,7 @@ void UknightGameplayAbility_MonsterAreaAttack::HandleClockTick(int32 ActionNumbe
 			}
 		}
 	}
-	Elapsed += Step;
+	Elapsed = NextElapsed;
 	if (bCounterFollowup && RecoveryStart < 0.f)
 	{
 		if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo()))
@@ -268,6 +291,16 @@ void UknightGameplayAbility_MonsterAreaAttack::HandleClockTick(int32 ActionNumbe
 			{
 				RecoveryStart = Elapsed;
 				StopAimSweep();
+			}
+		}
+		if (RecoveryStart >= 0.f && bUseMontageImpactTiming && EnragedRecoveryPlayRate < 1.f && IsActive()
+			&& GetAbilitySystemComponentFromActorInfo()->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+		{
+			UAnimInstance* Anim = GetCurrentActorInfo()->GetAnimInstance();
+			if (FAnimMontageInstance* Instance = Anim ? Anim->GetMontageInstanceForID(ImpactMontageInstanceId) : nullptr)
+			{
+				AppliedRecoveryPlayRate = FMath::Max(EnragedRecoveryPlayRate, 0.01f);
+				Instance->SetPlayRate(Instance->GetPlayRate() * AppliedRecoveryPlayRate);
 			}
 		}
 	}
@@ -545,6 +578,15 @@ void UknightGameplayAbility_MonsterAreaAttack::StopWindupEffect()
 void UknightGameplayAbility_MonsterAreaAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
+	if (AppliedRecoveryPlayRate != 1.f)
+	{
+		UAnimInstance* Anim = ActorInfo->GetAnimInstance();
+		if (FAnimMontageInstance* Instance = Anim ? Anim->GetMontageInstanceForID(ImpactMontageInstanceId) : nullptr)
+		{
+			Instance->SetPlayRate(Instance->GetPlayRate() / AppliedRecoveryPlayRate);
+		}
+		AppliedRecoveryPlayRate = 1.f;
+	}
 	if (bCounterSweepApplied)
 	{
 		if (UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo())
@@ -1148,6 +1190,11 @@ void UknightGameplayAbility_MonsterAreaAttack::SpawnAimGroundFX() const
 EDataValidationResult UknightGameplayAbility_MonsterAreaAttack::IsDataValid(FDataValidationContext& Context) const
 {
 	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+	if (bUseMontageImpactTiming && (!Montage || (Impacts.IsEmpty() ? WindupTime + ActiveTime : Impacts.Last().Time) > Montage->GetPlayLength()))
+	{
+		Context.AddError(LOCTEXT("InvalidMontageImpactTime", "Montage impact timing needs a montage that covers the damage window."));
+		Result = EDataValidationResult::Invalid;
+	}
 	for (int32 Index = 0; Index < Impacts.Num(); ++Index)
 	{
 		if (Impacts[Index].Socket.IsNone())
