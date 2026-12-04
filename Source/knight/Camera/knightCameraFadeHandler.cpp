@@ -16,6 +16,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "Monster/knightMonsterBreakPiece.h"
+#include "MaterialCachedData.h"
+#include "Components/MeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
@@ -37,6 +39,13 @@ UknightCameraFadeHandler::UknightCameraFadeHandler()
 	FadeObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_WorldStatic));
 	FadeObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_Destructible));
 	MonsterBlockObjectTypes.Add(UEngineTypes::ConvertToObjectType(ECC_PhysicsBody));
+	OcclusionMaskCollection = TSoftObjectPtr<UMaterialParameterCollection>(
+		FSoftObjectPath(TEXT("/Game/Knight/Camera/Occlusion/MPC_KnightCameraOcclusion.MPC_KnightCameraOcclusion")));
+}
+
+bool UknightCameraFadeHandler::UsesFullCoverRule() const
+{
+	return bFadeOnlyWhenFullyCovered && LastUpdateTime <= SilhouetteAvailableUntil;
 }
 
 void UknightCameraFadeHandler::UpdateFade(const AActor* ViewOwner, const FVector& PivotLocation, const FVector& CameraLocation, float DeltaTime)
@@ -50,8 +59,12 @@ void UknightCameraFadeHandler::UpdateFade(const AActor* ViewOwner, const FVector
 		ViewController = PC;
 	}
 
+	const UWorld* const World = ViewOwner ? ViewOwner->GetWorld() : nullptr;
+	LastUpdateTime = World ? World->GetRealTimeSeconds() : 0.0;
+
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> Occluders;
-	GatherOccluders(ViewOwner, PivotLocation, CameraLocation, Occluders);
+	TSet<const UPrimitiveComponent*> NearCamera;
+	GatherOccluders(ViewOwner, PivotLocation, CameraLocation, Occluders, NearCamera);
 	TSet<AActor*> CoveringMonsters;
 	TSet<AActor*> InsideMonsters;
 	if (bFadeTargetableActors)
@@ -64,9 +77,89 @@ void UknightCameraFadeHandler::UpdateFade(const AActor* ViewOwner, const FVector
 		MonsterCoverActor.Reset();
 	}
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> InstantOccluders;
-	// 보스 가림 부분 투명(knight.Camera.OcclusionMask)이 켜져 있으면 가리는 부분만 머티리얼이 비우므로,
-	// 몸 전체 흐리기는 카메라가 몸 안 깊이 들어갔을 때만 한다(가릴 때마다 보스가 통째로 흐려져 공격 동작까지 안 보였다).
-	const TSet<AActor*>& FadingMonsters = UknightCameraModifier_OcclusionMask::IsEnabled() ? InsideMonsters : CoveringMonsters;
+	const bool bMaskEnabled = UknightCameraModifier_OcclusionMask::IsEnabled();
+	TSet<AActor*> FadingMonsters;
+	bWantsSilhouette = false;
+	bWantsMask = false;
+	if (!UsesFullCoverRule())
+	{
+		// 예전 방식: 보스 가림 부분 투명(knight.Camera.OcclusionMask)이 켜져 있으면 가리는 부분만 머티리얼이 비우므로,
+		// 몸 전체 흐리기는 카메라가 몸 안 깊이 들어갔을 때만 한다(가릴 때마다 보스가 통째로 흐려져 공격 동작까지 안 보였다).
+		FadingMonsters = bMaskEnabled ? InsideMonsters : CoveringMonsters;
+		bFullCover = false;
+		FullCoverTimer = 0.f;
+	}
+	else
+	{
+		// 전부 가림 규칙: 나이트 몸 표본이 모두 가려졌을 때만 투명하게 하고, 일부만 가리면 실루엣으로 보여 준다.
+		FKnightCover Cover;
+		GatherKnightCover(ViewOwner, CameraLocation, NearCamera, Cover);
+		const bool bAllCovered = Cover.Total > 0 && Cover.Covered >= Cover.Total;
+		if (bAllCovered != bFullCover)
+		{
+			FullCoverTimer += DeltaTime;
+			if (FullCoverTimer >= (bAllCovered ? FullCoverEnterDelay : FullCoverExitDelay))
+			{
+				bFullCover = bAllCovered;
+				FullCoverTimer = 0.f;
+				UE_LOG(LogknightCamera, Verbose, TEXT("Camera fade: knight %s (samples %d/%d, wall %d)."),
+					bFullCover ? TEXT("fully covered, fading") : TEXT("no longer fully covered"), Cover.Covered, Cover.Total, Cover.WallCovered);
+			}
+		}
+		else
+		{
+			FullCoverTimer = 0.f;
+		}
+		if (bAllCovered)
+		{
+			// 전부 가린 프레임에 보스(마스크를 쓰는 몬스터)가 끼어 있었는지 기억한다(풀리는 지연 동안 마스크를 유지).
+			bCoverHadMaskMonster = false;
+			for (AActor* const Monster : Cover.Monsters)
+			{
+				bCoverHadMaskMonster |= bMaskEnabled && UsesOcclusionMask(Monster);
+			}
+		}
+
+		FadingMonsters = InsideMonsters;
+		if (bFullCover)
+		{
+			for (AActor* const Monster : Cover.Monsters)
+			{
+				// 마스크를 쓰는 보스는 몸 전체 대신 가리는 부분만 비운다.
+				if (!(bMaskEnabled && UsesOcclusionMask(Monster)))
+				{
+					FadingMonsters.Add(Monster);
+				}
+			}
+			for (UPrimitiveComponent* const Static : Cover.Statics)
+			{
+				Occluders.Add(Static);
+			}
+		}
+		else
+		{
+			// 일부만 가린 동안 바위·소품은 카메라가 바짝 붙은 것만 흐린다.
+			for (auto It = Occluders.CreateIterator(); It; ++It)
+			{
+				if (!NearCamera.Contains(It->Get()))
+				{
+					It.RemoveCurrent();
+				}
+			}
+		}
+
+		bWantsMask = bMaskEnabled && bFullCover && bCoverHadMaskMonster;
+		// 실루엣: 일부만 가렸거나, 투명하게 할 수 없는 벽·지형이 가릴 때. 카메라가 몬스터 몸 안이면 디더 점무늬 위에 겹치므로 뺀다.
+		bWantsSilhouette = Cover.Covered > 0 && InsideMonsters.IsEmpty() && (!bFullCover || Cover.WallCovered > 0);
+#if ENABLE_DRAW_DEBUG
+		if (CVarDebugCameraFade.GetValueOnGameThread() != 0 && GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()) + 7311, 0.f, bFullCover ? FColor::Cyan : FColor::White, FString::Printf(
+				TEXT("Knight cover: %d/%d (wall %d) full %d | silhouette %d mask %d"), Cover.Covered, Cover.Total, Cover.WallCovered,
+				bFullCover ? 1 : 0, bWantsSilhouette ? 1 : 0, bWantsMask ? 1 : 0));
+		}
+#endif
+	}
 	UpdateMonsterCover(FadingMonsters, InsideMonsters, DeltaTime, Occluders, InstantOccluders);
 	bAnyOccluder = !Occluders.IsEmpty();
 
@@ -133,10 +226,15 @@ void UknightCameraFadeHandler::RestoreAll()
 	MonsterCover.Reset();
 	bAnyOccluder = false;
 	OcclusionAmount = 0.f;
+	bFullCover = false;
+	FullCoverTimer = 0.f;
+	bWantsSilhouette = false;
+	bWantsMask = false;
+	bCoverHadMaskMonster = false;
 }
 
 void UknightCameraFadeHandler::GatherOccluders(const AActor* ViewOwner, const FVector& PivotLocation, const FVector& CameraLocation,
-	TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutOccluders) const
+	TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutOccluders, TSet<const UPrimitiveComponent*>& OutNearCamera) const
 {
 	UWorld* const World = ViewOwner ? ViewOwner->GetWorld() : nullptr;
 	if (!World)
@@ -205,6 +303,7 @@ void UknightCameraFadeHandler::GatherOccluders(const AActor* ViewOwner, const FV
 				|| bCameraPassThroughStatic))
 			{
 				Candidates.Add(Component);
+				OutNearCamera.Add(Component);
 			}
 		}
 	}
@@ -426,6 +525,193 @@ void UknightCameraFadeHandler::UpdateMonsterCover(const TSet<AActor*>& Covering,
 			}
 		}
 	}
+}
+
+void UknightCameraFadeHandler::GatherKnightCover(const AActor* ViewOwner, const FVector& CameraLocation,
+	const TSet<const UPrimitiveComponent*>& SkipComponents, FKnightCover& OutCover) const
+{
+	const ACharacter* const Knight = Cast<ACharacter>(ViewOwner);
+	UWorld* const World = Knight ? Knight->GetWorld() : nullptr;
+	const UCapsuleComponent* const Capsule = Knight ? Knight->GetCapsuleComponent() : nullptr;
+	if (!World || !Capsule)
+	{
+		return;
+	}
+
+	// 흐릴 수 있는 것(몬스터 피격 바디·소품·바위)을 찾는 선. 오브젝트 타입 질의라 선 위의 것을 모두 돌려준다.
+	FCollisionObjectQueryParams ObjectParams;
+	for (const TEnumAsByte<EObjectTypeQuery>& ObjectType : FadeObjectTypes)
+	{
+		ObjectParams.AddObjectTypesToQuery(UEngineTypes::ConvertToCollisionChannel(ObjectType));
+	}
+	for (const TEnumAsByte<EObjectTypeQuery>& ObjectType : MonsterBlockObjectTypes)
+	{
+		ObjectParams.AddObjectTypesToQuery(UEngineTypes::ConvertToCollisionChannel(ObjectType));
+	}
+	TArray<AActor*> Attached;
+	ViewOwner->GetAttachedActors(Attached, true, true);
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(knightCameraCover), false, ViewOwner);
+	QueryParams.AddIgnoredActors(Attached);
+
+	// 나이트 몸 표본 7곳: 가슴, 머리, 발, 화면에서 본 좌우, 어깨 좌우.
+	const FVector Center = Capsule->GetComponentLocation();
+	const float HalfHeight = Capsule->GetScaledCapsuleHalfHeight();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, (Center - CameraLocation).GetSafeNormal2D());
+	const FVector Shoulder = Center + FVector::UpVector * HalfHeight * 0.45f;
+	const FVector Samples[] = {
+		Center,
+		Center + FVector::UpVector * HalfHeight * 0.8f,
+		Center - FVector::UpVector * HalfHeight * 0.75f,
+		Center + Right * Radius * 0.9f,
+		Center - Right * Radius * 0.9f,
+		Shoulder + Right * Radius * 0.9f,
+		Shoulder - Right * Radius * 0.9f,
+	};
+	// 발에서 CoverGroundBand 위까지의 위를 향한 면은 물·바닥으로 본다.
+	const float GroundTop = Center.Z - HalfHeight + CoverGroundBand;
+
+	TArray<FHitResult> Hits;
+	for (const FVector& Sample : Samples)
+	{
+		bool bMonster = false;
+		bool bStatic = false;
+		bool bWall = false;
+		FCollisionQueryParams WallParams(SCENE_QUERY_STAT(knightCameraCoverWall), false, ViewOwner);
+		WallParams.AddIgnoredActors(Attached);
+
+		Hits.Reset();
+		World->LineTraceMultiByObjectType(Hits, CameraLocation, Sample, ObjectParams, QueryParams);
+		for (const FHitResult& Hit : Hits)
+		{
+			UPrimitiveComponent* const Component = Hit.GetComponent();
+			AActor* const Actor = Hit.GetActor();
+			// 선이 몸 안에서 시작한 접촉(카메라가 배 밑에 있을 때 등)은 가림이 아니다.
+			if (!Component || !Actor || Hit.bStartPenetrating)
+			{
+				continue;
+			}
+			if (Cast<ITargetableInterface>(Actor))
+			{
+				// 몬스터는 피격 바디(MonsterBlockObjectTypes)만 가림으로 친다. 이동 캡슐은 몸보다 훨씬 크다.
+				WallParams.AddIgnoredActor(Actor);
+				// 카메라 근처 부분은 보스 마스크가 이미 비운다(가림 아님).
+				if (MaskNearCutDistance > 0.f && Hit.Distance < MaskNearCutDistance && UknightCameraModifier_OcclusionMask::IsEnabled()
+					&& UsesOcclusionMask(Actor))
+				{
+					continue;
+				}
+				if (bFadeTargetableActors && MonsterBlockObjectTypes.Contains(UEngineTypes::ConvertToObjectType(Component->GetCollisionObjectType())))
+				{
+					bMonster = true;
+					OutCover.Monsters.Add(Actor);
+				}
+				continue;
+			}
+			if (SkipComponents.Contains(Component))
+			{
+				WallParams.AddIgnoredComponent(Component);
+				continue;
+			}
+			if (ShouldFade(Actor, Component, ViewOwner))
+			{
+				WallParams.AddIgnoredComponent(Component);
+				bStatic = true;
+				OutCover.Statics.Add(Component);
+			}
+		}
+
+		// 투명하게 할 수 없는 벽·지형: 가시성 채널로 본다(보이지 않는 막는 볼륨·트리거는 빼고, 흐릴 수 있는 것은 넘긴다).
+		for (int32 Try = 0; Try < 4; ++Try)
+		{
+			FHitResult WallHit;
+			if (!World->LineTraceSingleByChannel(WallHit, CameraLocation, Sample, ECC_Visibility, WallParams))
+			{
+				break;
+			}
+			UPrimitiveComponent* const Component = WallHit.GetComponent();
+			AActor* const Actor = WallHit.GetActor();
+			if (!Component)
+			{
+				break;
+			}
+			if (WallHit.bStartPenetrating || (Actor && (Actor->IsHidden() || Cast<ITargetableInterface>(Actor))) || SkipComponents.Contains(Component))
+			{
+				WallParams.AddIgnoredComponent(Component);
+				continue;
+			}
+			if (WallHit.ImpactNormal.Z > CoverGroundNormalZ && WallHit.ImpactPoint.Z < GroundTop)
+			{
+				break;
+			}
+			if (Actor && ShouldFade(Actor, Component, ViewOwner))
+			{
+				WallParams.AddIgnoredComponent(Component);
+				bStatic = true;
+				OutCover.Statics.Add(Component);
+				continue;
+			}
+			bWall = true;
+			break;
+		}
+
+		++OutCover.Total;
+		OutCover.Covered += (bMonster || bStatic || bWall) ? 1 : 0;
+		// 벽은 앞의 것을 흐려도 그대로 가린다.
+		OutCover.WallCovered += bWall ? 1 : 0;
+#if ENABLE_DRAW_DEBUG
+		if (CVarDebugCameraFade.GetValueOnGameThread() != 0)
+		{
+			// 파랑 = 벽·지형, 빨강 = 몬스터, 노랑 = 바위·소품, 초록 = 보임. 몬스터 표본 선과 겹치지 않게 조금 띄운다.
+			const FColor Color = bWall ? FColor::Blue : bMonster ? FColor::Red : bStatic ? FColor::Yellow : FColor::Green;
+			DrawDebugLine(World, CameraLocation + FVector(0.f, 0.f, -3.f), Sample, Color, false, -1.f, 0, 1.f);
+			DrawDebugPoint(World, Sample, 8.f, Color, false, -1.f);
+		}
+#endif
+	}
+}
+
+bool UknightCameraFadeHandler::UsesOcclusionMask(const AActor* Monster) const
+{
+	const UMaterialParameterCollection* const Collection = OcclusionMaskCollection.LoadSynchronous();
+	if (!Monster || !Collection)
+	{
+		return false;
+	}
+	bool bUses = false;
+	Monster->ForEachComponent<UMeshComponent>(false, [this, Collection, &bUses](UMeshComponent* Mesh)
+	{
+		if (bUses || !Mesh || !Mesh->IsVisible())
+		{
+			return;
+		}
+		const int32 NumMaterials = Mesh->GetNumMaterials();
+		for (int32 Index = 0; Index < NumMaterials && !bUses; ++Index)
+		{
+			UMaterialInterface* const Material = Mesh->GetMaterial(Index);
+			if (!Material)
+			{
+				continue;
+			}
+			if (const bool* const Cached = MaskSupportCache.Find(Material))
+			{
+				bUses = *Cached;
+				continue;
+			}
+			bool bReads = false;
+			for (const FMaterialParameterCollectionInfo& Info : Material->GetCachedExpressionData().ParameterCollectionInfos)
+			{
+				if (Info.ParameterCollection == Collection)
+				{
+					bReads = true;
+					break;
+				}
+			}
+			MaskSupportCache.Add(Material, bReads);
+			bUses = bReads;
+		}
+	});
+	return bUses;
 }
 
 bool UknightCameraFadeHandler::ShouldFade(const AActor* Actor, const UPrimitiveComponent* Component, const AActor* ViewOwner) const
