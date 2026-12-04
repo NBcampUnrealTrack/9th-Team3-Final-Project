@@ -278,14 +278,9 @@ void AknightPlayerCameraManager::HandleImpactEvent(const FGameplayEventData* Pay
 	}
 	else if (Tag == knightGameplayTags::Event_GuardBroken)
 	{
-		FknightCameraImpactReaction BreakReaction = Settings->GuardBroken;
-		BreakReaction.bEnabled = true;
-		BreakReaction.Push = FMath::Max(BreakReaction.Push, 28.f);
-		BreakReaction.ChromaticAberration = FMath::Max(BreakReaction.ChromaticAberration, 2.2f);
-		BreakReaction.Vignette = FMath::Max(BreakReaction.Vignette, 0.50f);
-		BreakReaction.AttackTime = FMath::Min(BreakReaction.AttackTime, 0.03f);
-		PlayImpactReaction(TEXT("GuardBroken"), BreakReaction, 1.f, Direction);
-		PlayHeavyImpactShake(0.95f);
+		// 가드 깨짐: 줌·밀림·색수차·모션 블러·비네트·시간은 DA_CameraImpact의 GuardBroken 값을 그대로 쓴다(코드 하한으로 덮어쓰지 않는다).
+		// 흔들림은 가드 큐(GCN_Guard의 Burst Camera Shake)가 맡는다.
+		PlayImpactReaction(TEXT("GuardBroken"), Settings->GuardBroken, 1.f, Direction);
 	}
 	else
 	{
