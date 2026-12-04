@@ -78,6 +78,7 @@ void UknightGameplayAbility_MonsterMeleeAttack::ActivateAbility(const FGameplayA
 
 	AimYaw = 0.f;
 	AimPitch = 0.f;
+	LockedHeadAimPoint.Reset();
 	bHeadAiming = false;
 	if (bAimHeadAtTarget && HeadAimEndTime > HeadAimStartTime)
 	{
@@ -135,8 +136,8 @@ void UknightGameplayAbility_MonsterMeleeAttack::UpdateHeadAim(int32 ActionNumber
 		return;
 	}
 	const float Position = AnimInstance->Montage_GetPosition(Montage);
-	if (!Target || Position < HeadAimStartTime || Position > HeadAimEndTime
-		|| Mesh->GetBoneIndex(HeadAimBone) == INDEX_NONE || Mesh->GetBoneIndex(HeadAimPivotBone) == INDEX_NONE)
+	if ((!Target && !LockedHeadAimPoint.IsSet()) || Position < HeadAimStartTime || Position > HeadAimEndTime
+		|| !Mesh->DoesSocketExist(HeadAimBone) || !Mesh->DoesSocketExist(HeadAimPivotBone))
 	{
 		StopHeadAim();
 		return;
@@ -146,7 +147,12 @@ void UknightGameplayAbility_MonsterMeleeAttack::UpdateHeadAim(int32 ActionNumber
 	const FVector Pivot = Mesh->GetSocketLocation(HeadAimPivotBone);
 	const FQuat ActorQuat = Monster->GetActorQuat();
 	const FRotator ToBite = ActorQuat.UnrotateVector(Mesh->GetSocketLocation(HeadAimBone) - Pivot).Rotation();
-	const FRotator ToTarget = ActorQuat.UnrotateVector(Target->GetActorLocation() + FVector(0.f, 0.f, HeadAimTargetHeight) - Pivot).Rotation();
+	const FVector AimPoint = LockedHeadAimPoint.IsSet() ? LockedHeadAimPoint.GetValue() : Target->GetActorLocation() + FVector::UpVector * HeadAimTargetHeight;
+	if (!LockedHeadAimPoint.IsSet() && HeadAimLockTime >= 0.f && Position >= HeadAimLockTime)
+	{
+		LockedHeadAimPoint = AimPoint;
+	}
+	const FRotator ToTarget = ActorQuat.UnrotateVector(AimPoint - Pivot).Rotation();
 	constexpr float Gain = 8.f / 30.f;
 	AimYaw = FMath::Clamp(AimYaw + FMath::FindDeltaAngleDegrees(ToBite.Yaw, ToTarget.Yaw) * Gain, -HeadAimMaxYaw, HeadAimMaxYaw);
 	AimPitch = FMath::Clamp(AimPitch + FMath::FindDeltaAngleDegrees(ToBite.Pitch, ToTarget.Pitch) * Gain, -HeadAimMaxPitch, HeadAimMaxPitch);

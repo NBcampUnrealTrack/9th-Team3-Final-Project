@@ -96,7 +96,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim")
 	bool bAimHeadAtTarget = false;
 
-	/** 타깃에 닿아야 하는 뼈(입). */
+	/** 타깃을 향하게 할 뼈 또는 소켓(입). */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(EditCondition="bAimHeadAtTarget"))
 	FName HeadAimBone = TEXT("jaw");
 
@@ -106,6 +106,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(ClampMin=0, Units="s", EditCondition="bAimHeadAtTarget"))
 	float HeadAimStartTime = 0.f;
+
+	/** 이 몽타주 시각에 조준점을 고정한다. 음수면 끝까지 타깃을 따라간다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(Units="s", EditCondition="bAimHeadAtTarget"))
+	float HeadAimLockTime = -1.f;
 
 	/** 이 시각에 끈다. Look At 노드가 마지막 방향을 유지한 채 BlendTime 동안 풀린다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(ClampMin=0, Units="s", EditCondition="bAimHeadAtTarget"))
@@ -153,5 +157,6 @@ private:
 
 	float AimYaw = 0.f;
 	float AimPitch = 0.f;
+	TOptional<FVector> LockedHeadAimPoint;
 	bool bHeadAiming = false;
 };

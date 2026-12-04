@@ -106,6 +106,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing", meta=(ClampMin=0, Units="s"))
 	float WindupTime = 0.8f;
 
+	/** 착지 등 자세에 맞춰야 하는 공격은 판정이 끝날 때까지 아래 시간값을 몽타주 위치로 해석한다. 재생이 끊기면 남은 판정을 취소한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing")
+	bool bUseMontageImpactTiming = false;
+
 	/** 타격 순간부터 판정이 유지되는 시간. 0이면 타격 순간 한 번만 판정한다. 유지되는 동안 구체에 들어온 대상도 맞는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing", meta=(ClampMin=0, Units="s"))
 	float ActiveTime = 0.f;
@@ -113,6 +117,10 @@ protected:
 	/** 판정이 끝난 뒤 어빌리티가 끝나기까지의 시간. 플레이어가 반격할 수 있는 구간이다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing", meta=(ClampMin=0, Units="s"))
 	float RecoveryTime = 1.f;
+
+	/** 분노 시 마지막 판정 이후에만 적용하는 몽타주와 후딜 시계의 공통 재생 배율. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing", meta=(EditCondition="bUseMontageImpactTiming", ClampMin="0.01", ClampMax="1.0"))
+	float EnragedRecoveryPlayRate = 1.f;
 
 	/** 몬스터 로컬 공간 기준 구체 중심(X가 정면). AreaSocket이 있으면 그 소켓 위치에서 몬스터 방향 기준으로 더하는 오프셋이다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Area")
@@ -400,12 +408,14 @@ private:
 	/** 이번 발동에서 이미 맞은 대상. 판정이 유지되는 동안 같은 대상을 다시 때리지 않는다. 앞발 판정이 여러 번이어도 한 번만 맞는다. */
 	TSet<TWeakObjectPtr<AActor>> HitActors;
 	int32 NextImpact = 0;
+	int32 ImpactMontageInstanceId = INDEX_NONE;
 	FknightMonsterKnockback Knockback;
 
-	/** 발동부터 지난 몬스터 시간. */
+	/** 발동부터 지난 몬스터 시간. 몽타주 동기화 시에는 마지막 판정까지 해당 몽타주의 위치를 쓴다. */
 	float Elapsed = 0.f;
 	/** 판정이 모두 끝나 후딜이 시작된 몬스터 시간. 아직이면 음수. */
 	float RecoveryStart = -1.f;
+	float AppliedRecoveryPlayRate = 1.f;
 	/** ActiveTime 동안 다음 오버랩을 할 몬스터 시간. */
 	float NextActiveCheck = 0.f;
 	bool bLungeStarted = false;
