@@ -227,9 +227,10 @@ public:
 
 	/**
 	 * 무적(State.Invulnerable) 중에 막힌 근접 타격을 알린다. 피해는 들어가지 않는다.
-	 * 공격자, 맞은 지점, 그 타격을 낸 어빌리티를 넘긴다. 잔열 노심 폭주가 '노심을 강하게 친 공격'을 가려낼 때 쓴다.
+	 * 공격자, 맞은 지점, 그 타격을 낸 어빌리티, 무적이 아니었다면 들어갔을 피해(EstimatedDamage, 치명타 제외)를 넘긴다.
+	 * 잔열 노심 폭주가 '노심을 강하게 친 공격'을 가려내고, 그 밖의 공격으로 에너지 핵 체력을 깎을 때 쓴다.
 	 */
-	DECLARE_MULTICAST_DELEGATE_ThreeParams(FknightBlockedHit, AActor* /*Attacker*/, const FHitResult& /*Hit*/, const UGameplayAbility* /*SourceAbility*/);
+	DECLARE_MULTICAST_DELEGATE_FourParams(FknightBlockedHit, AActor* /*Attacker*/, const FHitResult& /*Hit*/, const UGameplayAbility* /*SourceAbility*/, float /*EstimatedDamage*/);
 	FknightBlockedHit OnHitWhileInvulnerable;
 
 	/**

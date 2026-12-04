@@ -441,9 +441,17 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		if (Feedback) Feedback->ResolvePredictedMeleeContact(Target, false, SourceAbility);
 		DrawMeleeHitDebug(Attacker, InHit, Hit, EknightHitOutcome::Evaded, false, 0.f);
 		// 무적 중에도 '어디에 무엇으로 맞았는지'는 알린다(잔열 노심 폭주의 노심 타격 판정).
+		// 무적이 아니었다면 들어갔을 피해도 같이 넘긴다: 피해 실행(knightDamageExecution)과 같은 식에서 치명타만 뺀 값
+		// (기본 피해 + 공격력 x 모션 값/100) x 부위 배수 x 방어 배수 x 받는 피해 배수. 에너지 핵 체력을 깎는 데 쓴다.
 		if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Target))
 		{
-			Monster->OnHitWhileInvulnerable.Broadcast(Attacker, Hit, SourceAbility);
+			const float AttackPower = SourceASC->GetNumericAttribute(UknightCoreAttributeSet::GetAttackPowerAttribute());
+			const float Defense = FMath::Max(0.f, TargetASC->GetNumericAttribute(UknightCoreAttributeSet::GetDefenseAttribute()));
+			const float TakenMultiplier = FMath::Max(0.f, TargetASC->GetNumericAttribute(UknightCoreAttributeSet::GetDamageTakenMultiplierAttribute()));
+			const float PartMultiplier = FMath::Max(0.f, Monster->GetPartDamageMultiplier(Monster->ResolveHitPart(Hit)));
+			const float EstimatedDamage = FMath::Max(0.f, Params.BaseDamage + AttackPower * Params.MotionValue / 100.f)
+				* PartMultiplier * (100.f / (100.f + Defense)) * TakenMultiplier;
+			Monster->OnHitWhileInvulnerable.Broadcast(Attacker, Hit, SourceAbility, EstimatedDamage);
 		}
 		return EknightHitOutcome::Evaded;
 	}

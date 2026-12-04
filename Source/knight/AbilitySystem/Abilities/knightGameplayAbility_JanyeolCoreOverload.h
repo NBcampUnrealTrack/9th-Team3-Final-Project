@@ -87,9 +87,10 @@ public:
 
 	/**
 	 * 무적 중 막힌 타격을 받는다(몬스터 OnHitWhileInvulnerable). 노심 노출 중 가슴 주위에 강한 공격이면 찌르기 컷·처형을 요청한다.
-	 * 자동 검사도 이 함수로 강한·약한 타격을 흉내 낸다.
+	 * 강한 공격이 아니면 EstimatedDamage(무적이 아니었다면 들어갔을 피해)만큼 에너지 핵 체력을 깎고, 0이 되면 똑같이 요청한다.
+	 * 자동 검사도 이 함수로 강한·약한 타격을 흉내 낸다(피해를 안 넘기면 0이라 핵 체력은 그대로).
 	 */
-	void HandleBlockedHit(AActor* Attacker, const FHitResult& Hit, const UGameplayAbility* SourceAbility);
+	void HandleBlockedHit(AActor* Attacker, const FHitResult& Hit, const UGameplayAbility* SourceAbility, float EstimatedDamage = 0.f);
 
 protected:
 	virtual void ActivateAbility(FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -188,6 +189,19 @@ private:
 	FGameplayTagContainer CoreBreakParts;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Core Break", meta=(ClampMin=10, Units="cm"))
 	float CoreHitRadius = 560.f;
+	/**
+	 * 에너지 핵 체력(1~3회차, 회차마다 새로 채움). 노심 노출 중 핵(위 가슴 주위 판정)에 맞은 공격 중 강한 공격이 아닌 것은
+	 * 무적이 아니었다면 들어갔을 피해만큼 이 체력을 깎고, 0이 되면 강한 공격과 똑같이 찌르기 컷(3회차는 처형)으로 넘어간다.
+	 * 강하지 않은 공격은 약공격 1~3타와 점프 공격뿐이라(한 번에 약 35~45) 200이면 5~6번쯤. 기본은 세 회차 모두 200 하나로 둔다. 회차 수보다 짧으면 마지막 값을 쓴다. 0이면 이 방식을 끈다(강한 공격만). 바뀔 수 있는 값.
+	 * 4페이즈(서서 헐떡이는 노심 → 처형)는 강한 공격으로만 받는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Core Break")
+	TArray<float> CoreHealthByRound;
+	/** 이번 회차 에너지 핵의 남은 체력과 최대 체력. 노심이 드러날 때 채운다. */
+	float CoreHealth = 0.f;
+	float CoreHealthMax = 0.f;
+	/** 이번 회차 핵 최대 체력(CoreHealthByRound, 0이면 끔). */
+	float GetCoreHealthForRound() const;
 	/** 노심 노출 동안 락온 지점(에너지 핵)의 부위 태그. 락온 부위 보정이 이 부위로 맞춘다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Core Overload|Core Break")
 	FGameplayTag CoreLockPart;

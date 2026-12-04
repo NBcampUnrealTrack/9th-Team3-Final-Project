@@ -353,6 +353,7 @@ UknightGameplayAbility_JanyeolCoreOverload::UknightGameplayAbility_JanyeolCoreOv
 	WaveIntervalByRound = { 1.8f, 1.6f, 1.4f };
 	WaveIntervalMaxByRound = { 3.f, 2.6f, 2.2f };
 	WaveSpeedByRound = { 1875.f, 2175.f, 2475.f };
+	CoreHealthByRound = { 200.f };
 	WaveGapCountWeights = { 0.5f, 0.35f, 0.15f };
 	WaveBurnEffect = UknightGameplayEffect_CoreHeatBurn::StaticClass();
 	WaveMaterial = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janyeol/VFX/Materials/M_Janyeol_CoreWave.M_Janyeol_CoreWave"));
@@ -467,6 +468,9 @@ void UknightGameplayAbility_JanyeolCoreOverload::SetStage(EknightCoreOverloadSta
 		// 파동 단계: 첫 파동은 조금 뒤에(포효·착지 직후 바로 맞지 않게).
 		Ring = 0;
 		NextWaveTime = 0.8f;
+		// 에너지 핵 체력을 이번 회차 값으로 채운다.
+		CoreHealthMax = GetCoreHealthForRound();
+		CoreHealth = CoreHealthMax;
 	}
 	// 노심 노출 동안만 공격이 몸에 닿게 하고(무적이라 피해는 없고 노심 타격 판정만 받는다), 락온은 에너지 핵 하나만.
 	if (Boss.IsValid())
@@ -861,7 +865,17 @@ bool UknightGameplayAbility_JanyeolCoreOverload::IsCoreBreakAttack(const UGamepl
 	return false;
 }
 
-void UknightGameplayAbility_JanyeolCoreOverload::HandleBlockedHit(AActor* Attacker, const FHitResult& Hit, const UGameplayAbility* SourceAbility)
+float UknightGameplayAbility_JanyeolCoreOverload::GetCoreHealthForRound() const
+{
+	if (CoreHealthByRound.IsEmpty())
+	{
+		return 0.f;
+	}
+	return FMath::Max(0.f, CoreHealthByRound[FMath::Clamp(Round - 1, 0, CoreHealthByRound.Num() - 1)]);
+}
+
+void UknightGameplayAbility_JanyeolCoreOverload::HandleBlockedHit(AActor* Attacker, const FHitResult& Hit, const UGameplayAbility* SourceAbility,
+	float EstimatedDamage)
 {
 	APawn* const Player = Cast<APawn>(Attacker);
 	if (!Boss.IsValid() || (Stage != EknightCoreOverloadStage::CoreExposed && Stage != EknightCoreOverloadStage::Down)
@@ -875,10 +889,18 @@ void UknightGameplayAbility_JanyeolCoreOverload::HandleBlockedHit(AActor* Attack
 	const FGameplayTag Part = Boss->ResolveHitPart(Hit);
 	const bool bOnCore = (CoreBreakParts.IsEmpty() || Part.MatchesAny(CoreBreakParts)) && Distance <= CoreHitRadius;
 	const bool bStrong = IsCoreBreakAttack(SourceAbility);
-	const bool bAccepted = bStrong && bOnCore;
-	UE_LOG(LogknightAI, Log, TEXT("Core overload round %d: blocked hit by %s on %s, %.0fcm from core (flat), strong %d -> %s"), Round,
-		*GetNameSafe(SourceAbility ? SourceAbility->GetClass() : nullptr), *Part.ToString(), Distance, bStrong ? 1 : 0,
-		bAccepted ? TEXT("core break") : TEXT("ignored"));
+	// 강한 공격이 아닌 핵 타격은 에너지 핵 체력을 깎는다(1~3회차 노심 노출 중, 핵 체력이 켜져 있을 때만).
+	bool bCoreDepleted = false;
+	if (bOnCore && !bStrong && Stage == EknightCoreOverloadStage::CoreExposed && CoreHealthMax > 0.f)
+	{
+		CoreHealth = FMath::Max(0.f, CoreHealth - FMath::Max(0.f, EstimatedDamage));
+		bCoreDepleted = CoreHealth <= 0.f;
+	}
+	const bool bAccepted = bOnCore && (bStrong || bCoreDepleted);
+	UE_LOG(LogknightAI, Log, TEXT("Core overload round %d: blocked hit by %s on %s, %.0fcm from core (flat), strong %d, damage %.1f, core health %.0f/%.0f -> %s"),
+		Round, *GetNameSafe(SourceAbility ? SourceAbility->GetClass() : nullptr), *Part.ToString(), Distance, bStrong ? 1 : 0,
+		EstimatedDamage, CoreHealth, CoreHealthMax,
+		bAccepted ? (bStrong ? TEXT("core break") : TEXT("core break (core health 0)")) : TEXT("ignored"));
 	// 먹히지 않은 공격: 맞은 자리에서 가드처럼 불꽃이 튀고 쇳소리가 난다(같은 공격의 여러 판정은 한 번만).
 	const auto PlayDeflect = [this, Player, Point]()
 	{
