@@ -27,6 +27,8 @@ class KNIGHT_API UknightGameplayAbility_MonsterMeleeAttack : public UknightGamep
 public:
 	virtual bool PredictGuardContact(const ACharacter& Defender) const override;
 	bool PredictGuardSwing(const ACharacter& Defender, float& SecondsToImpact) const;
+	/** 지금 재생 중인 몽타주에서 다음 판정 구간(Knight Melee Trace) 시작까지 남은 시간과, 그 구간들의 끝 소켓(주먹, 앞발 끝 등). */
+	virtual bool GetParryTell(FknightParryTellTarget& Out) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -52,6 +54,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
 	FknightMeleeHitParams HitParams;
 	virtual FknightMeleeHitParams* GetEditableHitParams() override { return &HitParams; }
+	virtual const UAnimMontage* GetRootMotionMontage() const override { return Montage; }
+	virtual float GetRootMotionFitTime() const override { return Montage ? FindFirstHitTime(*Montage, 0.f) : -1.f; }
 
 	/** 0보다 크면 타깃 쪽으로 최대 이만큼 돌진한다. 거리는 타깃까지 남은 거리에서 LungeReach를 뺀 만큼(돌진 시작 때 정한다). */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Lunge", meta=(ClampMin=0, Units="cm"))

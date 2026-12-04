@@ -74,6 +74,8 @@ class KNIGHT_API UknightGameplayAbility_MonsterAreaAttack : public UknightGamepl
 
 public:
 	virtual bool PredictGuardContact(const ACharacter& Defender) const override;
+	/** 다음 Impacts 판정(없으면 WindupTime)까지 남은 시간과 그 소켓. Impacts가 없으면 Warning.Socket, 그다음 AreaSocket을 쓴다. */
+	virtual bool GetParryTell(FknightParryTellTarget& Out) const override;
 	UknightGameplayAbility_MonsterAreaAttack(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 	bool SkipsGroundFireNotifies() const { return bCounterSweepApplied || BreathImpactGroundFX.IsValid(); }
 	bool GetSprayHeadAim(const USkeletalMeshComponent& Mesh, FName& Socket, EAxis::Type& Axis, float& WorldYaw, TOptional<float>& WorldPitch) const;
@@ -283,6 +285,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
 	FknightMeleeHitParams HitParams;
 	virtual FknightMeleeHitParams* GetEditableHitParams() override { return &HitParams; }
+	virtual const UAnimMontage* GetRootMotionMontage() const override { return Montage; }
+	virtual float GetRootMotionFitTime() const override;
 
 	/** 맞은 대상을 날려 보내는 수평 속도(몬스터 정면에서 대상 쪽 옆으로 약 63도). 0이면 날리지 않는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Knockback", meta=(ClampMin=0, Units="cm/s"))

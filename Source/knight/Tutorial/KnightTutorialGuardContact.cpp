@@ -52,7 +52,23 @@ namespace
 		return Planned * FMath::Clamp((Time - Start) / (End - Start), 0.f, 1.f);
 	}
 
-	bool BoneAt(const USkeletalMeshComponent& Mesh, const UAnimSequence& Sequence, const FAnimExtractContext& Context, FName Bone, FVector& Out)
+	// Root bone pose of the montage at a track position. Root motion clips report how far the body will have moved
+	// (the live mesh keeps the root locked at the reference pose while the capsule follows it).
+	FTransform RootMotionRootAt(const UAnimMontage& Montage, float Position)
+	{
+		const auto* Segment = Montage.SlotAnimTracks[0].AnimTrack.GetSegmentAtTime(Position);
+		const auto* Sequence = Segment ? Cast<UAnimSequence>(Segment->GetAnimReference()) : nullptr;
+		const USkeleton* Skeleton = Sequence ? Sequence->GetSkeleton() : nullptr;
+		if (!Skeleton) return FTransform::Identity;
+		if (!Sequence->bEnableRootMotion) return Skeleton->GetReferenceSkeleton().GetRefBonePose()[0];
+		FTransform Root;
+		Sequence->GetBoneTransform(Root, FSkeletonPoseBoneIndex(0), FAnimExtractContext(double(Segment->ConvertTrackPosToAnimPos(Position))), false);
+		return Root;
+	}
+
+	// RootNow: the montage root at the current position, so a root motion clip's travel from now on is counted.
+	bool BoneAt(const USkeletalMeshComponent& Mesh, const UAnimSequence& Sequence, const FAnimExtractContext& Context, FName Bone,
+		const FTransform& RootNow, FVector& Out)
 	{
 		const USkeleton* Skeleton = Sequence.GetSkeleton();
 		if (!Skeleton || !Mesh.GetSkeletalMeshAsset() || Mesh.GetSkeletalMeshAsset()->GetSkeleton() != Skeleton) return false;
@@ -67,7 +83,14 @@ namespace
 			Transform = Transform * Local;
 			Index = Ref.GetParentIndex(Index);
 		}
-		Out = Mesh.GetComponentTransform().TransformPosition((Transform * Ref.GetRefBonePose()[0]).GetLocation());
+		FTransform Root = Ref.GetRefBonePose()[0];
+		if (Sequence.bEnableRootMotion)
+		{
+			FTransform RootThen;
+			Sequence.GetBoneTransform(RootThen, FSkeletonPoseBoneIndex(0), Context, false);
+			Root = RootThen * RootNow.Inverse() * Root;
+		}
+		Out = Mesh.GetComponentTransform().TransformPosition((Transform * Root).GetLocation());
 		return true;
 	}
 }
@@ -95,6 +118,7 @@ bool UknightGameplayAbility_MonsterMeleeAttack::PredictGuardSwing(const ACharact
 
 	const FVector ToTarget = Defender.GetActorLocation() - Owner->GetActorLocation();
 	const FVector Planned = PlannedLunge(*Owner, ToTarget, LungeReach, LungeMaxDistance);
+	const FTransform RootNow = RootMotionRootAt(*Montage, Now);
 	for (const auto& Event : Montage->Notifies)
 	{
 		const auto* Window = Cast<UknightAnimNotifyState_MeleeTrace>(Event.NotifyStateClass);
@@ -113,7 +137,7 @@ bool UknightGameplayAbility_MonsterMeleeAttack::PredictGuardSwing(const ACharact
 			if (!Sequence) break;
 			const FAnimExtractContext Context(double(Segment->ConvertTrackPosToAnimPos(Position)));
 			FVector Base, Tip;
-			if (!BoneAt(*Mesh, *Sequence, Context, Trace.StartSocket, Base) || !BoneAt(*Mesh, *Sequence, Context, Trace.EndSocket, Tip)) break;
+			if (!BoneAt(*Mesh, *Sequence, Context, Trace.StartSocket, RootNow, Base) || !BoneAt(*Mesh, *Sequence, Context, Trace.EndSocket, RootNow, Tip)) break;
 			const float Seconds = UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, 0.f, Position, PlayRate);
 			const FVector Offset = LungeAt(Planned, LungeStartTime, LungeEndTime, Seconds);
 			for (int32 I = 0; I < Points; ++I)

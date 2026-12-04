@@ -29,11 +29,11 @@
 namespace
 {
 	constexpr float WalkRate = .78f;
-	// Planted ankles travel backwards at ~45 cm/s in the authored in-place cycle.
-	constexpr float StrideSpeed = 45.f;
+	// Planted toes travel backwards at ~82 cm/s in the in-place Cheolsan walk (AN_Cheolsan_046_Walk, scale 1).
+	constexpr float StrideSpeed = 82.f;
 	constexpr float CameraRise = .48f;
 	constexpr float FadeHalfDuration = .21f;
-	const FName LeftFoot(TEXT("ball_l")), RightFoot(TEXT("ball_r")), Head(TEXT("head"));
+	const FName LeftFoot(TEXT("Bip001-L-Toe0")), RightFoot(TEXT("Bip001-R-Toe0")), Head(TEXT("Bip001-Head"));
 
 	void Pose(USkeletalMeshComponent& Mesh, UAnimSequence* Clip, float Time, float Delta)
 	{
@@ -53,7 +53,7 @@ UKnightTutorialEntrance::UKnightTutorialEntrance()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 	PrimaryComponentTick.TickGroup = TG_PostPhysics;
-	static ConstructorHelpers::FObjectFinder<UAnimSequence> WalkClip(TEXT("/Game/Knight/Creatures/Minotaur/Animations/AN_Minotaur_WalkF"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> WalkClip(TEXT("/Game/Knight/Creatures/Cheolsan/Animations/AN_Cheolsan_046_Walk"));
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> RoarClip(TEXT("/Game/Knight/Creatures/Minotaur/Montages/AM_Minotaur_Roar"));
 	Walk = WalkClip.Object;
 	Roar = RoarClip.Object;

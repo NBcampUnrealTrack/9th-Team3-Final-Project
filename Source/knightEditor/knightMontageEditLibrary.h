@@ -115,4 +115,33 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|Editor")
 	static bool SetAnimNodePinDefault(UAnimBlueprint* AnimBlueprint, FName NodeName, FName PinName, const FString& Value, FString& OutOldValue);
+
+	/**
+	 * 몽타주 첫 슬롯을 Sequences[i]의 Starts[i]~Ends[i] 구간들로 다시 짠다(골격은 첫 시퀀스의 것으로 바꾼다). 몬스터 몸을 다른 골격으로
+	 * 바꾸면서 몽타주 이름(어빌리티·코드가 찾는 이름)과 노티파이 설정은 남길 때 쓴다. Sections[i]가 None이 아니면 그 구간 시작에 섹션을
+	 * 열고, None이면 앞 섹션이 이어진다. LoopSection은 자기 자신으로 이어진다. 노티파이 시간은 그대로이니 RetimeMontageNotifies로 옮긴다.
+	 * 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Montage")
+	static bool RebuildMontageClips(UAnimMontage* Montage, const TArray<UAnimSequenceBase*>& Sequences, const TArray<float>& Starts,
+		const TArray<float>& Ends, const TArray<FName>& Sections, FName LoopSection);
+
+	/**
+	 * 모든 노티파이의 시작·끝 시각을 OldTimes → NewTimes 꺾은선으로 옮긴다(키 사이는 비례, 바깥은 기울기 1, 몽타주 길이로 자른다).
+	 * 예: 옛 타격 0.37~0.50초를 새 애니의 1.10~1.30초로. 판정·잔상·소리·튜토리얼 멈춤 지점이 같은 동작 순간에 남는다.
+	 * 키가 없으면 시각은 그대로 두고 몽타주에 다시 잇기만 한다. 옮긴 개수를 돌려준다. 저장은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Montage")
+	static int32 RetimeMontageNotifies(UAnimMontage* Montage, const TArray<float>& OldTimes, const TArray<float>& NewTimes);
+
+	/** 몽타주에서 NotifyClass(또는 그 자식) 노티파이·노티파이 상태를 모두 지운다. 지운 개수를 돌려준다. 저장은 호출한 쪽. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Montage")
+	static int32 RemoveNotifiesOfClass(UAnimMontage* Montage, UClass* NotifyClass);
+
+	/**
+	 * Object의 이름(FName) 칸 중 값이 Names의 키인 것을 값으로 바꾼다. 구조체·배열 안까지 본다. 몽타주면 노티파이 객체들도 본다.
+	 * 골격을 바꿀 때 판정 소켓·조준 뼈·락온 소켓 같은 뼈 이름을 한꺼번에 옮기려고 만들었다. 바꾼 칸 수를 돌려준다. 저장·BP 컴파일은 호출한 쪽.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Editor")
+	static int32 RemapNameProperties(UObject* Object, const TMap<FName, FName>& Names);
 };

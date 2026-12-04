@@ -2164,6 +2164,56 @@ bool UknightMonsterRecipeLibrary::SetupPunishState(UStateTree* StateTree)
 	return bCompiled;
 }
 
+bool UknightMonsterRecipeLibrary::RetargetAnimBlueprint(UAnimBlueprint* AnimBlueprint, USkeletalMesh* Mesh, UBlendSpace* Locomotion,
+	const TArray<FName>& FootBones, FName PelvisBone)
+{
+	if (!AnimBlueprint || !Mesh || !Mesh->GetSkeleton() || !Locomotion || Locomotion->GetSkeleton() != Mesh->GetSkeleton())
+	{
+		UE_LOG(LogTemp, Error, TEXT("RetargetAnimBlueprint: %s needs a mesh and a locomotion blend space on the same skeleton."), *GetNameSafe(AnimBlueprint));
+		return false;
+	}
+	AnimBlueprint->Modify();
+	AnimBlueprint->TargetSkeleton = Mesh->GetSkeleton();
+	AnimBlueprint->SetPreviewMesh(Mesh);
+	bool bFoundBlendSpace = false;
+	bool bFoundLegs = FootBones.IsEmpty();
+	TArray<UEdGraph*> Graphs;
+	AnimBlueprint->GetAllGraphs(Graphs);
+	for (UEdGraph* const Graph : Graphs)
+	{
+		for (UEdGraphNode* const Node : Graph->Nodes)
+		{
+			if (UAnimGraphNode_BlendSpacePlayer* const BlendSpacePlayer = Cast<UAnimGraphNode_BlendSpacePlayer>(Node))
+			{
+				BlendSpacePlayer->Modify();
+				BlendSpacePlayer->SetAnimationAsset(Locomotion);
+				bFoundBlendSpace = true;
+			}
+			else if (Node && Node->GetClass()->GetFName() == TEXT("AnimGraphNode_knightLegPlacement") && !FootBones.IsEmpty())
+			{
+				if (FAnimNode_knightLegPlacement* const LegNode = knightRecipe::ValuePtr<FAnimNode_knightLegPlacement>(Node->GetClass(), Node, TEXT("Node"), nullptr))
+				{
+					Node->Modify();
+					// Keep each leg's tuning; only the bone names change with the skeleton.
+					LegNode->Legs.SetNum(FootBones.Num());
+					for (int32 Index = 0; Index < FootBones.Num(); ++Index)
+					{
+						LegNode->Legs[Index].FootBone.BoneName = FootBones[Index];
+					}
+					LegNode->PelvisBone.BoneName = PelvisBone;
+					bFoundLegs = true;
+				}
+			}
+		}
+	}
+	FKismetEditorUtilities::CompileBlueprint(AnimBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+	AnimBlueprint->MarkPackageDirty();
+	const bool bOk = bFoundBlendSpace && bFoundLegs && AnimBlueprint->Status != BS_Error;
+	UE_LOG(LogTemp, Display, TEXT("RetargetAnimBlueprint: %s blendspace=%d legs=%d compiled=%d"), *GetNameSafe(AnimBlueprint),
+		bFoundBlendSpace, bFoundLegs, AnimBlueprint->Status != BS_Error);
+	return bOk;
+}
+
 bool UknightMonsterRecipeLibrary::SetupLookAt(UAnimBlueprint* AnimBlueprint, const TArray<FName>& Bones, const TArray<float>& Weights,
 	float MaxYaw, float MaxPitch, bool bDisableWhenAirborne)
 {
@@ -2955,11 +3005,36 @@ bool UknightMonsterRecipeLibrary::SetSoundCueRepeatDelay(USoundCue* Cue, float D
 		return false;
 	}
 	Cue->Modify();
-	// 이미 Looping → Concatenator(Delay, 소리)로 감싸 둔 Cue면 Delay만 고친다.
-	if (const USoundNodeLooping* const Looping = Cast<USoundNodeLooping>(Cue->FirstNode))
+	// Delay는 기다린 뒤 자기 자식을 재생하는 노드다. 소리를 Delay의 자식으로 둬야 쉬는 시간이 생긴다.
+	// Concatenator(Delay, 소리)로 두면 Concatenator가 소리를 내지 않는 입력(자식 없는 Delay)을 바로 건너뛰어
+	// 소리가 쉬지 않고 이어 붙는다(철산 콧김이 0.9초마다 난 원인).
+	if (USoundNodeLooping* const Looping = Cast<USoundNodeLooping>(Cue->FirstNode))
 	{
-		const USoundNodeConcatenator* const Concat = Looping->ChildNodes.Num() > 0 ? Cast<USoundNodeConcatenator>(Looping->ChildNodes[0]) : nullptr;
-		USoundNodeDelay* const Delay = Concat && Concat->ChildNodes.Num() > 0 ? Cast<USoundNodeDelay>(Concat->ChildNodes[0]) : nullptr;
+		USoundNode* const Child = Looping->ChildNodes.Num() > 0 ? Looping->ChildNodes[0].Get() : nullptr;
+		USoundNodeDelay* Delay = Cast<USoundNodeDelay>(Child);
+		if (const USoundNodeConcatenator* const Concat = Cast<USoundNodeConcatenator>(Child))
+		{
+			// 예전 구조(Looping → Concatenator(Delay, 소리))는 Looping → Delay(소리)로 바꾼다.
+			Delay = Concat->ChildNodes.Num() > 1 ? Cast<USoundNodeDelay>(Concat->ChildNodes[0]) : nullptr;
+			USoundNode* const Body = Delay ? Concat->ChildNodes[1].Get() : nullptr;
+			if (!Body)
+			{
+				UE_LOG(LogTemp, Error, TEXT("SetSoundCueRepeatDelay %s: 이미 Looping인데 Delay 구조가 아닙니다."), *Cue->GetName());
+				return false;
+			}
+			if (Delay->ChildNodes.Num() == 0)
+			{
+				Delay->InsertChildNode(0);
+			}
+			Delay->ChildNodes[0] = Body;
+			Looping->ChildNodes[0] = Delay;
+			USoundNodeConcatenator* const OldConcat = const_cast<USoundNodeConcatenator*>(Concat);
+			Cue->AllNodes.Remove(OldConcat);
+			if (UEdGraphNode* const OldGraphNode = OldConcat->GetGraphNode())
+			{
+				Cue->GetGraph()->RemoveNode(OldGraphNode);
+			}
+		}
 		if (!Delay)
 		{
 			UE_LOG(LogTemp, Error, TEXT("SetSoundCueRepeatDelay %s: 이미 Looping인데 Delay 구조가 아닙니다."), *Cue->GetName());
@@ -2974,21 +3049,18 @@ bool UknightMonsterRecipeLibrary::SetSoundCueRepeatDelay(USoundCue* Cue, float D
 		USoundNodeDelay* const Delay = Cue->ConstructSoundNode<USoundNodeDelay>();
 		Delay->DelayMin = DelayMin;
 		Delay->DelayMax = DelayMax;
-		USoundNodeConcatenator* const Concat = Cue->ConstructSoundNode<USoundNodeConcatenator>();
-		// Concatenator는 기본 입력 2개를 가진다. 모자라면 채운다.
-		while (Concat->ChildNodes.Num() < 2)
+		if (Delay->ChildNodes.Num() == 0)
 		{
-			Concat->InsertChildNode(Concat->ChildNodes.Num());
+			Delay->InsertChildNode(0);
 		}
-		Concat->ChildNodes[0] = Delay;
-		Concat->ChildNodes[1] = Body;
+		Delay->ChildNodes[0] = Body;
 		USoundNodeLooping* const NewLooping = Cue->ConstructSoundNode<USoundNodeLooping>();
 		NewLooping->bLoopIndefinitely = true;
 		if (NewLooping->ChildNodes.Num() == 0)
 		{
 			NewLooping->InsertChildNode(0);
 		}
-		NewLooping->ChildNodes[0] = Concat;
+		NewLooping->ChildNodes[0] = Delay;
 		Cue->FirstNode = NewLooping;
 	}
 	Cue->LinkGraphNodesFromSoundNodes();

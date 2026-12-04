@@ -8,7 +8,9 @@
 
 class UAbilityTask_Repeat;
 class ACharacter;
+class UAnimMontage;
 struct FknightMeleeHitParams;
+struct FknightParryTellTarget;
 
 class UAbilitySystemComponent;
 
@@ -150,6 +152,21 @@ public:
 	virtual bool CountsAsAttack() const { return true; }
 
 	/**
+	 * 패링 예고(UknightParryTellSubsystem)에 쓸 다음 타격: 지금부터 남은 몬스터 시간과 달아오를 부위. 알릴 타격이 없으면 false.
+	 * 근접 공격은 몽타주의 판정 구간, 범위 공격은 Impacts로 정한다.
+	 */
+	virtual bool GetParryTell(FknightParryTellTarget& Out) const { return false; }
+
+	/** 지금 패링 예고를 띄워도 되는가: 패링할 수 있는 공격이고, 가드·패링 불가 경고(Warning)나 분노 중 패링 불가가 걸려 있지 않다. */
+	bool IsParryTellAllowed() const;
+
+	/**
+	 * 튜토리얼 분노 첫 공격으로 구르기를 가르치는 공격이면, DiveApproach 지점을 알린 뒤 맞을 때까지의 시간(초). 아니면 음수.
+	 * 튜토리얼은 이 시간 동안 구르기 안내를 띄운다(도약 내리꽂기, 돌진).
+	 */
+	virtual float GetRollLessonDuration() const { return -1.f; }
+
+	/**
 	 * 원거리 견제로 집계하는가. 기본은 Ability.Attack.Ranged이고 Ability.Attack.Approach가 아닌 공격이다.
 	 * 몬스터 정의의 MaxRangedAttackStreak만큼 잇달아 쓰면 다가갈 때까지 고르지 않는다.
 	 */
@@ -244,6 +261,34 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
 	bool bHoldPosition = false;
+
+	/**
+	 * 0보다 크면 첫 타격(GetRootMotionFitTime) 순간에 남은 루트 모션 이동을 타깃까지 남은 거리에 맞춰 줄인다: 남은 전진 거리가
+	 * (타깃 거리 - RootMotionReach)보다 길면 그 비율로 이동 배율(AnimRootMotionTranslationScale)을 낮춘다. 늘리지는 않는다.
+	 * 철산처럼 타격 뒤 회복 동작에서 수 미터를 걸어 나가는 애니가 타깃을 지나쳐 버리지 않게 한다. 타격 전 거리는 돌진(Lunge)이 좁힌다.
+	 * 어빌리티가 끝나면 1로 돌린다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Root Motion", meta=(ClampMin=0, Units="cm"))
+	float RootMotionReach = 0.f;
+
+	/**
+	 * 켜면 어빌리티 동안 몽타주의 애니 루트 모션을 쓰지 않는다(포즈는 제자리, 몸은 코드가 옮긴다). 엔진은 애니 루트 모션이 있으면
+	 * 루트 모션 힘(돌진·도약 궤적)을 무시하므로, 몸을 코드로 옮기는 공격이 루트 모션 애니(철산)를 쓸 때 켠다.
+	 * 근접 공격의 Lunge·Recoil은 이 값과 상관없이 힘이 걸린 동안만 애니 루트 모션을 끈다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Root Motion")
+	bool bIgnoreAnimRootMotion = false;
+
+	/** 애니 루트 모션을 끈다(겹쳐 불러도 되고 Pop과 짝을 맞춘다). EndAbility가 남은 것을 되돌린다. */
+	void PushIgnoreAnimRootMotion();
+	UFUNCTION()
+	void PopIgnoreAnimRootMotion();
+
+	/** RootMotionReach가 쓰는 몽타주(하위 클래스의 공격 몽타주). 없으면 nullptr. */
+	virtual const UAnimMontage* GetRootMotionMontage() const { return nullptr; }
+	/** RootMotionReach가 거리를 맞추는 몽타주 시각(첫 타격). 0 이하면 발동하자마자 몽타주 전체 이동을 맞춘다. */
+	/** 남은 루트모션을 맞출 몽타주 위치(첫 타격). 음수면 맞추지 않는다. */
+	virtual float GetRootMotionFitTime() const { return -1.f; }
 
 	/**
 	 * 정면 공격(옆·뒤 전용이 아니고 둘레 전체를 덮지 않는 공격)이 발동할 때 타깃이 AutoFaceMinAngle 이상 벗어나 있으면
@@ -343,6 +388,13 @@ private:
 
 	TWeakObjectPtr<UAbilityTask_Repeat> StartTurnTask;
 	bool bHoldTagApplied = false;
+	bool bRootMotionScaled = false;
+	int32 IgnoreAnimRootMotionCount = 0;
+	uint8 SavedRootMotionMode = 0;
+	void FitRootMotionToTarget();
+	void FitRootMotionAfter(float FromTime);
+	UFUNCTION()
+	void HandleRootMotionFitTime();
 	double LastActivationTime = -1.e9;
 	int32 ActiveWarningId = 0;
 

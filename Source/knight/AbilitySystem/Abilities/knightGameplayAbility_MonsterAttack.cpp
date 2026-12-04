@@ -3,8 +3,14 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Abilities/Tasks/AbilityTask_Repeat.h"
+#include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AIController.h"
+#include "Animation/AnimInstance.h"
+#include "Animation/knightAnimNotifyState_PlayRate.h"
+#include "Animation/AnimMontage.h"
+#include "Combat/knightParryTellSubsystem.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/World.h"
 #include "Components/CapsuleComponent.h"
@@ -307,6 +313,11 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 	{
 		BeginHoldPosition();
 	}
+	if (bIgnoreAnimRootMotion)
+	{
+		PushIgnoreAnimRootMotion();
+	}
+	FitRootMotionToTarget();
 
 	float UnusedYawOffset = 0.f;
 	if (WillTurnAtStart(UnusedYawOffset))
@@ -317,6 +328,81 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 		StartTurnTask = TurnTask;
 		TurnTask->ReadyForActivation();
 	}
+}
+
+void UknightGameplayAbility_MonsterAttack::PushIgnoreAnimRootMotion()
+{
+	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	UAnimInstance* const AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	if (!AnimInstance)
+	{
+		return;
+	}
+	if (IgnoreAnimRootMotionCount++ == 0)
+	{
+		SavedRootMotionMode = static_cast<uint8>(AnimInstance->RootMotionMode.GetValue());
+		AnimInstance->SetRootMotionMode(ERootMotionMode::IgnoreRootMotion);
+	}
+}
+
+void UknightGameplayAbility_MonsterAttack::PopIgnoreAnimRootMotion()
+{
+	if (IgnoreAnimRootMotionCount <= 0 || --IgnoreAnimRootMotionCount > 0)
+	{
+		return;
+	}
+	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	if (UAnimInstance* const AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr)
+	{
+		AnimInstance->SetRootMotionMode(static_cast<ERootMotionMode::Type>(SavedRootMotionMode));
+	}
+}
+
+void UknightGameplayAbility_MonsterAttack::FitRootMotionToTarget()
+{
+	const UAnimMontage* const AttackMontage = RootMotionReach > 0.f ? GetRootMotionMontage() : nullptr;
+	if (!AttackMontage)
+	{
+		return;
+	}
+	const float FitTime = FMath::Clamp(GetRootMotionFitTime(), 0.f, AttackMontage->GetPlayLength());
+	if (FitTime <= 0.f)
+	{
+		FitRootMotionAfter(0.f);
+		return;
+	}
+	// FitTime은 몽타주 위치다. Knight Play Rate 구간(준비 감속 등)을 반영한 실제 초만큼 기다린다.
+	UAbilityTask_WaitDelay* const Wait = UAbilityTask_WaitDelay::WaitDelay(this, UknightAnimNotifyState_PlayRate::GetPlaySeconds(*AttackMontage, 0.f, FitTime));
+	Wait->OnFinish.AddDynamic(this, &ThisClass::HandleRootMotionFitTime);
+	Wait->ReadyForActivation();
+}
+
+void UknightGameplayAbility_MonsterAttack::HandleRootMotionFitTime()
+{
+	FitRootMotionAfter(FMath::Max(GetRootMotionFitTime(), 0.f));
+}
+
+void UknightGameplayAbility_MonsterAttack::FitRootMotionAfter(float FromTime)
+{
+	const UAnimMontage* const AttackMontage = GetRootMotionMontage();
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
+	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	if (!AttackMontage || !Target || !Monster->GetMesh())
+	{
+		return;
+	}
+	const FAnimExtractContext Context;
+	const float Natural = AttackMontage->ExtractRootMotionFromTrackRange(FromTime, AttackMontage->GetPlayLength(), Context).GetTranslation().Size2D()
+		* Monster->GetMesh()->GetComponentScale().X;
+	const float Wanted = FMath::Max(static_cast<float>(FVector::Dist2D(Target->GetActorLocation(), Monster->GetActorLocation())) - RootMotionReach, 0.f);
+	if (Natural > Wanted && Natural > KINDA_SMALL_NUMBER)
+	{
+		Monster->SetAnimRootMotionTranslationScale(Wanted / Natural);
+		bRootMotionScaled = true;
+	}
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s root motion after %.2f s is %.0f cm, room %.0f cm, scale %.2f."), *GetNameSafe(Monster), *GetName(),
+		FromTime, Natural, Wanted, Monster->GetAnimRootMotionTranslationScale());
 }
 
 bool UknightGameplayAbility_MonsterAttack::WillTurnAtStart(float& OutYawOffset) const
@@ -380,6 +466,10 @@ void UknightGameplayAbility_MonsterAttack::EndAbility(const FGameplayAbilitySpec
 {
 	FinishFollowupDamage();
 	StopAttackWarning();
+	if (UknightParryTellSubsystem* const Tells = GetWorld() ? GetWorld()->GetSubsystem<UknightParryTellSubsystem>() : nullptr)
+	{
+		Tells->Stop(*this);
+	}
 	if (bWasCancelled && IsEndAbilityValid(Handle, ActorInfo))
 	{
 		// 공격이 왜 끊겼는지 추적할 수 있게, 얼마나 진행됐고 그 순간 무엇이 켜져 있었는지 남긴다.
@@ -400,6 +490,19 @@ void UknightGameplayAbility_MonsterAttack::EndAbility(const FGameplayAbilitySpec
 			*GetNameSafe(GetAvatarActorFromActorInfo()), *GetName(), World ? World->GetTimeSeconds() - LastActivationTime : 0.0,
 			ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting) ? 1 : 0,
 			ActiveNames.IsEmpty() ? TEXT("none") : *ActiveNames);
+	}
+	if (IgnoreAnimRootMotionCount > 0)
+	{
+		IgnoreAnimRootMotionCount = 1;
+		PopIgnoreAnimRootMotion();
+	}
+	if (bRootMotionScaled)
+	{
+		bRootMotionScaled = false;
+		if (ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
+		{
+			Character->SetAnimRootMotionTranslationScale(1.f);
+		}
 	}
 	if (bHoldTagApplied)
 	{
@@ -451,6 +554,25 @@ void UknightGameplayAbility_MonsterAttack::StartAttackWarning(float TimeToHit)
 		Settings.bEnabled = true;
 		ActiveWarningId = Warnings->Start(Character->GetMesh(), Settings, TimeToHit);
 	}
+	// 패링할 수 있는 타격 직전에 공격 부위를 달아오르게 한다. 다음 타격과 부위는 공격이 끝날 때까지 매 프레임 GetParryTell로 다시 읽는다.
+	if (CountsAsAttack())
+	{
+		if (UknightParryTellSubsystem* const Tells = GetWorld() ? GetWorld()->GetSubsystem<UknightParryTellSubsystem>() : nullptr)
+		{
+			Tells->Start(*this);
+		}
+	}
+}
+
+bool UknightGameplayAbility_MonsterAttack::IsParryTellAllowed() const
+{
+	if ((Warning.bEnabled && !Warning.bParryable) || bEnragedUnparryableActive)
+	{
+		return false;
+	}
+	// GetEditableHitParams는 값을 바꾸려는 하위 클래스용이라 const가 아니다. 여기서는 읽기만 한다.
+	const FknightMeleeHitParams* const Params = const_cast<UknightGameplayAbility_MonsterAttack*>(this)->GetEditableHitParams();
+	return Params && Params->bCanBeParried;
 }
 
 bool UknightGameplayAbility_MonsterAttack::IsBlockedByRock(const AActor& Target) const

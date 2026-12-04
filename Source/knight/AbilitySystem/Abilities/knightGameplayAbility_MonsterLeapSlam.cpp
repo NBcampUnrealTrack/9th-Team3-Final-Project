@@ -1,5 +1,6 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterLeapSlam.h"
 
+#include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
 #include "Abilities/Tasks/AbilityTask_Repeat.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Animation/AnimInstance.h"
@@ -9,6 +10,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/RootMotionSource.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "Tutorial/KnightTutorialGameMode.h"
@@ -30,7 +32,7 @@ void UknightGameplayAbility_MonsterLeapSlam::ActivateAbility(const FGameplayAbil
 		return;
 	}
 	UAbilityTask_WaitDelay* const Crouch = UAbilityTask_WaitDelay::WaitDelay(this, CrouchSeconds);
-	Crouch->OnFinish.AddDynamic(this, &ThisClass::StartRise);
+	Crouch->OnFinish.AddDynamic(this, &ThisClass::FinishCrouch);
 	Crouch->ReadyForActivation();
 }
 
@@ -49,13 +51,13 @@ float UknightGameplayAbility_MonsterLeapSlam::GetWarningTimeToHit() const
 			LandToHit = UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, LandStart, FirstHit, PlayRate);
 		}
 	}
-	return CrouchSeconds + RiseTime + HangTime + DiveTime + LandToHit;
+	return CrouchSeconds + (DashSection.IsNone() ? 0.f : DashTime) + RiseTime + HangTime + DiveTime + LandToHit;
 }
 
 void UknightGameplayAbility_MonsterLeapSlam::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
-	if (Phase != EPhase::Crouch && Phase != EPhase::Landed)
+	if (Phase == EPhase::Rise || Phase == EPhase::Hang || Phase == EPhase::Dive)
 	{
 		// 공중에서 끊기면(사망 등) 그 자리에서 떨어지게 걷기 모드로 돌린다.
 		if (const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
@@ -67,8 +69,60 @@ void UknightGameplayAbility_MonsterLeapSlam::EndAbility(const FGameplayAbilitySp
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
+void UknightGameplayAbility_MonsterLeapSlam::FinishCrouch()
+{
+	if (DashSection.IsNone())
+	{
+		StartRise();
+		return;
+	}
+	StartDash();
+}
+
+void UknightGameplayAbility_MonsterLeapSlam::StartDash()
+{
+	ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Character);
+	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
+	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	if (!Character)
+	{
+		return;
+	}
+	FVector ToTarget = Target ? Target->GetActorLocation() - Character->GetActorLocation() : Character->GetActorForwardVector() * 600.f;
+	ToTarget.Z = 0.f;
+	const FVector Direction = ToTarget.GetSafeNormal();
+	const float Travel = FMath::Max(static_cast<float>(ToTarget.Size()) - LandShortOfTarget, 0.f);
+	const float Distance = FMath::Min(Travel * DashShare, MaxDashDistance);
+	if (!Direction.IsNearlyZero())
+	{
+		Character->SetActorRotation(Direction.Rotation());
+	}
+	Phase = EPhase::Dash;
+	JumpToSection(DashSection);
+	UE_LOG(LogknightAI, Log, TEXT("%s: %s dash %.0f cm of %.0f before the leap."), *Character->GetName(), *GetName(), Distance, Travel);
+	if (Distance < 1.f)
+	{
+		// 이미 가까우면 달리기 몸짓만 하고 뛰어오른다(도약 타이밍은 그대로).
+		UAbilityTask_WaitDelay* const Wait = UAbilityTask_WaitDelay::WaitDelay(this, DashTime);
+		Wait->OnFinish.AddDynamic(this, &ThisClass::StartRise);
+		Wait->ReadyForActivation();
+		return;
+	}
+	// 애니 루트 모션은 이 어빌리티가 끈다(bIgnoreAnimRootMotion). 돌진 거리는 타깃 거리에 맞춘 힘으로 간다.
+	UAbilityTask_ApplyRootMotionConstantForce* const Dash = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
+		this, TEXT("LeapDash"), Direction, Distance / DashTime, DashTime, false, nullptr,
+		ERootMotionFinishVelocityMode::ClampVelocity, FVector::ZeroVector, 0.f, false);
+	Dash->OnFinish.AddDynamic(this, &ThisClass::StartRise);
+	Dash->ReadyForActivation();
+}
+
 void UknightGameplayAbility_MonsterLeapSlam::StartRise()
 {
+	if (Phase != EPhase::Crouch && Phase != EPhase::Dash)
+	{
+		return;
+	}
 	ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Character);
 	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
@@ -79,7 +133,10 @@ void UknightGameplayAbility_MonsterLeapSlam::StartRise()
 	}
 	const FVector Forward = Target ? (Target->GetActorLocation() - Character->GetActorLocation()).GetSafeNormal2D() : Character->GetActorForwardVector();
 	StartLocation = Character->GetActorLocation();
-	ApexLocation = StartLocation + Forward * ApexForward + FVector(0.f, 0.f, ApexHeight);
+	// 꼭대기가 타깃을 지나치지 않게 남은 거리의 40%까지만 나간다(나머지는 내리꽂기).
+	const float Room = Target ? FMath::Max(static_cast<float>(FVector::Dist2D(Target->GetActorLocation(), StartLocation)) - LandShortOfTarget, 0.f) : ApexForward;
+	const float ApexAdvance = FMath::Min(ApexForward, Room * .4f);
+	ApexLocation = StartLocation + Forward * ApexAdvance + FVector(0.f, 0.f, ApexHeight);
 	UCharacterMovementComponent* const Movement = Character->GetCharacterMovement();
 	Movement->StopMovementImmediately();
 	Movement->SetMovementMode(MOVE_Flying);

@@ -6,11 +6,19 @@
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Components/MaterialBillboardComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "GameFramework/RootMotionSource.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterTargetingComponent.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
 #include "System/knightGameplayTags.h"
+#include "Tutorial/knightTutorialMonsterComponent.h"
 #include "knight.h"
 
 namespace knightChargeRam
@@ -51,6 +59,8 @@ void UknightGameplayAbility_MonsterChargeRam::EndAbility(const FGameplayAbilityS
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
 	SetHeadDown(false);
+	SetHornLevel(0.f);
+	StopDashEffect();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
@@ -59,7 +69,11 @@ void UknightGameplayAbility_MonsterChargeRam::UpdatePaw(int32 ActionNumber)
 	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
 	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
 	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
-	if (!Target || bDashing)
+	if (bDashing || bFinished)
+	{
+		return;
+	}
+	if (!Target)
 	{
 		return;
 	}
@@ -96,6 +110,60 @@ void UknightGameplayAbility_MonsterChargeRam::StartDash()
 	DashTimer = UAbilityTask_WaitDelay::WaitDelay(this, Duration);
 	DashTimer->OnFinish.AddDynamic(this, &ThisClass::StartBrake);
 	DashTimer->ReadyForActivation();
+
+	// 판정이 켜지는 순간 뿔이 한 번 번쩍이고 HornFlashTime 동안 꺼진다.
+	HornFlashElapsed = 0.f;
+	SetHornLevel(1.f);
+	UAbilityTask_Repeat* const Flash = UAbilityTask_Repeat::RepeatAction(this, knightChargeRam::AimInterval,
+		FMath::CeilToInt(HornFlashTime / knightChargeRam::AimInterval) + 1);
+	Flash->OnPerformAction.AddDynamic(this, &ThisClass::UpdateHornFlash);
+	Flash->ReadyForActivation();
+	if (DashEffect)
+	{
+		USkeletalMeshComponent* const Mesh = Monster->GetMesh();
+		UNiagaraComponent* const Effect = UNiagaraFunctionLibrary::SpawnSystemAttached(DashEffect, Mesh, DashEffectSocket, FVector::ZeroVector,
+			FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, false);
+		if (Effect)
+		{
+			// 몸 스케일(철산 2.2배)을 받지 않고, 돌진 방향을 보게 둔다.
+			Effect->SetUsingAbsoluteScale(true);
+			Effect->SetUsingAbsoluteRotation(true);
+			Effect->SetWorldScale3D(FVector(DashEffectScale));
+			Effect->SetWorldRotation(ChargeDirection.Rotation());
+			Effect->SetWorldLocation(Mesh->GetSocketLocation(DashEffectSocket) + ChargeDirection.Rotation().RotateVector(DashEffectOffset));
+			Effect->SetUsingAbsoluteLocation(false);
+			DashEffectComponent = Effect;
+		}
+	}
+
+	if (DashShellMesh && DashShellMaterial)
+	{
+		USkeletalMeshComponent* const Mesh = Monster->GetMesh();
+		UStaticMeshComponent* const Shell = NewObject<UStaticMeshComponent>(Monster, NAME_None, RF_Transient);
+		Shell->SetStaticMesh(DashShellMesh);
+		UMaterialInstanceDynamic* const Material = UMaterialInstanceDynamic::Create(DashShellMaterial, Shell);
+		Material->SetScalarParameterValue(TEXT("Intensity"), DashShellIntensity);
+		Shell->SetMaterial(0, Material);
+		Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Shell->SetCastShadow(false);
+		Shell->SetupAttachment(Mesh, DashEffectSocket);
+		// 몸 스케일·흔들림을 받지 않고 돌진 방향으로 길게 놓는다.
+		Shell->SetUsingAbsoluteRotation(true);
+		Shell->SetUsingAbsoluteScale(true);
+		Shell->RegisterComponent();
+		Shell->SetWorldRotation(ChargeDirection.Rotation());
+		Shell->SetWorldScale3D(DashShellScale);
+		DashShellComponent = Shell;
+	}
+
+	if (bRollLesson && Target)
+	{
+		// 타깃에 닿기 RollLessonLead초 전에 튜토리얼에 알린다(구르기 안내).
+		const float ToContact = FMath::Max(0.f, static_cast<float>(ToTarget.Size2D()) - RollLessonContactDistance) / DashSpeed;
+		UAbilityTask_WaitDelay* const Lesson = UAbilityTask_WaitDelay::WaitDelay(this, FMath::Max(ToContact - RollLessonLead, 0.f));
+		Lesson->OnFinish.AddDynamic(this, &ThisClass::NotifyRollLesson);
+		Lesson->ReadyForActivation();
+	}
 	UE_LOG(LogknightAI, Log, TEXT("%s: %s dash %.0f cm over %.2f s."), *Monster->GetName(), *GetName(), Distance, Duration);
 }
 
@@ -118,6 +186,8 @@ void UknightGameplayAbility_MonsterChargeRam::HandleContact(FGameplayEventData P
 		DashTimer = nullptr;
 	}
 	JumpToSection(ImpactSection, 1.f);
+	SetHornLevel(0.f);
+	StopDashEffect();
 	if (ImpactPushDistance > 0.f)
 	{
 		ApplyForce(TEXT("ChargeImpact"), ImpactPushDistance, 0.15f);
@@ -136,6 +206,8 @@ void UknightGameplayAbility_MonsterChargeRam::StartBrake()
 	DashForce = nullptr;
 	DashTimer = nullptr;
 	SetHeadDown(false);
+	SetHornLevel(0.f);
+	StopDashEffect();
 	JumpToSection(BrakeSection, 1.f);
 	if (BrakeDistance > 0.f)
 	{
@@ -180,4 +252,112 @@ void UknightGameplayAbility_MonsterChargeRam::SetHeadDown(bool bDown) const
 	{
 		Monster->ClearHeadAimYaw();
 	}
+}
+
+void UknightGameplayAbility_MonsterChargeRam::NotifyRollLesson()
+{
+	if (!bDashing || bFinished)
+	{
+		return;
+	}
+	const AActor* const Avatar = GetAvatarActorFromActorInfo();
+	if (UknightTutorialMonsterComponent* const Trainer = Avatar ? Avatar->FindComponentByClass<UknightTutorialMonsterComponent>() : nullptr)
+	{
+		Trainer->NotifyPausePoint(UknightTutorialMonsterComponent::DiveApproach);
+	}
+}
+
+void UknightGameplayAbility_MonsterChargeRam::UpdateHornFlash(int32 ActionNumber)
+{
+	if (HornParts.IsEmpty())
+	{
+		return;
+	}
+	const AActor* const Avatar = GetAvatarActorFromActorInfo();
+	HornFlashElapsed += knightChargeRam::AimInterval * FMath::Max(Avatar ? Avatar->CustomTimeDilation : 1.f, 0.f);
+	const float Alpha = 1.f - FMath::Clamp(HornFlashElapsed / FMath::Max(HornFlashTime, 0.01f), 0.f, 1.f);
+	SetHornLevel(Alpha * Alpha);
+}
+
+void UknightGameplayAbility_MonsterChargeRam::SetHornLevel(float Level)
+{
+	ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
+	if (Level <= 0.f || !Mesh)
+	{
+		for (const FHornPart& Part : HornParts)
+		{
+			if (UPointLightComponent* const Light = Part.Light.Get())
+			{
+				Light->DestroyComponent();
+			}
+			if (UMaterialBillboardComponent* const Glow = Part.Glow.Get())
+			{
+				Glow->DestroyComponent();
+			}
+		}
+		HornParts.Reset();
+		return;
+	}
+	if (HornParts.IsEmpty())
+	{
+		for (const FName Socket : HornSockets)
+		{
+			if (!Mesh->DoesSocketExist(Socket))
+			{
+				continue;
+			}
+			FHornPart& Part = HornParts.AddDefaulted_GetRef();
+			UPointLightComponent* const Light = NewObject<UPointLightComponent>(Character, NAME_None, RF_Transient);
+			Light->SetMobility(EComponentMobility::Movable);
+			Light->SetCastShadows(false);
+			Light->SetIntensityUnits(ELightUnits::Candelas);
+			Light->SetLightColor(HornColor);
+			Light->SetAttenuationRadius(HornLightRadius);
+			Light->SetupAttachment(Mesh, Socket);
+			Light->SetUsingAbsoluteScale(true);
+			Light->RegisterComponent();
+			Part.Light = Light;
+			if (HornGlowMaterial)
+			{
+				UMaterialBillboardComponent* const Glow = NewObject<UMaterialBillboardComponent>(Character, NAME_None, RF_Transient);
+				UMaterialInstanceDynamic* const Material = UMaterialInstanceDynamic::Create(HornGlowMaterial, Glow);
+				Material->SetVectorParameterValue(TEXT("Color"), HornColor);
+				Material->SetScalarParameterValue(TEXT("Push"), HornGlowSize * 0.5f);
+				Glow->AddElement(Material, nullptr, false, HornGlowSize, HornGlowSize, nullptr);
+				Glow->SetupAttachment(Mesh, Socket);
+				Glow->SetUsingAbsoluteScale(true);
+				Glow->SetCastShadow(false);
+				Glow->RegisterComponent();
+				Part.Glow = Glow;
+				Part.Material = Material;
+			}
+		}
+	}
+	for (const FHornPart& Part : HornParts)
+	{
+		if (UPointLightComponent* const Light = Part.Light.Get())
+		{
+			Light->SetIntensity(HornLightIntensity * Level);
+		}
+		if (UMaterialInstanceDynamic* const Material = Part.Material.Get())
+		{
+			Material->SetScalarParameterValue(TEXT("Intensity"), HornGlowIntensity * Level);
+		}
+	}
+}
+
+void UknightGameplayAbility_MonsterChargeRam::StopDashEffect()
+{
+	if (UNiagaraComponent* const Effect = DashEffectComponent.Get())
+	{
+		Effect->Deactivate();
+		Effect->SetAutoDestroy(true);
+	}
+	DashEffectComponent.Reset();
+	if (UStaticMeshComponent* const Shell = DashShellComponent.Get())
+	{
+		Shell->DestroyComponent();
+	}
+	DashShellComponent.Reset();
 }
