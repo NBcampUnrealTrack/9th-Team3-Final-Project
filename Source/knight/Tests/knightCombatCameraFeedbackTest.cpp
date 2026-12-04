@@ -150,6 +150,51 @@ bool FKnightCombatCameraFeedbackTest::RunTest(const FString& Parameters)
 		TestNotNull(TEXT("Parry triggers status edge accent"), StatusEdge);
 	}
 
+	// 2-b) 가드 브레이크(Event.GuardBroken) 반응이 코드 하한 없이 DA_CameraImpact의 GuardBroken 값을 그대로 따르는지 검증.
+	StepCamera(15);
+	{
+		FGameplayEventData GuardBreakPayload;
+		GuardBreakPayload.EventTag = knightGameplayTags::Event_GuardBroken.GetTag();
+		GuardBreakPayload.Instigator = Attacker;
+		GuardBreakPayload.Target = Knight;
+		GuardBreakPayload.EventMagnitude = 1.f;
+		ASC->HandleGameplayEvent(GuardBreakPayload.EventTag, &GuardBreakPayload);
+		StepCamera(1);
+		const UknightCameraModifier_Impact* const BreakImpact = Cast<UknightCameraModifier_Impact>(
+			CamMgr->FindCameraModifierByClass(UknightCameraModifier_Impact::StaticClass()));
+		const UknightCameraImpactSettings* const ImpactSettings = LoadObject<UknightCameraImpactSettings>(nullptr,
+			TEXT("/Game/Knight/Camera/DA_CameraImpact.DA_CameraImpact"));
+		if (TestNotNull(TEXT("GuardBroken activates impact modifier"), BreakImpact)
+			&& TestNotNull(TEXT("DA_CameraImpact loaded for GuardBroken"), ImpactSettings))
+		{
+			const float ExpectedFOV = ImpactSettings->GuardBroken.FOVPunch;
+			TestTrue(TEXT("GuardBroken FOV punch follows DA_CameraImpact without hardcoded floor"),
+				ExpectedFOV > 0.f && FMath::IsNearlyEqual(BreakImpact->GetFOVDelta(), ExpectedFOV, 0.25f));
+		}
+		if (ImpactSettings)
+		{
+			const TArray<FPostProcessSettings>* PPList = nullptr;
+			const TArray<float>* PPWeights = nullptr;
+			CamMgr->GetCachedPostProcessBlends(PPList, PPWeights);
+			float MaxFringe = 0.f;
+			float MaxVignette = 0.f;
+			if (PPList && PPWeights)
+			{
+				for (int32 Index = 0; Index < PPList->Num() && Index < PPWeights->Num(); ++Index)
+				{
+					if ((*PPWeights)[Index] <= 0.f) continue;
+					const FPostProcessSettings& PP = (*PPList)[Index];
+					if (PP.bOverride_SceneFringeIntensity) MaxFringe = FMath::Max(MaxFringe, PP.SceneFringeIntensity);
+					if (PP.bOverride_VignetteIntensity) MaxVignette = FMath::Max(MaxVignette, PP.VignetteIntensity);
+				}
+			}
+			TestTrue(TEXT("GuardBroken chromatic aberration matches DA_CameraImpact without floor override"),
+				FMath::IsNearlyEqual(MaxFringe, ImpactSettings->GuardBroken.ChromaticAberration, 0.1f));
+			TestTrue(TEXT("GuardBroken vignette matches DA_CameraImpact without floor override"),
+				FMath::IsNearlyEqual(MaxVignette, ImpactSettings->GuardBroken.Vignette, 0.05f));
+		}
+	}
+
 	// 3) 다운 피격(Event.KnockedDown) 광각 충격 펀치 검증.
 	StepCamera(15);
 	FGameplayEventData KnockdownPayload;
