@@ -160,6 +160,12 @@ public:
 	inline static const FName GuardSwing = TEXT("GuardSwing");
 	inline static const FName GuardWindup = TEXT("GuardWindup");
 	inline static const FName BeforeAreaImpact = TEXT("BeforeAreaImpact");
+	/** 구르기를 가르칠 돌진이 출발 순간 타깃과 너무 가까워 스스로 취소했다(튜토리얼이 뒤로 뛴 뒤 다시 시킨다). */
+	inline static const FName ChargeTooClose = TEXT("ChargeTooClose");
+
+	/** 구르기를 가르칠 돌진이 이 거리(cm)보다 가까우면 출발하지 않고 취소한다. 0이면 끈다. 튜토리얼 진행이 정한다. */
+	void SetChargeLessonMinRange(float Range) { ChargeLessonMinRange = Range; }
+	float GetChargeLessonMinRange() const { return ChargeLessonMinRange; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -232,4 +238,5 @@ private:
 	bool bLastStand = false;
 	bool bLastStandConfigured = false;
 	bool bExhaustedForFinish = false;
+	float ChargeLessonMinRange = 0.f;
 };

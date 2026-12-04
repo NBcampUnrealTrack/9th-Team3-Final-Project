@@ -62,6 +62,7 @@ private:
 	UFUNCTION() void HandlePracticeAttack(TSubclassOf<UGameplayAbility> AttackClass);
 	void SetHint(EKnightCombatHint Hint, float SecondsToImpact = 0.f);
 	void UpdateFirstRageLeap(APawn& Player);
+	struct FGameplayAbilitySpec* FindBackHop() const;
 	void TickHint(float RealDelta);
 	bool RetainGuidePause() const { return false; }
 	void ReleaseGuidePause();
@@ -107,6 +108,10 @@ private:
 	double CheckLeapApproachAt = 0.;
 	FVector LastLeapApproachLocation = FVector::ZeroVector;
 	int32 LeapApproachAttempt = 0;
+	/** 분노 첫 돌진 전에 뒤로 뛴 횟수. 한 번 약 1.5초라 두 번이면 3초다. */
+	int32 BackHops = 0;
+	static constexpr int32 MaxBackHops = 2;
+	bool bSkipRollLesson = false;
 	bool bTeachingLeap = false;
 	bool bRollGuideShown = false;
 	float HintAge = 0.f;

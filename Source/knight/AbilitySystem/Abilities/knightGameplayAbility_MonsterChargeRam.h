@@ -35,6 +35,8 @@ class KNIGHT_API UknightGameplayAbility_MonsterChargeRam : public UknightGamepla
 public:
 	virtual bool PredictGuardContact(const ACharacter& Defender) const override;
 	virtual float GetRollLessonDuration() const override { return bRollLesson ? RollLessonLead : -1.f; }
+	/** 돌진을 시작할 때 잰 거리로 예측한 부딪힘까지 남은 시간. 가까이서 돌진하면 RollLessonLead보다 짧다. */
+	virtual float GetRollLessonSecondsToImpact() const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -153,7 +155,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Charge|Tutorial")
 	bool bRollLesson = false;
 
-	/** 돌진이 타깃에 닿기 몇 초 전에 구르기 안내를 띄울지. */
+	/** 돌진이 타깃에 닿기 몇 초 전에 구르기 안내를 띄울지. 가까워서 달리는 시간이 이보다 짧으면 돌진 시작에 남은 시간으로 띄운다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Charge|Tutorial", meta=(EditCondition="bRollLesson", ClampMin=0.1, Units="s"))
 	float RollLessonLead = 0.6f;
 
@@ -202,6 +204,8 @@ private:
 	FVector ChargeDirection = FVector::ForwardVector;
 	bool bDashing = false;
 	bool bFinished = false;
+	bool bRollLessonSent = false;
+	double RollLessonImpactAt = 0.;
 
 	UPROPERTY()
 	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> DashForce;

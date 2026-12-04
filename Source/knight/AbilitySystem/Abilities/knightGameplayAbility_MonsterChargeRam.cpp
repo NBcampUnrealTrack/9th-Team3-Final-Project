@@ -31,6 +31,8 @@ void UknightGameplayAbility_MonsterChargeRam::ActivateAbility(const FGameplayAbi
 {
 	bDashing = false;
 	bFinished = false;
+	bRollLessonSent = false;
+	RollLessonImpactAt = 0.;
 	DashForce = nullptr;
 	DashTimer = nullptr;
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
@@ -95,6 +97,19 @@ void UknightGameplayAbility_MonsterChargeRam::StartDash()
 	}
 	// 출발할 때 한 번만 방향을 정한다. 달리는 중에 꺾으면 옆으로 피해도 따라와서 피할 타이밍이 사라진다.
 	const FVector ToTarget = Target ? Target->GetActorLocation() - Monster->GetActorLocation() : Monster->GetActorForwardVector() * MinDashDistance;
+	// 튜토리얼 구르기 수업: 발을 구르는 사이 플레이어가 붙어 오면 달리는 시간이 없어 안내 중에 부딪힌다. 출발하지 않고 알린다.
+	if (bRollLesson && Target)
+	{
+		UknightTutorialMonsterComponent* const Trainer = Monster->FindComponentByClass<UknightTutorialMonsterComponent>();
+		if (Trainer && ToTarget.Size2D() < Trainer->GetChargeLessonMinRange())
+		{
+			UE_LOG(LogknightAI, Log, TEXT("%s: %s held the lesson charge, target %.0f cm < %.0f cm."), *Monster->GetName(), *GetName(),
+				ToTarget.Size2D(), Trainer->GetChargeLessonMinRange());
+			Trainer->NotifyPausePoint(UknightTutorialMonsterComponent::ChargeTooClose);
+			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
+			return;
+		}
+	}
 	ChargeDirection = ToTarget.GetSafeNormal2D();
 	if (ChargeDirection.IsNearlyZero())
 	{
@@ -158,11 +173,21 @@ void UknightGameplayAbility_MonsterChargeRam::StartDash()
 
 	if (bRollLesson && Target)
 	{
-		// 타깃에 닿기 RollLessonLead초 전에 튜토리얼에 알린다(구르기 안내).
+		// 타깃에 닿기 RollLessonLead초 전에 튜토리얼에 알린다(구르기 안내). 이미 그보다 가까우면 바로 알리고,
+		// 튜토리얼은 GetRollLessonSecondsToImpact로 실제 남은 시간만큼만 느려진다.
 		const float ToContact = FMath::Max(0.f, static_cast<float>(ToTarget.Size2D()) - RollLessonContactDistance) / DashSpeed;
-		UAbilityTask_WaitDelay* const Lesson = UAbilityTask_WaitDelay::WaitDelay(this, FMath::Max(ToContact - RollLessonLead, 0.f));
-		Lesson->OnFinish.AddDynamic(this, &ThisClass::NotifyRollLesson);
-		Lesson->ReadyForActivation();
+		RollLessonImpactAt = Monster->GetWorld()->GetTimeSeconds() + ToContact;
+		if (ToContact <= RollLessonLead)
+		{
+			// WaitDelay(0)은 다음 틱이라 그 사이에 부딪힐 수 있다.
+			NotifyRollLesson();
+		}
+		else
+		{
+			UAbilityTask_WaitDelay* const Lesson = UAbilityTask_WaitDelay::WaitDelay(this, ToContact - RollLessonLead);
+			Lesson->OnFinish.AddDynamic(this, &ThisClass::NotifyRollLesson);
+			Lesson->ReadyForActivation();
+		}
 	}
 	UE_LOG(LogknightAI, Log, TEXT("%s: %s dash %.0f cm over %.2f s."), *Monster->GetName(), *GetName(), Distance, Duration);
 }
@@ -254,12 +279,23 @@ void UknightGameplayAbility_MonsterChargeRam::SetHeadDown(bool bDown) const
 	}
 }
 
+float UknightGameplayAbility_MonsterChargeRam::GetRollLessonSecondsToImpact() const
+{
+	if (!bRollLesson)
+	{
+		return -1.f;
+	}
+	const UWorld* const World = GetWorld();
+	return bDashing && World ? FMath::Clamp(static_cast<float>(RollLessonImpactAt - World->GetTimeSeconds()), 0.f, RollLessonLead) : RollLessonLead;
+}
+
 void UknightGameplayAbility_MonsterChargeRam::NotifyRollLesson()
 {
-	if (!bDashing || bFinished)
+	if (!bDashing || bFinished || bRollLessonSent)
 	{
 		return;
 	}
+	bRollLessonSent = true;
 	const AActor* const Avatar = GetAvatarActorFromActorInfo();
 	if (UknightTutorialMonsterComponent* const Trainer = Avatar ? Avatar->FindComponentByClass<UknightTutorialMonsterComponent>() : nullptr)
 	{

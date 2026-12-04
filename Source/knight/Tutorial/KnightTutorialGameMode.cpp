@@ -7,6 +7,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_WeaponSkill.h"
 #include "AIController.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterLeapSlam.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterBackHop.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
 #include "AbilitySystem/Executions/knightDamageExecution.h"
@@ -203,12 +204,25 @@ void AKnightTutorialGameMode::HandleRage()
 		if (Attack && Attack->GetRollLessonDuration() >= 0.f)
 		{
 			FirstRageLeap = Spec.Handle;
+			BackHops = 0;
+			bSkipRollLesson = false;
+			// 돌진이 출발 순간 너무 가까우면 스스로 취소하고 알린다(뒤로 뛴 뒤 다시 시킨다).
+			Trainer->SetChargeLessonMinRange(Attack->GetSelection().MinRange);
 			StopApproach();
 			// Pause only the selector. GAS continues playing the actual rage reaction.
 			Trainer->SetAIEnabled(false);
 			return;
 		}
 	}
+}
+
+FGameplayAbilitySpec* AKnightTutorialGameMode::FindBackHop() const
+{
+	for (FGameplayAbilitySpec& Spec : Monster->GetAbilitySystemComponent()->GetActivatableAbilities())
+	{
+		if (Spec.Ability && Spec.Ability->IsA<UknightGameplayAbility_MonsterBackHop>()) return &Spec;
+	}
+	return nullptr;
 }
 
 void AKnightTutorialGameMode::UpdateFirstRageLeap(APawn& Player)
@@ -222,14 +236,37 @@ void AKnightTutorialGameMode::UpdateFirstRageLeap(APawn& Player)
 	if (!Leap)
 	{
 		FirstRageLeap = {};
+		Trainer->SetChargeLessonMinRange(0.f);
 		Trainer->EngagePlayer(Player);
 		return;
 	}
 	auto* AI = Monster->GetController<AAIController>();
-	if (!AI || Spec->IsActive()) return;
+	const FGameplayAbilitySpec* Hop = FindBackHop();
+	if (!AI || Spec->IsActive() || (Hop && Hop->IsActive())) return;
 	const auto& Selection = Leap->GetSelection();
 	const double Range = FVector::Dist2D(Monster->GetActorLocation(), Player.GetActorLocation());
-	if (Range > Selection.MaxRange)
+	// 돌진은 너무 가까우면 달리는 시간이 없어 구르기 안내 중에 부딪힌다. 뒤로 한 번 가볍게 뛰어 거리를 벌린다.
+	// 뛰기는 두 번까지(한 번 약 1.5초). 그래도 붙어 있으면 이번 돌진은 수업 없이 내고 다음 돌진에서 가르친다.
+	if (Range < Selection.MinRange)
+	{
+		if (Hop && BackHops < MaxBackHops)
+		{
+			AI->StopMovement();
+			if (ASC->TryActivateAbility(Hop->Handle))
+			{
+				++BackHops;
+				UE_LOG(LogknightAI, Log, TEXT("Tutorial rage opener back hop %d, range %.0f < %.0f"), BackHops, Range, Selection.MinRange);
+			}
+			return;
+		}
+		if (!bSkipRollLesson)
+		{
+			bSkipRollLesson = true;
+			Trainer->SetChargeLessonMinRange(0.f);
+			UE_LOG(LogknightAI, Log, TEXT("Tutorial rage opener still %.0f cm away after %d hops; charging without the roll lesson"), Range, BackHops);
+		}
+	}
+	else if (Range > Selection.MaxRange)
 	{
 		const double Now = GetWorld()->GetTimeSeconds();
 		if (Now < CheckLeapApproachAt) return;
@@ -281,10 +318,11 @@ void AKnightTutorialGameMode::HandleAttackEnded(TSubclassOf<UGameplayAbility> At
 	if (CombatHint == EKnightCombatHint::Guard || CombatHint == EKnightCombatHint::Roll)
 		SetHint(EKnightCombatHint::None);
 	// A reaction can cancel the crouch before takeoff. Keep the opener reserved
-	// until its descent has delivered the guide or the encounter has ended.
-	if (bTeachingLeap && FirstRageLeap.IsValid() && (bRollGuideShown || Trainer->IsExhaustedForFinish() || Monster->IsDead()))
+	// until its descent has delivered the guide, it charged without the lesson, or the encounter has ended.
+	if (bTeachingLeap && FirstRageLeap.IsValid() && (bRollGuideShown || bSkipRollLesson || Trainer->IsExhaustedForFinish() || Monster->IsDead()))
 	{
 		FirstRageLeap = {};
+		Trainer->SetChargeLessonMinRange(0.f);
 		if (!Trainer->IsExhaustedForFinish() && !Monster->IsDead())
 			Trainer->SetAIEnabled(true);
 	}
@@ -296,10 +334,14 @@ void AKnightTutorialGameMode::HandleAttackPoint(TSubclassOf<UGameplayAbility> At
 	if (Lesson != EKnightLesson::Battle || bRestarting || Trainer->IsExhaustedForFinish() || Monster->IsDead()) return;
 	if (Point == UknightTutorialMonsterComponent::DiveApproach && bTeachingLeap && !bRollGuideShown)
 	{
+		// 뛰기를 다 쓰고도 붙어 있어 수업 없이 낸 돌진이다. 다음 돌진에서 가르친다.
+		if (bSkipRollLesson && FirstRageLeap.IsValid()) return;
 		const auto* Leap = Cast<UknightGameplayAbility_MonsterAttack>(AttackClass.GetDefaultObject());
 		if (!Leap || Leap->GetRollLessonDuration() < 0.f) return;
 		bRollGuideShown = true;
-		SetHint(EKnightCombatHint::Roll, Leap->GetRollLessonDuration());
+		// 실행 중인 공격이 실제로 맞을 때까지 남은 시간만큼 느려진다(가까이서 돌진하면 기본값보다 짧다).
+		const auto* Live = Cast<UknightGameplayAbility_MonsterAttack>(Monster->GetAbilitySystemComponent()->GetAnimatingAbility());
+		SetHint(EKnightCombatHint::Roll, Live && Live->GetClass() == AttackClass ? Live->GetRollLessonSecondsToImpact() : Leap->GetRollLessonDuration());
 		return;
 	}
 	if (Point != UknightTutorialMonsterComponent::GuardSwing || bGuardGuideShown) return;
