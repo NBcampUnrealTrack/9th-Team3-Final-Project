@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 #include "AbilitySystem/knightAbilitySystemComponent.h"
 #include "Camera/CameraActor.h"
+#include "Camera/knightCameraImpactSettings.h"
 #include "Camera/knightCameraModifier_Impact.h"
 #include "Camera/knightCameraModifier_StatusEdge.h"
 #include "Camera/knightPlayerCameraManager.h"
@@ -123,7 +124,7 @@ bool FKnightCombatCameraFeedbackTest::RunTest(const FString& Parameters)
 	StepCamera(12);
 	TestTrue(TEXT("FOV restores cleanly after charge focus ends"), FMath::Abs(CamMgr->GetFOVAngle() - BaselineFOV) < 0.5f);
 
-	// 2) 패링 성공(Event.ParrySucceeded) 강한 줌 펀치·가장자리 강조 검증.
+	// 2) 패링 성공(Event.ParrySucceeded) 줌 펀치·가장자리 강조 검증. 줌 세기는 DA_CameraImpact의 Parried 값을 따른다.
 	const FGameplayTag ParryTag = FGameplayTag::RequestGameplayTag(TEXT("Event.ParrySucceeded"), false);
 	if (TestTrue(TEXT("Event.ParrySucceeded tag exists"), ParryTag.IsValid()))
 	{
@@ -138,7 +139,11 @@ bool FKnightCombatCameraFeedbackTest::RunTest(const FString& Parameters)
 			CamMgr->FindCameraModifierByClass(UknightCameraModifier_Impact::StaticClass()));
 		if (TestNotNull(TEXT("Parry activates impact modifier"), ParryImpact))
 		{
-			TestTrue(TEXT("Parry produces crisp high FOV punch (>= 6 deg)"), ParryImpact->GetFOVDelta() >= 6.0f);
+			const UknightCameraImpactSettings* const ImpactSettings = LoadObject<UknightCameraImpactSettings>(nullptr,
+				TEXT("/Game/Knight/Camera/DA_CameraImpact.DA_CameraImpact"));
+			const float ExpectedPunch = ImpactSettings ? ImpactSettings->Parried.FOVPunch : 0.f;
+			TestTrue(TEXT("Parry FOV punch follows DA_CameraImpact Parried"), ExpectedPunch > 0.f
+				&& FMath::IsNearlyEqual(ParryImpact->GetFOVDelta(), ExpectedPunch, 0.25f));
 		}
 		const UknightCameraModifier_StatusEdge* const StatusEdge = Cast<UknightCameraModifier_StatusEdge>(
 			CamMgr->FindCameraModifierByClass(UknightCameraModifier_StatusEdge::StaticClass()));
