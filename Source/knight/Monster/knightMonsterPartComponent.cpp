@@ -1,6 +1,7 @@
 #include "Monster/knightMonsterPartComponent.h"
 
 #include "Combat/knightCombatLibrary.h"
+#include "Combat/knightMeleeTraceComponent.h"
 #include "Combat/knightTargetLockComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "AbilitySystemComponent.h"
@@ -27,6 +28,7 @@
 #include "Sound/SoundBase.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
+#include "knightCharacter.h"
 #include "knightPerfCounters.h"
 
 UknightMonsterPartComponent::UknightMonsterPartComponent()
@@ -401,6 +403,19 @@ void UknightMonsterPartComponent::HandleDamaged(AActor* DamageInstigator, AActor
 	{
 		// 어느 부위에도 속하지 않는 곳에 맞은 타격(주로 이동 캡슐).
 		KNIGHT_PERF_COUNT("Combat.UnresolvedPartHits", 1);
+		const ACharacter* const Character = Cast<ACharacter>(GetOwner());
+		if (NewValue > 0.f && Character && Hit->GetComponent() == Character->GetCapsuleComponent() && Hit->BoneName.IsNone())
+		{
+			static const FGameplayTag HindLegs = FGameplayTag::RequestGameplayTag(TEXT("Monster.Part.Heukgwan.HindLegs"));
+			const AknightCharacter* const Knight = Cast<AknightCharacter>(DamageInstigator);
+			if (Knight && FindPartIndex(HindLegs) != INDEX_NONE && !IsPartBroken(HindLegs))
+			{
+				if (UknightMeleeTraceComponent* const Trace = Knight->FindComponentByClass<UknightMeleeTraceComponent>())
+				{
+					Trace->RememberUnassignedPartDamage(*Hit, HindLegs, Magnitude);
+				}
+			}
+		}
 	}
 }
 

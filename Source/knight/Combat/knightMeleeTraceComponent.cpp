@@ -13,6 +13,9 @@
 #include "GenericTeamAgentInterface.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/CombatInterface.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterPartComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
@@ -254,6 +257,8 @@ void UknightMeleeTraceComponent::StopAllTraces()
 	}
 	ActiveTraces.Reset();
 	HitActors.Reset();
+	PendingPartDamage.Reset();
+	DispatchingBladeHit = nullptr;
 	SetComponentTickEnabled(false);
 
 	if (UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(GetOwner()))
@@ -375,11 +380,13 @@ void UknightMeleeTraceComponent::SweepFrame()
 		Trace.PreviousPoints = CurrentPoints;
 	}
 
+	// Only a hit from a previous sweep frame may claim a later body contact.
+	CreditLaterBladeContacts(FrameHits);
 	TArray<FHitResult> BestHits;
 	UknightCombatLibrary::SelectBestHitPerActor(FrameHits, BestHits);
 	for (const FHitResult& Hit : BestHits)
 	{
-		HandleHit(Hit);
+		HandleHit(Hit, true);
 	}
 }
 
@@ -430,7 +437,7 @@ void UknightMeleeTraceComponent::HitArea(const FVector& Center, float Radius)
 	UknightCombatLibrary::SelectBestHitPerActor(AreaHits, BestHits);
 	for (const FHitResult& Hit : BestHits)
 	{
-		HandleHit(Hit);
+		HandleHit(Hit, false);
 	}
 	// 열린 판정 구간이 없으면 타격 목록을 비워 다음 판정이 같은 대상을 다시 칠 수 있게 한다.
 	if (!IsTracing())
@@ -444,7 +451,43 @@ void UknightMeleeTraceComponent::HitArea(const FVector& Center, float Radius)
 	}
 }
 
-void UknightMeleeTraceComponent::HandleHit(const FHitResult& Hit)
+void UknightMeleeTraceComponent::RememberUnassignedPartDamage(const FHitResult& Hit, FGameplayTag EligiblePart, float Damage)
+{
+	if (DispatchingBladeHit && DispatchingBladeHit->GetComponent() == Hit.GetComponent()
+		&& DispatchingBladeHit->ImpactPoint == Hit.ImpactPoint && !PendingPartDamage.Contains(Hit.GetActor()))
+	{
+		PendingPartDamage.Add(Hit.GetActor(), FPendingPartDamage{EligiblePart, Damage});
+	}
+}
+
+void UknightMeleeTraceComponent::CreditLaterBladeContacts(TArrayView<const FHitResult> Hits)
+{
+	if (PendingPartDamage.IsEmpty())
+	{
+		return;
+	}
+	for (const FHitResult& Hit : Hits)
+	{
+		const FPendingPartDamage* const Pending = PendingPartDamage.Find(Hit.GetActor());
+		if (!Pending || Hit.BoneName.IsNone())
+		{
+			continue;
+		}
+		AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Hit.GetActor());
+		UknightMonsterPartComponent* const Parts = Monster ? Monster->GetPartComponent() : nullptr;
+		if (Parts && Hit.GetComponent() == Monster->GetMesh() && Parts->ResolvePart(Hit) == Pending->Part)
+		{
+			const FPendingPartDamage Credit = *Pending;
+			PendingPartDamage.Remove(Monster);
+			if (!Parts->IsPartBroken(Credit.Part))
+			{
+				Parts->ApplyPartDamage(Credit.Part, Credit.Damage, GetOwner());
+			}
+		}
+	}
+}
+
+void UknightMeleeTraceComponent::HandleHit(const FHitResult& Hit, bool bBladeSweep)
 {
 	AActor* const Target = Hit.GetActor();
 	if (!Target || HitActors.Contains(Target) || !IsValidTarget(Target))
@@ -461,6 +504,7 @@ void UknightMeleeTraceComponent::HandleHit(const FHitResult& Hit)
 	Payload.Instigator = GetOwner();
 	Payload.Target = Target;
 	Payload.TargetData = UAbilitySystemBlueprintLibrary::AbilityTargetDataFromHitResult(Hit);
+	TGuardValue<const FHitResult*> BladeHitScope(DispatchingBladeHit, bBladeSweep && HitActors.Contains(Target) ? &Hit : nullptr);
 	UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(GetOwner(), Payload.EventTag, Payload);
 }
 
