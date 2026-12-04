@@ -84,6 +84,27 @@ public:
 	float GetMonsterCoverFraction() const { return MonsterCoverFraction; }
 	AActor* GetMonsterCoverActor() const { return MonsterCoverActor.Get(); }
 
+	/**
+	 * 전부 가림 규칙(bFadeOnlyWhenFullyCovered)을 지금 쓰는지. 실루엣이 이번 프레임 쓸 수 있다고 알려 왔을 때만 참이다
+	 * (ReportSilhouetteAvailable). 거짓이면 예전처럼 사이에 있기만 해도 흐리고, 보스 마스크도 늘 켠다.
+	 */
+	bool UsesFullCoverRule() const;
+
+	/** 가려진 나이트 실루엣이 켜져 있고 화면 효과에 막히지 않았다고 알린다(실루엣 모디파이어가 매 프레임 부른다). Now = 월드 실제 시간. */
+	void ReportSilhouetteAvailable(double Now) { SilhouetteAvailableUntil = Now + 0.25; }
+
+	/** 나이트 몸 표본이 모두 가려져(지연을 거친 값) 가리는 것을 투명하게 하는 중인지. */
+	bool IsKnightFullyCovered() const { return bFullCover; }
+
+	/** 나이트가 일부만 가렸거나, 투명하게 할 수 없는 벽·지형에 가렸다(실루엣을 보여 줄 때). */
+	bool WantsKnightSilhouette() const { return bWantsSilhouette; }
+
+	/**
+	 * 보스 가림 부분 투명 중 카메라~나이트 원뿔을 비울 때(마스크를 쓰는 보스가 나이트를 전부 가림). 전부 가림 규칙을 쓰지 않으면 늘 참.
+	 * 카메라에 바짝 붙은 부분을 비우는 몫은 이와 상관없이 늘 켠다(UknightCameraModifier_OcclusionMask).
+	 */
+	bool WantsOcclusionMask() const { return !UsesFullCoverRule() || bWantsMask; }
+
 protected:
 	UPROPERTY(EditAnywhere, Category="Fade")
 	EknightCameraFadeMode FadeMode = EknightCameraFadeMode::GhostMaterial;
@@ -135,6 +156,49 @@ protected:
 	 */
 	UPROPERTY(EditAnywhere, Category="Fade|Static Mesh", meta=(EditCondition="bFadeStaticMeshes", ContentDir))
 	TArray<FDirectoryPath> BlockMeshFolders;
+
+	/**
+	 * 전부 가림 규칙: 나이트 몸 표본(CoverSampleCount곳)이 모두 가려졌을 때만 바위·소품(유령 반투명), 몬스터(디더),
+	 * 보스(가림 부분 투명 마스크)를 투명하게 한다. 일부만 가리면 그대로 두고 가려진 나이트 실루엣이 위치를 보여 준다.
+	 * 큰 벽·지형은 투명하게 할 수 없어 가리는 양과 상관없이 실루엣만 쓴다.
+	 * 예외: 카메라가 CameraProximityRadius 안으로 붙은 소품, 카메라가 몸 안에 들어간 몬스터는 늘 바로 흐린다(화면을 덮으므로).
+	 * 피격 바디가 없는 부분(흑관 날개막)은 선 판정에 걸리지 않아, 그것만으로 몸 전체가 가려져도 투명하게 하지 않고 실루엣으로 보여 준다(그대로 둠).
+	 * 실루엣을 쓸 수 없을 때(콘솔 knight.Camera.KnightSilhouette 0, 잔향 어둠처럼 커스텀 뎁스를 쓰는 화면 효과 중)는
+	 * 예전처럼 사이에 있기만 해도 흐린다. 끄면 늘 예전 방식.
+	 */
+	UPROPERTY(EditAnywhere, Category="Fade|Full Cover")
+	bool bFadeOnlyWhenFullyCovered = true;
+
+	/** 이 시간 동안 계속 전부 가려야 투명해진다(몸 가장자리가 잠깐 들어갔다 나올 때 깜빡이지 않게). 바뀔 수 있는 값. */
+	UPROPERTY(EditAnywhere, Category="Fade|Full Cover", meta=(ClampMin=0, Units="s", EditCondition="bFadeOnlyWhenFullyCovered"))
+	float FullCoverEnterDelay = 0.15f;
+
+	/** 전부 가림이 풀린 뒤 이 시간이 지나야 원래대로 돌아간다. 바뀔 수 있는 값. */
+	UPROPERTY(EditAnywhere, Category="Fade|Full Cover", meta=(ClampMin=0, Units="s", EditCondition="bFadeOnlyWhenFullyCovered"))
+	float FullCoverExitDelay = 0.2f;
+
+	/**
+	 * 벽·지형 가림 판정에서 나이트 발에서 이 높이(cm) 아래의 위를 향한 면(물·바닥)은 가림으로 치지 않는다.
+	 * 실루엣 머티리얼의 GroundBand와 맞춘다(물에 잠긴 다리마다 실루엣이 켜지지 않게). 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Fade|Full Cover", meta=(ClampMin=0, Units="cm"))
+	float CoverGroundBand = 100.f;
+
+	/** 위 판정에서 법선 Z가 이보다 크면 위를 향한 면으로 본다. 바뀔 수 있는 값. */
+	UPROPERTY(EditAnywhere, Category="Fade|Full Cover", meta=(ClampMin=0, ClampMax=1))
+	float CoverGroundNormalZ = 0.5f;
+
+	/**
+	 * 보스 가림 부분 투명을 쓰는 몬스터의 피격 바디가 카메라에서 이 거리(cm) 안에서 표본 선을 막으면 가림으로 치지 않는다.
+	 * 그 부분은 마스크의 카메라 근처 비우기(MPC_KnightCameraOcclusion의 NearStart~NearEnd)가 이미 비워 나이트가 보인다.
+	 * 흑관 배 밑에 카메라가 들어가면 화면에선 나이트가 다 보이는데 전부 가림으로 잘못 잡혔다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Fade|Full Cover", meta=(ClampMin=0, Units="cm"))
+	float MaskNearCutDistance = 150.f;
+
+	/** 보스 가림 부분 투명 마스크가 쓰는 컬렉션. 몬스터 머티리얼이 이것을 읽으면 몸 전체 흐리기 대신 마스크로 비운다. */
+	UPROPERTY(EditAnywhere, Category="Fade|Full Cover")
+	TSoftObjectPtr<UMaterialParameterCollection> OcclusionMaskCollection;
 
 	UPROPERTY(EditAnywhere, Category="Fade")
 	TArray<TEnumAsByte<EObjectTypeQuery>> FadeObjectTypes;
@@ -214,8 +278,9 @@ public:
 	UknightCameraFadeHandler();
 
 private:
+	/** 카메라와 나이트 사이의 태그 소품·뚫고 지나가는 바위를 모은다. OutNearCamera = 그중 카메라 근접 겹침으로 잡힌 것. */
 	void GatherOccluders(const AActor* ViewOwner, const FVector& PivotLocation, const FVector& CameraLocation,
-		TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutOccluders) const;
+		TSet<TWeakObjectPtr<UPrimitiveComponent>>& OutOccluders, TSet<const UPrimitiveComponent*>& OutNearCamera) const;
 	/** 지금 기사를 가리는 몬스터(MinBlockedSamples 이상, 또는 카메라가 몸 안). OutInside = 그중 카메라가 몸 안 깊이 들어간 몬스터. */
 	void GatherCoveringMonsters(const AActor* ViewOwner, const FVector& CameraLocation, TSet<AActor*>& OutMonsters, TSet<AActor*>& OutInside);
 	/**
@@ -257,4 +322,38 @@ private:
 	/** GetMonsterCoverFraction·GetMonsterCoverActor 값(GatherCoveringMonsters가 매번 새로 채운다). */
 	float MonsterCoverFraction = 0.f;
 	TWeakObjectPtr<AActor> MonsterCoverActor;
+
+	/** 나이트 몸 표본 판정 한 번의 결과. */
+	struct FKnightCover
+	{
+		/** 가려진 표본 수 / 전체 표본 수. */
+		int32 Covered = 0;
+		int32 Total = 0;
+		/** 투명하게 할 수 없는 벽·지형에 가린 표본 수. */
+		int32 WallCovered = 0;
+		/** 표본을 가린 몬스터(피격 바디)와 흐릴 수 있는 소품. */
+		TSet<AActor*> Monsters;
+		TSet<UPrimitiveComponent*> Statics;
+	};
+	/**
+	 * 카메라에서 나이트 몸 표본 7곳(가슴·머리·발·좌우·어깨 좌우)으로 선을 그어 무엇이 가리는지 본다.
+	 * SkipComponents(카메라 근접으로 이미 흐리는 소품)는 가림으로 치지 않는다.
+	 */
+	void GatherKnightCover(const AActor* ViewOwner, const FVector& CameraLocation, const TSet<const UPrimitiveComponent*>& SkipComponents,
+		FKnightCover& OutCover) const;
+	/** 머티리얼이 보스 가림 부분 투명 마스크(OcclusionMaskCollection)를 읽는 몬스터인지(머티리얼별 결과를 기억한다). */
+	bool UsesOcclusionMask(const AActor* Monster) const;
+	mutable TMap<TWeakObjectPtr<UMaterialInterface>, bool> MaskSupportCache;
+
+	/** 실루엣이 쓸 수 있다고 알려 온 기한(월드 실제 시간). */
+	double SilhouetteAvailableUntil = -1.0;
+	/** 마지막 UpdateFade의 월드 실제 시간. */
+	double LastUpdateTime = 0.0;
+	/** 전부 가림(지연을 거친 값)과 지연 시간 재기. */
+	bool bFullCover = false;
+	float FullCoverTimer = 0.f;
+	bool bWantsSilhouette = false;
+	bool bWantsMask = false;
+	/** 마지막으로 전부 가린 프레임에 마스크를 쓰는 보스가 표본을 가렸는지. */
+	bool bCoverHadMaskMonster = false;
 };

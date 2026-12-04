@@ -2,6 +2,8 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/knightCinematicCameraUtils.h"
+#include "Camera/knightCameraComponent.h"
+#include "Camera/knightCameraFadeHandler.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -72,6 +74,17 @@ bool UknightCameraModifier_OcclusionMask::ModifyCamera(float DeltaTime, FMinimal
 	// 켤 때만 서서히, 끌 때는 바로(컷신으로 화면이 바뀌는 첫 프레임부터 보스가 뚫려 보이면 안 된다).
 	Weight = bActive ? FMath::FInterpConstantTo(Weight, 1.f, DeltaTime, 1.f / FadeInTime) : 0.f;
 
+	// 전부 가림 규칙: 카메라~나이트 원뿔은 나이트가 전부 가려졌을 때만 비운다. 일부만 가리면 가려진 나이트 실루엣이 보여 준다.
+	// 판정은 카메라 컴포넌트의 페이드 핸들러가 한다(모디파이어보다 먼저 돈다). 히어로 컷 시네 카메라는 판정 없이 켠다.
+	bool bConeWanted = true;
+	if (bActive && CameraOwner->GetViewTarget() == Pawn)
+	{
+		const UknightCameraComponent* const CameraComponent = Pawn->FindComponentByClass<UknightCameraComponent>();
+		const UknightCameraFadeHandler* const FadeHandler = CameraComponent ? CameraComponent->GetFadeHandler() : nullptr;
+		bConeWanted = !FadeHandler || FadeHandler->WantsOcclusionMask();
+	}
+	ConeWeight = FMath::FInterpConstantTo(ConeWeight, bConeWanted ? 1.f : 0.f, DeltaTime, 1.f / (bConeWanted ? ConeFadeInTime : ConeFadeOutTime));
+
 	if (World && !LoadedCollection && !Collection.IsNull())
 	{
 		LoadedCollection = Collection.LoadSynchronous();
@@ -86,6 +99,15 @@ bool UknightCameraModifier_OcclusionMask::ModifyCamera(float DeltaTime, FMinimal
 				Instance->SetVectorParameterValue(TargetParameterName, FLinearColor(Target.X, Target.Y, Target.Z, 0.f));
 			}
 			Instance->SetScalarParameterValue(WeightParameterName, Weight);
+			if (!ConeParameterName.IsNone())
+			{
+				if (BaseConeStrength < 0.f)
+				{
+					const FCollectionScalarParameter* const Cone = LoadedCollection->GetScalarParameterByName(ConeParameterName);
+					BaseConeStrength = Cone ? Cone->DefaultValue : 0.f;
+				}
+				Instance->SetScalarParameterValue(ConeParameterName, BaseConeStrength * ConeWeight);
+			}
 		}
 	}
 	return Super::ModifyCamera(DeltaTime, InOutPOV);

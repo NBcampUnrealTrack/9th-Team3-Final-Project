@@ -1,6 +1,7 @@
 #include "Camera/knightCameraModifier_KnightSilhouette.h"
 
-#include "Camera/knightCameraModifier_OcclusionMask.h"
+#include "Camera/knightCameraComponent.h"
+#include "Camera/knightCameraFadeHandler.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/MeshComponent.h"
@@ -22,7 +23,7 @@ namespace
 {
 	// 가려진 나이트 실루엣 켜고 끄기(PIE·패키지에서 비교용), 2는 보여 줄지 정하는 몬스터 상자를 화면에 그린다.
 	TAutoConsoleVariable<int32> CVarKnightSilhouette(TEXT("knight.Camera.KnightSilhouette"), 1,
-		TEXT("1 = 나이트가 거대 몬스터 몸에 가려지면 가려진 부분에 윤곽선을 그림, 2 = 1 + 카메라와 나이트 사이 몬스터 경계 상자 표시, 0 = 끔."),
+		TEXT("1 = 나이트가 일부만 가려지면(또는 벽·지형에 가려지면) 가려진 부분에 윤곽선을 그림, 2 = 1 + 카메라와 나이트 사이 거대 몬스터 경계 상자 표시, 0 = 끔(가리는 것을 예전처럼 흐림)."),
 		ECVF_Cheat);
 }
 
@@ -221,11 +222,6 @@ bool UknightCameraModifier_KnightSilhouette::ModifyCamera(float DeltaTime, FMini
 	{
 		OffReason = TEXT("another screen effect uses custom depth");
 	}
-	else if (UknightCameraModifier_OcclusionMask::IsEnabled())
-	{
-		// 보스 가림 부분 투명이 가리는 부분을 비워 나이트가 보인다. 비운 점무늬 위에 윤곽선까지 그리면 얼룩덜룩했다.
-		OffReason = TEXT("occlusion mask shows the knight through bosses");
-	}
 	const bool bActive = OffReason == nullptr;
 	if (bActive != bWasActive || (!bActive && LastOffReason != OffReason))
 	{
@@ -250,29 +246,47 @@ bool UknightCameraModifier_KnightSilhouette::ModifyCamera(float DeltaTime, FMini
 			NextMeshRefreshTime = Now + MeshRefreshInterval;
 		}
 
-		// 거대 몬스터가 카메라와 나이트 사이에 있을 때만 보인다. 물·풀·바위만 가릴 때는 윤곽선이 어색하다.
-		FBox MonsterBox(ForceInit);
-		AActor* const Between = FindMonsterBetween(*Pawn, InOutPOV.Location, MonsterBox);
-		if (Between != LastBetweenMonster.Get())
+		// 카메라 페이드에 실루엣을 쓸 수 있다고 알린다. 페이드는 이걸 보고 '전부 가렸을 때만 투명' 규칙을 쓴다(못 쓰면 예전처럼 흐린다).
+		const UknightCameraComponent* const CameraComponent = Pawn->FindComponentByClass<UknightCameraComponent>();
+		UknightCameraFadeHandler* const FadeHandler = CameraComponent ? CameraComponent->GetFadeHandler() : nullptr;
+		if (FadeHandler)
 		{
-			UE_LOG(LogknightCamera, Verbose, TEXT("knight silhouette: monster between camera and knight = %s"),
-				Between ? *Between->GetName() : TEXT("none"));
-			LastBetweenMonster = Between;
+			FadeHandler->ReportSilhouetteAvailable(Now);
 		}
-		Alpha = Between ? FMath::FInterpConstantTo(Alpha, 1.f, DeltaTime, 1.f / FadeInTime)
+		const bool bCoverRule = FadeHandler && FadeHandler->UsesFullCoverRule();
+
+		// 보여 줄 때:
+		//   - 카메라 페이드의 몸 표본 판정이 일부 가림(또는 투명하게 할 수 없는 벽·지형 가림)이라고 할 때.
+		//   - 거대 몬스터 메시 경계 상자가 카메라~나이트 선분을 지날 때(피격 바디가 없는 날개막 대비). 단, 전부 가려 몬스터를 투명하게
+		//     하는 중에는 빼서 점무늬 위에 윤곽선이 겹치지 않게 한다.
+		const bool bCoverWants = bCoverRule && FadeHandler->WantsKnightSilhouette();
+		FBox MonsterBox(ForceInit);
+		AActor* const Monster = (!bCoverRule || !FadeHandler->IsKnightFullyCovered()) ? FindMonsterBetween(*Pawn, InOutPOV.Location, MonsterBox) : nullptr;
+		// 보스 가림 부분 투명이 켜지는 동안(전부 가림·보스 몸이 카메라에 바짝 붙음)은 비운 점무늬 위에 윤곽선이 겹쳐 얼룩덜룩하므로 뺀다.
+		const bool bMaskOn = bCoverRule && FadeHandler->WantsOcclusionMask();
+		const bool bShow = (bCoverWants || Monster) && !bMaskOn;
+		if (bShow != bLastShown || Monster != LastBetweenMonster.Get())
+		{
+			UE_LOG(LogknightCamera, Verbose, TEXT("knight silhouette: %s (cover samples %d, monster between = %s)"),
+				bShow ? TEXT("shown") : TEXT("hidden"), bCoverWants ? 1 : 0, Monster ? *Monster->GetName() : TEXT("none"));
+			LastBetweenMonster = Monster;
+			bLastShown = bShow;
+		}
+		Alpha = bShow ? FMath::FInterpConstantTo(Alpha, 1.f, DeltaTime, 1.f / FadeInTime)
 			: FMath::FInterpConstantTo(Alpha, 0.f, DeltaTime, 1.f / FadeOutTime);
 #if ENABLE_DRAW_DEBUG
 		if (CVarKnightSilhouette.GetValueOnGameThread() == 2)
 		{
-			if (Between)
+			if (Monster)
 			{
 				DrawDebugBox(World, MonsterBox.GetCenter(), MonsterBox.GetExtent(), FColor::Red, false, -1.f, 0, 4.f);
 			}
 			if (GEngine)
 			{
-				GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()) + 7320, 0.f, Between ? FColor::Red : FColor::Green,
-					FString::Printf(TEXT("Knight silhouette: %s (candidates %d) alpha %.2f"), Between ? *Between->GetName() : TEXT("no monster between"),
-						MonsterCandidates.Num(), Alpha));
+				GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()) + 7320, 0.f, bShow ? FColor::Cyan : FColor::Green,
+					FString::Printf(TEXT("Knight silhouette: %s | cover rule %d, cover wants %d, monster %s (candidates %d) alpha %.2f"),
+						bShow ? TEXT("shown") : TEXT("hidden"), bCoverRule ? 1 : 0, bCoverWants ? 1 : 0,
+						Monster ? *Monster->GetName() : TEXT("none"), MonsterCandidates.Num(), Alpha));
 			}
 		}
 #endif
@@ -312,6 +326,7 @@ bool UknightCameraModifier_KnightSilhouette::ModifyCamera(float DeltaTime, FMini
 		Alpha = 0.f;
 		MonsterCandidates.Reset();
 		LastBetweenMonster.Reset();
+		bLastShown = false;
 		if (!EnabledComponents.IsEmpty() || CustomDepthPawn.IsValid())
 		{
 			RestoreCustomDepth();
