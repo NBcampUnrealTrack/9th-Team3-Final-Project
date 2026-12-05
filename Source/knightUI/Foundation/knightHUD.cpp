@@ -23,6 +23,7 @@
 #include "Raid/knightRaidSubsystem.h"
 #include "Screens/knightPauseMenu.h"
 #include "Screens/knightRaidResultScreen.h"
+#include "Screens/knightTutorialDefeatScreen.h"
 #include "ViewModels/knightVM_Raid.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
 #include "knightPlayerController.h"
@@ -94,6 +95,7 @@ void AknightHUD::BeginPlay()
 	if (auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
 	{
 		Tutorial->OnEntranceChanged.AddUObject(this, &ThisClass::HandleIntroChanged);
+		Tutorial->OnPlayerDefeated.AddUObject(this, &ThisClass::OpenTutorialDefeat);
 		HandleIntroChanged(Tutorial->IsTutorialEntrancePlaying());
 	}
 
@@ -156,6 +158,28 @@ void AknightHUD::HandleRaidViewModelChanged(UObject* InViewModel, UE::FieldNotif
 		AnnounceRaidResult(Phase == EknightRaidPhase::Success ? EknightRaidFailReason::None : Result.FailReason);
 	}
 	OpenRaidResult();
+}
+
+void AknightHUD::OpenTutorialDefeat()
+{
+	if (UCommonActivatableWidget* const Open = TutorialDefeat.Get(); Open && Open->IsActivated()) return;
+	APlayerController* const PC = GetOwningPlayerController();
+	const ULocalPlayer* const LocalPlayer = PC ? PC->GetLocalPlayer() : nullptr;
+	UknightUISubsystem* const UI = LocalPlayer ? LocalPlayer->GetSubsystem<UknightUISubsystem>() : nullptr;
+	UknightPrimaryGameLayout* const Layout = UI ? UI->GetLayout() : nullptr;
+	UCommonActivatableWidgetContainerBase* const MenuLayer = Layout ? Layout->GetLayer(knightUIGameplayTags::UI_Layer_Menu) : nullptr;
+	UClass* const ScreenClass = GetDefault<UknightUISettings>()->TutorialDefeatScreenClass.LoadSynchronous();
+	if (!ScreenClass || !MenuLayer)
+	{
+		UE_LOG(LogknightUI, Error, TEXT("Tutorial defeat screen not opened: no TutorialDefeatScreenClass in Knight UI settings or no menu layer."));
+		return;
+	}
+	if (UCommonActivatableWidget* const Menu = PauseMenu.Get()) Menu->DeactivateWidget();
+	// 창이 자기 등장(검은 막·블러)을 맡는다. 레이어의 페이드가 겹치면 멈춘 동안 진행되지 않을 수 있다.
+	const float MenuTransitionDuration = MenuLayer->GetTransitionDuration();
+	MenuLayer->SetTransitionDuration(0.f);
+	TutorialDefeat = MenuLayer->AddWidget(ScreenClass);
+	MenuLayer->SetTransitionDuration(MenuTransitionDuration);
 }
 
 void AknightHUD::OpenRaidResult()
@@ -429,7 +453,10 @@ void AknightHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	if (UltimatePrompt) UltimatePrompt->RemoveFromParent();
 	if (auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr)
+	{
 		Tutorial->OnEntranceChanged.RemoveAll(this);
+		Tutorial->OnPlayerDefeated.RemoveAll(this);
+	}
 	if (AknightRaidGameState* State = GetWorld() ? GetWorld()->GetGameState<AknightRaidGameState>() : nullptr) State->OnIntroChanged.Remove(IntroHandle);
 	HandleIntroChanged(false);
 	if (AknightPlayerController* const KnightPC = Cast<AknightPlayerController>(GetOwningPlayerController()))

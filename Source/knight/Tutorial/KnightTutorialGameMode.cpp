@@ -922,6 +922,53 @@ void AKnightTutorialGameMode::HandlePlayerDeath(AController* PlayerController)
 	Entrance->Abort();
 	ResetHint();
 	if (Trainer) Trainer->SetAIEnabled(false);
+	// 죽은 순간에서 멈추고 패배 창의 선택을 기다린다. 창을 열 HUD가 없으면(서버 단독 등) 예전처럼 바로 다시 시작한다.
+	bDefeatPending = true;
+	OnPlayerDefeated.Broadcast();
+	if (!OnPlayerDefeated.IsBound())
+	{
+		bDefeatPending = false;
+		ScheduleRestart(2.f);
+		return;
+	}
+	if (auto* PC = Cast<APlayerController>(PlayerController ? PlayerController : GetWorld()->GetFirstPlayerController()))
+		bOwnsDefeatPause = SetPause(PC, FCanUnpause::CreateUObject(this, &ThisClass::RetainDefeatPause));
+}
+
+void AKnightTutorialGameMode::ReleaseDefeatPause()
+{
+	bDefeatPending = false;
+	if (bOwnsDefeatPause)
+	{
+		bOwnsDefeatPause = false;
+		ForceClearUnpauseDelegates(this);
+	}
+}
+
+void AKnightTutorialGameMode::RestartAfterDefeat()
+{
+	if (!bDefeatPending) return;
+	ReleaseDefeatPause();
+	ScheduleRestart(0.f);
+}
+
+bool AKnightTutorialGameMode::ReturnToLobbyAfterDefeat()
+{
+	if (!bDefeatPending) return false;
+	auto* Flow = GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>();
+	ReleaseDefeatPause();
+	const bool bTravel = Flow && Flow->RequestOpenMainMenu();
+	UE_LOG(Logknight, Log, TEXT("Tutorial defeat: return to lobby requested (accepted=%d, paused=%d)."), bTravel, GetWorld()->IsPaused());
+	if (bTravel) return true;
+	UE_LOG(Logknight, Warning, TEXT("Tutorial defeat: return to lobby was rejected; keeping the defeat screen."));
+	bDefeatPending = true;
+	if (auto* PC = GetWorld()->GetFirstPlayerController())
+		bOwnsDefeatPause = SetPause(PC, FCanUnpause::CreateUObject(this, &ThisClass::RetainDefeatPause));
+	return false;
+}
+
+void AKnightTutorialGameMode::ScheduleRestart(float Delay)
+{
 	GetWorldTimerManager().SetTimer(RestartTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 	{
 		const auto* Flow = GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>();
@@ -930,7 +977,7 @@ void AKnightTutorialGameMode::HandlePlayerDeath(AController* PlayerController)
 			GetWorldTimerManager().ClearTimer(RestartTimer);
 			UGameplayStatics::OpenLevel(this, FName(*UGameplayStatics::GetCurrentLevelName(this)));
 		}
-	}), 0.5f, true, 2.f);
+	}), 0.5f, true, FMath::Max(Delay, KINDA_SMALL_NUMBER));
 }
 
 void AKnightTutorialGameMode::EndPlay(const EEndPlayReason::Type Reason)
@@ -948,6 +995,7 @@ void AKnightTutorialGameMode::EndPlay(const EEndPlayReason::Type Reason)
 		Trainer->OnAttackEnded.RemoveDynamic(this, &ThisClass::HandleAttackEnded);
 		Trainer->OnDied.RemoveDynamic(this, &ThisClass::OnDied);
 	}
+	ReleaseDefeatPause();
 	Entrance->OnFinished.RemoveAll(this);
 	Entrance->Abort();
 	StopApproach();

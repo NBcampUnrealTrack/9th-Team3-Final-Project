@@ -40,6 +40,7 @@
 #include "Tutorial/knightTutorialMonsterComponent.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterMovementComponent.h"
+#include "Screens/knightTutorialDefeatScreen.h"
 #include "EngineUtils.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
@@ -76,6 +77,9 @@ struct FPlayableTutorialRun
 	bool bSentSkillPress = false;
 	bool bRecordEntrance = false;
 	bool bDeathCheck = false;
+	/** Like Death, but the learner picks "return to lobby" on the defeat screen. */
+	bool bDefeatLobby = false;
+	bool IsDefeatCase() const { return bDeathCheck || bDefeatLobby; }
 	bool bGroggyCheck = false;
 	bool bCheckGuard = false, bLeaveUnguarded = false, bGuardExclusions = false;
 	int32 ExclusionStep = 0;
@@ -101,6 +105,8 @@ struct FPlayableTutorialRun
 	FVector2D PromptTextPosition;
 	uint64 PromptPressedFrame = 0;
 	bool bLethalHit = false;
+	double LethalAt = 0., DefeatSeenAt = -1.;
+	bool bDefeatShot = false, bSentRestart = false;
 	bool bSentSkip = false;
 	bool bCapturedLobby = false;
 	TWeakObjectPtr<UWorld> BeforeDeath;
@@ -561,7 +567,7 @@ struct FPlayableTutorialRun
 		if (Visit.Get() != W) BeginVisit(W, *Pawn, *Monster);
 		if (GM->IsTutorialEntrancePlaying())
 			return CheckEntrance(W, Pawn, Monster, GM->FindComponentByClass<UKnightTutorialEntrance>());
-		if (W->IsPaused() && GM->GetCombatHint() != EKnightCombatHint::Guard && GM->GetCombatHint() != EKnightCombatHint::Roll) return End(false, TEXT("unexpected tutorial pause"));
+		if (W->IsPaused() && !GM->IsDefeatPending() && GM->GetCombatHint() != EKnightCombatHint::Guard && GM->GetCombatHint() != EKnightCombatHint::Roll) return End(false, TEXT("unexpected tutorial pause"));
 		if (!bClosed && GM->GetLesson() == EKnightLesson::Battle)
 		{
 			auto* HUDHint = Widget<UknightHUDHint>(W);
@@ -904,7 +910,7 @@ struct FPlayableTutorialRun
 			}
 		}
 		if (!bEarly && FScreenshotRequest::IsScreenshotRequested()) return true;
-		if (bDeathCheck) return {}; // Die while this guide owns the cinematic multiplier.
+		if (IsDefeatCase()) return {}; // Die while this guide owns the cinematic multiplier.
 		if (bLeave)
 		{
 			auto* Flow = World.GetGameInstance()->GetSubsystem<UKnightGameFlowSubsystem>();
@@ -1185,6 +1191,12 @@ struct FPlayableTutorialRun
 		if (Route == 5 && !F->IsInTutorial() && Widget<UKnightMainMenuWidget>(W))
 		{
 			if (W->GetWorldSettings()->CinematicTimeDilation != 1.f) return End(false, TEXT("cinematic guide speed persisted into lobby"));
+			if (bDefeatLobby)
+			{
+				// Leaving from the defeat screen keeps the slot's tutorial unfinished, like leaving mid-guide.
+				return End(bSentRestart && P->RequiresTutorial() && !W->IsPaused() && !Widget<UknightHUDHint>(W) && FMath::IsNearlyEqual(UGameplayStatics::GetGlobalTimeDilation(W), 1.f),
+					TEXT("lethal damage, defeat screen paused the game, lobby button returned to a clean lobby, slot still incomplete"));
+			}
 			if (bAbort || bLeave)
 			{
 				const bool bExpectedProgress = bLeave ? P->RequiresTutorial() : P->GetTutorialProgress() == EKnightTutorialProgress::Skipped;
@@ -1234,7 +1246,7 @@ struct FPlayableTutorialRun
 				return End(false, TEXT("the tutorial HUD still contains the trainer health display"));
 			bSawCombatHUD |= Lesson == EKnightLesson::Battle && bClosed;
 		}
-		if (!bDeathCheck && Lesson == EKnightLesson::Saving)
+		if (!IsDefeatCase() && Lesson == EKnightLesson::Saving)
 		{
 			if (GM->GetCombatHint() != EKnightCombatHint::None || W->IsPaused()) return End(false, TEXT("notice interrupted lethal-hit settlement"));
 			if (bGroggyCheck) return End(false, TEXT("trainer died before two grounded opportunities"));
@@ -1262,9 +1274,10 @@ struct FPlayableTutorialRun
 				? TEXT("restarted isolated profile rendered K and the displayed key activated the real combat ability")
 				: TEXT("live remap saved, device prompts switched, and the displayed K activated the real combat ability"));
 		}
-		if (bDeathCheck && Lesson == EKnightLesson::Battle && !bLethalHit && W->GetWorldSettings()->CinematicTimeDilation < .02f)
+		if (IsDefeatCase() && Lesson == EKnightLesson::Battle && !bLethalHit && W->GetWorldSettings()->CinematicTimeDilation < .02f)
 		{
 			bLethalHit = true;
+			LethalAt = FPlatformTime::Seconds();
 			BeforeDeath = W;
 			auto* ASC = Pawn->GetAbilitySystemComponent();
 			auto* Effect = NewObject<UGameplayEffect>();
@@ -1275,8 +1288,39 @@ struct FPlayableTutorialRun
 			ASC->ApplyGameplayEffectToSelf(Effect, 1.f, ASC->MakeEffectContext());
 			return true;
 		}
+		if (bLethalHit && BeforeDeath.Get() == W && !bSentRestart)
+		{
+			// Death freezes the game and opens the defeat screen; the learner chooses to restart.
+			const double RealNow = FPlatformTime::Seconds();
+			auto* Defeat = Widget<UknightTutorialDefeatScreen>(W);
+			if (!GM->IsDefeatPending() || !Defeat)
+			{
+				if (RealNow - LethalAt > 8.) return End(false, TEXT("defeat screen did not open after lethal damage"));
+				return true;
+			}
+			if (DefeatSeenAt < 0.) DefeatSeenAt = RealNow;
+			if (!W->IsPaused()) return End(false, TEXT("game kept running behind the defeat screen"));
+			if (RealNow - DefeatSeenAt < 1.) return true;
+			if (!bDefeatShot)
+			{
+				bDefeatShot = true;
+				FScreenshotRequest::RequestScreenshot(Out / TEXT("Defeat.png"), true, false);
+				return true;
+			}
+			if (FScreenshotRequest::IsScreenshotRequested()) return true;
+			auto* Restart = Defeat->GetWidgetFromName(TEXT("Btn_Restart"));
+			auto* Lobby = Defeat->GetWidgetFromName(TEXT("Btn_Lobby"));
+			if (!Restart || !Lobby) return End(false, TEXT("defeat screen is missing its buttons"));
+			const FGeometry& Geometry = (bDefeatLobby ? Lobby : Restart)->GetCachedGeometry();
+			UE_LOG(LogTemp, Display, TEXT("TutorialDefeat screen shown %.2fs after lethal damage; clicking %s"), DefeatSeenAt - LethalAt, bDefeatLobby ? TEXT("lobby") : TEXT("restart"));
+			SlateClick(Geometry.GetAbsolutePosition() + Geometry.GetAbsoluteSize() * .5f);
+			bSentRestart = true;
+			return true;
+		}
 		if (bLethalHit)
 		{
+			if (BeforeDeath.Get() == W && FPlatformTime::Seconds() - DefeatSeenAt > 15.)
+				return End(false, bDefeatLobby ? TEXT("lobby button did not leave the tutorial") : TEXT("restart button did not reload the tutorial"));
 			if (BeforeDeath.Get() != W && !bSentSkip)
 			{
 				TActorIterator<APlayerStart> Start(W);
@@ -1321,7 +1365,7 @@ struct FPlayableTutorialRun
 			const FVector Local = FRotator(0, PC->GetControlRotation().Yaw, 0).UnrotateVector((Monster->GetActorLocation() - Pawn->GetActorLocation()).GetSafeNormal2D());
 			Press(knightGameplayTags::InputTag_Move, FInputActionValue(FVector2D(Local.Y, Local.X)));
 		}
-		if (Lesson == EKnightLesson::Battle && bClosed && !bApproachChecked && !bDeathCheck)
+		if (Lesson == EKnightLesson::Battle && bClosed && !bApproachChecked && !IsDefeatCase())
 			if (const auto Checked = CheckApproach(W, *Pawn, *Monster); Checked.IsSet()) return Checked.GetValue();
 		if (bGuardExclusions && bApproachChecked) return CheckGuardExclusions(*Pawn, *Monster);
 		if (bRecord && Now >= NextShot && !FScreenshotRequest::IsScreenshotRequested())
@@ -1538,6 +1582,7 @@ FAutoConsoleCommandWithWorldAndArgs GPlayableTutorialCheck(TEXT("knight.Playable
 		Run->bEarly = Args.Contains(TEXT("Early"));
 		Run->bAbort = Args.Contains(TEXT("Abort"));
 		Run->bDeathCheck = Args.Contains(TEXT("Death"));
+		Run->bDefeatLobby = Args.Contains(TEXT("DefeatLobby"));
 		Run->bGuardExclusions = Args.Contains(TEXT("GuardExclusions"));
 		Run->bLeaveUnguarded = Args.Contains(TEXT("GuardMiss"));
 		Run->bCheckGuard = Run->bLeaveUnguarded || Args.Contains(TEXT("Guard"));

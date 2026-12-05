@@ -4,6 +4,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "CommonButtonBase.h"
 #include "CommonTextBlock.h"
+#include "Components/BackgroundBlur.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
@@ -1068,6 +1069,66 @@ bool UknightUIEditorLibrary::BuildRaidResult(UWidgetBlueprint* WidgetBlueprint, 
 	Return->SetButtonText(NSLOCTEXT("knightUI", "ResultReturn", "지금 귀환"));
 	Footer->AddChildToHorizontalBox(Return)->SetVerticalAlignment(VAlign_Center);
 	AddToColumn(Column, Footer, HAlign_Fill, FMargin(0.f, 26.f, 0.f, 0.f));
+
+	EndBuild(WidgetBlueprint);
+	return true;
+}
+
+bool UknightUIEditorLibrary::BuildTutorialDefeat(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> ButtonClass, TSubclassOf<UCommonTextStyle> TitleStyle,
+	TSubclassOf<UCommonTextStyle> BodyDimStyle)
+{
+	if (!ButtonClass || !ButtonClass->IsChildOf<UknightButtonBase>() || !BeginBuild(WidgetBlueprint, TEXT("BuildTutorialDefeat")))
+	{
+		return false;
+	}
+
+	UOverlay* const Root = NewWidget<UOverlay>(WidgetBlueprint, TEXT("Overlay_Root"));
+	WidgetBlueprint->WidgetTree->RootWidget = Root;
+
+	// 멈춘 화면을 흐리게 한 뒤 검게 덮는다. 블러 세기와 막의 투명도는 C++가 0에서 올린다.
+	UBackgroundBlur* const Blur = NewWidget<UBackgroundBlur>(WidgetBlueprint, TEXT("Blur_Background"), true);
+	Blur->SetBlurStrength(0.f);
+	AddToOverlay(Root, Blur, HAlign_Fill, VAlign_Fill);
+	UImage* const Dim = NewWidget<UImage>(WidgetBlueprint, TEXT("Img_Dim"), true);
+	Dim->SetBrush(SolidBrush(FLinearColor::White));
+	Dim->SetColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.65f));
+	AddToOverlay(Root, Dim, HAlign_Fill, VAlign_Fill);
+
+	UFont* const LabelFontObject = LoadObject<UFont>(nullptr, TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR"));
+	UTextBlock* const Caption = NewWidget<UTextBlock>(WidgetBlueprint, TEXT("Txt_ReportCaption"));
+	FSlateFontInfo CaptionFont(LabelFontObject, 11, TEXT("Medium"));
+	CaptionFont.LetterSpacing = 200;
+	Caption->SetFont(CaptionFont);
+	Caption->SetColorAndOpacity(FLinearColor(FColor(0xE5, 0x48, 0x4D)));
+	Caption->SetText(INVTEXT("MISSION FAILED"));
+
+	// 레이드 결과창과 같은 보고 패널(남색 유리판). 외곽선과 모서리 브래킷은 UknightTutorialDefeatScreen이 그린다.
+	USizeBox* const Report = NewSizeBox(WidgetBlueprint, TEXT("Report"), 520.f, 0.f);
+	Report->bIsVariable = true;
+	AddToOverlay(Root, Report, HAlign_Center, VAlign_Center);
+	UBorder* const Frame = NewWidget<UBorder>(WidgetBlueprint, TEXT("Border_Frame"));
+	Frame->SetBrush(SolidBrush(FLinearColor(FColor(0x0A, 0x11, 0x1D, 0xC8))));
+	Frame->SetPadding(FMargin(36.f, 26.f, 36.f, 24.f));
+	Report->AddChild(Frame);
+	UVerticalBox* const Column = NewWidget<UVerticalBox>(WidgetBlueprint, TEXT("VerticalBox_Report"));
+	Frame->SetContent(Column);
+
+	AddToColumn(Column, Caption, HAlign_Left);
+	AddToColumn(Column, NewHUDImage(WidgetBlueprint, TEXT("Img_ReportAccent"), Frost, FVector2D(32.f, 1.f)), HAlign_Fill, FMargin(0.f, 10.f, 0.f, 18.f));
+	AddToColumn(Column, NewText(WidgetBlueprint, TEXT("Txt_Title"), TitleStyle, NSLOCTEXT("knightUI", "TutorialDefeatTitle", "재시작하시겠습니까?"), true), HAlign_Center);
+	AddToColumn(Column, NewText(WidgetBlueprint, TEXT("Txt_Subtitle"), BodyDimStyle,
+		NSLOCTEXT("knightUI", "TutorialDefeatBody", "기체가 대파되었습니다."), true), HAlign_Center, FMargin(0.f, 8.f, 0.f, 0.f));
+
+	UHorizontalBox* const Footer = NewWidget<UHorizontalBox>(WidgetBlueprint, TEXT("HorizontalBox_Buttons"));
+	UknightButtonBase* const Restart = NewWidget<UknightButtonBase>(WidgetBlueprint, TSubclassOf<UknightButtonBase>(ButtonClass), TEXT("Btn_Restart"), true);
+	Restart->SetButtonText(NSLOCTEXT("knightUI", "TutorialDefeatRestart", "재시작"));
+	Footer->AddChildToHorizontalBox(Restart)->SetVerticalAlignment(VAlign_Center);
+	UknightButtonBase* const Lobby = NewWidget<UknightButtonBase>(WidgetBlueprint, TSubclassOf<UknightButtonBase>(ButtonClass), TEXT("Btn_Lobby"), true);
+	Lobby->SetButtonText(NSLOCTEXT("knightUI", "TutorialDefeatLobby", "로비로 돌아가기"));
+	UHorizontalBoxSlot* const LobbySlot = Footer->AddChildToHorizontalBox(Lobby);
+	LobbySlot->SetVerticalAlignment(VAlign_Center);
+	LobbySlot->SetPadding(FMargin(16.f, 0.f, 0.f, 0.f));
+	AddToColumn(Column, Footer, HAlign_Center, FMargin(0.f, 28.f, 0.f, 0.f));
 
 	EndBuild(WidgetBlueprint);
 	return true;
