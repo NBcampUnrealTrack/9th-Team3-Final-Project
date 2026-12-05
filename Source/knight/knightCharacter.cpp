@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "knightCharacter.h"
+#include "Environment/knightFootContact.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
 #include "Engine/LocalPlayer.h"
 #include "Camera/CameraComponent.h"
@@ -134,6 +135,7 @@ FGenericTeamId AknightCharacter::GetGenericTeamId() const
 void AknightCharacter::BeginPlay()
 {
 	Super::BeginPlay();
+	AddKnightFootContacts(*this);
 #if WITH_EDITOR
 	if (GetWorld()->IsGameWorld() && GetNetMode() != NM_DedicatedServer)
 	{

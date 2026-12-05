@@ -84,8 +84,10 @@ namespace
 	}
 
 	/** 선택지 키 → 화면에 보이는 이름. 모르는 키(해상도·FPS 숫자, 언어 이름)는 그대로 보여 준다. */
-	FText OptionLabel(const FString& Key)
+	FText OptionLabel(FName Setting, const FString& Key)
 	{
+		// Both Chinese text variants use the same recorded dialogue.
+		if (Setting == TEXT("Dubbing") && Key == TEXT("zh-Hans")) return FText::AsCultureInvariant(TEXT("中文"));
 		if (Key == UKnightSettingsWidget::OnText) return LOCTEXT("OptionOn", "켜기");
 		if (Key == UKnightSettingsWidget::OffText) return LOCTEXT("OptionOff", "끄기");
 		if (Key == TEXT("GuideNormal")) return LOCTEXT("GuideNormal", "보통");
@@ -150,7 +152,7 @@ namespace
 		Item.Description = Description;
 		Item.Type = EKnightSettingControl::Rotator;
 		Item.Options = Options;
-		for (const FString& Option : Options) Item.OptionLabels.Add(OptionLabel(Option));
+		for (const FString& Option : Options) Item.OptionLabels.Add(OptionLabel(Id, Option));
 		return Item;
 	}
 	FKnightSettingItem Toggle(FName Id, const FText& Label, const FText& Description)
@@ -307,6 +309,7 @@ void UKnightSettingsWidget::CopyPersonal(UknightSharedSettings* To, const Uknigh
 	To->MusicVolume = From->MusicVolume;
 	To->SFXVolume = From->SFXVolume;
 	To->VoiceVolume = From->VoiceVolume;
+	To->DubbingCulture = From->DubbingCulture;
 }
 
 FString UKnightSettingsWidget::GetValue(FName Id, bool bSaved) const
@@ -345,6 +348,7 @@ FString UKnightSettingsWidget::GetValue(FName Id, bool bSaved) const
 	if (Id == TEXT("Music")) return Number(P->MusicVolume * 100.f);
 	if (Id == TEXT("SFX")) return Number(P->SFXVolume * 100.f);
 	if (Id == TEXT("Voice")) return Number(P->VoiceVolume * 100.f);
+	if (Id == TEXT("Dubbing")) return P->DubbingCulture;
 	if (Id == TEXT("CombatGuideTextSize"))
 	{
 		switch (P->CombatGuideTextSize)
@@ -487,7 +491,7 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		Volume.Items.Add(Slider(TEXT("Master"), LOCTEXT("Master", "마스터"), LOCTEXT("MasterExplanation", "전체 소리의 크기를 조절합니다. 조절 중 미리 듣고, 적용하면 저장합니다."), 0.f, 100.f));
 		Volume.Items.Add(Slider(TEXT("Music"), LOCTEXT("Music", "배경 음악"), LOCTEXT("MusicExplanation", "음악의 크기를 조절합니다."), 0.f, 100.f));
 		Volume.Items.Add(Slider(TEXT("SFX"), LOCTEXT("SFX", "효과음"), LOCTEXT("SFXExplanation", "효과음의 크기를 조절합니다."), 0.f, 100.f));
-		Volume.Items.Add(Slider(TEXT("Voice"), LOCTEXT("Voice", "음성"), LOCTEXT("VoiceExplanation", "음성의 크기를 조절합니다."), 0.f, 100.f));
+		Volume.Items.Add(Slider(TEXT("Voice"), LOCTEXT("DubbingVolume", "더빙 음량"), LOCTEXT("DubbingVolumeDesc", "더빙 음량을 조절합니다."), 0.f, 100.f));
 		Volume.Note = LOCTEXT("VolumeNote", "조절하는 동안 바로 들립니다. 적용을 눌러야 저장됩니다.");
 
 		FKnightSettingSection& Subtitle = AddSection(LOCTEXT("SectionSUBTITLE", "자막"));
@@ -500,6 +504,8 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		TArray<FString> CultureOptions;
 		for (const TPair<const TCHAR*, const TCHAR*>& Culture : GameCultures) CultureOptions.Add(Culture.Key);
 		Language.Items.Add(Rotator(TEXT("Language"), LOCTEXT("Language", "언어"), LOCTEXT("LanguageDesc", "화면에 보이는 글자의 언어입니다. 적용하면 바로 바뀝니다."), CultureOptions));
+		Language.Items.Add(Rotator(TEXT("Dubbing"), LOCTEXT("AssistantDubbing", "더빙"),
+			LOCTEXT("AssistantDubbingDesc", "AI 비서의 음성 언어입니다. 적용하면 다음 대사부터 바뀝니다."), UknightAudioSubsystem::GetDubbingCultures()));
 	}
 	else
 	{
@@ -530,7 +536,7 @@ int32 UKnightSettingsWidget::GetDirtyCount() const
 		TEXT("WindowMode"), TEXT("Display"), TEXT("Resolution"), TEXT("FPS"), TEXT("VSync"), TEXT("DLSS"), TEXT("AA"), TEXT("Shadows"), TEXT("Textures"),
 		TEXT("Effects"), TEXT("PostProcess"), TEXT("ViewDistance"), TEXT("RenderScale"), TEXT("MotionBlur"), TEXT("MouseSensitivity"),
 		TEXT("MouseAcceleration"), TEXT("Master"), TEXT("Music"), TEXT("SFX"), TEXT("Voice"), TEXT("Subtitles"), TEXT("CombatGuideTextSize"),
-		TEXT("FOV"), TEXT("Gamma"), TEXT("Brightness"), TEXT("Language") };
+		TEXT("FOV"), TEXT("Gamma"), TEXT("Brightness"), TEXT("Language"), TEXT("Dubbing") };
 	int32 Count = 0;
 	for (const FName Id : Ids)
 	{
@@ -551,7 +557,8 @@ bool UKnightSettingsWidget::IsPersonalDirty() const
 	return A.MouseSensitivity != B.MouseSensitivity || A.bMouseAcceleration != B.bMouseAcceleration
 		|| A.FieldOfViewOffset != B.FieldOfViewOffset || A.Brightness != B.Brightness || A.Gamma != B.Gamma
 		|| A.CombatGuideTextSize != B.CombatGuideTextSize || A.bSubtitlesEnabled != B.bSubtitlesEnabled || A.MasterVolume != B.MasterVolume
-		|| A.MusicVolume != B.MusicVolume || A.SFXVolume != B.SFXVolume || A.VoiceVolume != B.VoiceVolume;
+		|| A.MusicVolume != B.MusicVolume || A.SFXVolume != B.SFXVolume || A.VoiceVolume != B.VoiceVolume
+		|| A.DubbingCulture != B.DubbingCulture;
 }
 
 bool UKnightSettingsWidget::IsKeyDirty() const
@@ -575,7 +582,8 @@ bool UKnightSettingsWidget::IsCurrentTabDirty() const
 		return IsKeyDirty() || Draft.MouseSensitivity != Saved.MouseSensitivity || Draft.bMouseAcceleration != Saved.bMouseAcceleration;
 	case 2:
 		return Draft.MasterVolume != Saved.MasterVolume || Draft.MusicVolume != Saved.MusicVolume || Draft.SFXVolume != Saved.SFXVolume
-			|| Draft.CombatGuideTextSize != Saved.CombatGuideTextSize || Draft.VoiceVolume != Saved.VoiceVolume || Draft.bSubtitlesEnabled != Saved.bSubtitlesEnabled || DraftCulture != SavedCulture;
+			|| Draft.CombatGuideTextSize != Saved.CombatGuideTextSize || Draft.VoiceVolume != Saved.VoiceVolume
+			|| Draft.DubbingCulture != Saved.DubbingCulture || Draft.bSubtitlesEnabled != Saved.bSubtitlesEnabled || DraftCulture != SavedCulture;
 	case 3:
 		return Draft.FieldOfViewOffset != Saved.FieldOfViewOffset || Draft.Brightness != Saved.Brightness || Draft.Gamma != Saved.Gamma;
 	default:
@@ -696,6 +704,7 @@ void UKnightSettingsWidget::OptionEdited(FName Id, const FString& Value)
 	else if (Id == TEXT("Music")) DraftPersonal->MusicVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
 	else if (Id == TEXT("SFX")) DraftPersonal->SFXVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
 	else if (Id == TEXT("Voice")) DraftPersonal->VoiceVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
+	else if (Id == TEXT("Dubbing") && UknightAudioSubsystem::GetDubbingCultures().Contains(Value)) DraftPersonal->DubbingCulture = Value;
 	else if (Id == TEXT("CombatGuideTextSize"))
 	{
 		if (Value == TEXT("GuideNormal")) DraftPersonal->CombatGuideTextSize = EKnightCombatGuideSize::Normal;
@@ -844,8 +853,8 @@ void UKnightSettingsWidget::Apply()
 		else
 		#endif
 		{
-			// 두 번째 인자 true = GameUserSettings.ini [Internationalization] Culture 에 저장해 다음 실행에도 쓴다
-			bChanged = UKismetInternationalizationLibrary::SetCurrentCulture(DraftCulture, true);
+			// Save text and formatting without resetting the voice asset group's culture.
+			bChanged = UKismetInternationalizationLibrary::SetCurrentLanguageAndLocale(DraftCulture, true);
 		}
 		if (!bChanged)
 		{
@@ -1009,6 +1018,7 @@ void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
 		DraftPersonal->MusicVolume = Source.MusicVolume;
 		DraftPersonal->SFXVolume = Source.SFXVolume;
 		DraftPersonal->VoiceVolume = Source.VoiceVolume;
+		DraftPersonal->DubbingCulture = Source.DubbingCulture;
 		DraftPersonal->bSubtitlesEnabled = Source.bSubtitlesEnabled;
 		DraftPersonal->CombatGuideTextSize = Source.CombatGuideTextSize;
 		DraftCulture = bDefaults ? FString(GameCultures[0].Key) : SavedCulture;

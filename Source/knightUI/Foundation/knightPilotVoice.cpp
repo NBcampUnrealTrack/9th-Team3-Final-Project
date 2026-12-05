@@ -35,14 +35,14 @@ void UknightPilotVoice::Preload()
 	{
 		if (!Voice->IsNull())
 		{
-			Paths.AddUnique(UknightAudioSubsystem::GetPlaybackVoice(*Voice).ToSoftObjectPath());
+			Paths.AddUnique(Voice->ToSoftObjectPath());
 		}
 	}
 	for (const auto& Entry : Settings->UltimateStartVoices)
 	{
 		if (!Entry.Value.IsNull())
 		{
-			Paths.AddUnique(UknightAudioSubsystem::GetPlaybackVoice(Entry.Value).ToSoftObjectPath());
+			Paths.AddUnique(Entry.Value.ToSoftObjectPath());
 		}
 	}
 	if (!Paths.IsEmpty())
@@ -452,6 +452,6 @@ void UknightPilotVoice::PlayInWorld(const UWorld* World, const TSoftObjectPtr<US
 	UknightAudioSubsystem* const Audio = GameInstance ? GameInstance->GetSubsystem<UknightAudioSubsystem>() : nullptr;
 	if (Audio && !Voice.IsNull())
 	{
-		Audio->QueueVoice(UknightAudioSubsystem::GetPlaybackVoice(Voice).LoadSynchronous(), bUrgent, bCanExpire);
+		Audio->QueueVoice(Voice.LoadSynchronous(), bUrgent, bCanExpire);
 	}
 }

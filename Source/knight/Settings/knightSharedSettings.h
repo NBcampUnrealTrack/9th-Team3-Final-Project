@@ -70,4 +70,8 @@ public:
 
 	UPROPERTY(SaveGame, BlueprintReadWrite, Category="Knight|Settings|Audio", meta=(ClampMin=0, ClampMax=1))
 	float VoiceVolume = 1.f;
+
+	/** AI voice only. Screen text and subtitles follow the game's text culture. */
+	UPROPERTY(SaveGame, BlueprintReadWrite, Category="Knight|Settings|Audio")
+	FString DubbingCulture = TEXT("ko");
 };

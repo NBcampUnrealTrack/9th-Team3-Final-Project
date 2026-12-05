@@ -17,9 +17,8 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FknightVoiceStarted, USoundBase* /*Voice*/);
 /**
  * Game-wide audio services.
  *
- * Volume: each category (Master, Music, SFX, Voice, UI) maps to an Audio Modulation control bus in
- * UknightAudioSettings. Values are remembered here and re-applied whenever a map loads, because bus mixes
- * live per world.
+ * Volume: the user mix scales the sound classes, including active voices. Master scales their parent.
+ * Audio Modulation buses serve as a fallback for categories without a class.
  *
  * Music: one looping music sound per world. SetMusicState writes an int parameter (MusicStateParameter)
  * so a MetaSound can switch layers or sections without restarting (explore, combat, enraged, victory).
@@ -60,7 +59,13 @@ public:
 	void PlayVoice(USoundBase* Voice, bool bUrgent = false);
 
 	bool IsVoicePlaying() const;
-	static TSoftObjectPtr<USoundBase> GetPlaybackVoice(const TSoftObjectPtr<USoundBase>& Voice);
+
+	/** Pilot language is independent of the text culture. Changes apply when the next line starts. */
+	static const TArray<FString>& GetDubbingCultures();
+	UFUNCTION(BlueprintCallable, Category="Knight|Audio")
+	void SetDubbingCulture(const FString& Culture);
+	UFUNCTION(BlueprintPure, Category="Knight|Audio")
+	const FString& GetDubbingCulture() const { return DubbingCulture; }
 
 	/** One-time mechanic hints can wait past the normal combat callout deadline. */
 	void QueueVoice(USoundBase* Voice, bool bUrgent, bool bCanExpire);
@@ -107,6 +112,7 @@ private:
 	float ResolveFadeTime(float FadeTime) const;
 	void HandleMusicFinished(UAudioComponent* Component);
 	void ReplayMusic();
+	USoundBase* GetPlaybackVoice(USoundBase* Source) const;
 	void StartVoice(USoundBase* Voice, bool bCanExpire);
 	void HandleVoiceFinished(UAudioComponent* Component);
 	void PlayNextVoice();
@@ -130,6 +136,9 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USoundBase>> VoiceQueue;
 	TArray<double> VoiceQueueDeadlines;
+	FString DubbingCulture = TEXT("ko");
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> ActiveVoiceSource;
 	TWeakObjectPtr<UAudioComponent> VoiceComponent;
 	bool bPlayingExpirableVoice = false;
 	FTSTicker::FDelegateHandle VoiceGapTicker;

@@ -560,7 +560,7 @@ void UknightGameplayAbility_RepairKit::PlayReboot(ACharacter* Character)
 		UGameInstance* const GameInstance = World->GetGameInstance();
 		if (UknightAudioSubsystem* const Audio = GameInstance ? GameInstance->GetSubsystem<UknightAudioSubsystem>() : nullptr)
 		{
-			Audio->QueueVoice(UknightAudioSubsystem::GetPlaybackVoice(RebootVoice.Get()).LoadSynchronous(), false, false);
+			Audio->QueueVoice(RebootVoice.Get(), false, false);
 		}
 	}
 }
