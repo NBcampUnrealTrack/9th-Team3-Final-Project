@@ -39,6 +39,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Tutorial/knightTutorialMonsterComponent.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterMovementComponent.h"
 #include "EngineUtils.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
@@ -830,7 +831,10 @@ struct FPlayableTutorialRun
 		const float HP = Pawn.GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute());
 		if (PromptObservedAt < 0.)
 		{
-			PromptObservedAt = Real;
+			// Time the ramp from the game mode's start, not from when this check first saw the hint.
+			// A slow frame can delay that first sighting by several hundred ms and make a correct ramp look short.
+			PromptObservedAt = GM.GetGuideStartedAt() > 0. ? FMath::Min(Real, GM.GetGuideStartedAt()) : Real;
+			UE_LOG(LogTemp, Display, TEXT("TutorialGuide %s hint observed %.3fs after guide start"), bRoll ? TEXT("roll") : TEXT("guard"), Real - PromptObservedAt);
 			CueHealth = HP;
 			RampSample = 0;
 			if (bPad)
@@ -875,7 +879,7 @@ struct FPlayableTutorialRun
 				FrozenMontageTime = MontageTime;
 				FrozenTransform = Monster.GetActorTransform();
 				FrozenBones = Bones;
-				UE_LOG(LogTemp, Display, TEXT("TutorialGuide %s entered world pause after %.3f real seconds from observed cue"), bRoll ? TEXT("roll") : TEXT("guard"), Real - PromptObservedAt);
+				UE_LOG(LogTemp, Display, TEXT("TutorialGuide %s entered world pause after %.3f real seconds from guide start"), bRoll ? TEXT("roll") : TEXT("guard"), Real - PromptObservedAt);
 				// An unrelated gameplay press must not leave the pause or queue an attack.
 				auto* PC = CastChecked<APlayerController>(Pawn.GetController());
 				PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftMouseButton, IE_Pressed, 1.f));
@@ -967,9 +971,12 @@ struct FPlayableTutorialRun
 		// Leave every input released until ordinary combat AI commits its first attack.
 		if (!Combat->MonsterPatterns.IsEmpty())
 		{
-			if (Travel < 90. || MaxApproachSpeed > 180. || *PrimaryActivations != 0 || Combat->HeavyHits != 0)
-				return End(false, FString::Printf(TEXT("invalid unprompted approach: travel %.0f, distant speed %.0f, primary=%d, hits=%d"),
-					Travel, MaxApproachSpeed, *PrimaryActivations, Combat->HeavyHits));
+			// The trainer may walk or run toward the learner (it runs when the arena start is far), but must not dash or charge.
+			const auto* Move = Cast<UknightMonsterMovementComponent>(Monster.GetCharacterMovement());
+			const double SpeedLimit = (Move ? Move->GetLocomotionTopSpeed() : 180.) * 1.1;
+			if (Travel < 90. || MaxApproachSpeed > SpeedLimit || *PrimaryActivations != 0 || Combat->HeavyHits != 0)
+				return End(false, FString::Printf(TEXT("invalid unprompted approach: travel %.0f, distant speed %.0f (limit %.0f), primary=%d, hits=%d"),
+					Travel, MaxApproachSpeed, SpeedLimit, *PrimaryActivations, Combat->HeavyHits));
 			bApproachChecked = true;
 			if (bLethalGroggyCheck)
 			{

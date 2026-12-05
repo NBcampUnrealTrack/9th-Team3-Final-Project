@@ -42,6 +42,8 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 	EKnightLesson GetLesson() const { return Lesson; }
 	EKnightCombatHint GetCombatHint() const;
+	/** 가드·구르기 안내가 시작된 실시간(FPlatformTime::Seconds). 안내 램프는 여기서부터 GuideRampSeconds 동안 진행된다. */
+	double GetGuideStartedAt() const { return GuideStartedAt; }
 	bool IsTutorialEntrancePlaying() const;
 	bool IsPracticeInputBlocked() const;
 	bool HasPracticeFeedback() const;

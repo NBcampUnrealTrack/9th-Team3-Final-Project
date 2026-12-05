@@ -52,6 +52,9 @@ public:
 	 */
 	bool IsSlowingFromRun() const;
 
+	/** 평소 이동(걷기·달리기)으로 낼 수 있는 가장 빠른 속도. 달리기가 없으면 MaxWalkSpeed. 돌진·도약 같은 어빌리티 이동은 포함하지 않는다. */
+	float GetLocomotionTopSpeed() const { return FMath::Max(MaxWalkSpeed, RunSpeed); }
+
 	/** 지금 회전 속도에 곱할 값. SlowTags가 있으면 SlowTurnScale, 없으면 1. */
 	float GetTurnScale() const { return IsMovementSlowed() ? SlowTurnScale : 1.f; }
 
