@@ -20,7 +20,7 @@
 
 | 에셋 | 원본 파일 |
 |---|---|
-| S_Janyeol_Slam_01 / _02 | `Tools/Sound/TestSound_Janyeol_Slam_1.wav` / `_2.wav` (예전 임시 소리. 팀 공용 타격음 SC_Janyeol_Slam에서 씀) |
+| S_Janyeol_Slam_01 / _02 | `Tools/Sound/Janyeol/TestSound_Janyeol_Slam_1.wav` / `_2.wav` (예전 임시 소리. 팀 공용 타격음 SC_Janyeol_Slam에서 씀) |
 | S_Janhyang_Sonic_Tinnitus | `CRT_Janhyang_Sonic_Tinnitus_3s.wav` |
 | S_Janhyang_WingFlap_Hover | `CRT_Janhyang_WingFlap_Hover_Loop.wav` |
 
