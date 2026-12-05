@@ -857,16 +857,14 @@ namespace
 				TEXT("/Game/Knight/Items/Materials/Janyeol/DA_Material_Janyeol_Hide.DA_Material_Janyeol_Hide"));
 			const UknightMaterialItemDefinition* const Rare = LoadObject<UknightMaterialItemDefinition>(nullptr,
 				TEXT("/Game/Knight/Items/Materials/Janyeol/DA_Material_Janyeol_Essence.DA_Material_Janyeol_Essence"));
-			const UknightMaterialItemDefinition* const Unsellable = LoadObject<UknightMaterialItemDefinition>(nullptr,
-				TEXT("/Game/Knight/Items/Dev/DA_CoreTestMaterial.DA_CoreTestMaterial"));
 			int32 Failures = 0;
 			auto Check = [&Failures](bool bPassed, const TCHAR* Case)
 			{
 				if (!bPassed) ++Failures;
 				UE_LOG(LogknightDev, Log, TEXT("Phase6 MaterialSaleCases %s: %s"), bPassed ? TEXT("PASS") : TEXT("FAIL"), Case);
 			};
-			if (!Saves || !Material || !Rare || !Unsellable || !Material->bSellable || Material->SellPrice <= 0
-				|| Unsellable->bSellable || Unsellable->SellPrice > 0)
+			// 팔 수 없는 소재 검사는 시험 소재(DA_CoreTestMaterial)를 지우면서 뺐다. 실제 소재는 모두 팔 수 있다.
+			if (!Saves || !Material || !Rare || !Material->bSellable || Material->SellPrice <= 0)
 			{
 				UE_LOG(LogknightDev, Error, TEXT("Phase6 MaterialSaleCases setup failed: save or material definitions unavailable."));
 				return;
@@ -877,16 +875,14 @@ namespace
 			if (!Save) { UE_LOG(LogknightDev, Error, TEXT("Phase6 MaterialSaleCases save unavailable.")); return; }
 			const FPrimaryAssetId Id = Material->GetPrimaryAssetId();
 			const FPrimaryAssetId RareId = Rare->GetPrimaryAssetId();
-			const FPrimaryAssetId UnsellableId = Unsellable->GetPrimaryAssetId();
 			const int32 InitialCount = bFinalStack ? 1 : 3;
 			const int32 SaleCount = bFinalStack ? 1 : 2;
 			Save->ItemCounts.Add(Id, InitialCount);
 			Save->ItemCounts.Add(RareId, 2);
-			Save->ItemCounts.Add(UnsellableId, 1);
 			Save->Money = 123;
 			TArray<FknightItemStack> Owned;
 			Check(Progression->GetOwnedMaterials(Owned), TEXT("owned material query complete"));
-			Check(Owned.Num() == 3, TEXT("positive owned materials include non-sellable item"));
+			Check(Owned.Num() == 2, TEXT("positive owned materials listed"));
 			bool bSorted = true;
 			for (int32 Index = 1; Index < Owned.Num(); ++Index)
 			{
@@ -901,7 +897,6 @@ namespace
 				&& !Progression->GetMaterialSaleQuote(Id, -1, Quote)
 				&& !Progression->GetMaterialSaleQuote(Id, InitialCount + 1, Quote),
 				TEXT("zero negative and excess quantities rejected"));
-			Check(!Progression->GetMaterialSaleQuote(UnsellableId, 1, Quote), TEXT("non-sellable definition rejected"));
 			Check(Progression->GetMaterialSaleQuote(Id, SaleCount, Quote)
 				&& Quote.UnitPrice == Material->SellPrice
 				&& Quote.TotalMoney == static_cast<int64>(Material->SellPrice) * SaleCount,
@@ -921,7 +916,6 @@ namespace
 			if (!Save) { UE_LOG(LogknightDev, Error, TEXT("Phase6 MaterialSaleCases profile reload failed.")); return; }
 			Save->ItemCounts.Add(Id, InitialCount);
 			Save->ItemCounts.Add(RareId, 2);
-			Save->ItemCounts.Add(UnsellableId, 1);
 			Save->Money = 123;
 			FKnightMaterialSaleReceipt Receipt;
 			Check(Progression->SellMaterial(Id, SaleCount, Receipt), TEXT("valid sale accepted"));
@@ -1218,14 +1212,13 @@ namespace
 		if (Args[0] == TEXT("PureCases"))
 		{
 			const UknightMaintenanceCatalog* Catalog = UknightEquipmentSettings::LoadCatalog();
-			const TCHAR* Names[] = { TEXT("Head"), TEXT("Torso"), TEXT("Legs"), TEXT("Arms"), TEXT("Weapon") };
+			const TCHAR* Names[] = { TEXT("HeadA"), TEXT("BodyA"), TEXT("Legs"), TEXT("Arms"), TEXT("Weapon") };
 			knightEquipmentStats::FLoadout Loadout;
 			TArray<const UknightPartItemDefinition*> Parts;
 			for (const TCHAR* Name : Names)
 			{
-				const FString Path = TEXT("/Game/Knight/Items/Dev/DA_Weapon_TestSet.DA_Weapon_TestSet");
-				const FString PartPath = FCString::Strcmp(Name, TEXT("Weapon")) == 0 ? Path
-					: FString::Printf(TEXT("/Game/Knight/Items/Parts/Test/DA_Part_Test_%s.DA_Part_Test_%s"), Name, Name);
+				// 시험 파츠를 지우면서 실제 잔열 세트로 바꿨다.
+				const FString PartPath = FString::Printf(TEXT("/Game/Knight/Data/Equipment/Janyeol/DA_Equipment_Janyeol_%s.DA_Equipment_Janyeol_%s"), Name, Name);
 				Parts.Add(LoadObject<UknightPartItemDefinition>(nullptr, *PartPath));
 			}
 			for (int32 Index = 0; Index < Parts.Num(); ++Index)

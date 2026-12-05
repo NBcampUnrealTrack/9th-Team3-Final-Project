@@ -199,7 +199,7 @@ void AKnightMenuPlayerController::KnightCoreProfileStatus()
 #if WITH_EDITOR
 	const UknightSaveSubsystem* const Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
 	const UknightSaveGame* const Save = Saves ? Saves->GetSaveGame() : nullptr;
-	const int32 MaterialCount = Save ? Save->ItemCounts.FindRef(FPrimaryAssetId(TEXT("Item"), TEXT("DA_CoreTestMaterial"))) : -1;
+	const int32 MaterialCount = Save ? Save->ItemCounts.FindRef(FPrimaryAssetId(TEXT("Item"), TEXT("DA_Material_Janyeol_Hide"))) : -1;
 	UE_LOG(Logknight, Log, TEXT("KnightCoreProfileStatus slot=%s exists=%d loadFailed=%d busy=%d material=%d upgrades=%d unlocks=%d runs=%d"),
 		Saves ? *Saves->GetActiveSlotId() : TEXT("None"), Saves && Saves->DoesSlotExist(Saves->GetActiveSlotId()),
 		Saves && Saves->DidLoadFail(), Saves && Saves->IsSaveInFlight(), MaterialCount,

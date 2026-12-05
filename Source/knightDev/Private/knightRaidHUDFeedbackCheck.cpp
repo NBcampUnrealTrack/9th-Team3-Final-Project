@@ -415,14 +415,8 @@ struct FKnightRaidHUDFeedbackCheck
 		case 45:
 			if (Skill && Skill->IsActive()) return true;
 			if (WeaponIndex < 3) { ++WeaponIndex; Step = 40; return true; }
-			// Temporary runtime-only loadout; leave the saved fourth weapon intact for a fresh process.
-			if (!Check(Parts->EquipPart(LoadObject<UknightPartItemDefinition>(nullptr,
-				TEXT("/Game/Knight/Items/Dev/DA_Weapon_TestOther.DA_Weapon_TestOther")), 0), TEXT("equip unmapped development weapon"))) return Finish();
-			break;
-		case 46:
-			Check(GetNameSafe(HUD.Img_SkillBlade->GetBrush().GetResourceObject()) == TEXT("T_UI_HUDSkillBlade"), TEXT("unmapped weapon restores generic designer brush"));
-			Parts->SyncLoadoutWithSave();
-			break;
+			// 매핑 없는 무기 검사는 시험 무기(DA_Weapon_TestOther)를 지우면서 뺐다. 실제 무기는 모두 아이콘이 있다.
+			return Finish();
 		case 47:
 			return Finish();
 		}

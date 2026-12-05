@@ -60,10 +60,8 @@ namespace
 	bool IsExcludedCraftingRecipe(const UknightCraftRecipeDefinition* Recipe)
 	{
 		if (!Recipe) return false;
-		const FName PackageName = Recipe->GetOutermost()->GetFName();
-		return PackageName == FName(TEXT("/Game/Knight/Dev/Maintenance/DA_Recipe_Test_Head"))
-			|| PackageName == FName(TEXT("/Game/Knight/Dev/Maintenance/DA_Recipe_Test_Torso"))
-			|| PackageName == FName(TEXT("/Game/Knight/Dev/Maintenance/DA_Recipe_Test_Weapon"));
+		// Dev 폴더에 있는 시험 레시피는 카탈로그에 들어 있어도 제작 목록에서 숨긴다(팔·다리 포함, 이후 추가분도 자동).
+		return Recipe->GetOutermost()->GetName().StartsWith(TEXT("/Game/Knight/Dev/"));
 	}
 
 	enum EInfoTab : int32 { InfoSpec = 0, InfoSet = 1, InfoMaterial = 2 };

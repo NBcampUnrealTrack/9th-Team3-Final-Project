@@ -105,7 +105,7 @@ void AKnightFlowTestPlayerController::KnightCoreStatus()
 	const AknightRaidGameState* const State = GetWorld()->GetGameState<AknightRaidGameState>();
 	FknightRaidResult Last;
 	const bool bHasResult = Session && Session->GetLastResult(Last);
-	const int32 MaterialCount = Save ? Save->ItemCounts.FindRef(FPrimaryAssetId(TEXT("Item"), TEXT("DA_CoreTestMaterial"))) : -1;
+	const int32 MaterialCount = Save ? Save->ItemCounts.FindRef(FPrimaryAssetId(TEXT("Item"), TEXT("DA_Material_Janyeol_Hide"))) : -1;
 	UE_LOG(Logknight, Log, TEXT("KnightCoreStatus slot=%s loadFailed=%d phase=%d run=%s result=%d success=%d materials=%d appliedRuns=%d"),
 		Saves ? *Saves->GetActiveSlotId() : TEXT("None"), Saves && Saves->DidLoadFail(),
 		State ? static_cast<int32>(State->GetRaidPhase()) : -1,
@@ -135,7 +135,7 @@ void AKnightFlowTestPlayerController::KnightCoreSaveQueueTest(const FString& Att
 	UknightSaveSubsystem* const Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
 	UknightSaveGame* const Save = Saves ? Saves->GetSaveGame() : nullptr;
 	if (!Save || Saves->IsSaveInFlight()) return;
-	const FPrimaryAssetId ItemId(TEXT("Item"), TEXT("DA_CoreTestMaterial"));
+	const FPrimaryAssetId ItemId(TEXT("Item"), TEXT("DA_Material_Janyeol_Hide"));
 	Save->ItemCounts.FindOrAdd(ItemId) += 1;
 	Saves->RequestSave();
 	const bool bSwitchedWhileSaving = Saves->SelectSlot(AttemptSwitchSlot);

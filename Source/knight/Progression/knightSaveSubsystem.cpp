@@ -266,6 +266,24 @@ bool UknightSaveSubsystem::MigrateSave(UknightSaveGame& Save) const
 		UE_LOG(Logknight, Log, TEXT("Migrated save from version 1 to 2."));
 		Save.SaveVersion = 2;
 	}
+	// 지운 시험 아이템(#1113)이 예전 세이브에 남아 있으면 보유 목록이 '불완전'이 되므로 불러올 때 뺀다.
+	// 치트로 소재를 받은 세이브에는 DA_CoreTestMaterial이 들어 있다. 버전을 올리지 않고 다음 저장 때 반영된다.
+	{
+		static const TCHAR* const RemovedTestItems[] = {
+			TEXT("DA_CoreTestMaterial"), TEXT("DA_Part_Test_OtherHead"), TEXT("DA_Weapon_TestOther"), TEXT("DA_Weapon_TestSet"),
+			TEXT("DA_Part_Test_Arms"), TEXT("DA_Part_Test_Head"), TEXT("DA_Part_Test_HeavyTorso"),
+			TEXT("DA_Part_Test_JanyeolHelmet"), TEXT("DA_Part_Test_Legs"), TEXT("DA_Part_Test_Torso") };
+		for (const TCHAR* Name : RemovedTestItems)
+		{
+			const FPrimaryAssetId Id(TEXT("Item"), Name);
+			Save.ItemCounts.Remove(Id);
+			Save.ItemUpgradeLevels.Remove(Id);
+			Save.WeaponUpgradeFailures.Remove(Id);
+			Save.WeaponUpgradeBonusPoints.Remove(Id);
+			for (auto It = Save.EquippedItems.CreateIterator(); It; ++It)
+				if (It->Value == Id) It.RemoveCurrent();
+		}
+	}
 	for (const TPair<FPrimaryAssetId, int32>& Entry : Save.ItemCounts)
 	{
 		if (!Entry.Key.IsValid() || Entry.Value < 0) return false;
