@@ -9,6 +9,7 @@
 #include "Components/TextBlock.h"
 #include "Containers/Ticker.h"
 #include "Engine/GameInstance.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
@@ -59,7 +60,15 @@ struct FKnightCraftUnlockCapture : TSharedFromThis<FKnightCraftUnlockCapture>
 		Check(!UI->Entries.IsEmpty(), TEXT("actual recipe rows present"));
 		for (UKnightMaintenanceEntryWidget* Row : UI->Entries)
 		{
-			const bool Locked = !Progress->IsCraftRecipeUnlocked(Row->GetRecipe());
+			// The starting weapon is an inspectable row without a crafting recipe.
+			const bool Locked = Row->GetRecipe() && !Progress->IsCraftRecipeUnlocked(Row->GetRecipe());
+			const UknightPartItemDefinition* Part = Row->GetPart();
+			if (Part && Part->SlotTag == knightGameplayTags::Equipment_Slot_Weapon)
+			{
+				const UImage* Icon = Cast<UImage>(Row->GetWidgetFromName(TEXT("Img_Icon")));
+				Check(Icon && Part->Icon.IsValid() && Icon->GetBrush().GetResourceObject() == Part->Icon.Get(),
+					TEXT("weapon row displays the item icon"));
+			}
 			auto* Shade = Cast<UImage>(Row->GetWidgetFromName(TEXT("CraftLockShade")));
 			auto* Label = Cast<UTextBlock>(Row->GetWidgetFromName(TEXT("Txt_State")));
 			Check(Shade && Shade->IsVisible() == Locked && Label && (Label->GetText().ToString() == TEXT("미해금")) == Locked,
@@ -100,7 +109,9 @@ struct FKnightCraftUnlockCapture : TSharedFromThis<FKnightCraftUnlockCapture>
 		{
 		case 0:
 			if (Saves->DoesSlotExist(TEXT("Visual"))) { Check(false, TEXT("fresh isolated profile required")); return Finish(); }
-			Saves->SelectSlot(TEXT("Visual")); Saves->GetSaveGame()->Money = 999999;
+			if (!Check(Saves->SelectSlot(TEXT("Visual")), TEXT("select isolated profile"))) return Finish();
+			Saves->GetSaveGame()->TutorialProgress = EKnightTutorialProgress::Completed;
+			Saves->GetSaveGame()->Money = 999999;
 			for (const UknightCraftRecipeDefinition* Recipe : UknightEquipmentSettings::LoadCatalog()->Recipes)
 				if (Recipe) for (const auto& Cost : Recipe->Costs) Saves->GetSaveGame()->ItemCounts.Add(Cost.Item->GetPrimaryAssetId(), 99);
 			Saves->RequestSave(); break;
@@ -130,7 +141,14 @@ struct FKnightCraftUnlockCapture : TSharedFromThis<FKnightCraftUnlockCapture>
 		case 11: VerifyRows(UI, Progress); Capture(TEXT("04_AllUnlocked.png")); UI->RequestExecute(); break;
 		case 12: Check(UI->HasOpenDialog(), TEXT("unlocked craft follows original confirmation flow")); UI->HandleBack(); UI->SetSlot(knightGameplayTags::Equipment_Slot_Torso, false); break;
 		case 13: VerifyRows(UI, Progress); Capture(TEXT("05_ArmorVariants.png")); break;
-		case 14: Saves->SelectSlot(TEXT("Other")); break;
+		case 14:
+			if (!Check(!Saves->DoesSlotExist(TEXT("Other")) && Saves->SelectSlot(TEXT("Other")), TEXT("select fresh comparison profile"))) return Finish();
+			Saves->GetSaveGame()->TutorialProgress = EKnightTutorialProgress::Completed;
+			Saves->RequestSave();
+			Check(!UI->bMaintenanceOpen, TEXT("profile switch closes the previous maintenance screen"));
+			if (!Check(UI->Open(EKnightMaintenanceDestination::Crafting), TEXT("reopen crafting for the comparison profile"))) return Finish();
+			UI->SetSlot(knightGameplayTags::Equipment_Slot_Torso, false);
+			break;
 		case 15: VerifyRows(UI, Progress); Check(!UI->SelectedRecipe, TEXT("profile switch clears stale recipe selection")); Capture(TEXT("06_OtherProfileLocked.png")); break;
 		case 16: Saves->SelectSlot(TEXT("Visual")); UI->Close(); UI->Open(EKnightMaintenanceDestination::Crafting); UI->SetSlot(knightGameplayTags::Equipment_Slot_Weapon, false); break;
 		case 17: VerifyRows(UI, Progress); Capture(TEXT("07_Reopened.png")); break;
