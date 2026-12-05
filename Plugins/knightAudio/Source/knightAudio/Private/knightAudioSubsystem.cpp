@@ -306,6 +306,18 @@ void UknightAudioSubsystem::QueueVoice(USoundBase* Voice, bool bUrgent, bool bCa
 	{
 		return;
 	}
+	if (IsSubtitleOnly(Voice))
+	{
+		ShowSubtitleOnly(Voice, TEXT("subtitle-only line"));
+		return;
+	}
+	// Back-to-back ordinary callouts made the pilot talk constantly. Keep the text, skip the audio.
+	const float ChatterGap = GetDefault<UknightAudioSettings>()->ChatterGap;
+	if (bCanExpire && !bUrgent && ChatterGap > 0.f && (IsVoicePlaying() || FPlatformTime::Seconds() - LastVoiceTime < ChatterGap))
+	{
+		ShowSubtitleOnly(Voice, TEXT("inside chatter gap"));
+		return;
+	}
 	// A time-critical mechanic can interrupt ordinary chatter or the queue gap.
 	// Let a notice that promises full playback finish, and keep other pending notices.
 	if (bUrgent && !bCanExpire && (!IsVoicePlaying() || bPlayingExpirableVoice))
@@ -363,7 +375,27 @@ void UknightAudioSubsystem::StartVoice(USoundBase* Voice, bool bCanExpire)
 	VoiceComponent = Component;
 	ActiveVoiceSource = Voice;
 	bPlayingExpirableVoice = bCanExpire;
+	LastVoiceTime = FPlatformTime::Seconds();
+	UE_LOG(LogknightAudio, Verbose, TEXT("Voice %s"), *GetNameSafe(Track));
 	OnVoiceStarted.Broadcast(Track);
+}
+
+void UknightAudioSubsystem::ShowSubtitleOnly(USoundBase* Voice, const TCHAR* Reason)
+{
+	UE_LOG(LogknightAudio, Verbose, TEXT("Voice %s not spoken (%s)"), *GetNameSafe(Voice), Reason);
+	OnVoiceStarted.Broadcast(Voice);
+}
+
+bool UknightAudioSubsystem::IsSubtitleOnly(const USoundBase* Voice)
+{
+	const TArray<FSoftObjectPath>& Silent = GetDefault<UknightAudioSettings>()->SubtitleOnlyVoices;
+	if (!Voice || Silent.IsEmpty())
+	{
+		return false;
+	}
+	// The playing asset may be a localized copy (L10N/<culture>/...). Compare its source asset.
+	const FSoftObjectPath Source(FTopLevelAssetPath(FName(*FPackageName::GetSourcePackagePath(Voice->GetOutermost()->GetName())), Voice->GetFName()));
+	return Silent.Contains(Source);
 }
 
 void UknightAudioSubsystem::HandleVoiceFinished(UAudioComponent* Component)
@@ -374,6 +406,7 @@ void UknightAudioSubsystem::HandleVoiceFinished(UAudioComponent* Component)
 	}
 	VoiceComponent.Reset();
 	ActiveVoiceSource = nullptr;
+	LastVoiceTime = FPlatformTime::Seconds();
 	if (VoiceQueue.IsEmpty() || VoiceGapTicker.IsValid())
 	{
 		return;

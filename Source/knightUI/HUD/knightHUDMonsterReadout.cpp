@@ -238,6 +238,14 @@ void UknightHUDMonsterReadout::HandleReadout(EknightMonsterReadout Type)
 		}
 		return;
 	}
+	// 2페이즈는 체력 기준을 넘으면서 들어오므로 같은 타격의 생체 반응 판독이 뒤따라 두 문장을 연달아 말했다.
+	// 2페이즈 판독이 떠 있거나 기다리는 동안 온 생체 반응 판독은 버린다.
+	if ((Type == EknightMonsterReadout::VitalsLow || Type == EknightMonsterReadout::VitalsCritical)
+		&& ((Current.IsSet() && Current->Type == EknightMonsterReadout::Phase2) || (Pending.IsSet() && Pending->Type == EknightMonsterReadout::Phase2)))
+	{
+		UE_LOG(LogknightHUDReadout, Verbose, TEXT("monster readout %s dropped: phase 2 already announced"), *ReadoutName(Type));
+		return;
+	}
 	FShown Shown;
 	if (!MakeShown(Type, Shown))
 	{

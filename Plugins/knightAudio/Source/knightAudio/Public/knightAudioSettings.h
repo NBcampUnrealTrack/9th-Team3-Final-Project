@@ -45,4 +45,18 @@ public:
 	/** A queued voice line that has waited longer than this is dropped. */
 	UPROPERTY(EditAnywhere, Config, Category="Voice", meta=(ClampMin=0, Units="s"))
 	float VoiceMaxWait = 3.f;
+
+	/**
+	 * Voice lines that are never spoken. Their subtitle still shows: OnVoiceStarted fires without audio.
+	 * Matched by source asset path, so a localized variant of a listed line is silent too.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category="Voice", meta=(AllowedClasses="/Script/Engine.SoundBase"))
+	TArray<FSoftObjectPath> SubtitleOnlyVoices;
+
+	/**
+	 * An ordinary callout (expiring and not urgent) requested while a line plays or less than this long after the last one
+	 * shows its subtitle only. Urgent warnings and lines that must play in full are not affected. 0 turns it off.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category="Voice", meta=(ClampMin=0, Units="s"))
+	float ChatterGap = 0.f;
 };
