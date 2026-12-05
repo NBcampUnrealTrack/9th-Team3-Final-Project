@@ -6,7 +6,9 @@
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
 #include "Engine/World.h"
+#include "Internationalization/Internationalization.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/PackageName.h"
 #include "SoundControlBus.h"
 #include "SoundControlBusMix.h"
 #include "Sound/SoundBase.h"
@@ -16,31 +18,37 @@
 #include "knightAudioModule.h"
 #include "knightAudioSettings.h"
 
-#if WITH_EDITOR
-#include "Internationalization/TextLocalizationManager.h"
-#include "Misc/PackageName.h"
-#endif
-
-TSoftObjectPtr<USoundBase> UknightAudioSubsystem::GetPlaybackVoice(const TSoftObjectPtr<USoundBase>& Voice)
+const TArray<FString>& UknightAudioSubsystem::GetDubbingCultures()
 {
-#if WITH_EDITOR
-	// The editor loads source packages even in PIE. Use the same preview language as the HUD text.
-	if (GIsEditor && !Voice.IsNull())
+	// The zh-Hans and zh-Hant tracks have identical audio for every pilot line.
+	static const TArray<FString> Cultures = { TEXT("ko"), TEXT("en"), TEXT("ja"), TEXT("zh-Hans") };
+	return Cultures;
+}
+
+void UknightAudioSubsystem::SetDubbingCulture(const FString& Culture)
+{
+	const FString Language = Culture == TEXT("zh-Hant") ? TEXT("zh-Hans") : Culture;
+	DubbingCulture = GetDubbingCultures().Contains(Language) ? Language : TEXT("ko");
+}
+
+USoundBase* UknightAudioSubsystem::GetPlaybackVoice(USoundBase* Source) const
+{
+	const FString Package = Source->GetOutermost()->GetName();
+	if (DubbingCulture == TEXT("ko"))
 	{
-		const FString Culture = FTextLocalizationManager::Get().GetConfiguredGameLocalizationPreviewLanguage();
-		if (!Culture.IsEmpty())
+		return Source;
+	}
+	const FString Localized = FPackageName::GetLocalizedPackagePath(Package, DubbingCulture);
+	if (Localized != Package)
+	{
+		const FSoftObjectPath Path(FTopLevelAssetPath(FName(*Localized), Source->GetFName()));
+		if (USoundBase* Track = Cast<USoundBase>(Path.TryLoad()))
 		{
-			const FSoftObjectPath& Path = Voice.ToSoftObjectPath();
-			const FString Source = Path.GetLongPackageName();
-			const FString Localized = FPackageName::GetLocalizedPackagePath(Source, Culture);
-			if (Localized != Source)
-			{
-				return TSoftObjectPtr<USoundBase>(FSoftObjectPath(FTopLevelAssetPath(FName(*Localized), Path.GetAssetFName())));
-			}
+			return Track;
 		}
 	}
-#endif
-	return Voice;
+	UE_LOG(LogknightAudio, Warning, TEXT("Missing pilot dub %s for %s. Playing Korean."), *DubbingCulture, *Package);
+	return Source;
 }
 
 UknightAudioSettings::UknightAudioSettings()
@@ -54,6 +62,8 @@ UknightAudioSettings::UknightAudioSettings()
 void UknightAudioSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	// Command-line text cultures can supersede the project's asset-group default at startup.
+	FInternationalization::Get().SetCurrentAssetGroupCulture(TEXT("KnightVoiceSource"), TEXT("ko"));
 	PostLoadMapHandle = FCoreUObjectDelegates::PostLoadMapWithWorld.AddUObject(this, &ThisClass::HandlePostLoadMap);
 	WorldInitializedHandle = FWorldDelegates::OnWorldInitializedActors.AddUObject(this, &ThisClass::HandleWorldInitialized);
 }
@@ -179,7 +189,9 @@ void UknightAudioSubsystem::ApplyVolume(UWorld* World, FName Category, float Vol
 	{
 		if (EnsureUserSoundMix(World, SoundMix))
 		{
-			UGameplayStatics::SetSoundMixClassOverride(World, SoundMix, SoundClass, Volume, 1.f, 0.1f,
+			// Voice is the pilot-only child of Master. The mix also updates an already playing line.
+			const float RampTime = Category == TEXT("Voice") ? .02f : .1f;
+			UGameplayStatics::SetSoundMixClassOverride(World, SoundMix, SoundClass, Volume, 1.f, RampTime,
 				Category == TEXT("Master"));
 		}
 		return;
@@ -290,7 +302,7 @@ void UknightAudioSubsystem::QueueVoice(USoundBase* Voice, bool bUrgent, bool bCa
 	}
 	UAudioComponent* const Current = VoiceComponent.Get();
 	// Persistent notices have distinct gameplay triggers, e.g. a repaired part breaking again.
-	if (bCanExpire && ((Current && Current->IsPlaying() && Current->GetSound() == Voice) || VoiceQueue.Contains(Voice)))
+	if (bCanExpire && ((Current && Current->IsPlaying() && ActiveVoiceSource.Get() == Voice) || VoiceQueue.Contains(Voice)))
 	{
 		return;
 	}
@@ -305,6 +317,7 @@ void UknightAudioSubsystem::QueueVoice(USoundBase* Voice, bool bUrgent, bool bCa
 			Current->OnAudioFinishedNative.RemoveAll(this);
 			Current->Stop();
 			VoiceComponent.Reset();
+			ActiveVoiceSource = nullptr;
 		}
 	}
 	if (!IsVoicePlaying() && !VoiceGapTicker.IsValid())
@@ -327,7 +340,19 @@ bool UknightAudioSubsystem::IsVoicePlaying() const
 void UknightAudioSubsystem::StartVoice(USoundBase* Voice, bool bCanExpire)
 {
 	UWorld* const World = GetGameInstance() ? GetGameInstance()->GetWorld() : nullptr;
-	UAudioComponent* const Component = World ? UGameplayStatics::CreateSound2D(World, Voice, 1.f, 1.f, 0.f, nullptr, false, true) : nullptr;
+	// Resolve at the head of the queue so pending lines follow a newly applied language.
+	USoundBase* Track = Voice;
+	if (Voice->GetOutermost()->GetName().StartsWith(TEXT("/Game/Knight/Audio/Voice/VO_Pilot_")))
+	{
+		Track = GetPlaybackVoice(Voice);
+		// A muted non-looping wave normally finishes early, shortening its subtitle and queue slot.
+		// Keep the pilot playhead advancing so unmuting resumes the same sentence.
+		if (Track->VirtualizationMode != EVirtualizationMode::PlayWhenSilent)
+		{
+			Track->VirtualizationMode = EVirtualizationMode::PlayWhenSilent;
+		}
+	}
+	UAudioComponent* const Component = World ? UGameplayStatics::CreateSound2D(World, Track, 1.f, 1.f, 0.f, nullptr, false, true) : nullptr;
 	if (!Component)
 	{
 		return;
@@ -336,8 +361,9 @@ void UknightAudioSubsystem::StartVoice(USoundBase* Voice, bool bCanExpire)
 	Component->OnAudioFinishedNative.AddUObject(this, &ThisClass::HandleVoiceFinished);
 	Component->Play();
 	VoiceComponent = Component;
+	ActiveVoiceSource = Voice;
 	bPlayingExpirableVoice = bCanExpire;
-	OnVoiceStarted.Broadcast(Voice);
+	OnVoiceStarted.Broadcast(Track);
 }
 
 void UknightAudioSubsystem::HandleVoiceFinished(UAudioComponent* Component)
@@ -347,6 +373,7 @@ void UknightAudioSubsystem::HandleVoiceFinished(UAudioComponent* Component)
 		return;
 	}
 	VoiceComponent.Reset();
+	ActiveVoiceSource = nullptr;
 	if (VoiceQueue.IsEmpty() || VoiceGapTicker.IsValid())
 	{
 		return;
@@ -394,6 +421,7 @@ void UknightAudioSubsystem::ClearVoices()
 	VoiceQueue.Reset();
 	VoiceQueueDeadlines.Reset();
 	VoiceComponent.Reset();
+	ActiveVoiceSource = nullptr;
 }
 
 void UknightAudioSubsystem::SetMusicState(int32 State)

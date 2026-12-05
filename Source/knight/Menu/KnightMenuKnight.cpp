@@ -1,4 +1,5 @@
 #include "Menu/KnightMenuKnight.h"
+#include "Environment/knightFootContact.h"
 
 #include "Animation/AnimSequenceBase.h"
 #include "Components/CapsuleComponent.h"
@@ -28,6 +29,7 @@ AKnightMenuKnight::AKnightMenuKnight(const FObjectInitializer& ObjectInitializer
 void AKnightMenuKnight::BeginPlay()
 {
 	Super::BeginPlay();
+	AddKnightFootContacts(*this);
 	GetCharacterMovement()->DisableMovement();
 	if (IdleAnimation)
 	{

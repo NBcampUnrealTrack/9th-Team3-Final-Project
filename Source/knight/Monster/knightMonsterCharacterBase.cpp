@@ -1,4 +1,5 @@
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Environment/knightFootContact.h"
 #include "Tutorial/knightTutorialMonsterComponent.h"
 
 #include "AIController.h"
@@ -115,6 +116,7 @@ void AknightMonsterCharacterBase::BeginPlay()
 {
 	Super::BeginPlay();
 	HomeLocation = GetActorLocation();
+	AddKnightFootContacts(*this);
 
 	// 바닥 데칼(잔열 자국 등)이 위에 선 몸과 무기에 덧씌워지지 않게 한다.
 	TInlineComponentArray<UPrimitiveComponent*> Primitives(this);

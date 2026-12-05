@@ -184,6 +184,8 @@ void UknightSettingsSubsystem::ApplyAudioSettings()
 	Audio->SetCategoryVolume(TEXT("Music"), SharedSettings->MusicVolume);
 	Audio->SetCategoryVolume(TEXT("SFX"), SharedSettings->SFXVolume);
 	Audio->SetCategoryVolume(TEXT("Voice"), SharedSettings->VoiceVolume);
+	Audio->SetDubbingCulture(SharedSettings->DubbingCulture);
+	SharedSettings->DubbingCulture = Audio->GetDubbingCulture();
 }
 
 void UknightSettingsSubsystem::PreviewDisplaySettings(float FieldOfViewOffset, float Brightness, float Gamma)
