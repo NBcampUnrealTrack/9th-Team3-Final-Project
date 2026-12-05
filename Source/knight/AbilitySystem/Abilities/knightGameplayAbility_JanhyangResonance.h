@@ -335,9 +335,15 @@ private:
 	TSoftObjectPtr<USoundBase> WallWarningSound;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
 	TSoftObjectPtr<USoundBase> EchoSound;
-	/** 대공명 박 1·2·3. 전용 북소리가 아직 없다. */
+	/** 대공명 박 1·2·3. 거리 감쇠 없이 경기장 전체에 울린다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
 	TSoftObjectPtr<USoundBase> DrumSound;
+	/** 북소리 세기. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds", meta=(ClampMin="0"))
+	float DrumVolume = 1.2f;
+	/** 한 옥타브 위로 겹치는 층의 세기. 북소리는 60Hz 아래에 몰려 있어 이 층이 없으면 작은 스피커에서 거의 들리지 않는다. 0이면 겹치지 않는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds", meta=(ClampMin="0"))
+	float DrumBodyVolume = .6f;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
 	TSoftObjectPtr<USoundBase> WaveHitSound;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Resonance|Sounds")
