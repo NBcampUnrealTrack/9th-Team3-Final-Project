@@ -26,6 +26,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FknightVoiceStarted, USoundBase* /*Voice*/);
  *
  * Voice: one voice line at a time. A line requested while another plays waits in a queue and follows it after
  * VoiceQueueGap. Combat callouts expire after VoiceMaxWait. One-time mechanic hints can wait until played.
+ * SubtitleOnlyVoices and callouts inside ChatterGap are not spoken; OnVoiceStarted still fires so their subtitle shows.
  */
 UCLASS()
 class KNIGHTAUDIO_API UknightAudioSubsystem : public UGameInstanceSubsystem
@@ -116,6 +117,9 @@ private:
 	void StartVoice(USoundBase* Voice, bool bCanExpire);
 	void HandleVoiceFinished(UAudioComponent* Component);
 	void PlayNextVoice();
+	/** Fires OnVoiceStarted without audio, so subtitle listeners still show the line. */
+	void ShowSubtitleOnly(USoundBase* Voice, const TCHAR* Reason);
+	static bool IsSubtitleOnly(const USoundBase* Voice);
 	void ClearVoices();
 
 	TMap<FName, float> Volumes;
@@ -141,6 +145,8 @@ private:
 	TObjectPtr<USoundBase> ActiveVoiceSource;
 	TWeakObjectPtr<UAudioComponent> VoiceComponent;
 	bool bPlayingExpirableVoice = false;
+	/** FPlatformTime seconds when the last spoken line started or finished (ChatterGap). */
+	double LastVoiceTime = -TNumericLimits<double>::Max();
 	FTSTicker::FDelegateHandle VoiceGapTicker;
 	FDelegateHandle PostLoadMapHandle;
 	FDelegateHandle WorldInitializedHandle;
