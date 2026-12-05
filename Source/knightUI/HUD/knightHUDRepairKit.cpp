@@ -71,8 +71,17 @@ namespace
 		return true;
 	}
 
-	TArray<FVector2f> RectPoints(const FVector2f& Min, const FVector2f& Max)
+	TArray<FVector2f> SkillPulseEdge(const FVector2f& Min, const FVector2f& Max, const UWidget* Glyph, const UWidget* Owner)
 	{
+		// NativePaint runs above the input prompt. Leave its corner open even
+		// when the ready pulse expands past the normal slot bounds.
+		FVector2f Pos, Size;
+		if (Glyph && Glyph->IsVisible() && GetLocalRect(Glyph, Owner, Pos, Size)
+			&& Pos.X < Max.X && Pos.Y < Max.Y)
+		{
+			return {{FMath::Max(Min.X, Pos.X - 2.f), Max.Y}, {Min.X, Max.Y}, Min,
+				{Max.X, Min.Y}, {Max.X, FMath::Max(Min.Y, Pos.Y - 2.f)}};
+		}
 		return {{Min.X, Min.Y}, {Max.X, Min.Y}, {Max.X, Max.Y}, {Min.X, Max.Y}, {Min.X, Min.Y}};
 	}
 }
@@ -263,7 +272,11 @@ void UknightHUDRepairKit::RefreshSkill()
 	APawn* const Pawn = GetOwningPlayerPawn();
 	const auto* Parts = Pawn ? Pawn->FindComponentByClass<UknightPartsComponent>() : nullptr;
 	const auto* Weapon = Parts ? Parts->GetEquippedPart(knightGameplayTags::Equipment_Slot_Weapon) : nullptr;
-	UTexture2D* Icon = Weapon ? WeaponSkillIcons.FindRef(Weapon->GetPrimaryAssetId()).Get() : nullptr;
+	// Use the same artwork as the equipment screens. The HUD's hard references
+	// keep the four shipped icons resident and cover older items without an icon.
+	UTexture2D* Icon = Weapon ? Weapon->Icon.Get() : nullptr;
+	if (!Icon && Weapon)
+		Icon = WeaponSkillIcons.FindRef(Weapon->GetPrimaryAssetId()).Get();
 	if (!Icon) Icon = DefaultSkillIcon;
 	if (Img_SkillBlade->GetBrush().GetResourceObject() != Icon)
 		Img_SkillBlade->SetBrushFromTexture(Icon, false);
@@ -470,7 +483,8 @@ int32 UknightHUDRepairKit::NativePaint(const FPaintArgs& Args, const FGeometry& 
 		const FVector2f Pad = SkillSize * Grow;
 		knightHUDDraw::Box(Out, LayerId + 1, Geometry, FVector2D(SkillPos + FVector2f(GaugeInset) - Pad),
 			FVector2D(SkillSize - FVector2f(GaugeInset * 2.f) + Pad * 2.f), FLinearColor(1.f, 1.f, 1.f, .28f * Fill));
-		knightHUDDraw::Lines(Out, LayerId + 2, Geometry, RectPoints(SkillPos + FVector2f(1.f) - Pad, SkillPos + SkillSize - FVector2f(1.f) + Pad),
+		knightHUDDraw::Lines(Out, LayerId + 2, Geometry,
+			SkillPulseEdge(SkillPos + FVector2f(1.f) - Pad, SkillPos + SkillSize - FVector2f(1.f) + Pad, Glyph_WeaponSkill, this),
 			FLinearColor(.95f, .97f, 1.f, Edge), 2.f);
 		LayerId += 2;
 	}

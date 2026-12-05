@@ -337,7 +337,8 @@ namespace
 namespace
 {
 	// Keep the button and its focus indicators in place. Only its caption is laid out in columns.
-	void SetEquipmentRowColumns(UCommonButtonBase* Button, const FText& Part, const FText& Detail, bool bSlotPrefix)
+	void SetEquipmentRowColumns(UCommonButtonBase* Button, const UknightPartItemDefinition* Item,
+		const FText& Part, const FText& Detail, bool bSlotPrefix)
 	{
 		SetButtonLabel(Button, Part);
 		auto* Name = Cast<UTextBlock>(Button->GetWidgetFromName(TEXT("Txt_Label")));
@@ -350,6 +351,20 @@ namespace
 		RowCell->SetVerticalAlignment(VAlign_Center);
 		RowCell->SetPadding(FMargin(12.f, 0.f));
 		Row->SetVisibility(ESlateVisibility::HitTestInvisible);
+		UImage* Icon = Button->WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("Img_Icon"));
+		if (UTexture2D* Texture = Item ? Item->Icon.LoadSynchronous() : nullptr)
+			Icon->SetBrushFromTexture(Texture, true);
+		else Icon->SetVisibility(ESlateVisibility::Hidden);
+		auto* Fit = Button->WidgetTree->ConstructWidget<UScaleBox>();
+		Fit->SetStretch(EStretch::ScaleToFit);
+		Fit->SetContent(Icon);
+		auto* IconBox = Button->WidgetTree->ConstructWidget<USizeBox>();
+		IconBox->SetWidthOverride(56.f);
+		IconBox->SetHeightOverride(56.f);
+		IconBox->SetContent(Fit);
+		auto* IconCell = Row->AddChildToHorizontalBox(IconBox);
+		IconCell->SetVerticalAlignment(VAlign_Center);
+		IconCell->SetPadding(FMargin(0.f, 0.f, KnightMaintenancePresentation::ControlGap, 0.f));
 		auto* DetailLabel = NewRowText(Button->WidgetTree, BodyStyle(), bSlotPrefix ? ETextJustify::Left : ETextJustify::Right);
 		DetailLabel->SetText(Detail);
 		if (bSlotPrefix) AddFixed(Row, Button->WidgetTree, DetailLabel, 80.f);
@@ -622,13 +637,20 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 	{
 		UWidget* const Buttons = WidgetTree->FindWidget(TEXT("Row_ConfirmButtons"));
 		if (Buttons) ConfirmColumn->RemoveChild(Buttons);
+		UHorizontalBox* const PickerRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 		USizeBox* const PickerFrame = WidgetTree->ConstructWidget<USizeBox>();
 		PickerFrame->SetHeightOverride(250.f);
 		EquipmentPickerList = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("RuntimeEquipmentPickerList"));
 		KnightMaintenancePresentation::AlignItemList(EquipmentPickerList);
 		PickerFrame->AddChild(EquipmentPickerList);
-		ConfirmColumn->AddChildToVerticalBox(PickerFrame)->SetPadding(FMargin(0.f, 16.f, 0.f, 0.f));
-		PickerFrame->SetVisibility(ESlateVisibility::Collapsed);
+		PickerRow->AddChildToHorizontalBox(PickerFrame)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		EquipmentPickerPreviewFrame = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("EquipmentPickerPreviewFrame"));
+		EquipmentPickerPreviewFrame->SetWidthOverride(250.f);
+		EquipmentPickerPreviewFrame->SetHeightOverride(250.f);
+		PickerRow->AddChildToHorizontalBox(EquipmentPickerPreviewFrame)->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
+		EquipmentPickerPreviewFrame->SetVisibility(ESlateVisibility::Collapsed);
+		ConfirmColumn->AddChildToVerticalBox(PickerRow)->SetPadding(FMargin(0.f, 16.f, 0.f, 0.f));
+		PickerRow->SetVisibility(ESlateVisibility::Collapsed);
 		if (Buttons)
 		{
 			UVerticalBoxSlot* const ButtonsSlot = ConfirmColumn->AddChildToVerticalBox(Buttons);
@@ -686,7 +708,7 @@ void UKnightMaintenanceWidget::NativeTick(const FGeometry& MyGeometry, float InD
 {
 	if (bMaintenanceOpen && !CanUseMaintenance()) { Close(); return; }
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	if (CraftingPreview) CraftingPreview->SetInteractionAllowed(Category == 0 && SelectedPart && !HasOpenDialog() && !IsTransitionActive());
+	if (CraftingPreview) CraftingPreview->SetInteractionAllowed((!HasOpenDialog() || bEquipmentPickerOpen) && !IsTransitionActive());
 	TickDetailTransition(InDeltaTime);
 	TickEnhancementBars(InDeltaTime);
 	TickResultValues(InDeltaTime);
@@ -1472,6 +1494,18 @@ void UKnightMaintenanceWidget::RebuildList(bool bRestoreFocus)
 		for (const UknightCraftRecipeDefinition* Recipe : Catalog->Recipes)
 			if (Recipe && !IsExcludedCraftingRecipe(Recipe) && Recipe->Result && Recipe->Result->SlotTag == Slot)
 				AddEntry(Recipe->Result, Recipe);
+
+		// The starting weapon can be inspected alongside the craftable weapons.
+		if (Slot == knightGameplayTags::Equipment_Slot_Weapon && Catalog->DefaultLoadout)
+		{
+			for (const UknightPartItemDefinition* Part : Catalog->DefaultLoadout->Parts)
+			{
+				if (!Part || Part->SlotTag != Slot) continue;
+				const bool bListed = Entries.ContainsByPredicate([Part](const UKnightMaintenanceEntryWidget* Row)
+					{ return Row->GetPart() == Part; });
+				if (!bListed) AddEntry(Part, nullptr);
+			}
+		}
 	}
 	else if (Category != 0 && Progression)
 	{
@@ -1703,7 +1737,7 @@ void UKnightMaintenanceWidget::RebuildEquipmentSlots(bool bRestoreFocus)
 		UCommonButtonBase* const Button = CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass);
 		if (!Button) continue;
 		KnightMaintenancePresentation::ConfigureButton(Button, true);
-		SetEquipmentRowColumns(Button, PartLabel, MainEquipmentSlotLabel(Tag), true);
+		SetEquipmentRowColumns(Button, Entry ? Entry->Part.Get() : nullptr, PartLabel, MainEquipmentSlotLabel(Tag), true);
 		if (CraftingRowStyle) Button->SetStyle(CraftingRowStyle);
 		Button->OnClicked().AddWeakLambda(this, [this, Tag]() { SelectEquipmentSlot(Tag); });
 		SetSelected(Button, SelectedEquipmentSlot == Tag);
@@ -1943,7 +1977,7 @@ void UKnightMaintenanceWidget::OpenEquipmentPicker()
 	if (EquipmentReplaceButton) EquipmentReplaceButton->SetIsEnabled(false);
 	UpdateNearbyEquipmentActionLayout();
 	EquipmentPickerCandidate = nullptr;
-	if (UWidget* const Frame = EquipmentPickerList->GetParent()) Frame->SetVisibility(ESlateVisibility::Visible);
+	EquipmentPickerPreviewFrame->GetParent()->SetVisibility(ESlateVisibility::Visible);
 	if (Txt_ConfirmTitle) Txt_ConfirmTitle->SetText(FText::Format(LOCTEXT("EquipmentPickerTitle", "{0} 교체"),
 		MainEquipmentSlotLabel(SelectedEquipmentSlot)));
 	SetButtonLabel(Btn_ConfirmOk, LOCTEXT("EquipmentPickerEquip", "장착"));
@@ -1962,6 +1996,13 @@ void UKnightMaintenanceWidget::RebuildEquipmentPicker()
 	EquipmentPickerParts.Reset();
 	TArray<const UknightPartItemDefinition*> Owned;
 	const bool bComplete = GetCompatibleOwnedEquipment(SelectedEquipmentSlot, Owned);
+	if (USizeBox* Frame = Cast<USizeBox>(EquipmentPickerList->GetParent()))
+	{
+		// Show all four weapons at once, retaining scrolling for longer lists.
+		const float Pitch = KnightMaintenancePresentation::ItemHeight + KnightMaintenancePresentation::ControlGap;
+		Frame->SetHeightOverride(SelectedEquipmentSlot == knightGameplayTags::Equipment_Slot_Weapon
+			? FMath::Max(250.f, Pitch * FMath::Min(Owned.Num(), 4)) : 250.f);
+	}
 	if (EquipmentPickerCandidate && !Owned.Contains(EquipmentPickerCandidate.Get())) EquipmentPickerCandidate = nullptr;
 	const TSubclassOf<UCommonButtonBase> ButtonClass = LoadClass<UCommonButtonBase>(nullptr,
 		TEXT("/Game/Knight/UI/Common/WBP_KnightButton.WBP_KnightButton_C"));
@@ -1972,7 +2013,7 @@ void UKnightMaintenanceWidget::RebuildEquipmentPicker()
 			if (!Button) continue;
 			KnightMaintenancePresentation::ConfigureButton(Button, true);
 			const int32 Count = GetProgression() ? GetProgression()->GetItemCount(Part) : 0;
-			SetEquipmentRowColumns(Button, PartName(Part), FText::Format(LOCTEXT("PickerOwnedCount", "보유 {0}"), Count), false);
+			SetEquipmentRowColumns(Button, Part, PartName(Part), FText::Format(LOCTEXT("PickerOwnedCount", "보유 {0}"), Count), false);
 			Button->SetMinDimensions(0, KnightMaintenancePresentation::ItemHeight);
 			if (CraftingRowStyle) Button->SetStyle(CraftingRowStyle);
 			TWeakObjectPtr<const UknightPartItemDefinition> WeakPart(Part);
@@ -2013,6 +2054,7 @@ void UKnightMaintenanceWidget::RefreshEquipmentPickerPreview()
 		UKnightMaintenanceStateExtension::SetEquipped(EquipmentPickerButtons[Index], bSlotComplete && Equipped
 			&& EquipmentPickerParts[Index] && Equipped->GetPrimaryAssetId() == EquipmentPickerParts[Index]->GetPrimaryAssetId());
 	const UknightPartItemDefinition* const Candidate = EquipmentPickerCandidate.Get();
+	SyncCraftingPreview(Equipped);
 	if (Txt_ConfirmBody)
 	{
 		FText Detail = LOCTEXT("EquipmentPickerPrompt", "보유 장비를 선택한 뒤 장착을 누르세요. 선택만으로 장비와 저장값은 바뀌지 않습니다.");
@@ -2053,11 +2095,13 @@ void UKnightMaintenanceWidget::CloseEquipmentPicker(bool bRestoreFocus)
 	if (EquipmentPickerList)
 	{
 		EquipmentPickerList->ClearChildren();
-		if (UWidget* const Frame = EquipmentPickerList->GetParent()) Frame->SetVisibility(ESlateVisibility::Collapsed);
+		EquipmentPickerPreviewFrame->GetParent()->SetVisibility(ESlateVisibility::Collapsed);
 	}
 	EquipmentPickerButtons.Reset();
 	EquipmentPickerParts.Reset();
 	ShowConfirm(false, false);
+	bool bSlotComplete = false;
+	SyncCraftingPreview(bMaintenanceOpen ? GetEquippedInSelectedSlot(bSlotComplete) : nullptr);
 	SetButtonLabel(Btn_ConfirmOk, LOCTEXT("ConfirmCraftLabel", "제작"));
 	if (EquipmentReplaceButton) EquipmentReplaceButton->SetIsEnabled(true);
 	UpdateNearbyEquipmentActionLayout();
@@ -2386,7 +2430,8 @@ void UKnightMaintenanceWidget::SelectEntry(UKnightMaintenanceEntryWidget* Entry)
 	const bool bDifferentRecipe = Category == 0 && SelectedRecipe != (Entry ? Entry->GetRecipe() : nullptr);
 	SelectedPart = Entry ? Entry->GetPart() : nullptr;
 	SelectedRecipe = Entry ? Entry->GetRecipe() : nullptr;
-	if (bDifferentRecipe) SetInfoTab(InfoMaterial);
+	if (Category == 0 && SelectedPart && !SelectedRecipe) SetInfoTab(InfoSpec);
+	else if (bDifferentRecipe) SetInfoTab(InfoMaterial);
 	for (UKnightMaintenanceEntryWidget* Candidate : Entries)
 		SetSelected(Candidate, Candidate == Entry);
 	if (Txt_Status) Txt_Status->SetText(FText::GetEmpty());
@@ -2447,7 +2492,7 @@ UScrollBox* UKnightMaintenanceWidget::GetFocusRows(EFocusList List, TArray<FFocu
 	{
 	case EFocusList::Crafting:
 		for (UKnightMaintenanceEntryWidget* Row : Entries)
-			Rows.Add({Row, Row ? ItemId(Row->GetRecipe()) : NAME_None});
+			Rows.Add({Row, Row && Row->GetRecipe() ? ItemId(Row->GetRecipe()) : ItemId(Row ? Row->GetPart() : nullptr)});
 		return List_Items;
 	case EFocusList::Enhancement:
 		for (UKnightMaintenanceEntryWidget* Row : EnhancementWeaponRows)
@@ -2986,11 +3031,11 @@ void UKnightMaintenanceWidget::RefreshMaterials(const UknightCraftRecipeDefiniti
 
 void UKnightMaintenanceWidget::RefreshDetails()
 {
+	if (Category == 2) { RefreshEquipmentDetails(); return; }
 	SyncCraftingPreview();
 	if (Category == 3) { RefreshSocketDetails(); return; }
-	if (Category == 2) { RefreshEquipmentDetails(); return; }
 	if (Category == 1) { RefreshEnhancementDetails(); return; }
-	const bool bCraftingSelectionMissing = Category == 0 && !SelectedRecipe;
+	const bool bCraftingSelectionMissing = Category == 0 && !SelectedPart;
 	if (Stats_Rows) Stats_Rows->SetVisibility(bCraftingSelectionMissing ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	if (Txt_SetInfo) Txt_SetInfo->SetVisibility(ESlateVisibility::Visible);
 	if (Txt_ActiveSets) Txt_ActiveSets->SetVisibility(ESlateVisibility::Visible);
@@ -3032,7 +3077,8 @@ void UKnightMaintenanceWidget::RefreshDetails()
 		if (Category == 0 && Shown)
 		{
 			State = FText::Format(LOCTEXT("StateOwned", "보유 {0}"), Progression ? Progression->GetItemCount(Shown) : 0);
-			if (SelectedRecipe && !(Progression && Progression->IsCraftRecipeUnlocked(SelectedRecipe)))
+			if (!SelectedRecipe) State = LOCTEXT("StarterWeapon", "기본 지급");
+			else if (!(Progression && Progression->IsCraftRecipeUnlocked(SelectedRecipe)))
 				State = FText::Format(LOCTEXT("CraftPreviewLockedOwned", "{0} · 미해금"), State);
 		}
 		Txt_PartState->SetText(State);
@@ -3124,6 +3170,7 @@ void UKnightMaintenanceWidget::RefreshDetails()
 	{
 		ExecuteLockReason = FText::GetEmpty();
 		if (!SelectedPart) ExecuteLockReason = LOCTEXT("LockPick", "목록에서 장비를 선택하세요.");
+		else if (Category == 0 && !SelectedRecipe) ExecuteLockReason = LOCTEXT("StarterWeapon", "기본 지급");
 		else if (Category == 0 && !(Progression && Progression->IsCraftRecipeUnlocked(SelectedRecipe)))
 			ExecuteLockReason = LOCTEXT("LockQuest", "미해금");
 		else if (Category == 0 && Progression && Progression->GetItemCount(SelectedPart) > 0)
@@ -3136,7 +3183,7 @@ void UKnightMaintenanceWidget::RefreshDetails()
 		// A prior rejected click must not leave a stale lock notice after a clear or selection change.
 		if (Category == 0 && Txt_Status && Txt_Status->GetText().EqualTo(LOCTEXT("LockQuest", "미해금"))
 			&& !ExecuteLockReason.EqualTo(LOCTEXT("LockQuest", "미해금"))) Txt_Status->SetText(FText::GetEmpty());
-		Btn_Execute->SetVisibility(Category == 0 && !SelectedPart ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
+		Btn_Execute->SetVisibility(Category == 0 && !SelectedRecipe ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 		SetButtonLocked(Btn_Execute, bBusy || !ExecuteLockReason.IsEmpty(), ExecuteLockReason);
 	}
 	if (Btn_Unequip)
@@ -3160,6 +3207,7 @@ void UKnightMaintenanceWidget::RefreshEquipmentDetails()
 	bool bSlotsComplete = false;
 	const UknightPartItemDefinition* const Part = SelectedEquipmentSlot.IsValid()
 		? GetEquippedInSelectedSlot(bSlotsComplete) : nullptr;
+	SyncCraftingPreview(Part);
 	if (!SelectedEquipmentSlot.IsValid())
 	{
 		TArray<FKnightMainEquipmentSlot> Slots;

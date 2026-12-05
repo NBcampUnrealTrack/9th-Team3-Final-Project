@@ -18,6 +18,7 @@
 #include "Components/WidgetSwitcher.h"
 #include "Engine/Texture2D.h"
 #include "Item/knightItemDefinitions.h"
+#include "System/knightGameplayTags.h"
 
 namespace
 {
@@ -61,7 +62,7 @@ void UKnightMaintenanceWidget::StartDetailTransition()
 	case 2:
 		Add(WidgetTree ? WidgetTree->FindWidget(TEXT("Row_Detail")) : nullptr);
 		Add(Switcher_Info);
-		if (Category == 0) Add(CraftingPreviewFrame);
+		Add(CraftingPreviewFrame);
 		break;
 	case 1:
 		Add(EnhancementWeaponImage);
@@ -189,14 +190,33 @@ void UKnightMaintenanceWidget::ApplyCraftingPresentation()
 	}
 }
 
-void UKnightMaintenanceWidget::SyncCraftingPreview()
+void UKnightMaintenanceWidget::SyncCraftingPreview(const UknightPartItemDefinition* Equipped)
 {
 	if (!CraftingPreview) return;
-	const bool bShow = Category == 0 && Destination == EKnightMaintenanceDestination::Crafting && SelectedPart;
-	CraftingPreviewFrame->SetVisibility(bShow ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	const bool bWeaponSlot = Category == 2 && SelectedEquipmentSlot == knightGameplayTags::Equipment_Slot_Weapon;
+	const bool bPicker = bWeaponSlot && bEquipmentPickerOpen && EquipmentPickerPreviewFrame;
+	const UknightPartItemDefinition* Part = Category == 0 ? SelectedPart.Get() : nullptr;
+	if (bWeaponSlot)
+		Part = bPicker && EquipmentPickerCandidate ? EquipmentPickerCandidate.Get() : Equipped;
+	const bool bShow = Part && Destination == EKnightMaintenanceDestination::Crafting;
+
+	// The modal blocks its siblings. Move the same preview inside it so drags stay within the dialog.
+	USizeBox* Host = bPicker ? EquipmentPickerPreviewFrame.Get() : CraftingPreviewFrame.Get();
+	if (CraftingPreview->GetParent() != Host)
+	{
+		if (USizeBox* Dialog = Cast<USizeBox>(WidgetTree->FindWidget(TEXT("SizeBox_Confirm"))); Dialog && Dialog->IsWidthOverride())
+		{
+			const float ExtraWidth = EquipmentPickerPreviewFrame->GetWidthOverride() + KnightMaintenancePresentation::ControlGap;
+			Dialog->SetWidthOverride(Dialog->GetWidthOverride() + (bPicker ? ExtraWidth : -ExtraWidth));
+		}
+		Host->SetContent(CraftingPreview);
+	}
+	CraftingPreviewFrame->SetVisibility(bShow && !bPicker ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	if (EquipmentPickerPreviewFrame)
+		EquipmentPickerPreviewFrame->SetVisibility(bPicker ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	CraftingPreview->SetPreviewActive(bShow);
-	CraftingPreview->SetInteractionAllowed(bShow && !HasOpenDialog() && !IsTransitionActive());
-	CraftingPreview->SetPart(bShow ? SelectedPart.Get() : nullptr);
+	CraftingPreview->SetInteractionAllowed(bShow && (bPicker || !HasOpenDialog()) && !IsTransitionActive());
+	CraftingPreview->SetPart(bShow ? Part : nullptr);
 	if (Category == 0)
 		if (UWidget* Thumbnail = WidgetTree->FindWidget(TEXT("SelectedImageFrame"))) Thumbnail->SetVisibility(ESlateVisibility::Collapsed);
 	if (UWidget* Details = WidgetTree->FindWidget(TEXT("VerticalBox_DetailText")))
@@ -213,9 +233,14 @@ void UKnightMaintenanceWidget::StyleCraftingEntry(UKnightMaintenanceEntryWidget*
 		Name->SetAutoWrapText(true);
 	UImage* Icon = Cast<UImage>(Entry->GetWidgetFromName(TEXT("Img_Icon")));
 	UTexture2D* Texture = Entry->GetPart() ? Entry->GetPart()->Icon.LoadSynchronous() : nullptr;
+	const bool bWeapon = Entry->GetPart() && Entry->GetPart()->SlotTag == knightGameplayTags::Equipment_Slot_Weapon;
+	// Keep thin blades readable under the lock tint. The badge still identifies locked recipes.
+	if (UWidget* Shade = Entry->GetWidgetFromName(TEXT("CraftLockShade")))
+		Shade->SetRenderOpacity(bWeapon ? .5f : 1.f);
 	if (USizeBox* Size = Cast<USizeBox>(Entry->GetWidgetFromName(TEXT("IconFrame"))))
 	{
-		Size->SetWidthOverride(60.f); Size->SetHeightOverride(60.f);
+		const float Side = bWeapon ? 64.f : 60.f;
+		Size->SetWidthOverride(Side); Size->SetHeightOverride(Side);
 		Size->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}
 	if (Icon)

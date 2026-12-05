@@ -253,7 +253,7 @@ private:
 	void TickResultValues(float DeltaTime);
 	void ClearResultValues();
 	void ApplyCraftingPresentation();
-	void SyncCraftingPreview();
+	void SyncCraftingPreview(const UknightPartItemDefinition* Equipped = nullptr);
 	UPROPERTY(Transient) TObjectPtr<UKnightEquipmentPreviewWidget> CraftingPreview;
 	UPROPERTY(Transient) TObjectPtr<USizeBox> CraftingPreviewFrame;
 	void StyleCraftingEntry(UKnightMaintenanceEntryWidget* Entry);
@@ -466,6 +466,7 @@ private:
 	UPROPERTY(Transient) TArray<TObjectPtr<UCommonButtonBase>> EquipmentPickerButtons;
 	UPROPERTY(Transient) TArray<TObjectPtr<const UknightPartItemDefinition>> EquipmentPickerParts;
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> EquipmentPickerList;
+	UPROPERTY(Transient) TObjectPtr<USizeBox> EquipmentPickerPreviewFrame;
 	UPROPERTY(Transient) TObjectPtr<const UknightPartItemDefinition> EquipmentPickerCandidate;
 	FGameplayTag SelectedEquipmentSlot;
 	bool bEquipmentPickerOpen = false;
