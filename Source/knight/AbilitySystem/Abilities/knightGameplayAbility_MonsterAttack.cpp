@@ -4,6 +4,7 @@
 #include "AbilitySystemGlobals.h"
 #include "Abilities/Tasks/AbilityTask_Repeat.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_BoostDash.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AIController.h"
 #include "Animation/AnimInstance.h"
@@ -222,6 +223,15 @@ bool UknightGameplayAbility_MonsterAttack::HandleGuardPush(AActor& Target, Eknig
 		else if (Outcome != EknightHitOutcome::Ignored)
 		{
 			NearMiss->ReportContact(Target);
+		}
+	}
+	// 구르기 무적으로 흘렸으면 구르기 어빌리티에 알린다(회피 성공 슬로).
+	if (Outcome == EknightHitOutcome::Evaded)
+	{
+		const UAbilitySystemComponent* const TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(&Target);
+		if (TargetASC && TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Rolling))
+		{
+			UknightGameplayAbility_BoostDash::OnAnyRollEvaded.Broadcast(&Target, GetAvatarActorFromActorInfo());
 		}
 	}
 	return UknightMonsterGuardPushComponent::HandleHit(GetAvatarActorFromActorInfo(), Target, Outcome, GuardReaction, ExistingPushDistance);

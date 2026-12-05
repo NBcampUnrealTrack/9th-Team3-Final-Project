@@ -9,6 +9,11 @@
 #include "Character/knightMovementComponent.h"
 #include "Combat/knightGhostTrailActor.h"
 #include "Combat/knightTargetLockComponent.h"
+#include "Combat/knightTimeDilationSubsystem.h"
+#include "Character/knightPartHealthComponent.h"
+#include "Character/knightStatusFeedbackComponent.h"
+#include "Components/MeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
@@ -19,10 +24,13 @@
 #include "Sound/SoundBase.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
 #include "knight.h"
 #include "Tutorial/KnightTutorialGameMode.h"
 #include "Perception/AISense_Hearing.h"
 #include "System/knightGameplayTags.h"
+
+FknightRollEvaded UknightGameplayAbility_BoostDash::OnAnyRollEvaded;
 
 UknightGameplayAbility_BoostDash::UknightGameplayAbility_BoostDash(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -39,6 +47,10 @@ UknightGameplayAbility_BoostDash::UknightGameplayAbility_BoostDash(const FObject
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_HitReact);
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_Overheated);
 	DashCueTag = knightGameplayTags::GameplayCue_Boost_Dash;
+
+	// 회피음 임시 기본값: 퍼펙트 패링 울림(EvadeSoundPitch로 높여 패링과 구분). 전용 소리가 오면 BP에서 바꾼다.
+	static ConstructorHelpers::FObjectFinder<USoundBase> EvadeSoundFinder(TEXT("/Game/Knight/Character/Knights/Audio/Final/Cues/SC_Knight_PerfectParry_Ring.SC_Knight_PerfectParry_Ring"));
+	EvadeSound = EvadeSoundFinder.Object;
 
 	// 경직 중 대시 캔슬: 실행 중에 다시 발동되면 지금 대시를 끝내고 새로 시작한다. 언제 허용할지는 CanActivateAbility가 정한다.
 	bRetriggerInstancedAbility = true;
@@ -124,6 +136,13 @@ void UknightGameplayAbility_BoostDash::ActivateAbility(const FGameplayAbilitySpe
 
 void UknightGameplayAbility_BoostDash::StartDash(ACharacter& Character)
 {
+	// 회피 성공 슬로는 구르기마다 한 번. 듣기는 어빌리티가 끝날 때(EndAbility) 멈춘다.
+	bEvadeSlowMoPlayed = false;
+	if ((bEvadeFlash || EvadeSound || bEvadeSlowMo) && !RollEvadedHandle.IsValid())
+	{
+		RollEvadedHandle = OnAnyRollEvaded.AddUObject(this, &ThisClass::HandleRollEvaded);
+	}
+
 	bCooldownPending = true;
 	bStoodUp = false;
 	bRollQueued = false;
@@ -193,8 +212,9 @@ void UknightGameplayAbility_BoostDash::StartDash(ACharacter& Character)
 	if (Montage)
 	{
 		DashBasePlayRate = GetMontagePlayRate(Montage);
+		// 루트 모션 배율 0(이동은 루트 모션 소스가 맡음), 앞부분(MontageStartTime)은 건너뛰고 재생한다.
 		UAbilityTask_PlayMontageAndWait* const Task = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(
-			this, NAME_None, Montage, DashBasePlayRate, NAME_None, true, 0.f);
+			this, NAME_None, Montage, DashBasePlayRate, NAME_None, true, 0.f, GetMontageStartTime());
 		Task->ReadyForActivation();
 		PlayingDashMontage = Montage;
 
@@ -253,17 +273,141 @@ void UknightGameplayAbility_BoostDash::StartDash(ACharacter& Character)
 
 float UknightGameplayAbility_BoostDash::GetMontagePlayRate(const UAnimMontage* Montage) const
 {
-	// MontageMoveEndTime이 있으면 몽타주의 이동 구간(0 ~ MontageMoveEndTime)을 DashDuration에 맞춘다.
+	// MontageMoveEndTime이 있으면 몽타주의 이동 구간(MontageStartTime ~ MontageMoveEndTime)을 DashDuration에 맞춘다.
 	// 나머지(일어나는 동작)는 경직이 시작될 때 OnDashFinished가 RecoveryDuration에 맞춰 배속을 바꾼다.
 	// 등이 닿는 구간은 배속 x ContactPlayRateScale로 재생하므로 그 구간이 그만큼 길어진다. 나머지를 빠르게 해서 이동 구간 전체를 DashDuration에 맞춘다.
 	if (MontageMoveEndTime > 0.f && DashDuration > 0.f)
 	{
 		const float SlowLength = GetContactSlowLength();
-		const float PlayedLength = MontageMoveEndTime - SlowLength + SlowLength / FMath::Max(ContactPlayRateScale, 0.1f);
+		const float PlayedLength = MontageMoveEndTime - GetMontageStartTime() - SlowLength + SlowLength / FMath::Max(ContactPlayRateScale, 0.1f);
 		return PlayedLength / DashDuration;
 	}
 	// 그 밖의 규칙: 고정 배속(MontagePlayRate). 헤더 주석 참고 — 바뀔 수 있는 항목.
 	return MontagePlayRate;
+}
+
+float UknightGameplayAbility_BoostDash::GetMontageStartTime() const
+{
+	if (MontageMoveEndTime <= 0.f)
+	{
+		return FMath::Max(MontageStartTime, 0.f);
+	}
+	// 이동 구간이 최소 0.1초는 남게 자른다(배속 계산이 0으로 나누지 않게).
+	return FMath::Clamp(MontageStartTime, 0.f, FMath::Max(MontageMoveEndTime - 0.1f, 0.f));
+}
+
+void UknightGameplayAbility_BoostDash::HandleRollEvaded(AActor* Dodger, AActor* Attacker)
+{
+	if (bEvadeSlowMoPlayed || !Dodger || Dodger != GetAvatarActorFromActorInfo())
+	{
+		return;
+	}
+	bEvadeSlowMoPlayed = true;
+	if (bEvadeFlash)
+	{
+		StartEvadeFlash();
+	}
+	if (EvadeSound && !UknightCombatLibrary::IsShowcaseMuted(Dodger))
+	{
+		UGameplayStatics::PlaySoundAtLocation(Dodger, EvadeSound, Dodger->GetActorLocation(), EvadeSoundVolume, EvadeSoundPitch);
+	}
+	if (bEvadeSlowMo)
+	{
+		UknightTimeDilationSubsystem::RequestSlowMotion(Dodger, EvadeSlowMoDilation, EvadeSlowMoDuration);
+	}
+}
+
+void UknightGameplayAbility_BoostDash::StartEvadeFlash()
+{
+	AActor* const Avatar = GetAvatarActorFromActorInfo();
+	UWorld* const World = GetWorld();
+	if (!Avatar || !World)
+	{
+		return;
+	}
+	StopEvadeFlash();
+	if (!EvadeFlashInstance)
+	{
+		UMaterialInterface* Material = EvadeFlashMaterial;
+		if (!Material)
+		{
+			Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Knight/Abilities/Cues/M_Knight_StatusOverlay.M_Knight_StatusOverlay"));
+		}
+		if (!Material)
+		{
+			return;
+		}
+		EvadeFlashInstance = UMaterialInstanceDynamic::Create(Material, this);
+		EvadeFlashInstance->SetVectorParameterValue(TEXT("Color"), EvadeFlashColor);
+		EvadeFlashInstance->SetScalarParameterValue(TEXT("RimPower"), EvadeFlashRimPower);
+		EvadeFlashInstance->SetScalarParameterValue(TEXT("Fill"), 0.f);
+		EvadeFlashInstance->SetScalarParameterValue(TEXT("ExposureCompensation"), 1.f);
+	}
+	EvadeFlashInstance->SetScalarParameterValue(TEXT("Intensity"), EvadeFlashIntensity);
+
+	// 본체·장착 파츠·무기에 겹치기로 입힌다. 기본 테두리 빛과 파괴 부위 그을림은 잠깐 덮고(끝나면 그을림을 다시 입힘),
+	// 다른 겹치기(화상·슈퍼아머)는 그대로 둔다.
+	const UknightPartHealthComponent* const PartHealth = Avatar->FindComponentByClass<UknightPartHealthComponent>();
+	const UMaterialInterface* const BrokenOverlay = PartHealth ? PartHealth->GetBrokenOverlayMaterial() : nullptr;
+	TArray<UMeshComponent*> Meshes;
+	Avatar->GetComponents<UMeshComponent>(Meshes, true);
+	for (UMeshComponent* const Mesh : Meshes)
+	{
+		const bool bBroken = BrokenOverlay && Mesh && Mesh->GetOverlayMaterial() == BrokenOverlay;
+		if (Mesh && Mesh->IsVisible() && (bBroken || UknightStatusFeedbackComponent::CanTakeOverlay(Mesh)))
+		{
+			Mesh->SetOverlayMaterial(EvadeFlashInstance);
+			EvadeFlashMeshes.Add(Mesh);
+		}
+	}
+	// 실제 시간으로 줄인다(히트 스톱·슬로에도 길이가 같게).
+	EvadeFlashStartTime = World->GetRealTimeSeconds();
+	World->GetTimerManager().SetTimer(EvadeFlashTimer, this, &ThisClass::UpdateEvadeFlash, 1.f / 60.f, true);
+}
+
+void UknightGameplayAbility_BoostDash::UpdateEvadeFlash()
+{
+	const UWorld* const World = GetWorld();
+	// EvadeFlashHoldTime 동안은 처음 세기, 그 뒤 EvadeFlashDuration 동안 사라진다.
+	const float Elapsed = World ? static_cast<float>(World->GetRealTimeSeconds() - EvadeFlashStartTime) : 0.f;
+	if (World && EvadeFlashInstance && Elapsed < EvadeFlashHoldTime)
+	{
+		EvadeFlashInstance->SetScalarParameterValue(TEXT("Intensity"), EvadeFlashIntensity);
+		return;
+	}
+	const float Alpha = World && EvadeFlashDuration > 0.f ? (Elapsed - EvadeFlashHoldTime) / EvadeFlashDuration : 1.f;
+	if (Alpha >= 1.f || !EvadeFlashInstance)
+	{
+		StopEvadeFlash();
+		return;
+	}
+	// 빠르게 빠진다(1 - t)^2.
+	EvadeFlashInstance->SetScalarParameterValue(TEXT("Intensity"), EvadeFlashIntensity * FMath::Square(1.f - Alpha));
+}
+
+void UknightGameplayAbility_BoostDash::StopEvadeFlash()
+{
+	if (UWorld* const World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(EvadeFlashTimer);
+	}
+	// 그 사이 다른 겹치기로 바뀐 메시는 건드리지 않는다. 비운 메시에는 기본 테두리 빛이 곧 다시 켜진다(상태이상 피드백 컴포넌트).
+	bool bCleared = false;
+	for (const TWeakObjectPtr<UMeshComponent>& Mesh : EvadeFlashMeshes)
+	{
+		if (Mesh.IsValid() && EvadeFlashInstance && Mesh->GetOverlayMaterial() == EvadeFlashInstance)
+		{
+			Mesh->SetOverlayMaterial(nullptr);
+			bCleared = true;
+		}
+	}
+	EvadeFlashMeshes.Reset();
+	// 덮었던 파괴 부위 그을림을 다시 입힌다(그 사이 수리됐으면 입히지 않는다).
+	const AActor* const Avatar = GetAvatarActorFromActorInfo();
+	if (UknightPartHealthComponent* const PartHealth = bCleared && Avatar ? Avatar->FindComponentByClass<UknightPartHealthComponent>() : nullptr)
+	{
+		PartHealth->ReapplyBrokenOverlay();
+	}
 }
 
 float UknightGameplayAbility_BoostDash::GetContactSlowLength() const
@@ -272,8 +416,9 @@ float UknightGameplayAbility_BoostDash::GetContactSlowLength() const
 	{
 		return 0.f;
 	}
-	const float Start = FMath::Clamp(ContactSlowStartTime, 0.f, MontageMoveEndTime);
-	const float End = FMath::Clamp(ContactSlowEndTime, 0.f, MontageMoveEndTime);
+	// 건너뛴 앞부분은 재생하지 않으므로 그 안의 느린 구간은 빼고 잰다.
+	const float Start = FMath::Clamp(ContactSlowStartTime, GetMontageStartTime(), MontageMoveEndTime);
+	const float End = FMath::Clamp(ContactSlowEndTime, GetMontageStartTime(), MontageMoveEndTime);
 	return FMath::Max(End - Start, 0.f);
 }
 
@@ -625,9 +770,23 @@ void UknightGameplayAbility_BoostDash::EndAbility(const FGameplayAbilitySpecHand
 	ReleaseRecoveryState();
 	StopRollThrust();
 	StopGhostTrail();
+	if (RollEvadedHandle.IsValid())
+	{
+		OnAnyRollEvaded.Remove(RollEvadedHandle);
+		RollEvadedHandle.Reset();
+	}
 
 	// 이동이 끝나기 전에 끊긴 대시(피격 등)도 쿨타임은 건다. 비용 부족 등으로 시작도 못 했으면 걸지 않는다.
 	StartCooldown();
 
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
+
+	// 엔진 EndAbility가 이 어빌리티의 타이머를 모두 지운다. 회피 테두리가 남아 있으면 사라지는 타이머를 다시 건다.
+	if (!EvadeFlashMeshes.IsEmpty())
+	{
+		if (UWorld* const World = GetWorld())
+		{
+			World->GetTimerManager().SetTimer(EvadeFlashTimer, this, &ThisClass::UpdateEvadeFlash, 1.f / 60.f, true);
+		}
+	}
 }

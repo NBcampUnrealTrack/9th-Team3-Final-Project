@@ -92,6 +92,12 @@ public:
 
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
+	/** 파괴 부위 그을림 재질. 다른 연출(회피 테두리)이 그을린 메시를 잠깐 덮어도 되는지 알아볼 때 쓴다. */
+	UMaterialInterface* GetBrokenOverlayMaterial() const { return BrokenOverlayMaterial; }
+
+	/** 다른 연출이 잠깐 덮었던 겹치기를 치운 뒤 그을림을 다시 입힌다(지금 파괴된 부위 기준). */
+	void ReapplyBrokenOverlay() { RefreshBrokenOverlay(); }
+
 	/** 소유 캐릭터의 ASC가 준비되고 파츠가 장착된 뒤 한 번 호출한다. 이벤트 연결과 MaxHealth 합산을 한다. */
 	void InitializeWithAbilitySystem(UAbilitySystemComponent* InASC);
 

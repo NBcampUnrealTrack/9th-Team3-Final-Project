@@ -9,7 +9,12 @@ class ACharacter;
 class UAnimMontage;
 class UCurveFloat;
 class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UMeshComponent;
 class USoundBase;
+
+/** 구르기 무적으로 공격을 흘렸다(피한 쪽, 공격한 쪽). */
+DECLARE_MULTICAST_DELEGATE_TwoParams(FknightRollEvaded, AActor* /*Dodger*/, AActor* /*Attacker*/);
 
 /**
  * 부스트 대시 / 회피 부스트(퀵스텝). 현재 이동 입력 방향으로(입력이 없으면 뒤로) 일정한 힘의
@@ -74,6 +79,12 @@ public:
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 	/** 구르는 도중 구르기 키를 다시 누르면 기억해 둔다(bQueueRollDuringRoll). */
+	/**
+	 * 구르는 중(State.Rolling) 무적으로 몬스터 공격을 흘렸을 때 알린다. 몬스터 공격 판정(MonsterAttack::HandleGuardPush)이 부른다.
+	 * 구르던 플레이어의 구르기 어빌리티가 듣고 회피 성공 연출(몸 테두리 번쩍임·소리, 슬로는 선택)을 낸다.
+	 */
+	static FknightRollEvaded OnAnyRollEvaded;
+
 	virtual void InputPressed(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo) override;
 
@@ -146,6 +157,15 @@ protected:
 	float MontageMoveEndTime = 0.6f;
 
 	/**
+	 * 몽타주를 이 시각(몽타주 기준 초)부터 재생한다. 구르기 몽타주 앞부분(0 ~ 0.3초)은 몸을 웅크리는 준비 동작이라
+	 * 처음부터 재생하면 키를 누르고 몸이 굴러 나가기까지 늦어 보였다. 앞부분을 건너뛰어 입력 직후 반응을 빠르게 한다.
+	 * 이동 구간(이 시각 ~ MontageMoveEndTime)을 DashDuration에 맞추므로 이동 시간·거리는 그대로다. 0이면 처음부터.
+	 * 바뀔 수 있는 값(0.12초부터 시작, 너무 크게 하면 웅크림 없이 바로 굴러 어색함).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Dash", meta=(ClampMin=0, Units="s"))
+	float MontageStartTime = 0.12f;
+
+	/**
 	 * 몽타주에서 몸이 다 일어선 시각(몽타주 기준 초). 그 뒤의 정리 동작은 방향키를 누르면 건너뛴다:
 	 * 경직 중 이 시각이 지나고 방향키를 누르고 있으면 경직을 끝내고 바로 출발한다(일어나는 동작은 항상 끝까지 보인다).
 	 * 방향키를 안 누르면 몽타주 끝까지 재생한다. 0이면 건너뛰지 않는다.
@@ -194,6 +214,62 @@ protected:
 	/** 대시 시작부터의 회피(무적) 시간. (구르기가 느려진 만큼 0.2 → 0.3, 바뀔 수 있는 값) */
 	UPROPERTY(EditDefaultsOnly, Category="Dash", meta=(ClampMin=0, Units="s"))
 	float InvulnerableDuration = 0.3f;
+
+	/**
+	 * 회피 성공 연출: 구르기 무적으로 몬스터 공격을 흘리면 몸 테두리가 잠깐 번쩍이고 회피음을 낸다(피했다는 것이 바로 읽히게).
+	 * 구르기 한 번에 한 번만 낸다. 몬스터 공격 판정을 지나는 공격(근접·돌진·낙하 등)만 해당한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade")
+	bool bEvadeFlash = true;
+
+	/** 번쩍임에 쓰는 겹치기 머티리얼. Color·Intensity·RimPower·Fill 파라미터를 받는다(비우면 M_Knight_StatusOverlay, 기본 테두리 빛과 같은 것). */
+	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade", meta=(EditCondition="bEvadeFlash"))
+	TObjectPtr<UMaterialInterface> EvadeFlashMaterial;
+
+	/** 번쩍임 색. 바뀔 수 있는 값(진한 파랑: 레이드 주황 배경·화상 주황·슈퍼아머 금색과 구분. 옅은 하늘색은 세기를 올리면 하얗게 날아갔다). */
+	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade", meta=(EditCondition="bEvadeFlash"))
+	FLinearColor EvadeFlashColor = FLinearColor(0.f, 0.45f, 1.f, 1.f);
+
+	/** 테두리 세기(기본 테두리 빛은 0.05). 레이드01 모래바람에서 파랑 4는 흐리고 8은 너무 밝아 그 사이 5.5로 둠. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade", meta=(ClampMin=0, EditCondition="bEvadeFlash"))
+	float EvadeFlashIntensity = 5.5f;
+
+	/** 번쩍임 테두리 굵기(작을수록 몸 안쪽까지 번짐, 기본 테두리 빛은 5). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade", meta=(ClampMin=0.1, EditCondition="bEvadeFlash"))
+	float EvadeFlashRimPower = 2.f;
+
+	/**
+	 * 피한 뒤 테두리를 처음 세기로 유지하는 시간(실제 시간 초). 그 뒤 EvadeFlashDuration 동안 사라진다(합 0.6초).
+	 * 구르기 끝까지 유지하면 연속 구르기에서 계속 빛나 길어서 시간으로 정함. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade", meta=(ClampMin=0, Units="s", EditCondition="bEvadeFlash"))
+	float EvadeFlashHoldTime = 0.3f;
+
+	/** 테두리가 사라지는 시간(초). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade", meta=(ClampMin=0.05, Units="s", EditCondition="bEvadeFlash"))
+	float EvadeFlashDuration = 0.3f;
+
+	/** 회피음. 비우면 내지 않는다. 지금은 임시로 퍼펙트 패링 울림을 높게 쓴다(전용 소리가 오면 바꾼다). */
+	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade")
+	TObjectPtr<USoundBase> EvadeSound;
+
+	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade", meta=(ClampMin=0))
+	float EvadeSoundVolume = 0.7f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade", meta=(ClampMin=0.1))
+	float EvadeSoundPitch = 1.35f;
+
+	/** 회피 성공 슬로: 게임 전체를 잠깐 느리게 한다. 써 보니 짧아서 잘 느껴지지 않아 기본은 끔(번쩍임·소리로 대신). */
+	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade")
+	bool bEvadeSlowMo = false;
+
+	/** 회피 성공 슬로의 게임 속도(0..1, 작을수록 느림). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade", meta=(ClampMin=0.05, ClampMax=1, EditCondition="bEvadeSlowMo"))
+	float EvadeSlowMoDilation = 0.3f;
+
+	/** 회피 성공 슬로 길이(실제 시간 초, 슬로 세기와 상관없이 같다). 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade", meta=(ClampMin=0, Units="s", EditCondition="bEvadeSlowMo"))
+	float EvadeSlowMoDuration = 0.25f;
 
 	/**
 	 * 선택 사항. 대시 자세(정면, 지금은 구르기). 몽타주의 루트 모션은 무시하고 루트 모션 소스가 이동을 맡는다.
@@ -347,6 +423,9 @@ private:
 	/** 이동 구간(0 ~ MontageMoveEndTime) 안에서 느리게 재생하는 등이 닿는 구간의 길이(몽타주 기준 초). 느리게 하지 않으면 0. */
 	float GetContactSlowLength() const;
 
+	/** 몽타주를 재생하기 시작하는 시각. MontageStartTime을 이동 구간 안(0 ~ MontageMoveEndTime 앞)으로 자른 값. */
+	float GetMontageStartTime() const;
+
 	/** 구르는 동안 몽타주 위치를 보고, 등이 닿는 구간에 들어가면 느리게, 나오면 원래 배속으로 바꾼다. */
 	void UpdateContactPlayRate();
 
@@ -376,6 +455,26 @@ private:
 
 	void StartCooldown();
 	void RemoveInvulnerability();
+
+	/** OnAnyRollEvaded를 듣는다: 내 아바타가 피했으면 이번 구르기에서 처음 한 번만 회피 성공 슬로를 건다. */
+	void HandleRollEvaded(AActor* Dodger, AActor* Attacker);
+
+	FDelegateHandle RollEvadedHandle;
+
+	/** 이번 구르기에서 회피 성공 연출을 이미 냈는지. */
+	bool bEvadeSlowMoPlayed = false;
+
+	/** 몸 테두리 번쩍임을 입히고, 매 프레임 세기를 줄이다가 끝나면 지운다. */
+	void StartEvadeFlash();
+	void UpdateEvadeFlash();
+	void StopEvadeFlash();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> EvadeFlashInstance;
+
+	TArray<TWeakObjectPtr<UMeshComponent>> EvadeFlashMeshes;
+	FTimerHandle EvadeFlashTimer;
+	double EvadeFlashStartTime = 0.0;
 
 	/** 구르기 부스터(등·발)를 끈다. */
 	void StopRollThrust();
