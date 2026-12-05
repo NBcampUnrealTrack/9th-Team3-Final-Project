@@ -63,6 +63,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Tutorial")
 	bool IsLastStandEnabled() const { return bLastStand; }
 
+	/** 자유 전투 중 체력이 이 값 아래로 내려가면 피격 처리 뒤 되돌린다(0이면 끔). 남은 수업이 있는 동안 탈진을 미룬다. */
+	void SetHealthFloor(float Floor) { HealthFloor = FMath::Max(0.f, Floor); }
+	float GetHealthFloor() const { return HealthFloor; }
 	void AllowFinishingHit() { bAcceptFinisher = bExhaustedForFinish; }
 	bool HasConfirmedFinisher() const { return bFinishing; }
 	void HoldKnockdown(bool bHold) { bHoldKnockdown = bHold; }
@@ -239,4 +242,5 @@ private:
 	bool bLastStandConfigured = false;
 	bool bExhaustedForFinish = false;
 	float ChargeLessonMinRange = 0.f;
+	float HealthFloor = 0.f;
 };

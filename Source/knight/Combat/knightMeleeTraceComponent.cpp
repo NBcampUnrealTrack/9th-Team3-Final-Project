@@ -390,7 +390,7 @@ void UknightMeleeTraceComponent::SweepFrame()
 	}
 }
 
-void UknightMeleeTraceComponent::HitArea(const FVector& Center, float Radius)
+void UknightMeleeTraceComponent::HitArea(const FVector& Center, float Radius, float KnockbackScale)
 {
 	UWorld* const World = GetWorld();
 	if (!World || Radius <= 0.f)
@@ -437,6 +437,11 @@ void UknightMeleeTraceComponent::HitArea(const FVector& Center, float Radius)
 	UknightCombatLibrary::SelectBestHitPerActor(AreaHits, BestHits);
 	for (const FHitResult& Hit : BestHits)
 	{
+		// 피해 처리 중에 피격 반응이 바로 열릴 수 있어 먼저 적어 둔다.
+		if (KnockbackScale > 0.f && Hit.GetActor())
+		{
+			AreaKnockbacks.Add(Hit.GetActor(), { Center, KnockbackScale, World->GetTimeSeconds() });
+		}
 		HandleHit(Hit, false);
 	}
 	// 열린 판정 구간이 없으면 타격 목록을 비워 다음 판정이 같은 대상을 다시 칠 수 있게 한다.
@@ -506,6 +511,20 @@ void UknightMeleeTraceComponent::HandleHit(const FHitResult& Hit, bool bBladeSwe
 	Payload.TargetData = UAbilitySystemBlueprintLibrary::AbilityTargetDataFromHitResult(Hit);
 	TGuardValue<const FHitResult*> BladeHitScope(DispatchingBladeHit, bBladeSweep && HitActors.Contains(Target) ? &Hit : nullptr);
 	UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(GetOwner(), Payload.EventTag, Payload);
+}
+
+bool UknightMeleeTraceComponent::FindAreaKnockback(const AActor* Target, FVector& OutCenter, float& OutScale) const
+{
+	const FAreaKnockback* const Found = Target ? AreaKnockbacks.Find(Target) : nullptr;
+	const UWorld* const World = GetWorld();
+	// 피격 반응은 같은 틱이나 다음 몇 틱 안에 열린다. 오래된 기록은 다음 공격의 넉백을 바꾸지 않게 버린다.
+	if (!Found || !World || World->GetTimeSeconds() - Found->Time > 0.5)
+	{
+		return false;
+	}
+	OutCenter = Found->Center;
+	OutScale = Found->Scale;
+	return true;
 }
 
 bool UknightMeleeTraceComponent::IsValidTarget(AActor* Target) const

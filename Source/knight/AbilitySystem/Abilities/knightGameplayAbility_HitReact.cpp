@@ -24,6 +24,7 @@
 #include "System/knightGameplayTags.h"
 #include "Monster/knightMonsterGuardPushComponent.h"
 #include "Combat/knightCombatTypes.h"
+#include "Combat/knightMeleeTraceComponent.h"
 #include "knight.h"
 
 UAnimMontage* FknightDirectionalMontages::Pick(const FVector& AvatarForward, const FVector& AvatarRight, const FVector& ToInstigator) const
@@ -304,18 +305,32 @@ void UknightGameplayAbility_HitReact::ApplyImpactFeel(AActor& Avatar, const AAct
 	// 넉백: 때린 쪽에서 멀어지는 방향. 몽타주 루트 모션에 더해지도록 더하기(Additive)로 건다.
 	if (Feel.KnockbackDistance > 0.f && EventInstigator)
 	{
-		const FVector Away = (Avatar.GetActorLocation() - EventInstigator->GetActorLocation()).GetSafeNormal2D();
+		// 땅을 내려찍는 범위 판정(Knight Melee Area, bKnockbackFromCenter)은 몬스터 중심 대신 내려찍은 자리에서 밀어낸다.
+		// 몬스터 중심 기준이면 옆에 선 대상이 몸통을 따라 옆으로 미끄러졌다.
+		FVector From = EventInstigator->GetActorLocation();
+		float Distance = Feel.KnockbackDistance;
+		FVector AreaCenter;
+		float AreaScale = 1.f;
+		const UknightMeleeTraceComponent* const Trace = EventInstigator->FindComponentByClass<UknightMeleeTraceComponent>();
+		if (Trace && Trace->FindAreaKnockback(&Avatar, AreaCenter, AreaScale)
+			&& !(Avatar.GetActorLocation() - AreaCenter).GetSafeNormal2D().IsNearlyZero())
+		{
+			From = AreaCenter;
+			Distance *= AreaScale;
+		}
+		const FVector Away = (Avatar.GetActorLocation() - From).GetSafeNormal2D();
 		if (!Away.IsNearlyZero())
 		{
 			const float Time = FMath::Max(Feel.KnockbackTime, 0.02f);
 			// (2026-11-04) 등속 대신 Ease-Out: 처음에 최고 속도로 튕겨 나가 끝에서 급제동한다. 1이면 예전처럼 등속(커브 없음).
 			UCurveFloat* const Curve = GetKnockbackStrengthCurve(Feel.KnockbackEasePower);
 			UAbilityTask_ApplyRootMotionConstantForce* const Task = UAbilityTask_ApplyRootMotionConstantForce::ApplyRootMotionConstantForce(
-				this, TEXT("HitKnockback"), Away, Feel.KnockbackDistance / Time, Time, true, Curve,
+				this, TEXT("HitKnockback"), Away, Distance / Time, Time, true, Curve,
 				ERootMotionFinishVelocityMode::SetVelocity, FVector::ZeroVector, 0.f, true);
 			Task->ReadyForActivation();
-			UE_LOG(LogknightAbility, Verbose, TEXT("%s: knockback %.0fcm in %.2fs, ease power %.1f (start speed %.0f cm/s)"), *GetName(),
-				Feel.KnockbackDistance, Time, Feel.KnockbackEasePower, Feel.KnockbackDistance / Time * (Curve ? FMath::Max(Feel.KnockbackEasePower, 1.f) : 1.f));
+			UE_LOG(LogknightAbility, Verbose, TEXT("%s: knockback %.0fcm in %.2fs, ease power %.1f (start speed %.0f cm/s)%s"), *GetName(),
+				Distance, Time, Feel.KnockbackEasePower, Distance / Time * (Curve ? FMath::Max(Feel.KnockbackEasePower, 1.f) : 1.f),
+				From.Equals(EventInstigator->GetActorLocation()) ? TEXT("") : TEXT(", from area center"));
 		}
 	}
 

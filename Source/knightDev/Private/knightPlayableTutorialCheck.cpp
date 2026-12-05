@@ -39,6 +39,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Tutorial/knightTutorialMonsterComponent.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Monster/knightMonsterMovementComponent.h"
 #include "EngineUtils.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeavyAttack.h"
@@ -812,7 +813,8 @@ struct FPlayableTutorialRun
 		const bool bChargingRam = Cast<UknightGameplayAbility_MonsterChargeRam>(MonsterASC->GetAnimatingAbility()) &&
 			MonsterASC->GetCurrentMontageSectionName() == TEXT("Dash");
 		if (bRoll && (!bSawRage || (Monster.GetCharacterMovement()->MovementMode != MOVE_Flying && !bChargingRam)))
-			return End(false, TEXT("roll guide outside post-rage leap or charge"));
+			return End(false, FString::Printf(TEXT("roll guide outside post-rage leap or charge (rage %d, ability %s, section %s, mode %d)"), bSawRage,
+				*GetNameSafe(MonsterASC->GetAnimatingAbility()), *MonsterASC->GetCurrentMontageSectionName().ToString(), int32(Monster.GetCharacterMovement()->MovementMode)));
 		if (GM.IsPracticeInputBlocked()) return End(false, TEXT("guide blocked game input"));
 		const float Speed = World.GetWorldSettings()->CinematicTimeDilation;
 		const auto* PP = FindObjectFast<UPostProcessComponent>(&Pawn, TEXT("TutorialGuideGrading"));
@@ -829,7 +831,10 @@ struct FPlayableTutorialRun
 		const float HP = Pawn.GetAbilitySystemComponent()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute());
 		if (PromptObservedAt < 0.)
 		{
-			PromptObservedAt = Real;
+			// Time the ramp from the game mode's start, not from when this check first saw the hint.
+			// A slow frame can delay that first sighting by several hundred ms and make a correct ramp look short.
+			PromptObservedAt = GM.GetGuideStartedAt() > 0. ? FMath::Min(Real, GM.GetGuideStartedAt()) : Real;
+			UE_LOG(LogTemp, Display, TEXT("TutorialGuide %s hint observed %.3fs after guide start"), bRoll ? TEXT("roll") : TEXT("guard"), Real - PromptObservedAt);
 			CueHealth = HP;
 			RampSample = 0;
 			if (bPad)
@@ -874,7 +879,7 @@ struct FPlayableTutorialRun
 				FrozenMontageTime = MontageTime;
 				FrozenTransform = Monster.GetActorTransform();
 				FrozenBones = Bones;
-				UE_LOG(LogTemp, Display, TEXT("TutorialGuide %s entered world pause after %.3f real seconds from observed cue"), bRoll ? TEXT("roll") : TEXT("guard"), Real - PromptObservedAt);
+				UE_LOG(LogTemp, Display, TEXT("TutorialGuide %s entered world pause after %.3f real seconds from guide start"), bRoll ? TEXT("roll") : TEXT("guard"), Real - PromptObservedAt);
 				// An unrelated gameplay press must not leave the pause or queue an attack.
 				auto* PC = CastChecked<APlayerController>(Pawn.GetController());
 				PC->InputKey(FInputKeyEventArgs::CreateSimulated(EKeys::LeftMouseButton, IE_Pressed, 1.f));
@@ -966,13 +971,18 @@ struct FPlayableTutorialRun
 		// Leave every input released until ordinary combat AI commits its first attack.
 		if (!Combat->MonsterPatterns.IsEmpty())
 		{
-			if (Travel < 90. || MaxApproachSpeed > 180. || *PrimaryActivations != 0 || Combat->HeavyHits != 0)
-				return End(false, FString::Printf(TEXT("invalid unprompted approach: travel %.0f, distant speed %.0f, primary=%d, hits=%d"),
-					Travel, MaxApproachSpeed, *PrimaryActivations, Combat->HeavyHits));
+			// The trainer may walk or run toward the learner (it runs when the arena start is far), but must not dash or charge.
+			const auto* Move = Cast<UknightMonsterMovementComponent>(Monster.GetCharacterMovement());
+			const double SpeedLimit = (Move ? Move->GetLocomotionTopSpeed() : 180.) * 1.1;
+			if (Travel < 90. || MaxApproachSpeed > SpeedLimit || *PrimaryActivations != 0 || Combat->HeavyHits != 0)
+				return End(false, FString::Printf(TEXT("invalid unprompted approach: travel %.0f, distant speed %.0f (limit %.0f), primary=%d, hits=%d"),
+					Travel, MaxApproachSpeed, SpeedLimit, *PrimaryActivations, Combat->HeavyHits));
 			bApproachChecked = true;
 			if (bLethalGroggyCheck)
 			{
 				// Only the next real hit decides the outcome. Cap poise here to prevent natural regeneration before contact.
+				// This case isolates the lethal hit, so the lesson health floor and poise hold must not apply.
+				if (auto* Mode = Monster.GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>()) Mode->ReleaseLessonGate();
 				auto* ASC = Monster.GetAbilitySystemComponent();
 				ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetMaxPoiseAttribute(), 1.f);
 				ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetPoiseAttribute(), 1.f);
@@ -1304,6 +1314,12 @@ struct FPlayableTutorialRun
 			if (Lesson == EKnightLesson::Tunnel) NextShot = Now;
 			UE_LOG(LogTemp, Display, TEXT("PlayableTutorial actual lesson %d pawn=%s monster=%s"), Last, *Pawn->GetActorLocation().ToString(), *Monster->GetActorLocation().ToString());
 			FScreenshotRequest::RequestScreenshot(Out / FString::Printf(TEXT("Lesson%02d.png"), Last), true, false);
+		}
+		// Like a real learner following the attack notice, leave the tunnel when the trainer waits outside it.
+		if (Lesson == EKnightLesson::Battle && GM->IsTrainerWaitingOutside())
+		{
+			const FVector Local = FRotator(0, PC->GetControlRotation().Yaw, 0).UnrotateVector((Monster->GetActorLocation() - Pawn->GetActorLocation()).GetSafeNormal2D());
+			Press(knightGameplayTags::InputTag_Move, FInputActionValue(FVector2D(Local.Y, Local.X)));
 		}
 		if (Lesson == EKnightLesson::Battle && bClosed && !bApproachChecked && !bDeathCheck)
 			if (const auto Checked = CheckApproach(W, *Pawn, *Monster); Checked.IsSet()) return Checked.GetValue();

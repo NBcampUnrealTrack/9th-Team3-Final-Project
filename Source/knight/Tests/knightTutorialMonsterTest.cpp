@@ -296,6 +296,37 @@ bool FknightTutorialFreePracticeLastStandTest::RunTest(const FString& Parameters
 		TestFalse(TEXT("Default free practice does not enter Exhausted"), F.Tutorial->IsExhaustedForFinish());
 	}
 
+	// Case C: a lesson health floor keeps the trainer up, still reports each hit, and lets go when cleared.
+	{
+		FTutorialMonsterFixture F;
+		if (!F.Setup(*this))
+		{
+			return false;
+		}
+		int32 DamagedCallbacks = 0;
+		F.CoreSet->OnDamaged.AddLambda([&](AActor*, AActor*, const FGameplayEffectSpec*, float, float, float) { ++DamagedCallbacks; });
+
+		F.Tutorial->PrepareForBriefing();
+		F.Tutorial->BeginFreePractice(/*bEnableLastStand=*/true);
+		const float MaxHealth = F.CoreSet->GetMaxHealth();
+		const float Floor = MaxHealth * 0.1f;
+		F.Tutorial->SetHealthFloor(Floor);
+		const UGameplayAbility* const HeavyCDO = GetDefault<UknightGameplayAbility_HeavyAttack>();
+
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			F.ApplyPlayerHit(MaxHealth * 2.f, HeavyCDO);
+			TestEqual(FString::Printf(TEXT("Floor hit %d restores HP to the floor"), Index + 1), F.CoreSet->GetHealth(), Floor, 0.01f);
+			TestFalse(FString::Printf(TEXT("Floor hit %d does not exhaust"), Index + 1), F.Tutorial->IsExhaustedForFinish());
+		}
+		TestEqual(TEXT("Every floor hit still broadcasts OnDamaged"), DamagedCallbacks, 3);
+
+		F.Tutorial->SetHealthFloor(0.f);
+		F.ApplyPlayerHit(MaxHealth * 2.f, HeavyCDO);
+		TestTrue(TEXT("Lethal hit after clearing the floor exhausts"), F.Tutorial->IsExhaustedForFinish());
+		TestFalse(TEXT("Monster stays alive after the floor is cleared"), F.Monster->IsDead());
+	}
+
 	return true;
 }
 

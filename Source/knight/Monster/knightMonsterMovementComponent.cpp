@@ -469,7 +469,7 @@ bool UknightMonsterMovementComponent::MoveUpdatedComponentImpl(const FVector& De
 	return Super::MoveUpdatedComponentImpl(bSweep && Teleport == ETeleportType::None ? LimitMoveByBody(Delta) : Delta, NewRotation, bSweep, OutHit, Teleport);
 }
 
-FVector UknightMonsterMovementComponent::LimitMoveByBody(const FVector& Delta, bool bPredict) const
+FVector UknightMonsterMovementComponent::LimitMoveByBody(const FVector& Delta, bool bPredict, float MinBodyReach) const
 {
 	UWorld* const World = GetWorld();
 	const UCapsuleComponent* const Capsule = CharacterOwner ? CharacterOwner->GetCapsuleComponent() : nullptr;
@@ -487,7 +487,7 @@ FVector UknightMonsterMovementComponent::LimitMoveByBody(const FVector& Delta, b
 	// 몸 앞 끝을 작은 구로 보고, 캡슐 가운데에서 그 구가 앞 끝에 오기까지의 거리(Lead)만큼 더 내다본다.
 	const float CapsuleRadius = Capsule->GetScaledCapsuleRadius();
 	const float Radius = CapsuleRadius * 0.5f;
-	const float Lead = GetBodyReach(Direction) - Radius;
+	const float Lead = FMath::Max(GetBodyReach(Direction), MinBodyReach) - Radius;
 	if (Lead <= CapsuleRadius - Radius)
 	{
 		// 이쪽으로는 몸이 캡슐보다 나오지 않는다. 캡슐 충돌이 맡는다.

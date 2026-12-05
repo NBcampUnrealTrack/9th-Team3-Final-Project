@@ -3,7 +3,9 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "Abilities/GameplayAbility.h"
 #include "Animation/AnimInstance.h"
+#include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -123,7 +125,20 @@ void UknightMonsterHitStaggerComponent::HandleDamaged(AActor* Instigator, AActor
 	}
 	LastStaggerTime = Now;
 
-	AnimInstance->PlaySlotAnimationAsDynamicMontage(Sequence, TEXT("DefaultSlot"), 0.08f, 0.2f, PlayRate);
+	const UGameplayAbility* const SourceAbility = Spec ? Spec->GetContext().GetAbility() : nullptr;
+	const bool bHeavy = SourceAbility && SourceAbility->GetAssetTags().HasAny(HeavyAttackTags);
+	UAnimMontage* const Montage = AnimInstance->PlaySlotAnimationAsDynamicMontage(Sequence, TEXT("DefaultSlot"), 0.08f, bHeavy ? 0.2f : LightBlendOut, PlayRate);
+	// 슬롯은 몽타주 무게가 1보다 작으면 나머지를 지금 자세로 채운다. 같은 애니메이션을 작게 보이게 한다.
+	if (FAnimMontageInstance* const Instance = Montage ? AnimInstance->GetActiveInstanceForMontage(Montage) : nullptr)
+	{
+		Instance->SetDesiredWeight(bHeavy ? HeavyWeight : LightWeight);
+	}
+	LightMontage = bHeavy ? nullptr : Montage;
+	World->GetTimerManager().ClearTimer(CutTimer);
+	if (!bHeavy && Montage)
+	{
+		World->GetTimerManager().SetTimer(CutTimer, this, &ThisClass::CutLightStagger, LightDuration, false);
+	}
 	if (StaggerSound)
 	{
 		UGameplayStatics::SpawnSoundAttached(StaggerSound, AnimInstance->GetSkelMeshComponent(), SoundAttachName);
@@ -133,9 +148,21 @@ void UknightMonsterHitStaggerComponent::HandleDamaged(AActor* Instigator, AActor
 		bStaggering = true;
 		ASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_Reacting);
 	}
-	const float Duration = FMath::Max(Sequence->GetPlayLength() / PlayRate - RecoverEarly, 0.1f);
+	const float Duration = bHeavy ? FMath::Max(Sequence->GetPlayLength() / PlayRate - RecoverEarly, 0.1f) : LightDuration + LightBlendOut * .5f;
 	World->GetTimerManager().SetTimer(EndTimer, this, &ThisClass::EndStagger, Duration, false);
-	UE_LOG(LogknightAI, Log, TEXT("%s: hit stagger %s (local %.2f, %.2f)."), *GetOwner()->GetName(), *Sequence->GetName(), Local.X, Local.Y);
+	UE_LOG(LogknightAI, Log, TEXT("%s: hit stagger %s %s %.2fs (local %.2f, %.2f)."), *GetOwner()->GetName(), bHeavy ? TEXT("heavy") : TEXT("light"),
+		*Sequence->GetName(), Duration, Local.X, Local.Y);
+}
+
+void UknightMonsterHitStaggerComponent::CutLightStagger()
+{
+	const ACharacter* const Character = Cast<ACharacter>(GetOwner());
+	UAnimInstance* const AnimInstance = Character && Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr;
+	if (UAnimMontage* const Montage = LightMontage.Get(); Montage && AnimInstance && AnimInstance->Montage_IsPlaying(Montage))
+	{
+		AnimInstance->Montage_Stop(LightBlendOut, Montage);
+	}
+	LightMontage = nullptr;
 }
 
 void UknightMonsterHitStaggerComponent::EndStagger()
@@ -152,5 +179,6 @@ void UknightMonsterHitStaggerComponent::EndStagger()
 	if (const UWorld* const World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(EndTimer);
+		World->GetTimerManager().ClearTimer(CutTimer);
 	}
 }

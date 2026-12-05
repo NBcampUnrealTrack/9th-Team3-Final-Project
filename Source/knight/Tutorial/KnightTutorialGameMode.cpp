@@ -267,7 +267,7 @@ void AKnightTutorialGameMode::UpdateFirstRageLeap(APawn& Player)
 	const auto& Selection = Leap->GetSelection();
 	const double Range = FVector::Dist2D(Monster->GetActorLocation(), Player.GetActorLocation());
 	// 돌진은 너무 가까우면 달리는 시간이 없어 구르기 안내 중에 부딪힌다. 뒤로 한 번 가볍게 뛰어 거리를 벌린다.
-	// 뛰기는 두 번까지(한 번 약 1.5초). 그래도 붙어 있으면 이번 돌진은 수업 없이 내고 다음 돌진에서 가르친다.
+	// 뛰기는 두 번까지(한 번 약 1.1초). 그래도 붙어 있으면 이번 돌진은 수업 없이 내고 다음 돌진에서 가르친다.
 	if (Range < Selection.MinRange)
 	{
 		if (Hop && BackHops < MaxBackHops)
@@ -381,7 +381,131 @@ void AKnightTutorialGameMode::HandleAttackPoint(TSubclassOf<UGameplayAbility> At
 		Defender->HasMatchingGameplayTag(knightGameplayTags::State_Airborne) || Defender->HasMatchingGameplayTag(knightGameplayTags::State_HitReact) ||
 		!GetDefault<UknightDamageExecution>()->IsAttackerInGuardArc(Player, Monster) || !Attack->PredictGuardSwing(*Player, SecondsToImpact)) return;
 	bGuardGuideShown = true;
+	GuardGuideShownAt = GetWorld()->GetTimeSeconds();
+	// 가드 수업을 위해 좁혀 둔 공격 선택을 되돌린다.
+	if (!bLessonGateReleased) Trainer->AllowAllAttacks();
 	SetHint(EKnightCombatHint::Guard, SecondsToImpact);
+}
+
+void AKnightTutorialGameMode::ReleaseLessonGate()
+{
+	if (bLessonGateReleased) return;
+	bLessonGateReleased = true;
+	if (!IsValid(Trainer)) return;
+	if (bWaitingOutsideTightSpace)
+	{
+		bWaitingOutsideTightSpace = false;
+		if (auto* PC = GetWorld()->GetFirstPlayerController(); PC && PC->GetPawn()) Trainer->EngagePlayer(*PC->GetPawn());
+	}
+	Trainer->SetHealthFloor(0.f);
+	Trainer->AllowAllAttacks();
+	UE_LOG(LogknightAI, Log, TEXT("Tutorial lesson gate released: guard=%d groggy=%d roll=%d after %.1fs"),
+		bGuardGuideShown, bGroggyGuideShown, bRollGuideShown, GetWorld()->GetTimeSeconds() - PracticeStartedAt);
+}
+
+bool AKnightTutorialGameMode::IsPlayerInTightSpace(const APawn& Player) const
+{
+	const float Radius = Monster->GetCapsuleComponent()->GetScaledCapsuleRadius() * TightSpaceWidthScale;
+	const FVector From = Monster->GetActorLocation();
+	FVector To = Player.GetActorLocation();
+	To.Z = From.Z;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightTutorialTightSpace), false, Monster);
+	Params.AddIgnoredActor(&Player);
+	TArray<FHitResult> Hits;
+	GetWorld()->SweepMultiByObjectType(Hits, From, To, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic), FCollisionShape::MakeSphere(Radius), Params);
+	const ECollisionChannel PawnChannel = Monster->GetCapsuleComponent()->GetCollisionObjectType();
+	for (const FHitResult& Hit : Hits)
+	{
+		// 바닥·비탈과 이미 겹쳐 있던 면은 길을 막는 벽이 아니다.
+		if (Hit.bStartPenetrating || FMath::Abs(Hit.ImpactNormal.Z) > .7f || !Hit.GetComponent() ||
+			Hit.GetComponent()->GetCollisionResponseToChannel(PawnChannel) != ECR_Block) continue;
+		return true;
+	}
+	return false;
+}
+
+void AKnightTutorialGameMode::UpdateTightSpaceWait(APawn& Player)
+{
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (Now < NextTightSpaceCheck || PreviousWalkSpeed.IsSet()) return;
+	NextTightSpaceCheck = Now + .5;
+	auto* ASC = Monster->GetAbilitySystemComponent();
+	auto* AI = Monster->GetController<AAIController>();
+	if (!AI || ASC->GetAnimatingAbility() || ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting)) return;
+	const bool bTight = IsPlayerInTightSpace(Player);
+	if (bTight)
+	{
+		if (!bWaitingOutsideTightSpace)
+		{
+			bWaitingOutsideTightSpace = true;
+			Trainer->SetAIEnabled(false);
+			// 공격 안내를 다시 띄워 앞으로 나오게 한다.
+			if (CombatHint == EKnightCombatHint::None || CombatHint == EKnightCombatHint::Attack)
+			{
+				SetHint(EKnightCombatHint::None);
+				SetHint(EKnightCombatHint::Attack);
+			}
+			UE_LOG(LogknightAI, Log, TEXT("Tutorial trainer waits outside: the player is in a space too narrow for its body (%.0f cm away)."),
+				FVector::Dist2D(Player.GetActorLocation(), Monster->GetActorLocation()));
+		}
+		AI->SetFocus(&Player);
+		// 너무 가까우면 공터 쪽으로 물러나 입구를 비운다.
+		const FVector Away = (Monster->GetActorLocation() - Player.GetActorLocation()).GetSafeNormal2D();
+		const float Gap = TightSpaceWaitDistance - float(FVector::Dist2D(Monster->GetActorLocation(), Player.GetActorLocation()));
+		if (Gap > 60.f && AI->GetMoveStatus() != EPathFollowingStatus::Moving)
+		{
+			FAIMoveRequest Back(Monster->GetActorLocation() + Away * Gap);
+			Back.SetAcceptanceRadius(40.f);
+			Back.SetAllowPartialPath(true);
+			AI->MoveTo(Back);
+		}
+	}
+	else if (bWaitingOutsideTightSpace)
+	{
+		bWaitingOutsideTightSpace = false;
+		// 입구에서 들락날락하면 대기와 접근이 번갈아 반복된다. 한 번 나오면 잠시 다시 재지 않는다.
+		NextTightSpaceCheck = Now + 3.;
+		AI->ClearFocus(EAIFocusPriority::Gameplay);
+		Trainer->EngagePlayer(Player);
+		UE_LOG(LogknightAI, Log, TEXT("Tutorial trainer engages: the player left the narrow space."));
+	}
+}
+
+void AKnightTutorialGameMode::UpdateLessonGate(APawn& Player)
+{
+	if (bLessonGateReleased) return;
+	const double Now = GetWorld()->GetTimeSeconds();
+	if ((bGuardGuideShown && bGroggyGuideShown && bRollGuideShown) || Now - PracticeStartedAt > LessonGateTimeout)
+	{
+		ReleaseLessonGate();
+		return;
+	}
+	auto* ASC = Monster->GetAbilitySystemComponent();
+	const FGameplayAttribute Poise = UknightCoreAttributeSet::GetPoiseAttribute();
+	if (!bGuardGuideShown)
+	{
+		UpdateTightSpaceWait(Player);
+		// 분노 중에는 가드할 수 없어 가드 수업이 안 나온다. 가드 수업 전에는 자세가 무너지지(그로기 → 분노) 않게 한다.
+		ASC->SetNumericAttributeBase(Poise, ASC->GetNumericAttribute(UknightCoreAttributeSet::GetMaxPoiseAttribute()));
+		return;
+	}
+	const bool bBusy = ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting) || ASC->GetAnimatingAbility() != nullptr;
+	if (!bGroggyGuideShown && !FirstRageLeap.IsValid() && !bBusy && Now - GuardGuideShownAt > GroggyAssistDelay && ASC->GetNumericAttribute(Poise) > 1.f)
+	{
+		// 그로기가 오래 안 나오면 다음 타격 한 번에 무너지게 한다.
+		ASC->SetNumericAttributeBase(Poise, 1.f);
+		UE_LOG(LogknightAI, Log, TEXT("Tutorial groggy assist: poise lowered %.0fs after the guard lesson"), Now - GuardGuideShownAt);
+	}
+	if (bHasEnraged && !bRollGuideShown && !bBusy && !ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+	{
+		// 구르기 수업 전에 분노가 끝났다. 다시 분노시켜 첫 돌진부터 한 번 더 한다.
+		bHasEnraged = false;
+		FirstRageLeap = {};
+		bTeachingLeap = false;
+		Trainer->SetChargeLessonMinRange(0.f);
+		Trainer->EnterRage();
+		UE_LOG(LogknightAI, Log, TEXT("Tutorial rage ended before the roll lesson; enraging again"));
+	}
 }
 
 void AKnightTutorialGameMode::PresentWeaponSkillGuide(UKnightTutorialLessonPopup* Popup)
@@ -411,7 +535,9 @@ void AKnightTutorialGameMode::SetHint(EKnightCombatHint Hint, float SecondsToImp
 		// The integral of a linear deceleration is half its starting speed times its duration.
 		// Budget motion in the attack's own clock and leave the hit window for live input.
 		const float ActorRate = FMath::Max(.01f, Monster->CustomTimeDilation * Settings->GetEffectiveTimeDilation());
-		const float Reserve = Hint == EKnightCombatHint::Roll ? SecondsToImpact * .06f : .045f;
+		// A charge keeps creeping while the guide waits (GuideSpeed floor), and the roll commits a frame after release.
+		// Stop it a fixed margin short of contact so the press always lands before the ram.
+		const float Reserve = Hint == EKnightCombatHint::Roll ? FMath::Max(SecondsToImpact * .06f, .15f) : .045f;
 		const float Travel = FMath::Max(.01f, SecondsToImpact - Reserve);
 		GuideStartSpeed = FMath::Clamp(2.f * Travel / (GuideRampSeconds * ActorRate), .01f, 1.f);
 		GuideSpeed = GuideStartSpeed;
@@ -555,6 +681,15 @@ void AKnightTutorialGameMode::StartPractice()
 	const float MaxHealth = ASC->GetNumericAttribute(UknightCoreAttributeSet::GetMaxHealthAttribute());
 	ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), FMath::Max(1.f, MaxHealth * FreeCombatHealthFraction));
 	Trainer->BeginFreePractice(true);
+	// 남은 수업이 있는 동안 탈진하지 않게 하고, 가드 수업 전에는 가드 표식(GuardSwing)이 있는 공격만 고르게 한다.
+	PracticeStartedAt = GetWorld()->GetTimeSeconds();
+	Trainer->SetHealthFloor(MaxHealth * LessonHealthFloorFraction);
+	FGameplayTagContainer GuardLessonAttacks;
+	for (const TCHAR* Name : { TEXT("State.Monster.Tutorial.Allow.Attack1"), TEXT("State.Monster.Tutorial.Allow.Attack2"), TEXT("State.Monster.Tutorial.Allow.Attack5") })
+	{
+		if (const FGameplayTag Tag = FGameplayTag::RequestGameplayTag(Name, false); Tag.IsValid()) GuardLessonAttacks.AddTag(Tag);
+	}
+	if (!GuardLessonAttacks.IsEmpty()) Trainer->SetAllowedAttacks(GuardLessonAttacks);
 	PracticePlayerASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
 	if (PracticePlayerASC.IsValid())
 		PracticePlayerASC->AbilityCommittedCallbacks.AddUObject(this, &ThisClass::OnPlayerAbilityCommitted);
@@ -668,6 +803,7 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 			}
 			return;
 		}
+		UpdateLessonGate(*Player);
 		if (FirstRageLeap.IsValid()) UpdateFirstRageLeap(*Player);
 		if (!bGroggyGuideShown && !Monster->IsDead())
 		{
