@@ -4,7 +4,7 @@
 //
 // 사용법 (PIE 중 콘솔 ~ 키):
 //   knight.Player.Parts                          슬롯별 장착 파츠, 중량 합/적재 한도, 장착할 수 있는 파츠 목록을 출력한다
-//   knight.Player.EquipPart <이름|경로> [강화]     파츠를 장착한다 (예: knight.Player.EquipPart DA_Part_Test_Torso)
+//   knight.Player.EquipPart <이름|경로> [강화]     파츠를 장착한다 (예: knight.Player.EquipPart DA_Equipment_Janyeol_BodyA)
 //                                                이름은 에셋 이름(대소문자 무시, 일부만 써도 하나로 정해지면 됨) 또는 /Game/... 경로
 //   knight.Player.UnequipPart <슬롯>              슬롯을 비운다 (예: knight.Player.UnequipPart Torso)
 //                                                슬롯: Head Torso Arms Legs Weapon
@@ -203,7 +203,7 @@ namespace knightPartsCheats
 		const TCHAR* const CommandName = TEXT("knight.Player.EquipPart");
 		if (Args.IsEmpty())
 		{
-			UE_LOG(LogknightDev, Warning, TEXT("%s <PartName|/Game/Path> [UpgradeLevel]: e.g. knight.Player.EquipPart DA_Part_Test_Torso"), CommandName);
+			UE_LOG(LogknightDev, Warning, TEXT("%s <PartName|/Game/Path> [UpgradeLevel]: e.g. knight.Player.EquipPart DA_Equipment_Janyeol_BodyA"), CommandName);
 			return;
 		}
 		UknightPartsComponent* const Parts = GetPlayerParts(World, CommandName);
