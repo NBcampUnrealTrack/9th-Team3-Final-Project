@@ -12,8 +12,8 @@
 namespace
 {
 	/** 보고 패널이 그려지기 시작하는 시각과 외곽선이 한 바퀴 도는 시간(초). 레이드 결과창과 같은 박자. */
-	constexpr float ReportStart = 0.16f;
-	constexpr float TraceDuration = 0.22f;
+	constexpr float DefeatReportStart = 0.16f;
+	constexpr float DefeatTraceDuration = 0.22f;
 }
 
 UknightTutorialDefeatScreen::UknightTutorialDefeatScreen(const FObjectInitializer& ObjectInitializer)
@@ -91,7 +91,7 @@ bool UknightTutorialDefeatScreen::TickMotion(float)
 	Elapsed = static_cast<float>(FPlatformTime::Seconds() - OpenedAt);
 	ApplyMotion();
 	Invalidate(EInvalidateWidgetReason::Paint);
-	if (Elapsed >= FMath::Max(FadeDuration, ReportStart + TraceDuration + 0.4f))
+	if (Elapsed >= FMath::Max(FadeDuration, DefeatReportStart + DefeatTraceDuration + 0.4f))
 	{
 		Ticker.Reset();
 		return false;
@@ -104,14 +104,14 @@ void UknightTutorialDefeatScreen::ApplyMotion()
 	const float Fade = knightHUDDraw::EaseOut(Elapsed / FadeDuration);
 	if (Img_Dim) Img_Dim->SetRenderOpacity(Fade);
 	if (Blur_Background) Blur_Background->SetBlurStrength(BlurStrength * Fade);
-	if (Report) Report->SetRenderOpacity(knightHUDDraw::EaseOut((Elapsed - ReportStart) / 0.25f));
+	if (Report) Report->SetRenderOpacity(knightHUDDraw::EaseOut((Elapsed - DefeatReportStart) / 0.25f));
 }
 
 int32 UknightTutorialDefeatScreen::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	const int32 Layer = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
-	const float ReportTime = Elapsed - ReportStart;
+	const float ReportTime = Elapsed - DefeatReportStart;
 	if (!Report || ReportTime <= 0.f) return Layer;
 
 	// 레이드 결과창과 같은 외곽선 연출: 왼쪽 위에서 시계 방향으로 한 바퀴 그린 뒤 옅게 남고, 모서리 브래킷이 나타난다.
@@ -119,8 +119,8 @@ int32 UknightTutorialDefeatScreen::NativePaint(const FPaintArgs& Args, const FGe
 	const FVector2D TL = AllottedGeometry.AbsoluteToLocal(ReportGeometry.GetAbsolutePosition());
 	const FVector2D FullSize = AllottedGeometry.AbsoluteToLocal(ReportGeometry.GetAbsolutePosition() + ReportGeometry.GetAbsoluteSize()) - TL;
 	if (FullSize.X <= 1.f || FullSize.Y <= 1.f) return Layer;
-	const float Trace = knightHUDDraw::EaseOut(ReportTime / TraceDuration);
-	const float LineOpacity = FMath::Lerp(0.9f, 0.3f, FMath::Clamp((ReportTime - TraceDuration) / 0.30f, 0.f, 1.f));
+	const float Trace = knightHUDDraw::EaseOut(ReportTime / DefeatTraceDuration);
+	const float LineOpacity = FMath::Lerp(0.9f, 0.3f, FMath::Clamp((ReportTime - DefeatTraceDuration) / 0.30f, 0.f, 1.f));
 	const FVector2D BR = TL + FullSize;
 	const FVector2D Corners[] = { TL, FVector2D(BR.X, TL.Y), BR, FVector2D(TL.X, BR.Y), TL };
 	float Remaining = 2.f * (FullSize.X + FullSize.Y) * Trace;
@@ -136,7 +136,7 @@ int32 UknightTutorialDefeatScreen::NativePaint(const FPaintArgs& Args, const FGe
 	}
 	knightHUDDraw::Lines(OutDrawElements, Layer + 1, AllottedGeometry, Outline, knightHUDDraw::WithOpacity(AccentColor, LineOpacity), 1.f);
 
-	const float BracketOpacity = knightHUDDraw::EaseOut((ReportTime - TraceDuration * 0.8f) / 0.2f);
+	const float BracketOpacity = knightHUDDraw::EaseOut((ReportTime - DefeatTraceDuration * 0.8f) / 0.2f);
 	if (BracketOpacity > 0.f)
 	{
 		const FLinearColor Accent = knightHUDDraw::WithOpacity(AccentColor, BracketOpacity);
