@@ -34,6 +34,8 @@
 #include "Codex/KnightCodexWidget.h"
 #include "Menu/KnightMaintenanceCameraRig.h"
 #include "Menu/UI/KnightMaintenanceWidget.h"
+#include "Item/knightEquipmentData.h"
+#include "Item/knightItemDefinitions.h"
 #include "Menu/UI/KnightQuestMenuWidget.h"
 #include "Quest/KnightQuestData.h"
 #include "System/knightGameplayTags.h"
@@ -129,6 +131,7 @@ void UKnightMainMenuWidget::NativeConstruct()
 	}
 	ApplyPage(EKnightMainMenuPage::Home, true);
 	RefreshActiveProfileLabel();
+	WarmUpMenuPages();
 	// The in-raid result screen has already displayed the result before lobby travel.
 	if (UknightRaidSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr)
 		Session->ClearLastResult();
@@ -933,6 +936,41 @@ void UKnightMainMenuWidget::LeaveMaintenance()
 		ShowPage(EKnightMainMenuPage::Home);
 		if (Button_Maintenance) Button_Maintenance->SetUserFocus(GetOwningPlayer());
 	}));
+}
+
+void UKnightMainMenuWidget::WarmUpMenuPages()
+{
+	// 화면은 지금 만들어도 각 페이지가 열릴 때까지 숨겨져 있다(정비 하위 메뉴는 접힘, 출격 패널은 Stage 페이지 안).
+	EnsureMaintenanceWidget();
+	EnsureQuestWidget();
+	if (MenuPreloadHandle.IsValid()) return;
+
+	// 정비 제작 목록이 처음 열릴 때 LoadSynchronous로 읽던 파츠·재료 아이콘과 출격 화면의 스테이지 썸네일.
+	TArray<FSoftObjectPath> Paths;
+	auto AddIcon = [&Paths](const UknightItemDefinition* Item)
+	{
+		if (Item && !Item->Icon.IsNull()) Paths.AddUnique(Item->Icon.ToSoftObjectPath());
+	};
+	if (const UknightMaintenanceCatalog* const Catalog = UknightEquipmentSettings::LoadCatalog())
+	{
+		for (const UknightCraftRecipeDefinition* const Recipe : Catalog->Recipes)
+		{
+			if (!Recipe) continue;
+			AddIcon(Recipe->Result);
+			for (const FknightItemCost& Cost : Recipe->Costs) AddIcon(Cost.Item);
+		}
+	}
+	TArray<FKnightStageDefinition> Stages;
+	if (const UKnightGameFlowSubsystem* const Flow = GetFlow(); Flow && Flow->GetStageDefinitions(Stages))
+	{
+		for (const FKnightStageDefinition& Stage : Stages)
+			if (!Stage.Thumbnail.IsNull()) Paths.AddUnique(Stage.Thumbnail.ToSoftObjectPath());
+	}
+	if (!Paths.IsEmpty())
+	{
+		MenuPreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(Paths, FStreamableDelegate(),
+			FStreamableManager::AsyncLoadHighPriority, true, false, TEXT("KnightMenuWarmUp"));
+	}
 }
 
 void UKnightMainMenuWidget::EnsureQuestWidget()
