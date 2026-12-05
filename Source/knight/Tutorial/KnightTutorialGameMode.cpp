@@ -697,7 +697,7 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 	if (!Entrance->HasPlayed() && IsValid(Exit) && Exit->IsOverlappingActor(Player) && PC->IsLocalPlayerController())
 	{
 		FlushPracticeInput(*PC);
-		if (Entrance->Start(*PC, *Monster))
+		if (Entrance->Start(*PC, *Monster, Exit))
 		{
 			OnEntranceChanged.Broadcast(true);
 			OnHintChanged.Broadcast();

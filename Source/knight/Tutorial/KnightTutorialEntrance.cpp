@@ -7,7 +7,6 @@
 #include "Animation/AnimSequence.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/knightCinematicCameraUtils.h"
-#include "Camera/knightPlayerCameraManager.h"
 #include "CineCameraActor.h"
 #include "CineCameraComponent.h"
 #include "Combat/KnightHapticsBridge.h"
@@ -18,7 +17,6 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Input/knightInputBufferComponent.h"
-#include "Kismet/GameplayStatics.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Raid/knightRaidIntroAnimInstance.h"
 #include "Sound/SoundBase.h"
@@ -30,12 +28,26 @@ const FName UKnightTutorialEntrance::TrainerHeadBone(TEXT("Bip001-Head"));
 
 namespace
 {
-	constexpr float WalkRate = .78f;
-	// Planted toes travel backwards at ~82 cm/s in the in-place Cheolsan walk (AN_Cheolsan_046_Walk, scale 1).
-	constexpr float StrideSpeed = 82.f;
-	constexpr float CameraRise = .48f;
+	// Source seconds in AN_Cheolsan_046_Walk, measured on the skinned soles.
+	constexpr float WarningContact = 1.533333f;
+	constexpr float HeroContact = .70f;
+	constexpr float EndOfStep = 1.15f;
+	constexpr float WalkRate = .60f;
+	constexpr float ApproachSpeed = 112.f; // cm per source second at unit mesh scale
+	constexpr float WarningLead = .24f;
+	constexpr float FaceRise = 1.25f;
+	constexpr float FaceHold = .52f;
 	constexpr float FadeHalfDuration = .21f;
 	const FName LeftFoot(TEXT("Bip001-L-Toe0")), RightFoot(TEXT("Bip001-R-Toe0"));
+
+	// Centre of the loaded hoof's LOD0 contact patch, in its two skinning bones'
+	// local spaces. Locking the toe pivot alone lets the sole skate as the ankle rolls.
+	FVector PlantedSole(const USkeletalMeshComponent& Mesh)
+	{
+		const FVector FootPoint = Mesh.GetSocketTransform(TEXT("Bip001-L-Foot")).TransformPosition(FVector(13.950, -34.382, 5.432));
+		const FVector ToePoint = Mesh.GetSocketTransform(LeftFoot).TransformPosition(FVector(-14.590, 8.031, -1.438));
+		return FMath::Lerp(FootPoint, ToePoint, .44995);
+	}
 
 	void Pose(USkeletalMeshComponent& Mesh, UAnimSequence* Clip, float Time, float Delta)
 	{
@@ -57,37 +69,45 @@ UKnightTutorialEntrance::UKnightTutorialEntrance()
 	PrimaryComponentTick.TickGroup = TG_PostPhysics;
 	static ConstructorHelpers::FObjectFinder<UAnimSequence> WalkClip(TEXT("/Game/Knight/Creatures/Cheolsan/Animations/AN_Cheolsan_046_Walk"));
 	static ConstructorHelpers::FObjectFinder<UAnimMontage> RoarClip(TEXT("/Game/Knight/Creatures/Minotaur/Montages/AM_Minotaur_Roar"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequence> IdleClip(TEXT("/Game/Knight/Creatures/Cheolsan/Animations/AN_Cheolsan_014_Idle"));
 	Walk = WalkClip.Object;
+	Idle = IdleClip.Object;
+	Footfall.LoadAssets();
 	Roar = RoarClip.Object;
 }
 
 float UKnightTutorialEntrance::GetWalkDuration() const
 {
-	return Walk ? Walk->GetPlayLength() / WalkRate : 0.f;
+	return Walk ? (Walk->GetPlayLength() - WarningContact + EndOfStep) / WalkRate : 0.f;
 }
 
-bool UKnightTutorialEntrance::Start(APlayerController& InPlayer, AknightMonsterCharacterBase& InTrainer)
+bool UKnightTutorialEntrance::Start(APlayerController& InPlayer, AknightMonsterCharacterBase& InTrainer, const AActor* TunnelExit)
 {
-	if (bStarted || !InPlayer.GetPawn() || !Walk || !InTrainer.GetMesh()) return false;
+	if (bStarted || !InPlayer.GetPawn() || !Walk || !Idle || !InTrainer.GetMesh()) return false;
 	FActorSpawnParameters Params;
 	Params.ObjectFlags |= RF_Transient;
 	Camera = GetWorld()->SpawnActor<ACineCameraActor>(Params);
 	if (!Camera) return false;
 	Camera->Tags.Add(TEXT("Tutorial.MinotaurCamera"));
-	knightCinematicCamera::ConfigureCineCamera(Camera, 53.f, 2.8f, false);
-	knightCinematicCamera::ApplyCutsceneFilmLook(Camera->GetCineCameraComponent(), knightCinematicCamera::EFilmPreset::Tutorial, 2.8f, 1.25f, false);
+	knightCinematicCamera::ConfigureCineCamera(Camera, 19.f, 5.6f, true);
+	auto* Lens = Camera->GetCineCameraComponent();
+	Lens->Filmback.SensorHeight = Lens->Filmback.SensorWidth / 2.39f;
+	knightCinematicCamera::ApplyCutsceneFilmLook(Lens, knightCinematicCamera::EFilmPreset::Tutorial, 5.6f, 0.f, false);
 
-	// The trainer is backlit inside the tunnel. This fill exists only with the shot camera.
+	// A broad practical fill travels between two lighting marks only at the picture cut.
 	Fill = NewObject<UPointLightComponent>(Camera);
 	Fill->SetupAttachment(Camera->GetRootComponent());
 	Fill->SetMobility(EComponentMobility::Movable);
 	Fill->SetIntensityUnits(ELightUnits::Lumens);
-	Fill->SetIntensity(3200.f);
-	Fill->SetAttenuationRadius(800.f);
+	Fill->SetAbsolute(true, false, false);
+	Fill->SetIntensity(6200.f);
+	Fill->SetSpecularScale(.35f);
+	Fill->SetSourceRadius(85.f);
+	Fill->SetAttenuationRadius(1050.f);
 	Fill->SetCastShadows(false);
 	Fill->SetLightColor(FLinearColor(1.f, .87f, .72f));
 	Fill->RegisterComponent();
-	Fill->SetRelativeLocation(FVector(25, -85, 75));
+
 
 	Player = &InPlayer;
 	Trainer = &InTrainer;
@@ -95,9 +115,27 @@ bool UKnightTutorialEntrance::Start(APlayerController& InPlayer, AknightMonsterC
 	StartPosition = InTrainer.GetActorLocation();
 	Direction = (InPlayer.GetPawn()->GetActorLocation() - StartPosition).GetSafeNormal2D();
 	if (Direction.IsNearlyZero()) Direction = InTrainer.GetActorForwardVector();
-	InTrainer.SetActorRotation(Direction.Rotation());
+	// Cross the opening before turning to discover the player. A straight approach
+	// projects both feet at nearly the same screen X throughout the doorway shot.
+	const float CrossingYaw = TunnelExit && FVector::DotProduct(StartPosition - TunnelExit->GetActorLocation(),
+		TunnelExit->GetActorRightVector()) > 0.f ? 47.f : -47.f;
+	StrideDirection = Direction.RotateAngleAxis(CrossingYaw, FVector::UpVector);
+	InTrainer.SetActorRotation(StrideDirection.Rotation());
 	InTrainer.GetCharacterMovement()->StopMovementImmediately();
 	USkeletalMeshComponent* Mesh = InTrainer.GetMesh();
+	OriginalMeshLocation = Mesh->GetRelativeLocation();
+	// The movement capsule rides just above the collision floor. The Cheolsan walk's
+	// lowest loaded sole sits 0.15 source cm above the mesh datum at full weight.
+	const FVector Datum = Mesh->GetComponentLocation();
+	FHitResult Floor;
+	FCollisionQueryParams GroundQuery(SCENE_QUERY_STAT(TutorialStanceFloor), false, &InTrainer);
+	GroundQuery.AddIgnoredActor(InPlayer.GetPawn());
+	if (GetWorld()->LineTraceSingleByObjectType(Floor, Datum + FVector::UpVector * 40.f, Datum - FVector::UpVector * 40.f,
+		FCollisionObjectQueryParams(ECC_WorldStatic), GroundQuery) && Floor.ImpactNormal.Z > .7f)
+	{
+		const double Gap = Datum.Z + .15 * Mesh->GetComponentScale().GetAbs().Z - Floor.ImpactPoint.Z;
+		Mesh->AddWorldOffset(-FVector::UpVector * FMath::Clamp(Gap, 0., 4.));
+	}
 	PreviousAnimClass = Mesh->GetAnimClass();
 	Mesh->SetAnimInstanceClass(UknightRaidIntroAnimInstance::StaticClass());
 	if (Roar && !Roar->SlotAnimTracks.IsEmpty() && !Roar->SlotAnimTracks[0].AnimTrack.AnimSegments.IsEmpty())
@@ -120,12 +158,12 @@ bool UKnightTutorialEntrance::Start(APlayerController& InPlayer, AknightMonsterC
 
 	bStarted = bPlaying = true;
 	SetComponentTickEnabled(true);
-	Pose(*Mesh, Walk, 0.f, 0.f);
-	SmoothedHead = Mesh->GetSocketLocation(TrainerHeadBone);
-	UpdateCamera(0.f);
-	ViewHandoff = EViewHandoff::FadeOut;
-	UE_LOG(Logknight, Display, TEXT("Tutorial entrance started: player=%s trainer=%s walk=%.2fs"),
-		*InPlayer.GetPawn()->GetActorLocation().ToString(), *StartPosition.ToString(), GetWalkDuration());
+	Pose(*Mesh, Walk, WarningContact, 0.f);
+	SetUpDoorwayShot(TunnelExit);
+	UpdateCamera();
+	Footfall.PlayWarning(InTrainer, InPlayer, Mesh->GetSocketLocation(RightFoot));
+	UE_LOG(Logknight, Display, TEXT("Tutorial entrance warning: source=%.3f trainer=%s lens=%s"), WarningContact,
+		*StartPosition.ToString(), *DoorwayEye.ToString());
 	return true;
 }
 
@@ -133,7 +171,15 @@ void UKnightTutorialEntrance::TickComponent(float Dt, ELevelTick TickType, FActo
 {
 	Super::TickComponent(Dt, TickType, TickFunction);
 	if (!bPlaying) return;
-	if (!Trainer.IsValid() || !Player.IsValid() || !IsValid(Camera)) { Finish(true); return; }
+	if (!Trainer.IsValid() || !Player.IsValid() || !Player->GetPawn() || !IsValid(Camera)) { Finish(true); return; }
+	Footfall.Tick(Dt);
+	if (!bDoorwayVisible && ViewHandoff == EViewHandoff::None)
+	{
+		WarningElapsed += Dt;
+		if (WarningElapsed <= WarningLead) return;
+		ViewHandoff = EViewHandoff::FadeOut;
+		Dt = WarningElapsed - WarningLead;
+	}
 	if (ViewHandoff != EViewHandoff::None)
 	{
 		TickViewHandoff(Dt);
@@ -143,41 +189,74 @@ void UKnightTutorialEntrance::TickComponent(float Dt, ELevelTick TickType, FActo
 	const float Previous = Elapsed;
 	Elapsed += Dt;
 	const float WalkEnd = GetWalkDuration();
-	const float RoarStart = WalkEnd + CameraRise;
-	const float RoarLength = RoarMotion ? RoarMotion->GetPlayLength() : .7f;
-	const float BlendStart = RoarStart + RoarLength;
-	auto* Mesh = Trainer->GetMesh();
-	const float MovingTime = FMath::Min(Elapsed, WalkEnd) - FMath::Min(Previous, WalkEnd);
-	if (MovingTime > 0)
+	const float RoarStart = WalkEnd + FaceRise + FaceHold;
+	const float RoarLength = RoarMotion ? RoarMotion->GetPlayLength() : 1.f;
+	USkeletalMeshComponent* Mesh = Trainer->GetMesh();
+	const float PreviousSource = WarningContact + FMath::Min(Previous, WalkEnd) * WalkRate;
+	const float Source = WarningContact + FMath::Min(Elapsed, WalkEnd) * WalkRate;
+	const float Plant = Walk->GetPlayLength() + HeroContact;
+
+	if (Previous < WalkEnd)
 	{
-		// Use normal floor and capsule sweeps, including the marked tunnel's change of floor height.
-		Trainer->GetCharacterMovement()->MoveSmooth(Direction * StrideSpeed * WalkRate * Mesh->GetComponentScale().GetAbs().Y, MovingTime);
+		// Sweep to the *contact pose* before sampling the rest of a long frame. After contact
+		// the supporting hoof determines capsule travel as weight moves onto it.
+		auto AdvanceStep = [&](float From, float To)
+		{
+			if (To <= From) return;
+			const FVector OldSole = PlantedSole(*Mesh);
+			Pose(*Mesh, Walk, FMath::Fmod(To, Walk->GetPlayLength()), (To - From) / WalkRate);
+			FVector Travel = StrideDirection * ((To - From) * ApproachSpeed * Mesh->GetComponentScale().GetAbs().X);
+			if (From >= Plant)
+			{
+				Travel = OldSole - PlantedSole(*Mesh);
+				Travel.Z = 0.;
+			}
+			Trainer->GetCharacterMovement()->MoveSmooth(Travel / (To - From), To - From);
+		};
+
+		if (!bPlanted && Source >= Plant)
+		{
+			AdvanceStep(PreviousSource, Plant);
+			bPlanted = true;
+			const FVector Hoof = PlantedSole(*Mesh);
+			Footfall.PlayPlant(*Trainer, *Player, Hoof);
+			UE_LOG(Logknight, Display, TEXT("Tutorial entrance plant: source=%.3f shot=%.3f at=%s"), HeroContact, Elapsed, *Hoof.ToString());
+			AdvanceStep(Plant, Source);
+		}
+		else AdvanceStep(PreviousSource, Source);
 	}
-	const bool bUseRoar = RoarMotion && Elapsed >= RoarStart;
-	const float Sample = bUseRoar ? Elapsed - RoarStart : FMath::Min(Elapsed, WalkEnd) * WalkRate;
-	Pose(*Mesh, bUseRoar ? RoarMotion.Get() : Walk.Get(), Sample, Dt);
-	if (MovingTime > 0) PlaySoundsInRange(*Walk, Previous * WalkRate, FMath::Min(Elapsed, WalkEnd) * WalkRate);
-	if (bUseRoar)
+	if (Elapsed >= RoarStart && RoarMotion)
 	{
 		if (!bRoaring)
 		{
 			bRoaring = true;
 			UKnightHapticsBridge::PlayMonsterRoar(Trainer.Get());
-			if (AknightPlayerCameraManager* const CameraManager = Cast<AknightPlayerCameraManager>(Player->PlayerCameraManager))
-			{
-				CameraManager->PlayHeavyImpactShake(0.60f);
-			}
-			UE_LOG(Logknight, Display, TEXT("Tutorial entrance roar: walked %.1f cm"), FVector::Dist2D(Trainer->GetActorLocation(), StartPosition));
+			UE_LOG(Logknight, Display, TEXT("Tutorial entrance roar: shot=%.3f travelled=%.1f cm"), Elapsed, FVector::Dist2D(Trainer->GetActorLocation(), StartPosition));
 		}
+		Pose(*Mesh, RoarMotion, Elapsed - RoarStart, Dt);
 		PlaySoundsInRange(*Roar, Previous - RoarStart, Elapsed - RoarStart);
 	}
-	if (Elapsed >= BlendStart)
+	else if (Elapsed >= WalkEnd)
+	{
+		Pose(*Mesh, Idle, Elapsed - WalkEnd, Dt);
+		if (!bFaceShot)
+			Direction = (Player->GetPawn()->GetActorLocation() - Trainer->GetActorLocation()).GetSafeNormal2D();
+		const FVector OldSole = PlantedSole(*Mesh);
+		const float Turn = FMath::SmoothStep(0.f, .86f, Elapsed - WalkEnd);
+		Trainer->SetActorRotation(FQuat::Slerp(StrideDirection.Rotation().Quaternion(), Direction.Rotation().Quaternion(), Turn));
+		FVector PivotTravel = OldSole - PlantedSole(*Mesh);
+		PivotTravel.Z = 0.;
+		if (Dt > SMALL_NUMBER && !PivotTravel.IsNearlyZero())
+			Trainer->GetCharacterMovement()->MoveSmooth(PivotTravel / Dt, Dt);
+	}
+
+	UpdateCamera();
+	if (Elapsed >= RoarStart + RoarLength)
 	{
 		bReturning = true;
 		ViewHandoff = EViewHandoff::FadeOut;
-		TickViewHandoff(Elapsed - BlendStart);
+		TickViewHandoff(Elapsed - RoarStart - RoarLength);
 	}
-	else UpdateCamera(Dt);
 }
 
 void UKnightTutorialEntrance::TickViewHandoff(float Dt)
@@ -223,62 +302,97 @@ void UKnightTutorialEntrance::TickViewHandoff(float Dt)
 	bOwnsCameraFade = false;
 	ViewHandoff = EViewHandoff::None;
 	if (bReturning) Finish(true);
+	else bDoorwayVisible = true;
 }
 
 void UKnightTutorialEntrance::PlaySoundsInRange(UAnimSequenceBase& Track, float From, float To)
 {
-	// The pose sampler suppresses gameplay notifies. Dispatch just the authored audio cues
-	// across the complete time interval, including on a slow frame that crosses a contact.
+	// Dispatch only authored voice cues. A long frame also includes each crossed notify.
 	for (const FAnimNotifyEvent& Event : Track.Notifies)
 	{
 		const auto* Audio = Cast<UAnimNotify_PlaySound>(Event.Notify);
 		if (!Audio || !Audio->Sound || Event.GetTriggerTime() <= From || Event.GetTriggerTime() > To) continue;
-		const bool bStep = &Track == Walk.Get();
-		auto* Mesh = Trainer->GetMesh();
-		const FVector Left = Mesh->GetSocketLocation(LeftFoot);
-		const FVector Right = Mesh->GetSocketLocation(RightFoot);
-		const FVector At = bStep ? (Left.Z < Right.Z ? Left : Right) : Mesh->GetSocketLocation(TrainerHeadBone);
-		UGameplayStatics::PlaySoundAtLocation(this, Audio->Sound, At, Audio->VolumeMultiplier, Audio->PitchMultiplier);
+		const FVector At = Trainer->GetMesh()->GetSocketLocation(TrainerHeadBone);
+		Footfall.PlayVoice(*Trainer, Audio->Sound, At, Audio->VolumeMultiplier, Audio->PitchMultiplier);
 		UE_LOG(Logknight, Display, TEXT("Tutorial entrance cue %s source=%.3f elapsed=%.3f at=%s"),
 			*GetNameSafe(Audio->Sound), Event.GetTriggerTime(), Elapsed, *At.ToString());
 	}
 }
 
-void UKnightTutorialEntrance::UpdateCamera(float Dt)
+void UKnightTutorialEntrance::SetUpDoorwayShot(const AActor* TunnelExit)
 {
-	auto* Mesh = Trainer->GetMesh();
-	const FVector Feet = (Mesh->GetSocketLocation(LeftFoot) + Mesh->GetSocketLocation(RightFoot)) * .5;
 	const FVector Ground = Trainer->GetCharacterMovement()->GetActorFeetLocation();
-	const float H = Trainer->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 2.f;
-	const FVector Side(-Direction.Y, Direction.X, 0);
-	const FVector HeadPosition = Mesh->GetSocketLocation(TrainerHeadBone);
-	SmoothedHead = FMath::Lerp(SmoothedHead, HeadPosition, 1.f - FMath::Exp(-7.f * Dt));
-	const FVector LowFocus(Feet.X, Feet.Y, FMath::Max(Ground.Z + H * .09f, Feet.Z));
-	const FVector HighFocus = SmoothedHead + FVector::UpVector * H * .05f;
-	const float RiseLinear = FMath::Clamp((Elapsed - GetWalkDuration()) / FMath::Max(CameraRise, 0.01f), 0.f, 1.f);
-	const float Rise = FMath::SmoothStep(0.f, 1.f, RiseLinear);
-	const FVector Focus = FMath::Lerp(LowFocus, HighFocus, Rise);
-	const FVector LowEye = LowFocus + H * (.60f * Direction + .23f * Side + .025f * FVector::UpVector);
-	// Keep the lens below, and to one side of, the authored longitudinal ceiling pipe
-	// even when the roar throws the head up. Track the face with the look direction only.
-	const FVector HighEye = Ground + H * (.77f * Direction + .55f * Side + .65f * FVector::UpVector);
-	FVector Eye = FMath::Lerp(LowEye, HighEye, Rise);
-	UCineCameraComponent* const CineComp = Camera->GetCineCameraComponent();
-	knightCinematicCamera::SetCinematicFOV(CineComp, FMath::Lerp(53.f, 68.f, Rise));
-	FCollisionQueryParams Query(SCENE_QUERY_STAT(TutorialEntranceCamera), false, Trainer.Get());
+	const FVector Mouth = TunnelExit ? TunnelExit->GetActorLocation() : Player->GetPawn()->GetActorLocation();
+	const FVector Out = TunnelExit ? TunnelExit->GetActorForwardVector().GetSafeNormal2D() : -Direction;
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Out);
+	const float Side = FVector::DotProduct(StartPosition - Mouth, Right) < 0.f ? -1.f : 1.f;
+	// The placed trigger is centred above the tunnel floor. Trace from inside its bore:
+	// tracing down from above the vault would place the lens on the roof.
+	FVector Centre = Mouth - Out * 126.f;
+	FHitResult Hit;
+	FCollisionQueryParams Query(SCENE_QUERY_STAT(TutorialDoorwayLens), false, Trainer.Get());
 	Query.AddIgnoredActor(Player->GetPawn());
 	Query.AddIgnoredActor(Camera);
-	FHitResult Hit;
-	if (GetWorld()->SweepSingleByChannel(Hit, LowEye, Eye, FQuat::Identity, ECC_Camera,
-		FCollisionShape::MakeSphere(10.f), Query) && !Hit.bStartPenetrating)
-		Eye = Hit.Location + Hit.Normal * 3.f;
-	if (GetWorld()->SweepSingleByChannel(Hit, Focus, Eye, FQuat::Identity, ECC_Camera,
-		FCollisionShape::MakeSphere(10.f), Query) && !Hit.bStartPenetrating)
-		Eye = Hit.Location + Hit.Normal * 3.f;
-	const TArray<const AActor*> IgnoredForFloor = { Trainer.Get(), Player->GetPawn(), Camera.Get() };
-	Eye = knightCinematicCamera::ClampToSafeSpace(GetWorld(), Focus, Eye, IgnoredForFloor, 50.f, 20.f);
+	const bool bHasFloor = GetWorld()->LineTraceSingleByChannel(Hit, Centre, Centre - FVector::UpVector * 450.f, ECC_Visibility, Query);
+	Centre.Z = (bHasFloor ? Hit.ImpactPoint.Z : Ground.Z) + 84.f;
+	// Frame the actual hoof in the starting and contact poses. The camera remains
+	// fixed while it clears the jamb during the swing and takes the weight.
+	USkeletalMeshComponent* Mesh = Trainer->GetMesh();
+	const FVector First = PlantedSole(*Mesh);
+	Pose(*Mesh, Walk, HeroContact, 0.f);
+	const float RunUp = (Walk->GetPlayLength() - WarningContact + HeroContact) * ApproachSpeed * Mesh->GetComponentScale().GetAbs().X;
+	const FVector Contact = PlantedSole(*Mesh) + StrideDirection * RunUp;
+	Pose(*Mesh, Walk, WarningContact, 0.f);
+	const FVector RevealLine = FMath::Lerp(First, Contact, .56f) + FVector::UpVector * 26.f;
+	DoorwayAim = FMath::Lerp(First, Contact, .70f) + FVector::UpVector * 97.f;
+	DoorwayEye = Centre;
+	Fill->SetWorldLocation(Ground + Direction * 325.f - FVector::CrossProduct(FVector::UpVector, Direction) * 165.f
+		+ FVector::UpVector * 150.f);
+	for (float Offset = 136.f; Offset >= -96.f; Offset -= 3.f)
+	{
+		const FVector Eye = Centre + Side * Right * Offset;
+		if (!GetWorld()->OverlapBlockingTestByChannel(Eye, FQuat::Identity, ECC_Camera, FCollisionShape::MakeSphere(12.f), Query)
+			&& !GetWorld()->LineTraceTestByChannel(Eye, RevealLine, ECC_Camera, Query)
+			&& !GetWorld()->LineTraceTestByChannel(Eye, Contact + FVector::UpVector * 5.f, ECC_Camera, Query))
+		{
+			DoorwayEye = Eye;
+			break;
+		}
+	}
+}
+
+void UKnightTutorialEntrance::UpdateCamera()
+{
+	const float WalkEnd = GetWalkDuration();
+	const FVector Ground = Trainer->GetCharacterMovement()->GetActorFeetLocation();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, Direction);
+	const float Height = Trainer->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() * 2.f;
+	if (!bFaceShot && Elapsed >= WalkEnd)
+	{
+		bFaceShot = true;
+		// The threat shifts the head forward and right. These marks are fixed for the
+		// whole shot, so the animated jaw and horns never drive the tripod.
+		ChestAim = Ground + Height * (.12f * Direction + .05f * Right + .44f * FVector::UpVector);
+		FaceAim = Ground + Height * (.28f * Direction + .20f * Right + .68f * FVector::UpVector);
+		FaceEye = Ground + Height * (1.33f * Direction + .93f * Right + .48f * FVector::UpVector);
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(TutorialPortraitLens), false, Trainer.Get());
+		Query.AddIgnoredActor(Player->GetPawn());
+		Query.AddIgnoredActor(Camera);
+		FHitResult Hit;
+		if (GetWorld()->SweepSingleByChannel(Hit, FaceAim, FaceEye, FQuat::Identity,
+			ECC_Camera, FCollisionShape::MakeSphere(13.f), Query) && !Hit.bStartPenetrating)
+			FaceEye = Hit.Location;
+		Fill->SetWorldLocation(Ground + Height * (.99f * Direction - .25f * Right + .85f * FVector::UpVector));
+		Fill->SetIntensity(10500.f);
+		UE_LOG(Logknight, Display, TEXT("Tutorial entrance portrait: lens=%s face=%s"), *FaceEye.ToString(), *FaceAim.ToString());
+	}
+	const float Reveal = FMath::SmoothStep(0.f, FaceRise, Elapsed - WalkEnd);
+	const FVector Focus = bFaceShot ? FMath::Lerp(ChestAim, FaceAim, Reveal) : DoorwayAim;
+	const FVector Eye = bFaceShot ? FaceEye : DoorwayEye;
+	UCineCameraComponent* Lens = Camera->GetCineCameraComponent();
+	knightCinematicCamera::SetCinematicFOV(Lens, bFaceShot ? FMath::Lerp(72.f, 67.f, Reveal) : 19.f);
 	Camera->SetActorLocationAndRotation(Eye, (Focus - Eye).Rotation());
-	knightCinematicCamera::UpdateManualFocus(CineComp, Eye, Focus);
+	knightCinematicCamera::UpdateManualFocus(Lens, Eye, Focus);
 }
 
 void UKnightTutorialEntrance::Finish(bool bNotify)
@@ -286,8 +400,10 @@ void UKnightTutorialEntrance::Finish(bool bNotify)
 	if (!bPlaying) return;
 	bPlaying = false;
 	SetComponentTickEnabled(false);
+	Footfall.Stop();
 	if (Trainer.IsValid())
 	{
+		Trainer->GetMesh()->SetRelativeLocation(OriginalMeshLocation);
 		Trainer->GetMesh()->SetAnimInstanceClass(PreviousAnimClass);
 		Trainer->GetCharacterMovement()->StopMovementImmediately();
 	}
