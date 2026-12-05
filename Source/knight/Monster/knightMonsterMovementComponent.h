@@ -82,8 +82,11 @@ public:
 	 * 메시 에셋 바운드는 앞뒤로 대칭에 가깝게 크게 잡혀(흑관 앞 11.4 m) 쓰지 않는다.
 	 */
 	float GetBodyReach(const FVector& Direction) const;
-	/** How far a planned straight lunge can travel before its body reaches a wall. Does not move the pawn. */
-	FVector PredictStraightRootMotion(const FVector& Delta) const { return LimitMoveByBody(Delta, true); }
+	/**
+	 * How far a planned straight lunge can travel before its body reaches a wall. Does not move the pawn.
+	 * MinBodyReach: a swing reaches further than the current pose, so a forecast can pass the farthest reach the swing will have.
+	 */
+	FVector PredictStraightRootMotion(const FVector& Delta, float MinBodyReach = 0.f) const { return LimitMoveByBody(Delta, true, MinBodyReach); }
 
 protected:
 	/**
@@ -183,7 +186,7 @@ private:
 	mutable TWeakObjectPtr<UAbilitySystemComponent> CachedASC;
 
 	/** 루트 모션 이동 Delta를 몸 앞 끝이 벽·바위에 닿기 전까지로 줄이고 남은 만큼 벽을 따라 돌린다. 막히지 않으면 그대로. */
-	FVector LimitMoveByBody(const FVector& Delta, bool bPredict = false) const;
+	FVector LimitMoveByBody(const FVector& Delta, bool bPredict = false, float MinBodyReach = 0.f) const;
 	mutable double LastBodyLimitLogTime = -1.0;
 
 	/**

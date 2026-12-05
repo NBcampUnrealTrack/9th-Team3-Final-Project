@@ -13,13 +13,14 @@
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Character.h"
 #include "Monster/knightMonsterMovementComponent.h"
+#include "knight.h"
 
 namespace
 {
 	constexpr float MinGuardLead = .20f;
 
-	// Compare a moving hit sphere to the defender's current upright capsule.
-	bool ReachesCapsule(const ACharacter& Defender, const FVector& From, const FVector& To, float Radius)
+	// Distance a moving hit sphere stays outside the defender's current upright capsule. Zero or less is contact.
+	float CapsuleGap(const ACharacter& Defender, const FVector& From, const FVector& To, float Radius)
 	{
 		const auto* Capsule = Defender.GetCapsuleComponent();
 		const float R = Capsule->GetScaledCapsuleRadius();
@@ -27,7 +28,12 @@ namespace
 		const FVector Center = Capsule->GetComponentLocation();
 		FVector OnTrace, OnCapsule;
 		FMath::SegmentDistToSegmentSafe(From, To, Center - Axis, Center + Axis, OnTrace, OnCapsule);
-		return FVector::DistSquared(OnTrace, OnCapsule) <= FMath::Square(R + Radius);
+		return float(FVector::Dist(OnTrace, OnCapsule)) - (R + Radius);
+	}
+
+	bool ReachesCapsule(const ACharacter& Defender, const FVector& From, const FVector& To, float Radius)
+	{
+		return CapsuleGap(Defender, From, To, Radius) <= 0.f;
 	}
 
 	FVector StraightTravel(const ACharacter& Owner, const FVector& Planned)
@@ -119,15 +125,25 @@ bool UknightGameplayAbility_MonsterMeleeAttack::PredictGuardSwing(const ACharact
 	const FVector ToTarget = Defender.GetActorLocation() - Owner->GetActorLocation();
 	const FVector Planned = PlannedLunge(*Owner, ToTarget, LungeReach, LungeMaxDistance);
 	const FTransform RootNow = RootMotionRootAt(*Montage, Now);
+	// 돌진하는 동안에는 애니 루트 모션을 버린다(StartLunge의 PushIgnoreAnimRootMotion). 그 구간의 이동은 빼고 본다.
+	const float LungeStartPosition = UknightAnimNotifyState_PlayRate::GetMontagePosition(*Montage, LungeStartTime, PlayRate);
+	const float LungeEndPosition = UknightAnimNotifyState_PlayRate::GetMontagePosition(*Montage, LungeEndTime, PlayRate);
+	auto IgnoredRootMotion = [&](float Position)
+	{
+		const float From = FMath::Max(Now, LungeStartPosition), To = FMath::Min(Position, LungeEndPosition);
+		if (Planned.IsNearlyZero() || To <= From) return FVector::ZeroVector;
+		return Mesh->GetComponentTransform().TransformVector(RootMotionRootAt(*Montage, To).GetLocation() - RootMotionRootAt(*Montage, From).GetLocation());
+	};
+	// Sample the swing without travel first. The body's travel (lunge + root motion) is then clipped where the
+	// swinging body would reach a wall: an outstretched arm stops the body earlier than the windup pose does.
+	struct FSwingSample { FVector Base, Tip, Travel; float Radius; int32 Points; bool bFirst; };
+	TArray<FSwingSample, TInlineAllocator<64>> Samples;
 	for (const auto& Event : Montage->Notifies)
 	{
 		const auto* Window = Cast<UknightAnimNotifyState_MeleeTrace>(Event.NotifyStateClass);
 		if (!Window || !FMath::IsNearlyEqual(First, Event.GetTriggerTime())) continue;
 		const auto& Trace = Window->GetTraceParams();
 		if (!Trace.MeshComponentTag.IsNone()) continue;
-		const int32 Points = FMath::Clamp(Trace.BladeSamples, 2, 16);
-		TArray<FVector, TInlineAllocator<16>> Previous;
-		Previous.SetNumUninitialized(Points);
 		const int32 Steps = FMath::Max(1, FMath::CeilToInt(Event.GetDuration() * 60.f));
 		for (int32 Step = 0; Step <= Steps; ++Step)
 		{
@@ -136,18 +152,46 @@ bool UknightGameplayAbility_MonsterMeleeAttack::PredictGuardSwing(const ACharact
 			const auto* Sequence = Segment ? Cast<UAnimSequence>(Segment->GetAnimReference()) : nullptr;
 			if (!Sequence) break;
 			const FAnimExtractContext Context(double(Segment->ConvertTrackPosToAnimPos(Position)));
-			FVector Base, Tip;
-			if (!BoneAt(*Mesh, *Sequence, Context, Trace.StartSocket, RootNow, Base) || !BoneAt(*Mesh, *Sequence, Context, Trace.EndSocket, RootNow, Tip)) break;
+			const FTransform RootThen = RootMotionRootAt(*Montage, Position);
+			FVector Base, Tip, Moved;
+			if (!BoneAt(*Mesh, *Sequence, Context, Trace.StartSocket, RootThen, Base) || !BoneAt(*Mesh, *Sequence, Context, Trace.EndSocket, RootThen, Tip) ||
+				!BoneAt(*Mesh, *Sequence, Context, Trace.EndSocket, RootNow, Moved)) break;
 			const float Seconds = UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, 0.f, Position, PlayRate);
-			const FVector Offset = LungeAt(Planned, LungeStartTime, LungeEndTime, Seconds);
-			for (int32 I = 0; I < Points; ++I)
-			{
-				const FVector Sample = FMath::Lerp(Base, Tip, float(I) / (Points - 1)) + Offset;
-				if (ReachesCapsule(Defender, Step ? Previous[I] : Sample, Sample, Trace.Radius)) return true;
-				Previous[I] = Sample;
-			}
+			const FVector Travel = Moved - Tip + LungeAt(Planned, LungeStartTime, LungeEndTime, Seconds) - IgnoredRootMotion(Position);
+			Samples.Add({Base, Tip, FVector(Travel.X, Travel.Y, 0.f), Trace.Radius, FMath::Clamp(Trace.BladeSamples, 2, 16), Step == 0});
 		}
 	}
+	if (Samples.IsEmpty()) return false;
+	FVector FarTravel = FVector::ZeroVector;
+	for (const auto& Sample : Samples)
+		if (Sample.Travel.SizeSquared2D() > FarTravel.SizeSquared2D()) FarTravel = Sample.Travel;
+	float AllowedTravel = FarTravel.Size2D();
+	if (const auto* Movement = Cast<UknightMonsterMovementComponent>(Owner->GetCharacterMovement()); Movement && AllowedTravel > 1.f)
+	{
+		const FVector Direction = FarTravel.GetSafeNormal2D();
+		float SwingReach = 0.f;
+		for (const auto& Sample : Samples)
+			SwingReach = FMath::Max(SwingReach, float(FMath::Max(FVector::DotProduct(Sample.Tip - Owner->GetActorLocation(), Direction), FVector::DotProduct(Sample.Base - Owner->GetActorLocation(), Direction))));
+		AllowedTravel = Movement->PredictStraightRootMotion(FarTravel, SwingReach).Size2D();
+	}
+
+	float ClosestGap = UE_BIG_NUMBER;
+	TArray<FVector, TInlineAllocator<16>> Previous;
+	for (const auto& Sample : Samples)
+	{
+		const FVector Offset = Sample.Travel.GetClampedToMaxSize2D(AllowedTravel);
+		if (Sample.bFirst) Previous.SetNumUninitialized(Sample.Points);
+		for (int32 I = 0; I < Sample.Points; ++I)
+		{
+			const FVector Point = FMath::Lerp(Sample.Base, Sample.Tip, float(I) / (Sample.Points - 1)) + Offset;
+			const float Gap = CapsuleGap(Defender, Sample.bFirst ? Point : Previous[I], Point, Sample.Radius);
+			if (Gap <= 0.f) return true;
+			ClosestGap = FMath::Min(ClosestGap, Gap);
+			Previous[I] = Point;
+		}
+	}
+	UE_LOG(LogknightAI, Log, TEXT("%s: guard forecast misses %s by %.0f cm (travel %.0f of %.0f cm, range %.0f cm)."), *GetName(), *Defender.GetName(),
+		ClosestGap, AllowedTravel, FarTravel.Size2D(), ToTarget.Size2D());
 	return false;
 }
 

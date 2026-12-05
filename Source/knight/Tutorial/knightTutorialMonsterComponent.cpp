@@ -476,6 +476,16 @@ void UknightTutorialMonsterComponent::NotifyResolvedDamage(const FGameplayEffect
 {
 	if (!bLastStand || bFinishing || Damage <= 0.f) return;
 	const bool bWasExhausted = bExhaustedForFinish;
+	if (!bWasExhausted && !bGuidedPractice && HealthFloor > 0.f)
+	{
+		// 체력 감소와 OnDamaged(피격 움찔)는 이미 끝났다. 클램프로 막으면 체력이 그대로라 움찔이 빠진다.
+		UAbilitySystemComponent* const ASC = GetASC();
+		const float Floor = FMath::Min(HealthFloor, ASC->GetNumericAttribute(UknightCoreAttributeSet::GetMaxHealthAttribute()));
+		if (ASC->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()) < Floor)
+		{
+			ASC->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), Floor);
+		}
+	}
 	if (!bWasExhausted && !bGuidedPractice && GetASC()->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()) <= 0.f)
 	{
 		EnterExhausted();

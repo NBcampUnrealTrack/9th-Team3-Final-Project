@@ -49,6 +49,10 @@ public:
 	void DispatchPendingGuideInput();
 	void ResetHint();
 	bool IsTeachingRoll(const AActor* Player) const;
+	/** 가드·그로기·구르기 수업을 기다리지 않고 체력 하한·공격 제한·자세 조정을 푼다. */
+	void ReleaseLessonGate();
+	/** 플레이어가 좁은 곳(터널)에 있어 트레이너가 공터에서 기다리는 중인가. */
+	bool IsTrainerWaitingOutside() const { return bWaitingOutsideTightSpace; }
 	bool IsFinishingTutorial() const { return Lesson == EKnightLesson::Saving; }
 	AknightMonsterCharacterBase* GetTrainerMonster() const;
 	const UknightMonsterDefinition* GetTrainerDefinition() const;
@@ -79,6 +83,12 @@ private:
 	UFUNCTION() void HandleRage();
 	UFUNCTION() void HandleAttackPoint(TSubclassOf<UGameplayAbility> AttackClass, FName Point);
 	void StartPractice();
+	/** 자유 전투에서 가드 → 그로기 → 구르기 수업이 모두 나오도록 트레이너를 맞춘다. */
+	void UpdateLessonGate(APawn& Player);
+	/** 철산 몸 폭으로 플레이어까지 곧게 갈 수 없는 좁은 곳(터널 안·입구)에 플레이어가 있는가. */
+	bool IsPlayerInTightSpace(const APawn& Player) const;
+	/** 가드 수업 전: 플레이어가 좁은 곳에 있으면 공격하지 않고 공터 쪽에서 기다린다. 공격이 벽에 막혀 헛치고 가드 안내도 안 나온다. */
+	void UpdateTightSpaceWait(APawn& Player);
 	void FlushPracticeInput(APlayerController& PC) const;
 	void StartApproach(APawn& Player);
 	void StopApproach();
@@ -113,6 +123,21 @@ private:
 	float PracticeDistance = 195.f;
 	UPROPERTY(EditDefaultsOnly, Category="Tutorial", meta=(ClampMin="0.01", ClampMax="1"))
 	float FreeCombatHealthFraction = 0.35f;
+	/** 수업이 남아 있는 동안 트레이너 체력이 이 비율(최대 체력 기준) 아래로 내려가지 않는다. 남은 만큼이 수업 뒤 자유 전투다. */
+	UPROPERTY(EditDefaultsOnly, Category="Tutorial", meta=(ClampMin="0", ClampMax="1"))
+	float LessonHealthFloorFraction = 0.12f;
+	/** 가드 수업 뒤 이 시간이 지나도 그로기가 안 나오면 다음 타격 한 번에 자세가 무너지게 한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Tutorial", meta=(ClampMin="0", Units="s"))
+	float GroggyAssistDelay = 20.f;
+	/** 자유 전투가 이만큼 이어지면 남은 수업을 기다리지 않는다(계속 가드만 하는 등 수업 조건을 못 만드는 경우). */
+	UPROPERTY(EditDefaultsOnly, Category="Tutorial", meta=(ClampMin="0", Units="s"))
+	float LessonGateTimeout = 180.f;
+	/** 좁은 곳 판정에 쓰는 몸 폭(캡슐 반경의 배수). 공격하며 팔을 휘두르는 폭을 생각해 캡슐보다 넓게 본다. */
+	UPROPERTY(EditDefaultsOnly, Category="Tutorial", meta=(ClampMin="0.5"))
+	float TightSpaceWidthScale = 1.5f;
+	/** 좁은 곳에 있는 플레이어를 기다릴 때 떨어져 있을 거리. */
+	UPROPERTY(EditDefaultsOnly, Category="Tutorial", meta=(ClampMin="0", Units="cm"))
+	float TightSpaceWaitDistance = 550.f;
 
 	EKnightLesson Lesson = EKnightLesson::Tunnel;
 	EKnightCombatHint CombatHint = EKnightCombatHint::None;
@@ -121,7 +146,7 @@ private:
 	double CheckLeapApproachAt = 0.;
 	FVector LastLeapApproachLocation = FVector::ZeroVector;
 	int32 LeapApproachAttempt = 0;
-	/** 분노 첫 돌진 전에 뒤로 뛴 횟수. 한 번 약 1.5초라 두 번이면 3초다. */
+	/** 분노 첫 돌진 전에 뒤로 뛴 횟수. 한 번 약 1.1초라 두 번이면 2.2초다. */
 	int32 BackHops = 0;
 	static constexpr int32 MaxBackHops = 2;
 	bool bSkipRollLesson = false;
@@ -140,6 +165,11 @@ private:
 	bool bGroggyGuideShown = false;
 	bool bWeaponGuideShown = false;
 	bool bWeaponGuideAnnounced = false;
+	bool bLessonGateReleased = false;
+	double PracticeStartedAt = 0.;
+	double GuardGuideShownAt = 0.;
+	double NextTightSpaceCheck = 0.;
+	bool bWaitingOutsideTightSpace = false;
 	bool bRestarting = false;
 	TOptional<float> PreviousWalkSpeed;
 	FTimerHandle RestartTimer;

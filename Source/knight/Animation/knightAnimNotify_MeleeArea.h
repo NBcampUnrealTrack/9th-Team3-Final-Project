@@ -32,4 +32,15 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category="Area", meta=(ClampMin=1, Units="cm"))
 	float Radius = 300.f;
+
+	/**
+	 * 켜면 맞은 대상을 몬스터 중심 대신 이 구의 중심에서 바깥으로 밀어낸다(땅을 내려찍은 충격파).
+	 * 몬스터 옆에 선 대상이 몸통을 따라 옆으로 밀리지 않고 내려찍은 자리에서 튕겨 나간다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Area|Knockback")
+	bool bKnockbackFromCenter = false;
+
+	/** 맞은 대상의 피격 반응 넉백 거리에 곱한다. */
+	UPROPERTY(EditAnywhere, Category="Area|Knockback", meta=(ClampMin=0, EditCondition="bKnockbackFromCenter"))
+	float KnockbackScale = 1.f;
 };

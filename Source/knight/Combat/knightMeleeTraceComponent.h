@@ -43,7 +43,13 @@ public:
 	 * One overlap of a sphere (UknightAnimNotify_MeleeArea), sent through the same Event.Melee.Hit path as the sweeps.
 	 * If a trace window is open at the same time, its hit list is shared so an actor is still hit only once.
 	 */
-	void HitArea(const FVector& Center, float Radius);
+	void HitArea(const FVector& Center, float Radius, float KnockbackScale = 0.f);
+
+	/**
+	 * 방금 범위 판정(HitArea)이 KnockbackScale > 0으로 맞힌 대상이면 그 구의 중심과 넉백 배율을 돌려준다.
+	 * 피격 반응이 몬스터 중심 대신 내려찍은 자리에서 바깥으로 밀어낼 때 쓴다.
+	 */
+	bool FindAreaKnockback(const AActor* Target, FVector& OutCenter, float& OutScale) const;
 
 	/** Called by the target only for actual HP loss on an unresolved capsule hit. */
 	void RememberUnassignedPartDamage(const FHitResult& Hit, FGameplayTag EligiblePart, float Damage);
@@ -186,4 +192,12 @@ private:
 	};
 	TMap<TWeakObjectPtr<AActor>, FPendingPartDamage> PendingPartDamage;
 	const FHitResult* DispatchingBladeHit = nullptr;
+	struct FAreaKnockback
+	{
+		FVector Center;
+		float Scale;
+		double Time;
+	};
+	/** 피격 반응은 피해 처리 뒤(다음 틱일 수 있음)에 열리므로 맞힌 시각과 함께 잠시 들고 있는다. */
+	TMap<TWeakObjectPtr<const AActor>, FAreaKnockback> AreaKnockbacks;
 };
