@@ -48,8 +48,8 @@ UknightGameplayAbility_BoostDash::UknightGameplayAbility_BoostDash(const FObject
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_Overheated);
 	DashCueTag = knightGameplayTags::GameplayCue_Boost_Dash;
 
-	// 회피음 임시 기본값: 퍼펙트 패링 울림(EvadeSoundPitch로 높여 패링과 구분). 전용 소리가 오면 BP에서 바꾼다.
-	static ConstructorHelpers::FObjectFinder<USoundBase> EvadeSoundFinder(TEXT("/Game/Knight/Character/Knights/Audio/Final/Cues/SC_Knight_PerfectParry_Ring.SC_Knight_PerfectParry_Ring"));
+	// 회피음 기본값: 전용 회피음 큐(효과음 사운드 클래스 SC_Knight_SFX를 따른다).
+	static ConstructorHelpers::FObjectFinder<USoundBase> EvadeSoundFinder(TEXT("/Game/Knight/Character/Knights/Audio/Final/Cues/SC_Knight_PerfectEvade.SC_Knight_PerfectEvade"));
 	EvadeSound = EvadeSoundFinder.Object;
 
 	// 경직 중 대시 캔슬: 실행 중에 다시 발동되면 지금 대시를 끝내고 새로 시작한다. 언제 허용할지는 CanActivateAbility가 정한다.

@@ -249,15 +249,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade", meta=(ClampMin=0.05, Units="s", EditCondition="bEvadeFlash"))
 	float EvadeFlashDuration = 0.3f;
 
-	/** 회피음. 비우면 내지 않는다. 지금은 임시로 퍼펙트 패링 울림을 높게 쓴다(전용 소리가 오면 바꾼다). */
+	/** 회피음. 비우면 내지 않는다. 기본은 전용 회피음 큐 SC_Knight_PerfectEvade(사운드 클래스 SC_Knight_SFX). */
 	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade")
 	TObjectPtr<USoundBase> EvadeSound;
 
+	/** 회피음 볼륨. 짧은 바람 소리라 1이면 전투 소리에 묻혀서 2.0으로 올림(구르기 부스터 소리는 BP에서 2.5 → 1.5로 낮춤). */
 	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade", meta=(ClampMin=0))
-	float EvadeSoundVolume = 0.7f;
+	float EvadeSoundVolume = 2.f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade", meta=(ClampMin=0.1))
-	float EvadeSoundPitch = 1.35f;
+	float EvadeSoundPitch = 1.f;
 
 	/** 회피 성공 슬로: 게임 전체를 잠깐 느리게 한다. 써 보니 짧아서 잘 느껴지지 않아 기본은 끔(번쩍임·소리로 대신). */
 	UPROPERTY(EditDefaultsOnly, Category="Dash|Evade")
