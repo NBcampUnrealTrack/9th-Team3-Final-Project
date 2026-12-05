@@ -233,10 +233,9 @@ UknightGameplayAbility_JanhyangResonance::UknightGameplayAbility_JanhyangResonan
 	WallWarningSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/SC_Janhyang_DarkEcho.SC_Janhyang_DarkEcho"));
 	EchoSound = WaveSound;
 	ReflectSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/SC_Janhyang_HitScreech.SC_Janhyang_HitScreech"));
-	// 전용 소리가 아직 없어 기존 잔향 소리를 음높이와 세기로 바꿔 쓴다.
-	DrumSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/S_Janhyang_Exhaust_Landing_Thud.S_Janhyang_Exhaust_Landing_Thud"));
+	DrumSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/S_Janhyang_GrandResonance_Drum.S_Janhyang_GrandResonance_Drum"));
 	WaveHitSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/S_Janhyang_Sonic_Tinnitus.S_Janhyang_Sonic_Tinnitus"));
-	LandSound = DrumSound;
+	LandSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/S_Janhyang_Exhaust_Landing_Thud.S_Janhyang_Exhaust_Landing_Thud"));
 	LandEffect.System = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/VFX/Systems/NS_Janhyang_DiveSplash.NS_Janhyang_DiveSplash"));
 	LandEffect.Scale = 1.6f;
 	HeavyWingSound = FSoftObjectPath(TEXT("/Game/Knight/Creatures/Janhyang/Sounds/S_Janhyang_WingFlap_Heavy_01.S_Janhyang_WingFlap_Heavy_01"));
@@ -1040,13 +1039,14 @@ void UknightGameplayAbility_JanhyangResonance::UpdateEdgeWarning(const FRing* Ap
 void UknightGameplayAbility_JanhyangResonance::GrandBeat(int32 Beat)
 {
 	OnGrandBeat.Broadcast(Beat);
-	// A heavy, low thud: deeper on each beat. The player stands 20-50 m off, where a sound on the boss is lost to
-	// distance, so the drum plays flat (no attenuation) for the whole arena, with a lower layer under it.
+	// A heavy war drum, a semitone deeper on each beat. The player stands 20-50 m off, where a sound on the boss is lost to
+	// distance, so the drum plays flat (no attenuation) for the whole arena. The drum sits around 43 Hz, which small
+	// speakers cannot play, so a layer one octave up gives it a body.
 	if (USoundBase* const Drum = DrumSound.Get(); Drum && GetWorld()->GetNetMode() != NM_DedicatedServer)
 	{
-		const float Pitch = Beat == 1 ? .75f : Beat == 2 ? .68f : .6f;
-		UGameplayStatics::SpawnSound2D(this, Drum, 1.6f, Pitch);
-		UGameplayStatics::SpawnSound2D(this, Drum, 1.2f, Pitch * .6f);
+		const float Pitch = Beat == 1 ? 1.f : Beat == 2 ? .94f : .89f;
+		UGameplayStatics::SpawnSound2D(this, Drum, DrumVolume, Pitch);
+		if (DrumBodyVolume > 0.f) UGameplayStatics::SpawnSound2D(this, Drum, DrumBodyVolume, Pitch * 2.f);
 	}
 	// The whole body flares on the beat and a thick ring runs out over the water: felt and seen, never a hit.
 	SpawnEffect(GrandBeatEffect, Boss->GetActorLocation(), Boss->GetActorRotation());
