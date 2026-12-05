@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Components/ActorComponent.h"
+#include "Tutorial/KnightTutorialFootfall.h"
 #include "KnightTutorialEntrance.generated.h"
 
 class ACineCameraActor;
@@ -19,7 +20,8 @@ class KNIGHT_API UKnightTutorialEntrance : public UActorComponent
 	GENERATED_BODY()
 public:
 	UKnightTutorialEntrance();
-	bool Start(APlayerController& InPlayer, AknightMonsterCharacterBase& InTrainer);
+	static const FName TrainerHeadBone;
+	bool Start(APlayerController& InPlayer, AknightMonsterCharacterBase& InTrainer, const AActor* TunnelExit = nullptr);
 	void Abort();
 	bool IsPlaying() const { return bPlaying; }
 	bool HasPlayed() const { return bStarted; }
@@ -34,11 +36,14 @@ protected:
 private:
 	enum class EViewHandoff : uint8 { None, FadeOut, CoveredCut, FadeIn };
 	void TickViewHandoff(float DeltaSeconds);
-	void UpdateCamera(float DeltaSeconds);
+	void UpdateCamera();
+	void SetUpDoorwayShot(const AActor* TunnelExit);
 	void PlaySoundsInRange(UAnimSequenceBase& Track, float From, float To);
 	void Finish(bool bNotify);
 
+	UPROPERTY() FKnightTutorialFootfall Footfall;
 	UPROPERTY() TObjectPtr<UAnimSequence> Walk;
+	UPROPERTY() TObjectPtr<UAnimSequence> Idle;
 	UPROPERTY() TObjectPtr<UAnimMontage> Roar;
 	UPROPERTY(Transient) TObjectPtr<UAnimSequence> RoarMotion;
 	UPROPERTY(Transient) TSubclassOf<UAnimInstance> PreviousAnimClass;
@@ -49,8 +54,18 @@ private:
 	TWeakObjectPtr<AActor> OriginalView;
 	TWeakObjectPtr<UAbilitySystemComponent> BlockedInput;
 	FVector StartPosition = FVector::ZeroVector;
+	FVector OriginalMeshLocation = FVector::ZeroVector;
 	FVector Direction = FVector::ForwardVector;
-	FVector SmoothedHead = FVector::ZeroVector;
+	FVector StrideDirection = FVector::ForwardVector;
+	FVector DoorwayEye = FVector::ZeroVector;
+	FVector DoorwayAim = FVector::ZeroVector;
+	FVector FaceEye = FVector::ZeroVector;
+	FVector ChestAim = FVector::ZeroVector;
+	FVector FaceAim = FVector::ZeroVector;
+	float WarningElapsed = 0.f;
+	bool bDoorwayVisible = false;
+	bool bPlanted = false;
+	bool bFaceShot = false;
 	EViewHandoff ViewHandoff = EViewHandoff::None;
 	bool bOwnsCameraFade = false;
 	float FadeElapsed = 0.f;

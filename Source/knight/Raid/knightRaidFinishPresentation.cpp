@@ -52,7 +52,7 @@ namespace knightRaidFinish
 }
 
 bool UknightRaidFinishPresentation::Start(AknightMonsterCharacterBase& InMonster, APlayerController& InPlayerController, AknightRaidGameState& InRaidState,
-	const FknightRaidFinishSettings& InSettings, bool bFindClearShotAngles)
+	const FknightRaidFinishSettings& InSettings, bool bFindClearShotAngles, FName SubjectHead)
 {
 	UWorld* const World = InMonster.GetWorld();
 	if (!World || !InSettings.bEnabled || !InPlayerController.GetPawn() || InSettings.Shots.IsEmpty())
@@ -78,8 +78,9 @@ bool UknightRaidFinishPresentation::Start(AknightMonsterCharacterBase& InMonster
 	MonsterYaw = InMonster.GetActorRotation().Yaw;
 	Focus = Bounds.Origin;
 	const UknightRaidDefinition* Raid = InRaidState.GetRaidDefinition();
-	HeadBone = Raid && Raid->Entrance && Mesh && Mesh->DoesSocketExist(Raid->Entrance->HeadBone)
-		? Raid->Entrance->HeadBone : NAME_None;
+	if (SubjectHead.IsNone() && Raid && Raid->Entrance)
+		SubjectHead = Raid->Entrance->HeadBone;
+	HeadBone = Mesh && !SubjectHead.IsNone() && Mesh->DoesSocketExist(SubjectHead) ? SubjectHead : NAME_None;
 	if (!HeadBone.IsNone())
 	{
 		OrbitOffset = (Mesh->GetSocketLocation(HeadBone) - InMonster.GetActorLocation()).GetClampedToMaxSize(BodyRadius) * .45;
@@ -321,10 +322,10 @@ void UknightRaidFinishPresentation::UpdateShot()
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightFinishCamera), bFindClearAngles, Target);
 	Params.AddIgnoredActor(Player);
 	const TArray<const AActor*> IgnoredForFloor = { Target, Player, Camera.Get() };
-	const float Distance = BodyRadius * Shot.Distance * (1.f - Shot.DriftIn * Alpha);
-	auto ClearEye = [&](float Offset)
+	auto ClearEye = [&](float Offset, float ShotAlpha)
 	{
-		const FVector Direction = FRotator(Shot.Pitch, MonsterYaw + Shot.Yaw + Shot.DriftYaw * Alpha + Offset, 0.f).Vector();
+		const float Distance = BodyRadius * Shot.Distance * (1.f - Shot.DriftIn * ShotAlpha);
+		const FVector Direction = FRotator(Shot.Pitch, MonsterYaw + Shot.Yaw + Shot.DriftYaw * ShotAlpha + Offset, 0.f).Vector();
 		const FVector RawEye = (HeadBone.IsNone() ? Focus : Orbit) + Direction * Distance;
 		const FVector SafeEye = knightCinematicCamera::ClampToSafeSpace(World, Focus, RawEye, IgnoredForFloor, 75.f, 45.f, &CameraSafeBounds);
 		FHitResult Hit;
@@ -336,22 +337,40 @@ void UknightRaidFinishPresentation::UpdateShot()
 	{
 		// Keep the cut wide enough to see the fall when the authored angle runs into a tunnel wall.
 		// Choose once per cut so moving bones and wall edges cannot flip the camera mid-shot.
-		float BestScore = -1.f;
+		const FVector Head = !HeadBone.IsNone() && Target->GetMesh() ? Target->GetMesh()->GetSocketLocation(HeadBone) : Focus;
+		const FVector Chest = (Head + Target->GetActorLocation()) * .5;
+		// Leave room around the subject for the falling pose. A camera outside a pipe
+		// can still lose the face behind it halfway through the orbit.
+		const auto SubjectMargin = FCollisionShape::MakeSphere(35.f);
+		float BestScore = -TNumericLimits<float>::Max();
 		for (int32 I = 0; I < 16; ++I)
 		{
 			const float Offset = FRotator::NormalizeAxis(I * 22.5f);
-			const FVector Eye = ClearEye(Offset);
-			float Score = FVector::Distance(Focus, Eye) / FMath::Max(1.f, Distance) - FMath::Abs(Offset) / 1800.f;
-			if (Player && FMath::PointDistToSegment(Player->GetPawnViewLocation(), Focus, Eye) < Player->GetSimpleCollisionRadius() + 35.f)
-				Score -= 0.25f;
+			float WorstView = TNumericLimits<float>::Max();
+			for (float Sample : {Alpha, (Alpha + 1.f) * .5f, 1.f})
+			{
+				const FVector Eye = ClearEye(Offset, Sample);
+				const float Distance = BodyRadius * Shot.Distance * (1.f - Shot.DriftIn * Sample);
+				float Score = FVector::Distance(Focus, Eye) / FMath::Max(1.f, Distance);
+				if (World->SweepTestByChannel(Eye, Head, FQuat::Identity, ECC_Visibility, SubjectMargin, Params))
+					Score -= 3.f;
+				if (World->SweepTestByChannel(Eye, Chest, FQuat::Identity, ECC_Visibility, SubjectMargin, Params))
+					Score -= 2.f;
+				if (Player && FMath::PointDistToSegment(Player->GetPawnViewLocation(), Focus, Eye) < Player->GetSimpleCollisionRadius() + 35.f)
+					Score -= .25f;
+				WorstView = FMath::Min(WorstView, Score);
+			}
+			const float Score = WorstView - FMath::Abs(Offset) / 1800.f;
 			if (Score > BestScore)
 			{
 				BestScore = Score;
 				ClearYawOffset = Offset;
 			}
+			if (I == 0 && WorstView >= .96f)
+				break;
 		}
 	}
-	FVector Location = ClearEye(ClearYawOffset);
+	FVector Location = ClearEye(ClearYawOffset, Alpha);
 	// If the corpse is wedged under level geometry, the player's last actual camera is a known playable viewpoint.
 	if (bFindClearAngles && FVector::DistSquared(Focus, Location) < FMath::Square(BodyRadius * .9f))
 	{

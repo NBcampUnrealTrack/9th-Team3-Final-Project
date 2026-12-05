@@ -167,6 +167,8 @@ bool FKnightEntranceHapticsTest::RunTest(const FString& Parameters)
 	AActor* OriginalView = PC->GetViewTarget();
 	auto Advance = [&](float Dt) { Track->TickComponent(Dt, LEVELTICK_All, nullptr); };
 	auto IsCovered = [&]() { return PC->PlayerCameraManager->bEnableFading && PC->PlayerCameraManager->FadeAmount == 1.f; };
+	Advance(.2f);
+	TestTrue(TEXT("First foot is heard on the clear gameplay view"), !PC->PlayerCameraManager->bEnableFading && PC->GetViewTarget() == OriginalView);
 	Advance(1.f);
 	TestTrue(TEXT("Entry covers the gameplay view even on a long frame"), IsCovered() && PC->GetViewTarget() == OriginalView);
 	Advance(1.f);
@@ -175,7 +177,9 @@ bool FKnightEntranceHapticsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Walk starts with a clear camera"), PC->PlayerCameraManager->bEnableFading);
 	Track->TickComponent(Entrance->GetWalkDuration(), LEVELTICK_All, nullptr);
 	ExpectRoar(TEXT("Tutorial walk"), E::Count);
-	Track->TickComponent(.5f, LEVELTICK_All, nullptr);
+	Advance(.5f);
+	ExpectRoar(TEXT("Camera rises before the threat"), E::Count);
+	Advance(1.3f);
 	ExpectRoar(TEXT("Tutorial roar onset"), E::MinotaurRoar);
 	Track->TickComponent(.1f, LEVELTICK_All, nullptr);
 	Track->TickComponent(10.f, LEVELTICK_All, nullptr);

@@ -25,6 +25,7 @@
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "Engine/TriggerBox.h"
+#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "NavigationSystem.h"
 #include "EngineUtils.h"
@@ -112,9 +113,29 @@ void AKnightTutorialGameMode::StartPlay()
 			break;
 		}
 	}
+	static const FName GateTags[] = {TEXT("Tutorial.ArenaGate.A"), TEXT("Tutorial.ArenaGate.B"), TEXT("Tutorial.ArenaGate.C")};
+	static_assert(UE_ARRAY_COUNT(GateTags) == UE_ARRAY_COUNT(ArenaGates));
 	for (TActorIterator<ATriggerBox> It(GetWorld()); It; ++It)
 	{
-		if (It->ActorHasTag(TEXT("Tutorial.TunnelExit"))) { Exit = *It; break; }
+		if (It->ActorHasTag(TEXT("Tutorial.TunnelExit"))) { Exit = *It; continue; }
+		for (int32 Index = 0; Index < UE_ARRAY_COUNT(GateTags); ++Index)
+		{
+			if (!It->ActorHasTag(GateTags[Index])) continue;
+			auto* Box = CastChecked<UBoxComponent>(It->GetCollisionComponent());
+			Box->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Box->SetCanEverAffectNavigation(false);
+			Box->SetGenerateOverlapEvents(false);
+			Box->SetCollisionObjectType(ECC_WorldStatic);
+			Box->SetCollisionResponseToAllChannels(ECR_Ignore);
+			Box->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+			ensureMsgf(!ArenaGates[Index].IsValid(), TEXT("Duplicate tutorial gate %s"), *GateTags[Index].ToString());
+			ArenaGates[Index] = Box;
+			break;
+		}
+	}
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(ArenaGates); ++Index)
+	{
+		if (!ArenaGates[Index].IsValid()) UE_LOG(Logknight, Warning, TEXT("Tutorial arena gate missing: %s"), *GateTags[Index].ToString());
 	}
 	if (ensureMsgf(Trainer && Exit, TEXT("Tutorial map needs its placed trainer and tunnel exit")))
 	{
@@ -550,6 +571,54 @@ bool AKnightTutorialGameMode::HasPracticeFeedback() const
 	return !bRestarting && !IsPracticeInputBlocked();
 }
 
+void AKnightTutorialGameMode::UpdateArenaGates(const APawn& Player)
+{
+	if (bArenaGatesClosed) return;
+	const auto* Entry = ArenaGates[0].Get();
+	const auto* Character = Cast<ACharacter>(&Player);
+	if (!Entry || !Character) return;
+	const auto* Capsule = Character->GetCapsuleComponent();
+	const FVector Inward = Entry->GetForwardVector();
+	const float Radius = Capsule->GetScaledCapsuleRadius();
+	const float CylinderHalfLength = Capsule->GetScaledCapsuleHalfHeight() - Radius;
+	const double CapsuleDepth = Radius + CylinderHalfLength * FMath::Abs(FVector::DotProduct(Inward, Capsule->GetUpVector()));
+	const FTransform& EntryTransform = Entry->GetComponentTransform();
+	const FVector Extent = Entry->GetScaledBoxExtent();
+	const FVector Current = EntryTransform.InverseTransformPositionNoScale(Capsule->GetComponentLocation());
+	const double InnerFace = Extent.X + CapsuleDepth + 2.0;
+	if (Current.X <= InnerFace)
+	{
+		bPlayerClearedEntry = false;
+	}
+	else if (PreviousEntrySample.IsSet() && PreviousEntrySample->X <= InnerFace)
+	{
+		// Use the swept crossing, so a fast roll or a long frame cannot skip the doorway.
+		const FVector Previous = PreviousEntrySample.GetValue();
+		const double Alpha = (InnerFace - Previous.X) / (Current.X - Previous.X);
+		const FVector Crossing = FMath::Lerp(Previous, Current, Alpha);
+		bPlayerClearedEntry = FMath::Abs(Crossing.Y) <= Extent.Y && FMath::Abs(Crossing.Z) <= Extent.Z;
+	}
+	PreviousEntrySample = Current;
+	// The entry can be crossed before the exit trigger starts its cut, or after controls return.
+	if (!bPlayerClearedEntry || !Entrance->HasPlayed()) return;
+	for (const auto& Gate : ArenaGates)
+	{
+		if (Gate.IsValid()) Gate->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	}
+	bArenaGatesClosed = true;
+	UE_LOG(Logknight, Log, TEXT("Tutorial arena gates closed. Capsule clearance at entry: %.1f cm"), Current.X - Extent.X - CapsuleDepth);
+}
+
+void AKnightTutorialGameMode::OpenArenaGates()
+{
+	if (!bArenaGatesClosed) return;
+	for (const auto& Gate : ArenaGates)
+	{
+		if (Gate.IsValid()) Gate->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	bArenaGatesClosed = false;
+}
+
 void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -581,6 +650,7 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 		State->SetRaidPhase(EknightRaidPhase::Explore);
 	}
 
+	UpdateArenaGates(*Player);
 	if (Lesson == EKnightLesson::Battle)
 	{
 		TickHint(GetWorld()->GetTime().GetDeltaRealTimeSeconds());
@@ -627,7 +697,7 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 	if (!Entrance->HasPlayed() && IsValid(Exit) && Exit->IsOverlappingActor(Player) && PC->IsLocalPlayerController())
 	{
 		FlushPracticeInput(*PC);
-		if (Entrance->Start(*PC, *Monster))
+		if (Entrance->Start(*PC, *Monster, Exit))
 		{
 			OnEntranceChanged.Broadcast(true);
 			OnHintChanged.Broadcast();
@@ -678,7 +748,7 @@ void AKnightTutorialGameMode::OnDied()
 		FlushPracticeInput(*PC);
 		// The monster has already launched its own GAS death montage on this lethal hit.
 		auto* Presentation = NewObject<UknightRaidFinishPresentation>(this);
-		if (Presentation->Start(*Monster, *PC, *State, FinishSettings, /*bFindClearShotAngles=*/true))
+		if (Presentation->Start(*Monster, *PC, *State, FinishSettings, /*bFindClearShotAngles=*/true, UKnightTutorialEntrance::TrainerHeadBone))
 		{
 			FinishPresentation = Presentation;
 		}
@@ -688,6 +758,7 @@ void AKnightTutorialGameMode::OnDied()
 void AKnightTutorialGameMode::MarkResultReady()
 {
 	Lesson = EKnightLesson::Saving;
+	OpenArenaGates();
 	ResetHint();
 	SetActorTickEnabled(false);
 	// The public completion endpoint can also be called by a level event before the kill.
@@ -709,6 +780,7 @@ void AKnightTutorialGameMode::HandlePlayerDeath(AController* PlayerController)
 {
 	if (bRestarting || Lesson == EKnightLesson::Saving) return;
 	bRestarting = true;
+	OpenArenaGates();
 	StopApproach();
 	if (IsTutorialEntrancePlaying()) OnEntranceChanged.Broadcast(false);
 	Entrance->Abort();
