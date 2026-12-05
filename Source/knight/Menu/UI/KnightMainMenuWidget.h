@@ -290,4 +290,14 @@ private:
 
 	/** Raid rules load in the background: the target monster's definition can pull in large assets. */
 	TSharedPtr<FStreamableHandle> RaidDefinitionHandle;
+
+	/**
+	 * 메뉴가 생길 때(로딩 화면 동안) 정비·출격 화면을 미리 만들고 아이콘·썸네일을 비동기로 불러 둔다.
+	 * 처음 정비·출격을 누를 때 위젯 생성과 동기 로딩으로 화면이 잠깐 멈추던 것을 없앤다.
+	 * 공통 로딩 대기(UKnightStreamingHoldSubsystem)가 비동기 로딩이 끝날 때까지 로딩 화면을 붙잡으므로 그 안에서 끝난다.
+	 */
+	void WarmUpMenuPages();
+
+	/** WarmUpMenuPages가 불러 둔 아이콘·썸네일. 메뉴가 살아 있는 동안 붙잡아 둔다. */
+	TSharedPtr<FStreamableHandle> MenuPreloadHandle;
 };
