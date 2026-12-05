@@ -138,6 +138,11 @@ public:
 		TSubclassOf<UCommonTextStyle> TitleStyle, TSubclassOf<UCommonTextStyle> SubheadStyle, TSubclassOf<UCommonTextStyle> BodyStyle,
 		TSubclassOf<UCommonTextStyle> BodyDimStyle, TSubclassOf<UCommonTextStyle> NumberStyle, TSubclassOf<UCommonTextStyle> CaptionStyle);
 
+	/** WBP_KnightTutorialDefeat: 블러 + 검은 막 위에 레이드 결과창과 같은 보고 패널("재시작하시겠습니까?", 재시작 / 로비로 돌아가기). */
+	UFUNCTION(BlueprintCallable, Category="Knight|UI Editor")
+	static bool BuildTutorialDefeat(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> ButtonClass, TSubclassOf<UCommonTextStyle> TitleStyle,
+		TSubclassOf<UCommonTextStyle> BodyDimStyle);
+
 	/** WBP_KnightSettingRow_*: 왼쪽 항목 이름 + 미적용 점 + 오른쪽 조작부. ControlType 0 = 회전식(‹ 값 ›), 1 = 슬라이더, 2 = 키. */
 	UFUNCTION(BlueprintCallable, Category="Knight|UI Editor")
 	static bool BuildSettingRow(UWidgetBlueprint* WidgetBlueprint, TSubclassOf<UUserWidget> BracketClass, int32 ControlType,

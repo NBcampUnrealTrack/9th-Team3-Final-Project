@@ -10,6 +10,7 @@ class UknightConfirmModal;
 class UknightPauseMenu;
 class UknightPrimaryGameLayout;
 class UknightRaidResultScreen;
+class UknightTutorialDefeatScreen;
 
 /** Project Settings > Game > Knight UI. */
 UCLASS(Config=Game, DefaultConfig, meta=(DisplayName="Knight UI"))
@@ -33,6 +34,10 @@ public:
 	/** Raid result that AknightHUD opens when the raid succeeds or fails. */
 	UPROPERTY(EditAnywhere, Config, Category="Layout")
 	TSoftClassPtr<UknightRaidResultScreen> RaidResultScreenClass;
+
+	/** Tutorial defeat (restart / return to lobby) that AknightHUD opens when the player dies in the tutorial. */
+	UPROPERTY(EditAnywhere, Config, Category="Layout")
+	TSoftClassPtr<UknightTutorialDefeatScreen> TutorialDefeatScreenClass;
 
 	/** Seconds between refreshes of values that change without events (raid timer, late-bound boss). */
 	UPROPERTY(EditAnywhere, Config, Category="ViewModels", meta=(ClampMin=0.05, Units="s"))

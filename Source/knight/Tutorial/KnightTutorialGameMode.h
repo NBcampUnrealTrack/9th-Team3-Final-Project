@@ -69,7 +69,18 @@ public:
 	DECLARE_MULTICAST_DELEGATE_OneParam(FEntranceChanged, bool);
 	FEntranceChanged OnEntranceChanged;
 
+	/** 플레이어가 죽어 게임을 멈추고 패배 창(재시작 / 로비로 돌아가기)을 기다리는 중. HUD가 받아 창을 연다. */
+	FSimpleMulticastDelegate OnPlayerDefeated;
+	bool IsDefeatPending() const { return bDefeatPending; }
+	/** 패배 창의 재시작: 멈춤을 풀고 같은 레벨을 처음부터 다시 연다. */
+	void RestartAfterDefeat();
+	/** 패배 창의 로비로 돌아가기: 멈춤을 풀고 메인 메뉴로 나간다. 이동이 거절되면 false(창은 그대로 둔다). */
+	bool ReturnToLobbyAfterDefeat();
+
 private:
+	void ScheduleRestart(float Delay);
+	void ReleaseDefeatPause();
+	bool RetainDefeatPause() const { return bDefeatPending; }
 	void UpdateArenaGates(const APawn& Player);
 	void OpenArenaGates();
 	void FinishEntrance();
@@ -173,6 +184,8 @@ private:
 	double NextTightSpaceCheck = 0.;
 	bool bWaitingOutsideTightSpace = false;
 	bool bRestarting = false;
+	bool bDefeatPending = false;
+	bool bOwnsDefeatPause = false;
 	TOptional<float> PreviousWalkSpeed;
 	FTimerHandle RestartTimer;
 	double NextSaveAttempt = 0.;

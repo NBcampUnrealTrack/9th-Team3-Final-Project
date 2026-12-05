@@ -67,6 +67,8 @@ private:
 
 	void HandleRaidViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId);
 	void OpenRaidResult();
+	/** 튜토리얼 사망: 게임모드가 멈춘 뒤 패배 창(재시작 / 로비로 돌아가기)을 연다. */
+	void OpenTutorialDefeat();
 	void AnnounceRaidResult(EknightRaidFailReason Reason);
 	bool bRaidResultAnnounced = false;
 	void HandleFinishStageChanged(EknightRaidFinishStage Stage);
@@ -90,6 +92,7 @@ private:
 	TWeakObjectPtr<UCommonActivatableWidget> HUDLayout;
 	TWeakObjectPtr<UCommonActivatableWidget> PauseMenu;
 	TWeakObjectPtr<UCommonActivatableWidget> RaidResult;
+	TWeakObjectPtr<UCommonActivatableWidget> TutorialDefeat;
 	TWeakObjectPtr<UknightVM_Raid> RaidViewModel;
 
 	UPROPERTY(Transient)
