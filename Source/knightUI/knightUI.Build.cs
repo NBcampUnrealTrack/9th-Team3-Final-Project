@@ -33,6 +33,7 @@ public class knightUI : ModuleRules
 			"knightInventory",
 			"knightAudio",
 			"CommonLoadingScreen",
+			"MoviePlayer",
 			"DeveloperSettings"
 		});
 	}

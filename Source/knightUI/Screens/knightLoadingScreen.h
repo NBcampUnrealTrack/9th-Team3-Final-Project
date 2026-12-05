@@ -13,6 +13,7 @@ class UCommonTextBlock;
  * The plugin adds it to the game viewport and keeps it across the level change, so it must not use the world, the
  * player controller or anything else that belongs to a level. While the map itself loads the game thread is blocked
  * and the dots stop; they move before and after that.
+ * (패키지·독립 실행에서는 그동안 UknightLoadingScreenMovieSubsystem이 같은 모양의 화면을 별도 스레드에서 그려 점이 계속 돈다.)
  *
  * Layout lives in the Widget Blueprint designer (WBP_KnightLoadingScreen). Optional: Txt_Tip, Img_Dot_0 .. Img_Dot_2.
  */
@@ -23,6 +24,18 @@ class KNIGHTUI_API UknightLoadingScreen : public UUserWidget
 
 public:
 	UknightLoadingScreen(const FObjectInitializer& ObjectInitializer);
+
+	const TArray<FText>& GetTips() const { return Tips; }
+	float GetDotInterval() const { return DotInterval; }
+	float GetDimDotOpacity() const { return DimDotOpacity; }
+
+	/**
+	 * 이번 로딩에 보여 줄 팁. 같은 프레임 안에서는 같은 팁을 돌려준다(맵 로딩 직전 UMG 화면과 MoviePlayer 화면이 같은 프레임에 만들어지므로 둘이 같은 팁을 띄운다).
+	 */
+	static FText PickSharedTip(const TArray<FText>& InTips);
+
+	/** 지금 켜져 있을 점 번호(0~2). 실제 시간 기준이라 어느 화면에서 계산해도 같은 점이 켜진다. */
+	static int32 GetLitDotIndex(float Interval);
 
 protected:
 	virtual void NativeConstruct() override;
@@ -54,7 +67,6 @@ protected:
 private:
 	void ShowDots(int32 LitIndex);
 
-	float DotTime = 0.f;
 	int32 LitDot = -1;
 	FText SelectedTip;
 };
