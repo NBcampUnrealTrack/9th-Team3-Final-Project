@@ -11,6 +11,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Combat/knightCombatLibrary.h"
 #include "GameFramework/PlayerController.h"
+#include "HAL/IConsoleManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
@@ -33,6 +34,11 @@ namespace knightMonsterReaction
 	const FName FaceTargetWarpName(TEXT("MonsterReactionFace"));
 	/** 포효 중 바라볼 방향을 다시 맞추는 간격(실제 초). */
 	constexpr float FaceTargetInterval = 0.1f;
+
+	TAutoConsoleVariable<bool> CVarParrySnapToContact(
+		TEXT("knight.Monster.ParrySnapToContact"),
+		true,
+		TEXT("Rewinding parry reactions first pull the interrupted attack back to the pose that actually made contact (0 = hold the end-of-frame pose)."));
 }
 
 UknightGameplayAbility_MonsterReaction::UknightGameplayAbility_MonsterReaction(const FObjectInitializer& ObjectInitializer)
@@ -100,6 +106,33 @@ void UknightGameplayAbility_MonsterReaction::ActivateAbility(const FGameplayAbil
 			ActiveHoldMontage = SideMontage;
 		}
 	}
+	// 되감기의 블렌드 아웃이 유지 몽타주의 블렌드 인을 따르므로, 되감기를 시작하기 전에 정해 둔다.
+	ActiveRewindTime = RewindTime;
+	const FknightReactionInterruptOverride* InterruptOverride = nullptr;
+	UAnimInstance* const AnimInstance = InterruptOverrides.IsEmpty() ? nullptr : Character->GetMesh()->GetAnimInstance();
+	if (FAnimMontageInstance* const Interrupted = AnimInstance ? FindInterruptedMontage(*AnimInstance) : nullptr)
+	{
+		InterruptOverride = InterruptOverrides.Find(Interrupted->Montage);
+		if (InterruptOverride)
+		{
+			if (InterruptOverride->HoldMontage)
+			{
+				ActiveHoldMontage = InterruptOverride->HoldMontage;
+			}
+			if (InterruptOverride->RewindTime >= 0.f)
+			{
+				ActiveRewindTime = InterruptOverride->RewindTime;
+			}
+			const float Position = Interrupted->GetPosition();
+			if (InterruptOverride->ContactPoseTime >= 0.f && Position < InterruptOverride->ContactPoseTime
+				&& InterruptOverride->ContactPoseTime - Position <= InterruptOverride->MaxContactPoseJump)
+			{
+				Interrupted->SetPosition(InterruptOverride->ContactPoseTime);
+			}
+			UE_LOG(LogknightAI, Verbose, TEXT("%s: %s interrupted %s at %.3f -> hold %s, rewind %.2f, pose %.3f."), *GetNameSafe(Character), *GetName(),
+				*GetNameSafe(Interrupted->Montage), Position, *GetNameSafe(ActiveHoldMontage), ActiveRewindTime, Interrupted->GetPosition());
+		}
+	}
 
 	// 다른 반응(다운 등) 중에 켜졌으면 그 몽타주를 덮지 않고 물러났다가, 그 반응이 끝난 뒤 EndAbility의 다시 실행 경로로 켜진다.
 	// Reacting은 자기 ActivationOwnedTags로도 하나 붙어 있으므로 1보다 많아야 다른 반응이 있는 것이다.
@@ -133,6 +166,11 @@ void UknightGameplayAbility_MonsterReaction::ActivateAbility(const FGameplayAbil
 	bHoldStarted = false;
 	if (RewindTime > 0.f)
 	{
+		// 멈출 자세를 공격별로 정해 둔 공격은 그 자세를 쓴다.
+		if (TriggerEventData && !(InterruptOverride && InterruptOverride->ContactPoseTime >= 0.f))
+		{
+			SnapInterruptedToContact(*Character, *TriggerEventData);
+		}
 		// 한 프레임 뒤에 되감는다. 패링으로 Poise가 깨지면 다운이 같은 프레임에 켜져 이 반응을 취소하는데, 그 전에 되감기가
 		// 블렌드 없이 시작되면 공격 몽타주가 즉시 사라져 다운이 대기 자세에서 블렌드를 시작한다(자세가 튐).
 		UAbilityTask_WaitDelay* const RewindDelay = UAbilityTask_WaitDelay::WaitDelay(this, 0.f);
@@ -155,16 +193,7 @@ bool UknightGameplayAbility_MonsterReaction::TryStartRewind(ACharacter& Characte
 	{
 		return false;
 	}
-	// 공격 어빌리티는 이 어빌리티가 켜지면서 취소되어(CancelAbilitiesWithTag) 그 몽타주가 막 블렌드 아웃을 시작했다.
-	// 아직 목록에 남아 있는 가장 최근 몽타주가 끊긴 공격이다.
-	const FAnimMontageInstance* Interrupted = nullptr;
-	for (const FAnimMontageInstance* const Instance : AnimInstance->MontageInstances)
-	{
-		if (Instance && Instance->Montage && Instance->Montage != ActiveHoldMontage && Instance->Montage != RecoverMontage)
-		{
-			Interrupted = Instance;
-		}
-	}
+	const FAnimMontageInstance* const Interrupted = FindInterruptedMontage(*AnimInstance);
 	if (!Interrupted)
 	{
 		return false;
@@ -180,7 +209,7 @@ bool UknightGameplayAbility_MonsterReaction::TryStartRewind(ACharacter& Characte
 		{
 			continue;
 		}
-		const float Start = FMath::Max(0.f, AnimPosition - RewindTime);
+		const float Start = FMath::Max(0.f, AnimPosition - ActiveRewindTime);
 		if (AnimPosition - Start <= UE_KINDA_SMALL_NUMBER)
 		{
 			return false;
@@ -211,6 +240,45 @@ bool UknightGameplayAbility_MonsterReaction::TryStartRewind(ACharacter& Characte
 		return true;
 	}
 	return false;
+}
+
+FAnimMontageInstance* UknightGameplayAbility_MonsterReaction::FindInterruptedMontage(UAnimInstance& AnimInstance) const
+{
+	// 공격 어빌리티는 이 어빌리티가 켜지면서 취소되어(CancelAbilitiesWithTag) 그 몽타주가 막 블렌드 아웃을 시작했다.
+	// 아직 목록에 남아 있는 가장 최근 몽타주가 끊긴 공격이다.
+	FAnimMontageInstance* Interrupted = nullptr;
+	for (FAnimMontageInstance* const Instance : AnimInstance.MontageInstances)
+	{
+		if (Instance && Instance->Montage && Instance->Montage != ActiveHoldMontage && Instance->Montage != RecoverMontage)
+		{
+			Interrupted = Instance;
+		}
+	}
+	return Interrupted;
+}
+
+void UknightGameplayAbility_MonsterReaction::SnapInterruptedToContact(ACharacter& Character, const FGameplayEventData& EventData)
+{
+	const FHitResult* const Hit = EventData.ContextHandle.GetHitResult();
+	UAnimInstance* const AnimInstance = Character.GetMesh() ? Character.GetMesh()->GetAnimInstance() : nullptr;
+	FAnimMontageInstance* const Interrupted = Hit && AnimInstance && knightMonsterReaction::CVarParrySnapToContact.GetValueOnGameThread()
+		? FindInterruptedMontage(*AnimInstance) : nullptr;
+	if (!Interrupted)
+	{
+		return;
+	}
+	// 판정은 지난 프레임 자세에서 이번 프레임 자세까지 쓸고 Time 비율에서 닿았다. 이번 프레임 진행량 중 닿은 뒤 몫만큼 되돌리면
+	// 히트스톱 동안 멈춰 있는 자세가 실제로 닿은 자세가 된다. 범위 판정처럼 쓸지 않은 판정은 Time이 1이라 그대로 둔다.
+	const float Overshoot = 1.f - FMath::Clamp(Hit->Time, 0.f, 1.f);
+	const float Delta = Interrupted->GetDeltaMoved();
+	if (Overshoot * FMath::Abs(Delta) <= UE_KINDA_SMALL_NUMBER)
+	{
+		return;
+	}
+	const float Position = Interrupted->GetPosition();
+	Interrupted->SetPosition(Position - Overshoot * Delta);
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: snapped %s to contact %.3f -> %.3f s (hit time %.2f)."), *GetNameSafe(&Character),
+		*GetNameSafe(Interrupted->Montage), Position, Position - Overshoot * Delta, Hit->Time);
 }
 
 void UknightGameplayAbility_MonsterReaction::HandleRewindDelayFinished()

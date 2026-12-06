@@ -45,4 +45,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Anim Splice")
 	static bool BakeBoneYawOffset(UAnimSequence* Sequence, FName Bone, float FadeInStart, float HoldStart, float HoldEnd, float FadeOutEnd,
 		float YawDegrees);
+
+	/**
+	 * BakeBoneYawOffset과 같되 컴포넌트 공간의 임의 축(Axis)으로 Degrees만큼 돌린다. 어깨를 숙이고 팔꿈치를 접어 휘두르는 팔을
+	 * 낮추는 데 쓴다(부모부터 차례로 부르면 자식은 바뀐 부모 기준으로 돈다).
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Anim Splice")
+	static bool BakeBoneRotationOffset(UAnimSequence* Sequence, FName Bone, float FadeInStart, float HoldStart, float HoldEnd, float FadeOutEnd,
+		FVector Axis, float Degrees);
 };

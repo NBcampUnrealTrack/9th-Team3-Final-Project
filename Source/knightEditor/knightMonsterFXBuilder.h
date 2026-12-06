@@ -354,12 +354,30 @@ public:
 		float Radius = 120.f);
 
 	/**
+	 * 누운 몸이 바닥에 닿은 자리에 낮게 깔리는 흙먼지, 잔불, 불씨(계속 생성). 바닥에 두고 로컬 +X를 몸통 방향으로 돌려 쓴다.
+	 * BodyExtent(cm, 반 크기)의 X는 몸통 길이, Y는 폭, Z는 생기는 높이다. 흙먼지는 모래 위에서도 보이게 재빛으로 어둡게 하고, 몸을 덮어 약점을 가리지 않게 낮게 둔다.
+	 * GlowDecalMaterial이 있으면 몸 밑 바닥에 달아오른 균열 데칼을 겹쳐 계속 깔아, 몸이 바닥에 파묻힌 경계로 눈이 가지 않게 한다(흙먼지는 몸 그늘에서 잘 안 보인다).
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDownContactSystem(const FString& PackagePath, UMaterialInterface* DustMaterial, UMaterialInterface* FireMaterial,
+		UMaterialInterface* EmberMaterial, FVector BodyExtent = FVector(350.f, 120.f, 30.f), FLinearColor DustTint = FLinearColor(0.22f, 0.17f, 0.14f, 1.f),
+		UMaterialInterface* GlowDecalMaterial = nullptr);
+
+	/**
 	 * 화상 입은 캐릭터 몸에 붙는 작은 불길, 연기, 불씨(계속 생성). 캡슐처럼 스케일 1이고 위가 +Z인 컴포넌트 중심에 붙이며,
 	 * BodyExtent(cm, 반 크기) 상자 안에서 생긴다. FlameScale은 불길·연기 크기와 생성량 배율이다(가시처럼 가는 물체는 작게).
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildBurnSystem(const FString& PackagePath, UMaterialInterface* FireMaterial, UMaterialInterface* SmokeMaterial,
 		UMaterialInterface* EmberMaterial, FVector BodyExtent = FVector(60.f, 60.f, 120.f), float FlameScale = 1.f);
+
+	/**
+	 * 불붙은 몸이 굴러 지나간 바닥에 한 번 남기는 자국: 반지름 Radius(cm) 안의 그을음 데칼 한 장과 낮게 깔리는 작은 불꽃·불씨·연기(일회성).
+	 * 바닥에 스케일 1로 놓는다. 공격 범위로 읽히지 않게 데칼은 Radius 안에만 둔다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildScorchMarkSystem(const FString& PackagePath, UMaterialInterface* FireMaterial, UMaterialInterface* SmokeMaterial,
+		UMaterialInterface* EmberMaterial, UMaterialInterface* ScorchMaterial, float Radius = 220.f);
 
 	/**
 	 * 흑관 분노 가루 오라 한 토막: 반지름 Radius(cm) 안 바닥에 낮게 깔리는 가루(몸 가까이는 짙고 바깥은 듬성듬성), 몸 둘레(BodyExtent, 반 크기)에서

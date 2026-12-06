@@ -169,13 +169,20 @@ UAnimSequence* UknightAnimSpliceLibrary::BakeAlignedSplicedSequence(UAnimSequenc
 bool UknightAnimSpliceLibrary::BakeBoneYawOffset(UAnimSequence* Sequence, FName Bone, float FadeInStart, float HoldStart, float HoldEnd,
 	float FadeOutEnd, float YawDegrees)
 {
+	return BakeBoneRotationOffset(Sequence, Bone, FadeInStart, HoldStart, HoldEnd, FadeOutEnd, FVector::UpVector, YawDegrees);
+}
+
+bool UknightAnimSpliceLibrary::BakeBoneRotationOffset(UAnimSequence* Sequence, FName Bone, float FadeInStart, float HoldStart, float HoldEnd,
+	float FadeOutEnd, FVector Axis, float Degrees)
+{
 	const USkeleton* const Skeleton = Sequence ? Sequence->GetSkeleton() : nullptr;
 	const IAnimationDataModel* const Model = Sequence ? Sequence->GetDataModel() : nullptr;
 	const FReferenceSkeleton* const RefSkeleton = Skeleton ? &Skeleton->GetReferenceSkeleton() : nullptr;
 	const int32 BoneIndex = RefSkeleton ? RefSkeleton->FindBoneIndex(Bone) : INDEX_NONE;
-	if (BoneIndex <= 0 || !Model->IsValidBoneTrackName(Bone) || !(FadeInStart <= HoldStart && HoldStart <= HoldEnd && HoldEnd <= FadeOutEnd))
+	if (BoneIndex <= 0 || !Model->IsValidBoneTrackName(Bone) || !(FadeInStart <= HoldStart && HoldStart <= HoldEnd && HoldEnd <= FadeOutEnd)
+		|| !Axis.Normalize())
 	{
-		UE_LOG(LogTemp, Error, TEXT("BakeBoneYawOffset %s: 뼈 %s가 없거나(루트 제외) 구간 %.3f/%.3f/%.3f/%.3f가 잘못됐습니다."),
+		UE_LOG(LogTemp, Error, TEXT("BakeBoneRotationOffset %s: 뼈 %s가 없거나(루트 제외) 구간 %.3f/%.3f/%.3f/%.3f가 잘못됐습니다."),
 			*GetNameSafe(Sequence), *Bone.ToString(), FadeInStart, HoldStart, HoldEnd, FadeOutEnd);
 		return false;
 	}
@@ -215,8 +222,8 @@ bool UknightAnimSpliceLibrary::BakeBoneYawOffset(UAnimSequence* Sequence, FName 
 			{
 				Parent = ReadLocal(Index, Frame).GetRotation() * Parent;
 			}
-			const FQuat Yaw(FVector::UpVector, FMath::DegreesToRadians(YawDegrees * Alpha));
-			Local.SetRotation((Parent.Inverse() * Yaw * Parent * Local.GetRotation()).GetNormalized());
+			const FQuat Offset(Axis, FMath::DegreesToRadians(Degrees * Alpha));
+			Local.SetRotation((Parent.Inverse() * Offset * Parent * Local.GetRotation()).GetNormalized());
 		}
 		Positions.Add(Local.GetTranslation());
 		Rotations.Add(Local.GetRotation());
@@ -230,8 +237,8 @@ bool UknightAnimSpliceLibrary::BakeBoneYawOffset(UAnimSequence* Sequence, FName 
 	Controller.CloseBracket(false);
 	Sequence->PostEditChange();
 	Sequence->MarkPackageDirty();
-	UE_LOG(LogTemp, Display, TEXT("BakeBoneYawOffset %s: %s %.1f도 (%.3f~%.3f~%.3f~%.3f)"), *GetNameSafe(Sequence), *Bone.ToString(), YawDegrees,
-		FadeInStart, HoldStart, HoldEnd, FadeOutEnd);
+	UE_LOG(LogTemp, Display, TEXT("BakeBoneRotationOffset %s: %s 축 %s %.1f도 (%.3f~%.3f~%.3f~%.3f)"), *GetNameSafe(Sequence), *Bone.ToString(),
+		*Axis.ToCompactString(), Degrees, FadeInStart, HoldStart, HoldEnd, FadeOutEnd);
 	return true;
 }
 
