@@ -122,6 +122,11 @@ private:
 	UknightSaveGame* ReadSlotOrBackup(const FString& Slot, bool& bOutFromBackup) const;
 	/** 세이브 백업 슬롯 이름(<슬롯>_Backup). 저장 직전의 정상 파일을 담는다 (#764). */
 	static FString MakeBackupSlotName(const FString& Slot) { return Slot + TEXT("_Backup"); }
+	/**
+	 * 백업을 먼저 지운다(없으면 성공). 실패하면 본 파일도 지우지 않도록 false를 돌려준다.
+	 * 백업만 남으면 슬롯은 비어 보이는데, 새 본 파일이 깨졌을 때 지운 프로필이 백업에서 되살아난다.
+	 */
+	static bool DeleteBackupSlot(const FString& Slot);
 	/** 백그라운드에서도 부르는 쓰기: bRotate면 지금 본 파일을 백업으로 옮긴 뒤 새 내용을 쓴다. */
 	static bool WriteSlotBytes(const FString& Slot, const TArray<uint8>& Bytes, bool bRotate);
 	/** 게임 종료 때 진행 중인 쓰기를 기다리고, 아직 디스크에 없는 최신 상태를 동기 저장한다. */
