@@ -27,6 +27,10 @@
 #include "ViewModels/knightVM_Raid.h"
 #include "Widgets/CommonActivatableWidgetContainer.h"
 #include "knightPlayerController.h"
+#include "Engine/Font.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Rendering/SlateRenderer.h"
 #include "knightUI.h"
 #include "knightUIGameplayTags.h"
 
@@ -101,14 +105,38 @@ void AknightHUD::BeginPlay()
 
 	// 처음 죽거나 Esc를 누를 때 그 자리에서 읽느라 멈추지 않게, 로딩 화면이 떠 있는 지금 미리 읽어 둔다.
 	const UknightUISettings* const Settings = GetDefault<UknightUISettings>();
+	const bool bTutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() != nullptr;
 	for (UClass* const ScreenClass : { static_cast<UClass*>(Settings->RaidResultScreenClass.LoadSynchronous()),
-		static_cast<UClass*>(Settings->PauseMenuClass.LoadSynchronous()) })
+		static_cast<UClass*>(Settings->PauseMenuClass.LoadSynchronous()),
+		bTutorial ? static_cast<UClass*>(Settings->TutorialDefeatScreenClass.LoadSynchronous()) : nullptr })
 	{
 		if (ScreenClass)
 		{
 			PreloadedScreenClasses.Add(ScreenClass);
 		}
 	}
+	// 뷰포트 크기가 잡힌 다음 프레임에 한다. 이때는 아직 로딩 화면이 떠 있다.
+	GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::WarmUpFonts);
+}
+
+void AknightHUD::WarmUpFonts()
+{
+	// 글꼴의 굵기(Bold 등)는 처음 그려질 때 읽히고, 그 순간 화면의 글자 전체를 다시 계산해 한 프레임이 크게 멈춘다
+	// (판독 창의 "임무 실패" Bold, 설정 창의 Regular·Light). 로딩 화면이 떠 있는 지금 모든 굵기를 한 번씩 재서 미리 읽어 둔다.
+	// 측정 글자에 한글·영문·숫자·한자를 넣어 대체 글꼴(중국어 등)까지 같이 읽힌다.
+	const UFont* const Font = LoadObject<UFont>(nullptr, TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR"));
+	const FCompositeFont* const Composite = Font ? Font->GetCompositeFont() : nullptr;
+	if (!Composite || !FSlateApplication::IsInitialized()) return;
+	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	const FString Sample = TEXT("가나다 ABC 0123 中文");
+	const double StartSeconds = FPlatformTime::Seconds();
+	int32 Count = 0;
+	for (const FTypefaceEntry& Entry : Composite->DefaultTypeface.Fonts)
+	{
+		Measure->Measure(Sample, FSlateFontInfo(Font, 16, Entry.Name));
+		++Count;
+	}
+	UE_LOG(LogknightUI, Log, TEXT("Warmed up %d font typefaces in %.0f ms."), Count, (FPlatformTime::Seconds() - StartSeconds) * 1000.0);
 }
 
 void AknightHUD::HandleRaidViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId)
