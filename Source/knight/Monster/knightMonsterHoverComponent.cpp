@@ -33,7 +33,7 @@ void UknightMonsterHoverComponent::SetAirborne(bool bInAirborne, float BlendTime
 	SetAirAlpha(Target, BlendTime * FMath::Abs(Target - AirAlpha));
 }
 
-void UknightMonsterHoverComponent::SetAirAlpha(float Target, float BlendTime)
+void UknightMonsterHoverComponent::SetAirAlpha(float Target, float BlendTime, bool bAccelerate)
 {
 	AirAlphaTarget = FMath::Clamp(Target, 0.f, 1.f);
 	AirAlphaSpeed = BlendTime > 0.f ? FMath::Abs(AirAlphaTarget - AirAlpha) / BlendTime : 0.f;
@@ -41,6 +41,9 @@ void UknightMonsterHoverComponent::SetAirAlpha(float Target, float BlendTime)
 	{
 		AirAlpha = AirAlphaTarget;
 	}
+	bAccelerating = bAccelerate && AirAlphaSpeed > 0.f;
+	AccelerateStartAlpha = AirAlpha;
+	AccelerateStartAir = LastAir;
 }
 
 void UknightMonsterHoverComponent::FallToGround(float GravityAccel)
@@ -106,7 +109,16 @@ void UknightMonsterHoverComponent::TickComponent(float DeltaTime, ELevelTick Tic
 		AirAlpha = FMath::FInterpConstantTo(AirAlpha, AirAlphaTarget, DeltaTime, AirAlphaSpeed);
 	}
 	// 부드럽게 오르내리도록 보간 비율에 이즈를 건다.
-	const float Air = FMath::SmoothStep(0.f, 1.f, AirAlpha);
+	float Air = FMath::SmoothStep(0.f, 1.f, AirAlpha);
+	if (bAccelerating)
+	{
+		// AirAlpha는 일정한 속도로 가므로 진행 비율의 제곱을 쓰면 높이가 점점 빨리 바뀐다.
+		const float Range = AirAlphaTarget - AccelerateStartAlpha;
+		const float Progress = FMath::IsNearlyZero(Range) ? 1.f : FMath::Clamp((AirAlpha - AccelerateStartAlpha) / Range, 0.f, 1.f);
+		Air = FMath::Lerp(AccelerateStartAir, FMath::SmoothStep(0.f, 1.f, AirAlphaTarget), FMath::Square(Progress));
+		bAccelerating = Progress < 1.f;
+	}
+	LastAir = Air;
 	float Height = BaseMeshHeight - Drop * (1.f - Air) + AirLift * Air;
 	const ACharacter* const Character = Cast<ACharacter>(GetOwner());
 	if (AirAlpha > 0.f && AirCeiling > 0.f && Character && Character->GetCapsuleComponent())

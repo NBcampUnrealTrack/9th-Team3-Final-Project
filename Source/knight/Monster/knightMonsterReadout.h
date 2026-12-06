@@ -14,7 +14,7 @@ enum class EknightMonsterReadout : uint8
 {
 	/** 탈진(State.Monster.Exhausted). 반격 기회. */
 	Exhausted,
-	/** 다운·쓰러짐(State.HitReact.Knockdown, State.Monster.Collapsed). 반격 기회, 약점 표시. */
+	/** 다운(State.HitReact.Knockdown). 맞아서 쓰러짐. 반격 기회, 약점 표시. */
 	Stunned,
 	/** 패링·부위 파괴 경직(State.HitReact.Stagger). 짧은 반격 기회. */
 	Staggered,
@@ -26,6 +26,11 @@ enum class EknightMonsterReadout : uint8
 	VitalsLow,
 	/** 체력이 둘째 기준 아래로. */
 	VitalsCritical,
+	/**
+	 * 맞지 않고 스스로 힘을 다 써서 내려앉음(State.Monster.Collapsed: 회오리·활공 뒤 탈진 착지). 반격 기회, 약점 표시.
+	 * 피격 다운(Stunned)과 원인이 달라 따로 알린다. 저장된 값이 밀리지 않게 맨 뒤에 둔다.
+	 */
+	Collapsed,
 };
 
 /** 판독 문구. 위 줄은 센서 표기(영문), 아래 줄은 풀이. 비워 둔 줄은 HUD 기본값을 쓴다. */

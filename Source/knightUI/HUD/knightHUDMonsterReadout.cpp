@@ -101,6 +101,7 @@ UknightHUDMonsterReadout::UknightHUDMonsterReadout(const FObjectInitializer& Obj
 	using EKind = EknightReadoutKind;
 	Entries.Add(EknightMonsterReadout::Exhausted, MakeEntry(EKind::Opening, LOCTEXT("Exhausted", "ACTIVITY DROP"), LOCTEXT("ExhaustedDetail", "활동 둔화"), 2.2f, 3));
 	Entries.Add(EknightMonsterReadout::Stunned, MakeEntry(EKind::Opening, LOCTEXT("Stunned", "STUN · WEAK POINT"), LOCTEXT("StunnedDetail", "약점 노출"), 2.4f, 5));
+	Entries.Add(EknightMonsterReadout::Collapsed, MakeEntry(EKind::Opening, LOCTEXT("Collapsed", "EXHAUSTED · WEAK POINT"), LOCTEXT("CollapsedDetail", "힘 소진 · 약점 노출"), 2.4f, 5));
 	Entries.Add(EknightMonsterReadout::Staggered, MakeEntry(EKind::Opening, LOCTEXT("Staggered", "STAGGER"), LOCTEXT("StaggeredDetail", "자세 붕괴"), 1.2f, 1));
 	Entries.Add(EknightMonsterReadout::Enraged, MakeEntry(EKind::Danger, LOCTEXT("Enraged", "THREAT RISING"), LOCTEXT("EnragedDetail", "위협 상승"), 2.4f, 4));
 	Entries.Add(EknightMonsterReadout::Phase2, MakeEntry(EKind::Danger, LOCTEXT("Phase2", "PATTERN SHIFT"), LOCTEXT("Phase2Detail", "행동 패턴 변화"), 2.4f, 4));

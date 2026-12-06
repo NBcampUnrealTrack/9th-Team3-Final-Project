@@ -135,7 +135,8 @@ void UknightVM_BossStatus::HandleStateTagChanged(const FGameplayTag Tag, int32 N
 		const int32 Down = ASC->GetTagCount(knightGameplayTags::State_HitReact_Knockdown) + ASC->GetTagCount(knightGameplayTags::State_Monster_Collapsed);
 		if (Down == NewCount)
 		{
-			OnReadout.Broadcast(EknightMonsterReadout::Stunned);
+			// 맞아서 쓰러진 것(다운)과 스스로 힘을 다 써 내려앉은 것(탈진 착지)을 구분해 알린다.
+			OnReadout.Broadcast(Tag == knightGameplayTags::State_Monster_Collapsed ? EknightMonsterReadout::Collapsed : EknightMonsterReadout::Stunned);
 		}
 	}
 	else if (Tag == knightGameplayTags::State_HitReact_Stagger && !ASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown))
