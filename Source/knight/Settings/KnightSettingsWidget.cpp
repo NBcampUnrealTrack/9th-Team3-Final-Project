@@ -997,17 +997,20 @@ void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
 	switch (CurrentTab)
 	{
 	case 0:
-		DraftGraphics = bDefaults ? FKnightGraphicsChoice() : SavedGraphics;
 		if (bDefaults)
 		{
-			FKnightDisplayInfo Primary;
-			if (UknightGameUserSettings::ResolveDisplay(FString(), INDEX_NONE, Primary))
-			{
-				DraftGraphics.DisplayID = Primary.ID;
-				DraftGraphics.DisplayIndex = Primary.Index;
-				DraftGraphics.Resolution = Primary.DesktopResolution;
-			}
+			// 기본값은 그래픽 품질만 되돌린다. 디스플레이 칸(화면 모드·모니터·해상도·FPS 제한·수직 동기화)은
+			// 지금 고른 값을 그대로 두어, 기본값을 눌렀다고 화면이 바뀌지 않게 한다 (#1040).
+			const FKnightGraphicsChoice Current = DraftGraphics;
+			DraftGraphics = FKnightGraphicsChoice();
+			DraftGraphics.WindowMode = Current.WindowMode;
+			DraftGraphics.Resolution = Current.Resolution;
+			DraftGraphics.DisplayID = Current.DisplayID;
+			DraftGraphics.DisplayIndex = Current.DisplayIndex;
+			DraftGraphics.FrameRateLimit = Current.FrameRateLimit;
+			DraftGraphics.bVSync = Current.bVSync;
 		}
+		else DraftGraphics = SavedGraphics;
 		break;
 	case 1:
 		DraftKeys = bDefaults ? DefaultKeys : SavedKeys;

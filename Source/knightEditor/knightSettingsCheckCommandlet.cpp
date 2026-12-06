@@ -134,6 +134,15 @@ int32 UknightSettingsCheckCommandlet::Main(const FString& Params)
         Screen->Revert();
         Screen->SetTab(3); Screen->Revert(); Store->GetEffectiveDisplaySettings(FOV,Brightness,Gamma);
         Check(!Screen->IsDirty()&&FMath::IsNearlyEqual(Brightness,SavedBrightness),TEXT("calibration Revert restores saved display values"));
+        // 그래픽 탭 기본값은 품질만 되돌리고 디스플레이 칸은 그대로 둔다 (#1040).
+        Screen->SetTab(0);
+        Screen->DraftGraphics.WindowMode=EWindowMode::Windowed; Screen->DraftGraphics.Resolution=FIntPoint(1280,720);
+        Screen->DraftGraphics.FrameRateLimit=144; Screen->DraftGraphics.bVSync=true; Screen->DraftGraphics.Shadows=0;
+        const FKnightGraphicsChoice Staged=Screen->DraftGraphics; Screen->RestoreDefaults();
+        Check(Screen->DraftGraphics.WindowMode==Staged.WindowMode&&Screen->DraftGraphics.Resolution==Staged.Resolution
+            &&Screen->DraftGraphics.DisplayID==Staged.DisplayID&&Screen->DraftGraphics.FrameRateLimit==144&&Screen->DraftGraphics.bVSync
+            &&Screen->DraftGraphics.Shadows==FKnightGraphicsChoice().Shadows,TEXT("graphics Defaults resets quality but keeps display choices"));
+        Screen->Revert();
         Screen->SetTab(1);
         TArray<UknightSettingRow*> Keys; for(UknightSettingRow* R:Screen->Rows)if(R->GetItem().Type==EKnightSettingControl::Key)Keys.Add(R);
         Check(Keys.Num()>1,TEXT("actual registered Enhanced Input mappings populate controls"));
