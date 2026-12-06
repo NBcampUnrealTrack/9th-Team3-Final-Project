@@ -406,7 +406,7 @@ void UknightMonsterPartComponent::ApplyPartDamage(FGameplayTag PartTag, float Da
 		return;
 	}
 	OnPartDamaged.Broadcast(State.PartTag, GetHealthRatio(Index));
-	if (State.DamageTaken >= Definition->BreakDamage)
+	if (State.DamageTaken >= GetBreakDamage(*Definition))
 	{
 		BreakPart(Index, DamageInstigator);
 		return;
@@ -466,8 +466,9 @@ void UknightMonsterPartComponent::BreakPart(int32 PartIndex, AActor* BreakInstig
 	const UknightCoreAttributeSet* const CoreSet = BoundASC.IsValid() ? BoundASC->GetSet<UknightCoreAttributeSet>() : nullptr;
 	const bool bLethalHit = CoreSet && CoreSet->GetHealth() <= 0.f;
 	const float HealthRatio = CoreSet && CoreSet->GetMaxHealth() > 0.f ? CoreSet->GetHealth() / CoreSet->GetMaxHealth() : -1.f;
-	UE_LOG(LogknightCombat, Log, TEXT("%s: part %s broken by %s (damage %.0f, monster health %.0f%%)."), *GetNameSafe(GetOwner()),
-		*Definition->PartTag.ToString(), *GetNameSafe(BreakInstigator), PartStates[PartIndex].DamageTaken, HealthRatio * 100.f);
+	UE_LOG(LogknightCombat, Log, TEXT("%s: part %s broken by %s (damage %.0f / break %.0f, monster health %.0f%%)."), *GetNameSafe(GetOwner()),
+		*Definition->PartTag.ToString(), *GetNameSafe(BreakInstigator), PartStates[PartIndex].DamageTaken, GetBreakDamage(*Definition),
+		HealthRatio * 100.f);
 
 	const ACharacter* const Character = Cast<ACharacter>(GetOwner());
 	USkinnedMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
@@ -690,11 +691,19 @@ float UknightMonsterPartComponent::GetHealthRatio(int32 PartIndex) const
 	{
 		return 1.f;
 	}
-	if (PartStates[PartIndex].bBroken || Definition->BreakDamage <= 0.f)
+	const float BreakDamage = GetBreakDamage(*Definition);
+	if (PartStates[PartIndex].bBroken || BreakDamage <= 0.f)
 	{
 		return 0.f;
 	}
-	return FMath::Clamp(1.f - PartStates[PartIndex].DamageTaken / Definition->BreakDamage, 0.f, 1.f);
+	return FMath::Clamp(1.f - PartStates[PartIndex].DamageTaken / BreakDamage, 0.f, 1.f);
+}
+
+float UknightMonsterPartComponent::GetBreakDamage(const FknightMonsterPartDefinition& Definition) const
+{
+	// 어려움 의뢰는 보스 체력만 1.5배라 부위가 보통과 같은 피해에 부서져 너무 일찍 잘렸다. 부위 체력도 같은 배율을 따른다.
+	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetOwner());
+	return Definition.BreakDamage * (Monster ? Monster->GetQuestDifficultyMultiplier() : 1.f);
 }
 
 EknightPartCondition UknightMonsterPartComponent::GetCondition(int32 PartIndex) const
