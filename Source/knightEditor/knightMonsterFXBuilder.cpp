@@ -2466,6 +2466,65 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildAttackWarningEmberSystem(const FSt
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Spread), FVector(Spread, Spread, Spread + 300.f));
 }
 
+UNiagaraSystem* UknightMonsterFXBuilder::BuildDownContactSystem(const FString& PackagePath, UMaterialInterface* DustMaterial,
+	UMaterialInterface* FireMaterial, UMaterialInterface* EmberMaterial, FVector BodyExtent, FLinearColor DustTint, UMaterialInterface* GlowDecalMaterial)
+{
+	using namespace knightMonsterFX;
+	if (!DustMaterial)
+	{
+		return nullptr;
+	}
+	const FVector3f Box = FVector3f(BodyExtent) * 2.f;
+	// 몸 밑에서 옆으로 번지며 낮게 깔리는 흙먼지. 거의 오르지 않아 몸이 바닥에 파묻힌 경계를 덮는다.
+	FSpriteLayer Dust{ TEXT("Dust"), DustMaterial, 40.f, {2.2f, 3.2f}, {180.f, 180.f}, {300.f, 300.f}, {0.f, 0.f}, 0.f, 15.f, 0.6f, 20.f, 0.003f,
+		{ {0.f, 1.f}, {1.f, 0.9f} }, { {0.f, 0.f}, {0.25f, 0.7f}, {0.7f, 0.45f}, {1.f, 0.f} }, { {0.f, 0.7f}, {1.f, 1.5f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Dust.BoxSize = FVector3f(Box.X, Box.Y, Box.Z);
+	Dust.SpawnOffset = FVector3f(0.f, 0.f, 60.f);
+	Dust.bUseVelocity = true;
+	Dust.VelocityMin = FVector3f(-30.f, -70.f, 0.f);
+	Dust.VelocityMax = FVector3f(30.f, 70.f, 20.f);
+	Dust.Tint = DustTint;
+
+	// 몸 밑 틈에서 낮게 일렁이는 잔불.
+	FSpriteLayer Embers{ TEXT("Embers"), EmberMaterial, 40.f, {0.8f, 1.4f}, {5.f, 10.f}, {8.f, 18.f}, {0.f, 0.f}, 0.f, 80.f, 0.5f, 120.f, 0.02f,
+		{ {0.f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.1f, 1.f}, {0.7f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.5f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 2 };
+	Embers.BoxSize = FVector3f(Box.X, Box.Y * 1.2f, Box.Z);
+	Embers.bUseVelocity = true;
+	Embers.VelocityMin = FVector3f(-60.f, -80.f, 40.f);
+	Embers.VelocityMax = FVector3f(60.f, 80.f, 160.f);
+
+	TArray<FSpriteLayer> Layers = { Dust, Embers };
+	if (FireMaterial)
+	{
+		FSpriteLayer Flames{ TEXT("Flames"), FireMaterial, 28.f, {0.4f, 0.7f}, {60.f, 60.f}, {110.f, 110.f}, {0.f, 0.f}, 0.f, 120.f, 0.f, 80.f, 0.02f,
+			{ {0.f, 1.1f}, {0.5f, 0.7f}, {1.f, 0.3f} }, { {0.f, 0.f}, {0.15f, 0.8f}, {0.6f, 0.5f}, {1.f, 0.f} }, { {0.f, 0.5f}, {0.3f, 1.f}, {1.f, 1.3f} },
+			ENiagaraSpriteAlignment::Unaligned, 1 };
+		Flames.BoxSize = FVector3f(Box.X * 0.8f, Box.Y * 0.9f, Box.Z * 0.5f);
+		Flames.bUseVelocity = true;
+		Flames.VelocityMin = FVector3f(-20.f, -20.f, 30.f);
+		Flames.VelocityMax = FVector3f(20.f, 20.f, 90.f);
+		Layers.Add(Flames);
+	}
+	if (GlowDecalMaterial)
+	{
+		// 몸 밑 바닥의 달아오른 균열. 장판 공격으로 읽히지 않게 몸통 크기 안에만 깐다. 수명이 겹치게 천천히 새로 깔아 누워 있는 내내 이어지고, 꺼지면 남은 것이 식어 사라진다.
+		FSpriteLayer Glow{ TEXT("Glow"), GlowDecalMaterial, 1.2f, {4.f, 5.f}, {350.f, 350.f}, {600.f, 600.f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+			{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.2f, 1.f}, {0.7f, 0.8f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 1.f} },
+			ENiagaraSpriteAlignment::Unaligned, 0 };
+		Glow.bUseVelocity = true;
+		Glow.bDecal = true;
+		Glow.bRandomColorSeed = true;
+		Glow.BoxSize = FVector3f(Box.X * 0.3f, Box.Y * 0.1f, 0.f);
+		Glow.DecalSizeMin = FVector3f(600.f, BodyExtent.X * 0.6f, BodyExtent.X * 0.6f);
+		Glow.DecalSizeMax = FVector3f(600.f, BodyExtent.X * 0.75f, BodyExtent.X * 0.75f);
+		Layers.Insert(Glow, 0);
+	}
+	const FVector Margin(400.f, 400.f, 400.f);
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, -BodyExtent - Margin, BodyExtent + Margin);
+}
+
 UNiagaraSystem* UknightMonsterFXBuilder::BuildBurnSystem(const FString& PackagePath, UMaterialInterface* FireMaterial,
 	UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, FVector BodyExtent, float FlameScale)
 {

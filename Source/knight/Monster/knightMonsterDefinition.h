@@ -357,6 +357,38 @@ struct KNIGHT_API FknightMonsterDownRagdoll
 };
 
 /**
+ * 누워 있는 동안 몸이 바닥에 닿은 자리에 낮게 까는 효과(흙먼지·잔불·열기). DownRagdoll.CurveName 커브가 Threshold를 넘는 동안 켠다.
+ * 효과는 StartBone→EndBone 선 아래 바닥에 두고 로컬 +X를 그 선(EndBone → StartBone) 방향으로 돌린다. Effects가 비어 있으면 쓰지 않는다.
+ */
+USTRUCT(BlueprintType)
+struct KNIGHT_API FknightMonsterDownContact
+{
+	GENERATED_BODY()
+
+	/** 계속 생성하는 시스템을 쓴다. 꺼지면 남은 입자는 제 수명대로 사라진다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Contact")
+	TArray<TObjectPtr<UNiagaraSystem>> Effects;
+
+	/** 바닥에 닿은 몸통 선의 양 끝 뼈. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Contact")
+	FName StartBone = TEXT("chest");
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Contact")
+	FName EndBone = TEXT("pelvis");
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Contact", meta=(ClampMin=0.01))
+	float EffectScale = 1.f;
+
+	/** 바닥에서 띄우는 높이(cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Contact", meta=(Units="cm"))
+	float HeightOffset = 0.f;
+
+	/** 다운 커브가 이 값 이상인 동안 켠다(쓰러지며 바닥에 닿은 뒤부터 일어나기 시작할 때까지). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Contact", meta=(ClampMin=0, ClampMax=1))
+	float Threshold = 0.5f;
+};
+
+/**
  * Everything that defines a monster species, separate from its Blueprint (mesh, anim BP, StateTree).
  * Starting attributes (Health, AttackPower, Poise, Rage limits) come from an init effect in an ability set.
  */
@@ -821,6 +853,10 @@ public:
 	/** 다운 동안 날개·꼬리를 래그돌로 늘어뜨린다. 비어 있으면 쓰지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	FknightMonsterDownRagdoll DownRagdoll;
+
+	/** 누워 있는 동안 몸이 바닥에 닿은 자리에 낮게 까는 효과. 비어 있으면 쓰지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
+	FknightMonsterDownContact DownContact;
 
 	/**
 	 * 날개 끝이 벽·바위에 닿으면 애님 블루프린트의 WingClearance 노드가 날개를 접거나 들어 비킨다.

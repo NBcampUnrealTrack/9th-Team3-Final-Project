@@ -31,6 +31,7 @@ class UknightMonsterPartComponent;
 class UknightMonsterPartShellComponent;
 class UknightMonsterEnrageMaterialComponent;
 class UknightMonsterFootDustComponent;
+class UknightMonsterDownContactComponent;
 class UknightMonsterDownRagdollComponent;
 class UknightMonsterPushOutComponent;
 class UknightMonsterTargetingComponent;
@@ -391,6 +392,10 @@ private:
 	/** 다운 동안 날개·꼬리를 래그돌로 늘어뜨린다(몬스터 정의의 DownRagdoll). 설정이 없으면 쉰다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UknightMonsterDownRagdollComponent> DownRagdoll;
+
+	/** 누워 있는 동안 몸이 닿은 바닥에 효과를 깔아 둔다(몬스터 정의의 DownContact). 설정이 없으면 쉰다. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
+	TObjectPtr<UknightMonsterDownContactComponent> DownContact;
 
 	/** 공격을 가드로 막은 대상을 공격 무게만큼 밀어내고 밀림·가드 브레이크 이벤트를 보낸다. */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
