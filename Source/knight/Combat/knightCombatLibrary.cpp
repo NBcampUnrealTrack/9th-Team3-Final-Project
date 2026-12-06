@@ -485,6 +485,9 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		{
 			Payload.InstigatorTags.AddTag(knightGameplayTags::Event_Parried_NoPoise);
 		}
+		// 판정 결과(스윕 중 닿은 비율 Time)를 넘겨, 되감는 반응이 공격을 실제로 닿은 자세로 당겨 멈추게 한다.
+		Payload.ContextHandle = SourceASC->MakeEffectContext();
+		Payload.ContextHandle.AddHitResult(InHit, true);
 		SourceASC->HandleGameplayEvent(Payload.EventTag, &Payload);
 		// The defender learns about its own parry too (the guard ability opens the parry counter window).
 		static const FGameplayTag ParrySucceededTag = FGameplayTag::RequestGameplayTag(TEXT("Event.ParrySucceeded"), false);

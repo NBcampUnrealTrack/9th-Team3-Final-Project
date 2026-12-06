@@ -7,9 +7,39 @@
 #include "knightGameplayAbility_MonsterReaction.generated.h"
 
 class ACharacter;
+class UAnimInstance;
+struct FAnimMontageInstance;
 class UAnimMontage;
 class UNiagaraSystem;
 class USoundBase;
+
+/**
+ * 반응이 끊은 공격 몽타주 하나에 대한 설정. 패링 반동처럼 맞은 방향보다 어떤 공격이었는지가 중요한 반응에서 쓴다.
+ */
+USTRUCT(BlueprintType)
+struct KNIGHT_API FknightReactionInterruptOverride
+{
+	GENERATED_BODY()
+
+	/** 비어 있지 않으면 방향별·기본 유지 몽타주 대신 쓴다(예: 휘두르던 발을 거둬들이는 반동). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Reaction")
+	TObjectPtr<UAnimMontage> HoldMontage;
+
+	/** 0 이상이면 반응의 RewindTime 대신 쓴다. 0이면 되감지 않는다(내려찍기를 되감으면 두 팔이 머리 위 준비 자세로 돌아간다). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Reaction", meta=(ClampMin=-1, Units="s"))
+	float RewindTime = -1.f;
+
+	/**
+	 * 0 이상이면 접촉 순간 자세 보정 대신 끊긴 공격을 이 몽타주 시간으로 옮긴다. 히트스톱 동안 이 자세로 멈춘다.
+	 * 두 발 내려찍기처럼 발마다 닿는 시각이 다를 때, 두 발이 모두 땅에 닿은 프레임을 넣는다. 이미 지났으면 옮기지 않는다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Reaction", meta=(ClampMin=-1, Units="s"))
+	float ContactPoseTime = -1.f;
+
+	/** ContactPoseTime까지 이보다 많이 남았으면 옮기지 않는다(판정 창 초반에 막혀 자세가 크게 튀는 것을 막는다). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Reaction", meta=(ClampMin=0, Units="s", EditCondition="ContactPoseTime >= 0"))
+	float MaxContactPoseJump = 0.2f;
+};
 
 /**
  * 공격을 끊는 시간제 몬스터 반응. 유지 구간(다운, 포효, 경직)을 거친 뒤 회복한다.
@@ -32,6 +62,8 @@ class USoundBase;
  * 되감기(패링 반동): RewindTime이 있으면 유지 구간 전에 끊긴 공격을 그만큼 거꾸로 재생해 "휘두르던 팔이 튕겨 나가는"
  * 모습을 보여 준다. 공격 몽타주가 아니라 그 아래 애니메이션 시퀀스를 재생하므로 몽타주에 단 판정·소리 노티파이는 다시
  * 켜지지 않는다. 몽타주 시간으로 재므로 패리 히트스톱(CustomTimeDilation)이 끝난 뒤에 보인다.
+ * 되감기를 쓰면 반응이 켜지는 순간 끊긴 공격을 실제로 닿은 자세로 당겨 둔다. 판정은 프레임 끝 자세로 나므로 그대로 멈추면
+ * 팔이 상대를 지나친 자세로 히트스톱을 버틴다(대형 몬스터의 빠른 휘두르기에서 발바닥이 카메라 쪽으로 튀어나와 보였다).
  */
 UCLASS()
 class KNIGHT_API UknightGameplayAbility_MonsterReaction : public UknightGameplayAbility
@@ -103,6 +135,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Reaction|Presentation")
 	TObjectPtr<UAnimMontage> HoldMontageRight;
+
+	/** 선택 사항. 이 반응이 끊은 공격 몽타주별 유지 몽타주·되감기·멈춤 자세. 방향별 몽타주보다 먼저 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Presentation")
+	TMap<TObjectPtr<UAnimMontage>, FknightReactionInterruptOverride> InterruptOverrides;
 
 	/** 회복(RecoverMontage 또는 RecoverTime) 동안 붙이는 루즈 태그. 잔향 다운: State.Monster.GettingUp(일어나는 동안 가슴 약점 노출). */
 	UPROPERTY(EditDefaultsOnly, Category="Reaction", meta=(Categories="State"))
@@ -181,6 +217,12 @@ private:
 	/** 끊긴 공격 몽타주를 찾아 되감기를 시작한다. 되감을 것이 없으면 false. */
 	bool TryStartRewind(ACharacter& Character);
 
+	/** 이 반응이 끊은 공격 몽타주(유지·회복 몽타주가 아닌 가장 최근 것). */
+	FAnimMontageInstance* FindInterruptedMontage(UAnimInstance& AnimInstance) const;
+
+	/** 이벤트에 실린 근접 판정 결과(스윕 비율 Time)로 끊긴 공격을 접촉 순간 자세까지 당긴다. */
+	void SnapInterruptedToContact(ACharacter& Character, const FGameplayEventData& EventData);
+
 	UFUNCTION()
 	void HandleRewindDelayFinished();
 
@@ -226,5 +268,7 @@ private:
 	bool bStateTagApplied = false;
 	bool bRecoverTagsApplied = false;
 	bool bHoldStarted = false;
+	/** 이번 반응의 되감기 시간(RewindTime 또는 끊긴 공격별 설정). */
+	float ActiveRewindTime = 0.f;
 	double HoldStartedAt = 0.;
 };
