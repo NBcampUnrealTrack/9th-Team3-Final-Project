@@ -125,6 +125,7 @@ public:
 	void MarkEntrancePresented();
 	UknightMonsterMovementComponent* GetMonsterMovementComponent() const;
 	const UknightMonsterDefinition* GetMonsterDefinition() const { return MonsterDefinition; }
+	bool ShouldShowParryTell() const { return bShowParryTell; }
 	/** Per-run fixed damage scale. Attribute-based attack power is already scaled at initialization. */
 	float GetQuestDifficultyMultiplier() const { return QuestDifficultyMultiplier; }
 
@@ -333,6 +334,14 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Monster")
 	TObjectPtr<const UknightMonsterDefinition> MonsterDefinition;
+
+	/**
+	 * 패링할 수 있는 타격 직전에 공격 부위를 붉게 달아오르게 하는 패링 예고(UknightParryTellSubsystem)를 띄울지.
+	 * 패링을 처음 배우는 튜토리얼 철산만 켜 두고, 보스(잔열·잔향·흑관)는 공격 동작만 보고 패링하게 끈다.
+	 * 다른 경고(가드 불가 섬광·불씨, 공명·결정 붕괴의 박자 신호)와는 관계없다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Monster")
+	bool bShowParryTell = true;
 
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))

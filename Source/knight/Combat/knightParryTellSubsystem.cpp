@@ -9,6 +9,7 @@
 #include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Monster/knightMonsterCharacterBase.h"
 #include "Sound/SoundBase.h"
 #include "knight.h"
 
@@ -35,6 +36,10 @@ void UknightParryTellSubsystem::Start(UknightGameplayAbility_MonsterAttack& Abil
 	}
 	AActor* const Owner = Ability.GetAvatarActorFromActorInfo();
 	if (!Owner)
+	{
+		return;
+	}
+	if (const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Owner); Monster && !Monster->ShouldShowParryTell())
 	{
 		return;
 	}
