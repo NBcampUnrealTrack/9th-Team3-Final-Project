@@ -200,6 +200,14 @@ UknightSaveGame* UknightSaveSubsystem::ReadSlotOrBackup(const FString& Slot, boo
 {
 	bOutFromBackup = false;
 	if (UknightSaveGame* const Loaded = ReadExistingSlot(Slot)) return Loaded;
+	// 더 새 버전의 게임이 쓴 정상 파일이면 백업(옛 내용)으로 돌아가지 않는다. 돌아가면 다음 저장이 새 세이브를 덮는다.
+	TArray<uint8> RawSave;
+	if (UGameplayStatics::LoadDataFromSlot(RawSave, Slot, UserIndex) && RawSave.Num() >= 64 && RawSave.Num() <= 32 * 1024 * 1024
+		&& RawSave[0] == 'G' && RawSave[1] == 'V' && RawSave[2] == 'A' && RawSave[3] == 'S')
+	{
+		const UknightSaveGame* const Newer = Cast<UknightSaveGame>(UGameplayStatics::LoadGameFromMemory(RawSave));
+		if (Newer && Newer->SaveVersion > UknightSaveGame::CurrentVersion) return nullptr;
+	}
 	const FString Backup = MakeBackupSlotName(Slot);
 	UknightSaveGame* const FromBackup = UGameplayStatics::DoesSaveGameExist(Backup, UserIndex) ? ReadExistingSlot(Backup) : nullptr;
 	bOutFromBackup = FromBackup != nullptr;

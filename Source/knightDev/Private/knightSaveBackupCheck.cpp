@@ -6,6 +6,8 @@
 //      값을 바꾸고 저장 두 번을 연달아 건 채로 바로 종료(종료 저장 확인용)
 //   2회차: -ExecCmds="knight.SaveBackupCheck Read"
 //      1회차 마지막 값이 디스크에 남았는지
+//   따로: -ExecCmds="knight.SaveBackupCheck Migrate" (다른 빈 UserDir)
+//      v1~v11 세이브를 직접 써서 불러 보고 버전별 이전 결과를 확인, 미래 버전(v12)은 백업이 있어도 거절·쓰기 차단
 // 결과는 로그의 "SaveBackupCheck PASS/FAIL" 줄.
 #if WITH_EDITOR
 #include "Containers/Ticker.h"
@@ -18,6 +20,7 @@
 #include "Misc/Parse.h"
 #include "Progression/knightSaveGame.h"
 #include "Progression/knightSaveSubsystem.h"
+#include "Quest/KnightProgressionIds.h"
 
 namespace
 {
@@ -28,6 +31,7 @@ namespace
 	{
 		TWeakObjectPtr<UGameInstance> Game;
 		bool bReadPhase = false;
+		bool bMigratePhase = false;
 		int32 Step = 0;
 		double StepStart = 0.0;
 		int32 Failures = 0;
@@ -54,7 +58,71 @@ namespace
 				return false;
 			}
 			if (S->IsSaveInFlight()) return true;
+			if (bMigratePhase) return TickMigrate(*S);
 			return bReadPhase ? TickRead(*S) : TickWrite(*S);
+		}
+
+		/** 지정 버전의 대표 세이브를 본 파일로 직접 쓴다. */
+		bool WriteVersion(int32 Version, const FString& Slot) const
+		{
+			UknightSaveGame* const Save = Cast<UknightSaveGame>(UGameplayStatics::CreateSaveGameObject(UknightSaveGame::StaticClass()));
+			if (!Save) return false;
+			Save->SaveVersion = Version;
+			Save->Money = 10;
+			Save->Materials.Add(TEXT("DA_Mat_A"), 3);
+			Save->UpgradeLevels.Add(TEXT("Item:DA_Weapon_B"), 2);
+			Save->WeaponUpgradeBonusPoints.Add(FPrimaryAssetId(TEXT("Item"), TEXT("DA_Weapon_B")), 5);
+			Save->TutorialProgress = EKnightTutorialProgress::Completed;
+			Save->bHasTutorialProgressData = true;
+			Save->bCheatsUsed = true;
+			Save->CompletedQuestIds.Add(TEXT("Quest_Janyeol_Normal"));
+			Save->UnlockedStages.Add(TEXT("Stage_01"));
+			return UGameplayStatics::SaveGameToSlot(Save, Slot, 0);
+		}
+
+		/** 다른 슬롯을 골랐다가 돌아와 본 파일을 다시 읽게 한다. */
+		static bool Reload(UknightSaveSubsystem& S)
+		{
+			S.SelectSlot(TEXT("Slot2"));
+			return S.SelectSlot(TEXT("Default"));
+		}
+
+		bool TickMigrate(UknightSaveSubsystem& S)
+		{
+			const FString Main = MainName();
+			const FPrimaryAssetId Mat(TEXT("Item"), TEXT("DA_Mat_A"));
+			const FPrimaryAssetId Weapon(TEXT("Item"), TEXT("DA_Weapon_B"));
+			for (int32 Version = 1; Version <= UknightSaveGame::CurrentVersion; ++Version)
+			{
+				const FString V = FString::Printf(TEXT("v%d"), Version);
+				Check(WriteVersion(Version, Main), *(V + TEXT(": fixture written")));
+				const bool bLoaded = Reload(S);
+				const UknightSaveGame* const G = S.GetSaveGame();
+				Check(bLoaded && G && G->SaveVersion == UknightSaveGame::CurrentVersion, *(V + TEXT(": loads and is upgraded to the current version")));
+				if (!G) continue;
+				if (Version < 2)
+				{
+					Check(G->ItemCounts.FindRef(Mat) == 3 && G->ItemUpgradeLevels.FindRef(Weapon) == 2 && G->Materials.IsEmpty() && G->UpgradeLevels.IsEmpty(),
+						*(V + TEXT(": bare item names moved to Item: asset IDs")));
+				}
+				Check((Version < 9) == G->WeaponUpgradeBonusPoints.IsEmpty(), *(V + TEXT(": weapon bonus points dropped only before v9")));
+				Check(Version < 10 ? (G->TutorialProgress == EKnightTutorialProgress::Incomplete && !G->bHasTutorialProgressData)
+					: G->TutorialProgress == EKnightTutorialProgress::Completed, *(V + TEXT(": tutorial progress kept only from v10")));
+				Check(G->bCheatsUsed == (Version >= 11), *(V + TEXT(": cheat flag kept only from v11")));
+				Check(G->CompletedQuestIds.Contains(KnightProgressionIds::Quest(TEXT("Quest_Janyeol_Normal")))
+					&& G->UnlockedStages.Contains(KnightProgressionIds::Stage(TEXT("Stage_01"))), *(V + TEXT(": old quest/stage IDs normalized")));
+			}
+			// 미래 버전: 정상 백업이 있어도 백업으로 돌아가지 않고 쓰기를 막아 새 세이브를 지킨다.
+			Check(WriteVersion(UknightSaveGame::CurrentVersion, Main + TEXT("_Backup")), TEXT("future: good backup present"));
+			Check(WriteVersion(UknightSaveGame::CurrentVersion + 1, Main), TEXT("future: newer-version main written"));
+			TArray<uint8> Before, After;
+			UGameplayStatics::LoadDataFromSlot(Before, Main, 0);
+			Check(!Reload(S) && S.DidLoadFail(), TEXT("future: newer-version save is rejected, not replaced by the backup"));
+			S.RequestSave();
+			UGameplayStatics::LoadDataFromSlot(After, Main, 0);
+			Check(!S.IsSaveInFlight() && Before == After, TEXT("future: writes stay blocked so the newer save is untouched"));
+			UE_LOG(LogTemp, Display, TEXT("SaveBackupCheck DONE failures=%d"), Failures);
+			return false;
 		}
 
 		bool TickRead(UknightSaveSubsystem& S)
@@ -130,7 +198,7 @@ namespace
 }
 
 static FAutoConsoleCommandWithWorldAndArgs GKnightSaveBackupCheck(
-	TEXT("knight.SaveBackupCheck"), TEXT("Save backup rotation, recovery and shutdown flush check. Write or Read, in a SaveBackup* test namespace."),
+	TEXT("knight.SaveBackupCheck"), TEXT("Save backup rotation, recovery, shutdown flush and version migration check. Write, Read or Migrate, in a SaveBackup* test namespace."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		FString Namespace;
@@ -139,6 +207,7 @@ static FAutoConsoleCommandWithWorldAndArgs GKnightSaveBackupCheck(
 		auto Run = MakeShared<FKnightSaveBackupCheck>();
 		Run->Game = World->GetGameInstance();
 		Run->bReadPhase = Args[0] == TEXT("Read");
+		Run->bMigratePhase = Args[0] == TEXT("Migrate");
 		Run->StepStart = FPlatformTime::Seconds();
 		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Run](float) { return Run->Tick(); }), 0.2f);
 	}));
