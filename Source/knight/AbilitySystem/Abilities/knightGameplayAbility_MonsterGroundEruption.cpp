@@ -12,14 +12,16 @@
 #include "Monster/knightMonsterCharacterBase.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
-#include "TimerManager.h"
 #include "UObject/Package.h"
+#include "knight.h"
 
 void UknightGameplayAbility_MonsterGroundEruption::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
 {
 	ScatterPoints.Reset();
 	bErupted = false;
+	NextWarningBeat = 0;
+	bHasWarningCenter = false;
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 
 	const AActor* const Avatar = GetAvatarActorFromActorInfo();
@@ -31,6 +33,7 @@ void UknightGameplayAbility_MonsterGroundEruption::ActivateAbility(const FGamepl
 	// 불길이 솟을 자리를 지금 정해 두어 예고 효과와 실제 불길이 같은 곳에 난다.
 	PickScatterPoints();
 	WarningCenter = FindGround(Avatar->GetActorTransform().TransformPosition(AreaOffset));
+	bHasWarningCenter = true;
 	WarningSeed = FMath::FRandRange(0.f, 100.f);
 	if (WindupTime <= 0.f)
 	{
@@ -50,6 +53,9 @@ void UknightGameplayAbility_MonsterGroundEruption::ActivateAbility(const FGamepl
 			if (UMaterialInstanceDynamic* const Material = Decal->CreateDynamicMaterialInstance())
 			{
 				Material->SetScalarParameterValue(TEXT("Seed"), WarningSeed);
+				// 차오름은 OnClockAdvanced가 판정 시계로 채운다. 페이드인은 Fill이 없는 머티리얼용으로 남겨 둔다.
+				Material->SetScalarParameterValue(TEXT("Fill"), 0.f);
+				WarningDecalMaterial = Material;
 				static const FName BeatParameters[] = { TEXT("Beat0"), TEXT("Beat1"), TEXT("Beat2") };
 				for (int32 Index = 0; Index < UE_ARRAY_COUNT(BeatParameters); ++Index)
 				{
@@ -74,16 +80,28 @@ void UknightGameplayAbility_MonsterGroundEruption::ActivateAbility(const FGamepl
 	{
 		WarningSoundComponent = UGameplayStatics::SpawnSoundAtLocation(Avatar, WarningSound, WarningCenter);
 	}
-	// 박자는 데칼 페이드인과 같은 월드 시간으로 잰다(머티리얼의 Beat 시점과 맞춘다).
-	for (int32 Index = 0; Index < WarningBeats.Num(); ++Index)
+}
+
+void UknightGameplayAbility_MonsterGroundEruption::OnClockAdvanced(float PreviousElapsed)
+{
+	Super::OnClockAdvanced(PreviousElapsed);
+	if (bErupted || WindupTime <= 0.f)
 	{
-		const float Delay = WindupTime * WarningBeats[Index];
-		if (Delay <= 0.f || Delay >= WindupTime)
+		return;
+	}
+	// 히트스톱·감속으로 몬스터 시간이 늦어지면 차오름과 박자도 같이 늦어져, 가장자리에 닿는 순간이 곧 분출이 된다.
+	const float Fill = FMath::Clamp(GetElapsed() / WindupTime, 0.f, 1.f);
+	if (UMaterialInstanceDynamic* const Material = WarningDecalMaterial.Get())
+	{
+		Material->SetScalarParameterValue(TEXT("Fill"), Fill);
+	}
+	while (WarningBeats.IsValidIndex(NextWarningBeat) && Fill >= WarningBeats[NextWarningBeat])
+	{
+		const int32 Index = NextWarningBeat++;
+		if (WarningBeats[Index] > 0.f && WarningBeats[Index] < 1.f)
 		{
-			continue;
+			PlayWarningBeat(Index);
 		}
-		FTimerHandle& Timer = WarningBeatTimers.AddDefaulted_GetRef();
-		World->GetTimerManager().SetTimer(Timer, FTimerDelegate::CreateUObject(this, &ThisClass::PlayWarningBeat, Index), Delay, false);
 	}
 }
 
@@ -164,6 +182,7 @@ void UknightGameplayAbility_MonsterGroundEruption::StopWarning()
 		}
 	}
 	WarningDecalComponent.Reset();
+	WarningDecalMaterial.Reset();
 	for (const TWeakObjectPtr<UNiagaraComponent>& Effect : WarningEffectComponents)
 	{
 		if (Effect.IsValid())
@@ -177,14 +196,6 @@ void UknightGameplayAbility_MonsterGroundEruption::StopWarning()
 		Sound->FadeOut(0.05f, 0.f);
 	}
 	WarningSoundComponent.Reset();
-	if (UWorld* const World = GetWorld())
-	{
-		for (FTimerHandle& Timer : WarningBeatTimers)
-		{
-			World->GetTimerManager().ClearTimer(Timer);
-		}
-	}
-	WarningBeatTimers.Reset();
 }
 
 void UknightGameplayAbility_MonsterGroundEruption::SpawnAfterglow()
@@ -215,6 +226,17 @@ void UknightGameplayAbility_MonsterGroundEruption::SpawnAfterglow()
 	}
 }
 
+FVector UknightGameplayAbility_MonsterGroundEruption::GetImpactCenter() const
+{
+	const FVector AreaCenter = Super::GetImpactCenter();
+	if (!bHasWarningCenter)
+	{
+		return AreaCenter;
+	}
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: impact at warning center, %.0f cm from the current area center."), *GetName(), FVector::Dist2D(AreaCenter, WarningCenter));
+	return FVector(WarningCenter.X, WarningCenter.Y, AreaCenter.Z);
+}
+
 void UknightGameplayAbility_MonsterGroundEruption::OnImpact()
 {
 	Super::OnImpact();
@@ -234,7 +256,7 @@ void UknightGameplayAbility_MonsterGroundEruption::OnImpact()
 	}
 	SpawnAfterglow();
 	StopWarning();
-	const FVector Ground = FindGround(Avatar->GetActorTransform().TransformPosition(AreaOffset));
+	const FVector Ground = bHasWarningCenter ? WarningCenter : FindGround(Avatar->GetActorTransform().TransformPosition(AreaOffset));
 	if (EruptionSound)
 	{
 		UGameplayStatics::PlaySoundAtLocation(World, EruptionSound, Ground);

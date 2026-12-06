@@ -6,6 +6,7 @@
 
 class UAudioComponent;
 class UDecalComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UNiagaraComponent;
 class UNiagaraSystem;
@@ -32,10 +33,16 @@ protected:
 
 	virtual void OnImpact() override;
 
+	/** 예고 데칼을 깐 자리(WarningCenter)의 XY에서 판정한다. 예고 중에 몸이 돌거나 밀려도 차오른 원과 판정 경계가 같다. 높이는 기본 중심을 따른다. */
+	virtual FVector GetImpactCenter() const override;
+
+	/** 예고 데칼의 차오름(Fill)과 박자를 판정 시계로 진행해, 히트스톱·감속 중에도 분출 순간과 어긋나지 않게 한다. */
+	virtual void OnClockAdvanced(float PreviousElapsed) override;
+
 	/**
-	 * 예고 동안 범위 중앙 바닥에 투영하는 데칼(반지름 AreaRadius). WindupTime 동안 페이드인하므로 머티리얼은
-	 * DecalLifetimeOpacity(0 → 1)를 진행도로 쓴다. 머티리얼에 Seed, Beat0~Beat2 파라미터가 있으면 공격마다 무늬를 바꾸고
-	 * WarningBeats 시점을 넘겨 박자에 맞춰 밝아지게 한다.
+	 * 예고 동안 범위 중앙 바닥에 투영하는 데칼(반지름 AreaRadius). 진행도(0 → 1)는 판정 시계로 매 틱 Fill 파라미터에 넘긴다.
+	 * Fill이 없는 머티리얼은 WindupTime 동안의 페이드인(DecalLifetimeOpacity)을 진행도로 쓴다. 머티리얼에 Seed, Beat0~Beat2
+	 * 파라미터가 있으면 공격마다 무늬를 바꾸고 WarningBeats 시점을 넘겨 박자에 맞춰 밝아지게 한다.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation")
 	TObjectPtr<UMaterialInterface> WarningDecal;
@@ -59,7 +66,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation")
 	TObjectPtr<USoundBase> WarningSound;
 
-	/** 박자 시점(WindupTime 비율, 오름차순). 간격을 점점 좁혀 분출이 다가오는 리듬을 만든다. 머티리얼에는 앞 3개를 넘긴다. */
+	/** 박자 시점(WindupTime 비율, 오름차순, 판정 시계 기준). 간격을 점점 좁혀 분출이 다가오는 리듬을 만든다. 머티리얼에는 앞 3개를 넘긴다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation")
 	TArray<float> WarningBeats = { 0.62f, 0.78f, 0.9f };
 
@@ -115,9 +122,11 @@ private:
 	TArray<FVector> ScatterPoints;
 	float WarningSeed = 0.f;
 	FVector WarningCenter = FVector::ZeroVector;
-	TArray<FTimerHandle> WarningBeatTimers;
+	bool bHasWarningCenter = false;
+	int32 NextWarningBeat = 0;
 	TWeakObjectPtr<UAudioComponent> WarningSoundComponent;
 	TWeakObjectPtr<UDecalComponent> WarningDecalComponent;
+	TWeakObjectPtr<UMaterialInstanceDynamic> WarningDecalMaterial;
 	TArray<TWeakObjectPtr<UNiagaraComponent>> WarningEffectComponents;
 	bool bErupted = false;
 };

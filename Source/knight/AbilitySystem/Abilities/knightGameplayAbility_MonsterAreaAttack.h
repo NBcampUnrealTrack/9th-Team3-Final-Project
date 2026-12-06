@@ -104,6 +104,9 @@ protected:
 	/** 오버랩을 실행하고 타격을 적용한다. 타격 순간에 효과를 더하려면 오버라이드한다. */
 	virtual void OnImpact();
 
+	/** OnImpact가 판정하는 범위 중심. 기본은 타격 순간의 범위 중심이다. 예고를 미리 깔아 둔 공격은 그 자리로 고정한다. */
+	virtual FVector GetImpactCenter() const;
+
 	/** 발동부터 타격까지의 시간. 플레이어가 공격을 읽고 피할 수 있는 구간이다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing", meta=(ClampMin=0, Units="s"))
 	float WindupTime = 0.8f;
@@ -367,6 +370,9 @@ protected:
 
 	/** 발동부터 지난 몬스터 시간(판정 시계). 자식 공격이 같은 시계로 연출을 맞출 때 쓴다. */
 	float GetElapsed() const { return Elapsed; }
+
+	/** 판정 시계가 PreviousElapsed에서 GetElapsed()로 나아간 뒤, 판정보다 먼저 부른다. 예고 연출을 히트스톱·감속과 맞출 때 쓴다. */
+	virtual void OnClockAdvanced(float PreviousElapsed) {}
 
 private:
 	TWeakObjectPtr<UknightAnimNotify_SpawnGroundFX> BreathImpactGroundFX;

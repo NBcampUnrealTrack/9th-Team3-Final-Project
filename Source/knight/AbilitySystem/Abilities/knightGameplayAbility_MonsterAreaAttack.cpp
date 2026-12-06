@@ -217,7 +217,9 @@ void UknightGameplayAbility_MonsterAreaAttack::HandleClockTick(int32 ActionNumbe
 			}
 		}
 	}
+	const float PreviousElapsed = Elapsed;
 	Elapsed = NextElapsed;
+	OnClockAdvanced(PreviousElapsed);
 	if (bCounterFollowup && RecoveryStart < 0.f)
 	{
 		if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo()))
@@ -500,7 +502,7 @@ void UknightGameplayAbility_MonsterAreaAttack::OnBreathBurst(USkeletalMeshCompon
 void UknightGameplayAbility_MonsterAreaAttack::OnImpact()
 {
 	KNIGHT_PERF_SCOPE("Monster.AreaAttackImpact");
-	const FVector Center = GetAreaCenter();
+	const FVector Center = GetImpactCenter();
 	HitArea(Center, AreaRadius);
 	if (!bHitAreaEffectsPlayed)
 	{
@@ -794,6 +796,11 @@ bool UknightGameplayAbility_MonsterAreaAttack::IsInsideCone(const AActor& Avatar
 		}
 	}
 	return !ToPoint.IsNearlyZero() && FVector::DotProduct(ToPoint, Forward) >= FMath::Cos(FMath::DegreesToRadians(FMath::Min(180.f, HalfAngle + ExtraAngle)));
+}
+
+FVector UknightGameplayAbility_MonsterAreaAttack::GetImpactCenter() const
+{
+	return GetAreaCenter();
 }
 
 FVector UknightGameplayAbility_MonsterAreaAttack::GetAreaCenter() const
