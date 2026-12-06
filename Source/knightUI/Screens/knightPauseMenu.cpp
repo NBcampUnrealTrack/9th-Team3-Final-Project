@@ -14,6 +14,16 @@
 #include "Engine/GameInstance.h"
 #include "Blueprint/WidgetTree.h"
 #include "Settings/KnightSettingsWidget.h"
+#include "Progression/knightSaveSubsystem.h"
+#include "Components/PanelWidget.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Kismet/KismetSystemLibrary.h"
+
+namespace
+{
+	/** 종료 전에 진행 중인 저장을 기다리는 최대 시간(초). 바뀔 수 있는 값. */
+	constexpr float QuitSaveWaitSeconds = 3.f;
+}
 
 UknightPauseMenu::UknightPauseMenu(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -51,6 +61,63 @@ void UknightPauseMenu::NativeOnInitialized()
 	Btn_Resume->OnClicked().AddUObject(this, &ThisClass::Resume);
 	Btn_Settings->OnClicked().AddUObject(this, &ThisClass::HandleSettingsClicked);
 	Btn_Abandon->OnClicked().AddUObject(this, &ThisClass::HandleAbandonClicked);
+	EnsureQuitButton();
+	if (Btn_Quit) Btn_Quit->OnClicked().AddUObject(this, &ThisClass::HandleQuitClicked);
+}
+
+void UknightPauseMenu::EnsureQuitButton()
+{
+	UPanelWidget* const Panel = Btn_Quit || !Btn_Abandon ? nullptr : Btn_Abandon->GetParent();
+	if (!Panel) return;
+	// WBP를 고치지 않아도 되게, 포기 버튼과 같은 버튼 클래스·스타일로 바로 아래에 끼운다.
+	Btn_Quit = WidgetTree->ConstructWidget<UknightButtonBase>(Btn_Abandon->GetClass(), TEXT("Btn_Quit"));
+	if (!Btn_Quit) return;
+	if (const UCommonButtonStyle* const Style = Btn_Abandon->GetStyle()) Btn_Quit->SetStyle(Style->GetClass());
+	Btn_Quit->SetButtonText(NSLOCTEXT("knightUI", "PauseQuit", "게임 종료"));
+	UPanelSlot* const NewSlot = Panel->InsertChildAt(Panel->GetChildIndex(Btn_Abandon) + 1, Btn_Quit);
+	const UVerticalBoxSlot* const From = Cast<UVerticalBoxSlot>(Btn_Abandon->Slot);
+	if (UVerticalBoxSlot* const To = Cast<UVerticalBoxSlot>(NewSlot); To && From)
+	{
+		To->SetPadding(From->GetPadding());
+		To->SetHorizontalAlignment(From->GetHorizontalAlignment());
+		To->SetVerticalAlignment(From->GetVerticalAlignment());
+		To->SetSize(From->GetSize());
+	}
+}
+
+void UknightPauseMenu::HandleQuitClicked()
+{
+	if (bSettingsOpen || !IsActivated() || QuitTicker.IsValid()) return;
+	FknightConfirmRequest Request;
+	Request.Title = NSLOCTEXT("knightUI", "PauseQuitTitle", "게임 종료");
+	Request.Message = NSLOCTEXT("knightUI", "PauseQuitMessage", "진행 중인 레이드는 기록되지 않습니다.\n게임을 종료하시겠습니까?");
+	Request.ConfirmText = NSLOCTEXT("knightUI", "PauseQuitConfirm", "종료");
+	UknightConfirmModal::Show(GetOwningPlayer(), Request, FknightConfirmResultDelegate::CreateUObject(this, &ThisClass::HandleQuitAnswered));
+}
+
+void UknightPauseMenu::HandleQuitAnswered(EknightConfirmResult Result)
+{
+	if (Result != EknightConfirmResult::Confirmed)
+	{
+		ReturnFocus = Btn_Quit;
+		if (Btn_Quit) Btn_Quit->SetFocus();
+		return;
+	}
+	SetIsEnabled(false);
+	QuitWaitTime = 0.f;
+	// 게임이 멈춰 있어도 도는 코어 티커로, 저장이 끝나기를 기다렸다가 종료한다.
+	QuitTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float DeltaTime) { return TickQuit(DeltaTime); }));
+}
+
+bool UknightPauseMenu::TickQuit(float DeltaTime)
+{
+	QuitWaitTime += DeltaTime;
+	const UGameInstance* const GameInstance = GetGameInstance();
+	const UknightSaveSubsystem* const Saves = GameInstance ? GameInstance->GetSubsystem<UknightSaveSubsystem>() : nullptr;
+	if (Saves && Saves->IsSaveInFlight() && QuitWaitTime < QuitSaveWaitSeconds) return true;
+	QuitTicker.Reset();
+	UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
+	return false;
 }
 
 void UknightPauseMenu::NativeOnActivated()
@@ -113,6 +180,11 @@ void UknightPauseMenu::NativeDestruct()
 		PC->OnSettingsClosed.Remove(SettingsClosedHandle);
 	}
 	SettingsClosedHandle.Reset();
+	if (QuitTicker.IsValid())
+	{
+		FTSTicker::RemoveTicker(QuitTicker);
+		QuitTicker.Reset();
+	}
 	Super::NativeDestruct();
 }
 
