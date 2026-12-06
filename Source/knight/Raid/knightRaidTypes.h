@@ -105,6 +105,10 @@ struct KNIGHT_API FknightRaidResult
 	UPROPERTY(BlueprintReadOnly, Category="Raid")
 	FGameplayTagContainer BrokenParts;
 
+	/** 실패한 순간 대상 몬스터의 남은 체력 비율(0~1, 대상이 여럿이면 가장 낮은 값). 알 수 없거나 성공이면 -1. 실패 결과 요약용 (#758). */
+	UPROPERTY(BlueprintReadOnly, Category="Raid")
+	float TargetHealthRatio = -1.f;
+
 	/** Items won. Added to the item box by UknightProgressionSubsystem. */
 	UPROPERTY(BlueprintReadOnly, Category="Raid")
 	TArray<FknightItemStack> Rewards;
