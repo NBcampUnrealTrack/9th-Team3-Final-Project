@@ -395,6 +395,16 @@ void AknightMonsterCharacterBase::InitializeAbilitySystem()
 			UE_LOG(LogknightAI, Log, TEXT("Hard boss %s quest=%s HP %.1f -> %.1f Attack %.1f -> %.1f"),
 				*GetName(), *Context.QuestId.ToString(), MaxHealth, MaxHealth * Scale, Attack, Attack * Scale);
 		}
+		// 어려움은 최대 그로기도 늘려 다운까지 더 때리게 한다. 비율로 깎는 그로기(패링당함 등)는 최대치에 비례하므로 몫이 그대로다.
+		const float PoiseScale = Quest->GetBossPoiseMultiplier();
+		if (!FMath::IsNearlyEqual(PoiseScale, 1.f))
+		{
+			const float Poise = AbilitySystemComponent->GetNumericAttributeBase(UknightCoreAttributeSet::GetPoiseAttribute());
+			const float MaxPoise = AbilitySystemComponent->GetNumericAttributeBase(UknightCoreAttributeSet::GetMaxPoiseAttribute());
+			AbilitySystemComponent->SetNumericAttributeBase(UknightCoreAttributeSet::GetMaxPoiseAttribute(), MaxPoise * PoiseScale);
+			AbilitySystemComponent->SetNumericAttributeBase(UknightCoreAttributeSet::GetPoiseAttribute(), Poise * PoiseScale);
+			UE_LOG(LogknightAI, Log, TEXT("Hard boss %s poise %.1f -> %.1f"), *GetName(), MaxPoise, MaxPoise * PoiseScale);
+		}
 	}
 }
 
