@@ -15,6 +15,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidIntroDefinition.h"
+#include "Settings/knightGameUserSettings.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
 #include "TimerManager.h"
@@ -273,7 +274,14 @@ void UknightRaidFinishPresentation::BeginSlow()
 		// 기존 SlowPostProcess에 지정되지 않은 필름 블러·조리개·비네트 항목만 시네 카메라 룩으로 보강한다.
 		View->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
 		View->PostProcessSettings.DepthOfFieldFstop = View->CurrentAperture;
-		if (!View->PostProcessSettings.bOverride_MotionBlurAmount)
+		const UknightGameUserSettings* const Graphics = UknightGameUserSettings::Get();
+		const bool bAllowMotionBlur = !Graphics || Graphics->IsMotionBlurEnabled();
+		if (!bAllowMotionBlur)
+		{
+			View->PostProcessSettings.bOverride_MotionBlurAmount = true;
+			View->PostProcessSettings.MotionBlurAmount = 0.f;
+		}
+		else if (!View->PostProcessSettings.bOverride_MotionBlurAmount)
 		{
 			View->PostProcessSettings.bOverride_MotionBlurAmount = true;
 			View->PostProcessSettings.MotionBlurAmount = 0.08f;

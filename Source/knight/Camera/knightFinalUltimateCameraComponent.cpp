@@ -24,6 +24,7 @@
 #include "Misc/App.h"
 #include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidGameMode.h"
+#include "Settings/knightGameUserSettings.h"
 #include "System/knightGameplayTags.h"
 #include "knight.h"
 
@@ -1419,8 +1420,10 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 		CineComp->PostProcessSettings.DepthOfFieldDepthBlurAmount = 0.16f;
 		CineComp->PostProcessSettings.bOverride_DepthOfFieldDepthBlurRadius = true;
 		CineComp->PostProcessSettings.DepthOfFieldDepthBlurRadius = bCloseHeroCut ? 0.90f : 1.15f;
+		const UknightGameUserSettings* const Graphics = UknightGameUserSettings::Get();
+		const bool bAllowMotionBlur = !Graphics || Graphics->IsMotionBlurEnabled();
 		CineComp->PostProcessSettings.bOverride_MotionBlurAmount = true;
-		CineComp->PostProcessSettings.MotionBlurAmount = 0.08f;
+		CineComp->PostProcessSettings.MotionBlurAmount = bAllowMotionBlur ? 0.08f : 0.f;
 		CineComp->PostProcessBlendWeight = 1.f;
 	}
 	if (ShotHeroLight)
