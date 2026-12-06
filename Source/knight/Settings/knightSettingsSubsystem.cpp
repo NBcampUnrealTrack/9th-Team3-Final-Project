@@ -1,4 +1,5 @@
 #include "Settings/knightSettingsSubsystem.h"
+#include "Misc/App.h"
 
 #include "Engine/GameInstance.h"
 #include "Engine/LocalPlayer.h"
@@ -184,6 +185,7 @@ void UknightSettingsSubsystem::ApplyAudioSettings()
 	Audio->SetCategoryVolume(TEXT("Music"), SharedSettings->MusicVolume);
 	Audio->SetCategoryVolume(TEXT("SFX"), SharedSettings->SFXVolume);
 	Audio->SetCategoryVolume(TEXT("Voice"), SharedSettings->VoiceVolume);
+	FApp::SetUnfocusedVolumeMultiplier(SharedSettings->bMuteWhenUnfocused ? 0.f : 1.f);
 	Audio->SetDubbingCulture(SharedSettings->DubbingCulture);
 	SharedSettings->DubbingCulture = Audio->GetDubbingCulture();
 }

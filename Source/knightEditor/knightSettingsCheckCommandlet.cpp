@@ -28,6 +28,7 @@
 #include "Slate/WidgetRenderer.h"
 #include "Input/HittestGrid.h"
 #include "ImageUtils.h"
+#include "Misc/App.h"
 #include "Misc/FileHelper.h"
 #include "RenderingThread.h"
 
@@ -110,6 +111,12 @@ int32 UknightSettingsCheckCommandlet::Main(const FString& Params)
         const float SavedMaster=Personal->MasterVolume, SavedBrightness=Personal->Brightness;
         Screen->SetTab(2); auto* Master=Row(TEXT("Master")); Check(Master&&Master->Slider_Value,TEXT("real audio slider present"));
         if(Master)Master->Slider_Value->OnValueChanged.Broadcast(37.f);
+        // 창 전환 시 음소거(#763): 기본 켬, 끄면 바로 미리 적용되고 되돌리면 원래대로.
+        Check(Row(TEXT("MuteUnfocused"))&&Personal->bMuteWhenUnfocused,TEXT("mute-when-unfocused row exists and defaults on"));
+        Screen->OptionEdited(TEXT("MuteUnfocused"),UKnightSettingsWidget::OffText);
+        Check(FApp::GetUnfocusedVolumeMultiplier()==1.f&&Personal->bMuteWhenUnfocused,TEXT("mute-when-unfocused off previews without saving"));
+        Screen->OptionEdited(TEXT("MuteUnfocused"),UKnightSettingsWidget::OnText);
+        Check(FApp::GetUnfocusedVolumeMultiplier()==0.f,TEXT("mute-when-unfocused on restores the engine default"));
         Screen->SetTab(3); Screen->OptionEdited(TEXT("Brightness"),TEXT("109")); Screen->OptionEdited(TEXT("Gamma"),TEXT("94"));
         float FOV,Brightness,Gamma; Store->GetEffectiveDisplaySettings(FOV,Brightness,Gamma);
         Check(FMath::IsNearlyEqual(Brightness,1.09f)&&FMath::IsNearlyEqual(Gamma,.94f),TEXT("calibration drafts reach existing preview API independently"));

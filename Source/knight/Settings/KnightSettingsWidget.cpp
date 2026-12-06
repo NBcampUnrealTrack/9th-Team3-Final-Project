@@ -309,6 +309,7 @@ void UKnightSettingsWidget::CopyPersonal(UknightSharedSettings* To, const Uknigh
 	To->MusicVolume = From->MusicVolume;
 	To->SFXVolume = From->SFXVolume;
 	To->VoiceVolume = From->VoiceVolume;
+	To->bMuteWhenUnfocused = From->bMuteWhenUnfocused;
 	To->DubbingCulture = From->DubbingCulture;
 }
 
@@ -348,6 +349,7 @@ FString UKnightSettingsWidget::GetValue(FName Id, bool bSaved) const
 	if (Id == TEXT("Music")) return Number(P->MusicVolume * 100.f);
 	if (Id == TEXT("SFX")) return Number(P->SFXVolume * 100.f);
 	if (Id == TEXT("Voice")) return Number(P->VoiceVolume * 100.f);
+	if (Id == TEXT("MuteUnfocused")) return OnOff(P->bMuteWhenUnfocused);
 	if (Id == TEXT("Dubbing")) return P->DubbingCulture;
 	if (Id == TEXT("CombatGuideTextSize"))
 	{
@@ -492,6 +494,8 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		Volume.Items.Add(Slider(TEXT("Music"), LOCTEXT("Music", "배경 음악"), LOCTEXT("MusicExplanation", "음악의 크기를 조절합니다."), 0.f, 100.f));
 		Volume.Items.Add(Slider(TEXT("SFX"), LOCTEXT("SFX", "효과음"), LOCTEXT("SFXExplanation", "효과음의 크기를 조절합니다."), 0.f, 100.f));
 		Volume.Items.Add(Slider(TEXT("Voice"), LOCTEXT("DubbingVolume", "더빙 음량"), LOCTEXT("DubbingVolumeDesc", "더빙 음량을 조절합니다."), 0.f, 100.f));
+		Volume.Items.Add(Toggle(TEXT("MuteUnfocused"), LOCTEXT("MuteUnfocused", "창 전환 시 음소거"),
+			LOCTEXT("MuteUnfocusedDesc", "다른 창으로 전환하면 게임 소리를 끕니다. 끄면 다른 창을 보는 동안에도 계속 들립니다.")));
 		Volume.Note = LOCTEXT("VolumeNote", "조절하는 동안 바로 들립니다. 적용을 눌러야 저장됩니다.");
 
 		FKnightSettingSection& Subtitle = AddSection(LOCTEXT("SectionSUBTITLE", "자막"));
@@ -533,7 +537,7 @@ int32 UKnightSettingsWidget::GetDirtyCount() const
 	// Every id GetValue knows except the preset, which only mirrors the quality rows. Listed rather than built from
 	// GetTabSections, which queries the display modes and runs on every slider step.
 	static const FName Ids[] = {
-		TEXT("WindowMode"), TEXT("Display"), TEXT("Resolution"), TEXT("FPS"), TEXT("VSync"), TEXT("DLSS"), TEXT("AA"), TEXT("Shadows"), TEXT("Textures"),
+		TEXT("MuteUnfocused"), TEXT("WindowMode"), TEXT("Display"), TEXT("Resolution"), TEXT("FPS"), TEXT("VSync"), TEXT("DLSS"), TEXT("AA"), TEXT("Shadows"), TEXT("Textures"),
 		TEXT("Effects"), TEXT("PostProcess"), TEXT("ViewDistance"), TEXT("RenderScale"), TEXT("MotionBlur"), TEXT("MouseSensitivity"),
 		TEXT("MouseAcceleration"), TEXT("Master"), TEXT("Music"), TEXT("SFX"), TEXT("Voice"), TEXT("Subtitles"), TEXT("CombatGuideTextSize"),
 		TEXT("FOV"), TEXT("Gamma"), TEXT("Brightness"), TEXT("Language"), TEXT("Dubbing") };
@@ -557,7 +561,7 @@ bool UKnightSettingsWidget::IsPersonalDirty() const
 	return A.MouseSensitivity != B.MouseSensitivity || A.bMouseAcceleration != B.bMouseAcceleration
 		|| A.FieldOfViewOffset != B.FieldOfViewOffset || A.Brightness != B.Brightness || A.Gamma != B.Gamma
 		|| A.CombatGuideTextSize != B.CombatGuideTextSize || A.bSubtitlesEnabled != B.bSubtitlesEnabled || A.MasterVolume != B.MasterVolume
-		|| A.MusicVolume != B.MusicVolume || A.SFXVolume != B.SFXVolume || A.VoiceVolume != B.VoiceVolume
+		|| A.MusicVolume != B.MusicVolume || A.SFXVolume != B.SFXVolume || A.VoiceVolume != B.VoiceVolume || A.bMuteWhenUnfocused != B.bMuteWhenUnfocused
 		|| A.DubbingCulture != B.DubbingCulture;
 }
 
@@ -582,7 +586,7 @@ bool UKnightSettingsWidget::IsCurrentTabDirty() const
 		return IsKeyDirty() || Draft.MouseSensitivity != Saved.MouseSensitivity || Draft.bMouseAcceleration != Saved.bMouseAcceleration;
 	case 2:
 		return Draft.MasterVolume != Saved.MasterVolume || Draft.MusicVolume != Saved.MusicVolume || Draft.SFXVolume != Saved.SFXVolume
-			|| Draft.CombatGuideTextSize != Saved.CombatGuideTextSize || Draft.VoiceVolume != Saved.VoiceVolume
+			|| Draft.CombatGuideTextSize != Saved.CombatGuideTextSize || Draft.VoiceVolume != Saved.VoiceVolume || Draft.bMuteWhenUnfocused != Saved.bMuteWhenUnfocused
 			|| Draft.DubbingCulture != Saved.DubbingCulture || Draft.bSubtitlesEnabled != Saved.bSubtitlesEnabled || DraftCulture != SavedCulture;
 	case 3:
 		return Draft.FieldOfViewOffset != Saved.FieldOfViewOffset || Draft.Brightness != Saved.Brightness || Draft.Gamma != Saved.Gamma;
@@ -622,6 +626,7 @@ void UKnightSettingsWidget::PreviewAudio(const UknightSharedSettings* Settings) 
 	Audio->SetCategoryVolume(TEXT("Music"), Settings->MusicVolume);
 	Audio->SetCategoryVolume(TEXT("SFX"), Settings->SFXVolume);
 	Audio->SetCategoryVolume(TEXT("Voice"), Settings->VoiceVolume);
+	FApp::SetUnfocusedVolumeMultiplier(Settings->bMuteWhenUnfocused ? 0.f : 1.f);
 }
 
 void UKnightSettingsWidget::PreviewDisplay(const UknightSharedSettings* Settings) const
@@ -704,6 +709,7 @@ void UKnightSettingsWidget::OptionEdited(FName Id, const FString& Value)
 	else if (Id == TEXT("Music")) DraftPersonal->MusicVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
 	else if (Id == TEXT("SFX")) DraftPersonal->SFXVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
 	else if (Id == TEXT("Voice")) DraftPersonal->VoiceVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
+	else if (Id == TEXT("MuteUnfocused")) DraftPersonal->bMuteWhenUnfocused = bOn;
 	else if (Id == TEXT("Dubbing") && UknightAudioSubsystem::GetDubbingCultures().Contains(Value)) DraftPersonal->DubbingCulture = Value;
 	else if (Id == TEXT("CombatGuideTextSize"))
 	{
@@ -721,7 +727,7 @@ void UKnightSettingsWidget::OptionEdited(FName Id, const FString& Value)
 		EditKeyBinding(Id, FKey(*Value), false);
 		return;
 	}
-	if (Id == TEXT("Master") || Id == TEXT("Music") || Id == TEXT("SFX") || Id == TEXT("Voice"))
+	if (Id == TEXT("Master") || Id == TEXT("Music") || Id == TEXT("SFX") || Id == TEXT("Voice") || Id == TEXT("MuteUnfocused"))
 	{
 		PreviewAudio(DraftPersonal);
 	}
@@ -1018,6 +1024,7 @@ void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
 		DraftPersonal->MusicVolume = Source.MusicVolume;
 		DraftPersonal->SFXVolume = Source.SFXVolume;
 		DraftPersonal->VoiceVolume = Source.VoiceVolume;
+		DraftPersonal->bMuteWhenUnfocused = Source.bMuteWhenUnfocused;
 		DraftPersonal->DubbingCulture = Source.DubbingCulture;
 		DraftPersonal->bSubtitlesEnabled = Source.bSubtitlesEnabled;
 		DraftPersonal->CombatGuideTextSize = Source.CombatGuideTextSize;
