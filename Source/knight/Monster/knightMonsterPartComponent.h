@@ -161,6 +161,8 @@ private:
 	/** 이동 캡슐에만 맞은 타격의 부위: 플레이어가 락온한 드러난 부위(CapsuleHitLockedPartDistance 안). 없으면 INDEX_NONE. */
 	int32 FindLockedCapsuleHitPart(const FHitResult& Hit) const;
 	float GetHealthRatio(int32 PartIndex) const;
+	/** 이 판에서 부위가 부서지는 피해량. 부위 데이터의 BreakDamage에 보스 난이도 배율(어려움 1.5)을 곱한다. */
+	float GetBreakDamage(const FknightMonsterPartDefinition& Definition) const;
 	EknightPartCondition GetCondition(int32 PartIndex) const;
 	const FknightMonsterPartDefinition* GetDefinition(int32 PartIndex) const;
 	/** 부위의 ComponentTags 중 하나를 가진 소유자 컴포넌트들. */
