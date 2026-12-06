@@ -71,6 +71,10 @@ public:
 	UPROPERTY(SaveGame, BlueprintReadWrite, Category="Knight|Settings|Audio", meta=(ClampMin=0, ClampMax=1))
 	float VoiceVolume = 1.f;
 
+	/** 게임 창이 비활성(다른 창으로 전환)일 때 소리를 끈다. 엔진 기본(UnfocusedVolumeMultiplier=0)과 같게 기본 켬 (#763). */
+	UPROPERTY(SaveGame, BlueprintReadWrite, Category="Knight|Settings|Audio")
+	bool bMuteWhenUnfocused = true;
+
 	/** AI voice only. Screen text and subtitles follow the game's text culture. */
 	UPROPERTY(SaveGame, BlueprintReadWrite, Category="Knight|Settings|Audio")
 	FString DubbingCulture = TEXT("ko");
