@@ -64,6 +64,13 @@ public:
 	TArray<TSoftObjectPtr<USoundBase>> PartBrokenVoices = { nullptr, nullptr, nullptr, nullptr };
 
 	/**
+	 * 보스 부위가 부서질 때 [SYSTEM] 줄 (#1075). {0}은 부위 데이터의 DisplayName(꼬리·왼날개 등).
+	 * 비우면 알리지 않는다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|HUD")
+	FText BossPartBrokenFormat = NSLOCTEXT("knightHUDMessageLog", "BossPartBroken", "{0} 파괴");
+
+	/**
 	 * 몬스터 상태 판독(UknightHUDMonsterReadout)이 뜰 때 [AI]가 하는 말. 몬스터 정의의 ReadoutTexts에 AssistantLine이 있으면
 	 * 그 문장을 대신 쓴다(쿨타임은 여기 값).
 	 */
@@ -155,6 +162,7 @@ private:
 	void HandleWeaponSkillGuide(UKnightTutorialLessonPopup* Popup, bool bAnnounce);
 	TWeakObjectPtr<UKnightTutorialLessonPopup> WeaponSkillPopup;
 	void HandlePartBroken(EknightBodyPart Part);
+	void HandleBossPartBroken(const FText& PartName);
 	/** 결정 기믹 안내(UknightMonsterCrystalSubsystem::OnHint)를 [AI] 줄로. */
 	void HandleCrystalHint(const FText& Line, const TSoftObjectPtr<USoundBase>& Voice);
 	void PlayVoicedLine(const FText& Line, const TSoftObjectPtr<USoundBase>& Voice, bool bCanExpire);
@@ -173,6 +181,8 @@ private:
 	FTSTicker::FDelegateHandle Ticker;
 	FDelegateHandle VoiceHandle;
 	FDelegateHandle PartHandle;
+	FDelegateHandle BossPartHandle;
+	TWeakObjectPtr<class UknightVM_BossStatus> BossViewModel;
 	FDelegateHandle CrystalHintHandle;
 	TWeakObjectPtr<UknightVM_PlayerStatus> ViewModel;
 };

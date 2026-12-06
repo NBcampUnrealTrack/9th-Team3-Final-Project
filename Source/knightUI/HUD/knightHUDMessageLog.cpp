@@ -19,6 +19,7 @@
 #include "Monster/knightMonsterDefinition.h"
 #include "Settings/knightSettingsSubsystem.h"
 #include "Sound/SoundBase.h"
+#include "ViewModels/knightVM_BossStatus.h"
 #include "ViewModels/knightVM_PlayerStatus.h"
 
 void UknightHUDMessageLog::NativeConstruct()
@@ -48,6 +49,11 @@ void UknightHUDMessageLog::NativeConstruct()
 		ViewModel = VM;
 		PartHandle = VM->OnPlayerPartBroken.AddUObject(this, &ThisClass::HandlePartBroken);
 	}
+	if (UknightVM_BossStatus* const Boss = UI ? UI->GetBossStatusViewModel() : nullptr)
+	{
+		BossViewModel = Boss;
+		BossPartHandle = Boss->OnPartBrokenNotice.AddUObject(this, &ThisClass::HandleBossPartBroken);
+	}
 	if (UknightMonsterCrystalSubsystem* const Crystals = GetWorld() ? GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr)
 	{
 		CrystalHintHandle = Crystals->OnHint.AddUObject(this, &ThisClass::HandleCrystalHint);
@@ -73,6 +79,12 @@ void UknightHUDMessageLog::NativeDestruct()
 	{
 		VM->OnPlayerPartBroken.Remove(PartHandle);
 	}
+	if (UknightVM_BossStatus* const Boss = BossViewModel.Get())
+	{
+		Boss->OnPartBrokenNotice.Remove(BossPartHandle);
+	}
+	BossPartHandle.Reset();
+	BossViewModel.Reset();
 	if (UknightMonsterCrystalSubsystem* const Crystals = GetWorld() ? GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr)
 	{
 		Crystals->OnHint.Remove(CrystalHintHandle);
@@ -156,6 +168,14 @@ void UknightHUDMessageLog::HandlePartBroken(EknightBodyPart Part)
 		{
 			UknightPilotVoice::PlayInWorld(GetWorld(), Messages->PartBrokenVoices[Index], false, false);
 		}
+	}
+}
+
+void UknightHUDMessageLog::HandleBossPartBroken(const FText& PartName)
+{
+	if (Messages && !Messages->BossPartBrokenFormat.IsEmpty() && !PartName.IsEmpty())
+	{
+		AddLine(FText::Format(Messages->BossPartBrokenFormat, PartName), true);
 	}
 }
 

@@ -302,6 +302,12 @@ bool UknightMonsterPartComponent::IsPartBroken(FGameplayTag PartTag) const
 	return PartStates.IsValidIndex(Index) && PartStates[Index].bBroken;
 }
 
+FText UknightMonsterPartComponent::GetPartDisplayName(FGameplayTag PartTag) const
+{
+	const FknightMonsterPartDefinition* const Definition = GetDefinition(FindPartIndex(PartTag));
+	return Definition ? Definition->DisplayName : FText::GetEmpty();
+}
+
 void UknightMonsterPartComponent::GetTargetPoints(TArray<FknightTargetPoint>& OutPoints) const
 {
 	const ACharacter* const Character = Cast<ACharacter>(GetOwner());

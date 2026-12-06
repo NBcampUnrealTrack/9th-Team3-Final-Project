@@ -93,6 +93,10 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Monster")
 	bool IsPartBroken(FGameplayTag PartTag) const;
 
+	/** 부위 데이터의 DisplayName(예: 꼬리). 없는 부위면 빈 글. HUD 부위 파괴 알림이 쓴다 (#1075). */
+	UFUNCTION(BlueprintPure, Category="Knight|Monster")
+	FText GetPartDisplayName(FGameplayTag PartTag) const;
+
 	/** 남은 내구 비율(1 = 멀쩡, 0 = 파괴). 파괴할 수 없는 부위와 모르는 태그는 1. */
 	UFUNCTION(BlueprintPure, Category="Knight|Monster")
 	float GetPartHealthRatio(FGameplayTag PartTag) const;
