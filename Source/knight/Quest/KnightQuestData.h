@@ -87,6 +87,11 @@ class KNIGHT_API UKnightQuestDefinition : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITOR
+	/** 저장·검사 때 빈 참조와 서로 어긋난 값을 알린다 (#766). */
+	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+#endif
+
 	/** Stable key used by RecordQuestCompleted and prerequisite checks. Do not rename after release. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest")
 	FName QuestId;

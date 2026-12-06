@@ -2,6 +2,9 @@
 
 #include "knightItemDefinition.h"
 #include "Monster/knightMonsterDefinition.h"
+#if WITH_EDITOR
+#include "Misc/DataValidation.h"
+#endif
 
 FknightRaidFinishSettings::FknightRaidFinishSettings()
 {
@@ -68,3 +71,49 @@ void UknightRaidDefinition::RollRewards(const FGameplayTagContainer& BrokenParts
 		}
 	}
 }
+
+#if WITH_EDITOR
+#define LOCTEXT_NAMESPACE "knightRaidDefinition"
+
+bool ValidateknightRaidReward(const FknightRaidReward& Reward, const FString& Where, FDataValidationContext& Context)
+{
+	bool bValid = true;
+	if (!Reward.Item)
+	{
+		Context.AddError(FText::Format(LOCTEXT("RewardNoItem", "{0}: 보상 아이템이 비어 있습니다."), FText::FromString(Where)));
+		bValid = false;
+	}
+	if (Reward.MinCount > Reward.MaxCount)
+	{
+		Context.AddError(FText::Format(LOCTEXT("RewardCount", "{0}: MinCount({1})가 MaxCount({2})보다 큽니다."),
+			FText::FromString(Where), Reward.MinCount, Reward.MaxCount));
+		bValid = false;
+	}
+	return bValid;
+}
+
+EDataValidationResult UknightRaidDefinition::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+	for (int32 Index = 0; Index < Rewards.Num(); ++Index)
+	{
+		if (!ValidateknightRaidReward(Rewards[Index], FString::Printf(TEXT("Rewards[%d]"), Index), Context))
+		{
+			Result = EDataValidationResult::Invalid;
+		}
+	}
+	// 대상 몬스터를 요구하는데 비어 있으면 맵 시험 모드로만 열린다. 일부러 둔 미완성 맵일 수 있어 경고로만 알린다.
+	if (IsWaitingForTargetMonster())
+	{
+		Context.AddWarning(LOCTEXT("WaitingTarget", "bRequireTargetMonster가 켜져 있지만 TargetMonster가 비어 있어 맵 시험 모드로만 열립니다."));
+	}
+	if (FinishPresentation.bEnabled && FinishPresentation.MinSlowDilation > FinishPresentation.MaxSlowDilation)
+	{
+		Context.AddError(LOCTEXT("FinishDilation", "FinishPresentation: MinSlowDilation이 MaxSlowDilation보다 큽니다."));
+		Result = EDataValidationResult::Invalid;
+	}
+	return Result;
+}
+
+#undef LOCTEXT_NAMESPACE
+#endif
