@@ -3,6 +3,9 @@
 #include "Monster/knightMonsterDefinition.h"
 #include "Raid/knightRaidDefinition.h"
 #include "Raid/knightRaidGameState.h"
+#include "Raid/knightRaidSubsystem.h"
+#include "Engine/GameInstance.h"
+#include "Engine/World.h"
 
 void UknightVM_Raid::Bind(AknightRaidGameState* InRaidState)
 {
@@ -45,8 +48,18 @@ void UknightVM_Raid::RefreshTimer()
 	// Refreshed with the timer because the GameMode may hand the definition to the GameState after the HUD binds.
 	const UknightRaidDefinition* const Definition = RaidState ? RaidState->GetRaidDefinition() : nullptr;
 	const UknightMonsterDefinition* const Target = Definition ? Definition->TargetMonster.Get() : nullptr;
+	// 어려움 의뢰로 들어온 레이드는 목표 뒤에 난이도를 붙인다 (#1108). 보통은 그대로 둔다.
+	bool bHard = false;
+	if (const UGameInstance* const GameInstance = RaidState && RaidState->GetWorld() ? RaidState->GetWorld()->GetGameInstance() : nullptr)
+	{
+		FKnightQuestRunContext Quest;
+		const UknightRaidSubsystem* const Raids = GameInstance->GetSubsystem<UknightRaidSubsystem>();
+		bHard = Raids && Raids->GetActiveQuestRunContext(Quest) && Quest.Difficulty == EKnightQuestDifficulty::Hard;
+	}
 	const FText Objective = Target && !Target->DisplayName.IsEmpty()
-		? FText::Format(NSLOCTEXT("knightHUD", "HuntObjective", "{0} 토벌"), Target->DisplayName) : FText::GetEmpty();
+		? (bHard ? FText::Format(NSLOCTEXT("knightHUD", "HuntObjectiveHard", "{0} 토벌 (어려움)"), Target->DisplayName)
+			: FText::Format(NSLOCTEXT("knightHUD", "HuntObjective", "{0} 토벌"), Target->DisplayName))
+		: FText::GetEmpty();
 	if (!Objective.EqualTo(ObjectiveText))
 	{
 		UE_MVVM_SET_PROPERTY_VALUE(ObjectiveText, Objective);
