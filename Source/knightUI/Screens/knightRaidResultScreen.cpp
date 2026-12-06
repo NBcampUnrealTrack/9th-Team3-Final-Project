@@ -132,8 +132,16 @@ void UknightRaidResultScreen::ShowResult(const FknightRaidResult& Result)
 	{
 		Txt_ClearTimeLabel->SetText(bSuccess ? LOCTEXT("ClearTimeLabel", "CLEAR TIME") : LOCTEXT("ElapsedTimeLabel", "ELAPSED"));
 	}
-	// 실패면 부위 파괴 대신 실패 사유.
-	const FText Reason = bSuccess ? FText::GetEmpty() : GetFailReasonText(Result.FailReason);
+	// 실패면 실패 사유에 보스 남은 체력을 붙이고, 부위 파괴 수도 함께 보여 이번 시도를 돌아보게 한다 (#758).
+	FText Reason = bSuccess ? FText::GetEmpty() : GetFailReasonText(Result.FailReason);
+	if (!Reason.IsEmpty() && Result.TargetHealthRatio >= 0.f)
+	{
+		FNumberFormattingOptions Percent;
+		Percent.SetMaximumFractionalDigits(0);
+		Percent.SetRoundingMode(ERoundingMode::ToPositiveInfinity); // 1% 미만 남아도 0%로 보이지 않게.
+		Reason = FText::Format(LOCTEXT("FailReasonWithBossHealth", "{0}  ·  보스 체력 {1}% 남음"),
+			Reason, FText::AsNumber(Result.TargetHealthRatio * 100.f, &Percent));
+	}
 	if (Row_FailReason)
 	{
 		Row_FailReason->SetVisibility(Reason.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
@@ -145,7 +153,9 @@ void UknightRaidResultScreen::ShowResult(const FknightRaidResult& Result)
 	}
 	if (Row_BrokenParts)
 	{
-		Row_BrokenParts->SetVisibility(bSuccess ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+		// 포기는 시도 요약이 의미 없어 숨긴다.
+		const bool bShowParts = bSuccess || Result.FailReason != EknightRaidFailReason::Abandoned;
+		Row_BrokenParts->SetVisibility(bShowParts ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
 	// Progression has already applied this result (it listens to the raid subsystem), so a best time equal to

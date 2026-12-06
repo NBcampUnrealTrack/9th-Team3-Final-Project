@@ -1408,6 +1408,18 @@ void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailRe
 		}
 	}
 	Result.BrokenParts = BrokenParts;
+	if (!bSuccess)
+	{
+		// 실패 결과 화면의 "이번 시도 요약": 보스를 얼마나 몰아붙였는지.
+		for (const TWeakObjectPtr<AknightMonsterCharacterBase>& Target : TargetMonsters)
+		{
+			const UAbilitySystemComponent* const ASC = Target.IsValid() ? Target->GetAbilitySystemComponent() : nullptr;
+			const float MaxHealth = ASC ? ASC->GetNumericAttribute(UknightCoreAttributeSet::GetMaxHealthAttribute()) : 0.f;
+			if (MaxHealth <= 0.f) continue;
+			const float Ratio = FMath::Clamp(ASC->GetNumericAttribute(UknightCoreAttributeSet::GetHealthAttribute()) / MaxHealth, 0.f, 1.f);
+			Result.TargetHealthRatio = Result.TargetHealthRatio < 0.f ? Ratio : FMath::Min(Result.TargetHealthRatio, Ratio);
+		}
+	}
 	FKnightQuestRunContext QuestContext;
 	const UknightRaidSubsystem* const ActiveRun = GameInstance ? GameInstance->GetSubsystem<UknightRaidSubsystem>() : nullptr;
 	const bool bQuestRun = ActiveRun && ActiveRun->GetActiveQuestRunContext(QuestContext)
