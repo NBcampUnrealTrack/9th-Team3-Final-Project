@@ -83,11 +83,7 @@ void UknightSaveSubsystem::FinishSlotDeletion()
 	if (bDebugFailDelete) bDebugFailDelete = false;
 	else
 #endif
-	bSuccess = UGameplayStatics::DeleteGameInSlot(Name, UserIndex);
-	if (bSuccess && UGameplayStatics::DoesSaveGameExist(MakeBackupSlotName(Name), UserIndex))
-	{
-		UGameplayStatics::DeleteGameInSlot(MakeBackupSlotName(Name), UserIndex);
-	}
+	bSuccess = DeleteBackupSlot(Name) && UGameplayStatics::DeleteGameInSlot(Name, UserIndex);
 	if (bSuccess)
 	{
 		if (auto* Context = GetGameInstance()->GetSubsystem<UKnightOperationMapStateSubsystem>())
@@ -372,10 +368,20 @@ bool UknightSaveSubsystem::MigrateSave(UknightSaveGame& Save) const
 	return true;
 }
 
+bool UknightSaveSubsystem::DeleteBackupSlot(const FString& Slot)
+{
+	const FString Backup = MakeBackupSlotName(Slot);
+	if (!UGameplayStatics::DoesSaveGameExist(Backup, UserIndex) || UGameplayStatics::DeleteGameInSlot(Backup, UserIndex)) return true;
+	UE_LOG(Logknight, Warning, TEXT("Could not delete save backup %s; keeping %s too."), *Backup, *Slot);
+	return false;
+}
+
 bool UknightSaveSubsystem::MakeSlotName(const FString& SlotId, FString& OutSlotName)
 {
 	OutSlotName.Reset();
 	if (SlotId.IsEmpty() || SlotId.Len() > 48) return false;
+	// <슬롯>_Backup은 백업 이름이라 슬롯 ID로 쓰지 않는다 (KnightProgress + _Backup = Backup 슬롯과 겹침).
+	if (SlotId == TEXT("Backup") || SlotId.EndsWith(TEXT("_Backup"))) return false;
 	for (const TCHAR Character : SlotId)
 	{
 		if (!FChar::IsAlnum(Character) && Character != TEXT('_') && Character != TEXT('-')) return false;
@@ -659,15 +665,11 @@ void UknightSaveSubsystem::HandleAsyncSaveFinished(const FString& Slot, int32 Us
 
 void UknightSaveSubsystem::ResetSave()
 {
-	if (IsSlotDeletionPending() || ActiveSlotName.IsEmpty() || bSaveInFlight || bSaveRecoveryPending || (UGameplayStatics::DoesSaveGameExist(ActiveSlotName, UserIndex)
-		&& !UGameplayStatics::DeleteGameInSlot(ActiveSlotName, UserIndex)))
+	if (IsSlotDeletionPending() || ActiveSlotName.IsEmpty() || bSaveInFlight || bSaveRecoveryPending || !DeleteBackupSlot(ActiveSlotName)
+		|| (UGameplayStatics::DoesSaveGameExist(ActiveSlotName, UserIndex) && !UGameplayStatics::DeleteGameInSlot(ActiveSlotName, UserIndex)))
 	{
 		OnSaveFinished.Broadcast(false);
 		return;
-	}
-	if (UGameplayStatics::DoesSaveGameExist(MakeBackupSlotName(ActiveSlotName), UserIndex))
-	{
-		UGameplayStatics::DeleteGameInSlot(MakeBackupSlotName(ActiveSlotName), UserIndex);
 	}
 	bLoadFailed = false;
 	bActiveFileVerified = false;
