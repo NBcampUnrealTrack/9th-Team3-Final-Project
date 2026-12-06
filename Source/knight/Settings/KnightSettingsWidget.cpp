@@ -539,8 +539,8 @@ int32 UKnightSettingsWidget::GetDirtyCount() const
 	static const FName Ids[] = {
 		TEXT("WindowMode"), TEXT("Display"), TEXT("Resolution"), TEXT("FPS"), TEXT("VSync"), TEXT("DLSS"), TEXT("AA"), TEXT("Shadows"), TEXT("Textures"),
 		TEXT("Effects"), TEXT("PostProcess"), TEXT("ViewDistance"), TEXT("RenderScale"), TEXT("MotionBlur"), TEXT("MouseSensitivity"),
-		TEXT("MouseAcceleration"), TEXT("Master"), TEXT("Music"), TEXT("SFX"), TEXT("Voice"), TEXT("MuteUnfocused"), TEXT("Subtitles"), TEXT("CombatGuideTextSize"),
-		TEXT("FOV"), TEXT("Gamma"), TEXT("Brightness"), TEXT("Language"), TEXT("Dubbing") };
+		TEXT("MouseAcceleration"), TEXT("Master"), TEXT("Music"), TEXT("SFX"), TEXT("Voice"), TEXT("Subtitles"), TEXT("CombatGuideTextSize"),
+		TEXT("FOV"), TEXT("Gamma"), TEXT("Brightness"), TEXT("Language"), TEXT("Dubbing"), TEXT("MuteUnfocused") };
 	int32 Count = 0;
 	for (const FName Id : Ids)
 	{
