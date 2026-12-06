@@ -442,7 +442,7 @@ bool UknightSaveSubsystem::SelectSlot(const FString& SlotId)
 
 void UknightSaveSubsystem::RequestSave()
 {
-	if (IsSlotDeletionPending() || ActiveSlotName.IsEmpty()) return;
+	if (bShuttingDown || IsSlotDeletionPending() || ActiveSlotName.IsEmpty()) return;
 	AccumulatePlayTime();
 	if (!SaveGame || bLoadFailed)
 	{
@@ -550,6 +550,7 @@ bool UknightSaveSubsystem::WriteSlotBytes(const FString& Slot, const TArray<uint
 
 void UknightSaveSubsystem::FlushSavesForShutdown()
 {
+	bShuttingDown = true;
 	// 종료(QuitGame 포함) 때 백그라운드 쓰기가 끝나기 전에 프로세스가 내려가지 않게 잠시 기다린다.
 	if (SaveWriteTask.IsValid() && !SaveWriteTask.Wait(FTimespan::FromSeconds(3.0)))
 	{
@@ -571,7 +572,7 @@ void UknightSaveSubsystem::FlushSavesForShutdown()
 bool UknightSaveSubsystem::RetryFailedSave(float DeltaTime)
 {
 	SaveRetryTickerHandle.Reset();
-	if (bSaveInFlight && SaveSnapshot && !InFlightSlotName.IsEmpty()) LaunchSaveAttempt();
+	if (!bShuttingDown && bSaveInFlight && SaveSnapshot && !InFlightSlotName.IsEmpty()) LaunchSaveAttempt();
 	return false;
 }
 
@@ -584,6 +585,7 @@ void UknightSaveSubsystem::HandleDebugSaveFailure()
 
 void UknightSaveSubsystem::HandleAsyncSaveFinished(const FString& Slot, int32 User, bool bSuccess)
 {
+	if (bShuttingDown) return;
 	const FString CompletedSlot = Slot;
 	if (!bSaveInFlight || CompletedSlot != InFlightSlotName || User != UserIndex)
 	{

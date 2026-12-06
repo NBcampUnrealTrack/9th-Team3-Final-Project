@@ -164,6 +164,8 @@ private:
 	bool bActiveFileVerified = false;
 	/** 진행 중인 백그라운드 쓰기. 종료 때 끝나기를 기다린다. */
 	UE::Tasks::FTask SaveWriteTask;
+	/** 종료 저장을 마친 뒤에는 늦게 온 완료 알림이 새 쓰기를 시작하지 않게 한다(종료와 겹치면 파일이 잘릴 수 있음). */
+	bool bShuttingDown = false;
 	/** Keep an unsaved settlement in memory until a retry succeeds; never switch or reset this slot. */
 	bool bSaveRecoveryPending = false;
 	bool bSavePending = false;
