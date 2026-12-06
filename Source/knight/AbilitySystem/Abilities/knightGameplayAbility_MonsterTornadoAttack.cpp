@@ -6,6 +6,8 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "Monster/knightMonsterAirTurnComponent.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterHoverComponent.h"
@@ -46,6 +48,13 @@ void UknightGameplayAbility_MonsterTornadoAttack::ActivateAbility(const FGamepla
 	Phase = EPhase::Summon;
 	PhaseTime = 0.f;
 	bLanded = false;
+	bLandMontagePlayed = false;
+	LastTornado.Reset();
+	LastTornadoRadius = 0.f;
+	AnimRate = 1.f;
+	AnimRateTarget = 1.f;
+	StrainAirAlpha = 1.f;
+	StrainRecoverAt = -1.f;
 	// 첫 회오리가 솟을 때까지.
 	StartAttackWarning(SpawnTime);
 	if (SummonMontage)
@@ -61,11 +70,16 @@ void UknightGameplayAbility_MonsterTornadoAttack::ActivateAbility(const FGamepla
 
 void UknightGameplayAbility_MonsterTornadoAttack::HandleTick(int32 ActionNumber)
 {
-	PhaseTime += GetMonsterTimeStep(knightMonsterTornadoAttack::TickInterval);
+	const float DeltaTime = GetMonsterTimeStep(knightMonsterTornadoAttack::TickInterval);
+	PhaseTime += DeltaTime;
 	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
 	if (!Monster)
 	{
 		return;
+	}
+	if (bFallOnLastLaunch)
+	{
+		UpdateAnimRate(DeltaTime);
 	}
 	switch (Phase)
 	{
@@ -82,13 +96,42 @@ void UknightGameplayAbility_MonsterTornadoAttack::HandleTick(int32 ActionNumber)
 		{
 			SpawnTornado(Spawned, SpawnCount);
 			++Spawned;
+			if (bFallOnLastLaunch)
+			{
+				StartSpawnStrain();
+			}
 		}
-		if (Spawned >= SpawnCount && PhaseTime >= ExhaustTime)
+		if (StrainRecoverAt >= 0.f && PhaseTime >= StrainRecoverAt)
+		{
+			StrainRecoverAt = -1.f;
+			if (UknightMonsterHoverComponent* const Hover = Monster->FindComponentByClass<UknightMonsterHoverComponent>())
+			{
+				Hover->SetAirAlpha(StrainAirAlpha, SpawnRecoverTime);
+			}
+		}
+		// 마지막 회오리는 생긴 뒤 GrowTime 동안 자란 다음 출발한다.
+		const float FallTime = bFallOnLastLaunch ? SpawnTime + (SpawnCount - 1) * SpawnInterval + Tornado.GrowTime : ExhaustTime;
+		if (Spawned >= SpawnCount && PhaseTime >= FallTime)
 		{
 			const UknightMonsterAirTurnComponent* const AirTurn = Monster->FindComponentByClass<UknightMonsterAirTurnComponent>();
 			if (!AirTurn || !AirTurn->IsAirborne())
 			{
 				HandleGetUpFinished();
+			}
+			else if (bFallOnLastLaunch)
+			{
+				UE_LOG(LogknightAI, Log, TEXT("%s: last tornado launched at %.2f s, out of strength."), *GetNameSafe(Monster), PhaseTime);
+				if (ThrowHoldTime > 0.f)
+				{
+					Phase = EPhase::Throw;
+					PhaseTime = 0.f;
+					AnimRate = AnimRateTarget = ThrowHoldAnimRate;
+					SetAnimRate(AnimRate);
+				}
+				else
+				{
+					StartLand();
+				}
 			}
 			else if (TiredTime > 0.f)
 			{
@@ -115,7 +158,26 @@ void UknightGameplayAbility_MonsterTornadoAttack::HandleTick(int32 ActionNumber)
 			StartLand();
 		}
 		break;
+	case EPhase::Throw:
+		// 마지막 회오리가 아직 몸 밑에 있으면 떨어지는 몸이 기둥 속에 가린다. 멀어질 때까지 공중에서 버틴다.
+		if (PhaseTime >= ThrowHoldMaxTime || (PhaseTime >= ThrowHoldTime && IsLastTornadoClear()))
+		{
+			UE_LOG(LogknightAI, Log, TEXT("%s: held in air %.2f s after last launch."), *GetNameSafe(Monster), PhaseTime);
+			StartLand();
+		}
+		break;
 	case EPhase::Land:
+		if (!bLandMontagePlayed && PhaseTime >= LandDescendTime)
+		{
+			// 떨어지는 동안은 멈칫한 자세 그대로, 바닥에 닿는 순간 원래 속도로 털썩 주저앉는다.
+			AnimRate = AnimRateTarget = 1.f;
+			SetAnimRate(1.f);
+			PlayLandMontage();
+			if (!IsActive())
+			{
+				return;
+			}
+		}
 		if (PhaseTime >= LandHoldTime)
 		{
 			Phase = EPhase::GetUp;
@@ -183,6 +245,8 @@ void UknightGameplayAbility_MonsterTornadoAttack::SpawnTornado(int32 Index, int3
 		}
 		Spawn->SetGuardReaction(GuardReaction);
 		Spawn->Launch(Monster, Target, HitParams, Params, Direction);
+		LastTornado = Spawn;
+		LastTornadoRadius = Params.Radius;
 	}
 	UE_LOG(LogknightAI, Log, TEXT("%s: tornado %d/%d spawned."), *GetNameSafe(Monster), Index + 1, Count);
 }
@@ -196,10 +260,60 @@ void UknightGameplayAbility_MonsterTornadoAttack::SetAnimRate(float Rate)
 	}
 }
 
+void UknightGameplayAbility_MonsterTornadoAttack::StartSpawnStrain()
+{
+	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	const UknightMonsterAirTurnComponent* const AirTurn = Monster ? Monster->FindComponentByClass<UknightMonsterAirTurnComponent>() : nullptr;
+	if (!AirTurn || !AirTurn->IsAirborne())
+	{
+		return;
+	}
+	// 만든 수만큼 지친다. 마지막 회오리를 만들면 TiredAnimRate·TiredAirAlpha에 닿는다.
+	const float Level = static_cast<float>(Spawned) / static_cast<float>(SpawnCount);
+	AnimRateTarget = FMath::Lerp(1.f, TiredAnimRate, Level);
+	StrainAirAlpha = FMath::Lerp(1.f, TiredAirAlpha, Level);
+	if (UknightMonsterHoverComponent* const Hover = Monster->FindComponentByClass<UknightMonsterHoverComponent>())
+	{
+		// 힘을 쏟는 순간 툭 꺼졌다가 날갯짓으로 이 단계의 높이까지만 돌아온다.
+		Hover->SetAirAlpha(FMath::Max(0.f, StrainAirAlpha - SpawnDip), SpawnDipTime);
+		StrainRecoverAt = PhaseTime + SpawnDipTime;
+	}
+	// 공격 중에는 호버 날갯짓 소리가 꺼져 있으니, 버티는 무거운 날갯짓을 따로 낸다. 지칠수록 낮게.
+	if (!StrainSounds.IsEmpty())
+	{
+		if (USoundBase* const Sound = StrainSounds[(Spawned - 1 + StrainSounds.Num()) % StrainSounds.Num()])
+		{
+			UGameplayStatics::SpawnSoundAttached(Sound, Monster->GetMesh(), NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset,
+				false, 1.f, 1.f - Level * StrainPitchDrop);
+		}
+	}
+}
+
+void UknightGameplayAbility_MonsterTornadoAttack::UpdateAnimRate(float DeltaTime)
+{
+	if (FMath::IsNearlyEqual(AnimRate, AnimRateTarget))
+	{
+		return;
+	}
+	AnimRate = AnimRateBlendTime > 0.f ? FMath::FInterpConstantTo(AnimRate, AnimRateTarget, DeltaTime, 1.f / AnimRateBlendTime) : AnimRateTarget;
+	SetAnimRate(AnimRate);
+}
+
 void UknightGameplayAbility_MonsterTornadoAttack::StartLand()
 {
-	SetAnimRate(1.f);
 	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	if (bFallOnLastLaunch)
+	{
+		// 애니메이션 속도는 바닥에 닿을 때까지 멈칫한 그대로 둔다(PlayLandMontage 직전에 되돌린다).
+		if (FallSound && Monster)
+		{
+			UGameplayStatics::SpawnSoundAttached(FallSound, Monster->GetMesh());
+		}
+	}
+	else
+	{
+		SetAnimRate(1.f);
+	}
 	if (UknightMonsterAirTurnComponent* const AirTurn = Monster ? Monster->FindComponentByClass<UknightMonsterAirTurnComponent>() : nullptr)
 	{
 		AirTurn->EndAirTurnNow(LandDescendTime);
@@ -207,7 +321,7 @@ void UknightGameplayAbility_MonsterTornadoAttack::StartLand()
 	// 지침 중 내려온 높이에서 바닥까지 LandDescendTime이 걸리게 한다(EndAirTurnNow는 공중 높이 전체 기준).
 	if (UknightMonsterHoverComponent* const Hover = Monster ? Monster->FindComponentByClass<UknightMonsterHoverComponent>() : nullptr)
 	{
-		Hover->SetAirAlpha(0.f, LandDescendTime);
+		Hover->SetAirAlpha(0.f, LandDescendTime, bFallOnLastLaunch);
 	}
 	bLanded = true;
 	if (UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo())
@@ -223,6 +337,15 @@ void UknightGameplayAbility_MonsterTornadoAttack::StartLand()
 	}
 	Phase = EPhase::Land;
 	PhaseTime = 0.f;
+	if (!bFallOnLastLaunch)
+	{
+		PlayLandMontage();
+	}
+}
+
+void UknightGameplayAbility_MonsterTornadoAttack::PlayLandMontage()
+{
+	bLandMontagePlayed = true;
 	if (!LandMontage)
 	{
 		HandleGetUpFinished();
@@ -230,7 +353,18 @@ void UknightGameplayAbility_MonsterTornadoAttack::StartLand()
 	}
 	UAbilityTask_PlayMontageAndWait* const LandTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, LandMontage);
 	LandTask->ReadyForActivation();
-	UE_LOG(LogknightAI, Log, TEXT("%s: tornado summoned, exhausted landing."), *GetNameSafe(Monster));
+	UE_LOG(LogknightAI, Log, TEXT("%s: tornado summoned, exhausted landing."), *GetNameSafe(GetAvatarActorFromActorInfo()));
+}
+
+bool UknightGameplayAbility_MonsterTornadoAttack::IsLastTornadoClear() const
+{
+	const AActor* const Monster = GetAvatarActorFromActorInfo();
+	const AknightMonsterTornado* const Last = LastTornado.Get();
+	if (!Monster || !Last)
+	{
+		return true;
+	}
+	return FVector::Dist2D(Monster->GetActorLocation(), Last->GetActorLocation()) >= LastTornadoRadius + ThrowClearMargin;
 }
 
 void UknightGameplayAbility_MonsterTornadoAttack::SetGettingUp(bool bOn)
@@ -276,7 +410,7 @@ void UknightGameplayAbility_MonsterTornadoAttack::EndAbility(const FGameplayAbil
 		// 탈진 착지(딜 타임)가 끝난 뒤부터 지상 턴을 센다.
 		AirTurn->RestartGroundTurn();
 	}
-	else if (AirTurn && AirTurn->IsAirborne() && Phase == EPhase::Tired)
+	else if (AirTurn && AirTurn->IsAirborne() && (Phase == EPhase::Tired || bFallOnLastLaunch))
 	{
 		// 지치다가 끊겼는데 아직 공중이면 내려온 높이를 공중 높이로 되돌린다.
 		if (UknightMonsterHoverComponent* const Hover = Monster->FindComponentByClass<UknightMonsterHoverComponent>())

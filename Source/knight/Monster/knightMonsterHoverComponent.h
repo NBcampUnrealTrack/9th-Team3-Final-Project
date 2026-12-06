@@ -32,8 +32,11 @@ public:
 	/** 공중 높이(내리지 않고 AirLift만큼 더 띄움)와 지상 높이 사이를 BlendTime 동안 옮긴다. 0이면 바로 바꾼다. */
 	void SetAirborne(bool bInAirborne, float BlendTime);
 
-	/** 지상(0)과 공중(1) 사이 높이 Target으로 지금 높이에서 BlendTime 동안 옮긴다(지쳐 조금씩 내려앉기). */
-	void SetAirAlpha(float Target, float BlendTime);
+	/**
+	 * 지상(0)과 공중(1) 사이 높이 Target으로 지금 높이에서 BlendTime 동안 옮긴다(지쳐 조금씩 내려앉기).
+	 * bAccelerate면 처음엔 천천히, 끝으로 갈수록 빨리 옮긴다(힘이 끊겨 떨어지는 낙하). 기본은 양 끝이 부드러운 곡선.
+	 */
+	void SetAirAlpha(float Target, float BlendTime, bool bAccelerate = false);
 
 	/**
 	 * 죽을 때: 몸의 가장 낮은 뼈(BodyBones, 없으면 FootBones, 둘 다 없으면 모든 뼈)를 지금 높이에서 중력(GravityAccel, cm/s², 양수)으로
@@ -100,6 +103,12 @@ private:
 	float AirAlpha = 0.f;
 	float AirAlphaTarget = 0.f;
 	float AirAlphaSpeed = 0.f;
+	/** SetAirAlpha(bAccelerate) 중: 시작할 때의 AirAlpha와 높이 비율. */
+	bool bAccelerating = false;
+	float AccelerateStartAlpha = 0.f;
+	float AccelerateStartAir = 0.f;
+	/** 지난 틱에 쓴 높이 비율(이즈를 건 값). */
+	float LastAir = 0.f;
 
 	/** 메시 원점 기준 가장 낮은 뼈의 높이(cm). FallToGround가 쓴다. */
 	float GetLowestFallBone(const USkeletalMeshComponent& MeshComponent, float MeshOriginZ) const;
