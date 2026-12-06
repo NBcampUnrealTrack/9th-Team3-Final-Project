@@ -231,6 +231,11 @@ struct KNIGHT_API FknightRaidReward
 	FGameplayTag RequiredBrokenPart;
 };
 
+#if WITH_EDITOR
+/** 보상 한 줄 검사(빈 아이템, 최소 > 최대). 레이드·퀘스트 정의가 같이 쓴다. Where는 오류 문구 앞에 붙는 위치 이름. 문제 없으면 true. */
+KNIGHT_API bool ValidateknightRaidReward(const FknightRaidReward& Reward, const FString& Where, class FDataValidationContext& Context);
+#endif
+
 /**
  * Rules of one raid (hunt). Referenced from the team's stage catalog entry (FKnightStageDefinition::RaidDefinition),
  * so the menu picks a stage and the raid GameMode reads its rules on arrival.
@@ -241,6 +246,11 @@ class KNIGHT_API UknightRaidDefinition : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITOR
+	/** 저장·검사 때 빈 참조와 서로 어긋난 값을 알린다 (#766). */
+	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+#endif
+
 	/** Rolls every reward line against the broken parts. Returns merged stacks. */
 	void RollRewards(const FGameplayTagContainer& BrokenParts, TArray<FknightItemStack>& OutRewards) const;
 

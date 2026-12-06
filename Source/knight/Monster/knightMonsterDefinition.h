@@ -366,6 +366,11 @@ class KNIGHT_API UknightMonsterDefinition : public UPrimaryDataAsset
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITOR
+	/** 저장·검사 때 빈 참조와 서로 어긋난 값을 알린다 (#766). */
+	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
+#endif
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Monster")
 	FText DisplayName;
 

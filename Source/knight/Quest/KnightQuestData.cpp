@@ -11,6 +11,9 @@
 #include "knightItemDefinition.h"
 #include "Item/knightItemDefinitions.h"
 #include "System/knightGameplayTags.h"
+#if WITH_EDITOR
+#include "Misc/DataValidation.h"
+#endif
 
 #define LOCTEXT_NAMESPACE "KnightQuestData"
 
@@ -268,3 +271,62 @@ const UKnightQuestCatalog* UKnightQuestSettings::LoadCatalog()
 }
 
 #undef LOCTEXT_NAMESPACE
+
+#if WITH_EDITOR
+#define LOCTEXT_NAMESPACE "KnightQuestData"
+
+EDataValidationResult UKnightQuestDefinition::IsDataValid(FDataValidationContext& Context) const
+{
+	EDataValidationResult Result = CombineDataValidationResults(Super::IsDataValid(Context), EDataValidationResult::Valid);
+	auto Error = [&Context, &Result](const FText& Message)
+	{
+		Context.AddError(Message);
+		Result = EDataValidationResult::Invalid;
+	};
+	if (QuestId.IsNone())
+	{
+		Error(LOCTEXT("ValidateNoQuestId", "QuestId가 비어 있습니다. 진행 저장과 선행 조건이 이 키를 씁니다."));
+	}
+	// 선행 조건이 자기 자신을 가리키면 영원히 열리지 않는다.
+	TSet<FName> Prerequisites;
+	for (const FName Prerequisite : PrerequisiteQuestIds)
+	{
+		if (Prerequisite.IsNone())
+		{
+			Error(LOCTEXT("ValidateEmptyPrerequisite", "PrerequisiteQuestIds에 빈 칸이 있습니다."));
+		}
+		else if (Prerequisite == QuestId)
+		{
+			Error(LOCTEXT("ValidateSelfPrerequisite", "PrerequisiteQuestIds에 자기 자신이 들어 있어 퀘스트가 열리지 않습니다."));
+		}
+		else if (Prerequisites.Contains(Prerequisite))
+		{
+			Context.AddWarning(FText::Format(LOCTEXT("ValidateDuplicatePrerequisite", "PrerequisiteQuestIds에 {0}이(가) 두 번 들어 있습니다."), FText::FromName(Prerequisite)));
+		}
+		Prerequisites.Add(Prerequisite);
+	}
+	for (int32 Index = 0; Index < ClearRewards.Num(); ++Index)
+	{
+		if (!ValidateknightRaidReward(ClearRewards[Index], FString::Printf(TEXT("ClearRewards[%d]"), Index), Context))
+		{
+			Result = EDataValidationResult::Invalid;
+		}
+	}
+	for (int32 Index = 0; Index < PartBreakRewards.Num(); ++Index)
+	{
+		if (!ValidateknightRaidReward(PartBreakRewards[Index].Reward, FString::Printf(TEXT("PartBreakRewards[%d]"), Index), Context))
+		{
+			Result = EDataValidationResult::Invalid;
+		}
+	}
+	// 켜진 보스 퀘스트만 실행 조건을 그대로 검사한다. 꺼진 퀘스트와 맵 탐색 전용은 미완성이어도 된다.
+	FText Reason;
+	if (bContentEnabled && !bMapExplorationOnly && !HasValidConfiguration(Reason))
+	{
+		Error(FText::Format(LOCTEXT("ValidateConfiguration", "켜진 퀘스트인데 실행 조건이 맞지 않습니다: {0}"), Reason));
+	}
+	return Result;
+}
+
+#undef LOCTEXT_NAMESPACE
+#endif
