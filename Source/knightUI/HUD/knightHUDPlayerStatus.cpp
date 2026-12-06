@@ -104,6 +104,8 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 		if (DisplayedHealth <= HealthPercent && GhostPercent <= HealthPercent)
 			GhostHoldLeft = GhostHoldTime;
 		GhostPercent = FMath::Max(GhostPercent, DisplayedHealth);
+		// 깎인 양이 작아도 GhostDrainTime 동안 보이게, 남은 고스트 양으로 빠지는 속도를 다시 잡는다.
+		GhostDrainRate = FMath::Max(GhostPercent - NewHealth, .01f) / FMath::Max(.01f, GhostDrainTime);
 		DamageStartHealth = DisplayedHealth;
 		DamageElapsed = 0.f;
 		RecoveryTimeLeft = 0.f;
@@ -144,7 +146,7 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 	if (Bar_HealthGhost)
 	{
 		Bar_HealthGhost->SetPercent(GhostPercent);
-		Bar_HealthGhost->SetFillColorAndOpacity(knightHUDDraw::WithOpacity(GhostColor, .55f));
+		Bar_HealthGhost->SetFillColorAndOpacity(knightHUDDraw::WithOpacity(GhostColor, GhostOpacity));
 	}
 	if (Txt_Health)
 	{
@@ -238,7 +240,7 @@ void UknightHUDPlayerStatus::ApplyAnimation(float DeltaTime)
 	{
 		const float DrainTime = FMath::Max(0.f, DeltaTime - GhostHoldLeft);
 		GhostHoldLeft = FMath::Max(0.f, GhostHoldLeft - DeltaTime);
-		GhostPercent = FMath::Max(DisplayedHealth, GhostPercent - DrainTime / FMath::Max(.01f, GhostDrainTime));
+		GhostPercent = FMath::Max(DisplayedHealth, GhostPercent - DrainTime * GhostDrainRate);
 		if (Bar_HealthGhost) Bar_HealthGhost->SetPercent(GhostPercent);
 	}
 

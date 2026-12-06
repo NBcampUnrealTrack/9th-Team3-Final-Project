@@ -84,12 +84,20 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0, ClampMax=1))
 	float LowBoostThreshold = 0.2f;
 
+	/** 맞은 뒤 깎인 만큼(고스트 막대)이 그대로 머무는 시간(초). 체력이 줄어든 게 한눈에 보이도록 0.25에서 늘렸다 (#1108). */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0, Units="s"))
-	float GhostHoldTime = 0.25f;
+	float GhostHoldTime = 0.6f;
 
-	/** Time for the ghost bar to drain the whole bar; smaller hits drain proportionally faster. */
+	/**
+	 * 머문 뒤 고스트 막대가 실제 체력까지 빠지는 시간(초). 깎인 양과 상관없이 이 시간 동안 빠진다.
+	 * 예전에는 바 전체 기준 속도라 작은 피격은 거의 바로 사라졌다 (#1108).
+	 */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0.01, Units="s"))
-	float GhostDrainTime = 0.4f;
+	float GhostDrainTime = 0.5f;
+
+	/** 고스트 막대 불투명도. 0.55에서 올려 깎인 부분이 더 잘 보이게 했다 (#1108). */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Colors", meta=(ClampMin=0, ClampMax=1))
+	float GhostOpacity = 0.85f;
 
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0.1, Units="s"))
 	float PulsePeriod = 1.2f;
@@ -142,6 +150,8 @@ private:
 	float DamageElapsed = 0.f;
 	float GhostPercent = 0.f;
 	float GhostHoldLeft = 0.f;
+	/** 이번 고스트 막대가 1초에 빠지는 비율. 맞을 때마다 (남은 고스트 양 / GhostDrainTime)으로 다시 잡는다. */
+	float GhostDrainRate = 0.f;
 	float RecoveryStartHealth = 0.f;
 	float RecoveryTimeLeft = 0.f;
 	float PulseTime = 0.f;
