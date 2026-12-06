@@ -13,6 +13,7 @@ class USoundBase;
 class UMediaSource;
 class UMaterialInterface;
 class UTexture2D;
+class UTextBlock;
 
 UENUM(BlueprintType)
 enum class EKnightTitlePage : uint8
@@ -111,6 +112,21 @@ protected:
 	/** Shown where the menu will be. Without it the menu is shown right away. */
 	UPROPERTY(meta=(BindWidgetOptional))
 	TObjectPtr<UWidget> Txt_PressKey;
+
+	/**
+	 * 화면 오른쪽 아래에 빌드 버전을 표시한다 (#770). 값은 프로젝트 설정 Description의 Project Version(DefaultGame.ini ProjectVersion).
+	 * Shipping이 아닌 빌드는 뒤에 빌드 종류(Development 등)를 붙여 QA 캡처에서 구분되게 한다. 로고가 나오는 동안은 숨긴다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Knight|Title")
+	bool bShowBuildVersion = true;
+
+	/** 버전 글씨 크기(픽셀). 글꼴은 Txt_PressKey와 같은 것을 쓴다. */
+	UPROPERTY(EditAnywhere, Category="Knight|Title", meta=(EditCondition="bShowBuildVersion", ClampMin=8, ClampMax=48))
+	int32 BuildVersionFontSize = 14;
+
+	/** 버전 글씨 색. 메뉴를 가리지 않게 흐리게 둔다. */
+	UPROPERTY(EditAnywhere, Category="Knight|Title", meta=(EditCondition="bShowBuildVersion"))
+	FLinearColor BuildVersionColor = FLinearColor(1.f, 1.f, 1.f, 0.45f);
 
 	/** Its children appear one by one after a key press. */
 	UPROPERTY(meta=(BindWidgetOptional))
@@ -216,6 +232,8 @@ private:
 	void EnsureSettingsWidget();
 	void EnsureVideoBackground();
 	void UpdateVideoBackground();
+	/** 오른쪽 아래 빌드 버전 글씨를 코드로 만든다 (#770). 루트가 CanvasPanel이 아니거나 bShowBuildVersion이 꺼져 있으면 만들지 않는다. */
+	void EnsureBuildVersionLabel();
 
 	void EnterIntroPhase(EKnightTitleIntroPhase NewPhase);
 	/** A key or click before the menu: skips the logos, or answers "press any key". */
@@ -229,6 +247,8 @@ private:
 	TObjectPtr<UKnightSettingsWidget> SettingsWidget;
 	UPROPERTY(Transient)
 	TObjectPtr<UKnightMenuVideoBackgroundWidget> VideoBackgroundWidget;
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> BuildVersionText;
 
 	EKnightTitleIntroPhase IntroPhase = EKnightTitleIntroPhase::Menu;
 	float IntroPhaseTime = 0.f;
