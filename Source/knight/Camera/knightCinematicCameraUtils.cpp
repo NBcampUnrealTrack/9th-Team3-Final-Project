@@ -6,6 +6,7 @@
 #include "Environment/knightWaterRippleSubsystem.h"
 #include "Interfaces/Interface_PostProcessVolume.h"
 #include "Monster/knightMonsterCharacterBase.h"
+#include "Settings/knightGameUserSettings.h"
 
 namespace knightCinematicCamera
 {
@@ -144,8 +145,10 @@ namespace knightCinematicCamera
 		FPostProcessSettings& PP = CineCamera->PostProcessSettings;
 		// 맵의 PostProcessVolume에 이미 잡힌 노출·SceneColorTint·ColorContrast·ColorGamma는 건드리지 않고,
 		// 컷신 전용 시네 아웃포커싱(DOF)·은은한 스크린 블러·비네트·색수차만 덧입혀 영화적 룩을 만든다.
+		const UknightGameUserSettings* const Graphics = UknightGameUserSettings::Get();
+		const bool bAllowMotionBlur = !Graphics || Graphics->IsMotionBlurEnabled();
 		PP.bOverride_MotionBlurAmount = true;
-		PP.MotionBlurAmount = 0.08f;
+		PP.MotionBlurAmount = bAllowMotionBlur ? 0.08f : 0.f;
 		PP.bOverride_DepthOfFieldFstop = true;
 		PP.DepthOfFieldFstop = CineCamera->CurrentAperture;
 		if (ScreenBlurRadius > 0.f)
