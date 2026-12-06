@@ -50,6 +50,15 @@ void UKnightMenuVideoBackgroundWidget::NativeOnInitialized()
 	VideoSlot->SetVerticalAlignment(VAlign_Top);
 	VideoSlot->SetPadding(FMargin(0.f));
 
+	// 영상 왼쪽 빈 칸은 영상 왼쪽 끝과 같은 검정으로 덮는다(오른쪽 여백 = 영상 폭). 폭은 RefreshVideoDimensions가 맞춘다.
+	VideoSideFill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("VideoSideFill"));
+	VideoSideFill->SetBrush(FSlateColorBrush(FLinearColor::White));
+	VideoSideFill->SetBrushColor(FLinearColor::Black);
+	UOverlaySlot* const SideSlot = Root->AddChildToOverlay(VideoSideFill);
+	SideSlot->SetHorizontalAlignment(HAlign_Fill);
+	SideSlot->SetVerticalAlignment(VAlign_Fill);
+	SideSlot->SetPadding(FMargin(0.f, 0.f, 1920.f, 0.f));
+
 	DimBorder = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("VideoDim"));
 	Root->AddChildToOverlay(DimBorder);
 	for (UWidget* Child : {static_cast<UWidget*>(BackgroundBorder), static_cast<UWidget*>(FallbackScaleBox), static_cast<UWidget*>(VideoScaleBox), static_cast<UWidget*>(DimBorder)})
@@ -57,6 +66,7 @@ void UKnightMenuVideoBackgroundWidget::NativeOnInitialized()
 		Child->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
 	VideoScaleBox->SetVisibility(ESlateVisibility::Collapsed);
+	VideoSideFill->SetVisibility(ESlateVisibility::Collapsed);
 	FallbackScaleBox->SetVisibility(ESlateVisibility::Collapsed);
 }
 
@@ -128,6 +138,7 @@ void UKnightMenuVideoBackgroundWidget::Stop()
 	}
 	if (MediaTexture) MediaTexture->SetMediaPlayer(nullptr);
 	if (VideoScaleBox) VideoScaleBox->SetVisibility(ESlateVisibility::Collapsed);
+	if (VideoSideFill) VideoSideFill->SetVisibility(ESlateVisibility::Collapsed);
 }
 
 void UKnightMenuVideoBackgroundWidget::HandleMediaOpened(FString OpenedUrl)
@@ -170,12 +181,20 @@ void UKnightMenuVideoBackgroundWidget::RefreshVideoDimensions()
 	const int32 Track = Player->GetSelectedTrack(EMediaPlayerTrack::Video);
 	if (Track < 0) return;
 	const FIntPoint Size = Player->GetVideoTrackDimensions(Track, Player->GetTrackFormat(EMediaPlayerTrack::Video, Track));
-	if (Size.X > 0 && Size.Y > 0) VideoImage->SetDesiredSizeOverride(FVector2D(Size));
+	if (Size.X > 0 && Size.Y > 0)
+	{
+		VideoImage->SetDesiredSizeOverride(FVector2D(Size));
+		if (UOverlaySlot* const SideSlot = VideoSideFill ? Cast<UOverlaySlot>(VideoSideFill->Slot) : nullptr)
+		{
+			SideSlot->SetPadding(FMargin(0.f, 0.f, Size.X, 0.f));
+		}
+	}
 }
 
 void UKnightMenuVideoBackgroundWidget::ShowFallback()
 {
 	if (VideoScaleBox) VideoScaleBox->SetVisibility(ESlateVisibility::Collapsed);
+	if (VideoSideFill) VideoSideFill->SetVisibility(ESlateVisibility::Collapsed);
 	if (FallbackScaleBox) FallbackScaleBox->SetVisibility(Fallback ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 }
@@ -184,6 +203,7 @@ void UKnightMenuVideoBackgroundWidget::ShowVideo()
 {
 	if (FallbackScaleBox) FallbackScaleBox->SetVisibility(ESlateVisibility::Collapsed);
 	if (VideoScaleBox) VideoScaleBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (VideoSideFill) VideoSideFill->SetVisibility(ESlateVisibility::HitTestInvisible);
 	SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
