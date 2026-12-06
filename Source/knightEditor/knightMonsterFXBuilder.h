@@ -372,6 +372,14 @@ public:
 		UMaterialInterface* EmberMaterial, FVector BodyExtent = FVector(60.f, 60.f, 120.f), float FlameScale = 1.f);
 
 	/**
+	 * 불붙은 몸이 굴러 지나간 바닥에 한 번 남기는 자국: 반지름 Radius(cm) 안의 그을음 데칼 한 장과 낮게 깔리는 작은 불꽃·불씨·연기(일회성).
+	 * 바닥에 스케일 1로 놓는다. 공격 범위로 읽히지 않게 데칼은 Radius 안에만 둔다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildScorchMarkSystem(const FString& PackagePath, UMaterialInterface* FireMaterial, UMaterialInterface* SmokeMaterial,
+		UMaterialInterface* EmberMaterial, UMaterialInterface* ScorchMaterial, float Radius = 220.f);
+
+	/**
 	 * 흑관 분노 가루 오라 한 토막: 반지름 Radius(cm) 안 바닥에 낮게 깔리는 가루(몸 가까이는 짙고 바깥은 듬성듬성), 몸 둘레(BodyExtent, 반 크기)에서
 	 * 흘러내리는 가루, 떠다니며 반짝이는 가루 알갱이를 Interval(초) 동안 생성하고, 바닥에 내려앉았다가 DecalLifeTime(초)쯤 뒤 사라지는
 	 * 얼룩(데칼) DecalCount개를 놓는다. 오라 중심 바닥에 Interval마다 스케일 1로 스폰해 이어 놓는 일회성이다(붙이지 않는다).
