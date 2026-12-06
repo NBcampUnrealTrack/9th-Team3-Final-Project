@@ -35,6 +35,17 @@ public:
 	 */
 	bool FindCoveringCrystals(const FVector& From, const FVector& To, TArray<AknightMonsterCrystal*>& OutCrystals) const;
 
+	/** 브레스 불길 굵기의 절반. 불길이 멈춰 보이는 자리와 피해가 막히는 자리가 같도록 두 판정이 같은 값을 쓴다. */
+	static constexpr float FlameHeightMargin = 300.f;
+
+	/**
+	 * From에서 Direction(단위 벡터)으로 MaxDistance까지 뻗은 선이 처음 닿는 엄폐 결정을 찾는다. 브레스 불길을 결정 앞에서 멈출 때 쓴다.
+	 * 기준은 FindCoveringCrystals와 같다(위에서 본 선과 엄폐 반경). 다만 닿는 지점에서 선이 결정 꼭대기보다 HeightMargin 넘게 높으면
+	 * 넘어간 것으로 본다(HeightMargin은 불길 굵기의 절반: 중심선이 꼭대기 위로 지나가도 불길 아래쪽은 결정에 닿는다).
+	 * OutDistance는 From에서 닿는 지점까지 거리, OutNormal은 닿은 면이 바라보는 수평 방향. 없으면 nullptr.
+	 */
+	AknightMonsterCrystal* FindFirstCrystalAlong(const FVector& From, const FVector& Direction, float MaxDistance, float HeightMargin, float& OutDistance, FVector& OutNormal) const;
+
 	/** 결정 안내를 종류별로 한 판에 한 번만 보낸다. */
 	void ShowHintOnce(EknightCrystalHint Hint, const FText& Line, const TSoftObjectPtr<USoundBase>& Voice);
 
