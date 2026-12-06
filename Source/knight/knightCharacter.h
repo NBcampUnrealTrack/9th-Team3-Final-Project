@@ -45,8 +45,6 @@ struct FGameplayEffectSpec;
 struct FGameplayEventData;
 struct FInputActionValue;
 
-DECLARE_LOG_CATEGORY_EXTERN(LogTemplateCharacter, Log, All);
-
 class AknightCharacter;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FknightCharacterDeathEvent, AknightCharacter*, DeadCharacter);
