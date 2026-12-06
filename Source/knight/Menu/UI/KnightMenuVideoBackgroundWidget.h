@@ -55,6 +55,12 @@ private:
 	TObjectPtr<UBorder> DimBorder;
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> BackgroundBorder;
+	/**
+	 * 영상이 보일 때 영상 왼쪽 빈 칸(21:9·32:9처럼 화면이 영상보다 넓을 때만 생김)을 영상 왼쪽 끝과 같은 검정으로 덮는다 (#763).
+	 * 남색 배경과 검정 영상 사이에 생기던 세로 경계선을 없앤다. 16:9 이하에서는 폭이 0이라 보이지 않는다.
+	 */
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> VideoSideFill;
 	UPROPERTY(Transient)
 	TObjectPtr<UMediaPlayer> Player;
 	UPROPERTY(Transient)
