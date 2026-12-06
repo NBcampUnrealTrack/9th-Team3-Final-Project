@@ -18,6 +18,8 @@
 #include "KnightButtonFillExtension.h"
 #include "KnightMenuVideoBackgroundWidget.h"
 #include "LoadingScreenManager.h"
+#include "Misc/App.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
 #include "Materials/MaterialInterface.h"
 #include "Progression/knightSaveGame.h"
@@ -68,6 +70,7 @@ void UKnightTitleMenuWidget::NativeOnInitialized()
 	}
 	if (Button_Settings) Button_Settings->OnClicked().AddUObject(this, &ThisClass::HandleSettingsClicked);
 	if (Button_Quit) Button_Quit->OnClicked().AddUObject(this, &ThisClass::HandleQuitClicked);
+	EnsureBuildVersionLabel();
 }
 
 void UKnightTitleMenuWidget::NativeConstruct()
@@ -210,6 +213,7 @@ void UKnightTitleMenuWidget::EnterIntroPhase(EKnightTitleIntroPhase NewPhase)
 	// Both start hidden; TickIntro shows the one whose turn it is.
 	if (Img_StudioLogo) Img_StudioLogo->SetRenderOpacity(0.f);
 	if (Img_EngineLogo) Img_EngineLogo->SetRenderOpacity(0.f);
+	if (BuildVersionText) BuildVersionText->SetVisibility(bLogos ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	if (Txt_PressKey)
 	{
 		Txt_PressKey->SetVisibility(IsMenuShown() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
@@ -421,6 +425,38 @@ void UKnightTitleMenuWidget::EnsureVideoBackground()
 		: LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Knight/UI/Menu/M_UI_MenuVideo.M_UI_MenuVideo"));
 	VideoBackgroundWidget->Configure(bUseVideoBackground, BackgroundMediaSource, bLoopBackgroundVideo,
 		FallbackBackgroundImage, BackgroundDimOpacity, Material);
+}
+
+void UKnightTitleMenuWidget::EnsureBuildVersionLabel()
+{
+	UCanvasPanel* const Root = WidgetTree ? Cast<UCanvasPanel>(WidgetTree->RootWidget) : nullptr;
+	if (BuildVersionText || !bShowBuildVersion || !Root) return;
+	// EngineSettings 모듈을 끌어오지 않으려고 설정 파일에서 바로 읽는다. 패키징 빌드에도 Game.ini가 들어간다.
+	FString Version;
+	if (!GConfig || !GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectVersion"), Version, GGameIni)
+		|| Version.IsEmpty())
+	{
+		return;
+	}
+	FString Label = TEXT("v") + Version;
+#if !UE_BUILD_SHIPPING
+	Label += FString::Printf(TEXT(" (%s)"), LexToString(FApp::GetBuildConfiguration()));
+#endif
+	BuildVersionText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Txt_BuildVersion"));
+	BuildVersionText->SetText(FText::AsCultureInvariant(Label));
+	FSlateFontInfo Font = BuildVersionText->GetFont();
+	if (const UTextBlock* const PressKey = Cast<UTextBlock>(Txt_PressKey)) Font = PressKey->GetFont();
+	Font.Size = BuildVersionFontSize;
+	BuildVersionText->SetFont(Font);
+	BuildVersionText->SetColorAndOpacity(FSlateColor(BuildVersionColor));
+	BuildVersionText->SetJustification(ETextJustify::Right);
+	BuildVersionText->SetVisibility(ESlateVisibility::HitTestInvisible);
+	UCanvasPanelSlot* const VersionSlot = Root->AddChildToCanvas(BuildVersionText);
+	VersionSlot->SetAnchors(FAnchors(1.f, 1.f));
+	VersionSlot->SetAlignment(FVector2D(1.f, 1.f));
+	VersionSlot->SetPosition(FVector2D(-24.f, -16.f));
+	VersionSlot->SetAutoSize(true);
+	VersionSlot->SetZOrder(100); // 영상 배경·메뉴 패널 위. 설정 화면은 뷰포트에 따로 올라가 이 위를 덮는다.
 }
 
 void UKnightTitleMenuWidget::UpdateVideoBackground()
