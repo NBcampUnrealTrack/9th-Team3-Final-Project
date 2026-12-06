@@ -465,6 +465,9 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		: 0.f;
 	const double DownSinkCS = static_cast<double>(ActiveDownPelvisSink * DownAlpha) * WorldToComponent;
 	const float EffectiveGroundSnapAlpha = GroundSnapAlpha * (1.f - DownAlpha);
+	// 누워 있는 동안은 지면 높이 차도 쓰지 않는다. 발이 공중에 들린 채 지난 프레임 발 위치로 땅을 찾으면, 골반을 옮길 때마다 발 밑 땅이
+	// 바뀌어 다시 골반을 옮긴다(언덕에서 몸이 땅속을 들락날락함, 평지에서는 높이 차가 0이라 드러나지 않음).
+	const double FloorOffsetScale = 1.0 - DownAlpha;
 
 	TArray<FLegPose, TInlineAllocator<4>> Poses;
 	for (FknightLegPlacementLeg& Leg : Legs)
@@ -499,7 +502,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 			GroundSnap = Clearance * (1.0 - FMath::SmoothStep(SnapRange, SnapRange * 2.0, FMath::Abs(Clearance))) * EffectiveGroundSnapAlpha;
 		}
 		Poses.Add({ Root, Joint, Foot, Output.Pose.GetComponentSpaceTransform(Root), Output.Pose.GetComponentSpaceTransform(Joint),
-			FootCS, Leg.Offset * WorldToComponent, FootCS.GetLocation().Z, GroundSnap, &Leg });
+			FootCS, Leg.Offset * WorldToComponent * FloorOffsetScale, FootCS.GetLocation().Z, GroundSnap, &Leg });
 	}
 	if (Poses.IsEmpty())
 	{
@@ -686,7 +689,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 	{
 		FLegPose& Pose = Poses[PoseIndex];
 		// 목표 = 애니메이션 높이 + 지면 높이 차. 골반이 옮긴 발 높이에는 이미 지면 평면 몫이 들어 있어 기준으로 쓰면 두 번 더해진다.
-		const double FloorOffset = bUseSampledFootprint ? Pose.Leg->SoleGroundOffset * WorldToComponent : Pose.Offset;
+		const double FloorOffset = bUseSampledFootprint ? Pose.Leg->SoleGroundOffset * WorldToComponent * FloorOffsetScale : Pose.Offset;
 		const double DesiredFootZ = Pose.AnimFootZ - Pose.GroundSnap + FloorOffset - DownSinkCS;
 		FTransform RootCS = Pose.RootCS;
 		FTransform JointCS = Pose.JointCS;
