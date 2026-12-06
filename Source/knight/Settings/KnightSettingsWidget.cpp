@@ -344,6 +344,9 @@ FString UKnightSettingsWidget::GetValue(FName Id, bool bSaved) const
 	if (!P) return FString();
 	if (Id == TEXT("MouseSensitivity")) return Number(P->MouseSensitivity * 100.f);
 	if (Id == TEXT("MouseAcceleration")) return OnOff(P->bMouseAcceleration);
+	if (Id == TEXT("GamepadSensitivity")) return Number(P->GamepadSensitivity * 100.f);
+	if (Id == TEXT("InvertLookY")) return OnOff(P->bInvertLookY);
+	if (Id == TEXT("CameraShake")) return Number(P->CameraShakeScale * 100.f);
 	if (Id == TEXT("Master")) return Number(P->MasterVolume * 100.f);
 	if (Id == TEXT("Music")) return Number(P->MusicVolume * 100.f);
 	if (Id == TEXT("SFX")) return Number(P->SFXVolume * 100.f);
@@ -449,6 +452,12 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		Mouse.Items.Add(Slider(TEXT("MouseSensitivity"), LOCTEXT("Sensitivity", "마우스 감도"), LOCTEXT("SensitivityDesc", "시점이 도는 속도입니다. 100이 기본값입니다."), 10.f, 500.f));
 		Mouse.Items.Add(Toggle(TEXT("MouseAcceleration"), LOCTEXT("Acceleration", "마우스 가속"), LOCTEXT("AccelerationDesc", "마우스를 빠르게 움직일수록 시점이 더 많이 돕니다.")));
 
+		// 저장 값과 적용 코드(knightCharacter 시점 입력, knightPlayerCameraManager 흔들림)는 이미 있고 화면 행만 없던 항목 (#763).
+		FKnightSettingSection& Camera = AddSection(LOCTEXT("SectionCAMERA", "카메라"));
+		Camera.Items.Add(Slider(TEXT("GamepadSensitivity"), LOCTEXT("PadSensitivity", "패드 감도"), LOCTEXT("PadSensitivityDesc", "패드 오른쪽 스틱으로 시점이 도는 속도입니다. 100이 기본값입니다."), 10.f, 500.f));
+		Camera.Items.Add(Toggle(TEXT("InvertLookY"), LOCTEXT("InvertLookY", "상하 반전"), LOCTEXT("InvertLookYDesc", "시점을 위아래로 움직이는 방향을 뒤집습니다. 마우스와 패드에 모두 적용됩니다.")));
+		Camera.Items.Add(Slider(TEXT("CameraShake"), LOCTEXT("CameraShake", "화면 흔들림"), LOCTEXT("CameraShakeDesc", "타격·피격·보스 공격의 화면 흔들림 세기입니다. 0이면 흔들리지 않습니다."), 0.f, 100.f));
+
 		FKnightSettingSection& Keys = AddSection(LOCTEXT("SectionKEYBINDINGS", "키 설정"));
 		Keys.bShowBindingColumns = true;
 		TArray<FName> Names;
@@ -535,7 +544,7 @@ int32 UKnightSettingsWidget::GetDirtyCount() const
 	static const FName Ids[] = {
 		TEXT("WindowMode"), TEXT("Display"), TEXT("Resolution"), TEXT("FPS"), TEXT("VSync"), TEXT("DLSS"), TEXT("AA"), TEXT("Shadows"), TEXT("Textures"),
 		TEXT("Effects"), TEXT("PostProcess"), TEXT("ViewDistance"), TEXT("RenderScale"), TEXT("MotionBlur"), TEXT("MouseSensitivity"),
-		TEXT("MouseAcceleration"), TEXT("Master"), TEXT("Music"), TEXT("SFX"), TEXT("Voice"), TEXT("Subtitles"), TEXT("CombatGuideTextSize"),
+		TEXT("MouseAcceleration"), TEXT("GamepadSensitivity"), TEXT("InvertLookY"), TEXT("CameraShake"), TEXT("Master"), TEXT("Music"), TEXT("SFX"), TEXT("Voice"), TEXT("Subtitles"), TEXT("CombatGuideTextSize"),
 		TEXT("FOV"), TEXT("Gamma"), TEXT("Brightness"), TEXT("Language"), TEXT("Dubbing") };
 	int32 Count = 0;
 	for (const FName Id : Ids)
@@ -555,6 +564,7 @@ bool UKnightSettingsWidget::IsPersonalDirty() const
 	const UknightSharedSettings& A = *SavedPersonal;
 	const UknightSharedSettings& B = *DraftPersonal;
 	return A.MouseSensitivity != B.MouseSensitivity || A.bMouseAcceleration != B.bMouseAcceleration
+		|| A.GamepadSensitivity != B.GamepadSensitivity || A.bInvertLookY != B.bInvertLookY || A.CameraShakeScale != B.CameraShakeScale
 		|| A.FieldOfViewOffset != B.FieldOfViewOffset || A.Brightness != B.Brightness || A.Gamma != B.Gamma
 		|| A.CombatGuideTextSize != B.CombatGuideTextSize || A.bSubtitlesEnabled != B.bSubtitlesEnabled || A.MasterVolume != B.MasterVolume
 		|| A.MusicVolume != B.MusicVolume || A.SFXVolume != B.SFXVolume || A.VoiceVolume != B.VoiceVolume
@@ -579,7 +589,9 @@ bool UKnightSettingsWidget::IsCurrentTabDirty() const
 	switch (CurrentTab)
 	{
 	case 1:
-		return IsKeyDirty() || Draft.MouseSensitivity != Saved.MouseSensitivity || Draft.bMouseAcceleration != Saved.bMouseAcceleration;
+		return IsKeyDirty() || Draft.MouseSensitivity != Saved.MouseSensitivity || Draft.bMouseAcceleration != Saved.bMouseAcceleration
+			|| Draft.GamepadSensitivity != Saved.GamepadSensitivity || Draft.bInvertLookY != Saved.bInvertLookY
+			|| Draft.CameraShakeScale != Saved.CameraShakeScale;
 	case 2:
 		return Draft.MasterVolume != Saved.MasterVolume || Draft.MusicVolume != Saved.MusicVolume || Draft.SFXVolume != Saved.SFXVolume
 			|| Draft.CombatGuideTextSize != Saved.CombatGuideTextSize || Draft.VoiceVolume != Saved.VoiceVolume
@@ -700,6 +712,9 @@ void UKnightSettingsWidget::OptionEdited(FName Id, const FString& Value)
 	else if (Id == TEXT("MotionBlur")) DraftGraphics.bMotionBlur = bOn;
 	else if (Id == TEXT("MouseSensitivity")) DraftPersonal->MouseSensitivity = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.1f, 5.f);
 	else if (Id == TEXT("MouseAcceleration")) DraftPersonal->bMouseAcceleration = bOn;
+	else if (Id == TEXT("GamepadSensitivity")) DraftPersonal->GamepadSensitivity = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.1f, 5.f);
+	else if (Id == TEXT("InvertLookY")) DraftPersonal->bInvertLookY = bOn;
+	else if (Id == TEXT("CameraShake")) DraftPersonal->CameraShakeScale = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
 	else if (Id == TEXT("Master")) DraftPersonal->MasterVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
 	else if (Id == TEXT("Music")) DraftPersonal->MusicVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
 	else if (Id == TEXT("SFX")) DraftPersonal->SFXVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
@@ -1011,6 +1026,9 @@ void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
 			DraftSecondaryKeys = SavedSecondaryKeys;
 			DraftPersonal->MouseSensitivity = Source.MouseSensitivity;
 			DraftPersonal->bMouseAcceleration = Source.bMouseAcceleration;
+			DraftPersonal->GamepadSensitivity = Source.GamepadSensitivity;
+			DraftPersonal->bInvertLookY = Source.bInvertLookY;
+			DraftPersonal->CameraShakeScale = Source.CameraShakeScale;
 		}
 		break;
 	case 2:
