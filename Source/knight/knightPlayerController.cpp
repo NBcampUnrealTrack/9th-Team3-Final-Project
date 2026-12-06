@@ -38,6 +38,7 @@
 #include "Combat/knightGroggyFeedbackComponent.h"
 #include "knightCharacter.h"
 #include "Settings/KnightSettingsWidget.h"
+#include "Blueprint/WidgetLayoutLibrary.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 
 namespace
@@ -59,6 +60,8 @@ void AknightPlayerController::BeginPlay()
 		FInputModeGameOnly InputMode;
 		SetInputMode(InputMode);
 		bShowMouseCursor = false;
+		// 뷰포트 크기가 잡힌 다음 프레임에 만든다. 이때는 아직 로딩 화면이 떠 있다.
+		GetWorldTimerManager().SetTimerForNextTick(this, &ThisClass::WarmUpSettings);
 	}
 
 	// only spawn touch controls on local player controllers
@@ -94,6 +97,7 @@ void AknightPlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		SettingsWidget->OnClosed.RemoveDynamic(this, &ThisClass::CloseSettings);
 		SettingsWidget->RemoveFromParent();
 		SettingsWidget = nullptr;
+		SettingsSlateWidget.Reset();
 	}
 	Super::EndPlay(EndPlayReason);
 }
@@ -197,6 +201,20 @@ bool AknightPlayerController::OpenSettingsFromMenu()
 UKnightSettingsWidget* AknightPlayerController::GetOpenSettingsWidget() const
 {
 	return SettingsWidget && SettingsWidget->IsInViewport() ? SettingsWidget.Get() : nullptr;
+}
+
+void AknightPlayerController::WarmUpSettings()
+{
+	if (SettingsWidget || !IsLocalController()) return;
+	SettingsWidget = CreateWidget<UKnightSettingsWidget>(this, UKnightSettingsWidget::GetSharedWidgetClass());
+	if (!SettingsWidget) return;
+	SettingsWidget->OnClosed.AddUniqueDynamic(this, &ThisClass::CloseSettings);
+	// 첫 탭 행까지 만들고 크기 계산을 한 번 돌려 글자 모양(텍스트 셰이핑) 캐시를 채운다. 실제로 열 때 Open이 값을 다시 채운다.
+	const double StartSeconds = FPlatformTime::Seconds();
+	SettingsWidget->Open();
+	SettingsSlateWidget = SettingsWidget->TakeWidget();
+	SettingsSlateWidget->SlatePrepass(UWidgetLayoutLibrary::GetViewportScale(this));
+	UE_LOG(Logknight, Log, TEXT("Settings widget warmed up in %.0f ms."), (FPlatformTime::Seconds() - StartSeconds) * 1000.0);
 }
 
 bool AknightPlayerController::OpenSettings(bool bFromMenu)

@@ -943,6 +943,8 @@ void UKnightMainMenuWidget::WarmUpMenuPages()
 	// 화면은 지금 만들어도 각 페이지가 열릴 때까지 숨겨져 있다(정비 하위 메뉴는 접힘, 출격 패널은 Stage 페이지 안).
 	EnsureMaintenanceWidget();
 	EnsureQuestWidget();
+	// 설정도 처음 누를 때 위젯 클래스를 읽고 만드느라 멈추던 것을 여기서 미리 한다.
+	EnsureSettingsWidget();
 	if (MenuPreloadHandle.IsValid()) return;
 
 	// 정비 제작 목록이 처음 열릴 때 LoadSynchronous로 읽던 파츠·재료 아이콘과 출격 화면의 스테이지 썸네일.

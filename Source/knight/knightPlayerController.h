@@ -87,6 +87,8 @@ protected:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UKnightSettingsWidget> SettingsWidget;
+	/** 미리 만든 설정 창의 Slate 위젯. 붙잡아 두지 않으면 닫힐 때마다 다시 지어져 미리 만든 효과가 사라진다. */
+	TSharedPtr<SWidget> SettingsSlateWidget;
 
 	bool bSettingsPausedGame = false;
 	bool bCursorBeforeSettings = false;
@@ -127,6 +129,9 @@ protected:
 	void ToggleSettings();
 	bool OpenSettings(bool bFromMenu);
 	UFUNCTION() void CloseSettings();
+
+	/** 설정 창을 처음 열 때 위젯 생성·글자 모양 계산으로 멈추지 않게, 로딩 화면이 떠 있는 동안 미리 만들어 둔다(화면에는 붙이지 않음). */
+	void WarmUpSettings();
 
 private:
 	bool HandleKeyboardAttack(const FInputKeyEventArgs& Params);

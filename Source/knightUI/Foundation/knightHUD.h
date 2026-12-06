@@ -88,6 +88,8 @@ private:
 	 */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UClass>> PreloadedScreenClasses;
+	/** 프로젝트 UI 글꼴의 모든 굵기를 로딩 중에 미리 읽어, 처음 그릴 때 화면 글자 전체를 다시 계산하며 멈추는 것을 막는다. */
+	void WarmUpFonts();
 
 	TWeakObjectPtr<UCommonActivatableWidget> HUDLayout;
 	TWeakObjectPtr<UCommonActivatableWidget> PauseMenu;
