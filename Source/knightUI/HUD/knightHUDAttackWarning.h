@@ -73,9 +73,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Style")
 	FLinearColor SubLabelColor = FLinearColor(FColor(0x8F, 0xA3, 0xBF));
 
-	/** 마커 전체 불투명도. 조종석 화면에 비친 표시처럼 뒤가 비친다. */
+	/** 마커 전체 불투명도. 조종석 화면에 비친 표시처럼 뒤가 비친다. 잘 안 보인다는 피드백으로 0.72에서 올렸다 (#1108). */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Screen", meta=(ClampMin=0, ClampMax=1))
-	float BaseOpacity = 0.72f;
+	float BaseOpacity = 0.9f;
 
 	/** 선 옆에 살짝 어긋나 겹치는 색(디스플레이 색 번짐). 알파가 세기다. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Screen")
