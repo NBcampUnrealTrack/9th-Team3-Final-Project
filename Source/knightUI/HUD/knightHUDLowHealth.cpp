@@ -55,9 +55,10 @@ void UknightHUDLowHealth::Refresh()
 	// Same ratio as the HealthWarning voice, so the voice, the red health bar and the edges all start together.
 	const float Threshold = GetDefault<UknightUISettings>()->HealthWarningRatio;
 	const float Percent = VM ? VM->GetHealthPercent() : 1.f;
-	bLow = VM && VM->GetMaxHealth() > 0.f && Threshold > 0.f && Percent <= Threshold;
 	// Health reads 0 for a moment while the Knight spawns (and stays 0 when dead): no alarm then.
-	const bool bWantSound = bLow && Percent > 0.f && !IsDesignTime();
+	// 죽은 뒤에도 테두리가 남으면 패배 창·결과 창 블러 아래로 붉게 비치므로(#1138), 소리와 함께 테두리도 FadeOutTime 동안 꺼진다.
+	bLow = VM && VM->GetMaxHealth() > 0.f && Threshold > 0.f && Percent > 0.f && Percent <= Threshold;
+	const bool bWantSound = bLow && !IsDesignTime();
 	if (bWantSound && !bSoundOn)
 	{
 		bSoundOn = true;
