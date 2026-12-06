@@ -1,6 +1,7 @@
 #include "Progression/knightSaveSubsystem.h"
 
 #include "Kismet/GameplayStatics.h"
+#include "Async/Async.h"
 #include "Engine/World.h"
 #include "GameFlow/KnightGameFlowSubsystem.h"
 #include "Menu/UI/KnightOperationMapStateSubsystem.h"
@@ -26,6 +27,7 @@ void UknightSaveSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 void UknightSaveSubsystem::Deinitialize()
 {
+	FlushSavesForShutdown();
 	FTSTicker::GetCoreTicker().RemoveTicker(PlayTimeTickerHandle);
 	if (SaveRetryTickerHandle.IsValid()) FTSTicker::GetCoreTicker().RemoveTicker(SaveRetryTickerHandle);
 	Super::Deinitialize();
@@ -82,6 +84,10 @@ void UknightSaveSubsystem::FinishSlotDeletion()
 	else
 #endif
 	bSuccess = UGameplayStatics::DeleteGameInSlot(Name, UserIndex);
+	if (bSuccess && UGameplayStatics::DoesSaveGameExist(MakeBackupSlotName(Name), UserIndex))
+	{
+		UGameplayStatics::DeleteGameInSlot(MakeBackupSlotName(Name), UserIndex);
+	}
 	if (bSuccess)
 	{
 		if (auto* Context = GetGameInstance()->GetSubsystem<UKnightOperationMapStateSubsystem>())
@@ -132,7 +138,8 @@ bool UknightSaveSubsystem::GetFixedSlotInfo(int32 SlotNumber, bool& bExists, boo
 		bReadable = true;
 		return true;
 	}
-	if (UknightSaveGame* const Loaded = ReadExistingSlot(Name))
+	bool bFromBackup = false;
+	if (UknightSaveGame* const Loaded = ReadSlotOrBackup(Name, bFromBackup))
 	{
 		bReadable = true;
 		PlayTimeSeconds = Loaded->TotalPlayTime;
@@ -189,21 +196,37 @@ UknightSaveGame* UknightSaveSubsystem::ReadExistingSlot(const FString& Slot) con
 	return Loaded && MigrateSave(*Loaded) ? Loaded : nullptr;
 }
 
+UknightSaveGame* UknightSaveSubsystem::ReadSlotOrBackup(const FString& Slot, bool& bOutFromBackup) const
+{
+	bOutFromBackup = false;
+	if (UknightSaveGame* const Loaded = ReadExistingSlot(Slot)) return Loaded;
+	const FString Backup = MakeBackupSlotName(Slot);
+	UknightSaveGame* const FromBackup = UGameplayStatics::DoesSaveGameExist(Backup, UserIndex) ? ReadExistingSlot(Backup) : nullptr;
+	bOutFromBackup = FromBackup != nullptr;
+	return FromBackup;
+}
+
 bool UknightSaveSubsystem::LoadSlot(const FString& Slot)
 {
 	PersistedCompletedQuestIds.Reset();
 	UknightSaveGame* Loaded = nullptr;
 	if (UGameplayStatics::DoesSaveGameExist(Slot, UserIndex))
 	{
-		Loaded = ReadExistingSlot(Slot);
+		bool bFromBackup = false;
+		Loaded = ReadSlotOrBackup(Slot, bFromBackup);
 		if (!Loaded)
 		{
 			UE_LOG(Logknight, Error, TEXT("Save slot %s exists but is unreadable or invalid; writes are blocked."), *Slot);
 			bLoadFailed = true;
+			bActiveFileVerified = false;
 			SaveGame = nullptr;
 			return false;
 		}
+		// 백업에서 살렸으면 본 파일은 아직 깨진 채라 다음 저장 때 백업으로 옮기지 않는다(정상 백업을 덮지 않게).
+		if (bFromBackup) UE_LOG(Logknight, Warning, TEXT("Save slot %s was unreadable; restored from backup %s."), *Slot, *MakeBackupSlotName(Slot));
+		bActiveFileVerified = !bFromBackup;
 	}
+	else bActiveFileVerified = false;
 	if (!Loaded)
 	{
 		Loaded = Cast<UknightSaveGame>(UGameplayStatics::CreateSaveGameObject(UknightSaveGame::StaticClass()));
@@ -481,8 +504,60 @@ void UknightSaveSubsystem::LaunchSaveAttempt()
 		return;
 	}
 	#endif
-	UGameplayStatics::AsyncSaveGameToSlot(SaveSnapshot, InFlightSlotName, UserIndex,
-		FAsyncSaveGameToSlotDelegate::CreateUObject(this, &ThisClass::HandleAsyncSaveFinished));
+	// AsyncSaveGameToSlot과 같은 순서(게임 스레드 직렬화 → 백그라운드 쓰기 → 게임 스레드 완료)지만,
+	// 쓰기 직전에 정상 본 파일을 백업으로 옮기고, 종료 때 기다릴 수 있게 작업 핸들을 쥔다 (#764).
+	TArray<uint8> Bytes;
+	if (!UGameplayStatics::SaveGameToMemory(SaveSnapshot, Bytes))
+	{
+		HandleAsyncSaveFinished(InFlightSlotName, UserIndex, false);
+		return;
+	}
+	// 재시도는 첫 시도가 본 파일을 반쯤 썼을 수 있어 옮기지 않는다.
+	const bool bRotate = bActiveFileVerified && InFlightSlotName == ActiveSlotName && SaveRetryCount == 0;
+	const FString Slot = InFlightSlotName;
+	TWeakObjectPtr<ThisClass> WeakThis(this);
+	SaveWriteTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [WeakThis, Slot, bRotate, Bytes = MoveTemp(Bytes)]()
+	{
+		const bool bSuccess = WriteSlotBytes(Slot, Bytes, bRotate);
+		AsyncTask(ENamedThreads::GameThread, [WeakThis, Slot, bSuccess]()
+		{
+			if (ThisClass* const Self = WeakThis.Get()) Self->HandleAsyncSaveFinished(Slot, UserIndex, bSuccess);
+		});
+	});
+}
+
+bool UknightSaveSubsystem::WriteSlotBytes(const FString& Slot, const TArray<uint8>& Bytes, bool bRotate)
+{
+	if (bRotate)
+	{
+		TArray<uint8> Previous;
+		if (UGameplayStatics::LoadDataFromSlot(Previous, Slot, UserIndex) && !Previous.IsEmpty()
+			&& !UGameplayStatics::SaveDataToSlot(Previous, MakeBackupSlotName(Slot), UserIndex))
+		{
+			UE_LOG(Logknight, Warning, TEXT("Could not refresh save backup %s; saving %s anyway."), *MakeBackupSlotName(Slot), *Slot);
+		}
+	}
+	return UGameplayStatics::SaveDataToSlot(Bytes, Slot, UserIndex);
+}
+
+void UknightSaveSubsystem::FlushSavesForShutdown()
+{
+	// 종료(QuitGame 포함) 때 백그라운드 쓰기가 끝나기 전에 프로세스가 내려가지 않게 잠시 기다린다.
+	if (SaveWriteTask.IsValid() && !SaveWriteTask.Wait(FTimespan::FromSeconds(3.0)))
+	{
+		UE_LOG(Logknight, Error, TEXT("Save write to %s did not finish before shutdown."), *InFlightSlotName);
+		return;
+	}
+	// 튜토리얼 결과는 스냅샷에만 있으니 라이브 상태로 덮지 않는다.
+	if (!SaveGame || bLoadFailed || ActiveSlotName.IsEmpty() || IsSlotDeletionPending()
+		|| PendingTutorialOutcome != EKnightTutorialProgress::Incomplete) return;
+	// 완료 알림은 게임 스레드로 가는 중이라 여기서는 받지 못한다. 쓰는 중이었거나, 뒤에 걸린 저장·실패 복구가 있으면
+	// 최신 라이브 상태(스냅샷보다 같거나 새 것)를 한 번 더 동기로 쓴다.
+	if (!bSaveInFlight && !bSavePending && !bSaveRecoveryPending) return;
+	TArray<uint8> Bytes;
+	const bool bRotate = bActiveFileVerified && !bSaveInFlight;
+	const bool bSuccess = UGameplayStatics::SaveGameToMemory(SaveGame, Bytes) && WriteSlotBytes(ActiveSlotName, Bytes, bRotate);
+	UE_LOG(Logknight, Log, TEXT("Shutdown save flush slot=%s success=%d"), *ActiveSlotName, bSuccess);
 }
 
 bool UknightSaveSubsystem::RetryFailedSave(float DeltaTime)
@@ -507,6 +582,7 @@ void UknightSaveSubsystem::HandleAsyncSaveFinished(const FString& Slot, int32 Us
 		UE_LOG(Logknight, Error, TEXT("Ignoring stale save completion for slot %s."), *CompletedSlot);
 		return;
 	}
+	if (CompletedSlot == ActiveSlotName) bActiveFileVerified = bSuccess;
 	if (IsSlotDeletionPending() && CompletedSlot == PendingDeleteSlotName)
 	{
 		if (bSuccess && SaveSnapshot) PersistedCompletedQuestIds = SaveSnapshot->CompletedQuestIds;
@@ -579,7 +655,12 @@ void UknightSaveSubsystem::ResetSave()
 		OnSaveFinished.Broadcast(false);
 		return;
 	}
+	if (UGameplayStatics::DoesSaveGameExist(MakeBackupSlotName(ActiveSlotName), UserIndex))
+	{
+		UGameplayStatics::DeleteGameInSlot(MakeBackupSlotName(ActiveSlotName), UserIndex);
+	}
 	bLoadFailed = false;
+	bActiveFileVerified = false;
 	SaveGame = Cast<UknightSaveGame>(UGameplayStatics::CreateSaveGameObject(UknightSaveGame::StaticClass()));
 	PersistedCompletedQuestIds.Reset();
 	if (SaveGame) SaveGame->bHasTutorialProgressData = true;

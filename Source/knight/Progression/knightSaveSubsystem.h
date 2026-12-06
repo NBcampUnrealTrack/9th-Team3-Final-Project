@@ -4,6 +4,7 @@
 #include "Subsystems/GameInstanceSubsystem.h"
 #include "TimerManager.h"
 #include "Containers/Ticker.h"
+#include "Tasks/Task.h"
 #include "Progression/KnightTutorialProgress.h"
 #include "knightSaveSubsystem.generated.h"
 
@@ -117,6 +118,14 @@ private:
 	FName PendingTutorialQuestId;
 	bool LoadSlot(const FString& Slot);
 	UknightSaveGame* ReadExistingSlot(const FString& Slot) const;
+	/** 본 파일을 읽고, 깨졌으면 백업 파일을 읽는다. bOutFromBackup은 백업에서 읽었는지. */
+	UknightSaveGame* ReadSlotOrBackup(const FString& Slot, bool& bOutFromBackup) const;
+	/** 세이브 백업 슬롯 이름(<슬롯>_Backup). 저장 직전의 정상 파일을 담는다 (#764). */
+	static FString MakeBackupSlotName(const FString& Slot) { return Slot + TEXT("_Backup"); }
+	/** 백그라운드에서도 부르는 쓰기: bRotate면 지금 본 파일을 백업으로 옮긴 뒤 새 내용을 쓴다. */
+	static bool WriteSlotBytes(const FString& Slot, const TArray<uint8>& Bytes, bool bRotate);
+	/** 게임 종료 때 진행 중인 쓰기를 기다리고, 아직 디스크에 없는 최신 상태를 동기 저장한다. */
+	void FlushSavesForShutdown();
 	bool MigrateSave(UknightSaveGame& Save) const;
 	static bool MakeSlotName(const FString& SlotId, FString& OutSlotName);
 	static FString FixedSlotId(int32 SlotNumber);
@@ -151,6 +160,10 @@ private:
 	FTSTicker::FDelegateHandle PlayTimeTickerHandle;
 
 	bool bSaveInFlight = false;
+	/** 활성 슬롯의 디스크 파일이 정상으로 확인됐는지(불러오기 성공 또는 저장 성공). 깨진 파일은 백업으로 옮기지 않는다. */
+	bool bActiveFileVerified = false;
+	/** 진행 중인 백그라운드 쓰기. 종료 때 끝나기를 기다린다. */
+	UE::Tasks::FTask SaveWriteTask;
 	/** Keep an unsaved settlement in memory until a retry succeeds; never switch or reset this slot. */
 	bool bSaveRecoveryPending = false;
 	bool bSavePending = false;
