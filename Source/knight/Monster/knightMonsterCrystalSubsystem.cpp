@@ -48,6 +48,60 @@ bool UknightMonsterCrystalSubsystem::FindCoveringCrystals(const FVector& From, c
 	return OutCrystals.Num() > 0;
 }
 
+AknightMonsterCrystal* UknightMonsterCrystalSubsystem::FindFirstCrystalAlong(const FVector& From, const FVector& Direction, float MaxDistance,
+	float HeightMargin, float& OutDistance, FVector& OutNormal) const
+{
+	const FVector2D Start(From);
+	const FVector2D Flat(Direction);
+	// 수평 성분이 거의 없으면(바로 위나 아래로 뿜으면) 위에서 본 선이 점이 되어 가릴 결정을 정할 수 없다.
+	const double FlatLength = Flat.Size();
+	if (FlatLength < 0.05)
+	{
+		return nullptr;
+	}
+	const FVector2D Axis = Flat / FlatLength;
+	AknightMonsterCrystal* Nearest = nullptr;
+	double NearestDistance = MaxDistance;
+	for (const TWeakObjectPtr<AknightMonsterCrystal>& Entry : Crystals)
+	{
+		AknightMonsterCrystal* const Crystal = Entry.Get();
+		if (!Crystal || !Crystal->IsCover())
+		{
+			continue;
+		}
+		const FVector2D Center(Crystal->GetActorLocation());
+		const FVector2D ToCenter = Center - Start;
+		const double Along = FVector2D::DotProduct(ToCenter, Axis);
+		const double SideSquared = ToCenter.SizeSquared() - FMath::Square(Along);
+		const double RadiusSquared = FMath::Square(Crystal->GetCoverRadius());
+		if (Along <= 0.0 || SideSquared > RadiusSquared)
+		{
+			continue;
+		}
+		// 선이 엄폐 원에 들어서는 지점까지의 수평 거리를 실제(기울어진) 선 위의 거리로 바꾼다.
+		const double Distance = (Along - FMath::Sqrt(RadiusSquared - SideSquared)) / FlatLength;
+		if (Distance <= 0.0 || Distance >= NearestDistance)
+		{
+			continue;
+		}
+		const FVector Contact = From + Direction * Distance;
+		FVector Origin, Extent;
+		Crystal->GetActorBounds(true, Origin, Extent);
+		if (Contact.Z > Origin.Z + Extent.Z + HeightMargin)
+		{
+			continue;
+		}
+		Nearest = Crystal;
+		NearestDistance = Distance;
+		OutNormal = FVector((FVector2D(Contact) - Center).GetSafeNormal(), 0.0);
+	}
+	if (Nearest)
+	{
+		OutDistance = float(NearestDistance);
+	}
+	return Nearest;
+}
+
 void UknightMonsterCrystalSubsystem::ShowHintOnce(EknightCrystalHint Hint, const FText& Line, const TSoftObjectPtr<USoundBase>& Voice)
 {
 	if (Line.IsEmpty())

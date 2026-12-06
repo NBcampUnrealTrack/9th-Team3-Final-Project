@@ -53,9 +53,55 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Breath Spray")
 	bool bSustain = false;
 
+	/**
+	 * bSustain일 때 불길이 닿는 거리. 이 안에 엄폐 결정이 있으면 불이 결정 앞에서 멈추고 퍼진다(이펙트의 막힘 기능, 피해가 결정에 막히는
+	 * 것과 같은 기준). 0이면 멈추지 않는다. 이펙트에 막힘 파라미터(isBlock, BlockDistance, BlockNormal)가 있어야 한다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Breath Spray", meta=(EditCondition="bSustain", ClampMin=0, Units="cm"))
+	float BlockRange = 3800.f;
+
+	/**
+	 * 켜면 엄폐 결정에 닿은 불이 멈추지 않고 결정 양옆으로 갈라져 흐른다. 이펙트에 흐름 파라미터(FlowOn, FlowBase, FlowRadius, FlowHeight,
+	 * FlowDir, FlowSpread, FlowThin, FlowSkim)가 있어야 하고, 없으면 위의 막힘 방식으로 돈다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Breath Spray", meta=(EditCondition="bSustain"))
+	bool bFlowAroundCover = true;
+
+	/** 불이 돌아가는 원의 반경에 더하는 여유(결정의 엄폐 반경 기준). 클수록 결정 뒤의 빈 통로가 넓다. */
+	UPROPERTY(EditAnywhere, Category="Breath Spray", meta=(EditCondition="bSustain && bFlowAroundCover", ClampMin=0, Units="cm"))
+	float FlowMargin = 150.f;
+
+	/** 결정을 지난 불이 바깥으로 벌어지는 정도. 0이면 결정 뒤에서 두 줄기가 다시 붙는다. */
+	UPROPERTY(EditAnywhere, Category="Breath Spray", meta=(EditCondition="bSustain && bFlowAroundCover", ClampMin=0, ClampMax=2))
+	float FlowSpread = 0.8f;
+
+	/** 결정을 지나 갈라진 불줄기의 굵기 배율. 1이면 결정 앞과 같은 굵기. */
+	UPROPERTY(EditAnywhere, Category="Breath Spray", meta=(EditCondition="bSustain && bFlowAroundCover", ClampMin=0.1, ClampMax=1))
+	float FlowThin = 0.5f;
+
+	/**
+	 * 켜면 결정을 돌아 나온 불이 땅속으로 파고들지 않고 땅을 타고 흐른다. 위에서 내리꽂는 브레스는 결정 바로 뒤에서 땅에 닿아
+	 * 갈라진 불줄기가 보이지 않기 때문이다. 결정에 막히지 않은 불에는 적용하지 않는다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Breath Spray", meta=(EditCondition="bSustain && bFlowAroundCover"))
+	bool bFlowAlongGround = true;
+
+	/**
+	 * bSustain일 때 카메라에서 이 거리 안의 불은 보이지 않는다. 불에 휩싸였을 때 화면 전체가 불로 덮여 앞이 안 보이는 것을 막는다.
+	 * 0이면 걷어내지 않는다. 이펙트에 걷어내기 파라미터(ViewPos, NearStart, NearLength)가 있어야 한다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Breath Spray", meta=(EditCondition="bSustain", ClampMin=0, Units="cm"))
+	float NearFadeStart = 300.f;
+
+	/** NearFadeStart에서 이 거리만큼 더 멀어지면 불이 원래 농도로 보인다. 그 사이는 서서히 짙어진다. */
+	UPROPERTY(EditAnywhere, Category="Breath Spray", meta=(EditCondition="bSustain && NearFadeStart > 0", ClampMin=1, Units="cm"))
+	float NearFadeLength = 900.f;
+
 private:
 	void SpawnBurst(USkeletalMeshComponent* MeshComp);
 	FTransform GetSprayTransform(const USkeletalMeshComponent* MeshComp) const;
+	void UpdateBlock(USkeletalMeshComponent* MeshComp) const;
+	void UpdateNearFade(USkeletalMeshComponent* MeshComp) const;
 
 	/** 메시마다 다음 묶음까지 남은 시간(노티파이 객체는 여러 몬스터가 함께 쓴다). */
 	TMap<TWeakObjectPtr<USkeletalMeshComponent>, float> Countdown;

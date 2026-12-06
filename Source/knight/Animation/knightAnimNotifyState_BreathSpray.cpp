@@ -4,12 +4,17 @@
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAreaAttack.h"
 #include "Animation/knightAnimNotifyState_MonsterNiagara.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
+#include "Monster/knightMonsterCrystal.h"
+#include "Monster/knightMonsterCrystalSubsystem.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "knight.h"
 
 void UknightAnimNotifyState_BreathSpray::NotifyBegin(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float TotalDuration,
 	const FAnimNotifyEventReference& EventReference)
@@ -23,6 +28,8 @@ void UknightAnimNotifyState_BreathSpray::NotifyBegin(USkeletalMeshComponent* Mes
 	EnragedAtStart.Add(MeshComp, UknightAnimNotifyState_MonsterNiagara::IsOwnerEnraged(MeshComp->GetOwner()));
 	Countdown.Add(MeshComp, SpawnInterval);
 	SpawnBurst(MeshComp);
+	UpdateBlock(MeshComp);
+	UpdateNearFade(MeshComp);
 }
 
 void UknightAnimNotifyState_BreathSpray::NotifyTick(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, float FrameDeltaTime,
@@ -42,6 +49,8 @@ void UknightAnimNotifyState_BreathSpray::NotifyTick(USkeletalMeshComponent* Mesh
 		SpawnBurst(MeshComp);
 		*Left += SpawnInterval;
 	}
+	UpdateBlock(MeshComp);
+	UpdateNearFade(MeshComp);
 }
 
 FTransform UknightAnimNotifyState_BreathSpray::GetSprayTransform(const USkeletalMeshComponent* MeshComp) const
@@ -49,6 +58,89 @@ FTransform UknightAnimNotifyState_BreathSpray::GetSprayTransform(const USkeletal
 	const FTransform Socket = SocketName.IsNone() || !MeshComp->DoesSocketExist(SocketName) ? MeshComp->GetComponentTransform()
 		: MeshComp->GetSocketTransform(SocketName);
 	return FTransform(RotationOffset, LocationOffset) * Socket;
+}
+
+void UknightAnimNotifyState_BreathSpray::UpdateBlock(USkeletalMeshComponent* MeshComp) const
+{
+	const TWeakObjectPtr<UNiagaraComponent>* const Found = bSustain && BlockRange > 0.f ? Sustained.Find(MeshComp) : nullptr;
+	UNiagaraComponent* const Effect = Found ? Found->Get() : nullptr;
+	const UWorld* const World = MeshComp->GetWorld();
+	const UknightMonsterCrystalSubsystem* const Crystals = World ? World->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr;
+	if (!Effect || !Crystals)
+	{
+		return;
+	}
+	// 머리를 돌리며 뿜으므로 매 프레임 다시 잰다. 불이 결정을 뚫고 지나가면 결정 뒤가 안전한지 눈으로 알 수 없다.
+	static const FName IsBlockName(TEXT("isBlock"));
+	static const FName BlockDistanceName(TEXT("BlockDistance"));
+	static const FName InstantBlockDistanceName(TEXT("InstantBlockDistance"));
+	static const FName BlockNormalName(TEXT("BlockNormal"));
+	static const FName FlowOnName(TEXT("FlowOn"));
+	float Distance = 0.f;
+	FVector Normal = FVector::ZeroVector;
+	const FVector Forward = Effect->GetForwardVector();
+	const AknightMonsterCrystal* const Crystal = Crystals->FindFirstCrystalAlong(Effect->GetComponentLocation(), Forward, BlockRange, UknightMonsterCrystalSubsystem::FlameHeightMargin, Distance, Normal);
+	const bool bBlocked = Crystal != nullptr;
+	// 이펙트가 흐름 파라미터를 가지면 불을 끊지 않고 결정 양옆으로 갈라 보낸다. 없으면 결정 앞에서 멈추는 기존 막힘을 쓴다.
+	const UNiagaraSystem* const System = Effect->GetAsset();
+	const bool bFlow = bFlowAroundCover && System
+		&& System->GetExposedParameters().FindParameterOffset(FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), FlowOnName)) != nullptr;
+	if (bFlow)
+	{
+		static const FName FlowBaseName(TEXT("FlowBase"));
+		static const FName FlowRadiusName(TEXT("FlowRadius"));
+		static const FName FlowHeightName(TEXT("FlowHeight"));
+		static const FName FlowDirName(TEXT("FlowDir"));
+		static const FName FlowSpreadName(TEXT("FlowSpread"));
+		static const FName FlowThinName(TEXT("FlowThin"));
+		static const FName FlowSkimName(TEXT("FlowSkim"));
+		Effect->SetVariableBool(IsBlockName, false);
+		Effect->SetVariableFloat(FlowOnName, bBlocked ? 1.f : 0.f);
+		if (bBlocked)
+		{
+			FVector Origin, Extent;
+			Crystal->GetActorBounds(true, Origin, Extent);
+			const FVector Center = Crystal->GetActorLocation();
+			Effect->SetVariableVec3(FlowBaseName, FVector(Center.X, Center.Y, Origin.Z - Extent.Z));
+			Effect->SetVariableFloat(FlowRadiusName, Crystal->GetCoverRadius() + FlowMargin);
+			// 불이 결정 위로 넘어가면 결정 뒤가 불에 덮여 안전해 보이지 않는다. 옆으로만 돌아가게 높이를 넉넉히 준다.
+			Effect->SetVariableFloat(FlowHeightName, 5000.f);
+			Effect->SetVariableVec3(FlowDirName, Forward);
+			Effect->SetVariableFloat(FlowSpreadName, FlowSpread);
+			Effect->SetVariableFloat(FlowThinName, FlowThin);
+			Effect->SetVariableFloat(FlowSkimName, bFlowAlongGround ? 1.f : 0.f);
+			UE_LOG(LogknightAI, VeryVerbose, TEXT("%s: breath splits around a crystal %.0f cm ahead."), *GetNameSafe(MeshComp->GetOwner()), Distance);
+		}
+		return;
+	}
+	Effect->SetVariableBool(IsBlockName, bBlocked);
+	if (bBlocked)
+	{
+		Effect->SetVariableFloat(BlockDistanceName, Distance);
+		Effect->SetVariableFloat(InstantBlockDistanceName, Distance);
+		Effect->SetVariableVec3(BlockNormalName, Normal);
+		UE_LOG(LogknightAI, VeryVerbose, TEXT("%s: breath stops at a crystal %.0f cm ahead."), *GetNameSafe(MeshComp->GetOwner()), Distance);
+	}
+}
+
+void UknightAnimNotifyState_BreathSpray::UpdateNearFade(USkeletalMeshComponent* MeshComp) const
+{
+	const TWeakObjectPtr<UNiagaraComponent>* const Found = bSustain && NearFadeStart > 0.f ? Sustained.Find(MeshComp) : nullptr;
+	UNiagaraComponent* const Effect = Found ? Found->Get() : nullptr;
+	const APlayerCameraManager* const Camera = Effect ? UGameplayStatics::GetPlayerCameraManager(MeshComp, 0) : nullptr;
+	const UNiagaraSystem* const System = Effect ? Effect->GetAsset() : nullptr;
+	static const FName NearStartName(TEXT("NearStart"));
+	if (!Camera || !System
+		|| System->GetExposedParameters().FindParameterOffset(FNiagaraVariableBase(FNiagaraTypeDefinition::GetFloatDef(), NearStartName)) == nullptr)
+	{
+		return;
+	}
+	// 카메라가 움직이므로 매 프레임 다시 넘긴다. 브레스가 끝난 뒤 남은 불은 마지막 위치 기준으로 걷힌 채 사라진다.
+	static const FName ViewPosName(TEXT("ViewPos"));
+	static const FName NearLengthName(TEXT("NearLength"));
+	Effect->SetVariableVec3(ViewPosName, Camera->GetCameraLocation());
+	Effect->SetVariableFloat(NearStartName, NearFadeStart);
+	Effect->SetVariableFloat(NearLengthName, NearFadeLength);
 }
 
 void UknightAnimNotifyState_BreathSpray::NotifyEnd(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation, const FAnimNotifyEventReference& EventReference)

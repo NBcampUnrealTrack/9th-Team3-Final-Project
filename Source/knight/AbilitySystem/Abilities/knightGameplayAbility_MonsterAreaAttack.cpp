@@ -860,9 +860,31 @@ bool UknightGameplayAbility_MonsterAreaAttack::CanContaminateCrystals() const
 bool UknightGameplayAbility_MonsterAreaAttack::IsCoveredByCrystal(const FVector& Center, const AActor& Target) const
 {
 	const UWorld* const World = GetWorld();
-	const UknightMonsterCrystalSubsystem* const Crystals = (bCrystalCover || ConeHalfAngle > 0.f) && World ? World->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr;
+	const UknightMonsterCrystalSubsystem* const Crystals = (bCrystalCover || ConeHalfAngle > 0.f || bTrackGroundPoint) && World
+		? World->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr;
 	TArray<AknightMonsterCrystal*> Covering;
-	if (!Crystals || !Crystals->FindCoveringCrystals(Center, Target.GetActorLocation(), Covering))
+	if (!Crystals)
+	{
+		return false;
+	}
+	if (bTrackGroundPoint)
+	{
+		// 위에서 내리꽂는 불길은 불이 결정 앞에서 멈춰 보이는 것과 같은 기준(높이 포함)으로 막는다.
+		// 위에서 본 선만 보면 용 가까이 있는 결정도 막아 주는데, 그 자리에서는 불길이 결정 위로 넘어가 대상을 덮는다.
+		const FVector ToTarget = Target.GetActorLocation() - Center;
+		float Distance = 0.f;
+		FVector Normal = FVector::ZeroVector;
+		if (AknightMonsterCrystal* const Crystal = Crystals->FindFirstCrystalAlong(Center, ToTarget.GetSafeNormal(), ToTarget.Size(),
+			UknightMonsterCrystalSubsystem::FlameHeightMargin, Distance, Normal))
+		{
+			Covering.Add(Crystal);
+		}
+	}
+	else
+	{
+		Crystals->FindCoveringCrystals(Center, Target.GetActorLocation(), Covering);
+	}
+	if (Covering.IsEmpty())
 	{
 		return false;
 	}

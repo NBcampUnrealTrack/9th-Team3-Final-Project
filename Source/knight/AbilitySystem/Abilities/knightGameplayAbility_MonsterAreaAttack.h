@@ -246,6 +246,7 @@ protected:
 	 * 켜면 고개 방향 대신 바닥의 한 점(불길이 떨어지는 자리)을 겨눈다(공중 브레스). 예열이 끝날 때까지는 타깃 발밑에 붙어 있다가,
 	 * 불을 뿜기 시작하면 GroundTrackSpeed로만 타깃 발밑을 따라간다. 판정은 그 점을 가운데로 한 AreaRadius 구이고 원뿔은 보지 않는다.
 	 * 고개는 입이 그 점을 보도록 돌리고(AimSweepRate, AimSweepMaxYaw), AimSweepGroundFX는 그 점에 남긴다.
+	 * 입과 대상 사이를 결정이 막으면 맞지 않는다. 불길이 결정 위로 넘어가는 자리(용 가까이 있는 결정)는 막지 못한다.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(EditCondition="bAimSweep"))
 	bool bTrackGroundPoint = false;
