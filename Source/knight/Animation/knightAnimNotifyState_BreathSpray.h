@@ -86,10 +86,22 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Breath Spray", meta=(EditCondition="bSustain && bFlowAroundCover"))
 	bool bFlowAlongGround = true;
 
+	/**
+	 * bSustain일 때 카메라에서 이 거리 안의 불은 보이지 않는다. 불에 휩싸였을 때 화면 전체가 불로 덮여 앞이 안 보이는 것을 막는다.
+	 * 0이면 걷어내지 않는다. 이펙트에 걷어내기 파라미터(ViewPos, NearStart, NearLength)가 있어야 한다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Breath Spray", meta=(EditCondition="bSustain", ClampMin=0, Units="cm"))
+	float NearFadeStart = 300.f;
+
+	/** NearFadeStart에서 이 거리만큼 더 멀어지면 불이 원래 농도로 보인다. 그 사이는 서서히 짙어진다. */
+	UPROPERTY(EditAnywhere, Category="Breath Spray", meta=(EditCondition="bSustain && NearFadeStart > 0", ClampMin=1, Units="cm"))
+	float NearFadeLength = 900.f;
+
 private:
 	void SpawnBurst(USkeletalMeshComponent* MeshComp);
 	FTransform GetSprayTransform(const USkeletalMeshComponent* MeshComp) const;
 	void UpdateBlock(USkeletalMeshComponent* MeshComp) const;
+	void UpdateNearFade(USkeletalMeshComponent* MeshComp) const;
 
 	/** 메시마다 다음 묶음까지 남은 시간(노티파이 객체는 여러 몬스터가 함께 쓴다). */
 	TMap<TWeakObjectPtr<USkeletalMeshComponent>, float> Countdown;
