@@ -10,6 +10,7 @@
 class AknightMonsterCharacterBase;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FknightOnMonsterReadout, EknightMonsterReadout);
+DECLARE_MULTICAST_DELEGATE_OneParam(FknightOnBossPartBrokenNotice, const FText& /*PartName*/);
 
 /**
  * Status of the raid's target monster. Registered as "BossStatus". Health is exposed for designers who want
@@ -38,6 +39,9 @@ public:
 	 * 체력 기준(VitalsLow/Critical)은 여기서 보내지 않는다. 기준값을 가진 HUD가 HealthPercent로 직접 잰다.
 	 */
 	FknightOnMonsterReadout OnReadout;
+
+	/** 살아 있는 보스의 부위가 부서질 때 그 부위 이름(부위 데이터 DisplayName)을 보낸다. 이름이 없거나 처치 순간이면 보내지 않는다 (#1075). */
+	FknightOnBossPartBrokenNotice OnPartBrokenNotice;
 
 private:
 	void HandleHealthChanged(const FOnAttributeChangeData& Data);

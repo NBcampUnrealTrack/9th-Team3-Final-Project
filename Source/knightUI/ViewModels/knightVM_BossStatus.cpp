@@ -148,6 +148,14 @@ void UknightVM_BossStatus::HandleStateTagChanged(const FGameplayTag Tag, int32 N
 void UknightVM_BossStatus::HandlePartBroken(FGameplayTag PartTag, AActor* BreakInstigator)
 {
 	UE_MVVM_SET_PROPERTY_VALUE(BrokenPartCount, BrokenPartCount + 1);
+	// 처치 순간에도 남은 부위가 한꺼번에 부서졌다고 오므로, 그때는 알리지 않는다(결과 연출과 겹침).
+	const AknightMonsterCharacterBase* const Monster = BoundMonster.Get();
+	const UknightMonsterPartComponent* const Parts = Monster && !Monster->IsDead() ? Monster->GetPartComponent() : nullptr;
+	const FText PartName = Parts ? Parts->GetPartDisplayName(PartTag) : FText::GetEmpty();
+	if (!PartName.IsEmpty())
+	{
+		OnPartBrokenNotice.Broadcast(PartName);
+	}
 }
 
 void UknightVM_BossStatus::HandleDefeated(AknightMonsterCharacterBase* Monster, AActor* Killer)
