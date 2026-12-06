@@ -154,6 +154,12 @@ public:
 	/** No shared monster/ability asset is modified. Applied once when the encounter's boss initializes. */
 	float GetBossStatMultiplier() const { return Difficulty == EKnightQuestDifficulty::Hard ? 1.5f : 1.f; }
 
+	/**
+	 * 보스 최대 그로기 배율. 어려움 1.3(조정 값), 보통 1.
+	 * 체력 배율(1.5)과 따로 둔다. 플레이어 그로기 피해는 공격력·강화와 무관한 고정값이라 1.5면 다운이 너무 늦다.
+	 */
+	float GetBossPoiseMultiplier() const { return Difficulty == EKnightQuestDifficulty::Hard ? 1.3f : 1.f; }
+
 	/** Each reward needs a real RequiredBrokenPart before the quest can be enabled. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Quest|Rewards", meta=(TitleProperty="Part"))
 	TArray<FKnightQuestPartBreakReward> PartBreakRewards;
