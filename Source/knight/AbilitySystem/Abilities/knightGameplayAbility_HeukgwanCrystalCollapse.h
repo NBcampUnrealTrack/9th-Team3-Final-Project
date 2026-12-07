@@ -121,7 +121,7 @@ private:
 	TSoftObjectPtr<UNiagaraSystem> FlameSprayerSystem;
 	/** 입 소켓 기준 위치(소켓 공간, 메시 스케일을 받는다). 벌어진 입 안에서 불이 시작하도록 맞춘다. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects", meta=(EditCondition="bUseFlameSprayer"))
-	FVector FlameSprayerOffset = FVector(16.f, 0.f, -5.f);
+	FVector FlameSprayerOffset = FVector(-3.f, 0.f, -3.f);
 	void PrepareFlameSprayer();
 	void UpdateFlameSprayer(const FVector& Aim, const AknightMonsterCrystal* CoverRock, const FVector& CoverContact);
 	void StopFlameSprayer(bool bLetFinish);

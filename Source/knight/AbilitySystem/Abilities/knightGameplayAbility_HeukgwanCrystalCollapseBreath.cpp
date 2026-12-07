@@ -11,6 +11,44 @@
 #include "NiagaraSystem.h"
 #include "knight.h"
 
+namespace
+{
+	/** 보이는 불 끝(cm)을 내려면 이펙트에 넣을 Distance와 LifeOffset. */
+	struct FFlameReachRow
+	{
+		float End;
+		float Distance;
+		float LifeOffset;
+	};
+
+	/**
+	 * NS_Heukgwan_BreathSprayer_Rage를 메시 스케일 12로 띄워 잰 불 끝(_Size 12와 16이 같다).
+	 * Distance만으로는 약 53 m에서 더 늘지 않아, 그 너머는 불 수명(LifeOffset)을 늘려 맞춘다.
+	 */
+	constexpr FFlameReachRow FlameReachTable[] = {
+		{4200.f, 3800.f, 0.f}, {4460.f, 5500.f, 0.f}, {4710.f, 7500.f, 0.f}, {5300.f, 9000.f, 0.f},
+		{7050.f, 9000.f, .5f}, {8480.f, 9000.f, 1.f}, {9750.f, 9000.f, 1.5f}, {10850.f, 9000.f, 2.f},
+		{11720.f, 9000.f, 3.f}, {13950.f, 9000.f, 4.f},
+	};
+
+	FFlameReachRow FlameReachFor(float Length)
+	{
+		const FFlameReachRow& First = FlameReachTable[0];
+		if (Length <= First.End) return {Length, FMath::Max(1.f, Length * First.Distance / First.End), 0.f};
+		for (int32 i = 1; i < UE_ARRAY_COUNT(FlameReachTable); ++i)
+		{
+			const FFlameReachRow& A = FlameReachTable[i - 1];
+			const FFlameReachRow& B = FlameReachTable[i];
+			if (Length <= B.End)
+			{
+				const float Alpha = (Length - A.End) / (B.End - A.End);
+				return {Length, FMath::Lerp(A.Distance, B.Distance, Alpha), FMath::Lerp(A.LifeOffset, B.LifeOffset, Alpha)};
+			}
+		}
+		return FlameReachTable[UE_ARRAY_COUNT(FlameReachTable) - 1];
+	}
+}
+
 void UknightGameplayAbility_HeukgwanCrystalCollapse::PrepareBreathVolume()
 {
 	USkeletalMeshComponent* Mesh = Boss->GetMesh();
@@ -79,12 +117,15 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateFlameSprayer(const FV
 	static const FName BlockDistanceName(TEXT("BlockDistance"));
 	static const FName InstantBlockDistanceName(TEXT("InstantBlockDistance"));
 	static const FName BlockNormalName(TEXT("BlockNormal"));
-	// The pack's flame travels a fixed 38 m; stretch it to the wall (or the pillar) so it crosses the whole arena.
+	// 불이 벽(첫 쓸기) 또는 피해 앞부분까지 보이게 늘린다. 이펙트 값과 실제 불 길이가 비례하지 않아 실측 표로 바꾼다.
 	static const FName DistanceName(TEXT("Distance"));
-	const float Length = FVector::Dist(From, Aim);
-	Sprayer->SetVariableFloat(DistanceName, SweepNumber == 1 && !CoverRock
-		? FMath::Clamp(float(FVector::Dist(From, CoverContact)) + 300.f, 3800.f, 9000.f)
-		: FMath::Clamp(Length, 1.f, 9000.f));
+	static const FName LifeOffsetName(TEXT("LifeOffset"));
+	const float Length = SweepNumber == 1 && !CoverRock
+		? FMath::Max(float(FVector::Dist(From, CoverContact)) + 300.f, FlameReachTable[0].End)
+		: float(FVector::Dist(From, Aim));
+	const FFlameReachRow Reach = FlameReachFor(Length);
+	Sprayer->SetVariableFloat(DistanceName, Reach.Distance);
+	Sprayer->SetVariableFloat(LifeOffsetName, Reach.LifeOffset);
 	const bool bBlocked = CoverRock != nullptr;
 	Sprayer->SetVariableBool(IsBlockName, bBlocked);
 	if (bBlocked)

@@ -38,6 +38,17 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Breath Spray")
 	FVector LocationOffset = FVector::ZeroVector;
 
+	/**
+	 * 켜면 피해·조준 원점을 불 시작점(LocationOffset) 대신 DamageOriginOffset에 둔다. 불은 입 안에서 시작하되 사거리는 바꾸지 않을 때 쓴다.
+	 * 불 끝과 막힘 거리도 두 원점의 차이만큼 앞으로 늘려, 불과 피해가 같은 곳에서 끝나게 한다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Breath Spray")
+	bool bUseDamageOriginOffset = false;
+
+	/** 피해·조준 원점(소켓 공간, 메시 스케일을 받는다). */
+	UPROPERTY(EditAnywhere, Category="Breath Spray", meta=(EditCondition="bUseDamageOriginOffset"))
+	FVector DamageOriginOffset = FVector::ZeroVector;
+
 	/** 소켓 기준 회전. 이펙트의 로컬 +X가 뿜는 방향이 되게 맞춘다. */
 	UPROPERTY(EditAnywhere, Category="Breath Spray")
 	FRotator RotationOffset = FRotator::ZeroRotator;
@@ -100,6 +111,9 @@ protected:
 private:
 	void SpawnBurst(USkeletalMeshComponent* MeshComp);
 	FTransform GetSprayTransform(const USkeletalMeshComponent* MeshComp) const;
+	FTransform GetDamageTransform(const USkeletalMeshComponent* MeshComp) const;
+	/** 피해 원점이 불 시작점보다 불 방향으로 앞선 거리(cm). 따로 두지 않으면 0. */
+	float GetReachExtension(const USkeletalMeshComponent* MeshComp) const;
 	void UpdateBlock(USkeletalMeshComponent* MeshComp) const;
 	void UpdateNearFade(USkeletalMeshComponent* MeshComp) const;
 

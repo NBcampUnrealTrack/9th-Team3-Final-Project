@@ -109,6 +109,15 @@ float GroundRushDistance(float Time)
 {
 	return 500000.f * FMath::Square(FMath::Max(Time - GroundRushStart, 0.f));
 }
+
+/**
+ * 화염방사 이펙트(NS_Heukgwan_BreathSprayer_Rage, 메시 스케일 12)를 켠 뒤 Time초에 불 끝이 입에서 나간 거리(cm).
+ * 실측 곡선이다: 0.5초 35 m, 1초 62 m, 2초 96 m, 3초 116 m. 피해 앞부분이 이 불 끝을 따라간다.
+ */
+float FlameTipDistance(float Time)
+{
+	return 14060.f * (1.f - FMath::Exp(-FMath::Max(Time, 0.f) / 1.73f));
+}
 constexpr float BlinkWarningSeconds = 1.25f; // Same path at 80% of the original speed.
 constexpr float BlinkArrivalSeconds = .2f;
 constexpr float BlinkBodyReformSeconds = .36f;
@@ -927,16 +936,29 @@ float UknightGameplayAbility_HeukgwanCrystalCollapse::SprayBreath(float Delta, f
 	float Landing = FMath::Clamp((Mouth.Z - FeetZ) * 1.15f, 250., 1800.);
 	if (Player) Landing = FMath::Min<double>(Landing, .7 * FVector::Dist2D(Mouth, Player->GetActorLocation()));
 	Landing = FMath::Min(Landing, Reach * .90f);
-	const float DamageReach = Age < AirFlameTravel + Delta ? -1.f : Landing + GroundRushDistance(Age - Delta) + 40.f;
+	float DamageReach = Age < AirFlameTravel + Delta ? -1.f : Landing + GroundRushDistance(Age - Delta) + 40.f;
 	const float SprayFront = FMath::Min(Reach, Landing + GroundRushDistance(Age) + 40.f);
+	// 조준은 빠르게 벽까지 옮겨 불이 처음부터 끝 방향으로 날아가게 한다.
 	const bool bReachedCover = Rock && Age >= AirFlameTravel && SprayFront >= Reach - 2.f;
 	const FVector FrontPoint = bReachedCover ? End : FloorPoint(Origin + Forward * SprayFront);
+	// 화염방사 이펙트를 쓰면 피해와 결정 충돌은 보이는 불 끝(실측 곡선)을 따라간다. 조준보다 늦게 도착한다.
+	bool bFlameAtCover = bReachedCover;
+	FVector FlameTip = FrontPoint;
+	if (const UNiagaraComponent* Sprayer = FlameSprayer.Get())
+	{
+		const FVector SprayFrom = Sprayer->GetComponentLocation();
+		const FVector Flight = (FrontPoint - SprayFrom).GetSafeNormal();
+		const auto TipReach = [&](float Time) { return float(FVector::Dist2D(Origin, SprayFrom + Flight * FlameTipDistance(Time))); };
+		if (DamageReach >= 0.f) DamageReach = TipReach(Age - Delta);
+		bFlameAtCover = bReachedCover && TipReach(Age) >= Reach - 2.f;
+		FlameTip = SprayFrom + Flight * FMath::Min(FlameTipDistance(Age), float(FVector::Dist(SprayFrom, FrontPoint)));
+	}
 	if (UAudioComponent* Audio = SweepFireAudio.Get())
 	{
 		const APawn* Listener = Target();
-		Audio->SetWorldLocation(Listener ? FMath::ClosestPointOnSegment(Listener->GetActorLocation(), Mouth, FrontPoint) : Mouth);
+		Audio->SetWorldLocation(Listener ? FMath::ClosestPointOnSegment(Listener->GetActorLocation(), Mouth, FlameTip) : Mouth);
 	}
-	if (bReachedCover && Rock->GetOwner() == Boss.Get() && Rock->GetCollapseBlocksLeft() > 0 && !Blocked.Contains(Rock))
+	if (bFlameAtCover && Rock->GetOwner() == Boss.Get() && Rock->GetCollapseBlocksLeft() > 0 && !Blocked.Contains(Rock))
 	{
 		Blocked.Add(Rock);
 		Rock->ShowCollapseSweepImpact();
@@ -946,7 +968,7 @@ float UknightGameplayAbility_HeukgwanCrystalCollapse::SprayBreath(float Delta, f
 	}
 	if (FlameSprayer.IsValid())
 	{
-		// 피해가 들어가는 불 앞부분(착지 뒤 바닥을 타고 밀려가는 지점)을 향해 뿜어, 보이는 불과 피해 범위를 맞춘다.
+		// 조준점(착지 뒤 바닥을 타고 밀려가는 지점)을 향해 뿜고, 불 길이도 조준점까지로 맞춘다. 피해는 위에서 불 끝을 따라간다.
 		// 쓸기 중에는 흑관이 플레이어 쪽으로 돌아서 입 방향과 거의 같다.
 		UpdateFlameSprayer(FrontPoint, bReachedCover ? Rock : nullptr, End);
 		return DamageReach;

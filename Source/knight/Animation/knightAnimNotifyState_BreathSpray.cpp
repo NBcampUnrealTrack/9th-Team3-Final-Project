@@ -60,6 +60,27 @@ FTransform UknightAnimNotifyState_BreathSpray::GetSprayTransform(const USkeletal
 	return FTransform(RotationOffset, LocationOffset) * Socket;
 }
 
+FTransform UknightAnimNotifyState_BreathSpray::GetDamageTransform(const USkeletalMeshComponent* MeshComp) const
+{
+	if (!bUseDamageOriginOffset)
+	{
+		return GetSprayTransform(MeshComp);
+	}
+	const FTransform Socket = SocketName.IsNone() || !MeshComp->DoesSocketExist(SocketName) ? MeshComp->GetComponentTransform()
+		: MeshComp->GetSocketTransform(SocketName);
+	return FTransform(RotationOffset, DamageOriginOffset) * Socket;
+}
+
+float UknightAnimNotifyState_BreathSpray::GetReachExtension(const USkeletalMeshComponent* MeshComp) const
+{
+	if (!bUseDamageOriginOffset)
+	{
+		return 0.f;
+	}
+	const FTransform Spray = GetSprayTransform(MeshComp);
+	return FMath::Max(0.f, static_cast<float>(FVector::DotProduct(GetDamageTransform(MeshComp).GetLocation() - Spray.GetLocation(), Spray.GetUnitAxis(EAxis::X))));
+}
+
 void UknightAnimNotifyState_BreathSpray::UpdateBlock(USkeletalMeshComponent* MeshComp) const
 {
 	const TWeakObjectPtr<UNiagaraComponent>* const Found = bSustain && BlockRange > 0.f ? Sustained.Find(MeshComp) : nullptr;
@@ -79,7 +100,8 @@ void UknightAnimNotifyState_BreathSpray::UpdateBlock(USkeletalMeshComponent* Mes
 	float Distance = 0.f;
 	FVector Normal = FVector::ZeroVector;
 	const FVector Forward = Effect->GetForwardVector();
-	const AknightMonsterCrystal* const Crystal = Crystals->FindFirstCrystalAlong(Effect->GetComponentLocation(), Forward, BlockRange, UknightMonsterCrystalSubsystem::FlameHeightMargin, Distance, Normal);
+	const AknightMonsterCrystal* const Crystal = Crystals->FindFirstCrystalAlong(Effect->GetComponentLocation(), Forward, BlockRange + GetReachExtension(MeshComp),
+		UknightMonsterCrystalSubsystem::FlameHeightMargin, Distance, Normal);
 	const bool bBlocked = Crystal != nullptr;
 	// 이펙트가 흐름 파라미터를 가지면 불을 끊지 않고 결정 양옆으로 갈라 보낸다. 없으면 결정 앞에서 멈추는 기존 막힘을 쓴다.
 	const UNiagaraSystem* const System = Effect->GetAsset();
@@ -180,7 +202,8 @@ void UknightAnimNotifyState_BreathSpray::SpawnBurst(USkeletalMeshComponent* Mesh
 	{
 		return;
 	}
-	FTransform World_ = GetSprayTransform(MeshComp);
+	// 피해·조준은 따로 둔 원점에서 잰다. 불 시작점을 입 안으로 옮겨도 사거리는 그대로다.
+	FTransform World_ = GetDamageTransform(MeshComp);
 	if (const UAbilitySystemComponent* ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(MeshComp->GetOwner()))
 	{
 		if (auto* Attack = Cast<UknightGameplayAbility_MonsterAreaAttack>(ASC->GetAnimatingAbility()))
@@ -200,6 +223,19 @@ void UknightAnimNotifyState_BreathSpray::SpawnBurst(USkeletalMeshComponent* Mesh
 			Effect = UNiagaraFunctionLibrary::SpawnSystemAttached(System, MeshComp, Socket, LocationOffset, RotationOffset,
 				EAttachLocation::KeepRelativeOffset, true, true, ENCPoolMethod::None);
 			UknightCombatLibrary::MuteShowcaseEffectAudio(MeshComp->GetOwner(), Effect.Get());
+			// 불 시작점이 피해 원점보다 뒤에 있으면 그만큼 불을 늘려 피해와 같은 곳에서 끝나게 한다.
+			// 실측: 이 이펙트는 Distance를 1 cm 늘리면 불 끝이 약 0.5 cm 나간다. 그래서 차이의 두 배를 더한다.
+			constexpr float DistancePerReach = 2.f;
+			const float Extension = GetReachExtension(MeshComp) * DistancePerReach;
+			if (Effect.IsValid() && Extension > 0.f)
+			{
+				static const FName DistanceName(TEXT("Distance"));
+				const FNiagaraVariable DistanceVar(FNiagaraTypeDefinition::GetFloatDef(), DistanceName);
+				if (System->GetExposedParameters().FindParameterOffset(DistanceVar))
+				{
+					Effect->SetVariableFloat(DistanceName, System->GetExposedParameters().GetParameterValue<float>(DistanceVar) + Extension);
+				}
+			}
 		}
 		return;
 	}
