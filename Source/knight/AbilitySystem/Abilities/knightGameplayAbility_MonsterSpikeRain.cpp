@@ -2,6 +2,7 @@
 
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Animation/AnimMontage.h"
 #include "Components/DecalComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -211,6 +212,8 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 	const FVector Center = Target ? Target->GetActorLocation() : Monster->GetActorLocation() + Monster->GetActorForwardVector() * Selection.MaxRange * 0.5f;
 	const float GroundZ = Monster->GetActorLocation().Z;
 
+	const int32 Quality = UknightCombatLibrary::GetEffectsQualityLevel();
+
 	FSpikeVolley Volley;
 	Volley.Monster = Monster;
 	Volley.HitParams = HitParams;
@@ -218,13 +221,14 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 	Volley.Look.Mesh = SpikeMesh;
 	Volley.Look.Material = SpikeMaterial;
 	Volley.Look.Scale = SpikeScale;
-	Volley.Look.Effect = SpikeEffect;
-	Volley.Look.TrailMaterial = TrailMaterial;
-	Volley.Look.TrailTime = TrailTime;
+	Volley.Look.Effect = (Quality >= SpikeEffectMinQuality) ? SpikeEffect.Get() : nullptr;
+	Volley.Look.TrailMaterial = (Quality >= TrailMinQuality) ? TrailMaterial.Get() : nullptr;
+	Volley.Look.TrailTime = (Quality == 1) ? (TrailTime * MediumTrailTimeMultiplier) : TrailTime;
 	Volley.Look.TrailWidth = TrailWidth;
-	Volley.Look.StuckEffect = StuckEffect;
+	Volley.Look.StuckEffect = (Quality >= StuckEffectMinQuality) ? StuckEffect.Get() : nullptr;
 	Volley.Look.StuckEffectRefLength = StuckEffectRefLength;
 	Volley.Look.StuckEffectOffHeat = StuckEffectOffHeat;
+	Volley.Look.bEnableCoolingHeat = (Quality >= CoolingHeatMinQuality);
 	Volley.FallHeight = FallHeight;
 	Volley.FallAngle = FallAngle;
 	Volley.FallYawOffset = FallYawOffset;
@@ -245,6 +249,16 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 	ImpactTemplate.HitRadius = HitRadius;
 	ImpactTemplate.PathHeight = PathHeight;
 	ImpactTemplate.Effects = ImpactEffects;
+	if (Quality >= 2)
+	{
+		for (UNiagaraSystem* const Extra : HighImpactEffects)
+		{
+			if (Extra)
+			{
+				ImpactTemplate.Effects.Add(Extra);
+			}
+		}
+	}
 	ImpactTemplate.EffectScale = ImpactEffectScale;
 	ImpactTemplate.FallPitch = FallPitch;
 	ImpactTemplate.ImpactPitch = ImpactPitch;
@@ -307,7 +321,7 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 		FinaleVolley.HitParams = Finale.HitParams;
 		FinaleVolley.GuardReaction = Finale.GuardReaction;
 		FinaleVolley.Look.Scale = Finale.SpikeScale;
-		if (Finale.SpikeEffect)
+		if (Finale.SpikeEffect && Quality >= SpikeEffectMinQuality)
 		{
 			FinaleVolley.Look.Effect = Finale.SpikeEffect;
 		}
@@ -324,6 +338,16 @@ void UknightGameplayAbility_MonsterSpikeRain::HandleFire()
 		if (!Finale.ImpactEffects.IsEmpty())
 		{
 			FinaleImpact.Effects = Finale.ImpactEffects;
+		}
+		if (Quality >= 3)
+		{
+			for (UNiagaraSystem* const Extra : Finale.EpicImpactEffects)
+			{
+				if (Extra)
+				{
+					FinaleImpact.Effects.Add(Extra);
+				}
+			}
 		}
 		FinaleImpact.FallSound = Finale.FallSound ? Finale.FallSound : FallSound;
 		FinaleImpact.ImpactSound = Finale.ImpactSound ? Finale.ImpactSound : ImpactSound;

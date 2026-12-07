@@ -621,11 +621,10 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildBreathHeatSystem(const FString& Pa
 	{
 		return nullptr;
 	}
-	// 불줄기(BuildBreathSystem의 Fire)와 같은 속도·퍼짐으로 나가되 조금 느리고 크게, 끝에서 위로 오르며 사라진다.
-	// 굴절 입자는 겹칠수록 비싸서 개수는 불의 1/5쯤으로 줄이고 크기로 덮는다.
-	FSpriteLayer Heat{ TEXT("Heat"), HazeMaterial, 32.f, {0.9f, 1.2f}, {320.f, 320.f}, {520.f, 520.f}, {0.65f, 0.9f}, 0.16f, 300.f, 0.f, 150.f, 0.003f,
-		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.12f, 1.f}, {0.6f, 0.75f}, {1.f, 0.f} },
-		{ {0.f, 0.5f}, {0.3f, 1.f}, {1.f, 2.2f} }, ENiagaraSpriteAlignment::Unaligned, 0 };
+	// 불줄기(BuildBreathSystem의 Fire) 안쪽에만 열왜곡이 머물도록 크기·퍼짐·왜곡 범위를 조인다.
+	FSpriteLayer Heat{ TEXT("Heat"), HazeMaterial, 28.f, {0.75f, 1.05f}, {220.f, 220.f}, {340.f, 340.f}, {0.65f, 0.9f}, 0.12f, 220.f, 0.f, 110.f, 0.0025f,
+		{ {0.f, 1.f}, {1.f, 1.f} }, { {0.f, 0.f}, {0.12f, 1.f}, {0.55f, 0.7f}, {1.f, 0.f} },
+		{ {0.f, 0.5f}, {0.3f, 0.9f}, {1.f, 1.35f} }, ENiagaraSpriteAlignment::Unaligned, 0 };
 	const FSpriteLayer Layers[] = { Heat };
 	const float Margin = 900.f;
 	return BuildLayeredSystem(PackagePath, Layers, Reach, OwnerScale, FVector(-Margin, -Reach * 0.4f - Margin, -Reach * 0.4f - Margin),
@@ -720,7 +719,7 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildBreathChargeSystem(const FString& 
 }
 
 UNiagaraSystem* UknightMonsterFXBuilder::BuildBreathGroundSystem(const FString& PackagePath, UMaterialInterface* FlameMaterial,
-	UMaterialInterface* ScorchMaterial, float Length, float Width, float ActiveTime)
+	UMaterialInterface* ScorchMaterial, float Length, float Width, float ActiveTime, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial)
 {
 	using namespace knightMonsterFX;
 	if (!FlameMaterial)
@@ -749,7 +748,33 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildBreathGroundSystem(const FString& 
 	Scorch.DecalSizeMin = FVector3f(400.f, 500.f, 500.f);
 	Scorch.DecalSizeMax = FVector3f(400.f, 850.f, 850.f);
 
-	const FSpriteLayer Layers[] = { Scorch, Flames };
+	FSpriteLayer GroundSmoke{ TEXT("GroundSmoke"), SmokeMaterial, 28.f, {0.75f, 1.25f}, {200.f, 200.f}, {360.f, 360.f}, {0.f, 0.f}, 0.f, 280.f, 0.6f, 180.f, 0.006f,
+		{ {0.f, 5.f}, {0.5f, 3.5f}, {1.f, 2.5f} }, { {0.f, 0.f}, {0.15f, 0.48f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 2.1f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	GroundSmoke.BoxSize = FVector3f(Length, Width * 0.9f, 30.f);
+	GroundSmoke.bUseVelocity = true;
+	GroundSmoke.VelocityMin = FVector3f(-60.f, -90.f, 120.f);
+	GroundSmoke.VelocityMax = FVector3f(140.f, 90.f, 280.f);
+
+	FSpriteLayer GroundEmbers{ TEXT("GroundEmbers"), EmberMaterial, 55.f, {0.4f, 0.75f}, {5.f, 14.f}, {10.f, 28.f}, {0.f, 0.f}, 0.f, 240.f, 0.5f, 220.f, 0.008f,
+		{ {0.f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.1f, 1.f}, {0.7f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.5f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 2 };
+	GroundEmbers.BoxSize = FVector3f(Length, Width, 25.f);
+	GroundEmbers.bUseVelocity = true;
+	GroundEmbers.VelocityMin = FVector3f(-80.f, -150.f, 200.f);
+	GroundEmbers.VelocityMax = FVector3f(220.f, 150.f, 520.f);
+
+	TArray<FSpriteLayer> Layers;
+	Layers.Add(Scorch);
+	if (SmokeMaterial)
+	{
+		Layers.Add(GroundSmoke);
+	}
+	Layers.Add(Flames);
+	if (EmberMaterial)
+	{
+		Layers.Add(GroundEmbers);
+	}
 	const float Margin = 600.f;
 	// 몸에 붙이지 않고 바닥에 스폰하므로 스케일 1(cm 그대로)이고, ActiveTime 동안만 생성하고 스스로 끝난다.
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Length * 0.5f - Margin, -Width * 0.5f - Margin, -300.f),
@@ -4831,4 +4856,182 @@ FString UknightMonsterFXBuilder::DescribeSystemScalability(UNiagaraSystem* Syste
 	FNiagaraPlatformSet::InvalidateCachedData();
 	System->UpdateScalability();
 	return Out;
+}
+
+bool UknightMonsterFXBuilder::AddBreathGroundContactLayers(UNiagaraSystem* System, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial)
+{
+	using namespace knightMonsterFX;
+	if (!System)
+	{
+		return false;
+	}
+
+	FVector3f BoxSize(1200.f, 600.f, 20.f);
+	float ActiveTime = 1.85f;
+	int32 FlameIndex = INDEX_NONE;
+	for (int32 Index = 0; Index < System->GetEmitterHandles().Num(); ++Index)
+	{
+		const FNiagaraEmitterHandle& Handle = System->GetEmitterHandle(Index);
+		if (Handle.GetName() == TEXT("GroundFlames"))
+		{
+			FlameIndex = Index;
+			if (UNiagaraStatelessEmitter* const FlameEmitter = Handle.GetStatelessEmitter())
+			{
+				if (UNiagaraStatelessModule_ShapeLocation* const Shape = Get<UNiagaraStatelessModule_ShapeLocation>(*FlameEmitter))
+				{
+					const TArray<float>& Values = Shape->BoxSize.ChannelConstantsAndRanges;
+					if (Values.Num() >= 3 && Values[0] > 0.f && Values[1] > 0.f)
+					{
+						BoxSize = FVector3f(Values[0], Values[1], FMath::Max(Values[2], 20.f));
+					}
+					else if (Shape->BoxSize.Min.X > 0.f && Shape->BoxSize.Min.Y > 0.f)
+					{
+						BoxSize = FVector3f(Shape->BoxSize.Min.X, Shape->BoxSize.Min.Y, FMath::Max(Shape->BoxSize.Min.Z, 20.f));
+					}
+				}
+				if (const FNiagaraEmitterStateData* const State = GetProtected<FNiagaraEmitterStateData>(*FlameEmitter, TEXT("EmitterState")))
+				{
+					if (State->LoopDuration.Min > 0.f)
+					{
+						ActiveTime = State->LoopDuration.Min;
+					}
+				}
+			}
+			break;
+		}
+	}
+	if (FlameIndex == INDEX_NONE)
+	{
+		return false;
+	}
+
+	const auto EnsureContactLayer = [&](const FSpriteLayer& Layer) -> bool
+	{
+		if (!Layer.Material)
+		{
+			return false;
+		}
+		int32 HandleIndex = INDEX_NONE;
+		for (int32 Index = 0; Index < System->GetEmitterHandles().Num(); ++Index)
+		{
+			if (System->GetEmitterHandle(Index).GetName() == Layer.Name)
+			{
+				HandleIndex = Index;
+				break;
+			}
+		}
+		if (HandleIndex == INDEX_NONE)
+		{
+			const FNiagaraEmitterHandle Added = System->DuplicateEmitterHandle(System->GetEmitterHandle(FlameIndex), Layer.Name);
+			for (int32 Index = 0; Index < System->GetEmitterHandles().Num(); ++Index)
+			{
+				if (System->GetEmitterHandle(Index).GetId() == Added.GetId())
+				{
+					HandleIndex = Index;
+					break;
+				}
+			}
+		}
+		if (!System->GetEmitterHandles().IsValidIndex(HandleIndex))
+		{
+			return false;
+		}
+		FNiagaraEmitterHandle& Handle = System->GetEmitterHandle(HandleIndex);
+		Handle.SetIsEnabled(true, *System, false);
+		UNiagaraStatelessEmitter* const Emitter = Handle.GetStatelessEmitter();
+		if (!Emitter)
+		{
+			return false;
+		}
+		ApplySpriteLayer(*Emitter, Layer, 0.f, 1.f);
+		if (FNiagaraEmitterStateData* const State = GetProtected<FNiagaraEmitterStateData>(*Emitter, TEXT("EmitterState")))
+		{
+			State->LoopBehavior = ENiagaraLoopBehavior::Once;
+			State->LoopDuration.InitConstant(ActiveTime);
+			State->InactiveResponse = ENiagaraEmitterInactiveResponse::Complete;
+		}
+		const float Margin = 600.f;
+		if (FBox* const Bounds = GetProtected<FBox>(*Emitter, TEXT("FixedBounds")))
+		{
+			*Bounds = FBox(FVector(-BoxSize.X * 0.5f - Margin, -BoxSize.Y * 0.5f - Margin, -300.f),
+				FVector(BoxSize.X * 0.5f + Margin, BoxSize.Y * 0.5f + Margin, 1200.f));
+		}
+		Emitter->PostEditChange();
+		return true;
+	};
+
+	bool bAnyModified = false;
+	if (SmokeMaterial)
+	{
+		FSpriteLayer GroundSmoke{ TEXT("GroundSmoke"), SmokeMaterial, 28.f, {0.75f, 1.25f}, {200.f, 200.f}, {360.f, 360.f}, {0.f, 0.f}, 0.f, 280.f, 0.6f, 180.f, 0.006f,
+			{ {0.f, 5.f}, {0.5f, 3.5f}, {1.f, 2.5f} }, { {0.f, 0.f}, {0.15f, 0.48f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 2.1f} },
+			ENiagaraSpriteAlignment::Unaligned, 0 };
+		GroundSmoke.BoxSize = FVector3f(BoxSize.X, BoxSize.Y * 0.9f, 30.f);
+		GroundSmoke.bUseVelocity = true;
+		GroundSmoke.VelocityMin = FVector3f(-60.f, -90.f, 120.f);
+		GroundSmoke.VelocityMax = FVector3f(140.f, 90.f, 280.f);
+		bAnyModified |= EnsureContactLayer(GroundSmoke);
+	}
+	if (EmberMaterial)
+	{
+		FSpriteLayer GroundEmbers{ TEXT("GroundEmbers"), EmberMaterial, 55.f, {0.4f, 0.75f}, {5.f, 14.f}, {10.f, 28.f}, {0.f, 0.f}, 0.f, 240.f, 0.5f, 220.f, 0.008f,
+			{ {0.f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.1f, 1.f}, {0.7f, 1.f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.5f} },
+			ENiagaraSpriteAlignment::VelocityAligned, 2 };
+		GroundEmbers.BoxSize = BoxSize;
+		GroundEmbers.bUseVelocity = true;
+		GroundEmbers.VelocityMin = FVector3f(-80.f, -150.f, 200.f);
+		GroundEmbers.VelocityMax = FVector3f(220.f, 150.f, 520.f);
+		bAnyModified |= EnsureContactLayer(GroundEmbers);
+	}
+	if (!bAnyModified)
+	{
+		return false;
+	}
+	Finish(System, false);
+	return true;
+}
+
+bool UknightMonsterFXBuilder::TightenBreathHeatSystem(UNiagaraSystem* System)
+{
+	using namespace knightMonsterFX;
+	if (!System)
+	{
+		return false;
+	}
+	bool bModified = false;
+	for (FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+	{
+		if (!Handle.GetIsEnabled() || Handle.GetName() != TEXT("Heat"))
+		{
+			continue;
+		}
+		UNiagaraStatelessEmitter* const Emitter = Handle.GetStatelessEmitter();
+		if (!Emitter)
+		{
+			continue;
+		}
+		if (UNiagaraStatelessModule_InitializeParticle* const Init = Get<UNiagaraStatelessModule_InitializeParticle>(*Emitter))
+		{
+			FNiagaraDistributionRangeVector2& Size = Init->SpriteSizeDistribution;
+			Size.Mode = ENiagaraDistributionMode::UniformRange;
+			Size.Min = FVector2f(220.f, 220.f);
+			Size.Max = FVector2f(340.f, 340.f);
+			Size.ChannelConstantsAndRanges = { 220.f, 340.f };
+		}
+		if (UNiagaraStatelessModule_ScaleSpriteSize* const ScaleSize = Get<UNiagaraStatelessModule_ScaleSpriteSize>(*Emitter))
+		{
+			ScaleSize->ScaleDistribution.Mode = ENiagaraDistributionMode::UniformCurve;
+			ScaleSize->ScaleDistribution.ChannelCurves.SetNum(1);
+			SetCurve(ScaleSize->ScaleDistribution.ChannelCurves[0], { {0.f, 0.5f}, {0.3f, 0.9f}, {1.f, 1.35f} });
+			ScaleSize->ScaleDistribution.UpdateValuesFromDistribution();
+		}
+		Emitter->PostEditChange();
+		bModified = true;
+	}
+	if (!bModified)
+	{
+		return false;
+	}
+	Finish(System, false);
+	return true;
 }

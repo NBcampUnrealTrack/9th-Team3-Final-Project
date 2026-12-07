@@ -141,13 +141,32 @@ void UknightAnimNotify_SpawnGroundFX::SpawnAtGroundHit(USkeletalMeshComponent* M
 	{
 		return;
 	}
-	if (UNiagaraComponent* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Point, Facing, FVector(Scale), true, false, ENCPoolMethod::AutoRelease))
+	UknightGameplayAbility_MonsterAreaAttack* SweepCleanupAttack = nullptr;
+	if (!DamageZone.bEnabled)
+	{
+		if (const UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner))
+		{
+			if (UknightGameplayAbility_MonsterAreaAttack* const Attack = Cast<UknightGameplayAbility_MonsterAreaAttack>(ASC->GetAnimatingAbility()))
+			{
+				if (Attack->HasAimSweepFlameCleanup())
+				{
+					SweepCleanupAttack = Attack;
+				}
+			}
+		}
+	}
+	const ENCPoolMethod PoolMethod = SweepCleanupAttack ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease;
+	if (UNiagaraComponent* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Point, Facing, FVector(Scale), true, false, PoolMethod))
 	{
 		for (const FName Emitter : DisabledEmitters)
 		{
 			FX->SetEmitterEnable(Emitter, false);
 		}
 		FX->Activate();
+		if (SweepCleanupAttack)
+		{
+			SweepCleanupAttack->RegisterAimGroundEffect(FX);
+		}
 		UknightCombatLibrary::MuteShowcaseEffectAudio(Owner, FX);
 	}
 }

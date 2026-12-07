@@ -71,7 +71,8 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildBreathGroundSystem(const FString& PackagePath, UMaterialInterface* FlameMaterial, UMaterialInterface* ScorchMaterial,
-		float Length = 1200.f, float Width = 600.f, float ActiveTime = 1.6f);
+		float Length = 1200.f, float Width = 600.f, float ActiveTime = 1.6f, UMaterialInterface* SmokeMaterial = nullptr,
+		UMaterialInterface* EmberMaterial = nullptr);
 
 	/**
 	 * 바닥에서 솟구치는 불기둥 한 번과, 그 자리에 5초쯤 남는 빛나는 잔열 자국(데칼). 월드에 스폰하는 일회성이라 cm 그대로다.
@@ -547,4 +548,12 @@ public:
 	/** 헤드리스 검증용: 품질 0~3별 활성 이미터와 스폰 배율 요약을 문자열로 반환한다(호출 후 품질 오버라이드 원복). */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static FString DescribeSystemScalability(UNiagaraSystem* System);
+
+	/** 기존 NS_Janyeol_BreathGround의 Scorch·GroundFlames는 유지한 채 GroundSmoke·GroundEmbers 보조 이미터를 추가·갱신한다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static bool AddBreathGroundContactLayers(UNiagaraSystem* System, UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial);
+
+	/** 기존 NS_Janyeol_BreathHeat의 입자 크기와 상승 확산 곡선을 불줄기 폭 안쪽으로 조인다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static bool TightenBreathHeatSystem(UNiagaraSystem* System);
 };

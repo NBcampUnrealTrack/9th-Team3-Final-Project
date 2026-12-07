@@ -1172,6 +1172,14 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweepArc(AknightMonsterC
 	AimYaw = FMath::Clamp(AimYaw + Error * FMath::Min(1.f, 8.f * DeltaTime), -AimSweepMaxYaw, AimSweepMaxYaw);
 }
 
+void UknightGameplayAbility_MonsterAreaAttack::RegisterAimGroundEffect(UNiagaraComponent* FX)
+{
+	if (FX)
+	{
+		GroundTrackEffects.Add(FX);
+	}
+}
+
 void UknightGameplayAbility_MonsterAreaAttack::StopAimSweep()
 {
 	for (const TWeakObjectPtr<UNiagaraComponent>& Entry : GroundTrackEffects)
@@ -1179,6 +1187,10 @@ void UknightGameplayAbility_MonsterAreaAttack::StopAimSweep()
 		if (UNiagaraComponent* FX = Entry.Get())
 		{
 			for (FName Flame : GroundTrackFlameEmitters)
+			{
+				FX->SetEmitterEnable(Flame, false);
+			}
+			for (FName Flame : AimSweepFlameEmitters)
 			{
 				FX->SetEmitterEnable(Flame, false);
 			}
@@ -1198,7 +1210,7 @@ void UknightGameplayAbility_MonsterAreaAttack::StopAimSweep()
 	}
 }
 
-void UknightGameplayAbility_MonsterAreaAttack::SpawnAimGroundFX() const
+void UknightGameplayAbility_MonsterAreaAttack::SpawnAimGroundFX()
 {
 	const AActor* const Avatar = GetAvatarActorFromActorInfo();
 	UWorld* const World = GetWorld();
@@ -1214,7 +1226,13 @@ void UknightGameplayAbility_MonsterAreaAttack::SpawnAimGroundFX() const
 	if (World->LineTraceSingleByObjectType(Hit, Source + FVector(0.f, 0.f, 3000.f), Source - FVector(0.f, 0.f, 3000.f),
 		FCollisionObjectQueryParams(ECC_WorldStatic), Params))
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, AimSweepGroundFX, Hit.ImpactPoint, Facing, FVector(1.f), true, true, ENCPoolMethod::AutoRelease);
+		const bool bCoolOnEnd = !AimSweepFlameEmitters.IsEmpty();
+		UNiagaraComponent* const FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, AimSweepGroundFX, Hit.ImpactPoint, Facing,
+			FVector(1.f), true, true, bCoolOnEnd ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease);
+		if (FX && bCoolOnEnd)
+		{
+			GroundTrackEffects.Add(FX);
+		}
 	}
 }
 
