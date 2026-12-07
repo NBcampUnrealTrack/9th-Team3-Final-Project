@@ -41,9 +41,11 @@ namespace
 	// 락온 상태가 아닐 때는 캐릭터가 지금 보는 방향으로 공격한다(카메라 정면으로 돌리지 않는다).
 	// 예전에는 공격·콤보 다음 타마다 화면 중앙(카메라 방향)으로 한 프레임에 돌려, 공격 도중 카메라를 돌리면 몸이 순식간에 따라 돌았다.
 	// bPreferMoveDirection(대쉬공격)이면 누르고 있는 이동 입력 방향, 입력이 없으면 이동 속도 방향을 본다. 둘 다 없으면 그대로.
-	void FaceMoveDirectionIfUnlocked(ACharacter* Character, const UAbilitySystemComponent* ASC, const bool bPreferMoveDirection)
+	// bEvenWhenLockedOn(달리기 공격)이면 락온 중에도 이동 방향을 본다.
+	void FaceMoveDirectionIfUnlocked(ACharacter* Character, const UAbilitySystemComponent* ASC, const bool bPreferMoveDirection, const bool bEvenWhenLockedOn)
 	{
-		if (!Character || !bPreferMoveDirection || (ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_LockedOn)))
+		if (!Character || !bPreferMoveDirection
+			|| (!bEvenWhenLockedOn && ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_LockedOn)))
 		{
 			return;
 		}
@@ -158,7 +160,7 @@ void UknightGameplayAbility_MeleeAttack::ActivateAbility(const FGameplayAbilityS
 	{
 		// 락온 중이 아니면 지금 보는 방향 그대로 뽑는다(대쉬공격은 이동 방향). 공격은 StartAttack에서 한 번 더 맞춘다.
 		// (2026-10-20) 뽑기 없이 바로 공격하면 StartAttack만 돌린다(중복 호출 정리).
-		FaceMoveDirectionIfUnlocked(Cast<ACharacter>(GetAvatarActorFromActorInfo()), GetAbilitySystemComponentFromActorInfo(), bFaceMoveDirectionIfUnlocked);
+		FaceAttackMoveDirection();
 		// (2026-10-15) 뽑을 때는 항상 한손 스탠스로 시작한다.
 		UknightGameplayAbility_StanceSwitch::ResetToOneHanded(GetAbilitySystemComponentFromActorInfo());
 		// (2026-10-22) 뽑는 동안에는 걷지 않는다. 뽑기만 하면 칼이 손에 들어올 때(CheckDrawMoveCancel),
@@ -389,12 +391,12 @@ void UknightGameplayAbility_MeleeAttack::StartAttack()
 	else if (ForwardLungeDistance > 0.f)
 	{
 		// 락온 대상으로 끌려가지 않고 앞으로 ForwardLungeDistance만큼(앞에 적·벽이 있으면 그 앞까지).
-		FaceMoveDirectionIfUnlocked(Cast<ACharacter>(GetAvatarActorFromActorInfo()), GetAbilitySystemComponentFromActorInfo(), bFaceMoveDirectionIfUnlocked);
+		FaceAttackMoveDirection();
 		bLunge = SetForwardLungeWarpTarget(WarpLocation, WarpRotation, WarpTravel);
 	}
 	else
 	{
-		FaceMoveDirectionIfUnlocked(Cast<ACharacter>(GetAvatarActorFromActorInfo()), GetAbilitySystemComponentFromActorInfo(), bFaceMoveDirectionIfUnlocked);
+		FaceAttackMoveDirection();
 		const bool bWarp = UknightCombatLibrary::SetAttackWarpTarget(GetAvatarActorFromActorInfo(), WarpTargetName, MaxWarpDistance,
 			WarpStopDistance, bUseSoftTarget, SoftTargetRange, SoftTargetAngle);
 		bLunge = bWarp && UknightCombatLibrary::ComputeAttackWarp(GetAvatarActorFromActorInfo(), MaxWarpDistance, WarpStopDistance,
@@ -491,6 +493,17 @@ void UknightGameplayAbility_MeleeAttack::StartAttack()
 	}
 }
 
+bool UknightGameplayAbility_MeleeAttack::IsRunDirectionAttack() const
+{
+	return ActivationRequiredTags.HasTagExact(knightGameplayTags::State_Sprinting);
+}
+
+void UknightGameplayAbility_MeleeAttack::FaceAttackMoveDirection() const
+{
+	FaceMoveDirectionIfUnlocked(Cast<ACharacter>(GetAvatarActorFromActorInfo()), GetAbilitySystemComponentFromActorInfo(),
+		bFaceMoveDirectionIfUnlocked, IsRunDirectionAttack());
+}
+
 bool UknightGameplayAbility_MeleeAttack::SetForwardLungeWarpTarget(FVector& OutLocation, FRotator& OutRotation, float& OutTravel) const
 {
 	ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
@@ -567,7 +580,12 @@ void UknightGameplayAbility_MeleeAttack::BeginStartupDelay(const float Delay)
 	FVector WarpLocation;
 	FRotator WarpRotation;
 	float WarpTravel = 0.f;
-	if (UknightCombatLibrary::ComputeAttackWarp(Character, MaxWarpDistance, WarpStopDistance, bUseSoftTarget, SoftTargetRange,
+	if (IsRunDirectionAttack())
+	{
+		// 달리기 공격은 락온 중에도 대상 쪽으로 돌지 않고 달리던 방향 그대로 예열한다.
+		FaceAttackMoveDirection();
+	}
+	else if (UknightCombatLibrary::ComputeAttackWarp(Character, MaxWarpDistance, WarpStopDistance, bUseSoftTarget, SoftTargetRange,
 		SoftTargetAngle, WarpLocation, WarpRotation, WarpTravel))
 	{
 		Character->SetActorRotation(FRotator(0.f, WarpRotation.Yaw, 0.f));

@@ -446,6 +446,15 @@ private:
 	void StartAttack();
 	/** ForwardLungeDistance: 바라보는 방향 앞 지점(적·벽이 있으면 그 앞)으로 워프 대상을 잡는다. */
 	bool SetForwardLungeWarpTarget(FVector& OutLocation, FRotator& OutRotation, float& OutTravel) const;
+
+	/**
+	 * bFaceMoveDirectionIfUnlocked면 이동 입력(없으면 이동 속도) 방향으로 몸을 돌린다. 락온 중에는 돌지 않는데,
+	 * 달리기 중에만 나가는 공격(ActivationRequiredTags에 State.Sprinting, 달리기 공격)은 락온 중에도 달리던 방향으로 돈다.
+	 */
+	void FaceAttackMoveDirection() const;
+
+	/** 달리기 중에만 나가는 공격인지(ActivationRequiredTags에 State.Sprinting). 락온 중에도 대상 대신 달리던 방향으로 공격한다. */
+	bool IsRunDirectionAttack() const;
 	/** bWarpToParriedAttacker이고 락온이 아닐 때 돌진할 패링한 적. 없거나 죽었으면 null. */
 	AActor* GetParriedWarpTarget() const;
 	/** 지금 스탠스에 맞는 공격 몽타주. 무작위 목록이 있으면 이번 발동에 처음 부를 때 하나를 골라 끝날 때까지 같은 것을 준다. */

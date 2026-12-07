@@ -152,7 +152,7 @@ float UknightMovementComponent::GetMaxSpeed() const
 	}
 
 	// 달리기 잠금(수리 키트 사용 중) 또는 락온 후진 중에는 달리기 키를 누르고 있어도 걷기 기준.
-	const bool bRun = bWantsToRun && RunLockCount == 0 && !IsMovingBackwardWhileLockedOn(*this, LockOnRunMinForwardDot);
+	const bool bRun = bWantsToRun && RunLockCount == 0 && !IsRunBlockedByLockOn();
 	const float BaseSpeed = bRun ? BaseRunSpeed : BaseWalkSpeed;
 	const float SpeedScale = bRun
 		? GetMechAttributeValue(UknightAttributeSet::GetRunSpeedAttribute(), 1.f)
@@ -163,7 +163,12 @@ float UknightMovementComponent::GetMaxSpeed() const
 bool UknightMovementComponent::IsRunning() const
 {
 	return bWantsToRun && RunLockCount == 0 && MoveInputLockCount == 0 && IsMovingOnGround()
-		&& !GetCurrentAcceleration().IsNearlyZero() && !IsMovingBackwardWhileLockedOn(*this, LockOnRunMinForwardDot);
+		&& !GetCurrentAcceleration().IsNearlyZero() && !IsRunBlockedByLockOn();
+}
+
+bool UknightMovementComponent::IsRunBlockedByLockOn() const
+{
+	return !bLockOnRunFacesMove && IsMovingBackwardWhileLockedOn(*this, LockOnRunMinForwardDot);
 }
 
 float UknightMovementComponent::GetMaxAcceleration() const
@@ -462,7 +467,7 @@ void UknightMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovem
 
 bool UknightMovementComponent::ShouldHaveSprintTag() const
 {
-	if (!bWantsToRun || RunLockCount > 0 || !IsMovingOnGround() || IsMovingBackwardWhileLockedOn(*this, LockOnRunMinForwardDot))
+	if (!bWantsToRun || RunLockCount > 0 || !IsMovingOnGround() || IsRunBlockedByLockOn())
 	{
 		return false;
 	}
@@ -497,15 +502,18 @@ void UknightMovementComponent::OnMovementUpdated(float DeltaSeconds, const FVect
 	const bool bCharging = ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Charging);
 	const bool bChargingUnlocked = !bLockedOn && bCharging;
 	const bool bGuardingUnlocked = !bLockedOn && ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Guarding);
+	// 락온 중이라도 달리는 동안은(bLockOnRunFacesMove) 대상 대신 달리는 방향으로 몸을 돌린다. 걸을 때는 대상을 본다.
+	const bool bLockOnRunning = bLockedOn && bLockOnRunFacesMove && !bCharging && IsRunning();
+	const bool bFaceLockTarget = bLockedOn && !bLockOnRunning;
 	// 공격 도중(RotationLockCount)에도 이동 방향으로 돌지 않는다.
-	bOrientRotationToMovement = !bLockedOn && !bChargingUnlocked && !bGuardingUnlocked && RotationLockCount == 0;
+	bOrientRotationToMovement = !bFaceLockTarget && !bChargingUnlocked && !bGuardingUnlocked && RotationLockCount == 0;
 	// 차지 중에는 bTurnWhileCharging을 켰을 때만 돈다(끄면 차지 시작·해방 순간에 어빌리티가 맞춘 방향 그대로).
 	// 패링 창·패링 뒤 밀려나는 동안·공격 도중(회전 잠금)에는 락온 대상을 따라 돌지 않는다.
 	const UWorld* const World = GetWorld();
 	const bool bLockOnTurnBlocked = RotationLockCount > 0
 		|| (ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Parrying))
 		|| (World && World->GetTimeSeconds() < LockOnTurnBlockedUntil);
-	const bool bTurnToFace = bCharging ? bTurnWhileCharging : (bLockedOn && !bLockOnTurnBlocked);
+	const bool bTurnToFace = bCharging ? bTurnWhileCharging : (bFaceLockTarget && !bLockOnTurnBlocked);
 	if (bTurnToFace && UpdatedComponent && MoveInputLockCount == 0 && !IsLandingMovementLocked() && !HasAnimRootMotion())
 	{
 		const bool bBlocked = ASC && (ASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead)
