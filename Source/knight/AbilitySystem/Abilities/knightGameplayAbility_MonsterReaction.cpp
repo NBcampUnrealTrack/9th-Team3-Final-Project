@@ -491,7 +491,7 @@ void UknightGameplayAbility_MonsterReaction::HandleHoldFinished()
 	}
 	if (RecoverMontage)
 	{
-		UAbilityTask_PlayMontageAndWait* const RecoverTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, TEXT("Recover"), RecoverMontage);
+		UAbilityTask_PlayMontageAndWait* const RecoverTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, TEXT("Recover"), RecoverMontage, RecoverPlayRate);
 		RecoverTask->OnCompleted.AddDynamic(this, &ThisClass::HandleRecoverFinished);
 		RecoverTask->OnBlendOut.AddDynamic(this, &ThisClass::HandleRecoverFinished);
 		RecoverTask->OnInterrupted.AddDynamic(this, &ThisClass::HandleRecoverFinished);

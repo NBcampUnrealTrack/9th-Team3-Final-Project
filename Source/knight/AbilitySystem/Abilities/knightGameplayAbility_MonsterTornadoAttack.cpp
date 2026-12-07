@@ -55,6 +55,54 @@ void UknightGameplayAbility_MonsterTornadoAttack::ActivateAbility(const FGamepla
 	AnimRateTarget = 1.f;
 	StrainAirAlpha = 1.f;
 	StrainRecoverAt = -1.f;
+	// 타깃이 바로 옆에 붙어 있으면 먼저 타깃 반대쪽으로 물러난다. 날갯짓(SummonMontage)·예고·회오리는 물러난 뒤에 시작한다.
+	RetreatDelay = 0.f;
+	AActor* const Avatar = GetAvatarActorFromActorInfo();
+	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Avatar);
+	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
+	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	if (RetreatTriggerDistance > 0.f && Avatar && Target)
+	{
+		const FVector Away = (Avatar->GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
+		const float Distance = FVector::Dist2D(Avatar->GetActorLocation(), Target->GetActorLocation());
+		if (Distance < RetreatTriggerDistance && !Away.IsNearlyZero() && RetreatDistance > Distance)
+		{
+			RetreatStart = Avatar->GetActorLocation();
+			RetreatEnd = RetreatStart + Away * (RetreatDistance - Distance);
+			// 벽·바위에 막히면 그 앞까지만 간다(몸 캡슐로 훑는다).
+			if (const UCapsuleComponent* const Capsule = Monster->GetCapsuleComponent(); Capsule && GetWorld())
+			{
+				FHitResult Hit;
+				FCollisionQueryParams Params(SCENE_QUERY_STAT(knightTornadoRetreat), false, Avatar);
+				if (GetWorld()->SweepSingleByObjectType(Hit, RetreatStart, RetreatEnd, FQuat::Identity, FCollisionObjectQueryParams(ECC_WorldStatic),
+					FCollisionShape::MakeSphere(Capsule->GetScaledCapsuleRadius()), Params))
+				{
+					RetreatEnd = Hit.Location;
+				}
+			}
+			if (FVector::Dist2D(RetreatStart, RetreatEnd) > 100.f)
+			{
+				RetreatDelay = RetreatTime;
+				Phase = EPhase::Retreat;
+				UE_LOG(LogknightAI, Log, TEXT("%s: target %.0f cm away, retreating %.0f cm before the tornado."), *GetNameSafe(Avatar),
+					Distance, FVector::Dist2D(RetreatStart, RetreatEnd));
+			}
+		}
+	}
+	if (RetreatDelay <= 0.f)
+	{
+		StartSummon();
+	}
+	UAbilityTask_Repeat* const Task = UAbilityTask_Repeat::RepeatAction(this, knightMonsterTornadoAttack::TickInterval, knightMonsterTornadoAttack::MaxTicks);
+	Task->OnPerformAction.AddDynamic(this, &ThisClass::HandleTick);
+	TickTask = Task;
+	Task->ReadyForActivation();
+}
+
+void UknightGameplayAbility_MonsterTornadoAttack::StartSummon()
+{
+	Phase = EPhase::Summon;
+	PhaseTime = 0.f;
 	// 첫 회오리가 솟을 때까지.
 	StartAttackWarning(SpawnTime);
 	if (SummonMontage)
@@ -62,10 +110,6 @@ void UknightGameplayAbility_MonsterTornadoAttack::ActivateAbility(const FGamepla
 		UAbilityTask_PlayMontageAndWait* const MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, SummonMontage);
 		MontageTask->ReadyForActivation();
 	}
-	UAbilityTask_Repeat* const Task = UAbilityTask_Repeat::RepeatAction(this, knightMonsterTornadoAttack::TickInterval, knightMonsterTornadoAttack::MaxTicks);
-	Task->OnPerformAction.AddDynamic(this, &ThisClass::HandleTick);
-	TickTask = Task;
-	Task->ReadyForActivation();
 }
 
 void UknightGameplayAbility_MonsterTornadoAttack::HandleTick(int32 ActionNumber)
@@ -83,6 +127,27 @@ void UknightGameplayAbility_MonsterTornadoAttack::HandleTick(int32 ActionNumber)
 	}
 	switch (Phase)
 	{
+	case EPhase::Retreat:
+	{
+		// 타깃을 바라본 채 뒤로 물러난다. 높이는 떠 있는 높이(호버) 그대로 두고 수평으로만 옮긴다.
+		const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
+		const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+		if (UknightMonsterMovementComponent* const Movement = Monster->GetMonsterMovementComponent(); Movement && Target)
+		{
+			Movement->TurnTowards(Target->GetActorLocation(), DeltaTime, TurnRate, 2.f);
+		}
+		const float Alpha = FMath::Clamp(PhaseTime / FMath::Max(RetreatDelay, 0.01f), 0.f, 1.f);
+		const FVector Flat = FMath::Lerp(RetreatStart, RetreatEnd, FMath::SmoothStep(0.f, 1.f, Alpha));
+		if (AActor* const Avatar = GetAvatarActorFromActorInfo())
+		{
+			Avatar->SetActorLocation(FVector(Flat.X, Flat.Y, Avatar->GetActorLocation().Z), true);
+		}
+		if (Alpha >= 1.f)
+		{
+			StartSummon();
+		}
+		break;
+	}
 	case EPhase::Summon:
 	{
 		const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
@@ -187,7 +252,7 @@ void UknightGameplayAbility_MonsterTornadoAttack::HandleTick(int32 ActionNumber)
 				HandleGetUpFinished();
 				return;
 			}
-			UAbilityTask_PlayMontageAndWait* const GetUpTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, GetUpMontage);
+			UAbilityTask_PlayMontageAndWait* const GetUpTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, GetUpMontage, GetUpPlayRate);
 			GetUpTask->OnCompleted.AddDynamic(this, &ThisClass::HandleGetUpFinished);
 			GetUpTask->OnBlendOut.AddDynamic(this, &ThisClass::HandleGetUpFinished);
 			GetUpTask->OnInterrupted.AddDynamic(this, &ThisClass::HandleGetUpFinished);

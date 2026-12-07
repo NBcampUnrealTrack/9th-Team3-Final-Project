@@ -388,8 +388,19 @@ protected:
 	 * 락온 중에는 이동 방향이 앞(캐릭터가 보는 쪽)과 이 값 이상으로 겹칠 때만 달린다(내적, 1 = 정면).
 	 * 0.5면 W+A·W+D(약 0.71)는 달리고, A·D만(0)이나 뒤로는 걷는다. 전에는 뒤로 갈 때만 막아서 옆으로도 달렸다. 바뀔 수 있는 값.
 	 */
-	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Speed", meta=(ClampMin=-1, ClampMax=1))
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Speed", meta=(ClampMin=-1, ClampMax=1, EditCondition="!bLockOnRunFacesMove"))
 	float LockOnRunMinForwardDot = 0.5f;
+
+	/**
+	 * 켜면 락온 중에도 달리는 동안(달리기 키 + 이동 입력)은 락온 대상 대신 달리는 방향으로 몸을 돌리고, 옆·뒤로도 달린다.
+	 * 걷는 동안은 지금처럼 대상을 바라보며 옆걸음한다. 달리다 공격하면 달리는 방향으로 나간다(달리기 공격).
+	 * 끄면 예전처럼 락온 중엔 늘 대상을 보고, LockOnRunMinForwardDot보다 옆·뒤로 갈 때는 걷는다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Speed")
+	bool bLockOnRunFacesMove = true;
+
+	/** 락온 때문에 달리기가 막히는지: bLockOnRunFacesMove가 꺼져 있고 락온 중 옆·뒤로 갈 때. */
+	bool IsRunBlockedByLockOn() const;
 
 	/** 배율 1.0일 때의 점프 힘(위쪽 초기 속도). */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Movement|Speed", meta=(ClampMin=0, Units="CentimetersPerSecond"))

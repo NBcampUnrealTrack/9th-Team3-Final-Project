@@ -108,6 +108,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Tornado", meta=(ClampMin=0, Units="deg"))
 	float TurnRate = 180.f;
 
+	/**
+	 * 발동할 때 타깃이 이 거리(수평, cm) 안에 붙어 있으면, 회오리를 만들기 전에 타깃 반대쪽으로 물러난다(바로 옆에서 쏘지 않게).
+	 * 0이면 물러나지 않는다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Retreat", meta=(ClampMin=0, Units="cm"))
+	float RetreatTriggerDistance = 0.f;
+
+	/** 물러난 뒤 타깃과의 수평 거리(cm). 벽에 막히면 그 앞까지만 간다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Retreat", meta=(ClampMin=0, Units="cm"))
+	float RetreatDistance = 1500.f;
+
+	/** 물러나는 데 걸리는 시간(초). 이만큼 첫 회오리와 예고가 늦어진다. 바뀔 수 있는 값. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Retreat", meta=(ClampMin=0.05, Units="s"))
+	float RetreatTime = 1.f;
+
 	/** 발동부터 지치기 시작하기까지. 마지막 회오리가 생긴 뒤여야 한다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Land", meta=(ClampMin=0, Units="s"))
 	float ExhaustTime = 2.5f;
@@ -190,6 +205,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Land")
 	TObjectPtr<UAnimMontage> GetUpMontage;
 
+	/**
+	 * GetUpMontage 재생 속도. 1보다 낮추면 천천히 일어나 일어나는 동안(State.Monster.GettingUp, 잔향 가슴 약점 노출)이 길어진다.
+	 * 0.8이면 1.25배. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Land", meta=(ClampMin=0.1, ClampMax=3))
+	float GetUpPlayRate = 1.f;
+
 private:
 	UFUNCTION()
 	void HandleTick(int32 ActionNumber);
@@ -197,6 +219,8 @@ private:
 	UFUNCTION()
 	void HandleGetUpFinished();
 
+	/** 날갯짓(SummonMontage)과 첫 회오리 예고를 시작한다(Summon 단계). 물러났으면 물러난 뒤에 부른다. */
+	void StartSummon();
 	void SpawnTornado(int32 Index, int32 Count);
 	void StartLand();
 	void PlayLandMontage();
@@ -209,11 +233,15 @@ private:
 	void StartSpawnStrain();
 	void UpdateAnimRate(float DeltaTime);
 
-	enum class EPhase : uint8 { Summon, Tired, Throw, Land, GetUp };
+	enum class EPhase : uint8 { Retreat, Summon, Tired, Throw, Land, GetUp };
 
 	TWeakObjectPtr<UAbilityTask_Repeat> TickTask;
 	EPhase Phase = EPhase::Summon;
 	float PhaseTime = 0.f;
+	/** 이번 발동에서 물러나는 시간(물러나지 않으면 0). 회오리·예고·지침 시각이 이만큼 늦어진다. */
+	float RetreatDelay = 0.f;
+	FVector RetreatStart = FVector::ZeroVector;
+	FVector RetreatEnd = FVector::ZeroVector;
 	int32 SpawnCount = 0;
 	int32 Spawned = 0;
 	bool bEnraged = false;
