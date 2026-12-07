@@ -713,14 +713,21 @@ bool UknightGameplayAbility_JanhyangResonance::UpdateRing(FRing& Ring, float Del
 	UpdateRingWall(Ring);
 	Ring.SplashIn -= Delta;
 	const APawn* const Viewer = Target();
+	const int32 SplashQuality = UknightCombatLibrary::GetEffectsQualityLevel();
 	const bool bMidway = Ring.bInward ? Ring.Radius > Ring.Reach + 300.f : Ring.Radius > 200.f && Ring.Radius < Ring.Reach - 300.f;
-	if (Ring.SplashIn <= 0.f && Viewer && !Ring.bHarmless && bMidway)
+	if (SplashQuality >= 2 && (!Ring.bScream || Ring.bFinal || SplashQuality >= 3) && Ring.SplashIn <= 0.f && Viewer && !Ring.bHarmless && bMidway)
 	{
 		// Water thrown up along the stretch of the front that faces the player: where it is seen, not all the way round.
-		Ring.SplashIn = .12f;
+		Ring.SplashIn = SplashQuality >= 3 ? .12f : .18f;
 		const FVector Toward = (Viewer->GetActorLocation() - Ring.Origin).GetSafeNormal2D();
 		const float Base = FMath::Atan2(Toward.Y, Toward.X);
-		for (const float Offset : {-18.f, 0.f, 18.f})
+		const float SplashScale = SplashQuality >= 3 ? SplashEffect.Scale : SplashEffect.Scale * 0.85f;
+		static constexpr float TripleOffsets[] = {-18.f, 0.f, 18.f};
+		static constexpr float SingleOffsets[] = {0.f};
+		const TConstArrayView<float> Offsets = SplashQuality >= 3
+			? MakeArrayView(TripleOffsets)
+			: MakeArrayView(SingleOffsets);
+		for (const float Offset : Offsets)
 		{
 			const float Angle = Base + FMath::DegreesToRadians(Offset + FMath::FRandRange(-6.f, 6.f));
 			const FVector Out(FMath::Cos(Angle), FMath::Sin(Angle), 0.f);
@@ -729,7 +736,7 @@ bool UknightGameplayAbility_JanhyangResonance::UpdateRing(FRing& Ring, float Del
 			if (FVector::Dist2D(At, Viewer->GetActorLocation()) < 1000.f) continue;
 			if (UNiagaraSystem* const System = SplashEffect.System.Get())
 			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, (Ring.bInward ? -Out : Out).Rotation(), FVector(SplashEffect.Scale), true, true,
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(GetWorld(), System, At, (Ring.bInward ? -Out : Out).Rotation(), FVector(SplashScale), true, true,
 					ENCPoolMethod::AutoRelease);
 			}
 		}
@@ -876,11 +883,17 @@ void UknightGameplayAbility_JanhyangResonance::UpdateRingWall(FRing& Ring)
 	UV.Reserve(Count);
 	Colors.Reserve(Count);
 	Tangents.Reserve(Count);
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
 	for (int32 Layer = 0; Layer < UE_ARRAY_COUNT(RippleOffsets); ++Layer)
 	{
+		const float LayerWeight = Layer == 0 ? 1.f
+			: (EffectsQuality >= 3 ? 1.f
+			: (EffectsQuality == 2 ? (Layer == 1 ? 1.f : 0.6f)
+			: (EffectsQuality == 1 ? (Layer == 1 ? (Ring.bHarmless ? 0.35f : 0.7f) : 0.f) : 0.f)));
 		const float Radius = FMath::Max(Ring.Radius - Behind * RippleOffsets[Layer], 1.f);
-		const float Alpha = Ring.bInward || Ring.Radius > RippleOffsets[Layer] ? RippleAlphas[Layer] * Fade : 0.f;
-		const float Top = Ring.Height * RippleHeights[Layer];
+		const float BaseAlpha = Ring.bInward || Ring.Radius > RippleOffsets[Layer] ? RippleAlphas[Layer] * Fade : 0.f;
+		const float Alpha = BaseAlpha * LayerWeight;
+		const float Top = LayerWeight > 0.f ? Ring.Height * RippleHeights[Layer] : 0.f;
 		const FLinearColor Color = Layer == 0 ? Ring.LeadColor : Ring.TrailColor;
 		const int32 First = Vertices.Num();
 		for (int32 Segment = 0; Segment <= WallSegments; ++Segment)
@@ -932,17 +945,18 @@ void UknightGameplayAbility_JanhyangResonance::UpdateRingWall(FRing& Ring)
 	Tangents.Reset();
 	const float TopLatitude = Ring.bFinal ? .5f * PI
 		: FMath::Clamp(FMath::Acos(FMath::Clamp(1.f - 650.f / FMath::Max(Ring.Radius, 1.f), -1.f, 1.f)), FMath::DegreesToRadians(15.f), FMath::DegreesToRadians(70.f));
+	const float DomeWeight = EffectsQuality >= 3 ? 1.f : (EffectsQuality == 2 && Ring.bFinal ? 0.75f : 0.f);
 	for (int32 Row = 0; Row <= DomeRows; ++Row)
 	{
 		const float Latitude = TopLatitude * Row / DomeRows;
 		const float Across = FMath::Cos(Latitude);
 		const float Up = FMath::Sin(Latitude);
-		const float Alpha = DomeAlpha * FMath::Lerp(1.f, Ring.bFinal ? .15f : 0.f, float(Row) / DomeRows);
+		const float Alpha = DomeAlpha * DomeWeight * FMath::Lerp(1.f, Ring.bFinal ? .15f : 0.f, float(Row) / DomeRows);
 		for (int32 Segment = 0; Segment <= DomeSegments; ++Segment)
 		{
 			const float Angle = 2.f * PI * Segment / DomeSegments;
 			const FVector Out(FMath::Cos(Angle) * Across, FMath::Sin(Angle) * Across, Up);
-			Vertices.Add(Out * Ring.Radius);
+			Vertices.Add(DomeWeight > 0.f ? Out * Ring.Radius : FVector::ZeroVector);
 			Normals.Add(Out);
 			UV.Add(FVector2D(float(Segment) / DomeSegments, float(Row) / DomeRows));
 			Colors.Add(FLinearColor(DomeColor.R, DomeColor.G, DomeColor.B, Alpha));
@@ -1077,7 +1091,8 @@ void UknightGameplayAbility_JanhyangResonance::ScreamPresentation()
 	ScreamFxLeft = 3.5f;
 	FinaleAge = 0.f;
 	NextAftershock = .3f;
-	if (UClass* const Class = StormClass.LoadSynchronous(); Class && GetWorld()->GetNetMode() != NM_DedicatedServer)
+	if (UClass* const Class = StormClass.LoadSynchronous(); Class && GetWorld()->GetNetMode() != NM_DedicatedServer
+		&& UknightCombatLibrary::GetEffectsQualityLevel() >= 3)
 	{
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -1469,7 +1484,17 @@ void UknightGameplayAbility_JanhyangResonance::Step()
 		if (StageTime >= DescentSeconds)
 		{
 			bLanded = true;
-			SpawnEffect(LandEffect, Boss->GetActorLocation());
+			const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+			if (EffectsQuality >= 3)
+			{
+				SpawnEffect(LandEffect, Boss->GetActorLocation());
+			}
+			else if (EffectsQuality >= 1)
+			{
+				FknightResonanceEffect ScaledLand = LandEffect;
+				ScaledLand.Scale *= (EffectsQuality == 1 ? 0.55f : 0.80f);
+				SpawnEffect(ScaledLand, Boss->GetActorLocation());
+			}
 			PlaySound(LandSound.Get(), Boss->GetActorLocation(), .8f, 1.6f);
 			Boss->FinishFinalUltimate();
 			K2_EndAbility();

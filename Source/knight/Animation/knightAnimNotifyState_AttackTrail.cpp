@@ -33,7 +33,8 @@ void UknightAnimNotifyState_AttackTrail::NotifyBegin(USkeletalMeshComponent* Mes
 		return;
 	}
 
-	const float LifeScale = Quality == 0 ? LowLifetimeScale : (Quality == 1 ? MediumLifetimeScale : 1.f);
+	const float LifeScale = Quality == 0 ? LowLifetimeScale
+		: (Quality == 1 ? MediumLifetimeScale : (Quality == 2 ? HighLifetimeScale : 1.f));
 	const bool bAllowGouge = GougeMaterial && Quality >= GougeMinQuality;
 
 	UknightAttackTrailComponent::FSettings Settings;

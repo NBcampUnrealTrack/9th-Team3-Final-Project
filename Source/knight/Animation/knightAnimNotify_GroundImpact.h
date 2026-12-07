@@ -120,4 +120,16 @@ protected:
 	/** 중간(1) 품질일 때 DecalLifeTime·DecalFadeTime에 곱하는 배율(짧게 사라지는 균열 표현용). */
 	UPROPERTY(EditAnywhere, Category="Ground Impact|Scalability", meta=(ClampMin=0.05))
 	float MediumDecalLifeMultiplier = 1.f;
+
+	/** 이펙트 품질(0~3)이 이 값 이상일 때만 수면 물보라 파티클을 스폰한다(파동은 항상 유지). */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 WaterSplashMinQuality = 0;
+
+	/** 중간(1) 품질일 때 수면 물보라 스케일에 곱하는 배율. */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Scalability", meta=(ClampMin=0.05))
+	float MediumWaterSplashScaleMultiplier = 1.f;
+
+	/** 높음(2) 품질일 때 수면 물보라 스케일에 곱하는 배율. */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Scalability", meta=(ClampMin=0.05))
+	float HighWaterSplashScaleMultiplier = 1.f;
 };

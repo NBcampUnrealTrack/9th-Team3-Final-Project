@@ -131,6 +131,10 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Trail|Scalability", meta=(ClampMin=0.1, ClampMax=2.0))
 	float MediumLifetimeScale = 1.f;
 
+	/** 높음(2) 품질에서 Lifetime에 곱하는 배율. */
+	UPROPERTY(EditAnywhere, Category="Trail|Scalability", meta=(ClampMin=0.1, ClampMax=1.0))
+	float HighLifetimeScale = 1.f;
+
 	UPROPERTY(EditAnywhere, Category="Ground|Scalability", meta=(ClampMin=0, ClampMax=3))
 	int32 GougeMinQuality = 0;
 

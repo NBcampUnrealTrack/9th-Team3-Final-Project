@@ -1,6 +1,7 @@
 #include "Environment/knightWaterRippleSubsystem.h"
 
 #include "knight.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
@@ -526,6 +527,10 @@ void UknightWaterRippleSubsystem::UpdateContact(FTrackedCharacter& Tracked, FBod
 	if (bSubmerged && SideSpeed >= WakeSpeed && Now >= Contact.NextWakeTime && ClaimSplash(Tracked, Surface, MergeRadius, Now))
 	{
 		Contact.NextWakeTime = Now + Settings->SplashWakeInterval;
+		if (HalfWidth >= Settings->SplashHeavyMinBodySize && UknightCombatLibrary::GetEffectsQualityLevel() < 2)
+		{
+			return;
+		}
 		const float SpeedScale = FMath::Clamp(SideSpeed / (WakeSpeed * 2.f), Settings->SplashSpeedScaleRange.X, Settings->SplashSpeedScaleRange.Y);
 #if !UE_BUILD_SHIPPING
 		if (knightWaterRipple::CVarDebug.GetValueOnGameThread() >= 2)
@@ -582,14 +587,27 @@ void UknightWaterRippleSubsystem::SpawnSplash(const FVector& Location, float Siz
 {
 	UWorld* const World = GetWorld();
 	const UknightWaterRippleSettings* const Settings = GetDefault<UknightWaterRippleSettings>();
-	const bool bHeavy = SizeScale >= Settings->SplashHeavyScale && HalfWidth >= Settings->SplashHeavyMinBodySize && SplashHeavySystem;
+	const bool bLargeMonsterBody = HalfWidth >= Settings->SplashHeavyMinBodySize;
+	const int32 Quality = bLargeMonsterBody ? UknightCombatLibrary::GetEffectsQualityLevel() : 3;
+	const bool bHeavy = SizeScale >= Settings->SplashHeavyScale && bLargeMonsterBody && SplashHeavySystem;
 	UNiagaraSystem* const System = bHeavy ? SplashHeavySystem.Get() : SplashSystem.Get();
 	float Scale = Settings->SplashScale * FMath::Min(SizeScale, Settings->SplashMaxScale);
 	if (!bHeavy)
 	{
 		Scale = FMath::Min(Scale, Settings->SplashLightMaxScale);
 	}
-	if (System)
+	if (bLargeMonsterBody)
+	{
+		if (Quality == 1)
+		{
+			Scale *= 0.55f;
+		}
+		else if (Quality == 2)
+		{
+			Scale *= 0.80f;
+		}
+	}
+	if (System && (!bLargeMonsterBody || Quality >= 1))
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Location, FRotator::ZeroRotator, FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
 	}

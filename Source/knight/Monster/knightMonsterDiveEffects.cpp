@@ -1,6 +1,7 @@
 #include "Monster/knightMonsterDiveEffects.h"
 
 #include "Camera/knightCameraModifier_RoarShockwave.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "Environment/knightWaterRippleSubsystem.h"
@@ -62,38 +63,43 @@ void FknightMonsterDiveEffects::StartDive(ACharacter& Character, const FVector& 
 		return;
 	}
 	const FRotator Rotation = DiveDirection.Rotation();
-	if (LaunchEffect)
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (LaunchEffect && EffectsQuality >= 1)
 	{
 		// 패링으로 끊기면 지워야 하므로 풀을 쓰지 않는다(풀로 돌아간 컴포넌트를 다른 이펙트가 다시 쓰면 잘못 끄게 된다).
 		Boom = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, LaunchEffect, GetSocketOrActor(Character, LaunchSocket), Rotation, FVector::OneVector, true, true,
 			ENCPoolMethod::None);
 	}
-	if (BowEffect)
+	if (BowEffect && EffectsQuality >= 1)
 	{
 		Bow = UNiagaraFunctionLibrary::SpawnSystemAttached(BowEffect, Root, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
 			EAttachLocation::KeepRelativeOffset, true, true, ENCPoolMethod::AutoRelease);
 	}
-	if (StreakEffect)
+	if (StreakEffect && EffectsQuality >= 2)
 	{
 		Streak = UNiagaraFunctionLibrary::SpawnSystemAttached(StreakEffect, Root, NAME_None, StreakOffset, FRotator::ZeroRotator,
 			EAttachLocation::KeepRelativeOffset, true, true, ENCPoolMethod::AutoRelease);
 	}
-	if (SkimEffect)
+	if (SkimEffect && EffectsQuality >= 2)
 	{
 		// 수면에 닿을 때만 켠다. 위치는 매 프레임 머리 아래 수면으로 옮긴다.
 		Skim = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, SkimEffect, Character.GetActorLocation(), Rotation, FVector::OneVector, false, false,
 			ENCPoolMethod::None);
 	}
-	for (const FknightDiveTrail& Trail : Trails)
+	if (EffectsQuality >= 2)
 	{
-		UknightAttackTrailComponent::FSettings Settings;
-		Settings.BaseSocket = Trail.BaseSocket;
-		Settings.TipSocket = Trail.TipSocket;
-		Settings.BaseRatio = Trail.BaseRatio;
-		Settings.TipExtension = Trail.TipExtension;
-		Settings.Lifetime = Trail.Lifetime;
-		Settings.FadeTime = Trail.FadeIn;
-		ActiveTrails.Add(UknightAttackTrailComponent::SpawnOn(Character.GetMesh(), Trail.Material, Settings));
+		const float TrailLifetimeScale = EffectsQuality == 2 ? 0.75f : 1.f;
+		for (const FknightDiveTrail& Trail : Trails)
+		{
+			UknightAttackTrailComponent::FSettings Settings;
+			Settings.BaseSocket = Trail.BaseSocket;
+			Settings.TipSocket = Trail.TipSocket;
+			Settings.BaseRatio = Trail.BaseRatio;
+			Settings.TipExtension = Trail.TipExtension;
+			Settings.Lifetime = Trail.Lifetime * TrailLifetimeScale;
+			Settings.FadeTime = Trail.FadeIn;
+			ActiveTrails.Add(UknightAttackTrailComponent::SpawnOn(Character.GetMesh(), Trail.Material, Settings));
+		}
 	}
 	Tick(Character, 0.f);
 }
