@@ -195,6 +195,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Land")
 	TObjectPtr<UAnimMontage> GetUpMontage;
 
+	/**
+	 * GetUpMontage 재생 속도. 1보다 낮추면 천천히 일어나 일어나는 동안(State.Monster.GettingUp, 잔향 가슴 약점 노출)이 길어진다.
+	 * 0.8이면 1.25배. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Land", meta=(ClampMin=0.1, ClampMax=3))
+	float GetUpPlayRate = 1.f;
+
 	/** 포효부터 착지(또는 끊길 때)까지 플레이어 시야를 어둠으로 덮는다. 소리는 그대로다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Darkness")
 	bool bDarkenView = false;

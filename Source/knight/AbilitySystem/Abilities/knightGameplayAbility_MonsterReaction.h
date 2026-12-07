@@ -124,6 +124,13 @@ protected:
 	TObjectPtr<UAnimMontage> RecoverMontage;
 
 	/**
+	 * RecoverMontage 재생 속도. 1보다 낮추면 천천히 일어나 회복 태그(RecoverTags, 잔향은 가슴 약점 노출)가 붙어 있는 시간이 길어진다.
+	 * 0.8이면 1.25배. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Reaction", meta=(ClampMin=0.1, ClampMax=3))
+	float RecoverPlayRate = 1.f;
+
+	/**
 	 * 선택 사항. 반응을 일으킨 쪽(트리거 이벤트의 Instigator, 부위 파괴면 부순 플레이어)이 몬스터의 뒤·왼쪽·오른쪽이면
 	 * HoldMontage 대신 쓴다. 비어 있는 쪽은 HoldMontage를 쓴다(HoldMontage는 정면용).
 	 */

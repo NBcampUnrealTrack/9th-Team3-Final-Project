@@ -263,7 +263,7 @@ void UknightGameplayAbility_MonsterGlideAttack::HandleTick(int32 ActionNumber)
 				HandleGetUpFinished();
 				return;
 			}
-			UAbilityTask_PlayMontageAndWait* const GetUpTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, GetUpMontage);
+			UAbilityTask_PlayMontageAndWait* const GetUpTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, GetUpMontage, GetUpPlayRate);
 			GetUpTask->OnCompleted.AddDynamic(this, &ThisClass::HandleGetUpFinished);
 			GetUpTask->OnBlendOut.AddDynamic(this, &ThisClass::HandleGetUpFinished);
 			GetUpTask->OnInterrupted.AddDynamic(this, &ThisClass::HandleGetUpFinished);
