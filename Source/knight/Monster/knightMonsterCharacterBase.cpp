@@ -7,6 +7,7 @@
 #include "Camera/knightPlayerCameraManager.h"
 #include "Camera/knightCameraModifier_RoarShockwave.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_Burn.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_DefenseDown.h"
@@ -515,6 +516,12 @@ bool AknightMonsterCharacterBase::ArmFinalUltimateForPreview()
 
 bool AknightMonsterCharacterBase::StartFinalUltimatePreview()
 {
+	// 그로기에서 일어서는 중이면 실제 흐름처럼 일어선 뒤에 시작한다(FinishPrepareFinalUltimate가 다시 부른다).
+	if (FinalUltimateStandUpHandle.IsValid() && FinalUltimatePhase == EknightFinalUltimatePhase::Preparing)
+	{
+		bStartPreviewAfterStandUp = true;
+		return true;
+	}
 	if (auto* Raid = GetWorld()->GetAuthGameMode<AknightRaidGameMode>(); Raid && Raid->NotifyUltimateIntroFinished(this)) return true;
 	return StartFinalUltimate();
 }
@@ -567,12 +574,74 @@ bool AknightMonsterCharacterBase::PrepareFinalUltimate()
 	EndEnrage();
 	FGameplayTagContainer CombatAbilities(knightGameplayTags::Ability_Attack);
 	CombatAbilities.AddTag(knightGameplayTags::Ability_Move);
-	CombatAbilities.AddTag(knightGameplayTags::Ability_HitReact);
 	AbilitySystemComponent->CancelAbilities(&CombatAbilities);
+	GetCharacterMovement()->StopMovementImmediately();
+
+	// 그로기(다운) 중이면 반응을 끊지 않고 바로 일어서게 한 뒤, 다운이 끝나면 패턴 소개를 시작한다.
+	// 끊으면 누운 자세에서 서 있는 자세로 튀며 패턴이 시작된다.
+	bool bStandingUp = false;
+	if (FinalUltimateStandUpMaxWait > 0.f && AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown))
+	{
+		FScopedAbilityListLock ActiveScopeLock(*AbilitySystemComponent);
+		for (const FGameplayAbilitySpec& Spec : AbilitySystemComponent->GetActivatableAbilities())
+		{
+			if (!Spec.IsActive()) continue;
+			for (UGameplayAbility* const Instance : Spec.GetAbilityInstances())
+			{
+				auto* const Reaction = Cast<UknightGameplayAbility_MonsterReaction>(Instance);
+				if (Reaction && Reaction->IsActive() && Reaction->RecoverNow())
+				{
+					bStandingUp = true;
+				}
+			}
+		}
+	}
+	if (bStandingUp)
+	{
+		UE_LOG(LogknightAI, Log, TEXT("Final ultimate intro for %s waits for the stand-up."), *GetName());
+		FinalUltimateStandUpHandle = AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_HitReact_Knockdown,
+			EGameplayTagEventType::NewOrRemoved).AddUObject(this, &ThisClass::HandleFinalUltimateStandUpTag);
+		GetWorldTimerManager().SetTimer(FinalUltimateStandUpTimer, this, &ThisClass::FinishPrepareFinalUltimate, FinalUltimateStandUpMaxWait, false);
+		return true;
+	}
+	FinishPrepareFinalUltimate();
+	return true;
+}
+
+void AknightMonsterCharacterBase::HandleFinalUltimateStandUpTag(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount <= 0)
+	{
+		FinishPrepareFinalUltimate();
+	}
+}
+
+void AknightMonsterCharacterBase::FinishPrepareFinalUltimate()
+{
+	GetWorldTimerManager().ClearTimer(FinalUltimateStandUpTimer);
+	if (FinalUltimateStandUpHandle.IsValid())
+	{
+		AbilitySystemComponent->RegisterGameplayTagEvent(knightGameplayTags::State_HitReact_Knockdown, EGameplayTagEventType::NewOrRemoved)
+			.Remove(FinalUltimateStandUpHandle);
+		FinalUltimateStandUpHandle.Reset();
+	}
+	// 기다리는 사이 레이드가 끝났거나 사망했으면 알리지 않는다.
+	if (!CanAdvanceFinalUltimate(EknightFinalUltimatePhase::Preparing))
+	{
+		return;
+	}
+	const FGameplayTagContainer Reactions(knightGameplayTags::Ability_HitReact);
+	AbilitySystemComponent->CancelAbilities(&Reactions);
 	GetCharacterMovement()->StopMovementImmediately();
 	UE_LOG(LogknightAI, Log, TEXT("Final ultimate intro requested for %s"), *GetName());
 	OnFinalUltimateChanged.Broadcast(this, EknightFinalUltimatePhase::Preparing, 0);
-	return true;
+#if !UE_BUILD_SHIPPING
+	if (bStartPreviewAfterStandUp)
+	{
+		bStartPreviewAfterStandUp = false;
+		StartFinalUltimatePreview();
+	}
+#endif
 }
 
 bool AknightMonsterCharacterBase::StartFinalUltimate()

@@ -344,6 +344,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Monster")
 	bool bShowParryTell = true;
 
+	/**
+	 * 어려움 최후 패턴이 그로기(다운) 중에 발동하면 먼저 일어서는 동작을 끝내고 패턴을 시작한다. 일어서기가 이 시간(초)보다 길어지면
+	 * 기다리지 않고 다운을 끊은 뒤 패턴을 시작한다(일어서기가 끝나지 않는 경우를 막는 안전 시간). 0이면 기다리지 않는다(예전 동작).
+	 * 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Monster", meta=(ClampMin=0, Units="s"))
+	float FinalUltimateStandUpMaxWait = 6.f;
+
 private:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta=(AllowPrivateAccess="true"))
 	TObjectPtr<UknightAbilitySystemComponent> AbilitySystemComponent;
@@ -433,6 +441,13 @@ private:
 	void CheatDefeat(AActor* Killer);
 #endif
 	bool PrepareFinalUltimate();
+	/** 일어서기를 기다린 뒤(또는 바로) 반응을 정리하고 Preparing을 알린다. */
+	void FinishPrepareFinalUltimate();
+	void HandleFinalUltimateStandUpTag(const FGameplayTag Tag, int32 NewCount);
+	FDelegateHandle FinalUltimateStandUpHandle;
+	FTimerHandle FinalUltimateStandUpTimer;
+	/** 개발용 미리보기가 일어서기를 기다렸다가 패턴을 시작해야 한다. */
+	bool bStartPreviewAfterStandUp = false;
 	bool StartFinalUltimate();
 	/** Uses the normal death path once the raid has accepted the execution request ID. */
 	bool CompleteFinalExecution(AActor* Executor);

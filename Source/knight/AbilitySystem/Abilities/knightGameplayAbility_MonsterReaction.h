@@ -82,6 +82,13 @@ public:
 	/** Remaining game seconds while the knockdown hold montage is playing the given pose section. */
 	float GetKnockdownPoseTimeRemaining(FName PoseSection) const;
 
+	/**
+	 * 남은 유지 구간(다운 등)을 건너뛰고 바로 회복(RecoverMontage 또는 RecoverTime)을 시작한다. 반응은 회복이 끝나면 정상적으로 끝난다.
+	 * 어려움 최후 패턴이 그로기 중에 발동하면 몬스터가 먼저 일어선 뒤 패턴을 시작하게 할 때 쓴다.
+	 * 회복 중이거나 회복을 시작했으면 true, 아직 유지 구간 전(되감기 중)이라 시작할 수 없으면 false.
+	 */
+	bool RecoverNow();
+
 protected:
 	/** 반응 내내 붙어 있는 루즈 태그. StateTree와 공격 차단이 이 태그를 읽는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Reaction", meta=(Categories="State"))
@@ -247,6 +254,9 @@ private:
 	UFUNCTION()
 	void HandleHoldFinished();
 
+	/** 회복 태그를 붙이고 RecoverMontage(없으면 RecoverTime)를 시작한다. */
+	void StartRecover();
+
 	UFUNCTION()
 	void HandleRecoverFinished();
 
@@ -275,6 +285,8 @@ private:
 	bool bStateTagApplied = false;
 	bool bRecoverTagsApplied = false;
 	bool bHoldStarted = false;
+	/** 회복을 시작했다. 늦게 끝난 유지 타이머나 RecoverNow가 회복을 두 번 시작하지 않게 한다. */
+	bool bRecoverStarted = false;
 	/** 이번 반응의 되감기 시간(RewindTime 또는 끊긴 공격별 설정). */
 	float ActiveRewindTime = 0.f;
 	double HoldStartedAt = 0.;

@@ -116,6 +116,7 @@ void UknightMonsterPushOutComponent::BeginPlay()
 			CollectBodies(PassThroughBones, TEXT("PassThroughBones"), PassThroughBodies);
 			CollectBodies(ShallowPushBones, TEXT("ShallowPushBones"), ShallowBodies);
 			CollectBodies(HeadForwardPushBones, TEXT("HeadForwardPushBones"), HeadForwardBodies);
+			CollectBodies(SideLockPushBones, TEXT("SideLockPushBones"), SideLockBodies);
 		}
 	}
 	SetComponentTickEnabled(BodyPrimitives.Num() > 0);
@@ -264,7 +265,7 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 				// 울퉁불퉁한 몸(머리 등)에서는 빠져나가는 방향이 프레임마다 좌우로 바뀌어 플레이어가 옆으로 튄다.
 				// 직전 방향에 조금씩만 섞어 한 방향으로 밀려나게 하고, 깊이 파묻혔으면 처음 정한 방향으로 끝까지 민다.
 				const bool bDeep = DeepPushOutDepth > 0.f && Distance >= DeepPushOutDepth;
-				Direction = SmoothPushDirection(Character, Direction, bDeep);
+				Direction = SmoothPushDirection(Character, Direction, bDeep, SideLockBodies.Contains(BodyIndex));
 			}
 			// 다운·기상 복원 및 수평 탈출 방향을 구하지 못한 접촉은 1차 처리를 유지한다.
 			// 얕게 미는 뼈(머리)는 움직이는 속도를 더하지 않는다. 더하면 고개를 돌릴 때 그 속도로 플레이어를 끌고 간다.
@@ -593,7 +594,7 @@ bool UknightMonsterPushOutComponent::IsStandingOnBody(const ACharacter* Characte
 	return false;
 }
 
-FVector UknightMonsterPushOutComponent::SmoothPushDirection(ACharacter* Character, const FVector& NewDirection, bool bDeep)
+FVector UknightMonsterPushOutComponent::SmoothPushDirection(ACharacter* Character, const FVector& NewDirection, bool bDeep, bool bSideLockBody)
 {
 	const UWorld* const World = GetWorld();
 	if (!Character || !World)
@@ -607,6 +608,12 @@ FVector UknightMonsterPushOutComponent::SmoothPushDirection(ACharacter* Characte
 	{
 		// 한동안 안 밀렸으면 새 접촉이다.
 		Memory.bDeep = false;
+		Memory.SideLockDirection = FVector::ZeroVector;
+	}
+	// 가는 바디(꼬리)에 처음 닿은 쪽을 기억한다. 이미 다른 바디에 밀리던 중이면 그 방향이 플레이어가 온 쪽이다.
+	if (bSideLockBody && Memory.SideLockDirection.IsNearlyZero())
+	{
+		Memory.SideLockDirection = (bRecent ? Memory.Direction : NewDirection).GetSafeNormal2D();
 	}
 	FVector Result = NewDirection;
 	if (Memory.bDeep || bDeep)
@@ -624,6 +631,11 @@ FVector UknightMonsterPushOutComponent::SmoothPushDirection(ACharacter* Characte
 		{
 			Result = Blended;
 		}
+	}
+	// 공격으로 전진해 가는 바디 가운데를 넘으면 빠져나가는 방향이 건너편으로 뒤집힌다. 처음 닿은 쪽으로 되돌려 민다.
+	if (bSideLockBody && !Memory.SideLockDirection.IsNearlyZero() && FVector::DotProduct(Result, Memory.SideLockDirection) < 0.f)
+	{
+		Result = Memory.SideLockDirection;
 	}
 	Memory.Direction = Result;
 	Memory.Time = Now;

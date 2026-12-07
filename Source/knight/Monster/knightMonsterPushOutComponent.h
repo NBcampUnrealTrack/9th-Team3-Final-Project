@@ -198,6 +198,16 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh"))
 	FGameplayTagContainer HeadSurfacePushAbilityTags;
 
+	/**
+	 * 이 뼈와 그 아래 뼈의 메시 바디(가는 꼬리 등)에 닿아 있는 동안은 처음 닿은 쪽으로만 민다. 비우면 쓰지 않는다. 잔향: tail_01.
+	 * 가는 바디는 공격 루트 모션으로 몇 걸음 전진하면 플레이어 중심이 바디 가운데를 넘어,
+	 * 빠져나가는 방향이 반대편으로 뒤집혀 꼬리 건너편으로 밀려나고 공격이 빗나갔다(잔향 꼬리 PIE).
+	 * 밀어내는 방향이 처음 닿은 쪽과 반대(내적 < 0)가 되면 처음 닿은 쪽 방향으로 바꾼다. PushDirectionMemory 동안 안 밀리면 새 접촉으로 본다.
+	 * bSmoothMeshPushOut이 켜져 있어야 동작한다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(EditCondition="bPushOutOfMesh"))
+	TArray<FName> SideLockPushBones;
+
 public:
 	/** ShallowPushBones에 붙은 메시 바디가 있는지. */
 	bool HasShallowPushBodies() const { return !ShallowBodies.IsEmpty(); }
@@ -233,8 +243,9 @@ private:
 	/**
 	 * bSmoothMeshPushOut: 새로 구한 방향을 플레이어별 직전 방향과 이어 붙인다. 깊이 파묻힘(bDeep)이면 처음 정한 방향을 끝까지 쓰고,
 	 * 아니면 직전 방향에 PushDirectionBlend만큼 섞는다. PushDirectionMemory보다 오래 안 밀렸으면 새로 시작한다.
+	 * bSideLockBody(SideLockPushBones 바디에 닿음)면 처음 닿은 쪽을 기억해 두고, 결과가 그 반대쪽이면 처음 닿은 쪽으로 민다.
 	 */
-	FVector SmoothPushDirection(class ACharacter* Character, const FVector& NewDirection, bool bDeep);
+	FVector SmoothPushDirection(class ACharacter* Character, const FVector& NewDirection, bool bDeep, bool bSideLockBody = false);
 	void ResetBodyPoseHistory();
 
 	UPROPERTY(Transient)
@@ -259,6 +270,9 @@ private:
 
 	/** HeadForwardPushBones 아래의 메시 바디 번호. */
 	TSet<int32> HeadForwardBodies;
+
+	/** SideLockPushBones 아래의 메시 바디 번호. */
+	TSet<int32> SideLockBodies;
 
 	/** 캡슐이 지금 플레이어를 통과시키는 중인지와, 통과 전의 Pawn 응답(되돌릴 값). */
 	bool bCapsulePassingThrough = false;
@@ -290,6 +304,8 @@ private:
 		FVector Direction = FVector::ZeroVector;
 		double Time = -1.0;
 		bool bDeep = false;
+		/** SideLockPushBones 바디에 처음 닿았을 때 밀던 방향. 0이면 아직 안 닿음. */
+		FVector SideLockDirection = FVector::ZeroVector;
 	};
 	TMap<TWeakObjectPtr<class ACharacter>, FPushMemory> PushMemories;
 	TWeakObjectPtr<class USkinnedAsset> SampledMesh;
