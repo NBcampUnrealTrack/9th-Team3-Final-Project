@@ -10,6 +10,7 @@
 - '방어' 줄: 가드 · 퍼펙트 가드 · 반격 1~3(무작위 3종을 한손·양손 각각 고정). 맨 뒤에 숨겨 둔 전용 잔열이 공격한 쪽이 되어
   한 바퀴마다 정면에서 한 대씩 친다 → 막기 이펙트, 패링 불꽃, 반격(정면으로 나간다).
 - 플레이어용 허수아비 잔열(태그 GalleryPlayerDummy)은 공격 줄 '짧은 차지' 앞, 그 나이트들이 닿지 않을 만큼 떨어진 곳.
+  흑관·잔향 허수아비도 플레이어 시작 자리 뒤(-X)에 좌우로 하나씩 놓는다(같은 태그, 전시 나이트가 닿지 않는 곳).
   감독이 몬스터 AI를 멈추고 체력을 채운다.
 다시 돌리면 이 스크립트가 놓은 액터(태그 MotionGallery)를 지우고 새로 놓은 뒤 맵을 저장한다. 결과: 로그 MOTION_GALLERY
 
@@ -26,6 +27,8 @@ TEMPLATE = "/Engine/Maps/Templates/Template_Default"
 GM = "/Game/Knight/Blueprints/BP_GM_KnightTest.BP_GM_KnightTest_C"
 KNIGHT = "/Game/Knight/Blueprints/Character/BP_Knight.BP_Knight_C"
 JANYEOL = "/Game/Knight/Creatures/Janyeol/BP_Janyeol.BP_Janyeol_C"
+HEUKGWAN = "/Game/Knight/Creatures/Heukgwan/BP_Heukgwan.BP_Heukgwan_C"
+JANHYANG = "/Game/Knight/Creatures/Janhyang/BP_Janhyang.BP_Janhyang_C"
 INPUT_CONFIG = "/Game/Knight/Input/DA_Knight_InputConfig.DA_Knight_InputConfig"
 IMC = "/Game/Knight/Input/IMC_Knight_Combat.IMC_Knight_Combat"
 FONT = "/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR"
@@ -35,6 +38,9 @@ PAIR = 380.0     # 같은 동작의 한손·양손 사이
 GROUP = 1000.0   # 동작 묶음 사이(기본, 줄마다 바꿀 수 있다)
 ROW = 1250.0     # 줄 사이(앞으로 7m 돌진해도 앞줄에 닿지 않게)
 DUMMY_GAP = 1000.0  # 플레이어용 잔열 중심 ~ '짧은 차지' 나이트 사이. 9m면 한손 짧은 차지가 닿고 9.5m부터 안 닿아서(PIE 실측) 조금 더 멀게
+# 흑관·잔향 허수아비: 플레이어 시작 자리(-900, 0) 뒤쪽 좌우. 잔향은 날개가 넓어 서로·플레이어 시작 자리와 넉넉히 띄운다.
+EXTRA_DUMMIES = [(HEUKGWAN, unreal.Vector(-2600.0, -1600.0, 0.0), "MotionGallery_Heukgwan_Player"),
+                 (JANHYANG, unreal.Vector(-3000.0, 2000.0, 0.0), "MotionGallery_Janhyang_Player")]
 # 더 자주 반복: 감독이 한 바퀴 끝에 동작(몽타주)이 끝날 때까지 기다리므로(최대 2.5초), 동작마다 마지막 기다림을 줄여도 끊기지 않는다.
 TAIL_SCALE = 0.5     # 동작 마지막 단계의 기다림 배율
 LOOP_GAP = 0.7       # 동작이 끝난 뒤 처음 자리로 돌려 다시 시작할 때까지(초)
@@ -279,6 +285,11 @@ def spawn(cls, loc, yaw, label):
 spawn(unreal.PlayerStart, unreal.Vector(-900.0, 0.0, 120.0), 0.0, "MotionGallery_PlayerStart")
 dummy = spawn(unreal.load_class(None, JANYEOL), DUMMY + unreal.Vector(0.0, 0.0, 250.0), DUMMY_YAW, "MotionGallery_Janyeol_Player")
 dummy.tags = [unreal.Name(TAG), unreal.Name("GalleryPlayerDummy")]  # 감독이 전시 표시를 붙이지 않는다(게임과 같은 손맛)
+# 흑관·잔향 허수아비: 플레이어 시작 자리를 보게 세운다. 같은 태그라 전시 나이트를 치는 쪽으로도 뽑히지 않는다.
+for cls_path, loc, label in EXTRA_DUMMIES:
+    yaw = math.degrees(math.atan2(0.0 - loc.y, -900.0 - loc.x))
+    extra = spawn(unreal.load_class(None, cls_path), loc + unreal.Vector(0.0, 0.0, 300.0), yaw, label)
+    extra.tags = [unreal.Name(TAG), unreal.Name("GalleryPlayerDummy")]
 vs = spawn(unreal.load_class(None, JANYEOL), VS_CENTER + unreal.Vector(0.0, 0.0, 250.0), 180.0, "MotionGallery_Janyeol_Hidden")
 vs.set_actor_hidden_in_game(True)
 vs.set_is_temporarily_hidden_in_editor(True)  # 에디터 화면에서도 숨긴다(이번 세션만, 아웃라이너 눈 아이콘으로 다시 보임)
