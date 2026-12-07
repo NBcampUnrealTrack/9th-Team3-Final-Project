@@ -112,13 +112,19 @@ def lines(count, sharp, speed, offset):
     return mul(thin, power(dash, 4.0))
 
 
-streak = add(lines(13.0, 160.0, 1.7, 0.0), mul(lines(21.0, 240.0, 2.3, 0.37), k=0.6))
+bow_weight = node(unreal.MaterialExpressionScalarParameter, parameter_name='BowWeight', default_value=1.0)
+streak_weight = node(unreal.MaterialExpressionScalarParameter, parameter_name='StreakWeight', default_value=1.0)
+extra_streak_weight = node(unreal.MaterialExpressionScalarParameter, parameter_name='ExtraStreakWeight', default_value=1.0)
+
+bow_term = mul(bow, bow_weight)
+primary_lines = mul(lines(13.0, 160.0, 1.7, 0.0), streak_weight)
+extra_lines = mul(mul(lines(21.0, 240.0, 2.3, 0.37), k=0.6), extra_streak_weight)
 # 선은 몸 옆면에서만: 앞 끝(선이 한 점으로 모여 깨진 유리처럼 보인다)과 뒤 끝은 끄고,
 # 정면에서 보이는 면이 아니라 스쳐 지나가는 가장자리에서만 보이게 한다.
 fade = mul(sat(mul(add(lx, const(0.9)), k=1.0 / 0.8)), sat(mul(sub(const(0.6), lx), k=1.0 / 0.35)))
-streak = mul(mul(streak, fade), power(rim, 1.5))
+streak = mul(mul(add(primary_lines, extra_lines), fade), power(rim, 1.5))
 
-shape = add(bow, streak)
+shape = add(bow_term, streak)
 color = node(unreal.MaterialExpressionVectorParameter, parameter_name='Color', default_value=unreal.LinearColor(0.75, 0.88, 1.0, 1.0))
 inten = node(unreal.MaterialExpressionScalarParameter, parameter_name='Intensity', default_value=1.0)
 out = mul(mul(color, shape), inten)

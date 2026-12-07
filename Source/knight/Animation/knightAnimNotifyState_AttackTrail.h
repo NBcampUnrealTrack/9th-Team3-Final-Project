@@ -119,6 +119,27 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Ground|Sparks")
 	FLinearColor SparkColor = FLinearColor::Transparent;
 
+	/** 이펙트 품질(0~3)이 이 값 이상일 때만 궤적 컴포넌트를 생성한다. */
+	UPROPERTY(EditAnywhere, Category="Trail|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 MinEffectsQuality = 0;
+
+	/** 낮음(0) 품질에서 Lifetime에 곱하는 배율. */
+	UPROPERTY(EditAnywhere, Category="Trail|Scalability", meta=(ClampMin=0.1, ClampMax=2.0))
+	float LowLifetimeScale = 1.f;
+
+	/** 중간(1) 품질에서 Lifetime에 곱하는 배율(보조 궤적을 짧게 끊어 후속 동작 가림 방지). */
+	UPROPERTY(EditAnywhere, Category="Trail|Scalability", meta=(ClampMin=0.1, ClampMax=2.0))
+	float MediumLifetimeScale = 1.f;
+
+	UPROPERTY(EditAnywhere, Category="Ground|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 GougeMinQuality = 0;
+
+	UPROPERTY(EditAnywhere, Category="Ground|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 PebbleMinQuality = 0;
+
+	UPROPERTY(EditAnywhere, Category="Ground|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 SparkMinQuality = 0;
+
 private:
 	/** 노티파이 객체는 같은 몽타주를 재생하는 모든 메시가 함께 쓰므로 메시마다 궤적을 따로 둔다. */
 	TMap<TWeakObjectPtr<USkeletalMeshComponent>, TWeakObjectPtr<UknightAttackTrailComponent>> ActiveTrails;

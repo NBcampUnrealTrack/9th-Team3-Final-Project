@@ -1,5 +1,6 @@
 #include "Combat/knightAttackWarningSubsystem.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "Components/SceneComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -62,7 +63,10 @@ int32 UknightAttackWarningSubsystem::Start(USceneComponent* Component, const Fkn
 	FknightAttackWarningSettings Placed = Settings;
 	Placed.Socket = Warning.Socket;
 	knightAttackWarning::SpawnOnSocket(Config->GlintEffect.LoadSynchronous(), *Component, Placed, true);
-	Warning.Embers = knightAttackWarning::SpawnOnSocket(Config->EmberEffect.LoadSynchronous(), *Component, Placed, false);
+	if (UknightCombatLibrary::GetEffectsQualityLevel() >= 1)
+	{
+		Warning.Embers = knightAttackWarning::SpawnOnSocket(Config->EmberEffect.LoadSynchronous(), *Component, Placed, false);
+	}
 	UE_LOG(LogknightAbility, Verbose, TEXT("%s: attack warning %d on %s for %.2fs."), *GetNameSafe(Warning.Owner.Get()), Warning.Id, *Warning.Socket.ToString(), Duration);
 	return Warning.Id;
 }

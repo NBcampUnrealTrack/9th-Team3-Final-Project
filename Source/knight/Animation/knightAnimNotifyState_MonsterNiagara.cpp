@@ -3,6 +3,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "NiagaraComponent.h"
 #include "NiagaraFunctionLibrary.h"
@@ -17,6 +18,10 @@ bool UknightAnimNotifyState_MonsterNiagara::IsOwnerEnraged(const AActor* Owner)
 
 UFXSystemComponent* UknightAnimNotifyState_MonsterNiagara::SpawnEffect(USkeletalMeshComponent* MeshComp, UAnimSequenceBase* Animation) const
 {
+	if (UknightCombatLibrary::GetEffectsQualityLevel() < MinEffectsQuality)
+	{
+		return nullptr;
+	}
 	UNiagaraSystem* const System = EnragedTemplate && IsOwnerEnraged(MeshComp ? MeshComp->GetOwner() : nullptr) ? EnragedTemplate.Get() : Template.Get();
 	if (!System || !ValidateParameters(MeshComp))
 	{

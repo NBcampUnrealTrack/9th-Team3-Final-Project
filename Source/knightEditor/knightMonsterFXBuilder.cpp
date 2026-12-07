@@ -7,10 +7,14 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
 #include "NiagaraDecalRendererProperties.h"
+#include "NiagaraEffectType.h"
+#include "NiagaraEmitter.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraParameterStore.h"
+#include "NiagaraPlatformSet.h"
 #include "NiagaraSpriteRendererProperties.h"
 #include "NiagaraSystem.h"
+#include "Stateless/NiagaraStatelessEmitterData.h"
 #include "Stateless/Modules/NiagaraStatelessModule_AccelerationForce.h"
 #include "Stateless/Modules/NiagaraStatelessModule_AddVelocity.h"
 #include "Stateless/Modules/NiagaraStatelessModule_CurlNoiseForce.h"
@@ -4607,4 +4611,224 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildEnrageBodySystem(const FString& Pa
 	}
 	const float Margin = BodyRadius + (bBurst ? 3500.f : 1500.f);
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, OwnerScale, FVector(-Margin), FVector(Margin, Margin, Margin + 1000.f), bBurst ? 0.15f : 0.f);
+}
+
+UNiagaraEffectType* UknightMonsterFXBuilder::BuildMonsterEffectType(const FString& PackagePath, float LowScale, float MediumScale,
+	float HighScale, float EpicScale)
+{
+	const FString AssetName = FPackageName::GetLongPackageAssetName(PackagePath);
+	bool bCreated = false;
+	UNiagaraEffectType* EffectType = LoadObject<UNiagaraEffectType>(nullptr, *(PackagePath + TEXT(".") + AssetName));
+	if (!EffectType)
+	{
+		EffectType = NewObject<UNiagaraEffectType>(CreatePackage(*PackagePath), *AssetName, RF_Public | RF_Standalone);
+		bCreated = EffectType != nullptr;
+	}
+	if (!EffectType)
+	{
+		return nullptr;
+	}
+
+	EffectType->bAllowCullingForLocalPlayers = false;
+	EffectType->UpdateFrequency = ENiagaraScalabilityUpdateFrequency::Medium;
+	EffectType->CullReaction = ENiagaraCullReaction::Deactivate;
+	EffectType->EmitterScalabilitySettings.Settings.Reset();
+
+	const TPair<int32, float> Tiers[] = {
+		{ (1 << 0), LowScale },
+		{ (1 << 1), MediumScale },
+		{ (1 << 2), HighScale },
+		{ (1 << 3) | (1 << 4), EpicScale },
+	};
+	for (const TPair<int32, float>& Tier : Tiers)
+	{
+		FNiagaraEmitterScalabilitySettings Setting;
+		Setting.Platforms = FNiagaraPlatformSet(Tier.Key);
+		Setting.bScaleSpawnCount = true;
+		Setting.SpawnCountScale = FMath::Max(0.f, Tier.Value);
+		EffectType->EmitterScalabilitySettings.Settings.Add(Setting);
+	}
+
+	EffectType->PostEditChange();
+	EffectType->MarkPackageDirty();
+	if (bCreated)
+	{
+		FAssetRegistryModule::AssetCreated(EffectType);
+	}
+	return EffectType;
+}
+
+bool UknightMonsterFXBuilder::ConfigureEmitterScalability(UNiagaraSystem* System, UNiagaraEffectType* EffectType, FName EmitterName,
+	int32 MinQualityLevel, float LowScale, float MediumScale, float HighScale, float EpicScale)
+{
+	if (!System)
+	{
+		return false;
+	}
+	if (EffectType)
+	{
+		System->SetEffectType(EffectType);
+	}
+
+	const int32 ClampedMin = FMath::Clamp(MinQualityLevel, 0, 3);
+	const float Scales[4] = {
+		FMath::Max(0.f, LowScale),
+		FMath::Max(0.f, MediumScale),
+		FMath::Max(0.f, HighScale),
+		FMath::Max(0.f, EpicScale),
+	};
+	const int32 Masks[4] = {
+		(1 << 0),
+		(1 << 1),
+		(1 << 2),
+		(1 << 3) | (1 << 4),
+	};
+
+	bool bModifiedAny = false;
+	for (FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+	{
+		if (!Handle.GetIsEnabled() || (!EmitterName.IsNone() && Handle.GetName() != EmitterName))
+		{
+			continue;
+		}
+
+		FNiagaraPlatformSet* TargetPlatforms = nullptr;
+		FNiagaraEmitterScalabilityOverrides* TargetOverrides = nullptr;
+		UNiagaraStatelessEmitter* const Stateless = Handle.GetStatelessEmitter();
+		FVersionedNiagaraEmitterData* const Standard = Handle.GetEmitterData();
+		if (Stateless)
+		{
+			TargetPlatforms = &Stateless->GetPlatformSet();
+			TargetOverrides = &Stateless->GetScalabilityOverrides();
+		}
+		else if (Standard)
+		{
+			TargetPlatforms = &Standard->Platforms;
+			TargetOverrides = &Standard->ScalabilityOverrides;
+		}
+		if (!TargetPlatforms || !TargetOverrides)
+		{
+			continue;
+		}
+
+		*TargetPlatforms = FNiagaraPlatformSet();
+		for (int32 Q = 0; Q <= 4; ++Q)
+		{
+			TargetPlatforms->SetEnabledForEffectQuality(Q, Q >= ClampedMin);
+		}
+		TargetOverrides->Overrides.Reset();
+		for (int32 Q = 0; Q < 4; ++Q)
+		{
+			if (Q >= ClampedMin)
+			{
+				FNiagaraEmitterScalabilityOverride Override;
+				Override.Platforms = FNiagaraPlatformSet(Masks[Q]);
+				Override.bOverrideSpawnCountScale = true;
+				Override.bScaleSpawnCount = true;
+				Override.SpawnCountScale = Scales[Q];
+				TargetOverrides->Overrides.Add(Override);
+			}
+		}
+
+		if (Stateless)
+		{
+			Stateless->PostEditChange();
+		}
+		bModifiedAny = true;
+	}
+
+	if (!bModifiedAny)
+	{
+		return false;
+	}
+
+	System->PostEditChange();
+	System->RequestCompile(false);
+	System->WaitForCompilationComplete();
+	System->UpdateScalability();
+	System->MarkPackageDirty();
+	return true;
+}
+
+UMaterialInterface* UknightMonsterFXBuilder::GetFirstRendererMaterial(UNiagaraSystem* System)
+{
+	if (!System)
+	{
+		return nullptr;
+	}
+	for (const FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+	{
+		if (!Handle.GetIsEnabled())
+		{
+			continue;
+		}
+		if (const UNiagaraStatelessEmitter* const Stateless = Handle.GetStatelessEmitter())
+		{
+			for (const UNiagaraRendererProperties* const Renderer : Stateless->GetRenderers())
+			{
+				if (const UNiagaraSpriteRendererProperties* const Sprite = Cast<UNiagaraSpriteRendererProperties>(Renderer))
+				{
+					if (Sprite->Material)
+					{
+						return Sprite->Material;
+					}
+				}
+			}
+		}
+		else if (const FVersionedNiagaraEmitterData* const Standard = Handle.GetEmitterData())
+		{
+			for (const UNiagaraRendererProperties* const Renderer : Standard->GetRenderers())
+			{
+				if (const UNiagaraSpriteRendererProperties* const Sprite = Cast<UNiagaraSpriteRendererProperties>(Renderer))
+				{
+					if (Sprite->Material)
+					{
+						return Sprite->Material;
+					}
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
+FString UknightMonsterFXBuilder::DescribeSystemScalability(UNiagaraSystem* System)
+{
+	if (!System)
+	{
+		return TEXT("Invalid System");
+	}
+	FString Out = FString::Printf(TEXT("%s (EffectType=%s):"), *System->GetName(), *GetNameSafe(System->GetEffectType()));
+	for (int32 Q = 0; Q <= 3; ++Q)
+	{
+		FNiagaraPlatformSet::SetNiagaraQualityLevelOverride(Q);
+		FNiagaraPlatformSet::InvalidateCachedData();
+		System->UpdateScalability();
+
+		TArray<FString> Parts;
+		for (const FNiagaraEmitterHandle& Handle : System->GetEmitterHandles())
+		{
+			if (!Handle.GetIsEnabled())
+			{
+				continue;
+			}
+			const bool bAllowed = Handle.IsAllowedByScalability();
+			if (const UNiagaraStatelessEmitter* const Stateless = Handle.GetStatelessEmitter())
+			{
+				const FNiagaraStatelessEmitterDataPtr Data = Stateless->GetEmitterData();
+				const bool bExec = Data.IsValid() && Data->bCanEverExecute;
+				const float Scale = Data.IsValid() ? Data->SpawnCountScale : -1.f;
+				Parts.Add(FString::Printf(TEXT("%s(allowed=%d,exec=%d,scale=%.2f)"), *Handle.GetName().ToString(), bAllowed ? 1 : 0, bExec ? 1 : 0, Scale));
+			}
+			else
+			{
+				Parts.Add(FString::Printf(TEXT("%s(allowed=%d)"), *Handle.GetName().ToString(), bAllowed ? 1 : 0));
+			}
+		}
+		Out += FString::Printf(TEXT(" [Q%d: %s]"), Q, *FString::Join(Parts, TEXT(", ")));
+	}
+	FNiagaraPlatformSet::ClearNiagaraQualityLevelOverride();
+	FNiagaraPlatformSet::InvalidateCachedData();
+	System->UpdateScalability();
+	return Out;
 }

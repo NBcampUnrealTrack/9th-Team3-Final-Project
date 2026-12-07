@@ -5,6 +5,7 @@
 #include "knightMonsterFXBuilder.generated.h"
 
 class UMaterialInterface;
+class UNiagaraEffectType;
 class UNiagaraSystem;
 class UStaticMesh;
 
@@ -528,4 +529,22 @@ public:
 	/** 바닥을 따라 사방으로 퍼지는 짧은 줄기 한 번(착탄 충격파). 월드에 스폰하는 용도라 cm 그대로다. */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
 	static UNiagaraSystem* BuildShockwaveSystem(const FString& PackagePath, UMaterialInterface* Material, float Radius = 500.f);
+
+	/** 공용 Niagara EffectType을 생성·갱신한다(품질 0~3별 스폰 배율 설정). */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraEffectType* BuildMonsterEffectType(const FString& PackagePath, float LowScale = 1.f, float MediumScale = 1.f,
+		float HighScale = 1.f, float EpicScale = 1.f);
+
+	/** Niagara 시스템 내 지정 이미터(None이면 모든 활성 이미터)에 EffectType과 MinQualityLevel·품질별 스폰 배율을 적용한다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static bool ConfigureEmitterScalability(UNiagaraSystem* System, UNiagaraEffectType* EffectType, FName EmitterName,
+		int32 MinQualityLevel, float LowScale = 1.f, float MediumScale = 1.f, float HighScale = 1.f, float EpicScale = 1.f);
+
+	/** Niagara 시스템의 첫 활성 이미터 스프라이트 렌더러 머티리얼을 반환한다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UMaterialInterface* GetFirstRendererMaterial(UNiagaraSystem* System);
+
+	/** 헤드리스 검증용: 품질 0~3별 활성 이미터와 스폰 배율 요약을 문자열로 반환한다(호출 후 품질 오버라이드 원복). */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static FString DescribeSystemScalability(UNiagaraSystem* System);
 };

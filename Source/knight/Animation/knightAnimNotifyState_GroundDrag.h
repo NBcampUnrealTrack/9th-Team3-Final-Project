@@ -91,6 +91,12 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Ground Drag|Sound", meta=(ClampMin=0))
 	float DragSoundVolume = 1.f;
 
+	UPROPERTY(EditAnywhere, Category="Ground Drag|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 MarkMinQuality = 0;
+
+	UPROPERTY(EditAnywhere, Category="Ground Drag|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 DustMinQuality = 0;
+
 private:
 	struct FFootTrack
 	{

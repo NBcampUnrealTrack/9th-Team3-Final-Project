@@ -28,6 +28,8 @@ void UknightAnimNotify_GroundImpact::Notify(USkeletalMeshComponent* MeshComp, UA
 
 	const FVector Source = !Bone.IsNone() && MeshComp->DoesSocketExist(Bone) ? MeshComp->GetSocketLocation(Bone) : MeshComp->GetComponentLocation();
 	FVector Epicenter = Source;
+	const int32 Quality = UknightCombatLibrary::GetEffectsQualityLevel();
+	const float EffectiveDustScale = DustScale * (Quality == 1 ? MediumDustScaleMultiplier : 1.f);
 
 	// 발은 바닥에 거의 닿아 있고 가슴은 높이 떠 있으니, 바로 아래 지형을 찾아 그 위에 먼지를 놓는다.
 	FHitResult Hit;
@@ -70,9 +72,9 @@ void UknightAnimNotify_GroundImpact::Notify(USkeletalMeshComponent* MeshComp, UA
 				}
 				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Splash, Epicenter, FRotator::ZeroRotator, FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
 			}
-			else if (Dust)
+			else if (Dust && Quality >= DustMinQuality && EffectiveDustScale > 0.f)
 			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Dust, Epicenter, FRotator::ZeroRotator, FVector(DustScale), true, true, ENCPoolMethod::AutoRelease);
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Dust, Epicenter, FRotator::ZeroRotator, FVector(EffectiveDustScale), true, true, ENCPoolMethod::AutoRelease);
 			}
 		}
 		if (UknightWaterRippleSubsystem* const Ripples = World->GetSubsystem<UknightWaterRippleSubsystem>())
@@ -83,13 +85,13 @@ void UknightAnimNotify_GroundImpact::Notify(USkeletalMeshComponent* MeshComp, UA
 	else if (bGround)
 	{
 		Epicenter = Hit.ImpactPoint;
-		if (Dust)
+		if (Dust && Quality >= DustMinQuality && EffectiveDustScale > 0.f)
 		{
 			// 내려찍기마다 컴포넌트를 새로 만들지 않게 풀에서 꺼내 쓴다.
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Dust, Epicenter, FRotator::ZeroRotator, FVector(DustScale), true, true, ENCPoolMethod::AutoRelease);
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Dust, Epicenter, FRotator::ZeroRotator, FVector(EffectiveDustScale), true, true, ENCPoolMethod::AutoRelease);
 		}
 		const float OwnerYaw = MeshComp->GetOwner() ? MeshComp->GetOwner()->GetActorRotation().Yaw : 0.f;
-		if (Debris)
+		if (Debris && Quality >= DebrisMinQuality && DebrisScale > 0.f)
 		{
 			// 지속형 파편도 내려찍은 순간에만 방출하고, 이미 튄 입자는 원래 수명까지 보여 준다.
 			if (UNiagaraComponent* Particles = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Debris, Epicenter,
@@ -99,13 +101,16 @@ void UknightAnimNotify_GroundImpact::Notify(USkeletalMeshComponent* MeshComp, UA
 				World->GetTimerManager().SetTimer(Timer, Particles, &UNiagaraComponent::Deactivate, 0.25f, false);
 			}
 		}
-		if (Decal && World->IsGameWorld())
+		if (Decal && Quality >= DecalMinQuality && World->IsGameWorld())
 		{
+			const float DecalMult = Quality == 1 ? MediumDecalLifeMultiplier : 1.f;
+			const float EffectiveLifeTime = DecalLifeTime * DecalMult;
+			const float EffectiveFadeTime = DecalFadeTime * DecalMult;
 			// 바닥에 수직으로 내려 비춘다. 데칼의 Y(길이)가 몬스터 정면에서 DecalYaw만큼 돈 방향을 따른다.
 			if (UDecalComponent* const DecalComponent = UGameplayStatics::SpawnDecalAtLocation(World, Decal, DecalSize, Epicenter,
-				FRotator(-90.f, OwnerYaw + DecalYaw, 0.f), DecalLifeTime + DecalFadeTime))
+				FRotator(-90.f, OwnerYaw + DecalYaw, 0.f), EffectiveLifeTime + EffectiveFadeTime))
 			{
-				DecalComponent->SetFadeOut(DecalLifeTime, DecalFadeTime, false);
+				DecalComponent->SetFadeOut(EffectiveLifeTime, EffectiveFadeTime, false);
 				DecalComponent->SetFadeScreenSize(0.f);
 			}
 		}

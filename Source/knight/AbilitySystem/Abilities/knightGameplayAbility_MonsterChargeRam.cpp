@@ -6,6 +6,7 @@
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Components/MaterialBillboardComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -133,7 +134,9 @@ void UknightGameplayAbility_MonsterChargeRam::StartDash()
 		FMath::CeilToInt(HornFlashTime / knightChargeRam::AimInterval) + 1);
 	Flash->OnPerformAction.AddDynamic(this, &ThisClass::UpdateHornFlash);
 	Flash->ReadyForActivation();
-	if (DashEffect)
+
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (DashEffect && EffectsQuality >= 2)
 	{
 		USkeletalMeshComponent* const Mesh = Monster->GetMesh();
 		UNiagaraComponent* const Effect = UNiagaraFunctionLibrary::SpawnSystemAttached(DashEffect, Mesh, DashEffectSocket, FVector::ZeroVector,
@@ -151,13 +154,16 @@ void UknightGameplayAbility_MonsterChargeRam::StartDash()
 		}
 	}
 
-	if (DashShellMesh && DashShellMaterial)
+	if (DashShellMesh && DashShellMaterial && EffectsQuality >= 1)
 	{
 		USkeletalMeshComponent* const Mesh = Monster->GetMesh();
 		UStaticMeshComponent* const Shell = NewObject<UStaticMeshComponent>(Monster, NAME_None, RF_Transient);
 		Shell->SetStaticMesh(DashShellMesh);
 		UMaterialInstanceDynamic* const Material = UMaterialInstanceDynamic::Create(DashShellMaterial, Shell);
 		Material->SetScalarParameterValue(TEXT("Intensity"), DashShellIntensity);
+		Material->SetScalarParameterValue(TEXT("BowWeight"), 1.f);
+		Material->SetScalarParameterValue(TEXT("StreakWeight"), EffectsQuality >= 2 ? 1.f : 0.f);
+		Material->SetScalarParameterValue(TEXT("ExtraStreakWeight"), EffectsQuality >= 3 ? 1.f : 0.f);
 		Shell->SetMaterial(0, Material);
 		Shell->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Shell->SetCastShadow(false);
