@@ -28,6 +28,8 @@ public class knightEditor : ModuleRules
 			"InputCore", // Isolated crafting dialog key-routing checks.
 			// 높이맵으로 랜드스케이프 만들기(knightLevelEditLibrary).
 			"Landscape",
+			// 폴리지 인스턴스 일괄 배치(knightLevelEditLibrary).
+			"Foliage",
 			"knightUI",
 			"Slate",
 			"SlateCore",
