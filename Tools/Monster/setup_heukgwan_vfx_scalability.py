@@ -111,26 +111,26 @@ BREATH_SPRAY = [
 BREATH_SPRAYER = [
     ('NE_Audio', 0, (1.0, 1.0, 1.0, 1.0)),
     ('NE_Audio001', 0, (1.0, 1.0, 1.0, 1.0)),
-    ('CoreBright', 0, (0.65, 0.82, 0.94, 1.0)),
-    ('Core', 0, (0.60, 0.78, 0.92, 1.0)),
-    ('Overall', 0, (0.55, 0.75, 0.90, 1.0)),
-    ('Toon', 0, (0.55, 0.75, 0.90, 1.0)),
-    ('BlackStart', 0, (0.50, 0.70, 0.88, 1.0)),
-    ('BlackBillBoard', 0, (0.45, 0.68, 0.85, 1.0)),
-    ('NE_FlipBooks004', 1, (0.0, 0.60, 0.85, 1.0)),
-    ('NE_FlipBooks006', 1, (0.0, 0.60, 0.85, 1.0)),
-    ('NE_FlipBooks008', 1, (0.0, 0.60, 0.85, 1.0)),
-    ('Black', 1, (0.0, 0.58, 0.82, 1.0)),
-    ('add', 1, (0.0, 0.60, 0.85, 1.0)),
-    ('add001', 1, (0.0, 0.60, 0.85, 1.0)),
-    ('Dot', 2, (0.0, 0.0, 0.72, 1.0)),
-    ('Dot001', 2, (0.0, 0.0, 0.72, 1.0)),
-    ('Dot002', 2, (0.0, 0.0, 0.72, 1.0)),
-    ('Dot003', 2, (0.0, 0.0, 0.72, 1.0)),
-    ('Dot004', 2, (0.0, 0.0, 0.72, 1.0)),
-    ('Dot005', 2, (0.0, 0.0, 0.72, 1.0)),
+    ('CoreBright', 0, (0.60, 0.80, 0.92, 1.0)),
+    ('Core', 0, (0.55, 0.75, 0.90, 1.0)),
+    ('Overall', 0, (0.50, 0.72, 0.88, 1.0)),
+    ('Toon', 0, (0.50, 0.72, 0.88, 1.0)),
+    ('BlackStart', 0, (0.45, 0.68, 0.85, 1.0)),
+    ('BlackBillBoard', 0, (0.40, 0.65, 0.85, 1.0)),
+    ('NE_FlipBooks004', 1, (0.0, 0.58, 0.82, 1.0)),
+    ('NE_FlipBooks006', 1, (0.0, 0.58, 0.82, 1.0)),
+    ('NE_FlipBooks008', 1, (0.0, 0.58, 0.82, 1.0)),
+    ('Black', 1, (0.0, 0.55, 0.80, 1.0)),
+    ('add', 1, (0.0, 0.58, 0.82, 1.0)),
+    ('add001', 1, (0.0, 0.58, 0.82, 1.0)),
+    ('Dot', 2, (0.0, 0.0, 0.70, 1.0)),
+    ('Dot001', 2, (0.0, 0.0, 0.70, 1.0)),
+    ('Dot002', 2, (0.0, 0.0, 0.70, 1.0)),
     ('AirDistort', 2, (0.0, 0.0, 0.70, 1.0)),
-    ('AirDistort001', 2, (0.0, 0.0, 0.70, 1.0)),
+    ('Dot003', 3, (0.0, 0.0, 0.0, 1.0)),
+    ('Dot004', 3, (0.0, 0.0, 0.0, 1.0)),
+    ('Dot005', 3, (0.0, 0.0, 0.0, 1.0)),
+    ('AirDistort001', 3, (0.0, 0.0, 0.0, 1.0)),
 ]
 
 # ShotBall & Fireball (Smoke, Rim, Body, Core, Embers — no Inner)
@@ -424,11 +424,23 @@ for sys_path, et, emitters in EMITTER_SPECS:
         save(ns)
 
 # ---------------------------------------------------------------------------
-# 3. 흑관 몽타주 9종 비파괴 스칼라빌리티 구성 (노티파이 추가/삭제 0건)
+# 3. 흑관 몽타주 13종 비파괴 스칼라빌리티 구성 (노티파이 추가/삭제 0건)
 # ---------------------------------------------------------------------------
 CLS_TRAIL = unreal.load_class(None, '/Script/knight.knightAnimNotifyState_AttackTrail')
 CLS_IMPACT = unreal.load_class(None, '/Script/knight.knightAnimNotify_GroundImpact')
 CLS_MONSTER_NS = unreal.load_class(None, '/Script/knight.knightAnimNotifyState_MonsterNiagara')
+CLS_FIRELIGHT = unreal.load_class(None, '/Script/knight.knightAnimNotifyState_FireLight')
+
+
+def configure_firelights(montage, mname):
+    lights = find_notifies(montage, CLS_FIRELIGHT)
+    if check(len(lights) == 1, '%s FireLight count=%d' % (mname, len(lights))):
+        fl = lights[0][2]
+        set_prop(fl, 'MinEffectsQuality', '1')
+        set_prop(fl, 'MediumIntensityScale', '0.65')
+        set_prop(fl, 'MediumRadiusScale', '0.75')
+        set_prop(fl, 'HighIntensityScale', '0.85')
+        set_prop(fl, 'HighRadiusScale', '0.90')
 
 # 3-1. AM_Heukgwan_Bite
 am_bite = unreal.load_asset(HEUK_MONT + 'Bite')
@@ -579,6 +591,7 @@ if check(am_sweep is not None, 'Load AM_Heukgwan_BreathSweep'):
     ]
     if check(len(mns) == 1, 'BreathSweep BreathHeat notify count=%d' % len(mns)):
         set_prop(mns[0][2], 'MinEffectsQuality', '2')
+    configure_firelights(am_sweep, 'BreathSweep')
     save(am_sweep)
 
 # 3-9. AM_Heukgwan_Ult
@@ -602,7 +615,15 @@ if check(am_ult is not None, 'Load AM_Heukgwan_Ult'):
                 set_prop(imp, 'DebrisMinQuality', '2')
             else:
                 check(False, 'Ult unexpected GroundImpact @%.3f' % t)
+    configure_firelights(am_ult, 'Ult')
     save(am_ult)
+
+# 3-10~3-13. Breath FireLight Montages (AirBreath, BlinkBack, BreathShot, WindLeap)
+for mname in ('AirBreath', 'BlinkBack', 'BreathShot', 'WindLeap'):
+    am_fl = unreal.load_asset(HEUK_MONT + mname)
+    if check(am_fl is not None, 'Load AM_Heukgwan_' + mname):
+        configure_firelights(am_fl, mname)
+        save(am_fl)
 
 log('END ok=%s' % ok_all)
 if not ok_all:

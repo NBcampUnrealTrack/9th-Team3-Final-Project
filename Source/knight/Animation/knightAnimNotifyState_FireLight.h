@@ -82,12 +82,38 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Fire Light")
 	bool bCastShadows = false;
 
+	/** 이펙트 품질(sg.EffectsQuality 0..3)이 이 값보다 낮으면 라이트를 생성하지 않는다. */
+	UPROPERTY(EditAnywhere, Category="Scalability", meta=(ClampMin="0", ClampMax="3"))
+	int32 MinEffectsQuality = 0;
+
+	/** 낮음(Q0)에서 세기·반경 배율. 1이면 원본과 같다. */
+	UPROPERTY(EditAnywhere, Category="Scalability", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float LowIntensityScale = 1.f;
+
+	UPROPERTY(EditAnywhere, Category="Scalability", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float LowRadiusScale = 1.f;
+
+	/** 중간(Q1)에서 세기·반경 배율. 1이면 원본과 같다. */
+	UPROPERTY(EditAnywhere, Category="Scalability", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float MediumIntensityScale = 1.f;
+
+	UPROPERTY(EditAnywhere, Category="Scalability", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float MediumRadiusScale = 1.f;
+
+	/** 높음(Q2)에서 세기·반경 배율. 1이면 원본과 같다. */
+	UPROPERTY(EditAnywhere, Category="Scalability", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float HighIntensityScale = 1.f;
+
+	UPROPERTY(EditAnywhere, Category="Scalability", meta=(ClampMin="0.0", ClampMax="1.0"))
+	float HighRadiusScale = 1.f;
+
 private:
 	struct FActiveLight
 	{
 		TWeakObjectPtr<UPointLightComponent> Light;
 		float Elapsed = 0.f;
 		float Duration = 0.f;
+		float IntensityScale = 1.f;
 	};
 
 	/** 노티파이 객체는 같은 몽타주를 재생하는 모든 메시가 함께 쓰므로 메시마다 라이트를 따로 둔다. */

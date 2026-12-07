@@ -4759,6 +4759,10 @@ bool UknightMonsterFXBuilder::ConfigureEmitterScalability(UNiagaraSystem* System
 		{
 			Stateless->PostEditChange();
 		}
+		else if (UNiagaraEmitter* const Emitter = Handle.GetInstance().Emitter)
+		{
+			Emitter->PostEditChange();
+		}
 		bModifiedAny = true;
 	}
 
@@ -4844,6 +4848,10 @@ FString UknightMonsterFXBuilder::DescribeSystemScalability(UNiagaraSystem* Syste
 				const bool bExec = Data.IsValid() && Data->bCanEverExecute;
 				const float Scale = Data.IsValid() ? Data->SpawnCountScale : -1.f;
 				Parts.Add(FString::Printf(TEXT("%s(allowed=%d,exec=%d,scale=%.2f)"), *Handle.GetName().ToString(), bAllowed ? 1 : 0, bExec ? 1 : 0, Scale));
+			}
+			else if (const FVersionedNiagaraEmitterData* const Standard = Handle.GetEmitterData())
+			{
+				Parts.Add(FString::Printf(TEXT("%s(allowed=%d,scale=%.2f)"), *Handle.GetName().ToString(), bAllowed ? 1 : 0, Standard->GetScalabilitySettings().SpawnCountScale));
 			}
 			else
 			{
