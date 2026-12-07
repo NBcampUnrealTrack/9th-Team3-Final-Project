@@ -11,12 +11,14 @@
 #include "Components/CapsuleComponent.h"
 #include "Editor.h"
 #include "Engine/DataAsset.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "FileHelpers.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "HAL/IConsoleManager.h"
 #include "TimerManager.h"
 #include "Misc/OutputDeviceNull.h"
 #include "UObject/UObjectHash.h"
@@ -135,6 +137,7 @@ FknightFeedbackTuningModel& FknightFeedbackTuningModel::Get()
 void FknightFeedbackTuningModel::Shutdown()
 {
 	FknightFeedbackTuningModel& Model = Get();
+	Model.RestoreEffectsQuality();
 	FEditorDelegates::EndPIE.Remove(Model.EndPIEHandle);
 	Model.EndPIEHandle.Reset();
 	Model.OnReset.Clear();
@@ -148,6 +151,7 @@ void FknightFeedbackTuningModel::HandleEndPIE(bool bIsSimulating)
 	{
 		UE_LOG(LogknightFeedbackTuning, Display, TEXT("PIE가 끝나 저장하지 않은 값 %d개를 되돌렸다."), Reverted);
 	}
+	RestoreEffectsQuality();
 	Clear();
 	OnReset.Broadcast(Reverted);
 }
@@ -901,6 +905,87 @@ FString FknightFeedbackTuningModel::DescribeChanges() const
 	return Text;
 }
 
+int32 FknightFeedbackTuningModel::GetEffectsQuality()
+{
+	static const auto* const CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("sg.EffectsQuality"));
+	return CVar ? FMath::Clamp(CVar->GetValueOnGameThread(), 0, 3) : 3;
+}
+
+const TCHAR* FknightFeedbackTuningModel::EffectsQualityLabel(int32 Level)
+{
+	switch (FMath::Clamp(Level, 0, 3))
+	{
+	case 0: return TEXT("Low (Q0 · 낮음)");
+	case 1: return TEXT("Medium (Q1 · 중간)");
+	case 2: return TEXT("High (Q2 · 높음)");
+	default: return TEXT("Very High (Q3 · 매우 높음)");
+	}
+}
+
+const TCHAR* FknightFeedbackTuningModel::EffectsQualityButtonLabel(int32 Level)
+{
+	switch (FMath::Clamp(Level, 0, 3))
+	{
+	case 0: return TEXT("Low (0)");
+	case 1: return TEXT("Medium (1)");
+	case 2: return TEXT("High (2)");
+	default: return TEXT("Very High (3)");
+	}
+}
+
+int32 FknightFeedbackTuningModel::SetEffectsQuality(int32 Level)
+{
+	const int32 Clamped = FMath::Clamp(Level, 0, 3);
+	IConsoleVariable* const CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.EffectsQuality"));
+	if (!CVar)
+	{
+		return 3;
+	}
+	if (SavedEffectsQuality == INDEX_NONE)
+	{
+		SavedEffectsQuality = CVar->GetInt();
+	}
+	// sg.EffectsQuality만 현재 우선순위로 즉시 갱신하고 CVar 싱크를 돌려 활성 Niagara 시스템까지 같은 프레임에 반영한다.
+	CVar->SetWithCurrentPriority(Clamped, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability);
+	IConsoleManager::Get().CallAllConsoleVariableSinks();
+
+	if (GEngine)
+	{
+		static const FColor TierColors[4] = {
+			FColor(130, 200, 255),
+			FColor(120, 235, 160),
+			FColor(255, 210, 90),
+			FColor(255, 135, 95)
+		};
+		GEngine->AddOnScreenDebugMessage(0x4B564658, 4.0f, TierColors[Clamped],
+			FString::Printf(TEXT("[VFX 성능 출력] %s  (sg.EffectsQuality = %d)"), EffectsQualityLabel(Clamped), Clamped),
+			true, FVector2D(1.35f, 1.35f));
+	}
+	UE_LOG(LogknightFeedbackTuning, Display, TEXT("VFX 성능 출력 변경: %s (sg.EffectsQuality=%d)"), EffectsQualityLabel(Clamped), Clamped);
+	return Clamped;
+}
+
+int32 FknightFeedbackTuningModel::CycleEffectsQuality()
+{
+	return SetEffectsQuality((GetEffectsQuality() + 1) % 4);
+}
+
+void FknightFeedbackTuningModel::RestoreEffectsQuality()
+{
+	if (SavedEffectsQuality == INDEX_NONE)
+	{
+		return;
+	}
+	const int32 RestoreTo = SavedEffectsQuality;
+	SavedEffectsQuality = INDEX_NONE;
+	if (IConsoleVariable* const CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("sg.EffectsQuality")))
+	{
+		CVar->SetWithCurrentPriority(RestoreTo, NAME_None, ECVF_SetByConsole, ECVF_SetByScalability);
+		IConsoleManager::Get().CallAllConsoleVariableSinks();
+		UE_LOG(LogknightFeedbackTuning, Display, TEXT("VFX 성능 출력을 원래 단계(%d)로 복구했다."), RestoreTo);
+	}
+}
+
 namespace knightFeedbackTuning
 {
 	/** PIE 월드에서 모델을 쓴다. 아직 이 월드에서 모으지 않았으면 먼저 모은다. */
@@ -1017,6 +1102,52 @@ namespace knightFeedbackTuning
 		UE_LOG(LogknightFeedbackTuning, Display, TEXT("카메라 반응 %s 미리보기 %s"), *Args[0], Model->PreviewImpactMoment(Args[0]) ? TEXT("재생") : TEXT("실패"));
 	}
 
+	static void VFXQualityCommand(const TArray<FString>& Args, UWorld* World)
+	{
+		FknightFeedbackTuningModel& Model = FknightFeedbackTuningModel::Get();
+		if (Args.IsEmpty() || Args[0].Equals(TEXT("next"), ESearchCase::IgnoreCase))
+		{
+			Model.CycleEffectsQuality();
+			return;
+		}
+		const FString Arg = Args[0].TrimStartAndEnd();
+		if (Arg.Equals(TEXT("reset"), ESearchCase::IgnoreCase))
+		{
+			Model.RestoreEffectsQuality();
+			return;
+		}
+		int32 Level = INDEX_NONE;
+		if (Arg.IsNumeric())
+		{
+			Level = FCString::Atoi(*Arg);
+		}
+		else if (Arg.Equals(TEXT("low"), ESearchCase::IgnoreCase) || Arg.Equals(TEXT("q0"), ESearchCase::IgnoreCase))
+		{
+			Level = 0;
+		}
+		else if (Arg.Equals(TEXT("medium"), ESearchCase::IgnoreCase) || Arg.Equals(TEXT("mid"), ESearchCase::IgnoreCase) || Arg.Equals(TEXT("q1"), ESearchCase::IgnoreCase))
+		{
+			Level = 1;
+		}
+		else if (Arg.Equals(TEXT("high"), ESearchCase::IgnoreCase) || Arg.Equals(TEXT("q2"), ESearchCase::IgnoreCase))
+		{
+			Level = 2;
+		}
+		else if (Arg.Equals(TEXT("veryhigh"), ESearchCase::IgnoreCase) || Arg.Equals(TEXT("epic"), ESearchCase::IgnoreCase) || Arg.Equals(TEXT("q3"), ESearchCase::IgnoreCase))
+		{
+			Level = 3;
+		}
+		if (Level != INDEX_NONE)
+		{
+			Model.SetEffectsQuality(Level);
+		}
+		else
+		{
+			UE_LOG(LogknightFeedbackTuning, Warning, TEXT("사용법: knight.FeedbackTuning.VFXQuality [0..3|low|medium|high|veryhigh|next|reset] (현재: %s)"),
+				FknightFeedbackTuningModel::EffectsQualityLabel(FknightFeedbackTuningModel::GetEffectsQuality()));
+		}
+	}
+
 	static FAutoConsoleCommandWithWorldAndArgs ImpactCmd(TEXT("knight.FeedbackTuning.Impact"),
 		TEXT("knight.FeedbackTuning.Impact [Moment]. Previews a camera impact reaction at full strength; no argument lists the moments."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&ImpactCommand));
@@ -1035,4 +1166,7 @@ namespace knightFeedbackTuning
 	static FAutoConsoleCommandWithWorldAndArgs RevertCmd(TEXT("knight.FeedbackTuning.Revert"),
 		TEXT("knight.FeedbackTuning.Revert. Restores unsaved values."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RevertCommand));
+	static FAutoConsoleCommandWithWorldAndArgs VFXQualityCmd(TEXT("knight.FeedbackTuning.VFXQuality"),
+		TEXT("knight.FeedbackTuning.VFXQuality [0..3|low|medium|high|veryhigh|next|reset]. Switches sg.EffectsQuality immediately and refreshes active Niagara scalability."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&VFXQualityCommand));
 }

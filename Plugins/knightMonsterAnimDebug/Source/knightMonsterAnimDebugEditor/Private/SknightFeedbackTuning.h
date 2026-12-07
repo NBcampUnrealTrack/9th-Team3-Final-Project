@@ -50,6 +50,7 @@ private:
 	FReply OnSaveClicked();
 	FReply OnRevertClicked();
 	FReply OnCopyClicked();
+	void ApplyEffectsQuality(int32 Level);
 
 	FText GetStatusText() const;
 
@@ -84,4 +85,5 @@ private:
 	bool bRepeat = false;
 	bool bLockPlayerHealth = true;
 	bool bLockMonsterHealth = false;
+	bool bRerunOnQualityChange = false;
 };
