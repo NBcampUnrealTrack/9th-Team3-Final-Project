@@ -1,6 +1,9 @@
 #include "knightLevelEditLibrary.h"
 
+#include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "FoliageType.h"
+#include "InstancedFoliageActor.h"
 #include "Landscape.h"
 #include "LandscapeInfo.h"
 #include "Materials/MaterialInterface.h"
@@ -55,4 +58,69 @@ ALandscape* UknightLevelEditLibrary::CreateLandscapeFromRaw16(UObject* WorldCont
 	}
 	Landscape->PostEditChange();
 	return Landscape;
+}
+
+namespace knightLevelEdit
+{
+	AInstancedFoliageActor* GetFoliageActor(UObject* WorldContextObject, bool bCreate)
+	{
+		UWorld* const World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull) : nullptr;
+		return World && World->PersistentLevel ? AInstancedFoliageActor::GetInstancedFoliageActorForLevel(World->PersistentLevel, bCreate) : nullptr;
+	}
+}
+
+int32 UknightLevelEditLibrary::AddFoliageInstances(UObject* WorldContextObject, UFoliageType* FoliageType, const TArray<FTransform>& Transforms)
+{
+	AInstancedFoliageActor* const Foliage = FoliageType && Transforms.Num() > 0 ? knightLevelEdit::GetFoliageActor(WorldContextObject, true) : nullptr;
+	if (!Foliage)
+	{
+		return 0;
+	}
+	Foliage->Modify();
+	FFoliageInfo* Info = nullptr;
+	UFoliageType* const Settings = Foliage->AddFoliageType(FoliageType, &Info);
+	if (!Settings || !Info)
+	{
+		return 0;
+	}
+	TArray<FFoliageInstance> Instances;
+	Instances.Reserve(Transforms.Num());
+	for (const FTransform& Transform : Transforms)
+	{
+		FFoliageInstance& Instance = Instances.AddDefaulted_GetRef();
+		Instance.Location = Transform.GetLocation();
+		Instance.Rotation = Transform.Rotator();
+		Instance.DrawScale3D = FVector3f(Transform.GetScale3D());
+	}
+	TArray<const FFoliageInstance*> Pointers;
+	Pointers.Reserve(Instances.Num());
+	for (const FFoliageInstance& Instance : Instances)
+	{
+		Pointers.Add(&Instance);
+	}
+	Info->AddInstances(Settings, Pointers);
+	Info->Refresh(true, true);
+	return Instances.Num();
+}
+
+int32 UknightLevelEditLibrary::GetFoliageInstanceCount(UObject* WorldContextObject, UFoliageType* FoliageType)
+{
+	AInstancedFoliageActor* const Foliage = FoliageType ? knightLevelEdit::GetFoliageActor(WorldContextObject, false) : nullptr;
+	const FFoliageInfo* const Info = Foliage ? Foliage->FindInfo(FoliageType) : nullptr;
+	return Info ? Info->Instances.Num() : 0;
+}
+
+int32 UknightLevelEditLibrary::RemoveFoliageType(UObject* WorldContextObject, UFoliageType* FoliageType)
+{
+	AInstancedFoliageActor* const Foliage = FoliageType ? knightLevelEdit::GetFoliageActor(WorldContextObject, false) : nullptr;
+	const FFoliageInfo* const Info = Foliage ? Foliage->FindInfo(FoliageType) : nullptr;
+	if (!Info)
+	{
+		return 0;
+	}
+	const int32 Count = Info->Instances.Num();
+	Foliage->Modify();
+	UFoliageType* Types[] = {FoliageType};
+	Foliage->RemoveFoliageType(Types, 1);
+	return Count;
 }
