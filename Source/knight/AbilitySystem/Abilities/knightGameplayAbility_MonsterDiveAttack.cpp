@@ -143,7 +143,11 @@ void UknightGameplayAbility_MonsterDiveAttack::HandleTick(int32 ActionNumber)
 		LandingCue.UpdateLocked(HitRadius, FMath::Clamp(PhaseTime / DiveDuration, 0.f, 1.f));
 		DiveEffects.Tick(*Monster, DeltaTime);
 		ApplyHits();
-		if (bParried || PhaseTime >= DiveDuration)
+		if (!IsActive() || Phase != EPhase::Dive)
+		{
+			return;
+		}
+		if (bParried || bConnected || PhaseTime >= DiveDuration)
 		{
 			FinishDive();
 		}
@@ -209,21 +213,17 @@ void UknightGameplayAbility_MonsterDiveAttack::FinishDive()
 	StopAttackWarning();
 	Phase = EPhase::Outcome;
 	ApplyHits();
+	if (!IsActive())
+	{
+		return;
+	}
 	if (ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
 	{
 		// 패링되면 공중에서 튕겨 나가므로 머리 아래 수면에 충격파를 남기지 않고, 출발 지점에 남은 소닉 붐 고리도 지운다.
 		DiveEffects.FinishDive(*Character, bConnected || !bParried);
 	}
 	// 결과 몽타주는 제자리에서 재생한다. 남은 돌진 이동이 있으면 여기서 끊는다(끊으면 마무리 속도 0이 적용되지 않아 직접 멈춘다).
-	if (DiveTask.IsValid() && DiveTask->IsActive())
-	{
-		DiveTask->EndTask();
-		if (ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
-		{
-			Character->GetCharacterMovement()->StopMovementImmediately();
-		}
-	}
-	DiveTask.Reset();
+	StopDiveMovement();
 	if (bParried && !bConnected)
 	{
 		// 떨어지는 몽타주의 착수 물보라는 정말로 내리꽂혔을 때용이다. 패링으로 튕겨 날 때는 건너뛴다(BlockedTags).
@@ -232,9 +232,15 @@ void UknightGameplayAbility_MonsterDiveAttack::FinishDive()
 			ASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_DiveParried);
 			bDiveParriedApplied = true;
 		}
-		if (UknightMonsterHoverComponent* const Hover = GetAvatarActorFromActorInfo()->FindComponentByClass<UknightMonsterHoverComponent>())
+	}
+	if (bParried || bConnected || PhaseTime < DiveDuration)
+	{
+		if (AActor* const Avatar = GetAvatarActorFromActorInfo())
 		{
-			Hover->SetAirborne(false, ParriedDropTime);
+			if (UknightMonsterHoverComponent* const Hover = Avatar->FindComponentByClass<UknightMonsterHoverComponent>())
+			{
+				Hover->SetAirborne(false, ParriedDropTime);
+			}
 		}
 	}
 	UAnimMontage* const Outcome = bConnected ? StuckMontage.Get() : FallMontage.Get();
@@ -345,6 +351,26 @@ void UknightGameplayAbility_MonsterDiveAttack::SpawnContactSplash(const AActor& 
 	}
 }
 
+void UknightGameplayAbility_MonsterDiveAttack::StopDiveMovement()
+{
+	if (DiveTask.IsValid())
+	{
+		const bool bWasActive = DiveTask->IsActive();
+		DiveTask->EndTask();
+		if (bWasActive)
+		{
+			if (ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo()))
+			{
+				if (UCharacterMovementComponent* const Movement = Character->GetCharacterMovement())
+				{
+					Movement->StopMovementImmediately();
+				}
+			}
+		}
+	}
+	DiveTask.Reset();
+}
+
 void UknightGameplayAbility_MonsterDiveAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
@@ -353,8 +379,9 @@ void UknightGameplayAbility_MonsterDiveAttack::EndAbility(const FGameplayAbility
 		TickTask->EndTask();
 	}
 	TickTask.Reset();
+	StopDiveMovement();
 	LandingCue.Stop();
-	DiveEffects.Stop();
+	DiveEffects.Stop(bWasCancelled);
 	UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
 	if (ASC && bNoFlinchApplied)
 	{

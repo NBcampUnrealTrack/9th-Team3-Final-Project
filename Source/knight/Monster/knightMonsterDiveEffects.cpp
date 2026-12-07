@@ -29,6 +29,16 @@ namespace
 		}
 		Component.Reset();
 	}
+
+	void DestroyImmediate(TWeakObjectPtr<UNiagaraComponent>& Component)
+	{
+		if (UNiagaraComponent* const Niagara = Component.Get())
+		{
+			Niagara->DeactivateImmediate();
+			Niagara->DestroyComponent();
+		}
+		Component.Reset();
+	}
 }
 
 void FknightMonsterDiveEffects::StartFold(ACharacter& Character)
@@ -40,7 +50,7 @@ void FknightMonsterDiveEffects::StartFold(ACharacter& Character)
 		return;
 	}
 	UNiagaraComponent* const Component = UNiagaraFunctionLibrary::SpawnSystemAttached(FoldEffect, Mesh, FoldSocket, FVector::ZeroVector, FRotator::ZeroRotator,
-		EAttachLocation::SnapToTarget, true, true, ENCPoolMethod::AutoRelease);
+		EAttachLocation::SnapToTarget, true, true, ENCPoolMethod::None);
 	if (Component)
 	{
 		// 몸 스케일을 받지 않고 cm 그대로 쓴다.
@@ -73,12 +83,12 @@ void FknightMonsterDiveEffects::StartDive(ACharacter& Character, const FVector& 
 	if (BowEffect && EffectsQuality >= 1)
 	{
 		Bow = UNiagaraFunctionLibrary::SpawnSystemAttached(BowEffect, Root, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
-			EAttachLocation::KeepRelativeOffset, true, true, ENCPoolMethod::AutoRelease);
+			EAttachLocation::KeepRelativeOffset, true, true, ENCPoolMethod::None);
 	}
 	if (StreakEffect && EffectsQuality >= 2)
 	{
 		Streak = UNiagaraFunctionLibrary::SpawnSystemAttached(StreakEffect, Root, NAME_None, StreakOffset, FRotator::ZeroRotator,
-			EAttachLocation::KeepRelativeOffset, true, true, ENCPoolMethod::AutoRelease);
+			EAttachLocation::KeepRelativeOffset, true, true, ENCPoolMethod::None);
 	}
 	if (SkimEffect && EffectsQuality >= 2)
 	{
@@ -148,21 +158,13 @@ void FknightMonsterDiveEffects::FinishDive(ACharacter& Character, bool bImpact)
 	if (!bImpact)
 	{
 		// 공중에서 튕겨 나면 몸은 멈췄는데 파면·소닉 붐만 허공에 남아 커진다. 남은 입자까지 바로 지운다.
-		for (TWeakObjectPtr<UNiagaraComponent>* const Component : { &Boom, &Bow, &Streak })
-		{
-			if (UNiagaraComponent* const Niagara = Component->Get())
-			{
-				Niagara->DeactivateImmediate();
-			}
-		}
-	}
-	Boom.Reset();
-	StopDiveEffects();
-	UWorld* const World = Character.GetWorld();
-	if (!bImpact)
-	{
+		DestroyImmediate(Boom);
+		StopDiveEffects(true);
 		return;
 	}
+	Boom.Reset();
+	StopDiveEffects(false);
+	UWorld* const World = Character.GetWorld();
 	if (!ImpactEffect || !World)
 	{
 		return;
@@ -178,21 +180,46 @@ void FknightMonsterDiveEffects::FinishDive(ACharacter& Character, bool bImpact)
 	}
 }
 
-void FknightMonsterDiveEffects::Stop()
+void FknightMonsterDiveEffects::Stop(bool bImmediate)
 {
-	Deactivate(Fold);
-	StopDiveEffects();
+	if (bImmediate)
+	{
+		DestroyImmediate(Fold);
+		DestroyImmediate(Boom);
+	}
+	else
+	{
+		Deactivate(Fold);
+		Boom.Reset();
+	}
+	StopDiveEffects(bImmediate);
 }
 
-void FknightMonsterDiveEffects::StopDiveEffects()
+void FknightMonsterDiveEffects::StopDiveEffects(bool bImmediate)
 {
-	Deactivate(Bow);
-	Deactivate(Streak);
+	// 머리 앞 압축 파면(Bow)은 단발 메쉬 입자의 수명이 돌진 시간보다 길어 일반 비활성화만 하면 허공에 남는다. 돌진이 끝나는 즉시 지운다.
+	DestroyImmediate(Bow);
+	if (bImmediate)
+	{
+		DestroyImmediate(Streak);
+	}
+	else
+	{
+		Deactivate(Streak);
+	}
 	if (UNiagaraComponent* const Component = Skim.Get())
 	{
-		// 남은 물보라는 수명까지 떨어지고 사라진다.
-		Component->SetAutoDestroy(true);
-		Component->Deactivate();
+		if (bImmediate || !Component->IsActive())
+		{
+			Component->DeactivateImmediate();
+			Component->DestroyComponent();
+		}
+		else
+		{
+			// 남은 물보라는 수명까지 떨어지고 사라진다.
+			Component->SetAutoDestroy(true);
+			Component->Deactivate();
+		}
 	}
 	Skim.Reset();
 	for (const TWeakObjectPtr<UknightAttackTrailComponent>& Trail : ActiveTrails)
