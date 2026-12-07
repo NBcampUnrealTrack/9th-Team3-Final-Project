@@ -18,6 +18,10 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 	Super::Notify(MeshComp, Animation, EventReference);
 
 	AActor* const Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
+	if (!DamageZone.bEnabled && UknightCombatLibrary::GetEffectsQualityLevel() < MinEffectsQuality)
+	{
+		return;
+	}
 	if (DamageZone.bEnabled)
 	{
 		const UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner);
@@ -130,6 +134,10 @@ void UknightAnimNotify_SpawnGroundFX::SpawnAtGroundHit(USkeletalMeshComponent* M
 	const bool bEnraged = UknightAnimNotifyState_MonsterNiagara::IsOwnerEnraged(Owner);
 	UNiagaraSystem* const System = EnragedTemplate && bEnraged ? EnragedTemplate.Get() : Template.Get();
 	if (!Owner || !World)
+	{
+		return;
+	}
+	if (!DamageZone.bEnabled && UknightCombatLibrary::GetEffectsQualityLevel() < MinEffectsQuality)
 	{
 		return;
 	}

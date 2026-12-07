@@ -2,6 +2,7 @@
 
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "Monster/knightMonsterCharacterBase.h"
@@ -100,6 +101,12 @@ void UknightMonsterFootDustComponent::TickComponent(float DeltaTime, ELevelTick 
 
 void UknightMonsterFootDustComponent::SpawnDust(const FFoot& Foot) const
 {
+	const int32 Quality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (Quality < Settings.MinEffectsQuality)
+	{
+		return;
+	}
+	const float QualityScale = Quality == 1 ? Settings.MediumScaleMultiplier : 1.f;
 	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetOwner());
 	const USkeletalMeshComponent* const Mesh = Monster ? Monster->GetMesh() : nullptr;
 	if (!Mesh || !Mesh->DoesSocketExist(Foot.Bone))
@@ -119,5 +126,5 @@ void UknightMonsterFootDustComponent::SpawnDust(const FFoot& Foot) const
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: foot %s dust at %s (foot %.0f cm above ground)."), *GetNameSafe(Monster), *Foot.Bone.ToString(),
 		*Hit.ImpactPoint.ToCompactString(), FootLocation.Z - Hit.ImpactPoint.Z);
 	UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Settings.Effect, Hit.ImpactPoint, FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f),
-		FVector(Settings.Scale), true, true, ENCPoolMethod::AutoRelease);
+		FVector(Settings.Scale * QualityScale), true, true, ENCPoolMethod::AutoRelease);
 }

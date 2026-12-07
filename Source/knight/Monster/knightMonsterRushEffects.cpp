@@ -1,6 +1,7 @@
 #include "Monster/knightMonsterRushEffects.h"
 
 #include "Animation/knightAnimNotifyState_MonsterNiagara.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -18,7 +19,8 @@ void FknightMonsterRushEffects::Start(ACharacter& Character)
 	}
 	bActive = true;
 	DustTimer = 0.f;
-	if (WindEffect)
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (WindEffect && EffectsQuality >= WindMinQuality)
 	{
 		Wind = UNiagaraFunctionLibrary::SpawnSystemAttached(WindEffect, Character.GetRootComponent(), NAME_None, WindOffset, FRotator::ZeroRotator,
 			EAttachLocation::KeepRelativeOffset, true, true, ENCPoolMethod::AutoRelease);
@@ -60,7 +62,8 @@ void FknightMonsterRushEffects::Tick(ACharacter& Character, float DeltaTime, boo
 	{
 		TickFootSteps(Character, Character.GetActorLocation().Z - HalfHeight);
 	}
-	if (!TrailDust)
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (!TrailDust || EffectsQuality < TrailDustMinQuality)
 	{
 		return;
 	}
@@ -70,8 +73,9 @@ void FknightMonsterRushEffects::Tick(ACharacter& Character, float DeltaTime, boo
 		return;
 	}
 	DustTimer = TrailDustInterval;
+	const float DustScale = EffectsQuality == 1 ? MediumTrailDustScale : 1.f;
 	const FVector Location = Character.GetActorLocation() + Character.GetActorQuat().RotateVector(TrailDustOffset) - FVector(0.f, 0.f, HalfHeight);
-	UNiagaraFunctionLibrary::SpawnSystemAtLocation(&Character, TrailDust, Location, Character.GetActorRotation(), FVector::OneVector, true, true,
+	UNiagaraFunctionLibrary::SpawnSystemAtLocation(&Character, TrailDust, Location, Character.GetActorRotation(), FVector(DustScale), true, true,
 		ENCPoolMethod::AutoRelease);
 }
 

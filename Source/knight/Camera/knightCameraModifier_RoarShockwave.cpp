@@ -1,6 +1,7 @@
 #include "Camera/knightCameraModifier_RoarShockwave.h"
 
 #include "Camera/knightPlayerCameraManager.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Components/SceneComponent.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -227,6 +228,7 @@ bool UknightCameraModifier_RoarShockwave::ModifyCamera(float DeltaTime, FMinimal
 
 	if (IsVisible())
 	{
+		const int32 Quality = UknightCombatLibrary::GetEffectsQualityLevel();
 		const float Scale = GetStrengthScale(InOutPOV, LastSourceLocation);
 
 		float Strongest = 0.f;
@@ -244,8 +246,9 @@ bool UknightCameraModifier_RoarShockwave::ModifyCamera(float DeltaTime, FMinimal
 		}
 
 		// Shake follows the newest strong ring, with a low rumble kept on for the rest of the roar.
+		const float ShakeQualityScale = Quality == 0 ? 0.5f : (Quality == 1 ? 0.75f : 1.f);
 		ShakeTime += DeltaTime;
-		const float ShakeAngle = Shake * 0.6f * Scale * FMath::Max(Strongest, Envelope * 0.25f * RoarStrength);
+		const float ShakeAngle = Shake * 0.6f * Scale * ShakeQualityScale * FMath::Max(Strongest, Envelope * 0.25f * RoarStrength);
 		InOutPOV.Rotation.Pitch += ShakeAngle * FMath::PerlinNoise1D(ShakeTime * 15.f);
 		InOutPOV.Rotation.Yaw += ShakeAngle * 0.8f * FMath::PerlinNoise1D(ShakeTime * 15.f + 37.1f);
 
@@ -261,12 +264,18 @@ bool UknightCameraModifier_RoarShockwave::ModifyCamera(float DeltaTime, FMinimal
 			NoiseSeed = (NoiseSeed + 1) % 997;
 			const float AspectRatio = GetAspectRatio();
 			const FVector2D Center = ProjectToScreen(InOutPOV, LastSourceLocation, AspectRatio);
+			const float DistortionScale = Quality == 0 ? 0.f : (Quality == 1 ? 0.25f : (Quality == 2 ? 0.85f : 1.f));
+			const float ChromaticScale = Quality <= 1 ? 0.f : (Quality == 2 ? 0.65f : 1.f);
+			const float WiggleQualityScale = Quality == 0 ? 0.f : (Quality == 1 ? 0.55f : 1.f);
+			const float RingEnvelopeScale = Quality <= 1 ? 0.f : (Quality == 2 ? 0.9f : 1.f);
+			const float TintQualityScale = Quality == 0 ? 0.f : (Quality == 1 ? 0.6f : 1.f);
+
 			MaterialInstance->SetVectorParameterValue(TEXT("Center"), FLinearColor(Center.X, Center.Y, NoiseSeed, 0.f));
 			MaterialInstance->SetVectorParameterValue(TEXT("Ages0"), FLinearColor(Ages.X, Ages.Y, Ages.Z, Ages.W));
 			MaterialInstance->SetVectorParameterValue(TEXT("Ages1"), FLinearColor(MoreAges.X, MoreAges.Y, MoreAges.Z, MoreAges.W));
 			MaterialInstance->SetVectorParameterValue(TEXT("Strengths0"), FLinearColor(Strengths.X, Strengths.Y, Strengths.Z, Strengths.W));
 			MaterialInstance->SetVectorParameterValue(TEXT("Strengths1"), FLinearColor(MoreStrengths.X, MoreStrengths.Y, MoreStrengths.Z, MoreStrengths.W));
-			MaterialInstance->SetVectorParameterValue(TEXT("Look0"), FLinearColor(RingSpeed, RingWidth, Distortion * Scale, ChromaticAberration * Scale));
+			MaterialInstance->SetVectorParameterValue(TEXT("Look0"), FLinearColor(RingSpeed, RingWidth, Distortion * Scale * DistortionScale, ChromaticAberration * Scale * ChromaticScale));
 			// Burst: its own center and age; the radial blur (Look1.w) is strongest at the start and gone by mid-life.
 			float BurstPower = 0.f;
 			FVector2D BurstCenter(0.5f, 0.5f);
@@ -276,17 +285,17 @@ bool UknightCameraModifier_RoarShockwave::ModifyCamera(float DeltaTime, FMinimal
 				BurstCenter = ProjectToScreen(InOutPOV, BurstLocation, AspectRatio);
 			}
 			const float BlurFade = BurstAge >= 0.f ? FMath::Square(FMath::Max(0.f, 1.f - 2.f * BurstAge / BurstLifetime)) : 0.f;
-			MaterialInstance->SetVectorParameterValue(TEXT("Burst"), FLinearColor(BurstCenter.X, BurstCenter.Y, BurstAge, BurstPower));
-			MaterialInstance->SetVectorParameterValue(TEXT("BurstLook"), FLinearColor(BurstSpeed, BurstLifetime, BurstWidth, BurstDistortion));
-			MaterialInstance->SetVectorParameterValue(TEXT("Look1"), FLinearColor(Jitter * Scale * RoarStrength, PulseLifetime, bPulsing ? Envelope : 0.f, BurstBlur * BurstPower * BlurFade));
+			MaterialInstance->SetVectorParameterValue(TEXT("Burst"), FLinearColor(BurstCenter.X, BurstCenter.Y, BurstAge, BurstPower * DistortionScale));
+			MaterialInstance->SetVectorParameterValue(TEXT("BurstLook"), FLinearColor(BurstSpeed, BurstLifetime, BurstWidth, BurstDistortion * DistortionScale));
+			MaterialInstance->SetVectorParameterValue(TEXT("Look1"), FLinearColor(Jitter * Scale * RoarStrength * WiggleQualityScale, PulseLifetime, bPulsing ? Envelope * RingEnvelopeScale : 0.f, BurstBlur * BurstPower * BlurFade * DistortionScale));
 
 			const float TintEase = TintLevel * TintLevel * (3.f - 2.f * TintLevel);
-			MaterialInstance->SetVectorParameterValue(TEXT("Tint"), FLinearColor(RoarTintColor.R, RoarTintColor.G, RoarTintColor.B, RoarTint * TintEase));
+			MaterialInstance->SetVectorParameterValue(TEXT("Tint"), FLinearColor(RoarTintColor.R, RoarTintColor.G, RoarTintColor.B, RoarTint * TintEase * TintQualityScale));
 
 			// Smooth in and out, and swell a little with each ring.
 			WiggleTime += DeltaTime;
 			const float WiggleEase = WiggleLevel * WiggleLevel * (3.f - 2.f * WiggleLevel);
-			const float WiggleStrength = WiggleAmount * RoarWiggle * WiggleEase * (1.f + 0.5f * Strongest) * Scale;
+			const float WiggleStrength = WiggleAmount * RoarWiggle * WiggleEase * (1.f + 0.5f * Strongest) * Scale * WiggleQualityScale;
 			MaterialInstance->SetVectorParameterValue(TEXT("Look2"), FLinearColor(WiggleStrength, WiggleFrequency, WiggleSpeed, WiggleTime));
 
 			// Pull: builds up slowly (squared), only near the monster. Distance is horizontal so a flying monster still counts as close.
@@ -310,6 +319,10 @@ bool UknightCameraModifier_RoarShockwave::ModifyCamera(float DeltaTime, FMinimal
 
 void UknightCameraModifier_RoarShockwave::ModifyPostProcess(float DeltaTime, float& PostProcessBlendWeight, FPostProcessSettings& PostProcessSettings)
 {
+	if (UknightCombatLibrary::GetEffectsQualityLevel() == 0 && PullLevel <= 0.f)
+	{
+		return;
+	}
 	if (MaterialInstance && IsVisible() && CurrentScale > 0.f)
 	{
 		PostProcessSettings.WeightedBlendables.Array.Add(FWeightedBlendable(1.f, MaterialInstance));
