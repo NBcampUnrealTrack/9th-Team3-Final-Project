@@ -251,8 +251,7 @@ UNiagaraComponent* StartEffect(UNiagaraComponent* Component, const FknightCollap
 
 int32 EffectsQualityLevel()
 {
-	static const auto* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("sg.EffectsQuality"));
-	return CVar ? FMath::Clamp(CVar->GetValueOnGameThread(), 0, 4) : 3;
+	return UknightCombatLibrary::GetEffectsQualityLevel();
 }
 } // namespace
 
@@ -1659,6 +1658,26 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::AddPillar(const FVector& Gr
 	Form.FormTime = .3f;
 	Form.FormCameraShake = nullptr;
 	Form.AimCameraShake = nullptr;
+	const int32 Quality = EffectsQualityLevel();
+	if (Quality < 3)
+	{
+		const float FormScale = Quality == 2 ? 0.70f : (Quality == 1 ? 0.45f : 0.25f);
+		if (Form.SwirlPebbles > 0) Form.SwirlPebbles = FMath::Max(1, FMath::RoundToInt(Form.SwirlPebbles * FormScale));
+		if (Form.SwirlDustPuffs > 0) Form.SwirlDustPuffs = FMath::Max(1, FMath::RoundToInt(Form.SwirlDustPuffs * FormScale));
+		if (Form.SwirlDustStreaks > 0) Form.SwirlDustStreaks = FMath::Max(1, FMath::RoundToInt(Form.SwirlDustStreaks * FormScale));
+		Form.WallTrickleCount = Quality == 2 ? FMath::Min(Form.WallTrickleCount, 2) : 0;
+		if (Quality <= 1)
+		{
+			Form.SwirlLiftEffect = nullptr;
+			Form.AimDebrisEffect = nullptr;
+			Form.WallDustEffect = nullptr;
+			Form.SwirlWarpMaterial = nullptr;
+		}
+		if (Quality == 0)
+		{
+			Form.CoreLightIntensity *= 0.6f;
+		}
+	}
 	FActorSpawnParameters Params;
 	Params.Owner = Boss.Get();
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -2065,7 +2084,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateStorm(float Delta)
 	// Small rock chips ride the wind past the player.
 	const APawn* const Hero = Target();
 	const int32 Quality = EffectsQualityLevel();
-	const float PebbleScale = Quality <= 1 ? 0.35f : (Quality == 2 ? 0.65f : 1.f);
+	const float PebbleScale = Quality == 0 ? 0.20f : (Quality == 1 ? 0.35f : (Quality == 2 ? 0.65f : 1.f));
 	const int32 EffectiveMaxPebbles = FMath::Max(4, FMath::RoundToInt(MaxPebbles * PebbleScale));
 	const int32 Wanted = Hero ? FMath::RoundToInt(EffectiveMaxPebbles * FMath::Clamp(StormLevel / 1.4f, 0.f, 1.f)) : 0;
 	while (Pebbles.Num() < Wanted && !RockWaveMeshes.IsEmpty())
@@ -2227,9 +2246,9 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateSpikeRings(float Delt
 			const int32 Count = FMath::Clamp(FMath::RoundToInt(2.f * PI * Ring.SpawnedRadius / EffectiveRockSpacing), MinRocks, MaxRocks);
 			const int32 StepIndex = FMath::Max(0, FMath::RoundToInt(Ring.SpawnedRadius / SpikeStep));
 			const bool bSpawnDustStep = Quality >= 2 || (StepIndex % 2 == 0);
-			const int32 DustStride = Quality >= 3 ? 6 : 8;
-			const float DustScale = Quality >= 3 ? 1.25f : 1.15f;
-			const bool bSpawnDebrisStep = Quality >= 2 ? (StepIndex % 2 == 0) : (StepIndex % 3 == 0);
+			const int32 DustStride = Quality >= 3 ? 6 : (Quality == 0 ? 10 : 8);
+			const float DustScale = Quality >= 3 ? 1.25f : (Quality == 0 ? 0.90f : 1.15f);
+			const bool bSpawnDebrisStep = Quality == 0 ? false : (Quality >= 2 ? (StepIndex % 2 == 0) : (StepIndex % 3 == 0));
 			const int32 DebrisStride = Quality >= 3 ? 12 : 14;
 			const float Offset = FMath::FRandRange(0.f, 360.f / Count);
 			for (int32 Index = 0; Index < Count; ++Index)
@@ -2839,6 +2858,8 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::FormPillars()
 	if (Quality <= 1)
 	{
 		Form.AimDebrisEffect = nullptr;
+		Form.WallDustEffect = nullptr;
+		Form.SwirlWarpMaterial = nullptr;
 	}
 	Layout = Boss->GetActorLocation() - FVector::UpVector * Boss->GetSimpleCollisionHalfHeight();
 	const APawn* Hero = Target();
@@ -3790,7 +3811,37 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::FlashSpear(const FCollapseS
 {
 	const FVector At = Shot.Position;
 	// The warning marker adds its own glint here; this is the red burst under it.
-	SpawnEffect(SpearFlashEffect, At);
+	// NS_Hit_Fire_Once uses SoftTofu scalability (0.3/0.6/1.0/1.0), so compensate at Q0/Q1
+	// so the critical parry timing flash never washes out during Low settings.
+	const int32 Quality = EffectsQualityLevel();
+	if (Quality >= 2)
+	{
+		SpawnEffect(SpearFlashEffect, At);
+	}
+	else if (Quality == 1)
+	{
+		FknightCollapseEffect Boosted = SpearFlashEffect;
+		Boosted.Scale *= 1.22f;
+		if (UNiagaraComponent* Flash = SpawnEffect(Boosted, At))
+		{
+			Flash->SetAllowScalability(false);
+		}
+	}
+	else
+	{
+		FknightCollapseEffect Primary = SpearFlashEffect;
+		Primary.Scale *= 1.45f;
+		if (UNiagaraComponent* FlashA = SpawnEffect(Primary, At))
+		{
+			FlashA->SetAllowScalability(false);
+		}
+		FknightCollapseEffect Mirror = SpearFlashEffect;
+		Mirror.Scale *= 1.35f;
+		if (UNiagaraComponent* FlashB = SpawnEffect(Mirror, At, FRotator(0.f, 180.f, 0.f)))
+		{
+			FlashB->SetAllowScalability(false);
+		}
+	}
 	// A high crystal ring on the parry beat, so the timing can be heard as well as seen.
 	if (UAudioComponent* Cue = PlaySound(SpearReflectSound, At))
 	{
@@ -3821,7 +3872,10 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ShatterSpear(const FVector&
 {
 	// The pieces are adjacent cuts of the projectile. Only the first mesh carries its point.
 	const FVector FanAxis = FRotationMatrix::MakeFromX(Direction).GetUnitAxis(EAxis::Z);
-	for (int32 Index = 0; Index < SpearShardMeshes.Num(); ++Index)
+	const int32 Quality = EffectsQualityLevel();
+	const int32 MaxShards = Quality >= 3 ? SpearShardMeshes.Num() : (Quality == 2 ? 4 : (Quality == 1 ? 3 : 2));
+	const int32 ShardLimit = FMath::Min(SpearShardMeshes.Num(), MaxShards);
+	for (int32 Index = 0; Index < ShardLimit; ++Index)
 	{
 		UStaticMesh* Mesh = SpearShardMeshes[Index].LoadSynchronous();
 		if (!Mesh) continue;
@@ -3842,7 +3896,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ShatterSpear(const FVector&
 		Fragment.Mesh = Piece;
 		Fragment.Velocity = Out * Speed;
 		Fragment.Spin = (Index % 2 ? -1.f : 1.f) * (150.f + 30.f * Index);
-		Fragment.bCanBounce = Index >= 3;
+		Fragment.bCanBounce = Quality >= 2 && Index >= 3;
 	}
 }
 
@@ -3861,12 +3915,13 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateSpearFragments(float 
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(CollapseFragment), false, Boss.Get());
 	FCollisionObjectQueryParams Surfaces(ECC_WorldStatic);
 	Surfaces.AddObjectTypesToQuery(ECC_Destructible);
+	const float MaxRestAge = EffectsQualityLevel() <= 1 ? .35f : .9f;
 	for (int32 Index = SpearFragments.Num() - 1; Index >= 0; --Index)
 	{
 		FSpearFragment& Piece = SpearFragments[Index];
 		UStaticMeshComponent* Mesh = Piece.Mesh.Get();
 		Piece.Age += Delta;
-		if (!Mesh || Piece.Age >= 3.f || Piece.RestAge >= .9f)
+		if (!Mesh || Piece.Age >= 3.f || Piece.RestAge >= MaxRestAge)
 		{
 			if (Mesh) Mesh->DestroyComponent();
 			SpearFragments.RemoveAtSwap(Index);
@@ -3959,7 +4014,10 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::PlaceGroundDebris(FGroundDe
 		return Lane;
 	};
 	Debris.Gravel = MakeLane(PressureGravelMesh.Get());
-	Debris.Dust = MakeLane(PressureDustMesh.Get());
+	if (EffectsQualityLevel() >= 1)
+	{
+		Debris.Dust = MakeLane(PressureDustMesh.Get());
+	}
 }
 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::StartCoverDebris(const APawn& Hero)

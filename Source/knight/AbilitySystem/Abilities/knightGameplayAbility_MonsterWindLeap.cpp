@@ -530,13 +530,20 @@ void UknightGameplayAbility_MonsterWindLeap::SpawnGuardSkid(const ACharacter& Ch
 	{
 		return;
 	}
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (EffectsQuality == 0)
+	{
+		return;
+	}
+	const float LifetimeScale = EffectsQuality >= 3 ? 1.f : (EffectsQuality == 2 ? 0.85f : 0.65f);
+	const float EffectiveSkidTime = GuardSkidTime * LifetimeScale;
 	// 지금 발 자리에서 밀려 갈 쪽으로 길게 깐다. 데칼은 아래를 보게 눕히고(Pitch -90), 세 번째 크기(로컬 Z)가 Yaw 방향(밀린 방향)을 따른다.
 	const FVector Feet = Character.GetActorLocation() - FVector(0.f, 0.f, Character.GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	const FVector Center = Feet + Away * GuardSkidLength * 0.5f;
 	if (UDecalComponent* const Decal = UGameplayStatics::SpawnDecalAtLocation(World, GuardSkidDecal,
-		FVector(150.f, GuardSkidWidth * 0.5f, GuardSkidLength * 0.5f), Center, FRotator(-90.f, Away.Rotation().Yaw, 0.f), GuardSkidTime))
+		FVector(150.f, GuardSkidWidth * 0.5f, GuardSkidLength * 0.5f), Center, FRotator(-90.f, Away.Rotation().Yaw, 0.f), EffectiveSkidTime))
 	{
-		Decal->SetFadeOut(GuardSkidTime * 0.5f, GuardSkidTime * 0.5f, false);
+		Decal->SetFadeOut(EffectiveSkidTime * 0.5f, EffectiveSkidTime * 0.5f, false);
 		UE_LOG(LogknightAI, Verbose, TEXT("%s: guard skid mark under %s from %s to %s."), *GetName(), *Character.GetName(),
 			*Feet.ToCompactString(), *(Feet + Away * GuardSkidLength).ToCompactString());
 	}

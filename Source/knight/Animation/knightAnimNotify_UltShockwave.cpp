@@ -1,5 +1,6 @@
 #include "Animation/knightAnimNotify_UltShockwave.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -85,6 +86,13 @@ void UknightAnimNotify_UltShockwave::Notify(USkeletalMeshComponent* MeshComp, UA
 	{
 		return;
 	}
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (EffectsQuality == 0)
+	{
+		// Q0에서는 SectorTemplate(User.Reach)의 엄폐 컷아웃만으로 안전지대 경계를 명확히 보여준다.
+		return;
+	}
+	const float BlockedScaleMultiplier = EffectsQuality >= 3 ? 1.f : (EffectsQuality == 2 ? 0.88f : 0.70f);
 	// 충격파가 바위에 닿는 순간 바위 앞면에서 흙먼지가 튄다.
 	const float WaveSpeed = Radius / WaveTime;
 	for (const FCover& Cover : Covers)
@@ -99,7 +107,7 @@ void UknightAnimNotify_UltShockwave::Notify(USkeletalMeshComponent* MeshComp, UA
 		const FRotator Facing(0.f, FMath::RadiansToDegrees(FMath::Atan2(-Toward.Y, -Toward.X)), 0.f);
 		TWeakObjectPtr<UWorld> WeakWorld(World);
 		TObjectPtr<UNiagaraSystem> Template = BlockedTemplate;
-		const float Scale = BlockedScale;
+		const float Scale = BlockedScale * BlockedScaleMultiplier;
 		FTimerHandle Handle;
 		World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(World, [WeakWorld, Template, Face, Facing, Scale]()
 		{

@@ -1,6 +1,7 @@
 #include "Monster/knightMonsterChargeGather.h"
 
 #include "Camera/PlayerCameraManager.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Components/DecalComponent.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -179,6 +180,30 @@ void AknightMonsterChargeGather::BeginPlay()
 	AddTickPrerequisiteComponent(Body);
 	const FVector Core = GetCore();
 	SwirlDirection = FMath::RandBool() ? 1.f : -1.f;
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (EffectsQuality < 3)
+	{
+		const float RateScale = EffectsQuality == 2 ? 0.72f : (EffectsQuality == 1 ? 0.45f : 0.22f);
+		const float FogRateScale = EffectsQuality == 2 ? 0.85f : (EffectsQuality == 1 ? 0.70f : 0.50f);
+		Settings.FloorPebbleRate *= RateScale;
+		Settings.FloorPuffRate *= RateScale;
+		Settings.CeilingPebbleRate *= RateScale;
+		Settings.CeilingPuffRate *= RateScale;
+		Settings.WallPebbleRate *= RateScale;
+		Settings.RockPuffRate *= RateScale;
+		Settings.RockChipRate *= RateScale;
+		Settings.ThreadRate *= RateScale;
+		Settings.EmberRate *= RateScale;
+		Settings.FogPuffRate *= FogRateScale;
+		if (EffectsQuality <= 1)
+		{
+			Settings.AirMaterial = nullptr;
+		}
+		if (EffectsQuality == 0)
+		{
+			Settings.WallLiftEffect = nullptr;
+		}
+	}
 	Pebbles.SetNum(PebbleCapacity);
 	Puffs.SetNum(PuffCapacity);
 	Embers.SetNum(EmberCapacity);
@@ -226,7 +251,7 @@ void AknightMonsterChargeGather::BeginPlay()
 		Instances->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Instances->SetCanEverAffectNavigation(false);
 		Instances->SetGenerateOverlapEvents(false);
-		Instances->SetCastShadow(true);
+		Instances->SetCastShadow(EffectsQuality >= 2);
 		Instances->SetReceivesDecals(false);
 		Instances->SetHasPerInstancePrevTransforms(true);
 		Instances->RegisterComponent();
@@ -331,7 +356,7 @@ void AknightMonsterChargeGather::BeginPlay()
 		CoreLight->SetIntensity(0.f);
 		CoreLight->SetLightColor(Settings.CoreLightColor);
 		CoreLight->SetAttenuationRadius(Settings.CoreLightRadius);
-		CoreLight->SetCastShadows(true);
+		CoreLight->SetCastShadows(EffectsQuality >= 2);
 		CoreLight->RegisterComponent();
 		CoreLight->SetWorldLocation(Core);
 	}
