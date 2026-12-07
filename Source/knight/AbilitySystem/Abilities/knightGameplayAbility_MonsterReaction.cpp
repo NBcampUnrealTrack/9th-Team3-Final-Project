@@ -164,6 +164,7 @@ void UknightGameplayAbility_MonsterReaction::ActivateAbility(const FGameplayAbil
 	Character->GetCharacterMovement()->StopMovementImmediately();
 
 	bHoldStarted = false;
+	bRecoverStarted = false;
 	if (RewindTime > 0.f)
 	{
 		// 멈출 자세를 공격별로 정해 둔 공격은 그 자세를 쓴다.
@@ -462,8 +463,27 @@ void UknightGameplayAbility_MonsterReaction::HandleShockwaveKnockbackTick(int32 
 	ShockwaveKnockback.Tick(knightMonsterReaction::KnockbackTickInterval);
 }
 
+bool UknightGameplayAbility_MonsterReaction::RecoverNow()
+{
+	if (!IsActive() || !bHoldStarted)
+	{
+		return false;
+	}
+	if (!bRecoverStarted)
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: %s skips the rest of the hold and recovers now."), *GetNameSafe(GetAvatarActorFromActorInfo()), *GetName());
+		StartRecover();
+	}
+	return true;
+}
+
 void UknightGameplayAbility_MonsterReaction::HandleHoldFinished()
 {
+	// RecoverNow로 이미 일어나기 시작했으면 늦게 끝난 유지 타이머는 무시한다.
+	if (bRecoverStarted)
+	{
+		return;
+	}
 	const auto* Avatar = GetAvatarActorFromActorInfo();
 	if (const auto* Monster = Cast<AknightMonsterCharacterBase>(Avatar); Monster && StateTag == knightGameplayTags::State_HitReact_Knockdown)
 	{
@@ -483,6 +503,12 @@ void UknightGameplayAbility_MonsterReaction::HandleHoldFinished()
 		Wait->ReadyForActivation();
 		return;
 	}
+	StartRecover();
+}
+
+void UknightGameplayAbility_MonsterReaction::StartRecover()
+{
+	bRecoverStarted = true;
 	UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
 	if (ASC && !RecoverTags.IsEmpty() && !bRecoverTagsApplied)
 	{
