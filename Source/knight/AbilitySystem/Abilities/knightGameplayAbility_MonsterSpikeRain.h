@@ -82,6 +82,10 @@ struct FknightSpikeRainFinale
 	UPROPERTY(EditDefaultsOnly, Category="Finale")
 	TArray<TObjectPtr<UNiagaraSystem>> ImpactEffects;
 
+	/** 매우 높음(3) 품질에서 거대 가시 착탄에 추가하는 장식 효과(넓은 먼지 등). */
+	UPROPERTY(EditDefaultsOnly, Category="Finale|Scalability")
+	TArray<TObjectPtr<UNiagaraSystem>> EpicImpactEffects;
+
 	UPROPERTY(EditDefaultsOnly, Category="Finale")
 	TObjectPtr<USoundBase> FallSound;
 
@@ -276,6 +280,30 @@ protected:
 	/** 착탄 지점에 터뜨리는 효과(충격파, 먼지). */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall")
 	TArray<TObjectPtr<UNiagaraSystem>> ImpactEffects;
+
+	/** 높음(2) 이상 품질에서 착탄 지점에 추가하는 보조 효과(돌 조각, 먼지 등). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Scalability")
+	TArray<TObjectPtr<UNiagaraSystem>> HighImpactEffects;
+
+	/** 낙하 궤적(TrailMaterial)을 켜기 시작하는 최소 이펙트 품질(0=낮음에서는 끔). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 TrailMinQuality = 1;
+
+	/** 중간(1) 품질에서의 궤적 수명 배율(짧은 꼬리로 진행 방향만 보강). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Scalability", meta=(ClampMin=0.05, ClampMax=2.0))
+	float MediumTrailTimeMultiplier = 0.55f;
+
+	/** 떨어지는 가시에 붙는 불길(SpikeEffect)을 켜기 시작하는 최소 이펙트 품질. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 SpikeEffectMinQuality = 2;
+
+	/** 꽂힌 가시 표면 불길(StuckEffect)을 켜기 시작하는 최소 이펙트 품질. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 StuckEffectMinQuality = 2;
+
+	/** 꽂힌 가시 표면의 식어 가는 열기 무늬(Heat 1 → 0)를 켜기 시작하는 최소 이펙트 품질. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 CoolingHeatMinQuality = 3;
 
 	/** 착탄 효과 크기 배율. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Fall", meta=(ClampMin=0.01))

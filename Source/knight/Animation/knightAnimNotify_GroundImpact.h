@@ -100,4 +100,36 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category="Ground Impact|Water", meta=(ClampMin=0, Units="cm"))
 	float RippleDepth = 40.f;
+
+	/** 이펙트 품질(0~3)이 이 값 이상일 때만 Dust(및 수면 기본 물보라 대체 Dust)를 터뜨린다. */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 DustMinQuality = 0;
+
+	/** 중간(1) 품질일 때 DustScale에 곱하는 배율(짧고 좁은 착지 먼지 표현용). */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Scalability", meta=(ClampMin=0))
+	float MediumDustScaleMultiplier = 1.f;
+
+	/** 이펙트 품질(0~3)이 이 값 이상일 때만 Debris(튀는 파편)를 터뜨린다. */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 DebrisMinQuality = 0;
+
+	/** 이펙트 품질(0~3)이 이 값 이상일 때만 바닥 균열 Decal을 남긴다. */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 DecalMinQuality = 0;
+
+	/** 중간(1) 품질일 때 DecalLifeTime·DecalFadeTime에 곱하는 배율(짧게 사라지는 균열 표현용). */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Scalability", meta=(ClampMin=0.05))
+	float MediumDecalLifeMultiplier = 1.f;
+
+	/** 이펙트 품질(0~3)이 이 값 이상일 때만 수면 물보라 파티클을 스폰한다(파동은 항상 유지). */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 WaterSplashMinQuality = 0;
+
+	/** 중간(1) 품질일 때 수면 물보라 스케일에 곱하는 배율. */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Scalability", meta=(ClampMin=0.05))
+	float MediumWaterSplashScaleMultiplier = 1.f;
+
+	/** 높음(2) 품질일 때 수면 물보라 스케일에 곱하는 배율. */
+	UPROPERTY(EditAnywhere, Category="Ground Impact|Scalability", meta=(ClampMin=0.05))
+	float HighWaterSplashScaleMultiplier = 1.f;
 };

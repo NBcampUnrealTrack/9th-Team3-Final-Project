@@ -156,6 +156,10 @@ public:
 	 */
 	static void MuteShowcaseEffectAudio(const UObject* Source, UFXSystemComponent* Effect);
 
+	/** 그래픽 > 이펙트 설정(sg.EffectsQuality)을 0(낮음)~3(매우 높음) 범위로 돌려준다(시네마틱 4 이상은 3으로 묶음). */
+	UFUNCTION(BlueprintPure, Category="Knight|VFX")
+	static int32 GetEffectsQualityLevel();
+
 private:
 	static void ApplyHitStopPair(AActor* Attacker, AActor* Target, float Duration);
 };

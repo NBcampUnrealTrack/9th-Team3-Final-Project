@@ -1,5 +1,6 @@
 #include "Animation/knightAnimNotifyState_AttackTrail.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Monster/knightAttackTrailComponent.h"
 
@@ -26,28 +27,38 @@ void UknightAnimNotifyState_AttackTrail::NotifyBegin(USkeletalMeshComponent* Mes
 		}
 	}
 
+	const int32 Quality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (Quality < MinEffectsQuality)
+	{
+		return;
+	}
+
+	const float LifeScale = Quality == 0 ? LowLifetimeScale
+		: (Quality == 1 ? MediumLifetimeScale : (Quality == 2 ? HighLifetimeScale : 1.f));
+	const bool bAllowGouge = GougeMaterial && Quality >= GougeMinQuality;
+
 	UknightAttackTrailComponent::FSettings Settings;
 	Settings.BaseSocket = BaseSocket;
 	Settings.TipSocket = TipSocket;
 	Settings.BaseRatio = BaseRatio;
 	Settings.TipExtension = TipExtension;
-	Settings.Lifetime = Lifetime;
+	Settings.Lifetime = Lifetime * LifeScale;
 	Settings.FadeTime = FadeIn;
 	Settings.MinSpeed = MinSpeed;
 	Settings.FullSpeed = FullSpeed;
 	Settings.GroundContactHeight = GroundContactHeight;
-	Settings.Gouge.Material = GougeMaterial;
-	Settings.Gouge.Width = GougeMaterial ? GougeWidth : 0.f;
+	Settings.Gouge.Material = bAllowGouge ? GougeMaterial : nullptr;
+	Settings.Gouge.Width = bAllowGouge ? GougeWidth : 0.f;
 	Settings.Gouge.RimHeight = GougeRimHeight;
 	Settings.Gouge.Lifetime = GougeLifetime;
 	Settings.Gouge.FadeTime = GougeFadeTime;
-	Settings.Gouge.PebbleMesh = PebbleMesh;
+	Settings.Gouge.PebbleMesh = (bAllowGouge && Quality >= PebbleMinQuality) ? PebbleMesh : nullptr;
 	Settings.Gouge.PebblesPerMeter = PebblesPerMeter;
 	Settings.Gouge.PebbleScale = PebbleScale;
 	Settings.Gouge.PebbleSpeed = PebbleSpeed;
 	Settings.Gouge.PebbleUp = PebbleUp;
 	Settings.Gouge.PebbleLife = PebbleLife;
-	Settings.SparkEffect = SparkEffect;
+	Settings.SparkEffect = Quality >= SparkMinQuality ? SparkEffect : nullptr;
 	Settings.SparkInterval = SparkInterval;
 	Settings.SparkScale = SparkScale;
 	Settings.SparkColor = SparkColor;

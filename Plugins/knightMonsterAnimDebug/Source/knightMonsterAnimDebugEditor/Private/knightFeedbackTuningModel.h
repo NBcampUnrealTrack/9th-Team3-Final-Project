@@ -111,6 +111,19 @@ public:
 	FString DescribeChanges() const;
 	int32 CountChanged() const;
 
+	/** 현재 이펙트 품질(sg.EffectsQuality)을 0(Low)~3(Very High) 범위로 돌려준다. */
+	static int32 GetEffectsQuality();
+	/** 단계 번호(0~3)에 대응하는 상태 표시 문자열 (예: "Low (Q0 · 낮음)"). */
+	static const TCHAR* EffectsQualityLabel(int32 Level);
+	/** 단계 번호(0~3)에 대응하는 버튼 짧은 이름 (예: "Low (0)"). */
+	static const TCHAR* EffectsQualityButtonLabel(int32 Level);
+	/** sg.EffectsQuality를 즉시 바꾸고 CVar 싱크를 호출해 활성 Niagara 시스템까지 같은 프레임에 갱신한다. */
+	int32 SetEffectsQuality(int32 Level);
+	/** Low(0) → Medium(1) → High(2) → Very High(3) 순서로 한 단계 순환한다. */
+	int32 CycleEffectsQuality();
+	/** 세션 중 바꾼 sg.EffectsQuality를 원래 값으로 되돌린다(PIE 종료·모듈 종료 시 자동 호출). */
+	void RestoreEffectsQuality();
+
 private:
 	void AddObject(UObject* Live, const FString& Label, EknightFeedbackGroup Group, int32 Depth);
 	void AddCamera(APlayerController* PC);
@@ -127,6 +140,7 @@ private:
 	void HandleEndPIE(bool bIsSimulating);
 
 	FDelegateHandle EndPIEHandle;
+	int32 SavedEffectsQuality = INDEX_NONE;
 
 	TWeakObjectPtr<UWorld> World;
 	TWeakObjectPtr<APawn> Monster;

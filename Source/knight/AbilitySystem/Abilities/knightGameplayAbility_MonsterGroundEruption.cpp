@@ -1,6 +1,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterGroundEruption.h"
 
 #include "Combat/KnightHapticsBridge.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Components/AudioComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/DecalComponent.h"
@@ -65,7 +66,8 @@ void UknightGameplayAbility_MonsterGroundEruption::ActivateAbility(const FGamepl
 			WarningDecalComponent = Decal;
 		}
 	}
-	if (WarningEffect)
+	const int32 Quality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (WarningEffect && Quality >= WarningEffectMinQuality)
 	{
 		for (const FVector& Point : ScatterPoints)
 		{
@@ -114,9 +116,14 @@ void UknightGameplayAbility_MonsterGroundEruption::PlayWarningBeat(int32 Index)
 	}
 	if (WarningBeatEffect)
 	{
-		for (const FVector& Point : ScatterPoints)
+		const int32 Quality = UknightCombatLibrary::GetEffectsQualityLevel();
+		const int32 LastBeatIndex = WarningBeats.Num() - 1;
+		if (!bFinalBeatOnlyAtLow || Quality >= 1 || Index == LastBeatIndex)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, WarningBeatEffect, Point, FRotator::ZeroRotator, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+			for (const FVector& Point : ScatterPoints)
+			{
+				UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, WarningBeatEffect, Point, FRotator::ZeroRotator, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+			}
 		}
 	}
 	if (WarningBeatSound)
@@ -205,6 +212,10 @@ void UknightGameplayAbility_MonsterGroundEruption::SpawnAfterglow()
 	{
 		return;
 	}
+	if (UknightCombatLibrary::GetEffectsQualityLevel() < AfterglowMinQuality)
+	{
+		return;
+	}
 	UDecalComponent* const Decal = UGameplayStatics::SpawnDecalAtLocation(GetAvatarActorFromActorInfo(), AfterglowDecal ? AfterglowDecal : WarningDecal,
 		FVector(800.f, AreaRadius, AreaRadius), WarningCenter, FRotator(-90.f, 0.f, 0.f), 0.f);
 	if (!Decal)
@@ -261,9 +272,14 @@ void UknightGameplayAbility_MonsterGroundEruption::OnImpact()
 	{
 		UGameplayStatics::PlaySoundAtLocation(World, EruptionSound, Ground);
 	}
-	for (UNiagaraSystem* const Effect : ImpactEffects)
+	const int32 Quality = UknightCombatLibrary::GetEffectsQualityLevel();
+	for (int32 Index = 0; Index < ImpactEffects.Num(); ++Index)
 	{
-		if (Effect)
+		if (Index > 0 && Quality < SecondaryImpactEffectsMinQuality)
+		{
+			continue;
+		}
+		if (UNiagaraSystem* const Effect = ImpactEffects[Index])
 		{
 			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, Ground, FRotator::ZeroRotator, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
 		}
@@ -276,12 +292,18 @@ void UknightGameplayAbility_MonsterGroundEruption::OnImpact()
 	{
 		PickScatterPoints();
 	}
+	const bool bVaryHeight = Quality >= 2;
+	const float MinHeightScale = FMath::Min(HighScatterHeightScaleRange.X, HighScatterHeightScaleRange.Y);
+	const float MaxHeightScale = FMath::Max(HighScatterHeightScaleRange.X, HighScatterHeightScaleRange.Y);
 	for (const FVector& Point : ScatterPoints)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ScatterEffect, Point, FRotator::ZeroRotator, FVector::OneVector, true, true, ENCPoolMethod::AutoRelease);
+		const FVector ScatterScale = bVaryHeight
+			? FVector(1.f, 1.f, FMath::FRandRange(MinHeightScale, MaxHeightScale))
+			: LowScatterScale;
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ScatterEffect, Point, FRotator::ZeroRotator, ScatterScale, true, true, ENCPoolMethod::AutoRelease);
 	}
 	// 열기는 굴절이라 겹칠수록 비싸다. 고른 자리 중 HeatEffectCount곳에만 고르게 나눠 띄운다.
-	const int32 HeatCount = HeatEffect ? FMath::Min(HeatEffectCount, ScatterPoints.Num()) : 0;
+	const int32 HeatCount = (HeatEffect && Quality >= HeatEffectMinQuality) ? FMath::Min(HeatEffectCount, ScatterPoints.Num()) : 0;
 	for (int32 Index = 0; Index < HeatCount; ++Index)
 	{
 		const FVector& Point = ScatterPoints[Index * ScatterPoints.Num() / HeatCount];

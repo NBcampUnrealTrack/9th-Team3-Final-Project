@@ -69,7 +69,7 @@ void AknightMonsterTornado::Launch(AActor* InAttacker, AActor* InTarget, const F
 	{
 		Mesh->SetStaticMesh(Params.FunnelMesh);
 		FunnelMaterialInstance = Mesh->CreateDynamicMaterialInstance(0, Params.FunnelMaterial);
-		if (Params.StreamMaterial)
+		if (Params.StreamMaterial && UknightCombatLibrary::GetEffectsQualityLevel() >= 1)
 		{
 			StreamMesh = NewObject<UStaticMeshComponent>(this, TEXT("Stream"));
 			StreamMesh->SetStaticMesh(Params.FunnelMesh);
@@ -204,7 +204,10 @@ void AknightMonsterTornado::Burst()
 		FormComponent->Deactivate();
 		FormComponent = nullptr;
 	}
-	SpawnAtBase(Params.BurstEffect, false);
+	if (UknightCombatLibrary::GetEffectsQualityLevel() >= 1)
+	{
+		SpawnAtBase(Params.BurstEffect, false);
+	}
 	if (Params.LoopSound)
 	{
 		LoopAudio = UGameplayStatics::SpawnSoundAttached(Params.LoopSound, Root, NAME_None, FVector(0.f, 0.f, BaseOffset), EAttachLocation::KeepRelativeOffset);
@@ -255,7 +258,7 @@ void AknightMonsterTornado::StartCollapse()
 		LoopAudio->FadeOut(Params.FadeTime, 0.f);
 		LoopAudio = nullptr;
 	}
-	if (bFunnel)
+	if (bFunnel && UknightCombatLibrary::GetEffectsQualityLevel() >= 2)
 	{
 		SpawnAtBase(Params.CollapseEffect, false);
 	}
@@ -303,14 +306,19 @@ void AknightMonsterTornado::UpdateVisual(float Scale, float Rise, float Lift, fl
 		const float Size = knightMonsterTornado::FunnelMeshSize;
 		Mesh->SetRelativeScale3D(FVector(Radius / Size, Radius / Size, (Height + Params.FunnelSink) / Size));
 		Mesh->SetRelativeLocation(FVector(0.f, 0.f, BaseOffset - Params.FunnelSink));
-		for (UMaterialInstanceDynamic* const Instance : { FunnelMaterialInstance.Get(), StreamMaterialInstance.Get() })
+		const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+		if (FunnelMaterialInstance)
 		{
-			if (Instance)
-			{
-				Instance->SetScalarParameterValue(TEXT("Rise"), Rise);
-				Instance->SetScalarParameterValue(TEXT("Lift"), Lift);
-				Instance->SetScalarParameterValue(TEXT("Fade"), Opacity);
-			}
+			FunnelMaterialInstance->SetScalarParameterValue(TEXT("Rise"), Rise);
+			FunnelMaterialInstance->SetScalarParameterValue(TEXT("Lift"), Lift);
+			FunnelMaterialInstance->SetScalarParameterValue(TEXT("Fade"), Opacity);
+		}
+		if (StreamMaterialInstance)
+		{
+			const float StreamFadeScale = EffectsQuality <= 0 ? 0.f : (EffectsQuality == 1 ? 0.65f : (EffectsQuality == 2 ? 0.85f : 1.f));
+			StreamMaterialInstance->SetScalarParameterValue(TEXT("Rise"), Rise);
+			StreamMaterialInstance->SetScalarParameterValue(TEXT("Lift"), Lift);
+			StreamMaterialInstance->SetScalarParameterValue(TEXT("Fade"), Opacity * StreamFadeScale);
 		}
 		if (StreamMesh)
 		{
@@ -392,13 +400,16 @@ void AknightMonsterTornado::UpdateWater(float Scale, bool bMoving, float DeltaSe
 			Ripples->AddImpulse(Point, RippleRadius, Params.WaterChurnDepth);
 		}
 	}
-	if (bMoving && Params.WaterSplashSpacing > 0.f && WaterSplashTravel >= Params.WaterSplashSpacing)
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	const float SplashSpacing = Params.WaterSplashSpacing * (EffectsQuality == 2 ? 1.5f : 1.f);
+	if (EffectsQuality >= 2 && bMoving && Params.WaterSplashSpacing > 0.f && WaterSplashTravel >= SplashSpacing)
 	{
 		WaterSplashTravel = 0.f;
 		UNiagaraSystem* const Splash = Params.WaterSplash ? Params.WaterSplash.Get() : GetDefault<UknightWaterRippleSettings>()->SplashHeavySystem.LoadSynchronous();
 		if (Splash)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Splash, Point, FRotator::ZeroRotator, FVector(Params.WaterSplashScale * Scale), true, true,
+			const float SplashScale = Params.WaterSplashScale * Scale * (EffectsQuality == 2 ? 0.75f : 1.f);
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Splash, Point, FRotator::ZeroRotator, FVector(SplashScale), true, true,
 				ENCPoolMethod::AutoRelease);
 		}
 	}

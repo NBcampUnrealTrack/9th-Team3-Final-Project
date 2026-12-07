@@ -81,6 +81,12 @@ public:
 	bool GetSprayHeadAim(const USkeletalMeshComponent& Mesh, FName& Socket, EAxis::Type& Axis, float& WorldYaw, TOptional<float>& WorldPitch) const;
 	void OnBreathBurst(USkeletalMeshComponent* Mesh, FTransform& Burst);
 
+	/** 쓸기 브레스 바닥 화염 정리 대상 레이어가 설정되어 있으면 true. */
+	bool HasAimSweepFlameCleanup() const { return bAimSweep && !AimSweepFlameEmitters.IsEmpty(); }
+
+	/** 쓸기 중 스폰된 바닥 이펙트를 등록해 피해 종료 시 불꽃 방출을 함께 끈다. */
+	void RegisterAimGroundEffect(UNiagaraComponent* FX);
+
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 
@@ -266,6 +272,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation", meta=(EditCondition="bTrackGroundPoint"))
 	TArray<FName> GroundTrackFlameEmitters;
 
+	/** 쓸기 브레스 종료(StopAimSweep) 시 방출을 멈출 바닥 불꽃·연기·불씨 레이어(그을음은 유지). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation", meta=(EditCondition="bAimSweep"))
+	TArray<FName> AimSweepFlameEmitters;
+
 	/**
 	 * 켜면 한 번 맞히는 대신 ActiveTime 동안 TickDamageInterval마다 범위 안 대상에게 틱 피해를 준다. 피격 반응·경직·넉백 없이 체력만 깎는다
 	 * (TickDamageEffect는 지속 효과). ActiveTime 내내 맞으면 HitParams.BaseDamage만큼(같은 피해 계산) 들어간다.
@@ -414,7 +424,7 @@ private:
 	/** 고개 쓸기 각도를 몬스터 시간 DeltaTime만큼 타깃 쪽으로 돌리고, 머리와 바닥 이펙트에 반영한다. */
 	void UpdateAimSweep(float DeltaTime);
 	void StopAimSweep();
-	void SpawnAimGroundFX() const;
+	void SpawnAimGroundFX();
 
 	/** 이번 발동에서 이미 맞은 대상. 판정이 유지되는 동안 같은 대상을 다시 때리지 않는다. 앞발 판정이 여러 번이어도 한 번만 맞는다. */
 	TSet<TWeakObjectPtr<AActor>> HitActors;

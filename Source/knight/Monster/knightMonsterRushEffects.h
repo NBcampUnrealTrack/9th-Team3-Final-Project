@@ -110,6 +110,18 @@ struct KNIGHT_API FknightMonsterRushEffects
 	UPROPERTY(EditDefaultsOnly, Category="Effects", meta=(ClampMin=0, Units="s"))
 	float LoopSoundFadeOut = 0.4f;
 
+	/** 이펙트 품질(0~3)이 이 값 이상일 때만 몸 뒤 바람 줄기(WindEffect)를 붙인다. */
+	UPROPERTY(EditDefaultsOnly, Category="Effects|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 WindMinQuality = 0;
+
+	/** 이펙트 품질(0~3)이 이 값 이상일 때만 땅 흙먼지(TrailDust)를 남긴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Effects|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 TrailDustMinQuality = 0;
+
+	/** 중간(1) 품질일 때 TrailDust 스케일에 곱하는 배율. */
+	UPROPERTY(EditDefaultsOnly, Category="Effects|Scalability", meta=(ClampMin=0.1))
+	float MediumTrailDustScale = 1.f;
+
 	void Start(ACharacter& Character);
 	/** bGrounded가 false면(공중) 흙먼지를 남기지 않는다. */
 	void Tick(ACharacter& Character, float DeltaTime, bool bGrounded);

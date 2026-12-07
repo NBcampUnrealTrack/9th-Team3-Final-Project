@@ -231,6 +231,14 @@ struct KNIGHT_API FknightMonsterFootDust
 	/** 발에서 이 거리 안에 바닥이 없으면(공중) 내지 않는다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust", meta=(ClampMin=1, Units="cm"))
 	float MaxGroundDistance = 400.f;
+
+	/** 이펙트 품질(0~3)이 이 값 이상일 때만 발먼지를 낸다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 MinEffectsQuality = 1;
+
+	/** 중간(1) 품질일 때 발먼지 스케일에 곱하는 배율. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Foot Dust|Scalability", meta=(ClampMin=0.1))
+	float MediumScaleMultiplier = 0.65f;
 };
 
 /**
@@ -386,6 +394,10 @@ struct KNIGHT_API FknightMonsterDownContact
 	/** 다운 커브가 이 값 이상인 동안 켠다(쓰러지며 바닥에 닿은 뒤부터 일어나기 시작할 때까지). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Contact", meta=(ClampMin=0, ClampMax=1))
 	float Threshold = 0.5f;
+
+	/** 이펙트 품질(0~3)이 이 값 이상일 때만 바닥 접촉 효과를 켠다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Contact|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 MinEffectsQuality = 1;
 };
 
 /**

@@ -481,8 +481,9 @@ void UknightGameplayAbility_JanyeolCoreOverload::SetStage(EknightCoreOverloadSta
 		// 에너지 핵 부위(DA_Janyeol_Parts)는 이 태그가 있을 때만 드러난다(없으면 몸통으로 맞는다).
 		SetCoreExposedTag(bExposed);
 	}
-	// 노심 노출: 칠 수 있는 동안 가슴이 빛나며 박동한다. 3회차는 장갑이 다 벗겨져 회차 내내 드러나 있다.
-	if (NewStage == EknightCoreOverloadStage::CoreExposed || (Round >= RoundCount && NewStage != EknightCoreOverloadStage::Inactive))
+	// 노심 노출: 칠 수 있는 동안 가슴이 빛나며 박동한다. 3회차는 장갑이 다 벗겨져 회차 내내 드러나 있다(낮음 품질의 Down에서는 처형 대기 시 빛을 끈다).
+	const bool bShowDownCore = NewStage != EknightCoreOverloadStage::Down || UknightCombatLibrary::GetEffectsQualityLevel() >= 1;
+	if (NewStage == EknightCoreOverloadStage::CoreExposed || (Round >= RoundCount && NewStage != EknightCoreOverloadStage::Inactive && bShowDownCore))
 	{
 		StartCoreGlow();
 	}
@@ -955,6 +956,7 @@ void UknightGameplayAbility_JanyeolCoreOverload::SetCookRadius(float Radius, boo
 	{
 		return;
 	}
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
 	CookRadius = Radius;
 	if (!CookDecal)
 	{
@@ -969,7 +971,7 @@ void UknightGameplayAbility_JanyeolCoreOverload::SetCookRadius(float Radius, boo
 			CookMaterialInstance->SetVectorParameterValue(TEXT("Center"), FLinearColor(Center));
 			CookMaterialInstance->SetVectorParameterValue(TEXT("Color"), CookColor);
 		}
-		if (CookOverlayOpacity > 0.f)
+		if (EffectsQuality >= 2 && CookOverlayOpacity > 0.f)
 		{
 			UMaterialInstanceDynamic* Overlay = nullptr;
 			CookOverlayDecal = SpawnRingDecal(*World, CookOverlayMaterial.LoadSynchronous(), Center, MaxRadius + 200.f, Overlay);
@@ -998,16 +1000,23 @@ void UknightGameplayAbility_JanyeolCoreOverload::SetCookRadius(float Radius, boo
 			CookEdgeMaterialInstance->SetVectorParameterValue(TEXT("Color"), CookColor);
 			CookEdgeMaterialInstance->SetScalarParameterValue(TEXT("Intensity"), CookEdgeIntensity);
 			CookEdgeMaterialInstance->SetScalarParameterValue(TEXT("GapCount"), 0.f);
+			if (EffectsQuality < 3)
+			{
+				const float BaseFlameOpacity = CookEdgeMaterialInstance->K2_GetScalarParameterValue(TEXT("FlameOpacity"));
+				const float BaseSmokeOpacity = CookEdgeMaterialInstance->K2_GetScalarParameterValue(TEXT("SmokeOpacity"));
+				CookEdgeMaterialInstance->SetScalarParameterValue(TEXT("FlameOpacity"), BaseFlameOpacity * (EffectsQuality == 0 ? 0.65f : (EffectsQuality == 1 ? 0.80f : 1.0f)));
+				CookEdgeMaterialInstance->SetScalarParameterValue(TEXT("SmokeOpacity"), BaseSmokeOpacity * (EffectsQuality <= 1 ? 0.0f : 0.50f));
+			}
 		}
 	}
-	if (!IsValid(CookHeat))
+	if (!IsValid(CookHeat) && EffectsQuality >= 2)
 	{
 		if (UNiagaraSystem* const Effect = CookHeatEffect.LoadSynchronous())
 		{
 			CookHeat = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, Center, FRotator::ZeroRotator, FVector(1.5f), false, true, ENCPoolMethod::None);
 		}
 	}
-	if (bIgnite)
+	if (bIgnite && EffectsQuality >= 2)
 	{
 		SpawnBriefly(*World, CookIgniteEffect.LoadSynchronous(), Center, 1.2f, 1.6f);
 	}
@@ -1059,8 +1068,9 @@ void UknightGameplayAbility_JanyeolCoreOverload::TickCookedGround(float Delta)
 	{
 		CookRadiusShown = FMath::FInterpTo(CookRadiusShown, CookRadius, Delta, 2.2f);
 	}
-	// 안쪽은 용암(검게 탄 땅 + 빛나는 금), 경계에는 낮은 불길 줄. 천천히 숨쉬듯 밝아졌다 어두워진다.
-	const float Breath = 0.85f + 0.15f * FMath::Sin(CookTime * 2.6f);
+	// 안쪽은 용암(검게 탄 땅 + 빛나는 금), 경계에는 낮은 불길 줄. 낮음(0)은 일정 밝기, 중간+(1~3)는 숨쉬듯 밝기 변화.
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	const float Breath = EffectsQuality == 0 ? 1.f : (0.85f + 0.15f * FMath::Sin(CookTime * 2.6f));
 	if (CookMaterialInstance)
 	{
 		CookMaterialInstance->SetScalarParameterValue(TEXT("RingRadius"), CookRadiusShown);
@@ -1315,6 +1325,7 @@ void UknightGameplayAbility_JanyeolCoreOverload::TickVents(float Delta)
 	}
 	// 불 재질이 카메라와 플레이어 사이의 불을 흐리게 할 수 있게 플레이어 위치를 넘긴다.
 	UpdateViewFadePlayerLocation();
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
 	UMaterialInterface* const RingMat = RingMaterial.LoadSynchronous();
 	UNiagaraSystem* const FireEffect = VentFireEffect.LoadSynchronous();
 	for (FFireVent& Vent : Vents)
@@ -1329,7 +1340,7 @@ void UknightGameplayAbility_JanyeolCoreOverload::TickVents(float Delta)
 				SetRingParams(*Material, Vent.Location, VentRadius * 0.5f * Left, VentRadius * 0.5f * Left + 10.f, VentWarnColor, 8.f * Left, 0.8f * Left);
 			}
 			// 바위판은 식으며 땅으로 가라앉는다(밟고 있던 플레이어가 끼지 않게 발판 충돌은 바로 없앤다).
-			if (UMaterialInstanceDynamic* const CrackMaterial = Vent.CrackMaterial.Get()) CrackMaterial->SetScalarParameterValue(TEXT("Heat"), Left);
+			if (UMaterialInstanceDynamic* const CrackMaterial = Vent.CrackMaterial.Get()) CrackMaterial->SetScalarParameterValue(TEXT("Heat"), EffectsQuality == 0 ? 0.f : Left);
 			if (UStaticMeshComponent* const Crack = Vent.Crack.Get()) Crack->SetWorldLocation(Vent.Location - Vent.Normal * (VentCrackSink + 60.f * (1.f - Left)));
 			if (AActor* const Step = Vent.Step.Get()) Step->Destroy();
 			Vent.Step.Reset();
@@ -1391,9 +1402,12 @@ void UknightGameplayAbility_JanyeolCoreOverload::TickVents(float Delta)
 				SetRingParams(*Material, Vent.Location, VentRadius * 0.5f * Alpha, VentRadius * 0.5f * Alpha + 10.f, VentWarnColor, 6.f + 6.f * Alpha, 0.5f + 0.4f * Alpha);
 			}
 			// 전조: 처음엔 바닥 원(금)만 달아오르고, 30%부터 바위판이 땅 밑에서 들썩이며(떨림) 천천히 밀려 올라와 다 올라오면 불이 솟는다.
-			// 바위 열기는 올라오는 동안 판 아래·구멍부터 달아오른다.
+			// 바위 열기는 올라오는 동안 판 아래·구멍부터 달아오른다(낮음(0)은 바위 발판 실루엣을 위해 균열광 끔).
 			const float Rise = FMath::SmoothStep(0.3f, 1.f, Alpha);
-			if (UMaterialInstanceDynamic* const CrackMaterial = Vent.CrackMaterial.Get()) CrackMaterial->SetScalarParameterValue(TEXT("Heat"), FMath::SmoothStep(0.15f, 1.f, Alpha));
+			if (UMaterialInstanceDynamic* const CrackMaterial = Vent.CrackMaterial.Get())
+			{
+				CrackMaterial->SetScalarParameterValue(TEXT("Heat"), EffectsQuality == 0 ? 0.f : FMath::SmoothStep(0.15f, 1.f, Alpha));
+			}
 			if (UStaticMeshComponent* const Crack = Vent.Crack.Get())
 			{
 				const float Shake = (1.f - Rise) * Rise * 4.f;
@@ -1642,9 +1656,12 @@ void UknightGameplayAbility_JanyeolCoreOverload::LaunchWave()
 	UMaterialInstanceDynamic* Material = nullptr;
 	Wave.Decal = SpawnRingDecal(*World, WaveMaterial.LoadSynchronous(), Center, WaveReach + WaveHalfWidth + 300.f, Material);
 	Wave.Material = Material;
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
 	if (UDecalComponent* const Decal = Wave.Decal.Get()) Decal->SetSortOrder(5);
 	if (Material)
 	{
+		const float TrailLengthScale = EffectsQuality == 0 ? 0.f : (EffectsQuality == 1 ? 0.45f : 1.f);
+		const float TrailGlowScale = EffectsQuality == 0 ? 0.f : (EffectsQuality == 1 ? 0.75f : 1.f);
 		Material->SetVectorParameterValue(TEXT("Center"), FLinearColor(Center));
 		Material->SetVectorParameterValue(TEXT("Color"), WaveColor);
 		Material->SetScalarParameterValue(TEXT("Intensity"), WaveIntensity);
@@ -1656,8 +1673,8 @@ void UknightGameplayAbility_JanyeolCoreOverload::LaunchWave()
 			Material->SetScalarParameterValue(*FString::Printf(TEXT("GapYaw%d"), Index), Wave.GapYaws.IsValidIndex(Index) ? Wave.GapYaws[Index] : 0.f);
 		}
 		// 지나간 흔적(그을림)과 틈 길 표시(파동 앞 바닥의 어두운 줄).
-		Material->SetScalarParameterValue(TEXT("TrailLength"), WaveTrailLength);
-		Material->SetScalarParameterValue(TEXT("TrailGlow"), WaveTrailGlow);
+		Material->SetScalarParameterValue(TEXT("TrailLength"), WaveTrailLength * TrailLengthScale);
+		Material->SetScalarParameterValue(TEXT("TrailGlow"), WaveTrailGlow * TrailGlowScale);
 		Material->SetScalarParameterValue(TEXT("LaneLength"), WaveGapLaneLength);
 		Material->SetScalarParameterValue(TEXT("LaneOpacity"), WaveGapLaneOpacity);
 	}
@@ -1673,8 +1690,16 @@ void UknightGameplayAbility_JanyeolCoreOverload::LaunchWave()
 	}
 	if (WallMaterial)
 	{
+		const float WallIntensityScale = EffectsQuality == 0 ? 0.80f : (EffectsQuality == 1 ? 0.90f : 1.f);
 		WallMaterial->SetVectorParameterValue(TEXT("Color"), WaveColor);
-		WallMaterial->SetScalarParameterValue(TEXT("Intensity"), WaveWallIntensity);
+		WallMaterial->SetScalarParameterValue(TEXT("Intensity"), WaveWallIntensity * WallIntensityScale);
+		if (EffectsQuality < 3)
+		{
+			const float BaseFlameOpacity = WallMaterial->K2_GetScalarParameterValue(TEXT("FlameOpacity"));
+			const float BaseSmokeOpacity = WallMaterial->K2_GetScalarParameterValue(TEXT("SmokeOpacity"));
+			WallMaterial->SetScalarParameterValue(TEXT("FlameOpacity"), BaseFlameOpacity * (EffectsQuality == 0 ? 0.65f : (EffectsQuality == 1 ? 0.80f : 1.f)));
+			WallMaterial->SetScalarParameterValue(TEXT("SmokeOpacity"), BaseSmokeOpacity * (EffectsQuality <= 1 ? 0.f : 0.50f));
+		}
 		WallMaterial->SetScalarParameterValue(TEXT("GapHalfAngle"), GapHalfAngleAt(0.f));
 		WallMaterial->SetScalarParameterValue(TEXT("GapCount"), float(Wave.GapYaws.Num()));
 		for (int32 Index = 0; Index < 3; ++Index)
@@ -1857,14 +1882,17 @@ void UknightGameplayAbility_JanyeolCoreOverload::StartWaveWarning()
 			Controller->ClientStartCameraShake(Shake, WaveWarnShakeScale);
 		}
 	}
-	// 불티가 노심으로 빨려 드는 모으기 효과(노심 빛 효과와 같은 것)를 크게 하나 더 띄운다. 파동이 나가면 끈다.
-	if (UNiagaraSystem* const Effect = CoreGlowEffect.LoadSynchronous(); Effect && WaveWarnChargeScale > 0.f)
+	// 불티가 노심으로 빨려 드는 모으기 효과(매우 높음(3)에서만 추가). 파동이 나가면 끈다.
+	if (UknightCombatLibrary::GetEffectsQualityLevel() >= 3)
 	{
-		FName Socket;
-		if (USceneComponent* const Parent = GetCoreAttachParent(Socket))
+		if (UNiagaraSystem* const Effect = CoreGlowEffect.LoadSynchronous(); Effect && WaveWarnChargeScale > 0.f)
 		{
-			WaveWarnCharge = UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, Parent, Socket, FVector::ZeroVector, FRotator::ZeroRotator,
-				FVector(WaveWarnChargeScale), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None);
+			FName Socket;
+			if (USceneComponent* const Parent = GetCoreAttachParent(Socket))
+			{
+				WaveWarnCharge = UNiagaraFunctionLibrary::SpawnSystemAttached(Effect, Parent, Socket, FVector::ZeroVector, FRotator::ZeroRotator,
+					FVector(WaveWarnChargeScale), EAttachLocation::SnapToTarget, true, ENCPoolMethod::None);
+			}
 		}
 	}
 	UE_LOG(LogknightAI, Verbose, TEXT("Core overload round %d: wave warning"), Round);
@@ -1916,8 +1944,17 @@ void UknightGameplayAbility_JanyeolCoreOverload::TickWaveWarning(float Delta)
 	}
 	if (IsValid(CoreLight) && CoreLight->IsVisible())
 	{
-		CoreLight->SetIntensity(CoreLightIntensity * FMath::Lerp(0.35f, CoreChargeIntensity, Charge));
-		CoreLight->SetLightColor(FMath::Lerp(CoreLightColor, CoreChargeColor, Charge));
+		const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+		if (EffectsQuality == 0)
+		{
+			CoreLight->SetIntensity(CoreLightIntensity * 0.45f);
+			CoreLight->SetLightColor(CoreLightColor);
+		}
+		else
+		{
+			CoreLight->SetIntensity(CoreLightIntensity * FMath::Lerp(0.35f, CoreChargeIntensity, Charge));
+			CoreLight->SetLightColor(FMath::Lerp(CoreLightColor, CoreChargeColor, Charge));
+		}
 	}
 }
 
@@ -2126,7 +2163,7 @@ void UknightGameplayAbility_JanyeolCoreOverload::TrackPlayerJump()
 
 void UknightGameplayAbility_JanyeolCoreOverload::StartDome()
 {
-	if (!Boss.IsValid())
+	if (!Boss.IsValid() || UknightCombatLibrary::GetEffectsQualityLevel() == 0)
 	{
 		return;
 	}
@@ -2170,7 +2207,9 @@ void UknightGameplayAbility_JanyeolCoreOverload::TickDome(float Delta)
 	Dome->SetWorldScale3D(FVector(FMath::Max(Radius, 1.f) / 50.f));
 	if (DomeMaterialInstance)
 	{
-		DomeMaterialInstance->SetScalarParameterValue(TEXT("Opacity"), 1.f - Alpha * Alpha);
+		const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+		const float OpacityQualityScale = EffectsQuality == 1 ? 0.55f : (EffectsQuality == 2 ? 0.85f : 1.f);
+		DomeMaterialInstance->SetScalarParameterValue(TEXT("Opacity"), (1.f - Alpha * Alpha) * OpacityQualityScale);
 	}
 	if (Alpha >= 1.f)
 	{
@@ -2272,6 +2311,9 @@ void UknightGameplayAbility_JanyeolCoreOverload::StartCoreGlow()
 		CoreLight->SetCastShadows(false);
 		CoreLight->RegisterComponent();
 	}
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	const float RadiusScale = EffectsQuality == 0 ? 0.65f : 1.f;
+	CoreLight->SetAttenuationRadius(CoreLightRadius * RadiusScale);
 	CoreLight->SetVisibility(true);
 }
 
@@ -2393,10 +2435,13 @@ void UknightGameplayAbility_JanyeolCoreOverload::SetRoundHeat(int32 InRound)
 	HeatColorFrom = FMath::Lerp(HeatColorFrom, HeatColorTo, Shown);
 	HeatIntensityFrom = FMath::Lerp(HeatIntensityFrom, HeatIntensityTo, Shown);
 	HeatAmountFrom = FMath::Lerp(HeatAmountFrom, HeatAmountTo, Shown);
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	const float IntensityQualityScale = EffectsQuality == 0 ? 0.45f : (EffectsQuality == 1 ? 0.65f : (EffectsQuality == 2 ? 0.85f : 1.f));
+	const float AmountQualityScale = EffectsQuality == 0 ? 0.55f : (EffectsQuality == 1 ? 0.70f : (EffectsQuality == 2 ? 0.85f : 1.f));
 	const int32 Index = FMath::Max(InRound - 1, 0);
 	if (HeatRoundColors.IsValidIndex(Index)) HeatColorTo = HeatRoundColors[Index];
-	if (HeatRoundIntensities.IsValidIndex(Index)) HeatIntensityTo = HeatRoundIntensities[Index];
-	HeatAmountTo = 1.f;
+	if (HeatRoundIntensities.IsValidIndex(Index)) HeatIntensityTo = HeatRoundIntensities[Index] * IntensityQualityScale;
+	HeatAmountTo = AmountQualityScale;
 	HeatBlend = 0.f;
 	HeatMaterialInstance->SetScalarParameterValue(TEXT("CharAmount"), 0.f);
 	HeatMaterialInstance->SetScalarParameterValue(TEXT("CoolRadius"), 100000.f);
@@ -2454,20 +2499,25 @@ void UknightGameplayAbility_JanyeolCoreOverload::ShedArmor()
 	{
 		return;
 	}
-	if (UNiagaraSystem* const Effect = ArmorShedEffect.LoadSynchronous())
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (EffectsQuality >= 1)
 	{
-		for (const FName Bone : ArmorShedBones)
+		const float ShedScale = EffectsQuality == 1 ? ArmorShedEffectScale * 0.55f : ArmorShedEffectScale;
+		if (UNiagaraSystem* const Effect = ArmorShedEffect.LoadSynchronous())
 		{
-			if (Mesh->GetBoneIndex(Bone) == INDEX_NONE)
+			for (const FName Bone : ArmorShedBones)
 			{
-				continue;
-			}
-			if (UNiagaraComponent* const Shed = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, Mesh->GetSocketLocation(Bone),
-				Boss->GetActorRotation(), FVector(ArmorShedEffectScale), true, true, ENCPoolMethod::None))
-			{
-				// 반복 이펙트여도 한 번 터진 뒤 끈다.
-				FTimerHandle Handle;
-				World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(Shed, [Shed]() { Shed->Deactivate(); }), 1.2f, false);
+				if (Mesh->GetBoneIndex(Bone) == INDEX_NONE)
+				{
+					continue;
+				}
+				if (UNiagaraComponent* const Shed = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, Mesh->GetSocketLocation(Bone),
+					Boss->GetActorRotation(), FVector(ShedScale), true, true, ENCPoolMethod::None))
+				{
+					// 반복 이펙트여도 한 번 터진 뒤 끈다.
+					FTimerHandle Handle;
+					World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(Shed, [Shed]() { Shed->Deactivate(); }), 1.2f, false);
+				}
 			}
 		}
 	}

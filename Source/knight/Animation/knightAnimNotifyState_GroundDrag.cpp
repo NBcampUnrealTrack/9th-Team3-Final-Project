@@ -1,5 +1,6 @@
 #include "Animation/knightAnimNotifyState_GroundDrag.h"
 
+#include "Combat/knightCombatLibrary.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/DecalComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -24,6 +25,13 @@ void UknightAnimNotifyState_GroundDrag::NotifyBegin(USkeletalMeshComponent* Mesh
 	}
 	// 앞 구간이 끊긴 채 다시 시작하면 이전 발 자취와 잇지 않는다.
 	RemoveTracks(MeshComp);
+	const int32 Quality = UknightCombatLibrary::GetEffectsQualityLevel();
+	const bool bHasMark = MarkMaterial && Quality >= MarkMinQuality;
+	const bool bHasDust = DustEffect && Quality >= DustMinQuality;
+	if (!bHasMark && !bHasDust)
+	{
+		return;
+	}
 	TArray<FFootTrack>& Feet = Tracks.Add(MeshComp);
 	Feet.SetNum(GetTrackCount());
 	for (int32 Index = 0; Index < Feet.Num(); ++Index)
@@ -109,9 +117,13 @@ void UknightAnimNotifyState_GroundDrag::UpdateTrack(USkeletalMeshComponent* Mesh
 	{
 		return;
 	}
-	SpawnMark(World, Track.Last, Point);
+	const int32 Quality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (Quality >= MarkMinQuality)
+	{
+		SpawnMark(World, Track.Last, Point);
+	}
 	Track.DustDistance += Distance;
-	if (DustEffect && Track.DustDistance >= DustSpacing)
+	if (DustEffect && Quality >= DustMinQuality && Track.DustDistance >= DustSpacing)
 	{
 		Track.DustDistance = 0.f;
 		// 먼지는 끌려온 반대쪽(뒤)을 보게 뿌린다.

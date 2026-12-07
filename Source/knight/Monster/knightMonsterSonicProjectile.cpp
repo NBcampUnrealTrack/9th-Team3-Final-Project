@@ -369,12 +369,17 @@ bool AknightMonsterSonicProjectile::SpawnWaterImpact(const FVector& Location) co
 		return false;
 	}
 	const FVector Epicenter(Location.X, Location.Y, SurfaceZ);
-	UNiagaraSystem* const Splash = ImpactEffects.WaterSplash ? ImpactEffects.WaterSplash.Get()
-		: GetDefault<UknightWaterRippleSettings>()->SplashHeavySystem.LoadSynchronous();
-	if (Splash)
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (EffectsQuality >= 2)
 	{
-		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Splash, Epicenter, FRotator::ZeroRotator, FVector(ImpactEffects.WaterSplashScale), true, true,
-			ENCPoolMethod::AutoRelease);
+		UNiagaraSystem* const Splash = ImpactEffects.WaterSplash ? ImpactEffects.WaterSplash.Get()
+			: GetDefault<UknightWaterRippleSettings>()->SplashHeavySystem.LoadSynchronous();
+		if (Splash)
+		{
+			const float SplashScale = ImpactEffects.WaterSplashScale * (EffectsQuality == 2 ? 0.75f : 1.f);
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Splash, Epicenter, FRotator::ZeroRotator, FVector(SplashScale), true, true,
+				ENCPoolMethod::AutoRelease);
+		}
 	}
 	UknightWaterRippleSubsystem* const Ripples = World->GetSubsystem<UknightWaterRippleSubsystem>();
 	if (Ripples && ImpactEffects.WaterRippleRadius > 0.f && ImpactEffects.WaterRippleDepth > 0.f)

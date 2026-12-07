@@ -1,6 +1,7 @@
 #include "Monster/knightMonsterDownContactComponent.h"
 
 #include "Animation/AnimInstance.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "Monster/knightMonsterCharacterBase.h"
@@ -40,7 +41,8 @@ void UknightMonsterDownContactComponent::TickComponent(float DeltaTime, ELevelTi
 	FVector Location;
 	FRotator Rotation;
 	// 죽으면 처치 연출이 따로 바닥을 다루므로 끈다.
-	if (!Anim || Alpha < Settings.Threshold || Monster->IsDead() || !FindContactTransform(*Mesh, Location, Rotation))
+	if (UknightCombatLibrary::GetEffectsQualityLevel() < Settings.MinEffectsQuality
+		|| !Anim || Alpha < Settings.Threshold || Monster->IsDead() || !FindContactTransform(*Mesh, Location, Rotation))
 	{
 		StopEffects();
 		return;

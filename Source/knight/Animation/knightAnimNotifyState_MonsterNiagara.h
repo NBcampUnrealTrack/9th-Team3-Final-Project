@@ -27,4 +27,8 @@ protected:
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=NiagaraSystem)
 	TObjectPtr<UNiagaraSystem> EnragedTemplate;
+
+	/** 이펙트 품질(0~3)이 이 값 이상일 때만 이펙트를 스폰한다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="NiagaraSystem|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 MinEffectsQuality = 0;
 };

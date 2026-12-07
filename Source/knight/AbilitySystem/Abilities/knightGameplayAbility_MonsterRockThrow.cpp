@@ -24,6 +24,40 @@ namespace knightRockThrow
 	constexpr int32 BarrageCount = 3;
 	constexpr float BarrageSpacing = 1.25f;
 	constexpr double BarrageFlightTimeout = 4.0;
+
+	FknightThrownRockForm MakeScaledRockForm(const FknightThrownRockForm& Source, int32 Quality)
+	{
+		if (Quality >= 3)
+		{
+			return Source;
+		}
+		FknightThrownRockForm Scaled = Source;
+		const float FormScale = Quality == 2 ? 0.70f : (Quality == 1 ? 0.45f : 0.25f);
+		if (Scaled.SwirlPebbles > 0)
+		{
+			Scaled.SwirlPebbles = FMath::Max(1, FMath::RoundToInt(Scaled.SwirlPebbles * FormScale));
+		}
+		if (Scaled.SwirlDustPuffs > 0)
+		{
+			Scaled.SwirlDustPuffs = FMath::Max(1, FMath::RoundToInt(Scaled.SwirlDustPuffs * FormScale));
+		}
+		if (Scaled.SwirlDustStreaks > 0)
+		{
+			Scaled.SwirlDustStreaks = FMath::Max(1, FMath::RoundToInt(Scaled.SwirlDustStreaks * FormScale));
+		}
+		Scaled.WallTrickleCount = Quality == 2 ? FMath::Min(Scaled.WallTrickleCount, 2) : 0;
+		if (Quality <= 1)
+		{
+			Scaled.AimDebrisEffect = nullptr;
+			Scaled.WallDustEffect = nullptr;
+			Scaled.SwirlWarpMaterial = nullptr;
+		}
+		if (Quality == 0)
+		{
+			Scaled.CoreLightIntensity *= 0.6f;
+		}
+		return Scaled;
+	}
 }
 
 UknightGameplayAbility_MonsterRockThrow::UknightGameplayAbility_MonsterRockThrow(const FObjectInitializer& ObjectInitializer)
@@ -305,7 +339,7 @@ bool UknightGameplayAbility_MonsterRockThrow::LiftBarrage(AknightMonsterCharacte
 		NewRock->FinishSpawning(Transform, false, nullptr, ESpawnActorScaleMethod::MultiplyWithRoot);
 		if (IsValid(NewRock) && !NewRock->IsActorBeingDestroyed())
 		{
-			NewRock->BeginForm(Transform.GetLocation(), Target, RockLifetime, Form);
+			NewRock->BeginForm(Transform.GetLocation(), Target, RockLifetime, MakeScaledRockForm(Form, UknightCombatLibrary::GetEffectsQualityLevel()));
 			BarrageShots.AddDefaulted_GetRef().Rock = NewRock;
 			UE_LOG(LogknightAI, Log, TEXT("%s: barrage forms %s at %s."), *Monster.GetName(), *NewRock->GetName(),
 				*Transform.GetLocation().ToCompactString());
@@ -511,7 +545,7 @@ AknightMonsterCrystal* UknightGameplayAbility_MonsterRockThrow::FormRock(Aknight
 		return nullptr;
 	}
 	const UknightMonsterTargetingComponent* const Targeting = Monster.GetTargetingComponent();
-	NewRock->BeginForm(Center, Targeting ? Targeting->GetCurrentTarget() : nullptr, RockLifetime, Form);
+	NewRock->BeginForm(Center, Targeting ? Targeting->GetCurrentTarget() : nullptr, RockLifetime, knightRockThrow::MakeScaledRockForm(Form, UknightCombatLibrary::GetEffectsQualityLevel()));
 	return NewRock;
 }
 

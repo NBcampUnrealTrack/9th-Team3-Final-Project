@@ -333,7 +333,12 @@ void UknightGameplayAbility_MonsterDiveAttack::SpawnContactSplash(const AActor& 
 		return;
 	}
 	const FVector Location(Feet.X, Feet.Y, SurfaceZ);
-	UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ContactWaterSplash, Location, FRotator::ZeroRotator, FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (EffectsQuality >= 2)
+	{
+		const float SplashScale = Scale * (EffectsQuality == 2 ? 0.75f : 1.f);
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, ContactWaterSplash, Location, FRotator::ZeroRotator, FVector(SplashScale), true, true, ENCPoolMethod::AutoRelease);
+	}
 	if (UknightWaterRippleSubsystem* const Ripples = World->GetSubsystem<UknightWaterRippleSubsystem>())
 	{
 		Ripples->AddImpulse(Location, ContactRippleRadius, ContactRippleDepth);

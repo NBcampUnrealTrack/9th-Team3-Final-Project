@@ -4,6 +4,8 @@
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "knightAnimNotify_MeleeArea.generated.h"
 
+class UNiagaraSystem;
+
 /**
  * 몽타주의 이 프레임에 몬스터 앞쪽 구체 안의 대상을 한 번 친다. 양발 내려찍기처럼 착지 순간 넓게 덮는 타격에 쓴다.
  *
@@ -43,4 +45,12 @@ protected:
 	/** 맞은 대상의 피격 반응 넉백 거리에 곱한다. */
 	UPROPERTY(EditAnywhere, Category="Area|Knockback", meta=(ClampMin=0, EditCondition="bKnockbackFromCenter"))
 	float KnockbackScale = 1.f;
+
+	/** 선택 사항. 판정 순간 범위 중심 바닥에 터뜨리는 위험 경계 고리(예: NS_Monster_Shockwave). 전 품질(0~3)에서 실제 타격 반경을 보여 준다. */
+	UPROPERTY(EditAnywhere, Category="Area|Presentation")
+	TObjectPtr<UNiagaraSystem> ImpactRingEffect;
+
+	/** ImpactRingEffect 에셋의 기본 반지름(cm). 스폰 스케일을 Radius / ImpactRingReferenceRadius로 맞춘다. */
+	UPROPERTY(EditAnywhere, Category="Area|Presentation", meta=(ClampMin=1, Units="cm", EditCondition="ImpactRingEffect != nullptr"))
+	float ImpactRingReferenceRadius = 500.f;
 };

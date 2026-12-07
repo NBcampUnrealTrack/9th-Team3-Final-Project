@@ -54,6 +54,7 @@ struct FknightSpikeLook
 	TObjectPtr<UNiagaraSystem> StuckEffect;
 	float StuckEffectRefLength = 275.f;
 	float StuckEffectOffHeat = 0.35f;
+	bool bEnableCoolingHeat = true;
 };
 
 /** 떨어지는 가시의 착탄 설정. */
@@ -224,6 +225,7 @@ private:
 	FVector StuckLocation = FVector::ZeroVector;
 	float SpikeLength = 0.f;
 	float SpikeBlockRadius = 0.f;
+	bool bCoolingHeatEnabled = true;
 	bool bFalling = false;
 	bool bHolding = false;
 	bool bLanded = false;

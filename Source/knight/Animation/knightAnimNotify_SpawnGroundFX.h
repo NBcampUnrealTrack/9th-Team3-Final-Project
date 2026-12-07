@@ -82,4 +82,8 @@ protected:
 	/** 물 위면 수면에 내는 물보라·물결 세기(0~1, 0이면 내지 않음). 바뀔 수 있는 값. */
 	UPROPERTY(EditAnywhere, Category="Ground FX|Water", meta=(EditCondition="bWaterAware", ClampMin=0, ClampMax=1))
 	float WaterImpactStrength = 0.f;
+
+	/** 장식 전용(DamageZone 비활성)일 때 이펙트 품질(0~3)이 이 값 이상이어야 스폰한다. */
+	UPROPERTY(EditAnywhere, Category="Ground FX|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 MinEffectsQuality = 0;
 };

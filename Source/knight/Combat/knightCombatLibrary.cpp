@@ -1222,6 +1222,12 @@ void UknightCombatLibrary::MuteShowcaseEffectAudio(const UObject* Source, UFXSys
 	}
 }
 
+int32 UknightCombatLibrary::GetEffectsQualityLevel()
+{
+	static const auto* CVar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("sg.EffectsQuality"));
+	return CVar ? FMath::Clamp(CVar->GetValueOnGameThread(), 0, 3) : 3;
+}
+
 void UknightCombatLibrary::ApplyHitStopPair(AActor* Attacker, AActor* Target, float Duration)
 {
 	if (Duration <= 0.f)

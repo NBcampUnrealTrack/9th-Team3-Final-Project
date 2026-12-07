@@ -323,7 +323,10 @@ void UknightGameplayAbility_MonsterFlybyAttack::UpdateWarningEffects()
 	const FVector Bottom(Ground.X, Ground.Y, bWater ? SurfaceZ : Ground.Z);
 
 	// 바닥과 수면을 오가면 이펙트를 바꾼다. 앞의 것은 남은 입자가 수명대로 사라진다.
-	UNiagaraSystem* const Inflow = bWater && Effects.WarningWaterInflow ? Effects.WarningWaterInflow.Get() : Effects.WarningInflow.Get();
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	UNiagaraSystem* const Inflow = EffectsQuality >= 3
+		? (bWater && Effects.WarningWaterInflow ? Effects.WarningWaterInflow.Get() : Effects.WarningInflow.Get())
+		: nullptr;
 	if (InflowComponent && InflowComponent->GetAsset() != Inflow)
 	{
 		knightMonsterFlyby::Release(InflowComponent, false);
@@ -341,7 +344,7 @@ void UknightGameplayAbility_MonsterFlybyAttack::UpdateWarningEffects()
 
 	// 같은 자리를 이어 눌러 잔물결 고리가 연달아 퍼지고, 발사가 가까워질수록 깊어진다.
 	WarningRippleTime += knightMonsterFlyby::TickInterval;
-	if (bWater && Effects.WarningRippleInterval > 0.f && Effects.WarningRippleRadius > 0.f && WarningRippleTime >= Effects.WarningRippleInterval)
+	if (EffectsQuality >= 2 && bWater && Effects.WarningRippleInterval > 0.f && Effects.WarningRippleRadius > 0.f && WarningRippleTime >= Effects.WarningRippleInterval)
 	{
 		WarningRippleTime = 0.f;
 		if (UknightWaterRippleSubsystem* const Ripples = GetWorld()->GetSubsystem<UknightWaterRippleSubsystem>())
@@ -393,7 +396,10 @@ void UknightGameplayAbility_MonsterFlybyAttack::StartBeamEffects()
 			PillarMaterialInstance->SetScalarParameterValue(TEXT("Fade"), 0.f);
 		}
 	}
-	StreakComponent = knightMonsterFlyby::SpawnEffect(knightMonsterFlyby::Pick(bEnraged, Effects.PillarStreaks, Effects.EnragedPillarStreaks), Root, NAME_None, Facing);
+	if (UknightCombatLibrary::GetEffectsQualityLevel() >= 1)
+	{
+		StreakComponent = knightMonsterFlyby::SpawnEffect(knightMonsterFlyby::Pick(bEnraged, Effects.PillarStreaks, Effects.EnragedPillarStreaks), Root, NAME_None, Facing);
+	}
 	GroundComponent = knightMonsterFlyby::SpawnEffect(knightMonsterFlyby::Pick(bEnraged, Effects.Ground, Effects.EnragedGround), Root, NAME_None, Facing);
 	const ACharacter* const Character = Cast<ACharacter>(Monster);
 	if (Effects.BeamSound && Character)
@@ -445,8 +451,10 @@ void UknightGameplayAbility_MonsterFlybyAttack::UpdateBeamEffects()
 		GroundComponent->SetRelativeLocation(RootTransform.InverseTransformPosition(Bottom));
 	}
 	// 붙어 다니는 바람은 몸과 함께 움직이므로, 지나간 자리에는 따로 연기를 남긴다.
-	UNiagaraSystem* const Trail = knightMonsterFlyby::Pick(bEnraged, Effects.GroundTrail, Effects.EnragedGroundTrail);
-	if (Trail && (!bTrailStarted || FVector::DistSquared2D(Bottom, LastTrailPoint) >= FMath::Square(Effects.GroundTrailSpacing)))
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	UNiagaraSystem* const Trail = EffectsQuality >= 1 ? knightMonsterFlyby::Pick(bEnraged, Effects.GroundTrail, Effects.EnragedGroundTrail) : nullptr;
+	const float TrailSpacing = Effects.GroundTrailSpacing * (EffectsQuality == 1 ? 1.5f : 1.f);
+	if (Trail && (!bTrailStarted || FVector::DistSquared2D(Bottom, LastTrailPoint) >= FMath::Square(TrailSpacing)))
 	{
 		bTrailStarted = true;
 		LastTrailPoint = Bottom;
@@ -488,19 +496,27 @@ void UknightGameplayAbility_MonsterFlybyAttack::UpdateWater(const FVector& Chest
 	const FVector Point(Ground.X, Ground.Y, SurfaceZ);
 
 	// 물을 가르는 물보라 막은 몸(캡슐)에 붙여 닿는 자리와 함께 움직인다. 수면을 벗어나면 끄고 다시 닿으면 켠다.
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
 	AActor* const Monster = GetAvatarActorFromActorInfo();
 	USceneComponent* const Root = Monster ? Monster->GetRootComponent() : nullptr;
-	if (!SprayComponent && Effects.WaterSpray && Root)
+	if (EffectsQuality >= 2)
 	{
-		SprayComponent = knightMonsterFlyby::SpawnEffect(Effects.WaterSpray, Root, NAME_None, FRotator(0.f, Monster->GetActorRotation().Yaw, 0.f));
-	}
-	if (SprayComponent && Root)
-	{
-		SprayComponent->SetRelativeLocation(Root->GetComponentTransform().InverseTransformPosition(Point));
-		if (!SprayComponent->IsActive())
+		if (!SprayComponent && Effects.WaterSpray && Root)
 		{
-			SprayComponent->Activate(true);
+			SprayComponent = knightMonsterFlyby::SpawnEffect(Effects.WaterSpray, Root, NAME_None, FRotator(0.f, Monster->GetActorRotation().Yaw, 0.f));
 		}
+		if (SprayComponent && Root)
+		{
+			SprayComponent->SetRelativeLocation(Root->GetComponentTransform().InverseTransformPosition(Point));
+			if (!SprayComponent->IsActive())
+			{
+				SprayComponent->Activate(true);
+			}
+		}
+	}
+	else if (SprayComponent && SprayComponent->IsActive())
+	{
+		SprayComponent->Deactivate();
 	}
 	if (!bOverWater)
 	{
@@ -518,7 +534,7 @@ void UknightGameplayAbility_MonsterFlybyAttack::UpdateWater(const FVector& Chest
 	LastWaterPoint = Point;
 
 	UknightWaterRippleSubsystem* const Ripples = World->GetSubsystem<UknightWaterRippleSubsystem>();
-	if (Ripples && Effects.WaterMaxHeight > 0.f)
+	if (Ripples && EffectsQuality >= 2 && Effects.WaterMaxHeight > 0.f)
 	{
 		// 촘촘히 이어 누르는 골이 평소 상한에 잘리지 않게, 지나가는 동안과 물결이 퍼지는 동안만 올린다.
 		Ripples->BoostMaxHeight(Effects.WaterMaxHeight, 2.f);
@@ -528,13 +544,15 @@ void UknightGameplayAbility_MonsterFlybyAttack::UpdateWater(const FVector& Chest
 		WaterTravel = 0.f;
 		Ripples->AddImpulse(Point, Effects.WaterRippleRadius, Effects.WaterRippleDepth);
 	}
-	if (Effects.WaterSplashSpacing > 0.f && WaterSplashTravel >= Effects.WaterSplashSpacing)
+	const float SplashSpacing = Effects.WaterSplashSpacing * (EffectsQuality == 2 ? 1.5f : 1.f);
+	if (EffectsQuality >= 2 && Effects.WaterSplashSpacing > 0.f && WaterSplashTravel >= SplashSpacing)
 	{
 		WaterSplashTravel = 0.f;
 		UNiagaraSystem* const Splash = Effects.WaterSplash ? Effects.WaterSplash.Get() : GetDefault<UknightWaterRippleSettings>()->SplashHeavySystem.LoadSynchronous();
 		if (Splash)
 		{
-			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Splash, Point, FRotator::ZeroRotator, FVector(Effects.WaterSplashScale), true, true,
+			const float SplashScale = Effects.WaterSplashScale * (EffectsQuality == 2 ? 0.75f : 1.f);
+			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Splash, Point, FRotator::ZeroRotator, FVector(SplashScale), true, true,
 				ENCPoolMethod::AutoRelease);
 		}
 	}

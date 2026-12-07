@@ -1753,6 +1753,7 @@ void AknightMonsterCrystal::BeginSwirl(const FVector& Core)
 			}
 		}
 	}
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
 	// 가운데 빛: 그림자를 드리운다(세기는 박자에 맞춰 UpdateSwirl에서).
 	if (FormSettings.CoreLightIntensity > 0.f)
 	{
@@ -1762,7 +1763,7 @@ void AknightMonsterCrystal::BeginSwirl(const FVector& Core)
 		CoreLight->SetIntensity(0.f);
 		CoreLight->SetLightColor(FormSettings.CoreLightColor);
 		CoreLight->SetAttenuationRadius(FormSettings.CoreLightRadius);
-		CoreLight->SetCastShadows(true);
+		CoreLight->SetCastShadows(EffectsQuality >= 2);
 		CoreLight->RegisterComponent();
 		CoreLight->SetWorldLocation(Core);
 	}
@@ -1784,7 +1785,7 @@ void AknightMonsterCrystal::BeginSwirl(const FVector& Core)
 			Pebbles->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 			Pebbles->SetCanEverAffectNavigation(false);
 			Pebbles->SetGenerateOverlapEvents(false);
-			Pebbles->SetCastShadow(true);
+			Pebbles->SetCastShadow(EffectsQuality >= 2);
 			Pebbles->SetReceivesDecals(false);
 			Pebbles->SetHasPerInstancePrevTransforms(true);
 			Pebbles->RegisterComponent();
@@ -2096,7 +2097,8 @@ void AknightMonsterCrystal::BeginFlightFx()
 		CreateQuadSection(*FlightDust, 0, GetActorLocation(), UVs, Impact.FlightDustMaterial);
 		FlightPuffs.SetNum(FlightPuffCapacity);
 	}
-	if (!FlightChips && FractureChunks.Num() > 0 && FractureChunks[0])
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (EffectsQuality >= 1 && !FlightChips && FractureChunks.Num() > 0 && FractureChunks[0])
 	{
 		FlightChips = NewObject<UInstancedStaticMeshComponent>(this);
 		FlightChips->SetMobility(EComponentMobility::Movable);
@@ -2104,7 +2106,7 @@ void AknightMonsterCrystal::BeginFlightFx()
 		FlightChips->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		FlightChips->SetCanEverAffectNavigation(false);
 		FlightChips->SetGenerateOverlapEvents(false);
-		FlightChips->SetCastShadow(true);
+		FlightChips->SetCastShadow(EffectsQuality >= 2);
 		FlightChips->SetReceivesDecals(false);
 		FlightChips->SetHasPerInstancePrevTransforms(true);
 		FlightChips->RegisterComponent();
@@ -2192,13 +2194,18 @@ void AknightMonsterCrystal::EmitFlightFx(const FVector& PreviousCenter, const FV
 	const FVector Side = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal();
 	const float Radius = Impact.BodyRadius;
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(knightRockFlightWake), false, this);
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	const float SpacingScale = EffectsQuality >= 3 ? 1.f : (EffectsQuality == 2 ? 1.2f : (EffectsQuality == 1 ? 1.55f : 2.1f));
+	const float WakeStep = Impact.WakeSpacing * SpacingScale;
+	const float TailStep = Impact.TailSpacing * SpacingScale;
+	const float ShedStep = Impact.ShedSpacing * SpacingScale;
 	// 지면 후류: 바위 아래 바닥에서 흙먼지가 양옆·뒤로 밀려 일어난다. 낮게 날수록 진하다.
-	if (Impact.WakeSpacing > 0.f)
+	if (WakeStep > 0.f)
 	{
 		WakeDistance += Moved;
-		while (WakeDistance >= Impact.WakeSpacing)
+		while (WakeDistance >= WakeStep)
 		{
-			WakeDistance -= Impact.WakeSpacing;
+			WakeDistance -= WakeStep;
 			const FVector At = Center - Forward * WakeDistance;
 			FHitResult Floor;
 			if (World->LineTraceSingleByObjectType(Floor, At, At - FVector::UpVector * Impact.WakeHeight, FCollisionObjectQueryParams(ECC_WorldStatic), Query))
@@ -2215,24 +2222,24 @@ void AknightMonsterCrystal::EmitFlightFx(const FVector& PreviousCenter, const FV
 		}
 	}
 	// 흙 꼬리: 바위 뒤로 굵게 끌리며 퍼진다(바위를 조금 늦게 따라온다).
-	if (Impact.TailSpacing > 0.f)
+	if (TailStep > 0.f)
 	{
 		TailDistance += Moved;
-		while (TailDistance >= Impact.TailSpacing)
+		while (TailDistance >= TailStep)
 		{
-			TailDistance -= Impact.TailSpacing;
+			TailDistance -= TailStep;
 			const FVector At = Center - Forward * (TailDistance + Radius * 0.6f) + FMath::VRand() * Radius * 0.35f;
 			SpawnFlightPuff(At, Forward * FMath::FRandRange(600.f, 1400.f) + FMath::VRand() * 200.f, FMath::FRandRange(Impact.TailSize.X, Impact.TailSize.Y), 1.4f,
 				FMath::FRandRange(0.6f, 1.f), Impact.TailOpacity);
 		}
 	}
 	// 부스러기: 바위 겉에서 흙덩이·잔돌이 털려 뒤로 처지며 떨어진다.
-	if (Impact.ShedSpacing > 0.f)
+	if (EffectsQuality >= 1 && ShedStep > 0.f)
 	{
 		ShedDistance += Moved;
-		while (ShedDistance >= Impact.ShedSpacing)
+		while (ShedDistance >= ShedStep)
 		{
-			ShedDistance -= Impact.ShedSpacing;
+			ShedDistance -= ShedStep;
 			const FVector Offset = (FMath::VRand() - Forward * 0.5f).GetSafeNormal() * Radius * FMath::FRandRange(0.5f, 0.85f);
 			SpawnFlightChip(Center - Forward * ShedDistance + Offset, Forward * Impact.Speed * FMath::FRandRange(0.55f, 0.8f) + Offset.GetSafeNormal() * FMath::FRandRange(200.f, 500.f));
 		}
@@ -2930,13 +2937,42 @@ void AknightMonsterCrystal::SpawnChunks(const FVector& Center)
 		}
 	}
 	ChunkLandSoundsPlayed = 0;
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	TArray<TPair<UStaticMesh*, float>> SelectedChunks;
+	SelectedChunks.Reserve(FractureChunks.Num());
 	for (UStaticMesh* const ChunkMesh : FractureChunks)
 	{
-		if (!ChunkMesh)
+		if (ChunkMesh)
 		{
-			continue;
+			const float SizeAlpha = MaxRadius > MinRadius ? (ChunkMesh->GetBounds().SphereRadius - MinRadius) / (MaxRadius - MinRadius) : 0.f;
+			SelectedChunks.Emplace(ChunkMesh, SizeAlpha);
 		}
-		const float SizeAlpha = MaxRadius > MinRadius ? (ChunkMesh->GetBounds().SphereRadius - MinRadius) / (MaxRadius - MinRadius) : 0.f;
+	}
+	if (EffectsQuality < 3 && SelectedChunks.Num() > 4)
+	{
+		const float MinSizeAlpha = EffectsQuality == 2 ? 0.12f : (EffectsQuality == 1 ? 0.25f : 0.40f);
+		SelectedChunks.Sort([](const TPair<UStaticMesh*, float>& A, const TPair<UStaticMesh*, float>& B)
+		{
+			return A.Value > B.Value;
+		});
+		int32 KeepCount = 0;
+		for (int32 Index = 0; Index < SelectedChunks.Num(); ++Index)
+		{
+			if (Index < 4 || SelectedChunks[Index].Value >= MinSizeAlpha)
+			{
+				KeepCount = Index + 1;
+			}
+			else
+			{
+				break;
+			}
+		}
+		SelectedChunks.SetNum(KeepCount);
+	}
+	for (const TPair<UStaticMesh*, float>& Entry : SelectedChunks)
+	{
+		UStaticMesh* const ChunkMesh = Entry.Key;
+		const float SizeAlpha = Entry.Value;
 		UStaticMeshComponent* const Chunk = NewObject<UStaticMeshComponent>(this);
 		Chunk->SetMobility(EComponentMobility::Movable);
 		Chunk->SetStaticMesh(ChunkMesh);
@@ -2951,6 +2987,10 @@ void AknightMonsterCrystal::SpawnChunks(const FVector& Center)
 		Chunk->SetCanEverAffectNavigation(false);
 		Chunk->SetGenerateOverlapEvents(false);
 		Chunk->SetReceivesDecals(false);
+		if (EffectsQuality <= 1)
+		{
+			Chunk->SetCastShadow(false);
+		}
 		Chunk->RegisterComponent();
 		const TArray<FStaticMaterial>& Slots = ChunkMesh->GetStaticMaterials();
 		for (int32 Index = 0; Index < Slots.Num(); ++Index)
@@ -2990,7 +3030,8 @@ void AknightMonsterCrystal::SpawnChunks(const FVector& Center)
 void AknightMonsterCrystal::PlayChunkLand(const FChunkPiece& Piece, UStaticMeshComponent* Chunk)
 {
 	const FVector Ground = Chunk->Bounds.Origin - FVector::UpVector * Chunk->Bounds.BoxExtent.Z;
-	if (ChunkLandEffect)
+	const int32 EffectsQuality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (ChunkLandEffect && (EffectsQuality >= 2 || (EffectsQuality == 1 && Piece.SizeAlpha >= 0.45f)))
 	{
 		const float Scale = FMath::Lerp(ChunkLandEffectScale.X, ChunkLandEffectScale.Y, Piece.SizeAlpha);
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, ChunkLandEffect, Ground, FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f), FVector(Scale));

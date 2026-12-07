@@ -75,6 +75,7 @@ void AknightMonsterSpikeProjectile::SetLook(const FknightSpikeLook& Look)
 	StuckEffect = Look.StuckEffect;
 	StuckEffectRefLength = FMath::Max(Look.StuckEffectRefLength, 1.f);
 	StuckEffectOffHeat = Look.StuckEffectOffHeat;
+	bCoolingHeatEnabled = Look.bEnableCoolingHeat;
 	if (!Look.Mesh)
 	{
 		return;
@@ -104,7 +105,7 @@ void AknightMonsterSpikeProjectile::SetLook(const FknightSpikeLook& Look)
 			HeatMaterials.Add(Material);
 		}
 	}
-	SetHeat(1.f);
+	SetHeat(bCoolingHeatEnabled ? 1.f : 0.f);
 	if (Look.TrailMaterial && Look.TrailTime > 0.f && TrailCone)
 	{
 		Trail->SetStaticMesh(TrailCone);
@@ -285,7 +286,10 @@ void AknightMonsterSpikeProjectile::TickStuck(float DeltaSeconds)
 	Elapsed += DeltaSeconds;
 	const float Stuck = FMath::Max(Impact.StuckTime, 0.01f);
 	const float Heat = 1.f - FMath::Clamp(Elapsed / Stuck, 0.f, 1.f);
-	SetHeat(Heat);
+	if (bCoolingHeatEnabled)
+	{
+		SetHeat(Heat);
+	}
 	// 식으면 표면 불길이 꺼진다(남은 불티는 스스로 사라진다).
 	if (StuckFire && StuckFire->IsActive() && Heat < StuckEffectOffHeat)
 	{

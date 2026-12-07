@@ -104,6 +104,34 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation", meta=(ClampMin=0))
 	int32 HeatEffectCount = 5;
 
+	/** 예고 불씨·연기(WarningEffect)를 켜기 시작하는 최소 이펙트 품질(0=낮음 .. 3=매우 높음). 낮음에서는 원 전체 위험을 읽도록 끈다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 WarningEffectMinQuality = 1;
+
+	/** 켜면 낮음(0) 품질에서 박자 이펙트(WarningBeatEffect)를 마지막 박자 한 번만 띄운다(데칼 펄스와 소리는 전 품질 유지). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Scalability")
+	bool bFinalBeatOnlyAtLow = true;
+
+	/** ImpactEffects 중 두 번째 이후(보조 먼지 등)를 띄우기 시작하는 최소 이펙트 품질(첫 번째 충격파 고리는 전 품질 유지). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 SecondaryImpactEffectsMinQuality = 2;
+
+	/** 낮음(0)·중간(1) 품질에서 ScatterEffect에 적용하는 크기 배율(넓고 낮게 깔아 기둥 사이 빈틈을 메운다). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Scalability")
+	FVector LowScatterScale = FVector(1.35f, 1.35f, 0.65f);
+
+	/** 높음(2) 이상 품질에서 ScatterEffect 각 지점에 적용하는 세로 높이(Z) 랜덤 배율 범위. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Scalability")
+	FVector2D HighScatterHeightScaleRange = FVector2D(0.75f, 1.35f);
+
+	/** HeatEffect(굴절 열기)를 띄우기 시작하는 최소 이펙트 품질. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 HeatEffectMinQuality = 2;
+
+	/** 식어 가는 잔열 균열(AfterglowDecal)을 남기기 시작하는 최소 이펙트 품질(미만에서는 피해 종료와 함께 원이 바로 사라짐). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Scalability", meta=(ClampMin=0, ClampMax=3))
+	int32 AfterglowMinQuality = 3;
+
 private:
 	/** 범위 중앙(또는 그 주변 XY) 아래의 지형. 못 찾으면 몬스터 발밑 높이. */
 	FVector FindGround(const FVector& Location) const;

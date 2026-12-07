@@ -18,6 +18,10 @@ void UknightAnimNotify_SpawnGroundFX::Notify(USkeletalMeshComponent* MeshComp, U
 	Super::Notify(MeshComp, Animation, EventReference);
 
 	AActor* const Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
+	if (!DamageZone.bEnabled && UknightCombatLibrary::GetEffectsQualityLevel() < MinEffectsQuality)
+	{
+		return;
+	}
 	if (DamageZone.bEnabled)
 	{
 		const UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner);
@@ -133,6 +137,10 @@ void UknightAnimNotify_SpawnGroundFX::SpawnAtGroundHit(USkeletalMeshComponent* M
 	{
 		return;
 	}
+	if (!DamageZone.bEnabled && UknightCombatLibrary::GetEffectsQualityLevel() < MinEffectsQuality)
+	{
+		return;
+	}
 	if (DamageZone.bEnabled && Owner->HasAuthority())
 	{
 		AknightMonsterGroundFire::SpawnZone(World, Owner, Point, Facing, DamageZone, bEnraged, InnerBoundary);
@@ -141,13 +149,32 @@ void UknightAnimNotify_SpawnGroundFX::SpawnAtGroundHit(USkeletalMeshComponent* M
 	{
 		return;
 	}
-	if (UNiagaraComponent* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Point, Facing, FVector(Scale), true, false, ENCPoolMethod::AutoRelease))
+	UknightGameplayAbility_MonsterAreaAttack* SweepCleanupAttack = nullptr;
+	if (!DamageZone.bEnabled)
+	{
+		if (const UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Owner))
+		{
+			if (UknightGameplayAbility_MonsterAreaAttack* const Attack = Cast<UknightGameplayAbility_MonsterAreaAttack>(ASC->GetAnimatingAbility()))
+			{
+				if (Attack->HasAimSweepFlameCleanup())
+				{
+					SweepCleanupAttack = Attack;
+				}
+			}
+		}
+	}
+	const ENCPoolMethod PoolMethod = SweepCleanupAttack ? ENCPoolMethod::None : ENCPoolMethod::AutoRelease;
+	if (UNiagaraComponent* FX = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, System, Point, Facing, FVector(Scale), true, false, PoolMethod))
 	{
 		for (const FName Emitter : DisabledEmitters)
 		{
 			FX->SetEmitterEnable(Emitter, false);
 		}
 		FX->Activate();
+		if (SweepCleanupAttack)
+		{
+			SweepCleanupAttack->RegisterAimGroundEffect(FX);
+		}
 		UknightCombatLibrary::MuteShowcaseEffectAudio(Owner, FX);
 	}
 }

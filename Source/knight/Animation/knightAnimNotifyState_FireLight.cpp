@@ -1,6 +1,7 @@
 #include "Animation/knightAnimNotifyState_FireLight.h"
 
 #include "Animation/knightAnimNotifyState_MonsterNiagara.h"
+#include "Combat/knightCombatLibrary.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Curves/CurveFloat.h"
@@ -40,12 +41,24 @@ void UknightAnimNotifyState_FireLight::NotifyBegin(USkeletalMeshComponent* MeshC
 	// 앞 구간이 끊긴 채 다시 시작하면 남은 라이트부터 치운다.
 	RemoveLight(MeshComp);
 
+	const int32 Quality = UknightCombatLibrary::GetEffectsQualityLevel();
+	if (Quality < MinEffectsQuality)
+	{
+		return;
+	}
+	const float IntensityScale = Quality <= 0 ? LowIntensityScale : (Quality == 1 ? MediumIntensityScale : (Quality == 2 ? HighIntensityScale : 1.f));
+	const float RadiusScale = Quality <= 0 ? LowRadiusScale : (Quality == 1 ? MediumRadiusScale : (Quality == 2 ? HighRadiusScale : 1.f));
+	if (IntensityScale <= 0.f || RadiusScale <= 0.f)
+	{
+		return;
+	}
+
 	UPointLightComponent* const Light = NewObject<UPointLightComponent>(MeshComp->GetOwner() ? static_cast<UObject*>(MeshComp->GetOwner()) : MeshComp);
 	Light->SetMobility(EComponentMobility::Movable);
 	Light->bUseInverseSquaredFalloff = true;
 	Light->IntensityUnits = ELightUnits::Candelas;
 	Light->SetLightColor(bUseEnragedColor && UknightAnimNotifyState_MonsterNiagara::IsOwnerEnraged(MeshComp->GetOwner()) ? EnragedColor : Color);
-	Light->SetAttenuationRadius(AttenuationRadius);
+	Light->SetAttenuationRadius(AttenuationRadius * RadiusScale);
 	Light->SetCastShadows(bCastShadows);
 	Light->SetIntensity(0.f);
 
@@ -59,6 +72,7 @@ void UknightAnimNotifyState_FireLight::NotifyBegin(USkeletalMeshComponent* MeshC
 	FActiveLight& Active = ActiveLights.Add(MeshComp);
 	Active.Light = Light;
 	Active.Duration = TotalDuration;
+	Active.IntensityScale = IntensityScale;
 	UpdateLight(Active);
 }
 
@@ -117,7 +131,7 @@ void UknightAnimNotifyState_FireLight::UpdateLight(const FActiveLight& Active) c
 		Envelope = FMath::Min(In, Out);
 	}
 	const float Noise = 0.5f + 0.5f * FMath::PerlinNoise1D(Active.Elapsed * FlickerSpeed);
-	Light->SetIntensity(Intensity * Envelope * (1.f - Flicker * Noise));
+	Light->SetIntensity(Intensity * Active.IntensityScale * Envelope * (1.f - Flicker * Noise));
 }
 
 FString UknightAnimNotifyState_FireLight::GetNotifyName_Implementation() const

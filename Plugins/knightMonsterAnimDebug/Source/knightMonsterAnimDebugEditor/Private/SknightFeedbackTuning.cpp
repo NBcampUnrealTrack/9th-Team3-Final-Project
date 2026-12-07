@@ -153,6 +153,26 @@ void SknightFeedbackTuning::Construct(const FArguments& InArgs)
 			.OnClicked(OnClicked);
 	};
 
+	auto QualityButton = [this](int32 Level, const TCHAR* Tip)
+	{
+		return SNew(SCheckBox)
+			.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+			.ToolTipText(FText::FromString(Tip))
+			.IsChecked_Lambda([Level]()
+			{
+				return FknightFeedbackTuningModel::GetEffectsQuality() == Level ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([this, Level](ECheckBoxState)
+			{
+				ApplyEffectsQuality(Level);
+			})
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(FknightFeedbackTuningModel::EffectsQualityButtonLabel(Level)))
+				.Margin(FMargin(6.f, 1.f))
+			];
+	};
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -293,6 +313,45 @@ void SknightFeedbackTuning::Construct(const FArguments& InArgs)
 			[
 				Button(TEXT("궁극기 시작"), TEXT("고른 몬스터의 체력을 0으로 만들어 최후 궁극기를 시작한다(어려움 난이도와 같은 흐름). 보스 에셋에 궁극기가 없으면 먼저 넣는다. 보스 등장 연출 중에는 피해가 막혀 시작되지 않는다. 콘솔: knight.Monster.FinalUltimate"),
 					FOnClicked::CreateSP(this, &SknightFeedbackTuning::OnFinalUltimateClicked))
+			]
+		]
+
+		// 1-5줄: VFX 성능 출력 변경 (sg.EffectsQuality 0~3 실시간 전환 + Niagara 즉시 갱신)
+		+ SVerticalBox::Slot().AutoHeight().Padding(6.f, 2.f)
+		[
+			SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(0.f, 4.f))
+			+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(0.f, 0.f, 6.f, 0.f)
+			[
+				SNew(STextBlock).Text(FText::FromString(TEXT("VFX 성능 출력")))
+			]
+			+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(0.f, 0.f, 4.f, 0.f)
+			[
+				QualityButton(0, TEXT("이펙트 품질을 낮음(sg.EffectsQuality 0)으로 즉시 바꾼다. 필수 공격·판정 신호만 유지한다."))
+			]
+			+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(0.f, 0.f, 4.f, 0.f)
+			[
+				QualityButton(1, TEXT("이펙트 품질을 중간(sg.EffectsQuality 1)으로 즉시 바꾼다."))
+			]
+			+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(0.f, 0.f, 4.f, 0.f)
+			[
+				QualityButton(2, TEXT("이펙트 품질을 높음(sg.EffectsQuality 2)으로 즉시 바꾼다."))
+			]
+			+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)
+			[
+				QualityButton(3, TEXT("이펙트 품질을 매우 높음(sg.EffectsQuality 3, 원본 100%)으로 즉시 바꾼다."))
+			]
+			+ SWrapBox::Slot().VAlign(VAlign_Center).Padding(0.f, 0.f, 10.f, 0.f)
+			[
+				Button(TEXT("다음 단계 ▶"), TEXT("Low(0) → Medium(1) → High(2) → Very High(3) 순서로 VFX 품질을 한 단계씩 순환한다. (콘솔: knight.FeedbackTuning.VFXQuality next)"),
+					FOnClicked::CreateLambda([this]()
+					{
+						ApplyEffectsQuality((FknightFeedbackTuningModel::GetEffectsQuality() + 1) % 4);
+						return FReply::Handled();
+					}))
+			]
+			+ SWrapBox::Slot().VAlign(VAlign_Center)
+			[
+				Check(TEXT("변경 시 공격 재실행"), TEXT("켜면 VFX 품질을 바꿀 때 위에서 고른 몬스터 공격도 즉시 다시 실행한다(단계별 1:1 비교·녹화용)."), &bRerunOnQualityChange)
 			]
 		]
 
@@ -847,6 +906,16 @@ FReply SknightFeedbackTuning::OnCopyClicked()
 	return FReply::Handled();
 }
 
+void SknightFeedbackTuning::ApplyEffectsQuality(int32 Level)
+{
+	const int32 Applied = Model.SetEffectsQuality(Level);
+	LastMessage = FString::Printf(TEXT("VFX 성능 출력: %s"), FknightFeedbackTuningModel::EffectsQualityLabel(Applied));
+	if (bRerunOnQualityChange && GetPlayWorld() && GetMonster() && SelectedAbility.IsValid())
+	{
+		OnRunClicked();
+	}
+}
+
 FText SknightFeedbackTuning::GetStatusText() const
 {
 	if (!GetPlayWorld())
@@ -854,8 +923,10 @@ FText SknightFeedbackTuning::GetStatusText() const
 		return FText::FromString(LastMessage.IsEmpty() ? TEXT("PIE 중에만 동작해요.") : LastMessage);
 	}
 	const APawn* const Monster = Model.GetMonster();
-	FString Status = FString::Printf(TEXT("대상 %s · 값 %d개 · 저장 안 한 값 %d개"),
-		Monster ? *Monster->GetName() : TEXT("없음"), Model.GetEntries().Num(), Model.CountChanged());
+	FString Status = FString::Printf(TEXT("대상 %s · VFX %s · 값 %d개 · 저장 안 한 값 %d개"),
+		Monster ? *Monster->GetName() : TEXT("없음"),
+		FknightFeedbackTuningModel::EffectsQualityButtonLabel(FknightFeedbackTuningModel::GetEffectsQuality()),
+		Model.GetEntries().Num(), Model.CountChanged());
 	if (!LastMessage.IsEmpty())
 	{
 		Status += TEXT(" · ") + LastMessage;
