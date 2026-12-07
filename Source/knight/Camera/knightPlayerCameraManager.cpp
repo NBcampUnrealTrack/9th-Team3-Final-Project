@@ -4,6 +4,7 @@
 #include "AbilitySystemGlobals.h"
 #include "Camera/CameraModifier_CameraShake.h"
 #include "Camera/CameraShakeBase.h"
+#include "CineCameraActor.h"
 #include "Engine/AssetManager.h"
 #include "Engine/Scene.h"
 #include "Engine/StreamableManager.h"
@@ -385,13 +386,15 @@ void AknightPlayerCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float Del
 	Super::UpdateViewTarget(OutVT, DeltaTime);
 	const ULocalPlayer* const LocalPlayer = PCOwner ? PCOwner->GetLocalPlayer() : nullptr;
 	UknightSettingsSubsystem* const Settings = LocalPlayer ? LocalPlayer->GetSubsystem<UknightSettingsSubsystem>() : nullptr;
-	if (Settings)
+	const bool bCinematicCamera = OutVT.Target && OutVT.Target->IsA<ACineCameraActor>();
+	if (Settings && !bCinematicCamera)
 	{
 		float Offset, Brightness, Gamma;
 		Settings->GetEffectiveDisplaySettings(Offset, Brightness, Gamma);
 		if (!FMath::IsNearlyZero(Offset))
 		{
-			// Apply after the active camera mode or menu camera has produced its designed FOV.
+			// 게임플레이·메뉴 카메라에만 사용자 FOV 보정을 적용한다.
+			// 컷신·처형 시네 카메라(19~56도 망원/클로즈업)에 60도 하한 클램프가 걸려 구도가 무너지는 문제를 막는다.
 			OutVT.POV.FOV = FMath::Clamp(OutVT.POV.FOV + Offset, 60.f, 110.f);
 		}
 	}
@@ -676,8 +679,11 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 		LastAttackWarningAlpha = 0.f;
 		bLastAttackWarningUnblockable = false;
 	}
-	else if (AccentShakeScale > KINDA_SMALL_NUMBER)
+	else
 	{
+		// 화면 흔들림을 0으로 꺼도 보스 공격 경고·그로기 기회·패링·풀차지 테두리 알림과 타이머 만료는 유지하고,
+		// 색수차·비네트·채도 펄스 같은 화면 자극 요소만 흔들림 배율에 비례시킨다.
+		const float EdgeCueScale = FMath::Clamp(AccentShakeScale, 0.75f, 1.5f);
 		const double NowReal = FPlatformTime::Seconds();
 		bool bInstantEdgeAccentActive = false;
 		if (ParryAccentStartTime >= 0.0)
@@ -690,13 +696,17 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 			}
 			else
 			{
-				const float Pulse = FMath::Pow(1.f - Age / ParryAccentDuration, 1.7f) * AccentShakeScale;
-				HoldStatusEdge(FLinearColor(0.55f, 0.92f, 1.f, 1.f), FMath::Clamp(0.75f * Pulse, 0.f, 1.f));
-				FPostProcessSettings ParryPP;
-				ParryPP.bOverride_ColorSaturation = true;
-				const float Sat = 1.f + 0.18f * Pulse;
-				ParryPP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
-				AddCachedPPBlend(ParryPP, FMath::Clamp(Pulse, 0.f, 1.f), VTBlendOrder_Override);
+				const float BasePulse = FMath::Pow(1.f - Age / ParryAccentDuration, 1.7f);
+				HoldStatusEdge(FLinearColor(0.55f, 0.92f, 1.f, 1.f), FMath::Clamp(0.75f * BasePulse * EdgeCueScale, 0.f, 1.f));
+				if (AccentShakeScale > KINDA_SMALL_NUMBER)
+				{
+					const float Pulse = BasePulse * AccentShakeScale;
+					FPostProcessSettings ParryPP;
+					ParryPP.bOverride_ColorSaturation = true;
+					const float Sat = 1.f + 0.18f * Pulse;
+					ParryPP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
+					AddCachedPPBlend(ParryPP, FMath::Clamp(Pulse, 0.f, 1.f), VTBlendOrder_Override);
+				}
 				bInstantEdgeAccentActive = true;
 			}
 		}
@@ -724,23 +734,26 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 					Envelope = FMath::Pow(1.f - ReleaseAlpha, 1.6f);
 				}
 				LastGroggyOpportunityAlpha = FMath::Clamp(Envelope, 0.f, 1.f);
-				const float Pulse = LastGroggyOpportunityAlpha * AccentShakeScale;
 				if (!bInstantEdgeAccentActive)
 				{
 					// 보스 그로기는 일반 스태거와 구분되는 밝은 금백색 기회 테두리로 알린다.
-					HoldStatusEdge(FLinearColor(1.f, 0.92f, 0.62f, 1.f), FMath::Clamp(0.62f * Pulse, 0.f, 1.f));
+					HoldStatusEdge(FLinearColor(1.f, 0.92f, 0.62f, 1.f), FMath::Clamp(0.62f * LastGroggyOpportunityAlpha * EdgeCueScale, 0.f, 1.f));
 					bInstantEdgeAccentActive = true;
 				}
-				FPostProcessSettings GroggyPP;
-				GroggyPP.bOverride_VignetteIntensity = true;
-				GroggyPP.VignetteIntensity = 0.20f;
-				GroggyPP.bOverride_ColorSaturation = true;
-				const float Sat = 1.f + 0.12f * Pulse;
-				GroggyPP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
-				GroggyPP.bOverride_ColorContrast = true;
-				const float Contrast = 1.f + 0.04f * Pulse;
-				GroggyPP.ColorContrast = FVector4(Contrast, Contrast, Contrast, 1.f);
-				AddCachedPPBlend(GroggyPP, FMath::Clamp(Pulse * 0.72f, 0.f, 0.85f), VTBlendOrder_Override);
+				if (AccentShakeScale > KINDA_SMALL_NUMBER)
+				{
+					const float Pulse = LastGroggyOpportunityAlpha * AccentShakeScale;
+					FPostProcessSettings GroggyPP;
+					GroggyPP.bOverride_VignetteIntensity = true;
+					GroggyPP.VignetteIntensity = 0.20f;
+					GroggyPP.bOverride_ColorSaturation = true;
+					const float Sat = 1.f + 0.12f * Pulse;
+					GroggyPP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
+					GroggyPP.bOverride_ColorContrast = true;
+					const float Contrast = 1.f + 0.04f * Pulse;
+					GroggyPP.ColorContrast = FVector4(Contrast, Contrast, Contrast, 1.f);
+					AddCachedPPBlend(GroggyPP, FMath::Clamp(Pulse * 0.72f, 0.f, 0.85f), VTBlendOrder_Override);
+				}
 			}
 		}
 		if (FullChargeAccentStartTime >= 0.0)
@@ -753,10 +766,10 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 			}
 			else
 			{
-				const float Pulse = FMath::Pow(1.f - Age / FullChargeAccentDuration, 1.8f) * AccentShakeScale;
+				const float EdgePulse = FMath::Pow(1.f - Age / FullChargeAccentDuration, 1.8f) * EdgeCueScale;
 				if (!bInstantEdgeAccentActive)
 				{
-					HoldStatusEdge(FLinearColor(1.f, 0.82f, 0.35f, 1.f), FMath::Clamp(0.58f * Pulse, 0.f, 1.f));
+					HoldStatusEdge(FLinearColor(1.f, 0.82f, 0.35f, 1.f), FMath::Clamp(0.58f * EdgePulse, 0.f, 1.f));
 					bInstantEdgeAccentActive = true;
 				}
 			}
@@ -807,7 +820,7 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 			{
 				bLastAttackWarningUnblockable = bUrgentUnblockable;
 			}
-			const float WarningLevel = LastAttackWarningAlpha * AccentShakeScale;
+			const float WarningEdgeLevel = LastAttackWarningAlpha * EdgeCueScale;
 			if (!bInstantEdgeAccentActive)
 			{
 				if (bLastAttackWarningUnblockable)
@@ -817,7 +830,7 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 						? FLinearColor(1.f, 0.28f, 0.12f, 1.f)
 						: FLinearColor(0.88f, 0.12f, 0.06f, 1.f);
 					const float EdgeStrength = bUrgentImminent ? 0.56f : 0.28f;
-					HoldStatusEdge(DangerColor, FMath::Clamp(EdgeStrength * WarningLevel, 0.f, 1.f));
+					HoldStatusEdge(DangerColor, FMath::Clamp(EdgeStrength * WarningEdgeLevel, 0.f, 1.f));
 				}
 				else
 				{
@@ -826,38 +839,42 @@ void AknightPlayerCameraManager::UpdateCamera(float DeltaTime)
 						? FLinearColor(1.f, 0.90f, 0.58f, 1.f)
 						: FLinearColor(1.f, 0.72f, 0.25f, 1.f);
 					const float EdgeStrength = bUrgentImminent ? 0.44f : 0.22f;
-					HoldStatusEdge(ParryWarnColor, FMath::Clamp(EdgeStrength * WarningLevel, 0.f, 1.f));
+					HoldStatusEdge(ParryWarnColor, FMath::Clamp(EdgeStrength * WarningEdgeLevel, 0.f, 1.f));
 				}
 			}
-			FPostProcessSettings WarningPP;
-			WarningPP.bOverride_VignetteIntensity = true;
-			if (bLastAttackWarningUnblockable)
+			if (AccentShakeScale > KINDA_SMALL_NUMBER)
 			{
-				WarningPP.VignetteIntensity = bUrgentImminent
-					? 0.44f
-					: FMath::Lerp(0.42f, 0.68f, LastAttackWarningAlpha);
-				if (bUrgentImminent)
+				const float WarningLevel = LastAttackWarningAlpha * AccentShakeScale;
+				FPostProcessSettings WarningPP;
+				WarningPP.bOverride_VignetteIntensity = true;
+				if (bLastAttackWarningUnblockable)
 				{
-					WarningPP.bOverride_SceneFringeIntensity = true;
-					WarningPP.SceneFringeIntensity = 0.9f * WarningLevel;
+					WarningPP.VignetteIntensity = bUrgentImminent
+						? 0.44f
+						: FMath::Lerp(0.42f, 0.68f, LastAttackWarningAlpha);
+					if (bUrgentImminent)
+					{
+						WarningPP.bOverride_SceneFringeIntensity = true;
+						WarningPP.SceneFringeIntensity = 0.9f * WarningLevel;
+					}
+					else
+					{
+						WarningPP.bOverride_ColorSaturation = true;
+						const float Sat = FMath::Lerp(1.f, 0.88f, LastAttackWarningAlpha);
+						WarningPP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
+					}
 				}
 				else
 				{
-					WarningPP.bOverride_ColorSaturation = true;
-					const float Sat = FMath::Lerp(1.f, 0.88f, LastAttackWarningAlpha);
-					WarningPP.ColorSaturation = FVector4(Sat, Sat, Sat, 1.f);
+					WarningPP.VignetteIntensity = bUrgentImminent
+						? 0.36f
+						: FMath::Lerp(0.42f, 0.56f, LastAttackWarningAlpha);
 				}
+				AddCachedPPBlend(WarningPP, FMath::Clamp(WarningLevel * 0.65f, 0.f, 0.75f), VTBlendOrder_Override);
 			}
-			else
-			{
-				WarningPP.VignetteIntensity = bUrgentImminent
-					? 0.36f
-					: FMath::Lerp(0.42f, 0.56f, LastAttackWarningAlpha);
-			}
-			AddCachedPPBlend(WarningPP, FMath::Clamp(WarningLevel * 0.65f, 0.f, 0.75f), VTBlendOrder_Override);
 		}
 
-		if (ChargeFocusCurrent > 0.02f)
+		if (AccentShakeScale > KINDA_SMALL_NUMBER && ChargeFocusCurrent > 0.02f)
 		{
 			FPostProcessSettings ChargePP;
 			ChargePP.bOverride_VignetteIntensity = true;
