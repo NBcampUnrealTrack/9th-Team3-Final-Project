@@ -23,15 +23,12 @@ void FKnightTutorialFootfall::LoadAssets()
 	static ConstructorHelpers::FObjectFinder<USoundBase> Step(TEXT("/Game/Knight/Creatures/Minotaur/Sounds/S_Minotaur_Footstep_01"));
 	static ConstructorHelpers::FObjectFinder<USoundBase> Slam(TEXT("/Game/Knight/Creatures/Minotaur/Sounds/S_Minotaur_Rise_Slam_01"));
 	static ConstructorHelpers::FObjectFinder<USoundAttenuation> Attenuation(TEXT("/Game/Knight/Creatures/Shared/Audio/ATT_Monster_Voice"));
-	// The cinematic dust stays readable beside the floor; the combat breath-smoke material fades over 4 m.
-	static ConstructorHelpers::FObjectFinder<UNiagaraSystem> Dust(TEXT("/Game/Knight/Cinematics/Intros/NS_Intro_Janyeol_FootSand"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Rock(TEXT("/Game/Knight/Creatures/Heukgwan/Crystal/Chunks/SM_Heukgwan_CoverRock_B_Chunk03"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> FloorFinish(TEXT("/Game/UndergroundTunnel/Materials/MI_Prop_Cinderblock01a"));
 	static ConstructorHelpers::FClassFinder<UCameraShakeBase> Shake(TEXT("/Game/Knight/Creatures/Shared/Effects/CS_Monster_GroundImpact"));
 	WarningSound = Step.Object;
 	PlantSound = Slam.Object;
 	TunnelAttenuation = Attenuation.Object;
-	FootDust = Dust.Object;
 	RockFragment = Rock.Object;
 	Concrete = FloorFinish.Object;
 	ImpactShake = Shake.Class;
@@ -62,6 +59,15 @@ void FKnightTutorialFootfall::SpawnStep(AknightMonsterCharacterBase& Trainer, AP
 {
 	UWorld* World = Trainer.GetWorld();
 	if (!World) return;
+
+	// 먼지 나이아가라는 생성자(ConstructorHelpers)에서 읽지 않고 첫 발소리 때 읽는다.
+	// stateless 이미터를 쓰는 이 에셋은 패키지 게임 시작 단계(클래스 기본 객체 생성 중)에 로드되면
+	// UNiagaraStatelessEmitter::Serialize에서 튕긴다. DA_Intro_Janyeol이 참조하고 있어 쿠킹에는 들어간다.
+	// The cinematic dust stays readable beside the floor; the combat breath-smoke material fades over 4 m.
+	if (!FootDust)
+	{
+		FootDust = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Knight/Cinematics/Intros/NS_Intro_Janyeol_FootSand.NS_Intro_Janyeol_FootSand"));
+	}
 
 	FCollisionQueryParams Query(SCENE_QUERY_STAT(TutorialHoofContact), false, &Trainer);
 	Query.AddIgnoredActor(Player.GetPawn());
