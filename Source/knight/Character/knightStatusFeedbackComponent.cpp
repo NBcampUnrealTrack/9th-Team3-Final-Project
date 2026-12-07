@@ -146,7 +146,34 @@ float UknightStatusFeedbackComponent::EvaluateAmbientDarkness()
 		return 0.f;
 	}
 
-	RefreshWorldLightsCache();
+	// 월드 라이트 캐시가 비어 있거나 캐시된 라이트가 해제된 경우에만 액터 순회를 다시 수행한다.
+	bool bNeedLightsRefresh = !bWorldLightsCached || (CachedDirectionalLights.IsEmpty() && CachedSkyLights.IsEmpty());
+	if (!bNeedLightsRefresh)
+	{
+		for (const TWeakObjectPtr<UDirectionalLightComponent>& LightPtr : CachedDirectionalLights)
+		{
+			if (!LightPtr.IsValid())
+			{
+				bNeedLightsRefresh = true;
+				break;
+			}
+		}
+	}
+	if (!bNeedLightsRefresh)
+	{
+		for (const TWeakObjectPtr<USkyLightComponent>& SkyPtr : CachedSkyLights)
+		{
+			if (!SkyPtr.IsValid())
+			{
+				bNeedLightsRefresh = true;
+				break;
+			}
+		}
+	}
+	if (bNeedLightsRefresh)
+	{
+		RefreshWorldLightsCache();
+	}
 
 	const FVector ProbeStart = Owner->GetActorLocation() + FVector(0.f, 0.f, 100.f);
 	FCollisionQueryParams TraceParams(SCENE_QUERY_STAT(KnightAdaptiveRim), false, Owner);
@@ -302,6 +329,9 @@ void UknightStatusFeedbackComponent::EndPlay(const EEndPlayReason::Type EndPlayR
 {
 	ClearOverlay();
 	ClearStatusParticle();
+	CachedDirectionalLights.Reset();
+	CachedSkyLights.Reset();
+	bWorldLightsCached = false;
 	if (UAbilitySystemComponent* const ASC = AbilitySystem.Get())
 	{
 		for (const TPair<FGameplayTag, FDelegateHandle>& Pair : TagHandles)

@@ -5,6 +5,7 @@
 #include "Camera/knightCameraFadeHandler.h"
 #include "Camera/knightCameraMode.h"
 #include "Camera/knightCameraOcclusionHandler.h"
+#include "Camera/knightPlayerCameraManager.h"
 #include "Combat/knightTargetLockComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/Engine.h"
@@ -12,6 +13,7 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/TargetableInterface.h"
 #include "knight.h"
@@ -55,6 +57,72 @@ namespace
 	TAutoConsoleVariable<int32> CVarAttackCameraKick(TEXT("knight.Camera.AttackKick"), 1,
 		TEXT("1 = 공격 휘두르기 카메라 연출(준비 동작 조임, 휘두를 때 시야각 튐·앞으로 밀기), 0 = 끔."),
 		ECVF_Cheat);
+
+	// 공격 휘두르기 카메라 킥에 적용할 화면 흔들림 설정 배율을 조회한다(매니저가 없으면 기본 1).
+	float ResolveAttackKickShakeScale(const AActor* Owner)
+	{
+		const APawn* const Pawn = Cast<APawn>(Owner);
+		const APlayerController* const PC = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+		const AknightPlayerCameraManager* const CameraManager = PC ? Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager) : nullptr;
+		return CameraManager ? FMath::Clamp(CameraManager->GetShakeScale(), 0.f, 2.f) : 1.f;
+	}
+
+	// 매 프레임 TActorIterator 순회를 피하기 위해 월드별 카메라 볼륨 목록을 짧은 주기로 캐시한다.
+	struct FknightCameraVolumeCache
+	{
+		TWeakObjectPtr<UWorld> World;
+		double LastRefreshRealTime = -1.0;
+		TArray<TWeakObjectPtr<AknightCameraVolume>> Volumes;
+	};
+
+	const TArray<TWeakObjectPtr<AknightCameraVolume>>& GetCachedCameraVolumes(UWorld* World)
+	{
+		static TArray<FknightCameraVolumeCache> Caches;
+		static const TArray<TWeakObjectPtr<AknightCameraVolume>> EmptyVolumes;
+		if (!World)
+		{
+			return EmptyVolumes;
+		}
+
+		for (int32 Index = Caches.Num() - 1; Index >= 0; --Index)
+		{
+			if (!Caches[Index].World.IsValid())
+			{
+				Caches.RemoveAtSwap(Index);
+			}
+		}
+
+		FknightCameraVolumeCache* Found = nullptr;
+		for (FknightCameraVolumeCache& Entry : Caches)
+		{
+			if (Entry.World.Get() == World)
+			{
+				Found = &Entry;
+				break;
+			}
+		}
+		if (!Found)
+		{
+			Found = &Caches.AddDefaulted_GetRef();
+			Found->World = World;
+		}
+
+		const double Now = World->GetRealTimeSeconds();
+		constexpr double RefreshIntervalSeconds = 1.0;
+		if (Found->LastRefreshRealTime < 0.0 || Now < Found->LastRefreshRealTime || (Now - Found->LastRefreshRealTime) >= RefreshIntervalSeconds)
+		{
+			Found->Volumes.Reset();
+			for (TActorIterator<AknightCameraVolume> It(World); It; ++It)
+			{
+				if (IsValid(*It))
+				{
+					Found->Volumes.Add(*It);
+				}
+			}
+			Found->LastRefreshRealTime = Now;
+		}
+		return Found->Volumes;
+	}
 }
 
 void UknightCameraComponent::StartAttackWindup(float Strength)
@@ -340,10 +408,17 @@ void UknightCameraComponent::GetCameraView(float DeltaTime, FMinimalViewInfo& De
 	}
 
 	// 벽에 막혀 당겨진 만큼 시야각을 넓히고, 공격 휘두르기 연출(시야각 + 앞으로 밀기)을 더한다.
+	// 공격 킥은 최종 적용 시점에만 화면 흔들림 배율을 곱해 연속 공격 이월값(CarriedFOV/Push)이 중복 축소되지 않게 한다.
 	// 벽 근접과 몬스터 근접은 둘 다 '너무 가까워 좁아 보임'을 푸는 것이라 더하지 않고 큰 쪽만 쓴다(둘 다 켜지면 22도까지 벌어졌다).
 	float KickFOV = 0.f;
 	float KickPush = 0.f;
-	EvaluateAttackKick(KickFOV, KickPush);
+	const float AttackKickScale = ResolveAttackKickShakeScale(GetOwner());
+	if (AttackKickScale > KINDA_SMALL_NUMBER)
+	{
+		EvaluateAttackKick(KickFOV, KickPush);
+		KickFOV *= AttackKickScale;
+		KickPush *= AttackKickScale;
+	}
 	const float CloseUpFOV = FMath::Max(OcclusionHandler ? OcclusionHandler->GetCloseUpExtraFOV() : 0.f, CloseTargetExtraFOV * CloseTarget);
 	// 보스 몸 아래에서는 시야각을 조금 넓혀 배 아래에서도 몸 전체 윤곽이 들어오게 한다.
 	const float ViewFOV = FMath::Clamp(ModeView.FieldOfView + CloseUpFOV + KickFOV + UnderExtraFOV * UnderBoss + CurrentFraming.ExtraFOV
@@ -624,11 +699,13 @@ void UknightCameraComponent::UpdateCameraVolume(float DeltaTime)
 	if (Owner && World && CVarCameraVolume.GetValueOnGameThread() != 0)
 	{
 		const FVector OwnerLocation = Owner->GetActorLocation();
-		for (TActorIterator<AknightCameraVolume> It(World); It; ++It)
+		const TArray<TWeakObjectPtr<AknightCameraVolume>>& Volumes = GetCachedCameraVolumes(World);
+		for (const TWeakObjectPtr<AknightCameraVolume>& VolumePtr : Volumes)
 		{
-			if (It->ContainsPoint(OwnerLocation) && (!Best || It->GetPriority() > Best->GetPriority()))
+			AknightCameraVolume* const Volume = VolumePtr.Get();
+			if (IsValid(Volume) && Volume->ContainsPoint(OwnerLocation) && (!Best || Volume->GetPriority() > Best->GetPriority()))
 			{
-				Best = *It;
+				Best = Volume;
 			}
 		}
 	}
