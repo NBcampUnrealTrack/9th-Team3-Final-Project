@@ -6,6 +6,7 @@
 
 class ALandscape;
 class UMaterialInterface;
+class UFoliageType;
 
 /**
  * 레벨 편집 도구(에디터 전용). Python에서 부른다(unreal.knightLevelEditLibrary). 레벨 저장은 호출한 쪽.
@@ -27,4 +28,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Level")
 	static ALandscape* CreateLandscapeFromRaw16(UObject* WorldContextObject, const FString& RawFilePath, int32 ComponentCount, int32 SectionsPerComponent,
 		int32 QuadsPerSection, FVector Center, FVector Scale, UMaterialInterface* Material, const FString& Label);
+
+	/**
+	 * 폴리지 타입 에셋으로 현재 레벨의 폴리지에 인스턴스를 한꺼번에 넣는다(폴리지 모드로 칠한 것과 같아 나중에 폴리지 도구로 지우거나 덧칠할 수 있다).
+	 * Transforms는 월드 기준 위치·회전·크기. 넣은 개수를 돌려준다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Level")
+	static int32 AddFoliageInstances(UObject* WorldContextObject, UFoliageType* FoliageType, const TArray<FTransform>& Transforms);
+
+	/** 현재 레벨 폴리지에서 해당 타입의 인스턴스 수. 없으면 0. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Level")
+	static int32 GetFoliageInstanceCount(UObject* WorldContextObject, UFoliageType* FoliageType);
+
+	/** 현재 레벨 폴리지에서 해당 타입과 그 인스턴스를 모두 지운다. 지운 인스턴스 수를 돌려준다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Level")
+	static int32 RemoveFoliageType(UObject* WorldContextObject, UFoliageType* FoliageType);
 };
