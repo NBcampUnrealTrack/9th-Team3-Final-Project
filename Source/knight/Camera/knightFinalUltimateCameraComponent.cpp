@@ -918,6 +918,7 @@ namespace
 	{
 		uint64 Frame = MAX_uint64;
 		TArray<FVector> Tris;
+		FBox Bounds = FBox(ForceInit);
 	};
 	TMap<TWeakObjectPtr<const USkeletalMeshComponent>, FknightWingMembrane> GWingMembranes;
 
@@ -979,28 +980,39 @@ namespace
 		return Fans;
 	}
 
-	/** 날개 막 근사 삼각형(월드, 3개씩). 프레임마다 한 번만 만든다. */
-	const TArray<FVector>& GetWingMembrane(const USkeletalMeshComponent& Mesh)
+	/** 날개 막 근사 삼각형(월드, 3개씩)과 AABB. 프레임마다 한 번만 만들며 스택 인라인 할당자로 힙 할당을 피한다. */
+	const FknightWingMembrane& GetWingMembraneCache(const USkeletalMeshComponent& Mesh)
 	{
 		FknightWingMembrane& Cache = GWingMembranes.FindOrAdd(&Mesh);
 		if (Cache.Frame == GFrameCounter)
 		{
-			return Cache.Tris;
+			return Cache;
 		}
 		Cache.Frame = GFrameCounter;
 		Cache.Tris.Reset();
+		Cache.Bounds.Init();
 		const USkeletalMesh* const Asset = Mesh.GetSkeletalMeshAsset();
 		if (!Asset)
 		{
-			return Cache.Tris;
+			return Cache;
 		}
+		auto AddTri = [&Cache](const FVector& A, const FVector& B, const FVector& C)
+		{
+			Cache.Tris.Add(A);
+			Cache.Tris.Add(B);
+			Cache.Tris.Add(C);
+			Cache.Bounds += A;
+			Cache.Bounds += B;
+			Cache.Bounds += C;
+		};
 		for (const FknightWingFan& Fan : FindWingFans(*Asset))
 		{
 			const FVector Wrist = Mesh.GetBoneTransform(Fan.Wrist).GetLocation();
-			TArray<TArray<FVector>, TInlineAllocator<6>> Rays;
+			using FInlinePoints = TArray<FVector, TInlineAllocator<8>>;
+			TArray<FInlinePoints, TInlineAllocator<6>> Rays;
 			for (const TArray<int32>& Chain : Fan.Chains)
 			{
-				TArray<FVector> Points;
+				FInlinePoints Points;
 				Points.Add(Wrist);
 				float Length = 0.f;
 				for (const int32 Bone : Chain)
@@ -1016,21 +1028,21 @@ namespace
 			}
 			for (int32 R = 0; R + 1 < Rays.Num(); ++R)
 			{
-				const TArray<FVector>& A = Rays[R];
-				const TArray<FVector>& B = Rays[R + 1];
+				const FInlinePoints& A = Rays[R];
+				const FInlinePoints& B = Rays[R + 1];
 				const int32 Common = FMath::Min(A.Num(), B.Num());
 				for (int32 J = 0; J + 1 < Common; ++J)
 				{
-					Cache.Tris.Append({ A[J], A[J + 1], B[J] });
-					Cache.Tris.Append({ A[J + 1], B[J + 1], B[J] });
+					AddTri(A[J], A[J + 1], B[J]);
+					AddTri(A[J + 1], B[J + 1], B[J]);
 				}
 				for (int32 J = Common - 1; J + 1 < A.Num(); ++J)
 				{
-					Cache.Tris.Append({ A[J], A[J + 1], B.Last() });
+					AddTri(A[J], A[J + 1], B.Last());
 				}
 				for (int32 J = Common - 1; J + 1 < B.Num(); ++J)
 				{
-					Cache.Tris.Append({ B[J], B[J + 1], A.Last() });
+					AddTri(B[J], B[J + 1], A.Last());
 				}
 			}
 			if (Rays.Num() > 0 && Fan.Root != Fan.Wrist && Fan.Body != INDEX_NONE)
@@ -1038,16 +1050,16 @@ namespace
 				// 몸 쪽 막: 양 끝 살대 중 끝이 몸통에 더 가까운 쪽(안쪽 살대)과 날개 뿌리·몸통 사이.
 				const FVector Root = Mesh.GetBoneTransform(Fan.Root).GetLocation();
 				const FVector Body = Mesh.GetBoneTransform(Fan.Body).GetLocation();
-				const TArray<FVector>& Inner = FVector::DistSquared(Rays[0].Last(), Body) < FVector::DistSquared(Rays.Last().Last(), Body)
+				const FInlinePoints& Inner = FVector::DistSquared(Rays[0].Last(), Body) < FVector::DistSquared(Rays.Last().Last(), Body)
 					? Rays[0] : Rays.Last();
 				for (int32 J = 0; J + 1 < Inner.Num(); ++J)
 				{
-					Cache.Tris.Append({ Inner[J], Inner[J + 1], Root });
+					AddTri(Inner[J], Inner[J + 1], Root);
 				}
-				Cache.Tris.Append({ Root, Inner.Last(), Body });
+				AddTri(Root, Inner.Last(), Body);
 			}
 		}
-		return Cache.Tris;
+		return Cache;
 	}
 
 	/** Eye에서 Target(나이트 몸)으로 가는 시선이 날개 막 근사를 지나는지(나이트 바로 앞 WingMembraneKnightSkip은 뺀다). */
@@ -1057,14 +1069,20 @@ namespace
 		{
 			return false;
 		}
-		const TArray<FVector>& Tris = GetWingMembrane(*BossMesh);
+		const FknightWingMembrane& Cache = GetWingMembraneCache(*BossMesh);
+		const TArray<FVector>& Tris = Cache.Tris;
 		const FVector ToTarget = Target - Eye;
 		const float Length = ToTarget.Size();
-		if (Tris.IsEmpty() || Length <= WingMembraneKnightSkip + 1.f)
+		if (Tris.IsEmpty() || !Cache.Bounds.IsValid || Length <= WingMembraneKnightSkip + 1.f)
 		{
 			return false;
 		}
 		const FVector End = Eye + ToTarget / Length * (Length - WingMembraneKnightSkip);
+		// AABB 빠른 거절로 날개 막과 무관한 시선의 삼각형 루프를 생략한다.
+		if (!FMath::LineBoxIntersection(Cache.Bounds, Eye, End, End - Eye))
+		{
+			return false;
+		}
 		FVector HitPoint = FVector::ZeroVector;
 		FVector HitNormal = FVector::ZeroVector;
 		for (int32 Index = 0; Index + 2 < Tris.Num(); Index += 3)
@@ -1412,14 +1430,16 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 	if (UCineCameraComponent* const CineComp = ShotCamera->GetCineCameraComponent())
 	{
 		const bool bCloseHeroCut = CutStyle.bActive && !IsWideEndingCut(Label);
-		const float TargetAperture = bCloseHeroCut ? 4.0f : 5.4f;
+		const float TargetAperture = bCloseHeroCut ? 4.5f : 5.6f;
 		knightCinematicCamera::ConfigureCineCamera(ShotCamera, Shot.FieldOfView, TargetAperture, false);
+		CineComp->LensSettings.DiaphragmBladeCount = 5;
 		CineComp->PostProcessSettings.bOverride_DepthOfFieldFstop = true;
 		CineComp->PostProcessSettings.DepthOfFieldFstop = CineComp->CurrentAperture;
+		// Circle DOF 위에 중복으로 도는 두 번째 풀스크린 DepthBlur 패스를 꺼서 포스트프로세싱 GPU 비용을 절감한다.
 		CineComp->PostProcessSettings.bOverride_DepthOfFieldDepthBlurAmount = true;
-		CineComp->PostProcessSettings.DepthOfFieldDepthBlurAmount = 0.16f;
+		CineComp->PostProcessSettings.DepthOfFieldDepthBlurAmount = 0.f;
 		CineComp->PostProcessSettings.bOverride_DepthOfFieldDepthBlurRadius = true;
-		CineComp->PostProcessSettings.DepthOfFieldDepthBlurRadius = bCloseHeroCut ? 0.90f : 1.15f;
+		CineComp->PostProcessSettings.DepthOfFieldDepthBlurRadius = 0.f;
 		const UknightGameUserSettings* const Graphics = UknightGameUserSettings::Get();
 		const bool bAllowMotionBlur = !Graphics || Graphics->IsMotionBlurEnabled();
 		CineComp->PostProcessSettings.bOverride_MotionBlurAmount = true;
@@ -1512,14 +1532,17 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 			float BestOffset = 0.f;
 			FVector BestDir = BaseShotDirection;
 			const float Samples[] = { 0.f, 0.5f, 0.85f };
+			constexpr int32 NumSamples = UE_ARRAY_COUNT(Samples);
 			int32 BaseNearMisses = 0;
 
 			for (const float Offset : CandidateOffsets)
 			{
 				const FVector CandDir = FRotator(0.f, Offset, 0.f).RotateVector(BaseShotDirection);
 				float Score = -FMath::Abs(FRotator::NormalizeAxis(Offset)) / 720.f;
-				for (const float Eased : Samples)
+				bool bPruned = false;
+				for (int32 SampleIdx = 0; SampleIdx < NumSamples; ++SampleIdx)
 				{
+					const float Eased = Samples[SampleIdx];
 					const FVector SampleDir = !FMath::IsNearlyZero(CutStyle.OrbitDegrees)
 						? FRotator(0.f, CutStyle.OrbitDegrees * Eased, 0.f).RotateVector(CandDir)
 						: CandDir;
@@ -1564,16 +1587,14 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 							Score -= CameraBodyPenalty * (1.f - EyeToBody / CameraBodyClearance);
 						}
 						FHitResult BodyHit;
-						const bool bBlockedTorso = BossMesh->SweepComponent(BodyHit, ClearEye, PlayerTorso, FQuat::Identity,
-							FCollisionShape::MakeSphere(BodySweepRadius), false);
-						const bool bBlockedChest = BossMesh->SweepComponent(BodyHit, ClearEye, PlayerEye, FQuat::Identity,
-							FCollisionShape::MakeSphere(BodySweepRadius), false);
-						FHitResult HeadHit;
-						const bool bBlockedHead = BossMesh->SweepComponent(HeadHit, ClearEye, PlayerHead, FQuat::Identity,
-							FCollisionShape::MakeSphere(20.f), false);
-						const bool bBlockedMembrane = IsWingMembraneBetween(BossMesh, ClearEye, PlayerTorso)
+						// 단락 평가로 앞선 스윕에서 이미 가림이 확정되면 나머지 물리 스윕을 생략한다.
+						const bool bBlocked =
+							BossMesh->SweepComponent(BodyHit, ClearEye, PlayerTorso, FQuat::Identity, FCollisionShape::MakeSphere(BodySweepRadius), false)
+							|| BossMesh->SweepComponent(BodyHit, ClearEye, PlayerEye, FQuat::Identity, FCollisionShape::MakeSphere(BodySweepRadius), false)
+							|| BossMesh->SweepComponent(BodyHit, ClearEye, PlayerHead, FQuat::Identity, FCollisionShape::MakeSphere(20.f), false)
+							|| IsWingMembraneBetween(BossMesh, ClearEye, PlayerTorso)
 							|| IsWingMembraneBetween(BossMesh, ClearEye, PlayerEye);
-						if (bBlockedTorso || bBlockedChest || bBlockedHead || bBlockedMembrane)
+						if (bBlocked)
 						{
 							Score -= 1.45f;
 						}
@@ -1599,12 +1620,25 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 							Score -= 0.30f;
 						}
 					}
+
+					// 남은 샘플이 모두 만점(+1.0)이어도 현재 BestScore를 넘을 수 없으면 조기 중단한다.
+					const float MaxPossible = Score + static_cast<float>(NumSamples - 1 - SampleIdx);
+					if (MaxPossible <= BestScore)
+					{
+						bPruned = true;
+						break;
+					}
 				}
-				if (Score > BestScore)
+				if (!bPruned && Score > BestScore)
 				{
 					BestScore = Score;
 					BestOffset = Offset;
 					BestDir = CandDir;
+				}
+				// 기본 연출 각도(Offset == 0)가 벽·가림·근접 페널티 없이 완전히 트였으면 나머지 12개 후보 탐색을 생략한다.
+				if (FMath::IsNearlyZero(Offset) && BestScore >= static_cast<float>(NumSamples) - 0.05f)
+				{
+					break;
 				}
 			}
 			ShotDirection = BestDir;
@@ -1770,11 +1804,16 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 			const bool bUpperBody = GHeroUpperBodyViews.Contains(this);
 
 			// 지금 자리(목표 위치와 보간 중인 실제 카메라 위치)에서 막혔는지, 그리고 막히지 않는 가장 낮은 높이(없으면 -1)를 구한다.
-			// 쓰러지는 날개처럼 빠르게 지나가는 가림은 보간 중인 실제 위치에서 먼저 드러나므로 둘 다 본다.
-			const bool bBlockedNow = IsBossBlockingHeroView(BossMesh, Desired + FVector::UpVector * HeroState.Lift, PlayerFeet, OcclusionViewRadius, bUpperBody)
+			// Lift가 0이면 Desired 검사를 한 번만 수행해 매 프레임 중복 물리 스윕을 피한다.
+			const bool bZeroLift = FMath::IsNearlyZero(HeroState.Lift);
+			const bool bBlockedDesiredBase = IsBossBlockingHeroView(BossMesh, Desired, PlayerFeet, OcclusionViewRadius, bUpperBody);
+			const bool bBlockedDesiredLifted = bZeroLift
+				? bBlockedDesiredBase
+				: IsBossBlockingHeroView(BossMesh, Desired + FVector::UpVector * HeroState.Lift, PlayerFeet, OcclusionViewRadius, bUpperBody);
+			const bool bBlockedNow = bBlockedDesiredLifted
 				|| (!bSnap && IsBossBlockingHeroView(BossMesh, ShotLocation, PlayerFeet, OcclusionViewRadius, bUpperBody));
 			float LowestClearLift = -1.f;
-			if (!IsBossBlockingHeroView(BossMesh, Desired, PlayerFeet, OcclusionViewRadius, bUpperBody))
+			if (!bBlockedDesiredBase)
 			{
 				LowestClearLift = 0.f;
 			}

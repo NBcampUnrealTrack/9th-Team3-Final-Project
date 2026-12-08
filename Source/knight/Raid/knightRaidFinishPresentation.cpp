@@ -6,6 +6,10 @@
 #include "CineCameraComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/AssetManager.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "Environment/knightWaterRippleSubsystem.h"
 #include "GameFramework/PlayerController.h"
@@ -15,10 +19,13 @@
 #include "NiagaraFunctionLibrary.h"
 #include "Raid/knightRaidGameState.h"
 #include "Raid/knightRaidIntroDefinition.h"
+#include "Rendering/DrawElements.h"
 #include "Settings/knightGameUserSettings.h"
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
+#include "Styling/CoreStyle.h"
 #include "TimerManager.h"
+#include "Widgets/SLeafWidget.h"
 #include "knight.h"
 
 namespace knightRaidFinish
@@ -30,14 +37,140 @@ namespace knightRaidFinish
 	constexpr float ImpactTimeout = 3.f;
 
 	/**
+	 * 레터박스 바를 넣는 플레이어 화면 ZOrder. HUD 레이아웃(UknightUISubsystem, 1000)보다 아래라서
+	 * 연출 중에도 보이는 목표 패널·대화창 글자가 바에 잘리지 않고 바 위에 그려진다.
+	 */
+	constexpr int32 LetterboxZOrder = 900;
+
+	/**
+	 * 카메라 ConstrainedAspectRatio를 매 프레임 리사이즈하면 TSR/Lumen/HZB/VSM 렌더타겟이
+	 * 매 프레임 재할당·히스토리 무효화되어 프레임이 급락한다.
+	 * 대신 뷰포트 해상도는 고정한 채 경량 Slate Leaf 위젯으로 상하 레터박스 바만 그린다.
+	 * 바는 플레이어 화면 레이어(LetterboxZOrder)에 넣는다. 뷰포트 오버레이에 넣으면 HUD 위를 덮어 글자를 반쯤 가린다.
+	 */
+	class SFinishLetterboxOverlay final : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SFinishLetterboxOverlay) {}
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments& InArgs)
+		{
+			SetVisibility(EVisibility::HitTestInvisible);
+		}
+
+		void SetBarFraction(float InFraction)
+		{
+			BarFraction = FMath::Clamp(InFraction, 0.f, 0.45f);
+		}
+
+		virtual FVector2D ComputeDesiredSize(float) const override
+		{
+			return FVector2D::ZeroVector;
+		}
+
+		virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
+			FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override
+		{
+			if (BarFraction <= KINDA_SMALL_NUMBER)
+			{
+				return LayerId;
+			}
+			const FVector2D Size = AllottedGeometry.GetLocalSize();
+			const float BarHeight = FMath::RoundToFloat(Size.Y * BarFraction);
+			if (BarHeight < 1.f || Size.X < 1.f)
+			{
+				return LayerId;
+			}
+			const FSlateBrush* const SolidBrush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
+			const FLinearColor Black(0.f, 0.f, 0.f, 1.f);
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
+				AllottedGeometry.ToPaintGeometry(FVector2f(Size.X, BarHeight), FSlateLayoutTransform(FVector2f::ZeroVector)),
+				SolidBrush, ESlateDrawEffect::None, Black);
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
+				AllottedGeometry.ToPaintGeometry(FVector2f(Size.X, BarHeight), FSlateLayoutTransform(FVector2f(0.f, Size.Y - BarHeight))),
+				SolidBrush, ESlateDrawEffect::None, Black);
+			return LayerId;
+		}
+
+	private:
+		float BarFraction = 0.f;
+	};
+
+	struct FFinishPresentationRuntime
+	{
+		TSharedPtr<FStreamableHandle> PreloadHandle;
+		TSharedPtr<SFinishLetterboxOverlay> LetterboxWidget;
+		TWeakObjectPtr<UGameViewportClient> LetterboxViewport;
+		TWeakObjectPtr<ULocalPlayer> LetterboxPlayer;
+		bool bUseBoneBoundsFallback = false;
+		uint64 CachedBodyCenterFrame = MAX_uint64;
+		FVector CachedBodyCenter = FVector::ZeroVector;
+	};
+
+	TMap<TWeakObjectPtr<const UknightRaidFinishPresentation>, FFinishPresentationRuntime> GPresentationRuntimes;
+
+	void DetachLetterbox(FFinishPresentationRuntime& Runtime)
+	{
+		ULocalPlayer* const Player = Runtime.LetterboxPlayer.Get();
+		if (Runtime.LetterboxWidget.IsValid() && Runtime.LetterboxViewport.IsValid() && Player)
+		{
+			Runtime.LetterboxViewport->RemoveViewportWidgetForPlayer(Player, Runtime.LetterboxWidget.ToSharedRef());
+		}
+		Runtime.LetterboxWidget.Reset();
+		Runtime.LetterboxViewport.Reset();
+		Runtime.LetterboxPlayer.Reset();
+	}
+
+	void CleanupStaleRuntimes()
+	{
+		for (auto It = GPresentationRuntimes.CreateIterator(); It; ++It)
+		{
+			if (!It.Key().IsValid())
+			{
+				DetachLetterbox(It.Value());
+				if (It.Value().PreloadHandle.IsValid())
+				{
+					It.Value().PreloadHandle->ReleaseHandle();
+				}
+				It.RemoveCurrent();
+			}
+		}
+	}
+
+	void UpdateLetterboxOverlay(const UknightRaidFinishPresentation* Owner, float CurrentAspect, float GameplayAspect)
+	{
+		if (FFinishPresentationRuntime* const Runtime = GPresentationRuntimes.Find(Owner);
+			Runtime && Runtime->LetterboxWidget.IsValid())
+		{
+			const float Fraction = (CurrentAspect > GameplayAspect + 0.001f && CurrentAspect > 0.01f)
+				? 0.5f * (1.f - (GameplayAspect / CurrentAspect))
+				: 0.f;
+			Runtime->LetterboxWidget->SetBarFraction(Fraction);
+		}
+	}
+
+	void RemoveLetterboxOverlay(const UknightRaidFinishPresentation* Owner)
+	{
+		if (FFinishPresentationRuntime* const Runtime = GPresentationRuntimes.Find(Owner))
+		{
+			DetachLetterbox(*Runtime);
+		}
+	}
+
+	/**
 	 * 카메라가 비출 몸의 범위. 보통은 메시 Bounds를 쓰고, Bounds가 뼈로 잰 범위보다 훨씬 크면(피직스 에셋 바디 때문에
 	 * 흑관은 반경 175m, 뼈는 10m 안) 뼈 범위를 쓴다. 정상인 몬스터(잔열·잔향)의 카메라 거리는 그대로 둔다.
 	 */
-	FBoxSphereBounds GetBoneBounds(const USkeletalMeshComponent& Mesh)
+	FBoxSphereBounds GetBoneBounds(const USkeletalMeshComponent& Mesh, bool* bOutUsedBoneBounds = nullptr)
 	{
 		const TArray<FTransform>& Transforms = Mesh.GetComponentSpaceTransforms();
 		if (Transforms.IsEmpty())
 		{
+			if (bOutUsedBoneBounds)
+			{
+				*bOutUsedBoneBounds = false;
+			}
 			return Mesh.Bounds;
 		}
 		const FTransform& ToWorld = Mesh.GetComponentTransform();
@@ -48,7 +181,12 @@ namespace knightRaidFinish
 		}
 		const FBoxSphereBounds BoneBounds(Box);
 		// 뼈는 몸 표면 안쪽에 있어 Bounds가 조금 큰 것은 정상이다. 두 배 넘게 크면 몸이 아닌 것까지 잡힌 것으로 본다.
-		return Mesh.Bounds.SphereRadius <= BoneBounds.SphereRadius * 2.f ? Mesh.Bounds : BoneBounds;
+		const bool bOversized = Mesh.Bounds.SphereRadius > BoneBounds.SphereRadius * 2.f;
+		if (bOutUsedBoneBounds)
+		{
+			*bOutUsedBoneBounds = bOversized;
+		}
+		return bOversized ? BoneBounds : Mesh.Bounds;
 	}
 }
 
@@ -73,7 +211,23 @@ bool UknightRaidFinishPresentation::Start(AknightMonsterCharacterBase& InMonster
 	GameplayAspect = Height > 0 && Width > 0 ? static_cast<float>(Width) / Height : 16.f / 9.f;
 
 	const USkeletalMeshComponent* const Mesh = InMonster.GetMesh();
-	const FBoxSphereBounds Bounds = Mesh ? knightRaidFinish::GetBoneBounds(*Mesh) : FBoxSphereBounds(InMonster.GetActorLocation(), FVector(300.f), 300.f);
+	bool bUsedBoneBounds = false;
+	const FBoxSphereBounds Bounds = Mesh ? knightRaidFinish::GetBoneBounds(*Mesh, &bUsedBoneBounds) : FBoxSphereBounds(InMonster.GetActorLocation(), FVector(300.f), 300.f);
+	knightRaidFinish::CleanupStaleRuntimes();
+	knightRaidFinish::FFinishPresentationRuntime& Runtime = knightRaidFinish::GPresentationRuntimes.FindOrAdd(this);
+	Runtime.bUseBoneBoundsFallback = bUsedBoneBounds;
+	Runtime.CachedBodyCenterFrame = MAX_uint64;
+	// 착지 순간 LoadSynchronous 히치를 없애기 위해 슬로모션(4.5~6초) 동안 이펙트·사운드 에셋을 비동기 프리로드한다.
+	TArray<FSoftObjectPath> PreloadPaths;
+	if (!Settings.ImpactEffect.IsNull()) PreloadPaths.Add(Settings.ImpactEffect.ToSoftObjectPath());
+	if (!Settings.ImpactSound.IsNull()) PreloadPaths.Add(Settings.ImpactSound.ToSoftObjectPath());
+	if (!Settings.WaterSplash.IsNull()) PreloadPaths.Add(Settings.WaterSplash.ToSoftObjectPath());
+	if (!Settings.WaterSplashFall.IsNull()) PreloadPaths.Add(Settings.WaterSplashFall.ToSoftObjectPath());
+	PreloadPaths.Add(FSoftObjectPath(knightRaidFinish::SFXClassPath));
+	if (!PreloadPaths.IsEmpty())
+	{
+		Runtime.PreloadHandle = UAssetManager::GetStreamableManager().RequestAsyncLoad(PreloadPaths);
+	}
 	BodyRadius = FMath::Clamp(static_cast<float>(FMath::Max3(Bounds.BoxExtent.X, Bounds.BoxExtent.Y, Bounds.BoxExtent.Z)), 300.f, 4000.f);
 	BodyHalfHeight = FMath::Max(static_cast<float>(Bounds.BoxExtent.Z), 100.f);
 	MonsterYaw = InMonster.GetActorRotation().Yaw;
@@ -206,10 +360,10 @@ bool UknightRaidFinishPresentation::Tick(float /*TickerDelta*/)
 	case EknightRaidFinishStage::Return:
 	{
 		const float Alpha = FMath::SmoothStep(0.f, 1.f, FMath::Min(StageTime / Settings.ReturnTime, 1.f));
-		if (Camera && Settings.LetterboxAspectRatio > 0.f)
+		if (Settings.LetterboxAspectRatio > 0.f)
 		{
-			UCineCameraComponent* Lens = Camera->GetCineCameraComponent();
-			Lens->Filmback.SensorHeight = Lens->Filmback.SensorWidth / FMath::Lerp(Settings.LetterboxAspectRatio, GameplayAspect, Alpha);
+			const float CurrentAspect = FMath::Lerp(Settings.LetterboxAspectRatio, GameplayAspect, Alpha);
+			knightRaidFinish::UpdateLetterboxOverlay(this, CurrentAspect, GameplayAspect);
 		}
 		UGameplayStatics::SetGlobalTimeDilation(World, FMath::Lerp(SlowDilation, 1.f, Alpha));
 		if (Alpha >= 1.f && ((SinceDeath >= ExpectedImpactTime && HasLanded()) || SinceDeath >= ExpectedImpactTime + knightRaidFinish::ImpactTimeout))
@@ -259,8 +413,24 @@ void UknightRaidFinishPresentation::BeginSlow()
 	{
 		const float InitialFOV = Settings.Shots.IsEmpty() ? 55.f : Settings.Shots[0].FieldOfView;
 		const bool bUseLetterbox = Settings.LetterboxAspectRatio > 0.f;
-		knightCinematicCamera::ConfigureCineCamera(Camera, InitialFOV, 5.6f, bUseLetterbox);
+		// 뷰포트 리사이즈(TSR/Lumen/VSM 재할당)를 피하기 위해 bConstrainAspectRatio는 끄고 Slate 레터박스 오버레이로 그린다.
+		knightCinematicCamera::ConfigureCineCamera(Camera, InitialFOV, 6.3f, false);
 		UCineCameraComponent* const View = Camera->GetCineCameraComponent();
+		View->LensSettings.DiaphragmBladeCount = 5;
+		if (bUseLetterbox)
+		{
+			UGameViewportClient* const Viewport = World->GetGameViewport();
+			ULocalPlayer* const LocalPlayer = PC->GetLocalPlayer();
+			if (Viewport && LocalPlayer)
+			{
+				knightRaidFinish::FFinishPresentationRuntime& Runtime = knightRaidFinish::GPresentationRuntimes.FindOrAdd(this);
+				knightRaidFinish::RemoveLetterboxOverlay(this);
+				Runtime.LetterboxWidget = SNew(knightRaidFinish::SFinishLetterboxOverlay);
+				Runtime.LetterboxViewport = Viewport;
+				Runtime.LetterboxPlayer = LocalPlayer;
+				Viewport->AddViewportWidgetForPlayer(LocalPlayer, Runtime.LetterboxWidget.ToSharedRef(), knightRaidFinish::LetterboxZOrder);
+			}
+		}
 		const float SavedShutter = View->PostProcessSettings.CameraShutterSpeed;
 		const bool bSavedShutter = View->PostProcessSettings.bOverride_CameraShutterSpeed;
 		View->PostProcessSettings = Settings.SlowPostProcess;
@@ -327,7 +497,8 @@ void UknightRaidFinishPresentation::UpdateShot()
 
 	UWorld* const World = Target->GetWorld();
 	const APawn* const Player = PlayerController.IsValid() ? PlayerController->GetPawn() : nullptr;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightFinishCamera), bFindClearAngles, Target);
+	// 단순 콜리전 사용으로 컷 전환 시 복잡 삼각형 메시 스윕 부하를 제거한다.
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightFinishCamera), false, Target);
 	Params.AddIgnoredActor(Player);
 	const TArray<const AActor*> IgnoredForFloor = { Target, Player, Camera.Get() };
 	auto ClearEye = [&](float Offset, float ShotAlpha)
@@ -337,9 +508,12 @@ void UknightRaidFinishPresentation::UpdateShot()
 		const FVector RawEye = (HeadBone.IsNone() ? Focus : Orbit) + Direction * Distance;
 		const FVector SafeEye = knightCinematicCamera::ClampToSafeSpace(World, Focus, RawEye, IgnoredForFloor, 75.f, 45.f, &CameraSafeBounds);
 		FHitResult Hit;
-		FVector Resolved = World && World->SweepSingleByChannel(Hit, Focus, SafeEye, FQuat::Identity, ECC_Camera,
-			FCollisionShape::MakeSphere(20.f), Params) ? Hit.Location : SafeEye;
-		return knightCinematicCamera::ClampToSafeSpace(World, Focus, Resolved, IgnoredForFloor, 75.f, 45.f, &CameraSafeBounds);
+		if (World && World->SweepSingleByChannel(Hit, Focus, SafeEye, FQuat::Identity, ECC_Camera,
+			FCollisionShape::MakeSphere(20.f), Params))
+		{
+			return knightCinematicCamera::ClampToSafeSpace(World, Focus, Hit.Location, IgnoredForFloor, 75.f, 45.f, &CameraSafeBounds);
+		}
+		return SafeEye;
 	};
 	if (bFindClearAngles && bNewShot)
 	{
@@ -390,7 +564,10 @@ void UknightRaidFinishPresentation::UpdateShot()
 	const float Entry = FMath::SmoothStep(0.f, FMath::Min(.35f, ShotLength), SlowTime);
 	const float Aspect = Settings.LetterboxAspectRatio > 0.f
 		? FMath::Lerp(GameplayAspect, Settings.LetterboxAspectRatio, Entry) : GameplayAspect;
-	CineView->Filmback.SensorHeight = CineView->Filmback.SensorWidth / Aspect;
+	if (Settings.LetterboxAspectRatio > 0.f)
+	{
+		knightRaidFinish::UpdateLetterboxOverlay(this, Aspect, GameplayAspect);
+	}
 	FVector Aim = Focus;
 	float ShotFOV = Shot.FieldOfView;
 	if (Index > 0)
@@ -414,7 +591,8 @@ void UknightRaidFinishPresentation::UpdateShot()
 	knightCinematicCamera::SetCinematicFOV(CineView, FMath::Lerp(GameplayFOV, ShotFOV, Entry));
 	CineView->FocusSettings.FocusMethod = Index == 0 ? ECameraFocusMethod::Manual : ECameraFocusMethod::Disable;
 	if (Index == 0) knightCinematicCamera::UpdateManualFocus(CineView, Location, Focus);
-	if (bNewShot)
+	// Shot 0 진입은 BeginSlow의 SetViewTargetWithBlend(Camera, 0.f)가 이미 컷 전환을 처리하므로 중복 플러시를 피한다.
+	if (bNewShot && Index > 0)
 	{
 		Camera->GetCameraComponent()->NotifyCameraCut();
 		if (PlayerController.IsValid() && PlayerController->PlayerCameraManager)
@@ -438,14 +616,28 @@ void UknightRaidFinishPresentation::BeginReturn()
 	Facing.Pitch = FMath::Clamp(Facing.Pitch, -20.f, 10.f);
 	Facing.Roll = 0.f;
 	PC->SetControlRotation(Facing);
-	// 블렌드는 게임 시간으로 흐른다. 복귀 동안 배율의 평균만큼 짧게 준다.
-	const float BlendGameTime = Settings.ReturnTime * (SlowDilation + 1.f) * 0.5f;
-	PC->SetViewTargetWithBlend(Pawn, BlendGameTime, VTBlend_EaseInOut, 2.f);
+	// 와이드 샷(20~35m)에서 플레이어까지 고속 블렌드(50m/s+)하면 VSM 그림자 페이지·가시성 컬링·Lumen 캐시가
+	// 매 프레임 무효화되어 프레임이 급락한다. 근거리(6m 이하)만 블렌드하고 원거리는 컷 전환으로 깔끔히 복귀한다.
+	const bool bShortBlend = Camera && FVector::DistSquared(Camera->GetActorLocation(), Pawn->GetPawnViewLocation()) <= FMath::Square(600.f);
+	if (bShortBlend)
+	{
+		const float BlendGameTime = Settings.ReturnTime * (SlowDilation + 1.f) * 0.5f;
+		PC->SetViewTargetWithBlend(Pawn, BlendGameTime, VTBlend_EaseInOut, 2.f);
+	}
+	else
+	{
+		PC->SetViewTarget(Pawn);
+		if (PC->PlayerCameraManager)
+		{
+			PC->PlayerCameraManager->SetGameCameraCutThisFrame();
+		}
+	}
 }
 
 void UknightRaidFinishPresentation::BeginImpact()
 {
 	SetStage(EknightRaidFinishStage::Impact);
+	knightRaidFinish::RemoveLetterboxOverlay(this);
 	UWorld* const World = PlayerController.IsValid() ? PlayerController->GetWorld() : nullptr;
 	if (World)
 	{
@@ -461,12 +653,14 @@ void UknightRaidFinishPresentation::BeginImpact()
 		const FVector Feet = Target->GetActorLocation() - FVector(0.f, 0.f, Capsule ? Capsule->GetScaledCapsuleHalfHeight() : 0.f);
 		const FVector Ground(GetBodyCenter().X, GetBodyCenter().Y, Feet.Z);
 		SplashOnWater(Settings.ImpactWaterSplashScale);
-		if (UNiagaraSystem* const Effect = Settings.ImpactEffect.LoadSynchronous())
+		UNiagaraSystem* const Effect = Settings.ImpactEffect.Get() ? Settings.ImpactEffect.Get() : Settings.ImpactEffect.LoadSynchronous();
+		if (Effect)
 		{
 			UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Effect, Ground, FRotator::ZeroRotator, FVector(Settings.ImpactEffectScale), true, true,
 				ENCPoolMethod::AutoRelease);
 		}
-		if (USoundBase* const Sound = Settings.ImpactSound.LoadSynchronous())
+		USoundBase* const Sound = Settings.ImpactSound.Get() ? Settings.ImpactSound.Get() : Settings.ImpactSound.LoadSynchronous();
+		if (Sound)
 		{
 			UGameplayStatics::PlaySoundAtLocation(World, Sound, Ground);
 		}
@@ -482,7 +676,9 @@ void UknightRaidFinishPresentation::SplashOnWater(float Scale)
 {
 	const AknightMonsterCharacterBase* const Target = Monster.Get();
 	UWorld* const World = Target ? Target->GetWorld() : nullptr;
-	UNiagaraSystem* const Splash = Scale > 0.f ? Settings.WaterSplash.LoadSynchronous() : nullptr;
+	UNiagaraSystem* const Splash = Scale > 0.f
+		? (Settings.WaterSplash.Get() ? Settings.WaterSplash.Get() : Settings.WaterSplash.LoadSynchronous())
+		: nullptr;
 	// 떨어져 닿자마자 쿵이 오면 같은 물보라가 겹친다.
 	if (!World || !Splash || (LastWaterSplashTime >= 0.0 && World->GetRealTimeSeconds() - LastWaterSplashTime < 0.5))
 	{
@@ -499,7 +695,8 @@ void UknightRaidFinishPresentation::SplashOnWater(float Scale)
 	}
 	const FVector Location(Center.X, Center.Y, SurfaceZ);
 	UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Splash, Location, FRotator::ZeroRotator, FVector(Scale), true, true, ENCPoolMethod::AutoRelease);
-	if (UNiagaraSystem* const Fall = Settings.WaterSplashFall.LoadSynchronous())
+	UNiagaraSystem* const Fall = Settings.WaterSplashFall.Get() ? Settings.WaterSplashFall.Get() : Settings.WaterSplashFall.LoadSynchronous();
+	if (Fall)
 	{
 		// 솟구친 물이 쏟아지는 때. 슬로모션이면 같이 늦어지게 게임 시간 타이머로 건다.
 		FTimerHandle Handle;
@@ -520,7 +717,25 @@ FVector UknightRaidFinishPresentation::GetBodyCenter() const
 {
 	const AknightMonsterCharacterBase* const Target = Monster.Get();
 	const USkeletalMeshComponent* const Mesh = Target ? Target->GetMesh() : nullptr;
-	return Mesh ? FVector(knightRaidFinish::GetBoneBounds(*Mesh).Origin) : (Target ? Target->GetActorLocation() : Focus);
+	if (!Mesh)
+	{
+		return Target ? Target->GetActorLocation() : Focus;
+	}
+	knightRaidFinish::FFinishPresentationRuntime* const Runtime = knightRaidFinish::GPresentationRuntimes.Find(this);
+	if (Runtime)
+	{
+		if (Runtime->CachedBodyCenterFrame == GFrameCounter)
+		{
+			return Runtime->CachedBodyCenter;
+		}
+		const FVector Center = Runtime->bUseBoneBoundsFallback
+			? FVector(knightRaidFinish::GetBoneBounds(*Mesh).Origin)
+			: FVector(Mesh->Bounds.Origin);
+		Runtime->CachedBodyCenterFrame = GFrameCounter;
+		Runtime->CachedBodyCenter = Center;
+		return Center;
+	}
+	return FVector(knightRaidFinish::GetBoneBounds(*Mesh).Origin);
 }
 
 bool UknightRaidFinishPresentation::HasLanded() const
@@ -536,7 +751,11 @@ bool UknightRaidFinishPresentation::HasLanded() const
 
 void UknightRaidFinishPresentation::PushSlowSound()
 {
-	USoundClass* const SFX = LoadObject<USoundClass>(nullptr, knightRaidFinish::SFXClassPath);
+	USoundClass* SFX = FindObject<USoundClass>(nullptr, knightRaidFinish::SFXClassPath);
+	if (!SFX)
+	{
+		SFX = LoadObject<USoundClass>(nullptr, knightRaidFinish::SFXClassPath);
+	}
 	if (!SFX || bSoundPushed)
 	{
 		return;
@@ -577,6 +796,15 @@ void UknightRaidFinishPresentation::Stop()
 	{
 		FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 		TickHandle.Reset();
+	}
+	knightRaidFinish::RemoveLetterboxOverlay(this);
+	if (knightRaidFinish::FFinishPresentationRuntime* const Runtime = knightRaidFinish::GPresentationRuntimes.Find(this))
+	{
+		if (Runtime->PreloadHandle.IsValid())
+		{
+			Runtime->PreloadHandle->ReleaseHandle();
+		}
+		knightRaidFinish::GPresentationRuntimes.Remove(this);
 	}
 	APlayerController* const PC = PlayerController.Get();
 	if (UWorld* const World = PC ? PC->GetWorld() : nullptr)
