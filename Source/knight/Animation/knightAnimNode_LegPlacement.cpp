@@ -344,9 +344,19 @@ void FAnimNode_knightLegPlacement::SampleDownFitGround(const USkeletalMeshCompon
 	if (!Asset || !AnimInstance)
 	{
 		DownFitBodies.Reset();
+		DownFitPhysicsAsset.Reset();
 		return;
 	}
-	if (Asset != DownFitPhysicsAsset.Get() || DownFitBodies.IsEmpty())
+	// 서 있는 동안(지난 프레임 다운 커브 0)에는 재지 않는다. 누운 첫 프레임에는 보간 없이 바로 잰 값을 쓴다.
+	if (AnimInstance->GetCurveValue(Settings.CurveName) <= 0.f)
+	{
+		bDownFitGroundStale = true;
+		return;
+	}
+	const bool bSnapGround = bJumped || bDownFitGroundStale;
+	bDownFitGroundStale = false;
+	// 바디를 하나도 못 찾아도 같은 에셋이면 다시 찾지 않는다(설정 오류일 때 매 프레임 재구성·경고 반복 방지).
+	if (Asset != DownFitPhysicsAsset.Get())
 	{
 		DownFitBodies.Reset();
 		for (const FName Bone : Settings.GroundFitBones)
@@ -413,7 +423,7 @@ void FAnimNode_knightLegPlacement::SampleDownFitGround(const USkeletalMeshCompon
 			Target = FMath::Clamp(static_cast<float>(Hit.ImpactPoint.Z - BaseZ), -MaxStepDown, MaxStepUp);
 			break;
 		}
-		Body.GroundOffset = bJumped ? Target : FMath::FInterpTo(Body.GroundOffset, Target, DeltaTime, InterpSpeed);
+		Body.GroundOffset = bSnapGround ? Target : FMath::FInterpTo(Body.GroundOffset, Target, DeltaTime, InterpSpeed);
 	}
 }
 

@@ -295,11 +295,13 @@ private:
 	TArray<FDownFitBody> DownFitBodies;
 	TWeakObjectPtr<const class UPhysicsAsset> DownFitPhysicsAsset;
 	bool bDownFitActive = false;
+	/** 서 있어서 지면을 재지 않은 동안 true. 다시 누우면 첫 측정값을 보간 없이 쓴다. */
+	bool bDownFitGroundStale = true;
 	float DownFitMaxSink = 0.f;
 	float DownFitMaxRaise = 0.f;
 	float DownFitMaxTilt = 0.f;
 	float DownFitClearance = 0.f;
-	/** 다운 바닥 맞춤 바디를 피직스 에셋에서 다시 모으고, 각 바디 아래 지면을 잰다. */
+	/** 다운 커브가 켜져 있을 때만: 피직스 에셋이 바뀌었으면 바디를 다시 모으고, 각 바디 아래 지면을 잰다. */
 	void SampleDownFitGround(const class USkeletalMeshComponent& Mesh, const struct FknightMonsterDownRagdoll& Settings, float BaseZ, float DeltaTime, bool bJumped);
 	/**
 	 * 누워 있는 동안 몸통 바디 아래면이 지면에 닿도록 골반을 기울이고 내린다(FitAlpha = 다운 커브). 바디가 없으면 false.
