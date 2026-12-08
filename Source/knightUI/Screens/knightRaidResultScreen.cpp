@@ -85,12 +85,14 @@ void UknightRaidResultScreen::NativeOnActivated()
 
 	FknightRaidResult Result;
 	const UGameInstance* const GameInstance = GetGameInstance();
-	if (const auto* Flow = GameInstance ? GameInstance->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr; Flow && Flow->IsInTutorial())
+	const UWorld* const World = GetWorld();
+	if (const auto* Flow = GameInstance ? GameInstance->GetSubsystem<UKnightGameFlowSubsystem>() : nullptr;
+		(Flow && Flow->IsInTutorial()) || (World && World->GetAuthGameMode<AKnightTutorialGameMode>()))
 	{
-		// Settlement is saved during the death sequence. Keep the combat music playing until the report opens.
-		if (auto* Audio = GameInstance->GetSubsystem<UknightAudioSubsystem>())
+		// 토벌 완료 결과 창이 열려 있는 동안에도 배경음이 끊기지 않도록 절반 볼륨으로 낮춰 유지한다.
+		if (auto* Audio = GameInstance ? GameInstance->GetSubsystem<UknightAudioSubsystem>() : nullptr)
 		{
-			Audio->StopMusic(0.5f);
+			Audio->SetMusicVolume(0.5f, 0.5f);
 		}
 	}
 	const UknightRaidSubsystem* const RaidSubsystem = GameInstance ? GameInstance->GetSubsystem<UknightRaidSubsystem>() : nullptr;
