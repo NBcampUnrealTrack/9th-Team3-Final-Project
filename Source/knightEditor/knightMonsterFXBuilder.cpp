@@ -2049,6 +2049,57 @@ UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkBlinkSystem(const FString& Pac
 	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin, -Margin, -300.f), FVector(Margin, Margin, Radius * 2.f), Burst);
 }
 
+UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkBlinkVeilSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial,
+	UMaterialInterface* GlowMaterial, UMaterialInterface* EmberMaterial, float Radius, FLinearColor SmokeTint)
+{
+	using namespace knightMonsterFX;
+	if (!SmokeMaterial)
+	{
+		return nullptr;
+	}
+	const float Burst = 0.15f;
+
+	// 몸 둘레 구 껍질에서 한 번에 피어 천천히 부푸는 짙은 연기. 처음 절반은 거의 불투명해서 몸이 맺히는 동안을 가린다.
+	// 어두운 결전장 바위 앞에서도 읽히도록 처음엔 밝은 보랏빛 회색으로 피었다가 식으며 어두워진다.
+	FSpriteLayer Veil{ TEXT("Veil"), SmokeMaterial, 500.f, {1.0f, 1.4f}, {Radius * 0.35f, Radius * 0.35f}, {Radius * 0.55f, Radius * 0.55f}, {0.f, 0.f}, 0.f, 40.f, 1.6f, 120.f, 0.002f,
+		{ {0.f, 1.1f}, {0.4f, 0.7f}, {1.f, 0.35f} }, { {0.f, 0.f}, {0.06f, 1.f}, {0.45f, 0.85f}, {1.f, 0.f} }, { {0.f, 0.7f}, {0.25f, 1.f}, {1.f, 1.5f} },
+		ENiagaraSpriteAlignment::Unaligned, 1 };
+	Veil.RingRadius = FVector2f(Radius * 0.15f, Radius * 0.45f);
+	Veil.bShell = true;
+	Veil.PointSpeed = FVector2f(Radius * 0.15f, Radius * 0.4f);
+	Veil.Tint = SmokeTint;
+
+	// 연기 속에서 비치는 보랏빛(영혼이 몸으로 바뀌는 자리). 연기보다 먼저 꺼진다.
+	FSpriteLayer Glow{ TEXT("Glow"), GlowMaterial, 60.f, {0.35f, 0.5f}, {Radius * 0.25f, Radius * 0.25f}, {Radius * 0.4f, Radius * 0.4f}, {0.f, 0.f}, 0.f, 0.f, 0.f, 0.f, 0.f,
+		{ {0.f, 2.f}, {1.f, 0.7f} }, { {0.f, 0.f}, {0.05f, 0.85f}, {0.4f, 0.45f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 1.2f} },
+		ENiagaraSpriteAlignment::Unaligned, 2 };
+	Glow.RingRadius = FVector2f(1.f, Radius * 0.2f);
+	Glow.bShell = true;
+
+	// 장막 가장자리에서 바깥으로 말려 나가는 잔연기.
+	FSpriteLayer Wisps{ TEXT("Wisps"), SmokeMaterial, 200.f, {1.2f, 1.8f}, {Radius * 0.15f, Radius * 0.15f}, {Radius * 0.25f, Radius * 0.25f}, {0.f, 0.f}, 0.f, 60.f, 1.2f, 200.f, 0.003f,
+		{ {0.f, 0.8f}, {1.f, 0.3f} }, { {0.f, 0.f}, {0.1f, 0.6f}, {0.6f, 0.35f}, {1.f, 0.f} }, { {0.f, 0.6f}, {1.f, 1.8f} },
+		ENiagaraSpriteAlignment::Unaligned, 0 };
+	Wisps.RingRadius = FVector2f(Radius * 0.35f, Radius * 0.5f);
+	Wisps.bShell = true;
+	Wisps.PointSpeed = FVector2f(Radius * 0.8f, Radius * 1.4f);
+	Wisps.Tint = SmokeTint;
+
+	// 사방으로 튀었다 떠오르는 보랏빛 불티.
+	FSpriteLayer Embers{ TEXT("Embers"), EmberMaterial, 300.f, {0.8f, 1.4f}, {8.f, 24.f}, {14.f, 50.f}, {0.f, 0.f}, 0.f, 150.f, 1.4f, 150.f, 0.003f,
+		{ {0.f, 1.f}, {1.f, 0.6f} }, { {0.f, 0.f}, {0.05f, 1.f}, {0.7f, 0.9f}, {1.f, 0.f} }, { {0.f, 1.f}, {1.f, 0.6f} },
+		ENiagaraSpriteAlignment::VelocityAligned, 3 };
+	Embers.RingRadius = FVector2f(Radius * 0.1f, Radius * 0.4f);
+	Embers.bShell = true;
+	Embers.PointSpeed = FVector2f(600.f, 1400.f);
+
+	TArray<FSpriteLayer> Layers = { Wisps, Veil };
+	if (GlowMaterial) Layers.Add(Glow);
+	if (EmberMaterial) Layers.Add(Embers);
+	const float Margin = Radius * 3.f;
+	return BuildLayeredSystem(PackagePath, Layers, 0.f, 1.f, FVector(-Margin), FVector(Margin), Burst);
+}
+
 UNiagaraSystem* UknightMonsterFXBuilder::BuildDarkBlinkTrailSystem(const FString& PackagePath, UMaterialInterface* BodyMaterial,
 	UMaterialInterface* RimMaterial, UMaterialInterface* EmberMaterial, float SegmentLength)
 {

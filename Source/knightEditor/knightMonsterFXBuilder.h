@@ -272,7 +272,16 @@ public:
 		UMaterialInterface* SmokeMaterial, UMaterialInterface* EmberMaterial, float Radius = 1500.f, float GroundHazeTime = 0.f);
 
 	/**
-	 * 흑관 순간이동 궤적 한 토막: 진행 방향(로컬 X)으로 늘어진 가는 보랏빛 줄기, 옅은 검은 불 자락, 작은 불티.
+	 * 흑관 순간이동 도착 연기 장막: 몸 높이 둘레(반지름 Radius cm)에 짙은 검보라 연기가 한 번에 피어 잠깐 머문 뒤 걷히고(Veil),
+	 * 그 안에서 보랏빛이 비친다(Glow). 바깥으로 말려 나가는 잔연기(Wisps)와 불티(Embers)는 장식이다. 연기가 짙은 동안 몸이 맺히도록
+	 * 처음 0.6초가량은 거의 불투명하게 둔다. 도착점 가슴 높이에 스케일 1로 스폰하는 일회성이다.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|FX")
+	static UNiagaraSystem* BuildDarkBlinkVeilSystem(const FString& PackagePath, UMaterialInterface* SmokeMaterial, UMaterialInterface* GlowMaterial,
+		UMaterialInterface* EmberMaterial, float Radius = 900.f, FLinearColor SmokeTint = FLinearColor(0.45f, 0.3f, 0.62f));
+
+	/**
+	 * 흑관 순간이동 궤적 한 토막:진행 방향(로컬 X)으로 늘어진 가는 보랏빛 줄기, 옅은 검은 불 자락, 작은 불티.
 	 * 길이 SegmentLength(cm) 관 안에서 짧게 터지는 일회성이며, 출발점에서 도착점까지 토막마다 진행 방향으로 돌려 스폰한다.
 	 */
 	UFUNCTION(BlueprintCallable, Category="Knight|FX")
