@@ -971,6 +971,10 @@ void AKnightTutorialGameMode::HandlePlayerDeath(AController* PlayerController)
 	Entrance->Abort();
 	ResetHint();
 	if (Trainer) Trainer->SetAIEnabled(false);
+	if (auto* Audio = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightAudioSubsystem>() : nullptr)
+	{
+		Audio->SetMusicVolume(0.5f, 0.5f);
+	}
 	// 죽은 순간에서 멈추고 패배 창의 선택을 기다린다. 창을 열 HUD가 없으면(서버 단독 등) 예전처럼 바로 다시 시작한다.
 	bDefeatPending = true;
 	OnPlayerDefeated.Broadcast();
