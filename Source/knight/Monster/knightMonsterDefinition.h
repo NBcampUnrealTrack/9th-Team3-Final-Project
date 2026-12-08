@@ -357,6 +357,32 @@ struct KNIGHT_API FknightMonsterDownRagdoll
 	float DownPelvisSink = 0.f;
 
 	/**
+	 * 다운 바닥 맞춤: 누워 있는 동안(CurveName 커브 비례) 이 뼈들의 몸통 바디(피직스 에셋 도형)가 바닥에 닿도록 몸을 내리고 기울인다.
+	 * 다운 애니메이션은 평지 기준으로 만들어도 몸통이 바닥에서 떠 있거나(흑관 골반 관절 1.5~1.9m) 경사에서 한쪽이 묻힌다.
+	 * 바디 아래면 높이와 그 아래 지면을 매 프레임 재서 (1) 아래면이 이루는 기울기를 지면에 맞추고 (2) 가장 낮은 점이 지면에 닿게 내린다.
+	 * 다리는 몸과 같이 움직이되 바닥 아래로 들어가지 않게 IK로 받친다. 머리·꼬리·날개는 애니메이션(래그돌) 그대로 몸에 따라온다.
+	 * 비우면 쓰지 않는다. 고정 연출이라 물리 시뮬레이션 없이 매 프레임 같은 결과가 나온다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll|Ground Fit")
+	TArray<FName> GroundFitBones;
+
+	/** 바닥 맞춤으로 몸을 내리는 최대 거리(cm). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll|Ground Fit", meta=(ClampMin=0, Units="cm"))
+	float GroundFitMaxSink = 300.f;
+
+	/** 몸통이 지면에 묻혀 있을 때 올리는 최대 거리(cm). 경사 위쪽에 묻힌 몸을 꺼낸다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll|Ground Fit", meta=(ClampMin=0, Units="cm"))
+	float GroundFitMaxRaise = 150.f;
+
+	/** 몸통 아래면 기울기를 지면에 맞추는 최대 각도. 0이면 내리기만 한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll|Ground Fit", meta=(ClampMin=0, ClampMax=45, Units="deg"))
+	float GroundFitMaxTilt = 12.f;
+
+	/** 바디 아래면이 지면에서 떨어져 있을 높이(cm). 음수면 그만큼 눌러 앉힌다(몸무게로 흙에 파묻힌 느낌). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Down Ragdoll|Ground Fit", meta=(Units="cm"))
+	float GroundFitClearance = 0.f;
+
+	/**
 	 * 뼈 묶음별 관절 설정. 관절의 자식 뼈가 처음으로 들어 있는 항목을 쓴다. 어느 항목에도 없으면 피직스 에셋 값 그대로다.
 	 * 날개는 손가락을 곧게(작은 한계, 강한 당김) 두고 팔꿈치만 처지게(넓은 한계, 약한 당김) 해야 막이 천처럼 펄럭이지 않는다.
 	 */

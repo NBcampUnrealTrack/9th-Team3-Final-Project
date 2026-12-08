@@ -43,6 +43,7 @@ UknightMonsterPushOutComponent::UknightMonsterPushOutComponent()
 	ShallowMeshPushOutTags.AddTag(knightGameplayTags::State_HitReact_Groggy);
 	ShallowMeshPushOutTags.AddTag(knightGameplayTags::State_Monster_Collapsed);
 	PassThroughPawnTags.AddTag(knightGameplayTags::State_Monster_PassThroughPawns);
+	LyingPlayerTags.AddTag(knightGameplayTags::State_HitReact_Knockdown);
 	PassThroughBoneTags.AddTag(knightGameplayTags::State_HitReact_Knockdown);
 	PassThroughBoneTags.AddTag(knightGameplayTags::State_HitReact_Groggy);
 	PassThroughBoneTags.AddTag(knightGameplayTags::State_Monster_Exhausted);
@@ -230,6 +231,9 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 		float Distance = UE_BIG_NUMBER;
 		float ApproachSpeed = 0.f;
 		bool bShallowBody = false;
+		// 누운 플레이어는 닿은 몸이 움직이는 방향으로 끌려가지 않게 옆으로만 민다(아래 GetLyingPushDirection).
+		const bool bPlayerLying = !bDead && IsPlayerLying(Character);
+		FVector DragVelocity = FVector::ZeroVector;
 		if (!bInsideCapsule && !bInsideBlockers && !IsStandingOnBody(Character))
 		{
 			// 평상시에도 탈출 방향과 거리를 함께 사용한다. 다운 중 허용 깊이는 그대로 적용한다.
@@ -238,6 +242,17 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 			if (!FindMeshPushOut(Character, MeshPenetration, Direction, Distance, BodyIndex, bShallowBody))
 			{
 				continue;
+			}
+			if (bPlayerLying && PreviousBodyPoses.IsValidIndex(BodyIndex) && CurrentBodyPoses.IsValidIndex(BodyIndex))
+			{
+				// 닿은 바디(발)가 플레이어 자리에서 움직이는 속도. 겹침 깊이와 상관없이 구한다.
+				const FBodyPoseSample& Current = CurrentBodyPoses[BodyIndex];
+				const FBodyPoseSample& Previous = PreviousBodyPoses[BodyIndex];
+				if (Current.Body && Current.Body == Previous.Body)
+				{
+					knightMonsterPushOut::TrySurfaceVelocity(Previous.Transform, Current.Transform, Capsule->GetComponentLocation(),
+						EffectiveDeltaTime, DragVelocity);
+				}
 			}
 			// 얕게 미는 뼈(머리·목)는 머리 표면 방향과 몸 중심선 바깥 방향을 ShallowBoneOutwardBlend만큼 섞어 민다.
 			// 표면 방향만 쓰면 고개를 휘두르는 쪽으로 옮겨지다 앞다리에 닿아 튕겨 나갔고,
@@ -294,9 +309,18 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 			}
 		}
 
+		if (bPlayerLying && LyingPlayerPushSpeed > 0.f)
+		{
+			// 옆으로 비켜 나는 거리는 빠져나가는 방향의 겹침 깊이와 다르다. 겹쳐 있는 동안 매 프레임 LyingPlayerPushSpeed만큼 옮긴다.
+			Direction = GetLyingPushDirection(Character, Direction, DragVelocity);
+			ApproachSpeed = 0.f;
+			Distance = LyingPlayerPushSpeed * EffectiveDeltaTime;
+		}
+
 		// 일어난 뒤 캡슐 안에 남은 플레이어는 천천히 민다(한 번에 밀면 훅 밀쳐진다).
-		const bool bLyingCapsuleExit = bInsideCapsule && !bDead && bPassedThroughWhileLying && LyingCapsuleExitPushSpeed > 0.f;
-		const float Speed = bLyingCapsuleExit ? LyingCapsuleExitPushSpeed : (bShallowBody ? ShallowBonePushSpeed : PushSpeed);
+		const bool bLyingCapsuleExit = !bPlayerLying && bInsideCapsule && !bDead && bPassedThroughWhileLying && LyingCapsuleExitPushSpeed > 0.f;
+		const float Speed = bPlayerLying && LyingPlayerPushSpeed > 0.f ? LyingPlayerPushSpeed
+			: (bLyingCapsuleExit ? LyingCapsuleExitPushSpeed : (bShallowBody ? ShallowBonePushSpeed : PushSpeed));
 		const float MoveDistance = knightMonsterPushOut::ContactMoveDistance(Distance, ApproachSpeed, EffectiveDeltaTime,
 			Speed, RecoveryTime, MaxSurfacePenetration);
 		const FVector Delta = Direction * MoveDistance;
@@ -674,6 +698,44 @@ bool UknightMonsterPushOutComponent::IsHeadSurfacePushActive() const
 		}
 	}
 	return false;
+}
+
+bool UknightMonsterPushOutComponent::IsPlayerLying(const ACharacter* Character) const
+{
+	if (!Character || LyingPlayerTags.IsEmpty())
+	{
+		return false;
+	}
+	const UAbilitySystemComponent* const PlayerASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Character);
+	return PlayerASC && PlayerASC->HasAnyMatchingGameplayTags(LyingPlayerTags);
+}
+
+FVector UknightMonsterPushOutComponent::GetLyingPushDirection(ACharacter* Character, const FVector& EscapeDirection, const FVector& DragVelocity)
+{
+	const AActor* const Owner = GetOwner();
+	FVector Drag = DragVelocity;
+	if (Drag.Size2D() < LyingDragMinSpeed)
+	{
+		Drag = Owner->GetVelocity();
+	}
+	Drag.Z = 0.0;
+	if (Drag.Size() < LyingDragMinSpeed)
+	{
+		// 닿은 몸이 거의 멈춰 있으면 끌려갈 일이 없다. 원래 빠져나가는 방향으로 천천히 민다.
+		const FVector Escape = EscapeDirection.GetSafeNormal2D();
+		return Escape.IsNearlyZero() ? GetPushDirection(Character->GetActorLocation()) : Escape;
+	}
+	Drag.Normalize();
+	// 끌고 가는 방향의 왼쪽(+1)·오른쪽(-1). 몬스터 중심에서 플레이어가 있는 쪽으로 비켜 내야 몸 밑으로 들어가지 않는다.
+	const FVector Left(-Drag.Y, Drag.X, 0.0);
+	const double Lateral = FVector::DotProduct(Character->GetActorLocation() - Owner->GetActorLocation(), Left);
+	FPushMemory& Memory = PushMemories.FindOrAdd(Character);
+	// 중심선 근처(10cm)에서는 직전에 고른 쪽을 지킨다. 프레임마다 좌우가 바뀌면 제자리에서 떨린다.
+	if (FMath::Abs(Lateral) > 10.0 || Memory.LyingSide == 0.f)
+	{
+		Memory.LyingSide = Lateral >= 0.0 ? 1.f : -1.f;
+	}
+	return Left * Memory.LyingSide;
 }
 
 FVector UknightMonsterPushOutComponent::GetPushDirection(const FVector& Location) const

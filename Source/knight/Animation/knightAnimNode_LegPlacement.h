@@ -274,6 +274,39 @@ private:
 	float ActiveDownPelvisSink = 0.f;
 	FName ActiveDownCurveName = NAME_None;
 
+	/** 다운 바닥 맞춤(MonsterDefinition.DownRagdoll.GroundFitBones)의 바디 도형 하나. 뼈 공간. */
+	struct FDownFitShape
+	{
+		FTransform Local;
+		/** 0 구, 1 캡슐(Z축), 2 상자. */
+		uint8 Type = 0;
+		float Radius = 0.f;
+		float HalfLength = 0.f;
+		FVector HalfExtent = FVector::ZeroVector;
+	};
+	struct FDownFitBody
+	{
+		FBoneReference Bone;
+		TArray<FDownFitShape> Shapes;
+		/** 지난 프레임 이 바디 아래의 지면 높이(캡슐 바닥 기준, 월드 cm, 보간된 값). */
+		float GroundOffset = 0.f;
+	};
+	/** 다운 바닥 맞춤. 게임 스레드(PreUpdate)에서 피직스 에셋이 바뀔 때 도형을 복사하고 지면을 잰다. */
+	TArray<FDownFitBody> DownFitBodies;
+	TWeakObjectPtr<const class UPhysicsAsset> DownFitPhysicsAsset;
+	bool bDownFitActive = false;
+	float DownFitMaxSink = 0.f;
+	float DownFitMaxRaise = 0.f;
+	float DownFitMaxTilt = 0.f;
+	float DownFitClearance = 0.f;
+	/** 다운 바닥 맞춤 바디를 피직스 에셋에서 다시 모으고, 각 바디 아래 지면을 잰다. */
+	void SampleDownFitGround(const class USkeletalMeshComponent& Mesh, const struct FknightMonsterDownRagdoll& Settings, float BaseZ, float DeltaTime, bool bJumped);
+	/**
+	 * 누워 있는 동안 몸통 바디 아래면이 지면에 닿도록 골반을 기울이고 내린다(FitAlpha = 다운 커브). 바디가 없으면 false.
+	 * 기울기는 등뼈 방향(앞뒤)만 맞춘다. 내리는 거리와 각도는 몬스터 정의의 GroundFit 값으로 제한한다.
+	 */
+	bool ApplyDownFit(FComponentSpacePoseContext& Output, const FTransform& PelvisOld, float FitAlpha, FTransform& InOutPelvis) const;
+
 	/** 이번 프레임 DeltaTime(UpdateInternal)과, 평가를 건너뛴 업데이트 수(LOD 등으로 끊기면 고정을 버린다). */
 	float FootLockDeltaTime = 0.f;
 	int32 UpdatesSinceEvaluate = 0;
