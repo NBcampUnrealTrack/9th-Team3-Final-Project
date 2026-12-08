@@ -80,7 +80,12 @@ void UknightGroggyFeedbackComponent::CancelRadialPull()
 	RadialPullStartWeight = 0.f;
 	RadialPullTarget.Reset();
 	RadialPullViewTarget.Reset();
-	if (RadialPullMID) RadialPullMID->SetScalarParameterValue(TEXT("Amount"), 0.f);
+	// EndPlay 없이 내린 월드처럼 컴포넌트가 GC에서 파괴되며 EndPlay를 받으면, MID도 같은 GC에서 이미 파괴 중일 수 있다.
+	// 파괴 중인 MID에 값을 쓰면 머티리얼 렌더 프록시가 치명 오류로 에디터를 종료하므로 살아 있는 MID에만 쓴다.
+	if (IsValid(RadialPullMID) && !RadialPullMID->IsUnreachable() && !RadialPullMID->HasAnyFlags(RF_BeginDestroyed | RF_FinishDestroyed))
+	{
+		RadialPullMID->SetScalarParameterValue(TEXT("Amount"), 0.f);
+	}
 }
 
 float UknightGroggyFeedbackComponent::GetRadialPullWeight()
