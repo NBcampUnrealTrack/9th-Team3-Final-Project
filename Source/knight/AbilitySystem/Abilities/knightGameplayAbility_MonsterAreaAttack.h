@@ -252,7 +252,7 @@ protected:
 	float AimSweepGroundFXDistance = 1500.f;
 
 	/**
-	 * 켜면 고개 방향 대신 바닥의 한 점(불길이 떨어지는 자리)을 겨눈다(공중 브레스). 예열이 끝날 때까지는 타깃 발밑에 붙어 있다가,
+	 * 켜면 고개 방향 대신 바닥의 한 점(불길이 떨어지는 자리)을 겨눈다(공중 브레스). 예열이 끝날 때까지는 타깃 발밑(GroundTrackLeadIn이면 그 앞)에 붙어 있다가,
 	 * 불을 뿜기 시작하면 GroundTrackSpeed로만 타깃 발밑을 따라간다. 판정은 그 점을 가운데로 한 AreaRadius 구이고 원뿔은 보지 않는다.
 	 * 고개는 입이 그 점을 보도록 돌리고(AimSweepRate, AimSweepMaxYaw), AimSweepGroundFX는 그 점에 남긴다.
 	 * 입과 대상 사이를 결정이 막으면 맞지 않는다. 불길이 결정 위로 넘어가는 자리(용 가까이 있는 결정)는 막지 못한다.
@@ -263,6 +263,18 @@ protected:
 	/** 불길 자리가 타깃 발밑을 따라가는 속도. 걷기로는 못 벗어나고 달리기·구르기로는 벗어날 만큼. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=0, Units="cm/s", EditCondition="bAimSweep && bTrackGroundPoint"))
 	float GroundTrackSpeed = 350.f;
+
+	/**
+	 * 0보다 크면 첫 불길이 타깃 발밑보다 이만큼 몬스터 쪽에 떨어지고, 그 뒤 GroundTrackSpeed로 타깃에게 다가간다.
+	 * 뿜는 순간 바로 맞지 않고, 다가오는 불을 보고 옆으로 피할 수 있다. 예열 동안에도 고개는 그 자리를 겨눈다.
+	 * 이 값을 쓰면 첫 분출 각도를 고정하지 않고 불이 떨어지는 자리를 따라 고개를 숙인다(불과 판정이 같이 다가온다).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=0, Units="cm", EditCondition="bAimSweep && bTrackGroundPoint"))
+	float GroundTrackLeadIn = 0.f;
+
+	/** GroundTrackLeadIn을 쓸 때 첫 불길 자리가 몬스터에서 이 거리보다 가까워지지 않는다(타깃이 이보다 가까우면 타깃 발밑). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=0, Units="cm", EditCondition="bAimSweep && bTrackGroundPoint && GroundTrackLeadIn > 0"))
+	float GroundTrackMinStartDistance = 800.f;
 
 	/** 불길 자리가 이만큼 움직일 때마다 AimSweepGroundFX를 남긴다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=10, Units="cm", EditCondition="bAimSweep && bTrackGroundPoint"))

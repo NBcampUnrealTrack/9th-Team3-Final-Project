@@ -445,7 +445,8 @@ void UknightGameplayAbility_MonsterAreaAttack::OnBreathBurst(USkeletalMeshCompon
 	else if (bTrackGroundPoint && bGroundTrackStarted)
 	{
 		// 첫 불길이 나갈 때까지 미리 맞춘 입의 하향 각도를 이후 분출에서도 유지한다.
-		if (bAimSweeping)
+		// 불이 다가오는 방식(GroundTrackLeadIn)은 떨어지는 자리가 움직이므로 고정하지 않는다.
+		if (bAimSweeping && GroundTrackLeadIn <= 0.f)
 		{
 			bGroundTrackPitchLocked = true;
 		}
@@ -987,8 +988,19 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateGroundTrack(AknightMonsterC
 	const FVector Feet = GetGroundUnder(Target);
 	if (!bGroundTrackStarted || Elapsed < WindupTime)
 	{
-		// 불을 뿜기 전까지는 타깃 발밑에 붙어 있다. 첫 불길은 그 자리에 떨어진다.
+		// 불을 뿜기 전까지는 타깃 발밑(GroundTrackLeadIn이면 그만큼 몬스터 쪽)에 붙어 있다. 첫 불길은 그 자리에 떨어진다.
 		GroundTrackPoint = Feet;
+		if (GroundTrackLeadIn > 0.f)
+		{
+			const FVector Origin = Monster.GetActorLocation();
+			const FVector ToFeet = FVector(Feet.X - Origin.X, Feet.Y - Origin.Y, 0.f);
+			const float Distance = ToFeet.Size();
+			const float StartDistance = FMath::Max(Distance - GroundTrackLeadIn, FMath::Min(Distance, GroundTrackMinStartDistance));
+			if (Distance > UE_KINDA_SMALL_NUMBER)
+			{
+				GroundTrackPoint = FVector(Origin.X, Origin.Y, Feet.Z) + ToFeet / Distance * StartDistance;
+			}
+		}
 		bGroundTrackStarted = true;
 	}
 	else
