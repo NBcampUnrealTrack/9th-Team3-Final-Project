@@ -30,6 +30,7 @@
 //   그로기 피해 → 마지막 피격 시각 기록 → 대기 시간 후 그로기 자연 회복
 // 결과는 LogknightDev 로그로 출력한다.
 
+#include "AbilitySystemBlueprintLibrary.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_BoostDash.h"
@@ -41,6 +42,7 @@
 #include "Containers/Ticker.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/PlayerController.h"
 #include "GameplayEffect.h"
@@ -177,6 +179,39 @@ namespace knightPlayerCheats
 			return;
 		}
 		ApplyDebugDamage(World, Damage, PoiseDamage, TEXT("knight.Player.Damage"));
+	}
+
+	// knight.Player.Knockdown. 넘어뜨리는 공격에 깔끔하게 맞은 것처럼 Event.KnockedDown을 보낸다(다운 몽타주 재생).
+	// 가장 가까운 다른 폰을 때린 쪽으로 넘겨 넘어지는 방향이 그쪽 기준이 되게 한다.
+	static void KnockdownCommand(const TArray<FString>& Args, UWorld* World)
+	{
+		APawn* const Pawn = GetPlayerPawn(World, TEXT("knight.Player.Knockdown"));
+		if (!Pawn)
+		{
+			return;
+		}
+		APawn* Attacker = nullptr;
+		double BestDistance = TNumericLimits<double>::Max();
+		for (TActorIterator<APawn> It(World); It; ++It)
+		{
+			if (*It == Pawn)
+			{
+				continue;
+			}
+			const double Distance = FVector::DistSquared(It->GetActorLocation(), Pawn->GetActorLocation());
+			if (Distance < BestDistance)
+			{
+				BestDistance = Distance;
+				Attacker = *It;
+			}
+		}
+		FGameplayEventData Payload;
+		Payload.EventTag = FGameplayTag::RequestGameplayTag(TEXT("Event.KnockedDown"));
+		Payload.Instigator = Attacker;
+		Payload.Target = Pawn;
+		Payload.EventMagnitude = 100.f;
+		UAbilitySystemBlueprintLibrary::SendGameplayEventToActor(Pawn, Payload.EventTag, Payload);
+		UE_LOG(LogknightDev, Log, TEXT("knight.Player.Knockdown: sent Event.KnockedDown from %s."), *GetNameSafe(Attacker));
 	}
 
 	// 현재 이동 모드, 최대 속도, 중량 계수를 로그로 남긴다. 나이트 무브먼트가 아니면 아무것도 하지 않는다.
@@ -714,6 +749,12 @@ namespace knightPlayerCheats
 		TEXT("knight.Player.Damage"),
 		TEXT("knight.Player.Damage <Damage> [PoiseDamage]. Deals damage and poise damage to the player through GAS."),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&DamageCommand),
+		ECVF_Cheat);
+
+	static FAutoConsoleCommandWithWorldAndArgs KnockdownCmd(
+		TEXT("knight.Player.Knockdown"),
+		TEXT("knight.Player.Knockdown. Knocks the player down as if a knockdown attack from the nearest other pawn hit cleanly."),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&KnockdownCommand),
 		ECVF_Cheat);
 
 	static FAutoConsoleCommandWithWorldAndArgs SetStatCmd(

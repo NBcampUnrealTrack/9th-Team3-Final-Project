@@ -51,6 +51,31 @@ EDataValidationResult UknightMonsterDefinition::IsDataValid(FDataValidationConte
 	{
 		Error(LOCTEXT("TurnAngle", "TurnMontageMinAngle이 TurnMontageMaxAngle보다 큽니다."));
 	}
+
+	// 다운 바닥 맞춤은 다운 커브 값만큼 섞인다. 커브 이름이 없으면 뼈를 넣어도 조용히 꺼진다(knightAnimNode_LegPlacement).
+	const FknightMonsterDownRagdoll& Down = DownRagdoll;
+	if (!Down.GroundFitBones.IsEmpty())
+	{
+		if (Down.CurveName.IsNone())
+		{
+			Error(LOCTEXT("GroundFitCurve", "DownRagdoll.GroundFitBones가 있는데 CurveName이 비어 있어 바닥 맞춤이 켜지지 않습니다."));
+		}
+		TSet<FName> Seen;
+		for (int32 Index = 0; Index < Down.GroundFitBones.Num(); ++Index)
+		{
+			const FName Bone = Down.GroundFitBones[Index];
+			if (Bone.IsNone())
+			{
+				Error(FText::Format(LOCTEXT("GroundFitBoneNone", "DownRagdoll.GroundFitBones[{0}]가 비어 있습니다."), Index));
+			}
+			else if (Seen.Contains(Bone))
+			{
+				Context.AddWarning(FText::Format(LOCTEXT("GroundFitBoneDup", "DownRagdoll.GroundFitBones[{0}]({1})가 중복입니다. 기울기 맞춤에서 그 바디만 두 배로 반영됩니다."),
+					Index, FText::FromName(Bone)));
+			}
+			Seen.Add(Bone);
+		}
+	}
 	return Result;
 }
 

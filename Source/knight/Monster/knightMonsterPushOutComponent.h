@@ -48,6 +48,26 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(ClampMin=0, Units="CentimetersPerSecond"))
 	float LyingCapsuleExitPushSpeed = 400.f;
 
+	/**
+	 * 플레이어에게 이 태그 중 하나가 있으면 누워 있는 것으로 보고(기본: 다운 State.HitReact.Knockdown) 따로 민다.
+	 * 누운 플레이어는 스스로 빠져나가지 못해서, 걸어가는 발이 "가장 빨리 빠져나가는 방향"(= 발이 나가는 앞쪽)으로 계속 밀면
+	 * 발에 붙어 같이 끌려갔다(흑관 앞발: 0.4초에 2.3m). 그래서 누운 동안은 발이 움직이는 방향 성분을 빼고 옆으로만,
+	 * 천천히(LyingPlayerPushSpeed) 비켜 낸다. 발이 몸 위를 잠깐 지나가는 대신 끌려가지 않는다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out|Lying Player")
+	FGameplayTagContainer LyingPlayerTags;
+
+	/** 누운 플레이어를 옆으로 비켜 내는 속도(cm/s). 겹쳐 있는 동안 매 프레임 이 속도로 옮긴다. 바뀔 수 있는 값. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out|Lying Player", meta=(ClampMin=0, Units="CentimetersPerSecond"))
+	float LyingPlayerPushSpeed = 400.f;
+
+	/**
+	 * 닿은 몸(발 등)이 이 속도(cm/s)보다 빠르게 움직이면 그 움직이는 방향 성분을 빼고 옆으로 민다.
+	 * 그보다 느리면(제자리에 선 발) 원래 빠져나가는 방향으로 천천히 민다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out|Lying Player", meta=(ClampMin=0, Units="CentimetersPerSecond"))
+	float LyingDragMinSpeed = 50.f;
+
 	/** 움직이는 메시 표면의 잔여 겹침 보정 시간. 0이면 1차 밀어내기만 사용한다. 다운·차단 영역·윗면에는 적용하지 않는다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out", meta=(ClampMin=0, Units="s"))
 	float SurfaceRecoveryTime = 0.1f;
@@ -228,6 +248,13 @@ private:
 	/** 차단 상자나 이동 캡슐 윗면에 서 있거나 모서리에 걸쳐 있는지. 위에서 떨어지면 몸 위에 올라타거나 공중에 걸린다. */
 	bool IsStandingOnBody(const class ACharacter* Character) const;
 	bool IsOwnerDead() const;
+	/** 플레이어가 LyingPlayerTags 중 하나를 가졌는지(누워 있는지). */
+	bool IsPlayerLying(const class ACharacter* Character) const;
+	/**
+	 * 누운 플레이어를 미는 수평 방향. DragVelocity(닿은 몸이 움직이는 속도, 없으면 몬스터 속도)의 성분을 빼고 옆으로 민다.
+	 * 옆 방향은 몬스터 중심에서 플레이어 쪽으로 고르고, 플레이어가 중심선 위에 있으면 직전에 고른 쪽을 유지한다.
+	 */
+	FVector GetLyingPushDirection(class ACharacter* Character, const FVector& EscapeDirection, const FVector& DragVelocity);
 	bool IsShallowMeshPushOut() const;
 	bool IsBonePassThrough() const;
 	bool WantsPassThroughPawns() const;
@@ -306,6 +333,8 @@ private:
 		bool bDeep = false;
 		/** SideLockPushBones 바디에 처음 닿았을 때 밀던 방향. 0이면 아직 안 닿음. */
 		FVector SideLockDirection = FVector::ZeroVector;
+		/** 누운 플레이어를 비켜 내는 옆 방향(+1/-1, 끌고 가는 방향 기준 왼쪽/오른쪽). 0이면 아직 안 고름. */
+		float LyingSide = 0.f;
 	};
 	TMap<TWeakObjectPtr<class ACharacter>, FPushMemory> PushMemories;
 	TWeakObjectPtr<class USkinnedAsset> SampledMesh;

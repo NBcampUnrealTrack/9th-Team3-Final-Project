@@ -11,6 +11,9 @@
 #include "HAL/IConsoleManager.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterDefinition.h"
+#include "PhysicsEngine/BodySetup.h"
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
 #include "knight.h"
 #include "TwoBoneIK.h"
 #include "WaterBodyActor.h"
@@ -213,10 +216,23 @@ void FAnimNode_knightLegPlacement::SampleGround(const UAnimInstance* InAnimInsta
 	ActiveGroundSnapRatio = GroundSnapRatio;
 	ActiveDownPelvisSink = 0.f;
 	ActiveDownCurveName = NAME_None;
+	bDownFitActive = false;
+	const FknightMonsterDownRagdoll* DownFitSettings = nullptr;
 	if (const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(Character))
 	{
 		if (const UknightMonsterDefinition* const Definition = Monster->GetMonsterDefinition())
 		{
+			const FknightMonsterDownRagdoll& Down = Definition->DownRagdoll;
+			if (bActive && !Monster->IsDead() && !Down.GroundFitBones.IsEmpty() && !Down.CurveName.IsNone())
+			{
+				bDownFitActive = true;
+				DownFitSettings = &Down;
+				ActiveDownCurveName = Down.CurveName;
+				DownFitMaxSink = Down.GroundFitMaxSink;
+				DownFitMaxRaise = Down.GroundFitMaxRaise;
+				DownFitMaxTilt = Down.GroundFitMaxTilt;
+				DownFitClearance = Down.GroundFitClearance;
+			}
 			if (Monster->IsDead())
 			{
 				ActiveGroundSnapRatio = FMath::Max(GroundSnapRatio, Definition->DeadGroundSnapRatio);
@@ -312,6 +328,102 @@ void FAnimNode_knightLegPlacement::SampleGround(const UAnimInstance* InAnimInsta
 		}
 		Leg.Offset = bJumped ? Target : FMath::FInterpTo(Leg.Offset, Target, DeltaTime, InterpSpeed);
 		Leg.SoleGroundOffset = Leg.Offset;
+	}
+	if (DownFitSettings)
+	{
+		SampleDownFitGround(*Mesh, *DownFitSettings, BaseZ, DeltaTime, bJumped);
+	}
+}
+
+void FAnimNode_knightLegPlacement::SampleDownFitGround(const USkeletalMeshComponent& Mesh, const FknightMonsterDownRagdoll& Settings,
+	float BaseZ, float DeltaTime, bool bJumped)
+{
+	// 다운 래그돌이 피직스 에셋을 바꾸므로 에셋이 바뀔 때마다 도형을 다시 모은다. 몸통 바디는 두 에셋이 같다.
+	const UPhysicsAsset* const Asset = Mesh.GetPhysicsAsset();
+	const UAnimInstance* const AnimInstance = Mesh.GetAnimInstance();
+	if (!Asset || !AnimInstance)
+	{
+		DownFitBodies.Reset();
+		DownFitPhysicsAsset.Reset();
+		return;
+	}
+	// 서 있는 동안(지난 프레임 다운 커브 0)에는 재지 않는다. 누운 첫 프레임에는 보간 없이 바로 잰 값을 쓴다.
+	if (AnimInstance->GetCurveValue(Settings.CurveName) <= 0.f)
+	{
+		bDownFitGroundStale = true;
+		return;
+	}
+	const bool bSnapGround = bJumped || bDownFitGroundStale;
+	bDownFitGroundStale = false;
+	// 바디를 하나도 못 찾아도 같은 에셋이면 다시 찾지 않는다(설정 오류일 때 매 프레임 재구성·경고 반복 방지).
+	if (Asset != DownFitPhysicsAsset.Get())
+	{
+		DownFitBodies.Reset();
+		for (const FName Bone : Settings.GroundFitBones)
+		{
+			const int32 BodyIndex = Asset->FindBodyIndex(Bone);
+			const UBodySetup* const Setup = Asset->SkeletalBodySetups.IsValidIndex(BodyIndex) ? Asset->SkeletalBodySetups[BodyIndex].Get() : nullptr;
+			if (!Setup)
+			{
+				UE_LOG(Logknight, Warning, TEXT("LegPlacement %s: ground fit bone %s has no body in %s."), *GetNameSafe(Mesh.GetOwner()),
+					*Bone.ToString(), *GetNameSafe(Asset));
+				continue;
+			}
+			FDownFitBody Body;
+			Body.Bone = FBoneReference(Bone);
+			for (const FKSphereElem& Elem : Setup->AggGeom.SphereElems)
+			{
+				Body.Shapes.Add({ FTransform(Elem.Center), 0, Elem.Radius, 0.f, FVector::ZeroVector });
+			}
+			for (const FKSphylElem& Elem : Setup->AggGeom.SphylElems)
+			{
+				Body.Shapes.Add({ Elem.GetTransform(), 1, Elem.Radius, Elem.Length * 0.5f, FVector::ZeroVector });
+			}
+			for (const FKBoxElem& Elem : Setup->AggGeom.BoxElems)
+			{
+				Body.Shapes.Add({ Elem.GetTransform(), 2, 0.f, 0.f, FVector(Elem.X, Elem.Y, Elem.Z) * 0.5 });
+			}
+			if (!Body.Shapes.IsEmpty())
+			{
+				DownFitBodies.Add(MoveTemp(Body));
+			}
+		}
+		DownFitPhysicsAsset = Asset;
+	}
+
+	UWorld* const World = Mesh.GetWorld();
+	const FCollisionObjectQueryParams ObjectParams(ECC_WorldStatic);
+	for (FDownFitBody& Body : DownFitBodies)
+	{
+		Body.Bone.Initialize(AnimInstance->GetRequiredBones());
+		const int32 MeshBone = Mesh.GetBoneIndex(Body.Bone.BoneName);
+		if (MeshBone == INDEX_NONE)
+		{
+			continue;
+		}
+		// 지난 프레임의 바디 위치 아래 지면. 바닥 맞춤이 바꾸는 것은 주로 높이라 XY는 거의 그대로다.
+		const FVector Location = Mesh.GetBoneTransform(MeshBone).GetLocation();
+		const FVector Start(Location.X, Location.Y, BaseZ + MaxStepUp);
+		const FVector End(Location.X, Location.Y, BaseZ - MaxStepDown);
+		FCollisionQueryParams Query(SCENE_QUERY_STAT(knightDownFit), true, Mesh.GetOwner());
+		float Target = 0.f;
+		for (int32 Attempt = 0; Attempt < 16; ++Attempt)
+		{
+			FHitResult Hit;
+			if (!World->LineTraceSingleByObjectType(Hit, Start, End, ObjectParams, Query))
+			{
+				break;
+			}
+			// 다리와 같이 물 표면과 경기장 경계 볼륨은 바닥으로 보지 않는다.
+			if (Cast<AWaterBody>(Hit.GetActor()) || Cast<AVolume>(Hit.GetActor()))
+			{
+				Query.AddIgnoredActor(Hit.GetActor());
+				continue;
+			}
+			Target = FMath::Clamp(static_cast<float>(Hit.ImpactPoint.Z - BaseZ), -MaxStepDown, MaxStepUp);
+			break;
+		}
+		Body.GroundOffset = bSnapGround ? Target : FMath::FInterpTo(Body.GroundOffset, Target, DeltaTime, InterpSpeed);
 	}
 }
 
@@ -453,6 +565,8 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		double AnimFootZ;
 		double GroundSnap;
 		FknightLegPlacementLeg* Leg;
+		/** 애니메이션에서 발 뼈가 접지점(가장 낮은 발가락)보다 높은 만큼. 다운 바닥 맞춤에서 발을 바닥 위로 받칠 때 쓴다. */
+		double FootAboveContact = 0.0;
 	};
 
 	// LOD 등으로 평가를 건너뛰었으면 그동안 몸이 움직였으니 이전 고정 위치를 버린다.
@@ -460,7 +574,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 	UpdatesSinceEvaluate = 0;
 	bTeleported = false;
 
-	const float DownAlpha = (!ActiveDownCurveName.IsNone() && ActiveDownPelvisSink > 0.f)
+	const float DownAlpha = (!ActiveDownCurveName.IsNone() && (ActiveDownPelvisSink > 0.f || bDownFitActive))
 		? FMath::Clamp(Output.Curve.Get(ActiveDownCurveName), 0.f, 1.f)
 		: 0.f;
 	const double DownSinkCS = static_cast<double>(ActiveDownPelvisSink * DownAlpha) * WorldToComponent;
@@ -487,6 +601,14 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 
 		// 접지 붙이기: 애니메이션이 가정한 땅은 컴포넌트 Z = 0. 접지점이 그 근처면 땅에 붙이고, 높을수록 덜 붙여 든 발은 그대로 둔다.
 		double GroundSnap = 0.0;
+		double LowestContactZ = FootCS.GetLocation().Z;
+		for (const FBoneReference& Contact : Leg.ContactBones)
+		{
+			if (Contact.IsValidToEvaluate(BoneContainer))
+			{
+				LowestContactZ = FMath::Min(LowestContactZ, Output.Pose.GetComponentSpaceTransform(Contact.GetCompactPoseIndex(BoneContainer)).GetLocation().Z);
+			}
+		}
 		const double SnapRange = Leg.LengthCS * ActiveGroundSnapRatio;
 		if (SnapRange > UE_KINDA_SMALL_NUMBER && EffectiveGroundSnapAlpha > 0.f)
 		{
@@ -502,7 +624,8 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 			GroundSnap = Clearance * (1.0 - FMath::SmoothStep(SnapRange, SnapRange * 2.0, FMath::Abs(Clearance))) * EffectiveGroundSnapAlpha;
 		}
 		Poses.Add({ Root, Joint, Foot, Output.Pose.GetComponentSpaceTransform(Root), Output.Pose.GetComponentSpaceTransform(Joint),
-			FootCS, Leg.Offset * WorldToComponent * FloorOffsetScale, FootCS.GetLocation().Z, GroundSnap, &Leg });
+			FootCS, Leg.Offset * WorldToComponent * FloorOffsetScale, FootCS.GetLocation().Z, GroundSnap, &Leg,
+			FootCS.GetLocation().Z - LowestContactZ });
 	}
 	if (Poses.IsEmpty())
 	{
@@ -571,6 +694,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 	{
 		PelvisNew.AddToTranslation(FVector(0.0, 0.0, -DownSinkCS));
 	}
+	const bool bDownFit = bDownFitActive && DownAlpha > UE_KINDA_SMALL_NUMBER && ApplyDownFit(Output, PelvisOld, DownAlpha, PelvisNew);
 	OutBoneTransforms.Add(FBoneTransform(PelvisIndex, PelvisNew));
 
 	// 2) 다리: 골반이 움직인 만큼 체인을 옮긴 뒤, 발을 원래 높이 + 지면 높이 차로 IK.
@@ -690,7 +814,14 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		FLegPose& Pose = Poses[PoseIndex];
 		// 목표 = 애니메이션 높이 + 지면 높이 차. 골반이 옮긴 발 높이에는 이미 지면 평면 몫이 들어 있어 기준으로 쓰면 두 번 더해진다.
 		const double FloorOffset = bUseSampledFootprint ? Pose.Leg->SoleGroundOffset * WorldToComponent * FloorOffsetScale : Pose.Offset;
-		const double DesiredFootZ = Pose.AnimFootZ - Pose.GroundSnap + FloorOffset - DownSinkCS;
+		double DesiredFootZ = Pose.AnimFootZ - Pose.GroundSnap + FloorOffset - DownSinkCS;
+		if (bDownFit)
+		{
+			// 바닥 맞춤 중: 발은 몸과 같이 내려가되(들린 발은 들린 채), 접지점이 바닥 아래로 들어가면 바닥까지만 받친다.
+			const double MovedFootZ = Pose.FootCS.GetLocation().Z;
+			const double MinFootZ = Pose.Leg->Offset * WorldToComponent + Pose.Leg->SoleOffset + Pose.FootAboveContact;
+			DesiredFootZ = FMath::Lerp(DesiredFootZ, FMath::Max(MovedFootZ, MinFootZ), static_cast<double>(DownAlpha));
+		}
 		FTransform RootCS = Pose.RootCS;
 		FTransform JointCS = Pose.JointCS;
 		FTransform FootCS = Pose.FootCS;
@@ -806,4 +937,130 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		OutBoneTransforms.Add(FBoneTransform(Pose.Foot, FootCS));
 	}
 	OutBoneTransforms.Sort(FCompareBoneTransformIndex());
+}
+
+bool FAnimNode_knightLegPlacement::ApplyDownFit(FComponentSpacePoseContext& Output, const FTransform& PelvisOld, float FitAlpha, FTransform& InOutPelvis) const
+{
+	const FBoneContainer& BoneContainer = Output.Pose.GetPose().GetBoneContainer();
+	// 지금까지 옮긴 골반 몫을 몸통 바디에도 반영한다(누워 있는 동안은 지면 높이 차를 쓰지 않아 보통 그대로다).
+	const FTransform PelvisDelta = PelvisOld.Inverse() * InOutPelvis;
+
+	// 1) 바디마다 도형의 가장 낮은 점과, 그 점이 지면보다 높은 만큼(컴포넌트 공간).
+	struct FLow
+	{
+		FVector Point;
+		double Clearance;
+	};
+	TArray<FLow, TInlineAllocator<8>> Lows;
+	for (const FDownFitBody& Body : DownFitBodies)
+	{
+		if (!Body.Bone.IsValidToEvaluate(BoneContainer))
+		{
+			continue;
+		}
+		const FTransform BoneCS = Output.Pose.GetComponentSpaceTransform(Body.Bone.GetCompactPoseIndex(BoneContainer)) * PelvisDelta;
+		FVector Lowest(0.0, 0.0, TNumericLimits<double>::Max());
+		for (const FDownFitShape& Shape : Body.Shapes)
+		{
+			const FTransform ShapeCS = Shape.Local * BoneCS;
+			const FVector Center = ShapeCS.GetLocation();
+			double Below = Shape.Radius;
+			if (Shape.Type == 1)
+			{
+				Below += FMath::Abs(ShapeCS.GetUnitAxis(EAxis::Z).Z) * Shape.HalfLength;
+			}
+			else if (Shape.Type == 2)
+			{
+				Below = FMath::Abs(ShapeCS.GetUnitAxis(EAxis::X).Z) * Shape.HalfExtent.X + FMath::Abs(ShapeCS.GetUnitAxis(EAxis::Y).Z) * Shape.HalfExtent.Y
+					+ FMath::Abs(ShapeCS.GetUnitAxis(EAxis::Z).Z) * Shape.HalfExtent.Z;
+			}
+			if (Center.Z - Below < Lowest.Z)
+			{
+				Lowest = FVector(Center.X, Center.Y, Center.Z - Below);
+			}
+		}
+		if (Lowest.Z < TNumericLimits<double>::Max())
+		{
+			Lows.Add({ Lowest, Lowest.Z - (Body.GroundOffset + DownFitClearance) * WorldToComponent });
+		}
+	}
+	if (Lows.IsEmpty())
+	{
+		return false;
+	}
+
+	// 2) 기울기: 아래면 높이를 앞뒤 축에 대해 직선으로 맞추고, 그 기울기만큼 몸을 돌려 지면과 나란히 한다.
+	// 몸통 바디는 대개 등뼈를 따라 한 줄이라 좌우 기울기는 정할 수 없다. 가장 먼 두 점을 잇는 수평 축만 쓴다.
+	const FVector Pivot = InOutPelvis.GetLocation();
+	FQuat Tilt = FQuat::Identity;
+	if (Lows.Num() >= 2 && DownFitMaxTilt > 0.f)
+	{
+		FVector Axis = FVector::ZeroVector;
+		double Longest = 0.0;
+		for (int32 A = 0; A < Lows.Num(); ++A)
+		{
+			for (int32 B = A + 1; B < Lows.Num(); ++B)
+			{
+				const FVector Between = (Lows[B].Point - Lows[A].Point) * FVector(1.0, 1.0, 0.0);
+				if (Between.SizeSquared() > Longest)
+				{
+					Longest = Between.SizeSquared();
+					Axis = Between;
+				}
+			}
+		}
+		if (Longest > UE_KINDA_SMALL_NUMBER)
+		{
+			Axis.Normalize();
+			double Ss = 0.0, S = 0.0, Sc = 0.0, C = 0.0;
+			for (const FLow& Low : Lows)
+			{
+				const double Along = FVector::DotProduct(Low.Point - Pivot, Axis);
+				Ss += Along * Along;
+				S += Along;
+				Sc += Along * Low.Clearance;
+				C += Low.Clearance;
+			}
+			const double N = Lows.Num();
+			const double Det = N * Ss - S * S;
+			if (FMath::Abs(Det) > UE_KINDA_SMALL_NUMBER)
+			{
+				const double Slope = (N * Sc - S * C) / Det;
+				const FVector Normal = FVector(-Slope * Axis.X, -Slope * Axis.Y, 1.0).GetSafeNormal();
+				FVector RotationAxis;
+				double Angle = 0.0;
+				FQuat::FindBetweenNormals(Normal, FVector::UpVector).ToAxisAndAngle(RotationAxis, Angle);
+				Angle = FMath::Min(Angle, static_cast<double>(FMath::DegreesToRadians(DownFitMaxTilt)));
+				if (Angle > UE_KINDA_SMALL_NUMBER)
+				{
+					Tilt = FQuat(RotationAxis, Angle);
+				}
+			}
+		}
+	}
+
+	// 3) 돌린 뒤 가장 낮은 점이 지면에 닿게 내린다(묻혀 있으면 올린다).
+	double MinClearance = TNumericLimits<double>::Max();
+	for (const FLow& Low : Lows)
+	{
+		const FVector Turned = Pivot + Tilt.RotateVector(Low.Point - Pivot);
+		MinClearance = FMath::Min(MinClearance, Low.Clearance + (Turned.Z - Low.Point.Z));
+	}
+	const double Shift = -FMath::Clamp(MinClearance, -static_cast<double>(DownFitMaxRaise) * WorldToComponent,
+		static_cast<double>(DownFitMaxSink) * WorldToComponent);
+
+	// 4) 다운 커브만큼 섞는다. 쓰러지는 끝과 일어나기 직전에 서서히 붙고 떨어진다.
+	InOutPelvis.SetRotation(FQuat::Slerp(FQuat::Identity, Tilt, FitAlpha) * InOutPelvis.GetRotation());
+	InOutPelvis.AddToTranslation(FVector(0.0, 0.0, Shift * FitAlpha));
+#if ENABLE_ANIM_DRAW_DEBUG
+	if (knightLegPlacement::CVarDraw.GetValueOnAnyThread() != 0)
+	{
+		const FTransform& ComponentToWorld = Output.AnimInstanceProxy->GetComponentTransform();
+		for (const FLow& Low : Lows)
+		{
+			Output.AnimInstanceProxy->AnimDrawDebugSphere(ComponentToWorld.TransformPosition(Low.Point), 25.f, 8, FColor::Magenta, false, -1.f, 2.f);
+		}
+	}
+#endif
+	return true;
 }
