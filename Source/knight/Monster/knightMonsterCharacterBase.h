@@ -193,6 +193,13 @@ public:
 	/** 원거리 견제를 MonsterDefinition의 MaxRangedAttackStreak만큼 잇달아 써서, 다음에는 다가가야 하는가. */
 	bool MustApproach() const;
 
+	/** 측면 응시(SideGlareAngle 밖) 경과 시간을 갱신하고, 조건 충족 시 뒤로 뛰기(BackHop)로 거리를 벌린다. */
+	void UpdateSideGlare(float DeltaTime, const AActor* Target);
+	float GetSideGlareSeconds() const { return SideGlareSeconds; }
+	bool CanSideGlareBackHop(const AActor& Target, bool bRequireHoldElapsed = true) const;
+	bool TryActivateSideGlareBackHop(const AActor& Target);
+	bool IsBackHopActive() const;
+
 	/** Fires once when the monster dies. The raid flow listens to this to clear the hunt. */
 	UPROPERTY(BlueprintAssignable, Category="Knight|Monster")
 	FknightMonsterDefeated OnMonsterDefeated;
@@ -576,4 +583,8 @@ private:
 	/** LoopSounds와 같은 순서. BurstTime을 쓰는 소리가 지금 쉬는 중인지. */
 	TArray<bool> LoopResting;
 	TArray<FTimerHandle> LoopBurstTimers;
+
+	/** 측면 응시 누적 시간 및 마지막 AI 측면 백홉 발동 시각. */
+	float SideGlareSeconds = 0.f;
+	double LastSideGlareBackHopTime = -100.0;
 };

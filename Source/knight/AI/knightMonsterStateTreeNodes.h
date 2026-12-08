@@ -272,6 +272,10 @@ struct FknightFaceTargetTaskInstanceData
 	float TurnStartYaw = 0.f;
 	/** 지금까지 워프 목표로 잡은 회전량(시작 yaw 기준, 부호 = 몽타주 방향). 다음 각도는 여기서 이어서 잰다. */
 	float TurnAmount = 0.f;
+	/** 회전 몽타주가 없는 고정 자세 몬스터가 백홉 불가 시 전진 호 걷기로 회전 중인지. */
+	bool bWalkArcTurning = false;
+	/** 이번 태스크 안에서 측면 응시 백홉이 실행되었는지(착지 후 즉시 성공 처리). */
+	bool bHadBackHop = false;
 };
 
 /**
@@ -335,6 +339,7 @@ struct FknightRestTaskInstanceData
 	float Tolerance = 10.f;
 
 	float RemainingTime = 0.f;
+	bool bHadBackHop = false;
 };
 
 /**

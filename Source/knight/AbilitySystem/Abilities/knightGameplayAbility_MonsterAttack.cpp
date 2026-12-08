@@ -421,6 +421,34 @@ bool UknightGameplayAbility_MonsterAttack::WillTurnAtStart(float& OutYawOffset) 
 	return (bStartTurnToTarget || !FMath::IsNearlyZero(StartTurnYaw) || ShouldAutoFaceTarget()) && StartTurnMaxTime > 0.f;
 }
 
+float UknightGameplayAbility_MonsterAttack::PredictRemainingStartTurnYaw(const AActor& Target, const float TimeFromNow) const
+{
+	if (!StartTurnTask.IsValid() || TimeFromNow <= 0.f)
+	{
+		return 0.f;
+	}
+	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	const UknightMonsterMovementComponent* const Movement = Monster ? Monster->GetMonsterMovementComponent() : nullptr;
+	const UWorld* const World = Monster ? Monster->GetWorld() : nullptr;
+	if (!Monster || !Movement || !World)
+	{
+		return 0.f;
+	}
+	const float Elapsed = FMath::Max(0.f, static_cast<float>(World->GetTimeSeconds() - LastActivationTime));
+	const float TurnBudget = FMath::Min(TimeFromNow, FMath::Max(0.f, StartTurnMaxTime - Elapsed));
+	if (TurnBudget <= 0.f)
+	{
+		return 0.f;
+	}
+	const FVector ToTarget = (Target.GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
+	if (ToTarget.IsNearlyZero())
+	{
+		return 0.f;
+	}
+	const FVector Facing = Monster->GetActorLocation() + ToTarget.RotateAngleAxis(StartTurnYaw, FVector::UpVector) * 100.f;
+	return Movement->PredictTurnTowardsYawDelta(Facing, TurnBudget, StartTurnRate, knightMonsterAttack::StartTurnTolerance);
+}
+
 bool UknightGameplayAbility_MonsterAttack::ShouldAutoFaceTarget() const
 {
 	// 옆·뒤 전용 공격, 둘레 전체를 덮는 공격, 이동 행동(옆걸음, 물러나기)은 몸을 돌리면 안 된다.

@@ -150,6 +150,8 @@ bool UknightGameplayAbility_MonsterMeleeAttack::PredictGuardSwing(const ACharact
 	// swinging body would reach a wall: an outstretched arm stops the body earlier than the windup pose does.
 	struct FSwingSample { FVector Base, Tip, Travel; float Radius; int32 Points; bool bFirst; };
 	TArray<FSwingSample, TInlineAllocator<64>> Samples;
+	const float NowSeconds = UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, 0.f, Now, PlayRate);
+	const FVector OwnerOrigin = Owner->GetActorLocation();
 	for (const auto& Event : Montage->Notifies)
 	{
 		const auto* Window = Cast<UknightAnimNotifyState_MeleeTrace>(Event.NotifyStateClass);
@@ -169,7 +171,15 @@ bool UknightGameplayAbility_MonsterMeleeAttack::PredictGuardSwing(const ACharact
 			if (!BoneAt(*Mesh, *Sequence, Context, Trace.StartSocket, RootThen, Base) || !BoneAt(*Mesh, *Sequence, Context, Trace.EndSocket, RootThen, Tip) ||
 				!BoneAt(*Mesh, *Sequence, Context, Trace.EndSocket, RootNow, Moved)) break;
 			const float Seconds = UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, 0.f, Position, PlayRate);
-			const FVector Travel = Moved - Tip + LungeAt(Planned, LungeStartTime, LungeEndTime, Seconds) - IgnoredRootMotion(Position);
+			const float ExtraYaw = PredictRemainingStartTurnYaw(Defender, FMath::Max(0.f, Seconds - NowSeconds));
+			FVector RootTravel = Moved - Tip - IgnoredRootMotion(Position);
+			if (!FMath::IsNearlyZero(ExtraYaw))
+			{
+				Base = OwnerOrigin + (Base - OwnerOrigin).RotateAngleAxis(ExtraYaw, FVector::UpVector);
+				Tip = OwnerOrigin + (Tip - OwnerOrigin).RotateAngleAxis(ExtraYaw, FVector::UpVector);
+				RootTravel = RootTravel.RotateAngleAxis(ExtraYaw, FVector::UpVector);
+			}
+			const FVector Travel = RootTravel + LungeAt(Planned, LungeStartTime, LungeEndTime, Seconds);
 			Samples.Add({Base, Tip, FVector(Travel.X, Travel.Y, 0.f), Trace.Radius, FMath::Clamp(Trace.BladeSamples, 2, 16), Step == 0});
 		}
 	}
@@ -189,6 +199,21 @@ bool UknightGameplayAbility_MonsterMeleeAttack::PredictGuardSwing(const ACharact
 		for (const auto& Sample : Samples)
 			SwingReach = FMath::Max(SwingReach, float(FMath::Max(FVector::DotProduct(Sample.Tip - Owner->GetActorLocation(), Direction), FVector::DotProduct(Sample.Base - Owner->GetActorLocation(), Direction))));
 		AllowedTravel = Movement->PredictStraightRootMotion(FarTravel, SwingReach).Size2D();
+	}
+	// 실제 공격에서는 몬스터 캡슐이 수비자 캡슐에 막혀 그 이상 지나가지 않는다.
+	if (const UCapsuleComponent* const OwnerCapsule = Owner->GetCapsuleComponent();
+		OwnerCapsule && Defender.GetCapsuleComponent() && AllowedTravel > 0.f && !FarTravel.IsNearlyZero())
+	{
+		const FVector Direction = FarTravel.GetSafeNormal2D();
+		const FVector ToDefender2D(ToTarget.X, ToTarget.Y, 0.f);
+		const float Along = static_cast<float>(FVector::DotProduct(ToDefender2D, Direction));
+		const float CombinedRadius = OwnerCapsule->GetScaledCapsuleRadius() + Defender.GetCapsuleComponent()->GetScaledCapsuleRadius();
+		const float PerpSq = static_cast<float>(ToDefender2D.SizeSquared2D()) - FMath::Square(Along);
+		if (Along > 0.f && PerpSq < FMath::Square(CombinedRadius))
+		{
+			const float CapsuleStop = FMath::Max(0.f, Along - FMath::Sqrt(FMath::Max(0.f, FMath::Square(CombinedRadius) - PerpSq)));
+			AllowedTravel = FMath::Min(AllowedTravel, CapsuleStop);
+		}
 	}
 
 	float ClosestGap = UE_BIG_NUMBER;

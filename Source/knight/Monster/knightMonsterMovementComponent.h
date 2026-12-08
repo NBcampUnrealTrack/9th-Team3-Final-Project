@@ -37,6 +37,11 @@ public:
 	 */
 	bool TurnTowards(const FVector& WorldLocation, float DeltaTime, float TurnRate, float ToleranceDegrees);
 
+	/**
+	 * 상태를 바꾸지 않고 DurationSeconds 동안 TurnTowards를 적용했을 때 누적되는 예상 yaw 변화량(도)을 계산한다.
+	 */
+	float PredictTurnTowardsYawDelta(const FVector& WorldLocation, float DurationSeconds, float TurnRate, float ToleranceDegrees) const;
+
 	/** 소유자에게 LockTags 중 하나라도 있으면 true. */
 	bool IsMovementLocked() const;
 
@@ -179,6 +184,10 @@ protected:
 
 private:
 	UAbilitySystemComponent* GetOwnerASC() const;
+
+	/** TurnTowards와 PredictTurnTowardsYawDelta가 공유하는 한 스텝 회전량 계산. */
+	bool ComputeTurnStep(float CurrentYaw, float DesiredYaw, float DeltaTime, float TurnRate, float ToleranceDegrees,
+		float& InOutTurnSpeed, float& OutStep, bool& OutCoasting) const;
 
 	/** 몬스터 정의의 bTurnMontageBeforeMove: 걸어서 출발하려는 방향이 많이 벗어나 있으면 회전 몽타주를 재생한다. 재생했으면 true. */
 	bool TryStartMoveTurn();
