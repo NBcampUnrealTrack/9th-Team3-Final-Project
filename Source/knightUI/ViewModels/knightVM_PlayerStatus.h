@@ -43,6 +43,9 @@ public:
 	float GetBoostPercent() const { return BoostPercent; }
 	float GetBoostDebtPercent() const { return BoostDebtPercent; }
 	bool IsOverheated() const { return bOverheated; }
+	int32 GetDefenseDownStacks() const { return DefenseDownStacks; }
+	/** 현재 걸려 있는 방어력 감소(방깎) 디버프의 남은 지속시간(초)을 반환한다(없으면 0.f). */
+	float GetDefenseDownTimeRemaining() const;
 	bool IsLockedOn() const { return bLockedOn; }
 	FText GetLockedTargetName() const { return LockedTargetName; }
 	bool HasLockedPart() const { return bHasLockedPart; }
@@ -86,6 +89,14 @@ public:
 private:
 	void HandleAttributeChanged(const FOnAttributeChangeData& Data);
 	void HandleOverheatedChanged(const FGameplayTag Tag, int32 NewCount);
+	void HandleDefenseDownTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void HandleDeadTagChanged(const FGameplayTag Tag, int32 NewCount);
+	void HandleActiveGameplayEffectAdded(UAbilitySystemComponent* Target, const FGameplayEffectSpec& SpecApplied, FActiveGameplayEffectHandle ActiveHandle);
+	void HandleActiveGameplayEffectRemoved(const FActiveGameplayEffect& RemovedEffect);
+	void HandleDefenseDownStackChanged(FActiveGameplayEffectHandle Handle, int32 NewStackCount, int32 PreviousStackCount);
+	void BindDefenseDownStackDelegate(FActiveGameplayEffectHandle ActiveHandle);
+	void BindExistingDefenseDownEffect();
+	void RefreshDefenseDownStacks();
 	void HandleGuardFeedback(const FGameplayEventData* Payload, bool bPerfect);
 	void HandlePlayerDamaged(AActor* Instigator, AActor* Causer, const FGameplayEffectSpec* Spec,
 		float Damage, float OldHealth, float NewHealth);
@@ -134,6 +145,10 @@ private:
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter="IsOverheated", Category="Knight|Status", meta=(AllowPrivateAccess=true))
 	bool bOverheated = false;
+
+	/** 방어력 감소(방깎) 현재 중첩 수(0..3). */
+	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter, Category="Knight|Status", meta=(AllowPrivateAccess=true))
+	int32 DefenseDownStacks = 0;
 
 	UPROPERTY(BlueprintReadOnly, FieldNotify, Getter="IsLockedOn", Category="Knight|Status", meta=(AllowPrivateAccess=true))
 	bool bLockedOn = false;
@@ -192,6 +207,12 @@ private:
 	FGameplayTag LockedPartTag;
 	TArray<TPair<FGameplayAttribute, FDelegateHandle>> AttributeHandles;
 	FDelegateHandle OverheatedHandle;
+	FDelegateHandle DefenseDownTagHandle;
+	FDelegateHandle DeadTagHandle;
+	FDelegateHandle DefenseDownEffectAddedHandle;
+	FDelegateHandle DefenseDownEffectRemovedHandle;
+	FDelegateHandle DefenseDownStackChangeHandle;
+	FActiveGameplayEffectHandle BoundDefenseDownHandle;
 	FDelegateHandle GroggyHandle;
 	FDelegateHandle KnockdownHandle;
 	FDelegateHandle PerfectGuardHandle;

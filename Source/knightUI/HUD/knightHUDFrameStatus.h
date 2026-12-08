@@ -5,6 +5,7 @@
 #include "Character/knightPartHealthComponent.h"
 #include "Containers/Ticker.h"
 #include "FieldNotificationId.h"
+#include "Fonts/SlateFontInfo.h"
 #include "knightHUDFrameStatus.generated.h"
 
 class APawn;
@@ -24,9 +25,14 @@ class KNIGHTUI_API UknightHUDFrameStatus : public UUserWidget
 {
 	GENERATED_BODY()
 
+public:
+	UknightHUDFrameStatus(const FObjectInitializer& ObjectInitializer);
+
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& CullingRect,
+		FSlateWindowElementList& Out, int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled) const override;
 
 	UPROPERTY(BlueprintReadOnly, Category="Knight|HUD", meta=(BindWidgetOptional))
 	TObjectPtr<UImage> Img_PartHead;
@@ -59,6 +65,26 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD", meta=(ClampMin=0, ClampMax=1))
 	float DamagedThreshold = 0.3f;
 
+	/** 방어력 감소(방깎) 다이어그램 브래킷 및 활성 칸 색상(딥 바이올렛, #9E58F0). */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|DefenseDown")
+	FLinearColor DefenseDownColor = FLinearColor(FColor(0x9E, 0x58, 0xF0));
+
+	/** 방어력 감소 홀로그램 색수차 고스트 색(기존 HUD 조종석 톤과 통일, #5FC8F0). */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|DefenseDown")
+	FLinearColor DefenseDownGhostColor = FLinearColor(FColor(0x5F, 0xC8, 0xF0, 0x44));
+
+	/** 방어력 감소 DEF 수치 텍스트 색상(라일락-프로스트, #E4DCFA). */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|DefenseDown")
+	FLinearColor DefenseDownTextColor = FLinearColor(FColor(0xE4, 0xDC, 0xFA));
+
+	/** 방어력 감소 텔레메트리 배경 플레이트 색상(반투명 조종석 다크 네이비, #0A111D 30% 알파). */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|DefenseDown")
+	FLinearColor DefenseDownPlateColor = FLinearColor(FColor(0x0A, 0x11, 0x1D, 0x4C));
+
+	/** 중첩이 올라갈 때만 재생하는 홀로그램 BootFlicker 점등 시간(초). */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|DefenseDown", meta=(ClampMin=0.05, Units="s"))
+	float DefenseDownBootFlickerTime = 0.20f;
+
 private:
 	friend struct FKnightRaidHUDFeedbackCheck;
 
@@ -67,10 +93,19 @@ private:
 	void RefreshPartColors();
 	void StartPartFlash(EknightBodyPart Part);
 	bool TickPartFlash(float DeltaTime);
+	void UpdateDefenseDownState(int32 NewStacks);
+	bool TickDefenseDown(float DeltaTime);
 
 	TWeakObjectPtr<UknightVM_PlayerStatus> ViewModel;
 	TWeakObjectPtr<APawn> HitPawn;
+	TWeakObjectPtr<APawn> DefenseDownPawn;
 	FDelegateHandle HitHandle;
 	FTSTicker::FDelegateHandle HitTicker;
+	FTSTicker::FDelegateHandle DefenseDownTicker;
+	FSlateFontInfo DefenseDownFont;
 	float PartFlashLeft[knightPartHealth::PartCount] = {};
+	int32 DisplayedDefenseDownStacks = 0;
+	float DefenseDownShownTime = 0.f;
+	float DefenseDownFlickerElapsed = 0.f;
+	bool bDefenseDownBootFlicker = false;
 };
