@@ -112,15 +112,27 @@ bool UknightGameplayAbility_MonsterMeleeAttack::PredictGuardSwing(const ACharact
 	const auto* Owner = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	const auto* Mesh = Owner ? Owner->GetMesh() : nullptr;
 	const auto* Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
-	if (!Anim || !Montage || Montage->SlotAnimTracks.IsEmpty() || !Anim->Montage_IsPlaying(Montage)) return false;
+	if (!Anim || !Montage || Montage->SlotAnimTracks.IsEmpty() || !Anim->Montage_IsPlaying(Montage))
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: guard forecast skipped (montage %s not playing)."), *GetName(), *GetNameSafe(Montage));
+		return false;
+	}
 	const float Now = Anim->Montage_GetPosition(Montage);
 	float First = UE_BIG_NUMBER;
 	for (const auto& Event : Montage->Notifies)
 		if (Cast<UknightAnimNotifyState_MeleeTrace>(Event.NotifyStateClass))
 			First = FMath::Min(First, Event.GetTriggerTime());
-	if (First == UE_BIG_NUMBER || Now >= First) return false;
+	if (First == UE_BIG_NUMBER || Now >= First)
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: guard forecast skipped (now %.3f >= first trace %.3f)."), *GetName(), Now, First);
+		return false;
+	}
 	SecondsToImpact = UknightAnimNotifyState_PlayRate::GetPlaySeconds(*Montage, Now, First, PlayRate);
-	if (SecondsToImpact < MinGuardLead) return false;
+	if (SecondsToImpact < MinGuardLead)
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: guard forecast skipped (lead %.3fs < %.3fs; now %.3f, first %.3f)."), *GetName(), SecondsToImpact, MinGuardLead, Now, First);
+		return false;
+	}
 
 	const FVector ToTarget = Defender.GetActorLocation() - Owner->GetActorLocation();
 	const FVector Planned = PlannedLunge(*Owner, ToTarget, LungeReach, LungeMaxDistance);
@@ -161,7 +173,11 @@ bool UknightGameplayAbility_MonsterMeleeAttack::PredictGuardSwing(const ACharact
 			Samples.Add({Base, Tip, FVector(Travel.X, Travel.Y, 0.f), Trace.Radius, FMath::Clamp(Trace.BladeSamples, 2, 16), Step == 0});
 		}
 	}
-	if (Samples.IsEmpty()) return false;
+	if (Samples.IsEmpty())
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: guard forecast skipped (no swing samples at %.3f)."), *GetName(), First);
+		return false;
+	}
 	FVector FarTravel = FVector::ZeroVector;
 	for (const auto& Sample : Samples)
 		if (Sample.Travel.SizeSquared2D() > FarTravel.SizeSquared2D()) FarTravel = Sample.Travel;
