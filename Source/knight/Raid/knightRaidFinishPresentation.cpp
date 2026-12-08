@@ -8,6 +8,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/AssetManager.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/World.h"
 #include "Environment/knightWaterRippleSubsystem.h"
@@ -36,9 +37,16 @@ namespace knightRaidFinish
 	constexpr float ImpactTimeout = 3.f;
 
 	/**
+	 * 레터박스 바를 넣는 플레이어 화면 ZOrder. HUD 레이아웃(UknightUISubsystem, 1000)보다 아래라서
+	 * 연출 중에도 보이는 목표 패널·대화창 글자가 바에 잘리지 않고 바 위에 그려진다.
+	 */
+	constexpr int32 LetterboxZOrder = 900;
+
+	/**
 	 * 카메라 ConstrainedAspectRatio를 매 프레임 리사이즈하면 TSR/Lumen/HZB/VSM 렌더타겟이
 	 * 매 프레임 재할당·히스토리 무효화되어 프레임이 급락한다.
 	 * 대신 뷰포트 해상도는 고정한 채 경량 Slate Leaf 위젯으로 상하 레터박스 바만 그린다.
+	 * 바는 플레이어 화면 레이어(LetterboxZOrder)에 넣는다. 뷰포트 오버레이에 넣으면 HUD 위를 덮어 글자를 반쯤 가린다.
 	 */
 	class SFinishLetterboxOverlay final : public SLeafWidget
 	{
@@ -94,6 +102,7 @@ namespace knightRaidFinish
 		TSharedPtr<FStreamableHandle> PreloadHandle;
 		TSharedPtr<SFinishLetterboxOverlay> LetterboxWidget;
 		TWeakObjectPtr<UGameViewportClient> LetterboxViewport;
+		TWeakObjectPtr<ULocalPlayer> LetterboxPlayer;
 		bool bUseBoneBoundsFallback = false;
 		uint64 CachedBodyCenterFrame = MAX_uint64;
 		FVector CachedBodyCenter = FVector::ZeroVector;
@@ -101,16 +110,25 @@ namespace knightRaidFinish
 
 	TMap<TWeakObjectPtr<const UknightRaidFinishPresentation>, FFinishPresentationRuntime> GPresentationRuntimes;
 
+	void DetachLetterbox(FFinishPresentationRuntime& Runtime)
+	{
+		ULocalPlayer* const Player = Runtime.LetterboxPlayer.Get();
+		if (Runtime.LetterboxWidget.IsValid() && Runtime.LetterboxViewport.IsValid() && Player)
+		{
+			Runtime.LetterboxViewport->RemoveViewportWidgetForPlayer(Player, Runtime.LetterboxWidget.ToSharedRef());
+		}
+		Runtime.LetterboxWidget.Reset();
+		Runtime.LetterboxViewport.Reset();
+		Runtime.LetterboxPlayer.Reset();
+	}
+
 	void CleanupStaleRuntimes()
 	{
 		for (auto It = GPresentationRuntimes.CreateIterator(); It; ++It)
 		{
 			if (!It.Key().IsValid())
 			{
-				if (It.Value().LetterboxWidget.IsValid() && It.Value().LetterboxViewport.IsValid())
-				{
-					It.Value().LetterboxViewport->RemoveViewportWidgetContent(It.Value().LetterboxWidget.ToSharedRef());
-				}
+				DetachLetterbox(It.Value());
 				if (It.Value().PreloadHandle.IsValid())
 				{
 					It.Value().PreloadHandle->ReleaseHandle();
@@ -136,12 +154,7 @@ namespace knightRaidFinish
 	{
 		if (FFinishPresentationRuntime* const Runtime = GPresentationRuntimes.Find(Owner))
 		{
-			if (Runtime->LetterboxWidget.IsValid() && Runtime->LetterboxViewport.IsValid())
-			{
-				Runtime->LetterboxViewport->RemoveViewportWidgetContent(Runtime->LetterboxWidget.ToSharedRef());
-			}
-			Runtime->LetterboxWidget.Reset();
-			Runtime->LetterboxViewport.Reset();
+			DetachLetterbox(*Runtime);
 		}
 	}
 
@@ -406,13 +419,16 @@ void UknightRaidFinishPresentation::BeginSlow()
 		View->LensSettings.DiaphragmBladeCount = 5;
 		if (bUseLetterbox)
 		{
-			if (UGameViewportClient* const Viewport = World->GetGameViewport())
+			UGameViewportClient* const Viewport = World->GetGameViewport();
+			ULocalPlayer* const LocalPlayer = PC->GetLocalPlayer();
+			if (Viewport && LocalPlayer)
 			{
 				knightRaidFinish::FFinishPresentationRuntime& Runtime = knightRaidFinish::GPresentationRuntimes.FindOrAdd(this);
 				knightRaidFinish::RemoveLetterboxOverlay(this);
 				Runtime.LetterboxWidget = SNew(knightRaidFinish::SFinishLetterboxOverlay);
 				Runtime.LetterboxViewport = Viewport;
-				Viewport->AddViewportWidgetContent(Runtime.LetterboxWidget.ToSharedRef(), 5);
+				Runtime.LetterboxPlayer = LocalPlayer;
+				Viewport->AddViewportWidgetForPlayer(LocalPlayer, Runtime.LetterboxWidget.ToSharedRef(), knightRaidFinish::LetterboxZOrder);
 			}
 		}
 		const float SavedShutter = View->PostProcessSettings.CameraShutterSpeed;
