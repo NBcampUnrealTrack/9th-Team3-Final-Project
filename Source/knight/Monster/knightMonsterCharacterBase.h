@@ -306,9 +306,25 @@ protected:
 
 	/** 분노 중에만 가드 불가 태그와 가루 오라(MonsterDefinition의 bEnragedUnguardable, EnragedAura*)를 켠다. */
 	void UpdateEnragedAura();
-	/** 가루 오라 반경 안의 플레이어에게 EnragedAuraEffect를 건다. */
+	/**
+	 * 가루 오라 판정(EnragedAuraInterval마다): 반경 안 플레이어의 오염 게이지를 채우고 밖이면 같은 속도로 줄인다.
+	 * 게이지가 가득 찬 채 안에 있는 동안만 EnragedAuraEffect를 건다. 분노가 끝나도 게이지가 다 빠질 때까지 돈다.
+	 */
 	void ApplyEnragedAura();
+	/** 이 몬스터가 건 EnragedAuraEffect를 지운다. */
+	void RemoveEnragedAuraEffect(UAbilitySystemComponent* TargetASC) const;
+	/** 모든 플레이어의 오염 게이지를 0으로 하고 HUD에 알린다(몬스터가 죽거나 사라질 때). */
+	void ClearAuraContamination();
 	FTimerHandle EnragedAuraTimer;
+	/** 분노 중이라 가루 오라가 켜져 있다(UpdateEnragedAura). 꺼져도 게이지가 남아 있으면 타이머는 줄이기만 하며 돈다. */
+	bool bEnragedAuraOn = false;
+	struct FAuraExposure
+	{
+		/** 오라 안에 머문 시간(실제 시간, 0..EnragedAuraFillTime). */
+		float Seconds = 0.f;
+		bool bInside = false;
+	};
+	TMap<TWeakObjectPtr<APawn>, FAuraExposure> AuraExposure;
 	double AuraSuspendedUntil = 0.0;
 	double AuraResumeNotBefore = 0.0;
 	double AuraWarningStartsAt = 0.0;

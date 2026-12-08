@@ -29,6 +29,13 @@ public:
 	bool bScaleByRemainingHealth = false;
 	UPROPERTY(EditDefaultsOnly, Category="Burn", meta=(ClampMin=0, ClampMax=1, EditCondition="bScaleByRemainingHealth"))
 	float MinHealthScale = 0.2f;
+
+	/**
+	 * 처음 걸릴 때 파일럿 화상 경고(UknightUISettings BurnWarningVoice, "기체 표면 과열")를 낸다. 불이 아닌 지속 피해(흑관 가루 오라)는
+	 * 자기 안내가 따로 있어 끈다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Burn")
+	bool bAnnounceBurnWarning = true;
 };
 
 /**

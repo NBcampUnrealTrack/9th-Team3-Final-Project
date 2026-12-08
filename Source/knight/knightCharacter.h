@@ -336,6 +336,15 @@ public:
 	void PlayRepairKitGainEffect(bool bKitGranted = true);
 	FSimpleMulticastDelegate OnRepairKitGained;
 
+	/**
+	 * 몬스터 오라(흑관 분노 가루)의 오염 게이지. 오라를 가진 몬스터가 판정 주기마다 넣고, HUD(UknightHUDAuraContamination)가 읽는다.
+	 * Ratio 0..1은 가득 차야 피해가 시작되는 게이지, bInside는 이번 판정에 오라 안, bDamaging은 가득 차서 피해가 들어가는 중.
+	 */
+	void SetAuraContamination(float Ratio, bool bInside, bool bDamaging);
+	float GetAuraContamination() const { return AuraContamination; }
+	bool IsInsideContaminatingAura() const { return bInsideContaminatingAura; }
+	bool IsAuraContaminationDamaging() const { return bAuraContaminationDamaging; }
+
 	/** 조작이나 UI에서 오는 이동 입력을 처리한다 */
 	UFUNCTION(BlueprintCallable, Category="Input")
 	virtual void DoMove(float Right, float Forward);
@@ -366,4 +375,8 @@ private:
 
 	bool bAbilitySystemInitialized = false;
 	bool bIsDying = false;
+
+	float AuraContamination = 0.f;
+	bool bInsideContaminatingAura = false;
+	bool bAuraContaminationDamaging = false;
 };
