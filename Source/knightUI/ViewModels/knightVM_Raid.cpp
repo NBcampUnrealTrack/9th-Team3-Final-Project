@@ -49,17 +49,19 @@ void UknightVM_Raid::RefreshTimer()
 	const UknightRaidDefinition* const Definition = RaidState ? RaidState->GetRaidDefinition() : nullptr;
 	const UknightMonsterDefinition* const Target = Definition ? Definition->TargetMonster.Get() : nullptr;
 	// 어려움 의뢰로 들어온 레이드는 목표 뒤에 난이도를 붙인다 (#1108). 보통은 그대로 둔다.
-	bool bHard = false;
+	const FKnightQuestRunContext* Quest = nullptr;
 	if (const UGameInstance* const GameInstance = RaidState && RaidState->GetWorld() ? RaidState->GetWorld()->GetGameInstance() : nullptr)
 	{
-		FKnightQuestRunContext Quest;
 		const UknightRaidSubsystem* const Raids = GameInstance->GetSubsystem<UknightRaidSubsystem>();
-		bHard = Raids && Raids->GetActiveQuestRunContext(Quest) && Quest.Difficulty == EKnightQuestDifficulty::Hard;
+		Quest = Raids ? Raids->FindQuestContextForDisplay(Raids->GetCurrentRunId()) : nullptr;
 	}
-	const FText Objective = Target && !Target->DisplayName.IsEmpty()
-		? (bHard ? FText::Format(NSLOCTEXT("knightHUD", "HuntObjectiveHard", "{0} 토벌 (어려움)"), Target->DisplayName)
-			: FText::Format(NSLOCTEXT("knightHUD", "HuntObjective", "{0} 토벌"), Target->DisplayName))
-		: FText::GetEmpty();
+	const bool bHard = Quest && Quest->Difficulty == EKnightQuestDifficulty::Hard;
+	FText Objective;
+	if (bHard && !Quest->DisplayName.IsEmpty())
+		Objective = Quest->DisplayName;
+	else if (Target && !Target->DisplayName.IsEmpty())
+		Objective = FText::Format(bHard ? NSLOCTEXT("knightHUD", "HuntObjectiveHard", "{0} 토벌 (어려움)")
+			: NSLOCTEXT("knightHUD", "HuntObjective", "{0} 토벌"), Target->DisplayName);
 	if (!Objective.EqualTo(ObjectiveText))
 	{
 		UE_MVVM_SET_PROPERTY_VALUE(ObjectiveText, Objective);

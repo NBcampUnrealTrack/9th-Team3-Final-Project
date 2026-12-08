@@ -526,7 +526,7 @@ int32 UknightHUDRepairKit::NativePaint(const FPaintArgs& Args, const FGeometry& 
 	if (!bPerfectFlash) return LayerId + 1;
 	FSlateFontInfo Font = PerfectGuardFont;
 	Font.Size = FMath::RoundToInt(Font.Size * UknightSettingsSubsystem::GetCombatGuideScale(GetOwningLocalPlayer()));
-	const FText Text = NSLOCTEXT("knightHUD", "PerfectGuard", "퍼펙트 가드");
+	const FText Text = NSLOCTEXT("knightHUD", "PerfectGuard", "패링");
 	const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Text, Font);
 	const FVector2D Label(-14.f - TextSize.X, (Size.Y - TextSize.Y) * .5);
 	knightHUDDraw::Box(Out, LayerId + 1, Geometry, Label - FVector2D(6.f, 2.f), TextSize + FVector2D(12.f, 4.f),

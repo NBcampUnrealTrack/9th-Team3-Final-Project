@@ -626,8 +626,8 @@ msgstr "A Day at the Outpost"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.Body
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.Body
 msgctxt ",B74FCC9A42E7290CCFAAF4BBA035633B"
-msgid "최종 보스를 처치하고 중심 시설의 연쇄 붕괴를 저지한다. 괴수의 대규모 이동도 점차 잦아들고, 연결된 거점들이 안정적인 교역과 복구를 시작한다. 이는 본편의 명확한 승리로 남는다.\n\n동물들에게 이미 일어난 변화와 형성된 먹이사슬은 계속 존재한다. 엔딩은 되살아난 시장과 대장간, 다시 오가는 수송대, 그리고 거점 밖에서 살아가는 괴수들을 함께 보여 주는 방향을 제안한다.\n\n나이트의 조종사는 복구된 거점의 정비고로 돌아온다. 다음 출격은 눈앞의 멸망을 막기 위한 마지막 도박에서, 사람들이 살아갈 영역을 유지하고 넓히는 활동으로 이어진다."
-msgstr "The final boss is defeated and the chain collapse of the central facility is stopped. The large-scale movement of monsters gradually subsides, and the connected outposts begin stable trade and restoration. This remains the main story's clear victory.\n\nThe changes that have already happened to animals and the food chains that have formed continue to exist. We propose an ending that shows the revived markets and forges, the convoys traveling again, and the monsters living outside the outposts, all together.\n\nThe Knight's pilot returns to the maintenance bay of the restored outpost. The next sortie shifts from a last gamble to stop imminent destruction to the work of keeping and expanding the places where people can live."
+msgid "최종 보스를 처치하고 남부 옛 성터에 있는 시설의 연쇄 붕괴를 저지한다. 괴수의 대규모 이동도 점차 잦아들고, 연결된 거점들이 안정적인 교역과 복구를 시작한다. 이는 본편의 명확한 승리로 남는다.\n\n동물들에게 이미 일어난 변화와 형성된 먹이사슬은 계속 존재한다. 엔딩은 되살아난 시장과 대장간, 다시 오가는 수송대, 그리고 거점 밖에서 살아가는 괴수들을 함께 보여 주는 방향을 제안한다.\n\n나이트의 조종사는 복구된 거점의 정비고로 돌아온다. 다음 출격은 눈앞의 멸망을 막기 위한 마지막 도박에서, 사람들이 살아갈 영역을 유지하고 넓히는 활동으로 이어진다."
+msgstr "The final boss is defeated and the chain collapse of the facilities at the Southern Castle Ruins is stopped. The large-scale movement of monsters gradually subsides, and the connected outposts begin stable trade and restoration. This remains the main story's clear victory.\n\nThe changes that have already happened to animals and the food chains that have formed continue to exist. We propose an ending that shows the revived markets and forges, the convoys traveling again, and the monsters living outside the outposts, all together.\n\nThe Knight's pilot returns to the maintenance bay of the restored outpost. The next sortie shifts from a last gamble to stop imminent destruction to the work of keeping and expanding the places where people can live."
 
 #. Key:	597D8FE3465DBB41EE620884453B49F1
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.Heading
@@ -640,8 +640,8 @@ msgstr "Ending: A World That Can Start Again"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.ReaderBody
 msgctxt ",B873FB1841BF0639FD50FEBD9DE28D5A"
-msgid "흑관 토벌로 중앙 에너지 시설의 대규모 방출과 연쇄 붕괴를 막았다. 거점을 덮치던 괴수들의 이동도 잦아들었다.\n\n거점 사이에 물자가 다시 오가기 시작했다. 상인은 들어온 물자를 정리하고, 기술자들은 미뤄 둔 시설 복구를 이어 갔다. 나이트는 정비고로 돌아왔고, 정비사들은 기체의 손상된 곳을 살폈다."
-msgstr "The hunt for Heukgwan averted a massive discharge at the central energy facility and the chain of collapses that would have followed. The migrations that threatened the outposts subsided.\n\nGoods began moving between settlements again. Traders sorted new deliveries. Technicians returned to long-delayed repairs. Knight returned to the maintenance bay, where mechanics inspected the frame for damage."
+msgid "흑관 토벌로 남부 옛 성터에서 일어날 대규모 방출과 연쇄 붕괴를 막았다. 거점을 덮치던 괴수들의 이동도 잦아들었다.\n\n거점 사이에 물자가 다시 오가기 시작했다. 상인은 들어온 물자를 정리하고, 기술자들은 미뤄 둔 시설 복구를 이어 갔다. 나이트는 정비고로 돌아왔고, 정비사들은 기체의 손상된 곳을 살폈다."
+msgstr "The hunt for Heukgwan averted a massive discharge at the Southern Castle Ruins and the chain of collapses that would have followed. The migrations that threatened the outposts subsided.\n\nGoods began moving between settlements again. Traders sorted new deliveries. Technicians returned to long-delayed repairs. Knight returned to the maintenance bay, where mechanics inspected the frame for damage."
 
 #. Key:	C1140A4A48022FE8BF42DAB668A8EDA7
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.ReaderHeading
@@ -962,8 +962,8 @@ msgstr "A Cry Across the Water"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.Body
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.Body
 msgctxt ",0C511E6749B3A5F040216D94FD4C99BF"
-msgid "조사 결과, 이상 에너지가 많이 축적된 지역들을 따라 이동하는 초대형 변이 개체가 확인된다. 이 개체 역시 동물의 변이에서 시작했지만, 오랜 축적 끝에 다른 괴수와 비교할 수 없는 규모로 성장했다.\n\n최종 보스는 모든 괴수에게 명령을 내리는 존재가 아니다. 이동과 에너지 흡수로 주변의 먹이와 서식 환경을 무너뜨려 다른 괴수들의 이동을 유발한다. 그 결과 인간의 거점에도 연쇄적인 피해가 발생한다.\n\n이 개체가 대규모 에너지 시설이 연결된 중심 구역에 도달하면, 축적된 에너지의 폭주와 시설의 연쇄 붕괴로 남은 거주권과 생태계가 광범위하게 파괴될 위험이 있다. 위협을 일으키는 기관, 규모와 구체적인 원리는 최종 보스 디자인과 함께 검토한다.\n\n플레이어는 탈환한 연구 시설의 자료로 약점과 이동 경로를 파악한다. 복구한 수송로로 연료와 부품을 운반하고, 여러 거점의 대장장이·정비사들이 모여 최종 출격을 준비한다. 본편 동안 복구한 거점망이 마지막 전투를 가능하게 한다."
-msgstr "The investigation confirms a colossal mutant specimen that moves along regions where anomalous energy has heavily accumulated. This specimen also began as a mutated animal, but after long accumulation it grew to a scale no other monster can compare to.\n\nThe final boss is not a being that commands all monsters. By moving and absorbing energy, it destroys the food and habitats around it, driving other monsters to migrate. As a result, a chain of damage strikes human outposts as well.\n\nIf this specimen reaches the central zone where large-scale energy facilities are connected, a runaway of the accumulated energy and a chain collapse of the facilities threaten to devastate the remaining habitable areas and the ecosystem over a wide area. The organ that causes the threat, its scale and its specific mechanism will be reviewed together with the final boss design.\n\nUsing data from the reclaimed research facility, the player learns its weak points and movement path. Fuel and parts are carried along the restored transport routes, and blacksmiths and maintenance technicians from many outposts gather to prepare the final sortie. The network of outposts restored during the main story is what makes the final battle possible."
+msgid "조사 결과, 이상 에너지가 많이 축적된 지역들을 따라 이동하는 초대형 변이 개체가 확인된다. 이 개체 역시 동물의 변이에서 시작했지만, 오랜 축적 끝에 다른 괴수와 비교할 수 없는 규모로 성장했다.\n\n최종 보스는 모든 괴수에게 명령을 내리는 존재가 아니다. 이동과 에너지 흡수로 주변의 먹이와 서식 환경을 무너뜨려 다른 괴수들의 이동을 유발한다. 그 결과 인간의 거점에도 연쇄적인 피해가 발생한다.\n\n이 개체가 대규모 에너지 시설이 연결된 남부 옛 성터에 도달하면, 축적된 에너지의 폭주와 시설의 연쇄 붕괴로 남은 거주권과 생태계가 광범위하게 파괴될 위험이 있다. 위협을 일으키는 기관, 규모와 구체적인 원리는 최종 보스 디자인과 함께 검토한다.\n\n플레이어는 탈환한 연구 시설의 자료로 약점과 이동 경로를 파악한다. 복구한 수송로로 연료와 부품을 운반하고, 여러 거점의 대장장이·정비사들이 모여 최종 출격을 준비한다. 본편 동안 복구한 거점망이 마지막 전투를 가능하게 한다."
+msgstr "The investigation confirms a colossal mutant specimen that moves along regions where anomalous energy has heavily accumulated. This specimen also began as a mutated animal, but after long accumulation it grew to a scale no other monster can compare to.\n\nThe final boss is not a being that commands all monsters. By moving and absorbing energy, it destroys the food and habitats around it, driving other monsters to migrate. As a result, a chain of damage strikes human outposts as well.\n\nIf this specimen reaches the Southern Castle Ruins, where large-scale energy facilities are linked, a runaway of the accumulated energy and a chain collapse of the facilities threaten to devastate the remaining habitable areas and the ecosystem over a wide area. The organ that causes the threat, its scale and its specific mechanism will be reviewed together with the final boss design.\n\nUsing data from the reclaimed research facility, the player learns its weak points and movement path. Fuel and parts are carried along the restored transport routes, and blacksmiths and maintenance technicians from many outposts gather to prepare the final sortie. The network of outposts restored during the main story is what makes the final battle possible."
 
 #. Key:	32960F624D642A7527E7DD887D0F178D
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.Heading
@@ -976,8 +976,8 @@ msgstr "Late Game: The Colossus That Collapses the Ecosystem"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.ReaderBody
 msgctxt ",E37E41654979FFFF6F7BD0BF713F6ED2"
-msgid "서로 떨어진 거점에서 비슷한 보고가 올라왔다. 둥지는 비어 있었고, 괴수들은 같은 방향으로 달아나고 있었다. 목격 지점을 따라가자 오래된 에너지 집적지들이 드러났다. 흑관이 지나간 자리였다.\n\n회수한 자료와 관측을 대조하자 다음 목적지가 옛 중앙 에너지 시설로 좁혀졌다. 그곳의 잔존 에너지까지 흡수하면 대규모 방출과 연쇄 붕괴가 일어날 수 있다. 각 거점은 마지막 출격에 쓸 연료와 부품을 보내기 시작했다."
-msgstr "Distant outposts began sending similar reports. Nests stood empty. Monsters were fleeing in the same direction. Following the sightings led to a succession of old energy reservoirs. Heukgwan had passed through them.\n\nSalvaged records and fresh observations pointed to the old central energy facility as its next destination. Absorbing the energy still stored there could trigger a massive discharge and a chain of collapses. The outposts began sending fuel and parts for a final sortie."
+msgid "서로 떨어진 거점에서 비슷한 보고가 올라왔다. 둥지는 비어 있었고, 괴수들은 같은 방향으로 달아나고 있었다. 목격 지점을 따라가자 오래된 에너지 집적지들이 드러났다. 흑관이 지나간 자리였다.\n\n회수한 자료와 관측을 대조하자 다음 목적지가 남부 옛 성터로 좁혀졌다. 그곳의 잔존 에너지까지 흡수하면 대규모 방출과 연쇄 붕괴가 일어날 수 있다. 각 거점은 마지막 출격에 쓸 연료와 부품을 보내기 시작했다."
+msgstr "Distant outposts began sending similar reports. Nests stood empty. Monsters were fleeing in the same direction. Following the sightings led to a succession of old energy reservoirs. Heukgwan had passed through them.\n\nSalvaged records and fresh observations pointed to the Southern Castle Ruins as its next destination. Absorbing the energy still stored there could trigger a massive discharge and a chain of collapses. The outposts began sending fuel and parts for a final sortie."
 
 #. Key:	C39D34DD4588BF87CD21EC9EA40B3D11
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.ReaderHeading
@@ -2201,8 +2201,8 @@ msgstr "Test Torso"
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_AttackEfficiency.DA_Socket_AttackEfficiency.Description
 #: /Game/Knight/Items/Sockets/DA_Socket_AttackEfficiency.DA_Socket_AttackEfficiency.Description
 msgctxt ",6BB83CEC48B97EAE36677FBABA473783"
-msgid "공격 스태미너 소모량이 10% 감소합니다."
-msgstr "Attack Stamina cost reduced by 10%."
+msgid "공격 시 부스트 게이지 소모량이 20% 감소합니다."
+msgstr "Attacks consume 20% less Boost Gauge."
 
 #. Key:	D5D4420140C1BDF23AE214A369282E4E
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_AttackEfficiency.DA_Socket_AttackEfficiency.DisplayName
@@ -2215,8 +2215,8 @@ msgstr "Attack Efficiency Module"
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_ChargeAssist.DA_Socket_ChargeAssist.Description
 #: /Game/Knight/Items/Sockets/DA_Socket_ChargeAssist.DA_Socket_ChargeAssist.Description
 msgctxt ",9749AE3041272215B6B352BD90F7212A"
-msgid "퍼펙트 가드로 수리키트를 채우는 데 필요한 횟수가 1번 줄어듭니다."
-msgstr "Reduces the number of Perfect Guards needed to fill a repair kit by 1."
+msgid "수리 키트 충전에 필요한 패링 횟수가 1회 줄어듭니다."
+msgstr "Charging a Repair Kit takes one fewer parry."
 
 #. Key:	CDEB01F94A6EC490F630449F5D159518
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_ChargeAssist.DA_Socket_ChargeAssist.DisplayName
@@ -2229,8 +2229,8 @@ msgstr "Charge Assist Module"
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_CoolantCycle.DA_Socket_CoolantCycle.Description
 #: /Game/Knight/Items/Sockets/DA_Socket_CoolantCycle.DA_Socket_CoolantCycle.Description
 msgctxt ",9980D3614C39D3FBFB62C6BEB74CAEAD"
-msgid "스태미너 회복량이 10% 증가합니다."
-msgstr "Stamina recovery increased by 10%."
+msgid "부스트 게이지 회복량이 20% 증가합니다."
+msgstr "Boost Gauge recovery increases by 20%."
 
 #. Key:	0418B7CC4C66EEDE5364419C915B081F
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_CoolantCycle.DA_Socket_CoolantCycle.DisplayName
@@ -2271,7 +2271,7 @@ msgstr "Load Reinforcement Module"
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_RepairExpansion.DA_Socket_RepairExpansion.Description
 #: /Game/Knight/Items/Sockets/DA_Socket_RepairExpansion.DA_Socket_RepairExpansion.Description
 msgctxt ",2631C69F4803D25BC3FFA499AD611AAA"
-msgid "수리키트 최대 보유량이 1 증가합니다."
+msgid "수리 키트 최대 보유량이 1 증가합니다."
 msgstr "Max repair kits held increased by 1."
 
 #. Key:	022247A44DB75D67310A20AE32A13219
@@ -2327,8 +2327,8 @@ msgstr "Abandon Raid"
 #. SourceLocation:	/Game/Knight/UI/HUD/WBP_HUDHint.WBP_HUDHint_C:WidgetTree.Txt_HintBody.Text
 #: /Game/Knight/UI/HUD/WBP_HUDHint.WBP_HUDHint_C:WidgetTree.Txt_HintBody.Text
 msgctxt "knightUI,HintPlaceholder"
-msgid "공격 직전에 가드하면 퍼펙트 가드"
-msgstr "Guard just before an attack lands for a Perfect Guard"
+msgid "공격이 닿기 직전에 가드하면 패링"
+msgstr "Guard just before impact to parry"
 
 #. Key:	ObjectivePlaceholder
 #. SourceLocation:	/Game/Knight/UI/HUD/WBP_HUDRaidTimer.WBP_HUDRaidTimer_C:WidgetTree.Txt_Objective.Text
@@ -4438,18 +4438,18 @@ msgid "다리 내구도"
 msgstr "Legs Durability"
 
 #. Key:	StatBoostRecovery
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(107)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(107)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(109)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(109)
 msgctxt "KnightMaintenance,StatBoostRecovery"
-msgid "부스트 회복"
-msgstr "Boost Recovery"
+msgid "부스트 게이지 회복"
+msgstr "Boost Gauge Recovery"
 
 #. Key:	StatBoostDelay
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(108)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(108)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(110)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(110)
 msgctxt "KnightMaintenance,StatBoostDelay"
-msgid "부스트 회복 지연"
-msgstr "Boost Recovery Delay"
+msgid "부스트 게이지 회복 지연"
+msgstr "Boost Gauge Recovery Delay"
 
 #. Key:	StatWeight
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(109)
@@ -4522,11 +4522,11 @@ msgid "설명 미설정"
 msgstr "Description not set"
 
 #. Key:	StatPerfectGuard
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(114)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(114)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(116)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(116)
 msgctxt "KnightMaintenance,StatPerfectGuard"
-msgid "완벽 방어 시간"
-msgstr "Perfect Guard Window"
+msgid "패링 판정 시간"
+msgstr "Parry Window"
 
 #. Key:	StatRepairEfficiency
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(115)
@@ -5019,11 +5019,11 @@ msgid "저장된 아이템 ID: {0}"
 msgstr "Saved item ID: {0}"
 
 #. Key:	SocketGuardDescription
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2128)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2128)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2313)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2313)
 msgctxt "KnightMaintenance,SocketGuardDescription"
-msgid "키트 충전에 필요한 퍼펙트 가드 횟수를 줄입니다. 최소 횟수는 1회입니다."
-msgstr "Reduces the number of Perfect Guards needed to charge a kit. The minimum is 1."
+msgid "키트 충전에 필요한 패링 횟수를 줄입니다. 최소 횟수는 1회입니다."
+msgstr "Reduces the parry count needed to charge a kit, to a minimum of 1."
 
 #. Key:	EquipmentLegs
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(213)
@@ -5033,25 +5033,25 @@ msgid "다리"
 msgstr "Legs"
 
 #. Key:	SocketActiveKit
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2142)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2142)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2327)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2327)
 msgctxt "KnightMaintenance,SocketActiveKit"
-msgid "수리키트 최대 +{0}"
+msgid "수리 키트 최대 +{0}"
 msgstr "Max Repair Kits +{0}"
 
 #. Key:	SocketActiveAttack
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2144)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2144)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2329)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2329)
 msgctxt "KnightMaintenance,SocketActiveAttack"
-msgid "공격 스태미너 비용 -{0}"
-msgstr "Attack Stamina Cost -{0}"
+msgid "공격 시 부스트 게이지 소모량 -{0}"
+msgstr "Attack Boost Gauge Cost −{0}"
 
 #. Key:	SocketActiveChargeExact
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2151)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2151)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2336)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2336)
 msgctxt "KnightMaintenance,SocketActiveChargeExact"
-msgid "키트 충전 퍼펙트 가드 {0}회 → {1}회"
-msgstr "Perfect Guards to charge a kit: {0} → {1}"
+msgid "키트 충전 패링 {0}회 → {1}회"
+msgstr "Parry count to charge a kit: {0} → {1}"
 
 #. Key:	SocketActiveChargeContext
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2153)
@@ -5950,25 +5950,25 @@ msgid "판매가 메모리에 반영됐지만 저장에 실패했습니다. 저�
 msgstr "The sale was applied in memory but saving failed. The save must be retried."
 
 #. Key:	SocketEffectKit
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(341)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(341)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(389)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(389)
 msgctxt "KnightMaintenance,SocketEffectKit"
-msgid "수리키트 최대량"
+msgid "수리 키트 최대량"
 msgstr "Max Repair Kits"
 
 #. Key:	SocketEffectAttack
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(342)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(342)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(390)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(390)
 msgctxt "KnightMaintenance,SocketEffectAttack"
-msgid "공격 스태미너 소모량"
-msgstr "Attack Stamina Cost"
+msgid "공격 시 부스트 게이지 소모량"
+msgstr "Attack Boost Gauge Cost"
 
 #. Key:	SocketEffectCharge
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(343)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(343)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(391)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(391)
 msgctxt "KnightMaintenance,SocketEffectCharge"
-msgid "키트 충전에 필요한 퍼펙트 가드"
-msgstr "Perfect Guards needed to charge a kit"
+msgid "키트 충전에 필요한 패링"
+msgstr "Parry Count to Charge a Kit"
 
 #. Key:	SocketEffectLoad
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(344)
@@ -5978,11 +5978,11 @@ msgid "장비 중량 한계"
 msgstr "Equipment Weight Limit"
 
 #. Key:	SocketEffectRecovery
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(345)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(345)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(393)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(393)
 msgctxt "KnightMaintenance,SocketEffectRecovery"
-msgid "스태미너 회복량"
-msgstr "Stamina Recovery"
+msgid "부스트 게이지 회복량"
+msgstr "Boost Gauge Recovery"
 
 #. Key:	SocketEffectFullHealth
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(346)
@@ -5999,11 +5999,11 @@ msgid "효과 확인 불가"
 msgstr "Cannot verify effect"
 
 #. Key:	SocketGuardOneLess
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(355)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(355)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(404)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(404)
 msgctxt "KnightMaintenance,SocketGuardOneLess"
-msgid "키트 충전에 필요한 퍼펙트 가드 -1회"
-msgstr "Perfect Guards needed to charge a kit -1"
+msgid "키트 충전에 필요한 패링 -1회"
+msgstr "Parry count to charge a kit −1"
 
 #. Key:	SocketInvalidEffectValue
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(357)
@@ -6104,11 +6104,11 @@ msgid "최대 체력"
 msgstr "Max Health"
 
 #. Key:	StatMaxBoost
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(79)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(79)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(81)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(81)
 msgctxt "KnightMaintenance,StatMaxBoost"
-msgid "최대 부스트"
-msgstr "Max Boost"
+msgid "최대 부스트 게이지"
+msgstr "Max Boost Gauge"
 
 #. Key:	StatAttack
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(80)
@@ -7224,11 +7224,11 @@ msgid "키 설정"
 msgstr "KEY BINDINGS"
 
 #. Key:	KeyDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(394)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(394)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(478)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(478)
 msgctxt "KnightSettingsScreen,KeyDesc"
-msgid "Enter 또는 클릭 후 새 키를 누르세요. Esc를 누르면 취소합니다."
-msgstr "Press Enter or click, then press a new key. Press Esc to cancel."
+msgid "키 칸을 선택한 뒤 새 키를 누르세요. Esc로 취소하고, 보조 키는 Delete 또는 우클릭으로 지웁니다."
+msgstr "Select a binding and press a new key. Esc cancels. Use Delete or right-click to clear a secondary binding."
 
 #. Key:	NoMappings
 #. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(399)
@@ -7518,11 +7518,11 @@ msgid "끄기"
 msgstr "Off"
 
 #. Key:	DefaultsStaged
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(843)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(843)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1065)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(1065)
 msgctxt "KnightSettingsScreen,DefaultsStaged"
-msgid "기본값을 불러왔습니다. 적용을 누르면 저장됩니다."
-msgstr "Defaults loaded. Press Apply to save."
+msgid "현재 탭의 기본값을 불러왔습니다. 적용을 누르면 저장됩니다."
+msgstr "Defaults loaded for this tab. Select Apply to save."
 
 #. Key:	QualityLow
 #. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(85)
@@ -7658,10 +7658,10 @@ msgid "! WARNING"
 msgstr "! WARNING"
 
 #. Key:	NoParry
-#. SourceLocation:	Source/knightUI/HUD/knightHUDAttackWarning.cpp(35)
-#: Source/knightUI/HUD/knightHUDAttackWarning.cpp(35)
+#. SourceLocation:	Source/knightUI/HUD/knightHUDAttackWarning.cpp(38)
+#: Source/knightUI/HUD/knightHUDAttackWarning.cpp(38)
 msgctxt "knightHUDAttackWarning,NoParry"
-msgid "NO PARRY"
+msgid "패링 불가"
 msgstr "NO PARRY"
 
 #. Key:	Scanning
@@ -8340,8 +8340,8 @@ msgstr "Where to strike\nWhen Janhyang lands after a glide or whirlwind and rais
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.ReaderDescription
 #: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.ReaderDescription
 msgctxt ",3450EA4043D55CE4A4C75751D95DA508"
-msgid "하늘을 덮는 검은 왕관\n\n오래된 이상 에너지 저장시설 주변에서 수십 년 동안 성장한 파충류계 변이 개체. 날개를 펼치면 길게 솟은 골격이 거대한 왕관의 형상을 이룬다. 기존 서식지에서 필요한 에너지를 얻지 못하면 다른 집적지를 찾아 이동한다.\n\n두꺼운 외피는 축적된 에너지를 견디고, 넓은 날개막은 이를 분산하고 방출한다. 분노하면 몸빛이 검게 변하며, 날개 안쪽과 목 아래로 보랏빛이 드러난다. 주위의 결정을 끌어모은 뒤에는 쌓인 힘을 한꺼번에 토해 낸다.\n\n흑관이 차지한 곳에서는 다른 괴수들이 서식지를 버리고 떠난다. 비어 버린 둥지와 같은 방향으로 달아나는 무리가 그 이동을 먼저 알린다."
-msgstr "The Black Crown That Blots Out the Sky\n\nA reptilian mutant that grew for decades near old anomalous-energy reservoirs. With wings outstretched, its elongated bones form an enormous crown. When its habitat no longer provides enough energy, it moves on to another reservoir.\n\nThick hide withstands the energy it stores. Broad wing membranes distribute and discharge it. In a rage its body darkens, revealing violet beneath its wings and throat. After drawing in nearby crystals, it releases its accumulated power in a single burst.\n\nOther monsters abandon any territory Heukgwan claims. Empty nests and herds fleeing in the same direction are the first signs of its passage."
+msgid "하늘을 덮는 검은 왕관\n\n오래된 이상 에너지 저장시설 주변에서 수십 년 동안 성장한 파충류계 변이 개체. 날개를 펼치면 길게 솟은 골격이 거대한 왕관의 형상을 이룬다. 기존 서식지에서 필요한 에너지를 얻지 못하면 다른 집적지를 찾아 이동한다.\n\n두꺼운 외피는 축적된 에너지를 견디고, 넓은 날개막은 이를 분산하고 방출한다. 분노하면 몸빛이 검게 변하며, 날개 안쪽과 목 아래로 보랏빛이 드러난다. 주위의 결정을 끌어모은 뒤에는 쌓인 힘을 한꺼번에 토해 낸다.\n\n흑관이 차지한 곳에서는 다른 괴수들이 서식지를 버리고 떠난다. 비어 버린 둥지와 같은 방향으로 달아나는 무리가 그 이동을 먼저 알린다. 마지막 목격 장소는 남부 옛 성터다."
+msgstr "The Black Crown That Blots Out the Sky\n\nA reptilian mutant that grew for decades near old anomalous-energy reservoirs. With wings outstretched, its elongated bones form an enormous crown. When its habitat no longer provides enough energy, it moves on to another reservoir.\n\nThick hide withstands the energy it stores. Broad wing membranes distribute and discharge it. In a rage its body darkens, revealing violet beneath its wings and throat. After drawing in nearby crystals, it releases its accumulated power in a single burst.\n\nOther monsters abandon any territory Heukgwan claims. Empty nests and herds fleeing in the same direction are the first signs of its passage. It was last sighted at the Southern Castle Ruins."
 
 #. Key:	D9AD7E4C314A5D7D87C51315742A0F71
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.CombatTips
@@ -8489,3 +8489,437 @@ msgstr "Tail"
 msgctxt "KnightCodex,PortraitWing"
 msgid "날개"
 msgstr "Wing"
+
+#. Key:	GuardTiming
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(57)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(57)
+msgctxt "KnightTutorialLessonPopup,GuardTiming"
+msgid "패링 가능한 공격이 닿기 직전에 가드를 누르세요."
+msgstr "Press Guard just before a parryable attack lands."
+
+#. Key:	CounterHeading
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(76)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(76)
+msgctxt "KnightTutorialLessonPopup,CounterHeading"
+msgid "패링 반격"
+msgstr "Parry Counter"
+
+#. Key:	CounterControl
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(76)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(76)
+msgctxt "KnightTutorialLessonPopup,CounterControl"
+msgid "패링 직후 입력해 반격"
+msgstr "Press immediately after a parry to counter"
+
+#. Key:	KitRecharge
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(78)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(78)
+msgctxt "KnightTutorialLessonPopup,KitRecharge"
+msgid "키트가 최대 수량보다 적으면 패링으로 충전됩니다. 게이지가 차면 키트 1개를 회복합니다."
+msgstr "When below the kit limit, each parry builds charge. Filling the gauge restores one kit."
+
+#. Key:	PerfectGuard
+#. SourceLocation:	Source/knightUI/HUD/knightHUDRepairKit.cpp(529)
+#: Source/knightUI/HUD/knightHUDRepairKit.cpp(529)
+msgctxt "knightHUD,PerfectGuard"
+msgid "패링"
+msgstr "Parry"
+
+#. Key:	BoostGaugeLabel
+#. SourceLocation:	/Game/Knight/UI/HUD/WBP_HUDPlayerStatus.WBP_HUDPlayerStatus_C:WidgetTree.Txt_BoostLabel.Text
+#: /Game/Knight/UI/HUD/WBP_HUDPlayerStatus.WBP_HUDPlayerStatus_C:WidgetTree.Txt_BoostLabel.Text
+msgctxt "knightUI,BoostGaugeLabel"
+msgid "부스트 게이지"
+msgstr "Boost Gauge"
+
+#. Key:	SouthernCastleRuins
+#. SourceLocation:	/Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(4).Stages.DisplayName
+#: /Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(4).Stages.DisplayName
+msgctxt "KnightLocations,SouthernCastleRuins"
+msgid "남부 옛 성터"
+msgstr "Southern Castle Ruins"
+
+#. Key:	Parry
+#. SourceLocation:	Source/knightUI/HUD/knightHUDAttackWarning.cpp(271)
+#: Source/knightUI/HUD/knightHUDAttackWarning.cpp(271)
+msgctxt "knightHUDAttackWarning,Parry"
+msgid "패링"
+msgstr "PARRY"
+
+#. Key:	GuideNormal
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(93)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(93)
+msgctxt "KnightSettingsScreen,GuideNormal"
+msgid "보통"
+msgstr "Normal"
+
+#. Key:	GuideLarge
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(94)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(94)
+msgctxt "KnightSettingsScreen,GuideLarge"
+msgid "크게"
+msgstr "Large"
+
+#. Key:	GuideExtraLarge
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(95)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(95)
+msgctxt "KnightSettingsScreen,GuideExtraLarge"
+msgid "아주 크게"
+msgstr "Extra Large"
+
+#. Key:	AutoScale
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(107)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(107)
+msgctxt "KnightSettingsScreen,AutoScale"
+msgid "자동"
+msgstr "Auto"
+
+#. Key:	RenderScale
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(441)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(441)
+msgctxt "KnightSettingsScreen,RenderScale"
+msgid "렌더 스케일"
+msgstr "Render Scale"
+
+#. Key:	RenderScaleDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(442)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(442)
+msgctxt "KnightSettingsScreen,RenderScaleDesc"
+msgid "출력 해상도에 대한 내부 렌더 해상도입니다. DLSS를 사용하면 DLSS가 제어합니다."
+msgstr "Sets the internal render resolution as a percentage of the output resolution. DLSS controls this when enabled."
+
+#. Key:	SectionCAMERA
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(458)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(458)
+msgctxt "KnightSettingsScreen,SectionCAMERA"
+msgid "카메라"
+msgstr "Camera"
+
+#. Key:	PadSensitivity
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(459)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(459)
+msgctxt "KnightSettingsScreen,PadSensitivity"
+msgid "패드 감도"
+msgstr "Controller Sensitivity"
+
+#. Key:	PadSensitivityDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(459)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(459)
+msgctxt "KnightSettingsScreen,PadSensitivityDesc"
+msgid "패드 오른쪽 스틱으로 시점이 도는 속도입니다. 100이 기본값입니다."
+msgstr "Sets how fast the camera turns when you move the right stick. The default is 100."
+
+#. Key:	InvertLookY
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(460)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(460)
+msgctxt "KnightSettingsScreen,InvertLookY"
+msgid "상하 반전"
+msgstr "Invert Vertical Look"
+
+#. Key:	InvertLookYDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(460)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(460)
+msgctxt "KnightSettingsScreen,InvertLookYDesc"
+msgid "시점을 위아래로 움직이는 방향을 뒤집습니다. 마우스와 패드에 모두 적용됩니다."
+msgstr "Reverses vertical camera movement for both mouse and controller."
+
+#. Key:	CameraShake
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(461)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(461)
+msgctxt "KnightSettingsScreen,CameraShake"
+msgid "화면 흔들림"
+msgstr "Camera Shake"
+
+#. Key:	CameraShakeDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(461)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(461)
+msgctxt "KnightSettingsScreen,CameraShakeDesc"
+msgid "타격·피격·보스 공격의 화면 흔들림 세기입니다. 0이면 흔들리지 않습니다."
+msgstr "Adjusts camera shake when you land a hit, take damage, or a boss attacks. Set to 0 to disable it."
+
+#. Key:	PadBinding
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(477)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(477)
+msgctxt "KnightSettingsScreen,PadBinding"
+msgid "현재 연결된 패드 버튼입니다."
+msgstr "Shows the assigned button on your controller."
+
+#. Key:	HoldBindingLabel
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(480)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(480)
+msgctxt "KnightSettingsScreen,HoldBindingLabel"
+msgid "{0} · 길게 누르기"
+msgstr "{0} · Hold"
+
+#. Key:	CameraLookBinding
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(487)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(487)
+msgctxt "KnightSettingsScreen,CameraLookBinding"
+msgid "시점 이동"
+msgstr "Look Around"
+
+#. Key:	PauseBinding
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(494)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(494)
+msgctxt "KnightSettingsScreen,PauseBinding"
+msgid "일시정지"
+msgstr "Pause"
+
+#. Key:	PauseBindingDescription
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(495)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(495)
+msgctxt "KnightSettingsScreen,PauseBindingDescription"
+msgid "전투 중 일시정지 메뉴를 열거나 닫습니다."
+msgstr "Opens or closes the pause menu during combat."
+
+#. Key:	DubbingVolume
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(505)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(505)
+msgctxt "KnightSettingsScreen,DubbingVolume"
+msgid "더빙 음량"
+msgstr "Voice Volume"
+
+#. Key:	DubbingVolumeDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(505)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(505)
+msgctxt "KnightSettingsScreen,DubbingVolumeDesc"
+msgid "더빙 음량을 조절합니다."
+msgstr "Adjusts the volume of dubbed dialogue."
+
+#. Key:	MuteUnfocused
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(506)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(506)
+msgctxt "KnightSettingsScreen,MuteUnfocused"
+msgid "창 전환 시 음소거"
+msgstr "Mute in Background"
+
+#. Key:	MuteUnfocusedDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(507)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(507)
+msgctxt "KnightSettingsScreen,MuteUnfocusedDesc"
+msgid "다른 창으로 전환하면 게임 소리를 끕니다. 끄면 다른 창을 보는 동안에도 계속 들립니다."
+msgstr "Mutes the game when you switch to another window. Turn this off to keep hearing game audio in the background."
+
+#. Key:	CombatGuideTextSize
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(511)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(511)
+msgctxt "KnightSettingsScreen,CombatGuideTextSize"
+msgid "전투 안내 글자 크기"
+msgstr "Combat Hint Text Size"
+
+#. Key:	CombatGuideTextSizeDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(512)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(512)
+msgctxt "KnightSettingsScreen,CombatGuideTextSizeDesc"
+msgid "전투 상태 알림, 튜토리얼 조작 안내와 상호작용 문구의 크기를 조절합니다."
+msgstr "Adjusts text size for combat status messages, tutorial controls, and interaction prompts."
+
+#. Key:	AssistantDubbing
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(520)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(520)
+msgctxt "KnightSettingsScreen,AssistantDubbing"
+msgid "더빙"
+msgstr "Voice Language"
+
+#. Key:	AssistantDubbingDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(521)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(521)
+msgctxt "KnightSettingsScreen,AssistantDubbingDesc"
+msgid "AI 비서의 음성 언어입니다. 적용하면 다음 대사부터 바뀝니다."
+msgstr "Selects the AI assistant’s voice language. The change takes effect with the next line of dialogue."
+
+#. Key:	TabDiscarded
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1066)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(1066)
+msgctxt "KnightSettingsScreen,TabDiscarded"
+msgid "현재 탭을 마지막으로 적용한 값으로 되돌렸습니다."
+msgstr "Restored this tab’s last applied settings."
+
+#. Key:	InvalidRenderScale
+#. SourceLocation:	Source/knight/Settings/knightGameUserSettings.cpp(370)
+#: Source/knight/Settings/knightGameUserSettings.cpp(370)
+msgctxt "KnightSettings,InvalidRenderScale"
+msgid "렌더 스케일 값을 확인해 주세요."
+msgstr "Check the render scale setting."
+
+#. Key:	SwitchTabHint
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(128)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(128)
+msgctxt "knightUI,SwitchTabHint"
+msgid "탭 전환"
+msgstr "Switch Tabs"
+
+#. Key:	BackActionCaption
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(132)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(132)
+msgctxt "knightUI,BackActionCaption"
+msgid "돌아가기"
+msgstr "Back"
+
+#. Key:	PromptMove
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(160)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(160)
+msgctxt "knightUI,PromptMove"
+msgid "이동"
+msgstr "Navigate"
+
+#. Key:	PromptSelect
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(161)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(161)
+msgctxt "knightUI,PromptSelect"
+msgid "선택"
+msgstr "Select"
+
+#. Key:	PromptCancel
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(162)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(162)
+msgctxt "knightUI,PromptCancel"
+msgid "취소"
+msgstr "Cancel"
+
+#. Key:	SecondaryBindingColumn
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(235)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(235)
+msgctxt "knightUI,SecondaryBindingColumn"
+msgid "보조 키"
+msgstr "Secondary Key"
+
+#. Key:	PadBindingColumn
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(327)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(327)
+msgctxt "knightUI,PadBindingColumn"
+msgid "패드 버튼"
+msgstr "Controller Button"
+
+#. Key:	PrimaryBindingColumn
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(327)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(327)
+msgctxt "knightUI,PrimaryBindingColumn"
+msgid "기본 키"
+msgstr "Primary Key"
+
+#. Key:	MouseLookGlyph
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(90)
+#: Source/knight/Input/knightInputGlyph.cpp(90)
+msgctxt "knightUI,MouseLookGlyph"
+msgid "마우스"
+msgstr "Mouse"
+
+#. Key:	UnassignedGlyph
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(129)
+#: Source/knight/Input/knightInputGlyph.cpp(129)
+msgctxt "knightUI,UnassignedGlyph"
+msgid "미지정"
+msgstr "Unassigned"
+
+#. Key:	GuardInput
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(58)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(58)
+msgctxt "KnightTutorialLessonPopup,GuardInput"
+msgid "가드"
+msgstr "Guard"
+
+#. Key:	KitHeading
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(77)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(77)
+msgctxt "KnightTutorialLessonPopup,KitHeading"
+msgid "수리 키트"
+msgstr "Repair Kit"
+
+#. Key:	SkillControl
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(49)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(49)
+msgctxt "KnightTutorialLessonPopup,SkillControl"
+msgid "무기 스킬"
+msgstr "Weapon Skill"
+
+#. Key:	GuardTitle
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(56)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(56)
+msgctxt "KnightTutorialLessonPopup,GuardTitle"
+msgid "가드"
+msgstr "Guard"
+
+#. Key:	Move
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(121)
+#: Source/knightUI/HUD/knightHUDHint.cpp(121)
+msgctxt "KnightTutorialControls,Move"
+msgid "기본 이동"
+msgstr "Move"
+
+#. Key:	Roll
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(123)
+#: Source/knightUI/HUD/knightHUDHint.cpp(123)
+msgctxt "KnightTutorialControls,Roll"
+msgid "구르기"
+msgstr "Dodge Roll"
+
+#. Key:	Jump
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(127)
+#: Source/knightUI/HUD/knightHUDHint.cpp(127)
+msgctxt "KnightTutorialControls,Jump"
+msgid "점프"
+msgstr "Jump"
+
+#. Key:	Stance
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(128)
+#: Source/knightUI/HUD/knightHUDHint.cpp(128)
+msgctxt "KnightTutorialControls,Stance"
+msgid "스탠스 전환"
+msgstr "Switch Stance"
+
+#. Key:	TapAttack
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(142)
+#: Source/knightUI/HUD/knightHUDHint.cpp(142)
+msgctxt "KnightTutorialControls,TapAttack"
+msgid "일반 공격 · 짧게 누르기"
+msgstr "Normal Attack · Tap"
+
+#. Key:	HoldAttack
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(143)
+#: Source/knightUI/HUD/knightHUDHint.cpp(143)
+msgctxt "KnightTutorialControls,HoldAttack"
+msgid "차지 강공격 · 길게 누르기"
+msgstr "Charged Heavy Attack · Hold"
+
+#. Key:	GroggyAttack
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(146)
+#: Source/knightUI/HUD/knightHUDHint.cpp(146)
+msgctxt "KnightTutorialControls,GroggyAttack"
+msgid "그로기 공격"
+msgstr "Attack the staggered enemy"
+
+#. Key:	PressToContinue
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(152)
+#: Source/knightUI/HUD/knightHUDHint.cpp(152)
+msgctxt "KnightTutorialControls,PressToContinue"
+msgid "눌러 계속"
+msgstr "Press to continue"
+
+#. Key:	DubbingKorean
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(91)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(91)
+msgctxt "KnightSettingsScreen,DubbingKorean"
+msgid "한국어"
+msgstr "Korean"
+
+#. Key:	DubbingEnglish
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(92)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(92)
+msgctxt "KnightSettingsScreen,DubbingEnglish"
+msgid "영어"
+msgstr "English"
+
+#. Key:	DubbingJapanese
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(93)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(93)
+msgctxt "KnightSettingsScreen,DubbingJapanese"
+msgid "일본어"
+msgstr "Japanese"
+
+#. Key:	DubbingChinese
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(94)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(94)
+msgctxt "KnightSettingsScreen,DubbingChinese"
+msgid "중국어"
+msgstr "Chinese"

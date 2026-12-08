@@ -86,8 +86,13 @@ namespace
 	/** 선택지 키 → 화면에 보이는 이름. 모르는 키(해상도·FPS 숫자, 언어 이름)는 그대로 보여 준다. */
 	FText OptionLabel(FName Setting, const FString& Key)
 	{
-		// Both Chinese text variants use the same recorded dialogue.
-		if (Setting == TEXT("Dubbing") && Key == TEXT("zh-Hans")) return FText::AsCultureInvariant(TEXT("中文"));
+		if (Setting == TEXT("Dubbing"))
+		{
+			if (Key == TEXT("ko")) return LOCTEXT("DubbingKorean", "한국어");
+			if (Key == TEXT("en")) return LOCTEXT("DubbingEnglish", "영어");
+			if (Key == TEXT("ja")) return LOCTEXT("DubbingJapanese", "일본어");
+			if (Key == TEXT("zh-Hans")) return LOCTEXT("DubbingChinese", "중국어");
+		}
 		if (Key == UKnightSettingsWidget::OnText) return LOCTEXT("OptionOn", "켜기");
 		if (Key == UKnightSettingsWidget::OffText) return LOCTEXT("OptionOff", "끄기");
 		if (Key == TEXT("GuideNormal")) return LOCTEXT("GuideNormal", "보통");

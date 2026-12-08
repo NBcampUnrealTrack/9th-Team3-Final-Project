@@ -126,7 +126,7 @@ namespace
 			if (Key == EKeys::Gamepad_Special_Right) return {bPS ? INVTEXT("Options") : INVTEXT("≡"), bPS ? 72.f : 32.f};
 			if (Key == EKeys::Gamepad_Special_Left) return {INVTEXT("▣"), 32};
 		}
-		const FText Name = Key.IsValid() ? Key.GetDisplayName(false) : INVTEXT("미지정");
+		const FText Name = Key.IsValid() ? Key.GetDisplayName(false) : NSLOCTEXT("knightUI", "UnassignedGlyph", "미지정");
 		return {Name, FMath::Max(32.f, 16.f + Name.ToString().Len() * 14.f)};
 	}
 

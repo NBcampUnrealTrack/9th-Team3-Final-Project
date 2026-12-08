@@ -54,7 +54,7 @@ namespace
 		{
 			static const TArray<FBriefingPage> GuardPage = {
 				{TEXT("PerfectGuard"), LOCTEXT("GuardTitle", "가드"),
-					LOCTEXT("GuardTiming", "퍼펙트 가드가 가능한 공격은 닿기 직전에 가드를 누르세요."),
+					LOCTEXT("GuardTiming", "패링 가능한 공격이 닿기 직전에 가드를 누르세요."),
 					{InputTag_Guard, LOCTEXT("GuardInput", "가드")}, {}, {}, {}}
 			};
 			return GuardPage;
@@ -73,9 +73,9 @@ namespace
 				LOCTEXT("HeavyHeading", "강공격"), {InputTag_Attack_Secondary, LOCTEXT("HeavyHoldControl", "길게 누르기 · 차지 후 떼면 강공격")},
 				FText::GetEmpty()},
 			{TEXT("Counter"), LOCTEXT("CounterPage", "반격과 수리"),
-				LOCTEXT("CounterHeading", "패링 반격"), {InputTag_Attack_Primary, LOCTEXT("CounterControl", "퍼펙트 가드 직후 입력해 반격")},
+				LOCTEXT("CounterHeading", "패링 반격"), {InputTag_Attack_Primary, LOCTEXT("CounterControl", "패링 직후 입력해 반격")},
 				LOCTEXT("KitHeading", "수리 키트"), {InputTag_Item_Use, LOCTEXT("KitControl", "눌러서 수리")},
-				LOCTEXT("KitRecharge", "키트가 최대 수량보다 적으면 퍼펙트 가드로 충전됩니다. 게이지가 차면 키트 1개를 회복합니다.")}
+				LOCTEXT("KitRecharge", "키트가 최대 수량보다 적으면 패링으로 충전됩니다. 게이지가 차면 키트 1개를 회복합니다.")}
 		};
 		return Pages;
 	}
