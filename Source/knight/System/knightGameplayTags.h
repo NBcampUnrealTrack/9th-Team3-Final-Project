@@ -138,6 +138,7 @@ namespace knightGameplayTags
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Monster_TakeOff);
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Parried_NoPoise);
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Monster_Land);
+	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Event_Monster_CrystalBlastStagger);
 
 	// SetByCaller 수치
 	KNIGHT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(SetByCaller_Damage);

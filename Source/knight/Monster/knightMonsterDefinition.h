@@ -850,7 +850,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	FknightMonsterHitFlinch HitFlinch;
 
-	/** 플레이어가 기폭한 결정에 맞을 때 움찔 동작과 함께 낼 비명. 설정한 몬스터만 반응한다. */
+	/**
+	 * 플레이어가 기폭한 결정에 맞았는데 경직 반응(Event.Monster.CrystalBlastStagger)이 켜지지 않을 때(공격 중 슈퍼아머 등)
+	 * 움찔 동작과 함께 낼 비명. 비우면 움찔도 하지 않는다. 경직 반응의 소리는 그 반응의 몽타주 노티파이가 낸다.
+	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Presentation")
 	TObjectPtr<USoundBase> CrystalExplosionHitSound;
 

@@ -1764,20 +1764,43 @@ void AknightMonsterCharacterBase::ApplyCrystalExplosionPoiseDamage(float Ratio, 
 		*GetName(), PoiseDamage, CoreAttributeSet->GetPoise(), MaxPoise);
 }
 
-void AknightMonsterCharacterBase::PlayCrystalExplosionFeedback(const FVector& Center, bool bBrokeEnrage, const UAnimMontage* PreviousMontage)
+void AknightMonsterCharacterBase::PlayCrystalExplosionFeedback(const FVector& Center, bool bBrokeEnrage, const UAnimMontage* PreviousMontage, AActor* Crystal)
 {
-	if (!MonsterDefinition || !MonsterDefinition->CrystalExplosionHitSound || IsDead())
+	if (!MonsterDefinition || IsDead())
 	{
 		return;
 	}
-	// 강인도 또는 부위 파괴로 시작한 반응에는 자체 비명 노티파이가 있다.
+	// 강인도 또는 부위 파괴로 시작한 반응에는 자체 비명 노티파이가 있다. 강인도 피해와 부위 피해는 즉시 효과라
+	// 이 함수보다 먼저, 같은 프레임에 다운·경직 반응을 켠다.
 	const UAnimMontage* const Montage = GetCurrentMontage();
 	if (Montage && Montage != PreviousMontage &&
 		(AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown)
 			|| AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Stagger)))
 	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: crystal blast -> %s already started."), *GetName(), *GetNameSafe(Montage));
 		return;
 	}
+	// 결정 거두기 파훼(bBrokeEnrage)는 탈진 반응이 맡는다.
+	// 그로기 게이지가 꽉 찼으면(Poise 0) 다운이 맡거나 이미 다운 중이다. 다운 반응이 막혀 아직 켜지지 않았어도 피격 경직으로 덮지 않는다.
+	// 경직 반응은 슈퍼아머·NoFlinch·다른 반응 중이면 스스로 켜지지 않는다(어빌리티의 ActivationBlockedTags). 그때는 아래 움찔로 대신한다.
+	if (!bBrokeEnrage && !IsInFinalUltimate() && CoreAttributeSet->GetPoise() > 0.f)
+	{
+		FGameplayEventData Payload;
+		Payload.EventTag = knightGameplayTags::Event_Monster_CrystalBlastStagger;
+		Payload.Instigator = Crystal;
+		Payload.Target = this;
+		if (AbilitySystemComponent->HandleGameplayEvent(Payload.EventTag, &Payload) > 0)
+		{
+			UE_LOG(LogknightAI, Log, TEXT("%s: crystal blast stagger (poise %.0f / %.0f)."), *GetName(),
+				CoreAttributeSet->GetPoise(), CoreAttributeSet->GetMaxPoise());
+			return;
+		}
+	}
+	if (!MonsterDefinition->CrystalExplosionHitSound)
+	{
+		return;
+	}
+	UE_LOG(LogknightAI, Log, TEXT("%s: crystal blast flinch only (poise %.0f, broke enrage %d)."), *GetName(), CoreAttributeSet->GetPoise(), bBrokeEnrage);
 	UGameplayStatics::PlaySoundAtLocation(this, MonsterDefinition->CrystalExplosionHitSound, GetActorLocation());
 	// 결정 거두기 파훼는 탈진 진입 자체가 피격 반응이다.
 	if (!bBrokeEnrage)
