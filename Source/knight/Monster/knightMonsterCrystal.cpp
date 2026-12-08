@@ -3329,7 +3329,7 @@ void AknightMonsterCrystal::HitMonsters()
 		Monster->ApplyNearestPartDamage(Center, MonsterPartDamage, this);
 		if (ExplosionCause == EExplosionCause::PlayerTriggered)
 		{
-			Monster->PlayCrystalExplosionFeedback(Center, bBroke, PreviousMontage);
+			Monster->PlayCrystalExplosionFeedback(Center, bBroke, PreviousMontage, this);
 		}
 		UE_LOG(LogknightAI, Log, TEXT("%s: %s caught in crystal explosion (%.0f cm, absorbing %d, instant rage break %d)."),
 			*GetName(), *Monster->GetName(), Distance, bAbsorbing, bBroke);

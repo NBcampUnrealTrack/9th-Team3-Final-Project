@@ -109,6 +109,7 @@ namespace knightGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Parried_NoPoise, "Event.Parried.NoPoise", "Carried in an Event.Parried payload (InstigatorTags) when the parried attack itself must not reduce the attacker's poise (bParryBuildsPoise off; the team rule is checked by the monster).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Monster_TakeOff, "Event.Monster.TakeOff", "Flying monster starts its air turn (plays the take-off reaction).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Monster_Land, "Event.Monster.Land", "Flying monster ends its air turn (plays the landing reaction).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Monster_CrystalBlastStagger, "Event.Monster.CrystalBlastStagger", "A player-detonated crystal caught the monster without breaking its poise (plays the blast stagger reaction).");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_Damage, "SetByCaller.Damage", "Base damage magnitude.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_PoiseDamage, "SetByCaller.PoiseDamage", "Base poise damage magnitude.");

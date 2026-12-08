@@ -171,7 +171,11 @@ public:
 	/** 결정 폭발이 최대 강인도의 일정 비율을 깎는다. 0 도달 시 일반 그로기 경로를 탄다. */
 	void ApplyCrystalExplosionPoiseDamage(float Ratio, AActor* Crystal);
 
-	void PlayCrystalExplosionFeedback(const FVector& Center, bool bBrokeEnrage, const UAnimMontage* PreviousMontage);
+	/**
+	 * 플레이어가 기폭한 결정에 맞은 반응. 우선순위: 이번 폭발로 시작한 그로기 다운·부위 파괴 경직 > 결정 폭발 경직
+	 * (Event.Monster.CrystalBlastStagger를 받는 반응 어빌리티) > 비명과 덧셈 움찔. 그로기 게이지가 이미 꽉 찼으면(Poise 0) 경직하지 않는다.
+	 */
+	void PlayCrystalExplosionFeedback(const FVector& Center, bool bBrokeEnrage, const UAnimMontage* PreviousMontage, AActor* Crystal);
 
 	/** 발동 중인 어빌리티 한 개가 자연 만료 전에 붙잡은 분노 태그를 관리한다. */
 	void HoldEnrageForAbility(FGameplayAbilitySpecHandle Handle);
