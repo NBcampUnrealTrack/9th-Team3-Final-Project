@@ -78,7 +78,7 @@ namespace
 	{
 		static const TArray<FStatRow> Rows = {
 			{ UknightCoreAttributeSet::GetMaxHealthAttribute(), LOCTEXT("StatMaxHealth", "최대 체력"), false },
-			{ UknightAttributeSet::GetMaxBoostGaugeAttribute(), LOCTEXT("StatMaxBoost", "최대 부스트"), false },
+			{ UknightAttributeSet::GetMaxBoostGaugeAttribute(), LOCTEXT("StatMaxBoost", "최대 부스트 게이지"), false },
 			{ UknightCoreAttributeSet::GetAttackPowerAttribute(), LOCTEXT("StatAttack", "공격력"), false },
 			{ UknightCoreAttributeSet::GetDefenseAttribute(), LOCTEXT("StatDefense", "방어력"), false },
 			{ UknightAttributeSet::GetWalkSpeedAttribute(), LOCTEXT("StatWalkSpeed", "걷기 속도"), true },
@@ -106,14 +106,14 @@ namespace
 			{ TEXT("MaxTorsoHealth"), LOCTEXT("StatTorsoHealth", "몸통 내구도"), false, false },
 			{ TEXT("MaxArmsHealth"), LOCTEXT("StatArmsHealth", "팔 내구도"), false, false },
 			{ TEXT("MaxLegsHealth"), LOCTEXT("StatLegsHealth", "다리 내구도"), false, false },
-			{ TEXT("BoostRecoveryRate"), LOCTEXT("StatBoostRecovery", "부스트 회복"), false, true },
-			{ TEXT("BoostRecoveryDelay"), LOCTEXT("StatBoostDelay", "부스트 회복 지연"), false, true },
+			{ TEXT("BoostRecoveryRate"), LOCTEXT("StatBoostRecovery", "부스트 게이지 회복"), false, true },
+			{ TEXT("BoostRecoveryDelay"), LOCTEXT("StatBoostDelay", "부스트 게이지 회복 지연"), false, true },
 			{ TEXT("Weight"), LOCTEXT("StatWeight", "중량"), false, false },
 			{ TEXT("ActionSpeed"), LOCTEXT("StatActionSpeed", "행동 속도"), true, false },
 			{ TEXT("JumpSpeed"), LOCTEXT("StatJumpSpeed", "점프 속도"), true, false },
 			{ TEXT("DodgeSpeed"), LOCTEXT("StatDodgeSpeed", "회피 속도"), true, false },
 			{ TEXT("DodgeCooldown"), LOCTEXT("StatDodgeCooldown", "회피 대기 시간"), false, true },
-			{ TEXT("PerfectGuardWindow"), LOCTEXT("StatPerfectGuard", "완벽 방어 시간"), false, true },
+			{ TEXT("PerfectGuardWindow"), LOCTEXT("StatPerfectGuard", "패링 판정 시간"), false, true },
 			{ TEXT("RepairEfficiency"), LOCTEXT("StatRepairEfficiency", "수리 효율"), true, false },
 			{ TEXT("RepairKitCount"), LOCTEXT("StatRepairKits", "수리 키트"), false, false },
 			{ TEXT("PoiseRecoveryRate"), LOCTEXT("StatPoiseRecovery", "강인도 회복"), false, true },
@@ -386,11 +386,11 @@ namespace
 	{
 		switch (Effect)
 		{
-		case EKnightSocketEffect::RepairKitCapacity: return LOCTEXT("SocketEffectKit", "수리키트 최대량");
-		case EKnightSocketEffect::AttackStaminaCost: return LOCTEXT("SocketEffectAttack", "공격 스태미너 소모량");
-		case EKnightSocketEffect::SocketGaugeCharge: return LOCTEXT("SocketEffectCharge", "키트 충전에 필요한 퍼펙트 가드");
+		case EKnightSocketEffect::RepairKitCapacity: return LOCTEXT("SocketEffectKit", "수리 키트 최대량");
+		case EKnightSocketEffect::AttackStaminaCost: return LOCTEXT("SocketEffectAttack", "공격 시 부스트 게이지 소모량");
+		case EKnightSocketEffect::SocketGaugeCharge: return LOCTEXT("SocketEffectCharge", "키트 충전에 필요한 패링");
 		case EKnightSocketEffect::LoadCapacity: return LOCTEXT("SocketEffectLoad", "장비 중량 한계");
-		case EKnightSocketEffect::StaminaRecovery: return LOCTEXT("SocketEffectRecovery", "스태미너 회복량");
+		case EKnightSocketEffect::StaminaRecovery: return LOCTEXT("SocketEffectRecovery", "부스트 게이지 회복량");
 		case EKnightSocketEffect::FullHealthAttack: return LOCTEXT("SocketEffectFullHealth", "최대 체력일 때 공격력");
 		case EKnightSocketEffect::MaxPoise: return LOCTEXT("SocketEffectMaxPoise", "최대 강인도");
 		default: return LOCTEXT("SocketEffectUnknown", "효과 확인 불가");
@@ -401,7 +401,7 @@ namespace
 	{
 		if (!Item) return FText::GetEmpty();
 		if (Item->Effect == EKnightSocketEffect::SocketGaugeCharge)
-			return LOCTEXT("SocketGuardOneLess", "키트 충전에 필요한 퍼펙트 가드 -1회");
+			return LOCTEXT("SocketGuardOneLess", "키트 충전에 필요한 패링 -1회");
 		if (!FMath::IsFinite(Item->EffectValue) || Item->EffectValue < 0.f)
 			return LOCTEXT("SocketInvalidEffectValue", "효과 수치 확인 불가");
 		if (Item->Effect == EKnightSocketEffect::RepairKitCapacity)
@@ -2310,7 +2310,7 @@ void UKnightMaintenanceWidget::RefreshSocketDetails()
 		? FText::GetEmpty() : bUnresolved
 			? FText::Format(LOCTEXT("SocketUnknownId", "저장된 아이템 ID: {0}"), FText::FromString(Assignment->ItemId.ToString()))
 			: Equipped ? (Equipped->Effect == EKnightSocketEffect::SocketGaugeCharge
-				? LOCTEXT("SocketGuardDescription", "키트 충전에 필요한 퍼펙트 가드 횟수를 줄입니다. 최소 횟수는 1회입니다.") : Equipped->Description)
+				? LOCTEXT("SocketGuardDescription", "키트 충전에 필요한 패링 횟수를 줄입니다. 최소 횟수는 1회입니다.") : Equipped->Description)
 			: FText::GetEmpty();
 	if (SocketDetailDescription)
 	{
@@ -2324,16 +2324,16 @@ void UKnightMaintenanceWidget::RefreshSocketDetails()
 	{
 		TArray<FText> Active;
 		if (const int32 Kit = Progression->GetRepairKitCapacityBonus())
-			Active.Add(FText::Format(LOCTEXT("SocketActiveKit", "수리키트 최대 +{0}"), Kit));
+			Active.Add(FText::Format(LOCTEXT("SocketActiveKit", "수리 키트 최대 +{0}"), Kit));
 		if (const float AttackMultiplier = Progression->GetAttackStaminaCostMultiplier(); AttackMultiplier < 1.f)
-			Active.Add(FText::Format(LOCTEXT("SocketActiveAttack", "공격 스태미너 비용 -{0}"),
+			Active.Add(FText::Format(LOCTEXT("SocketActiveAttack", "공격 시 부스트 게이지 소모량 -{0}"),
 				FText::AsPercent(1.f - AttackMultiplier)));
 		if (const int32 Charge = Progression->GetSocketEffectCount(EKnightSocketEffect::SocketGaugeCharge))
 		{
 			const AknightCharacter* const Character = Cast<AknightCharacter>(GetOwningPlayerPawn());
 			const int32 Base = Character ? Character->GetBaseRepairKitGuardsPerKit() : 0;
 			Active.Add(Base > 0
-				? FText::Format(LOCTEXT("SocketActiveChargeExact", "키트 충전 퍼펙트 가드 {0}회 → {1}회"),
+				? FText::Format(LOCTEXT("SocketActiveChargeExact", "키트 충전 패링 {0}회 → {1}회"),
 					Base, Progression->GetSocketGaugeGuardsPerKit(Base))
 				: FText::Format(LOCTEXT("SocketActiveChargeContext", "충전 보조 {0}개 · 전투 플레이어 기준 횟수 확인 불가"), Charge));
 		}

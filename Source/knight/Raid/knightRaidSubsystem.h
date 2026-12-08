@@ -27,6 +27,8 @@ public:
 	FName GetSelectedStageId() const { return SelectedStageId; }
 	UFUNCTION(BlueprintCallable, Category="Knight|Raid")
 	bool GetActiveQuestRunContext(FKnightQuestRunContext& OutContext) const;
+	/** Includes a settled quest for UI only. Gameplay callers use GetActiveQuestRunContext. */
+	const FKnightQuestRunContext* FindQuestContextForDisplay(FGuid RunId) const;
 	bool RecordResult(const FknightRaidResult& Result);
 	/** Writes the already calculated settlement onto the result shown after travel. Does not broadcast or pay again. */
 	bool SetSettledResult(const FknightRaidResult& SettledResult);

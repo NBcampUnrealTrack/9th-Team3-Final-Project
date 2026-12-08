@@ -337,6 +337,11 @@ FText UknightRaidResultScreen::GetStageName(const FknightRaidResult& Result) con
 		if (const auto* Trainer = Tutorial->GetTrainerDefinition())
 			return FText::Format(LOCTEXT("TutorialTarget", "{0} 토벌"), Trainer->DisplayName);
 	}
+	if (Result.QuestContext.IsValid() && Result.QuestContext.RunId == Result.RunId
+		&& Result.QuestContext.Difficulty == EKnightQuestDifficulty::Hard && !Result.QuestContext.DisplayName.IsEmpty())
+	{
+		return Result.QuestContext.DisplayName;
+	}
 	FKnightStageDefinition Stage;
 	if (Flow && !Result.StageId.IsNone() && Flow->FindStageDefinition(Result.StageId, Stage) && !Stage.DisplayName.IsEmpty())
 	{

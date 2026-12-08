@@ -117,12 +117,15 @@ void UknightHUDHint::RefreshTutorialHint()
 	if (!bShowingTunnelBindings.IsSet() || bShowingTunnelBindings.GetValue() != bTunnel)
 	{
 		using namespace knightGameplayTags;
-		TArray<FKnightTutorialControl> Controls = {{InputTag_Move, INVTEXT("기본 이동")},
-			{InputTag_Item_Use, INVTEXT("수리 키트")}, {InputTag_Boost, INVTEXT("구르기")}, {InputTag_Guard, INVTEXT("가드")}};
+		TArray<FKnightTutorialControl> Controls = {
+			{InputTag_Move, NSLOCTEXT("KnightTutorialControls", "Move", "기본 이동")},
+			{InputTag_Item_Use, NSLOCTEXT("KnightTutorialLessonPopup", "KitHeading", "수리 키트")},
+			{InputTag_Boost, NSLOCTEXT("KnightTutorialControls", "Roll", "구르기")},
+			{InputTag_Guard, NSLOCTEXT("KnightTutorialLessonPopup", "GuardInput", "가드")}};
 		if (bTunnel)
 		{
-			Controls.Emplace(FKnightTutorialControl{FGameplayTag::RequestGameplayTag(TEXT("InputTag.Jump")), INVTEXT("점프")});
-			Controls.Emplace(FKnightTutorialControl{InputTag_StanceSwitch, INVTEXT("스탠스 전환")});
+			Controls.Emplace(FKnightTutorialControl{FGameplayTag::RequestGameplayTag(TEXT("InputTag.Jump")), NSLOCTEXT("KnightTutorialControls", "Jump", "점프")});
+			Controls.Emplace(FKnightTutorialControl{InputTag_StanceSwitch, NSLOCTEXT("KnightTutorialControls", "Stance", "스탠스 전환")});
 		}
 		ObjectiveBindings->SetControls(MoveTemp(Controls), BindingFont);
 		bShowingTunnelBindings = bTunnel;
@@ -136,29 +139,32 @@ void UknightHUDHint::RefreshTutorialHint()
 		switch (Hint)
 		{
 		case EKnightCombatHint::Attack:
-			Rows = {{InputTag_Attack_Primary, INVTEXT("일반 공격 · 짧게 누르기")}, {InputTag_Attack_Secondary, INVTEXT("차지 강공격 · 길게 누르기")}};
+			Rows = {{InputTag_Attack_Primary, NSLOCTEXT("KnightTutorialControls", "TapAttack", "일반 공격 · 짧게 누르기")},
+				{InputTag_Attack_Secondary, NSLOCTEXT("KnightTutorialControls", "HoldAttack", "차지 강공격 · 길게 누르기")}};
 			break;
 		case EKnightCombatHint::Groggy:
-			Rows = {{InputTag_Attack_Primary, INVTEXT("그로기 공격")}};
+			Rows = {{InputTag_Attack_Primary, NSLOCTEXT("KnightTutorialControls", "GroggyAttack", "그로기 공격")}};
 			break;
 		case EKnightCombatHint::Counter:
-			Rows = {{InputTag_Attack_Primary, INVTEXT("패링 반격")}};
+			Rows = {{InputTag_Attack_Primary, NSLOCTEXT("KnightTutorialLessonPopup", "CounterHeading", "패링 반격")}};
 			break;
 		case EKnightCombatHint::Guard:
-			Rows = {{InputTag_Guard, INVTEXT("눌러 계속"), false, true}};
+			Rows = {{InputTag_Guard, NSLOCTEXT("KnightTutorialControls", "PressToContinue", "눌러 계속"), false, true}};
 			break;
 		case EKnightCombatHint::Roll:
-			Rows = {{InputTag_Boost, INVTEXT("눌러 계속"), false, true}};
+			Rows = {{InputTag_Boost, NSLOCTEXT("KnightTutorialControls", "PressToContinue", "눌러 계속"), false, true}};
 			break;
 		case EKnightCombatHint::WeaponSkill:
-			Rows = {{knightWeaponSkill::InputTag_Skill, INVTEXT("무기 스킬"), true}};
+			Rows = {{knightWeaponSkill::InputTag_Skill, NSLOCTEXT("KnightTutorialLessonPopup", "SkillControl", "무기 스킬"), true}};
 			break;
 		case EKnightCombatHint::None:
 			break;
 		}
 		const bool bDefensive = Hint == EKnightCombatHint::Guard || Hint == EKnightCombatHint::Roll;
 		CombatTitle->SetVisibility(bDefensive ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-		if (bDefensive) CombatTitle->SetText(Hint == EKnightCombatHint::Guard ? INVTEXT("가드") : INVTEXT("구르기"));
+		if (bDefensive)
+			CombatTitle->SetText(Hint == EKnightCombatHint::Guard ? NSLOCTEXT("KnightTutorialLessonPopup", "GuardTitle", "가드")
+				: NSLOCTEXT("KnightTutorialControls", "Roll", "구르기"));
 		CombatBindings->SetControls(MoveTemp(Rows), BindingFont);
 		DisplayedCombatHint = Hint;
 	}

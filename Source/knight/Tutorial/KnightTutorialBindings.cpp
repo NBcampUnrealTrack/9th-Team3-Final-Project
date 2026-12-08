@@ -179,7 +179,7 @@ void UknightTutorialBindings::Refresh()
 			Cell->SetPadding(FMargin(0, 0, 3, 0));
 		}
 		if (Keys.IsEmpty())
-			Icons->AddChildToHorizontalBox(Text(*WidgetTree, INVTEXT("미지정"), LabelFont))->SetVerticalAlignment(VAlign_Center);
+			Icons->AddChildToHorizontalBox(Text(*WidgetTree, NSLOCTEXT("knightUI", "UnassignedGlyph", "미지정"), LabelFont))->SetVerticalAlignment(VAlign_Center);
 
 		auto* Label = Text(*WidgetTree, Control.Label, LabelFont);
 		if (Control.bHighlighted) Label->SetColorAndOpacity(Pressed);
