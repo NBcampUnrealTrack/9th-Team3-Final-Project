@@ -14,6 +14,7 @@
 #include "HUD/knightHUDUltimatePrompt.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/PlayerController.h"
+#include "HUD/knightHUDImpactReadout.h"
 #include "HUD/knightHUDLockOnMarker.h"
 #include "HUD/knightHUDMessageLog.h"
 #include "Kismet/GameplayStatics.h"
@@ -358,6 +359,15 @@ UknightHUDLockOnMarker* UknightHUDMonsterReadout::FindLockOnMarker() const
 	return LockOnMarker.Get();
 }
 
+UknightHUDImpactReadout* UknightHUDMonsterReadout::FindImpactReadout() const
+{
+	if (!ImpactReadout.IsValid())
+	{
+		ImpactReadout = FindInLayout<UknightHUDImpactReadout>();
+	}
+	return ImpactReadout.Get();
+}
+
 UknightHUDMessageLog* UknightHUDMonsterReadout::FindMessageLog() const
 {
 	if (!MessageLog.IsValid())
@@ -380,7 +390,10 @@ bool UknightHUDMonsterReadout::GetTagAnchor(const FVector2D& Size, FVector2D& Ou
 	if (const UknightHUDLockOnMarker* const Marker = FindLockOnMarker();
 		Marker && Marker->GetPlateAnchor(LockedTarget, PlateCorner, bOutFlipped) && LockedTarget == Monster)
 	{
-		OutAnchor = PlateCorner + FVector2D(bOutFlipped ? -PlateGap.X : PlateGap.X, PlateGap.Y);
+		// 데미지 계기가 이름판 아래를 쓰고 있으면 그 아래로 내려간다. 계기 페이드에 맞춰 부드럽게 오르내린다.
+		const UknightHUDImpactReadout* const Impact = FindImpactReadout();
+		const float Clearance = Impact ? Impact->GetPlateClearance(LockedTarget) : 0.f;
+		OutAnchor = PlateCorner + FVector2D(bOutFlipped ? -PlateGap.X : PlateGap.X, FMath::Max(PlateGap.Y, Clearance));
 		return true;
 	}
 

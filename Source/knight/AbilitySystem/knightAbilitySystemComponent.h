@@ -6,6 +6,25 @@
 #include "Combat/knightMechAttackTiming.h"
 #include "knightAbilitySystemComponent.generated.h"
 
+/** 이 ASC의 주인이 근접 타격으로 상대에게 준 결과. ApplyMeleeHit이 판정을 마친 뒤 한 번 보낸다(HUD 데미지 계기). */
+struct FknightDealtHit
+{
+	TWeakObjectPtr<AActor> Target;
+	/** 맞은 부위(락온 부위 보정 뒤). 부위가 없는 대상이면 비어 있다. */
+	FGameplayTag Part;
+	/** 실제로 깎인 체력(남은 체력보다 큰 피해는 남은 만큼). 무적으로 흘려졌으면 0. */
+	float Damage = 0.f;
+	bool bCritical = false;
+	/** 부위 배율이 약점 기준(FknightMeleeHitParams::WeakpointMultiplierThreshold) 이상. */
+	bool bWeakpoint = false;
+	/** 상대가 가드 범위 안에서 막아 피해가 줄었다. */
+	bool bGuarded = false;
+	/** 상대가 무적이라 피해가 들어가지 않았다. */
+	bool bNullified = false;
+};
+
+DECLARE_MULTICAST_DELEGATE_OneParam(FknightOnHitDealt, const FknightDealtHit& /*Hit*/);
+
 class UknightAbilityTagRelationshipMapping;
 class UCameraShakeBase;
 class UFXSystemAsset;
@@ -184,6 +203,9 @@ public:
 	 * 타격 큐(GCN_Hit_Melee)는 몬스터도 같이 쓰므로, 나이트만의 느낌은 여기서 겹친다. 비워 두면 아무것도 안 한다.
 	 */
 	void PlayAttackImpactEffects(const FHitResult& Hit, bool bGuarded, bool bWeakpoint = false, float PoiseDamage = 0.f, float PartMultiplier = 1.f) const;
+
+	/** 내가 근접 타격으로 준 결과(맞힘·가드에 막힘·무적에 흘려짐). 패링당한 타격은 보내지 않는다. */
+	mutable FknightOnHitDealt OnHitDealt;
 
 #if WITH_EDITOR
 	void PrepareAttackImpactEffectsForEditorPlay() const;

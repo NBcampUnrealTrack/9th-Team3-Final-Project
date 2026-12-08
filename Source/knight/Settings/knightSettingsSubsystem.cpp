@@ -172,6 +172,13 @@ bool UknightSettingsSubsystem::AreSubtitlesEnabled()
 	return Settings && Settings->bSubtitlesEnabled;
 }
 
+bool UknightSettingsSubsystem::IsDamageReadoutEnabled(const ULocalPlayer* Player)
+{
+	UknightSettingsSubsystem* const Subsystem = Player ? Player->GetSubsystem<UknightSettingsSubsystem>() : nullptr;
+	const UknightSharedSettings* const Settings = Subsystem ? Subsystem->GetSharedSettings() : nullptr;
+	return !Settings || Settings->bDamageReadoutEnabled;
+}
+
 void UknightSettingsSubsystem::ApplyAudioSettings()
 {
 	const ULocalPlayer* const LocalPlayer = GetLocalPlayer();

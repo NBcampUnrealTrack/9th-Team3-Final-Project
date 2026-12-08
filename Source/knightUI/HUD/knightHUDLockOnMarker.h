@@ -39,6 +39,9 @@ public:
 	 */
 	bool GetPlateAnchor(const AActor*& OutTarget, FVector2D& OutPlateCorner, bool& bOutFlipped) const;
 
+	/** 타격 순간 박스 괄호를 살짝 조였다 푼다(HitPulseScale, HitPulseTime). */
+	void PlayHitPulse();
+
 	/** 락온 상태를 다시 읽어 보이거나 숨긴다. HUD가 처치 연출 뒤 가시성을 되돌린 다음 부른다(그 사이 풀린 락온이 다시 보이지 않게). */
 	void RefreshLockState();
 
@@ -165,6 +168,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=1))
 	float BoxStartScale = 1.6f;
 
+	/** 타격 순간 박스가 줄어드는 비율. 눈에 띄지 않을 만큼만 조인다(0.04 = 4%). */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0, ClampMax=0.3))
+	float HitPulseScale = 0.04f;
+
+	/** 조였다 풀리는 데 걸리는 시간. 히트스톱과 비슷하게 짧게 둔다. */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0.01, Units="s"))
+	float HitPulseTime = 0.1f;
+
 private:
 	void HandleViewModelChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId);
 	/** 잡을 수 없게 된 대상(죽은 몬스터)은 락온 컴포넌트가 아직 풀지 않았어도 표시하지 않는다. */
@@ -192,4 +203,6 @@ private:
 	bool bFlipped = false;
 	bool bPlateAnchorValid = false;
 	FVector2D PlateAnchor = FVector2D::ZeroVector;
+	/** 마지막 타격 뒤 지난 시간. 처음에는 끝난 값이라 조이지 않는다. */
+	float HitPulseElapsed = TNumericLimits<float>::Max();
 };

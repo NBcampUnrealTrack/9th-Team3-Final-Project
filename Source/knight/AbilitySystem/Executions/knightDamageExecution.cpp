@@ -172,7 +172,9 @@ void UknightDamageExecution::Execute_Implementation(const FGameplayEffectCustomE
 		}
 	}
 
-	In.bCritical = CriticalChance > 0.f && FMath::FRand() < CriticalChance;
+	// 근접 타격은 ApplyMeleeHit이 치명타를 먼저 굴려 넘긴다(HUD 데미지 계기가 결과를 알아야 해서). 없으면 여기서 굴린다.
+	const float CallerCritical = Spec.GetSetByCallerMagnitude(knightGameplayTags::SetByCaller_Critical, false, -1.f);
+	In.bCritical = CallerCritical >= 0.f ? CallerCritical > 0.f : (CriticalChance > 0.f && FMath::FRand() < CriticalChance);
 	// 가드 불가 상태의 공격자(흑관 분노 등)는 가드로 줄지 않는다. ApplyMeleeHit도 같은 태그로 가드 이펙트를 건너뛴다.
 	const FGameplayTagContainer* const SourceTags = EvaluateParams.SourceTags;
 	const bool bUnguardable = SourceTags && SourceTags->HasTag(knightGameplayTags::State_Unguardable);

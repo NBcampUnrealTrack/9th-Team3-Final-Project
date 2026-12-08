@@ -55,6 +55,10 @@ public:
 	UPROPERTY(SaveGame, BlueprintReadWrite, Category="Knight|Settings|Accessibility")
 	bool bSubtitlesEnabled = true;
 
+	/** 락온 박스 옆 데미지 계기(UknightHUDImpactReadout)를 보인다. */
+	UPROPERTY(SaveGame, BlueprintReadWrite, Category="Knight|Settings|Display")
+	bool bDamageReadoutEnabled = true;
+
 	UPROPERTY(SaveGame, BlueprintReadWrite, Category="Knight|Settings|Accessibility")
 	EKnightCombatGuideSize CombatGuideTextSize = EKnightCombatGuideSize::Normal;
 
