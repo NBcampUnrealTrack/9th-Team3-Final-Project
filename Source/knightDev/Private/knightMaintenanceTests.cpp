@@ -635,9 +635,9 @@ namespace
 				UKnightMaintenanceEntryWidget* Second = FindRow(OtherId);
 				Check(First && Second && !First->GetSelected() && !Second->GetSelected(), TEXT("owned rows initially unselected"));
 				if (First) First->OnClicked().Broadcast();
-				FNumberFormattingOptions Percent; Percent.MinimumFractionalDigits = 1; Percent.MaximumFractionalDigits = 1;
+				const FText ExpectedPercent = FText::AsPercent(FMath::RoundToInt(ExpectedChance * 100.0) / 100.0);
 				Check(Name->GetText().EqualTo(Weapon->DisplayName)
-					&& Chance->GetText().EqualTo(FText::AsPercent(Quote.EffectiveSuccessChance, &Percent))
+					&& Chance->GetText().EqualTo(ExpectedPercent)
 					&& Gain->GetText().ToString().Contains(FText::AsNumber(Quote.NextWeaponAttackIncrease).ToString()),
 					TEXT("target details use actual effective probability and successful stat gain"));
 				if (Second) Second->OnClicked().Broadcast();

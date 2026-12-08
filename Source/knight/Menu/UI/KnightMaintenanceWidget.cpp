@@ -2868,7 +2868,9 @@ void UKnightMaintenanceWidget::RefreshWeaponUpgradePanel()
 		if (UWidget* Size = EnhancementMaterialImage->GetParent() ? EnhancementMaterialImage->GetParent()->GetParent() : nullptr)
 			Size->SetVisibility(Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
-	FNumberFormattingOptions Percent; Percent.MinimumFractionalDigits = 1; Percent.MaximumFractionalDigits = 1;
+	FNumberFormattingOptions Percent;
+	Percent.MaximumFractionalDigits = 0;
+	Percent.RoundingMode = ERoundingMode::HalfFromZero;
 	if (UpgradeChance) UpgradeChance->SetText(bNext ? FText::AsPercent(Quote.EffectiveSuccessChance, &Percent)
 		: bMax ? LOCTEXT("UpgradeMax", "최대 강화") : FText::GetEmpty());
 	FText Reason;
