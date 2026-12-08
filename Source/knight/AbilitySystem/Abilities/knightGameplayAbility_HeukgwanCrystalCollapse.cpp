@@ -120,7 +120,13 @@ float FlameTipDistance(float Time)
 }
 constexpr float BlinkWarningSeconds = 1.25f; // Same path at 80% of the original speed.
 constexpr float BlinkArrivalSeconds = .2f;
-constexpr float BlinkBodyReformSeconds = .36f;
+// The body opens inside the arrival veil while the smoke is still near opaque.
+constexpr float BlinkBodyReformSeconds = .5f;
+// Departure burns the body away from the wing tips and tail toward the chest over this part of the warning.
+constexpr float BlinkBurnStart = .02f;
+constexpr float BlinkBurnEnd = .36f;
+// Matches BlinkDissolveNoise in M_Heukgwan_EnrageBlend_PartBreak: the ragged edge reaches this far past the radius.
+constexpr float BlinkDissolveNoise = 260.f;
 // M_Heukgwan_BlinkSoul uses primitive data 0 for opacity, 1 for the unclamped flight clock,
 // and 4..7 for the world-space path displacement and arc height.
 constexpr int32 BlinkFlightClockSlot = 1;
@@ -319,9 +325,11 @@ UknightGameplayAbility_HeukgwanCrystalCollapse::UknightGameplayAbility_HeukgwanC
 	SweepDestinationSound = AssetIn(HeukgwanSound, TEXT("S_Heukgwan_Crystal_Contaminated_Pulse"));
 	BlinkDepartEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BlinkDepart")));
 	BlinkArriveEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BlinkSmoke")));
+	BlinkVeilEffect = MakeEffect(AssetIn(TEXT("/Game/Knight/Creatures/Heukgwan/VFX/Blink/"), TEXT("NS_Heukgwan_BlinkVeil")));
 	BlinkTrailEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BlinkTrail")));
 	BlinkSoulMesh = AssetIn(TEXT("/Game/Knight/Creatures/Heukgwan/VFX/Blink/"), TEXT("SM_Heukgwan_BlinkSoul"));
 	BlinkSoulMaterial = AssetIn(TEXT("/Game/Knight/Creatures/Heukgwan/VFX/Blink/"), TEXT("M_Heukgwan_BlinkSoul"));
+	BlinkDissolveMaterial = AssetIn(TEXT("/Game/Knight/Creatures/Heukgwan/VFX/Blink/"), TEXT("MI_Heukgwan_BlinkDissolve"));
 	BlinkMistMaterial = AssetIn(TEXT("/Game/Knight/Creatures/Heukgwan/VFX/Blink/"), TEXT("M_Heukgwan_BlinkMist"));
 	// The finale breathes black flame whether or not Heukgwan is enraged.
 	BreathChargeEffect = MakeEffect(AssetIn(HeukgwanFX, TEXT("NS_Heukgwan_BreathCharge_Rage")));
@@ -405,7 +413,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnGiveAbility(const FGamepl
 	}
 	// The finale starts on the killing blow; load its presentation ahead so nothing pops in late.
 	TArray<FSoftObjectPath> Paths;
-	TArray<const FknightCollapseEffect*> All = {&AbsorbCrystalEffect, &PillarWarningEffect, &SweepDestinationCore, &BlinkDepartEffect, &BlinkArriveEffect, &BlinkTrailEffect,
+	TArray<const FknightCollapseEffect*> All = {&AbsorbCrystalEffect, &PillarWarningEffect, &SweepDestinationCore, &BlinkDepartEffect, &BlinkArriveEffect, &BlinkVeilEffect, &BlinkTrailEffect,
 		&BreathChargeEffect, &BreathChargeRageEffect, &BreathSprayEffect, &BreathSprayRageEffect, &PillarCrackEffect, &PillarBreakEffect,
 		&GroundFireEffect, &SlamGroundEffect, &SlamWaveEffect, &BlastShockEffect, &CoverSplashEffect, &RockWaveDustEffect, &RockWaveDebrisEffect,
 		&SpearWarningEffect, &SpearEffect, &SpearImpactEffect, &SpearReflectEffect, &SpearFlashEffect, &BlastChargeEffect, &BlastEffect, &CollapseEffect};
@@ -821,10 +829,77 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::OnStageEntered()
 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::SpawnSoulSmoke(const FknightCollapseEffect& Effect, const FVector& At)
 {
-	FknightCollapseEffect Smoke = Effect;
-	Smoke.OnlyEmitters = {TEXT("Column"), TEXT("ColumnRim"), TEXT("Roll")};
-	Smoke.Scale *= 1.5f;
-	SpawnEffect(Smoke, At);
+	// The body folds into (or opens out of) the soul inside a veil of smoke; the old burst keeps only its ground roll.
+	SpawnEffect(BlinkVeilEffect, At);
+	FknightCollapseEffect Roll = Effect;
+	Roll.OnlyEmitters = {TEXT("Roll")};
+	Roll.Scale *= 1.5f;
+	SpawnEffect(Roll, At);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::BeginBlinkDissolve()
+{
+	USkeletalMeshComponent* Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr;
+	UMaterialInterface* Dissolve = BlinkDissolveMaterial.LoadSynchronous();
+	if (!Mesh || !Dissolve || BlinkDissolve) return;
+	// Only a body that wears the dissolve's own base material can take it; anything else keeps the scale fold.
+	const UMaterial* Base = Dissolve->GetBaseMaterial();
+	const int32 Slots = Mesh->GetNumMaterials();
+	for (int32 Slot = 0; Slot < Slots; ++Slot)
+	{
+		UMaterialInterface* Worn = Mesh->GetMaterial(Slot);
+		if (!Worn || Worn->GetBaseMaterial() != Base) return;
+	}
+	BlinkDissolve = UMaterialInstanceDynamic::Create(Dissolve, this);
+	BlinkBodyMaterials.Reset(Slots);
+	for (int32 Slot = 0; Slot < Slots; ++Slot)
+	{
+		UMaterialInterface* Worn = Mesh->GetMaterial(Slot);
+		BlinkBodyMaterials.Add(Worn);
+		// Carry over the live enrage and wound values so the swap itself does not show.
+		if (Slot == 0)
+		{
+			if (UMaterialInstance* Instance = Cast<UMaterialInstance>(Worn)) BlinkDissolve->CopyParameterOverrides(Instance);
+		}
+		Mesh->SetMaterial(Slot, BlinkDissolve);
+	}
+	BlinkDissolveReach = 0.f;
+	const FVector Chest = Mesh->GetSocketLocation(TEXT("chest"));
+	for (int32 Bone = 0; Bone < Mesh->GetNumBones(); ++Bone)
+	{
+		BlinkDissolveReach = FMath::Max(BlinkDissolveReach, float(FVector::Dist(Chest, Mesh->GetBoneLocation(Mesh->GetBoneName(Bone)))));
+	}
+	// The berserk overlay draws a second shell over the whole mesh; it would outline the burnt-away parts.
+	BlinkHiddenOverlay = Mesh->GetOverlayMaterial();
+	bBlinkOverlayHidden = BlinkHiddenOverlay != nullptr;
+	if (bBlinkOverlayHidden) Mesh->SetOverlayMaterial(nullptr);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::SetBlinkDissolveRadius(float Radius)
+{
+	if (!BlinkDissolve || !Boss.IsValid()) return;
+	const FVector Chest = Boss->GetMesh()->GetSocketLocation(TEXT("chest"));
+	BlinkDissolve->SetVectorParameterValue(TEXT("BlinkDissolveCenter"), FLinearColor(Chest.X, Chest.Y, Chest.Z, 0.f));
+	BlinkDissolve->SetScalarParameterValue(TEXT("BlinkDissolveRadius"), Radius);
+}
+
+void UknightGameplayAbility_HeukgwanCrystalCollapse::EndBlinkDissolve()
+{
+	USkeletalMeshComponent* Mesh = Boss.IsValid() ? Boss->GetMesh() : nullptr;
+	if (Mesh && BlinkDissolve)
+	{
+		for (int32 Slot = 0; Slot < BlinkBodyMaterials.Num() && Slot < Mesh->GetNumMaterials(); ++Slot)
+		{
+			if (Mesh->GetMaterial(Slot) == BlinkDissolve) Mesh->SetMaterial(Slot, BlinkBodyMaterials[Slot]);
+		}
+		// Something else may have set its own overlay meanwhile; only put ours back over an empty slot.
+		if (bBlinkOverlayHidden && !Mesh->GetOverlayMaterial()) Mesh->SetOverlayMaterial(BlinkHiddenOverlay);
+	}
+	if (ShoulderCrystal.IsValid()) ShoulderCrystal->SetVisibility(true);
+	BlinkBodyMaterials.Reset();
+	BlinkDissolve = nullptr;
+	BlinkHiddenOverlay = nullptr;
+	bBlinkOverlayHidden = false;
 }
 
 void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateBlinkDeparture()
@@ -840,6 +915,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateBlinkDeparture()
 	if (!BlinkMeshScale.IsSet())
 	{
 		BlinkMeshScale = Mesh->GetRelativeScale3D();
+		BeginBlinkDissolve();
 		SpawnSoulSmoke(BlinkDepartEffect, BlinkSoulOrigin);
 		UStaticMesh* const SoulMesh = BlinkSoulMesh.LoadSynchronous();
 		if (!SoulMesh) return;
@@ -858,8 +934,19 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateBlinkDeparture()
 	if (!BlinkSoul.IsValid()) return;
 	const float Phase = FMath::Clamp(Age / BlinkWarningSeconds, 0.f, 1.f);
 	const float Unfurl = FMath::SmoothStep(0.f, .32f, Phase);
-	const float Fold = FMath::SmoothStep(.10f, .36f, Phase);
-	Mesh->SetRelativeScale3D(BlinkMeshScale.GetValue() * FMath::Lerp(1.f, .015f, Fold));
+	if (BlinkDissolve)
+	{
+		// The body burns away from the far edges toward the chest, then folds once nothing is left to see.
+		const float Burn = FMath::SmoothStep(BlinkBurnStart, BlinkBurnEnd, Phase);
+		SetBlinkDissolveRadius(FMath::Lerp(BlinkDissolveReach + BlinkDissolveNoise, -BlinkDissolveNoise, Burn));
+		Mesh->SetRelativeScale3D(BlinkMeshScale.GetValue() * (Burn >= 1.f ? .015f : 1.f));
+		if (ShoulderCrystal.IsValid()) ShoulderCrystal->SetVisibility(Burn < .6f);
+	}
+	else
+	{
+		const float Fold = FMath::SmoothStep(.10f, .36f, Phase);
+		Mesh->SetRelativeScale3D(BlinkMeshScale.GetValue() * FMath::Lerp(1.f, .015f, Fold));
+	}
 
 	const float FlightClock = BlinkFlightClock(Age);
 	const double Travel = FMath::SmoothStep(0.f, 1.f, FlightClock);
@@ -877,7 +964,17 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::UpdateBlinkArrival()
 	if (!BlinkMeshScale.IsSet() || !BlinkSoul.IsValid()) return;
 	const float Reform = FMath::SmoothStep(0.f, BlinkBodyReformSeconds, Age);
 	USkeletalMeshComponent* Mesh = Boss->GetMesh();
-	Mesh->SetRelativeScale3D(BlinkMeshScale.GetValue() * FMath::Lerp(.015f, 1.f, Reform));
+	if (BlinkDissolve)
+	{
+		// The body fills back out from the chest, its edge still burning.
+		Mesh->SetRelativeScale3D(BlinkMeshScale.GetValue());
+		SetBlinkDissolveRadius(FMath::Lerp(-BlinkDissolveNoise, BlinkDissolveReach + BlinkDissolveNoise, Reform));
+		if (ShoulderCrystal.IsValid()) ShoulderCrystal->SetVisibility(Reform > .4f);
+	}
+	else
+	{
+		Mesh->SetRelativeScale3D(BlinkMeshScale.GetValue() * FMath::Lerp(.015f, 1.f, Reform));
+	}
 	// Let the trailing fire catch up to the actual animated chest as the body opens around it.
 	const FVector End = BlinkDestination + FVector::UpVector * SweepDestinationCore.Height;
 	BlinkSoul->SetWorldLocation(FMath::Lerp(End, Mesh->GetSocketLocation(TEXT("chest")), Reform));
@@ -891,6 +988,7 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::ClearBlinkDeparture()
 {
 	if (BlinkMeshScale.IsSet() && Boss.IsValid()) Boss->GetMesh()->SetRelativeScale3D(BlinkMeshScale.GetValue());
 	BlinkMeshScale.Reset();
+	EndBlinkDissolve();
 	if (BlinkSoul.IsValid()) BlinkSoul->DestroyComponent();
 	BlinkSoul.Reset();
 	if (BlinkMist.IsValid()) BlinkMist->DestroyComponent();
@@ -3175,7 +3273,8 @@ void UknightGameplayAbility_HeukgwanCrystalCollapse::Blink()
 	if (bMoves)
 	{
 		if (bCenterBlink && !BlinkSoul.IsValid()) SpawnBlinkTrail(FromFeet, BlinkDestination);
-		SpawnSoulSmoke(BlinkArriveEffect, BlinkDestination + FVector::UpVector * BlinkArriveHeight);
+		// The soul lands at chest height, where it reached the end of its flight.
+		SpawnSoulSmoke(BlinkArriveEffect, BlinkDestination + FVector::UpVector * SweepDestinationCore.Height);
 		ShakeAt(BlinkDestination, .6f, 6000.f);
 		PlaySoundAttached(BlinkArriveSound, Boss->GetMesh(), TEXT("spine_02"));
 	}

@@ -107,6 +107,9 @@ private:
 	void UpdateBlinkDeparture();
 	void UpdateBlinkArrival();
 	void ClearBlinkDeparture();
+	void BeginBlinkDissolve();
+	void SetBlinkDissolveRadius(float Radius);
+	void EndBlinkDissolve();
 	void SpawnBlinkTrail(const FVector& FromFeet, const FVector& ToFeet);
 	float SprayBreath(float Delta, float& SurfaceReach);
 	void PrepareBreathVolume();
@@ -560,6 +563,9 @@ private:
 	FknightCollapseEffect BlinkArriveEffect;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects", meta=(Units="cm"))
 	float BlinkArriveHeight = 350.f;
+	/** 도착점 가슴 높이(영혼이 닿는 자리)에 피는 연기 장막. 몸이 맺히는 동안을 가린다. */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	FknightCollapseEffect BlinkVeilEffect;
 	/** 출발점에서 도착점까지 BlinkTrailSpacing마다 한 토막 */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	FknightCollapseEffect BlinkTrailEffect;
@@ -593,6 +599,9 @@ private:
 	TSoftObjectPtr<UStaticMesh> BlinkSoulMesh;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	TSoftObjectPtr<UMaterialInterface> BlinkSoulMaterial;
+	/** 순간이동 동안만 몸에 바꿔 끼우는 디졸브 재질(M_Heukgwan_EnrageBlend_PartBreak의 BlinkDissolve 스위치를 켠 자식). */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
+	TSoftObjectPtr<UMaterialInterface> BlinkDissolveMaterial;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
 	TSoftObjectPtr<UStaticMesh> CrystalLanceMesh;
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Crystal Collapse|Effects")
@@ -760,6 +769,15 @@ private:
 	TOptional<FVector> BlinkMeshScale;
 	TWeakObjectPtr<UStaticMeshComponent> BlinkSoul;
 	FVector BlinkSoulOrigin = FVector::ZeroVector;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInterface>> BlinkBodyMaterials;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> BlinkDissolve;
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> BlinkHiddenOverlay;
+	bool bBlinkOverlayHidden = false;
+	/** 가슴에서 가장 먼 뼈까지 거리. 이 반지름이면 몸 전체가 보인다. */
+	float BlinkDissolveReach = 0.f;
 	struct FOverloadPillar
 	{
 		TWeakObjectPtr<AknightMonsterCrystal> Rock;
