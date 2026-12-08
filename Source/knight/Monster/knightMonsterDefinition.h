@@ -562,7 +562,7 @@ public:
 	bool bEnragedUnguardable = false;
 
 	/**
-	 * 분노 동안 EnragedAuraRadius 안의 플레이어에게 EnragedAuraInterval마다 거는 효과(흑관 가루 오라).
+	 * 분노 동안 EnragedAuraRadius 안에 EnragedAuraFillTime 넘게 머문 플레이어에게 EnragedAuraInterval마다 거는 효과(흑관 가루 오라).
 	 * 피격 반응이 나가지 않게 지속 효과(knightGameplayEffect_Burn 하위 등)를 쓰고, 효과 지속 시간을 주기보다 조금 길게 잡아
 	 * 범위 안에 있는 동안 끊기지 않게 한다. 비워 두면 끈다. 몬스터가 죽으면 Burn 계열 효과는 지워진다.
 	 */
@@ -580,6 +580,18 @@ public:
 	/** 가루 오라 범위를 확인하는 간격(실제 시간). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0.1, Units="s", EditCondition="EnragedAuraEffect != nullptr"))
 	float EnragedAuraInterval = 0.5f;
+
+	/**
+	 * 오라 안에 이만큼(실제 시간) 머물러 플레이어의 오염 게이지가 가득 차야 EnragedAuraEffect를 건다. 오라 밖에서는 같은 속도로 줄고,
+	 * 밖에 있는 동안은 게이지가 남아 있어도 피해가 없다(걸려 있던 효과도 바로 지운다). 게이지는 HUD 오염 링으로 보인다.
+	 * 들어온 판정에서 세기 시작하므로 피해는 들어온 뒤 이 시간에서 EnragedAuraInterval 안에 시작된다. 0이면 들어오자마자 건다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(ClampMin=0, Units="s", EditCondition="EnragedAuraEffect != nullptr"))
+	float EnragedAuraFillTime = 5.f;
+
+	/** 플레이어의 오염 게이지가 처음 차기 시작할 때 한 번 띄우는 [AI] 자막(음성 없음). 비워 두면 띄우지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States", meta=(MultiLine=true, EditCondition="EnragedAuraEffect != nullptr"))
+	FText EnragedAuraContaminationHint;
 
 	/**
 	 * 가루 오라 중심(액터 로컬, cm). 캡슐이 몸 뒤쪽에 있는 몬스터는 몸 가운데로 옮긴다(흑관 X 470).

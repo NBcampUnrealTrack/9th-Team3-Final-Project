@@ -400,6 +400,13 @@ void AknightCharacter::HandlePerfectGuard(const FGameplayEventData* Payload)
 		Gauge, UknightAttributeSet::RepairKitGaugeFull, GuardsPerKit, NewKitCount, MaxKitCount);
 }
 
+void AknightCharacter::SetAuraContamination(float Ratio, bool bInside, bool bDamaging)
+{
+	AuraContamination = FMath::Clamp(Ratio, 0.f, 1.f);
+	bInsideContaminatingAura = bInside;
+	bAuraContaminationDamaging = bDamaging;
+}
+
 void AknightCharacter::PlayRepairKitGainEffect(bool bKitGranted)
 {
 	UWorld* const World = GetWorld();

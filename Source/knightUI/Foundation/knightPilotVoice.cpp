@@ -308,7 +308,8 @@ void UknightPilotVoice::HandleBoost(const FOnAttributeChangeData& Data)
 
 void UknightPilotVoice::HandleEffectAdded(UAbilitySystemComponent* Target, const FGameplayEffectSpec& Spec, FActiveGameplayEffectHandle Handle)
 {
-	if (!bBurnAnnounced && Spec.Def && Spec.Def->IsA<UknightGameplayEffect_Burn>() && CanAnnouncePlayerStatus())
+	const UknightGameplayEffect_Burn* const Burn = Cast<UknightGameplayEffect_Burn>(Spec.Def);
+	if (!bBurnAnnounced && Burn && Burn->bAnnounceBurnWarning && CanAnnouncePlayerStatus())
 	{
 		bBurnAnnounced = true;
 		PlayInWorld(BoundASC->GetWorld(), GetDefault<UknightUISettings>()->BurnWarningVoice, false, false);

@@ -36,6 +36,7 @@
 #include "Monster/knightMonsterBodyBlockerComponent.h"
 #include "Monster/knightMonsterCrystal.h"
 #include "Monster/knightMonsterCrystalSubsystem.h"
+#include "knightCharacter.h"
 #include "Monster/knightMonsterDefinition.h"
 #include "Monster/knightMonsterMovementComponent.h"
 #include "Monster/knightMonsterPartComponent.h"
@@ -326,6 +327,7 @@ void AknightMonsterCharacterBase::EndPlay(const EEndPlayReason::Type EndPlayReas
 		EndEnrageThreshold(false);
 	}
 	GetWorldTimerManager().ClearTimer(EnragedAuraTimer);
+	ClearAuraContamination();
 	StopLoopSounds();
 	SetCountedAlive(false);
 	Super::EndPlay(EndPlayReason);
@@ -1267,18 +1269,22 @@ void AknightMonsterCharacterBase::UpdateEnragedAura()
 
 	FTimerManager& TimerManager = GetWorldTimerManager();
 	const bool bAura = bEnraged && MonsterDefinition->EnragedAuraEffect && MonsterDefinition->EnragedAuraRadius > 0.f;
-	if (bAura == TimerManager.IsTimerActive(EnragedAuraTimer))
+	if (bAura == bEnragedAuraOn)
 	{
 		return;
 	}
-	if (bAura)
+	bEnragedAuraOn = bAura;
+	if (IsDead())
+	{
+		// 죽으면 게이지를 줄이며 보여 줄 필요가 없다.
+		TimerManager.ClearTimer(EnragedAuraTimer);
+		ClearAuraContamination();
+	}
+	else if (!TimerManager.IsTimerActive(EnragedAuraTimer))
 	{
 		// 분노 시간 배율(CustomTimeDilation)과 상관없이 실제 시간 간격으로 확인한다. 타이머는 월드 시간이라 배율을 타지 않는다.
+		// 꺼질 때는 타이머를 두고, 남은 오염 게이지를 다 줄인 뒤 ApplyEnragedAura가 멈춘다.
 		TimerManager.SetTimer(EnragedAuraTimer, this, &ThisClass::ApplyEnragedAura, MonsterDefinition->EnragedAuraInterval, true);
-	}
-	else
-	{
-		TimerManager.ClearTimer(EnragedAuraTimer);
 	}
 	UE_LOG(LogknightAI, Log, TEXT("%s: enraged aura %s."), *GetName(), bAura ? TEXT("on") : TEXT("off"));
 }
@@ -1370,21 +1376,37 @@ void AknightMonsterCharacterBase::SuspendEnragedAura(float Duration, float Warni
 	}
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
-		UAbilitySystemComponent* const ASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(It->Get()->GetPawn());
-		if (!ASC)
+		RemoveEnragedAuraEffect(UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(It->Get()->GetPawn()));
+	}
+}
+
+void AknightMonsterCharacterBase::RemoveEnragedAuraEffect(UAbilitySystemComponent* TargetASC) const
+{
+	if (!TargetASC || !MonsterDefinition || !MonsterDefinition->EnragedAuraEffect)
+	{
+		return;
+	}
+	for (const FActiveGameplayEffectHandle Handle : TargetASC->GetActiveEffects(FGameplayEffectQuery()))
+	{
+		const FActiveGameplayEffect* const Effect = TargetASC->GetActiveGameplayEffect(Handle);
+		if (Effect && Effect->Spec.Def && Effect->Spec.Def->GetClass() == MonsterDefinition->EnragedAuraEffect
+			&& Effect->Spec.GetContext().GetOriginalInstigator() == this)
 		{
-			continue;
-		}
-		for (const FActiveGameplayEffectHandle Handle : ASC->GetActiveEffects(FGameplayEffectQuery()))
-		{
-			const FActiveGameplayEffect* const Effect = ASC->GetActiveGameplayEffect(Handle);
-			if (Effect && Effect->Spec.Def && Effect->Spec.Def->GetClass() == MonsterDefinition->EnragedAuraEffect
-				&& Effect->Spec.GetContext().GetOriginalInstigator() == this)
-			{
-				ASC->RemoveActiveGameplayEffect(Handle);
-			}
+			TargetASC->RemoveActiveGameplayEffect(Handle);
 		}
 	}
+}
+
+void AknightMonsterCharacterBase::ClearAuraContamination()
+{
+	for (const TPair<TWeakObjectPtr<APawn>, FAuraExposure>& Entry : AuraExposure)
+	{
+		if (AknightCharacter* const Knight = Cast<AknightCharacter>(Entry.Key.Get()))
+		{
+			Knight->SetAuraContamination(0.f, false, false);
+		}
+	}
+	AuraExposure.Reset();
 }
 
 void AknightMonsterCharacterBase::ResumeEnragedAura()
@@ -1399,14 +1421,18 @@ void AknightMonsterCharacterBase::ResumeEnragedAura()
 void AknightMonsterCharacterBase::ApplyEnragedAura()
 {
 	const TSubclassOf<UGameplayEffect> Effect = MonsterDefinition ? MonsterDefinition->EnragedAuraEffect : nullptr;
-	if (!Effect || IsDead() || (bFollowupAuraProtected && !bFollowupAuraEndKnown)
-		|| GetWorld()->GetTimeSeconds() < AuraWarningStartsAt)
+	if (!Effect || IsDead())
 	{
+		GetWorldTimerManager().ClearTimer(EnragedAuraTimer);
+		ClearAuraContamination();
 		return;
 	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	// 후속 공격 보호 중이거나 회복 경고 전이면 가루도 보여 주지 않는다. 분노가 끝났으면 게이지만 줄인다.
+	const bool bShown = bEnragedAuraOn && !(bFollowupAuraProtected && !bFollowupAuraEndKnown) && Now >= AuraWarningStartsAt;
 	const float Radius = MonsterDefinition->EnragedAuraRadius;
 	const FVector Center = GetEnragedAuraCenter();
-	if (MonsterDefinition->EnragedAuraVisual && GetNetMode() != NM_DedicatedServer)
+	if (bShown && MonsterDefinition->EnragedAuraVisual && GetNetMode() != NM_DedicatedServer)
 	{
 		// 가루는 그 자리 바닥에 남긴다. 몬스터에 붙이면 걷거나 돌 때 가루 전체가 한 덩어리로 끌려다닌다.
 		const float HalfHeight = GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
@@ -1419,12 +1445,9 @@ void AknightMonsterCharacterBase::ApplyEnragedAura()
 				ENCPoolMethod::AutoRelease);
 		}
 	}
-	// 회복이 끝나기 전에는 가루만 보여 주고 피해와 시야 방해는 재개하지 않는다.
-	if (GetWorld()->GetTimeSeconds() < AuraSuspendedUntil)
-	{
-		return;
-	}
-	const UknightMonsterCrystalSubsystem* const Crystals = HasAuthority() && MonsterDefinition->bEnragedAuraContaminatesCrystals
+	// 회복이 끝나기 전에는 가루만 보여 주고 오염·피해·시야 방해는 재개하지 않는다.
+	const bool bHarmful = bShown && Now >= AuraSuspendedUntil;
+	const UknightMonsterCrystalSubsystem* const Crystals = bHarmful && HasAuthority() && MonsterDefinition->bEnragedAuraContaminatesCrystals
 		? GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>() : nullptr;
 	if (Crystals)
 	{
@@ -1443,35 +1466,107 @@ void AknightMonsterCharacterBase::ApplyEnragedAura()
 			}
 		}
 	}
+
+	const float Step = MonsterDefinition->EnragedAuraInterval;
+	const float FillTime = MonsterDefinition->EnragedAuraFillTime;
 	// 몬스터끼리는 다치지 않게 플레이어 폰만 본다.
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
-		APawn* const Pawn = It->Get() ? It->Get()->GetPawn() : nullptr;
+		APlayerController* const PlayerController = It->Get();
+		APawn* const Pawn = PlayerController ? PlayerController->GetPawn() : nullptr;
 		UAbilitySystemComponent* const TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn);
-		if (!TargetASC || TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead))
+		if (!TargetASC)
 		{
 			continue;
 		}
 		const FVector Location = Pawn->GetActorLocation();
-		if (FVector::DistSquared2D(Center, Location) > FMath::Square(Radius) || FMath::Abs(Location.Z - Center.Z) > Radius)
+		const bool bInside = bHarmful && !TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead)
+			&& FVector::DistSquared2D(Center, Location) <= FMath::Square(Radius) && FMath::Abs(Location.Z - Center.Z) <= Radius;
+
+		// 오염 게이지: 들어온 판정에서 세기 시작해 한 판정마다 Step씩 차고, 밖이면 같은 속도로 준다.
+		// 들어온 첫 판정을 0으로 두어 피해가 FillTime보다 먼저 시작되지 않는다(FillTime ~ FillTime + Step 뒤 시작).
+		const FAuraExposure* const Found = AuraExposure.Find(Pawn);
+		FAuraExposure Exposure = Found ? *Found : FAuraExposure();
+		if (!Found && !bInside)
 		{
 			continue;
 		}
-		FGameplayEffectContextHandle Context = AbilitySystemComponent->MakeEffectContext();
-		Context.AddInstigator(this, this);
-		const FGameplayEffectSpecHandle Spec = AbilitySystemComponent->MakeOutgoingSpec(Effect, 1.f, Context);
-		if (Spec.IsValid())
+		const float Before = Exposure.Seconds;
+		if (bInside)
 		{
-			AbilitySystemComponent->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetASC);
-			UE_LOG(LogknightAI, Verbose, TEXT("%s: enraged aura on %s (%.0f cm)."), *GetName(), *Pawn->GetName(), FVector::Dist2D(Center, Location));
+			Exposure.Seconds = Exposure.bInside ? FMath::Min(Exposure.Seconds + Step, FillTime) : Exposure.Seconds;
 		}
-		if (MonsterDefinition->EnragedAuraVeilStrength > 0.f && It->Get()->IsLocalController())
+		else
 		{
-			if (AknightPlayerCameraManager* const Camera = Cast<AknightPlayerCameraManager>(It->Get()->PlayerCameraManager))
+			Exposure.Seconds = FMath::Max(Exposure.Seconds - Step, 0.f);
+		}
+		Exposure.bInside = bInside;
+		const bool bDamaging = bInside && Exposure.Seconds >= FillTime - KINDA_SMALL_NUMBER;
+		const float Ratio = FillTime > 0.f ? Exposure.Seconds / FillTime : (bInside ? 1.f : 0.f);
+		if (Exposure.Seconds > 0.f || bInside)
+		{
+			AuraExposure.Add(Pawn, Exposure);
+		}
+		else
+		{
+			AuraExposure.Remove(Pawn);
+		}
+
+		AknightCharacter* const Knight = Cast<AknightCharacter>(Pawn);
+		const bool bWasDamaging = Knight && Knight->IsAuraContaminationDamaging();
+		if (Knight)
+		{
+			Knight->SetAuraContamination(Ratio, bInside, bDamaging);
+		}
+		if (bInside && !Found && PlayerController->IsLocalController() && FillTime > 0.f)
+		{
+			if (UknightMonsterCrystalSubsystem* const Hints = GetWorld()->GetSubsystem<UknightMonsterCrystalSubsystem>())
 			{
-				Camera->HoldVeil(MonsterDefinition->EnragedAuraVeilTint, MonsterDefinition->EnragedAuraVeilStrength);
+				Hints->ShowHintOnce(EknightCrystalHint::AuraContamination, MonsterDefinition->EnragedAuraContaminationHint, TSoftObjectPtr<USoundBase>());
 			}
 		}
+		if (Exposure.Seconds != Before || bDamaging != bWasDamaging)
+		{
+			UE_LOG(LogknightAI, Verbose, TEXT("%s: aura contamination %s %.1f / %.1f s (%s%s)."), *GetName(), *Pawn->GetName(), Exposure.Seconds, FillTime,
+				bInside ? TEXT("inside") : TEXT("outside"), bDamaging ? TEXT(", damaging") : TEXT(""));
+		}
+
+		if (bDamaging)
+		{
+			FGameplayEffectContextHandle Context = AbilitySystemComponent->MakeEffectContext();
+			Context.AddInstigator(this, this);
+			const FGameplayEffectSpecHandle Spec = AbilitySystemComponent->MakeOutgoingSpec(Effect, 1.f, Context);
+			if (Spec.IsValid())
+			{
+				AbilitySystemComponent->ApplyGameplayEffectSpecToTarget(*Spec.Data, TargetASC);
+			}
+		}
+		else if (bWasDamaging || !Knight)
+		{
+			// 범위를 벗어나는 순간 피해를 멈춘다. 효과 지속 시간이 판정 주기보다 길어 그냥 두면 한두 번 더 들어간다.
+			RemoveEnragedAuraEffect(TargetASC);
+		}
+		if (bInside && MonsterDefinition->EnragedAuraVeilStrength > 0.f && PlayerController->IsLocalController())
+		{
+			if (AknightPlayerCameraManager* const Camera = Cast<AknightPlayerCameraManager>(PlayerController->PlayerCameraManager))
+			{
+				// 게이지가 찰수록 진해진다. 들어오자마자 옅게라도 보이도록 바닥을 둔다.
+				Camera->HoldVeil(MonsterDefinition->EnragedAuraVeilTint, MonsterDefinition->EnragedAuraVeilStrength * FMath::Lerp(0.35f, 1.f, Ratio));
+			}
+		}
+	}
+
+	// 사라진 폰(리스폰 등)의 기록을 지운다.
+	for (auto It = AuraExposure.CreateIterator(); It; ++It)
+	{
+		if (!It->Key.IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	if (!bEnragedAuraOn && AuraExposure.IsEmpty())
+	{
+		GetWorldTimerManager().ClearTimer(EnragedAuraTimer);
 	}
 }
 

@@ -11,7 +11,9 @@ class USoundBase;
 enum class EknightCrystalHint : uint8
 {
 	Absorb,
-	Deflect
+	Deflect,
+	/** 분노 가루 오라에서 오염 게이지가 처음 차기 시작함. */
+	AuraContamination
 };
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FknightCrystalHint, const FText&, const TSoftObjectPtr<USoundBase>&);
