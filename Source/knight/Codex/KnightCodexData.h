@@ -48,7 +48,11 @@ struct KNIGHT_API FKnightCodexBossEntry
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss")
 	FName BossId;
 
-	/** Stable quest ID. Empty means locked until a completion quest is assigned; raid clears do not count. */
+	/** Keep unpublished dossiers in the archive without exposing them in the reader. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Reader")
+	bool bShowInReader = true;
+
+	/** Tutorial completion quest, or the original unlock quest for a raid boss. Raid variants match by BossId. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Unlock")
 	FName RequiredQuestId;
 
@@ -86,6 +90,10 @@ struct KNIGHT_API FKnightCodexBossEntry
 	FText ReaderDescription;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Reader", meta=(EditCondition="bUseReaderText", MultiLine=true))
 	FText ReaderAdditionalDescription;
+
+	/** Shown only after a recorded defeat of this monster. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Boss|Reader", meta=(MultiLine=true))
+	FText CombatTips;
 };
 
 /** Array order is the displayed order. Add a row here without editing C++ or WBP graphs. */
