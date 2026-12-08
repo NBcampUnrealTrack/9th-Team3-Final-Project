@@ -70,7 +70,7 @@ int32 UknightEnhancementPreviewCheckCommandlet::Main(const FString& Params)
 		if (!bFullUI) return;
 		Widget->UpgradeHeading->SetText(FixtureWeaponName);
 		Widget->EnhancementLevels->SetText(FText::FromString(TEXT("+9 → +10")));
-		Widget->UpgradeChance->SetText(FText::FromString(TEXT("60.0%")));
+		Widget->UpgradeChance->SetText(FText::AsPercent(.60));
 		Widget->UpgradeGate->SetText(FText::FromString(TEXT("검증용 재료 수량 99 / 1")));
 		Widget->UpgradeMoney->SetText(FText::FromString(TEXT("강화 비용 400")));
 		Widget->UpgradeResult->SetVisibility(ESlateVisibility::Collapsed);

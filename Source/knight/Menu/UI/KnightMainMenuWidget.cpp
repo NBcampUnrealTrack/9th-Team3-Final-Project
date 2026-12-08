@@ -77,7 +77,6 @@ void UKnightMainMenuWidget::NativeOnInitialized()
 	ValidateRequiredWidget(Panel_Settings, TEXT("Panel_Settings"));
 	ValidateRequiredWidget(Panel_Codex, TEXT("Panel_Codex"));
 	ValidateRequiredWidget(Button_Stage, TEXT("Button_Stage"));
-	ValidateRequiredWidget(Text_ActiveProfile, TEXT("Text_ActiveProfile"));
 	ValidateRequiredWidget(Button_ReturnToTitle, TEXT("Button_ReturnToTitle"));
 	ValidateRequiredWidget(Button_Maintenance, TEXT("Button_Maintenance"));
 	ValidateRequiredWidget(Button_Settings, TEXT("Button_Settings"));
@@ -130,7 +129,6 @@ void UKnightMainMenuWidget::NativeConstruct()
 		}
 	}
 	ApplyPage(EKnightMainMenuPage::Home, true);
-	RefreshActiveProfileLabel();
 	WarmUpMenuPages();
 	// The in-raid result screen has already displayed the result before lobby travel.
 	if (UknightRaidSubsystem* Session = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightRaidSubsystem>() : nullptr)
@@ -175,18 +173,6 @@ void UKnightMainMenuWidget::NativeDestruct()
 	Super::NativeDestruct();
 }
 
-void UKnightMainMenuWidget::RefreshActiveProfileLabel()
-{
-	const UknightSaveSubsystem* Save = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
-	if (Text_ActiveProfile)
-	{
-		const int32 SlotNumber = Save ? Save->GetActiveFixedSlotNumber() : 0;
-		Text_ActiveProfile->SetText(SlotNumber > 0
-			? FText::Format(LOCTEXT("ActiveSlot", "저장 {0}"), FText::AsNumber(SlotNumber))
-			: LOCTEXT("NoActiveSlot", "저장 파일 없음"));
-	}
-}
-
 void UKnightMainMenuWidget::HandleQuestProgressChanged()
 {
 	RefreshMaintenanceAccess();
@@ -216,7 +202,6 @@ void UKnightMainMenuWidget::HandleQuestProfileChanged(const FString& SlotId)
 		if (!bQuestMode) RefreshStageDetails();
 		FocusCurrentPage();
 	}
-	RefreshActiveProfileLabel();
 }
 
 bool UKnightMainMenuWidget::ShowPage(EKnightMainMenuPage NewPage)
@@ -374,9 +359,6 @@ bool UKnightMainMenuWidget::ApplyPage(EKnightMainMenuPage NewPage, bool bAllowDu
 		bRestoreMaintenanceFocus = NewPage == EKnightMainMenuPage::Home;
 	}
 	CurrentPage = NewPage;
-	// Maintenance return reparents the home widgets. Update the active profile
-	// after that restoration, including when this page was already selected.
-	if (NewPage == EKnightMainMenuPage::Home) RefreshActiveProfileLabel();
 	if (NewPage != EKnightMainMenuPage::Home) bRestoreCodexFocus = false;
 	if (NewPage != EKnightMainMenuPage::Home) bRestoreMaintenanceFocus = false;
 	if (NewPage != EKnightMainMenuPage::Home) bRestoreMaterialsShortcutFocus = false;

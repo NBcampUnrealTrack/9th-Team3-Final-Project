@@ -149,9 +149,6 @@ protected:
 	TObjectPtr<UCommonButtonBase> Button_Stage;
 
 	UPROPERTY(meta=(BindWidget))
-	TObjectPtr<UTextBlock> Text_ActiveProfile;
-
-	UPROPERTY(meta=(BindWidget))
 	TObjectPtr<UCommonButtonBase> Button_ReturnToTitle;
 
 	UPROPERTY(meta=(BindWidget))
@@ -174,7 +171,6 @@ protected:
 	virtual void NativeDestruct() override;
 
 private:
-	void RefreshActiveProfileLabel();
 	UFUNCTION() void HandleQuestProgressChanged();
 	UFUNCTION() void HandleQuestProfileChanged(const FString& SlotId);
 
