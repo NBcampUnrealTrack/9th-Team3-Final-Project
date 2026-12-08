@@ -163,7 +163,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Charge|Tutorial", meta=(EditCondition="bRollLesson", ClampMin=0, Units="cm"))
 	float RollLessonContactDistance = 250.f;
 
+	virtual void HandleMeleeHit(FGameplayEventData Payload) override;
+
 private:
+	void EnableEvadePassThrough(AActor* Target);
+	void ClearEvadePassThrough();
+
 	UFUNCTION()
 	void UpdatePaw(int32 ActionNumber);
 
@@ -206,6 +211,17 @@ private:
 	bool bFinished = false;
 	bool bRollLessonSent = false;
 	double RollLessonImpactAt = 0.;
+
+	TSet<TWeakObjectPtr<AActor>> EvadedTargets;
+	TArray<TWeakObjectPtr<AActor>> IgnoredPassThroughActors;
+	struct FSavedBlockerCollision
+	{
+		TWeakObjectPtr<class UPrimitiveComponent> Component;
+		ECollisionEnabled::Type Enabled = ECollisionEnabled::QueryOnly;
+	};
+	TArray<FSavedBlockerCollision> SavedBlockers;
+	TEnumAsByte<ECollisionResponse> SavedCapsulePawnResponse = ECR_Block;
+	bool bEvadePassThroughActive = false;
 
 	UPROPERTY()
 	TObjectPtr<UAbilityTask_ApplyRootMotionConstantForce> DashForce;

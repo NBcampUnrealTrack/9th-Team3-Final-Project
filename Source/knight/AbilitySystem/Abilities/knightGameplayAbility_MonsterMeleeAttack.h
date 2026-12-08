@@ -141,12 +141,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Head Aim", meta=(EditCondition="bAimHeadAtTarget"))
 	FVector HeadAimTipOffset = FVector::ZeroVector;
 
+	UFUNCTION()
+	virtual void HandleMeleeHit(FGameplayEventData Payload);
+
 private:
 	UFUNCTION()
 	void HandleMontageFinished();
-
-	UFUNCTION()
-	void HandleMeleeHit(FGameplayEventData Payload);
 
 	UFUNCTION()
 	void StartLunge();

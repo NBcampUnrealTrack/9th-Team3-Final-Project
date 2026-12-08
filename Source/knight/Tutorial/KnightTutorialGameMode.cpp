@@ -371,15 +371,51 @@ void AKnightTutorialGameMode::HandleAttackPoint(TSubclassOf<UGameplayAbility> At
 	const auto* AI = Monster->GetController<AAIController>();
 	const auto* ASC = Monster->GetAbilitySystemComponent();
 	const auto* Attack = Cast<UknightGameplayAbility_MonsterMeleeAttack>(ASC->GetAnimatingAbility());
-	if (!Player || !Attack || Attack->GetClass() != AttackClass || Monster->GetTargetingComponent()->GetCurrentTarget() != Player ||
-		!AI || !AI->LineOfSightTo(Player) || ASC->HasMatchingGameplayTag(knightGameplayTags::State_Unguardable)) return;
+	if (!Player || !Attack || Attack->GetClass() != AttackClass)
+	{
+		UE_LOG(LogknightAI, Log, TEXT("Tutorial guard skip (%s): missing player or animating attack mismatch (animating=%s)."),
+			*GetNameSafe(AttackClass), *GetNameSafe(ASC ? ASC->GetAnimatingAbility() : nullptr));
+		return;
+	}
+	if (Monster->GetTargetingComponent()->GetCurrentTarget() != Player)
+	{
+		UE_LOG(LogknightAI, Log, TEXT("Tutorial guard skip (%s): current target is not player."), *GetNameSafe(AttackClass));
+		return;
+	}
+	if (!AI || !AI->LineOfSightTo(Player))
+	{
+		UE_LOG(LogknightAI, Log, TEXT("Tutorial guard skip (%s): no line of sight to player."), *GetNameSafe(AttackClass));
+		return;
+	}
+	if (ASC->HasMatchingGameplayTag(knightGameplayTags::State_Unguardable))
+	{
+		UE_LOG(LogknightAI, Log, TEXT("Tutorial guard skip (%s): monster has State.Unguardable."), *GetNameSafe(AttackClass));
+		return;
+	}
 	const auto* Defender = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Player);
-	float SecondsToImpact = 0.f;
 	if (!Defender || Defender->HasMatchingGameplayTag(knightGameplayTags::State_Dead) ||
-		Defender->HasMatchingGameplayTag(knightGameplayTags::State_Guarding) ||
 		Defender->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable) ||
-		Defender->HasMatchingGameplayTag(knightGameplayTags::State_Airborne) || Defender->HasMatchingGameplayTag(knightGameplayTags::State_HitReact) ||
-		!GetDefault<UknightDamageExecution>()->IsAttackerInGuardArc(Player, Monster) || !Attack->PredictGuardSwing(*Player, SecondsToImpact)) return;
+		Defender->HasMatchingGameplayTag(knightGameplayTags::State_Airborne) || Defender->HasMatchingGameplayTag(knightGameplayTags::State_HitReact))
+	{
+		UE_LOG(LogknightAI, Log, TEXT("Tutorial guard skip (%s): defender state ineligible (dead/invuln/airborne/hitreact)."), *GetNameSafe(AttackClass));
+		return;
+	}
+	if (!GetDefault<UknightDamageExecution>()->IsAttackerInGuardArc(Player, Monster))
+	{
+		UE_LOG(LogknightAI, Log, TEXT("Tutorial guard skip (%s): monster outside player guard arc."), *GetNameSafe(AttackClass));
+		return;
+	}
+	float SecondsToImpact = 0.f;
+	if (!Attack->PredictGuardSwing(*Player, SecondsToImpact)) return;
+	if (Defender->HasMatchingGameplayTag(knightGameplayTags::State_Guarding))
+	{
+		bGuardGuideShown = true;
+		GuardGuideShownAt = GetWorld()->GetTimeSeconds();
+		if (!bLessonGateReleased) Trainer->AllowAllAttacks();
+		UE_LOG(LogknightAI, Log, TEXT("Tutorial guard lesson satisfied without pause: player already guarding %s (%.2fs to impact)."),
+			*GetNameSafe(AttackClass), SecondsToImpact);
+		return;
+	}
 	bGuardGuideShown = true;
 	GuardGuideShownAt = GetWorld()->GetTimeSeconds();
 	// 가드 수업을 위해 좁혀 둔 공격 선택을 되돌린다.
@@ -485,6 +521,18 @@ void AKnightTutorialGameMode::UpdateLessonGate(APawn& Player)
 	if (!bGuardGuideShown)
 	{
 		UpdateTightSpaceWait(Player);
+		if (!bWaitingOutsideTightSpace)
+		{
+			GuardLessonCombatSeconds += GetWorld()->GetDeltaSeconds();
+			if (GuardLessonTimeout > 0.f && GuardLessonCombatSeconds >= GuardLessonTimeout)
+			{
+				bGuardGuideShown = true;
+				GuardGuideShownAt = Now;
+				if (!bLessonGateReleased) Trainer->AllowAllAttacks();
+				UE_LOG(LogknightAI, Log, TEXT("Tutorial guard lesson timed out after %.1fs in combat; unlocking attacks and poise."), GuardLessonCombatSeconds);
+				return;
+			}
+		}
 		// 분노 중에는 가드할 수 없어 가드 수업이 안 나온다. 가드 수업 전에는 자세가 무너지지(그로기 → 분노) 않게 한다.
 		ASC->SetNumericAttributeBase(Poise, ASC->GetNumericAttribute(UknightCoreAttributeSet::GetMaxPoiseAttribute()));
 		return;
@@ -683,6 +731,7 @@ void AKnightTutorialGameMode::StartPractice()
 	Trainer->BeginFreePractice(true);
 	// 남은 수업이 있는 동안 탈진하지 않게 하고, 가드 수업 전에는 가드 표식(GuardSwing)이 있는 공격만 고르게 한다.
 	PracticeStartedAt = GetWorld()->GetTimeSeconds();
+	GuardLessonCombatSeconds = 0.f;
 	Trainer->SetHealthFloor(MaxHealth * LessonHealthFloorFraction);
 	FGameplayTagContainer GuardLessonAttacks;
 	for (const TCHAR* Name : { TEXT("State.Monster.Tutorial.Allow.Attack1"), TEXT("State.Monster.Tutorial.Allow.Attack2"), TEXT("State.Monster.Tutorial.Allow.Attack5") })
