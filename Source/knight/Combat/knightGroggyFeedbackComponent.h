@@ -208,6 +208,24 @@ protected:
 	float PredictedGroggyGuaranteeMaxScale = 1.5f;
 
 	/**
+	 * 치명 예측. 이 타격으로 보스가 죽으면 그로기가 나지 않아도 그로기 예측과 같은 슬로를 건다.
+	 * 흐름: 판정 직전 TryStartPredictedKnockdown이 예상 피해를 남은 체력과 비교한다. 예상 피해는 치명타를 빼고,
+	 * 칼이 닿을 만한 부위(PredictionContactPartSlack 안) 중 피해 배율이 가장 낮은 부위로 맞는다고 보고 계산한다(맞기만 하면 죽는 타격).
+	 * → 슬로 → 맞는 순간 슬로가 풀리고 보스가 죽어 처치 연출이 이어받는다. 이 슬로에는 그로기 보장을 하지 않는다.
+	 * 체력 0이 죽음이 아닌 경우(어려움 의뢰의 최후 궁극기 전·중, 튜토리얼 탈진)는 하지 않는다.
+	 * 조정: BP_Knight의 그로기 피드백 컴포넌트에서 끈다. 로그: LogknightCombat "Predicted lethal hit".
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Groggy|Prediction")
+	bool bPredictLethalHits = true;
+
+	/**
+	 * 예측 슬로의 안전 제한을 판정 구간(근접 트레이스)이 끝나는 시각 뒤로 이만큼(실제 초) 더 둔다.
+	 * 판정 구간 안에서 늦게 맞아도(패링 경직으로 몸을 일으킨 보스 등) 슬로가 먼저 풀리지 않게 한다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Groggy|Prediction", meta=(ClampMin=0, Units="s"))
+	float PredictionWindowEndGrace = 0.1f;
+
+	/**
 	 * Maximum real-time lead effect; a hit ends it immediately.
 	 * 그로기 슬로우가 너무 길어서 1.5 → 0.6초. 바뀔 수 있는 값.
 	 */
@@ -384,6 +402,13 @@ private:
 	bool bPredictionActive = false;
 	bool bPredictionHitPending = false;
 	bool bPredictionWasLocked = false;
+	/** 이번 예측 슬로가 그로기 없이 치명 예측(bPredictLethalHits)으로만 시작됐는지. 그로기 보장과 다운 중 취소를 건너뛴다. */
+	bool bPredictionForKill = false;
+	/**
+	 * 예측 슬로를 보여 준 공격. 슬로가 제한·히트 스톱으로 먼저 풀린 뒤 같은 공격이 그 보스에 늦게 맞아도
+	 * 그로기 보장을 적용해 슬로만 보이고 아무 일도 없는 경우를 막는다. 그 공격(모션)이 끝나면 지운다.
+	 */
+	TWeakObjectPtr<UGameplayAbility> ShownPredictionAttack;
 	bool bWatchedPredictionAttempted = false;
 	/** 지켜보는 공격에서 예측을 시작하지 않은 마지막 이유. 예측 없이 터진 그로기 로그(NOT predicted)에 찍는다. */
 	FString LastPredictionReject;
