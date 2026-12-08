@@ -62,6 +62,9 @@ public:
 	/** 대상 ASC에 현재 걸린 방깎 디버프의 중첩 수를 반환한다(없으면 0). */
 	static int32 GetActiveStackCount(const UAbilitySystemComponent* ASC);
 
+	/** 대상 ASC에 현재 걸린 방깎 디버프의 중첩 수와 남은 지속시간(초)을 함께 반환한다(없으면 0, 남은 시간 0.f). */
+	static int32 GetActiveStackAndTimeRemaining(const UAbilitySystemComponent* ASC, float& OutTimeRemaining);
+
 	/** 스택 수를 늘리지 않고 현재 활성 방깎 디버프의 남은 지속시간만 처음(10초)으로 되돌린다. */
 	static bool RefreshActiveDurationOnly(UAbilitySystemComponent* TargetASC, float MinElapsedToRefresh = 0.f);
 

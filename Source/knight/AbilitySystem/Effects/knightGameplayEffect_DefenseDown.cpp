@@ -101,6 +101,19 @@ int32 UknightGameplayEffect_DefenseDown::GetActiveStackCount(const UAbilitySyste
 	return Active ? Active->Spec.GetStackCount() : 0;
 }
 
+int32 UknightGameplayEffect_DefenseDown::GetActiveStackAndTimeRemaining(const UAbilitySystemComponent* ASC, float& OutTimeRemaining)
+{
+	const FActiveGameplayEffect* const Active = FindActiveDefenseDown(ASC);
+	if (!Active)
+	{
+		OutTimeRemaining = 0.f;
+		return 0;
+	}
+	const UWorld* const World = ASC ? ASC->GetWorld() : nullptr;
+	OutTimeRemaining = World ? FMath::Max(0.f, Active->GetTimeRemaining(static_cast<float>(World->GetTimeSeconds()))) : 0.f;
+	return Active->Spec.GetStackCount();
+}
+
 bool UknightGameplayEffect_DefenseDown::RefreshActiveDurationOnly(UAbilitySystemComponent* TargetASC, float MinElapsedToRefresh)
 {
 	const FActiveGameplayEffect* const Active = FindActiveDefenseDown(TargetASC);
