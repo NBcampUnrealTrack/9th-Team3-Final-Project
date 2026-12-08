@@ -6,6 +6,7 @@
 #include "Progression/knightProgressionSubsystem.h"
 #include "Progression/knightSaveSubsystem.h"
 #include "Quest/KnightQuestData.h"
+#include "Quest/KnightProgressionIds.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Components/PanelWidget.h"
 #include "Components/ScrollBox.h"
@@ -21,6 +22,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "Misc/App.h"
+#include "Kismet/KismetInternationalizationLibrary.h"
+#include "Internationalization/TextLocalizationManager.h"
 #include "UnrealClient.h"
 
 namespace
@@ -66,9 +69,9 @@ struct FCodexCapture : TSharedFromThis<FCodexCapture>
 		for (UWidget* Child : Drops->GetAllChildren())
 		{
 			const UUserWidget* Row = Cast<UUserWidget>(Child);
-			const UTextBlock* Details = Row ? Cast<UTextBlock>(Row->GetWidgetFromName(TEXT("Text_Details"))) : nullptr;
-			if (Details && Details->GetText().ToString().Contains(TEXT("보통 · 완료"))
-				&& Details->GetText().ToString().Contains(TEXT("어려움 · 완료"))) return true;
+			const UTextBlock* Normal = Row ? Cast<UTextBlock>(Row->GetWidgetFromName(TEXT("NormalAmount"))) : nullptr;
+			const UTextBlock* Hard = Row ? Cast<UTextBlock>(Row->GetWidgetFromName(TEXT("HardAmount"))) : nullptr;
+			if (Normal && Hard && Normal->GetText().ToString().Contains(TEXT("%")) && Hard->GetText().ToString().Contains(TEXT("%"))) return true;
 		}
 		return false;
 	}
@@ -159,7 +162,7 @@ struct FCodexCapture : TSharedFromThis<FCodexCapture>
 		{
 		case 1: Capture(TEXT("01_world")); AfterCapture = [this] { Entry(TEXT("Box_WorldEntries"), 2); }; break;
 		case 2:
-			Check(Text(TEXT("Text_WorldTitle")) == TEXT("변화한 지구"), TEXT("entry click updates stationary title"));
+			Check(Text(TEXT("Text_WorldTitle")) == TEXT("이상 에너지의 흔적"), TEXT("entry click opens revised article"));
 			Capture(TEXT("02_world_record"));
 			AfterCapture = [this] {
 			Cast<UScrollBox>(Widget(TEXT("Scroll_WorldEntries")))->ScrollToEnd();
@@ -176,16 +179,18 @@ struct FCodexCapture : TSharedFromThis<FCodexCapture>
 			Check(Cast<UWidgetSwitcher>(Widget(TEXT("Switcher_Content")))->GetActiveWidgetIndex() == 1, TEXT("mech category selected"));
 			Capture(TEXT("04_mech")); AfterCapture = [this] { Click(TEXT("Button_Monster")); }; break;
 		case 5:
-			Check(Text(TEXT("Text_BossDescription")) == TEXT("관련 퀘스트 완료 시 공개됩니다."), TEXT("locked details concealed"));
+			Check(CastChecked<UPanelWidget>(Widget(TEXT("Box_Bosses")))->GetChildrenCount() == 3
+				&& !Codex->SelectBoss(TEXT("Minotaur")), TEXT("only three raid records listed; direct selection rejects archived Cheolsan"));
+			Check(!Text(TEXT("Text_BossDescription")).IsEmpty() && Text(TEXT("Text_CombatTips")) == TEXT("토벌시 해금"), TEXT("observations available; combat tips locked"));
 			Check(Cast<UPanelWidget>(Widget(TEXT("Box_Drops")))->GetChildrenCount() == 0, TEXT("locked drops concealed"));
 			Capture(TEXT("05_monster_locked")); break;
 		case 6:
 			Check(World->GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>()->RecordQuestCompleted(TEXT("Quest_Janyeol_Normal")), TEXT("isolated quest completion")); break;
 		case 7:
-			Check(Text(TEXT("Text_BossDescription")) != TEXT("관련 퀘스트 완료 시 공개됩니다."), TEXT("open codex refreshes on progression event"));
+			Check(!Text(TEXT("Text_CombatTips")).IsEmpty() && Text(TEXT("Text_CombatTips")) != TEXT("토벌시 해금"), TEXT("open codex refreshes after successful save"));
 			Check(Cast<UPanelWidget>(Widget(TEXT("Box_Drops")))->GetChildrenCount() == 8,
 				TEXT("Janyeol quest drops display while raid rewards are empty"));
-			Check(HasGroupedDifficulties() && DropText(TEXT("Text_Details")).Contains(TEXT("부위 파괴: Head")),
+			Check(HasGroupedDifficulties() && DropText(TEXT("Text_Details")).Contains(TEXT("머리 파괴")),
 				TEXT("repeated Janyeol items retain difficulty and part sources"));
 			Capture(TEXT("06_monster_unlocked"));
 			AfterCapture = [this] { Cast<UScrollBox>(Widget(TEXT("Scroll_BossDetail")))->ScrollToEnd(); }; break;
@@ -193,7 +198,7 @@ struct FCodexCapture : TSharedFromThis<FCodexCapture>
 			Capture(TEXT("07_monster_drops"));
 			AfterCapture = [this] {
 			Codex->SelectBoss(TEXT("Janhyang"));
-			Check(Text(TEXT("Text_BossDescription")) == TEXT("관련 퀘스트 완료 시 공개됩니다."), TEXT("only completed boss unlocks"));
+			Check(Text(TEXT("Text_CombatTips")) == TEXT("토벌시 해금"), TEXT("only completed boss unlocks"));
 			Codex->SelectBoss(TEXT("Janyeol"));
 			World->GetFirstPlayerController()->ConsoleCommand(TEXT("r.SetRes 1280x720w"), false); }; break;
 		case 9: Capture(TEXT("08_monster_720")); AfterCapture = [this] { Click(TEXT("Button_World")); Entry(TEXT("Box_WorldEntries"), 2); }; break;
@@ -212,35 +217,48 @@ struct FCodexCapture : TSharedFromThis<FCodexCapture>
 		case 13:
 		{
 			Check(Menu->GetCurrentPage() == EKnightMainMenuPage::Home, TEXT("close button during entry restores home"));
-			Check(Menu->SelectQuest(TEXT("Quest_Janhyang_Hard")), TEXT("different quest selected on stage page"));
+			Check(Menu->SelectQuest(KnightProgressionIds::TutorialQuest), TEXT("profile's available tutorial quest selected on stage page"));
 			// Wait for the existing operation-map entrance before opening another page.
 			AfterCapture = [this] {
 			Check(Menu->ShowPage(EKnightMainMenuPage::Codex), TEXT("Codex returns after quest navigation settles"));
 			Codex->SelectCategory(2); Codex->SelectBoss(TEXT("Janyeol"));
-			const FString JanyeolNames = DropText(TEXT("Text_Name"));
 			Check(Cast<UPanelWidget>(Widget(TEXT("Box_Drops")))->GetChildrenCount() == 8,
-				TEXT("selected Janhyang quest does not replace Janyeol drops"));
-			Check(World->GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>()->RecordQuestCompleted(TEXT("Quest_0002")),
-				TEXT("Janhyang Codex unlocked in isolated profile"));
+				TEXT("selected tutorial quest does not replace Janyeol drops"));
+			Check(World->GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>()->RecordQuestCompleted(TEXT("Quest_Janhyang_Hard")),
+				TEXT("record Janhyang hard clear in isolated profile"));
 			Codex->SelectBoss(TEXT("Janhyang"));
-			Check(Cast<UPanelWidget>(Widget(TEXT("Box_Drops")))->GetChildrenCount() == 8
-				&& DropText(TEXT("Text_Name")) != JanyeolNames,
-				TEXT("Janhyang normal and hard quest drops display independently"));
-			Check(HasGroupedDifficulties() && DropText(TEXT("Text_Details")).Contains(TEXT("부위 파괴: Chest"))
-				&& DropText(TEXT("Text_Details")).Contains(TEXT("부위 파괴: Tail")),
-				TEXT("Janhyang repeated items retain chest/tail and difficulty sources"));
-			Cast<UScrollBox>(Widget(TEXT("Scroll_BossDetail")))->ScrollToEnd();
 			};
 			break;
 		}
-		case 14: Capture(TEXT("11_janhyang_quest_drops_720")); break;
+		case 14:
+			if (World->GetGameInstance()->GetSubsystem<UknightSaveSubsystem>()->IsSaveInFlight()) return true;
+			Check(Cast<UPanelWidget>(Widget(TEXT("Box_Drops")))->GetChildrenCount() == 8 && HasGroupedDifficulties()
+				&& DropText(TEXT("Text_Details")).Contains(TEXT("가슴 파괴")) && DropText(TEXT("Text_Details")).Contains(TEXT("꼬리 파괴")),
+				TEXT("Janhyang hard clear shows its difficulty columns and parts"));
+			Capture(TEXT("11_janhyang_quest_drops_720")); break;
 		case 15:
 			World->GetFirstPlayerController()->ConsoleCommand(TEXT("r.SetRes 2560x1080w"), false);
 			Cast<UScrollBox>(Widget(TEXT("Scroll_BossDetail")))->ScrollToStart(); break;
 		case 16: Capture(TEXT("12_monster_ultrawide")); AfterCapture = [this] { Click(TEXT("Button_World")); }; break;
 		case 17: Capture(TEXT("13_world_ultrawide")); AfterCapture = [this] { Click(TEXT("Button_Mech")); }; break;
-		case 18: Capture(TEXT("14_mech_ultrawide")); break;
+		case 18:
+			Capture(TEXT("14_mech_ultrawide"));
+			AfterCapture=[this] {
+				Codex->SelectCategory(2); Codex->SelectBoss(TEXT("Janyeol"));
+				World->GetFirstPlayerController()->ConsoleCommand(TEXT("r.SetRes 1920x1080w"),false);
+				const FString Korean=Text(TEXT("Text_CombatTips"));
+				UKismetInternationalizationLibrary::SetCurrentLanguageAndLocale(TEXT("en"),false);
+				FTextLocalizationManager::Get().WaitForAsyncTasks();
+				Check(!Korean.IsEmpty() && Text(TEXT("Text_CombatTips"))!=Korean,TEXT("changing game UI language updates open tactics in place"));
+				Cast<UScrollBox>(Widget(TEXT("Scroll_BossObservation")))->ScrollToEnd();
+			};
+			break;
 		case 19:
+			if (!FParse::Param(FCommandLine::Get(),TEXT("KnightCodexMotionOnly"))) Capture(TEXT("15_janyeol_tactics_en"));
+			break;
+		case 20:
+			UKismetInternationalizationLibrary::SetCurrentLanguageAndLocale(TEXT("ko"),false);
+			FTextLocalizationManager::Get().WaitForAsyncTasks();
 			if (FParse::Param(FCommandLine::Get(),TEXT("KnightCodexMotionCapture")))
 			{
 				Check(FApp::UseFixedTimeStep(),TEXT("motion sequence uses deterministic 60 Hz game ticks"));

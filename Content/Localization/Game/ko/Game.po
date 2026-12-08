@@ -388,8 +388,8 @@ msgstr "보강 제안\n거점 인근의 복합 연료 시설에는 구형 연료
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(0).Bosses.ReaderDescription
 #: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(0).Bosses.ReaderDescription
 msgctxt ",988EA1F542782333B0A218AE391201EB"
-msgid "거점 인근의 복합 연료 시설에는 구형 연료 저장 구역과 이후 증설된 이상 에너지 설비가 함께 남아 있다. 도마뱀에서 변한 잔열은 누출된 이상 에너지를 먹으며 그곳에 둥지를 틀었다.\n\n잔열을 쓰러뜨리면 수송대가 시설에 진입한다. 일반 연료 저장 구역에서 회수 가능한 기름을 확보하고, 공작 장비와 산업용 소재를 거점으로 옮긴다. 장기적인 연료 수급을 위해서는 이후 저장·정제 시설과 수송로를 복구해야 한다.\n\n대장간을 재가동한 뒤 대장장이는 잔열의 뼈 갑판을 가공해 첫 괴수 소재 파츠를 만든다. 플레이어는 처음으로 자신의 사냥이 기체의 변화와 주민들의 생존에 동시에 기여한다는 것을 경험한다."
-msgstr "거점 인근의 복합 연료 시설에는 구형 연료 저장 구역과 이후 증설된 이상 에너지 설비가 함께 남아 있다. 도마뱀에서 변한 잔열은 누출된 이상 에너지를 먹으며 그곳에 둥지를 틀었다.\n\n잔열을 쓰러뜨리면 수송대가 시설에 진입한다. 일반 연료 저장 구역에서 회수 가능한 기름을 확보하고, 공작 장비와 산업용 소재를 거점으로 옮긴다. 장기적인 연료 수급을 위해서는 이후 저장·정제 시설과 수송로를 복구해야 한다.\n\n대장간을 재가동한 뒤 대장장이는 잔열의 뼈 갑판을 가공해 첫 괴수 소재 파츠를 만든다. 플레이어는 처음으로 자신의 사냥이 기체의 변화와 주민들의 생존에 동시에 기여한다는 것을 경험한다."
+msgid "폐연료 시설에 둥지를 튼 도마뱀 계열 괴수. 버려진 설비에서 새어 나오는 이상 에너지를 먹으며 자랐다. 숯빛 비늘을 덮은 회백색 뼈 갑판 사이로 짙은 붉은 조직이 드러난다.\n\n몸을 낮게 웅크리고 큰 앞다리로 지면을 밀어 움직인다. 두꺼운 턱과 앞다리로 시설의 잔해를 헤치며 에너지가 남은 곳을 파고든다. 침입자가 다가오면 앞발과 육중한 몸으로 밀어붙이고, 떨어진 상대에게는 불길을 뿜는다."
+msgstr "폐연료 시설에 둥지를 튼 도마뱀 계열 괴수. 버려진 설비에서 새어 나오는 이상 에너지를 먹으며 자랐다. 숯빛 비늘을 덮은 회백색 뼈 갑판 사이로 짙은 붉은 조직이 드러난다.\n\n몸을 낮게 웅크리고 큰 앞다리로 지면을 밀어 움직인다. 두꺼운 턱과 앞다리로 시설의 잔해를 헤치며 에너지가 남은 곳을 파고든다. 침입자가 다가오면 앞발과 육중한 몸으로 밀어붙이고, 떨어진 상대에게는 불길을 뿜는다."
 
 #. Key:	77D09C1B44B2ABA996F270BC742841B0
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(1).Bosses.AdditionalDescription
@@ -416,8 +416,8 @@ msgstr "잔향"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(1).Bosses.ReaderDescription
 #: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(1).Bosses.ReaderDescription
 msgctxt ",3865C4F94187D4E492D05D955399258C"
-msgid "고립된 거점과 연락하기 위해, 플레이어 일행은 산악 중계소와 그 아래의 수송 터널을 복구하려 한다. 그러나 복구 작업이 시작될 때마다 거대한 울음이 터널을 타고 들려오고, 날개 달린 괴수 잔향이 발전기와 수송 차량 주변에 나타난다.\n\n토벌 후 중계소와 수송 터널을 되찾으면 다른 생존 거점의 구조 요청과 거래 제안이 들어온다. 상점에는 다른 지역의 물자가 추가되고, 대장간에서는 잔향의 날개막·흉부 골격을 가공한 진동 완충 파츠를 제작할 수 있게 된다.\n\n복구한 통신망에는 멀리 떨어진 여러 거점에서 비슷한 괴수 이동이 관측된다는 보고가 모인다. 이를 통해 각 지역의 이상 현상이 하나의 초대형 개체 이동과 연결되어 있음을 추적한다. 잔향 토벌은 고립된 거점의 생존에서 더 큰 재앙의 조사로 이야기를 넓히는 계기가 된다."
-msgstr "고립된 거점과 연락하기 위해, 플레이어 일행은 산악 중계소와 그 아래의 수송 터널을 복구하려 한다. 그러나 복구 작업이 시작될 때마다 거대한 울음이 터널을 타고 들려오고, 날개 달린 괴수 잔향이 발전기와 수송 차량 주변에 나타난다.\n\n토벌 후 중계소와 수송 터널을 되찾으면 다른 생존 거점의 구조 요청과 거래 제안이 들어온다. 상점에는 다른 지역의 물자가 추가되고, 대장간에서는 잔향의 날개막·흉부 골격을 가공한 진동 완충 파츠를 제작할 수 있게 된다.\n\n복구한 통신망에는 멀리 떨어진 여러 거점에서 비슷한 괴수 이동이 관측된다는 보고가 모인다. 이를 통해 각 지역의 이상 현상이 하나의 초대형 개체 이동과 연결되어 있음을 추적한다. 잔향 토벌은 고립된 거점의 생존에서 더 큰 재앙의 조사로 이야기를 넓히는 계기가 된다."
+msgid "탁 트인 물가를 영역으로 삼은 날개 달린 괴수. 넓은 귀와 막질의 날개, 붉은 흉부 조직이 두드러진다. 긴 울음은 수면 너머까지 퍼진다.\n\n주변의 소리와 진동에 민감하며, 가슴의 공명기관에서 울음을 내어 영역을 알리는 것으로 보인다. 지상에서는 네 다리로 몸을 지탱하다가도 날개를 펼쳐 빠르게 거리를 좁힌다. 공중과 지상을 오가며 내보내는 음파는 멀리 떨어진 상대에게도 닿는다."
+msgstr "탁 트인 물가를 영역으로 삼은 날개 달린 괴수. 넓은 귀와 막질의 날개, 붉은 흉부 조직이 두드러진다. 긴 울음은 수면 너머까지 퍼진다.\n\n주변의 소리와 진동에 민감하며, 가슴의 공명기관에서 울음을 내어 영역을 알리는 것으로 보인다. 지상에서는 네 다리로 몸을 지탱하다가도 날개를 펼쳐 빠르게 거리를 좁힌다. 공중과 지상을 오가며 내보내는 음파는 멀리 떨어진 상대에게도 닿는다."
 
 #. Key:	15F4839B4F9995D2C92D33B13038ED5A
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.DisplayNameOverride
@@ -458,15 +458,15 @@ msgstr "기체가 다시 움직이는 이유"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(1).MechSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(1).MechSections.ReaderBody
 msgctxt ",5ACE52244BE1FD9D4EFC2EB1ADC9492C"
-msgid "피난 거점의 오래된 정비고에 초기형 메카 한 대가 남아 있다.\n\n살아남은 정비사가 구형 설계도와 회수한 부품으로 기체를 복구하고, 플레이어가 첫 실전 조종을 맡는다.\n\n옛 연료 시설, 발전기, 기계 부품을 회수해 정비할 수 있다는 점이 나이트의 생존 가능성을 만든다. 대신 연료와 출력, 발열, 무게에 제약이 있다."
-msgstr "피난 거점의 오래된 정비고에 초기형 메카 한 대가 남아 있다.\n\n살아남은 정비사가 구형 설계도와 회수한 부품으로 기체를 복구하고, 플레이어가 첫 실전 조종을 맡는다.\n\n옛 연료 시설, 발전기, 기계 부품을 회수해 정비할 수 있다는 점이 나이트의 생존 가능성을 만든다. 대신 연료와 출력, 발열, 무게에 제약이 있다."
+msgid "전기와 기름으로 움직이는 초기형 메카. 이상 에너지를 쓰는 신형 기체에 밀려 정비고에 남아 있었다.\n\n복구에는 구형 설계도와 회수한 부품이 쓰였다. 신형 기체의 보급이 끊긴 뒤에도 옛 시설의 연료와 기계 부품으로 정비를 이어 갈 수 있다. 오래된 몸체에는 출력과 발열, 무게의 한계가 남아 있다."
+msgstr "전기와 기름으로 움직이는 초기형 메카. 이상 에너지를 쓰는 신형 기체에 밀려 정비고에 남아 있었다.\n\n복구에는 구형 설계도와 회수한 부품이 쓰였다. 신형 기체의 보급이 끊긴 뒤에도 옛 시설의 연료와 기계 부품으로 정비를 이어 갈 수 있다. 오래된 몸체에는 출력과 발열, 무게의 한계가 남아 있다."
 
 #. Key:	9D8501F645842CAB3F1F9D900C1D9898
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(1).MechSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(1).MechSections.ReaderHeading
 msgctxt ",9D8501F645842CAB3F1F9D900C1D9898"
-msgid "기체가 다시 움직이는 이유"
-msgstr "기체가 다시 움직이는 이유"
+msgid "정비고의 구형 기체"
+msgstr "정비고의 구형 기체"
 
 #. Key:	C9BA208E48484570CC27C1A69A9987AE
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(2).MechSections.Body
@@ -486,15 +486,15 @@ msgstr "검과 무술을 사용하는 이유"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(2).MechSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(2).MechSections.ReaderBody
 msgctxt ",337A2A45455454A39F32DF90EF4E854F"
-msgid "생존자들은 회수한 산업용 합금으로 실체검을 만들고, 남아 있는 검술·무술 기록을 기체의 움직임에 적용한다. 단단한 부위를 무작정 두드리기보다 관절과 연한 조직을 찾아 베고 찌르는 전투가 발전한다."
-msgstr "생존자들은 회수한 산업용 합금으로 실체검을 만들고, 남아 있는 검술·무술 기록을 기체의 움직임에 적용한다. 단단한 부위를 무작정 두드리기보다 관절과 연한 조직을 찾아 베고 찌르는 전투가 발전한다."
+msgid "회수한 산업용 합금으로 벼린 실체검. 나이트는 현대식 이상 에너지 무장을 운용할 수 없는 구형 기체로, 이 검을 주무기로 사용한다.\n\n생존자들은 남아 있는 검술과 무술 기록을 기체의 동작에 적용했다. 단단한 갑판을 계속 두드리기보다 관절과 연한 조직을 찾아 베고 찌른다. 상대의 공격을 받아낸 뒤 자세를 바꾸고, 기체의 무게를 실어 검을 휘두른다."
+msgstr "회수한 산업용 합금으로 벼린 실체검. 나이트는 현대식 이상 에너지 무장을 운용할 수 없는 구형 기체로, 이 검을 주무기로 사용한다.\n\n생존자들은 남아 있는 검술과 무술 기록을 기체의 동작에 적용했다. 단단한 갑판을 계속 두드리기보다 관절과 연한 조직을 찾아 베고 찌른다. 상대의 공격을 받아낸 뒤 자세를 바꾸고, 기체의 무게를 실어 검을 휘두른다."
 
 #. Key:	57603D8F43194A3B2DE658A41760C854
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(2).MechSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(2).MechSections.ReaderHeading
 msgctxt ",57603D8F43194A3B2DE658A41760C854"
-msgid "검과 무술"
-msgstr "검과 무술"
+msgid "나이트의 검"
+msgstr "나이트의 검"
 
 #. Key:	C378A6E64EE34BE8A0A48493B1176B68
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(3).MechSections.Body
@@ -514,15 +514,15 @@ msgstr "조종사의 출발점"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(3).MechSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(3).MechSections.ReaderBody
 msgctxt ",AFAFC002426CFAF139292CAEE0DB3454"
-msgid "첫 목표는 자신이 살아온 거점과 그곳의 사람들을 지키는 것이다."
-msgstr "첫 목표는 자신이 살아온 거점과 그곳의 사람들을 지키는 것이다."
+msgid "나이트의 첫 실전 조종을 맡은 생존자. 거점으로 다가오는 괴수를 막기 위해 복구된 기체에 올랐다. 첫 출격에서 지키려 했던 것은 자신이 살아온 곳과 그곳에 남은 사람들이었다."
+msgstr "나이트의 첫 실전 조종을 맡은 생존자. 거점으로 다가오는 괴수를 막기 위해 복구된 기체에 올랐다. 첫 출격에서 지키려 했던 것은 자신이 살아온 곳과 그곳에 남은 사람들이었다."
 
 #. Key:	9E2B51B74C70F0783D1166BF6861CE1D
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(3).MechSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(3).MechSections.ReaderHeading
 msgctxt ",9E2B51B74C70F0783D1166BF6861CE1D"
-msgid "조종사의 출발점"
-msgstr "조종사의 출발점"
+msgid "나이트의 조종사"
+msgstr "나이트의 조종사"
 
 #. Key:	46E917B64A2BF2157009AD8BE4C798A3
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(4).MechSections.Body
@@ -542,15 +542,15 @@ msgstr "괴수 소재로 만드는 메카 파츠 — 보강 제안"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(4).MechSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(4).MechSections.ReaderBody
 msgctxt ",DE052D9B45A053E9B4DF45AF2E1B5E57"
-msgid "괴수의 뼈·외피·발톱·힘줄에는 변이와 생존 과정에서 형성된 물리적 특성이 남아 있다. 생존자들은 그것을 회수해 세척·안정화·가공하고, 금속 프레임과 결합해 메카 장비로 만든다. 일반 상점은 부품과 소모품을 공급하고, 대장간은 괴수 소재 가공과 파츠 제작을 담당한다.\n\n• 기체의 동력은 계속 전기와 기름이다. 괴수의 에너지 기관을 새 동력원으로 삼지 않는다.\n• 뼈와 외피처럼 가공 후에도 강도·내열성·탄성 등이 유지되는 소재를 우선 사용한다.\n• 잔류 에너지가 위험한 소재는 처리와 검사를 거쳐야 한다. 모든 괴수 조직을 바로 장착할 수 있는 것은 아니다.\n• 소재 가공은 장비에 필요한 양을 처리하는 기술이다. 이미 지구 전체에 퍼진 변화를 일괄적으로 되돌리는 정화 기술은 아니다."
-msgstr "괴수의 뼈·외피·발톱·힘줄에는 변이와 생존 과정에서 형성된 물리적 특성이 남아 있다. 생존자들은 그것을 회수해 세척·안정화·가공하고, 금속 프레임과 결합해 메카 장비로 만든다. 일반 상점은 부품과 소모품을 공급하고, 대장간은 괴수 소재 가공과 파츠 제작을 담당한다.\n\n• 기체의 동력은 계속 전기와 기름이다. 괴수의 에너지 기관을 새 동력원으로 삼지 않는다.\n• 뼈와 외피처럼 가공 후에도 강도·내열성·탄성 등이 유지되는 소재를 우선 사용한다.\n• 잔류 에너지가 위험한 소재는 처리와 검사를 거쳐야 한다. 모든 괴수 조직을 바로 장착할 수 있는 것은 아니다.\n• 소재 가공은 장비에 필요한 양을 처리하는 기술이다. 이미 지구 전체에 퍼진 변화를 일괄적으로 되돌리는 정화 기술은 아니다."
+msgid "잔열의 뼈 갑판은 기체에 덧댈 장갑으로, 잔향의 날개막은 진동을 줄이는 부품으로 가공한다. 회수한 소재의 성질에 따라 쓰임새도 달라진다.\n\n뼈와 외피는 세척과 안정화 처리를 거쳐 금속 프레임에 맞춘다. 위험한 잔류 에너지가 남은 조직은 그대로 장착하지 않는다. 정비를 거듭할수록 나이트의 장갑과 부품에는 서로 다른 괴수의 흔적이 남는다."
+msgstr "잔열의 뼈 갑판은 기체에 덧댈 장갑으로, 잔향의 날개막은 진동을 줄이는 부품으로 가공한다. 회수한 소재의 성질에 따라 쓰임새도 달라진다.\n\n뼈와 외피는 세척과 안정화 처리를 거쳐 금속 프레임에 맞춘다. 위험한 잔류 에너지가 남은 조직은 그대로 장착하지 않는다. 정비를 거듭할수록 나이트의 장갑과 부품에는 서로 다른 괴수의 흔적이 남는다."
 
 #. Key:	2F69A2874164A94737A833974495E6EA
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(4).MechSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(4).MechSections.ReaderHeading
 msgctxt ",2F69A2874164A94737A833974495E6EA"
-msgid "괴수 소재로 만드는 메카 파츠"
-msgstr "괴수 소재로 만드는 메카 파츠"
+msgid "괴수 소재로 만든 부품"
+msgstr "괴수 소재로 만든 부품"
 
 #. Key:	04F61418429D4756E7FB14A6F933FDB6
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(5).MechSections.Body
@@ -612,15 +612,15 @@ msgstr "사용자가 정한 핵심 설정"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(1).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(1).WorldSections.ReaderBody
 msgctxt ",498D563940030E785EFEAABC5EBB3F2D"
-msgid "• 정식 명칭이 정해지지 않은 이상 에너지 때문에 기존 동물들이 괴물화했다.\n• 플레이어는 오래된 무명의 프로토타입 메카를 조종한다.\n• 플레이어 기체는 이상 에너지가 아닌 전기와 기름을 동력으로 사용한다.\n• 괴수를 사냥해 얻은 부위와 소재로 장착 가능한 메카 파츠를 제작한다.\n• 거점을 방어하거나 탈환해야 상점·대장간 등의 시설을 이용할 수 있다.\n• 최종 목표는 인류와 지구를 위협하는 최종 보스를 처치하는 것이다.\n• 최종 보스를 처치해도 변화한 생태계는 유지된다."
-msgstr "• 정식 명칭이 정해지지 않은 이상 에너지 때문에 기존 동물들이 괴물화했다.\n• 플레이어는 오래된 무명의 프로토타입 메카를 조종한다.\n• 플레이어 기체는 이상 에너지가 아닌 전기와 기름을 동력으로 사용한다.\n• 괴수를 사냥해 얻은 부위와 소재로 장착 가능한 메카 파츠를 제작한다.\n• 거점을 방어하거나 탈환해야 상점·대장간 등의 시설을 이용할 수 있다.\n• 최종 목표는 인류와 지구를 위협하는 최종 보스를 처치하는 것이다.\n• 최종 보스를 처치해도 변화한 생태계는 유지된다."
+msgid "사람들이 모여 사는 곳에는 정비고와 상점이 들어섰다. 상인은 회수한 부품과 소모품을 내놓고, 정비사는 돌아온 기체를 손본다. 괴수의 뼈와 외피를 실은 짐은 대장간으로 향한다.\n\n거점 밖의 도로와 공장에는 괴수들이 자리를 잡았다. 창고의 연료가 줄어들면, 사람들은 그곳에 남겨 둔 저장시설과 장비를 다시 살핀다."
+msgstr "사람들이 모여 사는 곳에는 정비고와 상점이 들어섰다. 상인은 회수한 부품과 소모품을 내놓고, 정비사는 돌아온 기체를 손본다. 괴수의 뼈와 외피를 실은 짐은 대장간으로 향한다.\n\n거점 밖의 도로와 공장에는 괴수들이 자리를 잡았다. 창고의 연료가 줄어들면, 사람들은 그곳에 남겨 둔 저장시설과 장비를 다시 살핀다."
 
 #. Key:	F486E82A4212EBA7905855B3336E50C7
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(1).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(1).WorldSections.ReaderHeading
 msgctxt ",F486E82A4212EBA7905855B3336E50C7"
-msgid "세계의 기록"
-msgstr "세계의 기록"
+msgid "거점의 하루"
+msgstr "거점의 하루"
 
 #. Key:	B74FCC9A42E7290CCFAAF4BBA035633B
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.Body
@@ -640,15 +640,15 @@ msgstr "결말: 다시 출발할 수 있는 세계"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.ReaderBody
 msgctxt ",B873FB1841BF0639FD50FEBD9DE28D5A"
-msgid "최종 보스를 처치하고 중심 시설의 연쇄 붕괴를 저지한다. 괴수의 대규모 이동도 점차 잦아들고, 연결된 거점들이 안정적인 교역과 복구를 시작한다. 이는 본편의 명확한 승리로 남는다.\n\n동물들에게 이미 일어난 변화와 형성된 먹이사슬은 계속 존재한다.\n\n나이트의 조종사는 복구된 거점의 정비고로 돌아온다. 다음 출격은 눈앞의 멸망을 막기 위한 마지막 도박에서, 사람들이 살아갈 영역을 유지하고 넓히는 활동으로 이어진다."
-msgstr "최종 보스를 처치하고 중심 시설의 연쇄 붕괴를 저지한다. 괴수의 대규모 이동도 점차 잦아들고, 연결된 거점들이 안정적인 교역과 복구를 시작한다. 이는 본편의 명확한 승리로 남는다.\n\n동물들에게 이미 일어난 변화와 형성된 먹이사슬은 계속 존재한다.\n\n나이트의 조종사는 복구된 거점의 정비고로 돌아온다. 다음 출격은 눈앞의 멸망을 막기 위한 마지막 도박에서, 사람들이 살아갈 영역을 유지하고 넓히는 활동으로 이어진다."
+msgid "흑관 토벌로 중앙 에너지 시설의 대규모 방출과 연쇄 붕괴를 막았다. 거점을 덮치던 괴수들의 이동도 잦아들었다.\n\n거점 사이에 물자가 다시 오가기 시작했다. 상인은 들어온 물자를 정리하고, 기술자들은 미뤄 둔 시설 복구를 이어 갔다. 나이트는 정비고로 돌아왔고, 정비사들은 기체의 손상된 곳을 살폈다."
+msgstr "흑관 토벌로 중앙 에너지 시설의 대규모 방출과 연쇄 붕괴를 막았다. 거점을 덮치던 괴수들의 이동도 잦아들었다.\n\n거점 사이에 물자가 다시 오가기 시작했다. 상인은 들어온 물자를 정리하고, 기술자들은 미뤄 둔 시설 복구를 이어 갔다. 나이트는 정비고로 돌아왔고, 정비사들은 기체의 손상된 곳을 살폈다."
 
 #. Key:	C1140A4A48022FE8BF42DAB668A8EDA7
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.ReaderHeading
 msgctxt ",C1140A4A48022FE8BF42DAB668A8EDA7"
-msgid "다시 출발할 수 있는 세계"
-msgstr "다시 출발할 수 있는 세계"
+msgid "다시 오가는 물자"
+msgstr "다시 오가는 물자"
 
 #. Key:	5B8E78C845AD603C653A25818FB8EF21
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(11).WorldSections.Body
@@ -689,15 +689,15 @@ msgstr "최종 보스를 잡아도 괴수가 남는 이유"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(13).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(13).WorldSections.ReaderBody
 msgctxt ",9011EF714421080C8F73189F240D8BF6"
-msgid "괴수화는 이미 환경과 번식 과정에 정착한 변화다. 최종 보스는 그 결과로 나타난 특별히 위험한 개체이므로, 처치 이후에도 다른 괴수의 생존과 번식은 이어진다."
-msgstr "괴수화는 이미 환경과 번식 과정에 정착한 변화다. 최종 보스는 그 결과로 나타난 특별히 위험한 개체이므로, 처치 이후에도 다른 괴수의 생존과 번식은 이어진다."
+msgid "흑관이 쓰러진 뒤에도 괴수들은 먹이를 찾고 새끼를 낳는다. 변이종이 세대를 잇는 동안 평범한 동식물도 같은 땅에서 살아남아 먹이사슬을 이루었다.\n\n사람이 떠난 시설은 이미 둥지와 사냥터가 됐다. 길 하나를 되찾아도 주변의 괴수들이 사라지지는 않는다. 인간이 다시 쓰려는 길과 시설은 그들의 영역 안에 놓여 있다."
+msgstr "흑관이 쓰러진 뒤에도 괴수들은 먹이를 찾고 새끼를 낳는다. 변이종이 세대를 잇는 동안 평범한 동식물도 같은 땅에서 살아남아 먹이사슬을 이루었다.\n\n사람이 떠난 시설은 이미 둥지와 사냥터가 됐다. 길 하나를 되찾아도 주변의 괴수들이 사라지지는 않는다. 인간이 다시 쓰려는 길과 시설은 그들의 영역 안에 놓여 있다."
 
 #. Key:	38EF0F844447C32433BE11A99ED1CD0E
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(13).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(13).WorldSections.ReaderHeading
 msgctxt ",38EF0F844447C32433BE11A99ED1CD0E"
-msgid "변화한 생태계"
-msgstr "변화한 생태계"
+msgid "괴수들이 남은 땅"
+msgstr "괴수들이 남은 땅"
 
 #. Key:	9DE9578F4687B488E9966EB8654B5BF6
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(14).WorldSections.Body
@@ -717,15 +717,15 @@ msgstr "클리어 후 임무의 목적"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(14).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(14).WorldSections.ReaderBody
 msgctxt ",C039F64F467C4DC4B0CB0783A782C38A"
-msgid "• 거점이나 수송로에 접근하는 위험 개체를 저지한다.\n• 사람의 생활권과 괴수의 영역이 충돌하는 지역을 조사한다.\n• 새로운 거점 복구에 필요한 자원과 접근로를 확보한다.\n• 특수한 소재로 장비를 제작하고 더 어려운 전투에 도전한다."
-msgstr "• 거점이나 수송로에 접근하는 위험 개체를 저지한다.\n• 사람의 생활권과 괴수의 영역이 충돌하는 지역을 조사한다.\n• 새로운 거점 복구에 필요한 자원과 접근로를 확보한다.\n• 특수한 소재로 장비를 제작하고 더 어려운 전투에 도전한다."
+msgid "거점에 접근하는 괴수, 막힌 수송로, 들어갈 수 없는 시설. 출격 요청에는 필요한 물자와 아직 접근하지 못한 장소가 적혀 있다.\n\n조종사는 현장을 살피고 위험한 개체를 상대한다. 수송대를 보낼 수 있는지, 설비를 회수할 수 있는지는 그 뒤에 확인한다. 사냥에서 얻은 소재는 정비고와 대장간으로 돌아온다."
+msgstr "거점에 접근하는 괴수, 막힌 수송로, 들어갈 수 없는 시설. 출격 요청에는 필요한 물자와 아직 접근하지 못한 장소가 적혀 있다.\n\n조종사는 현장을 살피고 위험한 개체를 상대한다. 수송대를 보낼 수 있는지, 설비를 회수할 수 있는지는 그 뒤에 확인한다. 사냥에서 얻은 소재는 정비고와 대장간으로 돌아온다."
 
 #. Key:	DA988A73496D1A283D017F9ADFA4B9B0
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(14).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(14).WorldSections.ReaderHeading
 msgctxt ",DA988A73496D1A283D017F9ADFA4B9B0"
-msgid "사냥의 목적"
-msgstr "사냥의 목적"
+msgid "거점의 의뢰"
+msgstr "거점의 의뢰"
 
 #. Key:	E63B0EFC4F13C898B396F5BC4AF06EA0
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(15).WorldSections.Body
@@ -745,15 +745,15 @@ msgstr "강한 개체의 발생과 보상"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(15).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(15).WorldSections.ReaderBody
 msgctxt ",693C4F63446C4E40349E109053E198C5"
-msgid "오염이 짙은 지역에서 오래 살아남은 개체는 일반 개체보다 단단한 외피나 발달한 기관을 가질 수 있다.\n\n이런 개체는 본편 이전부터 존재했지만 인간이 접근할 수 없었던 지역에 살고 있었다. 최종 위협이 사라지고 조사·수송망이 복구되면서 발견되는 것이다. 일부는 기존 강자의 부재로 새롭게 영역을 넓힌다."
-msgstr "오염이 짙은 지역에서 오래 살아남은 개체는 일반 개체보다 단단한 외피나 발달한 기관을 가질 수 있다.\n\n이런 개체는 본편 이전부터 존재했지만 인간이 접근할 수 없었던 지역에 살고 있었다. 최종 위협이 사라지고 조사·수송망이 복구되면서 발견되는 것이다. 일부는 기존 강자의 부재로 새롭게 영역을 넓힌다."
+msgid "오염이 짙은 곳에서 오래 살아남은 괴수 중에는 유난히 두꺼운 외피나 크게 발달한 기관을 지닌 개체가 있다. 그동안은 가까이 접근할 길이 없어 상태를 자세히 살피지 못했다.\n\n수송로가 열리고 조사 범위가 넓어지면서 이들의 기록도 거점으로 들어오기 시작했다. 이전의 강자가 사라진 영역을 차지하려고 움직이는 개체들도 관측됐다."
+msgstr "오염이 짙은 곳에서 오래 살아남은 괴수 중에는 유난히 두꺼운 외피나 크게 발달한 기관을 지닌 개체가 있다. 그동안은 가까이 접근할 길이 없어 상태를 자세히 살피지 못했다.\n\n수송로가 열리고 조사 범위가 넓어지면서 이들의 기록도 거점으로 들어오기 시작했다. 이전의 강자가 사라진 영역을 차지하려고 움직이는 개체들도 관측됐다."
 
 #. Key:	DB3FEF6C4A61D2300421F1BA8FBA9344
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(15).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(15).WorldSections.ReaderHeading
 msgctxt ",DB3FEF6C4A61D2300421F1BA8FBA9344"
-msgid "강한 개체"
-msgstr "강한 개체"
+msgid "오래 살아남은 개체"
+msgstr "오래 살아남은 개체"
 
 #. Key:	365110814510E61A865F3B9CA477A6FA
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(16).WorldSections.Body
@@ -801,15 +801,15 @@ msgstr "한 문장 소개와 이야기의 중심"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(2).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(2).WorldSections.ReaderBody
 msgctxt ",C7B497124FABBCDA71CA6CA5FE8EB8F5"
-msgid "괴물화한 동물들이 차지한 지구에서, 생존자는 전기와 기름으로 움직이는 낡은 프로토타입 메카에 탑승한다. 괴수의 몸으로 장비를 만들고 빼앗긴 거점을 되찾으며, 변화한 생태계 속에서 인류가 살아갈 자리를 확보한다."
-msgstr "괴물화한 동물들이 차지한 지구에서, 생존자는 전기와 기름으로 움직이는 낡은 프로토타입 메카에 탑승한다. 괴수의 몸으로 장비를 만들고 빼앗긴 거점을 되찾으며, 변화한 생태계 속에서 인류가 살아갈 자리를 확보한다."
+msgid "연료가 남은 곳에도 기계를 고칠 부품은 부족할 수 있다. 설비를 되찾아도 그것을 다룰 기술자가 없으면 가동하기 어렵다. 작은 거점들은 저마다 가진 것과 모자란 것이 다르다.\n\n수송대는 물자와 함께 다른 거점의 소식을 전한다. 되찾은 길을 따라 상인과 기술자가 오가면서, 멈춰 있던 시설이 다시 돌아가기 시작했다."
+msgstr "연료가 남은 곳에도 기계를 고칠 부품은 부족할 수 있다. 설비를 되찾아도 그것을 다룰 기술자가 없으면 가동하기 어렵다. 작은 거점들은 저마다 가진 것과 모자란 것이 다르다.\n\n수송대는 물자와 함께 다른 거점의 소식을 전한다. 되찾은 길을 따라 상인과 기술자가 오가면서, 멈춰 있던 시설이 다시 돌아가기 시작했다."
 
 #. Key:	74C3698F4E5F7917EA83B891ED8651AF
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(2).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(2).WorldSections.ReaderHeading
 msgctxt ",74C3698F4E5F7917EA83B891ED8651AF"
-msgid "생존자의 여정"
-msgstr "생존자의 여정"
+msgid "서로에게 필요한 것"
+msgstr "서로에게 필요한 것"
 
 #. Key:	37017F7E4E85DE02EFEC0692F7DDB877
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(3).WorldSections.Body
@@ -829,15 +829,15 @@ msgstr "멸망 이전과 변화한 지구 — 보강 제안"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(3).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(3).WorldSections.ReaderBody
 msgctxt ",B63F5DA14FFC3BA3C727AD9AE8443169"
-msgid "인류는 산업용·군사용 메카가 일상적으로 쓰이는 문명을 이루었다. 이후 발견된 이상 에너지는 기존 연료보다 큰 출력을 제공했고, 발전 시설과 신형 메카의 동력, 무장에 빠르게 도입되었다. 전기와 기름으로 움직이던 초기 기체들은 비효율적인 구형 장비로 밀려났다.\n\n이상 징후는 에너지 시설 주변의 동물들에게서 먼저 나타났다. 체격과 골격이 변하고, 조직에 새로운 성질이 생기며, 일부 동물이 에너지가 축적된 장소에 모여들기 시작했다. 산업 시설과 서식지에서 시작된 변화는 토양·물·먹이사슬을 따라 퍼졌다.\n\n괴수의 습격으로 발전소와 생산 시설이 무너지자, 신형 메카를 유지하던 연료·부품 공급망도 끊어졌다. 인간은 도시를 포기하고 작은 거점으로 흩어졌다. 문명이 사라진 자리는 새로운 동물들의 서식지가 되었다.\n\n현재의 괴수는 각자 먹고, 이동하고, 영역을 다투고, 번식하는 생물이다. 변이종 가운데 일부는 세대를 이어 살아가고 있으며, 생존한 평범한 동식물과도 먹이사슬을 이룬다. 인간이 이용하던 길과 시설이 그들의 영역과 겹치기 때문에 충돌이 발생한다."
-msgstr "인류는 산업용·군사용 메카가 일상적으로 쓰이는 문명을 이루었다. 이후 발견된 이상 에너지는 기존 연료보다 큰 출력을 제공했고, 발전 시설과 신형 메카의 동력, 무장에 빠르게 도입되었다. 전기와 기름으로 움직이던 초기 기체들은 비효율적인 구형 장비로 밀려났다.\n\n이상 징후는 에너지 시설 주변의 동물들에게서 먼저 나타났다. 체격과 골격이 변하고, 조직에 새로운 성질이 생기며, 일부 동물이 에너지가 축적된 장소에 모여들기 시작했다. 산업 시설과 서식지에서 시작된 변화는 토양·물·먹이사슬을 따라 퍼졌다.\n\n괴수의 습격으로 발전소와 생산 시설이 무너지자, 신형 메카를 유지하던 연료·부품 공급망도 끊어졌다. 인간은 도시를 포기하고 작은 거점으로 흩어졌다. 문명이 사라진 자리는 새로운 동물들의 서식지가 되었다.\n\n현재의 괴수는 각자 먹고, 이동하고, 영역을 다투고, 번식하는 생물이다. 변이종 가운데 일부는 세대를 이어 살아가고 있으며, 생존한 평범한 동식물과도 먹이사슬을 이룬다. 인간이 이용하던 길과 시설이 그들의 영역과 겹치기 때문에 충돌이 발생한다."
+msgid "발전소와 신형 메카에 쓰이던 이상 에너지는 한때 구식 연료를 밀어냈다. 에너지 설비가 늘어난 뒤, 그 주변에서 골격과 조직이 달라진 동물들이 발견됐다.\n\n변화는 토양과 물, 먹이사슬을 따라 퍼졌다. 괴수들이 생산시설을 무너뜨리고 보급이 끊기자 신형 기체도 멈췄다. 사람들은 도시를 떠났고, 사용하던 도로와 공장은 괴수의 서식지가 됐다."
+msgstr "발전소와 신형 메카에 쓰이던 이상 에너지는 한때 구식 연료를 밀어냈다. 에너지 설비가 늘어난 뒤, 그 주변에서 골격과 조직이 달라진 동물들이 발견됐다.\n\n변화는 토양과 물, 먹이사슬을 따라 퍼졌다. 괴수들이 생산시설을 무너뜨리고 보급이 끊기자 신형 기체도 멈췄다. 사람들은 도시를 떠났고, 사용하던 도로와 공장은 괴수의 서식지가 됐다."
 
 #. Key:	65537C67463A56FD79C4809F4471EE51
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(3).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(3).WorldSections.ReaderHeading
 msgctxt ",65537C67463A56FD79C4809F4471EE51"
-msgid "변화한 지구"
-msgstr "변화한 지구"
+msgid "이상 에너지의 흔적"
+msgstr "이상 에너지의 흔적"
 
 #. Key:	E5DFF0B144DD8DB4978644996F5D8102
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(4).WorldSections.Heading
@@ -864,8 +864,8 @@ msgstr "도입: 마지막 정비고"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(5).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(5).WorldSections.ReaderBody
 msgctxt ",DB629021429955FA39E180BA4CB22DC5"
-msgid "작은 피난 거점이 괴수의 접근으로 고립된다. 수송로가 끊기고 방어 설비의 연료와 부품도 바닥나기 시작한다. 주민들은 보관되어 있던 프로토타입을 복구하고, 플레이어가 탑승해 첫 방어전에 나선다.\n\n방어에 성공하면 피난민과 상인들이 거점에 머물 수 있게 된다. 기본 상점과 정비 기능이 열리고, 사람들은 근처의 버려진 시설을 되찾을 계획을 세운다. 이후 본격적인 첫 탈환 대상으로 잔열이 차지한 연료 시설을 선택한다."
-msgstr "작은 피난 거점이 괴수의 접근으로 고립된다. 수송로가 끊기고 방어 설비의 연료와 부품도 바닥나기 시작한다. 주민들은 보관되어 있던 프로토타입을 복구하고, 플레이어가 탑승해 첫 방어전에 나선다.\n\n방어에 성공하면 피난민과 상인들이 거점에 머물 수 있게 된다. 기본 상점과 정비 기능이 열리고, 사람들은 근처의 버려진 시설을 되찾을 계획을 세운다. 이후 본격적인 첫 탈환 대상으로 잔열이 차지한 연료 시설을 선택한다."
+msgid "수송대의 왕래가 끊긴 뒤, 거점에는 방어 설비를 유지할 연료와 부품이 얼마 남지 않았다. 주민들은 정비고에 보관되어 있던 구형 기체를 꺼냈다. 정비사는 남은 설계도에 맞춰 회수한 부품을 하나씩 손봤다.\n\n첫 방어전을 넘긴 거점에는 피난민과 상인이 머물렀다. 정비고도 복구를 이어 갔지만, 다음 출격에 쓸 연료부터 구해야 했다. 가까운 저장시설에는 잔열이 둥지를 틀고 있었다."
+msgstr "수송대의 왕래가 끊긴 뒤, 거점에는 방어 설비를 유지할 연료와 부품이 얼마 남지 않았다. 주민들은 정비고에 보관되어 있던 구형 기체를 꺼냈다. 정비사는 남은 설계도에 맞춰 회수한 부품을 하나씩 손봤다.\n\n첫 방어전을 넘긴 거점에는 피난민과 상인이 머물렀다. 정비고도 복구를 이어 갔지만, 다음 출격에 쓸 연료부터 구해야 했다. 가까운 저장시설에는 잔열이 둥지를 틀고 있었다."
 
 #. Key:	5DD149D545DBDB50ACB5E3959D99AD1B
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(5).WorldSections.ReaderHeading
@@ -892,15 +892,15 @@ msgstr "초반: 잔열이 차지한 연료 시설"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(6).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(6).WorldSections.ReaderBody
 msgctxt ",268C92894E11D5E7301FB29F0DB7C4EB"
-msgid "거점 인근의 복합 연료 시설에는 구형 연료 저장 구역과 이후 증설된 이상 에너지 설비가 함께 남아 있다. 도마뱀에서 변한 잔열은 누출된 이상 에너지를 먹으며 그곳에 둥지를 틀었다.\n\n잔열을 쓰러뜨리면 수송대가 시설에 진입한다. 일반 연료 저장 구역에서 회수 가능한 기름을 확보하고, 공작 장비와 산업용 소재를 거점으로 옮긴다. 장기적인 연료 수급을 위해서는 이후 저장·정제 시설과 수송로를 복구해야 한다.\n\n대장간을 재가동한 뒤 대장장이는 잔열의 뼈 갑판을 가공해 첫 괴수 소재 파츠를 만든다. 플레이어는 처음으로 자신의 사냥이 기체의 변화와 주민들의 생존에 동시에 기여한다는 것을 경험한다."
-msgstr "거점 인근의 복합 연료 시설에는 구형 연료 저장 구역과 이후 증설된 이상 에너지 설비가 함께 남아 있다. 도마뱀에서 변한 잔열은 누출된 이상 에너지를 먹으며 그곳에 둥지를 틀었다.\n\n잔열을 쓰러뜨리면 수송대가 시설에 진입한다. 일반 연료 저장 구역에서 회수 가능한 기름을 확보하고, 공작 장비와 산업용 소재를 거점으로 옮긴다. 장기적인 연료 수급을 위해서는 이후 저장·정제 시설과 수송로를 복구해야 한다.\n\n대장간을 재가동한 뒤 대장장이는 잔열의 뼈 갑판을 가공해 첫 괴수 소재 파츠를 만든다. 플레이어는 처음으로 자신의 사냥이 기체의 변화와 주민들의 생존에 동시에 기여한다는 것을 경험한다."
+msgid "잔열을 쓰러뜨린 뒤 수송대가 연료 시설에 들어갔다. 구형 기름 저장 구역과 나중에 증설한 이상 에너지 설비가 함께 남아 있는 곳이었다. 수송대는 기름과 공작 장비, 산업용 소재를 거점으로 옮겼다.\n\n회수한 장비로 대장간이 다시 돌아갔다. 잔열의 뼈 갑판도 그곳에서 기체에 덧댈 장갑으로 가공됐다. 시설을 계속 쓰려면 남은 저장·정제 설비와 수송로를 복구해야 했다."
+msgstr "잔열을 쓰러뜨린 뒤 수송대가 연료 시설에 들어갔다. 구형 기름 저장 구역과 나중에 증설한 이상 에너지 설비가 함께 남아 있는 곳이었다. 수송대는 기름과 공작 장비, 산업용 소재를 거점으로 옮겼다.\n\n회수한 장비로 대장간이 다시 돌아갔다. 잔열의 뼈 갑판도 그곳에서 기체에 덧댈 장갑으로 가공됐다. 시설을 계속 쓰려면 남은 저장·정제 설비와 수송로를 복구해야 했다."
 
 #. Key:	F24938AE40761732474110B8734283EC
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(6).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(6).WorldSections.ReaderHeading
 msgctxt ",F24938AE40761732474110B8734283EC"
-msgid "잔열의 연료 시설"
-msgstr "잔열의 연료 시설"
+msgid "연료 시설에서 돌아온 짐"
+msgstr "연료 시설에서 돌아온 짐"
 
 #. Key:	AC0AE4724807FE2F74D20486C8161FF2
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(7).WorldSections.Body
@@ -920,15 +920,15 @@ msgstr "중반: 고립된 거점들을 연결하다"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(7).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(7).WorldSections.ReaderBody
 msgctxt ",A9ADC4924057DBCFEB4156B34A78A47F"
-msgid "플레이어는 각 지역을 점유한 괴수를 상대하고, 거점과 보급로를 연결한다. 탈환한 곳에는 기술자와 주민이 들어오고, 방어에 성공한 곳에는 상인과 수송대가 돌아온다. 상점·대장간의 확장은 구조한 사람들의 기술과 확보한 설비에 따라 진행된다.\n\n지역마다 괴수의 생태와 거점의 필요가 맞물린다. 식수 시설의 괴수는 물길을 막고, 산악 수송로의 괴수는 이동을 가로막고, 산업 지대의 괴수는 제작에 필요한 장비를 차지하고 있다.\n\n회수한 시설 기록과 소재의 조사 결과를 통해, 동물의 변이가 일시적인 증상에 그치지 않고 세대를 이어 정착했다는 사실이 드러난다. 동시에 서로 떨어진 지역에서 대형 괴수들이 이동하기 시작하고, 연쇄적인 거점 습격이 발생한다."
-msgstr "플레이어는 각 지역을 점유한 괴수를 상대하고, 거점과 보급로를 연결한다. 탈환한 곳에는 기술자와 주민이 들어오고, 방어에 성공한 곳에는 상인과 수송대가 돌아온다. 상점·대장간의 확장은 구조한 사람들의 기술과 확보한 설비에 따라 진행된다.\n\n지역마다 괴수의 생태와 거점의 필요가 맞물린다. 식수 시설의 괴수는 물길을 막고, 산악 수송로의 괴수는 이동을 가로막고, 산업 지대의 괴수는 제작에 필요한 장비를 차지하고 있다.\n\n회수한 시설 기록과 소재의 조사 결과를 통해, 동물의 변이가 일시적인 증상에 그치지 않고 세대를 이어 정착했다는 사실이 드러난다. 동시에 서로 떨어진 지역에서 대형 괴수들이 이동하기 시작하고, 연쇄적인 거점 습격이 발생한다."
+msgid "식수 시설로 가는 길이 열리자 주민들이 돌아왔고, 공장으로 통하는 수송로에는 기술자와 장비가 들어갔다. 한동안 멈췄던 물자 운반도 재개됐다.\n\n그 무렵 서로 떨어진 거점에서 습격 소식이 전해졌다. 대형 괴수들이 서식지를 벗어나 이동하고 있었다. 수송대가 다시 다니기 시작한 길에도 그 흔적이 남았다."
+msgstr "식수 시설로 가는 길이 열리자 주민들이 돌아왔고, 공장으로 통하는 수송로에는 기술자와 장비가 들어갔다. 한동안 멈췄던 물자 운반도 재개됐다.\n\n그 무렵 서로 떨어진 거점에서 습격 소식이 전해졌다. 대형 괴수들이 서식지를 벗어나 이동하고 있었다. 수송대가 다시 다니기 시작한 길에도 그 흔적이 남았다."
 
 #. Key:	81B0E8BE4F70A10FEE2913AB22E96219
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(7).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(7).WorldSections.ReaderHeading
 msgctxt ",81B0E8BE4F70A10FEE2913AB22E96219"
-msgid "고립된 거점들"
-msgstr "고립된 거점들"
+msgid "보급로에서 온 소식"
+msgstr "보급로에서 온 소식"
 
 #. Key:	A46A2C704FA056526D07C38776D670FD
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(8).WorldSections.Body
@@ -948,15 +948,15 @@ msgstr "중반의 주요 탈환전: 메아리 속의 잔향"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(8).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(8).WorldSections.ReaderBody
 msgctxt ",E1C210374981220C524505B8CF9A3810"
-msgid "고립된 거점과 연락하기 위해, 플레이어 일행은 산악 중계소와 그 아래의 수송 터널을 복구하려 한다. 그러나 복구 작업이 시작될 때마다 거대한 울음이 터널을 타고 들려오고, 날개 달린 괴수 잔향이 발전기와 수송 차량 주변에 나타난다.\n\n토벌 후 중계소와 수송 터널을 되찾으면 다른 생존 거점의 구조 요청과 거래 제안이 들어온다. 상점에는 다른 지역의 물자가 추가되고, 대장간에서는 잔향의 날개막·흉부 골격을 가공한 진동 완충 파츠를 제작할 수 있게 된다.\n\n복구한 통신망에는 멀리 떨어진 여러 거점에서 비슷한 괴수 이동이 관측된다는 보고가 모인다. 이를 통해 각 지역의 이상 현상이 하나의 초대형 개체 이동과 연결되어 있음을 추적한다. 잔향 토벌은 고립된 거점의 생존에서 더 큰 재앙의 조사로 이야기를 넓히는 계기가 된다."
-msgstr "고립된 거점과 연락하기 위해, 플레이어 일행은 산악 중계소와 그 아래의 수송 터널을 복구하려 한다. 그러나 복구 작업이 시작될 때마다 거대한 울음이 터널을 타고 들려오고, 날개 달린 괴수 잔향이 발전기와 수송 차량 주변에 나타난다.\n\n토벌 후 중계소와 수송 터널을 되찾으면 다른 생존 거점의 구조 요청과 거래 제안이 들어온다. 상점에는 다른 지역의 물자가 추가되고, 대장간에서는 잔향의 날개막·흉부 골격을 가공한 진동 완충 파츠를 제작할 수 있게 된다.\n\n복구한 통신망에는 멀리 떨어진 여러 거점에서 비슷한 괴수 이동이 관측된다는 보고가 모인다. 이를 통해 각 지역의 이상 현상이 하나의 초대형 개체 이동과 연결되어 있음을 추적한다. 잔향 토벌은 고립된 거점의 생존에서 더 큰 재앙의 조사로 이야기를 넓히는 계기가 된다."
+msgid "복구반이 물가의 중계시설에서 발전기를 돌릴 때마다 수면 너머에서 긴 울음이 들려왔다. 잔향은 장비와 수송 차량 주변에 모습을 드러냈고, 사람들은 작업을 멈추고 물러나야 했다.\n\n토벌 뒤에는 중계시설에서 다른 거점의 연락을 받을 수 있었다. 구조 요청과 거래 제안 사이로, 먼 지역에서 목격된 괴수들의 이동 소식도 들어오기 시작했다."
+msgstr "복구반이 물가의 중계시설에서 발전기를 돌릴 때마다 수면 너머에서 긴 울음이 들려왔다. 잔향은 장비와 수송 차량 주변에 모습을 드러냈고, 사람들은 작업을 멈추고 물러나야 했다.\n\n토벌 뒤에는 중계시설에서 다른 거점의 연락을 받을 수 있었다. 구조 요청과 거래 제안 사이로, 먼 지역에서 목격된 괴수들의 이동 소식도 들어오기 시작했다."
 
 #. Key:	1278F4594E926EC2F28786BA717FEBE7
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(8).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(8).WorldSections.ReaderHeading
 msgctxt ",1278F4594E926EC2F28786BA717FEBE7"
-msgid "메아리 속의 잔향"
-msgstr "메아리 속의 잔향"
+msgid "수면 너머의 울음"
+msgstr "수면 너머의 울음"
 
 #. Key:	0C511E6749B3A5F040216D94FD4C99BF
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.Body
@@ -976,15 +976,15 @@ msgstr "후반: 생태계를 무너뜨리는 거대 개체"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.ReaderBody
 msgctxt ",E37E41654979FFFF6F7BD0BF713F6ED2"
-msgid "조사 결과, 이상 에너지가 많이 축적된 지역들을 따라 이동하는 초대형 변이 개체가 확인된다. 이 개체 역시 동물의 변이에서 시작했지만, 오랜 축적 끝에 다른 괴수와 비교할 수 없는 규모로 성장했다.\n\n최종 보스는 모든 괴수에게 명령을 내리는 존재가 아니다. 이동과 에너지 흡수로 주변의 먹이와 서식 환경을 무너뜨려 다른 괴수들의 이동을 유발한다. 그 결과 인간의 거점에도 연쇄적인 피해가 발생한다.\n\n이 개체가 대규모 에너지 시설이 연결된 중심 구역에 도달하면, 축적된 에너지의 폭주와 시설의 연쇄 붕괴로 남은 거주권과 생태계가 광범위하게 파괴될 위험이 있다.\n\n플레이어는 탈환한 연구 시설의 자료로 약점과 이동 경로를 파악한다. 복구한 수송로로 연료와 부품을 운반하고, 여러 거점의 대장장이·정비사들이 모여 최종 출격을 준비한다. 본편 동안 복구한 거점망이 마지막 전투를 가능하게 한다."
-msgstr "조사 결과, 이상 에너지가 많이 축적된 지역들을 따라 이동하는 초대형 변이 개체가 확인된다. 이 개체 역시 동물의 변이에서 시작했지만, 오랜 축적 끝에 다른 괴수와 비교할 수 없는 규모로 성장했다.\n\n최종 보스는 모든 괴수에게 명령을 내리는 존재가 아니다. 이동과 에너지 흡수로 주변의 먹이와 서식 환경을 무너뜨려 다른 괴수들의 이동을 유발한다. 그 결과 인간의 거점에도 연쇄적인 피해가 발생한다.\n\n이 개체가 대규모 에너지 시설이 연결된 중심 구역에 도달하면, 축적된 에너지의 폭주와 시설의 연쇄 붕괴로 남은 거주권과 생태계가 광범위하게 파괴될 위험이 있다.\n\n플레이어는 탈환한 연구 시설의 자료로 약점과 이동 경로를 파악한다. 복구한 수송로로 연료와 부품을 운반하고, 여러 거점의 대장장이·정비사들이 모여 최종 출격을 준비한다. 본편 동안 복구한 거점망이 마지막 전투를 가능하게 한다."
+msgid "서로 떨어진 거점에서 비슷한 보고가 올라왔다. 둥지는 비어 있었고, 괴수들은 같은 방향으로 달아나고 있었다. 목격 지점을 따라가자 오래된 에너지 집적지들이 드러났다. 흑관이 지나간 자리였다.\n\n회수한 자료와 관측을 대조하자 다음 목적지가 옛 중앙 에너지 시설로 좁혀졌다. 그곳의 잔존 에너지까지 흡수하면 대규모 방출과 연쇄 붕괴가 일어날 수 있다. 각 거점은 마지막 출격에 쓸 연료와 부품을 보내기 시작했다."
+msgstr "서로 떨어진 거점에서 비슷한 보고가 올라왔다. 둥지는 비어 있었고, 괴수들은 같은 방향으로 달아나고 있었다. 목격 지점을 따라가자 오래된 에너지 집적지들이 드러났다. 흑관이 지나간 자리였다.\n\n회수한 자료와 관측을 대조하자 다음 목적지가 옛 중앙 에너지 시설로 좁혀졌다. 그곳의 잔존 에너지까지 흡수하면 대규모 방출과 연쇄 붕괴가 일어날 수 있다. 각 거점은 마지막 출격에 쓸 연료와 부품을 보내기 시작했다."
 
 #. Key:	C39D34DD4588BF87CD21EC9EA40B3D11
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.ReaderHeading
 msgctxt ",C39D34DD4588BF87CD21EC9EA40B3D11"
-msgid "거대한 위협"
-msgstr "거대한 위협"
+msgid "흑관의 자취"
+msgstr "흑관의 자취"
 
 #. Key:	318709B44CFF05C9183187BDD8406CEC
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldTitle
@@ -3332,8 +3332,8 @@ msgid "미해금 기록"
 msgstr "미해금 기록"
 
 #. Key:	IllustrationUnavailable
-#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(525)
-#: Source/knight/Codex/KnightCodexWidget.cpp(525)
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(642)
+#: Source/knight/Codex/KnightCodexWidget.cpp(642)
 msgctxt "KnightCodex,IllustrationUnavailable"
 msgid "등록된 이미지가 없습니다."
 msgstr "등록된 이미지가 없습니다."
@@ -3346,8 +3346,8 @@ msgid "어려움"
 msgstr "어려움"
 
 #. Key:	NormalDifficulty
-#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(562)
-#: Source/knight/Codex/KnightCodexWidget.cpp(562)
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(186)
+#: Source/knight/Codex/KnightCodexWidget.cpp(186)
 msgctxt "KnightCodex,NormalDifficulty"
 msgid "보통"
 msgstr "보통"
@@ -8321,3 +8321,171 @@ msgstr "시야 차단, 목표의 흔적이 감지되고 있습니다."
 msgctxt ",3A17D40C85DC5FD9B5C4C9669FAC7116"
 msgid "가슴의 공명기관이 노출되었습니다."
 msgstr "가슴의 공명기관이 노출되었습니다."
+
+#. Key:	44E16977BEC256819F4E5C2F676E0E49
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(0).Bosses.CombatTips
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(0).Bosses.CombatTips
+msgctxt ",44E16977BEC256819F4E5C2F676E0E49"
+msgid "노릴 곳\n머리는 몸통보다 공격이 잘 통한다. 파괴한 뒤에는 더 큰 상처를 입힐 수 있다. 앞다리를 노리면 자세를 무너뜨리기 쉽고, 부수면 잔열이 크게 균형을 잃는다. 단단한 뒷다리보다 머리와 앞다리에 공격을 모으는 편이 좋다.\n\n부위 파괴\n머리를 부수면 화염 브레스를 막을 수 있다. 한쪽 앞다리를 부수면 그쪽의 휘두르기와 앞발 연속 공격이 제한된다. 양쪽을 모두 부수면 두 앞발로 내리찍는 공격도 멎는다. 꼬리는 잘라 낼 수 있다.\n\n어려움에서의 마지막 저항\n몸에서 불길이 번지면 파동의 빈틈을 지나 드러난 노심을 노린다. 파동은 패링할 수 없으니 빈틈으로 빠지거나 굴러 피한다. 달려들어 베기, 연속 베기의 마지막 일격, 끝까지 모은 강공격이나 무기 기술로 폭주를 끊을 수 있다. 다른 공격도 노심에 거듭 맞히면 통한다. 폭주가 잦아들면 표시된 자리에서 처형으로 끝낸다."
+msgstr "노릴 곳\n머리는 몸통보다 공격이 잘 통한다. 파괴한 뒤에는 더 큰 상처를 입힐 수 있다. 앞다리를 노리면 자세를 무너뜨리기 쉽고, 부수면 잔열이 크게 균형을 잃는다. 단단한 뒷다리보다 머리와 앞다리에 공격을 모으는 편이 좋다.\n\n부위 파괴\n머리를 부수면 화염 브레스를 막을 수 있다. 한쪽 앞다리를 부수면 그쪽의 휘두르기와 앞발 연속 공격이 제한된다. 양쪽을 모두 부수면 두 앞발로 내리찍는 공격도 멎는다. 꼬리는 잘라 낼 수 있다.\n\n어려움에서의 마지막 저항\n몸에서 불길이 번지면 파동의 빈틈을 지나 드러난 노심을 노린다. 파동은 패링할 수 없으니 빈틈으로 빠지거나 굴러 피한다. 달려들어 베기, 연속 베기의 마지막 일격, 끝까지 모은 강공격이나 무기 기술로 폭주를 끊을 수 있다. 다른 공격도 노심에 거듭 맞히면 통한다. 폭주가 잦아들면 표시된 자리에서 처형으로 끝낸다."
+
+#. Key:	8D494DF503B9549E868C692EC91F45AC
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(1).Bosses.CombatTips
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(1).Bosses.CombatTips
+msgctxt ",8D494DF503B9549E868C692EC91F45AC"
+msgid "노릴 곳\n활공이나 회오리 공격 뒤 착지해 몸을 일으킬 때 가슴의 공명기관이 드러난다. 쓰러졌다가 일어날 때도 같은 틈이 생긴다. 이 짧은 순간에 가슴을 노리면 큰 피해를 줄 수 있다.\n\n부위 파괴와 반격\n공명기관을 부수면 공중에서 사용하는 음파탄과 음파 브레스가 막힌다. 기관이 부서지면 가슴의 약점도 사라진다. 지상의 음파 충격파는 계속 사용하므로 주의해야 한다. 날아오는 음파탄은 패링으로 되돌려 자세를 무너뜨릴 수 있다. 꼬리는 잘라 낼 수 있다.\n\n어려움에서의 마지막 저항\n공명이 전장을 채우기 시작하면 바깥으로 퍼지는 파동과 벽에서 되돌아오는 파동을 함께 살핀다. 닿는 순간에 맞춰 패링하거나 굴러 피하고, 마지막 포효까지 버텨야 한다. 힘을 다해 내려앉으면 다가가 처형으로 마무리한다."
+msgstr "노릴 곳\n활공이나 회오리 공격 뒤 착지해 몸을 일으킬 때 가슴의 공명기관이 드러난다. 쓰러졌다가 일어날 때도 같은 틈이 생긴다. 이 짧은 순간에 가슴을 노리면 큰 피해를 줄 수 있다.\n\n부위 파괴와 반격\n공명기관을 부수면 공중에서 사용하는 음파탄과 음파 브레스가 막힌다. 기관이 부서지면 가슴의 약점도 사라진다. 지상의 음파 충격파는 계속 사용하므로 주의해야 한다. 날아오는 음파탄은 패링으로 되돌려 자세를 무너뜨릴 수 있다. 꼬리는 잘라 낼 수 있다.\n\n어려움에서의 마지막 저항\n공명이 전장을 채우기 시작하면 바깥으로 퍼지는 파동과 벽에서 되돌아오는 파동을 함께 살핀다. 닿는 순간에 맞춰 패링하거나 굴러 피하고, 마지막 포효까지 버텨야 한다. 힘을 다해 내려앉으면 다가가 처형으로 마무리한다."
+
+#. Key:	3450EA4043D55CE4A4C75751D95DA508
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.ReaderDescription
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.ReaderDescription
+msgctxt ",3450EA4043D55CE4A4C75751D95DA508"
+msgid "하늘을 덮는 검은 왕관\n\n오래된 이상 에너지 저장시설 주변에서 수십 년 동안 성장한 파충류계 변이 개체. 날개를 펼치면 길게 솟은 골격이 거대한 왕관의 형상을 이룬다. 기존 서식지에서 필요한 에너지를 얻지 못하면 다른 집적지를 찾아 이동한다.\n\n두꺼운 외피는 축적된 에너지를 견디고, 넓은 날개막은 이를 분산하고 방출한다. 분노하면 몸빛이 검게 변하며, 날개 안쪽과 목 아래로 보랏빛이 드러난다. 주위의 결정을 끌어모은 뒤에는 쌓인 힘을 한꺼번에 토해 낸다.\n\n흑관이 차지한 곳에서는 다른 괴수들이 서식지를 버리고 떠난다. 비어 버린 둥지와 같은 방향으로 달아나는 무리가 그 이동을 먼저 알린다."
+msgstr "하늘을 덮는 검은 왕관\n\n오래된 이상 에너지 저장시설 주변에서 수십 년 동안 성장한 파충류계 변이 개체. 날개를 펼치면 길게 솟은 골격이 거대한 왕관의 형상을 이룬다. 기존 서식지에서 필요한 에너지를 얻지 못하면 다른 집적지를 찾아 이동한다.\n\n두꺼운 외피는 축적된 에너지를 견디고, 넓은 날개막은 이를 분산하고 방출한다. 분노하면 몸빛이 검게 변하며, 날개 안쪽과 목 아래로 보랏빛이 드러난다. 주위의 결정을 끌어모은 뒤에는 쌓인 힘을 한꺼번에 토해 낸다.\n\n흑관이 차지한 곳에서는 다른 괴수들이 서식지를 버리고 떠난다. 비어 버린 둥지와 같은 방향으로 달아나는 무리가 그 이동을 먼저 알린다."
+
+#. Key:	D9AD7E4C314A5D7D87C51315742A0F71
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.CombatTips
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.CombatTips
+msgctxt ",D9AD7E4C314A5D7D87C51315742A0F71"
+msgid "노릴 곳\n평소에는 단단한 가슴보다 머리를 노리는 편이 낫다. 결정을 끌어모으는 동안에는 목 아래의 약점이 드러난다. 흡수가 끝나기 전에 이곳에 충격을 충분히 쌓으면 방출을 끊고 흑관을 탈진시킬 수 있다.\n\n부위 파괴와 분노\n머리를 부수면 일부 물기와 정면 브레스, 바람을 일으키는 도약이 막히지만 다른 브레스는 남는다. 오른앞다리를 부수면 붙잡기와 덮치기, 바위 던지기를 막을 수 있다. 분노 중에는 일반 가드가 통하지 않는다. 패링할 수 있는 공격을 받아낸 뒤 곧바로 대검 반격을 이어 가면 자세를 무너뜨리는 데 도움이 된다.\n\n어려움에서의 마지막 저항\n브레스와 마지막 폭발은 결정 기둥을 사이에 두고 피한다. 기둥 뒤까지 날아드는 창은 따로 살펴야 한다. 창이 연달아 날아올 때 정확히 패링해 되돌려 보내면 흑관이 휘청인다. 끝까지 버틴 뒤 표시된 자리에서 처형으로 마무리한다."
+msgstr "노릴 곳\n평소에는 단단한 가슴보다 머리를 노리는 편이 낫다. 결정을 끌어모으는 동안에는 목 아래의 약점이 드러난다. 흡수가 끝나기 전에 이곳에 충격을 충분히 쌓으면 방출을 끊고 흑관을 탈진시킬 수 있다.\n\n부위 파괴와 분노\n머리를 부수면 일부 물기와 정면 브레스, 바람을 일으키는 도약이 막히지만 다른 브레스는 남는다. 오른앞다리를 부수면 붙잡기와 덮치기, 바위 던지기를 막을 수 있다. 분노 중에는 일반 가드가 통하지 않는다. 패링할 수 있는 공격을 받아낸 뒤 곧바로 대검 반격을 이어 가면 자세를 무너뜨리는 데 도움이 된다.\n\n어려움에서의 마지막 저항\n브레스와 마지막 폭발은 결정 기둥을 사이에 두고 피한다. 기둥 뒤까지 날아드는 창은 따로 살펴야 한다. 창이 연달아 날아올 때 정확히 패링해 되돌려 보내면 흑관이 휘청인다. 끝까지 버틴 뒤 표시된 자리에서 처형으로 마무리한다."
+
+#. Key:	675709CA50325948B939F7239B92993B
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(3).Bosses.DisplayNameOverride
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(3).Bosses.DisplayNameOverride
+msgctxt ",675709CA50325948B939F7239B92993B"
+msgid "철산"
+msgstr "철산"
+
+#. Key:	50B2605BD23255D7AD10186FFE827163
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(3).Bosses.ReaderDescription
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(3).Bosses.ReaderDescription
+msgctxt ",50B2605BD23255D7AD10186FFE827163"
+msgid "넓은 이마와 짧고 굵은 목, 두꺼운 어깨를 가진 황소형 괴수. 옆으로 뻗은 뿔과 갈라진 발굽이 두드러지며, 짧은 털 아래로 단단한 몸통과 팔다리가 드러난다.\n\n몸을 낮춰 힘을 모은 뒤 무거운 상체를 앞으로 밀고 들어온다. 가까이에서는 팔을 연달아 휘두르고, 거리가 벌어지면 돌진해 따라붙는다."
+msgstr "넓은 이마와 짧고 굵은 목, 두꺼운 어깨를 가진 황소형 괴수. 옆으로 뻗은 뿔과 갈라진 발굽이 두드러지며, 짧은 털 아래로 단단한 몸통과 팔다리가 드러난다.\n\n몸을 낮춰 힘을 모은 뒤 무거운 상체를 앞으로 밀고 들어온다. 가까이에서는 팔을 연달아 휘두르고, 거리가 벌어지면 돌진해 따라붙는다."
+
+#. Key:	5DBB1092BD3154848D50ED5B793BF02D
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(3).Bosses.CombatTips
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(3).Bosses.CombatTips
+msgctxt ",5DBB1092BD3154848D50ED5B793BF02D"
+msgid "노릴 곳\n머리는 몸통보다 공격이 잘 통하고, 다리는 단단하다. 돌진과 연속 공격을 살피며 머리에 검을 넣을 기회를 잡는 편이 좋다.\n\n부위 파괴\n오른팔은 파괴할 수 있다. 다만 팔을 다쳐도 공격은 이어지므로, 부위가 부서졌다고 정면에서 연타를 욕심내서는 안 된다. 뿔은 파괴되지 않는다."
+msgstr "노릴 곳\n머리는 몸통보다 공격이 잘 통하고, 다리는 단단하다. 돌진과 연속 공격을 살피며 머리에 검을 넣을 기회를 잡는 편이 좋다.\n\n부위 파괴\n오른팔은 파괴할 수 있다. 다만 팔을 다쳐도 공격은 이어지므로, 부위가 부서졌다고 정면에서 연타를 욕심내서는 안 된다. 뿔은 파괴되지 않는다."
+
+#. Key:	CombatTipsTitle
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(233)
+#: Source/knight/Codex/KnightCodexWidget.cpp(233)
+msgctxt "KnightCodex,CombatTipsTitle"
+msgid "전투 요령"
+msgstr "전투 요령"
+
+#. Key:	CombatTipsLocked
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(636)
+#: Source/knight/Codex/KnightCodexWidget.cpp(636)
+msgctxt "KnightCodex,CombatTipsLocked"
+msgid "토벌시 해금"
+msgstr "토벌시 해금"
+
+#. Key:	CombatTipsLockedBadge
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(107)
+#: Source/knight/Codex/KnightCodexWidget.cpp(107)
+msgctxt "KnightCodex,CombatTipsLockedBadge"
+msgid "전투 요령 잠김"
+msgstr "전투 요령 잠김"
+
+#. Key:	MaterialColumn
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(184)
+#: Source/knight/Codex/KnightCodexWidget.cpp(184)
+msgctxt "KnightCodex,MaterialColumn"
+msgid "소재"
+msgstr "소재"
+
+#. Key:	ConditionColumn
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(185)
+#: Source/knight/Codex/KnightCodexWidget.cpp(185)
+msgctxt "KnightCodex,ConditionColumn"
+msgid "획득 조건"
+msgstr "획득 조건"
+
+#. Key:	HuntClear
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(60)
+#: Source/knight/Codex/KnightCodexWidget.cpp(60)
+msgctxt "KnightCodex,HuntClear"
+msgid "토벌 완료"
+msgstr "토벌 완료"
+
+#. Key:	BreakHead
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(62)
+#: Source/knight/Codex/KnightCodexWidget.cpp(62)
+msgctxt "KnightCodex,BreakHead"
+msgid "머리 파괴"
+msgstr "머리 파괴"
+
+#. Key:	BreakChest
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(63)
+#: Source/knight/Codex/KnightCodexWidget.cpp(63)
+msgctxt "KnightCodex,BreakChest"
+msgid "가슴 파괴"
+msgstr "가슴 파괴"
+
+#. Key:	BreakTail
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(64)
+#: Source/knight/Codex/KnightCodexWidget.cpp(64)
+msgctxt "KnightCodex,BreakTail"
+msgid "꼬리 파괴"
+msgstr "꼬리 파괴"
+
+#. Key:	BreakOther
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(65)
+#: Source/knight/Codex/KnightCodexWidget.cpp(65)
+msgctxt "KnightCodex,BreakOther"
+msgid "부위 파괴"
+msgstr "부위 파괴"
+
+#. Key:	QuantitySingle
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(54)
+#: Source/knight/Codex/KnightCodexWidget.cpp(54)
+msgctxt "KnightCodex,QuantitySingle"
+msgid "{0}개"
+msgstr "{0}개"
+
+#. Key:	QuantityRange
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(55)
+#: Source/knight/Codex/KnightCodexWidget.cpp(55)
+msgctxt "KnightCodex,QuantityRange"
+msgid "{0}–{1}개"
+msgstr "{0}–{1}개"
+
+#. Key:	BackHint
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(224)
+#: Source/knight/Codex/KnightCodexWidget.cpp(224)
+msgctxt "KnightCodex,BackHint"
+msgid "돌아가기"
+msgstr "돌아가기"
+
+#. Key:	PortraitHead
+#. SourceLocation:	Source/knight/Codex/KnightCodexPlate.cpp(80)
+#: Source/knight/Codex/KnightCodexPlate.cpp(80)
+msgctxt "KnightCodex,PortraitHead"
+msgid "머리"
+msgstr "머리"
+
+#. Key:	PortraitBack
+#. SourceLocation:	Source/knight/Codex/KnightCodexPlate.cpp(29)
+#: Source/knight/Codex/KnightCodexPlate.cpp(29)
+msgctxt "KnightCodex,PortraitBack"
+msgid "등판"
+msgstr "등판"
+
+#. Key:	PortraitTail
+#. SourceLocation:	Source/knight/Codex/KnightCodexPlate.cpp(31)
+#: Source/knight/Codex/KnightCodexPlate.cpp(31)
+msgctxt "KnightCodex,PortraitTail"
+msgid "꼬리"
+msgstr "꼬리"
+
+#. Key:	PortraitWing
+#. SourceLocation:	Source/knight/Codex/KnightCodexPlate.cpp(33)
+#: Source/knight/Codex/KnightCodexPlate.cpp(33)
+msgctxt "KnightCodex,PortraitWing"
+msgid "날개"
+msgstr "날개"

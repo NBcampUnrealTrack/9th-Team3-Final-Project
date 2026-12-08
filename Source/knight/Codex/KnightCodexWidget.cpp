@@ -8,6 +8,7 @@
 #include "Progression/knightProgressionSubsystem.h"
 #include "Progression/knightSaveSubsystem.h"
 #include "Quest/KnightQuestData.h"
+#include "Quest/KnightProgressionIds.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
 #include "Components/ButtonSlot.h"
@@ -21,6 +22,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
 #include "Engine/Texture2D.h"
+#include "Internationalization/TextLocalizationManager.h"
 #include "knight.h"
 
 #define LOCTEXT_NAMESPACE "KnightCodex"
@@ -41,21 +43,26 @@ namespace
 	}
 	struct FQuestDropGroup
 	{
-		const UknightItemDefinition* Item = nullptr;
-		TArray<FText> Sources;
+		const UknightItemDefinition* Item;
+		FGameplayTag Part;
+		TArray<FText> Normal;
+		TArray<FText> Hard;
 	};
-	FText RewardCount(const FknightRaidReward& Reward)
+	FText RewardCell(const FknightRaidReward& Reward)
 	{
-		return Reward.MinCount == Reward.MaxCount
-			? FText::Format(LOCTEXT("Count", "수량 {0}"), FText::AsNumber(Reward.MinCount))
-			: FText::Format(LOCTEXT("CountRange", "수량 {0}–{1}"), FText::AsNumber(Reward.MinCount), FText::AsNumber(Reward.MaxCount));
+		const FText Quantity = Reward.MinCount == Reward.MaxCount
+			? FText::Format(LOCTEXT("QuantitySingle", "{0}개"), FText::AsNumber(Reward.MinCount))
+			: FText::Format(LOCTEXT("QuantityRange", "{0}–{1}개"), FText::AsNumber(Reward.MinCount), FText::AsNumber(Reward.MaxCount));
+		return FText::Join(INVTEXT("\n"), Quantity, FText::AsPercent(Reward.Chance));
 	}
 	FText PartSource(const FGameplayTag& Tag)
 	{
-		FString Part = Tag.ToString();
-		int32 Dot = INDEX_NONE;
-		if (Part.FindLastChar(TEXT('.'), Dot)) Part.RightChopInline(Dot + 1);
-		return FText::Format(LOCTEXT("BreakSource", "부위 파괴: {0}"), FText::FromString(Part));
+		if (!Tag.IsValid()) return LOCTEXT("HuntClear", "토벌 완료");
+		const FName Part = Tag.GetTagLeafName();
+		if (Part == TEXT("Head")) return LOCTEXT("BreakHead", "머리 파괴");
+		if (Part == TEXT("Chest")) return LOCTEXT("BreakChest", "가슴 파괴");
+		if (Part == TEXT("Tail")) return LOCTEXT("BreakTail", "꼬리 파괴");
+		return LOCTEXT("BreakOther", "부위 파괴");
 	}
 }
 
@@ -83,8 +90,8 @@ void UKnightCodexBossEntryWidget::Configure(FName InId, const FText& Name, UText
 	if (Text_Name) Text_Name->SetText(Name);
 	if (Text_Name) Text_Name->SetColorAndOpacity(FSlateColor(bUnlocked
 		? FLinearColor(0.94f, 0.97f, 1.f, 1.f) : FLinearColor(0.54f, 0.65f, 0.74f, 1.f)));
-	SetImage(Image_Icon, bUnlocked ? Icon : nullptr, GetWidgetFromName(TEXT("Size_Icon")), true);
-	if (Image_Icon && Icon && bUnlocked)
+	SetImage(Image_Icon, Icon, GetWidgetFromName(TEXT("Size_Icon")), true);
+	if (Image_Icon && Icon)
 	{
 		const FVector2D Min(FMath::Clamp(IconUV.X,0.,1.),FMath::Clamp(IconUV.Y,0.,1.));
 		const FVector2D Max(FMath::Clamp(IconUV.Z,0.,1.),FMath::Clamp(IconUV.W,0.,1.));
@@ -97,7 +104,7 @@ void UKnightCodexBossEntryWidget::Configure(FName InId, const FText& Name, UText
 	}
 	if (auto* Number=Cast<UTextBlock>(GetWidgetFromName(TEXT("Text_Ordinal"))))
 		Number->SetText(Ordinal>0 ? FText::FromString(FString::Printf(TEXT("%02d"),Ordinal)) : FText::GetEmpty());
-	if (Text_LockState) Text_LockState->SetText(bUnlocked ? LOCTEXT("Unlocked", "해금") : LOCTEXT("Locked", "미해금"));
+	if (Text_LockState) Text_LockState->SetText(bUnlocked ? LOCTEXT("Unlocked", "해금") : LOCTEXT("CombatTipsLockedBadge", "전투 요령 잠김"));
 	if (Row_LockState) Row_LockState->SetVisibility(bUnlocked ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	else if (Text_LockState) Text_LockState->SetVisibility(ESlateVisibility::HitTestInvisible);
 	SetSelected(bEntrySelected);
@@ -137,11 +144,69 @@ void UKnightCodexDropEntryWidget::Configure(const FknightRaidReward& Reward)
 	if (Text_Details) Text_Details->SetText(FText::Join(LOCTEXT("DetailSeparator", " · "), Details));
 }
 
-void UKnightCodexDropEntryWidget::ConfigureQuestDrop(const UknightItemDefinition* Item, const TArray<FText>& Sources)
+void UKnightCodexDropEntryWidget::ConfigureQuestDrop(const UknightItemDefinition* Item, const FText& Condition,
+	const FText& Normal, const FText& Hard, bool bShowHeader)
 {
-	if (Text_Name) Text_Name->SetText(Item && !Item->DisplayName.IsEmpty() ? Item->DisplayName : LOCTEXT("UnknownItem", "아이템 정보 없음"));
-	SetImage(Image_Icon, Item ? Item->Icon.LoadSynchronous() : nullptr, GetWidgetFromName(TEXT("Size_ItemIcon")), true);
-	if (Text_Details) Text_Details->SetText(FText::Join(FText::FromString(TEXT("\n")), Sources));
+	auto* Root = Cast<UVerticalBox>(GetRootWidget());
+	auto* IconBox = Cast<USizeBox>(GetWidgetFromName(TEXT("Size_ItemIcon")));
+	if (!Root || !IconBox || !Text_Name || !Text_Details) return;
+	UHorizontalBox* Header = Cast<UHorizontalBox>(GetWidgetFromName(TEXT("DropColumns")));
+	if (!Header)
+	{
+		// Keep the authored text styles, icon and row divider. The header and values share column widths.
+		IconBox->RemoveFromParent();
+		Text_Name->RemoveFromParent();
+		Text_Details->RemoveFromParent();
+		if (UWidget* OldRow = GetWidgetFromName(TEXT("Row_Drop"))) OldRow->RemoveFromParent();
+		IconBox->SetWidthOverride(22);
+		IconBox->SetHeightOverride(22);
+		auto AddColumn = [](UHorizontalBox* Row, UWidget* Content, float Weight)
+		{
+			UHorizontalBoxSlot* Slot = Row->AddChildToHorizontalBox(Content);
+			FSlateChildSize Size(ESlateSizeRule::Fill);
+			Size.Value = Weight;
+			Slot->SetSize(Size);
+			Slot->SetPadding(FMargin(0, 0, 4, 0));
+			Slot->SetVerticalAlignment(VAlign_Center);
+		};
+		auto MakeLabel = [&](FName Name, const FText& Value)
+		{
+			UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), Name);
+			Label->SetFont(Text_Details->GetFont());
+			Label->SetColorAndOpacity(Text_Details->GetColorAndOpacity());
+			Label->SetAutoWrapText(true);
+			Label->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
+			Label->SetText(Value);
+			return Label;
+		};
+		Header = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("DropColumns"));
+		Root->AddChildToVerticalBox(Header)->SetPadding(FMargin(0, 0, 0, 9));
+		AddColumn(Header, MakeLabel(TEXT("MaterialColumn"), LOCTEXT("MaterialColumn", "소재")), .37f);
+		AddColumn(Header, MakeLabel(TEXT("ConditionColumn"), LOCTEXT("ConditionColumn", "획득 조건")), .25f);
+		AddColumn(Header, MakeLabel(TEXT("NormalColumn"), LOCTEXT("NormalDifficulty", "보통")), .19f);
+		AddColumn(Header, MakeLabel(TEXT("HardColumn"), LOCTEXT("HardDifficulty", "어려움")), .19f);
+		UHorizontalBox* Values = WidgetTree->ConstructWidget<UHorizontalBox>();
+		Root->AddChildToVerticalBox(Values)->SetPadding(FMargin(0, 0, 0, 9));
+		UHorizontalBox* ItemCell = WidgetTree->ConstructWidget<UHorizontalBox>();
+		UHorizontalBoxSlot* IconSlot = ItemCell->AddChildToHorizontalBox(IconBox);
+		IconSlot->SetPadding(FMargin(0, 0, 4, 0));
+		IconSlot->SetVerticalAlignment(VAlign_Center);
+		Text_Name->SetFont(Text_Details->GetFont());
+		Text_Name->SetAutoWrapText(true);
+		Text_Name->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
+		Text_Details->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
+		AddColumn(ItemCell, Text_Name, 1.f);
+		AddColumn(Values, ItemCell, .37f);
+		AddColumn(Values, Text_Details, .25f);
+		AddColumn(Values, MakeLabel(TEXT("NormalAmount"), FText::GetEmpty()), .19f);
+		AddColumn(Values, MakeLabel(TEXT("HardAmount"), FText::GetEmpty()), .19f);
+	}
+	Header->SetVisibility(bShowHeader ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	Text_Name->SetText(Item && !Item->DisplayName.IsEmpty() ? Item->DisplayName : LOCTEXT("UnknownItem", "아이템 정보 없음"));
+	SetImage(Image_Icon, Item ? Item->Icon.LoadSynchronous() : nullptr, IconBox, true);
+	Text_Details->SetText(Condition);
+	CastChecked<UTextBlock>(GetWidgetFromName(TEXT("NormalAmount")))->SetText(Normal.IsEmpty() ? INVTEXT("—") : Normal);
+	CastChecked<UTextBlock>(GetWidgetFromName(TEXT("HardAmount")))->SetText(Hard.IsEmpty() ? INVTEXT("—") : Hard);
 }
 
 TSubclassOf<UKnightCodexWidget> UKnightCodexWidget::GetSharedWidgetClass()
@@ -155,16 +220,34 @@ TSubclassOf<UKnightCodexWidget> UKnightCodexWidget::GetSharedWidgetClass()
 void UKnightCodexWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	BuildPortraitLabels();
 	KnightMenuHints::ReplaceLabel(*this, TEXT("Label_Button_Close"), {{{KnightMenuHints::Back}, LOCTEXT("BackHint", "돌아가기")}});
 	if (Button_World) Button_World->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleWorld);
 	if (Button_Mech) Button_Mech->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleMech);
 	if (Button_Monster) Button_Monster->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleMonster);
 	if (Button_Close) Button_Close->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestClose);
+	if (UVerticalBox* Observation = Cast<UVerticalBox>(GetWidgetFromName(TEXT("Column_Observation"))))
+	{
+		Label_CombatTips = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Label_CombatTips"));
+		KnightCodexPresentation::TextStyle(Label_CombatTips, 21, true);
+		Label_CombatTips->SetText(LOCTEXT("CombatTipsTitle", "전투 요령"));
+		Observation->AddChildToVerticalBox(Label_CombatTips)->SetPadding(FMargin(0, 4, 6, 10));
+		Text_CombatTips = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Text_CombatTips"));
+		KnightCodexPresentation::TextStyle(Text_CombatTips, 17);
+		Observation->AddChildToVerticalBox(Text_CombatTips)->SetPadding(FMargin(0, 0, 6, 12));
+	}
+	if (USizeBox* ReadingArea = Cast<USizeBox>(GetWidgetFromName(TEXT("Size_Observation"))))
+	{
+		ReadingArea->ClearHeightOverride();
+		if (UVerticalBoxSlot* ReadingSlot = Cast<UVerticalBoxSlot>(ReadingArea->Slot))
+			ReadingSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	}
 }
 
 void UKnightCodexWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
+	FTextLocalizationManager::Get().OnTextRevisionChangedEvent.AddUObject(this, &ThisClass::RefreshPortraitLabels);
 	// Optional category artwork is supplied through the Designer brush, never generated.
 	for (const TCHAR* Category : {TEXT("World"), TEXT("Mech"), TEXT("Monster")})
 	{
@@ -176,21 +259,24 @@ void UKnightCodexWidget::NativeConstruct()
 	}
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
-		if (UknightProgressionSubsystem* Progression = GameInstance->GetSubsystem<UknightProgressionSubsystem>())
-			Progression->OnProgressionChanged.AddUniqueDynamic(this, &ThisClass::HandleProgressionChanged);
 		if (UknightSaveSubsystem* Saves = GameInstance->GetSubsystem<UknightSaveSubsystem>())
+		{
 			Saves->OnActiveSlotChanged.AddUniqueDynamic(this, &ThisClass::HandleActiveSlotChanged);
+			Saves->OnSaveFinished.AddUniqueDynamic(this, &ThisClass::HandleSaveFinished);
+		}
 	}
 }
 
 void UKnightCodexWidget::NativeDestruct()
 {
+	FTextLocalizationManager::Get().OnTextRevisionChangedEvent.RemoveAll(this);
 	if (UGameInstance* GameInstance = GetGameInstance())
 	{
-		if (UknightProgressionSubsystem* Progression = GameInstance->GetSubsystem<UknightProgressionSubsystem>())
-			Progression->OnProgressionChanged.RemoveDynamic(this, &ThisClass::HandleProgressionChanged);
 		if (UknightSaveSubsystem* Saves = GameInstance->GetSubsystem<UknightSaveSubsystem>())
+		{
 			Saves->OnActiveSlotChanged.RemoveDynamic(this, &ThisClass::HandleActiveSlotChanged);
+			Saves->OnSaveFinished.RemoveDynamic(this, &ThisClass::HandleSaveFinished);
+		}
 	}
 	for (UKnightCodexBossEntryWidget* Entry : GeneratedEntries)
 	{
@@ -247,14 +333,31 @@ void UKnightCodexWidget::HandleBossSelected(FName BossId) { SelectBoss(BossId); 
 
 bool UKnightCodexWidget::IsBossUnlocked(const FKnightCodexBossEntry& Boss) const
 {
-	const UknightProgressionSubsystem* Progression = GetGameInstance()
-		? GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
-	return Progression && !Boss.RequiredQuestId.IsNone() && Progression->IsQuestCompleted(Boss.RequiredQuestId);
+	UGameInstance* Game = GetGameInstance();
+	const UknightSaveSubsystem* Saves = Game ? Game->GetSubsystem<UknightSaveSubsystem>() : nullptr;
+	if (!Saves || !Saves->HasSelectedSlot() || Boss.BossId.IsNone() || !Boss.MonsterDefinition) return false;
+	// Both tutorial outcomes record the quest ID. Only defeating Cheolsan records Completed.
+	if (Boss.RequiredQuestId == KnightProgressionIds::TutorialQuest)
+	{
+		const UknightProgressionSubsystem* Progress = Game->GetSubsystem<UknightProgressionSubsystem>();
+		return Progress && Progress->GetTutorialProgress() == EKnightTutorialProgress::Completed
+			&& Saves->HasPersistedQuestCompletion(Boss.RequiredQuestId);
+	}
+	const UKnightQuestCatalog* Catalog = UKnightQuestSettings::LoadCatalog();
+	if (!Catalog) return false;
+	TArray<UKnightQuestDefinition*> Quests;
+	Catalog->GetQuestDefinitions(Quests);
+	return Quests.ContainsByPredicate([&](const UKnightQuestDefinition* Quest)
+	{
+		return Quest->Objective == EKnightQuestObjective::DefeatBoss && !Quest->bMapExplorationOnly
+			&& Quest->BossId == Boss.BossId && Quest->BossDefinition == Boss.MonsterDefinition
+			&& Saves->HasPersistedQuestCompletion(Quest->QuestId);
+	});
 }
 
-void UKnightCodexWidget::HandleProgressionChanged()
+void UKnightCodexWidget::HandleSaveFinished(bool bSuccess)
 {
-	if (LoadedData) RefreshUnlockStates();
+	if (bSuccess && LoadedData) RefreshUnlockStates();
 }
 
 void UKnightCodexWidget::HandleActiveSlotChanged(const FString& SlotId)
@@ -264,15 +367,16 @@ void UKnightCodexWidget::HandleActiveSlotChanged(const FString& SlotId)
 
 void UKnightCodexWidget::RefreshUnlockStates()
 {
-	for (UKnightCodexBossEntryWidget* Entry : GeneratedEntries)
+	for (int32 Index = 0; Index < GeneratedEntries.Num(); ++Index)
 	{
+		UKnightCodexBossEntryWidget* Entry = GeneratedEntries[Index];
 		const FKnightCodexBossEntry* Boss = Entry ? FindBoss(Entry->GetBossId()) : nullptr;
 		if (!Boss) continue;
 		const bool bUnlocked = IsBossUnlocked(*Boss);
 		const FText Name = !Boss->DisplayNameOverride.IsEmpty() ? Boss->DisplayNameOverride
 			: Boss->MonsterDefinition && !Boss->MonsterDefinition->DisplayName.IsEmpty() ? Boss->MonsterDefinition->DisplayName : FText::FromName(Boss->BossId);
-		Entry->Configure(Boss->BossId, Name, bUnlocked ? Boss->ListIcon.LoadSynchronous() : nullptr, bUnlocked,
-			Boss->ListIconUV, LoadedData->Bosses.IndexOfByPredicate([Boss](const auto& B){return B.BossId==Boss->BossId;})+1);
+		Entry->Configure(Boss->BossId, Name, Boss->ListIcon.LoadSynchronous(), bUnlocked,
+			Boss->ListIconUV, Index + 1);
 	}
 	RefreshBoss();
 }
@@ -411,7 +515,7 @@ UButton* UKnightCodexWidget::GetFocusButton() const
 const FKnightCodexBossEntry* UKnightCodexWidget::FindBoss(FName BossId) const
 {
 	if (!LoadedData) return nullptr;
-	return LoadedData->Bosses.FindByPredicate([BossId](const FKnightCodexBossEntry& Entry) { return Entry.BossId == BossId; });
+	return LoadedData->Bosses.FindByPredicate([BossId](const FKnightCodexBossEntry& Entry) { return Entry.bShowInReader && Entry.BossId == BossId; });
 }
 
 void UKnightCodexWidget::RebuildBosses()
@@ -427,6 +531,7 @@ void UKnightCodexWidget::RebuildBosses()
 	{
 		for (const FKnightCodexBossEntry& Boss : LoadedData->Bosses)
 		{
+			if (!Boss.bShowInReader) continue;
 			if (Boss.BossId.IsNone() || SeenIds.Contains(Boss.BossId))
 			{
 				UE_LOG(Logknight, Warning, TEXT("Codex skipped empty or duplicate boss ID %s."), *Boss.BossId.ToString());
@@ -441,8 +546,8 @@ void UKnightCodexWidget::RebuildBosses()
 			const FText Name = !Boss.DisplayNameOverride.IsEmpty() ? Boss.DisplayNameOverride
 				: Boss.MonsterDefinition && !Boss.MonsterDefinition->DisplayName.IsEmpty() ? Boss.MonsterDefinition->DisplayName : FText::FromName(Boss.BossId);
 			const bool bUnlocked = IsBossUnlocked(Boss);
-			Entry->Configure(Boss.BossId, Name, bUnlocked ? Boss.ListIcon.LoadSynchronous() : nullptr, bUnlocked,
-				Boss.ListIconUV, SeenIds.Num());
+			Entry->Configure(Boss.BossId, Name, Boss.ListIcon.LoadSynchronous(), bUnlocked,
+				Boss.ListIconUV, GeneratedEntries.Num() + 1);
 			Entry->OnSelected.AddUniqueDynamic(this, &ThisClass::HandleBossSelected);
 			Box_Bosses->AddChildToVerticalBox(Entry)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 			GeneratedEntries.Add(Entry);
@@ -468,22 +573,32 @@ bool UKnightCodexWidget::SelectBoss(FName BossId)
 
 void UKnightCodexWidget::ClearBossDetail()
 {
-	SetBossDetailLocked(false);
+	SetMaterialsVisible(false);
 	if (Text_BossName) Text_BossName->SetText(LOCTEXT("ChooseBoss", "보스를 선택해 주세요"));
 	if (Text_BossDescription) Text_BossDescription->SetText(FText::GetEmpty());
 	if (Text_BossExtra) Text_BossExtra->SetVisibility(ESlateVisibility::Collapsed);
+	if (Label_CombatTips) Label_CombatTips->SetVisibility(ESlateVisibility::Collapsed);
+	if (Text_CombatTips)
+	{
+		Text_CombatTips->SetText(FText::GetEmpty());
+		Text_CombatTips->SetVisibility(ESlateVisibility::Collapsed);
+	}
 	SetImage(Image_Portrait, nullptr, GetWidgetFromName(TEXT("Size_Portrait")));
 	if (Text_NoPortrait) Text_NoPortrait->SetVisibility(ESlateVisibility::Collapsed);
 	if (Box_Drops) Box_Drops->ClearChildren();
 	if (Text_NoDrops) Text_NoDrops->SetVisibility(ESlateVisibility::Collapsed);
 }
 
-void UKnightCodexWidget::SetBossDetailLocked(bool bLocked)
+void UKnightCodexWidget::SetMaterialsVisible(bool bVisible)
 {
 	UWidget* Label=GetWidgetFromName(TEXT("Row_Label_Drops"));
 	if (!Label) Label=GetWidgetFromName(TEXT("Label_Drops"));
 	if (Label)
-		Label->SetVisibility(bLocked ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+		Label->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (UWidget* Divider = GetWidgetFromName(TEXT("Rule_MonsterTitle")))
+		Divider->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (UWidget* Materials = GetWidgetFromName(TEXT("Scroll_BossDetail")))
+		Materials->SetVisibility(bVisible ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 }
 
 void UKnightCodexWidget::RefreshBoss()
@@ -496,23 +611,17 @@ void UKnightCodexWidget::RefreshBoss()
 	}
 	const FText Name = !Boss->DisplayNameOverride.IsEmpty() ? Boss->DisplayNameOverride
 		: Boss->MonsterDefinition && !Boss->MonsterDefinition->DisplayName.IsEmpty() ? Boss->MonsterDefinition->DisplayName : FText::FromName(Boss->BossId);
-	if (Text_BossName) Text_BossName->SetText(Name);
-	const bool bLocked = !IsBossUnlocked(*Boss);
-	SetBossDetailLocked(bLocked);
-	if (bLocked)
+	if (Text_BossName)
 	{
-		if (Text_BossDescription) Text_BossDescription->SetText(LOCTEXT("QuestLocked", "관련 퀘스트 완료 시 공개됩니다."));
-		if (Text_BossExtra) Text_BossExtra->SetVisibility(ESlateVisibility::Collapsed);
-		SetImage(Image_Portrait, nullptr, GetWidgetFromName(TEXT("Size_Portrait")));
-		if (Text_NoPortrait)
-		{
-			Text_NoPortrait->SetText(LOCTEXT("IllustrationLocked", "미해금 기록"));
-			Text_NoPortrait->SetVisibility(ESlateVisibility::HitTestInvisible);
-		}
-		if (Box_Drops) Box_Drops->ClearChildren();
-		if (Text_NoDrops) Text_NoDrops->SetVisibility(ESlateVisibility::Collapsed);
-		return;
+		Text_BossName->SetText(Name);
+		Text_BossName->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
+	const bool bLocked = !IsBossUnlocked(*Boss);
+	// The tutorial quest grants gold only. Allow a separately authored drop list if one is ever supplied.
+	const bool bTutorialWithoutMaterials = Boss->RequiredQuestId == KnightProgressionIds::TutorialQuest
+		&& (!Boss->RaidDefinition || Boss->RaidDefinition->Rewards.IsEmpty());
+	const bool bShowMaterials = !bLocked && !bTutorialWithoutMaterials;
+	SetMaterialsVisible(bShowMaterials);
 	if (Text_BossDescription) Text_BossDescription->SetText(OrPending(Boss->bUseReaderText ? Boss->ReaderDescription : Boss->Description));
 	if (Text_BossExtra)
 	{
@@ -520,17 +629,30 @@ void UKnightCodexWidget::RefreshBoss()
 		Text_BossExtra->SetText(Extra);
 		Text_BossExtra->SetVisibility(Extra.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
+	const ESlateVisibility TipsVisibility = Boss->CombatTips.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible;
+	if (Label_CombatTips) Label_CombatTips->SetVisibility(TipsVisibility);
+	if (Text_CombatTips)
+	{
+		Text_CombatTips->SetText(bLocked ? LOCTEXT("CombatTipsLocked", "토벌시 해금") : Boss->CombatTips);
+		Text_CombatTips->SetVisibility(TipsVisibility);
+	}
 	UTexture2D* Portrait = Boss->Portrait.LoadSynchronous();
 	SetImage(Image_Portrait, Portrait, GetWidgetFromName(TEXT("Size_Portrait")));
+	RefreshPortraitLabels();
 	if (Text_NoPortrait)
 	{
 		Text_NoPortrait->SetText(LOCTEXT("IllustrationUnavailable", "등록된 이미지가 없습니다."));
 		Text_NoPortrait->SetVisibility(Portrait ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
 	if (Box_Drops) Box_Drops->ClearChildren();
+	if (!bShowMaterials)
+	{
+		if (Text_NoDrops) Text_NoDrops->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
 	bool bDataUnavailable = false;
 	bool bFoundQuest = false;
-	TMap<FPrimaryAssetId, FQuestDropGroup> QuestDrops;
+	TArray<FQuestDropGroup> QuestDrops;
 	const UKnightQuestCatalog* Catalog = UKnightQuestSettings::LoadCatalog();
 	if (!Catalog)
 	{
@@ -560,9 +682,7 @@ void UKnightCodexWidget::RefreshBoss()
 				continue;
 			}
 			bFoundQuest = true;
-			const FText Difficulty = Quest->Difficulty == EKnightQuestDifficulty::Hard
-				? LOCTEXT("HardDifficulty", "어려움") : LOCTEXT("NormalDifficulty", "보통");
-			auto AddReward = [&](const FknightRaidReward& Reward, const FText& Source)
+			auto AddReward = [&](const FknightRaidReward& Reward)
 			{
 				const UknightItemDefinition* Item = Reward.Item;
 				const FPrimaryAssetId ItemId = Item ? Item->GetPrimaryAssetId() : FPrimaryAssetId();
@@ -572,15 +692,17 @@ void UKnightCodexWidget::RefreshBoss()
 					UE_LOG(Logknight, Warning, TEXT("Codex quest %s has an unavailable reward item."), *Quest->GetPathName());
 					return;
 				}
-				FQuestDropGroup& Group = QuestDrops.FindOrAdd(ItemId);
-				Group.Item = Item;
-				Group.Sources.Add(FText::Format(LOCTEXT("QuestRewardSource", "{0} · {1} · {2} · 확률 {3}"),
-					Difficulty, Source, RewardCount(Reward), FText::AsPercent(Reward.Chance)));
+				FQuestDropGroup* Group = QuestDrops.FindByPredicate([&](const FQuestDropGroup& G)
+				{
+					return G.Item == Item && G.Part == Reward.RequiredBrokenPart;
+				});
+				if (!Group)
+					Group = &QuestDrops.Add_GetRef({Item, Reward.RequiredBrokenPart, {}, {}});
+				auto& Cells = Quest->Difficulty == EKnightQuestDifficulty::Hard ? Group->Hard : Group->Normal;
+				Cells.Add(RewardCell(Reward));
 			};
 			for (const FknightRaidReward& Reward : Quest->ClearRewards)
-			{
-				AddReward(Reward, LOCTEXT("ClearSource", "완료"));
-			}
+				AddReward(Reward);
 			for (const FKnightQuestPartBreakReward& Entry : Quest->PartBreakRewards)
 			{
 				if (!Entry.Reward.RequiredBrokenPart.IsValid())
@@ -588,7 +710,7 @@ void UKnightCodexWidget::RefreshBoss()
 					bDataUnavailable = true;
 					continue;
 				}
-				AddReward(Entry.Reward, PartSource(Entry.Reward.RequiredBrokenPart));
+				AddReward(Entry.Reward);
 			}
 		}
 	}
@@ -607,14 +729,14 @@ void UKnightCodexWidget::RefreshBoss()
 		{
 			if (bFoundQuest)
 			{
-				TArray<FPrimaryAssetId> ItemIds;
-				QuestDrops.GetKeys(ItemIds);
-				ItemIds.Sort([](const FPrimaryAssetId& A, const FPrimaryAssetId& B) { return A.ToString() < B.ToString(); });
-				for (const FPrimaryAssetId& ItemId : ItemIds)
+				for (const FQuestDropGroup& Group : QuestDrops)
 				{
-					const FQuestDropGroup& Group = QuestDrops.FindChecked(ItemId);
-					UKnightCodexDropEntryWidget* Row = CreateWidget<UKnightCodexDropEntryWidget>(GetOwningPlayer(), Class);
-					if (Row) { Row->ConfigureQuestDrop(Group.Item, Group.Sources); Box_Drops->AddChildToVerticalBox(Row); }
+					if (UKnightCodexDropEntryWidget* Row = CreateWidget<UKnightCodexDropEntryWidget>(GetOwningPlayer(), Class))
+					{
+						Row->ConfigureQuestDrop(Group.Item, PartSource(Group.Part), FText::Join(INVTEXT("\n"), Group.Normal),
+							FText::Join(INVTEXT("\n"), Group.Hard), Box_Drops->GetChildrenCount() == 0);
+						Box_Drops->AddChildToVerticalBox(Row);
+					}
 				}
 			}
 			else if (Catalog && !bDataUnavailable && bMatchingRaid)
