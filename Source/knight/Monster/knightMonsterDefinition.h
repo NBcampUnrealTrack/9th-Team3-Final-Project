@@ -821,6 +821,34 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn")
 	bool bTurnInPlaceWithMontageOnly = false;
 
+	/**
+	 * bTurnInPlaceWithMontageOnly가 켜져 있고 제자리 회전 몽타주가 없을 때, 타깃이 고개 추적 한계(SideGlareAngle) 밖으로
+	 * 벗어나 짧게 노려본(SideGlareHoldTime) 뒤 제자리 회전 대신 뒤로 뛰기(UknightGameplayAbility_MonsterBackHop)로 거리를 벌린다.
+	 * AI 측 선택 조건으로만 쓰며, 튜토리얼 게임모드의 분노 첫 돌진용 백홉 호출과는 별개다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(EditCondition="bTurnInPlaceWithMontageOnly"))
+	bool bBackHopOnSideGlare = false;
+
+	/** 고개를 끝까지 돌린 채 노려보기 시작하는 각도(도). 정면 좌우 이 각도를 넘어서면 측면 응시로 본다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(EditCondition="bTurnInPlaceWithMontageOnly", ClampMin=10, ClampMax=180, Units="deg"))
+	float SideGlareAngle = 60.f;
+
+	/** 측면 응시 상태에서 고개를 고정한 채 기다리는 시간(초). 이 시간이 지나면 백홉으로 거리를 벌린다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(EditCondition="bBackHopOnSideGlare", ClampMin=0, Units="s"))
+	float SideGlareHoldTime = 0.3f;
+
+	/** 측면 응시 백홉을 쓰는 최대 수평 거리(cm). 이보다 멀면 호 걷기로 돌아선다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(EditCondition="bBackHopOnSideGlare", ClampMin=0, Units="cm"))
+	float SideGlareMaxDistance = 550.f;
+
+	/** 측면 응시 백홉 사이의 최소 간격(초). 쿨다운 중에는 전진 호 걷기로 돌아선다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(EditCondition="bBackHopOnSideGlare", ClampMin=0, Units="s"))
+	float SideGlareBackHopCooldown = 3.5f;
+
+	/** 백홉을 시도할 뒤쪽 여유 거리 하한(cm). 이보다 좁게 막혀 있으면 백홉 대신 전진 호 걷기로 돌아선다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(EditCondition="bBackHopOnSideGlare", ClampMin=0, Units="cm"))
+	float SideGlareMinHopClearance = 120.f;
+
 	/** 몽타주 한 번에 도는 최대 각도. 더 남으면 몽타주를 한 번 더 재생한다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0, ClampMax=180, Units="deg"))
 	float TurnMontageMaxAngle = 135.f;
