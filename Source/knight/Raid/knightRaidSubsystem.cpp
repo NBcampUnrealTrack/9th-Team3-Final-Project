@@ -1,5 +1,6 @@
 #include "Raid/knightRaidSubsystem.h"
 #include "Quest/KnightProgressionIds.h"
+#include "Quest/KnightQuestData.h"
 #include "knight.h"
 
 FGuid UknightRaidSubsystem::BeginRun(FName StageId, FName QuestId, FName BossId, EKnightQuestDifficulty Difficulty,
@@ -18,6 +19,11 @@ FGuid UknightRaidSubsystem::BeginRun(FName StageId, FName QuestId, FName BossId,
 		ActiveQuestContext.BossId = BossId;
 		ActiveQuestContext.SlotId = SlotId;
 		ActiveQuestContext.Difficulty = Difficulty;
+		const UKnightQuestCatalog* Catalog = UKnightQuestSettings::LoadCatalog();
+		if (const UKnightQuestDefinition* Quest = Catalog ? Catalog->FindQuest(QuestId) : nullptr)
+		{
+			ActiveQuestContext.DisplayName = Quest->DisplayName;
+		}
 		UE_LOG(Logknight, Log, TEXT("Quest run started quest=%s stage=%s boss=%s difficulty=%d run=%s"),
 			*QuestId.ToString(), *StageId.ToString(), *BossId.ToString(), static_cast<int32>(Difficulty), *CurrentRunId.ToString());
 	}
@@ -45,6 +51,15 @@ bool UknightRaidSubsystem::GetActiveQuestRunContext(FKnightQuestRunContext& OutC
 {
 	OutContext = ActiveQuestContext;
 	return ActiveQuestContext.IsValid() && ActiveQuestContext.RunId == CurrentRunId;
+}
+
+const FKnightQuestRunContext* UknightRaidSubsystem::FindQuestContextForDisplay(FGuid RunId) const
+{
+	if (ActiveQuestContext.IsValid() && ActiveQuestContext.RunId == RunId)
+		return &ActiveQuestContext;
+	if (bHasResult && LastResult.QuestContext.IsValid() && LastResult.QuestContext.RunId == RunId)
+		return &LastResult.QuestContext;
+	return nullptr;
 }
 
 bool UknightRaidSubsystem::RecordResult(const FknightRaidResult& IncomingResult)

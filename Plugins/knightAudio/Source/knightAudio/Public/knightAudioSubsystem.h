@@ -74,6 +74,16 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Audio")
 	void StopMusic(float FadeTime = -1.f);
 
+	/** 지금 재생 중인 음악 트랙의 볼륨 배율(0..1)을 조절한다. 사용자 설정(Music 카테고리 볼륨)은 바꾸지 않으며 새 음악 재생·정지 시 1로 돌아간다. */
+	UFUNCTION(BlueprintCallable, Category="Knight|Audio")
+	void SetMusicVolume(float Volume, float FadeTime = 0.5f);
+
+	UFUNCTION(BlueprintPure, Category="Knight|Audio")
+	float GetMusicVolume() const { return MusicVolumeScale; }
+
+	UFUNCTION(BlueprintPure, Category="Knight|Audio")
+	bool IsMusicPlaying() const;
+
 	/**
 	 * Fades out the voice line that is playing and drops the queued ones. Used when a fight ends so lines asked for during the
 	 * fight do not play (and show their subtitles) over the ending; lines asked for afterwards play as usual.
@@ -134,6 +144,7 @@ private:
 	TWeakObjectPtr<UAudioComponent> MusicComponent;
 	int32 MusicState = 0;
 	float MusicLoopGap = 0.f;
+	float MusicVolumeScale = 1.f;
 	FTSTicker::FDelegateHandle MusicReplayTicker;
 
 	/** Pending voices in playback order, with matching expiry deadlines. */

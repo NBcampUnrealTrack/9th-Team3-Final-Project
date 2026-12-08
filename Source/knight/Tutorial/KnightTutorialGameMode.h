@@ -144,7 +144,10 @@ private:
 	float GroggyAssistDelay = 20.f;
 	/** 자유 전투가 이만큼 이어지면 남은 수업을 기다리지 않는다(계속 가드만 하는 등 수업 조건을 못 만드는 경우). */
 	UPROPERTY(EditDefaultsOnly, Category="Tutorial", meta=(ClampMin="0", Units="s"))
-	float LessonGateTimeout = 180.f;
+	float LessonGateTimeout = 90.f;
+	/** 아레나 교전 중 가드 안내가 이 시간 안에 뜨지 않으면(계속 피격·측후방 이동 등) 가드 수업 게이트를 해제해 다음 수업으로 넘긴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Tutorial", meta=(ClampMin="0", Units="s"))
+	float GuardLessonTimeout = 35.f;
 	/** 좁은 곳 판정에 쓰는 몸 폭(캡슐 반경의 배수). 공격하며 팔을 휘두르는 폭을 생각해 캡슐보다 넓게 본다. */
 	UPROPERTY(EditDefaultsOnly, Category="Tutorial", meta=(ClampMin="0.5"))
 	float TightSpaceWidthScale = 1.5f;
@@ -181,6 +184,7 @@ private:
 	bool bLessonGateReleased = false;
 	double PracticeStartedAt = 0.;
 	double GuardGuideShownAt = 0.;
+	float GuardLessonCombatSeconds = 0.f;
 	double NextTightSpaceCheck = 0.;
 	bool bWaitingOutsideTightSpace = false;
 	bool bRestarting = false;

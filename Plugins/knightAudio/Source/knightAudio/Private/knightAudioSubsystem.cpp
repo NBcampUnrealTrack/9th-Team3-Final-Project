@@ -223,6 +223,11 @@ void UknightAudioSubsystem::PlayMusic(USoundBase* Music, float FadeTime, float L
 	{
 		if (Current->GetSound() == Music && Current->IsPlaying())
 		{
+			if (!FMath::IsNearlyEqual(MusicVolumeScale, 1.f))
+			{
+				MusicVolumeScale = 1.f;
+				Current->AdjustVolume(Fade, 1.f);
+			}
 			return;
 		}
 		Current->OnAudioFinishedNative.RemoveAll(this);
@@ -252,6 +257,7 @@ void UknightAudioSubsystem::PlayMusic(USoundBase* Music, float FadeTime, float L
 	NewMusic->FadeIn(Fade, 1.f, FMath::Max(StartTime, 0.f));
 	MusicComponent = NewMusic;
 	MusicLoopGap = LoopGap;
+	MusicVolumeScale = 1.f;
 }
 
 void UknightAudioSubsystem::HandleMusicFinished(UAudioComponent* Component)
@@ -274,6 +280,10 @@ void UknightAudioSubsystem::ReplayMusic()
 	{
 		Current->SetIntParameter(GetDefault<UknightAudioSettings>()->MusicStateParameter, MusicState);
 		Current->Play();
+		if (!FMath::IsNearlyEqual(MusicVolumeScale, 1.f))
+		{
+			Current->AdjustVolume(0.f, MusicVolumeScale);
+		}
 	}
 }
 
@@ -287,6 +297,25 @@ void UknightAudioSubsystem::StopMusic(float FadeTime)
 		Current->FadeOut(ResolveFadeTime(FadeTime), 0.f);
 	}
 	MusicComponent.Reset();
+	MusicVolumeScale = 1.f;
+}
+
+void UknightAudioSubsystem::SetMusicVolume(float Volume, float FadeTime)
+{
+	MusicVolumeScale = FMath::Clamp(Volume, 0.f, 1.f);
+	UAudioComponent* const Current = MusicComponent.Get();
+	if (Current)
+	{
+		Current->AdjustVolume(FMath::Max(FadeTime, 0.f), MusicVolumeScale);
+	}
+	UE_LOG(LogknightAudio, Log, TEXT("Music volume scale %.2f (fade %.2fs, playing=%d)."),
+		MusicVolumeScale, FadeTime, Current && Current->IsPlaying() ? 1 : 0);
+}
+
+bool UknightAudioSubsystem::IsMusicPlaying() const
+{
+	const UAudioComponent* const Current = MusicComponent.Get();
+	return Current && Current->IsPlaying();
 }
 
 void UknightAudioSubsystem::PlayVoice(USoundBase* Voice, bool bUrgent)

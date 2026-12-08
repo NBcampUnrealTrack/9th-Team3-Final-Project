@@ -4,16 +4,21 @@
 #include "Abilities/Tasks/AbilityTask_Repeat.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Combat/knightCombatLibrary.h"
+#include "Components/CapsuleComponent.h"
 #include "Components/MaterialBillboardComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/RootMotionSource.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Monster/knightMonsterBodyBlockerComponent.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterTargetingComponent.h"
 #include "NiagaraComponent.h"
@@ -36,6 +41,8 @@ void UknightGameplayAbility_MonsterChargeRam::ActivateAbility(const FGameplayAbi
 	RollLessonImpactAt = 0.;
 	DashForce = nullptr;
 	DashTimer = nullptr;
+	EvadedTargets.Reset();
+	ClearEvadePassThrough();
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 	if (!IsActive())
 	{
@@ -64,6 +71,8 @@ void UknightGameplayAbility_MonsterChargeRam::EndAbility(const FGameplayAbilityS
 	SetHeadDown(false);
 	SetHornLevel(0.f);
 	StopDashEffect();
+	ClearEvadePassThrough();
+	EvadedTargets.Reset();
 	Super::EndAbility(Handle, ActorInfo, ActivationInfo, bReplicateEndAbility, bWasCancelled);
 }
 
@@ -198,11 +207,49 @@ void UknightGameplayAbility_MonsterChargeRam::StartDash()
 	UE_LOG(LogknightAI, Log, TEXT("%s: %s dash %.0f cm over %.2f s."), *Monster->GetName(), *GetName(), Distance, Duration);
 }
 
+void UknightGameplayAbility_MonsterChargeRam::HandleMeleeHit(FGameplayEventData Payload)
+{
+	const FHitResult* const Hit = Payload.TargetData.Num() > 0 && Payload.TargetData.Get(0) ? Payload.TargetData.Get(0)->GetHitResult() : nullptr;
+	AActor* const Target = Hit && Hit->GetActor() ? Hit->GetActor() : const_cast<AActor*>(Payload.Target.Get());
+	if (Target && EvadedTargets.Contains(Target))
+	{
+		return;
+	}
+	if (Target)
+	{
+		const UAbilitySystemComponent* const TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
+		if (TargetASC && TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable))
+		{
+			EvadedTargets.Add(Target);
+			EnableEvadePassThrough(Target);
+		}
+	}
+	Super::HandleMeleeHit(Payload);
+}
+
 void UknightGameplayAbility_MonsterChargeRam::HandleContact(FGameplayEventData Payload)
 {
 	if (!bDashing || bFinished)
 	{
 		return;
+	}
+	const FHitResult* const Hit = Payload.TargetData.Num() > 0 && Payload.TargetData.Get(0) ? Payload.TargetData.Get(0)->GetHitResult() : nullptr;
+	AActor* const Target = Hit && Hit->GetActor() ? Hit->GetActor() : const_cast<AActor*>(Payload.Target.Get());
+	if (Hit && Target && IsBlockedByRock(*Target))
+	{
+		return;
+	}
+	if (Target)
+	{
+		const UAbilitySystemComponent* const TargetASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Target);
+		if (EvadedTargets.Contains(Target) || (TargetASC && TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable)))
+		{
+			EvadedTargets.Add(Target);
+			EnableEvadePassThrough(Target);
+			UE_LOG(LogknightAI, Log, TEXT("%s: %s charge evaded by %s; continuing dash."),
+				*GetNameSafe(GetAvatarActorFromActorInfo()), *GetName(), *GetNameSafe(Target));
+			return;
+		}
 	}
 	bFinished = true;
 	bDashing = false;
@@ -236,6 +283,7 @@ void UknightGameplayAbility_MonsterChargeRam::StartBrake()
 	bDashing = false;
 	DashForce = nullptr;
 	DashTimer = nullptr;
+	ClearEvadePassThrough();
 	SetHeadDown(false);
 	SetHornLevel(0.f);
 	StopDashEffect();
@@ -243,6 +291,90 @@ void UknightGameplayAbility_MonsterChargeRam::StartBrake()
 	if (BrakeDistance > 0.f)
 	{
 		ApplyForce(TEXT("ChargeBrake"), BrakeDistance, BrakeTime);
+	}
+}
+
+void UknightGameplayAbility_MonsterChargeRam::EnableEvadePassThrough(AActor* Target)
+{
+	ACharacter* const Monster = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	UCapsuleComponent* const MonsterCapsule = Monster ? Monster->GetCapsuleComponent() : nullptr;
+	if (!bEvadePassThroughActive)
+	{
+		bEvadePassThroughActive = true;
+		SavedBlockers.Reset();
+		if (MonsterCapsule)
+		{
+			SavedCapsulePawnResponse = MonsterCapsule->GetCollisionResponseToChannel(ECC_Pawn);
+			MonsterCapsule->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
+		}
+		if (Monster)
+		{
+			TInlineComponentArray<UknightMonsterBodyBlockerComponent*> Blockers(Monster);
+			for (UknightMonsterBodyBlockerComponent* const Blocker : Blockers)
+			{
+				if (Blocker)
+				{
+					SavedBlockers.Add({ Blocker, Blocker->GetCollisionEnabled() });
+					Blocker->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+				}
+			}
+		}
+	}
+	if (Target)
+	{
+		if (MonsterCapsule)
+		{
+			MonsterCapsule->IgnoreActorWhenMoving(Target, true);
+		}
+		if (const ACharacter* const TargetChar = Cast<ACharacter>(Target))
+		{
+			if (UCapsuleComponent* const TargetCapsule = TargetChar->GetCapsuleComponent(); TargetCapsule && Monster)
+			{
+				TargetCapsule->IgnoreActorWhenMoving(Monster, true);
+			}
+		}
+		IgnoredPassThroughActors.AddUnique(Target);
+	}
+}
+
+void UknightGameplayAbility_MonsterChargeRam::ClearEvadePassThrough()
+{
+	AActor* const MonsterActor = GetAvatarActorFromActorInfo();
+	const ACharacter* const Monster = Cast<ACharacter>(MonsterActor);
+	UCapsuleComponent* const MonsterCapsule = Monster ? Monster->GetCapsuleComponent() : nullptr;
+	for (const TWeakObjectPtr<AActor>& WeakTarget : IgnoredPassThroughActors)
+	{
+		if (AActor* const Target = WeakTarget.Get())
+		{
+			if (MonsterCapsule)
+			{
+				MonsterCapsule->IgnoreActorWhenMoving(Target, false);
+			}
+			if (const ACharacter* const TargetChar = Cast<ACharacter>(Target))
+			{
+				if (UCapsuleComponent* const TargetCapsule = TargetChar->GetCapsuleComponent(); TargetCapsule && MonsterActor)
+				{
+					TargetCapsule->IgnoreActorWhenMoving(MonsterActor, false);
+				}
+			}
+		}
+	}
+	IgnoredPassThroughActors.Reset();
+	if (bEvadePassThroughActive)
+	{
+		if (MonsterCapsule)
+		{
+			MonsterCapsule->SetCollisionResponseToChannel(ECC_Pawn, SavedCapsulePawnResponse);
+		}
+		for (const FSavedBlockerCollision& Saved : SavedBlockers)
+		{
+			if (UPrimitiveComponent* const Blocker = Saved.Component.Get())
+			{
+				Blocker->SetCollisionEnabled(Saved.Enabled);
+			}
+		}
+		SavedBlockers.Reset();
+		bEvadePassThroughActive = false;
 	}
 }
 

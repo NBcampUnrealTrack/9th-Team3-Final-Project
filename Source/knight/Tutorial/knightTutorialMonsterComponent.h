@@ -91,6 +91,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Tutorial")
 	void AllowAllAttacks();
 
+	/** 전체 허용 공격(AttackAllowTags) 중 일부만 허용된 상태인가(튜토리얼 최초 가드 수업 전 제한 구간). */
+	bool IsRestrictedToAttackSubset() const { return !bGuidedPractice && !AttackAllowTags.IsEmpty() && !GrantedAllowTags.HasAll(AttackAllowTags); }
+
 	/** 지정한 공격 GA를 바로 발동한다. 진행 중인 다른 공격은 끊는다. 반응(그로기 등) 중이거나 사망해 발동하지 못하면 false. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Tutorial")
 	bool ForceAttack(TSubclassOf<UGameplayAbility> Attack);

@@ -43,6 +43,10 @@ struct FKnightMaintenanceCorrectionsCapture : TSharedFromThis<FKnightMaintenance
 	FKnightWeaponUpgradeQuote BeforeUpgrade;
 	FText BeforeSocketEffect;
 	float BeforeScroll = 0.f;
+	static FText DisplayChance(double Chance)
+	{
+		return FText::AsPercent(FMath::RoundToInt(Chance * 100.0) / 100.0);
+	}
 	bool FrameFlashed(UCommonButtonBase* Button) const
 	{
 		auto* Frame = Button ? Button->GetSingleMaterialStyleMID() : nullptr;
@@ -91,12 +95,6 @@ struct FKnightMaintenanceCorrectionsCapture : TSharedFromThis<FKnightMaintenance
 		{
 			for (UKnightMaintenanceEntryWidget* Row : UI->Entries) if (Row->GetRecipe() == Recipe) return Row;
 			return nullptr;
-		};
-		auto DisplayChance = [](float Chance)
-		{
-			FNumberFormattingOptions Percent;
-			Percent.MinimumFractionalDigits = Percent.MaximumFractionalDigits = 1;
-			return FText::AsPercent(Chance, &Percent);
 		};
 		switch (Step)
 		{
@@ -267,8 +265,8 @@ struct FKnightMaintenanceCorrectionsCapture : TSharedFromThis<FKnightMaintenance
 				&& UI->UpgradeChance->GetText().EqualTo(DisplayChance(After.EffectiveSuccessChance))
 				&& UI->ResultValuePulses.Num() == 1 && HasValuePulse(UI, UI->UpgradeChance) && !UI->HasOpenDialog(),
 				TEXT("keyboard activation runs the existing failure path and highlights only the increased chance"));
-			Report += FString::Printf(TEXT("Failed level %d, chance %.1f%% -> %.1f%%\n"), After.CurrentLevel,
-				BeforeUpgrade.EffectiveSuccessChance * 100., After.EffectiveSuccessChance * 100.);
+			Report += FString::Printf(TEXT("Failed level %d, chance %s -> %s\n"), After.CurrentLevel,
+				*DisplayChance(BeforeUpgrade.EffectiveSuccessChance).ToString(), *DisplayChance(After.EffectiveSuccessChance).ToString());
 			Capture(TEXT("05_UpgradeFailChance.png")); break;
 		}
 		case 28:
@@ -414,10 +412,9 @@ struct FKnightMaintenanceCorrectionsCapture : TSharedFromThis<FKnightMaintenance
 			}
 			Check(Data->WeaponUpgradeBonusPoints.FindRef(Weapon->GetPrimaryAssetId()) > BeforePoints, TEXT("actual UI probability roll failed and accrued bonus"));
 			FKnightWeaponUpgradeQuote Quote; Progress->GetWeaponUpgradeQuote(Weapon, Quote);
-			Report += FString::Printf(TEXT("Probability base=%.1f%% bonus=%dpp effective=%.1f%%\n"), Quote.BaseSuccessChance * 100.,
-				Data->WeaponUpgradeBonusPoints.FindRef(Weapon->GetPrimaryAssetId()), Quote.EffectiveSuccessChance * 100.);
-			FNumberFormattingOptions Percent; Percent.MinimumFractionalDigits = 1; Percent.MaximumFractionalDigits = 1;
-			Check(UI->UpgradeChance->GetText().EqualTo(FText::AsPercent(Quote.EffectiveSuccessChance, &Percent)), TEXT("displayed probability equals next actual roll quote after failure"));
+			Report += FString::Printf(TEXT("Probability base=%s bonus=%dpp effective=%s\n"), *DisplayChance(Quote.BaseSuccessChance).ToString(),
+				Data->WeaponUpgradeBonusPoints.FindRef(Weapon->GetPrimaryAssetId()), *DisplayChance(Quote.EffectiveSuccessChance).ToString());
+			Check(UI->UpgradeChance->GetText().EqualTo(DisplayChance(Quote.EffectiveSuccessChance)), TEXT("displayed probability equals the rounded next roll quote after failure"));
 			Check(UI->UpgradeResult->GetVisibility() == ESlateVisibility::Collapsed, TEXT("failure explanation and its space are collapsed"));
 			Capture(TEXT("04_EnhancementAfterFailure.png")); break;
 		}

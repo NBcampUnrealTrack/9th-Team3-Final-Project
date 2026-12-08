@@ -44,7 +44,6 @@
 #include "Tutorial/KnightTutorialGameMode.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UnrealClient.h"
-#include "Widgets/Text/STextBlock.h"
 #include "knightPlayerController.h"
 
 struct FKnightTutorialIntegrationCheck
@@ -115,11 +114,7 @@ struct FKnightTutorialIntegrationCheck
   Policy(Expected!=EKnightTutorialProgress::Incomplete,Socket);
   if(M())
   {
-   const FString ExpectedLabel=FString::Printf(TEXT("저장 %d"),S()->GetActiveFixedSlotNumber());
-   auto* Label=M()->Text_ActiveProfile.Get();
-   Check(Label&&Label->GetText().ToString()==ExpectedLabel,TEXT("profile label property follows active fixed slot"));
-   const auto Painted=Label?Label->GetCachedWidget():TSharedPtr<SWidget>();
-   Check(Painted&&Painted->GetType()==TEXT("STextBlock")&&StaticCastSharedPtr<STextBlock>(Painted)->GetText().ToString()==ExpectedLabel,TEXT("painted Slate profile label follows active fixed slot after reparenting"));
+   Check(!M()->GetWidgetFromName(TEXT("Text_ActiveProfile")),TEXT("hangar header stays free of the active profile label"));
   }
  }
  void Labels()

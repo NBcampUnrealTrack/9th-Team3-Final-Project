@@ -5,6 +5,9 @@
 #include "Menu/UI/KnightMainMenuWidget.h"
 #include "Menu/KnightMenuGameMode.h"
 #include "Progression/knightSaveSubsystem.h"
+#include "Progression/knightSaveGame.h"
+#include "Quest/KnightProgressionIds.h"
+#include "Internationalization/TextLocalizationManager.h"
 #include "Progression/knightProgressionSubsystem.h"
 #include "Quest/KnightQuestData.h"
 #include "Raid/knightRaidDefinition.h"
@@ -96,7 +99,7 @@ int32 UKnightCodexCheckCommandlet::Main(const FString& Params)
     {
         FString Result;
         for(UWidget* Child:Drops->GetAllChildren()) if(auto* Row=Cast<UUserWidget>(Child))
-            for(const TCHAR* Name:{TEXT("Text_Name"),TEXT("Text_Details")})
+            for(const TCHAR* Name:{TEXT("Text_Name"),TEXT("Text_Details"),TEXT("NormalAmount"),TEXT("HardAmount")})
                 if(auto* T=Cast<UTextBlock>(Row->GetWidgetFromName(Name)))Result+=T->GetText().ToString()+TEXT("\n");
         return Result;
     };
@@ -113,16 +116,44 @@ int32 UKnightCodexCheckCommandlet::Main(const FString& Params)
         TArray64<uint8> PNG; FImageUtils::PNGCompressImageArray(Extent.X,Extent.Y,Pixels,PNG);
         Check(FFileHelper::SaveArrayToFile(PNG,*(Out/(Name+TEXT(".png")))),TEXT("capture saved"));
     };
-    Codex->SelectCategory(2); Draw(); Check(Bosses->GetChildrenCount()==Data->Bosses.Num(),TEXT("catalog order and entry count preserved"));
-    Check(!Portrait->GetBrush().GetResourceObject()&&Drops->GetChildrenCount()==0,TEXT("fresh profile conceals illustration and rewards")); Capture(TEXT("01_Locked_1080"));
+    auto PreviewLanguage = [&](const TCHAR* Culture)
+    {
+        FTextLocalizationManager::Get().EnableGameLocalizationPreview(Culture);
+        FTextLocalizationManager::Get().WaitForAsyncTasks();
+        Draw();
+    };
+    PreviewLanguage(TEXT("ko"));
+    Codex->SelectCategory(2); Draw();
+    auto OnlyRaidDossiers=[&]()
+    {
+        TArray<FName> Listed;
+        for (UWidget* Child : Bosses->GetAllChildren())
+            if (const auto* Entry=Cast<UKnightCodexBossEntryWidget>(Child)) Listed.Add(Entry->GetBossId());
+        return Listed==TArray<FName>{TEXT("Janyeol"),TEXT("Janhyang"),TEXT("Heukgwan")};
+    };
+    auto CheolsanHidden=[&]()
+    {
+        const FString PreviousName=Text(TEXT("Text_BossName"));
+        return OnlyRaidDossiers() && !Codex->SelectBoss(TEXT("Minotaur")) && Text(TEXT("Text_BossName"))==PreviousName;
+    };
+    Check(CheolsanHidden(),TEXT("new profile lists and navigates only the three raid dossiers and rejects direct Cheolsan selection"));
+    const FString LockedMessage=NSLOCTEXT("KnightCodex","CombatTipsLocked","토벌시 해금").ToString();
+    for(const auto& Boss:Data->Bosses)
+    {
+        if (!Boss.bShowInReader) continue;
+        Check(Codex->SelectBoss(Boss.BossId)&&!Boss.CombatTips.IsEmpty(),TEXT("monster has an authored tactics section"));
+        Check(!Text(TEXT("Text_BossDescription")).IsEmpty()&&Text(TEXT("Text_CombatTips"))==LockedMessage&&Drops->GetChildrenCount()==0,TEXT("fresh profile exposes observations and conceals tactics and drops"));
+    }
+    Codex->SelectBoss(TEXT("Janyeol")); Check(Portrait->GetBrush().GetResourceObject()!=nullptr,TEXT("Janyeol illustration is available before first defeat")); Capture(TEXT("01_Locked_1080"));
     const int64 Money=Progress->GetMoney(); TArray<FknightItemStack> InitialItems; Progress->GetOwnedItems(InitialItems);
     Check(Progress->RecordQuestCompleted(TEXT("Quest_0001")),TEXT("normal quest unlocks Janyeol through existing event")); DrainSave(); Draw();
     const TMap<FName,FString> Art={{TEXT("Janyeol"),TEXT("/Game/Knight/UI/Book/Janyeol2.Janyeol2")},{TEXT("Janhyang"),TEXT("/Game/Knight/UI/Book/janhyang3.janhyang3")},{TEXT("Heukgwan"),TEXT("/Game/Knight/UI/Book/heukgwan1.heukgwan1")}};
-    for(const auto& Boss:Data->Bosses)Check(Boss.Portrait.ToSoftObjectPath().ToString()==Art.FindRef(Boss.BossId),TEXT("stable ID has approved explicit artwork reference"));
+    for(const auto& Boss:Data->Bosses)if(const FString* Expected=Art.Find(Boss.BossId))Check(Boss.Portrait.ToSoftObjectPath().ToString()==*Expected,TEXT("stable ID has approved raid artwork reference"));
     Codex->SelectBoss(TEXT("Janyeol")); Draw();
     Check(Portrait->GetBrush().GetResourceObject()&&Drops->GetChildrenCount()==8,TEXT("unowned quest reward items and artwork shown for unlocked Janyeol"));
     const FString JanyeolRewards=DropText();
-    Check(JanyeolRewards.Contains(TEXT("보통 · 완료"))&&JanyeolRewards.Contains(TEXT("어려움 · 완료"))&&JanyeolRewards.Contains(TEXT("부위 파괴: Head")),TEXT("difficulty and conditional sources remain separate"));
+    Check(Text(TEXT("Text_CombatTips"))!=LockedMessage&&!Text(TEXT("Text_CombatTips")).IsEmpty(),TEXT("matching normal clear exposes combat tips"));
+    Check(JanyeolRewards.Contains(TEXT("토벌 완료"))&&JanyeolRewards.Contains(TEXT("머리 파괴"))&&JanyeolRewards.Contains(TEXT("100")),TEXT("reward table includes localized harvest conditions and rates"));
     Capture(TEXT("02_Janyeol_1080"));
     auto CheckLayout=[&]()
     {
@@ -136,39 +167,36 @@ int32 UKnightCodexCheckCommandlet::Main(const FString& Params)
     Check(Scroll->GetScrollOffset()>0&&Portrait->GetCachedGeometry().LocalToAbsolute(FVector2D::ZeroVector).Equals(BeforeScroll,.1f),TEXT("information scroll leaves illustration stationary"));
     for(UWidget* Child:Drops->GetAllChildren())
     { auto* Row=CastChecked<UUserWidget>(Child); Check(CastChecked<UImage>(Row->GetWidgetFromName(TEXT("Image_Icon")))->GetBrush().GetResourceObject()!=nullptr,TEXT("configured reward uses actual material icon")); }
-    Check(Menu->SelectQuest(TEXT("Quest_Janhyang_Hard")),TEXT("different quest can be selected independently"));
+    Check(Menu->SelectQuest(KnightProgressionIds::TutorialQuest),TEXT("profile's available tutorial quest can be selected independently"));
     // SelectQuest navigates to the map. Complete that existing transition before
     // returning to Codex so subsequent captures cannot paint the wrong screen.
     Draw(); Draw(.5f); Draw();
     Check(Menu->ShowPage(EKnightMainMenuPage::Codex),TEXT("return from quest selection to visible Codex"));
     Draw(); Codex->SelectCategory(2);
     Codex->SelectBoss(TEXT("Janyeol")); Check(DropText()==JanyeolRewards,TEXT("selected quest cannot change another monster's drops"));
-    Check(Progress->RecordQuestCompleted(TEXT("Quest_0002")),TEXT("normal quest unlocks Janhyang")); DrainSave();
+    Check(Progress->RecordQuestCompleted(TEXT("Quest_Janhyang_Hard")),TEXT("matching hard quest alone unlocks Janhyang")); DrainSave();
     Codex->SelectBoss(TEXT("Janhyang")); Draw();
-    Check(Drops->GetChildrenCount()==8&&DropText()!=JanyeolRewards&&DropText().Contains(TEXT("부위 파괴: Chest"))&&DropText().Contains(TEXT("부위 파괴: Tail")),TEXT("switch updates matching Janhyang quest rewards and actual tags"));
+    Check(Text(TEXT("Text_CombatTips"))!=LockedMessage && Drops->GetChildrenCount()==8&&DropText()!=JanyeolRewards&&DropText().Contains(TEXT("가슴 파괴"))&&DropText().Contains(TEXT("꼬리 파괴")),TEXT("hard clear exposes matching Janhyang tactics and localized rewards"));
     Check(Portrait->GetBrush().GetResourceObject()->GetPathName()==Art.FindChecked(TEXT("Janhyang")),TEXT("switch updates artwork without stale Janyeol image"));
     Capture(TEXT("04_Janhyang_1080"));
     Resize(FIntPoint(1280,720)); Capture(TEXT("05_Janhyang_720")); CheckLayout();
     Scroll->ScrollToEnd(); Capture(TEXT("06_Janhyang_Rewards_720"));
     Resize(FIntPoint(2560,1080)); Capture(TEXT("07_Janhyang_Ultrawide")); CheckLayout();
-    Codex->SelectBoss(TEXT("Heukgwan")); Check(!Portrait->GetBrush().GetResourceObject()&&Drops->GetChildrenCount()==0,TEXT("Heukgwan remains locked; old artwork and drops cleared"));
+    Codex->SelectBoss(TEXT("Heukgwan")); Check(Portrait->GetBrush().GetResourceObject()&&Text(TEXT("Text_CombatTips"))==LockedMessage&&Drops->GetChildrenCount()==0,TEXT("other raid clears do not expose Heukgwan tactics"));
     Capture(TEXT("08_Heukgwan_Locked_Ultrawide"));
-    // Presentation-only fixture: temporarily borrow an already completed quest in memory.
-    // Never save the asset or introduce a new quest/progression route for the unfinished monster.
     auto* Heukgwan=Data->Bosses.FindByPredicate([](const auto& B){return B.BossId==TEXT("Heukgwan");});
     if(Heukgwan)
     {
-        TGuardValue<FName> UnlockFixture(Heukgwan->RequiredQuestId,TEXT("Quest_0002"));
-        Codex->Open(); Codex->SelectCategory(2);
-        Codex->SelectBoss(TEXT("Heukgwan")); Resize(FIntPoint(1920,1080)); Capture(TEXT("09_Heukgwan_ArtworkFixture")); CheckLayout();
-        Check(Drops->GetChildrenCount()==0,TEXT("artwork fixture fabricates no rewards or monster data"));
+        Check(Progress->RecordQuestCompleted(TEXT("Quest_0003")),TEXT("record matching Heukgwan clear")); DrainSave();
+        Resize(FIntPoint(1920,1080)); Capture(TEXT("09_Heukgwan_1080")); CheckLayout();
+        Check(Text(TEXT("Text_CombatTips"))==Heukgwan->CombatTips.ToString()&&Drops->GetChildrenCount()==8,TEXT("open dossier refreshes after Heukgwan save"));
         TGuardValue<TSoftObjectPtr<UTexture2D>> MissingArt(Heukgwan->Portrait,{});
         Codex->SelectBoss(TEXT("Heukgwan")); Check(!Portrait->GetBrush().GetResourceObject()&&W(TEXT("Text_NoPortrait"))->IsVisible(),TEXT("missing artwork clears old resource and has safe fallback"));
     }
     Codex->Open(); Codex->SelectCategory(2); Codex->SelectBoss(TEXT("Janyeol"));
     {
         auto* Row=CastChecked<UKnightCodexDropEntryWidget>(Drops->GetChildAt(0));
-        Row->ConfigureQuestDrop(nullptr,{});
+        Row->ConfigureQuestDrop(nullptr, FText::GetEmpty(), FText::GetEmpty(), FText::GetEmpty(), false);
         Check(!CastChecked<UImage>(Row->GetWidgetFromName(TEXT("Image_Icon")))->GetBrush().GetResourceObject()
             && Row->GetWidgetFromName(TEXT("Size_ItemIcon"))->IsVisible(),TEXT("missing icon clears stale image while preserving material alignment"));
         Codex->SelectBoss(TEXT("Janyeol"));
@@ -183,13 +211,13 @@ int32 UKnightCodexCheckCommandlet::Main(const FString& Params)
         auto* Entry=CastChecked<UKnightCodexBossEntryWidget>(Child);
         auto* Icon=CastChecked<UImage>(Entry->GetWidgetFromName(TEXT("Image_Icon")));
         const auto* Record=Data->Bosses.FindByPredicate([&](const auto& B){return B.BossId==Entry->GetBossId();});
-        if(Record && Progress->IsQuestCompleted(Record->RequiredQuestId))
+        if(Record && !Record->ListIcon.IsNull())
         {
             Check(Icon->GetBrush().GetResourceObject()==Record->ListIcon.Get(),TEXT("thumbnail has explicit matching monster texture"));
             const FBox2f UV=Icon->GetBrush().GetUVRegion();
-            Check(UV.GetSize().X>0 && UV.GetSize().Y>0 && UV.GetSize().X<.30 && UV.GetSize().Y<.35,TEXT("thumbnail shows the head detail, not a shrunken dossier"));
+            if(Art.Contains(Record->BossId))Check(UV.GetSize().X>0 && UV.GetSize().Y>0 && UV.GetSize().X<.30 && UV.GetSize().Y<.35,TEXT("raid thumbnail retains authored head crop"));
         }
-        else Check(!Icon->GetBrush().GetResourceObject(),TEXT("undiscovered thumbnail remains concealed"));
+        else Check(!Icon->GetBrush().GetResourceObject(),TEXT("missing thumbnail clears any previous image"));
     }
     FPointerEvent Pointer;
     Focused->TakeWidget()->OnMouseEnter(Focused->GetCachedGeometry(),Pointer); Capture(TEXT("11_Hover")); Focused->TakeWidget()->OnMouseLeave(Pointer);
@@ -252,8 +280,55 @@ int32 UKnightCodexCheckCommandlet::Main(const FString& Params)
     CastChecked<UButton>(W(TEXT("Button_Close")))->OnClicked.Broadcast(); Draw(.5f); Draw(); Check(Menu->GetCurrentPage()==EKnightMainMenuPage::Home,TEXT("footer button returns to menu"));
     Menu->ShowPage(EKnightMainMenuPage::Codex); Draw(.5f); Draw(); Codex->SelectCategory(2); Codex->SelectBoss(TEXT("Janhyang")); DrainSave();
     Check(Save->SelectSlot(Profile+TEXT("B")),TEXT("switch to independent empty profile")); Draw();
-    Check(!Portrait->GetBrush().GetResourceObject()&&Drops->GetChildrenCount()==0,TEXT("profile switch clears unlocked artwork and rewards"));
+    Check(Portrait->GetBrush().GetResourceObject()&&Text(TEXT("Text_CombatTips"))==LockedMessage&&Drops->GetChildrenCount()==0,TEXT("profile switch immediately re-locks tips and rewards"));
+    // Persist the two real save formats in separate isolated slots; this is a reader test, not a simulated kill.
+    auto StoreTutorialFixture=[&](EKnightTutorialProgress Outcome)
+    {
+        auto* Slot=Save->GetSaveGame();
+        Slot->TutorialProgress=Outcome;
+        Slot->CompletedQuestIds.Add(KnightProgressionIds::TutorialQuest);
+        Save->RequestSave(); DrainSave(); Draw();
+    };
+    StoreTutorialFixture(EKnightTutorialProgress::Skipped);
+    Check(Save->HasPersistedQuestCompletion(KnightProgressionIds::TutorialQuest)&&CheolsanHidden(),TEXT("saved tutorial skip keeps Cheolsan out of the reader"));
+    Check(Save->SelectSlot(Profile+TEXT("C")),TEXT("separate tutorial completion profile"));
+    StoreTutorialFixture(EKnightTutorialProgress::Completed);
+    const auto* Cheolsan=Data->Bosses.FindByPredicate([](const auto& B){return B.BossId==TEXT("Minotaur");});
+    Check(Cheolsan && !Cheolsan->bShowInReader && !Cheolsan->CombatTips.IsEmpty()
+        && !Cheolsan->Portrait.IsNull(),TEXT("Cheolsan manuscript and art remain in the data archive"));
+    Check(Save->HasPersistedQuestCompletion(KnightProgressionIds::TutorialQuest)&&CheolsanHidden(),TEXT("saved tutorial defeat still hides Cheolsan from list and direct selection"));
+    Capture(TEXT("RaidDossiers_AfterTutorial"));
+    Codex->SelectBoss(TEXT("Janyeol")); Check(Text(TEXT("Text_CombatTips"))==LockedMessage,TEXT("tutorial defeat does not unlock a raid boss"));
     Check(Save->SelectSlot(Profile),TEXT("restore isolated profile")); Draw();
+    auto* TipsScroll=CastChecked<UScrollBox>(W(TEXT("Scroll_BossObservation")));
+    const FString KoreanTips=Text(TEXT("Text_CombatTips"));
+    const FString KoreanEcology=Text(TEXT("Text_BossDescription"));
+    const FString KoreanWorld=Text(TEXT("Text_WorldBody"));
+    const FString KoreanMech=Text(TEXT("Text_MechBody"));
+    TSet<FString> LocalizedTips={KoreanTips};
+    for(const TCHAR* Culture:{TEXT("en"),TEXT("ja"),TEXT("zh-Hans"),TEXT("zh-Hant")})
+    {
+        PreviewLanguage(Culture);
+        const FString Tips=Text(TEXT("Text_CombatTips"));
+        Check(!Tips.IsEmpty()&&!LocalizedTips.Contains(Tips)&&Text(TEXT("Text_BossDescription"))!=KoreanEcology
+            &&Text(TEXT("Text_WorldBody"))!=KoreanWorld&&Text(TEXT("Text_MechBody"))!=KoreanMech,
+            *FString::Printf(TEXT("live game language %s updates ecology, combat tips, world and mech"),Culture));
+        LocalizedTips.Add(Tips);
+        for(const FName RaidId:{FName(TEXT("Janyeol")),FName(TEXT("Janhyang")),FName(TEXT("Heukgwan"))})
+        {
+            Codex->SelectBoss(RaidId);
+            const FString Part=Text(TEXT("PortraitDetail"));
+            Check(W(TEXT("PortraitLabels"))->IsVisible()&&Text(TEXT("PortraitTitle"))==Text(TEXT("Text_BossName"))
+                &&!Text(TEXT("PortraitHead")).IsEmpty()&&Text(TEXT("PortraitHead"))!=TEXT("머리")
+                &&!Part.IsEmpty()&&Part!=TEXT("등판")&&Part!=TEXT("꼬리")&&Part!=TEXT("날개"),TEXT("original plate's title, head and detail labels use selected game language"));
+        }
+        Check(CheolsanHidden(),TEXT("language switch keeps Cheolsan out of the reader and retains the selected raid"));
+        Codex->SelectBoss(TEXT("Janyeol"));
+        TipsScroll->ScrollToEnd(); Capture(FString::Printf(TEXT("Tactics_%s"),Culture));
+    }
+    PreviewLanguage(TEXT("ko"));
+    Check(Text(TEXT("Text_CombatTips"))==KoreanTips&&Text(TEXT("Text_BossDescription"))==KoreanEcology
+        &&!W(TEXT("PortraitLabels"))->IsVisible(),TEXT("live Korean restore preserves current boss, original illustration and unlock state"));
     TArray<FknightItemStack> FinalItems; Progress->GetOwnedItems(FinalItems);
     Check(Progress->GetMoney()==Money&&InitialItems.Num()==FinalItems.Num(),TEXT("read-only Codex grants no money or inventory")); DrainSave();
     if(FParse::Param(*Params,TEXT("Motion")))
@@ -326,9 +401,9 @@ int32 UKnightCodexCheckCommandlet::Main(const FString& Params)
         Menu->ShowPage(EKnightMainMenuPage::Codex); Draw(.5f); Draw();
         Codex->SelectCategory(1); Draw(); Codex->SelectCategory(2); Draw();
         Check(Phase(EKnightCodexPhase::Visible)&&!ImageMask->bActive,TEXT("tab switching and scrolling never replay entrance"));
-        Codex->SelectBoss(TEXT("Heukgwan")); Menu->RequestBack(); Draw(.5f); Draw();
+        Save->SelectSlot(Profile+TEXT("B")); Codex->SelectBoss(TEXT("Janyeol")); Menu->RequestBack(); Draw(.5f); Draw();
         Menu->ShowPage(EKnightMainMenuPage::Codex); Frame(TEXT("Motion_LockedMonster"),.12f);
-        Check(!Portrait->GetBrush().GetResourceObject()&&Drops->GetChildrenCount()==0,TEXT("scan cannot expose locked artwork or rewards"));
+        Check(Text(TEXT("Text_CombatTips"))==LockedMessage&&Drops->GetChildrenCount()==0,TEXT("scan cannot expose locked tactics or rewards"));
         FKeyEvent ControllerBack(EKeys::Gamepad_FaceButton_Right,FModifierKeysState(),0,false,0,0);
         Check(Menu->NativeOnPreviewKeyDown(Menu->GetCachedGeometry(),ControllerBack).IsEventHandled(),TEXT("controller Back shares animated return route")); Draw(.5f); Draw();
         Menu->NativeOnKeyUp(Menu->GetCachedGeometry(),ControllerBack);

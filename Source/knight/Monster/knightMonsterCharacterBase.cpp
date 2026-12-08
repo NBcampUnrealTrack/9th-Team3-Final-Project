@@ -7,6 +7,7 @@
 #include "Camera/knightPlayerCameraManager.h"
 #include "Camera/knightCameraModifier_RoarShockwave.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterAttack.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterBackHop.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterReaction.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
 #include "AbilitySystem/Effects/knightGameplayEffect_Burn.h"
@@ -1736,6 +1737,156 @@ namespace
 		}
 		return false;
 	}
+
+	const FGameplayAbilitySpec* FindBackHopSpec(const UAbilitySystemComponent& ASC)
+	{
+		for (const FGameplayAbilitySpec& Spec : ASC.GetActivatableAbilities())
+		{
+			if (Spec.Ability && Spec.Ability->IsA<UknightGameplayAbility_MonsterBackHop>())
+			{
+				return &Spec;
+			}
+		}
+		return nullptr;
+	}
+}
+
+bool AknightMonsterCharacterBase::IsBackHopActive() const
+{
+	if (!AbilitySystemComponent)
+	{
+		return false;
+	}
+	const FGameplayAbilitySpec* const Spec = FindBackHopSpec(*AbilitySystemComponent);
+	return Spec && Spec->IsActive();
+}
+
+void AknightMonsterCharacterBase::UpdateSideGlare(const float DeltaTime, const AActor* const Target)
+{
+	if (!MonsterDefinition || !MonsterDefinition->bTurnInPlaceWithMontageOnly || !MonsterDefinition->bBackHopOnSideGlare
+		|| !Target || IsDead() || !AbilitySystemComponent)
+	{
+		SideGlareSeconds = 0.f;
+		return;
+	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting)
+		|| AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_HoldPosition)
+		|| HasActiveMonsterAttack(*AbilitySystemComponent)
+		|| IsBackHopActive()
+		|| GetVelocity().SizeSquared2D() > FMath::Square(35.f))
+	{
+		SideGlareSeconds = 0.f;
+		return;
+	}
+	if (const UknightTutorialMonsterComponent* const Trainer = FindComponentByClass<UknightTutorialMonsterComponent>();
+		Trainer && Trainer->IsRestrictedToAttackSubset())
+	{
+		SideGlareSeconds = 0.f;
+		return;
+	}
+
+	const FVector ToTarget = (Target->GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+	if (ToTarget.IsNearlyZero())
+	{
+		SideGlareSeconds = 0.f;
+		return;
+	}
+	const float AbsAngle = FMath::Abs(FRotator::NormalizeAxis(ToTarget.Rotation().Yaw - GetActorRotation().Yaw));
+	if (AbsAngle > MonsterDefinition->SideGlareAngle)
+	{
+		SideGlareSeconds += DeltaTime;
+	}
+	else
+	{
+		SideGlareSeconds = 0.f;
+	}
+}
+
+bool AknightMonsterCharacterBase::CanSideGlareBackHop(const AActor& Target, const bool bRequireHoldElapsed) const
+{
+	const UWorld* const World = GetWorld();
+	if (!World || !MonsterDefinition || !MonsterDefinition->bTurnInPlaceWithMontageOnly || !MonsterDefinition->bBackHopOnSideGlare
+		|| IsDead() || !AbilitySystemComponent)
+	{
+		return false;
+	}
+	if (AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting)
+		|| AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_HoldPosition)
+		|| HasActiveMonsterAttack(*AbilitySystemComponent)
+		|| IsBackHopActive())
+	{
+		return false;
+	}
+	if (const UknightTutorialMonsterComponent* const Trainer = FindComponentByClass<UknightTutorialMonsterComponent>();
+		Trainer && Trainer->IsRestrictedToAttackSubset())
+	{
+		return false;
+	}
+	if (bRequireHoldElapsed && SideGlareSeconds < MonsterDefinition->SideGlareHoldTime)
+	{
+		return false;
+	}
+
+	const FVector Delta = Target.GetActorLocation() - GetActorLocation();
+	if (Delta.Size2D() > MonsterDefinition->SideGlareMaxDistance)
+	{
+		return false;
+	}
+	const FVector ToTarget = Delta.GetSafeNormal2D();
+	if (ToTarget.IsNearlyZero())
+	{
+		return false;
+	}
+	const float AbsAngle = FMath::Abs(FRotator::NormalizeAxis(ToTarget.Rotation().Yaw - GetActorRotation().Yaw));
+	if (AbsAngle <= MonsterDefinition->SideGlareAngle)
+	{
+		return false;
+	}
+
+	const double Now = World->GetTimeSeconds();
+	if (Now - LastSideGlareBackHopTime < MonsterDefinition->SideGlareBackHopCooldown)
+	{
+		return false;
+	}
+
+	const FGameplayAbilitySpec* const Spec = FindBackHopSpec(*AbilitySystemComponent);
+	const UGameplayAbility* const Instance = Spec ? (Spec->GetPrimaryInstance() ? Spec->GetPrimaryInstance() : Spec->Ability.Get()) : nullptr;
+	const UknightGameplayAbility_MonsterBackHop* const BackHop = Cast<UknightGameplayAbility_MonsterBackHop>(Instance);
+	if (!BackHop || !BackHop->CanHopWithClearance(*this, MonsterDefinition->SideGlareMinHopClearance))
+	{
+		return false;
+	}
+	if (!Spec->Ability->CanActivateAbility(Spec->Handle, AbilitySystemComponent->AbilityActorInfo.Get()))
+	{
+		return false;
+	}
+	return true;
+}
+
+bool AknightMonsterCharacterBase::TryActivateSideGlareBackHop(const AActor& Target)
+{
+	if (!CanSideGlareBackHop(Target, /*bRequireHoldElapsed=*/true))
+	{
+		return false;
+	}
+	const FGameplayAbilitySpec* const Spec = FindBackHopSpec(*AbilitySystemComponent);
+	if (!Spec)
+	{
+		return false;
+	}
+	if (AAIController* const AI = GetController<AAIController>())
+	{
+		AI->StopMovement();
+	}
+	if (!AbilitySystemComponent->TryActivateAbility(Spec->Handle))
+	{
+		return false;
+	}
+	SideGlareSeconds = 0.f;
+	LastSideGlareBackHopTime = GetWorld()->GetTimeSeconds();
+	UE_LOG(LogknightAI, Log, TEXT("%s: side-glare back hop activated (target dist %.0f cm)."),
+		*GetName(), FVector::Dist2D(GetActorLocation(), Target.GetActorLocation()));
+	return true;
 }
 
 bool AknightMonsterCharacterBase::TryActivateWhenFree(const FGameplayAbilitySpec& Spec, TSubclassOf<UknightGameplayAbility_MonsterAttack> AttackClass)

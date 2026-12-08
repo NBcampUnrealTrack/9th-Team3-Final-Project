@@ -8,6 +8,7 @@
 #include "KnightCodexWidget.generated.h"
 
 class UButton;
+class UCanvasPanel;
 class UImage;
 class UTextBlock;
 class UWidget;
@@ -70,7 +71,7 @@ class KNIGHT_API UKnightCodexDropEntryWidget : public UUserWidget
 	GENERATED_BODY()
 public:
 	void Configure(const FknightRaidReward& Reward);
-	void ConfigureQuestDrop(const UknightItemDefinition* Item, const TArray<FText>& Sources);
+	void ConfigureQuestDrop(const UknightItemDefinition* Item, const FText& Condition, const FText& Normal, const FText& Hard, bool bShowHeader);
 protected:
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> Text_Name;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UTextBlock> Text_Details;
@@ -120,12 +121,14 @@ private:
 	UFUNCTION() void HandleMech();
 	UFUNCTION() void HandleMonster();
 	UFUNCTION() void HandleBossSelected(FName BossId);
-	UFUNCTION() void HandleProgressionChanged();
+	UFUNCTION() void HandleSaveFinished(bool bSuccess);
 	UFUNCTION() void HandleActiveSlotChanged(const FString& SlotId);
 	void RebuildBosses();
 	void RefreshUnlockStates();
 	bool IsBossUnlocked(const FKnightCodexBossEntry& Boss) const;
-	void SetBossDetailLocked(bool bLocked);
+	void SetMaterialsVisible(bool bVisible);
+	void BuildPortraitLabels();
+	void RefreshPortraitLabels();
 	UFUNCTION() void HandleSectionSelected(int32 Category, int32 SectionIndex);
 	void RebuildTextPage(FName ListName, UTextBlock* LegacyBody, const FText& Title,
 		const TArray<FKnightCodexTextSection>& Sections, int32 Category);
@@ -134,6 +137,9 @@ private:
 	void RefreshBoss();
 	void ClearBossDetail();
 	const FKnightCodexBossEntry* FindBoss(FName BossId) const;
+	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> PortraitLabels;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> Label_CombatTips;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> Text_CombatTips;
 	UPROPERTY(Transient) TObjectPtr<UKnightCodexData> LoadedData;
 	UPROPERTY(Transient) TArray<TObjectPtr<UKnightCodexBossEntryWidget>> GeneratedEntries;
 	TArray<TWeakObjectPtr<UKnightCodexSectionButton>> ReadingButtons[2];

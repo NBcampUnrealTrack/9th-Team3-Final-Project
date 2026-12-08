@@ -35,6 +35,10 @@ struct KNIGHT_API FKnightQuestRunContext
 	UPROPERTY(BlueprintReadOnly, Category="Quest")
 	EKnightQuestDifficulty Difficulty = EKnightQuestDifficulty::Normal;
 
+	/** Authored, localized title of the accepted quest, carried through settlement with this run. */
+	UPROPERTY(BlueprintReadOnly, Category="Quest")
+	FText DisplayName;
+
 	bool IsValid() const
 	{
 		return RunId.IsValid() && !QuestId.IsNone() && !StageId.IsNone() && !BossId.IsNone() && !SlotId.IsEmpty();

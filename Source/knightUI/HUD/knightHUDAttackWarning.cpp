@@ -35,7 +35,7 @@ UknightHUDAttackWarning::UknightHUDAttackWarning(const FObjectInitializer& Objec
 	LabelFont = MakeFont(ResolvedFont, TEXT("SemiBold"), 11, 200);
 	SubLabelFont = MakeFont(ResolvedFont, TEXT("Regular"), 9, 150);
 	WarningLabel = LOCTEXT("Warning", "! WARNING");
-	SubLabel = LOCTEXT("NoParry", "NO PARRY");
+	SubLabel = LOCTEXT("NoParry", "패링 불가");
 }
 
 void UknightHUDAttackWarning::NativeConstruct()
@@ -268,7 +268,7 @@ void UknightHUDAttackWarning::PaintBracket(const FMarker& Marker, const FGeometr
 	const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
 	const FVector2D TextSize = Measure->Measure(WarningLabel, Title);
 	const FVector2D PlateSize = TagSize.ComponentMax(TextSize + FVector2D(16., 4.));
-	const FText Caption = Marker.bParryable ? LOCTEXT("Parry", "PARRY") : SubLabel;
+	const FText Caption = Marker.bParryable ? LOCTEXT("Parry", "패링") : SubLabel;
 	const FVector2D CaptionSize = Measure->Measure(Caption, Body);
 	const FVector2D TagPosition(
 		FMath::Clamp(double(Side > 0.f ? End.X : End.X - PlateSize.X), 8., FMath::Max(8., Size.X - FMath::Max(PlateSize.X, CaptionSize.X) - 8.)),

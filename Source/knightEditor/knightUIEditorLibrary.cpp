@@ -264,7 +264,7 @@ bool UknightUIEditorLibrary::BuildHUDPlayerStatus(UWidgetBlueprint* WidgetBluepr
 
 	// 부스트: 캡션 + 과열, 3등분 눈금이 있는 바. 낮을 때 깜빡이는 빨간 테두리가 바를 감싼다.
 	UHorizontalBox* const BoostRow = NewWidget<UHorizontalBox>(WidgetBlueprint, TEXT("HorizontalBox_BoostLabels"));
-	AddToRow(BoostRow, NewText(WidgetBlueprint, TEXT("Txt_BoostLabel"), CaptionStyle, INVTEXT("BOOST"), false), false, HAlign_Left);
+	AddToRow(BoostRow, NewText(WidgetBlueprint, TEXT("Txt_BoostLabel"), CaptionStyle, NSLOCTEXT("knightUI", "BoostGaugeLabel", "부스트 게이지"), false), false, HAlign_Left);
 	AddToRow(BoostRow, NewText(WidgetBlueprint, TEXT("Txt_Overheat"), WarningStyle, INVTEXT("OVERHEAT"), true), false, HAlign_Left, FMargin(12.f, 0.f, 0.f, 0.f));
 	AddToColumn(Column, BoostRow, HAlign_Fill, FMargin(0.f, 10.f, 0.f, 0.f));
 
@@ -599,7 +599,7 @@ bool UknightUIEditorLibrary::BuildHUDHint(UWidgetBlueprint* WidgetBlueprint, TSu
 	UCommonTextBlock* const Key = NewText(WidgetBlueprint, TEXT("Txt_HintKey"), KeyStyle, INVTEXT("[F]"), true);
 	Key->SetColorAndOpacity(Ember);
 	AddToRow(Row, Key, false, HAlign_Left);
-	AddToRow(Row, NewText(WidgetBlueprint, TEXT("Txt_HintBody"), BodyStyle, NSLOCTEXT("knightUI", "HintPlaceholder", "공격 직전에 가드하면 퍼펙트 가드"), true), false, HAlign_Left, FMargin(10.f, 0.f, 0.f, 0.f));
+	AddToRow(Row, NewText(WidgetBlueprint, TEXT("Txt_HintBody"), BodyStyle, NSLOCTEXT("knightUI", "HintPlaceholder", "공격이 닿기 직전에 가드하면 패링"), true), false, HAlign_Left, FMargin(10.f, 0.f, 0.f, 0.f));
 	EndBuild(WidgetBlueprint);
 	return true;
 }
@@ -1723,8 +1723,7 @@ bool UknightUIEditorLibrary::BuildMainMenu(UWidgetBlueprint* WidgetBlueprint, TS
 	AddToCanvas(Home, NewLeftFade(WidgetBlueprint, TEXT("Img_Fade"), Gradient, 0.93f), FAnchors(0.f, 0.f, 0.f, 1.f), FVector2D::ZeroVector, FMargin(0.f, 0.f, 960.f, 0.f));
 	UVerticalBox* const HomeHeader = NewWidget<UVerticalBox>(WidgetBlueprint, TEXT("VerticalBox_HomeHeader"));
 	AddToColumn(HomeHeader, NewText(WidgetBlueprint, TEXT("Txt_HomeCaption"), CaptionStyle, INVTEXT("HANGAR"), false), HAlign_Left);
-	AddToColumn(HomeHeader, NewHUDImage(WidgetBlueprint, TEXT("Img_HomeAccent"), Frost, FVector2D(32.f, 2.f)), HAlign_Left, FMargin(0.f, 10.f, 0.f, 12.f));
-	AddToColumn(HomeHeader, NewText(WidgetBlueprint, TEXT("Text_ActiveProfile"), BodyDimStyle, NSLOCTEXT("knightUI", "ActiveProfilePlaceholder", "저장 1"), true), HAlign_Left);
+	AddToColumn(HomeHeader, NewHUDImage(WidgetBlueprint, TEXT("Img_HomeAccent"), Frost, FVector2D(32.f, 2.f)), HAlign_Left, FMargin(0.f, 10.f, 0.f, 0.f));
 	AddToCanvas(Home, HomeHeader, FAnchors(0.f, 0.5f), FVector2D(0.f, 1.f), FMargin(HUDMargin.X, -16.f, 0.f, 0.f), true);
 	AddToCanvas(Home, NewTextMenu(WidgetBlueprint, TEXT("VerticalBox_Menu"), MenuItemClass, {
 		{ TEXT("Button_Stage"), NSLOCTEXT("knightUI", "LobbySortie", "출격") },

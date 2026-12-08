@@ -198,6 +198,11 @@ public:
 	bool WillTurnAtStart(float& OutYawOffset) const;
 
 	/**
+	 * 진행 중인 초동 회전(StartTurn)이 앞으로 TimeFromNow(초) 동안 추가로 돌 예상 yaw 각도(도)를 반환한다.
+	 */
+	float PredictRemainingStartTurnYaw(const AActor& Target, float TimeFromNow) const;
+
+	/**
 	 * 탈진(State.Monster.Exhausted) 중에는 어떤 공격도 시작하지 않는다. 이미 시작한 공격은 끝까지 한다.
 	 * ActivationBlockedTags는 BP와 몬스터 생성기가 부위 파괴 태그로 통째로 덮어쓰므로 여기서 검사한다.
 	 */

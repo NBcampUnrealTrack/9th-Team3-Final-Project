@@ -17,6 +17,7 @@
 #include "StateTreeAsyncExecutionContext.h"
 #include "StateTreeExecutionContext.h"
 #include "System/knightGameplayTags.h"
+#include "Tutorial/knightTutorialMonsterComponent.h"
 #include "knight.h"
 #include "knightPerfCounters.h"
 
@@ -44,7 +45,12 @@ void FknightStateTreeMonsterTargetEvaluator::Tick(FStateTreeExecutionContext& Co
 {
 	KNIGHT_PERF_SCOPE("Monster.Evaluator");
 	KNIGHT_PERF_COUNT("Monster.EvaluatorUpdates", 1);
-	Update(Context.GetInstanceData(*this));
+	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	Update(InstanceData);
+	if (InstanceData.Monster)
+	{
+		InstanceData.Monster->UpdateSideGlare(DeltaTime, InstanceData.Target);
+	}
 }
 
 void FknightStateTreeMonsterTargetEvaluator::Update(FInstanceDataType& InstanceData)
@@ -544,12 +550,62 @@ namespace knightMonsterStateTree
 		}
 		return false;
 	}
+
+	/** 현재 몸 각도에서(각도 무시 없이) 고를 수 있는 공격이 하나라도 있는가. */
+	static bool HasSelectableAttackAtCurrentAngle(const AknightMonsterCharacterBase& Monster, const AActor* Target, const FGameplayTagContainer& Tags)
+	{
+		UAbilitySystemComponent* const ASC = Monster.GetAbilitySystemComponent();
+		if (!ASC || !Target)
+		{
+			return false;
+		}
+		const FknightMonsterAttackContext AttackContext = FknightMonsterAttackContext::Make(&Monster, Target);
+		for (const FGameplayAbilitySpec& Spec : ASC->GetActivatableAbilities())
+		{
+			if (Spec.IsActive())
+			{
+				continue;
+			}
+			const UGameplayAbility* const Instance = Spec.GetPrimaryInstance() ? Spec.GetPrimaryInstance() : Spec.Ability.Get();
+			const UknightGameplayAbility_MonsterAttack* const Attack = Cast<UknightGameplayAbility_MonsterAttack>(Instance);
+			if (Attack && !IsExcludedMove(*Attack, Tags)
+				&& (Tags.IsEmpty() || Attack->GetAssetTags().HasAll(Tags))
+				&& Attack->GetSelectionWeight(AttackContext) > 0.f)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	static void StopWalkArcTurning(FknightFaceTargetTaskInstanceData& InstanceData, AknightMonsterCharacterBase* Monster, UknightMonsterMovementComponent* Movement)
+	{
+		if (Monster)
+		{
+			Monster->ConsumeMovementInputVector();
+		}
+		if (InstanceData.bWalkArcTurning && Movement)
+		{
+			Movement->StopActiveMovement();
+			Movement->Velocity = FVector::ZeroVector;
+		}
+		InstanceData.bWalkArcTurning = false;
+	}
+
+	/** 튜토리얼 최초 가드 수업 완료 전에는 정면(<= 15°)을 맞춰 스윙·가드 예측이 빗나가지 않게 한다. */
+	static bool NeedsGuardLessonFrontAlign(const AknightMonsterCharacterBase& Monster)
+	{
+		const UknightTutorialMonsterComponent* const Trainer = Monster.FindComponentByClass<UknightTutorialMonsterComponent>();
+		return Trainer && Trainer->IsRestrictedToAttackSubset();
+	}
 }
 
 EStateTreeRunStatus FknightStateTreeFaceTargetTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 	InstanceData.ElapsedTime = 0.f;
+	InstanceData.bWalkArcTurning = false;
+	InstanceData.bHadBackHop = false;
 	if (!InstanceData.Monster || !InstanceData.Target)
 	{
 		return EStateTreeRunStatus::Failed;
@@ -558,6 +614,31 @@ EStateTreeRunStatus FknightStateTreeFaceTargetTask::EnterState(FStateTreeExecuti
 	{
 		UE_LOG(LogknightAI, Verbose, TEXT("%s: Face Target skipped, a side attack is usable."), *GetNameSafe(InstanceData.Monster));
 		return EStateTreeRunStatus::Succeeded;
+	}
+	const UknightMonsterDefinition* const Definition = InstanceData.Monster->GetMonsterDefinition();
+	if (Definition && Definition->bTurnInPlaceWithMontageOnly && !Definition->TurnLeftMontage && !Definition->TurnRightMontage)
+	{
+		if (InstanceData.Monster->IsBackHopActive())
+		{
+			InstanceData.bHadBackHop = true;
+			return EStateTreeRunStatus::Running;
+		}
+		const FVector ToTarget = (InstanceData.Target->GetActorLocation() - InstanceData.Monster->GetActorLocation()).GetSafeNormal2D();
+		if (ToTarget.IsNearlyZero())
+		{
+			return EStateTreeRunStatus::Succeeded;
+		}
+		const float AbsAngle = FMath::Abs(FRotator::NormalizeAxis(ToTarget.Rotation().Yaw - InstanceData.Monster->GetActorRotation().Yaw));
+		const bool bGuardLessonAlign = knightMonsterStateTree::NeedsGuardLessonFrontAlign(*InstanceData.Monster);
+		const bool bFacingReady = bGuardLessonAlign
+			? (AbsAngle <= 15.f)
+			: (AbsAngle <= Definition->SideGlareAngle
+				&& (!InstanceData.bSkipForSideAttacks || knightMonsterStateTree::HasSelectableAttackAtCurrentAngle(*InstanceData.Monster, InstanceData.Target, InstanceData.SideAttackTags)));
+		if (bFacingReady)
+		{
+			return EStateTreeRunStatus::Succeeded;
+		}
+		return EStateTreeRunStatus::Running;
 	}
 	TryStartTurnMontage(InstanceData);
 	return EStateTreeRunStatus::Running;
@@ -592,8 +673,65 @@ EStateTreeRunStatus FknightStateTreeFaceTargetTask::Tick(FStateTreeExecutionCont
 			return EStateTreeRunStatus::Running;
 		}
 	}
-	// 몽타주로만 도는 몬스터는 몽타주가 필요 없는 작은 각도면 몸을 돌리지 않는다(고개 추적이 따라간다).
+	// 몽타주로만 도는 몬스터 중 회전 몽타주가 없으면 제자리 미끄러짐 대신 측면 응시 백홉 또는 전진 호 걷기로 대응한다.
 	const UknightMonsterDefinition* const Definition = InstanceData.Monster->GetMonsterDefinition();
+	if (Definition && Definition->bTurnInPlaceWithMontageOnly && !Definition->TurnLeftMontage && !Definition->TurnRightMontage)
+	{
+		if (InstanceData.Monster->IsBackHopActive())
+		{
+			InstanceData.bHadBackHop = true;
+			return EStateTreeRunStatus::Running;
+		}
+		if (InstanceData.bHadBackHop)
+		{
+			InstanceData.bHadBackHop = false;
+			return EStateTreeRunStatus::Succeeded;
+		}
+
+		const FVector ToTarget = (InstanceData.Target->GetActorLocation() - InstanceData.Monster->GetActorLocation()).GetSafeNormal2D();
+		if (ToTarget.IsNearlyZero())
+		{
+			knightMonsterStateTree::StopWalkArcTurning(InstanceData, InstanceData.Monster, Movement);
+			return EStateTreeRunStatus::Succeeded;
+		}
+		const float AbsAngle = FMath::Abs(FRotator::NormalizeAxis(ToTarget.Rotation().Yaw - InstanceData.Monster->GetActorRotation().Yaw));
+		const bool bGuardLessonAlign = knightMonsterStateTree::NeedsGuardLessonFrontAlign(*InstanceData.Monster);
+		const float GoalAngle = bGuardLessonAlign
+			? 15.f
+			: (InstanceData.bSkipForSideAttacks ? FMath::Min(35.f, Definition->SideGlareAngle) : FMath::Min(45.f, Definition->SideGlareAngle));
+		const bool bAngleSatisfied = AbsAngle <= GoalAngle
+			|| (!bGuardLessonAlign && InstanceData.bSkipForSideAttacks && AbsAngle <= Definition->SideGlareAngle
+				&& knightMonsterStateTree::HasSelectableAttackAtCurrentAngle(*InstanceData.Monster, InstanceData.Target, InstanceData.SideAttackTags));
+		if (bAngleSatisfied)
+		{
+			knightMonsterStateTree::StopWalkArcTurning(InstanceData, InstanceData.Monster, Movement);
+			return EStateTreeRunStatus::Succeeded;
+		}
+
+		// 아직 호 걷기를 시작하지 않았고 백홉 여건이 맞으면, 고개 고정 응시 시간 뒤 백홉으로 거리를 벌린다.
+		if (!InstanceData.bWalkArcTurning && InstanceData.Monster->CanSideGlareBackHop(*InstanceData.Target, /*bRequireHoldElapsed=*/false))
+		{
+			if (InstanceData.Monster->GetSideGlareSeconds() >= Definition->SideGlareHoldTime
+				&& InstanceData.Monster->TryActivateSideGlareBackHop(*InstanceData.Target))
+			{
+				InstanceData.bHadBackHop = true;
+			}
+			return EStateTreeRunStatus::Running;
+		}
+
+		// 백홉이 쿨다운·벽·거리 조건에 걸리면 실제 걷기 동작(FacingMoveAngle 호 걷기)으로 선회한다.
+		InstanceData.bWalkArcTurning = true;
+		InstanceData.Monster->AddMovementInput(ToTarget, 1.f);
+		InstanceData.ElapsedTime += DeltaTime;
+		if (InstanceData.MaxTime > 0.f && InstanceData.ElapsedTime >= InstanceData.MaxTime)
+		{
+			knightMonsterStateTree::StopWalkArcTurning(InstanceData, InstanceData.Monster, Movement);
+			UE_LOG(LogknightAI, Verbose, TEXT("%s: Face Target walk-arc timed out after %.1fs."), *GetNameSafe(InstanceData.Monster), InstanceData.ElapsedTime);
+			return EStateTreeRunStatus::Succeeded;
+		}
+		return EStateTreeRunStatus::Running;
+	}
+	// 몽타주로만 도는 몬스터는 몽타주가 필요 없는 작은 각도면 몸을 돌리지 않는다(고개 추적이 따라간다).
 	if (Definition && Definition->bTurnInPlaceWithMontageOnly && !Movement->IsTurning())
 	{
 		return EStateTreeRunStatus::Succeeded;
@@ -616,6 +754,8 @@ EStateTreeRunStatus FknightStateTreeFaceTargetTask::Tick(FStateTreeExecutionCont
 void FknightStateTreeFaceTargetTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	knightMonsterStateTree::StopWalkArcTurning(InstanceData, InstanceData.Monster, InstanceData.Monster ? InstanceData.Monster->GetMonsterMovementComponent() : nullptr);
+	InstanceData.bHadBackHop = false;
 	UAnimMontage* const Montage = InstanceData.TurnMontage.Get();
 	USkeletalMeshComponent* const Mesh = InstanceData.Monster ? InstanceData.Monster->GetMesh() : nullptr;
 	UAnimInstance* const AnimInstance = Mesh ? Mesh->GetAnimInstance() : nullptr;
@@ -676,6 +816,7 @@ void FknightStateTreeFaceTargetTask::UpdateTurnWarpTarget(FInstanceDataType& Ins
 EStateTreeRunStatus FknightStateTreeRestTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	InstanceData.bHadBackHop = false;
 	InstanceData.RemainingTime = InstanceData.Duration;
 	if (InstanceData.RemainingTime <= 0.f && InstanceData.Monster)
 	{
@@ -694,6 +835,16 @@ EStateTreeRunStatus FknightStateTreeRestTask::EnterState(FStateTreeExecutionCont
 EStateTreeRunStatus FknightStateTreeRestTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	if (InstanceData.Monster && InstanceData.Monster->IsBackHopActive())
+	{
+		InstanceData.bHadBackHop = true;
+		return EStateTreeRunStatus::Running;
+	}
+	if (InstanceData.bHadBackHop)
+	{
+		InstanceData.bHadBackHop = false;
+		return EStateTreeRunStatus::Succeeded;
+	}
 	InstanceData.RemainingTime -= DeltaTime;
 	if (InstanceData.RemainingTime <= 0.f)
 	{
@@ -701,7 +852,14 @@ EStateTreeRunStatus FknightStateTreeRestTask::Tick(FStateTreeExecutionContext& C
 	}
 	UknightMonsterMovementComponent* const Movement = InstanceData.Monster ? InstanceData.Monster->GetMonsterMovementComponent() : nullptr;
 	const UknightMonsterDefinition* const Definition = InstanceData.Monster ? InstanceData.Monster->GetMonsterDefinition() : nullptr;
-	// 몽타주로만 도는 몬스터는 쉬는 동안 몸을 돌리지 않는다(고개 추적이 따라가고, 다음 Face Target이 몽타주로 돈다).
+	if (Definition && Definition->bTurnInPlaceWithMontageOnly && Definition->bBackHopOnSideGlare
+		&& InstanceData.Monster && InstanceData.Target
+		&& InstanceData.Monster->TryActivateSideGlareBackHop(*InstanceData.Target))
+	{
+		InstanceData.bHadBackHop = true;
+		return EStateTreeRunStatus::Running;
+	}
+	// 몽타주로만 도는 몬스터는 쉬는 동안 몸을 돌리지 않는다(고개 추적이 따라가고, 다음 Face Target이 대응한다).
 	if (Movement && InstanceData.Target && InstanceData.TurnRate > 0.f && !(Definition && Definition->bTurnInPlaceWithMontageOnly))
 	{
 		const FVector ToTarget = InstanceData.Target->GetActorLocation() - InstanceData.Monster->GetActorLocation();

@@ -388,8 +388,8 @@ msgstr "补充方案\n据点附近的复合燃料设施中，旧式燃料储存�
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(0).Bosses.ReaderDescription
 #: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(0).Bosses.ReaderDescription
 msgctxt ",988EA1F542782333B0A218AE391201EB"
-msgid "거점 인근의 복합 연료 시설에는 구형 연료 저장 구역과 이후 증설된 이상 에너지 설비가 함께 남아 있다. 도마뱀에서 변한 잔열은 누출된 이상 에너지를 먹으며 그곳에 둥지를 틀었다.\n\n잔열을 쓰러뜨리면 수송대가 시설에 진입한다. 일반 연료 저장 구역에서 회수 가능한 기름을 확보하고, 공작 장비와 산업용 소재를 거점으로 옮긴다. 장기적인 연료 수급을 위해서는 이후 저장·정제 시설과 수송로를 복구해야 한다.\n\n대장간을 재가동한 뒤 대장장이는 잔열의 뼈 갑판을 가공해 첫 괴수 소재 파츠를 만든다. 플레이어는 처음으로 자신의 사냥이 기체의 변화와 주민들의 생존에 동시에 기여한다는 것을 경험한다."
-msgstr "据点附近的复合燃料设施中，旧式燃料储存区与后来扩建的异常能量设备并存。由蜥蜴变异而成的残热以泄漏的异常能量为食，在那里筑了巢。\n\n击倒残热后，运输队进入设施。他们从常规燃料储存区获取可回收的燃油，并将工作设备与工业素材运回据点。若要长期保障燃料供应，之后还需修复储存、精炼设施与运输路线。\n\n锻造厂重新运转后，铁匠将残热的骨甲板加工成第一件怪兽素材部件。玩家第一次体会到，自己的狩猎同时推动了机体的变化与居民的生存。"
+msgid "폐연료 시설에 둥지를 튼 도마뱀 계열 괴수. 버려진 설비에서 새어 나오는 이상 에너지를 먹으며 자랐다. 숯빛 비늘을 덮은 회백색 뼈 갑판 사이로 짙은 붉은 조직이 드러난다.\n\n몸을 낮게 웅크리고 큰 앞다리로 지면을 밀어 움직인다. 두꺼운 턱과 앞다리로 시설의 잔해를 헤치며 에너지가 남은 곳을 파고든다. 침입자가 다가오면 앞발과 육중한 몸으로 밀어붙이고, 떨어진 상대에게는 불길을 뿜는다."
+msgstr "在废旧燃料设施筑巢的蜥蜴型怪兽，靠吞食废弃设备泄漏的异常能源长大。灰白色骨板覆在炭色鳞片上，缝隙间露出深红的组织。\n\n它俯低身子，以粗大的前肢推地前行。厚重的颚与前肢拨开设施残骸，挖向能源尚存的地方。入侵者靠近时，它用前掌和沉重的身躯将其推开，对相距较远的敌人则喷吐火焰。"
 
 #. Key:	77D09C1B44B2ABA996F270BC742841B0
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(1).Bosses.AdditionalDescription
@@ -416,8 +416,8 @@ msgstr "残响"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(1).Bosses.ReaderDescription
 #: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(1).Bosses.ReaderDescription
 msgctxt ",3865C4F94187D4E492D05D955399258C"
-msgid "고립된 거점과 연락하기 위해, 플레이어 일행은 산악 중계소와 그 아래의 수송 터널을 복구하려 한다. 그러나 복구 작업이 시작될 때마다 거대한 울음이 터널을 타고 들려오고, 날개 달린 괴수 잔향이 발전기와 수송 차량 주변에 나타난다.\n\n토벌 후 중계소와 수송 터널을 되찾으면 다른 생존 거점의 구조 요청과 거래 제안이 들어온다. 상점에는 다른 지역의 물자가 추가되고, 대장간에서는 잔향의 날개막·흉부 골격을 가공한 진동 완충 파츠를 제작할 수 있게 된다.\n\n복구한 통신망에는 멀리 떨어진 여러 거점에서 비슷한 괴수 이동이 관측된다는 보고가 모인다. 이를 통해 각 지역의 이상 현상이 하나의 초대형 개체 이동과 연결되어 있음을 추적한다. 잔향 토벌은 고립된 거점의 생존에서 더 큰 재앙의 조사로 이야기를 넓히는 계기가 된다."
-msgstr "为了与孤立的据点取得联系，玩家一行人试图修复山地中继站及其下方的运输隧道。然而每当修复工作开始，巨大的嚎叫便会沿着隧道传来，长着翅膀的怪兽残响出现在发电机与运输车辆周围。\n\n讨伐后夺回中继站与运输隧道，其他幸存据点便会发来救援请求与交易提议。商店会增加其他地区的物资，锻造厂也能用残响的翼膜与胸部骨骼加工制作减震部件。\n\n修复后的通信网络汇集了来自多个遥远据点的报告，称观测到类似的怪兽迁移。由此追查到各地的异常现象与一个超大型个体的移动有关。讨伐残响成为将故事从孤立据点的生存扩展到调查更大灾难的契机。"
+msgid "탁 트인 물가를 영역으로 삼은 날개 달린 괴수. 넓은 귀와 막질의 날개, 붉은 흉부 조직이 두드러진다. 긴 울음은 수면 너머까지 퍼진다.\n\n주변의 소리와 진동에 민감하며, 가슴의 공명기관에서 울음을 내어 영역을 알리는 것으로 보인다. 지상에서는 네 다리로 몸을 지탱하다가도 날개를 펼쳐 빠르게 거리를 좁힌다. 공중과 지상을 오가며 내보내는 음파는 멀리 떨어진 상대에게도 닿는다."
+msgstr "以开阔水岸为领地的有翼怪兽，宽大的耳朵、膜翼和红色胸部组织格外醒目。它的长鸣能传到水面彼端。\n\n它对声音和振动十分敏感，似乎会用胸部的共鸣器官发声宣示领地。在地面上用四肢支撑身体，一旦张开翅膀便能迅速拉近距离。往来空中与地面时发出的声波，连远处的目标也能击中。"
 
 #. Key:	15F4839B4F9995D2C92D33B13038ED5A
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.DisplayNameOverride
@@ -458,15 +458,15 @@ msgstr "机体再次运转的原因"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(1).MechSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(1).MechSections.ReaderBody
 msgctxt ",5ACE52244BE1FD9D4EFC2EB1ADC9492C"
-msgid "피난 거점의 오래된 정비고에 초기형 메카 한 대가 남아 있다.\n\n살아남은 정비사가 구형 설계도와 회수한 부품으로 기체를 복구하고, 플레이어가 첫 실전 조종을 맡는다.\n\n옛 연료 시설, 발전기, 기계 부품을 회수해 정비할 수 있다는 점이 나이트의 생존 가능성을 만든다. 대신 연료와 출력, 발열, 무게에 제약이 있다."
-msgstr "避难据点的旧整备库中还留着一台早期型机甲。\n\n幸存的整备师用旧式设计图和回收的零件修复了机体，由玩家负责首次实战驾驶。\n\n能够回收并整备旧燃料设施、发电机与机械零件，正是骑士得以生存的原因。相对地，它在燃料、输出、发热与重量上受到限制。"
+msgid "전기와 기름으로 움직이는 초기형 메카. 이상 에너지를 쓰는 신형 기체에 밀려 정비고에 남아 있었다.\n\n복구에는 구형 설계도와 회수한 부품이 쓰였다. 신형 기체의 보급이 끊긴 뒤에도 옛 시설의 연료와 기계 부품으로 정비를 이어 갈 수 있다. 오래된 몸체에는 출력과 발열, 무게의 한계가 남아 있다."
+msgstr "以电力和燃油驱动的早期机甲。采用异常能源的新型机体问世后，它便一直停在整备库里。\n\n修复用到了旧图纸和回收的零件。新型机体断了补给，旧机体却仍可靠昔日设施的燃料和机械零件维护。陈旧的机身在出力、发热和负重方面依然有其极限。"
 
 #. Key:	9D8501F645842CAB3F1F9D900C1D9898
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(1).MechSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(1).MechSections.ReaderHeading
 msgctxt ",9D8501F645842CAB3F1F9D900C1D9898"
-msgid "기체가 다시 움직이는 이유"
-msgstr "机体再次运转的原因"
+msgid "정비고의 구형 기체"
+msgstr "整备库里的旧机体"
 
 #. Key:	C9BA208E48484570CC27C1A69A9987AE
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(2).MechSections.Body
@@ -486,15 +486,15 @@ msgstr "使用剑与武术的原因"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(2).MechSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(2).MechSections.ReaderBody
 msgctxt ",337A2A45455454A39F32DF90EF4E854F"
-msgid "생존자들은 회수한 산업용 합금으로 실체검을 만들고, 남아 있는 검술·무술 기록을 기체의 움직임에 적용한다. 단단한 부위를 무작정 두드리기보다 관절과 연한 조직을 찾아 베고 찌르는 전투가 발전한다."
-msgstr "幸存者们用回收的工业合金打造实体剑，并将留存下来的剑术与武术记录应用到机体的动作中。比起盲目敲打坚硬部位，寻找关节与柔软组织进行斩击与突刺的战斗方式逐渐发展起来。"
+msgid "회수한 산업용 합금으로 벼린 실체검. 나이트는 현대식 이상 에너지 무장을 운용할 수 없는 구형 기체로, 이 검을 주무기로 사용한다.\n\n생존자들은 남아 있는 검술과 무술 기록을 기체의 동작에 적용했다. 단단한 갑판을 계속 두드리기보다 관절과 연한 조직을 찾아 베고 찌른다. 상대의 공격을 받아낸 뒤 자세를 바꾸고, 기체의 무게를 실어 검을 휘두른다."
+msgstr "用回收的工业合金锻打而成的实体剑。骑士是无法使用现代异常能源武装的旧型机体，这把剑便是它的主武器。\n\n幸存者把流传下来的剑术与武术记录融入机体动作。遇到坚硬的甲板，骑士会寻找关节和柔软组织斩刺；接住对方的攻击后变换架势，以机体重量带动挥剑。"
 
 #. Key:	57603D8F43194A3B2DE658A41760C854
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(2).MechSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(2).MechSections.ReaderHeading
 msgctxt ",57603D8F43194A3B2DE658A41760C854"
-msgid "검과 무술"
-msgstr "剑与武术"
+msgid "나이트의 검"
+msgstr "骑士的剑"
 
 #. Key:	C378A6E64EE34BE8A0A48493B1176B68
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(3).MechSections.Body
@@ -514,15 +514,15 @@ msgstr "驾驶员的起点"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(3).MechSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(3).MechSections.ReaderBody
 msgctxt ",AFAFC002426CFAF139292CAEE0DB3454"
-msgid "첫 목표는 자신이 살아온 거점과 그곳의 사람들을 지키는 것이다."
-msgstr "最初的目标是守护自己生活的据点以及那里的人们。"
+msgid "나이트의 첫 실전 조종을 맡은 생존자. 거점으로 다가오는 괴수를 막기 위해 복구된 기체에 올랐다. 첫 출격에서 지키려 했던 것은 자신이 살아온 곳과 그곳에 남은 사람들이었다."
+msgstr "首位驾驶骑士投入实战的幸存者。为了阻止怪兽逼近据点，驾驶员登上了刚修复的机体。初次出击时想守住的，是自己生活过的地方和留在那里的人们。"
 
 #. Key:	9E2B51B74C70F0783D1166BF6861CE1D
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(3).MechSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(3).MechSections.ReaderHeading
 msgctxt ",9E2B51B74C70F0783D1166BF6861CE1D"
-msgid "조종사의 출발점"
-msgstr "驾驶员的起点"
+msgid "나이트의 조종사"
+msgstr "骑士的驾驶员"
 
 #. Key:	46E917B64A2BF2157009AD8BE4C798A3
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(4).MechSections.Body
@@ -542,15 +542,15 @@ msgstr "用怪兽素材打造的机甲部件 — 补充方案"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(4).MechSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(4).MechSections.ReaderBody
 msgctxt ",DE052D9B45A053E9B4DF45AF2E1B5E57"
-msgid "괴수의 뼈·외피·발톱·힘줄에는 변이와 생존 과정에서 형성된 물리적 특성이 남아 있다. 생존자들은 그것을 회수해 세척·안정화·가공하고, 금속 프레임과 결합해 메카 장비로 만든다. 일반 상점은 부품과 소모품을 공급하고, 대장간은 괴수 소재 가공과 파츠 제작을 담당한다.\n\n• 기체의 동력은 계속 전기와 기름이다. 괴수의 에너지 기관을 새 동력원으로 삼지 않는다.\n• 뼈와 외피처럼 가공 후에도 강도·내열성·탄성 등이 유지되는 소재를 우선 사용한다.\n• 잔류 에너지가 위험한 소재는 처리와 검사를 거쳐야 한다. 모든 괴수 조직을 바로 장착할 수 있는 것은 아니다.\n• 소재 가공은 장비에 필요한 양을 처리하는 기술이다. 이미 지구 전체에 퍼진 변화를 일괄적으로 되돌리는 정화 기술은 아니다."
-msgstr "怪兽的骨骼、外皮、爪与肌腱保留着在变异与生存过程中形成的物理特性。幸存者们将其回收，经过清洗、稳定化与加工，再与金属框架结合，制成机甲装备。普通商店供应零件与消耗品，锻造厂负责怪兽素材加工与部件制作。\n\n• 机体的动力依然是电力和燃油。不把怪兽的能量器官当作新的动力源。\n• 优先使用骨骼、外皮这类加工后仍能保持强度、耐热性、弹性等特性的素材。\n• 残留能量危险的素材必须经过处理与检测。并非所有怪兽组织都能立刻装备。\n• 素材加工是处理装备所需数量的技术，而不是一次性逆转已遍布整个地球之变化的净化技术。"
+msgid "잔열의 뼈 갑판은 기체에 덧댈 장갑으로, 잔향의 날개막은 진동을 줄이는 부품으로 가공한다. 회수한 소재의 성질에 따라 쓰임새도 달라진다.\n\n뼈와 외피는 세척과 안정화 처리를 거쳐 금속 프레임에 맞춘다. 위험한 잔류 에너지가 남은 조직은 그대로 장착하지 않는다. 정비를 거듭할수록 나이트의 장갑과 부품에는 서로 다른 괴수의 흔적이 남는다."
+msgstr "残热的骨板被加工成机体的附加装甲，残响的翼膜则被制成减振零件。回收素材的性质决定了各自的用途。\n\n骨骼和外皮经过清洗与稳定化处理，再装到金属骨架上。仍有危险残余能源的组织不能直接装配。每经过一次整备，骑士的装甲和零件上便多了一种怪兽的痕迹。"
 
 #. Key:	2F69A2874164A94737A833974495E6EA
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(4).MechSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.MechSections(4).MechSections.ReaderHeading
 msgctxt ",2F69A2874164A94737A833974495E6EA"
-msgid "괴수 소재로 만드는 메카 파츠"
-msgstr "用怪兽素材打造的机甲部件"
+msgid "괴수 소재로 만든 부품"
+msgstr "用怪兽素材制成的零件"
 
 #. Key:	04F61418429D4756E7FB14A6F933FDB6
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.MechSections(5).MechSections.Body
@@ -612,22 +612,22 @@ msgstr "用户确定的核心设定"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(1).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(1).WorldSections.ReaderBody
 msgctxt ",498D563940030E785EFEAABC5EBB3F2D"
-msgid "• 정식 명칭이 정해지지 않은 이상 에너지 때문에 기존 동물들이 괴물화했다.\n• 플레이어는 오래된 무명의 프로토타입 메카를 조종한다.\n• 플레이어 기체는 이상 에너지가 아닌 전기와 기름을 동력으로 사용한다.\n• 괴수를 사냥해 얻은 부위와 소재로 장착 가능한 메카 파츠를 제작한다.\n• 거점을 방어하거나 탈환해야 상점·대장간 등의 시설을 이용할 수 있다.\n• 최종 목표는 인류와 지구를 위협하는 최종 보스를 처치하는 것이다.\n• 최종 보스를 처치해도 변화한 생태계는 유지된다."
-msgstr "• 由于一种尚未正式命名的异常能量，现有的动物变成了怪物。\n• 玩家驾驶一台老旧的无名原型机甲。\n• 玩家的机体不以异常能量为动力，而是使用电力和燃油。\n• 用狩猎怪兽获得的部位与素材制作可装备的机甲部件。\n• 必须防守或夺回据点，才能使用商店、锻造厂等设施。\n• 最终目标是击败威胁人类与地球的最终首领。\n• 即使击败最终首领，改变的生态系统依然存在。"
+msgid "사람들이 모여 사는 곳에는 정비고와 상점이 들어섰다. 상인은 회수한 부품과 소모품을 내놓고, 정비사는 돌아온 기체를 손본다. 괴수의 뼈와 외피를 실은 짐은 대장간으로 향한다.\n\n거점 밖의 도로와 공장에는 괴수들이 자리를 잡았다. 창고의 연료가 줄어들면, 사람들은 그곳에 남겨 둔 저장시설과 장비를 다시 살핀다."
+msgstr "人们聚居的地方，陆续有了整备库和商店。商人摆出回收的零件和消耗品，整备师则检修刚归航的机体。满载怪兽骨骼和外皮的货车驶向锻造坊。\n\n据点外的道路和工厂已被怪兽占据。仓库里的燃料减少时，人们便重新清点留在那里的储存设施和设备。"
 
 #. Key:	F486E82A4212EBA7905855B3336E50C7
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(1).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(1).WorldSections.ReaderHeading
 msgctxt ",F486E82A4212EBA7905855B3336E50C7"
-msgid "세계의 기록"
-msgstr "世界的记录"
+msgid "거점의 하루"
+msgstr "据点的一天"
 
 #. Key:	B74FCC9A42E7290CCFAAF4BBA035633B
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.Body
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.Body
 msgctxt ",B74FCC9A42E7290CCFAAF4BBA035633B"
-msgid "최종 보스를 처치하고 중심 시설의 연쇄 붕괴를 저지한다. 괴수의 대규모 이동도 점차 잦아들고, 연결된 거점들이 안정적인 교역과 복구를 시작한다. 이는 본편의 명확한 승리로 남는다.\n\n동물들에게 이미 일어난 변화와 형성된 먹이사슬은 계속 존재한다. 엔딩은 되살아난 시장과 대장간, 다시 오가는 수송대, 그리고 거점 밖에서 살아가는 괴수들을 함께 보여 주는 방향을 제안한다.\n\n나이트의 조종사는 복구된 거점의 정비고로 돌아온다. 다음 출격은 눈앞의 멸망을 막기 위한 마지막 도박에서, 사람들이 살아갈 영역을 유지하고 넓히는 활동으로 이어진다."
-msgstr "击败最终首领，阻止中心设施的连锁崩溃。怪兽的大规模迁移也逐渐平息，相连的据点开始稳定的贸易与重建。这将作为正篇明确的胜利留存下来。\n\n动物身上已发生的变化与已形成的食物链将继续存在。建议结局同时展现复苏的市场与锻造厂、重新往来的运输队，以及在据点之外生存的怪兽。\n\n骑士的驾驶员回到重建据点的整备库。下一次出击，将从阻止眼前毁灭的最后一搏，延续为维持并扩展人们生存领域的行动。"
+msgid "최종 보스를 처치하고 남부 옛 성터에 있는 시설의 연쇄 붕괴를 저지한다. 괴수의 대규모 이동도 점차 잦아들고, 연결된 거점들이 안정적인 교역과 복구를 시작한다. 이는 본편의 명확한 승리로 남는다.\n\n동물들에게 이미 일어난 변화와 형성된 먹이사슬은 계속 존재한다. 엔딩은 되살아난 시장과 대장간, 다시 오가는 수송대, 그리고 거점 밖에서 살아가는 괴수들을 함께 보여 주는 방향을 제안한다.\n\n나이트의 조종사는 복구된 거점의 정비고로 돌아온다. 다음 출격은 눈앞의 멸망을 막기 위한 마지막 도박에서, 사람들이 살아갈 영역을 유지하고 넓히는 활동으로 이어진다."
+msgstr "击败最终首领，阻止南部古城遗址内设施的连锁崩溃。怪兽的大规模迁移也逐渐平息，相连的据点开始稳定的贸易与重建。这将作为正篇明确的胜利留存下来。\n\n动物身上已发生的变化与已形成的食物链将继续存在。建议结局同时展现复苏的市场与锻造厂、重新往来的运输队，以及在据点之外生存的怪兽。\n\n骑士的驾驶员回到重建据点的整备库。下一次出击，将从阻止眼前毁灭的最后一搏，延续为维持并扩展人们生存领域的行动。"
 
 #. Key:	597D8FE3465DBB41EE620884453B49F1
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.Heading
@@ -640,15 +640,15 @@ msgstr "结局：能够重新出发的世界"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.ReaderBody
 msgctxt ",B873FB1841BF0639FD50FEBD9DE28D5A"
-msgid "최종 보스를 처치하고 중심 시설의 연쇄 붕괴를 저지한다. 괴수의 대규모 이동도 점차 잦아들고, 연결된 거점들이 안정적인 교역과 복구를 시작한다. 이는 본편의 명확한 승리로 남는다.\n\n동물들에게 이미 일어난 변화와 형성된 먹이사슬은 계속 존재한다.\n\n나이트의 조종사는 복구된 거점의 정비고로 돌아온다. 다음 출격은 눈앞의 멸망을 막기 위한 마지막 도박에서, 사람들이 살아갈 영역을 유지하고 넓히는 활동으로 이어진다."
-msgstr "击败最终首领，阻止中心设施的连锁崩溃。怪兽的大规模迁移也逐渐平息，相连的据点开始稳定的贸易与重建。这将作为正篇明确的胜利留存下来。\n\n动物身上已发生的变化与已形成的食物链将继续存在。\n\n骑士的驾驶员回到重建据点的整备库。下一次出击，将从阻止眼前毁灭的最后一搏，延续为维持并扩展人们生存领域的行动。"
+msgid "흑관 토벌로 남부 옛 성터에서 일어날 대규모 방출과 연쇄 붕괴를 막았다. 거점을 덮치던 괴수들의 이동도 잦아들었다.\n\n거점 사이에 물자가 다시 오가기 시작했다. 상인은 들어온 물자를 정리하고, 기술자들은 미뤄 둔 시설 복구를 이어 갔다. 나이트는 정비고로 돌아왔고, 정비사들은 기체의 손상된 곳을 살폈다."
+msgstr "讨伐黑冠阻止了南部古城遗址的大规模能量释放和连锁崩塌。曾经威胁各据点的怪兽迁移也渐渐平息。\n\n物资重新在据点间流通。商人整理新到的货物，技师继续修复搁置已久的设施。骑士返回整备库，整备师开始检查机体上的损伤。"
 
 #. Key:	C1140A4A48022FE8BF42DAB668A8EDA7
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.ReaderHeading
 msgctxt ",C1140A4A48022FE8BF42DAB668A8EDA7"
-msgid "다시 출발할 수 있는 세계"
-msgstr "能够重新出发的世界"
+msgid "다시 오가는 물자"
+msgstr "重新流通的物资"
 
 #. Key:	5B8E78C845AD603C653A25818FB8EF21
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(11).WorldSections.Body
@@ -689,15 +689,15 @@ msgstr "击败最终首领后怪兽仍然存在的原因"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(13).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(13).WorldSections.ReaderBody
 msgctxt ",9011EF714421080C8F73189F240D8BF6"
-msgid "괴수화는 이미 환경과 번식 과정에 정착한 변화다. 최종 보스는 그 결과로 나타난 특별히 위험한 개체이므로, 처치 이후에도 다른 괴수의 생존과 번식은 이어진다."
-msgstr "怪兽化是已经在环境与繁殖过程中扎根的变化。最终首领是由此诞生的特别危险的个体，因此即使将其击败，其他怪兽的生存与繁衍仍会继续。"
+msgid "흑관이 쓰러진 뒤에도 괴수들은 먹이를 찾고 새끼를 낳는다. 변이종이 세대를 잇는 동안 평범한 동식물도 같은 땅에서 살아남아 먹이사슬을 이루었다.\n\n사람이 떠난 시설은 이미 둥지와 사냥터가 됐다. 길 하나를 되찾아도 주변의 괴수들이 사라지지는 않는다. 인간이 다시 쓰려는 길과 시설은 그들의 영역 안에 놓여 있다."
+msgstr "即便黑冠倒下，怪兽依然觅食、繁衍。在变异种一代代延续的同时，寻常的动植物也在这片土地上生存下来，共同构成了食物链。\n\n人类废弃的设施早已成为巢穴与猎场。夺回一条道路，附近的怪兽并不会就此消失。人类打算重新使用的道路与设施，正位于它们的领地之中。"
 
 #. Key:	38EF0F844447C32433BE11A99ED1CD0E
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(13).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(13).WorldSections.ReaderHeading
 msgctxt ",38EF0F844447C32433BE11A99ED1CD0E"
-msgid "변화한 생태계"
-msgstr "改变的生态系统"
+msgid "괴수들이 남은 땅"
+msgstr "怪兽仍在的土地"
 
 #. Key:	9DE9578F4687B488E9966EB8654B5BF6
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(14).WorldSections.Body
@@ -717,15 +717,15 @@ msgstr "通关后任务的目的"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(14).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(14).WorldSections.ReaderBody
 msgctxt ",C039F64F467C4DC4B0CB0783A782C38A"
-msgid "• 거점이나 수송로에 접근하는 위험 개체를 저지한다.\n• 사람의 생활권과 괴수의 영역이 충돌하는 지역을 조사한다.\n• 새로운 거점 복구에 필요한 자원과 접근로를 확보한다.\n• 특수한 소재로 장비를 제작하고 더 어려운 전투에 도전한다."
-msgstr "• 阻止接近据点或运输路线的危险个体。\n• 调查人类生活圈与怪兽领地发生冲突的地区。\n• 确保重建新据点所需的资源与通道。\n• 用特殊素材制作装备，挑战更艰难的战斗。"
+msgid "거점에 접근하는 괴수, 막힌 수송로, 들어갈 수 없는 시설. 출격 요청에는 필요한 물자와 아직 접근하지 못한 장소가 적혀 있다.\n\n조종사는 현장을 살피고 위험한 개체를 상대한다. 수송대를 보낼 수 있는지, 설비를 회수할 수 있는지는 그 뒤에 확인한다. 사냥에서 얻은 소재는 정비고와 대장간으로 돌아온다."
+msgstr "正在逼近的怪兽、受阻的运输线、无法进入的设施。出击请求里写明了所需物资，以及至今还无法到达的地点。\n\n驾驶员勘察现场，应对危险个体。能否派出运输队、能否回收设备，都要在那之后才能确认。狩猎取得的素材则被送回整备库和锻造坊。"
 
 #. Key:	DA988A73496D1A283D017F9ADFA4B9B0
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(14).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(14).WorldSections.ReaderHeading
 msgctxt ",DA988A73496D1A283D017F9ADFA4B9B0"
-msgid "사냥의 목적"
-msgstr "狩猎的目的"
+msgid "거점의 의뢰"
+msgstr "据点的委托"
 
 #. Key:	E63B0EFC4F13C898B396F5BC4AF06EA0
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(15).WorldSections.Body
@@ -745,15 +745,15 @@ msgstr "强大个体的出现与奖励"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(15).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(15).WorldSections.ReaderBody
 msgctxt ",693C4F63446C4E40349E109053E198C5"
-msgid "오염이 짙은 지역에서 오래 살아남은 개체는 일반 개체보다 단단한 외피나 발달한 기관을 가질 수 있다.\n\n이런 개체는 본편 이전부터 존재했지만 인간이 접근할 수 없었던 지역에 살고 있었다. 최종 위협이 사라지고 조사·수송망이 복구되면서 발견되는 것이다. 일부는 기존 강자의 부재로 새롭게 영역을 넓힌다."
-msgstr "在污染浓重的地区长期存活的个体，可能拥有比普通个体更坚硬的外皮或更发达的器官。\n\n这些个体在正篇之前就已存在，只是生活在人类无法接近的地区。随着最终威胁消失、调查与运输网络恢复，它们才被发现。其中一部分因原有强者的消失而开始扩张领地。"
+msgid "오염이 짙은 곳에서 오래 살아남은 괴수 중에는 유난히 두꺼운 외피나 크게 발달한 기관을 지닌 개체가 있다. 그동안은 가까이 접근할 길이 없어 상태를 자세히 살피지 못했다.\n\n수송로가 열리고 조사 범위가 넓어지면서 이들의 기록도 거점으로 들어오기 시작했다. 이전의 강자가 사라진 영역을 차지하려고 움직이는 개체들도 관측됐다."
+msgstr "在重污染地带长年存活的怪兽中，有的外皮异常厚实，有的器官格外发达。过去苦于无法接近，人们一直没能仔细观察这些个体。\n\n随着运输线开放、调查范围扩大，它们的记录也陆续送到据点。观测还发现，有些个体正前往昔日强者留下的领地，试图占据那里。"
 
 #. Key:	DB3FEF6C4A61D2300421F1BA8FBA9344
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(15).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(15).WorldSections.ReaderHeading
 msgctxt ",DB3FEF6C4A61D2300421F1BA8FBA9344"
-msgid "강한 개체"
-msgstr "强大个体"
+msgid "오래 살아남은 개체"
+msgstr "长年存活的个体"
 
 #. Key:	365110814510E61A865F3B9CA477A6FA
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(16).WorldSections.Body
@@ -801,15 +801,15 @@ msgstr "一句话简介与故事核心"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(2).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(2).WorldSections.ReaderBody
 msgctxt ",C7B497124FABBCDA71CA6CA5FE8EB8F5"
-msgid "괴물화한 동물들이 차지한 지구에서, 생존자는 전기와 기름으로 움직이는 낡은 프로토타입 메카에 탑승한다. 괴수의 몸으로 장비를 만들고 빼앗긴 거점을 되찾으며, 변화한 생태계 속에서 인류가 살아갈 자리를 확보한다."
-msgstr "在被怪物化的动物占据的地球上，幸存者登上一台以电力和燃油驱动的老旧原型机甲。他们用怪兽的身体打造装备、夺回失去的据点，在改变的生态系统中为人类确保生存之地。"
+msgid "연료가 남은 곳에도 기계를 고칠 부품은 부족할 수 있다. 설비를 되찾아도 그것을 다룰 기술자가 없으면 가동하기 어렵다. 작은 거점들은 저마다 가진 것과 모자란 것이 다르다.\n\n수송대는 물자와 함께 다른 거점의 소식을 전한다. 되찾은 길을 따라 상인과 기술자가 오가면서, 멈춰 있던 시설이 다시 돌아가기 시작했다."
+msgstr "有燃料的地方也可能缺少修理机器的零件。即使夺回了设备，没有懂行的技师也很难开工。每个小据点各有所长，也各有所缺。\n\n运输队运来物资，也带来其他据点的消息。商人和技师往来于收复的道路上，一度停摆的设施重新运转起来。"
 
 #. Key:	74C3698F4E5F7917EA83B891ED8651AF
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(2).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(2).WorldSections.ReaderHeading
 msgctxt ",74C3698F4E5F7917EA83B891ED8651AF"
-msgid "생존자의 여정"
-msgstr "幸存者的旅程"
+msgid "서로에게 필요한 것"
+msgstr "各取所需"
 
 #. Key:	37017F7E4E85DE02EFEC0692F7DDB877
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(3).WorldSections.Body
@@ -829,15 +829,15 @@ msgstr "灭亡之前与改变的地球 — 补充方案"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(3).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(3).WorldSections.ReaderBody
 msgctxt ",B63F5DA14FFC3BA3C727AD9AE8443169"
-msgid "인류는 산업용·군사용 메카가 일상적으로 쓰이는 문명을 이루었다. 이후 발견된 이상 에너지는 기존 연료보다 큰 출력을 제공했고, 발전 시설과 신형 메카의 동력, 무장에 빠르게 도입되었다. 전기와 기름으로 움직이던 초기 기체들은 비효율적인 구형 장비로 밀려났다.\n\n이상 징후는 에너지 시설 주변의 동물들에게서 먼저 나타났다. 체격과 골격이 변하고, 조직에 새로운 성질이 생기며, 일부 동물이 에너지가 축적된 장소에 모여들기 시작했다. 산업 시설과 서식지에서 시작된 변화는 토양·물·먹이사슬을 따라 퍼졌다.\n\n괴수의 습격으로 발전소와 생산 시설이 무너지자, 신형 메카를 유지하던 연료·부품 공급망도 끊어졌다. 인간은 도시를 포기하고 작은 거점으로 흩어졌다. 문명이 사라진 자리는 새로운 동물들의 서식지가 되었다.\n\n현재의 괴수는 각자 먹고, 이동하고, 영역을 다투고, 번식하는 생물이다. 변이종 가운데 일부는 세대를 이어 살아가고 있으며, 생존한 평범한 동식물과도 먹이사슬을 이룬다. 인간이 이용하던 길과 시설이 그들의 영역과 겹치기 때문에 충돌이 발생한다."
-msgstr "人类建立了产业用与军用机甲被日常使用的文明。后来发现的异常能量能提供比现有燃料更大的输出，迅速被用于发电设施、新型机甲的动力与武装。以电力和燃油驱动的早期机体被视为低效的旧式装备而遭到淘汰。\n\n异常的征兆最先出现在能量设施周边的动物身上。它们的体格与骨骼发生改变，组织产生新的性质，一部分动物开始聚集到能量累积的地方。始于工业设施与栖息地的变化，沿着土壤、水与食物链扩散开来。\n\n当怪兽的袭击摧毁了发电厂与生产设施，维持新型机甲运作的燃料与零件供应链也随之中断。人类放弃城市，分散到小型据点中。文明消失之处，成了新动物们的栖息地。\n\n如今的怪兽是各自进食、迁移、争夺领地并繁衍的生物。部分变异种已经世代延续，并与幸存下来的普通动植物形成食物链。由于人类曾经使用的道路与设施和它们的领地重叠，冲突便由此产生。"
+msgid "발전소와 신형 메카에 쓰이던 이상 에너지는 한때 구식 연료를 밀어냈다. 에너지 설비가 늘어난 뒤, 그 주변에서 골격과 조직이 달라진 동물들이 발견됐다.\n\n변화는 토양과 물, 먹이사슬을 따라 퍼졌다. 괴수들이 생산시설을 무너뜨리고 보급이 끊기자 신형 기체도 멈췄다. 사람들은 도시를 떠났고, 사용하던 도로와 공장은 괴수의 서식지가 됐다."
+msgstr "发电厂和新型机甲所用的异常能源，一度取代了旧式燃料。随着能源设施增多，人们开始在周边发现骨骼和组织已发生变化的动物。\n\n变化沿着土壤、水源和食物链蔓延。怪兽摧毁了生产设施，补给一断，新型机体也停了下来。人们离开城市，昔日的道路和工厂成了怪兽的栖息地。"
 
 #. Key:	65537C67463A56FD79C4809F4471EE51
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(3).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(3).WorldSections.ReaderHeading
 msgctxt ",65537C67463A56FD79C4809F4471EE51"
-msgid "변화한 지구"
-msgstr "改变的地球"
+msgid "이상 에너지의 흔적"
+msgstr "异常能源的痕迹"
 
 #. Key:	E5DFF0B144DD8DB4978644996F5D8102
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(4).WorldSections.Heading
@@ -864,8 +864,8 @@ msgstr "开端：最后的整备库"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(5).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(5).WorldSections.ReaderBody
 msgctxt ",DB629021429955FA39E180BA4CB22DC5"
-msgid "작은 피난 거점이 괴수의 접근으로 고립된다. 수송로가 끊기고 방어 설비의 연료와 부품도 바닥나기 시작한다. 주민들은 보관되어 있던 프로토타입을 복구하고, 플레이어가 탑승해 첫 방어전에 나선다.\n\n방어에 성공하면 피난민과 상인들이 거점에 머물 수 있게 된다. 기본 상점과 정비 기능이 열리고, 사람들은 근처의 버려진 시설을 되찾을 계획을 세운다. 이후 본격적인 첫 탈환 대상으로 잔열이 차지한 연료 시설을 선택한다."
-msgstr "一个小型避难据点因怪兽逼近而陷入孤立。运输路线被切断，防御设施的燃料与零件也开始见底。居民们修复了保存已久的原型机，由玩家登机迎接首次防卫战。\n\n防守成功后，难民与商人便可留在据点。基础商店与整备功能开放，人们开始计划夺回附近被遗弃的设施。随后选择被残热占据的燃料设施作为第一个正式的夺回目标。"
+msgid "수송대의 왕래가 끊긴 뒤, 거점에는 방어 설비를 유지할 연료와 부품이 얼마 남지 않았다. 주민들은 정비고에 보관되어 있던 구형 기체를 꺼냈다. 정비사는 남은 설계도에 맞춰 회수한 부품을 하나씩 손봤다.\n\n첫 방어전을 넘긴 거점에는 피난민과 상인이 머물렀다. 정비고도 복구를 이어 갔지만, 다음 출격에 쓸 연료부터 구해야 했다. 가까운 저장시설에는 잔열이 둥지를 틀고 있었다."
+msgstr "运输队断了往来，据点用来维持防御设施的燃料和零件所剩无几。居民把存放在整备库里的旧机体推了出来。整备师照着留下的设计图，将回收的零件逐一修整。\n\n据点挺过了第一场防卫战，难民和商人留了下来。整备库仍在修复，但下一次出击首先要有燃料。最近的储存设施里，残热已经筑了巢。"
 
 #. Key:	5DD149D545DBDB50ACB5E3959D99AD1B
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(5).WorldSections.ReaderHeading
@@ -892,15 +892,15 @@ msgstr "前期：被残热占据的燃料设施"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(6).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(6).WorldSections.ReaderBody
 msgctxt ",268C92894E11D5E7301FB29F0DB7C4EB"
-msgid "거점 인근의 복합 연료 시설에는 구형 연료 저장 구역과 이후 증설된 이상 에너지 설비가 함께 남아 있다. 도마뱀에서 변한 잔열은 누출된 이상 에너지를 먹으며 그곳에 둥지를 틀었다.\n\n잔열을 쓰러뜨리면 수송대가 시설에 진입한다. 일반 연료 저장 구역에서 회수 가능한 기름을 확보하고, 공작 장비와 산업용 소재를 거점으로 옮긴다. 장기적인 연료 수급을 위해서는 이후 저장·정제 시설과 수송로를 복구해야 한다.\n\n대장간을 재가동한 뒤 대장장이는 잔열의 뼈 갑판을 가공해 첫 괴수 소재 파츠를 만든다. 플레이어는 처음으로 자신의 사냥이 기체의 변화와 주민들의 생존에 동시에 기여한다는 것을 경험한다."
-msgstr "据点附近的复合燃料设施中，旧式燃料储存区与后来扩建的异常能量设备并存。由蜥蜴变异而成的残热以泄漏的异常能量为食，在那里筑了巢。\n\n击倒残热后，运输队进入设施。他们从常规燃料储存区获取可回收的燃油，并将工作设备与工业素材运回据点。若要长期保障燃料供应，之后还需修复储存、精炼设施与运输路线。\n\n锻造厂重新运转后，铁匠将残热的骨甲板加工成第一件怪兽素材部件。玩家第一次体会到，自己的狩猎同时推动了机体的变化与居民的生存。"
+msgid "잔열을 쓰러뜨린 뒤 수송대가 연료 시설에 들어갔다. 구형 기름 저장 구역과 나중에 증설한 이상 에너지 설비가 함께 남아 있는 곳이었다. 수송대는 기름과 공작 장비, 산업용 소재를 거점으로 옮겼다.\n\n회수한 장비로 대장간이 다시 돌아갔다. 잔열의 뼈 갑판도 그곳에서 기체에 덧댈 장갑으로 가공됐다. 시설을 계속 쓰려면 남은 저장·정제 설비와 수송로를 복구해야 했다."
+msgstr "残热倒下后，运输队进入了燃料设施。旧储油区旁，还留有后来增建的异常能源设备。运输队把燃油、机床和工业素材运回了据点。\n\n回收的设备让锻造坊重新开工。残热的骨板也在那里被制成机体的附加装甲。要让设施持续运转，还需修复其余储存、精炼设备和运输线路。"
 
 #. Key:	F24938AE40761732474110B8734283EC
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(6).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(6).WorldSections.ReaderHeading
 msgctxt ",F24938AE40761732474110B8734283EC"
-msgid "잔열의 연료 시설"
-msgstr "残热的燃料设施"
+msgid "연료 시설에서 돌아온 짐"
+msgstr "来自燃料设施的货物"
 
 #. Key:	AC0AE4724807FE2F74D20486C8161FF2
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(7).WorldSections.Body
@@ -920,15 +920,15 @@ msgstr "中期：连接孤立的据点"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(7).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(7).WorldSections.ReaderBody
 msgctxt ",A9ADC4924057DBCFEB4156B34A78A47F"
-msgid "플레이어는 각 지역을 점유한 괴수를 상대하고, 거점과 보급로를 연결한다. 탈환한 곳에는 기술자와 주민이 들어오고, 방어에 성공한 곳에는 상인과 수송대가 돌아온다. 상점·대장간의 확장은 구조한 사람들의 기술과 확보한 설비에 따라 진행된다.\n\n지역마다 괴수의 생태와 거점의 필요가 맞물린다. 식수 시설의 괴수는 물길을 막고, 산악 수송로의 괴수는 이동을 가로막고, 산업 지대의 괴수는 제작에 필요한 장비를 차지하고 있다.\n\n회수한 시설 기록과 소재의 조사 결과를 통해, 동물의 변이가 일시적인 증상에 그치지 않고 세대를 이어 정착했다는 사실이 드러난다. 동시에 서로 떨어진 지역에서 대형 괴수들이 이동하기 시작하고, 연쇄적인 거점 습격이 발생한다."
-msgstr "玩家对抗占据各个地区的怪兽，连接据点与补给路线。夺回的地方会有技术人员与居民入驻，防守成功的地方会有商人与运输队归来。商店与锻造厂的扩建取决于救出之人的技术与确保的设备。\n\n每个地区的怪兽生态都与据点的需求相互交织。供水设施的怪兽堵住水道，山地运输路线的怪兽阻碍通行，工业地带的怪兽则占据着制作所需的设备。\n\n通过回收的设施记录与素材调查结果，人们发现动物的变异并非一时的症状，而是已经世代扎根。与此同时，在彼此相隔的地区，大型怪兽开始迁移，对据点的连锁袭击随之发生。"
+msgid "식수 시설로 가는 길이 열리자 주민들이 돌아왔고, 공장으로 통하는 수송로에는 기술자와 장비가 들어갔다. 한동안 멈췄던 물자 운반도 재개됐다.\n\n그 무렵 서로 떨어진 거점에서 습격 소식이 전해졌다. 대형 괴수들이 서식지를 벗어나 이동하고 있었다. 수송대가 다시 다니기 시작한 길에도 그 흔적이 남았다."
+msgstr "通往饮水设施的道路一开，居民便陆续返回。技师和设备也沿运输线进入工厂。中断许久的物资运输终于恢复了。\n\n就在这时，相隔甚远的据点相继传来遇袭的消息。大型怪兽正在离开栖息地迁移。刚刚恢复通行的运输线上也留下了它们的足迹。"
 
 #. Key:	81B0E8BE4F70A10FEE2913AB22E96219
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(7).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(7).WorldSections.ReaderHeading
 msgctxt ",81B0E8BE4F70A10FEE2913AB22E96219"
-msgid "고립된 거점들"
-msgstr "孤立的据点"
+msgid "보급로에서 온 소식"
+msgstr "补给线上的消息"
 
 #. Key:	A46A2C704FA056526D07C38776D670FD
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(8).WorldSections.Body
@@ -948,22 +948,22 @@ msgstr "中期主要夺还战：回声中的残响"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(8).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(8).WorldSections.ReaderBody
 msgctxt ",E1C210374981220C524505B8CF9A3810"
-msgid "고립된 거점과 연락하기 위해, 플레이어 일행은 산악 중계소와 그 아래의 수송 터널을 복구하려 한다. 그러나 복구 작업이 시작될 때마다 거대한 울음이 터널을 타고 들려오고, 날개 달린 괴수 잔향이 발전기와 수송 차량 주변에 나타난다.\n\n토벌 후 중계소와 수송 터널을 되찾으면 다른 생존 거점의 구조 요청과 거래 제안이 들어온다. 상점에는 다른 지역의 물자가 추가되고, 대장간에서는 잔향의 날개막·흉부 골격을 가공한 진동 완충 파츠를 제작할 수 있게 된다.\n\n복구한 통신망에는 멀리 떨어진 여러 거점에서 비슷한 괴수 이동이 관측된다는 보고가 모인다. 이를 통해 각 지역의 이상 현상이 하나의 초대형 개체 이동과 연결되어 있음을 추적한다. 잔향 토벌은 고립된 거점의 생존에서 더 큰 재앙의 조사로 이야기를 넓히는 계기가 된다."
-msgstr "为了与孤立的据点取得联系，玩家一行人试图修复山地中继站及其下方的运输隧道。然而每当修复工作开始，巨大的嚎叫便会沿着隧道传来，长着翅膀的怪兽残响出现在发电机与运输车辆周围。\n\n讨伐后夺回中继站与运输隧道，其他幸存据点便会发来救援请求与交易提议。商店会增加其他地区的物资，锻造厂也能用残响的翼膜与胸部骨骼加工制作减震部件。\n\n修复后的通信网络汇集了来自多个遥远据点的报告，称观测到类似的怪兽迁移。由此追查到各地的异常现象与一个超大型个体的移动有关。讨伐残响成为将故事从孤立据点的生存扩展到调查更大灾难的契机。"
+msgid "복구반이 물가의 중계시설에서 발전기를 돌릴 때마다 수면 너머에서 긴 울음이 들려왔다. 잔향은 장비와 수송 차량 주변에 모습을 드러냈고, 사람들은 작업을 멈추고 물러나야 했다.\n\n토벌 뒤에는 중계시설에서 다른 거점의 연락을 받을 수 있었다. 구조 요청과 거래 제안 사이로, 먼 지역에서 목격된 괴수들의 이동 소식도 들어오기 시작했다."
+msgstr "每当修复队在水边的中继站启动发电机，水面彼端便传来一声长鸣。残响出现在设备和运输车辆周围，人们只得停工撤退。\n\n讨伐结束后，中继站终于能收到其他据点的联络。求救信号和交易提议之间，也开始夹杂远方目击怪兽迁移的报告。"
 
 #. Key:	1278F4594E926EC2F28786BA717FEBE7
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(8).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(8).WorldSections.ReaderHeading
 msgctxt ",1278F4594E926EC2F28786BA717FEBE7"
-msgid "메아리 속의 잔향"
-msgstr "回声中的残响"
+msgid "수면 너머의 울음"
+msgstr "水面彼端的鸣叫"
 
 #. Key:	0C511E6749B3A5F040216D94FD4C99BF
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.Body
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.Body
 msgctxt ",0C511E6749B3A5F040216D94FD4C99BF"
-msgid "조사 결과, 이상 에너지가 많이 축적된 지역들을 따라 이동하는 초대형 변이 개체가 확인된다. 이 개체 역시 동물의 변이에서 시작했지만, 오랜 축적 끝에 다른 괴수와 비교할 수 없는 규모로 성장했다.\n\n최종 보스는 모든 괴수에게 명령을 내리는 존재가 아니다. 이동과 에너지 흡수로 주변의 먹이와 서식 환경을 무너뜨려 다른 괴수들의 이동을 유발한다. 그 결과 인간의 거점에도 연쇄적인 피해가 발생한다.\n\n이 개체가 대규모 에너지 시설이 연결된 중심 구역에 도달하면, 축적된 에너지의 폭주와 시설의 연쇄 붕괴로 남은 거주권과 생태계가 광범위하게 파괴될 위험이 있다. 위협을 일으키는 기관, 규모와 구체적인 원리는 최종 보스 디자인과 함께 검토한다.\n\n플레이어는 탈환한 연구 시설의 자료로 약점과 이동 경로를 파악한다. 복구한 수송로로 연료와 부품을 운반하고, 여러 거점의 대장장이·정비사들이 모여 최종 출격을 준비한다. 본편 동안 복구한 거점망이 마지막 전투를 가능하게 한다."
-msgstr "调查结果确认，存在一个沿着异常能量大量累积的地区移动的超大型变异个体。这个个体同样始于动物的变异，但经过长期的累积，成长到了其他怪兽无法比拟的规模。\n\n最终首领并不是能命令所有怪兽的存在。它通过移动与吸收能量，摧毁周围的食物与栖息环境，从而引发其他怪兽的迁移。结果，人类的据点也遭受连锁损害。\n\n如果这个个体到达连接着大规模能量设施的中心区域，累积能量的失控与设施的连锁崩溃，将有大范围摧毁残存居住圈与生态系统的危险。引发威胁的器官、规模与具体原理，将与最终首领的设计一同研究。\n\n玩家通过夺回的研究设施的资料掌握其弱点与移动路线。用修复的运输路线运送燃料与零件，多个据点的铁匠与整备师齐聚，准备最终出击。正篇中修复的据点网络，让最后的战斗成为可能。"
+msgid "조사 결과, 이상 에너지가 많이 축적된 지역들을 따라 이동하는 초대형 변이 개체가 확인된다. 이 개체 역시 동물의 변이에서 시작했지만, 오랜 축적 끝에 다른 괴수와 비교할 수 없는 규모로 성장했다.\n\n최종 보스는 모든 괴수에게 명령을 내리는 존재가 아니다. 이동과 에너지 흡수로 주변의 먹이와 서식 환경을 무너뜨려 다른 괴수들의 이동을 유발한다. 그 결과 인간의 거점에도 연쇄적인 피해가 발생한다.\n\n이 개체가 대규모 에너지 시설이 연결된 남부 옛 성터에 도달하면, 축적된 에너지의 폭주와 시설의 연쇄 붕괴로 남은 거주권과 생태계가 광범위하게 파괴될 위험이 있다. 위협을 일으키는 기관, 규모와 구체적인 원리는 최종 보스 디자인과 함께 검토한다.\n\n플레이어는 탈환한 연구 시설의 자료로 약점과 이동 경로를 파악한다. 복구한 수송로로 연료와 부품을 운반하고, 여러 거점의 대장장이·정비사들이 모여 최종 출격을 준비한다. 본편 동안 복구한 거점망이 마지막 전투를 가능하게 한다."
+msgstr "调查结果确认，存在一个沿着异常能量大量累积的地区移动的超大型变异个体。这个个体同样始于动物的变异，但经过长期的累积，成长到了其他怪兽无法比拟的规模。\n\n最终首领并不是能命令所有怪兽的存在。它通过移动与吸收能量，摧毁周围的食物与栖息环境，从而引发其他怪兽的迁移。结果，人类的据点也遭受连锁损害。\n\n如果这个个体到达连接着大规模能量设施的南部古城遗址，累积能量的失控与设施的连锁崩溃，将有大范围摧毁残存居住圈与生态系统的危险。引发威胁的器官、规模与具体原理，将与最终首领的设计一同研究。\n\n玩家通过夺回的研究设施的资料掌握其弱点与移动路线。用修复的运输路线运送燃料与零件，多个据点的铁匠与整备师齐聚，准备最终出击。正篇中修复的据点网络，让最后的战斗成为可能。"
 
 #. Key:	32960F624D642A7527E7DD887D0F178D
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.Heading
@@ -976,15 +976,15 @@ msgstr "后期：瓦解生态系统的巨大个体"
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.ReaderBody
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.ReaderBody
 msgctxt ",E37E41654979FFFF6F7BD0BF713F6ED2"
-msgid "조사 결과, 이상 에너지가 많이 축적된 지역들을 따라 이동하는 초대형 변이 개체가 확인된다. 이 개체 역시 동물의 변이에서 시작했지만, 오랜 축적 끝에 다른 괴수와 비교할 수 없는 규모로 성장했다.\n\n최종 보스는 모든 괴수에게 명령을 내리는 존재가 아니다. 이동과 에너지 흡수로 주변의 먹이와 서식 환경을 무너뜨려 다른 괴수들의 이동을 유발한다. 그 결과 인간의 거점에도 연쇄적인 피해가 발생한다.\n\n이 개체가 대규모 에너지 시설이 연결된 중심 구역에 도달하면, 축적된 에너지의 폭주와 시설의 연쇄 붕괴로 남은 거주권과 생태계가 광범위하게 파괴될 위험이 있다.\n\n플레이어는 탈환한 연구 시설의 자료로 약점과 이동 경로를 파악한다. 복구한 수송로로 연료와 부품을 운반하고, 여러 거점의 대장장이·정비사들이 모여 최종 출격을 준비한다. 본편 동안 복구한 거점망이 마지막 전투를 가능하게 한다."
-msgstr "调查结果确认，存在一个沿着异常能量大量累积的地区移动的超大型变异个体。这个个体同样始于动物的变异，但经过长期的累积，成长到了其他怪兽无法比拟的规模。\n\n最终首领并不是能命令所有怪兽的存在。它通过移动与吸收能量，摧毁周围的食物与栖息环境，从而引发其他怪兽的迁移。结果，人类的据点也遭受连锁损害。\n\n如果这个个体到达连接着大规模能量设施的中心区域，累积能量的失控与设施的连锁崩溃，将有大范围摧毁残存居住圈与生态系统的危险。\n\n玩家通过夺回的研究设施的资料掌握其弱点与移动路线。用修复的运输路线运送燃料与零件，多个据点的铁匠与整备师齐聚，准备最终出击。正篇中修复的据点网络，让最后的战斗成为可能。"
+msgid "서로 떨어진 거점에서 비슷한 보고가 올라왔다. 둥지는 비어 있었고, 괴수들은 같은 방향으로 달아나고 있었다. 목격 지점을 따라가자 오래된 에너지 집적지들이 드러났다. 흑관이 지나간 자리였다.\n\n회수한 자료와 관측을 대조하자 다음 목적지가 남부 옛 성터로 좁혀졌다. 그곳의 잔존 에너지까지 흡수하면 대규모 방출과 연쇄 붕괴가 일어날 수 있다. 각 거점은 마지막 출격에 쓸 연료와 부품을 보내기 시작했다."
+msgstr "相距遥远的据点传来了相似的报告：巢穴空无一物，怪兽正朝着同一个方向逃去。沿目击地点追踪，发现了一处处古老的能源聚集地。黑冠曾从那里经过。\n\n对照回收的资料与观测记录，众人将下一个目的地锁定在南部古城遗址。一旦连那里的残余能源也被吸收，恐会引发大规模能量释放和连锁崩塌。各据点开始为最后一次出击送来燃料和零件。"
 
 #. Key:	C39D34DD4588BF87CD21EC9EA40B3D11
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.ReaderHeading
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.ReaderHeading
 msgctxt ",C39D34DD4588BF87CD21EC9EA40B3D11"
-msgid "거대한 위협"
-msgstr "巨大的威胁"
+msgid "흑관의 자취"
+msgstr "黑冠的行迹"
 
 #. Key:	318709B44CFF05C9183187BDD8406CEC
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldTitle
@@ -2201,8 +2201,8 @@ msgstr "测试用躯干"
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_AttackEfficiency.DA_Socket_AttackEfficiency.Description
 #: /Game/Knight/Items/Sockets/DA_Socket_AttackEfficiency.DA_Socket_AttackEfficiency.Description
 msgctxt ",6BB83CEC48B97EAE36677FBABA473783"
-msgid "공격 스태미너 소모량이 10% 감소합니다."
-msgstr "攻击耐力消耗降低 10%。"
+msgid "공격 시 부스트 게이지 소모량이 20% 감소합니다."
+msgstr "攻击时推进量表的消耗量降低20%。"
 
 #. Key:	D5D4420140C1BDF23AE214A369282E4E
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_AttackEfficiency.DA_Socket_AttackEfficiency.DisplayName
@@ -2215,8 +2215,8 @@ msgstr "攻击效率模块"
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_ChargeAssist.DA_Socket_ChargeAssist.Description
 #: /Game/Knight/Items/Sockets/DA_Socket_ChargeAssist.DA_Socket_ChargeAssist.Description
 msgctxt ",9749AE3041272215B6B352BD90F7212A"
-msgid "퍼펙트 가드로 수리키트를 채우는 데 필요한 횟수가 1번 줄어듭니다."
-msgstr "用完美格挡填充修理包所需的次数减少 1 次。"
+msgid "수리 키트 충전에 필요한 패링 횟수가 1회 줄어듭니다."
+msgstr "为修理包充能所需的招架次数减少1次。"
 
 #. Key:	CDEB01F94A6EC490F630449F5D159518
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_ChargeAssist.DA_Socket_ChargeAssist.DisplayName
@@ -2229,8 +2229,8 @@ msgstr "充能辅助模块"
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_CoolantCycle.DA_Socket_CoolantCycle.Description
 #: /Game/Knight/Items/Sockets/DA_Socket_CoolantCycle.DA_Socket_CoolantCycle.Description
 msgctxt ",9980D3614C39D3FBFB62C6BEB74CAEAD"
-msgid "스태미너 회복량이 10% 증가합니다."
-msgstr "耐力回复量增加 10%。"
+msgid "부스트 게이지 회복량이 20% 증가합니다."
+msgstr "推进量表回复量提高20%。"
 
 #. Key:	0418B7CC4C66EEDE5364419C915B081F
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_CoolantCycle.DA_Socket_CoolantCycle.DisplayName
@@ -2271,7 +2271,7 @@ msgstr "负重强化模块"
 #. SourceLocation:	/Game/Knight/Items/Sockets/DA_Socket_RepairExpansion.DA_Socket_RepairExpansion.Description
 #: /Game/Knight/Items/Sockets/DA_Socket_RepairExpansion.DA_Socket_RepairExpansion.Description
 msgctxt ",2631C69F4803D25BC3FFA499AD611AAA"
-msgid "수리키트 최대 보유량이 1 증가합니다."
+msgid "수리 키트 최대 보유량이 1 증가합니다."
 msgstr "修理包最大持有量增加 1。"
 
 #. Key:	022247A44DB75D67310A20AE32A13219
@@ -2327,8 +2327,8 @@ msgstr "放弃突袭"
 #. SourceLocation:	/Game/Knight/UI/HUD/WBP_HUDHint.WBP_HUDHint_C:WidgetTree.Txt_HintBody.Text
 #: /Game/Knight/UI/HUD/WBP_HUDHint.WBP_HUDHint_C:WidgetTree.Txt_HintBody.Text
 msgctxt "knightUI,HintPlaceholder"
-msgid "공격 직전에 가드하면 퍼펙트 가드"
-msgstr "在攻击命中前一刻格挡即可完美格挡"
+msgid "공격이 닿기 직전에 가드하면 패링"
+msgstr "在命中前一刻格挡可发动招架"
 
 #. Key:	ObjectivePlaceholder
 #. SourceLocation:	/Game/Knight/UI/HUD/WBP_HUDRaidTimer.WBP_HUDRaidTimer_C:WidgetTree.Txt_Objective.Text
@@ -3332,11 +3332,11 @@ msgid "미해금 기록"
 msgstr "未解锁记录"
 
 #. Key:	IllustrationUnavailable
-#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(525)
-#: Source/knight/Codex/KnightCodexWidget.cpp(525)
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(642)
+#: Source/knight/Codex/KnightCodexWidget.cpp(642)
 msgctxt "KnightCodex,IllustrationUnavailable"
 msgid "등록된 이미지가 없습니다."
-msgstr "暂无登记图像。"
+msgstr "暂无图像。"
 
 #. Key:	HardDifficulty
 #. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(562)
@@ -3346,8 +3346,8 @@ msgid "어려움"
 msgstr "困难"
 
 #. Key:	NormalDifficulty
-#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(562)
-#: Source/knight/Codex/KnightCodexWidget.cpp(562)
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(186)
+#: Source/knight/Codex/KnightCodexWidget.cpp(186)
 msgctxt "KnightCodex,NormalDifficulty"
 msgid "보통"
 msgstr "普通"
@@ -4438,18 +4438,18 @@ msgid "다리 내구도"
 msgstr "腿部耐久度"
 
 #. Key:	StatBoostRecovery
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(107)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(107)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(109)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(109)
 msgctxt "KnightMaintenance,StatBoostRecovery"
-msgid "부스트 회복"
-msgstr "推进回复"
+msgid "부스트 게이지 회복"
+msgstr "推进量表回复"
 
 #. Key:	StatBoostDelay
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(108)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(108)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(110)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(110)
 msgctxt "KnightMaintenance,StatBoostDelay"
-msgid "부스트 회복 지연"
-msgstr "推进回复延迟"
+msgid "부스트 게이지 회복 지연"
+msgstr "推进量表回复延迟"
 
 #. Key:	StatWeight
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(109)
@@ -4522,11 +4522,11 @@ msgid "설명 미설정"
 msgstr "未设置说明"
 
 #. Key:	StatPerfectGuard
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(114)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(114)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(116)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(116)
 msgctxt "KnightMaintenance,StatPerfectGuard"
-msgid "완벽 방어 시간"
-msgstr "完美格挡判定时间"
+msgid "패링 판정 시간"
+msgstr "招架判定时间"
 
 #. Key:	StatRepairEfficiency
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(115)
@@ -5019,11 +5019,11 @@ msgid "저장된 아이템 ID: {0}"
 msgstr "已保存的物品 ID：{0}"
 
 #. Key:	SocketGuardDescription
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2128)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2128)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2313)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2313)
 msgctxt "KnightMaintenance,SocketGuardDescription"
-msgid "키트 충전에 필요한 퍼펙트 가드 횟수를 줄입니다. 최소 횟수는 1회입니다."
-msgstr "减少充能修理包所需的完美格挡次数。最少为 1 次。"
+msgid "키트 충전에 필요한 패링 횟수를 줄입니다. 최소 횟수는 1회입니다."
+msgstr "减少修理包充能所需的招架次数，最少为1次。"
 
 #. Key:	EquipmentLegs
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(213)
@@ -5033,25 +5033,25 @@ msgid "다리"
 msgstr "腿部"
 
 #. Key:	SocketActiveKit
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2142)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2142)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2327)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2327)
 msgctxt "KnightMaintenance,SocketActiveKit"
-msgid "수리키트 최대 +{0}"
+msgid "수리 키트 최대 +{0}"
 msgstr "修理包上限 +{0}"
 
 #. Key:	SocketActiveAttack
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2144)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2144)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2329)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2329)
 msgctxt "KnightMaintenance,SocketActiveAttack"
-msgid "공격 스태미너 비용 -{0}"
-msgstr "攻击耐力消耗 -{0}"
+msgid "공격 시 부스트 게이지 소모량 -{0}"
+msgstr "攻击时推进量表消耗 −{0}"
 
 #. Key:	SocketActiveChargeExact
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2151)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2151)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2336)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2336)
 msgctxt "KnightMaintenance,SocketActiveChargeExact"
-msgid "키트 충전 퍼펙트 가드 {0}회 → {1}회"
-msgstr "修理包充能所需完美格挡 {0} 次 → {1} 次"
+msgid "키트 충전 패링 {0}회 → {1}회"
+msgstr "修理包充能所需招架次数：{0} → {1}"
 
 #. Key:	SocketActiveChargeContext
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(2153)
@@ -5950,25 +5950,25 @@ msgid "판매가 메모리에 반영됐지만 저장에 실패했습니다. 저�
 msgstr "出售已在内存中生效，但保存失败。需要重新保存。"
 
 #. Key:	SocketEffectKit
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(341)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(341)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(389)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(389)
 msgctxt "KnightMaintenance,SocketEffectKit"
-msgid "수리키트 최대량"
+msgid "수리 키트 최대량"
 msgstr "修理包上限"
 
 #. Key:	SocketEffectAttack
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(342)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(342)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(390)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(390)
 msgctxt "KnightMaintenance,SocketEffectAttack"
-msgid "공격 스태미너 소모량"
-msgstr "攻击耐力消耗量"
+msgid "공격 시 부스트 게이지 소모량"
+msgstr "攻击时推进量表消耗"
 
 #. Key:	SocketEffectCharge
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(343)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(343)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(391)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(391)
 msgctxt "KnightMaintenance,SocketEffectCharge"
-msgid "키트 충전에 필요한 퍼펙트 가드"
-msgstr "修理包充能所需完美格挡"
+msgid "키트 충전에 필요한 패링"
+msgstr "修理包充能所需招架次数"
 
 #. Key:	SocketEffectLoad
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(344)
@@ -5978,11 +5978,11 @@ msgid "장비 중량 한계"
 msgstr "装备重量上限"
 
 #. Key:	SocketEffectRecovery
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(345)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(345)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(393)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(393)
 msgctxt "KnightMaintenance,SocketEffectRecovery"
-msgid "스태미너 회복량"
-msgstr "耐力回复量"
+msgid "부스트 게이지 회복량"
+msgstr "推进量表回复量"
 
 #. Key:	SocketEffectFullHealth
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(346)
@@ -5999,11 +5999,11 @@ msgid "효과 확인 불가"
 msgstr "无法确认效果"
 
 #. Key:	SocketGuardOneLess
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(355)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(355)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(404)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(404)
 msgctxt "KnightMaintenance,SocketGuardOneLess"
-msgid "키트 충전에 필요한 퍼펙트 가드 -1회"
-msgstr "修理包充能所需完美格挡 -1 次"
+msgid "키트 충전에 필요한 패링 -1회"
+msgstr "修理包充能所需招架次数 −1"
 
 #. Key:	SocketInvalidEffectValue
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(357)
@@ -6104,11 +6104,11 @@ msgid "최대 체력"
 msgstr "最大体力"
 
 #. Key:	StatMaxBoost
-#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(79)
-#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(79)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(81)
+#: Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(81)
 msgctxt "KnightMaintenance,StatMaxBoost"
-msgid "최대 부스트"
-msgstr "最大推进"
+msgid "최대 부스트 게이지"
+msgstr "推进量表上限"
 
 #. Key:	StatAttack
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceWidget.cpp(80)
@@ -7224,11 +7224,11 @@ msgid "키 설정"
 msgstr "按键设置"
 
 #. Key:	KeyDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(394)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(394)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(478)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(478)
 msgctxt "KnightSettingsScreen,KeyDesc"
-msgid "Enter 또는 클릭 후 새 키를 누르세요. Esc를 누르면 취소합니다."
-msgstr "按下 Enter 或点击后，按下新的按键。按 Esc 取消。"
+msgid "키 칸을 선택한 뒤 새 키를 누르세요. Esc로 취소하고, 보조 키는 Delete 또는 우클릭으로 지웁니다."
+msgstr "选中按键栏后按下新键。按 Esc 取消，按 Delete 或点击鼠标右键清除备用键。"
 
 #. Key:	NoMappings
 #. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(399)
@@ -7518,11 +7518,11 @@ msgid "끄기"
 msgstr "关闭"
 
 #. Key:	DefaultsStaged
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(843)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(843)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1065)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(1065)
 msgctxt "KnightSettingsScreen,DefaultsStaged"
-msgid "기본값을 불러왔습니다. 적용을 누르면 저장됩니다."
-msgstr "已加载默认值。按“应用”后保存。"
+msgid "현재 탭의 기본값을 불러왔습니다. 적용을 누르면 저장됩니다."
+msgstr "已恢复当前标签页的默认设置。选择“应用”以保存。"
 
 #. Key:	QualityLow
 #. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(85)
@@ -7658,11 +7658,11 @@ msgid "! WARNING"
 msgstr "! 警告"
 
 #. Key:	NoParry
-#. SourceLocation:	Source/knightUI/HUD/knightHUDAttackWarning.cpp(35)
-#: Source/knightUI/HUD/knightHUDAttackWarning.cpp(35)
+#. SourceLocation:	Source/knightUI/HUD/knightHUDAttackWarning.cpp(38)
+#: Source/knightUI/HUD/knightHUDAttackWarning.cpp(38)
 msgctxt "knightHUDAttackWarning,NoParry"
-msgid "NO PARRY"
-msgstr "不可格挡反击"
+msgid "패링 불가"
+msgstr "不可招架"
 
 #. Key:	Scanning
 #. SourceLocation:	Source/knightUI/HUD/knightHUDFinishBanner.cpp(193)
@@ -8321,3 +8321,605 @@ msgstr "视野受阻，仍可侦测到目标踪迹。"
 msgctxt ",3A17D40C85DC5FD9B5C4C9669FAC7116"
 msgid "가슴의 공명기관이 노출되었습니다."
 msgstr "胸部共鸣器官已暴露。"
+
+#. Key:	44E16977BEC256819F4E5C2F676E0E49
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(0).Bosses.CombatTips
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(0).Bosses.CombatTips
+msgctxt ",44E16977BEC256819F4E5C2F676E0E49"
+msgid "노릴 곳\n머리는 몸통보다 공격이 잘 통한다. 파괴한 뒤에는 더 큰 상처를 입힐 수 있다. 앞다리를 노리면 자세를 무너뜨리기 쉽고, 부수면 잔열이 크게 균형을 잃는다. 단단한 뒷다리보다 머리와 앞다리에 공격을 모으는 편이 좋다.\n\n부위 파괴\n머리를 부수면 화염 브레스를 막을 수 있다. 한쪽 앞다리를 부수면 그쪽의 휘두르기와 앞발 연속 공격이 제한된다. 양쪽을 모두 부수면 두 앞발로 내리찍는 공격도 멎는다. 꼬리는 잘라 낼 수 있다.\n\n어려움에서의 마지막 저항\n몸에서 불길이 번지면 파동의 빈틈을 지나 드러난 노심을 노린다. 파동은 패링할 수 없으니 빈틈으로 빠지거나 굴러 피한다. 달려들어 베기, 연속 베기의 마지막 일격, 끝까지 모은 강공격이나 무기 기술로 폭주를 끊을 수 있다. 다른 공격도 노심에 거듭 맞히면 통한다. 폭주가 잦아들면 표시된 자리에서 처형으로 끝낸다."
+msgstr "攻击目标\n头部比躯干更容易受伤，破坏后还能造成更大伤害。攻击前肢容易使其失衡，破坏前肢会让残热大幅踉跄。后腿十分坚硬，宜集中攻击头部和前肢。\n\n部位破坏\n破坏头部可以封住火焰吐息。破坏一侧前肢会限制该侧的挥击与前掌连击。两侧全被破坏后，它也无法再用双掌砸地。尾巴可以斩断。\n\n困难难度下的最后抵抗\n火焰从身上蔓延开来时，穿过波动的空隙，瞄准露出的炉芯。波动无法招架，须从间隙穿过或翻滚躲避。突进斩、连斩的最后一击、完全蓄力的重攻击或武器技能都能打断暴走。其他攻击反复命中炉芯也有效。暴走平息后，在标记位置处决残热。"
+
+#. Key:	8D494DF503B9549E868C692EC91F45AC
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(1).Bosses.CombatTips
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(1).Bosses.CombatTips
+msgctxt ",8D494DF503B9549E868C692EC91F45AC"
+msgid "노릴 곳\n활공이나 회오리 공격 뒤 착지해 몸을 일으킬 때 가슴의 공명기관이 드러난다. 쓰러졌다가 일어날 때도 같은 틈이 생긴다. 이 짧은 순간에 가슴을 노리면 큰 피해를 줄 수 있다.\n\n부위 파괴와 반격\n공명기관을 부수면 공중에서 사용하는 음파탄과 음파 브레스가 막힌다. 기관이 부서지면 가슴의 약점도 사라진다. 지상의 음파 충격파는 계속 사용하므로 주의해야 한다. 날아오는 음파탄은 패링으로 되돌려 자세를 무너뜨릴 수 있다. 꼬리는 잘라 낼 수 있다.\n\n어려움에서의 마지막 저항\n공명이 전장을 채우기 시작하면 바깥으로 퍼지는 파동과 벽에서 되돌아오는 파동을 함께 살핀다. 닿는 순간에 맞춰 패링하거나 굴러 피하고, 마지막 포효까지 버텨야 한다. 힘을 다해 내려앉으면 다가가 처형으로 마무리한다."
+msgstr "攻击目标\n滑翔或旋风攻击后，残响着地抬身，胸部共鸣器官随之显露。它倒地后起身时也会露出同样的破绽。抓住这短暂的时机攻击胸部，可造成大量伤害。\n\n部位破坏与反击\n破坏共鸣器官可封住空中的声波弹和声波吐息，胸部弱点也随之消失。它仍会在地面释放声波冲击，要留心躲避。飞来的声波弹可以招架弹回，使其失衡。尾巴可以斩断。\n\n困难难度下的最后抵抗\n当共鸣充满战场，既要观察向外扩散的波动，也要留意从墙面折返的波动。看准接触的瞬间招架或翻滚，撑过最后的咆哮。等它力竭落地，靠近处决。"
+
+#. Key:	3450EA4043D55CE4A4C75751D95DA508
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.ReaderDescription
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.ReaderDescription
+msgctxt ",3450EA4043D55CE4A4C75751D95DA508"
+msgid "하늘을 덮는 검은 왕관\n\n오래된 이상 에너지 저장시설 주변에서 수십 년 동안 성장한 파충류계 변이 개체. 날개를 펼치면 길게 솟은 골격이 거대한 왕관의 형상을 이룬다. 기존 서식지에서 필요한 에너지를 얻지 못하면 다른 집적지를 찾아 이동한다.\n\n두꺼운 외피는 축적된 에너지를 견디고, 넓은 날개막은 이를 분산하고 방출한다. 분노하면 몸빛이 검게 변하며, 날개 안쪽과 목 아래로 보랏빛이 드러난다. 주위의 결정을 끌어모은 뒤에는 쌓인 힘을 한꺼번에 토해 낸다.\n\n흑관이 차지한 곳에서는 다른 괴수들이 서식지를 버리고 떠난다. 비어 버린 둥지와 같은 방향으로 달아나는 무리가 그 이동을 먼저 알린다. 마지막 목격 장소는 남부 옛 성터다."
+msgstr "遮天的黑色王冠\n\n在古老异常能源储存设施附近生长了数十年的爬行类变异个体。张翼时，长长的骨骼勾勒出一顶巨大的王冠。现有栖息地无法供给足够能源时，它便迁往下一处能源聚集地。\n\n厚实的外皮能承受积蓄的能量，宽大的翼膜则将其分散、释放。暴怒时体色转黑，翼内和喉下透出紫光。吸来周围的结晶后，它会一口气吐出积蓄的力量。\n\n黑冠所到之处，其他怪兽纷纷弃巢离去。空掉的巢穴与朝同一方向逃窜的兽群，是它经过的最早迹象。最后一次目击地点是南部古城遗址。"
+
+#. Key:	D9AD7E4C314A5D7D87C51315742A0F71
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.CombatTips
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.CombatTips
+msgctxt ",D9AD7E4C314A5D7D87C51315742A0F71"
+msgid "노릴 곳\n평소에는 단단한 가슴보다 머리를 노리는 편이 낫다. 결정을 끌어모으는 동안에는 목 아래의 약점이 드러난다. 흡수가 끝나기 전에 이곳에 충격을 충분히 쌓으면 방출을 끊고 흑관을 탈진시킬 수 있다.\n\n부위 파괴와 분노\n머리를 부수면 일부 물기와 정면 브레스, 바람을 일으키는 도약이 막히지만 다른 브레스는 남는다. 오른앞다리를 부수면 붙잡기와 덮치기, 바위 던지기를 막을 수 있다. 분노 중에는 일반 가드가 통하지 않는다. 패링할 수 있는 공격을 받아낸 뒤 곧바로 대검 반격을 이어 가면 자세를 무너뜨리는 데 도움이 된다.\n\n어려움에서의 마지막 저항\n브레스와 마지막 폭발은 결정 기둥을 사이에 두고 피한다. 기둥 뒤까지 날아드는 창은 따로 살펴야 한다. 창이 연달아 날아올 때 정확히 패링해 되돌려 보내면 흑관이 휘청인다. 끝까지 버틴 뒤 표시된 자리에서 처형으로 마무리한다."
+msgstr "攻击目标\n通常比起坚硬的胸部，瞄准头部更有效。吸引结晶时，它会露出喉咙下方的弱点。在吸收完成前，对此处积累足够冲击，可打断释放，使黑冠力竭。\n\n部位破坏与暴怒\n破坏头部可封住部分撕咬、正面吐息和掀起狂风的跳跃，其他吐息依然可用。破坏右前肢可封住抓取、扑击和投石。暴怒时普通防御无效。招架可挡的攻击后立刻接上大剑反击，有助于破坏其平衡。\n\n困难难度下的最后抵抗\n用结晶柱挡住吐息和最后的爆炸。长枪能飞到柱后，需要另外留意。长枪接连袭来时，若能准确招架弹回，黑冠便会踉跄。坚持到最后，再到标记位置处决。"
+
+#. Key:	675709CA50325948B939F7239B92993B
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(3).Bosses.DisplayNameOverride
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(3).Bosses.DisplayNameOverride
+msgctxt ",675709CA50325948B939F7239B92993B"
+msgid "철산"
+msgstr "铁山"
+
+#. Key:	50B2605BD23255D7AD10186FFE827163
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(3).Bosses.ReaderDescription
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(3).Bosses.ReaderDescription
+msgctxt ",50B2605BD23255D7AD10186FFE827163"
+msgid "넓은 이마와 짧고 굵은 목, 두꺼운 어깨를 가진 황소형 괴수. 옆으로 뻗은 뿔과 갈라진 발굽이 두드러지며, 짧은 털 아래로 단단한 몸통과 팔다리가 드러난다.\n\n몸을 낮춰 힘을 모은 뒤 무거운 상체를 앞으로 밀고 들어온다. 가까이에서는 팔을 연달아 휘두르고, 거리가 벌어지면 돌진해 따라붙는다."
+msgstr "额头宽阔、脖颈短粗、双肩厚实的公牛型怪兽。横向伸出的双角和分趾的蹄子格外醒目，短毛下的躯干与四肢结实有力。\n\n它压低身形蓄力，然后将沉重的上身猛推向前。近身时连续挥动双臂，距离一旦拉开，便发起冲锋追上目标。"
+
+#. Key:	5DBB1092BD3154848D50ED5B793BF02D
+#. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(3).Bosses.CombatTips
+#: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(3).Bosses.CombatTips
+msgctxt ",5DBB1092BD3154848D50ED5B793BF02D"
+msgid "노릴 곳\n머리는 몸통보다 공격이 잘 통하고, 다리는 단단하다. 돌진과 연속 공격을 살피며 머리에 검을 넣을 기회를 잡는 편이 좋다.\n\n부위 파괴\n오른팔은 파괴할 수 있다. 다만 팔을 다쳐도 공격은 이어지므로, 부위가 부서졌다고 정면에서 연타를 욕심내서는 안 된다. 뿔은 파괴되지 않는다."
+msgstr "攻击目标\n头部比躯干更容易受伤，腿部十分坚硬。留意冲锋与连击，寻找出剑攻击头部的机会。\n\n部位破坏\n右臂可以破坏。但手臂受伤后铁山仍会攻击，不宜在破坏部位后贪图正面连击。双角无法破坏。"
+
+#. Key:	CombatTipsTitle
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(233)
+#: Source/knight/Codex/KnightCodexWidget.cpp(233)
+msgctxt "KnightCodex,CombatTipsTitle"
+msgid "전투 요령"
+msgstr "狩猎要诀"
+
+#. Key:	CombatTipsLocked
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(636)
+#: Source/knight/Codex/KnightCodexWidget.cpp(636)
+msgctxt "KnightCodex,CombatTipsLocked"
+msgid "토벌시 해금"
+msgstr "讨伐后解锁"
+
+#. Key:	CombatTipsLockedBadge
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(107)
+#: Source/knight/Codex/KnightCodexWidget.cpp(107)
+msgctxt "KnightCodex,CombatTipsLockedBadge"
+msgid "전투 요령 잠김"
+msgstr "狩猎要诀未解锁"
+
+#. Key:	MaterialColumn
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(184)
+#: Source/knight/Codex/KnightCodexWidget.cpp(184)
+msgctxt "KnightCodex,MaterialColumn"
+msgid "소재"
+msgstr "素材"
+
+#. Key:	ConditionColumn
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(185)
+#: Source/knight/Codex/KnightCodexWidget.cpp(185)
+msgctxt "KnightCodex,ConditionColumn"
+msgid "획득 조건"
+msgstr "获取条件"
+
+#. Key:	HuntClear
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(60)
+#: Source/knight/Codex/KnightCodexWidget.cpp(60)
+msgctxt "KnightCodex,HuntClear"
+msgid "토벌 완료"
+msgstr "完成讨伐"
+
+#. Key:	BreakHead
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(62)
+#: Source/knight/Codex/KnightCodexWidget.cpp(62)
+msgctxt "KnightCodex,BreakHead"
+msgid "머리 파괴"
+msgstr "破坏头部"
+
+#. Key:	BreakChest
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(63)
+#: Source/knight/Codex/KnightCodexWidget.cpp(63)
+msgctxt "KnightCodex,BreakChest"
+msgid "가슴 파괴"
+msgstr "破坏胸部"
+
+#. Key:	BreakTail
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(64)
+#: Source/knight/Codex/KnightCodexWidget.cpp(64)
+msgctxt "KnightCodex,BreakTail"
+msgid "꼬리 파괴"
+msgstr "破坏尾部"
+
+#. Key:	BreakOther
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(65)
+#: Source/knight/Codex/KnightCodexWidget.cpp(65)
+msgctxt "KnightCodex,BreakOther"
+msgid "부위 파괴"
+msgstr "部位破坏"
+
+#. Key:	QuantitySingle
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(54)
+#: Source/knight/Codex/KnightCodexWidget.cpp(54)
+msgctxt "KnightCodex,QuantitySingle"
+msgid "{0}개"
+msgstr "{0}个"
+
+#. Key:	QuantityRange
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(55)
+#: Source/knight/Codex/KnightCodexWidget.cpp(55)
+msgctxt "KnightCodex,QuantityRange"
+msgid "{0}–{1}개"
+msgstr "{0}–{1}个"
+
+#. Key:	BackHint
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(224)
+#: Source/knight/Codex/KnightCodexWidget.cpp(224)
+msgctxt "KnightCodex,BackHint"
+msgid "돌아가기"
+msgstr "返回"
+
+#. Key:	PortraitHead
+#. SourceLocation:	Source/knight/Codex/KnightCodexPlate.cpp(80)
+#: Source/knight/Codex/KnightCodexPlate.cpp(80)
+msgctxt "KnightCodex,PortraitHead"
+msgid "머리"
+msgstr "头部"
+
+#. Key:	PortraitBack
+#. SourceLocation:	Source/knight/Codex/KnightCodexPlate.cpp(29)
+#: Source/knight/Codex/KnightCodexPlate.cpp(29)
+msgctxt "KnightCodex,PortraitBack"
+msgid "등판"
+msgstr "背甲"
+
+#. Key:	PortraitTail
+#. SourceLocation:	Source/knight/Codex/KnightCodexPlate.cpp(31)
+#: Source/knight/Codex/KnightCodexPlate.cpp(31)
+msgctxt "KnightCodex,PortraitTail"
+msgid "꼬리"
+msgstr "尾部"
+
+#. Key:	PortraitWing
+#. SourceLocation:	Source/knight/Codex/KnightCodexPlate.cpp(33)
+#: Source/knight/Codex/KnightCodexPlate.cpp(33)
+msgctxt "KnightCodex,PortraitWing"
+msgid "날개"
+msgstr "翅膀"
+
+#. Key:	GuardTiming
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(57)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(57)
+msgctxt "KnightTutorialLessonPopup,GuardTiming"
+msgid "패링 가능한 공격이 닿기 직전에 가드를 누르세요."
+msgstr "可招架的攻击即将命中时，按下格挡。"
+
+#. Key:	CounterHeading
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(76)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(76)
+msgctxt "KnightTutorialLessonPopup,CounterHeading"
+msgid "패링 반격"
+msgstr "招架反击"
+
+#. Key:	CounterControl
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(76)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(76)
+msgctxt "KnightTutorialLessonPopup,CounterControl"
+msgid "패링 직후 입력해 반격"
+msgstr "招架后立即按下即可反击"
+
+#. Key:	KitRecharge
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(78)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(78)
+msgctxt "KnightTutorialLessonPopup,KitRecharge"
+msgid "키트가 최대 수량보다 적으면 패링으로 충전됩니다. 게이지가 차면 키트 1개를 회복합니다."
+msgstr "修理包未满时，招架会积攒充能。充能满后补充1个修理包。"
+
+#. Key:	PerfectGuard
+#. SourceLocation:	Source/knightUI/HUD/knightHUDRepairKit.cpp(529)
+#: Source/knightUI/HUD/knightHUDRepairKit.cpp(529)
+msgctxt "knightHUD,PerfectGuard"
+msgid "패링"
+msgstr "招架"
+
+#. Key:	BoostGaugeLabel
+#. SourceLocation:	/Game/Knight/UI/HUD/WBP_HUDPlayerStatus.WBP_HUDPlayerStatus_C:WidgetTree.Txt_BoostLabel.Text
+#: /Game/Knight/UI/HUD/WBP_HUDPlayerStatus.WBP_HUDPlayerStatus_C:WidgetTree.Txt_BoostLabel.Text
+msgctxt "knightUI,BoostGaugeLabel"
+msgid "부스트 게이지"
+msgstr "推进量表"
+
+#. Key:	SouthernCastleRuins
+#. SourceLocation:	/Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(4).Stages.DisplayName
+#: /Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(4).Stages.DisplayName
+msgctxt "KnightLocations,SouthernCastleRuins"
+msgid "남부 옛 성터"
+msgstr "南部古城遗址"
+
+#. Key:	Parry
+#. SourceLocation:	Source/knightUI/HUD/knightHUDAttackWarning.cpp(271)
+#: Source/knightUI/HUD/knightHUDAttackWarning.cpp(271)
+msgctxt "knightHUDAttackWarning,Parry"
+msgid "패링"
+msgstr "可招架"
+
+#. Key:	GuideNormal
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(93)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(93)
+msgctxt "KnightSettingsScreen,GuideNormal"
+msgid "보통"
+msgstr "标准"
+
+#. Key:	GuideLarge
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(94)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(94)
+msgctxt "KnightSettingsScreen,GuideLarge"
+msgid "크게"
+msgstr "大"
+
+#. Key:	GuideExtraLarge
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(95)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(95)
+msgctxt "KnightSettingsScreen,GuideExtraLarge"
+msgid "아주 크게"
+msgstr "特大"
+
+#. Key:	AutoScale
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(107)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(107)
+msgctxt "KnightSettingsScreen,AutoScale"
+msgid "자동"
+msgstr "自动"
+
+#. Key:	RenderScale
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(441)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(441)
+msgctxt "KnightSettingsScreen,RenderScale"
+msgid "렌더 스케일"
+msgstr "渲染比例"
+
+#. Key:	RenderScaleDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(442)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(442)
+msgctxt "KnightSettingsScreen,RenderScaleDesc"
+msgid "출력 해상도에 대한 내부 렌더 해상도입니다. DLSS를 사용하면 DLSS가 제어합니다."
+msgstr "设置内部渲染分辨率相对于输出分辨率的比例。启用 DLSS 时由 DLSS 控制。"
+
+#. Key:	SectionCAMERA
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(458)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(458)
+msgctxt "KnightSettingsScreen,SectionCAMERA"
+msgid "카메라"
+msgstr "镜头"
+
+#. Key:	PadSensitivity
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(459)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(459)
+msgctxt "KnightSettingsScreen,PadSensitivity"
+msgid "패드 감도"
+msgstr "手柄灵敏度"
+
+#. Key:	PadSensitivityDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(459)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(459)
+msgctxt "KnightSettingsScreen,PadSensitivityDesc"
+msgid "패드 오른쪽 스틱으로 시점이 도는 속도입니다. 100이 기본값입니다."
+msgstr "调整右摇杆转动视角的速度。默认值为 100。"
+
+#. Key:	InvertLookY
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(460)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(460)
+msgctxt "KnightSettingsScreen,InvertLookY"
+msgid "상하 반전"
+msgstr "反转垂直视角"
+
+#. Key:	InvertLookYDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(460)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(460)
+msgctxt "KnightSettingsScreen,InvertLookYDesc"
+msgid "시점을 위아래로 움직이는 방향을 뒤집습니다. 마우스와 패드에 모두 적용됩니다."
+msgstr "反转视角上下移动的方向，对鼠标和手柄均生效。"
+
+#. Key:	CameraShake
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(461)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(461)
+msgctxt "KnightSettingsScreen,CameraShake"
+msgid "화면 흔들림"
+msgstr "镜头震动"
+
+#. Key:	CameraShakeDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(461)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(461)
+msgctxt "KnightSettingsScreen,CameraShakeDesc"
+msgid "타격·피격·보스 공격의 화면 흔들림 세기입니다. 0이면 흔들리지 않습니다."
+msgstr "调整命中、受击或首领攻击时的镜头震动强度。设为 0 可关闭震动。"
+
+#. Key:	PadBinding
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(477)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(477)
+msgctxt "KnightSettingsScreen,PadBinding"
+msgid "현재 연결된 패드 버튼입니다."
+msgstr "显示当前手柄上绑定的按键。"
+
+#. Key:	HoldBindingLabel
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(480)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(480)
+msgctxt "KnightSettingsScreen,HoldBindingLabel"
+msgid "{0} · 길게 누르기"
+msgstr "{0} · 长按"
+
+#. Key:	CameraLookBinding
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(487)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(487)
+msgctxt "KnightSettingsScreen,CameraLookBinding"
+msgid "시점 이동"
+msgstr "移动视角"
+
+#. Key:	PauseBinding
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(494)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(494)
+msgctxt "KnightSettingsScreen,PauseBinding"
+msgid "일시정지"
+msgstr "暂停"
+
+#. Key:	PauseBindingDescription
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(495)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(495)
+msgctxt "KnightSettingsScreen,PauseBindingDescription"
+msgid "전투 중 일시정지 메뉴를 열거나 닫습니다."
+msgstr "在战斗中打开或关闭暂停菜单。"
+
+#. Key:	DubbingVolume
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(505)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(505)
+msgctxt "KnightSettingsScreen,DubbingVolume"
+msgid "더빙 음량"
+msgstr "配音音量"
+
+#. Key:	DubbingVolumeDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(505)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(505)
+msgctxt "KnightSettingsScreen,DubbingVolumeDesc"
+msgid "더빙 음량을 조절합니다."
+msgstr "调整配音的音量。"
+
+#. Key:	MuteUnfocused
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(506)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(506)
+msgctxt "KnightSettingsScreen,MuteUnfocused"
+msgid "창 전환 시 음소거"
+msgstr "切换窗口时静音"
+
+#. Key:	MuteUnfocusedDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(507)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(507)
+msgctxt "KnightSettingsScreen,MuteUnfocusedDesc"
+msgid "다른 창으로 전환하면 게임 소리를 끕니다. 끄면 다른 창을 보는 동안에도 계속 들립니다."
+msgstr "切换到其他窗口时将游戏静音。关闭此选项后，游戏在后台也会继续播放声音。"
+
+#. Key:	CombatGuideTextSize
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(511)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(511)
+msgctxt "KnightSettingsScreen,CombatGuideTextSize"
+msgid "전투 안내 글자 크기"
+msgstr "战斗提示字号"
+
+#. Key:	CombatGuideTextSizeDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(512)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(512)
+msgctxt "KnightSettingsScreen,CombatGuideTextSizeDesc"
+msgid "전투 상태 알림, 튜토리얼 조작 안내와 상호작용 문구의 크기를 조절합니다."
+msgstr "调整战斗状态通知、教程操作提示和交互提示的字号。"
+
+#. Key:	AssistantDubbing
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(520)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(520)
+msgctxt "KnightSettingsScreen,AssistantDubbing"
+msgid "더빙"
+msgstr "配音语言"
+
+#. Key:	AssistantDubbingDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(521)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(521)
+msgctxt "KnightSettingsScreen,AssistantDubbingDesc"
+msgid "AI 비서의 음성 언어입니다. 적용하면 다음 대사부터 바뀝니다."
+msgstr "选择 AI 助手的配音语言。应用后从下一句台词开始生效。"
+
+#. Key:	TabDiscarded
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1066)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(1066)
+msgctxt "KnightSettingsScreen,TabDiscarded"
+msgid "현재 탭을 마지막으로 적용한 값으로 되돌렸습니다."
+msgstr "已恢复此标签页上次应用的设置。"
+
+#. Key:	InvalidRenderScale
+#. SourceLocation:	Source/knight/Settings/knightGameUserSettings.cpp(370)
+#: Source/knight/Settings/knightGameUserSettings.cpp(370)
+msgctxt "KnightSettings,InvalidRenderScale"
+msgid "렌더 스케일 값을 확인해 주세요."
+msgstr "请检查渲染比例设置。"
+
+#. Key:	SwitchTabHint
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(128)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(128)
+msgctxt "knightUI,SwitchTabHint"
+msgid "탭 전환"
+msgstr "切换标签页"
+
+#. Key:	BackActionCaption
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(132)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(132)
+msgctxt "knightUI,BackActionCaption"
+msgid "돌아가기"
+msgstr "返回"
+
+#. Key:	PromptMove
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(160)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(160)
+msgctxt "knightUI,PromptMove"
+msgid "이동"
+msgstr "移动"
+
+#. Key:	PromptSelect
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(161)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(161)
+msgctxt "knightUI,PromptSelect"
+msgid "선택"
+msgstr "选择"
+
+#. Key:	PromptCancel
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(162)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(162)
+msgctxt "knightUI,PromptCancel"
+msgid "취소"
+msgstr "取消"
+
+#. Key:	SecondaryBindingColumn
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(235)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(235)
+msgctxt "knightUI,SecondaryBindingColumn"
+msgid "보조 키"
+msgstr "备用键"
+
+#. Key:	PadBindingColumn
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(327)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(327)
+msgctxt "knightUI,PadBindingColumn"
+msgid "패드 버튼"
+msgstr "手柄按键"
+
+#. Key:	PrimaryBindingColumn
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(327)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(327)
+msgctxt "knightUI,PrimaryBindingColumn"
+msgid "기본 키"
+msgstr "主按键"
+
+#. Key:	MouseLookGlyph
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(90)
+#: Source/knight/Input/knightInputGlyph.cpp(90)
+msgctxt "knightUI,MouseLookGlyph"
+msgid "마우스"
+msgstr "鼠标"
+
+#. Key:	UnassignedGlyph
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(129)
+#: Source/knight/Input/knightInputGlyph.cpp(129)
+msgctxt "knightUI,UnassignedGlyph"
+msgid "미지정"
+msgstr "未绑定"
+
+#. Key:	GuardInput
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(58)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(58)
+msgctxt "KnightTutorialLessonPopup,GuardInput"
+msgid "가드"
+msgstr "格挡"
+
+#. Key:	KitHeading
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(77)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(77)
+msgctxt "KnightTutorialLessonPopup,KitHeading"
+msgid "수리 키트"
+msgstr "修理包"
+
+#. Key:	SkillControl
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(49)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(49)
+msgctxt "KnightTutorialLessonPopup,SkillControl"
+msgid "무기 스킬"
+msgstr "武器技能"
+
+#. Key:	GuardTitle
+#. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(56)
+#: Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(56)
+msgctxt "KnightTutorialLessonPopup,GuardTitle"
+msgid "가드"
+msgstr "格挡"
+
+#. Key:	Move
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(121)
+#: Source/knightUI/HUD/knightHUDHint.cpp(121)
+msgctxt "KnightTutorialControls,Move"
+msgid "기본 이동"
+msgstr "移动"
+
+#. Key:	Roll
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(123)
+#: Source/knightUI/HUD/knightHUDHint.cpp(123)
+msgctxt "KnightTutorialControls,Roll"
+msgid "구르기"
+msgstr "翻滚"
+
+#. Key:	Jump
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(127)
+#: Source/knightUI/HUD/knightHUDHint.cpp(127)
+msgctxt "KnightTutorialControls,Jump"
+msgid "점프"
+msgstr "跳跃"
+
+#. Key:	Stance
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(128)
+#: Source/knightUI/HUD/knightHUDHint.cpp(128)
+msgctxt "KnightTutorialControls,Stance"
+msgid "스탠스 전환"
+msgstr "切换架势"
+
+#. Key:	TapAttack
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(142)
+#: Source/knightUI/HUD/knightHUDHint.cpp(142)
+msgctxt "KnightTutorialControls,TapAttack"
+msgid "일반 공격 · 짧게 누르기"
+msgstr "普通攻击 · 短按"
+
+#. Key:	HoldAttack
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(143)
+#: Source/knightUI/HUD/knightHUDHint.cpp(143)
+msgctxt "KnightTutorialControls,HoldAttack"
+msgid "차지 강공격 · 길게 누르기"
+msgstr "蓄力重击 · 长按"
+
+#. Key:	GroggyAttack
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(146)
+#: Source/knightUI/HUD/knightHUDHint.cpp(146)
+msgctxt "KnightTutorialControls,GroggyAttack"
+msgid "그로기 공격"
+msgstr "攻击硬直的敌人"
+
+#. Key:	PressToContinue
+#. SourceLocation:	Source/knightUI/HUD/knightHUDHint.cpp(152)
+#: Source/knightUI/HUD/knightHUDHint.cpp(152)
+msgctxt "KnightTutorialControls,PressToContinue"
+msgid "눌러 계속"
+msgstr "按下以继续"
+
+#. Key:	DubbingKorean
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(91)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(91)
+msgctxt "KnightSettingsScreen,DubbingKorean"
+msgid "한국어"
+msgstr "韩语"
+
+#. Key:	DubbingEnglish
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(92)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(92)
+msgctxt "KnightSettingsScreen,DubbingEnglish"
+msgid "영어"
+msgstr "英语"
+
+#. Key:	DubbingJapanese
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(93)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(93)
+msgctxt "KnightSettingsScreen,DubbingJapanese"
+msgid "일본어"
+msgstr "日语"
+
+#. Key:	DubbingChinese
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(94)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(94)
+msgctxt "KnightSettingsScreen,DubbingChinese"
+msgid "중국어"
+msgstr "中文"

@@ -260,6 +260,65 @@ void UknightMonsterMovementComponent::TickComponent(float DeltaTime, ELevelTick 
 	Owner->SetActorRotation(FRotator(0.f, Owner->GetActorRotation().Yaw + Step, 0.f));
 }
 
+bool UknightMonsterMovementComponent::ComputeTurnStep(const float CurrentYaw, const float DesiredYaw, const float DeltaTime,
+	float TurnRate, const float ToleranceDegrees, float& InOutTurnSpeed, float& OutStep, bool& OutCoasting) const
+{
+	OutStep = 0.f;
+	OutCoasting = false;
+	const float Delta = FRotator::NormalizeAxis(DesiredYaw - CurrentYaw);
+
+	if (IsMovementSlowed())
+	{
+		// 지친 몬스터가 주위를 도는 타깃을 따라 계속 돌지 않게 한다. 이미 돌고 있으면 끝까지 돈다.
+		if (FMath::IsNearlyZero(InOutTurnSpeed) && FMath::Abs(Delta) < SlowTurnStartAngle)
+		{
+			return true;
+		}
+		TurnRate *= SlowTurnScale;
+	}
+
+	if (FMath::Abs(Delta) <= ToleranceDegrees)
+	{
+		// 남은 속도는 TickComponent가 줄인다. 감속 곡선(v = sqrt(2 a d)) 덕분에 관성으로 돈 만큼이 남은 각도와 거의 같다.
+		OutCoasting = TurnAcceleration > 0.f;
+		if (!OutCoasting)
+		{
+			InOutTurnSpeed = 0.f;
+		}
+		return true;
+	}
+
+	if (TurnAcceleration > 0.f)
+	{
+		// 남은 각도 안에 멈출 수 있는 속도(v = sqrt(2 a d))를 넘지 않게 해서, 목표 근처에서 저절로 감속한다.
+		const float StopSpeed = FMath::Sqrt(2.f * TurnAcceleration * FMath::Abs(Delta));
+		const float DesiredSpeed = FMath::Sign(Delta) * FMath::Min(TurnRate, StopSpeed);
+		InOutTurnSpeed = FMath::FInterpConstantTo(InOutTurnSpeed, DesiredSpeed, DeltaTime, TurnAcceleration);
+		OutStep = InOutTurnSpeed * DeltaTime;
+		if (FMath::Sign(OutStep) != FMath::Sign(Delta))
+		{
+			// 목표가 반대편으로 넘어갔다. 감속이 끝날 때까지 더 돌지 않는다.
+			OutStep = 0.f;
+		}
+		else if (FMath::Abs(OutStep) > FMath::Abs(Delta))
+		{
+			OutStep = Delta;
+		}
+	}
+	else
+	{
+		OutStep = FMath::Clamp(Delta, -TurnRate * DeltaTime, TurnRate * DeltaTime);
+	}
+
+	const bool bDone = FMath::Abs(Delta - OutStep) <= ToleranceDegrees;
+	OutCoasting = bDone && TurnAcceleration > 0.f;
+	if (bDone && !OutCoasting)
+	{
+		InOutTurnSpeed = 0.f;
+	}
+	return bDone;
+}
+
 bool UknightMonsterMovementComponent::TurnTowards(const FVector& WorldLocation, float DeltaTime, float TurnRate, float ToleranceDegrees)
 {
 	AActor* const Owner = GetOwner();
@@ -278,61 +337,61 @@ bool UknightMonsterMovementComponent::TurnTowards(const FVector& WorldLocation, 
 	}
 	const float CurrentYaw = Owner->GetActorRotation().Yaw;
 	const float DesiredYaw = ToTarget.Rotation().Yaw;
-	const float Delta = FRotator::NormalizeAxis(DesiredYaw - CurrentYaw);
-
-	if (IsMovementSlowed())
-	{
-		// 지친 몬스터가 주위를 도는 타깃을 따라 계속 돌지 않게 한다. 이미 돌고 있으면 끝까지 돈다.
-		if (FMath::IsNearlyZero(TurnSpeed) && FMath::Abs(Delta) < SlowTurnStartAngle)
-		{
-			return true;
-		}
-		TurnRate *= SlowTurnScale;
-	}
 
 	LastTurnTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
-	if (FMath::Abs(Delta) <= ToleranceDegrees)
+	float Step = 0.f;
+	const bool bDone = ComputeTurnStep(CurrentYaw, DesiredYaw, DeltaTime, TurnRate, ToleranceDegrees, TurnSpeed, Step, bCoastingTurn);
+	if (!FMath::IsNearlyZero(Step))
 	{
-		// 남은 속도는 TickComponent가 줄인다. 감속 곡선(v = sqrt(2 a d)) 덕분에 관성으로 돈 만큼이 남은 각도와 거의 같다.
-		bCoastingTurn = TurnAcceleration > 0.f;
-		if (!bCoastingTurn)
-		{
-			TurnSpeed = 0.f;
-		}
-		return true;
-	}
-	bCoastingTurn = false;
-
-	float Step;
-	if (TurnAcceleration > 0.f)
-	{
-		// 남은 각도 안에 멈출 수 있는 속도(v = sqrt(2 a d))를 넘지 않게 해서, 목표 근처에서 저절로 감속한다.
-		const float StopSpeed = FMath::Sqrt(2.f * TurnAcceleration * FMath::Abs(Delta));
-		const float DesiredSpeed = FMath::Sign(Delta) * FMath::Min(TurnRate, StopSpeed);
-		TurnSpeed = FMath::FInterpConstantTo(TurnSpeed, DesiredSpeed, DeltaTime, TurnAcceleration);
-		Step = TurnSpeed * DeltaTime;
-		if (FMath::Sign(Step) != FMath::Sign(Delta))
-		{
-			// 목표가 반대편으로 넘어갔다. 감속이 끝날 때까지 더 돌지 않는다.
-			Step = 0.f;
-		}
-		else if (FMath::Abs(Step) > FMath::Abs(Delta))
-		{
-			Step = Delta;
-		}
-	}
-	else
-	{
-		Step = FMath::Clamp(Delta, -TurnRate * DeltaTime, TurnRate * DeltaTime);
-	}
-	Owner->SetActorRotation(FRotator(0.f, CurrentYaw + Step, 0.f));
-	const bool bDone = FMath::Abs(Delta - Step) <= ToleranceDegrees;
-	bCoastingTurn = bDone && TurnAcceleration > 0.f;
-	if (bDone && !bCoastingTurn)
-	{
-		TurnSpeed = 0.f;
+		Owner->SetActorRotation(FRotator(0.f, CurrentYaw + Step, 0.f));
 	}
 	return bDone;
+}
+
+float UknightMonsterMovementComponent::PredictTurnTowardsYawDelta(const FVector& WorldLocation, const float DurationSeconds,
+	const float TurnRate, const float ToleranceDegrees) const
+{
+	const AActor* const Owner = GetOwner();
+	if (!Owner || DurationSeconds <= 0.f || IsMovementLocked())
+	{
+		return 0.f;
+	}
+	const FVector ToTarget = (WorldLocation - Owner->GetActorLocation()).GetSafeNormal2D();
+	if (ToTarget.IsNearlyZero())
+	{
+		return 0.f;
+	}
+
+	const float StartYaw = Owner->GetActorRotation().Yaw;
+	const float DesiredYaw = ToTarget.Rotation().Yaw;
+	float SimYaw = StartYaw;
+	float SimSpeed = TurnSpeed;
+	bool bReached = false;
+	float Remaining = DurationSeconds;
+	constexpr float FixedStep = 1.f / 30.f;
+	while (Remaining > KINDA_SMALL_NUMBER)
+	{
+		const float Dt = FMath::Min(FixedStep, Remaining);
+		Remaining -= Dt;
+		if (!bReached)
+		{
+			float Step = 0.f;
+			bool bCoasting = false;
+			bReached = ComputeTurnStep(SimYaw, DesiredYaw, Dt, TurnRate, ToleranceDegrees, SimSpeed, Step, bCoasting);
+			SimYaw += Step;
+		}
+		else if (!FMath::IsNearlyZero(SimSpeed) && TurnAcceleration > 0.f)
+		{
+			const float NewSpeed = FMath::FInterpConstantTo(SimSpeed, 0.f, Dt, TurnAcceleration);
+			SimYaw += 0.5f * (SimSpeed + NewSpeed) * Dt;
+			SimSpeed = NewSpeed;
+		}
+		else
+		{
+			break;
+		}
+	}
+	return FRotator::NormalizeAxis(SimYaw - StartYaw);
 }
 
 FVector UknightMonsterMovementComponent::ComputeSlideVector(const FVector& Delta, const float Time, const FVector& Normal, const FHitResult& Hit) const
