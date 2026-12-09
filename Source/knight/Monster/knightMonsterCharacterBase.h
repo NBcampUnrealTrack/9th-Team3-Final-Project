@@ -577,6 +577,9 @@ private:
 	/** 분노 효과를 지우고 Rage를 0으로 만든다. 탈진은 걸지 않는다. */
 	void EndEnrage();
 
+	/** 분노 중 부위가 파괴되면 분노를 풀고 탈진시킨다(bPartBreakEndsEnrage). */
+	void HandlePartBrokenForEnrage(FGameplayTag PartTag, AActor* BreakInstigator, AActor* PartOwner);
+
 	/** LoopSounds와 같은 순서. 아직 틀지 않은 소리는 비어 있다. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UAudioComponent>> LoopAudios;
