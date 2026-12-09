@@ -10,6 +10,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Monster/knightMonsterCrystal.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "knight.h"
 
 namespace knightCollisionDebug
 {
@@ -17,12 +18,13 @@ namespace knightCollisionDebug
 	static FAutoConsoleVariableRef CVarDrawCollisions(
 		TEXT("knight.Combat.DrawCollisions"), DrawCollisions,
 		TEXT("Draw collision shapes of every character and gimmick rock. Cyan: movement capsule, orange: other collision shapes (BodyBlocker), ")
-		TEXT("green: mesh physics bodies, purple: rock cover radius and mesh bounds. 0: off, 1: on"), ECVF_Cheat);
+		TEXT("green: mesh physics bodies, purple: rock cover radius and mesh bounds, yellow: monster-only rock walls. 0: off, 1: on"), ECVF_Cheat);
 
 	const FColor CapsuleColor(0, 220, 255);
 	const FColor ShapeColor(255, 150, 0);
 	const FColor BodyColor(60, 230, 60);
 	const FColor RockColor(190, 80, 255);
+	const FColor MonsterWallColor(255, 230, 0);
 
 	void DrawShape(const UWorld* World, const UShapeComponent& Shape, const FColor& Color)
 	{
@@ -119,6 +121,15 @@ void UknightCollisionDebugSubsystem::Tick(float DeltaTime)
 		const FVector Bottom(Rock->GetActorLocation().X, Rock->GetActorLocation().Y, Bounds.Min.Z);
 		DrawDebugCylinder(World, Bottom, FVector(Bottom.X, Bottom.Y, Bounds.Max.Z), Rock->GetCoverRadius(), 24, knightCollisionDebug::RockColor, false, -1.f, 0, 2.f);
 		DrawDebugBox(World, Bounds.GetCenter(), Bounds.GetExtent(), knightCollisionDebug::RockColor, false, -1.f, 0, 1.f);
+		// 몬스터 전용 벽(켜진 것만): 플레이어는 지나가고 몬스터 캡슐만 막힌다.
+		TInlineComponentArray<USphereComponent*> Spheres(Rock);
+		for (const USphereComponent* const Sphere : Spheres)
+		{
+			if (Sphere->IsCollisionEnabled() && Sphere->GetCollisionObjectType() == ECC_knightMonsterWall)
+			{
+				knightCollisionDebug::DrawShape(World, *Sphere, knightCollisionDebug::MonsterWallColor);
+			}
+		}
 	}
 #endif
 }

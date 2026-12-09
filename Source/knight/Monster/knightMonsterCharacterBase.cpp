@@ -122,6 +122,8 @@ void AknightMonsterCharacterBase::BeginPlay()
 	Super::BeginPlay();
 	HomeLocation = GetActorLocation();
 	AddKnightFootContacts(*this);
+	// 바위 둘레 몬스터 전용 벽(MonsterWall)에 막힌다. 프로필(Pawn)을 Blueprint가 덮어쓰므로 생성자가 아니라 여기서 바꾼다.
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_knightMonsterWall, ECR_Block);
 
 	// 바닥 데칼(잔열 자국 등)이 위에 선 몸과 무기에 덧씌워지지 않게 한다.
 	TInlineComponentArray<UPrimitiveComponent*> Primitives(this);

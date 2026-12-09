@@ -91,7 +91,7 @@ FVector UknightGameplayAbility_MonsterCoverFlank::ComputeFlankPoint(const AActor
 	const float SideSign = FVector::DotProduct(MonsterLocation - CrystalLocation, Side) >= 0.f ? 1.f : -1.f;
 	const ACharacter* const Character = Cast<ACharacter>(&Monster);
 	const float CapsuleRadius = Character && Character->GetCapsuleComponent() ? Character->GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.f;
-	const float SideDistance = Crystal.GetCoverRadius() + CapsuleRadius + SideMargin;
+	const float SideDistance = Crystal.GetMonsterBlockRadius() + CapsuleRadius + SideMargin;
 	const float BehindDistance = FMath::Min(BehindOffset, 0.5f * static_cast<float>(ToTarget.Size2D()));
 	FVector Offset = Side * SideSign * SideDistance + Behind * BehindDistance;
 	const float MaxReach = Crystal.GetExplosionRadius() * ExplosionRadiusRatio;
