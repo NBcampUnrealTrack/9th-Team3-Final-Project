@@ -485,6 +485,11 @@ bool UknightGameplayAbility_MonsterAttack::ShouldAutoFaceTarget() const
 	return CosAngle < FMath::Cos(FMath::DegreesToRadians(AutoFaceMinAngle));
 }
 
+bool UknightGameplayAbility_MonsterAttack::IsStartTurning() const
+{
+	return StartTurnTask.IsValid() && StartTurnTask->GetState() != EGameplayTaskState::Finished;
+}
+
 void UknightGameplayAbility_MonsterAttack::StopStartTurn()
 {
 	if (StartTurnTask.IsValid())
