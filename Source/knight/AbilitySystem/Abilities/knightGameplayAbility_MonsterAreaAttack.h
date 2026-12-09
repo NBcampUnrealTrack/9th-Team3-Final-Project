@@ -260,6 +260,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(EditCondition="bAimSweep"))
 	bool bTrackGroundPoint = false;
 
+	/**
+	 * bTrackGroundPoint일 때 불길 자리가 고개로 돌릴 수 있는 각도(AimSweepMaxYaw)를 넘으면 몸을 이 속도로 그쪽으로 돌린다.
+	 * 타깃이 날고 있는 몸 밑이나 옆에 있으면 고개만으로는 닿지 않아 불이 옆으로 빗나갔다. 0이면 몸을 돌리지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=0, Units="deg", EditCondition="bAimSweep && bTrackGroundPoint"))
+	float GroundTrackBodyTurnRate = 90.f;
+
 	/** 불길 자리가 타깃 발밑을 따라가는 속도. 걷기로는 못 벗어나고 달리기·구르기로는 벗어날 만큼. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Aim Sweep", meta=(ClampMin=0, Units="cm/s", EditCondition="bAimSweep && bTrackGroundPoint"))
 	float GroundTrackSpeed = 350.f;
@@ -371,6 +378,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Breath", meta=(ClampMin=0, Units="cm"))
 	float SprayInnerSafeInset = 0.f;
 
+	/**
+	 * 횡쓸기 불이 떨어지는 원이 입보다 이만큼은 앞에 있게 한다. 타깃이 머리 옆이나 몸 밑에 붙으면 원이 입 뒤에 생겨
+	 * 불이 하늘이나 입 바로 밑 바닥으로 나갔다. 이 경우 불은 입 앞 바닥을 쓸고, 몸 밑에 붙은 타깃은 불을 피한다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Breath", meta=(ClampMin=0, Units="cm"))
+	float SprayMinGroundReach = 600.f;
+
 	/** 선택 사항. WindupEffect와 같은 때 같은 자리에서 재생하고 첫 타격에 짧게 줄여 끊는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation")
 	TObjectPtr<USoundBase> WindupSound;
@@ -461,6 +475,8 @@ private:
 	float AimSweepArcCenter = 0.f;
 	/** 쓸기를 시작할 때 타깃이 있던 자리. 호의 0도는 매번 지금 입(원뿔 꼭짓점)에서 이 자리를 보는 방향이다. */
 	FVector AimSweepArcPoint = FVector::ZeroVector;
+	/** 호 쓸기 불이 떨어지는 원의 반경(몸 중심 기준, 수평). 쓸기를 시작할 때 정하고 SprayMinGroundReach로 입보다 앞에 둔다. */
+	double AimSweepArcRadius = 0.;
 	bool bHasAimSweepArcPoint = false;
 	/** bTrackGroundPoint: 지금 불길이 떨어지는 바닥 자리. */
 	FVector GroundTrackPoint = FVector::ZeroVector;
