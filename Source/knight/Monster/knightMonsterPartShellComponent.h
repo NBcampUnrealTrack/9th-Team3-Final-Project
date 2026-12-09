@@ -16,8 +16,12 @@ class USceneCaptureComponent2D;
  * 리더 포즈로 붙여, 몸 윤곽을 따라가는 각진 선으로 부위를 그린다. 선 색이 부위 상태(정상 · 빈사 · 파괴)를 보여 준다.
  *
  * 락온하면 그 부위 셸이 LockShowTime 동안 보였다가 꺼진다. 부위 상태가 바뀌면(빈사, 파괴) 그 부위가 StateChangeShowTime 동안
- * 다시 보인다. 파괴할 수 없는 부위는 셸이 없다. 스캔이 몬스터에 닿으면 RevealTime 동안
- * 모든 부위 셸이 벽 너머로도 보인다. 첫 조우(처음 플레이어를 타깃으로 잡을 때)에 그 자리에서 스캔을 쏜다.
+ * 다시 보인다. 파괴할 수 없는 부위는 셸이 없다. 첫 조우(처음 플레이어를 타깃으로 잡을 때)에 그 자리에서 바닥 스캔 링을 쏜다.
+ * bRevealPartsOnScan을 켜면 링이 몬스터에 닿을 때 RevealTime 동안 모든 부위 셸이 벽 너머로도 보인다.
+ *
+ * 셸 머티리얼은 부위 번호 마스크(MaskCapture)와 장면 깊이를 함께 본다. 이 부위가 가장 앞 셸 면이고 실제 몸 표면과
+ * DepthTolerance 안에 있는 픽셀에만 등고선·훑기 띠를 그리고, 그 영역 경계에 외곽선을 긋는다. 날개·다른 다리·플레이어에
+ * 가려진 곳이나 단순화된 셸이 몸 밖으로 삐져나온 허공에는 선이 그려지지 않는다.
  *
  * 셸 메시는 knightPartShellBaker.BakePartShell로 굽는다. 머티리얼은 부위 번호(UV1.x)로 부위마다 불투명도와 색을 고른다.
  */
@@ -77,9 +81,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|PartShell", meta=(ClampMin=0, Units="cm"))
 	float SurfaceOffset = 6.f;
 
-	/** 선 굵기(화면 픽셀). */
+	/** 외곽선·등고선 굵기(화면 픽셀). 1이면 외곽선이 1픽셀이다. */
 	UPROPERTY(EditAnywhere, Category="Knight|PartShell", meta=(ClampMin=0.1))
-	float LineWidth = 1.5f;
+	float LineWidth = 1.f;
 
 	/** Encodes the IDs of visible parts for the screen-space outline. */
 	UPROPERTY()
@@ -113,6 +117,13 @@ protected:
 	/** 첫 조우에 스캔을 쏜다. */
 	UPROPERTY(EditAnywhere, Category="Knight|PartShell|Scan")
 	bool bScanOnEngage = true;
+
+	/**
+	 * 스캔 링이 몬스터에 닿을 때 모든 부위 셸을 벽 너머로 보여 준다. 끄면 조우 스캔은 바닥 링만 남고,
+	 * 부위 셸은 락온한 부위만 보인다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Knight|PartShell|Scan")
+	bool bRevealPartsOnScan = false;
 
 	/** 스캔 링이 퍼지는 속도. */
 	UPROPERTY(EditAnywhere, Category="Knight|PartShell|Scan", meta=(ClampMin=1, Units="cm/s"))
