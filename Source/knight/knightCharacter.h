@@ -40,6 +40,7 @@ class UknightThrusterComponent;
 class UknightWeaponWaterComponent;
 class UknightStatusFeedbackComponent;
 class UknightAttackSlopeComponent;
+class UknightBoundaryHoloComponent;
 class UGameplayEffect;
 struct FGameplayEffectSpec;
 struct FGameplayEventData;
@@ -129,6 +130,10 @@ class KNIGHT_API AknightCharacter : public ACharacter, public IAbilitySystemInte
 	/** 경사·턱에서 내려찍는 공격의 칼끝이 땅을 파고들지 않게, 공격하는 동안 몸을 앞뒤로 기울인다(연출 전용). */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
 	TObjectPtr<UknightAttackSlopeComponent> AttackSlope;
+
+	/** 투명 벽(BlockingVolume)에 막히면 닿은 자리에 홀로그램 격자를 띄운다(연출 전용). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components", meta = (AllowPrivateAccess = "true"))
+	TObjectPtr<UknightBoundaryHoloComponent> BoundaryHolo;
 
 	UPROPERTY()
 	TObjectPtr<UknightCoreAttributeSet> CoreAttributeSet;
