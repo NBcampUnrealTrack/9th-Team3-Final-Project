@@ -36,6 +36,9 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Settings")
 	bool AreSubtitlesEnabled();
 
+	/** 락온 데미지 계기를 보일지. 설정을 아직 못 읽었으면 켜진 것으로 본다(기본값). */
+	static bool IsDamageReadoutEnabled(const ULocalPlayer* Player);
+
 	/** Multiplier relative to the original HUD fonts, including the larger default. */
 	static float GetCombatGuideScale(const ULocalPlayer* Player);
 	FSimpleMulticastDelegate OnCombatGuideSizeChanged;

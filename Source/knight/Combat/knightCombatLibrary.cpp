@@ -398,6 +398,29 @@ static FVector FindParryContactLocation(const AActor* Defender, const AActor* At
 	return Defender->GetActorLocation() + Toward * 90.f + FVector::UpVector * 30.f;
 }
 
+namespace
+{
+	/** 때린 쪽 ASC에 타격 결과를 알린다(HUD 데미지 계기). 듣는 곳이 없으면 아무것도 하지 않는다. */
+	void ReportDealtHit(const UAbilitySystemComponent* SourceASC, AActor* Target, const FHitResult& Hit, float Damage,
+		bool bCritical, bool bWeakpoint, bool bGuarded, bool bNullified)
+	{
+		const UknightAbilitySystemComponent* const KnightASC = Cast<UknightAbilitySystemComponent>(SourceASC);
+		if (!KnightASC || !KnightASC->OnHitDealt.IsBound() || (Damage <= 0.f && !bNullified))
+		{
+			return;
+		}
+		FknightDealtHit Dealt;
+		Dealt.Target = Target;
+		Dealt.Part = ICombatInterface::Execute_ResolveHitPartBP(Target, Hit);
+		Dealt.Damage = Damage;
+		Dealt.bCritical = bCritical;
+		Dealt.bWeakpoint = bWeakpoint;
+		Dealt.bGuarded = bGuarded;
+		Dealt.bNullified = bNullified;
+		KnightASC->OnHitDealt.Broadcast(Dealt);
+	}
+}
+
 EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FHitResult& Hit, const FknightMeleeHitParams& Params)
 {
 	return ApplyMeleeHit(Attacker, Hit, Params, nullptr);
@@ -453,6 +476,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 				* PartMultiplier * (100.f / (100.f + Defense)) * TakenMultiplier;
 			Monster->OnHitWhileInvulnerable.Broadcast(Attacker, Hit, SourceAbility, EstimatedDamage);
 		}
+		ReportDealtHit(SourceASC, Target, Hit, 0.f, false, false, false, true);
 		return EknightHitOutcome::Evaded;
 	}
 
@@ -538,6 +562,10 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	SpecHandle.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_Damage, Params.BaseDamage);
 	SpecHandle.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_MotionValue, Params.MotionValue);
 	SpecHandle.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_PoiseDamage, Params.PoiseDamage);
+	// 치명타는 여기서 굴려 피해 실행에 넘긴다. 결과를 HUD 데미지 계기에도 알려야 해서다.
+	const float CriticalChance = SourceASC->GetNumericAttribute(UknightCoreAttributeSet::GetCriticalChanceAttribute());
+	const bool bCritical = CriticalChance > 0.f && FMath::FRand() < CriticalChance;
+	SpecHandle.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_Critical, bCritical ? 1.f : 0.f);
 	if (Params.MaxFlinchDuration > 0.f)
 	{
 		SpecHandle.Data->SetSetByCallerMagnitude(knightGameplayTags::SetByCaller_MaxFlinchDuration, Params.MaxFlinchDuration);
@@ -557,6 +585,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	}
 	const UknightCoreAttributeSet* const TargetCore = TargetASC->GetSet<UknightCoreAttributeSet>();
 	const float PoiseBeforeHit = TargetCore ? TargetCore->GetPoise() : 0.f;
+	const float HealthBeforeHit = TargetCore ? TargetCore->GetHealth() : 0.f;
 	const bool bWasKnockedDown = TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown);
 	FKnightHapticKnockdownScope KnockdownHaptics(Target, !bGuarding && !bWasKnockedDown ? Context.Get() : nullptr);
 	// End the pre-hit local slow before the effect can trigger poise-break hit stop.
@@ -572,6 +601,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		FKnightHapticGuardScope GuardScope(bGuarding ? Context.Get() : nullptr);
 		SourceASC->ApplyGameplayEffectSpecToTarget(*SpecHandle.Data, TargetASC);
 	}
+	const float HealthLost = TargetCore ? FMath::Max(0.f, HealthBeforeHit - TargetCore->GetHealth()) : 0.f;
 
 	if (bGuarding)
 	{
@@ -593,6 +623,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 			KnightSourceASC->PlayAttackImpactEffects(VisualHit, true);
 		}
 		DrawMeleeHitDebug(Attacker, InHit, Hit, EknightHitOutcome::Guarded, false, 0.f);
+		ReportDealtHit(SourceASC, Target, Hit, HealthLost, bCritical, false, true, false);
 		return EknightHitOutcome::Guarded;
 	}
 
@@ -612,6 +643,7 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 	// 나이트 전용 타격(PlayAttackImpactEffects)만 쓴다. 일반·약점 큐 모두 해당. 비어 있으면 공용 큐 그대로.
 	const UknightAbilitySystemComponent* const KnightAttackerASC = Cast<UknightAbilitySystemComponent>(SourceASC);
 	const bool bWeakpointHit = CueTag == knightGameplayTags::GameplayCue_Hit_Weakpoint.GetTag();
+	ReportDealtHit(SourceASC, Target, Hit, HealthLost, bCritical, bWeakpointHit, false, false);
 	// (2026-10-21) 약점 큐(번개)도 판타지 느낌이라 같이 대신한다. 약점은 나이트 타격을 더 크게(AttackImpactWeakpointScale).
 	const bool bKnightReplacesCue = KnightAttackerASC && KnightAttackerASC->ShouldReplaceSharedHitCue();
 	if (!bKnightReplacesCue)

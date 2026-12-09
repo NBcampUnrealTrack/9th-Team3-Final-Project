@@ -9,6 +9,7 @@
 #include "knightHUDMonsterReadout.generated.h"
 
 class AknightMonsterCharacterBase;
+class UknightHUDImpactReadout;
 class UknightHUDLockOnMarker;
 class UknightHUDMessageLog;
 class UknightVM_BossStatus;
@@ -148,7 +149,7 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0, Units="s"))
 	float FadeOutTime = 0.4f;
 
-	/** 이름판 아래 모서리에서 태그까지 거리. */
+	/** 이름판 아래 모서리에서 태그까지 거리. 데미지 계기가 떠 있으면 계기 아래로 비킨다. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Layout")
 	FVector2D PlateGap = FVector2D(0.f, 10.f);
 
@@ -196,6 +197,7 @@ private:
 	knightHUDDraw::FScreenLook GetScreenLook() const;
 	AknightMonsterCharacterBase* GetMonster() const;
 	UknightHUDLockOnMarker* FindLockOnMarker() const;
+	UknightHUDImpactReadout* FindImpactReadout() const;
 	UknightHUDMessageLog* FindMessageLog() const;
 	template <typename T> T* FindInLayout() const;
 
@@ -207,6 +209,7 @@ private:
 	TWeakObjectPtr<UknightVM_BossStatus> ViewModel;
 	TWeakObjectPtr<AknightMonsterCharacterBase> TrackedMonster;
 	mutable TWeakObjectPtr<UknightHUDLockOnMarker> LockOnMarker;
+	mutable TWeakObjectPtr<UknightHUDImpactReadout> ImpactReadout;
 	mutable TWeakObjectPtr<UknightHUDMessageLog> MessageLog;
 	FDelegateHandle ReadoutHandle;
 

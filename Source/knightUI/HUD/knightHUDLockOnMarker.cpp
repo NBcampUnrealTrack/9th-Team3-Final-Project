@@ -214,6 +214,10 @@ void UknightHUDLockOnMarker::TickMarker(UWorld* World, ELevelTick TickType, floa
 	{
 		FlashElapsed += Step;
 	}
+	if (HitPulseElapsed < HitPulseTime)
+	{
+		HitPulseElapsed += Step;
+	}
 	SetVisibility(UpdateLayout() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	ApplyAnimation();
 }
@@ -228,6 +232,11 @@ bool UknightHUDLockOnMarker::GetPlateAnchor(const AActor*& OutTarget, FVector2D&
 	OutPlateCorner = PlateAnchor;
 	bOutFlipped = bFlipped;
 	return true;
+}
+
+void UknightHUDLockOnMarker::PlayHitPulse()
+{
+	HitPulseElapsed = 0.f;
 }
 
 bool UknightHUDLockOnMarker::UpdateLayout()
@@ -330,7 +339,10 @@ void UknightHUDLockOnMarker::ApplyAnimation()
 
 	if (Box)
 	{
-		Box->SetRenderScale(FVector2D(FMath::Lerp(BoxStartScale, 1.f, BoxAlpha)));
+		// 타격 순간 살짝 조였다 풀린다(사인 반주기라 끝에서 정확히 1로 돌아온다).
+		const float PulseAlpha = HitPulseTime > 0.f && HitPulseElapsed < HitPulseTime ? HitPulseElapsed / HitPulseTime : 1.f;
+		const float Pulse = 1.f - HitPulseScale * FMath::Sin(UE_PI * PulseAlpha);
+		Box->SetRenderScale(FVector2D(FMath::Lerp(BoxStartScale, 1.f, BoxAlpha) * Pulse));
 		Box->SetRenderOpacity(BoxAlpha);
 	}
 	if (PartFrame)

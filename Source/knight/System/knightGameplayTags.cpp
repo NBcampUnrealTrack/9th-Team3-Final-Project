@@ -117,6 +117,7 @@ namespace knightGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_MotionValue, "SetByCaller.MotionValue", "Per-attack motion value multiplier.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_BoostCost, "SetByCaller.BoostCost", "Boost gauge cost.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_Healing, "SetByCaller.Healing", "Health restored (repair kit).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_Critical, "SetByCaller.Critical", "Critical roll decided by the caller (1 = critical, 0 = not). Missing = the damage execution rolls it.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(SetByCaller_MaxFlinchDuration, "SetByCaller.MaxFlinchDuration", "Optional cap in seconds on Flinch hit-react duration. Zero uses full montage.");
 
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(GameplayCue_Hit_Melee, "GameplayCue.Hit.Melee", "Melee hit feedback.");

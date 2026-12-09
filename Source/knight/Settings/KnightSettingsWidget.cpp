@@ -309,6 +309,7 @@ void UKnightSettingsWidget::CopyPersonal(UknightSharedSettings* To, const Uknigh
 	To->bInvertLookY = From->bInvertLookY;
 	To->CameraShakeScale = From->CameraShakeScale;
 	To->bSubtitlesEnabled = From->bSubtitlesEnabled;
+	To->bDamageReadoutEnabled = From->bDamageReadoutEnabled;
 	To->CombatGuideTextSize = From->CombatGuideTextSize;
 	To->MasterVolume = From->MasterVolume;
 	To->MusicVolume = From->MusicVolume;
@@ -369,6 +370,7 @@ FString UKnightSettingsWidget::GetValue(FName Id, bool bSaved) const
 		}
 	}
 	if (Id == TEXT("Subtitles")) return OnOff(P->bSubtitlesEnabled);
+	if (Id == TEXT("DamageReadout")) return OnOff(P->bDamageReadoutEnabled);
 	if (Id == TEXT("FOV")) return Number(80.f + P->FieldOfViewOffset);
 	if (Id == TEXT("Gamma")) return Number(P->Gamma * 100.f);
 	if (Id == TEXT("Brightness")) return Number(P->Brightness * 100.f);
@@ -534,6 +536,10 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		Light.Items.Add(Slider(TEXT("Gamma"), LOCTEXT("Gamma", "감마"), LOCTEXT("GammaDesc", "게임 장면의 중간 밝기를 조절합니다. 100이 기본값입니다."), 80.f, 120.f));
 		Light.Items.Add(Slider(TEXT("Brightness"), LOCTEXT("Brightness", "밝기"), LOCTEXT("BrightnessDesc", "기존 장면에 밝기 보정을 적용합니다. 조명과 자동 노출 설정은 유지됩니다."), 80.f, 120.f));
 		Light.Note = LOCTEXT("CalibrationNote", "장면에 즉시 미리 적용됩니다. 적용하면 저장하고, 되돌리면 이전 값으로 복원합니다. UI와 타이틀 영상은 보정 대상이 아닙니다.");
+
+		FKnightSettingSection& Combat = AddSection(LOCTEXT("SectionCOMBATDISPLAY", "전투 표시"));
+		Combat.Items.Add(Toggle(TEXT("DamageReadout"), LOCTEXT("DamageReadout", "데미지 표시"),
+			LOCTEXT("DamageReadoutDesc", "락온한 대상에게 준 피해를 락온 표시 옆 계기에 숫자로 보여 줍니다.")));
 	}
 
 	for (FKnightSettingSection& Section : OutSections)
@@ -554,7 +560,7 @@ int32 UKnightSettingsWidget::GetDirtyCount() const
 		TEXT("MuteUnfocused"), TEXT("WindowMode"), TEXT("Display"), TEXT("Resolution"), TEXT("FPS"), TEXT("VSync"), TEXT("DLSS"), TEXT("AA"), TEXT("Shadows"), TEXT("Textures"),
 		TEXT("Effects"), TEXT("PostProcess"), TEXT("ViewDistance"), TEXT("RenderScale"), TEXT("MotionBlur"), TEXT("MouseSensitivity"),
 		TEXT("MouseAcceleration"), TEXT("GamepadSensitivity"), TEXT("InvertLookY"), TEXT("CameraShake"), TEXT("Master"), TEXT("Music"), TEXT("SFX"), TEXT("Voice"), TEXT("Subtitles"), TEXT("CombatGuideTextSize"),
-		TEXT("FOV"), TEXT("Gamma"), TEXT("Brightness"), TEXT("Language"), TEXT("Dubbing") };
+		TEXT("FOV"), TEXT("DamageReadout"), TEXT("Gamma"), TEXT("Brightness"), TEXT("Language"), TEXT("Dubbing") };
 	int32 Count = 0;
 	for (const FName Id : Ids)
 	{
@@ -577,7 +583,7 @@ bool UKnightSettingsWidget::IsPersonalDirty() const
 		|| A.FieldOfViewOffset != B.FieldOfViewOffset || A.Brightness != B.Brightness || A.Gamma != B.Gamma
 		|| A.CombatGuideTextSize != B.CombatGuideTextSize || A.bSubtitlesEnabled != B.bSubtitlesEnabled || A.MasterVolume != B.MasterVolume
 		|| A.MusicVolume != B.MusicVolume || A.SFXVolume != B.SFXVolume || A.VoiceVolume != B.VoiceVolume || A.bMuteWhenUnfocused != B.bMuteWhenUnfocused
-		|| A.DubbingCulture != B.DubbingCulture;
+		|| A.DubbingCulture != B.DubbingCulture || A.bDamageReadoutEnabled != B.bDamageReadoutEnabled;
 }
 
 bool UKnightSettingsWidget::IsKeyDirty() const
@@ -606,7 +612,8 @@ bool UKnightSettingsWidget::IsCurrentTabDirty() const
 			|| Draft.CombatGuideTextSize != Saved.CombatGuideTextSize || Draft.VoiceVolume != Saved.VoiceVolume || Draft.bMuteWhenUnfocused != Saved.bMuteWhenUnfocused
 			|| Draft.DubbingCulture != Saved.DubbingCulture || Draft.bSubtitlesEnabled != Saved.bSubtitlesEnabled || DraftCulture != SavedCulture;
 	case 3:
-		return Draft.FieldOfViewOffset != Saved.FieldOfViewOffset || Draft.Brightness != Saved.Brightness || Draft.Gamma != Saved.Gamma;
+		return Draft.FieldOfViewOffset != Saved.FieldOfViewOffset || Draft.Brightness != Saved.Brightness || Draft.Gamma != Saved.Gamma
+			|| Draft.bDamageReadoutEnabled != Saved.bDamageReadoutEnabled;
 	default:
 		return false;
 	}
@@ -738,6 +745,7 @@ void UKnightSettingsWidget::OptionEdited(FName Id, const FString& Value)
 		else if (Value == TEXT("GuideExtraLarge")) DraftPersonal->CombatGuideTextSize = EKnightCombatGuideSize::ExtraLarge;
 	}
 	else if (Id == TEXT("Subtitles")) DraftPersonal->bSubtitlesEnabled = bOn;
+	else if (Id == TEXT("DamageReadout")) DraftPersonal->bDamageReadoutEnabled = bOn;
 	else if (Id == TEXT("FOV")) DraftPersonal->FieldOfViewOffset = FMath::Clamp(FCString::Atof(*Value) - 80.f, -20.f, 30.f);
 	else if (Id == TEXT("Gamma")) DraftPersonal->Gamma = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.8f, 1.2f);
 	else if (Id == TEXT("Brightness")) DraftPersonal->Brightness = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.8f, 1.2f);
@@ -1061,6 +1069,7 @@ void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
 		if (!bDefaults) DraftPersonal->FieldOfViewOffset = Source.FieldOfViewOffset;
 		DraftPersonal->Brightness = Source.Brightness;
 		DraftPersonal->Gamma = Source.Gamma;
+		DraftPersonal->bDamageReadoutEnabled = Source.bDamageReadoutEnabled;
 		PreviewDisplay(DraftPersonal);
 		break;
 	default:
