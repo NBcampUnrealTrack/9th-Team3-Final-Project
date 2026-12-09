@@ -144,6 +144,7 @@ void UknightPartScanSubsystem::StartScan(const FVector& Origin, UMaterialInterfa
 			}
 		});
 		MonsterDepthCapture->SetVisibility(true);
+		KnightPartScan::SyncToPlayerView(MonsterDepthCapture);
 		MonsterDepthCapture->CaptureSceneDeferred();
 		Volume->bEnabled = true;
 	}
@@ -162,6 +163,7 @@ void UknightPartScanSubsystem::Tick(float DeltaTime)
 		return;
 	}
 	ScanRadius += ScanSpeed * DeltaTime;
+	KnightPartScan::SyncToPlayerView(MonsterDepthCapture);
 
 	for (const TWeakObjectPtr<UknightMonsterPartShellComponent>& Shell : Shells)
 	{

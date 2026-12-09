@@ -41,6 +41,8 @@ UknightMonsterPartShellComponent::UknightMonsterPartShellComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
+	// 카메라 갱신(UpdateCameraManager) 뒤에 돌아야 마스크 캡처가 이번 프레임 시점과 맞는다.
+	PrimaryComponentTick.TickGroup = TG_PostUpdateWork;
 	ShellMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Knight/Creatures/Shared/PartShell/M_PartShell.M_PartShell")));
 	ShellXRayMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Knight/Creatures/Shared/PartShell/M_PartShell_XRay.M_PartShell_XRay")));
 	ScanMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Game/Knight/Creatures/Shared/PartShell/M_PartScan.M_PartScan")));
@@ -181,7 +183,7 @@ void UknightMonsterPartShellComponent::DebugSetMaterialScalar(FName Name, float 
 
 void UknightMonsterPartShellComponent::PlayScanReveal()
 {
-	if (!EnsureBuilt())
+	if (!bRevealPartsOnScan || !EnsureBuilt())
 	{
 		return;
 	}
@@ -392,6 +394,11 @@ void UknightMonsterPartShellComponent::TickComponent(float DeltaTime, ELevelTick
 			MID->SetScalarParameterValue(GetOpacityParam(Index), Opacities[Index]);
 			MaskMaterial->SetScalarParameterValue(GetOpacityParam(Index), Opacities[Index] > KINDA_SMALL_NUMBER ? 1.f : 0.f);
 		}
+	}
+	if (bAnyVisible)
+	{
+		// 마스크는 화면과 같은 시점으로 찍혀야 셸 픽셀과 맞는다.
+		KnightPartScan::SyncToPlayerView(MaskCapture);
 	}
 	if (ShellMesh->IsVisible() != bAnyVisible)
 	{
