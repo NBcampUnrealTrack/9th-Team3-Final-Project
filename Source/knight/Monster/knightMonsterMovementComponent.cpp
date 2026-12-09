@@ -441,7 +441,7 @@ FVector UknightMonsterMovementComponent::SteerAroundRock(const FVector& Desired)
 		{
 			continue;
 		}
-		const float Radius = Crystal->GetCoverRadius() + CapsuleRadius + RockSteerMargin;
+		const float Radius = Crystal->GetMonsterBlockRadius() + CapsuleRadius + RockSteerMargin;
 		const FVector ToRock = (Crystal->GetActorLocation() - Location) * FVector(1.f, 1.f, 0.f);
 		const float Along = FVector::DotProduct(ToRock, Dir);
 		const float Distance = ToRock.Size();
@@ -559,6 +559,8 @@ FVector UknightMonsterMovementComponent::LimitMoveByBody(const FVector& Delta, b
 	// 기믹 바위(AknightMonsterCrystal)의 메시는 Destructible이다. WorldStatic만 보면 바위를 모두 놓친다.
 	Objects.AddObjectTypesToQuery(ECC_Destructible);
 	Objects.AddObjectTypesToQuery(ECC_WorldDynamic);
+	// 바위 둘레 몬스터 전용 벽(MonsterWall). 몸 앞 끝도 캡슐과 같은 거리에서 멈춘다.
+	Objects.AddObjectTypesToQuery(ECC_knightMonsterWall);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(knightMonsterBodyFront), false, CharacterOwner);
 	TArray<FHitResult> Hits;
 	World->SweepMultiByObjectType(Hits, Start, End, FQuat::Identity, Objects, FCollisionShape::MakeSphere(Radius), Params);

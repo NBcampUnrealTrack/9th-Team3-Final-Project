@@ -95,14 +95,14 @@ private:
 	bool ChooseLeft() const;
 
 	UFUNCTION()
-	void HandleTick(int32 ActionNumber);
+	void HandleTick(float DeltaTime);
 
 	UFUNCTION()
 	void HandleMontageEnded();
 
 	/** bWalkAround: 타깃 둘레를 걸어 도는 이동 입력을 매 틱 넣는다. */
 	UFUNCTION()
-	void HandleWalkAroundTick(int32 ActionNumber);
+	void HandleWalkAroundTick(float DeltaTime);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> ActiveMontage;

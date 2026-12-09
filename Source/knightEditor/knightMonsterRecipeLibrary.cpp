@@ -2749,6 +2749,56 @@ bool UknightMonsterRecipeLibrary::ResampleBlendSpace(UBlendSpace* BlendSpace)
 	return true;
 }
 
+bool UknightMonsterRecipeLibrary::SetLegPlacementValue(UAnimBlueprint* AnimBlueprint, const FString& PropertyName, const FString& ValueText, FString& OutOldValue)
+{
+	if (!AnimBlueprint)
+	{
+		return false;
+	}
+	const FProperty* const Property = FAnimNode_knightLegPlacement::StaticStruct()->FindPropertyByName(FName(*PropertyName));
+	if (!Property)
+	{
+		UE_LOG(LogTemp, Error, TEXT("SetLegPlacementValue: Knight Leg Placement에 %s가 없습니다."), *PropertyName);
+		return false;
+	}
+	TArray<UEdGraph*> Graphs;
+	AnimBlueprint->GetAllGraphs(Graphs);
+	for (UEdGraph* const Graph : Graphs)
+	{
+		if (!Graph)
+		{
+			continue;
+		}
+		for (UEdGraphNode* const Node : Graph->Nodes)
+		{
+			if (!Node || Node->GetClass()->GetFName() != TEXT("AnimGraphNode_knightLegPlacement"))
+			{
+				continue;
+			}
+			FAnimNode_knightLegPlacement* const LegNode = knightRecipe::ValuePtr<FAnimNode_knightLegPlacement>(Node->GetClass(), Node, TEXT("Node"), nullptr);
+			if (!LegNode)
+			{
+				return false;
+			}
+			void* const ValuePtr = Property->ContainerPtrToValuePtr<void>(LegNode);
+			OutOldValue.Reset();
+			Property->ExportText_Direct(OutOldValue, ValuePtr, ValuePtr, nullptr, PPF_None);
+			AnimBlueprint->Modify();
+			Node->Modify();
+			if (!Property->ImportText_Direct(*ValueText, ValuePtr, nullptr, PPF_None))
+			{
+				UE_LOG(LogTemp, Error, TEXT("SetLegPlacementValue: %s 값을 읽지 못했습니다: %s"), *PropertyName, *ValueText);
+				return false;
+			}
+			FBlueprintEditorUtils::MarkBlueprintAsModified(AnimBlueprint);
+			FKismetEditorUtilities::CompileBlueprint(AnimBlueprint, EBlueprintCompileOptions::SkipGarbageCollection);
+			return true;
+		}
+	}
+	UE_LOG(LogTemp, Error, TEXT("SetLegPlacementValue: %s에 Knight Leg Placement 노드가 없습니다."), *AnimBlueprint->GetName());
+	return false;
+}
+
 bool UknightMonsterRecipeLibrary::SetMontageSegmentRange(UAnimMontage* Montage, int32 SegmentIndex, float StartTime, float EndTime)
 {
 	if (!Montage || Montage->SlotAnimTracks.IsEmpty())

@@ -25,6 +25,7 @@ class UDecalComponent;
 class UNiagaraComponent;
 class USoundBase;
 class UStaticMeshComponent;
+class USphereComponent;
 class UInstancedStaticMeshComponent;
 class UProceduralMeshComponent;
 class UPointLightComponent;
@@ -598,6 +599,8 @@ public:
 	float GetCoverRadius() const { return CoverRadius; }
 	/** 이 몬스터의 캡슐을 지금 막는지(땅에 서 있고, bBlockMonsters이고, 겹쳐서 잠시 통과시키는 중이 아님). 몬스터 이동이 바위를 돌아갈 때 쓴다. */
 	bool BlocksMonster(const AActor& Monster) const;
+	/** 몬스터가 바위를 돌아갈 때 피해야 하는 반경(위에서 본 반지름). 엄폐 반경과 몬스터 전용 벽(MonsterWallA/B) 중 더 먼 쪽. */
+	float GetMonsterBlockRadius() const;
 	float GetExplosionRadius() const { return ExplosionRadius; }
 
 	UFUNCTION(BlueprintPure, Category="Knight|Crystal")
@@ -698,6 +701,17 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
 	TObjectPtr<UAbilitySystemComponent> AbilitySystem;
+
+	/**
+	 * 몬스터 캡슐만 막는 바위 둘레 구 2개(MonsterWall 채널). 플레이어·카메라·투사체·근접 판정은 통과해 바위 바로 옆까지 붙을 수 있고,
+	 * 몸이 큰 몬스터는 울퉁불퉁한 메시 대신 매끈한 구면에 미끄러져 바위에 파묻히거나 모서리에서 떨지 않는다.
+	 * 반지름이 1cm 이하면 끈다(기본). 던진 바위는 쓰지 않는다. 길쭉한 바위는 긴 축 양끝에 하나씩 둔다.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
+	TObjectPtr<USphereComponent> MonsterWallA;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Components")
+	TObjectPtr<USphereComponent> MonsterWallB;
 
 	/** 엄폐 반경(위에서 본 반지름). 메시 굵기에 맞춘다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal", meta=(ClampMin=1, Units="cm"))
@@ -967,6 +981,10 @@ private:
 	void RefreshMonsterBlocking();
 	/** 몬스터 캡슐이 바위 반경 안에 겹쳐 있는지(위에서 본 거리 + 높이). */
 	bool IsOverlappingMonster(const AknightMonsterCharacterBase& Monster) const;
+	/** 몬스터 전용 벽을 바위 메시 충돌과 상태에 맞춰 켜고 끈다. 메시 충돌을 바꾼 직후마다 부른다. */
+	void SyncMonsterWalls();
+	/** 반지름을 준 몬스터 전용 벽인가(켜져 있는지와 상관없이). 던진 바위는 쓰지 않는다. */
+	bool UsesMonsterWall(const USphereComponent* Wall) const;
 	void SetMonsterPassThrough(AknightMonsterCharacterBase& Monster, bool bPassThrough);
 	/** 잠시 통과시킨 몬스터가 바위에서 벗어났는지 확인해 다시 막는다. */
 	void CheckPassThroughMonsters();

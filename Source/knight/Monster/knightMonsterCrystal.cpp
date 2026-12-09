@@ -11,6 +11,7 @@
 #include "Components/DecalComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/CollisionProfile.h"
@@ -72,6 +73,27 @@ AknightMonsterCrystal::AknightMonsterCrystal()
 	// 궁극기 안개처럼 바닥에 까는 데칼이 바위 표면에 칠해지지 않게 한다.
 	Mesh->SetReceivesDecals(false);
 	Mesh->SetMobility(EComponentMobility::Movable);
+
+	// 몬스터 전용 벽: 오브젝트 채널이 MonsterWall이라 그 채널을 Block하는 몬스터 캡슐만 막힌다.
+	// 몬스터 캡슐(Pawn)에만 Block으로 반응하고, 플레이어 캡슐은 MonsterWall에 Ignore라 지나간다. 반지름은 Blueprint에서 준다.
+	auto MakeMonsterWall = [this](const FName Name)
+	{
+		USphereComponent* const Wall = CreateDefaultSubobject<USphereComponent>(Name);
+		Wall->SetupAttachment(Mesh);
+		Wall->InitSphereRadius(0.f);
+		Wall->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Wall->SetCollisionObjectType(ECC_knightMonsterWall);
+		Wall->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Wall->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+		Wall->SetGenerateOverlapEvents(false);
+		Wall->SetCanEverAffectNavigation(false);
+		Wall->CanCharacterStepUpOn = ECB_No;
+		// 흑관 캡슐 아래 반구 중심 높이쯤에 두면 닿는 면이 수평이라 위로 타고 오르지 않는다.
+		Wall->SetRelativeLocation(FVector(0.f, 0.f, 300.f));
+		return Wall;
+	};
+	MonsterWallA = MakeMonsterWall(TEXT("MonsterWallA"));
+	MonsterWallB = MakeMonsterWall(TEXT("MonsterWallB"));
 
 	AbilitySystem = CreateDefaultSubobject<UAbilitySystemComponent>(TEXT("AbilitySystem"));
 
@@ -171,6 +193,7 @@ void AknightMonsterCrystal::BeginPlay()
 	}
 	UpdateMaterial();
 	UpdateHumLoop();
+	SyncMonsterWalls();
 
 	UWorld* const World = GetWorld();
 	if (UknightMonsterCrystalSubsystem* const Crystals = World->GetSubsystem<UknightMonsterCrystalSubsystem>())
@@ -248,7 +271,54 @@ bool AknightMonsterCrystal::IsOverlappingMonster(const AknightMonsterCharacterBa
 	const UCapsuleComponent* const Capsule = Monster.GetCapsuleComponent();
 	const float Reach = CoverRadius + (Capsule ? Capsule->GetScaledCapsuleRadius() : 0.f);
 	const FVector Base = RegrowAge >= 0.f ? RestLocation : GetActorLocation();
-	return FVector::DistSquared2D(Monster.GetActorLocation(), Base) < FMath::Square(Reach);
+	if (FVector::DistSquared2D(Monster.GetActorLocation(), Base) < FMath::Square(Reach))
+	{
+		return true;
+	}
+	// 몬스터 전용 벽이 엄폐 반경보다 크면 벽 안에 든 것도 겹침이다. 솟아오른 벽 안에 갇혀 밀려나며 튀지 않게, 벗어날 때까지 통과시킨다.
+	const float CapsuleRadius = Capsule ? Capsule->GetScaledCapsuleRadius() : 0.f;
+	for (const USphereComponent* const Wall : {MonsterWallA.Get(), MonsterWallB.Get()})
+	{
+		if (UsesMonsterWall(Wall))
+		{
+			const FVector Center = Base + (Wall->GetComponentLocation() - GetActorLocation());
+			if (FVector::DistSquared2D(Monster.GetActorLocation(), Center) < FMath::Square(Wall->GetScaledSphereRadius() + CapsuleRadius))
+			{
+				return true;
+			}
+		}
+	}
+	return false;
+}
+
+bool AknightMonsterCrystal::UsesMonsterWall(const USphereComponent* const Wall) const
+{
+	return Wall && !bThrown && bBlockMonsters && Wall->GetUnscaledSphereRadius() > 1.f;
+}
+
+void AknightMonsterCrystal::SyncMonsterWalls()
+{
+	const bool bStanding = Mesh->IsCollisionEnabled() && State != EknightCrystalState::Broken;
+	for (USphereComponent* const Wall : {MonsterWallA.Get(), MonsterWallB.Get()})
+	{
+		if (Wall)
+		{
+			Wall->SetCollisionEnabled(bStanding && UsesMonsterWall(Wall) ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
+		}
+	}
+}
+
+float AknightMonsterCrystal::GetMonsterBlockRadius() const
+{
+	float Radius = CoverRadius;
+	for (const USphereComponent* const Wall : {MonsterWallA.Get(), MonsterWallB.Get()})
+	{
+		if (UsesMonsterWall(Wall))
+		{
+			Radius = FMath::Max(Radius, static_cast<float>(FVector::Dist2D(Wall->GetComponentLocation(), GetActorLocation())) + Wall->GetScaledSphereRadius());
+		}
+	}
+	return Radius;
 }
 
 void AknightMonsterCrystal::SetMonsterPassThrough(AknightMonsterCharacterBase& Monster, const bool bPassThrough)
@@ -474,6 +544,7 @@ void AknightMonsterCrystal::BeginForm(const FVector& Center, AActor* InAimTarget
 	// 뭉치는 동안·조준하는 동안·날아가는 동안은 엄폐물도, 타격 대상도 아니다(터진 바위처럼 Broken). 박히면 Normal이 된다.
 	SetState(EknightCrystalState::Broken);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SyncMonsterWalls();
 	SetActorLocation(Center, false, nullptr, ETeleportType::TeleportPhysics);
 	RegrowDepth = Mesh->GetStaticMesh()->GetBoundingBox().Max.Z * GetActorScale3D().Z + 20.f;
 	ThrowStart = Center;
@@ -1429,6 +1500,7 @@ void AknightMonsterCrystal::Land()
 		UE_LOG(LogknightAI, Log, TEXT("%s: crater mesh does not fit the ground here, using the crater decal."), *GetName());
 	}
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	SyncMonsterWalls();
 	PushPlayersAway();
 	PushPlayersOutOfMesh();
 	RefreshMonsterBlocking();
@@ -2426,6 +2498,7 @@ void AknightMonsterCrystal::Crumble()
 	UpdateMaterial();
 	Mesh->SetVisibility(false, true);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SyncMonsterWalls();
 	if (RegrowLandEffect)
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, RegrowLandEffect, GetActorLocation(), GetActorRotation(), FVector(RegrowLandEffectScale));
@@ -2456,6 +2529,7 @@ bool AknightMonsterCrystal::Absorb()
 	UpdateMaterial();
 	Mesh->SetVisibility(false, true);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SyncMonsterWalls();
 	UE_LOG(LogknightAI, Log, TEXT("%s: absorbed."), *GetName());
 	if (bThrown)
 	{
@@ -2489,6 +2563,7 @@ void AknightMonsterCrystal::SetCollapseAbsorbed(bool bAbsorbed)
 	{
 		Mesh->SetVisibility(false, true);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		SyncMonsterWalls();
 	}
 }
 
@@ -2596,6 +2671,7 @@ void AknightMonsterCrystal::Restore()
 	{
 		Mesh->SetVisibility(true, true);
 		Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		SyncMonsterWalls();
 		RefreshMonsterBlocking();
 		SetState(EknightCrystalState::Normal);
 		return;
@@ -2627,6 +2703,7 @@ void AknightMonsterCrystal::StartRise()
 {
 	bRisen = true;
 	Mesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	SyncMonsterWalls();
 	PushPlayersAway();
 	PushPlayersOutOfMesh();
 	RefreshMonsterBlocking();
@@ -2831,6 +2908,7 @@ void AknightMonsterCrystal::SetState(EknightCrystalState NewState)
 	{
 		Drain = 0.f;
 	}
+	SyncMonsterWalls();
 	// 오염 색이 차오르고 빠지는 동안, 예고가 차는 동안만 틱한다.
 	SetActorTickEnabled(true);
 	UpdateHumLoop();
@@ -3258,6 +3336,7 @@ void AknightMonsterCrystal::Explode()
 	UpdateMaterial();
 	Mesh->SetVisibility(false, true);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	SyncMonsterWalls();
 
 	if (ExplosionEffect)
 	{

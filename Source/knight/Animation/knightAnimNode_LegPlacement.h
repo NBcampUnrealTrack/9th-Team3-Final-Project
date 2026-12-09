@@ -132,6 +132,14 @@ struct KNIGHT_API FAnimNode_knightLegPlacement : public FAnimNode_SkeletalContro
 	float MaxLegExtension = 0.97f;
 
 	/**
+	 * 무릎·팔꿈치가 굽는 방향(IK 극 방향)을 실제로 디딜 발 위치(발 고정이 옮긴 위치) 기준으로 잡는다. 끄면 애니메이션 발 위치 기준(이전 동작).
+	 * 발이 고정된 채 몸이 돌거나 나아가면 애니메이션 발과 디딘 발이 크게 벌어져, 애니메이션 기준 극 방향이 실제 다리 축과 어긋나고
+	 * 팔꿈치가 몸 안쪽으로 꺾이거나 뒤집힌다(흑관 앞다리).
+	 */
+	UPROPERTY(EditAnywhere, Category="Legs")
+	bool bPoleFollowsLockedFoot = false;
+
+	/**
 	 * 애니메이션에서 발이 땅 근처(다리 길이의 이 비율 안)에 있으면 접지점을 땅에 딱 붙인다. 2배 높이까지 서서히 줄어 원래 높이로 돌아간다.
 	 * 애니메이션이 디딘 발을 살짝 들고 있거나(잔열 대기 자세의 앞발) 땅에 묻고 있어도 바닥에 닿아 보인다. 0이면 끈다.
 	 */
@@ -153,6 +161,13 @@ struct KNIGHT_API FAnimNode_knightLegPlacement : public FAnimNode_SkeletalContro
 	/** 고정 위치와 애니메이션 발 위치가 다리 길이의 이 비율만큼 벌어지면 다리가 닿지 않는 것으로 보고 푼다. 자동 발 딛기 중이면 풀지 않고 바로 옮겨 딛는다. */
 	UPROPERTY(EditAnywhere, Category="Foot Lock", meta=(ClampMin=0))
 	float MaxFootLockStretch = 0.6f;
+
+	/**
+	 * 고정한 발을 몸과 반대로 돌려 월드 방향을 지키는 최대 각도. 넘으면 발목은 몸을 따라 돌고, 이 각도의 80%를 넘은 발은 옮겨 디딜 후보가 된다.
+	 * 0이면 제한하지 않는다(이전 동작). 앞발이 회전 중심에서 먼 몬스터(흑관)는 제자리 회전 동안 디딤 차례를 기다리는 발목이 정강이 대비 크게 비틀린다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Foot Lock", meta=(ClampMin=0, ClampMax=180, Units="deg"))
+	float MaxFootLockYaw = 0.f;
 
 	/**
 	 * 발 고정으로 발이 끌린 방향 변화(어깨에서 본 각도) 중 이 비율을 어깨뼈(다리 뿌리의 부모, 앞다리면 견갑골)가 먼저 돌아 나눠 진다.

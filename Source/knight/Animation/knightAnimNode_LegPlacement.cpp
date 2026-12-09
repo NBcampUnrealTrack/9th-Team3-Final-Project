@@ -543,8 +543,13 @@ void FAnimNode_knightLegPlacement::ApplyFootLock(const FknightLegPlacementLeg& L
 	InOutEffectorCS.X = FMath::Lerp(InOutEffectorCS.X, TargetCS.X, static_cast<double>(Leg.LockAlpha));
 	InOutEffectorCS.Y = FMath::Lerp(InOutEffectorCS.Y, TargetCS.Y, static_cast<double>(Leg.LockAlpha));
 	InOutEffectorCS.Z += Leg.bStepping ? Lift : Lift * Leg.LockAlpha;
-	// 몸이 돈 만큼 발을 반대로 돌려 월드 방향을 유지한다.
-	OutYawCorrection = Leg.LockAlpha * FRotator::NormalizeAxis(TargetYaw - ComponentYaw);
+	// 몸이 돈 만큼 발을 반대로 돌려 월드 방향을 유지한다. 상한을 넘으면 발목이 정강이 대비 비틀리지 않게 그만큼은 몸을 따라 돈다.
+	double YawOffset = FRotator::NormalizeAxis(TargetYaw - ComponentYaw);
+	if (MaxFootLockYaw > 0.f)
+	{
+		YawOffset = FMath::Clamp(YawOffset, -static_cast<double>(MaxFootLockYaw), static_cast<double>(MaxFootLockYaw));
+	}
+	OutYawCorrection = Leg.LockAlpha * YawOffset;
 }
 
 void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms)
@@ -773,6 +778,11 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 			const FVector PB = Poses[B].FootCS.GetLocation() - PelvisNew.GetLocation();
 			return PA.X * PB.X < 0.0 && PA.Y * PB.Y < 0.0;
 		};
+		// 몸이 돌아 고정한 발목이 비틀림 상한 가까이 가면, 거리로는 아직 버틸 만해도 미리 옮겨 딛는다.
+		auto IsYawOverLimit = [&](const FknightLegPlacementLeg& Leg)
+		{
+			return MaxFootLockYaw > 0.f && FMath::Abs(FRotator::NormalizeAxis(Leg.LockedYaw - ComponentYaw)) > MaxFootLockYaw * 0.8;
+		};
 		TArray<int32, TInlineAllocator<4>> Stepping;
 		TArray<int32, TInlineAllocator<4>> Candidates;
 		for (int32 Index = 0; Index < Poses.Num(); ++Index)
@@ -782,7 +792,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 			{
 				Stepping.Add(Index);
 			}
-			else if (Leg.bLocked && (PredictedDrift(Index) > StepTriggerRatio || Leg.bOverReach))
+			else if (Leg.bLocked && (PredictedDrift(Index) > StepTriggerRatio || Leg.bOverReach || IsYawOverLimit(Leg)))
 			{
 				Candidates.Add(Index);
 			}
@@ -921,7 +931,8 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 
 		// 무릎이 원래 굽은 쪽을 유지하도록, 엉덩이-발 선에서 무릎 쪽으로 밀어 낸 점을 무릎 목표로 쓴다.
 		// 애니메이션 다리가 거의 펴져 굽은 쪽이 흐리면 마지막으로 분명했던 방향을 쓴다.
-		const FVector Axis = (FootCS.GetLocation() - RootLocation).GetSafeNormal();
+		// bPoleFollowsLockedFoot면 엉덩이-발 선을 실제로 디딜 위치(Effector)로 그어, 고정된 발이 멀리 끌려도 굽는 면이 다리 축을 따라간다.
+		const FVector Axis = ((bPoleFollowsLockedFoot ? Effector : FootCS.GetLocation()) - RootLocation).GetSafeNormal();
 		const FVector JointOffset = JointCS.GetLocation() - RootLocation;
 		const FVector Bend = JointOffset - Axis * FVector::DotProduct(JointOffset, Axis);
 		if (Bend.Size() > ChainLength * 0.02)

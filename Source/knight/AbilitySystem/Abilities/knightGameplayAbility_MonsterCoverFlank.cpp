@@ -1,6 +1,6 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterCoverFlank.h"
 
-#include "Abilities/Tasks/AbilityTask_Repeat.h"
+#include "AbilitySystem/Abilities/knightAbilityTask_FrameTick.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -14,8 +14,6 @@
 
 namespace knightMonsterCoverFlank
 {
-	constexpr float TickInterval = 1.f / 60.f;
-	constexpr int32 MaxTicks = 100000;
 	// 바위에 비벼서 조금씩 밀리는 것은 옆자리로 다가간 것으로 세지 않는다.
 	constexpr float ProgressDistance = 40.f;
 	constexpr float NoProgressTime = 2.f;
@@ -91,7 +89,7 @@ FVector UknightGameplayAbility_MonsterCoverFlank::ComputeFlankPoint(const AActor
 	const float SideSign = FVector::DotProduct(MonsterLocation - CrystalLocation, Side) >= 0.f ? 1.f : -1.f;
 	const ACharacter* const Character = Cast<ACharacter>(&Monster);
 	const float CapsuleRadius = Character && Character->GetCapsuleComponent() ? Character->GetCapsuleComponent()->GetScaledCapsuleRadius() : 0.f;
-	const float SideDistance = Crystal.GetCoverRadius() + CapsuleRadius + SideMargin;
+	const float SideDistance = Crystal.GetMonsterBlockRadius() + CapsuleRadius + SideMargin;
 	const float BehindDistance = FMath::Min(BehindOffset, 0.5f * static_cast<float>(ToTarget.Size2D()));
 	FVector Offset = Side * SideSign * SideDistance + Behind * BehindDistance;
 	const float MaxReach = Crystal.GetExplosionRadius() * ExplosionRadiusRatio;
@@ -127,12 +125,13 @@ void UknightGameplayAbility_MonsterCoverFlank::ActivateAbility(const FGameplayAb
 	UE_LOG(LogknightAI, Log, TEXT("%s: target hides behind %s, flanks to %.0f cm from it."), *GetNameSafe(Monster), *GetNameSafe(Crystal),
 		FVector::Dist2D(FlankGoal, Crystal->GetActorLocation()));
 
-	UAbilityTask_Repeat* const TickTask = UAbilityTask_Repeat::RepeatAction(this, knightMonsterCoverFlank::TickInterval, knightMonsterCoverFlank::MaxTicks);
-	TickTask->OnPerformAction.AddDynamic(this, &ThisClass::HandleTick);
+	// 이동 입력은 매 프레임 넣는다(고정 주기로 넣으면 60프레임을 넘는 화면에서 몸이 떤다).
+	UknightAbilityTask_FrameTick* const TickTask = UknightAbilityTask_FrameTick::FrameTick(this);
+	TickTask->OnTick.AddDynamic(this, &ThisClass::HandleTick);
 	TickTask->ReadyForActivation();
 }
 
-void UknightGameplayAbility_MonsterCoverFlank::HandleTick(int32 ActionNumber)
+void UknightGameplayAbility_MonsterCoverFlank::HandleTick(const float DeltaTime)
 {
 	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
 	const UknightMonsterMovementComponent* const Movement = Monster ? Monster->GetMonsterMovementComponent() : nullptr;
@@ -144,7 +143,6 @@ void UknightGameplayAbility_MonsterCoverFlank::HandleTick(int32 ActionNumber)
 		EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, false);
 		return;
 	}
-	const float DeltaTime = GetMonsterTimeStep(knightMonsterCoverFlank::TickInterval);
 	Elapsed += DeltaTime;
 	const FVector ToGoal = FlankGoal - Monster->GetActorLocation();
 	const float GoalDistance = static_cast<float>(ToGoal.Size2D());
