@@ -27,6 +27,8 @@ struct FKnightTutorialFootfall
 	void PlayPlant(AknightMonsterCharacterBase& Trainer, APlayerController& Player, const FVector& Foot);
 	void PlayVoice(AknightMonsterCharacterBase& Trainer, USoundBase* Sound, const FVector& At, float Volume, float Pitch);
 	void Tick(float DeltaSeconds);
+	/** 남은 발소리·목소리를 서서히 줄인다. 이펙트와 흔들림은 Stop에서 정리한다. */
+	void FadeOut(float Seconds);
 	void Stop();
 
 private:

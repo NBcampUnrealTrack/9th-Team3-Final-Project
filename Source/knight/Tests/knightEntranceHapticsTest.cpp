@@ -179,7 +179,7 @@ bool FKnightEntranceHapticsTest::RunTest(const FString& Parameters)
 	ExpectRoar(TEXT("Tutorial walk"), E::Count);
 	Advance(.5f);
 	ExpectRoar(TEXT("Camera rises before the threat"), E::Count);
-	Advance(1.3f);
+	Advance(Entrance->GetRoarStartSeconds() - Entrance->GetElapsedSeconds() + .05f);
 	ExpectRoar(TEXT("Tutorial roar onset"), E::MinotaurRoar);
 	Track->TickComponent(.1f, LEVELTICK_All, nullptr);
 	Track->TickComponent(10.f, LEVELTICK_All, nullptr);
