@@ -99,6 +99,28 @@ struct KNIGHT_API FknightMonsterHitFlinch
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Flinch|Weak", meta=(ClampMin=0, ClampMax=1))
 	float WeakStrengthScale = 0.5f;
+
+	/**
+	 * 켜면 몸 전체 피격 애니메이션 대신 맞은 뼈(와 그 부모 일부)만 맞은 쪽에서 밀려 짧게 젖혔다가 되돌아온다.
+	 * 몸집이 작아 몸 전체가 흔들리면 어색한 몬스터(철산)에 쓴다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Flinch|Bone Punch")
+	bool bBonePunch = false;
+
+	/** 피해가 0일 때와 FullDamage 이상일 때 젖히는 각도. 강공격은 HeavyStrengthScale을 곱한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Flinch|Bone Punch", meta=(ClampMin=0, Units="deg", EditCondition="bBonePunch"))
+	float BonePunchMinAngle = 5.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Flinch|Bone Punch", meta=(ClampMin=0, Units="deg", EditCondition="bBonePunch"))
+	float BonePunchMaxAngle = 14.f;
+
+	/** 젖혔다가 원래 자세로 돌아오기까지 걸리는 시간. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Flinch|Bone Punch", meta=(ClampMin=0.05, Units="s", EditCondition="bBonePunch"))
+	float BonePunchTime = 0.3f;
+
+	/** 젖히는 각도 중 부모 뼈가 나눠 맡는 몫. 맞은 뼈만 꺾여 관절이 부러져 보이지 않게 한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Flinch|Bone Punch", meta=(ClampMin=0, ClampMax=0.9, EditCondition="bBonePunch"))
+	float BonePunchParentShare = 0.4f;
 };
 
 /** 몬스터가 살아 있는 동안 몸에 붙여 계속 트는 소리 하나. */

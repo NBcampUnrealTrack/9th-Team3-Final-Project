@@ -971,7 +971,67 @@ void AknightMonsterCharacterBase::TriggerHitFlinch(AActor* DamageInstigator, con
 	const UGameplayAbility* const SourceAbility = EffectSpec ? EffectSpec->GetContext().GetAbility() : nullptr;
 	const FGameplayTagContainer& HeavyAttackTags = MonsterDefinition->HitFlinch.HeavyAttackTags;
 	const bool bHeavy = SourceAbility && SourceAbility->GetAssetTags().HasAny(HeavyAttackTags);
+	if (MonsterDefinition->HitFlinch.bBonePunch)
+	{
+		PlayBonePunch(Hit, From, Source, Damage, bHeavy);
+		return;
+	}
 	PlayHitFlinch(From, Damage, bHeavy);
+}
+
+void AknightMonsterCharacterBase::PlayBonePunch(const FHitResult* Hit, const FVector& From, const AActor* Source, float Damage, bool bHeavy)
+{
+	const FknightMonsterHitFlinch& Settings = MonsterDefinition->HitFlinch;
+	USkeletalMeshComponent* const MeshComp = GetMesh();
+	if (!MeshComp)
+	{
+		return;
+	}
+	// 무기 판정은 메시 물리 바디에 닿으므로 보통 맞은 뼈 이름이 있다. 없으면 맞은 자리에서 가장 가까운 바디의 뼈.
+	FName Bone = Hit && MeshComp->GetBoneIndex(Hit->BoneName) != INDEX_NONE ? Hit->BoneName : NAME_None;
+	if (Bone.IsNone())
+	{
+		FVector Unused;
+		Bone = MeshComp->FindClosestBone(From, &Unused, 0.f, true);
+	}
+	if (Bone.IsNone())
+	{
+		return;
+	}
+	// 때린 쪽에서 맞은 자리로 미는 힘이 뼈에 거는 회전(토크 축 = 뼈에서 맞은 자리 x 미는 방향).
+	const FVector BoneLocation = MeshComp->GetBoneLocation(Bone);
+	FVector Push = (From - (Source ? Source->GetActorLocation() : GetActorLocation())).GetSafeNormal2D();
+	if (Push.IsNearlyZero())
+	{
+		Push = (From - GetActorLocation()).GetSafeNormal2D() * -1.f;
+	}
+	FVector Axis = FVector::CrossProduct(From - BoneLocation, Push);
+	if (Axis.SizeSquared() < FMath::Square(5.f))
+	{
+		Axis = FVector::CrossProduct(FVector::UpVector, Push);
+	}
+	Axis = MeshComp->GetComponentTransform().InverseTransformVectorNoScale(Axis.GetSafeNormal());
+	if (Axis.IsNearlyZero())
+	{
+		return;
+	}
+	float Angle = FMath::Lerp(Settings.BonePunchMinAngle, Settings.BonePunchMaxAngle, FMath::Clamp(Damage / Settings.FullDamage, 0.f, 1.f));
+	if (bHeavy)
+	{
+		Angle *= Settings.HeavyStrengthScale;
+	}
+	if (!Settings.WeakTags.IsEmpty() && AbilitySystemComponent->HasAnyMatchingGameplayTags(Settings.WeakTags))
+	{
+		Angle *= Settings.WeakStrengthScale;
+	}
+	HitFlinchState.PunchBone = Bone;
+	HitFlinchState.PunchAxis = Axis;
+	HitFlinchState.PunchAngle = Angle;
+	HitFlinchState.PunchDuration = Settings.BonePunchTime * (bHeavy ? 1.f / Settings.HeavyPlayRateScale : 1.f);
+	HitFlinchState.PunchParentShare = Settings.BonePunchParentShare;
+	++HitFlinchState.PunchCount;
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: bone punch %s %.1f deg (%s, damage %.0f)."), *GetName(), *Bone.ToString(), Angle,
+		bHeavy ? TEXT("heavy") : TEXT("light"), Damage);
 }
 
 void AknightMonsterCharacterBase::PlayReflectedSonicFlinch(const FVector& ImpactPoint, FName MuzzleSocket)

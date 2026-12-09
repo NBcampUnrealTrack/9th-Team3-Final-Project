@@ -45,6 +45,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Stagger", meta=(ClampMin=0.1))
 	float PlayRate = 1.f;
 
+	/**
+	 * 끄면 몸 전체 피격 애니메이션을 틀지 않고 경직(행동 멈춤)만 LightDuration 동안 건다.
+	 * 맞은 모습은 몬스터 정의의 맞은 뼈 움찔(HitFlinch.bBonePunch)이 보여 준다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Stagger")
+	bool bPlayStaggerAnimation = true;
+
 	/** 경직이 시작될 때 SoundAttachName에 붙여 한 번 튼다(신음). 경직하지 않는 피격(덧셈 움찔)에는 나지 않는다. */
 	UPROPERTY(EditDefaultsOnly, Category="Stagger|Sound")
 	TObjectPtr<USoundBase> StaggerSound;

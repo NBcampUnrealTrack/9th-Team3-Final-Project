@@ -44,4 +44,16 @@ private:
 	int32 SeenCount = 0;
 	/** 지금 세기(BlendIn/BlendOut 적용). Evaluate가 쓴다. */
 	float Alpha = 0.f;
+
+	/** 맞은 뼈만 젖히는 움찔(FknightHitFlinchState::PunchBone). */
+	void ApplyBonePunch(FPoseContext& Output) const;
+	FName PunchBone;
+	FVector PunchAxis = FVector::ZeroVector;
+	float PunchAngle = 0.f;
+	float PunchDuration = 0.3f;
+	float PunchParentShare = 0.4f;
+	float PunchTime = 0.f;
+	int32 PunchSeenCount = 0;
+	/** 지금 젖힌 각도(도). Evaluate가 쓴다. */
+	float PunchNow = 0.f;
 };
