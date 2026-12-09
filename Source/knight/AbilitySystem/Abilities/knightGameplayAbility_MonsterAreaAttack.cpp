@@ -59,7 +59,7 @@ namespace knightMonsterAreaAttack
 	/** 시계 반복 횟수 상한. 어빌리티가 끝나면 시계도 같이 끝난다. */
 	constexpr int32 MaxClockTicks = 100000;
 	/** 근거리 공중 분사를 허용하되 입이 수직으로 접히거나 위를 보지 않게 한다. */
-	constexpr double GroundTrackMinPitch = -70.0;
+	constexpr double GroundTrackMinPitch = -80.0;
 	constexpr double GroundTrackMaxPitch = -5.0;
 }
 
@@ -111,6 +111,7 @@ void UknightGameplayAbility_MonsterAreaAttack::ActivateAbility(const FGameplayAb
 	LastGroundFXYaw = 0.f;
 	bAimSweeping = false;
 	bHasAimSweepArcPoint = false;
+	AimSweepArcRadius = 0.;
 	bGroundTrackStarted = false;
 	bGroundTrackPitchLocked = false;
 	LastGroundTrackFXPoint = FVector::ZeroVector;
@@ -400,7 +401,10 @@ bool UknightGameplayAbility_MonsterAreaAttack::AimSprayAtGround(const USkeletalM
 	const FVector Forward = FRotator(0.f, Facing.Yaw, 0.f).Vector();
 	const FVector Offset = Start - Center;
 	const double Along = FVector::DotProduct(Offset, Forward);
-	const double Discriminant = FMath::Square(Along) + FVector::DistSquared2D(Center, AimSweepArcPoint) - Offset.SizeSquared2D();
+	// 원은 입보다 SprayMinGroundReach만큼 바깥에 둔다. 타깃이 머리 옆·몸 밑에 붙어 원이 입 안쪽에 생기면 교점이 없거나 입 바로 밑이라,
+	// 불이 애니 각도 그대로 하늘로 나가거나 입 밑 바닥에 꽂혔다(흑관 근접 실측 +13~+52도, -73도).
+	const double Radius = FMath::Max(AimSweepArcRadius, Offset.Size2D() + SprayMinGroundReach);
+	const double Discriminant = FMath::Square(Along) + FMath::Square(Radius) - Offset.SizeSquared2D();
 	if (Discriminant < 0.)
 	{
 		return false;
@@ -419,7 +423,10 @@ bool UknightGameplayAbility_MonsterAreaAttack::AimSprayAtGround(const USkeletalM
 		Facing.Pitch = (Floor.ImpactPoint - Start).Rotation().Pitch;
 		return true;
 	}
-	return false;
+	// 바닥을 못 찾아도(낭떠러지, 걸을 수 없는 면) 애니 각도로 두지 않고 몬스터 발 높이의 같은 자리를 겨눈다.
+	const FVector Ground(Probe.X, Probe.Y, Center.Z - Character->GetSimpleCollisionHalfHeight());
+	Facing.Pitch = (Ground - Start).Rotation().Pitch;
+	return true;
 }
 
 void UknightGameplayAbility_MonsterAreaAttack::OnBreathBurst(USkeletalMeshComponent* Mesh, FTransform& Burst)
@@ -1028,6 +1035,17 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateGroundTrack(AknightMonsterC
 			const float RelativeYaw = FRotator::NormalizeAxis(Direction.Yaw - Monster.GetActorRotation().Yaw);
 			const float DesiredYaw = FMath::Clamp(RelativeYaw, -AimSweepMaxYaw, AimSweepMaxYaw);
 			AimYaw = FMath::FInterpConstantTo(AimYaw, DesiredYaw, DeltaTime, AimSweepRate);
+			// 고개로 닿지 않는 쪽(날고 있는 몸 밑이나 옆)이면 몸을 돌린다. 고개 한계의 절반 안에 들어오면 나머지는 고개가 맡는다.
+			// 돌리지 않으면 불이 한계 각도에 걸려 타깃 옆 3~7 m에 떨어졌다(흑관 근접 실측).
+			// 이동 컴포넌트의 TurnTowards는 제자리 기술 잠금 태그에 막히므로 공격이 직접 돌린다.
+			if (GroundTrackBodyTurnRate > 0.f && FMath::Abs(RelativeYaw) > AimSweepMaxYaw * 0.5f)
+			{
+				const float Turn = FMath::Clamp(RelativeYaw - FMath::Sign(RelativeYaw) * AimSweepMaxYaw * 0.5f,
+					-GroundTrackBodyTurnRate * DeltaTime, GroundTrackBodyTurnRate * DeltaTime);
+				Monster.SetActorRotation(FRotator(0.f, Monster.GetActorRotation().Yaw + Turn, 0.f));
+				// 몸이 돈 만큼 고개 각도에서 빼서, 고개가 같은 방향을 두 번 돌지 않게 한다.
+				AimYaw = FMath::Clamp(AimYaw - Turn, -AimSweepMaxYaw, AimSweepMaxYaw);
+			}
 		}
 	}
 
@@ -1153,11 +1171,16 @@ void UknightGameplayAbility_MonsterAreaAttack::UpdateAimSweepArc(AknightMonsterC
 		AimSweepArcCenter = ToTarget.IsNearlyZero() ? Monster.GetActorRotation().Yaw : ToTarget.Rotation().Yaw;
 		bHasAimSweepArcPoint = Target != nullptr;
 		AimSweepArcPoint = Target ? Target->GetActorLocation() : FVector::ZeroVector;
+		const USkeletalMeshComponent* const Mesh = Monster.GetMesh();
+		const FVector Mouth = Mesh && !AreaSocket.IsNone() && Mesh->DoesSocketExist(AreaSocket) ? Mesh->GetSocketLocation(AreaSocket)
+			: Monster.GetActorTransform().TransformPosition(ConeOrigin);
+		AimSweepArcRadius = FMath::Max(FVector::Dist2D(Monster.GetActorLocation(), AimSweepArcPoint),
+			FVector::Dist2D(Monster.GetActorLocation(), Mouth) + SprayMinGroundReach);
 		if (Target && SprayInnerSafeInset > 0.f && SprayEndPosition > SprayStartPosition && !bCounterSweepApplied)
 		{
 			// 몬스터가 움직여도 이미 나간 불길과 직격이 같은 경계를 쓰도록 조준 시점에 고정한다.
 			const FVector Origin = Monster.GetActorLocation();
-			SprayInnerBoundary = {Origin, FMath::Max(0.0, FVector::Dist2D(Origin, AimSweepArcPoint) - SprayInnerSafeInset)};
+			SprayInnerBoundary = {Origin, FMath::Max(0.0, AimSweepArcRadius - SprayInnerSafeInset)};
 		}
 		if (bCounterSweepApplied)
 		{
