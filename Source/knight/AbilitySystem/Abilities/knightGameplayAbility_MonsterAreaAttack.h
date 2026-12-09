@@ -5,6 +5,7 @@
 #include "Combat/knightCombatTypes.h"
 #include "Monster/knightMonsterGroundFire.h"
 #include "Monster/knightMonsterKnockback.h"
+#include "Monster/knightMonsterRingWave.h"
 #include "knightGameplayAbility_MonsterAreaAttack.generated.h"
 
 class AknightMonsterCharacterBase;
@@ -399,6 +400,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation")
 	TObjectPtr<USoundBase> HitAreaSound;
+
+	/** 선택 사항. 터질 때 판정 반경까지 퍼지는 소리의 벽. 바닥에 섞여 잘 안 보이는 파동의 범위를 읽히게 한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation")
+	FknightRingWaveSettings HitRingWave;
 
 	/** 선택 사항. 예고가 시작될 때 범위 중심에서 실행하는 큐(바닥 데칼, 포효 등). */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Presentation", meta=(Categories="GameplayCue"))

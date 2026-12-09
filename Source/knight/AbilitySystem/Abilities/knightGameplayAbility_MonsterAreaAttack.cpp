@@ -23,6 +23,7 @@
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/RootMotionSource.h"
 #include "Kismet/GameplayStatics.h"
+#include "Monster/knightMonsterRingWave.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterCrystal.h"
 #include "Monster/knightMonsterCrystalSubsystem.h"
@@ -618,7 +619,7 @@ void UknightGameplayAbility_MonsterAreaAttack::PlayHitAreaEffects(const FVector&
 {
 	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
 	UWorld* const World = GetWorld();
-	if (!Character || !World || (HitAreaEffects.IsEmpty() && !HitAreaSound))
+	if (!Character || !World || (HitAreaEffects.IsEmpty() && !HitAreaSound && !HitRingWave.IsSet()))
 	{
 		return;
 	}
@@ -638,6 +639,7 @@ void UknightGameplayAbility_MonsterAreaAttack::PlayHitAreaEffects(const FVector&
 	{
 		UGameplayStatics::PlaySoundAtLocation(World, HitAreaSound, Ground);
 	}
+	AknightMonsterRingWave::Spawn(*World, Ground, HitRingWave, HitRingWave.Radius > 0.f ? HitRingWave.Radius : AreaRadius);
 }
 
 void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, float Radius)

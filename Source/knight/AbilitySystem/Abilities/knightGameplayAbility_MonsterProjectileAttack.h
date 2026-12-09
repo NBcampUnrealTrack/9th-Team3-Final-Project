@@ -171,9 +171,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing", meta=(ClampMin=0))
 	float NextAttackMinimumPreparation = 0.f;
 
+	/**
+	 * 켜면 발동할 때의 몸 돌리기(StartTurn)가 끝난 뒤에 몽타주와 발사 시간(FireTime)을 시작한다.
+	 * 돌면서 발사 모션이 먼저 지나가 버려 플레이어가 반응할 틈이 없어지는 것을 막는다. 최대 대기 시간은 StartTurnMaxTime.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Timing")
+	bool bStartAfterTurn = false;
+
 private:
 	UFUNCTION()
 	void HandleTick(int32 ActionNumber);
+
+	/** 몽타주를 틀고 발사 시간을 0부터 센다. bStartAfterTurn이면 몸 돌리기가 끝난 뒤 부른다. */
+	void BeginShots();
+	bool bWaitingForTurn = false;
 
 	void Fire();
 	void ReleaseAimHold();

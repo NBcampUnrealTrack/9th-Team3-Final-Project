@@ -226,6 +226,8 @@ protected:
 	bool bCounterFollowup = false;
 	void FinishFollowupDamage();
 	void StopStartTurn();
+	/** 발동할 때 시작한 몸 돌리기(StartTurn)가 아직 진행 중인가. */
+	bool IsStartTurning() const;
 
 	UPROPERTY(EditDefaultsOnly, Category="Selection")
 	FknightMonsterAttackSelection Selection;
