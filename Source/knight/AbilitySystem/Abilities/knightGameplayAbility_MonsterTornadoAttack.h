@@ -19,7 +19,7 @@ class USoundBase;
  *           bEnragedVolley면 분노 중에는 벌리지 않고 한 자리에서 연달아 쏘고, 마지막 하나는 EnragedLastScale배 크기로 만든다.
  *   지침: ExhaustTime부터 TiredTime 동안 날갯짓(메시 애니메이션 전체)이 TiredAnimRate까지 점점 느려지고, 높이도 TiredAirAlpha까지
  *         내려온다. 떨어질 것을 미리 보여 플레이어가 다가갈 틈을 준다. 착지 때는 남은 높이를 LandDescendTime 동안 내려온다.
- *         bFallOnLastLaunch면 따로 지치는 구간 없이, 회오리를 하나 만들 때마다 한 단계씩 지치다가(높이가 툭 꺼졌다 조금 돌아오고
+ *         bFallOnLastLaunch면 따로 지치는 구간 없이, 회오리를 하나 만들 때마다 한 단계씩 지치다가(높이가 다음 단계까지 이어서 내려오고
  *         날갯짓이 느려짐) 마지막 회오리가 출발한 뒤 몸 밑에서 멀어질 때까지 공중에서 멈칫했다가 떨어진다.
  *         "회오리에 힘을 다 써서 떨어진다"가 보이게 하고, 떨어지는 몸이 회오리 기둥에 가리지 않게 한다.
  *   탈진 착지: 지침이 끝나면 공중 턴을 끝내고 LandMontage를 LandHoldTime 동안, 이어서 GetUpMontage를 재생한다(공격 없는 딜 타임).
@@ -146,9 +146,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Land")
 	bool bFallOnLastLaunch = false;
 
-	/** 회오리를 만드는 순간 그 단계의 높이보다 더 꺼지는 폭(0 = 지상 높이, 1 = 공중 높이 기준). SpawnDipTime 동안 꺼지고 SpawnRecoverTime 동안 돌아온다. */
+	/**
+	 * 회오리를 만드는 순간 그 단계의 높이보다 더 꺼지는 폭(0 = 지상 높이, 1 = 공중 높이 기준). SpawnDipTime 동안 꺼지고 SpawnRecoverTime 동안 돌아온다.
+	 * 0이면 꺼지지 않고, 다음 회오리(마지막이면 출발)까지 그 단계의 높이로 이어서 내려온다.
+	 * 회오리마다 꺼졌다 돌아오면 여러 개를 연달아 만들 때 높이가 계단처럼 뚝뚝 끊겨 내려와서 기본값을 0으로 둔다.
+	 */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Land", meta=(EditCondition="bFallOnLastLaunch", ClampMin=0, ClampMax=1))
-	float SpawnDip = 0.1f;
+	float SpawnDip = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Land", meta=(EditCondition="bFallOnLastLaunch", ClampMin=0, Units="s"))
 	float SpawnDipTime = 0.2f;

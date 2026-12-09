@@ -152,6 +152,14 @@ protected:
 	FGameplayTagContainer PassThroughPawnTags;
 
 	/**
+	 * PassThroughPawnTags 중에는 몸 아래 차단 상자도 플레이어를 막지 않게 한다. 상자는 캡슐을 따라 sweep 없이 옮겨져
+	 * 덮친 자리의 플레이어와 겹치고, 캐릭터 이동이 겹침을 윗면 쪽으로 풀어 몬스터 위에 올라탔다(잔열 BodyDrop 착지 중 구르기).
+	 * 겹친 플레이어는 상자 내부 밀어내기로 옆으로 빼내고, 태그가 빠진 뒤 모두 빠지면 다시 막는다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Push Out")
+	bool bLowerBlockersWhilePassingThrough = true;
+
+	/**
 	 * 이 뼈와 그 아래 뼈의 메시 바디는 PassThroughBoneTags 중이나 지상(bPassThroughBonesOnGround)에서 밀어내지 않는다(잔향 날개 어깨).
 	 * 쓰러지거나 탈진해 엎드린 날짐승은 날갯짓이 땅을 쓸어, 다 밀어내면 몸에 붙어 때리지 못하고 계속 튕겨 나간다.
 	 */

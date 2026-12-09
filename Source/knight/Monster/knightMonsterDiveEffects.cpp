@@ -124,6 +124,14 @@ void FknightMonsterDiveEffects::Tick(ACharacter& Character, float DeltaTime)
 	{
 		Component->SetWorldLocationAndRotation(Head + Direction * BowForward, Direction.Rotation());
 	}
+	if (UNiagaraComponent* const Component = Streak.Get())
+	{
+		// 캡슐은 지상 높이에 있고 몸(메시)만 공중 높이만큼 들려 있다가 다이브하며 내려온다.
+		// 캡슐 기준 위치 그대로 두면 다이브 시작 때 바람 줄기가 몸 아래에 붙어 있다가 내려오면서야 맞아 들어갔다. 메시가 들린 만큼 함께 올린다.
+		const USkeletalMeshComponent* const Mesh = Character.GetMesh();
+		const float Lift = Mesh ? Mesh->GetRelativeLocation().Z - Character.GetBaseTranslationOffset().Z : 0.f;
+		Component->SetRelativeLocation(StreakOffset + FVector(0.f, 0.f, Lift));
+	}
 
 	UNiagaraComponent* const SkimComponent = Skim.Get();
 	if (!SkimComponent)
