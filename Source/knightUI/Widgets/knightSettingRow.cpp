@@ -10,10 +10,14 @@
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "Kismet/GameplayStatics.h"
 
@@ -49,6 +53,10 @@ void UknightSettingRow::NativeOnInitialized()
 
 void UknightSettingRow::Setup(const FKnightSettingItem& InItem)
 {
+	if (InItem.Id == TEXT("ButtonIcons") && Txt_Value && !ButtonPreview)
+	{
+		SetupButtonPreview();
+	}
 	if (InItem.Type == EKnightSettingControl::Key && Txt_Value && !BindingGlyph)
 	{
 		if (auto* Columns = Cast<UHorizontalBox>(Txt_Value->GetParent()))
@@ -60,6 +68,8 @@ void UknightSettingRow::Setup(const FKnightSettingItem& InItem)
 			SecondaryGlyph = WidgetTree->ConstructWidget<UknightInputGlyph>();
 			auto MakeCell = [this, Columns](UCommonTextBlock& Text, UknightInputGlyph& Glyph)
 			{
+				// Binding columns describe the device being edited, even with pinned HUD prompts.
+				Glyph.SetFollowInputDevice(true);
 				auto* Cell = WidgetTree->ConstructWidget<UBorder>();
 				Cell->SetPadding(FMargin(4, 2));
 				Cell->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -127,8 +137,83 @@ void UknightSettingRow::RefreshValueText()
 		// 값은 언어와 상관없는 키라서, 같은 순서의 OptionLabels에서 보여 줄 이름을 찾는다
 		const int32 Index = Item.Options.IndexOfByKey(Item.Value);
 		Txt_Value->SetText(Item.OptionLabels.IsValidIndex(Index) ? Item.OptionLabels[Index] : FText::AsCultureInvariant(Item.Value));
+		if (ButtonPreview) RefreshButtonPreview();
 		break;
 	}
+	}
+}
+
+namespace
+{
+	struct FFaceButtonPlacement
+	{
+		FName Name;
+		FKey Key;
+		FVector2D Direction;
+	};
+
+	const FFaceButtonPlacement FaceButtons[] = {
+		{TEXT("PadFaceTop"), EKeys::Gamepad_FaceButton_Top, {0, -1}},
+		{TEXT("PadFaceLeft"), EKeys::Gamepad_FaceButton_Left, {-1, 0}},
+		{TEXT("PadFaceRight"), EKeys::Gamepad_FaceButton_Right, {1, 0}},
+		{TEXT("PadFaceBottom"), EKeys::Gamepad_FaceButton_Bottom, {0, 1}}
+	};
+}
+
+void UknightSettingRow::SetupButtonPreview()
+{
+	auto* Rotator = Cast<UHorizontalBox>(Txt_Value->GetParent());
+	auto* HeightBox = Cast<USizeBox>(GetWidgetFromName(TEXT("SizeBox_Height")));
+	if (!Rotator || !HeightBox) return;
+
+	// Keep the arrows in place while switching between text and the four-button layout.
+	constexpr float Diameter = 28.f;
+	constexpr float Offset = 22.f;
+	constexpr float Extent = Diameter + 2.f * Offset;
+	HeightBox->SetHeightOverride(Extent + 8.f);
+	auto* Box = WidgetTree->ConstructWidget<USizeBox>();
+	Box->SetWidthOverride(Extent);
+	Box->SetHeightOverride(Extent);
+	Rotator->InsertChildAt(Rotator->GetChildIndex(Txt_Value) + 1, Box, Txt_Value->Slot);
+	ButtonPreview = Box;
+	auto* Canvas = WidgetTree->ConstructWidget<UCanvasPanel>();
+	Box->SetContent(Canvas);
+
+	FSlateFontInfo Font = Txt_Value->GetFont();
+	Font.Size = 15;
+	Font.TypefaceFontName = TEXT("SemiBold");
+	const FLinearColor Ink(FColor(226, 237, 244));
+	FSlateRoundedBoxBrush Brush(FLinearColor(FColor(15, 28, 39)), Diameter * .5f, Ink, 1.5f);
+	Brush.OutlineSettings.bUseBrushTransparency = true;
+	for (const auto& Face : FaceButtons)
+	{
+		auto* Cap = WidgetTree->ConstructWidget<UBorder>();
+		Cap->SetBrush(Brush);
+		Cap->SetPadding(FMargin(0));
+		Cap->SetHorizontalAlignment(HAlign_Center);
+		Cap->SetVerticalAlignment(VAlign_Center);
+		auto* Placement = Canvas->AddChildToCanvas(Cap);
+		Placement->SetPosition(FVector2D(Offset, Offset) + Face.Direction * Offset);
+		Placement->SetSize(FVector2D(Diameter, Diameter));
+		auto* Label = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), Face.Name);
+		Label->SetFont(Font);
+		Label->SetColorAndOpacity(Ink);
+		Cap->SetContent(Label);
+		FaceLabels.Add(Label);
+	}
+}
+
+void UknightSettingRow::RefreshButtonPreview()
+{
+	const bool bShowButtons = Item.Value != TEXT("Auto") && Item.Value != TEXT("Keyboard");
+	Txt_Value->SetVisibility(bShowButtons ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	ButtonPreview->SetVisibility(bShowButtons ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (!bShowButtons) return;
+
+	const FName Pad(*Item.Value);
+	for (int32 Index = 0; Index < UE_ARRAY_COUNT(FaceButtons); ++Index)
+	{
+		FaceLabels[Index]->SetText(UknightInputGlyph::GetKeyLabel(FaceButtons[Index].Key, Pad));
 	}
 }
 
@@ -165,7 +250,9 @@ void UknightSettingRow::RefreshBindingCells()
 		Text->SetVisibility(bShowGlyph ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 		Cell->SetVisibility(bPad && bSecondary && !bWaiting ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
 		const FLinearColor Stroke = bCellSelected && (bFocused || bWaiting) ? FLinearColor(FColor(110, 191, 220)) : FLinearColor(FColor(54, 83, 103));
-		Cell->SetBrush(FSlateRoundedBoxBrush(FLinearColor(FColor(15, 25, 36, 200)), 3.f, Stroke, 1.f));
+		FSlateRoundedBoxBrush CellBrush(FLinearColor(FColor(15, 25, 36, 200)), 3.f, Stroke, 1.f);
+		CellBrush.OutlineSettings.bUseBrushTransparency = true;
+		Cell->SetBrush(CellBrush);
 	}
 }
 

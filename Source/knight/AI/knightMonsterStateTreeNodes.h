@@ -320,7 +320,10 @@ struct FknightRestTaskInstanceData
 	UPROPERTY(EditAnywhere, Category="Input", meta=(Optional))
 	TObjectPtr<AActor> Target;
 
-	/** 0보다 크면 이 시간만큼 쉰다. 0이면 몬스터 정의의 AttackRestTime(2페이즈는 Phase2AttackRestTime). */
+	/**
+	 * 0보다 크면 이 시간만큼 쉰다. 0이면 몬스터 정의의 AttackRestTime~AttackRestTimeMax 사이에서 고른다
+	 * (2페이즈는 Phase2AttackRestTime~Phase2AttackRestTimeMax).
+	 */
 	UPROPERTY(EditAnywhere, Category="Parameter", meta=(ClampMin=0, Units="s"))
 	float Duration = 0.f;
 
@@ -340,11 +343,15 @@ struct FknightRestTaskInstanceData
 
 	float RemainingTime = 0.f;
 	bool bHadBackHop = false;
+	/** 쉬는 동안 쓰는 이동 행동(몬스터 정의의 RestMoveTags). 끝날 때까지는 쉬는 시간이 다 돼도 기다린다. */
+	FGameplayAbilitySpecHandle RestMoveHandle;
 };
 
 /**
  * 공격 사이 틈. 정해진 시간 동안 서서 타깃 쪽으로 천천히 몸을 돌리고(노려보기), 시간이 다 되면 성공한다.
  * Recover 상태에서 물러나기·돌아보기 조건에 맞지 않을 때 쓴다. 시간이 0이면 바로 성공한다.
+ * 몬스터 정의에 쉬는 동안의 행동 확률(RestBackHopChance, RestMoveChance)이 있으면 들어올 때 한 번 굴려서
+ * 뒤로 뛰거나(BackHop) 이동 행동(예: 타깃 둘레 걷기)을 쓴다. 둘 다 0이면 예전처럼 서 있기만 한다.
  */
 USTRUCT(meta=(DisplayName="Knight Rest", Category="Knight"))
 struct KNIGHT_API FknightStateTreeRestTask : public FStateTreeTaskCommonBase
@@ -361,6 +368,11 @@ struct KNIGHT_API FknightStateTreeRestTask : public FStateTreeTaskCommonBase
 
 	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+
+private:
+	/** 몬스터 정의의 확률대로 쉬는 동안의 행동을 하나 시작한다. 시작했으면 true. */
+	static bool TryStartRestAction(FInstanceDataType& InstanceData);
 };
 
 ////////////////////////////////////////////////////////////////////

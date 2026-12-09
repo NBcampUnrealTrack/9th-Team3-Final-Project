@@ -7343,8 +7343,8 @@ msgid "언어"
 msgstr "언어"
 
 #. Key:	DisplayLanguage
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(425)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(425)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(449)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(449)
 msgctxt "KnightSettingsScreen,DisplayLanguage"
 msgid "출력 언어"
 msgstr "출력 언어"
@@ -8729,8 +8729,8 @@ msgid "전투 상태 알림, 튜토리얼 조작 안내와 상호작용 문구�
 msgstr "전투 상태 알림, 튜토리얼 조작 안내와 상호작용 문구의 크기를 조절합니다."
 
 #. Key:	AudioLanguage
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(528)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(528)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(562)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(562)
 msgctxt "KnightSettingsScreen,AudioLanguage"
 msgid "오디오 언어"
 msgstr "오디오 언어"
@@ -8937,3 +8937,80 @@ msgstr "일본어"
 msgctxt "KnightSettingsScreen,DubbingChinese"
 msgid "중국어"
 msgstr "중국어"
+
+#. Key:	SwitchLeftStick
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(142)
+#: Source/knight/Input/knightInputGlyph.cpp(142)
+msgctxt "knightUI,SwitchLeftStick"
+msgid "L 스틱"
+msgstr "L 스틱"
+
+#. Key:	SwitchRightStick
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(143)
+#: Source/knight/Input/knightInputGlyph.cpp(143)
+msgctxt "knightUI,SwitchRightStick"
+msgid "R 스틱"
+msgstr "R 스틱"
+
+#. Key:	ButtonIconsKeyboard
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(100)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(100)
+msgctxt "KnightSettingsScreen,ButtonIconsKeyboard"
+msgid "키보드"
+msgstr "키보드"
+
+#. Key:	SectionGAMEPAD
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(495)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(495)
+msgctxt "KnightSettingsScreen,SectionGAMEPAD"
+msgid "게임패드"
+msgstr "게임패드"
+
+#. Key:	VibrationEnabled
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(496)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(496)
+msgctxt "KnightSettingsScreen,VibrationEnabled"
+msgid "패드 진동"
+msgstr "패드 진동"
+
+#. Key:	VibrationEnabledDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(497)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(497)
+msgctxt "KnightSettingsScreen,VibrationEnabledDesc"
+msgid "게임패드 진동을 켜거나 끕니다. 진동을 꺼도 설정한 강도는 유지됩니다."
+msgstr "게임패드 진동을 켜거나 끕니다. 진동을 꺼도 설정한 강도는 유지됩니다."
+
+#. Key:	VibrationScale
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(498)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(498)
+msgctxt "KnightSettingsScreen,VibrationScale"
+msgid "진동 강도"
+msgstr "진동 강도"
+
+#. Key:	VibrationScaleDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(499)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(499)
+msgctxt "KnightSettingsScreen,VibrationScaleDesc"
+msgid "모든 게임패드 진동의 세기를 조절합니다. 100%가 기본 강도입니다."
+msgstr "모든 게임패드 진동의 세기를 조절합니다. 100%가 기본 강도입니다."
+
+#. Key:	ButtonIcons
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(502)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(502)
+msgctxt "KnightSettingsScreen,ButtonIcons"
+msgid "버튼 표시 유형"
+msgstr "버튼 표시 유형"
+
+#. Key:	ButtonIconsDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(503)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(503)
+msgctxt "KnightSettingsScreen,ButtonIconsDesc"
+msgid "화면에 표시되는 버튼 안내 유형을 선택합니다. 자동으로 설정하면 마지막으로 사용한 입력 장치에 따라 전환됩니다."
+msgstr "화면에 표시되는 버튼 안내 유형을 선택합니다. 자동으로 설정하면 마지막으로 사용한 입력 장치에 따라 전환됩니다."
+
+#. Key:	ButtonIconsAuto
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(98)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(98)
+msgctxt "KnightSettingsScreen,ButtonIconsAuto"
+msgid "자동"
+msgstr "자동"

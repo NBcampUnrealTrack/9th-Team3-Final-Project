@@ -23,6 +23,27 @@
 
 namespace knightMonsterStateTree
 {
+	/** 연계 공격은 앞 공격의 일부라 공격 뒤 휴식(튜토리얼)에 막히지 않게, 발동·확인하는 동안만 연계 표시를 켠다. */
+	struct FFollowUpActivationScope
+	{
+		explicit FFollowUpActivationScope(AActor* Actor, const bool bFollowUp)
+			: Monster(bFollowUp ? Cast<AknightMonsterCharacterBase>(Actor) : nullptr)
+		{
+			if (Monster)
+			{
+				Monster->SetActivatingFollowUp(true);
+			}
+		}
+		~FFollowUpActivationScope()
+		{
+			if (Monster)
+			{
+				Monster->SetActivatingFollowUp(false);
+			}
+		}
+		AknightMonsterCharacterBase* Monster;
+	};
+
 	/**
 	 * 이동 행동(Ability.Move 태그: 뒷걸음, 물러나기)은 공격 후보에서 뺀다. 공격을 고르는 상태(Ability.Attack)가 옆걸음·뒷걸음을
 	 * 확률로 섞지 않고, 공격 사이 상태가 이동 행동을 Ability.Move 태그로 따로 고르게 하기 위함이다.
@@ -262,7 +283,7 @@ EStateTreeRunStatus FknightStateTreeActivateAbilityTask::HandleAttackActivated(F
 		const UknightMonsterDefinition* const Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
 		if (Definition && InstanceData.bRestAfterAttack)
 		{
-			InstanceData.RestTime = ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Phase2) ? Definition->Phase2AttackRestTime : Definition->AttackRestTime;
+			InstanceData.RestTime = Definition->PickAttackRestTime(ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Phase2));
 		}
 		InstanceData.bMayFollowUp = Attack->HasFollowUps();
 	}
@@ -283,9 +304,16 @@ bool FknightStateTreeActivateAbilityTask::TryStartPreAttackTurn(FInstanceDataTyp
 	const UknightGameplayAbility_MonsterAttack* const Attack = Spec ? Cast<UknightGameplayAbility_MonsterAttack>(Spec->GetPrimaryInstance()) : nullptr;
 	float YawOffset = 0.f;
 	// 돌고 나서 발동이 막히면 헛돈 셈이니, 지금 발동할 수 있는 공격만 먼저 돈다.
-	if (!Attack || !Attack->WillTurnAtStart(YawOffset) || !Attack->CanActivateAbility(Handle, ASC->AbilityActorInfo.Get()))
+	if (!Attack || !Attack->WillTurnAtStart(YawOffset))
 	{
 		return false;
+	}
+	{
+		const knightMonsterStateTree::FFollowUpActivationScope FollowUpScope(Monster, bFollowUp);
+		if (!Attack->CanActivateAbility(Handle, ASC->AbilityActorInfo.Get()))
+		{
+			return false;
+		}
 	}
 	const FVector ToTarget = (InstanceData.Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
 	if (ToTarget.IsNearlyZero())
@@ -335,7 +363,13 @@ EStateTreeRunStatus FknightStateTreeActivateAbilityTask::FinishPreAttackTurn(FSt
 			return bFollowUp ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Failed;
 		}
 	}
-	if (ASC && ASC->TryActivateAbility(Handle))
+	bool bActivated = false;
+	if (ASC)
+	{
+		const knightMonsterStateTree::FFollowUpActivationScope FollowUpScope(InstanceData.Actor, bFollowUp);
+		bActivated = ASC->TryActivateAbility(Handle);
+	}
+	if (bActivated)
 	{
 		if (!bFollowUp)
 		{
@@ -398,7 +432,13 @@ bool FknightStateTreeActivateAbilityTask::TryFollowUp(FStateTreeExecutionContext
 	{
 		return true;
 	}
-	if (!Next.IsValid() || !ASC->TryActivateAbility(Next))
+	bool bActivated = false;
+	if (Next.IsValid())
+	{
+		const knightMonsterStateTree::FFollowUpActivationScope FollowUpScope(InstanceData.Actor, true);
+		bActivated = ASC->TryActivateAbility(Next);
+	}
+	if (!bActivated)
 	{
 		UE_LOG(LogknightAI, Verbose, TEXT("%s: %s has no usable follow-up (%s, %.0f cm, %.0f deg)."), *GetNameSafe(InstanceData.Actor), *GetNameSafe(Attack),
 			Next.IsValid() ? TEXT("activation blocked") : TEXT("none passes selection"), AttackContext.Distance, AttackContext.AngleToTarget);
@@ -817,6 +857,7 @@ EStateTreeRunStatus FknightStateTreeRestTask::EnterState(FStateTreeExecutionCont
 {
 	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 	InstanceData.bHadBackHop = false;
+	InstanceData.RestMoveHandle = FGameplayAbilitySpecHandle();
 	InstanceData.RemainingTime = InstanceData.Duration;
 	if (InstanceData.RemainingTime <= 0.f && InstanceData.Monster)
 	{
@@ -824,12 +865,86 @@ EStateTreeRunStatus FknightStateTreeRestTask::EnterState(FStateTreeExecutionCont
 		const UAbilitySystemComponent* const ASC = InstanceData.Monster->GetAbilitySystemComponent();
 		if (Definition)
 		{
-			InstanceData.RemainingTime = ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Phase2)
-				? Definition->Phase2AttackRestTime : Definition->AttackRestTime;
+			InstanceData.RemainingTime = Definition->PickAttackRestTime(ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Phase2));
 		}
 	}
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: rests %.2fs."), *GetNameSafe(InstanceData.Monster), InstanceData.RemainingTime);
-	return InstanceData.RemainingTime > 0.f ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Succeeded;
+	if (InstanceData.RemainingTime <= 0.f)
+	{
+		return EStateTreeRunStatus::Succeeded;
+	}
+	TryStartRestAction(InstanceData);
+	return EStateTreeRunStatus::Running;
+}
+
+bool FknightStateTreeRestTask::TryStartRestAction(FInstanceDataType& InstanceData)
+{
+	AknightMonsterCharacterBase* const Monster = InstanceData.Monster;
+	const UknightMonsterDefinition* const Definition = Monster ? Monster->GetMonsterDefinition() : nullptr;
+	UAbilitySystemComponent* const ASC = Monster ? Monster->GetAbilitySystemComponent() : nullptr;
+	if (!Definition || !ASC || !InstanceData.Target || (Definition->RestBackHopChance <= 0.f && Definition->RestMoveChance <= 0.f))
+	{
+		return false;
+	}
+	// 튜토리얼 가드 수업 전에는 정면을 맞춰 서 있어야 가드 안내가 맞는다. 쉬는 동안의 행동도 하지 않는다.
+	if (knightMonsterStateTree::NeedsGuardLessonFrontAlign(*Monster))
+	{
+		return false;
+	}
+
+	const float Roll = FMath::FRand();
+	if (Roll < Definition->RestBackHopChance)
+	{
+		if (Monster->TryActivateRestBackHop(*InstanceData.Target))
+		{
+			InstanceData.bHadBackHop = true;
+			return true;
+		}
+		// 뛸 수 없으면(멀다, 쿨다운, 뒤가 막힘) 이동 행동으로 넘어가지 않고 서 있는다. 확률이 서로 섞이지 않게 한다.
+		return false;
+	}
+	if (Roll >= Definition->RestBackHopChance + Definition->RestMoveChance || Definition->RestMoveTags.IsEmpty())
+	{
+		return false;
+	}
+
+	const FknightMonsterAttackContext AttackContext = FknightMonsterAttackContext::Make(Monster, InstanceData.Target);
+	TArray<FGameplayAbilitySpec*> Specs;
+	ASC->GetActivatableGameplayAbilitySpecsByAllMatchingTags(Definition->RestMoveTags, Specs, true);
+	TArray<TPair<FGameplayAbilitySpecHandle, float>> Candidates;
+	float TotalWeight = 0.f;
+	for (const FGameplayAbilitySpec* const Spec : Specs)
+	{
+		const UknightGameplayAbility_MonsterAttack* const Move = Spec && !Spec->IsActive()
+			? Cast<UknightGameplayAbility_MonsterAttack>(Spec->GetPrimaryInstance() ? Spec->GetPrimaryInstance() : Spec->Ability.Get()) : nullptr;
+		const float Weight = Move ? Move->GetRestMoveWeight(AttackContext) : 0.f;
+		if (Weight > 0.f)
+		{
+			Candidates.Emplace(Spec->Handle, Weight);
+			TotalWeight += Weight;
+		}
+	}
+	float Pick = FMath::FRandRange(0.f, TotalWeight);
+	for (const TPair<FGameplayAbilitySpecHandle, float>& Candidate : Candidates)
+	{
+		Pick -= Candidate.Value;
+		if (Pick <= 0.f || &Candidate == &Candidates.Last())
+		{
+			if (!ASC->TryActivateAbility(Candidate.Key))
+			{
+				return false;
+			}
+			const FGameplayAbilitySpec* const Spec = ASC->FindAbilitySpecFromHandle(Candidate.Key);
+			if (!Spec || !Spec->IsActive())
+			{
+				return false;
+			}
+			InstanceData.RestMoveHandle = Candidate.Key;
+			UE_LOG(LogknightAI, Log, TEXT("%s: rest move %s (rest %.2fs)."), *GetNameSafe(Monster), *GetNameSafe(Spec->GetPrimaryInstance()), InstanceData.RemainingTime);
+			return true;
+		}
+	}
+	return false;
 }
 
 EStateTreeRunStatus FknightStateTreeRestTask::Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const
@@ -843,6 +958,18 @@ EStateTreeRunStatus FknightStateTreeRestTask::Tick(FStateTreeExecutionContext& C
 	if (InstanceData.bHadBackHop)
 	{
 		InstanceData.bHadBackHop = false;
+		return EStateTreeRunStatus::Succeeded;
+	}
+	if (InstanceData.RestMoveHandle.IsValid())
+	{
+		const UAbilitySystemComponent* const ASC = InstanceData.Monster ? InstanceData.Monster->GetAbilitySystemComponent() : nullptr;
+		const FGameplayAbilitySpec* const Spec = ASC ? ASC->FindAbilitySpecFromHandle(InstanceData.RestMoveHandle) : nullptr;
+		if (Spec && Spec->IsActive())
+		{
+			return EStateTreeRunStatus::Running;
+		}
+		// 둘레를 걷고 나면 타깃이 옆에 있다. 남은 시간을 서서 보내지 않고 바로 다음 공격(조준 회전 포함)으로 넘긴다.
+		InstanceData.RestMoveHandle = FGameplayAbilitySpecHandle();
 		return EStateTreeRunStatus::Succeeded;
 	}
 	InstanceData.RemainingTime -= DeltaTime;
@@ -870,6 +997,24 @@ EStateTreeRunStatus FknightStateTreeRestTask::Tick(FStateTreeExecutionContext& C
 		}
 	}
 	return EStateTreeRunStatus::Running;
+}
+
+void FknightStateTreeRestTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
+{
+	FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+	// 반응·응징 전이로 쉬기를 벗어나면 걷던 이동 행동도 멈춘다(반응 어빌리티가 이미 끊었으면 아무 일도 없다).
+	if (InstanceData.RestMoveHandle.IsValid() && InstanceData.Monster)
+	{
+		if (UAbilitySystemComponent* const ASC = InstanceData.Monster->GetAbilitySystemComponent())
+		{
+			const FGameplayAbilitySpec* const Spec = ASC->FindAbilitySpecFromHandle(InstanceData.RestMoveHandle);
+			if (Spec && Spec->IsActive())
+			{
+				ASC->CancelAbilityHandle(InstanceData.RestMoveHandle);
+			}
+		}
+	}
+	InstanceData.RestMoveHandle = FGameplayAbilitySpecHandle();
 }
 
 // Knight Has Gameplay Tag
