@@ -201,6 +201,12 @@ void AKnightTutorialGameMode::FlushPracticeInput(APlayerController& PC) const
 	}
 }
 
+bool AKnightTutorialGameMode::IsAwaitingWeaponFinisher() const
+{
+	return bWeaponGuideShown && Lesson == EKnightLesson::Battle && !bRestarting && !bDefeatPending
+		&& IsValid(Trainer) && Trainer->IsExhaustedForFinish() && !Trainer->HasConfirmedFinisher();
+}
+
 EKnightCombatHint AKnightTutorialGameMode::GetCombatHint() const
 {
 	static const FGameplayTag CounterWindow = FGameplayTag::RequestGameplayTag(TEXT("State.ParryCounter"));
@@ -847,6 +853,8 @@ void AKnightTutorialGameMode::Tick(float DeltaSeconds)
 				ASC->GetCurrentMontageSectionName() == TEXT("Loop"))
 			{
 				bWeaponGuideShown = true;
+				if (auto* Skill = UknightGameplayAbility_WeaponSkill::GetCurrentSkill(PracticePlayerASC.Get()))
+					Skill->ResetEquippedWeaponCooldown();
 				SetHint(EKnightCombatHint::WeaponSkill);
 				PresentWeaponSkillGuide(nullptr);
 			}

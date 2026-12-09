@@ -226,6 +226,9 @@ void UKnightCodexWidget::NativeOnInitialized()
 	if (Button_Mech) Button_Mech->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleMech);
 	if (Button_Monster) Button_Monster->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleMonster);
 	if (Button_Close) Button_Close->OnClicked.AddUniqueDynamic(this, &ThisClass::RequestClose);
+	for (const FName Name : {FName(TEXT("Scroll_WorldEntries")), FName(TEXT("Scroll_MechEntries")), FName(TEXT("Scroll_BossList"))})
+		if (auto* List = Cast<UScrollBox>(GetWidgetFromName(Name)))
+			List->SetScrollWhenFocusChanges(EScrollWhenFocusChanges::InstantScroll);
 	if (UVerticalBox* Observation = Cast<UVerticalBox>(GetWidgetFromName(TEXT("Column_Observation"))))
 	{
 		Label_CombatTips = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Label_CombatTips"));
@@ -500,6 +503,62 @@ void UKnightCodexWidget::SelectCategory(int32 Category)
 		SelectBoss(GeneratedEntries[0]->GetBossId());
 	}
 	if (UButton* Focus = GetFocusButton()) Focus->SetUserFocus(GetOwningPlayer());
+	UpdateNavigation();
+}
+
+void UKnightCodexWidget::UpdateNavigation()
+{
+	TArray<UButton*> Entries;
+	if (ActiveCategory == 2)
+	{
+		for (const UKnightCodexBossEntryWidget* Entry : GeneratedEntries)
+			if (Entry && Entry->GetSelectButton()) Entries.Add(Entry->GetSelectButton());
+	}
+	else
+	{
+		for (const auto& Entry : ReadingButtons[ActiveCategory])
+			if (Entry.IsValid()) Entries.Add(Entry.Get());
+	}
+	UButton* Tabs[] = {Button_World, Button_Mech, Button_Monster};
+	for (int32 I = 0; I < UE_ARRAY_COUNT(Tabs); ++I)
+	{
+		UButton* Tab = Tabs[I];
+		if (!Tab) continue;
+		Tab->SetNavigationRuleExplicit(EUINavigation::Left, Tabs[(I + 2) % 3]);
+		Tab->SetNavigationRuleExplicit(EUINavigation::Right, Tabs[(I + 1) % 3]);
+		Tab->SetNavigationRuleExplicit(EUINavigation::Down, Entries.IsEmpty() ? Button_Close.Get() : Entries[0]);
+	}
+	for (int32 I = 0; I < Entries.Num(); ++I)
+	{
+		Entries[I]->SetNavigationRuleExplicit(EUINavigation::Up, I ? Entries[I-1] : GetFocusButton());
+		Entries[I]->SetNavigationRuleExplicit(EUINavigation::Down, I + 1 < Entries.Num() ? Entries[I+1] : Button_Close.Get());
+	}
+	if (Button_Close) Button_Close->SetNavigationRuleExplicit(EUINavigation::Up, Entries.IsEmpty() ? GetFocusButton() : Entries.Last());
+}
+
+FReply UKnightCodexWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event)
+{
+	const FKey Key = Event.GetKey();
+	const bool bForward = Key == EKeys::Gamepad_RightShoulder || Key == EKeys::PageDown;
+	if (!bForward && Key != EKeys::Gamepad_LeftShoulder && Key != EKeys::PageUp)
+		return Super::NativeOnPreviewKeyDown(Geometry, Event);
+
+	const FName Body = ActiveCategory == 0 ? TEXT("Scroll_World") : ActiveCategory == 1 ? TEXT("Scroll_Mech") : TEXT("Scroll_BossObservation");
+	const FName Drops = TEXT("Scroll_BossDetail");
+	TArray<FName, TInlineAllocator<2>> Panes{Body};
+	if (ActiveCategory == 2) Panes.Insert(Drops, bForward ? 1 : 0);
+	for (FName Pane : Panes)
+	{
+		auto* Scroll = Cast<UScrollBox>(GetWidgetFromName(Pane));
+		if (!Scroll || !Scroll->IsVisible()) continue;
+		const float Old = Scroll->GetScrollOffset();
+		const float Page = Scroll->GetCachedGeometry().GetLocalSize().Y * .8f;
+		const float Next = FMath::Clamp(Old + (bForward ? Page : -Page), 0.f, Scroll->GetScrollOffsetOfEnd());
+		if (FMath::IsNearlyEqual(Old, Next)) continue;
+		Scroll->SetScrollOffset(Next);
+		break;
+	}
+	return FReply::Handled();
 }
 
 UButton* UKnightCodexWidget::GetFocusButton() const

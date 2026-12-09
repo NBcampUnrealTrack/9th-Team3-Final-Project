@@ -120,8 +120,8 @@ namespace
 			{
 				if(Selected && Tab)
 					Line(Out,Layer,G,{{24,Y-2},{X-24,Y-2}},Color(TEXT("57D7F7"))*Tint,3.f);
-				if(HasKeyboardFocus())
-					Line(Out,Layer+1,G,{{8,Y*.65f},{8,Y*.35f}},Color(TEXT("C0EBFF"))*Tint,2.f);
+				if(HasAnyUserFocus().IsSet())
+					Line(Out,Layer+1,G,{{2,2},{X-8,2},{X-1,9},{X-1,Y-1},{2,Y-1},{2,2}},Color(TEXT("A1EAFF"))*Tint,2.f);
 				else if(Hover)
 					Line(Out,Layer+1,G,{{16,Y-7},{X-16,Y-7}},Color(TEXT("709DB6"),.65f)*Tint,1.f);
 				return SButton::OnPaint(Args,G,Clip,Out,Layer+2,ContentStyle,ParentEnabled);
@@ -133,10 +133,11 @@ namespace
 			if (!Enabled) Background.A *= .55f;
 			Fill(Out, Layer, G, Background * PaintStyle.GetColorAndOpacityTint());
 			FLinearColor Edge = FMath::Lerp(Color(TEXT("416176"), .55f + .35f*Hover), Color(TEXT("50BDE9"), .95f), Selected);
-			if (HasKeyboardFocus()) Edge = Color(TEXT("C0EBFF"));
+			const bool bFocused = HasAnyUserFocus().IsSet();
+			if (bFocused) Edge = Color(TEXT("B6F0FF"));
 			Edge *= PaintStyle.GetColorAndOpacityTint();
-			if (Selected || HasKeyboardFocus())
-				Line(Out, Layer+3, G, {{0,0},{X,0},{X,Y-C},{X-C,Y},{0,Y},{0,0}}, Edge);
+			if (Selected || bFocused)
+				Line(Out, Layer+3, G, {{1,1},{X,1},{X,Y-C},{X-C,Y},{1,Y},{1,1}}, Edge, bFocused ? 2.5f : 1.f);
 			else Line(Out,Layer+3,G,{{0,Y},{X,Y}},Color(TEXT("476D82"),Hover?.65f:.30f)*Tint);
 			if (Selected > .01f)
 			{

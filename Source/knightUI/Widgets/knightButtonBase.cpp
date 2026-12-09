@@ -10,6 +10,9 @@
 #include "Components/OverlaySlot.h"
 #include "Widgets/knightSettingsPresentation.h"
 #include "Framework/Application/SlateApplication.h"
+#include "Engine/LocalPlayer.h"
+#include "Input/knightInputPromptDevice.h"
+#include "Rendering/DrawElements.h"
 
 void UknightButtonBase::ConfigureDisabledLabelColor(FLinearColor Color)
 {
@@ -162,8 +165,41 @@ void UknightButtonBase::NativePreConstruct()
 	if (bSettingsPresentation) RefreshSettingsVisual();
 }
 
+void UknightButtonBase::NativeConstruct()
+{
+	Super::NativeConstruct();
+	if (auto* Device = ULocalPlayer::GetSubsystem<UknightInputPromptDevice>(GetOwningLocalPlayer()))
+		Device->OnChanged.AddWeakLambda(this, [this]()
+		{
+			if (HasAnyUserFocus() || HasFocusedDescendants()) InvalidateLayoutAndVolatility();
+		});
+}
+
+int32 UknightButtonBase::NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Cull,
+	FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& PaintStyle, bool bEnabled) const
+{
+	Layer = Super::NativePaint(Args, Geometry, Cull, Out, Layer, PaintStyle, bEnabled);
+	if (!bEnabled || (!HasAnyUserFocus() && !HasFocusedDescendants())) return Layer;
+	const auto* Device = ULocalPlayer::GetSubsystem<UknightInputPromptDevice>(GetOwningLocalPlayer());
+	if (!Device || !Device->IsGamepad()) return Layer;
+
+	const FVector2f Size = Geometry.GetLocalSize();
+	const float X = Size.X - 2.f, Y = Size.Y - 2.f;
+	if (X < 8.f || Y < 8.f) return Layer;
+	const float Cut = FMath::Min(8.f, Y * .25f);
+	// Match the clipped corners of the maintenance frames and leave the selected indicator visible inside.
+	const TArray<FVector2f> Edge{{2.f, Cut+2.f}, {Cut+2.f, 2.f}, {X-Cut, 2.f}, {X, Cut+2.f},
+		{X, Y-Cut}, {X-Cut, Y}, {Cut+2.f, Y}, {2.f, Y-Cut}, {2.f, Cut+2.f}};
+	const FLinearColor Ink = bMaintenancePresentation ? FLinearColor(1.f,.67f,.25f) : FLinearColor(.53f,.89f,1.f);
+	FSlateDrawElement::MakeLines(Out, ++Layer, Geometry.ToPaintGeometry(), Edge, ESlateDrawEffect::None,
+		Ink * PaintStyle.GetColorAndOpacityTint(), true, 2.f);
+	return Layer;
+}
+
 void UknightButtonBase::NativeDestruct()
 {
+	if (auto* Device = ULocalPlayer::GetSubsystem<UknightInputPromptDevice>(GetOwningLocalPlayer()))
+		Device->OnChanged.RemoveAll(this);
 	StopAnimating();
 	Super::NativeDestruct();
 }

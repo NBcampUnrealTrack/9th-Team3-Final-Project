@@ -52,6 +52,9 @@ public:
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativePreConstruct() override;
+	virtual void NativeConstruct() override;
+	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& Geometry, const FSlateRect& Cull,
+		FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& PaintStyle, bool bEnabled) const override;
 	virtual void NativeDestruct() override;
 	virtual void NativeOnHovered() override;
 	virtual void NativeOnUnhovered() override;

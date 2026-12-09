@@ -420,6 +420,9 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		Display.Items.Add(Rotator(TEXT("FPS"), LOCTEXT("FPS", "FPS 제한"), LOCTEXT("FPSDesc", "초당 프레임 상한입니다. 모니터 주사율에 맞추면 안정적입니다."),
 			{TEXT("30"), TEXT("60"), TEXT("90"), TEXT("120"), TEXT("144"), TEXT("165"), TEXT("240")}));
 		Display.Items.Add(Toggle(TEXT("VSync"), LOCTEXT("VSync", "수직 동기화"), LOCTEXT("VSyncDesc", "화면 찢어짐을 막습니다. 입력 지연이 조금 늘어납니다.")));
+		TArray<FString> CultureOptions;
+		for (const TPair<const TCHAR*, const TCHAR*>& Culture : GameCultures) CultureOptions.Add(Culture.Key);
+		Display.Items.Add(Rotator(TEXT("Language"), LOCTEXT("DisplayLanguage", "출력 언어"), LOCTEXT("LanguageDesc", "화면에 보이는 글자의 언어입니다. 적용하면 바로 바뀝니다."), CultureOptions));
 
 		Display.Note = FText::Format(LOCTEXT("DisplayNote", "화면 모드·표시 모니터·해상도는 적용 후 {0}초 안에 유지를 고르지 않으면 이전 값으로 돌아갑니다."),
 			FText::AsNumber(FMath::RoundToInt(DisplayConfirmSeconds)));
@@ -522,10 +525,7 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		Subtitle.Items.Add(Toggle(TEXT("Subtitles"), LOCTEXT("Subtitles", "자막"), LOCTEXT("SubtitlesDesc", "AI 음성 대사를 화면 아래 대화창에 글자로 표시합니다. 부위 파손 알림은 항상 표시됩니다.")));
 
 		FKnightSettingSection& Language = AddSection(LOCTEXT("SectionLANGUAGE", "언어"));
-		TArray<FString> CultureOptions;
-		for (const TPair<const TCHAR*, const TCHAR*>& Culture : GameCultures) CultureOptions.Add(Culture.Key);
-		Language.Items.Add(Rotator(TEXT("Language"), LOCTEXT("Language", "언어"), LOCTEXT("LanguageDesc", "화면에 보이는 글자의 언어입니다. 적용하면 바로 바뀝니다."), CultureOptions));
-		Language.Items.Add(Rotator(TEXT("Dubbing"), LOCTEXT("AssistantDubbing", "더빙"),
+		Language.Items.Add(Rotator(TEXT("Dubbing"), LOCTEXT("AudioLanguage", "오디오 언어"),
 			LOCTEXT("AssistantDubbingDesc", "AI 비서의 음성 언어입니다. 적용하면 다음 대사부터 바뀝니다."), UknightAudioSubsystem::GetDubbingCultures()));
 	}
 	else
@@ -598,7 +598,7 @@ bool UKnightSettingsWidget::IsDirty() const { return DraftGraphics != SavedGraph
 
 bool UKnightSettingsWidget::IsCurrentTabDirty() const
 {
-	if (CurrentTab == 0) return DraftGraphics != SavedGraphics;
+	if (CurrentTab == 0) return DraftGraphics != SavedGraphics || DraftCulture != SavedCulture;
 	if (!SavedPersonal || !DraftPersonal) return false;
 	const UknightSharedSettings& Saved = *SavedPersonal;
 	const UknightSharedSettings& Draft = *DraftPersonal;
@@ -611,7 +611,7 @@ bool UKnightSettingsWidget::IsCurrentTabDirty() const
 	case 2:
 		return Draft.MasterVolume != Saved.MasterVolume || Draft.MusicVolume != Saved.MusicVolume || Draft.SFXVolume != Saved.SFXVolume
 			|| Draft.CombatGuideTextSize != Saved.CombatGuideTextSize || Draft.VoiceVolume != Saved.VoiceVolume || Draft.bMuteWhenUnfocused != Saved.bMuteWhenUnfocused
-			|| Draft.DubbingCulture != Saved.DubbingCulture || Draft.bSubtitlesEnabled != Saved.bSubtitlesEnabled || DraftCulture != SavedCulture;
+			|| Draft.DubbingCulture != Saved.DubbingCulture || Draft.bSubtitlesEnabled != Saved.bSubtitlesEnabled;
 	case 3:
 		return Draft.FieldOfViewOffset != Saved.FieldOfViewOffset || Draft.Brightness != Saved.Brightness || Draft.Gamma != Saved.Gamma
 			|| Draft.bDamageReadoutEnabled != Saved.bDamageReadoutEnabled;
@@ -1042,6 +1042,7 @@ void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
 			DraftGraphics.bVSync = Current.bVSync;
 		}
 		else DraftGraphics = SavedGraphics;
+		DraftCulture = bDefaults ? FString(GameCultures[0].Key) : SavedCulture;
 		break;
 	case 1:
 		DraftKeys = bDefaults ? DefaultKeys : SavedKeys;
@@ -1065,7 +1066,6 @@ void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
 		DraftPersonal->DubbingCulture = Source.DubbingCulture;
 		DraftPersonal->bSubtitlesEnabled = Source.bSubtitlesEnabled;
 		DraftPersonal->CombatGuideTextSize = Source.CombatGuideTextSize;
-		DraftCulture = bDefaults ? FString(GameCultures[0].Key) : SavedCulture;
 		PreviewAudio(DraftPersonal);
 		break;
 	case 3:

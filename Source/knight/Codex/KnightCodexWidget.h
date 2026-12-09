@@ -51,6 +51,7 @@ public:
 		FVector4 IconUV = FVector4(0, 0, 1, 1), int32 Ordinal = 0);
 	void SetSelected(bool bSelected);
 	FName GetBossId() const { return BossId; }
+	UButton* GetSelectButton() const { return Button_Select; }
 protected:
 	virtual void NativeOnInitialized() override;
 	UPROPERTY(meta=(BindWidget)) TObjectPtr<UButton> Button_Select;
@@ -95,6 +96,7 @@ protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual FReply NativeOnPreviewKeyDown(const FGeometry& Geometry, const FKeyEvent& Event) override;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Codex") TSoftObjectPtr<UKnightCodexData> CodexData;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Codex") TSubclassOf<UKnightCodexBossEntryWidget> BossEntryClass;
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Knight|Codex") TSubclassOf<UKnightCodexDropEntryWidget> DropEntryClass;
@@ -133,6 +135,7 @@ private:
 	void RebuildTextPage(FName ListName, UTextBlock* LegacyBody, const FText& Title,
 		const TArray<FKnightCodexTextSection>& Sections, int32 Category);
 	void SelectReadingSection(int32 Category, int32 SectionIndex);
+	void UpdateNavigation();
 	void ResetReadingScroll(FName ScrollName);
 	void RefreshBoss();
 	void ClearBossDetail();
