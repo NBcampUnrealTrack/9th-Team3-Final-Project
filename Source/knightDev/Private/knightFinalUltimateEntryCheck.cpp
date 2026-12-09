@@ -809,13 +809,22 @@ struct FFinalUltimateEntryCheck
 				TEXT("exactly one result uses the resumed record clock and excludes the pattern"))) return Finish();
 			CheckFinalSettlement(Result, *Saves->GetSaveGame());
 			bCapturedResult = false;
-			Capture(TEXT("UltimateResult.png"));
 			Step = 22;
 			return true;
 		}
 		if (Step == 22)
 		{
 			if (FScreenshotRequest::IsScreenshotRequested()) return true;
+			// 처형으로 끝나면 결과 화면은 처형 여운 컷과 복귀 블렌드가 끝난 뒤에 열린다(AknightHUD::TickUltimateShot).
+			const APawn* const ResultPawn = World->GetFirstPlayerController()->GetPawn();
+			const auto* UltimateCamera = ResultPawn ? ResultPawn->FindComponentByClass<UknightFinalUltimateCameraComponent>() : nullptr;
+			if (UltimateCamera && UltimateCamera->IsShotOnScreen()) return true;
+			if (!bCapturedResult)
+			{
+				bCapturedResult = true;
+				Capture(TEXT("UltimateResult.png"));
+				return true;
+			}
 			TArray<UUserWidget*> Widgets;
 			UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Widgets, UknightRaidResultScreen::StaticClass(), false);
 			const int32 ActiveResults = Widgets.FilterByPredicate([](const UUserWidget* Widget)

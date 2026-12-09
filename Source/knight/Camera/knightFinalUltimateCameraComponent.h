@@ -11,6 +11,8 @@
 //      연출 컷이 돌고 있었어도 시점이 이미 다른 카메라(처치 연출 등)로 넘어갔으면 건드리지 않는다.
 //   5. 처형 컷(Exec_*_Cut1~5)과 처형 뒤 여운 컷(Exec_*_Finale)은 처형 연출(UknightFinalUltimateExecutionComponent)이
 //      PlayExternalShot으로 부른다. 컷 구도 스타일(거리·높이·회전·시야각 변화)은 cpp의 ResolveCinematicCutStyle.
+//   6. 연출 컷이 화면에 있는 동안(컷이 끝나 플레이어 카메라로 돌아가는 블렌드 포함, IsShotOnScreen) HUD(AknightHUD)가
+//      HUD를 숨기고, 처형으로 끝난 레이드는 결과 화면을 여운 컷과 복귀 블렌드가 끝난 뒤에 연다.
 // 단계 이름 = 각 어빌리티 단계 enum 값의 이름(잔열 EknightCoreOverloadStage, 잔향 EknightResonanceStage,
 // 흑관 EknightCrystalCollapseStage). 예: Ring, GrandResonance, BlastWarning.
 // 조절(BP_Knight → FinalUltimateCamera): 보스별 프로필 Janyeol·Janhyang·Heukgwan, 어빌리티를 못 찾았을 때 DefaultProfile.
@@ -241,6 +243,12 @@ public:
 	bool IsPlayingShot() const { return bShotActive; }
 
 	/**
+	 * 연출 컷이 화면에 나와 있거나, 컷이 끝나 플레이어 카메라로 돌아가는 블렌드 중인지.
+	 * HUD가 이 동안 HUD를 숨기고, 처형으로 끝난 레이드의 결과 화면을 여운 컷과 복귀 블렌드 뒤로 미룰 때 본다.
+	 */
+	bool IsShotOnScreen() const;
+
+	/**
 	 * 외부 시스템(잔열 찌르기, 처형 연출 등)이 보스를 기준으로 짧은 연출 컷을 재생할 때 쓴다.
 	 * 시점이 플레이어 카메라(또는 기존 연출 컷)일 때만 잡고, 시작했으면 true.
 	 */
@@ -373,6 +381,8 @@ private:
 	double ShotStartTime = 0.0;
 	float ShotDuration = 0.f;
 	double ShotEndTime = 0.0;
+	/** 컷이 끝나 플레이어 카메라로 돌아가는 블렌드가 끝나는 월드 시각(IsShotOnScreen). 음수면 돌아가는 중이 아니다. */
+	double ShotReturnEndTime = -1.0;
 	/** 컷 방향(월드, 컷이 시작될 때 정함)과 따라가는 카메라 위치. */
 	FVector ShotDirection = FVector::ForwardVector;
 	FVector ShotLocation = FVector::ZeroVector;

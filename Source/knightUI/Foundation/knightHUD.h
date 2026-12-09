@@ -12,6 +12,7 @@ class UCommonActivatableWidget;
 class UknightHUDFinishBanner;
 class UknightHUDMessageLog;
 class UknightHUDUltimatePrompt;
+class UknightFinalUltimateCameraComponent;
 class UknightVM_Raid;
 class UWidget;
 
@@ -23,6 +24,9 @@ class UWidget;
  * 처치 연출(AknightRaidGameState::GetFinishStage) 중에는 아래 대화창만 남기고 HUD를 숨기고, Banner 단계에 토벌 확인 판독 창과 [AI] 대사를 띄우고,
  * Done에서 결과 화면을 연다. 판독 창은 결과 화면이 열리면 위로 올라가 그 제목이 된다. 실패는 처치 연출 없이 바로 빨간 판독 창을 띄우고
  * FailBannerHoldTime 뒤에 결과 화면을 연다.
+ * 최후 궁극기 연출 컷(발동·노심 찌르기·처형·여운 컷과 복귀 블렌드, UknightFinalUltimateCameraComponent::IsShotOnScreen) 동안에도
+ * 같은 방식으로 대화창만 남기고 숨긴다. 처형으로 끝난 레이드는 처치 연출이 없으므로, 결과 화면을 그 컷이 끝난 뒤에 열고
+ * 귀환 카운트다운은 레이드가 끝난 시각에 맞춘다. 확인: 출력 로그 LogknightUI의 "final ultimate cut" 줄.
  */
 UCLASS(Blueprintable)
 class KNIGHTUI_API AknightHUD : public AHUD
@@ -81,6 +85,19 @@ private:
 	void HideHUDForFinish();
 	void RestoreHUDAfterFinish();
 	void StopFailBannerTicker();
+
+	/** 매 프레임 최후 궁극기 연출 컷이 화면에 있는지 보고 HUD를 숨기거나 되돌리고, 미뤄 둔 결과 화면을 연다. */
+	bool TickUltimateShot(float DeltaTime);
+	/** 플레이어 폰의 최후 궁극기 연출 컷(복귀 블렌드 포함)이 화면에 있는지. */
+	bool IsUltimateShotOnScreen();
+	FTSTicker::FDelegateHandle UltimateShotTicker;
+	TWeakObjectPtr<const UknightFinalUltimateCameraComponent> UltimateCamera;
+	/** 최후 궁극기 연출 컷 때문에 HUD를 숨겼는지(처치 연출이 숨긴 것과 구분한다). */
+	bool bHiddenForUltimateShot = false;
+	/** 처형으로 끝나 결과 화면을 연출 컷 뒤로 미루고 있는지. */
+	bool bResultWaitsForUltimateShot = false;
+	/** 처형으로 성공한 월드 시각. 귀환 타이머가 이때부터 도므로 결과 화면 카운트다운도 여기에 맞춘다. 음수면 해당 없음. */
+	double SuccessWorldTime = -1.0;
 
 	/**
 	 * 결과 화면·일시정지 메뉴 클래스를 BeginPlay(로딩 화면이 떠 있는 동안)에 미리 읽어 붙잡아 둔다.

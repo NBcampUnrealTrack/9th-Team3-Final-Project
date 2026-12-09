@@ -1,6 +1,8 @@
 #include "Foundation/knightHUD.h"
 
+#include "Camera/knightFinalUltimateCameraComponent.h"
 #include "CommonActivatableWidget.h"
+#include "GameFramework/Pawn.h"
 #include "Engine/LocalPlayer.h"
 #include "Foundation/knightPrimaryGameLayout.h"
 #include "Foundation/knightPilotVoice.h"
@@ -96,6 +98,11 @@ void AknightHUD::BeginPlay()
 		IntroHandle = RaidState->OnIntroChanged.AddUObject(this, &ThisClass::HandleIntroChanged);
 		HandleIntroChanged(RaidState->IsIntroPlaying());
 	}
+	if (GetWorld()->GetAuthGameMode<AknightRaidGameMode>())
+	{
+		// 최후 궁극기 연출 컷은 레이드에서만 나온다. 시작·끝 신호 대신 연출 카메라 상태를 매 프레임 본다.
+		UltimateShotTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickUltimateShot));
+	}
 	if (auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>())
 	{
 		Tutorial->OnEntranceChanged.AddUObject(this, &ThisClass::HandleIntroChanged);
@@ -180,6 +187,14 @@ void AknightHUD::HandleRaidViewModelChanged(UObject* InViewModel, UE::FieldNotif
 		}), FailBannerHoldTime);
 		return;
 	}
+	// 처형으로 끝나면 처치 연출 없이 여기로 온다. 처형 여운 컷과 복귀 블렌드가 화면에 있으면 결과 화면은 그 뒤에 연다(TickUltimateShot).
+	if (Phase == EknightRaidPhase::Success && UltimateShotTicker.IsValid() && IsUltimateShotOnScreen())
+	{
+		SuccessWorldTime = GetWorld()->GetTimeSeconds();
+		bResultWaitsForUltimateShot = true;
+		UE_LOG(LogknightUI, Log, TEXT("Raid result waits for the final ultimate cut."));
+		return;
+	}
 	// Execution victories can open the result directly, without a finish banner.
 	if (Phase == EknightRaidPhase::Success || bHasResult)
 	{
@@ -252,9 +267,11 @@ void AknightHUD::OpenRaidResult()
 			if (UknightRaidResultScreen* const ResultScreen = Cast<UknightRaidResultScreen>(Screen))
 			{
 				ResultScreen->SetFinishBanner(FinishBanner.Get());
-				if (FailWorldTime >= 0.0)
+				// 귀환 타이머가 결과 화면보다 먼저 돌기 시작했으면(실패 판독 창, 처형 여운 컷) 카운트다운을 그 시각에 맞춘다.
+				const double ReturnStartTime = FailWorldTime >= 0.0 ? FailWorldTime : SuccessWorldTime;
+				if (ReturnStartTime >= 0.0)
 				{
-					ResultScreen->SetReturnStartTime(FailWorldTime);
+					ResultScreen->SetReturnStartTime(ReturnStartTime);
 				}
 			}
 			// 판독 창은 결과 화면의 제목으로 남았다가 같이 닫힌다.
@@ -407,6 +424,53 @@ void AknightHUD::RestoreHUDAfterFinish()
 	}
 }
 
+bool AknightHUD::IsUltimateShotOnScreen()
+{
+	const APawn* const Pawn = GetOwningPawn();
+	const UknightFinalUltimateCameraComponent* Camera = UltimateCamera.Get();
+	if (!Camera || Camera->GetOwner() != Pawn)
+	{
+		Camera = Pawn ? Pawn->FindComponentByClass<UknightFinalUltimateCameraComponent>() : nullptr;
+		UltimateCamera = Camera;
+	}
+	return Camera && Camera->IsShotOnScreen();
+}
+
+bool AknightHUD::TickUltimateShot(float DeltaTime)
+{
+	const bool bOnScreen = IsUltimateShotOnScreen();
+	const AknightRaidGameState* const RaidState = GetWorld() ? GetWorld()->GetGameState<AknightRaidGameState>() : nullptr;
+	const bool bFinishPresentation = RaidState && RaidState->IsFinishPresentationPlaying();
+	if (bOnScreen && !bHiddenForUltimateShot && !bHiddenForFinish)
+	{
+		// 처치 연출처럼 아래 대화창만 남기고 숨긴다. 처치 연출이 이미 숨겼으면 그쪽이 되돌린다.
+		HideHUDForFinish();
+		bHiddenForUltimateShot = bHiddenForFinish;
+		if (bHiddenForUltimateShot)
+		{
+			UE_LOG(LogknightUI, Log, TEXT("HUD hidden for the final ultimate cut."));
+		}
+	}
+	else if (!bOnScreen && bHiddenForUltimateShot)
+	{
+		bHiddenForUltimateShot = false;
+		if (!bFinishPresentation)
+		{
+			RestoreHUDAfterFinish();
+			UE_LOG(LogknightUI, Log, TEXT("HUD restored after the final ultimate cut."));
+		}
+	}
+	if (!bOnScreen && bResultWaitsForUltimateShot)
+	{
+		bResultWaitsForUltimateShot = false;
+		const double Waited = GetWorld() && SuccessWorldTime >= 0.0 ? GetWorld()->GetTimeSeconds() - SuccessWorldTime : 0.0;
+		UE_LOG(LogknightUI, Log, TEXT("Raid result opens after the final ultimate cut (%.2fs after the raid ended)."), Waited);
+		AnnounceRaidResult(EknightRaidFailReason::None);
+		OpenRaidResult();
+	}
+	return true;
+}
+
 void AknightHUD::StopFailBannerTicker()
 {
 	if (FailBannerTicker.IsValid())
@@ -502,6 +566,13 @@ void AknightHUD::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	}
 	FinishStageHandle.Reset();
 	StopFailBannerTicker();
+	if (UltimateShotTicker.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(UltimateShotTicker);
+		UltimateShotTicker.Reset();
+	}
+	bHiddenForUltimateShot = false;
+	bResultWaitsForUltimateShot = false;
 	RemoveFinishBanner();
 	RestoreHUDAfterFinish();
 	if (UCommonActivatableWidget* const Screen = RaidResult.Get())
