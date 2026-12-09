@@ -19,9 +19,19 @@ struct KNIGHT_API FknightLegPlacementLeg
 	UPROPERTY(EditAnywhere, Category="Leg")
 	float SoleOffset = 0.f;
 
+	/**
+	 * 무릎이 두 번 꺾이는 뒷다리(허벅지-정강이-발굽 관절-발, 흑관 hind_paw)면 켠다. 발굽 관절(발 뼈의 부모)부터 발까지는 애니메이션
+	 * 모양 그대로 두고, 그 위 두 마디(허벅지·정강이)로 발굽 관절 위치를 맞춘다. 끄면 발의 부모·조부모 두 마디만 풀어서, 발을 붙잡는 보정이
+	 * 발굽 관절에 몰리고 허벅지는 애니메이션대로 남아 관절이 흐물거려 보인다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Leg")
+	bool bDigitigrade = false;
+
 	// 아래는 런타임 상태(직렬화하지 않음).
 	FBoneReference JointBone;
 	FBoneReference RootBone;
+	/** bDigitigrade일 때 발의 부모(발굽 관절). IK 끝 뼈로 쓰고 발은 이 뼈에 붙은 채 따라간다. */
+	FBoneReference AnkleBone;
 	/** 다리 뿌리(RootBone)의 부모(앞다리면 견갑골). 이 다리만의 뼈일 때만 쓴다(다른 발의 조상이면 비운다). ShoulderFollow 참고. */
 	FBoneReference ShoulderBone;
 	/** 어깨뼈의 부모(가슴). 좌우 다리가 같은 부모를 가질 때만 채운다(MinShoulderWidth). */
@@ -158,6 +168,13 @@ struct KNIGHT_API FAnimNode_knightLegPlacement : public FAnimNode_SkeletalContro
 	UPROPERTY(EditAnywhere, Category="Foot Lock", meta=(ClampMin=0.1))
 	float FootLockReleaseSpeed = 1.f;
 
+	/**
+	 * 발 고정을 풀 때 고정 위치에서 애니메이션 위치로 옮기는 비율에 가속·감속 곡선(SmoothStep)을 쓴다. 끄면 직선이라 풀기 시작하는
+	 * 프레임에 발이 갑자기 일정 속도로 움직이고 끝 프레임에 갑자기 멈춰, 그 위 관절이 한두 프레임 꺾여 보인다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Foot Lock")
+	bool bSmoothFootRelease = false;
+
 	/** 고정 위치와 애니메이션 발 위치가 다리 길이의 이 비율만큼 벌어지면 다리가 닿지 않는 것으로 보고 푼다. 자동 발 딛기 중이면 풀지 않고 바로 옮겨 딛는다. */
 	UPROPERTY(EditAnywhere, Category="Foot Lock", meta=(ClampMin=0))
 	float MaxFootLockStretch = 0.6f;
@@ -262,6 +279,9 @@ private:
 
 	/** 다리 하나의 고정·풀기·걸음 진행을 갱신한다. 걸음 시작은 여기서 하지 않는다(다리끼리 순서를 정해야 해서). */
 	void UpdateFootLockState(FknightLegPlacementLeg& Leg, bool bPlanted, const FVector& AnimFootWorld, const FTransform& ComponentToWorld);
+
+	/** 고정 위치를 섞는 비율. bSmoothFootRelease면 LockAlpha에 SmoothStep을 씌운다(고정 중에는 1이라 같다). */
+	float GetLockBlend(const FknightLegPlacementLeg& Leg) const;
 
 	/** 고정·걸음 상태로 IK 목표(컴포넌트 공간)와 발 요 보정(도)을 고친다. */
 	void ApplyFootLock(const FknightLegPlacementLeg& Leg, const FVector& AnimFootWorld, const FTransform& ComponentToWorld,
