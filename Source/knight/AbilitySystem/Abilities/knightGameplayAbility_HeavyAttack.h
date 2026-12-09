@@ -163,6 +163,9 @@ public:
 	virtual bool CanActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayTagContainer* SourceTags = nullptr, const FGameplayTagContainer* TargetTags = nullptr,
 		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+	virtual bool CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+		FGameplayTagContainer* OptionalRelevantTags = nullptr) const override;
+	virtual bool IsPressRetryBlocked(const UAbilitySystemComponent& ASC) const override;
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -667,6 +670,8 @@ private:
 	/** 누르고 있는 동안 차지를 시작할 수 있는지 다시 본다(ChargeWaitTime까지). */
 	void TryStartChargeWhileHeld();
 	bool CanStartCharge() const;
+	/** 차지·해방 비용이 있을 때 부스트 게이지가 과열(0 이하) 상태가 아닌지 확인한다. */
+	bool HasEnoughBoostToCharge(const UAbilitySystemComponent* ASC) const;
 	/** 이번 차지의 풀차지 시간(MaxChargeTime, 켜져 있으면 스탠스 공격 속도로 나눔). 모으는 동안은 스탠스를 바꿀 수 없다(State.Charging). */
 	float GetStanceMaxChargeTime() const;
 	void StartCharge();

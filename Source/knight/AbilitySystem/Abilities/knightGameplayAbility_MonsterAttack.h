@@ -83,6 +83,10 @@ struct KNIGHT_API FknightMonsterAttackSelection
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Selection", meta=(ClampMin=0, Units="s"))
 	float MinTimeSinceHit = 0.f;
 
+	/** 조우 후 이 시간(초)이 지나야 고를 수 있다. 0이면 보지 않는다. 조우 직후 패턴 봉인에 쓴다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Selection", meta=(ClampMin=0, Units="s"))
+	float MinTimeSinceEngage = 0.f;
+
 	/** 켜면 AI가 직접 고르지 않고 다른 공격의 연계(FollowUpAttacks)로만 나온다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Selection")
 	bool bOnlyAsFollowUp = false;
@@ -115,6 +119,8 @@ struct KNIGHT_API FknightMonsterAttackContext
 	float TargetBehindTime = 0.f;
 	/** 몬스터가 마지막으로 맞은 뒤 지난 시간(초). 맞은 적이 없으면 아주 큰 값이다. */
 	float TimeSinceHit = UE_BIG_NUMBER;
+	/** 첫 조우 후 지난 시간(초). 몬스터 참조가 없는 합성 컨텍스트에서는 제한에 걸리지 않도록 아주 큰 값이다. */
+	float TimeSinceEngage = UE_BIG_NUMBER;
 	double WorldTime = 0.0;
 
 	static FknightMonsterAttackContext Make(const AActor* Monster, const AActor* Target);

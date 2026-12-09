@@ -62,6 +62,16 @@ void UknightHitReactionComponent::HandleDamaged(AActor* DamageInstigator, AActor
 	}
 	RecordPending(DamageInstigator, EffectSpec);
 	PendingDamage += Magnitude;
+	if (EffectSpec)
+	{
+		const float SpecMaxFlinch = EffectSpec->GetSetByCallerMagnitude(knightGameplayTags::SetByCaller_MaxFlinchDuration, false, 0.f);
+		if (SpecMaxFlinch > 0.f)
+		{
+			PendingMaxFlinchDuration = PendingMaxFlinchDuration > 0.f
+				? FMath::Min(PendingMaxFlinchDuration, SpecMaxFlinch)
+				: SpecMaxFlinch;
+		}
+	}
 }
 
 void UknightHitReactionComponent::HandlePoiseBroken(AActor* DamageInstigator, AActor* DamageCauser, const FGameplayEffectSpec* EffectSpec,
@@ -107,6 +117,7 @@ void UknightHitReactionComponent::FlushPendingReaction()
 	const bool bPoiseBroken = bPendingPoiseBroken;
 	const float Damage = PendingDamage;
 	const float PoiseDamage = PendingPoiseDamage;
+	const float MaxFlinchDuration = PendingMaxFlinchDuration;
 	AActor* const DamageInstigator = PendingInstigator.Get();
 	const FGameplayEffectContextHandle Context = PendingContext;
 
@@ -114,6 +125,7 @@ void UknightHitReactionComponent::FlushPendingReaction()
 	bPendingPoiseBroken = false;
 	PendingDamage = 0.f;
 	PendingPoiseDamage = 0.f;
+	PendingMaxFlinchDuration = 0.f;
 	PendingInstigator.Reset();
 	PendingContext = FGameplayEffectContextHandle();
 
@@ -133,7 +145,10 @@ void UknightHitReactionComponent::FlushPendingReaction()
 	Payload.Instigator = DamageInstigator;
 	Payload.Target = GetOwner();
 	Payload.ContextHandle = Context;
-	ASC->HandleGameplayEvent(Payload.EventTag, &Payload);
+	{
+		TGuardValue<float> FlinchDurationScope(ActiveEventMaxFlinchDuration, bPoiseBroken ? 0.f : MaxFlinchDuration);
+		ASC->HandleGameplayEvent(Payload.EventTag, &Payload);
+	}
 
 	// 그로기 연출(큰 히트스탑·이펙트)을 맡는 쪽에 알린다. 반응은 위 이벤트가 그대로 정한다.
 	if (bPoiseBroken)
