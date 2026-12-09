@@ -6,6 +6,7 @@
 #include "knightGameplayAbility_MonsterRockThrow.generated.h"
 
 class AknightMonsterCharacterBase;
+class UAbilityTask_Repeat;
 class UAnimMontage;
 class USoundBase;
 

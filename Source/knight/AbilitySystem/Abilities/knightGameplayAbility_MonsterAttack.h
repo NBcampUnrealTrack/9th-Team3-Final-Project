@@ -6,7 +6,7 @@
 #include "Monster/knightMonsterGuardPushComponent.h"
 #include "knightGameplayAbility_MonsterAttack.generated.h"
 
-class UAbilityTask_Repeat;
+class UknightAbilityTask_FrameTick;
 class ACharacter;
 class UAnimMontage;
 struct FknightMeleeHitParams;
@@ -403,12 +403,12 @@ private:
 		const TArray<TSubclassOf<UknightGameplayAbility_MonsterAttack>>& Classes) const;
 
 	UFUNCTION()
-	void HandleStartTurnTick(int32 ActionNumber);
+	void HandleStartTurnTick(float DeltaTime);
 	/** 정면 공격이라 발동할 때 타깃 쪽으로 몸을 돌려야 하는지(bAutoFaceTarget). */
 	bool ShouldAutoFaceTarget() const;
 
 
-	TWeakObjectPtr<UAbilityTask_Repeat> StartTurnTask;
+	TWeakObjectPtr<UknightAbilityTask_FrameTick> StartTurnTask;
 	bool bHoldTagApplied = false;
 	bool bRootMotionScaled = false;
 	int32 IgnoreAnimRootMotionCount = 0;

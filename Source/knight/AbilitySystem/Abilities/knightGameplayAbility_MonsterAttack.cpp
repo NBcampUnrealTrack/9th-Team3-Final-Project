@@ -2,7 +2,7 @@
 
 #include "AbilitySystemComponent.h"
 #include "AbilitySystemGlobals.h"
-#include "Abilities/Tasks/AbilityTask_Repeat.h"
+#include "AbilitySystem/Abilities/knightAbilityTask_FrameTick.h"
 #include "Abilities/Tasks/AbilityTask_WaitDelay.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_BoostDash.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
@@ -30,7 +30,6 @@
 
 namespace knightMonsterAttack
 {
-	constexpr float StartTurnInterval = 1.f / 60.f;
 	constexpr float StartTurnTolerance = 3.f;
 }
 
@@ -357,9 +356,9 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 	float UnusedYawOffset = 0.f;
 	if (WillTurnAtStart(UnusedYawOffset))
 	{
-		const int32 Steps = FMath::Max(1, FMath::CeilToInt(StartTurnMaxTime / knightMonsterAttack::StartTurnInterval));
-		UAbilityTask_Repeat* const TurnTask = UAbilityTask_Repeat::RepeatAction(this, knightMonsterAttack::StartTurnInterval, Steps);
-		TurnTask->OnPerformAction.AddDynamic(this, &ThisClass::HandleStartTurnTick);
+		// 매 프레임 돈다. 고정 주기로 돌리면 60프레임을 넘는 화면에서 루트 모션·이동 회전과 프레임마다 번갈아 겹쳐 몸이 좌우로 떤다.
+		UknightAbilityTask_FrameTick* const TurnTask = UknightAbilityTask_FrameTick::FrameTick(this);
+		TurnTask->OnTick.AddDynamic(this, &ThisClass::HandleStartTurnTick);
 		StartTurnTask = TurnTask;
 		TurnTask->ReadyForActivation();
 	}
@@ -509,19 +508,21 @@ void UknightGameplayAbility_MonsterAttack::StopStartTurn()
 	}
 }
 
-void UknightGameplayAbility_MonsterAttack::HandleStartTurnTick(int32 ActionNumber)
+void UknightGameplayAbility_MonsterAttack::HandleStartTurnTick(const float DeltaTime)
 {
 	const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
 	UknightMonsterMovementComponent* const Movement = Monster ? Monster->GetMonsterMovementComponent() : nullptr;
 	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
 	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
-	bool bDone = !Movement || !Target;
+	const UWorld* const World = GetWorld();
+	// StartTurnMaxTime은 발동 시각부터 잰 월드 시간이다(PredictRemainingStartTurnYaw와 같은 기준).
+	bool bDone = !Movement || !Target || !World || World->GetTimeSeconds() - LastActivationTime >= StartTurnMaxTime;
 	if (!bDone)
 	{
 		// 타깃이 움직여도 따라가도록 매번 방향을 다시 잡는다.
 		const FVector ToTarget = (Target->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
 		const FVector Facing = Monster->GetActorLocation() + ToTarget.RotateAngleAxis(StartTurnYaw, FVector::UpVector) * 100.f;
-		bDone = Movement->TurnTowards(Facing, GetMonsterTimeStep(knightMonsterAttack::StartTurnInterval), StartTurnRate, knightMonsterAttack::StartTurnTolerance);
+		bDone = Movement->TurnTowards(Facing, DeltaTime, StartTurnRate, knightMonsterAttack::StartTurnTolerance);
 	}
 	if (bDone && StartTurnTask.IsValid())
 	{

@@ -1,8 +1,8 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterStrafe.h"
 
+#include "AbilitySystem/Abilities/knightAbilityTask_FrameTick.h"
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
-#include "Abilities/Tasks/AbilityTask_Repeat.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
@@ -13,12 +13,6 @@
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Monster/knightMonsterMovementComponent.h"
 #include "Monster/knightMonsterTargetingComponent.h"
-
-namespace knightMonsterStrafe
-{
-	constexpr float TickInterval = 1.f / 60.f;
-	constexpr int32 MaxTicks = 100000;
-}
 
 void UknightGameplayAbility_MonsterStrafe::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData)
@@ -38,8 +32,9 @@ void UknightGameplayAbility_MonsterStrafe::ActivateAbility(const FGameplayAbilit
 
 	if (bWalkAround)
 	{
-		UAbilityTask_Repeat* const WalkTask = UAbilityTask_Repeat::RepeatAction(this, knightMonsterStrafe::TickInterval, knightMonsterStrafe::MaxTicks);
-		WalkTask->OnPerformAction.AddDynamic(this, &ThisClass::HandleWalkAroundTick);
+		// 이동 입력은 매 프레임 넣는다. 고정 주기 타이머로 넣으면 60프레임을 넘는 화면에서 입력이 빠진 프레임마다 제동이 걸려 몸이 떤다.
+		UknightAbilityTask_FrameTick* const WalkTask = UknightAbilityTask_FrameTick::FrameTick(this);
+		WalkTask->OnTick.AddDynamic(this, &ThisClass::HandleWalkAroundTick);
 		WalkTask->ReadyForActivation();
 		return;
 	}
@@ -52,8 +47,8 @@ void UknightGameplayAbility_MonsterStrafe::ActivateAbility(const FGameplayAbilit
 	MontageTask->ReadyForActivation();
 
 	// 횟수가 아니라 Elapsed(몬스터 시간)로 끝낸다. 히트스톱 동안은 Elapsed가 거의 늘지 않는다.
-	UAbilityTask_Repeat* const TickTask = UAbilityTask_Repeat::RepeatAction(this, knightMonsterStrafe::TickInterval, knightMonsterStrafe::MaxTicks);
-	TickTask->OnPerformAction.AddDynamic(this, &ThisClass::HandleTick);
+	UknightAbilityTask_FrameTick* const TickTask = UknightAbilityTask_FrameTick::FrameTick(this);
+	TickTask->OnTick.AddDynamic(this, &ThisClass::HandleTick);
 	TickTask->ReadyForActivation();
 }
 
@@ -84,7 +79,7 @@ bool UknightGameplayAbility_MonsterStrafe::ChooseLeft() const
 	return bFirstLeft;
 }
 
-void UknightGameplayAbility_MonsterStrafe::HandleTick(int32 ActionNumber)
+void UknightGameplayAbility_MonsterStrafe::HandleTick(const float DeltaTime)
 {
 	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
 	UknightMonsterMovementComponent* const Movement = Monster ? Monster->GetMonsterMovementComponent() : nullptr;
@@ -92,7 +87,6 @@ void UknightGameplayAbility_MonsterStrafe::HandleTick(int32 ActionNumber)
 	{
 		return;
 	}
-	const float DeltaTime = GetMonsterTimeStep(knightMonsterStrafe::TickInterval);
 	Elapsed += DeltaTime;
 	const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
 	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
@@ -150,7 +144,7 @@ void UknightGameplayAbility_MonsterStrafe::HandleTick(int32 ActionNumber)
 	}
 }
 
-void UknightGameplayAbility_MonsterStrafe::HandleWalkAroundTick(int32 ActionNumber)
+void UknightGameplayAbility_MonsterStrafe::HandleWalkAroundTick(const float TimeStep)
 {
 	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
 	UknightMonsterMovementComponent* const Movement = Monster ? Monster->GetMonsterMovementComponent() : nullptr;
@@ -159,7 +153,6 @@ void UknightGameplayAbility_MonsterStrafe::HandleWalkAroundTick(int32 ActionNumb
 		HandleMontageEnded();
 		return;
 	}
-	const float TimeStep = GetMonsterTimeStep(knightMonsterStrafe::TickInterval);
 	Elapsed += TimeStep;
 	if (Elapsed >= StrafeTime)
 	{

@@ -84,7 +84,7 @@ private:
 	FVector ComputeFlankPoint(const AActor& Monster, const AActor& Target, const AknightMonsterCrystal& Crystal) const;
 
 	UFUNCTION()
-	void HandleTick(int32 ActionNumber);
+	void HandleTick(float DeltaTime);
 
 	TWeakObjectPtr<AknightMonsterCrystal> FlankCrystal;
 	FVector FlankStart = FVector::ZeroVector;
