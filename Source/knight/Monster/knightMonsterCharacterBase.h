@@ -78,6 +78,15 @@ struct FknightHitFlinchState
 	float BlendIn = 0.05f;
 	float BlendOut = 0.3f;
 	int32 Count = 0;
+
+	/** 맞은 뼈만 젖히는 움찔(FknightMonsterHitFlinch::bBonePunch). PunchCount가 바뀌면 새 피격이다. */
+	FName PunchBone;
+	/** 컴포넌트 공간 회전축(단위 벡터). */
+	FVector PunchAxis = FVector::ZeroVector;
+	float PunchAngle = 0.f;
+	float PunchDuration = 0.3f;
+	float PunchParentShare = 0.4f;
+	int32 PunchCount = 0;
 };
 
 UCLASS(Abstract)
@@ -584,6 +593,8 @@ private:
 	/** 맞은 쪽에서 움찔하는 덧셈 피격을 건다(MonsterDefinition::HitFlinch). */
 	void TriggerHitFlinch(AActor* DamageInstigator, const FGameplayEffectSpec* EffectSpec, float Damage);
 	void PlayHitFlinch(const FVector& From, float Damage, bool bHeavy, float VisualDuration = 0.f, FName PreservedBone = NAME_None);
+	/** 맞은 뼈만 맞은 쪽에서 밀려 젖혀지게 한다(bBonePunch). */
+	void PlayBonePunch(const FHitResult* Hit, const FVector& From, const AActor* Source, float Damage, bool bHeavy);
 	FknightHitFlinchState HitFlinchState;
 	double LastHitFlinchTime = -1.e9;
 	/** 강공격 움찔이 끝나는 시각. 그 전에는 더 센 타격만 움찔을 다시 시작한다. */
