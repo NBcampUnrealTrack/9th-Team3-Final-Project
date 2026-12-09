@@ -159,6 +159,14 @@ void FKnightTutorialFootfall::PlayVoice(AknightMonsterCharacterBase& Trainer, US
 	}
 }
 
+void FKnightTutorialFootfall::FadeOut(float Seconds)
+{
+	for (const TWeakObjectPtr<UAudioComponent>& Sound : Sounds)
+	{
+		if (Sound.IsValid() && Sound->IsPlaying()) Sound->FadeOut(Seconds, 0.f);
+	}
+}
+
 void FKnightTutorialFootfall::Stop()
 {
 	for (const TWeakObjectPtr<UAudioComponent>& Sound : Sounds)

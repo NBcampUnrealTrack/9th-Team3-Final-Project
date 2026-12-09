@@ -589,7 +589,8 @@ void AknightPlayerController::ResetKeyboardAttack()
 
 bool AknightPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
-	if (auto* Tutorial = GetWorld() ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr)
+	// 튜토리얼 조우 컷신도 보스 등장 입력을 쓴다. 그동안은 아래 등장 분기가 모든 키를 삼키고 건너뛰기 키를 센다.
+	if (auto* Tutorial = (!bBossEntranceInputBlocked && GetWorld()) ? GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>() : nullptr)
 	{
 		if (Tutorial->IsPracticeInputBlocked() || Tutorial->FilterGuideInput(*this, Params)) return true;
 	}

@@ -7,6 +7,7 @@
 #include "Animation/AnimSequence.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/knightCinematicCameraUtils.h"
+#include "Camera/knightPlayerCameraManager.h"
 #include "CineCameraActor.h"
 #include "CineCameraComponent.h"
 #include "Combat/KnightHapticsBridge.h"
@@ -19,10 +20,12 @@
 #include "Input/knightInputBufferComponent.h"
 #include "Monster/knightMonsterCharacterBase.h"
 #include "Raid/knightRaidIntroAnimInstance.h"
+#include "Raid/knightRaidIntroLetterbox.h"
 #include "Sound/SoundBase.h"
 #include "System/knightGameplayTags.h"
 #include "UObject/ConstructorHelpers.h"
 #include "knight.h"
+#include "knightPlayerController.h"
 
 const FName UKnightTutorialEntrance::TrainerHeadBone(TEXT("Bip001-Head"));
 
@@ -35,9 +38,9 @@ namespace
 	constexpr float WalkRate = .60f;
 	constexpr float ApproachSpeed = 112.f; // cm per source second at unit mesh scale
 	constexpr float WarningLead = .24f;
-	constexpr float FaceRise = 1.25f;
-	constexpr float FaceHold = .52f;
-	constexpr float FadeHalfDuration = .21f;
+	// 포효 중 렌즈가 머리를 따라가는 정도와 속도. 화각을 좁혀도 앞으로 쏠린 뿔이 화면 밖으로 나가지 않게 한다.
+	constexpr float RoarHeadFollow = .8f;
+	constexpr float RoarFollowSpeed = 4.f;
 	const FName LeftFoot(TEXT("Bip001-L-Toe0")), RightFoot(TEXT("Bip001-R-Toe0"));
 
 	// Centre of the loaded hoof's LOD0 contact patch, in its two skinning bones'
@@ -47,6 +50,22 @@ namespace
 		const FVector FootPoint = Mesh.GetSocketTransform(TEXT("Bip001-L-Foot")).TransformPosition(FVector(13.950, -34.382, 5.432));
 		const FVector ToePoint = Mesh.GetSocketTransform(LeftFoot).TransformPosition(FVector(-14.590, 8.031, -1.438));
 		return FMath::Lerp(FootPoint, ToePoint, .44995);
+	}
+
+	// 문간 렌즈는 터널 안 플레이어 곁에 선다. 들어온 자세에 따라 몸이나 칼날이 화면을 가로지르므로,
+	// 컷 카메라를 보는 동안 이 플레이어 화면에서만 몸과 붙은 무기를 감춘다(게임플레이·다른 화면에는 영향 없음).
+	void SetPlayerHiddenInShot(APlayerController& Player, bool bHidden)
+	{
+		APawn* Pawn = Player.GetPawn();
+		if (!Pawn) return;
+		TArray<AActor*> Actors;
+		Pawn->GetAttachedActors(Actors, true, true);
+		Actors.Add(Pawn);
+		for (AActor* Actor : Actors)
+		{
+			if (bHidden) Player.HiddenActors.AddUnique(Actor);
+			else Player.HiddenActors.Remove(Actor);
+		}
 	}
 
 	void Pose(USkeletalMeshComponent& Mesh, UAnimSequence* Clip, float Time, float Delta)
@@ -81,6 +100,11 @@ float UKnightTutorialEntrance::GetWalkDuration() const
 	return Walk ? (Walk->GetPlayLength() - WarningContact + EndOfStep) / WalkRate : 0.f;
 }
 
+float UKnightTutorialEntrance::GetRoarStartSeconds() const
+{
+	return GetWalkDuration() + Settings.FaceRise + Settings.FaceHold;
+}
+
 bool UKnightTutorialEntrance::Start(APlayerController& InPlayer, AknightMonsterCharacterBase& InTrainer, const AActor* TunnelExit)
 {
 	if (bStarted || !InPlayer.GetPawn() || !Walk || !Idle || !InTrainer.GetMesh()) return false;
@@ -89,7 +113,9 @@ bool UKnightTutorialEntrance::Start(APlayerController& InPlayer, AknightMonsterC
 	Camera = GetWorld()->SpawnActor<ACineCameraActor>(Params);
 	if (!Camera) return false;
 	Camera->Tags.Add(TEXT("Tutorial.MinotaurCamera"));
-	knightCinematicCamera::ConfigureCineCamera(Camera, 19.f, 5.6f, true);
+	// 레이드 등장처럼 뷰포트 비율은 그대로 두고 레터박스 위젯이 2.39:1로 가린다.
+	// 비율을 고정하면 컷 전환마다 렌더 타깃을 다시 잡고 막이 들고 나는 모습도 보일 수 없다.
+	knightCinematicCamera::ConfigureCineCamera(Camera, 19.f, 5.6f, false);
 	auto* Lens = Camera->GetCineCameraComponent();
 	Lens->Filmback.SensorHeight = Lens->Filmback.SensorWidth / 2.39f;
 	knightCinematicCamera::ApplyCutsceneFilmLook(Lens, knightCinematicCamera::EFilmPreset::Tutorial, 5.6f, 0.f, false);
@@ -155,6 +181,21 @@ bool UKnightTutorialEntrance::Start(APlayerController& InPlayer, AknightMonsterC
 		ASC->AddLooseGameplayTag(knightGameplayTags::State_InputBlocked);
 		BlockedInput = ASC;
 	}
+	if (auto* KnightPC = Cast<AknightPlayerController>(&InPlayer))
+	{
+		// 레이드 등장과 같은 입력 경로: 컷 동안 모든 키를 삼키고, 일시정지 키를 길게 누르면 건너뛴다.
+		KnightPC->BeginBossEntranceInput();
+		bEntranceInput = true;
+	}
+	Bars = CreateWidget<UknightRaidIntroLetterbox>(&InPlayer);
+	if (Bars)
+	{
+		Bars->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Bars->AddToPlayerScreen(1200);
+	}
+	LetterboxAge = 0.f;
+	RoarCueAt = -1.f;
+	bOnCamera = bSkipped = false;
 
 	bStarted = bPlaying = true;
 	SetComponentTickEnabled(true);
@@ -173,6 +214,7 @@ void UKnightTutorialEntrance::TickComponent(float Dt, ELevelTick TickType, FActo
 	if (!bPlaying) return;
 	if (!Trainer.IsValid() || !Player.IsValid() || !Player->GetPawn() || !IsValid(Camera)) { Finish(true); return; }
 	Footfall.Tick(Dt);
+	UpdateLetterbox(Dt);
 	if (!bDoorwayVisible && ViewHandoff == EViewHandoff::None)
 	{
 		WarningElapsed += Dt;
@@ -189,7 +231,7 @@ void UKnightTutorialEntrance::TickComponent(float Dt, ELevelTick TickType, FActo
 	const float Previous = Elapsed;
 	Elapsed += Dt;
 	const float WalkEnd = GetWalkDuration();
-	const float RoarStart = WalkEnd + FaceRise + FaceHold;
+	const float RoarStart = GetRoarStartSeconds();
 	const float RoarLength = RoarMotion ? RoarMotion->GetPlayLength() : 1.f;
 	USkeletalMeshComponent* Mesh = Trainer->GetMesh();
 	const float PreviousSource = WarningContact + FMath::Min(Previous, WalkEnd) * WalkRate;
@@ -233,7 +275,9 @@ void UKnightTutorialEntrance::TickComponent(float Dt, ELevelTick TickType, FActo
 			UKnightHapticsBridge::PlayMonsterRoar(Trainer.Get());
 			UE_LOG(Logknight, Display, TEXT("Tutorial entrance roar: shot=%.3f travelled=%.1f cm"), Elapsed, FVector::Dist2D(Trainer->GetActorLocation(), StartPosition));
 		}
-		Pose(*Mesh, RoarMotion, Elapsed - RoarStart, Dt);
+		// 포효가 끝나면 대기 자세로 넘어가 숨을 고른다. 클립 끝 프레임에 멈춰 서지 않게 한다.
+		if (Elapsed >= RoarStart + RoarLength) Pose(*Mesh, Idle, Elapsed - RoarStart - RoarLength, Dt);
+		else Pose(*Mesh, RoarMotion, Elapsed - RoarStart, Dt);
 		PlaySoundsInRange(*Roar, Previous - RoarStart, Elapsed - RoarStart);
 	}
 	else if (Elapsed >= WalkEnd)
@@ -251,12 +295,47 @@ void UKnightTutorialEntrance::TickComponent(float Dt, ELevelTick TickType, FActo
 	}
 
 	UpdateCamera();
-	if (Elapsed >= RoarStart + RoarLength)
+	const float ReturnAt = RoarStart + RoarLength + Settings.RoarTail;
+	if (Elapsed >= ReturnAt)
 	{
-		bReturning = true;
-		ViewHandoff = EViewHandoff::FadeOut;
-		TickViewHandoff(Elapsed - RoarStart - RoarLength);
+		BeginReturn();
+		TickViewHandoff(Elapsed - ReturnAt);
 	}
+}
+
+void UKnightTutorialEntrance::UpdateLetterbox(float Dt)
+{
+	// 문간 컷이 화면에 오른 동안만 건너뛰기를 받는다. 레이드 등장과 같은 키·시간 기준을 쓴다.
+	const auto* KnightPC = bEntranceInput ? Cast<AknightPlayerController>(Player.Get()) : nullptr;
+	const float SkipProgress = KnightPC && bOnCamera && !bReturning ? KnightPC->GetBossEntranceSkipProgress() : -1.f;
+	if (SkipProgress >= 1.f) Skip();
+	if (!Bars) return;
+	// 막은 검은 화면이 걷히며 들어오고, 복귀 때는 플레이어 시점이 밝아지는 동안 TickViewHandoff에서 걷는다.
+	if (bOnCamera)
+	{
+		LetterboxAge += Dt;
+		Bars->Amount = FMath::SmoothStep(0.f, Settings.LetterboxOpenTime, LetterboxAge);
+	}
+	Bars->SetSkipProgress(bReturning ? -1.f : SkipProgress);
+}
+
+void UKnightTutorialEntrance::Skip()
+{
+	// 들어오는 검은 화면 도중에 끊으면 시점 전환과 엇갈린다. 문간 컷이 열린 뒤에만 받는다.
+	if (!bPlaying || bReturning || !bDoorwayVisible || ViewHandoff != EViewHandoff::None) return;
+	bSkipped = true;
+	UE_LOG(Logknight, Display, TEXT("Tutorial entrance skipped: shot=%.3f"), Elapsed);
+	BeginReturn();
+}
+
+void UKnightTutorialEntrance::BeginReturn()
+{
+	if (bReturning) return;
+	bReturning = true;
+	ViewHandoff = EViewHandoff::FadeOut;
+	FadeElapsed = 0.f;
+	Footfall.FadeOut(Settings.ReturnFadeHalf * 2.f);
+	if (Bars) Bars->SetSkipProgress(-1.f);
 }
 
 void UKnightTutorialEntrance::TickViewHandoff(float Dt)
@@ -268,6 +347,12 @@ void UKnightTutorialEntrance::TickViewHandoff(float Dt)
 		AActor* Target = bReturning ? OriginalView.Get() : Camera.Get();
 		APawn* Pawn = Player->GetPawn();
 		if (!Target) Target = Pawn;
+		if (bReturning && bSkipped && Pawn && Trainer.IsValid())
+		{
+			// 걸음 도중에 건너뛰면 몸이 터널을 가로지르는 쪽을 본다. 가려진 프레임에서 플레이어 쪽으로 돌려 세운다.
+			const FVector Facing = (Pawn->GetActorLocation() - Trainer->GetActorLocation()).GetSafeNormal2D();
+			if (!Facing.IsNearlyZero()) Trainer->SetActorRotation(Facing.Rotation());
+		}
 		if (bReturning && Pawn && Target == Pawn && Trainer.IsValid())
 		{
 			// Turn the gameplay boom on the covered frame so the door jamb clears
@@ -277,20 +362,24 @@ void UKnightTutorialEntrance::TickViewHandoff(float Dt)
 			Player->SetControlRotation(Facing);
 		}
 		Player->SetViewTarget(Target);
+		bOnCamera = !bReturning;
+		SetPlayerHiddenInShot(*Player, bOnCamera);
 		ViewHandoff = EViewHandoff::FadeIn;
 		return;
 	}
 
 	const bool bFadingOut = ViewHandoff == EViewHandoff::FadeOut;
+	const float HalfDuration = bReturning ? Settings.ReturnFadeHalf : Settings.EntryFadeHalf;
 	FadeElapsed += Dt;
-	const float Progress = FMath::SmoothStep(0.f, FadeHalfDuration, FadeElapsed);
+	const float Progress = FMath::SmoothStep(0.f, HalfDuration, FadeElapsed);
 	auto* Manager = Player->PlayerCameraManager.Get();
 	if (Manager)
 	{
 		Manager->SetManualCameraFade(bFadingOut ? Progress : 1.f - Progress, FLinearColor::Black, false);
 		bOwnsCameraFade = true;
 	}
-	if (FadeElapsed < FadeHalfDuration) return;
+	if (Bars && bReturning && !bFadingOut) Bars->Amount = 1.f - Progress;
+	if (FadeElapsed < HalfDuration) return;
 
 	FadeElapsed = 0.f;
 	if (bFadingOut)
@@ -314,6 +403,7 @@ void UKnightTutorialEntrance::PlaySoundsInRange(UAnimSequenceBase& Track, float 
 		if (!Audio || !Audio->Sound || Event.GetTriggerTime() <= From || Event.GetTriggerTime() > To) continue;
 		const FVector At = Trainer->GetMesh()->GetSocketLocation(TrainerHeadBone);
 		Footfall.PlayVoice(*Trainer, Audio->Sound, At, Audio->VolumeMultiplier, Audio->PitchMultiplier);
+		if (RoarCueAt < 0.f) RoarCueAt = Elapsed - (To - Event.GetTriggerTime());
 		UE_LOG(Logknight, Display, TEXT("Tutorial entrance cue %s source=%.3f elapsed=%.3f at=%s"),
 			*GetNameSafe(Audio->Sound), Event.GetTriggerTime(), Elapsed, *At.ToString());
 	}
@@ -386,12 +476,30 @@ void UKnightTutorialEntrance::UpdateCamera()
 		Fill->SetIntensity(10500.f);
 		UE_LOG(Logknight, Display, TEXT("Tutorial entrance portrait: lens=%s face=%s"), *FaceEye.ToString(), *FaceAim.ToString());
 	}
-	const float Reveal = FMath::SmoothStep(0.f, FaceRise, Elapsed - WalkEnd);
-	const FVector Focus = bFaceShot ? FMath::Lerp(ChestAim, FaceAim, Reveal) : DoorwayAim;
-	const FVector Eye = bFaceShot ? FaceEye : DoorwayEye;
+	const float Reveal = FMath::SmoothStep(0.f, Settings.FaceRise, Elapsed - WalkEnd);
+	// 레이드 등장의 포효 컷처럼 포효하는 동안 얼굴로 천천히 밀고 들어간다.
+	const float Push = FMath::SmoothStep(0.f, Settings.RoarPushTime, Elapsed - GetRoarStartSeconds());
+	FVector Focus = bFaceShot ? FMath::Lerp(ChestAim, FaceAim, Reveal) : DoorwayAim;
+	FVector Eye = bFaceShot ? FaceEye : DoorwayEye;
+	if (bFaceShot && RoarCueAt >= 0.f && Settings.RoarShake > 0.f)
+	{
+		// 목소리가 터지는 순간 렌즈를 짧게 아래로 누른다. 레이드 등장 포효와 같은 모양이다.
+		const float Age = Elapsed - RoarCueAt;
+		const auto* Manager = Cast<AknightPlayerCameraManager>(Player->PlayerCameraManager);
+		const float Strength = Manager ? Manager->GetShakeScale() : 1.f;
+		if (Age > 0.f && Age < .55f)
+			Eye.Z -= Settings.RoarShake * Strength * FMath::SmoothStep(0.f, .07f, Age) * (1.f - FMath::SmoothStep(.07f, .55f, Age));
+	}
 	UCineCameraComponent* Lens = Camera->GetCineCameraComponent();
-	knightCinematicCamera::SetCinematicFOV(Lens, bFaceShot ? FMath::Lerp(72.f, 67.f, Reveal) : 19.f);
-	Camera->SetActorLocationAndRotation(Eye, (Focus - Eye).Rotation());
+	knightCinematicCamera::SetCinematicFOV(Lens, bFaceShot ? FMath::Lerp(FMath::Lerp(72.f, 67.f, Reveal), Settings.RoarPushFOV, Push) : 19.f);
+	FRotator View = (Focus - Eye).Rotation();
+	if (bFaceShot && Push > 0.f)
+	{
+		// 레이드 등장처럼 포효하는 머리를 늦게 따라간다. 직전 렌즈 방향에서 보간하므로 턱·뿔의 떨림이 삼각대를 흔들지 않는다.
+		Focus = FMath::Lerp(Focus, Trainer->GetMesh()->GetSocketLocation(TrainerHeadBone), RoarHeadFollow * Push);
+		View = FMath::RInterpTo(Camera->GetActorRotation(), (Focus - Eye).Rotation(), GetWorld()->GetDeltaSeconds(), RoarFollowSpeed);
+	}
+	Camera->SetActorLocationAndRotation(Eye, View);
 	knightCinematicCamera::UpdateManualFocus(Lens, Eye, Focus);
 }
 
@@ -407,15 +515,24 @@ void UKnightTutorialEntrance::Finish(bool bNotify)
 		Trainer->GetMesh()->SetAnimInstanceClass(PreviousAnimClass);
 		Trainer->GetCharacterMovement()->StopMovementImmediately();
 	}
+	if (Bars)
+	{
+		Bars->RemoveFromParent();
+		Bars = nullptr;
+	}
 	if (Player.IsValid())
 	{
 		if (bOwnsCameraFade && Player->PlayerCameraManager) Player->PlayerCameraManager->StopCameraFade();
+		SetPlayerHiddenInShot(*Player, false);
 		Player->SetViewTarget(OriginalView.IsValid() ? OriginalView.Get() : Player->GetPawn());
 		Player->SetIgnoreLookInput(false);
 		Player->SetIgnoreMoveInput(false);
 		Player->bShowMouseCursor = bPreviousCursor;
-		Player->FlushPressedKeys();
+		// 컷 너머로 계속 눌린 키는 레이드 등장처럼 손을 뗄 때까지 플레이어 입력으로 넘기지 않는다.
+		if (auto* KnightPC = bEntranceInput ? Cast<AknightPlayerController>(Player.Get()) : nullptr) KnightPC->EndBossEntranceInput();
+		else Player->FlushPressedKeys();
 	}
+	bEntranceInput = bOnCamera = false;
 	if (BlockedInput.IsValid()) BlockedInput->RemoveLooseGameplayTag(knightGameplayTags::State_InputBlocked);
 	if (Camera) Camera->Destroy();
 	Fill = nullptr;
