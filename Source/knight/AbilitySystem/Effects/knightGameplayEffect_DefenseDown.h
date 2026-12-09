@@ -51,13 +51,13 @@ public:
 	/** 직격 피격 직후 발밑 잔불 지대의 첫 틱이 연달아 2중첩을 쌓지 않도록 막는 최소 간격(초). */
 	static constexpr float DirectToGroundFireGraceSeconds = 0.75f;
 
-	/** 중첩당 방어력 감소 비율(0.25 = 스택당 -25%, 1/2/3스택 시 0.75/0.50/0.25배). */
+	/** 중첩당 방어력 감소 비율(0.1 = 스택당 -10%, 1/2/3스택 시 0.9/0.8/0.7배). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Defense Down", meta=(ClampMin=0.01, ClampMax=0.9))
-	float DefenseReductionPerStack = 0.25f;
+	float DefenseReductionPerStack = 0.1f;
 
-	/** 최대 중첩 시에도 보장되는 최소 방어력 배율(0.25 = 최소 25%). */
+	/** 최대 중첩 시에도 보장되는 최소 방어력 배율(0.7 = 최소 70%). */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Defense Down", meta=(ClampMin=0.05, ClampMax=1.0))
-	float MinDefenseMultiplier = 0.25f;
+	float MinDefenseMultiplier = 0.7f;
 
 	/** 대상 ASC에 현재 걸린 방깎 디버프의 중첩 수를 반환한다(없으면 0). */
 	static int32 GetActiveStackCount(const UAbilitySystemComponent* ASC);

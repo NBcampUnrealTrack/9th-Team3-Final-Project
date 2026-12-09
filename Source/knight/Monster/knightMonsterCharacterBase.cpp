@@ -369,6 +369,10 @@ void AknightMonsterCharacterBase::InitializeAbilitySystem()
 		UE_LOG(LogknightAI, Warning, TEXT("%s has no MonsterDefinition."), *GetNameSafe(this));
 		return;
 	}
+	if (MonsterDefinition->bPartBreakEndsEnrage)
+	{
+		PartComponent->OnPartBrokenNative.AddUObject(this, &ThisClass::HandlePartBrokenForEnrage);
+	}
 	AbilitySystemComponent->SetTagRelationshipMapping(MonsterDefinition->TagRelationshipMapping);
 	for (const UknightAbilitySet* const AbilitySet : MonsterDefinition->AbilitySets)
 	{
@@ -393,11 +397,15 @@ void AknightMonsterCharacterBase::InitializeAbilitySystem()
 			const float Health = AbilitySystemComponent->GetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute());
 			const float MaxHealth = AbilitySystemComponent->GetNumericAttributeBase(UknightCoreAttributeSet::GetMaxHealthAttribute());
 			const float Attack = AbilitySystemComponent->GetNumericAttributeBase(UknightCoreAttributeSet::GetAttackPowerAttribute());
-			AbilitySystemComponent->SetNumericAttributeBase(UknightCoreAttributeSet::GetMaxHealthAttribute(), MaxHealth * Scale);
-			AbilitySystemComponent->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), Health * Scale);
+			// 보스별 어려움 체력이 정해져 있으면 체력만 그 값에 맞춘다(공격력은 공통 배율 유지).
+			const bool bHardHealthOverride = Context.Difficulty == EKnightQuestDifficulty::Hard
+				&& MonsterDefinition->HardMaxHealth > 0.f && MaxHealth > 0.f;
+			const float HealthScale = bHardHealthOverride ? MonsterDefinition->HardMaxHealth / MaxHealth : Scale;
+			AbilitySystemComponent->SetNumericAttributeBase(UknightCoreAttributeSet::GetMaxHealthAttribute(), MaxHealth * HealthScale);
+			AbilitySystemComponent->SetNumericAttributeBase(UknightCoreAttributeSet::GetHealthAttribute(), Health * HealthScale);
 			AbilitySystemComponent->SetNumericAttributeBase(UknightCoreAttributeSet::GetAttackPowerAttribute(), Attack * Scale);
 			UE_LOG(LogknightAI, Log, TEXT("Hard boss %s quest=%s HP %.1f -> %.1f Attack %.1f -> %.1f"),
-				*GetName(), *Context.QuestId.ToString(), MaxHealth, MaxHealth * Scale, Attack, Attack * Scale);
+				*GetName(), *Context.QuestId.ToString(), MaxHealth, MaxHealth * HealthScale, Attack, Attack * Scale);
 		}
 		// 어려움은 최대 그로기도 늘려 다운까지 더 때리게 한다. 비율로 깎는 그로기(패링당함 등)는 최대치에 비례하므로 몫이 그대로다.
 		const float PoiseScale = Quest->GetBossPoiseMultiplier();
@@ -1987,6 +1995,14 @@ void AknightMonsterCharacterBase::ReleaseEnrageHold(FGameplayAbilitySpecHandle H
 bool AknightMonsterCharacterBase::MustApproach() const
 {
 	return MonsterDefinition && MonsterDefinition->MaxRangedAttackStreak > 0 && RangedAttackStreak >= MonsterDefinition->MaxRangedAttackStreak;
+}
+
+void AknightMonsterCharacterBase::HandlePartBrokenForEnrage(FGameplayTag PartTag, AActor* BreakInstigator, AActor* PartOwner)
+{
+	if (HasAuthority() && BreakEnrage())
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: part %s broken during enrage, enrage ends."), *GetName(), *PartTag.ToString());
+	}
 }
 
 bool AknightMonsterCharacterBase::BreakEnrage()

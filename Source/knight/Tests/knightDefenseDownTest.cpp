@@ -185,33 +185,33 @@ bool FknightDefenseDownStackingAndExpirationTest::RunTest(const FString& Paramet
 		return false;
 	}
 
-	// 1. 1 -> 2 -> 3 스택 및 상한(3) 검증 (UE5 GAS 곱연산 버그 없이 75 -> 50 -> 25).
+	// 1. 1 -> 2 -> 3 스택 및 상한(3) 검증 (UE5 GAS 곱연산 버그 없이 90 -> 80 -> 70).
 	F.ApplyDefenseDown(Target);
 	TestEqual(TEXT("1st hit sets stack to 1"), UknightGameplayEffect_DefenseDown::GetActiveStackCount(Target.ASC), 1);
-	TestEqual(TEXT("1st hit reduces Defense 100 -> 75"), Target.CoreSet->GetDefense(), 75.f, 0.01f);
+	TestEqual(TEXT("1st hit reduces Defense 100 -> 90"), Target.CoreSet->GetDefense(), 90.f, 0.01f);
 	TestTrue(TEXT("GameplayCue.DefenseDown tag present at 1 stack"), Target.ASC->HasMatchingGameplayTag(knightGameplayTags::GameplayCue_DefenseDown));
 
 	F.ApplyDefenseDown(Target);
 	TestEqual(TEXT("2nd hit sets stack to 2"), UknightGameplayEffect_DefenseDown::GetActiveStackCount(Target.ASC), 2);
-	TestEqual(TEXT("2nd hit reduces Defense 100 -> 50 (no UE GAS 150 bug)"), Target.CoreSet->GetDefense(), 50.f, 0.01f);
+	TestEqual(TEXT("2nd hit reduces Defense 100 -> 80 (no UE GAS 150 bug)"), Target.CoreSet->GetDefense(), 80.f, 0.01f);
 
 	F.ApplyDefenseDown(Target);
 	TestEqual(TEXT("3rd hit sets stack to 3"), UknightGameplayEffect_DefenseDown::GetActiveStackCount(Target.ASC), 3);
-	TestEqual(TEXT("3rd hit reduces Defense 100 -> 25"), Target.CoreSet->GetDefense(), 25.f, 0.01f);
+	TestEqual(TEXT("3rd hit reduces Defense 100 -> 70"), Target.CoreSet->GetDefense(), 70.f, 0.01f);
 
 	F.ApplyDefenseDown(Target);
 	TestEqual(TEXT("4th hit remains capped at 3 stacks"), UknightGameplayEffect_DefenseDown::GetActiveStackCount(Target.ASC), 3);
-	TestEqual(TEXT("4th hit keeps Defense at 25"), Target.CoreSet->GetDefense(), 25.f, 0.01f);
+	TestEqual(TEXT("4th hit keeps Defense at 70"), Target.CoreSet->GetDefense(), 70.f, 0.01f);
 
 	// 2. 만료 시 1중첩씩 단계적 감소 (3 -> 2 -> 1 -> 해제) 검증.
 	F.AdvanceTime(10.1f);
 	TestEqual(TEXT("After 10.1s stack decays 3 -> 2"), UknightGameplayEffect_DefenseDown::GetActiveStackCount(Target.ASC), 2);
-	TestEqual(TEXT("At 2 stacks Defense recovers to 50"), Target.CoreSet->GetDefense(), 50.f, 0.01f);
+	TestEqual(TEXT("At 2 stacks Defense recovers to 80"), Target.CoreSet->GetDefense(), 80.f, 0.01f);
 	TestTrue(TEXT("Remaining duration refreshed after stack decay"), FDefenseDownFixture::GetDefenseDownTimeRemaining(Target.ASC) > 9.0f);
 
 	F.AdvanceTime(10.1f);
 	TestEqual(TEXT("After second 10.1s stack decays 2 -> 1"), UknightGameplayEffect_DefenseDown::GetActiveStackCount(Target.ASC), 1);
-	TestEqual(TEXT("At 1 stack Defense recovers to 75"), Target.CoreSet->GetDefense(), 75.f, 0.01f);
+	TestEqual(TEXT("At 1 stack Defense recovers to 90"), Target.CoreSet->GetDefense(), 90.f, 0.01f);
 
 	F.AdvanceTime(10.1f);
 	TestEqual(TEXT("After final 10.1s debuff expires completely"), UknightGameplayEffect_DefenseDown::GetActiveStackCount(Target.ASC), 0);
@@ -275,7 +275,7 @@ bool FknightDefenseDownGroundFireAndAssetsTest::RunTest(const FString& Parameter
 	// 첫 틱 (최소 0.3s 후) -> +1스택
 	F.AdvanceTime(0.45f);
 	TestEqual(TEXT("GroundFire first entry tick grants 1 stack"), UknightGameplayEffect_DefenseDown::GetActiveStackCount(WalkTarget.ASC), 1);
-	TestEqual(TEXT("GroundFire first entry lowers Defense to 75"), WalkTarget.CoreSet->GetDefense(), 75.f, 0.01f);
+	TestEqual(TEXT("GroundFire first entry lowers Defense to 90"), WalkTarget.CoreSet->GetDefense(), 90.f, 0.01f);
 
 	// 같은 지대 안에서 2.5초 체류 (0.5s 주기 5회 추가 틱) -> 여전히 1스택이고 지속시간은 갱신(> 9.4s).
 	F.AdvanceTime(2.5f);

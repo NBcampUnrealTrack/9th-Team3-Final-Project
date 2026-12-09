@@ -451,6 +451,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Abilities")
 	TObjectPtr<UknightAbilityTagRelationshipMapping> TagRelationshipMapping;
 
+	/**
+	 * 어려움 퀘스트의 최대 체력. 0이면 일반 체력 x 어려움 배율(1.5)을 쓴다.
+	 * 체력만 따로 맞출 때 쓴다. 공격력과 그로기 배율은 그대로 공통 배율을 따른다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Abilities", meta=(ClampMin=0))
+	float HardMaxHealth = 0.f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Parts")
 	TObjectPtr<const UknightMonsterPartData> PartData;
 
@@ -552,6 +559,13 @@ public:
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	bool bPoiseBreakEndsEnrage = false;
+
+	/**
+	 * 분노 중에 부위가 파괴되면 분노를 끝내고 탈진시킨다(결정 폭발로 분노를 깰 때와 같은 흐름).
+	 * 그로기까지 버티지 않아도 부위를 노려 분노를 풀 수 있게 하는 공략 수단이다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	bool bPartBreakEndsEnrage = false;
 
 	/**
 	 * 분노 중 퍼펙트 가드에 깎이는 경직도(최대 경직도 비율). 0이면 ParriedPoiseDamageRatio를 쓴다.
