@@ -7342,12 +7342,12 @@ msgctxt "KnightSettingsScreen,SectionLANGUAGE"
 msgid "언어"
 msgstr "言語"
 
-#. Key:	Language
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(417)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(417)
-msgctxt "KnightSettingsScreen,Language"
-msgid "언어"
-msgstr "言語"
+#. Key:	DisplayLanguage
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(449)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(449)
+msgctxt "KnightSettingsScreen,DisplayLanguage"
+msgid "출력 언어"
+msgstr "表示言語"
 
 #. Key:	LanguageDesc
 #. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(417)
@@ -8728,12 +8728,12 @@ msgctxt "KnightSettingsScreen,CombatGuideTextSizeDesc"
 msgid "전투 상태 알림, 튜토리얼 조작 안내와 상호작용 문구의 크기를 조절합니다."
 msgstr "戦闘状態の通知、チュートリアルの操作ガイド、インタラクト表示の文字サイズを調整します。"
 
-#. Key:	AssistantDubbing
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(520)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(520)
-msgctxt "KnightSettingsScreen,AssistantDubbing"
-msgid "더빙"
-msgstr "ボイス言語"
+#. Key:	AudioLanguage
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(562)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(562)
+msgctxt "KnightSettingsScreen,AudioLanguage"
+msgid "오디오 언어"
+msgstr "音声言語"
 
 #. Key:	AssistantDubbingDesc
 #. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(521)

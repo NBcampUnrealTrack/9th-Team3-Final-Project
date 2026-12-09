@@ -28,6 +28,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 #include "System/knightGameplayTags.h"
+#include "Tutorial/KnightTutorialGameMode.h"
 #include "Styling/CoreStyle.h"
 #include "UObject/ConstructorHelpers.h"
 #include "ViewModels/knightVM_PlayerStatus.h"
@@ -169,6 +170,8 @@ void UknightHUDRepairKit::NativeDestruct()
 	SkillReadyTicker.Reset();
 	SkillReadyAge = -1.f;
 	bSkillWasCooling = false;
+	bShowFinisherSweep = false;
+	FinisherSweepPhase = 0.f;
 	SkillPawn.Reset();
 	FlashPawn.Reset();
 	Super::NativeDestruct();
@@ -195,7 +198,9 @@ void UknightHUDRepairKit::NativeTick(const FGeometry& MyGeometry, float InDeltaT
 	// 게이지 윗선은 이 위젯이 직접 그리므로, 차오른 높이가 바뀌면 다시 그리게 한다(안 하면 처음 그림이 그대로 남는다).
 	const float RepairPercent = Bar_RepairGauge ? Bar_RepairGauge->GetPercent() : 0.f;
 	const float SkillPercent = Bar_SkillCooldown ? Bar_SkillCooldown->GetPercent() : 0.f;
-	if (!FMath::IsNearlyEqual(RepairPercent, PaintedRepairPercent, 1.e-5f) || !FMath::IsNearlyEqual(SkillPercent, PaintedSkillPercent, 1.e-5f))
+	if (bShowFinisherSweep)
+		FinisherSweepPhase = FMath::Fmod(FinisherSweepPhase + InDeltaTime / 2.f, 1.f);
+	if (bShowFinisherSweep || !FMath::IsNearlyEqual(RepairPercent, PaintedRepairPercent, 1.e-5f) || !FMath::IsNearlyEqual(SkillPercent, PaintedSkillPercent, 1.e-5f))
 	{
 		PaintedRepairPercent = RepairPercent;
 		PaintedSkillPercent = SkillPercent;
@@ -288,6 +293,14 @@ void UknightHUDRepairKit::RefreshSkill()
 	const bool bCoolingDown = UpdateSkillFill() > 0.f;
 	const bool bReady = Skill && Info && !bCoolingDown && !Skill->IsActive()
 		&& Skill->CanActivateAbility(Skill->GetCurrentAbilitySpecHandle(), Info);
+	const auto* Tutorial = GetWorld()->GetAuthGameMode<AKnightTutorialGameMode>();
+	const bool bHighlight = bReady && Tutorial && Tutorial->IsAwaitingWeaponFinisher();
+	if (bShowFinisherSweep != bHighlight)
+	{
+		bShowFinisherSweep = bHighlight;
+		FinisherSweepPhase = 0.f;
+		InvalidateLayoutAndVolatility();
+	}
 	// 세 상태를 확실히 나눈다: 쓸 수 있음(밝음) / 차는 중(조금 어둡게 + 아이콘 반투명 회색 + 게이지) / 못 씀(어둡게).
 	SetSlotAvailable(Img_SkillFrame, Img_SkillBlade, bReady, bCoolingDown ? SkillCoolingIconOpacity : EmptyOpacity);
 	if (bCoolingDown && Img_SkillFrame)
@@ -473,6 +486,32 @@ int32 UknightHUDRepairKit::NativePaint(const FPaintArgs& Args, const FGeometry& 
 	PaintGaugeTopLine(Bar_SkillCooldown, Geometry, Out, LayerId + 1, PaintTint);
 	LayerId += 2;
 	FVector2f SkillPos, SkillSize;
+	if (bShowFinisherSweep && GetLocalRect(Img_SkillFrame, this, SkillPos, SkillSize))
+	{
+		const auto Path = SkillPulseEdge(SkillPos + FVector2f(2.f), SkillPos + SkillSize - FVector2f(2.f), Glyph_WeaponSkill, this);
+		knightHUDDraw::Lines(Out, ++LayerId, Geometry, Path, FLinearColor(1.f, .53f, .13f, .68f * PaintTint), 1.8f);
+		float Length = 0.f;
+		for (int32 I = 1; I < Path.Num(); ++I) Length += FVector2f::Distance(Path[I-1], Path[I]);
+		// Clip the moving light to each edge, including the gap reserved for the bound input.
+		const float Head = Length * FinisherSweepPhase;
+		float Start = 0.f;
+		for (int32 I = 1; I < Path.Num(); ++I)
+		{
+			const float EdgeLength = FVector2f::Distance(Path[I-1], Path[I]);
+			for (float End : {Head, Head + Length})
+			{
+				const float A = FMath::Max(Start, End - Length * .19f);
+				const float B = FMath::Min(Start + EdgeLength, End);
+				if (B <= A) continue;
+				const FVector2f Direction = (Path[I] - Path[I-1]) / EdgeLength;
+				knightHUDDraw::Lines(Out, LayerId + 1, Geometry,
+					{Path[I-1] + Direction * (A - Start), Path[I-1] + Direction * (B - Start)},
+					FLinearColor(1.f, .89f, .55f, PaintTint), 3.f);
+			}
+			Start += EdgeLength;
+		}
+		++LayerId;
+	}
 	if (SkillReadyAge >= 0.f && GetLocalRect(Img_SkillBlade ? Img_SkillBlade->GetParent() : nullptr, this, SkillPos, SkillSize))
 	{
 		// 무기 스킬 준비 완료: 칸 안이 하얗게 번쩍였다 빠지고, 흰 테두리가 칸과 함께 커졌다 옅어진다.

@@ -164,6 +164,8 @@ private:
 	void StartSkillReady();
 	bool TickSkillReady(float DeltaTime);
 	bool bSkillWasCooling = false;
+	bool bShowFinisherSweep = false;
+	float FinisherSweepPhase = 0.f;
 	TWeakObjectPtr<APawn> SkillPawn;
 	float SkillReadyAge = -1.f;
 	FTSTicker::FDelegateHandle SkillReadyTicker;

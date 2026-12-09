@@ -56,6 +56,7 @@ public:
 	/** 플레이어가 좁은 곳(터널)에 있어 트레이너가 공터에서 기다리는 중인가. */
 	bool IsTrainerWaitingOutside() const { return bWaitingOutsideTightSpace; }
 	bool IsFinishingTutorial() const { return Lesson == EKnightLesson::Saving; }
+	bool IsAwaitingWeaponFinisher() const;
 	AknightMonsterCharacterBase* GetTrainerMonster() const;
 	const UknightMonsterDefinition* GetTrainerDefinition() const;
 	const FknightRaidFinishSettings& GetFinishSettings() const { return FinishSettings; }

@@ -44,6 +44,11 @@ UknightGameplayAbility_WeaponSkill::FCooldownKey UknightGameplayAbility_WeaponSk
 	return FCooldownKey(FObjectKey(ASC), Source ? Source->GetPathName() : Handle.ToString());
 }
 
+void UknightGameplayAbility_WeaponSkill::ResetEquippedWeaponCooldown() const
+{
+	CooldownEnds.Remove(MakeCooldownKey(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo()));
+}
+
 void UknightGameplayAbility_WeaponSkill::ResetCooldowns(const UAbilitySystemComponent* ASC)
 {
 	const FObjectKey Owner(ASC);
