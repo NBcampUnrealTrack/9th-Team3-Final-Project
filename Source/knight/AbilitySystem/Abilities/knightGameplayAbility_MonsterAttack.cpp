@@ -220,6 +220,17 @@ bool UknightGameplayAbility_MonsterAttack::CanActivateAbility(const FGameplayAbi
 	{
 		return false;
 	}
+	// 공격 뒤 휴식(튜토리얼): 다음 공격은 기다리지만, 쉬는 동안의 이동 행동(둘레 걷기 등)과 앞 공격에 바로 잇는 연계는 쓴다.
+	if (ActorInfo && ActorInfo->AbilitySystemComponent.IsValid()
+		&& ActorInfo->AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_AttackRest)
+		&& !GetAssetTags().HasTag(knightGameplayTags::Ability_Move))
+	{
+		const AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(ActorInfo->AvatarActor.Get());
+		if (!Monster || !Monster->IsActivatingFollowUp())
+		{
+			return false;
+		}
+	}
 	return Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags);
 }
 

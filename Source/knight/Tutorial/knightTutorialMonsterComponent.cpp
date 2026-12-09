@@ -303,7 +303,8 @@ void UknightTutorialMonsterComponent::NotifyPausePoint(FName Point)
 
 void UknightTutorialMonsterComponent::HandleAbilityActivated(UGameplayAbility* Ability)
 {
-	if (!Ability || !Ability->GetAssetTags().HasTag(knightGameplayTags::Ability_Attack))
+	// 이동 행동(Ability.Move: 둘레 걷기 등)도 Ability.Attack을 가지지만 공격이 아니다. 휴식·수업 판정에 넣지 않는다.
+	if (!Ability || !Ability->GetAssetTags().HasTag(knightGameplayTags::Ability_Attack) || Ability->GetAssetTags().HasTag(knightGameplayTags::Ability_Move))
 	{
 		return;
 	}
@@ -354,10 +355,12 @@ void UknightTutorialMonsterComponent::StartAttackRest()
 	}
 
 	// Recover가 Hold 대신 회전이나 이동을 고르더라도 다음 공격은 같은 대기 시간이 지난 뒤에 시작한다.
+	// 휴식 시간이 무작위(AttackRestTimeMax)면 최소값만 막는다. Knight Rest가 고른 나머지 시간은 StateTree가 기다린다.
+	// 공격만 막고 쉬는 동안의 이동 행동(Ability.Move)은 막지 않는다(UknightGameplayAbility_MonsterAttack::CanActivateAbility).
 	if (AttackRestASC.Get() != ASC)
 	{
 		ClearAttackRest();
-		ASC->BlockAbilitiesWithTags(FGameplayTagContainer(knightGameplayTags::Ability_Attack));
+		ASC->SetLooseGameplayTagCount(knightGameplayTags::State_Monster_AttackRest, 1);
 		AttackRestASC = ASC;
 	}
 	World->GetTimerManager().SetTimer(AttackRestTimer, this, &ThisClass::ClearAttackRest, RestTime, false);
@@ -372,7 +375,7 @@ void UknightTutorialMonsterComponent::ClearAttackRest()
 	}
 	if (UAbilitySystemComponent* const ASC = AttackRestASC.Get())
 	{
-		ASC->UnBlockAbilitiesWithTags(FGameplayTagContainer(knightGameplayTags::Ability_Attack));
+		ASC->SetLooseGameplayTagCount(knightGameplayTags::State_Monster_AttackRest, 0);
 		UE_LOG(LogknightAI, Verbose, TEXT("%s: tutorial clears the attack rest block."), *GetNameSafe(GetOwner()));
 	}
 	AttackRestASC.Reset();
