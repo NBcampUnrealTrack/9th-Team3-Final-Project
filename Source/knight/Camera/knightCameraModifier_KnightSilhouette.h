@@ -30,6 +30,9 @@ class UPrimitiveComponent;
  *      가까우면 가려진 나이트로 칠한다. 나이트 화소는 커스텀 스텐실이 KnightStencilValue인 것만 친다
  *      (레벨·다른 시스템이 커스텀 뎁스를 켠 벽·몬스터와 섞이지 않게. 프로젝트 설정 r.CustomDepth=3 '스텐실 포함' 필요). 가린 면이 위를 향하고(법선 Z > GroundNormalZ) 나이트 발에서
  *      GroundBand 아래에 있으면 물·바닥·풀로 보고 칠하지 않는다(물에 들어가도 다리는 그대로).
+ *      이 패스는 업스케일 뒤(출력 해상도)에 돌지만 스텐실·뎁스는 렌더 해상도라, 한 점만 보고 0/1로 그리면 렌더 배율이 낮을 때
+ *      선이 렌더 화소 계단으로 깨지고 지터로 떨린다. 그래서 반지름 EdgeThickness 원 안 12점에서 나이트 비율을 재서 경계에 걸친
+ *      부드러운 선으로 그리고, 가린 몬스터가 디더로 흐려져 생긴 구멍에서 선이 끊기지 않게 원 안 나이트 점의 1/3만 가려져도 가린 것으로 친다.
  *   4. 카메라가 나이트를 보고 있지 않으면(컷신·처형 시네 카메라) 끈다. SuppressingMaterials 후처리가 화면에 있는 동안에도
  *      끄고 나이트 커스텀 뎁스를 내린다(잔향 어둠은 몬스터 윤곽선에 커스텀 뎁스를 쓴다).
  * 조절: 카메라 매니저(knightPlayerCameraManager)의 KnightSilhouetteClass. 값을 바꾸려면 이 클래스를 상속한 블루프린트를 만들어 지정한다.
@@ -69,7 +72,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Silhouette", meta=(ClampMin=0, ClampMax=1))
 	float EdgeOpacity = 1.f;
 
-	/** 윤곽선 굵기(렌더 해상도 화소). 얇을수록 자연스럽다. 바뀔 수 있는 값. */
+	/** 윤곽선 굵기: 나이트 비율을 재는 원의 반지름(렌더 해상도 화소). 선은 경계 안팎으로 대략 이 값만큼씩 걸친다. 얇을수록 자연스럽다. 바뀔 수 있는 값. */
 	UPROPERTY(EditDefaultsOnly, Category="Silhouette", meta=(ClampMin=0.5, ClampMax=6))
 	float EdgeThickness = 1.2f;
 
