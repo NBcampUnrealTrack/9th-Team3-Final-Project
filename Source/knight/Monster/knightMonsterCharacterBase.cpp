@@ -1877,11 +1877,10 @@ void AknightMonsterCharacterBase::UpdateSideGlare(const float DeltaTime, const A
 	}
 }
 
-bool AknightMonsterCharacterBase::CanSideGlareBackHop(const AActor& Target, const bool bRequireHoldElapsed) const
+bool AknightMonsterCharacterBase::CanBackHopNow(const AActor& Target, const float MaxDistance) const
 {
 	const UWorld* const World = GetWorld();
-	if (!World || !MonsterDefinition || !MonsterDefinition->bTurnInPlaceWithMontageOnly || !MonsterDefinition->bBackHopOnSideGlare
-		|| IsDead() || !AbilitySystemComponent)
+	if (!World || !MonsterDefinition || IsDead() || !AbilitySystemComponent)
 	{
 		return false;
 	}
@@ -1897,29 +1896,11 @@ bool AknightMonsterCharacterBase::CanSideGlareBackHop(const AActor& Target, cons
 	{
 		return false;
 	}
-	if (bRequireHoldElapsed && SideGlareSeconds < MonsterDefinition->SideGlareHoldTime)
+	if (FVector::Dist2D(Target.GetActorLocation(), GetActorLocation()) > MaxDistance)
 	{
 		return false;
 	}
-
-	const FVector Delta = Target.GetActorLocation() - GetActorLocation();
-	if (Delta.Size2D() > MonsterDefinition->SideGlareMaxDistance)
-	{
-		return false;
-	}
-	const FVector ToTarget = Delta.GetSafeNormal2D();
-	if (ToTarget.IsNearlyZero())
-	{
-		return false;
-	}
-	const float AbsAngle = FMath::Abs(FRotator::NormalizeAxis(ToTarget.Rotation().Yaw - GetActorRotation().Yaw));
-	if (AbsAngle <= MonsterDefinition->SideGlareAngle)
-	{
-		return false;
-	}
-
-	const double Now = World->GetTimeSeconds();
-	if (Now - LastSideGlareBackHopTime < MonsterDefinition->SideGlareBackHopCooldown)
+	if (World->GetTimeSeconds() - LastSideGlareBackHopTime < MonsterDefinition->SideGlareBackHopCooldown)
 	{
 		return false;
 	}
@@ -1931,11 +1912,30 @@ bool AknightMonsterCharacterBase::CanSideGlareBackHop(const AActor& Target, cons
 	{
 		return false;
 	}
-	if (!Spec->Ability->CanActivateAbility(Spec->Handle, AbilitySystemComponent->AbilityActorInfo.Get()))
+	return Spec->Ability->CanActivateAbility(Spec->Handle, AbilitySystemComponent->AbilityActorInfo.Get());
+}
+
+bool AknightMonsterCharacterBase::CanSideGlareBackHop(const AActor& Target, const bool bRequireHoldElapsed) const
+{
+	if (!MonsterDefinition || !MonsterDefinition->bTurnInPlaceWithMontageOnly || !MonsterDefinition->bBackHopOnSideGlare)
 	{
 		return false;
 	}
-	return true;
+	if (bRequireHoldElapsed && SideGlareSeconds < MonsterDefinition->SideGlareHoldTime)
+	{
+		return false;
+	}
+	const FVector ToTarget = (Target.GetActorLocation() - GetActorLocation()).GetSafeNormal2D();
+	if (ToTarget.IsNearlyZero())
+	{
+		return false;
+	}
+	const float AbsAngle = FMath::Abs(FRotator::NormalizeAxis(ToTarget.Rotation().Yaw - GetActorRotation().Yaw));
+	if (AbsAngle <= MonsterDefinition->SideGlareAngle)
+	{
+		return false;
+	}
+	return CanBackHopNow(Target, MonsterDefinition->SideGlareMaxDistance);
 }
 
 bool AknightMonsterCharacterBase::TryActivateSideGlareBackHop(const AActor& Target)
@@ -1960,6 +1960,32 @@ bool AknightMonsterCharacterBase::TryActivateSideGlareBackHop(const AActor& Targ
 	SideGlareSeconds = 0.f;
 	LastSideGlareBackHopTime = GetWorld()->GetTimeSeconds();
 	UE_LOG(LogknightAI, Log, TEXT("%s: side-glare back hop activated (target dist %.0f cm)."),
+		*GetName(), FVector::Dist2D(GetActorLocation(), Target.GetActorLocation()));
+	return true;
+}
+
+bool AknightMonsterCharacterBase::TryActivateRestBackHop(const AActor& Target)
+{
+	if (!MonsterDefinition || MonsterDefinition->RestBackHopChance <= 0.f || !CanBackHopNow(Target, MonsterDefinition->RestBackHopMaxDistance))
+	{
+		return false;
+	}
+	const FGameplayAbilitySpec* const Spec = FindBackHopSpec(*AbilitySystemComponent);
+	if (!Spec)
+	{
+		return false;
+	}
+	if (AAIController* const AI = GetController<AAIController>())
+	{
+		AI->StopMovement();
+	}
+	if (!AbilitySystemComponent->TryActivateAbility(Spec->Handle))
+	{
+		return false;
+	}
+	SideGlareSeconds = 0.f;
+	LastSideGlareBackHopTime = GetWorld()->GetTimeSeconds();
+	UE_LOG(LogknightAI, Log, TEXT("%s: rest back hop activated (target dist %.0f cm)."),
 		*GetName(), FVector::Dist2D(GetActorLocation(), Target.GetActorLocation()));
 	return true;
 }

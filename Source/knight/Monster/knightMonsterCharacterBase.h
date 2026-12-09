@@ -213,6 +213,14 @@ public:
 	float GetSideGlareSeconds() const { return SideGlareSeconds; }
 	bool CanSideGlareBackHop(const AActor& Target, bool bRequireHoldElapsed = true) const;
 	bool TryActivateSideGlareBackHop(const AActor& Target);
+	/** 쉬기 시작할 때(Knight Rest) 뒤로 뛰기. 각도와 상관없이 RestBackHopMaxDistance 안이면 뛴다. 측면 응시 백홉과 쿨다운을 같이 쓴다. */
+	bool TryActivateRestBackHop(const AActor& Target);
+	/**
+	 * 끝난 공격에 바로 잇는 연계 공격을 발동하는 중인가. 연계는 앞 공격의 일부라서 공격 뒤 휴식(State.Monster.AttackRest)에 막히지 않는다.
+	 * StateTree가 연계를 발동하는 동안만 켠다(FknightStateTreeActivateAbilityTask).
+	 */
+	bool IsActivatingFollowUp() const { return bActivatingFollowUp; }
+	void SetActivatingFollowUp(const bool bActivating) { bActivatingFollowUp = bActivating; }
 	bool IsBackHopActive() const;
 
 	/** Fires once when the monster dies. The raid flow listens to this to clear the hunt. */
@@ -609,4 +617,7 @@ private:
 	/** 측면 응시 누적 시간 및 마지막 AI 측면 백홉 발동 시각. */
 	float SideGlareSeconds = 0.f;
 	double LastSideGlareBackHopTime = -100.0;
+	bool bActivatingFollowUp = false;
+	/** 측면 응시·휴식 백홉이 함께 보는 조건(반응·공격 중 아님, 거리, 쿨다운, 뒤쪽 여유, 발동 가능). */
+	bool CanBackHopNow(const AActor& Target, float MaxDistance) const;
 };

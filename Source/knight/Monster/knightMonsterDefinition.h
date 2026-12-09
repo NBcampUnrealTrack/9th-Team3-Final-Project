@@ -783,9 +783,50 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI", meta=(ClampMin=0, Units="s"))
 	float AttackRestTime = 0.f;
 
+	/**
+	 * AttackRestTime보다 크면 쉬는 시간을 AttackRestTime~이 값 사이에서 매번 새로 고른다. 공격 박자가 일정하게 반복되지 않게 한다.
+	 * 이보다 작으면(기본 0) AttackRestTime으로 고정이다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI", meta=(ClampMin=0, Units="s"))
+	float AttackRestTimeMax = 0.f;
+
 	/** 2페이즈(State.Monster.Phase2) 동안 AttackRestTime 대신 쓴다. 2페이즈 공격은 몽타주가 빨라 공격 사이 틈이 없어지기 쉽다. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI", meta=(ClampMin=0, Units="s"))
 	float Phase2AttackRestTime = 0.f;
+
+	/** 2페이즈의 AttackRestTimeMax. Phase2AttackRestTime보다 작으면 고정이다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI", meta=(ClampMin=0, Units="s"))
+	float Phase2AttackRestTimeMax = 0.f;
+
+	/** 이번 휴식 시간. 최소~최대 사이에서 무작위로 고른다. */
+	float PickAttackRestTime(const bool bPhase2) const
+	{
+		const float Min = bPhase2 ? Phase2AttackRestTime : AttackRestTime;
+		const float Max = bPhase2 ? Phase2AttackRestTimeMax : AttackRestTimeMax;
+		return Max > Min ? FMath::FRandRange(Min, Max) : Min;
+	}
+
+	/**
+	 * 쉬기 시작할 때(Knight Rest) 뒤로 뛰어(BackHop 어빌리티) 거리를 벌릴 확률. 타깃이 RestBackHopMaxDistance 안에 있고
+	 * 측면 응시 백홉과 같은 쿨다운(SideGlareBackHopCooldown)·뒤쪽 여유(SideGlareMinHopClearance)를 통과할 때만 뛴다. 0이면 쓰지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Rest", meta=(ClampMin=0, ClampMax=1))
+	float RestBackHopChance = 0.f;
+
+	/** 쉬기 시작할 때 뒤로 뛰는 최대 수평 거리(cm). 이보다 멀면 이미 떨어져 있으므로 뛰지 않는다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Rest", meta=(ClampMin=0, Units="cm", EditCondition="RestBackHopChance > 0"))
+	float RestBackHopMaxDistance = 400.f;
+
+	/**
+	 * 쉬기 시작할 때 RestMoveTags 이동 행동(예: 타깃 둘레 걷기)을 쓸 확률. 뒤로 뛰기를 고르지 않았을 때 본다. 0이면 쓰지 않는다.
+	 * 이동 행동은 몬스터 공격 어빌리티의 Selection(거리·각도·쿨다운)을 통과해야 한다. 이동 행동이 끝날 때까지 휴식이 이어진다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Rest", meta=(ClampMin=0, ClampMax=1))
+	float RestMoveChance = 0.f;
+
+	/** 쉬는 동안 쓸 이동 행동의 어빌리티 태그(모두 가진 것). 보통 Ability.Move.Strafe. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Rest", meta=(EditCondition="RestMoveChance > 0"))
+	FGameplayTagContainer RestMoveTags;
 
 	/**
 	 * 공격이 끝난 뒤(Recover 상태) 쉬는 대신 물러날 확률. 물러나기 행동(Ability.Move.Retreat 태그 어빌리티)을 지금 쓸 수 있을 때만 본다.

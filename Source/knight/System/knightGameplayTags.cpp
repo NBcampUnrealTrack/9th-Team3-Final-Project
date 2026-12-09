@@ -72,6 +72,7 @@ namespace knightGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_EnrageFinale, "State.Monster.EnrageFinale", "Enrage is about to end and the monster is using its finale attack (AI picks no other attack, the air turn does not land).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_CrystalAbsorbing, "State.Monster.CrystalAbsorbing", "Monster is absorbing crystals for its global ultimate (exposes the weak point that cancels it).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_HoldPosition, "State.Monster.HoldPosition", "Monster stands its ground during an attack started outside the StateTree (StateTree waits, no walking or turning).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_AttackRest, "State.Monster.AttackRest", "Monster is in its rest after an attack; attacks wait, movement actions (Ability.Move) still run.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_EnrageOpener, "State.Monster.EnrageOpener", "Enrage just started and the monster is about to use its opener attack (AI picks no other attack).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_NoFlinch, "State.Monster.NoFlinch", "Parry and part-break flinch reactions do not start (the running attack handles the parry itself, e.g. a dive).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(State_Monster_DiveParried, "State.Monster.DiveParried", "A dive was parried in the air: the monster is knocked back before touching the water, so landing splashes on its fall montage are skipped.");

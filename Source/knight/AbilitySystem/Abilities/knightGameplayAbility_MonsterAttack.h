@@ -198,6 +198,12 @@ public:
 	bool ChainsFollowUps() const { return bChainFollowUps && HasFollowUps(); }
 
 	/**
+	 * 쉬는 동안의 이동 행동(Knight Rest)으로 고를 때의 가중치. Selection 조건과 쿨다운은 보고, bOnlyAsFollowUp은 보지 않는다
+	 * (연계·휴식 전용 이동 행동이 공격 상태나 간 보기 상태에서 따로 뽑히지 않게 bOnlyAsFollowUp을 켜 둘 수 있다).
+	 */
+	float GetRestMoveWeight(const FknightMonsterAttackContext& Context) const { return GetSelectionWeightInternal(Context, true); }
+
+	/**
 	 * 지금 발동하면 시작할 때 몸을 돌리는가(StartTurnYaw, bStartTurnToTarget, bAutoFaceTarget). 돌면 true이고, OutYawOffset은
 	 * 바라볼 방향을 타깃 방향에서 튼 각도(StartTurnYaw)다. StateTree가 큰 회전을 회전 몽타주로 먼저 돌 때 쓴다.
 	 */
