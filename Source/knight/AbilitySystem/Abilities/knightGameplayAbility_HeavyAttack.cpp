@@ -88,8 +88,10 @@ UknightGameplayAbility_HeavyAttack::UknightGameplayAbility_HeavyAttack(const FOb
 	// 수리 중·점프(공중) 중에는 차지가 나가지 않는다. 그때 누른 키로 수리가 끝나거나 착지한 뒤에 차지를 시작하지도 않는다.
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_Repairing);
 	ActivationBlockedTags.AddTag(knightGameplayTags::State_Airborne);
+	ActivationBlockedTags.AddTag(knightGameplayTags::State_Overheated);
 	NoRetryPressTags.AddTag(knightGameplayTags::State_Repairing);
 	NoRetryPressTags.AddTag(knightGameplayTags::State_Airborne);
+	NoRetryPressTags.AddTag(knightGameplayTags::State_Overheated);
 	// 다른 테마(⑤) 기본 배율: 양손 어둠 검신 입자는 칼에 맞게 조금 키우되 수는 줄인다(많으면 눈이 아프다).
 	// 한손(검신·덧붙는 번개 에셋은 BP에서 고른다): 검신 연기는 조금 줄이고, 덧붙는 번개는 수·크기를 줄여 손잡이에 붙인다.
 	// 발밑 오라는 작게 시작해 풀차지에 제 크기가 된다.
@@ -138,6 +140,42 @@ bool UknightGameplayAbility_HeavyAttack::CanActivateAbility(const FGameplayAbili
 		}
 	}
 	return Super::CanActivateAbility(Handle, ActorInfo, SourceTags, TargetTags, OptionalRelevantTags);
+}
+
+bool UknightGameplayAbility_HeavyAttack::HasEnoughBoostToCharge(const UAbilitySystemComponent* ASC) const
+{
+	const float ChargeTotalCost = ChargeStaminaCost + ReleaseStaminaCost;
+	const FGameplayAttribute Gauge = UknightAttributeSet::GetBoostGaugeAttribute();
+	if (ChargeTotalCost <= 0.f || !ASC || !ASC->HasAttributeSetForAttribute(Gauge))
+	{
+		return true;
+	}
+	const float Stamina = ASC->GetNumericAttribute(Gauge);
+	return bRequireFullStaminaCost ? Stamina >= ChargeTotalCost : Stamina > 0.f;
+}
+
+bool UknightGameplayAbility_HeavyAttack::CheckCost(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
+	FGameplayTagContainer* OptionalRelevantTags) const
+{
+	if (!Super::CheckCost(Handle, ActorInfo, OptionalRelevantTags))
+	{
+		return false;
+	}
+	const UAbilitySystemComponent* const ASC = ActorInfo ? ActorInfo->AbilitySystemComponent.Get() : nullptr;
+	if (!HasEnoughBoostToCharge(ASC))
+	{
+		if (OptionalRelevantTags)
+		{
+			OptionalRelevantTags->AddTag(knightGameplayTags::Ability_ActivateFail_Cost);
+		}
+		return false;
+	}
+	return true;
+}
+
+bool UknightGameplayAbility_HeavyAttack::IsPressRetryBlocked(const UAbilitySystemComponent& ASC) const
+{
+	return Super::IsPressRetryBlocked(ASC) || !HasEnoughBoostToCharge(&ASC);
 }
 
 void UknightGameplayAbility_HeavyAttack::ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
@@ -452,8 +490,7 @@ bool UknightGameplayAbility_HeavyAttack::CanStartCharge() const
 		return false;
 	}
 	// 시작 비용이 없어도 행동 에너지가 0보다 많아야 모으기 시작한다(0 이하면 행동 불가, 다른 행동과 같은 규칙).
-	const FGameplayAttribute Gauge = UknightAttributeSet::GetBoostGaugeAttribute();
-	if (ChargeStaminaCost + ReleaseStaminaCost > 0.f && ASC->HasAttributeSetForAttribute(Gauge) && ASC->GetNumericAttribute(Gauge) <= 0.f)
+	if (!HasEnoughBoostToCharge(ASC))
 	{
 		return false;
 	}
@@ -523,6 +560,11 @@ void UknightGameplayAbility_HeavyAttack::TryStartChargeWhileHeld()
 	}
 	// 맞거나 죽으면(발동을 막는 태그) 그만둔다. 맞을 때는 보통 피격 어빌리티가 이 어빌리티를 먼저 끊는다.
 	if (ASC->HasAnyMatchingGameplayTags(ActivationBlockedTags))
+	{
+		Finish(false);
+		return;
+	}
+	if (!HasEnoughBoostToCharge(ASC))
 	{
 		Finish(false);
 		return;

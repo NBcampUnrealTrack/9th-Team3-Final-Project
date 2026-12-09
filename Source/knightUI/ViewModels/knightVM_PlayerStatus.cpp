@@ -3,6 +3,7 @@
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Attributes/knightAttributeSet.h"
 #include "AbilitySystem/Attributes/knightCoreAttributeSet.h"
+#include "AbilitySystem/Effects/knightGameplayEffect_DefenseDown.h"
 #include "Combat/knightGroggyFeedbackComponent.h"
 #include "Combat/knightTargetLockComponent.h"
 #include "Monster/knightMonsterCharacterBase.h"
@@ -53,6 +54,14 @@ void UknightVM_PlayerStatus::Bind(UAbilitySystemComponent* InASC, UknightTargetL
 		}
 		OverheatedHandle = InASC->RegisterGameplayTagEvent(knightGameplayTags::State_Overheated, EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &ThisClass::HandleOverheatedChanged);
+		DefenseDownTagHandle = InASC->RegisterGameplayTagEvent(knightGameplayTags::GameplayCue_DefenseDown, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &ThisClass::HandleDefenseDownTagChanged);
+		DeadTagHandle = InASC->RegisterGameplayTagEvent(knightGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved)
+			.AddUObject(this, &ThisClass::HandleDeadTagChanged);
+		DefenseDownEffectAddedHandle = InASC->OnActiveGameplayEffectAddedDelegateToSelf
+			.AddUObject(this, &ThisClass::HandleActiveGameplayEffectAdded);
+		DefenseDownEffectRemovedHandle = InASC->OnAnyGameplayEffectRemovedDelegate()
+			.AddUObject(this, &ThisClass::HandleActiveGameplayEffectRemoved);
 		GroggyHandle = InASC->RegisterGameplayTagEvent(knightGameplayTags::State_HitReact_Groggy, EGameplayTagEventType::NewOrRemoved)
 			.AddUObject(this, &ThisClass::HandleGroggyChanged);
 		KnockdownHandle = InASC->RegisterGameplayTagEvent(knightGameplayTags::State_HitReact_Knockdown, EGameplayTagEventType::NewOrRemoved)
@@ -92,6 +101,17 @@ void UknightVM_PlayerStatus::Unbind()
 			ASC->GetGameplayAttributeValueChangeDelegate(Entry.Key).Remove(Entry.Value);
 		}
 		ASC->RegisterGameplayTagEvent(knightGameplayTags::State_Overheated, EGameplayTagEventType::NewOrRemoved).Remove(OverheatedHandle);
+		ASC->RegisterGameplayTagEvent(knightGameplayTags::GameplayCue_DefenseDown, EGameplayTagEventType::NewOrRemoved).Remove(DefenseDownTagHandle);
+		ASC->RegisterGameplayTagEvent(knightGameplayTags::State_Dead, EGameplayTagEventType::NewOrRemoved).Remove(DeadTagHandle);
+		ASC->OnActiveGameplayEffectAddedDelegateToSelf.Remove(DefenseDownEffectAddedHandle);
+		ASC->OnAnyGameplayEffectRemovedDelegate().Remove(DefenseDownEffectRemovedHandle);
+		if (BoundDefenseDownHandle.IsValid() && DefenseDownStackChangeHandle.IsValid())
+		{
+			if (FOnActiveGameplayEffectStackChange* const StackDelegate = ASC->OnGameplayEffectStackChangeDelegate(BoundDefenseDownHandle))
+			{
+				StackDelegate->Remove(DefenseDownStackChangeHandle);
+			}
+		}
 		ASC->RegisterGameplayTagEvent(knightGameplayTags::State_HitReact_Groggy, EGameplayTagEventType::NewOrRemoved).Remove(GroggyHandle);
 		ASC->RegisterGameplayTagEvent(knightGameplayTags::State_HitReact_Knockdown, EGameplayTagEventType::NewOrRemoved).Remove(KnockdownHandle);
 		if (auto* Callbacks = ASC->GenericGameplayEventCallbacks.Find(PerfectGuardEventTag()))
@@ -123,6 +143,12 @@ void UknightVM_PlayerStatus::Unbind()
 	BindParts(nullptr);
 	AttributeHandles.Reset();
 	OverheatedHandle.Reset();
+	DefenseDownTagHandle.Reset();
+	DeadTagHandle.Reset();
+	DefenseDownEffectAddedHandle.Reset();
+	DefenseDownEffectRemovedHandle.Reset();
+	DefenseDownStackChangeHandle.Reset();
+	BoundDefenseDownHandle.Invalidate();
 	GroggyHandle.Reset();
 	for (FDelegateHandle& Handle : PartBrokenHandles)
 	{
@@ -171,6 +197,8 @@ void UknightVM_PlayerStatus::RefreshAll()
 	UE_MVVM_SET_PROPERTY_VALUE(BoostGauge, FMath::Max(0.f, RawBoostGauge));
 	UE_MVVM_SET_PROPERTY_VALUE(MaxBoostGauge, ASC ? ASC->GetGameplayAttributeValue(UknightAttributeSet::GetMaxBoostGaugeAttribute(), bFound) : 0.f);
 	UE_MVVM_SET_PROPERTY_VALUE(bOverheated, ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Overheated));
+	BindExistingDefenseDownEffect();
+	RefreshDefenseDownStacks();
 	UE_MVVM_SET_PROPERTY_VALUE(bGroggy, ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Groggy));
 	int32 Broken = 0;
 	for (int32 Index = 0; Index < static_cast<int32>(EknightBodyPart::Count); ++Index)
@@ -295,6 +323,127 @@ void UknightVM_PlayerStatus::RefreshKnightParts()
 void UknightVM_PlayerStatus::HandleOverheatedChanged(const FGameplayTag Tag, int32 NewCount)
 {
 	UE_MVVM_SET_PROPERTY_VALUE(bOverheated, NewCount > 0);
+}
+
+float UknightVM_PlayerStatus::GetDefenseDownTimeRemaining() const
+{
+	const UAbilitySystemComponent* const ASC = BoundASC.Get();
+	if (!ASC)
+	{
+		return 0.f;
+	}
+	float TimeRemaining = 0.f;
+	UknightGameplayEffect_DefenseDown::GetActiveStackAndTimeRemaining(ASC, TimeRemaining);
+	return TimeRemaining;
+}
+
+void UknightVM_PlayerStatus::HandleDefenseDownTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount > 0 && !BoundDefenseDownHandle.IsValid())
+	{
+		BindExistingDefenseDownEffect();
+	}
+	RefreshDefenseDownStacks();
+}
+
+void UknightVM_PlayerStatus::HandleDeadTagChanged(const FGameplayTag Tag, int32 NewCount)
+{
+	if (NewCount > 0)
+	{
+		UE_MVVM_SET_PROPERTY_VALUE(DefenseDownStacks, 0);
+	}
+	else
+	{
+		RefreshDefenseDownStacks();
+	}
+}
+
+void UknightVM_PlayerStatus::HandleActiveGameplayEffectAdded(UAbilitySystemComponent* Target, const FGameplayEffectSpec& SpecApplied, FActiveGameplayEffectHandle ActiveHandle)
+{
+	if (SpecApplied.Def && SpecApplied.Def->IsA<UknightGameplayEffect_DefenseDown>())
+	{
+		BindDefenseDownStackDelegate(ActiveHandle);
+		RefreshDefenseDownStacks();
+	}
+}
+
+void UknightVM_PlayerStatus::HandleActiveGameplayEffectRemoved(const FActiveGameplayEffect& RemovedEffect)
+{
+	if (RemovedEffect.Spec.Def && RemovedEffect.Spec.Def->IsA<UknightGameplayEffect_DefenseDown>())
+	{
+		if (BoundDefenseDownHandle == RemovedEffect.Handle)
+		{
+			if (UAbilitySystemComponent* const ASC = BoundASC.Get(); ASC && DefenseDownStackChangeHandle.IsValid())
+			{
+				if (FOnActiveGameplayEffectStackChange* const StackDelegate = ASC->OnGameplayEffectStackChangeDelegate(BoundDefenseDownHandle))
+				{
+					StackDelegate->Remove(DefenseDownStackChangeHandle);
+				}
+			}
+			DefenseDownStackChangeHandle.Reset();
+			BoundDefenseDownHandle.Invalidate();
+		}
+		RefreshDefenseDownStacks();
+	}
+}
+
+void UknightVM_PlayerStatus::HandleDefenseDownStackChanged(FActiveGameplayEffectHandle Handle, int32 NewStackCount, int32 PreviousStackCount)
+{
+	RefreshDefenseDownStacks();
+}
+
+void UknightVM_PlayerStatus::BindDefenseDownStackDelegate(FActiveGameplayEffectHandle ActiveHandle)
+{
+	UAbilitySystemComponent* const ASC = BoundASC.Get();
+	if (!ASC || !ActiveHandle.IsValid())
+	{
+		return;
+	}
+	if (BoundDefenseDownHandle == ActiveHandle && DefenseDownStackChangeHandle.IsValid())
+	{
+		return;
+	}
+	if (BoundDefenseDownHandle.IsValid() && DefenseDownStackChangeHandle.IsValid())
+	{
+		if (FOnActiveGameplayEffectStackChange* const OldDelegate = ASC->OnGameplayEffectStackChangeDelegate(BoundDefenseDownHandle))
+		{
+			OldDelegate->Remove(DefenseDownStackChangeHandle);
+		}
+	}
+	DefenseDownStackChangeHandle.Reset();
+	BoundDefenseDownHandle = ActiveHandle;
+	if (FOnActiveGameplayEffectStackChange* const StackDelegate = ASC->OnGameplayEffectStackChangeDelegate(ActiveHandle))
+	{
+		DefenseDownStackChangeHandle = StackDelegate->AddUObject(this, &ThisClass::HandleDefenseDownStackChanged);
+	}
+}
+
+void UknightVM_PlayerStatus::BindExistingDefenseDownEffect()
+{
+	const UAbilitySystemComponent* const ASC = BoundASC.Get();
+	if (!ASC)
+	{
+		return;
+	}
+	FGameplayEffectQuery Query;
+	Query.CustomMatchDelegate.BindLambda([](const FActiveGameplayEffect& Effect)
+	{
+		return !Effect.IsPendingRemove && Effect.Spec.Def && Effect.Spec.Def->IsA<UknightGameplayEffect_DefenseDown>();
+	});
+	for (const FActiveGameplayEffectHandle Handle : ASC->GetActiveEffects(Query))
+	{
+		BindDefenseDownStackDelegate(Handle);
+		break;
+	}
+}
+
+void UknightVM_PlayerStatus::RefreshDefenseDownStacks()
+{
+	const UAbilitySystemComponent* const ASC = BoundASC.Get();
+	const int32 NewStacks = (ASC && !ASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead))
+		? UknightGameplayEffect_DefenseDown::GetActiveStackCount(ASC)
+		: 0;
+	UE_MVVM_SET_PROPERTY_VALUE(DefenseDownStacks, NewStacks);
 }
 
 void UknightVM_PlayerStatus::HandleLockOnChanged(AActor* NewTarget, FGameplayTag PartTag)

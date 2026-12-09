@@ -7734,6 +7734,20 @@ msgctxt "knightHUDMessageLog,SystemSpeaker"
 msgid "[SYSTEM]"
 msgstr "[SYSTEM]"
 
+#. Key:	DefenseDownApplied
+#. SourceLocation:	Source/knightUI/HUD/knightHUDMessageLog.h(88)
+#: Source/knightUI/HUD/knightHUDMessageLog.h(88)
+msgctxt "knightHUDMessageLog,DefenseDownApplied"
+msgid "외부 장갑 부식, 방어 효율이 떨어집니다."
+msgstr "外部裝甲腐蝕，防禦效率下降。"
+
+#. Key:	DefenseDownCritical
+#. SourceLocation:	Source/knightUI/HUD/knightHUDMessageLog.h(92)
+#: Source/knightUI/HUD/knightHUDMessageLog.h(92)
+msgctxt "knightHUDMessageLog,DefenseDownCritical"
+msgid "장갑 부식 심화, 방어 효율이 크게 떨어집니다."
+msgstr "裝甲嚴重腐蝕，防禦效率大幅下降。"
+
 #. Key:	DetailFormat
 #. SourceLocation:	Source/knightUI/HUD/knightHUDMonsterReadout.cpp(384)
 #: Source/knightUI/HUD/knightHUDMonsterReadout.cpp(384)

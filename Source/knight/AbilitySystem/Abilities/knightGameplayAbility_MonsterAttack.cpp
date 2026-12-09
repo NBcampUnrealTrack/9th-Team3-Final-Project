@@ -40,11 +40,12 @@ FknightMonsterAttackContext FknightMonsterAttackContext::Make(const AActor* Mons
 	Context.MonsterASC = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Monster);
 	Context.Monster = Monster;
 	Context.Target = Target;
+	Context.WorldTime = Monster && Monster->GetWorld() ? Monster->GetWorld()->GetTimeSeconds() : 0.0;
 	if (const AknightMonsterCharacterBase* const MonsterCharacter = Cast<AknightMonsterCharacterBase>(Monster))
 	{
 		Context.bMustApproach = MonsterCharacter->MustApproach();
+		Context.TimeSinceEngage = MonsterCharacter->GetTimeSinceEngage(Context.WorldTime);
 	}
-	Context.WorldTime = Monster && Monster->GetWorld() ? Monster->GetWorld()->GetTimeSeconds() : 0.0;
 	if (const UknightCoreAttributeSet* const CoreSet = Context.MonsterASC ? Context.MonsterASC->GetSet<UknightCoreAttributeSet>() : nullptr)
 	{
 		Context.TimeSinceHit = static_cast<float>(Context.WorldTime - CoreSet->GetLastHitTime());
@@ -189,6 +190,10 @@ float UknightGameplayAbility_MonsterAttack::GetSelectionWeightInternal(const Fkn
 	{
 		return 0.f;
 	}
+	if (Selection.MinTimeSinceEngage > 0.f && Context.TimeSinceEngage < Selection.MinTimeSinceEngage)
+	{
+		return 0.f;
+	}
 	return Selection.Weight;
 }
 
@@ -200,6 +205,15 @@ bool UknightGameplayAbility_MonsterAttack::CanActivateAbility(const FGameplayAbi
 			|| (Monster->IsInFinalUltimate() && Monster->GetFinalUltimatePhase() != EknightFinalUltimatePhase::Active)))
 	{
 		return false;
+	}
+	if (Selection.MinTimeSinceEngage > 0.f)
+	{
+		const AknightMonsterCharacterBase* const Monster = ActorInfo ? Cast<AknightMonsterCharacterBase>(ActorInfo->AvatarActor.Get()) : nullptr;
+		const UWorld* const World = Monster ? Monster->GetWorld() : nullptr;
+		if (Monster && World && Monster->GetTimeSinceEngage(World->GetTimeSeconds()) < Selection.MinTimeSinceEngage)
+		{
+			return false;
+		}
 	}
 	if (ActorInfo && ActorInfo->AbilitySystemComponent.IsValid()
 		&& ActorInfo->AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Exhausted))

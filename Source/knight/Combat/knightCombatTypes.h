@@ -119,4 +119,8 @@ struct KNIGHT_API FknightMeleeHitParams
 	/** Seconds both actors freeze on a parry. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Feedback", meta=(ClampMin=0, Units="s"))
 	float ParryHitStopDuration = 0.25f;
+
+	/** 0보다 크면 이 타격으로 발생한 약경직(Flinch)의 지속 시간을 이 값(초)으로 제한한다. 0이면 기본 피격 몽타주 길이를 그대로 쓴다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Feedback", meta=(ClampMin=0, Units="s"))
+	float MaxFlinchDuration = 0.f;
 };

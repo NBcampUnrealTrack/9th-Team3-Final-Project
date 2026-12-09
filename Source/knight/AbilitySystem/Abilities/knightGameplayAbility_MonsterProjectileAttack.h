@@ -31,6 +31,11 @@ public:
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled) override;
 
+	/** 분노 여부에 따라 이번 발사 투사체에 적용할 타격 설정을 반환한다. */
+	FknightMeleeHitParams ResolveShotHitParams(bool bEnraged) const;
+	float GetEnragedMaxFlinchDuration() const { return EnragedMaxFlinchDuration; }
+	float GetShotInterval() const { return ShotInterval; }
+
 protected:
 	/** 선택 사항. 연출용으로 재생하며 어빌리티가 끝나면 멈춘다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack")
@@ -90,6 +95,10 @@ protected:
 	/** 분노 다발의 양 끝 탄 판정 반경. 0이면 기본 반경을 사용한다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=0, Units="cm"))
 	float EnragedOuterProjectileRadius = 0.f;
+
+	/** 분노 연발 투사체에 맞았을 때 플레이어 약경직(Flinch) 최대 시간(초). 0이면 기본 경직 길이를 사용한다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=0, Units="s"))
+	float EnragedMaxFlinchDuration = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Projectile", meta=(ClampMin=1, Units="cm"))
 	float MaxDistance = 4000.f;

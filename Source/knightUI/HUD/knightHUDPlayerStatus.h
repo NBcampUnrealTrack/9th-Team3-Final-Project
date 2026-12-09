@@ -4,6 +4,8 @@
 #include "Blueprint/UserWidget.h"
 #include "Containers/Ticker.h"
 #include "FieldNotificationId.h"
+#include "Fonts/SlateFontInfo.h"
+#include "Styling/SlateBrush.h"
 #include "knightHUDPlayerStatus.generated.h"
 
 class APawn;
@@ -11,6 +13,7 @@ class UCommonTextBlock;
 class UProgressBar;
 class UknightVM_PlayerStatus;
 class USoundBase;
+class UTexture2D;
 
 /**
  * Player panel of the HUD, laid out over the whole screen: at the bottom left, health (large number over a bar with a delayed
@@ -127,6 +130,26 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|StaminaDebt", meta=(ClampMin=0, Units="s"))
 	float StaminaDebtSoundCooldown = 1.5f;
 
+	/** 방어력 감소(방깎) 아이콘 외곽선 색상(바이올렛 #A663F5). */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|DefenseDown")
+	FLinearColor DefenseDownColor = FLinearColor(FColor(0xA6, 0x63, 0xF5));
+
+	/** 방어력 감소 아이콘 하향 화살표 및 x1~x3 텍스트 색상(라일락-프로스트 #E4DCFA). */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|DefenseDown")
+	FLinearColor DefenseDownTextColor = FLinearColor(FColor(0xE4, 0xDC, 0xFA));
+
+	/** 중첩이 상승할 때 재생되는 BootFlicker 점등 시간(초). */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|DefenseDown", meta=(ClampMin=0.05, Units="s"))
+	float DefenseDownBootFlickerTime = 0.20f;
+
+	/** 마지막 1중첩(x1) 상태에서 완전 해제되기 직전 반투명 점멸을 시작하는 남은 시간(초). */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|DefenseDown", meta=(ClampMin=0.1, Units="s"))
+	float DefenseDownExpireBlinkThreshold = 2.5f;
+
+	/** 해제 직전 반투명 점멸 주기(초). */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|DefenseDown", meta=(ClampMin=0.1, Units="s"))
+	float DefenseDownExpireBlinkPeriod = 0.55f;
+
 public:
 	UknightHUDPlayerStatus(const FObjectInitializer& ObjectInitializer);
 
@@ -139,6 +162,7 @@ private:
 	bool TickAnimation(float DeltaTime);
 	void ApplyAnimation(float DeltaTime);
 	bool NeedsTick() const;
+	void EnsureDefenseDownIconTexture() const;
 
 	TWeakObjectPtr<UknightVM_PlayerStatus> ViewModel;
 	TWeakObjectPtr<APawn> HealthPawn;
@@ -165,6 +189,18 @@ private:
 	float DebtPulseTime = 0.f;
 	double LastDebtSoundTime = -1000.0;
 	TWeakObjectPtr<APawn> DebtPawn;
+
+	// 방어력 감소(방깎) 아이콘 및 x1~x3 상태
+	int32 DefenseDownStacks = 0;
+	bool bDefenseDownBootFlicker = false;
+	bool bDefenseDownExpiring = false;
+	float DefenseDownFlickerElapsed = 0.f;
+	float DefenseDownExpireBlinkPhase = 0.f;
+	FSlateFontInfo DefenseDownStackFont;
+
+	UPROPERTY(Transient)
+	mutable TObjectPtr<UTexture2D> DefenseDownIconTexture;
+	mutable FSlateBrush DefenseDownIconBrush;
 
 	FTSTicker::FDelegateHandle AnimTicker;
 };

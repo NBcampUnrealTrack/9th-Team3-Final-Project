@@ -33,6 +33,10 @@
 #include "Sound/SoundClass.h"
 #include "Sound/SoundMix.h"
 #include "Raid/knightRaidGameState.h"
+#include "Raid/knightRaidSubsystem.h"
+#include "Quest/KnightQuestTypes.h"
+#include "Tutorial/knightTutorialMonsterComponent.h"
+#include "Engine/GameInstance.h"
 #include "knightCharacter.h"
 #include "System/knightGameplayTags.h"
 #include "TimerManager.h"
@@ -64,6 +68,25 @@ namespace
 			}
 		}
 		return Best;
+	}
+
+	/** HitTime에 시작하는 판정 구간이 끝나는 시각(모션 초). 범위 판정처럼 순간인 판정은 시작 시각 그대로. */
+	float FindHitWindowEnd(const UAnimMontage* Montage, float HitTime)
+	{
+		float End = HitTime;
+		if (!Montage || HitTime == MAX_FLT)
+		{
+			return End;
+		}
+		for (const FAnimNotifyEvent& Event : Montage->Notifies)
+		{
+			const bool bIsMeleeTrace = Event.NotifyStateClass && Event.NotifyStateClass->IsA<UknightAnimNotifyState_MeleeTrace>();
+			if (bIsMeleeTrace && FMath::IsNearlyEqual(Event.GetTriggerTime(), HitTime, 0.001f))
+			{
+				End = FMath::Max(End, Event.GetEndTriggerTime());
+			}
+		}
+		return End;
 	}
 
 	bool IsInHitStop(const AActor* Actor)
@@ -123,11 +146,11 @@ namespace
 	}
 
 	/**
-	 * 칼이 닿을 수 있는 부위 중 그로기 배율이 가장 큰 부위. 가장 가까운 몸 거리(ClosestDist2D) + Slack 안의 몸을 본다.
-	 * 칼은 호를 그리며 여러 몸을 지나가서, 가장 가까운 몸이 머리여도 옆의 앞다리에 먼저 맞을 수 있다. 못 찾으면 false.
+	 * 칼이 닿을 수 있는 몸(가장 가까운 몸 거리 ClosestDist2D + Slack 안)의 부위마다 Visit을 부른다.
+	 * 칼은 호를 그리며 여러 몸을 지나가서, 가장 가까운 몸이 머리여도 옆의 앞다리에 먼저 맞을 수 있다. 하나도 못 찾으면 false.
 	 */
-	bool FindMaxReachablePartPoise(const AknightMonsterCharacterBase* Boss, const UknightMonsterPartComponent* Parts, const FVector& PlayerLoc,
-		float ClosestDist2D, float Slack, FGameplayTag& OutPart, float& OutMultiplier)
+	bool ForEachReachablePart(const AknightMonsterCharacterBase* Boss, const UknightMonsterPartComponent* Parts, const FVector& PlayerLoc,
+		float ClosestDist2D, float Slack, TFunctionRef<void(const FGameplayTag&)> Visit)
 	{
 		USkeletalMeshComponent* const BossMesh = Boss ? Boss->GetMesh() : nullptr;
 		if (!BossMesh || !Parts)
@@ -158,6 +181,19 @@ namespace
 			{
 				continue;
 			}
+			Visit(Part);
+			bFound = true;
+		}
+		return bFound;
+	}
+
+	/** 칼이 닿을 수 있는 부위 중 그로기 배율이 가장 큰 부위. 못 찾으면 false. */
+	bool FindMaxReachablePartPoise(const AknightMonsterCharacterBase* Boss, const UknightMonsterPartComponent* Parts, const FVector& PlayerLoc,
+		float ClosestDist2D, float Slack, FGameplayTag& OutPart, float& OutMultiplier)
+	{
+		bool bFound = false;
+		ForEachReachablePart(Boss, Parts, PlayerLoc, ClosestDist2D, Slack, [&](const FGameplayTag& Part)
+		{
 			const float Multiplier = Parts->GetPoiseMultiplier(Part);
 			if (!bFound || Multiplier > OutMultiplier)
 			{
@@ -165,8 +201,25 @@ namespace
 				OutMultiplier = Multiplier;
 				bFound = true;
 			}
-		}
+		});
 		return bFound;
+	}
+
+	/**
+	 * 체력이 0이 되면 이 보스가 바로 죽는지. 어려움 의뢰는 체력 0에서 최후 궁극기가 시작되고(처형으로 끝남),
+	 * 최후 궁극기 중에는 체력으로 죽지 않고, 튜토리얼 LastStand는 체력 0에서 탈진한 뒤 무기 스킬로 마무리한다.
+	 */
+	bool WillHealthLossKill(const AknightMonsterCharacterBase& Boss, const UAbilitySystemComponent& BossASC)
+	{
+		if (Boss.IsInFinalUltimate() || BossASC.HasMatchingGameplayTag(knightTutorialMonsterTags::State_Monster_LastStand))
+		{
+			return false;
+		}
+		const UGameInstance* const GameInstance = Boss.GetGameInstance();
+		const UknightRaidSubsystem* const Raids = GameInstance ? GameInstance->GetSubsystem<UknightRaidSubsystem>() : nullptr;
+		FKnightQuestRunContext Quest;
+		return !(Raids && Raids->GetActiveQuestRunContext(Quest) && Quest.Difficulty == EKnightQuestDifficulty::Hard
+			&& Boss.GetFinalUltimatePhase() != EknightFinalUltimatePhase::Finished);
 	}
 }
 
@@ -243,6 +296,8 @@ void UknightGroggyFeedbackComponent::WatchAttack(UGameplayAbility* Attack, UAnim
 	{
 		BeginPredictionReturn();
 	}
+	// 새 모션(콤보 다음 타 등)은 앞 모션에서 보여 준 슬로의 늦은 명중 보장을 이어받지 않는다.
+	ShownPredictionAttack.Reset();
 	WatchedAttack = Attack;
 	WatchedMontage = Montage;
 	WatchedHitParams = HitParams;
@@ -352,9 +407,9 @@ bool UknightGroggyFeedbackComponent::TryStartPredictedKnockdown(UGameplayAbility
 	{
 		bKnownPoiseFormula |= Execution.CalculationClass && Execution.CalculationClass->IsChildOf(UknightDamageExecution::StaticClass());
 	}
-	if (!bKnownPoiseFormula || HitParams.PoiseDamage <= 0.f)
+	if (!bKnownPoiseFormula)
 	{
-		return Reject(TEXT("no poise damage or unknown damage formula"));
+		return Reject(TEXT("unknown damage formula"));
 	}
 
 	UknightTargetLockComponent* const Lock = Player->FindComponentByClass<UknightTargetLockComponent>();
@@ -401,10 +456,6 @@ bool UknightGroggyFeedbackComponent::TryStartPredictedKnockdown(UGameplayAbility
 	{
 		return Reject(TEXT("already predicted or hit in this attack"));
 	}
-	if (TargetCore->GetPoise() <= 0.f && !bDeferredParryTarget)
-	{
-		return Reject(TEXT("boss poise already 0"));
-	}
 	if (IsInHitStop(Boss))
 	{
 		return Reject(TEXT("boss in hit stop"));
@@ -415,10 +466,16 @@ bool UknightGroggyFeedbackComponent::TryStartPredictedKnockdown(UGameplayAbility
 	}
 	if (TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable)
 		|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Guarding)
-		|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Parrying)
-		|| (TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown) && !bDeferredParryTarget))
+		|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Parrying))
 	{
-		return Reject(TEXT("boss invulnerable, guarding, parrying or knocked down"));
+		return Reject(TEXT("boss invulnerable, guarding or parrying"));
+	}
+	// 그로기가 이미 0이거나 다운 중이면 그로기 예측은 하지 않는다. 이 타격으로 죽는 경우(치명 예측)만 아래에서 받는다.
+	const bool bPoiseAlreadyOut = !bDeferredParryTarget
+		&& (TargetCore->GetPoise() <= 0.f || TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown));
+	if (bPoiseAlreadyOut && !bPredictLethalHits)
+	{
+		return Reject(TEXT("boss poise already 0 or knocked down"));
 	}
 
 	// (2026-10-20) 슬로는 첫 판정 PredictionLeadTime초(정상 속도 기준) 전부터만 시작한다. 더 일찍 시작하면 슬로가 길어져
@@ -426,6 +483,7 @@ bool UknightGroggyFeedbackComponent::TryStartPredictedKnockdown(UGameplayAbility
 	float MontagePosition = 0.f;
 	float NextHitTime = MAX_FLT;
 	float RemainingToHit = LeadRemaining;
+	float RemainingToWindowEnd = LeadRemaining;
 	if (!bLeadMode)
 	{
 		UAnimInstance* const PlayerAnim = Player->GetMesh() ? Player->GetMesh()->GetAnimInstance() : nullptr;
@@ -442,6 +500,7 @@ bool UknightGroggyFeedbackComponent::TryStartPredictedKnockdown(UGameplayAbility
 			return Reject(FString::Printf(TEXT("no hit window left in the montage (position %.2f)"), MontagePosition));
 		}
 		RemainingToHit = (NextHitTime - MontagePosition) / MontageRate;
+		RemainingToWindowEnd = (FindHitWindowEnd(AttackMontage, NextHitTime) - MontagePosition) / MontageRate;
 		if (RemainingToHit > FMath::Max(PredictionLeadTime, 0.1f) || RemainingToHit < 0.025f)
 		{
 			return Reject(FString::Printf(TEXT("timing (%.2fs to hit, position %.2f, next hit %.2f, rate %.2f)"),
@@ -511,6 +570,34 @@ bool UknightGroggyFeedbackComponent::TryStartPredictedKnockdown(UGameplayAbility
 		return Reject(FString::Printf(TEXT("angle %.0f > %.0f"), FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(CosAngle, -1.f, 1.f))), AllowedAngle));
 	}
 
+	// 치명 예측: 칼이 닿을 만한 부위 중 피해 배율이 가장 낮은 부위로, 치명타 없이 맞아도 남은 체력을 다 깎는지 본다.
+	// 맞기만 하면 죽는 타격에만 슬로를 건다. 피해 공식은 피해 실행(knightDamageExecution)과 같다.
+	bool bLethalHit = false;
+	float ExpectedHealthDamage = 0.f;
+	float LethalPartMultiplier = 1.f;
+	if (bPredictLethalHits && WillHealthLossKill(*Boss, *TargetASC))
+	{
+		LethalPartMultiplier = ICombatInterface::Execute_GetPartDamageMultiplierBP(Boss, PartTag);
+		ForEachReachablePart(Boss, Boss->GetPartComponent(), PlayerLoc, SurfaceDistance2D, PredictionContactPartSlack, [&](const FGameplayTag& Part)
+		{
+			LethalPartMultiplier = FMath::Min(LethalPartMultiplier, ICombatInterface::Execute_GetPartDamageMultiplierBP(Boss, Part));
+		});
+		knightDamageMath::FInputs Lethal;
+		Lethal.BaseDamage = HitParams.BaseDamage;
+		Lethal.AttackPower = SourceASC->GetNumericAttribute(UknightCoreAttributeSet::GetAttackPowerAttribute());
+		Lethal.MotionValue = HitParams.MotionValue;
+		Lethal.PartMultiplier = LethalPartMultiplier;
+		Lethal.Defense = TargetASC->GetNumericAttribute(UknightCoreAttributeSet::GetDefenseAttribute());
+		Lethal.DamageTakenMultiplier = TargetASC->GetNumericAttribute(UknightCoreAttributeSet::GetDamageTakenMultiplierAttribute());
+		ExpectedHealthDamage = knightDamageMath::Compute(Lethal).Damage;
+		bLethalHit = ExpectedHealthDamage > 0.f && ExpectedHealthDamage >= TargetCore->GetHealth();
+	}
+	if (bPoiseAlreadyOut && !bLethalHit)
+	{
+		return Reject(FString::Printf(TEXT("boss poise already 0 or knocked down (not lethal: expected damage %.1f < health %.1f)"),
+			ExpectedHealthDamage, TargetCore->GetHealth()));
+	}
+
 	knightDamageMath::FInputs In;
 	In.BasePoiseDamage = HitParams.PoiseDamage;
 	In.StaggerPower = SourceASC->GetNumericAttribute(UknightCoreAttributeSet::GetStaggerPowerAttribute());
@@ -536,16 +623,45 @@ bool UknightGroggyFeedbackComponent::TryStartPredictedKnockdown(UGameplayAbility
 		In.PartPoiseMultiplier = PartMultiplier;
 	}
 	const float ExpectedPoiseDamage = knightDamageMath::Compute(In).PoiseDamage;
-	if (!bDeferredParryTarget && ExpectedPoiseDamage + KINDA_SMALL_NUMBER < TargetCore->GetPoise())
+	// 슬로를 보여 준 타격은 그로기로 끝나야 한다. 칼이 닿을 만한 부위 중 그로기 배율이 가장 낮은 부위에 맞아도
+	// 그로기 보장(GetGuaranteedPoiseDamage, 최대 PredictedGroggyGuaranteeMaxScale배)으로 그로기가 나는 타격만 그로기 예측을 한다.
+	// 보장이 모자라면 슬로 뒤에 그로기가 안 날 수 있어서 예측하지 않는다(그로기가 나면 일반 그로기 연출이 나온다).
+	float LowestPoiseMultiplier = In.PartPoiseMultiplier;
+	if (const UknightMonsterPartComponent* const Parts = Boss->GetPartComponent())
 	{
-		return Reject(FString::Printf(TEXT("not enough poise damage (expected %.1f < poise %.1f, part %s x%.2f)"),
-			ExpectedPoiseDamage, TargetCore->GetPoise(), *ContactPart.ToString(), In.PartPoiseMultiplier));
+		if (PartTag.IsValid())
+		{
+			LowestPoiseMultiplier = FMath::Min(LowestPoiseMultiplier, Parts->GetPoiseMultiplier(PartTag));
+		}
+		ForEachReachablePart(Boss, Parts, PlayerLoc, SurfaceDistance2D, PredictionContactPartSlack, [&](const FGameplayTag& Part)
+		{
+			LowestPoiseMultiplier = FMath::Min(LowestPoiseMultiplier, Parts->GetPoiseMultiplier(Part));
+		});
+	}
+	knightDamageMath::FInputs LowestPerBase = In;
+	LowestPerBase.BasePoiseDamage = 1.f;
+	LowestPerBase.PartPoiseMultiplier = LowestPoiseMultiplier;
+	const float LowestPoisePerBase = knightDamageMath::Compute(LowestPerBase).PoiseDamage;
+	const float LowestPoiseDamage = LowestPoisePerBase * HitParams.PoiseDamage;
+	// GetGuaranteedPoiseDamage와 같은 식: 필요한 기본 그로기 피해가 보장 한도 안이면 그로기가 난다.
+	const bool bGroggyCertain = LowestPoisePerBase > KINDA_SMALL_NUMBER && (bGuaranteePredictedGroggy
+		? TargetCore->GetPoise() / LowestPoisePerBase + 0.01f <= HitParams.PoiseDamage * PredictedGroggyGuaranteeMaxScale
+		: LowestPoiseDamage + KINDA_SMALL_NUMBER >= TargetCore->GetPoise());
+	const bool bPoiseBreaks = bDeferredParryTarget
+		|| (!bPoiseAlreadyOut && HitParams.PoiseDamage > 0.f && ExpectedPoiseDamage + KINDA_SMALL_NUMBER >= TargetCore->GetPoise() && bGroggyCertain);
+	if (!bPoiseBreaks && !bLethalHit)
+	{
+		return Reject(FString::Printf(TEXT("not enough poise damage (expected %.1f, lowest reachable part x%.2f -> %.1f, poise %.1f, part %s x%.2f) and not lethal (expected damage %.1f < health %.1f)"),
+			ExpectedPoiseDamage, LowestPoiseMultiplier, LowestPoiseDamage, TargetCore->GetPoise(), *ContactPart.ToString(), In.PartPoiseMultiplier,
+			ExpectedHealthDamage, TargetCore->GetHealth()));
 	}
 	LastPredictionReject.Reset();
+	bPredictionForKill = !bPoiseBreaks;
 
 	PredictedBoss = Boss;
 	PredictedTargetsThisAttack.Add(Boss);
 	PredictionAttack = Attack;
+	ShownPredictionAttack = Attack;
 	bPredictionWasLocked = bLocked;
 	bPredictionActive = true;
 	bPredictionHitPending = false;
@@ -561,6 +677,9 @@ bool UknightGroggyFeedbackComponent::TryStartPredictedKnockdown(UGameplayAbility
 	// (2026-10-20) 배속과 안전 제한을 이번 슬로에 맞게 정한다. 제한 = 맞기까지 슬로로 늘어난 시간 + 여유.
 	ActivePredictionSlowSpeed = FMath::Clamp(bLeadMode ? LungeSlowSpeed : PredictionSlowSpeed, 0.02f, 1.f);
 	ActivePredictionMaxDuration = FMath::Max<double>(PredictionMaxTime, RemainingToHit / FMath::Max(ActivePredictionSlowSpeed, 0.1f) + 0.6);
+	// 판정 구간이 길면 구간이 끝날 때까지는 슬로를 둔다. 구간 끝무렵에 맞았는데 제한에 걸려 먼저 풀리면 그로기 없이 슬로만 보였다.
+	ActivePredictionMaxDuration = FMath::Max<double>(ActivePredictionMaxDuration,
+		RemainingToWindowEnd / FMath::Max(ActivePredictionSlowSpeed, 0.1f) + PredictionWindowEndGrace);
 	Player->OnDeathStarted.AddUniqueDynamic(this, &ThisClass::HandlePlayerDied);
 	Boss->OnMonsterDefeated.AddUniqueDynamic(this, &ThisClass::HandleBossDefeated);
 	ZoomCameraManager = Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager);
@@ -571,10 +690,21 @@ bool UknightGroggyFeedbackComponent::TryStartPredictedKnockdown(UGameplayAbility
 	// (2026-10-20) 슬로 동안 소리를 먹먹하게. 맞는 순간(ResolvePredictedMeleeContact) 바로 되돌린다.
 	SetPredictionAudio(true);
 	EnsureFeedbackTicker();
-	UE_LOG(LogknightCombat, Log, TEXT("Predicted knockdown %s -> %s: poise %.1f, expected %.1f (part %s x%.2f, surfaceDist %.0f, pointDist %.0f, %s, %.2fs to hit)"),
-		*GetNameSafe(Player), *GetNameSafe(Boss), TargetCore->GetPoise(), ExpectedPoiseDamage, *ContactPart.ToString(), In.PartPoiseMultiplier,
-		SurfaceDistance2D, PointDistance2D,
-		bLeadMode ? TEXT("lunge dash") : (bUsingWarpTarget ? TEXT("from warp target") : TEXT("from player")), RemainingToHit);
+	if (bPredictionForKill)
+	{
+		UE_LOG(LogknightCombat, Log, TEXT("Predicted lethal hit %s -> %s: health %.1f, expected damage %.1f (lowest reachable part x%.2f, no critical), poise %.1f, expected poise %.1f (surfaceDist %.0f, %s, %.2fs to hit)"),
+			*GetNameSafe(Player), *GetNameSafe(Boss), TargetCore->GetHealth(), ExpectedHealthDamage, LethalPartMultiplier,
+			TargetCore->GetPoise(), ExpectedPoiseDamage, SurfaceDistance2D,
+			bLeadMode ? TEXT("lunge dash") : (bUsingWarpTarget ? TEXT("from warp target") : TEXT("from player")), RemainingToHit);
+	}
+	else
+	{
+		UE_LOG(LogknightCombat, Log, TEXT("Predicted knockdown %s -> %s: poise %.1f, expected %.1f (part %s x%.2f, surfaceDist %.0f, pointDist %.0f, %s, %.2fs to hit%s)"),
+			*GetNameSafe(Player), *GetNameSafe(Boss), TargetCore->GetPoise(), ExpectedPoiseDamage, *ContactPart.ToString(), In.PartPoiseMultiplier,
+			SurfaceDistance2D, PointDistance2D,
+			bLeadMode ? TEXT("lunge dash") : (bUsingWarpTarget ? TEXT("from warp target") : TEXT("from player")), RemainingToHit,
+			bLethalHit ? TEXT(", lethal") : TEXT(""));
+	}
 	PlayRadialPull(Boss, TargetPoint);
 	OnPresentationEvent.Broadcast(false);
 	UE_LOG(LogknightCombat, Verbose, TEXT("Predicted knockdown %s -> %s: poise %.1f, expected %.1f"),
@@ -584,6 +714,10 @@ bool UknightGroggyFeedbackComponent::TryStartPredictedKnockdown(UGameplayAbility
 
 void UknightGroggyFeedbackComponent::EndPredictionForAttack(const UGameplayAbility* Attack)
 {
+	if (ShownPredictionAttack.Get() == Attack)
+	{
+		ShownPredictionAttack.Reset();
+	}
 	if (LungeAttack.Get() == Attack)
 	{
 		bLungeWatch = false;
@@ -608,11 +742,22 @@ void UknightGroggyFeedbackComponent::ResolvePredictedMeleeContact(AActor* HitTar
 {
 	if (!bPredictionActive)
 	{
+		// 슬로가 제한·히트 스톱으로 먼저 풀린 뒤 같은 공격이 그 보스에 늦게 맞았다. 슬로를 보여 줬으니 그로기 보장을 그대로 적용한다
+		// (bPredictionHitPending → GetGuaranteedPoiseDamage, CompletePredictedMeleeHit이 지운다).
+		if (bAccepted && !bPredictionHitPending && HitTarget && HitTarget == PredictedBoss.Get()
+			&& SourceAbility && SourceAbility == ShownPredictionAttack.Get())
+		{
+			ShownPredictionAttack.Reset();
+			bPredictionHitPending = true;
+			UE_LOG(LogknightCombat, Log, TEXT("Predicted hit on %s landed after the slow ended (%.2fs after start): groggy guarantee kept"),
+				*GetNameSafe(HitTarget), FPlatformTime::Seconds() - PredictionStartTime);
+		}
 		return;
 	}
 	const bool bMatchingTarget = HitTarget && HitTarget == PredictedBoss.Get() && SourceAbility == PredictionAttack.Get();
 	if (bMatchingTarget && bAccepted)
 	{
+		ShownPredictionAttack.Reset();
 		// End pre-hit local slow before the damage effect / hit-stop snapshots CustomTimeDilation,
 		// but keep the camera zoom held through FreezeTime so the impact freezes at peak close-up.
 		FinishPredictionSlow();
@@ -660,7 +805,7 @@ void UknightGroggyFeedbackComponent::CompletePredictedMeleeHit(AActor* HitTarget
 
 float UknightGroggyFeedbackComponent::GetGuaranteedPoiseDamage(AActor* Target, const FHitResult& Hit, const float BasePoiseDamage) const
 {
-	if (!bGuaranteePredictedGroggy || !bPredictionHitPending || !Target || PredictedBoss.Get() != Target || BasePoiseDamage <= 0.f)
+	if (!bGuaranteePredictedGroggy || bPredictionForKill || !bPredictionHitPending || !Target || PredictedBoss.Get() != Target || BasePoiseDamage <= 0.f)
 	{
 		return BasePoiseDamage;
 	}
@@ -819,6 +964,7 @@ void UknightGroggyFeedbackComponent::CancelKnockdownPresentation()
 	LungeAttack.Reset();
 	WatchedAttack.Reset();
 	WatchedMontage.Reset();
+	ShownPredictionAttack.Reset();
 	PredictedTargetsThisAttack.Reset();
 	FinishPredictionVisual();
 	if (UWorld* const World = GetWorld())
@@ -1252,7 +1398,7 @@ void UknightGroggyFeedbackComponent::TickPrediction()
 		|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Invulnerable)
 		|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Guarding)
 		|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_Parrying)
-		|| TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown))
+		|| (TargetASC->HasMatchingGameplayTag(knightGameplayTags::State_HitReact_Knockdown) && !bPredictionForKill))
 	{
 		CancelPrediction(TEXT("state tag blocked"));
 		return;

@@ -60,7 +60,7 @@ public:
 	bool ShouldRetryPressWhileHeld() const { return bRetryPressWhileHeld; }
 
 	/** 누른 순간 NoRetryPressTags 중 하나를 가지고 있어서 다시 시도하지 않아야 하는지. 입력 처리가 읽는다. */
-	bool IsPressRetryBlocked(const UAbilitySystemComponent& ASC) const;
+	virtual bool IsPressRetryBlocked(const UAbilitySystemComponent& ASC) const;
 
 	UFUNCTION(BlueprintCallable, Category="Knight|Ability")
 	UknightAbilitySystemComponent* GetKnightAbilitySystemComponentFromActorInfo() const;

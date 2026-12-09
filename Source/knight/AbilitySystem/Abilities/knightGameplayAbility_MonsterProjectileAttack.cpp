@@ -225,6 +225,16 @@ void UknightGameplayAbility_MonsterProjectileAttack::ReleaseAimHold()
 	}
 }
 
+FknightMeleeHitParams UknightGameplayAbility_MonsterProjectileAttack::ResolveShotHitParams(bool bEnraged) const
+{
+	FknightMeleeHitParams Resolved = HitParams;
+	if (bEnraged && EnragedMaxFlinchDuration > 0.f)
+	{
+		Resolved.MaxFlinchDuration = EnragedMaxFlinchDuration;
+	}
+	return Resolved;
+}
+
 void UknightGameplayAbility_MonsterProjectileAttack::Fire()
 {
 	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
@@ -254,6 +264,7 @@ void UknightGameplayAbility_MonsterProjectileAttack::Fire()
 	Params.Owner = Monster;
 	Params.Instigator = Monster;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const FknightMeleeHitParams ShotHitParams = ResolveShotHitParams(bStartedEnraged);
 	for (int32 Index = 0; Index < ProjectilesPerShot; ++Index)
 	{
 		// 가운데가 타깃을 겨누고 나머지는 수평으로 EnragedSpreadAngle 안에 고르게 벌린다.
@@ -269,7 +280,7 @@ void UknightGameplayAbility_MonsterProjectileAttack::Fire()
 			const bool bOuterProjectile = bStartedEnraged && ProjectilesPerShot > 2 && (Index == 0 || Index == ProjectilesPerShot - 1);
 			const float Radius = bOuterProjectile && EnragedOuterProjectileRadius > 0.f
 				? FMath::Min(EnragedOuterProjectileRadius, ProjectileRadius) : ProjectileRadius;
-			Projectile->Launch(Monster, HitParams, Direction, ProjectileSpeed, Radius, MaxDistance, ShotEffect, ReflectionPoise, MuzzleSocket);
+			Projectile->Launch(Monster, ShotHitParams, Direction, ProjectileSpeed, Radius, MaxDistance, ShotEffect, ReflectionPoise, MuzzleSocket);
 		}
 	}
 	if (FireSound && Mesh)

@@ -82,6 +82,18 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|HUD")
 	FText SystemSpeaker = NSLOCTEXT("knightHUDMessageLog", "SystemSpeaker", "[SYSTEM]");
+
+	/** 방어력 감소(방깎) 최초 진입(0 -> 1+중첩) 시 [SYSTEM] 로그 문구 (#915). 음성 없음. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|HUD")
+	FText DefenseDownAppliedLine = NSLOCTEXT("knightHUDMessageLog", "DefenseDownApplied", "외부 장갑 부식, 방어 효율이 떨어집니다.");
+
+	/** 방어력 감소(방깎) 최대(3중첩) 도달 시 [SYSTEM] 로그 문구 (#915). 음성 없음. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|HUD")
+	FText DefenseDownCriticalLine = NSLOCTEXT("knightHUDMessageLog", "DefenseDownCritical", "장갑 부식 심화, 방어 효율이 크게 떨어집니다.");
+
+	/** 방깎 [SYSTEM] 알림 단계별 재출력 쿨타임(초). 연속 피격 도배 방지 (#915). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Knight|HUD", meta=(ClampMin=0, Units="s"))
+	float DefenseDownNoticeCooldown = 10.f;
 };
 
 /**
@@ -96,6 +108,8 @@ UCLASS(Abstract, Blueprintable, meta=(DisableNativeTick))
 class KNIGHTUI_API UknightHUDMessageLog : public UUserWidget
 {
 	GENERATED_BODY()
+
+	friend struct FKnightDefenseDownHUDTestAccess;
 
 public:
 	/** Adds a line. bSystem picks the system speaker and color instead of the pilot's. */
@@ -153,11 +167,15 @@ private:
 		float Age = 0.f;
 		/** Seconds left of the fade once the line is pushed out or expires; below 0 while it stays. */
 		float FadeLeft = -1.f;
+		bool bDefenseDownNotice = false;
 	};
 
 	void RefreshGuideSize();
 	void SizeLine(FLine& Line);
-	void AddLineInternal(const FText& Text, bool bSystem);
+	void AddLineInternal(const FText& Text, bool bSystem, bool bDefenseDownNotice = false);
+	void BindPlayerStatusViewModel(UknightVM_PlayerStatus* VM);
+	void UpsertDefenseDownLine(const FText& Text);
+	void HandleDefenseDownChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId);
 	void HandleVoiceStarted(USoundBase* Voice);
 	void HandleWeaponSkillGuide(UKnightTutorialLessonPopup* Popup, bool bAnnounce);
 	TWeakObjectPtr<UKnightTutorialLessonPopup> WeaponSkillPopup;
@@ -185,4 +203,8 @@ private:
 	TWeakObjectPtr<class UknightVM_BossStatus> BossViewModel;
 	FDelegateHandle CrystalHintHandle;
 	TWeakObjectPtr<UknightVM_PlayerStatus> ViewModel;
+	TWeakObjectPtr<class APawn> LastDefenseDownPawn;
+	int32 LastDefenseDownStacks = 0;
+	double LastDefenseDownAppliedTime = -1000.0;
+	double LastDefenseDownCriticalTime = -1000.0;
 };

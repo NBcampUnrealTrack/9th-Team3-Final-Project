@@ -10,6 +10,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Foundation/knightPilotVoice.h"
 #include "Foundation/knightUISettings.h"
+#include "GameFramework/Pawn.h"
 #include "Tutorial/KnightTutorialGameMode.h"
 #include "Tutorial/KnightTutorialLessonPopup.h"
 #include "Foundation/knightUISubsystem.h"
@@ -46,8 +47,7 @@ void UknightHUDMessageLog::NativeConstruct()
 	const UknightUISubsystem* const UI = LocalPlayer ? LocalPlayer->GetSubsystem<UknightUISubsystem>() : nullptr;
 	if (UknightVM_PlayerStatus* const VM = UI ? UI->GetPlayerStatusViewModel() : nullptr)
 	{
-		ViewModel = VM;
-		PartHandle = VM->OnPlayerPartBroken.AddUObject(this, &ThisClass::HandlePartBroken);
+		BindPlayerStatusViewModel(VM);
 	}
 	if (UknightVM_BossStatus* const Boss = UI ? UI->GetBossStatusViewModel() : nullptr)
 	{
@@ -77,6 +77,7 @@ void UknightHUDMessageLog::NativeDestruct()
 	}
 	if (UknightVM_PlayerStatus* const VM = ViewModel.Get())
 	{
+		VM->RemoveAllFieldValueChangedDelegates(this);
 		VM->OnPlayerPartBroken.Remove(PartHandle);
 	}
 	if (UknightVM_BossStatus* const Boss = BossViewModel.Get())
@@ -93,6 +94,10 @@ void UknightHUDMessageLog::NativeDestruct()
 	VoiceHandle.Reset();
 	PartHandle.Reset();
 	ViewModel.Reset();
+	LastDefenseDownPawn.Reset();
+	LastDefenseDownStacks = 0;
+	LastDefenseDownAppliedTime = -1000.0;
+	LastDefenseDownCriticalTime = -1000.0;
 	if (Ticker.IsValid())
 	{
 		FTSTicker::RemoveTicker(Ticker);
@@ -282,7 +287,90 @@ void UknightHUDMessageLog::RefreshGuideSize()
 	for (FLine& Line : Lines) SizeLine(Line);
 }
 
-void UknightHUDMessageLog::AddLineInternal(const FText& Text, bool bSystem)
+void UknightHUDMessageLog::BindPlayerStatusViewModel(UknightVM_PlayerStatus* VM)
+{
+	if (!VM)
+	{
+		return;
+	}
+	ViewModel = VM;
+	PartHandle = VM->OnPlayerPartBroken.AddUObject(this, &ThisClass::HandlePartBroken);
+	VM->AddFieldValueChangedDelegate(UknightVM_PlayerStatus::FFieldNotificationClassDescriptor::DefenseDownStacks,
+		INotifyFieldValueChanged::FFieldValueChangedDelegate::CreateUObject(this, &ThisClass::HandleDefenseDownChanged));
+	LastDefenseDownPawn = GetOwningPlayerPawn();
+	LastDefenseDownStacks = FMath::Clamp(VM->GetDefenseDownStacks(), 0, 3);
+}
+
+void UknightHUDMessageLog::HandleDefenseDownChanged(UObject* InViewModel, UE::FieldNotification::FFieldId FieldId)
+{
+	const UknightVM_PlayerStatus* const VM = ViewModel.Get();
+	if (bFinishOnly || !Messages || !VM)
+	{
+		return;
+	}
+
+	APawn* const CurrentPawn = GetOwningPlayerPawn();
+	const int32 NewStacks = FMath::Clamp(VM->GetDefenseDownStacks(), 0, 3);
+	if (CurrentPawn != LastDefenseDownPawn.Get())
+	{
+		LastDefenseDownPawn = CurrentPawn;
+		LastDefenseDownStacks = NewStacks;
+		LastDefenseDownAppliedTime = -1000.0;
+		LastDefenseDownCriticalTime = -1000.0;
+		return;
+	}
+
+	const int32 PrevStacks = LastDefenseDownStacks;
+	LastDefenseDownStacks = NewStacks;
+
+	const double Now = FPlatformTime::Seconds();
+	const double Cooldown = FMath::Max(0.0, static_cast<double>(Messages->DefenseDownNoticeCooldown));
+
+	if (PrevStacks < 3 && NewStacks == 3)
+	{
+		if (Now - LastDefenseDownCriticalTime >= Cooldown && !Messages->DefenseDownCriticalLine.IsEmpty())
+		{
+			LastDefenseDownCriticalTime = Now;
+			UpsertDefenseDownLine(Messages->DefenseDownCriticalLine);
+		}
+	}
+	else if (PrevStacks == 0 && NewStacks >= 1)
+	{
+		if (Now - LastDefenseDownAppliedTime >= Cooldown && !Messages->DefenseDownAppliedLine.IsEmpty())
+		{
+			LastDefenseDownAppliedTime = Now;
+			UpsertDefenseDownLine(Messages->DefenseDownAppliedLine);
+		}
+	}
+}
+
+void UknightHUDMessageLog::UpsertDefenseDownLine(const FText& Text)
+{
+	if (bFinishOnly || !Box_Lines || Text.IsEmpty())
+	{
+		return;
+	}
+	// 화면에 이미 떠 있는 방깎 [SYSTEM] 줄이 있으면 아래에 쌓아 겹치지 않고 제자리에서 최신 문구로 교체한다.
+	for (int32 Index = Lines.Num() - 1; Index >= 0; --Index)
+	{
+		FLine& Existing = Lines[Index];
+		if (Existing.bDefenseDownNotice && Existing.FadeLeft < 0.f)
+		{
+			if (UCommonTextBlock* const Label = Existing.Text.Get())
+			{
+				const FText Speaker = Messages ? Messages->SystemSpeaker : FText::GetEmpty();
+				Label->SetText(Speaker.IsEmpty() ? Text : FText::Format(NSLOCTEXT("knightHUD", "MessageLine", "{0} {1}"), Speaker, Text));
+				Label->SetColorAndOpacity(SystemColor);
+				SizeLine(Existing);
+				Existing.Age = 0.f;
+				return;
+			}
+		}
+	}
+	AddLineInternal(Text, true, true);
+}
+
+void UknightHUDMessageLog::AddLineInternal(const FText& Text, bool bSystem, bool bDefenseDownNotice)
 {
 	if (!Box_Lines || Text.IsEmpty())
 	{
@@ -308,6 +396,7 @@ void UknightHUDMessageLog::AddLineInternal(const FText& Text, bool bSystem)
 	FLine& Line = Lines.AddDefaulted_GetRef();
 	Line.Text = Label;
 	Line.BaseFont = Label->GetFont();
+	Line.bDefenseDownNotice = bDefenseDownNotice;
 	Label->SetJustification(ETextJustify::Center);
 	Label->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
 	SizeLine(Line);
