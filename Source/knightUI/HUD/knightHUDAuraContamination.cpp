@@ -1,6 +1,8 @@
 #include "HUD/knightHUDAuraContamination.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "HUD/knightHUDFrameStatus.h"
 #include "knightCharacter.h"
 
 void UknightHUDAuraContamination::NativeConstruct()
@@ -68,6 +70,57 @@ knightHUDDraw::FScreenLook UknightHUDAuraContamination::GetScreenLook() const
 	return Look;
 }
 
+UknightHUDFrameStatus* UknightHUDAuraContamination::FindFrameStatus() const
+{
+	if (FrameStatus.IsValid())
+	{
+		return FrameStatus.Get();
+	}
+	// 같은 HUD 레이아웃 안에서 찾는다. 다른 HUD 위젯 안에 들어 있어도 찾도록 한 단계씩 내려간다.
+	TArray<const UUserWidget*> Pending;
+	if (const UUserWidget* const Layout = GetTypedOuter<UUserWidget>())
+	{
+		Pending.Add(Layout);
+	}
+	for (int32 Index = 0; Index < Pending.Num() && !FrameStatus.IsValid(); ++Index)
+	{
+		if (!Pending[Index]->WidgetTree)
+		{
+			continue;
+		}
+		Pending[Index]->WidgetTree->ForEachWidget([this, &Pending](UWidget* Widget)
+		{
+			if (UknightHUDFrameStatus* const Found = Cast<UknightHUDFrameStatus>(Widget))
+			{
+				FrameStatus = Found;
+			}
+			else if (const UUserWidget* const Child = Cast<UUserWidget>(Widget); Child && Child != this)
+			{
+				Pending.Add(Child);
+			}
+		});
+	}
+	return FrameStatus.Get();
+}
+
+FVector2f UknightHUDAuraContamination::GetRingCenter(const FGeometry& AllottedGeometry) const
+{
+	if (const UknightHUDFrameStatus* const Frame = FindFrameStatus(); Frame && Frame->IsVisible())
+	{
+		// 패널 괄호는 패널 영역보다 4px 바깥에 그려진다(UknightHUDFrameStatus::NativePaint의 BoxOrigin).
+		// 캐시된 지오메트리는 데스크톱 좌표, 그리는 중의 AllottedGeometry는 창 좌표라 섞으면 창 위치만큼 어긋난다. 둘 다 캐시된 것으로 바꾼다.
+		const FGeometry& FrameGeometry = Frame->GetCachedGeometry();
+		const FGeometry& MyGeometry = GetCachedGeometry();
+		const FVector2D FrameSize = FrameGeometry.GetLocalSize();
+		if (FrameSize.X > 1.0 && FrameSize.Y > 1.0 && MyGeometry.GetLocalSize().X > 1.0)
+		{
+			const FVector2D Corner = MyGeometry.AbsoluteToLocal(FrameGeometry.LocalToAbsolute(FVector2D(FrameSize.X + 4.0, -4.0)));
+			return FVector2f(Corner + FrameCornerOffset);
+		}
+	}
+	return FVector2f(FVector2D(AllottedGeometry.GetLocalSize()) * 0.5 + PanelOffset);
+}
+
 int32 UknightHUDAuraContamination::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
 	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
@@ -88,7 +141,7 @@ int32 UknightHUDAuraContamination::NativePaint(const FPaintArgs& Args, const FGe
 	const FLinearColor StateColor = bDamaging ? DamagingColor : (bInside ? FillingColor : DrainingColor);
 	const FLinearColor Lit = WithOpacity(StateColor, Opacity * (bBlinkDim ? 0.45f : 1.f));
 
-	const FVector2f RingCenter = FVector2f(FVector2D(AllottedGeometry.GetLocalSize()) * 0.5 + PanelOffset);
+	const FVector2f RingCenter = GetRingCenter(AllottedGeometry);
 	const auto MakeArc = [&RingCenter](float Radius, float Start, float End, int32 Steps)
 	{
 		TArray<FVector2f> Points;

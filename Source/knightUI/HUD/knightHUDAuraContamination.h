@@ -7,11 +7,12 @@
 #include "knightHUDAuraContamination.generated.h"
 
 /**
- * 몬스터 오라(흑관 분노 가루) 오염 게이지. 조준점 오른쪽 아래에 판 없이 세그먼트 링과 위아래 원호 괄호를 띄우고, 링이 오라 안에 머문 시간만큼 찬다.
+ * 몬스터 오라(흑관 분노 가루) 오염 게이지. 왼쪽 아래 기체 상태 패널(UknightHUDFrameStatus) 오른쪽 위에 판 없이 세그먼트 링과 위아래 원호 괄호를 띄우고, 링이 오라 안에 머문 시간만큼 찬다.
  * 가득 차면 피해가 들어가는 동안 붉게 깜빡이고, 오라 밖에서는 식은 색으로 바뀌어 같은 속도로 빠진다. 게이지가 0이고 밖이면 숨는다.
  * 값은 AknightCharacter::GetAuraContamination 등(오라를 가진 몬스터가 판정 주기마다 넣음)을 읽는다.
  *
- * WBP_HUDLayout에서 화면 전체로 늘려 두면 화면 가운데 + PanelOffset 위치에 NativePaint로 직접 그린다(자식 위젯 없음).
+ * WBP_HUDLayout에서 화면 전체로 늘려 두면 기체 상태 패널 오른쪽 위 모서리 + FrameCornerOffset 위치에 NativePaint로 직접 그린다(자식 위젯 없음).
+ * 패널을 찾지 못하면 예전처럼 화면 가운데 + PanelOffset에 그린다.
  * 공격 경고·몬스터 판독과 같은 조종석 화면 질감(knightHUDDraw)을 쓴다.
  */
 UCLASS(Abstract, Blueprintable, meta=(DisableNativeTick))
@@ -25,7 +26,11 @@ protected:
 	virtual int32 NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements,
 		int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
 
-	/** 계기판 가운데가 화면 가운데(조준점)에서 떨어진 거리. 오른쪽 아래(기체 어깨 높이): 위쪽은 보스 머리와 공격 예고를 가린다. */
+	/** 링 가운데가 기체 상태 패널 오른쪽 위 모서리(방어력 감소 홀로그램 괄호 모서리)에서 떨어진 거리. 패널 오른쪽 바깥, 위 괄호 높이에 맞춘다. */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Layout")
+	FVector2D FrameCornerOffset = FVector2D(40.f, 30.f);
+
+	/** 기체 상태 패널을 찾지 못했을 때만: 링 가운데가 화면 가운데(조준점)에서 떨어진 거리. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Layout")
 	FVector2D PanelOffset = FVector2D(92.f, 64.f);
 
@@ -94,6 +99,11 @@ protected:
 private:
 	bool Tick(float DeltaTime);
 	knightHUDDraw::FScreenLook GetScreenLook() const;
+	/** 링 가운데(이 위젯 로컬 좌표). */
+	FVector2f GetRingCenter(const FGeometry& AllottedGeometry) const;
+	class UknightHUDFrameStatus* FindFrameStatus() const;
+
+	mutable TWeakObjectPtr<class UknightHUDFrameStatus> FrameStatus;
 
 	FTSTicker::FDelegateHandle Ticker;
 	float Ratio = 0.f;
