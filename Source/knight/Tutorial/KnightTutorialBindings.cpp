@@ -131,7 +131,7 @@ void UknightTutorialBindings::Refresh()
 	const auto* Device = Player ? Player->GetSubsystem<UknightInputPromptDevice>() : nullptr;
 	if (!Input || !Config) return;
 
-	const bool bGamepad = Device && Device->IsGamepad();
+	const bool bPreferGamepad = Device && Device->ShouldShowGamepad();
 	const FName PadName = Device ? Device->GetGamepadName() : NAME_None;
 	const bool bMovementRow = Controls.ContainsByPredicate([](const FKnightTutorialControl& Control)
 	{
@@ -146,6 +146,11 @@ void UknightTutorialBindings::Refresh()
 		const auto* Action = Config->FindNativeInputActionForTag(Control.Action, false);
 		if (!Action) Action = Config->FindAbilityInputActionForTag(Control.Action, false);
 		TArray<FKey> Keys = Action ? Input->QueryKeysMappedToAction(Action) : TArray<FKey>();
+		const bool bHasPreferredKey = Keys.ContainsByPredicate([bPreferGamepad](const FKey& Key)
+		{
+			return Key.IsValid() && Key.IsGamepadKey() == bPreferGamepad;
+		});
+		const bool bGamepad = bHasPreferredKey ? bPreferGamepad : !bPreferGamepad;
 		Keys.RemoveAll([bGamepad](FKey Key){ return !Key.IsValid() || Key.IsGamepadKey() != bGamepad; });
 		if (!bGamepad && Control.Action == knightGameplayTags::InputTag_Move)
 			Keys = MovementKeys(Keys, Action, Input->GetUserSettings());

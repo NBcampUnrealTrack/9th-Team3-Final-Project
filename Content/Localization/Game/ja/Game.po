@@ -8937,3 +8937,80 @@ msgstr "日本語"
 msgctxt "KnightSettingsScreen,DubbingChinese"
 msgid "중국어"
 msgstr "中国語"
+
+#. Key:	SwitchLeftStick
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(142)
+#: Source/knight/Input/knightInputGlyph.cpp(142)
+msgctxt "knightUI,SwitchLeftStick"
+msgid "L 스틱"
+msgstr "Lスティック"
+
+#. Key:	SwitchRightStick
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(143)
+#: Source/knight/Input/knightInputGlyph.cpp(143)
+msgctxt "knightUI,SwitchRightStick"
+msgid "R 스틱"
+msgstr "Rスティック"
+
+#. Key:	ButtonIconsKeyboard
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(100)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(100)
+msgctxt "KnightSettingsScreen,ButtonIconsKeyboard"
+msgid "키보드"
+msgstr "キーボード"
+
+#. Key:	SectionGAMEPAD
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(495)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(495)
+msgctxt "KnightSettingsScreen,SectionGAMEPAD"
+msgid "게임패드"
+msgstr "コントローラー"
+
+#. Key:	VibrationEnabled
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(496)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(496)
+msgctxt "KnightSettingsScreen,VibrationEnabled"
+msgid "패드 진동"
+msgstr "コントローラーの振動"
+
+#. Key:	VibrationEnabledDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(497)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(497)
+msgctxt "KnightSettingsScreen,VibrationEnabledDesc"
+msgid "게임패드 진동을 켜거나 끕니다. 진동을 꺼도 설정한 강도는 유지됩니다."
+msgstr "コントローラーの振動をオン・オフします。オフにしても振動の強さの設定は保持されます。"
+
+#. Key:	VibrationScale
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(498)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(498)
+msgctxt "KnightSettingsScreen,VibrationScale"
+msgid "진동 강도"
+msgstr "振動の強さ"
+
+#. Key:	VibrationScaleDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(499)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(499)
+msgctxt "KnightSettingsScreen,VibrationScaleDesc"
+msgid "모든 게임패드 진동의 세기를 조절합니다. 100%가 기본 강도입니다."
+msgstr "コントローラーのすべての振動の強さを調整します。初期値は100%です。"
+
+#. Key:	ButtonIcons
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(502)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(502)
+msgctxt "KnightSettingsScreen,ButtonIcons"
+msgid "버튼 표시 유형"
+msgstr "ボタンの表示形式"
+
+#. Key:	ButtonIconsDesc
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(503)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(503)
+msgctxt "KnightSettingsScreen,ButtonIconsDesc"
+msgid "화면에 표시되는 버튼 안내 유형을 선택합니다. 자동으로 설정하면 마지막으로 사용한 입력 장치에 따라 전환됩니다."
+msgstr "画面に表示するボタンガイドの形式を選びます。自動の場合は最後に使った入力機器に合わせて切り替わります。"
+
+#. Key:	ButtonIconsAuto
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(98)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(98)
+msgctxt "KnightSettingsScreen,ButtonIconsAuto"
+msgid "자동"
+msgstr "自動"

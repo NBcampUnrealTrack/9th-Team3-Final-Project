@@ -4,7 +4,7 @@
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/GameViewportClient.h"
-#include "GameFramework/InputDeviceSubsystem.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
@@ -27,7 +27,7 @@ public:
 		if (!Event.IsRepeat() && !bStickDirection && IsLocalInput(Slate, Event))
 		{
 			MouseTravel = FVector2D::ZeroVector;
-			Device.RecordInput(Key.IsGamepadKey());
+			Device.RecordInput(Key.IsGamepadKey(), Event.GetInputDeviceId());
 		}
 		return false;
 	}
@@ -45,7 +45,7 @@ public:
 		{
 			ActiveAxes.Add(Key);
 			MouseTravel = FVector2D::ZeroVector;
-			Device.RecordInput(true);
+			Device.RecordInput(true, Event.GetInputDeviceId());
 		}
 		return false;
 	}
@@ -103,7 +103,7 @@ private:
 	{
 		if (!IsMouseInput(Slate, Event)) return;
 		MouseTravel = FVector2D::ZeroVector;
-		Device.RecordInput(false);
+		Device.RecordInput(false, Event.GetInputDeviceId());
 	}
 
 	UknightInputPromptDevice& Device;
@@ -132,21 +132,45 @@ void UknightInputPromptDevice::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UknightInputPromptDevice::RecordInput(bool bInGamepad)
+void UknightInputPromptDevice::SetButtonIconMode(EKnightButtonIconMode Mode)
+{
+	if (ButtonIconMode == Mode) return;
+	ButtonIconMode = Mode;
+	OnChanged.Broadcast();
+}
+
+bool UknightInputPromptDevice::ShouldShowGamepad() const
+{
+	if (ButtonIconMode == EKnightButtonIconMode::Auto) return bGamepad;
+	return ButtonIconMode != EKnightButtonIconMode::Keyboard;
+}
+
+FName UknightInputPromptDevice::GetGamepadName() const
+{
+	switch (ButtonIconMode)
+	{
+	case EKnightButtonIconMode::Xbox: return TEXT("Xbox");
+	case EKnightButtonIconMode::PlayStation: return TEXT("PS5");
+	case EKnightButtonIconMode::SwitchPro: return TEXT("SwitchPro");
+	default: return GamepadName;
+	}
+}
+
+void UknightInputPromptDevice::RecordInput(bool bInGamepad, FInputDeviceId DeviceId)
 {
 	FName NewGamepadName = GamepadName;
 	if (bInGamepad)
 	{
 		const auto* Common = UCommonInputSubsystem::Get(GetLocalPlayer());
 		NewGamepadName = Common ? Common->GetCurrentGamepadName() : NAME_None;
-		if (const auto* Devices = UInputDeviceSubsystem::Get())
+		// Slate can dispatch this event before the player's "last used device" cache updates.
+		if (const auto Descriptor = FInputDeviceRegistry::FindDescriptor(DeviceId))
 		{
-			const auto Hardware = Devices->GetMostRecentlyUsedHardwareDevice(GetLocalPlayer()->GetPlatformUserId());
-			const FString Identifier = Hardware.HardwareDeviceIdentifier.ToString();
-			if (Identifier.Contains(TEXT("DualSense")) || Identifier.Contains(TEXT("DualShock")))
-			{
-				NewGamepadName = Identifier.Contains(TEXT("DualSense")) ? FName(TEXT("PS5")) : FName(TEXT("PS4"));
-			}
+			const FName Identifier = Descriptor->HardwareDeviceIdentifier;
+			if (Identifier == TEXT("SwitchPro")) NewGamepadName = TEXT("SwitchPro");
+			else if (Identifier == TEXT("XInputController")) NewGamepadName = TEXT("Xbox");
+			else if (Identifier.ToString().Contains(TEXT("DualSense"))) NewGamepadName = TEXT("PS5");
+			else if (Identifier.ToString().Contains(TEXT("DualShock"))) NewGamepadName = TEXT("PS4");
 		}
 	}
 	if (bGamepad == bInGamepad && GamepadName == NewGamepadName) return;

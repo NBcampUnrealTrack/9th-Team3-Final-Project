@@ -36,6 +36,13 @@ namespace
 		{TEXT("ko"), TEXT("한국어")}, {TEXT("en"), TEXT("English")}, {TEXT("ja"), TEXT("日本語")},
 		{TEXT("zh-Hans"), TEXT("简体中文")}, {TEXT("zh-Hant"), TEXT("繁體中文")}};
 
+	const TPair<EKnightButtonIconMode, const TCHAR*> ButtonIconOptions[] = {
+		{EKnightButtonIconMode::Auto, TEXT("Auto")},
+		{EKnightButtonIconMode::Xbox, TEXT("Xbox")},
+		{EKnightButtonIconMode::PlayStation, TEXT("PlayStation")},
+		{EKnightButtonIconMode::SwitchPro, TEXT("SwitchPro")},
+		{EKnightButtonIconMode::Keyboard, TEXT("Keyboard")}};
+
 	FString OnOff(bool bValue) { return bValue ? UKnightSettingsWidget::OnText : UKnightSettingsWidget::OffText; }
 	FString Number(float Value) { return FString::SanitizeFloat(FMath::RoundToFloat(Value)); }
 
@@ -86,6 +93,12 @@ namespace
 	/** 선택지 키 → 화면에 보이는 이름. 모르는 키(해상도·FPS 숫자, 언어 이름)는 그대로 보여 준다. */
 	FText OptionLabel(FName Setting, const FString& Key)
 	{
+		if (Setting == TEXT("ButtonIcons"))
+		{
+			if (Key == TEXT("Auto")) return LOCTEXT("ButtonIconsAuto", "자동");
+			if (Key == TEXT("Keyboard")) return LOCTEXT("ButtonIconsKeyboard", "키보드");
+			return FText::GetEmpty(); // The row draws the four face buttons for a pinned pad.
+		}
 		if (Setting == TEXT("Dubbing"))
 		{
 			if (Key == TEXT("ko")) return LOCTEXT("DubbingKorean", "한국어");
@@ -309,6 +322,9 @@ void UKnightSettingsWidget::CopyPersonal(UknightSharedSettings* To, const Uknigh
 	To->GamepadSensitivity = From->GamepadSensitivity;
 	To->bInvertLookY = From->bInvertLookY;
 	To->CameraShakeScale = From->CameraShakeScale;
+	To->bVibrationEnabled = From->bVibrationEnabled;
+	To->VibrationScale = From->VibrationScale;
+	To->ButtonIcons = From->ButtonIcons;
 	To->bSubtitlesEnabled = From->bSubtitlesEnabled;
 	To->bDamageReadoutEnabled = From->bDamageReadoutEnabled;
 	To->CombatGuideTextSize = From->CombatGuideTextSize;
@@ -355,6 +371,14 @@ FString UKnightSettingsWidget::GetValue(FName Id, bool bSaved) const
 	if (Id == TEXT("GamepadSensitivity")) return Number(P->GamepadSensitivity * 100.f);
 	if (Id == TEXT("InvertLookY")) return OnOff(P->bInvertLookY);
 	if (Id == TEXT("CameraShake")) return Number(P->CameraShakeScale * 100.f);
+	if (Id == TEXT("VibrationEnabled")) return OnOff(P->bVibrationEnabled);
+	if (Id == TEXT("VibrationScale")) return Number(P->VibrationScale * 100.f);
+	if (Id == TEXT("ButtonIcons"))
+	{
+		for (const auto& Option : ButtonIconOptions)
+			if (Option.Key == P->ButtonIcons) return Option.Value;
+		return TEXT("Auto");
+	}
 	if (Id == TEXT("Master")) return Number(P->MasterVolume * 100.f);
 	if (Id == TEXT("Music")) return Number(P->MusicVolume * 100.f);
 	if (Id == TEXT("SFX")) return Number(P->SFXVolume * 100.f);
@@ -468,6 +492,16 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		Camera.Items.Add(Toggle(TEXT("InvertLookY"), LOCTEXT("InvertLookY", "상하 반전"), LOCTEXT("InvertLookYDesc", "시점을 위아래로 움직이는 방향을 뒤집습니다. 마우스와 패드에 모두 적용됩니다.")));
 		Camera.Items.Add(Slider(TEXT("CameraShake"), LOCTEXT("CameraShake", "화면 흔들림"), LOCTEXT("CameraShakeDesc", "타격·피격·보스 공격의 화면 흔들림 세기입니다. 0이면 흔들리지 않습니다."), 0.f, 100.f));
 
+		FKnightSettingSection& Gamepad = AddSection(LOCTEXT("SectionGAMEPAD", "게임패드"));
+		Gamepad.Items.Add(Toggle(TEXT("VibrationEnabled"), LOCTEXT("VibrationEnabled", "패드 진동"),
+			LOCTEXT("VibrationEnabledDesc", "게임패드 진동을 켜거나 끕니다. 진동을 꺼도 설정한 강도는 유지됩니다.")));
+		Gamepad.Items.Add_GetRef(Slider(TEXT("VibrationScale"), LOCTEXT("VibrationScale", "진동 강도"),
+			LOCTEXT("VibrationScaleDesc", "모든 게임패드 진동의 세기를 조절합니다. 100%가 기본 강도입니다."), 0.f, 100.f)).bEnabled = DraftPersonal->bVibrationEnabled;
+		TArray<FString> IconKeys;
+		for (const auto& Option : ButtonIconOptions) IconKeys.Add(Option.Value);
+		Gamepad.Items.Add(Rotator(TEXT("ButtonIcons"), LOCTEXT("ButtonIcons", "버튼 표시 유형"),
+			LOCTEXT("ButtonIconsDesc", "화면에 표시되는 버튼 안내 유형을 선택합니다. 자동으로 설정하면 마지막으로 사용한 입력 장치에 따라 전환됩니다."), IconKeys));
+
 		FKnightSettingSection& Keys = AddSection(LOCTEXT("SectionKEYBINDINGS", "키 설정"));
 		Keys.bShowBindingColumns = true;
 		TArray<FName> Names;
@@ -561,6 +595,7 @@ int32 UKnightSettingsWidget::GetDirtyCount() const
 		TEXT("MuteUnfocused"), TEXT("WindowMode"), TEXT("Display"), TEXT("Resolution"), TEXT("FPS"), TEXT("VSync"), TEXT("DLSS"), TEXT("AA"), TEXT("Shadows"), TEXT("Textures"),
 		TEXT("Effects"), TEXT("PostProcess"), TEXT("ViewDistance"), TEXT("RenderScale"), TEXT("MotionBlur"), TEXT("MouseSensitivity"),
 		TEXT("MouseAcceleration"), TEXT("GamepadSensitivity"), TEXT("InvertLookY"), TEXT("CameraShake"), TEXT("Master"), TEXT("Music"), TEXT("SFX"), TEXT("Voice"), TEXT("Subtitles"), TEXT("CombatGuideTextSize"),
+		TEXT("VibrationEnabled"), TEXT("VibrationScale"), TEXT("ButtonIcons"),
 		TEXT("FOV"), TEXT("DamageReadout"), TEXT("Gamma"), TEXT("Brightness"), TEXT("Language"), TEXT("Dubbing") };
 	int32 Count = 0;
 	for (const FName Id : Ids)
@@ -581,6 +616,7 @@ bool UKnightSettingsWidget::IsPersonalDirty() const
 	const UknightSharedSettings& B = *DraftPersonal;
 	return A.MouseSensitivity != B.MouseSensitivity || A.bMouseAcceleration != B.bMouseAcceleration
 		|| A.GamepadSensitivity != B.GamepadSensitivity || A.bInvertLookY != B.bInvertLookY || A.CameraShakeScale != B.CameraShakeScale
+		|| A.bVibrationEnabled != B.bVibrationEnabled || A.VibrationScale != B.VibrationScale || A.ButtonIcons != B.ButtonIcons
 		|| A.FieldOfViewOffset != B.FieldOfViewOffset || A.Brightness != B.Brightness || A.Gamma != B.Gamma
 		|| A.CombatGuideTextSize != B.CombatGuideTextSize || A.bSubtitlesEnabled != B.bSubtitlesEnabled || A.MasterVolume != B.MasterVolume
 		|| A.MusicVolume != B.MusicVolume || A.SFXVolume != B.SFXVolume || A.VoiceVolume != B.VoiceVolume || A.bMuteWhenUnfocused != B.bMuteWhenUnfocused
@@ -607,7 +643,8 @@ bool UKnightSettingsWidget::IsCurrentTabDirty() const
 	case 1:
 		return IsKeyDirty() || Draft.MouseSensitivity != Saved.MouseSensitivity || Draft.bMouseAcceleration != Saved.bMouseAcceleration
 			|| Draft.GamepadSensitivity != Saved.GamepadSensitivity || Draft.bInvertLookY != Saved.bInvertLookY
-			|| Draft.CameraShakeScale != Saved.CameraShakeScale;
+			|| Draft.CameraShakeScale != Saved.CameraShakeScale || Draft.bVibrationEnabled != Saved.bVibrationEnabled
+			|| Draft.VibrationScale != Saved.VibrationScale || Draft.ButtonIcons != Saved.ButtonIcons;
 	case 2:
 		return Draft.MasterVolume != Saved.MasterVolume || Draft.MusicVolume != Saved.MusicVolume || Draft.SFXVolume != Saved.SFXVolume
 			|| Draft.CombatGuideTextSize != Saved.CombatGuideTextSize || Draft.VoiceVolume != Saved.VoiceVolume || Draft.bMuteWhenUnfocused != Saved.bMuteWhenUnfocused
@@ -735,6 +772,22 @@ void UKnightSettingsWidget::OptionEdited(FName Id, const FString& Value)
 	else if (Id == TEXT("GamepadSensitivity")) DraftPersonal->GamepadSensitivity = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.1f, 5.f);
 	else if (Id == TEXT("InvertLookY")) DraftPersonal->bInvertLookY = bOn;
 	else if (Id == TEXT("CameraShake")) DraftPersonal->CameraShakeScale = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
+	else if (Id == TEXT("VibrationEnabled")) DraftPersonal->bVibrationEnabled = bOn;
+	else if (Id == TEXT("VibrationScale") && DraftPersonal->bVibrationEnabled)
+	{
+		DraftPersonal->VibrationScale = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
+	}
+	else if (Id == TEXT("ButtonIcons"))
+	{
+		for (const auto& Option : ButtonIconOptions)
+		{
+			if (Value == Option.Value)
+			{
+				DraftPersonal->ButtonIcons = Option.Key;
+				break;
+			}
+		}
+	}
 	else if (Id == TEXT("Master")) DraftPersonal->MasterVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
 	else if (Id == TEXT("Music")) DraftPersonal->MusicVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
 	else if (Id == TEXT("SFX")) DraftPersonal->SFXVolume = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.f, 1.f);
@@ -1045,6 +1098,9 @@ void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
 		break;
 	case 1:
 		DraftKeys = bDefaults ? DefaultKeys : SavedKeys;
+		DraftPersonal->bVibrationEnabled = Source.bVibrationEnabled;
+		DraftPersonal->VibrationScale = Source.VibrationScale;
+		DraftPersonal->ButtonIcons = Source.ButtonIcons;
 		if (bDefaults) DraftSecondaryKeys.Reset();
 		else
 		{

@@ -15,6 +15,10 @@ class KNIGHT_API UknightInputGlyph : public UUserWidget
 
 public:
 	void SetShortcut(FKey InKeyboard, FKey InGamepad, bool bInKeyboardLabelOnly = false, FKey InAlternate = FKey());
+	/** Key binding editors must show the device column that is actually being edited. */
+	void SetFollowInputDevice(bool bFollow);
+	/** Plain label for custom layouts that use the same button positions as the HUD. */
+	static FText GetKeyLabel(const FKey& Key, FName Gamepad);
 	static UWidget* Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font, bool bKeyboardLabelOnly = false);
 
 protected:
@@ -30,4 +34,5 @@ private:
 	FKey AlternateKeyboardKey;
 	FKey GamepadKey;
 	bool bKeyboardLabelOnly = false;
+	bool bFollowInputDevice = false;
 };

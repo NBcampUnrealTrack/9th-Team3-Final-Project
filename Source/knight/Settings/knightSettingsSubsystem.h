@@ -60,6 +60,7 @@ private:
 	float PreviewBrightness = 1.f;
 	float PreviewGamma = 1.f;
 	void RefreshActiveCamera();
+	void ApplyGamepadSettings(APlayerController* Controller);
 	void ApplyCombatGuideSize();
 	float CombatGuideScale = 1.15f;
 };
