@@ -200,6 +200,13 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 	{
 		SetCapsulePassThrough(true);
 	}
+	// 몸으로 덮치는 공격(BodyDrop 착지, 구르기) 중에는 차단 상자도 내린다. 상자는 캡슐을 따라 순간이동하듯 옮겨져
+	// 구르던 플레이어 캡슐 안에 겹쳐 들어오고, 캐릭터 이동이 그 겹침을 상자 윗면 쪽으로 풀어 몬스터 위에 올라탔다.
+	// 내려 두면 겹친 플레이어는 아래 상자 내부 처리로 옆으로만 밀려 나가고, 태그가 빠지고 모두 빠진 뒤 다시 막는다.
+	if (bWantPassThrough && bLowerBlockersWhilePassingThrough && !bBlockersLowered && !Blockers.IsEmpty())
+	{
+		SetBlockersLowered(true);
+	}
 	if (bLying && bCapsulePassingThrough)
 	{
 		bPassedThroughWhileLying = true;
@@ -396,7 +403,7 @@ void UknightMonsterPushOutComponent::TickComponent(float DeltaTime, ELevelTick T
 	{
 		SetCapsulePassThrough(false);
 	}
-	if (bBlockersLowered && !bLying && !bAnyInsideBlockers)
+	if (bBlockersLowered && !bLying && !bWantPassThrough && !bAnyInsideBlockers)
 	{
 		SetBlockersLowered(false);
 	}

@@ -339,9 +339,20 @@ void UknightGameplayAbility_MonsterTornadoAttack::StartSpawnStrain()
 	StrainAirAlpha = FMath::Lerp(1.f, TiredAirAlpha, Level);
 	if (UknightMonsterHoverComponent* const Hover = Monster->FindComponentByClass<UknightMonsterHoverComponent>())
 	{
-		// 힘을 쏟는 순간 툭 꺼졌다가 날갯짓으로 이 단계의 높이까지만 돌아온다.
-		Hover->SetAirAlpha(FMath::Max(0.f, StrainAirAlpha - SpawnDip), SpawnDipTime);
-		StrainRecoverAt = PhaseTime + SpawnDipTime;
+		if (SpawnDip > 0.f)
+		{
+			// 힘을 쏟는 순간 툭 꺼졌다가 날갯짓으로 이 단계의 높이까지만 돌아온다.
+			Hover->SetAirAlpha(FMath::Max(0.f, StrainAirAlpha - SpawnDip), SpawnDipTime);
+			StrainRecoverAt = PhaseTime + SpawnDipTime;
+		}
+		else
+		{
+			// 다음 회오리를 만들 때까지(마지막이면 출발해 떨어지기 시작할 때까지) 이 단계의 높이로 이어서 내려온다.
+			// 구간마다 같은 높이를 같은 시간에 내려와서, 연달아 만들어도 멈췄다 내려가지 않고 한 번에 미끄러지듯 내려온다.
+			const float GlideTime = Spawned < SpawnCount ? SpawnInterval : Tornado.GrowTime;
+			Hover->SetAirAlpha(StrainAirAlpha, FMath::Max(GlideTime, knightMonsterTornadoAttack::TickInterval));
+			StrainRecoverAt = -1.f;
+		}
 	}
 	// 공격 중에는 호버 날갯짓 소리가 꺼져 있으니, 버티는 무거운 날갯짓을 따로 낸다. 지칠수록 낮게.
 	if (!StrainSounds.IsEmpty())
