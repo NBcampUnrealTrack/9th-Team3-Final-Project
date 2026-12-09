@@ -8,7 +8,7 @@ constexpr const TCHAR* EnglishCredits = TEXT(R"KnightCredits(
 
 **Developed by** TRANSPARENT DRAGON
 
-**Project Lead** **Yang Seokhyeon**
+**Yang Seokhyeon** — Project Lead
 
 ---
 

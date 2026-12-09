@@ -67,6 +67,7 @@ TSharedRef<SVerticalBox> BuildCreditRoll(const UObject* Font)
 			[CreditText(Text, Font, Size, bBold, Color)];
 	};
 	TArray<FString> Lines;
+	FString Subheading;
 	FString(EnglishCredits).ParseIntoArrayLines(Lines);
 	for (FString& Line : Lines)
 	{
@@ -86,7 +87,7 @@ TSharedRef<SVerticalBox> BuildCreditRoll(const UObject* Font)
 		if (Line.StartsWith(TEXT("### ")))
 		{
 			if (Blocks.Last().bHasBody) Blocks.AddDefaulted_GetRef().GapBefore = 68.f;
-			AddLine(Line.Mid(4), 25, true, Secondary, 13.f);
+			Subheading = Line.Mid(4);
 			Blocks.Last().bHasBody = true;
 			continue;
 		}
@@ -94,24 +95,25 @@ TSharedRef<SVerticalBox> BuildCreditRoll(const UObject* Font)
 		if (Line.StartsWith(TEXT("**")) && Line.Mid(2).Split(TEXT("** — "), &Name, &Role))
 		{
 			AddLine(Name, 38, true, FLinearColor::White, 5.f);
-			AddLine(Role, 26, false, Secondary, 19.f);
+			AddLine(Role, 26, false, Secondary, Subheading.IsEmpty() ? 19.f : 6.f);
+			if (!Subheading.IsEmpty()) AddLine(Subheading, 22, true, Secondary, 19.f);
 		}
 		else
 		{
+			if (!Subheading.IsEmpty()) AddLine(Subheading, 25, true, Secondary, 13.f);
 			const bool bLabel = Line.StartsWith(TEXT("**")) && Line.EndsWith(TEXT("**"));
 			Line.ReplaceInline(TEXT("**"), TEXT(""));
 			if (Line.RemoveFromStart(TEXT("- "))) Line = TEXT("•  ") + Line;
 			if (Line.StartsWith(TEXT("©"))) Blocks.AddDefaulted_GetRef().GapBefore = 135.f;
 			AddLine(Line, bLabel ? 28 : 24, bLabel, bLabel ? FLinearColor::White : Secondary, bLabel ? 11.f : 8.f);
 		}
+		Subheading.Reset();
 		Blocks.Last().bHasBody = true;
 	}
 	TSharedRef<SVerticalBox> Roll = SNew(SVerticalBox);
-	// The first block enters at the bottom of the off-screen stack. The order within each block stays top to bottom.
-	for (int32 Index = Blocks.Num() - 1; Index >= 0; --Index)
+	for (const FBlock& Block : Blocks)
 	{
-		const FBlock& Block = Blocks[Index];
-		Roll->AddSlot().AutoHeight().Padding(0.f, 0.f, 0.f, Block.GapBefore)[Block.Lines];
+		Roll->AddSlot().AutoHeight().Padding(0.f, Block.GapBefore, 0.f, 0.f)[Block.Lines];
 	}
 	return Roll;
 }
@@ -219,13 +221,13 @@ public:
 				Title->SetVisibility(EVisibility::Hidden);
 				Roll->SlatePrepass(1.f);
 				RollHeight = Roll->GetDesiredSize().Y;
-				PlaceRoll(-RollHeight);
+				PlaceRoll(ScreenHeight);
 				Roll->SetVisibility(EVisibility::HitTestInvisible);
 				SetPhase(ECreditsPhase::Scroll);
 			}
 			break;
 		case ECreditsPhase::Scroll:
-			PlaceRoll(Elapsed * ScrollSpeed - RollHeight);
+			PlaceRoll(ScreenHeight - Elapsed * ScrollSpeed);
 			if (Elapsed * ScrollSpeed >= ScreenHeight + RollHeight)
 			{
 				Roll->SetVisibility(EVisibility::Hidden);
