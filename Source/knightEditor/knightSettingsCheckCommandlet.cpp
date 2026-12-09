@@ -1,4 +1,10 @@
 #include "knightSettingsCheckCommandlet.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/TextBlock.h"
+#include "GameFramework/ForceFeedbackEffect.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
+#include "Input/knightInputGlyph.h"
+#include "Input/knightInputPromptDevice.h"
 #include "Settings/KnightSettingsExitTransition.h"
 #include "Components/WidgetSwitcher.h"
 #include "Components/CanvasPanel.h"
@@ -48,6 +54,8 @@ int32 UknightSettingsCheckCommandlet::Main(const FString& Params)
     }
     auto* GI=NewObject<UGameInstance>(GEngine); GI->AddToRoot(); GI->InitializeStandalone();
     UWorld* World=GI->GetWorld();
+    // Actor RPCs such as ClientPlayForceFeedback are ignored before actor initialization.
+    World->InitializeActorsForPlay(FURL());
     TGuardValue<TSubclassOf<UGameViewportClient>> ViewportClass(GEngine->GameViewportClientClass,UCommonGameViewportClient::StaticClass());
     auto* UI=GetMutableDefault<UUserInterfaceSettings>();
     TGuardValue<decltype(UI->HardwareCursors)> Cursors(UI->HardwareCursors,{});
@@ -101,13 +109,164 @@ int32 UknightSettingsCheckCommandlet::Main(const FString& Params)
     }
     Screen->FocusFooter(); Draw(); Check(Screen->Btn_Defaults->HasFocusedDescendants(),TEXT("fixed footer is keyboard reachable"));
     Press(EKeys::Gamepad_DPad_Up); Draw(); Check(Screen->GetTabButton(1)->HasFocusedDescendants(),TEXT("controller up returns from footer to category"));
+    auto* Prompts = Local->GetSubsystem<UknightInputPromptDevice>();
+    auto* Strength = Row(TEXT("VibrationScale"));
+    auto* Icons = Row(TEXT("ButtonIcons"));
+    Check(Prompts && Row(TEXT("VibrationEnabled")) && Strength && Strength->Slider_Value
+        && Icons && Icons->GetItem().Options.Num() == 5, TEXT("controls offer vibration, intensity and five icon choices"));
     const bool Reload=FParse::Param(*Params,TEXT("Reload"));
     if(Reload)
     {
         Check(FMath::IsNearlyEqual(Personal->MasterVolume,.37f)&&FMath::IsNearlyEqual(Personal->Brightness,1.09f)&&FMath::IsNearlyEqual(Personal->Gamma,.94f),TEXT("normal save pipeline persists across a fresh process"));
+        Check(Personal->bVibrationEnabled && FMath::IsNearlyEqual(Personal->VibrationScale, .42f)
+            && Player->bForceFeedbackEnabled && FMath::IsNearlyEqual(Player->ForceFeedbackScale, .42f)
+            && Personal->ButtonIcons == EKnightButtonIconMode::SwitchPro && Prompts && Prompts->ShouldShowGamepad()
+            && Prompts->GetGamepadName() == TEXT("SwitchPro"), TEXT("saved vibration and icon mode reach a new player controller on launch"));
     }
     else
     {
+        if (Prompts && Strength && Strength->Slider_Value && Icons)
+        {
+            const FInputDeviceId DeviceId = IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(Local->GetPlatformUserId());
+            auto SimulateInput = [DeviceId, Local](FName Hardware)
+            {
+                const FKey Key = Hardware.IsNone() ? EKeys::LeftShift : EKeys::Gamepad_RightThumbstick;
+                FInputDeviceDescriptor Descriptor;
+                Descriptor.HardwareDeviceHandle = DeviceId;
+                Descriptor.HardwareDeviceIdentifier = Hardware;
+                FInputDeviceRegistry::SetSimulatedDescriptor(DeviceId, Descriptor);
+                const FKeyEvent Event(Key, FModifierKeysState(), DeviceId, false, 0, 0, Local->GetControllerId());
+                FSlateApplication::Get().ProcessKeyDownEvent(Event);
+                FSlateApplication::Get().ProcessKeyUpEvent(Event);
+                FInputDeviceRegistry::ClearSimulatedDescriptor(DeviceId);
+            };
+            SimulateInput(TEXT("SwitchPro"));
+            Check(Prompts->IsGamepad() && Prompts->ShouldShowGamepad() && Prompts->GetGamepadName() == TEXT("SwitchPro"),
+                TEXT("Auto recognizes Switch Pro on the first pad event"));
+            SimulateInput(TEXT("DualSense"));
+            Check(Prompts->GetGamepadName() == TEXT("PS5"), TEXT("Auto follows a swap to DualSense"));
+            SimulateInput(TEXT("XInputController"));
+            Check(Prompts->GetGamepadName() == TEXT("Xbox"), TEXT("Auto follows a swap to XInput"));
+            SimulateInput(NAME_None);
+            Check(!Prompts->IsGamepad() && !Prompts->ShouldShowGamepad(), TEXT("Auto returns to keyboard prompts"));
+            const bool bWasUsingPad = Prompts->IsGamepad();
+            Check(Personal->bVibrationEnabled && FMath::IsNearlyEqual(Personal->VibrationScale, 1.f)
+                && Personal->ButtonIcons == EKnightButtonIconMode::Auto && Prompts->ShouldShowGamepad() == bWasUsingPad,
+                TEXT("gamepad settings default to full strength and automatic input prompts"));
+            const auto CheckIconText = [&](const TCHAR* Mode)
+            {
+                const auto* Selector = Row(TEXT("ButtonIcons"));
+                if (!Selector) { Check(false, TEXT("button icon selector present")); return; }
+                const auto& Item = Selector->GetItem();
+                const int32 Index = Item.Options.IndexOfByKey(Mode);
+                Check(Item.Value == Mode && Item.OptionLabels.IsValidIndex(Index) && Selector->Txt_Value
+                    && Selector->Txt_Value->IsVisible() && !Selector->Txt_Value->GetText().IsEmpty()
+                    && Selector->Txt_Value->GetText().EqualTo(Item.OptionLabels[Index]),
+                    TEXT("Auto and Keyboard keep their localized text in the icon selector"));
+            };
+            CheckIconText(TEXT("Auto"));
+            Screen->HandleRowFocused(Strength, true);
+            Screen->Scroll_Rows->ScrollWidgetIntoView(Strength, false, EDescendantScrollDestination::Center);
+            Capture(TEXT("Gamepad_Default_1920x1080"));
+            const auto* Shake = Row(TEXT("CameraShake"));
+            Check(Shake && Shake->Txt_Value && Strength->Txt_Value
+                && Strength->Txt_Value->GetText().EqualTo(FText::AsNumber(100))
+                && Strength->Txt_Value->GetText().EqualTo(Shake->Txt_Value->GetText()),
+                TEXT("vibration and camera shake show the same plain number at full strength"));
+            Strength->Slider_Value->OnValueChanged.Broadcast(42.f);
+            Screen->OptionEdited(TEXT("VibrationEnabled"), UKnightSettingsWidget::OffText);
+            Screen->OptionEdited(TEXT("ButtonIcons"), TEXT("SwitchPro"));
+            Check(!Strength->GetIsEnabled() && FMath::IsNearlyEqual(Screen->DraftPersonal->VibrationScale, .42f)
+                && Screen->GetDirtyCount() == 3 && Screen->IsCurrentTabDirty() && Screen->Btn_Apply->GetIsEnabled(),
+                TEXT("vibration off disables the slider and keeps its draft strength"));
+            Check(Personal->bVibrationEnabled && Personal->ButtonIcons == EKnightButtonIconMode::Auto
+                && Player->bForceFeedbackEnabled && Prompts->ShouldShowGamepad() == bWasUsingPad,
+                TEXT("gamepad edits stay in the draft until Apply"));
+            Player->ClientPlayForceFeedback(NewObject<UForceFeedbackEffect>(Player));
+            Check(!Player->ActiveForceFeedbackEffects.IsEmpty(), TEXT("feedback active before disabling vibration"));
+            Screen->Apply();
+            Check(!Screen->IsDirty() && !Personal->bVibrationEnabled && !Player->bForceFeedbackEnabled
+                && Player->ActiveForceFeedbackEffects.IsEmpty(), TEXT("applying vibration off stops active feedback"));
+            Check(Prompts->IsGamepad() == bWasUsingPad && Prompts->ShouldShowGamepad()
+                && Prompts->GetGamepadName() == TEXT("SwitchPro"), TEXT("forced Switch prompts leave physical input unchanged"));
+
+            auto* GlyphTree = NewObject<UWidgetTree>(Screen);
+            const auto GlyphLabel = [GlyphTree, Prompts](FKey Key)
+            {
+                UWidget* Glyph = UknightInputGlyph::Draw(*GlyphTree, Key, Prompts->GetGamepadName(), FSlateFontInfo());
+                FString Label;
+                UWidgetTree::ForWidgetAndChildren(Glyph, [&Label](UWidget* Child)
+                {
+                    if (const auto* Text = Cast<UTextBlock>(Child)) Label = Text->GetText().ToString();
+                });
+                return Label;
+            };
+            Check(GlyphLabel(EKeys::Gamepad_FaceButton_Bottom) == TEXT("B") && GlyphLabel(EKeys::Gamepad_FaceButton_Right) == TEXT("A")
+                && GlyphLabel(EKeys::Gamepad_FaceButton_Left) == TEXT("Y") && GlyphLabel(EKeys::Gamepad_FaceButton_Top) == TEXT("X")
+                && GlyphLabel(EKeys::Gamepad_LeftTrigger) == TEXT("ZL") && GlyphLabel(EKeys::Gamepad_RightTrigger) == TEXT("ZR"),
+                TEXT("Switch prompts match the physical face buttons and triggers"));
+            Screen->RestoreDefaults();
+            Check(Screen->DraftPersonal->bVibrationEnabled && FMath::IsNearlyEqual(Screen->DraftPersonal->VibrationScale, 1.f)
+                && Screen->DraftPersonal->ButtonIcons == EKnightButtonIconMode::Auto && !Player->bForceFeedbackEnabled,
+                TEXT("gamepad Defaults are staged without changing live settings"));
+            Screen->Revert();
+            Check(!Screen->IsDirty() && !Screen->DraftPersonal->bVibrationEnabled
+                && Screen->DraftPersonal->ButtonIcons == EKnightButtonIconMode::SwitchPro,
+                TEXT("Revert restores the last applied gamepad settings"));
+            Screen->OptionEdited(TEXT("VibrationEnabled"), UKnightSettingsWidget::OnText);
+            Screen->Apply();
+            Check(Row(TEXT("VibrationScale")) && Row(TEXT("VibrationScale"))->GetIsEnabled() && Player->bForceFeedbackEnabled
+                && FMath::IsNearlyEqual(Player->ForceFeedbackScale, .42f), TEXT("re-enabling vibration restores saved strength"));
+            const auto ApplyIcons = [Screen](const TCHAR* Mode)
+            {
+                Screen->OptionEdited(TEXT("ButtonIcons"), Mode);
+                Screen->Apply();
+            };
+            const auto CheckFaceButtons = [&](const TCHAR* Mode, const TCHAR* Top, const TCHAR* Left, const TCHAR* Right, const TCHAR* Bottom)
+            {
+                auto* Selector = Row(TEXT("ButtonIcons"));
+                if (!Selector) { Check(false, TEXT("button icon selector present")); return; }
+                Screen->HandleRowFocused(Selector, true);
+                Screen->Scroll_Rows->ScrollWidgetIntoView(Selector, false, EDescendantScrollDestination::Center);
+                Capture(FString::Printf(TEXT("Gamepad_%s_1920x1080"), Mode));
+                Check(Selector->GetItem().Value == Mode && Selector->Txt_Value && Selector->Txt_Value->GetText().IsEmpty()
+                    && Selector->Txt_Value->GetVisibility() == ESlateVisibility::Collapsed, TEXT("face buttons replace the controller name"));
+                const TCHAR* Names[] = {TEXT("PadFaceTop"), TEXT("PadFaceLeft"), TEXT("PadFaceRight"), TEXT("PadFaceBottom")};
+                const TCHAR* Expected[] = {Top, Left, Right, Bottom};
+                FVector2D Centers[4];
+                for (int32 i = 0; i < 4; ++i)
+                {
+                    const auto* Face = Cast<UTextBlock>(Selector->GetWidgetFromName(Names[i]));
+                    if (!Face) { Check(false, TEXT("all four face buttons exist")); return; }
+                    const auto& Geometry = Face->GetCachedGeometry();
+                    Check(Face->IsVisible() && !Geometry.GetLocalSize().IsNearlyZero() && Face->GetText().ToString() == Expected[i],
+                        *FString::Printf(TEXT("%s %s shows %s"), Mode, Names[i], Expected[i]));
+                    Centers[i] = Geometry.LocalToAbsolute(Geometry.GetLocalSize() * .5f);
+                }
+                Check(Centers[0].Y < Centers[1].Y && Centers[1].Y < Centers[3].Y
+                    && Centers[1].X < Centers[0].X && Centers[0].X < Centers[2].X
+                    && FMath::Abs(Centers[0].X - Centers[3].X) < 2 && FMath::Abs(Centers[1].Y - Centers[2].Y) < 2,
+                    TEXT("face button labels form a cross with aligned opposite pairs"));
+            };
+            Screen->OptionEdited(TEXT("VibrationScale"), TEXT("0"));
+            ApplyIcons(TEXT("Keyboard"));
+            CheckIconText(TEXT("Keyboard"));
+            SimulateInput(TEXT("SwitchPro"));
+            Check(Prompts->IsGamepad() && !Prompts->ShouldShowGamepad(), TEXT("pinned keyboard prompts survive gamepad input"));
+            SimulateInput(NAME_None);
+            Check(!Prompts->ShouldShowGamepad() && Prompts->IsGamepad() == bWasUsingPad
+                && Player->bForceFeedbackEnabled && Player->ForceFeedbackScale == 0.f,
+                TEXT("keyboard prompts leave input unchanged and zero strength remains distinct from Off"));
+            Screen->OptionEdited(TEXT("VibrationScale"), TEXT("42"));
+            ApplyIcons(TEXT("PlayStation"));
+            CheckFaceButtons(TEXT("PlayStation"), TEXT("△"), TEXT("□"), TEXT("○"), TEXT("×"));
+            Check(Prompts->ShouldShowGamepad() && Prompts->GetGamepadName() == TEXT("PS5"), TEXT("PlayStation prompts apply"));
+            ApplyIcons(TEXT("Xbox"));
+            CheckFaceButtons(TEXT("Xbox"), TEXT("Y"), TEXT("X"), TEXT("B"), TEXT("A"));
+            Check(Prompts->ShouldShowGamepad() && Prompts->GetGamepadName() == TEXT("Xbox"), TEXT("Xbox prompts apply"));
+            ApplyIcons(TEXT("SwitchPro"));
+            CheckFaceButtons(TEXT("SwitchPro"), TEXT("X"), TEXT("Y"), TEXT("A"), TEXT("B"));
+        }
         const float SavedMaster=Personal->MasterVolume, SavedBrightness=Personal->Brightness;
         Screen->SetTab(2); auto* Master=Row(TEXT("Master")); Check(Master&&Master->Slider_Value,TEXT("real audio slider present"));
         if(Master)Master->Slider_Value->OnValueChanged.Broadcast(37.f);
@@ -164,7 +323,13 @@ int32 UknightSettingsCheckCommandlet::Main(const FString& Params)
             Check(!Press(EKeys::Escape).IsEventHandled(),TEXT("screen passes Esc to key capture"));
             K->NativeOnPreviewKeyDown(K->GetCachedGeometry(),FKeyEvent(EKeys::Escape,FModifierKeysState(),0,false,0,0));
             Check(!Screen->IsCapturingKey()&&K->GetItem().Value==Before&&!Screen->bPromptVisible,TEXT("Esc cancels rebinding without closing settings"));
-            Screen->OptionEdited(K->GetItem().Id,Keys[1]->GetItem().Value);
+            // Tap and hold can share a key. Use a distinct binding to test an actual conflict.
+            const auto* Conflict = Keys.FindByPredicate([&Before](const UknightSettingRow* Candidate)
+            {
+                return !Candidate->GetItem().bFixedBinding && Candidate->GetItem().Value != Before;
+            });
+            Check(Conflict != nullptr, TEXT("a distinct keyboard binding exists while controller icons are pinned"));
+            if (Conflict) Screen->OptionEdited(K->GetItem().Id, (*Conflict)->GetItem().Value);
             Check(K->GetItem().Value==Before&&Screen->Txt_Status->GetText().ToString().Contains(TEXT("이미")),TEXT("duplicate mapping rejected through original conflict path"));
             Screen->OptionEdited(K->GetItem().Id,TEXT("F9")); Check(K->GetItem().Value==TEXT("F9"),TEXT("valid key can be staged")); Screen->Revert();
         }
@@ -207,6 +372,23 @@ int32 UknightSettingsCheckCommandlet::Main(const FString& Params)
                 auto* Label=R->GetWidgetFromName(TEXT("Txt_Label")); auto* Control=R->GetWidgetFromName(TEXT("SizeBox_Control"));
                 const auto& L=Label->GetCachedGeometry(); const auto& C=Control->GetCachedGeometry();
                 Check(L.LocalToAbsolute(L.GetLocalSize()).X<=C.LocalToAbsolute(FVector2D::ZeroVector).X+.5,TEXT("label and value columns never overlap"));
+            }
+            if (Tab == 1 && Row(TEXT("ButtonIcons")))
+            {
+                Screen->HandleRowFocused(Row(TEXT("ButtonIcons")), true);
+                Screen->Scroll_Rows->ScrollWidgetIntoView(Row(TEXT("VibrationScale")), false, EDescendantScrollDestination::Center);
+                Capture(FString::Printf(TEXT("Gamepad_%dx%d"), Size.X, Size.Y));
+                const auto RightEdge = [](const UWidget* Widget)
+                {
+                    const FGeometry& Geometry = Widget->GetCachedGeometry();
+                    return Geometry.LocalToAbsolute(Geometry.GetLocalSize()).X;
+                };
+                const auto* Shake = Row(TEXT("CameraShake"));
+                const auto* Vibration = Row(TEXT("VibrationScale"));
+                Check(Shake && Vibration && Shake->Txt_Value && Vibration->Txt_Value && Shake->Slider_Value && Vibration->Slider_Value
+                    && FMath::Abs(RightEdge(Shake->Txt_Value) - RightEdge(Vibration->Txt_Value)) < .5
+                    && FMath::Abs(RightEdge(Shake->Slider_Value) - RightEdge(Vibration->Slider_Value)) < .5,
+                    TEXT("vibration and camera shake slider ends and value columns align"));
             }
             if(Tab<=1) { Screen->Scroll_Rows->ScrollToEnd(); Capture(FString::Printf(TEXT("Tab%d_Bottom_%dx%d"),Tab,Size.X,Size.Y)); }
         }

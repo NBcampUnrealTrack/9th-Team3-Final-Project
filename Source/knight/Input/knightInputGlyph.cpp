@@ -25,6 +25,13 @@ namespace
 	const FLinearColor Face(FColor(42, 43, 44));
 	const FLinearColor Pressed(FColor(234, 140, 57));
 
+	// The outline must fade with its parent when a menu closes.
+	FSlateRoundedBoxBrush GlyphBrush(const FLinearColor& Fill, FVector4 Radii, float Stroke)
+	{
+		FSlateRoundedBoxBrush Brush(Fill, Radii, Outline, Stroke);
+		Brush.OutlineSettings.bUseBrushTransparency = true;
+		return Brush;
+	}
 
 	UTextBlock* Text(UWidgetTree& Tree, const FText& Label, const FSlateFontInfo& Font)
 	{
@@ -51,7 +58,7 @@ namespace
 		auto Shape = [&](float X, float Y, float W, float H, const FLinearColor& Fill, FVector4 Radii, float Stroke = 0.f)
 		{
 			UImage* Image = Tree.ConstructWidget<UImage>();
-			Image->SetBrush(FSlateRoundedBoxBrush(Fill, Radii, Outline, Stroke));
+			Image->SetBrush(GlyphBrush(Fill, Radii, Stroke));
 			UCanvasPanelSlot* Slot = Canvas->AddChildToCanvas(Image);
 			Slot->SetPosition(FVector2D(X, Y));
 			Slot->SetSize(FVector2D(W, H));
@@ -104,27 +111,50 @@ namespace
 		{
 			const FString Type = Gamepad.ToString();
 			const bool bPS = Type.Contains(TEXT("Dual")) || Type.Contains(TEXT("PS4")) || Type.Contains(TEXT("PS5")) || Type.Contains(TEXT("PlayStation"));
+			const bool bSwitchPro = Gamepad == TEXT("SwitchPro");
 			static const FKey Faces[] = {EKeys::Gamepad_FaceButton_Bottom, EKeys::Gamepad_FaceButton_Right, EKeys::Gamepad_FaceButton_Left, EKeys::Gamepad_FaceButton_Top};
 			static const TCHAR* const XInput[] = {TEXT("A"),TEXT("B"),TEXT("X"),TEXT("Y")};
 			static const TCHAR* const PS[] = {TEXT("×"),TEXT("○"),TEXT("□"),TEXT("△")};
+			static const TCHAR* const SwitchPro[] = {TEXT("B"),TEXT("A"),TEXT("Y"),TEXT("X")};
+			const auto* FaceLabels = bSwitchPro ? SwitchPro : bPS ? PS : XInput;
 			const FVector4 Round(16,16,16,16);
 			for (int I = 0; I < UE_ARRAY_COUNT(Faces); ++I)
-				if (Key == Faces[I]) return {FText::FromString(bPS ? PS[I] : XInput[I]), 32, Round};
+				if (Key == Faces[I]) return {FText::FromString(FaceLabels[I]), 32, Round};
 			if (Key == EKeys::Gamepad_LeftShoulder || Key == EKeys::Gamepad_RightShoulder)
-				return {FText::FromString(Key == EKeys::Gamepad_LeftShoulder ? (bPS ? TEXT("L1") : TEXT("LB")) : (bPS ? TEXT("R1") : TEXT("RB"))), 43, FVector4(11,11,4,4)};
+			{
+				const bool bLeft = Key == EKeys::Gamepad_LeftShoulder;
+				const TCHAR* Label = bPS ? (bLeft ? TEXT("L1") : TEXT("R1")) : (bLeft ? TEXT("LB") : TEXT("RB"));
+				if (bSwitchPro) Label = bLeft ? TEXT("L") : TEXT("R");
+				return {FText::FromString(Label), 43, FVector4(11,11,4,4)};
+			}
 			if (Key == EKeys::Gamepad_LeftTrigger || Key == EKeys::Gamepad_RightTrigger || Key == EKeys::Gamepad_LeftTriggerAxis || Key == EKeys::Gamepad_RightTriggerAxis)
 			{
 				const bool bLeft = Key == EKeys::Gamepad_LeftTrigger || Key == EKeys::Gamepad_LeftTriggerAxis;
-				return {FText::FromString(bLeft ? (bPS ? TEXT("L2") : TEXT("LT")) : (bPS ? TEXT("R2") : TEXT("RT"))), 40, FVector4(4,4,11,11)};
+				const TCHAR* Label = bPS ? (bLeft ? TEXT("L2") : TEXT("R2")) : (bLeft ? TEXT("LT") : TEXT("RT"));
+				if (bSwitchPro) Label = bLeft ? TEXT("ZL") : TEXT("ZR");
+				return {FText::FromString(Label), 40, FVector4(4,4,11,11)};
 			}
 			if (Key == EKeys::Gamepad_LeftThumbstick || Key == EKeys::Gamepad_RightThumbstick)
-				return {FText::FromString(Key == EKeys::Gamepad_LeftThumbstick ? (bPS ? TEXT("L3") : TEXT("LS")) : (bPS ? TEXT("R3") : TEXT("RS"))), 34, Round};
+			{
+				const bool bLeft = Key == EKeys::Gamepad_LeftThumbstick;
+				if (bSwitchPro)
+				{
+					return {bLeft ? NSLOCTEXT("knightUI", "SwitchLeftStick", "L 스틱")
+						: NSLOCTEXT("knightUI", "SwitchRightStick", "R 스틱"), 72, Round};
+				}
+				const TCHAR* Label = bPS ? (bLeft ? TEXT("L3") : TEXT("R3")) : (bLeft ? TEXT("LS") : TEXT("RS"));
+				return {FText::FromString(Label), 34, Round};
+			}
 			if (Key == EKeys::Gamepad_Left2D || Key == EKeys::Gamepad_LeftX || Key == EKeys::Gamepad_LeftY)
 				return {INVTEXT("L"), 32, Round};
 			if (Key == EKeys::Gamepad_Right2D || Key == EKeys::Gamepad_RightX || Key == EKeys::Gamepad_RightY)
 				return {INVTEXT("R"), 32, Round};
-			if (Key == EKeys::Gamepad_Special_Right) return {bPS ? INVTEXT("Options") : INVTEXT("≡"), bPS ? 72.f : 32.f};
-			if (Key == EKeys::Gamepad_Special_Left) return {INVTEXT("▣"), 32};
+			if (Key == EKeys::Gamepad_Special_Right)
+			{
+				if (bPS) return {INVTEXT("Options"), 72};
+				return {bSwitchPro ? INVTEXT("+") : INVTEXT("≡"), 32};
+			}
+			if (Key == EKeys::Gamepad_Special_Left) return {bSwitchPro ? INVTEXT("-") : INVTEXT("▣"), 32};
 		}
 		const FText Name = Key.IsValid() ? Key.GetDisplayName(false) : NSLOCTEXT("knightUI", "UnassignedGlyph", "미지정");
 		return {Name, FMath::Max(32.f, 16.f + Name.ToString().Len() * 14.f)};
@@ -138,19 +168,24 @@ namespace
 		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Directions); ++Index)
 		{
 			auto* Tile = Tree.ConstructWidget<UImage>();
-			Tile->SetBrush(FSlateRoundedBoxBrush(Key == Directions[Index] ? Pressed : Face, 2.f, Outline, 1.f));
+			Tile->SetBrush(GlyphBrush(Key == Directions[Index] ? Pressed : Face, FVector4(2, 2, 2, 2), 1.f));
 			auto* Slot = Canvas->AddChildToCanvas(Tile);
 			Slot->SetPosition(Positions[Index]);
 			Slot->SetSize(FVector2D(10, 10));
 		}
 		auto* Center = Tree.ConstructWidget<UImage>();
-		Center->SetBrush(FSlateRoundedBoxBrush(Face, 2.f, Outline, 1.f));
+		Center->SetBrush(GlyphBrush(Face, FVector4(2, 2, 2, 2), 1.f));
 		auto* CenterSlot = Canvas->AddChildToCanvas(Center);
 		CenterSlot->SetPosition(FVector2D(11, 11));
 		CenterSlot->SetSize(FVector2D(10, 10));
 		return Size(Tree, Canvas, 32, 32);
 	}
 
+}
+
+FText UknightInputGlyph::GetKeyLabel(const FKey& Key, FName Gamepad)
+{
+	return KeyAppearance(Key, Gamepad).Label;
 }
 
 UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font, bool bKeyboardLabelOnly)
@@ -181,7 +216,7 @@ UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamep
 	}
 
 	UBorder* Cap = Tree.ConstructWidget<UBorder>();
-	Cap->SetBrush(FSlateRoundedBoxBrush(Face, Appearance.Radii, Outline, 1.4f));
+	Cap->SetBrush(GlyphBrush(Face, Appearance.Radii, 1.4f));
 	Cap->SetPadding(FMargin(5, 0));
 	Cap->SetHorizontalAlignment(HAlign_Center);
 	Cap->SetVerticalAlignment(VAlign_Center);
@@ -197,6 +232,13 @@ void UknightInputGlyph::SetShortcut(FKey InKeyboard, FKey InGamepad, bool bInKey
 	AlternateKeyboardKey = InAlternate;
 	GamepadKey = InGamepad;
 	bKeyboardLabelOnly = bInKeyboardLabelOnly;
+	Refresh();
+}
+
+void UknightInputGlyph::SetFollowInputDevice(bool bFollow)
+{
+	if (bFollowInputDevice == bFollow) return;
+	bFollowInputDevice = bFollow;
 	Refresh();
 }
 
@@ -234,8 +276,10 @@ void UknightInputGlyph::Refresh()
 	Frame->ClearChildren();
 	const ULocalPlayer* Player = GetOwningLocalPlayer();
 	const auto* Device = Player ? Player->GetSubsystem<UknightInputPromptDevice>() : nullptr;
-	const bool bPad = Device && Device->IsGamepad();
-	const FKey Key = bPad ? GamepadKey : KeyboardKey;
+	const FKey PrimaryKeyboardKey = KeyboardKey.IsValid() ? KeyboardKey : AlternateKeyboardKey;
+	const bool bPreferPad = Device && (bFollowInputDevice ? Device->IsGamepad() : Device->ShouldShowGamepad());
+	const bool bPad = GamepadKey.IsValid() && (bPreferPad || !PrimaryKeyboardKey.IsValid());
+	const FKey Key = bPad ? GamepadKey : PrimaryKeyboardKey;
 	static const TCHAR* FontPath = TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR");
 	const FSlateFontInfo Font(LoadObject<UFont>(nullptr, FontPath), 14, TEXT("Medium"));
 	auto* Scaler = WidgetTree->ConstructWidget<UScaleBox>();

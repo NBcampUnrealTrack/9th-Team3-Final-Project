@@ -10,6 +10,7 @@ class UBorder;
 class UOverlay;
 class UCommonTextBlock;
 class USlider;
+class UTextBlock;
 class UknightInputGlyph;
 class USoundBase;
 class UknightSettingRow;
@@ -96,6 +97,8 @@ private:
 	void SetCapturingKey(bool bCapturing);
 	void FinishKeyCapture(const FKey& Key);
 	void RefreshBindingCells();
+	void SetupButtonPreview();
+	void RefreshButtonPreview();
 	bool IsUsingGamepad() const;
 	void RefreshValueText();
 	void PlayChangeSound();
@@ -105,6 +108,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SecondaryText;
 	UPROPERTY(Transient) TObjectPtr<UBorder> PrimaryCell;
 	UPROPERTY(Transient) TObjectPtr<UBorder> SecondaryCell;
+	UPROPERTY(Transient) TObjectPtr<UWidget> ButtonPreview;
+	UPROPERTY(Transient) TArray<TObjectPtr<UTextBlock>> FaceLabels;
 	FKnightSettingItem Item;
 	bool bCapturingKey = false;
 	bool bSecondarySelected = false;

@@ -8,6 +8,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "EnhancedPlayerInput.h"
 #include "InputMappingContext.h"
+#include "Input/knightInputPromptDevice.h"
 #include "Kismet/GameplayStatics.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "knightAudioSubsystem.h"
@@ -132,12 +133,33 @@ void UknightSettingsSubsystem::PlayerControllerChanged(APlayerController* NewPla
 	if (NewPlayerController)
 	{
 		GetSharedSettings();
+		ApplyGamepadSettings(NewPlayerController);
+	}
+}
+
+void UknightSettingsSubsystem::ApplyGamepadSettings(APlayerController* Controller)
+{
+	if (!SharedSettings) return;
+	if (Controller)
+	{
+		Controller->ForceFeedbackScale = FMath::Clamp(SharedSettings->VibrationScale, 0.f, 1.f);
+		if (Controller->bForceFeedbackEnabled && !SharedSettings->bVibrationEnabled)
+		{
+			// Discard active pulses so they cannot resume when vibration is re-enabled.
+			Controller->ClientStopForceFeedback(nullptr, NAME_None);
+		}
+		Controller->bForceFeedbackEnabled = SharedSettings->bVibrationEnabled;
+	}
+	if (auto* Prompts = GetLocalPlayer()->GetSubsystem<UknightInputPromptDevice>())
+	{
+		Prompts->SetButtonIconMode(SharedSettings->ButtonIcons);
 	}
 }
 
 bool UknightSettingsSubsystem::SaveSharedSettings()
 {
 	if (!GetSharedSettings() || !SharedSettings->SaveGameToSlotForLocalPlayer()) return false;
+	ApplyGamepadSettings(GetLocalPlayer()->GetPlayerController(GetWorld()));
 	ApplyAudioSettings();
 	ApplyCombatGuideSize();
 	return true;

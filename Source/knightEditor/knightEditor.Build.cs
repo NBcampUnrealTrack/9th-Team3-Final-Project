@@ -25,6 +25,7 @@ public class knightEditor : ModuleRules
 			"UMG",
 			"UMGEditor",
 			"CommonUI",
+			"ApplicationCore", // Device simulation in the settings checks.
 			"InputCore", // Isolated crafting dialog key-routing checks.
 			// 높이맵으로 랜드스케이프 만들기(knightLevelEditLibrary).
 			"Landscape",
