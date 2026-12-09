@@ -483,34 +483,39 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 		Breakdown.Emplace(Line.Item, Count);
 		return true;
 	};
-	if (Result.bSuccess)
+	const bool bDefeat = !Result.bSuccess
+		&& (Result.FailReason == EknightRaidFailReason::KnightDestroyed || Result.FailReason == EknightRaidFailReason::TimeUp);
+	if (Quest)
 	{
-		if (Quest)
+		if (Result.bSuccess)
 		{
 			for (const FknightRaidReward& Line : Quest->ClearRewards)
 			{
 				if (!RollLine(Line, ClearEarned)) return;
 			}
+		}
+		if (Result.bSuccess || bDefeat)
+		{
 			for (const FKnightQuestPartBreakReward& Entry : Quest->PartBreakRewards)
 			{
 				if (Result.BrokenParts.HasTagExact(Entry.Reward.RequiredBrokenPart) && !RollLine(Entry.Reward, PartsEarned)) return;
 			}
-			if (Quest->Difficulty == EKnightQuestDifficulty::Hard)
-			{
-				// The validated quest pool is also the pool shown in the quest details. Ownership does not change its odds.
-				const auto& Pool = Quest->HardSocketRewardPool;
-				const UknightSocketItemDefinition* Socket = Pool[FMath::RandHelper(Pool.Num())];
-				if (!AddPlannedItem(Socket, 1)) return;
-				ClearEarned.Emplace(Socket, 1);
-			}
 		}
-		else
+		if (Result.bSuccess && Quest->Difficulty == EKnightQuestDifficulty::Hard)
 		{
-			for (const FknightItemStack& Stack : Result.Rewards)
-			{
-				if (!AddPlannedItem(Stack.Item, Stack.Count)) return;
-				ClearEarned.Add(Stack);
-			}
+			// The validated quest pool is also the pool shown in the quest details. Ownership does not change its odds.
+			const auto& Pool = Quest->HardSocketRewardPool;
+			const UknightSocketItemDefinition* Socket = Pool[FMath::RandHelper(Pool.Num())];
+			if (!AddPlannedItem(Socket, 1)) return;
+			ClearEarned.Emplace(Socket, 1);
+		}
+	}
+	else if (Result.bSuccess)
+	{
+		for (const FknightItemStack& Stack : Result.Rewards)
+		{
+			if (!AddPlannedItem(Stack.Item, Stack.Count)) return;
+			ClearEarned.Add(Stack);
 		}
 	}
 	for (const TPair<FPrimaryAssetId, int64>& Entry : Counts)
@@ -522,7 +527,19 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 			return;
 		}
 	}
-	const int64 MoneyAward = Result.bSuccess && Quest ? Quest->MoneyReward : 0;
+	int64 MoneyAward = 0;
+	if (Quest)
+	{
+		if (Result.bSuccess)
+		{
+			MoneyAward = Quest->MoneyReward;
+		}
+		else if (bDefeat && Result.TargetHealthRatio >= 0.f && Result.TargetHealthRatio <= 1.f)
+		{
+			const double DamageRatio = 1.0 - static_cast<double>(Result.TargetHealthRatio);
+			MoneyAward = FMath::RoundToInt64(Quest->MoneyReward * DamageRatio);
+		}
+	}
 	const int32 SocketAward = Result.bSuccess && Quest && !Save->FirstDefeatedBossIds.Contains(Quest->BossId)
 		? Quest->FirstBossSocketSlots : 0;
 	if (MoneyAward < 0 || Save->Money > MAX_int64 - MoneyAward
@@ -562,10 +579,7 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 	{
 		FknightStageRecord& Record = Save->StageRecords.FindOrAdd(Result.StageId);
 		++Record.ClearCount;
-		if (Record.BestClearTime <= 0.f || Result.ElapsedTime < Record.BestClearTime)
-		{
-			Record.BestClearTime = Result.ElapsedTime;
-		}
+		Record.RecordClearTime(Result.QuestContext.Difficulty, Result.ElapsedTime);
 	}
 	Save->AppliedRaidRuns.Add(Result.RunId);
 	if (UknightRaidSubsystem* const Raid = GetGameInstance()->GetSubsystem<UknightRaidSubsystem>())
@@ -625,10 +639,15 @@ bool UknightProgressionSubsystem::IsStageCleared(FName StageId) const
 
 float UknightProgressionSubsystem::GetBestClearTime(FName StageId) const
 {
+	return GetBestClearTimeForDifficulty(StageId, EKnightQuestDifficulty::Normal);
+}
+
+float UknightProgressionSubsystem::GetBestClearTimeForDifficulty(FName StageId, EKnightQuestDifficulty Difficulty) const
+{
 	StageId = KnightProgressionIds::Stage(StageId);
 	const UknightSaveGame* const Save = GetSave();
 	const FknightStageRecord* const Record = Save ? Save->StageRecords.Find(StageId) : nullptr;
-	return Record ? Record->BestClearTime : 0.f;
+	return Record ? Record->BestClearTimes.FindRef(Difficulty) : 0.f;
 }
 
 int32 UknightProgressionSubsystem::GetItemCount(const UknightItemDefinition* Item) const

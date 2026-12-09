@@ -4,6 +4,7 @@
 #include "GameFramework/SaveGame.h"
 #include "GameplayTagContainer.h"
 #include "Progression/KnightTutorialProgress.h"
+#include "Quest/KnightQuestTypes.h"
 #include "UObject/PrimaryAssetId.h"
 #include "knightSaveGame.generated.h"
 
@@ -16,9 +17,19 @@ struct KNIGHT_API FknightStageRecord
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Progression")
 	int32 ClearCount = 0;
 
-	/** Fastest clear in seconds; zero until the first clear. */
+	/** Legacy fastest clear across both difficulties. Kept because old saves cannot attribute it to a difficulty. */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Progression")
 	float BestClearTime = 0.f;
+
+	UPROPERTY(SaveGame)
+	TMap<EKnightQuestDifficulty, float> BestClearTimes;
+
+	void RecordClearTime(EKnightQuestDifficulty Difficulty, float Seconds)
+	{
+		if (!FMath::IsFinite(Seconds) || Seconds <= 0.f) return;
+		float& Best = BestClearTimes.FindOrAdd(Difficulty);
+		if (Best <= 0.f || Seconds < Best) Best = Seconds;
+	}
 };
 
 /**
@@ -43,8 +54,9 @@ public:
 	 * 9: accumulated random weapon upgrade bonus in percentage points (older saves default to zero).
 	 * 10: per-slot tutorial outcome and an unresolved legacy-data marker. No access policy migration.
 	 * 11: per-slot bCheatsUsed flag separating cheat-touched saves from achievement eligibility (older saves default to false).
+	 * 12: best raid times by difficulty. Preserve legacy mixed times without assigning them to either difficulty.
 	 */
-	static constexpr int32 CurrentVersion = 11;
+	static constexpr int32 CurrentVersion = 12;
 
 	UPROPERTY(SaveGame)
 	int32 SaveVersion = CurrentVersion;

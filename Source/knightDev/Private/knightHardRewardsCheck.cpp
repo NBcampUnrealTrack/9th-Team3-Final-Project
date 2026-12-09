@@ -75,15 +75,48 @@ struct FHardRewardsCheck
 		if (Mode == TEXT("SocketPIE")) return false;
 		FPlatformMisc::RequestExit(false); return false;
 	}
-	FknightRaidResult Record(const UKnightQuestDefinition& Q, bool Success, EknightRaidFailReason Reason, bool Parts)
+	FknightRaidResult Record(const UKnightQuestDefinition& Q, bool Success, EknightRaidFailReason Reason, bool Parts,
+		float TargetHealthRatio = -1.f)
 	{
 		auto* Raid=GI->GetSubsystem<UknightRaidSubsystem>();
 		auto* Saves=GI->GetSubsystem<UknightSaveSubsystem>();
 		FknightRaidResult R; R.StageId=Q.StageId; R.bSuccess=Success; R.FailReason=Reason;
+		R.TargetHealthRatio = TargetHealthRatio;
 		R.RunId=Raid->BeginRun(Q.StageId,Q.QuestId,Q.BossId,Q.Difficulty,Saves->GetActiveSlotId());
 		if(Parts) for(const auto& P:Q.PartBreakRewards) R.BrokenParts.AddTag(P.Reward.RequiredBrokenPart);
 		if(!Raid->RecordResult(R)) Check(false,TEXT("result accepted"));
 		Raid->GetLastResult(R); Raid->EndRun(); return R;
+	}
+	bool CheckDefeatPayout(const FknightRaidResult& Result, const UKnightQuestDefinition& Quest,
+		const TMap<FPrimaryAssetId, int32>& StartingItems, int64 StartingMoney, int64 ExpectedGold) const
+	{
+		const auto* Save = GI->GetSubsystem<UknightSaveSubsystem>()->GetSaveGame();
+		if (Result.bSuccess || !Result.ClearRewardsEarned.IsEmpty() || Result.FirstBossSocketSlotsEarned != 0
+			|| Result.MoneyEarned != ExpectedGold || Save->Money != StartingMoney + ExpectedGold) return false;
+		TMap<FPrimaryAssetId, int32> ExpectedInventory = StartingItems;
+		TMap<FPrimaryAssetId, int32> ExpectedParts;
+		for (const FknightItemStack& Stack : Result.PartBreakRewardsEarned)
+		{
+			if (!Stack.Item || !Quest.PartBreakRewards.ContainsByPredicate([&](const auto& Entry)
+			{
+				return Entry.Reward.Item == Stack.Item && Result.BrokenParts.HasTagExact(Entry.Reward.RequiredBrokenPart)
+					&& Stack.Count >= Entry.Reward.MinCount && Stack.Count <= Entry.Reward.MaxCount;
+			})) return false;
+			const FPrimaryAssetId Id = Stack.Item->GetPrimaryAssetId();
+			ExpectedInventory.FindOrAdd(Id) += Stack.Count;
+			ExpectedParts.FindOrAdd(Id) += Stack.Count;
+		}
+		if (Result.FailReason != EknightRaidFailReason::Abandoned)
+		{
+			for (const auto& Entry : Quest.PartBreakRewards)
+				if (Entry.Reward.Chance >= 1.f && Result.BrokenParts.HasTagExact(Entry.Reward.RequiredBrokenPart)
+					&& !ExpectedParts.Contains(Entry.Reward.Item->GetPrimaryAssetId())) return false;
+		}
+		else if (!ExpectedParts.IsEmpty()) return false;
+		if (Result.Rewards.Num() != ExpectedParts.Num()) return false;
+		for (const FknightItemStack& Stack : Result.Rewards)
+			if (!Stack.Item || ExpectedParts.FindRef(Stack.Item->GetPrimaryAssetId()) != Stack.Count) return false;
+		return ExpectedInventory.OrderIndependentCompareEqual(Save->ItemCounts);
 	}
 	void RewardBatch(const UKnightQuestDefinition& Q)
 	{
@@ -128,13 +161,14 @@ struct FHardRewardsCheck
 			Check(Draws.Num()==Q.HardSocketRewardPool.Num(),Q.QuestId.ToString()+TEXT(": every local candidate was drawn"));
 			for(const auto& D:Draws) Report+=FString::Printf(TEXT("DRAW %s %s %d/100\n"),*Q.QuestId.ToString(),*D.Key.ToString(),D.Value);
 		}
-		const auto Before=Save->ItemCounts; const int64 Money=Save->Money;
-		for(auto Reason:{EknightRaidFailReason::KnightDestroyed,EknightRaidFailReason::Abandoned})
+		for (const auto Reason : {EknightRaidFailReason::KnightDestroyed, EknightRaidFailReason::TimeUp, EknightRaidFailReason::Abandoned})
 		{
-			const auto R=Record(Q,false,Reason,true);
-			Check(R.Rewards.IsEmpty() && R.ClearRewardsEarned.IsEmpty() && R.PartBreakRewardsEarned.IsEmpty()
-				&& Before.OrderIndependentCompareEqual(Save->ItemCounts) && Money==Save->Money,
-				Q.QuestId.ToString()+TEXT(": failure/abandon with broken parts grants nothing"));
+			const auto Before = Save->ItemCounts;
+			const int64 Money = Save->Money;
+			const auto R = Record(Q, false, Reason, true, 0.75f);
+			const int64 ExpectedGold = Reason == EknightRaidFailReason::Abandoned ? 0 : FMath::RoundToInt64(Q.MoneyReward / 4.0);
+			Check(CheckDefeatPayout(R, Q, Before, Money, ExpectedGold),
+				Q.QuestId.ToString() + TEXT(": defeat grants only eligible parts and 25% gold; abandon grants zero"));
 		}
 	}
 	void MovePointer(FVector2D Position)
@@ -485,8 +519,11 @@ struct FHardRewardsCheck
 					TEXT("actual death settlement: one socket, two distinct recorded part bonuses"));
 				Step=5; Next=FPlatformTime::Seconds()+4; return true;
 			}
-			Check(!R.bSuccess && R.Rewards.IsEmpty() && BeforeMoney==Saves->GetSaveGame()->Money
-				&& BeforeItems.OrderIndependentCompareEqual(Saves->GetSaveGame()->ItemCounts),TEXT("actual abandonment/death after breaks grants nothing"));
+			const auto* Quest = Catalog->FindQuest(RunIndex % 3 == 0 ? NormalIds[RunIndex / 3] : HardIds[RunIndex / 3]);
+			const double DamageRatio = R.FailReason == EknightRaidFailReason::Abandoned || R.TargetHealthRatio < 0.f
+				? 0.0 : 1.0 - static_cast<double>(R.TargetHealthRatio);
+			Check(Quest && CheckDefeatPayout(R, *Quest, BeforeItems, BeforeMoney, FMath::RoundToInt64(Quest->MoneyReward * DamageRatio)),
+				TEXT("actual defeat or abandonment uses the matching payout rules"));
 			Step=4;
 		}
 		if(Step==5)
