@@ -207,9 +207,13 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Progression|Rewards")
 	bool HasFirstDefeatedBoss(FName BossId) const;
 
-	/** Zero if never cleared. */
+	/** Best normal-difficulty time for the stage, or zero if none is recorded. */
 	UFUNCTION(BlueprintPure, Category="Knight|Progression")
 	float GetBestClearTime(FName StageId) const;
+
+	/** Best time for the stage and the requested difficulty, or zero if none is recorded. */
+	UFUNCTION(BlueprintPure, Category="Knight|Progression")
+	float GetBestClearTimeForDifficulty(FName StageId, EKnightQuestDifficulty Difficulty) const;
 
 	// Item box
 	UFUNCTION(BlueprintPure, Category="Knight|Progression")

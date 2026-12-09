@@ -562,10 +562,7 @@ void UknightProgressionSubsystem::HandleRaidResult(const FknightRaidResult& Inco
 	{
 		FknightStageRecord& Record = Save->StageRecords.FindOrAdd(Result.StageId);
 		++Record.ClearCount;
-		if (Record.BestClearTime <= 0.f || Result.ElapsedTime < Record.BestClearTime)
-		{
-			Record.BestClearTime = Result.ElapsedTime;
-		}
+		Record.RecordClearTime(Result.QuestContext.Difficulty, Result.ElapsedTime);
 	}
 	Save->AppliedRaidRuns.Add(Result.RunId);
 	if (UknightRaidSubsystem* const Raid = GetGameInstance()->GetSubsystem<UknightRaidSubsystem>())
@@ -625,10 +622,15 @@ bool UknightProgressionSubsystem::IsStageCleared(FName StageId) const
 
 float UknightProgressionSubsystem::GetBestClearTime(FName StageId) const
 {
+	return GetBestClearTimeForDifficulty(StageId, EKnightQuestDifficulty::Normal);
+}
+
+float UknightProgressionSubsystem::GetBestClearTimeForDifficulty(FName StageId, EKnightQuestDifficulty Difficulty) const
+{
 	StageId = KnightProgressionIds::Stage(StageId);
 	const UknightSaveGame* const Save = GetSave();
 	const FknightStageRecord* const Record = Save ? Save->StageRecords.Find(StageId) : nullptr;
-	return Record ? Record->BestClearTime : 0.f;
+	return Record ? Record->BestClearTimes.FindRef(Difficulty) : 0.f;
 }
 
 int32 UknightProgressionSubsystem::GetItemCount(const UknightItemDefinition* Item) const

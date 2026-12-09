@@ -349,6 +349,10 @@ bool UknightSaveSubsystem::MigrateSave(UknightSaveGame& Save) const
 			if (Entry.Value.BestClearTime > 0.f && (Existing->BestClearTime <= 0.f
 				|| Entry.Value.BestClearTime < Existing->BestClearTime))
 				Existing->BestClearTime = Entry.Value.BestClearTime;
+			for (const TPair<EKnightQuestDifficulty, float>& Time : Entry.Value.BestClearTimes)
+			{
+				Existing->RecordClearTime(Time.Key, Time.Value);
+			}
 		}
 		else Records.Add(Id, Entry.Value);
 	}

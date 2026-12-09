@@ -164,7 +164,9 @@ void UknightRaidResultScreen::ShowResult(const FknightRaidResult& Result)
 	// this run's time means this run set it.
 	const UGameInstance* const GameInstance = GetGameInstance();
 	const UknightProgressionSubsystem* const Progression = GameInstance ? GameInstance->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
-	const float BestTime = Progression && !Result.StageId.IsNone() ? Progression->GetBestClearTime(Result.StageId) : 0.f;
+	const float BestTime = Progression
+		? Progression->GetBestClearTimeForDifficulty(Result.StageId, Result.QuestContext.Difficulty)
+		: 0.f;
 	if (Txt_BestTime)
 	{
 		Txt_BestTime->SetText(BestTime > 0.f ? FormatRaidTime(BestTime) : INVTEXT("--:--.--"));
