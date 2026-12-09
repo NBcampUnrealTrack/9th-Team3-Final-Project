@@ -1237,6 +1237,16 @@ void UknightFinalUltimateCameraComponent::StopExternalShot(float BlendOut)
 	}
 }
 
+bool UknightFinalUltimateCameraComponent::IsShotOnScreen() const
+{
+	if (bShotActive && bViewOnShot)
+	{
+		return true;
+	}
+	const UWorld* const World = GetWorld();
+	return World && ShotReturnEndTime >= 0.0 && World->GetTimeSeconds() < ShotReturnEndTime;
+}
+
 bool UknightFinalUltimateCameraComponent::PreviewUltimateShot(AknightMonsterCharacterBase* TargetBoss, FName ShotKey, float Seconds)
 {
 	if (ShotKey == TEXT("Clear"))
@@ -1720,6 +1730,11 @@ void UknightFinalUltimateCameraComponent::EndShot(float BlendOut)
 		if (ViewTarget == ShotCamera.Get() || ViewTarget == PC->GetPawn())
 		{
 			PC->SetViewTargetWithBlend(PC->GetPawn(), BlendOut, VTBlend_EaseInOut, 2.f);
+			// 돌아가는 블렌드도 연출의 일부다. 끝날 때까지 HUD는 숨긴 채로 두고 결과 화면도 기다리게 한다(IsShotOnScreen).
+			if (const UWorld* const World = GetWorld())
+			{
+				ShotReturnEndTime = World->GetTimeSeconds() + FMath::Max(BlendOut, 0.f);
+			}
 		}
 	}
 	bViewOnShot = false;
