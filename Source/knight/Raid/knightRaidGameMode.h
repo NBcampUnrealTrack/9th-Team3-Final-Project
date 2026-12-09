@@ -61,6 +61,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Knight|Raid")
 	void RequestReturnToLobby();
 
+	/** Heukgwan's successful quest reports wait for confirmation before the ending. */
+	bool ShouldShowEndingCredits() const;
+
 	/** Test hook; expose only in development builds and test content. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Raid|Development", meta=(DevelopmentOnly))
 	void DebugFinishRaid(bool bSuccess);
@@ -292,6 +295,7 @@ private:
 	float PendingReturnDelay = 0.f;
 
 	virtual void ReturnToMainMenu() override;
+	bool bEndingCreditsStarted = false;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY()

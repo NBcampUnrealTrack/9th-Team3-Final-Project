@@ -1,4 +1,5 @@
 #include "Raid/knightRaidGameMode.h"
+#include "Raid/knightEndingCredits.h"
 #include "Raid/knightRaidIntroDirector.h"
 #include "Raid/knightRaidIntroDefinition.h"
 #include "Raid/knightRaidIntroTrigger.h"
@@ -1069,12 +1070,36 @@ void AknightRaidGameMode::NotifyPlayerDefeated()
 	FinishRaid(false, EknightRaidFailReason::KnightDestroyed);
 }
 
+bool AknightRaidGameMode::ShouldShowEndingCredits() const
+{
+	const auto* Instance = GetGameInstance();
+	const auto* Raid = Instance ? Instance->GetSubsystem<UknightRaidSubsystem>() : nullptr;
+	FknightRaidResult Result;
+	return Raid && Raid->GetLastResult(Result) && Result.bSuccess && Result.RunId == Raid->GetCurrentRunId()
+		&& Result.QuestContext.IsValid() && Result.QuestContext.BossId == TEXT("Heukgwan");
+}
+
 void AknightRaidGameMode::RequestReturnToLobby()
 {
-	const AknightRaidGameState* const State = GetRaidGameState();
-	if (State && (State->GetRaidPhase() == EknightRaidPhase::Success
-		|| State->GetRaidPhase() == EknightRaidPhase::Failed)) ReturnToMainMenu();
-	else AbandonRaid();
+	const auto* State = GetRaidGameState();
+	const auto Phase = State ? State->GetRaidPhase() : EknightRaidPhase::None;
+	if (Phase == EknightRaidPhase::Returning || bEndingCreditsStarted) return;
+	if (Phase != EknightRaidPhase::Success && Phase != EknightRaidPhase::Failed)
+	{
+		AbandonRaid();
+		return;
+	}
+	if (Phase == EknightRaidPhase::Success && ShouldShowEndingCredits())
+	{
+		if (IsFinishPresentationPlaying()) return;
+		const TWeakObjectPtr<AknightRaidGameMode> Raid(this);
+		bEndingCreditsStarted = KnightEndingCredits::Play(*GetGameInstance(), [Raid]()
+		{
+			if (AknightRaidGameMode* Mode = Raid.Get()) Mode->ReturnToMainMenu();
+		});
+		if (bEndingCreditsStarted) return;
+	}
+	ReturnToMainMenu();
 }
 
 void AknightRaidGameMode::DebugFinishRaid(bool bSuccess)
@@ -1306,6 +1331,7 @@ void AknightRaidGameMode::HandleFinishImpact()
 
 void AknightRaidGameMode::HandleFinishDone()
 {
+	if (ShouldShowEndingCredits()) return;
 	if (PendingReturnDelay > 0.f)
 	{
 		GetWorldTimerManager().SetTimer(PhaseTimer, this, &ThisClass::ReturnToMainMenu, PendingReturnDelay, false);
@@ -1388,9 +1414,9 @@ void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailRe
 	{
 		Result.ElapsedTime = FMath::Min(Result.ElapsedTime, RaidDefinition->TimeLimit);
 	}
-	if (bSuccess)
+	if (FailReason != EknightRaidFailReason::Abandoned)
 	{
-		// 막타로 부서진 부위는 사망보다 먼저 알려져 기록된다. 알림 순서가 바뀌어도 빠지지 않게 부위 상태를 한 번 더 확인한다.
+		// 정산 직전 파괴된 부위도 알림 순서에 관계없이 보상에 반영한다.
 		for (const TWeakObjectPtr<AknightMonsterCharacterBase>& Target : TargetMonsters)
 		{
 			const UknightMonsterPartComponent* const Parts = Target.IsValid() ? Target->GetPartComponent() : nullptr;
@@ -1444,6 +1470,7 @@ void AknightRaidGameMode::FinishRaid(bool bSuccess, EknightRaidFailReason FailRe
 	}
 	SetPhase(bSuccess ? EknightRaidPhase::Success : EknightRaidPhase::Failed);
 
+	if (bSuccess && ShouldShowEndingCredits()) return;
 	float Delay = bSuccess ? 20.f : 5.f;
 	if (RaidDefinition)
 	{

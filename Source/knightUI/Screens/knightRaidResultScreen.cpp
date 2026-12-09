@@ -185,7 +185,8 @@ void UknightRaidResultScreen::ShowResult(const FknightRaidResult& Result)
 	// The GameMode returns to base after this delay (none when abandoned, which travels at once).
 	ReturnDelay = -1.f;
 	const UWorld* const World = GetWorld();
-	if (const AknightRaidGameMode* const RaidMode = World ? World->GetAuthGameMode<AknightRaidGameMode>() : nullptr)
+	if (const AknightRaidGameMode* const RaidMode = World ? World->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
+		RaidMode && !RaidMode->ShouldShowEndingCredits())
 	{
 		ReturnDelay = bSuccess ? 20.f : 5.f;
 		if (const UknightRaidDefinition* const Definition = RaidMode->GetRaidDefinition())
@@ -492,7 +493,11 @@ void UknightRaidResultScreen::FinishReveal()
 	{
 		Banner->FinishRise();
 	}
-	Btn_Return->SetButtonText(LOCTEXT("ResultReturn", "지금 귀환"));
+	const UWorld* const World = GetWorld();
+	const auto* RaidMode = World ? World->GetAuthGameMode<AknightRaidGameMode>() : nullptr;
+	Btn_Return->SetButtonText(RaidMode && RaidMode->ShouldShowEndingCredits()
+		? LOCTEXT("ResultReturnToLobby", "로비로 귀환")
+		: LOCTEXT("ResultReturn", "지금 귀환"));
 }
 
 int32 UknightRaidResultScreen::NativePaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect,
