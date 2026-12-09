@@ -34,8 +34,8 @@ float UknightMMC_DefenseDown::CalculateBaseMagnitude_Implementation(const FGamep
 {
 	const int32 Stacks = FMath::Max(1, Spec.GetStackCount());
 	const UknightGameplayEffect_DefenseDown* const Def = Cast<UknightGameplayEffect_DefenseDown>(Spec.Def);
-	const float ReductionPerStack = Def ? Def->DefenseReductionPerStack : 0.25f;
-	const float MinMultiplier = Def ? Def->MinDefenseMultiplier : 0.25f;
+	const float ReductionPerStack = Def ? Def->DefenseReductionPerStack : 0.1f;
+	const float MinMultiplier = Def ? Def->MinDefenseMultiplier : 0.7f;
 	return FMath::Clamp(1.f - ReductionPerStack * static_cast<float>(Stacks), MinMultiplier, 1.f);
 }
 
