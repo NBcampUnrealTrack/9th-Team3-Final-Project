@@ -143,6 +143,17 @@ int32 UknightSettingsCheckCommandlet::Main(const FString& Params)
             &&Screen->DraftGraphics.DisplayID==Staged.DisplayID&&Screen->DraftGraphics.FrameRateLimit==144&&Screen->DraftGraphics.bVSync
             &&Screen->DraftGraphics.Shadows==FKnightGraphicsChoice().Shadows,TEXT("graphics Defaults resets quality but keeps display choices"));
         Screen->Revert();
+        // 전체 품질 프리셋은 행이 없는 GI·반사·셰이딩·폴리지·지형(SceneQuality)까지 바꿔 저장한다(낮음인데 Lumen이 매우 높음으로 남던 문제).
+        // 이 커맨드렛 환경에서는 품질 적용 뒤 sg.* 값이 바뀌지 않으므로(기존 그림자 칸도 같음) 저장된 선택값만 본다.
+        {
+            const int32 SavedScene=Screen->SavedGraphics.SceneQuality;
+            Screen->ApplyPreset(0);
+            Check(Screen->DraftGraphics.SceneQuality==0,TEXT("Low preset also sets GI, reflections, shading, foliage and landscape"));
+            Screen->Apply();
+            Check(Screen->SavedGraphics.SceneQuality==0&&!Screen->IsDirty(),TEXT("Low preset hidden quality is applied and saved"));
+            Screen->ApplyPreset(SavedScene); Screen->Apply();
+            Check(Screen->SavedGraphics.SceneQuality==SavedScene,TEXT("preset restores hidden quality groups"));
+        }
         Screen->SetTab(1);
         TArray<UknightSettingRow*> Keys; for(UknightSettingRow* R:Screen->Rows)if(R->GetItem().Type==EKnightSettingControl::Key)Keys.Add(R);
         Check(Keys.Num()>1,TEXT("actual registered Enhanced Input mappings populate controls"));

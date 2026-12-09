@@ -146,7 +146,8 @@ namespace
 	bool IsUniformQuality(const FKnightGraphicsChoice& Graphics)
 	{
 		const int32 Q = Graphics.AntiAliasing;
-		return Graphics.Shadows == Q && Graphics.Textures == Q && Graphics.Effects == Q && Graphics.PostProcess == Q && Graphics.ViewDistance == Q;
+		return Graphics.Shadows == Q && Graphics.Textures == Q && Graphics.Effects == Q && Graphics.PostProcess == Q && Graphics.ViewDistance == Q
+			&& Graphics.SceneQuality == Q;
 	}
 
 	FKnightSettingItem Rotator(FName Id, const FText& Label, const FText& Description, const TArray<FString>& Options)
@@ -639,6 +640,8 @@ void UKnightSettingsWidget::ApplyPreset(int32 Quality)
 	DraftGraphics.Effects = Quality;
 	DraftGraphics.PostProcess = Quality;
 	DraftGraphics.ViewDistance = Quality;
+	// 행이 없는 GI·반사·셰이딩·폴리지·지형도 함께 바꾼다.
+	DraftGraphics.SceneQuality = Quality;
 }
 
 void UKnightSettingsWidget::PreviewAudio(const UknightSharedSettings* Settings) const

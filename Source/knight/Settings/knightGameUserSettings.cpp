@@ -70,6 +70,7 @@ bool FKnightGraphicsChoice::operator==(const FKnightGraphicsChoice& Other) const
 		&& AntiAliasing == Other.AntiAliasing && Shadows == Other.Shadows
 		&& Textures == Other.Textures && Effects == Other.Effects
 		&& PostProcess == Other.PostProcess && ViewDistance == Other.ViewDistance
+		&& SceneQuality == Other.SceneQuality
 		&& FMath::IsNearlyEqual(RenderScale, Other.RenderScale)
 		&& bMotionBlur == Other.bMotionBlur && DLSSMode == Other.DLSSMode;
 }
@@ -155,6 +156,7 @@ void UknightGameUserSettings::ApplyStartupBenchmark()
 		{
 			SetAntiAliasingQuality(Measured.AntiAliasingQuality);
 			SetViewDistanceQuality(Measured.ViewDistanceQuality);
+			SetSceneQuality(Measured.GlobalIlluminationQuality);
 			SetShadowQuality(Measured.ShadowQuality);
 			SetTextureQuality(Measured.TextureQuality);
 			SetVisualEffectQuality(Measured.EffectsQuality);
@@ -357,7 +359,7 @@ bool UknightGameUserSettings::ValidateGraphics(const FKnightGraphicsChoice& Choi
 		Error = NSLOCTEXT("KnightSettings", "InvalidFPS", "FPS 제한을 확인해 주세요.");
 		return false;
 	}
-	for (int32 Quality : {Choice.AntiAliasing, Choice.Shadows, Choice.Textures, Choice.Effects, Choice.PostProcess, Choice.ViewDistance})
+	for (int32 Quality : {Choice.AntiAliasing, Choice.Shadows, Choice.Textures, Choice.Effects, Choice.PostProcess, Choice.ViewDistance, Choice.SceneQuality})
 	{
 		if (Quality < 0 || Quality > 3)
 		{
@@ -423,6 +425,8 @@ FKnightGraphicsChoice UknightGameUserSettings::GetActiveGraphics() const
 	Result.Effects = GetVisualEffectQuality();
 	Result.PostProcess = GetPostProcessingQuality();
 	Result.ViewDistance = GetViewDistanceQuality();
+	// 다섯 그룹은 늘 같은 값으로 정하므로 GI 값을 대표로 읽는다.
+	Result.SceneQuality = GetGlobalIlluminationQuality();
 	Result.RenderScale = ScalabilityQuality.ResolutionQuality;
 	Result.bMotionBlur = bMotionBlurEnabled;
 	Result.DLSSMode = DLSSMode;
@@ -480,6 +484,7 @@ void UknightGameUserSettings::SetGraphics(const FKnightGraphicsChoice& Choice)
 	SetVisualEffectQuality(Choice.Effects);
 	SetPostProcessingQuality(Choice.PostProcess);
 	SetViewDistanceQuality(Choice.ViewDistance);
+	SetSceneQuality(Choice.SceneQuality);
 	if (Choice.RenderScale > 0.f)
 	{
 		SetResolutionScaleValueEx(Choice.RenderScale);
@@ -497,6 +502,15 @@ void UknightGameUserSettings::SetGraphics(const FKnightGraphicsChoice& Choice)
 	}
 	bMotionBlurEnabled = Choice.bMotionBlur;
 	DLSSMode = Choice.DLSSMode;
+}
+
+void UknightGameUserSettings::SetSceneQuality(int32 Quality)
+{
+	SetGlobalIlluminationQuality(Quality);
+	SetReflectionQuality(Quality);
+	SetShadingQuality(Quality);
+	SetFoliageQuality(Quality);
+	SetLandscapeQuality(Quality);
 }
 
 bool UknightGameUserSettings::ApplyPendingGraphicsAtStartup()
