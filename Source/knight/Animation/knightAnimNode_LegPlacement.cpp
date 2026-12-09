@@ -67,9 +67,11 @@ void FAnimNode_knightLegPlacement::InitializeBoneReferences(const FBoneContainer
 		Leg.LockCurve = MakeFootLockCurveName(Leg.FootBone.BoneName);
 		// 고정 상태는 여기서 지우지 않는다. 이 함수는 LOD가 바뀔 때마다 다시 불려서, 지우면 붙잡고 있던 발이 그 순간 애니메이션
 		// 위치로 튄다. 체인을 못 만든 다리만 아래에서 지운다(평가를 건너뛴 동안의 초기화는 Evaluate가 따로 한다).
-		// 발 -> 무릎 -> 허벅지 순서로 부모를 따라 올라가 2본 체인을 만든다.
+		// 발 -> 무릎 -> 허벅지 순서로 부모를 따라 올라가 2본 체인을 만든다. bDigitigrade면 발굽 관절에서 한 칸 위부터 센다.
 		const int32 Foot = RefSkeleton.FindBoneIndex(Leg.FootBone.BoneName);
-		const int32 Joint = Foot != INDEX_NONE ? RefSkeleton.GetParentIndex(Foot) : INDEX_NONE;
+		const int32 Ankle = Leg.bDigitigrade && Foot != INDEX_NONE ? RefSkeleton.GetParentIndex(Foot) : INDEX_NONE;
+		const int32 ChainEnd = Leg.bDigitigrade ? Ankle : Foot;
+		const int32 Joint = ChainEnd != INDEX_NONE ? RefSkeleton.GetParentIndex(ChainEnd) : INDEX_NONE;
 		const int32 Root = Joint != INDEX_NONE ? RefSkeleton.GetParentIndex(Joint) : INDEX_NONE;
 		if (Root == INDEX_NONE)
 		{
@@ -78,10 +80,12 @@ void FAnimNode_knightLegPlacement::InitializeBoneReferences(const FBoneContainer
 		}
 		Leg.JointBone = FBoneReference(RefSkeleton.GetBoneName(Joint));
 		Leg.RootBone = FBoneReference(RefSkeleton.GetBoneName(Root));
+		Leg.AnkleBone = Leg.bDigitigrade ? FBoneReference(RefSkeleton.GetBoneName(Ankle)) : FBoneReference();
 		Leg.JointBone.Initialize(RequiredBones);
 		Leg.RootBone.Initialize(RequiredBones);
+		Leg.AnkleBone.Initialize(RequiredBones);
 		Leg.bChainValid = Leg.FootBone.IsValidToEvaluate(RequiredBones) && Leg.JointBone.IsValidToEvaluate(RequiredBones)
-			&& Leg.RootBone.IsValidToEvaluate(RequiredBones);
+			&& Leg.RootBone.IsValidToEvaluate(RequiredBones) && (!Leg.bDigitigrade || Leg.AnkleBone.IsValidToEvaluate(RequiredBones));
 		if (!Leg.bChainValid)
 		{
 			// 이 LOD에서 다리 뼈가 빠졌다. 다시 들어올 때 예전 고정 위치를 쓰지 않게 지운다.
@@ -99,7 +103,8 @@ void FAnimNode_knightLegPlacement::InitializeBoneReferences(const FBoneContainer
 			}
 			return Result.GetLocation();
 		};
-		Leg.LengthCS = (RefComponentLocation(Foot) - RefComponentLocation(Root)).Size();
+		// bDigitigrade여도 예전처럼 발 위 두 마디 길이로 잰다. 걸음·끌림 기준(StepTriggerRatio 등)이 이 길이에 맞춰 조정돼 있다.
+		Leg.LengthCS = (RefComponentLocation(Foot) - RefComponentLocation(Leg.bDigitigrade ? Joint : Root)).Size();
 
 		// 어깨뼈: 다리 뿌리의 부모가 이 다리만의 뼈일 때만. 골반·가슴처럼 다른 발도 매달린 뼈를 돌리면 그 발까지 끌려간다.
 		Leg.ShoulderBone = FBoneReference();
@@ -500,8 +505,9 @@ void FAnimNode_knightLegPlacement::UpdateFootLockState(FknightLegPlacementLeg& L
 	else if (bPlanted && !Leg.bWaitForLift)
 	{
 		// 풀리던 중이면 지금 보이는 위치(고정과 애니메이션 사이)에서 다시 잡아야 발이 튀지 않는다.
-		Leg.LockedLocation = FMath::Lerp(AnimFootWorld, Leg.LockedLocation, static_cast<double>(Leg.LockAlpha));
-		Leg.LockedYaw = ComponentYaw + Leg.LockAlpha * FRotator::NormalizeAxis(Leg.LockedYaw - ComponentYaw);
+		const float Blend = GetLockBlend(Leg);
+		Leg.LockedLocation = FMath::Lerp(AnimFootWorld, Leg.LockedLocation, static_cast<double>(Blend));
+		Leg.LockedYaw = ComponentYaw + Blend * FRotator::NormalizeAxis(Leg.LockedYaw - ComponentYaw);
 		Leg.LockAlpha = 1.f;
 		Leg.ReleaseLift = 0.0;
 		Leg.bLocked = true;
@@ -512,6 +518,11 @@ void FAnimNode_knightLegPlacement::UpdateFootLockState(FknightLegPlacementLeg& L
 	{
 		Leg.LockAlpha = Leg.ReleaseTime > 0.f ? FMath::Max(0.f, Leg.LockAlpha - FootLockDeltaTime / Leg.ReleaseTime) : 0.f;
 	}
+}
+
+float FAnimNode_knightLegPlacement::GetLockBlend(const FknightLegPlacementLeg& Leg) const
+{
+	return bSmoothFootRelease ? FMath::SmoothStep(0.f, 1.f, Leg.LockAlpha) : Leg.LockAlpha;
 }
 
 void FAnimNode_knightLegPlacement::ApplyFootLock(const FknightLegPlacementLeg& Leg, const FVector& AnimFootWorld, const FTransform& ComponentToWorld,
@@ -540,16 +551,17 @@ void FAnimNode_knightLegPlacement::ApplyFootLock(const FknightLegPlacementLeg& L
 
 	// 높이는 지면 맞추기 몫이라 XY만 붙잡는다. 컴포넌트는 요만 도니 컴포넌트 XY 평면 = 월드 수평면이다.
 	const FVector TargetCS = ComponentToWorld.InverseTransformPosition(FVector(TargetWorld.X, TargetWorld.Y, AnimFootWorld.Z));
-	InOutEffectorCS.X = FMath::Lerp(InOutEffectorCS.X, TargetCS.X, static_cast<double>(Leg.LockAlpha));
-	InOutEffectorCS.Y = FMath::Lerp(InOutEffectorCS.Y, TargetCS.Y, static_cast<double>(Leg.LockAlpha));
-	InOutEffectorCS.Z += Leg.bStepping ? Lift : Lift * Leg.LockAlpha;
+	const float Blend = GetLockBlend(Leg);
+	InOutEffectorCS.X = FMath::Lerp(InOutEffectorCS.X, TargetCS.X, static_cast<double>(Blend));
+	InOutEffectorCS.Y = FMath::Lerp(InOutEffectorCS.Y, TargetCS.Y, static_cast<double>(Blend));
+	InOutEffectorCS.Z += Leg.bStepping ? Lift : Lift * Blend;
 	// 몸이 돈 만큼 발을 반대로 돌려 월드 방향을 유지한다. 상한을 넘으면 발목이 정강이 대비 비틀리지 않게 그만큼은 몸을 따라 돈다.
 	double YawOffset = FRotator::NormalizeAxis(TargetYaw - ComponentYaw);
 	if (MaxFootLockYaw > 0.f)
 	{
 		YawOffset = FMath::Clamp(YawOffset, -static_cast<double>(MaxFootLockYaw), static_cast<double>(MaxFootLockYaw));
 	}
-	OutYawCorrection = Leg.LockAlpha * YawOffset;
+	OutYawCorrection = Blend * YawOffset;
 }
 
 void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms)
@@ -572,6 +584,9 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		FknightLegPlacementLeg* Leg;
 		/** 애니메이션에서 발 뼈가 접지점(가장 낮은 발가락)보다 높은 만큼. 다운 바닥 맞춤에서 발을 바닥 위로 받칠 때 쓴다. */
 		double FootAboveContact = 0.0;
+		/** bDigitigrade 다리의 발굽 관절(IK 끝 뼈). 아니면 INDEX_NONE. */
+		FCompactPoseBoneIndex Ankle = FCompactPoseBoneIndex(INDEX_NONE);
+		FTransform AnkleCS = FTransform::Identity;
 	};
 
 	// LOD 등으로 평가를 건너뛰었으면 그동안 몸이 움직였으니 이전 고정 위치를 버린다.
@@ -631,6 +646,11 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		Poses.Add({ Root, Joint, Foot, Output.Pose.GetComponentSpaceTransform(Root), Output.Pose.GetComponentSpaceTransform(Joint),
 			FootCS, Leg.Offset * WorldToComponent * FloorOffsetScale, FootCS.GetLocation().Z, GroundSnap, &Leg,
 			FootCS.GetLocation().Z - LowestContactZ });
+		if (Leg.bDigitigrade)
+		{
+			Poses.Last().Ankle = Leg.AnkleBone.GetCompactPoseIndex(BoneContainer);
+			Poses.Last().AnkleCS = Output.Pose.GetComponentSpaceTransform(Poses.Last().Ankle);
+		}
 	}
 	if (Poses.IsEmpty())
 	{
@@ -743,6 +763,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		Pose.RootCS = Pose.RootCS * PelvisDelta;
 		Pose.JointCS = Pose.JointCS * PelvisDelta;
 		Pose.FootCS = Pose.FootCS * PelvisDelta;
+		Pose.AnkleCS = Pose.AnkleCS * PelvisDelta;
 		AnimFeetWorld.Add(ComponentToWorld.TransformPosition(Pose.FootCS.GetLocation()));
 		// 섞인 모든 포즈가 디딘 상태(커브 ≈ 1)일 때만 고정한다. 몽타주 블렌드가 시작되면 바로 풀기 시작해서
 		// 발 이동이 포즈 블렌드와 함께 일어나고, 블렌드 중간 자세에서 고정하지 않는다. 공중이거나 꺼져 있으면 푼다.
@@ -903,14 +924,29 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 				OutBoneTransforms.Add(FBoneTransform(ShoulderIndex, ShoulderNew));
 			}
 		}
+		// IK 끝 뼈. 지행 다리면 발굽 관절이고, 발 목표에서 발굽 관절-발 마디(애니메이션 모양, 발 고정이 돌린 만큼 같이 돌림)를 뺀 곳을 노린다.
+		// 그러면 발을 붙잡는 보정을 허벅지·정강이가 나눠 지고, 발굽 관절 각도는 애니메이션대로 남는다.
+		const bool bAnkle = Pose.Ankle.IsValid();
+		FTransform EndCS = FootCS;
+		FVector LowerSegment = FVector::ZeroVector;
+		if (bAnkle)
+		{
+			const FQuat YawQuat(FVector::UpVector, FMath::DegreesToRadians(YawCorrection));
+			EndCS = Pose.AnkleCS;
+			EndCS.SetRotation(YawQuat * EndCS.GetRotation());
+			LowerSegment = YawQuat.RotateVector(Pose.FootCS.GetLocation() - Pose.AnkleCS.GetLocation());
+			Effector -= LowerSegment;
+		}
+		const FVector UnlockedEnd = bAnkle ? UnlockedEffector - (Pose.FootCS.GetLocation() - Pose.AnkleCS.GetLocation()) : UnlockedEffector;
+
 		// 다리를 끝까지 펴지 않는다. 애니메이션의 뻗은 길이를 넘는 만큼만, 최대 길이(MaxLegExtension)에 가까워질수록 덜 늘린다.
 		// 닿지 못한 만큼은 발이 덜 내려가거나(접지) 몸 쪽으로 끌려온다(고정). 고정된 발은 다음 프레임에 걸음을 뗀다.
 		const FVector RootLocation = RootCS.GetLocation();
-		const double ChainLength = (JointCS.GetLocation() - RootLocation).Size() + (FootCS.GetLocation() - JointCS.GetLocation()).Size();
+		const double ChainLength = (JointCS.GetLocation() - RootLocation).Size() + (EndCS.GetLocation() - JointCS.GetLocation()).Size();
 		Pose.Leg->bOverReach = false;
 		if (MaxLegExtension < 1.f && ChainLength > UE_KINDA_SMALL_NUMBER)
 		{
-			const double AnimReach = (FootCS.GetLocation() - RootLocation).Size();
+			const double AnimReach = (EndCS.GetLocation() - RootLocation).Size();
 			const double MaxReach = FMath::Max(AnimReach, ChainLength * MaxLegExtension);
 			const FVector ToEffector = Effector - RootLocation;
 			const double Desired = ToEffector.Size();
@@ -923,7 +959,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 				Effector = RootLocation + ToEffector * (Reach / Desired);
 				// 걸음은 발 고정이 늘린 거리만 줄일 수 있다. 다리가 이미 펴진 자세에서 바닥이 낮아 생긴 모자람(높이 차)까지 세면,
 				// 제자리에 서 있어도 딛고 나서 또 모자라 발을 계속 들었다 놓는다(흑관 대기 자세).
-				const double UnlockedDesired = (UnlockedEffector - RootLocation).Size();
+				const double UnlockedDesired = (UnlockedEnd - RootLocation).Size();
 				Pose.Leg->bOverReach = Pose.Leg->bLocked && Desired - Reach > ChainLength * 0.02
 					&& Desired - UnlockedDesired > ChainLength * 0.02;
 			}
@@ -932,7 +968,7 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		// 무릎이 원래 굽은 쪽을 유지하도록, 엉덩이-발 선에서 무릎 쪽으로 밀어 낸 점을 무릎 목표로 쓴다.
 		// 애니메이션 다리가 거의 펴져 굽은 쪽이 흐리면 마지막으로 분명했던 방향을 쓴다.
 		// bPoleFollowsLockedFoot면 엉덩이-발 선을 실제로 디딜 위치(Effector)로 그어, 고정된 발이 멀리 끌려도 굽는 면이 다리 축을 따라간다.
-		const FVector Axis = ((bPoleFollowsLockedFoot ? Effector : FootCS.GetLocation()) - RootLocation).GetSafeNormal();
+		const FVector Axis = ((bPoleFollowsLockedFoot ? Effector : EndCS.GetLocation()) - RootLocation).GetSafeNormal();
 		const FVector JointOffset = JointCS.GetLocation() - RootLocation;
 		const FVector Bend = JointOffset - Axis * FVector::DotProduct(JointOffset, Axis);
 		if (Bend.Size() > ChainLength * 0.02)
@@ -941,10 +977,20 @@ void FAnimNode_knightLegPlacement::EvaluateSkeletalControl_AnyThread(FComponentS
 		}
 		const FVector BendDir = !Pose.Leg->LastBendDirCS.IsNearlyZero() ? Pose.Leg->LastBendDirCS : Bend.GetSafeNormal();
 		const FVector JointTarget = JointCS.GetLocation() + BendDir * ChainLength;
-		AnimationCore::SolveTwoBoneIK(RootCS, JointCS, FootCS, JointTarget, Effector, false, 1.0, 1.0);
+		AnimationCore::SolveTwoBoneIK(RootCS, JointCS, EndCS, JointTarget, Effector, false, 1.0, 1.0);
 
 		OutBoneTransforms.Add(FBoneTransform(Pose.Root, RootCS));
 		OutBoneTransforms.Add(FBoneTransform(Pose.Joint, JointCS));
+		if (bAnkle)
+		{
+			// 발은 발굽 관절에 붙은 채 따라간다(발 회전은 발 고정이 정한 방향 그대로).
+			OutBoneTransforms.Add(FBoneTransform(Pose.Ankle, EndCS));
+			FootCS.SetLocation(EndCS.GetLocation() + LowerSegment);
+		}
+		else
+		{
+			FootCS = EndCS;
+		}
 		OutBoneTransforms.Add(FBoneTransform(Pose.Foot, FootCS));
 	}
 	OutBoneTransforms.Sort(FCompareBoneTransformIndex());
