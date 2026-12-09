@@ -623,7 +623,7 @@ EknightHitOutcome UknightGameplayAbility_JanhyangResonance::HitPlayer(APawn& Pla
 {
 	FknightMeleeHitParams Params;
 	Params.DamageEffect = UknightGameplayEffect_Damage::StaticClass();
-	Params.BaseDamage = bScream ? 22.f : 12.f;
+	Params.BaseDamage = bScream ? 26.f : 12.f;
 	Params.MotionValue = 0.f;
 	Params.PoiseDamage = 0.f;
 	Params.bCanBeParried = true;

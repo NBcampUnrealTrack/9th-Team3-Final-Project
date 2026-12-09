@@ -24,6 +24,7 @@
 #include "System/knightGameplayTags.h"
 #include "Monster/knightMonsterGuardPushComponent.h"
 #include "Combat/knightCombatTypes.h"
+#include "Combat/knightHitReactionComponent.h"
 #include "Combat/knightMeleeTraceComponent.h"
 #include "knight.h"
 
@@ -234,6 +235,19 @@ void UknightGameplayAbility_HitReact::ActivateAbility(const FGameplayAbilitySpec
 	Task->OnInterrupted.AddDynamic(this, &ThisClass::OnMontageFinished);
 	Task->OnCancelled.AddDynamic(this, &ThisClass::OnMontageFinished);
 	Task->ReadyForActivation();
+	if (ActiveType == EknightHitReactType::Flinch && IsActive())
+	{
+		if (const UknightHitReactionComponent* const HitReaction = Avatar->FindComponentByClass<UknightHitReactionComponent>())
+		{
+			const float MaxFlinchDuration = HitReaction->GetActiveMaxFlinchDuration();
+			if (MaxFlinchDuration > 0.f)
+			{
+				UAbilityTask_WaitDelay* const DelayTask = UAbilityTask_WaitDelay::WaitDelay(this, MaxFlinchDuration);
+				DelayTask->OnFinish.AddDynamic(this, &ThisClass::OnMontageFinished);
+				DelayTask->ReadyForActivation();
+			}
+		}
+	}
 	if (ActiveType == EknightHitReactType::Knockdown && IsActive() && ASC->GetAnimatingAbility() == this && ASC->GetCurrentMontage() == Montage)
 	{
 		FKnightHapticKnockdownScope::ConfirmMontageStarted(Avatar, TriggerEventData->ContextHandle.Get());
@@ -357,6 +371,10 @@ void UknightGameplayAbility_HitReact::ApplyImpactFeel(AActor& Avatar, const AAct
 
 void UknightGameplayAbility_HitReact::OnMontageFinished()
 {
+	if (!IsActive())
+	{
+		return;
+	}
 	EndAbility(GetCurrentAbilitySpecHandle(), GetCurrentActorInfo(), GetCurrentActivationInfo(), true, false);
 }
 

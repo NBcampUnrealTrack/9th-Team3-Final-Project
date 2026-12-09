@@ -1111,6 +1111,7 @@ void AknightMonsterCharacterBase::HandleTargetChanged(AActor* OldTarget, AActor*
 		return;
 	}
 	bHasEngaged = true;
+	EngageTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	StartLoopSounds(true);
 
 	FGameplayEventData Payload;
@@ -1125,7 +1126,13 @@ void AknightMonsterCharacterBase::MarkEntrancePresented()
 	// Retreat and reposition abilities use the battle arena after a staged arrival.
 	HomeLocation = GetActorLocation();
 	bHasEngaged = true;
+	EngageTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	StartLoopSounds(true);
+}
+
+float AknightMonsterCharacterBase::GetTimeSinceEngage(double WorldTime) const
+{
+	return bHasEngaged && EngageTime >= 0.0 ? FMath::Max(0.f, static_cast<float>(WorldTime - EngageTime)) : 0.f;
 }
 
 void AknightMonsterCharacterBase::HandleParried(const FGameplayEventData* Payload)

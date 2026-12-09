@@ -32,6 +32,9 @@ class KNIGHT_API UknightHitReactionComponent : public UActorComponent
 public:
 	UknightHitReactionComponent();
 
+	/** 현재 처리 중인 Event.Damaged 피격의 약경직 최대 지속 시간(초). 0이면 제한 없음. */
+	float GetActiveMaxFlinchDuration() const { return ActiveEventMaxFlinchDuration; }
+
 	/**
 	 * 어느 액터든 그로기가 터져 Event.PoiseBroken을 보낸 직후 알린다(일반 공격·스킬·패링 그로기 모두 여기를 지난다).
 	 * 플레이어의 그로기 연출(UknightGroggyFeedbackComponent)이 듣고, 자기가 일으킨 그로기만 처리한다. 반응 자체는 바꾸지 않는다.
@@ -61,6 +64,8 @@ private:
 	FGameplayEffectContextHandle PendingContext;
 	float PendingDamage = 0.f;
 	float PendingPoiseDamage = 0.f;
+	float PendingMaxFlinchDuration = 0.f;
+	float ActiveEventMaxFlinchDuration = 0.f;
 	bool bPendingPoiseBroken = false;
 	bool bHasPending = false;
 };

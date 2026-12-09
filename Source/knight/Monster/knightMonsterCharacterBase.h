@@ -124,6 +124,12 @@ public:
 	UknightMonsterTargetingComponent* GetTargetingComponent() const { return TargetingComponent; }
 	/** Entrance supplied the encounter roar; do not replay its ability on first perception. */
 	void MarkEntrancePresented();
+
+	/** 첫 조우 여부. */
+	bool HasEngaged() const { return bHasEngaged; }
+
+	/** 첫 조우 이후 지난 시간(초). 아직 조우 전이면 0을 돌려준다. */
+	float GetTimeSinceEngage(double WorldTime) const;
 	UknightMonsterMovementComponent* GetMonsterMovementComponent() const;
 	const UknightMonsterDefinition* GetMonsterDefinition() const { return MonsterDefinition; }
 	bool ShouldShowParryTell() const { return bShowParryTell; }
@@ -480,6 +486,8 @@ private:
 	bool CompleteFinalExecution(AActor* Executor);
 	void Die(AActor* Killer, float Magnitude, const FGameplayEffectContextHandle& Context);
 	bool bHasEngaged = false;
+	/** 첫 조우(또는 등장 연출 종료 후 전투 개시) 시각(월드 초). */
+	double EngageTime = -1.0;
 	bool bInPhase2 = false;
 	/** 반응 중에 2페이즈 체력을 넘겨 State.Monster.Reacting이 풀리기를 기다리는 중. */
 	bool bPhase2Pending = false;
