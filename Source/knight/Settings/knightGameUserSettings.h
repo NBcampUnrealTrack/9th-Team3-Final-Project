@@ -46,6 +46,11 @@ struct FKnightGraphicsChoice
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Effects = 3;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 PostProcess = 3;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 ViewDistance = 3;
+	/**
+	 * 설정창에 행이 없는 나머지 품질 그룹(GI·반사·셰이딩·폴리지·지형)을 한 값으로 묶는다. 전체 품질 프리셋이 함께 바꾼다.
+	 * 이 값이 없으면 '낮음'을 골라도 Lumen GI·반사가 '매우 높음'으로 남아 GPU를 크게 쓴다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 SceneQuality = 3;
 	/** Zero uses the project's native screen-percentage policy. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) float RenderScale = 0.f;
 	UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bMotionBlur = DefaultMotionBlur;
@@ -134,6 +139,8 @@ public:
 private:
 	/** Sets the engine values without applying them. */
 	void SetGraphics(const FKnightGraphicsChoice& Choice);
+	/** GI·반사·셰이딩·폴리지·지형 품질을 한꺼번에 정한다(적용은 하지 않음). */
+	void SetSceneQuality(int32 Quality);
 	void ApplyDLSSRendering();
 
 	UPROPERTY(Config)

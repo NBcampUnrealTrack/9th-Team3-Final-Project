@@ -68,6 +68,21 @@ void UknightGameplayAbility_MonsterProjectileAttack::ActivateAbility(const FGame
 		NextShotTime = ShotTimes[0];
 		EndTime = ShotTimes.Last() + RecoveryTime;
 	}
+	// 몸을 다 돌린 뒤에 발사 모션을 시작하면 돌기 전 대기 동안은 시간을 세지 않는다(HandleTick).
+	bWaitingForTurn = bStartAfterTurn && IsStartTurning();
+	if (!bWaitingForTurn)
+	{
+		BeginShots();
+	}
+	UAbilityTask_Repeat* const Task = UAbilityTask_Repeat::RepeatAction(this, knightMonsterProjectile::TickInterval, knightMonsterProjectile::MaxTicks);
+	Task->OnPerformAction.AddDynamic(this, &ThisClass::HandleTick);
+	TickTask = Task;
+	Task->ReadyForActivation();
+}
+
+void UknightGameplayAbility_MonsterProjectileAttack::BeginShots()
+{
+	bWaitingForTurn = false;
 	if (AuraResumeAfterLastShot > 0.f)
 	{
 		if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo()))
@@ -85,14 +100,18 @@ void UknightGameplayAbility_MonsterProjectileAttack::ActivateAbility(const FGame
 		UAbilityTask_PlayMontageAndWait* const MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage);
 		MontageTask->ReadyForActivation();
 	}
-	UAbilityTask_Repeat* const Task = UAbilityTask_Repeat::RepeatAction(this, knightMonsterProjectile::TickInterval, knightMonsterProjectile::MaxTicks);
-	Task->OnPerformAction.AddDynamic(this, &ThisClass::HandleTick);
-	TickTask = Task;
-	Task->ReadyForActivation();
 }
 
 void UknightGameplayAbility_MonsterProjectileAttack::HandleTick(int32 ActionNumber)
 {
+	if (bWaitingForTurn)
+	{
+		if (IsStartTurning())
+		{
+			return;
+		}
+		BeginShots();
+	}
 	Elapsed += GetMonsterTimeStep(knightMonsterProjectile::TickInterval);
 	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
 	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;

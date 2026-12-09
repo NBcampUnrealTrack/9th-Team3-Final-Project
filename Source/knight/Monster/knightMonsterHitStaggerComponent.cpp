@@ -127,6 +127,21 @@ void UknightMonsterHitStaggerComponent::HandleDamaged(AActor* Instigator, AActor
 
 	const UGameplayAbility* const SourceAbility = Spec ? Spec->GetContext().GetAbility() : nullptr;
 	const bool bHeavy = SourceAbility && SourceAbility->GetAssetTags().HasAny(HeavyAttackTags);
+	if (!bPlayStaggerAnimation)
+	{
+		if (StaggerSound)
+		{
+			UGameplayStatics::SpawnSoundAttached(StaggerSound, AnimInstance->GetSkelMeshComponent(), SoundAttachName);
+		}
+		if (!bStaggering)
+		{
+			bStaggering = true;
+			ASC->AddLooseGameplayTag(knightGameplayTags::State_Monster_Reacting);
+		}
+		World->GetTimerManager().SetTimer(EndTimer, this, &ThisClass::EndStagger, LightDuration, false);
+		UE_LOG(LogknightAI, Log, TEXT("%s: hit stagger without animation %.2fs."), *GetOwner()->GetName(), LightDuration);
+		return;
+	}
 	UAnimMontage* const Montage = AnimInstance->PlaySlotAnimationAsDynamicMontage(Sequence, TEXT("DefaultSlot"), 0.08f, bHeavy ? 0.2f : LightBlendOut, PlayRate);
 	// 슬롯은 몽타주 무게가 1보다 작으면 나머지를 지금 자세로 채운다. 같은 애니메이션을 작게 보이게 한다.
 	if (FAnimMontageInstance* const Instance = Montage ? AnimInstance->GetActiveInstanceForMontage(Montage) : nullptr)

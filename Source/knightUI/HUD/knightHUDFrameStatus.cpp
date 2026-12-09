@@ -1,5 +1,7 @@
 #include "HUD/knightHUDFrameStatus.h"
 
+#include "AbilitySystem/Effects/knightGameplayEffect_DefenseDown.h"
+
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Engine/Font.h"
@@ -276,7 +278,11 @@ int32 UknightHUDFrameStatus::NativePaint(const FPaintArgs& Args, const FGeometry
 	knightHUDDraw::Box(Out, TagLayer, Geometry, PlatePos, FVector2D(2.f, PlateSize.Y),
 		knightHUDDraw::WithOpacity(DefenseDownColor, 0.85f * Opacity));
 
-	const int32 ReductionPct = FMath::Clamp(DisplayedDefenseDownStacks * 25, 25, 75);
+	// 표시 수치는 효과 클래스 기본값에서 읽어 밸런스 조정과 어긋나지 않게 한다.
+	const UknightGameplayEffect_DefenseDown* DefenseDownCDO = GetDefault<UknightGameplayEffect_DefenseDown>();
+	const int32 PerStackPct = FMath::RoundToInt(DefenseDownCDO->DefenseReductionPerStack * 100.f);
+	const int32 MaxPct = FMath::RoundToInt((1.f - DefenseDownCDO->MinDefenseMultiplier) * 100.f);
+	const int32 ReductionPct = FMath::Clamp(DisplayedDefenseDownStacks * PerStackPct, PerStackPct, MaxPct);
 	const FText Label = FText::Format(INVTEXT("DEF -{0}%"), FText::AsNumber(ReductionPct));
 	const FVector2D LabelPos = PlatePos + FVector2D(8.f, 3.f);
 	knightHUDDraw::Text(Out, TagLayer, Geometry, LabelPos + FVector2D(0.8f, 1.0f), Label, DefenseDownFont,

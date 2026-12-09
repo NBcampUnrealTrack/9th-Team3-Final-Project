@@ -99,6 +99,28 @@ struct KNIGHT_API FknightMonsterHitFlinch
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Flinch|Weak", meta=(ClampMin=0, ClampMax=1))
 	float WeakStrengthScale = 0.5f;
+
+	/**
+	 * 켜면 몸 전체 피격 애니메이션 대신 맞은 뼈(와 그 부모 일부)만 맞은 쪽에서 밀려 짧게 젖혔다가 되돌아온다.
+	 * 몸집이 작아 몸 전체가 흔들리면 어색한 몬스터(철산)에 쓴다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Flinch|Bone Punch")
+	bool bBonePunch = false;
+
+	/** 피해가 0일 때와 FullDamage 이상일 때 젖히는 각도. 강공격은 HeavyStrengthScale을 곱한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Flinch|Bone Punch", meta=(ClampMin=0, Units="deg", EditCondition="bBonePunch"))
+	float BonePunchMinAngle = 5.f;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Flinch|Bone Punch", meta=(ClampMin=0, Units="deg", EditCondition="bBonePunch"))
+	float BonePunchMaxAngle = 14.f;
+
+	/** 젖혔다가 원래 자세로 돌아오기까지 걸리는 시간. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Flinch|Bone Punch", meta=(ClampMin=0.05, Units="s", EditCondition="bBonePunch"))
+	float BonePunchTime = 0.3f;
+
+	/** 젖히는 각도 중 부모 뼈가 나눠 맡는 몫. 맞은 뼈만 꺾여 관절이 부러져 보이지 않게 한다. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Hit Flinch|Bone Punch", meta=(ClampMin=0, ClampMax=0.9, EditCondition="bBonePunch"))
+	float BonePunchParentShare = 0.4f;
 };
 
 /** 몬스터가 살아 있는 동안 몸에 붙여 계속 트는 소리 하나. */
@@ -451,6 +473,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Abilities")
 	TObjectPtr<UknightAbilityTagRelationshipMapping> TagRelationshipMapping;
 
+	/**
+	 * 어려움 퀘스트의 최대 체력. 0이면 일반 체력 x 어려움 배율(1.5)을 쓴다.
+	 * 체력만 따로 맞출 때 쓴다. 공격력과 그로기 배율은 그대로 공통 배율을 따른다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Abilities", meta=(ClampMin=0))
+	float HardMaxHealth = 0.f;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Parts")
 	TObjectPtr<const UknightMonsterPartData> PartData;
 
@@ -552,6 +581,13 @@ public:
 	 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
 	bool bPoiseBreakEndsEnrage = false;
+
+	/**
+	 * 분노 중에 부위가 파괴되면 분노를 끝내고 탈진시킨다(결정 폭발로 분노를 깰 때와 같은 흐름).
+	 * 그로기까지 버티지 않아도 부위를 노려 분노를 풀 수 있게 하는 공략 수단이다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="States")
+	bool bPartBreakEndsEnrage = false;
 
 	/**
 	 * 분노 중 퍼펙트 가드에 깎이는 경직도(최대 경직도 비율). 0이면 ParriedPoiseDamageRatio를 쓴다.
