@@ -2085,6 +2085,12 @@ bool AknightMonsterCharacterBase::MustApproach() const
 	return MonsterDefinition && MonsterDefinition->MaxRangedAttackStreak > 0 && RangedAttackStreak >= MonsterDefinition->MaxRangedAttackStreak;
 }
 
+bool AknightMonsterCharacterBase::IsRangedHarassOnCooldown(double WorldTime) const
+{
+	return MonsterDefinition && MonsterDefinition->RangedHarassCooldown > 0.f
+		&& WorldTime - LastRangedHarassTime < MonsterDefinition->RangedHarassCooldown;
+}
+
 void AknightMonsterCharacterBase::HandlePartBrokenForEnrage(FGameplayTag PartTag, AActor* BreakInstigator, AActor* PartOwner)
 {
 	if (HasAuthority() && BreakEnrage())

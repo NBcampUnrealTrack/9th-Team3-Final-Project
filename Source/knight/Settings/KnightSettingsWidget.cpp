@@ -537,6 +537,7 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		Look.Id = TEXT("CameraLook");
 		Look.Type = EKnightSettingControl::Key;
 		Look.Label = LOCTEXT("CameraLookBinding", "시점 이동");
+		Look.Description = LOCTEXT("CameraLookBindingDescription", "마우스나 오른쪽 스틱으로 카메라를 돌립니다. 이 키는 바꿀 수 없습니다.");
 		Look.GamepadKey = LookGamepad;
 		Look.bFixedBinding = true;
 
@@ -608,6 +609,17 @@ int32 UKnightSettingsWidget::GetDirtyCount() const
 	for (const FName Id : Ids)
 	{
 		Count += IsItemDirty(Id) ? 1 : 0;
+	}
+	// 숨은 품질 그룹(GI·반사 등 SceneQuality)은 행이 없어 '전체 품질' 행 하나로 센다. 보이는 품질 행이 함께 바뀌었으면
+	// 이미 센 것이라 더하지 않는다. 기존 저장값에서 프리셋만 다시 골라 숨은 그룹만 바뀌면 적용 버튼은 켜지는데 0개로 보였다(#1230 B-6).
+	if (DraftGraphics.SceneQuality != SavedGraphics.SceneQuality)
+	{
+		bool bVisibleQualityDirty = false;
+		for (const FName Id : {FName(TEXT("AA")), FName(TEXT("Shadows")), FName(TEXT("Textures")), FName(TEXT("Effects")), FName(TEXT("PostProcess")), FName(TEXT("ViewDistance"))})
+		{
+			bVisibleQualityDirty |= IsItemDirty(Id);
+		}
+		Count += bVisibleQualityDirty ? 0 : 1;
 	}
 	for (const TPair<FName, FKey>& Entry : DraftKeys)
 	{
@@ -1109,16 +1121,14 @@ void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
 		DraftPersonal->bVibrationEnabled = Source.bVibrationEnabled;
 		DraftPersonal->VibrationScale = Source.VibrationScale;
 		DraftPersonal->ButtonIcons = Source.ButtonIcons;
+		// 감도·가속·반전·흔들림은 기본값과 되돌리기 둘 다 Source를 따른다(예전엔 되돌리기에서만 바뀌어 기본값이 안 먹었다, #1230 B-1).
+		DraftPersonal->MouseSensitivity = Source.MouseSensitivity;
+		DraftPersonal->bMouseAcceleration = Source.bMouseAcceleration;
+		DraftPersonal->GamepadSensitivity = Source.GamepadSensitivity;
+		DraftPersonal->bInvertLookY = Source.bInvertLookY;
+		DraftPersonal->CameraShakeScale = Source.CameraShakeScale;
 		if (bDefaults) DraftSecondaryKeys.Reset();
-		else
-		{
-			DraftSecondaryKeys = SavedSecondaryKeys;
-			DraftPersonal->MouseSensitivity = Source.MouseSensitivity;
-			DraftPersonal->bMouseAcceleration = Source.bMouseAcceleration;
-			DraftPersonal->GamepadSensitivity = Source.GamepadSensitivity;
-			DraftPersonal->bInvertLookY = Source.bInvertLookY;
-			DraftPersonal->CameraShakeScale = Source.CameraShakeScale;
-		}
+		else DraftSecondaryKeys = SavedSecondaryKeys;
 		break;
 	case 2:
 		DraftPersonal->MasterVolume = Source.MasterVolume;
@@ -1132,7 +1142,8 @@ void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
 		PreviewAudio(DraftPersonal);
 		break;
 	case 3:
-		if (!bDefaults) DraftPersonal->FieldOfViewOffset = Source.FieldOfViewOffset;
+		// 기본값도 시야각을 80도로 되돌린다(예전엔 기본값에서 시야각만 건너뛰었다, #1230 B-2).
+		DraftPersonal->FieldOfViewOffset = Source.FieldOfViewOffset;
 		DraftPersonal->Brightness = Source.Brightness;
 		DraftPersonal->Gamma = Source.Gamma;
 		DraftPersonal->bDamageReadoutEnabled = Source.bDamageReadoutEnabled;

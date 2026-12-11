@@ -109,6 +109,8 @@ struct KNIGHT_API FknightMonsterAttackContext
 	bool bHasTarget = false;
 	/** 원거리 견제를 정해진 횟수만큼 잇달아 썼다(AknightMonsterCharacterBase::MustApproach). 원거리 견제 공격은 고를 수 없다. */
 	bool bMustApproach = false;
+	/** 원거리 견제 공용 쿨타임(MonsterDefinition::RangedHarassCooldown) 중이다. 대상 공격(UsesRangedHarassCooldown)은 연계로도 고를 수 없다. */
+	bool bRangedHarassOnCooldown = false;
 	float Distance = 0.f;
 	/** 타깃까지의 부호 있는 yaw(도). */
 	float AngleToTarget = 0.f;
@@ -151,6 +153,12 @@ public:
 
 	const FknightMonsterAttackSelection& GetSelection() const { return Selection; }
 
+	/**
+	 * 실제로 쓰는 최소 거리. MinRangeFromAttack이 있으면 그 공격의 MaxRange, 없으면 Selection.MinRange다.
+	 * 거리 판정은 Selection.MinRange 대신 이것을 쓴다.
+	 */
+	float GetMinRange() const;
+
 	/** At a tutorial windup cue, can the upcoming hit reach the defender at its current position? */
 	virtual bool PredictGuardContact(const ACharacter& Defender) const { return false; }
 
@@ -180,6 +188,12 @@ public:
 	 * 몬스터 정의의 MaxRangedAttackStreak만큼 잇달아 쓰면 다가갈 때까지 고르지 않는다.
 	 */
 	virtual bool IsRangedHarass() const;
+
+	/**
+	 * 원거리 견제 공용 쿨타임(MonsterDefinition::RangedHarassCooldown)의 대상인가. 원거리 견제 중 옆·뒤 전용(MinAngle > 0)
+	 * 공격은 자리를 응징하는 공격이라 뺀다. IsRangedHarass는 MaxRangedAttackStreak가 쓰므로 따로 둔다.
+	 */
+	bool UsesRangedHarassCooldown() const;
 
 	/**
 	 * 몬스터 몸에서 Target으로 가는 선(위에서 본)을 땅에 선 기믹 바위가 가로막는가.
@@ -237,6 +251,13 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category="Selection")
 	FknightMonsterAttackSelection Selection;
+
+	/**
+	 * 지정하면 이 공격의 최소 거리를 그 공격의 MaxRange로 쓴다(Selection.MinRange는 무시). 근접 장판기가 닿는 곳까지는
+	 * 장판기가, 그 바깥부터는 이 공격이 맡게 해서, 한쪽 사거리만 바꿔도 경계가 함께 움직인다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Selection")
+	TSubclassOf<UknightGameplayAbility_MonsterAttack> MinRangeFromAttack;
 
 	/**
 	 * 가드·패링 불가 공격의 예고(#198). 켜면 예비 동작부터 첫 판정까지 플레이어 HUD에 경고 마커를 띄우고 공격 부위에 섬광·불씨를 붙인다.

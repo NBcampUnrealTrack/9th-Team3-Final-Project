@@ -340,6 +340,35 @@ int32 UknightSettingsCheckCommandlet::Main(const FString& Params)
                 Fps=FindRow(TEXT("FPS")); Check(Fps&&Fps->GetItem().Value==Before,TEXT("revert restores the dropdown value"));
             }
         }
+        // 숨은 품질(SceneQuality)만 바뀌면 변경 1개, 보이는 품질 행과 같이 바뀌면 더 세지 않는다 (#1230 B-6).
+        {
+            const auto VisibleQualityDirty=[&Screen](){ int32 N=0; for(const TCHAR* Id:{TEXT("AA"),TEXT("Shadows"),TEXT("Textures"),TEXT("Effects"),TEXT("PostProcess"),TEXT("ViewDistance")}) N+=Screen->IsItemDirty(Id)?1:0; return N; };
+            Screen->DraftGraphics.SceneQuality=Screen->SavedGraphics.SceneQuality==0?1:0;
+            Check(Screen->IsDirty()&&Screen->GetDirtyCount()==1,TEXT("hidden quality change alone counts as one change"));
+            Screen->Revert();
+            Screen->ApplyPreset(Screen->SavedGraphics.AntiAliasing==0?1:0);
+            Check(VisibleQualityDirty()>0&&Screen->GetDirtyCount()==VisibleQualityDirty(),TEXT("preset counts only its visible quality rows"));
+            Screen->Revert();
+        }
+        // 조작 탭 기본값은 키뿐 아니라 감도·가속·반전·흔들림도 되돌린다 (#1230 B-1).
+        {
+            const UknightSharedSettings* Def=GetDefault<UknightSharedSettings>();
+            Screen->SetTab(1);
+            Screen->DraftPersonal->MouseSensitivity=Def->MouseSensitivity*2.f; Screen->DraftPersonal->bMouseAcceleration=!Def->bMouseAcceleration;
+            Screen->DraftPersonal->GamepadSensitivity=Def->GamepadSensitivity*2.f; Screen->DraftPersonal->bInvertLookY=!Def->bInvertLookY;
+            Screen->DraftPersonal->CameraShakeScale=Def->CameraShakeScale*.5f+.1f;
+            Screen->RestoreDefaults();
+            const UknightSharedSettings* D=Screen->DraftPersonal;
+            Check(D->MouseSensitivity==Def->MouseSensitivity&&D->bMouseAcceleration==Def->bMouseAcceleration&&D->GamepadSensitivity==Def->GamepadSensitivity
+                &&D->bInvertLookY==Def->bInvertLookY&&D->CameraShakeScale==Def->CameraShakeScale,TEXT("controls Defaults resets sensitivity, acceleration, invert and shake"));
+            Screen->Revert();
+            // 화면 보정 탭 기본값은 시야각도 80도로 되돌린다 (#1230 B-2).
+            Screen->SetTab(3);
+            Screen->DraftPersonal->FieldOfViewOffset=Def->FieldOfViewOffset+10.f;
+            Screen->RestoreDefaults();
+            Check(Screen->DraftPersonal->FieldOfViewOffset==Def->FieldOfViewOffset,TEXT("calibration Defaults resets field of view"));
+            Screen->Revert();
+        }
         Screen->SetTab(1);
         TArray<UknightSettingRow*> Keys; for(UknightSettingRow* R:Screen->Rows)if(R->GetItem().Type==EKnightSettingControl::Key)Keys.Add(R);
         Check(Keys.Num()>1,TEXT("actual registered Enhanced Input mappings populate controls"));

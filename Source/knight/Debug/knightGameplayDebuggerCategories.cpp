@@ -201,7 +201,7 @@ void FknightGameplayDebuggerCategory_Monster::CollectLines(const AActor& Actor, 
 			const float Weight = Attack->GetSelectionWeight(AttackContext);
 			OutLines.Add(FString::Printf(TEXT("  %s%s {grey}weight %.1f  range %.0f-%.0f  angle %.0f-%.0f  cooldown %.1f%s"),
 				Weight > 0.f ? TEXT("{green}") : TEXT("{white}"), *Attack->GetClass()->GetName(), Weight,
-				Selection.MinRange, Selection.MaxRange, Selection.MinAngle, Selection.MaxAngle, Attack->GetCooldownRemaining(AttackContext.WorldTime),
+				Attack->GetMinRange(), Selection.MaxRange, Selection.MinAngle, Selection.MaxAngle, Attack->GetCooldownRemaining(AttackContext.WorldTime),
 				Spec.IsActive() ? TEXT("  {yellow}ACTIVE") : TEXT("")));
 		}
 	}

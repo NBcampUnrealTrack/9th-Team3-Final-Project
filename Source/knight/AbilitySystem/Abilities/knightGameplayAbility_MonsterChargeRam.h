@@ -37,6 +37,8 @@ public:
 	virtual float GetRollLessonDuration() const override { return bRollLesson ? RollLessonLead : -1.f; }
 	/** 돌진을 시작할 때 잰 거리로 예측한 부딪힘까지 남은 시간. 가까이서 돌진하면 RollLessonLead보다 짧다. */
 	virtual float GetRollLessonSecondsToImpact() const override;
+	/** 발 구르기를 마치고 달리는 중인가(부딪힘·급정거 전까지). */
+	bool IsDashing() const { return bDashing; }
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,

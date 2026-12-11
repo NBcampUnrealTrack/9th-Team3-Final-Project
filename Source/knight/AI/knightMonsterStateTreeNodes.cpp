@@ -355,10 +355,10 @@ EStateTreeRunStatus FknightStateTreeActivateAbilityTask::FinishPreAttackTurn(FSt
 		const bool bHasTarget = IsValid(Target);
 		const float Distance = bHasTarget ? (Target->GetActorLocation() - Monster->GetActorLocation()).Size2D() : 0.f;
 		const FknightMonsterAttackSelection& Selection = PendingAttack->GetSelection();
-		if (!bHasTarget || Distance < Selection.MinRange || Distance > Selection.MaxRange)
+		if (!bHasTarget || Distance < PendingAttack->GetMinRange() || Distance > Selection.MaxRange)
 		{
 			UE_LOG(LogknightAI, Verbose, TEXT("%s: %s outside its selection range after the turn montage (target %s, %.1f cm, min %.1f, max %.1f)."),
-				*GetNameSafe(Monster), *GetNameSafe(PendingAttack), *GetNameSafe(Target), Distance, Selection.MinRange, Selection.MaxRange);
+				*GetNameSafe(Monster), *GetNameSafe(PendingAttack), *GetNameSafe(Target), Distance, PendingAttack->GetMinRange(), Selection.MaxRange);
 			// 일반 공격은 상위 상태에서 다시 고르고, 연계는 직전 공격의 휴식으로 돌아간다.
 			return bFollowUp ? EStateTreeRunStatus::Running : EStateTreeRunStatus::Failed;
 		}
