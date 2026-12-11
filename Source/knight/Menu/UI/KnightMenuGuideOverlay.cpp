@@ -24,7 +24,7 @@ namespace
 	constexpr float GlideSeconds = .25f;
 	constexpr float PulseSeconds = 1.2f;
 
-	FLinearColor WithAlpha(const FLinearColor& Color, float Alpha) { return FLinearColor(Color.R, Color.G, Color.B, Color.A * Alpha); }
+	FLinearColor GuideAlpha(const FLinearColor& Color, float Alpha) { return FLinearColor(Color.R, Color.G, Color.B, Color.A * Alpha); }
 
 	FSlateRect LerpRect(const FSlateRect& A, const FSlateRect& B, float T)
 	{
@@ -159,14 +159,14 @@ int32 UKnightMenuGuideOverlay::NativePaint(const FPaintArgs& Args, const FGeomet
 	// Holo frame: steady outline, breathing brackets and halo, a slight flicker, and a scan line sweeping the target.
 	const float Pulse = .5f - .5f * FMath::Cos(2.f * PI * Clock / PulseSeconds);
 	const float Flicker = .92f + .08f * FMath::Sin(Clock * 37.f) * FMath::Sin(Clock * 11.f);
-	Outline(OutDrawElements, ++LayerId, AllottedGeometry, R, WithAlpha(HoloCyan, .45f * Opacity * Flicker), 1.f);
+	Outline(OutDrawElements, ++LayerId, AllottedGeometry, R, GuideAlpha(HoloCyan, .45f * Opacity * Flicker), 1.f);
 	const float Grow = 3.f + 4.f * Pulse;
 	Outline(OutDrawElements, LayerId, AllottedGeometry, FSlateRect(R.Left - Grow, R.Top - Grow, R.Right + Grow, R.Bottom + Grow),
-		WithAlpha(HoloCyan, (.12f + .22f * Pulse) * Opacity), 2.f);
-	Brackets(OutDrawElements, ++LayerId, AllottedGeometry, R, FMath::Min(20.f, (R.Right - R.Left) * .3f), WithAlpha(HoloWhite, (.65f + .35f * Pulse) * Opacity * Flicker), 2.5f);
+		GuideAlpha(HoloCyan, (.12f + .22f * Pulse) * Opacity), 2.f);
+	Brackets(OutDrawElements, ++LayerId, AllottedGeometry, R, FMath::Min(20.f, (R.Right - R.Left) * .3f), GuideAlpha(HoloWhite, (.65f + .35f * Pulse) * Opacity * Flicker), 2.5f);
 	const float ScanY = R.Top + (R.Bottom - R.Top) * FMath::Fmod(Clock / 1.6f, 1.f);
 	TArray<FVector2f> Scan = { FVector2f(R.Left + 2.f, ScanY), FVector2f(R.Right - 2.f, ScanY) };
-	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Scan, ESlateDrawEffect::None, WithAlpha(HoloCyan, .28f * Opacity), true, 1.f);
+	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Scan, ESlateDrawEffect::None, GuideAlpha(HoloCyan, .28f * Opacity), true, 1.f);
 
 	// Speech panel: right of the target, else left, else below / above.
 	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
@@ -192,22 +192,22 @@ int32 UKnightMenuGuideOverlay::NativePaint(const FPaintArgs& Args, const FGeomet
 	const FSlateRect Panel(At.X, At.Y, At.X + Box.X, At.Y + Box.Y);
 	const FSlateBrush* const White = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
 	FSlateDrawElement::MakeBox(OutDrawElements, ++LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(Box), FSlateLayoutTransform(FVector2f(At))),
-		White, ESlateDrawEffect::None, WithAlpha(PanelFill, .94f * Opacity));
-	Outline(OutDrawElements, ++LayerId, AllottedGeometry, Panel, WithAlpha(HoloFrost, .5f * Opacity), 1.f);
-	Brackets(OutDrawElements, LayerId, AllottedGeometry, Panel, 10.f, WithAlpha(HoloCyan, Opacity), 2.f);
+		White, ESlateDrawEffect::None, GuideAlpha(PanelFill, .94f * Opacity));
+	Outline(OutDrawElements, ++LayerId, AllottedGeometry, Panel, GuideAlpha(HoloFrost, .5f * Opacity), 1.f);
+	Brackets(OutDrawElements, LayerId, AllottedGeometry, Panel, 10.f, GuideAlpha(HoloCyan, Opacity), 2.f);
 
 	float Y = At.Y + Pad;
 	FSlateDrawElement::MakeText(OutDrawElements, ++LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(StepSize), FSlateLayoutTransform(FVector2f(At.X + Pad, Y))),
-		StepText, StepFont, ESlateDrawEffect::None, WithAlpha(HoloCyan, Opacity));
+		StepText, StepFont, ESlateDrawEffect::None, GuideAlpha(HoloCyan, Opacity));
 	Y += StepSize.Y + 4.f;
 	FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(MessageSize), FSlateLayoutTransform(FVector2f(At.X + Pad, Y))),
-		Message, MessageFont, ESlateDrawEffect::None, WithAlpha(HoloWhite, Opacity));
+		Message, MessageFont, ESlateDrawEffect::None, GuideAlpha(HoloWhite, Opacity));
 	Y += MessageSize.Y + 8.f;
 	float X = At.X + Pad;
 	if (!ConfirmHint.IsEmpty())
 	{
 		FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(ConfirmSize), FSlateLayoutTransform(FVector2f(X, Y))),
-			ConfirmHint, HintFont, ESlateDrawEffect::None, WithAlpha(HoloFrost, Opacity));
+			ConfirmHint, HintFont, ESlateDrawEffect::None, GuideAlpha(HoloFrost, Opacity));
 		X += ConfirmSize.X + 18.f;
 	}
 	// Skip ring: faint full circle, bright arc for the held fraction.
@@ -223,10 +223,10 @@ int32 UKnightMenuGuideOverlay::NativePaint(const FPaintArgs& Args, const FGeomet
 		}
 		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color, true, Thickness);
 	};
-	Arc(1.f, WithAlpha(HoloFrost, .35f * Opacity), 1.f);
-	if (SkipProgress > 0.f) Arc(FMath::Clamp(SkipProgress, 0.f, 1.f), WithAlpha(HoloWhite, Opacity), 2.f);
+	Arc(1.f, GuideAlpha(HoloFrost, .35f * Opacity), 1.f);
+	if (SkipProgress > 0.f) Arc(FMath::Clamp(SkipProgress, 0.f, 1.f), GuideAlpha(HoloWhite, Opacity), 2.f);
 	FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(SkipSize), FSlateLayoutTransform(FVector2f(X + RingSize + 6.f, Y))),
-		SkipHint, HintFont, ESlateDrawEffect::None, WithAlpha(HoloFrost, .8f * Opacity));
+		SkipHint, HintFont, ESlateDrawEffect::None, GuideAlpha(HoloFrost, .8f * Opacity));
 	return LayerId;
 }
 

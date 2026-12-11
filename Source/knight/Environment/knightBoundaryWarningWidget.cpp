@@ -14,18 +14,18 @@
 namespace
 {
 	// Objective panel palette: pale steel for labels and rules, near-white for the main line, amber only for the warning marks.
-	const FLinearColor Steel(FColor(185, 201, 222));
-	const FLinearColor Ink(FColor(244, 246, 248));
-	const FLinearColor Amber(FColor(232, 165, 74));
-	constexpr float RimWidth = 2.f;
-	constexpr float RulerInset = 12.f;
-	constexpr float TickGap = 14.f;
-	constexpr float TickMinor = 6.f;
-	constexpr float TickMajor = 11.f;
-	constexpr float FocusSpan = 170.f;
-	constexpr float LabelInset = 44.f;
+	const FLinearColor BwSteel(FColor(185, 201, 222));
+	const FLinearColor BwInk(FColor(244, 246, 248));
+	const FLinearColor BwAmber(FColor(232, 165, 74));
+	constexpr float BwRimWidth = 2.f;
+	constexpr float BwRulerInset = 12.f;
+	constexpr float BwTickGap = 14.f;
+	constexpr float BwTickMinor = 6.f;
+	constexpr float BwTickMajor = 11.f;
+	constexpr float BwFocusSpan = 170.f;
+	constexpr float BwLabelInset = 44.f;
 
-	FLinearColor Alpha(FLinearColor Color, float A) { Color.A *= A; return Color; }
+	FLinearColor BwAlpha(FLinearColor Color, float A) { Color.A *= A; return Color; }
 }
 
 void UknightBoundaryWarningWidget::NativeOnInitialized()
@@ -113,7 +113,7 @@ int32 UknightBoundaryWarningWidget::NativePaint(const FPaintArgs& Args, const FG
 	float Mark = Length * .5f;
 	FVector2D Projected;
 	if (ProjectContact(Projected)) Mark = static_cast<float>(bVertical ? Projected.Y : Projected.X);
-	Mark = FMath::Clamp(Mark, FocusSpan, Length - FocusSpan);
+	Mark = FMath::Clamp(Mark, BwFocusSpan, Length - BwFocusSpan);
 	// New entry or edge change: snap. Otherwise ease toward the contact so the ruler mark and label glide instead of jumping.
 	const float Delta = FMath::Clamp(Time - LastPaintTime, 0.f, .1f);
 	if (!bSameEntry || EdgeIndex != ShownEdge) ShownMark = Mark;
@@ -132,19 +132,19 @@ int32 UknightBoundaryWarningWidget::NativePaint(const FPaintArgs& Args, const FG
 	if (Edge > 0.f)
 	{
 		// Rim: the whole edge, thin, so the blocked side reads at a glance.
-		Line(LayerId + 1, At(0.f, RimWidth * .5f), At(Length, RimWidth * .5f), Alpha(Amber, .85f * Edge), RimWidth);
+		Line(LayerId + 1, At(0.f, BwRimWidth * .5f), At(Length, BwRimWidth * .5f), BwAlpha(BwAmber, .85f * Edge), BwRimWidth);
 		// Ruler: faint ticks along the edge, brighter and longer near the mark; every fifth is a major tick.
-		const int32 First = FMath::FloorToInt((Mark - FocusSpan) / TickGap), Last = FMath::CeilToInt((Mark + FocusSpan) / TickGap);
+		const int32 First = FMath::FloorToInt((Mark - BwFocusSpan) / BwTickGap), Last = FMath::CeilToInt((Mark + BwFocusSpan) / BwTickGap);
 		for (int32 Index = First; Index <= Last; ++Index)
 		{
-			const float Along = Index * TickGap;
-			const float Near = FMath::Clamp(1.f - FMath::Abs(Along - Mark) / FocusSpan, 0.f, 1.f);
+			const float Along = Index * BwTickGap;
+			const float Near = FMath::Clamp(1.f - FMath::Abs(Along - Mark) / BwFocusSpan, 0.f, 1.f);
 			if (Near <= 0.f) continue;
-			const float Tick = (Index % 5 == 0 ? TickMajor : TickMinor) * (.6f + .4f * Near);
-			Line(LayerId + 1, At(Along, RulerInset), At(Along, RulerInset + Tick), Alpha(Steel, (.15f + .55f * Near) * Edge), 1.f);
+			const float Tick = (Index % 5 == 0 ? BwTickMajor : BwTickMinor) * (.6f + .4f * Near);
+			Line(LayerId + 1, At(Along, BwRulerInset), At(Along, BwRulerInset + Tick), BwAlpha(BwSteel, (.15f + .55f * Near) * Edge), 1.f);
 		}
 		// Contact mark across the ruler.
-		Line(LayerId + 2, At(Mark, RimWidth), At(Mark, RulerInset + TickMajor + 6.f), Alpha(Amber, Edge), 2.f);
+		Line(LayerId + 2, At(Mark, BwRimWidth), At(Mark, BwRulerInset + BwTickMajor + 6.f), BwAlpha(BwAmber, Edge), 2.f);
 	}
 
 	if (Label > 0.f && Font && FSlateApplication::IsInitialized())
@@ -162,30 +162,30 @@ int32 UknightBoundaryWarningWidget::NativePaint(const FPaintArgs& Args, const FG
 		FVector2f Origin;
 		if (bVertical)
 		{
-			const float X = bFar ? Size.X - LabelInset - Width : LabelInset;
+			const float X = bFar ? Size.X - BwLabelInset - Width : BwLabelInset;
 			Origin = FVector2f(X, Mark - Height * .5f);
 		}
 		else
 		{
-			const float Y = bFar ? Size.Y - LabelInset - Height : LabelInset;
+			const float Y = bFar ? Size.Y - BwLabelInset - Height : BwLabelInset;
 			Origin = FVector2f(Mark - Width * .5f, Y);
 		}
 		const bool bAlignRight = bVertical && bFar;
 		auto Place = [&](const FVector2f& TextSize) { return bAlignRight ? Origin.X + Width - TextSize.X : (bVertical ? Origin.X : Origin.X + (Width - TextSize.X) * .5f); };
 		FSlateDrawElement::MakeText(OutDrawElements, LayerId + 3,
 			AllottedGeometry.ToPaintGeometry(CodeSize, FSlateLayoutTransform(FVector2f(Place(CodeSize), Origin.Y))),
-			Code, CodeFont, ESlateDrawEffect::None, Alpha(Steel, Label));
+			Code, CodeFont, ESlateDrawEffect::None, BwAlpha(BwSteel, Label));
 		FSlateDrawElement::MakeText(OutDrawElements, LayerId + 3,
 			AllottedGeometry.ToPaintGeometry(CaptionSize, FSlateLayoutTransform(FVector2f(Place(CaptionSize), Origin.Y + CodeSize.Y))),
-			Caption, CaptionFont, ESlateDrawEffect::None, Alpha(Ink, Label));
+			Caption, CaptionFont, ESlateDrawEffect::None, BwAlpha(BwInk, Label));
 		// Underline and a short amber accent on the wall side, like the objective panel's rule.
 		const float RuleY = Origin.Y + Height;
-		Line(LayerId + 3, FVector2f(Origin.X, RuleY), FVector2f(Origin.X + Width, RuleY), Alpha(Steel, .6f * Label), 1.f);
+		Line(LayerId + 3, FVector2f(Origin.X, RuleY), FVector2f(Origin.X + Width, RuleY), BwAlpha(BwSteel, .6f * Label), 1.f);
 		constexpr float Accent = 26.f;
 		const float AccentX = bAlignRight ? Origin.X + Width - Accent : (bVertical ? Origin.X : Origin.X + (Width - Accent) * .5f);
 		FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 4,
 			AllottedGeometry.ToPaintGeometry(FVector2f(Accent, 2.f), FSlateLayoutTransform(FVector2f(AccentX, RuleY - .5f))),
-			White, ESlateDrawEffect::None, Alpha(Amber, Label));
+			White, ESlateDrawEffect::None, BwAlpha(BwAmber, Label));
 	}
 	return LayerId + 5;
 }
