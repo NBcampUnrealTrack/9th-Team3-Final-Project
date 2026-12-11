@@ -207,6 +207,11 @@ public:
 	void SetRangedAttackStreak(int32 Streak) { RangedAttackStreak = Streak; }
 	/** 원거리 견제를 MonsterDefinition의 MaxRangedAttackStreak만큼 잇달아 써서, 다음에는 다가가야 하는가. */
 	bool MustApproach() const;
+	/** 공용 쿨타임 대상인 원거리 견제 공격을 마지막으로 쓴 월드 시간. 몬스터 공격이 발동할 때 적는다. */
+	double GetLastRangedHarassTime() const { return LastRangedHarassTime; }
+	void SetLastRangedHarassTime(double WorldTime) { LastRangedHarassTime = WorldTime; }
+	/** MonsterDefinition의 RangedHarassCooldown이 아직 지나지 않아 원거리 견제 공격을 고르면 안 되는가. */
+	bool IsRangedHarassOnCooldown(double WorldTime) const;
 
 	/** 측면 응시(SideGlareAngle 밖) 경과 시간을 갱신하고, 조건 충족 시 뒤로 뛰기(BackHop)로 거리를 벌린다. */
 	void UpdateSideGlare(float DeltaTime, const AActor* Target);
@@ -425,6 +430,7 @@ private:
 	float HeadAimYaw = 0.f;
 	float HeadAimPitch = 0.f;
 	int32 RangedAttackStreak = 0;
+	double LastRangedHarassTime = -1.0e9;
 
 	FVector HomeLocation = FVector::ZeroVector;
 	bool bHeadAimActive = false;

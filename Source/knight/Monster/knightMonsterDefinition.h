@@ -777,6 +777,14 @@ public:
 	int32 MaxRangedAttackStreak = 0;
 
 	/**
+	 * 원거리 견제 공격(UknightGameplayAbility_MonsterAttack::UsesRangedHarassCooldown)을 하나 쓰면, 이 시간(초) 동안
+	 * 다른 원거리 견제 공격을 고르지 않는다. 연계(FollowUpAttacks)에도 적용한다. 공격별 Cooldown과 따로 돈다.
+	 * 몬스터가 직접 발동하는 경로(분노 마무리 등)는 막지 않는다. 0이면 제한하지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI", meta=(ClampMin=0, Units="s"))
+	float RangedHarassCooldown = 0.f;
+
+	/**
 	 * 몬스터 공격이 끝난 뒤 다음 공격을 고르기 전까지의 틈(StateTree Recover 상태의 Knight Rest가 본다). 이 동안 타깃 쪽으로 천천히 몸을 돌린다.
 	 * 0이면 바로 다음 행동으로 넘어간다.
 	 */

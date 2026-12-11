@@ -34,9 +34,9 @@ FknightSelectionResult FknightMonsterAttackSelectionSimulator::Evaluate(const UG
 	{
 		Result.Reason = FString::Printf(TEXT("차단 상태 (%s)"), *Selection.BlockedOwnerTags.ToStringSimple());
 	}
-	else if (Query.Distance < Selection.MinRange)
+	else if (Query.Distance < Attack->GetMinRange())
 	{
-		Result.Reason = FString::Printf(TEXT("너무 가깝다 (%.0f < 최소 %.0f)"), Query.Distance, Selection.MinRange);
+		Result.Reason = FString::Printf(TEXT("너무 가깝다 (%.0f < 최소 %.0f)"), Query.Distance, Attack->GetMinRange());
 	}
 	else if (Query.Distance > Selection.MaxRange)
 	{
@@ -97,7 +97,7 @@ FknightSelectionShape FknightMonsterAttackSelectionSimulator::GetShape(const UGa
 		return Shape;
 	}
 	const FknightMonsterAttackSelection& Selection = Attack->GetSelection();
-	Shape.MinRange = Selection.MinRange;
+	Shape.MinRange = Attack->GetMinRange();
 	Shape.MaxRange = Selection.MaxRange;
 	Shape.MaxAngle = Selection.MaxAngle;
 	Shape.MinAngle = Selection.MinAngle;

@@ -43,6 +43,7 @@ FknightMonsterAttackContext FknightMonsterAttackContext::Make(const AActor* Mons
 	if (const AknightMonsterCharacterBase* const MonsterCharacter = Cast<AknightMonsterCharacterBase>(Monster))
 	{
 		Context.bMustApproach = MonsterCharacter->MustApproach();
+		Context.bRangedHarassOnCooldown = MonsterCharacter->IsRangedHarassOnCooldown(Context.WorldTime);
 		Context.TimeSinceEngage = MonsterCharacter->GetTimeSinceEngage(Context.WorldTime);
 	}
 	if (const UknightCoreAttributeSet* const CoreSet = Context.MonsterASC ? Context.MonsterASC->GetSet<UknightCoreAttributeSet>() : nullptr)
@@ -161,17 +162,22 @@ float UknightGameplayAbility_MonsterAttack::GetSelectionWeightInternal(const Fkn
 	{
 		return 0.f;
 	}
+	// 공격별 쿨다운과 달리 bCheckCooldown과 상관없이 본다. 물러나기 뒤 연계 브레스도 막는다.
+	if (Context.bRangedHarassOnCooldown && UsesRangedHarassCooldown())
+	{
+		return 0.f;
+	}
 	// 타깃이 없으면 사거리와 각도를 판단할 수 없으므로 타깃이 필요 없는 기술(포효, 버프)만 통과시킨다.
 	if (!Context.bHasTarget)
 	{
-		return Selection.MinRange <= 0.f && Selection.MaxAngle >= 180.f ? Selection.Weight : 0.f;
+		return GetMinRange() <= 0.f && Selection.MaxAngle >= 180.f ? Selection.Weight : 0.f;
 	}
 	const float AbsAngle = FMath::Abs(Context.AngleToTarget);
 	const bool bCheckAngle = !Context.bIgnoreAngle || Selection.TargetSide != EknightTargetSide::Any;
 	// AngleToTarget은 오른쪽이 +다.
 	const bool bWrongSide = (Selection.TargetSide == EknightTargetSide::Left && Context.AngleToTarget > 0.f)
 		|| (Selection.TargetSide == EknightTargetSide::Right && Context.AngleToTarget < 0.f);
-	if (Context.Distance < Selection.MinRange || Context.Distance > Selection.MaxRange
+	if (Context.Distance < GetMinRange() || Context.Distance > Selection.MaxRange
 		|| (bCheckAngle && (AbsAngle > Selection.MaxAngle || AbsAngle < Selection.MinAngle || bWrongSide)))
 	{
 		return 0.f;
@@ -332,6 +338,13 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 		LastActivationTime = World->GetTimeSeconds();
 	}
 	UpdateRangedAttackStreak();
+	if (UsesRangedHarassCooldown())
+	{
+		if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo()); Monster && GetWorld())
+		{
+			Monster->SetLastRangedHarassTime(GetWorld()->GetTimeSeconds());
+		}
+	}
 	UpdateEnragedParry();
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 	bCounterFollowup = false;
@@ -671,6 +684,20 @@ bool UknightGameplayAbility_MonsterAttack::IsRangedHarass() const
 {
 	const FGameplayTagContainer& Tags = GetAssetTags();
 	return CountsAsAttack() && Tags.HasTagExact(knightGameplayTags::Ability_Attack_Ranged) && !Tags.HasTagExact(knightGameplayTags::Ability_Attack_Approach);
+}
+
+float UknightGameplayAbility_MonsterAttack::GetMinRange() const
+{
+	if (MinRangeFromAttack && MinRangeFromAttack != GetClass())
+	{
+		return GetDefault<UknightGameplayAbility_MonsterAttack>(MinRangeFromAttack)->GetSelection().MaxRange;
+	}
+	return Selection.MinRange;
+}
+
+bool UknightGameplayAbility_MonsterAttack::UsesRangedHarassCooldown() const
+{
+	return IsRangedHarass() && Selection.MinAngle <= 0.f;
 }
 
 void UknightGameplayAbility_MonsterAttack::UpdateRangedAttackStreak() const
