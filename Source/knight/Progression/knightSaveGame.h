@@ -55,8 +55,9 @@ public:
 	 * 10: per-slot tutorial outcome and an unresolved legacy-data marker. No access policy migration.
 	 * 11: per-slot bCheatsUsed flag separating cheat-touched saves from achievement eligibility (older saves default to false).
 	 * 12: best raid times by difficulty. Preserve legacy mixed times without assigning them to either difficulty.
+	 * 13: per-slot first-launch menu guide flag (older saves default to false).
 	 */
-	static constexpr int32 CurrentVersion = 12;
+	static constexpr int32 CurrentVersion = 13;
 
 	UPROPERTY(SaveGame)
 	int32 SaveVersion = CurrentVersion;
@@ -124,6 +125,10 @@ public:
 	/** Explicitly unequipped slots must not fall back to the character's starter loadout. */
 	UPROPERTY(SaveGame)
 	TSet<FGameplayTag> ExplicitlyEmptySlots;
+
+	/** The first-launch sortie guide (home → operation map → tutorial launch) was followed to the end or skipped. Once per slot. */
+	UPROPERTY(SaveGame)
+	bool bOperationMapGuideShown = false;
 
 	/** True if a development cheat (resource grant or invulnerability) has been used on this save slot. */
 	UPROPERTY(SaveGame, BlueprintReadOnly, Category="Progression")

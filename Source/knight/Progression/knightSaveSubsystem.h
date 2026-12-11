@@ -112,6 +112,7 @@ public:
 #endif
 
 private:
+	friend class FKnightOperationMapGuideSaveTest;
 	friend class UKnightGameFlowSubsystem;
 	bool SaveTutorialOutcome(EKnightTutorialProgress Outcome, FName QuestId, int64 MoneyReward);
 	EKnightTutorialProgress PendingTutorialOutcome = EKnightTutorialProgress::Incomplete;

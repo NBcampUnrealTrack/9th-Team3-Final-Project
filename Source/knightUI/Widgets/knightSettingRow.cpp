@@ -20,6 +20,7 @@
 #include "Components/TextBlock.h"
 #include "Engine/LocalPlayer.h"
 #include "Kismet/GameplayStatics.h"
+#include "Styling/CoreStyle.h"
 
 #define LOCTEXT_NAMESPACE "knightUI"
 
@@ -85,6 +86,12 @@ void UknightSettingRow::Setup(const FKnightSettingItem& InItem)
 			PrimaryCell = MakeCell(*Txt_Value, *BindingGlyph);
 			SecondaryCell = MakeCell(*SecondaryText, *SecondaryGlyph);
 		}
+	}
+	if (InItem.Type == EKnightSettingControl::Dropdown)
+	{
+		// One arrow pointing down instead of the pair: the value opens a list.
+		if (Btn_Prev) Btn_Prev->SetVisibility(ESlateVisibility::Collapsed);
+		if (Btn_Next) Btn_Next->SetRenderTransformAngle(90.f);
 	}
 	SetButtonText(InItem.Label);
 	SetToolTipText(InItem.Description);
@@ -340,7 +347,11 @@ FReply UknightSettingRow::NativeOnPreviewMouseButtonDown(const FGeometry& InGeom
 
 void UknightSettingRow::HandleRowClicked()
 {
-	if (Item.Type == EKnightSettingControl::Rotator)
+	if (Item.Type == EKnightSettingControl::Dropdown)
+	{
+		if (GetIsEnabled() && Item.Options.Num() > 0) OnDropdownRequested.ExecuteIfBound(this);
+	}
+	else if (Item.Type == EKnightSettingControl::Rotator)
 	{
 		Step(1);
 	}
@@ -351,7 +362,32 @@ void UknightSettingRow::HandleRowClicked()
 }
 
 void UknightSettingRow::HandlePrevClicked() { Step(-1); }
-void UknightSettingRow::HandleNextClicked() { Step(1); }
+void UknightSettingRow::HandleNextClicked()
+{
+	if (Item.Type == EKnightSettingControl::Dropdown) HandleRowClicked();
+	else Step(1);
+}
+
+void UknightSettingRow::PickOption(int32 Index)
+{
+	if (!GetIsEnabled() || !Item.Options.IsValidIndex(Index) || Item.Options[Index] == Item.Value) return;
+	PlayChangeSound();
+	Edit(Item.Options[Index]);
+}
+
+FSlateRect UknightSettingRow::GetDropdownAnchor() const
+{
+	const UWidget* const Control = Txt_Value && Txt_Value->GetParent() ? static_cast<const UWidget*>(Txt_Value->GetParent()) : static_cast<const UWidget*>(this);
+	const FGeometry& Geometry = Control->GetCachedGeometry();
+	const FVector2D TopLeft = Geometry.LocalToAbsolute(FVector2D::ZeroVector);
+	const FVector2D BottomRight = Geometry.LocalToAbsolute(Geometry.GetLocalSize());
+	return FSlateRect(TopLeft.X, TopLeft.Y, BottomRight.X, BottomRight.Y);
+}
+
+FSlateFontInfo UknightSettingRow::GetValueFont() const
+{
+	return Txt_Value ? Txt_Value->GetFont() : FCoreStyle::GetDefaultFontStyle("Regular", 18);
+}
 
 void UknightSettingRow::HandleSliderChanged(float Value)
 {
@@ -379,7 +415,7 @@ void UknightSettingRow::Step(int32 Direction)
 	{
 		return;
 	}
-	if (Item.Type == EKnightSettingControl::Rotator && Item.Options.Num() > 0)
+	if ((Item.Type == EKnightSettingControl::Rotator || Item.Type == EKnightSettingControl::Dropdown) && Item.Options.Num() > 0)
 	{
 		// Wraps around, so a two-option switch flips either way.
 		const int32 Current = FMath::Max(0, Item.Options.IndexOfByKey(Item.Value));

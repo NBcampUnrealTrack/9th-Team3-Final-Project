@@ -4,8 +4,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Game\n"
-"POT-Creation-Date: 2026-12-10 10:18\n"
-"PO-Revision-Date: 2026-12-10 10:18\n"
+"POT-Creation-Date: 2026-12-11 06:38\n"
+"PO-Revision-Date: 2026-12-11 06:38\n"
 "Language-Team: \n"
 "Language: ja\n"
 "MIME-Version: 1.0\n"
@@ -3898,6 +3898,13 @@ msgctxt "knightDev,EquipWeaponPrompt"
 msgid "{0} 장착"
 msgstr "{0}を装備"
 
+#. Key:	BoundaryCaption
+#. SourceLocation:	Source/knight/Environment/knightBoundaryWarningWidget.cpp(157)
+#: Source/knight/Environment/knightBoundaryWarningWidget.cpp(157)
+msgctxt "KnightBoundary,BoundaryCaption"
+msgid "작전 구역 경계"
+msgstr "作戦区域境界"
+
 #. Key:	ReturnPending
 #. SourceLocation:	Source/knight/FlowTest/KnightFlowTestReturnWidget.cpp(101)
 #: Source/knight/FlowTest/KnightFlowTestReturnWidget.cpp(101)
@@ -4430,198 +4437,296 @@ msgctxt "KnightInventory,SaleRejected"
 msgid "판매할 수 없습니다. 수량과 저장 상태를 확인하세요."
 msgstr "売却できません。数量とセーブ状態を確認してください。"
 
-#. Key:	StageCycleHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(100)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(100)
-msgctxt "KnightMainMenu,StageCycleHint"
-msgid "지역 전환"
-msgstr "地域切替"
-
-#. Key:	QuestCycleHint
+#. Key:	UnlockNotReady
 #. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(101)
 #: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(101)
-msgctxt "KnightMainMenu,QuestCycleHint"
-msgid "퀘스트 전환"
-msgstr "クエスト切替"
-
-#. Key:	LaunchHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(102)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(102)
-msgctxt "KnightMainMenu,LaunchHint"
-msgid "출격"
-msgstr "出撃"
+msgctxt "KnightMainMenu,UnlockNotReady"
+msgid "준비 중인 작전"
+msgstr "準備中の作戦"
 
 #. Key:	DevStageName
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1107)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1107)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1179)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1179)
 msgctxt "KnightMainMenu,DevStageName"
 msgid "[DEV] {0}"
 msgstr "[DEV] {0}"
 
 #. Key:	MapExplore
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1154)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1154)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1226)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1226)
 msgctxt "KnightMainMenu,MapExplore"
 msgid "일반 · 탐색"
 msgstr "通常 · 探索"
 
 #. Key:	MapTutorial
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1154)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1154)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1226)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1226)
 msgctxt "KnightMainMenu,MapTutorial"
 msgid "튜토리얼"
 msgstr "チュートリアル"
 
 #. Key:	MapHard
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1155)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1155)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1227)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1227)
 msgctxt "KnightMainMenu,MapHard"
 msgid "어려움"
 msgstr "ハード"
 
 #. Key:	MapNormal
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1155)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1155)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1227)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1227)
 msgctxt "KnightMainMenu,MapNormal"
 msgid "일반"
 msgstr "ノーマル"
 
+#. Key:	RegionReady
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1258)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1258)
+msgctxt "KnightMainMenu,RegionReady"
+msgid "출격 가능"
+msgstr "出撃可能"
+
+#. Key:	RegionExploreReady
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1259)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1259)
+msgctxt "KnightMainMenu,RegionExploreReady"
+msgid "탐색 가능"
+msgstr "探索可能"
+
 #. Key:	RegionLocked
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1182)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1182)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1260)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1260)
 msgctxt "KnightMainMenu,RegionLocked"
 msgid "잠김"
 msgstr "ロック"
 
 #. Key:	RegionUnavailable
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1182)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1182)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1260)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1260)
 msgctxt "KnightMainMenu,RegionUnavailable"
 msgid "출격 불가"
 msgstr "出撃不可"
 
 #. Key:	CannotSelectNow
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1264)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1264)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1349)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1349)
 msgctxt "KnightMainMenu,CannotSelectNow"
 msgid "지금 스테이지를 선택할 수 없습니다."
 msgstr "今はステージを選択できません。"
 
 #. Key:	UnknownRegion
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1269)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1269)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1354)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1354)
 msgctxt "KnightMainMenu,UnknownRegion"
 msgid "지도 구역 정보를 확인할 수 없습니다."
 msgstr "マップ区域の情報を確認できません。"
 
 #. Key:	NoRegion
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1338)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1338)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1437)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1437)
 msgctxt "KnightMainMenu,NoRegion"
 msgid "-"
 msgstr "-"
 
 #. Key:	NoRecord
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1342)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1342)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1441)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1441)
 msgctxt "KnightMainMenu,NoRecord"
 msgid "기록 없음"
 msgstr "記録なし"
 
 #. Key:	Loading
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1371)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1371)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1470)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1470)
 msgctxt "KnightMainMenu,Loading"
 msgid "..."
 msgstr "..."
 
 #. Key:	NoTarget
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1387)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1387)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1486)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1486)
 msgctxt "KnightMainMenu,NoTarget"
 msgid "-"
 msgstr "-"
 
 #. Key:	NoTimeInfo
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1390)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1390)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1489)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1489)
 msgctxt "KnightMainMenu,NoTimeInfo"
 msgid "-"
 msgstr "-"
 
 #. Key:	NoTimeLimit
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1391)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1391)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1490)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1490)
 msgctxt "KnightMainMenu,NoTimeLimit"
 msgid "제한 없음"
 msgstr "制限なし"
 
 #. Key:	LaunchingStage
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1426)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1426)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1525)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1525)
 msgctxt "KnightMainMenu,LaunchingStage"
 msgid "스테이지로 이동 중입니다."
 msgstr "ステージへ移動中です。"
 
+#. Key:	StageCycleHint
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(154)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(154)
+msgctxt "KnightMainMenu,StageCycleHint"
+msgid "지역 전환"
+msgstr "地域切替"
+
 #. Key:	LaunchingExploration
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1444)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1444)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1544)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1544)
 msgctxt "KnightMainMenu,LaunchingExploration"
 msgid "맵으로 이동 중입니다."
 msgstr "マップへ移動中です。"
 
 #. Key:	LaunchingQuest
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1445)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1445)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1545)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1545)
 msgctxt "KnightMainMenu,LaunchingQuest"
 msgid "퀘스트 출격 준비 중입니다."
 msgstr "クエストの出撃準備中です。"
 
+#. Key:	QuestCycleHint
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(155)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(155)
+msgctxt "KnightMainMenu,QuestCycleHint"
+msgid "퀘스트 전환"
+msgstr "クエスト切替"
+
+#. Key:	LaunchHint
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(156)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(156)
+msgctxt "KnightMainMenu,LaunchHint"
+msgid "출격"
+msgstr "出撃"
+
+#. Key:	GuideStepSortie
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1596)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1596)
+msgctxt "KnightMainMenu,GuideStepSortie"
+msgid "출격을 눌러 작전 지도를 엽니다"
+msgstr "出撃を押して作戦マップを開きます"
+
+#. Key:	GuideStepRegion
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1600)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1600)
+msgctxt "KnightMainMenu,GuideStepRegion"
+msgid "튜토리얼 지역을 선택하세요"
+msgstr "チュートリアル地域を選択してください"
+
+#. Key:	GuideStepLaunch
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1605)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1605)
+msgctxt "KnightMainMenu,GuideStepLaunch"
+msgid "출격을 눌러 훈련을 시작합니다"
+msgstr "出撃を押して訓練を開始します"
+
+#. Key:	GuideConfirmPad
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1617)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1617)
+msgctxt "KnightMainMenu,GuideConfirmPad"
+msgid "{0} 선택"
+msgstr "{0} 選択"
+
+#. Key:	GuideConfirmMouse
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1618)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1618)
+msgctxt "KnightMainMenu,GuideConfirmMouse"
+msgid "클릭 또는 Enter"
+msgstr "クリックまたはEnter"
+
+#. Key:	GuideSkipPad
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1619)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1619)
+msgctxt "KnightMainMenu,GuideSkipPad"
+msgid "{0} 길게 눌러 건너뛰기"
+msgstr "{0}長押しでスキップ"
+
+#. Key:	GuideSkipKey
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1620)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1620)
+msgctxt "KnightMainMenu,GuideSkipKey"
+msgid "{0} 건너뛰기"
+msgstr "{0} スキップ"
+
 #. Key:	NoStages
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(422)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(422)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(480)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(480)
 msgctxt "KnightMainMenu,NoStages"
 msgid "표시할 스테이지가 없습니다. 카탈로그 설정을 확인해 주세요."
 msgstr "表示するステージがありません。カタログ設定を確認してください。"
 
+#. Key:	UnlockAfterTutorial
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(73)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(73)
+msgctxt "KnightMainMenu,UnlockAfterTutorial"
+msgid "튜토리얼 완료 후 해금"
+msgstr "チュートリアル完了後に解放"
+
 #. Key:	MaintenanceBackFooter
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(659)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(659)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(730)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(730)
 msgctxt "KnightMainMenu,MaintenanceBackFooter"
 msgid "돌아가기"
 msgstr "戻る"
 
 #. Key:	SocketLocked
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(734)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(734)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(805)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(805)
 msgctxt "KnightMainMenu,SocketLocked"
 msgid "잠김"
 msgstr "ロック"
 
 #. Key:	MaintenanceChoiceCrafting
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(747)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(747)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(818)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(818)
 msgctxt "KnightMainMenu,MaintenanceChoiceCrafting"
 msgid "제작"
 msgstr "製作"
 
 #. Key:	MaintenanceChoiceEnhancement
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(748)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(748)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(819)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(819)
 msgctxt "KnightMainMenu,MaintenanceChoiceEnhancement"
 msgid "강화"
 msgstr "強化"
 
 #. Key:	MaintenanceChoiceSockets
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(749)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(749)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(820)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(820)
 msgctxt "KnightMainMenu,MaintenanceChoiceSockets"
 msgid "소켓"
 msgstr "ソケット"
 
+#. Key:	UnlockAfterQuest
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(86)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(86)
+msgctxt "KnightMainMenu,UnlockAfterQuest"
+msgid "{0} 완료 후 해금"
+msgstr "{0}完了後に解放"
+
+#. Key:	UnlockAfterHardHunt
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(88)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(88)
+msgctxt "KnightMainMenu,UnlockAfterHardHunt"
+msgid "{0} 어려움 토벌 후 해금"
+msgstr "{0}討伐（ハード）後に解放"
+
+#. Key:	UnlockAfterHunt
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(89)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(89)
+msgctxt "KnightMainMenu,UnlockAfterHunt"
+msgid "{0} 토벌 후 해금"
+msgstr "{0}討伐後に解放"
+
 #. Key:	SocketUnlockHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(827)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(827)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(898)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(898)
 msgctxt "KnightMainMenu,SocketUnlockHint"
 msgid "잔열 토벌 후 해금"
 msgstr "残熱討伐後に解放"
@@ -6747,6 +6852,13 @@ msgctxt "KnightMaintenance,SocketsDestination"
 msgid "소켓"
 msgstr "ソケット"
 
+#. Key:	StepCounter
+#. SourceLocation:	Source/knight/Menu/UI/KnightMenuGuideOverlay.cpp(176)
+#: Source/knight/Menu/UI/KnightMenuGuideOverlay.cpp(176)
+msgctxt "KnightMenuGuide,StepCounter"
+msgid "{0} / {1}"
+msgstr "{0} / {1}"
+
 #. Key:	InvalidPage
 #. SourceLocation:	Source/knight/Menu/UI/KnightMenuWidgetBase.cpp(129)
 #: Source/knight/Menu/UI/KnightMenuWidgetBase.cpp(129)
@@ -7602,15 +7714,15 @@ msgid "그래픽 설정을 저장하지 못했습니다. 저장 위치를 확인
 msgstr "グラフィック設定を保存できませんでした。保存先を確認してください。"
 
 #. Key:	DisplayCountdown
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1023)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(1023)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1030)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(1030)
 msgctxt "KnightSettingsScreen,DisplayCountdown"
 msgid "이 화면 설정을 유지할까요? {0}초 후 이전 설정으로 돌아갑니다."
 msgstr "この画面設定を維持しますか？{0}秒後に以前の設定に戻ります。"
 
 #. Key:	DisplayKept
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1032)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(1032)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1039)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(1039)
 msgctxt "KnightSettingsScreen,DisplayKept"
 msgid "화면 설정을 저장했습니다."
 msgstr "画面設定を保存しました。"
@@ -7637,8 +7749,8 @@ msgid "일본어"
 msgstr "日本語"
 
 #. Key:	DisplayReverted
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1061)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(1061)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1068)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(1068)
 msgctxt "KnightSettingsScreen,DisplayReverted"
 msgid "이전 화면 설정으로 되돌렸습니다."
 msgstr "以前の画面設定に戻しました。"
@@ -7651,8 +7763,8 @@ msgid "중국어"
 msgstr "中国語"
 
 #. Key:	Discarded
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1081)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(1081)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1088)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(1088)
 msgctxt "KnightSettingsScreen,Discarded"
 msgid "편집한 내용을 버렸습니다."
 msgstr "編集した内容を破棄しました。"
@@ -7699,13 +7811,6 @@ msgctxt "KnightSettingsScreen,QualityLow"
 msgid "낮음"
 msgstr "低"
 
-#. Key:	DefaultsStaged
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1149)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(1149)
-msgctxt "KnightSettingsScreen,DefaultsStaged"
-msgid "현재 탭의 기본값을 불러왔습니다. 적용을 누르면 저장됩니다."
-msgstr "このタブを初期値に戻しました。「適用」で保存します。"
-
 #. Key:	QualityMedium
 #. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(115)
 #: Source/knight/Settings/KnightSettingsWidget.cpp(115)
@@ -7713,19 +7818,19 @@ msgctxt "KnightSettingsScreen,QualityMedium"
 msgid "중간"
 msgstr "中"
 
+#. Key:	DefaultsStaged
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1156)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(1156)
+msgctxt "KnightSettingsScreen,DefaultsStaged"
+msgid "현재 탭의 기본값을 불러왔습니다. 적용을 누르면 저장됩니다."
+msgstr "このタブを初期値に戻しました。「適用」で保存します。"
+
 #. Key:	TabDiscarded
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1150)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(1150)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1157)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(1157)
 msgctxt "KnightSettingsScreen,TabDiscarded"
 msgid "현재 탭을 마지막으로 적용한 값으로 되돌렸습니다."
 msgstr "このタブを最後に適用した設定に戻しました。"
-
-#. Key:	Unsaved
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1159)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(1159)
-msgctxt "KnightSettingsScreen,Unsaved"
-msgid "적용하지 않은 변경 사항이 있습니다."
-msgstr "適用していない変更があります。"
 
 #. Key:	QualityHigh
 #. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(116)
@@ -7733,6 +7838,13 @@ msgstr "適用していない変更があります。"
 msgctxt "KnightSettingsScreen,QualityHigh"
 msgid "높음"
 msgstr "高"
+
+#. Key:	Unsaved
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(1166)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(1166)
+msgctxt "KnightSettingsScreen,Unsaved"
+msgid "적용하지 않은 변경 사항이 있습니다."
+msgstr "適用していない変更があります。"
 
 #. Key:	QualityEpic
 #. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(117)
@@ -7798,750 +7910,750 @@ msgid "자동"
 msgstr "自動"
 
 #. Key:	TabGraphics
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(203)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(203)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(210)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(210)
 msgctxt "KnightSettingsScreen,TabGraphics"
 msgid "그래픽"
 msgstr "グラフィック"
 
 #. Key:	TabControls
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(204)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(204)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(211)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(211)
 msgctxt "KnightSettingsScreen,TabControls"
 msgid "조작"
 msgstr "操作"
 
 #. Key:	TabAudio
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(205)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(205)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(212)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(212)
 msgctxt "KnightSettingsScreen,TabAudio"
 msgid "소리"
 msgstr "サウンド"
 
 #. Key:	TabCalibration
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(206)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(206)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(213)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(213)
 msgctxt "KnightSettingsScreen,TabCalibration"
 msgid "화면 보정"
 msgstr "画面補正"
 
 #. Key:	Unavailable
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(233)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(233)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(240)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(240)
 msgctxt "KnightSettingsScreen,Unavailable"
 msgid "설정을 불러오지 못했습니다."
 msgstr "設定を読み込めませんでした。"
 
 #. Key:	SectionDISPLAY
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(424)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(424)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(431)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(431)
 msgctxt "KnightSettingsScreen,SectionDISPLAY"
 msgid "디스플레이"
 msgstr "ディスプレイ"
 
 #. Key:	WindowMode
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(425)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(425)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(432)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(432)
 msgctxt "KnightSettingsScreen,WindowMode"
 msgid "화면 모드"
 msgstr "画面モード"
 
 #. Key:	WindowModeDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(426)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(426)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(433)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(433)
 msgctxt "KnightSettingsScreen,WindowModeDesc"
 msgid "전체 화면, 창 모드 또는 테두리 없는 창을 선택합니다. 테두리 없는 창에서는 모니터의 데스크톱 해상도를 사용합니다."
 msgstr "フルスクリーン、ウィンドウ、またはボーダレスウィンドウを選択します。ボーダレスではモニターのデスクトップ解像度を使用します。"
 
 #. Key:	Display
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(432)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(432)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(439)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(439)
 msgctxt "KnightSettingsScreen,Display"
 msgid "표시 모니터"
 msgstr "表示モニター"
 
 #. Key:	DisplayDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(433)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(433)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(440)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(440)
 msgctxt "KnightSettingsScreen,DisplayDesc"
 msgid "게임 창을 표시할 모니터입니다. 적용 후 화면이 보이지 않으면 자동으로 이전 모니터로 돌아갑니다."
 msgstr "ゲームウィンドウを表示するモニターです。適用後に画面が映らない場合は、自動的に以前のモニターに戻ります。"
 
 #. Key:	Resolution
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(441)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(441)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(448)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(448)
 msgctxt "KnightSettingsScreen,Resolution"
 msgid "해상도"
 msgstr "解像度"
 
 #. Key:	ResolutionDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(442)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(442)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(449)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(449)
 msgctxt "KnightSettingsScreen,ResolutionDesc"
 msgid "화면을 그리는 해상도입니다. 테두리 없는 창에서는 데스크톱 해상도를 씁니다."
 msgstr "画面を描画する解像度です。ボーダーレスウィンドウではデスクトップの解像度を使用します。"
 
 #. Key:	FPS
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(444)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(444)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(451)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(451)
 msgctxt "KnightSettingsScreen,FPS"
 msgid "FPS 제한"
 msgstr "FPS制限"
 
 #. Key:	FPSDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(444)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(444)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(451)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(451)
 msgctxt "KnightSettingsScreen,FPSDesc"
 msgid "초당 프레임 상한입니다. 모니터 주사율에 맞추면 안정적입니다."
 msgstr "1秒あたりのフレーム数の上限です。モニターのリフレッシュレートに合わせると安定します。"
 
 #. Key:	VSync
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(446)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(446)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(453)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(453)
 msgctxt "KnightSettingsScreen,VSync"
 msgid "수직 동기화"
 msgstr "垂直同期"
 
 #. Key:	VSyncDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(446)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(446)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(453)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(453)
 msgctxt "KnightSettingsScreen,VSyncDesc"
 msgid "화면 찢어짐을 막습니다. 입력 지연이 조금 늘어납니다."
 msgstr "画面のティアリングを防ぎます。入力遅延が少し増えます。"
 
 #. Key:	DisplayLanguage
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(449)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(449)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(456)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(456)
 msgctxt "KnightSettingsScreen,DisplayLanguage"
 msgid "출력 언어"
 msgstr "表示言語"
 
 #. Key:	LanguageDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(449)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(449)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(456)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(456)
 msgctxt "KnightSettingsScreen,LanguageDesc"
 msgid "화면에 보이는 글자의 언어입니다. 적용하면 바로 바뀝니다."
 msgstr "画面に表示される文字の言語です。適用するとすぐに切り替わります。"
 
 #. Key:	DisplayNote
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(451)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(451)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(458)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(458)
 msgctxt "KnightSettingsScreen,DisplayNote"
 msgid "화면 모드·표시 모니터·해상도는 적용 후 {0}초 안에 유지를 고르지 않으면 이전 값으로 돌아갑니다."
 msgstr "画面モード・表示モニター・解像度は、適用後{0}秒以内に「維持」を選ばないと以前の値に戻ります。"
 
 #. Key:	SectionQUALITY
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(453)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(453)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(460)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(460)
 msgctxt "KnightSettingsScreen,SectionQUALITY"
 msgid "그래픽 품질"
 msgstr "品質"
 
 #. Key:	Preset
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(454)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(454)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(461)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(461)
 msgctxt "KnightSettingsScreen,Preset"
 msgid "전체 품질"
 msgstr "全体品質"
 
 #. Key:	PresetDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(454)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(454)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(461)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(461)
 msgctxt "KnightSettingsScreen,PresetDesc"
 msgid "아래 품질 항목을 한 번에 바꿉니다."
 msgstr "下の品質項目をまとめて変更します。"
 
 #. Key:	DLSSDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(464)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(464)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(471)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(471)
 msgctxt "KnightSettingsScreen,DLSSDesc"
 msgid "Super Resolution입니다. 적용하면 렌더 해상도와 동적 해상도를 DLSS가 제어합니다. 끄면 이전 설정으로 돌아갑니다."
 msgstr "Super Resolutionです。適用すると、レンダリング解像度と動的解像度をDLSSが制御します。オフにすると以前の設定に戻ります。"
 
 #. Key:	DLSSUnavailable
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(465)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(465)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(472)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(472)
 msgctxt "KnightSettingsScreen,DLSSUnavailable"
 msgid "현재 환경에서 지원하지 않습니다."
 msgstr "現在の環境ではサポートされていません。"
 
 #. Key:	AA
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(467)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(467)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(474)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(474)
 msgctxt "KnightSettingsScreen,AA"
 msgid "안티앨리어싱"
 msgstr "アンチエイリアス"
 
 #. Key:	AADLSSDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(469)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(469)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(476)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(476)
 msgctxt "KnightSettingsScreen,AADLSSDesc"
 msgid "DLSS 사용 중에는 DLSS가 화면의 계단 현상을 처리합니다. 끄면 이전 품질 설정이 복원됩니다."
 msgstr "DLSS使用中は、DLSSが画面のジャギーを処理します。オフにすると以前の品質設定が復元されます。"
 
 #. Key:	AADesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(470)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(470)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(477)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(477)
 msgctxt "KnightSettingsScreen,AADesc"
 msgid "물체 가장자리의 계단 현상을 줄입니다."
 msgstr "物体の輪郭のジャギーを減らします。"
 
 #. Key:	RenderScale
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(476)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(476)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(483)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(483)
 msgctxt "KnightSettingsScreen,RenderScale"
 msgid "렌더 스케일"
 msgstr "レンダリングスケール"
 
 #. Key:	RenderScaleDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(477)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(477)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(484)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(484)
 msgctxt "KnightSettingsScreen,RenderScaleDesc"
 msgid "출력 해상도에 대한 내부 렌더 해상도입니다. DLSS를 사용하면 DLSS가 제어합니다."
 msgstr "出力解像度に対する内部レンダリング解像度の割合です。DLSSが有効な場合は自動で制御されます。"
 
 #. Key:	Shadows
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(478)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(478)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(485)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(485)
 msgctxt "KnightSettingsScreen,Shadows"
 msgid "그림자"
 msgstr "影"
 
 #. Key:	ShadowsDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(478)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(478)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(485)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(485)
 msgctxt "KnightSettingsScreen,ShadowsDesc"
 msgid "그림자의 선명도와 거리입니다. 성능 영향이 큽니다."
 msgstr "影の鮮明さと距離です。パフォーマンスへの影響が大きいです。"
 
 #. Key:	Textures
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(479)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(479)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(486)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(486)
 msgctxt "KnightSettingsScreen,Textures"
 msgid "텍스처"
 msgstr "テクスチャ"
 
 #. Key:	TexturesDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(479)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(479)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(486)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(486)
 msgctxt "KnightSettingsScreen,TexturesDesc"
 msgid "표면 이미지의 해상도입니다. 그래픽 메모리를 씁니다."
 msgstr "表面の画像の解像度です。グラフィックメモリを使用します。"
 
 #. Key:	Effects
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(480)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(480)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(487)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(487)
 msgctxt "KnightSettingsScreen,Effects"
 msgid "이펙트"
 msgstr "エフェクト"
 
 #. Key:	EffectsExplanation
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(480)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(480)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(487)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(487)
 msgctxt "KnightSettingsScreen,EffectsExplanation"
 msgid "이펙트 품질 단계를 설정합니다."
 msgstr "エフェクトの品質段階を設定します。"
 
 #. Key:	Post
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(481)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(481)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(488)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(488)
 msgctxt "KnightSettingsScreen,Post"
 msgid "후처리"
 msgstr "ポストプロセス"
 
 #. Key:	PostDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(481)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(481)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(488)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(488)
 msgctxt "KnightSettingsScreen,PostDesc"
 msgid "블룸, 피사계 심도 같은 화면 효과의 품질입니다."
 msgstr "ブルームや被写界深度などの画面効果の品質です。"
 
 #. Key:	View
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(482)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(482)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(489)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(489)
 msgctxt "KnightSettingsScreen,View"
 msgid "시야 거리"
 msgstr "描画距離"
 
 #. Key:	ViewExplanation
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(482)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(482)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(489)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(489)
 msgctxt "KnightSettingsScreen,ViewExplanation"
 msgid "물체를 표시하는 거리의 품질 단계를 설정합니다."
 msgstr "オブジェクトの表示距離の品質段階を設定します。"
 
 #. Key:	Motion
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(483)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(483)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(490)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(490)
 msgctxt "KnightSettingsScreen,Motion"
 msgid "모션 블러"
 msgstr "モーションブラー"
 
 #. Key:	MotionDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(483)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(483)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(490)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(490)
 msgctxt "KnightSettingsScreen,MotionDesc"
 msgid "빠르게 움직일 때 화면을 흐리게 합니다."
 msgstr "素早く動いたときに画面をぼかします。"
 
 #. Key:	SectionMOUSE
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(488)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(488)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(495)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(495)
 msgctxt "KnightSettingsScreen,SectionMOUSE"
 msgid "마우스"
 msgstr "マウス"
 
 #. Key:	Sensitivity
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(489)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(489)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(496)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(496)
 msgctxt "KnightSettingsScreen,Sensitivity"
 msgid "마우스 감도"
 msgstr "マウス感度"
 
 #. Key:	SensitivityDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(489)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(489)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(496)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(496)
 msgctxt "KnightSettingsScreen,SensitivityDesc"
 msgid "시점이 도는 속도입니다. 100이 기본값입니다."
 msgstr "視点が回転する速さです。100がデフォルトです。"
 
 #. Key:	Acceleration
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(490)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(490)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(497)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(497)
 msgctxt "KnightSettingsScreen,Acceleration"
 msgid "마우스 가속"
 msgstr "マウス加速"
 
 #. Key:	AccelerationDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(490)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(490)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(497)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(497)
 msgctxt "KnightSettingsScreen,AccelerationDesc"
 msgid "마우스를 빠르게 움직일수록 시점이 더 많이 돕니다."
 msgstr "マウスを速く動かすほど、視点が大きく回転します。"
 
 #. Key:	SectionCAMERA
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(493)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(493)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(500)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(500)
 msgctxt "KnightSettingsScreen,SectionCAMERA"
 msgid "카메라"
 msgstr "カメラ"
 
 #. Key:	PadSensitivity
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(494)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(494)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(501)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(501)
 msgctxt "KnightSettingsScreen,PadSensitivity"
 msgid "패드 감도"
 msgstr "コントローラー感度"
 
 #. Key:	PadSensitivityDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(494)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(494)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(501)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(501)
 msgctxt "KnightSettingsScreen,PadSensitivityDesc"
 msgid "패드 오른쪽 스틱으로 시점이 도는 속도입니다. 100이 기본값입니다."
 msgstr "右スティックで視点を動かす速さです。初期値は100です。"
 
 #. Key:	InvertLookY
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(495)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(495)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(502)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(502)
 msgctxt "KnightSettingsScreen,InvertLookY"
 msgid "상하 반전"
 msgstr "視点の上下反転"
 
 #. Key:	InvertLookYDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(495)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(495)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(502)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(502)
 msgctxt "KnightSettingsScreen,InvertLookYDesc"
 msgid "시점을 위아래로 움직이는 방향을 뒤집습니다. 마우스와 패드에 모두 적용됩니다."
 msgstr "視点操作の上下を反転します。マウスとコントローラーの両方に適用されます。"
 
 #. Key:	CameraShake
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(496)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(496)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(503)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(503)
 msgctxt "KnightSettingsScreen,CameraShake"
 msgid "화면 흔들림"
 msgstr "画面の揺れ"
 
 #. Key:	CameraShakeDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(496)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(496)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(503)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(503)
 msgctxt "KnightSettingsScreen,CameraShakeDesc"
 msgid "타격·피격·보스 공격의 화면 흔들림 세기입니다. 0이면 흔들리지 않습니다."
 msgstr "攻撃時・被弾時・ボスの攻撃時の画面の揺れを調整します。0にすると揺れなくなります。"
 
 #. Key:	SectionGAMEPAD
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(498)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(498)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(505)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(505)
 msgctxt "KnightSettingsScreen,SectionGAMEPAD"
 msgid "게임패드"
 msgstr "コントローラー"
 
 #. Key:	VibrationEnabled
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(499)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(499)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(506)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(506)
 msgctxt "KnightSettingsScreen,VibrationEnabled"
 msgid "패드 진동"
 msgstr "コントローラーの振動"
 
 #. Key:	VibrationEnabledDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(500)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(500)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(507)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(507)
 msgctxt "KnightSettingsScreen,VibrationEnabledDesc"
 msgid "게임패드 진동을 켜거나 끕니다. 진동을 꺼도 설정한 강도는 유지됩니다."
 msgstr "コントローラーの振動をオン・オフします。オフにしても振動の強さの設定は保持されます。"
 
 #. Key:	VibrationScale
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(501)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(501)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(508)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(508)
 msgctxt "KnightSettingsScreen,VibrationScale"
 msgid "진동 강도"
 msgstr "振動の強さ"
 
 #. Key:	VibrationScaleDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(502)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(502)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(509)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(509)
 msgctxt "KnightSettingsScreen,VibrationScaleDesc"
 msgid "모든 게임패드 진동의 세기를 조절합니다. 100%가 기본 강도입니다."
 msgstr "コントローラーのすべての振動の強さを調整します。初期値は100%です。"
 
 #. Key:	ButtonIcons
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(505)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(505)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(512)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(512)
 msgctxt "KnightSettingsScreen,ButtonIcons"
 msgid "버튼 표시 유형"
 msgstr "ボタンの表示形式"
 
 #. Key:	ButtonIconsDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(506)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(506)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(513)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(513)
 msgctxt "KnightSettingsScreen,ButtonIconsDesc"
 msgid "화면에 표시되는 버튼 안내 유형을 선택합니다. 자동으로 설정하면 마지막으로 사용한 입력 장치에 따라 전환됩니다."
 msgstr "画面に表示するボタンガイドの形式を選びます。自動の場合は最後に使った入力機器に合わせて切り替わります。"
 
 #. Key:	SectionKEYBINDINGS
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(508)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(508)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(515)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(515)
 msgctxt "KnightSettingsScreen,SectionKEYBINDINGS"
 msgid "키 설정"
 msgstr "キー設定"
 
 #. Key:	PadBinding
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(522)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(522)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(529)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(529)
 msgctxt "KnightSettingsScreen,PadBinding"
 msgid "현재 연결된 패드 버튼입니다."
 msgstr "接続中のコントローラーで割り当てられているボタンです。"
 
 #. Key:	KeyDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(523)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(523)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(530)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(530)
 msgctxt "KnightSettingsScreen,KeyDesc"
 msgid "키 칸을 선택한 뒤 새 키를 누르세요. Esc로 취소하고, 보조 키는 Delete 또는 우클릭으로 지웁니다."
 msgstr "変更する枠を選び、新しいキーを押してください。Escでキャンセル、Deleteまたは右クリックでサブキーを解除します。"
 
 #. Key:	HoldBindingLabel
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(525)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(525)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(532)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(532)
 msgctxt "KnightSettingsScreen,HoldBindingLabel"
 msgid "{0} · 길게 누르기"
 msgstr "{0}・長押し"
 
 #. Key:	CameraLookBinding
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(532)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(532)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(539)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(539)
 msgctxt "KnightSettingsScreen,CameraLookBinding"
 msgid "시점 이동"
 msgstr "視点移動"
 
 #. Key:	CameraLookBindingDescription
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(533)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(533)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(540)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(540)
 msgctxt "KnightSettingsScreen,CameraLookBindingDescription"
 msgid "마우스나 오른쪽 스틱으로 카메라를 돌립니다. 이 키는 바꿀 수 없습니다."
 msgstr "マウスまたは右スティックでカメラを回します。このキーは変更できません。"
 
 #. Key:	PauseBinding
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(540)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(540)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(547)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(547)
 msgctxt "KnightSettingsScreen,PauseBinding"
 msgid "일시정지"
 msgstr "一時停止"
 
 #. Key:	PauseBindingDescription
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(541)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(541)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(548)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(548)
 msgctxt "KnightSettingsScreen,PauseBindingDescription"
 msgid "전투 중 일시정지 메뉴를 열거나 닫습니다."
 msgstr "戦闘中にポーズメニューを開閉します。"
 
 #. Key:	SectionVOLUME
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(547)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(547)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(554)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(554)
 msgctxt "KnightSettingsScreen,SectionVOLUME"
 msgid "음량"
 msgstr "音量"
 
 #. Key:	Master
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(548)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(548)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(555)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(555)
 msgctxt "KnightSettingsScreen,Master"
 msgid "마스터"
 msgstr "マスター"
 
 #. Key:	MasterExplanation
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(548)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(548)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(555)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(555)
 msgctxt "KnightSettingsScreen,MasterExplanation"
 msgid "전체 소리의 크기를 조절합니다. 조절 중 미리 듣고, 적용하면 저장합니다."
 msgstr "全体の音量を調整します。調整中にプレビューでき、適用すると保存されます。"
 
 #. Key:	Music
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(549)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(549)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(556)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(556)
 msgctxt "KnightSettingsScreen,Music"
 msgid "배경 음악"
 msgstr "BGM"
 
 #. Key:	MusicExplanation
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(549)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(549)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(556)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(556)
 msgctxt "KnightSettingsScreen,MusicExplanation"
 msgid "음악의 크기를 조절합니다."
 msgstr "音楽の音量を調整します。"
 
 #. Key:	SFX
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(550)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(550)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(557)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(557)
 msgctxt "KnightSettingsScreen,SFX"
 msgid "효과음"
 msgstr "効果音"
 
 #. Key:	SFXExplanation
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(550)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(550)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(557)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(557)
 msgctxt "KnightSettingsScreen,SFXExplanation"
 msgid "효과음의 크기를 조절합니다."
 msgstr "効果音の音量を調整します。"
 
 #. Key:	DubbingVolume
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(551)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(551)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(558)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(558)
 msgctxt "KnightSettingsScreen,DubbingVolume"
 msgid "더빙 음량"
 msgstr "ボイス音量"
 
 #. Key:	DubbingVolumeDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(551)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(551)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(558)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(558)
 msgctxt "KnightSettingsScreen,DubbingVolumeDesc"
 msgid "더빙 음량을 조절합니다."
 msgstr "吹き替え音声の音量を調整します。"
 
 #. Key:	MuteUnfocused
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(552)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(552)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(559)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(559)
 msgctxt "KnightSettingsScreen,MuteUnfocused"
 msgid "창 전환 시 음소거"
 msgstr "非アクティブ時にミュート"
 
 #. Key:	MuteUnfocusedDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(553)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(553)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(560)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(560)
 msgctxt "KnightSettingsScreen,MuteUnfocusedDesc"
 msgid "다른 창으로 전환하면 게임 소리를 끕니다. 끄면 다른 창을 보는 동안에도 계속 들립니다."
 msgstr "ほかのウィンドウに切り替えるとゲーム音をミュートします。オフにすると、ほかのウィンドウを開いていてもゲーム音が聞こえます。"
 
 #. Key:	VolumeNote
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(554)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(554)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(561)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(561)
 msgctxt "KnightSettingsScreen,VolumeNote"
 msgid "조절하는 동안 바로 들립니다. 적용을 눌러야 저장됩니다."
 msgstr "調整中はすぐに聞こえます。保存するには「適用」を押してください。"
 
 #. Key:	SectionSUBTITLE
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(556)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(556)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(563)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(563)
 msgctxt "KnightSettingsScreen,SectionSUBTITLE"
 msgid "자막"
 msgstr "字幕"
 
 #. Key:	CombatGuideTextSize
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(557)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(557)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(564)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(564)
 msgctxt "KnightSettingsScreen,CombatGuideTextSize"
 msgid "전투 안내 글자 크기"
 msgstr "戦闘ガイドの文字サイズ"
 
 #. Key:	CombatGuideTextSizeDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(558)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(558)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(565)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(565)
 msgctxt "KnightSettingsScreen,CombatGuideTextSizeDesc"
 msgid "전투 상태 알림, 튜토리얼 조작 안내와 상호작용 문구의 크기를 조절합니다."
 msgstr "戦闘状態の通知、チュートリアルの操作ガイド、インタラクト表示の文字サイズを調整します。"
 
 #. Key:	Subtitles
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(560)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(560)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(567)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(567)
 msgctxt "KnightSettingsScreen,Subtitles"
 msgid "자막"
 msgstr "字幕"
 
 #. Key:	SubtitlesDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(560)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(560)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(567)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(567)
 msgctxt "KnightSettingsScreen,SubtitlesDesc"
 msgid "AI 음성 대사를 화면 아래 대화창에 글자로 표시합니다. 부위 파손 알림은 항상 표시됩니다."
 msgstr "AI音声のセリフを画面下の会話ウィンドウに文字で表示します。部位破損の通知は常に表示されます。"
 
 #. Key:	SectionLANGUAGE
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(562)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(562)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(569)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(569)
 msgctxt "KnightSettingsScreen,SectionLANGUAGE"
 msgid "언어"
 msgstr "言語"
 
 #. Key:	AudioLanguage
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(563)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(563)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(570)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(570)
 msgctxt "KnightSettingsScreen,AudioLanguage"
 msgid "오디오 언어"
 msgstr "音声言語"
 
 #. Key:	AssistantDubbingDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(564)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(564)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(571)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(571)
 msgctxt "KnightSettingsScreen,AssistantDubbingDesc"
 msgid "AI 비서의 음성 언어입니다. 적용하면 다음 대사부터 바뀝니다."
 msgstr "AIアシスタントの音声言語を選びます。適用すると次の台詞から切り替わります。"
 
 #. Key:	SectionVIEW
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(568)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(568)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(575)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(575)
 msgctxt "KnightSettingsScreen,SectionVIEW"
 msgid "시야"
 msgstr "視野"
 
 #. Key:	FOV
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(569)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(569)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(576)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(576)
 msgctxt "KnightSettingsScreen,FOV"
 msgid "시야각"
 msgstr "視野角"
 
 #. Key:	FOVDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(569)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(569)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(576)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(576)
 msgctxt "KnightSettingsScreen,FOVDesc"
 msgid "카메라가 보여 주는 범위입니다. 넓을수록 주변이 잘 보이지만 멀미가 날 수 있습니다."
 msgstr "カメラが映す範囲です。広いほど周囲がよく見えますが、酔いやすくなることがあります。"
 
 #. Key:	SectionBRIGHTNESS
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(571)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(571)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(578)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(578)
 msgctxt "KnightSettingsScreen,SectionBRIGHTNESS"
 msgid "밝기 보정"
 msgstr "明るさ調整"
 
 #. Key:	Gamma
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(572)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(572)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(579)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(579)
 msgctxt "KnightSettingsScreen,Gamma"
 msgid "감마"
 msgstr "ガンマ"
 
 #. Key:	GammaDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(572)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(572)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(579)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(579)
 msgctxt "KnightSettingsScreen,GammaDesc"
 msgid "게임 장면의 중간 밝기를 조절합니다. 100이 기본값입니다."
 msgstr "ゲーム画面の中間の明るさを調整します。100がデフォルトです。"
 
 #. Key:	Brightness
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(573)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(573)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(580)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(580)
 msgctxt "KnightSettingsScreen,Brightness"
 msgid "밝기"
 msgstr "明るさ"
 
 #. Key:	BrightnessDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(573)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(573)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(580)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(580)
 msgctxt "KnightSettingsScreen,BrightnessDesc"
 msgid "기존 장면에 밝기 보정을 적용합니다. 조명과 자동 노출 설정은 유지됩니다."
 msgstr "既存の画面に明るさの補正を適用します。照明と自動露出の設定は維持されます。"
 
 #. Key:	CalibrationNote
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(574)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(574)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(581)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(581)
 msgctxt "KnightSettingsScreen,CalibrationNote"
 msgid "장면에 즉시 미리 적용됩니다. 적용하면 저장하고, 되돌리면 이전 값으로 복원합니다. UI와 타이틀 영상은 보정 대상이 아닙니다."
 msgstr "画面にすぐプレビューされます。適用すると保存され、元に戻すと以前の値に戻ります。UIとタイトル映像は補正の対象外です。"
 
 #. Key:	SectionCOMBATDISPLAY
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(576)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(576)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(583)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(583)
 msgctxt "KnightSettingsScreen,SectionCOMBATDISPLAY"
 msgid "전투 표시"
 msgstr "戦闘表示"
 
 #. Key:	DamageReadout
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(577)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(577)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(584)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(584)
 msgctxt "KnightSettingsScreen,DamageReadout"
 msgid "데미지 표시"
 msgstr "ダメージ表示"
 
 #. Key:	DamageReadoutDesc
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(578)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(578)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(585)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(585)
 msgctxt "KnightSettingsScreen,DamageReadoutDesc"
 msgid "락온한 대상에게 준 피해를 락온 표시 옆 계기에 숫자로 보여 줍니다."
 msgstr "ロックオンした対象に与えたダメージを、ロックオン表示の横のゲージに数値で表示します。"
 
 #. Key:	InvalidKey
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(848)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(848)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(855)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(855)
 msgctxt "KnightSettingsScreen,InvalidKey"
 msgid "이 키는 지정할 수 없습니다. Esc는 예약되어 있습니다."
 msgstr "このキーは割り当てられません。Escは予約されています。"
 
 #. Key:	KeyConflict
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(861)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(861)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(868)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(868)
 msgctxt "KnightSettingsScreen,KeyConflict"
 msgid "{0}에 이미 지정된 키입니다."
 msgstr "{0}にすでに割り当てられているキーです。"
 
 #. Key:	LoadFailed
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(886)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(886)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(893)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(893)
 msgctxt "KnightSettingsScreen,LoadFailed"
 msgid "설정 저장소를 사용할 수 없습니다."
 msgstr "設定の保存先を使用できません。"
 
 #. Key:	SaveFailed
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(896)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(896)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(903)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(903)
 msgctxt "KnightSettingsScreen,SaveFailed"
 msgid "설정을 저장하지 못했습니다. 변경 값을 확인해 주세요."
 msgstr "設定を保存できませんでした。変更した値を確認してください。"
 
 #. Key:	KeyStoreMissing
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(906)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(906)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(913)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(913)
 msgctxt "KnightSettingsScreen,KeyStoreMissing"
 msgid "키 설정 저장소를 사용할 수 없습니다."
 msgstr "キー設定の保存先を使用できません。"
 
 #. Key:	KeySaveFailed
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(931)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(931)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(938)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(938)
 msgctxt "KnightSettingsScreen,KeySaveFailed"
 msgid "키를 변경하지 못했습니다. 입력 에셋의 매핑을 확인해 주세요."
 msgstr "キーを変更できませんでした。入力アセットのマッピングを確認してください。"
 
 #. Key:	LanguageFailed
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(963)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(963)
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(970)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(970)
 msgctxt "KnightSettingsScreen,LanguageFailed"
 msgid "언어를 바꾸지 못했습니다."
 msgstr "言語を変更できませんでした。"
@@ -8553,19 +8665,19 @@ msgctxt "KnightSettingsScreen,ButtonIconsAuto"
 msgid "자동"
 msgstr "自動"
 
-#. Key:	Saved
-#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(984)
-#: Source/knight/Settings/KnightSettingsWidget.cpp(984)
-msgctxt "KnightSettingsScreen,Saved"
-msgid "설정을 저장했습니다."
-msgstr "設定を保存しました。"
-
 #. Key:	ButtonIconsKeyboard
 #. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(99)
 #: Source/knight/Settings/KnightSettingsWidget.cpp(99)
 msgctxt "KnightSettingsScreen,ButtonIconsKeyboard"
 msgid "키보드"
 msgstr "キーボード"
+
+#. Key:	Saved
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(991)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(991)
+msgctxt "KnightSettingsScreen,Saved"
+msgid "설정을 저장했습니다."
+msgstr "設定を保存しました。"
 
 #. Key:	Previous
 #. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(270)
@@ -9415,78 +9527,78 @@ msgid "임무 포기"
 msgstr "任務放棄"
 
 #. Key:	SwitchTabHint
-#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(128)
-#: Source/knightUI/Screens/knightSettingsScreen.cpp(128)
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(131)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(131)
 msgctxt "knightUI,SwitchTabHint"
 msgid "탭 전환"
 msgstr "タブ切替"
 
 #. Key:	BackActionCaption
-#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(132)
-#: Source/knightUI/Screens/knightSettingsScreen.cpp(132)
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(135)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(135)
 msgctxt "knightUI,BackActionCaption"
 msgid "돌아가기"
 msgstr "戻る"
 
 #. Key:	PromptMove
-#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(160)
-#: Source/knightUI/Screens/knightSettingsScreen.cpp(160)
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(163)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(163)
 msgctxt "knightUI,PromptMove"
 msgid "이동"
 msgstr "移動"
 
 #. Key:	PromptSelect
-#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(161)
-#: Source/knightUI/Screens/knightSettingsScreen.cpp(161)
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(164)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(164)
 msgctxt "knightUI,PromptSelect"
 msgid "선택"
 msgstr "選択"
 
 #. Key:	PromptCancel
-#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(162)
-#: Source/knightUI/Screens/knightSettingsScreen.cpp(162)
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(165)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(165)
 msgctxt "knightUI,PromptCancel"
 msgid "취소"
 msgstr "キャンセル"
 
 #. Key:	SecondaryBindingColumn
-#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(235)
-#: Source/knightUI/Screens/knightSettingsScreen.cpp(235)
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(258)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(258)
 msgctxt "knightUI,SecondaryBindingColumn"
 msgid "보조 키"
 msgstr "サブキー"
 
 #. Key:	PadBindingColumn
-#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(327)
-#: Source/knightUI/Screens/knightSettingsScreen.cpp(327)
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(352)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(352)
 msgctxt "knightUI,PadBindingColumn"
 msgid "패드 버튼"
 msgstr "パッドボタン"
 
 #. Key:	PrimaryBindingColumn
-#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(327)
-#: Source/knightUI/Screens/knightSettingsScreen.cpp(327)
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(352)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(352)
 msgctxt "knightUI,PrimaryBindingColumn"
 msgid "기본 키"
 msgstr "メインキー"
 
 #. Key:	SettingsDirtyCount
-#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(359)
-#: Source/knightUI/Screens/knightSettingsScreen.cpp(359)
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(384)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(384)
 msgctxt "knightUI,SettingsDirtyCount"
 msgid "●  적용하지 않은 변경 {0}"
 msgstr "●  未適用の変更 {0}"
 
 #. Key:	SettingsDisplayKeep
-#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(387)
-#: Source/knightUI/Screens/knightSettingsScreen.cpp(387)
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(412)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(412)
 msgctxt "knightUI,SettingsDisplayKeep"
 msgid "유지"
 msgstr "維持"
 
 #. Key:	SettingsDisplayRevert
-#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(388)
-#: Source/knightUI/Screens/knightSettingsScreen.cpp(388)
+#. SourceLocation:	Source/knightUI/Screens/knightSettingsScreen.cpp(413)
+#: Source/knightUI/Screens/knightSettingsScreen.cpp(413)
 msgctxt "knightUI,SettingsDisplayRevert"
 msgid "되돌리기"
 msgstr "元に戻す"
@@ -9498,9 +9610,23 @@ msgctxt "knightHUD,HuntObjectiveHard"
 msgid "{0} 토벌 (어려움)"
 msgstr "{0}討伐（ハード）"
 
+#. Key:	DropdownHintPad
+#. SourceLocation:	Source/knightUI/Widgets/knightSettingDropdownList.cpp(107)
+#: Source/knightUI/Widgets/knightSettingDropdownList.cpp(107)
+msgctxt "knightUI,DropdownHintPad"
+msgid "{0} 선택   {1} 취소   {2}/{3} 페이지"
+msgstr "{0} 選択   {1} キャンセル   {2}/{3} ページ"
+
+#. Key:	DropdownHintKey
+#. SourceLocation:	Source/knightUI/Widgets/knightSettingDropdownList.cpp(111)
+#: Source/knightUI/Widgets/knightSettingDropdownList.cpp(111)
+msgctxt "knightUI,DropdownHintKey"
+msgid "Enter 선택   Esc 취소"
+msgstr "Enter 選択   Esc キャンセル"
+
 #. Key:	SettingKeyWaiting
-#. SourceLocation:	Source/knightUI/Widgets/knightSettingRow.cpp(248)
-#: Source/knightUI/Widgets/knightSettingRow.cpp(248)
+#. SourceLocation:	Source/knightUI/Widgets/knightSettingRow.cpp(255)
+#: Source/knightUI/Widgets/knightSettingRow.cpp(255)
 msgctxt "knightUI,SettingKeyWaiting"
 msgid "키를 누르세요"
 msgstr "キーを押してください"

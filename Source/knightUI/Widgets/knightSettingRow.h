@@ -18,6 +18,7 @@ class UknightSettingRow;
 DECLARE_DELEGATE_TwoParams(FknightSettingRowEdited, FName /*Id*/, const FString& /*Value*/);
 DECLARE_DELEGATE_ThreeParams(FknightKeyBindingEdited, FName /*Id*/, FKey /*Key*/, bool /*Secondary*/);
 DECLARE_DELEGATE_TwoParams(FknightSettingRowFocused, UknightSettingRow* /*Row*/, bool /*bKeyboardFocus*/);
+DECLARE_DELEGATE_OneParam(FknightSettingRowDropdown, UknightSettingRow* /*Row*/);
 
 /**
  * One row of the settings screen: label on the left, the control on the right. The whole row is the focusable
@@ -26,6 +27,8 @@ DECLARE_DELEGATE_TwoParams(FknightSettingRowFocused, UknightSettingRow* /*Row*/,
  * Rotator: left / right, the arrows or a click step through the options.
  * Slider: left / right step, the slider drags.
  * Key: Enter or a click waits for the next key or mouse button; Esc cancels.
+ * Dropdown: Rotator layout with the arrow turned down; Enter, A or a click asks the screen to open the option list,
+ * left / right still step one option.
  *
  * Layout lives in the Widget Blueprint designer (WBP_KnightSettingRow_Rotator / _Slider / _Key). Optional names:
  * Txt_Label, Txt_Value, Slider_Value, Btn_Prev, Btn_Next, Img_Dirty.
@@ -47,11 +50,18 @@ public:
 
 	const FKnightSettingItem& GetItem() const { return Item; }
 	bool IsCapturingKey() const { return bCapturingKey; }
+	/** Picks an option of a Rotator / Dropdown row as if stepped to it (sound, edit). */
+	void PickOption(int32 Index);
+	/** Absolute rect of the value control, where the option list hangs from. */
+	FSlateRect GetDropdownAnchor() const;
+	FSlateFontInfo GetValueFont() const;
+	USoundBase* GetChangeSound() const { return ChangeSound; }
 
 	FknightSettingRowEdited OnEdited;
 	FknightKeyBindingEdited OnBindingEdited;
 	/** Hovered (false) or focused (true). */
 	FknightSettingRowFocused OnFocused;
+	FknightSettingRowDropdown OnDropdownRequested;
 
 protected:
 	virtual void NativeOnInitialized() override;

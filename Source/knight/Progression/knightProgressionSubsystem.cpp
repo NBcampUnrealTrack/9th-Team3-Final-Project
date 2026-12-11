@@ -171,6 +171,20 @@ bool UknightProgressionSubsystem::NeedsTutorialProgressMigration() const
 	return Save && !Save->bHasTutorialProgressData;
 }
 
+bool UknightProgressionSubsystem::HasShownOperationMapGuide() const
+{
+	const UknightSaveGame* const Save = GetSave();
+	return !Save || Save->bOperationMapGuideShown;
+}
+
+void UknightProgressionSubsystem::MarkOperationMapGuideShown()
+{
+	UknightSaveGame* const Save = GetSave();
+	if (!Save || Save->bOperationMapGuideShown) return;
+	Save->bOperationMapGuideShown = true;
+	CommitChange();
+}
+
 bool UknightProgressionSubsystem::RequiresTutorial() const
 {
 	const auto* Saves = GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
