@@ -233,7 +233,7 @@ void AKnightTutorialGameMode::HandleRage()
 			FirstRageLeap = Spec.Handle;
 			BackHops = 0;
 			bSkipRollLesson = false;
-			// 돌진이 출발 순간 너무 가까우면 스스로 취소하고 알린다(뒤로 뛴 뒤 다시 시킨다).
+			// 돌진이 출발 순간 너무 가까우면 수업 없이 돌진하고 알린다(수업은 다음 돌진에서 한다).
 			Trainer->SetChargeLessonMinRange(Attack->GetSelection().MinRange);
 			StopApproach();
 			// Pause only the selector. GAS continues playing the actual rage reaction.
@@ -359,6 +359,15 @@ void AKnightTutorialGameMode::HandleAttackEnded(TSubclassOf<UGameplayAbility> At
 void AKnightTutorialGameMode::HandleAttackPoint(TSubclassOf<UGameplayAbility> AttackClass, FName Point)
 {
 	if (Lesson != EKnightLesson::Battle || bRestarting || Trainer->IsExhaustedForFinish() || Monster->IsDead()) return;
+	if (Point == UknightTutorialMonsterComponent::ChargeTooClose && FirstRageLeap.IsValid())
+	{
+		// 분노 첫 돌진이 출발할 때 너무 가깝다. 돌진은 그대로 하고 수업은 다음 돌진에서 한다.
+		// 끝나면 HandleAttackEnded가 예약을 풀고 AI를 다시 켠다.
+		bSkipRollLesson = true;
+		Trainer->SetChargeLessonMinRange(0.f);
+		UE_LOG(LogknightAI, Log, TEXT("Tutorial rage opener charging without the roll lesson (too close at dash)."));
+		return;
+	}
 	if (Point == UknightTutorialMonsterComponent::DiveApproach && bTeachingLeap && !bRollGuideShown)
 	{
 		// 뛰기를 다 쓰고도 붙어 있어 수업 없이 낸 돌진이다. 다음 돌진에서 가르친다.

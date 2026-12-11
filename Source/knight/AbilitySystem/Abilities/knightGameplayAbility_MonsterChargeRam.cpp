@@ -107,17 +107,18 @@ void UknightGameplayAbility_MonsterChargeRam::StartDash()
 	}
 	// 출발할 때 한 번만 방향을 정한다. 달리는 중에 꺾으면 옆으로 피해도 따라와서 피할 타이밍이 사라진다.
 	const FVector ToTarget = Target ? Target->GetActorLocation() - Monster->GetActorLocation() : Monster->GetActorForwardVector() * MinDashDistance;
-	// 튜토리얼 구르기 수업: 발을 구르는 사이 플레이어가 붙어 오면 달리는 시간이 없어 안내 중에 부딪힌다. 출발하지 않고 알린다.
+	// 튜토리얼 구르기 수업: 발을 구르는 사이 플레이어가 붙어 오면 달리는 시간이 없어 안내 중에 부딪힌다.
+	// 돌진은 그대로 하고 이번 돌진의 수업만 건너뛴다고 알린다(튜토리얼이 다음 돌진으로 미룬다). 겨눈 뒤 멈추면 캔슬로 보인다.
 	if (bRollLesson && Target)
 	{
 		UknightTutorialMonsterComponent* const Trainer = Monster->FindComponentByClass<UknightTutorialMonsterComponent>();
 		if (Trainer && ToTarget.Size2D() < Trainer->GetChargeLessonMinRange())
 		{
-			UE_LOG(LogknightAI, Log, TEXT("%s: %s held the lesson charge, target %.0f cm < %.0f cm."), *Monster->GetName(), *GetName(),
+			UE_LOG(LogknightAI, Log, TEXT("%s: %s charges without the roll lesson, target %.0f cm < %.0f cm."), *Monster->GetName(), *GetName(),
 				ToTarget.Size2D(), Trainer->GetChargeLessonMinRange());
+			// 이번 돌진에서는 구르기 안내(DiveApproach)를 보내지 않는다.
+			bRollLessonSent = true;
 			Trainer->NotifyPausePoint(UknightTutorialMonsterComponent::ChargeTooClose);
-			EndAbility(CurrentSpecHandle, CurrentActorInfo, CurrentActivationInfo, true, true);
-			return;
 		}
 	}
 	ChargeDirection = ToTarget.GetSafeNormal2D();
@@ -186,7 +187,7 @@ void UknightGameplayAbility_MonsterChargeRam::StartDash()
 		DashShellComponent = Shell;
 	}
 
-	if (bRollLesson && Target)
+	if (bRollLesson && Target && !bRollLessonSent)
 	{
 		// 타깃에 닿기 RollLessonLead초 전에 튜토리얼에 알린다(구르기 안내). 이미 그보다 가까우면 바로 알리고,
 		// 튜토리얼은 GetRollLessonSecondsToImpact로 실제 남은 시간만큼만 느려진다.
