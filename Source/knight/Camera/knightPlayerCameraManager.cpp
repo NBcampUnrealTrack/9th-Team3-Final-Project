@@ -395,7 +395,10 @@ void AknightPlayerCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float Del
 		{
 			// 게임플레이·메뉴 카메라에만 사용자 FOV 보정을 적용한다.
 			// 컷신·처형 시네 카메라(19~56도 망원/클로즈업)에 60도 하한 클램프가 걸려 구도가 무너지는 문제를 막는다.
-			OutVT.POV.FOV = FMath::Clamp(OutVT.POV.FOV + Offset, 60.f, 110.f);
+			// 보정으로 60~110도 밖으로 나가지는 않게 하되, 카메라가 원래 그 밖(넓은 연출 등)이면 그 값까지는 그대로 둔다.
+			// 예전엔 결과 전체를 60~110으로 잘라 시야각을 81도로만 바꿔도 110도 넘는 연출 카메라가 잘렸다(#1230 B-7).
+			const float BaseFOV = OutVT.POV.FOV;
+			OutVT.POV.FOV = FMath::Clamp(BaseFOV + Offset, FMath::Min(BaseFOV, 60.f), FMath::Max(BaseFOV, 110.f));
 		}
 	}
 
