@@ -20,6 +20,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "UObject/UObjectIterator.h"
 #include "Widgets/knightSettingRow.h"
+#include "Widgets/knightSettingDropdownList.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 
 #define LOCTEXT_NAMESPACE "knightUI"
 
@@ -163,7 +166,26 @@ void UknightSettingsScreen::NativeOnInitialized()
 			}, Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_Status"))));
 		}
 	}
+	if (auto* Root = Cast<UOverlay>(WidgetTree->RootWidget))
+	{
+		DropdownList = WidgetTree->ConstructWidget<UknightSettingDropdownList>(UknightSettingDropdownList::StaticClass(), TEXT("DropdownList"));
+		UOverlaySlot* const ListSlot = Root->AddChildToOverlay(DropdownList);
+		ListSlot->SetHorizontalAlignment(HAlign_Fill);
+		ListSlot->SetVerticalAlignment(VAlign_Fill);
+	}
 	HandleUnsavedPrompt(false);
+}
+
+bool UknightSettingsScreen::IsDropdownOpen() const
+{
+	return DropdownList && DropdownList->IsOpen();
+}
+
+void UknightSettingsScreen::OpenDropdown(UknightSettingRow* Row)
+{
+	if (!DropdownList || !Row || bPromptVisible || IsClosing() || IsDropdownOpen()) return;
+	DropdownList->MoveSound = Row->GetChangeSound();
+	DropdownList->Open(Row, Row->GetDropdownAnchor(), Row->GetValueFont());
 }
 
 UknightSettingsTab* UknightSettingsScreen::GetTabButton(int32 Index) const
@@ -192,6 +214,7 @@ void UknightSettingsScreen::HandleTabChanged()
 		Tint.A = GetCurrentTab() == 3 ? FMath::Min(Tint.A, 0.35f) : 1.f;
 		CalibrationBackdrop->SetColorAndOpacity(Tint);
 	}
+	if (IsDropdownOpen()) DropdownList->Close(false);
 	const bool bHadFocus = HasFocusedDescendants();
 	Box_Rows->ClearChildren();
 	Rows.Reset();
@@ -240,7 +263,8 @@ void UknightSettingsScreen::HandleTabChanged()
 		for (const FKnightSettingItem& Item : Section.Items)
 		{
 			const TSubclassOf<UknightSettingRow> RowClass = Item.Type == EKnightSettingControl::Slider ? SliderRowClass
-				: Item.Type == EKnightSettingControl::Key ? KeyRowClass : RotatorRowClass;
+				: Item.Type == EKnightSettingControl::Key ? KeyRowClass
+				: Item.Type == EKnightSettingControl::Dropdown && DropdownRowClass ? DropdownRowClass : RotatorRowClass;
 			if (!RowClass)
 			{
 				continue;
@@ -250,6 +274,7 @@ void UknightSettingsScreen::HandleTabChanged()
 			Row->OnEdited.BindUObject(this, &ThisClass::HandleRowEdited);
 			Row->OnBindingEdited.BindUObject(this, &ThisClass::EditKeyBinding);
 			Row->OnFocused.BindUObject(this, &ThisClass::HandleRowFocused);
+			Row->OnDropdownRequested.BindUObject(this, &ThisClass::OpenDropdown);
 			// Left / right belong to the value; up / down stop at the ends instead of leaving the list.
 			Row->SetNavigationRuleBase(EUINavigation::Left, EUINavigationRule::Stop);
 			Row->SetNavigationRuleBase(EUINavigation::Right, EUINavigationRule::Stop);
@@ -548,14 +573,14 @@ FReply UknightSettingsScreen::NativeOnPreviewKeyDown(const FGeometry& InGeometry
 {
 	if (IsClosing()) return FReply::Handled();
 	const FKey Key = InKeyEvent.GetKey();
-	if (!bPromptVisible && !IsCapturingKey())
+	if (!bPromptVisible && !IsCapturingKey() && !IsDropdownOpen())
 	{
 		const bool Left=Key==EKeys::Left || Key==EKeys::Gamepad_DPad_Left;
 		const bool Right=Key==EKeys::Right || Key==EKeys::Gamepad_DPad_Right;
 		if ((Left || Right) && GetTabButton(GetCurrentTab())->HasFocusedDescendants())
 		{ SetRowsLevel(false); SwitchTab(Right?1:-1); return FReply::Handled(); }
 	}
-	if (!bPromptVisible && !bRowsLevel && !IsCapturingKey())
+	if (!bPromptVisible && !bRowsLevel && !IsCapturingKey() && !IsDropdownOpen())
 	{
 		// Tab reaches the fixed footer; Up returns to the current category.
 		UknightSettingsTab* const LastTab = GetTabButton(TabCount - 1);
@@ -576,7 +601,7 @@ FReply UknightSettingsScreen::NativeOnKeyDown(const FGeometry& InGeometry, const
 {
 	if (IsClosing()) return FReply::Handled();
 	const FKey Key = InKeyEvent.GetKey();
-	if (IsDisplayConfirmShown() || bPromptVisible || IsCapturingKey())
+	if (IsDisplayConfirmShown() || bPromptVisible || IsCapturingKey() || IsDropdownOpen())
 	{
 		return Super::NativeOnKeyDown(InGeometry, InKeyEvent);
 	}

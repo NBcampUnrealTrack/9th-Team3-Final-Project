@@ -18,7 +18,9 @@ enum class EKnightSettingControl : uint8
 	/** Number between Min and Max. */
 	Slider,
 	/** Keyboard or mouse key for an Enhanced Input mapping. */
-	Key
+	Key,
+	/** Same options as Rotator, plus a list that opens on confirm or click (left / right still step). */
+	Dropdown
 };
 
 /** One editable setting as the screen shows it. Values are strings so every control type shares OptionEdited. */
@@ -109,6 +111,8 @@ public:
 	float ExitEdgeIntensity = .16f;
 	/** True while a key row waits for a key; Esc then cancels the capture instead of closing. */
 	virtual bool IsCapturingKey() const { return false; }
+	/** An option list is open: Back closes the list first, never the screen. */
+	virtual bool IsDropdownOpen() const { return false; }
 	static TSubclassOf<UKnightSettingsWidget> GetSharedWidgetClass();
 
 	void OptionEdited(FName Id, const FString& Value);

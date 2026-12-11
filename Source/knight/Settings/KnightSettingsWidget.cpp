@@ -174,6 +174,13 @@ namespace
 		for (const FString& Option : Options) Item.OptionLabels.Add(OptionLabel(Id, Option));
 		return Item;
 	}
+	/** Options with three or more choices: a list instead of stepping one at a time. On / off stays a Rotator. */
+	FKnightSettingItem Dropdown(FName Id, const FText& Label, const FText& Description, const TArray<FString>& Options)
+	{
+		FKnightSettingItem Item = Rotator(Id, Label, Description, Options);
+		Item.Type = EKnightSettingControl::Dropdown;
+		return Item;
+	}
 	FKnightSettingItem Toggle(FName Id, const FText& Label, const FText& Description)
 	{
 		return Rotator(Id, Label, Description, {UKnightSettingsWidget::OffText, UKnightSettingsWidget::OnText});
@@ -422,14 +429,14 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 	if (Tab == 0)
 	{
 		FKnightSettingSection& Display = AddSection(LOCTEXT("SectionDISPLAY", "디스플레이"));
-		Display.Items.Add(Rotator(TEXT("WindowMode"), LOCTEXT("WindowMode", "화면 모드"),
+		Display.Items.Add(Dropdown(TEXT("WindowMode"), LOCTEXT("WindowMode", "화면 모드"),
 			LOCTEXT("WindowModeDesc", "전체 화면, 창 모드 또는 테두리 없는 창을 선택합니다. 테두리 없는 창에서는 모니터의 데스크톱 해상도를 사용합니다."),
 			{WindowModeText(EWindowMode::Fullscreen), WindowModeText(EWindowMode::Windowed), WindowModeText(EWindowMode::WindowedFullscreen)}));
 		TArray<FKnightDisplayInfo> Displays;
 		UknightGameUserSettings::GetConnectedDisplays(Displays);
 		TArray<FString> DisplayOptions;
 		for (const FKnightDisplayInfo& Monitor : Displays) DisplayOptions.Add(FString::FromInt(Monitor.Index));
-		FKnightSettingItem& MonitorRow = Display.Items.Add_GetRef(Rotator(TEXT("Display"), LOCTEXT("Display", "표시 모니터"),
+		FKnightSettingItem& MonitorRow = Display.Items.Add_GetRef(Dropdown(TEXT("Display"), LOCTEXT("Display", "표시 모니터"),
 			LOCTEXT("DisplayDesc", "게임 창을 표시할 모니터입니다. 적용 후 화면이 보이지 않으면 자동으로 이전 모니터로 돌아갑니다."), DisplayOptions));
 		MonitorRow.OptionLabels.Reset();
 		for (const FKnightDisplayInfo& Monitor : Displays) MonitorRow.OptionLabels.Add(Monitor.Label);
@@ -438,20 +445,20 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		UknightGameUserSettings::GetSupportedResolutions(DraftGraphics, Resolutions);
 		TArray<FString> ResolutionOptions;
 		for (const FIntPoint& Size : Resolutions) ResolutionOptions.Add(FString::Printf(TEXT("%dx%d"), Size.X, Size.Y));
-		FKnightSettingItem& Resolution = Display.Items.Add_GetRef(Rotator(TEXT("Resolution"), LOCTEXT("Resolution", "해상도"),
+		FKnightSettingItem& Resolution = Display.Items.Add_GetRef(Dropdown(TEXT("Resolution"), LOCTEXT("Resolution", "해상도"),
 			LOCTEXT("ResolutionDesc", "화면을 그리는 해상도입니다. 테두리 없는 창에서는 데스크톱 해상도를 씁니다."), ResolutionOptions));
 		Resolution.bEnabled = DraftGraphics.WindowMode != EWindowMode::WindowedFullscreen;
-		Display.Items.Add(Rotator(TEXT("FPS"), LOCTEXT("FPS", "FPS 제한"), LOCTEXT("FPSDesc", "초당 프레임 상한입니다. 모니터 주사율에 맞추면 안정적입니다."),
+		Display.Items.Add(Dropdown(TEXT("FPS"), LOCTEXT("FPS", "FPS 제한"), LOCTEXT("FPSDesc", "초당 프레임 상한입니다. 모니터 주사율에 맞추면 안정적입니다."),
 			{TEXT("30"), TEXT("60"), TEXT("90"), TEXT("120"), TEXT("144"), TEXT("165"), TEXT("240")}));
 		Display.Items.Add(Toggle(TEXT("VSync"), LOCTEXT("VSync", "수직 동기화"), LOCTEXT("VSyncDesc", "화면 찢어짐을 막습니다. 입력 지연이 조금 늘어납니다.")));
 		TArray<FString> CultureOptions;
 		for (const TPair<const TCHAR*, const TCHAR*>& Culture : GameCultures) CultureOptions.Add(Culture.Key);
-		Display.Items.Add(Rotator(TEXT("Language"), LOCTEXT("DisplayLanguage", "출력 언어"), LOCTEXT("LanguageDesc", "화면에 보이는 글자의 언어입니다. 적용하면 바로 바뀝니다."), CultureOptions));
+		Display.Items.Add(Dropdown(TEXT("Language"), LOCTEXT("DisplayLanguage", "출력 언어"), LOCTEXT("LanguageDesc", "화면에 보이는 글자의 언어입니다. 적용하면 바로 바뀝니다."), CultureOptions));
 
 		Display.Note = FText::Format(LOCTEXT("DisplayNote", "화면 모드·표시 모니터·해상도는 적용 후 {0}초 안에 유지를 고르지 않으면 이전 값으로 돌아갑니다."),
 			FText::AsNumber(FMath::RoundToInt(DisplayConfirmSeconds)));
 		FKnightSettingSection& Quality = AddSection(LOCTEXT("SectionQUALITY", "그래픽 품질"));
-		Quality.Items.Add(Rotator(TEXT("Preset"), LOCTEXT("Preset", "전체 품질"), LOCTEXT("PresetDesc", "아래 품질 항목을 한 번에 바꿉니다."), QualityOptions(true)));
+		Quality.Items.Add(Dropdown(TEXT("Preset"), LOCTEXT("Preset", "전체 품질"), LOCTEXT("PresetDesc", "아래 품질 항목을 한 번에 바꿉니다."), QualityOptions(true)));
 		TArray<FString> DLSSOptions = {DLSSModeText(EknightDLSSMode::Off)};
 		for (const EknightDLSSMode Mode : {EknightDLSSMode::Quality, EknightDLSSMode::Balanced, EknightDLSSMode::Performance})
 		{
@@ -460,11 +467,11 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 				DLSSOptions.Add(DLSSModeText(Mode));
 			}
 		}
-		FKnightSettingItem& DLSS = Quality.Items.Add_GetRef(Rotator(TEXT("DLSS"), INVTEXT("NVIDIA DLSS"),
+		FKnightSettingItem& DLSS = Quality.Items.Add_GetRef(Dropdown(TEXT("DLSS"), INVTEXT("NVIDIA DLSS"),
 			DLSSOptions.Num() > 1 ? LOCTEXT("DLSSDesc", "Super Resolution입니다. 적용하면 렌더 해상도와 동적 해상도를 DLSS가 제어합니다. 끄면 이전 설정으로 돌아갑니다.")
 				: LOCTEXT("DLSSUnavailable", "현재 환경에서 지원하지 않습니다."), DLSSOptions));
 		DLSS.bEnabled = DLSSOptions.Num() > 1;
-		FKnightSettingItem& AA = Quality.Items.Add_GetRef(Rotator(TEXT("AA"), LOCTEXT("AA", "안티앨리어싱"),
+		FKnightSettingItem& AA = Quality.Items.Add_GetRef(Dropdown(TEXT("AA"), LOCTEXT("AA", "안티앨리어싱"),
 			DraftGraphics.DLSSMode != EknightDLSSMode::Off && UknightGameUserSettings::IsDLSSModeSupported(DraftGraphics.DLSSMode, DraftGraphics.Resolution)
 				? LOCTEXT("AADLSSDesc", "DLSS 사용 중에는 DLSS가 화면의 계단 현상을 처리합니다. 끄면 이전 품질 설정이 복원됩니다.")
 				: LOCTEXT("AADesc", "물체 가장자리의 계단 현상을 줄입니다."), QualityOptions()));
@@ -473,13 +480,13 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		const bool bCanSetNativeScale = AA.bEnabled;
 		TArray<FString> Scales = {TEXT("AutoScale"), TEXT("50%"), TEXT("60%"), TEXT("71%"), TEXT("80%"), TEXT("87%"), TEXT("100%")};
 		Scales.AddUnique(GetValue(TEXT("RenderScale"), false));
-		Quality.Items.Add_GetRef(Rotator(TEXT("RenderScale"), LOCTEXT("RenderScale", "렌더 스케일"),
+		Quality.Items.Add_GetRef(Dropdown(TEXT("RenderScale"), LOCTEXT("RenderScale", "렌더 스케일"),
 			LOCTEXT("RenderScaleDesc", "출력 해상도에 대한 내부 렌더 해상도입니다. DLSS를 사용하면 DLSS가 제어합니다."), Scales)).bEnabled = bCanSetNativeScale;
-		Quality.Items.Add(Rotator(TEXT("Shadows"), LOCTEXT("Shadows", "그림자"), LOCTEXT("ShadowsDesc", "그림자의 선명도와 거리입니다. 성능 영향이 큽니다."), QualityOptions()));
-		Quality.Items.Add(Rotator(TEXT("Textures"), LOCTEXT("Textures", "텍스처"), LOCTEXT("TexturesDesc", "표면 이미지의 해상도입니다. 그래픽 메모리를 씁니다."), QualityOptions()));
-		Quality.Items.Add(Rotator(TEXT("Effects"), LOCTEXT("Effects", "이펙트"), LOCTEXT("EffectsExplanation", "이펙트 품질 단계를 설정합니다."), QualityOptions()));
-		Quality.Items.Add(Rotator(TEXT("PostProcess"), LOCTEXT("Post", "후처리"), LOCTEXT("PostDesc", "블룸, 피사계 심도 같은 화면 효과의 품질입니다."), QualityOptions()));
-		Quality.Items.Add(Rotator(TEXT("ViewDistance"), LOCTEXT("View", "시야 거리"), LOCTEXT("ViewExplanation", "물체를 표시하는 거리의 품질 단계를 설정합니다."), QualityOptions()));
+		Quality.Items.Add(Dropdown(TEXT("Shadows"), LOCTEXT("Shadows", "그림자"), LOCTEXT("ShadowsDesc", "그림자의 선명도와 거리입니다. 성능 영향이 큽니다."), QualityOptions()));
+		Quality.Items.Add(Dropdown(TEXT("Textures"), LOCTEXT("Textures", "텍스처"), LOCTEXT("TexturesDesc", "표면 이미지의 해상도입니다. 그래픽 메모리를 씁니다."), QualityOptions()));
+		Quality.Items.Add(Dropdown(TEXT("Effects"), LOCTEXT("Effects", "이펙트"), LOCTEXT("EffectsExplanation", "이펙트 품질 단계를 설정합니다."), QualityOptions()));
+		Quality.Items.Add(Dropdown(TEXT("PostProcess"), LOCTEXT("Post", "후처리"), LOCTEXT("PostDesc", "블룸, 피사계 심도 같은 화면 효과의 품질입니다."), QualityOptions()));
+		Quality.Items.Add(Dropdown(TEXT("ViewDistance"), LOCTEXT("View", "시야 거리"), LOCTEXT("ViewExplanation", "물체를 표시하는 거리의 품질 단계를 설정합니다."), QualityOptions()));
 		Quality.Items.Add(Toggle(TEXT("MotionBlur"), LOCTEXT("Motion", "모션 블러"), LOCTEXT("MotionDesc", "빠르게 움직일 때 화면을 흐리게 합니다.")));
 
 	}
@@ -502,7 +509,7 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 			LOCTEXT("VibrationScaleDesc", "모든 게임패드 진동의 세기를 조절합니다. 100%가 기본 강도입니다."), 0.f, 100.f)).bEnabled = DraftPersonal->bVibrationEnabled;
 		TArray<FString> IconKeys;
 		for (const auto& Option : ButtonIconOptions) IconKeys.Add(Option.Value);
-		Gamepad.Items.Add(Rotator(TEXT("ButtonIcons"), LOCTEXT("ButtonIcons", "버튼 표시 유형"),
+		Gamepad.Items.Add(Dropdown(TEXT("ButtonIcons"), LOCTEXT("ButtonIcons", "버튼 표시 유형"),
 			LOCTEXT("ButtonIconsDesc", "화면에 표시되는 버튼 안내 유형을 선택합니다. 자동으로 설정하면 마지막으로 사용한 입력 장치에 따라 전환됩니다."), IconKeys));
 
 		FKnightSettingSection& Keys = AddSection(LOCTEXT("SectionKEYBINDINGS", "키 설정"));
@@ -553,13 +560,13 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		Volume.Note = LOCTEXT("VolumeNote", "조절하는 동안 바로 들립니다. 적용을 눌러야 저장됩니다.");
 
 		FKnightSettingSection& Subtitle = AddSection(LOCTEXT("SectionSUBTITLE", "자막"));
-		Subtitle.Items.Add(Rotator(TEXT("CombatGuideTextSize"), LOCTEXT("CombatGuideTextSize", "전투 안내 글자 크기"),
+		Subtitle.Items.Add(Dropdown(TEXT("CombatGuideTextSize"), LOCTEXT("CombatGuideTextSize", "전투 안내 글자 크기"),
 			LOCTEXT("CombatGuideTextSizeDesc", "전투 상태 알림, 튜토리얼 조작 안내와 상호작용 문구의 크기를 조절합니다."),
 			{ TEXT("GuideNormal"), TEXT("GuideLarge"), TEXT("GuideExtraLarge") }));
 		Subtitle.Items.Add(Toggle(TEXT("Subtitles"), LOCTEXT("Subtitles", "자막"), LOCTEXT("SubtitlesDesc", "AI 음성 대사를 화면 아래 대화창에 글자로 표시합니다. 부위 파손 알림은 항상 표시됩니다.")));
 
 		FKnightSettingSection& Language = AddSection(LOCTEXT("SectionLANGUAGE", "언어"));
-		Language.Items.Add(Rotator(TEXT("Dubbing"), LOCTEXT("AudioLanguage", "오디오 언어"),
+		Language.Items.Add(Dropdown(TEXT("Dubbing"), LOCTEXT("AudioLanguage", "오디오 언어"),
 			LOCTEXT("AssistantDubbingDesc", "AI 비서의 음성 언어입니다. 적용하면 다음 대사부터 바뀝니다."), UknightAudioSubsystem::GetDubbingCultures()));
 	}
 	else
@@ -1141,7 +1148,7 @@ void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
 
 void UKnightSettingsWidget::RequestClose()
 {
-	if (bClosing || bDisplayConfirmShown || IsCapturingKey()) return;
+	if (bClosing || bDisplayConfirmShown || IsCapturingKey() || IsDropdownOpen()) return;
 	if (IsDirty())
 	{
 		ShowUnsavedPrompt(true);
@@ -1204,7 +1211,8 @@ FReply UKnightSettingsWidget::NativeOnPreviewKeyDown(const FGeometry& Geometry, 
 	{
 		if (Event.IsRepeat()) return FReply::Handled();
 		if (bDisplayConfirmShown) { RevertDisplay(); return FReply::Handled(); }
-		if (IsCapturingKey()) return FReply::Unhandled();
+		// Key capture and an open option list take Back themselves (cancel only), the screen stays.
+		if (IsCapturingKey() || IsDropdownOpen()) return FReply::Unhandled();
 		// A second Esc on the unsaved-changes prompt means "keep editing", not "close anyway".
 		if (bUnsavedPromptShown) ConfirmContinue();
 		else if (!HandleBackRequested()) RequestClose();

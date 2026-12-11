@@ -12,6 +12,7 @@
 #include "GameFramework/WorldSettings.h"
 #include "Screens/knightSettingsScreen.h"
 #include "Widgets/knightSettingRow.h"
+#include "Widgets/knightSettingDropdownList.h"
 #include "Settings/knightSettingsSubsystem.h"
 #include "Settings/knightSharedSettings.h"
 #include "CommonTextBlock.h"
@@ -312,6 +313,32 @@ int32 UknightSettingsCheckCommandlet::Main(const FString& Params)
             Check(Screen->SavedGraphics.SceneQuality==0&&!Screen->IsDirty(),TEXT("Low preset hidden quality is applied and saved"));
             Screen->ApplyPreset(SavedScene); Screen->Apply();
             Check(Screen->SavedGraphics.SceneQuality==SavedScene,TEXT("preset restores hidden quality groups"));
+        }
+        // #1206 드롭다운: 선택지 3개 이상은 목록, On/Off는 그대로. 목록 안 이동은 값을 바꾸지 않고, 확정할 때만 바뀐다.
+        {
+            Screen->SetTab(0);
+            auto FindRow=[&](const TCHAR* Id){ for(UknightSettingRow* R:Screen->Rows) if(R&&R->GetItem().Id==Id) return R; return (UknightSettingRow*)nullptr; };
+            UknightSettingRow* Fps=FindRow(TEXT("FPS")); UknightSettingRow* VSync=FindRow(TEXT("VSync"));
+            Check(Fps&&Fps->GetItem().Type==EKnightSettingControl::Dropdown,TEXT("FPS limit row is a dropdown"));
+            Check(VSync&&VSync->GetItem().Type==EKnightSettingControl::Rotator,TEXT("on/off switch stays a rotator"));
+            Check(Screen->DropdownList!=nullptr,TEXT("option list lives on the screen overlay"));
+            if(Fps&&Screen->DropdownList)
+            {
+                const FString Before=Fps->GetItem().Value; const int32 Index=Fps->GetItem().Options.IndexOfByKey(Before);
+                Fps->OnClicked().Broadcast();
+                Check(Screen->IsDropdownOpen()&&Screen->DropdownList->GetCursor()==FMath::Max(0,Index),TEXT("confirm opens the list on the current value"));
+                Screen->DropdownList->MoveCursor(Index>0?-1:1);
+                Check(Fps->GetItem().Value==Before&&!Screen->IsDirty(),TEXT("moving in the list changes nothing (no preview)"));
+                Screen->DropdownList->MoveCursor(-100); Check(Screen->DropdownList->GetCursor()==0,TEXT("list stops at the top instead of wrapping"));
+                Check(!Press(EKeys::Escape).IsEventHandled(),TEXT("screen passes Esc to the open list"));
+                Screen->DropdownList->Close(false);
+                Check(!Screen->IsDropdownOpen()&&Fps->GetItem().Value==Before&&!Screen->bPromptVisible&&!Screen->IsClosing(),TEXT("cancel closes only the list, value kept"));
+                Fps->OnClicked().Broadcast(); Screen->DropdownList->MoveCursor(Index>0?-1:1); const int32 Picked=Screen->DropdownList->GetCursor();
+                Screen->DropdownList->Close(true);
+                Check(!Screen->IsDropdownOpen()&&Fps->GetItem().Value==Fps->GetItem().Options[Picked]&&Screen->IsDirty(),TEXT("confirm stages the picked option"));
+                Screen->Revert();
+                Fps=FindRow(TEXT("FPS")); Check(Fps&&Fps->GetItem().Value==Before,TEXT("revert restores the dropdown value"));
+            }
         }
         Screen->SetTab(1);
         TArray<UknightSettingRow*> Keys; for(UknightSettingRow* R:Screen->Rows)if(R->GetItem().Type==EKnightSettingControl::Key)Keys.Add(R);

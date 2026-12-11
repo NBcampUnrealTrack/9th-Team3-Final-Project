@@ -12,6 +12,7 @@ class UPanelWidget;
 class UScrollBox;
 class USoundBase;
 class UknightSettingRow;
+class UknightSettingDropdownList;
 class UImage;
 
 /** Horizontal category tab with a static cyan selected underline. */
@@ -71,6 +72,7 @@ class KNIGHTUI_API UknightSettingsScreen : public UKnightSettingsWidget
 
 public:
 	virtual bool IsCapturingKey() const override;
+	virtual bool IsDropdownOpen() const override;
 	friend class UknightSettingsCheckCommandlet;
 
 protected:
@@ -94,6 +96,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category="Knight|Settings|Classes")
 	TSubclassOf<UknightSettingRow> RotatorRowClass;
+
+	/** Rows with an option list. Empty: the Rotator row is used, with its arrow turned down. */
+	UPROPERTY(EditAnywhere, Category="Knight|Settings|Classes")
+	TSubclassOf<UknightSettingRow> DropdownRowClass;
 
 	UPROPERTY(EditAnywhere, Category="Knight|Settings|Classes")
 	TSubclassOf<UknightSettingRow> SliderRowClass;
@@ -185,6 +191,7 @@ private:
 	UknightSettingsTab* GetTabButton(int32 Index) const;
 	void HandleRowFocused(UknightSettingRow* Row, bool bKeyboardFocus);
 	void HandleRowEdited(FName Id, const FString& Value);
+	void OpenDropdown(UknightSettingRow* Row);
 	void HandleTabFocused(int32 Index);
 	void RefreshFooter();
 	void SwitchTab(int32 Direction);
@@ -204,6 +211,8 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UknightSettingRow>> Rows;
+	/** Option list on top of the screen (root overlay), shared by every dropdown row. */
+	UPROPERTY(Transient) TObjectPtr<UknightSettingDropdownList> DropdownList;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> PrimaryBindingHeader;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SecondaryBindingHeader;
 	void RefreshBindingHeaders();
