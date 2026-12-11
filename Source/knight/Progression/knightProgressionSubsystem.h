@@ -140,6 +140,11 @@ public:
 	UFUNCTION(BlueprintPure, Category="Knight|Progression|Tutorial")
 	bool RequiresTutorial() const;
 
+	/** First-launch sortie guide, once per save slot. */
+	bool HasShownOperationMapGuide() const;
+	/** Sets the slot flag and saves. Call when the guide is finished (tutorial launch) or skipped. */
+	void MarkOperationMapGuideShown();
+
 	/** Tutorial-only access policy. Legacy profiles retain their existing access; never mutates a save. */
 	UFUNCTION(BlueprintPure, Category="Knight|Tutorial")
 	bool IsMaintenanceUnlocked() const;

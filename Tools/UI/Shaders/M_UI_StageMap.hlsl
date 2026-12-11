@@ -79,7 +79,8 @@ if (bestState > 0.5)
     col = lerp(col, regionCol, edge * edgeBand);
     // Selection and hover have different strengths; availability does not mask selection.
     col = lerp(col, blue, inRegion * selected * SelectionTuning.z);
-    col += frost * hovered * (inRegion * 0.025 + edgeBand * 0.13);
+    // FX.w is hover (1) or the idle pulse of a launchable region (0.3..0.75); strong enough to read as "available".
+    col += frost * hovered * (inRegion * 0.04 + edgeBand * 0.32);
     dotCol = lerp(dotCol, locked ? grey * 2.0 : regionCol, inRegion * 0.4);
 }
 col += frost * grid * 0.06;

@@ -32,6 +32,10 @@
 #include "knight.h"
 #include "Settings/KnightSettingsWidget.h"
 #include "Codex/KnightCodexWidget.h"
+#include "Codex/KnightCodexData.h"
+#include "Menu/UI/KnightMenuGuideOverlay.h"
+#include "Input/knightInputPromptDevice.h"
+#include "Quest/KnightProgressionIds.h"
 #include "Menu/KnightMaintenanceCameraRig.h"
 #include "Menu/UI/KnightMaintenanceWidget.h"
 #include "Item/knightEquipmentData.h"
@@ -60,6 +64,56 @@ namespace
 			struct FParams { FText Text; } Params { Label };
 			Button->ProcessEvent(Function, &Params);
 		}
+	}
+
+	/** "잔열 토벌 후 해금": what the player has to clear to open a locked quest. */
+	FText MakeUnlockAfterText(const UKnightQuestCatalog* Catalog, const UKnightQuestDefinition* Gate)
+	{
+		if (!Gate) return FText::GetEmpty();
+		if (Gate->Objective == EKnightQuestObjective::Tutorial) return LOCTEXT("UnlockAfterTutorial", "튜토리얼 완료 후 해금");
+		// The boss name already has its own translations (codex override, else the monster's name).
+		FText Boss;
+		if (const UKnightCodexData* const Codex = Catalog ? Catalog->CodexData.LoadSynchronous() : nullptr)
+		{
+			if (const FKnightCodexBossEntry* const Entry = Codex->Bosses.FindByPredicate(
+				[Gate](const FKnightCodexBossEntry& Row) { return Row.BossId == Gate->BossId; }))
+			{
+				Boss = !Entry->DisplayNameOverride.IsEmpty() ? Entry->DisplayNameOverride
+					: Entry->MonsterDefinition ? Entry->MonsterDefinition->DisplayName : FText::GetEmpty();
+			}
+		}
+		if (Boss.IsEmpty() && Gate->BossDefinition) Boss = Gate->BossDefinition->DisplayName;
+		if (Boss.IsEmpty()) return FText::Format(LOCTEXT("UnlockAfterQuest", "{0} 완료 후 해금"), Gate->DisplayName);
+		return Gate->Difficulty == EKnightQuestDifficulty::Hard
+			? FText::Format(LOCTEXT("UnlockAfterHardHunt", "{0} 어려움 토벌 후 해금"), Boss)
+			: FText::Format(LOCTEXT("UnlockAfterHunt", "{0} 토벌 후 해금"), Boss);
+	}
+
+	/** Tooltip reason for a quest that cannot launch. Mirrors the catalog gate order; falls back to the gate's own reason. */
+	FText MakeQuestLockReason(const UKnightQuestCatalog* Catalog, const UKnightQuestDefinition* Quest, UGameInstance* Instance,
+		const FKnightQuestPresentation& State)
+	{
+		const auto* Progress = Instance ? Instance->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
+		const auto* Saves = Instance ? Instance->GetSubsystem<UknightSaveSubsystem>() : nullptr;
+		if (!Catalog || !Quest) return State.Availability;
+		if (Progress && Progress->RequiresTutorial() && Quest->Objective != EKnightQuestObjective::Tutorial)
+			return LOCTEXT("UnlockAfterTutorial", "튜토리얼 완료 후 해금");
+		if (!Quest->bContentEnabled) return LOCTEXT("UnlockNotReady", "준비 중인 작전");
+		for (const FName Prerequisite : Quest->PrerequisiteQuestIds)
+		{
+			if (!Saves || !Saves->HasPersistedQuestCompletion(Prerequisite))
+				return MakeUnlockAfterText(Catalog, Catalog->FindQuest(Prerequisite));
+		}
+		// Stage gate (also what exploration-only quests wait on).
+		const auto* Flow = Instance->GetSubsystem<UKnightGameFlowSubsystem>();
+		FKnightStageDefinition Stage;
+		if (Flow && Flow->FindStageDefinition(Quest->StageId, Stage))
+		{
+			const UknightRaidDefinition* const Raid = Stage.RaidDefinition.LoadSynchronous();
+			if (Raid && !Raid->RequiredCompletedQuestId.IsNone() && (!Saves || !Saves->HasPersistedQuestCompletion(Raid->RequiredCompletedQuestId)))
+				return MakeUnlockAfterText(Catalog, Catalog->FindQuest(Raid->RequiredCompletedQuestId));
+		}
+		return State.Reason.IsEmpty() ? State.Availability : State.Reason;
 	}
 }
 
@@ -139,6 +193,10 @@ void UKnightMainMenuWidget::NativeDestruct()
 {
 	if (OperationMapTransition) OperationMapTransition->Cancel();
 	if (CodexTransition) CodexTransition->Cancel();
+	// Leaving the menu midway (travel, quit) does not mark the guide: an unfinished guide shows again.
+	if (GuideOverlay) GuideOverlay->RemoveFromParent();
+	GuideOverlay = nullptr;
+	GuideStep = EGuideStep::None;
 	SaveOperationMapContext();
 	ReturnSuppressedKeys.Reset();
 	if (UGameInstance* GI = GetGameInstance())
@@ -468,6 +526,7 @@ bool UKnightMainMenuWidget::HandleBackRequested()
 
 FReply UKnightMainMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (IsGuideActive() && HandleGuideKeyDown(InKeyEvent)) return FReply::Handled();
 	if (InKeyEvent.IsRepeat() && KnightMenuHints::Back.Matches(InKeyEvent.GetKey())) return FReply::Handled();
 	if (ReturnSuppressedKeys.Contains(InKeyEvent.GetKey()))
 	{
@@ -544,6 +603,13 @@ FReply UKnightMainMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry
 		}
 		if (QuestWidget && QuestWidget->HasSocketRewardFocus())
 			return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
+		// Confirm on a locked region under pad focus is refused here, before it reaches the focused quest panel button.
+		if (Map_Stages && Map_Stages->IsStageLocked(Map_Stages->GetPadFocus())
+			&& (Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom))
+		{
+			if (!InKeyEvent.IsRepeat()) Map_Stages->PlayDenied();
+			return FReply::Handled();
+		}
 		if (Key == EKeys::Left || Key == EKeys::A || Key == EKeys::Right || Key == EKeys::D || Key == EKeys::Gamepad_DPad_Left || Key == EKeys::Gamepad_DPad_Right)
 		{
 			CycleStage(Key == EKeys::Left || Key == EKeys::A || Key == EKeys::Gamepad_DPad_Left ? -1 : 1);
@@ -565,7 +631,7 @@ bool UKnightMainMenuWidget::NativeSupportsCustomNavigation() const
 
 FNavigationReply UKnightMainMenuWidget::NativeOnNavigation(const FGeometry& Geometry, const FNavigationEvent& Event, const FNavigationReply& DefaultReply)
 {
-	if (IsOperationMapTransitionActive()) return FNavigationReply::Stop();
+	if (IsOperationMapTransitionActive() || IsGuideActive()) return FNavigationReply::Stop();
     if (CurrentPage == EKnightMainMenuPage::Stage && !IsTravelPending() && Map_Stages)
     {
         if (QuestWidget && QuestWidget->HasSocketRewardFocus()) return DefaultReply;
@@ -580,6 +646,11 @@ FNavigationReply UKnightMainMenuWidget::NativeOnNavigation(const FGeometry& Geom
 
 FReply UKnightMainMenuWidget::NativeOnKeyUp(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
+	if (IsGuideActive() && InKeyEvent.GetKey() == EKeys::Gamepad_FaceButton_Right)
+	{
+		GuideSkipHeld = -1.f;
+		return FReply::Handled();
+	}
 	if (ReturnSuppressedKeys.Remove(InKeyEvent.GetKey()) > 0) return FReply::Handled();
 	return Super::NativeOnKeyUp(InGeometry, InKeyEvent);
 }
@@ -857,6 +928,7 @@ void UKnightMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 	if (OperationMapTransition) OperationMapTransition->Tick(InDeltaTime);
 	if (CodexTransition) CodexTransition->Tick(InDeltaTime);
 	if (MaintenanceWidget) MaintenanceWidget->TickExit(InDeltaTime);
+	UpdateGuide(InDeltaTime);
 	if (CurrentPage == EKnightMainMenuPage::Home && MaintenanceSubmenu && (MaintenanceSubmenu->GetVisibility() == ESlateVisibility::Visible))
 		PlaceMaintenanceSubmenu();
 }
@@ -1155,6 +1227,7 @@ bool UKnightMainMenuWidget::RebuildMapMarkers()
 				: (Quest->Difficulty == EKnightQuestDifficulty::Hard ? LOCTEXT("MapHard", "어려움") : LOCTEXT("MapNormal", "일반"));
 			Pin.Location = Region->Location + Placement.MarkerOffset;
 			Pin.bLocked = !bCanLaunch;
+			if (Pin.bLocked) Pin.LockReason = MakeQuestLockReason(MapQuestCatalog, Quest, GetGameInstance(), State);
 			Pin.bCompleted = State.bCompleted;
 			QuestRegionById.Add(Quest->QuestId, Placement.RegionId);
 			if (bCanLaunch)
@@ -1166,9 +1239,11 @@ bool UKnightMainMenuWidget::RebuildMapMarkers()
 			}
 		}
 	}
+	const auto* const Progress = GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>();
 	for (auto& Marker : Markers)
 	{
 		bool bCombatReady = false, bExploreReady = false, bLocked = false;
+		const FKnightMapQuestMarker* ReasonPin = nullptr;
 		for (const auto& Pin : QuestMarkers)
 		{
 			if (Pin.RegionId != Marker.StageId) continue;
@@ -1177,9 +1252,18 @@ bool UKnightMainMenuWidget::RebuildMapMarkers()
 			bCombatReady |= State.bCanLaunch && !Quest->bMapExplorationOnly;
 			bExploreReady |= State.bCanLaunch && Quest->bMapExplorationOnly;
 			bLocked |= State.bProgressionLocked;
+			// The region opens with its first (normal) quest, so explain that one rather than the hard follow-up.
+			if (Pin.bLocked && (!ReasonPin || (Quest && Quest->Difficulty == EKnightQuestDifficulty::Normal))) ReasonPin = &Pin;
 		}
-		Marker.Availability = bCombatReady || bExploreReady ? FText::GetEmpty()
-            : bLocked ? LOCTEXT("RegionLocked", "잠김") : LOCTEXT("RegionUnavailable", "출격 불가");
+		Marker.Availability = bCombatReady ? LOCTEXT("RegionReady", "출격 가능")
+			: bExploreReady ? LOCTEXT("RegionExploreReady", "탐색 가능")
+			: bLocked ? LOCTEXT("RegionLocked", "잠김") : LOCTEXT("RegionUnavailable", "출격 불가");
+		if (Marker.bLocked)
+		{
+			// Regions with no quest yet (before the tutorial every raid region is empty) wait on the tutorial.
+			Marker.LockReason = ReasonPin ? ReasonPin->LockReason
+				: Progress && Progress->RequiresTutorial() ? LOCTEXT("UnlockAfterTutorial", "튜토리얼 완료 후 해금") : Marker.Availability;
+		}
         Marker.ClearHistory = FText::GetEmpty();
 	}
 	Map_Stages->SetMarkers(Markers);
@@ -1228,7 +1312,8 @@ void UKnightMainMenuWidget::RestoreOperationMapContext()
 	OperationMapProfile = Saves && Saves->HasSelectedSlot() ? Saves->GetActiveSlotId() : FString();
 	const auto* State = GetGameInstance() ? GetGameInstance()->GetSubsystem<UKnightOperationMapStateSubsystem>() : nullptr;
 	const auto* Context = State ? State->Profiles.Find(OperationMapProfile) : nullptr;
-	SelectedStageId = Context && StageOrder.Contains(Context->RegionId) ? Context->RegionId : NAME_None;
+	SelectedStageId = Context && StageOrder.Contains(Context->RegionId)
+		&& !(Map_Stages && Map_Stages->IsStageLocked(Context->RegionId)) ? Context->RegionId : NAME_None;
 	if (Map_Stages)
 	{
 		Map_Stages->ResetView();
@@ -1269,10 +1354,16 @@ bool UKnightMainMenuWidget::SelectStage(FName StageId)
 		SetStatusText(LOCTEXT("UnknownRegion", "지도 구역 정보를 확인할 수 없습니다."));
 		return false;
 	}
+	// Locked regions only explain themselves (tooltip); nothing may select them, including deferred or scripted calls.
+	if (!StageId.IsNone() && Map_Stages && Map_Stages->IsStageLocked(StageId))
+	{
+		return false;
+	}
 	if (CurrentPage != EKnightMainMenuPage::Stage && !ShowPage(EKnightMainMenuPage::Stage))
 	{
 		return false;
 	}
+	if (Map_Stages) Map_Stages->SetPadFocus(NAME_None);
 	SelectedStageId = StageId;
 	if (Map_Stages) Map_Stages->SetSelectedStage(StageId);
 	ClearStatus();
@@ -1288,9 +1379,17 @@ bool UKnightMainMenuWidget::CycleStage(int32 Direction)
 	{
 		return false;
 	}
-	const int32 Current = StageOrder.IndexOfByKey(SelectedStageId);
+	// Walk from the pad-focused locked region if there is one, else from the selection. Locked regions are visited
+	// (focus shows why they are locked) but not selected; the open region and its quest panel stay as they were.
+	const FName From = Map_Stages && !Map_Stages->GetPadFocus().IsNone() ? Map_Stages->GetPadFocus() : SelectedStageId;
+	const int32 Current = StageOrder.IndexOfByKey(From);
 	const int32 Next = Current == INDEX_NONE ? (Direction > 0 ? 0 : StageOrder.Num() - 1) : (Current + Direction + StageOrder.Num()) % StageOrder.Num();
 	if (Map_Stages) Map_Stages->FocusStage(StageOrder[Next]);
+	if (Map_Stages && Map_Stages->IsStageLocked(StageOrder[Next]))
+	{
+		Map_Stages->SetPadFocus(StageOrder[Next]);
+		return true;
+	}
 	return SelectStage(StageOrder[Next]);
 }
 
@@ -1440,11 +1539,163 @@ void UKnightMainMenuWidget::HandleQuestLaunchRequested(FName QuestId)
 	RefreshTravelControls();
 	if (bAccepted)
 	{
+		if (IsGuideActive() && QuestId == KnightProgressionIds::TutorialQuest) EndGuide(true);
 		const UKnightQuestDefinition* const Quest = MapQuestCatalog ? MapQuestCatalog->FindQuest(QuestId) : nullptr;
 		SetStatusText(Quest && Quest->bMapExplorationOnly ? LOCTEXT("LaunchingExploration", "맵으로 이동 중입니다.")
 			: LOCTEXT("LaunchingQuest", "퀘스트 출격 준비 중입니다."));
 	}
 	else if (!Reason.IsEmpty()) SetStatusText(Reason);
+}
+
+void UKnightMainMenuWidget::UpdateGuide(float DeltaTime)
+{
+	const auto* const Progress = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
+	if (!IsGuideActive())
+	{
+		if (CurrentPage == EKnightMainMenuPage::Home && !IsTravelPending() && !IsOperationMapTransitionActive() && !IsCodexTransitionActive()
+			&& Progress && Progress->RequiresTutorial() && !Progress->HasShownOperationMapGuide())
+			StartGuide();
+		return;
+	}
+	// The tutorial was reached some other way: nothing left to guide.
+	if (!Progress || !Progress->RequiresTutorial()) { EndGuide(true); return; }
+	if (!GuideOverlay) return;
+	if (GuideSkipHeld >= 0.f)
+	{
+		GuideSkipHeld += DeltaTime;
+		if (GuideSkipHeld >= 1.f) { EndGuide(true); return; }
+	}
+	GuideOverlay->SetSkipProgress(FMath::Max(0.f, GuideSkipHeld));
+	if (IsTravelPending()) { GuideOverlay->ClearTarget(); return; }
+
+	const bool bMapReady = CurrentPage == EKnightMainMenuPage::Stage && !IsOperationMapTransitionActive();
+	const FName Tutorial = KnightProgressionIds::TutorialStage;
+	if (CurrentPage == EKnightMainMenuPage::Home && GuideStep != EGuideStep::Sortie && !IsOperationMapTransitionActive()) SetGuideStep(EGuideStep::Sortie);
+	if (GuideStep == EGuideStep::Sortie && bMapReady) SetGuideStep(EGuideStep::Region);
+	if (GuideStep == EGuideStep::Region && bMapReady && SelectedStageId == Tutorial)
+	{
+		if (QuestWidget && QuestWidget->GetSelectedQuestId() != KnightProgressionIds::TutorialQuest) SelectQuest(KnightProgressionIds::TutorialQuest);
+		SetGuideStep(EGuideStep::Launch);
+	}
+	if (GuideStep == EGuideStep::Launch && bMapReady && SelectedStageId != Tutorial) SetGuideStep(EGuideStep::Region);
+
+	auto RectOf = [](const UWidget* Widget)
+	{
+		if (!Widget || !Widget->IsVisible()) return FSlateRect(0, 0, 0, 0);
+		const FGeometry& Geometry = Widget->GetCachedGeometry();
+		const FVector2D TopLeft = Geometry.LocalToAbsolute(FVector2D::ZeroVector), BottomRight = Geometry.LocalToAbsolute(Geometry.GetLocalSize());
+		return FSlateRect(TopLeft.X, TopLeft.Y, BottomRight.X, BottomRight.Y);
+	};
+	FSlateRect Target(0, 0, 0, 0);
+	FText Message;
+	int32 Index = 0;
+	switch (GuideStep)
+	{
+	case EGuideStep::Sortie:
+		if (CurrentPage == EKnightMainMenuPage::Home && !IsOperationMapTransitionActive()) Target = RectOf(Button_Stage);
+		Message = LOCTEXT("GuideStepSortie", "출격을 눌러 작전 지도를 엽니다");
+		break;
+	case EGuideStep::Region:
+		if (bMapReady && Map_Stages) Map_Stages->GetMarkerScreenRect(Tutorial, Target);
+		Message = LOCTEXT("GuideStepRegion", "튜토리얼 지역을 선택하세요");
+		Index = 1;
+		break;
+	case EGuideStep::Launch:
+		if (bMapReady && QuestWidget) Target = RectOf(QuestWidget->GetFocusButton());
+		Message = LOCTEXT("GuideStepLaunch", "출격을 눌러 훈련을 시작합니다");
+		Index = 2;
+		break;
+	default: break;
+	}
+	// Between steps (page or panel still moving) nothing is highlighted and nothing is blocked.
+	if (!Target.IsValid() || Target.GetArea() <= 1.f) { GuideOverlay->ClearTarget(); return; }
+
+	const ULocalPlayer* const Player = GetOwningLocalPlayer();
+	const auto* const Device = Player ? Player->GetSubsystem<UknightInputPromptDevice>() : nullptr;
+	const bool bPad = Device && Device->ShouldShowGamepad();
+	const FName Pad = Device ? Device->GetGamepadName() : NAME_None;
+	const FText Confirm = bPad ? FText::Format(LOCTEXT("GuideConfirmPad", "{0} 선택"), UknightInputGlyph::GetKeyLabel(EKeys::Gamepad_FaceButton_Bottom, Pad))
+		: LOCTEXT("GuideConfirmMouse", "클릭 또는 Enter");
+	const FText Skip = bPad ? FText::Format(LOCTEXT("GuideSkipPad", "{0} 길게 눌러 건너뛰기"), UknightInputGlyph::GetKeyLabel(EKeys::Gamepad_FaceButton_Right, Pad))
+		: FText::Format(LOCTEXT("GuideSkipKey", "{0} 건너뛰기"), INVTEXT("Esc"));
+	GuideOverlay->SetTarget(Target, Index, 3, Message, Confirm, Skip);
+}
+
+void UKnightMainMenuWidget::StartGuide()
+{
+	if (IsGuideActive() || !GetOwningPlayer()) return;
+	GuideOverlay = CreateWidget<UKnightMenuGuideOverlay>(GetOwningPlayer(), UKnightMenuGuideOverlay::StaticClass());
+	if (!GuideOverlay) return;
+	// Above the menu (settings use 50), below nothing else the menu opens while the guide runs.
+	GuideOverlay->AddToViewport(60);
+	GuideSkipHeld = -1.f;
+	UE_LOG(Logknight, Log, TEXT("Operation map guide started (first launch on this slot)."));
+	SetGuideStep(EGuideStep::Sortie);
+}
+
+void UKnightMainMenuWidget::EndGuide(bool bMarkShown)
+{
+	if (!IsGuideActive()) return;
+	if (bMarkShown)
+		if (auto* const Progress = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>() : nullptr)
+			Progress->MarkOperationMapGuideShown();
+	if (GuideOverlay) GuideOverlay->RemoveFromParent();
+	GuideOverlay = nullptr;
+	GuideStep = EGuideStep::None;
+	GuideSkipHeld = -1.f;
+	if (Map_Stages) Map_Stages->SetGuideLock(false);
+	UE_LOG(Logknight, Log, TEXT("Operation map guide ended (marked=%d)."), bMarkShown ? 1 : 0);
+}
+
+void UKnightMainMenuWidget::SetGuideStep(EGuideStep Step)
+{
+	if (Step == GuideStep) return;
+	GuideStep = Step;
+	if (Map_Stages) Map_Stages->SetGuideLock(Step == EGuideStep::Region);
+	// Keyboard and gamepad start on the target, so the confirm button works without hunting for it.
+	if (Step == EGuideStep::Sortie && Button_Stage) Button_Stage->SetUserFocus(GetOwningPlayer());
+	if (Step == EGuideStep::Region && Map_Stages) Map_Stages->FocusStage(KnightProgressionIds::TutorialStage);
+	if (Step == EGuideStep::Launch && QuestWidget && QuestWidget->GetFocusButton()) QuestWidget->GetFocusButton()->SetUserFocus(GetOwningPlayer());
+}
+
+bool UKnightMainMenuWidget::HandleGuideKeyDown(const FKeyEvent& KeyEvent)
+{
+	const FKey Key = KeyEvent.GetKey();
+	if (Key == EKeys::Escape)
+	{
+		if (!KeyEvent.IsRepeat()) EndGuide(true);
+		return true;
+	}
+	if (Key == EKeys::Gamepad_FaceButton_Right)
+	{
+		if (!KeyEvent.IsRepeat() && GuideSkipHeld < 0.f) GuideSkipHeld = 0.f;
+		return true;
+	}
+	if (Key == EKeys::Enter || Key == EKeys::SpaceBar || Key == EKeys::Gamepad_FaceButton_Bottom)
+	{
+		if (KeyEvent.IsRepeat()) return true;
+		switch (GuideStep)
+		{
+		case EGuideStep::Sortie:
+			if (CurrentPage == EKnightMainMenuPage::Home && !IsOperationMapTransitionActive()) HandleStageClicked();
+			return true;
+		case EGuideStep::Region:
+			if (CurrentPage == EKnightMainMenuPage::Stage && !IsOperationMapTransitionActive()) SelectStage(KnightProgressionIds::TutorialStage);
+			return true;
+		case EGuideStep::Launch:
+			// The launch button itself takes the confirm, so the quest panel's own checks still run.
+			if (UWidget* const Launch = QuestWidget ? QuestWidget->GetFocusButton() : nullptr)
+			{
+				if (!Launch->HasUserFocus(GetOwningPlayer())) Launch->SetUserFocus(GetOwningPlayer());
+				return false;
+			}
+			return true;
+		default:
+			return true;
+		}
+	}
+	// Everything else (navigation, shortcuts, other pages) waits until the guide is done or skipped.
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE

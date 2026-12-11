@@ -29,9 +29,13 @@ struct KNIGHT_API FKnightMapMarker
 	UPROPERTY(BlueprintReadWrite, Category="Knight|Map")
 	float RegionRadius = 14.f;
 
-	/** Drawn grey; still selectable so the panel can explain why it is locked. */
+	/** Drawn grey; not selectable. Hover (or gamepad focus) shows LockReason. */
 	UPROPERTY(BlueprintReadWrite, Category="Knight|Map")
 	bool bLocked = false;
+
+	/** Unlock condition shown in the locked tooltip, e.g. "잔열 토벌 후 해금". */
+	UPROPERTY(BlueprintReadWrite, Category="Knight|Map")
+	FText LockReason;
 
 	UPROPERTY(BlueprintReadWrite, Category="Knight|Map")
 	FText Availability;
@@ -59,8 +63,12 @@ struct KNIGHT_API FKnightMapQuestMarker
 	UPROPERTY(BlueprintReadWrite, Category="Knight|Map")
 	FVector2D Location = FVector2D::ZeroVector;
 
+	/** Not clickable on the map; hover shows LockReason. */
 	UPROPERTY(BlueprintReadWrite, Category="Knight|Map")
 	bool bLocked = false;
+
+	UPROPERTY(BlueprintReadWrite, Category="Knight|Map")
+	FText LockReason;
 
 	UPROPERTY(BlueprintReadWrite, Category="Knight|Map")
 	bool bCompleted = false;
@@ -109,6 +117,22 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="Knight|Map")
 	FName GetSelectedStage() const { return SelectedStageId; }
+
+	bool IsStageLocked(FName StageId) const;
+
+	/**
+	 * Gamepad stand-in for the mouse hover: a locked region under pad focus shows its tooltip.
+	 * NAME_None clears it. Unlocked regions are selected directly and need no pad focus.
+	 */
+	void SetPadFocus(FName StageId);
+	FName GetPadFocus() const { return PadFocusStageId; }
+	/** Refusal feedback for a locked region or pin: denied sound plus a short tooltip shake. */
+	void PlayDenied();
+
+	/** Region with its name and quest pins, in absolute (cached-geometry) space. False when it is off the map view. */
+	bool GetMarkerScreenRect(FName StageId, FSlateRect& OutAbsolute) const;
+	/** While a guide points at the map, clicks still work but the map does not pan or zoom. */
+	void SetGuideLock(bool bLocked) { bGuideLock = bLocked; }
 
 	/** Slides the map so the region sits as close to the middle as the map edges allow. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Map")
@@ -182,6 +206,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|Map")
 	FSlateSound SelectSound;
 
+	/** Played when a locked region or pin is clicked. Empty = silent. */
+	UPROPERTY(EditAnywhere, Category="Knight|Map")
+	FSlateSound DeniedSound;
+
+	/** Seconds per breath of the idle pulse on regions that can be launched. */
+	UPROPERTY(EditAnywhere, Category="Knight|Map|Selection", meta=(ClampMin="0.5", ClampMax="5"))
+	float AvailablePulsePeriod = 2.f;
+
 private:
 	/** The visible part of the map for a widget of this size. */
 	struct FMapView
@@ -198,7 +230,11 @@ private:
 	int32 FindQuestMarkerAt(const FVector2D& LocalPosition, const FVector2D& LocalSize) const;
 	void SetHovered(int32 Index);
 	void SetHoveredQuest(int32 Index);
+	void UpdateCursor();
 	void ApplyToMaterial(const FVector2D& LocalSize);
+	float GetAvailablePulse(int32 Index) const;
+	void PaintLockTooltip(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32& LayerId,
+		const FSlateRect& Bounds, float Opacity) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> MapMID;
@@ -211,6 +247,11 @@ private:
 	FName SelectedQuestId;
 	int32 HoveredIndex = INDEX_NONE;
 	int32 HoveredQuestIndex = INDEX_NONE;
+	FName PadFocusStageId;
+	bool bGuideLock = false;
+	/** Always-running clock for the idle pulse and the denied shake (Time only runs while something is selected). */
+	float UiClock = 0.f;
+	float DeniedAt = -100.f;
 
 	/** Map centre in degrees (longitude, latitude), and its glide speed in degrees per second. */
 	FVector2D Center = FVector2D::ZeroVector;

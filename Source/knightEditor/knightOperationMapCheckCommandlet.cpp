@@ -90,6 +90,10 @@ int32 UknightOperationMapCheckCommandlet::Main(const FString& Params)
 		}
 		Check(Saves->CanStartAtomicTransaction(), TEXT("isolated normal async save completed"));
 	};
+	// #1206 first-launch guide blocks menu input until done; this check drives the map itself, so mark it seen per profile.
+	Check(!Progress->HasShownOperationMapGuide(), TEXT("new profile has not seen the first-launch guide"));
+	Progress->MarkOperationMapGuideShown(); DrainSave();
+	Check(Progress->HasShownOperationMapGuide(), TEXT("guide flag is kept on the slot once marked"));
 	// Use the real menu GameMode initialization hook, not a fabricated flow state.
 	const auto ModeClass = LoadClass<AKnightMenuGameMode>(nullptr, TEXT("/Game/Knight/Blueprints/BP_GM_MainMenu.BP_GM_MainMenu_C"));
 	auto* Mode = ModeClass ? World->SpawnActor<AKnightMenuGameMode>(ModeClass) : nullptr;
@@ -240,12 +244,36 @@ int32 UknightOperationMapCheckCommandlet::Main(const FString& Params)
 	Check(Menu->SelectedStageId == R3 && Panel->GetSelectedQuestId() == Q3 && Map->Center.Equals(SavedCenter,.01) && Map->VisibleLatitude == SavedLatitude,
 		TEXT("same profile reopening restores region difficulty and map view without sweep"));
 	Check(Map->SelectedStageId == R3 && Map->SelectionWeights.FindRef(R3) == 1.f, TEXT("restoration retains single steady selection and resumes its loop"));
-	DrainSave(); Check(Saves->SelectSlot(ProfileB), TEXT("switch to separate isolated profile")); Draw();
+	DrainSave(); Check(Saves->SelectSlot(ProfileB), TEXT("switch to separate isolated profile"));
+	Check(!Progress->HasShownOperationMapGuide(), TEXT("guide flag is per profile"));
+	Progress->MarkOperationMapGuideShown(); DrainSave(); Draw();
 	Check(Menu->SelectedStageId.IsNone() && Panel->GetSelectedQuestId().IsNone() && !State(Q1).bCompleted && State(Q3).bProgressionLocked,
 		TEXT("new profile gets no old selection or clear/unlock indicators"));
 	Menu->SelectQuest(Q1); Draw(.4f); DrainSave(); Check(Saves->SelectSlot(ProfileA), TEXT("return to first isolated profile")); Draw();
 	Check(Menu->SelectedStageId == R3 && Panel->GetSelectedQuestId() == Q3 && State(Q2).bCompleted && State(Q3).bCanLaunch,
 		TEXT("first profile restores own state and actual progression"));
+	// #1206: locked regions are explained, never selected (mouse click, keyboard/controller cycle, confirm).
+	if (const int32 LockedIndex = Map->Markers.IndexOfByPredicate([](const FKnightMapMarker& M) { return M.bLocked; }); LockedIndex != INDEX_NONE)
+	{
+		const FName Locked = Map->Markers[LockedIndex].StageId;
+		Map->FocusStage(Locked); Draw(.6f); Draw();
+		const FName MenuBefore = Menu->SelectedStageId, MapBefore = Map->SelectedStageId;
+		const auto LockGeometry = Map->GetCachedGeometry();
+		const auto LockView = Map->MakeView(LockGeometry.GetLocalSize());
+		const FVector2D LockPoint = LockGeometry.LocalToAbsolute(Map->ToLocal(Map->Markers[LockedIndex].Location, LockView));
+		FPointerEvent LockDown(0, LockPoint, LockPoint, TSet<FKey>{ EKeys::LeftMouseButton }, EKeys::LeftMouseButton, 0, FModifierKeysState());
+		FPointerEvent LockUp(0, LockPoint, LockPoint, TSet<FKey>(), EKeys::LeftMouseButton, 0, FModifierKeysState());
+		Map->NativeOnMouseButtonDown(LockGeometry, LockDown); Map->NativeOnMouseButtonUp(LockGeometry, LockUp); Draw(.2f);
+		Check(Menu->SelectedStageId == MenuBefore && Map->SelectedStageId == MapBefore, TEXT("locked region click does not change selection"));
+		Check(!Map->Markers[LockedIndex].LockReason.IsEmpty(), TEXT("locked region has an unlock condition for its tooltip"));
+		Check(!Menu->SelectStage(Locked) && Menu->SelectedStageId == MenuBefore, TEXT("locked region cannot be selected programmatically"));
+		for (int32 Step = 0; Step < Map->Markers.Num() && Map->GetPadFocus() != Locked; ++Step) Menu->CycleStage(1);
+		Check(Map->GetPadFocus() == Locked && Map->SelectedStageId != Locked, TEXT("controller cycle focuses a locked region without selecting it"));
+		const int32 LaunchesBefore = Launches;
+		Menu->NativeOnPreviewKeyDown(Menu->GetCachedGeometry(), FKeyEvent(EKeys::Gamepad_FaceButton_Bottom, FModifierKeysState(), 0, false, 0, 0)); Draw(.2f);
+		Check(Launches == LaunchesBefore && Map->SelectedStageId != Locked, TEXT("confirm on a focused locked region is refused"));
+		Menu->SelectQuest(Q3); Draw(.4f); Draw();
+	}
 	for (const FIntPoint Resolution : { FIntPoint(1280,720), FIntPoint(2560,1440), FIntPoint(3440,1440) })
 	{
 		SetSize(Resolution);
@@ -292,7 +320,9 @@ int32 UknightOperationMapCheckCommandlet::Main(const FString& Params)
     }
     Menu->SelectQuest(Q1); Draw(.2f); Draw();
     Check(Panel->DetailAvailability->GetVisibility()==ESlateVisibility::Collapsed, TEXT("available quest has no readiness/clear label"));
-    for (const auto& Region : Map->Markers) Check(Region.ClearHistory.IsEmpty() && !Region.Availability.ToString().Contains(TEXT("출격 가능")), TEXT("redundant region status text removed, progression retained"));
+    // #1206: launchable regions carry the "출격 가능" badge; locked ones carry an unlock condition for the tooltip.
+    for (const auto& Region : Map->Markers) Check(Region.ClearHistory.IsEmpty() && (Region.bLocked ? !Region.LockReason.IsEmpty()
+        : (Region.Availability.ToString() == TEXT("출격 가능") || Region.Availability.ToString() == TEXT("탐색 가능"))), TEXT("ready badge on open regions, unlock condition on locked ones"));
     Capture(TEXT("Redesign_1080"));
     const float LoopOrigin = Map->SelectTime;
     for (int32 Frame=0; Frame<=195; ++Frame)

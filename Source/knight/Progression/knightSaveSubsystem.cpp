@@ -269,6 +269,11 @@ bool UknightSaveSubsystem::MigrateSave(UknightSaveGame& Save) const
 	{
 		Save.bCheatsUsed = false;
 	}
+	if (Save.SaveVersion < 13)
+	{
+		// Older slots never saw the guide. Slots past the tutorial never show it anyway (RequiresTutorial gate).
+		Save.bOperationMapGuideShown = false;
+	}
 	if (Save.TutorialProgress != EKnightTutorialProgress::Incomplete
 		&& Save.TutorialProgress != EKnightTutorialProgress::Completed
 		&& Save.TutorialProgress != EKnightTutorialProgress::Skipped) return false;

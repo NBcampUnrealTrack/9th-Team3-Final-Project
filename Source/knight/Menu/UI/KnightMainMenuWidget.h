@@ -16,6 +16,7 @@ class UKnightCodexWidget;
 class UKnightMaintenanceWidget;
 class UKnightQuestMenuWidget;
 class UKnightQuestCatalog;
+class UKnightMenuGuideOverlay;
 class UCanvasPanel;
 class UBorder;
 class UHorizontalBox;
@@ -232,6 +233,23 @@ private:
 	bool IsMaintenanceDestinationOpen() const;
 	void LeaveMaintenance();
 	TSet<FKey> ReturnSuppressedKeys;
+
+	/**
+	 * First-launch sortie guide (#1206): home "출격" → tutorial region → quest "출격", once per save slot, before the tutorial.
+	 * Finished (tutorial launch accepted) or skipped marks the slot; quitting midway shows it again next time.
+	 */
+	enum class EGuideStep : uint8 { None, Sortie, Region, Launch };
+	void UpdateGuide(float DeltaTime);
+	void StartGuide();
+	void EndGuide(bool bMarkShown);
+	void SetGuideStep(EGuideStep Step);
+	/** Keys during the guide: only the target's confirm, the skip and nothing else. True = consumed. */
+	bool HandleGuideKeyDown(const FKeyEvent& KeyEvent);
+	bool IsGuideActive() const { return GuideStep != EGuideStep::None; }
+	UPROPERTY(Transient) TObjectPtr<UKnightMenuGuideOverlay> GuideOverlay;
+	EGuideStep GuideStep = EGuideStep::None;
+	/** Seconds the skip button has been held, or negative when not held. */
+	float GuideSkipHeld = -1.f;
 	void EnsureQuestWidget();
 	bool IsOperationMapTransitionActive() const;
 	void CompleteOperationMapTransition(bool bExited);
