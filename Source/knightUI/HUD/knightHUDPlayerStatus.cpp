@@ -360,7 +360,8 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 	}
 	if (Img_BoostAlert)
 	{
-		Img_BoostAlert->SetVisibility(bLowBoost ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		// 빚이 있으면 전체 경고 테두리 대신 빚 테두리(NativePaint)만 보인다.
+		Img_BoostAlert->SetVisibility(bLowBoost && !bStaminaDebt ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}
 	if (Bar_Boost)
 	{
@@ -369,7 +370,7 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 	}
 	if (Txt_Boost)
 	{
-		// 가불이어도 퍼센트 글자는 0%에서 멈춘다. 빚진 양은 바 안의 붉은 막대와 과열 글자로 보여 준다.
+		// 가불이어도 퍼센트 글자는 0%에서 멈춘다. 빚진 양은 바 테두리의 붉은 길이와 과열 글자로 보여 준다.
 		Txt_Boost->SetText(FText::AsPercent(FMath::Clamp(VM->GetBoostPercent(), 0.f, 1.f)));
 	}
 	if (Txt_Overheat)
@@ -473,7 +474,7 @@ void UknightHUDPlayerStatus::ApplyAnimation(float DeltaTime)
 	}
 	if (bStaminaDebt)
 	{
-		// 빚 막대가 깜박임에 맞춰 다시 그려지게.
+		// 빚 테두리가 깜박임에 맞춰 다시 그려지게.
 		if (const TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 	bool bNeedsRepaintDefense = false;
@@ -521,19 +522,31 @@ int32 UknightHUDPlayerStatus::NativePaint(const FPaintArgs& Args, const FGeometr
 	FSlateWindowElementList& Out, int32 LayerId, const FWidgetStyle& Style, bool bParentEnabled) const
 {
 	LayerId = Super::NativePaint(Args, Geometry, CullingRect, Out, LayerId, Style, bParentEnabled);
-	// 가불: 부스트 바 채움 영역 왼쪽부터 빚진 만큼 붉은 막대(깜박임에 맞춰 밝기가 바뀐다).
+	// 가불: 부스트 바 바깥 테두리를 왼쪽부터 빚진 만큼 붉게 칠한다(깜박임에 맞춰 밝기가 바뀐다).
+	// 바 안은 칠하지 않는다. 빚이 늘 때 막대가 길어지면 게이지가 차오르는 것처럼 보인다(#1206).
+	// 모양은 왼쪽 세로선 + 위·아래 선이 빚 비율만큼 오른쪽으로 뻗는 '[' 꼴, 빚이 최대면 오른쪽 세로선까지 닫힌다.
 	if (bStaminaDebt && StaminaDebtFraction > 0.f && Bar_Boost && DebtPawn.IsValid() && DebtPawn.Get() == GetOwningPlayerPawn())
 	{
 		const FGeometry& BoostMeter = Bar_Boost->GetPaintSpaceGeometry();
-		const FVector2D Insets = Bar_Boost->GetBorderPadding();
-		const FVector2D FillOrigin = Geometry.AbsoluteToLocal(BoostMeter.LocalToAbsolute(Insets));
-		const FVector2D FillSize = Geometry.AbsoluteToLocal(BoostMeter.LocalToAbsolute(FVector2D(BoostMeter.GetLocalSize()) - Insets)) - FillOrigin;
-		if (FillSize.X > 0.f && FillSize.Y > 0.f)
+		const FVector2D Origin = Geometry.AbsoluteToLocal(BoostMeter.LocalToAbsolute(FVector2D::ZeroVector));
+		const FVector2D Size = Geometry.AbsoluteToLocal(BoostMeter.LocalToAbsolute(FVector2D(BoostMeter.GetLocalSize()))) - Origin;
+		if (Size.X > 0.f && Size.Y > 0.f)
 		{
+			// 선은 경로 가운데에 그려지므로 두께 절반만큼 바깥으로 빼서 바를 가리지 않게 한다.
+			const float Thickness = FMath::Max(.5f, StaminaDebtBorderThickness);
+			const float Half = Thickness * .5f;
+			const float Left = Origin.X - Half;
+			const float Top = Origin.Y - Half;
+			const float Bottom = Origin.Y + Size.Y + Half;
+			const float Right = Left + (Size.X + Thickness) * StaminaDebtFraction;
+			TArray<FVector2f> Points = {FVector2f(Right, Top), FVector2f(Left, Top), FVector2f(Left, Bottom), FVector2f(Right, Bottom)};
+			if (StaminaDebtFraction >= 1.f)
+			{
+				Points.Add(FVector2f(Right, Top));
+			}
 			const float Period = FMath::Max(.1f, StaminaDebtPulsePeriod);
 			const float Pulse = .65f + .35f * FMath::Cos(DebtPulseTime / Period * UE_TWO_PI);
-			knightHUDDraw::Box(Out, LayerId + 1, Geometry, FillOrigin, FVector2D(FillSize.X * StaminaDebtFraction, FillSize.Y),
-				knightHUDDraw::WithOpacity(StaminaDebtColor, Pulse * Style.GetColorAndOpacityTint().A));
+			knightHUDDraw::Lines(Out, LayerId + 1, Geometry, Points, knightHUDDraw::WithOpacity(StaminaDebtColor, Pulse * Style.GetColorAndOpacityTint().A), Thickness);
 			LayerId += 1;
 		}
 	}

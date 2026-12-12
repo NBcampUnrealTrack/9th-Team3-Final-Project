@@ -111,8 +111,10 @@ protected:
 
 	/**
 	 * 행동 에너지 가불(#762): 행동 에너지가 0 이하이면 어떤 행동도 못 쓴다(모자란 만큼 음수로 빚을 진다).
-	 * 이때 "입력이 씹혔다"로 오해하지 않게, 부스트 바 안에 빚진 만큼 붉은 막대(StaminaDebtColor)를 왼쪽부터 그리고,
-	 * 과열 글자(Txt_Overheat)를 띄우고(퍼센트 글자는 0%에서 멈춤), 붉은 테두리를 평소보다 빨리(StaminaDebtPulsePeriod) 깜박인다.
+	 * 이때 "입력이 씹혔다"로 오해하지 않게, 부스트 바 테두리를 왼쪽부터 빚진 만큼 붉게(StaminaDebtColor) 칠하고,
+	 * 과열 글자(Txt_Overheat)를 띄우고(퍼센트 글자는 0%에서 멈춤), 그 테두리를 평소보다 빨리(StaminaDebtPulsePeriod) 깜박인다.
+	 * 바 안을 칠하지 않는 까닭: 빚이 늘수록 막대가 길어지면 부스트를 썼는데 게이지가 차오르는 것처럼 보인다(#1206).
+	 * 빚이 있는 동안에는 바 전체를 두르는 부족 경고 테두리(Img_BoostAlert)를 숨겨 빚 테두리 길이가 보이게 한다.
 	 * 가불에 들어서는 순간 과열 경고음(StaminaDebtSound, 기본 SFX_Knight_Energy_Overheat)을 한 번 낸다. 0 근처를 오가도 StaminaDebtSoundCooldown(초) 안에는 다시 울리지 않는다. 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|StaminaDebt")
@@ -120,6 +122,10 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|StaminaDebt", meta=(ClampMin=0.1, Units="s"))
 	float StaminaDebtPulsePeriod = 0.5f;
+
+	/** 빚 테두리 두께(px). 바 바깥 가장자리에 그린다. 바뀔 수 있는 값. */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|StaminaDebt", meta=(ClampMin=0.5))
+	float StaminaDebtBorderThickness = 2.f;
 
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|StaminaDebt")
 	TSoftObjectPtr<USoundBase> StaminaDebtSound;
