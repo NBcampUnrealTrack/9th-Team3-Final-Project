@@ -75,7 +75,7 @@ protected:
 	 * 둘 다 FlashHoldTime 동안 그대로 있다가 FlashFadeTime 동안 사라진다. 체력이 낮을 때의 박동 테두리와 겹치면 더 진한 쪽이 보인다. 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0, ClampMax=1))
-	FVector2D DamageFlashOpacity = FVector2D(0.2f, 0.5f);
+	FVector2D DamageFlashOpacity = FVector2D(0.25f, 0.62f);
 
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0.01, ClampMax=1))
 	float DamageFlashFullFraction = 0.2f;
@@ -87,7 +87,7 @@ protected:
 	FLinearColor HealFlashColor = FLinearColor(0.02f, 0.55f, 0.12f, 1.f);
 
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0, ClampMax=1))
-	float HealFlashOpacity = 0.35f;
+	float HealFlashOpacity = 0.42f;
 
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0, Units="s"))
 	float FlashHoldTime = 0.08f;
@@ -100,7 +100,14 @@ protected:
 	 * 체력 낮음 박동 테두리는 원래 크기(1) 그대로다. 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=1, ClampMax=2))
-	float FlashEdgeScale = 1.15f;
+	float FlashEdgeScale = 1.07f;
+
+	/**
+	 * 화상(GameplayCue.Burn)이 걸려 있는 동안은 큰 타격(UknightUISettings의 DamageFlashStrongFraction 이상)만 붉게 비춘다.
+	 * 화상은 카메라의 상태이상 테두리(주황)로 이미 보이고 있어서, 화상 피해마다 붉은 번쩍이 덮으면 주황 테두리가 묻힌다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange")
+	bool bOnlyStrongFlashWhileBurning = true;
 
 	/** Alarm played once when health drops below the threshold. Empty = silent. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Sound")

@@ -1,11 +1,14 @@
 #include "HUD/knightHUDLowHealth.h"
 
+#include "AbilitySystemComponent.h"
+#include "AbilitySystemGlobals.h"
 #include "Components/AudioComponent.h"
 #include "Components/Image.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/LocalPlayer.h"
 #include "Foundation/knightUISettings.h"
 #include "Foundation/knightUISubsystem.h"
+#include "System/knightGameplayTags.h"
 #include "ViewModels/knightVM_PlayerStatus.h"
 
 void UknightHUDLowHealth::NativeConstruct()
@@ -102,8 +105,13 @@ void UknightHUDLowHealth::Refresh()
 		{
 			LastDamageTime = Now;
 		}
+		const UknightUISettings* const Settings = GetDefault<UknightUISettings>();
+		// 화상 중에는 주황 상태이상 테두리가 묻히지 않게 큰 타격만 비춘다.
+		const UAbilitySystemComponent* const ASC = bOnlyStrongFlashWhileBurning ? UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(Pawn) : nullptr;
+		const bool bBurning = ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::GameplayCue_Burn);
 		if (-Delta >= MaxHealth * DamageFlashMinFraction && -Delta > 0.f
-			&& GetDefault<UknightUISettings>()->ShouldFlashDamage(-Delta / MaxHealth, SinceLastDamage))
+			&& Settings->ShouldFlashDamage(-Delta / MaxHealth, SinceLastDamage)
+			&& (!bBurning || -Delta >= MaxHealth * Settings->DamageFlashStrongFraction))
 		{
 			const float Strength = FMath::Clamp(-Delta / (MaxHealth * FMath::Max(DamageFlashFullFraction, .01f)), 0.f, 1.f);
 			const float Peak = FMath::Lerp(DamageFlashOpacity.X, DamageFlashOpacity.Y, Strength);
