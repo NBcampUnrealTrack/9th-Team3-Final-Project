@@ -542,7 +542,11 @@ void UknightGameplayAbility_MonsterAreaAttack::OnImpact()
 {
 	KNIGHT_PERF_SCOPE("Monster.AreaAttackImpact");
 	const FVector Center = GetImpactCenter();
-	HitArea(Center, AreaRadius);
+	// 반경이 0이면 범위 판정 없이 몽타주의 판정 구간만 쓰는 공격이다(발톱 차기). 연출은 그대로 낸다.
+	if (AreaRadius > 0.f)
+	{
+		HitArea(Center, AreaRadius, bTraceBeforeImpacts);
+	}
 	if (!bHitAreaEffectsPlayed)
 	{
 		bHitAreaEffectsPlayed = true;
@@ -1354,7 +1358,7 @@ bool UknightGameplayAbility_MonsterAreaAttack::GetParryTell(FknightParryTellTarg
 	{
 		return false;
 	}
-	if (bTraceBeforeImpacts && !Impacts.IsEmpty())
+	if (bTraceBeforeImpacts)
 	{
 		// 패링할 수 있는 건 내려오는 팔뿐이다. 판정 구간이 지나면(충격파만 남으면) 예고를 끈다.
 		return Montage && UknightGameplayAbility_MonsterMeleeAttack::GetTraceParryTell(*Character, *Montage, 1.f, Out);

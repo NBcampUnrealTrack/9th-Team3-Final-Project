@@ -145,7 +145,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Area")
 	FName AreaSocket;
 
-	UPROPERTY(EditDefaultsOnly, Category="Attack|Area", meta=(ClampMin=1, Units="cm"))
+	/** 0이면 범위 판정을 하지 않는다. bTraceBeforeImpacts로 몽타주의 판정 구간만 쓰는 공격(발톱 차기)에 쓴다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Area", meta=(ClampMin=0, Units="cm"))
 	float AreaRadius = 300.f;
 
 	/**
@@ -157,8 +158,9 @@ protected:
 
 	/**
 	 * 켜면 내려찍기를 두 단계로 판정한다. 몽타주의 Knight Melee Trace 구간(내려오는 팔)이 먼저 닿으면 그 자리에서 판정하고
-	 * 패링할 수 있다. 여기서 맞거나 막은 대상은 Impacts에 다시 맞지 않는다. Impacts는 패링할 수 없는 착지 충격파가 된다(가드는 된다).
-	 * 패링 예고도 Impacts 대신 몽타주의 판정 구간을 따른다. 패링당하면 공격이 끊겨 충격파는 나가지 않는다.
+	 * 패링할 수 있다. 여기서 맞거나 막은 대상은 범위 판정에 다시 맞지 않는다. 범위 판정(Impacts, 없으면 AreaRadius 구체)은
+	 * 패링할 수 없는 착지 충격파가 된다(가드는 된다). 패링 예고도 범위 판정 대신 몽타주의 판정 구간을 따른다.
+	 * 패링당하면 공격이 끊겨 충격파는 나가지 않는다.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Area")
 	bool bTraceBeforeImpacts = false;
