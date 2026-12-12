@@ -115,7 +115,8 @@ protected:
 
 	/**
 	 * 화면 오른쪽 아래에 빌드 버전을 표시한다 (#770). 값은 프로젝트 설정 Description의 Project Version(DefaultGame.ini ProjectVersion).
-	 * Shipping이 아닌 빌드는 뒤에 빌드 종류(Development 등)를 붙여 QA 캡처에서 구분되게 한다. 로고가 나오는 동안은 숨긴다.
+	 * Shipping이 아닌 빌드는 뒤에 빌드 종류와 실행 방식(예: "Development Packaged" / "Development Editor")을 붙여
+	 * QA 캡처에서 구분되게 한다. 로고가 나오는 동안은 숨긴다.
 	 */
 	UPROPERTY(EditAnywhere, Category="Knight|Title")
 	bool bShowBuildVersion = true;

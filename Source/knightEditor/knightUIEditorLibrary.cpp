@@ -1646,8 +1646,6 @@ bool UknightUIEditorLibrary::BuildTitleMenu(UWidgetBlueprint* WidgetBlueprint, T
 		{ TEXT("Button_Settings"), NSLOCTEXT("knightUI", "TitleSettings", "설정") },
 		{ TEXT("Button_Quit"), NSLOCTEXT("knightUI", "TitleQuit", "게임 종료") } }),
 		FAnchors(0.f, 0.5f), FVector2D(0.f, 0.f), FMargin(HUDMargin.X, 20.f, 0.f, 0.f), true);
-	AddToCanvas(Home, NewText(WidgetBlueprint, TEXT("Txt_Build"), CaptionStyle, INVTEXT("PROJECT KNIGHT  /  ALPHA BUILD"), false),
-		FAnchors(0.5f, 1.f), FVector2D(0.5f, 1.f), FMargin(0.f, -40.f, 0.f, 0.f), true);
 
 	// Save select: header band, three cards, footer band with key hints.
 	UOverlay* const SaveSelect = NewWidget<UOverlay>(WidgetBlueprint, TEXT("Panel_SaveSelect"), true);
