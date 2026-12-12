@@ -61,6 +61,20 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Colors")
 	FLinearColor GroggyColor = FLinearColor(FColor(0xF2, 0xC2, 0x30, 0x8C));
 
+	/**
+	 * 그로기 실루엣이 새 값까지 차오르는 시간. 얼마가 오르든 늘 이 시간에 걸쳐 오른다(처음에 빠르고 끝에서 느려짐).
+	 * 맞아서 수치가 한 번에 올라도 실루엣이 차오르는 것이 눈에 보인다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Groggy", meta=(ClampMin=0, Units="s"))
+	float GroggyRiseTime = 0.3f;
+
+	/**
+	 * 그로기 실루엣이 새 값까지 빠지는 시간. 그로기가 풀려 수치가 한 번에 0이 되어도 이 시간에 걸쳐 빠진다.
+	 * 평소 천천히 회복할 때는 바뀔 때마다 다시 시작해 수치를 조금 늦게 따라간다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|Groggy", meta=(ClampMin=0, Units="s"))
+	float GroggyFallTime = 0.5f;
+
 	/** Part health fraction at or below which its outline turns DamagedColor. Broken parts (by tag) use BrokenColor. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD", meta=(ClampMin=0, ClampMax=1))
 	float DamagedThreshold = 0.3f;
@@ -95,6 +109,7 @@ private:
 	bool TickPartFlash(float DeltaTime);
 	void UpdateDefenseDownState(int32 NewStacks);
 	bool TickDefenseDown(float DeltaTime);
+	bool TickGroggy(float DeltaTime);
 
 	TWeakObjectPtr<UknightVM_PlayerStatus> ViewModel;
 	TWeakObjectPtr<APawn> HitPawn;
@@ -102,6 +117,13 @@ private:
 	FDelegateHandle HitHandle;
 	FTSTicker::FDelegateHandle HitTicker;
 	FTSTicker::FDelegateHandle DefenseDownTicker;
+	FTSTicker::FDelegateHandle GroggyTicker;
+	TWeakObjectPtr<APawn> GroggyPawn;
+	/** 그로기 실루엣에 지금 그리는 값, 움직이기 시작한 값, 따라갈 값(0..1)과 움직인 시간. */
+	float GroggyShown = 0.f;
+	float GroggyFrom = 0.f;
+	float GroggyTarget = 0.f;
+	float GroggyAge = 0.f;
 	FSlateFontInfo DefenseDownFont;
 	float PartFlashLeft[knightPartHealth::PartCount] = {};
 	int32 DisplayedDefenseDownStacks = 0;

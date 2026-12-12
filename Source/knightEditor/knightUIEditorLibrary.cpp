@@ -254,7 +254,8 @@ bool UknightUIEditorLibrary::BuildHUDPlayerStatus(UWidgetBlueprint* WidgetBluepr
 
 	// 체력: 바 왼쪽 위에 크게 쓴 현재값, 아래에 고스트 바.
 	AddToColumn(Column, NewText(WidgetBlueprint, TEXT("Txt_Health"), NumberStyle, INVTEXT("1000"), true), HAlign_Left);
-	USizeBox* const HealthBox = NewSizeBox(WidgetBlueprint, TEXT("SizeBox_Health"), 0.f, 8.f);
+	// 높이 12: 8이던 바가 가운데를 보는 눈에 거의 안 보여 키웠다 (#1206).
+	USizeBox* const HealthBox = NewSizeBox(WidgetBlueprint, TEXT("SizeBox_Health"), 0.f, 12.f);
 	UOverlay* const HealthBars = NewWidget<UOverlay>(WidgetBlueprint, TEXT("Overlay_HealthBars"));
 	HealthBox->AddChild(HealthBars);
 	// 고스트 바가 테두리와 바탕을 그리고, 그 위에 실제 체력 바를 겹친다.

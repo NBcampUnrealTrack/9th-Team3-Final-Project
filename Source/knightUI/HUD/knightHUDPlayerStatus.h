@@ -70,8 +70,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Colors")
 	FLinearColor LowHealthColor = FLinearColor(FColor(0xE5, 0x48, 0x4D));
 
+	/** 깎인 만큼 남는 고스트 막대 색. 어두운 주황이 모래 배경에 묻혀 밝은 빨강으로 바꿨다 (#1206). */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Colors")
-	FLinearColor GhostColor = FLinearColor(FColor(0xC2, 0x54, 0x1A));
+	FLinearColor GhostColor = FLinearColor(FColor(0xFF, 0x5A, 0x3C));
 
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Colors")
 	FLinearColor BoostColor = FLinearColor(FColor(0xA8, 0xC8, 0xF0));
@@ -98,9 +99,27 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0.01, Units="s"))
 	float GhostDrainTime = 0.5f;
 
-	/** 고스트 막대 불투명도. 0.55에서 올려 깎인 부분이 더 잘 보이게 했다 (#1108). */
+	/** 고스트 막대 불투명도. 0.55에서 올려 깎인 부분이 더 잘 보이게 했다 (#1108, #1206에서 0.85 → 0.95). */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Colors", meta=(ClampMin=0, ClampMax=1))
-	float GhostOpacity = 0.85f;
+	float GhostOpacity = 0.95f;
+
+	/**
+	 * 맞는 순간 체력 바를 눈에 띄게 한다 (#1206 HP 바 시인성).
+	 * 바 둘레에 붉은 빛(HitGlowColor)이 HitGlowWidth(px)만큼 번졌다가 HitGlowTime 동안 사라지고,
+	 * 바 위에는 흰 번쩍(HitFlashOpacity)이 같이 사라진다. 그동안 체력 숫자도 HitGlowColor로 물들었다 돌아온다.
+	 * 짧은 간격으로 이어지는 지속 피해는 처음 한 번만 빛낸다(UknightUISettings의 DamageFlashQuietTime·DamageFlashStrongFraction). 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange")
+	FLinearColor HitGlowColor = FLinearColor(FColor(0xFF, 0x48, 0x40));
+
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0.05, Units="s"))
+	float HitGlowTime = 0.45f;
+
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0))
+	float HitGlowWidth = 6.f;
+
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0, ClampMax=1))
+	float HitFlashOpacity = 0.35f;
 
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0.1, Units="s"))
 	float PulsePeriod = 1.2f;
@@ -185,6 +204,9 @@ private:
 	float RecoveryStartHealth = 0.f;
 	float RecoveryTimeLeft = 0.f;
 	float PulseTime = 0.f;
+	// 맞은 순간 바 둘레 빛의 남은 시간, 마지막으로 맞은 시각(지속 피해 판단용).
+	float HitGlowLeft = 0.f;
+	double LastDamageTime = -1.0e9;
 	bool bLowHealth = false;
 	bool bOverheated = false;
 	bool bLowBoost = false;

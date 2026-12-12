@@ -5,6 +5,7 @@
 #include "Engine/Font.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/Texture2D.h"
+#include "Foundation/knightUISettings.h"
 #include "Foundation/knightUISubsystem.h"
 #include "Engine/World.h"
 #include "Fonts/FontMeasure.h"
@@ -261,9 +262,11 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 		DisplayedHealth = GhostPercent = NewHealth;
 		GhostHoldLeft = RecoveryTimeLeft = 0.f;
 		PulseTime = 0.f;
+		HitGlowLeft = 0.f;
 	}
 	else if (NewHealth > HealthPercent)
 	{
+		HitGlowLeft = 0.f;
 		RecoveryStartHealth = HealthPercent;
 		RecoveryTimeLeft = RecoveryDuration;
 		// Clear both pending damage layers even when the heal ends below the old damage trail.
@@ -280,6 +283,13 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 		DamageStartHealth = DisplayedHealth;
 		DamageElapsed = 0.f;
 		RecoveryTimeLeft = 0.f;
+		// 이어지는 지속 피해(화상·브레스·장판)는 처음 한 번만 빛낸다. 화면 테두리와 같은 규칙(UknightUISettings::ShouldFlashDamage).
+		const double Now = FPlatformTime::Seconds();
+		if (GetDefault<UknightUISettings>()->ShouldFlashDamage(HealthPercent - NewHealth, Now - LastDamageTime))
+		{
+			HitGlowLeft = HitGlowTime;
+		}
+		LastDamageTime = Now;
 	}
 	const bool bSamePawnForDefense = Pawn != nullptr && HealthPawn.Get() == Pawn;
 	const int32 NewDefenseDownStacks = FMath::Clamp(VM->GetDefenseDownStacks(), 0, 3);
@@ -399,7 +409,7 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 bool UknightHUDPlayerStatus::NeedsTick() const
 {
 	return DisplayedHealth > HealthPercent || GhostPercent > HealthPercent || RecoveryTimeLeft > 0.f
-		|| bLowHealth || bOverheated || bLowBoost || bStaminaDebt
+		|| HitGlowLeft > 0.f || bLowHealth || bOverheated || bLowBoost || bStaminaDebt
 		|| (bDefenseDownBootFlicker && DefenseDownFlickerElapsed < DefenseDownBootFlickerTime)
 		|| DefenseDownStacks == 1;
 }
@@ -450,10 +460,18 @@ void UknightHUDPlayerStatus::ApplyAnimation(float DeltaTime)
 	PulseTime = (bLowHealth || bOverheated || bLowBoost) ? FMath::Fmod(PulseTime + DeltaTime, PulsePeriod) : 0.f;
 	// Cosine starts at full opacity so a pulse never begins with a sudden dip.
 	const float Pulse = FMath::Lerp(PulseMinOpacity, 1.f, 0.5f + 0.5f * FMath::Cos(PulseTime / PulsePeriod * UE_TWO_PI));
-	if (bLowHealth || RecoveryTimeLeft > 0.f)
+	if (bLowHealth || RecoveryTimeLeft > 0.f || HitGlowLeft > 0.f)
 	{
 		RecoveryTimeLeft = FMath::Max(0.f, RecoveryTimeLeft - DeltaTime);
+		HitGlowLeft = FMath::Max(0.f, HitGlowLeft - DeltaTime);
 		if (const TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
+	}
+	if (Txt_Health)
+	{
+		// 맞은 순간 체력 숫자가 붉게 물들었다가 평소 색으로 돌아온다.
+		const FLinearColor Base = bLowHealth ? LowHealthColor : HealthColor;
+		const float Hit = HitGlowTime > 0.f ? FMath::Square(HitGlowLeft / HitGlowTime) : 0.f;
+		Txt_Health->SetColorAndOpacity(FMath::Lerp(Base, HitGlowColor, Hit));
 	}
 	if (Bar_Boost)
 	{
@@ -550,7 +568,7 @@ int32 UknightHUDPlayerStatus::NativePaint(const FPaintArgs& Args, const FGeometr
 			LayerId += 1;
 		}
 	}
-	if ((bLowHealth || RecoveryTimeLeft > 0.f) && Bar_Health
+	if ((bLowHealth || RecoveryTimeLeft > 0.f || HitGlowLeft > 0.f) && Bar_Health
 		&& HealthPawn.IsValid() && HealthPawn.Get() == GetOwningPlayerPawn())
 	{
 		const FGeometry& Meter = Bar_Health->GetPaintSpaceGeometry();
@@ -577,6 +595,23 @@ int32 UknightHUDPlayerStatus::NativePaint(const FPaintArgs& Args, const FGeometr
 					knightHUDDraw::Box(Out, LayerId + 1, Geometry, FillOrigin + FVector2D(FillSize.X * RecoveryStartHealth, 0.f),
 						FVector2D(FillSize.X * (DisplayedHealth - RecoveryStartHealth), FillSize.Y),
 						FLinearColor(.22f, .91f, .57f, .92f * Strength * Opacity));
+			}
+			if (HitGlowLeft > 0.f && HitGlowTime > 0.f)
+			{
+				// 맞은 순간: 바 둘레로 번지는 붉은 빛(안쪽일수록 진함) + 바 위 흰 번쩍. 둘 다 빠르게 사라진다.
+				const float Hit = FMath::Square(HitGlowLeft / HitGlowTime);
+				constexpr int32 Rings = 4;
+				const float Step = HitGlowWidth / Rings;
+				for (int32 Ring = 0; Ring < Rings && Step > 0.f; ++Ring)
+				{
+					const FVector2f TL(Origin - FVector2D(Step * (Ring + .5f)));
+					const FVector2f BR(Origin + Size + FVector2D(Step * (Ring + .5f)));
+					const float RingOpacity = .75f * Hit * (1.f - static_cast<float>(Ring) / Rings) * Opacity;
+					knightHUDDraw::Lines(Out, LayerId + 1, Geometry, {TL, {BR.X, TL.Y}, BR, {TL.X, BR.Y}, TL},
+						knightHUDDraw::WithOpacity(HitGlowColor, RingOpacity), Step);
+				}
+				if (HitFlashOpacity > 0.f)
+					knightHUDDraw::Box(Out, LayerId + 1, Geometry, Origin, Size, FLinearColor(1.f, 1.f, 1.f, HitFlashOpacity * Hit * Opacity));
 			}
 			++LayerId;
 		}
