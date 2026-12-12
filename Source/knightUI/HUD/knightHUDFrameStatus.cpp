@@ -70,7 +70,7 @@ void UknightHUDFrameStatus::NativeDestruct()
 	FTSTicker::RemoveTicker(GroggyTicker);
 	GroggyTicker.Reset();
 	GroggyPawn.Reset();
-	GroggyShown = GroggyTarget = 0.f;
+	GroggyShown = GroggyFrom = GroggyTarget = GroggyAge = 0.f;
 	if (DefenseDownTicker.IsValid())
 	{
 		FTSTicker::RemoveTicker(DefenseDownTicker);
@@ -99,17 +99,23 @@ void UknightHUDFrameStatus::Refresh()
 	if (Bar_Groggy)
 	{
 		// Poise sits at 0 for the whole stun, so the silhouette stays full until the Knight recovers.
-		GroggyTarget = FMath::Clamp(VM->IsGroggy() ? 1.f : VM->GetStagger(), 0.f, 1.f);
+		const float NewTarget = FMath::Clamp(VM->IsGroggy() ? 1.f : VM->GetStagger(), 0.f, 1.f);
 		// 기체가 바뀌면(처음 나타남·다시 태어남) 차오르는 연출 없이 바로 맞춘다.
 		APawn* const Pawn = GetOwningPlayerPawn();
 		if (GroggyPawn.Get() != Pawn || IsDesignTime())
 		{
 			GroggyPawn = Pawn;
-			GroggyShown = GroggyTarget;
+			GroggyShown = GroggyFrom = GroggyTarget = NewTarget;
+		}
+		else if (NewTarget != GroggyTarget)
+		{
+			// 새 값이 오면 지금 그리는 자리에서 다시 출발해 GroggyRiseTime·GroggyFallTime에 걸쳐 따라간다(오른 양과 상관없이 같은 시간).
+			GroggyFrom = GroggyShown;
+			GroggyTarget = NewTarget;
+			GroggyAge = 0.f;
 		}
 		Bar_Groggy->SetPercent(GroggyShown);
 		Bar_Groggy->SetFillColorAndOpacity(GroggyColor);
-		// 수치가 한 번에 바뀌어도 실루엣은 GroggyRiseSpeed·GroggyFallSpeed로 따라간다.
 		if (GroggyShown != GroggyTarget && !GroggyTicker.IsValid())
 		{
 			GroggyTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickGroggy));
@@ -355,13 +361,16 @@ void UknightHUDFrameStatus::StartPartFlash(EknightBodyPart Part)
 
 bool UknightHUDFrameStatus::TickGroggy(float DeltaTime)
 {
-	const float Speed = GroggyTarget > GroggyShown ? GroggyRiseSpeed : GroggyFallSpeed;
-	GroggyShown = FMath::FInterpConstantTo(GroggyShown, GroggyTarget, DeltaTime, Speed);
+	GroggyAge += DeltaTime;
+	const float Duration = GroggyTarget > GroggyFrom ? GroggyRiseTime : GroggyFallTime;
+	const float Alpha = Duration > 0.f ? FMath::Min(GroggyAge / Duration, 1.f) : 1.f;
+	// 처음에 빠르고 끝에서 느려진다.
+	GroggyShown = FMath::Lerp(GroggyFrom, GroggyTarget, 1.f - FMath::Square(1.f - Alpha));
 	if (Bar_Groggy)
 	{
 		Bar_Groggy->SetPercent(GroggyShown);
 	}
-	if (GroggyShown == GroggyTarget)
+	if (Alpha >= 1.f)
 	{
 		GroggyTicker.Reset();
 		return false;

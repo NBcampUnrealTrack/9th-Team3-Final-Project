@@ -174,7 +174,7 @@ struct FKnightRaidHUDFeedbackCheck
 				TEXT("combat poise damage enters actual player groggy state"))) return Finish();
 			break;
 		case 74:
-			// 그로기 실루엣은 GroggyRiseSpeed로 차오르므로 다 찰 때까지 기다린다.
+			// 그로기 실루엣은 GroggyRiseTime에 걸쳐 차오르므로 다 찰 때까지 기다린다.
 			if ((Frame.HitTicker.IsValid() || Frame.GroggyTicker.IsValid()) && Frame.ViewModel->IsGroggy()) return true;
 			Check(Frame.ViewModel->IsGroggy() && Frame.Bar_Groggy->GetPercent() == 1.f
 				&& AllOtherPartsNormal() && Frame.Img_PartArms->GetColorAndOpacity().Equals(Frame.BrokenColor),
