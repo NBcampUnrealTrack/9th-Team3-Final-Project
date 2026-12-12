@@ -257,26 +257,15 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 	const float NewMax = VM->GetMaxHealth();
 	// Health and MaxHealth notify before HealthPercent is recomputed. Read the actual pair in either callback.
 	const float NewHealth = NewMax > 0.f ? FMath::Clamp(VM->GetHealth() / NewMax, 0.f, 1.f) : 0.f;
-	// 바뀐 양 글자("-35", "+40"). 화면에 보이는 체력 숫자와 같은 올림 기준으로 센다. 같은 쪽으로 이어지면 더한다.
-	const int32 HealthChange = FMath::CeilToInt(NewHealth * NewMax) - FMath::CeilToInt(HealthPercent * MaxHealth);
-	const auto ShowChange = [this, HealthChange]()
-	{
-		if (HealthChange == 0 || ChangeReadoutTime <= 0.f) return;
-		const bool bSameSide = ChangeReadoutLeft > 0.f && (ChangeReadoutAmount > 0) == (HealthChange > 0);
-		ChangeReadoutAmount = bSameSide ? ChangeReadoutAmount + HealthChange : HealthChange;
-		ChangeReadoutLeft = ChangeReadoutTime;
-	};
 	if (bSnapHealth || HealthPawn.Get() != Pawn || NewMax != MaxHealth || NewHealth <= 0.f)
 	{
 		DisplayedHealth = GhostPercent = NewHealth;
 		GhostHoldLeft = RecoveryTimeLeft = 0.f;
 		PulseTime = 0.f;
-		HitGlowLeft = ChangeReadoutLeft = 0.f;
-		ChangeReadoutAmount = 0;
+		HitGlowLeft = 0.f;
 	}
 	else if (NewHealth > HealthPercent)
 	{
-		ShowChange();
 		HitGlowLeft = 0.f;
 		RecoveryStartHealth = HealthPercent;
 		RecoveryTimeLeft = RecoveryDuration;
@@ -294,7 +283,6 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 		DamageStartHealth = DisplayedHealth;
 		DamageElapsed = 0.f;
 		RecoveryTimeLeft = 0.f;
-		ShowChange();
 		// 이어지는 지속 피해(화상·브레스·장판)는 처음 한 번만 빛낸다. 화면 테두리와 같은 규칙(UknightUISettings::ShouldFlashDamage).
 		const double Now = FPlatformTime::Seconds();
 		if (GetDefault<UknightUISettings>()->ShouldFlashDamage(HealthPercent - NewHealth, Now - LastDamageTime))
@@ -421,7 +409,7 @@ void UknightHUDPlayerStatus::Refresh(bool bSnapHealth)
 bool UknightHUDPlayerStatus::NeedsTick() const
 {
 	return DisplayedHealth > HealthPercent || GhostPercent > HealthPercent || RecoveryTimeLeft > 0.f
-		|| HitGlowLeft > 0.f || ChangeReadoutLeft > 0.f || bLowHealth || bOverheated || bLowBoost || bStaminaDebt
+		|| HitGlowLeft > 0.f || bLowHealth || bOverheated || bLowBoost || bStaminaDebt
 		|| (bDefenseDownBootFlicker && DefenseDownFlickerElapsed < DefenseDownBootFlickerTime)
 		|| DefenseDownStacks == 1;
 }
@@ -472,11 +460,10 @@ void UknightHUDPlayerStatus::ApplyAnimation(float DeltaTime)
 	PulseTime = (bLowHealth || bOverheated || bLowBoost) ? FMath::Fmod(PulseTime + DeltaTime, PulsePeriod) : 0.f;
 	// Cosine starts at full opacity so a pulse never begins with a sudden dip.
 	const float Pulse = FMath::Lerp(PulseMinOpacity, 1.f, 0.5f + 0.5f * FMath::Cos(PulseTime / PulsePeriod * UE_TWO_PI));
-	if (bLowHealth || RecoveryTimeLeft > 0.f || HitGlowLeft > 0.f || ChangeReadoutLeft > 0.f)
+	if (bLowHealth || RecoveryTimeLeft > 0.f || HitGlowLeft > 0.f)
 	{
 		RecoveryTimeLeft = FMath::Max(0.f, RecoveryTimeLeft - DeltaTime);
 		HitGlowLeft = FMath::Max(0.f, HitGlowLeft - DeltaTime);
-		ChangeReadoutLeft = FMath::Max(0.f, ChangeReadoutLeft - DeltaTime);
 		if (const TSharedPtr<SWidget> Widget = GetCachedWidget()) Widget->Invalidate(EInvalidateWidgetReason::Paint);
 	}
 	if (Txt_Health)
@@ -581,7 +568,7 @@ int32 UknightHUDPlayerStatus::NativePaint(const FPaintArgs& Args, const FGeometr
 			LayerId += 1;
 		}
 	}
-	if ((bLowHealth || RecoveryTimeLeft > 0.f || HitGlowLeft > 0.f || ChangeReadoutLeft > 0.f) && Bar_Health
+	if ((bLowHealth || RecoveryTimeLeft > 0.f || HitGlowLeft > 0.f) && Bar_Health
 		&& HealthPawn.IsValid() && HealthPawn.Get() == GetOwningPlayerPawn())
 	{
 		const FGeometry& Meter = Bar_Health->GetPaintSpaceGeometry();
@@ -625,20 +612,6 @@ int32 UknightHUDPlayerStatus::NativePaint(const FPaintArgs& Args, const FGeometr
 				}
 				if (HitFlashOpacity > 0.f)
 					knightHUDDraw::Box(Out, LayerId + 1, Geometry, Origin, Size, FLinearColor(1.f, 1.f, 1.f, HitFlashOpacity * Hit * Opacity));
-			}
-			if (ChangeReadoutLeft > 0.f && ChangeReadoutAmount != 0 && Txt_Health)
-			{
-				// 바 오른쪽 끝 바로 위에 오른쪽 맞춤으로 "-35" / "+40". 마지막 0.3초 동안 흐려진다.
-				FSlateFontInfo Font = Txt_Health->GetFont();
-				Font.Size = FMath::Max(8.f, Font.Size * ChangeReadoutFontScale);
-				const FText Label = ChangeReadoutAmount > 0
-					? FText::Format(NSLOCTEXT("knightHUD", "HealthGainReadout", "+{0}"), FText::AsNumber(ChangeReadoutAmount))
-					: FText::Format(NSLOCTEXT("knightHUD", "HealthLossReadout", "-{0}"), FText::AsNumber(-ChangeReadoutAmount));
-				const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Label, Font);
-				const float Fade = FMath::Min(1.f, ChangeReadoutLeft / .3f);
-				const FLinearColor Color = ChangeReadoutAmount > 0 ? HealReadoutColor : HitGlowColor;
-				knightHUDDraw::Text(Out, LayerId + 1, Geometry, FVector2D(Origin.X + Size.X - TextSize.X, Origin.Y - TextSize.Y - 2.f), Label, Font,
-					knightHUDDraw::WithOpacity(Color, Fade * Opacity));
 			}
 			++LayerId;
 		}

@@ -121,19 +121,6 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0, ClampMax=1))
 	float HitFlashOpacity = 0.35f;
 
-	/**
-	 * 바 오른쪽 끝 위에 바뀐 양("-35", "+40")을 ChangeReadoutTime(초) 동안 띄운다. 사라지기 전에 같은 쪽으로 또 바뀌면 더해서 보여 준다.
-	 * 피해는 HitGlowColor, 회복은 HealReadoutColor. 글자 크기는 Txt_Health 글꼴 × ChangeReadoutFontScale. 바뀔 수 있는 값.
-	 */
-	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0, Units="s"))
-	float ChangeReadoutTime = 1.2f;
-
-	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange")
-	FLinearColor HealReadoutColor = FLinearColor(.22f, .91f, .57f, 1.f);
-
-	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0.2, ClampMax=2))
-	float ChangeReadoutFontScale = 0.6f;
-
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Motion", meta=(ClampMin=0.1, Units="s"))
 	float PulsePeriod = 1.2f;
 
@@ -217,11 +204,9 @@ private:
 	float RecoveryStartHealth = 0.f;
 	float RecoveryTimeLeft = 0.f;
 	float PulseTime = 0.f;
-	// 맞은 순간 바 둘레 빛의 남은 시간, 바뀐 양 글자의 남은 시간과 그 양(체력 숫자와 같은 올림 기준, 피해는 음수).
+	// 맞은 순간 바 둘레 빛의 남은 시간, 마지막으로 맞은 시각(지속 피해 판단용).
 	float HitGlowLeft = 0.f;
 	double LastDamageTime = -1.0e9;
-	float ChangeReadoutLeft = 0.f;
-	int32 ChangeReadoutAmount = 0;
 	bool bLowHealth = false;
 	bool bOverheated = false;
 	bool bLowBoost = false;
