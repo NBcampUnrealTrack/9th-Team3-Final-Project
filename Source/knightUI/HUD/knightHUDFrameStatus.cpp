@@ -67,6 +67,10 @@ void UknightHUDFrameStatus::NativeDestruct()
 	HitHandle.Reset();
 	FTSTicker::RemoveTicker(HitTicker);
 	HitTicker.Reset();
+	FTSTicker::RemoveTicker(GroggyTicker);
+	GroggyTicker.Reset();
+	GroggyPawn.Reset();
+	GroggyShown = GroggyTarget = 0.f;
 	if (DefenseDownTicker.IsValid())
 	{
 		FTSTicker::RemoveTicker(DefenseDownTicker);
@@ -95,8 +99,21 @@ void UknightHUDFrameStatus::Refresh()
 	if (Bar_Groggy)
 	{
 		// Poise sits at 0 for the whole stun, so the silhouette stays full until the Knight recovers.
-		Bar_Groggy->SetPercent(VM->IsGroggy() ? 1.f : VM->GetStagger());
+		GroggyTarget = FMath::Clamp(VM->IsGroggy() ? 1.f : VM->GetStagger(), 0.f, 1.f);
+		// 기체가 바뀌면(처음 나타남·다시 태어남) 차오르는 연출 없이 바로 맞춘다.
+		APawn* const Pawn = GetOwningPlayerPawn();
+		if (GroggyPawn.Get() != Pawn || IsDesignTime())
+		{
+			GroggyPawn = Pawn;
+			GroggyShown = GroggyTarget;
+		}
+		Bar_Groggy->SetPercent(GroggyShown);
 		Bar_Groggy->SetFillColorAndOpacity(GroggyColor);
+		// 수치가 한 번에 바뀌어도 실루엣은 GroggyRiseSpeed·GroggyFallSpeed로 따라간다.
+		if (GroggyShown != GroggyTarget && !GroggyTicker.IsValid())
+		{
+			GroggyTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickGroggy));
+		}
 	}
 	UpdateDefenseDownState(VM->GetDefenseDownStacks());
 }
@@ -334,6 +351,22 @@ void UknightHUDFrameStatus::StartPartFlash(EknightBodyPart Part)
 	RefreshPartColors();
 	if (!HitTicker.IsValid())
 		HitTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::TickPartFlash));
+}
+
+bool UknightHUDFrameStatus::TickGroggy(float DeltaTime)
+{
+	const float Speed = GroggyTarget > GroggyShown ? GroggyRiseSpeed : GroggyFallSpeed;
+	GroggyShown = FMath::FInterpConstantTo(GroggyShown, GroggyTarget, DeltaTime, Speed);
+	if (Bar_Groggy)
+	{
+		Bar_Groggy->SetPercent(GroggyShown);
+	}
+	if (GroggyShown == GroggyTarget)
+	{
+		GroggyTicker.Reset();
+		return false;
+	}
+	return true;
 }
 
 bool UknightHUDFrameStatus::TickPartFlash(float DeltaTime)
