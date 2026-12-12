@@ -12,6 +12,13 @@ void UknightHUDLowHealth::NativeConstruct()
 {
 	Super::NativeConstruct();
 	SetVisibility(ESlateVisibility::Collapsed);
+	if (Img_Vignette)
+	{
+		VignetteTint = Img_Vignette->GetBrush().TintColor.GetSpecifiedColor();
+	}
+	bVignetteHealTint = false;
+	FlashPawn.Reset();
+	FlashPeak = 0.f;
 
 	const ULocalPlayer* const LocalPlayer = GetOwningLocalPlayer();
 	const UknightUISubsystem* const UI = LocalPlayer ? LocalPlayer->GetSubsystem<UknightUISubsystem>() : nullptr;
@@ -80,7 +87,43 @@ void UknightHUDLowHealth::Refresh()
 		Severity = FMath::Clamp(1.f - Percent / Threshold, 0.f, 1.f);
 	}
 
-	if ((bLow || Shown > 0.f) && !Ticker.IsValid() && !IsDesignTime())
+	// 맞거나 회복한 순간의 테두리 번쩍. 같은 기체·같은 최대 체력에서 살아 있는 동안 바뀐 것만 센다
+	// (기체가 처음 나타날 때 0 → 최대로 차는 것, 죽는 순간은 비추지 않는다).
+	APawn* const Pawn = GetOwningPlayerPawn();
+	const float Health = VM ? VM->GetHealth() : 0.f;
+	const float MaxHealth = VM ? VM->GetMaxHealth() : 0.f;
+	if (Pawn && FlashPawn.Get() == Pawn && MaxHealth > 0.f && MaxHealth == LastMaxHealth && LastHealth > 0.f && Health > 0.f)
+	{
+		const float Delta = Health - LastHealth;
+		// 이어지는 지속 피해(화상·브레스·장판)는 처음 한 번만 비춘다(UknightUISettings::ShouldFlashDamage).
+		const double Now = FPlatformTime::Seconds();
+		const double SinceLastDamage = Now - LastDamageTime;
+		if (Delta < 0.f)
+		{
+			LastDamageTime = Now;
+		}
+		if (-Delta >= MaxHealth * DamageFlashMinFraction && -Delta > 0.f
+			&& GetDefault<UknightUISettings>()->ShouldFlashDamage(-Delta / MaxHealth, SinceLastDamage))
+		{
+			const float Strength = FMath::Clamp(-Delta / (MaxHealth * FMath::Max(DamageFlashFullFraction, .01f)), 0.f, 1.f);
+			const float Peak = FMath::Lerp(DamageFlashOpacity.X, DamageFlashOpacity.Y, Strength);
+			// 이어서 맞으면 지금 남은 번쩍보다 약해지지 않게 한다.
+			FlashPeak = bHealFlash ? Peak : FMath::Max(Peak, GetFlashOpacity());
+			FlashAge = 0.f;
+			bHealFlash = false;
+		}
+		else if (Delta > 0.f && HealFlashOpacity > 0.f)
+		{
+			FlashPeak = HealFlashOpacity;
+			FlashAge = 0.f;
+			bHealFlash = true;
+		}
+	}
+	FlashPawn = Pawn;
+	LastHealth = Health;
+	LastMaxHealth = MaxHealth;
+
+	if ((bLow || Shown > 0.f || GetFlashOpacity() > 0.f) && !Ticker.IsValid() && !IsDesignTime())
 	{
 		if (Shown <= 0.f)
 		{
@@ -126,7 +169,13 @@ bool UknightHUDLowHealth::Tick(float DeltaTime)
 {
 	DeltaTime = FMath::Min(DeltaTime, 0.05f);
 	Shown = bLow ? 1.f : (FadeOutTime > 0.f ? FMath::Max(0.f, Shown - DeltaTime / FadeOutTime) : 0.f);
-	if (Shown <= 0.f)
+	FlashAge += DeltaTime;
+	const float Flash = GetFlashOpacity();
+	if (Flash <= 0.f)
+	{
+		FlashPeak = 0.f;
+	}
+	if (Shown <= 0.f && Flash <= 0.f)
 	{
 		SetVisibility(ESlateVisibility::Collapsed);
 		Ticker.Reset();
@@ -142,7 +191,14 @@ bool UknightHUDLowHealth::Tick(float DeltaTime)
 
 	if (Img_Vignette)
 	{
-		Img_Vignette->SetRenderOpacity(Opacity);
+		// 회복 번쩍이 박동 테두리보다 진한 동안만 초록으로 바꾼다.
+		const bool bHealTint = bHealFlash && Flash > Opacity;
+		if (bHealTint != bVignetteHealTint)
+		{
+			bVignetteHealTint = bHealTint;
+			Img_Vignette->SetBrushTintColor(FSlateColor(bHealTint ? HealFlashColor : VignetteTint));
+		}
+		Img_Vignette->SetRenderOpacity(FMath::Max(Opacity, Flash));
 	}
 	if (Img_Scanlines)
 	{
@@ -152,4 +208,18 @@ bool UknightHUDLowHealth::Tick(float DeltaTime)
 		Img_Scanlines->SetRenderTranslation(FVector2D(0.f, ScanOffset));
 	}
 	return true;
+}
+
+float UknightHUDLowHealth::GetFlashOpacity() const
+{
+	if (FlashPeak <= 0.f)
+	{
+		return 0.f;
+	}
+	if (FlashAge <= FlashHoldTime)
+	{
+		return FlashPeak;
+	}
+	const float Fade = FMath::Clamp((FlashAge - FlashHoldTime) / FMath::Max(FlashFadeTime, .05f), 0.f, 1.f);
+	return FlashPeak * FMath::Square(1.f - Fade);
 }

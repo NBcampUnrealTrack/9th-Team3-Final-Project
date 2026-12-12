@@ -121,4 +121,22 @@ public:
 
 	UPROPERTY(EditAnywhere, Config, Category="Pilot Voice", meta=(ClampMin=0, ClampMax=1))
 	float HealthWarningRatio = 0.3f;
+
+	/**
+	 * 맞는 순간 화면 테두리(WBP_HUDLowHealth)와 체력 바 둘레(WBP_HUDPlayerStatus)를 붉게 비추는 규칙 (#1206).
+	 * 화상·브레스·장판처럼 짧은 간격으로 계속 들어오는 피해에 매번 번쩍이지 않게, 피해가 DamageFlashQuietTime(초)보다 짧은 간격으로
+	 * 이어지는 동안은 처음 한 번만 비춘다. 다만 한 번에 최대 체력의 DamageFlashStrongFraction 이상 깎이는 큰 타격은 그 사이에도 비춘다.
+	 * 바 위의 바뀐 양 글자("-35")는 이와 상관없이 이어지는 피해를 더해서 보여 준다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category="HUD|Health Change", meta=(ClampMin=0, Units="s"))
+	float DamageFlashQuietTime = 0.6f;
+
+	UPROPERTY(EditAnywhere, Config, Category="HUD|Health Change", meta=(ClampMin=0, ClampMax=1))
+	float DamageFlashStrongFraction = 0.08f;
+
+	/** 지금 피해(최대 체력 대비 비율)가 비출 피해인지. 지난 피해로부터 지난 시간(초)을 함께 준다. */
+	bool ShouldFlashDamage(float DamageFraction, double SinceLastDamage) const
+	{
+		return SinceLastDamage >= DamageFlashQuietTime || DamageFraction >= DamageFlashStrongFraction;
+	}
 };
