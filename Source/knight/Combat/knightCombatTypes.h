@@ -47,6 +47,13 @@ struct KNIGHT_API FknightMeleeTraceParams
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Trace", meta=(ClampMin=0, Units="s"))
 	float SwingTrailLife = 0.f;
+
+	/**
+	 * 몬스터 공격용. 끄면 이 구간의 끝 소켓은 패링 예고(공격 부위가 달아오름)에 쓰지 않는다.
+	 * 팔을 위팔·아래팔·발로 나눠 굵기를 다르게 줄 때, 발끝 구간만 켜 두어 팔꿈치·손목이 같이 달아오르지 않게 한다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Trace")
+	bool bParryTell = true;
 };
 
 /** How one resolved melee hit turned out. */

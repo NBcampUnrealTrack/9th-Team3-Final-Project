@@ -43,7 +43,10 @@ public:
 	 * One overlap of a sphere (UknightAnimNotify_MeleeArea), sent through the same Event.Melee.Hit path as the sweeps.
 	 * If a trace window is open at the same time, its hit list is shared so an actor is still hit only once.
 	 */
-	void HitArea(const FVector& Center, float Radius, float KnockbackScale = 0.f);
+	void HitArea(const FVector& Center, float Radius, float KnockbackScale = 0.f, bool bUnparryable = false);
+
+	/** 지금 보내고 있는 Event.Melee.Hit이 패링할 수 없는 범위 판정(착지 충격파)에서 나왔으면 true. 이벤트를 받는 동안에만 뜻이 있다. */
+	bool IsDispatchingUnparryableArea() const { return bDispatchingUnparryableArea; }
 
 	/**
 	 * 방금 범위 판정(HitArea)이 KnockbackScale > 0으로 맞힌 대상이면 그 구의 중심과 넉백 배율을 돌려준다.
@@ -192,6 +195,7 @@ private:
 	};
 	TMap<TWeakObjectPtr<AActor>, FPendingPartDamage> PendingPartDamage;
 	const FHitResult* DispatchingBladeHit = nullptr;
+	bool bDispatchingUnparryableArea = false;
 	struct FAreaKnockback
 	{
 		FVector Center;

@@ -156,6 +156,14 @@ protected:
 	TArray<FknightMonsterAreaImpact> Impacts;
 
 	/**
+	 * 켜면 내려찍기를 두 단계로 판정한다. 몽타주의 Knight Melee Trace 구간(내려오는 팔)이 먼저 닿으면 그 자리에서 판정하고
+	 * 패링할 수 있다. 여기서 맞거나 막은 대상은 Impacts에 다시 맞지 않는다. Impacts는 패링할 수 없는 착지 충격파가 된다(가드는 된다).
+	 * 패링 예고도 Impacts 대신 몽타주의 판정 구간을 따른다. 패링당하면 공격이 끊겨 충격파는 나가지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Area")
+	bool bTraceBeforeImpacts = false;
+
+	/**
 	 * 0보다 크면 구체 안이라도 ConeOrigin에서 정면 기준 좌우 이 각도 안에 있는 대상만 맞는다(브레스처럼 입에서 뻗는 공격).
 	 * 0이면 구체 전체를 판정한다.
 	 */
@@ -436,7 +444,11 @@ private:
 	void HandleKnockbackTick(int32 ActionNumber);
 
 	void ApplyImpact(const FknightMonsterAreaImpact& Impact);
-	void HitArea(const FVector& Center, float Radius);
+	void HitArea(const FVector& Center, float Radius, bool bUnparryable = false);
+
+	/** bTraceBeforeImpacts: 몽타주의 판정 구간(내려오는 팔)이 보낸 타격을 처리한다. */
+	UFUNCTION()
+	void HandleTraceHit(FGameplayEventData Payload);
 	void PlayHitAreaEffects(const FVector& Center) const;
 	void StartWindupEffect();
 	void StopWindupEffect();

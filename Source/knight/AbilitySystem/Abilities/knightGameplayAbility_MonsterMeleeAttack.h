@@ -29,6 +29,8 @@ public:
 	bool PredictGuardSwing(const ACharacter& Defender, float& SecondsToImpact) const;
 	/** 지금 재생 중인 몽타주에서 다음 판정 구간(Knight Melee Trace) 시작까지 남은 시간과, 그 구간들의 끝 소켓(주먹, 앞발 끝 등). */
 	virtual bool GetParryTell(FknightParryTellTarget& Out) const override;
+	/** GetParryTell의 본체. InMontage가 지금 재생 중일 때만 채운다. 몽타주에 판정 구간을 둔 범위 공격도 같이 쓴다. */
+	static bool GetTraceParryTell(const ACharacter& Character, const UAnimMontage& InMontage, float InPlayRate, FknightParryTellTarget& Out);
 	virtual void ActivateAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 		const FGameplayAbilityActivationInfo ActivationInfo, const FGameplayEventData* TriggerEventData) override;
 	virtual void EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
