@@ -177,6 +177,10 @@ bool UknightHUDLowHealth::Tick(float DeltaTime)
 	}
 	if (Shown <= 0.f && Flash <= 0.f)
 	{
+		if (Img_Vignette)
+		{
+			Img_Vignette->SetRenderScale(FVector2D(1.f));
+		}
 		SetVisibility(ESlateVisibility::Collapsed);
 		Ticker.Reset();
 		return false;
@@ -199,6 +203,8 @@ bool UknightHUDLowHealth::Tick(float DeltaTime)
 			Img_Vignette->SetBrushTintColor(FSlateColor(bHealTint ? HealFlashColor : VignetteTint));
 		}
 		Img_Vignette->SetRenderOpacity(FMath::Max(Opacity, Flash));
+		// 번쩍이 박동보다 진한 동안만 이미지를 키워 테두리 띠를 얇게 한다(박동 테두리는 원래 크기).
+		Img_Vignette->SetRenderScale(FVector2D(Flash > Opacity ? FlashEdgeScale : 1.f));
 	}
 	if (Img_Scanlines)
 	{

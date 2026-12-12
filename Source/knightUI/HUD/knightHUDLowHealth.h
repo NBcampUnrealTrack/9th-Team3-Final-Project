@@ -75,7 +75,7 @@ protected:
 	 * 둘 다 FlashHoldTime 동안 그대로 있다가 FlashFadeTime 동안 사라진다. 체력이 낮을 때의 박동 테두리와 겹치면 더 진한 쪽이 보인다. 바뀔 수 있는 값.
 	 */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0, ClampMax=1))
-	FVector2D DamageFlashOpacity = FVector2D(0.3f, 0.75f);
+	FVector2D DamageFlashOpacity = FVector2D(0.2f, 0.5f);
 
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0.01, ClampMax=1))
 	float DamageFlashFullFraction = 0.2f;
@@ -87,13 +87,20 @@ protected:
 	FLinearColor HealFlashColor = FLinearColor(0.02f, 0.55f, 0.12f, 1.f);
 
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0, ClampMax=1))
-	float HealFlashOpacity = 0.5f;
+	float HealFlashOpacity = 0.35f;
 
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0, Units="s"))
 	float FlashHoldTime = 0.08f;
 
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=0.05, Units="s"))
 	float FlashFadeTime = 0.45f;
+
+	/**
+	 * 번쩍이는 동안 테두리 이미지를 이만큼 키워 가장자리를 화면 밖으로 밀어낸다. 1보다 클수록 테두리 띠가 얇아진다.
+	 * 체력 낮음 박동 테두리는 원래 크기(1) 그대로다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditAnywhere, Category="Knight|HUD|HealthChange", meta=(ClampMin=1, ClampMax=2))
+	float FlashEdgeScale = 1.15f;
 
 	/** Alarm played once when health drops below the threshold. Empty = silent. */
 	UPROPERTY(EditAnywhere, Category="Knight|HUD|Sound")
