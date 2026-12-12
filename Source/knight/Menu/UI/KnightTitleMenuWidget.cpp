@@ -12,6 +12,7 @@
 #include "Blueprint/WidgetTree.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformProperties.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "KnightSaveSlotCard.h"
@@ -440,7 +441,10 @@ void UKnightTitleMenuWidget::EnsureBuildVersionLabel()
 	}
 	FString Label = TEXT("v") + Version;
 #if !UE_BUILD_SHIPPING
-	Label += FString::Printf(TEXT(" (%s)"), LexToString(FApp::GetBuildConfiguration()));
+	// 같은 Development라도 묶음 빌드인지 에디터(PIE·-game처럼 쿠킹 안 된 실행)인지 캡처에서 구분되게 붙인다.
+	// 예: "v1.0.0 (Development Packaged)", "v1.0.0 (Development Editor)". Shipping은 버전만.
+	Label += FString::Printf(TEXT(" (%s %s)"), LexToString(FApp::GetBuildConfiguration()),
+		FPlatformProperties::RequiresCookedData() ? TEXT("Packaged") : TEXT("Editor"));
 #endif
 	BuildVersionText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Txt_BuildVersion"));
 	BuildVersionText->SetText(FText::AsCultureInvariant(Label));
