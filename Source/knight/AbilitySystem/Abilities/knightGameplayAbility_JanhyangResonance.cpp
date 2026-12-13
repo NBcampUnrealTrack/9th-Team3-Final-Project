@@ -43,7 +43,8 @@ namespace
 	constexpr float WingImpact = .53f; // Low point of wing_ray1_04_L in the 1.25s combat idle.
 	constexpr float MaxWingSyncDelay = .10f;
 	constexpr float OutwardSpeed = 4000.f;
-	constexpr float EchoSpeed = 2800.f;
+	// The bounce travels as fast as the ring that made it, so both read as the same wave.
+	constexpr float EchoSpeed = OutwardSpeed;
 	// The ring stops on the wall this long, then bounces back toward where it came from.
 	constexpr float EchoHoldTime = .3f;
 	// The bounce reaches the player at least this long after the outgoing ring: two parries in a row, not one blur.
@@ -132,6 +133,9 @@ namespace
 	constexpr int32 SingleBars = 8;
 	constexpr int32 DoubleBars = 5;
 	constexpr float ScreamWaveSpeed = 5000.f;
+	// A volley wave that hits cuts the flinch this short, so one missed parry does not drag the player through the rest:
+	// at the peak the next wave comes half a bar (0.76 s) later, which leaves about 0.45 s to guard again.
+	constexpr float VolleyMaxFlinch = .3f;
 	// Each wave is cried out on a beat and reaches the player exactly two beats later (four if they are far away).
 	constexpr float NearArrivalBeats = 2.f;
 	constexpr float FarArrivalBeats = 4.f;
@@ -328,6 +332,8 @@ void UknightGameplayAbility_JanhyangResonance::ActivateAbility(FGameplayAbilityS
 	bVolleyMotion = bFinalGathering = bFinalWarned = bFinalScreamed = false;
 	FinaleAge = -1.f;
 	StartFinaleMusic();
+	bMusicPaused = false;
+	PauseWatch = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::WatchPause));
 	WaveOrigin = Center;
 	WaveRadius = 0.f;
 	SetDarkness(true);
@@ -619,7 +625,7 @@ void UknightGameplayAbility_JanhyangResonance::LaunchRing(const FVector& Origin,
 	WaveRadius = 0.f;
 }
 
-EknightHitOutcome UknightGameplayAbility_JanhyangResonance::HitPlayer(APawn& Player, bool bScream, const FVector& From)
+EknightHitOutcome UknightGameplayAbility_JanhyangResonance::HitPlayer(APawn& Player, bool bScream, const FVector& From, bool bVolley)
 {
 	FknightMeleeHitParams Params;
 	Params.DamageEffect = UknightGameplayEffect_Damage::StaticClass();
@@ -630,6 +636,7 @@ EknightHitOutcome UknightGameplayAbility_JanhyangResonance::HitPlayer(APawn& Pla
 	Params.bParryBuildsPoise = false;
 	Params.HitStopDuration = 0.f;
 	Params.ParryHitStopDuration = 0.f;
+	Params.MaxFlinchDuration = bVolley ? VolleyMaxFlinch : 0.f;
 	const FVector At = Player.GetActorLocation();
 	FHitResult Hit(&Player, Cast<UPrimitiveComponent>(Player.GetRootComponent()), At, (From - At).GetSafeNormal2D());
 	Hit.TraceStart = From;
@@ -702,7 +709,7 @@ bool UknightGameplayAbility_JanhyangResonance::UpdateRing(FRing& Ring, float Del
 			// A short jolt and a rush of air as the wall passes through, hit or not.
 			ShakeAll(.3f);
 			PlaySound(PassSound.Get(), Player->GetActorLocation(), 1.3f, .7f);
-			const EknightHitOutcome Outcome = HitPlayer(*Player, Ring.bFinal, Ring.Origin);
+			const EknightHitOutcome Outcome = HitPlayer(*Player, Ring.bFinal, Ring.Origin, Ring.bScream && !Ring.bFinal);
 			if (Outcome == EknightHitOutcome::Hit || Outcome == EknightHitOutcome::Guarded)
 			{
 				SpawnEffect(WaveHitEffect, Player->GetActorLocation(), (Ring.Origin - Player->GetActorLocation()).GetSafeNormal2D().Rotation());
@@ -1148,6 +1155,23 @@ void UknightGameplayAbility_JanhyangResonance::StopFollowingMusic()
 	FinaleAudio.Reset();
 }
 
+bool UknightGameplayAbility_JanhyangResonance::WatchPause(float DeltaTime)
+{
+	const UWorld* const World = GetWorld();
+	SetMusicPaused(World && World->IsPaused());
+	return true;
+}
+
+void UknightGameplayAbility_JanhyangResonance::SetMusicPaused(bool bPause)
+{
+	if (bMusicPaused == bPause) return;
+	bMusicPaused = bPause;
+	// Both are 2D sounds, which the engine treats as UI sounds and keeps playing through a pause. The rings follow the
+	// game clock, so the track must stop with it or every wave after the pause misses its beat.
+	if (UAudioComponent* const Music = FinaleAudio.Get()) Music->SetPaused(bPause);
+	if (UAudioComponent* const Gust = StormAudio.Get()) Gust->SetPaused(bPause);
+}
+
 void UknightGameplayAbility_JanhyangResonance::StartFinaleMusic()
 {
 	UWorld* const World = GetWorld();
@@ -1511,6 +1535,8 @@ void UknightGameplayAbility_JanhyangResonance::EndAbility(FGameplayAbilitySpecHa
 {
 	if (!IsEndAbilityValid(Handle, ActorInfo)) return;
 	if (UWorld* World = GetWorld()) World->GetTimerManager().ClearTimer(Clock);
+	FTSTicker::GetCoreTicker().RemoveTicker(PauseWatch);
+	PauseWatch.Reset();
 	StopPresentation();
 	if (Boss.IsValid() && PlayingMontage) Boss->StopAnimMontage(PlayingMontage);
 	if (Hover.IsValid() && Boss.IsValid() && Stage != EknightResonanceStage::Inactive)
@@ -1666,6 +1692,7 @@ void UknightGameplayAbility_JanhyangResonance::StopPresentation()
 	EndSilence();
 	RestoreBodyGlow();
 	ScreamFxLeft = 0.f;
+	SetMusicPaused(false);
 	EndStorm();
 	StopFollowingMusic();
 	FinaleAge = -1.f;
