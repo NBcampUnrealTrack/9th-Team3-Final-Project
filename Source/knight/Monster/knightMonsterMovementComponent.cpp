@@ -205,6 +205,13 @@ void UknightMonsterMovementComponent::ApplyVelocityBraking(float DeltaTime, floa
 	Super::ApplyVelocityBraking(DeltaTime, Friction, BrakingDeceleration);
 }
 
+FVector UknightMonsterMovementComponent::CalcAnimRootMotionVelocity(const FVector& RootMotionDeltaMove, float DeltaSeconds, const FVector& CurrentVelocity) const
+{
+	FVector Delta = RootMotionDeltaMove;
+	Delta.Z *= RootMotionHeightScale;
+	return Super::CalcAnimRootMotionVelocity(Delta, DeltaSeconds, CurrentVelocity);
+}
+
 void UknightMonsterMovementComponent::StopMovementImmediately()
 {
 	// AI 이동이 끝나거나 끊길 때(StopMovementKeepPathing) 엔진은 속도를 바로 0으로 만든다. 달리던 중이면 요청 이동만 지우고

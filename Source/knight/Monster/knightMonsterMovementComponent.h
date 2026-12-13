@@ -96,7 +96,15 @@ public:
 	 */
 	FVector PredictStraightRootMotion(const FVector& Delta, float MinBodyReach = 0.f) const { return LimitMoveByBody(Delta, true, MinBodyReach); }
 
+	/**
+	 * 애니메이션 루트 모션의 높이(Z) 이동에만 곱하는 배율. 이동 배율(AnimRootMotionTranslationScale)은 높이까지 같이 줄이므로,
+	 * 도약 거리를 줄이면서 높이는 지키고 싶을 때 쓴다(점프 돌진). 비행 모드처럼 루트 모션의 Z를 따르는 동안만 의미가 있다. 쓴 쪽이 1로 되돌린다.
+	 */
+	void SetRootMotionHeightScale(float Scale) { RootMotionHeightScale = Scale; }
+
 protected:
+	virtual FVector CalcAnimRootMotionVelocity(const FVector& RootMotionDeltaMove, float DeltaSeconds, const FVector& CurrentVelocity) const override;
+
 	/**
 	 * 루트 모션(공격 몽타주, 돌진·덮치기·도약의 루트 모션 소스)으로 움직이는 이동을 몸 앞 끝 기준으로 줄인다.
 	 * 캐릭터 이동은 캡슐 하나만 막히므로 캡슐 앞으로 나온 머리·몸통이 맵 외곽 벽이나 기믹 바위 속으로 파고들었다.
@@ -183,6 +191,7 @@ protected:
 	float BodyStopMargin = 100.f;
 
 private:
+	float RootMotionHeightScale = 1.f;
 	UAbilitySystemComponent* GetOwnerASC() const;
 
 	/** TurnTowards와 PredictTurnTowardsYawDelta가 공유하는 한 스텝 회전량 계산. */
