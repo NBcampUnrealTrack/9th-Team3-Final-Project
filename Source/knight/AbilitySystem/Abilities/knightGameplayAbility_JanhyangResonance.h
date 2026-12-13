@@ -2,6 +2,7 @@
 
 #include "AbilitySystem/Abilities/knightGameplayAbility.h"
 #include "Combat/knightCombatTypes.h"
+#include "Containers/Ticker.h"
 #include "Engine/StreamableManager.h"
 #include "knightGameplayAbility_JanhyangResonance.generated.h"
 
@@ -206,7 +207,8 @@ private:
 	void UpdateFinale(float Delta);
 	void EndStorm();
 	void PlayMotion(UAnimSequence* Sequence, float Rate = 1.f);
-	EknightHitOutcome HitPlayer(APawn& Player, bool bScream, const FVector& From);
+	/** bVolley: 피날레 연타의 음파. 맞아도 경직을 짧게 끊어 다음 음파를 다시 패링할 수 있게 한다. */
+	EknightHitOutcome HitPlayer(APawn& Player, bool bScream, const FVector& From, bool bVolley = false);
 
 	void SetDarkness(bool bOn);
 	/** 지금 음파를 어둠에 그린다. 음파가 없는 단계에서는 세기 0으로 꺼 나간다. */
@@ -420,6 +422,13 @@ private:
 	bool bMusicDriftKnown = false;
 	TWeakObjectPtr<UAudioComponent> FinaleAudio;
 	void HandleMusicPlayback(const UAudioComponent* Component, const USoundWave* Wave, float Percent);
+	/** 일시정지를 지켜보는 틱. 게임 틱이 멈춘 동안에도 돈다. */
+	FTSTicker::FDelegateHandle PauseWatch;
+	/** 일시정지 동안 피날레 곡과 바람 소리를 멈춰 두었는가. */
+	bool bMusicPaused = false;
+	bool WatchPause(float DeltaTime);
+	/** 궁극기 중 일시정지에만 곡을 멈춘다. 다른 때는 일시정지 메뉴에서도 음악이 계속 흐른다. */
+	void SetMusicPaused(bool bPause);
 	/** 다음에 쏠 비명 파동(곡 박자 목록의 번호). */
 	int32 VolleyIndex = 0;
 	bool bVolleyMotion = false;
