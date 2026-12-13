@@ -634,6 +634,8 @@ void UknightGameplayAbility_MonsterAttack::StartAttackWarning(float TimeToHit)
 		// 분노 중 패링 불가로만 켜진 예고는 가드로 받을 수 있으므로 구르기 경고음을 내지 않는다.
 		Settings.bRollOnly = Warning.bEnabled && Warning.bRollOnly;
 		Settings.bEnabled = true;
+		// 평소에는 패링되는 공격도 분노 중에는 패링 불가로 알린다.
+		Settings.bParryable = Warning.bParryable && !bEnragedUnparryableActive;
 		ActiveWarningId = Warnings->Start(Character->GetMesh(), Settings, TimeToHit);
 	}
 	// 패링할 수 있는 타격 직전에 공격 부위를 달아오르게 한다. 다음 타격과 부위는 공격이 끝날 때까지 매 프레임 GetParryTell로 다시 읽는다.

@@ -46,6 +46,8 @@ TRACES = {
 ABILITIES = {
     'Bite': {'bTraceBeforeImpacts': 'True', 'AreaRadius': '0.0', 'Selection': '(MaxRange=700.0)'},
     'ShoulderSlam': {'WindupTime': '1.2', 'AreaRadius': '300.0'},
+    # 급강하는 구르기나 가드로만 받는다. 경고가 이미 패링 불가로 뜨고 있었다. 가드하면 깨지지 않고 크게 밀린다.
+    'Dive': {'HitParams': '(bCanBeParried=False)', 'GuardReaction': 'Heavy'},
 }
 
 
