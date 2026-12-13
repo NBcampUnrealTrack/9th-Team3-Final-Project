@@ -390,8 +390,9 @@ void UknightMeleeTraceComponent::SweepFrame()
 	}
 }
 
-void UknightMeleeTraceComponent::HitArea(const FVector& Center, float Radius, float KnockbackScale)
+void UknightMeleeTraceComponent::HitArea(const FVector& Center, float Radius, float KnockbackScale, bool bUnparryable)
 {
+	TGuardValue<bool> UnparryableScope(bDispatchingUnparryableArea, bUnparryable);
 	UWorld* const World = GetWorld();
 	if (!World || Radius <= 0.f)
 	{

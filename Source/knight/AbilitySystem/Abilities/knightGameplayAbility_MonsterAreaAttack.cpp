@@ -8,6 +8,8 @@
 #include "Abilities/Tasks/AbilityTask_ApplyRootMotionConstantForce.h"
 #include "Abilities/Tasks/AbilityTask_PlayMontageAndWait.h"
 #include "Abilities/Tasks/AbilityTask_Repeat.h"
+#include "Abilities/Tasks/AbilityTask_WaitGameplayEvent.h"
+#include "AbilitySystem/Abilities/knightGameplayAbility_MonsterMeleeAttack.h"
 #include "Camera/knightPlayerCameraManager.h"
 #include "Components/AudioComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -154,6 +156,13 @@ void UknightGameplayAbility_MonsterAreaAttack::ActivateAbility(const FGameplayAb
 #endif
 
 	ImpactMontageInstanceId = INDEX_NONE;
+	if (bTraceBeforeImpacts && Montage)
+	{
+		// 몽타주보다 먼저 듣기 시작해야 첫 프레임부터 열린 판정 구간의 타격도 받는다.
+		UAbilityTask_WaitGameplayEvent* const HitTask = UAbilityTask_WaitGameplayEvent::WaitGameplayEvent(this, knightGameplayTags::Event_Melee_Hit, nullptr, false, true);
+		HitTask->EventReceived.AddDynamic(this, &ThisClass::HandleTraceHit);
+		HitTask->ReadyForActivation();
+	}
 	if (Montage)
 	{
 		UAbilityTask_PlayMontageAndWait* const MontageTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, NAME_None, Montage);
@@ -337,7 +346,28 @@ void UknightGameplayAbility_MonsterAreaAttack::ApplyImpact(const FknightMonsterA
 		UE_LOG(LogknightAI, Verbose, TEXT("%s: %s impact at %s skipped, %.0f cm above ground."), *GetNameSafe(Character), *GetName(), *Impact.Socket.ToString(), Height);
 		return;
 	}
-	HitArea(Center, Impact.Radius);
+	HitArea(Center, Impact.Radius, bTraceBeforeImpacts);
+}
+
+void UknightGameplayAbility_MonsterAreaAttack::HandleTraceHit(FGameplayEventData Payload)
+{
+	AActor* const Avatar = GetAvatarActorFromActorInfo();
+	const FHitResult* const Hit = Payload.TargetData.Num() > 0 && Payload.TargetData.Get(0) ? Payload.TargetData.Get(0)->GetHitResult() : nullptr;
+	AActor* const Target = Hit ? Hit->GetActor() : nullptr;
+	// 충격파가 이미 지나갔거나(후딜) 이번 발동에서 이미 맞은 대상은 넘긴다. 엄폐는 범위 판정과 같은 규칙으로 막는다.
+	if (!Avatar || !Target || RecoveryStart >= 0.f || HitActors.Contains(Target) || IsBlockedByRock(*Target)
+		|| IsCoveredByCrystal(Avatar->GetActorLocation(), *Target))
+	{
+		return;
+	}
+	const EknightHitOutcome Outcome = UknightCombatLibrary::ApplyMeleeHit(Avatar, *Hit, HitParams);
+	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s trace hit %s (outcome %d)."), *GetNameSafe(Avatar), *GetName(), *GetNameSafe(Target), static_cast<int32>(Outcome));
+	// 회피 무적으로 흘린 대상은 남겨 둔다. 무적이 끝난 뒤 충격파 안에 있으면 충격파에 맞는다.
+	if (Outcome == EknightHitOutcome::Parried || Outcome == EknightHitOutcome::Guarded || Outcome == EknightHitOutcome::Hit)
+	{
+		HitActors.Add(Target);
+	}
+	HandleGuardPush(*Target, Outcome);
 }
 
 void UknightGameplayAbility_MonsterAreaAttack::HandleKnockbackTick(int32 ActionNumber)
@@ -512,7 +542,11 @@ void UknightGameplayAbility_MonsterAreaAttack::OnImpact()
 {
 	KNIGHT_PERF_SCOPE("Monster.AreaAttackImpact");
 	const FVector Center = GetImpactCenter();
-	HitArea(Center, AreaRadius);
+	// 반경이 0이면 범위 판정 없이 몽타주의 판정 구간만 쓰는 공격이다(발톱 차기). 연출은 그대로 낸다.
+	if (AreaRadius > 0.f)
+	{
+		HitArea(Center, AreaRadius, bTraceBeforeImpacts);
+	}
 	if (!bHitAreaEffectsPlayed)
 	{
 		bHitAreaEffectsPlayed = true;
@@ -642,7 +676,7 @@ void UknightGameplayAbility_MonsterAreaAttack::PlayHitAreaEffects(const FVector&
 	AknightMonsterRingWave::Spawn(*World, Ground, HitRingWave, HitRingWave.Radius > 0.f ? HitRingWave.Radius : AreaRadius);
 }
 
-void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, float Radius)
+void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, float Radius, bool bUnparryable)
 {
 	AActor* const Avatar = GetAvatarActorFromActorInfo();
 	UWorld* const World = GetWorld();
@@ -684,6 +718,10 @@ void UknightGameplayAbility_MonsterAreaAttack::HitArea(const FVector& Center, fl
 	if (ConeHalfAngle > 0.f)
 	{
 		Params.bParryBuildsPoise = false;
+	}
+	if (bUnparryable)
+	{
+		Params.bCanBeParried = false;
 	}
 	const FVector CoverOrigin = ConeHalfAngle > 0.f ? GetAimTransform(*Avatar).TransformPosition(ConeOrigin) : Center;
 	const int32 NewHits = UknightCombatLibrary::ApplyAreaMeleeHits(Avatar, Center, FCollisionShape::MakeSphere(Radius), Params, HitActors,
@@ -1319,6 +1357,11 @@ bool UknightGameplayAbility_MonsterAreaAttack::GetParryTell(FknightParryTellTarg
 	if (!Mesh || RecoveryStart >= 0.f)
 	{
 		return false;
+	}
+	if (bTraceBeforeImpacts)
+	{
+		// 패링할 수 있는 건 내려오는 팔뿐이다. 판정 구간이 지나면(충격파만 남으면) 예고를 끈다.
+		return Montage && UknightGameplayAbility_MonsterMeleeAttack::GetTraceParryTell(*Character, *Montage, 1.f, Out);
 	}
 	if (Impacts.IsEmpty())
 	{

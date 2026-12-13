@@ -13,6 +13,7 @@
 #include "Animation/knightAnimNotifyState_MeleeTrace.h"
 #include "Animation/knightAnimNotifyState_PlayRate.h"
 #include "Combat/knightCombatLibrary.h"
+#include "Combat/knightMeleeTraceComponent.h"
 #include "Combat/knightParryTellSubsystem.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/RootMotionSource.h"
@@ -209,7 +210,15 @@ void UknightGameplayAbility_MonsterMeleeAttack::HandleMeleeHit(FGameplayEventDat
 	}
 	if (Hit)
 	{
-		const EknightHitOutcome Outcome = UknightCombatLibrary::ApplyMeleeHit(GetAvatarActorFromActorInfo(), *Hit, HitParams);
+		// 착지 충격파(Knight Melee Area의 bUnparryable)는 같은 피해 설정에서 패링만 막는다.
+		FknightMeleeHitParams Params = HitParams;
+		const AActor* const Avatar = GetAvatarActorFromActorInfo();
+		const UknightMeleeTraceComponent* const Trace = Avatar ? Avatar->FindComponentByClass<UknightMeleeTraceComponent>() : nullptr;
+		if (Trace && Trace->IsDispatchingUnparryableArea())
+		{
+			Params.bCanBeParried = false;
+		}
+		const EknightHitOutcome Outcome = UknightCombatLibrary::ApplyMeleeHit(GetAvatarActorFromActorInfo(), *Hit, Params);
 		UE_LOG(LogknightAI, Verbose, TEXT("%s: %s melee hit %s (outcome %d)."), *GetNameSafe(GetAvatarActorFromActorInfo()), *GetName(),
 			*GetNameSafe(Hit->GetActor()), static_cast<int32>(Outcome));
 		if (AActor* const Target = Hit->GetActor())
@@ -282,10 +291,18 @@ void UknightGameplayAbility_MonsterMeleeAttack::StartRecoil()
 bool UknightGameplayAbility_MonsterMeleeAttack::GetParryTell(FknightParryTellTarget& Out) const
 {
 	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
-	USkeletalMeshComponent* const Mesh = Character ? Character->GetMesh() : nullptr;
+	return Character && Montage && GetTraceParryTell(*Character, *Montage, PlayRate, Out);
+}
+
+bool UknightGameplayAbility_MonsterMeleeAttack::GetTraceParryTell(const ACharacter& InCharacter, const UAnimMontage& InMontage, float InPlayRate,
+	FknightParryTellTarget& Out)
+{
+	const ACharacter* const Character = &InCharacter;
+	const float PlayRate = InPlayRate;
+	USkeletalMeshComponent* const Mesh = Character->GetMesh();
 	UAnimInstance* const Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
 	const UAnimMontage* const Active = Anim ? Anim->GetCurrentActiveMontage() : nullptr;
-	if (!Active || Active != Montage)
+	if (!Active || Active != &InMontage)
 	{
 		return false;
 	}
@@ -312,6 +329,10 @@ bool UknightGameplayAbility_MonsterMeleeAttack::GetParryTell(FknightParryTellTar
 			continue;
 		}
 		const FknightMeleeTraceParams& Params = Trace->GetTraceParams();
+		if (!Params.bParryTell)
+		{
+			continue;
+		}
 		USceneComponent* TraceMesh = Mesh;
 		if (!Params.MeshComponentTag.IsNone())
 		{

@@ -13,7 +13,7 @@ void UknightAnimNotify_MeleeArea::Notify(USkeletalMeshComponent* MeshComp, UAnim
 	const AActor* const Owner = MeshComp ? MeshComp->GetOwner() : nullptr;
 	if (UknightMeleeTraceComponent* const Trace = Owner ? Owner->FindComponentByClass<UknightMeleeTraceComponent>() : nullptr)
 	{
-		Trace->HitArea(Owner->GetActorTransform().TransformPosition(Offset), Radius, bKnockbackFromCenter ? FMath::Max(KnockbackScale, KINDA_SMALL_NUMBER) : 0.f);
+		Trace->HitArea(Owner->GetActorTransform().TransformPosition(Offset), Radius, bKnockbackFromCenter ? FMath::Max(KnockbackScale, KINDA_SMALL_NUMBER) : 0.f, bUnparryable);
 	}
 	UWorld* const World = MeshComp ? MeshComp->GetWorld() : nullptr;
 	if (ImpactRingEffect && World && World->GetNetMode() != NM_DedicatedServer)
