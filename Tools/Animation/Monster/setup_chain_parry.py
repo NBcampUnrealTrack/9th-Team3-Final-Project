@@ -8,6 +8,10 @@
 - 앞 타를 모두 패링하고 마지막 타까지 패링하면 패링 경직을 늘린다(딜 타임 보상). 경직 모션도 느리게 틀어
   모션이 끝난 뒤 그냥 서 있는 시간이 평소와 비슷하게 남게 한다.
   평소 유지 시간(모션 길이): 잔열 1.33초(0.83), 흑관 1.83초(1.83), 잔향 1.70초(0.83).
+- 앞 타가 패링당하면 플레이어가 밀려난 만큼 보스가 다시 밀고 들어온다(ChainParryAdvance*). 패링 순간보다 가까이 붙지 않는다.
+  전진 시작은 패링 히트스톱과 플레이어가 밀려나는 시간이 끝난 뒤(그 전에 재면 벌어진 거리가 없다).
+  잔열은 다음 타(타 간격 1.25·1.68초) 전에, 흑관은 Bite(패링 0.54초 뒤 시작, 판정은 그 0.70초 뒤) 초반에,
+  잔향은 WingStrike(패링 1.47초 뒤 시작) 직전에 들어온다.
 
 다시 실행해도 같은 결과다.
 실행: UnrealEditor-Cmd.exe knight.uproject -run=pythonscript -script=<이 파일> -EnablePlugins=PythonScriptPlugin -unattended -nullrhi
@@ -30,6 +34,13 @@ CHAIN_TRACES = {
 PARRIED_FOLLOW_UPS = {
     '/Game/Knight/Creatures/Heukgwan/Abilities/GA_Heukgwan_ClawCombo': ['/Game/Knight/Creatures/Heukgwan/Abilities/GA_Heukgwan_Bite.GA_Heukgwan_Bite_C'],
     '/Game/Knight/Creatures/Janhyang/Abilities/GA_Janhyang_Bite': ['/Game/Knight/Creatures/Janhyang/Abilities/GA_Janhyang_WingStrike.GA_Janhyang_WingStrike_C'],
+}
+
+# 앞 타 공격 → (최대 전진 거리 cm, 패링부터 전진 시작까지 초, 전진 시간 초)
+CHAIN_ADVANCE = {
+    '/Game/Knight/Creatures/Janyeol/Abilities/GA_Janyeol_ComboLRSlam': (150.0, 0.6, 0.3),
+    '/Game/Knight/Creatures/Heukgwan/Abilities/GA_Heukgwan_ClawCombo': (200.0, 0.5, 0.3),
+    '/Game/Knight/Creatures/Janhyang/Abilities/GA_Janhyang_Bite': (250.0, 0.9, 0.35),
 }
 
 # 패링 반응 → (마무리 때 더하는 유지 시간, 마무리 때 유지 몽타주 속도)
@@ -78,5 +89,17 @@ for path, (extra, rate) in CHAIN_FINISH.items():
     ok_all = ok_all and ok
     log('%s chain finish +%.2fs rate %.2f (hold %.2f) %s' % (path.split('/')[-1], cdo.get_editor_property('chain_finish_extra_hold_time'),
         cdo.get_editor_property('chain_finish_hold_play_rate'), cdo.get_editor_property('hold_time'), ok))
+
+for path, (distance, delay, duration) in CHAIN_ADVANCE.items():
+    asset = unreal.load_asset(path)
+    cdo = unreal.get_default_object(asset.generated_class())
+    cdo.set_editor_property('chain_parry_advance_max_distance', distance)
+    cdo.set_editor_property('chain_parry_advance_delay', delay)
+    cdo.set_editor_property('chain_parry_advance_duration', duration)
+    cdo.modify()
+    ok = EAL.save_loaded_asset(asset, only_if_is_dirty=False)
+    ok_all = ok_all and ok
+    log('%s chain advance %.0fcm after %.2fs over %.2fs %s' % (path.split('/')[-1], cdo.get_editor_property('chain_parry_advance_max_distance'),
+        cdo.get_editor_property('chain_parry_advance_delay'), cdo.get_editor_property('chain_parry_advance_duration'), ok))
 
 log('END ok=%s' % ok_all)

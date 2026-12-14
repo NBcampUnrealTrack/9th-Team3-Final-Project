@@ -150,6 +150,12 @@ void UknightGameplayAbility_MonsterAttack::NoteChainParryOutcome(EknightHitOutco
 		{
 			bChainParried = true;
 		}
+		const UknightMonsterTargetingComponent* const Targeting = Monster->GetTargetingComponent();
+		const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+		if (Outcome == EknightHitOutcome::Parried && Target && ChainParryAdvanceMaxDistance > 0.f)
+		{
+			Monster->BeginChainParryAdvance(*Target, ChainParryAdvanceMaxDistance, ChainParryAdvanceDelay, ChainParryAdvanceDuration);
+		}
 		return;
 	}
 	// 앞 타가 아닌 판정이 나오면 연속은 여기서 끝난다(마지막 타를 패링했든 아니든).
