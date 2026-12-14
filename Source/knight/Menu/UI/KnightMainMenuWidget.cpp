@@ -831,17 +831,43 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 	UCanvasPanel* const Home = Cast<UCanvasPanel>(Panel_Home);
 	if (!Home) return;
 	MaintenanceSubmenu = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Panel_MaintenanceSubmenu"));
-	MaintenanceSubmenu->SetBrush(FSlateRoundedBoxBrush(KnightHolo::Col(KnightHolo::Glass, .9f), 0.f, KnightHolo::Col(KnightHolo::Line, .7f), 1.f));
-	MaintenanceSubmenu->SetPadding(FMargin(10.f));
+	// With the hologram home the choices stand on a small glass panel of their own beside it; otherwise a flat card.
+	const bool bHolo = HoloPanel != nullptr;
+	const FVector2f HoloSize(340.f, 324.f);
+	if (bHolo)
+	{
+		MaintenanceSubmenu->SetBrush(FSlateNoResource());
+		MaintenanceSubmenu->SetPadding(FMargin(0.f));
+	}
+	else
+	{
+		MaintenanceSubmenu->SetBrush(FSlateRoundedBoxBrush(KnightHolo::Col(KnightHolo::Glass, .9f), 0.f, KnightHolo::Col(KnightHolo::Line, .7f), 1.f));
+		MaintenanceSubmenu->SetPadding(FMargin(10.f));
+	}
 	UCanvasPanelSlot* const CardSlot = Home->AddChildToCanvas(MaintenanceSubmenu);
-	CardSlot->SetSize(FVector2D(260.f, 212.f));
+	CardSlot->SetSize(bHolo ? FVector2D(HoloSize) : FVector2D(260.f, 212.f));
 	CardSlot->SetZOrder(10);
 	MaintenanceSubmenu->SetVisibility(ESlateVisibility::Collapsed);
 	UVerticalBox* const Options = WidgetTree->ConstructWidget<UVerticalBox>();
-	MaintenanceSubmenu->SetContent(Options);
+	if (bHolo)
+	{
+		UOverlay* const Layers = WidgetTree->ConstructWidget<UOverlay>();
+		MaintenanceSubmenu->SetContent(Layers);
+		MaintenanceHolo = WidgetTree->ConstructWidget<UKnightHoloPanel>(UKnightHoloPanel::StaticClass(), TEXT("Panel_MaintenanceHolo"));
+		MaintenanceHolo->ConfigureSubPanel(HoloSize, 2);
+		MaintenanceHolo->SetCaption(INVTEXT("MAINTENANCE"));
+		MaintenanceHolo->SetLockedLabel(LOCTEXT("SocketLocked", "잠김"));
+		UOverlaySlot* const GlassSlot = Layers->AddChildToOverlay(MaintenanceHolo);
+		GlassSlot->SetHorizontalAlignment(HAlign_Fill); GlassSlot->SetVerticalAlignment(VAlign_Fill);
+		UOverlaySlot* const OptionsSlot = Layers->AddChildToOverlay(Options);
+		OptionsSlot->SetHorizontalAlignment(HAlign_Left); OptionsSlot->SetVerticalAlignment(VAlign_Top);
+		const FVector2f Origin = MaintenanceHolo->GetContentOrigin();
+		OptionsSlot->SetPadding(FMargin(Origin.X, Origin.Y, 0.f, 0.f));
+	}
+	else MaintenanceSubmenu->SetContent(Options);
 	const TSubclassOf<UCommonButtonBase> ButtonClass = LoadClass<UCommonButtonBase>(nullptr,
 		TEXT("/Game/Knight/UI/Common/WBP_KnightButton.WBP_KnightButton_C"));
-	auto AddChoice = [this, Options, ButtonClass](FName Name, const FText& Label, EKnightMaintenanceDestination Destination) -> UCommonButtonBase*
+	auto AddChoice = [this, Options, ButtonClass, bHolo](FName Name, const FText& Label, EKnightMaintenanceDestination Destination) -> UCommonButtonBase*
 	{
 		if (!ButtonClass) return nullptr;
 		UCommonButtonBase* const Button = CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass, Name);
@@ -849,6 +875,21 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 		SetMaintenanceButtonLabel(Button, Label);
 		// Navigation actions are not a persistent selection group.
 		Button->SetIsSelectable(false);
+		if (bHolo)
+		{
+			// Same plain text entry as the home menu; the sub panel paints the selection, fill and lock box.
+			if (const UCommonButtonStyle* const HomeStyle = Button_Stage ? Button_Stage->GetStyle() : nullptr) Button->SetStyle(HomeStyle->GetClass());
+			if (UFunction* const Configure = Button->FindFunction(TEXT("ConfigureHoloMenuItem"))) Button->ProcessEvent(Configure, nullptr);
+			const float Gap = Options->GetChildrenCount() == 0 ? 0.f : 22.f; // the home column's 11 + 11
+			// Left-aligned at its own width like the home column. Stretched to the widest label, a shorter label would sit
+			// centred and every row would re-centre when the selected one turns bold and widens (worst in English).
+			UVerticalBoxSlot* const ChoiceSlot = Options->AddChildToVerticalBox(Button);
+			ChoiceSlot->SetPadding(FMargin(0.f, Gap, 0.f, 0.f));
+			ChoiceSlot->SetHorizontalAlignment(HAlign_Left);
+			Button->SetNavigationRuleExplicit(EUINavigation::Left, Button_Maintenance);
+			Button->OnClicked().AddWeakLambda(this, [this, Destination]() { OpenMaintenanceDestination(Destination); });
+			return Button;
+		}
 		KnightMaintenancePresentation::ConfigureButton(Button, false);
 		UKnightHoloButtonStyle::Apply(Button); // Lobby hologram frame instead of the maintenance screen's plates.
 		USizeBox* const Height = WidgetTree->ConstructWidget<USizeBox>();
@@ -880,6 +921,7 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 	MaintenanceCraftingButton = AddChoice(TEXT("MaintenanceChoiceCrafting"), LOCTEXT("MaintenanceChoiceCrafting", "제작"), EKnightMaintenanceDestination::Crafting);
 	MaintenanceEnhancementButton = AddChoice(TEXT("MaintenanceChoiceEnhancement"), LOCTEXT("MaintenanceChoiceEnhancement", "강화"), EKnightMaintenanceDestination::Enhancement);
 	MaintenanceSocketsButton = AddChoice(TEXT("MaintenanceChoiceSockets"), LOCTEXT("MaintenanceChoiceSockets", "소켓"), EKnightMaintenanceDestination::Sockets);
+	if (MaintenanceHolo) MaintenanceHolo->SetItems({ MaintenanceCraftingButton.Get(), MaintenanceEnhancementButton.Get(), MaintenanceSocketsButton.Get() }, nullptr);
 	RefreshSocketAccess();
 	MaintenanceWidget = CreateWidget<UKnightMaintenanceWidget>(GetOwningPlayer(), UKnightMaintenanceWidget::GetSharedWidgetClass());
 	if (!MaintenanceWidget) return;
@@ -1015,6 +1057,7 @@ void UKnightMainMenuWidget::RefreshSocketAccess()
 	{
 		MaintenanceSocketsButton->SetIsEnabled(bMaintenanceTravelControlsEnabled && GetFlow() && GetFlow()->CanOpenSockets());
 		MaintenanceSocketsButton->SetToolTipText(bUnlocked ? FText::GetEmpty() : LOCTEXT("SocketUnlockHint", "잔열 토벌 후 해금"));
+		if (MaintenanceHolo) MaintenanceHolo->SetLockReason(MaintenanceSocketsButton, bUnlocked ? FText::GetEmpty() : LOCTEXT("SocketUnlockHint", "잔열 토벌 후 해금"));
 	}
 }
 
@@ -1038,6 +1081,8 @@ void UKnightMainMenuWidget::SetMaintenanceSubmenuOpen(bool bOpen)
 		if (bOpen) Button_Maintenance->SetNavigationRuleExplicit(EUINavigation::Right, MaintenanceCraftingButton);
 		else Button_Maintenance->SetNavigationRuleBase(EUINavigation::Right, EUINavigationRule::Escape);
 	}
+	// The home entry stays selected (and its panel upright) while its choices are showing.
+	if (HoloPanel) HoloPanel->SetPinnedItem(bOpen ? Button_Maintenance.Get() : nullptr);
 	if (bOpen) { ForceLayoutPrepass(); PlaceMaintenanceSubmenu(); }
 }
 
@@ -1061,6 +1106,20 @@ void UKnightMainMenuWidget::PlaceMaintenanceSubmenu()
 	const FGeometry& Home = Panel_Home->GetCachedGeometry();
 	const FGeometry& Item = Button_Maintenance->GetCachedGeometry();
 	if (Home.GetLocalSize().IsNearlyZero() || Item.GetLocalSize().IsNearlyZero()) return;
+	if (HoloPanel && MaintenanceHolo)
+	{
+		// The choices are the part of the home panel's glass just past its right edge, first choice level with 정비, so
+		// they share its camera (smaller with depth, leaning with it). Every value here is layout, never a position
+		// measured on screen: those trail by a frame and would feed this placement back into itself.
+		const float HostMid = HoloPanel->GetItemMidY(Button_Maintenance);
+		if (HostMid < 0.f) return;
+		const float FirstRowHeight = MaintenanceCraftingButton ? MaintenanceCraftingButton->GetDesiredSize().Y : 59.f;
+		const FVector2f Offset(HoloPanel->GetPanelSize().X + 40.f, HostMid - (MaintenanceHolo->GetContentOrigin().Y + FirstRowHeight * 0.5f));
+		MaintenanceHolo->SetPlaneHost(HoloPanel, Offset);
+		const FVector2D HostTopLeft = Home.AbsoluteToLocal(HoloPanel->GetCachedGeometry().LocalToAbsolute(FVector2D::ZeroVector));
+		SubmenuSlot->SetPosition(HostTopLeft + FVector2D(Offset));
+		return;
+	}
 	const FVector2D Right = Home.AbsoluteToLocal(Item.LocalToAbsolute(FVector2D(Item.GetLocalSize().X, 0.f)));
 	const FVector2D Size = SubmenuSlot->GetSize();
 	SubmenuSlot->SetPosition(FVector2D(

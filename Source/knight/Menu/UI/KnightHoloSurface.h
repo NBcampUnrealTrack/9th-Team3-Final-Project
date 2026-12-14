@@ -38,6 +38,8 @@ struct KNIGHT_API FKnightHoloCamera
 	float VanishX = 0.f;
 	float EyeY = -1.f;
 	bool bHingeRight = false;
+	/** Where this surface sits on a larger plane (flat units): it is projected as that part of the plane. */
+	FVector2f PlaneOffset = FVector2f::ZeroVector;
 
 	FVector2f Project(const FVector2f& Flat) const;
 };
@@ -57,13 +59,15 @@ public:
 	bool bHingeRight = false;
 	/** Soft emitter line on the floor just under the panel. */
 	bool bFloorLine = true;
+	/** Non-zero: this surface is a piece of a larger plane, offset from that plane's origin (whose camera it uses). */
+	FVector2f PlaneOffset = FVector2f::ZeroVector;
 
 	/** Builds the glass and grain textures for the current Size. */
 	void Initialize(int32 Seed);
 	/** Grain shimmer and the occasional edge glitch. */
 	void Tick(float DeltaTime);
 
-	FKnightHoloCamera Camera() const { return { Size, Angle, Focal, VanishX, EyeY, bHingeRight }; }
+	FKnightHoloCamera Camera() const { return { Size, Angle, Focal, VanishX, EyeY, bHingeRight, PlaneOffset }; }
 	FVector2f Project(const FVector2f& Flat) const { return Camera().Project(Flat); }
 	/** Projection derivative at a flat point, as a Slate render matrix (row vectors: du row, dv row). */
 	FMatrix2x2f Jacobian(const FVector2f& Flat) const;
@@ -90,6 +94,9 @@ public:
 		const FLinearColor& Color, float Thickness = 1.f) const;
 	void DrawRect(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FVector2f& Min, const FVector2f& Max,
 		const FLinearColor& Color) const;
+	/** Exact projected quad with a left-to-right colour ramp (columns keep the ramp close to perspective-correct). */
+	void DrawGradientRect(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FVector2f& Min, const FVector2f& Max,
+		const FLinearColor& Left, const FLinearColor& Right) const;
 	/** Text with its top-left at a flat point; Tracking adds flat units between glyphs. Returns the width in flat units. */
 	float DrawText(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FVector2f& FlatPos, const FText& Text,
 		const FSlateFontInfo& Font, const FLinearColor& Color, float Tracking = 0.f) const;

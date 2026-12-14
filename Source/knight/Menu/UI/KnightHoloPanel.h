@@ -39,6 +39,24 @@ public:
 	/** Flat panel point (local units) to where it is drawn. */
 	FVector2f Project(const FVector2f& Flat) const;
 
+	/**
+	 * Small panel standing beside the home panel (the maintenance choices): no floor line or footer, tighter margins,
+	 * entries numbered "<Group>-1", "<Group>-2". Call right after construction; the size replaces PanelWidth/Height.
+	 */
+	void ConfigureSubPanel(const FVector2f& InSize, int32 InGroupNumber);
+	FVector2f GetPanelSize() const { return Size; }
+	/** Flat y where the first entry should start and the x where labels start, for laying the buttons out. */
+	FVector2f GetContentOrigin() const { return FVector2f(Layout.NameX, Layout.ContentY); }
+	/** Keeps this entry selected while nothing else is hovered or focused (the panel it opened is showing). */
+	void SetPinnedItem(const UUserWidget* Item) { PinnedItem = Item; }
+	/**
+	 * Makes this panel the part of Host's glass at Offset (Host flat units): it is drawn with Host's live camera, so it
+	 * shrinks with depth and leans with Host. A lead runs from Host's pinned entry to this panel's first entry.
+	 */
+	void SetPlaneHost(UKnightHoloPanel* InHost, const FVector2f& Offset);
+	/** Flat y of an entry's middle once laid out; negative before that. */
+	float GetItemMidY(const UUserWidget* Item) const;
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
@@ -73,13 +91,36 @@ private:
 		FVector2f FlatPos = FVector2f::ZeroVector;
 		FVector2f FlatSize = FVector2f::ZeroVector;
 		bool bHot = false;
+		/** Eased hover fill, 0..1, timed by the button's fill extension. */
+		float Fill = 0.f;
 		int32 AppliedStyle = INDEX_NONE;
 	};
 
 	void UpdateItems(const FGeometry& MyGeometry);
 	void ApplyLabelStyle(FItem& Item, int32 Style) const;
 
+	/** Flat layout, home values by default. */
+	struct FLayout
+	{
+		float Margin = 41.f;      // frame to caption, numbers, ruler, footer
+		float NameX = 89.f;       // where the entry labels start
+		float BracketX = 74.f;    // selection box left edge
+		float CaptionY = 34.f;
+		float RulerY = 70.f;
+		float ContentY = 104.f;   // first entry's top
+		int32 LabelSize = 24;
+		int32 CaptionSize = 13;
+		float CaptionTracking = 8.f;
+		int32 GroupNumber = 0;    // 0: "01", "02"; otherwise "<Group>-1"
+	};
+
 	TArray<FItem> Items;
+	FVector2f Size = FVector2f(PanelWidth, PanelHeight);
+	FLayout Layout;
+	TWeakObjectPtr<const UUserWidget> PinnedItem;
+	TWeakObjectPtr<UKnightHoloPanel> PlaneHost;
+	/** The selected entry is the pinned one: its panel's lead starts where the small square would be. */
+	bool bHotIsPinned = false;
 	FText Caption;
 	FText Footer;
 	FText LockedLabel;

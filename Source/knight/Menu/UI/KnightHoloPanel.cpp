@@ -1,5 +1,6 @@
 #include "Menu/UI/KnightHoloPanel.h"
 
+#include "CommonButtonBase.h"
 #include "CommonTextBlock.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
@@ -8,6 +9,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateRenderer.h"
+#include "Menu/UI/KnightButtonFillExtension.h"
 
 namespace KnightHoloHome
 {
@@ -16,23 +18,50 @@ namespace KnightHoloHome
 	constexpr float VanishX = 537.f;
 	constexpr float Focal = 1314.f;
 
-	// Layout, flat units.
-	constexpr float Margin = 41.f;      // frame to caption, numbers, ruler, footer
-	constexpr float NameX = 89.f;       // where the entry labels start; the menu box is placed here
-	constexpr float BracketX = 74.f;
 }
 
 void UKnightHoloPanel::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	SetVisibility(ESlateVisibility::HitTestInvisible);
-	Surface.Size = FVector2f(PanelWidth, PanelHeight);
+	Surface.Size = Size;
 	Surface.Angle = TiltAngle;
 	Surface.Focal = KnightHoloHome::Focal;
 	Surface.VanishX = KnightHoloHome::VanishX;
 	Surface.bHingeRight = false;
 	Surface.bFloorLine = true;
 	Surface.Initialize(7);
+}
+
+void UKnightHoloPanel::ConfigureSubPanel(const FVector2f& InSize, int32 InGroupNumber)
+{
+	Size = InSize;
+	// Same entry size and rhythm as the home panel; equal top and bottom air; a quieter caption for the narrow width.
+	Layout.Margin = 24.f;
+	Layout.NameX = 70.f;
+	Layout.BracketX = 56.f;
+	Layout.CaptionY = 24.f;
+	Layout.RulerY = 50.f;
+	Layout.ContentY = 72.f;
+	Layout.CaptionSize = 10;
+	Layout.CaptionTracking = 5.f;
+	Layout.GroupNumber = InGroupNumber;
+	Surface.Size = Size;
+	Surface.bFloorLine = false;
+	Surface.Initialize(11);
+}
+
+void UKnightHoloPanel::SetPlaneHost(UKnightHoloPanel* InHost, const FVector2f& Offset)
+{
+	PlaneHost = InHost;
+	Surface.PlaneOffset = Offset;
+}
+
+float UKnightHoloPanel::GetItemMidY(const UUserWidget* Item) const
+{
+	for (const FItem& Entry : Items)
+		if (Entry.Button.Get() == Item && Entry.FlatSize.Y > 0.f) return Entry.FlatPos.Y + Entry.FlatSize.Y * 0.5f;
+	return -1.f;
 }
 
 void UKnightHoloPanel::SetItems(const TArray<UUserWidget*>& Numbered, UUserWidget* Secondary)
@@ -47,6 +76,8 @@ void UKnightHoloPanel::SetItems(const TArray<UUserWidget*>& Numbered, UUserWidge
 		Item.Number = Number;
 		Item.bSecondary = bSecondary;
 		if (UCommonTextBlock* const Common = Cast<UCommonTextBlock>(Item.Label.Get())) Common->SetStyle(nullptr);
+		// The button keeps the shared fill timing (and what the menu checks read); the scan fill is painted here.
+		UKnightButtonFillExtension::SetOwnerDrawn(Cast<UCommonButtonBase>(Button));
 	};
 	for (int32 Index = 0; Index < Numbered.Num(); ++Index) Add(Numbered[Index], Index + 1, false);
 	Add(Secondary, 0, true);
@@ -71,8 +102,8 @@ void UKnightHoloPanel::ApplyLabelStyle(FItem& Item, int32 Style) const
 	if (!Label || Item.AppliedStyle == Style) return;
 	Item.AppliedStyle = Style;
 	// 0 idle, 1 selected, 2 unavailable. The selected entry turns bold and opens its letter spacing.
-	const int32 Size = Item.bSecondary ? 16 : 24;
-	Label->SetFont(Style == 1 ? FKnightHoloSurface::MakeFont(TEXT("Bold"), Size, Item.bSecondary ? 120 : 250) : FKnightHoloSurface::MakeFont(TEXT("Regular"), Size, Item.bSecondary ? 20 : 40));
+	const int32 FontSize = Item.bSecondary ? 16 : Layout.LabelSize;
+	Label->SetFont(Style == 1 ? FKnightHoloSurface::MakeFont(TEXT("Bold"), FontSize, Item.bSecondary ? 120 : 250) : FKnightHoloSurface::MakeFont(TEXT("Regular"), FontSize, Item.bSecondary ? 20 : 40));
 	Label->SetColorAndOpacity(FSlateColor(Col(Ink, Style == 1 ? 1.f : Style == 2 ? 0.55f : 0.69f)));
 }
 
@@ -108,7 +139,9 @@ void UKnightHoloPanel::UpdateItems(const FGeometry& MyGeometry)
 		if (bUsable && Button->IsHovered() && Hovered == INDEX_NONE) Hovered = Index;
 		if (bUsable && (Button->HasAnyUserFocus() || Button->HasFocusedDescendants()) && Focused == INDEX_NONE) Focused = Index;
 	}
-	const int32 Hot = Hovered != INDEX_NONE ? Hovered : Focused;
+	int32 Hot = Hovered != INDEX_NONE ? Hovered : Focused;
+	if (Hot == INDEX_NONE && PinnedItem.IsValid())
+		Hot = Items.IndexOfByPredicate([this](const FItem& Item) { return Item.Button.Get() == PinnedItem.Get() && Item.LockReason.IsEmpty(); });
 	if (Hot != INDEX_NONE) Items[Hot].bHot = true;
 
 	// Moving through the entries without the cursor on the panel means keys or a pad: stand up for a while.
@@ -120,6 +153,9 @@ void UKnightHoloPanel::UpdateItems(const FGeometry& MyGeometry)
 		UUserWidget* const Button = Item.Button.Get();
 		if (!Button) continue;
 		ApplyLabelStyle(Item, Item.bHot ? 1 : (!Button->GetIsEnabled() || !Item.LockReason.IsEmpty()) ? 2 : 0);
+		UKnightButtonFillExtension* const FillTiming = Button->GetExtension<UKnightButtonFillExtension>();
+		if (FillTiming) FillTiming->SetOwnerHot(Item.bHot);
+		Item.Fill = FillTiming && Item.LockReason.IsEmpty() ? FillTiming->GetProgress() : 0.f;
 		const TSharedPtr<SWidget> Slate = Button->GetCachedWidget();
 		if (Slate && Item.FlatSize.X > 0.f && Item.FlatSize.Y > 0.f)
 		{
@@ -138,12 +174,24 @@ void UKnightHoloPanel::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 	if (FSlateApplication::IsInitialized())
 	{
 		const FVector2D Local = MyGeometry.AbsoluteToLocal(FSlateApplication::Get().GetCursorPos());
-		bCursorOver = Local.X > -24.f && Local.Y > -24.f && Local.X < PanelWidth + 24.f && Local.Y < PanelHeight + 24.f;
+		bCursorOver = Local.X > -24.f && Local.Y > -24.f && Local.X < Size.X + 24.f && Local.Y < Size.Y + 24.f;
 	}
 	HoverExitLeft = bCursorOver ? HoverExitDelay : FMath::Max(0.f, HoverExitLeft - Delta);
 	NavigationLeft = bCursorOver ? 0.f : FMath::Max(0.f, NavigationLeft - Delta);
-	const float Target = HoverExitLeft > 0.f || NavigationLeft > 0.f ? FocusAngle : TiltAngle;
-	Surface.Angle = FMath::Lerp(Surface.Angle, Target, 1.f - FMath::Exp(-TiltSpeed * Delta));
+	if (const UKnightHoloPanel* const Host = PlaneHost.Get())
+	{
+		// A piece of the host's glass: its live camera, in the host's units (PlaneOffset shifts into ours).
+		Surface.Angle = Host->Surface.Angle;
+		Surface.Focal = Host->Surface.Focal;
+		Surface.VanishX = Host->Surface.VanishX;
+		Surface.EyeY = Host->Surface.EyeY >= 0.f ? Host->Surface.EyeY : Host->Size.Y * 0.5f;
+		Surface.bHingeRight = Host->Surface.bHingeRight;
+	}
+	else
+	{
+		const float Target = HoverExitLeft > 0.f || NavigationLeft > 0.f || PinnedItem.IsValid() ? FocusAngle : TiltAngle;
+		Surface.Angle = FMath::Lerp(Surface.Angle, Target, 1.f - FMath::Exp(-TiltSpeed * Delta));
+	}
 
 	UpdateItems(MyGeometry);
 
@@ -151,13 +199,14 @@ void UKnightHoloPanel::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 	const FItem* const Hot = Items.FindByPredicate([](const FItem& Item) { return Item.bHot; });
 	if (Hot)
 	{
-		const FVector2f Min(KnightHoloHome::BracketX, Hot->FlatPos.Y - 6.f), Max(PanelWidth - KnightHoloHome::Margin, Hot->FlatPos.Y + Hot->FlatSize.Y + 6.f);
+		const FVector2f Min(Layout.BracketX, Hot->FlatPos.Y - 6.f), Max(Size.X - Layout.Margin, Hot->FlatPos.Y + Hot->FlatSize.Y + 6.f);
 		const float Blend = BracketAlpha <= 0.01f ? 1.f : 1.f - FMath::Exp(-24.f * Delta);
 		BracketMin = FMath::Lerp(BracketMin, Min, Blend);
 		BracketMax = FMath::Lerp(BracketMax, Max, Blend);
 	}
 	BracketAlpha = FMath::FInterpConstantTo(BracketAlpha, Hot ? 1.f : 0.f, Delta, 8.f);
 
+	bHotIsPinned = Hot && PinnedItem.IsValid() && Hot->Button.Get() == PinnedItem.Get();
 	Surface.Tick(Delta);
 	bHasLayout = true;
 }
@@ -166,23 +215,47 @@ int32 UKnightHoloPanel::NativePaint(const FPaintArgs& Args, const FGeometry& All
 	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	using namespace KnightHolo;
-	using namespace KnightHoloHome;
+	const float Margin = Layout.Margin, NameX = Layout.NameX, BracketX = Layout.BracketX;
 	LayerId = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 	if (!bHasLayout) return LayerId;
 	const float Fade = InWidgetStyle.GetColorAndOpacityTint().A;
 	auto C = [Fade](const FColor& Color, float Alpha) { return Col(Color, Alpha * Fade); };
-	const float W = PanelWidth, H = PanelHeight;
+	const float W = Size.X, H = Size.Y;
 	FSlateWindowElementList& Out = OutDrawElements;
 	const FGeometry& Geo = AllottedGeometry;
 
 	// Glass and its live grain, then the frame and the floor emitter.
 	Surface.PaintGlass(Out, LayerId + 1, Geo, Fade);
 	LayerId += 2;
+	const int32 FillLayer = ++LayerId;
 	const int32 LineLayer = ++LayerId;
 	Surface.PaintFrame(Out, LineLayer, Geo, Fade);
 
+	// Hover scan fill behind the selected entry: a faint field that thins out to the right, 3-unit scanlines and a
+	// bright scan head with a short glow trailing it while it travels. Spans the selection corners' box.
+	for (const FItem& Item : Items)
+	{
+		if (Item.Fill <= 0.001f || Item.FlatSize.Y <= 0.f) continue;
+		const float P = FMath::Min(Item.Fill, 1.f);
+		const FVector2f Min(BracketX, Item.FlatPos.Y - 6.f), Max(W - Margin, Item.FlatPos.Y + Item.FlatSize.Y + 6.f);
+		const float Edge = FMath::Lerp(Min.X, Max.X, P);
+		Surface.DrawGradientRect(Out, FillLayer, Geo, Min, FVector2f(Edge, Max.Y), C(Accent, 0.133f), C(Accent, 0.133f * (1.f - 0.55f * P)));
+		for (float Y = Min.Y + 1.f; Y < Max.Y; Y += 3.f)
+		{
+			const FVector2f Scan[] = { {Min.X, Y}, {Edge, Y} };
+			Surface.DrawPolyline(Out, FillLayer, Geo, Scan, C(Accent, 0.118f));
+		}
+		if (P < 0.995f)
+		{
+			Surface.DrawGradientRect(Out, FillLayer, Geo, FVector2f(FMath::Max(Min.X, Edge - 26.f), Min.Y), FVector2f(Edge, Max.Y), C(Accent, 0.f), C(Accent, 0.275f));
+			const FVector2f Head[] = { {Edge, Min.Y}, {Edge, Max.Y} };
+			Surface.DrawPolyline(Out, FillLayer, Geo, Head, C(FColor(220, 245, 255), 0.92f), 2.f);
+		}
+		Surface.DrawRect(Out, FillLayer, Geo, Min, FVector2f(Min.X + 3.f, Max.Y), C(Accent, 0.86f * FMath::Min(1.f, P * 4.f)));
+	}
+
 	// Ruler under the caption.
-	const float RulerY = 70.f;
+	const float RulerY = Layout.RulerY;
 	const FVector2f Ruler[] = { {Margin, RulerY}, {W - Margin, RulerY} };
 	Surface.DrawPolyline(Out, LineLayer, Geo, Ruler, C(Line, 0.31f));
 	for (int32 Index = 0; Margin + Index * 12.f <= W - Margin; ++Index)
@@ -211,12 +284,12 @@ int32 UKnightHoloPanel::NativePaint(const FPaintArgs& Args, const FGeometry& All
 			{ {A.X, B.Y - L}, {A.X, B.Y}, {A.X + L, B.Y} }, { {B.X - L, B.Y}, {B.X, B.Y}, {B.X, B.Y - L} } };
 		for (const auto& Corner : Corners) Surface.DrawPolyline(Out, LineLayer, Geo, Corner, Sel);
 		const float MidY = (A.Y + B.Y) * 0.5f;
-		Surface.DrawRect(Out, LineLayer, Geo, FVector2f(B.X - 21.f, MidY - 3.5f), FVector2f(B.X - 14.f, MidY + 3.5f), Sel);
+		if (!bHotIsPinned) Surface.DrawRect(Out, LineLayer, Geo, FVector2f(B.X - 21.f, MidY - 3.5f), FVector2f(B.X - 14.f, MidY + 3.5f), Sel);
 	}
 
 	// Labels: caption, entry numbers, lock boxes with their unlock condition, footer readout.
 	const int32 TextLayer = ++LayerId;
-	Surface.DrawText(Out, TextLayer, Geo, FVector2f(Margin, 34.f), Caption, FKnightHoloSurface::MakeFont(TEXT("Bold"), 13), C(Line, 0.92f), 8.f);
+	Surface.DrawText(Out, TextLayer, Geo, FVector2f(Margin, Layout.CaptionY), Caption, FKnightHoloSurface::MakeFont(TEXT("Bold"), Layout.CaptionSize), C(Line, 0.92f), Layout.CaptionTracking);
 	const FSlateFontInfo NumberFont = FKnightHoloSurface::MakeFont(TEXT("SemiBold"), 10);
 	const FSlateFontInfo BadgeFont = FKnightHoloSurface::MakeFont(TEXT("Bold"), 12);
 	const FSlateFontInfo ReasonFont = FKnightHoloSurface::MakeFont(TEXT("Regular"), 14);
@@ -225,7 +298,8 @@ int32 UKnightHoloPanel::NativePaint(const FPaintArgs& Args, const FGeometry& All
 		if (Item.FlatSize.Y <= 0.f) continue;
 		const float MidY = Item.FlatPos.Y + Item.FlatSize.Y * 0.5f;
 		if (Item.Number > 0)
-			Surface.DrawText(Out, TextLayer, Geo, FVector2f(Margin, MidY - 8.f), FText::AsCultureInvariant(FString::Printf(TEXT("%02d"), Item.Number)),
+			Surface.DrawText(Out, TextLayer, Geo, FVector2f(Margin, MidY - 8.f), FText::AsCultureInvariant(Layout.GroupNumber > 0
+				? FString::Printf(TEXT("%d-%d"), Layout.GroupNumber, Item.Number) : FString::Printf(TEXT("%02d"), Item.Number)),
 				NumberFont, Item.bHot ? C(Accent, 0.9f) : C(Line, 0.43f), 1.f);
 		if (!Item.LockReason.IsEmpty())
 		{
@@ -247,6 +321,18 @@ int32 UKnightHoloPanel::NativePaint(const FPaintArgs& Args, const FGeometry& All
 			const float X = W - Margin - (12 - Index) * 8.4f;
 			Surface.DrawRect(Out, LineLayer, Geo, FVector2f(X, H - 43.f), FVector2f(X + 3.6f, H - 36.f), C(Line, Index < 9 ? 0.59f : 0.2f));
 		}
+	}
+
+	// Lead on the shared glass, from the host's pinned entry (its square becomes the lead's start) to our first entry.
+	const UKnightHoloPanel* const Host = PlaneHost.Get();
+	const float HostMid = Host && Host->bHotIsPinned ? Host->GetItemMidY(Host->PinnedItem.Get()) : -1.f;
+	if (HostMid >= 0.f && Items.Num() > 0 && Items[0].FlatSize.Y > 0.f)
+	{
+		const FVector2f From = FVector2f(Host->Size.X - Host->Layout.Margin - 17.5f, HostMid) - Surface.PlaneOffset;
+		const FVector2f To(0.f, Items[0].FlatPos.Y + Items[0].FlatSize.Y * 0.5f);
+		const FVector2f Lead[] = { From, {FMath::Lerp(From.X, To.X, 0.6f), From.Y}, To };
+		Surface.DrawPolyline(Out, LineLayer, Geo, Lead, C(Accent, 0.78f));
+		Surface.DrawRect(Out, LineLayer, Geo, From - FVector2f(3.5f, 3.5f), From + FVector2f(3.5f, 3.5f), C(Accent, 1.f));
 	}
 
 	// Edge glitch: a frame or two of bright runs.

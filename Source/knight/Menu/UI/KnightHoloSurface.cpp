@@ -149,13 +149,15 @@ void FKnightHoloSurface::Tick(float DeltaTime)
 
 FVector2f FKnightHoloCamera::Project(const FVector2f& Flat) const
 {
-	// Distance from the hinge turns into depth; the hinge edge itself stays where the layout put it.
+	// Distance from the hinge turns into depth; the hinge edge itself stays where the layout put it. A surface that is a
+	// piece of a larger plane is projected in that plane's units and shifted back into its own.
+	const FVector2f P = Flat + PlaneOffset;
 	const float Radians = FMath::DegreesToRadians(Angle);
-	const float Along = bHingeRight ? Size.X - Flat.X : Flat.X;
+	const float Along = bHingeRight ? Size.X - P.X : P.X;
 	const float X = bHingeRight ? Size.X - Along * FMath::Cos(Radians) : Along * FMath::Cos(Radians);
 	const float K = Focal / (Focal + Along * FMath::Sin(Radians));
 	const float Eye = EyeY >= 0.f ? EyeY : Size.Y * 0.5f;
-	return FVector2f(VanishX + (X - VanishX) * K, Eye + (Flat.Y - Eye) * K);
+	return FVector2f(VanishX + (X - VanishX) * K, Eye + (P.Y - Eye) * K) - PlaneOffset;
 }
 
 FMatrix2x2f FKnightHoloSurface::Jacobian(const FVector2f& Flat) const
@@ -326,6 +328,32 @@ void FKnightHoloSurface::DrawRect(FSlateWindowElementList& Out, int32 Layer, con
 	const FVector2f RectSize = Max - Min;
 	const FGeometry Child = Geometry.MakeChild(RectSize, FSlateLayoutTransform(Min), TransformFor(Min, RectSize), FVector2f::ZeroVector);
 	FSlateDrawElement::MakeBox(Out, Layer, Child.ToPaintGeometry(), FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, Color);
+}
+
+void FKnightHoloSurface::DrawGradientRect(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FVector2f& Min,
+	const FVector2f& Max, const FLinearColor& Left, const FLinearColor& Right) const
+{
+	if (Max.X <= Min.X || Max.Y <= Min.Y || (Left.A <= 0.f && Right.A <= 0.f)) return;
+	constexpr int32 Columns = 6;
+	const FSlateRenderTransform& ToWindow = Geometry.GetAccumulatedRenderTransform();
+	TArray<FSlateVertex> Verts;
+	TArray<SlateIndex> Indices;
+	Verts.Reserve((Columns + 1) * 2);
+	Indices.Reserve(Columns * 6);
+	for (int32 Column = 0; Column <= Columns; ++Column)
+	{
+		const float Alpha = (float)Column / Columns;
+		const float X = FMath::Lerp(Min.X, Max.X, Alpha);
+		const FColor Color = FMath::Lerp(Left, Right, Alpha).ToFColor(true);
+		Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow, Project(FVector2f(X, Min.Y)), FVector2f::ZeroVector, Color));
+		Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow, Project(FVector2f(X, Max.Y)), FVector2f::ZeroVector, Color));
+		if (Column > 0)
+		{
+			const SlateIndex B = (SlateIndex)(Column * 2);
+			Indices.Append({ (SlateIndex)(B - 2), (SlateIndex)(B - 1), B, (SlateIndex)(B - 1), (SlateIndex)(B + 1), B });
+		}
+	}
+	FSlateDrawElement::MakeCustomVerts(Out, Layer, FSlateResourceHandle(), Verts, Indices, nullptr, 0, 0);
 }
 
 float FKnightHoloSurface::DrawText(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FVector2f& FlatPos, const FText& Text,

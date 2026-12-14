@@ -20,6 +20,12 @@ public:
 	static void Reset(UCommonButtonBase* Button);
 	/** Fit only the background to the label, preserving the original content and hit area. */
 	static void SetLabelFitted(UCommonButtonBase* Button, FLinearColor Color);
+	/**
+	 * Timing only, no layers: the owner paints the fill (the lobby hologram draws it in its perspective) and says which
+	 * button is selected, so a hovered entry and a focused one never fill at the same time.
+	 */
+	static void SetOwnerDrawn(UCommonButtonBase* Button);
+	void SetOwnerHot(bool bHot) { bOwnerHot = bHot; }
 	float GetProgress() const { return Progress; }
 	bool IsEnabled() const { return bEnabled; }
 
@@ -48,4 +54,6 @@ private:
 	bool bEnabled = false;
 	bool bFitToLabel = false;
 	float BandLighten = 0.22f;
+	bool bOwnerDrawn = false;
+	bool bOwnerHot = false;
 };

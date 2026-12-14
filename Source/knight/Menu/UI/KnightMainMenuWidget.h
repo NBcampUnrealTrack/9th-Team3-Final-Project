@@ -224,6 +224,8 @@ private:
 	bool BuildHoloHome();
 	void RefreshHoloHome();
 	UPROPERTY(Transient) TObjectPtr<UKnightHoloPanel> HoloPanel;
+	/** Glass under the maintenance choices when the home is the hologram. */
+	UPROPERTY(Transient) TObjectPtr<UKnightHoloPanel> MaintenanceHolo;
 	void RefreshSocketAccess();
 	UFUNCTION() void HandleMaintenanceSaveFinished(bool bSuccess);
 	UPROPERTY(Transient) TObjectPtr<UBorder> SocketAccessLock;
