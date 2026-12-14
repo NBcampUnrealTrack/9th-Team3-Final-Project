@@ -10,6 +10,7 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/knightAnimNotifyState_PlayRate.h"
 #include "Animation/AnimMontage.h"
+#include "Combat/knightMeleeTraceComponent.h"
 #include "Combat/knightParryTellSubsystem.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -87,6 +88,17 @@ float UknightGameplayAbility_MonsterAttack::GetSelectionWeight(const FknightMons
 
 FGameplayAbilitySpecHandle UknightGameplayAbility_MonsterAttack::PickFollowUp(UAbilitySystemComponent& ASC, const FknightMonsterAttackContext& Context) const
 {
+	// 연속 패링: 앞 타가 패링당했으면 경직 대신 다음 타로 바로 잇는다.
+	if (bChainParried && !ParriedFollowUpAttacks.IsEmpty())
+	{
+		const FGameplayAbilitySpecHandle Chain = PickWeighted(ASC, Context, ParriedFollowUpAttacks);
+		if (Chain.IsValid())
+		{
+			return Chain;
+		}
+		UE_LOG(LogknightAI, Log, TEXT("%s: %s was parried as a chain lead-in but no chain follow-up passes selection now."),
+			*GetNameSafe(Context.Monster), *GetName());
+	}
 	const float Chance = ASC.HasAllMatchingGameplayTags(FollowUpRequiredTags) ? FollowUpChance : FollowUpChanceWithoutTags;
 	if (!FollowUpAttacks.IsEmpty() && Chance > 0.f && FMath::FRand() <= Chance)
 	{
@@ -102,6 +114,50 @@ FGameplayAbilitySpecHandle UknightGameplayAbility_MonsterAttack::PickFollowUp(UA
 		return FGameplayAbilitySpecHandle();
 	}
 	return PickWeighted(ASC, Context, AfterAttackMoves);
+}
+
+void UknightGameplayAbility_MonsterAttack::PrepareChainParry(FknightMeleeHitParams& Params, const UknightMeleeTraceComponent* Trace) const
+{
+	if (!Params.bCanBeParried)
+	{
+		return;
+	}
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	bool bLeadIn = Trace && Trace->IsParryContinueTraceActive();
+	if (!bLeadIn && !ParriedFollowUpAttacks.IsEmpty())
+	{
+		// 패링 순간에 이어 쓸 공격이 없으면 평소처럼 경직을 낸다(패링했는데 아무 일도 없는 일이 없게).
+		UAbilitySystemComponent* const ASC = GetAbilitySystemComponentFromActorInfo();
+		const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
+		AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+		bLeadIn = ASC && Target && PickWeighted(*ASC, FknightMonsterAttackContext::Make(Monster, Target), ParriedFollowUpAttacks).IsValid();
+	}
+	Params.bParryContinuesAttack = bLeadIn;
+	Params.bParryChainFinish = !bLeadIn && Monster && Monster->IsChainParryFinishReady();
+}
+
+void UknightGameplayAbility_MonsterAttack::NoteChainParryOutcome(EknightHitOutcome Outcome, const FknightMeleeHitParams& Params)
+{
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	if (!Monster || Outcome == EknightHitOutcome::Ignored)
+	{
+		return;
+	}
+	if (Params.bParryContinuesAttack)
+	{
+		Monster->NoteChainLeadIn(Outcome == EknightHitOutcome::Parried);
+		if (Outcome == EknightHitOutcome::Parried && !ParriedFollowUpAttacks.IsEmpty())
+		{
+			bChainParried = true;
+		}
+		return;
+	}
+	// 앞 타가 아닌 판정이 나오면 연속은 여기서 끝난다(마지막 타를 패링했든 아니든).
+	if (Params.bParryChainFinish && Outcome == EknightHitOutcome::Parried)
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: chain parry finished by %s."), *GetNameSafe(Monster), *GetName());
+	}
+	Monster->ClearChainParry();
 }
 
 FGameplayAbilitySpecHandle UknightGameplayAbility_MonsterAttack::PickWeighted(UAbilitySystemComponent& ASC, const FknightMonsterAttackContext& Context,
@@ -348,6 +404,7 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 	UpdateEnragedParry();
 	Super::ActivateAbility(Handle, ActorInfo, ActivationInfo, TriggerEventData);
 	bCounterFollowup = false;
+	bChainParried = false;
 	if (CountsAsAttack())
 	{
 		if (AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo()))

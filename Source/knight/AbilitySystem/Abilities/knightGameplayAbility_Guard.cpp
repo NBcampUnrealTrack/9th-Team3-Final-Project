@@ -311,7 +311,9 @@ void UknightGameplayAbility_Guard::OnParrySucceeded(FGameplayEventData Payload)
 			KnightASC->SetParryCounterTarget(CounterTarget);
 		}
 		UWorld* const World = GetWorld();
-		if (ParryCounterTag.IsValid() && ParryCounterWindow > 0.f && World)
+		// 연속 패링의 앞 타는 공격이 이어지므로 반격 창을 열지 않는다(반격하러 들어가다 다음 타에 맞는다). 마지막 타 패링에서 연다.
+		const bool bChainLeadIn = Payload.InstigatorTags.HasTagExact(knightGameplayTags::Event_Parried_Continue);
+		if (ParryCounterTag.IsValid() && ParryCounterWindow > 0.f && World && !bChainLeadIn)
 		{
 			// The window outlives this ability, so the timer belongs to the ASC, not to the guard.
 			ASC->AddLooseGameplayTag(ParryCounterTag);

@@ -54,6 +54,13 @@ struct KNIGHT_API FknightMeleeTraceParams
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Trace")
 	bool bParryTell = true;
+
+	/**
+	 * 몬스터 공격용. 켜면 이 구간이 패링당해도 공격이 끊기지 않고 몽타주의 다음 타로 이어진다(연속 패링의 앞 타).
+	 * 마지막 타는 꺼 둬야 패링했을 때 경직이 난다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Trace")
+	bool bParryContinues = false;
 };
 
 /** How one resolved melee hit turned out. */
@@ -107,6 +114,20 @@ struct KNIGHT_API FknightMeleeHitParams
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Defense", meta=(EditCondition="bCanBeParried"))
 	bool bParryBuildsPoise = true;
+
+	/**
+	 * 몬스터 공격용. 켜면 패링당해도 경직 반응 없이 공격이 이어진다(연속 패링의 앞 타). 그로기도 쌓지 않고,
+	 * 막은 쪽의 패링 반격 창도 열지 않는다(반격하러 들어가다 다음 타에 맞지 않게).
+	 * Event.Parried(.Succeeded)에 Event.Parried.NoPoise와 Event.Parried.Continue 태그로 실려 간다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Defense", meta=(EditCondition="bCanBeParried"))
+	bool bParryContinuesAttack = false;
+
+	/**
+	 * 몬스터 공격 코드가 채운다(편집 값 아님). 앞 타를 모두 패링한 연속 패링의 마지막 타다.
+	 * 패링되면 Event.Parried에 Event.Parried.ChainFinish 태그가 실려 패링 경직이 길어진다(ChainFinishExtraHoldTime).
+	 */
+	bool bParryChainFinish = false;
 
 	/** Part multipliers at or above this play the weak point cue instead of the normal hit cue. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Feedback")

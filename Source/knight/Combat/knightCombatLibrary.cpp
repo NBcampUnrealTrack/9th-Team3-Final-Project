@@ -505,9 +505,19 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		Payload.Target = Attacker;
 		// 공격 설정으로 그로기를 깎지 않는 패링만 표시한다. 팀 규칙(DoesParryBuildPoise, 2026-10-27 패링은 그로기 없음)은
 		// 몬스터가 직접 확인한다(분노 그로기처럼 규칙의 예외를 몬스터 정의로 둘 수 있게).
-		if (!Params.bParryBuildsPoise)
+		if (!Params.bParryBuildsPoise || Params.bParryContinuesAttack)
 		{
 			Payload.InstigatorTags.AddTag(knightGameplayTags::Event_Parried_NoPoise);
+		}
+		// 연속 패링의 앞 타: 경직 반응(NoPoise로 건너뜀) 없이 공격이 이어진다.
+		if (Params.bParryContinuesAttack)
+		{
+			Payload.InstigatorTags.AddTag(knightGameplayTags::Event_Parried_Continue);
+		}
+		// 연속 패링을 끝까지 해냈다: 패링 경직을 길게 준다(딜 타임 보상).
+		else if (Params.bParryChainFinish)
+		{
+			Payload.InstigatorTags.AddTag(knightGameplayTags::Event_Parried_ChainFinish);
 		}
 		// 판정 결과(스윕 중 닿은 비율 Time)를 넘겨, 되감는 반응이 공격을 실제로 닿은 자세로 당겨 멈추게 한다.
 		Payload.ContextHandle = SourceASC->MakeEffectContext();
@@ -521,9 +531,13 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 			DefenderPayload.EventTag = ParrySucceededTag;
 			DefenderPayload.Instigator = Attacker;
 			DefenderPayload.Target = Target;
-			if (!Params.bParryBuildsPoise)
+			if (!Params.bParryBuildsPoise || Params.bParryContinuesAttack)
 			{
 				DefenderPayload.InstigatorTags.AddTag(knightGameplayTags::Event_Parried_NoPoise);
+			}
+			if (Params.bParryContinuesAttack)
+			{
+				DefenderPayload.InstigatorTags.AddTag(knightGameplayTags::Event_Parried_Continue);
 			}
 			TargetASC->HandleGameplayEvent(DefenderPayload.EventTag, &DefenderPayload);
 		}
@@ -535,7 +549,8 @@ EknightHitOutcome UknightCombatLibrary::ApplyMeleeHit(AActor* Attacker, const FH
 		if (Feedback) Feedback->ResolvePredictedMeleeContact(Target, false, SourceAbility);
 		ApplyHitStopPair(Attacker, Target, Params.ParryHitStopDuration);
 		DrawMeleeHitDebug(Attacker, InHit, Hit, EknightHitOutcome::Parried, false, 0.f);
-		UE_LOG(LogknightCombat, Log, TEXT("%s parried %s."), *GetNameSafe(Target), *GetNameSafe(Attacker));
+		UE_LOG(LogknightCombat, Log, TEXT("%s parried %s%s."), *GetNameSafe(Target), *GetNameSafe(Attacker),
+			Params.bParryContinuesAttack ? TEXT(" (chain lead-in, the attack continues)") : Params.bParryChainFinish ? TEXT(" (chain finish)") : TEXT(""));
 		return EknightHitOutcome::Parried;
 	}
 

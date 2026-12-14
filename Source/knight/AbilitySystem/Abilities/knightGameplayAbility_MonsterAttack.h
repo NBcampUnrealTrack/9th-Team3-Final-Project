@@ -205,9 +205,10 @@ public:
 	/**
 	 * 이 공격이 끝난 뒤 쉬지 않고 바로 이어 쓸 공격을 FollowUpAttacks에서 고른다. Selection 조건(사거리·각도·태그)은 보되
 	 * 쿨다운은 보지 않는다. 연계가 없으면 AfterAttackMoves에서 고른다. 이어 쓸 게 없으면 무효 핸들.
+	 * 이번 발동이 연속 패링의 앞 타로 패링당했으면 확률 없이 ParriedFollowUpAttacks에서 먼저 고른다.
 	 */
 	FGameplayAbilitySpecHandle PickFollowUp(UAbilitySystemComponent& ASC, const FknightMonsterAttackContext& Context) const;
-	bool HasFollowUps() const { return !FollowUpAttacks.IsEmpty() || !AfterAttackMoves.IsEmpty(); }
+	bool HasFollowUps() const { return !FollowUpAttacks.IsEmpty() || !AfterAttackMoves.IsEmpty() || !ParriedFollowUpAttacks.IsEmpty(); }
 	/** 연계로 나온 뒤에도 다음 연계를 잇는가(bChainFollowUps). */
 	bool ChainsFollowUps() const { return bChainFollowUps && HasFollowUps(); }
 
@@ -244,6 +245,18 @@ public:
 protected:
 	/** 직전 공격이 예약한 반격 후 첫 공격. 이동 행동은 이 예약을 소비하지 않는다. */
 	bool bCounterFollowup = false;
+
+	/**
+	 * 연속 패링: 판정 직전에 이 히트가 앞 타(bParryContinuesAttack)인지, 앞 타를 모두 패링한 마지막 타(bParryChainFinish)인지 채운다.
+	 * 앞 타는 판정 구간이 bParryContinues이거나, ParriedFollowUpAttacks 중 지금 이어 쓸 공격이 있을 때다.
+	 * 이어 쓸 공격이 없으면(사거리·각도 밖) 평소처럼 패링 경직이 나도록 앞 타로 치지 않는다.
+	 */
+	void PrepareChainParry(FknightMeleeHitParams& Params, const class UknightMeleeTraceComponent* Trace) const;
+	/** 판정 결과를 몬스터의 연속 패링 기록에 남기고, 앞 타가 패링당했으면 공격이 끝난 뒤 ParriedFollowUpAttacks로 잇게 한다. */
+	void NoteChainParryOutcome(EknightHitOutcome Outcome, const FknightMeleeHitParams& Params);
+
+	/** 이번 발동에서 연속 패링의 앞 타(판정 구간 플래그가 아닌 공격 단위)가 패링당했다. */
+	bool bChainParried = false;
 	void FinishFollowupDamage();
 	void StopStartTurn();
 	/** 발동할 때 시작한 몸 돌리기(StartTurn)가 아직 진행 중인가. */
@@ -382,6 +395,15 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|FollowUp")
 	TArray<TSubclassOf<UknightGameplayAbility_MonsterAttack>> AfterAttackMoves;
+
+	/**
+	 * 연속 패링: 이 공격이 패링당하면 경직 대신 이 중 하나로 바로 잇는다(FollowUpChance와 상관없이). 비우면 평소처럼 경직.
+	 * 이어 쓸 공격이 Selection 조건(사거리·각도) 밖이면 그 패링은 평소처럼 경직을 낸다.
+	 * 이어지는 공격(마지막 타)은 자기 판정을 그대로 두어 패링하면 경직이 나게 한다.
+	 * 한 몽타주 안의 연타는 대신 판정 구간(Knight Melee Trace)의 bParryContinues를 켠다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|FollowUp")
+	TArray<TSubclassOf<UknightGameplayAbility_MonsterAttack>> ParriedFollowUpAttacks;
 
 	/** 연계가 나오지 않았을 때 AfterAttackMoves를 쓸 확률. 낮추면 공격 뒤 그 자리에 남아 반격할 틈이 생긴다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|FollowUp", meta=(ClampMin=0, ClampMax=1))

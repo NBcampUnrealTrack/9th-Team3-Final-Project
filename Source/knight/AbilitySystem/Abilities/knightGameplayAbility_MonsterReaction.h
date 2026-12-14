@@ -98,6 +98,17 @@ protected:
 	float HoldTime = 4.f;
 
 	/**
+	 * 연속 패링을 끝까지 해낸 패링(Event.Parried.ChainFinish)이면 HoldTime에 더하는 시간. 앞 타를 모두 막아 낸 보상으로 딜 타임을 더 준다.
+	 * 0이면 평소와 같다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Chain Parry", meta=(ClampMin=0, Units="s"))
+	float ChainFinishExtraHoldTime = 0.f;
+
+	/** 연속 패링 마무리일 때 유지 몽타주 재생 속도. 1보다 작으면 경직 모션이 늘어져 무겁게 보인다. */
+	UPROPERTY(EditDefaultsOnly, Category="Reaction|Chain Parry", meta=(ClampMin=0.1, ClampMax=1))
+	float ChainFinishHoldPlayRate = 1.f;
+
+	/**
 	 * 시작할 때 다른 반응(Ability.HitReact)을 취소한다. 다운처럼 다른 반응보다 우선하는 반응에 켠다. 패링으로 Poise가 깨지면
 	 * 패리 경직과 다운이 같은 프레임에 켜지는데, 이게 없으면 나중에 끝나는 쪽의 몽타주가 다른 쪽을 덮어 자세가 튄다.
 	 */
@@ -285,6 +296,8 @@ private:
 	bool bStateTagApplied = false;
 	bool bRecoverTagsApplied = false;
 	bool bHoldStarted = false;
+	/** 이번 반응이 연속 패링 마무리 패링으로 켜졌다. */
+	bool bChainFinish = false;
 	/** 회복을 시작했다. 늦게 끝난 유지 타이머나 RecoverNow가 회복을 두 번 시작하지 않게 한다. */
 	bool bRecoverStarted = false;
 	/** 이번 반응의 되감기 시간(RewindTime 또는 끊긴 공격별 설정). */
