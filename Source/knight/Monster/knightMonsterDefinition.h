@@ -991,6 +991,23 @@ public:
 	float AttackTurnMontageMinAngle = 0.f;
 
 	/**
+	 * 회전 몽타주가 끝나기 이 시간(애니메이션 초) 전부터는 남은 정지 동작을 기다리지 않고 공격으로 넘긴다. 공격 전 회전은 바로 공격을
+	 * 발동하고, Knight Face Target은 bSkipTurnWhenAttackUsable 조건(각도와 고를 수 있는 공격)을 통과할 때만 끝낸다.
+	 * 남은 정지 동작은 공격 몽타주의 블렌드 인이 덮고, 덜 돈 각도는 공격 시작 회전이 맞춘다. 보통 TurnEaseOutTime과 같게 둔다.
+	 * 0이면 몽타주 끝까지 기다린다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn", meta=(ClampMin=0, Units="s"))
+	float TurnMontageAttackExitTime = 0.f;
+
+	/**
+	 * 타깃이 공격이 스스로 도는 각도(AttackTurnMontageMinAngle 미만) 안에 있고 지금 각도로 고를 수 있는 공격이 있으면, Knight Face Target이
+	 * 회전 몽타주를 돌지 않고(한 번 돈 뒤에는 더 돌지 않고) 끝낸다. 도는 동안 타깃이 옆으로 움직여 남은 작은 각도를 몽타주로 다시
+	 * 도느라 공격 사이가 길어지는 것을 막는다. AttackTurnMontageMinAngle이 0이면 쓰지 않는다.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="AI|Turn")
+	bool bSkipTurnWhenAttackUsable = false;
+
+	/**
 	 * 등장할 때 셰이더 파이프라인(PSO)을 미리 준비해 둘 이펙트(브레스, 땅울림 먼지). 처음 쓰일 때 셰이더를 즉석에서 만드느라
 	 * 한 프레임이 튀는 것을 막는다. 몽타주 노티파이로 처음 등장하는 Niagara를 넣는다.
 	 */

@@ -493,7 +493,11 @@ EStateTreeRunStatus FknightStateTreeActivateAbilityTask::Tick(FStateTreeExecutio
 				InstanceData.PreTurnAmount = knightMonsterTurn::UpdateTurnWarp(*Monster, *Montage, ToTarget.Rotation().Yaw + InstanceData.PreTurnYawOffset,
 					InstanceData.PreTurnStartYaw, InstanceData.PreTurnAmount);
 			}
-			return EStateTreeRunStatus::Running;
+			// 정지 동작만 남았으면 기다리지 않고 공격한다. 공격 몽타주가 꼬리를 덮는다.
+			if (!knightMonsterTurn::IsTurnMontageInAttackExit(*Monster, Montage))
+			{
+				return EStateTreeRunStatus::Running;
+			}
 		}
 		return FinishPreAttackTurn(Context, InstanceData);
 	}
@@ -618,6 +622,23 @@ namespace knightMonsterStateTree
 		return false;
 	}
 
+	/**
+	 * 회전 몽타주를 (더) 돌지 않고 공격으로 넘겨도 되는가(몬스터 정의 bSkipTurnWhenAttackUsable). 타깃이 공격이 스스로 도는 각도
+	 * (AttackTurnMontageMinAngle 미만) 안에 있고, 지금 각도로 고를 수 있는 공격이 있어야 한다. 각도를 넓게 잡으면 선택 각도가 넓은
+	 * 공격 하나만 남아 같은 공격만 반복하고, 공격 시작 코드 회전이 커져 디딘 앞발이 끌린다.
+	 */
+	static bool CanSkipTurnForAttack(const AknightMonsterCharacterBase& Monster, const AActor* Target)
+	{
+		const UknightMonsterDefinition* const Definition = Monster.GetMonsterDefinition();
+		if (!Definition || !Definition->bSkipTurnWhenAttackUsable || !Target)
+		{
+			return false;
+		}
+		const FVector ToTarget = (Target->GetActorLocation() - Monster.GetActorLocation()).GetSafeNormal2D();
+		const float AbsAngle = FMath::Abs(FRotator::NormalizeAxis(ToTarget.Rotation().Yaw - Monster.GetActorRotation().Yaw));
+		return AbsAngle < Definition->AttackTurnMontageMinAngle && HasSelectableAttackAtCurrentAngle(Monster, Target, FGameplayTagContainer());
+	}
+
 	static void StopWalkArcTurning(FknightFaceTargetTaskInstanceData& InstanceData, AknightMonsterCharacterBase* Monster, UknightMonsterMovementComponent* Movement)
 	{
 		if (Monster)
@@ -656,6 +677,12 @@ EStateTreeRunStatus FknightStateTreeFaceTargetTask::EnterState(FStateTreeExecuti
 		return EStateTreeRunStatus::Succeeded;
 	}
 	const UknightMonsterDefinition* const Definition = InstanceData.Monster->GetMonsterDefinition();
+	// 공격이 시작하며 스스로 돌 만큼만 벗어났고 지금 쓸 공격이 있으면, 회전 몽타주 없이 공격으로 넘긴다.
+	if (knightMonsterStateTree::CanSkipTurnForAttack(*InstanceData.Monster, InstanceData.Target))
+	{
+		UE_LOG(LogknightAI, Verbose, TEXT("%s: Face Target skipped, an attack is usable at this angle."), *GetNameSafe(InstanceData.Monster));
+		return EStateTreeRunStatus::Succeeded;
+	}
 	if (Definition && Definition->bTurnInPlaceWithMontageOnly && !Definition->TurnLeftMontage && !Definition->TurnRightMontage)
 	{
 		if (InstanceData.Monster->IsBackHopActive())
@@ -697,6 +724,13 @@ EStateTreeRunStatus FknightStateTreeFaceTargetTask::Tick(FStateTreeExecutionCont
 		if (IsTurnMontagePlaying(InstanceData))
 		{
 			UpdateTurnWarpTarget(InstanceData);
+			// 정지 동작만 남았고 지금 각도로 공격할 수 있으면 끝낸다. ExitState가 몽타주를 섞어 멈추고 공격 몽타주가 덮는다.
+			if (knightMonsterTurn::IsTurnMontageInAttackExit(*InstanceData.Monster, InstanceData.TurnMontage.Get())
+				&& knightMonsterStateTree::CanSkipTurnForAttack(*InstanceData.Monster, InstanceData.Target))
+			{
+				UE_LOG(LogknightAI, Verbose, TEXT("%s: Face Target hands the turn tail to an attack."), *GetNameSafe(InstanceData.Monster));
+				return EStateTreeRunStatus::Succeeded;
+			}
 			return EStateTreeRunStatus::Running;
 		}
 		// 몽타주가 끝났다. 그사이 등 뒤 공격을 쓸 수 있게 됐으면(타깃이 계속 뒤로 돈다) 멈추고 공격으로 넘긴다.
@@ -706,6 +740,12 @@ EStateTreeRunStatus FknightStateTreeFaceTargetTask::Tick(FStateTreeExecutionCont
 		if (InstanceData.bSkipForSideAttacks && knightMonsterStateTree::HasUsableSideAttack(*InstanceData.Monster, InstanceData.Target, InstanceData.SideAttackTags))
 		{
 			UE_LOG(LogknightAI, Verbose, TEXT("%s: Face Target ended between turns, a side attack is usable."), *GetNameSafe(InstanceData.Monster));
+			return EStateTreeRunStatus::Succeeded;
+		}
+		// 도는 동안 타깃이 옆으로 움직여 조금 남았어도, 지금 각도로 쓸 공격이 있으면 한 번 더 돌지 않는다.
+		if (knightMonsterStateTree::CanSkipTurnForAttack(*InstanceData.Monster, InstanceData.Target))
+		{
+			UE_LOG(LogknightAI, Verbose, TEXT("%s: Face Target skips the extra turn, an attack is usable at this angle."), *GetNameSafe(InstanceData.Monster));
 			return EStateTreeRunStatus::Succeeded;
 		}
 		if (TryStartTurnMontage(InstanceData))
