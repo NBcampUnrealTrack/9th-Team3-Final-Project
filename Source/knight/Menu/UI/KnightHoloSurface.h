@@ -151,7 +151,7 @@ enum class EKnightHoloDecor : uint8
 	/** Level squares: Level filled out of Count. */
 	Pips,
 	Check,
-	/** Launch bar: outline plus a fill that follows the watched button's hover, focus and press. */
+	/** Launch bar: outline plus a fill that follows the watched button's hover, focus and press, and the hold progress. */
 	LaunchBar,
 };
 
@@ -169,6 +169,8 @@ public:
 		FLinearColor Fill = FLinearColor::Transparent;
 		FLinearColor Accent = FLinearColor::Transparent;
 		float Strip = 0.f;
+		/** LaunchBar: hold-to-launch fill, 0..1 from the left. */
+		float Progress = 0.f;
 		int32 Count = 3;
 		int32 Level = 0;
 		FVector2f DesiredSize = FVector2f::ZeroVector;

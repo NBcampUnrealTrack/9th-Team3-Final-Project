@@ -17,18 +17,25 @@
 #include "Engine/Font.h"
 #include "Engine/LocalPlayer.h"
 #include "Input/knightInputPromptDevice.h"
+#include "Templates/UnrealTemplate.h"
 
 namespace
 {
-	const FLinearColor Ink(FColor(234, 232, 228));
-	const FLinearColor Outline(FColor(190, 189, 185));
-	const FLinearColor Face(FColor(42, 43, 44));
-	const FLinearColor Pressed(FColor(234, 140, 57));
+	struct FPalette
+	{
+		FLinearColor Ink, Outline, Face, Pressed;
+	};
+	// Grey keycaps of the HUD and maintenance screens.
+	const FPalette Plain{ FLinearColor(FColor(234, 232, 228)), FLinearColor(FColor(190, 189, 185)), FLinearColor(FColor(42, 43, 44)), FLinearColor(FColor(234, 140, 57)) };
+	// Line keycaps of the lobby holograms: dark glass, blue line, ice-cyan legend.
+	const FPalette Holo{ FLinearColor(FColor(150, 214, 245)), FLinearColor(FColor(96, 156, 200)).CopyWithNewOpacity(.85f),
+		FLinearColor(FColor(8, 16, 26)).CopyWithNewOpacity(.7f), FLinearColor(FColor(120, 218, 255)) };
+	const FPalette* Colors = &Plain;
 
 	// The outline must fade with its parent when a menu closes.
 	FSlateRoundedBoxBrush GlyphBrush(const FLinearColor& Fill, FVector4 Radii, float Stroke)
 	{
-		FSlateRoundedBoxBrush Brush(Fill, Radii, Outline, Stroke);
+		FSlateRoundedBoxBrush Brush(Fill, Radii, Colors->Outline, Stroke);
 		Brush.OutlineSettings.bUseBrushTransparency = true;
 		return Brush;
 	}
@@ -38,7 +45,7 @@ namespace
 		UTextBlock* Block = Tree.ConstructWidget<UTextBlock>();
 		Block->SetText(Label);
 		Block->SetFont(Font);
-		Block->SetColorAndOpacity(Ink);
+		Block->SetColorAndOpacity(Colors->Ink);
 		return Block;
 	}
 
@@ -65,22 +72,22 @@ namespace
 			return Image;
 		};
 
-		Shape(3, 1, 26, 35, Face, FVector4(13,13,11,11), 1.4f);
-		if (Key == EKeys::LeftMouseButton) Shape(4.5f, 2.5f, 11.5f, 15.5f, Pressed, FVector4(11,0,0,0));
-		if (Key == EKeys::RightMouseButton) Shape(16, 2.5f, 11.5f, 15.5f, Pressed, FVector4(0,11,0,0));
-		Shape(4, 18, 24, 1, Outline, FVector4(0,0,0,0));
-		Shape(15.5f, 2, 1, 16, Outline, FVector4(0,0,0,0));
+		Shape(3, 1, 26, 35, Colors->Face, FVector4(13,13,11,11), 1.4f);
+		if (Key == EKeys::LeftMouseButton) Shape(4.5f, 2.5f, 11.5f, 15.5f, Colors->Pressed, FVector4(11,0,0,0));
+		if (Key == EKeys::RightMouseButton) Shape(16, 2.5f, 11.5f, 15.5f, Colors->Pressed, FVector4(0,11,0,0));
+		Shape(4, 18, 24, 1, Colors->Outline, FVector4(0,0,0,0));
+		Shape(15.5f, 2, 1, 16, Colors->Outline, FVector4(0,0,0,0));
 		const bool bWheel = Key == EKeys::MiddleMouseButton || Key == EKeys::MouseScrollUp || Key == EKeys::MouseScrollDown;
-		Shape(13, 7, 6, 10, bWheel ? Pressed : Face, FVector4(3,3,3,3), 1.f);
+		Shape(13, 7, 6, 10, bWheel ? Colors->Pressed : Colors->Face, FVector4(3,3,3,3), 1.f);
 		if (Key == EKeys::MouseScrollUp || Key == EKeys::MouseScrollDown)
 		{
 			const float Angle = Key == EKeys::MouseScrollUp ? -40.f : 40.f;
-			Shape(10, 25, 7, 2, Pressed, FVector4(1,1,1,1))->SetRenderTransformAngle(Angle);
-			Shape(15, 25, 7, 2, Pressed, FVector4(1,1,1,1))->SetRenderTransformAngle(-Angle);
+			Shape(10, 25, 7, 2, Colors->Pressed, FVector4(1,1,1,1))->SetRenderTransformAngle(Angle);
+			Shape(15, 25, 7, 2, Colors->Pressed, FVector4(1,1,1,1))->SetRenderTransformAngle(-Angle);
 		}
 		if (Key == EKeys::ThumbMouseButton || Key == EKeys::ThumbMouseButton2)
 		{
-			Shape(1, Key == EKeys::ThumbMouseButton ? 19 : 11, 4, 8, Pressed, FVector4(2,2,2,2));
+			Shape(1, Key == EKeys::ThumbMouseButton ? 19 : 11, 4, 8, Colors->Pressed, FVector4(2,2,2,2));
 		}
 		return Size(Tree, Canvas, 32, 37);
 	}
@@ -168,13 +175,13 @@ namespace
 		for (int32 Index = 0; Index < UE_ARRAY_COUNT(Directions); ++Index)
 		{
 			auto* Tile = Tree.ConstructWidget<UImage>();
-			Tile->SetBrush(GlyphBrush(Key == Directions[Index] ? Pressed : Face, FVector4(2, 2, 2, 2), 1.f));
+			Tile->SetBrush(GlyphBrush(Key == Directions[Index] ? Colors->Pressed : Colors->Face, FVector4(2, 2, 2, 2), 1.f));
 			auto* Slot = Canvas->AddChildToCanvas(Tile);
 			Slot->SetPosition(Positions[Index]);
 			Slot->SetSize(FVector2D(10, 10));
 		}
 		auto* Center = Tree.ConstructWidget<UImage>();
-		Center->SetBrush(GlyphBrush(Face, FVector4(2, 2, 2, 2), 1.f));
+		Center->SetBrush(GlyphBrush(Colors->Face, FVector4(2, 2, 2, 2), 1.f));
 		auto* CenterSlot = Canvas->AddChildToCanvas(Center);
 		CenterSlot->SetPosition(FVector2D(11, 11));
 		CenterSlot->SetSize(FVector2D(10, 10));
@@ -188,8 +195,9 @@ FText UknightInputGlyph::GetKeyLabel(const FKey& Key, FName Gamepad)
 	return KeyAppearance(Key, Gamepad).Label;
 }
 
-UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font, bool bKeyboardLabelOnly)
+UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font, bool bKeyboardLabelOnly, bool bHolo)
 {
+	TGuardValue<const FPalette*> Palette(Colors, bHolo ? &Holo : &Plain);
 	if (Key.IsMouseButton() || Key == EKeys::MouseScrollUp || Key == EKeys::MouseScrollDown) return Mouse(Tree, Key);
 	FSlateBrush PlatformBrush;
 	if (Key.IsGamepadKey() && UCommonInputPlatformSettings::Get()->TryGetInputBrush(PlatformBrush, Key, ECommonInputType::Gamepad, Gamepad))
@@ -216,7 +224,7 @@ UWidget* UknightInputGlyph::Draw(UWidgetTree& Tree, const FKey& Key, FName Gamep
 	}
 
 	UBorder* Cap = Tree.ConstructWidget<UBorder>();
-	Cap->SetBrush(GlyphBrush(Face, Appearance.Radii, 1.4f));
+	Cap->SetBrush(GlyphBrush(Colors->Face, Appearance.Radii, 1.4f));
 	Cap->SetPadding(FMargin(5, 0));
 	Cap->SetHorizontalAlignment(HAlign_Center);
 	Cap->SetVerticalAlignment(VAlign_Center);
@@ -232,6 +240,13 @@ void UknightInputGlyph::SetShortcut(FKey InKeyboard, FKey InGamepad, bool bInKey
 	AlternateKeyboardKey = InAlternate;
 	GamepadKey = InGamepad;
 	bKeyboardLabelOnly = bInKeyboardLabelOnly;
+	Refresh();
+}
+
+void UknightInputGlyph::SetHoloLook(bool bInHolo)
+{
+	if (bHolo == bInHolo) return;
+	bHolo = bInHolo;
 	Refresh();
 }
 
@@ -285,12 +300,12 @@ void UknightInputGlyph::Refresh()
 	auto* Scaler = WidgetTree->ConstructWidget<UScaleBox>();
 	Scaler->SetStretch(EStretch::ScaleToFit);
 	Scaler->SetStretchDirection(EStretchDirection::DownOnly);
-	UWidget* Content = Draw(*WidgetTree, Key, Device ? Device->GetGamepadName() : NAME_None, Font, bKeyboardLabelOnly);
+	UWidget* Content = Draw(*WidgetTree, Key, Device ? Device->GetGamepadName() : NAME_None, Font, bKeyboardLabelOnly, bHolo);
 	if (!bPad && AlternateKeyboardKey.IsValid() && AlternateKeyboardKey != Key)
 	{
 		auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
 		if (Content) Row->AddChildToHorizontalBox(Content)->SetVerticalAlignment(VAlign_Center);
-		Row->AddChildToHorizontalBox(Draw(*WidgetTree, AlternateKeyboardKey, NAME_None, Font, bKeyboardLabelOnly))->SetPadding(FMargin(4, 0, 0, 0));
+		Row->AddChildToHorizontalBox(Draw(*WidgetTree, AlternateKeyboardKey, NAME_None, Font, bKeyboardLabelOnly, bHolo))->SetPadding(FMargin(4, 0, 0, 0));
 		Content = Row;
 	}
 	Scaler->SetContent(Content);

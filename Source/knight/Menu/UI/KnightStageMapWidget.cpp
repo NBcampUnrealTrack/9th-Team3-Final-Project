@@ -398,11 +398,9 @@ void UKnightStageMapWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 		Weight = FMath::FInterpConstantTo(Weight, Marker.StageId == SelectedStageId ? 1.f : 0.f,
 			InDeltaTime, 1.f / FMath::Max(.01f, SelectionFadeDuration));
 	}
-	// The ping and the rising beam are painted here, not in the material: repaint while they move.
-	bool bAnimating = UiClock - PingAt < 1.5f || UiClock - DeniedAt < .4f;
-	for (const auto& Pair : SelectionWeights) bAnimating |= Pair.Value > 0.f && Pair.Value < 1.f;
-	if (bAnimating)
-		if (const TSharedPtr<SWidget> Slate = GetCachedWidget()) Slate->Invalidate(EInvalidateWidgetReason::Paint);
+	// The ping, the rising beam and the table's scan band are painted here, not in the material, and the band never
+	// stops, so the table repaints every frame while it is on screen.
+	if (const TSharedPtr<SWidget> Slate = GetCachedWidget()) Slate->Invalidate(EInvalidateWidgetReason::Paint);
 	const FVector2D LocalSize = MyGeometry.GetLocalSize();
 	const FMapView View = MakeView(LocalSize);
 
@@ -680,6 +678,15 @@ int32 UKnightStageMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry
 
 	OutDrawElements.PushClip(FSlateClippingZone(AllottedGeometry));
 
+	// Navy glass under the dots, so the table reads as one surface over the busy hangar.
+	const FVector2f Far0 = Drawn(FVector2D(0.0, 0.0)), Far1 = Drawn(FVector2D(RevealX, 0.0));
+	const FVector2f Near1 = Drawn(FVector2D(RevealX, LocalSize.Y)), Near0 = Drawn(FVector2D(0.0, LocalSize.Y));
+	{
+		using namespace KnightHolo;
+		const FColor FarFill = ToColor(Col(Glass, .58f * Opacity)), NearFill = ToColor(Col(Tint, .66f * Opacity));
+		PaintPolygon(OutDrawElements, ++LayerId, AllottedGeometry, { Far0, Far1, Near1, Near0 }, { FarFill, FarFill, NearFill, NearFill });
+	}
+
 	// Map material on a subdivided grid: Slate interpolates texture coordinates per triangle without perspective, so
 	// small cells keep the dots straight across the trapezoid.
 	if (MapMID && FSlateApplication::IsInitialized())
@@ -709,6 +716,43 @@ int32 UKnightStageMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry
 				Indices.Append({ I0, I1, I3, I0, I3, I2 });
 			}
 		FSlateDrawElement::MakeCustomVerts(OutDrawElements, ++LayerId, Handle, Verts, Indices, nullptr, 0, 0);
+	}
+
+	// Screen scanlines over the table (every 3 units, like the panel glass) and a soft band that rolls from the far
+	// edge to the near edge every few seconds. Both are cut to the drawn trapezoid; its sides are straight lines.
+	{
+		using namespace KnightHolo;
+		auto EdgeX = [&](float Y, bool bRight)
+		{
+			const FVector2f A = bRight ? Far1 : Far0, B = bRight ? Near1 : Near0;
+			return FMath::Lerp(A.X, B.X, FMath::Clamp((Y - A.Y) / FMath::Max(1.f, B.Y - A.Y), 0.f, 1.f));
+		};
+		const float Top = Far0.Y, Bottom = Near0.Y;
+		TArray<FSlateVertex> Verts;
+		TArray<SlateIndex> Indices;
+		const FSlateRenderTransform& Render = AllottedGeometry.GetAccumulatedRenderTransform();
+		auto Strip = [&](float Y0, float Y1, const FColor& Color0, const FColor& Color1)
+		{
+			const SlateIndex Base = (SlateIndex)Verts.Num();
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Render, FVector2f(EdgeX(Y0, false), Y0), FVector2f::ZeroVector, Color0));
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Render, FVector2f(EdgeX(Y0, true), Y0), FVector2f::ZeroVector, Color0));
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Render, FVector2f(EdgeX(Y1, true), Y1), FVector2f::ZeroVector, Color1));
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Render, FVector2f(EdgeX(Y1, false), Y1), FVector2f::ZeroVector, Color1));
+			Indices.Append({ Base, (SlateIndex)(Base + 1), (SlateIndex)(Base + 2), Base, (SlateIndex)(Base + 2), (SlateIndex)(Base + 3) });
+		};
+		const FColor Scan = ToColor(Col(Ink, .035f * Opacity));
+		for (float Y = Top + 1.f; Y < Bottom; Y += 3.f) Strip(Y, FMath::Min(Y + 1.f, Bottom), Scan, Scan);
+		// Band: 90 units tall, 4.5 s from far to near, then a short pause before the next pass.
+		const float Height = 90.f, Pass = FMath::Fmod(UiClock, 5.5f) / 4.5f;
+		if (Pass < 1.f)
+		{
+			const float Mid = FMath::Lerp(Top - Height * .5f, Bottom + Height * .5f, Pass);
+			const float Y0 = FMath::Max(Top, Mid - Height * .5f), Y1 = FMath::Min(Bottom, Mid + Height * .5f);
+			auto At = [&](float Y) { return ToColor(Col(Accent, .07f * Opacity * (1.f - FMath::Abs(Y - Mid) / (Height * .5f)))); };
+			if (Y0 < Mid && Mid < Y1) { Strip(Y0, Mid, At(Y0), At(Mid)); Strip(Mid, Y1, At(Mid), At(Y1)); }
+			else if (Y0 < Y1) Strip(Y0, Y1, At(Y0), At(Y1));
+		}
+		if (Indices.Num()) FSlateDrawElement::MakeCustomVerts(OutDrawElements, ++LayerId, FSlateResourceHandle(), Verts, Indices, nullptr, 0, 0);
 	}
 
 	FSlateFontInfo Font;

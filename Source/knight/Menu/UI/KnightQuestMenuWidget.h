@@ -77,6 +77,9 @@ public:
 	bool HasSocketRewardFocus() const;
 	/** Where the leaning panel's visible edges sit inside its flat rectangle, for the map's leader line. */
 	FMargin GetLeaderInset() const;
+	/** Launch is a hold: mouse, Enter and the pad's confirm charge the bar; letting go early drains it. */
+	static constexpr float LaunchHoldTime = .7f;
+	float GetLaunchHoldProgress() const { return LaunchHold; }
 	FKnightQuestLaunchRequested OnLaunchRequested;
 	FKnightQuestSelectionChanged OnSelectionChanged;
 	FSimpleMulticastDelegate OnPanelReady;
@@ -93,7 +96,11 @@ private:
 	void BuildLayout();
 	void RebuildRegionContent();
 	void RefreshDetails();
+	/** Launches at once when everything allows it; the hold calls it when the bar is full. */
 	void HandleLaunchClicked();
+	void BeginLaunchHold();
+	void EndLaunchHold();
+	void TickLaunchHold(float DeltaTime);
 	FText GetAvailability(const UKnightQuestDefinition* Quest, bool& bCanLaunch) const;
 	void TickPanelFade(float DeltaTime);
 	void RebuildDifficultyRows(const UKnightQuestDefinition* Selected);
@@ -120,6 +127,9 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UWidget> LockedBar;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> LockedWord;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> LaunchLabel;
+	UPROPERTY(Transient) TObjectPtr<UKnightHoloDecor> LaunchBar;
+	/** Hold progress on the right of the bar, shown only while charging. */
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> LaunchPercent;
 	/** Label of the selected difficulty row (or a hidden placeholder): "일반", "어려움", "튜토리얼", "맵 탐색". */
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> DifficultyBadge;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> BadgePlaceholder;
@@ -147,6 +157,8 @@ private:
 	FText ActiveRegionName;
 	FName SelectedQuestId;
 	FName DisplayedQuestId;
+	float LaunchHold = 0.f;
+	bool bLaunchHeld = false;
 	bool bPanelChanging = false;
 	bool bFadingOut = false;
 	float FadeElapsed = 0.f;

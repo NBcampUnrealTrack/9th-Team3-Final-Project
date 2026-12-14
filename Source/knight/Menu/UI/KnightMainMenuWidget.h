@@ -277,6 +277,10 @@ private:
 	TSubclassOf<UCommonButtonStyle> NormalBackStyle;
 	FVector2D NormalBackPosition = FVector2D::ZeroVector;
 	FAnchors NormalBackAnchors;
+	FVector2D NormalBackAlignment = FVector2D::ZeroVector;
+	/** Operation map: the back button sits at the end of the key hint row, which changes width with the input device. */
+	void PlaceStageBack();
+	void StyleStageHeader();
 	UPROPERTY(Transient)
 	TObjectPtr<UWidgetSwitcher> MaintenanceSwitcher;
 	UPROPERTY(Transient)

@@ -17,6 +17,18 @@ UKnightHoloButtonStyle::UKnightHoloButtonStyle()
 	Disabled = FSlateRoundedBoxBrush(Col(Glass, .7f), 0.f, Col(Line, .22f), 1.f);
 }
 
+UKnightHoloBackButtonStyle::UKnightHoloBackButtonStyle()
+{
+	using namespace KnightHolo;
+	NormalBase = FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f, FLinearColor::Transparent, 0.f);
+	NormalHovered = FSlateRoundedBoxBrush(Col(Accent, .08f), 0.f, Col(Accent, .7f), 1.f);
+	NormalPressed = FSlateRoundedBoxBrush(Col(Accent, .16f), 0.f, Col(Accent, 1.f), 1.f);
+	SelectedBase = NormalHovered;
+	SelectedHovered = NormalHovered;
+	SelectedPressed = NormalPressed;
+	Disabled = NormalBase;
+}
+
 void UKnightHoloButtonStyle::Apply(UCommonButtonBase* Button, TSubclassOf<UKnightHoloButtonStyle> StyleClass)
 {
 	if (!Button) return;

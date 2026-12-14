@@ -21,9 +21,15 @@ public:
 	static void Apply(UCommonButtonBase* Button, TSubclassOf<UKnightHoloButtonStyle> StyleClass = nullptr);
 };
 
-/** Same look; separate class default so the back button keeps its own caption text style. */
+/**
+ * The operation map's back button, the last entry of the key hint row ("Esc 돌아가기"): no frame at rest, the line
+ * frame only on hover, focus and press. Its own class default also keeps the back button's caption text style.
+ */
 UCLASS()
 class KNIGHT_API UKnightHoloBackButtonStyle : public UKnightHoloButtonStyle
 {
 	GENERATED_BODY()
+
+public:
+	UKnightHoloBackButtonStyle();
 };

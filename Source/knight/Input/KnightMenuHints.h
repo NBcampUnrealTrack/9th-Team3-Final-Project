@@ -31,7 +31,8 @@ namespace KnightMenuHints
 		FText Caption;
 	};
 
-	KNIGHT_API void Fill(UUserWidget& Owner, UHorizontalBox& Row, const TArray<FHint>& Hints, UTextBlock* Style = nullptr);
+	/** bHolo: line keycaps of the lobby holograms. */
+	KNIGHT_API void Fill(UUserWidget& Owner, UHorizontalBox& Row, const TArray<FHint>& Hints, UTextBlock* Style = nullptr, bool bHolo = false);
 	/** Keep the designer slot. With an empty caption, keep the original live label too. */
 	KNIGHT_API UHorizontalBox* ReplaceLabel(UUserWidget& Owner, FName Name, const TArray<FHint>& Hints);
 }

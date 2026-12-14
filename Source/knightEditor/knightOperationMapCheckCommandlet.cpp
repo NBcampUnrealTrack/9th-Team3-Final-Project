@@ -197,6 +197,19 @@ int32 UknightOperationMapCheckCommandlet::Main(const FString& Params)
 	Panel->OnLaunchRequested.AddLambda([&](FName Quest) { ++Launches; Launched = Quest; });
 	Menu->SelectQuest(Q1); Draw(.20f); Draw(); Capture(TEXT("Fresh_Ready"));
 	Panel->HandleLaunchClicked(); Check(Launches == 1 && Launched == Q1, TEXT("settled displayed quest action has matching authoritative target"));
+	// Launch is a hold: a short press drains away, a full hold launches once. Needs a launchable quest on screen.
+	if (Panel->LaunchButton && Panel->LaunchButton->GetIsEnabled())
+	{
+		const int32 Before = Launches;
+		Panel->BeginLaunchHold(); Draw(.3f);
+		Check(Launches == Before && Panel->GetLaunchHoldProgress() > .3f, TEXT("holding launch charges the bar without launching yet"));
+		Panel->EndLaunchHold(); Draw(.3f);
+		Check(Launches == Before && Panel->GetLaunchHoldProgress() == 0.f, TEXT("short launch press drains without launching"));
+		Panel->BeginLaunchHold(); for (int32 Frame = 0; Frame < 6; ++Frame) Draw(.15f);
+		Check(Launches == Before + 1 && Launched == Q1 && Panel->GetLaunchHoldProgress() == 0.f, TEXT("full launch hold launches exactly once"));
+		Panel->EndLaunchHold(); Launches = Before;
+	}
+	else UE_LOG(LogTemp, Display, TEXT("OperationMap SKIP launch hold: first quest is not launchable in this fixture"));
 	Menu->SelectQuest(Q2); Capture(TEXT("Sweep_00"));
 	const FVector2D PanelSize = Panel->GetCachedGeometry().GetLocalSize();
 	for (int32 Frame = 1; Frame <= 24; ++Frame)

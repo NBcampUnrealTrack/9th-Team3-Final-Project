@@ -155,11 +155,14 @@ void UKnightMainMenuWidget::NativeOnInitialized()
 	if (auto* Row = Cast<UHorizontalBox>(GetWidgetFromName(TEXT("Panel_StageHints"))))
 	{
 		using namespace KnightMenuHints;
+		// Holo keycaps and captions; the back button joins the end of this row (PlaceStageBack).
 		auto* Style = Cast<UTextBlock>(GetWidgetFromName(TEXT("Panel_StageHints_Label0")));
-		Fill(*this, *Row, {{{Left, Right}, LOCTEXT("StageCycleHint", "지역 전환")},
-			{{Up, Down}, LOCTEXT("QuestCycleHint", "퀘스트 전환")},
-			{{Confirm}, LOCTEXT("LaunchHint", "출격")}}, Style);
+		if (Style) Style->SetColorAndOpacity(FSlateColor(KnightHolo::Col(KnightHolo::Ink, .82f)));
+		Fill(*this, *Row, {{{Left, Right}, LOCTEXT("StageRegionHint", "지역")},
+			{{Up, Down}, LOCTEXT("StageDifficultyHint", "난이도")},
+			{{Confirm}, LOCTEXT("LaunchHoldHint", "길게 눌러 출격")}}, Style, true);
 	}
+	StyleStageHeader();
 	if (Button_Stage) Button_Stage->OnClicked().AddUObject(this, &ThisClass::HandleStageClicked);
 	if (Button_ReturnToTitle) Button_ReturnToTitle->OnClicked().AddUObject(this, &ThisClass::HandleReturnToTitleClicked);
 	if (Button_Maintenance) Button_Maintenance->OnClicked().AddUObject(this, &ThisClass::HandleMaintenanceClicked);
@@ -719,6 +722,7 @@ void UKnightMainMenuWidget::BuildMaintenanceFooterBack()
 	{
 		NormalBackPosition = BackSlot->GetPosition();
 		NormalBackAnchors = BackSlot->GetAnchors();
+		NormalBackAlignment = BackSlot->GetAlignment();
 	}
 
 	const TSubclassOf<UCommonTextStyle> CaptionStyle = LoadClass<UCommonTextStyle>(nullptr,
@@ -757,14 +761,64 @@ void UKnightMainMenuWidget::ApplyMaintenanceBackPresentation(bool bMaintenance)
 		if (FooterStyle) Button_Back->SetStyle(FooterStyle);
 	}
 	else if (NormalBackStyle) Button_Back->SetStyle(NormalBackStyle);
+	// Outside maintenance the keycap and label match the operation map's hint row.
+	if (UUserWidget* const ButtonWidget = Cast<UUserWidget>(Button_Back))
+	{
+		if (auto* const Keycap = Cast<UknightInputGlyph>(ButtonWidget->GetWidgetFromName(TEXT("MaintenanceBackKeycap")))) Keycap->SetHoloLook(!bMaintenance);
+		if (auto* const Return = Cast<UTextBlock>(ButtonWidget->GetWidgetFromName(TEXT("MaintenanceBackReturn"))))
+			Return->SetColorAndOpacity(FSlateColor(bMaintenance ? KnightMaintenancePresentation::Secondary : KnightHolo::Col(KnightHolo::Ink, .82f)));
+	}
 	if (UCanvasPanelSlot* const BackSlot = Cast<UCanvasPanelSlot>(Button_Back->Slot))
 	{
+		BackSlot->SetAlignment(NormalBackAlignment);
 		const float PanelWidth = bCrafting ? .29f : bMaintenance && MaintenanceWidget
 			&& MaintenanceWidget->GetDestination() == EKnightMaintenanceDestination::Sockets ? .23f : .30f;
 		const float Shift = bMaintenance ? PanelWidth * KnightMaintenancePresentation::PanelArtworkInset : 0.f;
 		BackSlot->SetAnchors(FAnchors(NormalBackAnchors.Minimum.X + Shift, NormalBackAnchors.Minimum.Y,
 			NormalBackAnchors.Maximum.X + Shift, NormalBackAnchors.Maximum.Y));
 		BackSlot->SetPosition(bMaintenance ? FVector2D(bCrafting ? -56.f : -48.f, -40.f) : NormalBackPosition);
+	}
+}
+
+void UKnightMainMenuWidget::PlaceStageBack()
+{
+	if (CurrentPage != EKnightMainMenuPage::Stage || !Button_Back) return;
+	const UWidget* const Hints = GetWidgetFromName(TEXT("Panel_StageHints"));
+	const UCanvasPanelSlot* const HintSlot = Hints ? Cast<UCanvasPanelSlot>(Hints->Slot) : nullptr;
+	// The map's entry transition wraps the button in a retainer for its fade; move whatever sits on the canvas.
+	UWidget* Placed = Button_Back;
+	if (Placed && !Cast<UCanvasPanelSlot>(Placed->Slot) && Placed->GetParent()) Placed = Placed->GetParent();
+	UCanvasPanelSlot* const BackSlot = Cast<UCanvasPanelSlot>(Placed->Slot);
+	if (!HintSlot || !BackSlot) return;
+	// Vertically centred on the row, one hint gap after its last caption (the button's own padding adds the rest).
+	const FVector2D Size = Hints->GetDesiredSize(), Align = HintSlot->GetAlignment();
+	const FVector2D Target(HintSlot->GetPosition().X + Size.X * (1.0 - Align.X) + 4.0, HintSlot->GetPosition().Y + Size.Y * (.5 - Align.Y));
+	if (BackSlot->GetAnchors().Minimum != HintSlot->GetAnchors().Minimum) BackSlot->SetAnchors(HintSlot->GetAnchors());
+	if (BackSlot->GetAlignment() != FVector2D(0.0, .5)) BackSlot->SetAlignment(FVector2D(0.0, .5));
+	if (!BackSlot->GetPosition().Equals(Target, .5)) BackSlot->SetPosition(Target);
+}
+
+void UKnightMainMenuWidget::StyleStageHeader()
+{
+	// "OPERATION" over a ruler, as in the hangar hologram; the big Korean heading is dropped with the old flat page.
+	using namespace KnightHolo;
+	if (auto* const Caption = Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_StageCaption"))))
+	{
+		if (auto* const Common = Cast<UCommonTextBlock>(Caption)) Common->SetStyle(nullptr);
+		Caption->SetText(INVTEXT("OPERATION"));
+		Caption->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 14, 700));
+		Caption->SetColorAndOpacity(FSlateColor(Col(Accent, .85f)));
+	}
+	if (UWidget* const Heading = GetWidgetFromName(TEXT("Txt_StageHeading"))) Heading->SetVisibility(ESlateVisibility::Collapsed);
+	UWidget* const OldAccent = GetWidgetFromName(TEXT("Img_StageAccent"));
+	UVerticalBox* const Header = OldAccent ? Cast<UVerticalBox>(OldAccent->GetParent()) : nullptr;
+	if (!Header) return;
+	OldAccent->SetVisibility(ESlateVisibility::Collapsed);
+	UKnightHoloDecor* const Ruler = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::Ruler, Col(Line, .6f), FVector2f(440.f, 8.f));
+	if (UVerticalBoxSlot* const RulerSlot = Cast<UVerticalBoxSlot>(Header->InsertChildAt(Header->GetChildIndex(OldAccent) + 1, Ruler)))
+	{
+		RulerSlot->SetHorizontalAlignment(HAlign_Left);
+		RulerSlot->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
 	}
 }
 
@@ -994,6 +1048,7 @@ void UKnightMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 	if (CodexTransition) CodexTransition->Tick(InDeltaTime);
 	if (MaintenanceWidget) MaintenanceWidget->TickExit(InDeltaTime);
 	UpdateGuide(InDeltaTime);
+	PlaceStageBack();
 	if (CurrentPage == EKnightMainMenuPage::Home && MaintenanceSubmenu && (MaintenanceSubmenu->GetVisibility() == ESlateVisibility::Visible))
 		PlaceMaintenanceSubmenu();
 }
@@ -1678,7 +1733,7 @@ void UKnightMainMenuWidget::UpdateGuide(float DeltaTime)
 		break;
 	case EGuideStep::Launch:
 		if (bMapReady && QuestWidget) Target = RectOf(QuestWidget->GetFocusButton());
-		Message = LOCTEXT("GuideStepLaunch", "출격을 눌러 훈련을 시작합니다");
+		Message = LOCTEXT("GuideStepLaunch", "출격을 길게 눌러 훈련을 시작합니다");
 		Index = 2;
 		break;
 	default: break;
@@ -1690,8 +1745,10 @@ void UKnightMainMenuWidget::UpdateGuide(float DeltaTime)
 	const auto* const Device = Player ? Player->GetSubsystem<UknightInputPromptDevice>() : nullptr;
 	const bool bPad = Device && Device->ShouldShowGamepad();
 	const FName Pad = Device ? Device->GetGamepadName() : NAME_None;
-	const FText Confirm = bPad ? FText::Format(LOCTEXT("GuideConfirmPad", "{0} 선택"), UknightInputGlyph::GetKeyLabel(EKeys::Gamepad_FaceButton_Bottom, Pad))
-		: LOCTEXT("GuideConfirmMouse", "클릭 또는 Enter");
+	const FText PadKey = UknightInputGlyph::GetKeyLabel(EKeys::Gamepad_FaceButton_Bottom, Pad);
+	const FText Confirm = GuideStep == EGuideStep::Launch
+		? (bPad ? FText::Format(LOCTEXT("GuideHoldPad", "{0} 길게 누르기"), PadKey) : LOCTEXT("GuideHoldMouse", "클릭 또는 Enter 길게 누르기"))
+		: bPad ? FText::Format(LOCTEXT("GuideConfirmPad", "{0} 선택"), PadKey) : LOCTEXT("GuideConfirmMouse", "클릭 또는 Enter");
 	const FText Skip = bPad ? FText::Format(LOCTEXT("GuideSkipPad", "{0} 길게 눌러 건너뛰기"), UknightInputGlyph::GetKeyLabel(EKeys::Gamepad_FaceButton_Right, Pad))
 		: FText::Format(LOCTEXT("GuideSkipKey", "{0} 건너뛰기"), INVTEXT("Esc"));
 	GuideOverlay->SetTarget(Target, Index, 3, Message, Confirm, Skip);

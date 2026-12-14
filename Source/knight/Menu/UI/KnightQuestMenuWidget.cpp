@@ -282,14 +282,23 @@ void UKnightQuestMenuWidget::BuildLayout()
         Bar->Edit().Watch = LaunchButton;
         UOverlaySlot* const ButtonSlot = LaunchStack->AddChildToOverlay(LaunchButton);
         ButtonSlot->SetHorizontalAlignment(HAlign_Fill); ButtonSlot->SetVerticalAlignment(VAlign_Fill);
-        LaunchButton->OnClicked().AddUObject(this, &ThisClass::HandleLaunchClicked);
+        // Press and release, not click: SButton turns mouse, Enter, Space and the pad's confirm into the same pair,
+        // and losing focus releases it, so a held key cannot launch after the player moved away.
+        LaunchButton->OnPressed().AddUObject(this, &ThisClass::BeginLaunchHold);
+        LaunchButton->OnReleased().AddUObject(this, &ThisClass::EndLaunchHold);
         UCommonTextBlock* const Word = NewHoloText(WidgetTree, TEXT("Bold"), 26, Col(Ink, 1.f), 320);
         Word->SetText(LOCTEXT("Launch", "출격"));
         Word->SetVisibility(ESlateVisibility::HitTestInvisible);
         UOverlaySlot* const WordSlot = LaunchStack->AddChildToOverlay(Word);
         WordSlot->SetHorizontalAlignment(HAlign_Center); WordSlot->SetVerticalAlignment(VAlign_Center);
         LaunchLabel = Word;
+        LaunchPercent = NewHoloText(WidgetTree, TEXT("Regular"), 13, Col(Accent, .9f), 80);
+        LaunchPercent->SetVisibility(ESlateVisibility::Collapsed);
+        UOverlaySlot* const PercentSlot = LaunchStack->AddChildToOverlay(LaunchPercent);
+        PercentSlot->SetHorizontalAlignment(HAlign_Right); PercentSlot->SetVerticalAlignment(VAlign_Center);
+        PercentSlot->SetPadding(FMargin(0.f, 0.f, 18.f, 0.f));
     }
+    LaunchBar = Bar;
     UOverlay* const Locked = WidgetTree->ConstructWidget<UOverlay>();
     UKnightHoloDecor* const Hatch = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::Hatch, Col(Ink, .35f));
     Hatch->Edit().Fill = Col(Ink, .09f);
@@ -405,6 +414,7 @@ void UKnightQuestMenuWidget::NativeTick(const FGeometry& Geometry, float DeltaTi
 	}
 	UpdateSocketRewardTooltip();
 	TickPanelFade(DeltaTime);
+	TickLaunchHold(DeltaTime);
 
 	// Perspective last, after anything above rebuilt rows this frame.
 	if (!Glass) return;
@@ -932,6 +942,37 @@ void UKnightQuestMenuWidget::RefreshDetails()
     UpdateLaunchLabel();
     // Rows built above need their sizes before this frame's perspective pass.
     ContentColumn->ForceLayoutPrepass();
+}
+
+void UKnightQuestMenuWidget::BeginLaunchHold()
+{
+	if (LaunchButton && LaunchButton->GetIsEnabled() && !bPanelChanging) bLaunchHeld = true;
+}
+
+void UKnightQuestMenuWidget::EndLaunchHold()
+{
+	bLaunchHeld = false;
+}
+
+void UKnightQuestMenuWidget::TickLaunchHold(float DeltaTime)
+{
+	// A quest change or lock under the held button cancels the charge.
+	if (bLaunchHeld && (!LaunchButton || !LaunchButton->GetIsEnabled() || bPanelChanging)) bLaunchHeld = false;
+	const float Step = FMath::Max(0.f, DeltaTime) / LaunchHoldTime;
+	// Letting go drains three times faster than it fills.
+	LaunchHold = FMath::Clamp(LaunchHold + (bLaunchHeld ? Step : -3.f * Step), 0.f, 1.f);
+	if (bLaunchHeld && LaunchHold >= 1.f)
+	{
+		bLaunchHeld = false;
+		LaunchHold = 0.f;
+		HandleLaunchClicked();
+	}
+	if (LaunchBar) LaunchBar->Edit().Progress = LaunchHold;
+	if (LaunchPercent)
+	{
+		LaunchPercent->SetVisibility(LaunchHold > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		if (LaunchHold > 0.f) LaunchPercent->SetText(FText::AsPercent(LaunchHold));
+	}
 }
 
 void UKnightQuestMenuWidget::HandleLaunchClicked()

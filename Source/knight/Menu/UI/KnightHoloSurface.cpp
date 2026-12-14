@@ -502,6 +502,13 @@ namespace
 				if (FillAlpha > 0.f) Box(FVector2f(1.f), Size - FVector2f(2.f), S.Fill.CopyWithNewOpacity(S.Fill.A * FillAlpha));
 				Outline(FVector2f(0.5f), Size - FVector2f(0.5f), bUsable ? S.Color : S.Color.CopyWithNewOpacity(S.Color.A * 0.5f));
 				if (bHot) Lines({ {S.Strip, 1.f}, {S.Strip, Size.Y - 1.f} }, S.Accent);
+				if (S.Progress > 0.f)
+				{
+					// Hold to launch: the bar charges from the left with a bright leading edge.
+					const float Edge = 1.f + (Size.X - 2.f) * FMath::Min(S.Progress, 1.f);
+					Box(FVector2f(1.f), FVector2f(Edge - 1.f, Size.Y - 2.f), S.Accent.CopyWithNewOpacity(S.Accent.A * .34f));
+					Lines({ {Edge, 1.f}, {Edge, Size.Y - 1.f} }, S.Accent, 2.f);
+				}
 				break;
 			}
 			}
