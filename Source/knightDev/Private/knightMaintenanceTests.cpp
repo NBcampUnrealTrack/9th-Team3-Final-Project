@@ -69,6 +69,7 @@ namespace
 				UE_LOG(LogknightDev, Error, TEXT("Phase9 IntegrationCases setup failed mode=%s"), *Mode);
 				return;
 			}
+			if (Mode == TEXT("Navigation") || Mode.StartsWith(TEXT("Equipment"))) OpenMaintenanceForTestSlot(Saves);
 			UknightSaveGame* const Save = Saves->GetSaveGame();
 			const UknightMaterialItemDefinition* const Hide = LoadObject<UknightMaterialItemDefinition>(nullptr,
 				TEXT("/Game/Knight/Items/Materials/Janyeol/DA_Material_Janyeol_Hide.DA_Material_Janyeol_Hide"));
@@ -95,12 +96,23 @@ namespace
 					Check(Menu->ShowPage(EKnightMainMenuPage::Inventory), TEXT("serialized legacy page redirects to Materials"));
 					UWidgetSwitcher* const Switcher = Cast<UWidgetSwitcher>(Menu->WidgetTree->FindWidget(TEXT("Switcher_MaintenanceRuntime")));
 					UKnightMaintenanceWidget* const Maintenance = Switcher ? Cast<UKnightMaintenanceWidget>(Switcher->GetActiveWidget()) : nullptr;
+					// 이 메뉴는 화면에 붙이지 않아 틱이 돌지 않는다. 정비 입장·퇴장 연출은 실제 화면에서 프레임마다 진행되므로
+					// 여기서 끝까지 진행시켜야 다음 입력이 받아진다(연출 중 입력은 무시되고, 퇴장이 끝나야 Home이 된다).
+					auto Settle = [Maintenance]()
+					{
+						if (!Maintenance) return;
+						if (Maintenance->IsTransitionExiting()) Maintenance->TickExit(1.f);
+						if (Maintenance->IsTransitionActive()) Maintenance->CancelTransition();
+					};
+					Settle();
 					Check(Menu->GetCurrentPage() == EKnightMainMenuPage::Maintenance && Maintenance
 						&& Maintenance->IsMaterialsViewOpen(), TEXT("shortcut uses real maintenance Materials view"));
 					Check(!Menu->WidgetTree->FindWidget(TEXT("Panel_InventoryRuntime")), TEXT("legacy inventory panel is not constructed"));
-					Check(Menu->ToggleMaterialsShortcut() && Menu->GetCurrentPage() == EKnightMainMenuPage::Home,
+					bool bAccepted = Menu->ToggleMaterialsShortcut(); Settle();
+					Check(bAccepted && Menu->GetCurrentPage() == EKnightMainMenuPage::Home,
 						TEXT("Materials shortcut returns directly Home"));
-					Check(Menu->ToggleMaterialsShortcut() && Switcher && Switcher->GetActiveWidget() == Maintenance
+					bAccepted = Menu->ToggleMaterialsShortcut(); Settle();
+					Check(bAccepted && Switcher && Switcher->GetActiveWidget() == Maintenance
 						&& Maintenance->IsMaterialsViewOpen(), TEXT("repeat entry reuses one widget with fresh Materials state"));
 					Check(Menu->ShowPage(EKnightMainMenuPage::Home), TEXT("normal page exit works"));
 					Check(Menu->ShowPage(EKnightMainMenuPage::Maintenance) && Menu->GetCurrentPage() == EKnightMainMenuPage::Home,
@@ -121,16 +133,22 @@ namespace
 						UCommonButtonBase* const Choice = Cast<UCommonButtonBase>(Menu->GetWidgetFromName(ChoiceName));
 						Check(Choice != nullptr, ChoiceName);
 						if (Choice) Choice->OnClicked().Broadcast();
+						Settle();
 						Check(Menu->GetCurrentPage() == EKnightMainMenuPage::Maintenance && Maintenance
 							&& !Maintenance->IsMaterialsViewOpen() && Submenu && !(Submenu->GetVisibility() == ESlateVisibility::Visible), TEXT("choice opens destination and hides submenu"));
 
-						Check(Menu->RequestBack() && Menu->GetCurrentPage() == EKnightMainMenuPage::Home && Submenu && (Submenu->GetVisibility() == ESlateVisibility::Visible),
-							TEXT("destination Back restores Home with submenu expanded"));
+						// 정비 화면에서 돌아오면 하위 메뉴를 다시 펼치지 않고 정비 항목에 포커스를 둔다(나가기 연출 변경 이후 동작).
+						bAccepted = Menu->RequestBack(); Settle();
+						Check(bAccepted && Menu->GetCurrentPage() == EKnightMainMenuPage::Home && Submenu && !(Submenu->GetVisibility() == ESlateVisibility::Visible),
+							TEXT("destination Back restores Home with submenu collapsed"));
 					}
-					Check(Menu->ShowPage(EKnightMainMenuPage::Codex) && Submenu && !(Submenu->GetVisibility() == ESlateVisibility::Visible), TEXT("other Home destination dismisses submenu"));
-					Menu->ShowPage(EKnightMainMenuPage::Home);
-					Check(Menu->ToggleMaterialsShortcut() && Menu->RequestBack() && Menu->GetCurrentPage() == EKnightMainMenuPage::Home
+					bAccepted = Menu->ToggleMaterialsShortcut(); Settle();
+					bAccepted = bAccepted && Menu->RequestBack(); Settle();
+					Check(bAccepted && Menu->GetCurrentPage() == EKnightMainMenuPage::Home
 						&& Submenu && !(Submenu->GetVisibility() == ESlateVisibility::Visible), TEXT("Materials shortcut Back returns directly Home without submenu"));
+					// 도감 복귀도 메뉴 틱에서 진행되는 연출이라 이 메뉴에서는 Home으로 돌아오지 않는다. 마지막에 확인한다.
+					Menu->ShowPage(EKnightMainMenuPage::Maintenance);
+					Check(Menu->ShowPage(EKnightMainMenuPage::Codex) && Submenu && !(Submenu->GetVisibility() == ESlateVisibility::Visible), TEXT("other Home destination dismisses submenu"));
 				}
 			}
 			else if (Mode == TEXT("EquipmentEquip") || Mode == TEXT("EquipmentUnequip"))
@@ -210,6 +228,7 @@ namespace
 					Confirm->OnClicked().Broadcast();
 					Check(Progression->GetEquippedPart(HeadTag) != HeadB, TEXT("stale confirmation cannot equip previous profile item"));
 					Check(Saves->SelectSlot(TEXT("Phase9EquipmentEquip")), TEXT("return to isolated equipment profile"));
+					OpenMaintenanceForTestSlot(Saves);
 					UknightSaveGame* const Active = Saves->GetSaveGame();
 					if (Active)
 					{
@@ -217,6 +236,9 @@ namespace
 						Active->ItemCounts.Add(HeadBId, 1);
 						Active->EquippedItems.Add(HeadTag, HeadAId);
 						Active->Money = 4321;
+						// 프로필이 바뀌면 정비 화면은 닫힌다(HandleActiveSlotChanged). 돌아온 프로필에서 다시 연다.
+						Widget->Open(EKnightMaintenanceDestination::Crafting);
+						EquipmentTab->OnClicked().Broadcast();
 						Progression->OnProgressionChanged.Broadcast();
 						if (HeadRow()) HeadRow()->OnClicked().Broadcast();
 						Execute->OnClicked().Broadcast();
