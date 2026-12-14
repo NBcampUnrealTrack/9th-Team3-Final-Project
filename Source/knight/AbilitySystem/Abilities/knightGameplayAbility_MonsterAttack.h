@@ -257,6 +257,7 @@ protected:
 
 	/** 이번 발동에서 연속 패링의 앞 타(판정 구간 플래그가 아닌 공격 단위)가 패링당했다. */
 	bool bChainParried = false;
+
 	void FinishFollowupDamage();
 	void StopStartTurn();
 	/** 발동할 때 시작한 몸 돌리기(StartTurn)가 아직 진행 중인가. */
@@ -404,6 +405,22 @@ protected:
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|FollowUp")
 	TArray<TSubclassOf<UknightGameplayAbility_MonsterAttack>> ParriedFollowUpAttacks;
+
+	/**
+	 * 연속 패링: 앞 타가 패링당하면 플레이어가 밀려난 만큼 다시 밀고 들어온다(최대 이 거리, 0이면 끔).
+	 * 패링 순간의 타깃 거리로 돌아갈 만큼만 움직이므로 그때보다 가까이 붙지 않는다.
+	 * 판정 구간 bParryContinues로 정한 앞 타와 ParriedFollowUpAttacks로 정한 앞 타 모두에 쓴다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Chain Parry", meta=(ClampMin=0, Units="cm"))
+	float ChainParryAdvanceMaxDistance = 0.f;
+
+	/** 패링부터 전진 시작까지(실제 초). 패링 히트스톱과 플레이어가 밀려나는 시간이 끝난 뒤로 둔다(그 전에 재면 벌어진 거리가 없다). */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Chain Parry", meta=(ClampMin=0, Units="s", EditCondition="ChainParryAdvanceMaxDistance > 0"))
+	float ChainParryAdvanceDelay = 0.15f;
+
+	/** 전진에 걸리는 시간. 애니메이션 루트 모션에 더해지고, 앞 공격이 끝나 다음 공격으로 넘어가도 이어진다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Chain Parry", meta=(ClampMin=0.05, Units="s", EditCondition="ChainParryAdvanceMaxDistance > 0"))
+	float ChainParryAdvanceDuration = 0.3f;
 
 	/** 연계가 나오지 않았을 때 AfterAttackMoves를 쓸 확률. 낮추면 공격 뒤 그 자리에 남아 반격할 틈이 생긴다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|FollowUp", meta=(ClampMin=0, ClampMax=1))

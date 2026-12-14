@@ -149,6 +149,12 @@ public:
 	bool IsChainParryFinishReady() const;
 	/** 마지막 타가 판정됐다(패링이든 아니든). 기록을 비운다. */
 	void ClearChainParry() { ChainParryStreak = 0; ChainParryTime = -1.0; }
+	/**
+	 * 앞 타가 패링당했다: 지금 Target과의 거리를 기억해 두고, Delay초 뒤 그 거리로 돌아갈 만큼(최대 MaxDistance) Duration 동안 밀고 들어온다.
+	 * 패링 순간보다 가까이 붙지는 않는다. 앞 공격이 끝나 다음 공격(흑관 ClawCombo → Bite)으로 넘어가도 이어지도록
+	 * 어빌리티가 아니라 이동 컴포넌트에 가산 루트 모션으로 건다(애니메이션 루트 모션은 그대로 둔다).
+	 */
+	void BeginChainParryAdvance(const AActor& Target, float MaxDistance, float Delay, float Duration);
 	UknightMonsterMovementComponent* GetMonsterMovementComponent() const;
 	const UknightMonsterDefinition* GetMonsterDefinition() const { return MonsterDefinition; }
 	bool ShouldShowParryTell() const { return bShowParryTell; }
@@ -333,6 +339,14 @@ protected:
 	int32 ChainParryStreak = 0;
 	/** 마지막으로 앞 타가 판정된 월드 시각. */
 	double ChainParryTime = -1.0;
+
+	void StartChainParryAdvance();
+	FTimerHandle ChainParryAdvanceTimer;
+	TWeakObjectPtr<const AActor> ChainParryAdvanceTarget;
+	/** 앞 타 패링 순간의 타깃과의 수평 거리. 이 거리까지만 다가간다. */
+	float ChainParryAdvanceFromDistance = 0.f;
+	float ChainParryAdvanceMaxDistance = 0.f;
+	float ChainParryAdvanceDuration = 0.f;
 
 	/** ParriedPoiseBlockedTags가 붙으면 경직도를 가득 채운다. */
 	void HandleParriedPoiseBlockedChanged(const FGameplayTag Tag, int32 NewCount);

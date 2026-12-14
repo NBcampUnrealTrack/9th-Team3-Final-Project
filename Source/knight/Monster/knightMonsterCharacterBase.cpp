@@ -60,6 +60,7 @@
 #include "System/knightGameplayTags.h"
 #include "System/knightTeams.h"
 #include "TimerManager.h"
+#include "GameFramework/RootMotionSource.h"
 #include "knight.h"
 #include "knightPerfCounters.h"
 
@@ -1232,6 +1233,51 @@ bool AknightMonsterCharacterBase::IsChainParryFinishReady() const
 	const UWorld* const World = GetWorld();
 	return World && ChainParryStreak > 0 && ChainParryTime >= 0.0
 		&& World->GetTimeSeconds() - ChainParryTime <= knightMonsterChainParry::ChainParryWindow;
+}
+
+void AknightMonsterCharacterBase::BeginChainParryAdvance(const AActor& Target, float MaxDistance, float Delay, float Duration)
+{
+	UWorld* const World = GetWorld();
+	if (!World || MaxDistance <= 0.f || Duration <= 0.f)
+	{
+		return;
+	}
+	// 플레이어의 패링 밀림은 이 다음부터 움직이므로, 지금 거리가 밀리기 전 거리다.
+	ChainParryAdvanceTarget = &Target;
+	ChainParryAdvanceFromDistance = static_cast<float>((Target.GetActorLocation() - GetActorLocation()).Size2D());
+	ChainParryAdvanceMaxDistance = MaxDistance;
+	ChainParryAdvanceDuration = Duration;
+	World->GetTimerManager().SetTimer(ChainParryAdvanceTimer, this, &ThisClass::StartChainParryAdvance, FMath::Max(Delay, 0.01f), false);
+}
+
+void AknightMonsterCharacterBase::StartChainParryAdvance()
+{
+	const AActor* const Target = ChainParryAdvanceTarget.Get();
+	ChainParryAdvanceTarget.Reset();
+	UCharacterMovementComponent* const Movement = GetCharacterMovement();
+	const UAbilitySystemComponent* const ASC = GetAbilitySystemComponent();
+	// 그 사이 경직·사망했으면 들어오지 않는다.
+	if (!Target || !Movement || IsDead() || (ASC && ASC->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Reacting)))
+	{
+		return;
+	}
+	const FVector ToTarget = Target->GetActorLocation() - GetActorLocation();
+	const float Distance = FMath::Clamp(static_cast<float>(ToTarget.Size2D()) - ChainParryAdvanceFromDistance, 0.f, ChainParryAdvanceMaxDistance);
+	if (Distance < 1.f)
+	{
+		UE_LOG(LogknightAI, Verbose, TEXT("%s: chain parry advance skipped (no gap to close)."), *GetName());
+		return;
+	}
+	const TSharedPtr<FRootMotionSource_ConstantForce> Force = MakeShared<FRootMotionSource_ConstantForce>();
+	Force->InstanceName = TEXT("ChainParryAdvance");
+	// 가산: 공격 애니메이션의 루트 모션을 끄지 않고 그 위에 더한다.
+	Force->AccumulateMode = ERootMotionAccumulateMode::Additive;
+	Force->Priority = 5;
+	Force->Force = ToTarget.GetSafeNormal2D() * (Distance / ChainParryAdvanceDuration);
+	Force->Duration = ChainParryAdvanceDuration;
+	Movement->ApplyRootMotionSource(Force);
+	UE_LOG(LogknightAI, Log, TEXT("%s: advances %.0f cm over %.2f s after a chain lead-in parry (gap %.0f cm)."),
+		*GetName(), Distance, ChainParryAdvanceDuration, static_cast<float>(ToTarget.Size2D()) - ChainParryAdvanceFromDistance);
 }
 
 void AknightMonsterCharacterBase::HandleParried(const FGameplayEventData* Payload)
