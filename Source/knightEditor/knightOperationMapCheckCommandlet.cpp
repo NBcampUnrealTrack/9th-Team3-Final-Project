@@ -285,8 +285,12 @@ int32 UknightOperationMapCheckCommandlet::Main(const FString& Params)
 		Check(Map->LeaderTarget.Get() == Panel, TEXT("connector keeps the actual details target"));
         const auto ScrollGeometry = Panel->RewardScroll->GetCachedGeometry();
         const auto LaunchGeometry = Panel->LaunchButton->GetCachedGeometry();
-        const float ScrollBottom = ScrollGeometry.GetAbsolutePosition().Y + ScrollGeometry.GetAbsoluteSize().Y;
-        Check(ScrollBottom <= LaunchGeometry.GetAbsolutePosition().Y && LaunchGeometry.GetAbsoluteSize().Y > 20.f, TEXT("reward scroll stays above fixed accessible launch button at every resolution"));
+        // The briefing panel draws its rows in perspective. The projection keeps top-to-bottom order, so compare the
+        // layout rectangles rather than the drawn corners.
+        const FSlateLayoutTransform ScrollLayout = ScrollGeometry.GetAccumulatedLayoutTransform();
+        const FSlateLayoutTransform LaunchLayout = LaunchGeometry.GetAccumulatedLayoutTransform();
+        const float ScrollBottom = ScrollLayout.GetTranslation().Y + ScrollGeometry.GetLocalSize().Y * ScrollLayout.GetScale();
+        Check(ScrollBottom <= LaunchLayout.GetTranslation().Y && LaunchGeometry.GetAbsoluteSize().Y > 20.f, TEXT("reward scroll stays above fixed accessible launch button at every resolution"));
         const FName BeforeWheel = Panel->DisplayedQuestId;
         const FVector2D Cursor = ScrollGeometry.GetAbsolutePosition()+FVector2D(20,20);
         FPointerEvent RewardWheel(0,Cursor,Cursor,TSet<FKey>(),EKeys::Invalid,-1,FModifierKeysState());

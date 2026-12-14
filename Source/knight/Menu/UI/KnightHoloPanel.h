@@ -2,10 +2,9 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "Menu/UI/KnightHoloSurface.h"
 #include "KnightHoloPanel.generated.h"
 
-class UFont;
-class UTexture2D;
 class UTextBlock;
 
 /**
@@ -77,39 +76,17 @@ private:
 		int32 AppliedStyle = INDEX_NONE;
 	};
 
-	void BuildTextures();
 	void UpdateItems(const FGeometry& MyGeometry);
 	void ApplyLabelStyle(FItem& Item, int32 Style) const;
-	/** Projection derivative at a flat point, as a Slate render matrix (row vectors: du row, dv row). */
-	FMatrix2x2f Jacobian(const FVector2f& Flat) const;
-	/** Render transform that lays a flat-space rectangle onto the projection, linearised at its centre. */
-	FSlateRenderTransform TransformFor(const FVector2f& FlatPos, const FVector2f& Size) const;
-
-	void DrawSurface(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, UTexture2D* Texture, FSlateBrush& Brush,
-		const FVector2f& UVScale, const FVector2f& UVOffset, float Alpha) const;
-	void DrawPolyline(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, TArrayView<const FVector2f> FlatPoints,
-		const FLinearColor& Color, float Thickness = 1.f) const;
-	void DrawRect(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FVector2f& Min, const FVector2f& Max,
-		const FLinearColor& Color) const;
-	/** Text with its top-left at a flat point; Tracking adds flat units between glyphs. Returns the width in flat units. */
-	float DrawText(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FVector2f& FlatPos, const FText& Text,
-		const FSlateFontInfo& Font, const FLinearColor& Color, float Tracking = 0.f) const;
-	FSlateFontInfo MakeFont(FName Typeface, int32 Size, int32 LetterSpacing = 0) const;
 
 	TArray<FItem> Items;
 	FText Caption;
 	FText Footer;
 	FText LockedLabel;
 
-	UPROPERTY(Transient) TObjectPtr<UFont> Font;
-	/** Glass tint, scanlines and the pixel break-up along the edges: static. */
-	UPROPERTY(Transient) TObjectPtr<UTexture2D> GlassTexture;
-	/** Grain, one texel per 2x2 units, shifted every GrainStep so it shimmers like a live display. */
-	UPROPERTY(Transient) TObjectPtr<UTexture2D> GrainTexture;
-	mutable FSlateBrush GlassBrush;
-	mutable FSlateBrush GrainBrush;
+	/** Glass, noise and the lean; Surface.Angle is the live angle. */
+	FKnightHoloSurface Surface;
 
-	float Angle = 34.f;
 	float HoverExitLeft = 0.f;
 	float NavigationLeft = 0.f;
 	int32 LastHot = INDEX_NONE;
@@ -118,12 +95,4 @@ private:
 	/** Selection corners glide between entries. */
 	FVector2f BracketMin = FVector2f::ZeroVector, BracketMax = FVector2f::ZeroVector;
 	float BracketAlpha = 0.f;
-
-	FVector2f GrainOffset = FVector2f::ZeroVector;
-	float GrainClock = 0.f;
-	float GlitchWait = 3.f;
-	float GlitchLeft = 0.f;
-	/** Short bright runs on the left/right edge for a frame or two: x, y, length, height in flat units. */
-	TArray<FVector4f> Glitches;
-	FRandomStream Random;
 };

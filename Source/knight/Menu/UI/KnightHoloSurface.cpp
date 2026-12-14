@@ -1,0 +1,578 @@
+#include "Menu/UI/KnightHoloSurface.h"
+
+#include "Engine/Font.h"
+#include "Engine/Texture2D.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Layout/ArrangedChildren.h"
+#include "Rendering/DrawElements.h"
+#include "Rendering/SlateRenderer.h"
+#include "Styling/CoreStyle.h"
+#include "TextureResource.h"
+#include "Widgets/SLeafWidget.h"
+
+namespace KnightHolo
+{
+	constexpr float CornerCut = 22.f;
+	constexpr float CornerTick = 26.f;
+	constexpr float EdgeBand = 26.f;    // pixel break-up thins out over this distance from the edge
+	constexpr int32 GrainPad = 64;      // extra grain texels to shift into
+
+	/** Straight-alpha "over" in 8-bit sRGB, enough for a few hundred specks. */
+	void Over(FColor& Dst, const FColor& Src, float Alpha)
+	{
+		const float DstA = Dst.A / 255.f;
+		const float OutA = Alpha + DstA * (1.f - Alpha);
+		if (OutA <= 0.f) return;
+		auto Mix = [&](uint8 S, uint8 D) { return (uint8)FMath::Clamp(FMath::RoundToInt((S * Alpha + D * DstA * (1.f - Alpha)) / OutA), 0, 255); };
+		Dst = FColor(Mix(Src.R, Dst.R), Mix(Src.G, Dst.G), Mix(Src.B, Dst.B), (uint8)FMath::RoundToInt(OutA * 255.f));
+	}
+
+	UTexture2D* MakeTexture(int32 Width, int32 Height, const TArray<FColor>& Pixels, TextureFilter Filter)
+	{
+		UTexture2D* const Texture = UTexture2D::CreateTransient(Width, Height, PF_B8G8R8A8);
+		if (!Texture || !Texture->GetPlatformData() || Texture->GetPlatformData()->Mips.IsEmpty()) return nullptr;
+		Texture->Filter = Filter;
+		Texture->SRGB = true;
+		Texture->AddressX = Texture->AddressY = TA_Clamp;
+		FTexture2DMipMap& Mip = Texture->GetPlatformData()->Mips[0];
+		FMemory::Memcpy(Mip.BulkData.Lock(LOCK_READ_WRITE), Pixels.GetData(), Pixels.Num() * sizeof(FColor));
+		Mip.BulkData.Unlock();
+		Texture->UpdateResource();
+		return Texture;
+	}
+
+	float Gauss(FRandomStream& Random, float Sigma)
+	{
+		const float U = FMath::Max(Random.GetFraction(), 1e-6f), V = Random.GetFraction();
+		return FMath::Sqrt(-2.f * FMath::Loge(U)) * FMath::Cos(UE_TWO_PI * V) * Sigma;
+	}
+
+	FSlateResourceHandle Handle(FSlateBrush& Brush)
+	{
+		return FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetRenderer()->GetResourceHandle(Brush) : FSlateResourceHandle();
+	}
+}
+
+void FKnightHoloSurface::Initialize(int32 Seed)
+{
+	using namespace KnightHolo;
+	Random.Initialize(Seed);
+	const int32 W = FMath::RoundToInt(Size.X), H = FMath::RoundToInt(Size.Y);
+
+	// Glass: navy at 47%, a brighter row every 4 units, specks and a few short runs hugging the edges.
+	TArray<FColor> Pixels;
+	Pixels.Init(FColor(Glass.R, Glass.G, Glass.B, 120), W * H);
+	for (int32 Y = 0; Y < H; Y += 4)
+		for (int32 X = 0; X < W; ++X)
+		{
+			FColor& P = Pixels[Y * W + X];
+			P = FColor(P.R + 6, P.G + 6, P.B + 6, P.A + 10);
+		}
+	auto Fill = [&](int32 X0, int32 Y0, int32 SizeX, int32 SizeY, float Alpha)
+	{
+		for (int32 Y = FMath::Max(Y0, 0); Y < FMath::Min(Y0 + SizeY, H); ++Y)
+			for (int32 X = FMath::Max(X0, 0); X < FMath::Min(X0 + SizeX, W); ++X)
+				Over(Pixels[Y * W + X], Line, Alpha);
+	};
+	for (int32 Index = 0, Count = FMath::RoundToInt((W + H) * 0.9f); Index < Count; ++Index)
+	{
+		const float T = FMath::Pow(Random.GetFraction(), 2.2f) * EdgeBand;   // mostly right at the edge
+		const float U = Random.GetFraction();
+		static constexpr int32 Sizes[] = { 1, 1, 2, 2, 3 };
+		const int32 Speck = Sizes[Random.RandHelper(5)];
+		FVector2f At;
+		switch (Random.RandHelper(4))
+		{
+		case 0: At = FVector2f(U * W, T); break;
+		case 1: At = FVector2f(W - 1 - T, U * H); break;
+		case 2: At = FVector2f(U * W, H - 1 - T); break;
+		default: At = FVector2f(T, U * H); break;
+		}
+		Fill((int32)At.X, (int32)At.Y, Speck, Speck, 90.f / 255.f * (1.f - T / EdgeBand) * Random.FRandRange(0.3f, 1.f));
+	}
+	for (int32 Index = 0; Index < 5; ++Index)
+	{
+		const int32 Y = (int32)(Random.FRandRange(0.08f, 0.92f) * H);
+		const int32 Height = Random.RandHelper(3) == 2 ? 2 : 1;
+		const int32 Length = (int32)Random.FRandRange(17.f, 55.f);
+		const int32 X0 = Random.GetFraction() < 0.5f ? (int32)Random.FRandRange(2.f, 10.f) : W - Length - (int32)Random.FRandRange(2.f, 10.f);
+		Fill(X0, Y, Length, Height, Random.FRandRange(40.f, 90.f) / 255.f);
+	}
+	GlassTexture.Reset(MakeTexture(W, H, Pixels, TF_Bilinear));
+
+	// Grain: 2x2-unit blocks; positive makes the glass denser, negative lets a little light through.
+	const int32 GW = W / 2 + GrainPad, GH = H / 2 + GrainPad;
+	TArray<FColor> Grain;
+	Grain.SetNumUninitialized(GW * GH);
+	for (FColor& P : Grain)
+	{
+		const float N = Gauss(Random, 9.f) / 255.f;
+		P = N >= 0.f ? FColor(Glass.R, Glass.G, Glass.B, (uint8)FMath::Min(255, FMath::RoundToInt(N * 255.f)))
+			: FColor(Ink.R, Ink.G, Ink.B, (uint8)FMath::Min(255, FMath::RoundToInt(-N * 0.4f * 255.f)));
+	}
+	GrainTexture.Reset(MakeTexture(GW, GH, Grain, TF_Nearest));
+
+	GlassBrush.SetResourceObject(GlassTexture.Get());
+	GlassBrush.ImageSize = FVector2D(W, H);
+	GrainBrush.SetResourceObject(GrainTexture.Get());
+	GrainBrush.ImageSize = FVector2D(GW, GH);
+}
+
+void FKnightHoloSurface::Tick(float DeltaTime)
+{
+	using namespace KnightHolo;
+	const float Delta = FMath::Clamp(DeltaTime, 0.f, 0.1f);
+	// Live-display texture: grain shifts every 0.1 s, an edge glitch flickers for a frame or two every few seconds.
+	GrainClock += Delta;
+	if (GrainClock >= 0.1f)
+	{
+		GrainClock = 0.f;
+		GrainOffset = FVector2f(Random.RandHelper(GrainPad), Random.RandHelper(GrainPad));
+	}
+	GlitchLeft = FMath::Max(0.f, GlitchLeft - Delta);
+	if (GlitchLeft <= 0.f) Glitches.Reset();
+	GlitchWait -= Delta;
+	if (GlitchWait <= 0.f)
+	{
+		GlitchWait = Random.FRandRange(2.5f, 5.5f);
+		GlitchLeft = 0.06f;
+		for (int32 Index = 0, Count = 1 + Random.RandHelper(3); Index < Count; ++Index)
+		{
+			const float Length = Random.FRandRange(17.f, 55.f);
+			const bool bLeft = Random.GetFraction() < 0.5f;
+			Glitches.Add(FVector4f(bLeft ? Random.FRandRange(2.f, 10.f) : Size.X - Length - Random.FRandRange(2.f, 10.f),
+				Random.FRandRange(0.05f, 0.95f) * Size.Y, Length, Random.FRandRange(1.f, 2.5f)));
+		}
+	}
+}
+
+FVector2f FKnightHoloCamera::Project(const FVector2f& Flat) const
+{
+	// Distance from the hinge turns into depth; the hinge edge itself stays where the layout put it.
+	const float Radians = FMath::DegreesToRadians(Angle);
+	const float Along = bHingeRight ? Size.X - Flat.X : Flat.X;
+	const float X = bHingeRight ? Size.X - Along * FMath::Cos(Radians) : Along * FMath::Cos(Radians);
+	const float K = Focal / (Focal + Along * FMath::Sin(Radians));
+	const float Eye = EyeY >= 0.f ? EyeY : Size.Y * 0.5f;
+	return FVector2f(VanishX + (X - VanishX) * K, Eye + (Flat.Y - Eye) * K);
+}
+
+FMatrix2x2f FKnightHoloSurface::Jacobian(const FVector2f& Flat) const
+{
+	const FVector2f DU = Project(Flat + FVector2f(0.5f, 0.f)) - Project(Flat - FVector2f(0.5f, 0.f));
+	const FVector2f DV = Project(Flat + FVector2f(0.f, 0.5f)) - Project(Flat - FVector2f(0.f, 0.5f));
+	return FMatrix2x2f(DU.X, DU.Y, DV.X, DV.Y);
+}
+
+FSlateRenderTransform FKnightHoloSurface::TransformFor(const FVector2f& FlatPos, const FVector2f& RectSize) const
+{
+	// Slate maps a child point q to q*M + T before the layout offset. Pick T so the rectangle's centre lands exactly
+	// on the projection and its edges follow the local slope there.
+	const FVector2f Half = RectSize * 0.5f;
+	const FMatrix2x2f M = Jacobian(FlatPos + Half);
+	return FSlateRenderTransform(M, Project(FlatPos + Half) - M.TransformPoint(Half) - FlatPos);
+}
+
+void FKnightHoloSurface::ApplyTo(SWidget& Widget, const FVector2f& FlatPos, const FVector2f& RectSize) const
+{
+	// Reapplied every tick in case UMG resynchronises it; Slate ignores an unchanged value.
+	Widget.SetRenderTransformPivot(FVector2D::ZeroVector);
+	Widget.SetRenderTransform(TransformFor(FlatPos, RectSize));
+}
+
+namespace KnightHolo
+{
+	/** Hands an ornament its exact projection (defined next to the ornament widget below). */
+	void SetDecorWarp(SWidget& Widget, const FKnightHoloCamera& Camera, const FSlateRenderTransform& PanelToLocal, const FVector2f& FlatPos);
+}
+
+void FKnightHoloSurface::ProjectRows(SWidget& Root, const FGeometry& RootGeometry, const FGeometry& PanelGeometry,
+	const TSet<const SWidget*>& Rows) const
+{
+	if (Rows.IsEmpty()) return;
+	static const FName BorderType(TEXT("SBorder")), ButtonType(TEXT("SButton")), CommonButtonType(TEXT("SCommonButton")), DecorType(TEXT("SKnightHoloDecor"));
+	// Measure with layout transforms only: arranged geometry already carries each widget's own render transform, and
+	// reading that back would feed this pass's projection into the next one (content settles halfway).
+	const FVector2f PanelAbs = FVector2f(PanelGeometry.GetAccumulatedLayoutTransform().GetTranslation());
+	const float Scale = FMath::Max(PanelGeometry.GetAccumulatedLayoutTransform().GetScale(), KINDA_SMALL_NUMBER);
+	const FKnightHoloCamera Cam = Camera();
+	// ToPanel: where the walked widget's local points end up in panel space, with every transform written so far.
+	TFunction<void(SWidget&, const FGeometry&, const FSlateRenderTransform&, bool)> Walk =
+		[&](SWidget& Widget, const FGeometry& Geometry, const FSlateRenderTransform& ToPanel, bool bInRow)
+	{
+		const FVector2f Origin(Geometry.GetAccumulatedLayoutTransform().GetTranslation());
+		FArrangedChildren Arranged(EVisibility::All);
+		Widget.ArrangeChildren(Geometry, Arranged);
+		for (int32 Index = 0; Index < Arranged.Num(); ++Index)
+		{
+			const FArrangedWidget& Child = Arranged[Index];
+			SWidget& ChildWidget = Child.Widget.Get();
+			const FVector2f ChildOrigin(Child.Geometry.GetAccumulatedLayoutTransform().GetTranslation());
+			const FVector2f Offset = (ChildOrigin - Origin) / Scale;
+			const FVector2f FlatPos = (ChildOrigin - PanelAbs) / Scale;
+			const FVector2f ChildSize = Child.Geometry.GetLocalSize();
+			const FChildren* const Grandchildren = ChildWidget.GetChildren();
+			const bool bLeaf = !Grandchildren || Grandchildren->Num() == 0;
+			const FName Type = ChildWidget.GetType();
+			const bool bRow = Rows.Contains(&ChildWidget);
+			const bool bElement = bInRow && (bLeaf || Type == BorderType || Type == ButtonType || Type == CommonButtonType);
+			FSlateRenderTransform ChildToPanel = Concatenate(FSlateRenderTransform(Offset), ToPanel);
+			if ((bRow || bElement) && ChildSize.X > 0.f && ChildSize.Y > 0.f)
+			{
+				// Wanted: local point q lands on the projection linearised at this widget's centre. Undo what the
+				// parents already do, then the layout offset Slate applies after the render transform.
+				const FSlateRenderTransform Projected = Concatenate(TransformFor(FlatPos, ChildSize), FSlateRenderTransform(FlatPos));
+				ChildWidget.SetRenderTransformPivot(FVector2D::ZeroVector);
+				ChildWidget.SetRenderTransform(Concatenate(Concatenate(Projected, ToPanel.Inverse()), FSlateRenderTransform(-Offset)));
+				ChildToPanel = Projected;
+				if (Type == DecorType) KnightHolo::SetDecorWarp(ChildWidget, Cam, Projected.Inverse(), FlatPos);
+			}
+			if (!bLeaf) Walk(ChildWidget, Child.Geometry, ChildToPanel, bInRow || bRow);
+		}
+	};
+	Walk(Root, RootGeometry, FSlateRenderTransform(), false);
+}
+
+FSlateFontInfo FKnightHoloSurface::MakeFont(FName Typeface, int32 FontSize, int32 LetterSpacing)
+{
+	static TWeakObjectPtr<UFont> Cached;
+	if (!Cached.IsValid()) Cached = LoadObject<UFont>(nullptr, TEXT("/Game/Knight/UI/Style/Fonts/F_Knight_PlexKR.F_Knight_PlexKR"));
+	FSlateFontInfo Info = Cached.IsValid() ? FSlateFontInfo(Cached.Get(), FontSize, Typeface) : FCoreStyle::GetDefaultFontStyle(Typeface, FontSize);
+	Info.LetterSpacing = LetterSpacing;
+	return Info;
+}
+
+void FKnightHoloSurface::DrawSurface(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, UTexture2D* Texture, FSlateBrush& Brush,
+	const FVector2f& UVScale, const FVector2f& UVOffset, float Alpha) const
+{
+	if (!Texture) return;
+	const FSlateResourceHandle Resource = KnightHolo::Handle(Brush);
+	if (!Resource.IsValid()) return;
+	// A grid keeps the texture close to perspective-correct; each triangle maps affinely.
+	constexpr int32 NX = 8, NY = 12;
+	const FSlateRenderTransform& ToWindow = Geometry.GetAccumulatedRenderTransform();
+	const FColor Tint(255, 255, 255, (uint8)FMath::Clamp(FMath::RoundToInt(Alpha * 255.f), 0, 255));
+	TArray<FSlateVertex> Verts;
+	TArray<SlateIndex> Indices;
+	Verts.Reserve((NX + 1) * (NY + 1));
+	Indices.Reserve(NX * NY * 6);
+	for (int32 J = 0; J <= NY; ++J)
+		for (int32 I = 0; I <= NX; ++I)
+		{
+			const FVector2f Flat(Size.X * I / NX, Size.Y * J / NY);
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow, Project(Flat), Flat * UVScale + UVOffset, FVector2f(1.f, 1.f), Tint));
+		}
+	for (int32 J = 0; J < NY; ++J)
+		for (int32 I = 0; I < NX; ++I)
+		{
+			const SlateIndex A = J * (NX + 1) + I, B = A + 1, C = A + NX + 1, D = C + 1;
+			Indices.Append({ A, B, D, A, D, C });
+		}
+	FSlateDrawElement::MakeCustomVerts(Out, Layer, Resource, Verts, Indices, nullptr, 0, 0);
+}
+
+void FKnightHoloSurface::PaintGlass(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, float Fade) const
+{
+	DrawSurface(Out, Layer, Geometry, GlassTexture.Get(), GlassBrush, FVector2f(1.f / Size.X, 1.f / Size.Y), FVector2f::ZeroVector, Fade);
+	if (UTexture2D* const Grain = GrainTexture.Get())
+	{
+		const FVector2f GrainSize(Grain->GetSizeX(), Grain->GetSizeY());
+		DrawSurface(Out, Layer + 1, Geometry, Grain, GrainBrush, FVector2f(0.5f, 0.5f) / GrainSize, GrainOffset / GrainSize, Fade);
+	}
+}
+
+void FKnightHoloSurface::PaintFrame(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, float Fade) const
+{
+	using namespace KnightHolo;
+	auto C = [Fade](const FColor& Color, float Alpha) { return Col(Color, Alpha * Fade); };
+	const float W = Size.X, H = Size.Y;
+	// Cut top-left corner, soft glow underneath, brighter corner ticks.
+	const FVector2f Frame[] = { {CornerCut, 0.f}, {W, 0.f}, {W, H}, {0.f, H}, {0.f, CornerCut}, {CornerCut, 0.f} };
+	DrawPolyline(Out, Layer, Geometry, Frame, C(Line, 0.10f), 5.f);
+	DrawPolyline(Out, Layer, Geometry, Frame, C(Line, 0.59f));
+	const FVector2f TickTL[] = { {0.f, CornerCut + CornerTick}, {0.f, CornerCut}, {CornerCut, 0.f}, {CornerCut + CornerTick, 0.f} };
+	const FVector2f TickBR[] = { {W - CornerTick, H}, {W, H}, {W, H - CornerTick} };
+	DrawPolyline(Out, Layer, Geometry, TickTL, C(Line, 1.f));
+	DrawPolyline(Out, Layer, Geometry, TickBR, C(Line, 1.f));
+	if (!bFloorLine) return;
+	const FVector2f Floor[] = { {-12.f, H + 10.f}, {W + 12.f, H + 10.f} };
+	DrawPolyline(Out, Layer, Geometry, Floor, C(Line, 0.06f), 12.f);
+	DrawPolyline(Out, Layer, Geometry, Floor, C(Line, 0.12f), 5.f);
+	const FVector2f FloorCore[] = { {0.f, H + 10.f}, {W, H + 10.f} };
+	DrawPolyline(Out, Layer, Geometry, FloorCore, C(Line, 0.78f));
+}
+
+void FKnightHoloSurface::PaintGlitches(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, float Fade) const
+{
+	for (const FVector4f& Glitch : Glitches)
+		DrawRect(Out, Layer, Geometry, FVector2f(Glitch.X, Glitch.Y), FVector2f(Glitch.X + Glitch.Z, Glitch.Y + Glitch.W),
+			KnightHolo::Col(KnightHolo::Line, 0.45f * Fade));
+}
+
+void FKnightHoloSurface::DrawPolyline(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, TArrayView<const FVector2f> FlatPoints,
+	const FLinearColor& Color, float Thickness) const
+{
+	// Straight lines stay straight under a projection, so mapping the vertices is exact.
+	TArray<FVector2f> Points;
+	Points.Reserve(FlatPoints.Num());
+	for (const FVector2f& Point : FlatPoints) Points.Add(Project(Point));
+	FSlateDrawElement::MakeLines(Out, Layer, Geometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color, true, Thickness);
+}
+
+void FKnightHoloSurface::DrawRect(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FVector2f& Min, const FVector2f& Max,
+	const FLinearColor& Color) const
+{
+	const FVector2f RectSize = Max - Min;
+	const FGeometry Child = Geometry.MakeChild(RectSize, FSlateLayoutTransform(Min), TransformFor(Min, RectSize), FVector2f::ZeroVector);
+	FSlateDrawElement::MakeBox(Out, Layer, Child.ToPaintGeometry(), FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")), ESlateDrawEffect::None, Color);
+}
+
+float FKnightHoloSurface::DrawText(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FVector2f& FlatPos, const FText& Text,
+	const FSlateFontInfo& FontInfo, const FLinearColor& Color, float Tracking) const
+{
+	if (Text.IsEmpty() || !FSlateApplication::IsInitialized()) return 0.f;
+	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	auto Draw = [&](const FString& Run, const FVector2f& At)
+	{
+		const FVector2f RunSize = FVector2f(Measure->Measure(Run, FontInfo));
+		const FGeometry Child = Geometry.MakeChild(RunSize, FSlateLayoutTransform(At), TransformFor(At, RunSize), FVector2f::ZeroVector);
+		FSlateDrawElement::MakeText(Out, Layer, Child.ToPaintGeometry(), Run, FontInfo, ESlateDrawEffect::None, Color);
+		return RunSize.X;
+	};
+	if (Tracking <= 0.f) return Draw(Text.ToString(), FlatPos);
+	// Plain text elements ignore FSlateFontInfo::LetterSpacing, so tracked captions go one glyph at a time.
+	float X = 0.f;
+	for (const TCHAR Glyph : Text.ToString()) X += Draw(FString(1, &Glyph), FlatPos + FVector2f(X, 0.f)) + Tracking;
+	return X - Tracking;
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+	class SKnightHoloGlass : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SKnightHoloGlass) {}
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments&, const TSharedPtr<FKnightHoloSurface>& InSurface)
+		{
+			Surface = InSurface;
+			SetCanTick(false);
+			ForceVolatile(true);   // the grain and glitches change without any layout change
+		}
+
+		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&, FSlateWindowElementList& Out,
+			int32 Layer, const FWidgetStyle& Style, bool) const override
+		{
+			if (!Surface) return Layer;
+			const float Fade = Style.GetColorAndOpacityTint().A;
+			Surface->PaintGlass(Out, Layer, Geometry, Fade);
+			Surface->PaintFrame(Out, Layer + 2, Geometry, Fade);
+			Surface->PaintGlitches(Out, Layer + 3, Geometry, Fade);
+			return Layer + 3;
+		}
+
+		virtual FVector2D ComputeDesiredSize(float) const override { return FVector2D::ZeroVector; }
+
+	private:
+		TSharedPtr<FKnightHoloSurface> Surface;
+	};
+
+	class SKnightHoloDecor : public SLeafWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SKnightHoloDecor) {}
+		SLATE_END_ARGS()
+
+		void Construct(const FArguments&, const TSharedPtr<UKnightHoloDecor::FStyle>& InStyle)
+		{
+			Style = InStyle;
+			SetCanTick(false);
+			if (Style && Style->Mode == EKnightHoloDecor::LaunchBar) ForceVolatile(true);   // follows the button's state
+		}
+
+		virtual FVector2D ComputeDesiredSize(float) const override { return Style ? FVector2D(Style->DesiredSize) : FVector2D::ZeroVector; }
+
+		void SetWarp(const FKnightHoloCamera& InCamera, const FSlateRenderTransform& InPanelToLocal, const FVector2f& InFlatPos)
+		{
+			Camera = InCamera; PanelToLocal = InPanelToLocal; FlatPos = InFlatPos; bWarp = true;
+			Invalidate(EInvalidateWidgetReason::Paint);
+		}
+
+		/** Local point -> where the exact projection puts it, in this widget's (linearly transformed) local space. */
+		FVector2f Map(const FVector2f& Point) const
+		{
+			return bWarp ? PanelToLocal.TransformPoint(Camera.Project(FlatPos + Point)) : Point;
+		}
+
+		virtual int32 OnPaint(const FPaintArgs&, const FGeometry& Geometry, const FSlateRect&, FSlateWindowElementList& Out,
+			int32 Layer, const FWidgetStyle& WidgetStyle, bool bParentEnabled) const override
+		{
+			if (!Style) return Layer;
+			const FStyle& S = *Style;
+			const FLinearColor Tint = WidgetStyle.GetColorAndOpacityTint();
+			const FVector2f Size = Geometry.GetLocalSize();
+			auto Lines = [&](TArray<FVector2f> Points, const FLinearColor& Color, float Thickness = 1.f)
+			{
+				for (FVector2f& Point : Points) Point = Map(Point);
+				FSlateDrawElement::MakeLines(Out, Layer + 1, Geometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color * Tint, true, Thickness);
+			};
+			auto Polygon = [&](const TArray<FVector2f>& Points, const FLinearColor& Color)
+			{
+				if (Color.A <= 0.f || Points.Num() < 3) return;
+				const FColor Fill = (Color * Tint).ToFColor(true);
+				TArray<FSlateVertex> Verts;
+				TArray<SlateIndex> Indices;
+				for (const FVector2f& Point : Points)
+					Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Geometry.GetAccumulatedRenderTransform(), Map(Point), FVector2f::ZeroVector, Fill));
+				for (int32 Index = 1; Index + 1 < Points.Num(); ++Index) Indices.Append({ 0, (SlateIndex)Index, (SlateIndex)(Index + 1) });
+				FSlateDrawElement::MakeCustomVerts(Out, Layer, FSlateResourceHandle(), Verts, Indices, nullptr, 0, 0);
+			};
+			// Filled rectangles become the projected quad, so a wide box keeps its near side taller.
+			auto Box = [&](const FVector2f& Min, const FVector2f& BoxSize, const FLinearColor& Color)
+			{
+				Polygon({ Min, { Min.X + BoxSize.X, Min.Y }, Min + BoxSize, { Min.X, Min.Y + BoxSize.Y } }, Color);
+			};
+			auto Outline = [&](const FVector2f& Min, const FVector2f& Max, const FLinearColor& Color)
+			{
+				if (Color.A > 0.f) Lines({ Min, {Max.X, Min.Y}, Max, {Min.X, Max.Y}, Min }, Color);
+			};
+
+			switch (S.Mode)
+			{
+			case EKnightHoloDecor::Ruler:
+				Lines({ {0.f, 0.5f}, {Size.X, 0.5f} }, S.Color);
+				for (int32 Index = 0; Index * 12.f <= Size.X; ++Index)
+					Lines({ {Index * 12.f, 0.5f}, {Index * 12.f, 0.5f + (Index % 5 == 0 ? 7.f : 3.5f)} }, S.Color);
+				break;
+			case EKnightHoloDecor::Divider:
+				Lines({ {0.f, Size.Y * 0.5f}, {Size.X, Size.Y * 0.5f} }, S.Color);
+				break;
+			case EKnightHoloDecor::Brackets:
+			{
+				const float L = 11.f;
+				const FVector2f A(0.5f, 0.5f), B(Size.X - 0.5f, Size.Y - 0.5f);
+				Lines({ {A.X, A.Y + L}, A, {A.X + L, A.Y} }, S.Color);
+				Lines({ {B.X - L, A.Y}, {B.X, A.Y}, {B.X, A.Y + L} }, S.Color);
+				Lines({ {A.X, B.Y - L}, {A.X, B.Y}, {A.X + L, B.Y} }, S.Color);
+				Lines({ {B.X - L, B.Y}, B, {B.X, B.Y - L} }, S.Color);
+				break;
+			}
+			case EKnightHoloDecor::Box:
+				Box(FVector2f::ZeroVector, Size, S.Fill);
+				Outline(FVector2f(0.5f), Size - FVector2f(0.5f), S.Color);
+				if (S.Strip > 0.f) Box(FVector2f::ZeroVector, FVector2f(S.Strip, Size.Y), S.Accent);
+				break;
+			case EKnightHoloDecor::Hatch:
+				Outline(FVector2f(0.5f), Size - FVector2f(0.5f), S.Color);
+				for (float X = 6.f; X + 13.f < Size.X - 1.f; X += 18.f)
+					Lines({ {X, Size.Y - 1.f}, {X + 13.f, 1.f} }, S.Fill);
+				break;
+			case EKnightHoloDecor::Diamond:
+			{
+				const FVector2f C = Size * 0.5f, R = Size * 0.5f - FVector2f(0.5f);
+				const TArray<FVector2f> Points{ {C.X - R.X, C.Y}, {C.X, C.Y - R.Y}, {C.X + R.X, C.Y}, {C.X, C.Y + R.Y} };
+				Polygon(Points, S.Fill);
+				Lines({ Points[0], Points[1], Points[2], Points[3], Points[0] }, S.Color);
+				break;
+			}
+			case EKnightHoloDecor::Pips:
+			{
+				const float Pip = Size.Y, Step = S.Count > 1 ? (Size.X - Pip) / (S.Count - 1) : 0.f;
+				for (int32 Index = 0; Index < S.Count; ++Index)
+				{
+					const FVector2f Min(Index * Step, 0.f);
+					if (Index < S.Level) Box(Min, FVector2f(Pip), S.Fill);
+					else Outline(Min + FVector2f(0.5f), Min + FVector2f(Pip - 0.5f), S.Color);
+				}
+				break;
+			}
+			case EKnightHoloDecor::Check:
+				Lines({ {0.f, Size.Y * 0.55f}, {Size.X * 0.36f, Size.Y * 0.92f}, {Size.X, Size.Y * 0.08f} }, S.Color, 2.f);
+				break;
+			case EKnightHoloDecor::LaunchBar:
+			{
+				const UWidget* const Watched = S.Watch.Get();
+				const bool bUsable = Watched && Watched->GetIsEnabled() && bParentEnabled;
+				const bool bHot = bUsable && (Watched->IsHovered() || Watched->HasAnyUserFocus() || Watched->HasFocusedDescendants());
+				const float FillAlpha = !bUsable ? 0.f : bHot ? 0.30f : 0.12f;
+				if (FillAlpha > 0.f) Box(FVector2f(1.f), Size - FVector2f(2.f), S.Fill.CopyWithNewOpacity(S.Fill.A * FillAlpha));
+				Outline(FVector2f(0.5f), Size - FVector2f(0.5f), bUsable ? S.Color : S.Color.CopyWithNewOpacity(S.Color.A * 0.5f));
+				if (bHot) Lines({ {S.Strip, 1.f}, {S.Strip, Size.Y - 1.f} }, S.Accent);
+				break;
+			}
+			}
+			return Layer + 1;
+		}
+
+	private:
+		using FStyle = UKnightHoloDecor::FStyle;
+		TSharedPtr<FStyle> Style;
+		FKnightHoloCamera Camera;
+		FSlateRenderTransform PanelToLocal;
+		FVector2f FlatPos = FVector2f::ZeroVector;
+		bool bWarp = false;
+	};
+}
+
+void KnightHolo::SetDecorWarp(SWidget& Widget, const FKnightHoloCamera& Camera, const FSlateRenderTransform& PanelToLocal, const FVector2f& FlatPos)
+{
+	static_cast<SKnightHoloDecor&>(Widget).SetWarp(Camera, PanelToLocal, FlatPos);
+}
+
+UKnightHoloGlass::UKnightHoloGlass()
+	: Surface(MakeShared<FKnightHoloSurface>())
+{
+	SetVisibilityInternal(ESlateVisibility::HitTestInvisible);
+}
+
+TSharedRef<SWidget> UKnightHoloGlass::RebuildWidget()
+{
+	MyGlass = SNew(SKnightHoloGlass, Surface);
+	return MyGlass.ToSharedRef();
+}
+
+void UKnightHoloGlass::ReleaseSlateResources(bool bReleaseChildren)
+{
+	Super::ReleaseSlateResources(bReleaseChildren);
+	MyGlass.Reset();
+}
+
+UKnightHoloDecor* UKnightHoloDecor::Make(UObject* Outer, EKnightHoloDecor Mode, const FLinearColor& Color, const FVector2f& DesiredSize)
+{
+	UKnightHoloDecor* const Decor = NewObject<UKnightHoloDecor>(Outer);
+	Decor->Style->Mode = Mode;
+	Decor->Style->Color = Color;
+	Decor->Style->DesiredSize = DesiredSize;
+	Decor->SetVisibility(ESlateVisibility::HitTestInvisible);
+	return Decor;
+}
+
+void UKnightHoloDecor::SetColors(const FLinearColor& Color, const FLinearColor& Fill)
+{
+	Style->Color = Color;
+	Style->Fill = Fill;
+	if (MyDecor) MyDecor->Invalidate(EInvalidateWidgetReason::Paint);
+}
+
+void UKnightHoloDecor::SetLevel(int32 Level, int32 Count)
+{
+	Style->Level = Level;
+	Style->Count = Count;
+	if (MyDecor) MyDecor->Invalidate(EInvalidateWidgetReason::Paint);
+}
+
+TSharedRef<SWidget> UKnightHoloDecor::RebuildWidget()
+{
+	MyDecor = SNew(SKnightHoloDecor, Style);
+	return MyDecor.ToSharedRef();
+}
+
+void UKnightHoloDecor::ReleaseSlateResources(bool bReleaseChildren)
+{
+	Super::ReleaseSlateResources(bReleaseChildren);
+	MyDecor.Reset();
+}

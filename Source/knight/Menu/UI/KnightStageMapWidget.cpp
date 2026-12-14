@@ -751,8 +751,11 @@ int32 UKnightStageMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry
 	if (bSelectedVisible && Target && Target->IsVisible() && (!bTransitionReveal || TransitionReveal > .85f))
 	{
 		const FGeometry& TargetGeometry = Target->GetPaintSpaceGeometry();
-		const FVector2D TopLeft = AllottedGeometry.AbsoluteToLocal(TargetGeometry.GetAbsolutePosition());
-		const FVector2D BottomRight = AllottedGeometry.AbsoluteToLocal(TargetGeometry.GetAbsolutePosition() + TargetGeometry.GetAbsoluteSize());
+		const double InsetScale = TargetGeometry.GetAccumulatedLayoutTransform().GetScale();
+		const FVector2D TopLeft = AllottedGeometry.AbsoluteToLocal(TargetGeometry.GetAbsolutePosition()
+			+ FVector2D(LeaderInset.Left, LeaderInset.Top) * InsetScale);
+		const FVector2D BottomRight = AllottedGeometry.AbsoluteToLocal(TargetGeometry.GetAbsolutePosition() + TargetGeometry.GetAbsoluteSize()
+			- FVector2D(LeaderInset.Right, LeaderInset.Bottom) * InsetScale);
 		if (BottomRight.X > TopLeft.X && BottomRight.Y > TopLeft.Y)
 		{
 			const bool bTargetOnRight = TopLeft.X > SelectedPosition.X;

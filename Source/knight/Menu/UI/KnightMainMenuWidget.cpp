@@ -1103,7 +1103,11 @@ void UKnightMainMenuWidget::EnsureQuestWidget()
 	});
 	QuestWidget->OnLaunchRequested.AddUObject(this, &ThisClass::HandleQuestLaunchRequested);
 	QuestWidget->OnSelectionChanged.AddUObject(this, &ThisClass::HandleQuestSelectionChanged);
-	if (Map_Stages) Map_Stages->SetLeaderTarget(QuestWidget);
+	if (Map_Stages)
+	{
+		Map_Stages->SetLeaderTarget(QuestWidget);
+		Map_Stages->SetLeaderTargetInset(QuestWidget->GetLeaderInset());
+	}
 }
 
 bool UKnightMainMenuWidget::SelectQuest(FName QuestId)
@@ -1393,10 +1397,17 @@ void UKnightMainMenuWidget::PlaceQuestPanel()
 	if (!QuestWidget) return;
 	if (UCanvasPanelSlot* const QuestCanvasSlot = Cast<UCanvasPanelSlot>(QuestWidget->Slot))
 	{
-		// The map and detail stay side by side; the empty host area passes clicks to the map.
-		QuestCanvasSlot->SetAnchors(FAnchors(0.69f, 0.04f, 1.f, 0.96f));
-		QuestCanvasSlot->SetAlignment(FVector2D::ZeroVector);
-		QuestCanvasSlot->SetOffsets(FMargin(0.f, 0.f, 24.f, 0.f));
+		// Briefing hologram standing at the right of the hangar, hinged on its right edge (sortie layout at 1920x1080),
+		// ending above the back button. The host is inset from the screen, so its anchor is converted to put the panel
+		// against the screen's right edge. The empty host area passes clicks to the map.
+		FAnchors Host(0.f, 0.f, 1.f, 1.f);
+		if (const UCanvasPanelSlot* const HostSlot = Panel_QuestHost ? Cast<UCanvasPanelSlot>(Panel_QuestHost->Slot) : nullptr) Host = HostSlot->GetAnchors();
+		const auto ScreenToHost = [](float Screen, float Min, float Max) { return Max > Min ? (Screen - Min) / (Max - Min) : Screen; };
+		const FVector2D Anchor(ScreenToHost(1.f, Host.Minimum.X, Host.Maximum.X), ScreenToHost(0.5f, Host.Minimum.Y, Host.Maximum.Y));
+		QuestCanvasSlot->SetAutoSize(false);
+		QuestCanvasSlot->SetAnchors(FAnchors(Anchor.X, Anchor.Y));
+		QuestCanvasSlot->SetAlignment(FVector2D(1.f, 0.5f));
+		QuestCanvasSlot->SetOffsets(FMargin(-96.f, -40.f, UKnightQuestMenuWidget::PanelWidth, UKnightQuestMenuWidget::PanelHeight));
 	}
 }
 

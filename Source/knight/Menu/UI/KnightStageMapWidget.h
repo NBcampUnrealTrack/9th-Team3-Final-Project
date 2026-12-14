@@ -140,6 +140,8 @@ public:
 
 	/** The selected mark draws a leader line to the nearest side of this widget. */
 	void SetLeaderTarget(UWidget* InTarget) { LeaderTarget = InTarget; }
+	/** Part of the target's rectangle that is not drawn (a leaning panel), in its own layout units. */
+	void SetLeaderTargetInset(const FMargin& InInset) { LeaderInset = InInset; }
 	/** Presentation-only reveal; never changes map coordinates, selection or hit geometry. */
 	void SetTransitionReveal(float Progress, float Intensity, float Width, float GlowWidth, bool bActive, bool bRetreating);
 
@@ -243,6 +245,7 @@ private:
 	TArray<FKnightMapMarker> Markers;
 	TArray<FKnightMapQuestMarker> QuestMarkers;
 	TWeakObjectPtr<UWidget> LeaderTarget;
+	FMargin LeaderInset;
 	FName SelectedStageId;
 	FName SelectedQuestId;
 	int32 HoveredIndex = INDEX_NONE;
