@@ -1,4 +1,7 @@
 #include "KnightMainMenuWidget.h"
+#include "Menu/UI/KnightHoloSurface.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Menu/UI/KnightHoloButtonStyle.h"
 #include "Input/KnightMenuHints.h"
 #include "Menu/UI/KnightOperationMapStateSubsystem.h"
 #include "Menu/UI/KnightOperationMapPresentation.h"
@@ -709,7 +712,9 @@ void UKnightMainMenuWidget::BuildMaintenanceFooterBack()
 	UOverlay* const Layers = ButtonWidget ? Cast<UOverlay>(ButtonWidget->GetWidgetFromName(TEXT("Overlay_Root"))) : nullptr;
 	NormalBackContent = ButtonWidget ? ButtonWidget->GetWidgetFromName(TEXT("Txt_Label")) : nullptr;
 	if (!Layers || !NormalBackContent || !ButtonWidget->WidgetTree) return;
-	if (const UCommonButtonStyle* const Style = Button_Back->GetStyle()) NormalBackStyle = Style->GetClass();
+	// Outside maintenance the back button takes the lobby hologram frame; maintenance keeps its own footer style.
+	UKnightHoloButtonStyle::Apply(Button_Back, UKnightHoloBackButtonStyle::StaticClass());
+	NormalBackStyle = UKnightHoloBackButtonStyle::StaticClass();
 	if (const UCanvasPanelSlot* const BackSlot = Cast<UCanvasPanelSlot>(Button_Back->Slot))
 	{
 		NormalBackPosition = BackSlot->GetPosition();
@@ -772,7 +777,7 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 	UCanvasPanel* const Home = Cast<UCanvasPanel>(Panel_Home);
 	if (!Home) return;
 	MaintenanceSubmenu = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Panel_MaintenanceSubmenu"));
-	MaintenanceSubmenu->SetBrushColor(FLinearColor(0.006f, 0.014f, 0.026f, 0.94f));
+	MaintenanceSubmenu->SetBrush(FSlateRoundedBoxBrush(KnightHolo::Col(KnightHolo::Glass, .9f), 0.f, KnightHolo::Col(KnightHolo::Line, .7f), 1.f));
 	MaintenanceSubmenu->SetPadding(FMargin(10.f));
 	UCanvasPanelSlot* const CardSlot = Home->AddChildToCanvas(MaintenanceSubmenu);
 	CardSlot->SetSize(FVector2D(260.f, 212.f));
@@ -791,6 +796,7 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 		// Navigation actions are not a persistent selection group.
 		Button->SetIsSelectable(false);
 		KnightMaintenancePresentation::ConfigureButton(Button, false);
+		UKnightHoloButtonStyle::Apply(Button); // Lobby hologram frame instead of the maintenance screen's plates.
 		USizeBox* const Height = WidgetTree->ConstructWidget<USizeBox>();
 		Height->SetHeightOverride(60.f);
 		if (Destination == EKnightMaintenanceDestination::Sockets)

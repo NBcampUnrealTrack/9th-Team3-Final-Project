@@ -347,6 +347,35 @@ void UKnightQuestMenuWidget::SetRegionQuests(FName RegionId, const FText& Region
 	ActiveRegionName = RegionName;
 	RegionQuestIds = QuestIds;
 	if (!RegionQuestIds.Contains(SelectedQuestId)) SelectedQuestId = NAME_None;
+	// The map has no difficulty pins: a region opens on its first launchable quest (normal before hard), so the
+	// briefing always shows rewards and the launch bar. A quest picked earlier in the same region is kept above.
+	if (SelectedQuestId.IsNone() && Catalog && !RegionQuestIds.IsEmpty())
+	{
+	    const UKnightQuestCatalog* const Quests = Catalog.Get();
+	    TArray<FName> Ordered = RegionQuestIds;
+	    Ordered.StableSort([Quests](FName A, FName B)
+	    {
+	        const auto Rank = [Quests](FName Id)
+	        {
+	            const UKnightQuestDefinition* const Quest = Quests->FindQuest(Id);
+	            return !Quest ? 3 : Quest->bMapExplorationOnly ? 2 : Quest->Difficulty == EKnightQuestDifficulty::Hard ? 1 : 0;
+	        };
+	        return Rank(A) < Rank(B);
+	    });
+	    FName Pick;
+	    for (const FName Id : Ordered)
+	    {
+	        const UKnightQuestDefinition* const Quest = Quests->FindQuest(Id);
+	        if (!Quest) continue;
+	        if (Pick.IsNone()) Pick = Id;
+	        if (KnightOperationMapPresentation::Query(Catalog, Quest, GetGameInstance()).bCanLaunch) { Pick = Id; break; }
+	    }
+	    if (!Pick.IsNone())
+	    {
+	        SelectedQuestId = Pick;
+	        OnSelectionChanged.Broadcast(Pick);
+	    }
+	}
 	if (bChanged && bAnimate && ContentColumn)
 	{
 		bPanelChanging = bFadingOut = true; FadeElapsed = 0.f;

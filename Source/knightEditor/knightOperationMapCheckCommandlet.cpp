@@ -260,7 +260,8 @@ int32 UknightOperationMapCheckCommandlet::Main(const FString& Params)
 		const FName MenuBefore = Menu->SelectedStageId, MapBefore = Map->SelectedStageId;
 		const auto LockGeometry = Map->GetCachedGeometry();
 		const auto LockView = Map->MakeView(LockGeometry.GetLocalSize());
-		const FVector2D LockPoint = LockGeometry.LocalToAbsolute(Map->ToLocal(Map->Markers[LockedIndex].Location, LockView));
+		// The map is drawn as a perspective table; click where the region is drawn, not where it sits in flat map space.
+		const FVector2D LockPoint = LockGeometry.LocalToAbsolute(Map->ToDrawn(Map->ToLocal(Map->Markers[LockedIndex].Location, LockView), LockGeometry.GetLocalSize()));
 		FPointerEvent LockDown(0, LockPoint, LockPoint, TSet<FKey>{ EKeys::LeftMouseButton }, EKeys::LeftMouseButton, 0, FModifierKeysState());
 		FPointerEvent LockUp(0, LockPoint, LockPoint, TSet<FKey>(), EKeys::LeftMouseButton, 0, FModifierKeysState());
 		Map->NativeOnMouseButtonDown(LockGeometry, LockDown); Map->NativeOnMouseButtonUp(LockGeometry, LockUp); Draw(.2f);
