@@ -457,6 +457,12 @@ void UknightMeleeTraceComponent::HitArea(const FVector& Center, float Radius, fl
 	}
 }
 
+bool UknightMeleeTraceComponent::IsParryContinueTraceActive() const
+{
+	// 한 타의 팔을 여러 구간으로 나눠도 같은 타의 구간은 모두 같은 값을 갖는다. 타끼리는 겹치지 않는다.
+	return ActiveTraces.ContainsByPredicate([](const FActiveTrace& Trace) { return Trace.Params.bParryContinues; });
+}
+
 void UknightMeleeTraceComponent::RememberUnassignedPartDamage(const FHitResult& Hit, FGameplayTag EligiblePart, float Damage)
 {
 	if (DispatchingBladeHit && DispatchingBladeHit->GetComponent() == Hit.GetComponent()

@@ -1205,6 +1205,35 @@ float AknightMonsterCharacterBase::GetTimeSinceEngage(double WorldTime) const
 	return bHasEngaged && EngageTime >= 0.0 ? FMath::Max(0.f, static_cast<float>(WorldTime - EngageTime)) : 0.f;
 }
 
+namespace knightMonsterChainParry
+{
+	/** 앞 타 판정부터 마지막 타 판정까지 허용하는 시간(초). 잔열 ComboLRSlam 타 간격 1.68초, 흑관 ClawCombo → Bite(공격 전 회전 포함)를 덮는다. */
+	constexpr double ChainParryWindow = 5.0;
+}
+
+void AknightMonsterCharacterBase::NoteChainLeadIn(bool bParried)
+{
+	const UWorld* const World = GetWorld();
+	const double Now = World ? World->GetTimeSeconds() : 0.0;
+	const bool bFresh = ChainParryTime >= 0.0 && Now - ChainParryTime <= knightMonsterChainParry::ChainParryWindow;
+	if (!bParried)
+	{
+		ChainParryStreak = -1;
+	}
+	else if (!bFresh || ChainParryStreak >= 0)
+	{
+		ChainParryStreak = bFresh ? ChainParryStreak + 1 : 1;
+	}
+	ChainParryTime = Now;
+}
+
+bool AknightMonsterCharacterBase::IsChainParryFinishReady() const
+{
+	const UWorld* const World = GetWorld();
+	return World && ChainParryStreak > 0 && ChainParryTime >= 0.0
+		&& World->GetTimeSeconds() - ChainParryTime <= knightMonsterChainParry::ChainParryWindow;
+}
+
 void AknightMonsterCharacterBase::HandleParried(const FGameplayEventData* Payload)
 {
 	float Ratio = MonsterDefinition ? MonsterDefinition->ParriedPoiseDamageRatio : 0.f;

@@ -15,6 +15,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraComponent.h"
 #include "Combat/knightCombatLibrary.h"
+#include "Combat/knightMeleeTraceComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
@@ -360,7 +361,10 @@ void UknightGameplayAbility_MonsterAreaAttack::HandleTraceHit(FGameplayEventData
 	{
 		return;
 	}
-	const EknightHitOutcome Outcome = UknightCombatLibrary::ApplyMeleeHit(Avatar, *Hit, HitParams);
+	FknightMeleeHitParams Params = HitParams;
+	PrepareChainParry(Params, Avatar->FindComponentByClass<UknightMeleeTraceComponent>());
+	const EknightHitOutcome Outcome = UknightCombatLibrary::ApplyMeleeHit(Avatar, *Hit, Params);
+	NoteChainParryOutcome(Outcome, Params);
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s trace hit %s (outcome %d)."), *GetNameSafe(Avatar), *GetName(), *GetNameSafe(Target), static_cast<int32>(Outcome));
 	// 회피 무적으로 흘린 대상은 남겨 둔다. 무적이 끝난 뒤 충격파 안에 있으면 충격파에 맞는다.
 	if (Outcome == EknightHitOutcome::Parried || Outcome == EknightHitOutcome::Guarded || Outcome == EknightHitOutcome::Hit)

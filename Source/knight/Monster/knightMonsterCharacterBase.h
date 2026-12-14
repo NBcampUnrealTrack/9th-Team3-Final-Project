@@ -139,6 +139,16 @@ public:
 
 	/** 첫 조우 이후 지난 시간(초). 아직 조우 전이면 0을 돌려준다. */
 	float GetTimeSinceEngage(double WorldTime) const;
+
+	/**
+	 * 연속 패링 기록. 앞 타(패링해도 공격이 이어지는 타)의 결과를 남긴다. 패링이면 연속 횟수를 늘리고, 패링하지 못했으면(맞음·가드)
+	 * 이번 연속을 끊는다. 공격을 넘어(흑관 ClawCombo → Bite) 이어지도록 어빌리티가 아니라 몬스터가 기억한다.
+	 */
+	void NoteChainLeadIn(bool bParried);
+	/** 앞 타를 모두 패링하고 마지막 타를 기다리는 중인가(마지막 앞 타 패링 뒤 ChainParryWindow초 안). */
+	bool IsChainParryFinishReady() const;
+	/** 마지막 타가 판정됐다(패링이든 아니든). 기록을 비운다. */
+	void ClearChainParry() { ChainParryStreak = 0; ChainParryTime = -1.0; }
 	UknightMonsterMovementComponent* GetMonsterMovementComponent() const;
 	const UknightMonsterDefinition* GetMonsterDefinition() const { return MonsterDefinition; }
 	bool ShouldShowParryTell() const { return bShowParryTell; }
@@ -318,6 +328,11 @@ protected:
 
 	/** 퍼펙트 가드를 당하면(Event.Parried) MonsterDefinition의 ParriedPoiseDamageRatio만큼 경직도를 깎는다. */
 	void HandleParried(const FGameplayEventData* Payload);
+
+	/** 연속 패링 앞 타 연속 횟수. 음수면 이번 연속은 끊겼다(앞 타 하나를 패링하지 못함). */
+	int32 ChainParryStreak = 0;
+	/** 마지막으로 앞 타가 판정된 월드 시각. */
+	double ChainParryTime = -1.0;
 
 	/** ParriedPoiseBlockedTags가 붙으면 경직도를 가득 채운다. */
 	void HandleParriedPoiseBlockedChanged(const FGameplayTag Tag, int32 NewCount);

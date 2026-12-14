@@ -108,6 +108,8 @@ namespace knightGameplayTags
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Death, "Event.Death", "Health reached zero.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Monster_Engaged, "Event.Monster.Engaged", "A monster found its first target (once per life; plays the encounter roar).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Parried_NoPoise, "Event.Parried.NoPoise", "Carried in an Event.Parried payload (InstigatorTags) when the parried attack itself must not reduce the attacker's poise (bParryBuildsPoise off; the team rule is checked by the monster).");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Parried_Continue, "Event.Parried.Continue", "Carried in Event.Parried / Event.ParrySucceeded payloads (InstigatorTags) when the parried hit is a lead-in of a chain: the attack keeps going and the defender gets no parry counter window.");
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Parried_ChainFinish, "Event.Parried.ChainFinish", "Carried in an Event.Parried payload (InstigatorTags) when the parried hit is the last hit of a chain whose lead-ins were all parried: the parry reaction holds longer.");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Monster_TakeOff, "Event.Monster.TakeOff", "Flying monster starts its air turn (plays the take-off reaction).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Monster_Land, "Event.Monster.Land", "Flying monster ends its air turn (plays the landing reaction).");
 	UE_DEFINE_GAMEPLAY_TAG_COMMENT(Event_Monster_CrystalBlastStagger, "Event.Monster.CrystalBlastStagger", "A player-detonated crystal caught the monster without breaking its poise (plays the blast stagger reaction).");

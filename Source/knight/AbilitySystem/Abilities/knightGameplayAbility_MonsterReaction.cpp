@@ -93,6 +93,7 @@ void UknightGameplayAbility_MonsterReaction::ActivateAbility(const FGameplayAbil
 	}
 	KNIGHT_PERF_COUNT("Monster.Reactions", 1);
 
+	bChainFinish = TriggerEventData && TriggerEventData->InstigatorTags.HasTagExact(knightGameplayTags::Event_Parried_ChainFinish);
 	ActiveHoldMontage = HoldMontage;
 	const AActor* const Instigator = TriggerEventData ? TriggerEventData->Instigator.Get() : nullptr;
 	if (Instigator && Instigator != Character)
@@ -360,13 +361,21 @@ void UknightGameplayAbility_MonsterReaction::StartHold()
 	}
 	bHoldStarted = true;
 	HoldStartedAt = GetWorld()->GetTimeSeconds();
+	// 연속 패링 마무리: 경직을 길게(딜 타임 보상).
+	const float HoldPlayRate = bChainFinish ? ChainFinishHoldPlayRate : 1.f;
+	const float ActiveHoldTime = HoldTime + (bChainFinish ? ChainFinishExtraHoldTime : 0.f);
+	if (bChainFinish)
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: chain parry finish, hold %.2f -> %.2f s at rate %.2f."), *GetNameSafe(GetAvatarActorFromActorInfo()),
+			HoldTime, ActiveHoldTime, HoldPlayRate);
+	}
 	if (ActiveHoldMontage)
 	{
-		UAbilityTask_PlayMontageAndWait* const HoldTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, TEXT("Hold"), ActiveHoldMontage);
+		UAbilityTask_PlayMontageAndWait* const HoldTask = UAbilityTask_PlayMontageAndWait::CreatePlayMontageAndWaitProxy(this, TEXT("Hold"), ActiveHoldMontage, HoldPlayRate);
 		HoldTask->ReadyForActivation();
 		StartFaceTargetWarp(*ActiveHoldMontage);
 	}
-	UAbilityTask_WaitDelay* const HoldDelay = UAbilityTask_WaitDelay::WaitDelay(this, HoldTime);
+	UAbilityTask_WaitDelay* const HoldDelay = UAbilityTask_WaitDelay::WaitDelay(this, ActiveHoldTime);
 	HoldDelay->OnFinish.AddDynamic(this, &ThisClass::HandleHoldFinished);
 	HoldDelay->ReadyForActivation();
 	if (ShockwaveRadius > 0.f)

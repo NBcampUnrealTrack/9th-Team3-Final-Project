@@ -48,6 +48,9 @@ public:
 	/** 지금 보내고 있는 Event.Melee.Hit이 패링할 수 없는 범위 판정(착지 충격파)에서 나왔으면 true. 이벤트를 받는 동안에만 뜻이 있다. */
 	bool IsDispatchingUnparryableArea() const { return bDispatchingUnparryableArea; }
 
+	/** 지금 열린 판정 구간 중 패링당해도 공격이 이어지는 구간(bParryContinues, 연속 패링의 앞 타)이 있으면 true. */
+	bool IsParryContinueTraceActive() const;
+
 	/**
 	 * 방금 범위 판정(HitArea)이 KnockbackScale > 0으로 맞힌 대상이면 그 구의 중심과 넉백 배율을 돌려준다.
 	 * 피격 반응이 몬스터 중심 대신 내려찍은 자리에서 바깥으로 밀어낼 때 쓴다.
