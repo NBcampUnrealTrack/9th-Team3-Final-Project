@@ -34,6 +34,7 @@
 #include "Codex/KnightCodexWidget.h"
 #include "Codex/KnightCodexData.h"
 #include "Menu/UI/KnightMenuGuideOverlay.h"
+#include "Menu/UI/KnightHoloPanel.h"
 #include "Input/knightInputPromptDevice.h"
 #include "Quest/KnightProgressionIds.h"
 #include "Menu/KnightMaintenanceCameraRig.h"
@@ -135,9 +136,10 @@ void UKnightMainMenuWidget::NativeOnInitialized()
 	ValidateRequiredWidget(Button_Maintenance, TEXT("Button_Maintenance"));
 	ValidateRequiredWidget(Button_Settings, TEXT("Button_Settings"));
 	ValidateRequiredWidget(Button_Codex, TEXT("Button_Codex"));
-	for (UCommonButtonBase* Button : { Button_Stage.Get(), Button_ReturnToTitle.Get(), Button_Maintenance.Get(), Button_Settings.Get(),
-		Button_Codex.Get() })
-		UKnightButtonFillExtension::SetLabelFitted(Button, FLinearColor(FColor(36, 60, 88)));
+	if (!BuildHoloHome())
+		for (UCommonButtonBase* Button : { Button_Stage.Get(), Button_ReturnToTitle.Get(), Button_Maintenance.Get(), Button_Settings.Get(),
+			Button_Codex.Get() })
+			UKnightButtonFillExtension::SetLabelFitted(Button, FLinearColor(FColor(36, 60, 88)));
 	// The runtime menu depends on CommonUI, not the concrete knightUI button module.
 	if (Button_Maintenance)
 		if (UFunction* ConfigureInk = Button_Maintenance->FindFunction(TEXT("ConfigureDisabledLabelColor")))
@@ -866,6 +868,7 @@ bool UKnightMainMenuWidget::CanOpenMaintenance() const
 void UKnightMainMenuWidget::RefreshMaintenanceAccess()
 {
 	RefreshSocketAccess();
+	RefreshHoloHome();
 	const auto* Progress = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
 	const bool bUnlocked = Progress && Progress->IsMaintenanceUnlocked();
 	if (Button_Maintenance)
@@ -878,6 +881,62 @@ void UKnightMainMenuWidget::RefreshMaintenanceAccess()
 		SetMaintenanceSubmenuOpen(false);
 		if (CurrentPage == EKnightMainMenuPage::Maintenance) ApplyPage(EKnightMainMenuPage::Home, true);
 	}
+}
+
+bool UKnightMainMenuWidget::BuildHoloHome()
+{
+	UCanvasPanel* const Home = Cast<UCanvasPanel>(Panel_Home);
+	UWidget* const Menu = WidgetTree ? WidgetTree->FindWidget(TEXT("VerticalBox_Menu")) : nullptr;
+	UCanvasPanelSlot* const MenuSlot = Menu ? Cast<UCanvasPanelSlot>(Menu->Slot) : nullptr;
+	UVerticalBox* const Column = Cast<UVerticalBox>(Menu);
+	if (!Home || !MenuSlot || !Column) return false;
+
+	// Panel on the left of the hangar floor, vertically a little below centre (1920x1080 layout units).
+	const FVector2D PanelPosition(108.f, 48.f);
+	HoloPanel = WidgetTree->ConstructWidget<UKnightHoloPanel>(UKnightHoloPanel::StaticClass(), TEXT("Panel_HomeHolo"));
+	UWidget* const Fade = WidgetTree->FindWidget(TEXT("Img_Fade"));
+	const int32 Index = Fade && Fade->GetParent() == Home ? Home->GetChildIndex(Fade) + 1 : 0;
+	UCanvasPanelSlot* const PanelSlot = Cast<UCanvasPanelSlot>(Home->InsertChildAt(Index, HoloPanel));
+	if (!PanelSlot) { HoloPanel = nullptr; return false; }
+	PanelSlot->SetAnchors(FAnchors(0.f, 0.5f));
+	PanelSlot->SetAlignment(FVector2D(0.f, 0.5f));
+	PanelSlot->SetPosition(PanelPosition);
+	PanelSlot->SetSize(FVector2D(UKnightHoloPanel::PanelWidth, UKnightHoloPanel::PanelHeight));
+
+	// The menu column keeps its buttons (and every name the checks look up); it just moves inside the panel.
+	MenuSlot->SetAnchors(FAnchors(0.f, 0.5f));
+	MenuSlot->SetAlignment(FVector2D::ZeroVector);
+	MenuSlot->SetPosition(PanelPosition + FVector2D(89.f, 104.f - UKnightHoloPanel::PanelHeight * 0.5f));
+	if (UWidget* const Header = WidgetTree->FindWidget(TEXT("VerticalBox_HomeHeader"))) Header->SetVisibility(ESlateVisibility::Collapsed);
+
+	TArray<UUserWidget*> Numbered;
+	for (UCommonButtonBase* Button : { Button_Stage.Get(), Button_Maintenance.Get(), Button_Codex.Get(), Button_Settings.Get(), Button_ReturnToTitle.Get() })
+	{
+		if (!Button) continue;
+		// knightUI's button; this module only knows CommonUI, so call it by name like ConfigureDisabledLabelColor.
+		if (UFunction* const Configure = Button->FindFunction(TEXT("ConfigureHoloMenuItem"))) Button->ProcessEvent(Configure, nullptr);
+		if (UVerticalBoxSlot* const ItemSlot = Cast<UVerticalBoxSlot>(Button->Slot))
+			ItemSlot->SetPadding(Button == Button_ReturnToTitle ? FMargin(0.f, 24.f, 0.f, 0.f) : FMargin(0.f, 11.f));
+		if (Button != Button_ReturnToTitle) Numbered.Add(Button);
+	}
+	HoloPanel->SetItems(Numbered, Button_ReturnToTitle);
+	HoloPanel->SetCaption(INVTEXT("HANGAR"));
+	HoloPanel->SetLockedLabel(LOCTEXT("SocketLocked", "잠김"));
+	RefreshHoloHome();
+	return true;
+}
+
+void UKnightMainMenuWidget::RefreshHoloHome()
+{
+	if (!HoloPanel) return;
+	const UGameInstance* const Instance = GetGameInstance();
+	const auto* Progress = Instance ? Instance->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
+	const auto* Saves = Instance ? Instance->GetSubsystem<UknightSaveSubsystem>() : nullptr;
+	// Maintenance opens once the tutorial is done (IsMaintenanceUnlocked); say so instead of only greying the row.
+	HoloPanel->SetLockReason(Button_Maintenance, Progress && Progress->IsMaintenanceUnlocked() ? FText::GetEmpty()
+		: LOCTEXT("UnlockAfterTutorial", "튜토리얼 완료 후 해금"));
+	const int32 SlotNumber = Saves ? Saves->GetActiveFixedSlotNumber() : 0;
+	HoloPanel->SetFooter(SlotNumber > 0 ? FText::AsCultureInvariant(FString::Printf(TEXT("SLOT %02d"), SlotNumber)) : FText::GetEmpty());
 }
 
 void UKnightMainMenuWidget::HandleMaintenanceSaveFinished(bool bSuccess)

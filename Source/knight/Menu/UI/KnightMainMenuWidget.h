@@ -17,6 +17,7 @@ class UKnightMaintenanceWidget;
 class UKnightQuestMenuWidget;
 class UKnightQuestCatalog;
 class UKnightMenuGuideOverlay;
+class UKnightHoloPanel;
 class UCanvasPanel;
 class UBorder;
 class UHorizontalBox;
@@ -219,6 +220,10 @@ private:
 	void EnsureMaintenanceWidget();
 	bool CanOpenMaintenance() const;
 	void RefreshMaintenanceAccess();
+	/** Home menu on a leaning glass panel (lobby only; the title screen keeps the flat menu). False keeps the flat layout. */
+	bool BuildHoloHome();
+	void RefreshHoloHome();
+	UPROPERTY(Transient) TObjectPtr<UKnightHoloPanel> HoloPanel;
 	void RefreshSocketAccess();
 	UFUNCTION() void HandleMaintenanceSaveFinished(bool bSuccess);
 	UPROPERTY(Transient) TObjectPtr<UBorder> SocketAccessLock;
