@@ -42,6 +42,8 @@ namespace knightMonsterTurn
 
 	/** StartTurnMontage로 시작한 Montage가 아직 도는 중인가. 블렌드 아웃에 들어가면 끝난 것으로 본다(정지 동작의 꼬리는 기다리지 않는다). */
 	KNIGHT_API bool IsTurnMontagePlaying(const AknightMonsterCharacterBase& Monster, const UAnimMontage* Montage);
+	/** 회전 몽타주가 끝 TurnMontageAttackExitTime 안에 들어와, 남은 정지 동작을 공격에 넘겨도 되는가. 그 값이 0이면 항상 false. */
+	KNIGHT_API bool IsTurnMontageInAttackExit(const AknightMonsterCharacterBase& Monster, const UAnimMontage* Montage);
 
 	/**
 	 * 도는 동안 바라볼 방향(FacingYaw, 월드)이 바뀌면 워프 목표와 재생 속도를 다시 맞추고, 새 회전량(TurnStartYaw 기준)을 돌려준다.

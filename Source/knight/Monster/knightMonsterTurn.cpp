@@ -94,6 +94,19 @@ namespace knightMonsterTurn
 		return MontageInstance && !MontageInstance->IsStopped();
 	}
 
+	bool IsTurnMontageInAttackExit(const AknightMonsterCharacterBase& Monster, const UAnimMontage* Montage)
+	{
+		const UknightMonsterDefinition* const Definition = Monster.GetMonsterDefinition();
+		if (!Definition || Definition->TurnMontageAttackExitTime <= 0.f || !Montage)
+		{
+			return false;
+		}
+		const UAnimInstance* const AnimInstance = Monster.GetMesh() ? Monster.GetMesh()->GetAnimInstance() : nullptr;
+		const FAnimMontageInstance* const MontageInstance = AnimInstance ? AnimInstance->GetActiveInstanceForMontage(Montage) : nullptr;
+		return MontageInstance && !MontageInstance->IsStopped()
+			&& MontageInstance->GetPosition() >= Montage->GetPlayLength() - Definition->TurnMontageAttackExitTime;
+	}
+
 	float UpdateTurnWarp(AknightMonsterCharacterBase& Monster, const UAnimMontage& Montage, const float FacingYaw, const float TurnStartYaw, const float TurnAmount)
 	{
 		const UknightMonsterDefinition* const Definition = Monster.GetMonsterDefinition();
