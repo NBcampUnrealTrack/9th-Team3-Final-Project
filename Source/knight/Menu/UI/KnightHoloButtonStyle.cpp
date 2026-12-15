@@ -19,14 +19,11 @@ UKnightHoloButtonStyle::UKnightHoloButtonStyle()
 
 UKnightHoloBackButtonStyle::UKnightHoloBackButtonStyle()
 {
-	using namespace KnightHolo;
-	NormalBase = FSlateRoundedBoxBrush(FLinearColor::Transparent, 0.f, FLinearColor::Transparent, 0.f);
-	NormalHovered = FSlateRoundedBoxBrush(Col(Accent, .08f), 0.f, Col(Accent, .7f), 1.f);
-	NormalPressed = FSlateRoundedBoxBrush(Col(Accent, .16f), 0.f, Col(Accent, 1.f), 1.f);
-	SelectedBase = NormalHovered;
-	SelectedHovered = NormalHovered;
-	SelectedPressed = NormalPressed;
-	Disabled = NormalBase;
+	// The back chip decor inside the button draws every state; the style brushes stay empty.
+	const FSlateRoundedBoxBrush None(FLinearColor::Transparent, 0.f, FLinearColor::Transparent, 0.f);
+	NormalBase = NormalHovered = NormalPressed = None;
+	SelectedBase = SelectedHovered = SelectedPressed = None;
+	Disabled = None;
 }
 
 void UKnightHoloButtonStyle::Apply(UCommonButtonBase* Button, TSubclassOf<UKnightHoloButtonStyle> StyleClass)

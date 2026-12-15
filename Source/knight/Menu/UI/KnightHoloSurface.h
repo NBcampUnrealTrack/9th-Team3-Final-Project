@@ -160,6 +160,8 @@ enum class EKnightHoloDecor : uint8
 	Check,
 	/** Launch bar: outline plus a fill that follows the watched button's hover, focus and press, and the hold progress. */
 	LaunchBar,
+	/** Back button chip: glass (Fill) with a cut top-left corner and a chevron, a Color frame; an Accent scan fill sweeps in on hover and focus. */
+	BackChip,
 };
 
 /** Small line ornaments for hologram content. Inside a projected panel every corner goes through the exact projection. */

@@ -52,6 +52,7 @@
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/SizeBox.h"
+#include "Components/SizeBoxSlot.h"
 #include "Components/VerticalBox.h"
 #include "Components/WidgetSwitcher.h"
 #include "EngineUtils.h"
@@ -151,11 +152,11 @@ void UKnightMainMenuWidget::NativeOnInitialized()
 			struct FParams { FLinearColor Color; } Params { FLinearColor(FColor(176, 176, 176)) };
 			Button_Maintenance->ProcessEvent(ConfigureInk, &Params);
 		}
-	BuildMaintenanceFooterBack();
+	BuildBackChip();
 	if (auto* Row = Cast<UHorizontalBox>(GetWidgetFromName(TEXT("Panel_StageHints"))))
 	{
 		using namespace KnightMenuHints;
-		// Holo keycaps and captions; the back button joins the end of this row (PlaceStageBack).
+		// Holo keycaps and captions; the back button is its own chip in the bottom-right corner (PlaceBackChip).
 		auto* Style = Cast<UTextBlock>(GetWidgetFromName(TEXT("Panel_StageHints_Label0")));
 		if (Style) Style->SetColorAndOpacity(FSlateColor(KnightHolo::Col(KnightHolo::Ink, .82f)));
 		Fill(*this, *Row, {{{Left, Right}, LOCTEXT("StageRegionHint", "지역")},
@@ -477,7 +478,6 @@ bool UKnightMainMenuWidget::ApplyPage(EKnightMainMenuPage NewPage, bool bAllowDu
 	}
 	// Settings and the codex bring their own close buttons.
 	UpdateBackVisibility(NewPage == EKnightMainMenuPage::Home || NewPage == EKnightMainMenuPage::Settings || NewPage == EKnightMainMenuPage::Codex);
-	ApplyMaintenanceBackPresentation(NewPage == EKnightMainMenuPage::Maintenance);
 	RefreshTravelControls();
 	if (!IsTravelPending() && GetFlow() && GetFlow()->GetCurrentFlowState() == EKnightFlowState::MainMenu)
 	{
@@ -707,95 +707,85 @@ void UKnightMainMenuWidget::EnsureCodexWidget()
 	CodexWidget->OnClosed.AddUniqueDynamic(this, &ThisClass::HandleCodexClosed);
 }
 
-void UKnightMainMenuWidget::BuildMaintenanceFooterBack()
+void UKnightMainMenuWidget::BuildBackChip()
 {
-	// Reuse the already bound Back button: its mouse click and Escape both call RequestBack(),
-	// including the Maintenance dialog/picker-first route. Only its Maintenance content changes.
+	// Reuse the already bound Back button: its mouse click, Escape and gamepad B all call RequestBack(),
+	// including the Maintenance dialog/picker-first route. Every page shows it as the same chip in the same corner.
 	UUserWidget* const ButtonWidget = Cast<UUserWidget>(Button_Back);
 	UOverlay* const Layers = ButtonWidget ? Cast<UOverlay>(ButtonWidget->GetWidgetFromName(TEXT("Overlay_Root"))) : nullptr;
-	NormalBackContent = ButtonWidget ? ButtonWidget->GetWidgetFromName(TEXT("Txt_Label")) : nullptr;
-	if (!Layers || !NormalBackContent || !ButtonWidget->WidgetTree) return;
-	// Outside maintenance the back button takes the lobby hologram frame; maintenance keeps its own footer style.
+	UWidget* const OldLabel = ButtonWidget ? ButtonWidget->GetWidgetFromName(TEXT("Txt_Label")) : nullptr;
+	if (!Layers || !OldLabel || !ButtonWidget->WidgetTree) return;
+	// The chip decor draws frame, fill and states; the button style itself stays invisible.
 	UKnightHoloButtonStyle::Apply(Button_Back, UKnightHoloBackButtonStyle::StaticClass());
-	NormalBackStyle = UKnightHoloBackButtonStyle::StaticClass();
-	if (const UCanvasPanelSlot* const BackSlot = Cast<UCanvasPanelSlot>(Button_Back->Slot))
+	OldLabel->SetVisibility(ESlateVisibility::Collapsed);
+
+	using namespace KnightHolo;
+	UKnightHoloDecor* const Chip = UKnightHoloDecor::Make(ButtonWidget->WidgetTree, EKnightHoloDecor::BackChip, Col(Line, 1.f));
+	Chip->Edit().Watch = Button_Back;
+	BackChip = Chip;
+	if (UOverlaySlot* const ChipSlot = Cast<UOverlaySlot>(Layers->InsertChildAt(0, Chip)))
 	{
-		NormalBackPosition = BackSlot->GetPosition();
-		NormalBackAnchors = BackSlot->GetAnchors();
-		NormalBackAlignment = BackSlot->GetAlignment();
+		ChipSlot->SetHorizontalAlignment(HAlign_Fill);
+		ChipSlot->SetVerticalAlignment(VAlign_Fill);
 	}
 
-	const TSubclassOf<UCommonTextStyle> CaptionStyle = LoadClass<UCommonTextStyle>(nullptr,
-		TEXT("/Game/Knight/UI/Style/TS_Knight_Caption.TS_Knight_Caption_C"));
-	MaintenanceBackContent = ButtonWidget->WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("MaintenanceBackFooter"));
-	MaintenanceBackContent->SetVisibility(ESlateVisibility::Collapsed);
-	UOverlaySlot* const ContentSlot = Layers->AddChildToOverlay(MaintenanceBackContent);
-	ContentSlot->SetHorizontalAlignment(HAlign_Center);
+	auto* const Content = ButtonWidget->WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("BackChipContent"));
+	Content->SetVisibility(ESlateVisibility::HitTestInvisible);
+	UOverlaySlot* const ContentSlot = Layers->AddChildToOverlay(Content);
+	ContentSlot->SetHorizontalAlignment(HAlign_Fill);
 	ContentSlot->SetVerticalAlignment(VAlign_Center);
-	ContentSlot->SetPadding(FMargin(15.f, 8.f)); // Invisible click area beyond the visible keycap and label.
+	ContentSlot->SetPadding(FMargin(34.f, 11.f, 12.f, 11.f)); // Left room for the chevron the chip draws.
 
-	auto* Keycap = ButtonWidget->WidgetTree->ConstructWidget<UknightInputGlyph>(UknightInputGlyph::StaticClass(), TEXT("MaintenanceBackKeycap"));
-	Keycap->SetShortcut(KnightMaintenanceShortcuts::Back.Keyboard, KnightMaintenanceShortcuts::Back.Gamepad);
-	MaintenanceBackContent->AddChildToHorizontalBox(Keycap)->SetVerticalAlignment(VAlign_Center);
-	UCommonTextBlock* const Return = ButtonWidget->WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("MaintenanceBackReturn"));
+	UCommonTextBlock* const Return = ButtonWidget->WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("BackChipLabel"));
 	Return->SetText(LOCTEXT("MaintenanceBackFooter", "돌아가기"));
-	if (CaptionStyle) Return->SetStyle(CaptionStyle);
-	Return->SetStyle(nullptr); // Keep the caption font without reapplying its old blue color.
-	Return->SetColorAndOpacity(FSlateColor(KnightMaintenancePresentation::Secondary));
-	UHorizontalBoxSlot* const ReturnSlot = MaintenanceBackContent->AddChildToHorizontalBox(Return);
+	Return->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 17, 60));
+	Return->SetColorAndOpacity(FSlateColor(Col(Ink, .92f)));
+	UHorizontalBoxSlot* const ReturnSlot = Content->AddChildToHorizontalBox(Return);
 	ReturnSlot->SetVerticalAlignment(VAlign_Center);
-	ReturnSlot->SetPadding(FMargin(9.f, 0.f, 0.f, 0.f));
+	ReturnSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+
+	auto* Keycap = ButtonWidget->WidgetTree->ConstructWidget<UknightInputGlyph>(UknightInputGlyph::StaticClass(), TEXT("BackChipKeycap"));
+	Keycap->SetShortcut(KnightMenuHints::Back.Keyboard, KnightMenuHints::Back.Gamepad);
+	// Fixed keycap width: the chip is right-anchored, so "Esc" vs a pad glyph must not move the label.
+	USizeBox* const KeycapBox = ButtonWidget->WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BackChipKeycapBox"));
+	KeycapBox->SetWidthOverride(40.f);
+	if (USizeBoxSlot* const InBox = Cast<USizeBoxSlot>(KeycapBox->AddChild(Keycap))) InBox->SetHorizontalAlignment(HAlign_Center);
+	UHorizontalBoxSlot* const KeycapSlot = Content->AddChildToHorizontalBox(KeycapBox);
+	KeycapSlot->SetVerticalAlignment(VAlign_Center);
+	KeycapSlot->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
 }
 
-void UKnightMainMenuWidget::ApplyMaintenanceBackPresentation(bool bMaintenance)
+void UKnightMainMenuWidget::PlaceBackChip()
 {
-	if (!Button_Back || !MaintenanceBackContent || !NormalBackContent) return;
-	NormalBackContent->SetVisibility(ESlateVisibility::Collapsed);
-	MaintenanceBackContent->SetVisibility(ESlateVisibility::HitTestInvisible);
-	const bool bCrafting = bMaintenance && MaintenanceWidget
-		&& MaintenanceWidget->GetDestination() == EKnightMaintenanceDestination::Crafting;
-	if (bMaintenance)
-	{
-		const TSubclassOf<UCommonButtonStyle> FooterStyle = LoadClass<UCommonButtonStyle>(nullptr,
-			TEXT("/Game/Knight/UI/Style/BS_Knight_MaintenanceFooterBack.BS_Knight_MaintenanceFooterBack_C"));
-		if (FooterStyle) Button_Back->SetStyle(FooterStyle);
-	}
-	else if (NormalBackStyle) Button_Back->SetStyle(NormalBackStyle);
-	// Outside maintenance the keycap and label match the operation map's hint row.
+	if (!Button_Back) return;
+	// Transitions wrap the button in a retainer for their fades; move whatever sits on the canvas.
+	UWidget* Placed = Button_Back;
+	if (!Cast<UCanvasPanelSlot>(Placed->Slot) && Placed->GetParent()) Placed = Placed->GetParent();
+	UCanvasPanelSlot* const BackSlot = Cast<UCanvasPanelSlot>(Placed->Slot);
+	if (!BackSlot) return;
+	// Bottom-right on every page, its right edge in line with the briefing panel on the operation map.
+	static const FAnchors Corner(1.f, 1.f);
+	static const FVector2D Alignment(1.0, 1.0), Position(-96.0, -40.0);
+	if (BackSlot->GetAnchors().Minimum != Corner.Minimum || BackSlot->GetAnchors().Maximum != Corner.Maximum) BackSlot->SetAnchors(Corner);
+	if (BackSlot->GetAlignment() != Alignment) BackSlot->SetAlignment(Alignment);
+	if (!BackSlot->GetPosition().Equals(Position, .5)) BackSlot->SetPosition(Position);
+	if (!BackSlot->GetAutoSize()) BackSlot->SetAutoSize(true);
+
+	// Hangar pages use the ice-cyan hologram; Crafting, Enhancement and Sockets their own warm amber palette.
+	const int8 Warm = CurrentPage == EKnightMainMenuPage::Maintenance ? 1 : 0;
+	if (Warm == BackChipWarm || !BackChip) return;
+	BackChipWarm = Warm;
+	using namespace KnightHolo;
+	UKnightHoloDecor::FStyle& Style = BackChip->Edit();
+	Style.Color = Warm ? KnightMaintenancePresentation::Accent : FLinearColor(Line);
+	Style.Accent = Warm ? KnightMaintenancePresentation::WarmHighlight : FLinearColor(Accent);
+	Style.Fill = Warm ? FLinearColor(FColor(20, 12, 6)) : FLinearColor(Glass);
 	if (UUserWidget* const ButtonWidget = Cast<UUserWidget>(Button_Back))
 	{
-		if (auto* const Keycap = Cast<UknightInputGlyph>(ButtonWidget->GetWidgetFromName(TEXT("MaintenanceBackKeycap")))) Keycap->SetHoloLook(!bMaintenance);
-		if (auto* const Return = Cast<UTextBlock>(ButtonWidget->GetWidgetFromName(TEXT("MaintenanceBackReturn"))))
-			Return->SetColorAndOpacity(FSlateColor(bMaintenance ? KnightMaintenancePresentation::Secondary : KnightHolo::Col(KnightHolo::Ink, .82f)));
+		if (auto* const Keycap = Cast<UknightInputGlyph>(ButtonWidget->GetWidgetFromName(TEXT("BackChipKeycap")))) Keycap->SetHoloLook(!Warm);
+		if (auto* const Label = Cast<UTextBlock>(ButtonWidget->GetWidgetFromName(TEXT("BackChipLabel"))))
+			Label->SetColorAndOpacity(FSlateColor(Warm ? KnightMaintenancePresentation::Primary : Col(Ink, .92f)));
 	}
-	if (UCanvasPanelSlot* const BackSlot = Cast<UCanvasPanelSlot>(Button_Back->Slot))
-	{
-		BackSlot->SetAlignment(NormalBackAlignment);
-		const float PanelWidth = bCrafting ? .29f : bMaintenance && MaintenanceWidget
-			&& MaintenanceWidget->GetDestination() == EKnightMaintenanceDestination::Sockets ? .23f : .30f;
-		const float Shift = bMaintenance ? PanelWidth * KnightMaintenancePresentation::PanelArtworkInset : 0.f;
-		BackSlot->SetAnchors(FAnchors(NormalBackAnchors.Minimum.X + Shift, NormalBackAnchors.Minimum.Y,
-			NormalBackAnchors.Maximum.X + Shift, NormalBackAnchors.Maximum.Y));
-		BackSlot->SetPosition(bMaintenance ? FVector2D(bCrafting ? -56.f : -48.f, -40.f) : NormalBackPosition);
-	}
-}
-
-void UKnightMainMenuWidget::PlaceStageBack()
-{
-	if (CurrentPage != EKnightMainMenuPage::Stage || !Button_Back) return;
-	const UWidget* const Hints = GetWidgetFromName(TEXT("Panel_StageHints"));
-	const UCanvasPanelSlot* const HintSlot = Hints ? Cast<UCanvasPanelSlot>(Hints->Slot) : nullptr;
-	// The map's entry transition wraps the button in a retainer for its fade; move whatever sits on the canvas.
-	UWidget* Placed = Button_Back;
-	if (Placed && !Cast<UCanvasPanelSlot>(Placed->Slot) && Placed->GetParent()) Placed = Placed->GetParent();
-	UCanvasPanelSlot* const BackSlot = Cast<UCanvasPanelSlot>(Placed->Slot);
-	if (!HintSlot || !BackSlot) return;
-	// Vertically centred on the row, one hint gap after its last caption (the button's own padding adds the rest).
-	const FVector2D Size = Hints->GetDesiredSize(), Align = HintSlot->GetAlignment();
-	const FVector2D Target(HintSlot->GetPosition().X + Size.X * (1.0 - Align.X) + 4.0, HintSlot->GetPosition().Y + Size.Y * (.5 - Align.Y));
-	if (BackSlot->GetAnchors().Minimum != HintSlot->GetAnchors().Minimum) BackSlot->SetAnchors(HintSlot->GetAnchors());
-	if (BackSlot->GetAlignment() != FVector2D(0.0, .5)) BackSlot->SetAlignment(FVector2D(0.0, .5));
-	if (!BackSlot->GetPosition().Equals(Target, .5)) BackSlot->SetPosition(Target);
 }
 
 void UKnightMainMenuWidget::StyleStageHeader()
@@ -1093,7 +1083,7 @@ void UKnightMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 	if (CodexTransition) CodexTransition->Tick(InDeltaTime);
 	if (MaintenanceWidget) MaintenanceWidget->TickExit(InDeltaTime);
 	UpdateGuide(InDeltaTime);
-	PlaceStageBack();
+	PlaceBackChip();
 	if (CurrentPage == EKnightMainMenuPage::Home && MaintenanceSubmenu && (MaintenanceSubmenu->GetVisibility() == ESlateVisibility::Visible))
 		PlaceMaintenanceSubmenu();
 }
@@ -1139,7 +1129,6 @@ void UKnightMainMenuWidget::OpenMaintenanceDestination(EKnightMaintenanceDestina
 	if (!ApplyPage(EKnightMainMenuPage::Maintenance, false)) return;
 	bReturnToWeaponEquipment = false;
 	bMaterialsShortcutEntry = bStartInMaterials;
-	ApplyMaintenanceBackPresentation(true);
 	MaintenanceSwitcher->SetActiveWidget(MaintenanceWidget);
 	if (MaintenanceCameraRig.IsValid()) MaintenanceCameraRig->FocusSlot(
 		Destination == EKnightMaintenanceDestination::Enhancement ? knightGameplayTags::Equipment_Slot_Weapon : FGameplayTag());

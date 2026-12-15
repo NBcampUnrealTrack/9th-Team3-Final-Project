@@ -22,8 +22,8 @@ public:
 };
 
 /**
- * The operation map's back button, the last entry of the key hint row ("Esc 돌아가기"): no frame at rest, the line
- * frame only on hover, focus and press. Its own class default also keeps the back button's caption text style.
+ * The lobby back button: empty brushes, because its EKnightHoloDecor::BackChip child draws the frame and the states.
+ * Its own class default also keeps the back button's text style and sounds.
  */
 UCLASS()
 class KNIGHT_API UKnightHoloBackButtonStyle : public UKnightHoloButtonStyle

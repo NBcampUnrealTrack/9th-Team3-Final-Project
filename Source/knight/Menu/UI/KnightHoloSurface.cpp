@@ -1,5 +1,6 @@
 #include "Menu/UI/KnightHoloSurface.h"
 
+#include "CommonButtonBase.h"
 #include "Engine/Font.h"
 #include "Engine/Texture2D.h"
 #include "Fonts/FontMeasure.h"
@@ -419,7 +420,8 @@ namespace
 		{
 			Style = InStyle;
 			SetCanTick(false);
-			if (Style && Style->Mode == EKnightHoloDecor::LaunchBar) ForceVolatile(true);   // follows the button's state
+			// Both follow the watched button's state every frame.
+			if (Style && (Style->Mode == EKnightHoloDecor::LaunchBar || Style->Mode == EKnightHoloDecor::BackChip)) ForceVolatile(true);
 		}
 
 		virtual FVector2D ComputeDesiredSize(float) const override { return Style ? FVector2D(Style->DesiredSize) : FVector2D::ZeroVector; }
@@ -539,11 +541,55 @@ namespace
 				}
 				break;
 			}
+			case EKnightHoloDecor::BackChip:
+			{
+				const UWidget* const Watched = S.Watch.Get();
+				const bool bUsable = Watched && Watched->GetIsEnabled() && bParentEnabled;
+				const bool bHot = bUsable && (Watched->IsHovered() || Watched->HasAnyUserFocus() || Watched->HasFocusedDescendants());
+				const UCommonButtonBase* const Button = Cast<UCommonButtonBase>(Watched);
+				const bool bPressed = bHot && Button && Button->IsPressed();
+				// Same timing as the menu's scan fill: 0.2 s in, 0.12 s out, ease-out cubic.
+				const double Now = FSlateApplication::Get().GetCurrentTime();
+				const float Delta = LastPaintTime > 0.0 ? FMath::Clamp(float(Now - LastPaintTime), 0.f, .1f) : 0.f;
+				LastPaintTime = Now;
+				FillTime = FMath::Clamp(FillTime + (bHot ? Delta / .2f : -Delta / .12f), 0.f, 1.f);
+				const float P = 1.f - FMath::Pow(1.f - FillTime, 3.f);
+
+				const float W = Size.X, H = Size.Y, C = FMath::Min(10.f, H * .4f);
+				// The fill region of the chip up to X, cut corner included.
+				auto Region = [&](float X) -> TArray<FVector2f>
+				{
+					if (X >= C) return { {0.f, C}, {C, 0.f}, {X, 0.f}, {X, H}, {0.f, H} };
+					return { {0.f, C}, {X, C - X}, {X, H}, {0.f, H} };
+				};
+				Polygon(Region(W), S.Fill.CopyWithNewOpacity(S.Fill.A * (bUsable ? .78f : .5f)));
+				if (P > 0.f)
+				{
+					const float Edge = FMath::Max(1.f, W * P);
+					Polygon(Region(Edge), S.Accent.CopyWithNewOpacity(bPressed ? .26f : .14f * (1.f - .4f * P) + .04f));
+					for (float Y = 2.f; Y < H - 1.f; Y += 3.f)
+						Lines({ {FMath::Max(0.f, C - Y) + 1.f, Y}, {Edge, Y} }, S.Accent.CopyWithNewOpacity(.1f));
+					if (P < .995f) Lines({ {Edge, FMath::Max(0.f, C - Edge)}, {Edge, H} }, FMath::Lerp(S.Accent, FLinearColor::White, .6f).CopyWithNewOpacity(.9f), 2.f);
+					Box(FVector2f(0.f, C), FVector2f(3.f, H - C), S.Accent.CopyWithNewOpacity(.86f * FMath::Min(1.f, P * 4.f)));
+				}
+				const FLinearColor Frame = !bUsable ? S.Color.CopyWithNewOpacity(.3f)
+					: FMath::Lerp(S.Color.CopyWithNewOpacity(.62f), S.Accent.CopyWithNewOpacity(.95f), P);
+				Lines({ {C, .5f}, {W - .5f, .5f}, {W - .5f, H - .5f}, {.5f, H - .5f}, {.5f, C}, {C, .5f} }, Frame);
+				// Heavier stroke along the cut corner, as on the hangar panel.
+				Lines({ {.5f, C + 12.f}, {.5f, C}, {C, .5f}, {C + 12.f, .5f} }, Frame, 2.f);
+				// Back chevron.
+				const FVector2f Tip(15.f, H * .5f);
+				Lines({ Tip + FVector2f(6.f, -6.f), Tip, Tip + FVector2f(6.f, 6.f) },
+					bUsable ? FMath::Lerp(KnightHolo::Col(KnightHolo::Ink, .85f), S.Accent, P) : KnightHolo::Col(KnightHolo::Ink, .35f), 2.f);
+				break;
+			}
 			}
 			return Layer + 1;
 		}
 
 	private:
+		mutable double LastPaintTime = 0.0;
+		mutable float FillTime = 0.f;
 		using FStyle = UKnightHoloDecor::FStyle;
 		TSharedPtr<FStyle> Style;
 		FKnightHoloCamera Camera;
