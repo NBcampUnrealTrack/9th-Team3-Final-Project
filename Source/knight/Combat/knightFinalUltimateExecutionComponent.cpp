@@ -5,6 +5,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_HeukgwanCrystalCollapse.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility_JanhyangResonance.h"
 #include "AbilitySystem/knightAbilitySystemComponent.h"
+#include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Camera/knightPlayerCameraManager.h"
@@ -83,17 +84,33 @@ namespace
 		return Cut;
 	}
 
-	FknightExecutionMotionStep MakeMotionStep(float StartTime, float PlayRate)
+	FknightExecutionMotionStep MakeMotionStep(float StartTime, float PlayRate, float StartPosition = 0.f, float StartPosition1H = -1.f,
+		float HoldAtPosition = -1.f)
 	{
 		FknightExecutionMotionStep Step;
 		Step.StartTime = StartTime;
 		Step.PlayRate = PlayRate;
+		Step.StartPosition = StartPosition;
+		Step.StartPosition1H = StartPosition1H;
+		Step.HoldAtPosition = HoldAtPosition;
 		Step.bFaceBoss = true;
 		return Step;
 	}
 
+	FknightExecutionBossMotion MakeBossMotion(float StartTime, float PlayRate, float StartPosition = 0.f, float HoldAtPosition = -1.f)
+	{
+		FknightExecutionBossMotion Motion;
+		Motion.StartTime = StartTime;
+		Motion.PlayRate = PlayRate;
+		Motion.StartPosition = StartPosition;
+		Motion.HoldAtPosition = HoldAtPosition;
+		Motion.bDisableRootMotion = true;
+		return Motion;
+	}
+
 	FknightExecutionImpactEvent MakeImpactEvent(float TriggerTime, float HitStop, float SlowDilation, float SlowSeconds, float Shake,
-		float FlashAlpha, float FlashDuration, float EffectScale = 1.5f, float SecondaryScale = 1.5f, bool bOnPlayer = false)
+		float FlashAlpha, float FlashDuration, float EffectScale = 1.5f, float SecondaryScale = 1.5f, bool bOnPlayer = false,
+		bool bAtBladeContact = false)
 	{
 		FknightExecutionImpactEvent Event;
 		Event.TriggerTime = TriggerTime;
@@ -106,6 +123,7 @@ namespace
 		Event.EffectScale = EffectScale;
 		Event.SecondaryEffectScale = SecondaryScale;
 		Event.bSpawnEffectOnPlayer = bOnPlayer;
+		Event.bSpawnEffectAtBladeContact = bAtBladeContact;
 		return Event;
 	}
 }
@@ -128,131 +146,198 @@ UknightFinalUltimateExecutionComponent::UknightFinalUltimateExecutionComponent()
 	CoreStabShot = MakeDefaultShot(38.f, 1.48f, -0.02f, -0.22f, 50.f, 0.22f, 0.16f, 0.35f, true, 0.65f, 0.14f);
 	ExecutionShot = MakeDefaultShot(-55.f, 1.9f, 0.2f, 0.f, 54.f, 0.35f, 0.22f, 0.4f, true, 0.4f, 0.1f);
 
-	// 잔열 3회차 처형 3막 5컷: 2연속 강베기(Heavy_2 → Heavy_3) → 초근접 과열 기합(Charge_Loop) → 공중 도약 노심 강하(LeapStrike) → 크레인 아웃 와이드.
+	// 잔열 3회차 처형 4컷+여운: 강베기 2타·물어뜯기 가드 진입(Cut1) → 힘겨루기 측면 미디엄(Cut2)
+	//   → 밀쳐 내기·도약 체공·"/" 사선 막타 로우앵글 미디엄(Cut3) → 일어선 잔열 전신 와이드(Cut4) → 원경 측면 크레인 업 여운(Finale).
 	// 처형 자리: 세 보스 모두 머리 앞. 서서 헐떡이는 잔열은 정면, 쓰러진 잔향·흑관은 머리가 놓인 쪽 바깥이 된다.
+	// 몽타주·이펙트·소리는 BP_Knight → FinalUltimateExecution → JanyeolExecution에서 정한다.
 	JanyeolExecution.ExecutionSpotBone = TEXT("head");
-	JanyeolExecution.Duration = 3.95f;
-	JanyeolExecution.ImpactDelay = 2.83f;
+	JanyeolExecution.Duration = 5.75f;
+	JanyeolExecution.ImpactDelay = 4.28f;
 	JanyeolExecution.MontagePlayRate = 0.82f;
-	JanyeolExecution.HitStop = 0.20f;
+	JanyeolExecution.HitStop = 0.22f;
 	JanyeolExecution.SlowMotionDilation = 0.20f;
 	JanyeolExecution.SlowMotionSeconds = 0.75f;
 	JanyeolExecution.ShakeIntensity = 1.40f;
 	JanyeolExecution.FlashAlpha = 0.36f;
 	JanyeolExecution.FlashDuration = 0.24f;
+	// 나이트: 강베기 2타 → 왼손 손바닥을 검날에 댄 대검 패링 가드(AS_Knight_Execution_ParryBrace) → 힘겨루기 버티기
+	//   → 밀쳐 낸 뒤 지상에서 자연스럽게 도약해 공중 정점에서 체공한 뒤 사선("/")으로 내려찍는 막타(AM_Knight_1H_ParryCounter_C).
+	// 가드 진입(1.40)은 강베기 2타(Heavy_3)가 팔로스루로 칼을 수직으로 치켜드는 구간보다 앞서 시작한다.
+	// 1.50에 시작하면 블렌드 초반에 그 수직 자세가 섞여 칼끝이 잠깐 위로 튀었다. 배속을 낮춰 버티기 자세(0.22)에 닿는 시각(약 1.84)은 그대로 둔다.
 	JanyeolExecution.MotionSteps = {
 		MakeMotionStep(0.f, 0.95f),
 		MakeMotionStep(0.86f, 1.00f),
-		MakeMotionStep(1.72f, 0.85f),
-		MakeMotionStep(2.32f, 0.82f)
+		MakeMotionStep(1.40f, 0.50f, 0.f, -1.f, 0.22f),
+		MakeMotionStep(2.00f, 0.45f, 0.22f, 0.22f, 0.22f),
+		MakeMotionStep(3.40f, 0.88f, 0.00f, 0.00f)
 	};
+	// 보스: 두 번째 강베기에 머리를 빼는 듯 예비 동작을 시작해 바로 물어뜯는다(Bite). 맞물리는 순간(2.00) 직전에 멈춘 자세가 되어야
+	// 힘겨루기 컷(Cut2)이 그 자세로 가림 없는 각도를 고른다(강베기 히트스톱까지 약 0.7초 걸린다). 앞으로 덮치는 턱이 나이트 머리 위 칼 높이에 오는 자세(0.70)에서
+	// 칼에 막혀 멈춰 누르고, 밀쳐지면 그 자세로 움찔(보스 반응)만 한다. 휘청임 몽타주(ParryRecoil)는 머리를 옆으로 3.5m 보내
+	// 반격 일섬이 허공을 치므로 쓰지 않는다. 루트 모션은 끄고 제자리에서 재생한다.
+	JanyeolExecution.BossMotions = {
+		MakeBossMotion(1.22f, 1.40f, 0.12f, 0.70f)
+	};
+	// 힘겨루기: 맞물리는 순간(2.00) Cut2 하드컷과 함께 입 앞으로 받쳐 서고, 누르는 턱을 따라 밀렸다가(구간 65%)
+	//   끝에 되밀어 낸다. 맞물림 직후의 연속 갈림·굉음 사운드 베드 위에 듬성듬성한 금속 불똥 스파크를 얹는다.
+	// 물어뜯기는 이 구간에서 입이 아주 빨리 움직여(0.05초에 약 1.5m) 멈춘 몽타주 흔들림은 작게 둔다.
+	JanyeolExecution.Struggle.StartTime = 2.00f;
+	JanyeolExecution.Struggle.EndTime = 3.40f;
+	JanyeolExecution.Struggle.ContactBone = TEXT("mouth");
+	JanyeolExecution.Struggle.ContactStandOff = 54.f;
+	JanyeolExecution.Struggle.ApproachSeconds = 0.f;
+	JanyeolExecution.Struggle.KnightPushback = 16.f;
+	JanyeolExecution.Struggle.PushPeakProgress = 0.65f;
+	JanyeolExecution.Struggle.PushEaseExponent = 1.6f;
+	JanyeolExecution.Struggle.PushEndAmount = -0.25f;
+	JanyeolExecution.Struggle.PushReturnEaseExponent = 2.0f;
+	JanyeolExecution.Struggle.TrembleDistance = 4.5f;
+	JanyeolExecution.Struggle.TrembleFrequency = 11.f;
+	JanyeolExecution.Struggle.TrembleScaleStart = 0.75f;
+	JanyeolExecution.Struggle.TrembleScalePeak = 1.3f;
+	JanyeolExecution.Struggle.MontageStrain = 0.010f;
+	JanyeolExecution.Struggle.SparkEffectScale = 0.50f;
+	JanyeolExecution.Struggle.SparkVolume = 0.24f;
+	JanyeolExecution.Struggle.SparkInterval = 0.34f;
+	JanyeolExecution.Struggle.SparkIntervalEndScale = 0.65f;
+	JanyeolExecution.Struggle.SparkIntervalJitter = 0.35f;
+	JanyeolExecution.Struggle.SparkScaleJitter = 0.35f;
+	JanyeolExecution.Struggle.SparkShake = 0.08f;
+	// 타격: 강베기 2타(0.46·1.36, 칼날이 닿는 몸 표면에서) → 1.40 사선 가드 올리기 효과음 → 2.00 물어뜯기를 칼로 받는 순간(패링 섬광·충돌·힘겨루기 음향)
+	//   → 3.40 밀쳐 내기 → 3.85 도약 정점 공중 체공 슬로모션(0.42배·0.55초) → 4.28 "/" 사선 막타가 턱에 박히는 순간 가장 큰 히트스톱·섬광·슬로모션.
+	//   밀쳐 내는 순간 슬로모션을 넣으면 지상 도약 리듬이 끊어지므로, 정점 체공(3.85)에만 슬로모션을 걸어 도약의 체공감을 살린다.
+	//   마지막 일격(4.28)은 0.35배로 0.55초 늦춰 잔열이 일어서기 시작하는 움직임이 슬로모션 안에서도 읽히게 하고, 섬광은 모래 배경 위로 번지지 않게 제어한다.
 	JanyeolExecution.Impacts = {
-		MakeImpactEvent(0.46f, 0.07f, 0.65f, 0.16f, 0.52f, 0.12f, 0.14f, 1.40f, 1.f, false),
-		MakeImpactEvent(1.36f, 0.09f, 0.55f, 0.22f, 0.72f, 0.16f, 0.15f, 1.50f, 1.f, false),
-		MakeImpactEvent(1.86f, 0.f, 0.55f, 0.34f, 0.32f, 0.12f, 0.16f, 0.90f, 1.f, true),
-		MakeImpactEvent(2.83f, 0.20f, 0.20f, 0.75f, 1.40f, 0.36f, 0.24f, 2.2f, 1.9f, false)
+		MakeImpactEvent(0.46f, 0.07f, 0.65f, 0.16f, 0.52f, 0.12f, 0.14f, 1.45f, 0.75f, false, true),
+		MakeImpactEvent(1.36f, 0.09f, 0.55f, 0.22f, 0.72f, 0.16f, 0.15f, 1.60f, 0.90f, false, true),
+		MakeImpactEvent(1.40f, 0.f, 1.f, 0.f, 0.f, 0.f, 0.10f, 1.f, 1.f, true, false),
+		MakeImpactEvent(2.00f, 0.10f, 0.60f, 0.15f, 0.48f, 0.14f, 0.14f, 1.45f, 0.95f, false, true),
+		MakeImpactEvent(3.40f, 0.06f, 1.f, 0.f, 0.95f, 0.16f, 0.16f, 1.85f, 1.15f, false, true),
+		MakeImpactEvent(3.85f, 0.f, 0.42f, 0.55f, 0.f, 0.f, 0.10f, 1.f, 1.f, true, false),
+		MakeImpactEvent(4.28f, 0.16f, 0.35f, 0.55f, 1.25f, 0.26f, 0.20f, 2.20f, 1.40f, false, true)
 	};
+	// 컷: 0.00 강베기 2타·물어뜯기 예비·가드 올리기(Cut1 연속 컷) → 2.00 힘겨루기 측면 미디엄(Cut2 하드컷)
+	//   → 3.40 밀쳐 내기·도약 체공·"/" 사선 막타 로우앵글 미디엄(Cut3 하드컷) → 4.45 일어선 잔열 전신 와이드(Cut4 하드컷).
 	JanyeolExecution.Cuts = {
-		MakeCut(0.f, MakeDefaultShot(48.f, 1.65f, 0.08f, -0.14f, 54.f, 0.22f, 0.16f, 0.3f, true, 0.52f, 0.14f)),
-		MakeCut(0.88f, MakeDefaultShot(38.f, 1.52f, 0.04f, -0.18f, 50.f, 0.2f, 0.f, 0.3f, true, 0.68f, 0.14f)),
-		MakeCut(1.72f, MakeDefaultShot(26.f, 1.32f, -0.06f, -0.18f, 48.f, 0.22f, 0.f, 0.3f, true, 0.82f, 0.12f)),
-		MakeCut(2.66f, MakeDefaultShot(-28.f, 1.82f, 0.06f, -0.24f, 48.f, 0.2f, 0.f, 0.3f, true, 0.65f, 0.12f)),
-		MakeCut(3.38f, MakeDefaultShot(26.f, 2.25f, 0.28f, -0.02f, 58.f, 0.35f, 0.f, 0.4f, true, 0.26f, -0.1f))
+		MakeCut(0.f, MakeDefaultShot(42.f, 1.65f, 0.08f, -0.14f, 58.f, 0.35f, 0.30f, 0.3f, true, 0.65f, 0.05f)),
+		MakeCut(2.00f, MakeDefaultShot(50.f, 1.55f, 0.08f, -0.10f, 56.f, 0.35f, 0.f, 0.3f, true, 0.55f, 0.08f)),
+		MakeCut(3.40f, MakeDefaultShot(64.f, 1.75f, 0.12f, -0.04f, 56.f, 0.35f, 0.f, 0.3f, true, 0.45f, 0.06f)),
+		MakeCut(4.45f, MakeDefaultShot(40.f, 2.30f, 0.30f, -0.02f, 56.f, 0.35f, 0.f, 0.4f, true, 0.26f, -0.06f))
 	};
-	// 보스 반응: 두 강베기에 움찔·신음, 공중 도약 강하에는 목·머리를 아래로 찍어 꺾는다(차지는 나이트 쪽 연출이라 반응 없음).
+	// 보스 반응: 두 강베기에 움찔·신음, 밀쳐지는 순간 멈춘 물어뜯기 자세 그대로 아주 짧게 움찔·신음(곧바로 들어오는 반격 일섬 전에
+	// 턱이 제자리로 돌아오게), 반격 일섬이 턱에 박히는 순간 머리 위에 멈춘 목·머리를 뒤·위로 쳐 젖힌다.
 	// 서 있는 잔열의 정면 피격 애니(behit_back)는 상체를 크게 일으켜(세기 0.45에 머리가 약 2.6m 솟는다) 강베기는 약하게 둬서
 	// 근접 컷에서 머리가 화면 밖으로 나가지 않게 하고, 마지막 일격만 크게 일어서게 둔다.
 	JanyeolExecution.BossPhysicsBone = TEXT("neck_02");
 	JanyeolExecution.BossReactions = {
 		MakeBossReaction(0.46f, 0.20f, 0.55f),
 		MakeBossReaction(1.36f, 0.28f, 0.65f),
-		MakeBossReaction(2.83f, 0.85f, 0.90f, true, 950.f, -0.55f, 0.80f, 0.75f)
+		MakeBossReaction(3.40f, 0.10f, 0.25f),
+		MakeBossReaction(4.28f, 0.85f, 0.90f, true, 950.f, 0.35f, 0.80f, 0.75f)
 	};
-	// 여운: 크레인 아웃과 같은 쪽 뒤에서 낮게, 노심이 꺼지며 주저앉는 잔열을 올려다본다.
+	// 여운: 먼 측면(78°, 거리 1250cm·높이 320cm)에서 크레인 업(+300cm)으로 올라가며 웅크리는 잔열 전신과 나이트를 내려다본다.
 	JanyeolExecution.FinaleSeconds = 2.4f;
 	JanyeolExecution.FinaleShot = MakeDefaultShot(26.f, 2.0f, 0.1f, 0.25f, 54.f, 0.5f, 0.f, 1.1f, true, 0.f, 0.06f);
 	JanyeolExecution.FinaleSlowMotionDilation = 0.6f;
 	JanyeolExecution.FinaleSlowMotionSeconds = 0.5f;
 
-	// 잔향 처형 3막 5컷: 수면 2연속 강베기(Heavy_2 → Heavy_3) → 초근접 호흡 차지(Charge_Loop) → 최후 공명 발도 일섬(Charge_Release) → 수면 하이 와이드.
-	// 첫 컷은 플레이어 카메라에서 바로 끊고 들어가 수면 로우앵글 돌리 줌으로 나이트를 등장시킨다(구도는 카메라 컴포넌트 "Exec_Janhyang_Cut1").
+	// 잔향 처형(잔열과 같은 4컷 + 여운): 수면 2연속 강베기(Heavy_2 → Heavy_3, Cut1 연속 컷) → 초근접 호흡 차지(Charge_Loop, Cut2 측면 미디엄 하드컷)
+	//   → 최후 공명 발도 일섬(Charge_Release, Cut3 로우앵글 미디엄 하드컷) → 일섬 직후 와이드(Cut4 하드컷) → 여운(Finale).
+	// 컷은 모두 같은 쪽(Yaw 음수)에서 잡아 컷이 바뀌어도 나이트와 잔향 머리의 좌우가 뒤집히지 않게 한다(구도는 카메라 컴포넌트 "Exec_Janhyang_CutN").
+	// 첫 컷은 플레이어 카메라에서 바로 끊고 들어가 수면 로우앵글 돌리 줌으로 나이트를 등장시킨 뒤 두 강베기를 끊지 않고 따라간다.
 	JanhyangExecution.ExecutionSpotBone = TEXT("head");
-	JanhyangExecution.Duration = 3.95f;
-	JanhyangExecution.ImpactDelay = 2.98f;
+	JanhyangExecution.Duration = 4.75f;
+	JanhyangExecution.ImpactDelay = 3.28f;
 	JanhyangExecution.MontagePlayRate = 0.76f;
-	JanhyangExecution.HitStop = 0.20f;
-	JanhyangExecution.SlowMotionDilation = 0.20f;
-	JanhyangExecution.SlowMotionSeconds = 0.74f;
-	JanhyangExecution.ShakeIntensity = 1.35f;
-	JanhyangExecution.FlashAlpha = 0.34f;
-	JanhyangExecution.FlashDuration = 0.24f;
+	JanhyangExecution.HitStop = 0.16f;
+	JanhyangExecution.SlowMotionDilation = 0.35f;
+	JanhyangExecution.SlowMotionSeconds = 0.55f;
+	JanhyangExecution.ShakeIntensity = 1.25f;
+	JanhyangExecution.FlashAlpha = 0.26f;
+	JanhyangExecution.FlashDuration = 0.20f;
+	// 차지(Charge_Loop)로 0.84초 숨을 고른 뒤 발도한다. 발도 몽타주의 베기 판정(0.55초)이 0.76배속에서 0.72초 뒤라 막타는 3.28.
 	JanhyangExecution.MotionSteps = {
 		MakeMotionStep(0.f, 0.95f),
 		MakeMotionStep(0.86f, 1.00f),
 		MakeMotionStep(1.72f, 0.85f),
-		MakeMotionStep(2.26f, 0.76f)
+		MakeMotionStep(2.56f, 0.76f)
 	};
+	// 타격: 강베기 2타(0.46·1.36, 칼날이 닿는 몸 표면에서) → 1.86 차지 기합(슬로모션 없음. 밝은 수면에서는 등 뒤 불꽃이 Cut2 발치를 하얗게 덮어
+	//   BP에서 이펙트는 빼고 소리·약한 흔들림만 둔다) → 3.28 발도 일섬이 머리에 박히는 순간
+	//   잔열 막타와 같은 히트스톱(0.16)·슬로모션(0.35배·0.55초). 예전 0.2배·0.74초 정지와 수면 충격 고리(SlamRing)는 근접 컷 화면을 하얗게 덮었다.
 	JanhyangExecution.Impacts = {
-		MakeImpactEvent(0.46f, 0.07f, 0.65f, 0.16f, 0.52f, 0.12f, 0.13f, 1.40f, 1.f, false),
-		MakeImpactEvent(1.36f, 0.09f, 0.55f, 0.22f, 0.78f, 0.18f, 0.16f, 1.65f, 1.65f, false),
-		MakeImpactEvent(1.86f, 0.f, 0.55f, 0.32f, 0.26f, 0.10f, 0.15f, 0.85f, 1.f, true),
-		MakeImpactEvent(2.98f, 0.20f, 0.20f, 0.74f, 1.35f, 0.34f, 0.24f, 2.1f, 2.1f, false)
+		MakeImpactEvent(0.46f, 0.07f, 0.65f, 0.16f, 0.52f, 0.12f, 0.13f, 1.45f, 0.75f, false, true),
+		MakeImpactEvent(1.36f, 0.09f, 0.55f, 0.22f, 0.72f, 0.16f, 0.15f, 1.60f, 0.90f, false, true),
+		MakeImpactEvent(1.86f, 0.f, 1.f, 0.f, 0.26f, 0.f, 0.10f, 0.60f, 1.f, true, false),
+		MakeImpactEvent(3.28f, 0.16f, 0.35f, 0.55f, 1.25f, 0.26f, 0.20f, 2.20f, 1.40f, false, true)
 	};
+	// 컷: 0.00 강베기 2타(Cut1 연속 컷) → 1.72 차지 측면 미디엄(Cut2) → 2.56 발도 일섬 로우앵글 미디엄(Cut3) → 3.45 일섬 직후 와이드(Cut4).
 	JanhyangExecution.Cuts = {
-		MakeCut(0.f, MakeDefaultShot(-24.f, 1.55f, -0.05f, -0.1f, 42.f, 0.2f, 0.f, 0.3f, true, 0.5f, 0.30f)),
-		MakeCut(0.88f, MakeDefaultShot(42.f, 1.3f, 0.1f, -0.08f, 50.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.14f)),
-		MakeCut(1.72f, MakeDefaultShot(-28.f, 1.25f, 0.05f, -0.1f, 48.f, 0.22f, 0.f, 0.3f, true, 0.72f, 0.12f)),
-		MakeCut(2.84f, MakeDefaultShot(34.f, 1.25f, 0.15f, -0.05f, 48.f, 0.2f, 0.f, 0.3f, true, 0.52f, 0.12f)),
-		MakeCut(3.42f, MakeDefaultShot(-24.f, 2.2f, 0.58f, -0.15f, 58.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.08f))
+		MakeCut(0.f, MakeDefaultShot(-24.f, 1.55f, -0.05f, -0.1f, 44.f, 0.2f, 0.f, 0.3f, true, 0.55f, 0.20f)),
+		MakeCut(1.72f, MakeDefaultShot(-62.f, 1.3f, 0.1f, -0.08f, 50.f, 0.2f, 0.f, 0.3f, true, 0.60f, 0.08f)),
+		MakeCut(2.56f, MakeDefaultShot(-80.f, 1.4f, 0.05f, -0.05f, 54.f, 0.25f, 0.f, 0.3f, true, 0.45f, 0.06f)),
+		MakeCut(3.45f, MakeDefaultShot(-45.f, 2.2f, 0.4f, -0.05f, 56.f, 0.35f, 0.f, 0.4f, true, 0.26f, -0.06f))
 	};
 	// 보스 반응: 두 강베기에 움찔·비명, 발도 일섬에는 목·머리를 옆으로 쳐 날려 꺾는다(목 바디가 하나라 neck_01부터).
 	JanhyangExecution.BossPhysicsBone = TEXT("neck_01");
 	JanhyangExecution.BossReactions = {
 		MakeBossReaction(0.46f, 0.45f, 0.55f),
 		MakeBossReaction(1.36f, 0.60f, 0.65f),
-		MakeBossReaction(2.98f, 0.85f, 0.90f, true, 900.f, 0.15f, 0.80f, 0.75f)
+		MakeBossReaction(3.28f, 0.85f, 0.90f, true, 900.f, 0.15f, 0.80f, 0.75f)
 	};
-	// 여운: 수면 하이 와이드와 같은 쪽 뒤에서, 물에 쓰러지는 잔향을 보여 준다.
+	// 여운: 몸부림치는 잔향은 컷 쪽(Yaw 음수)으로 날개·꼬리를 휘두르며 다가와 그쪽 카메라를 가린다.
+	//   여운만 반대쪽(Yaw 양수) 높은 자리에서 내려다봐 멀어져 가는 몸부림을 나이트와 함께 담는다(구도는 "Exec_Janhyang_Finale").
 	JanhyangExecution.FinaleSeconds = 2.4f;
-	JanhyangExecution.FinaleShot = MakeDefaultShot(-24.f, 2.0f, 0.1f, 0.2f, 56.f, 0.5f, 0.f, 1.1f, true, 0.f, 0.06f);
+	JanhyangExecution.FinaleShot = MakeDefaultShot(24.f, 2.0f, 0.1f, 0.2f, 56.f, 0.5f, 0.f, 1.1f, true, 0.f, 0.06f);
 	JanhyangExecution.FinaleSlowMotionDilation = 0.6f;
 	JanhyangExecution.FinaleSlowMotionSeconds = 0.5f;
 
-	// 흑관 처형 3막 5컷: 외갑 강타 1타(Heavy_2) → 초근접 과부하 기합(Charge_Loop) → 최후 대지 분쇄 스매시(HeavySmash) → 붕괴 전신 와이드.
+	// 흑관 처형(잔열과 같은 4컷 + 여운): 외갑 강베기 2타(Heavy_2 → Heavy_3, Cut1 연속 컷) → 초근접 과부하 기합(Charge_Loop, Cut2 측면 미디엄 하드컷)
+	//   → 최후 대지 분쇄 스매시(HeavySmash, Cut3 로우앵글 미디엄 하드컷) → 스매시 직후 전신 와이드(Cut4 하드컷) → 여운(Finale).
+	// 컷은 모두 같은 쪽(Yaw 음수)에서 잡아 컷이 바뀌어도 나이트와 흑관 머리의 좌우가 뒤집히지 않게 한다(구도는 카메라 컴포넌트 "Exec_Heukgwan_CutN").
+	// 양수 쪽에서는 강베기에 움찔하는 앞발·발톱이 카메라와 나이트 사이를 가렸다.
 	HeukgwanExecution.ExecutionSpotBone = TEXT("head");
-	HeukgwanExecution.Duration = 3.70f;
-	HeukgwanExecution.ImpactDelay = 2.45f;
+	HeukgwanExecution.Duration = 4.92f;
+	HeukgwanExecution.ImpactDelay = 3.45f;
 	HeukgwanExecution.MontagePlayRate = 0.72f;
-	HeukgwanExecution.HitStop = 0.22f;
-	HeukgwanExecution.SlowMotionDilation = 0.20f;
-	HeukgwanExecution.SlowMotionSeconds = 0.76f;
-	HeukgwanExecution.ShakeIntensity = 1.50f;
-	HeukgwanExecution.FlashAlpha = 0.36f;
-	HeukgwanExecution.FlashDuration = 0.24f;
+	HeukgwanExecution.HitStop = 0.16f;
+	HeukgwanExecution.SlowMotionDilation = 0.35f;
+	HeukgwanExecution.SlowMotionSeconds = 0.55f;
+	HeukgwanExecution.ShakeIntensity = 1.35f;
+	HeukgwanExecution.FlashAlpha = 0.26f;
+	HeukgwanExecution.FlashDuration = 0.20f;
+	// 강베기 2타는 잔열·잔향과 같은 리듬(0.86에 Heavy_3). 차지로 0.84초 기를 모은 뒤 스매시한다.
+	// 스매시 몽타주의 땅 충격(0.64초)이 0.72배속에서 0.89초 뒤라 막타는 3.45.
 	HeukgwanExecution.MotionSteps = {
 		MakeMotionStep(0.f, 0.92f),
-		MakeMotionStep(0.94f, 0.85f),
-		MakeMotionStep(1.56f, 0.72f)
+		MakeMotionStep(0.86f, 1.00f),
+		MakeMotionStep(1.72f, 0.85f),
+		MakeMotionStep(2.56f, 0.72f)
 	};
+	// 타격: 강베기 2타(0.47·1.36, 칼날이 닿는 외갑 표면에서) → 1.86 과부하 기합(나이트 등 뒤, 슬로모션 없음) → 3.45 스매시가 머리에 박히는 순간
+	//   잔열 막타와 같은 히트스톱(0.16)·슬로모션(0.35배·0.55초). 예전 0.2배·0.76초 정지는 너무 길었다.
 	HeukgwanExecution.Impacts = {
-		MakeImpactEvent(0.47f, 0.08f, 0.62f, 0.16f, 0.65f, 0.14f, 0.14f, 1.55f, 1.f, false),
-		MakeImpactEvent(1.12f, 0.f, 0.55f, 0.34f, 0.34f, 0.11f, 0.15f, 0.90f, 1.f, true),
-		MakeImpactEvent(2.45f, 0.22f, 0.20f, 0.76f, 1.50f, 0.36f, 0.24f, 2.2f, 2.0f, false)
+		MakeImpactEvent(0.47f, 0.08f, 0.62f, 0.16f, 0.65f, 0.14f, 0.14f, 1.55f, 0.75f, false, true),
+		MakeImpactEvent(1.36f, 0.09f, 0.55f, 0.22f, 0.75f, 0.16f, 0.15f, 1.60f, 0.90f, false, true),
+		MakeImpactEvent(1.86f, 0.f, 1.f, 0.f, 0.30f, 0.f, 0.10f, 0.90f, 1.f, true, false),
+		MakeImpactEvent(3.45f, 0.16f, 0.35f, 0.55f, 1.35f, 0.26f, 0.20f, 2.20f, 1.40f, false, true)
 	};
+	// 컷: 0.00 강베기 2타(Cut1 연속 컷) → 1.72 기합 측면 미디엄(Cut2) → 2.56 스매시 로우앵글 미디엄(Cut3) → 3.62 스매시 직후 전신 와이드(Cut4).
 	HeukgwanExecution.Cuts = {
-		MakeCut(0.f, MakeDefaultShot(36.f, 2.15f, -0.22f, -0.42f, 56.f, 0.25f, 0.22f, 0.3f, true, 0.42f, 0.12f)),
-		MakeCut(0.44f, MakeDefaultShot(-38.f, 1.92f, -0.26f, -0.46f, 50.f, 0.2f, 0.f, 0.3f, true, 0.52f, 0.12f)),
-		MakeCut(0.94f, MakeDefaultShot(22.f, 1.52f, -0.36f, -0.52f, 46.f, 0.25f, 0.f, 0.3f, true, 0.88f, 0.12f)),
-		MakeCut(2.32f, MakeDefaultShot(-26.f, 1.88f, -0.24f, -0.48f, 48.f, 0.2f, 0.f, 0.3f, true, 0.5f, 0.12f)),
-		MakeCut(3.10f, MakeDefaultShot(22.f, 2.55f, 0.1f, -0.35f, 60.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.1f))
+		MakeCut(0.f, MakeDefaultShot(-40.f, 2.15f, -0.22f, -0.42f, 56.f, 0.25f, 0.22f, 0.3f, true, 0.50f, 0.05f)),
+		MakeCut(1.72f, MakeDefaultShot(-62.f, 1.5f, -0.30f, -0.45f, 50.f, 0.25f, 0.f, 0.3f, true, 0.60f, 0.08f)),
+		MakeCut(2.56f, MakeDefaultShot(-70.f, 1.75f, -0.20f, -0.40f, 56.f, 0.25f, 0.f, 0.3f, true, 0.45f, 0.06f)),
+		MakeCut(3.62f, MakeDefaultShot(-45.f, 2.55f, 0.1f, -0.35f, 58.f, 0.35f, 0.f, 0.4f, true, 0.24f, -0.06f))
 	};
-	// 보스 반응: 외갑 강타에 움찔·신음, 대지 분쇄 스매시에는 목·머리를 바닥으로 내리찍는다(사망 래그돌과 같은 neck_02 사슬).
+	// 보스 반응: 외갑 강베기에 움찔·신음, 대지 분쇄 스매시에는 목·머리를 바닥으로 내리찍는다(사망 래그돌과 같은 neck_02 사슬).
 	HeukgwanExecution.BossPhysicsBone = TEXT("neck_02");
 	HeukgwanExecution.BossReactions = {
 		MakeBossReaction(0.47f, 0.55f, 0.65f),
-		MakeBossReaction(2.45f, 0.85f, 0.90f, true, 1000.f, -0.70f, 0.80f, 0.75f)
+		MakeBossReaction(1.36f, 0.60f, 0.65f),
+		MakeBossReaction(3.45f, 0.85f, 0.90f, true, 1000.f, -0.70f, 0.80f, 0.75f)
 	};
 	// 여운: 큰 몸이 무너지는 데 시간이 걸려 조금 길게, 시야각을 넓혀 날개까지 담는다.
+	//   여운만 반대쪽(Yaw 양수)에서 잡는다. 컷 쪽(음수)에서는 무너진 머리·앞발 뒤로 나이트가 화면 구석에 가려졌다.
 	HeukgwanExecution.FinaleSeconds = 2.6f;
 	HeukgwanExecution.FinaleShot = MakeDefaultShot(22.f, 2.2f, 0.1f, 0.35f, 60.f, 0.5f, 0.f, 1.2f, true, 0.f, 0.05f);
 	HeukgwanExecution.FinaleSlowMotionDilation = 0.6f;
@@ -500,6 +585,7 @@ void UknightFinalUltimateExecutionComponent::StartExecutionSequence(AknightMonst
 	TriggeredImpactFlags.Init(false, Profile.Impacts.Num());
 	TriggeredBossReactionFlags.Init(false, Profile.BossReactions.Num());
 	StopBossPhysicsKick();
+	ReleaseMontageHolds(false);
 	SequenceStartTime = World->GetTimeSeconds();
 	SequenceEndTime = SequenceStartTime + Profile.Duration;
 
@@ -537,16 +623,400 @@ void UknightFinalUltimateExecutionComponent::StartExecutionSequence(AknightMonst
 		}
 	}
 	World->GetTimerManager().SetTimer(SequenceTimer, this, &ThisClass::FinishSequence, Profile.Duration, false);
-	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: execution start on %s [profile %s, %d steps, %d impacts, %d cuts, %.2fs]"),
-		*Monster.GetName(), *ProfileName.ToString(), Profile.MotionSteps.Num(), Profile.Impacts.Num(), Profile.Cuts.Num(), Profile.Duration);
+	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: execution start on %s [profile %s, %d steps, %d boss motions, %d impacts, %d cuts, struggle %.2f~%.2fs, %.2fs]"),
+		*Monster.GetName(), *ProfileName.ToString(), Profile.MotionSteps.Num(), Profile.BossMotions.Num(), Profile.Impacts.Num(), Profile.Cuts.Num(),
+		Profile.Struggle.StartTime, Profile.Struggle.EndTime, Profile.Duration);
 }
 
 void UknightFinalUltimateExecutionComponent::AdvanceExecutionTimeline(double Elapsed)
 {
+	// 몽타주를 먼저 바꾼 뒤 힘겨루기 자리·흔들림을 정하고, 멈춘 몽타주를 그 흔들림에 맞춰 붙잡는다.
 	AdvanceExecutionMotion(Elapsed);
+	AdvanceBossMotions(Elapsed);
+	AdvanceStruggle(Elapsed);
+	UpdateMontageHolds();
 	AdvanceExecutionImpacts(Elapsed);
 	AdvanceBossReactions(Elapsed);
 	AdvanceExecutionCut(Elapsed);
+}
+
+void UknightFinalUltimateExecutionComponent::AdvanceBossMotions(double Elapsed)
+{
+	if (SequenceMode != EknightUltimateInteraction::Execution || !ActiveExecutionProfile || ActiveExecutionProfile->BossMotions.IsEmpty())
+	{
+		return;
+	}
+	AknightMonsterCharacterBase* const Monster = SequenceBoss.Get();
+	USkeletalMeshComponent* const Mesh = Monster ? Monster->GetMesh() : nullptr;
+	UAnimInstance* const Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
+	if (!Anim)
+	{
+		return;
+	}
+	const TArray<FknightExecutionBossMotion>& Motions = ActiveExecutionProfile->BossMotions;
+	int32 BestIndex = INDEX_NONE;
+	float BestStartTime = -1.f;
+	for (int32 Index = 0; Index < Motions.Num(); ++Index)
+	{
+		if (Motions[Index].StartTime <= Elapsed + 0.001 && Motions[Index].StartTime >= BestStartTime)
+		{
+			BestIndex = Index;
+			BestStartTime = Motions[Index].StartTime;
+		}
+	}
+	if (BestIndex == INDEX_NONE || BestIndex == ActiveBossMotionIndex)
+	{
+		return;
+	}
+	ActiveBossMotionIndex = BestIndex;
+	const FknightExecutionBossMotion& Motion = Motions[BestIndex];
+	bBossMotionHolding = false;
+	BossHoldPosition = -1.f;
+	ActiveBossMontage.Reset();
+	if (!Motion.Montage)
+	{
+		return;
+	}
+	const float Length = Motion.Montage->GetPlayLength();
+	if (Anim->Montage_Play(Motion.Montage, Motion.PlayRate, EMontagePlayReturnType::MontageLength, FMath::Clamp(Motion.StartPosition, 0.f, Length)) <= 0.f)
+	{
+		UE_LOG(LogknightCombat, Warning, TEXT("final ultimate execution: boss motion %d (%s) did not play on %s"),
+			BestIndex + 1, *GetNameSafe(Motion.Montage), *Monster->GetName());
+		return;
+	}
+	if (Motion.bDisableRootMotion)
+	{
+		if (FAnimMontageInstance* const Instance = Anim->GetActiveInstanceForMontage(Motion.Montage))
+		{
+			Instance->PushDisableRootMotion();
+		}
+	}
+	ActiveBossMontage = Motion.Montage.Get();
+	BossHoldPosition = Motion.HoldAtPosition >= 0.f ? FMath::Min(Motion.HoldAtPosition, FMath::Max(0.f, Length - 0.05f)) : -1.f;
+	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: boss motion %d/%d (%s, rate=%.2f from %.2fs, hold %.2fs, t=%.2fs)"),
+		BestIndex + 1, Motions.Num(), *Motion.Montage->GetName(), Motion.PlayRate, Motion.StartPosition, BossHoldPosition, Elapsed);
+}
+
+void UknightFinalUltimateExecutionComponent::AdvanceStruggle(double Elapsed)
+{
+	StrugglePress = 0.f;
+	if (SequenceMode != EknightUltimateInteraction::Execution || !ActiveExecutionProfile || bStruggleFinished)
+	{
+		return;
+	}
+	const FknightExecutionStruggle& Struggle = ActiveExecutionProfile->Struggle;
+	APawn* const Player = SequencePlayer.Get();
+	AknightMonsterCharacterBase* const Monster = SequenceBoss.Get();
+	UWorld* const World = GetWorld();
+	if (Struggle.EndTime <= Struggle.StartTime || !Player || !Monster || !World)
+	{
+		return;
+	}
+	const float Time = static_cast<float>(Elapsed);
+	const USkeletalMeshComponent* const BossMesh = Monster->GetMesh();
+	const bool bHasContact = BossMesh && !Struggle.ContactBone.IsNone() && BossMesh->DoesSocketExist(Struggle.ContactBone);
+	const bool bMoveStand = bHasContact && Struggle.ContactStandOff > 0.f;
+
+	// 맞물릴 자리: 보스 부위(입 등) 앞 ContactStandOff. 나이트가 있던 쪽에서 그 부위로 받쳐 서서(거리만 맞춰) 옮기는 거리를 줄인다.
+	// 이 방향은 받쳐 서기 시작(또는 맞물리는 순간)에 한 번 정한다.
+	const auto ResolveOutward = [&]()
+	{
+		FVector Outward = bHasContact ? (Player->GetActorLocation() - BossMesh->GetSocketLocation(Struggle.ContactBone)).GetSafeNormal2D() : FVector::ZeroVector;
+		if (Outward.IsNearlyZero() && bHasStrikeSurface)
+		{
+			Outward = (StrikeStandLocation - StrikeSurfacePoint).GetSafeNormal2D();
+		}
+		if (Outward.IsNearlyZero())
+		{
+			Outward = (Player->GetActorLocation() - Monster->GetActorLocation()).GetSafeNormal2D();
+		}
+		return Outward.IsNearlyZero() ? -Player->GetActorForwardVector().GetSafeNormal2D() : Outward;
+	};
+	const auto ResolveStand = [&]()
+	{
+		return ResolveGroundedStand(*Monster, *Player, BossMesh->GetSocketLocation(Struggle.ContactBone), StruggleOutward,
+			Struggle.ContactStandOff, Player->GetActorLocation().Z);
+	};
+
+	if (Time < Struggle.StartTime)
+	{
+		// 공격이 다가오는 동안 그 부위 앞으로 받쳐 선다.
+		const float ApproachStart = Struggle.StartTime - Struggle.ApproachSeconds;
+		if (!bMoveStand || Time < ApproachStart)
+		{
+			return;
+		}
+		if (!bStruggleApproaching)
+		{
+			bStruggleApproaching = true;
+			StruggleApproachFrom = Player->GetActorLocation();
+			StruggleOutward = ResolveOutward();
+		}
+		const float Alpha = Struggle.ApproachSeconds > 0.f ? FMath::SmoothStep(0.f, 1.f, (Time - ApproachStart) / Struggle.ApproachSeconds) : 1.f;
+		Player->SetActorLocation(FMath::Lerp(StruggleApproachFrom, ResolveStand(), Alpha), false, nullptr, ETeleportType::TeleportPhysics);
+		return;
+	}
+
+	if (!bStruggleAnchored)
+	{
+		// 맞물리는 순간: 힘겨루기 하드컷(Cut2)과 함께 접점 앞 기준 자리로 바로 맞춘다.
+		bStruggleAnchored = true;
+		const FVector Before = Player->GetActorLocation();
+		if (StruggleOutward.IsNearlyZero())
+		{
+			StruggleOutward = ResolveOutward();
+		}
+		StruggleAnchor = bMoveStand ? ResolveStand() : Before;
+		Player->SetActorLocation(StruggleAnchor, false, nullptr, ETeleportType::TeleportPhysics);
+		if (bHasContact)
+		{
+			const FVector ToContact = (BossMesh->GetSocketLocation(Struggle.ContactBone) - StruggleAnchor).GetSafeNormal2D();
+			if (!ToContact.IsNearlyZero())
+			{
+				Player->SetActorRotation(FRotator(0.f, ToContact.Rotation().Yaw, 0.f));
+			}
+		}
+		NextStruggleSparkTime = World->GetTimeSeconds() + FMath::Max(Struggle.SparkInterval, 0.05f);
+		FVector Blade = FVector::ZeroVector;
+		const bool bBlade = GetBladeContactPoint(Blade);
+		UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: struggle lock (%s %.0fcm from knight, moved %.0fcm, blade contact %s, t=%.2fs)"),
+			*Struggle.ContactBone.ToString(), bHasContact ? FVector::Dist2D(BossMesh->GetSocketLocation(Struggle.ContactBone), StruggleAnchor) : -1.f,
+			FVector::Dist2D(Before, StruggleAnchor), bBlade ? *Blade.ToCompactString() : TEXT("-"), Time);
+	}
+
+	if (Time >= Struggle.EndTime)
+	{
+		// 밀쳐 내는 순간. 다음 스텝·보스 몽타주가 같은 틱에 멈춤을 풀고 이어받는다.
+		bStruggleFinished = true;
+		UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: struggle break (t=%.2fs)"), Time);
+		return;
+	}
+
+	// PushPeakProgress까지는 보스 힘에 점점 깊게 밀리며 떨림이 커지고, 그 뒤 역전해 되밀어 내며 EndTime의 밀쳐 내기로 이어진다.
+	// 매 프레임 보스 접점(입)의 실시간 위치를 따라가므로 몽타주 변형 중에도 칼날과 턱 사이에 틈이 벌어지지 않는다.
+	const float Progress = FMath::Clamp((Time - Struggle.StartTime) / (Struggle.EndTime - Struggle.StartTime), 0.f, 1.f);
+	const float PeakProgress = FMath::Clamp(Struggle.PushPeakProgress, 0.05f, 0.95f);
+	const float Push = Progress < PeakProgress
+		? FMath::InterpEaseOut(0.f, 1.f, Progress / PeakProgress, FMath::Max(Struggle.PushEaseExponent, 1.f))
+		: FMath::Lerp(1.f, Struggle.PushEndAmount, FMath::InterpEaseIn(0.f, 1.f, (Progress - PeakProgress) / (1.f - PeakProgress),
+			FMath::Max(Struggle.PushReturnEaseExponent, 1.f)));
+	const float TrembleScale = FMath::Lerp(Struggle.TrembleScaleStart, Struggle.TrembleScalePeak, FMath::Clamp(Push, 0.f, 1.f));
+	const float Tremble = FMath::Sin(2.f * UE_PI * Struggle.TrembleFrequency * (Time - Struggle.StartTime)) * TrembleScale;
+	StrugglePress = Push + Struggle.MontageTremble * Tremble;
+	FVector BaseStand = StruggleAnchor;
+	if (bMoveStand && bHasContact)
+	{
+		const FVector LiveContact = BossMesh->GetSocketLocation(Struggle.ContactBone);
+		BaseStand = FVector(LiveContact.X, LiveContact.Y, StruggleAnchor.Z) + StruggleOutward * Struggle.ContactStandOff;
+		const FVector ToLiveContact = (LiveContact - BaseStand).GetSafeNormal2D();
+		if (!ToLiveContact.IsNearlyZero())
+		{
+			Player->SetActorRotation(FRotator(0.f, ToLiveContact.Rotation().Yaw, 0.f));
+		}
+	}
+	const float Offset = Struggle.KnightPushback * Push + Struggle.TrembleDistance * Tremble;
+	const FVector TargetStand = BaseStand + StruggleOutward * Offset;
+	Player->SetActorLocation(TargetStand, false, nullptr, ETeleportType::TeleportPhysics);
+
+	if (World->GetTimeSeconds() >= NextStruggleSparkTime)
+	{
+		// 구간 끝으로 갈수록 불꽃 간격을 좁혀 밀쳐 내기 직전 긴장을 끌어올리고, 간격·크기를 조금씩 흔들어 일정한 박자의 섬광처럼 보이지 않게 한다.
+		const float BaseInterval = FMath::Lerp(Struggle.SparkInterval, Struggle.SparkInterval * Struggle.SparkIntervalEndScale, Progress);
+		const float IntervalJitter = FMath::Clamp(Struggle.SparkIntervalJitter, 0.f, 0.9f);
+		const float DynamicInterval = FMath::Max(BaseInterval * FMath::FRandRange(1.f - IntervalJitter, 1.f + IntervalJitter), 0.05f);
+		NextStruggleSparkTime = World->GetTimeSeconds() + DynamicInterval;
+		const float ScaleJitter = FMath::Clamp(Struggle.SparkScaleJitter, 0.f, 0.9f);
+		const float SparkScale = Struggle.SparkEffectScale * FMath::FRandRange(1.f - ScaleJitter, 1.f + ScaleJitter);
+		FVector SparkLocation = FVector::ZeroVector;
+		if (GetBladeContactPoint(SparkLocation))
+		{
+			if (Struggle.SparkEffect)
+			{
+				if (UNiagaraComponent* const Spark = UNiagaraFunctionLibrary::SpawnSystemAtLocation(World, Struggle.SparkEffect, SparkLocation,
+					StruggleOutward.Rotation(), FVector(SparkScale), true, true))
+				{
+					// 루핑 이펙트가 남지 않게 잠시 뒤 끈다.
+					TWeakObjectPtr<UNiagaraComponent> WeakSpark(Spark);
+					FTimerHandle CleanupTimer;
+					World->GetTimerManager().SetTimer(CleanupTimer, FTimerDelegate::CreateLambda([WeakSpark]()
+					{
+						if (UNiagaraComponent* const LiveSpark = WeakSpark.Get())
+						{
+							LiveSpark->Deactivate();
+							LiveSpark->SetAutoDestroy(true);
+						}
+					}), 1.0f, false);
+				}
+			}
+			if (Struggle.SparkSound && Struggle.SparkVolume > 0.f)
+			{
+				UGameplayStatics::PlaySoundAtLocation(this, Struggle.SparkSound, SparkLocation, Struggle.SparkVolume);
+			}
+		}
+		if (Struggle.SparkShake > 0.f)
+		{
+			if (APlayerController* const PC = Cast<APlayerController>(Player->GetController()))
+			{
+				if (AknightPlayerCameraManager* const CameraManager = Cast<AknightPlayerCameraManager>(PC->PlayerCameraManager))
+				{
+					CameraManager->PlayHeavyImpactShake(Struggle.SparkShake);
+				}
+			}
+		}
+	}
+}
+
+void UknightFinalUltimateExecutionComponent::UpdateMontageHolds()
+{
+	const float Strain = ActiveExecutionProfile ? ActiveExecutionProfile->Struggle.MontageStrain * StrugglePress : 0.f;
+	const double Elapsed = GetWorld() ? GetWorld()->GetTimeSeconds() - SequenceStartTime : 0.0;
+	const auto Hold = [Strain, Elapsed](USkeletalMeshComponent* Mesh, UAnimMontage* Montage, float HoldPosition, bool& bHolding)
+	{
+		UAnimInstance* const Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
+		FAnimMontageInstance* const Instance = Anim && Montage && HoldPosition >= 0.f ? Anim->GetActiveInstanceForMontage(Montage) : nullptr;
+		if (!Instance || !Instance->IsActive())
+		{
+			return;
+		}
+		if (!bHolding && Instance->GetPosition() < HoldPosition)
+		{
+			return;
+		}
+		if (!bHolding)
+		{
+			UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: hold %s at %.2fs (t=%.2fs)"), *Montage->GetName(), HoldPosition, Elapsed);
+		}
+		bHolding = true;
+		Instance->SetPlayRate(0.f);
+		Instance->SetPosition(FMath::Clamp(HoldPosition + Strain, 0.f, FMath::Max(0.f, Montage->GetPlayLength() - 0.02f)));
+	};
+	const ACharacter* const Character = Cast<ACharacter>(SequencePlayer.Get());
+	Hold(Character ? Character->GetMesh() : nullptr, ActiveMotionMontage.Get(), MotionHoldPosition, bMotionHolding);
+	const AknightMonsterCharacterBase* const Monster = SequenceBoss.Get();
+	Hold(Monster ? Monster->GetMesh() : nullptr, ActiveBossMontage.Get(), BossHoldPosition, bBossMotionHolding);
+}
+
+void UknightFinalUltimateExecutionComponent::ReleaseMontageHolds(bool bStopMontages)
+{
+	const auto Release = [bStopMontages](USkeletalMeshComponent* Mesh, UAnimMontage* Montage, bool bHolding)
+	{
+		UAnimInstance* const Anim = Mesh ? Mesh->GetAnimInstance() : nullptr;
+		if (!Anim || !Montage || !bHolding || !Anim->Montage_IsPlaying(Montage))
+		{
+			return;
+		}
+		if (bStopMontages)
+		{
+			Anim->Montage_Stop(0.25f, Montage);
+		}
+		else
+		{
+			Anim->Montage_SetPlayRate(Montage, 1.f);
+		}
+	};
+	const ACharacter* const Character = Cast<ACharacter>(SequencePlayer.Get());
+	Release(Character ? Character->GetMesh() : nullptr, ActiveMotionMontage.Get(), bMotionHolding);
+	const AknightMonsterCharacterBase* const Monster = SequenceBoss.Get();
+	Release(Monster ? Monster->GetMesh() : nullptr, ActiveBossMontage.Get(), bBossMotionHolding);
+
+	ActiveBossMotionIndex = INDEX_NONE;
+	ActiveMotionMontage.Reset();
+	ActiveBossMontage.Reset();
+	MotionHoldPosition = -1.f;
+	BossHoldPosition = -1.f;
+	bMotionHolding = false;
+	bBossMotionHolding = false;
+	StrugglePress = 0.f;
+	StruggleAnchor = FVector::ZeroVector;
+	StruggleOutward = FVector::ZeroVector;
+	StruggleApproachFrom = FVector::ZeroVector;
+	bStruggleApproaching = false;
+	bStruggleAnchored = false;
+	bStruggleFinished = false;
+	NextStruggleSparkTime = 0.0;
+}
+
+bool UknightFinalUltimateExecutionComponent::GetBladeContactPoint(FVector& OutPoint) const
+{
+	const ACharacter* const Character = Cast<ACharacter>(SequencePlayer.Get());
+	if (!Character)
+	{
+		return false;
+	}
+	// 칼 메시(태그 Weapon)의 날 양 끝 소켓 가운데. 소켓이 없으면 메시 바운드 가운데.
+	static const FName WeaponComponentTag(TEXT("Weapon"));
+	static const FName BladeStartSocket(TEXT("weapon_start"));
+	static const FName BladeEndSocket(TEXT("weapon_end"));
+	TArray<UMeshComponent*> Meshes;
+	Character->GetComponents<UMeshComponent>(Meshes);
+	const UMeshComponent* Weapon = nullptr;
+	for (const UMeshComponent* const Mesh : Meshes)
+	{
+		if (Mesh && Mesh != Character->GetMesh() && Mesh->ComponentHasTag(WeaponComponentTag))
+		{
+			Weapon = Mesh;
+			break;
+		}
+	}
+	if (!Weapon)
+	{
+		return false;
+	}
+	const bool bHasBladeSockets = Weapon->DoesSocketExist(BladeStartSocket) && Weapon->DoesSocketExist(BladeEndSocket);
+	const FVector BladeStart = bHasBladeSockets ? Weapon->GetSocketLocation(BladeStartSocket) : Weapon->Bounds.Origin;
+	const FVector BladeEnd = bHasBladeSockets ? Weapon->GetSocketLocation(BladeEndSocket) : Weapon->Bounds.Origin;
+	const FVector Blade = (BladeStart + BladeEnd) * 0.5f;
+	OutPoint = Blade;
+	const AknightMonsterCharacterBase* const Monster = SequenceBoss.Get();
+	const USkeletalMeshComponent* const BossMesh = Monster ? Monster->GetMesh() : nullptr;
+	if (!BossMesh)
+	{
+		return true;
+	}
+	// 힘겨루기 중에는 보스 접점(입)을 검날 구간(25%~90%, 손잡이 제외)에 투영한 날 끝·중간 지점과 접점 사이에서 스파크가 튀게 한다.
+	const FName ContactBone = ActiveExecutionProfile ? ActiveExecutionProfile->Struggle.ContactBone : NAME_None;
+	if (bStruggleAnchored && !bStruggleFinished && !ContactBone.IsNone() && BossMesh->DoesSocketExist(ContactBone))
+	{
+		const FVector ContactLoc = BossMesh->GetSocketLocation(ContactBone);
+		const FVector BladeDir = BladeEnd - BladeStart;
+		const float BladeLenSq = BladeDir.SizeSquared();
+		const float ClosestT = BladeLenSq > KINDA_SMALL_NUMBER
+			? FMath::Clamp(FVector::DotProduct(ContactLoc - BladeStart, BladeDir) / BladeLenSq, 0.25f, 0.90f)
+			: 0.5f;
+		const FVector BladeEdgePoint = FMath::Lerp(BladeStart, BladeEnd, ClosestT);
+		OutPoint = FMath::Lerp(BladeEdgePoint, ContactLoc, 0.35f);
+		return true;
+	}
+	// 그 밖(밀쳐 낸 뒤 반격 일섬 등)에는 칼날을 따라 찍은 점 중 보스 몸체에 가장 가까운 곳, 날이 실제로 파고드는 몸 표면에서 터지게 한다.
+	constexpr int32 BladeSamples = 9;
+	float BestDistance = MAX_FLT;
+	FVector BestBladePoint = Blade;
+	FVector BestBodyPoint = Blade;
+	for (int32 Sample = 0; Sample < BladeSamples; ++Sample)
+	{
+		const FVector BladePoint = FMath::Lerp(BladeStart, BladeEnd, static_cast<float>(Sample) / static_cast<float>(BladeSamples - 1));
+		for (const FBodyInstance* const BodyInst : BossMesh->Bodies)
+		{
+			if (!BodyInst || !BodyInst->IsValidBodyInstance())
+			{
+				continue;
+			}
+			FVector BodyPoint = FVector::ZeroVector;
+			const float Distance = BodyInst->GetDistanceToBody(BladePoint, BodyPoint);
+			if (Distance >= 0.f && Distance < BestDistance)
+			{
+				BestDistance = Distance;
+				BestBladePoint = BladePoint;
+				BestBodyPoint = BodyPoint;
+			}
+		}
+	}
+	if (BestDistance < MAX_FLT)
+	{
+		// 날이 몸에 박혀 있으면(거리 0) 그 날 위치, 떨어져 있으면 날 쪽으로 조금 당긴 몸 표면.
+		OutPoint = FMath::Lerp(BestBodyPoint, BestBladePoint, 0.25f);
+	}
+	return true;
 }
 
 void UknightFinalUltimateExecutionComponent::AdvanceBossReactions(double Elapsed)
@@ -728,7 +1198,10 @@ void UknightFinalUltimateExecutionComponent::AdvanceExecutionMotion(double Elaps
 	}
 	ActiveMotionStepIndex = BestIndex;
 	const FknightExecutionMotionStep& Step = Steps[BestIndex];
-	if (bHasStrikeSurface && BestIndex > 0)
+	const bool bInOrAfterStruggle = bStruggleAnchored
+		|| (ActiveExecutionProfile->Struggle.EndTime > ActiveExecutionProfile->Struggle.StartTime
+			&& Elapsed >= ActiveExecutionProfile->Struggle.StartTime - 0.01);
+	if (bHasStrikeSurface && BestIndex > 0 && !bInOrAfterStruggle)
 	{
 		// 이전 스텝의 루트 모션으로 보스 표면에서 너무 밀리거나 파고들었으면 타격 지점으로 다시 맞춘다.
 		const float DriftFromStand = FVector::Dist2D(Player->GetActorLocation(), StrikeStandLocation);
@@ -740,16 +1213,43 @@ void UknightFinalUltimateExecutionComponent::AdvanceExecutionMotion(double Elaps
 	}
 	if (Step.bFaceBoss)
 	{
-		FaceBoss(*Player, *Monster);
+		// 힘겨루기로 맞물린 뒤의 스텝은 방금 밀쳐 낸 보스 부위(입 등)를 보고 휘두른다.
+		// 처형 시작 때 고른 타격면은 그 공격 자세에서는 옆으로 비켜 있어 반격 일섬이 허공을 친다.
+		const FName ContactBone = ActiveExecutionProfile->Struggle.ContactBone;
+		const USkeletalMeshComponent* const BossMesh = Monster->GetMesh();
+		FVector ToContact = FVector::ZeroVector;
+		if (bStruggleAnchored && BossMesh && !ContactBone.IsNone() && BossMesh->DoesSocketExist(ContactBone))
+		{
+			ToContact = (BossMesh->GetSocketLocation(ContactBone) - Player->GetActorLocation()).GetSafeNormal2D();
+		}
+		if (!ToContact.IsNearlyZero())
+		{
+			Player->SetActorRotation(FRotator(0.f, ToContact.Rotation().Yaw, 0.f));
+		}
+		else
+		{
+			FaceBoss(*Player, *Monster);
+		}
 	}
 	if (bHasStrikeSurface)
 	{
-		UpdateExecutionWarpTarget(*Player, StrikeStandLocation, Player->GetActorRotation());
+		// 힘겨루기를 거친 뒤의 스텝(밀쳐 내고 도약하는 반격 일섬)은 처형 시작 때 정한 타격 자리가 아니라 방금 맞물려 있던 자리(입 앞)로 워프한다.
+		// 반격 몽타주의 워프 창이 시작 자리로 끌어당기면, 물어뜯기 자세의 입이 그 자리에서 비켜 있을 때 막타가 턱 앞 허공을 가른다
+		// (양손은 리치 때문에 시작 자리가 입에서 더 멀어 자주 빗나갔다).
+		UpdateExecutionWarpTarget(*Player, bStruggleAnchored ? Player->GetActorLocation() : StrikeStandLocation, Player->GetActorRotation());
 	}
 	UAnimMontage* const Montage = SelectStanceMontage(*Player, Step.Montage2H, Step.Montage1H);
-	PlayMontageSafe(*Player, Montage, Step.PlayRate);
-	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: motion %d/%d (%s, rate=%.2f, t=%.2fs)"),
-		BestIndex + 1, Steps.Num(), *GetNameSafe(Montage), Step.PlayRate, Elapsed);
+	// 한손검 몽타주를 골랐으면 한손 시작 위치를 쓴다(한손·양손 타격 시각 맞춤).
+	const bool bOneHandedMontage = Montage && Montage == Step.Montage1H && !IsPlayerTwoHanded(*Player);
+	const float StartPosition = bOneHandedMontage && Step.StartPosition1H >= 0.f ? Step.StartPosition1H : Step.StartPosition;
+	PlayMontageSafe(*Player, Montage, Step.PlayRate, StartPosition);
+	// 이전 스텝의 멈춤은 새 몽타주가 이어받으면서 풀린다.
+	ActiveMotionMontage = Montage;
+	MotionHoldPosition = Montage && Step.HoldAtPosition >= 0.f
+		? FMath::Min(Step.HoldAtPosition, FMath::Max(0.f, Montage->GetPlayLength() - 0.05f)) : -1.f;
+	bMotionHolding = false;
+	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: motion %d/%d (%s, rate=%.2f from %.2fs, hold %.2fs, t=%.2fs)"),
+		BestIndex + 1, Steps.Num(), *GetNameSafe(Montage), Step.PlayRate, StartPosition, MotionHoldPosition, Elapsed);
 }
 
 void UknightFinalUltimateExecutionComponent::AdvanceExecutionImpacts(double Elapsed)
@@ -774,7 +1274,7 @@ void UknightFinalUltimateExecutionComponent::AdvanceExecutionImpacts(double Elap
 		const FString Label = FString::Printf(TEXT("%s#%d"), *ActiveExecutionProfileName.ToString(), Index + 1);
 		TriggerImpactFeedback(Event.HitStop, Event.SlowMotionDilation, Event.SlowMotionSeconds, Event.ShakeIntensity,
 			Event.FlashAlpha, Event.FlashDuration, Event.Effect, Event.EffectScale, Event.SecondaryEffect,
-			Event.SecondaryEffectScale, Event.bSpawnEffectOnPlayer, Event.Sound, *Label);
+			Event.SecondaryEffectScale, Event.bSpawnEffectOnPlayer, Event.Sound, *Label, Event.bSpawnEffectAtBladeContact);
 	}
 }
 
@@ -862,7 +1362,7 @@ void UknightFinalUltimateExecutionComponent::HandleSequenceImpact()
 
 void UknightFinalUltimateExecutionComponent::TriggerImpactFeedback(float HitStop, float SlowDilation, float SlowSeconds, float Shake,
 	float FlashAlpha, float FlashDuration, UNiagaraSystem* Effect, float EffectScale, UNiagaraSystem* SecondaryEffect,
-	float SecondaryEffectScale, bool bOnPlayer, USoundBase* Sound, const TCHAR* Label)
+	float SecondaryEffectScale, bool bOnPlayer, USoundBase* Sound, const TCHAR* Label, bool bAtBladeContact)
 {
 	APawn* const Player = SequencePlayer.Get();
 	AknightMonsterCharacterBase* const Monster = SequenceBoss.Get();
@@ -896,7 +1396,7 @@ void UknightFinalUltimateExecutionComponent::TriggerImpactFeedback(float HitStop
 	}
 	if (Monster && Player)
 	{
-		SpawnImpactFX(*Monster, *Player, Effect, EffectScale, SecondaryEffect, SecondaryEffectScale, bOnPlayer, Sound);
+		SpawnImpactFX(*Monster, *Player, Effect, EffectScale, SecondaryEffect, SecondaryEffectScale, bOnPlayer, Sound, bAtBladeContact);
 	}
 	UE_LOG(LogknightCombat, Log, TEXT("final ultimate execution: impact (%s, hitstop=%.2fs slow=%.2fx/%.2fs flash=%.2f)"),
 		Label, HitStop, SlowDilation, SlowSeconds, FlashAlpha);
@@ -994,6 +1494,8 @@ void UknightFinalUltimateExecutionComponent::CancelSequence(const TCHAR* Reason,
 			if (auto* UltimateCamera = GetUltimateCamera()) UltimateCamera->StopExternalShot(ShotBlendOut);
 		}
 	}
+	// 힘겨루기 도중에 끝나면 멈춘 몽타주를 내려 나이트·보스가 그 자세로 굳지 않게 한다.
+	ReleaseMontageHolds(true);
 	ClearExecutionWarpTarget(SequencePlayer.Get());
 	SequenceMode = EknightUltimateInteraction::None;
 	SequenceRequestId.Invalidate();
@@ -1577,7 +2079,8 @@ void UknightFinalUltimateExecutionComponent::ClearExecutionWarpTarget(APawn* Pla
 }
 
 void UknightFinalUltimateExecutionComponent::SpawnImpactFX(const AknightMonsterCharacterBase& Monster, const APawn& Player,
-	UNiagaraSystem* Effect, float Scale, UNiagaraSystem* SecondaryEffect, float SecondaryScale, bool bOnPlayer, USoundBase* Sound) const
+	UNiagaraSystem* Effect, float Scale, UNiagaraSystem* SecondaryEffect, float SecondaryScale, bool bOnPlayer, USoundBase* Sound,
+	bool bAtBladeContact) const
 {
 	UWorld* const World = GetWorld();
 	if (!World || (!Effect && !SecondaryEffect && !Sound))
@@ -1613,7 +2116,10 @@ void UknightFinalUltimateExecutionComponent::SpawnImpactFX(const AknightMonsterC
 		Player.GetActorLocation().X - ForwardDir.X * 32.f,
 		Player.GetActorLocation().Y - ForwardDir.Y * 32.f,
 		PlayerFeetZ + 68.f);
-	const FVector ImpactLoc = bOnPlayer ? PlayerChargeLoc : StrikeLoc;
+	// 가드로 막거나 밀쳐 내는 순간은 칼과 보스 공격 부위가 맞물린 날 위에서 띄운다.
+	FVector BladeContactLoc = FVector::ZeroVector;
+	const bool bUseBladeContact = !bOnPlayer && bAtBladeContact && GetBladeContactPoint(BladeContactLoc);
+	const FVector ImpactLoc = bOnPlayer ? PlayerChargeLoc : (bUseBladeContact ? BladeContactLoc : StrikeLoc);
 	const FRotator ImpactRot = ForwardDir.Rotation();
 
 	// 루핑 나이아가라가 컷씬 종료 후 공중에 남지 않도록 일정 시간 뒤 자동 비활성화한다.
@@ -1682,7 +2188,7 @@ void UknightFinalUltimateExecutionComponent::FaceBoss(APawn& Player, const Aknig
 	}
 }
 
-void UknightFinalUltimateExecutionComponent::PlayMontageSafe(APawn& Player, UAnimMontage* Montage, float PlayRate) const
+void UknightFinalUltimateExecutionComponent::PlayMontageSafe(APawn& Player, UAnimMontage* Montage, float PlayRate, float StartPosition) const
 {
 	if (!Montage)
 	{
@@ -1690,7 +2196,13 @@ void UknightFinalUltimateExecutionComponent::PlayMontageSafe(APawn& Player, UAni
 	}
 	if (ACharacter* const Character = Cast<ACharacter>(&Player))
 	{
-		Character->PlayAnimMontage(Montage, PlayRate);
+		if (Character->PlayAnimMontage(Montage, PlayRate) > 0.f && StartPosition > 0.f)
+		{
+			if (UAnimInstance* const Anim = Character->GetMesh() ? Character->GetMesh()->GetAnimInstance() : nullptr)
+			{
+				Anim->Montage_SetPosition(Montage, FMath::Min(StartPosition, Montage->GetPlayLength()));
+			}
+		}
 	}
 }
 

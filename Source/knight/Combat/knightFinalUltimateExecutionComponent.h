@@ -13,6 +13,10 @@
 //   처형 자리: 프로필에 ExecutionSpotBone이 있으면 처형 대기 동안 그 부위 앞 한 자리에 바닥 표시를 띄우고, 그 원 안에서만
 //      F를 받는다(게임 모드 GetAvailableUltimateInteraction이 GetExecutionSpot을 본다). 처형은 그 자리에서 바로 시작해
 //      컷이 바뀌어도 순간이동이 거의 없다. 비우면 보스 주변 어디서든 F를 받고 가장 가까운 몸통에 붙는다.
+//   가드 반격·힘겨루기: 프로필 BossMotions로 보스가 평소 공격 몽타주로 반격하고(HoldAtPosition에서 멈춰 누른다),
+//      나이트는 MotionSteps의 가드 몽타주를 HoldAtPosition에서 멈춰 버틴다. Struggle 구간 동안 나이트가 밀렸다가 되찾고(KnightPushback),
+//      떨리며(Tremble*), 멈춘 두 몽타주가 그 흐름대로 앞뒤로 흔들리고(MontageStrain), 칼과 보스 공격 부위가 맞물린 자리에서
+//      불꽃이 튄다(Spark*). 끝나면 다음 스텝(밀쳐 내기·반격)과 Impacts의 슬로모션으로 마지막 일격을 잇는다.
 // 조절(BP_Knight → FinalUltimateExecution): 보스별 프로필의 Finale(FinaleSeconds·FinaleShot·FinaleSlowMotion*),
 //   처형 자리(ExecutionSpotBone·ExecutionSpotRadius), 보스 반응(BossReactions·BossHitVoice·BossFinalVoice·BossPhysicsBone),
 //   노심 찌르기 CoreStab* 값.
@@ -76,9 +80,149 @@ struct FknightExecutionMotionStep
 	UPROPERTY(EditAnywhere, Category="Motion", meta=(ClampMin=0.1))
 	float PlayRate = 1.f;
 
+	/** 몽타주를 이 위치(몽타주 초)부터 재생한다. 반격 몽타주의 예비 동작을 건너뛰고 바로 휘두를 때 쓴다. */
+	UPROPERTY(EditAnywhere, Category="Motion", meta=(ClampMin=0, Units="s"))
+	float StartPosition = 0.f;
+
+	/** 한손검 몽타주를 쓸 때의 시작 위치(몽타주 초). 음수면 StartPosition을 쓴다(한손·양손 타격 시각을 맞출 때). */
+	UPROPERTY(EditAnywhere, Category="Motion", meta=(Units="s"))
+	float StartPosition1H = -1.f;
+
+	/** 몽타주가 이 위치(몽타주 초)에 닿으면 다음 스텝이 시작될 때까지 그 자세로 멈춘다(가드로 막고 버티는 자세). 음수면 멈추지 않는다. */
+	UPROPERTY(EditAnywhere, Category="Motion", meta=(Units="s"))
+	float HoldAtPosition = -1.f;
+
 	/** 스텝 시작 시 나이트 방향을 보스 쪽으로 다시 맞춘다. */
 	UPROPERTY(EditAnywhere, Category="Motion")
 	bool bFaceBoss = true;
+};
+
+/** 처형 중 보스가 재생하는 몽타주 한 개(가드에 막히는 반격 공격·밀쳐져 휘청임 등). */
+USTRUCT(BlueprintType)
+struct FknightExecutionBossMotion
+{
+	GENERATED_BODY()
+
+	/** 처형 시작 후 이 몽타주를 시작할 시점(게임 시간, 초). */
+	UPROPERTY(EditAnywhere, Category="Boss Motion", meta=(ClampMin=0, Units="s"))
+	float StartTime = 0.f;
+
+	/** 보스 몽타주(비어 있으면 생략). 평소 공격 몽타주를 그대로 쓴다(처형 중에는 공격 능력이 없어 피해를 주지 않는다). */
+	UPROPERTY(EditAnywhere, Category="Boss Motion")
+	TObjectPtr<UAnimMontage> Montage;
+
+	UPROPERTY(EditAnywhere, Category="Boss Motion", meta=(ClampMin=0.1))
+	float PlayRate = 1.f;
+
+	/** 이 위치(몽타주 초)부터 재생한다. */
+	UPROPERTY(EditAnywhere, Category="Boss Motion", meta=(ClampMin=0, Units="s"))
+	float StartPosition = 0.f;
+
+	/** 이 위치(몽타주 초)에 닿으면 다음 보스 몽타주가 시작될 때까지 멈춰 누른다(칼에 막힌 공격). 음수면 멈추지 않는다. */
+	UPROPERTY(EditAnywhere, Category="Boss Motion", meta=(Units="s"))
+	float HoldAtPosition = -1.f;
+
+	/** 몽타주 루트 모션을 끄고 제자리에서 재생한다(돌진하는 공격이 나이트를 밀고 들어가지 않게). */
+	UPROPERTY(EditAnywhere, Category="Boss Motion")
+	bool bDisableRootMotion = true;
+};
+
+/** 가드로 막은 보스 공격과 칼이 맞물려 밀고 밀리는 힘겨루기 구간. */
+USTRUCT(BlueprintType)
+struct FknightExecutionStruggle
+{
+	GENERATED_BODY()
+
+	/** 맞물리는 순간과 나이트가 밀쳐 내는 순간(처형 시작 기준 게임 시간, 초). 끝이 시작보다 작거나 같으면 힘겨루기가 없다. */
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=0, Units="s"))
+	float StartTime = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=0, Units="s"))
+	float EndTime = 0.f;
+
+	/** 칼에 맞물리는 보스 부위(본·소켓 이름, 예: 입). 불꽃 위치와 나이트 자리를 이 부위 기준으로 잡는다. 비우면 칼 가운데에서 튀고 자리는 옮기지 않는다. */
+	UPROPERTY(EditAnywhere, Category="Struggle")
+	FName ContactBone;
+
+	/** 맞물리는 순간 나이트가 ContactBone에서 떨어져 설 수평 거리. 0이면 자리를 옮기지 않는다. */
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=0, Units="cm"))
+	float ContactStandOff = 0.f;
+
+	/** 맞물리기 전 이 시간 동안 그 자리로 미끄러진다(공격이 다가오는 만큼 받쳐 서는 발걸음). */
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=0, Units="s"))
+	float ApproachSeconds = 0.3f;
+
+	/** 힘겨루기 동안 나이트가 밀려나는 최대 거리. PushPeakProgress에서 가장 깊고, 구간 끝에는 PushEndAmount만큼 되밀어 낸다. */
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=0, Units="cm"))
+	float KnightPushback = 25.f;
+
+	/** 나이트가 가장 깊이 밀리는 시점(구간 비율). 그 뒤로는 되밀어 내며 EndTime의 밀쳐 내기로 이어진다. */
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=0.05, ClampMax=0.95))
+	float PushPeakProgress = 0.65f;
+
+	/** 밀릴 때의 감속 지수(1이면 일정한 속도, 클수록 처음에 크게 밀리고 정점 근처에서 버틴다). */
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=1, ClampMax=6))
+	float PushEaseExponent = 1.6f;
+
+	/** 구간 끝에서 되밀어 낸 정도(KnightPushback 배율). 음수면 처음 자리보다 앞으로 밀고 나간다. */
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=-1, ClampMax=1))
+	float PushEndAmount = -0.25f;
+
+	/** 되밀기 가속 지수(1이면 일정한 속도, 클수록 끝에 몰아서 밀어 낸다). */
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=1, ClampMax=6))
+	float PushReturnEaseExponent = 2.0f;
+
+	/** 버티며 떨리는 크기와 빠르기. */
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=0, Units="cm"))
+	float TrembleDistance = 2.5f;
+
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=0, Units="Hz"))
+	float TrembleFrequency = 10.f;
+
+	/** 멈춘 나이트·보스 몽타주를 밀고 밀리는 흐름에 맞춰 앞뒤로 흔드는 양(몽타주 초). 보스가 누를수록 두 몽타주가 앞으로 간다. */
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=0, Units="s"))
+	float MontageStrain = 0.05f;
+
+	/** MontageStrain에 떨림을 섞는 비율(0이면 밀렸다 되찾는 큰 흐름만, 1이면 떨림도 같은 크기로). */
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=0, ClampMax=1))
+	float MontageTremble = 0.35f;
+
+	/** 떨림 크기 배율: 밀리기 전과 가장 깊이 밀렸을 때(그 사이는 밀린 정도대로). 밀릴수록 더 크게 떨며 버틴다. */
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=0))
+	float TrembleScaleStart = 0.75f;
+
+	UPROPERTY(EditAnywhere, Category="Struggle", meta=(ClampMin=0))
+	float TrembleScalePeak = 1.3f;
+
+	/** 맞물린 자리에서 SparkInterval마다 튀는 불꽃과 갈리는 소리(비어 있으면 생략), 그때마다 카메라 흔들림. */
+	UPROPERTY(EditAnywhere, Category="Struggle|FX")
+	TObjectPtr<UNiagaraSystem> SparkEffect;
+
+	UPROPERTY(EditAnywhere, Category="Struggle|FX", meta=(ClampMin=0.01))
+	float SparkEffectScale = 0.7f;
+
+	UPROPERTY(EditAnywhere, Category="Struggle|FX")
+	TObjectPtr<USoundBase> SparkSound;
+
+	UPROPERTY(EditAnywhere, Category="Struggle|FX", meta=(ClampMin=0, ClampMax=2))
+	float SparkVolume = 0.4f;
+
+	UPROPERTY(EditAnywhere, Category="Struggle|FX", meta=(ClampMin=0.05, Units="s"))
+	float SparkInterval = 0.3f;
+
+	/** 구간 끝에서의 불꽃 간격 배율. SparkInterval에서 이 배율까지 점점 좁혀 밀쳐 내기 직전 긴장을 끌어올린다. */
+	UPROPERTY(EditAnywhere, Category="Struggle|FX", meta=(ClampMin=0.1, ClampMax=2))
+	float SparkIntervalEndScale = 0.52f;
+
+	/** 불꽃 간격과 크기를 무작위로 흔드는 비율(0이면 일정, 0.4면 ±40%). 같은 박자·크기로 튀면 깜빡이는 섬광처럼 보인다. */
+	UPROPERTY(EditAnywhere, Category="Struggle|FX", meta=(ClampMin=0, ClampMax=0.9))
+	float SparkIntervalJitter = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Struggle|FX", meta=(ClampMin=0, ClampMax=0.9))
+	float SparkScaleJitter = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Struggle|FX", meta=(ClampMin=0, ClampMax=2))
+	float SparkShake = 0.18f;
 };
 
 /** 처형 컷씬 안의 개별 타격·차지 연출 이벤트(예비 타격·차지 점화·최후 대폭발). */
@@ -130,6 +274,13 @@ struct FknightExecutionImpactEvent
 	/** 켜면 보스 타격 지점이 아니라 나이트 몸에서 이펙트를 띄운다(부스터 점화·차지용). */
 	UPROPERTY(EditAnywhere, Category="Impact|FX")
 	bool bSpawnEffectOnPlayer = false;
+
+	/**
+	 * 켜면 칼날이 보스에 닿는 자리에서 이펙트를 띄운다. 힘겨루기 중에는 칼날과 맞물린 보스 부위(Struggle.ContactBone) 사이,
+	 * 그 밖(강베기·반격 일섬)에는 칼날에 가장 가까운 보스 몸 표면(날이 파고드는 자리)이다. 끄면 타격 부위 표면 앞에서 띄운다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Impact|FX")
+	bool bSpawnEffectAtBladeContact = false;
 
 	/** 이 순간 재생할 효과음(비어 있으면 생략). */
 	UPROPERTY(EditAnywhere, Category="Impact|FX")
@@ -266,6 +417,14 @@ struct FknightFinalExecutionProfile
 	/** 처형 타격에 맞춘 보스 반응 시간표(비어 있으면 반응 없음). */
 	UPROPERTY(EditAnywhere, Category="Execution|Boss Reaction")
 	TArray<FknightExecutionBossReaction> BossReactions;
+
+	/** 처형 중 보스가 재생하는 몽타주 시간표(가드에 막히는 반격·밀쳐져 휘청임). 비어 있으면 보스는 처형 대기 자세 그대로다. */
+	UPROPERTY(EditAnywhere, Category="Execution|Struggle")
+	TArray<FknightExecutionBossMotion> BossMotions;
+
+	/** 가드로 막은 보스 공격과 밀고 밀리는 힘겨루기 구간(EndTime이 StartTime보다 크면 켜진다). */
+	UPROPERTY(EditAnywhere, Category="Execution|Struggle")
+	FknightExecutionStruggle Struggle;
 
 	/** 보스 피격 목소리(맞은 부위에서 재생). 비어 있으면 목소리 없음. */
 	UPROPERTY(EditAnywhere, Category="Execution|Boss Reaction")
@@ -443,6 +602,15 @@ private:
 	void AdvanceExecutionImpacts(double Elapsed);
 	void AdvanceExecutionCut(double Elapsed);
 	void AdvanceBossReactions(double Elapsed);
+	void AdvanceBossMotions(double Elapsed);
+	/** 힘겨루기 구간의 나이트 자리·몽타주 흔들림·불꽃. 구간 밖에서는 흔들림을 0으로 둔다. */
+	void AdvanceStruggle(double Elapsed);
+	/** 멈춰 둔 나이트·보스 몽타주를 HoldAtPosition(+힘겨루기 흔들림)에 붙잡는다. */
+	void UpdateMontageHolds();
+	/** 멈춰 둔 몽타주를 풀고(취소된 때) 나이트·보스가 그 자세로 굳지 않게 한다. */
+	void ReleaseMontageHolds(bool bStopMontages);
+	/** 칼날이 보스에 닿는 자리(힘겨루기 중에는 맞물린 Struggle.ContactBone과 날 사이, 그 밖에는 날에 가장 가까운 보스 몸 표면). 칼을 못 찾으면 false. */
+	bool GetBladeContactPoint(FVector& OutPoint) const;
 	void PlayBossReaction(AknightMonsterCharacterBase& Monster, const APawn& Player, const FknightExecutionBossReaction& Reaction, int32 Index);
 	void StartBossPhysicsKick(AknightMonsterCharacterBase& Monster, const APawn& Player, const FknightExecutionBossReaction& Reaction, FName Bone);
 	void UpdateBossPhysicsKick();
@@ -450,7 +618,7 @@ private:
 	void StopBossPhysicsKick();
 	void TriggerImpactFeedback(float HitStop, float SlowDilation, float SlowSeconds, float Shake, float FlashAlpha, float FlashDuration,
 		UNiagaraSystem* Effect, float EffectScale, UNiagaraSystem* SecondaryEffect, float SecondaryEffectScale, bool bOnPlayer,
-		USoundBase* Sound, const TCHAR* Label);
+		USoundBase* Sound, const TCHAR* Label, bool bAtBladeContact = false);
 	void HandleSequenceImpact();
 	void FinishSequence();
 	/** 연출 상태를 정리한다. ShotBlendOut이 0 이상이면 그 시간 동안 플레이어 카메라로 돌아가고, 음수면 컷을 그대로 둔다(여운 컷이 이어받을 때). */
@@ -475,10 +643,10 @@ private:
 	void UpdateExecutionWarpTarget(APawn& Player, const FVector& TargetLocation, const FRotator& TargetRotation) const;
 	void ClearExecutionWarpTarget(APawn* Player) const;
 	void SpawnImpactFX(const AknightMonsterCharacterBase& Monster, const APawn& Player, UNiagaraSystem* Effect, float Scale,
-		UNiagaraSystem* SecondaryEffect, float SecondaryScale, bool bOnPlayer, USoundBase* Sound) const;
+		UNiagaraSystem* SecondaryEffect, float SecondaryScale, bool bOnPlayer, USoundBase* Sound, bool bAtBladeContact = false) const;
 	void PlayCameraFlash(const APawn& Player, float Alpha, float Duration) const;
 	void FaceBoss(APawn& Player, const AknightMonsterCharacterBase& Monster) const;
-	void PlayMontageSafe(APawn& Player, UAnimMontage* Montage, float PlayRate) const;
+	void PlayMontageSafe(APawn& Player, UAnimMontage* Montage, float PlayRate, float StartPosition = 0.f) const;
 
 	UknightAbilitySystemComponent* GetOwnerASC() const;
 	UknightFinalUltimateCameraComponent* GetUltimateCamera() const;
@@ -504,6 +672,24 @@ private:
 	int32 ActiveMotionStepIndex = INDEX_NONE;
 	TArray<bool> TriggeredImpactFlags;
 	TArray<bool> TriggeredBossReactionFlags;
+
+	/** 가드 반격·힘겨루기 상태. 멈춘 몽타주는 재생 속도 0으로 두고 매 틱 위치를 붙잡는다. */
+	int32 ActiveBossMotionIndex = INDEX_NONE;
+	TWeakObjectPtr<UAnimMontage> ActiveMotionMontage;
+	TWeakObjectPtr<UAnimMontage> ActiveBossMontage;
+	float MotionHoldPosition = -1.f;
+	float BossHoldPosition = -1.f;
+	bool bMotionHolding = false;
+	bool bBossMotionHolding = false;
+	/** 힘겨루기 흐름 값(보스가 누를수록 +). 멈춘 몽타주 위치에 MontageStrain을 곱해 더한다. */
+	float StrugglePress = 0.f;
+	FVector StruggleAnchor = FVector::ZeroVector;
+	FVector StruggleOutward = FVector::ZeroVector;
+	FVector StruggleApproachFrom = FVector::ZeroVector;
+	bool bStruggleApproaching = false;
+	bool bStruggleAnchored = false;
+	bool bStruggleFinished = false;
+	double NextStruggleSparkTime = 0.0;
 
 	/** 마지막 일격 물리 꺾임 상태. 물리 애니메이션 컴포넌트는 보스에 잠깐 붙였다가 끝나면 없앤다. */
 	TWeakObjectPtr<USkeletalMeshComponent> KickMesh;
