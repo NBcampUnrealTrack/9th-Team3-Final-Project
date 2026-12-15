@@ -349,6 +349,17 @@ protected:
 	bool bTrackTargetDuringLunge = false;
 
 	/**
+	 * 해방하는 동안 매 프레임 가는 길의 몬스터 메시 바디(꼬리·다리 등)를 쓸어 보고, 닿기 전에 앞으로 가는 것을 멈춘다.
+	 * - 락온 돌진(코드 이동): 바디 표면에서 WarpStopDistance 앞에서 돌진을 끝낸다.
+	 * - 해방 모션의 루트 이동(한손 04·양손 해방은 약 5.5m): 바디 표면에서 ReleaseBodyStopGap 앞까지만 간다.
+	 * 큰 몬스터의 메시 바디는 플레이어 캡슐을 막지 않아, 해방 순간 뒤 다가온 잔향 꼬리를 뚫고 지나가 꼬리 너머에서 휘둘렀다.
+	 * 해방 순간 한 번 재는 비락온 멈춤(ReleaseBodyStopGap)과 달리 움직이는 꼬리를 따라 매 프레임 잰다.
+	 * 끄면 예전처럼 해방 순간에 정한 거리만큼 그대로 간다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Charge|Motion Warping")
+	bool bStopReleaseAtBodies = true;
+
+	/**
 	 * 풀차지 해방 모션 배속. 차지량에 따라 1에서 이 값까지 오른다(행동 속도에 곱함).
 	 * 해방 모션·돌진·캔슬 창이 모두 그만큼 빨라진다. 바뀔 수 있는 값.
 	 */
@@ -734,6 +745,11 @@ private:
 	TWeakObjectPtr<UMaterialInterface> AppliedSuperArmorOverlay;
 	/** 비락온 해방 돌진 거리 때문에 루트 모션 이동 배율을 바꿨는지(끝날 때 1로 되돌림). */
 	bool bReleaseRootMotionScaled = false;
+	/** 해방 루트 이동을 바디 앞에서 멈추는 함수를 이동 컴포넌트(ProcessRootMotionPostConvertToWorld)에 걸었는지(끝날 때 뗌). */
+	bool bReleaseBodyStopBound = false;
+	/** bStopReleaseAtBodies: 해방 몽타주가 도는 동안 루트 이동을 매 프레임 바디 앞에서 자른다. */
+	void BindReleaseBodyStop();
+	void UnbindReleaseBodyStop();
 	/** 이번 해방에 쓰는 몽타주(스탠스·전시 후보에 따라 PickReleaseMontage가 고름). */
 	UPROPERTY(Transient)
 	TObjectPtr<UAnimMontage> ActiveReleaseMontage;

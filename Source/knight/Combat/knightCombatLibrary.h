@@ -123,9 +123,12 @@ public:
 	 * Motion Warping 구간이 끝날 때 Location에 도착하도록, 구간 끝 MaxLungeTime 동안 루트 모션 힘으로 이동시킨다.
 	 * 회전은 몽타주의 워프 구간이 맡는다. Travel이 MinTravel보다 짧으면 아무것도 하지 않는다.
 	 * TrackTarget을 주면 돌진하는 동안 매 프레임 불러 목표 지점을 대상의 지금 위치로 바꾼다(false면 이전 목표 유지).
+	 * BodyStopDistance가 0 이상이면 매 프레임 가는 길의 캐릭터 메시 바디를 쓸어(ClampTravelToNearbyBodies),
+	 * 바디 표면에서 이 거리 앞에 닿으면 돌진을 거기서 끝낸다. 음수면 보지 않는다(예전 동작).
 	 */
 	static void StartAttackLunge(UGameplayAbility* Ability, const UAnimMontage* Montage, float PlayRate, const FVector& Location,
-		float Travel, float MaxLungeTime = 0.35f, float MinTravel = 20.f, TFunction<bool(FVector&)> TrackTarget = nullptr);
+		float Travel, float MaxLungeTime = 0.35f, float MinTravel = 20.f, TFunction<bool(FVector&)> TrackTarget = nullptr,
+		float BodyStopDistance = -1.f);
 
 	/** 몽타주의 첫 Motion Warping 구간이 끝나는 시간(초). 없으면 -1. */
 	static float GetWarpWindowEnd(const UAnimMontage* Montage);

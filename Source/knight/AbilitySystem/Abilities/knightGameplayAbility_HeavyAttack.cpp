@@ -25,6 +25,7 @@
 #include "WaterBodyActor.h"
 #include "GenericTeamAgentInterface.h"
 #include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/ForceFeedbackEffect.h"
 #include "GameFramework/PlayerController.h"
@@ -304,6 +305,10 @@ void UknightGameplayAbility_HeavyAttack::OnReleased(float TimeHeld)
 				&& UknightCombatLibrary::ComputeAttackWarp(Avatar, WarpDistance, WarpStopDistance,
 					bUseSoftTarget, SoftTargetRange, SoftTargetAngle, WarpLocation, WarpRotation, WarpTravel);
 			PlayMontage(ActiveReleaseMontage, TEXT("ChargeRelease"), false);
+			if (bStopReleaseAtBodies)
+			{
+				BindReleaseBodyStop();
+			}
 			// ③ 해방 휘두르기 동안 칼날에 스탠스 테마 궤적(판정이 끝나면 꺼짐). 첫 타격 이펙트는 OnMeleeHitEvent.
 			if (bPlayChargeEffects)
 			{
@@ -410,7 +415,8 @@ void UknightGameplayAbility_HeavyAttack::OnReleased(float TimeHeld)
 						return true;
 					};
 				}
-				UknightCombatLibrary::StartAttackLunge(this, ActiveReleaseMontage, Rate, WarpLocation, WarpTravel, LungeTime, 20.f, MoveTemp(TrackTarget));
+				UknightCombatLibrary::StartAttackLunge(this, ActiveReleaseMontage, Rate, WarpLocation, WarpTravel, LungeTime, 20.f, MoveTemp(TrackTarget),
+					bStopReleaseAtBodies ? WarpStopDistance : -1.f);
 
 				// 돌진 잔상: 실제로 움직이는 동안(돌진 시작 ~ 휘두르기 직전)만 남긴다. 그 전 준비 동작에는 남기지 않는다.
 				// 시작·길이는 StartAttackLunge와 같은 계산(워프 구간 끝에 도착하도록 LungeTime만큼).
@@ -2070,6 +2076,61 @@ void UknightGameplayAbility_HeavyAttack::Finish(bool bWasCancelled)
 	}
 }
 
+void UknightGameplayAbility_HeavyAttack::BindReleaseBodyStop()
+{
+	ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	UCharacterMovementComponent* const Movement = Character ? Character->GetCharacterMovement() : nullptr;
+	// 다른 곳에서 이미 걸어 둔 함수는 덮지 않는다(엔진 모션 워핑은 Pre 쪽을 쓴다).
+	if (!Movement || bReleaseBodyStopBound || Movement->ProcessRootMotionPostConvertToWorld.IsBound())
+	{
+		return;
+	}
+	// 해방 모션의 루트 이동(월드 기준 이번 프레임 이동)을 가는 길의 메시 바디 표면에서 ReleaseBodyStopGap 앞까지로 줄인다.
+	// 꼬리처럼 플레이어를 막지 않는 가는 바디를 해방 순간 뒤에 만나도 넘어가지 않게 한다. 높이(Z) 이동은 그대로 둔다.
+	Movement->ProcessRootMotionPostConvertToWorld.BindWeakLambda(this,
+		[this](const FTransform& RootMotion, UCharacterMovementComponent* InMovement, float) -> FTransform
+		{
+			const ACharacter* const Owner = InMovement ? InMovement->GetCharacterOwner() : nullptr;
+			const UAnimInstance* const Anim = Owner && Owner->GetMesh() ? Owner->GetMesh()->GetAnimInstance() : nullptr;
+			if (!Anim || !ActiveReleaseMontage || !Anim->Montage_IsPlaying(ActiveReleaseMontage))
+			{
+				return RootMotion;
+			}
+			const FVector Translation = RootMotion.GetTranslation();
+			const FVector Flat(Translation.X, Translation.Y, 0.f);
+			const float Length = Flat.Size();
+			if (Length < KINDA_SMALL_NUMBER)
+			{
+				return RootMotion;
+			}
+			const FVector Direction = Flat / Length;
+			const float Contact = UknightCombatLibrary::ClampTravelToNearbyBodies(Owner, Direction, Length + ReleaseBodyStopGap);
+			const float Allowed = FMath::Max(0.f, Contact - ReleaseBodyStopGap);
+			if (Allowed >= Length)
+			{
+				return RootMotion;
+			}
+			FTransform Clamped = RootMotion;
+			Clamped.SetTranslation(FVector(Direction.X * Allowed, Direction.Y * Allowed, Translation.Z));
+			return Clamped;
+		});
+	bReleaseBodyStopBound = true;
+}
+
+void UknightGameplayAbility_HeavyAttack::UnbindReleaseBodyStop()
+{
+	if (!bReleaseBodyStopBound)
+	{
+		return;
+	}
+	bReleaseBodyStopBound = false;
+	const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+	if (UCharacterMovementComponent* const Movement = Character ? Character->GetCharacterMovement() : nullptr)
+	{
+		Movement->ProcessRootMotionPostConvertToWorld.Unbind();
+	}
+}
+
 void UknightGameplayAbility_HeavyAttack::EndAbility(const FGameplayAbilitySpecHandle Handle, const FGameplayAbilityActorInfo* ActorInfo,
 	const FGameplayAbilityActivationInfo ActivationInfo, bool bReplicateEndAbility, bool bWasCancelled)
 {
@@ -2085,6 +2146,7 @@ void UknightGameplayAbility_HeavyAttack::EndAbility(const FGameplayAbilitySpecHa
 	StopReleaseThemeFx();
 	// 해방이 끊기거나(맞음·다른 행동·다시 차지) 끝나도 해방 슈퍼아머는 반드시 뗀다.
 	StopReleaseSuperArmor();
+	UnbindReleaseBodyStop();
 	// 비락온 돌진 거리로 바꾼 루트 모션 이동 배율도 되돌린다.
 	if (bReleaseRootMotionScaled)
 	{

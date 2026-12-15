@@ -1105,7 +1105,7 @@ float UknightCombatLibrary::GetWarpWindowEnd(const UAnimMontage* Montage)
 }
 
 void UknightCombatLibrary::StartAttackLunge(UGameplayAbility* Ability, const UAnimMontage* Montage, float PlayRate, const FVector& Location,
-	float Travel, float MaxLungeTime, float MinTravel, TFunction<bool(FVector&)> TrackTarget)
+	float Travel, float MaxLungeTime, float MinTravel, TFunction<bool(FVector&)> TrackTarget, float BodyStopDistance)
 {
 	UWorld* const World = Ability ? Ability->GetWorld() : nullptr;
 	const float WindowEnd = GetWarpWindowEnd(Montage);
@@ -1137,6 +1137,8 @@ void UknightCombatLibrary::StartAttackLunge(UGameplayAbility* Ability, const UAn
 		TFunction<bool(FVector&)> TrackTarget;
 		FVector Direction = FVector::ZeroVector;
 		float PrevEased = 0.f;
+		// 0 이상이면 매 프레임 가는 길의 메시 바디 표면에서 이만큼 앞에 닿을 때 멈춘다.
+		float BodyStopDistance = -1.f;
 	};
 	TSharedRef<FLunge> Lunge = MakeShared<FLunge>();
 	Lunge->WeakAbility = Ability;
@@ -1145,6 +1147,7 @@ void UknightCombatLibrary::StartAttackLunge(UGameplayAbility* Ability, const UAn
 	Lunge->TargetLocation = Location;
 	Lunge->LungeDuration = Duration;
 	Lunge->TrackTarget = MoveTemp(TrackTarget);
+	Lunge->BodyStopDistance = BodyStopDistance;
 	const double BeginTime = World->GetTimeSeconds() + FMath::Max(0.f, Delay);
 
 	World->GetTimerManager().SetTimer(Lunge->Timer, FTimerDelegate::CreateLambda([Lunge, BeginTime]()
@@ -1200,6 +1203,21 @@ void UknightCombatLibrary::StartAttackLunge(UGameplayAbility* Ability, const UAn
 			Delta = Desired - C->GetActorLocation();
 			Delta.Z = 0.f;
 		}
+		bool bReachedBody = false;
+		if (Lunge->BodyStopDistance >= 0.f && !Delta.IsNearlyZero())
+		{
+			// 몬스터 메시 바디(꼬리 등)는 캡슐 이동을 막지 않으므로, 이번 프레임 이동 + 멈출 간격만큼 쓸어 보고 그 앞까지만 간다.
+			// 해방 순간에 정한 지점까지 가는 사이 꼬리가 다가오면 그대로 뚫고 지나가 꼬리 너머에서 휘둘렀다.
+			const FVector Dir = Delta.GetSafeNormal2D();
+			const float Len = Delta.Size2D();
+			const float Contact = ClampTravelToNearbyBodies(C, Dir, Len + Lunge->BodyStopDistance);
+			const float Allowed = FMath::Max(0.f, Contact - Lunge->BodyStopDistance);
+			if (Allowed < Len)
+			{
+				Delta = Dir * Allowed;
+				bReachedBody = true;
+			}
+		}
 		if (!Delta.IsNearlyZero())
 		{
 			FHitResult Hit;
@@ -1216,8 +1234,13 @@ void UknightCombatLibrary::StartAttackLunge(UGameplayAbility* Ability, const UAn
 				}
 			}
 		}
-		if (Alpha >= 1.f)
+		if (Alpha >= 1.f || bReachedBody)
 		{
+			if (bReachedBody)
+			{
+				UE_LOG(LogknightCombat, Verbose, TEXT("Attack lunge stopped in front of a body (%.0f cm from start)."),
+					FVector::Dist2D(Lunge->StartLocation, C->GetActorLocation()));
+			}
 			W->GetTimerManager().ClearTimer(Lunge->Timer);
 		}
 	}), 1.f / 120.f, true);
