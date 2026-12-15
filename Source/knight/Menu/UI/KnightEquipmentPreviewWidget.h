@@ -62,6 +62,7 @@ private:
 	TSharedPtr<FStreamableHandle> MeshLoad;
 	uint64 MeshRequest = 0;
 	float Yaw = 0.f;
+	UPROPERTY(Transient) TObjectPtr<class UKnightMaintenanceProjection> Turntable;
 	float Pitch = 0.f;
 	FVector2D LastPointer = FVector2D::ZeroVector;
 	bool bActive = false;

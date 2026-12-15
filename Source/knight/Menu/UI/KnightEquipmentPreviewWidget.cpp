@@ -1,4 +1,5 @@
 #include "Menu/UI/KnightEquipmentPreviewWidget.h"
+#include "Menu/UI/KnightMaintenanceProjection.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/DirectionalLightComponent.h"
@@ -41,6 +42,11 @@ void UKnightEquipmentPreviewWidget::NativeOnInitialized()
 	Root->SetVisibility(ESlateVisibility::Visible);
 	SetVisibility(ESlateVisibility::Visible);
 	WidgetTree->RootWidget = Root;
+	Turntable = WidgetTree->ConstructWidget<UKnightMaintenanceProjection>();
+	Turntable->SetTurntable(0.f);
+	auto* Instrument = Root->AddChildToOverlay(Turntable);
+	Instrument->SetHorizontalAlignment(HAlign_Fill);
+	Instrument->SetVerticalAlignment(VAlign_Fill);
 	Image = WidgetTree->ConstructWidget<UImage>();
 	Image->SetVisibility(ESlateVisibility::HitTestInvisible);
 	auto* Fit = WidgetTree->ConstructWidget<UScaleBox>();
@@ -114,6 +120,7 @@ void UKnightEquipmentPreviewWidget::SetPart(const UknightPartItemDefinition* Par
 {
 	if (SelectedPart == Part) return;
 	EndDrag(); SelectedPart = Part; Yaw = Pitch = 0.f;
+	if (Turntable) Turntable->SetTurntable(0.f);
 	const uint64 Request = ++MeshRequest;
 	if (MeshLoad)
 	{
@@ -186,8 +193,14 @@ void UKnightEquipmentPreviewWidget::UpdateModelAndCamera(float Aspect)
 	// Capture looks along +X: screen right is +Y. Apply the screen-up tilt after
 	// yaw so its axis cannot turn with the model and reverse on the back side.
 	const FQuat ScreenTilt(FVector::YAxisVector, FMath::DegreesToRadians(Pitch));
-	const FQuat Rotation = ScreenTilt * FRotator(0.f, Yaw + 115.f, 0.f).Quaternion();
 	const FBoxSphereBounds Bounds = Model->GetStaticMesh()->GetBounds();
+	// The long swords are authored upright but do not share a broadside axis.
+	// Frame the wider face on the dial, keeping yaw and pitch relative to the
+	// screen so the same mouse motion works for both armor and weapons.
+	const bool bWeapon = SelectedPart && SelectedPart->IsA<UknightWeaponItemDefinition>();
+	const float BaseYaw = bWeapon ? (Bounds.BoxExtent.X > Bounds.BoxExtent.Y ? 100.f : 10.f) : 115.f;
+	const FQuat Cant = bWeapon ? FQuat(FVector::XAxisVector, FMath::DegreesToRadians(-19.f)) : FQuat::Identity;
+	const FQuat Rotation = ScreenTilt * FRotator(0.f, Yaw, 0.f).Quaternion() * Cant * FRotator(0.f, BaseYaw, 0.f).Quaternion();
 	Model->SetWorldRotation(Rotation);
 	Model->SetWorldLocation(-Rotation.RotateVector(Bounds.Origin));
 	// A sphere fits at every drag angle, including long blades and off-center imports.
@@ -249,6 +262,7 @@ FReply UKnightEquipmentPreviewWidget::NativeOnMouseMove(const FGeometry& Geometr
 	const FVector2D Delta = Position - LastPointer; LastPointer = Position;
 	// A negative yaw carries the camera-facing surface toward screen right (+Y).
 	Yaw = FMath::UnwindDegrees(Yaw - Delta.X * .45f);
+	if (Turntable) Turntable->SetTurntable(Yaw);
 	Pitch = FMath::Clamp(Pitch - Delta.Y * .35f, -65.f, 65.f);
 	PendingFrames = 1;
 	return FReply::Handled();

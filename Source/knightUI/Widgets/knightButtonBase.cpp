@@ -1,12 +1,14 @@
 #include "Widgets/knightButtonBase.h"
 #include "Menu/UI/KnightMaintenancePresentation.h"
 #include "Menu/UI/KnightButtonFillExtension.h"
+#include "Menu/UI/KnightHoloSurface.h"
 
 #include "CommonButtonBase.h"
 #include "CommonTextBlock.h"
 #include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
 #include "Components/Border.h"
+#include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/HorizontalBoxSlot.h"
 #include "Widgets/knightSettingsPresentation.h"
@@ -25,6 +27,48 @@ void UknightButtonBase::ConfigureDisabledLabelColor(FLinearColor Color)
 
 void UknightButtonBase::ConfigureSettingsButton(uint8 Kind)
 {
+	using namespace KnightHolo;
+	if (WidgetTree && !bSettingsPresentation)
+	{
+		if (Txt_Label)
+		{
+			Txt_Label->SetStyle(nullptr);
+			if (Kind == 0) Txt_Label->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 19));
+			else if (Kind == 1) Txt_Label->SetFont(FKnightHoloSurface::MakeFont(TEXT("SemiBold"), 19, 28));
+			else Txt_Label->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 17, 45));
+		}
+		// Keep the button, focus and callbacks. Tabs only have an underline in the original blueprint.
+		auto* State = Cast<UBorder>(WidgetTree->FindWidget(TEXT("Border_State")));
+		if (!State && Kind == 1)
+		{
+			if (auto* Layers = Cast<UOverlay>(WidgetTree->RootWidget))
+			{
+				State = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Border_State"));
+				State->SetPadding(FMargin(0.f));
+				State->SetVisibility(ESlateVisibility::HitTestInvisible);
+				auto* Placement = CastChecked<UOverlaySlot>(Layers->InsertChildAt(0, State));
+				Placement->SetHorizontalAlignment(HAlign_Fill);
+				Placement->SetVerticalAlignment(VAlign_Fill);
+				Placement->SetPadding(FMargin(6.f, 0.f));
+			}
+		}
+		if (State && Kind == 0 && !State->GetContent())
+		{
+			State->SetContent(UknightSettingsArt::Make(WidgetTree, UknightSettingsArt::ELayer::Selection));
+		}
+		else if (State && !State->GetContent())
+		{
+			const auto Mode = Kind <= 1 ? EKnightHoloDecor::Brackets :
+				Kind == 3 ? EKnightHoloDecor::BackChip : EKnightHoloDecor::LaunchBar;
+			auto* Decor = UKnightHoloDecor::Make(WidgetTree, Mode, Kind <= 1 ? Col(Accent, .84f) : Col(Line, .85f));
+			auto& Chrome = Decor->Edit();
+			Chrome.Watch = this;
+			Chrome.Fill = FLinearColor(Kind == 3 ? Glass : Line);
+			Chrome.Accent = FLinearColor(Accent);
+			Chrome.Strip = 3.f;
+			State->SetContent(Decor);
+		}
+	}
 	bSettingsPresentation=true; SettingsKind=Kind; bApplyAlphaOnDisable=false;
 	HoverScale=PressedScale=1.f; bFocusOnHover=false; FocusedTextStyle=nullptr;
 	SetIsSelectable(false); SetShouldSelectUponReceivingFocus(false);
@@ -44,26 +88,42 @@ void UknightButtonBase::SetSettingsOutlineOpacity(float Alpha)
 void UknightButtonBase::RefreshSettingsVisual()
 {
 	if (!bSettingsPresentation || !WidgetTree) return;
-	const bool Hot=GetIsEnabled() && (IsHovered() || bFocusedVisual);
-	const FLinearColor Ink(GetIsEnabled() ? (Hot || bSettingsSelected ? FColor(242,248,252) : FColor(189,208,220)) : FColor(220,231,239));
-	for (const FName Name : {FName("Txt_Label"),FName("Txt_Value")})
-		if (auto* Label=Cast<UCommonTextBlock>(WidgetTree->FindWidget(Name)))
-		{
-			Label->SetStyle(nullptr);
-			Label->SetColorAndOpacity(SettingsKind==1 && bSettingsSelected ? FLinearColor(FColor(81,210,241)) : Ink);
-		}
-	if (auto* State=Cast<UBorder>(WidgetTree->FindWidget(TEXT("Border_State"))))
+	using namespace KnightHolo;
+	const bool bHot = GetIsEnabled() && (IsHovered() || bFocusedVisual);
+	const bool bActive = bHot || bSettingsSelected;
+	if (Txt_Label)
 	{
-		FSlateBrush Brush; Brush.DrawAs=ESlateBrushDrawType::RoundedBox;
-		Brush.TintColor=FLinearColor(FColor(29,61,81)).CopyWithNewOpacity(SettingsKind==0 ? (bSettingsSelected?.64f:Hot?.2f:0.f) : 0.f);
-		const FLinearColor Edge(FColor(Hot ? 104 : 73,Hot ? 202 : 125,Hot ? 234 : 153));
-		Brush.OutlineSettings=FSlateBrushOutlineSettings(FVector4(0),FSlateColor(Edge.CopyWithNewOpacity(SettingsKind==2 ? (GetIsEnabled()?1.f:.48f)*SettingsOutlineOpacity : 0.f)),SettingsKind==2?1.f:0.f);
-		Brush.OutlineSettings.RoundingType=ESlateBrushRoundingType::FixedRadius;
+		const FColor LabelInk = SettingsKind == 1 && bSettingsSelected ? Accent : Ink;
+		Txt_Label->SetColorAndOpacity(Col(LabelInk, bActive || !GetIsEnabled() ? 1.f : .86f));
+	}
+	if (SettingsKind == 0)
+	{
+		if (auto* Value = Cast<UCommonTextBlock>(WidgetTree->FindWidget(TEXT("Txt_Value"))))
+			Value->SetColorAndOpacity(FLinearColor(bActive ? Accent : Reason));
+	}
+	if (auto* State = Cast<UBorder>(WidgetTree->FindWidget(TEXT("Border_State"))))
+	{
+		FSlateBrush Brush;
+		Brush.DrawAs = ESlateBrushDrawType::Image;
+		const float FillAlpha = bPressedVisual ? .28f : bSettingsSelected ? .17f : bHot ? .09f : 0.f;
+		Brush.TintColor = Col(Line, SettingsKind == 1 || (SettingsKind == 0 && !bSettingsSelected) ? FillAlpha : 0.f);
+		Brush.OutlineSettings.Color = FLinearColor::Transparent;
 		State->SetBrush(Brush);
 		State->SetBrushColor(FLinearColor::White);
+		if (auto* Selection = Cast<UknightSettingsArt>(State->GetContent()))
+		{
+			Selection->SetSelected(bSettingsSelected);
+		}
+		else if (auto* Decor = Cast<UKnightHoloDecor>(State->GetContent()))
+		{
+			if (SettingsKind <= 1)
+				Decor->SetVisibility((SettingsKind == 1 ? bHot : bSettingsSelected) ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+			else
+				Decor->SetRenderOpacity(SettingsOutlineOpacity);
+		}
 	}
-	if (UWidget* Accent=WidgetTree->FindWidget(TEXT("Img_Accent")))
-		Accent->SetVisibility(bSettingsSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	if (UWidget* Strip = WidgetTree->FindWidget(TEXT("Img_Accent")))
+		Strip->SetVisibility(ESlateVisibility::Collapsed);
 }
 
 void UknightButtonBase::ConfigureOperationMapButton(bool bInSelectable)
@@ -194,7 +254,7 @@ int32 UknightButtonBase::NativePaint(const FPaintArgs& Args, const FGeometry& Ge
 	FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& PaintStyle, bool bEnabled) const
 {
 	Layer = Super::NativePaint(Args, Geometry, Cull, Out, Layer, PaintStyle, bEnabled);
-	if (bHoloPresentation || !bEnabled || (!HasAnyUserFocus() && !HasFocusedDescendants())) return Layer;
+	if (bHoloPresentation || bSettingsPresentation || !bEnabled || (!HasAnyUserFocus() && !HasFocusedDescendants())) return Layer;
 	const auto* Device = ULocalPlayer::GetSubsystem<UknightInputPromptDevice>(GetOwningLocalPlayer());
 	if (!Device || !Device->IsGamepad()) return Layer;
 

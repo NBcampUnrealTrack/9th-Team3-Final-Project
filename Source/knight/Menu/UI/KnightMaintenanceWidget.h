@@ -17,6 +17,8 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UCommonTextBlock;
 class UImage;
+class UKnightHoloGlass;
+class UKnightMaintenanceProjection;
 class UScaleBox;
 class UBorder;
 class UScrollBox;
@@ -115,6 +117,9 @@ protected:
 	virtual FReply NativeOnMouseMove(const FGeometry& Geometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply NativeOnPreviewMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& MouseEvent) override;
 	bool bNavigationFeedback = true;
+
+	UPROPERTY(Transient) TObjectPtr<UKnightHoloGlass> LeftGlass;
+	UPROPERTY(Transient) TObjectPtr<UKnightHoloGlass> RightGlass;
 
 	/** Cooked artwork references, used only by the Enhancement destination. */
 	UPROPERTY(EditDefaultsOnly, Category="Knight|Maintenance|Enhancement Presentation")
@@ -322,7 +327,6 @@ private:
 	void StartEnhancementBars(EKnightWeaponUpgradeOutcome Outcome);
 	void TickEnhancementBars(float DeltaTime);
 	void ApplyEnhancementBars();
-	void BuildIndustrialSideSurfaces();
 	void SelectEnhancementWeapon(FPrimaryAssetId WeaponId);
 	void RefreshEnhancementDetails();
 	const UknightWeaponItemDefinition* GetEnhancementTarget(bool& bComplete) const;
@@ -390,6 +394,15 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCommonButtonBase> EnhancementTargetButton;
 	UPROPERTY(Transient) TArray<TObjectPtr<UKnightMaintenanceEntryWidget>> EnhancementWeaponRows;
 	UPROPERTY(Transient) TObjectPtr<UWidget> EnhancementColumns;
+	UPROPERTY(Transient) TObjectPtr<UKnightMaintenanceProjection> EnhancementProjection;
+	void MountWorkstation();
+	void TickInspection(const FGeometry& Geometry, float DeltaSeconds);
+	UPROPERTY(Transient) TObjectPtr<UKnightMaintenanceProjection> Inspection;
+	TWeakObjectPtr<class AKnightMaintenanceCameraRig> InspectionRig;
+	float InspectionAge = 2.f;
+	void PoseWorkstation(float Open);
+	UPROPERTY(Transient) TArray<TObjectPtr<UCanvasPanel>> LeftMounts;
+	UPROPERTY(Transient) TArray<TObjectPtr<UCanvasPanel>> RightMounts;
 	UPROPERTY(Transient) TObjectPtr<UWidget> EnhancementArtwork;
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> EnhancementOwnedList;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> EnhancementListStatus;

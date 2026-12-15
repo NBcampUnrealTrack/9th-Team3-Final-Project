@@ -220,6 +220,10 @@ TSubclassOf<UKnightCodexWidget> UKnightCodexWidget::GetSharedWidgetClass()
 void UKnightCodexWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	if (auto* Caption = Cast<UTextBlock>(GetWidgetFromName(TEXT("Label_ArchiveSubtitle"))))
+	{
+		Caption->SetText(LOCTEXT("ArchiveCaption", "기록 보관소").ToUpper());
+	}
 	BuildPortraitLabels();
 	KnightMenuHints::ReplaceLabel(*this, TEXT("Label_Button_Close"), {{{KnightMenuHints::Back}, LOCTEXT("BackHint", "돌아가기")}});
 	if (Button_World) Button_World->OnClicked.AddUniqueDynamic(this, &ThisClass::HandleWorld);

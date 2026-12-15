@@ -43,6 +43,7 @@ void UKnightMaintenanceTransition::BeginExit(UKnightMaintenanceWidget* InOwner, 
 	ExitStartOpacity = Owner->GetRenderOpacity();
 	ExitFooterOpacity = Footer ? Footer->GetRenderOpacity() : 0.f;
 	ExitStartOffset = PanelOffset;
+	ExitPose = bExitFromEntrance ? Progress : 1.f;
 	ExitScanIntensity = bExitFromEntrance ? ScanIntensity : 0.f;
 	// A partially revealed entrance has less readable content and less remaining
 	// travel. Reveal Home earlier instead of leaving a gap after those fragments.
@@ -95,10 +96,13 @@ void UKnightMaintenanceTransition::AddLayer(UWidget* Widget, bool bRight)
 	FKnightMovingPanelLayer Layer;
 	Layer.Widget = Widget; Layer.Parent = Parent; Layer.bRight = bRight;
 	Layer.Layout = Slot->GetLayout(); Layer.Z = Slot->GetZOrder(); Layer.bAutoSize = Slot->GetAutoSize();
-	Layer.Origin = Root.AbsoluteToLocal(G.LocalToAbsolute(FVector2D::ZeroVector));
-	Layer.Size = Root.AbsoluteToLocal(G.LocalToAbsolute(G.GetLocalSize())) - Layer.Origin;
-	const FGeometry& PG = Parent->GetCachedGeometry();
-	Layer.ParentScale = (PG.AbsoluteToLocal(Root.LocalToAbsolute(FVector2D(1,0))) - PG.AbsoluteToLocal(Root.LocalToAbsolute(FVector2D::ZeroVector))).X;
+	// Measure the flat artwork before its hinge transform. The retainer and the scan
+	// share these coordinates even while the two sides are changing their lean.
+	const auto Base = Root.GetAccumulatedLayoutTransform();
+	const auto Layout = G.GetAccumulatedLayoutTransform();
+	Layer.Origin = (FVector2D(Layout.GetTranslation()) - FVector2D(Base.GetTranslation())) / Base.GetScale();
+	Layer.Size = FVector2D(G.GetLocalSize()) * (Layout.GetScale() / Base.GetScale());
+	Layer.ParentScale = Base.GetScale() / Parent->GetCachedGeometry().GetAccumulatedLayoutTransform().GetScale();
 	FBox2D& Bounds = bRight ? RightBounds : LeftBounds;
 	Bounds += Layer.Origin; Bounds += Layer.Origin + Layer.Size;
 	Layers.Add(Layer);
@@ -121,9 +125,9 @@ bool UKnightMaintenanceTransition::PrepareLayers()
 	RootSize = Root->GetCachedGeometry().GetLocalSize();
 	if (RootSize.IsNearlyZero()) return false;
 	LeftBounds = FBox2D(ForceInit); RightBounds = FBox2D(ForceInit);
-	for (const TCHAR* Name : { TEXT("CraftingSurfaceLeft"), TEXT("Frame_Panel_Left"), TEXT("IndustrialSurfaceLeft"),
+	for (const TCHAR* Name : { TEXT("CraftingSurfaceLeft"), TEXT("Frame_Panel_Left"),
 		TEXT("VerticalBox_Header"), TEXT("EnhancementOwnedColumn"), TEXT("SocketOwnedColumn") }) AddLayer(Tree->FindWidget(Name), false);
-	for (const TCHAR* Name : { TEXT("CraftingSurfaceRight"), TEXT("Frame_Panel_Right"), TEXT("IndustrialSurfaceRight"),
+	for (const TCHAR* Name : { TEXT("CraftingSurfaceRight"), TEXT("Frame_Panel_Right"),
 		TEXT("EnhancementPreviewColumn"), TEXT("SocketEffectsColumn") }) AddLayer(Tree->FindWidget(Name), true);
 	AddLayer(Owner->CurrencyText, true);
 	AddLayer(Owner->EquipmentReplaceButton, false); AddLayer(Owner->EquipmentEnhanceButton, false);
@@ -165,7 +169,8 @@ bool UKnightMaintenanceTransition::PrepareLayers()
 		if (!Scan)
 		{
 			Scan = Tree->ConstructWidget<UImage>(UImage::StaticClass(), bRight ? TEXT("MaintenanceScanRight") : TEXT("MaintenanceScanLeft"));
-			UCanvasPanelSlot* Slot = Root->AddChildToCanvas(Scan); Slot->SetZOrder(90);
+			UCanvasPanelSlot* Slot = (bRight ? Owner->RightMounts : Owner->LeftMounts).IsEmpty()
+				? Root->AddChildToCanvas(Scan) : (bRight ? Owner->RightMounts : Owner->LeftMounts)[0]->AddChildToCanvas(Scan); Slot->SetZOrder(90);
 			Material = UMaterialInstanceDynamic::Create(Owner->EntranceScanMaterial, this); Scan->SetBrushFromMaterial(Material);
 		}
 		Scan->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -177,6 +182,7 @@ bool UKnightMaintenanceTransition::PrepareLayers()
 void UKnightMaintenanceTransition::UpdateEntrance(float T)
 {
 	Progress = T;
+	Owner->PoseWorkstation(T);
 	const float Ease = 1.f - FMath::Pow(1.f - T, FMath::Max(1.f, Settings.EaseOutExponent));
 	const float Fade = Smooth(T / FMath::Max(.01f, Settings.FadeInFraction));
 	const float Pad = Settings.GlowWidth * 4.f + 8.f;
@@ -239,6 +245,7 @@ void UKnightMaintenanceTransition::UpdateScan(float Intensity, float BoundaryStr
 void UKnightMaintenanceTransition::UpdateExit(float T)
 {
 	Progress = T;
+	Owner->PoseWorkstation(ExitPose * (1.f - T));
 	const float Ease = T < .5f ? 4.f * T * T * T : 1.f - FMath::Pow(-2.f * T + 2.f, 3.f) * .5f;
 	const float Fade = 1.f - Smooth(T / FMath::Max(.01f, Settings.ExitFadeEndFraction));
 	const float Boundary = Smooth(T / .18f);
@@ -321,6 +328,7 @@ void UKnightMaintenanceTransition::Tick(float DeltaTime)
 
 void UKnightMaintenanceTransition::Restore(bool bKeepOutgoingHidden)
 {
+	if (Owner) Owner->PoseWorkstation(1.f);
 	if (bKeepOutgoingHidden)
 	{
 		if (Owner) Owner->SetVisibility(ESlateVisibility::Collapsed);

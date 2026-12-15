@@ -65,7 +65,6 @@ namespace
 		return Text;
 	}
 
-	/** Small tracked English label. Decoration only, never translated. */
 	/** Hover cards share the hologram look instead of the engine's default tooltip box and font. */
 	void StyleHoloTooltip(UBorder& Frame)
 	{
@@ -221,11 +220,11 @@ void UKnightQuestMenuWidget::BuildLayout()
     AddRow(ContentColumn, RegionHeading, FMargin(0.f));
     HeaderRuler = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::Ruler, Col(Line, .31f), FVector2f(0.f, 8.f));
     AddRow(ContentColumn, HeaderRuler, FMargin(0.f, 10.f, 0.f, 0.f));
-    TargetCaption = NewHoloCaption(WidgetTree, INVTEXT("TARGET"));
+    TargetCaption = NewHoloCaption(WidgetTree, LOCTEXT("TargetCaption", "대상").ToUpper());
     AddRow(ContentColumn, TargetCaption, FMargin(0.f, 12.f, 0.f, 0.f));
     DetailTitle = NewHoloText(WidgetTree, TEXT("Bold"), 35, Col(Ink, 1.f));
     AddRow(ContentColumn, DetailTitle, FMargin(0.f));
-    DifficultyCaption = NewHoloCaption(WidgetTree, INVTEXT("DIFFICULTY"));
+    DifficultyCaption = NewHoloCaption(WidgetTree, NSLOCTEXT("KnightMainMenu", "StageDifficultyHint", "난이도").ToUpper());
     AddRow(ContentColumn, DifficultyCaption, FMargin(0.f, 12.f, 0.f, 4.f));
     DifficultyRows = WidgetTree->ConstructWidget<UVerticalBox>();
     ContentColumn->AddChildToVerticalBox(DifficultyRows);
@@ -834,7 +833,7 @@ void UKnightQuestMenuWidget::RefreshDetails()
     else
     {
         UHorizontalBox* const RewardHeader = WidgetTree->ConstructWidget<UHorizontalBox>();
-        UHorizontalBoxSlot* const CaptionSlot = RewardHeader->AddChildToHorizontalBox(NewHoloCaption(WidgetTree, INVTEXT("REWARD")));
+        UHorizontalBoxSlot* const CaptionSlot = RewardHeader->AddChildToHorizontalBox(NewHoloCaption(WidgetTree, LOCTEXT("RewardCaption", "보상").ToUpper()));
         CaptionSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
         CaptionSlot->SetVerticalAlignment(VAlign_Center);
         CurrencyText = NewHoloText(WidgetTree, TEXT("Bold"), 20, Col(Ink, 1.f));
@@ -865,7 +864,7 @@ void UKnightQuestMenuWidget::RefreshDetails()
             }
             if (!Materials)
             {
-                AddCaption(INVTEXT("MATERIALS"), 4.f);
+                AddCaption(NSLOCTEXT("KnightMaintenance", "MaterialsTab", "소재").ToUpper(), 4.f);
                 Materials = WidgetTree->ConstructWidget<UWrapBox>();
                 Materials->SetInnerSlotPadding(FVector2D(13.f, 10.f));
                 AddRow(RewardRows, Materials, FMargin(0.f));
@@ -892,7 +891,7 @@ void UKnightQuestMenuWidget::RefreshDetails()
         }
         if (!Parts.IsEmpty())
         {
-            AddCaption(INVTEXT("PART BREAK"), 8.f);
+            AddCaption(LOCTEXT("PartBreak", "부위 파괴").ToUpper(), 8.f);
             UWrapBox* const PartBox = WidgetTree->ConstructWidget<UWrapBox>();
             PartBox->SetInnerSlotPadding(FVector2D(28.f, 10.f));
             for (const FPart& Part : Parts)

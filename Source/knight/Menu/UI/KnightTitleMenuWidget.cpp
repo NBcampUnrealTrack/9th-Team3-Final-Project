@@ -34,6 +34,10 @@
 void UKnightTitleMenuWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+	if (auto* Caption = Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_SaveCardCaption"))))
+	{
+		Caption->SetText(LOCTEXT("SaveDataCaption", "저장 데이터").ToUpper());
+	}
 	using namespace KnightMenuHints;
 	if (auto* Prompt = Cast<UTextBlock>(Txt_PressKey))
 	{

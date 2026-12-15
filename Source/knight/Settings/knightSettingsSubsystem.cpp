@@ -10,6 +10,7 @@
 #include "InputMappingContext.h"
 #include "Input/knightInputPromptDevice.h"
 #include "Kismet/GameplayStatics.h"
+#include "Internationalization/TextLocalizationManager.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "knightAudioSubsystem.h"
 #include "Settings/knightSharedSettings.h"
@@ -74,8 +75,24 @@ namespace
 void UknightSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+#if WITH_EDITOR
+	// PIE uses editor localization, so initialize the game preview without changing the editor or Standalone.
+	if (GIsEditor)
+	{
+		const FString Configured = FTextLocalizationManager::Get().GetConfiguredGameLocalizationPreviewLanguage();
+		SetPreviewLanguage(Configured.IsEmpty() ? GConfig->GetStr(TEXT("Internationalization"), TEXT("Language"), GGameIni) : Configured);
+	}
+#endif
 	DisplayCalibration = FSceneViewExtensions::NewExtension<FknightDisplayCalibrationViewExtension>(this);
 }
+
+#if WITH_EDITOR
+void UknightSettingsSubsystem::SetPreviewLanguage(const FString& Language)
+{
+	PreviewLanguage = Language;
+	FTextLocalizationManager::Get().EnableGameLocalizationPreview(Language);
+}
+#endif
 
 void UknightSettingsSubsystem::Deinitialize()
 {

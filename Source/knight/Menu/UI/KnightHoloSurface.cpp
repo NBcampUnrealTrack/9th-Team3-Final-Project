@@ -299,6 +299,30 @@ void FKnightHoloSurface::PaintFrame(FSlateWindowElementList& Out, int32 Layer, c
 	const FVector2f TickBR[] = { {W - CornerTick, H}, {W, H}, {W, H - Tick} };
 	DrawPolyline(Out, Layer, Geometry, TickTL, C(Line, 1.f));
 	DrawPolyline(Out, Layer, Geometry, TickBR, C(Line, 1.f));
+	if (bFitToWidget)
+	{
+		// The maintenance leaves have a luminous spine and an engraved scale.
+		const float Side = bHingeRight ? W : 0.f;
+		const float In = bHingeRight ? -1.f : 1.f;
+		const FLinearColor Clear = C(Line, 0.f), Blue = C(Line, .16f);
+		DrawGradientRect(Out, Layer, Geometry, { 1.f, 2.f }, { W - 1.f, 149.f },
+			bHingeRight ? Clear : Blue, bHingeRight ? Blue : Clear);
+		const FVector2f Spine[] = { { Side, 48.f }, { Side, 134.f } };
+		DrawPolyline(Out, Layer, Geometry, Spine, C(Accent, .28f), 7.f);
+		DrawPolyline(Out, Layer, Geometry, Spine, C(Accent, .94f), 2.f);
+		for (int32 I = 0; I < 5; ++I)
+		{
+			const float X = (bHingeRight ? 30.f : W - 30.f) - In * I * 10.f;
+			const FVector2f Mark[] = { { X, 35.f }, { X - In * 9.f, 49.f } };
+			DrawPolyline(Out, Layer, Geometry, Mark, C(Accent, .85f - I * .17f), 3.f);
+		}
+		for (int32 I = 0; I <= 36; ++I)
+		{
+			const float Y = H - 32.f - I * 9.f;
+			const FVector2f Mark[] = { { Side, Y }, { Side + In * (I % 6 ? 6.f : 13.f), Y } };
+			DrawPolyline(Out, Layer, Geometry, Mark, C(Line, I % 6 ? .44f : .86f));
+		}
+	}
 	if (!bFloorLine) return;
 	const FVector2f Floor[] = { {-12.f, H + 10.f}, {W + 12.f, H + 10.f} };
 	DrawPolyline(Out, Layer, Geometry, Floor, C(Line, 0.06f), 12.f);
@@ -398,6 +422,12 @@ namespace
 			int32 Layer, const FWidgetStyle& Style, bool) const override
 		{
 			if (!Surface) return Layer;
+			if (Surface->bFitToWidget)
+			{
+				const FVector2f Extent = Geometry.GetLocalSize();
+				if (Extent.X <= 0.f || Extent.Y <= 0.f) return Layer;
+				Surface->Size = Extent;
+			}
 			const float Fade = Style.GetColorAndOpacityTint().A;
 			Surface->PaintGlass(Out, Layer, Geometry, Fade);
 			Surface->PaintFrame(Out, Layer + 2, Geometry, Fade);

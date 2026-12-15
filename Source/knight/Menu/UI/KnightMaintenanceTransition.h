@@ -17,7 +17,7 @@ USTRUCT(BlueprintType)
 struct FKnightMaintenanceEntranceSettings
 {
 	GENERATED_BODY()
-	UPROPERTY(EditAnywhere, meta=(ClampMin="0.1", ClampMax="1.0")) float Duration = .38f;
+	UPROPERTY(EditAnywhere, meta=(ClampMin="0.1", ClampMax="1.0")) float Duration = .56f;
 	UPROPERTY(EditAnywhere, meta=(ClampMin="1.0", ClampMax="5.0")) float EaseOutExponent = 3.f;
 	UPROPERTY(EditAnywhere, meta=(ClampMin="0.05", ClampMax="0.8")) float FadeInFraction = .28f;
 	UPROPERTY(EditAnywhere, meta=(ClampMin="4.0")) float RevealSoftness = 28.f;
@@ -25,7 +25,7 @@ struct FKnightMaintenanceEntranceSettings
 	UPROPERTY(EditAnywhere, meta=(ClampMin="4.0")) float GlowWidth = 24.f;
 	UPROPERTY(EditAnywhere, meta=(ClampMin="0.0")) float GlowIntensity = .8f;
 	UPROPERTY(EditAnywhere, meta=(ClampMin="0.0")) float TrailStrength = .45f;
-	UPROPERTY(EditAnywhere, meta=(ClampMin="0.1", ClampMax="0.6")) float ExitDuration = .28f;
+	UPROPERTY(EditAnywhere, meta=(ClampMin="0.1", ClampMax="0.6")) float ExitDuration = .34f;
 	UPROPERTY(EditAnywhere, meta=(ClampMin="0.3", ClampMax="1.0")) float ExitFadeEndFraction = .78f;
 	UPROPERTY(EditAnywhere, meta=(ClampMin="0.0", ClampMax="0.4")) float ExitGlowMultiplier = .14f;
 	UPROPERTY(EditAnywhere, meta=(ClampMin="0.1", ClampMax="0.5")) float HomeRevealDuration = .20f;
@@ -116,4 +116,5 @@ private:
 	ESlateVisibility OriginalVisibility = ESlateVisibility::Visible, FooterVisibility = ESlateVisibility::Visible;
 	float Elapsed = 0.f, Progress = 0.f;
 	int32 PrepareFrames = 0;
+	float ExitPose = 1.f;
 };

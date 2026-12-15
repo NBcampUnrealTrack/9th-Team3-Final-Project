@@ -7,10 +7,8 @@
 #include "Menu/UI/KnightMaintenancePresentation.h"
 #include "Components/Button.h"
 #include "Components/Border.h"
-#include "Components/Image.h"
-#include "Components/ScaleBox.h"
-#include "Engine/Texture2D.h"
-#include "Materials/MaterialInstanceDynamic.h"
+#include "Components/CanvasPanel.h"
+#include "Menu/UI/KnightHoloSurface.h"
 #include "Progression/knightProgressionSubsystem.h"
 #include "Progression/knightSaveGame.h"
 #include "Progression/knightSaveSubsystem.h"
@@ -65,21 +63,44 @@ struct FMaintenanceLayoutCheck
 		Failures += Passed ? 0 : 1;
 		UE_LOG(LogTemp, Display, TEXT("MaintenanceLayout %s %s"), Passed ? TEXT("PASS") : TEXT("FAIL"), Label);
 	}
-	void CheckEdgePanel(const UImage* Art, bool bRight)
+	void CheckSideGlass(bool bRight, float PanelWidth)
 	{
-		UMaterialInstanceDynamic* Material = Art ? Cast<UMaterialInstanceDynamic>(Art->GetBrush().GetResourceObject()) : nullptr;
-		UTexture* Texture = nullptr;
-		float Side = -1.f;
-		Check(Material && Material->GetTextureParameterValue(TEXT("PanelTexture"), Texture)
-			&& Texture && Texture->GetName() == TEXT("T_Holo_Panel")
-			&& Material->GetScalarParameterValue(TEXT("RightSide"), Side)
-			&& Side == (bRight ? 1.f : 0.f)
-			&& Material->GetBaseMaterial()->GetName() == TEXT("M_UI_HoloEdgePanel"),
-			TEXT("original translucent edge panel material samples assigned art"));
-		const UTexture2D* Source = Cast<UTexture2D>(Texture);
-		Check(Source && Source->GetSizeX() == 887 && Source->GetSizeY() == 1774 && Art
-			&& Art->GetBrush().ImageSize == FVector2D(Source->GetSizeX(), Source->GetSizeY()),
-			TEXT("single original panel retains raster dimensions without added backing"));
+		UCanvasPanel* Panel = Cast<UCanvasPanel>(Screen->GetWidgetFromName(bRight ? TEXT("CraftingSurfaceRight") : TEXT("CraftingSurfaceLeft")));
+		Check(Panel && Panel->GetVisibility() == ESlateVisibility::HitTestInvisible,
+			TEXT("maintenance glass does not intercept input"));
+		if (!Panel) return;
+		const UKnightHoloGlass* Glass = nullptr;
+		int32 GlassCount = 0;
+		bool bHeaderRuler = false;
+		for (UWidget* Child : Panel->GetAllChildren())
+		{
+			if (auto* Layer = Cast<UKnightHoloGlass>(Child))
+			{
+				Glass = Layer;
+				++GlassCount;
+			}
+			if (auto* Decor = Cast<UKnightHoloDecor>(Child))
+				bHeaderRuler |= Decor->Edit().Mode == EKnightHoloDecor::Ruler && Decor->IsVisible();
+		}
+		Check(GlassCount == 1 && Glass && Glass->GetVisibility() == ESlateVisibility::HitTestInvisible && bHeaderRuler,
+			TEXT("single hologram and visible header ruler per panel"));
+		if (!Glass) return;
+		const FKnightHoloSurface& Surface = Glass->GetSurface();
+		Check(Surface.bFitToWidget && FMath::IsNearlyZero(Surface.Angle) && !Surface.bFloorLine,
+			TEXT("glass projection follows the flat interactive layer"));
+		const FGeometry Root = Screen->GetCachedGeometry();
+		const FGeometry G = Glass->GetCachedGeometry();
+		const FVector2D Top = Root.AbsoluteToLocal(G.LocalToAbsolute(FVector2D::ZeroVector));
+		const FVector2D Bottom = Root.AbsoluteToLocal(G.LocalToAbsolute(G.GetLocalSize()));
+		const FAnchors Expected = KnightMaintenancePresentation::SideContentAnchors(PanelWidth, bRight);
+		const FVector2D TopRight = Root.AbsoluteToLocal(G.LocalToAbsolute(FVector2D(G.GetLocalSize().X, 0.f)));
+		const FVector2D Extent = Root.GetLocalSize();
+		const double HingeRise = (TopRight.Y - Top.Y) * (bRight ? -1. : 1.);
+		Check(Top.X > 0 && Bottom.X < Extent.X && FMath::Min(Top.Y, TopRight.Y) > 0
+			&& Bottom.Y + FMath::Max(0., Top.Y - TopRight.Y) < Extent.Y
+			&& HingeRise > 4 && HingeRise < Extent.Y * .06
+			&& FMath::IsNearlyEqual(G.GetLocalSize().X, Extent.X * (Expected.Maximum.X - Expected.Minimum.X), 1.),
+			TEXT("inset side planes lean toward the character and retain the full content width"));
 	}
 	void Click(UUserWidget* Owner, const TCHAR* Name)
 	{
@@ -162,7 +183,7 @@ struct FMaintenanceLayoutCheck
 			const FVector2D R = Right.LocalToAbsolute(FVector2D::ZeroVector);
 			if (Screen->GetDestination() == EKnightMaintenanceDestination::Crafting)
 			{
-				// Content bounds sit inside the painted rails of the 29% artwork, minus the panel inset on both sides.
+				// Content sits between the same inset rails as the glass.
 				const float Expected = Screen->GetCachedGeometry().GetLocalSize().X
 					* KnightMaintenancePresentation::SideContentAnchors(.29f, false).Maximum.X - 2.f * KnightMaintenancePresentation::PanelInset;
 				Check(Expected > 400.f && FMath::IsNearlyEqual(Left.GetLocalSize().X, Expected, 1.f)
@@ -175,31 +196,7 @@ struct FMaintenanceLayoutCheck
 					TEXT("bottom keyboard-help strip removed"));
 				Check(Screen->GetWidgetFromName(TEXT("Panel_Confirm"))->GetVisibility() == ESlateVisibility::Collapsed,
 					TEXT("inactive dialog dim does not cover live scene"));
-				const FGeometry Root = Screen->GetCachedGeometry();
-				for (bool bRight : { false, true })
-				{
-					const UScaleBox* Surface = Cast<UScaleBox>(Screen->GetWidgetFromName(bRight ? TEXT("CraftingSurfaceRight") : TEXT("CraftingSurfaceLeft")));
-					const UImage* Art = Cast<UImage>(Screen->GetWidgetFromName(bRight ? TEXT("CraftingArtRight") : TEXT("CraftingArtLeft")));
-					Check(Surface && Art && !Screen->GetWidgetFromName(bRight ? TEXT("CraftingBackingRight") : TEXT("CraftingBackingLeft"))
-						&& Surface->GetStretch() == EStretch::ScaleToFill
-						&& Surface->GetVisibility() == ESlateVisibility::HitTestInvisible
-						&& Surface->GetClipping() == EWidgetClipping::ClipToBoundsAlways
-						&& Art->GetVisibility() == ESlateVisibility::HitTestInvisible,
-						TEXT("single Crafting panel never takes input"));
-					if (!Surface || !Art) continue;
-					const FGeometry G = Surface->GetCachedGeometry();
-					const FVector2D Top = Root.AbsoluteToLocal(G.LocalToAbsolute(FVector2D::ZeroVector));
-					const FVector2D Bottom = Root.AbsoluteToLocal(G.LocalToAbsolute(G.GetLocalSize()));
-					const float Width = Root.GetLocalSize().X * .29f;
-					const float Shift = Width * 55.f / 887.f;
-					Check(FMath::IsNearlyEqual(Top.X, Root.GetLocalSize().X * (bRight ? .71f : 0.f) + (bRight ? Shift : -Shift), 1.f)
-						&& FMath::IsNearlyEqual(Top.Y, 0.f, 1.f)
-						&& FMath::IsNearlyEqual(Bottom.X, Root.GetLocalSize().X * (bRight ? 1.f : .29f) + (bRight ? Shift : -Shift), 1.f)
-						&& FMath::IsNearlyEqual(Bottom.X - Top.X, Width, 1.f)
-						&& FMath::IsNearlyEqual(Bottom.Y, Root.GetLocalSize().Y, 1.f),
-						TEXT("Crafting panels translate by art inset with original width and height"));
-					CheckEdgePanel(Art, bRight);
-				}
+				for (bool bRight : { false, true }) CheckSideGlass(bRight, .29f);
 				for (const TCHAR* FrameName : { TEXT("Frame_Panel_Left"), TEXT("Frame_Panel_Right") })
 					Check(Cast<UBorder>(Screen->GetWidgetFromName(FrameName))->Background.DrawAs == ESlateBrushDrawType::NoDrawType,
 						TEXT("content containers introduce no additional rectangular fills"));
@@ -218,10 +215,8 @@ struct FMaintenanceLayoutCheck
 					&& Backdrop->GetCachedGeometry().GetLocalSize().Equals(Screen->GetCachedGeometry().GetLocalSize(), 1.f),
 					TEXT("Enhancement background opaque across complete viewport"));
 				Check(Screen->GetWidgetFromName(TEXT("Frame_Panel_Left"))->GetVisibility() == ESlateVisibility::Collapsed
-					&& Screen->GetWidgetFromName(TEXT("Frame_Panel_Right"))->GetVisibility() == ESlateVisibility::Collapsed
-					&& Screen->GetWidgetFromName(TEXT("CraftingSurfaceLeft"))->GetVisibility() == ESlateVisibility::Collapsed
-					&& Screen->GetWidgetFromName(TEXT("CraftingSurfaceRight"))->GetVisibility() == ESlateVisibility::Collapsed,
-					TEXT("Enhancement keeps Crafting surfaces hidden"));
+					&& Screen->GetWidgetFromName(TEXT("Frame_Panel_Right"))->GetVisibility() == ESlateVisibility::Collapsed,
+					TEXT("Enhancement hides crafting controls beneath shared glass"));
 				const FGeometry Center = Screen->GetWidgetFromName(TEXT("EnhancementTargetColumn"))->GetCachedGeometry();
 				const FGeometry Owned = Screen->GetWidgetFromName(TEXT("EnhancementOwnedColumn"))->GetCachedGeometry();
 				const FGeometry Preview = Screen->GetWidgetFromName(TEXT("EnhancementPreviewColumn"))->GetCachedGeometry();
@@ -236,10 +231,8 @@ struct FMaintenanceLayoutCheck
 					&& Backdrop->GetCachedGeometry().GetLocalSize().Equals(Screen->GetCachedGeometry().GetLocalSize(), 1.f),
 					TEXT("Socket background opaque across complete viewport"));
 				Check(Screen->GetWidgetFromName(TEXT("Frame_Panel_Left"))->GetVisibility() == ESlateVisibility::Collapsed
-					&& Screen->GetWidgetFromName(TEXT("Frame_Panel_Right"))->GetVisibility() == ESlateVisibility::Collapsed
-					&& Screen->GetWidgetFromName(TEXT("CraftingSurfaceLeft"))->GetVisibility() == ESlateVisibility::Collapsed
-					&& Screen->GetWidgetFromName(TEXT("CraftingSurfaceRight"))->GetVisibility() == ESlateVisibility::Collapsed,
-					TEXT("Socket replaces old presentation without Crafting overlay"));
+					&& Screen->GetWidgetFromName(TEXT("Frame_Panel_Right"))->GetVisibility() == ESlateVisibility::Collapsed,
+					TEXT("Sockets hide crafting controls beneath shared glass"));
 				// Absolute desktop coordinates are negative on a monitor left of the primary one.
 				float PreviousRight = TNumericLimits<float>::Lowest(), FirstY = 0.f, FirstSide = 0.f;
 				for (int32 Index = 0; Index < 3; ++Index)
@@ -259,27 +252,8 @@ struct FMaintenanceLayoutCheck
 			{
 				const bool bSocket = Screen->GetDestination() == EKnightMaintenanceDestination::Sockets;
 				const FGeometry Root = Screen->GetCachedGeometry();
-				for (bool bRight : { false, true })
-				{
-					const UImage* Surface = Cast<UImage>(Screen->GetWidgetFromName(bRight ? TEXT("IndustrialSurfaceRight") : TEXT("IndustrialSurfaceLeft")));
-					Check(Surface && !Screen->GetWidgetFromName(bRight ? TEXT("IndustrialBackingRight") : TEXT("IndustrialBackingLeft"))
-						&& Surface->GetVisibility() == ESlateVisibility::HitTestInvisible,
-						TEXT("single industrial side panel never intercepts input"));
-					if (!Surface) continue;
-					const FGeometry G = Surface->GetCachedGeometry();
-					const FVector2D Top = Root.AbsoluteToLocal(G.LocalToAbsolute(FVector2D::ZeroVector));
-					const FVector2D Bottom = Root.AbsoluteToLocal(G.LocalToAbsolute(G.GetLocalSize()));
-					const float Start = bRight ? (bSocket ? .77f : .70f) : 0.f;
-					const float End = bRight ? 1.f : (bSocket ? .23f : .26f);
-					const float Width = Root.GetLocalSize().X * (End - Start);
-					const float Shift = Width * 55.f / 887.f * (bRight ? 1.f : -1.f);
-					Check(FMath::IsNearlyEqual(Top.X, Root.GetLocalSize().X * Start + Shift, 1.f) && FMath::IsNearlyEqual(Top.Y, 0.f, 1.f)
-						&& FMath::IsNearlyEqual(Bottom.X, Root.GetLocalSize().X * End + Shift, 1.f)
-						&& FMath::IsNearlyEqual(Bottom.X - Top.X, Width, 1.f)
-						&& FMath::IsNearlyEqual(Bottom.Y, Root.GetLocalSize().Y, 1.f),
-						TEXT("industrial side panels translate outward without changing size"));
-					CheckEdgePanel(Surface, bRight);
-				}
+				CheckSideGlass(false, bSocket ? .23f : .26f);
+				CheckSideGlass(true, bSocket ? .23f : .30f);
 				Check(!Screen->GetWidgetFromName(bSocket ? TEXT("SocketInputHints") : TEXT("EnhancementInputHints")), TEXT("industrial bottom help strip not constructed"));
 				const UUserWidget* Back = Cast<UUserWidget>(Menu->GetWidgetFromName(TEXT("Button_Back")));
 				Check(Back && Back->GetWidgetFromName(TEXT("BackChipKeycap"))->IsVisible(),

@@ -6,6 +6,7 @@
 #include "Input/KnightMenuHints.h"
 #include "Input/knightInputGlyph.h"
 #include "Input/knightInputPromptDevice.h"
+#include "Menu/UI/KnightHoloSurface.h"
 #include "Kismet/GameplayStatics.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
@@ -15,14 +16,13 @@
 
 namespace
 {
-	// Settings row palette (knightSettingRow / designer).
-	const FLinearColor PanelFill(FColor(9, 18, 27, 246));
-	const FLinearColor PanelStroke(FColor(110, 191, 220));
-	const FLinearColor LineIdle(FColor(196, 214, 226));
-	const FLinearColor LineActive(FColor(240, 248, 252));
-	const FLinearColor CursorFill(FColor(32, 72, 96, 230));
-	const FLinearColor CheckInk(FColor(110, 191, 220));
-	const FLinearColor HintInk(FColor(155, 193, 214));
+	const FLinearColor PanelFill = KnightHolo::Col(KnightHolo::Glass, .99f);
+	const FLinearColor PanelStroke(KnightHolo::Line);
+	const FLinearColor LineIdle(KnightHolo::Reason);
+	const FLinearColor LineActive(KnightHolo::Ink);
+	const FLinearColor CursorFill = KnightHolo::Col(KnightHolo::Line, .22f);
+	const FLinearColor CheckInk(KnightHolo::Accent);
+	const FLinearColor HintInk = KnightHolo::Col(KnightHolo::Reason, .9f);
 	constexpr float PadX = 14.f;
 	constexpr float PadY = 6.f;
 	constexpr float CheckWidth = 26.f;
@@ -167,7 +167,11 @@ int32 UknightSettingDropdownList::NativePaint(const FPaintArgs& Args, const FGeo
 		const int32 Index = Top + Line;
 		const float Y = Layout.ListTop + Line * Layout.LineHeight;
 		const FSlateRect LineRect(P.Left + 2.f, Y, P.Right - 2.f, Y + Layout.LineHeight);
-		if (Index == Cursor) Box(OutDrawElements, LayerId + 1, AllottedGeometry, LineRect, Fade(CursorFill));
+		if (Index == Cursor)
+		{
+			Box(OutDrawElements, LayerId + 1, AllottedGeometry, LineRect, Fade(CursorFill));
+			Box(OutDrawElements, LayerId + 2, AllottedGeometry, FSlateRect(LineRect.Left, Y, LineRect.Left + 3.f, LineRect.Bottom), Fade(CheckInk));
+		}
 		if (Index == Current)
 		{
 			// Check mark for the value the setting has now.
