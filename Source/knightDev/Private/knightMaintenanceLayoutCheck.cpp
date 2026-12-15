@@ -86,10 +86,9 @@ struct FMaintenanceLayoutCheck
 			TEXT("single hologram and visible header ruler per panel"));
 		if (!Glass) return;
 		const FKnightHoloSurface& Surface = Glass->GetSurface();
-		const bool bTiltedPage = Screen->GetDestination() == EKnightMaintenanceDestination::Crafting
-			|| Screen->GetDestination() == EKnightMaintenanceDestination::Sockets;
-		Check(Surface.bFitToWidget && FMath::IsNearlyEqual(Surface.Angle, bTiltedPage ? KnightMaintenancePresentation::CraftingTilt : 0.f)
-			&& !Surface.bFloorLine, TEXT("glass stands at the page's tilt (Crafting, Sockets) or level with the interactive layer"));
+		// Every page (Crafting, Upgrade, Sockets) stands its glass at the same tilt.
+		Check(Surface.bFitToWidget && FMath::IsNearlyEqual(Surface.Angle, KnightMaintenancePresentation::CraftingTilt)
+			&& !Surface.bFloorLine, TEXT("glass stands at the shared page tilt"));
 		const FGeometry Root = Screen->GetCachedGeometry();
 		const FGeometry G = Glass->GetCachedGeometry();
 		const FVector2D Top = Root.AbsoluteToLocal(G.LocalToAbsolute(FVector2D::ZeroVector));

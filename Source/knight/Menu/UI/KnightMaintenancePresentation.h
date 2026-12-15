@@ -35,6 +35,8 @@ namespace KnightMaintenancePresentation
 	 * label. The bound button keeps its clicks, lock and sounds; SetButtonLabel also writes ActionChipLabel.
 	 */
 	void MakeActionChip(UCommonButtonBase* Button, const KnightMenuHints::FShortcut* Shortcut);
+	/** A page's one main action: an action chip (MakeActionChip first) at trigger size, its glass lit. */
+	void MakeTriggerChip(UCommonButtonBase* Button, int32 FontSize = 26);
 	inline constexpr float ControlGap = 8.f;
 	inline constexpr int32 TabHeight = 50;
 	inline constexpr int32 ItemHeight = 80;

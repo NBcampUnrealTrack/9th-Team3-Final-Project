@@ -287,7 +287,7 @@ private:
 	FFocusReturn RememberDialogFocus() const;
 	void RestoreFocus(const FFocusReturn& Return);
 	FFocusReturn DialogFocus;
-	TMap<TWeakObjectPtr<UWidget>, bool> ConfirmBlockedWidgets;
+	TMap<TWeakObjectPtr<UWidget>, ESlateVisibility> ConfirmBlockedWidgets;
 	FFocusReturn CraftResultFocus;
 	FFocusReturn EquipmentShortcutFocus;
 
@@ -415,6 +415,8 @@ private:
 	/** The detail glass shows only once something is picked; it fades in and out with the selection. */
 	void TickCraftingDetail(float DeltaSeconds);
 	void RefreshCraftingHints();
+	/** Sizes and places the crafting mode switch on the left glass's top edge (flat layout units). */
+	void AlignModeSwitch(const FGeometry& Glass, float Scale);
 	/** Puts a slot action chip into the right panel's action row, before Unequip. */
 	void AddEquipmentAction(UCommonButtonBase* Action);
 	float CraftingDetailAlpha = 0.f;
@@ -464,6 +466,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeAttack;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> EnhancementStatsText;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeMoney;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> EnhancementOwnedMoney;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeGate;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeGateCount;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeChance;
@@ -511,6 +514,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketListStatus;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketAssignmentSummary;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketCandidateText;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketPlateTitle;
+	UPROPERTY(Transient) TObjectPtr<UImage> SocketPlateIcon;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketFeedbackText;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketDetailTitle;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketDetailDescription;

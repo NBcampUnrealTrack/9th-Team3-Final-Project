@@ -76,6 +76,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UOverlay> PressSurface;
 	UPROPERTY(Transient) TWeakObjectPtr<UWidget> AdditionalPressContent;
 	UPROPERTY(Transient) TObjectPtr<UImage> SelectionEdge;
+	/** Tabs: the selected cell is lit from its bottom edge instead of the rows' side edge. */
+	UPROPERTY(Transient) TObjectPtr<UKnightHoloDecor> TabLight;
 	UPROPERTY(Transient) TObjectPtr<UKnightHoloDecor> FocusFrame;
 	UPROPERTY(Transient) TObjectPtr<UKnightHoloDecor> FocusCorners;
 	UPROPERTY(Transient) TObjectPtr<UImage> CraftLockShade;

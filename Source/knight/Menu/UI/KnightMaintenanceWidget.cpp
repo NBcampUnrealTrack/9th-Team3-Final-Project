@@ -24,6 +24,7 @@
 #include "Components/ScrollBox.h"
 #include "Components/ScrollBoxSlot.h"
 #include "Components/SizeBox.h"
+#include "Components/Spacer.h"
 #include "Components/ScaleBox.h"
 #include "Components/ScaleBoxSlot.h"
 #include "Components/TextBlock.h"
@@ -787,13 +788,16 @@ void UKnightMaintenanceWidget::PoseWorkstation(float Open)
 	for (const bool bRight : { false, true })
 	{
 		const float Fold = FMath::Square(1.f - FMath::Clamp((Open - (bRight ? .09f : 0.f)) / (bRight ? .91f : 1.f), 0.f, 1.f));
-		const bool bSockets = Destination == EKnightMaintenanceDestination::Sockets;
+		// Upgrade and Sockets share the hinged glass: same fold, same perspective.
+		const bool bSockets = Destination == EKnightMaintenanceDestination::Sockets || Destination == EKnightMaintenanceDestination::Enhancement;
 		const float Pivot = bSockets ? .295f - .145f * Fold : .30f;
 		FWidgetTransform Pose;
 		if (bSockets)
 		{
 			// The tilt is a real perspective now (ProjectSidePanels); the fold only narrows the panels toward the hinge.
+			// Lifted a little so the right glass clears the Back chip and the left one the key row.
 			Pose.Scale = FVector2D(.86f - .37f * Fold, .86f - .09f * Fold);
+			Pose.Translation = FVector2D(0.f, -14.f);
 		}
 		else
 		{
@@ -949,7 +953,7 @@ void UKnightMaintenanceWidget::ApplyDestinationLayout()
 	PoseWorkstation(1.f);
 	if (ArmoryLight)
 	{
-		ArmoryLight->SetArmory(bCrafting, CurrencyText);
+		ArmoryLight->SetArmory(bCrafting, CurrencyText, bEnhancement);
 		ArmoryLight->SetVisibility(bSockets ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	}
 	if (SocketColumns) SocketColumns->SetVisibility(bSockets ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
@@ -965,8 +969,8 @@ void UKnightMaintenanceWidget::ApplyDestinationLayout()
 		if (UWidget* Surface = WidgetTree->FindWidget(bRight ? TEXT("CraftingSurfaceRight") : TEXT("CraftingSurfaceLeft")))
 			if (UCanvasPanelSlot* Cell = Cast<UCanvasPanelSlot>(Surface->Slot))
 			{
-				// Preserve the hinged glass on Sockets. Crafting stands its glass at an angle without the flat backing
-				// rectangle; Enhancement shares a single continuous shade.
+				// Sockets and Upgrade keep the hinged glass. Crafting stands its glass at an angle without the flat backing
+				// rectangle.
 				if (UPanelWidget* Side = Cast<UPanelWidget>(Surface))
 					for (UWidget* Layer : Side->GetAllChildren())
 					{
@@ -974,8 +978,8 @@ void UKnightMaintenanceWidget::ApplyDestinationLayout()
 						const bool bDecor = Layer->IsA<UKnightHoloDecor>();
 						if (bDecor) Layer->SetRenderOpacity(bCrafting ? 0.f : 1.f);   // the tilted page has its own header line
 						// Tilted glass draws itself in perspective; the flat backing rectangle would show as a parallelogram.
-						else Layer->SetRenderOpacity((bSockets || bCrafting) && Glass ? 1.f : 0.f);
-						if (Glass) Glass->GetSurface().Angle = bCrafting || bSockets ? KnightMaintenancePresentation::CraftingTilt : 0.f;
+						else Layer->SetRenderOpacity((bSockets || bCrafting || bEnhancement) && Glass ? 1.f : 0.f);
+						if (Glass) Glass->GetSurface().Angle = KnightMaintenancePresentation::CraftingTilt;
 						if (!bDecor)
 							if (UCanvasPanelSlot* LayerSlot = Cast<UCanvasPanelSlot>(Layer->Slot))
 								LayerSlot->SetOffsets(bCrafting ? FMargin(0.f, KnightMaintenancePresentation::CraftingGlassTop,
@@ -1010,9 +1014,16 @@ void UKnightMaintenanceWidget::ApplyDestinationLayout()
 		Ruler->SetVisibility(bCrafting ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	if (UWidget* const Modes = WidgetTree->FindWidget(TEXT("Row_Categories")))
 		Modes->SetVisibility(bCrafting ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	// The whole switch, frame and room included: with only its row collapsed, the frame stays as a flat line
+	// at the width the crafting glass gave it.
+	for (const TCHAR* Name : { TEXT("MaintenanceModeSwitchSize"), TEXT("MaintenanceModeSwitchRoom") })
+		if (UWidget* const Part = WidgetTree->FindWidget(Name))
+			Part->SetVisibility(bCrafting ? (Part->IsA<USpacer>() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::SelfHitTestInvisible) : ESlateVisibility::Collapsed);
 	// The bottom-left key row of the sortie page; Back is the shared chip in the bottom-right corner.
 	if (UWidget* const Hints = WidgetTree->FindWidget(TEXT("Panel_Hints")))
-		Hints->SetVisibility(bCrafting ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		Hints->SetVisibility(bCrafting || bEnhancement ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	CraftingHintsShown = -1;
+	RefreshCraftingHints();
 	if (CurrencyText)
 		if (UCanvasPanelSlot* MoneySlot = Cast<UCanvasPanelSlot>(CurrencyText->Slot))
 		{
@@ -1437,6 +1448,25 @@ void UKnightMaintenanceWidget::SetMaterialSaleQuantityToMax()
 
 bool UKnightMaintenanceWidget::HandleCraftingShortcutKey(const FKey& Key)
 {
+	// Upgrade: Y runs the upgrade of the picked weapon, as its action chip shows.
+	if (Destination == EKnightMaintenanceDestination::Enhancement)
+	{
+		if (!KnightMaintenanceShortcuts::Enhance.Matches(Key) || HasOpenDialog()) return false;
+		if (UpgradeButton && UpgradeButton->GetIsEnabled() && !UpgradeButton->GetLocked()) RequestWeaponUpgrade();
+		return true;
+	}
+	// Sockets: Y equips (or replaces) and X empties the picked slot, as the plate's chips show.
+	if (Destination == EKnightMaintenanceDestination::Sockets)
+	{
+		const bool bEquip = KnightMaintenanceShortcuts::SocketEquip.Matches(Key);
+		if ((!bEquip && !KnightMaintenanceShortcuts::SocketUnequip.Matches(Key)) || HasOpenDialog()) return false;
+		UCommonButtonBase* const Button = bEquip ? SocketEquipButton.Get() : SocketUnequipButton.Get();
+		if (Button && Button->IsVisible() && Button->GetIsEnabled() && !Button->GetLocked())
+		{
+			if (bEquip) RequestSocketEquip(true); else RequestSocketUnequip(true);
+		}
+		return true;
+	}
 	// Equipment: Y enhances the weapon in the picked slot, as its chip shows.
 	if (Category == 2 && KnightMaintenanceShortcuts::Enhance.Matches(Key) && !HasOpenDialog())
 	{
@@ -2564,28 +2594,58 @@ void UKnightMaintenanceWidget::RefreshSocketDetails()
 	});
 	const UknightSaveSubsystem* const Saves = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightSaveSubsystem>() : nullptr;
 	const bool bCanMutate = !bBusy && CanEditSocketProfile() && Saves && Saves->GetActiveSlotId() == SocketSelectionProfileId && Saves->CanStartAtomicTransaction();
+	// Only the actions that apply are shown. A chip that leaves hands its focus to the picked slot.
+	auto Offer = [this](UCommonButtonBase* Button, bool bOffered)
+	{
+		if (!Button) return;
+		if (!bOffered && (Button->HasAnyUserFocus() || Button->HasFocusedDescendants()))
+			if (UCommonButtonBase* const Home = SocketSlotButtons.IsValidIndex(SelectedSocketSlot) ? SocketSlotButtons[SelectedSocketSlot].Get()
+				: SocketSlotButtons.IsEmpty() ? nullptr : SocketSlotButtons[0].Get())
+				Home->SetFocus();
+		Button->SetVisibility(bOffered ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	};
 	if (SocketEquipButton)
 	{
 		SetButtonLabel(SocketEquipButton, Equipped ? LOCTEXT("SocketReplaceAction", "교체") : LOCTEXT("SocketEquipAction", "장착"));
-		SocketEquipButton->SetVisibility(ESlateVisibility::Visible);
-		SetButtonLocked(SocketEquipButton, !bCanMutate || !bOwnedComplete || !bCandidateOwned
-			|| !CanEquipSocketCandidate(SelectedSocketSlot, Candidate),
-			LOCTEXT("SocketEquipUnavailable", "보유 수량과 소켓 칸을 확인하세요."));
+		const bool bCanEquip = bCanMutate && bOwnedComplete && bCandidateOwned && CanEquipSocketCandidate(SelectedSocketSlot, Candidate);
+		SetButtonLocked(SocketEquipButton, !bCanEquip, LOCTEXT("SocketEquipUnavailable", "보유 수량과 소켓 칸을 확인하세요."));
+		Offer(SocketEquipButton, bCanEquip);
 	}
 	if (SocketUnequipButton)
 	{
-		SocketUnequipButton->SetVisibility(ESlateVisibility::Visible);
 		SetButtonLocked(SocketUnequipButton, !bCanMutate || !Equipped,
 			LOCTEXT("SocketSlotEmpty", "선택한 칸이 비어 있거나 변경할 수 없습니다."));
+		Offer(SocketUnequipButton, bCanMutate && Equipped);
 	}
+	if (UKnightHoloDecor* const Pips = Cast<UKnightHoloDecor>(WidgetTree->FindWidget(TEXT("SocketCapacityPips"))))
+	{
+		uint32 Filled = 0;
+		for (int32 Index = 0; Index < FMath::Min(Slots, 3) && Index < Assignments.Num(); ++Index)
+			if (Assignments[Index].ItemId.IsValid()) Filled |= 1u << Index;
+		Pips->SetSockets(3, FMath::Min(Slots, 3), Filled);
+	}
+	const FText Position = SelectedSocketSlot == INDEX_NONE ? LOCTEXT("SocketChoosePosition", "장착할 소켓 칸을 선택하세요.")
+		: FText::Format(LOCTEXT("SocketChosenPosition", "소켓 {0} · {1}"), SelectedSocketSlot + 1,
+			Equipped ? Equipped->DisplayName : bUnresolved ? LOCTEXT("SocketUnknownTitle", "장착 소켓 확인 불가") : LOCTEXT("SocketEmptyTitle", "빈 소켓 칸"));
+	if (SocketPlateTitle) SocketPlateTitle->SetText(Position);
 	if (SocketCandidateText)
 	{
-		const FText Position = SelectedSocketSlot == INDEX_NONE ? LOCTEXT("SocketChoosePosition", "장착할 소켓 칸을 선택하세요.")
-			: FText::Format(LOCTEXT("SocketChosenPosition", "소켓 {0} · {1}"), SelectedSocketSlot + 1,
-				Equipped ? Equipped->DisplayName : bUnresolved ? LOCTEXT("SocketUnknownTitle", "장착 소켓 확인 불가") : LOCTEXT("SocketEmptyTitle", "빈 소켓 칸"));
-		SocketCandidateText->SetText(Candidate
-			? FText::Format(LOCTEXT("SocketPendingCandidate", "{0}\n장착 후보: {1}\n{2}"), Position, Candidate->DisplayName, SocketItemEffectText(Candidate))
-			: FText::Format(LOCTEXT("SocketChooseCandidate", "{0}\n\n목록에서 장착할 소켓을 선택하세요."), Position));
+		// The plate's title already names the slot; the body says what happens next.
+		const FText Body = Candidate
+			? FText::TrimPrecedingAndTrailing(FText::Format(LOCTEXT("SocketPendingCandidate", "{0}\n장착 후보: {1}\n{2}"), FText::GetEmpty(), Candidate->DisplayName, SocketItemEffectText(Candidate)))
+			: Equipped ? SocketItemEffectText(Equipped)
+			: SelectedSocketSlot == INDEX_NONE ? FText::GetEmpty()
+			: FText::TrimPrecedingAndTrailing(FText::Format(LOCTEXT("SocketChooseCandidate", "{0}\n\n목록에서 장착할 소켓을 선택하세요."), FText::GetEmpty()));
+		SocketCandidateText->SetText(Body);
+		SocketCandidateText->SetVisibility(Body.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+	if (SocketPlateIcon)
+	{
+		const UknightSocketItemDefinition* const Shown = Candidate ? Candidate : Equipped;
+		UTexture2D* const Icon = Shown ? Shown->Icon.LoadSynchronous() : nullptr;
+		SocketPlateIcon->SetBrushFromTexture(Icon, true);
+		if (UWidget* const IconSize = WidgetTree->FindWidget(TEXT("SocketPlateIconSize")))
+			IconSize->SetVisibility(Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 	FText Notice = SocketFeedback;
 	if (!Saves || !Saves->HasSelectedSlot()) Notice = LOCTEXT("SocketNoProfile", "저장 슬롯을 선택하세요.");
@@ -2793,19 +2853,22 @@ void UKnightMaintenanceWidget::ShowConfirm(bool bShow, bool bRestoreFocus)
 	if (bShow && !bWasShown)
 	{
 		DialogFocus = RememberDialogFocus();
+		// Slate paints disabled widgets faded and see-through, which let the hangar show through the page.
+		// Taking the page out of hit testing blocks the cursor and focus navigation while it still draws normally.
 		if (UPanelWidget* Root = Panel_Confirm->GetParent())
 			for (UWidget* Child : Root->GetAllChildren())
-				if (Child != Panel_Confirm)
+				if (Child != Panel_Confirm && Child->IsVisible() && Child->GetVisibility() != ESlateVisibility::HitTestInvisible)
 				{
-					ConfirmBlockedWidgets.Add(Child, Child->GetIsEnabled());
-					Child->SetIsEnabled(false);
+					ConfirmBlockedWidgets.Add(Child, Child->GetVisibility());
+					Child->SetVisibility(ESlateVisibility::HitTestInvisible);
 				}
 	}
 	Panel_Confirm->SetVisibility(bShow ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	if (!bShow)
 	{
 		for (const auto& Entry : ConfirmBlockedWidgets)
-			if (UWidget* Widget = Entry.Key.Get()) Widget->SetIsEnabled(Entry.Value);
+			if (UWidget* Widget = Entry.Key.Get(); Widget && Widget->GetVisibility() == ESlateVisibility::HitTestInvisible)
+				Widget->SetVisibility(Entry.Value);   // a page that hid the layer meanwhile keeps its choice
 		ConfirmBlockedWidgets.Reset();
 	}
 	OnDialogVisibilityChanged.ExecuteIfBound();
@@ -3008,7 +3071,8 @@ void UKnightMaintenanceWidget::RefreshWeaponUpgradePanel()
 	const bool bNext = bQuoteKnown && Quote.TargetLevel > 0;
 	if (EnhancementDetailPage) EnhancementDetailPage->SetVisibility(bQuoteKnown ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden);
 	if (UWidget* Readout = WidgetTree->FindWidget(TEXT("EnhancementReadout")))
-		Readout->SetVisibility(bNext ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		// The console holds the trigger: its own glass ignores the cursor, the button inside does not.
+		Readout->SetVisibility(bNext ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden);
 	if (UWidget* Required = WidgetTree->FindWidget(TEXT("EnhancementMaterialTitle")))
 		Required->SetVisibility(bNext ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	if (EnhancementProjection) EnhancementProjection->SetChance(bNext ? Quote.EffectiveSuccessChance : -1.f);
@@ -3048,6 +3112,9 @@ void UKnightMaintenanceWidget::RefreshWeaponUpgradePanel()
 	Percent.RoundingMode = ERoundingMode::HalfFromZero;
 	if (UpgradeChance) UpgradeChance->SetText(bNext ? FText::AsPercent(Quote.EffectiveSuccessChance, &Percent)
 		: bMax ? LOCTEXT("UpgradeMax", "최대 강화") : FText::GetEmpty());
+	if (EnhancementOwnedMoney)
+		EnhancementOwnedMoney->SetText(bNext && Progression
+			? FText::Format(LOCTEXT("CraftingMoney", "보유 돈  {0}"), FText::AsNumber(Progression->GetMoney())) : FText::GetEmpty());
 	FText Reason;
 	switch (Quote.Availability)
 	{

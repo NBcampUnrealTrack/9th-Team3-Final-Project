@@ -53,6 +53,7 @@ namespace
 			Vertices.Reset();
 			Indices.Reset();
 			ToWindow = Geometry.GetAccumulatedRenderTransform();
+			Feather = 1.f / FMath::Max(Geometry.Scale, .25f);   // about one screen pixel in local units
 			Center = Size * .5f;
 			Opacity = Style.GetColorAndOpacityTint().A;
 			const float Radius = FMath::Min(Size.X, Size.Y) * .44f;
@@ -90,25 +91,66 @@ namespace
 			FMath::SinCos(&Sine, &Cosine, FMath::DegreesToRadians(Degrees));
 			return FVector2f(Cosine, Sine);
 		}
+		// Every stroke and ring rim fades out over about a pixel on both sides, as the hologram lines do. A hard edge
+		// steps into stairs along a curve, and along a straight line once the panel projection tilts it.
 		void Trace(FVector2f Start, FVector2f End, float Thickness, FColor Color, float Alpha) const
 		{
 			const FVector2f Direction = (End - Start).GetSafeNormal();
-			const FVector2f N = FVector2f(-Direction.Y, Direction.X) * (.5f * Thickness);
-			Vertex(Start - N, Color, Alpha); Vertex(Start + N, Color, Alpha);
-			Vertex(End - N, Color, Alpha); Vertex(End + N, Color, Alpha);
-			Quad();
+			const FVector2f N(-Direction.Y, Direction.X);
+			const float Half = FMath::Max(0.f, (Thickness - Feather) * .5f);   // core plus the two fades carry the full weight
+			const SlateIndex Base = (SlateIndex)Vertices.Num();
+			for (const FVector2f& P : { Start, End })
+			{
+				Vertex(P + N * (Half + Feather), Color, 0.f);
+				Vertex(P + N * Half, Color, Alpha);
+				Vertex(P - N * Half, Color, Alpha);
+				Vertex(P - N * (Half + Feather), Color, 0.f);
+			}
+			for (SlateIndex Strip = 0; Strip < 3; ++Strip)
+			{
+				const SlateIndex P = Base + Strip, Q = P + 4;
+				Indices.Append({ P, (SlateIndex)(P + 1), Q, (SlateIndex)(P + 1), (SlateIndex)(Q + 1), Q });
+			}
 		}
 		void Band(float Inner, float Outer, float Start, float Span, FColor Color, float A, float B,
 			float Tilt = 1.f, float Offset = 0.f) const
 		{
 			if (Span <= .05f) return;
 			const int32 Segments = FMath::CeilToInt(Span / 2.5f);
+			// A disc (no inner radius) has no inner rim to soften.
+			const int32 First = Inner > 0.f ? 0 : 1;
+			const float Radii[4] = { FMath::Max(0.f, Inner - Feather), Inner, Outer, Outer + Feather };
+			const float Alphas[4] = { 0.f, A, B, 0.f };
+			const int32 Rings = 4 - First;
+			const SlateIndex Base = (SlateIndex)Vertices.Num();
 			for (int32 Index = 0; Index <= Segments; ++Index)
 			{
 				const FVector2f D = Polar(Start + Span * Index / Segments) * FVector2f(1.f, Tilt);
-				Vertex(D * Inner + FVector2f(0.f, Offset), Color, A);
-				Vertex(D * Outer + FVector2f(0.f, Offset), Color, B);
-				if (Index) Quad();
+				for (int32 Ring = First; Ring < 4; ++Ring)
+					Vertex(D * Radii[Ring] + FVector2f(0.f, Offset), Color, Alphas[Ring]);
+				if (!Index) continue;
+				for (int32 Ring = 0; Ring + 1 < Rings; ++Ring)
+				{
+					const SlateIndex P = Base + (SlateIndex)((Index - 1) * Rings + Ring), Q = P + (SlateIndex)Rings;
+					Indices.Append({ P, (SlateIndex)(P + 1), Q, (SlateIndex)(P + 1), (SlateIndex)(Q + 1), Q });
+				}
+			}
+		}
+		/** A thin horizontal bar with feathered top and bottom edges, fading from Start to End along X. */
+		void Bar(float X0, float X1, float Y0, float Y1, FColor C, float Start, float End) const
+		{
+			const float Ys[4] = { Y0 - Feather, Y0, Y1, Y1 + Feather };
+			const float Rim[4] = { 0.f, 1.f, 1.f, 0.f };
+			const SlateIndex Base = (SlateIndex)Vertices.Num();
+			for (int32 Row = 0; Row < 4; ++Row)
+			{
+				Vertex({ X0, Ys[Row] }, C, Start * Rim[Row]);
+				Vertex({ X1, Ys[Row] }, C, End * Rim[Row]);
+			}
+			for (SlateIndex Row = 0; Row < 3; ++Row)
+			{
+				const SlateIndex P = Base + 2 * Row;
+				Indices.Append({ P, (SlateIndex)(P + 1), (SlateIndex)(P + 3), P, (SlateIndex)(P + 3), (SlateIndex)(P + 2) });
 			}
 		}
 		void Scale(float R, int32 Count, float Start, float Sweep, float Alpha) const
@@ -151,8 +193,8 @@ namespace
 		/** A hairline that fades out over a pixel on both sides. Tilted with its row, a hard 1px edge steps into dashes. */
 		void Hairline(float X0, float X1, float Y, FColor C, float Start, float End) const
 		{
-			constexpr float Feather = 1.25f;
-			for (const float Edge : { Y - Feather, Y + Feather })
+			const float Fade = Feather * 1.25f;
+			for (const float Edge : { Y - Fade, Y + Fade })
 			{
 				Vertex({X0,Edge}, C, 0.f); Vertex({X0,Y}, C, Start);
 				Vertex({X1,Edge}, C, 0.f); Vertex({X1,Y}, C, End);
@@ -168,6 +210,7 @@ namespace
 			const FColor Shadow(3, 12, 21);
 			// Shade the two reading areas independently. The open middle follows the live hangar.
 			const bool bHangar = Display->bHangar;
+			const bool bFlatEdges = !bHangar && !Display->bPanelEdges;
 			for (bool bRight : {false, true})
 			{
 				const float Sign = bRight ? -1.f : 1.f;
@@ -184,7 +227,7 @@ namespace
 				const float X = Inner + Sign * 5.f;
 				const float Y = H * .035f + 137.f;
 				const float Bottom = H * .885f;
-				if (!bHangar)
+				if (bFlatEdges)
 				{
 					Trace({X,Y}, {X,Bottom}, 1.f, Line, .22f);
 					for (float Mark : {Y, Bottom})
@@ -194,7 +237,7 @@ namespace
 					}
 				}
 				// A shallow, tapered pool of light under the heading.
-				Wash(Edge, Inner, H*.968f, H*.968f+1.f, Line, .1f, .46f);
+				if (bFlatEdges) Wash(Edge, Inner, H*.968f, H*.968f+1.f, Line, .1f, .46f);
 				Center = {Edge + Sign * W * .10f, Y - 58.f};
 				Band(0.f, Width * .73f, 0.f, 360.f, FColor(22,119,166), .14f, 0.f, .54f);
 				Center = FVector2f::ZeroVector;
@@ -202,7 +245,7 @@ namespace
 			// A small faceted credit mark shares the right header baseline with the localized balance (not on Crafting,
 			// whose balance is a plain hologram readout).
 			const UWidget* Balance = Display->Credit.Get();
-			if (bHangar || !Balance || !Balance->IsVisible()) return;
+			if (!bFlatEdges || !Balance || !Balance->IsVisible()) return;
 			const FGeometry& Text = Balance->GetCachedGeometry();
 			if (Text.GetLocalSize().IsNearlyZero()) return;
 			Center = FVector2f(Geometry.AbsoluteToLocal(Text.LocalToAbsolute(FVector2f(0.f, Text.GetLocalSize().Y * .5f))));
@@ -244,8 +287,8 @@ namespace
 			if (Light > .01f)
 			{
 				const float Length = W * (.21f + .79f * Focus);
-				Wash(0.f, Length, 0.f, 1.5f, Accent, Light, 0.f);
-				Wash(0.f, Length, H-1.5f, H, Accent, Light, 0.f);
+				Bar(0.f, Length, 0.f, 1.f, Accent, Light, 0.f);
+				Bar(0.f, Length, H-1.f, H, Accent, Light, 0.f);
 			}
 		}
 
@@ -404,6 +447,7 @@ namespace
 		bool bActive = false;
 		mutable FVector2f Center;
 		mutable float Opacity = 1.f;
+		mutable float Feather = 1.f;
 		mutable FSlateRenderTransform ToWindow;
 		mutable TArray<FSlateVertex> Vertices;
 		mutable TArray<SlateIndex> Indices;
@@ -441,10 +485,11 @@ void UKnightMaintenanceProjection::SetTurntable(float Rotation)
 	Display->Mode = FDisplay::EMode::Turntable;
 	Display->Rotation = Rotation;
 }
-void UKnightMaintenanceProjection::SetArmory(bool bHangar, UWidget* Credit)
+void UKnightMaintenanceProjection::SetArmory(bool bHangar, UWidget* Credit, bool bPanelEdges)
 {
 	Display->Mode = FDisplay::EMode::Armory;
 	Display->bHangar = bHangar;
+	Display->bPanelEdges = bPanelEdges;
 	Display->Credit = Credit;
 }
 void UKnightMaintenanceProjection::SetListEntry(UCommonButtonBase* Button)

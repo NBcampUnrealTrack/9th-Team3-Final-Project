@@ -38,7 +38,7 @@ UKnightMaintenanceModeStyle::UKnightMaintenanceModeStyle()
 	ButtonPadding = FMargin(18.f, 6.f);
 	NormalBase = Fill(FLinearColor::Transparent);
 	NormalHovered = Fill(Col(Line, .20f));
-	SelectedBase = SelectedHovered = Fill(Col(Accent, .26f));
+	SelectedBase = SelectedHovered = Fill(Col(Accent, .12f));   // the tab light (state extension) carries the selection
 	NormalPressed = SelectedPressed = Fill(Col(Accent, .38f));
 }
 

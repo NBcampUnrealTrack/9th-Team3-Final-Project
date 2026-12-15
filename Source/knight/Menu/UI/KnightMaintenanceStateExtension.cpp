@@ -48,11 +48,6 @@ void UKnightMaintenanceStateExtension::SetTab(UCommonButtonBase* Button)
 	if (!Button) return;
 	auto& State = Button->GetOrAddExtension<UKnightMaintenanceStateExtension>();
 	State.bTab = true;
-	if (auto* Slot = State.SelectionEdge ? Cast<UCanvasPanelSlot>(State.SelectionEdge->Slot) : nullptr)
-	{
-		Slot->SetAnchors(FAnchors(0.f, 1.f, 1.f, 1.f));
-		Slot->SetOffsets(FMargin(0.f, -3.f, 0.f, 3.f));
-	}
 }
 
 void UKnightMaintenanceStateExtension::SetFrameSelection(UCommonButtonBase* Button, bool bEnabled)
@@ -143,6 +138,15 @@ void UKnightMaintenanceStateExtension::EnsureLayers()
 		Slot->SetHorizontalAlignment(HAlign_Fill);
 		Slot->SetVerticalAlignment(VAlign_Fill);
 	}
+	// Behind the label, so the light never tints the text. Tick stretches it over the style's padding to the cell edge.
+	TabLight = UKnightHoloDecor::Make(Tree, EKnightHoloDecor::TabLight, KnightHolo::Col(KnightHolo::Accent, .95f));
+	TabLight->Edit().Fill = KnightHolo::Col(KnightHolo::Accent, .24f);
+	TabLight->SetVisibility(ESlateVisibility::Hidden);
+	if (UOverlaySlot* LightSlot = PressSurface->AddChildToOverlay(TabLight))
+	{
+		LightSlot->SetHorizontalAlignment(HAlign_Fill);
+		LightSlot->SetVerticalAlignment(VAlign_Fill);
+	}
 	UOverlaySlot* ContentSlot = PressSurface->AddChildToOverlay(Content);
 	ContentSlot->SetHorizontalAlignment(HAlign_Fill);
 	ContentSlot->SetVerticalAlignment(VAlign_Fill);
@@ -212,7 +216,18 @@ void UKnightMaintenanceStateExtension::Tick(const FGeometry& Geometry, float Del
 	const bool bFocus = bNavigation && (Button->HasAnyUserFocus() || Button->HasFocusedDescendants());
 	const bool bHot = bFeedbackActive && (bFocus || Button->IsHovered());
 	const bool bSelected = Button->GetSelected() && Button->GetIsEnabled();
-	SelectionEdge->SetVisibility(bSelected && !bFrameSelection ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	SelectionEdge->SetVisibility(bSelected && !bFrameSelection && !bTab ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	if (TabLight)
+	{
+		TabLight->SetVisibility(bTab && bSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+		if (bTab)
+			if (UOverlaySlot* LightSlot = Cast<UOverlaySlot>(TabLight->Slot))
+			{
+				const UCommonButtonStyle* const ButtonStyle = Button->GetStyleCDO();
+				const FMargin Edge = ButtonStyle ? ButtonStyle->ButtonPadding * -1.f : FMargin(0.f);
+				if (LightSlot->GetPadding() != Edge) LightSlot->SetPadding(Edge);
+			}
+	}
 	EquippedLabel->SetVisibility(bEquipped ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	const float ResultStrength = FMath::Square(ResultTimeLeft / ResultFlashDuration);
 	ResultTimeLeft = FMath::Max(0.f, ResultTimeLeft - DeltaTime);
@@ -220,7 +235,7 @@ void UKnightMaintenanceStateExtension::Tick(const FGeometry& Geometry, float Del
 	FrameHighlight = FMath::FInterpConstantTo(FrameHighlight,
 		FMath::Max(Target, bSelected ? SelectedFrameHighlight : 0.f), DeltaTime, HighlightSpeed);
 	const float Brightness = FMath::Lerp(FrameHighlight, 1.f, ResultStrength);
-	if (bTab && bSelected) SelectionEdge->SetRenderScale(FVector2D(.36f + .64f * FMath::Min(1.f, FrameHighlight / SelectedFrameHighlight), 1.f));
+	if (bTab && bSelected && TabLight) TabLight->SetRenderOpacity(FMath::Min(1.f, FrameHighlight / SelectedFrameHighlight));
 	FocusFrame->SetVisibility(Brightness > 0.f && !bTab ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	if (Brightness > 0.f && FocusFrame->Edit().Color.A != Brightness)
 	{

@@ -24,6 +24,7 @@
 #include "Components/Image.h"
 #include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
+#include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
@@ -116,6 +117,28 @@ void KnightMaintenancePresentation::MakeActionChip(UCommonButtonBase* Button, co
 	Label->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 17, 60));
 	Label->SetColorAndOpacity(FSlateColor(Col(Ink, .92f)));
 	Content->AddChildToHorizontalBox(Label)->SetVerticalAlignment(VAlign_Center);
+}
+
+void KnightMaintenancePresentation::MakeTriggerChip(UCommonButtonBase* Button, int32 FontSize)
+{
+	UUserWidget* const Widget = Cast<UUserWidget>(Button);
+	if (!Widget) return;
+	using namespace KnightHolo;
+	if (UTextBlock* const Label = Cast<UTextBlock>(Widget->GetWidgetFromName(TEXT("ActionChipLabel"))))
+	{
+		Label->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), FontSize, FontSize * 6));
+		Label->SetColorAndOpacity(FSlateColor(Col(Ink, 1.f)));
+	}
+	if (UWidget* const Content = Widget->GetWidgetFromName(TEXT("ActionChipContent")))
+		if (UOverlaySlot* const ContentSlot = Cast<UOverlaySlot>(Content->Slot))
+			ContentSlot->SetPadding(FMargin(26.f, 0.f, 30.f, 0.f));   // centred in whatever height the caller gives
+	// Lit glass: the trigger reads as live even before the cursor or focus reaches it.
+	if (Widget->WidgetTree)
+		Widget->WidgetTree->ForEachWidget([](UWidget* Child)
+		{
+			if (UKnightHoloDecor* const Chip = Cast<UKnightHoloDecor>(Child); Chip && Chip->Edit().Mode == EKnightHoloDecor::ActionChip)
+				Chip->Edit().Fill = FLinearColor(FColor(20, 74, 108));
+		});
 }
 
 void UKnightMaintenanceWidget::StartDetailTransition()
@@ -253,7 +276,9 @@ void UKnightMaintenanceWidget::TickInspection(const FGeometry& Geometry, float D
 
 void UKnightMaintenanceWidget::ProjectSidePanels(const FGeometry& Geometry, float DeltaSeconds)
 {
-	const bool bSockets = Destination == EKnightMaintenanceDestination::Sockets;
+	// Upgrade carries its columns on the same hinged glass as Sockets.
+	const bool bEnhancement = Destination == EKnightMaintenanceDestination::Enhancement;
+	const bool bSockets = Destination == EKnightMaintenanceDestination::Sockets || bEnhancement;
 	if ((Destination != EKnightMaintenanceDestination::Crafting && !bSockets) || !WidgetTree) return;
 	const TSharedPtr<SWidget> Self = GetCachedWidget();
 	if (!Self) return;
@@ -314,27 +339,69 @@ void UKnightMaintenanceWidget::ProjectSidePanels(const FGeometry& Geometry, floa
 		{
 			// The socket glass carries the page header (left) and the funds (right) as well as its column,
 			// and the ruler drawn across its top.
-			CollectColumn(WidgetTree->FindWidget(bRight ? TEXT("SocketEffectsColumn") : TEXT("SocketOwnedColumn")));
+			CollectColumn(WidgetTree->FindWidget(bEnhancement
+				? (bRight ? TEXT("EnhancementPreviewColumn") : TEXT("EnhancementOwnedColumn"))
+				: (bRight ? TEXT("SocketEffectsColumn") : TEXT("SocketOwnedColumn"))));
 			if (bRight) Collect(CurrencyText);
 			else CollectColumn(WidgetTree->FindWidget(TEXT("VerticalBox_Header")));
 			if (const UPanelWidget* const Side = Cast<UPanelWidget>(WidgetTree->FindWidget(bRight ? TEXT("CraftingSurfaceRight") : TEXT("CraftingSurfaceLeft"))))
 				for (UWidget* const Layer : Side->GetAllChildren())
 					if (Layer->IsA<UKnightHoloDecor>()) Collect(Layer);
 		}
-		else CollectColumn(WidgetTree->FindWidget(bRight ? TEXT("Panel_Right") : TEXT("Panel_Left")));
+		else
+		{
+			CollectColumn(WidgetTree->FindWidget(bRight ? TEXT("Panel_Right") : TEXT("Panel_Left")));
+			// The mode switch stands on the left glass's plane, on top of its upper edge.
+			if (!bRight)
+			{
+				AlignModeSwitch(Panel, Scale);
+				Collect(WidgetTree->FindWidget(TEXT("MaintenanceModeSwitch")));
+			}
+		}
 		Plane.ProjectRows(*Self, Geometry, Geometry, Rows);
+	}
+}
+
+void UKnightMaintenanceWidget::AlignModeSwitch(const FGeometry& Glass, float Scale)
+{
+	USizeBox* const Size = Cast<USizeBox>(WidgetTree->FindWidget(TEXT("MaintenanceModeSwitchSize")));
+	UVerticalBoxSlot* const Cell = Size ? Cast<UVerticalBoxSlot>(Size->Slot) : nullptr;
+	if (!Cell || Glass.GetLocalSize().X <= 0.f) return;
+	// Measured flat, from layout transforms only: the switch and the glass share the panel's plane and pose, so lined up
+	// flat they stay lined up once projected. Clear of the glass's cut corner, its bottom edge on the glass's top edge.
+	constexpr float CornerClear = 18.f;
+	const FVector2f GlassMin(Glass.GetAccumulatedLayoutTransform().GetTranslation());
+	const FGeometry& Own = Size->GetCachedGeometry();
+	const FVector2f OwnMin(Own.GetAccumulatedLayoutTransform().GetTranslation());
+	if (Own.GetLocalSize().Y <= 0.f) return;
+	const FVector2f Move = (GlassMin - OwnMin) / Scale + FVector2f(CornerClear, -Own.GetLocalSize().Y);
+	const float Width = Glass.GetLocalSize().X - CornerClear;
+	if (FMath::Abs(Size->GetWidthOverride() - Width) > .5f) Size->SetWidthOverride(Width);
+	if (FMath::Abs(Move.X) > .5f || FMath::Abs(Move.Y) > .5f)
+	{
+		FMargin Place = Cell->GetPadding();
+		Place.Left += Move.X;
+		Place.Top += Move.Y;
+		Cell->SetPadding(Place);
 	}
 }
 
 void UKnightMaintenanceWidget::RefreshCraftingHints()
 {
 	// A picked material turns ←→ into the sale quantity and Enter into the sale, with X for the whole stack.
-	const int32 Wanted = Category == 4 && SelectedMaterialId.IsValid() ? 1 : 0;
+	// Upgrade picks a weapon with Enter and runs with Y.
+	const int32 Wanted = Destination == EKnightMaintenanceDestination::Enhancement ? 2
+		: Category == 4 && SelectedMaterialId.IsValid() ? 1 : 0;
 	if (!CraftingHints || Wanted == CraftingHintsShown) return;
 	CraftingHintsShown = Wanted;
 	using namespace KnightMenuHints;
 	TArray<FHint> Hints;
-	if (Wanted == 1)
+	if (Wanted == 2)
+		Hints = {
+			{{Up, Down}, NSLOCTEXT("knightUI", "HintMaintenanceList", "목록")},
+			{{Confirm}, NSLOCTEXT("knightUI", "PromptSelect", "선택")},
+			{{KnightMaintenanceShortcuts::Enhance}, NSLOCTEXT("KnightMaintenance", "EquipmentNearbyEnhance", "강화")} };
+	else if (Wanted == 1)
 		Hints = {
 			{{Left, Right}, NSLOCTEXT("KnightMaintenance", "MaterialQuantityHint", "수량")},
 			{{KnightMaintenanceShortcuts::SellAll}, NSLOCTEXT("KnightMaintenance", "MaterialSaleMax", "최대")},
@@ -552,11 +619,23 @@ void UKnightMaintenanceWidget::ApplyCraftingPresentation()
 				FrameSlot->SetVerticalAlignment(VAlign_Fill);
 			}
 			if (UOverlaySlot* const RowSlot = Switch->AddChildToOverlay(Modes)) RowSlot->SetPadding(FMargin(4.f));
-			if (UVerticalBoxSlot* const ModesSlot = Header->AddChildToVerticalBox(Switch))
+			// The modes share the strip evenly; AlignModeSwitch sizes the strip to the glass's top edge.
+			for (UCommonButtonBase* const Mode : { Btn_Craft.Get(), Btn_Weapon.Get(), Btn_Armor.Get() })
+				if (UHorizontalBoxSlot* const ModeSlot = Mode ? Cast<UHorizontalBoxSlot>(Mode->Slot) : nullptr)
+					ModeSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			USizeBox* const SwitchSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("MaintenanceModeSwitchSize"));
+			SwitchSize->AddChild(Switch);
+			if (UVerticalBoxSlot* const ModesSlot = Header->AddChildToVerticalBox(SwitchSize))
 			{
 				ModesSlot->SetHorizontalAlignment(HAlign_Left);
 				ModesSlot->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
 			}
+			// Room under the switch inside the header's own bounds. The entrance wipe renders the header to a texture
+			// of exactly those bounds, and the projected switch drops below its flat box toward the far end.
+			USpacer* const Room = WidgetTree->ConstructWidget<USpacer>(USpacer::StaticClass(), TEXT("MaintenanceModeSwitchRoom"));
+			Room->SetSize(FVector2D(1.f, 40.f));
+			Room->SetVisibility(ESlateVisibility::HitTestInvisible);
+			Header->AddChildToVerticalBox(Room);
 		}
 	// Legend for the row states, under the list: the words on each row keep their own color.
 	if (UVerticalBox* const ListColumn = List_Items ? Cast<UVerticalBox>(List_Items->GetParent()) : nullptr)
