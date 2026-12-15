@@ -429,6 +429,24 @@ void UknightGameplayAbility_MonsterAttack::ActivateAbility(const FGameplayAbilit
 	}
 	FitRootMotionToTarget();
 
+	AttackAdvanceId = 0;
+	if (AdvanceMaxDistance > 0.f && AdvanceEndTime > AdvanceStartTime)
+	{
+		const AActor* const Avatar = GetAvatarActorFromActorInfo();
+		// 몬스터 시간으로 적은 값이다. 광폭 시간 배율(CustomTimeDilation)만큼 월드 시간으로는 빨리 온다.
+		const float Delay = AdvanceStartTime / FMath::Max(Avatar ? Avatar->CustomTimeDilation : 1.f, 0.01f);
+		if (Delay <= 0.f)
+		{
+			StartAttackAdvance();
+		}
+		else
+		{
+			UAbilityTask_WaitDelay* const AdvanceDelay = UAbilityTask_WaitDelay::WaitDelay(this, Delay);
+			AdvanceDelay->OnFinish.AddDynamic(this, &ThisClass::StartAttackAdvance);
+			AdvanceDelay->ReadyForActivation();
+		}
+	}
+
 	float UnusedYawOffset = 0.f;
 	if (WillTurnAtStart(UnusedYawOffset))
 	{
@@ -513,6 +531,28 @@ void UknightGameplayAbility_MonsterAttack::FitRootMotionAfter(float FromTime)
 	}
 	UE_LOG(LogknightAI, Verbose, TEXT("%s: %s root motion after %.2f s is %.0f cm, room %.0f cm, scale %.2f."), *GetNameSafe(Monster), *GetName(),
 		FromTime, Natural, Wanted, Monster->GetAnimRootMotionTranslationScale());
+}
+
+void UknightGameplayAbility_MonsterAttack::StartAttackAdvance()
+{
+	AknightMonsterCharacterBase* const Monster = Cast<AknightMonsterCharacterBase>(GetAvatarActorFromActorInfo());
+	const UknightMonsterTargetingComponent* const Targeting = Monster ? Monster->GetTargetingComponent() : nullptr;
+	const AActor* const Target = Targeting ? Targeting->GetCurrentTarget() : nullptr;
+	if (!Target)
+	{
+		return;
+	}
+	const FVector ToTarget = Target->GetActorLocation() - Monster->GetActorLocation();
+	const float Gap = static_cast<float>(ToTarget.Size2D());
+	const float Distance = FMath::Clamp(Gap - AdvanceStopDistance, 0.f, AdvanceMaxDistance);
+	if (Distance < 1.f)
+	{
+		UE_LOG(LogknightAI, Verbose, TEXT("%s: %s advance skipped (target %.0f cm, stop %.0f cm)."), *Monster->GetName(), *GetName(), Gap, AdvanceStopDistance);
+		return;
+	}
+	const float Duration = AdvanceEndTime - AdvanceStartTime;
+	AttackAdvanceId = Monster->ApplyAdditiveAdvance(ToTarget, Distance, Duration, TEXT("AttackAdvance"));
+	UE_LOG(LogknightAI, Log, TEXT("%s: %s advances %.0f cm over %.2f s (target %.0f cm)."), *Monster->GetName(), *GetName(), Distance, Duration, Gap);
 }
 
 bool UknightGameplayAbility_MonsterAttack::WillTurnAtStart(float& OutYawOffset) const
@@ -640,6 +680,16 @@ void UknightGameplayAbility_MonsterAttack::EndAbility(const FGameplayAbilitySpec
 	{
 		IgnoreAnimRootMotionCount = 1;
 		PopIgnoreAnimRootMotion();
+	}
+	if (AttackAdvanceId != 0)
+	{
+		// 끊긴 공격(경직·패링)이 남은 전진으로 미끄러져 들어오지 않게 멈춘다. 이미 끝났으면 아무 일도 없다.
+		const ACharacter* const Character = Cast<ACharacter>(GetAvatarActorFromActorInfo());
+		if (UCharacterMovementComponent* const Movement = Character ? Character->GetCharacterMovement() : nullptr)
+		{
+			Movement->RemoveRootMotionSourceByID(AttackAdvanceId);
+		}
+		AttackAdvanceId = 0;
 	}
 	if (bRootMotionScaled)
 	{

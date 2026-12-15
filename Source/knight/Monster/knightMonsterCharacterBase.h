@@ -155,6 +155,11 @@ public:
 	 * 어빌리티가 아니라 이동 컴포넌트에 가산 루트 모션으로 건다(애니메이션 루트 모션은 그대로 둔다).
 	 */
 	void BeginChainParryAdvance(const AActor& Target, float MaxDistance, float Delay, float Duration);
+	/**
+	 * Direction(수평)으로 Duration 동안 Distance만큼 밀고 나간다. 애니메이션 루트 모션을 끄지 않고 그 위에 더한다(가산).
+	 * 반환값은 이동 컴포넌트의 루트 모션 소스 ID(멈출 때 RemoveRootMotionSourceByID에 쓴다). 걸지 못했으면 0.
+	 */
+	uint16 ApplyAdditiveAdvance(const FVector& Direction, float Distance, float Duration, FName InstanceName);
 	UknightMonsterMovementComponent* GetMonsterMovementComponent() const;
 	const UknightMonsterDefinition* GetMonsterDefinition() const { return MonsterDefinition; }
 	bool ShouldShowParryTell() const { return bShowParryTell; }
