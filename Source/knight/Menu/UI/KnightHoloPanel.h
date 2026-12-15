@@ -56,6 +56,13 @@ public:
 	void SetPlaneHost(UKnightHoloPanel* InHost, const FVector2f& Offset);
 	/** Flat y of an entry's middle once laid out; negative before that. */
 	float GetItemMidY(const UUserWidget* Item) const;
+	/**
+	 * Sub panel opening: the lead runs out from the host, the frame unfolds up and down from the first entry, one scan
+	 * sweeps the glass and the labels come in. Visual only; the buttons work from the first frame.
+	 */
+	void PlayReveal();
+	/** Host side: the sub panel was just hidden, so play its opening backwards over the host's glass. */
+	void PlayGuestClose();
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -136,4 +143,19 @@ private:
 	/** Selection corners glide between entries. */
 	FVector2f BracketMin = FVector2f::ZeroVector, BracketMax = FVector2f::ZeroVector;
 	float BracketAlpha = 0.f;
+
+	/** Seconds into the opening; at or past RevealTime the panel is fully shown. */
+	float RevealClock = 1.f;
+	/** Sub panel this host leads to, and the closing played for it once it is hidden. */
+	TWeakObjectPtr<UKnightHoloPanel> Guest;
+	float GuestCloseClock = -1.f;
+	float GuestLeadY = -1.f;
+	FVector2f GuestOffset = FVector2f::ZeroVector, GuestSize = FVector2f::ZeroVector;
+	float GuestAnchorY = 0.f;
+	float LabelOpacity = 1.f;
+
+	float GetFirstItemMidY() const;
+	/** Lead from the host's pinned entry to the sub panel's first entry, host flat units; drawn up to Amount (0..1). */
+	void PaintLead(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo, const FKnightHoloSurface& On, const FVector2f& From,
+		const FVector2f& To, float Amount, float Fade) const;
 };

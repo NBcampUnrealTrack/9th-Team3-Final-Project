@@ -263,7 +263,7 @@ void FKnightHoloSurface::DrawSurface(FSlateWindowElementList& Out, int32 Layer, 
 	for (int32 J = 0; J <= NY; ++J)
 		for (int32 I = 0; I <= NX; ++I)
 		{
-			const FVector2f Flat(Size.X * I / NX, Size.Y * J / NY);
+			const FVector2f Flat(Size.X * I / NX, FMath::Lerp(BandTop, BandBottom < 0.f ? Size.Y : BandBottom, (float)J / NY));
 			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow, Project(Flat), Flat * UVScale + UVOffset, FVector2f(1.f, 1.f), Tint));
 		}
 	for (int32 J = 0; J < NY; ++J)
@@ -289,13 +289,14 @@ void FKnightHoloSurface::PaintFrame(FSlateWindowElementList& Out, int32 Layer, c
 {
 	using namespace KnightHolo;
 	auto C = [Fade](const FColor& Color, float Alpha) { return Col(Color, Alpha * Fade); };
-	const float W = Size.X, H = Size.Y;
-	// Cut top-left corner, soft glow underneath, brighter corner ticks.
-	const FVector2f Frame[] = { {CornerCut, 0.f}, {W, 0.f}, {W, H}, {0.f, H}, {0.f, CornerCut}, {CornerCut, 0.f} };
+	const float W = Size.X, H = BandBottom < 0.f ? Size.Y : BandBottom, T = BandTop;
+	// Cut top-left corner, soft glow underneath, brighter corner ticks. A narrow band shrinks the cut and ticks with it.
+	const float Cut = FMath::Min(CornerCut, (H - T) * 0.5f), Tick = FMath::Min(CornerTick, (H - T) * 0.5f);
+	const FVector2f Frame[] = { {Cut, T}, {W, T}, {W, H}, {0.f, H}, {0.f, T + Cut}, {Cut, T} };
 	DrawPolyline(Out, Layer, Geometry, Frame, C(Line, 0.10f), 5.f);
 	DrawPolyline(Out, Layer, Geometry, Frame, C(Line, 0.59f));
-	const FVector2f TickTL[] = { {0.f, CornerCut + CornerTick}, {0.f, CornerCut}, {CornerCut, 0.f}, {CornerCut + CornerTick, 0.f} };
-	const FVector2f TickBR[] = { {W - CornerTick, H}, {W, H}, {W, H - CornerTick} };
+	const FVector2f TickTL[] = { {0.f, T + Cut + Tick}, {0.f, T + Cut}, {Cut, T}, {Cut + CornerTick, T} };
+	const FVector2f TickBR[] = { {W - CornerTick, H}, {W, H}, {W, H - Tick} };
 	DrawPolyline(Out, Layer, Geometry, TickTL, C(Line, 1.f));
 	DrawPolyline(Out, Layer, Geometry, TickBR, C(Line, 1.f));
 	if (!bFloorLine) return;

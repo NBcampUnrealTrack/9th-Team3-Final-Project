@@ -718,6 +718,9 @@ void UKnightMainMenuWidget::BuildBackChip()
 	// The chip decor draws frame, fill and states; the button style itself stays invisible.
 	UKnightHoloButtonStyle::Apply(Button_Back, UKnightHoloBackButtonStyle::StaticClass());
 	OldLabel->SetVisibility(ESlateVisibility::Collapsed);
+	// The chip shows focus with its own fill in the page palette; drop the button's focus brackets and pad outline,
+	// which only knew orange and cyan and clashed with the chip on the other page.
+	if (UFunction* const Configure = Button_Back->FindFunction(TEXT("ConfigureHoloMenuItem"))) Button_Back->ProcessEvent(Configure, nullptr);
 
 	using namespace KnightHolo;
 	UKnightHoloDecor* const Chip = UKnightHoloDecor::Make(ButtonWidget->WidgetTree, EKnightHoloDecor::BackChip, Col(Line, 1.f));
@@ -1065,6 +1068,10 @@ void UKnightMainMenuWidget::SetMaintenanceSubmenuOpen(bool bOpen)
 	RefreshSocketAccess();
 	bOpen = bOpen && CanOpenMaintenance();
 	if (!MaintenanceSubmenu) return;
+	const bool bWasOpen = MaintenanceSubmenu->GetVisibility() == ESlateVisibility::Visible;
+	// Projection in and out; only the drawing animates, the choices work (and hide) at once.
+	if (bOpen && !bWasOpen && MaintenanceHolo) MaintenanceHolo->PlayReveal();
+	if (!bOpen && bWasOpen && HoloPanel && CurrentPage == EKnightMainMenuPage::Home) HoloPanel->PlayGuestClose();
 	MaintenanceSubmenu->SetVisibility(bOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	if (Button_Maintenance)
 	{

@@ -18,6 +18,12 @@ namespace KnightHoloHome
 	constexpr float VanishX = 537.f;
 	constexpr float Focal = 1314.f;
 
+	// Sub panel opening and closing, seconds. Same ease as the hover scan fill.
+	constexpr float RevealTime = 0.3f;
+	constexpr float CloseTime = 0.16f;
+	float Ease(float T) { T = FMath::Clamp(T, 0.f, 1.f); return 1.f - FMath::Pow(1.f - T, 3.f); }
+	/** Progress of one beat that runs from Start to Start + Length of the whole motion (both 0..1). */
+	float Beat(float T, float Start, float Length) { return Ease((T - Start) / Length); }
 }
 
 void UKnightHoloPanel::NativeOnInitialized()
@@ -55,6 +61,56 @@ void UKnightHoloPanel::SetPlaneHost(UKnightHoloPanel* InHost, const FVector2f& O
 {
 	PlaneHost = InHost;
 	Surface.PlaneOffset = Offset;
+	if (InHost) InHost->Guest = this;
+}
+
+void UKnightHoloPanel::PlayReveal()
+{
+	RevealClock = 0.f;
+	LabelOpacity = 0.f;
+}
+
+void UKnightHoloPanel::PlayGuestClose()
+{
+	const UKnightHoloPanel* const Sub = Guest.Get();
+	if (!Sub || !Sub->bHasLayout) return;
+	GuestOffset = Sub->Surface.PlaneOffset;
+	GuestSize = Sub->Size;
+	GuestAnchorY = Sub->GetFirstItemMidY();
+	GuestLeadY = GetItemMidY(PinnedItem.Get());
+	if (GuestAnchorY < 0.f || GuestLeadY < 0.f) return;
+	// Closed before it finished opening: fold back from where it got to.
+	const float Shown = FMath::Clamp(Sub->RevealClock / KnightHoloHome::RevealTime, 0.f, 1.f);
+	GuestCloseClock = KnightHoloHome::CloseTime * (1.f - Shown);
+}
+
+float UKnightHoloPanel::GetFirstItemMidY() const
+{
+	for (const FItem& Entry : Items)
+		if (!Entry.bSecondary && Entry.FlatSize.Y > 0.f) return Entry.FlatPos.Y + Entry.FlatSize.Y * 0.5f;
+	return -1.f;
+}
+
+void UKnightHoloPanel::PaintLead(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geo, const FKnightHoloSurface& On,
+	const FVector2f& From, const FVector2f& To, float Amount, float Fade) const
+{
+	using namespace KnightHolo;
+	if (Amount <= 0.f) return;
+	// From the host's square: across, then a short diagonal into the first entry.
+	const FVector2f Knee(FMath::Lerp(From.X, To.X, 0.6f), From.Y);
+	const float First = FVector2f::Distance(From, Knee), Total = First + FVector2f::Distance(Knee, To);
+	const float Run = Total * FMath::Min(Amount, 1.f);
+	TArray<FVector2f, TInlineAllocator<3>> Points{ From };
+	if (Run <= First) Points.Add(FMath::Lerp(From, Knee, First > 0.f ? Run / First : 1.f));
+	else { Points.Add(Knee); Points.Add(FMath::Lerp(Knee, To, (Run - First) / FMath::Max(Total - First, KINDA_SMALL_NUMBER))); }
+	On.DrawPolyline(Out, Layer, Geo, Points, Col(Accent, 0.78f * Fade));
+	On.DrawRect(Out, Layer, Geo, From - FVector2f(3.5f, 3.5f), From + FVector2f(3.5f, 3.5f), Col(Accent, Fade));
+	if (Amount < 0.995f)
+	{
+		// Bright head while it travels.
+		const FVector2f Head = Points.Last();
+		On.DrawRect(Out, Layer, Geo, Head - FVector2f(2.f, 2.f), Head + FVector2f(2.f, 2.f), Col(FColor(220, 245, 255), 0.95f * Fade));
+	}
 }
 
 float UKnightHoloPanel::GetItemMidY(const UUserWidget* Item) const
@@ -101,10 +157,17 @@ void UKnightHoloPanel::ApplyLabelStyle(FItem& Item, int32 Style) const
 	UTextBlock* const Label = Item.Label.Get();
 	if (!Label || Item.AppliedStyle == Style) return;
 	Item.AppliedStyle = Style;
-	// 0 idle, 1 selected, 2 unavailable. The selected entry turns bold and opens its letter spacing.
+	// 0 idle, 1 selected, 2 unavailable. Selection is light, not weight: the same face and spacing in every state, so a
+	// word never changes width (long English labels used to jump), only brighter ink with a soft accent halo.
 	const int32 FontSize = Item.bSecondary ? 16 : Layout.LabelSize;
-	Label->SetFont(Style == 1 ? FKnightHoloSurface::MakeFont(TEXT("Bold"), FontSize, Item.bSecondary ? 120 : 250) : FKnightHoloSurface::MakeFont(TEXT("Regular"), FontSize, Item.bSecondary ? 20 : 40));
-	Label->SetColorAndOpacity(FSlateColor(Col(Ink, Style == 1 ? 1.f : Style == 2 ? 0.55f : 0.69f)));
+	FSlateFontInfo Font = FKnightHoloSurface::MakeFont(TEXT("Regular"), FontSize, Item.bSecondary ? 20 : 40);
+	if (Style == 1)
+	{
+		Font.OutlineSettings.OutlineSize = 2;
+		Font.OutlineSettings.OutlineColor = Col(Accent, 0.22f);
+	}
+	Label->SetFont(Font);
+	Label->SetColorAndOpacity(FSlateColor(Style == 1 ? FLinearColor(FColor(236, 250, 255)) : Col(Ink, Style == 2 ? 0.55f : 0.69f)));
 }
 
 void UKnightHoloPanel::UpdateItems(const FGeometry& MyGeometry)
@@ -153,6 +216,8 @@ void UKnightHoloPanel::UpdateItems(const FGeometry& MyGeometry)
 		UUserWidget* const Button = Item.Button.Get();
 		if (!Button) continue;
 		ApplyLabelStyle(Item, Item.bHot ? 1 : (!Button->GetIsEnabled() || !Item.LockReason.IsEmpty()) ? 2 : 0);
+		if (UTextBlock* const Label = Item.Label.Get())
+			if (!FMath::IsNearlyEqual(Label->GetRenderOpacity(), LabelOpacity)) Label->SetRenderOpacity(LabelOpacity);
 		UKnightButtonFillExtension* const FillTiming = Button->GetExtension<UKnightButtonFillExtension>();
 		if (FillTiming) FillTiming->SetOwnerHot(Item.bHot);
 		Item.Fill = FillTiming && Item.LockReason.IsEmpty() ? FillTiming->GetProgress() : 0.f;
@@ -193,6 +258,28 @@ void UKnightHoloPanel::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 		Surface.Angle = FMath::Lerp(Surface.Angle, Target, 1.f - FMath::Exp(-TiltSpeed * Delta));
 	}
 
+	// Opening: the frame unfolds from the first entry's line, the labels come in last.
+	RevealClock = FMath::Min(RevealClock + Delta, KnightHoloHome::RevealTime);
+	const float Reveal = RevealClock / KnightHoloHome::RevealTime;
+	LabelOpacity = KnightHoloHome::Beat(Reveal, 0.7f, 0.3f);
+	if (Reveal < 1.f)
+	{
+		const float Anchor = GetFirstItemMidY() >= 0.f ? GetFirstItemMidY() : Layout.ContentY + 30.f;
+		const float Unfold = KnightHoloHome::Beat(Reveal, 0.22f, 0.38f);
+		Surface.BandTop = FMath::Lerp(Anchor, 0.f, Unfold);
+		Surface.BandBottom = FMath::Lerp(Anchor, Size.Y, Unfold);
+	}
+	else
+	{
+		Surface.BandTop = 0.f;
+		Surface.BandBottom = -1.f;
+	}
+	if (GuestCloseClock >= 0.f)
+	{
+		GuestCloseClock += Delta;
+		if (GuestCloseClock >= KnightHoloHome::CloseTime) GuestCloseClock = -1.f;
+	}
+
 	UpdateItems(MyGeometry);
 
 	// Selection corners: glide to the selected entry, fade when none is selected.
@@ -219,17 +306,33 @@ int32 UKnightHoloPanel::NativePaint(const FPaintArgs& Args, const FGeometry& All
 	LayerId = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 	if (!bHasLayout) return LayerId;
 	const float Fade = InWidgetStyle.GetColorAndOpacityTint().A;
-	auto C = [Fade](const FColor& Color, float Alpha) { return Col(Color, Alpha * Fade); };
+	// Everything inside the frame arrives with the labels while the panel opens.
+	auto C = [Fade, Show = LabelOpacity](const FColor& Color, float Alpha) { return Col(Color, Alpha * Fade * Show); };
+	const float Reveal = RevealClock / KnightHoloHome::RevealTime;
+	const float Unfold = KnightHoloHome::Beat(Reveal, 0.22f, 0.38f);
 	const float W = Size.X, H = Size.Y;
 	FSlateWindowElementList& Out = OutDrawElements;
 	const FGeometry& Geo = AllottedGeometry;
 
 	// Glass and its live grain, then the frame and the floor emitter.
-	Surface.PaintGlass(Out, LayerId + 1, Geo, Fade);
+	if (Unfold > 0.01f) Surface.PaintGlass(Out, LayerId + 1, Geo, Fade * (0.4f + 0.6f * Unfold));
 	LayerId += 2;
 	const int32 FillLayer = ++LayerId;
 	const int32 LineLayer = ++LayerId;
-	Surface.PaintFrame(Out, LineLayer, Geo, Fade);
+	if (Unfold > 0.f) Surface.PaintFrame(Out, LineLayer, Geo, Fade);
+	// One scan down the opened glass: a bright line with a short trail above it.
+	const float Sweep = FMath::Clamp((Reveal - 0.5f) / 0.32f, 0.f, 1.f);
+	if (Sweep > 0.f && Sweep < 1.f)
+	{
+		const float ScanY = H * KnightHoloHome::Ease(Sweep);
+		for (int32 Trail = 1; Trail <= 6; ++Trail)
+		{
+			const FVector2f Row[] = { {0.f, ScanY - Trail * 3.f}, {W, ScanY - Trail * 3.f} };
+			if (Row[0].Y > 0.f) Surface.DrawPolyline(Out, LineLayer, Geo, Row, Col(Accent, 0.16f * (1.f - Trail / 7.f) * Fade));
+		}
+		const FVector2f Head[] = { {0.f, ScanY}, {W, ScanY} };
+		Surface.DrawPolyline(Out, LineLayer, Geo, Head, Col(FColor(220, 245, 255), 0.9f * Fade), 2.f);
+	}
 
 	// Hover scan fill behind the selected entry: a faint field that thins out to the right, 3-unit scanlines and a
 	// bright scan head with a short glow trailing it while it travels. Spans the selection corners' box.
@@ -300,7 +403,7 @@ int32 UKnightHoloPanel::NativePaint(const FPaintArgs& Args, const FGeometry& All
 		if (Item.Number > 0)
 			Surface.DrawText(Out, TextLayer, Geo, FVector2f(Margin, MidY - 8.f), FText::AsCultureInvariant(Layout.GroupNumber > 0
 				? FString::Printf(TEXT("%d-%d"), Layout.GroupNumber, Item.Number) : FString::Printf(TEXT("%02d"), Item.Number)),
-				NumberFont, Item.bHot ? C(Accent, 0.9f) : C(Line, 0.43f), 1.f);
+				NumberFont, Item.bHot ? C(Accent, 1.f) : C(Line, 0.43f), 1.f);
 		if (!Item.LockReason.IsEmpty())
 		{
 			const float BoxX = Item.FlatPos.X + Item.FlatSize.X + 18.f;
@@ -324,18 +427,34 @@ int32 UKnightHoloPanel::NativePaint(const FPaintArgs& Args, const FGeometry& All
 	}
 
 	// Lead on the shared glass, from the host's pinned entry (its square becomes the lead's start) to our first entry.
+	// It is the first thing drawn when the panel opens.
 	const UKnightHoloPanel* const Host = PlaneHost.Get();
 	const float HostMid = Host && Host->bHotIsPinned ? Host->GetItemMidY(Host->PinnedItem.Get()) : -1.f;
-	if (HostMid >= 0.f && Items.Num() > 0 && Items[0].FlatSize.Y > 0.f)
+	if (HostMid >= 0.f && GetFirstItemMidY() >= 0.f)
 	{
 		const FVector2f From = FVector2f(Host->Size.X - Host->Layout.Margin - 17.5f, HostMid) - Surface.PlaneOffset;
-		const FVector2f To(0.f, Items[0].FlatPos.Y + Items[0].FlatSize.Y * 0.5f);
-		const FVector2f Lead[] = { From, {FMath::Lerp(From.X, To.X, 0.6f), From.Y}, To };
-		Surface.DrawPolyline(Out, LineLayer, Geo, Lead, C(Accent, 0.78f));
-		Surface.DrawRect(Out, LineLayer, Geo, From - FVector2f(3.5f, 3.5f), From + FVector2f(3.5f, 3.5f), C(Accent, 1.f));
+		PaintLead(Out, LineLayer, Geo, Surface, From, FVector2f(0.f, GetFirstItemMidY()), KnightHoloHome::Beat(Reveal, 0.f, 0.3f), Fade);
+	}
+
+	// The sub panel just closed: its frame folds back to the first entry's line, then the lead pulls back in.
+	if (GuestCloseClock >= 0.f)
+	{
+		const float Left = 1.f - GuestCloseClock / KnightHoloHome::CloseTime;
+		const float Fold = KnightHoloHome::Beat(Left, 0.35f, 0.65f);
+		const float AnchorY = GuestOffset.Y + GuestAnchorY;
+		if (Fold > 0.f)
+		{
+			const float Top = FMath::Lerp(AnchorY, GuestOffset.Y, Fold), Bottom = FMath::Lerp(AnchorY, GuestOffset.Y + GuestSize.Y, Fold);
+			const float X0 = GuestOffset.X, X1 = GuestOffset.X + GuestSize.X;
+			const FVector2f Ghost[] = { {X0, Top}, {X1, Top}, {X1, Bottom}, {X0, Bottom}, {X0, Top} };
+			Surface.DrawRect(Out, FillLayer, Geo, FVector2f(X0, Top), FVector2f(X1, Bottom), Col(Line, 0.05f * Fade));
+			Surface.DrawPolyline(Out, LineLayer, Geo, Ghost, Col(Line, 0.59f * Fade));
+		}
+		PaintLead(Out, LineLayer, Geo, Surface, FVector2f(W - Margin - 17.5f, GuestLeadY), FVector2f(GuestOffset.X, AnchorY),
+			KnightHoloHome::Beat(Left, 0.f, 0.45f), Fade);
 	}
 
 	// Edge glitch: a frame or two of bright runs.
-	Surface.PaintGlitches(Out, TextLayer, Geo, Fade);
+	if (Reveal >= 1.f) Surface.PaintGlitches(Out, TextLayer, Geo, Fade);
 	return LayerId;
 }

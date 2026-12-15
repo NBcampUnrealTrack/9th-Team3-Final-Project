@@ -61,6 +61,10 @@ public:
 	bool bFloorLine = true;
 	/** Non-zero: this surface is a piece of a larger plane, offset from that plane's origin (whose camera it uses). */
 	FVector2f PlaneOffset = FVector2f::ZeroVector;
+	/** Visible horizontal band of the glass and frame, flat y; a negative bottom means the full height. Reveal motions
+	 *  narrow it to a line and open it back up. */
+	float BandTop = 0.f;
+	float BandBottom = -1.f;
 
 	/** Builds the glass and grain textures for the current Size. */
 	void Initialize(int32 Seed);
