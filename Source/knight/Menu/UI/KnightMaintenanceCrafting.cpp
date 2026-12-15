@@ -280,14 +280,20 @@ void UKnightMaintenanceWidget::ProjectSidePanels(const FGeometry& Geometry, floa
 		Plane.VanishX = Surface.VanishX;
 		Plane.bHingeRight = bRight;
 		Plane.PlaneOffset = -(FVector2f(Panel.GetAccumulatedLayoutTransform().GetTranslation()) - FVector2f(RootLayout.GetTranslation())) / Scale;
-		// Scroll boxes and the info switcher stay flat: the projection only pulls content toward the inner edge and
-		// the eye line, so their flat clip rectangles still hold every projected row. Projected as a whole, a
-		// scroll box would clip its own near-edge rows, which are drawn larger than its linearised frame.
+		// Scroll boxes and the info switcher stay flat and their rows are projected one by one. Projected as a whole,
+		// a scroll box would clip its own near-edge rows, which are drawn larger than its linearised frame.
+		// The projection pulls rows toward the eye line, so below it a list's top row rises past the box's flat
+		// top edge: a list that fits clips nothing, and only one that has to scroll keeps its clip.
 		TSet<const SWidget*> Rows;
 		TFunction<void(UWidget*)> Collect = [&Rows, &Collect](UWidget* Widget)
 		{
 			if (!Widget) return;
 			const UWidget* const Parent = Widget->GetParent();
+			if (UScrollBox* const Scroll = Cast<UScrollBox>(Widget))
+			{
+				const EWidgetClipping Clip = Scroll->GetScrollOffsetOfEnd() > .5f ? EWidgetClipping::ClipToBounds : EWidgetClipping::Inherit;
+				if (Scroll->GetClipping() != Clip) Scroll->SetClipping(Clip);
+			}
 			if (Widget->IsA<UScrollBox>() || Widget->IsA<UWidgetSwitcher>() || (Parent && Parent->IsA<UScrollBox>() && Widget->IsA<UVerticalBox>()))
 			{
 				for (UWidget* Child : CastChecked<UPanelWidget>(Widget)->GetAllChildren()) Collect(Child);
@@ -320,9 +326,33 @@ void UKnightMaintenanceWidget::ProjectSidePanels(const FGeometry& Geometry, floa
 	}
 }
 
+void UKnightMaintenanceWidget::RefreshCraftingHints()
+{
+	// A picked material turns ←→ into the sale quantity and Enter into the sale, with X for the whole stack.
+	const int32 Wanted = Category == 4 && SelectedMaterialId.IsValid() ? 1 : 0;
+	if (!CraftingHints || Wanted == CraftingHintsShown) return;
+	CraftingHintsShown = Wanted;
+	using namespace KnightMenuHints;
+	TArray<FHint> Hints;
+	if (Wanted == 1)
+		Hints = {
+			{{Left, Right}, NSLOCTEXT("KnightMaintenance", "MaterialQuantityHint", "수량")},
+			{{KnightMaintenanceShortcuts::SellAll}, NSLOCTEXT("KnightMaintenance", "MaterialSaleMax", "최대")},
+			{{Up, Down}, NSLOCTEXT("knightUI", "HintMaintenanceList", "목록")},
+			{{Confirm}, NSLOCTEXT("KnightMaintenance", "MaterialSaleAction", "판매")} };
+	else
+		Hints = {
+			{{Left, Right}, NSLOCTEXT("knightUI", "HintMaintenanceTabs", "탭·부위")},
+			{{Up, Down}, NSLOCTEXT("knightUI", "HintMaintenanceList", "목록")},
+			{{KnightMaintenanceShortcuts::PreviousInfo, KnightMaintenanceShortcuts::NextInfo}, NSLOCTEXT("knightUI", "HintMaintenanceInfo", "정보")},
+			{{Confirm}, NSLOCTEXT("knightUI", "HintMaintenanceRun", "실행")} };
+	Fill(*this, *CraftingHints, Hints, CraftingHintStyle, true);
+}
+
 void UKnightMaintenanceWidget::TickCraftingDetail(float DeltaSeconds)
 {
 	if (Destination != EKnightMaintenanceDestination::Crafting || !WidgetTree) return;
+	RefreshCraftingHints();
 	// Nothing picked, nothing to read: the right glass stays dark until a recipe or material is chosen.
 	// Equipment always has the loadout summary.
 	const bool bPicked = Category == 2 || (Category == 0 && SelectedPart) || (Category == 4 && SelectedMaterialId.IsValid());
@@ -435,11 +465,10 @@ void UKnightMaintenanceWidget::ApplyCraftingPresentation()
 			Style->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 15));
 			Style->SetColorAndOpacity(FSlateColor(KnightHolo::Col(KnightHolo::Ink, .82f)));
 		}
-		Fill(*this, *Hints, {
-			{{Left, Right}, NSLOCTEXT("knightUI", "HintMaintenanceTabs", "탭·부위")},
-			{{Up, Down}, NSLOCTEXT("knightUI", "HintMaintenanceList", "목록")},
-			{{KnightMaintenanceShortcuts::PreviousInfo, KnightMaintenanceShortcuts::NextInfo}, NSLOCTEXT("knightUI", "HintMaintenanceInfo", "정보")},
-			{{Confirm}, NSLOCTEXT("knightUI", "HintMaintenanceRun", "실행")} }, Style, true);
+		CraftingHints = Hints;
+		CraftingHintStyle = Style;
+		CraftingHintsShown = -1;
+		RefreshCraftingHints();
 	}
 	for (UCommonButtonBase* const PageKey : { InfoPreviousButton.Get(), InfoNextButton.Get() })
 		if (UWidget* const Frame = PageKey ? PageKey->GetParent() : nullptr) Frame->SetVisibility(ESlateVisibility::Collapsed);

@@ -370,6 +370,10 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCommonButtonBase> MaterialMaxButton;
 	/** Crafting: what the row state colors mean, under the list. */
 	UPROPERTY(Transient) TObjectPtr<UWidget> CraftingLegend;
+	/** Bottom key row and the caption style its labels copy. Rebuilt when what ←→ and Enter do changes. */
+	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> CraftingHints;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> CraftingHintStyle;
+	int32 CraftingHintsShown = -1;
 	void OpenMaterialSaleConfirmation();
 	void CloseMaterialSaleConfirmation(bool bRestoreFocus);
 	void ConfirmMaterialSale();
@@ -410,6 +414,9 @@ private:
 	void ProjectSidePanels(const FGeometry& Geometry, float DeltaSeconds);
 	/** The detail glass shows only once something is picked; it fades in and out with the selection. */
 	void TickCraftingDetail(float DeltaSeconds);
+	void RefreshCraftingHints();
+	/** Puts a slot action chip into the right panel's action row, before Unequip. */
+	void AddEquipmentAction(UCommonButtonBase* Action);
 	float CraftingDetailAlpha = 0.f;
 	/** Bottom offset of the right content and glass, fitted to the content. Negative until first shown. */
 	float CraftingDetailBottom = -1.f;

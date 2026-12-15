@@ -1918,16 +1918,8 @@ void UKnightMaintenanceWidget::RebuildEquipmentSlots(bool bRestoreFocus)
 			if (Category == 2 && EquipmentReplaceTarget == SelectedEquipmentSlot && Txt_Status)
 				Txt_Status->SetText(ExecuteLockReason);
 		});
-		// A button-sized sibling of the side panels: no full-screen hit-test overlay,
-		// and no inheritance of the equipment list's clipping or reserved row space.
-		if (UCanvasPanel* Root = Cast<UCanvasPanel>(WidgetTree->RootWidget))
-		{
-			UCanvasPanelSlot* ActionSlot = Root->AddChildToCanvas(EquipmentReplaceButton);
-			ActionSlot->SetAlignment(FVector2D(0.f, .5f));
-			ActionSlot->SetAutoSize(true);   // chip: keycap and label set the width
-			ActionSlot->SetZOrder(20); // Existing confirmation is 100, crafting result is 1000.
-		}
-		EquipmentReplaceButton->SetVisibility(ESlateVisibility::Hidden);
+		// The slot's actions sit with the slot's details in the right panel's action row, left of Unequip.
+		AddEquipmentAction(EquipmentReplaceButton);
 	}
 	if (!EquipmentEnhanceButton)
 	{
@@ -1936,14 +1928,7 @@ void UKnightMaintenanceWidget::RebuildEquipmentSlots(bool bRestoreFocus)
 		KnightMaintenancePresentation::MakeActionChip(EquipmentEnhanceButton, &KnightMaintenanceShortcuts::Enhance);
 		SetButtonLabel(EquipmentEnhanceButton, LOCTEXT("EquipmentNearbyEnhance", "강화"));
 		EquipmentEnhanceButton->OnClicked().AddUObject(this, &ThisClass::RequestNearbyWeaponEnhancement);
-		if (UCanvasPanel* Root = Cast<UCanvasPanel>(WidgetTree->RootWidget))
-		{
-			UCanvasPanelSlot* ActionSlot = Root->AddChildToCanvas(EquipmentEnhanceButton);
-			ActionSlot->SetAlignment(FVector2D(0.f, .5f));
-			ActionSlot->SetAutoSize(true);   // chip: keycap and label set the width
-			ActionSlot->SetZOrder(20);
-		}
-		EquipmentEnhanceButton->SetVisibility(ESlateVisibility::Hidden);
+		AddEquipmentAction(EquipmentEnhanceButton);
 	}
 	for (const FGameplayTag Tag : MainEquipmentSlotTags())
 	{
@@ -1987,7 +1972,7 @@ void UKnightMaintenanceWidget::ResetNearbyEquipmentAction()
 	{
 		EquipmentReplaceButton->SetVisibility(ESlateVisibility::Collapsed);
 	}
-	if (EquipmentEnhanceButton) EquipmentEnhanceButton->SetVisibility(ESlateVisibility::Hidden);
+	if (EquipmentEnhanceButton) EquipmentEnhanceButton->SetVisibility(ESlateVisibility::Collapsed);
 	for (UCommonButtonBase* Button : EquipmentSlotButtons)
 		if (Button)
 		{
@@ -2045,7 +2030,8 @@ void UKnightMaintenanceWidget::RefreshNearbyEquipmentAction(bool bOccupied)
 		EquipmentReplaceButton->SetNavigationRuleExplicit(EUINavigation::Next, EquipmentEnhanceButton);
 		EquipmentEnhanceButton->SetNavigationRuleExplicit(EUINavigation::Up, EquipmentReplaceButton);
 		EquipmentEnhanceButton->SetNavigationRuleExplicit(EUINavigation::Previous, EquipmentReplaceButton);
-		EquipmentEnhanceButton->SetNavigationRuleExplicit(EUINavigation::Left, SelectedButton);
+		EquipmentReplaceButton->SetNavigationRuleExplicit(EUINavigation::Right, EquipmentEnhanceButton);
+		EquipmentEnhanceButton->SetNavigationRuleExplicit(EUINavigation::Left, EquipmentReplaceButton);
 		EquipmentEnhanceButton->SetNavigationRuleBase(EUINavigation::Right, EUINavigationRule::Stop);
 		if (SelectedIndex + 1 < EquipmentSlotButtons.Num())
 		{
@@ -2055,59 +2041,35 @@ void UKnightMaintenanceWidget::RefreshNearbyEquipmentAction(bool bOccupied)
 	}
 }
 
+void UKnightMaintenanceWidget::AddEquipmentAction(UCommonButtonBase* Action)
+{
+	Action->SetVisibility(ESlateVisibility::Collapsed);
+	UHorizontalBox* const Actions = Cast<UHorizontalBox>(WidgetTree->FindWidget(TEXT("Row_Actions")));
+	if (!Actions) return;
+	const int32 Before = Btn_Unequip && Btn_Unequip->GetParent() == Actions ? Actions->GetChildIndex(Btn_Unequip) : Actions->GetChildrenCount();
+	if (UHorizontalBoxSlot* const ActionSlot = Cast<UHorizontalBoxSlot>(Actions->InsertChildAt(Before, Action)))
+	{
+		ActionSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+		ActionSlot->SetVerticalAlignment(VAlign_Center);
+		ActionSlot->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
+	}
+}
+
 void UKnightMaintenanceWidget::UpdateNearbyEquipmentActionLayout()
 {
 	if (!EquipmentReplaceButton || !WidgetTree) return;
 	const int32 SelectedIndex = MainEquipmentSlotTags().IndexOfByKey(SelectedEquipmentSlot);
-	UWidget* Surface = WidgetTree->FindWidget(TEXT("CraftingSurfaceLeft"));
-	UWidget* Root = WidgetTree->RootWidget;
-	UCanvasPanelSlot* ActionSlot = Cast<UCanvasPanelSlot>(EquipmentReplaceButton->Slot);
 	const bool bEligible = Destination == EKnightMaintenanceDestination::Crafting && Category == 2
 		&& EquipmentReplaceTarget.IsValid() && EquipmentReplaceTarget == SelectedEquipmentSlot
 		&& EquipmentSlotButtons.IsValidIndex(SelectedIndex) && !bEquipmentPickerOpen
 		&& !(Panel_Confirm && Panel_Confirm->IsVisible()) && !IsCraftResultOpen();
-	if (!bEligible || !Surface || !Root || !ActionSlot)
+	const auto Show = [](UWidget* Action, bool bShown)
 	{
-		EquipmentReplaceButton->SetVisibility(ESlateVisibility::Hidden);
-		if (EquipmentEnhanceButton) EquipmentEnhanceButton->SetVisibility(ESlateVisibility::Hidden);
-		return;
-	}
-	const FGeometry& RootGeometry = Root->GetCachedGeometry();
-	const FGeometry& SurfaceGeometry = Surface->GetCachedGeometry();
-	const FGeometry& RowGeometry = EquipmentSlotButtons[SelectedIndex]->GetCachedGeometry();
-	const FGeometry& ListGeometry = List_Items->GetCachedGeometry();
-	if (RootGeometry.GetLocalSize().IsNearlyZero() || SurfaceGeometry.GetLocalSize().IsNearlyZero()
-		|| RowGeometry.GetLocalSize().IsNearlyZero())
-	{
-		EquipmentReplaceButton->SetVisibility(ESlateVisibility::Hidden);
-		if (EquipmentEnhanceButton) EquipmentEnhanceButton->SetVisibility(ESlateVisibility::Hidden);
-		return; // Newly rebuilt rows must be arranged before exposing the action.
-	}
-	// Use the outer rail of the full panel artwork, NOT Frame_Panel_Left's inset
-	// content bounds. The source art has the same 55/887 transparent inset at each edge.
-	const FVector2D PanelEdge = RootGeometry.AbsoluteToLocal(SurfaceGeometry.LocalToAbsolute(
-		FVector2D(SurfaceGeometry.GetLocalSize().X * (1.f - KnightMaintenancePresentation::PanelArtworkInset), 0.f)));
-	const FVector2D RowCenterAbsolute = RowGeometry.LocalToAbsolute(RowGeometry.GetLocalSize() * .5f);
-	const FVector2D RowCenter = RootGeometry.AbsoluteToLocal(RowCenterAbsolute);
-	const FVector2D InList = ListGeometry.AbsoluteToLocal(RowCenterAbsolute);
-	if (InList.Y < 0.f || InList.Y > ListGeometry.GetLocalSize().Y)
-	{
-		EquipmentReplaceButton->SetVisibility(ESlateVisibility::Hidden);
-		if (EquipmentEnhanceButton) EquipmentEnhanceButton->SetVisibility(ESlateVisibility::Hidden);
-		return; // Do not leave an external action beside a scrolled-off row.
-	}
-	ActionSlot->SetPosition(FVector2D(PanelEdge.X + 12.f, RowCenter.Y));
-	EquipmentReplaceButton->SetVisibility(ESlateVisibility::Visible);
-	if (EquipmentEnhanceButton)
-	{
-		if (EquipmentEnhanceWeaponId.IsValid())
-		{
-			if (UCanvasPanelSlot* EnhanceSlot = Cast<UCanvasPanelSlot>(EquipmentEnhanceButton->Slot))
-				EnhanceSlot->SetPosition(FVector2D(PanelEdge.X + 12.f, RowCenter.Y + 54.f));
-			EquipmentEnhanceButton->SetVisibility(ESlateVisibility::Visible);
-		}
-		else EquipmentEnhanceButton->SetVisibility(ESlateVisibility::Hidden);
-	}
+		const ESlateVisibility Wanted = bShown ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
+		if (Action && Action->GetVisibility() != Wanted) Action->SetVisibility(Wanted);
+	};
+	Show(EquipmentReplaceButton, bEligible);
+	Show(EquipmentEnhanceButton, bEligible && EquipmentEnhanceWeaponId.IsValid());
 }
 
 void UKnightMaintenanceWidget::RequestNearbyWeaponEnhancement()

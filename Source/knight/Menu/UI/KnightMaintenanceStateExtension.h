@@ -64,6 +64,8 @@ public:
 	/** Socket artwork is layered over the button by its owning screen. */
 	static void SetAdditionalPressContent(UCommonButtonBase* Button, UWidget* Content);
 	bool IsEquipped() const { return bEquipped; }
+	/** Current brightness of the row's focus frame (0 = off). */
+	float GetFrameHighlight() const { return FrameHighlight; }
 	virtual void Construct() override;
 	virtual bool RequiresTick() const override { return true; }
 	virtual void Tick(const FGeometry& Geometry, float DeltaTime) override;
