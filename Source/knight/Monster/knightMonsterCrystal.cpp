@@ -3386,7 +3386,7 @@ void AknightMonsterCrystal::HitMonsters()
 		{
 			Distance = MeshDistance;
 		}
-		if (Distance < 0.f || Distance > ExplosionRadius)
+		if (Distance < 0.f || Distance > GetMonsterExplosionRadius())
 		{
 			continue;
 		}

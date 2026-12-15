@@ -92,7 +92,7 @@ FVector UknightGameplayAbility_MonsterCoverFlank::ComputeFlankPoint(const AActor
 	const float SideDistance = Crystal.GetMonsterBlockRadius() + CapsuleRadius + SideMargin;
 	const float BehindDistance = FMath::Min(BehindOffset, 0.5f * static_cast<float>(ToTarget.Size2D()));
 	FVector Offset = Side * SideSign * SideDistance + Behind * BehindDistance;
-	const float MaxReach = Crystal.GetExplosionRadius() * ExplosionRadiusRatio;
+	const float MaxReach = Crystal.GetMonsterExplosionRadius() * ExplosionRadiusRatio;
 	if (MaxReach > 0.f && Offset.Size2D() > MaxReach)
 	{
 		Offset = Offset.GetSafeNormal2D() * MaxReach;
@@ -153,7 +153,7 @@ void UknightGameplayAbility_MonsterCoverFlank::HandleTick(const float DeltaTime)
 		// 타깃이 바위를 돌아 처음 숨었던 자리에서 벗어나면 새 옆자리까지 따라 돌지 않는다.
 		const bool bTargetMovedOut = FindHidingCrystal(FlankStart, *Target) != Crystal;
 		const bool bFlankOpen = !bTargetMovedOut
-			&& FVector::DistSquared2D(Monster->GetActorLocation(), Crystal->GetActorLocation()) <= FMath::Square(Crystal->GetExplosionRadius())
+			&& FVector::DistSquared2D(Monster->GetActorLocation(), Crystal->GetActorLocation()) <= FMath::Square(Crystal->GetMonsterExplosionRadius())
 			&& !IsBlockedByRock(*Target);
 		if (bTargetMovedOut || bFlankOpen)
 		{
