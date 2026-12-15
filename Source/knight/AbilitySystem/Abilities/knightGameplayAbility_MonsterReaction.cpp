@@ -593,10 +593,31 @@ void UknightGameplayAbility_MonsterReaction::HandleReactingChangedForReplay(cons
 	}
 	ASC->RegisterGameplayTagEvent(knightGameplayTags::State_Monster_Reacting, EGameplayTagEventType::NewOrRemoved).Remove(ReplayDelegateHandle);
 	ReplayDelegateHandle.Reset();
-	if (!ASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead))
+	if (ASC->HasMatchingGameplayTag(knightGameplayTags::State_Dead))
 	{
-		ASC->TryActivateAbility(ReplayHandle);
+		return;
 	}
+	// 분노 포효 중 그로기로 분노가 끝났으면, 일어난 뒤 분노 포효를 다시 하지 않는다(분노가 아닌데 분노한 것처럼 보인다).
+	if (!HasTriggerTagFor(*ASC))
+	{
+		UE_LOG(LogknightAI, Log, TEXT("%s: %s replay skipped, its trigger tag is gone."), *GetNameSafe(ASC->GetAvatarActor()), *GetName());
+		return;
+	}
+	ASC->TryActivateAbility(ReplayHandle);
+}
+
+bool UknightGameplayAbility_MonsterReaction::HasTriggerTagFor(const UAbilitySystemComponent& ASC) const
+{
+	for (const FAbilityTriggerData& Trigger : AbilityTriggers)
+	{
+		const bool bTagTrigger = Trigger.TriggerSource == EGameplayAbilityTriggerSource::OwnedTagAdded
+			|| Trigger.TriggerSource == EGameplayAbilityTriggerSource::OwnedTagPresent;
+		if (bTagTrigger && Trigger.TriggerTag.IsValid() && !ASC.HasMatchingGameplayTag(Trigger.TriggerTag))
+		{
+			return false;
+		}
+	}
+	return true;
 }
 
 void UknightGameplayAbility_MonsterReaction::RestorePoise() const

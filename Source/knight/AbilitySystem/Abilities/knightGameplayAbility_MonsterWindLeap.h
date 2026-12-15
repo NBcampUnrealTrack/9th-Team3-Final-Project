@@ -4,6 +4,7 @@
 #include "AbilitySystem/Abilities/knightGameplayAbility_MonsterBlinkBack.h"
 #include "Combat/knightCombatTypes.h"
 #include "Monster/knightMonsterGuardPushComponent.h"
+#include "Monster/knightMonsterKnockback.h"
 #include "knightGameplayAbility_MonsterWindLeap.generated.h"
 
 class UCameraShakeBase;
@@ -88,9 +89,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Leap|Wind")
 	FknightMeleeHitParams WindHitParams;
 
-	/** 맞은 플레이어를 몬스터에서 바깥으로 날리는 수평 속도(위로는 그 0.25배). */
+	/** 맞은 플레이어를 몬스터에서 바깥으로 날리는 수평 속도(위로는 그 0.25배). 수평으로 밀리는 거리는 WindPushSpeed x WindPushTime이다. */
 	UPROPERTY(EditDefaultsOnly, Category="Leap|Wind", meta=(ClampMin=0, Units="CentimetersPerSecond"))
 	float WindPushSpeed = 2200.f;
+
+	/**
+	 * 수평으로 밀어내는 시간. 공격·부스트 중인 플레이어는 그 동작의 루트 모션이 속도를 덮어써 LaunchCharacter로는 옆으로 밀리지 않으므로
+	 * 수평 밀림은 위치를 직접 옮긴다(FknightMonsterKnockback, 처음에 세게 튀고 점점 느려진다).
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Leap|Wind", meta=(ClampMin=0.05, Units="s", EditCondition="WindPushSpeed > 0"))
+	float WindPushTime = 0.6f;
 
 	/** 가드·패링으로 버틴 플레이어의 가드 반응(밀림 애니메이션 크기). 밀리는 거리는 WindGuardPushSpeed가 정한다. */
 	UPROPERTY(EditDefaultsOnly, Category="Leap|Wind")
@@ -259,6 +267,9 @@ private:
 	void UpdateFront(float Now);
 	/** 바람 전선이 Character에 닿았다: 밀기(가드면 버티며 밀림)와 그 플레이어 쪽 연출. */
 	void HandleWindContact(ACharacter& Character, EknightHitOutcome Outcome);
+	UFUNCTION()
+	void HandleWindKnockbackTick(int32 ActionNumber);
+	FknightMonsterKnockback WindKnockback;
 	/** 바람이 닿을 때 결과: 회피 무적(Evaded), 가드 범위 안 가드(Guarded), 그 밖(Hit). 죽었으면 Ignored. */
 	EknightHitOutcome ResolveWindOutcome(const ACharacter& Character) const;
 	/** 메시를 내려 둔 높이를 지금 시각에 맞춘다(몽타주가 섞여 드는 만큼만). */
