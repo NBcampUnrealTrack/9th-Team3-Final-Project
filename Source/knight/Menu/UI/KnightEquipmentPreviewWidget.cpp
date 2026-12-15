@@ -15,6 +15,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/TextureCube.h"
+#include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -132,6 +133,15 @@ void UKnightEquipmentPreviewWidget::SetPart(const UknightPartItemDefinition* Par
 	{
 		ApplyMesh(nullptr);
 		EmptyText->SetVisibility(ESlateVisibility::Collapsed);
+		// The row has already loaded this icon. Never block a quick selection on a mesh.
+		if (UTexture2D* Icon = Part->Icon.Get())
+		{
+			Image->SetBrushFromTexture(Icon);
+			Image->SetDesiredSizeOverride(FVector2D(float(Icon->GetSizeX()) / FMath::Max(1, Icon->GetSizeY()), 1.f));
+			Image->SetRenderScale(FVector2D(.46f, .46f));
+			Image->SetRenderOpacity(.55f);
+			Image->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
 		MeshLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(PreviewMesh.ToSoftObjectPath(),
 			FStreamableDelegate::CreateWeakLambda(this, [this, Request, PreviewMesh]()
 			{
@@ -148,6 +158,10 @@ void UKnightEquipmentPreviewWidget::ApplyMesh(UStaticMesh* Mesh)
 	if (Mesh && DisplayMaterial)
 	{
 		EnsureScene();
+		Image->SetBrushFromMaterial(DisplayInstance);
+		Image->SetDesiredSizeOverride(FVector2D(float(Target->SizeX) / Target->SizeY, 1.f));
+		Image->SetRenderScale(FVector2D(1.f, 1.f));
+		Image->SetRenderOpacity(1.f);
 		Model->SetStaticMesh(Mesh);
 		// Fitted preview snapshots already store their mounting proportions in the vertices.
 		Model->SetWorldScale3D(FVector::OneVector);

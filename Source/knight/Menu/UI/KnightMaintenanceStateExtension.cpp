@@ -3,6 +3,8 @@
 #include "Menu/UI/KnightMaintenancePresentation.h"
 #include "Menu/UI/KnightButtonFillExtension.h"
 #include "Blueprint/WidgetTree.h"
+#include "Menu/UI/KnightMaintenanceProjection.h"
+#include "Menu/UI/KnightMaintenanceEntryWidget.h"
 #include "CommonButtonBase.h"
 #include "CommonTextBlock.h"
 #include "Components/ContentWidget.h"
@@ -131,6 +133,14 @@ void UKnightMaintenanceStateExtension::EnsureLayers()
 		ButtonSlot->SetHorizontalAlignment(HAlign_Fill);
 		ButtonSlot->SetVerticalAlignment(VAlign_Fill);
 		ButtonSlot->SetPadding(OriginalPadding);
+	}
+	if (Button->IsA<UKnightMaintenanceEntryWidget>())
+	{
+		auto* Inlay = Tree->ConstructWidget<UKnightMaintenanceProjection>();
+		Inlay->SetListEntry(CastChecked<UCommonButtonBase>(Button));
+		UOverlaySlot* Slot = PressSurface->AddChildToOverlay(Inlay);
+		Slot->SetHorizontalAlignment(HAlign_Fill);
+		Slot->SetVerticalAlignment(VAlign_Fill);
 	}
 	UOverlaySlot* ContentSlot = PressSurface->AddChildToOverlay(Content);
 	ContentSlot->SetHorizontalAlignment(HAlign_Fill);

@@ -161,7 +161,7 @@ bool UKnightMaintenanceTransition::PrepareLayers()
 		}
 	}
 	for (const TCHAR* Name : { TEXT("MaintenanceBackdrop"), TEXT("EnhancementArtwork"), TEXT("EnhancementTargetColumn"),
-		TEXT("EnhancementPreviewHost"), TEXT("EnhancementReadoutBackdropLayer"), TEXT("SocketArtwork"), TEXT("SocketAssignmentColumn") }) AddCenter(Tree->FindWidget(Name));
+		TEXT("EnhancementPreviewHost"), TEXT("ArmoryLight"), TEXT("SocketArtwork"), TEXT("SocketAssignmentColumn") }) AddCenter(Tree->FindWidget(Name));
 	for (bool bRight : { false, true })
 	{
 		TObjectPtr<UImage>& Scan = bRight ? RightScan : LeftScan;

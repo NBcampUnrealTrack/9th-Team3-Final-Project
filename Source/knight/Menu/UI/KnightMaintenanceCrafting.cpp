@@ -57,15 +57,16 @@ void UKnightMaintenanceWidget::StartDetailTransition()
 	case 0:
 	case 2:
 		Add(WidgetTree ? WidgetTree->FindWidget(TEXT("Row_Detail")) : nullptr);
+		Add(Txt_Bonus);
+		Add(GetWidgetFromName(TEXT("CraftingModifiers")));
 		Add(Switcher_Info);
 		Add(CraftingPreviewFrame);
 		break;
 	case 1:
 		Add(EnhancementWeaponImage);
-		Add(EnhancementPreviewLevels);
+		Add(EnhancementLevels);
 		Add(UpgradeAttack);
 		Add(EnhancementIncrease);
-		Add(EnhancementSuccessSummary);
 		break;
 	case 3:
 		Add(SocketDetailTitle);
@@ -184,13 +185,13 @@ void UKnightMaintenanceWidget::ApplyCraftingPresentation()
 			}
 			else if (Name == TEXT("Txt_Header") || Name == TEXT("Txt_PartName") || Name == TEXT("Txt_ConfirmTitle"))
 			{
-				Text->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), Name == TEXT("Txt_Header") ? 35 : 24));
+				Text->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), Name == TEXT("Txt_Header") ? 40 : 25));
 				Text->SetColorAndOpacity(KnightMaintenancePresentation::Primary);
 			}
 			else if (Text == CurrencyText)
 			{
-				Text->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 18, 30));
-				Text->SetColorAndOpacity(KnightMaintenancePresentation::Accent);
+				Text->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 20, 30));
+				Text->SetColorAndOpacity(FLinearColor(FColor(255, 225, 172)));
 			}
 			else
 			{
@@ -239,6 +240,12 @@ void UKnightMaintenanceWidget::ApplyCraftingPresentation()
 			auto* ChildSlot = Right->AddChildToVerticalBox(Child.Widget);
 			ChildSlot->SetPadding(Child.Padding); ChildSlot->SetSize(Child.Size);
 			ChildSlot->SetHorizontalAlignment(Child.H); ChildSlot->SetVerticalAlignment(Child.V);
+			if (Child.Widget == Txt_Bonus)
+			{
+				auto* Modifiers = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CraftingModifiers"));
+				Modifiers->SetVisibility(ESlateVisibility::Collapsed);
+				Right->AddChildToVerticalBox(Modifiers)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+			}
 			if (Child.Widget->GetFName() == TEXT("Row_Detail"))
 			{
 				CraftingPreview = CreateWidget<UKnightEquipmentPreviewWidget>(GetOwningPlayer());
@@ -254,6 +261,8 @@ void UKnightMaintenanceWidget::ApplyCraftingPresentation()
 
 void UKnightMaintenanceWidget::SyncCraftingPreview(const UknightPartItemDefinition* Equipped)
 {
+	if (Category != 0)
+		if (auto* Summary = GetWidgetFromName(TEXT("CraftingModifiers"))) Summary->SetVisibility(ESlateVisibility::Collapsed);
 	if (!CraftingPreview) return;
 	const bool bWeaponSlot = Category == 2 && SelectedEquipmentSlot == knightGameplayTags::Equipment_Slot_Weapon;
 	const bool bPicker = bWeaponSlot && bEquipmentPickerOpen && EquipmentPickerPreviewFrame;
@@ -274,7 +283,7 @@ void UKnightMaintenanceWidget::SyncCraftingPreview(const UknightPartItemDefiniti
 		Host->SetContent(CraftingPreview);
 	}
 	// Allow room for the extra stats in Equipment; the turntable always fits isotropically.
-	CraftingPreviewFrame->SetHeightOverride(Category == 2 ? 318.f : 380.f);
+	CraftingPreviewFrame->SetHeightOverride(Category == 2 ? 318.f : 392.f);
 	CraftingPreviewFrame->SetVisibility(bShow && !bPicker ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	if (EquipmentPickerPreviewFrame)
 		EquipmentPickerPreviewFrame->SetVisibility(bPicker ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
@@ -293,7 +302,10 @@ void UKnightMaintenanceWidget::StyleCraftingEntry(UKnightMaintenanceEntryWidget*
 	if (!Entry || !Entry->WidgetTree) return;
 	RemoveFlatFrame(Cast<UBorder>(Entry->GetWidgetFromName(TEXT("Border_Badge"))));
 	if (UTextBlock* Name = Cast<UTextBlock>(Entry->GetWidgetFromName(TEXT("Txt_Name"))))
+	{
+		Name->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 18));
 		Name->SetAutoWrapText(true);
+	}
 	UImage* Icon = Cast<UImage>(Entry->GetWidgetFromName(TEXT("Img_Icon")));
 	UTexture2D* Texture = Entry->GetPart() ? Entry->GetPart()->Icon.LoadSynchronous() : nullptr;
 	const bool bWeapon = Entry->GetPart() && Entry->GetPart()->SlotTag == knightGameplayTags::Equipment_Slot_Weapon;
@@ -302,7 +314,7 @@ void UKnightMaintenanceWidget::StyleCraftingEntry(UKnightMaintenanceEntryWidget*
 		Shade->SetRenderOpacity(bWeapon ? .5f : 1.f);
 	if (USizeBox* Size = Cast<USizeBox>(Entry->GetWidgetFromName(TEXT("IconFrame"))))
 	{
-		const float Side = bWeapon ? 64.f : 60.f;
+		const float Side = bWeapon ? 76.f : 70.f;
 		Size->SetWidthOverride(Side); Size->SetHeightOverride(Side);
 		Size->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}

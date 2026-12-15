@@ -15,10 +15,10 @@
 UKnightMaintenanceControlStyle::UKnightMaintenanceControlStyle()
 {
 	using namespace KnightHolo;
-	NormalBase = FSlateColorBrush(Col(Tint, .52f));
+	NormalBase = FSlateColorBrush(Col(Tint, .18f));
 	NormalHovered = FSlateColorBrush(Col(Line, .24f));
-	SelectedBase = FSlateColorBrush(Col(Line, .29f));
-	SelectedHovered = FSlateColorBrush(Col(Line, .36f));
+	SelectedBase = FSlateColorBrush(Col(Line, .22f));
+	SelectedHovered = FSlateColorBrush(Col(Line, .23f));
 	NormalPressed = SelectedPressed = FSlateColorBrush(Col(Accent, .32f));
 }
 
@@ -35,10 +35,10 @@ UKnightMaintenanceRowStyle::UKnightMaintenanceRowStyle()
 {
 	using namespace KnightHolo;
 	ButtonPadding = FMargin(12.f, 4.f);
-	NormalBase = FSlateColorBrush(Col(Tint, .54f));
-	NormalHovered = FSlateColorBrush(Col(Line, .23f));
-	SelectedBase = FSlateColorBrush(Col(Line, .31f));
-	SelectedHovered = FSlateColorBrush(Col(Line, .36f));
+	NormalBase = FSlateColorBrush(Col(Tint, .22f));
+	NormalHovered = FSlateColorBrush(Col(Line, .14f));
+	SelectedBase = FSlateColorBrush(Col(Line, .15f));
+	SelectedHovered = FSlateColorBrush(Col(Line, .23f));
 	NormalPressed = SelectedPressed = FSlateColorBrush(Col(Accent, .34f));
 }
 

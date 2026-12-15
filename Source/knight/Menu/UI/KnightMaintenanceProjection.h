@@ -17,17 +17,21 @@ public:
 	void ObserveWeapon(UImage* Image);
 	void ObserveSocket(UCommonButtonBase* Button, bool bHasArt, int32 SlotIndex);
 	void SetCarrier();
+	void SetArmory(bool bHangar, UWidget* Credit);
+	void SetListEntry(UCommonButtonBase* Button);
 	void SetTurntable(float Rotation);
 	void Locate(FVector2f CenterPoint, FVector2f Readout, float Alpha);
 	void SetChance(double Value);
 
 	struct FDisplay
 	{
-		enum class EMode : uint8 { Forge, Socket, Carrier, Turntable, Locator };
+		enum class EMode : uint8 { Forge, Socket, Carrier, Turntable, Locator, Armory, ListEntry };
 		EMode Mode = EMode::Forge;
 		TWeakObjectPtr<UImage> Weapon;
+		TWeakObjectPtr<UWidget> Credit;
 		TWeakObjectPtr<UCommonButtonBase> Button;
 		bool bHasArt = false;
+		bool bHangar = false;
 		int32 SlotIndex = 0;
 		float Chance = -1.f;
 		float Rotation = 0.f;

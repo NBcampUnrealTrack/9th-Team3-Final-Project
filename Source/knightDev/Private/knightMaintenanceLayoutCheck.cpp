@@ -96,11 +96,15 @@ struct FMaintenanceLayoutCheck
 		const FVector2D TopRight = Root.AbsoluteToLocal(G.LocalToAbsolute(FVector2D(G.GetLocalSize().X, 0.f)));
 		const FVector2D Extent = Root.GetLocalSize();
 		const double HingeRise = (TopRight.Y - Top.Y) * (bRight ? -1. : 1.);
+		const bool bSocket = Screen->GetDestination() == EKnightMaintenanceDestination::Sockets;
+		const UWidget* Shade = Screen->GetWidgetFromName(TEXT("ArmoryLight"));
+		Check(bSocket ? HingeRise > 4 && HingeRise < Extent.Y * .06
+			: FMath::Abs(HingeRise) < .5 && Shade && Shade->GetVisibility() == ESlateVisibility::HitTestInvisible,
+			TEXT("sockets retain the hinge, crafting and upgrade stay level with input-transparent lighting"));
 		Check(Top.X > 0 && Bottom.X < Extent.X && FMath::Min(Top.Y, TopRight.Y) > 0
 			&& Bottom.Y + FMath::Max(0., Top.Y - TopRight.Y) < Extent.Y
-			&& HingeRise > 4 && HingeRise < Extent.Y * .06
 			&& FMath::IsNearlyEqual(G.GetLocalSize().X, Extent.X * (Expected.Maximum.X - Expected.Minimum.X), 1.),
-			TEXT("inset side planes lean toward the character and retain the full content width"));
+			TEXT("side panels retain the full responsive width inside the viewport"));
 	}
 	void Click(UUserWidget* Owner, const TCHAR* Name)
 	{

@@ -398,6 +398,7 @@ private:
 	void MountWorkstation();
 	void TickInspection(const FGeometry& Geometry, float DeltaSeconds);
 	UPROPERTY(Transient) TObjectPtr<UKnightMaintenanceProjection> Inspection;
+	UPROPERTY(Transient) TObjectPtr<UKnightMaintenanceProjection> ArmoryLight;
 	TWeakObjectPtr<class AKnightMaintenanceCameraRig> InspectionRig;
 	float InspectionAge = 2.f;
 	void PoseWorkstation(float Open);
@@ -407,9 +408,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> EnhancementOwnedList;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> EnhancementListStatus;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> EnhancementLevels;
-	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> EnhancementPreviewLevels;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> EnhancementIncrease;
-	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> EnhancementSuccessSummary;
 	UPROPERTY(Transient) TObjectPtr<UImage> EnhancementWeaponImage;
 	UPROPERTY(Transient) TObjectPtr<UScaleBox> EnhancementIconScale;
 	FWidgetTransform EnhancementIdleIconTransform;
@@ -420,9 +419,6 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> EnhancementBarCanvas;
 	UPROPERTY(Transient) TObjectPtr<UWidget> EnhancementPreviewHost;
 	UPROPERTY(Transient) TObjectPtr<UWidget> EnhancementPreviewAnchor;
-	UPROPERTY(Transient) TObjectPtr<UWidget> EnhancementReadoutAnchor;
-	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> EnhancementReadoutBackdropLayer;
-	UPROPERTY(Transient) TObjectPtr<UImage> EnhancementReadoutBackdrop;
 	UPROPERTY(Transient) TArray<TObjectPtr<UImage>> EnhancementBars;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> EnhancementFragmentPalettes;
 	TArray<float> EnhancementTrailLengths;

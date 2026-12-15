@@ -60,6 +60,8 @@ namespace
 			switch (Display->Mode)
 			{
 			case FDisplay::EMode::Locator: DrawLocator(); break;
+			case FDisplay::EMode::Armory: DrawArmory(Geometry, Size); break;
+			case FDisplay::EMode::ListEntry: DrawEntry(Size); break;
 			case FDisplay::EMode::Turntable: DrawTurntable(Radius, Open); break;
 			case FDisplay::EMode::Forge: DrawForge(Radius, Open); break;
 			case FDisplay::EMode::Carrier: DrawCarrier(Radius, Open); break;
@@ -145,6 +147,98 @@ namespace
 			Trace(Beam, Beam + Polar(Bearing) * 12.f, 2.f, Ink, .85f);
 		}
 
+		// Gradient strip in local space. Like the circular gauge, the whole surface is one Slate batch.
+		void Wash(float X0, float X1, float Y0, float Y1, FColor C, float Start, float End) const
+		{
+			Vertex({X0,Y0}, C, Start); Vertex({X0,Y1}, C, Start);
+			Vertex({X1,Y0}, C, End);   Vertex({X1,Y1}, C, End);
+			Quad();
+		}
+
+		void DrawArmory(const FGeometry& Geometry, FVector2f Size) const
+		{
+			using namespace KnightHolo;
+			Center = FVector2f::ZeroVector;
+			const float W = Size.X, H = Size.Y;
+			const FColor Shadow(3, 12, 21);
+			// Shade the two reading areas independently. The open middle follows the live hangar.
+			const bool bHangar = Display->bHangar;
+			for (bool bRight : {false, true})
+			{
+				const float Sign = bRight ? -1.f : 1.f;
+				const float Edge = bRight ? W : 0.f;
+				const float Width = W * (bHangar ? .267f : bRight ? .273f : .238f);
+				const float Inner = Edge + Sign * Width;
+				const float Alpha = bHangar ? .955f : .68f;
+				Wash(Edge, Inner, 0.f, H, Shadow, bHangar ? 1.f : .85f, Alpha);
+				const float Penumbra = W * (bHangar ? .132f : .105f);
+				Wash(Inner, Inner + Sign * Penumbra * .42f, 0.f, H, Shadow, Alpha, Alpha * .46f);
+				Wash(Inner + Sign * Penumbra * .42f, Inner + Sign * Penumbra, 0.f, H, Shadow, Alpha * .46f, 0.f);
+				// Fine registration marks along the inside edges, kept clear of the scrolling rows.
+				const float X = Inner + Sign * 5.f;
+				const float Y = H * .035f + 137.f;
+				const float Bottom = H * .885f;
+				Trace({X,Y}, {X,Bottom}, 1.f, Line, .22f);
+				for (float Mark : {Y, Bottom})
+				{
+					Trace({X - Sign*6.f,Mark}, {X + Sign*6.f,Mark}, 1.f, Accent, .82f);
+					Trace({X,Mark-5.f}, {X,Mark+5.f}, 1.f, Accent, .82f);
+				}
+				// A shallow, tapered pool of light under the heading.
+				Wash(Edge, Inner, H*.968f, H*.968f+1.f, Line, .1f, .46f);
+				Center = {Edge + Sign * W * .10f, Y - 58.f};
+				Band(0.f, Width * .73f, 0.f, 360.f, FColor(22,119,166), .14f, 0.f, .54f);
+				Center = FVector2f::ZeroVector;
+			}
+			// A small faceted credit mark shares the right header baseline with the localized balance.
+			const UWidget* Balance = Display->Credit.Get();
+			if (!Balance || !Balance->IsVisible()) return;
+			const FGeometry& Text = Balance->GetCachedGeometry();
+			if (Text.GetLocalSize().IsNearlyZero()) return;
+			Center = FVector2f(Geometry.AbsoluteToLocal(Text.LocalToAbsolute(FVector2f(0.f, Text.GetLocalSize().Y * .5f))));
+			if (Center.X < W * .74f || Center.Y > H * .2f) return;
+			Center.X -= 24.f;
+			const FColor Metal(246, 207, 134);
+			for (int32 Side = 0; Side < 6; ++Side)
+			{
+				const float A = -90.f + Side * 60.f;
+				Trace(Polar(A)*13.f, Polar(A + 60.f)*13.f, 1.6f, Metal, .94f);
+			}
+			Trace({-5.f,0.f},{0.f,-7.f},2.f,Metal,.9f);
+			Trace({0.f,-7.f},{5.f,0.f},2.f,Metal,.9f);
+			Trace({5.f,0.f},{0.f,7.f},2.f,Metal,.9f);
+			Trace({0.f,7.f},{-5.f,0.f},2.f,Metal,.9f);
+		}
+
+		void DrawEntry(FVector2f Size) const
+		{
+			using namespace KnightHolo;
+			Center = FVector2f::ZeroVector;
+			const float W = Size.X, H = Size.Y;
+			const UCommonButtonBase* Button = Display->Button.Get();
+			const bool bSelected = Button && Button->GetSelected();
+			const float Light = bSelected ? 1.f : .46f * Focus;
+			Wash(0.f, W, 0.f, H, FColor(79, 173, 212), .06f + .38f * Light, .018f + .06f * Light);
+			Wash(0.f, W, H-1.f, H, Line, .38f, .12f);
+			const float X = 43.f;
+			const float R = FMath::Min(H * .455f, 37.f);
+			Center = {X, H * .5f};
+			Band(0.f, R, 0.f, 360.f, Tint, .96f, .18f);
+			// A pair of open chamfers holds the item silhouette, without a second button frame.
+			for (float Sign : {1.f, -1.f})
+			{
+				const FVector2f Corner(R * .88f * Sign, -R * .88f * Sign);
+				Trace(Corner - FVector2f(10.f,0.f)*Sign, Corner + FVector2f(0.f,10.f)*Sign, 1.5f, Accent, .32f + .53f*Light);
+			}
+			Center = FVector2f::ZeroVector;
+			if (Light > .01f)
+			{
+				const float Length = W * (.21f + .79f * Focus);
+				Wash(0.f, Length, 0.f, 1.5f, Accent, Light, 0.f);
+				Wash(0.f, Length, H-1.5f, H, Accent, Light, 0.f);
+			}
+		}
+
 		void DrawTurntable(float R, float Open) const
 		{
 			using namespace KnightHolo;
@@ -180,44 +274,65 @@ namespace
 		{
 			using namespace KnightHolo;
 			const bool bLoaded = PreviousTexture.IsValid();
-			const float Spin = Time * 6.f + 16.f * (1.f - Open);
-			const float Pulse = .5f + .5f * FMath::Sin(Time * 2.f);
-			Band(0.f, R * 1.6f, 0.f, 360.f, FColor(27, 144, 208), bLoaded ? .26f : .1f, 0.f);
-			Band(R * .58f, R * .91f, 0.f, 360.f, Line, 0.f, .12f);
-			Band(R * .91f, R * .91f + 1.f, 0.f, 360.f, Accent, .34f, .34f);
-			Band(R, R + 1.f, 0.f, 360.f, Line, .64f, .64f);
-			Scale(R + 5.f, 120, 0.f, 360.f, .62f * Open);
-			for (int32 I = 0; I < 4; ++I)
+			const float Pulse = .5f + .5f * FMath::Sin(Time * UE_PI * .5f);
+			const float Light = bLoaded ? .76f + .16f * Pulse + .08f * Open : .3f;
+			// A soft blue backlight and two opposing arcs. Leave the hilt and tip out
+			// of the engraved sectors; the illustration is always painted on top.
+			Band(0.f, 1.8f * R, 0.f, 360.f, FColor(23, 111, 164), .44f * Light, 0.f);
+			Band(0.f, .93f * R, 0.f, 360.f, FColor(69, 172, 211), .36f * Light, 0.f);
+			Band(.52f * R, .92f * R, 0.f, 360.f, Accent, 0.f, .046f * Light);
+			Band(.92f * R, .92f * R + 1.f, 0.f, 360.f, Line, .29f, .29f);
+			for (const float Axis : { 0.f, 180.f })
 			{
-				const float Axis = 90.f * I + Spin;
-				Band(R - 7.f, R - 4.f, Axis, 26.f * Open, Accent, .8f, .6f);
-				Band(R - 24.f, R - 7.f, Axis, 26.f * Open, Accent, 0.f, .12f);
-				Band(R + 18.f, R + 19.5f, 90.f * I - Spin, 48.f * Open, Line, .48f, .48f);
+				const float Start = Axis - 32.f;
+				Band(R, R + 1.5f, Start, 66.f, Line, .72f, .52f);
+				Scale(R + 6.f, 31, Start, 66.f, Light * .61f);
+				const float Edge = Axis + 24.f - Open * 48.f;
+				Band(R - 3.f, R, Edge, 8.f, Accent, .95f * Light, .88f * Light);
+				Band(R - 36.f, R - 3.f, Edge, 8.f, Accent, 0.f, .24f * Light);
+				// Two thin closing leaves when a new blade is projected.
+				Band(R * .87f, R * .87f + 1.f, Edge, 60.f, Ink, .7f * (1.f - Open), 0.f);
+				Band(R * .91f, R * .94f, Start, 66.f * Open, Line, .06f, .11f);
 			}
-			// The lower instrument arc is proportional to the live upgrade quote, never the rounded label.
+			if (!bLoaded)
+			{
+				// A vacant fixture, not a default weapon or a fictitious quote.
+				const float Reach = R * (.35f + .015f * Pulse);
+				for (int32 I = 0; I < 4; ++I)
+				{
+					const FVector2f A = Polar(90.f * I) * Reach;
+					const FVector2f B = Polar(90.f * (I + 1)) * Reach;
+					Trace(A, B, 1.25f, Line, .72f);
+					Trace(A * .88f, B * .88f, 1.f, Line, .35f);
+					Trace(A * .09f, A * .32f, 2.f, Accent, .72f);
+				}
+				return;
+			}
+			// Scatter a few drifting sparks from the light at the foot of the blade.
+			// They reset only after fading, and use no shared gameplay random stream.
+			for (int32 I = 0; I < 34; ++I)
+			{
+				const float Phase = FMath::Frac(Time * (1.f + I % 3) / 12.f + I * .618034f);
+				const float Fade = FMath::Sin(UE_PI * Phase) * Light;
+				const float X = (.42f + .44f * Phase) * FMath::Sin(2.4f * I + Phase);
+				const FVector2f P = FVector2f(X, .85f - Phase * (1.28f + (I % 5) * .08f)) * R;
+				Trace(P, P + FVector2f(0.f, 2.f + I % 5), 1.f + (I % 2), I % 3 ? Accent : Ink, Fade * .58f);
+			}
+			Band(0.f, .74f * R, 0.f, 360.f, Accent, .43f * Light, 0.f, .16f, .88f * R);
+			Band(0.f, .65f * R, 0.f, 360.f, Ink, .55f * Light, 0.f, .027f, .88f * R);
+			// The lower arc uses the unrounded quote, with a moving highlight confined
+			// to the filled portion. Selection motion does not change the indicated odds.
 			if (Display->Chance >= 0.f)
 			{
-				const float Sweep = 132.f * Display->Chance;
-				Band(R - 16.f, R - 12.f, 24.f, 132.f, Line, .25f, .25f);
-				Band(R - 16.f, R - 12.f, 156.f - Sweep, Sweep, Accent, .84f, .94f);
-				Band(R - 30.f, R - 16.f, 156.f - Sweep, Sweep, Accent, 0.f, .17f);
-			}
-			for (const float Side : { -1.f, 1.f })
-			{
-				const float Span = FMath::Max(0.f, Center.X - R - 46.f) * Open;
-				const float Origin = Side * (R + 21.f);
-				Trace({Origin, 0.f}, {Origin + Side * Span, 0.f}, 1.f, Line, .55f);
-				for (int32 I = 0; I < 3; ++I)
-				{
-					const float X = Origin + Side * (7.f + I * 8.f);
-					Trace({X, -5.f}, {X + Side * 5.f, 5.f}, 2.f, Accent, .78f - I * .21f);
-				}
-			}
-			if (bLoaded)
-			{
-				const float Y = R * .92f;
-				Band(0.f, R * .76f, 0.f, 360.f, Accent, .27f + Pulse * .09f, 0.f, .12f, Y);
-				Band(R * .63f, R * .64f, 0.f, 360.f, Accent, .58f, .64f, .12f, Y);
+				constexpr float Sweep = 68.f;
+				const float Fill = Sweep * Display->Chance;
+				const float Inner = R * 1.015f;
+				const float End = 90.f + .5f * Sweep;
+				Band(Inner, Inner + 4.f, End - Sweep, Sweep, Line, .33f, .33f);
+				Band(Inner, Inner + 4.f, End - Fill, Fill, Accent, .82f, .98f);
+				Band(Inner - 22.f, Inner, End - Fill, Fill, Accent, 0.f, .22f);
+				const float Head = FMath::Min(6.f, Fill);
+				Band(Inner, Inner + 4.f, End - Head - (Fill - Head) * Open, Head, Ink, .96f, 1.f);
 			}
 		}
 
@@ -315,6 +430,17 @@ void UKnightMaintenanceProjection::SetTurntable(float Rotation)
 {
 	Display->Mode = FDisplay::EMode::Turntable;
 	Display->Rotation = Rotation;
+}
+void UKnightMaintenanceProjection::SetArmory(bool bHangar, UWidget* Credit)
+{
+	Display->Mode = FDisplay::EMode::Armory;
+	Display->bHangar = bHangar;
+	Display->Credit = Credit;
+}
+void UKnightMaintenanceProjection::SetListEntry(UCommonButtonBase* Button)
+{
+	Display->Mode = FDisplay::EMode::ListEntry;
+	Display->Button = Button;
 }
 void UKnightMaintenanceProjection::SetCarrier()
 {

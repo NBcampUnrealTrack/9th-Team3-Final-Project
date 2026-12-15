@@ -87,6 +87,12 @@ void UKnightCodexBossEntryWidget::Configure(FName InId, const FText& Name, UText
 {
 	BossId = InId;
 	bEntryUnlocked = bUnlocked;
+	KnightCodexPresentation::TextStyle(Text_Name, 17, true);
+	if (auto* IconSize = Cast<USizeBox>(GetWidgetFromName(TEXT("Size_Icon"))))
+	{
+		IconSize->SetWidthOverride(72.f);
+		IconSize->SetHeightOverride(72.f);
+	}
 	if (Text_Name) Text_Name->SetText(Name);
 	if (Text_Name) Text_Name->SetColorAndOpacity(FSlateColor(bUnlocked
 		? FLinearColor(0.94f, 0.97f, 1.f, 1.f) : FLinearColor(0.54f, 0.65f, 0.74f, 1.f)));
@@ -103,7 +109,10 @@ void UKnightCodexBossEntryWidget::Configure(FName InId, const FText& Name, UText
 		}
 	}
 	if (auto* Number=Cast<UTextBlock>(GetWidgetFromName(TEXT("Text_Ordinal"))))
+	{
+		KnightCodexPresentation::TextStyle(Number, 12, false, true);
 		Number->SetText(Ordinal>0 ? FText::FromString(FString::Printf(TEXT("%02d"),Ordinal)) : FText::GetEmpty());
+	}
 	if (Text_LockState) Text_LockState->SetText(bUnlocked ? LOCTEXT("Unlocked", "해금") : LOCTEXT("CombatTipsLockedBadge", "전투 요령 잠김"));
 	if (Row_LockState) Row_LockState->SetVisibility(bUnlocked ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 	else if (Text_LockState) Text_LockState->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -192,6 +201,8 @@ void UKnightCodexDropEntryWidget::ConfigureQuestDrop(const UknightItemDefinition
 		IconSlot->SetPadding(FMargin(0, 0, 4, 0));
 		IconSlot->SetVerticalAlignment(VAlign_Center);
 		Text_Name->SetFont(Text_Details->GetFont());
+		Text_Details->SetLineHeightPercentage(1.f);
+		Text_Name->SetLineHeightPercentage(1.f);
 		Text_Name->SetAutoWrapText(true);
 		Text_Name->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
 		Text_Details->SetWrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping);
@@ -247,8 +258,13 @@ void UKnightCodexWidget::NativeOnInitialized()
 	{
 		ReadingArea->ClearHeightOverride();
 		if (UVerticalBoxSlot* ReadingSlot = Cast<UVerticalBoxSlot>(ReadingArea->Slot))
-			ReadingSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		{
+			FSlateChildSize Prose(ESlateSizeRule::Fill);
+			Prose.Value = 1.3f;
+			ReadingSlot->SetSize(Prose);
+		}
 	}
+	StyleArchive();
 }
 
 void UKnightCodexWidget::NativeConstruct()
@@ -422,15 +438,23 @@ void UKnightCodexWidget::RebuildTextPage(FName ListName, UTextBlock* LegacyBody,
 			ButtonSlot->SetPadding(FMargin(18.f, 8.f, 14.f, 8.f));
 			ButtonSlot->SetHorizontalAlignment(HAlign_Fill);
 		}
+		UTextBlock* Ordinal = WidgetTree->ConstructWidget<UTextBlock>();
+		KnightCodexPresentation::TextStyle(Ordinal, 12, false, true);
+		Ordinal->SetText(FText::AsCultureInvariant(FString::Printf(TEXT("%02d"), Index+1)));
+		UHorizontalBoxSlot* NumberSlot = Row->AddChildToHorizontalBox(Ordinal);
+		NumberSlot->SetPadding(FMargin(0,0,16,0));
+		NumberSlot->SetVerticalAlignment(VAlign_Center);
 		UTextBlock* Label = WidgetTree->ConstructWidget<UTextBlock>();
-		KnightCodexPresentation::TextStyle(Label, 17, false);
+		KnightCodexPresentation::TextStyle(Label, 16, false);
+		Label->SetLineHeightPercentage(1.f);
 		Label->SetText(EntryName);
 		Label->SetAutoWrapText(true);
+		Label->SetWrapTextAt(246.f);
 		UHorizontalBoxSlot* LabelSlot = Row->AddChildToHorizontalBox(Label);
 		LabelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		LabelSlot->SetVerticalAlignment(VAlign_Center);
 		USizeBox* Height = WidgetTree->ConstructWidget<USizeBox>();
-		Height->SetMinDesiredHeight(76.f);
+		Height->SetMinDesiredHeight(78.f);
 		Height->AddChild(Entry);
 		List->AddChildToVerticalBox(Height)->SetPadding(FMargin(0.f, 0.f, 0.f, 8.f));
 		ReadingButtons[Category].Add(Entry);
@@ -456,6 +480,7 @@ void UKnightCodexWidget::SelectReadingSection(int32 Category, int32 SectionIndex
 	if (Category < 0 || Category > 1 || !ReadingButtons[Category].IsValidIndex(SectionIndex)) return;
 	if (ReadingSelectedIndices[Category] == SectionIndex) return;
 	ReadingSelectedIndices[Category] = SectionIndex;
+	if (ActiveCategory == Category) UpdateArchiveIndex();
 	for (int32 Index = 0; Index < ReadingButtons[Category].Num(); ++Index)
 		if (UKnightCodexSectionButton* Button = ReadingButtons[Category][Index].Get()) Button->SetRecordState(Index == SectionIndex);
 	UTextBlock* Title = Category == 0 ? Text_WorldTitle : Text_MechTitle;
@@ -507,6 +532,7 @@ void UKnightCodexWidget::SelectCategory(int32 Category)
 		SelectBoss(GeneratedEntries[0]->GetBossId());
 	}
 	if (UButton* Focus = GetFocusButton()) Focus->SetUserFocus(GetOwningPlayer());
+	UpdateArchiveIndex();
 	UpdateNavigation();
 }
 
@@ -628,6 +654,7 @@ bool UKnightCodexWidget::SelectBoss(FName BossId)
 	RefreshBoss();
 	if (bChanged)
 	{
+		UpdateArchiveIndex();
 		ResetReadingScroll(TEXT("Scroll_BossDetail"));
 		ResetReadingScroll(TEXT("Scroll_BossObservation"));
 	}

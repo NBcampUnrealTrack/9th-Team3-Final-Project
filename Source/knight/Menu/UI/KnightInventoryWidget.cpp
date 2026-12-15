@@ -13,11 +13,13 @@
 #include "Components/EditableTextBox.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/GameInstance.h"
+#include "Engine/Texture2D.h"
 #include "Item/knightEquipmentData.h"
 #include "Item/knightEquipmentStats.h"
 #include "Item/knightItemDefinitions.h"
@@ -75,6 +77,23 @@ TSharedRef<SWidget> UKnightInventoryEntryWidget::RebuildWidget()
 		NameText = MakeText(WidgetTree, FText::GetEmpty(), TEXT("TS_Knight_Body"));
 		CountText = MakeText(WidgetTree, FText::GetEmpty(), TEXT("TS_Knight_Caption"));
 		EquippedText = MakeText(WidgetTree, FText::GetEmpty(), TEXT("TS_Knight_Caption"));
+		if (bMaintenancePresentation)
+		{
+			// Reserve the same leading column even when a material has no thumbnail.
+			USizeBox* Tile = WidgetTree->ConstructWidget<USizeBox>();
+			Tile->SetWidthOverride(44.f);
+			Tile->SetHeightOverride(44.f);
+			Tile->SetVisibility(ESlateVisibility::HitTestInvisible);
+			if (Item && !Item->Icon.IsNull())
+			{
+				UImage* Thumbnail = WidgetTree->ConstructWidget<UImage>();
+				Thumbnail->SetBrushFromSoftTexture(Item->Icon);
+				Tile->SetContent(Thumbnail);
+			}
+			UHorizontalBoxSlot* Cell = Row->AddChildToHorizontalBox(Tile);
+			Cell->SetVerticalAlignment(VAlign_Center);
+			Cell->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+		}
 		Row->AddChildToHorizontalBox(NameText)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		Row->AddChildToHorizontalBox(CountText)->SetPadding(FMargin(10, 0, 10, 0));
 		Row->AddChildToHorizontalBox(EquippedText);
