@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "Components/Border.h"
+#include "Components/Button.h"
 #include "KnightQuestMenuWidget.generated.h"
 
 class UCommonButtonBase;
@@ -13,6 +14,13 @@ class UImage;
 class UKnightQuestCatalog;
 class UKnightQuestDefinition;
 class UVerticalBox;
+class UKnightHoloGlass;
+class UKnightHoloDecor;
+class UOverlay;
+class UWidget;
+class UTextBlock;
+class UVerticalBoxSlot;
+struct FknightRaidReward;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FKnightQuestLaunchRequested, FName);
 DECLARE_MULTICAST_DELEGATE_OneParam(FKnightQuestSelectionChanged, FName);
@@ -26,13 +34,37 @@ protected:
     virtual TSharedRef<SWidget> RebuildWidget() override;
 };
 
-/** Content of the existing main-menu stage page. No raid state changes while browsing. */
+/** One difficulty line of the briefing panel. Mouse only: keys and pads switch difficulty through the menu. */
+UCLASS()
+class KNIGHT_API UKnightQuestRowButton : public UButton
+{
+	GENERATED_BODY()
+
+public:
+	UKnightQuestRowButton() { InitIsFocusable(false); }
+	FName QuestId;
+	TFunction<void(FName)> OnPicked;
+	void Bind() { OnClicked.AddUniqueDynamic(this, &ThisClass::HandleClicked); }
+
+private:
+	UFUNCTION()
+	void HandleClicked() { if (OnPicked) OnPicked(QuestId); }
+};
+
+/**
+ * Briefing panel of the main-menu stage page: a glass hologram standing on the right, hinged at its right edge.
+ * Rows are laid out flat and projected one by one. No raid state changes while browsing.
+ */
 UCLASS()
 class KNIGHT_API UKnightQuestMenuWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
 public:
+	/** Flat layout size in Slate units; the owner sizes the host to this. */
+	static constexpr float PanelWidth = 530.f;
+	static constexpr float PanelHeight = 920.f;
+
 	void RefreshQuests();
 	/** Bind the valid map choices for this region; only the map-selected quest is displayed. */
 	void SetRegionQuests(FName RegionId, const FText& RegionName, const TArray<FName>& QuestIds, bool bAnimate = true);
@@ -43,6 +75,11 @@ public:
 	UWidget* GetFocusButton() const;
 	bool FocusSocketRewards();
 	bool HasSocketRewardFocus() const;
+	/** Where the leaning panel's visible edges sit inside its flat rectangle, for the map's leader line. */
+	FMargin GetLeaderInset() const;
+	/** Launch is a hold: mouse, Enter and the pad's confirm charge the bar; letting go early drains it. */
+	static constexpr float LaunchHoldTime = .7f;
+	float GetLaunchHoldProgress() const { return LaunchHold; }
 	FKnightQuestLaunchRequested OnLaunchRequested;
 	FKnightQuestSelectionChanged OnSelectionChanged;
 	FSimpleMulticastDelegate OnPanelReady;
@@ -59,10 +96,19 @@ private:
 	void BuildLayout();
 	void RebuildRegionContent();
 	void RefreshDetails();
+	/** Launches at once when everything allows it; the hold calls it when the bar is full. */
 	void HandleLaunchClicked();
+	void BeginLaunchHold();
+	void EndLaunchHold();
+	void TickLaunchHold(float DeltaTime);
 	FText GetAvailability(const UKnightQuestDefinition* Quest, bool& bCanLaunch) const;
-	void AddRewardRow(const struct FknightRaidReward& Reward, const FText& Condition);
-	void AddSection(const FText& Label);
+	void TickPanelFade(float DeltaTime);
+	void RebuildDifficultyRows(const UKnightQuestDefinition* Selected);
+	void HandleRowPicked(FName QuestId);
+	/** Adds a child that gets its own perspective transform; everything inside it rides along. */
+	UVerticalBoxSlot* AddRow(UVerticalBox* Column, UWidget* Row, const FMargin& RowPadding);
+	void AddCaption(const FText& Label, float Top);
+	UWidget* MakeRewardTile(const FknightRaidReward& Reward, int32 RewardIndex, float Size, const FText& Name);
 	void AddSocketRewards(const UKnightQuestDefinition& Quest);
 	void UpdateSocketRewardTooltip();
 	static void SetButtonLabel(UCommonButtonBase* Button, const FText& Label);
@@ -70,9 +116,23 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<const UKnightQuestCatalog> Catalog;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> RegionHeading;
-	UPROPERTY(Transient) TObjectPtr<UBorder> DetailBorder;
+	UPROPERTY(Transient) TObjectPtr<UKnightHoloGlass> Glass;
+	UPROPERTY(Transient) TObjectPtr<UWidget> HeaderRuler;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> TargetCaption;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> DetailTitle;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> DifficultyCaption;
+	UPROPERTY(Transient) TObjectPtr<UVerticalBox> DifficultyRows;
+	UPROPERTY(Transient) TObjectPtr<UWidget> HeaderDivider;
+	/** Shown instead of the launch bar when the quest cannot launch: "잠김" and the reason. */
+	UPROPERTY(Transient) TObjectPtr<UWidget> LockedBar;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> LockedWord;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> LaunchLabel;
+	UPROPERTY(Transient) TObjectPtr<UKnightHoloDecor> LaunchBar;
+	/** Hold progress on the right of the bar, shown only while charging. */
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> LaunchPercent;
+	/** Label of the selected difficulty row (or a hidden placeholder): "일반", "어려움", "튜토리얼", "맵 탐색". */
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> DifficultyBadge;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> BadgePlaceholder;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> DetailAvailability;
 	UPROPERTY(Transient) TObjectPtr<UScrollBox> RewardScroll;
 	UPROPERTY(Transient) TObjectPtr<UVerticalBox> RewardRows;
@@ -85,6 +145,9 @@ private:
 	TArray<FText> SocketRewardDetails;
 	int32 ShownSocketReward = INDEX_NONE;
 	TSet<FString> ReportedMissingIcons;
+	TArray<TWeakObjectPtr<UWidget>> ProjectedRows;
+	/** Row clicks are applied next tick: the click handler must not rebuild the row that is still dispatching it. */
+	FName PendingRowPick;
 	UPROPERTY(Transient)
 	TObjectPtr<UCommonButtonBase> LaunchButton;
 	UPROPERTY(Transient)
@@ -94,6 +157,8 @@ private:
 	FText ActiveRegionName;
 	FName SelectedQuestId;
 	FName DisplayedQuestId;
+	float LaunchHold = 0.f;
+	bool bLaunchHeld = false;
 	bool bPanelChanging = false;
 	bool bFadingOut = false;
 	float FadeElapsed = 0.f;

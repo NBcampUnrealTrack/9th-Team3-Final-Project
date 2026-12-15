@@ -1,4 +1,7 @@
 #include "KnightMainMenuWidget.h"
+#include "Menu/UI/KnightHoloSurface.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Menu/UI/KnightHoloButtonStyle.h"
 #include "Input/KnightMenuHints.h"
 #include "Menu/UI/KnightOperationMapStateSubsystem.h"
 #include "Menu/UI/KnightOperationMapPresentation.h"
@@ -34,6 +37,7 @@
 #include "Codex/KnightCodexWidget.h"
 #include "Codex/KnightCodexData.h"
 #include "Menu/UI/KnightMenuGuideOverlay.h"
+#include "Menu/UI/KnightHoloPanel.h"
 #include "Input/knightInputPromptDevice.h"
 #include "Quest/KnightProgressionIds.h"
 #include "Menu/KnightMaintenanceCameraRig.h"
@@ -48,6 +52,7 @@
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/SizeBox.h"
+#include "Components/SizeBoxSlot.h"
 #include "Components/VerticalBox.h"
 #include "Components/WidgetSwitcher.h"
 #include "EngineUtils.h"
@@ -135,9 +140,10 @@ void UKnightMainMenuWidget::NativeOnInitialized()
 	ValidateRequiredWidget(Button_Maintenance, TEXT("Button_Maintenance"));
 	ValidateRequiredWidget(Button_Settings, TEXT("Button_Settings"));
 	ValidateRequiredWidget(Button_Codex, TEXT("Button_Codex"));
-	for (UCommonButtonBase* Button : { Button_Stage.Get(), Button_ReturnToTitle.Get(), Button_Maintenance.Get(), Button_Settings.Get(),
-		Button_Codex.Get() })
-		UKnightButtonFillExtension::SetLabelFitted(Button, FLinearColor(FColor(36, 60, 88)));
+	if (!BuildHoloHome())
+		for (UCommonButtonBase* Button : { Button_Stage.Get(), Button_ReturnToTitle.Get(), Button_Maintenance.Get(), Button_Settings.Get(),
+			Button_Codex.Get() })
+			UKnightButtonFillExtension::SetLabelFitted(Button, FLinearColor(FColor(36, 60, 88)));
 	// The runtime menu depends on CommonUI, not the concrete knightUI button module.
 	if (Button_Maintenance)
 		if (UFunction* ConfigureInk = Button_Maintenance->FindFunction(TEXT("ConfigureDisabledLabelColor")))
@@ -146,15 +152,18 @@ void UKnightMainMenuWidget::NativeOnInitialized()
 			struct FParams { FLinearColor Color; } Params { FLinearColor(FColor(176, 176, 176)) };
 			Button_Maintenance->ProcessEvent(ConfigureInk, &Params);
 		}
-	BuildMaintenanceFooterBack();
+	BuildBackChip();
 	if (auto* Row = Cast<UHorizontalBox>(GetWidgetFromName(TEXT("Panel_StageHints"))))
 	{
 		using namespace KnightMenuHints;
+		// Holo keycaps and captions; the back button is its own chip in the bottom-right corner (PlaceBackChip).
 		auto* Style = Cast<UTextBlock>(GetWidgetFromName(TEXT("Panel_StageHints_Label0")));
-		Fill(*this, *Row, {{{Left, Right}, LOCTEXT("StageCycleHint", "지역 전환")},
-			{{Up, Down}, LOCTEXT("QuestCycleHint", "퀘스트 전환")},
-			{{Confirm}, LOCTEXT("LaunchHint", "출격")}}, Style);
+		if (Style) Style->SetColorAndOpacity(FSlateColor(KnightHolo::Col(KnightHolo::Ink, .82f)));
+		Fill(*this, *Row, {{{Left, Right}, LOCTEXT("StageRegionHint", "지역")},
+			{{Up, Down}, LOCTEXT("StageDifficultyHint", "난이도")},
+			{{Confirm}, LOCTEXT("LaunchHoldHint", "길게 눌러 출격")}}, Style, true);
 	}
+	StyleStageHeader();
 	if (Button_Stage) Button_Stage->OnClicked().AddUObject(this, &ThisClass::HandleStageClicked);
 	if (Button_ReturnToTitle) Button_ReturnToTitle->OnClicked().AddUObject(this, &ThisClass::HandleReturnToTitleClicked);
 	if (Button_Maintenance) Button_Maintenance->OnClicked().AddUObject(this, &ThisClass::HandleMaintenanceClicked);
@@ -469,7 +478,6 @@ bool UKnightMainMenuWidget::ApplyPage(EKnightMainMenuPage NewPage, bool bAllowDu
 	}
 	// Settings and the codex bring their own close buttons.
 	UpdateBackVisibility(NewPage == EKnightMainMenuPage::Home || NewPage == EKnightMainMenuPage::Settings || NewPage == EKnightMainMenuPage::Codex);
-	ApplyMaintenanceBackPresentation(NewPage == EKnightMainMenuPage::Maintenance);
 	RefreshTravelControls();
 	if (!IsTravelPending() && GetFlow() && GetFlow()->GetCurrentFlowState() == EKnightFlowState::MainMenu)
 	{
@@ -699,65 +707,111 @@ void UKnightMainMenuWidget::EnsureCodexWidget()
 	CodexWidget->OnClosed.AddUniqueDynamic(this, &ThisClass::HandleCodexClosed);
 }
 
-void UKnightMainMenuWidget::BuildMaintenanceFooterBack()
+void UKnightMainMenuWidget::BuildBackChip()
 {
-	// Reuse the already bound Back button: its mouse click and Escape both call RequestBack(),
-	// including the Maintenance dialog/picker-first route. Only its Maintenance content changes.
+	// Reuse the already bound Back button: its mouse click, Escape and gamepad B all call RequestBack(),
+	// including the Maintenance dialog/picker-first route. Every page shows it as the same chip in the same corner.
 	UUserWidget* const ButtonWidget = Cast<UUserWidget>(Button_Back);
 	UOverlay* const Layers = ButtonWidget ? Cast<UOverlay>(ButtonWidget->GetWidgetFromName(TEXT("Overlay_Root"))) : nullptr;
-	NormalBackContent = ButtonWidget ? ButtonWidget->GetWidgetFromName(TEXT("Txt_Label")) : nullptr;
-	if (!Layers || !NormalBackContent || !ButtonWidget->WidgetTree) return;
-	if (const UCommonButtonStyle* const Style = Button_Back->GetStyle()) NormalBackStyle = Style->GetClass();
-	if (const UCanvasPanelSlot* const BackSlot = Cast<UCanvasPanelSlot>(Button_Back->Slot))
+	UWidget* const OldLabel = ButtonWidget ? ButtonWidget->GetWidgetFromName(TEXT("Txt_Label")) : nullptr;
+	if (!Layers || !OldLabel || !ButtonWidget->WidgetTree) return;
+	// The chip decor draws frame, fill and states; the button style itself stays invisible.
+	UKnightHoloButtonStyle::Apply(Button_Back, UKnightHoloBackButtonStyle::StaticClass());
+	OldLabel->SetVisibility(ESlateVisibility::Collapsed);
+	// The chip shows focus with its own fill in the page palette; drop the button's focus brackets and pad outline,
+	// which only knew orange and cyan and clashed with the chip on the other page.
+	if (UFunction* const Configure = Button_Back->FindFunction(TEXT("ConfigureHoloMenuItem"))) Button_Back->ProcessEvent(Configure, nullptr);
+
+	using namespace KnightHolo;
+	UKnightHoloDecor* const Chip = UKnightHoloDecor::Make(ButtonWidget->WidgetTree, EKnightHoloDecor::BackChip, Col(Line, 1.f));
+	Chip->Edit().Watch = Button_Back;
+	BackChip = Chip;
+	if (UOverlaySlot* const ChipSlot = Cast<UOverlaySlot>(Layers->InsertChildAt(0, Chip)))
 	{
-		NormalBackPosition = BackSlot->GetPosition();
-		NormalBackAnchors = BackSlot->GetAnchors();
+		ChipSlot->SetHorizontalAlignment(HAlign_Fill);
+		ChipSlot->SetVerticalAlignment(VAlign_Fill);
 	}
 
-	const TSubclassOf<UCommonTextStyle> CaptionStyle = LoadClass<UCommonTextStyle>(nullptr,
-		TEXT("/Game/Knight/UI/Style/TS_Knight_Caption.TS_Knight_Caption_C"));
-	MaintenanceBackContent = ButtonWidget->WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("MaintenanceBackFooter"));
-	MaintenanceBackContent->SetVisibility(ESlateVisibility::Collapsed);
-	UOverlaySlot* const ContentSlot = Layers->AddChildToOverlay(MaintenanceBackContent);
-	ContentSlot->SetHorizontalAlignment(HAlign_Center);
+	auto* const Content = ButtonWidget->WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("BackChipContent"));
+	Content->SetVisibility(ESlateVisibility::HitTestInvisible);
+	UOverlaySlot* const ContentSlot = Layers->AddChildToOverlay(Content);
+	ContentSlot->SetHorizontalAlignment(HAlign_Fill);
 	ContentSlot->SetVerticalAlignment(VAlign_Center);
-	ContentSlot->SetPadding(FMargin(15.f, 8.f)); // Invisible click area beyond the visible keycap and label.
+	ContentSlot->SetPadding(FMargin(34.f, 11.f, 12.f, 11.f)); // Left room for the chevron the chip draws.
 
-	auto* Keycap = ButtonWidget->WidgetTree->ConstructWidget<UknightInputGlyph>(UknightInputGlyph::StaticClass(), TEXT("MaintenanceBackKeycap"));
-	Keycap->SetShortcut(KnightMaintenanceShortcuts::Back.Keyboard, KnightMaintenanceShortcuts::Back.Gamepad);
-	MaintenanceBackContent->AddChildToHorizontalBox(Keycap)->SetVerticalAlignment(VAlign_Center);
-	UCommonTextBlock* const Return = ButtonWidget->WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("MaintenanceBackReturn"));
+	UCommonTextBlock* const Return = ButtonWidget->WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), TEXT("BackChipLabel"));
 	Return->SetText(LOCTEXT("MaintenanceBackFooter", "돌아가기"));
-	if (CaptionStyle) Return->SetStyle(CaptionStyle);
-	Return->SetStyle(nullptr); // Keep the caption font without reapplying its old blue color.
-	Return->SetColorAndOpacity(FSlateColor(KnightMaintenancePresentation::Secondary));
-	UHorizontalBoxSlot* const ReturnSlot = MaintenanceBackContent->AddChildToHorizontalBox(Return);
+	Return->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 17, 60));
+	Return->SetColorAndOpacity(FSlateColor(Col(Ink, .92f)));
+	UHorizontalBoxSlot* const ReturnSlot = Content->AddChildToHorizontalBox(Return);
 	ReturnSlot->SetVerticalAlignment(VAlign_Center);
-	ReturnSlot->SetPadding(FMargin(9.f, 0.f, 0.f, 0.f));
+	ReturnSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+
+	auto* Keycap = ButtonWidget->WidgetTree->ConstructWidget<UknightInputGlyph>(UknightInputGlyph::StaticClass(), TEXT("BackChipKeycap"));
+	Keycap->SetShortcut(KnightMenuHints::Back.Keyboard, KnightMenuHints::Back.Gamepad);
+	// Fixed keycap width: the chip is right-anchored, so "Esc" vs a pad glyph must not move the label.
+	USizeBox* const KeycapBox = ButtonWidget->WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BackChipKeycapBox"));
+	KeycapBox->SetWidthOverride(40.f);
+	if (USizeBoxSlot* const InBox = Cast<USizeBoxSlot>(KeycapBox->AddChild(Keycap))) InBox->SetHorizontalAlignment(HAlign_Center);
+	UHorizontalBoxSlot* const KeycapSlot = Content->AddChildToHorizontalBox(KeycapBox);
+	KeycapSlot->SetVerticalAlignment(VAlign_Center);
+	KeycapSlot->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
 }
 
-void UKnightMainMenuWidget::ApplyMaintenanceBackPresentation(bool bMaintenance)
+void UKnightMainMenuWidget::PlaceBackChip()
 {
-	if (!Button_Back || !MaintenanceBackContent || !NormalBackContent) return;
-	NormalBackContent->SetVisibility(ESlateVisibility::Collapsed);
-	MaintenanceBackContent->SetVisibility(ESlateVisibility::HitTestInvisible);
-	const bool bCrafting = bMaintenance && MaintenanceWidget
-		&& MaintenanceWidget->GetDestination() == EKnightMaintenanceDestination::Crafting;
-	if (bMaintenance)
+	if (!Button_Back) return;
+	// Transitions wrap the button in a retainer for their fades; move whatever sits on the canvas.
+	UWidget* Placed = Button_Back;
+	if (!Cast<UCanvasPanelSlot>(Placed->Slot) && Placed->GetParent()) Placed = Placed->GetParent();
+	UCanvasPanelSlot* const BackSlot = Cast<UCanvasPanelSlot>(Placed->Slot);
+	if (!BackSlot) return;
+	// Bottom-right on every page, its right edge in line with the briefing panel on the operation map.
+	static const FAnchors Corner(1.f, 1.f);
+	static const FVector2D Alignment(1.0, 1.0), Position(-96.0, -40.0);
+	if (BackSlot->GetAnchors().Minimum != Corner.Minimum || BackSlot->GetAnchors().Maximum != Corner.Maximum) BackSlot->SetAnchors(Corner);
+	if (BackSlot->GetAlignment() != Alignment) BackSlot->SetAlignment(Alignment);
+	if (!BackSlot->GetPosition().Equals(Position, .5)) BackSlot->SetPosition(Position);
+	if (!BackSlot->GetAutoSize()) BackSlot->SetAutoSize(true);
+
+	// Hangar pages use the ice-cyan hologram; Crafting, Enhancement and Sockets their own warm amber palette.
+	const int8 Warm = CurrentPage == EKnightMainMenuPage::Maintenance ? 1 : 0;
+	if (Warm == BackChipWarm || !BackChip) return;
+	BackChipWarm = Warm;
+	using namespace KnightHolo;
+	UKnightHoloDecor::FStyle& Style = BackChip->Edit();
+	Style.Color = Warm ? KnightMaintenancePresentation::Accent : FLinearColor(Line);
+	Style.Accent = Warm ? KnightMaintenancePresentation::WarmHighlight : FLinearColor(Accent);
+	Style.Fill = Warm ? FLinearColor(FColor(20, 12, 6)) : FLinearColor(Glass);
+	if (UUserWidget* const ButtonWidget = Cast<UUserWidget>(Button_Back))
 	{
-		const TSubclassOf<UCommonButtonStyle> FooterStyle = LoadClass<UCommonButtonStyle>(nullptr,
-			TEXT("/Game/Knight/UI/Style/BS_Knight_MaintenanceFooterBack.BS_Knight_MaintenanceFooterBack_C"));
-		if (FooterStyle) Button_Back->SetStyle(FooterStyle);
+		if (auto* const Keycap = Cast<UknightInputGlyph>(ButtonWidget->GetWidgetFromName(TEXT("BackChipKeycap")))) Keycap->SetHoloLook(!Warm);
+		if (auto* const Label = Cast<UTextBlock>(ButtonWidget->GetWidgetFromName(TEXT("BackChipLabel"))))
+			Label->SetColorAndOpacity(FSlateColor(Warm ? KnightMaintenancePresentation::Primary : Col(Ink, .92f)));
 	}
-	else if (NormalBackStyle) Button_Back->SetStyle(NormalBackStyle);
-	if (UCanvasPanelSlot* const BackSlot = Cast<UCanvasPanelSlot>(Button_Back->Slot))
+}
+
+void UKnightMainMenuWidget::StyleStageHeader()
+{
+	// "OPERATION" over a ruler, as in the hangar hologram; the big Korean heading is dropped with the old flat page.
+	using namespace KnightHolo;
+	if (auto* const Caption = Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_StageCaption"))))
 	{
-		const float PanelWidth = bCrafting ? .29f : bMaintenance && MaintenanceWidget
-			&& MaintenanceWidget->GetDestination() == EKnightMaintenanceDestination::Sockets ? .23f : .30f;
-		const float Shift = bMaintenance ? PanelWidth * KnightMaintenancePresentation::PanelArtworkInset : 0.f;
-		BackSlot->SetAnchors(FAnchors(NormalBackAnchors.Minimum.X + Shift, NormalBackAnchors.Minimum.Y,
-			NormalBackAnchors.Maximum.X + Shift, NormalBackAnchors.Maximum.Y));
-		BackSlot->SetPosition(bMaintenance ? FVector2D(bCrafting ? -56.f : -48.f, -40.f) : NormalBackPosition);
+		if (auto* const Common = Cast<UCommonTextBlock>(Caption)) Common->SetStyle(nullptr);
+		Caption->SetText(INVTEXT("OPERATION"));
+		Caption->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 14, 700));
+		Caption->SetColorAndOpacity(FSlateColor(Col(Accent, .85f)));
+	}
+	if (UWidget* const Heading = GetWidgetFromName(TEXT("Txt_StageHeading"))) Heading->SetVisibility(ESlateVisibility::Collapsed);
+	UWidget* const OldAccent = GetWidgetFromName(TEXT("Img_StageAccent"));
+	UVerticalBox* const Header = OldAccent ? Cast<UVerticalBox>(OldAccent->GetParent()) : nullptr;
+	if (!Header) return;
+	OldAccent->SetVisibility(ESlateVisibility::Collapsed);
+	UKnightHoloDecor* const Ruler = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::Ruler, Col(Line, .6f), FVector2f(440.f, 8.f));
+	if (UVerticalBoxSlot* const RulerSlot = Cast<UVerticalBoxSlot>(Header->InsertChildAt(Header->GetChildIndex(OldAccent) + 1, Ruler)))
+	{
+		RulerSlot->SetHorizontalAlignment(HAlign_Left);
+		RulerSlot->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
 	}
 }
 
@@ -770,17 +824,43 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 	UCanvasPanel* const Home = Cast<UCanvasPanel>(Panel_Home);
 	if (!Home) return;
 	MaintenanceSubmenu = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Panel_MaintenanceSubmenu"));
-	MaintenanceSubmenu->SetBrushColor(FLinearColor(0.006f, 0.014f, 0.026f, 0.94f));
-	MaintenanceSubmenu->SetPadding(FMargin(10.f));
+	// With the hologram home the choices stand on a small glass panel of their own beside it; otherwise a flat card.
+	const bool bHolo = HoloPanel != nullptr;
+	const FVector2f HoloSize(340.f, 324.f);
+	if (bHolo)
+	{
+		MaintenanceSubmenu->SetBrush(FSlateNoResource());
+		MaintenanceSubmenu->SetPadding(FMargin(0.f));
+	}
+	else
+	{
+		MaintenanceSubmenu->SetBrush(FSlateRoundedBoxBrush(KnightHolo::Col(KnightHolo::Glass, .9f), 0.f, KnightHolo::Col(KnightHolo::Line, .7f), 1.f));
+		MaintenanceSubmenu->SetPadding(FMargin(10.f));
+	}
 	UCanvasPanelSlot* const CardSlot = Home->AddChildToCanvas(MaintenanceSubmenu);
-	CardSlot->SetSize(FVector2D(260.f, 212.f));
+	CardSlot->SetSize(bHolo ? FVector2D(HoloSize) : FVector2D(260.f, 212.f));
 	CardSlot->SetZOrder(10);
 	MaintenanceSubmenu->SetVisibility(ESlateVisibility::Collapsed);
 	UVerticalBox* const Options = WidgetTree->ConstructWidget<UVerticalBox>();
-	MaintenanceSubmenu->SetContent(Options);
+	if (bHolo)
+	{
+		UOverlay* const Layers = WidgetTree->ConstructWidget<UOverlay>();
+		MaintenanceSubmenu->SetContent(Layers);
+		MaintenanceHolo = WidgetTree->ConstructWidget<UKnightHoloPanel>(UKnightHoloPanel::StaticClass(), TEXT("Panel_MaintenanceHolo"));
+		MaintenanceHolo->ConfigureSubPanel(HoloSize, 2);
+		MaintenanceHolo->SetCaption(INVTEXT("MAINTENANCE"));
+		MaintenanceHolo->SetLockedLabel(LOCTEXT("SocketLocked", "잠김"));
+		UOverlaySlot* const GlassSlot = Layers->AddChildToOverlay(MaintenanceHolo);
+		GlassSlot->SetHorizontalAlignment(HAlign_Fill); GlassSlot->SetVerticalAlignment(VAlign_Fill);
+		UOverlaySlot* const OptionsSlot = Layers->AddChildToOverlay(Options);
+		OptionsSlot->SetHorizontalAlignment(HAlign_Left); OptionsSlot->SetVerticalAlignment(VAlign_Top);
+		const FVector2f Origin = MaintenanceHolo->GetContentOrigin();
+		OptionsSlot->SetPadding(FMargin(Origin.X, Origin.Y, 0.f, 0.f));
+	}
+	else MaintenanceSubmenu->SetContent(Options);
 	const TSubclassOf<UCommonButtonBase> ButtonClass = LoadClass<UCommonButtonBase>(nullptr,
 		TEXT("/Game/Knight/UI/Common/WBP_KnightButton.WBP_KnightButton_C"));
-	auto AddChoice = [this, Options, ButtonClass](FName Name, const FText& Label, EKnightMaintenanceDestination Destination) -> UCommonButtonBase*
+	auto AddChoice = [this, Options, ButtonClass, bHolo](FName Name, const FText& Label, EKnightMaintenanceDestination Destination) -> UCommonButtonBase*
 	{
 		if (!ButtonClass) return nullptr;
 		UCommonButtonBase* const Button = CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass, Name);
@@ -788,7 +868,23 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 		SetMaintenanceButtonLabel(Button, Label);
 		// Navigation actions are not a persistent selection group.
 		Button->SetIsSelectable(false);
+		if (bHolo)
+		{
+			// Same plain text entry as the home menu; the sub panel paints the selection, fill and lock box.
+			if (const UCommonButtonStyle* const HomeStyle = Button_Stage ? Button_Stage->GetStyle() : nullptr) Button->SetStyle(HomeStyle->GetClass());
+			if (UFunction* const Configure = Button->FindFunction(TEXT("ConfigureHoloMenuItem"))) Button->ProcessEvent(Configure, nullptr);
+			const float Gap = Options->GetChildrenCount() == 0 ? 0.f : 22.f; // the home column's 11 + 11
+			// Left-aligned at its own width like the home column. Stretched to the widest label, a shorter label would sit
+			// centred and every row would re-centre when the selected one turns bold and widens (worst in English).
+			UVerticalBoxSlot* const ChoiceSlot = Options->AddChildToVerticalBox(Button);
+			ChoiceSlot->SetPadding(FMargin(0.f, Gap, 0.f, 0.f));
+			ChoiceSlot->SetHorizontalAlignment(HAlign_Left);
+			Button->SetNavigationRuleExplicit(EUINavigation::Left, Button_Maintenance);
+			Button->OnClicked().AddWeakLambda(this, [this, Destination]() { OpenMaintenanceDestination(Destination); });
+			return Button;
+		}
 		KnightMaintenancePresentation::ConfigureButton(Button, false);
+		UKnightHoloButtonStyle::Apply(Button); // Lobby hologram frame instead of the maintenance screen's plates.
 		USizeBox* const Height = WidgetTree->ConstructWidget<USizeBox>();
 		Height->SetHeightOverride(60.f);
 		if (Destination == EKnightMaintenanceDestination::Sockets)
@@ -818,6 +914,7 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 	MaintenanceCraftingButton = AddChoice(TEXT("MaintenanceChoiceCrafting"), LOCTEXT("MaintenanceChoiceCrafting", "제작"), EKnightMaintenanceDestination::Crafting);
 	MaintenanceEnhancementButton = AddChoice(TEXT("MaintenanceChoiceEnhancement"), LOCTEXT("MaintenanceChoiceEnhancement", "강화"), EKnightMaintenanceDestination::Enhancement);
 	MaintenanceSocketsButton = AddChoice(TEXT("MaintenanceChoiceSockets"), LOCTEXT("MaintenanceChoiceSockets", "소켓"), EKnightMaintenanceDestination::Sockets);
+	if (MaintenanceHolo) MaintenanceHolo->SetItems({ MaintenanceCraftingButton.Get(), MaintenanceEnhancementButton.Get(), MaintenanceSocketsButton.Get() }, nullptr);
 	RefreshSocketAccess();
 	MaintenanceWidget = CreateWidget<UKnightMaintenanceWidget>(GetOwningPlayer(), UKnightMaintenanceWidget::GetSharedWidgetClass());
 	if (!MaintenanceWidget) return;
@@ -866,6 +963,7 @@ bool UKnightMainMenuWidget::CanOpenMaintenance() const
 void UKnightMainMenuWidget::RefreshMaintenanceAccess()
 {
 	RefreshSocketAccess();
+	RefreshHoloHome();
 	const auto* Progress = GetGameInstance() ? GetGameInstance()->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
 	const bool bUnlocked = Progress && Progress->IsMaintenanceUnlocked();
 	if (Button_Maintenance)
@@ -878,6 +976,62 @@ void UKnightMainMenuWidget::RefreshMaintenanceAccess()
 		SetMaintenanceSubmenuOpen(false);
 		if (CurrentPage == EKnightMainMenuPage::Maintenance) ApplyPage(EKnightMainMenuPage::Home, true);
 	}
+}
+
+bool UKnightMainMenuWidget::BuildHoloHome()
+{
+	UCanvasPanel* const Home = Cast<UCanvasPanel>(Panel_Home);
+	UWidget* const Menu = WidgetTree ? WidgetTree->FindWidget(TEXT("VerticalBox_Menu")) : nullptr;
+	UCanvasPanelSlot* const MenuSlot = Menu ? Cast<UCanvasPanelSlot>(Menu->Slot) : nullptr;
+	UVerticalBox* const Column = Cast<UVerticalBox>(Menu);
+	if (!Home || !MenuSlot || !Column) return false;
+
+	// Panel on the left of the hangar floor, vertically a little below centre (1920x1080 layout units).
+	const FVector2D PanelPosition(108.f, 48.f);
+	HoloPanel = WidgetTree->ConstructWidget<UKnightHoloPanel>(UKnightHoloPanel::StaticClass(), TEXT("Panel_HomeHolo"));
+	UWidget* const Fade = WidgetTree->FindWidget(TEXT("Img_Fade"));
+	const int32 Index = Fade && Fade->GetParent() == Home ? Home->GetChildIndex(Fade) + 1 : 0;
+	UCanvasPanelSlot* const PanelSlot = Cast<UCanvasPanelSlot>(Home->InsertChildAt(Index, HoloPanel));
+	if (!PanelSlot) { HoloPanel = nullptr; return false; }
+	PanelSlot->SetAnchors(FAnchors(0.f, 0.5f));
+	PanelSlot->SetAlignment(FVector2D(0.f, 0.5f));
+	PanelSlot->SetPosition(PanelPosition);
+	PanelSlot->SetSize(FVector2D(UKnightHoloPanel::PanelWidth, UKnightHoloPanel::PanelHeight));
+
+	// The menu column keeps its buttons (and every name the checks look up); it just moves inside the panel.
+	MenuSlot->SetAnchors(FAnchors(0.f, 0.5f));
+	MenuSlot->SetAlignment(FVector2D::ZeroVector);
+	MenuSlot->SetPosition(PanelPosition + FVector2D(89.f, 104.f - UKnightHoloPanel::PanelHeight * 0.5f));
+	if (UWidget* const Header = WidgetTree->FindWidget(TEXT("VerticalBox_HomeHeader"))) Header->SetVisibility(ESlateVisibility::Collapsed);
+
+	TArray<UUserWidget*> Numbered;
+	for (UCommonButtonBase* Button : { Button_Stage.Get(), Button_Maintenance.Get(), Button_Codex.Get(), Button_Settings.Get(), Button_ReturnToTitle.Get() })
+	{
+		if (!Button) continue;
+		// knightUI's button; this module only knows CommonUI, so call it by name like ConfigureDisabledLabelColor.
+		if (UFunction* const Configure = Button->FindFunction(TEXT("ConfigureHoloMenuItem"))) Button->ProcessEvent(Configure, nullptr);
+		if (UVerticalBoxSlot* const ItemSlot = Cast<UVerticalBoxSlot>(Button->Slot))
+			ItemSlot->SetPadding(Button == Button_ReturnToTitle ? FMargin(0.f, 24.f, 0.f, 0.f) : FMargin(0.f, 11.f));
+		if (Button != Button_ReturnToTitle) Numbered.Add(Button);
+	}
+	HoloPanel->SetItems(Numbered, Button_ReturnToTitle);
+	HoloPanel->SetCaption(INVTEXT("HANGAR"));
+	HoloPanel->SetLockedLabel(LOCTEXT("SocketLocked", "잠김"));
+	RefreshHoloHome();
+	return true;
+}
+
+void UKnightMainMenuWidget::RefreshHoloHome()
+{
+	if (!HoloPanel) return;
+	const UGameInstance* const Instance = GetGameInstance();
+	const auto* Progress = Instance ? Instance->GetSubsystem<UknightProgressionSubsystem>() : nullptr;
+	const auto* Saves = Instance ? Instance->GetSubsystem<UknightSaveSubsystem>() : nullptr;
+	// Maintenance opens once the tutorial is done (IsMaintenanceUnlocked); say so instead of only greying the row.
+	HoloPanel->SetLockReason(Button_Maintenance, Progress && Progress->IsMaintenanceUnlocked() ? FText::GetEmpty()
+		: LOCTEXT("UnlockAfterTutorial", "튜토리얼 완료 후 해금"));
+	const int32 SlotNumber = Saves ? Saves->GetActiveFixedSlotNumber() : 0;
+	HoloPanel->SetFooter(SlotNumber > 0 ? FText::AsCultureInvariant(FString::Printf(TEXT("SLOT %02d"), SlotNumber)) : FText::GetEmpty());
 }
 
 void UKnightMainMenuWidget::HandleMaintenanceSaveFinished(bool bSuccess)
@@ -896,6 +1050,7 @@ void UKnightMainMenuWidget::RefreshSocketAccess()
 	{
 		MaintenanceSocketsButton->SetIsEnabled(bMaintenanceTravelControlsEnabled && GetFlow() && GetFlow()->CanOpenSockets());
 		MaintenanceSocketsButton->SetToolTipText(bUnlocked ? FText::GetEmpty() : LOCTEXT("SocketUnlockHint", "잔열 토벌 후 해금"));
+		if (MaintenanceHolo) MaintenanceHolo->SetLockReason(MaintenanceSocketsButton, bUnlocked ? FText::GetEmpty() : LOCTEXT("SocketUnlockHint", "잔열 토벌 후 해금"));
 	}
 }
 
@@ -913,12 +1068,18 @@ void UKnightMainMenuWidget::SetMaintenanceSubmenuOpen(bool bOpen)
 	RefreshSocketAccess();
 	bOpen = bOpen && CanOpenMaintenance();
 	if (!MaintenanceSubmenu) return;
+	const bool bWasOpen = MaintenanceSubmenu->GetVisibility() == ESlateVisibility::Visible;
+	// Projection in and out; only the drawing animates, the choices work (and hide) at once.
+	if (bOpen && !bWasOpen && MaintenanceHolo) MaintenanceHolo->PlayReveal();
+	if (!bOpen && bWasOpen && HoloPanel && CurrentPage == EKnightMainMenuPage::Home) HoloPanel->PlayGuestClose();
 	MaintenanceSubmenu->SetVisibility(bOpen ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
 	if (Button_Maintenance)
 	{
 		if (bOpen) Button_Maintenance->SetNavigationRuleExplicit(EUINavigation::Right, MaintenanceCraftingButton);
 		else Button_Maintenance->SetNavigationRuleBase(EUINavigation::Right, EUINavigationRule::Escape);
 	}
+	// The home entry stays selected (and its panel upright) while its choices are showing.
+	if (HoloPanel) HoloPanel->SetPinnedItem(bOpen ? Button_Maintenance.Get() : nullptr);
 	if (bOpen) { ForceLayoutPrepass(); PlaceMaintenanceSubmenu(); }
 }
 
@@ -929,6 +1090,7 @@ void UKnightMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 	if (CodexTransition) CodexTransition->Tick(InDeltaTime);
 	if (MaintenanceWidget) MaintenanceWidget->TickExit(InDeltaTime);
 	UpdateGuide(InDeltaTime);
+	PlaceBackChip();
 	if (CurrentPage == EKnightMainMenuPage::Home && MaintenanceSubmenu && (MaintenanceSubmenu->GetVisibility() == ESlateVisibility::Visible))
 		PlaceMaintenanceSubmenu();
 }
@@ -941,6 +1103,20 @@ void UKnightMainMenuWidget::PlaceMaintenanceSubmenu()
 	const FGeometry& Home = Panel_Home->GetCachedGeometry();
 	const FGeometry& Item = Button_Maintenance->GetCachedGeometry();
 	if (Home.GetLocalSize().IsNearlyZero() || Item.GetLocalSize().IsNearlyZero()) return;
+	if (HoloPanel && MaintenanceHolo)
+	{
+		// The choices are the part of the home panel's glass just past its right edge, first choice level with 정비, so
+		// they share its camera (smaller with depth, leaning with it). Every value here is layout, never a position
+		// measured on screen: those trail by a frame and would feed this placement back into itself.
+		const float HostMid = HoloPanel->GetItemMidY(Button_Maintenance);
+		if (HostMid < 0.f) return;
+		const float FirstRowHeight = MaintenanceCraftingButton ? MaintenanceCraftingButton->GetDesiredSize().Y : 59.f;
+		const FVector2f Offset(HoloPanel->GetPanelSize().X + 40.f, HostMid - (MaintenanceHolo->GetContentOrigin().Y + FirstRowHeight * 0.5f));
+		MaintenanceHolo->SetPlaneHost(HoloPanel, Offset);
+		const FVector2D HostTopLeft = Home.AbsoluteToLocal(HoloPanel->GetCachedGeometry().LocalToAbsolute(FVector2D::ZeroVector));
+		SubmenuSlot->SetPosition(HostTopLeft + FVector2D(Offset));
+		return;
+	}
 	const FVector2D Right = Home.AbsoluteToLocal(Item.LocalToAbsolute(FVector2D(Item.GetLocalSize().X, 0.f)));
 	const FVector2D Size = SubmenuSlot->GetSize();
 	SubmenuSlot->SetPosition(FVector2D(
@@ -960,7 +1136,6 @@ void UKnightMainMenuWidget::OpenMaintenanceDestination(EKnightMaintenanceDestina
 	if (!ApplyPage(EKnightMainMenuPage::Maintenance, false)) return;
 	bReturnToWeaponEquipment = false;
 	bMaterialsShortcutEntry = bStartInMaterials;
-	ApplyMaintenanceBackPresentation(true);
 	MaintenanceSwitcher->SetActiveWidget(MaintenanceWidget);
 	if (MaintenanceCameraRig.IsValid()) MaintenanceCameraRig->FocusSlot(
 		Destination == EKnightMaintenanceDestination::Enhancement ? knightGameplayTags::Equipment_Slot_Weapon : FGameplayTag());
@@ -1044,7 +1219,11 @@ void UKnightMainMenuWidget::EnsureQuestWidget()
 	});
 	QuestWidget->OnLaunchRequested.AddUObject(this, &ThisClass::HandleQuestLaunchRequested);
 	QuestWidget->OnSelectionChanged.AddUObject(this, &ThisClass::HandleQuestSelectionChanged);
-	if (Map_Stages) Map_Stages->SetLeaderTarget(QuestWidget);
+	if (Map_Stages)
+	{
+		Map_Stages->SetLeaderTarget(QuestWidget);
+		Map_Stages->SetLeaderTargetInset(QuestWidget->GetLeaderInset());
+	}
 }
 
 bool UKnightMainMenuWidget::SelectQuest(FName QuestId)
@@ -1334,10 +1513,17 @@ void UKnightMainMenuWidget::PlaceQuestPanel()
 	if (!QuestWidget) return;
 	if (UCanvasPanelSlot* const QuestCanvasSlot = Cast<UCanvasPanelSlot>(QuestWidget->Slot))
 	{
-		// The map and detail stay side by side; the empty host area passes clicks to the map.
-		QuestCanvasSlot->SetAnchors(FAnchors(0.69f, 0.04f, 1.f, 0.96f));
-		QuestCanvasSlot->SetAlignment(FVector2D::ZeroVector);
-		QuestCanvasSlot->SetOffsets(FMargin(0.f, 0.f, 24.f, 0.f));
+		// Briefing hologram standing at the right of the hangar, hinged on its right edge (sortie layout at 1920x1080),
+		// ending above the back button. The host is inset from the screen, so its anchor is converted to put the panel
+		// against the screen's right edge. The empty host area passes clicks to the map.
+		FAnchors Host(0.f, 0.f, 1.f, 1.f);
+		if (const UCanvasPanelSlot* const HostSlot = Panel_QuestHost ? Cast<UCanvasPanelSlot>(Panel_QuestHost->Slot) : nullptr) Host = HostSlot->GetAnchors();
+		const auto ScreenToHost = [](float Screen, float Min, float Max) { return Max > Min ? (Screen - Min) / (Max - Min) : Screen; };
+		const FVector2D Anchor(ScreenToHost(1.f, Host.Minimum.X, Host.Maximum.X), ScreenToHost(0.5f, Host.Minimum.Y, Host.Maximum.Y));
+		QuestCanvasSlot->SetAutoSize(false);
+		QuestCanvasSlot->SetAnchors(FAnchors(Anchor.X, Anchor.Y));
+		QuestCanvasSlot->SetAlignment(FVector2D(1.f, 0.5f));
+		QuestCanvasSlot->SetOffsets(FMargin(-96.f, -40.f, UKnightQuestMenuWidget::PanelWidth, UKnightQuestMenuWidget::PanelHeight));
 	}
 }
 
@@ -1602,7 +1788,7 @@ void UKnightMainMenuWidget::UpdateGuide(float DeltaTime)
 		break;
 	case EGuideStep::Launch:
 		if (bMapReady && QuestWidget) Target = RectOf(QuestWidget->GetFocusButton());
-		Message = LOCTEXT("GuideStepLaunch", "출격을 눌러 훈련을 시작합니다");
+		Message = LOCTEXT("GuideStepLaunch", "출격을 길게 눌러 훈련을 시작합니다");
 		Index = 2;
 		break;
 	default: break;
@@ -1614,8 +1800,10 @@ void UKnightMainMenuWidget::UpdateGuide(float DeltaTime)
 	const auto* const Device = Player ? Player->GetSubsystem<UknightInputPromptDevice>() : nullptr;
 	const bool bPad = Device && Device->ShouldShowGamepad();
 	const FName Pad = Device ? Device->GetGamepadName() : NAME_None;
-	const FText Confirm = bPad ? FText::Format(LOCTEXT("GuideConfirmPad", "{0} 선택"), UknightInputGlyph::GetKeyLabel(EKeys::Gamepad_FaceButton_Bottom, Pad))
-		: LOCTEXT("GuideConfirmMouse", "클릭 또는 Enter");
+	const FText PadKey = UknightInputGlyph::GetKeyLabel(EKeys::Gamepad_FaceButton_Bottom, Pad);
+	const FText Confirm = GuideStep == EGuideStep::Launch
+		? (bPad ? FText::Format(LOCTEXT("GuideHoldPad", "{0} 길게 누르기"), PadKey) : LOCTEXT("GuideHoldMouse", "클릭 또는 Enter 길게 누르기"))
+		: bPad ? FText::Format(LOCTEXT("GuideConfirmPad", "{0} 선택"), PadKey) : LOCTEXT("GuideConfirmMouse", "클릭 또는 Enter");
 	const FText Skip = bPad ? FText::Format(LOCTEXT("GuideSkipPad", "{0} 길게 눌러 건너뛰기"), UknightInputGlyph::GetKeyLabel(EKeys::Gamepad_FaceButton_Right, Pad))
 		: FText::Format(LOCTEXT("GuideSkipKey", "{0} 건너뛰기"), INVTEXT("Esc"));
 	GuideOverlay->SetTarget(Target, Index, 3, Message, Confirm, Skip);

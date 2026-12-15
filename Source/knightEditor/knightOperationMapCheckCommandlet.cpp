@@ -197,6 +197,19 @@ int32 UknightOperationMapCheckCommandlet::Main(const FString& Params)
 	Panel->OnLaunchRequested.AddLambda([&](FName Quest) { ++Launches; Launched = Quest; });
 	Menu->SelectQuest(Q1); Draw(.20f); Draw(); Capture(TEXT("Fresh_Ready"));
 	Panel->HandleLaunchClicked(); Check(Launches == 1 && Launched == Q1, TEXT("settled displayed quest action has matching authoritative target"));
+	// Launch is a hold: a short press drains away, a full hold launches once. Needs a launchable quest on screen.
+	if (Panel->LaunchButton && Panel->LaunchButton->GetIsEnabled())
+	{
+		const int32 Before = Launches;
+		Panel->BeginLaunchHold(); Draw(.3f);
+		Check(Launches == Before && Panel->GetLaunchHoldProgress() > .3f, TEXT("holding launch charges the bar without launching yet"));
+		Panel->EndLaunchHold(); Draw(.3f);
+		Check(Launches == Before && Panel->GetLaunchHoldProgress() == 0.f, TEXT("short launch press drains without launching"));
+		Panel->BeginLaunchHold(); for (int32 Frame = 0; Frame < 6; ++Frame) Draw(.15f);
+		Check(Launches == Before + 1 && Launched == Q1 && Panel->GetLaunchHoldProgress() == 0.f, TEXT("full launch hold launches exactly once"));
+		Panel->EndLaunchHold(); Launches = Before;
+	}
+	else UE_LOG(LogTemp, Display, TEXT("OperationMap SKIP launch hold: first quest is not launchable in this fixture"));
 	Menu->SelectQuest(Q2); Capture(TEXT("Sweep_00"));
 	const FVector2D PanelSize = Panel->GetCachedGeometry().GetLocalSize();
 	for (int32 Frame = 1; Frame <= 24; ++Frame)
@@ -260,7 +273,8 @@ int32 UknightOperationMapCheckCommandlet::Main(const FString& Params)
 		const FName MenuBefore = Menu->SelectedStageId, MapBefore = Map->SelectedStageId;
 		const auto LockGeometry = Map->GetCachedGeometry();
 		const auto LockView = Map->MakeView(LockGeometry.GetLocalSize());
-		const FVector2D LockPoint = LockGeometry.LocalToAbsolute(Map->ToLocal(Map->Markers[LockedIndex].Location, LockView));
+		// The map is drawn as a perspective table; click where the region is drawn, not where it sits in flat map space.
+		const FVector2D LockPoint = LockGeometry.LocalToAbsolute(Map->ToDrawn(Map->ToLocal(Map->Markers[LockedIndex].Location, LockView), LockGeometry.GetLocalSize()));
 		FPointerEvent LockDown(0, LockPoint, LockPoint, TSet<FKey>{ EKeys::LeftMouseButton }, EKeys::LeftMouseButton, 0, FModifierKeysState());
 		FPointerEvent LockUp(0, LockPoint, LockPoint, TSet<FKey>(), EKeys::LeftMouseButton, 0, FModifierKeysState());
 		Map->NativeOnMouseButtonDown(LockGeometry, LockDown); Map->NativeOnMouseButtonUp(LockGeometry, LockUp); Draw(.2f);
@@ -285,8 +299,12 @@ int32 UknightOperationMapCheckCommandlet::Main(const FString& Params)
 		Check(Map->LeaderTarget.Get() == Panel, TEXT("connector keeps the actual details target"));
         const auto ScrollGeometry = Panel->RewardScroll->GetCachedGeometry();
         const auto LaunchGeometry = Panel->LaunchButton->GetCachedGeometry();
-        const float ScrollBottom = ScrollGeometry.GetAbsolutePosition().Y + ScrollGeometry.GetAbsoluteSize().Y;
-        Check(ScrollBottom <= LaunchGeometry.GetAbsolutePosition().Y && LaunchGeometry.GetAbsoluteSize().Y > 20.f, TEXT("reward scroll stays above fixed accessible launch button at every resolution"));
+        // The briefing panel draws its rows in perspective. The projection keeps top-to-bottom order, so compare the
+        // layout rectangles rather than the drawn corners.
+        const FSlateLayoutTransform ScrollLayout = ScrollGeometry.GetAccumulatedLayoutTransform();
+        const FSlateLayoutTransform LaunchLayout = LaunchGeometry.GetAccumulatedLayoutTransform();
+        const float ScrollBottom = ScrollLayout.GetTranslation().Y + ScrollGeometry.GetLocalSize().Y * ScrollLayout.GetScale();
+        Check(ScrollBottom <= LaunchLayout.GetTranslation().Y && LaunchGeometry.GetAbsoluteSize().Y > 20.f, TEXT("reward scroll stays above fixed accessible launch button at every resolution"));
         const FName BeforeWheel = Panel->DisplayedQuestId;
         const FVector2D Cursor = ScrollGeometry.GetAbsolutePosition()+FVector2D(20,20);
         FPointerEvent RewardWheel(0,Cursor,Cursor,TSet<FKey>(),EKeys::Invalid,-1,FModifierKeysState());

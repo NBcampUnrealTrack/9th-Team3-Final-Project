@@ -9,7 +9,7 @@
 
 namespace KnightMenuHints
 {
-	void Fill(UUserWidget& Owner, UHorizontalBox& Row, const TArray<FHint>& Hints, UTextBlock* Style)
+	void Fill(UUserWidget& Owner, UHorizontalBox& Row, const TArray<FHint>& Hints, UTextBlock* Style, bool bHolo)
 	{
 		Row.ClearChildren();
 		for (const FHint& Hint : Hints)
@@ -17,6 +17,7 @@ namespace KnightMenuHints
 			for (const FShortcut& Key : Hint.Shortcuts)
 			{
 				auto* Glyph = Owner.WidgetTree->ConstructWidget<UknightInputGlyph>();
+				Glyph->SetHoloLook(bHolo);
 				Glyph->SetShortcut(Key.Keyboard, Key.Gamepad);
 				Row.AddChildToHorizontalBox(Glyph)->SetVerticalAlignment(VAlign_Center);
 			}
