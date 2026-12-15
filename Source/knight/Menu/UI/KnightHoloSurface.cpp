@@ -195,6 +195,7 @@ void FKnightHoloSurface::ProjectRows(SWidget& Root, const FGeometry& RootGeometr
 {
 	if (Rows.IsEmpty()) return;
 	static const FName BorderType(TEXT("SBorder")), ButtonType(TEXT("SButton")), CommonButtonType(TEXT("SCommonButton")), DecorType(TEXT("SKnightHoloDecor"));
+	static const FName RetainerType(TEXT("SRetainerWidget"));
 	// Measure with layout transforms only: arranged geometry already carries each widget's own render transform, and
 	// reading that back would feed this pass's projection into the next one (content settles halfway).
 	const FVector2f PanelAbs = FVector2f(PanelGeometry.GetAccumulatedLayoutTransform().GetTranslation());
@@ -216,7 +217,9 @@ void FKnightHoloSurface::ProjectRows(SWidget& Root, const FGeometry& RootGeometr
 			const FVector2f FlatPos = (ChildOrigin - PanelAbs) / Scale;
 			const FVector2f ChildSize = Child.Geometry.GetLocalSize();
 			const FChildren* const Grandchildren = ChildWidget.GetChildren();
-			const bool bLeaf = !Grandchildren || Grandchildren->Num() == 0;
+			// A retainer reports no children while it renders off-screen (entrance wipe), but still arranges its
+			// content. Walk through it, or rows stay flat for the whole wipe and snap to the tilt when it ends.
+			const bool bLeaf = (!Grandchildren || Grandchildren->Num() == 0) && ChildWidget.GetType() != RetainerType;
 			const FName Type = ChildWidget.GetType();
 			const bool bRow = Rows.Contains(&ChildWidget);
 			const bool bElement = bInRow && (bLeaf || Type == BorderType || Type == ButtonType || Type == CommonButtonType);
@@ -452,7 +455,8 @@ namespace
 			Style = InStyle;
 			SetCanTick(false);
 			// Both follow the watched button's state every frame.
-			if (Style && (Style->Mode == EKnightHoloDecor::LaunchBar || Style->Mode == EKnightHoloDecor::BackChip)) ForceVolatile(true);
+			if (Style && (Style->Mode == EKnightHoloDecor::LaunchBar || Style->Mode == EKnightHoloDecor::BackChip
+				|| Style->Mode == EKnightHoloDecor::ActionChip)) ForceVolatile(true);
 		}
 
 		virtual FVector2D ComputeDesiredSize(float) const override { return Style ? FVector2D(Style->DesiredSize) : FVector2D::ZeroVector; }
@@ -476,10 +480,39 @@ namespace
 			const FStyle& S = *Style;
 			const FLinearColor Tint = WidgetStyle.GetColorAndOpacityTint();
 			const FVector2f Size = Geometry.GetLocalSize();
+			// Each segment is a thin band whose two outer edges fade to nothing. Slate's own lines snap a 1px line to
+			// whole pixels, so a line the panel projection tilts slightly breaks into 1px steps along its length.
 			auto Lines = [&](TArray<FVector2f> Points, const FLinearColor& Color, float Thickness = 1.f)
 			{
-				for (FVector2f& Point : Points) Point = Map(Point);
-				FSlateDrawElement::MakeLines(Out, Layer + 1, Geometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color * Tint, true, Thickness);
+				if (Color.A <= 0.f || Points.Num() < 2) return;
+				const FSlateRenderTransform& ToWindow = Geometry.GetAccumulatedRenderTransform();
+				const FColor Core = (Color * Tint).ToFColor(true);
+				const FColor Clear(Core.R, Core.G, Core.B, 0);
+				constexpr float Feather = 1.f;
+				TArray<FSlateVertex> Verts;
+				TArray<SlateIndex> Indices;
+				for (int32 Index = 1; Index < Points.Num(); ++Index)
+				{
+					const FVector2f A = Map(Points[Index - 1]), B = Map(Points[Index]);
+					const FVector2f Along = (B - A).GetSafeNormal();
+					if (Along.IsNearlyZero()) continue;
+					const FVector2f Normal(-Along.Y, Along.X);
+					const float Half = FMath::Max(0.f, Thickness * .5f - .5f);   // core plus the two fades carry the line's full weight
+					const SlateIndex Base = (SlateIndex)Verts.Num();
+					for (const FVector2f& End : { A, B })
+					{
+						Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow, End + Normal * (Half + Feather), FVector2f::ZeroVector, Clear));
+						Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow, End + Normal * Half, FVector2f::ZeroVector, Core));
+						Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow, End - Normal * Half, FVector2f::ZeroVector, Core));
+						Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow, End - Normal * (Half + Feather), FVector2f::ZeroVector, Clear));
+					}
+					for (SlateIndex Band = 0; Band < 3; ++Band)
+					{
+						const SlateIndex P = Base + Band, Q = Base + 4 + Band;
+						Indices.Append({ P, (SlateIndex)(P + 1), Q, (SlateIndex)(P + 1), (SlateIndex)(Q + 1), Q });
+					}
+				}
+				if (!Indices.IsEmpty()) FSlateDrawElement::MakeCustomVerts(Out, Layer + 1, FSlateResourceHandle(), Verts, Indices, nullptr, 0, 0);
 			};
 			auto Polygon = [&](const TArray<FVector2f>& Points, const FLinearColor& Color)
 			{
@@ -573,11 +606,12 @@ namespace
 				break;
 			}
 			case EKnightHoloDecor::BackChip:
+			case EKnightHoloDecor::ActionChip:
 			{
 				const UWidget* const Watched = S.Watch.Get();
-				const bool bUsable = Watched && Watched->GetIsEnabled() && bParentEnabled;
-				const bool bHot = bUsable && (Watched->IsHovered() || Watched->HasAnyUserFocus() || Watched->HasFocusedDescendants());
 				const UCommonButtonBase* const Button = Cast<UCommonButtonBase>(Watched);
+				const bool bUsable = Watched && Watched->GetIsEnabled() && bParentEnabled && !(Button && Button->GetLocked());
+				const bool bHot = Watched && (Watched->IsHovered() || Watched->HasAnyUserFocus() || Watched->HasFocusedDescendants());
 				const bool bPressed = bHot && Button && Button->IsPressed();
 				// Same timing as the menu's scan fill: 0.2 s in, 0.12 s out, ease-out cubic.
 				const double Now = FSlateApplication::Get().GetCurrentTime();
@@ -608,6 +642,7 @@ namespace
 				Lines({ {C, .5f}, {W - .5f, .5f}, {W - .5f, H - .5f}, {.5f, H - .5f}, {.5f, C}, {C, .5f} }, Frame);
 				// Heavier stroke along the cut corner, as on the hangar panel.
 				Lines({ {.5f, C + 12.f}, {.5f, C}, {C, .5f}, {C + 12.f, .5f} }, Frame, 2.f);
+				if (S.Mode == EKnightHoloDecor::ActionChip) break;
 				// Back chevron.
 				const FVector2f Tip(15.f, H * .5f);
 				Lines({ Tip + FVector2f(6.f, -6.f), Tip, Tip + FVector2f(6.f, 6.f) },

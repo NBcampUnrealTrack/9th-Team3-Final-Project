@@ -1,6 +1,7 @@
 #include "KnightMainMenuWidget.h"
 #include "Menu/UI/KnightHoloSurface.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Menu/UI/KnightHoloButtonStyle.h"
 #include "Input/KnightMenuHints.h"
 #include "Menu/UI/KnightOperationMapStateSubsystem.h"
@@ -584,7 +585,15 @@ FReply UKnightMainMenuWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry
 	if (CurrentPage == EKnightMainMenuPage::Maintenance && IsMaintenanceDestinationOpen() && MaintenanceWidget && !IsTravelPending())
 	{
 		const FKey Key = InKeyEvent.GetKey();
-		// 방향키는 포커스 이동. Q/E 정보 탭, 목록 줄에서 Enter 실행.
+		// 방향키는 포커스 이동. Tab 모드, Q/E 정보 탭, 목록 줄에서 Enter 실행.
+		if (KnightMaintenanceShortcuts::NextMode.Matches(Key) && !MaintenanceWidget->IsMaterialQuantityInputFocused())
+		{
+			if (!InKeyEvent.IsRepeat()) MaintenanceWidget->CycleMode();
+			return FReply::Handled();
+		}
+		// A held arrow keeps stepping the sale quantity; enhancement runs once per press.
+		if ((!InKeyEvent.IsRepeat() || !KnightMaintenanceShortcuts::Enhance.Matches(Key)) && MaintenanceWidget->HandleCraftingShortcutKey(Key))
+			return FReply::Handled();
 		const bool bPreviousInfo = KnightMaintenanceShortcuts::PreviousInfo.Matches(Key);
 		if (bPreviousInfo || KnightMaintenanceShortcuts::NextInfo.Matches(Key))
 		{
@@ -1077,6 +1086,16 @@ void UKnightMainMenuWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 	if (MaintenanceWidget) MaintenanceWidget->TickExit(InDeltaTime);
 	UpdateGuide(InDeltaTime);
 	PlaceBackChip();
+	// A click on the open hangar hands keyboard focus to the game viewport, after which Tab and the arrows
+	// reach nothing. Take it back to the page's control (dialogs hold focus on their own buttons, so they stay).
+	if (CurrentPage == EKnightMainMenuPage::Maintenance && IsMaintenanceDestinationOpen() && !IsTravelPending()
+		&& FSlateApplication::IsInitialized() && !HasFocusedDescendants())
+	{
+		const ULocalPlayer* const Player = GetOwningLocalPlayer();
+		const TSharedPtr<SWidget> Focused = Player ? FSlateApplication::Get().GetUserFocusedWidget(Player->GetControllerId()) : nullptr;
+		if (!Focused || Focused->GetType() == TEXT("SViewport") || Focused->GetType() == TEXT("SPIEViewport"))
+			if (UWidget* const Focus = GetPreferredFocusTarget()) Focus->SetUserFocus(GetOwningPlayer());
+	}
 	if (CurrentPage == EKnightMainMenuPage::Home && MaintenanceSubmenu && (MaintenanceSubmenu->GetVisibility() == ESlateVisibility::Visible))
 		PlaceMaintenanceSubmenu();
 }

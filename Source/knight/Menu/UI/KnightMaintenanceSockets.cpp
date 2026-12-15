@@ -54,9 +54,10 @@ UVerticalBoxSlot* Add(UVerticalBox* Box, UWidget* Child, float Bottom = 12.f)
 }
 void Line(UWidgetTree* Tree, UVerticalBox* Box)
 {
-	USizeBox* Size = Tree->ConstructWidget<USizeBox>(); Size->SetHeightOverride(1.f);
-	UImage* Image = Tree->ConstructWidget<UImage>(); Image->SetColorAndOpacity(KnightMaintenancePresentation::Divider);
-	Image->SetVisibility(ESlateVisibility::HitTestInvisible); Size->AddChild(Image); Add(Box, Size, 14.f);
+	// A hologram line: on the tilted glass it follows the perspective smoothly, where a 1px image steps into dashes.
+	UKnightHoloDecor* const Divider = UKnightHoloDecor::Make(Tree, EKnightHoloDecor::Divider,
+		KnightHolo::Col(KnightHolo::Line, .5f), FVector2f(8.f, 3.f));
+	Divider->SetVisibility(ESlateVisibility::HitTestInvisible); Add(Box, Divider, 14.f);
 }
 void Label(UCommonButtonBase* Button, const FText& Value)
 {

@@ -248,15 +248,33 @@ namespace
 		return nullptr;
 	}
 
+	/**
+	 * One line per set the loadout touches: pieces worn over the full set, then the strongest tier in effect,
+	 * or the next tier and what it gives while none is active yet.
+	 */
 	FText ActiveSetsText(const UknightMaintenanceCatalog* Catalog, const FknightEquipmentStats& Current)
 	{
 		if (!Catalog) return FText::GetEmpty();
 		TArray<FText> Lines;
-		for (const FknightActiveSetBonus& Bonus : knightEquipmentStats::GetActiveSetBonuses(Current, Catalog))
+		for (const UknightEquipmentSetDefinition* Set : Catalog->Sets)
 		{
-			const FknightSetTier& Tier = Bonus.bFourPiece ? Bonus.Set->FourPiece : Bonus.Set->TwoPiece;
-			Lines.Add(FText::Format(LOCTEXT("ActiveSetLine", "{0} {1}세트 · {2}"),
-				SetName(Bonus.Set), Tier.RequiredCount, TierEffectText(Tier)));
+			const int32 Worn = Set ? Current.SetCounts.FindRef(Set->SetTag) : 0;
+			if (Worn <= 0) continue;
+			const FknightSetTier* Active = nullptr;
+			const FknightSetTier* Next = nullptr;
+			int32 Full = 0;
+			for (const FknightSetTier* Tier : { &Set->TwoPiece, &Set->FourPiece })
+			{
+				if (Tier->StatModifiers.IsEmpty() && Tier->Description.IsEmpty()) continue;
+				Full = FMath::Max(Full, Tier->RequiredCount);
+				if (Worn >= Tier->RequiredCount) Active = Tier;
+				else if (!Next) Next = Tier;
+			}
+			if (Full <= 0) continue;
+			Lines.Add(Active
+				? FText::Format(LOCTEXT("SetProgressLine", "{0} {1}/{2} · {3}"), SetName(Set), Worn, Full, TierEffectText(*Active))
+				: FText::Format(LOCTEXT("SetPendingLine", "{0} {1}/{2} · {3}세트 {4}"), SetName(Set), Worn, Full,
+					Next->RequiredCount, TierEffectText(*Next)));
 		}
 		if (Lines.IsEmpty()) return LOCTEXT("NoActiveSets", "활성 세트 없음");
 		return FText::Join(FText::FromString(TEXT("\n")), Lines);
@@ -311,6 +329,9 @@ namespace
 	/** 버튼 글자 변경. SetButtonText가 knightUI에 있어 이름으로 호출. */
 	void SetButtonLabel(UCommonButtonBase* Button, const FText& Label)
 	{
+		// Action chips draw their own label beside the keycap (KnightMaintenanceCrafting.cpp).
+		if (const UUserWidget* const Chip = Cast<UUserWidget>(Button))
+			if (UTextBlock* const ChipLabel = Cast<UTextBlock>(Chip->GetWidgetFromName(TEXT("ActionChipLabel")))) ChipLabel->SetText(Label);
 		UFunction* const Function = Button ? Button->FindFunction(TEXT("SetButtonText")) : nullptr;
 		if (!Function) return;
 		struct { FText InText; } Params{ Label };
@@ -453,7 +474,8 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 		Btn_Arms.Get(), Btn_SlotWeapon.Get(), Btn_InfoSpec.Get(), Btn_InfoSet.Get(), Btn_InfoMaterial.Get() })
 	{
 		if (!Button) continue;
-		KnightMaintenancePresentation::ConfigureButton(Button, true, Button == Btn_Craft || Button == Btn_Weapon || Button == Btn_Armor);
+		// The modes sit in the flat header as compact text tabs, like the part tabs below them (ApplyCraftingPresentation).
+		KnightMaintenancePresentation::ConfigureButton(Button, true, false);
 	}
 	KnightMaintenancePresentation::AlignItemList(List_Items);
 	for (const FName RowName : { FName("Row_Categories"), FName("Row_Slots") })
@@ -599,46 +621,59 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 		QuantityLabelSlot->SetPadding(FMargin(0.f));
 		const TSubclassOf<UCommonButtonBase> ButtonClass = LoadClass<UCommonButtonBase>(nullptr,
 			TEXT("/Game/Knight/UI/Common/WBP_KnightButton.WBP_KnightButton_C"));
-		auto AddQuantityButton = [this, QuantityRow, ButtonClass](const FText& Label, TFunction<void()> Action)
+		// Quantity reads as one large figure between the two arrow keys; the field stays typeable by mouse.
+		QuantityLabelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		auto MakeQuantityButton = [this, ButtonClass](const FText& Label, TFunction<void()> Action) -> UCommonButtonBase*
 		{
-			if (!ButtonClass) return;
-			UCommonButtonBase* const Button = CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass);
-			if (!Button) return;
+			UCommonButtonBase* const Button = ButtonClass ? CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass) : nullptr;
+			if (!Button) return nullptr;
 			SetButtonLabel(Button, Label);
 			KnightMaintenancePresentation::ConfigureButton(Button, false);
 			Button->OnClicked().AddWeakLambda(this, [Action = MoveTemp(Action)]() { Action(); });
-			USizeBox* const Frame = WidgetTree->ConstructWidget<USizeBox>();
-			Frame->SetWidthOverride(56.f);
-			Frame->SetHeightOverride(KnightMaintenancePresentation::TabHeight);
-			Frame->AddChild(Button);
-			QuantityRow->AddChildToHorizontalBox(Frame)->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
+			return Button;
 		};
-		AddQuantityButton(LOCTEXT("MaterialSaleMinus", "−"), [this]() { ChangeMaterialSaleQuantity(-1); });
+		auto AddArrow = [this, QuantityRow, &MakeQuantityButton](const FText& Label, const KnightMenuHints::FShortcut& Key, int32 Delta)
+		{
+			UCommonButtonBase* const Button = MakeQuantityButton(Label, [this, Delta]() { ChangeMaterialSaleQuantity(Delta); });
+			if (!Button) return;
+			KnightMaintenancePresentation::MakeActionChip(Button, &Key);
+			// The keycap is the whole chip: the arrow says what the button does.
+			if (UWidget* const ChipLabel = Button->GetWidgetFromName(TEXT("ActionChipLabel"))) ChipLabel->SetVisibility(ESlateVisibility::Collapsed);
+			if (UWidget* const Keycap = Button->GetWidgetFromName(TEXT("ActionChipKeycap")))
+				if (UHorizontalBoxSlot* const KeycapSlot = Cast<UHorizontalBoxSlot>(Keycap->Slot)) KeycapSlot->SetPadding(FMargin(0.f));
+			if (UWidget* const Content = Button->GetWidgetFromName(TEXT("ActionChipContent")))
+				if (UOverlaySlot* const ContentSlot = Cast<UOverlaySlot>(Content->Slot)) ContentSlot->SetPadding(FMargin(12.f, 9.f));
+			if (UHorizontalBoxSlot* const ArrowSlot = QuantityRow->AddChildToHorizontalBox(Button))
+			{
+				ArrowSlot->SetVerticalAlignment(VAlign_Center);
+				ArrowSlot->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
+			}
+		};
+		AddArrow(LOCTEXT("MaterialSaleMinus", "−"), KnightMenuHints::Left, -1);
 		MaterialQuantityInput = WidgetTree->ConstructWidget<UEditableTextBox>(UEditableTextBox::StaticClass(), TEXT("Phase6_MaterialQuantityInput"));
 		MaterialQuantityInput->SetHintText(LOCTEXT("MaterialQuantityHint", "수량"));
 		FEditableTextBoxStyle QuantityStyle = MaterialQuantityInput->GetWidgetStyle();
+		// No box: a rounded outline ignores the panel's fade and reads as a form field. Focus shows as the caret.
 		FSlateBrush QuantityBackground;
-		QuantityBackground.DrawAs = ESlateBrushDrawType::RoundedBox;
-		QuantityBackground.TintColor = FSlateColor(FLinearColor(0.005f, 0.012f, 0.024f, 0.9f));
-		QuantityBackground.OutlineSettings = FSlateBrushOutlineSettings(FVector4(0.f), FSlateColor(FLinearColor(0.12f, 0.25f, 0.4f, 1.f)), 1.f);
+		QuantityBackground.DrawAs = ESlateBrushDrawType::NoDrawType;
 		QuantityStyle.BackgroundImageNormal = QuantityStyle.BackgroundImageReadOnly = QuantityBackground;
-		QuantityBackground.OutlineSettings.Color = FSlateColor(FLinearColor(0.32f, 0.57f, 0.76f, 1.f));
 		QuantityStyle.BackgroundImageHovered = QuantityStyle.BackgroundImageFocused = QuantityBackground;
 		QuantityStyle.ForegroundColor = FSlateColor(White);
 		QuantityStyle.FocusedForegroundColor = FSlateColor(White);
 		QuantityStyle.ReadOnlyForegroundColor = FSlateColor(Frost);
+		QuantityStyle.SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 28));
 		MaterialQuantityInput->SetWidgetStyle(QuantityStyle);
 		MaterialQuantityInput->OnTextCommitted.AddUniqueDynamic(this, &ThisClass::HandleMaterialQuantityCommitted);
 		MaterialQuantityInput->SetJustification(ETextJustify::Center);
-		auto* InputCell = QuantityRow->AddChildToHorizontalBox(MaterialQuantityInput);
-		InputCell->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		USizeBox* const InputWidth = WidgetTree->ConstructWidget<USizeBox>();
+		InputWidth->SetWidthOverride(96.f);
+		InputWidth->AddChild(MaterialQuantityInput);
+		auto* InputCell = QuantityRow->AddChildToHorizontalBox(InputWidth);
+		InputCell->SetVerticalAlignment(VAlign_Center);
 		InputCell->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
-		AddQuantityButton(LOCTEXT("MaterialSalePlus", "+"), [this]() { ChangeMaterialSaleQuantity(1); });
-		AddQuantityButton(LOCTEXT("MaterialSaleMax", "최대"), [this]()
-		{
-			const UknightMaterialItemDefinition* const Material = GetSelectedMaterial();
-			SetMaterialSaleQuantity(Material && GetProgression() ? GetProgression()->GetItemCount(Material) : 0);
-		});
+		AddArrow(LOCTEXT("MaterialSalePlus", "+"), KnightMenuHints::Right, 1);
+		// "Max" joins the Sell chip in the action row (ApplyCraftingPresentation).
+		MaterialMaxButton = MakeQuantityButton(LOCTEXT("MaterialSaleMax", "최대"), [this]() { SetMaterialSaleQuantityToMax(); });
 		MaterialTotalText = NewRowText(WidgetTree, TextStyle, ETextJustify::Left);
 		Body->AddChildToVerticalBox(MaterialTotalText)->SetPadding(FMargin(0.f, 0.f, 0.f, 10.f));
 		MaterialFeedbackText = NewRowText(WidgetTree, TextStyle, ETextJustify::Left);
@@ -757,8 +792,8 @@ void UKnightMaintenanceWidget::PoseWorkstation(float Open)
 		FWidgetTransform Pose;
 		if (bSockets)
 		{
+			// The tilt is a real perspective now (ProjectSidePanels); the fold only narrows the panels toward the hinge.
 			Pose.Scale = FVector2D(.86f - .37f * Fold, .86f - .09f * Fold);
-			Pose.Shear.Y = (bRight ? -1.f : 1.f) * (2.65f + 8.f * Fold);
 		}
 		else
 		{
@@ -798,11 +833,6 @@ void UKnightMaintenanceWidget::NativeTick(const FGeometry& MyGeometry, float InD
 {
 	if (bMaintenanceOpen && !CanUseMaintenance()) { Close(); return; }
 	Super::NativeTick(MyGeometry, InDeltaTime);
-	if (Destination == EKnightMaintenanceDestination::Sockets)
-	{
-		if (LeftGlass) LeftGlass->GetSurface().Tick(InDeltaTime);
-		if (RightGlass) RightGlass->GetSurface().Tick(InDeltaTime);
-	}
 	if (CraftingPreview) CraftingPreview->SetInteractionAllowed((!HasOpenDialog() || bEquipmentPickerOpen) && !IsTransitionActive());
 	TickDetailTransition(InDeltaTime);
 	TickInspection(MyGeometry, InDeltaTime);
@@ -810,6 +840,9 @@ void UKnightMaintenanceWidget::NativeTick(const FGeometry& MyGeometry, float InD
 	TickResultValues(InDeltaTime);
 	if (!EntranceTransition || EntranceTransition->GetRetainerCount() == 0) UpdateNearbyEquipmentActionLayout();
 	if (IsTransitionActive() && !IsTransitionExiting()) EntranceTransition->Tick(InDeltaTime);
+	TickCraftingDetail(InDeltaTime);
+	// Perspective last, after anything above rebuilt rows this frame.
+	ProjectSidePanels(MyGeometry, InDeltaTime);
 }
 
 namespace
@@ -902,6 +935,9 @@ void UKnightMaintenanceWidget::ApplyDestinationLayout()
 {
 	const bool bCrafting = Destination == EKnightMaintenanceDestination::Crafting;
 	const bool bEnhancement = Destination == EKnightMaintenanceDestination::Enhancement;
+	// The detail glass starts dark and takes its height from the first selection (TickCraftingDetail).
+	CraftingDetailAlpha = 0.f;
+	CraftingDetailBottom = -1.f;
 	if (MaintenanceBackdrop)
 	{
 		MaintenanceBackdrop->SetVisibility(bCrafting ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
@@ -929,11 +965,22 @@ void UKnightMaintenanceWidget::ApplyDestinationLayout()
 		if (UWidget* Surface = WidgetTree->FindWidget(bRight ? TEXT("CraftingSurfaceRight") : TEXT("CraftingSurfaceLeft")))
 			if (UCanvasPanelSlot* Cell = Cast<UCanvasPanelSlot>(Surface->Slot))
 			{
-				// Preserve the hinged glass on Sockets. Flat pages share a single continuous shade.
+				// Preserve the hinged glass on Sockets. Crafting stands its glass at an angle without the flat backing
+				// rectangle; Enhancement shares a single continuous shade.
 				if (UPanelWidget* Side = Cast<UPanelWidget>(Surface))
 					for (UWidget* Layer : Side->GetAllChildren())
-						if (!Layer->IsA<UKnightHoloDecor>())
-							Layer->SetRenderOpacity(bSockets ? 1.f : 0.f);
+					{
+						auto* Glass = Cast<UKnightHoloGlass>(Layer);
+						const bool bDecor = Layer->IsA<UKnightHoloDecor>();
+						if (bDecor) Layer->SetRenderOpacity(bCrafting ? 0.f : 1.f);   // the tilted page has its own header line
+						// Tilted glass draws itself in perspective; the flat backing rectangle would show as a parallelogram.
+						else Layer->SetRenderOpacity((bSockets || bCrafting) && Glass ? 1.f : 0.f);
+						if (Glass) Glass->GetSurface().Angle = bCrafting || bSockets ? KnightMaintenancePresentation::CraftingTilt : 0.f;
+						if (!bDecor)
+							if (UCanvasPanelSlot* LayerSlot = Cast<UCanvasPanelSlot>(Layer->Slot))
+								LayerSlot->SetOffsets(bCrafting ? FMargin(0.f, KnightMaintenancePresentation::CraftingGlassTop,
+									0.f, KnightMaintenancePresentation::CraftingGlassBottom) : FMargin(0.f));
+					}
 				const float Width = bSockets ? .23f : bCrafting ? .29f : bRight ? .30f : .26f;
 				Cell->SetAnchors(KnightMaintenancePresentation::ShiftSideAnchors(bRight
 					? FAnchors(1.f - Width, 0.f, 1.f, 1.f) : FAnchors(0.f, 0.f, Width, 1.f), bRight));
@@ -942,13 +989,35 @@ void UKnightMaintenanceWidget::ApplyDestinationLayout()
 		if (UCanvasPanelSlot* HeaderSlot = Cast<UCanvasPanelSlot>(Header->Slot))
 		{
 			HeaderSlot->SetAnchors(FAnchors(0.f, 0.f));
-			HeaderSlot->SetPosition(FVector2D(KnightMaintenancePresentation::PanelInset, 28.f));
+			HeaderSlot->SetPosition(bCrafting ? FVector2D(48.f, 44.f) : FVector2D(KnightMaintenancePresentation::PanelInset, 28.f));
 		}
+	// Crafting: one caption line over a ruler, like OPERATION on the sortie page, numbered as in the hangar menu.
+	if (UTextBlock* const Caption = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Txt_HeaderCaption"))))
+	{
+		const FText Title = NSLOCTEXT("knightUI", "MaintenanceTitle", "정비");
+		const FText Page = bEnhancement ? LOCTEXT("EnhancementDestination", "강화")
+			: bSockets ? LOCTEXT("SocketsDestination", "소켓") : LOCTEXT("CraftingDestination", "제작");
+		Caption->SetText((bCrafting ? FText::Format(INVTEXT("{0}  ·  {1}  {2}"), Title,
+			bEnhancement ? INVTEXT("2-2") : bSockets ? INVTEXT("2-3") : INVTEXT("2-1"), Page) : Title).ToUpper());
+		Caption->SetFont(bCrafting ? FKnightHoloSurface::MakeFont(TEXT("Regular"), 14, 700) : FKnightHoloSurface::MakeFont(TEXT("Regular"), 13, 320));
+		Caption->SetColorAndOpacity(bCrafting ? FSlateColor(KnightHolo::Col(KnightHolo::Accent, .85f))
+			: FSlateColor(KnightMaintenancePresentation::Secondary));
+	}
+	for (const TCHAR* Name : { TEXT("Txt_Header"), TEXT("Img_HeaderAccent") })
+		if (UWidget* const Old = WidgetTree->FindWidget(Name))
+			Old->SetVisibility(bCrafting ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	if (UWidget* const Ruler = WidgetTree->FindWidget(TEXT("CraftingHeaderRuler")))
+		Ruler->SetVisibility(bCrafting ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (UWidget* const Modes = WidgetTree->FindWidget(TEXT("Row_Categories")))
+		Modes->SetVisibility(bCrafting ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
+	// The bottom-left key row of the sortie page; Back is the shared chip in the bottom-right corner.
+	if (UWidget* const Hints = WidgetTree->FindWidget(TEXT("Panel_Hints")))
+		Hints->SetVisibility(bCrafting ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	if (CurrencyText)
 		if (UCanvasPanelSlot* MoneySlot = Cast<UCanvasPanelSlot>(CurrencyText->Slot))
 		{
 			MoneySlot->SetAnchors(FAnchors(1.f, 0.f));
-			MoneySlot->SetPosition(FVector2D(-KnightMaintenancePresentation::PanelInset, 48.f));
+			MoneySlot->SetPosition(bCrafting ? FVector2D(-48.f, 42.f) : FVector2D(-KnightMaintenancePresentation::PanelInset, 48.f));
 		}
 	for (bool bRight : { false, true })
 	{
@@ -961,7 +1030,11 @@ void UKnightMaintenanceWidget::ApplyDestinationLayout()
 		FrameSlot->SetAnchors(KnightMaintenancePresentation::SideContentAnchors(.29f, bRight));
 		FrameSlot->SetAlignment(FVector2D::ZeroVector);
 		const float Inset = KnightMaintenancePresentation::PanelInset;
-		FrameSlot->SetOffsets(FMargin(Inset, bRight ? 164.f : 166.f, Inset, bRight ? 46.f : 32.f));
+		// The content ends inside the tilted glass, which stops above the hint row.
+		const float Bottom = KnightMaintenancePresentation::CraftingGlassBottom + 24.f;
+		// The modes moved up into the flat header; the glass and its content start below them.
+		const float Top = KnightMaintenancePresentation::CraftingGlassTop + (bRight ? 52.f : 54.f);
+		FrameSlot->SetOffsets(FMargin(Inset, Top, Inset, Bottom));
 		FSlateBrush Brush; Brush.DrawAs = ESlateBrushDrawType::NoDrawType;
 		Frame->SetBrush(Brush);
 		Frame->SetPadding(FMargin(0.f));
@@ -1241,6 +1314,14 @@ void UKnightMaintenanceWidget::SetInfoTab(int32 NewTab)
 		: Category == 1 && NewTab == InfoSet ? InfoSet : InfoSpec;
 	if (Switcher_Info) Switcher_Info->SetActiveWidgetIndex(InfoTab);
 	RefreshTabButtons();
+	if (Category == 0) SyncCraftingPreview();
+}
+
+void UKnightMaintenanceWidget::CycleMode()
+{
+	if (Destination != EKnightMaintenanceDestination::Crafting || IsTransitionActive() || HasOpenDialog()) return;
+	SetCategory(Category == 0 ? 2 : Category == 2 ? 4 : 0, true);
+	if (UWidget* const Focus = GetFocusButton()) Focus->SetUserFocus(GetOwningPlayer());
 }
 
 void UKnightMaintenanceWidget::CycleInfoTab(int32 Direction)
@@ -1345,6 +1426,32 @@ void UKnightMaintenanceWidget::SetMaterialSaleQuantity(int32 Quantity)
 	if (MaterialQuantityInput) MaterialQuantityInput->SetText(MaterialSaleQuantity > 0
 		? FText::AsNumber(MaterialSaleQuantity) : FText::GetEmpty());
 	RefreshMaterialDetails();
+}
+
+void UKnightMaintenanceWidget::SetMaterialSaleQuantityToMax()
+{
+	if (Category != 4 || bMaterialSaleConfirmOpen || bBusy) return;
+	const UknightMaterialItemDefinition* const Material = GetSelectedMaterial();
+	SetMaterialSaleQuantity(Material && GetProgression() ? GetProgression()->GetItemCount(Material) : 0);
+}
+
+bool UKnightMaintenanceWidget::HandleCraftingShortcutKey(const FKey& Key)
+{
+	// Equipment: Y enhances the weapon in the picked slot, as its chip shows.
+	if (Category == 2 && KnightMaintenanceShortcuts::Enhance.Matches(Key) && !HasOpenDialog())
+	{
+		if (EquipmentEnhanceButton && EquipmentEnhanceButton->IsVisible()) RequestNearbyWeaponEnhancement();
+		return EquipmentEnhanceButton && EquipmentEnhanceButton->IsVisible();
+	}
+	if (Category != 4 || !SelectedMaterialId.IsValid() || HasOpenDialog() || IsMaterialQuantityInputFocused()) return false;
+	// The mode tabs keep Left/Right while one of them has focus.
+	for (const UCommonButtonBase* const Mode : { Btn_Craft.Get(), Btn_Weapon.Get(), Btn_Armor.Get() })
+		if (Mode && (Mode->HasAnyUserFocus() || Mode->HasFocusedDescendants())) return false;
+	using namespace KnightMenuHints;
+	if (Left.Matches(Key) || Key == EKeys::A) { ChangeMaterialSaleQuantity(-1); return true; }
+	if (Right.Matches(Key) || Key == EKeys::D) { ChangeMaterialSaleQuantity(1); return true; }
+	if (KnightMaintenanceShortcuts::SellAll.Matches(Key)) { SetMaterialSaleQuantityToMax(); return true; }
+	return false;
 }
 
 void UKnightMaintenanceWidget::ChangeMaterialSaleQuantity(int32 Delta)
@@ -1537,6 +1644,11 @@ void UKnightMaintenanceWidget::RefreshTabButtons()
 	Select(Btn_Craft, Category == 0);
 	Select(Btn_Weapon, Category == 2);
 	Select(Btn_Armor, Category == 4);
+	// The lit mode reads first; the other two stay legible as the switch's other positions.
+	for (const TPair<UCommonButtonBase*, int32> Mode : { TPair<UCommonButtonBase*, int32>(Btn_Craft.Get(), 0),
+		TPair<UCommonButtonBase*, int32>(Btn_Weapon.Get(), 2), TPair<UCommonButtonBase*, int32>(Btn_Armor.Get(), 4) })
+		if (UTextBlock* const Label = Mode.Key ? Cast<UTextBlock>(Mode.Key->GetWidgetFromName(TEXT("Txt_Label"))) : nullptr)
+			Label->SetColorAndOpacity(FSlateColor(Category == Mode.Value ? KnightMaintenancePresentation::Highlight : Mist));
 	Select(Btn_Head, Category == 0 && Slot == knightGameplayTags::Equipment_Slot_Head);
 	Select(Btn_Torso, Category == 0 && Slot == knightGameplayTags::Equipment_Slot_Torso);
 	Select(Btn_Legs, Category == 0 && Slot == knightGameplayTags::Equipment_Slot_Legs);
@@ -1799,6 +1911,7 @@ void UKnightMaintenanceWidget::RebuildEquipmentSlots(bool bRestoreFocus)
 	{
 		EquipmentReplaceButton = CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass, TEXT("EquipmentNearbyReplace"));
 		KnightMaintenancePresentation::ConfigureButton(EquipmentReplaceButton, false);
+		KnightMaintenancePresentation::MakeActionChip(EquipmentReplaceButton, nullptr);
 		EquipmentReplaceButton->OnClicked().AddUObject(this, &ThisClass::RequestNearbyEquipmentReplacement);
 		EquipmentReplaceButton->OnLockClicked().AddWeakLambda(this, [this]()
 		{
@@ -1811,7 +1924,7 @@ void UKnightMaintenanceWidget::RebuildEquipmentSlots(bool bRestoreFocus)
 		{
 			UCanvasPanelSlot* ActionSlot = Root->AddChildToCanvas(EquipmentReplaceButton);
 			ActionSlot->SetAlignment(FVector2D(0.f, .5f));
-			ActionSlot->SetSize(FVector2D(88.f, 46.f));
+			ActionSlot->SetAutoSize(true);   // chip: keycap and label set the width
 			ActionSlot->SetZOrder(20); // Existing confirmation is 100, crafting result is 1000.
 		}
 		EquipmentReplaceButton->SetVisibility(ESlateVisibility::Hidden);
@@ -1820,13 +1933,14 @@ void UKnightMaintenanceWidget::RebuildEquipmentSlots(bool bRestoreFocus)
 	{
 		EquipmentEnhanceButton = CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass, TEXT("EquipmentNearbyEnhance"));
 		KnightMaintenancePresentation::ConfigureButton(EquipmentEnhanceButton, false);
+		KnightMaintenancePresentation::MakeActionChip(EquipmentEnhanceButton, &KnightMaintenanceShortcuts::Enhance);
 		SetButtonLabel(EquipmentEnhanceButton, LOCTEXT("EquipmentNearbyEnhance", "강화"));
 		EquipmentEnhanceButton->OnClicked().AddUObject(this, &ThisClass::RequestNearbyWeaponEnhancement);
 		if (UCanvasPanel* Root = Cast<UCanvasPanel>(WidgetTree->RootWidget))
 		{
 			UCanvasPanelSlot* ActionSlot = Root->AddChildToCanvas(EquipmentEnhanceButton);
 			ActionSlot->SetAlignment(FVector2D(0.f, .5f));
-			ActionSlot->SetSize(FVector2D(88.f, 46.f));
+			ActionSlot->SetAutoSize(true);   // chip: keycap and label set the width
 			ActionSlot->SetZOrder(20);
 		}
 		EquipmentEnhanceButton->SetVisibility(ESlateVisibility::Hidden);
@@ -3254,7 +3368,7 @@ void UKnightMaintenanceWidget::RefreshDetails()
 		if (Icon) Img_Selected->SetBrushFromTexture(Icon, true);
 		Img_Selected->SetVisibility(Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		if (UWidget* Thumbnail = WidgetTree ? WidgetTree->FindWidget(TEXT("SelectedImageFrame")) : nullptr)
-			Thumbnail->SetVisibility(Category != 0 && Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+			Thumbnail->SetVisibility(Icon ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 	}
 
 	// 스펙: 현재값, 다른 장비 선택 시 변경 후 값.

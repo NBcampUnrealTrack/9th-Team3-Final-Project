@@ -47,6 +47,8 @@ private:
 	void ReleaseScene();
 	void ApplyMesh(UStaticMesh* Mesh);
 	void UpdateModelAndCamera(float Aspect);
+	/** Size of an image of this aspect fitted inside the panel. */
+	FVector2D FitToPanel(float Aspect) const;
 	void EndDrag();
 	UPROPERTY() TObjectPtr<UMaterialInterface> DisplayMaterial;
 	UPROPERTY() TObjectPtr<UTextureCube> EnvironmentMap;

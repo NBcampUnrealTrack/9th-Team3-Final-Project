@@ -7,6 +7,9 @@
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "InputCoreTypes.h"
+#include "Engine/Engine.h"
+#include "Engine/GameViewportClient.h"
+#include "Widgets/SViewport.h"
 #endif
 
 class FKnightUIModule : public FDefaultModuleImpl
@@ -64,5 +67,28 @@ static FAutoConsoleCommand GknightUISimKeyCommand(
 		const bool bHandled = FSlateApplication::Get().ProcessKeyDownEvent(Event);
 		FSlateApplication::Get().ProcessKeyUpEvent(Event);
 		UE_LOG(LogknightUI, Display, TEXT("SimKey %s handled=%d focus %s -> %s"), *Key.ToString(), bHandled, *Before, *DescribeFocus());
+	}));
+
+/** Lets automated UI tests click: knight.UI.SimClick 0.12 0.14 clicks at that fraction of the game viewport, through Slate. */
+static FAutoConsoleCommand GknightUISimClickCommand(
+	TEXT("knight.UI.SimClick"),
+	TEXT("Moves to, presses and releases the left mouse button at a fraction of the game viewport (knight.UI.SimClick 0.5 0.5)."),
+	FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+	{
+		if (Args.Num() < 2 || !FSlateApplication::IsInitialized() || !GEngine || !GEngine->GameViewport) return;
+		const TSharedPtr<SViewport> Viewport = GEngine->GameViewport->GetGameViewportWidget();
+		if (!Viewport) return;
+		const FGeometry& Geometry = Viewport->GetTickSpaceGeometry();
+		const FVector2D At = Geometry.LocalToAbsolute(Geometry.GetLocalSize() * FVector2D(FCString::Atof(*Args[0]), FCString::Atof(*Args[1])));
+		FSlateApplication& App = FSlateApplication::Get();
+		const uint32 Pointer = FSlateApplicationBase::CursorPointerIndex;
+		const uint32 User = FSlateApplicationBase::CursorUserIndex;
+		App.SetCursorPos(At);
+		App.ProcessMouseMoveEvent(FPointerEvent(User, Pointer, At, At, TSet<FKey>(), EKeys::Invalid, 0.f, App.GetModifierKeys()));
+		const bool bDown = App.ProcessMouseButtonDownEvent(nullptr, FPointerEvent(User, Pointer, At, At,
+			TSet<FKey>({ EKeys::LeftMouseButton }), EKeys::LeftMouseButton, 0.f, App.GetModifierKeys()));
+		const bool bUp = App.ProcessMouseButtonUpEvent(FPointerEvent(User, Pointer, At, At,
+			TSet<FKey>(), EKeys::LeftMouseButton, 0.f, App.GetModifierKeys()));
+		UE_LOG(LogknightUI, Display, TEXT("SimClick %s down=%d up=%d focus %s"), *At.ToString(), bDown, bUp, *DescribeFocus());
 	}));
 #endif

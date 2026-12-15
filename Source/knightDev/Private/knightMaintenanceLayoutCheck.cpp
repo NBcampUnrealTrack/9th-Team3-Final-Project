@@ -86,8 +86,10 @@ struct FMaintenanceLayoutCheck
 			TEXT("single hologram and visible header ruler per panel"));
 		if (!Glass) return;
 		const FKnightHoloSurface& Surface = Glass->GetSurface();
-		Check(Surface.bFitToWidget && FMath::IsNearlyZero(Surface.Angle) && !Surface.bFloorLine,
-			TEXT("glass projection follows the flat interactive layer"));
+		const bool bTiltedPage = Screen->GetDestination() == EKnightMaintenanceDestination::Crafting
+			|| Screen->GetDestination() == EKnightMaintenanceDestination::Sockets;
+		Check(Surface.bFitToWidget && FMath::IsNearlyEqual(Surface.Angle, bTiltedPage ? KnightMaintenancePresentation::CraftingTilt : 0.f)
+			&& !Surface.bFloorLine, TEXT("glass stands at the page's tilt (Crafting, Sockets) or level with the interactive layer"));
 		const FGeometry Root = Screen->GetCachedGeometry();
 		const FGeometry G = Glass->GetCachedGeometry();
 		const FVector2D Top = Root.AbsoluteToLocal(G.LocalToAbsolute(FVector2D::ZeroVector));
@@ -98,9 +100,9 @@ struct FMaintenanceLayoutCheck
 		const double HingeRise = (TopRight.Y - Top.Y) * (bRight ? -1. : 1.);
 		const bool bSocket = Screen->GetDestination() == EKnightMaintenanceDestination::Sockets;
 		const UWidget* Shade = Screen->GetWidgetFromName(TEXT("ArmoryLight"));
-		Check(bSocket ? HingeRise > 4 && HingeRise < Extent.Y * .06
-			: FMath::Abs(HingeRise) < .5 && Shade && Shade->GetVisibility() == ESlateVisibility::HitTestInvisible,
-			TEXT("sockets retain the hinge, crafting and upgrade stay level with input-transparent lighting"));
+		// The tilt is the glass's own perspective now: no page shears its panel layer into a parallelogram.
+		Check(FMath::Abs(HingeRise) < .5 && (bSocket || (Shade && Shade->GetVisibility() == ESlateVisibility::HitTestInvisible)),
+			TEXT("panel layers stay level (tilt drawn in perspective) with input-transparent lighting"));
 		Check(Top.X > 0 && Bottom.X < Extent.X && FMath::Min(Top.Y, TopRight.Y) > 0
 			&& Bottom.Y + FMath::Max(0., Top.Y - TopRight.Y) < Extent.Y
 			&& FMath::IsNearlyEqual(G.GetLocalSize().X, Extent.X * (Expected.Maximum.X - Expected.Minimum.X), 1.),
@@ -190,14 +192,16 @@ struct FMaintenanceLayoutCheck
 				// Content sits between the same inset rails as the glass.
 				const float Expected = Screen->GetCachedGeometry().GetLocalSize().X
 					* KnightMaintenancePresentation::SideContentAnchors(.29f, false).Maximum.X - 2.f * KnightMaintenancePresentation::PanelInset;
+				// The detail panel is not painted until something is picked; its geometry is then from an earlier frame.
+				const bool bRightShown = Screen->GetWidgetFromName(TEXT("Frame_Panel_Right"))->GetVisibility() != ESlateVisibility::Hidden;
 				Check(Expected > 400.f && FMath::IsNearlyEqual(Left.GetLocalSize().X, Expected, 1.f)
-					&& FMath::IsNearlyEqual(Right.GetLocalSize().X, Expected, 1.f), TEXT("readable responsive Crafting side panels"));
-				Check(R.X - L.X > Pixels.X * .35f, TEXT("Crafting leaves live robot center open"));
+					&& (!bRightShown || FMath::IsNearlyEqual(Right.GetLocalSize().X, Expected, 1.f)), TEXT("readable responsive Crafting side panels"));
+				Check(!bRightShown || R.X - L.X > Pixels.X * .35f, TEXT("Crafting leaves live robot center open"));
 				Check(Screen->GetWidgetFromName(TEXT("MaintenanceBackdrop"))->GetVisibility() == ESlateVisibility::Collapsed,
 					TEXT("uniform backdrop is absent from Crafting"));
 				Check(!Screen->GetWidgetFromName(TEXT("CraftingEdgeShade")), TEXT("old blue gradient is not constructed"));
-				Check(Screen->GetWidgetFromName(TEXT("Panel_Hints"))->GetVisibility() == ESlateVisibility::Collapsed,
-					TEXT("bottom keyboard-help strip removed"));
+				Check(Screen->GetWidgetFromName(TEXT("Panel_Hints"))->IsVisible(),
+					TEXT("bottom-left hologram key row shown, as on the sortie page"));
 				Check(Screen->GetWidgetFromName(TEXT("Panel_Confirm"))->GetVisibility() == ESlateVisibility::Collapsed,
 					TEXT("inactive dialog dim does not cover live scene"));
 				for (bool bRight : { false, true }) CheckSideGlass(bRight, .29f);

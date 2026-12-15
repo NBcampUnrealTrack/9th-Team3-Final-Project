@@ -33,3 +33,10 @@ class KNIGHT_API UKnightHoloBackButtonStyle : public UKnightHoloButtonStyle
 public:
 	UKnightHoloBackButtonStyle();
 };
+
+/** Maintenance action chips (Execute, Unequip): the back chip's empty brushes, with the action button's own text style. */
+UCLASS()
+class KNIGHT_API UKnightHoloActionChipStyle : public UKnightHoloBackButtonStyle
+{
+	GENERATED_BODY()
+};

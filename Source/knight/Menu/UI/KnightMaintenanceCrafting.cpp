@@ -12,7 +12,15 @@
 #include "CommonButtonBase.h"
 #include "Components/Border.h"
 #include "Components/EditableTextBox.h"
+#include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Menu/UI/KnightMaintenanceShortcuts.h"
+#include "Menu/UI/KnightMaintenanceStateExtension.h"
+#include "Menu/UI/KnightHoloButtonStyle.h"
+#include "Input/knightInputGlyph.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/ScaleBox.h"
 #include "Components/SizeBox.h"
@@ -21,6 +29,9 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/WidgetSwitcher.h"
+#include "Blueprint/SlateBlueprintLibrary.h"
+#include "Components/ContentWidget.h"
+#include "GameFramework/Character.h"
 #include "Engine/Texture2D.h"
 #include "Item/knightItemDefinitions.h"
 #include "System/knightGameplayTags.h"
@@ -36,6 +47,75 @@ namespace
 		FSlateBrush Brush; Brush.DrawAs = ESlateBrushDrawType::NoDrawType;
 		Border->SetBrush(Brush);
 	}
+
+}
+
+/**
+ * Restyle a maintenance action as the hangar's chip: the back chip's glass and frame, its keycap in front of the
+ * label. The bound button keeps its clicks, lock and sounds; SetButtonLabel also writes ActionChipLabel.
+ */
+void KnightMaintenancePresentation::MakeActionChip(UCommonButtonBase* Button, const KnightMenuHints::FShortcut* Shortcut)
+{
+	UUserWidget* const Widget = Cast<UUserWidget>(Button);
+	UTextBlock* const OldLabel = Widget ? Cast<UTextBlock>(Widget->GetWidgetFromName(TEXT("Txt_Label"))) : nullptr;
+	UOverlay* Layers = Widget ? Cast<UOverlay>(Widget->GetWidgetFromName(TEXT("Overlay_Root"))) : nullptr;
+	if (!Layers && OldLabel && OldLabel->GetParent()) Layers = Cast<UOverlay>(OldLabel->GetParent()->GetParent());
+	if (!Layers || !OldLabel || !Widget->WidgetTree) return;
+	// Keep the action's text styles and sounds: the chip style takes them from the first button it styles.
+	UKnightHoloActionChipStyle* const ChipStyle = GetMutableDefault<UKnightHoloActionChipStyle>();
+	if (const UCommonButtonStyle* const Previous = Button->GetStyleCDO(); Previous && !ChipStyle->PressedSlateSound.GetResourceObject())
+	{
+		ChipStyle->NormalTextStyle = Previous->NormalTextStyle;
+		ChipStyle->NormalHoveredTextStyle = Previous->NormalHoveredTextStyle;
+		ChipStyle->SelectedTextStyle = Previous->SelectedTextStyle;
+		ChipStyle->SelectedHoveredTextStyle = Previous->SelectedHoveredTextStyle;
+		ChipStyle->DisabledTextStyle = Previous->DisabledTextStyle;
+		ChipStyle->PressedSlateSound = Previous->PressedSlateSound;
+		ChipStyle->ClickedSlateSound = Previous->ClickedSlateSound;
+		ChipStyle->HoveredSlateSound = Previous->HoveredSlateSound;
+	}
+	Button->SetStyle(UKnightHoloActionChipStyle::StaticClass());
+	// The chip draws focus and hover itself; only the keyboard corners of the maintenance frame stay.
+	UKnightMaintenanceStateExtension::SetTab(Button);
+	OldLabel->SetVisibility(ESlateVisibility::Collapsed);
+
+	using namespace KnightHolo;
+	UKnightHoloDecor* const Chip = UKnightHoloDecor::Make(Widget->WidgetTree, EKnightHoloDecor::ActionChip, Col(Line, 1.f));
+	Chip->Edit().Watch = Button;
+	Chip->Edit().Accent = FLinearColor(Accent);
+	Chip->Edit().Fill = FLinearColor(Glass);
+	if (UOverlaySlot* const ChipSlot = Cast<UOverlaySlot>(Layers->InsertChildAt(0, Chip)))
+	{
+		ChipSlot->SetHorizontalAlignment(HAlign_Fill);
+		ChipSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+	UHorizontalBox* const Content = Widget->WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("ActionChipContent"));
+	Content->SetVisibility(ESlateVisibility::HitTestInvisible);
+	UOverlaySlot* const ContentSlot = Layers->AddChildToOverlay(Content);
+	ContentSlot->SetHorizontalAlignment(HAlign_Center);
+	ContentSlot->SetVerticalAlignment(VAlign_Center);
+	ContentSlot->SetPadding(FMargin(16.f, 9.f, 18.f, 9.f));
+	if (Shortcut)
+	{
+		UknightInputGlyph* const Keycap = Widget->WidgetTree->ConstructWidget<UknightInputGlyph>(UknightInputGlyph::StaticClass(), TEXT("ActionChipKeycap"));
+		Keycap->SetHoloLook(true);
+		Keycap->SetShortcut(Shortcut->Keyboard, Shortcut->Gamepad);
+		UHorizontalBoxSlot* const KeycapSlot = Content->AddChildToHorizontalBox(Keycap);
+		KeycapSlot->SetVerticalAlignment(VAlign_Center);
+		KeycapSlot->SetPadding(FMargin(0.f, 0.f, 10.f, 0.f));
+	}
+	UTextBlock* const Label = Widget->WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ActionChipLabel"));
+	// The button's own text, not Txt_Label: before the button's first construct the label still holds the template's.
+	FText Text = OldLabel->GetText();
+	if (const FTextProperty* const Property = FindFProperty<FTextProperty>(Button->GetClass(), TEXT("ButtonText")))
+	{
+		const FText& Own = Property->GetPropertyValue_InContainer(Button);
+		if (!Own.IsEmpty()) Text = Own;
+	}
+	Label->SetText(Text);
+	Label->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 17, 60));
+	Label->SetColorAndOpacity(FSlateColor(Col(Ink, .92f)));
+	Content->AddChildToHorizontalBox(Label)->SetVerticalAlignment(VAlign_Center);
 }
 
 void UKnightMaintenanceWidget::StartDetailTransition()
@@ -135,7 +215,10 @@ void UKnightMaintenanceWidget::TickInspection(const FGeometry& Geometry, float D
 		const AKnightMaintenanceCameraRig* Rig = InspectionRig.Get();
 		const APlayerController* PC = GetOwningPlayer();
 		if (!PC || !Rig || !IsValid(Rig->FocusActor)) return false;
-		const auto* Body = Rig->FocusActor->FindComponentByClass<USkeletalMeshComponent>();
+		// The body itself: with parts on, the first skeletal component can be a part mesh in its own pose elsewhere.
+		const ACharacter* const Knight = Cast<ACharacter>(Rig->FocusActor);
+		const USkeletalMeshComponent* Body = Knight ? Knight->GetMesh() : nullptr;
+		if (!Body) Body = Rig->FocusActor->FindComponentByClass<USkeletalMeshComponent>();
 		const auto* Shot = Rig->Shots.FindByPredicate([Target](const FKnightMaintenanceShot& S) { return S.Slot == Target; });
 		if (!Body || !Shot) return false;
 		const FName Socket = Target == knightGameplayTags::Equipment_Slot_Weapon ? FName(TEXT("weapon_back")) : Shot->Bone;
@@ -143,15 +226,18 @@ void UKnightMaintenanceWidget::TickInspection(const FGeometry& Geometry, float D
 		// The head joint pivots at the neck. Lift the open ring toward the visor.
 		const float Visor = Target == knightGameplayTags::Equipment_Slot_Head ? 26.f : 0.f;
 		const FVector WorldPoint = Body->GetSocketLocation(Socket) + FVector(0.f, 0.f, Shot->HeightOffset + Visor);
-		int32 Width, Height;
-		PC->GetViewportSize(Width, Height);
-		if (!Width || !Height || !PC->ProjectWorldLocationToScreen(WorldPoint, Position, true)) return false;
-		Position *= FVector2D(Geometry.GetLocalSize()) / FVector2D(Width, Height);
+		FVector2D Pixel, Absolute;
+		// Whole-viewport pixels: the hangar camera keeps 16:9, so in a wider window its view sits inset
+		// and viewport-relative pixels would land that inset to the left.
+		if (!PC->ProjectWorldLocationToScreen(WorldPoint, Pixel, false)) return false;
+		USlateBlueprintLibrary::ScreenToWidgetAbsolute(this, Pixel, Absolute, false);
+		Position = Geometry.AbsoluteToLocal(Absolute);
 		return true;
 	};
 	FVector2D Joint;
 	const FGeometry& Panel = RightGlass->GetCachedGeometry();
-	const FVector2D Tip = Geometry.AbsoluteToLocal(Panel.LocalToAbsolute(FVector2D(0.f, 201.f)));
+	// The inner edge of the tilted glass, where it is drawn rather than where its flat rectangle lies.
+	const FVector2D Tip = Geometry.AbsoluteToLocal(Panel.LocalToAbsolute(FVector2D(RightGlass->GetSurface().Project(FVector2f(0.f, 89.f)))));
 	if (!Project(Joint) || Joint.X < Geometry.GetLocalSize().X * .32 || Joint.X > Tip.X - 130.f
 		|| Joint.Y < 52.f || Joint.Y > Geometry.GetLocalSize().Y - 52.f)
 	{
@@ -163,6 +249,138 @@ void UKnightMaintenanceWidget::TickInspection(const FGeometry& Geometry, float D
 	Inspection->Locate(FVector2f(Joint), FVector2f(Tip), Opacity);
 	Inspection->SetRenderOpacity(Opacity);
 	Inspection->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
+void UKnightMaintenanceWidget::ProjectSidePanels(const FGeometry& Geometry, float DeltaSeconds)
+{
+	const bool bSockets = Destination == EKnightMaintenanceDestination::Sockets;
+	if ((Destination != EKnightMaintenanceDestination::Crafting && !bSockets) || !WidgetTree) return;
+	const TSharedPtr<SWidget> Self = GetCachedWidget();
+	if (!Self) return;
+	const FSlateLayoutTransform& RootLayout = Geometry.GetAccumulatedLayoutTransform();
+	const float Scale = FMath::Max(RootLayout.GetScale(), KINDA_SMALL_NUMBER);
+	for (const bool bRight : { false, true })
+	{
+		UKnightHoloGlass* const Glass = bRight ? RightGlass : LeftGlass;
+		if (!Glass) continue;
+		const FGeometry& Panel = Glass->GetCachedGeometry();
+		const FVector2f Extent = Panel.GetLocalSize();
+		if (Extent.X <= 0.f || Extent.Y <= 0.f) continue;
+		FKnightHoloSurface& Surface = Glass->GetSurface();
+		Surface.Tick(DeltaSeconds);
+		Surface.Size = Extent;
+		// Vanish at the inner edge, as on the hangar panel: the hinge edge stays where the layout put it.
+		Surface.VanishX = bRight ? 0.f : Extent.X;
+		// The columns are not children of the glass. Project in the screen's own units with the glass as a piece of
+		// that plane, so every layout position measured from the root lands where the glass draws it.
+		FKnightHoloSurface Plane;
+		Plane.Size = Surface.Size;
+		Plane.Angle = Surface.Angle;
+		Plane.Focal = Surface.Focal;
+		Plane.VanishX = Surface.VanishX;
+		Plane.bHingeRight = bRight;
+		Plane.PlaneOffset = -(FVector2f(Panel.GetAccumulatedLayoutTransform().GetTranslation()) - FVector2f(RootLayout.GetTranslation())) / Scale;
+		// Scroll boxes and the info switcher stay flat: the projection only pulls content toward the inner edge and
+		// the eye line, so their flat clip rectangles still hold every projected row. Projected as a whole, a
+		// scroll box would clip its own near-edge rows, which are drawn larger than its linearised frame.
+		TSet<const SWidget*> Rows;
+		TFunction<void(UWidget*)> Collect = [&Rows, &Collect](UWidget* Widget)
+		{
+			if (!Widget) return;
+			const UWidget* const Parent = Widget->GetParent();
+			if (Widget->IsA<UScrollBox>() || Widget->IsA<UWidgetSwitcher>() || (Parent && Parent->IsA<UScrollBox>() && Widget->IsA<UVerticalBox>()))
+			{
+				for (UWidget* Child : CastChecked<UPanelWidget>(Widget)->GetAllChildren()) Collect(Child);
+				return;
+			}
+			if (const TSharedPtr<SWidget> Slate = Widget->GetCachedWidget()) Rows.Add(Slate.Get());
+		};
+		// A column's rows: through its borderless frame to the vertical box inside.
+		const auto CollectColumn = [&Collect](UWidget* Column)
+		{
+			while (const UContentWidget* const Frame = Cast<UContentWidget>(Column))
+				Column = Frame->GetContent();
+			if (UVerticalBox* const Box = Cast<UVerticalBox>(Column))
+				for (UWidget* Row : Box->GetAllChildren()) Collect(Row);
+			else Collect(Column);
+		};
+		if (bSockets)
+		{
+			// The socket glass carries the page header (left) and the funds (right) as well as its column,
+			// and the ruler drawn across its top.
+			CollectColumn(WidgetTree->FindWidget(bRight ? TEXT("SocketEffectsColumn") : TEXT("SocketOwnedColumn")));
+			if (bRight) Collect(CurrencyText);
+			else CollectColumn(WidgetTree->FindWidget(TEXT("VerticalBox_Header")));
+			if (const UPanelWidget* const Side = Cast<UPanelWidget>(WidgetTree->FindWidget(bRight ? TEXT("CraftingSurfaceRight") : TEXT("CraftingSurfaceLeft"))))
+				for (UWidget* const Layer : Side->GetAllChildren())
+					if (Layer->IsA<UKnightHoloDecor>()) Collect(Layer);
+		}
+		else CollectColumn(WidgetTree->FindWidget(bRight ? TEXT("Panel_Right") : TEXT("Panel_Left")));
+		Plane.ProjectRows(*Self, Geometry, Geometry, Rows);
+	}
+}
+
+void UKnightMaintenanceWidget::TickCraftingDetail(float DeltaSeconds)
+{
+	if (Destination != EKnightMaintenanceDestination::Crafting || !WidgetTree) return;
+	// Nothing picked, nothing to read: the right glass stays dark until a recipe or material is chosen.
+	// Equipment always has the loadout summary.
+	const bool bPicked = Category == 2 || (Category == 0 && SelectedPart) || (Category == 4 && SelectedMaterialId.IsValid());
+	CraftingDetailAlpha = FMath::FInterpConstantTo(CraftingDetailAlpha, bPicked ? 1.f : 0.f, DeltaSeconds, 6.f);
+	const float Shown = FMath::InterpEaseOut(0.f, 1.f, CraftingDetailAlpha, 2.f);
+	for (const TCHAR* Name : { TEXT("CraftingSurfaceRight"), TEXT("Frame_Panel_Right") })
+		if (UWidget* const Layer = WidgetTree->FindWidget(Name))
+			if (Layer->GetRenderOpacity() != Shown) Layer->SetRenderOpacity(Shown);
+	if (UWidget* const Frame = WidgetTree->FindWidget(TEXT("Frame_Panel_Right")))
+	{
+		// Out of reach for the mouse and for focus while it fades out. Once gone it is not painted at all:
+		// rounded-box outlines (the quantity field) ignore the inherited opacity.
+		const ESlateVisibility Wanted = bPicked ? ESlateVisibility::SelfHitTestInvisible
+			: CraftingDetailAlpha > 0.f ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden;
+		if (Frame->GetVisibility() != Wanted) Frame->SetVisibility(Wanted);
+	}
+	// The glass ends under its content instead of running to the hint row: a short recipe gets a short panel.
+	if (UWidget* const Column = WidgetTree->FindWidget(TEXT("Panel_Right")); Column && bPicked)
+	{
+		using namespace KnightMaintenancePresentation;
+		const float Height = GetCachedGeometry().GetLocalSize().Y;
+		const float FrameTop = CraftingGlassTop + 52.f, Lowest = CraftingGlassBottom + 24.f;
+		const float Wanted = Height > 0.f ? FMath::Max(Lowest, Height - FrameTop - Column->GetDesiredSize().Y - 6.f) : Lowest;
+		// Snap on the first frame it shows, then glide as the content changes.
+		CraftingDetailBottom = CraftingDetailBottom < 0.f || CraftingDetailAlpha < .05f ? Wanted
+			: FMath::FInterpTo(CraftingDetailBottom, Wanted, DeltaSeconds, 14.f);
+		if (UCanvasPanelSlot* const FrameSlot = Cast<UCanvasPanelSlot>(WidgetTree->FindWidget(TEXT("Frame_Panel_Right"))->Slot))
+		{
+			FMargin Offsets = FrameSlot->GetOffsets();
+			if (!FMath::IsNearlyEqual(Offsets.Bottom, CraftingDetailBottom, .25f))
+			{
+				Offsets.Bottom = CraftingDetailBottom;
+				FrameSlot->SetOffsets(Offsets);
+				if (const UPanelWidget* const Side = Cast<UPanelWidget>(WidgetTree->FindWidget(TEXT("CraftingSurfaceRight"))))
+					for (UWidget* const Layer : Side->GetAllChildren())
+						if (UCanvasPanelSlot* const LayerSlot = Cast<UCanvasPanelSlot>(Layer->Slot); LayerSlot && !Layer->IsA<UKnightHoloDecor>())
+							LayerSlot->SetOffsets(FMargin(0.f, CraftingGlassTop, 0.f, CraftingDetailBottom - 24.f));
+			}
+		}
+	}
+	if (CraftingLegend)
+	{
+		const ESlateVisibility LegendShown = Category == 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed;
+		if (CraftingLegend->GetVisibility() != LegendShown) CraftingLegend->SetVisibility(LegendShown);
+	}
+	if (MaterialMaxButton)
+	{
+		const ESlateVisibility Max = Category == 4 && SelectedMaterialId.IsValid() ? ESlateVisibility::Visible : ESlateVisibility::Collapsed;
+		if (MaterialMaxButton->GetVisibility() != Max) MaterialMaxButton->SetVisibility(Max);
+	}
+	if (CraftingActionReason)
+	{
+		// The reason a visible action is locked, except "pick something first", which the list already says.
+		const bool bLocked = Btn_Execute && Btn_Execute->IsVisible() && Btn_Execute->GetLocked()
+			&& !ExecuteLockReason.EqualTo(NSLOCTEXT("KnightMaintenance", "LockPick", "목록에서 장비를 선택하세요."));
+		const FText& Reason = bLocked ? ExecuteLockReason : FText::GetEmpty();
+		if (!CraftingActionReason->GetText().EqualTo(Reason)) CraftingActionReason->SetText(Reason);
+	}
 }
 
 void UKnightMaintenanceWidget::ApplyCraftingPresentation()
@@ -190,8 +408,9 @@ void UKnightMaintenanceWidget::ApplyCraftingPresentation()
 			}
 			else if (Text == CurrencyText)
 			{
-				Text->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 20, 30));
-				Text->SetColorAndOpacity(FLinearColor(FColor(255, 225, 172)));
+				// A plain readout in the hologram ink, mirroring the caption on the left. No coin colour.
+				Text->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 17, 120));
+				Text->SetColorAndOpacity(KnightMaintenancePresentation::Primary);
 			}
 			else
 			{
@@ -206,10 +425,182 @@ void UKnightMaintenanceWidget::ApplyCraftingPresentation()
 			if (Image->GetFName() == TEXT("Img_ConfirmDim")) Image->SetColorAndOpacity(KnightMaintenancePresentation::ModalBackdrop);
 		}
 	});
+	// Bottom-left key row with the sortie page's holo keycaps. Q/E move from beside the info tabs into this row.
+	if (UHorizontalBox* const Hints = Cast<UHorizontalBox>(WidgetTree->FindWidget(TEXT("Panel_Hints"))))
+	{
+		using namespace KnightMenuHints;
+		UTextBlock* const Style = Cast<UTextBlock>(WidgetTree->FindWidget(TEXT("Panel_Hints_Label0")));
+		if (Style)
+		{
+			Style->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 15));
+			Style->SetColorAndOpacity(FSlateColor(KnightHolo::Col(KnightHolo::Ink, .82f)));
+		}
+		Fill(*this, *Hints, {
+			{{Left, Right}, NSLOCTEXT("knightUI", "HintMaintenanceTabs", "탭·부위")},
+			{{Up, Down}, NSLOCTEXT("knightUI", "HintMaintenanceList", "목록")},
+			{{KnightMaintenanceShortcuts::PreviousInfo, KnightMaintenanceShortcuts::NextInfo}, NSLOCTEXT("knightUI", "HintMaintenanceInfo", "정보")},
+			{{Confirm}, NSLOCTEXT("knightUI", "HintMaintenanceRun", "실행")} }, Style, true);
+	}
+	for (UCommonButtonBase* const PageKey : { InfoPreviousButton.Get(), InfoNextButton.Get() })
+		if (UWidget* const Frame = PageKey ? PageKey->GetParent() : nullptr) Frame->SetVisibility(ESlateVisibility::Collapsed);
+	// Header ruler under the Crafting caption (shown by ApplyDestinationLayout).
+	if (UWidget* const Accent = WidgetTree->FindWidget(TEXT("Img_HeaderAccent")))
+		if (UVerticalBox* const Header = Cast<UVerticalBox>(Accent->GetParent()))
+		{
+			UKnightHoloDecor* const Ruler = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::Ruler,
+				KnightHolo::Col(KnightHolo::Line, .6f), FVector2f(440.f, 8.f));
+			Ruler->Rename(TEXT("CraftingHeaderRuler"), nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
+			Ruler->SetVisibility(ESlateVisibility::Collapsed);
+			if (UVerticalBoxSlot* const RulerSlot = Cast<UVerticalBoxSlot>(Header->InsertChildAt(Header->GetChildIndex(Accent) + 1, Ruler)))
+			{
+				RulerSlot->SetHorizontalAlignment(HAlign_Left);
+				RulerSlot->SetPadding(FMargin(0.f, 12.f, 0.f, 0.f));
+			}
+		}
+	// Dividers as hologram lines: the projection draws them through the exact perspective with smooth edges.
+	// A flat 1px image tilted with its row steps into short dashes. The decor takes the image's name and slot.
+	for (const TCHAR* Name : { TEXT("Img_ListLine"), TEXT("Img_InfoLine") })
+		if (UImage* const Flat = Cast<UImage>(WidgetTree->FindWidget(Name)))
+			if (UVerticalBox* const Column = Cast<UVerticalBox>(Flat->GetParent()))
+			{
+				const UVerticalBoxSlot* const FlatSlot = CastChecked<UVerticalBoxSlot>(Flat->Slot);
+				const FMargin FlatPadding = FlatSlot->GetPadding();
+				Flat->Rename(*(FString(Name) + TEXT("_Flat")), nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
+				Flat->SetVisibility(ESlateVisibility::Collapsed);
+				UKnightHoloDecor* const Divider = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::Divider,
+					KnightHolo::Col(KnightHolo::Line, .5f), FVector2f(8.f, 3.f));
+				Divider->Rename(Name, nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
+				Divider->SetVisibility(ESlateVisibility::HitTestInvisible);
+				if (UVerticalBoxSlot* const DividerSlot = Cast<UVerticalBoxSlot>(Column->InsertChildAt(Column->GetChildIndex(Flat) + 1, Divider)))
+				{
+					DividerSlot->SetHorizontalAlignment(HAlign_Fill);
+					DividerSlot->SetPadding(FlatPadding);
+				}
+			}
+	// The three modes are page level: flat under the caption with their Tab key. The tilted list keeps the part tabs.
+	if (UHorizontalBox* const Modes = Cast<UHorizontalBox>(WidgetTree->FindWidget(TEXT("Row_Categories"))))
+		if (UVerticalBox* const Header = Cast<UVerticalBox>(WidgetTree->FindWidget(TEXT("VerticalBox_Header"))))
+		{
+			Modes->RemoveFromParent();
+			// One switch: the three modes sit in a framed glass strip, the picked one lit, its key at the strip's end.
+			UKnightMaintenanceModeStyle* const ModeStyle = GetMutableDefault<UKnightMaintenanceModeStyle>();
+			for (UCommonButtonBase* const Mode : { Btn_Craft.Get(), Btn_Weapon.Get(), Btn_Armor.Get() })
+			{
+				if (!Mode) continue;
+				const UCommonButtonStyle* const Previous = Mode->GetStyleCDO();
+				if (Previous && !ModeStyle->PressedSlateSound.GetResourceObject())
+				{
+					ModeStyle->NormalTextStyle = Previous->NormalTextStyle;
+					ModeStyle->NormalHoveredTextStyle = Previous->NormalHoveredTextStyle;
+					ModeStyle->SelectedTextStyle = Previous->SelectedTextStyle;
+					ModeStyle->SelectedHoveredTextStyle = Previous->SelectedHoveredTextStyle;
+					ModeStyle->DisabledTextStyle = Previous->DisabledTextStyle;
+					ModeStyle->PressedSlateSound = Previous->PressedSlateSound;
+					ModeStyle->ClickedSlateSound = Previous->ClickedSlateSound;
+					ModeStyle->HoveredSlateSound = Previous->HoveredSlateSound;
+				}
+				Mode->SetStyle(UKnightMaintenanceModeStyle::StaticClass());
+				if (UTextBlock* const Label = Cast<UTextBlock>(Mode->GetWidgetFromName(TEXT("Txt_Label"))))
+					Label->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 17, 40));
+				if (UHorizontalBoxSlot* const ModeSlot = Cast<UHorizontalBoxSlot>(Mode->Slot))
+					ModeSlot->SetPadding(FMargin(0.f));
+			}
+			UknightInputGlyph* const Keycap = WidgetTree->ConstructWidget<UknightInputGlyph>(UknightInputGlyph::StaticClass(), TEXT("MaintenanceModeGlyph"));
+			Keycap->SetHoloLook(true);
+			Keycap->SetShortcut(KnightMaintenanceShortcuts::NextMode.Keyboard, KnightMaintenanceShortcuts::NextMode.Gamepad);
+			if (UHorizontalBoxSlot* const KeySlot = Modes->AddChildToHorizontalBox(Keycap))
+			{
+				KeySlot->SetVerticalAlignment(VAlign_Center);
+				KeySlot->SetPadding(FMargin(12.f, 0.f, 8.f, 0.f));
+			}
+			UOverlay* const Switch = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("MaintenanceModeSwitch"));
+			UKnightHoloDecor* const Frame = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::Box, KnightHolo::Col(KnightHolo::Line, .62f));
+			Frame->SetColors(KnightHolo::Col(KnightHolo::Line, .62f), KnightHolo::Col(KnightHolo::Glass, .72f));
+			Frame->SetVisibility(ESlateVisibility::HitTestInvisible);
+			if (UOverlaySlot* const FrameSlot = Switch->AddChildToOverlay(Frame))
+			{
+				FrameSlot->SetHorizontalAlignment(HAlign_Fill);
+				FrameSlot->SetVerticalAlignment(VAlign_Fill);
+			}
+			if (UOverlaySlot* const RowSlot = Switch->AddChildToOverlay(Modes)) RowSlot->SetPadding(FMargin(4.f));
+			if (UVerticalBoxSlot* const ModesSlot = Header->AddChildToVerticalBox(Switch))
+			{
+				ModesSlot->SetHorizontalAlignment(HAlign_Left);
+				ModesSlot->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
+			}
+		}
+	// Legend for the row states, under the list: the words on each row keep their own color.
+	if (UVerticalBox* const ListColumn = List_Items ? Cast<UVerticalBox>(List_Items->GetParent()) : nullptr)
+	{
+		UHorizontalBox* const Legend = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("CraftingLegend"));
+		Legend->SetVisibility(ESlateVisibility::Collapsed);
+		const TPair<FText, FLinearColor> Keys[] = {
+			{ NSLOCTEXT("KnightMaintenanceEntry", "Craftable", "제작 가능"), KnightMaintenancePresentation::StateCraftable },
+			{ NSLOCTEXT("KnightMaintenanceEntry", "MissingMaterials", "재료 부족"), KnightMaintenancePresentation::StateShort },
+			{ NSLOCTEXT("KnightMaintenanceEntry", "Locked", "미해금"), KnightMaintenancePresentation::StateLocked } };
+		for (const TPair<FText, FLinearColor>& Key : Keys)
+		{
+			USizeBox* const Swatch = WidgetTree->ConstructWidget<USizeBox>();
+			Swatch->SetWidthOverride(8.f);
+			Swatch->SetHeightOverride(8.f);
+			UImage* const Fill = WidgetTree->ConstructWidget<UImage>();
+			Fill->SetBrush(FSlateColorBrush(Key.Value));
+			Swatch->AddChild(Fill);
+			if (UHorizontalBoxSlot* const SwatchSlot = Legend->AddChildToHorizontalBox(Swatch))
+			{
+				SwatchSlot->SetVerticalAlignment(VAlign_Center);
+				SwatchSlot->SetPadding(FMargin(Legend->GetChildrenCount() > 1 ? 22.f : 0.f, 0.f, 8.f, 0.f));
+			}
+			UTextBlock* const Word = WidgetTree->ConstructWidget<UTextBlock>();
+			Word->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 13));
+			Word->SetColorAndOpacity(FSlateColor(Key.Value));
+			Word->SetText(Key.Key);
+			Legend->AddChildToHorizontalBox(Word)->SetVerticalAlignment(VAlign_Center);
+		}
+		if (UVerticalBoxSlot* const LegendSlot = Cast<UVerticalBoxSlot>(ListColumn->InsertChildAt(ListColumn->GetChildIndex(List_Items) + 1, Legend)))
+			LegendSlot->SetPadding(FMargin(6.f, 12.f, 0.f, 0.f));
+		CraftingLegend = Legend;
+	}
+	// Actions as chips at the panel's right edge; a locked action says why on the left of its row.
+	KnightMaintenancePresentation::MakeActionChip(Btn_Execute, &KnightMenuHints::Confirm);
+	KnightMaintenancePresentation::MakeActionChip(Btn_Unequip, nullptr);
+	KnightMaintenancePresentation::MakeActionChip(MaterialMaxButton, &KnightMaintenanceShortcuts::SellAll);
+	if (UHorizontalBox* const Actions = Cast<UHorizontalBox>(WidgetTree->FindWidget(TEXT("Row_Actions"))))
+	{
+		if (MaterialMaxButton)
+		{
+			MaterialMaxButton->SetVisibility(ESlateVisibility::Collapsed);
+			if (UHorizontalBoxSlot* const MaxSlot = Cast<UHorizontalBoxSlot>(Actions->InsertChildAt(Actions->GetChildIndex(Btn_Execute), MaterialMaxButton)))
+				MaxSlot->SetPadding(FMargin(0.f, 0.f, KnightMaintenancePresentation::ControlGap, 0.f));
+		}
+		for (UWidget* const Action : Actions->GetAllChildren())
+			if (UHorizontalBoxSlot* const ActionSlot = Cast<UHorizontalBoxSlot>(Action->Slot))
+			{
+				ActionSlot->SetSize(FSlateChildSize(ESlateSizeRule::Automatic));
+				ActionSlot->SetVerticalAlignment(VAlign_Center);
+			}
+		CraftingActionReason = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("CraftingActionReason"));
+		CraftingActionReason->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 14));
+		CraftingActionReason->SetColorAndOpacity(FSlateColor(FLinearColor(FColor(0xE5, 0x48, 0x4D))));   // Alert, as on short material counts
+		CraftingActionReason->SetAutoWrapText(true);
+		CraftingActionReason->SetVisibility(ESlateVisibility::HitTestInvisible);
+		if (UHorizontalBoxSlot* const ReasonSlot = Cast<UHorizontalBoxSlot>(Actions->InsertChildAt(0, CraftingActionReason)))
+		{
+			ReasonSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			ReasonSlot->SetVerticalAlignment(VAlign_Center);
+			ReasonSlot->SetPadding(FMargin(0.f, 0.f, 12.f, 0.f));
+		}
+	}
 	if (UBorder* Modal = Cast<UBorder>(WidgetTree->FindWidget(TEXT("Border_Confirm"))))
 	{
 		Modal->SetBrush(KnightMaintenancePresentation::ReadoutBrush(true));
 		Modal->SetPadding(FMargin(36.f));
+	}
+	// The part icon stands beside the name in place of the turntable; the name keeps the line.
+	if (USizeBox* const Thumbnail = Cast<USizeBox>(WidgetTree->FindWidget(TEXT("SelectedImageFrame"))))
+	{
+		Thumbnail->SetWidthOverride(56.f);
+		Thumbnail->SetHeightOverride(56.f);
 	}
 	// No nested blue frame under the selected item's real artwork.
 	if (UBorder* ImageBorder = Cast<UBorder>(WidgetTree->FindWidget(TEXT("Border_SelectedImage"))))
@@ -269,7 +660,9 @@ void UKnightMaintenanceWidget::SyncCraftingPreview(const UknightPartItemDefiniti
 	const UknightPartItemDefinition* Part = Category == 0 ? SelectedPart.Get() : nullptr;
 	if (bWeaponSlot)
 		Part = bPicker && EquipmentPickerCandidate ? EquipmentPickerCandidate.Get() : Equipped;
-	const bool bShow = Part && Destination == EKnightMaintenanceDestination::Crafting;
+	// The part's own model on its turntable, under the name. The Specs tab needs the panel's height for its rows.
+	const bool bShow = Part && Destination == EKnightMaintenanceDestination::Crafting
+		&& (bPicker || Category == 2 || InfoTab == 2);   // 2: the Materials tab (EInfoTab in KnightMaintenanceWidget.cpp)
 
 	// The modal blocks its siblings. Move the same preview inside it so drags stay within the dialog.
 	USizeBox* Host = bPicker ? EquipmentPickerPreviewFrame.Get() : CraftingPreviewFrame.Get();
@@ -283,18 +676,16 @@ void UKnightMaintenanceWidget::SyncCraftingPreview(const UknightPartItemDefiniti
 		Host->SetContent(CraftingPreview);
 	}
 	// Allow room for the extra stats in Equipment; the turntable always fits isotropically.
-	CraftingPreviewFrame->SetHeightOverride(Category == 2 ? 318.f : 392.f);
+	CraftingPreviewFrame->SetHeightOverride(Category == 2 ? 260.f : 300.f);
 	CraftingPreviewFrame->SetVisibility(bShow && !bPicker ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	if (EquipmentPickerPreviewFrame)
 		EquipmentPickerPreviewFrame->SetVisibility(bPicker ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	CraftingPreview->SetPreviewActive(bShow);
 	CraftingPreview->SetInteractionAllowed(bShow && (bPicker || !HasOpenDialog()) && !IsTransitionActive());
 	CraftingPreview->SetPart(bShow ? Part : nullptr);
-	if (Category == 0)
-		if (UWidget* Thumbnail = WidgetTree->FindWidget(TEXT("SelectedImageFrame"))) Thumbnail->SetVisibility(ESlateVisibility::Collapsed);
 	if (UWidget* Details = WidgetTree->FindWidget(TEXT("VerticalBox_DetailText")))
 		if (UHorizontalBoxSlot* TextSlot = Cast<UHorizontalBoxSlot>(Details->Slot))
-			TextSlot->SetPadding(Category == 0 ? FMargin(0.f) : FMargin(16.f, 0.f, 0.f, 0.f));
+			TextSlot->SetPadding(FMargin(14.f, 0.f, 0.f, 0.f));
 }
 
 void UKnightMaintenanceWidget::StyleCraftingEntry(UKnightMaintenanceEntryWidget* Entry)

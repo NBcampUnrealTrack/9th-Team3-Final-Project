@@ -126,25 +126,18 @@ namespace
 			using namespace KnightHolo;
 			const FVector2f ToPanel = Display->Readout - Display->Target;
 			const float Strength = Display->Strength;
-			const float Radius = 22.f + 25.f * (1.f - Strength);
+			const float Radius = 40.f + 28.f * (1.f - Strength);
 			Center = Display->Target;
 			const float Bearing = FMath::RadiansToDegrees(FMath::Atan2(ToPanel.Y, ToPanel.X));
-			const FVector2f From = Polar(Bearing) * Radius;
-			// A fine optical leader links the rig to the readout. Leave the joint itself open.
-			Band(Radius - 4.f, Radius + 4.f, 0.f, 360.f, Glass, .35f, .06f);
-			Band(Radius, Radius + 1.f, 0.f, 360.f, Line, .82f, .7f);
+			// Ring only, no leader: a long hairline across the 3D scene aliases and reads as broken.
+			// Leave the joint itself open.
+			Band(Radius - 6.f, Radius + 6.f, 0.f, 360.f, Glass, .35f, .06f);
+			Band(Radius, Radius + 1.25f, 0.f, 360.f, Line, .82f, .7f);
 			for (int32 I = 0; I < 3; ++I)
 			{
 				const float Start = Bearing + I * 120.f - 22.f + 60.f * (1.f - Strength);
-				Band(Radius + 3.f, Radius + 5.f, Start, 44.f, Accent, .92f, .82f);
+				Band(Radius + 4.f, Radius + 7.f, Start, 44.f, Accent, .92f, .82f);
 			}
-			const FVector2f End = ToPanel - FVector2f(44.f, 0.f);
-			Trace(From, End, 3.f, Glass, .52f);
-			Trace(From, End, 1.25f, Accent, .8f);
-			Trace(End, ToPanel, 1.5f, Accent, .9f);
-			Trace(ToPanel - FVector2f(5.f, 0.f), ToPanel, 5.f, Accent, 1.f);
-			const FVector2f Beam = FMath::Lerp(From, End, 1.f - Strength);
-			Trace(Beam, Beam + Polar(Bearing) * 12.f, 2.f, Ink, .85f);
 		}
 
 		// Gradient strip in local space. Like the circular gauge, the whole surface is one Slate batch.
@@ -153,6 +146,18 @@ namespace
 			Vertex({X0,Y0}, C, Start); Vertex({X0,Y1}, C, Start);
 			Vertex({X1,Y0}, C, End);   Vertex({X1,Y1}, C, End);
 			Quad();
+		}
+
+		/** A hairline that fades out over a pixel on both sides. Tilted with its row, a hard 1px edge steps into dashes. */
+		void Hairline(float X0, float X1, float Y, FColor C, float Start, float End) const
+		{
+			constexpr float Feather = 1.25f;
+			for (const float Edge : { Y - Feather, Y + Feather })
+			{
+				Vertex({X0,Edge}, C, 0.f); Vertex({X0,Y}, C, Start);
+				Vertex({X1,Edge}, C, 0.f); Vertex({X1,Y}, C, End);
+				Quad();
+			}
 		}
 
 		void DrawArmory(const FGeometry& Geometry, FVector2f Size) const
@@ -174,15 +179,19 @@ namespace
 				const float Penumbra = W * (bHangar ? .132f : .105f);
 				Wash(Inner, Inner + Sign * Penumbra * .42f, 0.f, H, Shadow, Alpha, Alpha * .46f);
 				Wash(Inner + Sign * Penumbra * .42f, Inner + Sign * Penumbra, 0.f, H, Shadow, Alpha * .46f, 0.f);
-				// Fine registration marks along the inside edges, kept clear of the scrolling rows.
+				// Fine registration marks along the inside edges, kept clear of the scrolling rows. Crafting's tilted
+				// glass draws its own edges, and a flat rule beside it would show the two disagreeing.
 				const float X = Inner + Sign * 5.f;
 				const float Y = H * .035f + 137.f;
 				const float Bottom = H * .885f;
-				Trace({X,Y}, {X,Bottom}, 1.f, Line, .22f);
-				for (float Mark : {Y, Bottom})
+				if (!bHangar)
 				{
-					Trace({X - Sign*6.f,Mark}, {X + Sign*6.f,Mark}, 1.f, Accent, .82f);
-					Trace({X,Mark-5.f}, {X,Mark+5.f}, 1.f, Accent, .82f);
+					Trace({X,Y}, {X,Bottom}, 1.f, Line, .22f);
+					for (float Mark : {Y, Bottom})
+					{
+						Trace({X - Sign*6.f,Mark}, {X + Sign*6.f,Mark}, 1.f, Accent, .82f);
+						Trace({X,Mark-5.f}, {X,Mark+5.f}, 1.f, Accent, .82f);
+					}
 				}
 				// A shallow, tapered pool of light under the heading.
 				Wash(Edge, Inner, H*.968f, H*.968f+1.f, Line, .1f, .46f);
@@ -190,9 +199,10 @@ namespace
 				Band(0.f, Width * .73f, 0.f, 360.f, FColor(22,119,166), .14f, 0.f, .54f);
 				Center = FVector2f::ZeroVector;
 			}
-			// A small faceted credit mark shares the right header baseline with the localized balance.
+			// A small faceted credit mark shares the right header baseline with the localized balance (not on Crafting,
+			// whose balance is a plain hologram readout).
 			const UWidget* Balance = Display->Credit.Get();
-			if (!Balance || !Balance->IsVisible()) return;
+			if (bHangar || !Balance || !Balance->IsVisible()) return;
 			const FGeometry& Text = Balance->GetCachedGeometry();
 			if (Text.GetLocalSize().IsNearlyZero()) return;
 			Center = FVector2f(Geometry.AbsoluteToLocal(Text.LocalToAbsolute(FVector2f(0.f, Text.GetLocalSize().Y * .5f))));
@@ -219,7 +229,7 @@ namespace
 			const bool bSelected = Button && Button->GetSelected();
 			const float Light = bSelected ? 1.f : .46f * Focus;
 			Wash(0.f, W, 0.f, H, FColor(79, 173, 212), .06f + .38f * Light, .018f + .06f * Light);
-			Wash(0.f, W, H-1.f, H, Line, .38f, .12f);
+			Hairline(0.f, W, H - 1.5f, Line, .46f, .14f);
 			const float X = 43.f;
 			const float R = FMath::Min(H * .455f, 37.f);
 			Center = {X, H * .5f};

@@ -21,6 +21,15 @@ public:
 	UKnightMaintenanceControlStyle();
 };
 
+/** Crafting's three modes: segments of one switch. Only the picked segment is lit. */
+UCLASS()
+class UKnightMaintenanceModeStyle : public UKnightMaintenanceControlStyle
+{
+	GENERATED_BODY()
+public:
+	UKnightMaintenanceModeStyle();
+};
+
 UCLASS()
 class UKnightMaintenanceActionStyle : public UKnightHoloButtonStyle
 {

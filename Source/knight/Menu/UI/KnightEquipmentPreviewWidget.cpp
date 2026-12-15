@@ -51,7 +51,9 @@ void UKnightEquipmentPreviewWidget::NativeOnInitialized()
 	Image = WidgetTree->ConstructWidget<UImage>();
 	Image->SetVisibility(ESlateVisibility::HitTestInvisible);
 	auto* Fit = WidgetTree->ConstructWidget<UScaleBox>();
-	Fit->SetStretch(EStretch::ScaleToFit);
+	// The image is laid out at its fitted size (NativeTick), never scaled up from a unit size:
+	// a large layout scale under the side panel's perspective transform threw it outside the clip.
+	Fit->SetStretch(EStretch::None);
 	Fit->SetVisibility(ESlateVisibility::HitTestInvisible);
 	Fit->SetContent(Image);
 	UOverlaySlot* ImageSlot = Root->AddChildToOverlay(Fit);
@@ -117,6 +119,13 @@ void UKnightEquipmentPreviewWidget::EnsureScene()
 	Scene->UpdateCaptureContents();
 }
 
+FVector2D UKnightEquipmentPreviewWidget::FitToPanel(float Aspect) const
+{
+	FVector2D Size = GetCachedGeometry().GetLocalSize();
+	if (Size.X < 1.f || Size.Y < 1.f) Size = FVector2D(600.f, 300.f);
+	return Aspect * Size.Y <= Size.X ? FVector2D(Aspect * Size.Y, Size.Y) : FVector2D(Size.X, Size.X / FMath::Max(Aspect, .01f));
+}
+
 void UKnightEquipmentPreviewWidget::SetPart(const UknightPartItemDefinition* Part)
 {
 	if (SelectedPart == Part) return;
@@ -137,7 +146,7 @@ void UKnightEquipmentPreviewWidget::SetPart(const UknightPartItemDefinition* Par
 		if (UTexture2D* Icon = Part->Icon.Get())
 		{
 			Image->SetBrushFromTexture(Icon);
-			Image->SetDesiredSizeOverride(FVector2D(float(Icon->GetSizeX()) / FMath::Max(1, Icon->GetSizeY()), 1.f));
+			Image->SetDesiredSizeOverride(FitToPanel(float(Icon->GetSizeX()) / FMath::Max(1, Icon->GetSizeY())));
 			Image->SetRenderScale(FVector2D(.46f, .46f));
 			Image->SetRenderOpacity(.55f);
 			Image->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -159,7 +168,7 @@ void UKnightEquipmentPreviewWidget::ApplyMesh(UStaticMesh* Mesh)
 	{
 		EnsureScene();
 		Image->SetBrushFromMaterial(DisplayInstance);
-		Image->SetDesiredSizeOverride(FVector2D(float(Target->SizeX) / Target->SizeY, 1.f));
+		Image->SetDesiredSizeOverride(FitToPanel(float(Target->SizeX) / Target->SizeY));
 		Image->SetRenderScale(FVector2D(1.f, 1.f));
 		Image->SetRenderOpacity(1.f);
 		Model->SetStaticMesh(Mesh);
@@ -239,9 +248,11 @@ void UKnightEquipmentPreviewWidget::NativeTick(const FGeometry& Geometry, float 
 	if (Target->SizeX != Width || Target->SizeY != Height)
 	{
 		Target->ResizeTarget(Width, Height);
-		Image->SetDesiredSizeOverride(FVector2D(float(Width) / Height, 1.f));
 		PendingFrames = 3;
 	}
+	const float Fitted = FMath::Min(Size.X / Width, Size.Y / Height);
+	const FVector2D Shown(Width * Fitted, Height * Fitted);
+	if (!Image->GetDesiredSize().Equals(Shown, .5)) Image->SetDesiredSizeOverride(Shown);
 	const double Now = FPlatformTime::Seconds();
 	if (PendingFrames <= 0 && !(Now < WarmupUntil && Now - LastCaptureTime > .05)) return;
 	UpdateModelAndCamera(float(Width) / Height);

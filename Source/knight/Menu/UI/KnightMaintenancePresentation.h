@@ -3,6 +3,7 @@
 #include "CommonButtonBase.h"
 #include "Menu/UI/KnightHoloSurface.h"
 #include "Menu/UI/KnightMaintenanceStateExtension.h"
+#include "Input/KnightMenuHints.h"
 
 class UWidgetTree;
 class UCanvasPanel;
@@ -24,6 +25,16 @@ namespace KnightMaintenancePresentation
 		return bRight ? FAnchors(1.f - VisibleWidth, 0.f, 1.f, 1.f) : FAnchors(0.f, 0.f, VisibleWidth, 1.f);
 	}
 	inline constexpr float PanelInset = 20.f;
+	// Crafting glass stands like the sortie briefing: turned 15 degrees about its outer edge, clear of the
+	// header caption above and the hint row below.
+	inline constexpr float CraftingTilt = 15.f;
+	inline constexpr float CraftingGlassTop = 162.f;
+	inline constexpr float CraftingGlassBottom = 96.f;
+	/**
+	 * Restyle a maintenance action as the hangar's chip: the back chip's glass and frame, its keycap in front of the
+	 * label. The bound button keeps its clicks, lock and sounds; SetButtonLabel also writes ActionChipLabel.
+	 */
+	void MakeActionChip(UCommonButtonBase* Button, const KnightMenuHints::FShortcut* Shortcut);
 	inline constexpr float ControlGap = 8.f;
 	inline constexpr int32 TabHeight = 50;
 	inline constexpr int32 ItemHeight = 80;
@@ -41,6 +52,10 @@ namespace KnightMaintenancePresentation
 	inline const FLinearColor Highlight(FColor(175, 240, 255));
 	inline const FLinearColor Divider = KnightHolo::Col(KnightHolo::Line, .42f);
 	inline const FLinearColor Focus = KnightHolo::Col(KnightHolo::Accent, .95f);
+	// Crafting row states, shared with the legend under the list.
+	inline const FLinearColor StateCraftable(KnightHolo::Accent);
+	inline const FLinearColor StateShort(KnightHolo::Reason);
+	inline const FLinearColor StateLocked = KnightHolo::Col(KnightHolo::Line, .85f);
 	// The two chamber textures are painted in amber. Preserve their etched details, with a navy
 	// backing to supply blue where the source channel is almost black.
 	inline const FLinearColor Chamber(FColor(14, 40, 78));

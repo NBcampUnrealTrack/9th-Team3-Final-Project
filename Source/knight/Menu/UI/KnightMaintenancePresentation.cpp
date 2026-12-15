@@ -12,14 +12,34 @@
 #include "Components/ScaleBox.h"
 #include "Components/ScrollBox.h"
 
+namespace
+{
+	// A flat fill drawn by the rounded-box shader: its edges are anti-aliased in the widget's own space, so a row
+	// tilted by the panel projection keeps straight top and bottom edges instead of a stepped colour brush.
+	FSlateRoundedBoxBrush Fill(const FLinearColor& Color)
+	{
+		return FSlateRoundedBoxBrush(Color, 0.f, FLinearColor::Transparent, 0.f);
+	}
+}
+
 UKnightMaintenanceControlStyle::UKnightMaintenanceControlStyle()
 {
 	using namespace KnightHolo;
-	NormalBase = FSlateColorBrush(Col(Tint, .18f));
-	NormalHovered = FSlateColorBrush(Col(Line, .24f));
-	SelectedBase = FSlateColorBrush(Col(Line, .22f));
-	SelectedHovered = FSlateColorBrush(Col(Line, .23f));
-	NormalPressed = SelectedPressed = FSlateColorBrush(Col(Accent, .32f));
+	NormalBase = Fill(Col(Tint, .18f));
+	NormalHovered = Fill(Col(Line, .24f));
+	SelectedBase = Fill(Col(Line, .22f));
+	SelectedHovered = Fill(Col(Line, .23f));
+	NormalPressed = SelectedPressed = Fill(Col(Accent, .32f));
+}
+
+UKnightMaintenanceModeStyle::UKnightMaintenanceModeStyle()
+{
+	using namespace KnightHolo;
+	ButtonPadding = FMargin(18.f, 6.f);
+	NormalBase = Fill(FLinearColor::Transparent);
+	NormalHovered = Fill(Col(Line, .20f));
+	SelectedBase = SelectedHovered = Fill(Col(Accent, .26f));
+	NormalPressed = SelectedPressed = Fill(Col(Accent, .38f));
 }
 
 UKnightMaintenanceActionStyle::UKnightMaintenanceActionStyle()
@@ -27,7 +47,7 @@ UKnightMaintenanceActionStyle::UKnightMaintenanceActionStyle()
 	using namespace KnightHolo;
 	NormalBase = FSlateRoundedBoxBrush(Col(FColor(36, 86, 113), .91f), 0.f, Col(Accent, .66f), 1.f);
 	NormalHovered = FSlateRoundedBoxBrush(Col(FColor(42, 104, 136), .95f), 0.f, Col(Accent, 1.f), 1.f);
-	NormalPressed = FSlateColorBrush(Col(Tint, 1.f));
+	NormalPressed = Fill(Col(Tint, 1.f));
 	Disabled = FSlateRoundedBoxBrush(Col(Tint, .86f), 0.f, Col(Line, .42f), 1.f);
 }
 
@@ -35,11 +55,11 @@ UKnightMaintenanceRowStyle::UKnightMaintenanceRowStyle()
 {
 	using namespace KnightHolo;
 	ButtonPadding = FMargin(12.f, 4.f);
-	NormalBase = FSlateColorBrush(Col(Tint, .22f));
-	NormalHovered = FSlateColorBrush(Col(Line, .14f));
-	SelectedBase = FSlateColorBrush(Col(Line, .15f));
-	SelectedHovered = FSlateColorBrush(Col(Line, .23f));
-	NormalPressed = SelectedPressed = FSlateColorBrush(Col(Accent, .34f));
+	NormalBase = Fill(Col(Tint, .22f));
+	NormalHovered = Fill(Col(Line, .14f));
+	SelectedBase = Fill(Col(Line, .15f));
+	SelectedHovered = Fill(Col(Line, .23f));
+	NormalPressed = SelectedPressed = Fill(Col(Accent, .34f));
 }
 
 void KnightMaintenancePresentation::AlignItemList(UScrollBox* List)

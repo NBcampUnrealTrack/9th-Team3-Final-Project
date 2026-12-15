@@ -1,4 +1,5 @@
 #include "Menu/UI/KnightMaintenanceStateExtension.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Menu/UI/KnightMaintenanceWidget.h"
 #include "Menu/UI/KnightMaintenancePresentation.h"
 #include "Menu/UI/KnightButtonFillExtension.h"
@@ -156,7 +157,8 @@ void UKnightMaintenanceStateExtension::EnsureLayers()
 	AdornerFrame->SetContent(Adorners);
 	// Row-local visual only: the row remains selectable and its selection edge stays above the shade.
 	CraftLockShade = Tree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("CraftLockShade"));
-	CraftLockShade->SetBrush(*FCoreStyle::Get().GetBrush(TEXT("WhiteBrush")));
+	// Rounded-box fills keep anti-aliased edges when the panel projection tilts the row.
+	CraftLockShade->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White, 0.f, FLinearColor::Transparent, 0.f));
 	CraftLockShade->SetColorAndOpacity(KnightHolo::Col(KnightHolo::Glass, .38f));
 	CraftLockShade->SetVisibility(ESlateVisibility::Collapsed);
 	UCanvasPanelSlot* ShadeSlot = Adorners->AddChildToCanvas(CraftLockShade);
@@ -176,8 +178,7 @@ void UKnightMaintenanceStateExtension::EnsureLayers()
 	FocusCorners = AddFrame(EKnightHoloDecor::Brackets, 3.f);
 	FocusCorners->SetColors(KnightMaintenancePresentation::Highlight);
 	SelectionEdge = Tree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("MaintenanceSelectionEdge"));
-	FSlateBrush Edge = *FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
-	Edge.ImageSize = FVector2D(3.f, 1.f);
+	FSlateBrush Edge = FSlateRoundedBoxBrush(FLinearColor::White, 0.f, FLinearColor::Transparent, 0.f, FVector2D(3.f, 1.f));
 	SelectionEdge->SetBrush(Edge);
 	SelectionEdge->SetColorAndOpacity(KnightMaintenancePresentation::Accent);
 	UCanvasPanelSlot* EdgeSlot = Adorners->AddChildToCanvas(SelectionEdge);
