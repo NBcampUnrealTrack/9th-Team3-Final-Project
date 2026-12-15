@@ -38,6 +38,7 @@
 #include "Codex/KnightCodexData.h"
 #include "Menu/UI/KnightMenuGuideOverlay.h"
 #include "Menu/UI/KnightHoloPanel.h"
+#include "Menu/UI/KnightSaveSlotCard.h"
 #include "Input/knightInputPromptDevice.h"
 #include "Quest/KnightProgressionIds.h"
 #include "Menu/KnightMaintenanceCameraRig.h"
@@ -718,14 +719,14 @@ void UKnightMainMenuWidget::BuildBackChip()
 	// The chip decor draws frame, fill and states; the button style itself stays invisible.
 	UKnightHoloButtonStyle::Apply(Button_Back, UKnightHoloBackButtonStyle::StaticClass());
 	OldLabel->SetVisibility(ESlateVisibility::Collapsed);
-	// The chip shows focus with its own fill in the page palette; drop the button's focus brackets and pad outline,
-	// which only knew orange and cyan and clashed with the chip on the other page.
+	// The chip draws its own focus indicator, shared across the entire hangar.
 	if (UFunction* const Configure = Button_Back->FindFunction(TEXT("ConfigureHoloMenuItem"))) Button_Back->ProcessEvent(Configure, nullptr);
 
 	using namespace KnightHolo;
 	UKnightHoloDecor* const Chip = UKnightHoloDecor::Make(ButtonWidget->WidgetTree, EKnightHoloDecor::BackChip, Col(Line, 1.f));
 	Chip->Edit().Watch = Button_Back;
-	BackChip = Chip;
+	Chip->Edit().Accent = FLinearColor(Accent);
+	Chip->Edit().Fill = FLinearColor(Glass);
 	if (UOverlaySlot* const ChipSlot = Cast<UOverlaySlot>(Layers->InsertChildAt(0, Chip)))
 	{
 		ChipSlot->SetHorizontalAlignment(HAlign_Fill);
@@ -748,6 +749,7 @@ void UKnightMainMenuWidget::BuildBackChip()
 	ReturnSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 
 	auto* Keycap = ButtonWidget->WidgetTree->ConstructWidget<UknightInputGlyph>(UknightInputGlyph::StaticClass(), TEXT("BackChipKeycap"));
+	Keycap->SetHoloLook(true);
 	Keycap->SetShortcut(KnightMenuHints::Back.Keyboard, KnightMenuHints::Back.Gamepad);
 	// Fixed keycap width: the chip is right-anchored, so "Esc" vs a pad glyph must not move the label.
 	USizeBox* const KeycapBox = ButtonWidget->WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("BackChipKeycapBox"));
@@ -773,22 +775,6 @@ void UKnightMainMenuWidget::PlaceBackChip()
 	if (BackSlot->GetAlignment() != Alignment) BackSlot->SetAlignment(Alignment);
 	if (!BackSlot->GetPosition().Equals(Position, .5)) BackSlot->SetPosition(Position);
 	if (!BackSlot->GetAutoSize()) BackSlot->SetAutoSize(true);
-
-	// Hangar pages use the ice-cyan hologram; Crafting, Enhancement and Sockets their own warm amber palette.
-	const int8 Warm = CurrentPage == EKnightMainMenuPage::Maintenance ? 1 : 0;
-	if (Warm == BackChipWarm || !BackChip) return;
-	BackChipWarm = Warm;
-	using namespace KnightHolo;
-	UKnightHoloDecor::FStyle& Style = BackChip->Edit();
-	Style.Color = Warm ? KnightMaintenancePresentation::Accent : FLinearColor(Line);
-	Style.Accent = Warm ? KnightMaintenancePresentation::WarmHighlight : FLinearColor(Accent);
-	Style.Fill = Warm ? FLinearColor(FColor(20, 12, 6)) : FLinearColor(Glass);
-	if (UUserWidget* const ButtonWidget = Cast<UUserWidget>(Button_Back))
-	{
-		if (auto* const Keycap = Cast<UknightInputGlyph>(ButtonWidget->GetWidgetFromName(TEXT("BackChipKeycap")))) Keycap->SetHoloLook(!Warm);
-		if (auto* const Label = Cast<UTextBlock>(ButtonWidget->GetWidgetFromName(TEXT("BackChipLabel"))))
-			Label->SetColorAndOpacity(FSlateColor(Warm ? KnightMaintenancePresentation::Primary : Col(Ink, .92f)));
-	}
 }
 
 void UKnightMainMenuWidget::StyleStageHeader()
@@ -798,7 +784,7 @@ void UKnightMainMenuWidget::StyleStageHeader()
 	if (auto* const Caption = Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_StageCaption"))))
 	{
 		if (auto* const Common = Cast<UCommonTextBlock>(Caption)) Common->SetStyle(nullptr);
-		Caption->SetText(INVTEXT("OPERATION"));
+		Caption->SetText(LOCTEXT("OperationCaption", "작전").ToUpper());
 		Caption->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 14, 700));
 		Caption->SetColorAndOpacity(FSlateColor(Col(Accent, .85f)));
 	}
@@ -848,7 +834,7 @@ void UKnightMainMenuWidget::EnsureMaintenanceWidget()
 		MaintenanceSubmenu->SetContent(Layers);
 		MaintenanceHolo = WidgetTree->ConstructWidget<UKnightHoloPanel>(UKnightHoloPanel::StaticClass(), TEXT("Panel_MaintenanceHolo"));
 		MaintenanceHolo->ConfigureSubPanel(HoloSize, 2);
-		MaintenanceHolo->SetCaption(INVTEXT("MAINTENANCE"));
+		MaintenanceHolo->SetCaption(NSLOCTEXT("knightUI", "MaintenanceTitle", "정비").ToUpper());
 		MaintenanceHolo->SetLockedLabel(LOCTEXT("SocketLocked", "잠김"));
 		UOverlaySlot* const GlassSlot = Layers->AddChildToOverlay(MaintenanceHolo);
 		GlassSlot->SetHorizontalAlignment(HAlign_Fill); GlassSlot->SetVerticalAlignment(VAlign_Fill);
@@ -1015,7 +1001,7 @@ bool UKnightMainMenuWidget::BuildHoloHome()
 		if (Button != Button_ReturnToTitle) Numbered.Add(Button);
 	}
 	HoloPanel->SetItems(Numbered, Button_ReturnToTitle);
-	HoloPanel->SetCaption(INVTEXT("HANGAR"));
+	HoloPanel->SetCaption(LOCTEXT("HangarCaption", "격납고").ToUpper());
 	HoloPanel->SetLockedLabel(LOCTEXT("SocketLocked", "잠김"));
 	RefreshHoloHome();
 	return true;
@@ -1031,7 +1017,7 @@ void UKnightMainMenuWidget::RefreshHoloHome()
 	HoloPanel->SetLockReason(Button_Maintenance, Progress && Progress->IsMaintenanceUnlocked() ? FText::GetEmpty()
 		: LOCTEXT("UnlockAfterTutorial", "튜토리얼 완료 후 해금"));
 	const int32 SlotNumber = Saves ? Saves->GetActiveFixedSlotNumber() : 0;
-	HoloPanel->SetFooter(SlotNumber > 0 ? FText::AsCultureInvariant(FString::Printf(TEXT("SLOT %02d"), SlotNumber)) : FText::GetEmpty());
+	HoloPanel->SetFooter(SlotNumber > 0 ? UKnightSaveSlotCard::FormatSlotCaption(SlotNumber) : FText::GetEmpty());
 }
 
 void UKnightMainMenuWidget::HandleMaintenanceSaveFinished(bool bSuccess)

@@ -52,14 +52,7 @@ void UKnightMaintenanceWidget::BuildCraftResultDialog()
 	UOverlaySlot* FrameSlot = Overlay->AddChildToOverlay(Frame);
 	FrameSlot->SetHorizontalAlignment(HAlign_Center); FrameSlot->SetVerticalAlignment(VAlign_Center);
 	UBorder* Surface = WidgetTree->ConstructWidget<UBorder>();
-	FSlateBrush Brush;
-	Brush.DrawAs = ESlateBrushDrawType::Box;
-	Brush.SetResourceObject(CraftingButtonTexture);
-	Brush.ImageSize = FVector2D(512.f, 170.f);
-	Brush.Margin = KnightMaintenancePresentation::ControlSlice;
-	KnightMaintenancePresentation::SetControlUV(Brush);
-	Brush.TintColor = FSlateColor(KnightMaintenancePresentation::ReadoutTint);
-	Surface->SetBrush(Brush); Surface->SetPadding(FMargin(28.f)); Frame->AddChild(Surface);
+	Surface->SetBrush(KnightMaintenancePresentation::ReadoutBrush(true)); Surface->SetPadding(FMargin(28.f)); Frame->AddChild(Surface);
 	UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>(); Surface->SetContent(Column);
 	auto AddText = [this, Column](FName Name, int32 Size, FLinearColor Color)
 	{
@@ -70,7 +63,7 @@ void UKnightMaintenanceWidget::BuildCraftResultDialog()
 		Column->AddChildToVerticalBox(Text)->SetPadding(FMargin(0.f, 0.f, 0.f, 14.f));
 		return Text;
 	};
-	AddText(TEXT("CraftResultTitle"), 20, KnightMaintenancePresentation::WarmHighlight)->SetText(LOCTEXT("Title", "제작 완료"));
+	AddText(TEXT("CraftResultTitle"), 20, KnightMaintenancePresentation::Highlight)->SetText(LOCTEXT("Title", "제작 완료"));
 	USizeBox* IconFrame = WidgetTree->ConstructWidget<USizeBox>();
 	IconFrame->SetWidthOverride(88.f); IconFrame->SetHeightOverride(88.f);
 	Column->AddChildToVerticalBox(IconFrame)->SetHorizontalAlignment(HAlign_Center);
@@ -80,7 +73,7 @@ void UKnightMaintenanceWidget::BuildCraftResultDialog()
 	CraftResultChanges = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CraftResultChanges"));
 	CraftResultChanges->SetVisibility(ESlateVisibility::Collapsed);
 	Column->AddChildToVerticalBox(CraftResultChanges)->SetPadding(FMargin(0.f, 0.f, 0.f, 12.f));
-	CraftResultError = AddText(TEXT("CraftResultError"), 16, KnightMaintenancePresentation::WarmHighlight);
+	CraftResultError = AddText(TEXT("CraftResultError"), 16, KnightMaintenancePresentation::Highlight);
 	UHorizontalBox* Buttons = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Column->AddChildToVerticalBox(Buttons)->SetHorizontalAlignment(HAlign_Center);
 	const TSubclassOf<UCommonButtonBase> ButtonClass = Btn_ConfirmOk ? Btn_ConfirmOk->GetClass() : nullptr;
@@ -94,7 +87,6 @@ void UKnightMaintenanceWidget::BuildCraftResultDialog()
 			struct { FText Text; } Args{ Label }; Button->ProcessEvent(Function, &Args);
 		}
 		KnightMaintenancePresentation::ConfigureButton(Button, false);
-		if (CraftingControlStyle) Button->SetStyle(CraftingControlStyle);
 		USizeBox* ButtonFrame = WidgetTree->ConstructWidget<USizeBox>();
 		ButtonFrame->SetWidthOverride(174.f); ButtonFrame->SetHeightOverride(46.f); ButtonFrame->AddChild(Button);
 		Buttons->AddChildToHorizontalBox(ButtonFrame)->SetPadding(FMargin(4.f, 4.f));

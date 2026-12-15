@@ -1,18 +1,23 @@
 #include "Screens/knightSettingsScreen.h"
 #include "Input/KnightMenuHints.h"
+#include "Input/knightInputGlyph.h"
 #include "Input/knightInputPromptDevice.h"
 #include "Engine/LocalPlayer.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Border.h"
 #include "Components/SizeBox.h"
+#include "Components/SizeBoxSlot.h"
 #include "Components/Spacer.h"
 #include "Menu/UI/KnightMaintenanceShortcuts.h"
+#include "Menu/UI/KnightHoloSurface.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "CommonTextBlock.h"
 #include "Components/PanelWidget.h"
 #include "Components/Image.h"
 #include "Components/ScrollBox.h"
+#include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "HAL/IConsoleManager.h"
 #include "InputCoreTypes.h"
@@ -21,6 +26,7 @@
 #include "UObject/UObjectIterator.h"
 #include "Widgets/knightSettingRow.h"
 #include "Widgets/knightSettingDropdownList.h"
+#include "Widgets/knightSettingsPresentation.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 
@@ -34,18 +40,38 @@ UknightSettingsTab::UknightSettingsTab(const FObjectInitializer& ObjectInitializ
 	bSelectable = true;
 }
 
-void UknightSettingsTab::SetTab(const FText& Caption, const FText& Label)
+void UknightSettingsTab::SetTab(int32 Index, const FText& Label)
 {
 	ConfigureSettingsButton(1);
 	SetButtonText(Label);
-	if (Txt_Caption)
+	if (Txt_Caption) Txt_Caption->SetVisibility(ESlateVisibility::Collapsed);
+	if (auto* TabSize = Cast<USizeBox>(GetWidgetFromName(TEXT("Size_Tab"))))
 	{
-		Txt_Caption->SetText(Caption);
+		TabSize->SetHeightOverride(68.f);
+		if (auto* Placement = Cast<UOverlaySlot>(TabSize->Slot)) Placement->SetPadding(FMargin(12.f, 0.f));
+		if (Txt_Label && TabSize->GetContent() == Txt_Label)
+		{
+			auto* Cluster = WidgetTree->ConstructWidget<UHorizontalBox>();
+			Cluster->SetVisibility(ESlateVisibility::HitTestInvisible);
+			CastChecked<USizeBoxSlot>(TabSize->SetContent(Cluster))->SetHorizontalAlignment(HAlign_Center);
+			Icon = UknightSettingsArt::Make(WidgetTree, UknightSettingsArt::ELayer::Icon, Index);
+			Cluster->AddChildToHorizontalBox(Icon)->SetVerticalAlignment(VAlign_Center);
+			auto* Placement = Cluster->AddChildToHorizontalBox(Txt_Label);
+			Placement->SetVerticalAlignment(VAlign_Center);
+			Placement->SetPadding(FMargin(14.f, 0.f, 0.f, 0.f));
+		}
+	}
+	if (auto* Underline = Cast<UImage>(Img_Selected))
+	{
+		FSlateBrush Stroke = Underline->GetBrush();
+		Stroke.TintColor = FLinearColor(KnightHolo::Accent);
+		Underline->SetBrush(Stroke);
 	}
 }
 
 void UknightSettingsTab::SetTabSelected(bool bInSelected)
 {
+	if (Icon) Icon->SetSelected(bInSelected);
 	if (Img_Selected)
 	{
 		Img_Selected->SetVisibility(bInSelected ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
@@ -71,9 +97,27 @@ FReply UknightSettingsTab::NativeOnPreviewKeyDown(const FGeometry& InGeometry, c
 
 void UknightSettingsSectionHeader::SetCaption(const FText& Caption)
 {
+	using namespace KnightHolo;
 	if (Txt_Caption)
 	{
-		Txt_Caption->SetText(Caption);
+		Txt_Caption->SetText(Caption.ToUpper());
+		Txt_Caption->SetFont(FKnightHoloSurface::MakeFont(TEXT("SemiBold"), 15, 220));
+		Txt_Caption->SetColorAndOpacity(Col(Accent, .88f));
+	}
+	if (auto* Row = Cast<UHorizontalBox>(WidgetTree->RootWidget); Row && Row->GetChildIndex(GetWidgetFromName(TEXT("Size_SectionTitle"))) == 0)
+	{
+		auto* Mark = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::Diamond, Col(Accent, .9f), FVector2f(9.f));
+		Mark->Edit().Fill = Col(Accent, .28f);
+		auto* Placement = CastChecked<UHorizontalBoxSlot>(Row->InsertChildAt(0, Mark));
+		Placement->SetVerticalAlignment(VAlign_Center);
+		Placement->SetPadding(FMargin(5.f, 0.f, 14.f, 0.f));
+	}
+	if (auto* Title = Cast<USizeBox>(GetWidgetFromName(TEXT("Size_SectionTitle"))))
+		Title->SetHeightOverride(34.f);
+	if (auto* Rule = Cast<UImage>(GetWidgetFromName(TEXT("Rule_Section"))))
+	{
+		Rule->SetRenderOpacity(.55f);
+		if (auto* Placement = Cast<UHorizontalBoxSlot>(Rule->Slot)) Placement->SetPadding(FMargin(0.f, 0.f, 6.f, 0.f));
 	}
 }
 
@@ -82,11 +126,178 @@ namespace
 	const KnightMenuHints::FShortcut ApplyShortcut{EKeys::F, EKeys::Gamepad_FaceButton_Left};
 	const KnightMenuHints::FShortcut DefaultShortcut{EKeys::R, EKeys::Gamepad_FaceButton_Top};
 	const KnightMenuHints::FShortcut RevertShortcut{EKeys::BackSpace, EKeys::Gamepad_LeftTrigger};
+
+	void StyleActionHint(UknightButtonBase* Button, const KnightMenuHints::FShortcut& Key, bool bBack = false)
+	{
+		if (!Button) return;
+		if (auto* Row = KnightMenuHints::ReplaceLabel(*Button, TEXT("Txt_Label"), {{{Key}, FText::GetEmpty()}}))
+		{
+			for (int32 Index = 0; Index < Row->GetChildrenCount(); ++Index)
+				if (auto* Glyph = Cast<UknightInputGlyph>(Row->GetChildAt(Index))) Glyph->SetHoloLook(true);
+			// The hangar's back chip reads chevron, label, then shortcut.
+			if (bBack && Row->GetChildrenCount() == 2)
+			{
+				auto* Glyph = Row->GetChildAt(0);
+				Row->ShiftChild(1, Glyph);
+				if (auto* KeySlot = Cast<UHorizontalBoxSlot>(Glyph->Slot)) KeySlot->SetPadding(FMargin(12.f, 0.f, 0.f, 0.f));
+				if (auto* Placement = Cast<UOverlaySlot>(Row->Slot)) Placement->SetPadding(FMargin(32.f, 0.f, 10.f, 0.f));
+			}
+		}
+	}
+}
+
+void UknightSettingsScreen::StyleSettingsPage()
+{
+	using namespace KnightHolo;
+	// Retain the authored controls and focus routes. Navigation and rows share the left plane;
+	// the description moves to a separate right-hinged glass like the sortie briefing.
+	auto* Root = Cast<UOverlay>(WidgetTree->RootWidget);
+	if (Root && CalibrationBackdrop && CalibrationBackdrop->GetParent() == Root)
+	{
+		BackField = UknightSettingsArt::Make(WidgetTree, UknightSettingsArt::ELayer::Field);
+		auto* FieldSlot = CastChecked<UOverlaySlot>(Root->InsertChildAt(Root->GetChildIndex(CalibrationBackdrop) + 1, BackField));
+		FieldSlot->SetHorizontalAlignment(HAlign_Fill);
+		FieldSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+	PageContent = GetWidgetFromName(TEXT("Page_Settings"));
+	if (PageContent)
+		if (auto* Placement = Cast<UOverlaySlot>(PageContent->Slot)) Placement->SetPadding(FMargin(96.f, 44.f, 96.f, 50.f));
+	DetailPlane = Cast<USizeBox>(GetWidgetFromName(TEXT("Size_Detail")));
+	DetailScroll = Cast<UScrollBox>(GetWidgetFromName(TEXT("Scroll_Detail")));
+	if (Root && DetailPlane && DetailScroll && Panel_Editor)
+	{
+		DetailPlane->RemoveFromParent();
+		DetailPlane->SetWidthOverride(544.f);
+		auto* Right = Root->AddChildToOverlay(DetailPlane);
+		Right->SetHorizontalAlignment(HAlign_Right);
+		Right->SetVerticalAlignment(VAlign_Fill);
+		Right->SetPadding(FMargin(0.f, 58.f, 96.f, 164.f));
+		if (auto* Left = Cast<UVerticalBoxSlot>(Panel_Editor->Slot)) Left->SetPadding(FMargin(0.f, 0.f, 566.f, 0.f));
+		auto* Plane = WidgetTree->ConstructWidget<UOverlay>();
+		DetailPlane->SetContent(Plane);
+		SettingsGlass = WidgetTree->ConstructWidget<UKnightHoloGlass>();
+		auto& Surface = SettingsGlass->GetSurface();
+		Surface.Angle = 17.f;
+		Surface.bHingeRight = true;
+		Surface.VanishX = 536.f;
+		Surface.Focal = 1450.f;
+		Surface.bFitToWidget = true;
+		Surface.bFloorLine = false;
+		Surface.Size = FVector2f(544.f, 858.f);
+		Surface.Initialize(3107);
+		auto* Lens = Plane->AddChildToOverlay(SettingsGlass);
+		Lens->SetHorizontalAlignment(HAlign_Fill);
+		Lens->SetVerticalAlignment(VAlign_Fill);
+		auto* Readout = Plane->AddChildToOverlay(DetailScroll);
+		Readout->SetPadding(FMargin(32.f, 26.f, 18.f, 60.f));
+		Readout->SetHorizontalAlignment(HAlign_Fill);
+		Readout->SetVerticalAlignment(VAlign_Fill);
+		if (auto* Column = Cast<UVerticalBox>(GetWidgetFromName(TEXT("Column_Detail"))))
+		{
+			Instrument = UknightSettingsArt::Make(WidgetTree, UknightSettingsArt::ELayer::Instrument);
+			Column->InsertChildAt(0, Instrument);
+			auto* Ruler = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::Ruler, Col(Line, .52f), FVector2f(0.f, 8.f));
+			CastChecked<UVerticalBoxSlot>(Column->InsertChildAt(1, Ruler))->SetPadding(FMargin(0.f, 18.f, 0.f, 30.f));
+			for (int32 I = 0; I < Column->GetChildrenCount(); ++I)
+			{
+				auto* Entry = CastChecked<UVerticalBoxSlot>(Column->GetChildAt(I)->Slot);
+				FMargin Inset = Entry->GetPadding();
+				Inset.Right += 20.f;
+				Entry->SetPadding(Inset);
+			}
+		}
+		DetailIndex = WidgetTree->ConstructWidget<UCommonTextBlock>();
+		DetailIndex->SetFont(FKnightHoloSurface::MakeFont(TEXT("SemiBold"), 14, 145));
+		DetailIndex->SetColorAndOpacity(Col(Accent, .74f));
+		auto* Position = Plane->AddChildToOverlay(DetailIndex);
+		Position->SetHorizontalAlignment(HAlign_Right);
+		Position->SetVerticalAlignment(VAlign_Bottom);
+		Position->SetPadding(FMargin(0.f, 0.f, 42.f, 26.f));
+	}
+	TabStrip = GetWidgetFromName(TEXT("Row_TopTabs"));
+	if (auto* Editor = Cast<UVerticalBox>(Panel_Editor); Editor && TabStrip)
+	{
+		TabStrip->RemoveFromParent();
+		auto* Placement = CastChecked<UVerticalBoxSlot>(Editor->InsertChildAt(1, TabStrip));
+		Placement->SetPadding(FMargin(0.f, 26.f, 0.f, 0.f));
+	}
+
+	// A single localized heading and ruler replace the old English caption above a second page title.
+	if (auto* Caption = GetWidgetFromName(TEXT("Txt_Caption"))) Caption->SetVisibility(ESlateVisibility::Collapsed);
+	if (auto* Title = Cast<UCommonTextBlock>(GetWidgetFromName(TEXT("Txt_Title"))))
+	{
+		Title->SetText(Title->GetText().ToUpper());
+		Title->SetFont(FKnightHoloSurface::MakeFont(TEXT("SemiBold"), 34, 170));
+		Title->SetColorAndOpacity(FLinearColor(Ink));
+	}
+	if (auto* Header = Cast<UHorizontalBox>(GetWidgetFromName(TEXT("Row_Header"))))
+	{
+		auto* Ruler = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::Ruler, Col(Line, .5f), FVector2f(0.f, 8.f));
+		auto* Placement = CastChecked<UHorizontalBoxSlot>(Header->InsertChildAt(1, Ruler));
+		Placement->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		Placement->SetPadding(FMargin(26.f, 10.f, 32.f, 0.f));
+		Placement->SetVerticalAlignment(VAlign_Center);
+	}
+	if (auto* TitleSize = Cast<USizeBox>(GetWidgetFromName(TEXT("Size_Title")))) TitleSize->ClearWidthOverride();
+	if (auto* HeaderEnd = Cast<USizeBox>(GetWidgetFromName(TEXT("Space_HeaderEnd")))) HeaderEnd->ClearWidthOverride();
+	if (auto* Rule = GetWidgetFromName(TEXT("Rule_Detail"))) Rule->SetVisibility(ESlateVisibility::Collapsed);
+	if (auto* Body = Scroll_Rows ? Cast<UHorizontalBox>(Scroll_Rows->GetParent()) : nullptr)
+	{
+		// Keep the native scroll box and all row focus routes under a non-interactive veil.
+		auto* Stack = WidgetTree->ConstructWidget<UOverlay>();
+		Stack->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		Scroll_Rows->RemoveFromParent();
+		auto* Frame = Body->AddChildToHorizontalBox(Stack);
+		Frame->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		Frame->SetVerticalAlignment(VAlign_Fill);
+		auto* RowsSlot = Stack->AddChildToOverlay(Scroll_Rows);
+		RowsSlot->SetHorizontalAlignment(HAlign_Fill);
+		RowsSlot->SetVerticalAlignment(VAlign_Fill);
+		ScrollEdge = UknightSettingsArt::Make(WidgetTree, UknightSettingsArt::ELayer::ScrollEdge);
+		auto* Cover = Stack->AddChildToOverlay(ScrollEdge);
+		Cover->SetHorizontalAlignment(HAlign_Fill);
+		Cover->SetVerticalAlignment(VAlign_Fill);
+		Cover->SetPadding(FMargin(0.f, 0.f, 8.f, 0.f));
+		ScrollEdge->SetRenderOpacity(0.f);
+	}
+	if (auto* Body = GetWidgetFromName(TEXT("Row_Body")))
+		if (auto* Placement = Cast<UVerticalBoxSlot>(Body->Slot)) Placement->SetPadding(FMargin(0.f, 24.f, 0.f, 0.f));
+	for (const TCHAR* Name : {TEXT("Rule_Header"), TEXT("Rule_Detail"), TEXT("Rule_Description"), TEXT("Rule_Footer")})
+		if (auto* Rule = GetWidgetFromName(Name)) Rule->SetRenderOpacity(.68f);
+	if (auto* Explanation = Cast<UCommonTextBlock>(GetWidgetFromName(TEXT("Txt_DetailCaption"))))
+	{
+		Explanation->SetText(Explanation->GetText().ToUpper());
+		Explanation->SetFont(FKnightHoloSurface::MakeFont(TEXT("SemiBold"), 14, 130));
+		Explanation->SetColorAndOpacity(Col(Accent, .9f));
+	}
+	if (Txt_DetailTitle)
+	{
+		Txt_DetailTitle->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 29));
+		Txt_DetailTitle->SetColorAndOpacity(FLinearColor(Ink));
+	}
+	if (Txt_DetailBody)
+	{
+		Txt_DetailBody->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 19));
+		Txt_DetailBody->SetColorAndOpacity(FLinearColor(Reason));
+		Txt_DetailBody->SetLineHeightPercentage(1.16f);
+	}
+	for (auto* Label : {Txt_Status.Get(), Txt_DirtyCount.Get()})
+	{
+		if (!Label) continue;
+		Label->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 16));
+		Label->SetColorAndOpacity(FLinearColor(Label == Txt_DirtyCount ? Accent : Reason));
+	}
+	for (const TCHAR* Name : {TEXT("Size_Defaults"), TEXT("Size_Revert"), TEXT("Size_Apply"), TEXT("Size_Back")})
+		if (auto* Box = Cast<USizeBox>(GetWidgetFromName(Name))) Box->SetWidthOverride(204.f);
+	for (const TCHAR* Name : {TEXT("Size_Btn_PromptContinue"), TEXT("Size_Btn_PromptDiscard"), TEXT("Size_Btn_PromptApply")})
+		if (auto* Box = Cast<USizeBox>(GetWidgetFromName(Name))) Box->SetWidthOverride(250.f);
 }
 
 void UknightSettingsScreen::NativeConstruct()
 {
 	Super::NativeConstruct();
+	if (!PresentationTicker.IsValid())
+		PresentationTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateUObject(this, &ThisClass::AnimateSettings));
 	if (auto* Player = GetOwningLocalPlayer())
 		if (auto* Device = Player->GetSubsystem<UknightInputPromptDevice>())
 			Device->OnChanged.AddUObject(this, &ThisClass::HandleValuesChanged);
@@ -94,9 +305,95 @@ void UknightSettingsScreen::NativeConstruct()
 
 void UknightSettingsScreen::NativeDestruct()
 {
+	FTSTicker::RemoveTicker(PresentationTicker);
+	PresentationTicker.Reset();
 	if (auto* Player = GetOwningLocalPlayer())
 		if (auto* Device = Player->GetSubsystem<UknightInputPromptDevice>()) Device->OnChanged.RemoveAll(this);
 	Super::NativeDestruct();
+}
+
+bool UknightSettingsScreen::AnimateSettings(float Delta)
+{
+	// The raid can be paused. Leave all exit transforms to FKnightSettingsExitTransition.
+	if (IsClosing() || !IsVisible()) return true;
+	const auto Ease = [](float T)
+	{
+		const float R = 1.f - FMath::Clamp(T, 0.f, 1.f);
+		return 1.f - R * R * R;
+	};
+	PageAge += Delta;
+	TabAge += Delta;
+	DetailAge += Delta;
+	const float Entry = Ease(PageAge / .44f);
+	const float Swap = Ease(TabAge / .28f);
+	if (ScrollEdge && Scroll_Rows)
+	{
+		const float Remaining = Scroll_Rows->GetScrollOffsetOfEnd() - Scroll_Rows->GetScrollOffset();
+		ScrollEdge->SetRenderOpacity(FMath::Clamp(Remaining / UknightSettingsArt::ScrollFadeHeight, 0.f, 1.f) * Swap);
+	}
+	const float Read = Ease(DetailAge / .22f);
+	if (PageAge <= .65f + Delta)
+	{
+		if (PageContent)
+		{
+			FWidgetTransform Motion;
+			Motion.Translation.X = -72.f * (1.f - Entry);
+			Motion.Shear.X = 5.f * (1.f - Entry);
+			Motion.Scale.X = .94f + .06f * Entry;
+			PageContent->SetRenderTransform(Motion);
+			PageContent->SetRenderOpacity(Entry);
+		}
+		for (int32 I = 0; I < TabCount; ++I)
+		{
+			if (auto* Tab = GetTabButton(I))
+			{
+				const float Rise = Ease((PageAge - I * .036f) / .32f);
+				Tab->SetRenderOpacity(Rise);
+				Tab->SetRenderTranslation(FVector2D(0.f, 22.f * (1.f - Rise)));
+			}
+		}
+	}
+	if (Scroll_Rows && TabAge <= .29f + Delta)
+	{
+		Scroll_Rows->SetRenderOpacity(.46f + .54f * Swap);
+		Scroll_Rows->SetRenderTranslation(FVector2D(0.f, 18.f * (1.f - Swap)));
+	}
+	if (RowSelection && DetailAge <= .23f + Delta)
+		RowSelection->Show(GetCurrentTab(), false, 0.f, Read, 0.f);
+	if (!DetailPlane || !SettingsGlass) return true;
+	auto& Surface = SettingsGlass->GetSurface();
+	Surface.Tick(Delta);
+	const float Unfold = Ease((PageAge - .048f) / .48f);
+	Surface.Angle = 17.f + 28.f * (1.f - Unfold) + 4.f * (1.f - Swap) + 1.5f * (1.f - Read);
+	DetailPlane->SetRenderOpacity(Unfold);
+	DetailPlane->SetRenderTranslation(FVector2D(72.f * (1.f - Unfold), 0.f));
+	if (DetailScroll) DetailScroll->SetRenderOpacity(.52f + .48f * Read);
+	if (Instrument && DetailRow.IsValid())
+	{
+		const FKnightSettingItem& Item = DetailRow->GetItem();
+		const float Value = Item.Type == EKnightSettingControl::Slider
+			? FMath::GetRangePct(Item.Min, Item.Max, FCString::Atof(*Item.Value)) : .72f;
+		Instrument->Show(GetCurrentTab(), Item.Id == TEXT("Language") || Item.Id == TEXT("Dubbing"),
+			FMath::Clamp(Value, 0.f, 1.f), Read, PageAge);
+	}
+	// Project only the readout. The editable plane remains flat once settled for exact slider and mouse hit tests.
+	const auto PlaneSlate = DetailPlane->GetCachedWidget();
+	const FGeometry& Geometry = DetailPlane->GetCachedGeometry();
+	if (PlaneSlate && Geometry.GetLocalSize().X > 0.f && Geometry.GetLocalSize().Y > 0.f)
+	{
+		Surface.Size = Geometry.GetLocalSize();
+		TSet<const SWidget*> Readouts;
+		if (DetailScroll && DetailScroll->GetChildrenCount())
+		{
+			if (auto* Column = Cast<UPanelWidget>(DetailScroll->GetChildAt(0)))
+				for (int32 I = 0; I < Column->GetChildrenCount(); ++I)
+					if (auto Slate = Column->GetChildAt(I)->GetCachedWidget()) Readouts.Add(Slate.Get());
+		}
+		if (DetailIndex)
+			if (auto Slate = DetailIndex->GetCachedWidget()) Readouts.Add(Slate.Get());
+		Surface.ProjectRows(*PlaneSlate, Geometry, Geometry, Readouts);
+	}
+	return true;
 }
 
 void UknightSettingsScreen::NativeOnInitialized()
@@ -105,12 +402,13 @@ void UknightSettingsScreen::NativeOnInitialized()
 	SetIsFocusable(true);
 	CalibrationBackdrop = Cast<UImage>(WidgetTree->FindWidget(TEXT("Img_Backdrop")));
 	if (CalibrationBackdrop) OriginalBackdropTint = CalibrationBackdrop->GetColorAndOpacity();
+	StyleSettingsPage();
 
 	for (int32 Index = 0; Index < TabCount; ++Index)
 	{
 		if (UknightSettingsTab* const Tab = GetTabButton(Index))
 		{
-			Tab->SetTab(GetTabCaption(Index), GetTabLabel(Index));
+			Tab->SetTab(Index, GetTabLabel(Index));
 			Tab->OnClicked().AddWeakLambda(this, [this, Index] { SetTab(Index); FocusLevel(true); });
 			Tab->OnTabFocused.BindWeakLambda(this, [this, Index] { HandleTabFocused(Index); });
 			Tab->OnTabEntered.BindWeakLambda(this, [this] { FocusLevel(true); });
@@ -120,21 +418,21 @@ void UknightSettingsScreen::NativeOnInitialized()
 	Btn_Revert->OnClicked().AddUObject(this, &ThisClass::Revert);
 	for (auto* Action : {Btn_Apply.Get(),Btn_Revert.Get(),Btn_Defaults.Get(),Btn_PromptApply.Get(),Btn_PromptDiscard.Get(),Btn_PromptContinue.Get()})
 		if (Action) Action->ConfigureSettingsButton(2);
-	KnightMenuHints::ReplaceLabel(*Btn_Apply, TEXT("Txt_Label"), {{{ApplyShortcut}, FText::GetEmpty()}});
-	KnightMenuHints::ReplaceLabel(*Btn_Revert, TEXT("Txt_Label"), {{{RevertShortcut}, FText::GetEmpty()}});
-	if (Btn_Defaults) KnightMenuHints::ReplaceLabel(*Btn_Defaults, TEXT("Txt_Label"), {{{DefaultShortcut}, FText::GetEmpty()}});
+	StyleActionHint(Btn_Apply, ApplyShortcut);
+	StyleActionHint(Btn_Revert, RevertShortcut);
+	StyleActionHint(Btn_Defaults, DefaultShortcut);
 	if (auto* HeaderEnd = Cast<UContentWidget>(GetWidgetFromName(TEXT("Space_HeaderEnd"))))
 	{
 		auto* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
 		HeaderEnd->SetContent(Row);
 		KnightMenuHints::Fill(*this, *Row, {{{KnightMaintenanceShortcuts::PreviousInfo, KnightMaintenanceShortcuts::NextInfo},
-			LOCTEXT("SwitchTabHint", "탭 전환")}}, Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_DetailCaption"))));
+			LOCTEXT("SwitchTabHint", "탭 전환")}}, Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_DetailCaption"))), true);
 	}
 	if (Btn_Back)
 	{
 		Btn_Back->SetButtonText(LOCTEXT("BackActionCaption", "돌아가기"));
-		KnightMenuHints::ReplaceLabel(*Btn_Back, TEXT("Txt_Label"), {{{KnightMenuHints::Back}, FText::GetEmpty()}});
 		Btn_Back->ConfigureSettingsButton(3);
+		StyleActionHint(Btn_Back, KnightMenuHints::Back, true);
 		Btn_Back->OnClicked().AddUObject(this,&ThisClass::RequestClose);
 	}
 	if (Btn_Defaults) Btn_Defaults->OnClicked().AddUObject(this, &ThisClass::RestoreDefaults);
@@ -163,7 +461,7 @@ void UknightSettingsScreen::NativeOnInitialized()
 				{{KnightMenuHints::Left, KnightMenuHints::Right}, LOCTEXT("PromptMove", "이동")},
 				{{KnightMenuHints::Confirm}, LOCTEXT("PromptSelect", "선택")},
 				{{KnightMenuHints::Back}, LOCTEXT("PromptCancel", "취소")}
-			}, Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_Status"))));
+			}, Cast<UTextBlock>(GetWidgetFromName(TEXT("Txt_Status"))), true);
 		}
 	}
 	if (auto* Root = Cast<UOverlay>(WidgetTree->RootWidget))
@@ -207,6 +505,9 @@ bool UknightSettingsScreen::IsCapturingKey() const
 
 void UknightSettingsScreen::HandleTabChanged()
 {
+	TabAge = 0.f;
+	RowSelection = nullptr;
+	if (BackField) BackField->Show(GetCurrentTab(), false, 0.f, 1.f, 0.f);
 	if (CalibrationBackdrop)
 	{
 		FLinearColor Tint = OriginalBackdropTint;
@@ -246,12 +547,13 @@ void UknightSettingsScreen::HandleTabChanged()
 			Size->SetWidthOverride(UknightSettingRow::BindingColumnsWidth);
 			auto* Columns = WidgetTree->ConstructWidget<UHorizontalBox>();
 			Size->SetContent(Columns);
-			Line->AddChildToHorizontalBox(Size)->SetPadding(FMargin(0, 0, 10, 0));
+			Line->AddChildToHorizontalBox(Size)->SetPadding(FMargin(0, 0, 18, 0));
 			PrimaryBindingHeader = WidgetTree->ConstructWidget<UCommonTextBlock>();
 			SecondaryBindingHeader = WidgetTree->ConstructWidget<UCommonTextBlock>();
 			for (auto* Label : {PrimaryBindingHeader.Get(), SecondaryBindingHeader.Get()})
 			{
-				if (NoteTextStyle) Label->SetStyle(NoteTextStyle);
+				Label->SetFont(FKnightHoloSurface::MakeFont(TEXT("SemiBold"), 15, 45));
+				Label->SetColorAndOpacity(FLinearColor(KnightHolo::Reason));
 				Label->SetJustification(ETextJustify::Center);
 				Columns->AddChildToHorizontalBox(Label)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 			}
@@ -285,15 +587,13 @@ void UknightSettingsScreen::HandleTabChanged()
 		if (!Section.Note.IsEmpty())
 		{
 			UCommonTextBlock* const Note = WidgetTree->ConstructWidget<UCommonTextBlock>();
-			if (NoteTextStyle) Note->SetStyle(NoteTextStyle);
 			Note->SetAutoWrapText(true);
-			Note->SetStyle(nullptr);
-			FSlateFontInfo Font=Note->GetFont(); Font.Size=18; Note->SetFont(Font);
-			Note->SetColorAndOpacity(FLinearColor(FColor(155,193,214)));
+			Note->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 16));
+			Note->SetColorAndOpacity(KnightHolo::Col(KnightHolo::Reason, .9f));
 			Note->SetText(Section.Note);
 			if (UVerticalBoxSlot* const NoteSlot = Cast<UVerticalBoxSlot>(Box_Rows->AddChild(Note)))
 			{
-				NoteSlot->SetPadding(FMargin(12.f, 8.f, 0.f, 0.f));
+				NoteSlot->SetPadding(FMargin(28.f, 8.f, 12.f, 0.f));
 			}
 		}
 	}
@@ -420,6 +720,7 @@ void UknightSettingsScreen::ShowPrompt(bool bShow, UknightButtonBase* FocusTarge
 {
 	bPromptVisible=bShow;
 	if (Panel_Editor) Panel_Editor->SetIsEnabled(!bShow);
+	if (DetailPlane) DetailPlane->SetIsEnabled(!bShow);
 	if (Panel_Prompt)
 	{
 		Panel_Prompt->SetVisibility(bShow ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
@@ -436,6 +737,9 @@ void UknightSettingsScreen::ShowPrompt(bool bShow, UknightButtonBase* FocusTarge
 
 void UknightSettingsScreen::HandleExitChromeOpacity(float Alpha)
 {
+	if (BackField) BackField->SetRenderOpacity(Alpha);
+	if (ScrollEdge) ScrollEdge->SetRenderOpacity(FMath::Min(Alpha, ScrollEdge->GetRenderOpacity()));
+	if (TabStrip) TabStrip->SetRenderOpacity(Alpha);
 	for (UknightButtonBase* Button : { Btn_Defaults.Get(), Btn_Revert.Get(), Btn_Apply.Get(), Btn_Back.Get(),
 		Btn_PromptApply.Get(), Btn_PromptDiscard.Get(), Btn_PromptContinue.Get() })
 		if (Button) Button->SetSettingsOutlineOpacity(Alpha);
@@ -443,7 +747,9 @@ void UknightSettingsScreen::HandleExitChromeOpacity(float Alpha)
 
 void UknightSettingsScreen::HandleOpened()
 {
+	PageAge = TabAge = DetailAge = 0.f;
 	HandleExitChromeOpacity(1.f);
+	AnimateSettings(0.f);
 	SetRowsLevel(false);
 }
 
@@ -542,6 +848,16 @@ void UknightSettingsScreen::HandleRowFocused(UknightSettingRow* Row, bool bKeybo
 	}
 	if (Txt_DetailTitle) Txt_DetailTitle->SetText(Row->GetItem().Label);
 	if (Txt_DetailBody) Txt_DetailBody->SetText(Row->GetItem().Description);
+	if (DetailRow.Get() != Row)
+	{
+		DetailAge = 0.f;
+		if (DetailScroll) DetailScroll->ScrollToStart();
+		if (DetailIndex)
+			DetailIndex->SetText(FText::AsCultureInvariant(FString::Printf(TEXT("%02d  /  %02d"), Rows.IndexOfByKey(Row) + 1, Rows.Num())));
+		auto* State = Cast<UBorder>(Row->GetWidgetFromName(TEXT("Border_State")));
+		RowSelection = State ? Cast<UknightSettingsArt>(State->GetContent()) : nullptr;
+		if (RowSelection) RowSelection->Show(GetCurrentTab(), false, 0.f, 0.f, 0.f);
+	}
 	DetailRow=Row;
 	for (UknightSettingRow* Candidate : Rows) Candidate->SetSettingsSelected(Candidate==Row);
 	if (bKeyboardFocus)
@@ -549,7 +865,7 @@ void UknightSettingsScreen::HandleRowFocused(UknightSettingRow* Row, bool bKeybo
 		SetRowsLevel(true);
 		if (Scroll_Rows)
 		{
-			Scroll_Rows->ScrollWidgetIntoView(Row, false, EDescendantScrollDestination::IntoView);
+			Scroll_Rows->ScrollWidgetIntoView(Row, false, EDescendantScrollDestination::IntoView, UknightSettingsArt::ScrollFadeHeight);
 		}
 	}
 }

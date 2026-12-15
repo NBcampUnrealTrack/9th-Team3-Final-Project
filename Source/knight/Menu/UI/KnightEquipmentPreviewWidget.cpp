@@ -1,4 +1,5 @@
 #include "Menu/UI/KnightEquipmentPreviewWidget.h"
+#include "Menu/UI/KnightMaintenanceProjection.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/DirectionalLightComponent.h"
@@ -14,6 +15,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StreamableManager.h"
 #include "Engine/TextureCube.h"
+#include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -41,6 +43,11 @@ void UKnightEquipmentPreviewWidget::NativeOnInitialized()
 	Root->SetVisibility(ESlateVisibility::Visible);
 	SetVisibility(ESlateVisibility::Visible);
 	WidgetTree->RootWidget = Root;
+	Turntable = WidgetTree->ConstructWidget<UKnightMaintenanceProjection>();
+	Turntable->SetTurntable(0.f);
+	auto* Instrument = Root->AddChildToOverlay(Turntable);
+	Instrument->SetHorizontalAlignment(HAlign_Fill);
+	Instrument->SetVerticalAlignment(VAlign_Fill);
 	Image = WidgetTree->ConstructWidget<UImage>();
 	Image->SetVisibility(ESlateVisibility::HitTestInvisible);
 	auto* Fit = WidgetTree->ConstructWidget<UScaleBox>();
@@ -114,6 +121,7 @@ void UKnightEquipmentPreviewWidget::SetPart(const UknightPartItemDefinition* Par
 {
 	if (SelectedPart == Part) return;
 	EndDrag(); SelectedPart = Part; Yaw = Pitch = 0.f;
+	if (Turntable) Turntable->SetTurntable(0.f);
 	const uint64 Request = ++MeshRequest;
 	if (MeshLoad)
 	{
@@ -125,6 +133,15 @@ void UKnightEquipmentPreviewWidget::SetPart(const UknightPartItemDefinition* Par
 	{
 		ApplyMesh(nullptr);
 		EmptyText->SetVisibility(ESlateVisibility::Collapsed);
+		// The row has already loaded this icon. Never block a quick selection on a mesh.
+		if (UTexture2D* Icon = Part->Icon.Get())
+		{
+			Image->SetBrushFromTexture(Icon);
+			Image->SetDesiredSizeOverride(FVector2D(float(Icon->GetSizeX()) / FMath::Max(1, Icon->GetSizeY()), 1.f));
+			Image->SetRenderScale(FVector2D(.46f, .46f));
+			Image->SetRenderOpacity(.55f);
+			Image->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
 		MeshLoad = UAssetManager::GetStreamableManager().RequestAsyncLoad(PreviewMesh.ToSoftObjectPath(),
 			FStreamableDelegate::CreateWeakLambda(this, [this, Request, PreviewMesh]()
 			{
@@ -141,6 +158,10 @@ void UKnightEquipmentPreviewWidget::ApplyMesh(UStaticMesh* Mesh)
 	if (Mesh && DisplayMaterial)
 	{
 		EnsureScene();
+		Image->SetBrushFromMaterial(DisplayInstance);
+		Image->SetDesiredSizeOverride(FVector2D(float(Target->SizeX) / Target->SizeY, 1.f));
+		Image->SetRenderScale(FVector2D(1.f, 1.f));
+		Image->SetRenderOpacity(1.f);
 		Model->SetStaticMesh(Mesh);
 		// Fitted preview snapshots already store their mounting proportions in the vertices.
 		Model->SetWorldScale3D(FVector::OneVector);
@@ -186,8 +207,14 @@ void UKnightEquipmentPreviewWidget::UpdateModelAndCamera(float Aspect)
 	// Capture looks along +X: screen right is +Y. Apply the screen-up tilt after
 	// yaw so its axis cannot turn with the model and reverse on the back side.
 	const FQuat ScreenTilt(FVector::YAxisVector, FMath::DegreesToRadians(Pitch));
-	const FQuat Rotation = ScreenTilt * FRotator(0.f, Yaw + 115.f, 0.f).Quaternion();
 	const FBoxSphereBounds Bounds = Model->GetStaticMesh()->GetBounds();
+	// The long swords are authored upright but do not share a broadside axis.
+	// Frame the wider face on the dial, keeping yaw and pitch relative to the
+	// screen so the same mouse motion works for both armor and weapons.
+	const bool bWeapon = SelectedPart && SelectedPart->IsA<UknightWeaponItemDefinition>();
+	const float BaseYaw = bWeapon ? (Bounds.BoxExtent.X > Bounds.BoxExtent.Y ? 100.f : 10.f) : 115.f;
+	const FQuat Cant = bWeapon ? FQuat(FVector::XAxisVector, FMath::DegreesToRadians(-19.f)) : FQuat::Identity;
+	const FQuat Rotation = ScreenTilt * FRotator(0.f, Yaw, 0.f).Quaternion() * Cant * FRotator(0.f, BaseYaw, 0.f).Quaternion();
 	Model->SetWorldRotation(Rotation);
 	Model->SetWorldLocation(-Rotation.RotateVector(Bounds.Origin));
 	// A sphere fits at every drag angle, including long blades and off-center imports.
@@ -249,6 +276,7 @@ FReply UKnightEquipmentPreviewWidget::NativeOnMouseMove(const FGeometry& Geometr
 	const FVector2D Delta = Position - LastPointer; LastPointer = Position;
 	// A negative yaw carries the camera-facing surface toward screen right (+Y).
 	Yaw = FMath::UnwindDegrees(Yaw - Delta.X * .45f);
+	if (Turntable) Turntable->SetTurntable(Yaw);
 	Pitch = FMath::Clamp(Pitch - Delta.Y * .35f, -65.f, 65.f);
 	PendingFrames = 1;
 	return FReply::Handled();

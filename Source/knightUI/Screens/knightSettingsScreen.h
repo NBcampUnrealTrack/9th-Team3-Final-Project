@@ -14,6 +14,9 @@ class USoundBase;
 class UknightSettingRow;
 class UknightSettingDropdownList;
 class UImage;
+class UKnightHoloGlass;
+class UknightSettingsArt;
+class USizeBox;
 
 /** Horizontal category tab with a static cyan selected underline. */
 UCLASS(Abstract, Blueprintable, meta=(DisableNativeTick))
@@ -24,7 +27,7 @@ class KNIGHTUI_API UknightSettingsTab : public UknightButtonBase
 public:
 	UknightSettingsTab(const FObjectInitializer& ObjectInitializer);
 
-	void SetTab(const FText& Caption, const FText& Label);
+	void SetTab(int32 Index, const FText& Label);
 	void SetTabSelected(bool bInSelected);
 
 	/** Keyboard or mouse focus arrived on the tab. */
@@ -42,6 +45,7 @@ protected:
 	/** Thin cyan underline for the active category. */
 	UPROPERTY(BlueprintReadOnly, Category="Knight|Settings", meta=(BindWidgetOptional))
 	TObjectPtr<UWidget> Img_Selected;
+	UPROPERTY(Transient) TObjectPtr<UknightSettingsArt> Icon;
 };
 
 /** Localized section caption followed by a thin horizontal rule. */
@@ -186,8 +190,25 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UImage> CalibrationBackdrop;
+	UPROPERTY(Transient)
+	TObjectPtr<UKnightHoloGlass> SettingsGlass;
+	UPROPERTY(Transient) TObjectPtr<UknightSettingsArt> BackField;
+	UPROPERTY(Transient) TObjectPtr<UknightSettingsArt> ScrollEdge;
+	UPROPERTY(Transient) TObjectPtr<UknightSettingsArt> Instrument;
+	UPROPERTY(Transient) TObjectPtr<UknightSettingsArt> RowSelection;
+	UPROPERTY(Transient) TObjectPtr<USizeBox> DetailPlane;
+	UPROPERTY(Transient) TObjectPtr<UWidget> TabStrip;
+	UPROPERTY(Transient) TObjectPtr<UWidget> PageContent;
+	UPROPERTY(Transient) TObjectPtr<UScrollBox> DetailScroll;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> DetailIndex;
 	FLinearColor OriginalBackdropTint = FLinearColor::White;
+	FTSTicker::FDelegateHandle PresentationTicker;
+	float PageAge = 0.f;
+	float TabAge = 0.f;
+	float DetailAge = 0.f;
 
+	void StyleSettingsPage();
+	bool AnimateSettings(float Delta);
 	UknightSettingsTab* GetTabButton(int32 Index) const;
 	void HandleRowFocused(UknightSettingRow* Row, bool bKeyboardFocus);
 	void HandleRowEdited(FName Id, const FString& Value);

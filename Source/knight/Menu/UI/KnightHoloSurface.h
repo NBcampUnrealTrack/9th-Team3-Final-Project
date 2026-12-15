@@ -59,6 +59,8 @@ public:
 	bool bHingeRight = false;
 	/** Soft emitter line on the floor just under the panel. */
 	bool bFloorLine = true;
+	/** Stretch the glass to a flat, responsive UMG slot without regenerating its texture on resize. */
+	bool bFitToWidget = false;
 	/** Non-zero: this surface is a piece of a larger plane, offset from that plane's origin (whose camera it uses). */
 	FVector2f PlaneOffset = FVector2f::ZeroVector;
 	/** Visible horizontal band of the glass and frame, flat y; a negative bottom means the full height. Reveal motions

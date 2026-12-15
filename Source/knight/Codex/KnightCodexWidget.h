@@ -130,6 +130,8 @@ private:
 	bool IsBossUnlocked(const FKnightCodexBossEntry& Boss) const;
 	void SetMaterialsVisible(bool bVisible);
 	void BuildPortraitLabels();
+	void StyleArchive();
+	void UpdateArchiveIndex();
 	void RefreshPortraitLabels();
 	UFUNCTION() void HandleSectionSelected(int32 Category, int32 SectionIndex);
 	void RebuildTextPage(FName ListName, UTextBlock* LegacyBody, const FText& Title,
@@ -141,6 +143,8 @@ private:
 	void ClearBossDetail();
 	const FKnightCodexBossEntry* FindBoss(FName BossId) const;
 	UPROPERTY(Transient) TObjectPtr<UCanvasPanel> PortraitLabels;
+	UPROPERTY(Transient) TObjectPtr<UKnightCodexBackdrop> Backdrop;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> ArchiveIndex;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> Label_CombatTips;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> Text_CombatTips;
 	UPROPERTY(Transient) TObjectPtr<UKnightCodexData> LoadedData;

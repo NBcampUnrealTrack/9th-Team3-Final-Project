@@ -24,8 +24,13 @@ void UKnightMaintenanceEntryWidget::NativeOnInitialized()
 	SetIsInteractableWhenSelected(true);
 	bTriggerClickedAfterSelection = true;
 	SetShouldSelectUponReceivingFocus(false);
-	if (const TSubclassOf<UCommonButtonStyle> StyleClass = LoadClass<UCommonButtonStyle>(nullptr,
-		TEXT("/Game/Knight/UI/Style/BS_Knight_CraftingRow.BS_Knight_CraftingRow_C"))) SetStyle(StyleClass);
+	SetStyle(UKnightMaintenanceRowStyle::StaticClass());
+	if (Txt_Name)
+	{
+		if (auto* Styled = Cast<UCommonTextBlock>(Txt_Name)) Styled->SetStyle(nullptr);
+		Txt_Name->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 17));
+		Txt_Name->SetAutoWrapText(true);
+	}
 }
 
 void UKnightMaintenanceEntryWidget::NativeOnAddedToFocusPath(const FFocusEvent& InFocusEvent)
@@ -75,6 +80,7 @@ void UKnightMaintenanceEntryWidget::SetEntry(const UknightPartItemDefinition* In
 		// Preserve the font but prevent the legacy blue caption style from
 		// overriding the maintenance palette during SynchronizeProperties.
 		if (UCommonTextBlock* Styled = Cast<UCommonTextBlock>(Txt_State)) Styled->SetStyle(nullptr);
+		Txt_State->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 14));
 		Txt_State->SetText(Label);
 		Txt_State->SetColorAndOpacity(FSlateColor(Color));
 	}

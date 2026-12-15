@@ -3884,6 +3884,13 @@ msgctxt "KnightCodex,NoDrops"
 msgid "획득 가능한 아이템이 없습니다."
 msgstr "No obtainable items."
 
+#. Key:	ArchiveCaption
+#. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(225)
+#: Source/knight/Codex/KnightCodexWidget.cpp(225)
+msgctxt "KnightCodex,ArchiveCaption"
+msgid "기록 보관소"
+msgstr "Archive"
+
 #. Key:	Interact
 #. SourceLocation:	Source/knight/Dev/KnightCoreInterfaceProbe.cpp(21)
 #: Source/knight/Dev/KnightCoreInterfaceProbe.cpp(21)
@@ -4744,6 +4751,20 @@ msgstr "Unlocked after {0} Hunt (Hard)"
 msgctxt "KnightMainMenu,UnlockAfterHunt"
 msgid "{0} 토벌 후 해금"
 msgstr "Unlocked after {0} Hunt"
+
+#. Key:	HangarCaption
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1004)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1004)
+msgctxt "KnightMainMenu,HangarCaption"
+msgid "격납고"
+msgstr "Hangar"
+
+#. Key:	OperationCaption
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(787)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(787)
+msgctxt "KnightMainMenu,OperationCaption"
+msgid "작전"
+msgstr "Operation"
 
 #. Key:	Equip
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceCraftResult.cpp(103)
@@ -7160,6 +7181,20 @@ msgctxt "KnightQuestMenu,FirstBossSocket"
 msgid "해당 보스 최초 토벌: 공용 소켓 +{0}칸"
 msgstr "First hunt of this boss: Shared Socket +{0}"
 
+#. Key:	TargetCaption
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(223)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(223)
+msgctxt "KnightQuestMenu,TargetCaption"
+msgid "대상"
+msgstr "Target"
+
+#. Key:	RewardCaption
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(836)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(836)
+msgctxt "KnightQuestMenu,RewardCaption"
+msgid "보상"
+msgstr "Reward"
+
 #. Key:	ErrorTitle
 #. SourceLocation:	Source/knight/Menu/UI/KnightSaveSlotCard.cpp(103)
 #: Source/knight/Menu/UI/KnightSaveSlotCard.cpp(103)
@@ -7222,6 +7257,13 @@ msgstr "{0}"
 msgctxt "KnightSaveSlotCard,TotalClears"
 msgid "{0}회"
 msgstr "{0}"
+
+#. Key:	SlotCaption
+#. SourceLocation:	Source/knight/Menu/UI/KnightSaveSlotCard.cpp(81)
+#: Source/knight/Menu/UI/KnightSaveSlotCard.cpp(81)
+msgctxt "KnightSaveSlotCard,SlotCaption"
+msgid "슬롯 {0}"
+msgstr "Slot {0}"
 
 #. Key:	LockedTag
 #. SourceLocation:	Source/knight/Menu/UI/KnightStageMapWidget.cpp(841)
@@ -7383,6 +7425,13 @@ msgstr "Cannot quit the game."
 msgctxt "KnightTitleMenu,SaveBusy"
 msgid "저장 작업이 끝날 때까지 기다려 주세요."
 msgstr "Please wait until saving is finished."
+
+#. Key:	SaveDataCaption
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(39)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(39)
+msgctxt "KnightTitleMenu,SaveDataCaption"
+msgid "저장 데이터"
+msgstr "Save Data"
 
 #. Key:	DeflectHint
 #. SourceLocation:	Source/knight/Monster/knightMonsterCrystal.cpp(57)
@@ -8685,6 +8734,20 @@ msgstr "Keyboard"
 msgctxt "KnightSettingsScreen,Saved"
 msgid "설정을 저장했습니다."
 msgstr "Settings saved."
+
+#. Key:	LanguageChineseSimplified
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(105)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(105)
+msgctxt "KnightSettingsScreen,LanguageChineseSimplified"
+msgid "중국어(간체)"
+msgstr "Chinese (Simplified)"
+
+#. Key:	LanguageChineseTraditional
+#. SourceLocation:	Source/knight/Settings/KnightSettingsWidget.cpp(106)
+#: Source/knight/Settings/KnightSettingsWidget.cpp(106)
+msgctxt "KnightSettingsScreen,LanguageChineseTraditional"
+msgid "중국어(번체)"
+msgstr "Chinese (Traditional)"
 
 #. Key:	Previous
 #. SourceLocation:	Source/knight/Tutorial/KnightTutorialLessonPopup.cpp(270)

@@ -18,7 +18,6 @@ class UKnightQuestMenuWidget;
 class UKnightQuestCatalog;
 class UKnightMenuGuideOverlay;
 class UKnightHoloPanel;
-class UKnightHoloDecor;
 class UCanvasPanel;
 class UBorder;
 class UHorizontalBox;
@@ -274,9 +273,6 @@ private:
 	void BuildBackChip();
 	/** Keeps the chip in the bottom-right corner, also while a transition has wrapped it in a retainer. */
 	void PlaceBackChip();
-	UPROPERTY(Transient) TObjectPtr<UKnightHoloDecor> BackChip;
-	/** Palette the chip currently shows: -1 not set yet, 0 hangar cyan, 1 maintenance amber. */
-	int8 BackChipWarm = -1;
 	void StyleStageHeader();
 	UPROPERTY(Transient)
 	TObjectPtr<UWidgetSwitcher> MaintenanceSwitcher;

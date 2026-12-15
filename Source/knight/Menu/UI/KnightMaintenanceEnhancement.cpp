@@ -1,6 +1,8 @@
 #include "Menu/UI/KnightMaintenanceWidget.h"
 #include "Menu/UI/KnightMaintenancePresentation.h"
+#include "Menu/UI/KnightMaintenanceProjection.h"
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateColorBrush.h"
 #include "CommonButtonBase.h"
 #include "CommonTextBlock.h"
 #include "Components/AudioComponent.h"
@@ -13,6 +15,7 @@
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
 #include "Components/ScaleBox.h"
+#include "Components/ScaleBoxSlot.h"
 #include "Components/ScrollBox.h"
 #include "Components/SizeBox.h"
 #include "Components/Spacer.h"
@@ -70,36 +73,17 @@ namespace
 	}
 }
 
-void UKnightMaintenanceWidget::BuildIndustrialSideSurfaces()
-{
-	UCanvasPanel* Root = WidgetTree ? Cast<UCanvasPanel>(WidgetTree->RootWidget) : nullptr;
-	if (!Root || WidgetTree->FindWidget(TEXT("IndustrialSurfaceLeft"))) return;
-	for (bool bRight : { false, true })
-	{
-		UImage* Surface = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(),
-			bRight ? TEXT("IndustrialSurfaceRight") : TEXT("IndustrialSurfaceLeft"));
-		Surface->SetBrush(KnightMaintenancePresentation::MakeEdgePanelBrush(Surface, IndustrialSidePanelTexture, bRight));
-		Surface->SetColorAndOpacity(KnightMaintenancePresentation::PanelTint);
-		Surface->SetVisibility(ESlateVisibility::Collapsed);
-		UCanvasPanelSlot* Cell = Root->AddChildToCanvas(Surface);
-		Cell->SetAnchors(KnightMaintenancePresentation::ShiftSideAnchors(
-			bRight ? FAnchors(.70f, 0.f, 1.f, 1.f) : FAnchors(0.f, 0.f, .26f, 1.f), bRight));
-		Cell->SetOffsets(FMargin(0.f)); Cell->SetZOrder(-6);
-	}
-}
-
 void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 {
 	UCanvasPanel* Root = WidgetTree ? Cast<UCanvasPanel>(WidgetTree->RootWidget) : nullptr;
 	if (!Root || EnhancementColumns) return;
-	BuildIndustrialSideSurfaces();
-	// One opaque scene replacement; decorative artwork never participates in hit testing.
+	// Keep the original chamber just visible at the edges. The forge draws the pool of light.
 	UScaleBox* Backdrop = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("EnhancementArtwork"));
 	Backdrop->SetStretch(EStretch::ScaleToFill);
 	Backdrop->SetClipping(EWidgetClipping::ClipToBounds);
 	UImage* Background = WidgetTree->ConstructWidget<UImage>();
 	Background->SetBrushFromTexture(EnhancementBackgroundTexture, true);
-	Background->SetColorAndOpacity(FLinearColor(.65f, .65f, .65f, 1.f));
+	Background->SetColorAndOpacity(FLinearColor(.016f, .075f, .27f, .42f));
 	Backdrop->AddChild(Background);
 	UCanvasPanelSlot* ArtSlot = Root->AddChildToCanvas(Backdrop);
 	ArtSlot->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f)); ArtSlot->SetOffsets(FMargin(0.f)); ArtSlot->SetZOrder(-8);
@@ -107,20 +91,13 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 	EnhancementArtwork = Backdrop;
 	const FLinearColor Primary = KnightMaintenancePresentation::Primary;
 	const FLinearColor Secondary = KnightMaintenancePresentation::Secondary;
-	const FLinearColor Amber = KnightMaintenancePresentation::WarmHighlight;
+	const FLinearColor Highlight = KnightMaintenancePresentation::Highlight;
 	const FLinearColor Green(FColor(0xA4, 0xE7, 0x7D));
-	const TSubclassOf<UCommonTextStyle> TextStyle = LoadClass<UCommonTextStyle>(nullptr,
-		TEXT("/Game/Knight/UI/Menu/Maintenance/Hologram/TS_Holo_Body.TS_Holo_Body_C"));
-	auto Text = [this, TextStyle](const TCHAR* Name, const FText& Value, int32 Size,
+	auto Text = [this](const TCHAR* Name, const FText& Value, int32 Size,
 		FLinearColor Color, ETextJustify::Type Justify = ETextJustify::Left)
 	{
 		UCommonTextBlock* Label = WidgetTree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), Name);
-		Label->SetStyle(TextStyle);
-		// Copy the project's font, then allow this destination's hierarchy/colors to survive
-		// CommonTextBlock::SynchronizeProperties (which otherwise reapplies the style CDO).
-		Label->SetStyle(nullptr);
-		// Font sizes are points (96-DPI Slate pixels use 4/3), while the design sizes below are pixels.
-		FSlateFontInfo Font = Label->GetFont(); Font.Size = FMath::RoundToInt(Size * .75f); Label->SetFont(Font);
+		Label->SetFont(FKnightHoloSurface::MakeFont(Size >= 26 ? TEXT("Bold") : TEXT("Regular"), FMath::RoundToInt(Size * .75f)));
 		Label->SetText(Value); Label->SetAutoWrapText(true); Label->SetJustification(Justify);
 		Label->SetColorAndOpacity(FSlateColor(Color));
 		Label->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -129,14 +106,6 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 	auto Frame = [this](const TCHAR* Name)
 	{
 		UBorder* Border = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), Name);
-		FSlateBrush Brush;
-		// Raster projected-glass frame; no physical machinery or old flat frame.
-		Brush.SetResourceObject(EnhancementPanelTexture);
-		Brush.DrawAs = ESlateBrushDrawType::Box;
-		Brush.ImageSize = FVector2D(256.f, 256.f);
-		Brush.Margin = FMargin(.04f);
-		Brush.TintColor = FSlateColor(KnightMaintenancePresentation::PanelTint);
-		Border->SetBrush(Brush); Border->SetPadding(FMargin(42.f));
 		Border->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 		return Border;
 	};
@@ -146,13 +115,13 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 		Cell->SetPadding(FMargin(0.f, 0.f, 0.f, Bottom));
 		return Cell;
 	};
-	auto Line = [this, &Add](UVerticalBox* Column)
+	auto Line = [this, &Add](UVerticalBox* Column, float Space = 14.f)
 	{
 		USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>(); Size->SetHeightOverride(1.f);
 		UImage* Image = WidgetTree->ConstructWidget<UImage>();
 		Image->SetColorAndOpacity(KnightMaintenancePresentation::Divider);
 		Image->SetVisibility(ESlateVisibility::HitTestInvisible); Size->AddChild(Image);
-		Add(Column, Size, 14.f);
+		Add(Column, Size, Space);
 	};
 	UCanvasPanel* Columns = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("EnhancementColumns"));
 	EnhancementColumns = Columns;
@@ -173,58 +142,65 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 	// The central apparatus and the painted side rails have independent content bounds.
 	const float Inset = KnightMaintenancePresentation::PanelInset;
 	UVerticalBox* Left = Column(TEXT("EnhancementOwnedColumn"), KnightMaintenancePresentation::SideContentAnchors(.26f, false), FMargin(Inset, 176.f, Inset, 42.f));
-	UVerticalBox* Center = Column(TEXT("EnhancementTargetColumn"), FAnchors(.26f, 0.f, .70f, 1.f), FMargin(32.f, 178.f, 32.f, 80.f));
-	UVerticalBox* Right = Column(TEXT("EnhancementPreviewColumn"), KnightMaintenancePresentation::SideContentAnchors(.30f, true), FMargin(Inset, 176.f, Inset, 110.f));
+	UVerticalBox* Center = Column(TEXT("EnhancementTargetColumn"), FAnchors(.26f, 0.f, .70f, 1.f), FMargin(28.f, 72.f, 28.f, 70.f));
+	UVerticalBox* Right = Column(TEXT("EnhancementPreviewColumn"), KnightMaintenancePresentation::SideContentAnchors(.30f, true), FMargin(Inset, 176.f, Inset, 64.f));
 	Add(Left, Text(TEXT("EnhancementOwnedTitle"), LOCTEXT("Owned", "보유 무기"), 28, Primary)); Line(Left);
 	EnhancementOwnedList = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("EnhancementOwnedWeapons"));
 	KnightMaintenancePresentation::AlignItemList(EnhancementOwnedList);
 	Add(Left, EnhancementOwnedList)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	EnhancementListStatus = Text(TEXT("EnhancementListStatus"), LOCTEXT("Choose", "강화할 무기를 선택하세요."), 22, Secondary);
 	Add(Left, EnhancementListStatus, 0.f);
-	Add(Center, Text(TEXT("EnhancementTargetTitle"), LOCTEXT("Target", "강화 대상"), 28, Primary)); Line(Center);
-	EnhancementDetailPage = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("Phase7_EnhancementDetailPage"));
-	Add(Center, EnhancementDetailPage, 10.f)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-	UpgradePanel = WidgetTree->ConstructWidget<UVerticalBox>(); EnhancementDetailPage->AddChild(UpgradePanel);
-	UpgradeHeading = Text(TEXT("EnhancementWeaponName"), FText::GetEmpty(), 30, Primary, ETextJustify::Center);
-	Add(UpgradePanel, UpgradeHeading, 8.f);
-	EnhancementLevels = Text(TEXT("EnhancementLevels"), FText::GetEmpty(), 28, Amber, ETextJustify::Center);
-	Add(UpgradePanel, EnhancementLevels, 12.f);
-	UBorder* IconFrame = Frame(TEXT("EnhancementIconFrame"));
-	FSlateBrush NoFrame; NoFrame.DrawAs = ESlateBrushDrawType::NoDrawType;
-	IconFrame->SetBrush(NoFrame); IconFrame->SetPadding(FMargin(8.f));
-	// Keep the original layout footprint. Actual icon/VFX paint outside the scrolling text hierarchy.
+	// Keep the blade, its title and the probability arc together. The requirements scroll
+	// independently on the right, so material-name wrapping cannot move the weapon.
+	UpgradePanel = Center;
+	UpgradeHeading = Text(TEXT("EnhancementWeaponName"), FText::GetEmpty(), 52, Primary, ETextJustify::Center);
+	UpgradeHeading->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 39, 38));
+	Add(UpgradePanel, UpgradeHeading, 16.f);
 	USpacer* PreviewAnchor = WidgetTree->ConstructWidget<USpacer>(USpacer::StaticClass(), TEXT("EnhancementPreviewAnchor"));
-	PreviewAnchor->SetSize(FVector2D(320.f, 180.f));
 	EnhancementPreviewAnchor = PreviewAnchor;
-	IconFrame->SetContent(PreviewAnchor);
-	Add(UpgradePanel, IconFrame, 12.f)->SetHorizontalAlignment(HAlign_Fill);
+	Add(UpgradePanel, PreviewAnchor, 16.f)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	EnhancementPreviewHost = BuildEnhancementPreview();
 	UCanvasPanelSlot* VisualSlot = Root->AddChildToCanvas(EnhancementPreviewHost);
 	VisualSlot->SetZOrder(0); VisualSlot->SetSize(FVector2D::ZeroVector);
 	EnhancementPreviewHost->SetVisibility(ESlateVisibility::Hidden);
-	// Keep live numbers away from the apparatus's luminous ring on a recessed raster surface.
-	UBorder* Readout = Frame(TEXT("EnhancementReadout"));
-	FSlateBrush ReadoutBrush; ReadoutBrush.SetResourceObject(EnhancementButtonTexture);
-	ReadoutBrush.DrawAs = ESlateBrushDrawType::Box; ReadoutBrush.Margin = KnightMaintenancePresentation::ControlSlice;
-	KnightMaintenancePresentation::SetControlUV(ReadoutBrush);
-	ReadoutBrush.TintColor = FSlateColor(KnightMaintenancePresentation::ReadoutTint);
-	// Preserve the panel's original artwork below the VFX, with its text above the VFX.
-	// Its separate clip host mirrors the ScrollBox viewport, including when the readout is scrolled.
-	Readout->SetBrush(NoFrame); Readout->SetPadding(FMargin(36.f, 14.f));
-	EnhancementReadoutAnchor = Readout;
-	EnhancementReadoutBackdropLayer = WidgetTree->ConstructWidget<UCanvasPanel>();
-	EnhancementReadoutBackdropLayer->SetClipping(EWidgetClipping::ClipToBoundsAlways);
-	EnhancementReadoutBackdropLayer->SetVisibility(ESlateVisibility::Hidden);
-	Root->AddChildToCanvas(EnhancementReadoutBackdropLayer)->SetZOrder(-1);
-	EnhancementReadoutBackdrop = WidgetTree->ConstructWidget<UImage>();
-	EnhancementReadoutBackdrop->SetBrush(ReadoutBrush);
-	EnhancementReadoutBackdropLayer->AddChildToCanvas(EnhancementReadoutBackdrop);
-	UVerticalBox* ReadoutContent = WidgetTree->ConstructWidget<UVerticalBox>(); Readout->SetContent(ReadoutContent);
-	Add(UpgradePanel, Readout, 4.f);
-	Add(ReadoutContent, Text(TEXT("EnhancementChanceLabel"), LOCTEXT("Probability", "성공률"), 22, Secondary, ETextJustify::Center), 4.f);
-	UpgradeChance = Text(TEXT("EnhancementChance"), FText::GetEmpty(), 36, Secondary, ETextJustify::Center);
-	Add(ReadoutContent, UpgradeChance, 12.f);
-	Add(ReadoutContent, Text(TEXT("EnhancementMaterialTitle"), LOCTEXT("Materials", "필요 재료"), 24, Secondary), 8.f);
+	UVerticalBox* Probability = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("EnhancementReadout"));
+	Add(UpgradePanel, Probability, 0.f);
+	auto* ChanceTitle = Text(TEXT("EnhancementChanceLabel"), LOCTEXT("Probability", "성공률"), 22, Secondary, ETextJustify::Center);
+	ChanceTitle->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 17, 135));
+	Add(Probability, ChanceTitle, 0.f);
+	UpgradeChance = Text(TEXT("EnhancementChance"), FText::GetEmpty(), 56, Highlight, ETextJustify::Center);
+	Add(Probability, UpgradeChance, 0.f);
+
+	EnhancementDetailPage = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("Phase7_EnhancementDetailPage"));
+	KnightMaintenancePresentation::AlignItemList(EnhancementDetailPage);
+	Add(Right, EnhancementDetailPage, 14.f)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	UVerticalBox* ReadoutContent = WidgetTree->ConstructWidget<UVerticalBox>();
+	EnhancementDetailPage->AddChild(ReadoutContent);
+	Add(ReadoutContent, Text(TEXT("EnhancementTargetTitle"), LOCTEXT("Target", "강화 대상"), 25, Secondary), 4.f);
+	EnhancementLevels = Text(TEXT("EnhancementLevels"), FText::GetEmpty(), 46, Highlight);
+	Add(ReadoutContent, EnhancementLevels, 24.f);
+	Line(ReadoutContent, 24.f);
+	Add(ReadoutContent, Text(TEXT("EnhancementAttackLabel"), LOCTEXT("Attack", "공격력"), 25, Secondary), 8.f);
+	// Fit both numbers as one group, retaining their baseline and the space before the gain.
+	UScaleBox* ValueFit = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("EnhancementSuccessFrame"));
+	ValueFit->SetStretch(EStretch::ScaleToFit);
+	ValueFit->SetStretchDirection(EStretchDirection::DownOnly);
+	UHorizontalBox* Values = WidgetTree->ConstructWidget<UHorizontalBox>();
+	auto* ValuesSlot = CastChecked<UScaleBoxSlot>(ValueFit->AddChild(Values));
+	ValuesSlot->SetHorizontalAlignment(HAlign_Left);
+	ValuesSlot->SetVerticalAlignment(VAlign_Center);
+	UpgradeAttack = Text(TEXT("EnhancementCurrentAttack"), FText::GetEmpty(), 42, Primary);
+	UpgradeAttack->SetAutoWrapText(false);
+	Values->AddChildToHorizontalBox(UpgradeAttack)->SetPadding(FMargin(0.f, 0.f, 20.f, 0.f));
+	EnhancementIncrease = Text(TEXT("EnhancementAttackIncrease"), FText::GetEmpty(), 42, Green);
+	EnhancementIncrease->SetAutoWrapText(false);
+	Values->AddChildToHorizontalBox(EnhancementIncrease);
+	Add(ReadoutContent, ValueFit, 24.f);
+	EnhancementStatsText = Text(TEXT("EnhancementOwnStats"), FText::GetEmpty(), 23, Secondary);
+	EnhancementStatsText->SetVisibility(ESlateVisibility::Collapsed);
+	Add(ReadoutContent, EnhancementStatsText, 0.f);
+	Line(ReadoutContent, 24.f);
+	Add(ReadoutContent, Text(TEXT("EnhancementMaterialTitle"), LOCTEXT("Materials", "필요 재료"), 25, Secondary), 12.f);
 	UHorizontalBox* MaterialRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 	USizeBox* MaterialSize = WidgetTree->ConstructWidget<USizeBox>(); MaterialSize->SetWidthOverride(56.f); MaterialSize->SetHeightOverride(56.f);
 	UScaleBox* MaterialScale = WidgetTree->ConstructWidget<UScaleBox>(); MaterialScale->SetStretch(EStretch::ScaleToFit);
@@ -240,12 +216,19 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 	CountSlot->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
 	CountSlot->SetVerticalAlignment(VAlign_Center);
 	Add(ReadoutContent, MaterialRow, 0.f);
-	UpgradeMoney = Text(TEXT("EnhancementMoneyCost"), FText::GetEmpty(), 24, Primary);
-	// Keep the quote and eligibility visible above the action even when materials need scrolling.
-	Add(Center, UpgradeMoney, 6.f);
-	UpgradeResult = Text(TEXT("EnhancementResult"), FText::GetEmpty(), 22, Secondary);
+	// The price, feedback and action stay pinned to the bottom of the same instrument rail.
+	Line(Right, 12.f);
+	UBorder* Dock = Frame(TEXT("EnhancementActionDock"));
+	Dock->SetBrush(FSlateColorBrush(KnightHolo::Col(KnightHolo::Tint, .35f)));
+	Dock->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
+	Add(Right, Dock, 0.f);
+	UVerticalBox* Cost = WidgetTree->ConstructWidget<UVerticalBox>();
+	Dock->SetContent(Cost);
+	UpgradeResult = Text(TEXT("EnhancementResult"), FText::GetEmpty(), 22, Secondary, ETextJustify::Center);
 	UpgradeResult->SetVisibility(ESlateVisibility::Collapsed);
-	Add(Center, UpgradeResult, 8.f);
+	Add(Cost, UpgradeResult, 6.f);
+	UpgradeMoney = Text(TEXT("EnhancementMoneyCost"), FText::GetEmpty(), 28, Primary, ETextJustify::Center);
+	Add(Cost, UpgradeMoney, 16.f);
 	const TSubclassOf<UCommonButtonBase> ButtonClass = LoadClass<UCommonButtonBase>(nullptr,
 		TEXT("/Game/Knight/UI/Common/WBP_KnightButton.WBP_KnightButton_C"));
 	UpgradeButton = ButtonClass && GetOwningPlayer() ? CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass, TEXT("Phase7_UpgradeButton")) : nullptr;
@@ -256,55 +239,31 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 			struct { FText InText; } Params{ LOCTEXT("Upgrade", "강화") }; UpgradeButton->ProcessEvent(Function, &Params);
 		}
 		KnightMaintenancePresentation::ConfigureButton(UpgradeButton, false);
-		if (EnhancementActionStyle) UpgradeButton->SetStyle(EnhancementActionStyle);
 		UpgradeButton->OnClicked().AddUObject(this, &ThisClass::RequestWeaponUpgrade);
-		USizeBox* ButtonSize = WidgetTree->ConstructWidget<USizeBox>(); ButtonSize->SetMinDesiredHeight(62.f); ButtonSize->AddChild(UpgradeButton);
-		Add(Center, ButtonSize, 0.f);
+		USizeBox* ButtonSize = WidgetTree->ConstructWidget<USizeBox>();
+		ButtonSize->SetMinDesiredHeight(76.f);
+		ButtonSize->AddChild(UpgradeButton);
+		Add(Cost, ButtonSize, 0.f);
 	}
-	UScrollBox* PreviewScroll = WidgetTree->ConstructWidget<UScrollBox>();
-	Add(Right, PreviewScroll, 0.f)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-	UVerticalBox* Preview = WidgetTree->ConstructWidget<UVerticalBox>(); PreviewScroll->AddChild(Preview);
-	EnhancementPreviewLevels = Text(TEXT("EnhancementPreviewLevels"), FText::GetEmpty(), 26, Amber);
-	Add(Preview, EnhancementPreviewLevels, 20.f); Line(Preview);
-	UHorizontalBox* AttackRow = WidgetTree->ConstructWidget<UHorizontalBox>();
-	UHorizontalBoxSlot* AttackLabel = AttackRow->AddChildToHorizontalBox(Text(TEXT("EnhancementAttackLabel"), LOCTEXT("Attack", "공격력"), 24, Secondary));
-	AttackLabel->SetVerticalAlignment(VAlign_Center);
-	AttackLabel->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-	UpgradeAttack = Text(TEXT("EnhancementCurrentAttack"), FText::GetEmpty(), 28, Primary, ETextJustify::Right);
-	UpgradeAttack->SetAutoWrapText(false);
-	AttackRow->AddChildToHorizontalBox(UpgradeAttack)->SetPadding(FMargin(8.f, 0.f, 12.f, 0.f));
-	EnhancementIncrease = Text(TEXT("EnhancementAttackIncrease"), FText::GetEmpty(), 28, Green, ETextJustify::Right);
-	EnhancementIncrease->SetAutoWrapText(false);
-	AttackRow->AddChildToHorizontalBox(EnhancementIncrease);
-	Add(Preview, AttackRow, 20.f); Line(Preview);
-	EnhancementStatsText = Text(TEXT("EnhancementOwnStats"), FText::GetEmpty(), 22, Secondary);
-	EnhancementStatsText->SetVisibility(ESlateVisibility::Collapsed);
-	Add(Preview, EnhancementStatsText, 0.f);
-	EnhancementSuccessSummary = Text(TEXT("EnhancementSuccessSummary"), FText::GetEmpty(), 26, Green);
-	UBorder* SummaryFrame = Frame(TEXT("EnhancementSuccessFrame"));
-	FSlateBrush InsetBrush; InsetBrush.SetResourceObject(EnhancementButtonTexture);
-	InsetBrush.DrawAs = ESlateBrushDrawType::Box; InsetBrush.ImageSize = FVector2D(240.f, 80.f); InsetBrush.Margin = KnightMaintenancePresentation::ControlSlice;
-	KnightMaintenancePresentation::SetControlUV(InsetBrush);
-	InsetBrush.TintColor = FSlateColor(KnightMaintenancePresentation::ReadoutTint);
-	SummaryFrame->SetBrush(InsetBrush); SummaryFrame->SetPadding(FMargin(36.f, 16.f));
-	SummaryFrame->SetContent(EnhancementSuccessSummary); Add(Preview, SummaryFrame, 0.f);
 	Columns->SetVisibility(ESlateVisibility::Collapsed);
 }
 
 UWidget* UKnightMaintenanceWidget::BuildEnhancementPreview()
 {
-	UOverlay* Preview = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("EnhancementPreviewLayers"));
+	UOverlay* Preview = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("EnhancementPreviewHost"));
 	Preview->SetClipping(EWidgetClipping::Inherit);
-	USizeBox* IconSize = WidgetTree->ConstructWidget<USizeBox>();
-	IconSize->SetWidthOverride(320.f); IconSize->SetHeightOverride(180.f);
 	EnhancementIconScale = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("EnhancementIconScale"));
 	EnhancementIconScale->SetStretch(EStretch::ScaleToFit);
 	EnhancementWeaponImage = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("EnhancementWeaponImage"));
 	EnhancementWeaponImage->SetVisibility(ESlateVisibility::HitTestInvisible);
 	EnhancementIconScale->AddChild(EnhancementWeaponImage);
-	IconSize->AddChild(EnhancementIconScale);
-	UOverlaySlot* IconSlot = Preview->AddChildToOverlay(IconSize);
-	IconSlot->SetHorizontalAlignment(HAlign_Center); IconSlot->SetVerticalAlignment(VAlign_Center);
+	EnhancementProjection = WidgetTree->ConstructWidget<UKnightMaintenanceProjection>();
+	EnhancementProjection->ObserveWeapon(EnhancementWeaponImage);
+	UOverlaySlot* Dial = Preview->AddChildToOverlay(EnhancementProjection);
+	Dial->SetHorizontalAlignment(HAlign_Fill); Dial->SetVerticalAlignment(VAlign_Fill);
+	UOverlaySlot* IconSlot = Preview->AddChildToOverlay(EnhancementIconScale);
+	IconSlot->SetHorizontalAlignment(HAlign_Fill); IconSlot->SetVerticalAlignment(VAlign_Fill);
+	IconSlot->SetPadding(FMargin(48.f));
 
 	// The bars must NEVER participate in the icon's desired size / ScaleToFit calculation.
 	// This zero-desired-size wrapper still fills the preview's allotted area, independently of its children.
@@ -356,7 +315,7 @@ UWidget* UKnightMaintenanceWidget::BuildEnhancementPreview()
 	EffectArea->AddChild(EnhancementBarCanvas);
 	UOverlaySlot* EffectSlot = Preview->AddChildToOverlay(EffectArea);
 	EffectSlot->SetHorizontalAlignment(HAlign_Fill); EffectSlot->SetVerticalAlignment(VAlign_Fill);
-	// Travel space is independent of the 218px charging field and fragment quad dimensions.
+	// Travel space is independent of the charging field and fragment quad dimensions.
 	// The host sits outside the ScrollBox, behind the existing foreground name/numbers/readout text.
 	EffectSlot->SetPadding(FMargin(0.f, -TravelTop, 0.f, -TravelBottom));
 	CaptureEnhancementIdleTransform();
@@ -371,23 +330,12 @@ void UKnightMaintenanceWidget::SyncEnhancementVisualLayout()
 	const bool bVisible = EnhancementColumns && EnhancementColumns->IsVisible()
 		&& Root.GetLocalSize().X > 1.f && Anchor.GetLocalSize().Y > 1.f;
 	EnhancementPreviewHost->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
-	if (EnhancementReadoutBackdropLayer)
-		EnhancementReadoutBackdropLayer->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	if (!bVisible) return;
 	auto Origin = [&Root](const FGeometry& G) { return Root.AbsoluteToLocal(G.LocalToAbsolute(FVector2D::ZeroVector)); };
 	auto Extent = [&Root, &Origin](const FGeometry& G) { return Root.AbsoluteToLocal(G.LocalToAbsolute(G.GetLocalSize())) - Origin(G); };
 	if (auto* PreviewSlot = Cast<UCanvasPanelSlot>(EnhancementPreviewHost->Slot))
 	{
 		PreviewSlot->SetPosition(Origin(Anchor)); PreviewSlot->SetSize(Extent(Anchor));
-	}
-	if (EnhancementReadoutBackdropLayer && EnhancementReadoutBackdrop && EnhancementReadoutAnchor && EnhancementDetailPage)
-	{
-		const FGeometry Viewport = EnhancementDetailPage->GetCachedGeometry();
-		const FGeometry Readout = EnhancementReadoutAnchor->GetCachedGeometry();
-		auto* ClipSlot = CastChecked<UCanvasPanelSlot>(EnhancementReadoutBackdropLayer->Slot);
-		ClipSlot->SetPosition(Origin(Viewport)); ClipSlot->SetSize(Extent(Viewport));
-		auto* ImageSlot = CastChecked<UCanvasPanelSlot>(EnhancementReadoutBackdrop->Slot);
-		ImageSlot->SetPosition(Origin(Readout) - Origin(Viewport)); ImageSlot->SetSize(Extent(Readout));
 	}
 }
 
@@ -524,8 +472,8 @@ void UKnightMaintenanceWidget::ApplyEnhancementBars()
 	const bool bReleasing = EnhancementBarPhase == EEnhancementBarPhase::Success || EnhancementBarPhase == EEnhancementBarPhase::Failure;
 	const float Release = bReleasing ? FMath::Clamp(EnhancementBarElapsed / FMath::Max(.05f, EnhancementReleaseDuration), 0.f, 1.f) : 0.f;
 	const float Red = EnhancementBarPhase == EEnhancementBarPhase::Failure ? FMath::Clamp(EnhancementBarElapsed / .09f, 0.f, 1.f) : 0.f;
-	const FLinearColor CoreColor = FMath::Lerp(FLinearColor(1.f, .62f, .12f), FLinearColor(1.f, .022f, .008f), Red);
-	const FLinearColor GlowColor = FMath::Lerp(FLinearColor(1.f, .19f, .008f), FLinearColor(1.f, .003f, .001f), Red);
+	const FLinearColor CoreColor = FMath::Lerp(KnightMaintenancePresentation::Highlight, FLinearColor(1.f, .022f, .008f), Red);
+	const FLinearColor GlowColor = FMath::Lerp(KnightMaintenancePresentation::Accent, FLinearColor(1.f, .003f, .001f), Red);
 	for (int32 Palette = 0; Palette < EnhancementFragmentPalettes.Num(); ++Palette)
 	{
 		if (UMaterialInstanceDynamic* MID = EnhancementFragmentPalettes[Palette])
@@ -586,7 +534,10 @@ void UKnightMaintenanceWidget::ApplyEnhancementBars()
 			Opacity *= FMath::Square(FMath::Clamp(FMath::Min(Position.Y, 1.f - Position.Y) / .14f, 0.f, 1.f));
 		// Fade the COMPLETE padded quad before any core, halo or trail can reach a hard clip edge.
 		const float EdgeDistance = FMath::Min(PixelPosition.Y - QuadSize.Y * .5f, Size.Y - PixelPosition.Y - QuadSize.Y * .5f);
-		Opacity *= SmoothUnit(EdgeDistance / (ChargeSize.Y * .36f));
+		// Release starts with the last displayed alpha, which already includes the edge fade.
+		// Applying it twice makes sparks pulse brighter as they cross the larger aperture.
+		const float EdgeLimit = SmoothUnit(EdgeDistance / (ChargeSize.Y * .36f));
+		Opacity = bReleasing ? FMath::Min(Opacity, EdgeLimit) : Opacity * EdgeLimit;
 		EnhancementBarPositions[Index] = Position;
 		EnhancementBarOpacities[Index] = Opacity;
 		BarSlot->SetPosition(PixelPosition);
