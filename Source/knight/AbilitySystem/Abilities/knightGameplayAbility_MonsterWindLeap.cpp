@@ -31,6 +31,7 @@ namespace knightMonsterWindLeap
 	constexpr float TickInterval = 1.f / 60.f;
 	constexpr int32 MaxTicks = 100000;
 	constexpr float RockSideOffset = 450.f;
+	constexpr float KnockbackTickInterval = 1.f / 30.f;
 }
 
 UknightGameplayAbility_MonsterWindLeap::UknightGameplayAbility_MonsterWindLeap(const FObjectInitializer& ObjectInitializer)
@@ -416,7 +417,13 @@ void UknightGameplayAbility_MonsterWindLeap::HandleWindContact(ACharacter& Chara
 	}
 	else if (WindPushSpeed > 0.f)
 	{
-		Character.LaunchCharacter(Away * WindPushSpeed + FVector::UpVector * WindPushSpeed * 0.25f, true, true);
+		// 위로 띄우는 것만 LaunchCharacter로 한다. 수평 속도는 공격·부스트 중이면 그 루트 모션에 덮여 거의 밀리지 않는다.
+		Character.LaunchCharacter(FVector::UpVector * WindPushSpeed * 0.25f, false, true);
+		WindKnockback.StartDirection(*Monster, Character, Away, WindPushSpeed, WindPushTime);
+		const int32 Ticks = FMath::CeilToInt(WindPushTime / knightMonsterWindLeap::KnockbackTickInterval);
+		UAbilityTask_Repeat* const KnockbackTask = UAbilityTask_Repeat::RepeatAction(this, knightMonsterWindLeap::KnockbackTickInterval, Ticks);
+		KnockbackTask->OnPerformAction.AddDynamic(this, &ThisClass::HandleWindKnockbackTick);
+		KnockbackTask->ReadyForActivation();
 	}
 	UE_LOG(LogknightAI, Log, TEXT("%s: wind front %s %s (%.0f cm)."), *GetNameSafe(Monster), bGuarded ? TEXT("guarded by") : TEXT("pushed"),
 		*Character.GetName(), FVector::Dist2D(Character.GetActorLocation(), FrontOrigin));
@@ -468,6 +475,11 @@ void UknightGameplayAbility_MonsterWindLeap::HandleWindContact(ACharacter& Chara
 		}
 		World->GetTimerManager().SetTimer(WindRippleTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { StopWindRipple(); }), WindRippleTime, false);
 	}
+}
+
+void UknightGameplayAbility_MonsterWindLeap::HandleWindKnockbackTick(int32 ActionNumber)
+{
+	WindKnockback.Tick(knightMonsterWindLeap::KnockbackTickInterval);
 }
 
 void UknightGameplayAbility_MonsterWindLeap::StartHold()

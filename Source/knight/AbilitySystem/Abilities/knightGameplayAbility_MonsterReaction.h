@@ -118,6 +118,7 @@ protected:
 	/**
 	 * 다른 반응(다운 등)에 취소되거나 다른 반응 중에 켜지면, 그 반응이 끝난 뒤(State.Monster.Reacting이 모두 빠진 뒤) 처음부터
 	 * 다시 실행한다. 태그 트리거는 태그가 붙는 순간 한 번만 켜지므로, 페이즈·분노 포효처럼 놓치면 다시 볼 수 없는 반응에 켠다.
+	 * 다시 실행할 때 트리거 태그가 빠져 있으면(분노 포효 중 그로기로 분노가 끝난 경우) 다시 실행하지 않는다.
 	 */
 	UPROPERTY(EditDefaultsOnly, Category="Reaction")
 	bool bReplayIfInterrupted = false;
@@ -281,6 +282,8 @@ private:
 
 	/** bReplayIfInterrupted: 끼어든 반응이 모두 끝나면 다시 실행한다. */
 	void HandleReactingChangedForReplay(const FGameplayTag Tag, int32 NewCount);
+	/** 태그로 켜지는 반응이면 그 태그가 아직 붙어 있는지. 이벤트로 켜지는 반응은 늘 true. */
+	bool HasTriggerTagFor(const UAbilitySystemComponent& ASC) const;
 
 	TWeakObjectPtr<UAbilitySystemComponent> ReplayASC;
 	FGameplayAbilitySpecHandle ReplayHandle;

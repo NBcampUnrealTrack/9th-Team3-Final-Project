@@ -602,6 +602,8 @@ public:
 	/** 몬스터가 바위를 돌아갈 때 피해야 하는 반경(위에서 본 반지름). 엄폐 반경과 몬스터 전용 벽(MonsterWallA/B) 중 더 먼 쪽. */
 	float GetMonsterBlockRadius() const;
 	float GetExplosionRadius() const { return ExplosionRadius; }
+	/** 몬스터가 폭발에 휘말리는 반경(MonsterExplosionRadius, 0이면 ExplosionRadius). */
+	float GetMonsterExplosionRadius() const { return MonsterExplosionRadius > 0.f ? MonsterExplosionRadius : ExplosionRadius; }
 
 	UFUNCTION(BlueprintPure, Category="Knight|Crystal")
 	EknightCrystalState GetState() const { return State; }
@@ -752,8 +754,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Crystal")
 	TSoftObjectPtr<USoundBase> DeflectHintVoice;
 
+	/** 플레이어가 피해를 입는 폭발 반경. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=1, Units="cm"))
 	float ExplosionRadius = 1800.f;
+
+	/**
+	 * 몬스터가 폭발에 휘말리는 반경(몬스터 몸 표면까지 거리). 0이면 ExplosionRadius를 쓴다.
+	 * 플레이어 피해 반경보다 넓게 두면, 결정을 친 플레이어가 피할 거리는 그대로 두고 보스를 폭발에 끌어들이기 쉬워진다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion", meta=(ClampMin=0, Units="cm"))
+	float MonsterExplosionRadius = 0.f;
 
 	/** 범위 안 플레이어에게 주는 피해. DamageEffect가 필요하다. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Crystal|Explosion")
