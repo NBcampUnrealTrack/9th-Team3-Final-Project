@@ -4,6 +4,7 @@
 #include "Menu/UI/KnightMaintenanceWidget.h"
 #include "Menu/UI/KnightMaintenanceEntryWidget.h"
 #include "Menu/UI/KnightInventoryWidget.h"
+#include "Menu/UI/KnightMaintenancePresentation.h"
 #include "Components/Button.h"
 #include "Components/Border.h"
 #include "Components/Image.h"
@@ -54,6 +55,11 @@ struct FMaintenanceLayoutCheck
 	bool bPromptCheck = false;
 	FVector2D FooterLabelPosition;
 	FVector HomeCamera;
+	// Actions that must wait for the previous one's transition to finish
+	// (Back plays the exit transition before Home is restored).
+	TArray<TFunction<void()>> Pending;
+	void Then(TFunction<void()> Action) { Pending.Add(MoveTemp(Action)); }
+	void BackThenOpen(const TCHAR* Choice) { Menu->RequestBack(); Then([this, Choice]() { Open(Choice); }); }
 	void Check(bool Passed, const TCHAR* Label)
 	{
 		Failures += Passed ? 0 : 1;
@@ -156,7 +162,11 @@ struct FMaintenanceLayoutCheck
 			const FVector2D R = Right.LocalToAbsolute(FVector2D::ZeroVector);
 			if (Screen->GetDestination() == EKnightMaintenanceDestination::Crafting)
 			{
-				Check(Left.GetLocalSize().X > 460 && Right.GetLocalSize().X > 460, TEXT("readable responsive Crafting side panels"));
+				// Content bounds sit inside the painted rails of the 29% artwork, minus the panel inset on both sides.
+				const float Expected = Screen->GetCachedGeometry().GetLocalSize().X
+					* KnightMaintenancePresentation::SideContentAnchors(.29f, false).Maximum.X - 2.f * KnightMaintenancePresentation::PanelInset;
+				Check(Expected > 400.f && FMath::IsNearlyEqual(Left.GetLocalSize().X, Expected, 1.f)
+					&& FMath::IsNearlyEqual(Right.GetLocalSize().X, Expected, 1.f), TEXT("readable responsive Crafting side panels"));
 				Check(R.X - L.X > Pixels.X * .35f, TEXT("Crafting leaves live robot center open"));
 				Check(Screen->GetWidgetFromName(TEXT("MaintenanceBackdrop"))->GetVisibility() == ESlateVisibility::Collapsed,
 					TEXT("uniform backdrop is absent from Crafting"));
@@ -230,14 +240,14 @@ struct FMaintenanceLayoutCheck
 					&& Screen->GetWidgetFromName(TEXT("CraftingSurfaceLeft"))->GetVisibility() == ESlateVisibility::Collapsed
 					&& Screen->GetWidgetFromName(TEXT("CraftingSurfaceRight"))->GetVisibility() == ESlateVisibility::Collapsed,
 					TEXT("Socket replaces old presentation without Crafting overlay"));
-				float PreviousRight = -1.f, FirstY = 0.f, FirstSide = 0.f;
+				// Absolute desktop coordinates are negative on a monitor left of the primary one.
+				float PreviousRight = TNumericLimits<float>::Lowest(), FirstY = 0.f, FirstSide = 0.f;
 				for (int32 Index = 0; Index < 3; ++Index)
 				{
 					const UWidget* Slot = Screen->GetWidgetFromName(FName(*FString::Printf(TEXT("Phase8_SocketSlot%d"), Index)));
 					const FGeometry Geometry = Slot->GetCachedGeometry();
 					const FVector2D Size = Geometry.GetLocalSize(); const FVector2D Position = Geometry.LocalToAbsolute(FVector2D::ZeroVector);
-					if (Index == 0) { FirstY = Position.Y; FirstSide = Size.X; }
-					Check(FMath::IsNearlyEqual(Size.X, Size.Y, 1.f) && FMath::IsNearlyEqual(Size.X, FirstSide, 1.f)
+					if (Index == 0) { FirstY = Position.Y; FirstSide = Size.X; }					Check(FMath::IsNearlyEqual(Size.X, Size.Y, 1.f) && FMath::IsNearlyEqual(Size.X, FirstSide, 1.f)
 						&& FMath::IsNearlyEqual(Position.Y, FirstY, 1.f) && Position.X > PreviousRight,
 						TEXT("three equal square sockets occupy one nonoverlapping horizontal row"));
 					PreviousRight = Geometry.LocalToAbsolute(Size).X;
@@ -299,9 +309,17 @@ struct FMaintenanceLayoutCheck
 		if (!PC) return true;
 		// Changing test profiles is correctly rejected during a periodic async save.
 		// Wait across frames instead of misreporting a fixture setup failure.
-		if (Step >= 24 || (bEnhancementOnly && Step >= 10) || bSocketOnly || bCraftingOnly || bPromptCheck)
-			if (UknightSaveSubsystem* Saves = World->GetGameInstance()->GetSubsystem<UknightSaveSubsystem>())
-				if (Saves->IsSaveInFlight()) return true;
+		if (UknightSaveSubsystem* Saves = World->GetGameInstance()->GetSubsystem<UknightSaveSubsystem>())
+			if (Saves->IsSaveInFlight()) return true;
+		// Entrance/exit transitions ignore input, and Back only restores Home after the exit finishes.
+		if (Screen.IsValid() && Screen->IsTransitionActive()) return true;
+		if (!Pending.IsEmpty())
+		{
+			TFunction<void()> Action = MoveTemp(Pending[0]);
+			Pending.RemoveAt(0);
+			Action();
+			Next = Now + 1.; return true;
+		}
 		if (Step == 0)
 		{
 			TArray<UUserWidget*> Widgets;
@@ -312,12 +330,10 @@ struct FMaintenanceLayoutCheck
 			if (!Saves || !Saves->SelectSlot(TEXT("LayoutFixture"))) return true;
 			UknightSaveGame* Save = Saves->GetSaveGame();
 			Save->Money = 10000; Save->UnlockedSharedSocketSlots = 2;
-			if (bPromptCheck)
-			{
-				Save->bHasTutorialProgressData = true;
-				Save->TutorialProgress = EKnightTutorialProgress::Completed;
-				Save->CompletedQuestIds.Add(KnightProgressionIds::JanyeolNormalQuest);
-			}
+			// Maintenance opens only after the tutorial, and Sockets only after a saved Janyeol clear.
+			Save->bHasTutorialProgressData = true;
+			Save->TutorialProgress = EKnightTutorialProgress::Completed;
+			Save->CompletedQuestIds.Add(KnightProgressionIds::JanyeolNormalQuest);
 			for (const TCHAR* Path : {
 				TEXT("/Game/Knight/Data/Equipment/Janyeol/DA_Equipment_Janyeol_Weapon"),
 				TEXT("/Game/Knight/Data/Equipment/Janhyang/DA_Equipment_Janhyang_Weapon"),
@@ -341,7 +357,7 @@ struct FMaintenanceLayoutCheck
 								if (Cost.Item) Save->ItemCounts.Add(Cost.Item->GetPrimaryAssetId(), 20);
 			// Transient fixture only; production saves and content defaults are never modified.
 			FRotator Rotation; PC->GetPlayerViewPoint(HomeCamera, Rotation);
-			if (bPromptCheck) Saves->RequestSave();
+			Saves->RequestSave();
 			Menu->ShowPage(EKnightMainMenuPage::Maintenance);
 			PC->ConsoleCommand(TEXT("r.SetRes 1920x1080w"), false);
 		}
@@ -474,9 +490,12 @@ struct FMaintenanceLayoutCheck
 				break;
 			}
 			case 22: Capture(TEXT("crafting_specs_scroll_720")); break;
-			case 23: Menu->RequestBack(); Open(TEXT("MaintenanceChoiceEnhancement")); break;
+			case 23: BackThenOpen(TEXT("MaintenanceChoiceEnhancement")); break;
 			case 24: Capture(TEXT("enhancement_preserved_720")); break;
-			case 25: Menu->RequestBack(); PC->ConsoleCommand(TEXT("knight.MaintenanceTest IntegrationCases Navigation"), false); break;
+			case 25:
+				Menu->RequestBack();
+				Then([PC]() { PC->ConsoleCommand(TEXT("knight.MaintenanceTest IntegrationCases Navigation"), false); });
+				break;
 			case 26: PC->ConsoleCommand(TEXT("knight.MaintenanceTest MaterialWidgetCases"), false); break;
 			case 27: PC->ConsoleCommand(TEXT("knight.MaintenanceTest IntegrationCases EquipmentEquip"), false); break;
 			case 28: PC->ConsoleCommand(TEXT("knight.MaintenanceTest IntegrationCases Craft"), false); break;
@@ -513,7 +532,7 @@ struct FMaintenanceLayoutCheck
 			case 6: Capture(TEXT("socket_equipped_1920")); break;
 			case 7: Click(Screen.Get(), TEXT("Phase8_SocketSlot0")); break;
 			case 8: Capture(TEXT("socket_combined_1920")); break;
-			case 9: PC->ConsoleCommand(TEXT("r.SetRes 1280x720w"), false); Menu->RequestBack(); Open(TEXT("MaintenanceChoiceSockets")); break;
+			case 9: PC->ConsoleCommand(TEXT("r.SetRes 1280x720w"), false); BackThenOpen(TEXT("MaintenanceChoiceSockets")); break;
 			case 10: Capture(TEXT("socket_combined_720")); break;
 			case 11: Click(Screen.Get(), TEXT("Phase8_SocketSlot1")); Candidate(TEXT("/Game/Knight/Items/Sockets/DA_Socket_ChargeAssist")); break;
 			case 12: Capture(TEXT("socket_selected_720")); break;
@@ -522,9 +541,13 @@ struct FMaintenanceLayoutCheck
 			case 15:
 			{
 				Menu->RequestBack();
-				auto* Saves = World->GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
-				Check(Saves->SelectSlot(TEXT("LayoutLocked")), TEXT("isolated zero-unlock fixture selected"));
-				Open(TEXT("MaintenanceChoiceSockets")); break;
+				Then([this]()
+				{
+					auto* Saves = World->GetGameInstance()->GetSubsystem<UknightSaveSubsystem>();
+					Check(Saves->SelectSlot(TEXT("LayoutLocked")), TEXT("isolated zero-unlock fixture selected"));
+					Open(TEXT("MaintenanceChoiceSockets"));
+				});
+				break;
 			}
 			case 16: Capture(TEXT("socket_locked_720")); break;
 			case 17: PC->ConsoleCommand(TEXT("r.SetRes 1920x1080w"), false); break;
@@ -561,7 +584,7 @@ struct FMaintenanceLayoutCheck
 				break;
 			}
 			case 4: Capture(TEXT("enhancement_selected_1920")); break;
-			case 5: PC->ConsoleCommand(TEXT("r.SetRes 1280x720w"), false); Menu->RequestBack(); Open(TEXT("MaintenanceChoiceEnhancement")); break;
+			case 5: PC->ConsoleCommand(TEXT("r.SetRes 1280x720w"), false); BackThenOpen(TEXT("MaintenanceChoiceEnhancement")); break;
 			case 6: Capture(TEXT("enhancement_empty_720")); break;
 			case 8: Capture(TEXT("enhancement_selected_720")); break;
 			case 9: Menu->RequestBack(); break;
@@ -588,15 +611,15 @@ struct FMaintenanceLayoutCheck
 		case 2:
 		{
 			Open(TEXT("MaintenanceChoiceCrafting"));
-			UScrollBox* List = Cast<UScrollBox>(Screen->GetWidgetFromName(TEXT("List_Items")));
-			if (UCommonButtonBase* Row = List ? Cast<UCommonButtonBase>(List->GetChildAt(1)) : nullptr) Row->OnClicked().Broadcast();
+			Then([this]()
+			{
+				UScrollBox* List = Screen.IsValid() ? Cast<UScrollBox>(Screen->GetWidgetFromName(TEXT("List_Items"))) : nullptr;
+				if (UCommonButtonBase* Row = List ? Cast<UCommonButtonBase>(List->GetChildAt(1)) : nullptr) Row->OnClicked().Broadcast();
+			});
 			break;
 		}
 		case 3: Capture(TEXT("02_crafting")); break;
-		case 4:
-			Menu->RequestBack();
-			Open(TEXT("MaintenanceChoiceEnhancement"));
-			break;
+		case 4: BackThenOpen(TEXT("MaintenanceChoiceEnhancement")); break;
 		case 5:
 		{
 			UScrollBox* List = Cast<UScrollBox>(Screen->GetWidgetFromName(TEXT("EnhancementOwnedWeapons")));
@@ -605,22 +628,22 @@ struct FMaintenanceLayoutCheck
 		}
 		case 6: Capture(TEXT("03_enhancement")); break;
 		case 7:
-			Menu->RequestBack(); Open(TEXT("MaintenanceChoiceSockets"));
-			Click(Screen.Get(), TEXT("Phase8_SocketSlot0")); break;
+			BackThenOpen(TEXT("MaintenanceChoiceSockets"));
+			Then([this]() { Click(Screen.Get(), TEXT("Phase8_SocketSlot0")); }); break;
 		case 8: Capture(TEXT("04_sockets")); break;
 		case 9: PC->ConsoleCommand(TEXT("r.SetRes 1280x720w"), false); break;
 		case 10: Capture(TEXT("05_sockets_720")); break;
-		case 11: Menu->RequestBack(); Open(TEXT("MaintenanceChoiceCrafting")); break;
+		case 11: BackThenOpen(TEXT("MaintenanceChoiceCrafting")); break;
 		case 12: Capture(TEXT("06_crafting_720")); break;
-		case 13: Menu->RequestBack(); Open(TEXT("MaintenanceChoiceEnhancement")); break;
+		case 13: BackThenOpen(TEXT("MaintenanceChoiceEnhancement")); break;
 		case 14: Capture(TEXT("07_enhancement_720")); break;
 		case 15: Menu->RequestBack(); break;
 		case 16: Capture(TEXT("08_home_submenu_720")); break;
 		// Existing isolated delegate / data checks. These are not physical UI-input tests.
 		case 17:
 			// Keep the submenu visible until the asynchronous screenshot has completed.
-			Menu->RequestBack();
-			Open(TEXT("MaintenanceChoiceCrafting")); Click(Screen.Get(), TEXT("Btn_Weapon")); break;
+			BackThenOpen(TEXT("MaintenanceChoiceCrafting"));
+			Then([this]() { Click(Screen.Get(), TEXT("Btn_Weapon")); }); break;
 		case 18: Capture(TEXT("09_equipment_720")); break;
 		case 19:
 		{
