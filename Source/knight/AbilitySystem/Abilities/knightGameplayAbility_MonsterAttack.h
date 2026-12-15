@@ -422,6 +422,27 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category="Attack|Chain Parry", meta=(ClampMin=0.05, Units="s", EditCondition="ChainParryAdvanceMaxDistance > 0"))
 	float ChainParryAdvanceDuration = 0.3f;
 
+	/**
+	 * 0보다 크면 AdvanceStartTime ~ AdvanceEndTime 동안 타깃 쪽으로 최대 이만큼 밀고 들어가며 친다(공격 전진).
+	 * 애니메이션 루트 모션을 끄지 않고 그 위에 더하므로(가산), 제자리에서 휘두르는 애니에도 몸무게가 실린 전진이 생긴다.
+	 * 거리는 전진을 시작할 때 타깃까지 남은 거리에서 AdvanceStopDistance를 뺀 만큼이라, 이미 붙어 있으면 움직이지 않는다.
+	 * 공격이 끝나거나 끊기면(경직·패링) 그 자리에서 멈춘다.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Advance", meta=(ClampMin=0, Units="cm"))
+	float AdvanceMaxDistance = 0.f;
+
+	/** 전진을 멈출 타깃과의 거리(몬스터 중심 기준). 판정이 닿는 거리보다 조금 짧게 둔다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Advance", meta=(ClampMin=0, Units="cm", EditCondition="AdvanceMaxDistance > 0"))
+	float AdvanceStopDistance = 700.f;
+
+	/** 발동부터 몬스터 시간 초(광폭 시간 배율이 걸리면 실제로는 더 빨리 온다). Play Rate 구간이 있으면 줄어든 시간으로 적는다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Advance", meta=(ClampMin=0, Units="s", EditCondition="AdvanceMaxDistance > 0"))
+	float AdvanceStartTime = 0.f;
+
+	/** 판정 순간 무렵에 끝나게 둔다. */
+	UPROPERTY(EditDefaultsOnly, Category="Attack|Advance", meta=(ClampMin=0, Units="s", EditCondition="AdvanceMaxDistance > 0"))
+	float AdvanceEndTime = 0.5f;
+
 	/** 연계가 나오지 않았을 때 AfterAttackMoves를 쓸 확률. 낮추면 공격 뒤 그 자리에 남아 반격할 틈이 생긴다. */
 	UPROPERTY(EditDefaultsOnly, Category="Attack|FollowUp", meta=(ClampMin=0, ClampMax=1))
 	float AfterAttackMoveChance = 1.f;
@@ -477,6 +498,10 @@ private:
 	void FitRootMotionAfter(float FromTime);
 	UFUNCTION()
 	void HandleRootMotionFitTime();
+	UFUNCTION()
+	void StartAttackAdvance();
+	/** 걸어 둔 공격 전진의 루트 모션 소스 ID. 0이면 없음. */
+	uint16 AttackAdvanceId = 0;
 	double LastActivationTime = -1.e9;
 	int32 ActiveWarningId = 0;
 
