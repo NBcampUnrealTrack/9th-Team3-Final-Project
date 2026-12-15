@@ -3,6 +3,11 @@
 #include "CommonTextBlock.h"
 #include "Menu/UI/KnightMaintenanceEntryWidget.h"
 #include "Menu/UI/KnightEquipmentPreviewWidget.h"
+#include "Menu/UI/KnightMaintenanceProjection.h"
+#include "Menu/KnightMaintenanceCameraRig.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "EngineUtils.h"
 #include "Blueprint/WidgetTree.h"
 #include "CommonButtonBase.h"
 #include "Components/Border.h"
@@ -22,20 +27,8 @@
 
 namespace
 {
-	constexpr float DetailTransitionDuration = .14f;
-	constexpr float DetailStartingOpacity = .64f;
-
-	FSlateBrush PaintedSurface(UTexture2D* Texture, FLinearColor Tint)
-	{
-		FSlateBrush Brush;
-		Brush.SetResourceObject(Texture);
-		Brush.DrawAs = Texture ? ESlateBrushDrawType::Box : ESlateBrushDrawType::NoDrawType;
-		Brush.ImageSize = FVector2D(512.f, 170.f);
-		Brush.Margin = KnightMaintenancePresentation::ControlSlice;
-		KnightMaintenancePresentation::SetControlUV(Brush);
-		Brush.TintColor = FSlateColor(Tint);
-		return Brush;
-	}
+	constexpr float DetailTransitionDuration = .235f;
+	constexpr float DetailStartingOpacity = .42f;
 
 	void RemoveFlatFrame(UBorder* Border)
 	{
@@ -49,27 +42,31 @@ void UKnightMaintenanceWidget::StartDetailTransition()
 {
 	if (IsTransitionActive() || HasOpenDialog()) return;
 	ResetDetailTransition();
+	if (Destination == EKnightMaintenanceDestination::Crafting && (Category == 0 || Category == 2))
+		InspectionAge = 0.f;
 	const auto Add = [this](UWidget* Widget)
 	{
 		if (!Widget) return;
 		const float Opacity = Widget->GetRenderOpacity();
 		DetailTransitionWidgets.Emplace(Widget, Opacity);
 		Widget->SetRenderOpacity(Opacity * DetailStartingOpacity);
+		if (Widget == CraftingPreviewFrame) Widget->SetRenderScale(FVector2D(.90f));
 	};
 	switch (Category)
 	{
 	case 0:
 	case 2:
 		Add(WidgetTree ? WidgetTree->FindWidget(TEXT("Row_Detail")) : nullptr);
+		Add(Txt_Bonus);
+		Add(GetWidgetFromName(TEXT("CraftingModifiers")));
 		Add(Switcher_Info);
 		Add(CraftingPreviewFrame);
 		break;
 	case 1:
 		Add(EnhancementWeaponImage);
-		Add(EnhancementPreviewLevels);
+		Add(EnhancementLevels);
 		Add(UpgradeAttack);
 		Add(EnhancementIncrease);
-		Add(EnhancementSuccessSummary);
 		break;
 	case 3:
 		Add(SocketDetailTitle);
@@ -91,52 +88,127 @@ void UKnightMaintenanceWidget::TickDetailTransition(float DeltaTime)
 	const float Opacity = FMath::InterpEaseOut(DetailStartingOpacity, 1.f,
 		DetailTransitionElapsed / DetailTransitionDuration, 3.f);
 	for (const auto& Entry : DetailTransitionWidgets)
-		if (UWidget* Widget = Entry.Key.Get()) Widget->SetRenderOpacity(Entry.Value * Opacity);
+		if (UWidget* Widget = Entry.Key.Get())
+		{
+			Widget->SetRenderOpacity(Entry.Value * Opacity);
+			if (Widget == CraftingPreviewFrame) Widget->SetRenderScale(FVector2D(1.f - (1.f - Opacity) * .17f));
+		}
 }
 
 void UKnightMaintenanceWidget::ResetDetailTransition()
 {
 	for (const auto& Entry : DetailTransitionWidgets)
-		if (UWidget* Widget = Entry.Key.Get()) Widget->SetRenderOpacity(Entry.Value);
+		if (UWidget* Widget = Entry.Key.Get())
+		{
+			Widget->SetRenderOpacity(Entry.Value);
+			if (Widget == CraftingPreviewFrame) Widget->SetRenderScale(FVector2D(1.f));
+		}
 	DetailTransitionWidgets.Reset();
 	DetailTransitionElapsed = 0.f;
+}
+
+// Project the hangar model only during a part change. Use its actual socket, not
+// a fixed screen-space reticle; the camera can still be moving between close-ups.
+void UKnightMaintenanceWidget::TickInspection(const FGeometry& Geometry, float DeltaSeconds)
+{
+	if (!Inspection) return;
+	const FGameplayTag Target = Category == 0 && SelectedPart ? SelectedPart->SlotTag
+		: Category == 2 ? SelectedEquipmentSlot : FGameplayTag();
+	if (IsTransitionActive() || HasOpenDialog() || !Target.IsValid() || !RightGlass)
+		InspectionAge = 2.f;
+	InspectionAge = FMath::Min(2.f, InspectionAge + DeltaSeconds);
+	if (InspectionAge >= 1.55f)
+	{
+		if (Inspection->IsVisible()) Inspection->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+	if (!InspectionRig.IsValid() && GetWorld())
+	{
+		for (TActorIterator<AKnightMaintenanceCameraRig> It(GetWorld()); It; ++It)
+		{
+			InspectionRig = *It;
+			break;
+		}
+	}
+	auto Project = [this, Target, &Geometry](FVector2D& Position)
+	{
+		const AKnightMaintenanceCameraRig* Rig = InspectionRig.Get();
+		const APlayerController* PC = GetOwningPlayer();
+		if (!PC || !Rig || !IsValid(Rig->FocusActor)) return false;
+		const auto* Body = Rig->FocusActor->FindComponentByClass<USkeletalMeshComponent>();
+		const auto* Shot = Rig->Shots.FindByPredicate([Target](const FKnightMaintenanceShot& S) { return S.Slot == Target; });
+		if (!Body || !Shot) return false;
+		const FName Socket = Target == knightGameplayTags::Equipment_Slot_Weapon ? FName(TEXT("weapon_back")) : Shot->Bone;
+		if (!Body->DoesSocketExist(Socket)) return false;
+		// The head joint pivots at the neck. Lift the open ring toward the visor.
+		const float Visor = Target == knightGameplayTags::Equipment_Slot_Head ? 26.f : 0.f;
+		const FVector WorldPoint = Body->GetSocketLocation(Socket) + FVector(0.f, 0.f, Shot->HeightOffset + Visor);
+		int32 Width, Height;
+		PC->GetViewportSize(Width, Height);
+		if (!Width || !Height || !PC->ProjectWorldLocationToScreen(WorldPoint, Position, true)) return false;
+		Position *= FVector2D(Geometry.GetLocalSize()) / FVector2D(Width, Height);
+		return true;
+	};
+	FVector2D Joint;
+	const FGeometry& Panel = RightGlass->GetCachedGeometry();
+	const FVector2D Tip = Geometry.AbsoluteToLocal(Panel.LocalToAbsolute(FVector2D(0.f, 201.f)));
+	if (!Project(Joint) || Joint.X < Geometry.GetLocalSize().X * .32 || Joint.X > Tip.X - 130.f
+		|| Joint.Y < 52.f || Joint.Y > Geometry.GetLocalSize().Y - 52.f)
+	{
+		Inspection->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+	const float Opacity = FMath::SmoothStep(0.f, .22f, InspectionAge)
+		* (1.f - FMath::SmoothStep(.85f, 1.55f, InspectionAge));
+	Inspection->Locate(FVector2f(Joint), FVector2f(Tip), Opacity);
+	Inspection->SetRenderOpacity(Opacity);
+	Inspection->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
 void UKnightMaintenanceWidget::ApplyCraftingPresentation()
 {
 	if (!WidgetTree) return;
-	// Neutralize static legacy blue labels/dividers only in this widget tree.
-	// Dynamic item-rarity and stat-delta colors are assigned by their existing handlers.
-	WidgetTree->ForEachWidget([](UWidget* Widget)
+	// Use the sortie typography on the authored WBP. Leave gameplay colors to the data handlers.
+	WidgetTree->ForEachWidget([this](UWidget* Widget)
 	{
-		if (UTextBlock* Text = Cast<UTextBlock>(Widget))
+		for (UWidget* Parent = Widget->GetParent(); Parent; Parent = Parent->GetParent())
+			if (Parent == EnhancementColumns || Parent == SocketColumns) return;
+		if (auto* Text = Cast<UTextBlock>(Widget))
 		{
-			const FLinearColor Old = Text->GetColorAndOpacity().GetSpecifiedColor();
-			if (Old.B > Old.R * 1.08f)
+			const FName Name = Text->GetFName();
+			if (auto* Common = Cast<UCommonTextBlock>(Text)) Common->SetStyle(nullptr);
+			if (Name == TEXT("Txt_HeaderCaption"))
 			{
-				if (UCommonTextBlock* Common = Cast<UCommonTextBlock>(Text)) Common->SetStyle(nullptr);
-				Text->SetColorAndOpacity(FSlateColor(KnightMaintenancePresentation::Secondary));
+				Text->SetText(NSLOCTEXT("knightUI", "MaintenanceTitle", "정비").ToUpper());
+				Text->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 13, 320));
+				Text->SetColorAndOpacity(KnightMaintenancePresentation::Secondary);
+			}
+			else if (Name == TEXT("Txt_Header") || Name == TEXT("Txt_PartName") || Name == TEXT("Txt_ConfirmTitle"))
+			{
+				Text->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), Name == TEXT("Txt_Header") ? 40 : 25));
+				Text->SetColorAndOpacity(KnightMaintenancePresentation::Primary);
+			}
+			else if (Text == CurrencyText)
+			{
+				Text->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 20, 30));
+				Text->SetColorAndOpacity(FLinearColor(FColor(255, 225, 172)));
+			}
+			else
+			{
+				Text->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 17));
+				Text->SetColorAndOpacity(KnightMaintenancePresentation::Secondary);
 			}
 		}
-		if (UImage* Line = Cast<UImage>(Widget))
-			if (Line->GetName().Contains(TEXT("Line"))) Line->SetColorAndOpacity(KnightMaintenancePresentation::Divider);
+		if (auto* Image = Cast<UImage>(Widget))
+		{
+			if (Image->GetName().Contains(TEXT("Line"))) Image->SetColorAndOpacity(KnightMaintenancePresentation::Divider);
+			if (Image->GetFName() == TEXT("Img_HeaderAccent")) Image->SetColorAndOpacity(KnightMaintenancePresentation::Accent);
+			if (Image->GetFName() == TEXT("Img_ConfirmDim")) Image->SetColorAndOpacity(KnightMaintenancePresentation::ModalBackdrop);
+		}
 	});
-	// Restyle only the Crafting-owned subtree. Enhancement, Socket, footer and shared
-	// button CDOs retain their existing presentation and interaction configuration.
-	for (const TCHAR* Name : { TEXT("Panel_Left"), TEXT("Panel_Right"), TEXT("VerticalBox_Confirm") })
-		if (UWidget* Subtree = WidgetTree->FindWidget(Name))
-			UWidgetTree::ForWidgetAndChildren(Subtree, [this](UWidget* Widget)
-			{
-				if (UCommonButtonBase* Button = Cast<UCommonButtonBase>(Widget))
-				{
-					const bool bMainTab = Button == Btn_Craft || Button == Btn_Weapon || Button == Btn_Armor;
-					const auto Style = bMainTab ? CraftingMainTabStyle : CraftingControlStyle;
-					if (Style) Button->SetStyle(Style);
-				}
-			});
 	if (UBorder* Modal = Cast<UBorder>(WidgetTree->FindWidget(TEXT("Border_Confirm"))))
 	{
-		Modal->SetBrush(PaintedSurface(CraftingButtonTexture, KnightMaintenancePresentation::ReadoutTint));
+		Modal->SetBrush(KnightMaintenancePresentation::ReadoutBrush(true));
 		Modal->SetPadding(FMargin(36.f));
 	}
 	// No nested blue frame under the selected item's real artwork.
@@ -151,15 +223,6 @@ void UKnightMaintenanceWidget::ApplyCraftingPresentation()
 			Fit->SetVisibility(ESlateVisibility::HitTestInvisible);
 			ImageBorder->SetContent(Fit); Fit->AddChild(Img_Selected);
 		}
-	}
-	if (MaterialQuantityInput && CraftingButtonTexture)
-	{
-		FEditableTextBoxStyle Style = MaterialQuantityInput->GetWidgetStyle();
-		Style.BackgroundImageNormal = Style.BackgroundImageReadOnly =
-			PaintedSurface(CraftingButtonTexture, FLinearColor(.30f, .30f, .30f, 1.f));
-		Style.BackgroundImageHovered = Style.BackgroundImageFocused =
-			PaintedSurface(CraftingButtonTexture, FLinearColor(.70f, .70f, .70f, 1.f));
-		MaterialQuantityInput->SetWidgetStyle(Style);
 	}
 	if (UVerticalBox* Right = Cast<UVerticalBox>(WidgetTree->FindWidget(TEXT("Panel_Right"))))
 	{
@@ -177,11 +240,17 @@ void UKnightMaintenanceWidget::ApplyCraftingPresentation()
 			auto* ChildSlot = Right->AddChildToVerticalBox(Child.Widget);
 			ChildSlot->SetPadding(Child.Padding); ChildSlot->SetSize(Child.Size);
 			ChildSlot->SetHorizontalAlignment(Child.H); ChildSlot->SetVerticalAlignment(Child.V);
+			if (Child.Widget == Txt_Bonus)
+			{
+				auto* Modifiers = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("CraftingModifiers"));
+				Modifiers->SetVisibility(ESlateVisibility::Collapsed);
+				Right->AddChildToVerticalBox(Modifiers)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
+			}
 			if (Child.Widget->GetFName() == TEXT("Row_Detail"))
 			{
 				CraftingPreview = CreateWidget<UKnightEquipmentPreviewWidget>(GetOwningPlayer());
 				CraftingPreviewFrame = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("CraftingMeshPreviewFrame"));
-				CraftingPreviewFrame->SetHeightOverride(320.f);
+				CraftingPreviewFrame->SetHeightOverride(380.f);
 				CraftingPreviewFrame->SetContent(CraftingPreview);
 				CraftingPreviewFrame->SetVisibility(ESlateVisibility::Collapsed);
 				Right->AddChildToVerticalBox(CraftingPreviewFrame)->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
@@ -192,6 +261,8 @@ void UKnightMaintenanceWidget::ApplyCraftingPresentation()
 
 void UKnightMaintenanceWidget::SyncCraftingPreview(const UknightPartItemDefinition* Equipped)
 {
+	if (Category != 0)
+		if (auto* Summary = GetWidgetFromName(TEXT("CraftingModifiers"))) Summary->SetVisibility(ESlateVisibility::Collapsed);
 	if (!CraftingPreview) return;
 	const bool bWeaponSlot = Category == 2 && SelectedEquipmentSlot == knightGameplayTags::Equipment_Slot_Weapon;
 	const bool bPicker = bWeaponSlot && bEquipmentPickerOpen && EquipmentPickerPreviewFrame;
@@ -211,6 +282,8 @@ void UKnightMaintenanceWidget::SyncCraftingPreview(const UknightPartItemDefiniti
 		}
 		Host->SetContent(CraftingPreview);
 	}
+	// Allow room for the extra stats in Equipment; the turntable always fits isotropically.
+	CraftingPreviewFrame->SetHeightOverride(Category == 2 ? 318.f : 392.f);
 	CraftingPreviewFrame->SetVisibility(bShow && !bPicker ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	if (EquipmentPickerPreviewFrame)
 		EquipmentPickerPreviewFrame->SetVisibility(bPicker ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
@@ -227,10 +300,12 @@ void UKnightMaintenanceWidget::SyncCraftingPreview(const UknightPartItemDefiniti
 void UKnightMaintenanceWidget::StyleCraftingEntry(UKnightMaintenanceEntryWidget* Entry)
 {
 	if (!Entry || !Entry->WidgetTree) return;
-	if (CraftingRowStyle) Entry->SetStyle(CraftingRowStyle);
 	RemoveFlatFrame(Cast<UBorder>(Entry->GetWidgetFromName(TEXT("Border_Badge"))));
 	if (UTextBlock* Name = Cast<UTextBlock>(Entry->GetWidgetFromName(TEXT("Txt_Name"))))
+	{
+		Name->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 18));
 		Name->SetAutoWrapText(true);
+	}
 	UImage* Icon = Cast<UImage>(Entry->GetWidgetFromName(TEXT("Img_Icon")));
 	UTexture2D* Texture = Entry->GetPart() ? Entry->GetPart()->Icon.LoadSynchronous() : nullptr;
 	const bool bWeapon = Entry->GetPart() && Entry->GetPart()->SlotTag == knightGameplayTags::Equipment_Slot_Weapon;
@@ -239,7 +314,7 @@ void UKnightMaintenanceWidget::StyleCraftingEntry(UKnightMaintenanceEntryWidget*
 		Shade->SetRenderOpacity(bWeapon ? .5f : 1.f);
 	if (USizeBox* Size = Cast<USizeBox>(Entry->GetWidgetFromName(TEXT("IconFrame"))))
 	{
-		const float Side = bWeapon ? 64.f : 60.f;
+		const float Side = bWeapon ? 76.f : 70.f;
 		Size->SetWidthOverride(Side); Size->SetHeightOverride(Side);
 		Size->SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 	}

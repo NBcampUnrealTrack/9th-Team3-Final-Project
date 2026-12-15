@@ -45,11 +45,19 @@ public:
 
 	static const FString SlotName;
 
+#if WITH_EDITOR
+	const FString& GetPreviewLanguage() const { return PreviewLanguage; }
+	void SetPreviewLanguage(const FString& Language);
+#endif
+
 protected:
 	/** Loads the settings as soon as the player has a controller, so menus already play at the saved volume. */
 	virtual void PlayerControllerChanged(APlayerController* NewPlayerController) override;
 
 private:
+#if WITH_EDITOR
+	FString PreviewLanguage;
+#endif
 	TSharedPtr<FknightDisplayCalibrationViewExtension, ESPMode::ThreadSafe> DisplayCalibration;
 	void RegisterMappableContexts();
 	bool bMappableContextsRegistered = false;

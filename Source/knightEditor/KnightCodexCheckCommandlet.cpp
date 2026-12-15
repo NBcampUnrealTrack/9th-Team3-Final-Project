@@ -69,6 +69,10 @@ int32 UKnightCodexCheckCommandlet::Main(const FString& Params)
         { FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread); FTSTicker::GetCoreTicker().Tick(.01f); FPlatformProcess::Sleep(.01f); }
         Check(Save->CanStartAtomicTransaction(),TEXT("isolated async save completed"));
     };
+    // A virtual reader window has no game viewport overlay. Start from a profile that has
+    // dismissed the first-sortie guide, so it cannot intercept the reader's Back tests.
+    Progress->MarkOperationMapGuideShown();
+    DrainSave();
     auto ModeClass=LoadClass<AKnightMenuGameMode>(nullptr,TEXT("/Game/Knight/Blueprints/BP_GM_MainMenu.BP_GM_MainMenu_C"));
     auto* Mode=ModeClass?World->SpawnActor<AKnightMenuGameMode>(ModeClass):nullptr; if(!Mode)return 1;
     FString Error; Mode->InitGame(TEXT("CodexFixture"),FString(),Error);

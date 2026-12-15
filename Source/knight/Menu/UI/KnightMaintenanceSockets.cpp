@@ -1,5 +1,6 @@
 #include "Menu/UI/KnightMaintenanceWidget.h"
 #include "Menu/UI/KnightMaintenancePresentation.h"
+#include "Menu/UI/KnightMaintenanceProjection.h"
 #include "Blueprint/WidgetTree.h"
 #include "CommonButtonBase.h"
 #include "CommonTextBlock.h"
@@ -34,9 +35,7 @@ UCommonTextBlock* Text(UWidgetTree* Tree, FName Name, const FText& Value, int32 
 	bool bCenter = false, FLinearColor Color = Primary)
 {
 	UCommonTextBlock* Label = Tree->ConstructWidget<UCommonTextBlock>(UCommonTextBlock::StaticClass(), Name);
-	Label->SetStyle(LoadClass<UCommonTextStyle>(nullptr, TEXT("/Game/Knight/UI/Menu/Maintenance/Hologram/TS_Holo_Body.TS_Holo_Body_C")));
-	Label->SetStyle(nullptr); // Retain project font while keeping per-label color/size on synchronization.
-	FSlateFontInfo Font = Label->GetFont(); Font.Size = FMath::RoundToInt(Pixels * .75f); Label->SetFont(Font);
+	Label->SetFont(FKnightHoloSurface::MakeFont(Pixels >= 26 ? TEXT("Bold") : TEXT("Regular"), FMath::RoundToInt(Pixels * .75f)));
 	Label->SetText(Value); Label->SetAutoWrapText(true);
 	Label->SetJustification(bCenter ? ETextJustify::Center : ETextJustify::Left);
 	Label->SetColorAndOpacity(FSlateColor(Color)); Label->SetVisibility(ESlateVisibility::HitTestInvisible);
@@ -82,7 +81,7 @@ UOverlay* ButtonContent(UWidgetTree* Tree, UCommonButtonBase* Button, UWidget* C
 	UOverlay* Overlay = Tree->ConstructWidget<UOverlay>();
 	UOverlaySlot* ButtonSlot = Overlay->AddChildToOverlay(Button);
 	ButtonSlot->SetHorizontalAlignment(HAlign_Fill); ButtonSlot->SetVerticalAlignment(VAlign_Fill);
-	Content->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (Content->GetVisibility() != ESlateVisibility::Collapsed) Content->SetVisibility(ESlateVisibility::HitTestInvisible);
 	UOverlaySlot* Cell = Overlay->AddChildToOverlay(Content);
 	Cell->SetHorizontalAlignment(HAlign_Fill); Cell->SetVerticalAlignment(VAlign_Center); Cell->SetPadding(FMargin(12.f));
 	return Overlay;
@@ -93,17 +92,19 @@ void UKnightMaintenanceWidget::BuildSocketPresentation()
 {
 	UCanvasPanel* Root = WidgetTree ? Cast<UCanvasPanel>(WidgetTree->RootWidget) : nullptr;
 	if (!Root || SocketColumns) return;
-	BuildIndustrialSideSurfaces();
 	UScaleBox* Backdrop = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("SocketArtwork"));
 	Backdrop->SetStretch(EStretch::ScaleToFill);
 	Backdrop->SetClipping(EWidgetClipping::ClipToBoundsAlways);
 	UImage* Art = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("SocketCarrierArt"));
 	Art->SetBrushFromTexture(SocketBackgroundTexture, true);
-	Art->SetColorAndOpacity(FLinearColor(.65f, .65f, .65f, 1.f));
+	Art->SetColorAndOpacity(KnightMaintenancePresentation::ArtTint.CopyWithNewOpacity(.28f));
 	Art->SetVisibility(ESlateVisibility::HitTestInvisible);
 	Backdrop->AddChild(Art);
 	UCanvasPanelSlot* ArtCell = Root->AddChildToCanvas(Backdrop);
-	ArtCell->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f)); ArtCell->SetOffsets(FMargin(0.f)); ArtCell->SetZOrder(-8);
+	// Cover the chamber behind both panels. Cropping the tinted raster at the center
+	// column leaves a visible rectangle on the two sides of the projection.
+	ArtCell->SetAnchors(FAnchors(0.f, 0.f, 1.f, 1.f));
+	ArtCell->SetOffsets(FMargin(0.f)); ArtCell->SetZOrder(-8);
 	Backdrop->SetVisibility(ESlateVisibility::Collapsed); SocketArtwork = Backdrop;
 
 	UCanvasPanel* Columns = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("SocketColumns"));
@@ -129,32 +130,33 @@ void UKnightMaintenanceWidget::BuildSocketPresentation()
 	KnightMaintenancePresentation::AlignItemList(SocketOwnedList);
 	Add(Left, SocketOwnedList)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	SocketListStatus = Text(WidgetTree, TEXT("SocketListStatus"), FText::GetEmpty(), 22, false, Secondary); Add(Left, SocketListStatus, 0.f);
+	auto* Carrier = WidgetTree->ConstructWidget<UKnightMaintenanceProjection>();
+	Carrier->SetCarrier();
+	auto* CarrierCell = Center->AddChildToCanvas(Carrier);
+	CarrierCell->SetAnchors(FAnchors(0.f, .10f, 1.f, .725f));
+	CarrierCell->SetOffsets(FMargin(0.f));
 	UVerticalBox* Heading = WidgetTree->ConstructWidget<UVerticalBox>();
-	Add(Heading, Text(WidgetTree, TEXT("SocketAssignmentTitle"), LOCTEXT("Assignments", "소켓 장착"), 28)); Line(WidgetTree, Heading);
+	Add(Heading, Text(WidgetTree, TEXT("SocketAssignmentTitle"), LOCTEXT("Assignments", "소켓 장착"), 36, true), 0.f);
 	UCanvasPanelSlot* HeadingCell = Center->AddChildToCanvas(Heading);
 	HeadingCell->SetAnchors(FAnchors(0.f, 0.f, 1.f, 0.f)); HeadingCell->SetOffsets(FMargin(40.f, 56.f, 40.f, 66.f));
 
-	// The carrier is raster artwork, the three positions are real CommonUI controls.
+	// The projected carrier is decorative. All three positions remain real CommonUI controls.
 	// Normalize the row to the apparatus aperture; scale it uniformly so every
 	// position stays square in one row, including the project's 720p DPI scale.
 	UScaleBox* Fit = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("SocketCarrierPositions"));
 	Fit->SetStretch(EStretch::ScaleToFit); Fit->SetStretchDirection(EStretchDirection::DownOnly);
-	USizeBox* RowSize = WidgetTree->ConstructWidget<USizeBox>(); RowSize->SetWidthOverride(720.f); RowSize->SetHeightOverride(268.f);
+	USizeBox* RowSize = WidgetTree->ConstructWidget<USizeBox>(); RowSize->SetWidthOverride(798.f); RowSize->SetHeightOverride(360.f);
 	SocketSlotHost = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("SocketSlotRow"));
 	RowSize->AddChild(SocketSlotHost); Fit->AddChild(RowSize);
 	UCanvasPanelSlot* RowCell = Center->AddChildToCanvas(Fit);
-	RowCell->SetAnchors(FAnchors(.15f, .325f, .85f, .57f)); RowCell->SetOffsets(FMargin(0.f));
+	RowCell->SetAnchors(FAnchors(.07f, .26f, .93f, .605f)); RowCell->SetOffsets(FMargin(0.f));
 
 	UBorder* Readout = Frame(WidgetTree, TEXT("SocketAssignmentReadout"));
-	FSlateBrush ReadoutBrush; ReadoutBrush.SetResourceObject(EnhancementButtonTexture);
-	ReadoutBrush.DrawAs = ESlateBrushDrawType::Box; ReadoutBrush.Margin = KnightMaintenancePresentation::ControlSlice;
-	KnightMaintenancePresentation::SetControlUV(ReadoutBrush);
-	ReadoutBrush.TintColor = FSlateColor(KnightMaintenancePresentation::ReadoutTint);
-	Readout->SetBrush(ReadoutBrush); Readout->SetPadding(FMargin(28.f, 14.f));
+	Readout->SetBrush(KnightMaintenancePresentation::ReadoutBrush()); Readout->SetPadding(FMargin(28.f, 14.f));
 	UCanvasPanelSlot* ReadoutCell = Center->AddChildToCanvas(Readout);
-	ReadoutCell->SetAnchors(FAnchors(0.f, .72f, 1.f, 1.f)); ReadoutCell->SetOffsets(FMargin(36.f, 0.f, 36.f, 28.f));
+	ReadoutCell->SetAnchors(FAnchors(.06f, .703f, .94f, 1.f)); ReadoutCell->SetOffsets(FMargin(0.f, 0.f, 0.f, 48.f));
 	UVerticalBox* ReadoutBody = WidgetTree->ConstructWidget<UVerticalBox>(); Readout->SetContent(ReadoutBody);
-	SocketAssignmentSummary = Text(WidgetTree, TEXT("SocketAssignmentSummary"), FText::GetEmpty(), 26, true, Secondary);
+	SocketAssignmentSummary = Text(WidgetTree, TEXT("SocketAssignmentSummary"), FText::GetEmpty(), 26, true, KnightMaintenancePresentation::Highlight);
 	Add(ReadoutBody, SocketAssignmentSummary, 8.f);
 	UScrollBox* CenterScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("SocketAssignmentScroll"));
 	Add(ReadoutBody, CenterScroll, 8.f)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -170,7 +172,6 @@ void UKnightMaintenanceWidget::BuildSocketPresentation()
 		UCommonButtonBase* Button = ButtonClass ? CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass, Name) : nullptr;
 		if (!Button) return Button;
 		Label(Button, Caption); KnightMaintenancePresentation::ConfigureButton(Button, false);
-		if (EnhancementActionStyle) Button->SetStyle(EnhancementActionStyle);
 		Button->OnClicked().AddWeakLambda(this, [this, bEquip]() { if (bEquip) RequestSocketEquip(true); else RequestSocketUnequip(true); });
 		USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>(); Size->SetMinDesiredHeight(62.f); Size->AddChild(Button);
 		UHorizontalBoxSlot* Cell = Actions->AddChildToHorizontalBox(Size); Cell->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -187,7 +188,7 @@ void UKnightMaintenanceWidget::BuildSocketPresentation()
 	SocketDetailDescription = Text(WidgetTree, TEXT("SocketDetailDescription"), FText::GetEmpty(), 22, false, Secondary);
 	SocketDetailDescription->SetVisibility(ESlateVisibility::Collapsed);
 	Add(DetailBody, SocketDetailDescription, 0.f);
-	SocketEffectsText = Text(WidgetTree, TEXT("SocketEffectsText"), FText::GetEmpty(), 26, false, Secondary); Add(DetailBody, SocketEffectsText, 0.f);
+	SocketEffectsText = Text(WidgetTree, TEXT("SocketEffectsText"), FText::GetEmpty(), 23, false, Secondary); Add(DetailBody, SocketEffectsText, 0.f);
 	Columns->SetVisibility(ESlateVisibility::Collapsed);
 }
 
@@ -213,11 +214,11 @@ void UKnightMaintenanceWidget::RebuildSocketList()
 	if (SelectedSocketSlot >= FMath::Min(Unlocked, 3) || SelectedSocketSlot < INDEX_NONE) SelectedSocketSlot = INDEX_NONE;
 	const auto ButtonClass = LoadClass<UCommonButtonBase>(nullptr, TEXT("/Game/Knight/UI/Common/WBP_KnightButton.WBP_KnightButton_C"));
 	if (!ButtonClass || !GetOwningPlayer()) return;
-	auto Button = [this, ButtonClass](FName Name, bool bSelected, TSubclassOf<UCommonButtonStyle> Style)
+	auto Button = [this, ButtonClass](FName Name, bool bSelected)
 	{
 		auto* Result = CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass, Name);
 		KnightMaintenancePresentation::ConfigureButton(Result, true);
-		if (Style) Result->SetStyle(Style);
+		Result->SetStyle(UKnightMaintenanceRowStyle::StaticClass());
 		UKnightMaintenanceStateExtension::SetFrameSelection(Result, true); // 선택은 테두리를 밝게 해서 보여 준다
 		if (bSelected) Result->SetIsSelected(true, false); else Result->ClearSelection();
 		SocketListButtons.Add(Result); return Result;
@@ -229,7 +230,9 @@ void UKnightMaintenanceWidget::RebuildSocketList()
 		const auto* Item = Assignment ? Assignment->Item.Get() : nullptr;
 		const FText State = !bUnlocked ? LOCTEXT("Locked", "잠김") : Item ? Item->DisplayName
 			: Assignment && Assignment->ItemId.IsValid() ? LOCTEXT("Unknown", "장착 정보 확인 불가") : LOCTEXT("Empty", "빈 슬롯");
-		UCommonButtonBase* SlotButton = Button(FName(*FString::Printf(TEXT("Phase8_SocketSlot%d"), Index)), SelectedSocketSlot == Index, SocketSlotStyle);
+		UCommonButtonBase* SlotButton = Button(FName(*FString::Printf(TEXT("Phase8_SocketSlot%d"), Index)), SelectedSocketSlot == Index);
+		// The projected socket draws its own circular bezel. Keep the original square navigation target.
+		SlotButton->SetStyle(UKnightHoloBackButtonStyle::StaticClass());
 		SlotButton->SetIsLocked(!bUnlocked);
 		SlotButton->OnClicked().AddWeakLambda(this, [this, Index, Profile]()
 		{
@@ -237,13 +240,22 @@ void UKnightMaintenanceWidget::RebuildSocketList()
 			if (Current && Current->GetActiveSlotId() == Profile) SelectSocketSlot(Index);
 		});
 		UVerticalBox* Cell = WidgetTree->ConstructWidget<UVerticalBox>();
-		Add(Cell, Text(WidgetTree, NAME_None, FText::Format(LOCTEXT("Position", "소켓 {0}"), Index + 1), 24, true, Secondary), 16.f);
-		UVerticalBox* Content = WidgetTree->ConstructWidget<UVerticalBox>();
-		Add(Content, Artwork(WidgetTree, Item ? Item->Icon.LoadSynchronous() : nullptr, 100.f), 8.f)->SetHorizontalAlignment(HAlign_Center);
-		Add(Content, Text(WidgetTree, NAME_None, State, 22, true, bUnlocked ? Primary : Secondary), 0.f);
-		USizeBox* Square = WidgetTree->ConstructWidget<USizeBox>(); Square->SetWidthOverride(220.f); Square->SetHeightOverride(220.f);
-		Square->AddChild(ButtonContent(WidgetTree, SlotButton, Content, State)); Add(Cell, Square, 0.f);
-		SocketSlotHost->AddChildToHorizontalBox(Cell)->SetPadding(FMargin(10.f, 0.f)); SocketSlotButtons.Add(SlotButton);
+		Add(Cell, Text(WidgetTree, NAME_None, FText::Format(LOCTEXT("Position", "소켓 {0}"), Index + 1), 26, true, Primary), 8.f);
+		UTexture2D* Icon = Item ? Item->Icon.LoadSynchronous() : nullptr;
+		USizeBox* Square = WidgetTree->ConstructWidget<USizeBox>(); Square->SetWidthOverride(226.f); Square->SetHeightOverride(226.f);
+		UOverlay* Layers = WidgetTree->ConstructWidget<UOverlay>();
+		auto* Dial = WidgetTree->ConstructWidget<UKnightMaintenanceProjection>();
+		Dial->ObserveSocket(SlotButton, Icon != nullptr, Index);
+		auto* DialCell = Layers->AddChildToOverlay(Dial);
+		DialCell->SetHorizontalAlignment(HAlign_Fill); DialCell->SetVerticalAlignment(VAlign_Fill);
+		auto* HitCell = Layers->AddChildToOverlay(ButtonContent(WidgetTree, SlotButton, Artwork(WidgetTree, Icon, 114.f), State));
+		HitCell->SetHorizontalAlignment(HAlign_Fill); HitCell->SetVerticalAlignment(VAlign_Fill);
+		Square->AddChild(Layers);
+		Add(Cell, Square, 8.f)->SetHorizontalAlignment(HAlign_Center);
+		Add(Cell, Text(WidgetTree, NAME_None, State, 21, true, bUnlocked ? KnightMaintenancePresentation::Highlight : Secondary), 0.f);
+		auto* Position = SocketSlotHost->AddChildToHorizontalBox(Cell);
+		Position->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); Position->SetPadding(FMargin(10.f, 0.f));
+		SocketSlotButtons.Add(SlotButton);
 	}
 	TArray<FknightItemStack> Owned;
 	const bool bOwnedComplete = Progression && Progression->GetOwnedSockets(Owned);
@@ -259,7 +271,7 @@ void UKnightMaintenanceWidget::RebuildSocketList()
 		if (!Item || Stack.Count <= 0) continue;
 		const FPrimaryAssetId Id = Item->GetPrimaryAssetId();
 		if (Id == SelectedSocketCandidateId) SelectedSocketItem = Item;
-		UCommonButtonBase* Row = Button(FName(*FString::Printf(TEXT("Phase8_SocketCandidate%d"), SocketCandidateButtons.Num())), Id == SelectedSocketCandidateId, EnhancementRowStyle);
+		UCommonButtonBase* Row = Button(FName(*FString::Printf(TEXT("Phase8_SocketCandidate%d"), SocketCandidateButtons.Num())), Id == SelectedSocketCandidateId);
 		UKnightMaintenanceStateExtension::SetEquipped(Row, Assignments.ContainsByPredicate([&Id](const FKnightSocketAssignment& Assignment)
 		{
 			return Assignment.ItemId == Id;

@@ -1,5 +1,6 @@
 #include "Widgets/knightSettingRow.h"
 #include "Input/KnightMenuHints.h"
+#include "Menu/UI/KnightHoloSurface.h"
 
 #include "CommonTextBlock.h"
 #include "Components/Button.h"
@@ -36,6 +37,15 @@ void UknightSettingRow::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 	ConfigureSettingsButton(0);
+	if (auto* Height = Cast<USizeBox>(GetWidgetFromName(TEXT("SizeBox_Height"))))
+	{
+		Height->SetHeightOverride(52.f);
+		if (auto* Placement = Cast<UOverlaySlot>(Height->Slot)) Placement->SetPadding(FMargin(24.f, 0.f, 18.f, 0.f));
+	}
+	if (Txt_Value) Txt_Value->SetFont(FKnightHoloSurface::MakeFont(TEXT("SemiBold"), 18));
+	for (const TCHAR* Name : {TEXT("Btn_Prev_Glyph"), TEXT("Btn_Next_Glyph")})
+		if (auto* Arrow = Cast<UCommonTextBlock>(GetWidgetFromName(Name))) Arrow->SetColorAndOpacity(FLinearColor(KnightHolo::Accent));
+	if (auto* Rule = GetWidgetFromName(TEXT("Rule_Row"))) Rule->SetRenderOpacity(.24f);
 	OnClicked().AddUObject(this, &ThisClass::HandleRowClicked);
 	if (Btn_Prev)
 	{
@@ -47,6 +57,12 @@ void UknightSettingRow::NativeOnInitialized()
 	}
 	if (Slider_Value)
 	{
+		FSliderStyle Track = Slider_Value->GetWidgetStyle();
+		Track.NormalBarImage.TintColor = KnightHolo::Col(KnightHolo::Line, .65f);
+		Track.HoveredBarImage.TintColor = FLinearColor(KnightHolo::Line);
+		Track.NormalThumbImage.TintColor = FLinearColor(KnightHolo::Accent);
+		Track.HoveredThumbImage.TintColor = FLinearColor(KnightHolo::Ink);
+		Slider_Value->SetWidgetStyle(Track);
 		// The builder makes the slider and the arrows unfocusable: focus stays on the row, they only take the mouse.
 		Slider_Value->OnValueChanged.AddUniqueDynamic(this, &ThisClass::HandleSliderChanged);
 	}
@@ -71,12 +87,17 @@ void UknightSettingRow::Setup(const FKnightSettingItem& InItem)
 			{
 				// Binding columns describe the device being edited, even with pinned HUD prompts.
 				Glyph.SetFollowInputDevice(true);
+				Glyph.SetHoloLook(true);
 				auto* Cell = WidgetTree->ConstructWidget<UBorder>();
 				Cell->SetPadding(FMargin(4, 2));
 				Cell->SetVisibility(ESlateVisibility::HitTestInvisible);
 				auto* Content = WidgetTree->ConstructWidget<UOverlay>();
-				Content->AddChildToOverlay(&Text)->SetHorizontalAlignment(HAlign_Center);
-				Content->AddChildToOverlay(&Glyph)->SetHorizontalAlignment(HAlign_Center);
+				for (UWidget* Child : {static_cast<UWidget*>(&Text), static_cast<UWidget*>(&Glyph)})
+				{
+					auto* Placement = Content->AddChildToOverlay(Child);
+					Placement->SetHorizontalAlignment(HAlign_Center);
+					Placement->SetVerticalAlignment(VAlign_Center);
+				}
 				Cell->SetContent(Content);
 				auto* Column = Columns->AddChildToHorizontalBox(Cell);
 				Column->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
@@ -189,8 +210,8 @@ void UknightSettingRow::SetupButtonPreview()
 	FSlateFontInfo Font = Txt_Value->GetFont();
 	Font.Size = 15;
 	Font.TypefaceFontName = TEXT("SemiBold");
-	const FLinearColor Ink(FColor(226, 237, 244));
-	FSlateRoundedBoxBrush Brush(FLinearColor(FColor(15, 28, 39)), Diameter * .5f, Ink, 1.5f);
+	const FLinearColor Ink(KnightHolo::Ink);
+	FSlateRoundedBoxBrush Brush(FLinearColor(KnightHolo::Tint), Diameter * .5f, FLinearColor(KnightHolo::Line), 1.5f);
 	Brush.OutlineSettings.bUseBrushTransparency = true;
 	for (const auto& Face : FaceButtons)
 	{
@@ -256,8 +277,9 @@ void UknightSettingRow::RefreshBindingCells()
 			? (bPad ? Item.GamepadKey : Key).GetDisplayName(false) : INVTEXT("—"));
 		Text->SetVisibility(bShowGlyph ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 		Cell->SetVisibility(bPad && bSecondary && !bWaiting ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
-		const FLinearColor Stroke = bCellSelected && (bFocused || bWaiting) ? FLinearColor(FColor(110, 191, 220)) : FLinearColor(FColor(54, 83, 103));
-		FSlateRoundedBoxBrush CellBrush(FLinearColor(FColor(15, 25, 36, 200)), 3.f, Stroke, 1.f);
+		const bool bHighlight = bCellSelected && (bFocused || bWaiting);
+		const FLinearColor Stroke = bHighlight ? FLinearColor(KnightHolo::Accent) : KnightHolo::Col(KnightHolo::Line, .45f);
+		FSlateRoundedBoxBrush CellBrush(KnightHolo::Col(KnightHolo::Tint, bHighlight ? .9f : .45f), 0.f, Stroke, 1.f);
 		CellBrush.OutlineSettings.bUseBrushTransparency = true;
 		Cell->SetBrush(CellBrush);
 	}

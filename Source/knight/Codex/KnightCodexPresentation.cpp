@@ -4,7 +4,6 @@
 #include "Components/TextBlock.h"
 #include "Engine/Font.h"
 #include "Rendering/DrawElements.h"
-#include "Styling/CoreStyle.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SLeafWidget.h"
 
@@ -41,11 +40,6 @@ namespace
 		TArray<FVector2D> Path(Points);
 		FSlateDrawElement::MakeLines(Out, Layer, Geometry.ToPaintGeometry(), Path, ESlateDrawEffect::None, Ink, true, Thickness);
 	}
-	void Fill(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, FLinearColor Ink)
-	{
-		FSlateDrawElement::MakeBox(Out, Layer, Geometry.ToPaintGeometry(), FCoreStyle::Get().GetBrush("WhiteBrush"), ESlateDrawEffect::None, Ink);
-	}
-
 	class SCodexSymbol : public SLeafWidget
 	{
 	public:
@@ -100,6 +94,18 @@ namespace
 		{
 			Owner = InOwner; SButton::Construct(Args); SetCanTick(false);
 		}
+		void RevealSelection()
+		{
+			Reveal = 0.f;
+			SetCanTick(true);
+		}
+		virtual void Tick(const FGeometry& Geometry, double Time, float Dt) override
+		{
+			SButton::Tick(Geometry, Time, Dt);
+			Reveal = FMath::Min(1.f, Reveal + Dt * 4.5f);
+			Invalidate(EInvalidateWidgetReason::Paint);
+			if (Reveal >= 1.f) SetCanTick(false);
+		}
 		// This control paints focus on its existing outer edge; suppress only its
 		// default Slate focus brush, keeping keyboard/controller focus functional.
 		virtual const FSlateBrush* GetFocusBrush() const override { return nullptr; }
@@ -115,39 +121,51 @@ namespace
 			const bool TextOnly=Owner.IsValid() && Owner->bTextOnly;
 			const FLinearColor Tint=PaintStyle.GetColorAndOpacityTint();
 			FWidgetStyle ContentStyle=PaintStyle;
-			ContentStyle.BlendColorAndOpacityTint(Selected || Hover || HasKeyboardFocus() ? FLinearColor::White : FLinearColor(.60f,.69f,.76f,1.f));
+			const bool bFocused = HasAnyUserFocus().IsSet();
+			ContentStyle.BlendColorAndOpacityTint(Selected || Hover || bFocused ? FLinearColor::White : FLinearColor(.60f,.69f,.76f,1.f));
+			const float Open = 1.f - FMath::Pow(1.f - Reveal, 3.f);
+			if (Selected || Hover || bFocused)
+			{
+				const float Strength = IsPressed() ? .54f : Selected ? .32f : bFocused ? .22f : .14f;
+				const FLinearColor Blue = Color(TEXT("3685AB"), Strength) * Tint;
+				TArray<FSlateGradientStop> Stops;
+				Stops.Emplace(FVector2f(0.f,0.f), Tab ? FLinearColor::Transparent : Blue);
+				Stops.Emplace(FVector2f(X*.5f,0.f), Blue);
+				Stops.Emplace(FVector2f(X,0.f), FLinearColor::Transparent);
+				FSlateDrawElement::MakeGradient(Out, Layer, G.ToPaintGeometry(), MoveTemp(Stops), Orient_Vertical);
+			}
 			if(Tab || TextOnly)
 			{
 				if(Selected && Tab)
-					Line(Out,Layer,G,{{24,Y-2},{X-24,Y-2}},Color(TEXT("57D7F7"))*Tint,3.f);
-				if(HasAnyUserFocus().IsSet())
-					Line(Out,Layer+1,G,{{2,2},{X-8,2},{X-1,9},{X-1,Y-1},{2,Y-1},{2,2}},Color(TEXT("A1EAFF"))*Tint,2.f);
+				{
+					const float Half = X*(.06f+.34f*Open);
+					Line(Out,Layer+1,G,{{X*.5f-Half,Y-1},{X*.5f+Half,Y-1}},Color(TEXT("6BE1FF"))*Tint,2.5f);
+				}
+				if (bFocused)
+				{
+					for (const float Side : {-1.f,1.f})
+					{
+						const float A = X*.5f + Side*(X*.5f - 6.f);
+						Line(Out,Layer+1,G,{{A-Side*7,Y*.3f},{A,Y*.3f},{A,Y*.7f},{A-Side*7,Y*.7f}},Color(TEXT("A1EAFF"))*Tint,1.5f);
+					}
+				}
 				else if(Hover)
 					Line(Out,Layer+1,G,{{16,Y-7},{X-16,Y-7}},Color(TEXT("709DB6"),.65f)*Tint,1.f);
 				return SButton::OnPaint(Args,G,Clip,Out,Layer+2,ContentStyle,ParentEnabled);
 			}
-			FLinearColor Base = Color(TEXT("071018"), 0.f);
-			FLinearColor Active = Color(TEXT("163B50"), .64f);
-			FLinearColor Background = FMath::Lerp(Base, Active, Selected);
-			Background = FMath::Lerp(Background, Color(TEXT("163246"), .32f), Hover * (1.f - Selected));
-			if (!Enabled) Background.A *= .55f;
-			Fill(Out, Layer, G, Background * PaintStyle.GetColorAndOpacityTint());
-			FLinearColor Edge = FMath::Lerp(Color(TEXT("416176"), .55f + .35f*Hover), Color(TEXT("50BDE9"), .95f), Selected);
-			const bool bFocused = HasAnyUserFocus().IsSet();
-			if (bFocused) Edge = Color(TEXT("B6F0FF"));
-			Edge *= PaintStyle.GetColorAndOpacityTint();
-			if (Selected || bFocused)
-				Line(Out, Layer+3, G, {{1,1},{X,1},{X,Y-C},{X-C,Y},{1,Y},{1,1}}, Edge, bFocused ? 2.5f : 1.f);
+			if (bFocused)
+				Line(Out, Layer+3, G, {{1,1},{X,1},{X,Y-C},{X-C,Y},{1,Y},{1,1}}, Color(TEXT("B6F0FF"))*Tint, 1.5f);
 			else Line(Out,Layer+3,G,{{0,Y},{X,Y}},Color(TEXT("476D82"),Hover?.65f:.30f)*Tint);
 			if (Selected > .01f)
 			{
-				FLinearColor Marker = Color(TEXT("7ADFFF"), Selected);
-				Line(Out, Layer+3, G, {{3,5},{3,Y-5}}, Marker, 3.f);
+				const float Half = Y * (.09f + .36f * Open);
+				Line(Out, Layer+3, G, {{3,Y*.5f-Half},{3,Y*.5f+Half}}, Color(TEXT("7ADFFF"))*Tint, 3.f);
 			}
 			return SButton::OnPaint(Args, G, Clip, Out, Layer+4, ContentStyle, ParentEnabled);
 		}
 	private:
 		TWeakObjectPtr<UKnightCodexArchiveButton> Owner;
+		float Reveal = 1.f;
 	};
 }
 
@@ -168,6 +186,8 @@ UKnightCodexArchiveButton::UKnightCodexArchiveButton(const FObjectInitializer& O
 }
 void UKnightCodexArchiveButton::SetRecordState(bool bSelected, bool bLocked)
 {
+	if (MyButton && bSelected && !bRecordSelected)
+		StaticCastSharedPtr<SCodexArchiveButton>(MyButton)->RevealSelection();
 	bRecordSelected = bSelected; bRecordLocked = bLocked;
 	if (MyButton) MyButton->Invalidate(EInvalidateWidgetReason::Paint);
 }

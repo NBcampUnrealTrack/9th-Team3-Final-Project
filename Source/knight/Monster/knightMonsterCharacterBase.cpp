@@ -1154,10 +1154,16 @@ void AknightMonsterCharacterBase::AddRageFromDamage(float Damage, AActor* Damage
 	const float Ratio = MonsterDefinition ? MonsterDefinition->RageFullDamageRatio : 0.f;
 	const float FullDamage = CoreAttributeSet->GetMaxHealth() * Ratio;
 	// 분노 중에 쌓으면 분노가 끝나 Rage가 0이 된 직후 남은 값으로 다시 분노할 수 있다.
+	// 다운·탈진 중에 쌓으면 그로기로 분노를 끊어 낸 보상으로 몰아친 피해가 일어나자마자 다시 분노를 부른다(광폭 → 그로기 → 광폭).
 	// 튜토리얼 가이드 중에는 EnterRage() 호출 시점에만 분노해야 하므로 피해 누적 분노를 막는다.
+	FGameplayTagContainer NoRageTags;
+	NoRageTags.AddTag(knightGameplayTags::State_Monster_Enraged);
+	NoRageTags.AddTag(knightGameplayTags::State_HitReact_Knockdown);
+	NoRageTags.AddTag(knightGameplayTags::State_Monster_Exhausted);
+	NoRageTags.AddTag(knightGameplayTags::State_Monster_Collapsed);
 	if (IsDead() || Damage <= 0.f || FullDamage <= 0.f
 		|| (Tutorial && Tutorial->IsGuidedPractice())
-		|| AbilitySystemComponent->HasMatchingGameplayTag(knightGameplayTags::State_Monster_Enraged))
+		|| AbilitySystemComponent->HasAnyMatchingGameplayTags(NoRageTags))
 	{
 		return;
 	}
@@ -1268,16 +1274,27 @@ void AknightMonsterCharacterBase::StartChainParryAdvance()
 		UE_LOG(LogknightAI, Verbose, TEXT("%s: chain parry advance skipped (no gap to close)."), *GetName());
 		return;
 	}
+	ApplyAdditiveAdvance(ToTarget, Distance, ChainParryAdvanceDuration, TEXT("ChainParryAdvance"));
+	UE_LOG(LogknightAI, Log, TEXT("%s: advances %.0f cm over %.2f s after a chain lead-in parry (gap %.0f cm)."),
+		*GetName(), Distance, ChainParryAdvanceDuration, static_cast<float>(ToTarget.Size2D()) - ChainParryAdvanceFromDistance);
+}
+
+uint16 AknightMonsterCharacterBase::ApplyAdditiveAdvance(const FVector& Direction, float Distance, float Duration, FName InstanceName)
+{
+	UCharacterMovementComponent* const Movement = GetCharacterMovement();
+	const FVector Flat = Direction.GetSafeNormal2D();
+	if (!Movement || Distance <= 0.f || Duration <= 0.f || Flat.IsNearlyZero())
+	{
+		return 0;
+	}
 	const TSharedPtr<FRootMotionSource_ConstantForce> Force = MakeShared<FRootMotionSource_ConstantForce>();
-	Force->InstanceName = TEXT("ChainParryAdvance");
+	Force->InstanceName = InstanceName;
 	// 가산: 공격 애니메이션의 루트 모션을 끄지 않고 그 위에 더한다.
 	Force->AccumulateMode = ERootMotionAccumulateMode::Additive;
 	Force->Priority = 5;
-	Force->Force = ToTarget.GetSafeNormal2D() * (Distance / ChainParryAdvanceDuration);
-	Force->Duration = ChainParryAdvanceDuration;
-	Movement->ApplyRootMotionSource(Force);
-	UE_LOG(LogknightAI, Log, TEXT("%s: advances %.0f cm over %.2f s after a chain lead-in parry (gap %.0f cm)."),
-		*GetName(), Distance, ChainParryAdvanceDuration, static_cast<float>(ToTarget.Size2D()) - ChainParryAdvanceFromDistance);
+	Force->Force = Flat * (Distance / Duration);
+	Force->Duration = Duration;
+	return Movement->ApplyRootMotionSource(Force);
 }
 
 void AknightMonsterCharacterBase::HandleParried(const FGameplayEventData* Payload)

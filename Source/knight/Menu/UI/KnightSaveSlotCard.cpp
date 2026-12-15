@@ -74,10 +74,17 @@ void UKnightSaveSlotCard::SetSlotView(const FKnightSaveSlotView& InView)
 	Refresh();
 }
 
+FText UKnightSaveSlotCard::FormatSlotCaption(int32 SlotNumber)
+{
+	FNumberFormattingOptions Options;
+	Options.SetMinimumIntegralDigits(2);
+	return FText::Format(LOCTEXT("SlotCaption", "슬롯 {0}"), FText::AsNumber(SlotNumber, &Options)).ToUpper();
+}
+
 void UKnightSaveSlotCard::Refresh()
 {
 	SetTextIf(Txt_SlotName, FText::Format(LOCTEXT("SlotName", "저장 {0}"), FText::AsNumber(View.SlotNumber)));
-	SetTextIf(Txt_SlotCaption, FText::FromString(FString::Printf(TEXT("SLOT %02d"), View.SlotNumber)));
+	SetTextIf(Txt_SlotCaption, FormatSlotCaption(View.SlotNumber));
 
 	const bool bReady = View.State == EKnightSaveSlotState::Ready;
 	ShowIf(Panel_Filled, bReady);

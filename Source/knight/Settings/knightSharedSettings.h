@@ -96,5 +96,5 @@ public:
 
 	/** AI voice only. Screen text and subtitles follow the game's text culture. */
 	UPROPERTY(SaveGame, BlueprintReadWrite, Category="Knight|Settings|Audio")
-	FString DubbingCulture = TEXT("ko");
+	FString DubbingCulture = TEXT("en");
 };

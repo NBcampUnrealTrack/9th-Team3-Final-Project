@@ -7,6 +7,23 @@
 
 class UTextBlock;
 
+/** A noninteractive full-window layer. The atlas and key art never own reader focus. */
+UCLASS()
+class UKnightCodexBackdrop : public UWidget
+{
+	GENERATED_BODY()
+public:
+	void SetPage(int32 InPage);
+	int32 GetPage() const { return Page; }
+	const FSlateBrush& GetArtwork() const { return Page == 0 ? Atlas : Frame; }
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+private:
+	int32 Page = INDEX_NONE;
+	UPROPERTY(Transient) FSlateBrush Atlas;
+	UPROPERTY(Transient) FSlateBrush Frame;
+};
+
 UENUM(BlueprintType)
 enum class EKnightCodexSymbol : uint8
 {

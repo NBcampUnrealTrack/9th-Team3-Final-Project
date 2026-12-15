@@ -209,11 +209,12 @@ namespace
 				}
 				else
 				{
-					Check(Name->GetText().ToString().Contains(TEXT("현재 장비")), TEXT("unselected slot displays overall stats"));
+					const FText Overview = NSLOCTEXT("KnightMaintenance", "EquipmentOverview", "현재 장비");
+					Check(Name->GetText().EqualTo(Overview), TEXT("unselected slot displays overall stats"));
 					if (HeadRow()) HeadRow()->OnClicked().Broadcast();
 					Check(Name->GetText().EqualTo(HeadA->DisplayName), TEXT("selected slot displays individual equipment"));
 					if (HeadRow()) HeadRow()->OnClicked().Broadcast();
-					Check(Name->GetText().ToString().Contains(TEXT("현재 장비")), TEXT("same-slot click restores overall view"));
+					Check(Name->GetText().EqualTo(Overview), TEXT("same-slot click restores overall view"));
 					if (HeadRow()) HeadRow()->OnClicked().Broadcast();
 					Execute->OnClicked().Broadcast();
 					Check(Picker->GetChildrenCount() == 2, TEXT("replacement picker contains only owned compatible heads"));
@@ -456,32 +457,34 @@ namespace
 				TEXT("exactly three visible slot controls and required detail controls exist"));
 			if (!SlotButton(0) || !SlotButton(1) || !SlotButton(2) || !Name || !State || !Bonus || !Equip || !Unequip)
 				return;
-			Check(Name->GetText().ToString().Contains(TEXT("활성")), TEXT("fresh entry selects no slot and shows combined effects"));
+			const FText CombinedTitle = NSLOCTEXT("KnightMaintenance", "SocketCombinedTitle", "전체 활성 장착 효과");
+			const FText EmptyTitle = NSLOCTEXT("KnightMaintenance", "SocketEmptyTitle", "빈 소켓 칸");
+			Check(Name->GetText().EqualTo(CombinedTitle), TEXT("fresh entry selects no slot and shows combined effects"));
 			Check(!SlotButton(0)->GetSelected() && !SlotButton(1)->GetSelected() && !SlotButton(2)->GetSelected()
 				&& CandidateButton(0) && !CandidateButton(0)->GetSelected() && !SlotButton(3), TEXT("three positions and owned list start with no selection"));
 			if (Mode == TEXT("Zero"))
 			{
 				SlotButton(0)->OnClicked().Broadcast();
-				Check(Name->GetText().ToString().Contains(TEXT("활성")) && Save->EquippedSocketItems.IsEmpty(),
+				Check(Name->GetText().EqualTo(CombinedTitle) && Save->EquippedSocketItems.IsEmpty(),
 					TEXT("zero unlocks shows locked controls and rejects slot selection"));
 			}
 			else if (Mode == TEXT("Widget"))
 			{
 				CandidateButton(0)->OnClicked().Broadcast();
-				Check(Name->GetText().ToString().Contains(TEXT("활성")) && Save->EquippedSocketItems.IsEmpty(),
+				Check(Name->GetText().EqualTo(CombinedTitle) && Save->EquippedSocketItems.IsEmpty(),
 					TEXT("candidate can be selected before slot without changing combined view"));
 				SlotButton(2)->OnClicked().Broadcast();
-				Check(Name->GetText().ToString().Contains(TEXT("활성")), TEXT("locked slot click cannot select"));
+				Check(Name->GetText().EqualTo(CombinedTitle), TEXT("locked slot click cannot select"));
 				SlotButton(0)->OnClicked().Broadcast();
-				Check(Name->GetText().ToString().Contains(TEXT("빈 소켓")) && CandidateButton(0),
+				Check(Name->GetText().EqualTo(EmptyTitle) && CandidateButton(0),
 					TEXT("unlocked empty slot reveals owned candidate without equipping"));
 				if (CandidateButton(0)) CandidateButton(0)->OnClicked().Broadcast();
-				Check(Name->GetText().ToString().Contains(TEXT("빈 소켓")) && Save->EquippedSocketItems.IsEmpty(),
+				Check(Name->GetText().EqualTo(EmptyTitle) && Save->EquippedSocketItems.IsEmpty(),
 					TEXT("candidate selection does not appear equipped or mutate save"));
 				Check(!Widget->HandleConfirmKey() && Save->EquippedSocketItems.IsEmpty(),
 					TEXT("shared confirm route cannot equip a candidate; explicit action owns the transaction"));
 				SlotButton(0)->OnClicked().Broadcast();
-				Check(Name->GetText().ToString().Contains(TEXT("활성")) && Save->EquippedSocketItems.IsEmpty(),
+				Check(Name->GetText().EqualTo(CombinedTitle) && Save->EquippedSocketItems.IsEmpty(),
 					TEXT("same slot click deselects without unequipping"));
 				SlotButton(0)->OnClicked().Broadcast();
 				UCommonButtonBase* OldSlot = SlotButton(0);
@@ -505,19 +508,31 @@ namespace
 					&& FMath::IsNearlyEqual(Progression->GetAttackStaminaCostMultiplier(), 1.f - Attack->EffectValue),
 					TEXT("combined effects match gameplay query semantics"));
 				SlotButton(1)->OnClicked().Broadcast();
-				Check(Name->GetText().EqualTo(Attack->DisplayName) && Bonus->GetText().ToString().Contains(TEXT("공격")),
+				const FText ExpectedAttack = FText::Format(NSLOCTEXT("KnightMaintenance", "SocketReducedEffect", "{0} -{1}"),
+					NSLOCTEXT("KnightMaintenance", "SocketEffectAttack", "공격 시 부스트 게이지 소모량"), FText::AsPercent(Attack->EffectValue));
+				Check(Name->GetText().EqualTo(Attack->DisplayName) && Bonus->GetText().EqualTo(ExpectedAttack),
 					TEXT("selected equipped slot shows its actual individual effect"));
 				SlotButton(1)->OnClicked().Broadcast();
-				Check(Name->GetText().ToString().Contains(TEXT("활성")), TEXT("reselection restores combined effects"));
+				Check(Name->GetText().EqualTo(CombinedTitle), TEXT("reselection restores combined effects"));
 				Check(Save->EquippedSocketItems[1] == AttackId, TEXT("same equipped slot click only deselects and never unequips"));
 				SlotButton(2)->OnClicked().Broadcast();
-				Check(Bonus->GetText().ToString().Contains(TEXT("기준")) && !Bonus->GetText().ToString().Contains(TEXT("%")),
+				const AknightCharacter* const Pawn = Cast<AknightCharacter>(Widget->GetOwningPlayerPawn());
+				const int32 Guards = Pawn ? Pawn->GetBaseRepairKitGuardsPerKit() : 0;
+				const FText ExpectedContext = Guards > 0
+					? FText::Format(NSLOCTEXT("KnightMaintenance", "SocketIndividualChargeExact", "현재 전체 장착 기준: {0}회 → {1}회"),
+						Guards, Progression->GetSocketGaugeGuardsPerKit(Guards))
+					: NSLOCTEXT("KnightMaintenance", "SocketIndividualChargeContext", "전투 플레이어의 기준 충전 횟수는 현재 확인할 수 없습니다.");
+				Check(Bonus->GetText().ToString().Contains(ExpectedContext.ToString()) && !Bonus->GetText().ToString().Contains(TEXT("%")),
 					TEXT("charge detail uses guards-per-kit context rather than percentage"));
 			}
 			else if (Mode == TEXT("Overflow"))
 			{
-				Check(State->GetText().ToString().Contains(TEXT("읽기 전용"))
-					&& Bonus->GetText().ToString().Contains(TEXT("추가 저장 슬롯"))
+				const FText ExpectedState = FText::Format(NSLOCTEXT("KnightMaintenance", "SocketOverflowState",
+					"장착 {0} / {1} · 해금 {1}칸\n화면 표시 3칸 · 읽기 전용"), 1, 4);
+				const FText ExtraSlot = FText::Format(NSLOCTEXT("KnightMaintenance", "SocketOverflowCount",
+					"추가 저장 슬롯 {0}개도 위 활성 효과에 포함됩니다. 이 화면은 읽기 전용입니다."), 1);
+				Check(State->GetText().EqualTo(ExpectedState)
+					&& Bonus->GetText().ToString().Contains(ExtraSlot.ToString())
 					&& Progression->GetRepairKitCapacityBonus() == FMath::RoundToInt(Repair->EffectValue),
 					TEXT("overflow assignment remains in combined effect and is explicitly read-only"));
 				SlotButton(0)->OnClicked().Broadcast();
@@ -555,7 +570,7 @@ namespace
 				Check(Save->EquippedSocketItems.IsValidIndex(0) && Save->EquippedSocketItems[0] == Expected
 					&& Save->ItemCounts.FindRef(RepairId) == 1 && (Mode != TEXT("Replace") || Save->ItemCounts.FindRef(AttackId) == 1),
 					TEXT("explicit action atomically changes assignment without consuming ownership"));
-				Check(Mode == TEXT("Unequip") ? Name->GetText().ToString().Contains(TEXT("빈 소켓"))
+				Check(Mode == TEXT("Unequip") ? Name->GetText().EqualTo(EmptyTitle)
 					: Name->GetText().EqualTo(Mode == TEXT("Replace") ? Attack->DisplayName : Repair->DisplayName),
 					TEXT("valid selected slot remains selected and shows actual post-action state"));
 				Saves->OnSaveFinished.Broadcast(false);
@@ -644,7 +659,8 @@ namespace
 				UCommonTextBlock* Gain = Cast<UCommonTextBlock>(Widget->GetWidgetFromName(TEXT("EnhancementAttackIncrease")));
 				UCommonButtonBase* Execute = Cast<UCommonButtonBase>(Widget->GetWidgetFromName(TEXT("Phase7_UpgradeButton")));
 				if (!List || !Name || !Chance || !Gain || !Execute) { Check(false, TEXT("enhancement controls exist")); return; }
-				Check(List->GetChildrenCount() == 2 && Name->GetText().ToString().Contains(TEXT("선택")),
+				Check(List->GetChildrenCount() == 2
+					&& Name->GetText().EqualTo(NSLOCTEXT("KnightMaintenance", "UpgradeChooseTarget", "강화할 무기를 선택하세요.")),
 					TEXT("fresh entry lists owned weapons with no selected target"));
 				auto FindRow = [List](FPrimaryAssetId Id) -> UKnightMaintenanceEntryWidget*
 				{
@@ -813,6 +829,7 @@ namespace
 			}
 			UknightSaveGame* const Save = Saves->GetSaveGame();
 			if (!Save) { UE_LOG(LogknightDev, Error, TEXT("Phase6 MaterialWidgetCases save unavailable.")); return; }
+			OpenMaintenanceForTestSlot(Saves);
 			Save->ItemCounts.Add(Material->GetPrimaryAssetId(), 3);
 			Save->Money = 123;
 			UKnightMaintenanceWidget* const Widget = CreateWidget<UKnightMaintenanceWidget>(
@@ -822,7 +839,8 @@ namespace
 				UE_LOG(LogknightDev, Error, TEXT("Phase6 MaterialWidgetCases WBP failed to construct."));
 				return;
 			}
-			Widget->Open(EKnightMaintenanceDestination::Crafting);
+			const TSharedRef<SWidget> SlateWidget = Widget->TakeWidget();
+			Check(Widget->Open(EKnightMaintenanceDestination::Crafting), TEXT("test profile can enter maintenance"));
 			UCommonButtonBase* const MaterialsTab = Cast<UCommonButtonBase>(Widget->WidgetTree->FindWidget(TEXT("Btn_Armor")));
 			UCommonButtonBase* const SellButton = Cast<UCommonButtonBase>(Widget->WidgetTree->FindWidget(TEXT("Btn_Execute")));
 			UCommonButtonBase* const CancelButton = Cast<UCommonButtonBase>(Widget->WidgetTree->FindWidget(TEXT("Btn_ConfirmCancel")));
@@ -830,7 +848,9 @@ namespace
 			UScrollBox* const List = Cast<UScrollBox>(Widget->WidgetTree->FindWidget(TEXT("List_Items")));
 			UWidgetSwitcher* const Switcher = Cast<UWidgetSwitcher>(Widget->WidgetTree->FindWidget(TEXT("Switcher_Info")));
 			UWidget* const MaterialPage = Widget->WidgetTree->FindWidget(TEXT("Phase6_MaterialSalePage"));
-			if (!MaterialsTab || !SellButton || !CancelButton || !DetailName || !List || !Switcher || !MaterialPage)
+			UWidget* const ConfirmPanel = Widget->GetWidgetFromName(TEXT("Panel_Confirm"));
+			UCommonButtonBase* const ConfirmButton = Cast<UCommonButtonBase>(Widget->GetWidgetFromName(TEXT("Btn_ConfirmOk")));
+			if (!MaterialsTab || !SellButton || !CancelButton || !DetailName || !List || !Switcher || !MaterialPage || !ConfirmPanel || !ConfirmButton)
 			{
 				UE_LOG(LogknightDev, Error, TEXT("Phase6 MaterialWidgetCases required controls missing."));
 				return;
@@ -852,14 +872,22 @@ namespace
 			Check(DetailName->GetText().EqualTo(Material->DisplayName) && FindMaterialRow() != nullptr,
 				TEXT("unrelated refresh preserves selected material ID"));
 			SellButton->OnClicked().Broadcast();
+			Check(ConfirmPanel->IsVisible(), TEXT("sale opens a confirmation before cancellation"));
 			CancelButton->OnClicked().Broadcast();
-			Check(Save->ItemCounts.FindRef(Material->GetPrimaryAssetId()) == 3 && Save->Money == 123,
+			Check(!ConfirmPanel->IsVisible() && Save->ItemCounts.FindRef(Material->GetPrimaryAssetId()) == 3 && Save->Money == 123,
 				TEXT("confirmation cancellation does not mutate inventory or currency"));
 			SellButton->OnClicked().Broadcast();
+			Check(ConfirmPanel->IsVisible(), TEXT("sale reopens confirmation before profile change"));
 			Check(Saves->SelectSlot(TEXT("Phase6WidgetOther")), TEXT("active profile changes while confirmation is open"));
-			Check(DetailName->GetText().ToString().Contains(TEXT("선택"))
-				&& Progression->GetItemCount(Material) == 0,
-				TEXT("profile change clears stale material selection and does not sell"));
+			// A profile change closes the screen. The empty selection is visible on the next open.
+			ConfirmButton->OnClicked().Broadcast();
+			Check(Widget->GetVisibility() == ESlateVisibility::Collapsed && !ConfirmPanel->IsVisible()
+				&& Save->ItemCounts.FindRef(Material->GetPrimaryAssetId()) == 3 && Save->Money == 123
+				&& Progression->GetItemCount(Material) == 0, TEXT("profile change closes sale and rejects stale confirmation"));
+			OpenMaintenanceForTestSlot(Saves);
+			Check(Widget->Open(EKnightMaintenanceDestination::Crafting, true)
+				&& DetailName->GetText().EqualTo(NSLOCTEXT("KnightMaintenance", "MaterialSelectPrompt", "소재를 선택하세요."))
+				&& !FindMaterialRow(), TEXT("reopening materials clears stale selection and inventory rows"));
 			Widget->Close();
 			if (Failures)
 			{

@@ -56,6 +56,8 @@ class KNIGHT_API UKnightSaveSlotCard : public UCommonButtonBase
 	GENERATED_BODY()
 
 public:
+	static FText FormatSlotCaption(int32 SlotNumber);
+
 	void SetSlotView(const FKnightSaveSlotView& InView);
 	const FKnightSaveSlotView& GetSlotView() const { return View; }
 	void SetCardSelected(bool bInSelected);

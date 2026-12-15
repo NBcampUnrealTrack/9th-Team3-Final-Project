@@ -106,6 +106,12 @@ protected:
 	virtual FVector CalcAnimRootMotionVelocity(const FVector& RootMotionDeltaMove, float DeltaSeconds, const FVector& CurrentVelocity) const override;
 
 	/**
+	 * 엔진은 애니메이션 루트 모션이 있으면 다른 루트 모션 소스를 모두 건너뛴다. 가산(Additive) 소스(공격 전진, 연속 패링 전진)는
+	 * 공격 몽타주의 루트 모션 위에 더해야 의미가 있으므로, 애니메이션 속도를 정한 뒤 가산 속도를 더한다.
+	 */
+	virtual void ApplyRootMotionToVelocity(float DeltaTime) override;
+
+	/**
 	 * 루트 모션(공격 몽타주, 돌진·덮치기·도약의 루트 모션 소스)으로 움직이는 이동을 몸 앞 끝 기준으로 줄인다.
 	 * 캐릭터 이동은 캡슐 하나만 막히므로 캡슐 앞으로 나온 머리·몸통이 맵 외곽 벽이나 기믹 바위 속으로 파고들었다.
 	 */

@@ -100,7 +100,8 @@ void AKnightMaintenanceCameraRig::FocusSlot(FGameplayTag Slot)
 {
 	if (!bOpen) return;
 	FView Target;
-	if (Slot.IsValid() && ShotView(Slot, Target))
+	// The inspection turntable shows the weapon itself. Keep the wearer framed head to toe.
+	if (Slot.IsValid() && Slot != knightGameplayTags::Equipment_Slot_Weapon && ShotView(Slot, Target))
 	{
 		// 호 이동은 클로즈업끼리만.
 		StartMove(Target, bAtShot);

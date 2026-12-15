@@ -151,7 +151,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USoundBase>> VoiceQueue;
 	TArray<double> VoiceQueueDeadlines;
-	FString DubbingCulture = TEXT("ko");
+	FString DubbingCulture = TEXT("en");
 	UPROPERTY(Transient)
 	TObjectPtr<USoundBase> ActiveVoiceSource;
 	TWeakObjectPtr<UAudioComponent> VoiceComponent;
