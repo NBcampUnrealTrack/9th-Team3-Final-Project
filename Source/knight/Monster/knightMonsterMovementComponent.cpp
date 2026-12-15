@@ -212,6 +212,21 @@ FVector UknightMonsterMovementComponent::CalcAnimRootMotionVelocity(const FVecto
 	return Super::CalcAnimRootMotionVelocity(Delta, DeltaSeconds, CurrentVelocity);
 }
 
+void UknightMonsterMovementComponent::ApplyRootMotionToVelocity(float DeltaTime)
+{
+	Super::ApplyRootMotionToVelocity(DeltaTime);
+	// 부모는 애니메이션 루트 모션 속도로 매번 새로 덮어쓰고 돌아온다. 그 위에 한 번 더하므로 하위 스텝마다 쌓이지 않는다.
+	if (HasAnimRootMotion() && DeltaTime > 0.f && CharacterOwner && CurrentRootMotion.HasAdditiveVelocity())
+	{
+		const FVector::FReal SavedZ = Velocity.Z;
+		CurrentRootMotion.AccumulateAdditiveRootMotionVelocity(DeltaTime, *CharacterOwner, *this, Velocity);
+		if (IsMovingOnGround())
+		{
+			Velocity.Z = SavedZ;
+		}
+	}
+}
+
 void UknightMonsterMovementComponent::StopMovementImmediately()
 {
 	// AI 이동이 끝나거나 끊길 때(StopMovementKeepPathing) 엔진은 속도를 바로 0으로 만든다. 달리던 중이면 요청 이동만 지우고
