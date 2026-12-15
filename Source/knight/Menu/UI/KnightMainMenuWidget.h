@@ -17,6 +17,8 @@ class UKnightMaintenanceWidget;
 class UKnightQuestMenuWidget;
 class UKnightQuestCatalog;
 class UKnightMenuGuideOverlay;
+class UKnightHoloPanel;
+class UKnightHoloDecor;
 class UCanvasPanel;
 class UBorder;
 class UHorizontalBox;
@@ -219,13 +221,17 @@ private:
 	void EnsureMaintenanceWidget();
 	bool CanOpenMaintenance() const;
 	void RefreshMaintenanceAccess();
+	/** Home menu on a leaning glass panel (lobby only; the title screen keeps the flat menu). False keeps the flat layout. */
+	bool BuildHoloHome();
+	void RefreshHoloHome();
+	UPROPERTY(Transient) TObjectPtr<UKnightHoloPanel> HoloPanel;
+	/** Glass under the maintenance choices when the home is the hologram. */
+	UPROPERTY(Transient) TObjectPtr<UKnightHoloPanel> MaintenanceHolo;
 	void RefreshSocketAccess();
 	UFUNCTION() void HandleMaintenanceSaveFinished(bool bSuccess);
 	UPROPERTY(Transient) TObjectPtr<UBorder> SocketAccessLock;
 	UPROPERTY(Transient) TObjectPtr<UTextBlock> SocketAccessLockLabel;
 	bool bMaintenanceTravelControlsEnabled = true;
-	void BuildMaintenanceFooterBack();
-	void ApplyMaintenanceBackPresentation(bool bMaintenance);
 	void ShowMaintenanceSelection();
 	void SetMaintenanceSubmenuOpen(bool bOpen);
 	void PlaceMaintenanceSubmenu();
@@ -264,14 +270,14 @@ private:
 	TObjectPtr<UKnightCodexWidget> CodexWidget;
 	UPROPERTY(Transient)
 	TObjectPtr<UKnightMaintenanceWidget> MaintenanceWidget;
-	UPROPERTY(Transient)
-	TObjectPtr<UHorizontalBox> MaintenanceBackContent;
-	UPROPERTY(Transient)
-	TObjectPtr<UWidget> NormalBackContent;
-	UPROPERTY(Transient)
-	TSubclassOf<UCommonButtonStyle> NormalBackStyle;
-	FVector2D NormalBackPosition = FVector2D::ZeroVector;
-	FAnchors NormalBackAnchors;
+	/** The back button as a hologram chip (cut corner, chevron, label, keycap), the same on every page. */
+	void BuildBackChip();
+	/** Keeps the chip in the bottom-right corner, also while a transition has wrapped it in a retainer. */
+	void PlaceBackChip();
+	UPROPERTY(Transient) TObjectPtr<UKnightHoloDecor> BackChip;
+	/** Palette the chip currently shows: -1 not set yet, 0 hangar cyan, 1 maintenance amber. */
+	int8 BackChipWarm = -1;
+	void StyleStageHeader();
 	UPROPERTY(Transient)
 	TObjectPtr<UWidgetSwitcher> MaintenanceSwitcher;
 	UPROPERTY(Transient)

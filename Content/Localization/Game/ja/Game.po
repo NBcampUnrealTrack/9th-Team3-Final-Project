@@ -4,8 +4,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Game\n"
-"POT-Creation-Date: 2026-12-11 06:38\n"
-"PO-Revision-Date: 2026-12-11 06:38\n"
+"POT-Creation-Date: 2026-12-14 13:40\n"
+"PO-Revision-Date: 2026-12-14 13:40\n"
 "Language-Team: \n"
 "Language: ja\n"
 "MIME-Version: 1.0\n"
@@ -501,7 +501,7 @@ msgstr "黒冠"
 #: /Game/Knight/Data/DA_Codex.DA_Codex.Bosses(2).Bosses.ReaderDescription
 msgctxt ",3450EA4043D55CE4A4C75751D95DA508"
 msgid "하늘을 덮는 검은 왕관\n\n오래된 이상 에너지 저장시설 주변에서 수십 년 동안 성장한 파충류계 변이 개체. 날개를 펼치면 길게 솟은 골격이 거대한 왕관의 형상을 이룬다. 기존 서식지에서 필요한 에너지를 얻지 못하면 다른 집적지를 찾아 이동한다.\n\n두꺼운 외피는 축적된 에너지를 견디고, 넓은 날개막은 이를 분산하고 방출한다. 분노하면 몸빛이 검게 변하며, 날개 안쪽과 목 아래로 보랏빛이 드러난다. 주위의 결정을 끌어모은 뒤에는 쌓인 힘을 한꺼번에 토해 낸다.\n\n흑관이 차지한 곳에서는 다른 괴수들이 서식지를 버리고 떠난다. 비어 버린 둥지와 같은 방향으로 달아나는 무리가 그 이동을 먼저 알린다. 마지막 목격 장소는 남부 옛 성터다."
-msgstr "空を覆う黒き王冠\n\n古い異常エネルギー貯蔵施設の周辺で数十年かけて成長した爬虫類系の変異個体。翼を広げると、長く伸びた骨格が巨大な王冠をかたどる。すみかで必要なエネルギーが得られなくなると、別の集積地を探して移動する。\n\n分厚い外皮は蓄えたエネルギーに耐え、広い翼膜はそれを分散・放出する。怒ると体色が黒くなり、翼の内側と喉元に紫が浮かぶ。周囲の結晶を引き寄せると、蓄えた力を一気に吐き出す。\n\n黒冠が占めた場所では、ほかの怪獣がすみかを捨てて去っていく。空になった巣と、同じ方向へ逃げる群れが、その移動をいち早く知らせる。最後に目撃されたのは南部の古城跡だ。"
+msgstr "空を覆う黒き王冠\n\n古い異常エネルギー貯蔵施設の周辺で数十年かけて成長した爬虫類系の変異個体。翼を広げると、長く伸びた骨格が巨大な王冠をかたどる。すみかで必要なエネルギーが得られなくなると、別の集積地を探して移動する。\n\n分厚い外皮は蓄えたエネルギーに耐え、広い翼膜はそれを分散・放出する。怒ると体色が黒くなり、翼の内側と喉元に紫が浮かぶ。周囲の結晶を引き寄せると、蓄えた力を一気に吐き出す。\n\n黒冠が占めた場所では、ほかの怪獣がすみかを捨てて去っていく。空になった巣と、同じ方向へ逃げる群れが、その移動をいち早く知らせる。最後に目撃されたのは南の古城跡だ。"
 
 #. Key:	5DBB1092BD3154848D50ED5B793BF02D
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.Bosses(3).Bosses.CombatTips
@@ -725,7 +725,7 @@ msgstr "拠点の一日"
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.Body
 msgctxt ",B74FCC9A42E7290CCFAAF4BBA035633B"
 msgid "최종 보스를 처치하고 남부 옛 성터에 있는 시설의 연쇄 붕괴를 저지한다. 괴수의 대규모 이동도 점차 잦아들고, 연결된 거점들이 안정적인 교역과 복구를 시작한다. 이는 본편의 명확한 승리로 남는다.\n\n동물들에게 이미 일어난 변화와 형성된 먹이사슬은 계속 존재한다. 엔딩은 되살아난 시장과 대장간, 다시 오가는 수송대, 그리고 거점 밖에서 살아가는 괴수들을 함께 보여 주는 방향을 제안한다.\n\n나이트의 조종사는 복구된 거점의 정비고로 돌아온다. 다음 출격은 눈앞의 멸망을 막기 위한 마지막 도박에서, 사람들이 살아갈 영역을 유지하고 넓히는 활동으로 이어진다."
-msgstr "最終ボスを倒し、南部の古城跡にある施設の連鎖崩壊を阻止する。怪獣の大規模な移動も次第に収まり、つながった拠点同士が安定した交易と復旧を始める。これは本編の明確な勝利として残る。\n\n動物たちにすでに起きた変化と形成された食物連鎖は存在し続ける。エンディングでは、よみがえった市場と鍛冶場、再び行き交う輸送隊、そして拠点の外で生きる怪獣たちを共に見せる方向を提案する。\n\nナイトの操縦者は、復旧した拠点の整備庫に戻る。次の出撃は、目前の滅亡を防ぐための最後の賭けから、人々が生きていく領域を維持し広げる活動へとつながっていく。"
+msgstr "最終ボスを倒し、南の古城跡にある施設の連鎖崩壊を阻止する。怪獣の大規模な移動も次第に収まり、つながった拠点同士が安定した交易と復旧を始める。これは本編の明確な勝利として残る。\n\n動物たちにすでに起きた変化と形成された食物連鎖は存在し続ける。エンディングでは、よみがえった市場と鍛冶場、再び行き交う輸送隊、そして拠点の外で生きる怪獣たちを共に見せる方向を提案する。\n\nナイトの操縦者は、復旧した拠点の整備庫に戻る。次の出撃は、目前の滅亡を防ぐための最後の賭けから、人々が生きていく領域を維持し広げる活動へとつながっていく。"
 
 #. Key:	597D8FE3465DBB41EE620884453B49F1
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.Heading
@@ -739,7 +739,7 @@ msgstr "結末：再び歩き出せる世界"
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.ReaderBody
 msgctxt ",B873FB1841BF0639FD50FEBD9DE28D5A"
 msgid "흑관 토벌로 남부 옛 성터에서 일어날 대규모 방출과 연쇄 붕괴를 막았다. 거점을 덮치던 괴수들의 이동도 잦아들었다.\n\n거점 사이에 물자가 다시 오가기 시작했다. 상인은 들어온 물자를 정리하고, 기술자들은 미뤄 둔 시설 복구를 이어 갔다. 나이트는 정비고로 돌아왔고, 정비사들은 기체의 손상된 곳을 살폈다."
-msgstr "黒冠の討伐により、南部の古城跡での大規模放出と連鎖崩壊は食い止められた。拠点を脅かした怪獣の大移動も収まっていった。\n\n拠点間で物資が再び行き交う。商人は届いた荷を整理し、技師たちは後回しにしていた設備の復旧を続けた。ナイトが整備庫へ戻ると、整備士たちは機体の傷んだ箇所を調べた。"
+msgstr "黒冠の討伐により、南の古城跡での大規模放出と連鎖崩壊は食い止められた。拠点を脅かした怪獣の大移動も収まっていった。\n\n拠点間で物資が再び行き交う。商人は届いた荷を整理し、技師たちは後回しにしていた設備の復旧を続けた。ナイトが整備庫へ戻ると、整備士たちは機体の傷んだ箇所を調べた。"
 
 #. Key:	C1140A4A48022FE8BF42DAB668A8EDA7
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(10).WorldSections.ReaderHeading
@@ -1061,7 +1061,7 @@ msgstr "水面の向こうの鳴き声"
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.Body
 msgctxt ",0C511E6749B3A5F040216D94FD4C99BF"
 msgid "조사 결과, 이상 에너지가 많이 축적된 지역들을 따라 이동하는 초대형 변이 개체가 확인된다. 이 개체 역시 동물의 변이에서 시작했지만, 오랜 축적 끝에 다른 괴수와 비교할 수 없는 규모로 성장했다.\n\n최종 보스는 모든 괴수에게 명령을 내리는 존재가 아니다. 이동과 에너지 흡수로 주변의 먹이와 서식 환경을 무너뜨려 다른 괴수들의 이동을 유발한다. 그 결과 인간의 거점에도 연쇄적인 피해가 발생한다.\n\n이 개체가 대규모 에너지 시설이 연결된 남부 옛 성터에 도달하면, 축적된 에너지의 폭주와 시설의 연쇄 붕괴로 남은 거주권과 생태계가 광범위하게 파괴될 위험이 있다. 위협을 일으키는 기관, 규모와 구체적인 원리는 최종 보스 디자인과 함께 검토한다.\n\n플레이어는 탈환한 연구 시설의 자료로 약점과 이동 경로를 파악한다. 복구한 수송로로 연료와 부품을 운반하고, 여러 거점의 대장장이·정비사들이 모여 최종 출격을 준비한다. 본편 동안 복구한 거점망이 마지막 전투를 가능하게 한다."
-msgstr "調査の結果、異常エネルギーが多く蓄積した地域に沿って移動する超大型の変異個体が確認される。この個体も動物の変異から始まったが、長い蓄積の末に他の怪獣とは比べものにならない規模に成長した。\n\n最終ボスは、すべての怪獣に命令を下す存在ではない。移動とエネルギー吸収によって周囲の食べ物と生息環境を崩し、他の怪獣たちの移動を引き起こす。その結果、人間の拠点にも連鎖的な被害が生じる。\n\nこの個体が大規模なエネルギー施設が連なる南部の古城跡に到達すると、蓄積されたエネルギーの暴走と施設の連鎖崩壊によって、残された居住圏と生態系が広範囲に破壊される危険がある。脅威を引き起こす器官、規模と具体的な原理は、最終ボスのデザインと共に検討する。\n\nプレイヤーは奪還した研究施設の資料で弱点と移動経路を把握する。復旧した輸送路で燃料と部品を運び、複数の拠点の鍛冶師・整備士たちが集まって最終出撃を準備する。本編を通じて復旧した拠点網が、最後の戦いを可能にする。"
+msgstr "調査の結果、異常エネルギーが多く蓄積した地域に沿って移動する超大型の変異個体が確認される。この個体も動物の変異から始まったが、長い蓄積の末に他の怪獣とは比べものにならない規模に成長した。\n\n最終ボスは、すべての怪獣に命令を下す存在ではない。移動とエネルギー吸収によって周囲の食べ物と生息環境を崩し、他の怪獣たちの移動を引き起こす。その結果、人間の拠点にも連鎖的な被害が生じる。\n\nこの個体が大規模なエネルギー施設が連なる南の古城跡に到達すると、蓄積されたエネルギーの暴走と施設の連鎖崩壊によって、残された居住圏と生態系が広範囲に破壊される危険がある。脅威を引き起こす器官、規模と具体的な原理は、最終ボスのデザインと共に検討する。\n\nプレイヤーは奪還した研究施設の資料で弱点と移動経路を把握する。復旧した輸送路で燃料と部品を運び、複数の拠点の鍛冶師・整備士たちが集まって最終出撃を準備する。本編を通じて復旧した拠点網が、最後の戦いを可能にする。"
 
 #. Key:	32960F624D642A7527E7DD887D0F178D
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.Heading
@@ -1075,7 +1075,7 @@ msgstr "終盤：生態系を崩す巨大個体"
 #: /Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.ReaderBody
 msgctxt ",E37E41654979FFFF6F7BD0BF713F6ED2"
 msgid "서로 떨어진 거점에서 비슷한 보고가 올라왔다. 둥지는 비어 있었고, 괴수들은 같은 방향으로 달아나고 있었다. 목격 지점을 따라가자 오래된 에너지 집적지들이 드러났다. 흑관이 지나간 자리였다.\n\n회수한 자료와 관측을 대조하자 다음 목적지가 남부 옛 성터로 좁혀졌다. 그곳의 잔존 에너지까지 흡수하면 대규모 방출과 연쇄 붕괴가 일어날 수 있다. 각 거점은 마지막 출격에 쓸 연료와 부품을 보내기 시작했다."
-msgstr "離れた拠点から似た報告が届いた。巣は空になり、怪獣たちは同じ方向へ逃げていた。目撃地点をたどると、古いエネルギー集積地に行き着いた。黒冠が通った跡だった。\n\n回収した資料と観測結果を照合し、次の目的地を南部の古城跡に絞り込んだ。そこに残るエネルギーまで吸収されれば、大規模な放出と連鎖崩壊が起こりかねない。各拠点が最後の出撃に向けて燃料と部品を送り始めた。"
+msgstr "離れた拠点から似た報告が届いた。巣は空になり、怪獣たちは同じ方向へ逃げていた。目撃地点をたどると、古いエネルギー集積地に行き着いた。黒冠が通った跡だった。\n\n回収した資料と観測結果を照合し、次の目的地を南の古城跡に絞り込んだ。そこに残るエネルギーまで吸収されれば、大規模な放出と連鎖崩壊が起こりかねない。各拠点が最後の出撃に向けて燃料と部品を送り始めた。"
 
 #. Key:	C39D34DD4588BF87CD21EC9EA40B3D11
 #. SourceLocation:	/Game/Knight/Data/DA_Codex.DA_Codex.WorldSections(9).WorldSections.ReaderHeading
@@ -1796,7 +1796,7 @@ msgstr "残熱防衛戦"
 #: /Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(0).Stages.RegionName
 msgctxt ",70C5050E4238FD4F03A5F9BF0E79693B"
 msgid "북부 폐허 도시"
-msgstr "北部廃墟都市"
+msgstr "北の廃墟都市"
 
 #. Key:	A2B2513E41025B1F33F814AA851411F8
 #. SourceLocation:	/Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(1).Stages.Description
@@ -1817,7 +1817,7 @@ msgstr "残響奪還戦"
 #: /Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(1).Stages.RegionName
 msgctxt ",91DE94F843AA503E3F5BD0A0D4F84C2D"
 msgid "서부 해안 기지"
-msgstr "西部海岸基地"
+msgstr "西の海岸基地"
 
 #. Key:	1A6EA2A746A287FDF37C01B7DD3815B5
 #. SourceLocation:	/Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(2).Stages.Description
@@ -1838,7 +1838,7 @@ msgstr "強化残響戦"
 #: /Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(2).Stages.RegionName
 msgctxt ",9C6A88D64B2B1FA51D6E568762A53719"
 msgid "동부 협곡"
-msgstr "東部峡谷"
+msgstr "東の峡谷"
 
 #. Key:	D2B337E147607DC33264F3B8BA1EDB9C
 #. SourceLocation:	/Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(3).Stages.Description
@@ -1859,14 +1859,14 @@ msgstr "コアレイド検証"
 #: /Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(3).Stages.RegionName
 msgctxt ",4CC13CCB498FF542BF13D4B0848912A8"
 msgid "남부 시험장"
-msgstr "南部試験場"
+msgstr "南の試験場"
 
 #. Key:	SouthernCastleRuins
 #. SourceLocation:	/Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(4).Stages.DisplayName
 #: /Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(4).Stages.DisplayName
 msgctxt "KnightLocations,SouthernCastleRuins"
 msgid "남부 옛 성터"
-msgstr "南部の古城跡"
+msgstr "南の古城跡"
 
 #. Key:	7BA0DC4442E165D58A40498FCE4BBD73
 #. SourceLocation:	/Game/Knight/Data/Stage/DA_StageCatalog.DA_StageCatalog.Stages(5).Stages.DisplayName
@@ -3119,7 +3119,7 @@ msgstr "先に前の地域を討伐する必要があります。"
 #: /Game/Knight/UI/Menu/WBP_KnightMainMenu.WBP_KnightMainMenu_C:WidgetTree.Text_StageRegion.Text
 msgctxt "knightUI,StageRegionPlaceholder"
 msgid "북부 폐허 도시"
-msgstr "北部廃墟都市"
+msgstr "北の廃墟都市"
 
 #. Key:	StageTargetPlaceholder
 #. SourceLocation:	/Game/Knight/UI/Menu/WBP_KnightMainMenu.WBP_KnightMainMenu_C:WidgetTree.Text_StageTarget.Text
@@ -3826,14 +3826,14 @@ msgstr "討伐完了"
 #: Source/knight/Codex/KnightCodexWidget.cpp(62)
 msgctxt "KnightCodex,BreakHead"
 msgid "머리 파괴"
-msgstr "頭部破壊"
+msgstr "頭を破壊"
 
 #. Key:	BreakChest
 #. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(63)
 #: Source/knight/Codex/KnightCodexWidget.cpp(63)
 msgctxt "KnightCodex,BreakChest"
 msgid "가슴 파괴"
-msgstr "胸部破壊"
+msgstr "胸を破壊"
 
 #. Key:	ChooseBoss
 #. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(636)
@@ -3847,7 +3847,7 @@ msgstr "ボスを選択してください"
 #: Source/knight/Codex/KnightCodexWidget.cpp(64)
 msgctxt "KnightCodex,BreakTail"
 msgid "꼬리 파괴"
-msgstr "尻尾破壊"
+msgstr "尻尾を破壊"
 
 #. Key:	BreakOther
 #. SourceLocation:	Source/knight/Codex/KnightCodexWidget.cpp(65)
@@ -4143,33 +4143,33 @@ msgctxt "KnightGameFlow,MissingMenuMode"
 msgid "The loaded level did not initialize a Knight menu GameMode."
 msgstr "読み込んだレベルがKnightのメニューGameModeを初期化しませんでした。"
 
+#. Key:	MouseLookGlyph
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(104)
+#: Source/knight/Input/knightInputGlyph.cpp(104)
+msgctxt "knightUI,MouseLookGlyph"
+msgid "마우스"
+msgstr "マウス"
+
 #. Key:	SwitchLeftStick
-#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(142)
-#: Source/knight/Input/knightInputGlyph.cpp(142)
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(149)
+#: Source/knight/Input/knightInputGlyph.cpp(149)
 msgctxt "knightUI,SwitchLeftStick"
 msgid "L 스틱"
 msgstr "Lスティック"
 
 #. Key:	SwitchRightStick
-#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(143)
-#: Source/knight/Input/knightInputGlyph.cpp(143)
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(150)
+#: Source/knight/Input/knightInputGlyph.cpp(150)
 msgctxt "knightUI,SwitchRightStick"
 msgid "R 스틱"
 msgstr "Rスティック"
 
 #. Key:	UnassignedGlyph
-#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(159)
-#: Source/knight/Input/knightInputGlyph.cpp(159)
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(166)
+#: Source/knight/Input/knightInputGlyph.cpp(166)
 msgctxt "knightUI,UnassignedGlyph"
 msgid "미지정"
 msgstr "未割当"
-
-#. Key:	MouseLookGlyph
-#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(97)
-#: Source/knight/Input/knightInputGlyph.cpp(97)
-msgctxt "knightUI,MouseLookGlyph"
-msgid "마우스"
-msgstr "マウス"
 
 #. Key:	NonPersistentEffect
 #. SourceLocation:	Source/knight/Item/knightEquipmentStats.cpp(126)
@@ -4437,299 +4437,313 @@ msgctxt "KnightInventory,SaleRejected"
 msgid "판매할 수 없습니다. 수량과 저장 상태를 확인하세요."
 msgstr "売却できません。数量とセーブ状態を確認してください。"
 
+#. Key:	SocketUnlockHint
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1017)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1017)
+msgctxt "KnightMainMenu,SocketUnlockHint"
+msgid "잔열 토벌 후 해금"
+msgstr "残熱を討伐すると解放"
+
 #. Key:	UnlockNotReady
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(101)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(101)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(105)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(105)
 msgctxt "KnightMainMenu,UnlockNotReady"
 msgid "준비 중인 작전"
 msgstr "準備中の作戦"
 
 #. Key:	DevStageName
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1179)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1179)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1303)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1303)
 msgctxt "KnightMainMenu,DevStageName"
 msgid "[DEV] {0}"
 msgstr "[DEV] {0}"
 
 #. Key:	MapExplore
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1226)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1226)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1350)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1350)
 msgctxt "KnightMainMenu,MapExplore"
 msgid "일반 · 탐색"
-msgstr "通常 · 探索"
+msgstr "ノーマル・探索"
 
 #. Key:	MapTutorial
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1226)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1226)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1350)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1350)
 msgctxt "KnightMainMenu,MapTutorial"
 msgid "튜토리얼"
 msgstr "チュートリアル"
 
 #. Key:	MapHard
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1227)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1227)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1351)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1351)
 msgctxt "KnightMainMenu,MapHard"
 msgid "어려움"
 msgstr "ハード"
 
 #. Key:	MapNormal
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1227)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1227)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1351)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1351)
 msgctxt "KnightMainMenu,MapNormal"
 msgid "일반"
 msgstr "ノーマル"
 
 #. Key:	RegionReady
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1258)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1258)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1382)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1382)
 msgctxt "KnightMainMenu,RegionReady"
 msgid "출격 가능"
 msgstr "出撃可能"
 
 #. Key:	RegionExploreReady
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1259)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1259)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1383)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1383)
 msgctxt "KnightMainMenu,RegionExploreReady"
 msgid "탐색 가능"
 msgstr "探索可能"
 
 #. Key:	RegionLocked
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1260)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1260)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1384)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1384)
 msgctxt "KnightMainMenu,RegionLocked"
 msgid "잠김"
-msgstr "ロック"
+msgstr "未解放"
 
 #. Key:	RegionUnavailable
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1260)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1260)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1384)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1384)
 msgctxt "KnightMainMenu,RegionUnavailable"
 msgid "출격 불가"
-msgstr "出撃不可"
+msgstr "出撃できません"
 
 #. Key:	CannotSelectNow
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1349)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1349)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1480)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1480)
 msgctxt "KnightMainMenu,CannotSelectNow"
 msgid "지금 스테이지를 선택할 수 없습니다."
-msgstr "今はステージを選択できません。"
+msgstr "今はステージを選べません。"
 
 #. Key:	UnknownRegion
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1354)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1354)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1485)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1485)
 msgctxt "KnightMainMenu,UnknownRegion"
 msgid "지도 구역 정보를 확인할 수 없습니다."
-msgstr "マップ区域の情報を確認できません。"
+msgstr "エリアの情報を取得できません。"
 
 #. Key:	NoRegion
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1437)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1437)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1568)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1568)
 msgctxt "KnightMainMenu,NoRegion"
 msgid "-"
 msgstr "-"
 
 #. Key:	NoRecord
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1441)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1441)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1572)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1572)
 msgctxt "KnightMainMenu,NoRecord"
 msgid "기록 없음"
 msgstr "記録なし"
 
 #. Key:	Loading
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1470)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1470)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1601)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1601)
 msgctxt "KnightMainMenu,Loading"
 msgid "..."
 msgstr "..."
 
+#. Key:	StageRegionHint
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(161)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(161)
+msgctxt "KnightMainMenu,StageRegionHint"
+msgid "지역"
+msgstr "エリア"
+
 #. Key:	NoTarget
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1486)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1486)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1617)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1617)
 msgctxt "KnightMainMenu,NoTarget"
 msgid "-"
 msgstr "-"
 
+#. Key:	StageDifficultyHint
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(162)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(162)
+msgctxt "KnightMainMenu,StageDifficultyHint"
+msgid "난이도"
+msgstr "難易度"
+
 #. Key:	NoTimeInfo
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1489)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1489)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1620)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1620)
 msgctxt "KnightMainMenu,NoTimeInfo"
 msgid "-"
 msgstr "-"
 
 #. Key:	NoTimeLimit
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1490)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1490)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1621)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1621)
 msgctxt "KnightMainMenu,NoTimeLimit"
 msgid "제한 없음"
 msgstr "制限なし"
 
+#. Key:	LaunchHoldHint
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(163)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(163)
+msgctxt "KnightMainMenu,LaunchHoldHint"
+msgid "길게 눌러 출격"
+msgstr "長押しで出撃"
+
 #. Key:	LaunchingStage
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1525)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1525)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1656)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1656)
 msgctxt "KnightMainMenu,LaunchingStage"
 msgid "스테이지로 이동 중입니다."
 msgstr "ステージへ移動中です。"
 
-#. Key:	StageCycleHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(154)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(154)
-msgctxt "KnightMainMenu,StageCycleHint"
-msgid "지역 전환"
-msgstr "地域切替"
-
 #. Key:	LaunchingExploration
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1544)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1544)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1675)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1675)
 msgctxt "KnightMainMenu,LaunchingExploration"
 msgid "맵으로 이동 중입니다."
 msgstr "マップへ移動中です。"
 
 #. Key:	LaunchingQuest
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1545)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1545)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1676)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1676)
 msgctxt "KnightMainMenu,LaunchingQuest"
 msgid "퀘스트 출격 준비 중입니다."
-msgstr "クエストの出撃準備中です。"
-
-#. Key:	QuestCycleHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(155)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(155)
-msgctxt "KnightMainMenu,QuestCycleHint"
-msgid "퀘스트 전환"
-msgstr "クエスト切替"
-
-#. Key:	LaunchHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(156)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(156)
-msgctxt "KnightMainMenu,LaunchHint"
-msgid "출격"
-msgstr "出撃"
+msgstr "出撃の準備をしています。"
 
 #. Key:	GuideStepSortie
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1596)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1596)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1727)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1727)
 msgctxt "KnightMainMenu,GuideStepSortie"
 msgid "출격을 눌러 작전 지도를 엽니다"
 msgstr "出撃を押して作戦マップを開きます"
 
 #. Key:	GuideStepRegion
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1600)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1600)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1731)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1731)
 msgctxt "KnightMainMenu,GuideStepRegion"
 msgid "튜토리얼 지역을 선택하세요"
-msgstr "チュートリアル地域を選択してください"
+msgstr "チュートリアルのエリアを選んでください"
 
 #. Key:	GuideStepLaunch
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1605)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1605)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1736)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1736)
 msgctxt "KnightMainMenu,GuideStepLaunch"
-msgid "출격을 눌러 훈련을 시작합니다"
-msgstr "出撃を押して訓練を開始します"
+msgid "출격을 길게 눌러 훈련을 시작합니다"
+msgstr "出撃を長押しして訓練を始めます"
 
-#. Key:	GuideConfirmPad
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1617)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1617)
-msgctxt "KnightMainMenu,GuideConfirmPad"
-msgid "{0} 선택"
-msgstr "{0} 選択"
+#. Key:	GuideHoldMouse
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1750)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1750)
+msgctxt "KnightMainMenu,GuideHoldMouse"
+msgid "클릭 또는 Enter 길게 누르기"
+msgstr "クリックかEnterを長押し"
+
+#. Key:	GuideHoldPad
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1750)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1750)
+msgctxt "KnightMainMenu,GuideHoldPad"
+msgid "{0} 길게 누르기"
+msgstr "{0}を長押し"
 
 #. Key:	GuideConfirmMouse
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1618)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1618)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1751)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1751)
 msgctxt "KnightMainMenu,GuideConfirmMouse"
 msgid "클릭 또는 Enter"
 msgstr "クリックまたはEnter"
 
+#. Key:	GuideConfirmPad
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1751)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1751)
+msgctxt "KnightMainMenu,GuideConfirmPad"
+msgid "{0} 선택"
+msgstr "{0}で決定"
+
 #. Key:	GuideSkipPad
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1619)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1619)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1752)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1752)
 msgctxt "KnightMainMenu,GuideSkipPad"
 msgid "{0} 길게 눌러 건너뛰기"
-msgstr "{0}長押しでスキップ"
+msgstr "{0}を長押しでスキップ"
 
 #. Key:	GuideSkipKey
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1620)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1620)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1753)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1753)
 msgctxt "KnightMainMenu,GuideSkipKey"
 msgid "{0} 건너뛰기"
-msgstr "{0} スキップ"
+msgstr "{0}でスキップ"
 
 #. Key:	NoStages
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(480)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(480)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(488)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(488)
 msgctxt "KnightMainMenu,NoStages"
 msgid "표시할 스테이지가 없습니다. 카탈로그 설정을 확인해 주세요."
 msgstr "表示するステージがありません。カタログ設定を確認してください。"
 
-#. Key:	UnlockAfterTutorial
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(73)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(73)
-msgctxt "KnightMainMenu,UnlockAfterTutorial"
-msgid "튜토리얼 완료 후 해금"
-msgstr "チュートリアル完了後に解放"
-
 #. Key:	MaintenanceBackFooter
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(730)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(730)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(741)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(741)
 msgctxt "KnightMainMenu,MaintenanceBackFooter"
 msgid "돌아가기"
 msgstr "戻る"
 
+#. Key:	UnlockAfterTutorial
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(77)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(77)
+msgctxt "KnightMainMenu,UnlockAfterTutorial"
+msgid "튜토리얼 완료 후 해금"
+msgstr "チュートリアルを終えると解放"
+
 #. Key:	SocketLocked
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(805)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(805)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(867)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(867)
 msgctxt "KnightMainMenu,SocketLocked"
 msgid "잠김"
-msgstr "ロック"
+msgstr "未解放"
 
 #. Key:	MaintenanceChoiceCrafting
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(818)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(818)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(880)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(880)
 msgctxt "KnightMainMenu,MaintenanceChoiceCrafting"
 msgid "제작"
 msgstr "製作"
 
 #. Key:	MaintenanceChoiceEnhancement
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(819)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(819)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(881)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(881)
 msgctxt "KnightMainMenu,MaintenanceChoiceEnhancement"
 msgid "강화"
 msgstr "強化"
 
 #. Key:	MaintenanceChoiceSockets
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(820)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(820)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(882)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(882)
 msgctxt "KnightMainMenu,MaintenanceChoiceSockets"
 msgid "소켓"
 msgstr "ソケット"
 
 #. Key:	UnlockAfterQuest
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(86)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(86)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(90)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(90)
 msgctxt "KnightMainMenu,UnlockAfterQuest"
 msgid "{0} 완료 후 해금"
-msgstr "{0}完了後に解放"
+msgstr "{0}をクリアすると解放"
 
 #. Key:	UnlockAfterHardHunt
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(88)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(88)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(92)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(92)
 msgctxt "KnightMainMenu,UnlockAfterHardHunt"
 msgid "{0} 어려움 토벌 후 해금"
-msgstr "{0}討伐（ハード）後に解放"
+msgstr "{0}をハードで討伐すると解放"
 
 #. Key:	UnlockAfterHunt
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(89)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(89)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(93)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(93)
 msgctxt "KnightMainMenu,UnlockAfterHunt"
 msgid "{0} 토벌 후 해금"
-msgstr "{0}討伐後に解放"
-
-#. Key:	SocketUnlockHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(898)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(898)
-msgctxt "KnightMainMenu,SocketUnlockHint"
-msgid "잔열 토벌 후 해금"
-msgstr "残熱討伐後に解放"
+msgstr "{0}を討伐すると解放"
 
 #. Key:	Equip
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceCraftResult.cpp(103)
@@ -6913,7 +6927,7 @@ msgstr "メニュー機能を使用できません。"
 #: Source/knight/Menu/UI/KnightOperationMapPresentation.cpp(13)
 msgctxt "KnightOperationMap,Missing"
 msgid "정보 확인 불가"
-msgstr "情報確認不可"
+msgstr "情報を取得できません"
 
 #. Key:	MissingReason
 #. SourceLocation:	Source/knight/Menu/UI/KnightOperationMapPresentation.cpp(14)
@@ -6927,7 +6941,7 @@ msgstr "クエスト定義を読み込めません。"
 #: Source/knight/Menu/UI/KnightOperationMapPresentation.cpp(26)
 msgctxt "KnightOperationMap,Explore"
 msgid "맵 탐색 가능"
-msgstr "マップ探索可能"
+msgstr "マップを探索できます"
 
 #. Key:	Ready
 #. SourceLocation:	Source/knight/Menu/UI/KnightOperationMapPresentation.cpp(26)
@@ -6941,14 +6955,14 @@ msgstr "出撃可能"
 #: Source/knight/Menu/UI/KnightOperationMapPresentation.cpp(27)
 msgctxt "KnightOperationMap,Locked"
 msgid "잠김"
-msgstr "ロック"
+msgstr "未解放"
 
 #. Key:	Unavailable
 #. SourceLocation:	Source/knight/Menu/UI/KnightOperationMapPresentation.cpp(27)
 #: Source/knight/Menu/UI/KnightOperationMapPresentation.cpp(27)
 msgctxt "KnightOperationMap,Unavailable"
 msgid "출격 불가"
-msgstr "出撃不可"
+msgstr "出撃できません"
 
 #. Key:	HardClear
 #. SourceLocation:	Source/knight/Menu/UI/KnightOperationMapPresentation.cpp(32)
@@ -6964,201 +6978,187 @@ msgctxt "KnightOperationMap,NormalClear"
 msgid "일반 클리어"
 msgstr "ノーマルクリア"
 
-#. Key:	ChestBreak
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(117)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(117)
-msgctxt "KnightQuestMenu,ChestBreak"
-msgid "가슴 파괴"
-msgstr "胸部破壊"
-
-#. Key:	HeadBreak
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(118)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(118)
-msgctxt "KnightQuestMenu,HeadBreak"
-msgid "머리 파괴"
-msgstr "頭部破壊"
-
-#. Key:	TailBreak
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(119)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(119)
-msgctxt "KnightQuestMenu,TailBreak"
-msgid "꼬리 파괴"
-msgstr "尻尾破壊"
-
-#. Key:	PartBreak
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(122)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(122)
-msgctxt "KnightQuestMenu,PartBreak"
-msgid "부위 파괴"
-msgstr "部位破壊"
-
-#. Key:	ChooseRegion
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(141)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(141)
-msgctxt "KnightQuestMenu,ChooseRegion"
-msgid "지도에서 구역을 선택하세요"
-msgstr "マップで区域を選択してください"
-
-#. Key:	Launch
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(174)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(174)
-msgctxt "KnightQuestMenu,Launch"
-msgid "출격"
-msgstr "出撃"
-
-#. Key:	UnknownItem
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(330)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(330)
-msgctxt "KnightQuestMenu,UnknownItem"
-msgid "아이템 정보 없음"
-msgstr "アイテム情報なし"
-
-#. Key:	Guaranteed
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(333)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(333)
-msgctxt "KnightQuestMenu,Guaranteed"
-msgid "확정"
-msgstr "確定"
-
-#. Key:	RewardValue
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(334)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(334)
-msgctxt "KnightQuestMenu,RewardValue"
-msgid "×{0} · {1}"
-msgstr "×{0} · {1}"
-
-#. Key:	ConditionalValue
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(335)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(335)
-msgctxt "KnightQuestMenu,ConditionalValue"
-msgid "{0} · ×{1} · {2}"
-msgstr "{0} · ×{1} · {2}"
-
-#. Key:	HardSocketGuaranteedHeading
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(343)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(343)
-msgctxt "KnightQuestMenu,HardSocketGuaranteedHeading"
-msgid "클리어 보상 · 소켓 1개 확정"
-msgstr "クリア報酬・ソケット1個確定"
-
-#. Key:	SocketCandidateDetails
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(376)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(376)
-msgctxt "KnightQuestMenu,SocketCandidateDetails"
-msgid "{0} · {1}"
-msgstr "{0}・{1}"
-
-#. Key:	SocketDetailsHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(391)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(391)
-msgctxt "KnightQuestMenu,SocketDetailsHint"
-msgid "상세"
-msgstr "詳細"
-
-#. Key:	SocketEvenOdds
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(396)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(396)
-msgctxt "KnightQuestMenu,SocketEvenOdds"
-msgid "두 종류 중 하나를 같은 확률로 획득"
-msgstr "2種類のうち1つを同確率で獲得"
-
-#. Key:	SelectQuest
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(453)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(453)
-msgctxt "KnightQuestMenu,SelectQuest"
-msgid "지도에서 퀘스트를 선택하세요."
-msgstr "マップからクエストを選択してください。"
+#. Key:	CountRange
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(103)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(103)
+msgctxt "KnightQuestMenu,CountRange"
+msgid "{0}~{1}"
+msgstr "{0}～{1}"
 
 #. Key:	TutorialBadge
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(456)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(456)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(108)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(108)
 msgctxt "KnightQuestMenu,TutorialBadge"
 msgid "튜토리얼"
 msgstr "チュートリアル"
 
 #. Key:	ExploreBadge
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(457)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(457)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(109)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(109)
 msgctxt "KnightQuestMenu,ExploreBadge"
 msgid "맵 탐색"
 msgstr "マップ探索"
 
 #. Key:	Hard
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(458)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(458)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(110)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(110)
 msgctxt "KnightQuestMenu,Hard"
 msgid "어려움"
 msgstr "ハード"
 
 #. Key:	Normal
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(458)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(458)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(110)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(110)
 msgctxt "KnightQuestMenu,Normal"
 msgid "일반"
 msgstr "ノーマル"
 
-#. Key:	HuntObjective
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(462)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(462)
-msgctxt "knightHUD,HuntObjective"
-msgid "{0} 토벌"
-msgstr "{0}討伐"
+#. Key:	ChestBreak
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(161)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(161)
+msgctxt "KnightQuestMenu,ChestBreak"
+msgid "가슴 파괴"
+msgstr "胸を破壊"
+
+#. Key:	HeadBreak
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(162)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(162)
+msgctxt "KnightQuestMenu,HeadBreak"
+msgid "머리 파괴"
+msgstr "頭を破壊"
+
+#. Key:	TailBreak
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(163)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(163)
+msgctxt "KnightQuestMenu,TailBreak"
+msgid "꼬리 파괴"
+msgstr "尻尾を破壊"
+
+#. Key:	PartBreak
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(166)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(166)
+msgctxt "KnightQuestMenu,PartBreak"
+msgid "부위 파괴"
+msgstr "部位破壊"
+
+#. Key:	ChooseRegion
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(220)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(220)
+msgctxt "KnightQuestMenu,ChooseRegion"
+msgid "지도에서 구역을 선택하세요"
+msgstr "マップでエリアを選んでください"
+
+#. Key:	Launch
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(280)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(280)
+msgctxt "KnightQuestMenu,Launch"
+msgid "출격"
+msgstr "出撃"
+
+#. Key:	LockedWord
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(312)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(312)
+msgctxt "KnightQuestMenu,LockedWord"
+msgid "잠김"
+msgstr "未解放"
+
+#. Key:	ClearMark
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(572)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(572)
+msgctxt "KnightQuestMenu,ClearMark"
+msgid "클리어"
+msgstr "クリア"
+
+#. Key:	SocketMark
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(583)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(583)
+msgctxt "KnightQuestMenu,SocketMark"
+msgid "소켓"
+msgstr "ソケット"
+
+#. Key:	HardSocketGuaranteed
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(680)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(680)
+msgctxt "KnightQuestMenu,HardSocketGuaranteed"
+msgid "소켓 1개 확정"
+msgstr "ソケット1つ確定"
+
+#. Key:	SocketEvenOdds
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(688)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(688)
+msgctxt "KnightQuestMenu,SocketEvenOdds"
+msgid "두 종류 중 하나를 같은 확률로 획득"
+msgstr "2種類のどちらかを同じ確率で入手"
+
+#. Key:	SocketDetailsHint
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(692)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(692)
+msgctxt "KnightQuestMenu,SocketDetailsHint"
+msgid "상세"
+msgstr "詳細"
+
+#. Key:	SocketCandidateDetails
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(720)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(720)
+msgctxt "KnightQuestMenu,SocketCandidateDetails"
+msgid "{0} · {1}"
+msgstr "{0}・{1}"
+
+#. Key:	SelectQuest
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(797)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(797)
+msgctxt "KnightQuestMenu,SelectQuest"
+msgid "지도에서 퀘스트를 선택하세요."
+msgstr "マップでクエストを選んでください。"
 
 #. Key:	ExplorationRewards
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(480)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(480)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(831)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(831)
 msgctxt "KnightQuestMenu,ExplorationRewards"
 msgid "탐색 출격에는 보상이 없습니다."
-msgstr "探索出撃には報酬がありません。"
-
-#. Key:	ClearRewardHeading
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(488)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(488)
-msgctxt "KnightQuestMenu,ClearRewardHeading"
-msgid "클리어 보상"
-msgstr "クリア報酬"
+msgstr "探索での出撃には報酬がありません。"
 
 #. Key:	QuestMoneyReward
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(490)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(490)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(841)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(841)
 msgctxt "KnightQuestMenu,QuestMoneyReward"
 msgid "{0} 골드"
 msgstr "{0} ゴールド"
 
-#. Key:	MaterialHeading
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(494)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(494)
-msgctxt "KnightQuestMenu,MaterialHeading"
-msgid "획득 소재"
-msgstr "獲得素材"
+#. Key:	UnknownItem
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(875)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(875)
+msgctxt "KnightQuestMenu,UnknownItem"
+msgid "아이템 정보 없음"
+msgstr "アイテム情報なし"
+
+#. Key:	TileCount
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(877)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(877)
+msgctxt "KnightQuestMenu,TileCount"
+msgid "×{0}"
+msgstr "×{0}"
 
 #. Key:	NoMaterials
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(498)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(498)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(885)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(885)
 msgctxt "KnightQuestMenu,NoMaterials"
 msgid "소재 보상 없음"
 msgstr "素材報酬なし"
 
-#. Key:	PartRewardHeading
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(502)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(502)
-msgctxt "KnightQuestMenu,PartRewardHeading"
-msgid "부위 파괴 보상"
-msgstr "部位破壊報酬"
+#. Key:	PartTileValue
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(904)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(904)
+msgctxt "KnightQuestMenu,PartTileValue"
+msgid "{0} ×{1}"
+msgstr "{0} ×{1}"
 
 #. Key:	FirstBossSocket
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(508)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(508)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(921)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(921)
 msgctxt "KnightQuestMenu,FirstBossSocket"
 msgid "해당 보스 최초 토벌: 공용 소켓 +{0}칸"
-msgstr "このボスの初回討伐：共用ソケット +{0}枠"
-
-#. Key:	CountRange
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(73)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(73)
-msgctxt "KnightQuestMenu,CountRange"
-msgid "{0}~{1}"
-msgstr "{0}～{1}"
+msgstr "初めて討伐すると共用ソケット+{0}枠"
 
 #. Key:	ErrorTitle
 #. SourceLocation:	Source/knight/Menu/UI/KnightSaveSlotCard.cpp(103)
@@ -7223,156 +7223,163 @@ msgctxt "KnightSaveSlotCard,TotalClears"
 msgid "{0}회"
 msgstr "{0}回"
 
+#. Key:	LockedTag
+#. SourceLocation:	Source/knight/Menu/UI/KnightStageMapWidget.cpp(841)
+#: Source/knight/Menu/UI/KnightStageMapWidget.cpp(841)
+msgctxt "KnightStageMap,LockedTag"
+msgid "잠김"
+msgstr "未解放"
+
 #. Key:	GraphicsReverted
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(102)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(102)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(103)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(103)
 msgctxt "KnightTitleMenu,GraphicsReverted"
 msgid "유지하지 않은 화면 설정을 이전 값으로 되돌렸습니다."
 msgstr "維持しなかった画面設定を以前の値に戻しました。"
 
 #. Key:	StartHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(39)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(39)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(40)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(40)
 msgctxt "KnightTitleMenu,StartHint"
 msgid "계속"
 msgstr "続ける"
 
 #. Key:	SlotMoveHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(41)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(41)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(42)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(42)
 msgctxt "KnightTitleMenu,SlotMoveHint"
 msgid "저장 슬롯 이동"
 msgstr "セーブスロット移動"
 
 #. Key:	SelectHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(42)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(42)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(43)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(43)
 msgctxt "KnightTitleMenu,SelectHint"
 msgid "선택"
 msgstr "選択"
 
 #. Key:	BackHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(43)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(43)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(44)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(44)
 msgctxt "KnightTitleMenu,BackHint"
 msgid "돌아가기"
 msgstr "戻る"
 
 #. Key:	DeleteDialogUnavailable
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(570)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(570)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(574)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(574)
 msgctxt "KnightTitleMenu,DeleteDialogUnavailable"
 msgid "삭제 확인창을 열지 못했습니다."
 msgstr "削除確認ダイアログを開けませんでした。"
 
 #. Key:	DeleteTitle
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(573)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(573)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(577)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(577)
 msgctxt "KnightTitleMenu,DeleteTitle"
 msgid "저장 데이터 삭제"
 msgstr "セーブデータ削除"
 
 #. Key:	DeleteQuestion
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(574)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(574)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(578)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(578)
 msgctxt "KnightTitleMenu,DeleteQuestion"
 msgid "저장 {0} 데이터를 삭제하시겠습니까?\n삭제한 데이터는 복구할 수 없습니다."
 msgstr "セーブ {0} のデータを削除しますか？\n削除したデータは復元できません。"
 
 #. Key:	DeleteAction
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(575)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(575)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(579)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(579)
 msgctxt "KnightTitleMenu,DeleteAction"
 msgid "삭제"
 msgstr "削除"
 
 #. Key:	DeletingSlot
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(589)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(589)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(593)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(593)
 msgctxt "KnightTitleMenu,DeletingSlot"
 msgid "저장 데이터를 삭제하는 중입니다."
 msgstr "セーブデータを削除しています。"
 
 #. Key:	DeleteSuccess
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(606)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(606)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(610)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(610)
 msgctxt "KnightTitleMenu,DeleteSuccess"
 msgid "저장 데이터를 삭제했습니다."
 msgstr "セーブデータを削除しました。"
 
 #. Key:	DeleteFailure
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(608)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(608)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(612)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(612)
 msgctxt "KnightTitleMenu,DeleteFailure"
 msgid "저장 데이터를 삭제하지 못했습니다. 다시 시도해 주세요."
 msgstr "セーブデータを削除できませんでした。もう一度お試しください。"
 
 #. Key:	ProfileBusy
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(709)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(709)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(713)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(713)
 msgctxt "KnightTitleMenu,ProfileBusy"
 msgid "저장 작업이 끝날 때까지 기다려 주세요."
 msgstr "セーブ処理が終わるまでお待ちください。"
 
 #. Key:	ProfileUnreadable
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(718)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(718)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(722)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(722)
 msgctxt "KnightTitleMenu,ProfileUnreadable"
 msgid "저장 파일을 읽을 수 없습니다. 원본은 보존됩니다. 다시 시도하거나 다른 슬롯을 선택해 주세요."
 msgstr "セーブファイルを読み込めません。元のファイルは保存されています。もう一度試すか、別のスロットを選択してください。"
 
 #. Key:	LoadingProfile
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(722)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(722)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(726)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(726)
 msgctxt "KnightTitleMenu,LoadingProfile"
 msgid "프로필을 불러오는 중입니다."
 msgstr "プロフィールを読み込んでいます。"
 
 #. Key:	CreatingProfile
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(735)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(735)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(739)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(739)
 msgctxt "KnightTitleMenu,CreatingProfile"
 msgid "새 게임을 저장하는 중입니다."
 msgstr "新しいゲームをセーブしています。"
 
 #. Key:	BackgroundSaveFailed
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(750)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(750)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(754)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(754)
 msgctxt "KnightTitleMenu,BackgroundSaveFailed"
 msgid "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
 msgstr "セーブできませんでした。しばらくしてからもう一度お試しください。"
 
 #. Key:	CreateFailed
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(755)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(755)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(759)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(759)
 msgctxt "KnightTitleMenu,CreateFailed"
 msgid "프로필을 저장하지 못했습니다. 같은 슬롯으로 다시 시도할 수 있습니다."
 msgstr "プロフィールをセーブできませんでした。同じスロットでもう一度試せます。"
 
 #. Key:	LobbyOpenFailed
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(766)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(766)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(770)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(770)
 msgctxt "KnightTitleMenu,LobbyOpenFailed"
 msgid "로비를 열지 못했습니다. 다시 시도해 주세요."
 msgstr "ロビーを開けませんでした。もう一度お試しください。"
 
 #. Key:	OpeningMainMenu
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(771)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(771)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(775)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(775)
 msgctxt "KnightTitleMenu,OpeningMainMenu"
 msgid "메인메뉴로 이동 중입니다."
 msgstr "メインメニューへ移動中です。"
 
 #. Key:	NoOwningPlayer
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(789)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(789)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(793)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(793)
 msgctxt "KnightTitleMenu,NoOwningPlayer"
 msgid "게임을 종료할 수 없습니다."
 msgstr "ゲームを終了できません。"
 
 #. Key:	SaveBusy
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(97)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(97)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(98)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(98)
 msgctxt "KnightTitleMenu,SaveBusy"
 msgid "저장 작업이 끝날 때까지 기다려 주세요."
 msgstr "セーブ処理が終わるまでお待ちください。"
@@ -7403,7 +7410,7 @@ msgstr "クエストが存在しないか、IDが重複しています。"
 #: Source/knight/Quest/KnightQuestData.cpp(157)
 msgctxt "KnightQuestData,TutorialProgressGate"
 msgid "현재 저장 슬롯에서 선택할 수 없는 퀘스트입니다."
-msgstr "現在のセーブスロットでは選択できないクエストです。"
+msgstr "このセーブスロットでは選べないクエストです。"
 
 #. Key:	DisabledQuest
 #. SourceLocation:	Source/knight/Quest/KnightQuestData.cpp(162)
@@ -7424,7 +7431,7 @@ msgstr "マップ探索設定を確認できません。"
 #: Source/knight/Quest/KnightQuestData.cpp(191)
 msgctxt "KnightQuestData,ExplorationLocked"
 msgid "잔향 일반 퀘스트 클리어 후 맵 탐색 가능"
-msgstr "残響の通常クエストクリア後にマップ探索が可能になります。"
+msgstr "残響のノーマルをクリアするとマップを探索できます"
 
 #. Key:	CodexMismatch
 #. SourceLocation:	Source/knight/Quest/KnightQuestData.cpp(203)
@@ -7459,7 +7466,7 @@ msgstr "ステージの実際のレイド対象がクエストのボスと異な
 #: Source/knight/Quest/KnightQuestData.cpp(234)
 msgctxt "KnightQuestData,QuestLocked"
 msgid "선행 퀘스트를 완료해야 합니다."
-msgstr "前提クエストを完了する必要があります。"
+msgstr "先に前のクエストをクリアしてください。"
 
 #. Key:	QuestComplete
 #. SourceLocation:	Source/knight/Quest/KnightQuestData.cpp(240)
@@ -9205,8 +9212,8 @@ msgid "{0}{1}"
 msgstr "{0}{1}"
 
 #. Key:	HealthMaxReadout
-#. SourceLocation:	Source/knightUI/HUD/knightHUDPlayerStatus.cpp(359)
-#: Source/knightUI/HUD/knightHUDPlayerStatus.cpp(359)
+#. SourceLocation:	Source/knightUI/HUD/knightHUDPlayerStatus.cpp(369)
+#: Source/knightUI/HUD/knightHUDPlayerStatus.cpp(369)
 msgctxt "knightHUD,HealthMaxReadout"
 msgid "/{0}"
 msgstr "/{0}"
@@ -9609,6 +9616,13 @@ msgstr "元に戻す"
 msgctxt "knightHUD,HuntObjectiveHard"
 msgid "{0} 토벌 (어려움)"
 msgstr "{0}討伐（ハード）"
+
+#. Key:	HuntObjective
+#. SourceLocation:	Source/knightUI/ViewModels/knightVM_Raid.cpp(64)
+#: Source/knightUI/ViewModels/knightVM_Raid.cpp(64)
+msgctxt "knightHUD,HuntObjective"
+msgid "{0} 토벌"
+msgstr "{0}討伐"
 
 #. Key:	DropdownHintPad
 #. SourceLocation:	Source/knightUI/Widgets/knightSettingDropdownList.cpp(107)

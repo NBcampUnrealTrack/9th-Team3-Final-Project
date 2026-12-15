@@ -38,10 +38,20 @@ void UKnightButtonFillExtension::SetLabelFitted(UCommonButtonBase* Button, FLine
 	}
 }
 
+void UKnightButtonFillExtension::SetOwnerDrawn(UCommonButtonBase* Button)
+{
+	if (!Button) return;
+	UKnightButtonFillExtension& Effect = Button->GetOrAddExtension<UKnightButtonFillExtension>();
+	Effect.bEnabled = true;
+	Effect.bOwnerDrawn = true;
+	Effect.bOwnerHot = false;
+	Effect.Clear();
+}
+
 void UKnightButtonFillExtension::Construct()
 {
 	Super::Construct();
-	if (bEnabled) EnsureLayers();
+	if (bEnabled && !bOwnerDrawn) EnsureLayers();
 	Clear();
 }
 
@@ -53,7 +63,7 @@ void UKnightButtonFillExtension::Destruct()
 
 void UKnightButtonFillExtension::EnsureLayers()
 {
-	if (FillImage && BandImage) return;
+	if (bOwnerDrawn || (FillImage && BandImage)) return;
 	UCommonButtonBase* const Button = Cast<UCommonButtonBase>(GetUserWidget());
 	UWidgetTree* const Tree = Button ? Button->WidgetTree : nullptr;
 	UContentWidget* const Root = Tree ? Cast<UContentWidget>(Tree->RootWidget) : nullptr;
@@ -117,7 +127,7 @@ void UKnightButtonFillExtension::Clear()
 void UKnightButtonFillExtension::Tick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	UCommonButtonBase* const Button = Cast<UCommonButtonBase>(GetUserWidget());
-	if (!Button || !bEnabled || !FillImage || !BandImage) return;
+	if (!Button || !bEnabled || (!bOwnerDrawn && (!FillImage || !BandImage))) return;
 	bool bVisibleInTree = Button->IsVisible();
 	for (const UWidget* Parent = Button->GetParent(); bVisibleInTree && Parent; Parent = Parent->GetParent())
 		bVisibleInTree = Parent->IsVisible();
@@ -127,7 +137,7 @@ void UKnightButtonFillExtension::Tick(const FGeometry& MyGeometry, float InDelta
 		if (Progress != 0.f) Clear();
 		return;
 	}
-	const bool bHot = Button->IsHovered() || Button->HasAnyUserFocus() || Button->HasFocusedDescendants();
+	const bool bHot = bOwnerDrawn ? bOwnerHot : Button->IsHovered() || Button->HasAnyUserFocus() || Button->HasFocusedDescendants();
 	const float Target = bHot ? 1.f : 0.f;
 	const float Previous = Progress;
 	if (Target != TransitionTarget)

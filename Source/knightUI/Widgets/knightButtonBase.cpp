@@ -8,6 +8,7 @@
 #include "Components/Image.h"
 #include "Components/Border.h"
 #include "Components/OverlaySlot.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Widgets/knightSettingsPresentation.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Engine/LocalPlayer.h"
@@ -87,6 +88,20 @@ void UknightButtonBase::ConfigureOperationMapButton(bool bInSelectable)
 		Tint(Bracket);
 		if (auto* Nested = Cast<UUserWidget>(Bracket)) if (Nested->WidgetTree) Nested->WidgetTree->ForEachWidget(Tint);
 	}
+	RefreshTargets();
+}
+
+void UknightButtonBase::ConfigureHoloMenuItem()
+{
+	bHoloPresentation = true;
+	HoverScale = PressedScale = 1.f;
+	FocusedTextStyle = nullptr;
+	for (UWidget* Bracket : { Bracket_L.Get(), Bracket_R.Get() })
+		if (Bracket) Bracket->SetVisibility(ESlateVisibility::Collapsed);
+	// The focus bar is gone, so drop the gap it left in front of the label.
+	if (Txt_Label)
+		if (auto* LabelSlot = Cast<UHorizontalBoxSlot>(Txt_Label->Slot)) LabelSlot->SetPadding(FMargin(0.f));
+	SetRenderTransform(FWidgetTransform());
 	RefreshTargets();
 }
 
@@ -179,7 +194,7 @@ int32 UknightButtonBase::NativePaint(const FPaintArgs& Args, const FGeometry& Ge
 	FSlateWindowElementList& Out, int32 Layer, const FWidgetStyle& PaintStyle, bool bEnabled) const
 {
 	Layer = Super::NativePaint(Args, Geometry, Cull, Out, Layer, PaintStyle, bEnabled);
-	if (!bEnabled || (!HasAnyUserFocus() && !HasFocusedDescendants())) return Layer;
+	if (bHoloPresentation || !bEnabled || (!HasAnyUserFocus() && !HasFocusedDescendants())) return Layer;
 	const auto* Device = ULocalPlayer::GetSubsystem<UknightInputPromptDevice>(GetOwningLocalPlayer());
 	if (!Device || !Device->IsGamepad()) return Layer;
 
@@ -300,7 +315,7 @@ void UknightButtonBase::HandleFocusLost()
 
 void UknightButtonBase::HandleLockClicked()
 {
-	if (bMaintenancePresentation) return;
+	if (bMaintenancePresentation || bHoloPresentation) return;
 	ShakeTimeLeft = ShakeDuration;
 	StartAnimating();
 }
@@ -322,7 +337,7 @@ void UknightButtonBase::RefreshTargets()
 		ApplyMotion();
 		return;
 	}
-	if (bMaintenancePresentation)
+	if (bMaintenancePresentation || bHoloPresentation)
 	{
 		StopAnimating();
 		CurrentScale = TargetScale = 1.f;
@@ -361,6 +376,7 @@ void UknightButtonBase::RefreshLockVisual()
 void UknightButtonBase::ApplyLabelStyle()
 {
 	if (bSettingsPresentation) { RefreshSettingsVisual(); return; }
+	if (bHoloPresentation) return; // The lobby holo panel styles the label every frame.
 	if (!Txt_Label)
 	{
 		return;
@@ -447,10 +463,13 @@ void UknightButtonBase::ApplyMotion()
 		ShakeOffset = FMath::Sin(Progress * UE_TWO_PI * 2.f) * ShakeAmplitude * (1.f - Progress);
 	}
 
-	FWidgetTransform Transform;
-	Transform.Scale = FVector2D(CurrentScale);
-	Transform.Translation = FVector2D(ShakeOffset, 0.f);
-	SetRenderTransform(Transform);
+	if (!bHoloPresentation) // The holo panel writes the perspective transform straight to the Slate widget.
+	{
+		FWidgetTransform Transform;
+		Transform.Scale = FVector2D(CurrentScale);
+		Transform.Translation = FVector2D(ShakeOffset, 0.f);
+		SetRenderTransform(Transform);
+	}
 
 	const float BracketScaleY = FMath::Lerp(BracketClosedScale, 1.f, BracketAlpha);
 	if (Bracket_L)

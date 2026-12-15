@@ -4,8 +4,8 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: Game\n"
-"POT-Creation-Date: 2026-12-11 06:38\n"
-"PO-Revision-Date: 2026-12-11 06:38\n"
+"POT-Creation-Date: 2026-12-14 13:40\n"
+"PO-Revision-Date: 2026-12-14 13:40\n"
 "Language-Team: \n"
 "Language: ko\n"
 "MIME-Version: 1.0\n"
@@ -4143,33 +4143,33 @@ msgctxt "KnightGameFlow,MissingMenuMode"
 msgid "The loaded level did not initialize a Knight menu GameMode."
 msgstr "The loaded level did not initialize a Knight menu GameMode."
 
+#. Key:	MouseLookGlyph
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(104)
+#: Source/knight/Input/knightInputGlyph.cpp(104)
+msgctxt "knightUI,MouseLookGlyph"
+msgid "마우스"
+msgstr "마우스"
+
 #. Key:	SwitchLeftStick
-#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(142)
-#: Source/knight/Input/knightInputGlyph.cpp(142)
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(149)
+#: Source/knight/Input/knightInputGlyph.cpp(149)
 msgctxt "knightUI,SwitchLeftStick"
 msgid "L 스틱"
 msgstr "L 스틱"
 
 #. Key:	SwitchRightStick
-#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(143)
-#: Source/knight/Input/knightInputGlyph.cpp(143)
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(150)
+#: Source/knight/Input/knightInputGlyph.cpp(150)
 msgctxt "knightUI,SwitchRightStick"
 msgid "R 스틱"
 msgstr "R 스틱"
 
 #. Key:	UnassignedGlyph
-#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(159)
-#: Source/knight/Input/knightInputGlyph.cpp(159)
+#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(166)
+#: Source/knight/Input/knightInputGlyph.cpp(166)
 msgctxt "knightUI,UnassignedGlyph"
 msgid "미지정"
 msgstr "미지정"
-
-#. Key:	MouseLookGlyph
-#. SourceLocation:	Source/knight/Input/knightInputGlyph.cpp(97)
-#: Source/knight/Input/knightInputGlyph.cpp(97)
-msgctxt "knightUI,MouseLookGlyph"
-msgid "마우스"
-msgstr "마우스"
 
 #. Key:	NonPersistentEffect
 #. SourceLocation:	Source/knight/Item/knightEquipmentStats.cpp(126)
@@ -4437,299 +4437,313 @@ msgctxt "KnightInventory,SaleRejected"
 msgid "판매할 수 없습니다. 수량과 저장 상태를 확인하세요."
 msgstr "판매할 수 없습니다. 수량과 저장 상태를 확인하세요."
 
+#. Key:	SocketUnlockHint
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1017)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1017)
+msgctxt "KnightMainMenu,SocketUnlockHint"
+msgid "잔열 토벌 후 해금"
+msgstr "잔열 토벌 후 해금"
+
 #. Key:	UnlockNotReady
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(101)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(101)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(105)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(105)
 msgctxt "KnightMainMenu,UnlockNotReady"
 msgid "준비 중인 작전"
 msgstr "준비 중인 작전"
 
 #. Key:	DevStageName
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1179)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1179)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1303)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1303)
 msgctxt "KnightMainMenu,DevStageName"
 msgid "[DEV] {0}"
 msgstr "[DEV] {0}"
 
 #. Key:	MapExplore
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1226)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1226)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1350)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1350)
 msgctxt "KnightMainMenu,MapExplore"
 msgid "일반 · 탐색"
 msgstr "일반 · 탐색"
 
 #. Key:	MapTutorial
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1226)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1226)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1350)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1350)
 msgctxt "KnightMainMenu,MapTutorial"
 msgid "튜토리얼"
 msgstr "튜토리얼"
 
 #. Key:	MapHard
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1227)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1227)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1351)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1351)
 msgctxt "KnightMainMenu,MapHard"
 msgid "어려움"
 msgstr "어려움"
 
 #. Key:	MapNormal
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1227)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1227)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1351)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1351)
 msgctxt "KnightMainMenu,MapNormal"
 msgid "일반"
 msgstr "일반"
 
 #. Key:	RegionReady
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1258)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1258)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1382)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1382)
 msgctxt "KnightMainMenu,RegionReady"
 msgid "출격 가능"
 msgstr "출격 가능"
 
 #. Key:	RegionExploreReady
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1259)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1259)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1383)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1383)
 msgctxt "KnightMainMenu,RegionExploreReady"
 msgid "탐색 가능"
 msgstr "탐색 가능"
 
 #. Key:	RegionLocked
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1260)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1260)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1384)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1384)
 msgctxt "KnightMainMenu,RegionLocked"
 msgid "잠김"
 msgstr "잠김"
 
 #. Key:	RegionUnavailable
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1260)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1260)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1384)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1384)
 msgctxt "KnightMainMenu,RegionUnavailable"
 msgid "출격 불가"
 msgstr "출격 불가"
 
 #. Key:	CannotSelectNow
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1349)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1349)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1480)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1480)
 msgctxt "KnightMainMenu,CannotSelectNow"
 msgid "지금 스테이지를 선택할 수 없습니다."
 msgstr "지금 스테이지를 선택할 수 없습니다."
 
 #. Key:	UnknownRegion
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1354)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1354)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1485)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1485)
 msgctxt "KnightMainMenu,UnknownRegion"
 msgid "지도 구역 정보를 확인할 수 없습니다."
 msgstr "지도 구역 정보를 확인할 수 없습니다."
 
 #. Key:	NoRegion
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1437)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1437)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1568)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1568)
 msgctxt "KnightMainMenu,NoRegion"
 msgid "-"
 msgstr "-"
 
 #. Key:	NoRecord
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1441)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1441)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1572)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1572)
 msgctxt "KnightMainMenu,NoRecord"
 msgid "기록 없음"
 msgstr "기록 없음"
 
 #. Key:	Loading
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1470)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1470)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1601)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1601)
 msgctxt "KnightMainMenu,Loading"
 msgid "..."
 msgstr "..."
 
+#. Key:	StageRegionHint
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(161)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(161)
+msgctxt "KnightMainMenu,StageRegionHint"
+msgid "지역"
+msgstr "지역"
+
 #. Key:	NoTarget
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1486)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1486)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1617)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1617)
 msgctxt "KnightMainMenu,NoTarget"
 msgid "-"
 msgstr "-"
 
+#. Key:	StageDifficultyHint
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(162)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(162)
+msgctxt "KnightMainMenu,StageDifficultyHint"
+msgid "난이도"
+msgstr "난이도"
+
 #. Key:	NoTimeInfo
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1489)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1489)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1620)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1620)
 msgctxt "KnightMainMenu,NoTimeInfo"
 msgid "-"
 msgstr "-"
 
 #. Key:	NoTimeLimit
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1490)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1490)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1621)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1621)
 msgctxt "KnightMainMenu,NoTimeLimit"
 msgid "제한 없음"
 msgstr "제한 없음"
 
+#. Key:	LaunchHoldHint
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(163)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(163)
+msgctxt "KnightMainMenu,LaunchHoldHint"
+msgid "길게 눌러 출격"
+msgstr "길게 눌러 출격"
+
 #. Key:	LaunchingStage
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1525)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1525)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1656)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1656)
 msgctxt "KnightMainMenu,LaunchingStage"
 msgid "스테이지로 이동 중입니다."
 msgstr "스테이지로 이동 중입니다."
 
-#. Key:	StageCycleHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(154)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(154)
-msgctxt "KnightMainMenu,StageCycleHint"
-msgid "지역 전환"
-msgstr "지역 전환"
-
 #. Key:	LaunchingExploration
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1544)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1544)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1675)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1675)
 msgctxt "KnightMainMenu,LaunchingExploration"
 msgid "맵으로 이동 중입니다."
 msgstr "맵으로 이동 중입니다."
 
 #. Key:	LaunchingQuest
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1545)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1545)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1676)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1676)
 msgctxt "KnightMainMenu,LaunchingQuest"
 msgid "퀘스트 출격 준비 중입니다."
 msgstr "퀘스트 출격 준비 중입니다."
 
-#. Key:	QuestCycleHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(155)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(155)
-msgctxt "KnightMainMenu,QuestCycleHint"
-msgid "퀘스트 전환"
-msgstr "퀘스트 전환"
-
-#. Key:	LaunchHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(156)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(156)
-msgctxt "KnightMainMenu,LaunchHint"
-msgid "출격"
-msgstr "출격"
-
 #. Key:	GuideStepSortie
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1596)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1596)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1727)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1727)
 msgctxt "KnightMainMenu,GuideStepSortie"
 msgid "출격을 눌러 작전 지도를 엽니다"
 msgstr "출격을 눌러 작전 지도를 엽니다"
 
 #. Key:	GuideStepRegion
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1600)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1600)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1731)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1731)
 msgctxt "KnightMainMenu,GuideStepRegion"
 msgid "튜토리얼 지역을 선택하세요"
 msgstr "튜토리얼 지역을 선택하세요"
 
 #. Key:	GuideStepLaunch
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1605)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1605)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1736)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1736)
 msgctxt "KnightMainMenu,GuideStepLaunch"
-msgid "출격을 눌러 훈련을 시작합니다"
-msgstr "출격을 눌러 훈련을 시작합니다"
+msgid "출격을 길게 눌러 훈련을 시작합니다"
+msgstr "출격을 길게 눌러 훈련을 시작합니다"
 
-#. Key:	GuideConfirmPad
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1617)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1617)
-msgctxt "KnightMainMenu,GuideConfirmPad"
-msgid "{0} 선택"
-msgstr "{0} 선택"
+#. Key:	GuideHoldMouse
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1750)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1750)
+msgctxt "KnightMainMenu,GuideHoldMouse"
+msgid "클릭 또는 Enter 길게 누르기"
+msgstr "클릭 또는 Enter 길게 누르기"
+
+#. Key:	GuideHoldPad
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1750)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1750)
+msgctxt "KnightMainMenu,GuideHoldPad"
+msgid "{0} 길게 누르기"
+msgstr "{0} 길게 누르기"
 
 #. Key:	GuideConfirmMouse
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1618)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1618)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1751)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1751)
 msgctxt "KnightMainMenu,GuideConfirmMouse"
 msgid "클릭 또는 Enter"
 msgstr "클릭 또는 Enter"
 
+#. Key:	GuideConfirmPad
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1751)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1751)
+msgctxt "KnightMainMenu,GuideConfirmPad"
+msgid "{0} 선택"
+msgstr "{0} 선택"
+
 #. Key:	GuideSkipPad
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1619)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1619)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1752)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1752)
 msgctxt "KnightMainMenu,GuideSkipPad"
 msgid "{0} 길게 눌러 건너뛰기"
 msgstr "{0} 길게 눌러 건너뛰기"
 
 #. Key:	GuideSkipKey
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1620)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1620)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1753)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(1753)
 msgctxt "KnightMainMenu,GuideSkipKey"
 msgid "{0} 건너뛰기"
 msgstr "{0} 건너뛰기"
 
 #. Key:	NoStages
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(480)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(480)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(488)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(488)
 msgctxt "KnightMainMenu,NoStages"
 msgid "표시할 스테이지가 없습니다. 카탈로그 설정을 확인해 주세요."
 msgstr "표시할 스테이지가 없습니다. 카탈로그 설정을 확인해 주세요."
 
-#. Key:	UnlockAfterTutorial
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(73)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(73)
-msgctxt "KnightMainMenu,UnlockAfterTutorial"
-msgid "튜토리얼 완료 후 해금"
-msgstr "튜토리얼 완료 후 해금"
-
 #. Key:	MaintenanceBackFooter
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(730)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(730)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(741)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(741)
 msgctxt "KnightMainMenu,MaintenanceBackFooter"
 msgid "돌아가기"
 msgstr "돌아가기"
 
+#. Key:	UnlockAfterTutorial
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(77)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(77)
+msgctxt "KnightMainMenu,UnlockAfterTutorial"
+msgid "튜토리얼 완료 후 해금"
+msgstr "튜토리얼 완료 후 해금"
+
 #. Key:	SocketLocked
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(805)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(805)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(867)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(867)
 msgctxt "KnightMainMenu,SocketLocked"
 msgid "잠김"
 msgstr "잠김"
 
 #. Key:	MaintenanceChoiceCrafting
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(818)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(818)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(880)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(880)
 msgctxt "KnightMainMenu,MaintenanceChoiceCrafting"
 msgid "제작"
 msgstr "제작"
 
 #. Key:	MaintenanceChoiceEnhancement
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(819)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(819)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(881)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(881)
 msgctxt "KnightMainMenu,MaintenanceChoiceEnhancement"
 msgid "강화"
 msgstr "강화"
 
 #. Key:	MaintenanceChoiceSockets
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(820)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(820)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(882)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(882)
 msgctxt "KnightMainMenu,MaintenanceChoiceSockets"
 msgid "소켓"
 msgstr "소켓"
 
 #. Key:	UnlockAfterQuest
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(86)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(86)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(90)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(90)
 msgctxt "KnightMainMenu,UnlockAfterQuest"
 msgid "{0} 완료 후 해금"
 msgstr "{0} 완료 후 해금"
 
 #. Key:	UnlockAfterHardHunt
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(88)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(88)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(92)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(92)
 msgctxt "KnightMainMenu,UnlockAfterHardHunt"
 msgid "{0} 어려움 토벌 후 해금"
 msgstr "{0} 어려움 토벌 후 해금"
 
 #. Key:	UnlockAfterHunt
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(89)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(89)
+#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(93)
+#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(93)
 msgctxt "KnightMainMenu,UnlockAfterHunt"
 msgid "{0} 토벌 후 해금"
 msgstr "{0} 토벌 후 해금"
-
-#. Key:	SocketUnlockHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightMainMenuWidget.cpp(898)
-#: Source/knight/Menu/UI/KnightMainMenuWidget.cpp(898)
-msgctxt "KnightMainMenu,SocketUnlockHint"
-msgid "잔열 토벌 후 해금"
-msgstr "잔열 토벌 후 해금"
 
 #. Key:	Equip
 #. SourceLocation:	Source/knight/Menu/UI/KnightMaintenanceCraftResult.cpp(103)
@@ -6964,201 +6978,187 @@ msgctxt "KnightOperationMap,NormalClear"
 msgid "일반 클리어"
 msgstr "일반 클리어"
 
-#. Key:	ChestBreak
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(117)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(117)
-msgctxt "KnightQuestMenu,ChestBreak"
-msgid "가슴 파괴"
-msgstr "가슴 파괴"
-
-#. Key:	HeadBreak
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(118)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(118)
-msgctxt "KnightQuestMenu,HeadBreak"
-msgid "머리 파괴"
-msgstr "머리 파괴"
-
-#. Key:	TailBreak
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(119)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(119)
-msgctxt "KnightQuestMenu,TailBreak"
-msgid "꼬리 파괴"
-msgstr "꼬리 파괴"
-
-#. Key:	PartBreak
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(122)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(122)
-msgctxt "KnightQuestMenu,PartBreak"
-msgid "부위 파괴"
-msgstr "부위 파괴"
-
-#. Key:	ChooseRegion
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(141)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(141)
-msgctxt "KnightQuestMenu,ChooseRegion"
-msgid "지도에서 구역을 선택하세요"
-msgstr "지도에서 구역을 선택하세요"
-
-#. Key:	Launch
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(174)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(174)
-msgctxt "KnightQuestMenu,Launch"
-msgid "출격"
-msgstr "출격"
-
-#. Key:	UnknownItem
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(330)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(330)
-msgctxt "KnightQuestMenu,UnknownItem"
-msgid "아이템 정보 없음"
-msgstr "아이템 정보 없음"
-
-#. Key:	Guaranteed
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(333)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(333)
-msgctxt "KnightQuestMenu,Guaranteed"
-msgid "확정"
-msgstr "확정"
-
-#. Key:	RewardValue
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(334)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(334)
-msgctxt "KnightQuestMenu,RewardValue"
-msgid "×{0} · {1}"
-msgstr "×{0} · {1}"
-
-#. Key:	ConditionalValue
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(335)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(335)
-msgctxt "KnightQuestMenu,ConditionalValue"
-msgid "{0} · ×{1} · {2}"
-msgstr "{0} · ×{1} · {2}"
-
-#. Key:	HardSocketGuaranteedHeading
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(343)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(343)
-msgctxt "KnightQuestMenu,HardSocketGuaranteedHeading"
-msgid "클리어 보상 · 소켓 1개 확정"
-msgstr "클리어 보상 · 소켓 1개 확정"
-
-#. Key:	SocketCandidateDetails
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(376)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(376)
-msgctxt "KnightQuestMenu,SocketCandidateDetails"
-msgid "{0} · {1}"
-msgstr "{0} · {1}"
-
-#. Key:	SocketDetailsHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(391)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(391)
-msgctxt "KnightQuestMenu,SocketDetailsHint"
-msgid "상세"
-msgstr "상세"
-
-#. Key:	SocketEvenOdds
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(396)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(396)
-msgctxt "KnightQuestMenu,SocketEvenOdds"
-msgid "두 종류 중 하나를 같은 확률로 획득"
-msgstr "두 종류 중 하나를 같은 확률로 획득"
-
-#. Key:	SelectQuest
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(453)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(453)
-msgctxt "KnightQuestMenu,SelectQuest"
-msgid "지도에서 퀘스트를 선택하세요."
-msgstr "지도에서 퀘스트를 선택하세요."
+#. Key:	CountRange
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(103)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(103)
+msgctxt "KnightQuestMenu,CountRange"
+msgid "{0}~{1}"
+msgstr "{0}~{1}"
 
 #. Key:	TutorialBadge
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(456)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(456)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(108)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(108)
 msgctxt "KnightQuestMenu,TutorialBadge"
 msgid "튜토리얼"
 msgstr "튜토리얼"
 
 #. Key:	ExploreBadge
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(457)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(457)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(109)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(109)
 msgctxt "KnightQuestMenu,ExploreBadge"
 msgid "맵 탐색"
 msgstr "맵 탐색"
 
 #. Key:	Hard
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(458)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(458)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(110)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(110)
 msgctxt "KnightQuestMenu,Hard"
 msgid "어려움"
 msgstr "어려움"
 
 #. Key:	Normal
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(458)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(458)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(110)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(110)
 msgctxt "KnightQuestMenu,Normal"
 msgid "일반"
 msgstr "일반"
 
-#. Key:	HuntObjective
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(462)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(462)
-msgctxt "knightHUD,HuntObjective"
-msgid "{0} 토벌"
-msgstr "{0} 토벌"
+#. Key:	ChestBreak
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(161)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(161)
+msgctxt "KnightQuestMenu,ChestBreak"
+msgid "가슴 파괴"
+msgstr "가슴 파괴"
+
+#. Key:	HeadBreak
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(162)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(162)
+msgctxt "KnightQuestMenu,HeadBreak"
+msgid "머리 파괴"
+msgstr "머리 파괴"
+
+#. Key:	TailBreak
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(163)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(163)
+msgctxt "KnightQuestMenu,TailBreak"
+msgid "꼬리 파괴"
+msgstr "꼬리 파괴"
+
+#. Key:	PartBreak
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(166)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(166)
+msgctxt "KnightQuestMenu,PartBreak"
+msgid "부위 파괴"
+msgstr "부위 파괴"
+
+#. Key:	ChooseRegion
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(220)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(220)
+msgctxt "KnightQuestMenu,ChooseRegion"
+msgid "지도에서 구역을 선택하세요"
+msgstr "지도에서 구역을 선택하세요"
+
+#. Key:	Launch
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(280)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(280)
+msgctxt "KnightQuestMenu,Launch"
+msgid "출격"
+msgstr "출격"
+
+#. Key:	LockedWord
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(312)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(312)
+msgctxt "KnightQuestMenu,LockedWord"
+msgid "잠김"
+msgstr "잠김"
+
+#. Key:	ClearMark
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(572)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(572)
+msgctxt "KnightQuestMenu,ClearMark"
+msgid "클리어"
+msgstr "클리어"
+
+#. Key:	SocketMark
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(583)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(583)
+msgctxt "KnightQuestMenu,SocketMark"
+msgid "소켓"
+msgstr "소켓"
+
+#. Key:	HardSocketGuaranteed
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(680)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(680)
+msgctxt "KnightQuestMenu,HardSocketGuaranteed"
+msgid "소켓 1개 확정"
+msgstr "소켓 1개 확정"
+
+#. Key:	SocketEvenOdds
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(688)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(688)
+msgctxt "KnightQuestMenu,SocketEvenOdds"
+msgid "두 종류 중 하나를 같은 확률로 획득"
+msgstr "두 종류 중 하나를 같은 확률로 획득"
+
+#. Key:	SocketDetailsHint
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(692)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(692)
+msgctxt "KnightQuestMenu,SocketDetailsHint"
+msgid "상세"
+msgstr "상세"
+
+#. Key:	SocketCandidateDetails
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(720)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(720)
+msgctxt "KnightQuestMenu,SocketCandidateDetails"
+msgid "{0} · {1}"
+msgstr "{0} · {1}"
+
+#. Key:	SelectQuest
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(797)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(797)
+msgctxt "KnightQuestMenu,SelectQuest"
+msgid "지도에서 퀘스트를 선택하세요."
+msgstr "지도에서 퀘스트를 선택하세요."
 
 #. Key:	ExplorationRewards
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(480)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(480)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(831)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(831)
 msgctxt "KnightQuestMenu,ExplorationRewards"
 msgid "탐색 출격에는 보상이 없습니다."
 msgstr "탐색 출격에는 보상이 없습니다."
 
-#. Key:	ClearRewardHeading
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(488)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(488)
-msgctxt "KnightQuestMenu,ClearRewardHeading"
-msgid "클리어 보상"
-msgstr "클리어 보상"
-
 #. Key:	QuestMoneyReward
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(490)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(490)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(841)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(841)
 msgctxt "KnightQuestMenu,QuestMoneyReward"
 msgid "{0} 골드"
 msgstr "{0} 골드"
 
-#. Key:	MaterialHeading
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(494)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(494)
-msgctxt "KnightQuestMenu,MaterialHeading"
-msgid "획득 소재"
-msgstr "획득 소재"
+#. Key:	UnknownItem
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(875)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(875)
+msgctxt "KnightQuestMenu,UnknownItem"
+msgid "아이템 정보 없음"
+msgstr "아이템 정보 없음"
+
+#. Key:	TileCount
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(877)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(877)
+msgctxt "KnightQuestMenu,TileCount"
+msgid "×{0}"
+msgstr "×{0}"
 
 #. Key:	NoMaterials
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(498)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(498)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(885)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(885)
 msgctxt "KnightQuestMenu,NoMaterials"
 msgid "소재 보상 없음"
 msgstr "소재 보상 없음"
 
-#. Key:	PartRewardHeading
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(502)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(502)
-msgctxt "KnightQuestMenu,PartRewardHeading"
-msgid "부위 파괴 보상"
-msgstr "부위 파괴 보상"
+#. Key:	PartTileValue
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(904)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(904)
+msgctxt "KnightQuestMenu,PartTileValue"
+msgid "{0} ×{1}"
+msgstr "{0} ×{1}"
 
 #. Key:	FirstBossSocket
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(508)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(508)
+#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(921)
+#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(921)
 msgctxt "KnightQuestMenu,FirstBossSocket"
 msgid "해당 보스 최초 토벌: 공용 소켓 +{0}칸"
 msgstr "해당 보스 최초 토벌: 공용 소켓 +{0}칸"
-
-#. Key:	CountRange
-#. SourceLocation:	Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(73)
-#: Source/knight/Menu/UI/KnightQuestMenuWidget.cpp(73)
-msgctxt "KnightQuestMenu,CountRange"
-msgid "{0}~{1}"
-msgstr "{0}~{1}"
 
 #. Key:	ErrorTitle
 #. SourceLocation:	Source/knight/Menu/UI/KnightSaveSlotCard.cpp(103)
@@ -7223,156 +7223,163 @@ msgctxt "KnightSaveSlotCard,TotalClears"
 msgid "{0}회"
 msgstr "{0}회"
 
+#. Key:	LockedTag
+#. SourceLocation:	Source/knight/Menu/UI/KnightStageMapWidget.cpp(841)
+#: Source/knight/Menu/UI/KnightStageMapWidget.cpp(841)
+msgctxt "KnightStageMap,LockedTag"
+msgid "잠김"
+msgstr "잠김"
+
 #. Key:	GraphicsReverted
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(102)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(102)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(103)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(103)
 msgctxt "KnightTitleMenu,GraphicsReverted"
 msgid "유지하지 않은 화면 설정을 이전 값으로 되돌렸습니다."
 msgstr "유지하지 않은 화면 설정을 이전 값으로 되돌렸습니다."
 
 #. Key:	StartHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(39)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(39)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(40)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(40)
 msgctxt "KnightTitleMenu,StartHint"
 msgid "계속"
 msgstr "계속"
 
 #. Key:	SlotMoveHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(41)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(41)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(42)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(42)
 msgctxt "KnightTitleMenu,SlotMoveHint"
 msgid "저장 슬롯 이동"
 msgstr "저장 슬롯 이동"
 
 #. Key:	SelectHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(42)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(42)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(43)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(43)
 msgctxt "KnightTitleMenu,SelectHint"
 msgid "선택"
 msgstr "선택"
 
 #. Key:	BackHint
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(43)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(43)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(44)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(44)
 msgctxt "KnightTitleMenu,BackHint"
 msgid "돌아가기"
 msgstr "돌아가기"
 
 #. Key:	DeleteDialogUnavailable
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(570)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(570)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(574)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(574)
 msgctxt "KnightTitleMenu,DeleteDialogUnavailable"
 msgid "삭제 확인창을 열지 못했습니다."
 msgstr "삭제 확인창을 열지 못했습니다."
 
 #. Key:	DeleteTitle
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(573)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(573)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(577)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(577)
 msgctxt "KnightTitleMenu,DeleteTitle"
 msgid "저장 데이터 삭제"
 msgstr "저장 데이터 삭제"
 
 #. Key:	DeleteQuestion
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(574)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(574)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(578)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(578)
 msgctxt "KnightTitleMenu,DeleteQuestion"
 msgid "저장 {0} 데이터를 삭제하시겠습니까?\n삭제한 데이터는 복구할 수 없습니다."
 msgstr "저장 {0} 데이터를 삭제하시겠습니까?\n삭제한 데이터는 복구할 수 없습니다."
 
 #. Key:	DeleteAction
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(575)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(575)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(579)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(579)
 msgctxt "KnightTitleMenu,DeleteAction"
 msgid "삭제"
 msgstr "삭제"
 
 #. Key:	DeletingSlot
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(589)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(589)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(593)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(593)
 msgctxt "KnightTitleMenu,DeletingSlot"
 msgid "저장 데이터를 삭제하는 중입니다."
 msgstr "저장 데이터를 삭제하는 중입니다."
 
 #. Key:	DeleteSuccess
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(606)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(606)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(610)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(610)
 msgctxt "KnightTitleMenu,DeleteSuccess"
 msgid "저장 데이터를 삭제했습니다."
 msgstr "저장 데이터를 삭제했습니다."
 
 #. Key:	DeleteFailure
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(608)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(608)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(612)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(612)
 msgctxt "KnightTitleMenu,DeleteFailure"
 msgid "저장 데이터를 삭제하지 못했습니다. 다시 시도해 주세요."
 msgstr "저장 데이터를 삭제하지 못했습니다. 다시 시도해 주세요."
 
 #. Key:	ProfileBusy
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(709)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(709)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(713)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(713)
 msgctxt "KnightTitleMenu,ProfileBusy"
 msgid "저장 작업이 끝날 때까지 기다려 주세요."
 msgstr "저장 작업이 끝날 때까지 기다려 주세요."
 
 #. Key:	ProfileUnreadable
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(718)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(718)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(722)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(722)
 msgctxt "KnightTitleMenu,ProfileUnreadable"
 msgid "저장 파일을 읽을 수 없습니다. 원본은 보존됩니다. 다시 시도하거나 다른 슬롯을 선택해 주세요."
 msgstr "저장 파일을 읽을 수 없습니다. 원본은 보존됩니다. 다시 시도하거나 다른 슬롯을 선택해 주세요."
 
 #. Key:	LoadingProfile
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(722)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(722)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(726)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(726)
 msgctxt "KnightTitleMenu,LoadingProfile"
 msgid "프로필을 불러오는 중입니다."
 msgstr "프로필을 불러오는 중입니다."
 
 #. Key:	CreatingProfile
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(735)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(735)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(739)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(739)
 msgctxt "KnightTitleMenu,CreatingProfile"
 msgid "새 게임을 저장하는 중입니다."
 msgstr "새 게임을 저장하는 중입니다."
 
 #. Key:	BackgroundSaveFailed
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(750)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(750)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(754)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(754)
 msgctxt "KnightTitleMenu,BackgroundSaveFailed"
 msgid "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
 msgstr "저장하지 못했습니다. 잠시 후 다시 시도해 주세요."
 
 #. Key:	CreateFailed
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(755)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(755)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(759)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(759)
 msgctxt "KnightTitleMenu,CreateFailed"
 msgid "프로필을 저장하지 못했습니다. 같은 슬롯으로 다시 시도할 수 있습니다."
 msgstr "프로필을 저장하지 못했습니다. 같은 슬롯으로 다시 시도할 수 있습니다."
 
 #. Key:	LobbyOpenFailed
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(766)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(766)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(770)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(770)
 msgctxt "KnightTitleMenu,LobbyOpenFailed"
 msgid "로비를 열지 못했습니다. 다시 시도해 주세요."
 msgstr "로비를 열지 못했습니다. 다시 시도해 주세요."
 
 #. Key:	OpeningMainMenu
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(771)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(771)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(775)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(775)
 msgctxt "KnightTitleMenu,OpeningMainMenu"
 msgid "메인메뉴로 이동 중입니다."
 msgstr "메인메뉴로 이동 중입니다."
 
 #. Key:	NoOwningPlayer
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(789)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(789)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(793)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(793)
 msgctxt "KnightTitleMenu,NoOwningPlayer"
 msgid "게임을 종료할 수 없습니다."
 msgstr "게임을 종료할 수 없습니다."
 
 #. Key:	SaveBusy
-#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(97)
-#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(97)
+#. SourceLocation:	Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(98)
+#: Source/knight/Menu/UI/KnightTitleMenuWidget.cpp(98)
 msgctxt "KnightTitleMenu,SaveBusy"
 msgid "저장 작업이 끝날 때까지 기다려 주세요."
 msgstr "저장 작업이 끝날 때까지 기다려 주세요."
@@ -9205,8 +9212,8 @@ msgid "{0}{1}"
 msgstr "{0}{1}"
 
 #. Key:	HealthMaxReadout
-#. SourceLocation:	Source/knightUI/HUD/knightHUDPlayerStatus.cpp(359)
-#: Source/knightUI/HUD/knightHUDPlayerStatus.cpp(359)
+#. SourceLocation:	Source/knightUI/HUD/knightHUDPlayerStatus.cpp(369)
+#: Source/knightUI/HUD/knightHUDPlayerStatus.cpp(369)
 msgctxt "knightHUD,HealthMaxReadout"
 msgid "/{0}"
 msgstr "/{0}"
@@ -9609,6 +9616,13 @@ msgstr "되돌리기"
 msgctxt "knightHUD,HuntObjectiveHard"
 msgid "{0} 토벌 (어려움)"
 msgstr "{0} 토벌 (어려움)"
+
+#. Key:	HuntObjective
+#. SourceLocation:	Source/knightUI/ViewModels/knightVM_Raid.cpp(64)
+#: Source/knightUI/ViewModels/knightVM_Raid.cpp(64)
+msgctxt "knightHUD,HuntObjective"
+msgid "{0} 토벌"
+msgstr "{0} 토벌"
 
 #. Key:	DropdownHintPad
 #. SourceLocation:	Source/knightUI/Widgets/knightSettingDropdownList.cpp(107)

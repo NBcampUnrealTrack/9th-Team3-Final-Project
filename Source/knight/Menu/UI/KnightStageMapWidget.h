@@ -82,7 +82,11 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FKnightMapQuestClicked, FName, Quest
  * Each stage is a soft-edged region around its location; clicking anywhere in a region selects the stage.
  *
  * The material paints the dots, grid, regions and a continuous silhouette sweep. This class paints region names,
- * progression marks and a leader line from the selected mark to LeaderTarget (the info panel).
+ * progression marks and the selection beam.
+ *
+ * The map lies on a hologram table: everything is laid out flat (map space = the widget's local rectangle) and drawn
+ * through a floor projection that narrows the far edge. Mouse positions are mapped back to map space before any hit
+ * test, so the flat logic (regions, drag, zoom) is unchanged. Names stand upright on pins above their regions.
  *
  * Regions reach the material as vector parameters Region0 .. Region7 = (u, v, radius in map pixels, state),
  * state 0 = unused, 1 normal, 2 hovered, 3 selected, +3 when locked. Stages past the eighth have no painted region.
@@ -140,6 +144,8 @@ public:
 
 	/** The selected mark draws a leader line to the nearest side of this widget. */
 	void SetLeaderTarget(UWidget* InTarget) { LeaderTarget = InTarget; }
+	/** Part of the target's rectangle that is not drawn (a leaning panel), in its own layout units. */
+	void SetLeaderTargetInset(const FMargin& InInset) { LeaderInset = InInset; }
 	/** Presentation-only reveal; never changes map coordinates, selection or hit geometry. */
 	void SetTransitionReveal(float Progress, float Intensity, float Width, float GlowWidth, bool bActive, bool bRetreating);
 
@@ -215,6 +221,20 @@ protected:
 	float AvailablePulsePeriod = 2.f;
 
 private:
+	/** Rectangle-to-trapezoid homography for the table; flat local point <-> drawn local point. */
+	struct FFloor
+	{
+		FVector2D Size = FVector2D(1.0);
+		double A = 1, B = 0, C = 0, D = 0, E = 1, F = 0, G = 0, H = 0;
+		FVector2D Project(const FVector2D& Flat) const;
+		FVector2D Unproject(const FVector2D& Drawn) const;
+		/** Horizontal size of one flat unit where it is drawn, relative to the near edge. */
+		double Scale(const FVector2D& Flat) const;
+	};
+	FFloor MakeFloor(const FVector2D& LocalSize) const;
+	/** Where a flat map point is drawn, in local units. */
+	FVector2D ToDrawn(const FVector2D& Flat, const FVector2D& LocalSize) const { return MakeFloor(LocalSize).Project(Flat); }
+
 	/** The visible part of the map for a widget of this size. */
 	struct FMapView
 	{
@@ -243,6 +263,7 @@ private:
 	TArray<FKnightMapMarker> Markers;
 	TArray<FKnightMapQuestMarker> QuestMarkers;
 	TWeakObjectPtr<UWidget> LeaderTarget;
+	FMargin LeaderInset;
 	FName SelectedStageId;
 	FName SelectedQuestId;
 	int32 HoveredIndex = INDEX_NONE;
@@ -252,6 +273,9 @@ private:
 	/** Always-running clock for the idle pulse and the denied shake (Time only runs while something is selected). */
 	float UiClock = 0.f;
 	float DeniedAt = -100.f;
+	/** Radar ping on the floor around a region when it is picked (UiClock time). */
+	float PingAt = -100.f;
+	FName PingStageId;
 
 	/** Map centre in degrees (longitude, latitude), and its glide speed in degrees per second. */
 	FVector2D Center = FVector2D::ZeroVector;

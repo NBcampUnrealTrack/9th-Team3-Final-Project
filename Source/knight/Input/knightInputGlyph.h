@@ -19,7 +19,9 @@ public:
 	void SetFollowInputDevice(bool bFollow);
 	/** Plain label for custom layouts that use the same button positions as the HUD. */
 	static FText GetKeyLabel(const FKey& Key, FName Gamepad);
-	static UWidget* Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font, bool bKeyboardLabelOnly = false);
+	/** bHolo: line keycap of the lobby holograms instead of the grey HUD keycap. */
+	static UWidget* Draw(UWidgetTree& Tree, const FKey& Key, FName Gamepad, FSlateFontInfo Font, bool bKeyboardLabelOnly = false, bool bHolo = false);
+	void SetHoloLook(bool bInHolo);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -35,4 +37,5 @@ private:
 	FKey GamepadKey;
 	bool bKeyboardLabelOnly = false;
 	bool bFollowInputDevice = false;
+	bool bHolo = false;
 };

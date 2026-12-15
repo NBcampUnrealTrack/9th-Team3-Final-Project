@@ -127,9 +127,9 @@ struct FMaintenanceLayoutCheck
 	void CheckPrompt(const TCHAR* Name, const TCHAR* BackKey, const TCHAR* Previous, const TCHAR* NextKey, bool bComparePosition)
 	{
 		auto* Back = Cast<UUserWidget>(Menu->GetWidgetFromName(TEXT("Button_Back")));
-		auto* Glyph = Cast<UknightInputGlyph>(Back->GetWidgetFromName(TEXT("MaintenanceBackKeycap")));
+		auto* Glyph = Cast<UknightInputGlyph>(Back->GetWidgetFromName(TEXT("BackChipKeycap")));
 		Check(GlyphHasText(Glyph, BackKey), TEXT("visible back glyph matches input device"));
-		const FVector2D Position = Back->GetWidgetFromName(TEXT("MaintenanceBackReturn"))->GetCachedGeometry().GetAbsolutePosition();
+		const FVector2D Position = Back->GetWidgetFromName(TEXT("BackChipLabel"))->GetCachedGeometry().GetAbsolutePosition();
 		if (bComparePosition)
 			Check(Position.Equals(FooterLabelPosition, 1.f), TEXT("back label stays aligned after device change"));
 		else
@@ -204,11 +204,11 @@ struct FMaintenanceLayoutCheck
 					Check(Cast<UBorder>(Screen->GetWidgetFromName(FrameName))->Background.DrawAs == ESlateBrushDrawType::NoDrawType,
 						TEXT("content containers introduce no additional rectangular fills"));
 				const UUserWidget* const Back = Cast<UUserWidget>(Menu->GetWidgetFromName(TEXT("Button_Back")));
-				const UWidget* const Footer = Back ? Back->GetWidgetFromName(TEXT("MaintenanceBackFooter")) : nullptr;
+				const UWidget* const Footer = Back ? Back->GetWidgetFromName(TEXT("BackChipContent")) : nullptr;
 				const UWidget* const OldLabel = Back ? Back->GetWidgetFromName(TEXT("Txt_Label")) : nullptr;
 				Check(Footer && Footer->IsVisible() && OldLabel && OldLabel->GetVisibility() == ESlateVisibility::Collapsed,
-					TEXT("Maintenance Back uses compact footer content on existing bound button"));
-			Check(Back && Back->GetWidgetFromName(TEXT("MaintenanceBackKeycap"))->IsVisible(),
+					TEXT("Maintenance Back uses the hologram chip on the existing bound button"));
+			Check(Back && Back->GetWidgetFromName(TEXT("BackChipKeycap"))->IsVisible(),
 				TEXT("Crafting Back label shows the shortcut glyph alongside the existing action"));
 			}
 			else if (Screen->GetDestination() == EKnightMaintenanceDestination::Enhancement)
@@ -282,16 +282,14 @@ struct FMaintenanceLayoutCheck
 				}
 				Check(!Screen->GetWidgetFromName(bSocket ? TEXT("SocketInputHints") : TEXT("EnhancementInputHints")), TEXT("industrial bottom help strip not constructed"));
 				const UUserWidget* Back = Cast<UUserWidget>(Menu->GetWidgetFromName(TEXT("Button_Back")));
-				// The bottom help strip is gone; the Back footer itself shows the device glyph on every destination.
-				Check(Back && Back->GetWidgetFromName(TEXT("MaintenanceBackKeycap"))->IsVisible(),
-					TEXT("right panel retains existing Back action with its shortcut glyph"));
+				Check(Back && Back->GetWidgetFromName(TEXT("BackChipKeycap"))->IsVisible(),
+					TEXT("Back chip shows the shortcut glyph on every maintenance page"));
 				if (Back)
 				{
 					const FGeometry G = Back->GetCachedGeometry();
-					const FVector2D Pos = Root.AbsoluteToLocal(G.LocalToAbsolute(FVector2D::ZeroVector));
 					const FVector2D End = Root.AbsoluteToLocal(G.LocalToAbsolute(G.GetLocalSize()));
-					Check(Pos.X >= Root.GetLocalSize().X * (bSocket ? .77f : .70f) && End.X <= Root.GetLocalSize().X + 1.f
-						&& End.Y <= Root.GetLocalSize().Y + 1.f, TEXT("Back hit area lies entirely inside right side surface"));
+					Check(End.X <= Root.GetLocalSize().X && End.X >= Root.GetLocalSize().X - 140.f
+						&& End.Y <= Root.GetLocalSize().Y && End.Y >= Root.GetLocalSize().Y - 80.f, TEXT("Back chip sits in the bottom-right corner"));
 				}
 			}
 

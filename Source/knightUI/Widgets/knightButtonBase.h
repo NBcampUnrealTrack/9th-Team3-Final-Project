@@ -39,6 +39,12 @@ public:
 	/** Static blue feedback, scoped to the operation-map information panel. */
 	UFUNCTION(BlueprintCallable, Category="Knight|Button")
 	void ConfigureOperationMapButton(bool bInSelectable);
+	/**
+	 * Lobby hologram panel item: the panel owns the label font, colour and the render transform (perspective), so the
+	 * button stops scaling, hides its own focus bar and leaves Txt_Label alone. The title screen shares this blueprint.
+	 */
+	UFUNCTION(BlueprintCallable, Category="Knight|Button")
+	void ConfigureHoloMenuItem();
 	UFUNCTION(BlueprintCallable, Category="Knight|Button")
 	void SetButtonText(const FText& InText);
 
@@ -149,6 +155,7 @@ private:
 	bool bFocusedVisual = false;
 	bool bMaintenancePresentation = false;
 	bool bOperationMapPresentation = false;
+	bool bHoloPresentation = false;
 
 	FTSTicker::FDelegateHandle MotionTicker;
 };

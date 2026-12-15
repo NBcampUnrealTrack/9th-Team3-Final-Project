@@ -7,6 +7,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
+#include "Menu/UI/KnightHoloSurface.h"
 
 namespace
 {
@@ -22,6 +23,29 @@ namespace
 	/** Clicks this close to a region's mark or name also count. */
 	constexpr float MarkerHitRadius = 22.f;
 	constexpr int32 MaxRegions = 8;
+	/** Quest pins on the map; difficulty is picked on the briefing panel, so the table shows regions only. */
+	constexpr bool bShowQuestPins = false;
+
+	// Table shape as fractions of the widget: the near edge spans the width just above the ruler, the far edge is
+	// inset on both sides (the vanishing point sits a little right of centre, like the hangar camera).
+	constexpr double TableTop = .16, TableFarLeft = .12, TableFarRight = .104, TableRuler = 12.0;
+	constexpr int32 TableGridX = 32, TableGridY = 20;
+	constexpr float PinStem = 46.f;
+
+	FColor ToColor(const FLinearColor& Color) { return Color.ToFColor(true); }
+
+	/** Untextured triangle fan (or strip-like quad list) in local units. */
+	void PaintPolygon(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const TArray<FVector2f>& Points, const TArray<FColor>& Colors)
+	{
+		if (Points.Num() < 3) return;
+		TArray<FSlateVertex> Verts;
+		TArray<SlateIndex> Indices;
+		for (int32 Index = 0; Index < Points.Num(); ++Index)
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Geometry.GetAccumulatedRenderTransform(), Points[Index], FVector2f::ZeroVector,
+				Colors.IsValidIndex(Index) ? Colors[Index] : Colors.Last()));
+		for (int32 Index = 1; Index + 1 < Points.Num(); ++Index) Indices.Append({ 0, (SlateIndex)Index, (SlateIndex)(Index + 1) });
+		FSlateDrawElement::MakeCustomVerts(Out, Layer, FSlateResourceHandle(), Verts, Indices, nullptr, 0, 0);
+	}
 
 	FLinearColor WithAlpha(const FLinearColor& Color, float Alpha)
 	{
@@ -62,6 +86,47 @@ namespace
 		const FVector2D TextSize = FSlateApplication::Get().GetRenderer()->GetFontMeasureService()->Measure(Label, Font);
 		return FVector2D(FMath::Max(76.0, TextSize.X + 24.0), FMath::Max(30.0, TextSize.Y + 10.0));
 	}
+}
+
+FVector2D UKnightStageMapWidget::FFloor::Project(const FVector2D& Flat) const
+{
+	const double U = Flat.X / Size.X, V = Flat.Y / Size.Y;
+	const double W = G * U + H * V + 1.0;
+	return FVector2D((A * U + B * V + C) / W, (D * U + E * V + F) / W);
+}
+
+FVector2D UKnightStageMapWidget::FFloor::Unproject(const FVector2D& Drawn) const
+{
+	// (A - G x) u + (B - H x) v = x - C, (D - G y) u + (E - H y) v = y - F
+	const double M00 = A - G * Drawn.X, M01 = B - H * Drawn.X, M10 = D - G * Drawn.Y, M11 = E - H * Drawn.Y;
+	const double Det = M00 * M11 - M01 * M10;
+	if (FMath::IsNearlyZero(Det)) return Drawn;
+	const double R0 = Drawn.X - C, R1 = Drawn.Y - F;
+	return FVector2D((R0 * M11 - M01 * R1) / Det * Size.X, (M00 * R1 - R0 * M10) / Det * Size.Y);
+}
+
+double UKnightStageMapWidget::FFloor::Scale(const FVector2D& Flat) const
+{
+	const FVector2D Left = Project(FVector2D(0.0, Flat.Y)), Right = Project(FVector2D(Size.X, Flat.Y));
+	const FVector2D NearLeft = Project(FVector2D(0.0, Size.Y)), NearRight = Project(Size);
+	return (Right.X - Left.X) / FMath::Max(NearRight.X - NearLeft.X, 1.0);
+}
+
+UKnightStageMapWidget::FFloor UKnightStageMapWidget::MakeFloor(const FVector2D& LocalSize) const
+{
+	// Square-to-quad homography (unit square corners 0,0 1,0 1,1 0,1 -> far left, far right, near right, near left).
+	FFloor Floor;
+	Floor.Size = FVector2D(FMath::Max(LocalSize.X, 1.0), FMath::Max(LocalSize.Y, 1.0));
+	const double W = Floor.Size.X, Bottom = Floor.Size.Y - TableRuler;
+	const FVector2D P0(W * TableFarLeft, Floor.Size.Y * TableTop), P1(W * (1.0 - TableFarRight), Floor.Size.Y * TableTop), P2(W, Bottom), P3(0.0, Bottom);
+	const double Sx = P0.X - P1.X + P2.X - P3.X, Sy = P0.Y - P1.Y + P2.Y - P3.Y;
+	const double Dx1 = P1.X - P2.X, Dx2 = P3.X - P2.X, Dy1 = P1.Y - P2.Y, Dy2 = P3.Y - P2.Y;
+	const double Den = Dx1 * Dy2 - Dx2 * Dy1;
+	Floor.G = FMath::IsNearlyZero(Den) ? 0.0 : (Sx * Dy2 - Dx2 * Sy) / Den;
+	Floor.H = FMath::IsNearlyZero(Den) ? 0.0 : (Dx1 * Sy - Sx * Dy1) / Den;
+	Floor.A = P1.X - P0.X + Floor.G * P1.X; Floor.B = P3.X - P0.X + Floor.H * P3.X; Floor.C = P0.X;
+	Floor.D = P1.Y - P0.Y + Floor.G * P1.Y; Floor.E = P3.Y - P0.Y + Floor.H * P3.Y; Floor.F = P0.Y;
+	return Floor;
 }
 
 UKnightStageMapWidget::UKnightStageMapWidget(const FObjectInitializer& ObjectInitializer)
@@ -182,21 +247,16 @@ bool UKnightStageMapWidget::GetMarkerScreenRect(FName StageId, FSlateRect& OutAb
 	const FVector2D LocalSize = Geometry.GetLocalSize();
 	if (!Marker || LocalSize.IsNearlyZero()) return false;
 	const FMapView View = MakeView(LocalSize);
+	const FFloor Floor = MakeFloor(LocalSize);
 	const FVector2D Position = ToLocal(Marker->Location, View);
 	if (!FSlateRect(FVector2D::ZeroVector, LocalSize).ContainsPoint(Position)) return false;
-	// The painted edge reaches about 1.2x the radius; the name and status sit below it.
+	// The painted edge reaches about 1.2x the radius on the table; the name pin stands above the centre.
 	const double Reach = Marker->RegionRadius * View.PixelsPerDegree * 1.2;
-	FSlateRect Local(Position.X - Reach, Position.Y - Reach, Position.X + Reach, Position.Y + Reach + 44.0);
-	if (FSlateApplication::IsInitialized())
-	{
-		const FSlateFontInfo Font = QuestFont(LabelTextStyle);
-		for (const FKnightMapQuestMarker& Pin : QuestMarkers)
-		{
-			if (Pin.RegionId != StageId) continue;
-			const FVector2D PinCenter = ToLocal(Pin.Location, View), Half = QuestPinSize(Pin.Label, Font) * .5;
-			Local = Local.Expand(FSlateRect(PinCenter - Half, PinCenter + Half));
-		}
-	}
+	const FVector2D Drawn = Floor.Project(Position);
+	FSlateRect Local(Drawn, Drawn);
+	for (const FVector2D& Corner : { FVector2D(-Reach, -Reach), FVector2D(Reach, -Reach), FVector2D(Reach, Reach), FVector2D(-Reach, Reach) })
+		Local = Local.Expand(FSlateRect(Floor.Project(Position + Corner), Floor.Project(Position + Corner)));
+	Local = Local.Expand(FSlateRect(Drawn.X - 8.0, Local.Top - 50.0, Drawn.X + 200.0, Drawn.Y));
 	Local = FSlateRect(FMath::Max(Local.Left, 0.0), FMath::Max(Local.Top, 0.0), FMath::Min(Local.Right, LocalSize.X), FMath::Min(Local.Bottom, LocalSize.Y));
 	const FVector2D TopLeft = Geometry.LocalToAbsolute(FVector2D(Local.Left, Local.Top));
 	const FVector2D BottomRight = Geometry.LocalToAbsolute(FVector2D(Local.Right, Local.Bottom));
@@ -217,6 +277,8 @@ void UKnightStageMapWidget::SetSelectedStage(FName StageId)
 	if (StageId != SelectedStageId)
 	{
 		SelectTime = Time;
+		PingAt = UiClock;
+		PingStageId = StageId;
 	}
 	SelectedStageId = StageId;
 }
@@ -336,6 +398,9 @@ void UKnightStageMapWidget::NativeTick(const FGeometry& MyGeometry, float InDelt
 		Weight = FMath::FInterpConstantTo(Weight, Marker.StageId == SelectedStageId ? 1.f : 0.f,
 			InDeltaTime, 1.f / FMath::Max(.01f, SelectionFadeDuration));
 	}
+	// The ping, the rising beam and the table's scan band are painted here, not in the material, and the band never
+	// stops, so the table repaints every frame while it is on screen.
+	if (const TSharedPtr<SWidget> Slate = GetCachedWidget()) Slate->Invalidate(EInvalidateWidgetReason::Paint);
 	const FVector2D LocalSize = MyGeometry.GetLocalSize();
 	const FMapView View = MakeView(LocalSize);
 
@@ -404,6 +469,7 @@ int32 UKnightStageMapWidget::FindMarkerAt(const FVector2D& LocalPosition, const 
 
 int32 UKnightStageMapWidget::FindQuestMarkerAt(const FVector2D& LocalPosition, const FVector2D& LocalSize) const
 {
+	if (!bShowQuestPins) return INDEX_NONE;
 	if (!FSlateApplication::IsInitialized()) return INDEX_NONE;
 	const FMapView View = MakeView(LocalSize);
 	const FSlateFontInfo Font = QuestFont(LabelTextStyle);
@@ -468,15 +534,16 @@ FReply UKnightStageMapWidget::NativeOnMouseMove(const FGeometry& InGeometry, con
 	if (!bDragging)
 	{
 		PadFocusStageId = NAME_None; // The mouse takes over from the gamepad focus.
-		const FVector2D Local = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		const FVector2D Local = MakeFloor(LocalSize).Unproject(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 		SetHoveredQuest(FindQuestMarkerAt(Local, LocalSize));
 		SetHovered(HoveredQuestIndex == INDEX_NONE ? FindMarkerAt(Local, LocalSize) : INDEX_NONE);
 		return FReply::Unhandled();
 	}
 
 	const FVector2D Screen = InMouseEvent.GetScreenSpacePosition();
-	// Work in local units so the feel does not change with the window size.
-	const FVector2D Delta = InGeometry.AbsoluteToLocal(Screen) - InGeometry.AbsoluteToLocal(DragLast);
+	// Work in flat map units so the table moves with the cursor at any depth and window size.
+	const FFloor Floor = MakeFloor(LocalSize);
+	const FVector2D Delta = Floor.Unproject(InGeometry.AbsoluteToLocal(Screen)) - Floor.Unproject(InGeometry.AbsoluteToLocal(DragLast));
 	DragLast = Screen;
 	if (!bDragMoved && !bGuideLock && FVector2D::Distance(InGeometry.AbsoluteToLocal(Screen), InGeometry.AbsoluteToLocal(DragStart)) > ClickSlop)
 	{
@@ -513,7 +580,7 @@ FReply UKnightStageMapWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry,
 	}
 	if (!bDragMoved)
 	{
-		const FVector2D Local = InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition());
+		const FVector2D Local = MakeFloor(InGeometry.GetLocalSize()).Unproject(InGeometry.AbsoluteToLocal(InMouseEvent.GetScreenSpacePosition()));
 		const int32 QuestIndex = FindQuestMarkerAt(Local, InGeometry.GetLocalSize());
 		if (QuestIndex != INDEX_NONE)
 		{
@@ -539,6 +606,8 @@ FReply UKnightStageMapWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry,
 		else if (Index != INDEX_NONE)
 		{
 			const bool bNewRegion = SelectedStageId != Markers[Index].StageId;
+			PingAt = UiClock; // Clicking the open region again still answers with a ping.
+			PingStageId = Markers[Index].StageId;
 			SetSelectedStage(Markers[Index].StageId);
 			if (bNewRegion) FocusStage(SelectedStageId);
 			if (FSlateApplication::IsInitialized())
@@ -584,17 +653,106 @@ int32 UKnightStageMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry
 	LayerId = Super::NativePaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 	const FVector2D LocalSize = AllottedGeometry.GetLocalSize();
 	const FMapView View = MakeView(LocalSize);
+	const FFloor Floor = MakeFloor(LocalSize);
 	const float Opacity = InWidgetStyle.GetColorAndOpacityTint().A;
 	const FSlateRect Bounds(FVector2D::ZeroVector, LocalSize);
 	if (bTransitionReveal && TransitionReveal <= 0.f) return LayerId;
-
-	// Everything but the leader line stays inside the map.
-	OutDrawElements.PushClip(FSlateClippingZone(AllottedGeometry));
-	if (bTransitionReveal)
-		OutDrawElements.PushClip(FSlateClippingZone(AllottedGeometry.MakeChild(FVector2D(LocalSize.X * TransitionReveal, LocalSize.Y), FSlateLayoutTransform())));
-	if (MapMID)
+	// The reveal sweeps across the table in map space, so its edge follows the perspective.
+	const double RevealX = bTransitionReveal ? LocalSize.X * TransitionReveal : LocalSize.X;
+	auto Drawn = [&](const FVector2D& Flat) { return FVector2f(Floor.Project(Flat)); };
+	auto Lines = [&](const TArray<FVector2f>& Points, const FLinearColor& Color, float Thickness)
 	{
-		FSlateDrawElement::MakeBox(OutDrawElements, ++LayerId, AllottedGeometry.ToPaintGeometry(), &MapBrush, ESlateDrawEffect::None, FLinearColor(1.f, 1.f, 1.f, Opacity));
+		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, WithAlpha(Color, Opacity), true, Thickness);
+	};
+	/** A flat polyline laid on the table, subdivided so long edges bend with the projection. */
+	auto FloorLines = [&](const TArray<FVector2D>& Flat, const FLinearColor& Color, float Thickness, int32 Steps = 1)
+	{
+		TArray<FVector2f> Points;
+		for (int32 Index = 0; Index < Flat.Num(); ++Index)
+		{
+			if (Index == 0) { Points.Add(Drawn(Flat[0])); continue; }
+			for (int32 Step = 1; Step <= Steps; ++Step) Points.Add(Drawn(FMath::Lerp(Flat[Index - 1], Flat[Index], double(Step) / Steps)));
+		}
+		Lines(Points, Color, Thickness);
+	};
+
+	OutDrawElements.PushClip(FSlateClippingZone(AllottedGeometry));
+
+	// Navy glass under the dots, so the table reads as one surface over the busy hangar.
+	const FVector2f Far0 = Drawn(FVector2D(0.0, 0.0)), Far1 = Drawn(FVector2D(RevealX, 0.0));
+	const FVector2f Near1 = Drawn(FVector2D(RevealX, LocalSize.Y)), Near0 = Drawn(FVector2D(0.0, LocalSize.Y));
+	{
+		using namespace KnightHolo;
+		const FColor FarFill = ToColor(Col(Glass, .58f * Opacity)), NearFill = ToColor(Col(Tint, .66f * Opacity));
+		PaintPolygon(OutDrawElements, ++LayerId, AllottedGeometry, { Far0, Far1, Near1, Near0 }, { FarFill, FarFill, NearFill, NearFill });
+	}
+
+	// Map material on a subdivided grid: Slate interpolates texture coordinates per triangle without perspective, so
+	// small cells keep the dots straight across the trapezoid.
+	if (MapMID && FSlateApplication::IsInitialized())
+	{
+		const FSlateResourceHandle Handle = FSlateApplication::Get().GetRenderer()->GetResourceHandle(MapBrush);
+		const FSlateRenderTransform& Render = AllottedGeometry.GetAccumulatedRenderTransform();
+		const float PixelScale = AllottedGeometry.Scale;
+		const FColor Tint = FLinearColor(1.f, 1.f, 1.f, Opacity).ToFColor(false);
+		const double MaxU = RevealX / LocalSize.X;
+		TArray<FSlateVertex> Verts;
+		TArray<SlateIndex> Indices;
+		Verts.Reserve((TableGridX + 1) * (TableGridY + 1));
+		for (int32 Y = 0; Y <= TableGridY; ++Y)
+			for (int32 X = 0; X <= TableGridX; ++X)
+			{
+				const double U = FMath::Min(double(X) / TableGridX, MaxU), V = double(Y) / TableGridY;
+				FSlateVertex Vertex = FSlateVertex::Make<ESlateVertexRounding::Disabled>(Render, Drawn(FVector2D(U * LocalSize.X, V * LocalSize.Y)),
+					FVector4f(U, V, 1.f, 1.f), FVector2f(U, V), Tint);
+				Vertex.PixelSize[0] = (uint16)FMath::RoundToInt(LocalSize.X * PixelScale);
+				Vertex.PixelSize[1] = (uint16)FMath::RoundToInt(LocalSize.Y * PixelScale);
+				Verts.Add(Vertex);
+			}
+		for (int32 Y = 0; Y < TableGridY; ++Y)
+			for (int32 X = 0; X < TableGridX; ++X)
+			{
+				const SlateIndex I0 = Y * (TableGridX + 1) + X, I1 = I0 + 1, I2 = I0 + TableGridX + 1, I3 = I2 + 1;
+				Indices.Append({ I0, I1, I3, I0, I3, I2 });
+			}
+		FSlateDrawElement::MakeCustomVerts(OutDrawElements, ++LayerId, Handle, Verts, Indices, nullptr, 0, 0);
+	}
+
+	// Screen scanlines over the table (every 3 units, like the panel glass) and a soft band that rolls from the far
+	// edge to the near edge every few seconds. Both are cut to the drawn trapezoid; its sides are straight lines.
+	{
+		using namespace KnightHolo;
+		auto EdgeX = [&](float Y, bool bRight)
+		{
+			const FVector2f A = bRight ? Far1 : Far0, B = bRight ? Near1 : Near0;
+			return FMath::Lerp(A.X, B.X, FMath::Clamp((Y - A.Y) / FMath::Max(1.f, B.Y - A.Y), 0.f, 1.f));
+		};
+		const float Top = Far0.Y, Bottom = Near0.Y;
+		TArray<FSlateVertex> Verts;
+		TArray<SlateIndex> Indices;
+		const FSlateRenderTransform& Render = AllottedGeometry.GetAccumulatedRenderTransform();
+		auto Strip = [&](float Y0, float Y1, const FColor& Color0, const FColor& Color1)
+		{
+			const SlateIndex Base = (SlateIndex)Verts.Num();
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Render, FVector2f(EdgeX(Y0, false), Y0), FVector2f::ZeroVector, Color0));
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Render, FVector2f(EdgeX(Y0, true), Y0), FVector2f::ZeroVector, Color0));
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Render, FVector2f(EdgeX(Y1, true), Y1), FVector2f::ZeroVector, Color1));
+			Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(Render, FVector2f(EdgeX(Y1, false), Y1), FVector2f::ZeroVector, Color1));
+			Indices.Append({ Base, (SlateIndex)(Base + 1), (SlateIndex)(Base + 2), Base, (SlateIndex)(Base + 2), (SlateIndex)(Base + 3) });
+		};
+		const FColor Scan = ToColor(Col(Ink, .035f * Opacity));
+		for (float Y = Top + 1.f; Y < Bottom; Y += 3.f) Strip(Y, FMath::Min(Y + 1.f, Bottom), Scan, Scan);
+		// Band: 90 units tall, 4.5 s from far to near, then a short pause before the next pass.
+		const float Height = 90.f, Pass = FMath::Fmod(UiClock, 5.5f) / 4.5f;
+		if (Pass < 1.f)
+		{
+			const float Mid = FMath::Lerp(Top - Height * .5f, Bottom + Height * .5f, Pass);
+			const float Y0 = FMath::Max(Top, Mid - Height * .5f), Y1 = FMath::Min(Bottom, Mid + Height * .5f);
+			auto At = [&](float Y) { return ToColor(Col(Accent, .07f * Opacity * (1.f - FMath::Abs(Y - Mid) / (Height * .5f)))); };
+			if (Y0 < Mid && Mid < Y1) { Strip(Y0, Mid, At(Y0), At(Mid)); Strip(Mid, Y1, At(Mid), At(Y1)); }
+			else if (Y0 < Y1) Strip(Y0, Y1, At(Y0), At(Y1));
+		}
+		if (Indices.Num()) FSlateDrawElement::MakeCustomVerts(OutDrawElements, ++LayerId, FSlateResourceHandle(), Verts, Indices, nullptr, 0, 0);
 	}
 
 	FSlateFontInfo Font;
@@ -605,133 +763,178 @@ int32 UKnightStageMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry
 		LabelColor = Style->Color;
 	}
 	const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+	// Pin text matches the briefing panel's type rather than the old flat-map label style.
+	if (Font.FontObject) Font = FKnightHoloSurface::MakeFont(TEXT("Regular"), 19, 60);
+	const FSlateFontInfo SelectedFont = FKnightHoloSurface::MakeFont(TEXT("Bold"), 19, 60);
+	const FSlateFontInfo StatusFont = FKnightHoloSurface::MakeFont(TEXT("Regular"), 13, 40);
+	const FSlateFontInfo TagFont = FKnightHoloSurface::MakeFont(TEXT("Regular"), 11, 40);
+	const FSlateBrush* const White = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
 
+	// Marks, rings and the beam lie on (or rise from) the table; names stand upright on pins.
 	++LayerId;
-	TArray<FVector2f> Points;
-	FVector2D SelectedPosition = FVector2D::ZeroVector;
-	bool bSelectedVisible = false;
 	for (int32 Index = 0; Index < Markers.Num(); ++Index)
 	{
 		const FKnightMapMarker& Marker = Markers[Index];
 		const FVector2D Position = ToLocal(Marker.Location, View);
+		if (!Bounds.ContainsPoint(Position) || Position.X > RevealX) continue;
 		const bool bSelected = Marker.StageId == SelectedStageId;
 		const bool bHovered = Index == HoveredIndex;
 		const float RegionPixels = Marker.RegionRadius * View.PixelsPerDegree;
+		const FVector2f Base = Drawn(Position);
+		const float Depth = static_cast<float>(Floor.Scale(Position));
 
-
-		// Diamond mark on the centre.
+		// Diamond on the floor.
 		const FLinearColor MarkColor = bSelected ? MapBlue : (Marker.bLocked ? LockedGrey : (bHovered ? MapWhite : MapFrost));
-		constexpr float Mark = 6.f;
-		Points = { FVector2f(Position) + FVector2f(0.f, -Mark), FVector2f(Position) + FVector2f(Mark, 0.f), FVector2f(Position) + FVector2f(0.f, Mark),
-			FVector2f(Position) + FVector2f(-Mark, 0.f), FVector2f(Position) + FVector2f(0.f, -Mark) };
-		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, WithAlpha(MarkColor, Opacity), true, 1.5f);
+		constexpr double Mark = 6.0;
+		FloorLines({ Position + FVector2D(0, -Mark), Position + FVector2D(Mark, 0), Position + FVector2D(0, Mark), Position + FVector2D(-Mark, 0), Position + FVector2D(0, -Mark) },
+			MarkColor, 1.5f);
 
+		// Radar ping: three rings run out across the floor from the region's edge and fade.
+		if (Marker.StageId == PingStageId)
+		{
+			const float Since = UiClock - PingAt;
+			for (int32 Wave = 0; Wave < 3; ++Wave)
+			{
+				const float T = (Since - Wave * .2f) / .95f;
+				if (T <= 0.f || T >= 1.f) continue;
+				const double Radius = RegionPixels * (1.0 + 2.0 * (1.0 - FMath::Square(1.0 - T)));
+				TArray<FVector2D> Circle;
+				for (int32 Step = 0; Step <= 56; ++Step)
+				{
+					const double Angle = 2.0 * PI * Step / 56;
+					Circle.Add(Position + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Radius);
+				}
+				FloorLines(Circle, WithAlpha(MapBlue, .7f * FMath::Pow(1.f - T, 1.5f)), Wave == 0 ? 2.f : 1.5f);
+			}
+		}
+
+		const float Weight = bSelected ? FMath::Max(SelectionWeights.FindRef(Marker.StageId), .001f) : 0.f;
 		if (bSelected)
 		{
-			SelectedPosition = Position;
-			bSelectedVisible = Bounds.ContainsPoint(Position);
-		}
-		if (!Marker.Label.IsEmpty() && Font.FontObject)
-		{
-			// The name sits under the region, past the widest wobble (about 1.2x the radius).
-			const FVector2D TextSize = Measure->Measure(Marker.Label, Font);
-			FSlateFontInfo StatusFont = Font; StatusFont.Size = FMath::Min(Font.Size, 16);
-			double BlockHeight = TextSize.Y + 3.f;
-			for (const FText& State : { Marker.Availability, Marker.ClearHistory })
-				if (!State.IsEmpty()) BlockHeight += Measure->Measure(State, StatusFont).Y + 2.f;
-			// Keep authored region/pin locations unchanged. When the block cannot fit below
-			// a visible southern region, put it above the silhouette instead of clipping it.
-			double LabelY = Position.Y + RegionPixels * 1.2 + 4.0;
-			if (Bounds.ContainsPoint(Position) && LabelY + BlockHeight > LocalSize.Y - 10.f)
-				LabelY = FMath::Max(10.0, Position.Y - RegionPixels * 1.2 - BlockHeight - 4.0);
-			const FVector2f TextPosition(Position.X - TextSize.X * 0.5, LabelY);
-			const FLinearColor TextColor = bSelected ? MapWhite : (Marker.bLocked ? FrostDim : (bHovered ? MapWhite : LabelColor));
-			FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(TextSize), FSlateLayoutTransform(TextPosition + FVector2f(1.f, 1.f))),
-				Marker.Label, Font, ESlateDrawEffect::None, FLinearColor(0.f, 0.01f, 0.03f, 0.85f * Opacity));
-			FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(TextSize), FSlateLayoutTransform(TextPosition)),
-				Marker.Label, Font, ESlateDrawEffect::None, WithAlpha(TextColor, Opacity));
-			double StatusY = TextPosition.Y + TextSize.Y + 3.f;
-			// "출격 가능" (with a drawn play mark) breathes with the region; "잠김" stays dim.
-			const float Pulse = GetAvailablePulse(Index);
-			const FLinearColor StateColor = bSelected ? MapBlue : Marker.bLocked ? FrostDim
-				: FMath::Lerp(MapFrost, MapBlue, FMath::Clamp((Pulse - .3f) / .45f, 0.f, 1.f));
-			for (const FText& State : { Marker.Availability, Marker.ClearHistory })
+			// Two rings on the floor around the region, then a light column from its centre.
+			for (const double Ring : { 1.45, 1.75 })
 			{
-				if (State.IsEmpty()) continue;
-				const FVector2D StateSize = Measure->Measure(State, StatusFont);
-				const bool bReadyBadge = !Marker.bLocked && State.EqualTo(Marker.Availability);
-				const float MarkWidth = bReadyBadge ? 10.f : 0.f;
-				const float StateX = static_cast<float>(Position.X - (StateSize.X + MarkWidth) * .5) + MarkWidth;
-				if (bReadyBadge)
+				TArray<FVector2D> Circle;
+				for (int32 Step = 0; Step <= 48; ++Step)
 				{
-					// Drawn, not a glyph: the label font and the translations stay free of symbol characters.
-					const float Mid = static_cast<float>(StatusY + StateSize.Y * .5);
-					Points = { FVector2f(StateX - 9.f, Mid - 4.f), FVector2f(StateX - 3.f, Mid), FVector2f(StateX - 9.f, Mid + 4.f), FVector2f(StateX - 9.f, Mid - 4.f) };
-					FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Points, ESlateDrawEffect::None,
-						WithAlpha(StateColor, .86f * Opacity), true, 1.5f);
+					const double Angle = 2.0 * PI * Step / 48;
+					Circle.Add(Position + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * RegionPixels * Ring);
 				}
-				FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(StateSize),
-					FSlateLayoutTransform(FVector2f(StateX, StatusY))), State, StatusFont,
-					ESlateDrawEffect::None, WithAlpha(StateColor, .86f * Opacity));
-				StatusY += StateSize.Y + 2.f;
+				FloorLines(Circle, MapBlue * FLinearColor(1, 1, 1, (Ring < 1.6 ? .34f : .18f) * Weight), 1.f);
 			}
+			const float Height = (PinStem + 110.f) * Weight;
+			const FColor Core = ToColor(WithAlpha(MapBlue, .95f * Opacity)), Clear = ToColor(WithAlpha(MapBlue, 0.f));
+			const FColor Glow = ToColor(WithAlpha(MapBlue, .3f * Opacity));
+			for (const float Half : { 16.f * Depth, 2.f })
+			{
+				const FColor Bottom = Half > 2.f ? Glow : Core;
+				PaintPolygon(OutDrawElements, ++LayerId, AllottedGeometry,
+					{ Base + FVector2f(-Half, 0.f), Base + FVector2f(Half, 0.f), Base + FVector2f(Half * .6f, -Height), Base + FVector2f(-Half * .6f, -Height) },
+					{ Bottom, Bottom, Clear, Clear });
+			}
+		}
+
+		if (Marker.Label.IsEmpty() || !Font.FontObject) continue;
+		// Pin: stem up from the mark, a short tick, then the name with one status line under it.
+		const FText Status = Marker.bLocked ? (Marker.LockReason.IsEmpty() ? Marker.Availability : Marker.LockReason)
+			: (!Marker.ClearHistory.IsEmpty() ? Marker.ClearHistory : Marker.Availability);
+		const FText LockTag = NSLOCTEXT("KnightStageMap", "LockedTag", "잠김");
+		const FSlateFontInfo& NameFont = bSelected ? SelectedFont : Font;
+		const FVector2D NameSize = Measure->Measure(Marker.Label, NameFont);
+		const FVector2D StatusSize = Status.IsEmpty() ? FVector2D::ZeroVector : Measure->Measure(Status, StatusFont);
+		const FVector2D TagSize = Marker.bLocked ? Measure->Measure(LockTag, TagFont) + FVector2D(8.0, 2.0) : FVector2D::ZeroVector;
+		const float BlockWidth = static_cast<float>(FMath::Max(NameSize.X + (Marker.bLocked ? TagSize.X + 6.0 : 0.0), StatusSize.X));
+		// The name clears the drawn top of the region so the outline stays readable.
+		const float RegionTop = Drawn(Position - FVector2D(0.0, RegionPixels * 1.2)).Y;
+		const float NameMid = FMath::Max(FMath::Min(Base.Y - PinStem * FMath::Lerp(.8f, 1.f, Depth), RegionTop - 6.f - static_cast<float>(StatusSize.Y + NameSize.Y * .5)),
+			static_cast<float>(NameSize.Y) * .5f + 2.f);
+		// Text goes right of the stem unless that would leave the map.
+		const bool bLeft = Base.X + 12.f + BlockWidth > LocalSize.X - 6.f;
+		const float Side = bLeft ? -1.f : 1.f;
+		const float TextX = bLeft ? Base.X - 12.f - BlockWidth : Base.X + 12.f;
+		const FLinearColor StemColor = bSelected ? MapBlue : (Marker.bLocked ? FrostDim : MapFrost);
+		Lines({ Base + FVector2f(0.f, -3.f), FVector2f(Base.X, NameMid), FVector2f(Base.X + Side * 7.f, NameMid) }, WithAlpha(StemColor, bSelected ? 1.f : .7f), 1.f);
+		const FLinearColor TextColor = bSelected ? MapWhite : (Marker.bLocked ? FrostDim : (bHovered ? MapWhite : LabelColor));
+		const FVector2f NamePos(TextX, NameMid - static_cast<float>(NameSize.Y) * .5f);
+		FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(NameSize), FSlateLayoutTransform(NamePos + FVector2f(1.f, 1.f))),
+			Marker.Label, NameFont, ESlateDrawEffect::None, FLinearColor(0.f, 0.01f, 0.03f, 0.85f * Opacity));
+		FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(NameSize), FSlateLayoutTransform(NamePos)),
+			Marker.Label, NameFont, ESlateDrawEffect::None, WithAlpha(TextColor, Opacity));
+		if (Marker.bLocked)
+		{
+			const FVector2f TagPos(NamePos.X + static_cast<float>(NameSize.X) + 6.f, NameMid - static_cast<float>(TagSize.Y) * .5f);
+			const FVector2f TagEnd = TagPos + FVector2f(TagSize);
+			Lines({ TagPos, FVector2f(TagEnd.X, TagPos.Y), TagEnd, FVector2f(TagPos.X, TagEnd.Y), TagPos }, WithAlpha(FrostDim, .9f), 1.f);
+			FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(TagSize - FVector2D(8.0, 2.0)),
+				FSlateLayoutTransform(TagPos + FVector2f(4.f, 1.f))), LockTag, TagFont, ESlateDrawEffect::None, WithAlpha(FrostDim, Opacity));
+		}
+		if (!Status.IsEmpty())
+		{
+			// "출격 가능" breathes with the region; a clear record or the unlock condition stays still.
+			const float Pulse = GetAvailablePulse(Index);
+			const bool bReady = !Marker.bLocked && Status.EqualTo(Marker.Availability);
+			const FLinearColor StateColor = bSelected ? MapBlue : Marker.bLocked ? FrostDim
+				: bReady ? FMath::Lerp(MapFrost, MapBlue, FMath::Clamp((Pulse - .3f) / .45f, 0.f, 1.f)) : MapFrost;
+			FSlateDrawElement::MakeText(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(StatusSize),
+				FSlateLayoutTransform(FVector2f(TextX, NamePos.Y + static_cast<float>(NameSize.Y) + 1.f))), Status, StatusFont,
+				ESlateDrawEffect::None, WithAlpha(StateColor, .86f * Opacity));
 		}
 	}
 
-	// Quest pins share the region's map coordinates, so dragging and zooming cannot separate them from the land.
-	const FSlateFontInfo PinFont = QuestFont(LabelTextStyle);
-	const FSlateBrush* const PinBrush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
-	for (int32 Index = 0; Index < QuestMarkers.Num(); ++Index)
+	if (bShowQuestPins)
 	{
-		const FKnightMapQuestMarker& Marker = QuestMarkers[Index];
-		const FVector2D Position = ToLocal(Marker.Location, View);
-		const FVector2D PinSize = QuestPinSize(Marker.Label, PinFont);
-		const FVector2D TopLeft = Position - PinSize * 0.5;
-		if (!Bounds.ContainsPoint(Position)) continue;
-		const bool bSelected = Marker.QuestId == SelectedQuestId;
-		const bool bHovered = Index == HoveredQuestIndex;
-		const FLinearColor Edge = bSelected ? MapBlue : (Marker.bLocked ? LockedGrey : (bHovered ? MapWhite : MapFrost));
-		FSlateDrawElement::MakeBox(OutDrawElements, ++LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2f(PinSize), FSlateLayoutTransform(FVector2f(TopLeft))),
-			PinBrush, ESlateDrawEffect::None, WithAlpha(Edge, Opacity));
-		FSlateDrawElement::MakeBox(OutDrawElements, ++LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2f(PinSize - FVector2D(2.0)), FSlateLayoutTransform(FVector2f(TopLeft + FVector2D(1.0)))),
-			PinBrush, ESlateDrawEffect::None, WithAlpha(FLinearColor(FColor(15, 25, 35)), 0.94f * Opacity));
-		const FVector2D TextSize = Measure->Measure(Marker.Label, PinFont);
-		const FVector2D TextPosition = Position - TextSize * 0.5;
-		FSlateDrawElement::MakeText(OutDrawElements, ++LayerId,
-			AllottedGeometry.ToPaintGeometry(FVector2f(TextSize), FSlateLayoutTransform(FVector2f(TextPosition))),
-			Marker.Label, PinFont, ESlateDrawEffect::None, WithAlpha(Marker.bLocked ? FrostDim : (bSelected ? MapBlue : MapWhite), Opacity));
+		const FSlateFontInfo PinFont = QuestFont(LabelTextStyle);
+		for (int32 Index = 0; Index < QuestMarkers.Num(); ++Index)
+		{
+			const FKnightMapQuestMarker& Marker = QuestMarkers[Index];
+			const FVector2D Position = ToLocal(Marker.Location, View);
+			if (!Bounds.ContainsPoint(Position)) continue;
+			const FVector2D PinSize = QuestPinSize(Marker.Label, PinFont);
+			const FVector2D TopLeft = FVector2D(Drawn(Position)) - PinSize * 0.5;
+			const bool bSelected = Marker.QuestId == SelectedQuestId;
+			const FLinearColor Edge = bSelected ? MapBlue : (Marker.bLocked ? LockedGrey : (Index == HoveredQuestIndex ? MapWhite : MapFrost));
+			FSlateDrawElement::MakeBox(OutDrawElements, ++LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(PinSize), FSlateLayoutTransform(FVector2f(TopLeft))),
+				White, ESlateDrawEffect::None, WithAlpha(Edge, Opacity));
+			const FVector2D TextSize = Measure->Measure(Marker.Label, PinFont);
+			FSlateDrawElement::MakeText(OutDrawElements, ++LayerId, AllottedGeometry.ToPaintGeometry(FVector2f(TextSize),
+				FSlateLayoutTransform(FVector2f(TopLeft + (PinSize - TextSize) * .5))), Marker.Label, PinFont, ESlateDrawEffect::None, WithAlpha(MapWhite, Opacity));
+		}
 	}
 
 	PaintLockTooltip(AllottedGeometry, OutDrawElements, LayerId, Bounds, Opacity);
 
-	// Thin frame with brighter corner ticks.
-	const FVector2f Size(LocalSize);
-	Points = { FVector2f(0.5f, 0.5f), FVector2f(Size.X - 0.5f, 0.5f), FVector2f(Size.X - 0.5f, Size.Y - 0.5f), FVector2f(0.5f, Size.Y - 0.5f), FVector2f(0.5f, 0.5f) };
-	FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, WithAlpha(MapFrost, 0.3f * Opacity), true, 1.f);
-	constexpr float Tick = 18.f;
-	for (const FVector2f& Corner : { FVector2f(1.f, 1.f), FVector2f(Size.X - 1.f, 1.f), FVector2f(Size.X - 1.f, Size.Y - 1.f), FVector2f(1.f, Size.Y - 1.f) })
+	// Table edge with corner ticks, and a ruler along the near edge.
+	const FVector2D Size = LocalSize;
+	FloorLines({ FVector2D(0, 0), FVector2D(Size.X, 0), Size, FVector2D(0, Size.Y), FVector2D(0, 0) }, WithAlpha(MapFrost, .3f), 1.f, 8);
+	constexpr double Tick = 22.0;
+	for (const FVector2D& Corner : { FVector2D(0, 0), FVector2D(Size.X, 0), Size, FVector2D(0, Size.Y) })
 	{
-		const FVector2f Inward(Corner.X < Size.X * 0.5f ? 1.f : -1.f, Corner.Y < Size.Y * 0.5f ? 1.f : -1.f);
-		Points = { Corner + FVector2f(Inward.X * Tick, 0.f), Corner, Corner + FVector2f(0.f, Inward.Y * Tick) };
-		FSlateDrawElement::MakeLines(OutDrawElements, LayerId, AllottedGeometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, WithAlpha(MapFrost, 0.9f * Opacity), true, 2.f);
+		const FVector2D Inward(Corner.X < Size.X * .5 ? 1.0 : -1.0, Corner.Y < Size.Y * .5 ? 1.0 : -1.0);
+		FloorLines({ Corner + FVector2D(Inward.X * Tick, 0), Corner, Corner + FVector2D(0, Inward.Y * Tick) }, WithAlpha(MapFrost, .9f), 2.f);
+	}
+	{
+		const FVector2f NearLeft = Drawn(FVector2D(0, Size.Y)), NearRight = Drawn(Size);
+		const int32 Count = FMath::Max(8, FMath::RoundToInt((NearRight.X - NearLeft.X) / 24.f));
+		for (int32 Step = 0; Step <= Count; ++Step)
+		{
+			const float X = FMath::Lerp(NearLeft.X, NearRight.X, float(Step) / Count);
+			const float Length = Step % 5 == 0 ? 8.f : 4.f;
+			Lines({ FVector2f(X, NearLeft.Y + 2.f), FVector2f(X, NearLeft.Y + 2.f + Length) }, WithAlpha(MapFrost, Step % 5 == 0 ? .6f : .35f), 1.f);
+		}
 	}
 	if (bTransitionReveal)
 	{
-		OutDrawElements.PopClip();
-		// Lightweight, non-interactive Slate scan. Both halo and short tail remain
-		// clipped to the real map bounds; no render target or off-map overlay.
-		const float X = LocalSize.X * TransitionReveal;
+		// Scan line across the table: a halo and a short tail, laid on the floor like everything else.
+		const double X = RevealX;
 		const float Glow = FMath::Max(2.f, TransitionGlow);
 		const float Direction = bTransitionRetreating ? 1.f : -1.f;
-		const FSlateBrush* Brush = FCoreStyle::Get().GetBrush(TEXT("WhiteBrush"));
 		const FLinearColor Blue(FColor(102, 169, 211));
-		auto Strip = [&](float Offset, float Width, float Alpha)
+		auto Strip = [&](double Offset, double Width, float Alpha)
 		{
-			FSlateDrawElement::MakeBox(OutDrawElements, ++LayerId,
-				AllottedGeometry.ToPaintGeometry(FVector2f(Width, LocalSize.Y), FSlateLayoutTransform(FVector2f(X + Offset - Width * .5f, 0))),
-				Brush, ESlateDrawEffect::None, WithAlpha(Blue, Alpha * TransitionScan * Opacity));
+			const double Left = X + Offset - Width * .5, Right = Left + Width;
+			const FColor Color = ToColor(WithAlpha(Blue, Alpha * TransitionScan * Opacity));
+			PaintPolygon(OutDrawElements, ++LayerId, AllottedGeometry,
+				{ Drawn(FVector2D(Left, 0)), Drawn(FVector2D(Right, 0)), Drawn(FVector2D(Right, Size.Y)), Drawn(FVector2D(Left, Size.Y)) }, { Color });
 		};
 		for (int32 I = -24; I <= 24; ++I)
 		{
@@ -740,30 +943,9 @@ int32 UKnightStageMapWidget::NativePaint(const FPaintArgs& Args, const FGeometry
 			const float Tail = Offset * Direction > 0.f ? .12f * FMath::Exp(-FMath::Abs(Offset) / Glow) : 0.f;
 			Strip(Offset, Glow / 8.f, Halo + Tail);
 		}
-		Strip(0.f, TransitionWidth, .8f);
+		Strip(0.0, TransitionWidth, .8f);
 	}
 	OutDrawElements.PopClip();
-
-	// Leader line: mark → diagonal → short shelf → panel edge (same shape as the lock-on marker).
-	// The panel rectangle must come from its paint-space geometry like AllottedGeometry; its tick-space (cached) geometry is in
-	// desktop coordinates and only lines up when the window sits at the desktop origin.
-	const UWidget* const Target = LeaderTarget.Get();
-	if (bSelectedVisible && Target && Target->IsVisible() && (!bTransitionReveal || TransitionReveal > .85f))
-	{
-		const FGeometry& TargetGeometry = Target->GetPaintSpaceGeometry();
-		const FVector2D TopLeft = AllottedGeometry.AbsoluteToLocal(TargetGeometry.GetAbsolutePosition());
-		const FVector2D BottomRight = AllottedGeometry.AbsoluteToLocal(TargetGeometry.GetAbsolutePosition() + TargetGeometry.GetAbsoluteSize());
-		if (BottomRight.X > TopLeft.X && BottomRight.Y > TopLeft.Y)
-		{
-			const bool bTargetOnRight = TopLeft.X > SelectedPosition.X;
-			const float Side = bTargetOnRight ? 1.f : -1.f;
-			const float EdgeX = static_cast<float>(bTargetOnRight ? TopLeft.X : BottomRight.X);
-			const float AnchorY = FMath::Clamp(static_cast<float>(SelectedPosition.Y), static_cast<float>(TopLeft.Y) + 24.f, static_cast<float>(BottomRight.Y) - 24.f);
-			Points = { FVector2f(SelectedPosition) + FVector2f(Side * 10.f, 0.f), FVector2f(EdgeX - Side * 36.f, AnchorY), FVector2f(EdgeX, AnchorY) };
-			const float LeaderAlpha = bTransitionReveal ? FMath::Clamp((TransitionReveal - .85f) / .15f, 0.f, 1.f) : 1.f;
-			FSlateDrawElement::MakeLines(OutDrawElements, ++LayerId, AllottedGeometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, WithAlpha(MapBlue, .9f * Opacity * LeaderAlpha), true, 1.5f);
-		}
-	}
 	return LayerId;
 }
 
@@ -781,7 +963,7 @@ void UKnightStageMapWidget::PaintLockTooltip(const FGeometry& AllottedGeometry, 
 		const FKnightMapQuestMarker& Pin = QuestMarkers[HoveredQuestIndex];
 		Name = Pin.Label;
 		Reason = Pin.LockReason;
-		Anchor = ToLocal(Pin.Location, View);
+		Anchor = MakeFloor(AllottedGeometry.GetLocalSize()).Project(ToLocal(Pin.Location, View));
 		AnchorGap = static_cast<float>(QuestPinSize(Pin.Label, PinFont).X * .5) + 8.f;
 	}
 	else
@@ -792,8 +974,10 @@ void UKnightStageMapWidget::PaintLockTooltip(const FGeometry& AllottedGeometry, 
 		if (Index == INDEX_NONE) return;
 		Name = Markers[Index].Label;
 		Reason = Markers[Index].LockReason.IsEmpty() ? Markers[Index].Availability : Markers[Index].LockReason;
-		Anchor = ToLocal(Markers[Index].Location, View);
-		AnchorGap = Markers[Index].RegionRadius * View.PixelsPerDegree * .6f + 10.f;
+		const FFloor Floor = MakeFloor(AllottedGeometry.GetLocalSize());
+		const FVector2D Flat = ToLocal(Markers[Index].Location, View);
+		Anchor = Floor.Project(Flat);
+		AnchorGap = Markers[Index].RegionRadius * View.PixelsPerDegree * Floor.Scale(Flat) * .6f + 10.f;
 	}
 	if (Reason.IsEmpty() || !Bounds.ContainsPoint(Anchor) || !FSlateApplication::IsInitialized()) return;
 
