@@ -56,7 +56,7 @@ namespace
 	const FLinearColor Frost = KnightMaintenancePresentation::Secondary;
 	const FLinearColor Mist = KnightMaintenancePresentation::Secondary;
 	const FLinearColor DimColor = KnightMaintenancePresentation::Muted;
-	const FLinearColor White = KnightMaintenancePresentation::Primary;
+	const FLinearColor MaintenancePrimaryColor = KnightMaintenancePresentation::Primary;
 	const FLinearColor Increase(FColor(0x4B, 0xE8, 0x80));
 	const FLinearColor Alert(FColor(0xE5, 0x48, 0x4D));
 
@@ -659,8 +659,8 @@ void UKnightMaintenanceWidget::NativeOnInitialized()
 		QuantityBackground.DrawAs = ESlateBrushDrawType::NoDrawType;
 		QuantityStyle.BackgroundImageNormal = QuantityStyle.BackgroundImageReadOnly = QuantityBackground;
 		QuantityStyle.BackgroundImageHovered = QuantityStyle.BackgroundImageFocused = QuantityBackground;
-		QuantityStyle.ForegroundColor = FSlateColor(White);
-		QuantityStyle.FocusedForegroundColor = FSlateColor(White);
+		QuantityStyle.ForegroundColor = FSlateColor(MaintenancePrimaryColor);
+		QuantityStyle.FocusedForegroundColor = FSlateColor(MaintenancePrimaryColor);
 		QuantityStyle.ReadOnlyForegroundColor = FSlateColor(Frost);
 		QuantityStyle.SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 28));
 		MaterialQuantityInput->SetWidgetStyle(QuantityStyle);
@@ -1376,7 +1376,7 @@ void UKnightMaintenanceWidget::RefreshMaterialContainer()
 		if (!Row) continue;
 		Row->UseMaintenancePresentation(UKnightMaintenanceRowStyle::StaticClass());
 		const FLinearColor NameColor = Material->bHardModeExclusive ? FLinearColor(FColor(255, 154, 122))
-			: Material->Rarity > 1 ? FLinearColor(FColor(125, 209, 255)) : White;
+			: Material->Rarity > 1 ? FLinearColor(FColor(125, 209, 255)) : MaintenancePrimaryColor;
 		Row->Configure(Material, Stack.Count, false, NameColor);
 		Row->OnSelected.AddUObject(this, &ThisClass::SelectMaterial);
 		Row->SetSelected(ItemId == SelectedMaterialId);
@@ -3088,7 +3088,7 @@ void UKnightMaintenanceWidget::RefreshWeaponUpgradePanel()
 	if (UpgradeMoney)
 	{
 		UpgradeMoney->SetText(bNext ? FText::Format(LOCTEXT("EnhancementCost", "강화 비용  {0}"), FText::AsNumber(Quote.MoneyCost)) : FText::GetEmpty());
-		UpgradeMoney->SetColorAndOpacity(FSlateColor(bNext && Progression->GetMoney() < Quote.MoneyCost ? Alert : White));
+		UpgradeMoney->SetColorAndOpacity(FSlateColor(bNext && Progression->GetMoney() < Quote.MoneyCost ? Alert : MaintenancePrimaryColor));
 	}
 	const bool bHasGate = bNext && Quote.GateMaterial != nullptr;
 	if (UpgradeGate)
@@ -3098,7 +3098,7 @@ void UKnightMaintenanceWidget::RefreshWeaponUpgradePanel()
 		UpgradeGateCount->SetVisibility(bHasGate ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
 		UpgradeGateCount->SetText(bHasGate ? FText::Format(LOCTEXT("EnhancementGateCounts", "{0} / {1}"),
 			Quote.GateMaterialOwned, Quote.GateMaterialNeeded) : FText::GetEmpty());
-		UpgradeGateCount->SetColorAndOpacity(FSlateColor(bHasGate && Quote.GateMaterialOwned < Quote.GateMaterialNeeded ? Alert : White));
+		UpgradeGateCount->SetColorAndOpacity(FSlateColor(bHasGate && Quote.GateMaterialOwned < Quote.GateMaterialNeeded ? Alert : MaintenancePrimaryColor));
 	}
 	if (EnhancementMaterialImage)
 	{
@@ -3254,7 +3254,7 @@ void UKnightMaintenanceWidget::RefreshMaterials(const UknightCraftRecipeDefiniti
 	};
 	if (Recipe && Recipe->Costs.IsEmpty())
 	{
-		AddLine(LOCTEXT("NoMaterials", "필요 재료 없음"), FText::GetEmpty(), White);
+		AddLine(LOCTEXT("NoMaterials", "필요 재료 없음"), FText::GetEmpty(), MaintenancePrimaryColor);
 	}
 	for (const FknightItemCost& Cost : Recipe ? Recipe->Costs : TArray<FknightItemCost>())
 	{
@@ -3436,7 +3436,7 @@ void UKnightMaintenanceWidget::RefreshDetails()
 		const int32 After = bHasPrediction ? DisplayNumber(Predicted.Values.FindRef(Stat.Attribute), Stat.bPercent) : Now;
 		const int32 Delta = After - Now;
 		StatCurrentTexts[Index]->SetText(FormatNumber(Now, Stat.bPercent, false));
-		StatLabelTexts[Index]->SetColorAndOpacity(FSlateColor(Delta != 0 ? White : Mist));
+		StatLabelTexts[Index]->SetColorAndOpacity(FSlateColor(Delta != 0 ? MaintenancePrimaryColor : Mist));
 		StatArrowTexts[Index]->SetVisibility(Delta != 0 ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
 		StatAfterTexts[Index]->SetText(Delta != 0 ? FormatNumber(After, Stat.bPercent, false) : FText::GetEmpty());
 		StatDeltaTexts[Index]->SetText(Delta != 0 ? FormatNumber(Delta, Stat.bPercent, true) : FText::GetEmpty());

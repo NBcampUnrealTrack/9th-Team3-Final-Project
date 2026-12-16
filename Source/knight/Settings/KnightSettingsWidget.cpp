@@ -31,7 +31,7 @@ namespace
 	const TCHAR* const SettingsWidgetPath = TEXT("/Game/Knight/UI/Screens/Settings/WBP_KnightSettings.WBP_KnightSettings_C");
 
 	// Keep the first option in sync with the initial language in DefaultGame.ini.
-	const TCHAR* const GameCultures[] = {TEXT("en"), TEXT("ko"), TEXT("ja"), TEXT("zh-Hans"), TEXT("zh-Hant")};
+	const TArray<FString> GameCultures = {TEXT("en"), TEXT("ja"), TEXT("zh-Hans"), TEXT("zh-Hant")};
 
 	const TPair<EKnightButtonIconMode, const TCHAR*> ButtonIconOptions[] = {
 		{EKnightButtonIconMode::Auto, TEXT("Auto")},
@@ -98,7 +98,6 @@ namespace
 		}
 		if (Setting == TEXT("Dubbing") || Setting == TEXT("Language"))
 		{
-			if (Key == TEXT("ko")) return LOCTEXT("DubbingKorean", "한국어");
 			if (Key == TEXT("en")) return LOCTEXT("DubbingEnglish", "영어");
 			if (Key == TEXT("ja")) return LOCTEXT("DubbingJapanese", "일본어");
 			if (Setting == TEXT("Dubbing") && Key == TEXT("zh-Hans")) return LOCTEXT("DubbingChinese", "중국어");
@@ -134,10 +133,7 @@ namespace
 		const TArray<FString> Prioritized = FInternationalization::Get().GetPrioritizedCultureNames(Name);
 		for (const FString& Candidate : Prioritized)
 		{
-			for (const TCHAR* Culture : GameCultures)
-			{
-				if (Candidate == Culture) return Candidate;
-			}
+			if (GameCultures.Contains(Candidate)) return Candidate;
 		}
 		return GameCultures[0];
 	}
@@ -430,9 +426,7 @@ void UKnightSettingsWidget::GetTabSections(int32 Tab, TArray<FKnightSettingSecti
 		Display.Items.Add(Dropdown(TEXT("FPS"), LOCTEXT("FPS", "FPS 제한"), LOCTEXT("FPSDesc", "초당 프레임 상한입니다. 모니터 주사율에 맞추면 안정적입니다."),
 			{TEXT("30"), TEXT("60"), TEXT("90"), TEXT("120"), TEXT("144"), TEXT("165"), TEXT("240")}));
 		Display.Items.Add(Toggle(TEXT("VSync"), LOCTEXT("VSync", "수직 동기화"), LOCTEXT("VSyncDesc", "화면 찢어짐을 막습니다. 입력 지연이 조금 늘어납니다.")));
-		TArray<FString> CultureOptions;
-		for (const TCHAR* Culture : GameCultures) CultureOptions.Add(Culture);
-		Display.Items.Add(Dropdown(TEXT("Language"), LOCTEXT("DisplayLanguage", "출력 언어"), LOCTEXT("LanguageDesc", "화면에 보이는 글자의 언어입니다. 적용하면 바로 바뀝니다."), CultureOptions));
+		Display.Items.Add(Dropdown(TEXT("Language"), LOCTEXT("DisplayLanguage", "출력 언어"), LOCTEXT("LanguageDesc", "화면에 보이는 글자의 언어입니다. 적용하면 바로 바뀝니다."), GameCultures));
 
 		Display.Note = FText::Format(LOCTEXT("DisplayNote", "화면 모드·표시 모니터·해상도는 적용 후 {0}초 안에 유지를 고르지 않으면 이전 값으로 돌아갑니다."),
 			FText::AsNumber(FMath::RoundToInt(DisplayConfirmSeconds)));
@@ -803,7 +797,7 @@ void UKnightSettingsWidget::OptionEdited(FName Id, const FString& Value)
 	else if (Id == TEXT("FOV")) DraftPersonal->FieldOfViewOffset = FMath::Clamp(FCString::Atof(*Value) - 80.f, -20.f, 30.f);
 	else if (Id == TEXT("Gamma")) DraftPersonal->Gamma = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.8f, 1.2f);
 	else if (Id == TEXT("Brightness")) DraftPersonal->Brightness = FMath::Clamp(FCString::Atof(*Value) / 100.f, 0.8f, 1.2f);
-	else if (Id == TEXT("Language")) DraftCulture = Value;
+	else if (Id == TEXT("Language") && GameCultures.Contains(Value)) DraftCulture = Value;
 	else if (DraftKeys.Contains(Id))
 	{
 		EditKeyBinding(Id, FKey(*Value), false);
@@ -1093,7 +1087,7 @@ void UKnightSettingsWidget::RestoreCurrentTab(bool bDefaults)
 			DraftGraphics.bVSync = Current.bVSync;
 		}
 		else DraftGraphics = SavedGraphics;
-		DraftCulture = bDefaults ? FString(GameCultures[0]) : SavedCulture;
+		DraftCulture = bDefaults ? GameCultures[0] : SavedCulture;
 		break;
 	case 1:
 		DraftKeys = bDefaults ? DefaultKeys : SavedKeys;

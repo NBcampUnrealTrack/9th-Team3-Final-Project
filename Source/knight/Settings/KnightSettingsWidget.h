@@ -220,7 +220,7 @@ private:
 	TMap<FName, FKey> DraftSecondaryKeys;
 	FName TapAttackBinding;
 	FName HoldAttackBinding;
-	/** 게임 언어("ko", "en" ...). 적용할 때 바꾸고 GameUserSettings.ini에 저장한다. */
+	/** 출력 언어. 적용할 때 바꾸고 GameUserSettings.ini에 저장한다. */
 	FString SavedCulture;
 	FString DraftCulture;
 	TMap<FName, FKey> DefaultKeys;

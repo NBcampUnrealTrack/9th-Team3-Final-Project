@@ -68,6 +68,16 @@ int32 UknightSettingsCheckCommandlet::Main(const FString& Params)
     auto* Personal=Store?Store->GetSharedSettings():nullptr;
     Check(UknightGameUserSettings::Get()!=nullptr && Personal,TEXT("configured game settings and local settings store exist"));
     if (!Personal) return 1;
+    const FString PreviousPreview = Store->GetPreviewLanguage();
+    const FString PreviousDubbing = Personal->DubbingCulture;
+    Store->SetPreviewLanguage(TEXT("ko-KR"));
+    Personal->DubbingCulture = TEXT("ko");
+    Store->ApplyAudioSettings();
+    Check(Store->GetPreviewLanguage() == TEXT("en") && Personal->DubbingCulture == TEXT("en"),
+        TEXT("legacy Korean display and voice settings fall back to English"));
+    Store->SetPreviewLanguage(PreviousPreview);
+    Personal->DubbingCulture = PreviousDubbing;
+    Store->ApplyAudioSettings();
     auto* Screen=CreateWidget<UknightSettingsScreen>(Player,UKnightSettingsWidget::GetSharedWidgetClass());
     if (!Screen)return 1; Screen->AddToRoot();
     TSharedRef<SVirtualWindow> Window=SNew(SVirtualWindow); Window->SetContent(Screen->TakeWidget()); FSlateApplication::Get().RegisterVirtualWindow(Window);
@@ -93,6 +103,19 @@ int32 UknightSettingsCheckCommandlet::Main(const FString& Params)
     auto Press=[&](FKey Key) { return Screen->NativeOnPreviewKeyDown(Screen->GetCachedGeometry(),FKeyEvent(Key,FModifierKeysState(),0,false,0,0)); };
     Resize({1920,1080}); Screen->Open(); Draw();
     Check(!Screen->IsDirty()&&!Screen->Btn_Apply->GetIsEnabled()&&!Screen->Btn_Revert->GetIsEnabled(),TEXT("open is read-only; Apply and Revert reflect a clean draft"));
+    const auto CheckLanguages = [&](FName Id, const TArray<FString>& Expected)
+    {
+        const auto* Selector = Row(Id);
+        Check(Selector && Selector->GetItem().Options == Expected && Expected.Contains(Selector->GetItem().Value),
+            Id == TEXT("Language") ? TEXT("display offers English, Japanese and both Chinese scripts")
+                                   : TEXT("voice offers English, Japanese and Chinese"));
+        Screen->OptionEdited(Id, TEXT("ko"));
+        Check(!Screen->IsDirty(), TEXT("a stale Korean option cannot be applied"));
+    };
+    CheckLanguages(TEXT("Language"), {TEXT("en"), TEXT("ja"), TEXT("zh-Hans"), TEXT("zh-Hant")});
+    Screen->SetTab(2);
+    CheckLanguages(TEXT("Dubbing"), {TEXT("en"), TEXT("ja"), TEXT("zh-Hans")});
+    Screen->SetTab(0);
     Check(Screen->GetWidgetFromName(TEXT("Row_TopTabs")) && !Screen->GetWidgetFromName(TEXT("VerticalBox_Tabs")),TEXT("only the horizontal tab navigation exists"));
     Screen->FocusLevel(false); Draw();
     Check(Screen->GetTabButton(0)->HasFocusedDescendants(),TEXT("initial category accepts Slate keyboard focus"));
@@ -386,7 +409,8 @@ int32 UknightSettingsCheckCommandlet::Main(const FString& Params)
             });
             Check(Conflict != nullptr, TEXT("a distinct keyboard binding exists while controller icons are pinned"));
             if (Conflict) Screen->OptionEdited(K->GetItem().Id, (*Conflict)->GetItem().Value);
-            Check(K->GetItem().Value==Before&&Screen->Txt_Status->GetText().ToString().Contains(TEXT("이미")),TEXT("duplicate mapping rejected through original conflict path"));
+            Check(Conflict && K->GetItem().Value == Before && Screen->Txt_Status->GetText().ToString().Contains(
+                Screen->KeyLabels.FindRef((*Conflict)->GetItem().Id).ToString()), TEXT("duplicate mapping reports the conflicting action in the current language"));
             Screen->OptionEdited(K->GetItem().Id,TEXT("F9")); Check(K->GetItem().Value==TEXT("F9"),TEXT("valid key can be staged")); Screen->Revert();
         }
         Screen->SetTab(2); Screen->OptionEdited(TEXT("Master"),TEXT("37")); Screen->OptionEdited(TEXT("Brightness"),TEXT("109")); Screen->OptionEdited(TEXT("Gamma"),TEXT("94"));

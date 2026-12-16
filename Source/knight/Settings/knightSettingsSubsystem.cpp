@@ -10,6 +10,7 @@
 #include "InputMappingContext.h"
 #include "Input/knightInputPromptDevice.h"
 #include "Kismet/GameplayStatics.h"
+#include "Internationalization/Culture.h"
 #include "Internationalization/TextLocalizationManager.h"
 #include "UserSettings/EnhancedInputUserSettings.h"
 #include "knightAudioSubsystem.h"
@@ -75,6 +76,12 @@ namespace
 void UknightSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
+	// Older profiles can still request Korean when running with the uncooked source resources.
+	if (!GIsEditor && FInternationalization::Get().GetCurrentLanguage()->GetTwoLetterISOLanguageName() == TEXT("ko"))
+	{
+		FInternationalization::Get().SetCurrentLanguageAndLocale(TEXT("en"));
+		FTextLocalizationManager::Get().WaitForAsyncTasks();
+	}
 #if WITH_EDITOR
 	// PIE uses editor localization, so initialize the game preview without changing the editor or Standalone.
 	if (GIsEditor)
@@ -89,8 +96,8 @@ void UknightSettingsSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 #if WITH_EDITOR
 void UknightSettingsSubsystem::SetPreviewLanguage(const FString& Language)
 {
-	PreviewLanguage = Language;
-	FTextLocalizationManager::Get().EnableGameLocalizationPreview(Language);
+	PreviewLanguage = FInternationalization::Get().GetPrioritizedCultureNames(Language).Contains(TEXT("ko")) ? TEXT("en") : Language;
+	FTextLocalizationManager::Get().EnableGameLocalizationPreview(PreviewLanguage);
 }
 #endif
 
