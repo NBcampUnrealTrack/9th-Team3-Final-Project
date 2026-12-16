@@ -642,6 +642,10 @@ namespace
 		float HeroBossAimBias = 0.30f;
 		/** 0보다 크면 컷 기본 Yaw의 좌우 부호를 유지한 채 측면·전측면 히어로 각도로 맞춘다. */
 		float HeroYawAbs = 0.f;
+		/** true면 나이트 발 위치를 부드럽게 따라가 연격·스텝 반동에 카메라가 흔들리지 않게 한다. */
+		bool bSmoothAnchor = false;
+		/** bSmoothAnchor가 켜진 컷에서 나이트 발 위치를 따라가는 보간 속도. */
+		float SmoothAnchorSpeed = 3.0f;
 		float OrbitDegrees = 0.f;
 		float RollStart = 0.f;
 		float RollEnd = 0.f;
@@ -675,22 +679,269 @@ namespace
 		Style.bActive = true;
 		if (Name == TEXT("Exec_Janhyang_Cut1"))
 		{
-			// 잔향 처형 등장 컷: 수면에 스칠 듯 낮게, 나이트 등 뒤에서 쓰러진 잔향 머리와 폭풍 하늘을 올려다보며 시작한다.
+			// 잔향 처형 등장·강베기 2타 연속 컷: 수면에 스칠 듯 낮게, 나이트 등 뒤에서 쓰러진 잔향 머리와 폭풍 하늘을 올려다보며 시작한다.
 			// 컷 동안 바깥으로 돌아(오빗) 나이트 몸에 가려 있던 잔향 머리를 드러내고, 다가가면서(프로필 DriftIn) 화각을 넓혀(FovDelta)
 			// 나이트 크기는 거의 그대로 둔 채 뒤 배경만 멀어지는 돌리 줌으로 들어간다. 기울어진 화면(더치)은 첫 베기 무렵 바로 선다.
-			// 프로필 쪽 값(BP_Knight → FinalUltimateExecution → JanhyangExecution Cuts[0]): 시작 화각 42°, DriftIn 0.30, BlendIn 0(하드컷 진입).
+			// 두 강베기를 한 컷에 담으므로(잔열 Cut1과 같은 방식) 거리를 조금 넓히고 발 위치만 부드럽게 따라가 연격 반동 떨림을 줄인다.
+			// 프로필 쪽 값(BP_Knight → FinalUltimateExecution → JanhyangExecution Cuts[0]): 시작 화각 44°, DriftIn 0.20, BlendIn 0(하드컷 진입).
 			// 수면보다 낮아지지는 않는다(ClampToSafeSpace 수면 하한 65cm).
 			Style.bHeroAnchor = true;
-			Style.HeroDistance = 440.f;
-			Style.HeroHeight = 85.f;
+			Style.bSmoothAnchor = true;
+			Style.SmoothAnchorSpeed = 3.0f;
+			Style.HeroDistance = 520.f;
+			Style.HeroHeight = 90.f;
 			Style.HeroAimHeight = 160.f;
-			Style.HeroBossAimBias = 0.35f;
+			Style.HeroBossAimBias = 0.38f;
 			Style.HeroYawAbs = 24.f;
 			Style.OrbitDegrees = -18.f;
-			Style.RollStart = -7.f;
+			Style.RollStart = -5.f;
 			Style.RollEnd = 0.f;
-			Style.FovDelta = 16.f;
+			Style.FovDelta = 12.f;
 			Style.CraneHeight = 45.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janhyang_Cut2"))
+		{
+			// 잔향 호흡 차지 측면 미디엄 컷(잔열 힘겨루기 Cut2에 해당): Cut1과 같은 쪽에서 더 옆으로 돌아 하드컷하고,
+			// 칼을 거두어 기를 모으는 나이트 상반신과 앞에 놓인 잔향 머리를 한 화면에 담는다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 430.f;
+			Style.HeroHeight = 115.f;
+			Style.HeroAimHeight = 150.f;
+			Style.HeroBossAimBias = 0.28f;
+			Style.HeroYawAbs = 62.f;
+			Style.OrbitDegrees = 8.f;
+			Style.RollStart = -2.0f;
+			Style.RollEnd = 1.0f;
+			Style.FovDelta = 4.0f;
+			Style.CraneHeight = 0.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janhyang_Cut3"))
+		{
+			// 잔향 발도 일섬 로우앵글 미디엄 컷(잔열 Cut3에 해당): 거의 옆에서 낮게 잡아 앞으로 파고드는 발도와 수평 일섬이
+			// 머리를 가르는 순간을 옆으로 읽히게 한다. 돌진으로 화면 밖으로 잘리지 않게 한 걸음 물러서고 크레인으로 조금 따라 오른다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 620.f;
+			Style.HeroHeight = 85.f;
+			Style.HeroAimHeight = 160.f;
+			Style.HeroBossAimBias = 0.30f;
+			Style.HeroYawAbs = 80.f;
+			Style.OrbitDegrees = 10.f;
+			Style.RollStart = 2.0f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 6.0f;
+			Style.CraneHeight = 30.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janhyang_Cut4"))
+		{
+			// 잔향 일섬 직후 와이드 컷(잔열 Cut4에 해당): 목이 꺾여 처지는 잔향 머리·날개와 일섬을 끝낸 나이트를 수면 위에서 내려다본다.
+			// 잔향이 날개를 크게 펴서 낮고 멀면 날개에 나이트가 묻힌다. 조금 다가가 높이 떠서 머리 앞의 나이트를 내려다본다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 900.f;
+			Style.HeroHeight = 340.f;
+			Style.HeroAimHeight = 180.f;
+			Style.HeroBossAimBias = 0.40f;
+			Style.HeroYawAbs = 45.f;
+			Style.OrbitDegrees = 6.f;
+			Style.RollStart = 0.f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 6.0f;
+			Style.CraneHeight = 40.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janhyang_Finale"))
+		{
+			// 잔향 여운: 쓰러지며 날개를 크게 펼치고 날개치며 머리 쪽에서 옆으로 크게 움직인다. 낮거나 가까우면 날개·꼬리가 렌즈를 스쳐 나이트만 남으므로,
+			// 멀고 높이 떠서 내려다보며 몸부림치는 잔향 전신과 그 앞의 나이트를 한 화면에 둔다.
+			Style.bHeroAnchor = true;
+			// 여운 후반에는 날개치며 떠오른 몸이 화면 위로 잘리지 않게 조준을 조금 올리고 화각을 넓힌다.
+			Style.HeroDistance = 1350.f;
+			Style.HeroHeight = 600.f;
+			Style.HeroAimHeight = 190.f;
+			Style.HeroBossAimBias = 0.50f;
+			Style.HeroYawAbs = 55.f;
+			Style.OrbitDegrees = 8.f;
+			Style.RollStart = 1.0f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 6.f;
+			Style.CraneHeight = 150.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Heukgwan_Cut1"))
+		{
+			// 흑관 강베기 2타 연속 컷(잔열 Cut1에 해당): 엎드린 머리 옆으로 앞발·발톱이 나와 있어 낮게 잡으면 나이트를 가린다.
+			// 조금 높이 뜨고 넓게 물러서 머리 외갑과 나이트 전신을 함께 담고, 발 위치만 부드럽게 따라가 연격 반동 떨림을 줄인다.
+			Style.bHeroAnchor = true;
+			Style.bSmoothAnchor = true;
+			Style.SmoothAnchorSpeed = 3.0f;
+			Style.HeroDistance = 640.f;
+			Style.HeroHeight = 190.f;
+			Style.HeroAimHeight = 150.f;
+			Style.HeroBossAimBias = 0.40f;
+			Style.HeroYawAbs = 40.f;
+			Style.OrbitDegrees = 8.f;
+			Style.RollStart = -1.5f;
+			Style.RollEnd = 0.5f;
+			Style.FovDelta = -1.5f;
+			Style.CraneHeight = 0.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Heukgwan_Cut2"))
+		{
+			// 흑관 과부하 기합 측면 미디엄 컷(잔열 Cut2에 해당): Cut1과 같은 쪽에서 더 옆으로 돌아 하드컷하고,
+			// 기를 모으는 나이트 상반신 뒤로 흑관 머리 외갑이 보이게 둔다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 460.f;
+			Style.HeroHeight = 135.f;
+			Style.HeroAimHeight = 150.f;
+			Style.HeroBossAimBias = 0.26f;
+			Style.HeroYawAbs = 62.f;
+			Style.OrbitDegrees = 8.f;
+			Style.RollStart = -2.0f;
+			Style.RollEnd = 1.0f;
+			Style.FovDelta = 4.0f;
+			Style.CraneHeight = 0.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Heukgwan_Cut3"))
+		{
+			// 흑관 대지 분쇄 스매시 미디엄 컷(잔열 Cut3에 해당): 뛰어들어 머리를 내리찍는 나이트를 측면에서 넓게 잡는다.
+			// 스매시 몽타주의 땅 충격 흙먼지가 바닥 높이로 크게 퍼져 로우앵글(110cm)에서는 막타 순간 화면 전체가 뿌옇게 덮였다.
+			// 먼지 층 위(230cm)에서 살짝 내려다보아 먼지가 나이트 둘레의 고리로 읽히게 하고, 크레인으로 조금 따라 오른다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 820.f;
+			Style.HeroHeight = 230.f;
+			Style.HeroAimHeight = 170.f;
+			Style.HeroBossAimBias = 0.25f;
+			Style.HeroYawAbs = 70.f;
+			Style.OrbitDegrees = -10.f;
+			Style.RollStart = 2.5f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 6.0f;
+			Style.CraneHeight = 40.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Heukgwan_Cut4"))
+		{
+			// 흑관 스매시 직후 전신 와이드 컷(잔열 Cut4에 해당): 바닥에 내리찍힌 머리와 거대한 몸, 착지한 나이트를 한 화면에 담는다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 1050.f;
+			Style.HeroHeight = 300.f;
+			Style.HeroAimHeight = 220.f;
+			Style.HeroBossAimBias = 0.35f;
+			Style.HeroYawAbs = 45.f;
+			Style.OrbitDegrees = 6.f;
+			Style.RollStart = 0.f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 8.0f;
+			Style.CraneHeight = 0.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Heukgwan_Finale"))
+		{
+			// 흑관 여운: 큰 몸이 무너지는 동안 멀고 높은 측면에서 내려다보며 몸 전체와 그 앞에 선 나이트를 한 화면에 둔다.
+			// 가까이 낮게 잡으면 검은 몸이 화면을 메워 형태가 읽히지 않으므로 크레인으로 크게 올라간다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 1200.f;
+			Style.HeroHeight = 400.f;
+			Style.HeroAimHeight = 200.f;
+			Style.HeroBossAimBias = 0.45f;
+			Style.HeroYawAbs = 60.f;
+			Style.OrbitDegrees = 10.f;
+			Style.RollStart = 1.0f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 0.f;
+			Style.CraneHeight = 200.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janyeol_Cut1"))
+		{
+			// 잔열 1·2타~물어뜯기 예비·가드 올리기 연속 컷: 강베기 2타와 물어뜯기 예비 동작에서 잔열 머리가 화면 밖으로
+			// 빠지지 않게 거리를 넓히고 보스 쪽 조준 비중을 높인다. 발 위치만 부드럽게 따라가 연격 반동 떨림을 줄인다.
+			Style.bHeroAnchor = true;
+			Style.bSmoothAnchor = true;
+			Style.SmoothAnchorSpeed = 3.0f;
+			Style.HeroDistance = 710.f;
+			Style.HeroHeight = 140.f;
+			Style.HeroAimHeight = 230.f;
+			Style.HeroBossAimBias = 0.42f;
+			Style.HeroYawAbs = 42.f;
+			Style.OrbitDegrees = 6.f;
+			Style.RollStart = -1.5f;
+			Style.RollEnd = 0.5f;
+			Style.FovDelta = -1.5f;
+			Style.CraneHeight = 0.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janyeol_Cut2"))
+		{
+			// 잔열 힘겨루기 측면 미디엄 컷: 2.00초 맞물림 순간 하드컷으로 전환해 자리 보정을 감추고,
+			// 잔열 눈·턱·대검 날 접점 불꽃과 왼손 손바닥 가드를 한 화면에 또렷하게 담는다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 620.f;
+			Style.HeroHeight = 95.f;
+			Style.HeroAimHeight = 230.f;
+			Style.HeroBossAimBias = 0.30f;
+			Style.HeroYawAbs = 50.f;
+			Style.OrbitDegrees = 10.f;
+			Style.RollStart = -2.5f;
+			Style.RollEnd = 1.0f;
+			Style.FovDelta = 6.0f;
+			Style.CraneHeight = 0.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janyeol_Cut3"))
+		{
+			// 잔열 도약·체공·사선 막타 로우앵글 미디엄 컷: 밀쳐 낸 뒤 3.2m 높이 도약과 정점 체공, "/" 사선 내려찍기까지
+			// 나이트가 턱 뒤에 가리거나 화면 밖으로 잘리지 않도록 측면 로우앵글에서 높게 조준하며 따라 오른다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 760.f;
+			Style.HeroHeight = 115.f;
+			Style.HeroAimHeight = 250.f;
+			Style.HeroBossAimBias = 0.25f;
+			Style.HeroYawAbs = 64.f;
+			Style.OrbitDegrees = -10.f;
+			Style.RollStart = 2.5f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 6.0f;
+			Style.CraneHeight = 50.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janyeol_Cut4"))
+		{
+			// 잔열 막타 직후 와이드 컷: 마지막 일격에 크게 일어서는 잔열 전신과 발치의 나이트를 한 화면에 담는다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 1150.f;
+			Style.HeroHeight = 200.f;
+			Style.HeroAimHeight = 420.f;
+			Style.HeroBossAimBias = 0.30f;
+			Style.HeroYawAbs = 40.f;
+			Style.OrbitDegrees = 6.f;
+			Style.RollStart = 0.f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 8.0f;
+			Style.CraneHeight = 0.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janyeol_Finale"))
+		{
+			// 잔열 여운: 내려앉은 잔열은 포효한 뒤 등판을 말아 웅크리며 주저앉아, 나이트 등 뒤(작은 각도)에서는 등판이 화면을 덮는다.
+			// 거의 옆(78°)에서 잡되, 웅크린 등판이 카메라 쪽으로 불룩해져 950cm에서도 화면 절반을 덮으므로 더 멀고 높게 물러나
+			// 내려다보며 웅크린 잔열 전체와 그 옆에 선 나이트를 한 화면에 둔다. 웅크리는 여운 후반에는 크레인으로 크게 올라
+			// 등판 덩어리가 벽처럼 화면을 막지 않고 바닥에 웅크린 형체로 읽히게 한다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 1250.f;
+			Style.HeroHeight = 320.f;
+			Style.HeroAimHeight = 170.f;
+			Style.HeroBossAimBias = 0.45f;
+			Style.HeroYawAbs = 78.f;
+			Style.OrbitDegrees = 10.f;
+			Style.RollStart = 1.0f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 0.f;
+			Style.CraneHeight = 300.f;
 			return Style;
 		}
 		if (Name.EndsWith(TEXT("_Cut1")))
@@ -790,11 +1041,12 @@ namespace
 		return Style;
 	}
 
-	/** 크레인 아웃(Cut5)·처형 여운(Finale)처럼 보스 전신을 담는 넓은 컷인지. */
+	/** 크레인 아웃(Cut5·잔열·잔향·흑관 Cut4)·처형 여운(Finale)처럼 보스 전신을 담는 넓은 컷인지. */
 	bool IsWideEndingCut(FName Label)
 	{
 		const FString Name = Label.ToString();
-		return Name.EndsWith(TEXT("_Cut5")) || Name.EndsWith(TEXT("_Finale"));
+		return Name == TEXT("Exec_Janyeol_Cut4") || Name == TEXT("Exec_Janhyang_Cut4") || Name == TEXT("Exec_Heukgwan_Cut4")
+			|| Name.EndsWith(TEXT("_Cut5")) || Name.EndsWith(TEXT("_Finale"));
 	}
 
 	float GetActorFeetZ(const AActor* Actor)
@@ -852,6 +1104,8 @@ namespace
 		bool bLoggedLift = false;
 		bool bLoggedPull = false;
 		bool bLoggedFrameKeep = false;
+		bool bHasSmoothedFeet = false;
+		FVector SmoothedFeet = FVector::ZeroVector;
 	};
 	TMap<TWeakObjectPtr<const UknightFinalUltimateCameraComponent>, FknightHeroShotState> GHeroShotStates;
 	/**
@@ -1790,12 +2044,26 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 		// 초근접 히어로 샷: 캡슐 중심이 아닌 발바닥(지면) 기준으로 높이를 계산해 나이트 전신이 화면 중앙에 오도록 잡는다.
 		const FVector PlayerLoc = GetOwner()->GetActorLocation();
 		const float FeetZ = GetActorFeetZ(GetOwner());
-		const FVector PlayerFeet(PlayerLoc.X, PlayerLoc.Y, FeetZ);
+		const FVector RawPlayerFeet(PlayerLoc.X, PlayerLoc.Y, FeetZ);
+		FknightHeroShotState& HeroState = GHeroShotStates.FindOrAdd(this);
+		if (Style.bSmoothAnchor)
+		{
+			if (bSnap || !HeroState.bHasSmoothedFeet)
+			{
+				HeroState.SmoothedFeet = RawPlayerFeet;
+				HeroState.bHasSmoothedFeet = true;
+			}
+			else
+			{
+				HeroState.SmoothedFeet = FMath::VInterpTo(HeroState.SmoothedFeet, RawPlayerFeet, UnscaledDelta, Style.SmoothAnchorSpeed);
+			}
+		}
+		const FVector PlayerFeet = Style.bSmoothAnchor ? HeroState.SmoothedFeet : RawPlayerFeet;
+		const FVector AnchorLoc = Style.bSmoothAnchor ? FVector(PlayerFeet.X, PlayerFeet.Y, PlayerLoc.Z) : PlayerLoc;
 		const float HeroDist = Style.HeroDistance * (1.f - Shot.DriftIn * EasedProgress);
 		Desired = PlayerFeet + CurrentDir * HeroDist + FVector::UpVector * (Style.HeroHeight + Style.CraneHeight * EasedProgress);
 		SweepOrigin = PlayerFeet + FVector::UpVector * 115.f;
 		const FVector PlayerAim = PlayerFeet + FVector::UpVector * Style.HeroAimHeight;
-		FknightHeroShotState& HeroState = GHeroShotStates.FindOrAdd(this);
 		// 바라보는 점은 컷 시작 때 정한 보스 쪽 방향을 쓴다(애니메이션이 나이트를 돌려도 타격 지점이 화면에 남게).
 		const FVector PlayerForward = !HeroState.TowardBoss.IsNearlyZero()
 			? HeroState.TowardBoss
@@ -1806,7 +2074,7 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 		// 근접 액션 컷(1~4·찌르기)은 보스 바운드 중심이 옆으로 치우쳐도 나이트와 검격 타격 지점이 화면 중앙에 머물게 맞춘다.
 		const FVector FocusTarget = bWideEnding
 			? FVector(Center.X, Center.Y, ClampedBossZ)
-			: FVector(PlayerLoc.X + PlayerForward.X * 190.f, PlayerLoc.Y + PlayerForward.Y * 190.f, ClampedBossZ);
+			: FVector(AnchorLoc.X + PlayerForward.X * 190.f, AnchorLoc.Y + PlayerForward.Y * 190.f, ClampedBossZ);
 		Aim = FMath::Lerp(PlayerAim, FocusTarget, Style.HeroBossAimBias);
 
 		// 보스 몸 가림 회피(크레인 → 재조준). 막힌 순간에는 보간하지 않고 바로 끊어 옮겨 카메라가 보스 몸을 뚫고 지나가지 않게 한다.
@@ -1819,14 +2087,15 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 			const bool bUpperBody = GHeroUpperBodyViews.Contains(this);
 
 			// 지금 자리(목표 위치와 보간 중인 실제 카메라 위치)에서 막혔는지, 그리고 막히지 않는 가장 낮은 높이(없으면 -1)를 구한다.
+			// 가림 판정은 부드럽게 지연된 앵커가 아니라 나이트의 실제 발 위치(RawPlayerFeet)를 기준으로 한다.
 			// Lift가 0이면 Desired 검사를 한 번만 수행해 매 프레임 중복 물리 스윕을 피한다.
 			const bool bZeroLift = FMath::IsNearlyZero(HeroState.Lift);
-			const bool bBlockedDesiredBase = IsBossBlockingHeroView(BossMesh, Desired, PlayerFeet, OcclusionViewRadius, bUpperBody);
+			const bool bBlockedDesiredBase = IsBossBlockingHeroView(BossMesh, Desired, RawPlayerFeet, OcclusionViewRadius, bUpperBody);
 			const bool bBlockedDesiredLifted = bZeroLift
 				? bBlockedDesiredBase
-				: IsBossBlockingHeroView(BossMesh, Desired + FVector::UpVector * HeroState.Lift, PlayerFeet, OcclusionViewRadius, bUpperBody);
+				: IsBossBlockingHeroView(BossMesh, Desired + FVector::UpVector * HeroState.Lift, RawPlayerFeet, OcclusionViewRadius, bUpperBody);
 			const bool bBlockedNow = bBlockedDesiredLifted
-				|| (!bSnap && IsBossBlockingHeroView(BossMesh, ShotLocation, PlayerFeet, OcclusionViewRadius, bUpperBody));
+				|| (!bSnap && IsBossBlockingHeroView(BossMesh, ShotLocation, RawPlayerFeet, OcclusionViewRadius, bUpperBody));
 			float LowestClearLift = -1.f;
 			if (!bBlockedDesiredBase)
 			{
@@ -1836,7 +2105,7 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 			{
 				for (const float Step : OcclusionLiftSteps)
 				{
-					if (!IsBossBlockingHeroView(BossMesh, Desired + FVector::UpVector * Step, PlayerFeet, OcclusionViewRadius, bUpperBody))
+					if (!IsBossBlockingHeroView(BossMesh, Desired + FVector::UpVector * Step, RawPlayerFeet, OcclusionViewRadius, bUpperBody))
 					{
 						LowestClearLift = Step;
 						break;
@@ -1848,12 +2117,12 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 			{
 				// 1) 크레인: 여유 반경까지 트인 가장 낮은 높이로 끊어 올린다(없으면 겨우 트인 높이).
 				float CutLift = LowestClearLift;
-				if (LowestClearLift > 0.f || IsBossBlockingHeroView(BossMesh, Desired, PlayerFeet, ClearanceRadius, bUpperBody))
+				if (LowestClearLift > 0.f || IsBossBlockingHeroView(BossMesh, Desired, RawPlayerFeet, ClearanceRadius, bUpperBody))
 				{
 					for (const float Step : OcclusionLiftSteps)
 					{
 						if (Step >= LowestClearLift
-							&& !IsBossBlockingHeroView(BossMesh, Desired + FVector::UpVector * Step, PlayerFeet, ClearanceRadius, bUpperBody))
+							&& !IsBossBlockingHeroView(BossMesh, Desired + FVector::UpVector * Step, RawPlayerFeet, ClearanceRadius, bUpperBody))
 						{
 							CutLift = Step;
 							break;
@@ -1869,7 +2138,7 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 					UE_LOG(LogknightCamera, Log, TEXT("final ultimate camera: %s boss occlusion lift %.0fcm"), *ShotLabel.ToString(), CutLift);
 				}
 			}
-			else if (bBlockedNow && bCanCut && (bSnap || !bWideEnding))
+			else if (bBlockedNow && bCanCut && (bSnap || (!bWideEnding && !Style.bSmoothAnchor)))
 			{
 				// 2) 재조준: 어떤 높이로도 안 되면 나이트 둘레의 가까운 각도부터 찾는다. 벽에 막혀 너무 가까워지는 자리는 버린다.
 				// 넓은 엔딩 컷(Cut5·Finale)은 컷 첫 프레임에만 재조준한다. 도중에 옆으로 돌면 나이트가 화면 끝으로 밀려
@@ -1909,7 +2178,7 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 						for (const float Lift : Pass.Lifts)
 						{
 							const FVector LiftedEye = CandEye + FVector::UpVector * Lift;
-							if (IsBossBlockingHeroView(BossMesh, LiftedEye, PlayerFeet, PickRadius, Pass.bUpperBodyOnly))
+							if (IsBossBlockingHeroView(BossMesh, LiftedEye, RawPlayerFeet, PickRadius, Pass.bUpperBodyOnly))
 							{
 								continue;
 							}
