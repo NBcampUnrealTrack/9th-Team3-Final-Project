@@ -195,6 +195,7 @@ void FKnightHoloSurface::ProjectRows(SWidget& Root, const FGeometry& RootGeometr
 {
 	if (Rows.IsEmpty()) return;
 	static const FName BorderType(TEXT("SBorder")), ButtonType(TEXT("SButton")), CommonButtonType(TEXT("SCommonButton")), DecorType(TEXT("SKnightHoloDecor"));
+	static const FName RetainerType(TEXT("SRetainerWidget"));
 	// Measure with layout transforms only: arranged geometry already carries each widget's own render transform, and
 	// reading that back would feed this pass's projection into the next one (content settles halfway).
 	const FVector2f PanelAbs = FVector2f(PanelGeometry.GetAccumulatedLayoutTransform().GetTranslation());
@@ -216,7 +217,9 @@ void FKnightHoloSurface::ProjectRows(SWidget& Root, const FGeometry& RootGeometr
 			const FVector2f FlatPos = (ChildOrigin - PanelAbs) / Scale;
 			const FVector2f ChildSize = Child.Geometry.GetLocalSize();
 			const FChildren* const Grandchildren = ChildWidget.GetChildren();
-			const bool bLeaf = !Grandchildren || Grandchildren->Num() == 0;
+			// A retainer reports no children while it renders off-screen (entrance wipe), but still arranges its
+			// content. Walk through it, or rows stay flat for the whole wipe and snap to the tilt when it ends.
+			const bool bLeaf = (!Grandchildren || Grandchildren->Num() == 0) && ChildWidget.GetType() != RetainerType;
 			const FName Type = ChildWidget.GetType();
 			const bool bRow = Rows.Contains(&ChildWidget);
 			const bool bElement = bInRow && (bLeaf || Type == BorderType || Type == ButtonType || Type == CommonButtonType);
@@ -452,7 +455,8 @@ namespace
 			Style = InStyle;
 			SetCanTick(false);
 			// Both follow the watched button's state every frame.
-			if (Style && (Style->Mode == EKnightHoloDecor::LaunchBar || Style->Mode == EKnightHoloDecor::BackChip)) ForceVolatile(true);
+			if (Style && (Style->Mode == EKnightHoloDecor::LaunchBar || Style->Mode == EKnightHoloDecor::BackChip
+				|| Style->Mode == EKnightHoloDecor::ActionChip)) ForceVolatile(true);
 		}
 
 		virtual FVector2D ComputeDesiredSize(float) const override { return Style ? FVector2D(Style->DesiredSize) : FVector2D::ZeroVector; }
@@ -476,10 +480,39 @@ namespace
 			const FStyle& S = *Style;
 			const FLinearColor Tint = WidgetStyle.GetColorAndOpacityTint();
 			const FVector2f Size = Geometry.GetLocalSize();
+			// Each segment is a thin band whose two outer edges fade to nothing. Slate's own lines snap a 1px line to
+			// whole pixels, so a line the panel projection tilts slightly breaks into 1px steps along its length.
 			auto Lines = [&](TArray<FVector2f> Points, const FLinearColor& Color, float Thickness = 1.f)
 			{
-				for (FVector2f& Point : Points) Point = Map(Point);
-				FSlateDrawElement::MakeLines(Out, Layer + 1, Geometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color * Tint, true, Thickness);
+				if (Color.A <= 0.f || Points.Num() < 2) return;
+				const FSlateRenderTransform& ToWindow = Geometry.GetAccumulatedRenderTransform();
+				const FColor Core = (Color * Tint).ToFColor(true);
+				const FColor Clear(Core.R, Core.G, Core.B, 0);
+				constexpr float Feather = 1.f;
+				TArray<FSlateVertex> Verts;
+				TArray<SlateIndex> Indices;
+				for (int32 Index = 1; Index < Points.Num(); ++Index)
+				{
+					const FVector2f A = Map(Points[Index - 1]), B = Map(Points[Index]);
+					const FVector2f Along = (B - A).GetSafeNormal();
+					if (Along.IsNearlyZero()) continue;
+					const FVector2f Normal(-Along.Y, Along.X);
+					const float Half = FMath::Max(0.f, Thickness * .5f - .5f);   // core plus the two fades carry the line's full weight
+					const SlateIndex Base = (SlateIndex)Verts.Num();
+					for (const FVector2f& End : { A, B })
+					{
+						Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow, End + Normal * (Half + Feather), FVector2f::ZeroVector, Clear));
+						Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow, End + Normal * Half, FVector2f::ZeroVector, Core));
+						Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow, End - Normal * Half, FVector2f::ZeroVector, Core));
+						Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow, End - Normal * (Half + Feather), FVector2f::ZeroVector, Clear));
+					}
+					for (SlateIndex Band = 0; Band < 3; ++Band)
+					{
+						const SlateIndex P = Base + Band, Q = Base + 4 + Band;
+						Indices.Append({ P, (SlateIndex)(P + 1), Q, (SlateIndex)(P + 1), (SlateIndex)(Q + 1), Q });
+					}
+				}
+				if (!Indices.IsEmpty()) FSlateDrawElement::MakeCustomVerts(Out, Layer + 1, FSlateResourceHandle(), Verts, Indices, nullptr, 0, 0);
 			};
 			auto Polygon = [&](const TArray<FVector2f>& Points, const FLinearColor& Color)
 			{
@@ -527,6 +560,19 @@ namespace
 				Outline(FVector2f(0.5f), Size - FVector2f(0.5f), S.Color);
 				if (S.Strip > 0.f) Box(FVector2f::ZeroVector, FVector2f(S.Strip, Size.Y), S.Accent);
 				break;
+			case EKnightHoloDecor::Plate:
+			{
+				const float W = Size.X, H = Size.Y, C = FMath::Min(16.f, H * .3f);
+				Polygon({ {0.f, C}, {C, 0.f}, {W, 0.f}, {W, H - C}, {W - C, H}, {0.f, H} }, S.Fill);
+				// Scan lines across the glass, kept inside both cut corners.
+				for (float Y = 2.f; Y < H - 1.f; Y += 3.f)
+					Lines({ {FMath::Max(0.f, C - Y) + 1.f, Y}, {W - FMath::Max(0.f, Y - (H - C)) - 1.f, Y} }, S.Accent.CopyWithNewOpacity(S.Accent.A * .05f));
+				Lines({ {C, .5f}, {W - .5f, .5f}, {W - .5f, H - C}, {W - C, H - .5f}, {.5f, H - .5f}, {.5f, C}, {C, .5f} }, S.Color);
+				const float L = FMath::Min(34.f, W * .2f);
+				Lines({ {.5f, C + L}, {.5f, C}, {C, .5f}, {C + L, .5f} }, S.Accent, 2.f);
+				Lines({ {W - C - L, H - .5f}, {W - C, H - .5f}, {W - .5f, H - C}, {W - .5f, H - C - L} }, S.Color, 2.f);
+				break;
+			}
 			case EKnightHoloDecor::Hatch:
 				Outline(FVector2f(0.5f), Size - FVector2f(0.5f), S.Color);
 				for (float X = 6.f; X + 13.f < Size.X - 1.f; X += 18.f)
@@ -551,6 +597,58 @@ namespace
 				}
 				break;
 			}
+			case EKnightHoloDecor::SocketChain:
+			{
+				auto Arc = [](const FVector2f& C, float R, float From, float To, int32 Steps)
+				{
+					TArray<FVector2f> Points;
+					for (int32 Step = 0; Step <= Steps; ++Step)
+					{
+						const float A = FMath::DegreesToRadians(FMath::Lerp(From, To, (float)Step / Steps));
+						Points.Add(C + FVector2f(FMath::Cos(A), FMath::Sin(A)) * R);
+					}
+					return Points;
+				};
+				const float R = Size.Y * .5f - 4.f;
+				const float Step = S.Count > 1 ? (Size.X - 2.f * (R + 4.f)) / (S.Count - 1) : 0.f;
+				auto Centre = [&](int32 Index) { return FVector2f(R + 4.f + Index * Step, Size.Y * .5f); };
+				auto Lit = [&](int32 Index) { return Index < S.Level && (S.Mask & (1u << Index)) != 0; };
+				for (int32 Index = 0; Index + 1 < S.Count; ++Index)
+				{
+					// The trace runs bright out of a filled dial and faint between empty ones.
+					const FVector2f A = Centre(Index) + FVector2f(R + 1.f, 0.f), B = Centre(Index + 1) - FVector2f(R + 1.f, 0.f);
+					if (Lit(Index)) Lines({ A, B }, S.Accent.CopyWithNewOpacity(S.Accent.A * .8f), 2.f);
+					else Lines({ A, B }, S.Color.CopyWithNewOpacity(S.Color.A * .4f));
+				}
+				for (int32 Index = 0; Index < S.Count; ++Index)
+				{
+					const FVector2f C = Centre(Index);
+					if (Lit(Index))
+					{
+						for (int32 Halo = 1; Halo <= 3; ++Halo)
+							Lines(Arc(C, R + Halo * 1.6f, 0.f, 360.f, 40), S.Accent.CopyWithNewOpacity(S.Accent.A * (.26f - Halo * .07f)), 2.f);
+						Lines(Arc(C, R, 0.f, 360.f, 40), S.Accent, 2.f);
+						const float Core = R * .45f;
+						Polygon(Arc(C, Core, 0.f, 360.f, 24), S.Accent);
+						Lines(Arc(C, Core, 0.f, 360.f, 24), S.Accent);
+					}
+					else if (Index < S.Level)
+					{
+						Lines(Arc(C, R, 0.f, 360.f, 40), S.Color, 2.f);
+						for (const FVector2f& Dir : { FVector2f(1.f, 0.f), FVector2f(0.f, 1.f), FVector2f(-1.f, 0.f), FVector2f(0.f, -1.f) })
+							Lines({ C + Dir * (R + 1.5f), C + Dir * (R + 3.5f) }, S.Color);
+					}
+					else
+					{
+						const FLinearColor Dim = S.Color.CopyWithNewOpacity(S.Color.A * .55f);
+						for (float From = 0.f; From < 360.f; From += 30.f) Lines(Arc(C, R, From, From + 16.f, 4), Dim, 1.5f);
+						const float U = R * .2f;
+						Box(C + FVector2f(-2.f * U, -.4f * U), FVector2f(4.f * U, 2.8f * U), Dim);
+						Lines(Arc(C + FVector2f(0.f, -.4f * U), 1.3f * U, 180.f, 360.f, 8), Dim, 1.5f);
+					}
+				}
+				break;
+			}
 			case EKnightHoloDecor::Check:
 				Lines({ {0.f, Size.Y * 0.55f}, {Size.X * 0.36f, Size.Y * 0.92f}, {Size.X, Size.Y * 0.08f} }, S.Color, 2.f);
 				break;
@@ -572,12 +670,47 @@ namespace
 				}
 				break;
 			}
+			case EKnightHoloDecor::TabLight:
+			{
+				// Vertex colours carry both fades, so the cell reads as lit from its edge rather than underlined.
+				const FSlateRenderTransform& ToWindow = Geometry.GetAccumulatedRenderTransform();
+				auto Grid = [&](const TArray<float>& Xs, const TArray<float>& Ys, TFunctionRef<FLinearColor(int32, int32)> Colour, int32 DrawLayer)
+				{
+					TArray<FSlateVertex> Verts;
+					TArray<SlateIndex> Indices;
+					for (int32 Row = 0; Row < Ys.Num(); ++Row)
+						for (int32 Column = 0; Column < Xs.Num(); ++Column)
+							Verts.Add(FSlateVertex::Make<ESlateVertexRounding::Disabled>(ToWindow, Map({ Xs[Column], Ys[Row] }),
+								FVector2f::ZeroVector, (Colour(Column, Row) * Tint).ToFColor(true)));
+					const int32 Stride = Xs.Num();
+					for (int32 Row = 0; Row + 1 < Ys.Num(); ++Row)
+						for (int32 Column = 0; Column + 1 < Xs.Num(); ++Column)
+						{
+							const SlateIndex A = (SlateIndex)(Row * Stride + Column), B = A + 1, C = A + Stride, D = C + 1;
+							Indices.Append({ A, B, D, A, D, C });
+						}
+					FSlateDrawElement::MakeCustomVerts(Out, DrawLayer, FSlateResourceHandle(), Verts, Indices, nullptr, 0, 0);
+				};
+				const float W = Size.X, H = Size.Y;
+				// Along the edge: dark at both ends, full across the middle.
+				const TArray<float> Xs{ 0.f, W * .16f, W * .84f, W };
+				const auto Across = [](int32 Column) { return Column == 0 || Column == 3 ? 0.f : 1.f; };
+				if (S.Fill.A > 0.f)
+					Grid(Xs, { H * .30f, H }, [&](int32 Column, int32 Row)
+						{ return S.Fill.CopyWithNewOpacity(S.Fill.A * Row * FMath::Lerp(.45f, 1.f, Across(Column))); }, Layer);
+				if (S.Color.A > 0.f)
+					// Feathered on both sides like Lines: a hard edge stair-steps once the panel projection tilts the tab.
+					Grid(Xs, { H - 3.5f, H - 2.25f, H - 1.f, H }, [&](int32 Column, int32 Row)
+						{ return S.Color.CopyWithNewOpacity(S.Color.A * (Row == 1 || Row == 2 ? 1.f : 0.f) * Across(Column)); }, Layer + 1);
+				break;
+			}
 			case EKnightHoloDecor::BackChip:
+			case EKnightHoloDecor::ActionChip:
 			{
 				const UWidget* const Watched = S.Watch.Get();
-				const bool bUsable = Watched && Watched->GetIsEnabled() && bParentEnabled;
-				const bool bHot = bUsable && (Watched->IsHovered() || Watched->HasAnyUserFocus() || Watched->HasFocusedDescendants());
 				const UCommonButtonBase* const Button = Cast<UCommonButtonBase>(Watched);
+				const bool bUsable = Watched && Watched->GetIsEnabled() && bParentEnabled && !(Button && Button->GetLocked());
+				const bool bHot = Watched && (Watched->IsHovered() || Watched->HasAnyUserFocus() || Watched->HasFocusedDescendants());
 				const bool bPressed = bHot && Button && Button->IsPressed();
 				// Same timing as the menu's scan fill: 0.2 s in, 0.12 s out, ease-out cubic.
 				const double Now = FSlateApplication::Get().GetCurrentTime();
@@ -608,6 +741,7 @@ namespace
 				Lines({ {C, .5f}, {W - .5f, .5f}, {W - .5f, H - .5f}, {.5f, H - .5f}, {.5f, C}, {C, .5f} }, Frame);
 				// Heavier stroke along the cut corner, as on the hangar panel.
 				Lines({ {.5f, C + 12.f}, {.5f, C}, {C, .5f}, {C + 12.f, .5f} }, Frame, 2.f);
+				if (S.Mode == EKnightHoloDecor::ActionChip) break;
 				// Back chevron.
 				const FVector2f Tip(15.f, H * .5f);
 				Lines({ Tip + FVector2f(6.f, -6.f), Tip, Tip + FVector2f(6.f, 6.f) },
@@ -674,6 +808,15 @@ void UKnightHoloDecor::SetLevel(int32 Level, int32 Count)
 {
 	Style->Level = Level;
 	Style->Count = Count;
+	if (MyDecor) MyDecor->Invalidate(EInvalidateWidgetReason::Paint);
+}
+
+void UKnightHoloDecor::SetSockets(int32 Count, int32 Unlocked, uint32 Equipped)
+{
+	if (Style->Count == Count && Style->Level == Unlocked && Style->Mask == Equipped) return;
+	Style->Count = Count;
+	Style->Level = Unlocked;
+	Style->Mask = Equipped;
 	if (MyDecor) MyDecor->Invalidate(EInvalidateWidgetReason::Paint);
 }
 

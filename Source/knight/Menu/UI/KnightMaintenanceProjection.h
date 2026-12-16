@@ -17,7 +17,8 @@ public:
 	void ObserveWeapon(UImage* Image);
 	void ObserveSocket(UCommonButtonBase* Button, bool bHasArt, int32 SlotIndex);
 	void SetCarrier();
-	void SetArmory(bool bHangar, UWidget* Credit);
+	/** bPanelEdges: the side glass draws its own edges, so the flat rules and the floor line stay off. */
+	void SetArmory(bool bHangar, UWidget* Credit, bool bPanelEdges = false);
 	void SetListEntry(UCommonButtonBase* Button);
 	void SetTurntable(float Rotation);
 	void Locate(FVector2f CenterPoint, FVector2f Readout, float Alpha);
@@ -32,6 +33,7 @@ public:
 		TWeakObjectPtr<UCommonButtonBase> Button;
 		bool bHasArt = false;
 		bool bHangar = false;
+		bool bPanelEdges = false;
 		int32 SlotIndex = 0;
 		float Chance = -1.f;
 		float Rotation = 0.f;

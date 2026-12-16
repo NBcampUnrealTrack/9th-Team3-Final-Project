@@ -117,8 +117,9 @@ float edge = smoothstep(0.0, 18.0, p.y) * smoothstep(0.0, 18.0, Height - p.y);
 edge *= smoothstep(0.0, 12.0, p.x) * smoothstep(0.0, 12.0, Width - p.x);
 float boundary = smoothstep(0.0, 48.0, OriginX + p.x) * smoothstep(0.0, 48.0, ViewWidth - OriginX - p.x);
 edge *= lerp(1.0, boundary, BoundaryStrength);
-return edge * Intensity * (float3(1.0, 0.56, 0.09) * (core + trails * TrailStrength)
-    + float3(1.0, 0.19, 0.005) * halo);
+// Hangar hologram blue: pale cyan core over a deeper blue halo.
+return edge * Intensity * (float3(0.36, 0.80, 1.0) * (core + trails * TrailStrength)
+    + float3(0.03, 0.30, 1.0) * halo);
 )HLSL"), false);
 	Scan.Scalar(TEXT("Width"), 600); Scan.Scalar(TEXT("Height"), 1000); Scan.Scalar(TEXT("ScanX"), 300);
 	Scan.Scalar(TEXT("Direction"), 1); Scan.Scalar(TEXT("CoreWidth"), 2); Scan.Scalar(TEXT("GlowWidth"), 24);
@@ -131,10 +132,21 @@ return edge * Intensity * (float3(1.0, 0.56, 0.09) * (core + trails * TrailStren
 		const FMaterialResource* Resource = M->GetMaterialResource(GMaxRHIShaderPlatform);
 		if (!Resource || Resource->GetCompileErrors().Num())
 		{
+			UE_LOG(LogTemp, Error, TEXT("MaintenanceEntrance %s: %s"), *M->GetName(), Resource ? TEXT("compile errors") : TEXT("no material resource"));
 			if (Resource) for (const FString& Error : Resource->GetCompileErrors()) UE_LOG(LogTemp, Error, TEXT("%s"), *Error);
 			return 1;
 		}
-		if (!SaveEntranceAsset(M)) return 1;
+		if (!SaveEntranceAsset(M))
+		{
+			UE_LOG(LogTemp, Error, TEXT("MaintenanceEntrance %s: save failed"), *M->GetName());
+			return 1;
+		}
+	}
+	// -MaterialsOnly refreshes the two materials and leaves the widget blueprint untouched.
+	if (FParse::Param(*Params, TEXT("MaterialsOnly")))
+	{
+		UE_LOG(LogTemp, Display, TEXT("MaintenanceEntrance assets COMPLETE: two UI materials"));
+		return 0;
 	}
 	UWidgetBlueprint* BP = LoadObject<UWidgetBlueprint>(nullptr, TEXT("/Game/Knight/UI/Menu/Maintenance/WBP_KnightMaintenance"));
 	if (!BP || !BP->GeneratedClass) return 1;

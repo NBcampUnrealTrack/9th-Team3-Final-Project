@@ -1,6 +1,7 @@
 #include "Menu/UI/KnightMaintenanceWidget.h"
 #include "Menu/UI/KnightMaintenancePresentation.h"
 #include "Menu/UI/KnightMaintenanceProjection.h"
+#include "Menu/UI/KnightMaintenanceShortcuts.h"
 #include "Blueprint/WidgetTree.h"
 #include "CommonButtonBase.h"
 #include "CommonTextBlock.h"
@@ -54,9 +55,10 @@ UVerticalBoxSlot* Add(UVerticalBox* Box, UWidget* Child, float Bottom = 12.f)
 }
 void Line(UWidgetTree* Tree, UVerticalBox* Box)
 {
-	USizeBox* Size = Tree->ConstructWidget<USizeBox>(); Size->SetHeightOverride(1.f);
-	UImage* Image = Tree->ConstructWidget<UImage>(); Image->SetColorAndOpacity(KnightMaintenancePresentation::Divider);
-	Image->SetVisibility(ESlateVisibility::HitTestInvisible); Size->AddChild(Image); Add(Box, Size, 14.f);
+	// A hologram line: on the tilted glass it follows the perspective smoothly, where a 1px image steps into dashes.
+	UKnightHoloDecor* const Divider = UKnightHoloDecor::Make(Tree, EKnightHoloDecor::Divider,
+		KnightHolo::Col(KnightHolo::Line, .5f), FVector2f(8.f, 3.f));
+	Divider->SetVisibility(ESlateVisibility::HitTestInvisible); Add(Box, Divider, 14.f);
 }
 void Label(UCommonButtonBase* Button, const FText& Value)
 {
@@ -151,35 +153,96 @@ void UKnightMaintenanceWidget::BuildSocketPresentation()
 	UCanvasPanelSlot* RowCell = Center->AddChildToCanvas(Fit);
 	RowCell->SetAnchors(FAnchors(.07f, .26f, .93f, .605f)); RowCell->SetOffsets(FMargin(0.f));
 
+	// Under the carrier: a capacity line that reads as a gauge, then one plate for the picked slot with only the
+	// actions that apply to it. No box around the whole bay, no greyed-out buttons.
 	UBorder* Readout = Frame(WidgetTree, TEXT("SocketAssignmentReadout"));
-	Readout->SetBrush(KnightMaintenancePresentation::ReadoutBrush()); Readout->SetPadding(FMargin(28.f, 14.f));
+	Readout->SetPadding(FMargin(0.f));
 	UCanvasPanelSlot* ReadoutCell = Center->AddChildToCanvas(Readout);
 	ReadoutCell->SetAnchors(FAnchors(.06f, .703f, .94f, 1.f)); ReadoutCell->SetOffsets(FMargin(0.f, 0.f, 0.f, 48.f));
 	UVerticalBox* ReadoutBody = WidgetTree->ConstructWidget<UVerticalBox>(); Readout->SetContent(ReadoutBody);
-	SocketAssignmentSummary = Text(WidgetTree, TEXT("SocketAssignmentSummary"), FText::GetEmpty(), 26, true, KnightMaintenancePresentation::Highlight);
-	Add(ReadoutBody, SocketAssignmentSummary, 8.f);
+	{
+		using namespace KnightHolo;
+		UHorizontalBox* const Capacity = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("SocketCapacityLine"));
+		auto Rule = [this, Capacity](bool bLeft)
+		{
+			UKnightHoloDecor* const Ruler = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::Ruler, KnightHolo::Col(KnightHolo::Line, .42f), FVector2f(12.f, 8.f));
+			Ruler->SetVisibility(ESlateVisibility::HitTestInvisible);
+			UHorizontalBoxSlot* const Cell = Capacity->AddChildToHorizontalBox(Ruler);
+			Cell->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); Cell->SetVerticalAlignment(VAlign_Center);
+			Cell->SetPadding(bLeft ? FMargin(0.f, 0.f, 22.f, 0.f) : FMargin(22.f, 0.f, 0.f, 0.f));
+		};
+		Rule(true);
+		// The three slots in miniature, so the line says which dial is filled, not only how many.
+		UKnightHoloDecor* const Pips = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::SocketChain, KnightHolo::Col(KnightHolo::Line, .9f), FVector2f(106.f, 32.f));
+		Pips->Rename(TEXT("SocketCapacityPips"), nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
+		Pips->Edit().Accent = KnightHolo::Col(KnightHolo::Accent, 1.f);
+		Pips->SetVisibility(ESlateVisibility::HitTestInvisible);
+		UHorizontalBoxSlot* const PipsCell = Capacity->AddChildToHorizontalBox(Pips);
+		PipsCell->SetVerticalAlignment(VAlign_Center); PipsCell->SetPadding(FMargin(0.f, 0.f, 20.f, 0.f));
+		SocketAssignmentSummary = Text(WidgetTree, TEXT("SocketAssignmentSummary"), FText::GetEmpty(), 22, false, KnightMaintenancePresentation::Highlight);
+		SocketAssignmentSummary->SetAutoWrapText(false);
+		Capacity->AddChildToHorizontalBox(SocketAssignmentSummary)->SetVerticalAlignment(VAlign_Center);
+		Rule(false);
+		Add(ReadoutBody, Capacity, 18.f);
+	}
+	// The plate is as tall as what it says (at least one icon high); it does not stretch to the page bottom.
+	USizeBox* const PlateSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SocketSlotPlateSize"));
+	PlateSize->SetMinDesiredHeight(112.f); PlateSize->SetMaxDesiredHeight(190.f);
+	UOverlay* const Plate = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("SocketSlotPlate"));
+	PlateSize->AddChild(Plate);
+	Add(ReadoutBody, PlateSize, 0.f);
+	{
+		using namespace KnightHolo;
+		UKnightHoloDecor* const PlateGlass = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::Plate, KnightHolo::Col(KnightHolo::Line, .7f));
+		PlateGlass->Edit().Fill = Col(KnightHolo::Glass, .82f);
+		PlateGlass->Edit().Accent = KnightHolo::Col(KnightHolo::Accent, 1.f);
+		PlateGlass->SetVisibility(ESlateVisibility::HitTestInvisible);
+		UOverlaySlot* const GlassSlot = Plate->AddChildToOverlay(PlateGlass);
+		GlassSlot->SetHorizontalAlignment(HAlign_Fill); GlassSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+	UHorizontalBox* const PlateRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	UOverlaySlot* const RowSlot = Plate->AddChildToOverlay(PlateRow);
+	RowSlot->SetHorizontalAlignment(HAlign_Fill); RowSlot->SetVerticalAlignment(VAlign_Center);
+	RowSlot->SetPadding(FMargin(26.f, 14.f, 22.f, 14.f));
+	SocketPlateIcon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass(), TEXT("SocketPlateIcon"));
+	{
+		USizeBox* const IconSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("SocketPlateIconSize"));
+		IconSize->SetWidthOverride(84.f); IconSize->SetHeightOverride(84.f);
+		UScaleBox* const IconFit = WidgetTree->ConstructWidget<UScaleBox>(); IconFit->SetStretch(EStretch::ScaleToFit);
+		IconFit->AddChild(SocketPlateIcon); IconSize->AddChild(IconFit);
+		SocketPlateIcon->SetVisibility(ESlateVisibility::HitTestInvisible);
+		UHorizontalBoxSlot* const IconCell = PlateRow->AddChildToHorizontalBox(IconSize);
+		IconCell->SetVerticalAlignment(VAlign_Center); IconCell->SetPadding(FMargin(0.f, 0.f, 22.f, 0.f));
+	}
 	UScrollBox* CenterScroll = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("SocketAssignmentScroll"));
-	Add(ReadoutBody, CenterScroll, 8.f)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	UHorizontalBoxSlot* const TextCell = PlateRow->AddChildToHorizontalBox(CenterScroll);
+	TextCell->SetSize(FSlateChildSize(ESlateSizeRule::Fill)); TextCell->SetVerticalAlignment(VAlign_Center);
 	UVerticalBox* Body = WidgetTree->ConstructWidget<UVerticalBox>(); CenterScroll->AddChild(Body);
-	SocketCandidateText = Text(WidgetTree, TEXT("SocketCandidateText"), FText::GetEmpty(), 22, true);
-	Add(Body, SocketCandidateText, 8.f);
-	SocketFeedbackText = Text(WidgetTree, TEXT("SocketFeedback"), FText::GetEmpty(), 20, false, Secondary);
+	SocketPlateTitle = Text(WidgetTree, TEXT("SocketPlateTitle"), FText::GetEmpty(), 28, false, Primary);
+	Add(Body, SocketPlateTitle, 6.f);
+	SocketCandidateText = Text(WidgetTree, TEXT("SocketCandidateText"), FText::GetEmpty(), 21, false, Secondary);
+	Add(Body, SocketCandidateText, 6.f);
+	SocketFeedbackText = Text(WidgetTree, TEXT("SocketFeedback"), FText::GetEmpty(), 19, false, Secondary);
 	Add(Body, SocketFeedbackText, 0.f);
 	const TSubclassOf<UCommonButtonBase> ButtonClass = LoadClass<UCommonButtonBase>(nullptr, TEXT("/Game/Knight/UI/Common/WBP_KnightButton.WBP_KnightButton_C"));
-	UHorizontalBox* Actions = WidgetTree->ConstructWidget<UHorizontalBox>();
+	UHorizontalBox* Actions = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("SocketPlateActions"));
 	auto Action = [this, ButtonClass, Actions](const TCHAR* Name, const FText& Caption, bool bEquip)
 	{
 		UCommonButtonBase* Button = ButtonClass ? CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass, Name) : nullptr;
 		if (!Button) return Button;
 		Label(Button, Caption); KnightMaintenancePresentation::ConfigureButton(Button, false);
+		KnightMaintenancePresentation::MakeActionChip(Button, bEquip ? &KnightMaintenanceShortcuts::SocketEquip : &KnightMaintenanceShortcuts::SocketUnequip);
+		if (bEquip) KnightMaintenancePresentation::MakeTriggerChip(Button, 21);
 		Button->OnClicked().AddWeakLambda(this, [this, bEquip]() { if (bEquip) RequestSocketEquip(true); else RequestSocketUnequip(true); });
-		USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>(); Size->SetMinDesiredHeight(62.f); Size->AddChild(Button);
-		UHorizontalBoxSlot* Cell = Actions->AddChildToHorizontalBox(Size); Cell->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
-		Cell->SetPadding(FMargin(bEquip ? 0.f : KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f)); return Button;
+		USizeBox* Size = WidgetTree->ConstructWidget<USizeBox>(); Size->SetHeightOverride(64.f); Size->AddChild(Button);
+		if (bEquip) Size->SetMinDesiredWidth(190.f);
+		UHorizontalBoxSlot* Cell = Actions->AddChildToHorizontalBox(Size); Cell->SetVerticalAlignment(VAlign_Center);
+		Cell->SetPadding(FMargin(bEquip ? 0.f : KnightMaintenancePresentation::ControlGap * 2.f, 0.f, 0.f, 0.f)); return Button;
 	};
 	SocketEquipButton = Action(TEXT("SocketEquipAction"), LOCTEXT("Equip", "장착"), true);
 	SocketUnequipButton = Action(TEXT("SocketUnequipAction"), LOCTEXT("Unequip", "해제"), false);
-	Add(ReadoutBody, Actions, 0.f);
+	UHorizontalBoxSlot* const ActionsCell = PlateRow->AddChildToHorizontalBox(Actions);
+	ActionsCell->SetVerticalAlignment(VAlign_Center); ActionsCell->SetPadding(FMargin(18.f, 0.f, 0.f, 0.f));
 	SocketDetailTitle = Text(WidgetTree, TEXT("SocketDetailTitle"), FText::GetEmpty(), 28);
 	Add(Right, SocketDetailTitle); Line(WidgetTree, Right);
 	UScrollBox* Details = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("SocketEffectsScroll"));

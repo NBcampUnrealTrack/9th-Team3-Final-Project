@@ -49,14 +49,14 @@ void UKnightMaintenanceEntryWidget::SetEntry(const UknightPartItemDefinition* In
 	if (!Part) return;
 	if (Txt_Name) Txt_Name->SetText(Part->DisplayName.IsEmpty() ? FText::FromString(Part->GetName()) : Part->DisplayName);
 
-	// 장착 상태는 강조색, 보유/제작 안내는 중립색으로 표시한다.
+	// 장착 중·제작 가능은 강조색, 재료 부족·미해금은 흐린 색. 제작 목록 아래 범례와 같은 색이다.
 	FText Label;
 	FLinearColor Color;
 	switch (State)
 	{
 	case EKnightMaintenanceEntryState::Locked:
 		Label = LOCTEXT("Locked", "미해금");
-		Color = KnightMaintenancePresentation::Secondary;
+		Color = KnightMaintenancePresentation::StateLocked;
 		break;
 	case EKnightMaintenanceEntryState::Equipped:
 		Label = LOCTEXT("Equipped", "장착 중");
@@ -64,11 +64,11 @@ void UKnightMaintenanceEntryWidget::SetEntry(const UknightPartItemDefinition* In
 		break;
 	case EKnightMaintenanceEntryState::Craftable:
 		Label = LOCTEXT("Craftable", "제작 가능");
-		Color = KnightMaintenancePresentation::Secondary;
+		Color = KnightMaintenancePresentation::StateCraftable;
 		break;
 	case EKnightMaintenanceEntryState::MissingMaterials:
 		Label = LOCTEXT("MissingMaterials", "재료 부족");
-		Color = KnightMaintenancePresentation::Muted;
+		Color = KnightMaintenancePresentation::StateShort;
 		break;
 	default:
 		Label = FText::Format(LOCTEXT("Owned", "보유 {0}"), FText::AsNumber(OwnedCount));

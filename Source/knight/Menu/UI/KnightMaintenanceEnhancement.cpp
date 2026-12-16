@@ -1,5 +1,6 @@
 #include "Menu/UI/KnightMaintenanceWidget.h"
 #include "Menu/UI/KnightMaintenancePresentation.h"
+#include "Menu/UI/KnightMaintenanceShortcuts.h"
 #include "Menu/UI/KnightMaintenanceProjection.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateColorBrush.h"
@@ -163,13 +164,56 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 	UCanvasPanelSlot* VisualSlot = Root->AddChildToCanvas(EnhancementPreviewHost);
 	VisualSlot->SetZOrder(0); VisualSlot->SetSize(FVector2D::ZeroVector);
 	EnhancementPreviewHost->SetVisibility(ESlateVisibility::Hidden);
-	UVerticalBox* Probability = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("EnhancementReadout"));
-	Add(UpgradePanel, Probability, 0.f);
-	auto* ChanceTitle = Text(TEXT("EnhancementChanceLabel"), LOCTEXT("Probability", "성공률"), 22, Secondary, ETextJustify::Center);
-	ChanceTitle->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 17, 135));
-	Add(Probability, ChanceTitle, 0.f);
-	UpgradeChance = Text(TEXT("EnhancementChance"), FText::GetEmpty(), 56, Highlight, ETextJustify::Center);
-	Add(Probability, UpgradeChance, 0.f);
+	// The forge console under the stage: the chance, the price and the trigger in one strip, the page's one action
+	// at the place the eye already rests. The right rail keeps the readings.
+	UOverlay* Console = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("EnhancementReadout"));
+	Add(UpgradePanel, Console, 0.f);
+	{
+		using namespace KnightHolo;
+		UKnightHoloDecor* const Plate = UKnightHoloDecor::Make(WidgetTree, EKnightHoloDecor::Plate, KnightHolo::Col(KnightHolo::Line, .7f));
+		Plate->Edit().Fill = KnightHolo::Col(KnightHolo::Glass, .86f);
+		Plate->Edit().Accent = KnightHolo::Col(KnightHolo::Accent, 1.f);
+		Plate->SetVisibility(ESlateVisibility::HitTestInvisible);
+		UOverlaySlot* const PlateSlot = Console->AddChildToOverlay(Plate);
+		PlateSlot->SetHorizontalAlignment(HAlign_Fill); PlateSlot->SetVerticalAlignment(VAlign_Fill);
+	}
+	UHorizontalBox* const Strip = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("EnhancementConsoleStrip"));
+	UOverlaySlot* const StripSlot = Console->AddChildToOverlay(Strip);
+	StripSlot->SetHorizontalAlignment(HAlign_Fill); StripSlot->SetVerticalAlignment(VAlign_Fill);
+	StripSlot->SetPadding(FMargin(30.f, 16.f, 16.f, 16.f));
+	UVerticalBox* const Success = WidgetTree->ConstructWidget<UVerticalBox>();
+	auto* SuccessSlot = Strip->AddChildToHorizontalBox(Success);
+	SuccessSlot->SetVerticalAlignment(VAlign_Center); SuccessSlot->SetPadding(FMargin(0.f, 0.f, 28.f, 0.f));
+	auto* ChanceTitle = Text(TEXT("EnhancementChanceLabel"), LOCTEXT("Probability", "성공률"), 22, Secondary);
+	ChanceTitle->SetFont(FKnightHoloSurface::MakeFont(TEXT("Regular"), 13, 160));
+	ChanceTitle->SetAutoWrapText(false);
+	Add(Success, ChanceTitle, 0.f);
+	UpgradeChance = Text(TEXT("EnhancementChance"), FText::GetEmpty(), 56, Highlight);
+	UpgradeChance->SetFont(FKnightHoloSurface::MakeFont(TEXT("Bold"), 38, 20));
+	UpgradeChance->SetAutoWrapText(false);
+	Add(Success, UpgradeChance, 0.f);
+	{
+		USizeBox* const Rule = WidgetTree->ConstructWidget<USizeBox>(); Rule->SetWidthOverride(1.f);
+		UImage* const RuleImage = WidgetTree->ConstructWidget<UImage>();
+		RuleImage->SetColorAndOpacity(KnightMaintenancePresentation::Divider);
+		RuleImage->SetVisibility(ESlateVisibility::HitTestInvisible); Rule->AddChild(RuleImage);
+		auto* RuleSlot = Strip->AddChildToHorizontalBox(Rule);
+		RuleSlot->SetVerticalAlignment(VAlign_Fill); RuleSlot->SetPadding(FMargin(0.f, 4.f, 28.f, 4.f));
+	}
+	// Long prices and translations shrink to the room left beside the trigger instead of running under it.
+	UScaleBox* const PriceFit = WidgetTree->ConstructWidget<UScaleBox>(UScaleBox::StaticClass(), TEXT("EnhancementPriceFit"));
+	PriceFit->SetStretch(EStretch::ScaleToFit); PriceFit->SetStretchDirection(EStretchDirection::DownOnly);
+	UVerticalBox* const Price = WidgetTree->ConstructWidget<UVerticalBox>();
+	if (UScaleBoxSlot* const FitSlot = Cast<UScaleBoxSlot>(PriceFit->AddChild(Price))) FitSlot->SetHorizontalAlignment(HAlign_Left);
+	auto* PriceSlot = Strip->AddChildToHorizontalBox(PriceFit);
+	PriceSlot->SetVerticalAlignment(VAlign_Center); PriceSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	PriceSlot->SetHorizontalAlignment(HAlign_Left); PriceSlot->SetPadding(FMargin(0.f, 0.f, 16.f, 0.f));
+	UpgradeMoney = Text(TEXT("EnhancementMoneyCost"), FText::GetEmpty(), 26, Primary);
+	UpgradeMoney->SetAutoWrapText(false);
+	Add(Price, UpgradeMoney, 6.f);
+	EnhancementOwnedMoney = Text(TEXT("EnhancementOwnedMoney"), FText::GetEmpty(), 20, Secondary);
+	EnhancementOwnedMoney->SetAutoWrapText(false);
+	Add(Price, EnhancementOwnedMoney, 0.f);
 
 	EnhancementDetailPage = WidgetTree->ConstructWidget<UScrollBox>(UScrollBox::StaticClass(), TEXT("Phase7_EnhancementDetailPage"));
 	KnightMaintenancePresentation::AlignItemList(EnhancementDetailPage);
@@ -216,10 +260,11 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 	CountSlot->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
 	CountSlot->SetVerticalAlignment(VAlign_Center);
 	Add(ReadoutContent, MaterialRow, 0.f);
-	// The price, feedback and action stay pinned to the bottom of the same instrument rail.
+	// Upgrade feedback stays pinned to the bottom of the instrument rail; the action lives on the console.
 	Line(Right, 12.f);
 	UBorder* Dock = Frame(TEXT("EnhancementActionDock"));
-	Dock->SetBrush(FSlateColorBrush(KnightHolo::Col(KnightHolo::Tint, .35f)));
+	FSlateBrush NoDock; NoDock.DrawAs = ESlateBrushDrawType::NoDrawType;
+	Dock->SetBrush(NoDock);
 	Dock->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
 	Add(Right, Dock, 0.f);
 	UVerticalBox* Cost = WidgetTree->ConstructWidget<UVerticalBox>();
@@ -227,8 +272,6 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 	UpgradeResult = Text(TEXT("EnhancementResult"), FText::GetEmpty(), 22, Secondary, ETextJustify::Center);
 	UpgradeResult->SetVisibility(ESlateVisibility::Collapsed);
 	Add(Cost, UpgradeResult, 6.f);
-	UpgradeMoney = Text(TEXT("EnhancementMoneyCost"), FText::GetEmpty(), 28, Primary, ETextJustify::Center);
-	Add(Cost, UpgradeMoney, 16.f);
 	const TSubclassOf<UCommonButtonBase> ButtonClass = LoadClass<UCommonButtonBase>(nullptr,
 		TEXT("/Game/Knight/UI/Common/WBP_KnightButton.WBP_KnightButton_C"));
 	UpgradeButton = ButtonClass && GetOwningPlayer() ? CreateWidget<UCommonButtonBase>(GetOwningPlayer(), ButtonClass, TEXT("Phase7_UpgradeButton")) : nullptr;
@@ -239,11 +282,16 @@ void UKnightMaintenanceWidget::BuildEnhancementPresentation()
 			struct { FText InText; } Params{ LOCTEXT("Upgrade", "강화") }; UpgradeButton->ProcessEvent(Function, &Params);
 		}
 		KnightMaintenancePresentation::ConfigureButton(UpgradeButton, false);
+		KnightMaintenancePresentation::MakeActionChip(UpgradeButton, &KnightMaintenanceShortcuts::Enhance);
+		KnightMaintenancePresentation::MakeTriggerChip(UpgradeButton);
 		UpgradeButton->OnClicked().AddUObject(this, &ThisClass::RequestWeaponUpgrade);
-		USizeBox* ButtonSize = WidgetTree->ConstructWidget<USizeBox>();
-		ButtonSize->SetMinDesiredHeight(76.f);
-		ButtonSize->AddChild(UpgradeButton);
-		Add(Cost, ButtonSize, 0.f);
+		// The trigger: the action chip at console size, the strip's right end.
+		USizeBox* const TriggerSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass(), TEXT("EnhancementTrigger"));
+		TriggerSize->SetMinDesiredWidth(240.f); TriggerSize->SetHeightOverride(80.f);
+		TriggerSize->AddChild(UpgradeButton);
+		UHorizontalBoxSlot* const TriggerSlot = Strip->AddChildToHorizontalBox(TriggerSize);
+		TriggerSlot->SetVerticalAlignment(VAlign_Center);
+		TriggerSlot->SetPadding(FMargin(KnightMaintenancePresentation::ControlGap, 0.f, 0.f, 0.f));
 	}
 	Columns->SetVisibility(ESlateVisibility::Collapsed);
 }

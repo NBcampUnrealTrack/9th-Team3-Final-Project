@@ -21,6 +21,15 @@ public:
 	UKnightMaintenanceControlStyle();
 };
 
+/** Crafting's three modes: segments of one switch. Only the picked segment is lit. */
+UCLASS()
+class UKnightMaintenanceModeStyle : public UKnightMaintenanceControlStyle
+{
+	GENERATED_BODY()
+public:
+	UKnightMaintenanceModeStyle();
+};
+
 UCLASS()
 class UKnightMaintenanceActionStyle : public UKnightHoloButtonStyle
 {
@@ -55,6 +64,8 @@ public:
 	/** Socket artwork is layered over the button by its owning screen. */
 	static void SetAdditionalPressContent(UCommonButtonBase* Button, UWidget* Content);
 	bool IsEquipped() const { return bEquipped; }
+	/** Current brightness of the row's focus frame (0 = off). */
+	float GetFrameHighlight() const { return FrameHighlight; }
 	virtual void Construct() override;
 	virtual bool RequiresTick() const override { return true; }
 	virtual void Tick(const FGeometry& Geometry, float DeltaTime) override;
@@ -65,6 +76,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UOverlay> PressSurface;
 	UPROPERTY(Transient) TWeakObjectPtr<UWidget> AdditionalPressContent;
 	UPROPERTY(Transient) TObjectPtr<UImage> SelectionEdge;
+	/** Tabs: the selected cell is lit from its bottom edge instead of the rows' side edge. */
+	UPROPERTY(Transient) TObjectPtr<UKnightHoloDecor> TabLight;
 	UPROPERTY(Transient) TObjectPtr<UKnightHoloDecor> FocusFrame;
 	UPROPERTY(Transient) TObjectPtr<UKnightHoloDecor> FocusCorners;
 	UPROPERTY(Transient) TObjectPtr<UImage> CraftLockShade;

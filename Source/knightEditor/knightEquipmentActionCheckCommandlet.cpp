@@ -216,31 +216,25 @@ int32 UknightEquipmentActionCheckCommandlet::Main(const FString& Params)
 	auto ValidateLayout = [&](int32 Selected)
 	{
 		Draw(); Draw();
-		const FSlateRect ButtonRect = Rect(Widget->EquipmentReplaceButton), SlotRect = Rect(Widget->EquipmentSlotButtons[Selected]);
+		const FSlateRect ButtonRect = Rect(Widget->EquipmentReplaceButton);
 		const FSlateRect ListRect = Rect(Widget->List_Items);
-		const FSlateRect SurfaceRect = Rect(Widget->GetWidgetFromName(TEXT("CraftingSurfaceLeft")));
-		const float PanelRail = SurfaceRect.Right - (SurfaceRect.Right - SurfaceRect.Left) * KnightMaintenancePresentation::PanelArtworkInset;
-		Check(FMath::IsNearlyEqual(ButtonRect.Left - PanelRail, 12.f * Scale, 1.f), TEXT("action outside entire artwork frame with consistent DPI-scaled gap"));
-		Check(FMath::IsNearlyEqual(Center(ButtonRect).Y, Center(SlotRect).Y, 1.f), TEXT("action vertically centered on selected row"));
-		Check(ButtonRect.Right < Rect(Widget->GetWidgetFromName(TEXT("Frame_Panel_Right"))).Left
-			&& ButtonRect.Top >= 0 && ButtonRect.Bottom <= Size.Y, TEXT("action inside central preview and viewport"));
-		Check(ButtonRect.Top >= SlotRect.Top - 1 && ButtonRect.Bottom <= SlotRect.Bottom + 1, TEXT("action stays in selected row without vertical overlap"));
-		Check(Widget->EquipmentReplaceButton->GetParent() == Widget->WidgetTree->RootWidget
-			&& Widget->EquipmentReplaceButton->IsVisible(), TEXT("single action is a root canvas sibling outside list clipping"));
-		Check(CastChecked<UCanvasPanelSlot>(Widget->EquipmentReplaceButton->Slot)->GetZOrder()
-			< CastChecked<UCanvasPanelSlot>(Widget->Panel_Confirm->Slot)->GetZOrder(), TEXT("existing modal is above action"));
-		Check(HitsAction(Center(ButtonRect)), TEXT("rendered external button has matching hit-test area"));
-		Check(!HitsAction(FVector2D(ButtonRect.Left - 3.f * Scale, Center(ButtonRect).Y))
-			&& !HitsAction(FVector2D(ButtonRect.Right + 3.f * Scale, Center(ButtonRect).Y))
-			&& !HitsAction(FVector2D(Center(ButtonRect).X, ButtonRect.Top - 3.f * Scale))
-			&& !HitsAction(FVector2D(Center(ButtonRect).X, ButtonRect.Bottom + 3.f * Scale)), TEXT("action does not intercept surrounding preview or gap"));
+		const FSlateRect DetailRect = Rect(Widget->GetWidgetFromName(TEXT("Frame_Panel_Right")));
+		Check(Widget->EquipmentReplaceButton->GetParent() == Widget->GetWidgetFromName(TEXT("Row_Actions"))
+			&& Widget->EquipmentReplaceButton->IsVisible(), TEXT("slot action sits in the right panel's action row"));
+		Check(ButtonRect.Left >= DetailRect.Left - 1 && ButtonRect.Right <= DetailRect.Right + 1
+			&& ButtonRect.Top >= 0 && ButtonRect.Bottom <= Size.Y, TEXT("action inside the detail panel and viewport"));
+		Check(HitsAction(Center(ButtonRect)), TEXT("rendered action has matching hit-test area"));
 		for (UCommonButtonBase* Row : Widget->EquipmentSlotButtons)
 		{
 			const FSlateRect Bounds = Rect(Row);
+			// Rows carry the side panel's perspective as a render transform, so their drawn height shrinks
+			// toward the far edge; the layout size (local, before that transform) is what stays uniform.
+			const FVector2D Layout = Row->GetCachedGeometry().GetLocalSize();
+			const FVector2D FirstLayout = Widget->EquipmentSlotButtons[0]->GetCachedGeometry().GetLocalSize();
 			Check(Row->GetParent() == Widget->List_Items && Cast<UScrollBoxSlot>(Row->Slot)
-				&& FMath::IsNearlyEqual(Bounds.Left, ListRect.Left, 1.f)
-				&& FMath::IsNearlyEqual(Bounds.Right, ListRect.Right, 1.f)
-				&& FMath::IsNearlyEqual(Bounds.Bottom - Bounds.Top, KnightMaintenancePresentation::ItemHeight * Scale, 1.f), TEXT("all five equipment rows fill the inset list at the same height"));
+				&& Bounds.Left >= ListRect.Left - 1 && Bounds.Right <= ListRect.Right + 1
+				&& FMath::IsNearlyEqual(Layout.X, FirstLayout.X, .5f)
+				&& FMath::IsNearlyEqual(Layout.Y, (float)KnightMaintenancePresentation::ItemHeight, .5f), TEXT("all five equipment rows fill the inset list at the same height"));
 		}
 		Check(Widget->EquipmentSlotButtons[Selected]->Navigation->Right.Widget == Widget->EquipmentReplaceButton
 			&& Widget->EquipmentReplaceButton->Navigation->Left.Widget == Widget->EquipmentSlotButtons[Selected], TEXT("explicit slot/action navigation in both directions"));
@@ -256,18 +250,13 @@ int32 UknightEquipmentActionCheckCommandlet::Main(const FString& Params)
 		if (bEnhanceExpected)
 		{
 			const FSlateRect EnhanceRect = Rect(Widget->EquipmentEnhanceButton);
-			Check(FMath::IsNearlyEqual(EnhanceRect.Left, ButtonRect.Left, 1.f)
-				&& FMath::IsNearlyEqual(EnhanceRect.Right, ButtonRect.Right, 1.f)
-				&& FMath::IsNearlyEqual(EnhanceRect.Top - ButtonRect.Bottom, 8.f * Scale, 1.f),
-				TEXT("enhance directly beneath replace with matched width and scaled gap"));
-			Check(EnhanceRect.Left > PanelRail && EnhanceRect.Right < Rect(Widget->GetWidgetFromName(TEXT("Frame_Panel_Right"))).Left
-				&& EnhanceRect.Bottom < Size.Y && HitsEnhance(Center(EnhanceRect)),
-				TEXT("external enhance is unclipped and hit-testable"));
-			Check(!HitsEnhance(FVector2D(EnhanceRect.Left - 3.f * Scale, Center(EnhanceRect).Y)),
-				TEXT("enhance does not intercept surrounding preview"));
+			// The action row is drawn in the panel's perspective, so neighbours on it differ slightly in height.
+			Check(EnhanceRect.Left >= ButtonRect.Right - 1 && FMath::Abs(Center(EnhanceRect).Y - Center(ButtonRect).Y) < (ButtonRect.Bottom - ButtonRect.Top) * .5f,
+				TEXT("enhance follows replace on the same action row"));
+			Check(EnhanceRect.Right <= DetailRect.Right + 1 && HitsEnhance(Center(EnhanceRect)), TEXT("enhance is inside the detail panel and hit-testable"));
 			Check(Widget->EquipmentReplaceButton->Navigation->Down.Widget == Widget->EquipmentEnhanceButton
 				&& Widget->EquipmentEnhanceButton->Navigation->Up.Widget == Widget->EquipmentReplaceButton
-				&& Widget->EquipmentEnhanceButton->Navigation->Left.Widget == Widget->EquipmentSlotButtons[0],
+				&& Widget->EquipmentEnhanceButton->Navigation->Left.Widget == Widget->EquipmentReplaceButton,
 				TEXT("keyboard/controller path connects weapon row and both actions"));
 		}
 		for (int32 Other = 0; Other < Tags.Num(); ++Other)
@@ -319,10 +308,11 @@ int32 UknightEquipmentActionCheckCommandlet::Main(const FString& Params)
 		UCommonButtonBase* RowC = Widget->EquipmentPickerButtons[C];
 		auto FrameHighlight = [RowC]()
 		{
-			if (auto* Extension = RowC->GetExtension<UKnightMaintenanceStateExtension>())
-				Extension->Tick(RowC->GetCachedGeometry(), .1f);
-			auto* Material = RowC->GetSingleMaterialStyleMID();
-			return Material ? Material->K2_GetScalarParameterValue(TEXT("FrameHighlight")) : -1.f;
+			// The hologram row draws its frame from the state extension, not a material parameter.
+			auto* Extension = RowC->GetExtension<UKnightMaintenanceStateExtension>();
+			if (!Extension) return -1.f;
+			Extension->Tick(RowC->GetCachedGeometry(), .1f);
+			return Extension->GetFrameHighlight();
 		};
 		RowB->OnClicked().Broadcast(); RowC->SetFocus(); Draw(); Draw();
 		Check(EquippedBadge(RowA) && !EquippedBadge(RowB) && !EquippedBadge(RowC), TEXT("equipped marker follows active loadout, not candidate or focus"));
@@ -411,7 +401,9 @@ int32 UknightEquipmentActionCheckCommandlet::Main(const FString& Params)
 			Check(EquippedBadge(Widget->EquipmentPickerButtons[Row]) == (Widget->EquipmentPickerParts[Row] == Candidates[Index]), TEXT("replacement refresh updates actual equipped badge"));
 		Widget->CloseEquipmentPicker(true);
 		Widget->UnequipSelection(); DrainSave();
-		Check(Cast<UTextBlock>(Widget->EquipmentReplaceButton->GetWidgetFromName(TEXT("Txt_Label")))->GetText().ToString() == TEXT("장착"), TEXT("empty slot exposes Equip"));
+		// The chip draws its own label (ActionChipLabel); the template's Txt_Label stays hidden.
+		const UTextBlock* const ChipLabel = Cast<UTextBlock>(Widget->EquipmentReplaceButton->GetWidgetFromName(TEXT("ActionChipLabel")));
+		Check(ChipLabel && ChipLabel->GetText().EqualTo(NSLOCTEXT("KnightMaintenance", "EquipmentNearbyEquip", "장착")), TEXT("empty slot exposes Equip"));
 		ValidateLayout(Index);
 		if (Index == 0) Capture(TEXT("EmptyWeapon"));
 		Widget->EquipmentReplaceButton->OnClicked().Broadcast();

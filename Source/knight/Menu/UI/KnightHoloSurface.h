@@ -168,6 +168,15 @@ enum class EKnightHoloDecor : uint8
 	LaunchBar,
 	/** Back button chip: glass (Fill) with a cut top-left corner and a chevron, a Color frame; an Accent scan fill sweeps in on hover and focus. */
 	BackChip,
+	/** Action chip: the back chip's glass, frame and scan fill without the chevron. A locked watched button draws dim. */
+	ActionChip,
+	/** Selected tab: light (Fill) rising off the bottom edge, and the edge itself (Color) brightest in the middle. */
+	TabLight,
+	/** Console plate: glass (Fill) cut at the top-left and bottom-right corners, a Color frame, Accent strokes on the cuts. */
+	Plate,
+	/** Socket strip: Count small dials joined by a trace, like the big socket dials. Equipped (Mask bit) = Accent ring and lit core,
+	 *  open = Color ring with four ticks, locked (index >= Level) = dashed Color ring with a padlock. */
+	SocketChain,
 };
 
 /** Small line ornaments for hologram content. Inside a projected panel every corner goes through the exact projection. */
@@ -188,6 +197,8 @@ public:
 		float Progress = 0.f;
 		int32 Count = 3;
 		int32 Level = 0;
+		/** SocketChain: one bit per equipped slot. */
+		uint32 Mask = 0;
 		FVector2f DesiredSize = FVector2f::ZeroVector;
 		TWeakObjectPtr<UWidget> Watch;
 	};
@@ -196,6 +207,8 @@ public:
 	FStyle& Edit() { return *Style; }
 	void SetColors(const FLinearColor& Color, const FLinearColor& Fill = FLinearColor::Transparent);
 	void SetLevel(int32 Level, int32 Count = 3);
+	/** SocketChain: Unlocked of Count slots are open, Equipped holds one bit per filled slot. */
+	void SetSockets(int32 Count, int32 Unlocked, uint32 Equipped);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;

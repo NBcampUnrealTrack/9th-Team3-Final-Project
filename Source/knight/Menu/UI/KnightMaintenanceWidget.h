@@ -85,6 +85,10 @@ public:
 	EKnightMaintenanceDestination GetDestination() const { return Destination; }
 	/** Q/E, LB/RB. 제작이 아니면 재료 탭 건너뜀. */
 	void CycleInfoTab(int32 Direction);
+	/** Tab, RT: Crafting's three modes in turn. */
+	void CycleMode();
+	/** Materials with a pick: Left/Right step the sale quantity, X sells all. Equipment: Y enhances. False leaves the key. */
+	bool HandleCraftingShortcutKey(const FKey& Key);
 	/** 목록 줄에서 Enter = 실행. false면 키를 그대로 넘긴다. */
 	bool HandleConfirmKey();
 	/** Esc: 제작 확인 창 먼저 닫기. 닫을 게 없으면 false. */
@@ -283,7 +287,7 @@ private:
 	FFocusReturn RememberDialogFocus() const;
 	void RestoreFocus(const FFocusReturn& Return);
 	FFocusReturn DialogFocus;
-	TMap<TWeakObjectPtr<UWidget>, bool> ConfirmBlockedWidgets;
+	TMap<TWeakObjectPtr<UWidget>, ESlateVisibility> ConfirmBlockedWidgets;
 	FFocusReturn CraftResultFocus;
 	FFocusReturn EquipmentShortcutFocus;
 
@@ -362,6 +366,14 @@ private:
 	void SelectMaterial(const UknightItemDefinition* Item);
 	void SetMaterialSaleQuantity(int32 Quantity);
 	void ChangeMaterialSaleQuantity(int32 Delta);
+	void SetMaterialSaleQuantityToMax();
+	UPROPERTY(Transient) TObjectPtr<UCommonButtonBase> MaterialMaxButton;
+	/** Crafting: what the row state colors mean, under the list. */
+	UPROPERTY(Transient) TObjectPtr<UWidget> CraftingLegend;
+	/** Bottom key row and the caption style its labels copy. Rebuilt when what ←→ and Enter do changes. */
+	UPROPERTY(Transient) TObjectPtr<UHorizontalBox> CraftingHints;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> CraftingHintStyle;
+	int32 CraftingHintsShown = -1;
 	void OpenMaterialSaleConfirmation();
 	void CloseMaterialSaleConfirmation(bool bRestoreFocus);
 	void ConfirmMaterialSale();
@@ -397,6 +409,20 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UKnightMaintenanceProjection> EnhancementProjection;
 	void MountWorkstation();
 	void TickInspection(const FGeometry& Geometry, float DeltaSeconds);
+	/** Crafting: draws both glass leaves at CraftingTilt and lays every control of their columns onto that projection. */
+	/** Crafting and Sockets: the side glass stands at its tilt and the rows on it follow the same perspective. */
+	void ProjectSidePanels(const FGeometry& Geometry, float DeltaSeconds);
+	/** The detail glass shows only once something is picked; it fades in and out with the selection. */
+	void TickCraftingDetail(float DeltaSeconds);
+	void RefreshCraftingHints();
+	/** Sizes and places the crafting mode switch on the left glass's top edge (flat layout units). */
+	void AlignModeSwitch(const FGeometry& Glass, float Scale);
+	/** Puts a slot action chip into the right panel's action row, before Unequip. */
+	void AddEquipmentAction(UCommonButtonBase* Action);
+	float CraftingDetailAlpha = 0.f;
+	/** Bottom offset of the right content and glass, fitted to the content. Negative until first shown. */
+	float CraftingDetailBottom = -1.f;
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> CraftingActionReason;
 	UPROPERTY(Transient) TObjectPtr<UKnightMaintenanceProjection> Inspection;
 	UPROPERTY(Transient) TObjectPtr<UKnightMaintenanceProjection> ArmoryLight;
 	TWeakObjectPtr<class AKnightMaintenanceCameraRig> InspectionRig;
@@ -440,6 +466,7 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeAttack;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> EnhancementStatsText;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeMoney;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> EnhancementOwnedMoney;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeGate;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeGateCount;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> UpgradeChance;
@@ -487,6 +514,8 @@ private:
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketListStatus;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketAssignmentSummary;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketCandidateText;
+	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketPlateTitle;
+	UPROPERTY(Transient) TObjectPtr<UImage> SocketPlateIcon;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketFeedbackText;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketDetailTitle;
 	UPROPERTY(Transient) TObjectPtr<UCommonTextBlock> SocketDetailDescription;

@@ -130,7 +130,6 @@ bool UKnightMaintenanceTransition::PrepareLayers()
 	for (const TCHAR* Name : { TEXT("CraftingSurfaceRight"), TEXT("Frame_Panel_Right"),
 		TEXT("EnhancementPreviewColumn"), TEXT("SocketEffectsColumn") }) AddLayer(Tree->FindWidget(Name), true);
 	AddLayer(Owner->CurrencyText, true);
-	AddLayer(Owner->EquipmentReplaceButton, false); AddLayer(Owner->EquipmentEnhanceButton, false);
 	AddLayer(Footer, true);
 	if (!LeftBounds.bIsValid || !RightBounds.bIsValid) { Layers.Reset(); return false; }
 	// All moved roots are canvas children. Wrapping is temporary; anchors, auto-size,
