@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Containers/Ticker.h"
 #include "AbilitySystemComponent.h"
 #include "AbilitySystem/Abilities/knightGameplayAbility.h"
 #include "Combat/knightMechAttackTiming.h"
@@ -29,6 +30,8 @@ class UknightAbilityTagRelationshipMapping;
 class UCameraShakeBase;
 class UFXSystemAsset;
 class USoundBase;
+class USoundClass;
+class USoundMix;
 
 /**
  * 그로기 자연 회복의 순수 계산. GAS 객체 없이 테스트(knightPoiseRecoveryTest.cpp)로 검증한다.
@@ -482,6 +485,50 @@ protected:
 	float AttackImpactSoundCooldown = 0.1f;
 
 	mutable double LastAttackImpactSoundTime = -UE_BIG_NUMBER;
+
+	/**
+	 * 무거운 타격(AttackImpactHeavySounds)·약점 타격(AttackImpactWeakpointSounds) 소리에 더 곱하는 볼륨 배율.
+	 * 두 소리 파일이 일반 타격음보다 2~3dB 작아서, 강하게 칠수록 소리가 작게 들렸다. 1.3 = 약 +2.3dB. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Attack Feel|Impact", meta=(ClampMin=0))
+	float AttackImpactHeavySoundVolumeScale = 1.3f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Attack Feel|Impact", meta=(ClampMin=0))
+	float AttackImpactWeakpointSoundVolumeScale = 1.3f;
+
+	/**
+	 * 타격 순간 음악 낮추기: 내 공격이 맞으면(막히지 않았을 때) HitDuckSoundClass 볼륨을 잠깐 HitDuckVolume으로 낮춰 타격음이 튀게 한다.
+	 * 타격음 파일은 이미 거의 최대 크기라 볼륨을 더 올리면 소리가 깨져서, 대신 음악을 잠깐 내린다.
+	 * HitDuckVolume 0.4 = 약 -8dB, 1이면 끔. 연타 중에는 마지막 타격부터 HitDuckHoldTime 동안 유지한다. 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Attack Feel|Impact|Duck")
+	TSoftObjectPtr<USoundClass> HitDuckSoundClass = TSoftObjectPtr<USoundClass>(FSoftObjectPath(TEXT("/Game/Knight/Audio/Settings/SC_Knight_BGM.SC_Knight_BGM")));
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Attack Feel|Impact|Duck", meta=(ClampMin=0, ClampMax=1))
+	float HitDuckVolume = 0.4f;
+
+	/**
+	 * 마지막 타격부터 낮춘 볼륨을 유지하는 시간(실제 시간, 초). 그 뒤 HitDuckFadeOutTime 동안 돌아온다.
+	 * 일시정지·슬로모션·히트 스톱과 상관없이 실제 시간으로 센다(게임 시간으로 세면 메뉴를 연 동안 음악이 계속 낮게 남았다). 바뀔 수 있는 값.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Attack Feel|Impact|Duck", meta=(ClampMin=0, Units="s"))
+	float HitDuckHoldTime = 0.1f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Attack Feel|Impact|Duck", meta=(ClampMin=0, Units="s"))
+	float HitDuckFadeInTime = 0.03f;
+
+	UPROPERTY(EditDefaultsOnly, Category="Knight|Attack Feel|Impact|Duck", meta=(ClampMin=0, Units="s"))
+	float HitDuckFadeOutTime = 0.2f;
+
+	/** 타격 순간 음악 낮추기에 쓰는 사운드 믹스(처음 쓸 때 만든다). */
+	UPROPERTY(Transient)
+	TObjectPtr<USoundMix> HitDuckMix;
+	bool bHitDuckActive = false;
+	/** 유지 시간이 지나면 음악을 되돌리는 실제 시간 타이머(게임이 멈춰도 돈다). */
+	FTSTicker::FDelegateHandle HitDuckTicker;
+	/** 플레이어가 직접 조종하는 캐릭터의 타격이면 음악을 낮추고(이미 낮췄으면 유지 시간만 다시 센다), 유지 시간이 지나면 되돌린다. */
+	void StartHitDuck();
+	void EndHitDuck();
 
 	/**
 	 * (2026-10-20 사용자 요청 '사람이 아니라 로봇이 하는 느낌') 기계식 공격 타이밍.

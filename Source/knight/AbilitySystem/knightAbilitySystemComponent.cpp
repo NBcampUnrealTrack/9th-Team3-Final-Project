@@ -20,6 +20,8 @@
 #include "Particles/ParticleSystem.h"
 #include "Particles/ParticleSystemComponent.h"
 #include "Sound/SoundBase.h"
+#include "Sound/SoundClass.h"
+#include "Sound/SoundMix.h"
 #include "knight.h"
 
 namespace
@@ -96,6 +98,10 @@ void UknightAbilitySystemComponent::EndPlay(const EEndPlayReason::Type EndPlayRe
 		World->GetTimerManager().ClearTimer(PoiseRecoveryTimer);
 		World->GetTimerManager().ClearTimer(BoostRecoveryTimer);
 	}
+	// 낮춘 음악이 다음 맵·메뉴까지 남지 않게 되돌린다.
+	FTSTicker::RemoveTicker(HitDuckTicker);
+	HitDuckTicker.Reset();
+	EndHitDuck();
 	if (CancelWindowHandle.IsValid())
 	{
 		UnregisterGameplayTagEvent(CancelWindowHandle, knightGameplayTags::Window_Cancel, EGameplayTagEventType::AnyCountChange);
@@ -571,9 +577,64 @@ void UknightAbilitySystemComponent::PlayAttackImpactEffects(const FHitResult& Hi
 		{
 			LastAttackImpactSoundTime = Now;
 			const float WeakVolume = SoundPool == &AttackImpactWeakpointSounds ? 1.f : FMath::Sqrt(WeakScale);
-			UGameplayStatics::PlaySoundAtLocation(World, Sound, Location, AttackImpactSoundVolume * (bGuarded ? 0.7f : 1.f) * WeakVolume);
+			// 무거운·약점 타격음은 파일이 일반 타격음보다 작아 따로 키운다.
+			const float PoolVolume = SoundPool == &AttackImpactHeavySounds ? AttackImpactHeavySoundVolumeScale
+				: SoundPool == &AttackImpactWeakpointSounds ? AttackImpactWeakpointSoundVolumeScale : 1.f;
+			UGameplayStatics::PlaySoundAtLocation(World, Sound, Location, AttackImpactSoundVolume * (bGuarded ? 0.7f : 1.f) * WeakVolume * PoolVolume);
+			if (!bGuarded)
+			{
+				// 소리·이펙트를 내는 함수라 const지만, 음악 낮추기는 이 컴포넌트의 상태(믹스·타이머)를 바꾼다.
+				const_cast<UknightAbilitySystemComponent*>(this)->StartHitDuck();
+			}
 		}
 	}
+}
+
+void UknightAbilitySystemComponent::StartHitDuck()
+{
+	const APawn* const Pawn = Cast<APawn>(GetAvatarActor());
+	UWorld* const World = GetWorld();
+	if (!World || !Pawn || !Pawn->IsPlayerControlled() || !Pawn->IsLocallyControlled() || HitDuckVolume >= 1.f)
+	{
+		return;
+	}
+	if (!bHitDuckActive)
+	{
+		USoundClass* const SoundClass = HitDuckSoundClass.LoadSynchronous();
+		if (!SoundClass)
+		{
+			return;
+		}
+		if (!HitDuckMix)
+		{
+			HitDuckMix = NewObject<USoundMix>(this, TEXT("HitDuck"));
+		}
+		HitDuckMix->FadeInTime = HitDuckFadeInTime;
+		HitDuckMix->FadeOutTime = HitDuckFadeOutTime;
+		UGameplayStatics::SetSoundMixClassOverride(this, HitDuckMix, SoundClass, HitDuckVolume, 1.f, HitDuckFadeInTime, true);
+		UGameplayStatics::PushSoundMixModifier(this, HitDuckMix);
+		bHitDuckActive = true;
+	}
+	// 연타 중에는 계속 낮춘 채로 두고, 마지막 타격부터 유지 시간을 다시 센다.
+	// 실제 시간 타이머라 일시정지·슬로모션 중에도 정해진 시간 뒤에 돌아온다.
+	FTSTicker::RemoveTicker(HitDuckTicker);
+	HitDuckTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
+	{
+		HitDuckTicker.Reset();
+		EndHitDuck();
+		return false;
+	}), FMath::Max(HitDuckHoldTime, 0.01f));
+}
+
+void UknightAbilitySystemComponent::EndHitDuck()
+{
+	if (!bHitDuckActive || !HitDuckMix)
+	{
+		return;
+	}
+	bHitDuckActive = false;
+	// 믹스를 빼면 HitDuckFadeOutTime 동안 원래 볼륨으로 돌아온다.
+	UGameplayStatics::PopSoundMixModifier(this, HitDuckMix);
 }
 
 bool UknightAbilitySystemComponent::CanHeldMoveCancelAttack() const
