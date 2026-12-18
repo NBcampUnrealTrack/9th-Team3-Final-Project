@@ -68,6 +68,10 @@ namespace
 	{
 		const uint16 Vendor = SDL_GetGamepadVendorForID(Instance);
 		const uint16 Product = SDL_GetGamepadProductForID(Instance);
+		if (Vendor == 0x054c && (Product == 0x05c4 || Product == 0x09cc))
+		{
+			return TEXT("DualShock4");
+		}
 		if (Vendor == 0x054c && (Product == 0x0ce6 || Product == 0x0df2))
 		{
 			return TEXT("DualSense");
