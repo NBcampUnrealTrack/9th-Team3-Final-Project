@@ -5,6 +5,14 @@
 	"Description": "",
 	"Modules": [
 		{
+			"Name": "KnightSteamLaunch",
+			"Type": "RuntimeNoCommandlet",
+			"LoadingPhase": "PostConfigInit",
+			"TargetAllowList": [ "Game" ],
+			"PlatformAllowList": [ "Win64" ],
+			"TargetConfigurationAllowList": [ "Shipping" ]
+		},
+		{
 			"Name": "knight",
 			"Type": "Runtime",
 			"LoadingPhase": "Default",
@@ -36,6 +44,20 @@
 		}
 	],
 	"Plugins": [
+		{
+			"Name": "OnlineSubsystem",
+			"Enabled": true
+		},
+		{
+			"Name": "SteamShared",
+			"Enabled": true,
+			"PlatformAllowList": [ "Win64" ]
+		},
+		{
+			"Name": "OnlineSubsystemSteam",
+			"Enabled": true,
+			"PlatformAllowList": [ "Win64" ]
+		},
 		{
 			"Name": "PhysicsControl",
 			"Enabled": true

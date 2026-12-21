@@ -98,6 +98,8 @@ bool FKnightSDLGamepadVirtualRoutingTest::RunTest(const FString& Parameters)
 	};
 	struct FModel { const char* Name; Uint16 Vendor; Uint16 Product; };
 	const FModel Models[] = {
+		{"DualShock 4", 0x054c, 0x05c4},
+		{"DualShock 4 v2", 0x054c, 0x09cc},
 		{"DualSense", 0x054c, 0x0ce6},
 		{"Switch Pro", 0x057e, 0x2009}
 	};

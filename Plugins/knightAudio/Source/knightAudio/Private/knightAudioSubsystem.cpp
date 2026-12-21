@@ -21,34 +21,29 @@
 const TArray<FString>& UknightAudioSubsystem::GetDubbingCultures()
 {
 	// The zh-Hans and zh-Hant tracks have identical audio for every pilot line.
-	static const TArray<FString> Cultures = { TEXT("ko"), TEXT("en"), TEXT("ja"), TEXT("zh-Hans") };
+	static const TArray<FString> Cultures = { TEXT("en"), TEXT("ja"), TEXT("zh-Hans") };
 	return Cultures;
 }
 
 void UknightAudioSubsystem::SetDubbingCulture(const FString& Culture)
 {
 	const FString Language = Culture == TEXT("zh-Hant") ? TEXT("zh-Hans") : Culture;
-	DubbingCulture = GetDubbingCultures().Contains(Language) ? Language : TEXT("ko");
+	DubbingCulture = GetDubbingCultures().Contains(Language) ? Language : TEXT("en");
 }
 
 USoundBase* UknightAudioSubsystem::GetPlaybackVoice(USoundBase* Source) const
 {
 	const FString Package = Source->GetOutermost()->GetName();
-	if (DubbingCulture == TEXT("ko"))
+	const auto LoadTrack = [Source, &Package](const FString& Culture) -> USoundBase*
 	{
-		return Source;
-	}
-	const FString Localized = FPackageName::GetLocalizedPackagePath(Package, DubbingCulture);
-	if (Localized != Package)
-	{
+		const FString Localized = FPackageName::GetLocalizedPackagePath(Package, Culture);
+		if (Localized == Package) return nullptr;
 		const FSoftObjectPath Path(FTopLevelAssetPath(FName(*Localized), Source->GetFName()));
-		if (USoundBase* Track = Cast<USoundBase>(Path.TryLoad()))
-		{
-			return Track;
-		}
-	}
-	UE_LOG(LogknightAudio, Warning, TEXT("Missing pilot dub %s for %s. Playing Korean."), *DubbingCulture, *Package);
-	return Source;
+		return Cast<USoundBase>(Path.TryLoad());
+	};
+	if (USoundBase* Track = LoadTrack(DubbingCulture)) return Track;
+	UE_LOG(LogknightAudio, Warning, TEXT("Missing pilot dub %s for %s."), *DubbingCulture, *Package);
+	return DubbingCulture == TEXT("en") ? nullptr : LoadTrack(TEXT("en"));
 }
 
 UknightAudioSettings::UknightAudioSettings()
@@ -386,6 +381,13 @@ void UknightAudioSubsystem::StartVoice(USoundBase* Voice, bool bCanExpire)
 	if (Voice->GetOutermost()->GetName().StartsWith(TEXT("/Game/Knight/Audio/Voice/VO_Pilot_")))
 	{
 		Track = GetPlaybackVoice(Voice);
+		if (!Track)
+		{
+			ShowSubtitleOnly(Voice, TEXT("missing pilot dub"));
+			// No audio component will signal completion for this line.
+			HandleVoiceFinished(nullptr);
+			return;
+		}
 		// A muted non-looping wave normally finishes early, shortening its subtitle and queue slot.
 		// Keep the pilot playhead advancing so unmuting resumes the same sentence.
 		if (Track->VirtualizationMode != EVirtualizationMode::PlayWhenSilent)

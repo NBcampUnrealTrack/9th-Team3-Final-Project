@@ -5,6 +5,7 @@
 #include "KnightGameInstance.generated.h"
 
 class ULoadingProcessTask;
+class IInputProcessor;
 
 /** Process lifetime entry point. State remains in the save, progression, flow and raid subsystems. */
 UCLASS()
@@ -19,6 +20,10 @@ public:
 	bool IsCheckingGraphics() const { return bCheckingGraphics; }
 
 private:
+	void HandleSteamOverlay(bool bOpen);
+	FDelegateHandle SteamOverlayHandle;
+	TSharedPtr<IInputProcessor> OverlayInputBlocker;
+	TWeakObjectPtr<APlayerController> OverlayPausedController;
 	void FinishStartupGraphicsOnFrame();
 	void ReleaseStartupGraphicsScreen();
 	bool bCheckingGraphics = false;
