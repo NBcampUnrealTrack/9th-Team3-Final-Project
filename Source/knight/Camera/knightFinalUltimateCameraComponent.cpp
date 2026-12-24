@@ -651,6 +651,30 @@ namespace
 		float RollEnd = 0.f;
 		float FovDelta = 0.f;
 		float CraneHeight = 0.f;
+		/** 컷 카메라 보조 라이트 세기(lm). 0이면 끈다. 어두운 맵 보스는 낮은 세기로 실루엣 윤곽만 살린다. */
+		float HeroLightIntensity = 0.f;
+		/** 컷 카메라 보조 라이트 색. */
+		FLinearColor HeroLightColor = FLinearColor(0.96f, 0.94f, 0.91f);
+		/** 컷 카메라 보조 라이트 감쇠 반경(cm). */
+		float HeroLightRadius = 640.f;
+		/** 비우지 않으면 바라보는 점을 이 보스 뼈·소켓(입·머리) 쪽으로 AimBossBoneWeight만큼 매 프레임 당겨, 고개를 젖히거나 무너지는 보스를 틸트로 따라간다. */
+		FName AimBossBone = NAME_None;
+		/** AimBossBone 쪽으로 바라보는 점을 당기는 비율(0~1). */
+		float AimBossBoneWeight = 0.f;
+		/**
+		 * false면 나이트가 아니라 보스가 주인공인 컷(보스 얼굴 로우앵글 등)으로 보고, 나이트를 화면 안에 묶는 보정과
+		 * 나이트 기준 가림 회피(시작 각도 탐색·크레인·재조준·당기기)를 하지 않는다. 카메라가 보스 몸 안에 들어간 경우만 빼낸다.
+		 */
+		bool bKeepKnightInFrame = true;
+		/**
+		 * 0이 아니면 컷 기준 축을 보스 반대쪽이 아니라 컷이 시작될 때 나이트가 향한 방향으로 잡는다. 1이면 나이트 앞이 0°, -1이면 나이트 등 뒤가 0°다.
+		 * 나이트가 보스 몸 밑에 들어가 있으면 가장 가까운 몸이 사방에 있어 보스 반대쪽 방향이 뒤집힐 수 있다.
+		 */
+		float KnightFacingAxis = 0.f;
+		/** false면 나이트를 가리는 보스 몸을 점무늬로 비우지 않는다. 배 밑을 지나는 컷에서 앞을 스치는 다리와 배를 그대로 보여 준다. */
+		bool bFadeBossOcclusion = true;
+		/** 0 이상이면 이 컷의 모션 블러 세기(그래픽 설정에서 모션 블러를 끈 경우는 항상 0). 음수면 기본값(0.08)을 쓴다. */
+		float MotionBlurAmount = -1.f;
 	};
 
 	FknightCinematicCutStyle ResolveCinematicCutStyle(FName Label)
@@ -679,170 +703,462 @@ namespace
 		Style.bActive = true;
 		if (Name == TEXT("Exec_Janhyang_Cut1"))
 		{
-			// 잔향 처형 등장·강베기 2타 연속 컷: 수면에 스칠 듯 낮게, 나이트 등 뒤에서 쓰러진 잔향 머리와 폭풍 하늘을 올려다보며 시작한다.
-			// 컷 동안 바깥으로 돌아(오빗) 나이트 몸에 가려 있던 잔향 머리를 드러내고, 다가가면서(프로필 DriftIn) 화각을 넓혀(FovDelta)
-			// 나이트 크기는 거의 그대로 둔 채 뒤 배경만 멀어지는 돌리 줌으로 들어간다. 기울어진 화면(더치)은 첫 베기 무렵 바로 선다.
-			// 두 강베기를 한 컷에 담으므로(잔열 Cut1과 같은 방식) 거리를 조금 넓히고 발 위치만 부드럽게 따라가 연격 반동 떨림을 줄인다.
-			// 프로필 쪽 값(BP_Knight → FinalUltimateExecution → JanhyangExecution Cuts[0]): 시작 화각 44°, DriftIn 0.20, BlendIn 0(하드컷 진입).
-			// 수면보다 낮아지지는 않는다(ClampToSafeSpace 수면 하한 65cm).
+			// 잔향 강베기 2타·음파 기상 연속 컷: 수면에 스칠 듯 낮게 들어가 돌리 줌으로 1·2타와 고개를 드는 잔향을 함께 잡는다.
 			Style.bHeroAnchor = true;
 			Style.bSmoothAnchor = true;
 			Style.SmoothAnchorSpeed = 3.0f;
-			Style.HeroDistance = 520.f;
-			Style.HeroHeight = 90.f;
-			Style.HeroAimHeight = 160.f;
-			Style.HeroBossAimBias = 0.38f;
-			Style.HeroYawAbs = 24.f;
-			Style.OrbitDegrees = -18.f;
-			Style.RollStart = -5.f;
+			Style.HeroDistance = 580.f;
+			Style.HeroHeight = 105.f;
+			Style.HeroAimHeight = 185.f;
+			Style.HeroBossAimBias = 0.40f;
+			Style.HeroYawAbs = 32.f;
+			Style.OrbitDegrees = -14.f;
+			Style.RollStart = -4.f;
 			Style.RollEnd = 0.f;
-			Style.FovDelta = 12.f;
+			Style.FovDelta = 10.f;
 			Style.CraneHeight = 45.f;
+			Style.HeroLightIntensity = 36.f;
+			Style.HeroLightColor = FLinearColor(0.68f, 0.93f, 1.00f);
+			Style.HeroLightRadius = 1150.f;
 			return Style;
 		}
 		if (Name == TEXT("Exec_Janhyang_Cut2"))
 		{
-			// 잔향 호흡 차지 측면 미디엄 컷(잔열 힘겨루기 Cut2에 해당): Cut1과 같은 쪽에서 더 옆으로 돌아 하드컷하고,
-			// 칼을 거두어 기를 모으는 나이트 상반신과 앞에 놓인 잔향 머리를 한 화면에 담는다.
+			// 잔향 이륙·후퇴·공중 날개 접기·송곳 다이브 출발 로우앵글 와이드 컷: 대기 자세로 서 있는 나이트 등 뒤 가까운 각도(26°)에서
+			// 수직으로 솟아 12.5m 뒤 상공으로 물러난 잔향이 달빛 아래 날개를 접고 고속 몸통박치기로 내리꽂는 궤적 전체를 한 화면에 담는다.
 			Style.bHeroAnchor = true;
-			Style.HeroDistance = 430.f;
-			Style.HeroHeight = 115.f;
-			Style.HeroAimHeight = 150.f;
-			Style.HeroBossAimBias = 0.28f;
-			Style.HeroYawAbs = 62.f;
+			Style.HeroDistance = 980.f;
+			Style.HeroHeight = 125.f;
+			Style.HeroAimHeight = 365.f;
+			Style.HeroBossAimBias = 0.25f;
+			Style.HeroYawAbs = 26.f;
 			Style.OrbitDegrees = 8.f;
-			Style.RollStart = -2.0f;
-			Style.RollEnd = 1.0f;
-			Style.FovDelta = 4.0f;
-			Style.CraneHeight = 0.f;
+			Style.RollStart = -1.5f;
+			Style.RollEnd = 0.5f;
+			Style.FovDelta = 8.0f;
+			Style.CraneHeight = 40.f;
+			Style.HeroLightIntensity = 52.f;
+			Style.HeroLightColor = FLinearColor(0.68f, 0.93f, 1.00f);
+			Style.HeroLightRadius = 1350.f;
 			return Style;
 		}
 		if (Name == TEXT("Exec_Janhyang_Cut3"))
 		{
-			// 잔향 발도 일섬 로우앵글 미디엄 컷(잔열 Cut3에 해당): 거의 옆에서 낮게 잡아 앞으로 파고드는 발도와 수평 일섬이
-			// 머리를 가르는 순간을 옆으로 읽히게 한다. 돌진으로 화면 밖으로 잘리지 않게 한 걸음 물러서고 크레인으로 조금 따라 오른다.
+			// 잔향 상공 다이브 망원 컷: 나이트 등 뒤 낮은 자리에서 좁은 화각으로 상공의 잔향 몸통을 따라 보며, 날개를 접고 송곳 몸통박치기로
+			// 나이트를 향해 내리꽂는 잔향을 크게 담는다. 화면 아래에는 대기 자세의 나이트가 걸치고, 잔향이 다가올수록 화각을 넓혀 화면 밖으로 넘치지 않게 한다.
 			Style.bHeroAnchor = true;
-			Style.HeroDistance = 620.f;
-			Style.HeroHeight = 85.f;
-			Style.HeroAimHeight = 160.f;
-			Style.HeroBossAimBias = 0.30f;
-			Style.HeroYawAbs = 80.f;
-			Style.OrbitDegrees = 10.f;
-			Style.RollStart = 2.0f;
+			Style.HeroDistance = 650.f;
+			Style.HeroHeight = 70.f;
+			Style.HeroAimHeight = 400.f;
+			Style.HeroBossAimBias = 0.f;
+			Style.HeroYawAbs = 14.f;
+			Style.AimBossBone = TEXT("spine_02");
+			Style.AimBossBoneWeight = 0.80f;
+			Style.OrbitDegrees = 0.f;
+			Style.RollStart = -2.0f;
 			Style.RollEnd = 0.f;
-			Style.FovDelta = 6.0f;
-			Style.CraneHeight = 30.f;
+			Style.FovDelta = 12.0f;
+			Style.CraneHeight = 0.f;
+			Style.MotionBlurAmount = 0.25f;
+			Style.HeroLightIntensity = 40.f;
+			Style.HeroLightColor = FLinearColor(0.68f, 0.93f, 1.00f);
+			Style.HeroLightRadius = 1100.f;
 			return Style;
 		}
 		if (Name == TEXT("Exec_Janhyang_Cut4"))
 		{
-			// 잔향 일섬 직후 와이드 컷(잔열 Cut4에 해당): 목이 꺾여 처지는 잔향 머리·날개와 일섬을 끝낸 나이트를 수면 위에서 내려다본다.
-			// 잔향이 날개를 크게 펴서 낮고 멀면 날개에 나이트가 묻힌다. 조금 다가가 높이 떠서 머리 앞의 나이트를 내려다본다.
+			// 잔향 몸통박치기 직전 퍼펙트 패링·힘겨루기 어깨 너머 근접 컷: 나이트 등 뒤 어깨 높이에 붙어 칼날과 맞물린 잔향 턱·머리가 화면 위를 가득 채우게 잡는다.
+			// 옆에서 멀리 잡으면 공중에 뜬 잔향 몸통이 맞대는 힘 없이 떠 보였다. 몸통은 화면 밖으로 빼고 턱을 따라 보며 천천히 화각을 좁혀 들어가고,
+			// 힘겨루기 불꽃마다 화면이 흔들려(SparkShake) 맞대고 버티는 무게가 느껴지게 한다.
+			// 2.5m까지 붙으면 나이트가 화면 아래로 빠지고 칼날 불꽃이 렌즈 앞에서 큰 빛뭉치로 번져, 3.8m에서 나이트 상반신이 화면 아래 한쪽에 걸치게 한다.
 			Style.bHeroAnchor = true;
-			Style.HeroDistance = 900.f;
-			Style.HeroHeight = 340.f;
-			Style.HeroAimHeight = 180.f;
-			Style.HeroBossAimBias = 0.40f;
-			Style.HeroYawAbs = 45.f;
-			Style.OrbitDegrees = 6.f;
+			Style.HeroDistance = 380.f;
+			Style.HeroHeight = 120.f;
+			Style.HeroAimHeight = 150.f;
+			Style.HeroBossAimBias = 0.20f;
+			Style.HeroYawAbs = 28.f;
+			Style.AimBossBone = TEXT("jaw");
+			Style.AimBossBoneWeight = 0.45f;
+			Style.OrbitDegrees = 4.f;
+			Style.RollStart = -2.0f;
+			Style.RollEnd = 1.0f;
+			Style.FovDelta = -6.0f;
+			Style.CraneHeight = 0.f;
+			Style.HeroLightIntensity = 70.f;
+			Style.HeroLightColor = FLinearColor(0.68f, 0.93f, 1.00f);
+			Style.HeroLightRadius = 900.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janhyang_Cut5"))
+		{
+			// 잔향 힘겨루기 활주 컷: 물살을 가르며 밀려나는 나이트를 수면 가까이 옆에서 나란히 따라간다. 왼쪽에 버티는 나이트, 오른쪽에 얼굴을 들이민 잔향을 두고
+			// 버텨 멈추는 동안 천천히 화각을 좁혀 맞댄 얼굴과 칼로 다가간다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 470.f;
+			Style.HeroHeight = 92.f;
+			Style.HeroAimHeight = 135.f;
+			Style.HeroBossAimBias = 0.22f;
+			Style.HeroYawAbs = 62.f;
+			Style.AimBossBone = TEXT("jaw");
+			Style.AimBossBoneWeight = 0.42f;
+			Style.OrbitDegrees = -7.f;
+			Style.RollStart = -3.0f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = -9.0f;
+			Style.CraneHeight = 0.f;
+			Style.bKeepKnightInFrame = false;
+			Style.bFadeBossOcclusion = false;
+			Style.MotionBlurAmount = 0.25f;
+			Style.HeroLightIntensity = 60.f;
+			Style.HeroLightColor = FLinearColor(0.68f, 0.93f, 1.00f);
+			Style.HeroLightRadius = 1000.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janhyang_Cut6"))
+		{
+			// 잔향 쳐올리기·기 모으기 뒤쪽 사선 로우앵글 컷: 쳐올려져 나가떨어진 잔향이 날개를 펼친 채 가슴을 드러내고, 그 앞에 낮게 가라앉아 칼끝을 심장에 겨눈
+			// 나이트를 왼쪽 앞에 크게 둔다. 튀어 나가는 순간 나이트가 화면 안쪽의 잔향에게 빨려 들어간다.
+			// 카메라 높이는 수면 아래로 잠기지 않게 80cm 위로 둔다(다른 컷도 같다). 나이트를 쫓아 각도를 바꾸면 화면이 튀므로 가림 회피는 하지 않는다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 560.f;
+			Style.HeroHeight = 82.f;
+			Style.HeroAimHeight = 150.f;
+			Style.HeroBossAimBias = 0.20f;
+			Style.AimBossBone = TEXT("spine_02");
+			Style.AimBossBoneWeight = 0.36f;
+			Style.HeroYawAbs = 38.f;
+			Style.OrbitDegrees = -5.f;
+			Style.RollStart = 2.5f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 4.0f;
+			Style.CraneHeight = 0.f;
+			Style.bKeepKnightInFrame = false;
+			Style.KnightFacingAxis = -1.f;
+			Style.HeroLightIntensity = 48.f;
+			Style.HeroLightColor = FLinearColor(0.68f, 0.93f, 1.00f);
+			Style.HeroLightRadius = 1300.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janhyang_Cut7"))
+		{
+			// 잔향 심장 꿰뚫기 컷: 칼끝이 닿기 직전 하드컷으로 전환해, 몸 밑으로 파고들어 아래에서 위로 꿰뚫어 올리는 나이트와
+			// 고개를 하늘로 젖히는 잔향의 상체·펼친 날개를 뒤쪽 사선 아래에서 올려다본다. 나이트가 보스 몸 안쪽에 들어가 있어 나이트 등 뒤를 0°로 삼는다.
+			Style.bHeroAnchor = true;
+			Style.bSmoothAnchor = true;
+			Style.SmoothAnchorSpeed = 8.0f;
+			Style.HeroDistance = 650.f;
+			Style.HeroHeight = 84.f;
+			Style.HeroAimHeight = 190.f;
+			Style.HeroBossAimBias = 0.34f;
+			Style.AimBossBone = TEXT("spine_02");
+			Style.AimBossBoneWeight = 0.40f;
+			Style.HeroYawAbs = 60.f;
+			Style.KnightFacingAxis = -1.f;
+			Style.OrbitDegrees = -5.f;
+			Style.RollStart = -4.0f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = -3.0f;
+			Style.CraneHeight = 0.f;
+			Style.bKeepKnightInFrame = false;
+			Style.bFadeBossOcclusion = false;
+			Style.MotionBlurAmount = 0.25f;
+			Style.HeroLightIntensity = 64.f;
+			Style.HeroLightColor = FLinearColor(0.68f, 0.93f, 1.00f);
+			Style.HeroLightRadius = 1500.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janhyang_Cut8"))
+		{
+			// 잔향 정적 컷: 칼에 매달려 고개를 젖힌 채 날개가 처져 가는 잔향과, 그 밑에서 두 손으로 버티는 나이트를 수면 가까이에서 넓게 잡고 천천히 다가간다.
+			// 심장이 뛸 때마다 수면에 파문이 번진다. 옆(80° 이상)에서 잡으면 처지는 가까운 날개가 화면을 가려 뒤쪽 사선에서 본다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 980.f;
+			Style.HeroHeight = 86.f;
+			Style.HeroAimHeight = 215.f;
+			Style.HeroBossAimBias = 0.35f;
+			Style.AimBossBone = TEXT("spine_02");
+			Style.AimBossBoneWeight = 0.35f;
+			Style.HeroYawAbs = 62.f;
+			Style.KnightFacingAxis = -1.f;
+			Style.OrbitDegrees = 5.f;
 			Style.RollStart = 0.f;
 			Style.RollEnd = 0.f;
+			Style.FovDelta = -8.0f;
+			Style.CraneHeight = 10.f;
+			Style.bKeepKnightInFrame = false;
+			Style.bFadeBossOcclusion = false;
+			Style.HeroLightIntensity = 46.f;
+			Style.HeroLightColor = FLinearColor(0.68f, 0.93f, 1.00f);
+			Style.HeroLightRadius = 1500.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janhyang_Cut9"))
+		{
+			// 잔향 칼 뽑기·마지막 발악 컷: 나이트 등 뒤 낮은 자리에서, 칼을 뽑아 물러난 나이트가 칼을 머리 위로 치켜드는 동안
+			// 비틀거리던 잔향이 날개를 치켜들며 화면을 가득 채우고 덮쳐 오는 것을 올려다본다.
+			Style.bHeroAnchor = true;
+			Style.bSmoothAnchor = true;
+			Style.SmoothAnchorSpeed = 7.0f;
+			Style.HeroDistance = 600.f;
+			Style.HeroHeight = 84.f;
+			Style.HeroAimHeight = 180.f;
+			Style.HeroBossAimBias = 0.40f;
+			Style.AimBossBone = TEXT("spine_02");
+			Style.AimBossBoneWeight = 0.45f;
+			Style.HeroYawAbs = 30.f;
+			Style.KnightFacingAxis = -1.f;
+			Style.OrbitDegrees = -8.f;
+			Style.RollStart = 2.5f;
+			Style.RollEnd = -1.5f;
 			Style.FovDelta = 6.0f;
-			Style.CraneHeight = 40.f;
+			Style.CraneHeight = 0.f;
+			Style.bKeepKnightInFrame = false;
+			Style.bFadeBossOcclusion = false;
+			Style.HeroLightIntensity = 54.f;
+			Style.HeroLightColor = FLinearColor(0.68f, 0.93f, 1.00f);
+			Style.HeroLightRadius = 1500.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janhyang_Cut10"))
+		{
+			// 잔향 내리꽂기·메아리 폭발 컷: 왼쪽에 칼을 꽂고 무릎 꿇은 나이트, 오른쪽에 덮쳐 오다 굳은 잔향을 옆에서 넓게 둔다.
+			// 칼을 치켜든 순간의 슬로부터 시작해, 칼끝에서 번진 파문이 화면을 가로질러 달려가고, 연달아 터지는 음파에 잔향이 오른쪽으로 튕겨 나가는 만큼 시야각을 넓혀 간다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 900.f;
+			Style.HeroHeight = 92.f;
+			Style.HeroAimHeight = 195.f;
+			Style.HeroBossAimBias = 0.36f;
+			Style.AimBossBone = TEXT("spine_02");
+			Style.AimBossBoneWeight = 0.42f;
+			Style.HeroYawAbs = 70.f;
+			Style.KnightFacingAxis = -1.f;
+			Style.OrbitDegrees = -6.f;
+			Style.RollStart = -2.0f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 12.0f;
+			Style.CraneHeight = 20.f;
+			Style.bKeepKnightInFrame = false;
+			Style.bFadeBossOcclusion = false;
+			Style.HeroLightIntensity = 54.f;
+			Style.HeroLightColor = FLinearColor(0.68f, 0.93f, 1.00f);
+			Style.HeroLightRadius = 1600.f;
 			return Style;
 		}
 		if (Name == TEXT("Exec_Janhyang_Finale"))
 		{
-			// 잔향 여운: 쓰러지며 날개를 크게 펼치고 날개치며 머리 쪽에서 옆으로 크게 움직인다. 낮거나 가까우면 날개·꼬리가 렌즈를 스쳐 나이트만 남으므로,
-			// 멀고 높이 떠서 내려다보며 몸부림치는 잔향 전신과 그 앞의 나이트를 한 화면에 둔다.
+			// 잔향 여운: 칼을 꽂고 무릎 꿇은 나이트의 등 뒤 사선에서, 몸부림치다 수면으로 무너지는 잔향을 나이트 어깨 너머로 보며 크레인으로 올라간다.
+			// 잔향은 나이트에게서 5m 넘게 떨어져 있어 휘두르는 날개·꼬리가 렌즈를 스치지 않는다.
 			Style.bHeroAnchor = true;
-			// 여운 후반에는 날개치며 떠오른 몸이 화면 위로 잘리지 않게 조준을 조금 올리고 화각을 넓힌다.
-			Style.HeroDistance = 1350.f;
-			Style.HeroHeight = 600.f;
-			Style.HeroAimHeight = 190.f;
-			Style.HeroBossAimBias = 0.50f;
-			Style.HeroYawAbs = 55.f;
-			Style.OrbitDegrees = 8.f;
+			Style.HeroDistance = 760.f;
+			Style.HeroHeight = 130.f;
+			Style.HeroAimHeight = 170.f;
+			Style.HeroBossAimBias = 0.40f;
+			Style.AimBossBone = TEXT("spine_02");
+			Style.AimBossBoneWeight = 0.25f;
+			Style.HeroYawAbs = 34.f;
+			Style.KnightFacingAxis = -1.f;
+			Style.OrbitDegrees = -8.f;
 			Style.RollStart = 1.0f;
 			Style.RollEnd = 0.f;
-			Style.FovDelta = 6.f;
-			Style.CraneHeight = 150.f;
+			Style.FovDelta = 4.f;
+			Style.CraneHeight = 170.f;
+			Style.bKeepKnightInFrame = false;
+			Style.HeroLightIntensity = 36.f;
+			Style.HeroLightColor = FLinearColor(0.68f, 0.93f, 1.00f);
+			Style.HeroLightRadius = 1500.f;
 			return Style;
 		}
 		if (Name == TEXT("Exec_Heukgwan_Cut1"))
 		{
-			// 흑관 강베기 2타 연속 컷(잔열 Cut1에 해당): 엎드린 머리 옆으로 앞발·발톱이 나와 있어 낮게 잡으면 나이트를 가린다.
-			// 조금 높이 뜨고 넓게 물러서 머리 외갑과 나이트 전신을 함께 담고, 발 위치만 부드럽게 따라가 연격 반동 떨림을 줄인다.
+			// 흑관 강베기 2타 연속 컷: 외갑 강베기와 쓰러진 거대 뿔 머리를 보라 역광과 함께 또렷하게 잡는다.
 			Style.bHeroAnchor = true;
 			Style.bSmoothAnchor = true;
 			Style.SmoothAnchorSpeed = 3.0f;
-			Style.HeroDistance = 640.f;
-			Style.HeroHeight = 190.f;
-			Style.HeroAimHeight = 150.f;
+			Style.HeroDistance = 660.f;
+			Style.HeroHeight = 180.f;
+			Style.HeroAimHeight = 175.f;
 			Style.HeroBossAimBias = 0.40f;
-			Style.HeroYawAbs = 40.f;
+			Style.HeroYawAbs = 42.f;
 			Style.OrbitDegrees = 8.f;
 			Style.RollStart = -1.5f;
 			Style.RollEnd = 0.5f;
 			Style.FovDelta = -1.5f;
 			Style.CraneHeight = 0.f;
+			Style.HeroLightIntensity = 170.f;
+			Style.HeroLightColor = FLinearColor(0.76f, 0.56f, 1.00f);
+			Style.HeroLightRadius = 1400.f;
 			return Style;
 		}
 		if (Name == TEXT("Exec_Heukgwan_Cut2"))
 		{
-			// 흑관 과부하 기합 측면 미디엄 컷(잔열 Cut2에 해당): Cut1과 같은 쪽에서 더 옆으로 돌아 하드컷하고,
-			// 기를 모으는 나이트 상반신 뒤로 흑관 머리 외갑이 보이게 둔다.
+			// 흑관 기상 로우앵글 와이드 컷: 측면에서는 엎드린 날개에 시선이 걸려 재조준이 걸리므로, 나이트 등 뒤 정면 가까운 10°에서
+			// 양 날개를 활짝 펴고 일어나 고개를 치켜드는 흑관과 그 앞에서 대기 자세로 서 있는 나이트를 가림 없이 한 화면에 담는다.
 			Style.bHeroAnchor = true;
-			Style.HeroDistance = 460.f;
-			Style.HeroHeight = 135.f;
-			Style.HeroAimHeight = 150.f;
-			Style.HeroBossAimBias = 0.26f;
-			Style.HeroYawAbs = 62.f;
-			Style.OrbitDegrees = 8.f;
-			Style.RollStart = -2.0f;
-			Style.RollEnd = 1.0f;
-			Style.FovDelta = 4.0f;
-			Style.CraneHeight = 0.f;
+			Style.HeroDistance = 1320.f;
+			Style.HeroHeight = 175.f;
+			Style.HeroAimHeight = 480.f;
+			Style.HeroBossAimBias = 0.40f;
+			Style.HeroYawAbs = 10.f;
+			Style.OrbitDegrees = 6.f;
+			Style.RollStart = -1.5f;
+			Style.RollEnd = 0.5f;
+			Style.FovDelta = 12.0f;
+			Style.CraneHeight = 80.f;
+			Style.HeroLightIntensity = 190.f;
+			Style.HeroLightColor = FLinearColor(0.78f, 0.58f, 1.00f);
+			Style.HeroLightRadius = 1500.f;
 			return Style;
 		}
 		if (Name == TEXT("Exec_Heukgwan_Cut3"))
 		{
-			// 흑관 대지 분쇄 스매시 미디엄 컷(잔열 Cut3에 해당): 뛰어들어 머리를 내리찍는 나이트를 측면에서 넓게 잡는다.
-			// 스매시 몽타주의 땅 충격 흙먼지가 바닥 높이로 크게 퍼져 로우앵글(110cm)에서는 막타 순간 화면 전체가 뿌옇게 덮였다.
-			// 먼지 층 위(230cm)에서 살짝 내려다보아 먼지가 나이트 둘레의 고리로 읽히게 하고, 크레인으로 조금 따라 오른다.
+			// 흑관 불 뿜기 로우앵글 컷: 나이트 앞(흑관 쪽) 바닥 가까이에서 고개를 젖혀 입에 불을 모으는 흑관 머리를 올려다보며 화각을 좁혀 들어가고,
+			// 입에서 화염구가 터져 나오는 순간(흔들림)까지 담는다. 보스가 주인공인 컷이라 나이트는 카메라 뒤에 두고, 머리 뼈를 따라 틸트한다.
 			Style.bHeroAnchor = true;
-			Style.HeroDistance = 820.f;
-			Style.HeroHeight = 230.f;
-			Style.HeroAimHeight = 170.f;
-			Style.HeroBossAimBias = 0.25f;
-			Style.HeroYawAbs = 70.f;
-			Style.OrbitDegrees = -10.f;
-			Style.RollStart = 2.5f;
+			Style.bKeepKnightInFrame = false;
+			Style.HeroDistance = 380.f;
+			Style.HeroHeight = 60.f;
+			Style.HeroAimHeight = 300.f;
+			Style.HeroBossAimBias = 1.0f;
+			Style.HeroYawAbs = 155.f;
+			Style.AimBossBone = TEXT("head");
+			Style.AimBossBoneWeight = 0.80f;
+			Style.OrbitDegrees = 0.f;
+			Style.RollStart = -3.0f;
 			Style.RollEnd = 0.f;
-			Style.FovDelta = 6.0f;
-			Style.CraneHeight = 40.f;
+			Style.FovDelta = -10.0f;
+			Style.CraneHeight = 0.f;
+			Style.HeroLightIntensity = 150.f;
+			Style.HeroLightColor = FLinearColor(0.78f, 0.58f, 1.00f);
+			Style.HeroLightRadius = 1600.f;
 			return Style;
 		}
 		if (Name == TEXT("Exec_Heukgwan_Cut4"))
 		{
-			// 흑관 스매시 직후 전신 와이드 컷(잔열 Cut4에 해당): 바닥에 내리찍힌 머리와 거대한 몸, 착지한 나이트를 한 화면에 담는다.
+			// 흑관 화염구 돌진 클로즈업: 나이트 어깨 뒤 낮은 자리에서 흑관 입을 올려다보고, 쏘아진 화염구가 렌즈 쪽으로 커지며 달려드는 순간을 담는다.
+			// 멀리서 공중을 가로지르는 비행 궤적은 보이지 않고, 화면 아래에는 대검을 올리는 나이트 어깨가 걸친다. 돌진감을 위해 모션 블러를 키운다.
 			Style.bHeroAnchor = true;
-			Style.HeroDistance = 1050.f;
-			Style.HeroHeight = 300.f;
-			Style.HeroAimHeight = 220.f;
+			Style.HeroDistance = 240.f;
+			Style.HeroHeight = 75.f;
+			Style.HeroAimHeight = 200.f;
+			Style.HeroBossAimBias = 0.f;
+			Style.HeroYawAbs = 25.f;
+			Style.AimBossBone = TEXT("mouth");
+			Style.AimBossBoneWeight = 0.80f;
+			Style.OrbitDegrees = 0.f;
+			Style.RollStart = -4.0f;
+			Style.RollEnd = -1.0f;
+			Style.FovDelta = 6.0f;
+			Style.CraneHeight = 0.f;
+			Style.MotionBlurAmount = 0.45f;
+			Style.HeroLightIntensity = 190.f;
+			Style.HeroLightColor = FLinearColor(0.78f, 0.58f, 1.00f);
+			Style.HeroLightRadius = 1200.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Heukgwan_Cut5"))
+		{
+			// 흑관 화염구 정면 수비 근접 컷: 흑관 쪽으로 돌아 들어간 전측면에서 대검으로 화염구를 받아 버티는 나이트 상반신을 크게 잡는다.
+			// 칼에 막힌 불길이 화면 한쪽을 덮고, 받는 순간 기울어진 화면이 바로 서며 힘겨루기 불꽃마다 화면이 흔들린다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 300.f;
+			Style.HeroHeight = 125.f;
+			Style.HeroAimHeight = 125.f;
+			Style.HeroBossAimBias = 0.05f;
+			Style.HeroYawAbs = 110.f;
+			Style.OrbitDegrees = 6.f;
+			Style.RollStart = -6.0f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = -4.0f;
+			Style.CraneHeight = 0.f;
+			Style.HeroLightIntensity = 220.f;
+			Style.HeroLightColor = FLinearColor(0.80f, 0.62f, 1.00f);
+			Style.HeroLightRadius = 900.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Heukgwan_Cut6"))
+		{
+			// 흑관 화염구 튕겨내기 컷: 거의 바로 옆에서 칼에 막힌 화염구를 강베기로 흑관 얼굴 쪽으로 쳐 올리는 휘두름과 섬광을 담는다.
+			// 뒤 3/4에서는 쳐 낸 화염구가 화면 안쪽으로 날아가 읽히지 않았다. 옆에서 보스 쪽으로 시선을 기울여 화염구가 화면을 가로질러 위로 빠져나가게 한다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 450.f;
+			Style.HeroHeight = 120.f;
+			Style.HeroAimHeight = 170.f;
+			Style.HeroBossAimBias = 0.45f;
+			Style.HeroYawAbs = 88.f;
+			Style.OrbitDegrees = -8.f;
+			Style.RollStart = 3.0f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 8.0f;
+			Style.CraneHeight = 20.f;
+			Style.HeroLightIntensity = 190.f;
+			Style.HeroLightColor = FLinearColor(0.78f, 0.58f, 1.00f);
+			Style.HeroLightRadius = 1300.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Heukgwan_Cut7"))
+		{
+			// 흑관 피격·무너짐 로우앵글 와이드 컷: 낮게 멀리 물러나 되돌아간 화염구가 얼굴에서 터지는 순간과 고개를 휘청이며 무너지는 흑관을 담는다.
+			// 바라보는 점을 머리 뼈 쪽으로 당겨 쓰러지는 머리를 틸트 다운으로 쫓고, 나이트는 화면 아래에 둔다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 1250.f;
+			Style.HeroHeight = 60.f;
+			Style.HeroAimHeight = 300.f;
+			Style.HeroBossAimBias = 0.30f;
+			Style.HeroYawAbs = 38.f;
+			Style.AimBossBone = TEXT("head");
+			Style.AimBossBoneWeight = 0.60f;
+			Style.OrbitDegrees = 5.f;
+			Style.RollStart = 0.f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 4.0f;
+			Style.CraneHeight = 0.f;
+			Style.HeroLightIntensity = 150.f;
+			Style.HeroLightColor = FLinearColor(0.76f, 0.56f, 1.00f);
+			Style.HeroLightRadius = 1650.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Heukgwan_Cut8"))
+		{
+			// 흑관 3.2m 양손 수직 도약·정점 체공·머리 분쇄 로우앵글 미디엄 컷: 보라 역광 속에 쓰러진 흑관 뿔 높이 위로 치솟아 머리 앞면을 수직으로 박살 낸다.
+			// 정점에서 치켜든 대검(약 5m)까지 화면 안에 남도록 물러나 시선을 높인다. 무너지며 옆으로 놓인 흑관 몸이 앞을 가려 조금 더 물러난다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 1000.f;
+			Style.HeroHeight = 135.f;
+			Style.HeroAimHeight = 330.f;
+			Style.HeroBossAimBias = 0.30f;
+			Style.HeroYawAbs = 64.f;
+			Style.OrbitDegrees = -10.f;
+			Style.RollStart = 2.5f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = 8.0f;
+			Style.CraneHeight = 55.f;
+			Style.HeroLightIntensity = 190.f;
+			Style.HeroLightColor = FLinearColor(0.78f, 0.58f, 1.00f);
+			Style.HeroLightRadius = 1450.f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Heukgwan_Cut9"))
+		{
+			// 흑관 수직 분쇄 직후 전신 와이드 컷: 결정 파열 속에 바닥으로 처박힌 흑관 머리와 대검을 꽂고 선 나이트를 가림 없이 한 화면에 담는다.
+			Style.bHeroAnchor = true;
+			Style.HeroDistance = 1100.f;
+			Style.HeroHeight = 330.f;
+			Style.HeroAimHeight = 215.f;
 			Style.HeroBossAimBias = 0.35f;
 			Style.HeroYawAbs = 45.f;
 			Style.OrbitDegrees = 6.f;
 			Style.RollStart = 0.f;
 			Style.RollEnd = 0.f;
 			Style.FovDelta = 8.0f;
-			Style.CraneHeight = 0.f;
+			Style.CraneHeight = 20.f;
+			Style.HeroLightIntensity = 110.f;
+			Style.HeroLightColor = FLinearColor(0.74f, 0.56f, 1.00f);
+			Style.HeroLightRadius = 1650.f;
 			return Style;
 		}
 		if (Name == TEXT("Exec_Heukgwan_Finale"))
 		{
 			// 흑관 여운: 큰 몸이 무너지는 동안 멀고 높은 측면에서 내려다보며 몸 전체와 그 앞에 선 나이트를 한 화면에 둔다.
-			// 가까이 낮게 잡으면 검은 몸이 화면을 메워 형태가 읽히지 않으므로 크레인으로 크게 올라간다.
 			Style.bHeroAnchor = true;
 			Style.HeroDistance = 1200.f;
 			Style.HeroHeight = 400.f;
@@ -854,11 +1170,14 @@ namespace
 			Style.RollEnd = 0.f;
 			Style.FovDelta = 0.f;
 			Style.CraneHeight = 200.f;
+			Style.HeroLightIntensity = 100.f;
+			Style.HeroLightColor = FLinearColor(0.74f, 0.56f, 1.00f);
+			Style.HeroLightRadius = 1650.f;
 			return Style;
 		}
 		if (Name == TEXT("Exec_Janyeol_Cut1"))
 		{
-			// 잔열 1·2타~물어뜯기 예비·가드 올리기 연속 컷: 강베기 2타와 물어뜯기 예비 동작에서 잔열 머리가 화면 밖으로
+			// 잔열 1·2타~왼팔 치켜들기 연속 컷: 강베기 2타와 머리 쪽에서 왼팔을 치켜들어 휘두르는 동작에서 잔열 머리·앞발이 화면 밖으로
 			// 빠지지 않게 거리를 넓히고 보스 쪽 조준 비중을 높인다. 발 위치만 부드럽게 따라가 연격 반동 떨림을 줄인다.
 			Style.bHeroAnchor = true;
 			Style.bSmoothAnchor = true;
@@ -877,14 +1196,16 @@ namespace
 		}
 		if (Name == TEXT("Exec_Janyeol_Cut2"))
 		{
-			// 잔열 힘겨루기 측면 미디엄 컷: 2.00초 맞물림 순간 하드컷으로 전환해 자리 보정을 감추고,
-			// 잔열 눈·턱·대검 날 접점 불꽃과 왼손 손바닥 가드를 한 화면에 또렷하게 담는다.
+			// 잔열 왼팔 힘겨루기·패링 측면 미디엄 컷: 머리 위로 내려오는 왼팔을 닿는 순간 가드로 받아 내는 순간 하드컷으로 전환해,
+			// 칼날을 짓누르는 앞발·발톱과 불꽃, 버티는 나이트를 한 화면에 담고, 밀쳐 내는 패링에 두 팔을 치켜들며 일어서는 잔열까지 이어 간다.
+			// 나이트 가슴 높이를 조준해 짓누르는 앞발 팔뚝이 나이트를 가리지 않고 잔열 머리가 화면을 메우지 않게 한다.
+			// 나이트 오른쪽 조금 앞(100°, 컷 부호 -)의 낮은 자리에서 칼날을 누르는 앞발을 올려다본다. 50°(등 뒤 왼쪽)에서는 앞발과 칼날이 떨어져 보인다.
 			Style.bHeroAnchor = true;
-			Style.HeroDistance = 620.f;
-			Style.HeroHeight = 95.f;
-			Style.HeroAimHeight = 230.f;
-			Style.HeroBossAimBias = 0.30f;
-			Style.HeroYawAbs = 50.f;
+			Style.HeroDistance = 480.f;
+			Style.HeroHeight = 110.f;
+			Style.HeroAimHeight = 180.f;
+			Style.HeroBossAimBias = 0.25f;
+			Style.HeroYawAbs = 100.f;
 			Style.OrbitDegrees = 10.f;
 			Style.RollStart = -2.5f;
 			Style.RollEnd = 1.0f;
@@ -894,54 +1215,89 @@ namespace
 		}
 		if (Name == TEXT("Exec_Janyeol_Cut3"))
 		{
-			// 잔열 도약·체공·사선 막타 로우앵글 미디엄 컷: 밀쳐 낸 뒤 3.2m 높이 도약과 정점 체공, "/" 사선 내려찍기까지
-			// 나이트가 턱 뒤에 가리거나 화면 밖으로 잘리지 않도록 측면 로우앵글에서 높게 조준하며 따라 오른다.
+			// 잔열 만세·기 모으기 뒤쪽 사선 로우앵글 컷: 패링에 두 팔을 치켜들며 일어선 잔열(만세)을 올려다보며, 그 앞에 바닥에 붙듯 웅크려 기를 모으는
+			// 나이트를 앞에 크게 둔다. 바라보는 점을 일으킨 몸통(spine_02) 쪽으로 당겨 잔열 머리까지 담는다.
+			// 튀어 나가는 순간 카메라가 뒤처지며(FollowTime) 나이트가 배 밑으로 빨려 들어간다. 배 밑에 들어간 나이트를 쫓아 각도를 바꾸면
+			// 화면이 튀므로 가림 회피는 하지 않는다.
 			Style.bHeroAnchor = true;
-			Style.HeroDistance = 760.f;
-			Style.HeroHeight = 115.f;
-			Style.HeroAimHeight = 250.f;
+			Style.HeroDistance = 590.f;
+			Style.HeroHeight = 60.f;
+			Style.HeroAimHeight = 130.f;
 			Style.HeroBossAimBias = 0.25f;
-			Style.HeroYawAbs = 64.f;
-			Style.OrbitDegrees = -10.f;
+			Style.AimBossBone = TEXT("spine_02");
+			Style.AimBossBoneWeight = 0.26f;
+			Style.HeroYawAbs = 45.f;
+			Style.OrbitDegrees = -6.f;
 			Style.RollStart = 2.5f;
 			Style.RollEnd = 0.f;
 			Style.FovDelta = 6.0f;
-			Style.CraneHeight = 50.f;
+			Style.CraneHeight = 0.f;
+			Style.bKeepKnightInFrame = false;
 			return Style;
 		}
 		if (Name == TEXT("Exec_Janyeol_Cut4"))
 		{
-			// 잔열 막타 직후 와이드 컷: 마지막 일격에 크게 일어서는 잔열 전신과 발치의 나이트를 한 화면에 담는다.
+			// 잔열 배 밑 슬라이딩 가르기 측면 추적 컷: 칼끝이 배에 닿기 직전 하드컷으로 전환해, 바닥 높이에서 나이트와 나란히 미끄러지며
+			// 치켜든 대검이 머리 위 배를 가르는 모습을 옆에서 잡는다. 구간 끝에는 가까운 쪽 뒷다리가 화면 앞을 스쳐 다음 컷으로 넘어간다.
+			// 배 밑에서는 보스 반대쪽 방향을 정할 수 없어 나이트 등 뒤를 0°로 삼고, 배와 다리는 비우지 않고 그대로 보여 준다.
 			Style.bHeroAnchor = true;
-			Style.HeroDistance = 1150.f;
-			Style.HeroHeight = 200.f;
-			Style.HeroAimHeight = 420.f;
-			Style.HeroBossAimBias = 0.30f;
-			Style.HeroYawAbs = 40.f;
-			Style.OrbitDegrees = 6.f;
-			Style.RollStart = 0.f;
-			Style.RollEnd = 0.f;
-			Style.FovDelta = 8.0f;
+			Style.HeroDistance = 580.f;
+			Style.HeroHeight = 50.f;
+			Style.HeroAimHeight = 105.f;
+			Style.HeroBossAimBias = 0.12f;
+			Style.HeroYawAbs = 68.f;
+			Style.KnightFacingAxis = -1.f;
+			Style.OrbitDegrees = 0.f;
+			Style.RollStart = -3.0f;
+			Style.RollEnd = 1.5f;
+			Style.FovDelta = 0.f;
 			Style.CraneHeight = 0.f;
+			Style.bKeepKnightInFrame = false;
+			Style.bFadeBossOcclusion = false;
+			Style.MotionBlurAmount = 0.25f;
+			return Style;
+		}
+		if (Name == TEXT("Exec_Janyeol_Cut5"))
+		{
+			// 잔열 등 뒤로 빠져나온 나이트 앞쪽 로우앵글 컷: 뒷다리 사이로 미끄러져 나와 카메라 앞에서 멈춘 나이트를 앞에 두고, 등 뒤에 굳은 채 솟은 잔열을 함께 담는다.
+			// 정적 동안 천천히 다가가다가, 칼을 털어 내는 순간 뒤에서 배가 연달아 터지며 무너지는 잔열까지 끊지 않고 보여 준다.
+			// 발 위치를 부드럽게 따라가 나이트가 카메라 쪽으로 미끄러져 들어오게 하고, 꼬리가 앞을 막지 않는 쪽(컷 부호 -)에서 잡는다.
+			Style.bHeroAnchor = true;
+			Style.bSmoothAnchor = true;
+			Style.SmoothAnchorSpeed = 6.0f;
+			Style.HeroDistance = 580.f;
+			Style.HeroHeight = 50.f;
+			Style.HeroAimHeight = 145.f;
+			Style.HeroBossAimBias = 0.10f;
+			Style.AimBossBone = TEXT("spine_01");
+			Style.AimBossBoneWeight = 0.12f;
+			Style.HeroYawAbs = 20.f;
+			Style.KnightFacingAxis = 1.f;
+			Style.OrbitDegrees = -4.f;
+			Style.RollStart = -2.0f;
+			Style.RollEnd = 0.f;
+			Style.FovDelta = -4.0f;
+			Style.CraneHeight = 0.f;
+			Style.bKeepKnightInFrame = false;
+			Style.bFadeBossOcclusion = false;
 			return Style;
 		}
 		if (Name == TEXT("Exec_Janyeol_Finale"))
 		{
-			// 잔열 여운: 내려앉은 잔열은 포효한 뒤 등판을 말아 웅크리며 주저앉아, 나이트 등 뒤(작은 각도)에서는 등판이 화면을 덮는다.
-			// 거의 옆(78°)에서 잡되, 웅크린 등판이 카메라 쪽으로 불룩해져 950cm에서도 화면 절반을 덮으므로 더 멀고 높게 물러나
-			// 내려다보며 웅크린 잔열 전체와 그 옆에 선 나이트를 한 화면에 둔다. 웅크리는 여운 후반에는 크레인으로 크게 올라
-			// 등판 덩어리가 벽처럼 화면을 막지 않고 바닥에 웅크린 형체로 읽히게 한다.
+			// 잔열 여운: 배 밑을 지나온 나이트는 잔열을 등지고 서 있고, 잔열은 그 뒤에서 옆으로 쓰러진다. 나이트 앞쪽 사선(42°, 폭발 컷과 같은 쪽)으로
+			// 물러나 앞에 선 나이트와 뒤에 쓰러지는 잔열 전신을 한 화면에 두고, 크레인으로 올라가며 마무리한다.
 			Style.bHeroAnchor = true;
-			Style.HeroDistance = 1250.f;
-			Style.HeroHeight = 320.f;
-			Style.HeroAimHeight = 170.f;
-			Style.HeroBossAimBias = 0.45f;
-			Style.HeroYawAbs = 78.f;
-			Style.OrbitDegrees = 10.f;
+			Style.HeroDistance = 1120.f;
+			Style.HeroHeight = 190.f;
+			Style.HeroAimHeight = 150.f;
+			Style.HeroBossAimBias = 0.50f;
+			Style.HeroYawAbs = 42.f;
+			Style.KnightFacingAxis = 1.f;
+			Style.OrbitDegrees = -8.f;
 			Style.RollStart = 1.0f;
 			Style.RollEnd = 0.f;
 			Style.FovDelta = 0.f;
-			Style.CraneHeight = 300.f;
+			Style.CraneHeight = 220.f;
 			return Style;
 		}
 		if (Name.EndsWith(TEXT("_Cut1")))
@@ -1041,11 +1397,15 @@ namespace
 		return Style;
 	}
 
-	/** 크레인 아웃(Cut5·잔열·잔향·흑관 Cut4)·처형 여운(Finale)처럼 보스 전신을 담는 넓은 컷인지. */
+	/** 크레인 아웃(Cut5·흑관 Cut9)·처형 여운(Finale)처럼 보스 전신을 담는 넓은 컷인지. 흑관 Cut5(화염구 정면 수비)·잔향 Cut5(힘겨루기 활주)는 근접 컷이다. */
 	bool IsWideEndingCut(FName Label)
 	{
 		const FString Name = Label.ToString();
-		return Name == TEXT("Exec_Janyeol_Cut4") || Name == TEXT("Exec_Janhyang_Cut4") || Name == TEXT("Exec_Heukgwan_Cut4")
+		if (Name == TEXT("Exec_Heukgwan_Cut5") || Name == TEXT("Exec_Janhyang_Cut5"))
+		{
+			return false;
+		}
+		return Name == TEXT("Exec_Heukgwan_Cut9")
 			|| Name.EndsWith(TEXT("_Cut5")) || Name.EndsWith(TEXT("_Finale"));
 	}
 
@@ -1683,7 +2043,7 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 	const FknightCinematicCutStyle CutStyle = ResolveCinematicCutStyle(Label);
 	// 히어로 컷(처형·노심 찌르기) 동안에는 보스 가림 부분 투명(UknightCameraModifier_OcclusionMask)이 시네 카메라에서도 켜지게 표시한다.
 	// 피직스 바디가 없는 흑관 날개 막처럼 위 가림 검사로 못 잡는 몸이 렌즈 앞을 덮어도 그 부분만 점무늬로 비워진다.
-	if (CutStyle.bActive && CutStyle.bHeroAnchor)
+	if (CutStyle.bActive && CutStyle.bHeroAnchor && CutStyle.bFadeBossOcclusion)
 	{
 		ShotCamera->Tags.AddUnique(knightCinematicCamera::GetHeroShotCameraTag());
 	}
@@ -1707,16 +2067,25 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 		const UknightGameUserSettings* const Graphics = UknightGameUserSettings::Get();
 		const bool bAllowMotionBlur = !Graphics || Graphics->IsMotionBlurEnabled();
 		CineComp->PostProcessSettings.bOverride_MotionBlurAmount = true;
-		CineComp->PostProcessSettings.MotionBlurAmount = bAllowMotionBlur ? 0.08f : 0.f;
+		const float CutMotionBlur = CutStyle.bActive && CutStyle.MotionBlurAmount >= 0.f ? CutStyle.MotionBlurAmount : 0.08f;
+		CineComp->PostProcessSettings.MotionBlurAmount = bAllowMotionBlur ? CutMotionBlur : 0.f;
 		CineComp->PostProcessBlendWeight = 1.f;
 	}
 	if (ShotHeroLight)
 	{
-		// 야간 수면(잔향)과 어두운 동굴(흑관) 맵은 노출 감도가 높아 카메라 근거리 포인트 라이트(2000 lm)가
-		// 보스 비늘·털과 배경을 하얗게 날린다. 잔향·흑관 처형에서는 끄고, 주간 사막(잔열)에서만 은은하게 켠다.
-		const knightCinematicCamera::EFilmPreset BossPreset = knightCinematicCamera::ResolvePresetForBoss(TargetBoss);
-		const bool bUseFillLight = CutStyle.bActive && (BossPreset == knightCinematicCamera::EFilmPreset::Janyeol);
-		ShotHeroLight->SetIntensity(bUseFillLight ? 220.f : 0.f);
+		// 보스별 컷 스타일에 지정된 보조 라이트 세기·색을 적용한다.
+		// 잔열은 주간 사막에 맞춰 220 lm, 야간 수면(잔향)은 노출이 날리지 않는 낮은 세기(20~45 lm)로 윤곽만 살린다.
+		// 어두운 동굴(흑관)은 검은 나이트와 검은 흑관이 함께 묻히므로 근접 컷을 잔열에 가깝게(170~190 lm) 밝힌다.
+		float LightIntensity = CutStyle.HeroLightIntensity;
+		if (CutStyle.bActive && LightIntensity <= 0.f
+			&& knightCinematicCamera::ResolvePresetForBoss(TargetBoss) == knightCinematicCamera::EFilmPreset::Janyeol)
+		{
+			LightIntensity = 220.f;
+		}
+		const bool bUseFillLight = CutStyle.bActive && LightIntensity > 0.f;
+		ShotHeroLight->SetIntensity(bUseFillLight ? LightIntensity : 0.f);
+		ShotHeroLight->SetLightColor(CutStyle.HeroLightColor);
+		ShotHeroLight->SetAttenuationRadius(CutStyle.HeroLightRadius);
 		ShotHeroLight->SetVisibility(bUseFillLight);
 	}
 	// 컷 방향은 시작할 때 한 번 정한다(보스가 돌아도 카메라가 휘돌지 않게).
@@ -1734,6 +2103,10 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 			if (Label == TEXT("CoreStab") && GetSingleUltimateLockPoint(TargetBoss, CorePoint))
 			{
 				Forward = (GetOwner()->GetActorLocation() - CorePoint).GetSafeNormal2D();
+			}
+			if (!FMath::IsNearlyZero(CutStyle.KnightFacingAxis))
+			{
+				Forward = GetOwner()->GetActorForwardVector().GetSafeNormal2D() * FMath::Sign(CutStyle.KnightFacingAxis);
 			}
 			if (Forward.IsNearlyZero())
 			{
@@ -1764,7 +2137,8 @@ bool UknightFinalUltimateCameraComponent::StartShot(AknightMonsterCharacterBase*
 	ShotDirection = BaseShotDirection;
 
 	// 처형·노심 찌르기 컷은 시작 시점에 한 번 벽·결정·보스 날개 가림을 검사해 가리지 않는 가장 가까운 각도를 고른다.
-	if (CutStyle.bActive && Shot.bAlignToPlayerAxis && GetOwner())
+	// 보스가 주인공인 컷(bKeepKnightInFrame 끔)은 나이트 가림을 보지 않고 정한 각도 그대로 잡는다.
+	if (CutStyle.bActive && CutStyle.bKeepKnightInFrame && Shot.bAlignToPlayerAxis && GetOwner())
 	{
 		FVector BossCenter = TargetBoss->GetActorLocation();
 		float BossRadius = 0.f;
@@ -2076,9 +2450,19 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 			? FVector(Center.X, Center.Y, ClampedBossZ)
 			: FVector(AnchorLoc.X + PlayerForward.X * 190.f, AnchorLoc.Y + PlayerForward.Y * 190.f, ClampedBossZ);
 		Aim = FMath::Lerp(PlayerAim, FocusTarget, Style.HeroBossAimBias);
+		// 보스 부위 조준: 지정한 뼈·소켓을 매 프레임 따라 바라봐, 고개를 젖혀 불을 뿜거나 무너지는 보스를 카메라가 틸트로 쫓는다.
+		if (!Style.AimBossBone.IsNone() && Style.AimBossBoneWeight > 0.f)
+		{
+			const USkeletalMeshComponent* const AimMesh = TargetBoss->GetMesh();
+			if (AimMesh && AimMesh->DoesSocketExist(Style.AimBossBone))
+			{
+				Aim = FMath::Lerp(Aim, AimMesh->GetSocketLocation(Style.AimBossBone), FMath::Clamp(Style.AimBossBoneWeight, 0.f, 1.f));
+			}
+		}
 
 		// 보스 몸 가림 회피(크레인 → 재조준). 막힌 순간에는 보간하지 않고 바로 끊어 옮겨 카메라가 보스 몸을 뚫고 지나가지 않게 한다.
-		if (Style.bActive)
+		// 보스가 주인공인 컷(bKeepKnightInFrame 끔)은 나이트가 화면 밖에 있어도 되므로 나이트 기준 가림 회피를 하지 않는다.
+		if (Style.bActive && Style.bKeepKnightInFrame)
 		{
 			USkeletalMeshComponent* const BossMesh = TargetBoss->GetMesh();
 			const FVector HeroUp = FVector::UpVector * (Style.HeroHeight + Style.CraneHeight * EasedProgress);
@@ -2272,12 +2656,20 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 		const FVector OwnerLoc = GetOwner()->GetActorLocation();
 		const FVector OwnerFeet(OwnerLoc.X, OwnerLoc.Y, GetActorFeetZ(GetOwner()));
 		const bool bUpperBodyView = GHeroUpperBodyViews.Contains(this);
-		if (IsBossBlockingHeroView(BossMesh, ShotLocation, OwnerFeet, OcclusionViewRadius, bUpperBodyView))
+		// 보스가 주인공인 컷(bKeepKnightInFrame 끔)은 나이트 가림은 보지 않고, 카메라가 보스 몸 안에 들어간 경우만 빼낸다.
+		const auto IsBadEye = [&](const FVector& Eye)
+		{
+			return Style.bKeepKnightInFrame
+				? IsBossBlockingHeroView(BossMesh, Eye, OwnerFeet, OcclusionViewRadius, bUpperBodyView)
+				: (BossMesh && BossMesh->IsRegistered()
+					&& BossMesh->OverlapComponent(Eye, FQuat::Identity, FCollisionShape::MakeSphere(OcclusionViewRadius)));
+		};
+		if (IsBadEye(ShotLocation))
 		{
 			FknightHeroShotState& HeroState = GHeroShotStates.FindOrAdd(this);
 			// 카메라가 보스 몸 안에 들어가 화면이 검게 덮이는 경우는 거리와 상관없이 반드시 빼낸다.
 			const bool bInsideBoss = BossMesh->OverlapComponent(ShotLocation, FQuat::Identity, FCollisionShape::MakeSphere(OcclusionViewRadius));
-			if (!IsBossBlockingHeroView(BossMesh, Desired, OwnerFeet, OcclusionViewRadius, bUpperBodyView))
+			if (!IsBadEye(Desired))
 			{
 				ShotLocation = Desired;
 			}
@@ -2303,9 +2695,9 @@ void UknightFinalUltimateCameraComponent::UpdateShotCamera(float DeltaTime, bool
 	}
 
 	const float DynamicFov = Style.bActive ? FMath::Clamp(Shot.FieldOfView + Style.FovDelta * EasedProgress, 28.f, 100.f) : Shot.FieldOfView;
-	if (Style.bActive && Style.bHeroAnchor && GetOwner())
+	if (Style.bActive && Style.bHeroAnchor && Style.bKeepKnightInFrame && GetOwner())
 	{
-		// 나이트가 화면 가장자리 밖으로 밀리지 않게 수평 각도 차를 화면 반폭의 HeroFrameKeep 안으로 묶는다.
+		// 나이트가 화면 가장자리 밖으로 밀리지 않게 수평 각도 차를 화면 반폭의 HeroFrameKeep 안으로 묶는다(보스가 주인공인 컷은 제외).
 		const FVector OwnerLoc = GetOwner()->GetActorLocation();
 		const FVector KnightCenter(OwnerLoc.X, OwnerLoc.Y, GetActorFeetZ(GetOwner()) + 100.f);
 		const FVector ToAim = Aim - ShotLocation;
