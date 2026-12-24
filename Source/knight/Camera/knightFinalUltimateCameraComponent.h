@@ -254,6 +254,12 @@ public:
 	 */
 	bool PlayExternalShot(AknightMonsterCharacterBase* TargetBoss, const FknightFinalUltimateShot& InShot, float Seconds, FName Label = NAME_None);
 
+	/**
+	 * 지금 나오는 연출 컷을 타격 순간에 맞춰 흔든다: 조준점 쪽으로 Distance만큼 파고들며 시야각을 FovDelta만큼 좁히고 Roll만큼 기울인 채
+	 * HoldSeconds 동안 버티다가, ReturnSeconds 동안 반대쪽으로 한 번 튕기며 돌아온다(모두 실제 초). 컷이 바뀌면 사라진다.
+	 */
+	void PunchShot(float Distance, float FovDelta, float Roll, float HoldSeconds, float ReturnSeconds);
+
 	/** 외부에서 시작한 연출 컷을 멈춘다. 시점이 아직 이 컷일 때만 플레이어 카메라로 돌려놓는다. */
 	void StopExternalShot(float BlendOut);
 
@@ -386,4 +392,12 @@ private:
 	/** 컷 방향(월드, 컷이 시작될 때 정함)과 따라가는 카메라 위치. */
 	FVector ShotDirection = FVector::ForwardVector;
 	FVector ShotLocation = FVector::ZeroVector;
+
+	/** PunchShot 상태(실제 시각 기준). ReturnSeconds가 0이면 꺼져 있다. */
+	double PunchStartRealTime = 0.0;
+	float PunchDistance = 0.f;
+	float PunchFovDelta = 0.f;
+	float PunchRoll = 0.f;
+	float PunchHoldSeconds = 0.f;
+	float PunchReturnSeconds = 0.f;
 };

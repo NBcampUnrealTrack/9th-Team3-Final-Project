@@ -61,6 +61,7 @@ class USoundClass;
 class USoundMix;
 class UAudioComponent;
 class UMeshComponent;
+class UPointLightComponent;
 class UPostProcessComponent;
 class USkeletalMeshComponent;
 class UPhysicalAnimationComponent;
@@ -491,6 +492,72 @@ struct FknightExecutionImpactEvent
 	UPROPERTY(EditAnywhere, Category="Impact|FX")
 	TObjectPtr<USoundBase> Sound;
 
+	/** 효과음 크기 배율. */
+	UPROPERTY(EditAnywhere, Category="Impact|FX", meta=(ClampMin=0))
+	float SoundVolume = 1.f;
+
+	/**
+	 * 맞은 보스 몸이 나이트 반대쪽으로 밀리는 거리. 히트스톱 동안에는 BossShoveFreezeAmount만큼만 밀린 채 떨다가, 멈춤이 풀리는 순간
+	 * BossShovePushSeconds 만에 끝까지 밀려나고 BossShoveReturnSeconds 동안 제자리로 돌아온다(모두 게임 시간). 0이면 밀지 않는다.
+	 * 보스 액터가 아니라 메시만 옮기며, 컷이 바뀌면 바로 제자리로 돌린다.
+	 */
+	UPROPERTY(EditAnywhere, Category="Impact|Boss Shove", meta=(ClampMin=0, Units="cm"))
+	float BossShoveDistance = 0.f;
+
+	/** 밀리는 동안 맞은 쪽(머리)이 들려 올라가는 각도. 음수면 바닥으로 눌린다. */
+	UPROPERTY(EditAnywhere, Category="Impact|Boss Shove", meta=(ClampMin=-20, ClampMax=20, Units="deg"))
+	float BossShoveLift = 0.f;
+
+	/** 밀리는 동안 몸이 옆으로 돌아가는 각도. 양수면 위에서 볼 때 시계 방향이다. */
+	UPROPERTY(EditAnywhere, Category="Impact|Boss Shove", meta=(ClampMin=-20, ClampMax=20, Units="deg"))
+	float BossShoveTwist = 0.f;
+
+	/** 히트스톱 동안 미리 밀려 있는 비율(0~1). */
+	UPROPERTY(EditAnywhere, Category="Impact|Boss Shove", meta=(ClampMin=0, ClampMax=1))
+	float BossShoveFreezeAmount = 0.2f;
+
+	UPROPERTY(EditAnywhere, Category="Impact|Boss Shove", meta=(ClampMin=0.01, Units="s"))
+	float BossShovePushSeconds = 0.06f;
+
+	UPROPERTY(EditAnywhere, Category="Impact|Boss Shove", meta=(ClampMin=0.01, Units="s"))
+	float BossShoveReturnSeconds = 0.30f;
+
+	/** 히트스톱으로 화면이 멈춘 동안 보스 몸이 떨리는 폭과 빠르기. 멈춤이 풀리면 밀려나며 잦아든다. */
+	UPROPERTY(EditAnywhere, Category="Impact|Boss Shove", meta=(ClampMin=0, Units="cm"))
+	float BossShakeDistance = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Impact|Boss Shove", meta=(ClampMin=1, Units="Hz"))
+	float BossShakeFrequency = 22.f;
+
+	/**
+	 * 타격 순간 처형 컷 카메라가 맞는 자리로 파고드는 거리·좁히는 시야각·기우는 각도. 히트스톱 동안 그대로 버티다가 CameraPunchReturnSeconds(실제 초)
+	 * 동안 반동을 주며 돌아온다. 모두 0이면 없음.
+	 */
+	UPROPERTY(EditAnywhere, Category="Impact|Camera Punch", meta=(Units="cm"))
+	float CameraPunchDistance = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Impact|Camera Punch", meta=(Units="deg"))
+	float CameraPunchFov = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Impact|Camera Punch", meta=(Units="deg"))
+	float CameraPunchRoll = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Impact|Camera Punch", meta=(ClampMin=0.01, Units="s"))
+	float CameraPunchReturnSeconds = 0.35f;
+
+	/** 칼날이 닿은 자리에서 번쩍이는 조명의 세기(lm, 0이면 없음)·색·닿는 거리·꺼지는 시간(실제 초). 화면을 덮는 섬광과 달리 보스와 나이트를 실제로 비춘다. */
+	UPROPERTY(EditAnywhere, Category="Impact|Light", meta=(ClampMin=0))
+	float FlashLightIntensity = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Impact|Light")
+	FLinearColor FlashLightColor = FLinearColor(1.f, 0.66f, 0.34f);
+
+	UPROPERTY(EditAnywhere, Category="Impact|Light", meta=(ClampMin=10, Units="cm"))
+	float FlashLightRadius = 1100.f;
+
+	UPROPERTY(EditAnywhere, Category="Impact|Light", meta=(ClampMin=0.02, Units="s"))
+	float FlashLightSeconds = 0.28f;
+
 	/** 타격 순간 보스 쪽에서 실행할 게임플레이 큐(그로기 타격의 번개 GameplayCue.Hit.Groggy 등). 칼날이 닿는 자리에서 낸다. 비우면 없음. */
 	UPROPERTY(EditAnywhere, Category="Impact|Groggy", meta=(Categories="GameplayCue"))
 	FGameplayTag ImpactCueTag;
@@ -583,6 +650,62 @@ struct FknightExecutionProjectile
 
 	UPROPERTY(EditAnywhere, Category="Projectile|FX")
 	TObjectPtr<USoundBase> ArrivalSound;
+};
+
+/** 처형 중 보스 부위에 붙어 정한 시간 동안 타오르는 불빛 하나(입안에 차오르는 불, 상처에서 새어 나오는 불). 이펙트와 점 조명을 함께 움직인다. */
+USTRUCT(BlueprintType)
+struct FknightExecutionBossGlow
+{
+	GENERATED_BODY()
+
+	/** 처형 시작 후 켜고 끄는 시점(게임 시간, 초). */
+	UPROPERTY(EditAnywhere, Category="Boss Glow", meta=(ClampMin=0, Units="s"))
+	float StartTime = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Boss Glow", meta=(ClampMin=0, Units="s"))
+	float EndTime = 0.f;
+
+	/** 붙일 보스 부위(본·소켓). 없으면 처형 자리 부위(ExecutionSpotBone). */
+	UPROPERTY(EditAnywhere, Category="Boss Glow")
+	FName BossSocket;
+
+	/** 부위에서 떨어진 자리(소켓 방향 기준 cm, 보스 배율은 곱하지 않는다). 입 소켓은 X가 입 밖이라 음수면 입안 쪽이다. */
+	UPROPERTY(EditAnywhere, Category="Boss Glow", meta=(Units="cm"))
+	FVector Offset = FVector::ZeroVector;
+
+	/** 타오르는 이펙트(계속 도는 이펙트를 쓴다. 비우면 조명만). 켜질 때와 꺼질 때의 크기 사이를 부드럽게 잇는다. */
+	UPROPERTY(EditAnywhere, Category="Boss Glow|FX")
+	TObjectPtr<UNiagaraSystem> Effect;
+
+	UPROPERTY(EditAnywhere, Category="Boss Glow|FX", meta=(ClampMin=0.01))
+	float EffectScaleStart = 1.f;
+
+	UPROPERTY(EditAnywhere, Category="Boss Glow|FX", meta=(ClampMin=0.01))
+	float EffectScaleEnd = 1.f;
+
+	/** 점 조명 색과 세기(lm, 켜질 때 → 꺼질 때), 닿는 거리. 둘 다 0이면 조명을 만들지 않는다. */
+	UPROPERTY(EditAnywhere, Category="Boss Glow|Light")
+	FLinearColor LightColor = FLinearColor(1.f, 0.45f, 0.15f);
+
+	UPROPERTY(EditAnywhere, Category="Boss Glow|Light", meta=(ClampMin=0))
+	float LightIntensityStart = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Boss Glow|Light", meta=(ClampMin=0))
+	float LightIntensityEnd = 0.f;
+
+	UPROPERTY(EditAnywhere, Category="Boss Glow|Light", meta=(ClampMin=10, Units="cm"))
+	float LightRadius = 800.f;
+
+	/** 불빛이 일렁이는 비율(0이면 일정, 0.5면 절반까지 어두워진다)과 빠르기(Hz). */
+	UPROPERTY(EditAnywhere, Category="Boss Glow|Light", meta=(ClampMin=0, ClampMax=1))
+	float FlickerAmount = 0.35f;
+
+	UPROPERTY(EditAnywhere, Category="Boss Glow|Light", meta=(ClampMin=0, Units="Hz"))
+	float FlickerFrequency = 9.f;
+
+	/** EndTime 뒤 조명이 사그라드는 시간. */
+	UPROPERTY(EditAnywhere, Category="Boss Glow|Light", meta=(ClampMin=0, Units="s"))
+	float FadeOutSeconds = 0.2f;
 };
 
 /** 처형 타격에 맞춘 보스 반응 한 번(덧셈 움찔·피격 목소리·목과 머리 물리 꺾임). */
@@ -881,6 +1004,10 @@ struct FknightFinalExecutionProfile
 	UPROPERTY(EditAnywhere, Category="Execution|FX")
 	TArray<FknightExecutionProjectile> Projectiles;
 
+	/** 보스 부위에 붙어 타오르는 불빛 시간표(입안에 차오르는 불·상처에서 새는 불). 비어 있으면 없다. */
+	UPROPERTY(EditAnywhere, Category="Execution|FX")
+	TArray<FknightExecutionBossGlow> BossGlows;
+
 	/** 가드로 막은 보스 공격과 밀고 밀리는 힘겨루기 구간(EndTime이 StartTime보다 크면 켜진다). */
 	UPROPERTY(EditAnywhere, Category="Execution|Struggle")
 	FknightExecutionStruggle Struggle;
@@ -922,6 +1049,24 @@ struct FknightActiveExecutionProjectile
 	FVector LastEnd = FVector::ZeroVector;
 	int32 Index = INDEX_NONE;
 	bool bArrived = false;
+};
+
+/** 켜져 있는 처형 불빛(코드 전용). */
+struct FknightActiveExecutionGlow
+{
+	TWeakObjectPtr<UNiagaraComponent> Effect;
+	TWeakObjectPtr<UPointLightComponent> Light;
+	int32 Index = INDEX_NONE;
+	bool bEffectStopped = false;
+};
+
+/** 타격 순간 켜졌다 꺼지는 조명(코드 전용). */
+struct FknightActiveExecutionFlash
+{
+	TWeakObjectPtr<UPointLightComponent> Light;
+	double StartRealTime = 0.0;
+	float Intensity = 0.f;
+	float Seconds = 0.f;
 };
 
 /** 처형 자리 계산 결과(코드 전용). */
@@ -1136,6 +1281,20 @@ private:
 	void AdvanceExecutionProjectiles(double Elapsed);
 	/** 남은 투사체를 끈다(꼬리 입자는 마저 사라진다). */
 	void StopExecutionProjectiles();
+	/** 타격의 무게(보스 밀림·떨림, 컷 카메라 파고들기, 맞은 자리 조명)를 건다. */
+	void TriggerImpactWeight(int32 ImpactIndex, double Elapsed);
+	/** 보스 메시에 더해 둔 밀림을 뺀다. 매 틱 시간표를 진행하기 전에 불러, 다른 연출이 원래 자리를 기준으로 계산하게 한다. */
+	void RemoveBossShove();
+	/** 지금 시각의 밀림·떨림을 보스 메시에 더한다. 끝났으면 정리한다. */
+	void ApplyBossShove(double Elapsed);
+	/** 밀림을 바로 끝내고 보스 메시를 제자리로 돌린다(컷 전환·처형 끝·취소). */
+	void StopBossShove();
+	/** 타격 조명을 사그라뜨린다. bStop이면 모두 끈다. */
+	void UpdateImpactFlashes(bool bStop);
+	/** 불빛을 시간표대로 켜고, 켜진 불빛을 움직이는 보스 부위에 붙여 두고 세기·크기를 잇는다. */
+	void AdvanceBossGlows(double Elapsed);
+	/** 남은 불빛을 끈다(처형 끝·취소). 이펙트의 남은 입자는 마저 사라진다. */
+	void StopBossGlows();
 	void PlayBossReaction(AknightMonsterCharacterBase& Monster, const APawn& Player, const FknightExecutionBossReaction& Reaction, int32 Index);
 	void StartBossPhysicsKick(AknightMonsterCharacterBase& Monster, const APawn& Player, const FknightExecutionBossReaction& Reaction, FName Bone);
 	void UpdateBossPhysicsKick();
@@ -1144,7 +1303,8 @@ private:
 	void TriggerImpactFeedback(float HitStop, float SlowDilation, float SlowSeconds, float Shake, float FlashAlpha, float FlashDuration,
 		UNiagaraSystem* Effect, float EffectScale, UNiagaraSystem* SecondaryEffect, float SecondaryEffectScale, bool bOnPlayer,
 		USoundBase* Sound, const TCHAR* Label, bool bAtBladeContact = false, FName BossBone = NAME_None,
-		float SecondaryHeight = 0.f, const FRotator& SecondaryRotation = FRotator::ZeroRotator, bool bAtBladeTip = false);
+		float SecondaryHeight = 0.f, const FRotator& SecondaryRotation = FRotator::ZeroRotator, bool bAtBladeTip = false,
+		float SoundVolume = 1.f);
 	void HandleSequenceImpact();
 	void FinishSequence();
 	/** 연출 상태를 정리한다. ShotBlendOut이 0 이상이면 그 시간 동안 플레이어 카메라로 돌아가고, 음수면 컷을 그대로 둔다(여운 컷이 이어받을 때). */
@@ -1170,7 +1330,8 @@ private:
 	void ClearExecutionWarpTarget(APawn* Player) const;
 	void SpawnImpactFX(const AknightMonsterCharacterBase& Monster, const APawn& Player, UNiagaraSystem* Effect, float Scale,
 		UNiagaraSystem* SecondaryEffect, float SecondaryScale, bool bOnPlayer, USoundBase* Sound, bool bAtBladeContact = false,
-		FName BossBone = NAME_None, float SecondaryHeight = 0.f, const FRotator& SecondaryRotation = FRotator::ZeroRotator, bool bAtBladeTip = false) const;
+		FName BossBone = NAME_None, float SecondaryHeight = 0.f, const FRotator& SecondaryRotation = FRotator::ZeroRotator, bool bAtBladeTip = false,
+		float SoundVolume = 1.f) const;
 	void PlayCameraFlash(const APawn& Player, float Alpha, float Duration) const;
 	void FaceBoss(APawn& Player, const AknightMonsterCharacterBase& Monster) const;
 	void PlayMontageSafe(APawn& Player, UAnimMontage* Montage, float PlayRate, float StartPosition = 0.f) const;
@@ -1244,6 +1405,24 @@ private:
 	/** 처형 투사체 상태. 이펙트 컴포넌트는 월드가 가지므로 약한 참조로 둔다. */
 	TArray<FknightActiveExecutionProjectile> ActiveProjectiles;
 	TArray<bool> TriggeredProjectileFlags;
+
+	/** 처형 불빛 상태. 이펙트와 조명 컴포넌트는 월드·보스가 가지므로 약한 참조로 둔다. */
+	TArray<FknightActiveExecutionGlow> ActiveBossGlows;
+	TArray<bool> TriggeredGlowFlags;
+
+	/** 타격에 밀리고 떠는 보스 메시 상태. 메시에 더한 양(부모 기준)을 기억해 두고 다음 틱에 빼고 다시 더한다. */
+	TWeakObjectPtr<USkeletalMeshComponent> ShoveMesh;
+	int32 ShoveImpactIndex = INDEX_NONE;
+	double ShoveStartElapsed = 0.0;
+	FVector ShoveDirection = FVector::ZeroVector;
+	FVector ShoveLiftAxis = FVector::ZeroVector;
+	FVector AppliedShoveOffset = FVector::ZeroVector;
+	FQuat AppliedShoveRotation = FQuat::Identity;
+	bool bShoveActive = false;
+	bool bShoveApplied = false;
+
+	/** 켜져 있는 타격 조명. 조명 컴포넌트는 보스가 가지므로 약한 참조로 둔다. */
+	TArray<FknightActiveExecutionFlash> ActiveImpactFlashes;
 
 	/** 마지막 일격 물리 꺾임 상태. 물리 애니메이션 컴포넌트는 보스에 잠깐 붙였다가 끝나면 없앤다. */
 	TWeakObjectPtr<USkeletalMeshComponent> KickMesh;
